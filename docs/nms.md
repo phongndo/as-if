@@ -37,9 +37,28 @@ instead compares the candidate with groups of earlier survivors and
 stops at the first nonzero mask. This version must exclude padding.
 The `chain` example shows why ORing hits from dead anchors is wrong.
 
-These theorems assume agreement of the two pair tests where required.
-They do not verify the sort, tensor layout, memory accesses, C++ code
-generation or the dispatcher. Replay them with `make check replay`.
+[`Panel.forward_eq`](../AsIf/Optimizations/NMSPanel.lean) refines the
+first scan. In each group, start with the active low bits minus the
+suppressed bits. Select `ctz(live)`, clear that bit with `live & (live-1)`
+and subtract the current hit mask. Only later groups get writes to their
+suppression words. `Panel.clear` proves the bit trick for any positive
+width; `walk_eq` bounds the number of selection and group steps by
+`2n+1`. The proof permits a stale suppression word in the current group.
+`Panel.reverse_eq` covers the other loop: read the current box, mask the
+last survivor group, then write a survivor at `count ≤ current`. The
+invariant simultaneously tracks the compacted prefix and unread suffix
+of the same logical array. Only the prefix may suppress. IDs stay in a
+separate immutable array.
+
+[`sorted_identity`](../AsIf/Optimizations/NMSOrder.lean) proves a way to
+bypass the sort. If every adjacent pair of scores passes ordered `≥`,
+the stable descending permutation must be the identity. Equal scores,
+including opposite zeros, keep increasing original IDs. NaNs prevent
+the check from succeeding for `n > 1`. For a singleton every permutation
+is the identity. `IoU.sorted_scan` composes this shortcut with the scans
+below. The stable sort specification is a premise here. These theorems
+leave the library sort, physical tensor and panel storage, C++ code
+generation and dispatcher unchecked. Replay with `make check replay`.
 
 ## One guard for all pairs
 
@@ -112,6 +131,13 @@ nor exception flags, trapping or non-default floating-point controls.
 The reference uses a chosen NaN per precision and ordered comparisons.
 This is a source-level theorem; the C++ implementation and physical ISA
 are separate checks.
+
+[`IoU.scan_correct`](../AsIf/Optimizations/IoUScan.lean) extends the
+result to the scalar, live-mask and in-place compaction loops and all
+four policies below. `IoU.twice` connects a rounded addition to the
+power-of-two quotient theorem, including an overflowing addition and
+an infinite or zero denominator. `compare_eq` proves agreement on the
+actual rectangles belonging to the call, without a pairwise guard.
 
 ### Why the rounding points matter
 

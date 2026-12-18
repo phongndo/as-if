@@ -16,9 +16,12 @@ import AsIf.Optimizations.DivideResidual
 import AsIf.Optimizations.DivideGuard
 import AsIf.Optimizations.DividePromote
 import AsIf.Optimizations.NMS
+import AsIf.Optimizations.NMSPanel
 import AsIf.Optimizations.IoU
 import AsIf.Optimizations.IoUHalf
 import AsIf.Optimizations.IoUCheck
+import AsIf.Optimizations.IoUScan
+import AsIf.Optimizations.NMSOrder
 import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow

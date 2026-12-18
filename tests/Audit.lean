@@ -99,6 +99,13 @@ run_cmd do
 #print axioms AsIf.NMS.search_any
 #print axioms AsIf.NMS.backwards_correct
 #print axioms AsIf.NMS.chain
+#print axioms AsIf.NMS.Panel.active_lane
+#print axioms AsIf.NMS.Panel.clear
+#print axioms AsIf.NMS.Panel.walk_eq
+#print axioms AsIf.NMS.Panel.forward_eq
+#print axioms AsIf.NMS.Panel.probe_eq
+#print axioms AsIf.NMS.Panel.compact_eq
+#print axioms AsIf.NMS.Panel.reverse_eq
 #print axioms AsIf.NMS.IoU.extent_le
 #print axioms AsIf.NMS.IoU.inter_le
 #print axioms AsIf.NMS.IoU.sum_bound
@@ -113,6 +120,11 @@ run_cmd do
 #print axioms AsIf.NMS.IoU.plan
 #print axioms AsIf.NMS.IoU.fast_eq
 #print axioms AsIf.NMS.IoU.verified
+#print axioms AsIf.NMS.IoU.twice
+#print axioms AsIf.NMS.IoU.compare_eq
+#print axioms AsIf.NMS.IoU.scan_correct
+#print axioms AsIf.NMS.sorted_identity
+#print axioms AsIf.NMS.IoU.sorted_scan
 #print axioms AsIf.NMS.IoU.seven_tenths
 #print axioms AsIf.NMS.IoU.half_boxes
 #print axioms AsIf.NMS.IoU.round_denominator
