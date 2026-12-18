@@ -1,6 +1,7 @@
 """Summarize paired timing blocks for a single workload and build layout."""
 
 import csv
+import gzip
 import json
 import math
 import random
@@ -35,5 +36,6 @@ def summarize(rows, *, draws=10000):
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1], newline="", encoding="utf-8") as source:
+    opener = gzip.open if sys.argv[1].endswith(".gz") else open
+    with opener(sys.argv[1], "rt", newline="", encoding="utf-8") as source:
         print(json.dumps(summarize(csv.DictReader(source)), indent=2))
