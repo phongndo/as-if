@@ -73,3 +73,77 @@ Run `make check replay` in the pinned shell. The comparison proofs admit
 independent arbitrary NaN results at each operation. Their observable is
 one Boolean. They do not prove compiler matching, code generation, hardware
 conformance, or a performance benefit.
+
+## LLVM 23 experiment
+
+`opt -load-pass-plugin=build/AsIf.so -passes=as-if-divide -verify-each`
+opts into [the lowering](../llvm/Divide.h). It consumes a single-use `fdiv`
+and a constant or fixed-length vector splat. It handles `ogt` and `oge`,
+their unordered complements, and the four swapped forms. An inclusive
+boundary uses the previous magnitude word before checking applicability;
+`oge +inf` can thus use the overflow midpoint. The pass leaves fast-math
+flags, `!fpmath`, strict functions, non-IEEE denormal modes, unsupported
+constants, predications and scalable vectors alone. It freezes a possibly
+undefined divisor's integer representation before duplicating it. The
+signed numerator is only read once.
+
+At ordinary powers at or below one, binary16, binary32 and binary64
+use scaling. Other binary16/32 cases use a wider product. BF16 always
+uses the wide path to avoid introducing BF16 arithmetic that may
+[flush subnormals during legalization](odd.md). The midpoint calculation
+in APFloat adds `2^(ilogb(c) − p)` after widening. Integer bit operations
+take place at the original width. This is a numerical experiment without
+a target cost model.
+
+```
+make check replay divide-native
+```
+
+* [The reflection test](../tests/llvm/divide.py) emits 1,056 functions,
+  including scalar, 128-bit and 512-bit inputs. `opt` emits 10,832 lanes
+  in 352 distinct lane expressions. The parser accepts only operations
+  on the same lane and uniform constants. LLVM decodes its printed FP
+  constants back to words. Lean checks each `Power` or `Boundary` and
+  matches the expression by definitional equality.
+  [DivideCheck.lean](../AsIf/Optimizations/DivideCheck.lean) connects
+  the comparison and predicate orientation to the original `fcmp` mask.
+  The kernel also rejects the intended equivalences by counterexample
+  when a divisor sign is dropped or when the midpoint is replaced by
+  `widen(0.3f)`. Another 32 cases require unchanged IR. The parser,
+  `undef`/poison refinement and the link to the LLVM specification
+  remain outside the theorem.
+* `make divide-isa` checks [integer quotient and remainder rounding](../tests/llvm/divide_oracle.h)
+  and multiplication against Lean on 16,384 pairs across all four
+  formats, with an additional x86 hardware quotient on the 8,192
+  binary32/64 pairs. Compare all non-NaN bits and NaN classification.
+* `make divide-native` uses `llc -O3 -mtriple=x86_64-unknown-linux-gnu
+  -mcpu=native -relocation-model=pic` on both fixture files. [Separate
+  callers](../tests/llvm/divide_native.py) collect a byte of eight predicate
+  results per lane. [On z](../tests/llvm/divide_native.c), both arms
+  agreed with the integer oracle for all 34,603,008 pair/shape observations
+  (132 shapes, 262,144 pairs each, repeated across widths). The corpus
+  includes a 32×32 exceptional grid, every binary16 and BF16 encoding in
+  both positions, and neighborhoods of rounded products. This is a sample
+  of the Cartesian product. An additional UBSan build of the C driver
+  passed. LLVM 23.1.5 issued 1,248 static `vdiv*` instructions in stock
+  and zero in the transformed object. ELF `.text` grew from 60,411 to
+  93,440 bytes across these separate functions. No timing is inferred.
+
+Reproduction hashes (SHA-256, Ryzen 9 9950X):
+
+| `build/` file | Digest |
+|---|---|
+| `divide-fixture.ll` | `cddc539ba636beb046060c84b7223c8c36b62c19af2a95eabca42c41a5f7131a` |
+| `divide-fixture.after.ll` | `8d6aebb5b02bf358f60701df0fc26aa8df51a77c8aaf0b0d78bbf8a0fa640b4d` |
+| `CheckDivide.lean` | `461af697f63b37a9da2f4fe4c98e9ab326de0f1f7424f9397593e294ffe59530` |
+| `divide-stock.o` | `fcaafa86c84118bda5af4d9dfffbb7c35aa9506c8c4a0fbba2ad3c84d0c436f7` |
+| `divide-opt.o` | `cdab980973ad6eb842a612cd45364cc8da35762f5edca904c4cc906208f34e80` |
+
+### Where this applies
+
+The [torchvision CPU NMS loop](https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/torchvision/csrc/ops/cpu/nms_kernel.cpp#L84-L89)
+computes `inter / (iarea + areas[j] - inter)` and compares the result
+with a **runtime double** threshold. Its float specialization can promote
+the quotient before comparison. The current constant-only rule does not
+match that source in general. [LLVM D51942](https://reviews.llvm.org/D51942)
+is related work on a constant numerator compared with zero.

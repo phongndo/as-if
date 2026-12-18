@@ -67,6 +67,7 @@ run_cmd do
 #print axioms AsIf.Division.product_repr
 #print axioms AsIf.Division.wide_mul
 #print axioms AsIf.Division.wide_correct
+#print axioms AsIf.Division.verified
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift

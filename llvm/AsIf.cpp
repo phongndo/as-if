@@ -1,6 +1,7 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
 #include "Chain.h"
+#include "Divide.h"
 #include "Odd.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -199,7 +200,7 @@ static bool foldChain(FCmpInst &Cmp) {
   return true;
 }
 
-enum class Strategy { Root, FMA, Chain };
+enum class Strategy { Root, FMA, Chain, Divide };
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *T = Cmp.getOperand(0)->getType()->getScalarType();
@@ -210,6 +211,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return false;
   if (Kind == Strategy::Chain)
     return foldChain(Cmp);
+  if (Kind == Strategy::Divide)
+    return asif::foldDivide(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -274,6 +277,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Chain));
                   else if (Name == "as-if-odd")
                     FPM.addPass(asif::OddPass());
+                  else if (Name == "as-if-divide")
+                    FPM.addPass(AsIfPass(Strategy::Divide));
                   else
                     return false;
                   return true;

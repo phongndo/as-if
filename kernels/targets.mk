@@ -51,7 +51,14 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
-check: packed row-text packed-isa fused-isa rms-isa
+check: packed row-text packed-isa fused-isa rms-isa divide-isa
+.PHONY: divide-isa
+build/divide-isa: tests/isa/divide.c tests/llvm/divide_oracle.h kernels/targets.mk | build
+	clang $(FLAGS) -fno-math-errno $< -o $@
+
+divide-isa: proof build/divide-isa
+	./build/divide-isa | lake env lean --run tests/isa/Division.lean
+
 build/rms-isa: tests/isa/rms.c experiments/rms/cut.h kernels/targets.mk | build
 	clang $(FLAGS) -fno-math-errno $< -o $@
 
