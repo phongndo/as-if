@@ -102,8 +102,10 @@ binary32 operations. The proof includes a BF16 example where even
 intermediate rounding to binary64 gives the wrong result.
 For BF16, [one ordinary binary32 FMA and an integer correction](docs/bfone.md)
 also suffice. Lean counts exactly 732,836,715,056 double-rounding errors
-among all ordered finite BF16 triples. Two regression cases lose the
-side of a tie even in binary128. The [LLVM pass](docs/bfone.md#llvm-lowering)
+through binary32 and 252,129,758,060 through binary128 among all ordered
+finite BF16 triples. Ordinary nearest-even promotion first agrees on every
+triple at [261 significant bits](docs/bfone.md#how-much-precision-suffices).
+The [LLVM pass](docs/bfone.md#llvm-lowering)
 also works on AVX2 with FMA. Applying it before vectorization changes
 which loops LLVM can vectorize. A [second lowering](docs/bfone.md#interleaved-llvm-pass)
 splits adjacent pairs of BF16 inputs and corrects twice as many lanes
@@ -160,6 +162,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
 | `make bfone-census bfone-census-ubsan` | Independently check the [BF16 error count](docs/bfone.md) and probe the correction at rounding boundaries |
+| `make bfone-precision` | Recompute the [BF16 error counts](docs/bfone.md#how-much-precision-suffices) at all 238 precisions from 24 through 261 and check binary64 and binary128 FMA words |
 | `make bfone-replay bfone-shapes bfone-native bfone-ubsan bfone-isa` | [One-FMA lowering](docs/bfone.md#llvm-lowering) in LLVM 23, including vectorized loops on v3 and Zen 5 |
 | `make bench-bfone` | Verify both mapped layouts and all inputs for the [BF16 FMA study](benchmarks/bfone-plan.md) |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |

@@ -136,7 +136,7 @@ theorem isolate {i c : Nat} {p a : Int} (hp : Small 65025 p)
     exact .inr ⟨far, Int.eq_of_sub_eq_zero (Int.eq_zero_of_dvd_of_natAbs_lt_natAbs
       (Int.dvd_sub (Int.dvd_add dvd (sum_aligned ha far)) dm) (by omega))⟩
 
-private theorem mid_eq (i : Nat) :
+theorem mid_sum (i : Nat) :
     2^133 * value 128 i + 2^133 * value 128 (i+1) = 2 * mid i := by
   rw [step (by decide : 0 < 128), fields]
   change _ + 2^133 * (_ + 2^shift 128 i) = _
@@ -160,7 +160,7 @@ private theorem wide_neighborhood (i : Nat) :
   have a := at_delta 32767 (by decide)
   have b := at_delta 32768 (by decide)
   have d := at_delta 32769 (by decide)
-  have m := mid_eq i
+  have m := mid_sum i
   rw [step (by decide : 0 < 128), Nat.mul_add (2^133)] at m
   have u : ulp i = 2^117 * spacing 128 i := Nat.pow_add ..
   rw [show code i-1 = 65536*i+32767 by unfold code; omega,
@@ -212,7 +212,7 @@ private theorem direction {i c z : Nat} {p a : Int} {away : Bool}
     i < reduce (wide z) c away ↔
       Above (2^133 * value 128 i) (2^133 * value 128 (i+1)) i z := by
   have ⟨low, high⟩ := wide_cut hi z
-  rw [reduce_cut, Above, mid_eq]
+  rw [reduce_cut, Above, mid_sum]
   rcases Nat.lt_trichotomy (wide z) (code i) with lt|eq|gt
   · omega
   · have near : 2 * (p + a - ↑(mid i)).natAbs ≤ ulp i := by omega
@@ -253,7 +253,7 @@ def ordinary (z : Nat) := round .bfloat16 65536 (value 0x800000 (wide z))
 
 private theorem ordinary_cut {i : Nat} (hi : i < 0x7f80) (z : Nat) :
     i < ordinary z ↔ code i < wide z ∨ (code i = wide z ∧ i%2 = 1) := by
-  have m := mid_eq i
+  have m := mid_sum i
   have v := (wide_neighborhood i).2.1
   have h := (round_correct .bfloat16 (by decide : 0 < 65536)
     (value 0x800000 (wide z))).2 i hi
@@ -284,7 +284,7 @@ theorem wrong_iff {c z : Nat} {p a : Int}
         ((0 < a ∧ i%2 = 0) ∨ (a < 0 ∧ i%2 = 1)) := by
     have d := cuts i hi
     change _ ↔ Above (2^133 * value 128 i) (2^133 * value 128 (i+1)) i z at d
-    rw [ordinary_cut hi, d, Above, mid_eq]
+    rw [ordinary_cut hi, d, Above, mid_sum]
     have ⟨low, high⟩ := wide_cut hi z
     by_cases eq : code i = wide z
     · have near : 2 * (p+a-↑(mid i)).natAbs ≤ ulp i := by omega

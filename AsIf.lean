@@ -15,6 +15,7 @@ import AsIf.Optimizations.BFOne.LLVM
 import AsIf.Optimizations.BFOne.Packed
 import AsIf.Optimizations.BFOne.Vector
 import AsIf.Optimizations.BFOne.Census
+import AsIf.Optimizations.BFOne.Threshold
 import AsIf.Optimizations.DivideCheck
 import AsIf.Optimizations.Add
 import AsIf.Optimizations.DivideResidual

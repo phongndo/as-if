@@ -16,6 +16,20 @@ bfone-census: build/bfone-census
 bfone-census-ubsan: build/bfone-census-ubsan
 	./$<
 
+build/bfone-precision build/bfone-precision-ubsan: tests/llvm/bfone_precision.c \
+		tests/llvm/odd_oracle.h $(ODD_DEPS) | build
+	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 -fsanitize=undefined -fsanitize-trap=all) $< -lm -o $@
+	llvm-objdump -dr $@ > $@.dis
+	grep -Eq 'vfm(add|sub)[0-9]+sd' $@.dis
+	grep -q 'fmaf128' $@.dis
+
+.PHONY: bfone-precision
+bfone-precision: build/bfone-precision build/bfone-precision-ubsan proof
+	./build/bfone-precision > build/bfone-precision.txt
+	./build/bfone-precision-ubsan > build/bfone-precision-ubsan.txt
+	cmp build/bfone-precision{,-ubsan}.txt
+	lake env lean --run tests/isa/BFOnePrecision.lean < build/bfone-precision.txt
+
 build/odd-controls.o: $(ODD_DIR)/controls.c $(ODD_DEPS) | build
 	$(ODD_CC) -c $< -o $@
 	test -z "$$(llvm-nm --undefined-only $@)"

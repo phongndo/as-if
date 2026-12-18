@@ -132,20 +132,23 @@ theorem choices_lt {w : Nat} (h : w < 386) : choices w < 0x7f80 := by
   · have := Nat.pow_le_pow_right (by decide : 0 < 2) (show w-149 ≤ 6 by omega); omega
   · omega
 
-theorem minimum {i m : Nat} (p : 0 < m) (h : 2*(value 128 m * 2^133) ≤ ulp i) :
-    149 ≤ 132 + shift 128 i := by
-  have low := pos.mpr p
-  have big : 2^134 ≤ 2^(117 + shift 128 i) := by unfold ulp at h; omega
+theorem minimum {i m d : Nat} (p : 0 < m) (h : 2*(value 128 m * 2^133) * 2^d ≤ ulp i) :
+    149+d ≤ 132 + shift 128 i := by
+  have low : 2^134 ≤ 2*(value 128 m * 2^133) := by have := pos.mpr p; omega
+  have big : 2^(134+d) ≤ 2^(117 + shift 128 i) := by
+    rw [Nat.pow_add]
+    exact Nat.le_trans (Nat.mul_le_mul_right _ low) h
   have := (Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp big
   omega
 
-theorem choices_iff {i w : Nat} (lo : 149 ≤ w) (h : w = 132 + shift 128 i) (m : Nat) :
-    2*(value 128 m * 2^133) ≤ ulp i ↔ m ≤ choices w := by
-  have u : ulp i = 2^(w-149) * 2^134 := by
-    rw [ulp, ← Nat.pow_add, show 117 + shift 128 i = w-149+134 by omega]
-  rw [u, ← choices_eq lo, Nat.mul_left_comm,
-    show 2 * 2^133 = 2^134 by decide]
-  have := @less (choices w) m
+theorem choices_iff {i w d : Nat} (lo : 149+d ≤ w) (h : w = 132 + shift 128 i) (m : Nat) :
+    2*(value 128 m * 2^133) * 2^d ≤ ulp i ↔ m ≤ choices (w-d) := by
+  have u : ulp i = 2^(w-d-149) * 2^134 * 2^d := by
+    rw [ulp, ← Nat.pow_add, ← Nat.pow_add, show 117 + shift 128 i = w-d-149+134+d by omega]
+  rw [u, ← choices_eq (by omega : 149 ≤ w-d), Nat.mul_left_comm 2,
+    show 2 * 2^133 = 2^134 by decide, ← Nat.not_lt, Nat.mul_lt_mul_right
+      (Nat.pow_pos (by decide)), Nat.mul_lt_mul_right (by decide)]
+  have := @less (choices (w-d)) m
   omega
 
 end AsIf.BFOne.Census

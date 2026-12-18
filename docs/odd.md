@@ -14,8 +14,9 @@ The second case also fails through binary64. Both witnesses are
 [kernel reductions](../AsIf/Optimizations/OddBits.lean) of the same
 arithmetic definitions used for the general theorem.
 For BF16 alone, [the midpoint characterization](bfone.md) also gives
-an exact algorithm with one ordinary FMA, a count over all finite input
-triples and two examples that fail even through binary128.
+an exact algorithm with one ordinary FMA and a census of double-rounding
+errors over all finite triples. [One finite example](bfone.md#how-much-precision-suffices)
+fails at every intermediate precision from 10 through 260 bits.
 
 ## Algorithm
 

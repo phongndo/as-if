@@ -94,12 +94,99 @@ for the other factor and `w` for the sum of their exponents. For an error:
 * The count of nonzero addend magnitudes is `2^(w−149)` for `w < 156`
   and `128(w−155)` otherwise.
 
-[Count.lean](../AsIf/Optimizations/BFOne/Count.lean) proves the sum
-using eight small correction totals checked by kernel reduction.
+[Count.lean](../AsIf/Optimizations/BFOne/Count.lean) sums over `w`.
+There are 281 ordered odd-factor pairs. Up to `w = 253` each has
+`w+1` splits. For `w = 254..260` the kernel evaluates seven small
+sums. After 260, each successive `w` loses one split per pair.
 `Census.lean` proves the map from these parameters to error triples is
 injective and onto. [HasSize](../AsIf/Semantics/Size.lean) means there
 exists a duplicate-free list of the stated length with exactly the
 specified members. It also proves uniqueness of that length.
+
+## How much precision suffices?
+
+**261 significant bits** is the first intermediate precision that always
+works for ordinary nearest-even promotion of a BF16 FMA. This is a bound
+for exact widening of three finite BF16 inputs, a *fused* multiplication
+and addition rounded once in the intermediate format, and a second
+nearest-even rounding to BF16. It includes gradual underflow, signed
+zero, and overflow to infinity. It concerns neither the number of
+bits needed for the **exact** sum nor the cost of a corrected algorithm.
+
+One input already distinguishes **every** precision `10 ≤ p ≤ 260`:
+`7f40 3f81 8001`. The product is the midpoint above `7f41`. Subtracting
+`2⁻¹³³` puts the exact sum just below the midpoint. At `p = 260` the
+perturbation is exactly half an intermediate step, so even that wide
+rounding returns the midpoint. Narrowing gives `7f42`; direct BF16
+rounding gives `7f41`. **Both answers are normal.** Removing cases of
+false overflow cannot lower the threshold.
+
+[Precision.exact_iff, sharp and interchange](../AsIf/Optimizations/BFOne/Threshold.lean)
+give the bound. `p` includes the hidden bit. The intermediate format
+must have at least two extra significant bits and cover the normal
+exponent range of BF16. The proofs give a concrete family with the same
+eight exponent bits at every such width and a construction for the
+[binary interchange formats](../AsIf/Float/Binary.lean) with bias at
+least 127. Neither a restriction to IEEE standard storage widths nor
+an assumption that the intermediate contains every exact product is
+needed. The general statement uses `Odd.Extension` and `Precision.Width`
+with `t = p−8`. It makes no assertion about `p = 9`.
+
+Here is where the threshold comes from:
+
+1. An intermediate rounding can change a BF16 rounding decision only
+   by landing on the corresponding BF16 midpoint. At a normal midpoint
+   the interval that rounds to it is closed and has width `2⁻ᵗ` BF16
+   steps. At a subnormal midpoint this is an upper bound. See
+   [Precision.window and cut](../AsIf/Optimizations/BFOne/Precision.lean).
+   `adjacent` shows that a change crosses exactly one boundary and
+   the twice-rounded magnitude code is even. This counts infinity next
+   to the largest finite code; it gives no real-valued error bound there.
+2. At `p = 24+d`, `d ≥ 0`, the entire interval fits in the one used
+   by `isolate`. [BFOne.mismatchAt](../AsIf/Optimizations/BFOne/Error.lean)
+   therefore gives the same product and sign conditions, with the
+   smaller bound `|C| ≤ U / 2^(d+1)`. The set of errors can only shrink.
+3. In the census above replace `149 ≤ w` by `149+d ≤ w` and use
+   `choices(w−d)` for the addend count. The upper limit stays 385.
+   The range is empty exactly when `d ≥ 237`, or `p ≥ 261`.
+   `Census.strict` proves each intervening bit removes some errors;
+   `Precision.antitone` proves no new finite triple becomes an error.
+
+The product condition itself first holds uniformly at 24 bits.
+For `4331 3fd1 bbff`, the product is `177 · 209/128 = 289 + 1/128`,
+strictly between consecutive BF16 midpoints. Adding `−255/32768`
+leaves `289 + 1/32768`. At 10 through 23 significant bits this rounds to
+289, then to 288 (`4390`), instead of 290 (`4391`). It is an exact
+intermediate tie at 23 bits and is representable at 24. See
+`cancellation`, `low` and `cancellation_single`.
+
+`Census.errorsAt` proves the count for every `p ≥ 24`. The following
+values are kernel reductions (`Precision.counts`), with dedicated
+`HasSize` statements for binary32, binary64 and binary128. The denominator
+is the same 65,280³ triples in every row.
+
+| Significant bits `p` | Mismatching ordered triples |
+|---:|---:|
+| 24 (binary32) | 732,836,715,056 |
+| 32 | 680,848,031,504 |
+| 53 (binary64) | 551,752,256,220 |
+| 64 | 488,730,727,056 |
+| 113 (binary128) | 252,129,758,060 |
+| 128 | 195,834,632,096 |
+| 237 | 2,965,283,420 |
+| 256 | 4,504,136 |
+| 259 | 434,180 |
+| 260 | 144,352 |
+| 261 and above | 0 |
+
+Zhao's [ARCH HDL, §4.3](https://arxiv.org/html/2607.23715v1#S4.SS3)
+explicitly describes the double rounding of a BF16 operation through a
+binary32 accumulator. Saiki et al., [*When Double Rounding is Correct*,
+§§5.2, 7.1](https://arxiv.org/html/2610.09005v2#S5.SS2), give general
+format-containment rules, including round-to-odd, and nearest-even
+counterexamples on unrestricted real inputs. A finite threshold here
+is possible because the inputs are **only sums attainable by BF16 FMA**.
+This computation does not imply an analogous threshold on all reals.
 
 ## Cases that distinguish the algorithms
 
@@ -124,16 +211,21 @@ TwoSum residual, round-to-odd and direct narrowing. The last two cases
 above come from the [regression test](https://github.com/NVIDIA/cccl/blob/022b6e812be89e83e203f41b3dcd1c1da0d0ffa4/libcudacxx/test/libcudacxx/std/numerics/c.math/fma_nvfp16_rounding.pass.cpp).
 Its expected bits agree with the exact FMA. `BFOne.cccl` shows that
 **ordinary nearest-even arithmetic in binary128 followed by nearest-even
-BF16 conversion** gives different bits in both cases. A reference using
-binary128 needs additional information about the exact side of a tie.
-These examples do not establish how the original reference was implemented
-or a defect in the merged TwoSum method. No CUDA execution was involved.
+BF16 conversion** gives different bits in both cases. The test comment
+and pull request mention binary128 without specifying how ties were
+handled. A [separate check in the discussion](https://github.com/NVIDIA/cccl/pull/13263#issuecomment-7691249956)
+reports a million triples per type against exact Python fractions. The
+two cases establish a limitation of using one ordinary rounded binary128
+value as an oracle. They establish neither the provenance of the original
+answers nor a defect in the merged TwoSum method. No CUDA execution was
+involved.
 
 ## Replay and independent check
 
 ```sh
 make check replay
 make bfone-census bfone-census-ubsan
+make bfone-precision
 ```
 
 On `z` (Ryzen 9 9950X, microcode `0xb404035`, Clang 23.1.5), the
@@ -165,6 +257,41 @@ also checks the disassemblies for scalar hardware FMA.
 2d14368ea150588b06ac63ce6c1aebd459c6f707d7c2cffbde26de89b8cdf660  tests/llvm/bfone_census.c
 9f23b78d1773fa94e63057d1c813afd623f3a68609715635ba4dc1571d2f3016  build/bfone-census
 30a956f120cfc424f3a43b0c089d1c42565232efd9e62635054d522a56010c1a  build/bfone-census-ubsan
+```
+
+The [precision scan](../tests/llvm/bfone_precision.c) uses binary64
+instead: every product and midpoint of interest is exactly representable.
+For each first multiplicand it advances a pointer through the ordered
+midpoints while increasing the second multiplicand. It finds 21,718
+distinct occupied midpoints in the 1,065,369,600 ordered magnitude
+pairs. A separate binary search in the BF16 values counts addends under
+each half-step bound, using the signed error characterization. This
+checks the sum without the odd-part representation or the table of
+exponent splits. The [consumer](../tests/isa/BFOnePrecision.lean)
+requires all 238 counts, in order, to equal `Census.count`.
+
+For one product per occupied midpoint the program also probes zero, the
+largest hidden addend with both signs when nonzero, and the next visible
+addend with the sign that could cause an error. It rounds the sum on a
+576-bit integer grid with an unbounded intermediate exponent, then
+binary-searches the BF16 cuts and checks direct rounding against the
+integer oracle. The additional probes include the two binary128 cases
+above. At 53 and 113 bits it unpacks the actual binary64 FMA and glibc
+`fmaf128` results and checks every intermediate bit against integer
+rounding. The latter uses software binary128 on this x86-64 machine.
+Both builds (same flags as the first scan, glibc 2.44) matched the
+complete curve and agreed on **15,132,785 probes** with 2,397,759
+discrepancies between direct and two-step rounding. This includes
+78,798 binary64 and 68,600 binary128 FMA words. Probes are deliberately
+concentrated near ties; their error frequency is not an estimate for
+any input distribution.
+
+```text
+5f9d013a375c5560b8556df1ab6ef7fb4a7766f60e19654f06dad97c7ba85d50  tests/llvm/bfone_precision.c
+22c43541d9cb873434bf819b030fbe23798987ae768fb45bbf412979f00cb0b2  tests/llvm/odd_oracle.h
+6c3f4c0f770b0c37d9bca2247170ddb56a725d15de5450582e0e260ca6cd1ed6  build/bfone-precision
+3287b69098e47d641594d04608d366050ac53d792bb39771191cb1ea6d38322b  build/bfone-precision-ubsan
+50dbbf17792a262b5f3f44f9d57600f4952cbecd6690f14ab15e64fd3e34015b  build/bfone-precision.txt
 ```
 
 ## LLVM lowering

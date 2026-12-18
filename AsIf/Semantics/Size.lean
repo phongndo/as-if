@@ -17,6 +17,19 @@ theorem unique {m : Nat} (a : HasSize p n) (b : HasSize p m) : n = m := by
   obtain ⟨r,v,rfl,k⟩ := b
   exact ((List.perm_ext_iff_of_nodup u v).mpr fun i => (h i).trans (k i).symm).length_eq
 
+theorem proper {q : α → Prop} {m : Nat} (a : HasSize p n) (b : HasSize q m)
+    (sub : ∀ x, p x → q x) (gap : ∃ x, q x ∧ ¬p x) : n < m := by
+  classical
+  obtain ⟨xs,nd,rfl,mem⟩ := b
+  have small : HasSize p (xs.filter fun x => decide (p x)).length := by
+    refine ⟨_,List.filter_sublist.nodup nd,rfl,?_⟩
+    intro x
+    rw [List.mem_filter, mem, decide_eq_true_eq]
+    exact ⟨And.right, fun h => ⟨sub x h,h⟩⟩
+  rw [a.unique small, List.length_filter_lt_length_iff_exists]
+  obtain ⟨x,h,ne⟩ := gap
+  exact ⟨x,(mem x).mpr h,fun e => ne (of_decide_eq_true e)⟩
+
 theorem image (h : HasSize p n) (f : α → β)
     (inj : ∀ a, p a → ∀ b, p b → f a = f b → a = b)
     (onto : ∀ b, (∃ a, p a ∧ f a = b) ↔ q b) : HasSize q n := by
@@ -36,6 +49,18 @@ theorem total_const (lo n c : Nat) : total lo (fun _ => c) n = n*c := by
   induction n with
   | zero => simp [total]
   | succ n ih => rw [total, ih, Nat.succ_mul]
+
+theorem total_add (lo n : Nat) (f g : Nat → Nat) :
+    total lo (fun i => f i + g i) n = total lo f n + total lo g n := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp only [total, ih]; omega
+
+theorem total_mul (lo n : Nat) (f : Nat → Nat) (x : Nat) :
+    total lo (fun i => f i * x) n = total lo f n * x := by
+  induction n with
+  | zero => simp [total]
+  | succ n ih => rw [total, ih, total, Nat.add_mul]
 
 theorem total_congr {lo n : Nat} {f g : Nat → Nat}
     (h : ∀ i, lo ≤ i → i < lo+n → f i = g i) :
