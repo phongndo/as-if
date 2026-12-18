@@ -50,8 +50,18 @@ PACKED_ASM := kernels/x86_64/row.S
 build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
-.PHONY: packed packed-all row-text packed-isa fused-isa
-check: packed row-text packed-isa fused-isa
+.PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
+check: packed row-text packed-isa fused-isa rms-isa
+build/rms-isa: tests/isa/rms.c experiments/rms/cut.h kernels/targets.mk | build
+	clang $(FLAGS) -fno-math-errno $< -o $@
+
+rms-isa: proof build/rms-isa
+	./build/rms-isa | lake env lean --run tests/isa/RMS.lean
+	./build/rms-isa --bulk
+
+rms-all: build/rms-isa
+	./build/rms-isa --all
+
 build/fused-isa: tests/isa/fused.c kernels/targets.mk | build
 	clang $(FLAGS) $< -o $@
 

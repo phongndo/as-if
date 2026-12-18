@@ -64,6 +64,28 @@ are excluded. The numerical theorem starts at the rolling sum. The C
 implementation, input conversion, window management and scheduling
 need their own evidence.
 
+## Numerical tests on z
+
+`make rms-isa rms-all` builds the [integer C version](../experiments/rms/cut.h)
+and [hardware checks](../tests/isa/rms.c) using `clang -O3 -fno-fast-math
+-ffp-contract=off -fno-lto -fno-math-errno`. The tests require the usual
+masked, nearest-even, gradual-underflow MXCSR. The emitted code on the
+Ryzen 9 9950X has `divss`, `divsd`, `sqrtss` and `sqrtsd`.
+
+* 8,192 observations matched [Lean](../tests/isa/RMS.lean) for the root,
+  division and composite cuts, the rounded quotient and the rounded
+  square root. SHA-256 of `./build/rms-isa` stdout:
+  `1023b48f9f210c530c8919cba73742b3c22d9935be82e3b0c8580b9dfe46b84b`.
+* 4,194,304 generated cases per width passed boundary checks for each
+  cut, also under Clang's undefined-behavior sanitizer (`-O2
+  -fsanitize=undefined -fno-sanitize-recover=all`).
+* For each of the 2,139,095,041 nonnegative binary32 thresholds through
+  infinity, check a divisor of 320 and a second divisor drawn from a
+  permutation of the positive finite codes. The lower endpoint must pass
+  and, when it exists, its successor must fail. The sweep passed; it
+  covers every threshold and every positive finite divisor individually,
+  leaving most threshold/divisor pairs untested.
+
 ## Build
 
 On Linux x86-64 in the pinned shell:
