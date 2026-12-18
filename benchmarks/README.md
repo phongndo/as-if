@@ -88,3 +88,34 @@ the archive in memory. It can also check a local result directory and
 save it with `--save benchmarks/evidence/NAME.tar.gz`. A successful replay
 of the statistics assumes the recorded inputs, binaries and observations
 are genuine. Rerunning the experiment requires the corresponding plan.
+
+## First CPU study
+
+`make evidence` replays **34,110 paired blocks** in 1,137 comparisons
+from 26 archives. No model, speech download or target ISA is required
+for this replay. `python3 -B benchmarks/evidence.py --show` adds ranges
+over seeds and link layouts (baseline and candidate ns/unit, then paired
+speedup). Use `record.py --show` on each archive for individual times and
+95% intervals. The [study check](evidence.py) requires all planned arms
+and layouts and checks the input, output and shared binary hashes across
+related trials, including the 41-token counterexample. This is a check
+of the recorded data; it cannot establish that the binaries were run.
+
+| Plan | Archives in `benchmarks/evidence` | Comparisons | Results |
+|---|---|---:|---|
+| [BF16](bf16-plan.md) | `bf16-{primary,controls,stream}` | 216 | [Rows, tails and large arrays](../docs/bf16.md#dense-row-performance) |
+| [Converter in inference](smol-plan.md) | `smol` | 6 | [Full-model effect](../docs/llama.md#time-saved-by-conversion-alone) |
+| [BF16 matrix](matrix-plan.md) | `matrix-{repro,direct,trees,odd,decode,serial,stock,batch}` | 45 | [Two logit contracts](../docs/matrix.md#whole-model-timing) |
+| [RMS](rms-plan.md) | `rms-{mono,double,stereo}` | 90 | [FFmpeg graphs](../docs/rms.md#time-per-graph) |
+| [Roots](root-plan.md) | `root-{dynamic,literal,invariant,near,size,stream}` | 384 | [Filter throughput](../docs/root.md#filter-throughput) |
+| [FMA](odd-plan.md) | `odd-{hot,mixed,tiny,size,stream}` | 396 | [Half and BF16](../docs/odd.md#row-performance) |
+
+Each name ends in `.tar.gz`. The experiments used CPU 11 on the 9950X,
+SMT sibling 27, Linux 6.18.67, microcode `0xb404035`, `amd-pstate-epp`
+with the existing `performance` governor and Clang 23.1.5. The first
+two BF16 sessions have the [earlier recorded revisions](../docs/bf16.md#dense-row-performance).
+All other sessions used `7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`.
+Each range in the reports describes separate configurations; a range
+is not a confidence interval. Intervals use paired block bootstrap
+resampling within a single configuration, with no multiple-testing
+adjustment. The plans mark the primary comparisons.

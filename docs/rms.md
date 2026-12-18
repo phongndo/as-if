@@ -158,6 +158,42 @@ Feed 320 zero samples followed by binary32 `0x3e372dbf` and `0.5`, with
 to `0x3d03126f`. Stock and all four variants emit just `0.5`. A separately
 linked negative control with ordinary squaring emits both samples.
 
+## Time per graph
+
+The combined specialization more than doubled throughput on three
+mono clips. Most of the mono gain came from eliminating the per-sample
+indirect call and specializing the channel loop. Holding both of those
+changes fixed, the arithmetic rule improved mono throughput by **3–4%**
+and synthetic stereo by **23–26%**.
+
+These [planned measurements](../benchmarks/rms-plan.md) used revision
+`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`, one core on z and the clips
+below. They include graph creation and destruction, 1,024-sample input
+frames, copies, filtering, output collection and EOF. Decoding, CLI
+startup, file I/O, checks and traces are excluded. Time columns are
+median ms per clip. Ratios are paired medians. Each range spans the
+three clips and both link orders.
+
+| Workload | Stock ms | Combined ms | Stock / combined |
+|---|---:|---:|---:|
+| [Mono, binary32, stop](../benchmarks/evidence/rms-mono.tar.gz) | 1.627–2.088 | 0.744–0.892 | **2.187–2.347×** |
+| [Mono, binary64, start and stop](../benchmarks/evidence/rms-double.tar.gz) | 1.721–2.073 | 0.792–0.930 | 2.172–2.233× |
+| [Stereo, binary32, start and stop](../benchmarks/evidence/rms-stereo.tar.gz) | 2.022–2.509 | 0.814–0.948 | 2.491–2.667× |
+
+| Workload | Stock / direct | Direct / channels | Direct / cut | Channels / combined |
+|---|---:|---:|---:|---:|
+| Mono | 1.517–1.620 | 1.387–1.410 | 1.087–1.117 | 1.034–1.038 |
+| Double | 1.326–1.379 | 1.573–1.650 | 1.224–1.275 | 1.013–1.016 |
+| Stereo | 1.276–1.330 | 1.572–1.604 | 1.265–1.278 | 1.233–1.256 |
+
+For mono, clip 11, stock over combined was 2.199× [2.195, 2.203] in
+the first layout and 2.344× [2.341, 2.345] in the second. The original
+code was sensitive to placement. Each [archive](../benchmarks/README.md#first-cpu-study)
+has all 30 comparisons with 30 pairs each, interval endpoints, compiler
+commands and output digests. All recorded calls matched the original-only
+graph. The larger `.text` above is a real cost. Stereo duplicates each
+mono recording with a 16-sample delay and wraparound on the second channel.
+
 ## Speech credits
 
 These excerpts from [LibriSpeech SLR12](https://www.openslr.org/12/) are

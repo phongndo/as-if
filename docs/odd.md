@@ -130,7 +130,61 @@ on the same triples and checks both row boundaries with inaccessible
 pages at lengths 0–257. It verifies both link orders and all the planned
 benchmark inputs against the integer oracle.
 
-### A failure after correct IR
+## Row performance
+
+On this CPU without AVX-512 FP16, replacing the stock half lowering
+with `as-if-odd` sped up 4,096 warm FMAs by **106–107×**. The baseline
+is unusually expensive: LLVM emits scalar binary64 operations and calls
+`__truncdfhf2`. A hand-written vector implementation of the same two
+directed FMAs beat the pass. The latter comparison is a better guide to
+the remaining machine-code work.
+
+[Plan](../benchmarks/odd-plan.md) and [replay](../benchmarks/README.md#first-cpu-study),
+revision `7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`. Each range spans
+three seeds and two layouts. Times are ns/element for the [warm
+arrays](../benchmarks/evidence/odd-hot.tar.gz). `pair` uses two directed
+FMAs with masked tails. `screen` retries a vector on possible midpoints.
+`integer` uses integer rounding after the pair. `single` and stock BF16
+agree on these inputs but fail on other inputs in the test suite.
+
+| Format | Baseline | Baseline time | Pass time | Baseline / pass |
+|---|---|---:|---:|---:|
+| half | stock | 5.557–5.599 | 0.0521–0.0524 | **106.01–107.29** |
+| half | pair | 0.0433–0.0437 | 0.0534–0.0536 | **0.812–0.823** |
+| half | screen | 0.0572–0.0579 | 0.0532–0.0535 | 1.076–1.091 |
+| half | single, approximate | 0.0341–0.0343 | 0.0531–0.0535 | 0.641–0.647 |
+| BF16 | stock, approximate | 0.7120–0.7131 | 0.0723–0.0728 | 9.805–9.851 |
+| BF16 | pair | 0.0637–0.0639 | 0.0737–0.0741 | **0.860–0.865** |
+| BF16 | screen | 0.0722–0.0739 | 0.0737–0.0741 | 0.979–0.998 |
+| BF16 | integer | 0.0664–0.0671 | 0.0736–0.0741 | 0.901–0.905 |
+| BF16 | single, approximate | 0.0489–0.0499 | 0.0737–0.0741 | 0.660–0.676 |
+
+First layout, seed 11, half: stock / pass 106.011× [105.785, 106.170],
+pair / pass 0.823× [0.811, 0.828]. The half vector loop in
+`build/odd-opt.o.dis` loads 32 lanes, extracts three upper halves and
+reassembles a full vector for the store. Its scalar tail moves a low
+bit through integer and mask registers. The hand-written `pair` works
+in groups of 16 and uses a masked final vector.
+
+| Control input | Half stock / pass | Half pair / pass | BF16 pair / pass |
+|---|---:|---:|---:|
+| [Mixed](../benchmarks/evidence/odd-mixed.tar.gz) | 106.15–107.08 | 0.805–0.817 | 0.863–0.875 |
+| [Tiny](../benchmarks/evidence/odd-tiny.tar.gz) | 685.11–703.01 | 0.806–0.819 | 0.869–0.872 |
+| [3 elements, offset](../benchmarks/evidence/odd-size.tar.gz) | 1.75–1.79 | 0.114–0.115 | 0.536–0.537 |
+| 17, offset | 22.94–23.47 | 0.549–0.563 | 0.605–0.609 |
+| 257, offset | 101.44–101.81 | 0.845–0.851 | 0.888–0.890 |
+| 65,539, offset | 83.94–85.91 | 0.825–0.833 | 0.842–0.844 |
+| [16,777,216 elements](../benchmarks/evidence/odd-stream.tar.gz) | 31.14–31.88 | 0.951–0.958 | 1.003–1.007 |
+
+For tiny inputs the stock half path took 35.75–36.75 ns/element.
+The artificial distribution stresses underflow. At length three even
+the stock BF16 code was faster (0.651–0.656× stock / pass). Full
+tables for all 396 comparisons, with times and intervals, are retained.
+These results concern the specified loops and host. They do not measure
+a native half FMA, a contraction of two separate rounded operations,
+or the effect on an application.
+
+## A failure after correct IR
 
 An early BF16 scalar tail inserted narrow operands into vectors.
 On `fma(0001,3f80,0000)` it returned zero. Widening the scalars first

@@ -85,3 +85,28 @@ no evidence of subnormal loss on this inference path. See the separate
 [A separate experiment](matrix.md) traces BF16 matrix dispatch and CPU
 attention. It includes a next-token change with identical input IDs and
 weights when switching from one-token to batched evaluation.
+
+## Time saved by conversion alone
+
+On the [planned whole-model tests](../benchmarks/smol-plan.md), the fast
+row conversion saved about two tenths of a percent on 64-token prefill.
+The trace establishes frequent use, but each row is short relative to
+the work of multiplying the matrices. Both arms keep the same indirect
+call, stock matrix dispatch and attention. The times below are median
+ms per sequence. Brackets are 95% intervals for the paired speedup.
+
+| Tokens | Seed | Stock | Candidate | Stock / candidate |
+|---|---:|---:|---:|---:|
+| 64 | 11 | 46.448 | 46.355 | 1.0018 [1.0006, 1.0027] |
+| 64 | 29 | 46.294 | 46.187 | 1.0025 [1.0017, 1.0029] |
+| 64 | 47 | 46.110 | 46.032 | 1.0023 [1.0013, 1.0029] |
+| 16+4 | 11 | 40.669 | 40.629 | 1.0017 [0.9993, 1.0032] |
+| 16+4 | 29 | 41.028 | 41.002 | 1.0007 [0.9997, 1.0029] |
+| 16+4 | 47 | 40.381 | 40.316 | 1.0017 [1.0010, 1.0038] |
+
+[Raw paired blocks](../benchmarks/evidence/smol.tar.gz), revision
+`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`. One executable layout,
+30 pairs per case. Two earlier sessions were excluded on host activity
+(peak 88% of one other CPU, then 2.20 other CPUs combined). Two of
+the three 16+4 intervals include parity. The [matrix trials](matrix.md#whole-model-timing)
+retain this stock converter to isolate changes elsewhere in inference.

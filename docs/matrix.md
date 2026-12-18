@@ -165,3 +165,67 @@ was needed on the model sweep. Only the 4×2 assembly has the decoded
 tile proof. The C panel loops, interposition, library and graph tests
 provide experimental evidence. Sticky status flags are outside the
 graph comparison. See the [timing plan](../benchmarks/matrix-plan.md).
+
+## Whole-model timing
+
+On one core of the Ryzen 9 9950X the decoded tile more than doubled
+prefill throughput relative to two ways of calling the same ggml row
+dot. **The choice of baseline matters.** Most of the gain was available
+to a C intrinsics implementation keeping eight output dots in flight.
+That implementation was faster than the assembly even with its NaN
+check. Stock batched inference was faster still, with different logits.
+
+The [measurements](../benchmarks/README.md#first-cpu-study) used
+`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`. Time in ms covers processing
+the token IDs, synchronization and copying logits. It excludes model load,
+tokenization, clearing the KV cache, transport and verification. Use the
+last output of each batch except for `serial`, which copies all 64
+positions. All requested bytes matched the corresponding unmodified
+reference process on every run. Ranges span the three seeds and two
+link orders, or three seeds in one layout for `serial`. Each ratio
+comes from 30 randomly ordered pairs.
+
+### Match single-token evaluation
+
+| [Suite](../benchmarks/matrix-plan.md) | Baseline | Baseline ms | 4×2 ms | Paired speedup |
+|---|---|---:|---:|---:|
+| [repro](../benchmarks/evidence/matrix-repro.tar.gz), 64 | ggml fallback | 124.65–128.98 | 53.36–54.15 | **2.301–2.383×** |
+| [direct](../benchmarks/evidence/matrix-direct.tar.gz), 64 | same panels, linked dots | 111.48–112.93 | 53.00–54.48 | 2.060–2.113× |
+| [trees](../benchmarks/evidence/matrix-trees.tar.gz), 64 | intrinsics, separate trees | 52.13–52.72 | 53.18–54.38 | **0.969–0.982×** |
+| [odd](../benchmarks/evidence/matrix-odd.tar.gz), 41 | ggml fallback | 80.40–82.84 | 35.00–35.76 | 2.270–2.337× |
+| [decode](../benchmarks/evidence/matrix-decode.tar.gz), 16+4 | ggml fallback | 58.40–59.51 | 41.26–42.10 | 1.412–1.431× |
+| [serial](../benchmarks/evidence/matrix-serial.tar.gz), all 64 | 64 individual evaluations | 401.11–402.60 | 65.87–66.25 | 6.073–6.107× |
+
+For the primary comparison the paired medians and individual 95%
+bootstrap intervals were:
+
+| Seed | First layout | Reversed layout |
+|---|---:|---:|
+| 11 | 2.335 [2.332, 2.341] | 2.383 [2.381, 2.391] |
+| 29 | 2.345 [2.340, 2.348] | 2.328 [2.326, 2.330] |
+| 47 | 2.355 [2.352, 2.358] | 2.301 [2.298, 2.302] |
+
+The serial comparison also changes batching and reuse of weights. The
+16+4 trial changes only prefill; all four single-token steps keep the
+original matrix path. An initial 16+4 session was discarded for activity
+on another CPU (81% in one window). The 41-token run reproduced the
+seed-29 single-token decision above.
+
+### Match stock batching
+
+Here the candidate is the one-chain 4×4 intrinsics path with fallback,
+mode 8. Both arms keep the default attention policy. These tests use 64
+tokens and request only the last position.
+
+| Suite | Baseline | Baseline ms | 4×4 ms | Paired speedup |
+|---|---|---:|---:|---:|
+| [stock](../benchmarks/evidence/matrix-stock.tar.gz) | Original batched SGEMM | 46.15–46.44 | 38.92–39.49 | **1.176–1.186×** |
+| [batch](../benchmarks/evidence/matrix-batch.tar.gz) | Same panel loop, separate trees | 40.36–40.68 | 38.69–38.98 | 1.041–1.046× |
+
+The packed reductions helped in this one-chain control. The two-chain
+result went the other way. Changing instruction selection, scheduling
+and calls together prevents attribution to shuffle counts alone.
+For scale, `llvm-nm -S build/product.o` gives 1,470 bytes for
+`packed_batch`, 1,924 for `plain_batch`, 1,634 for `plain_rows`, and
+2,511 for their shared `traverse`. The 660-byte assembly is separate.
+These results cover this BF16 model, batch policy and CPU build.

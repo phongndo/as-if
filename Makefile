@@ -55,6 +55,10 @@ asm: build/channel.ll
 bench-test: | build
 	python3 -B -m unittest discover -s benchmarks -v
 
+.PHONY: evidence
+evidence:
+	python3 -B benchmarks/evidence.py
+
 agents:
 	python3 tools/worker.py check
 

@@ -244,3 +244,53 @@ The [native tests](../tests/llvm/native.c) passed:
 The sweeps cover decision boundaries and individual radicands, leaving
 most of the 2⁶⁴ possible pairs untested. The arithmetic theorem covers
 all pairs; native execution and compiler testing supply separate evidence.
+
+## Filter throughput
+
+With an independent threshold per element and 2,048 warm inputs, the
+LLVM pass accelerated ordered `<` by **2.003–2.056×** in binary32 and
+**2.978–3.162×** in binary64. The large-array result for the same
+operation was close to parity, including a small binary32 regression.
+This is a loop producing one byte per input on one Ryzen 9 9950X core.
+
+[Plan](../benchmarks/root-plan.md), [replay](../benchmarks/README.md#first-cpu-study)
+and [dynamic data](../benchmarks/evidence/root-dynamic.tar.gz), revision
+`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`. Ranges span the six medians
+from seeds 11, 29 and 47 and two link orders. Times are ns/element.
+`opt` uses the pass; `rd` is the separate downward-rounding control.
+
+| Dynamic | Stock time | `opt` time | Stock / `opt` | Stock / `rd` |
+|---|---:|---:|---:|---:|
+| binary32 `<` | 0.0545–0.0562 | 0.0271–0.0271 | 2.003–2.056 | 2.077–2.103 |
+| binary32 `>` | 0.0540–0.0549 | 0.0303–0.0304 | 1.782–1.798 | 2.063–2.096 |
+| binary64 `<` | 0.1749–0.1791 | 0.0568–0.0593 | 2.978–3.162 | 3.283–3.473 |
+| binary64 `>` | 0.1760–0.1819 | 0.0619–0.0631 | 2.792–2.882 | 3.261–3.454 |
+
+For binary32 `<`, first layout, seed 11: 2.015× [1.990, 2.050].
+The 95% intervals straddle 2 for four of the six comparisons. Unordered
+`ugt` was the weakest dynamic case, 0.988–1.009× for binary32 and
+1.636–1.787× for binary64. Across the 24 functions the ELF `.text`
+section grew from 4,544 to 9,148 bytes. The four directed controls
+occupied 2,257 bytes and the four hoisted controls 3,200 bytes.
+
+| Other `<` cases | binary32 speedup | binary64 speedup |
+|---|---:|---:|
+| [Near a rounding boundary](../benchmarks/evidence/root-near.tar.gz), dynamic | 2.199–2.233 | 3.237–3.514 |
+| [Literal](../benchmarks/evidence/root-literal.tar.gz), next value above 1.5 | 3.166–3.416 | 4.392–4.663 |
+| [Invariant](../benchmarks/evidence/root-invariant.tar.gz), pass | 2.552–2.573 | 3.739–3.880 |
+| Invariant, compute one integer cutoff per call | 3.059–3.076 | 3.994–4.057 |
+| [17 elements](../benchmarks/evidence/root-size.tar.gz), dynamic | 0.935–1.000 | 2.118–2.381 |
+| 17 elements, compute one integer cutoff | 0.754–0.811 | 0.976–1.038 |
+| 257 elements, dynamic | 1.873–1.959 | 3.048–3.252 |
+| 65,539 elements, dynamic | 1.355–1.545 | 1.726–1.896 |
+| [8,388,608 elements](../benchmarks/evidence/root-stream.tar.gz), dynamic | 0.983–0.992 | 0.999–1.009 |
+| 8,388,608 elements, literal | 1.008–1.035 | 1.439–1.483 |
+| 8,388,608 elements, compute one integer cutoff | 0.997–1.033 | 1.394–1.425 |
+
+For invariant `>` the hoisted control reached 4.403–4.437× and
+6.164–6.305× respectively at 2,048 elements. It includes setup,
+which makes short rows less attractive. Larger dynamic filters read
+two arrays. The data do not establish a memory bandwidth limit.
+The first `size` session was excluded when another CPU reached 78%
+in an activity window. All 384 accepted comparisons, including every
+predicate and control, are in the six archives.

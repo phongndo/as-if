@@ -38,7 +38,12 @@ a different next token when asked to process the same prefix in a batch.
 An eight-output BF16 kernel preserves the reduction order of the single-row
 code. Lean [compares its bytes with the compiled ggml dot routine](docs/x86.md#compiled-ggml-row-dot).
 With vector attention, the tiled version matched every sequential logit
-bit in 36 batch tests. The full graph comparison is empirical.
+bit in 36 batch tests. The full graph comparison is empirical. On one
+9950X core, [64-token prefill](docs/matrix.md#whole-model-timing) was
+2.30–2.38× faster than forcing the original row routine. A matched
+intrinsics tile was slightly faster than the assembly. A separate
+one-chain tile preserved stock batched logits and improved throughput
+by 1.18× over stock.
 
 ## Compiler experiment: eliminate square roots in comparisons
 
@@ -85,6 +90,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | --- | --- |
 | `make check` | Lean and axiom audit, native CPU test, two ELF objects, SPIR-V validation, packed row and earlier experiments |
 | `make replay` | Fresh kernel replay of `AsIf` with one thread |
+| `make evidence` | Replay the [CPU study](benchmarks/README.md#first-cpu-study), including matched controls and regressions |
 | `make x86-text` / `make scalar-isa` | Check object bytes / compare x86-64 register and flag effects with the Lean model |
 | `make cpu-all` | Native scalar assembly versus the C oracle on all 2³² inputs |
 | `make row-text packed-isa` | Match packed bytes and compare hardware register, mask and memory observations with decoded execution |
