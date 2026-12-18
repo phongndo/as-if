@@ -14,7 +14,16 @@ struct test {
     uint64_t c;
     batch *stock, *opt;
 };
-#if defined(PROMOTE)
+#if defined(DIFFERENCE)
+#include "difference_cases.h"
+#if DIFFERENCE == 1
+#include "difference-table.h"
+static const char *strategy = "difference";
+#else
+#include "difference_ext-table.h"
+static const char *strategy = "promoted difference";
+#endif
+#elif defined(PROMOTE)
 #include "../../experiments/divide/promote.h"
 #if PROMOTE == 1
 #include "promote-table.h"
@@ -34,15 +43,23 @@ static const char *strategy = "division";
 static void check(const struct test *t, unsigned base, uint64_t *seed) {
     unsigned char a[64], b[64], stock[34], opt[34], expected[32];
     struct format f = formats[t->k];
-    uint64_t mask = 2*f.sign - 1, x[32], y[32];
+    uint64_t x[32], y[32];
+#ifndef DIFFERENCE
+    uint64_t mask = 2*f.sign - 1;
 #ifdef PROMOTE
     uint64_t cut = promote_floor(t->c);
 #else
     uint64_t cut = t->c;
 #endif
+#endif
     unsigned size = f.width/8;
     for (unsigned i = 0; i < t->lanes; ++i) {
         unsigned j = base + i;
+#ifdef DIFFERENCE
+        uint64_t u, v;
+        difference_pair(f, seed, j, &u, &v);
+        uint64_t q = quotient(f, u, subtract(f, v, u));
+#else
         uint64_t u = draw(seed) & mask, v = draw(seed) & mask;
         if (j < 1024) {
             u = edge(f, j >> 5);
@@ -85,11 +102,12 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
                 u = (product(f, v, cut) + (j % 5) - 2) & mask;
             }
         }
+        uint64_t q = quotient(f, u, v);
+#endif
         x[i] = u; y[i] = v;
         memcpy(a + size*i, &u, size);
         memcpy(b + size*i, &v, size);
-        uint64_t q = quotient(f, u, v);
-#ifdef PROMOTE
+#if defined(PROMOTE) || DIFFERENCE == 2
         expected[i] = ordered_gt(formats[3], extend32(q), t->c) ? 0x33 : 0xcc;
 #else
         expected[i] = q > t->c && q <= f.inf ? 0x33 : 0xcc;

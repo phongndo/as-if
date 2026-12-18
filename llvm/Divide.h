@@ -25,7 +25,31 @@ inline APFloat divisionMidpoint(APFloat C, const fltSemantics &Wide) {
   return C;
 }
 
-enum class DivisionMethod { Widen, Residual, Bits };
+enum class DivisionMethod { Widen, Residual, Bits, Difference };
+
+// For RN(x / RN(y-x)) > 2^E, E = -1 or 0, the sign of
+// (1+2^-E)*x-y decides the strict test once oriented by x > y.
+// At equality RN(y-x) can be +0: the strict direction matters.
+// See AsIf.Division.Difference.lower.
+inline Value *differenceTest(IRBuilder<> &B, BinaryOperator &Div, int E) {
+  auto *Sub = dyn_cast<BinaryOperator>(Div.getOperand(1));
+  Value *X = Div.getOperand(0);
+  if ((E != -1 && E != 0) || !Sub || Sub->getOpcode() != Instruction::FSub ||
+      Sub->getOperand(1) != X || !Sub->hasOneUse() ||
+      Sub->getFastMathFlags().any() || Sub->getMetadata(LLVMContext::MD_fpmath))
+    return nullptr;
+  Value *Y = Sub->getOperand(0);
+  Type *T = X->getType();
+  if (!isGuaranteedNotToBeUndefOrPoison(X))
+    X = B.CreateFreeze(X, "asif.x");
+  if (!isGuaranteedNotToBeUndefOrPoison(Y))
+    Y = B.CreateFreeze(Y, "asif.y");
+  Value *M = ConstantFP::get(T, E == -1 ? 3.0 : 2.0);
+  Value *Z = B.CreateFMA(M, X, B.CreateFNeg(Y), {}, "asif.residual");
+  Value *Reverse = B.CreateFCmpOGT(X, Y, "asif.reverse");
+  Value *R = B.CreateSelect(Reverse, B.CreateFNeg(Z), Z, "asif.oriented");
+  return B.CreateFCmpOGT(R, ConstantFP::getZero(T), "asif.above");
+}
 
 inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
   auto P = Cmp.getPredicate();
@@ -84,6 +108,16 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
 
   IRBuilder<> B(&Cmp);
   int E = C.getExactLog2();
+  auto replace = [&](Value *Result) {
+    Cmp.replaceAllUsesWith(Invert ? B.CreateNot(Result) : Result);
+    Cmp.eraseFromParent();
+    RecursivelyDeleteTriviallyDeadInstructions(LHS);
+    return true;
+  };
+  if (Method == DivisionMethod::Difference) {
+    Value *Result = differenceTest(B, *Div, E);
+    return Result && replace(Result);
+  }
   // Avoid introducing any bfloat arithmetic or bfloat comparisons:
   // they can lower via a conversion which flushes subnormals on x86.
   bool Scale = E != INT_MIN && E <= 0 && !Elt->isBFloatTy();
@@ -155,13 +189,7 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
     A = B.CreateFPExt(A, V);
     D = B.CreateFMul(B.CreateFPExt(D, V), ConstantFP::get(V, M), "asif.mid");
   }
-  Value *Result = B.CreateFCmpOGT(A, D, "asif.above");
-  if (Invert)
-    Result = B.CreateNot(Result);
-  Cmp.replaceAllUsesWith(Result);
-  Cmp.eraseFromParent();
-  RecursivelyDeleteTriviallyDeadInstructions(LHS);
-  return true;
+  return replace(B.CreateFCmpOGT(A, D, "asif.above"));
 }
 } // namespace asif
 

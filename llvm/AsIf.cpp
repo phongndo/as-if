@@ -200,7 +200,7 @@ static bool foldChain(FCmpInst &Cmp) {
   return true;
 }
 
-enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits };
+enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits, Difference };
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *Shape = Cmp.getOperand(0)->getType();
@@ -224,6 +224,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return asif::foldDivide(Cmp, asif::DivisionMethod::Residual);
   if (Kind == Strategy::DivideBits)
     return asif::foldDivide(Cmp, asif::DivisionMethod::Bits);
+  if (Kind == Strategy::Difference)
+    return asif::foldDivide(Cmp, asif::DivisionMethod::Difference);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -294,6 +296,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::DivideFMA));
                   else if (Name == "as-if-divide-bits")
                     FPM.addPass(AsIfPass(Strategy::DivideBits));
+                  else if (Name == "as-if-divide-difference")
+                    FPM.addPass(AsIfPass(Strategy::Difference));
                   else
                     return false;
                   return true;

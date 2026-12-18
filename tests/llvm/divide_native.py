@@ -73,10 +73,13 @@ def build(stem, thresholds):
             raise ValueError("remaining division")
         if label == "stock" and "vdiv" not in dis:
             raise ValueError("missing baseline")
-        if partner and label == "opt":
+        if (partner or stem.startswith("difference")) and label == "opt":
             if "vcvt" in dis or "callq" in dis:
                 raise ValueError("unexpected format conversion or library call")
-            for suffix in (("ps", "pd", "ss", "sd") if stem == "residual" else ("ps", "ss")):
+            if stem.startswith("difference") and "vsub" in dis:
+                raise ValueError("remaining standalone subtraction")
+            both = stem in ("residual", "difference")
+            for suffix in (("ps", "pd", "ss", "sd") if both else ("ps", "ss")):
                 if not any(("vfm" in line or "vfnm" in line) and suffix in line
                            for line in dis.splitlines()):
                     raise ValueError(f"missing fused instruction ({suffix})")

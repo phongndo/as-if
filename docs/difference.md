@@ -92,3 +92,46 @@ The sweep agreed on 25,769,803,776 probe pairs, of which 14,970,055,318
 exceeded one half and 6,442,385,402 exceeded one. The binary contains
 separate `vsubss`, `vdivss` and `vfmsub231ss` instructions for the
 two methods.
+
+## LLVM experiment
+
+`opt -load-pass-plugin=build/AsIf.so -passes=as-if-divide-difference
+-verify-each` selects only this rule. The [matcher](../llvm/Divide.h)
+requires an ordinary single-use `fsub` whose second operand is the
+dividend, a single-use `fdiv` and optionally a single-use `fpext` to
+double. As in the other [quotient passes](divide.md#llvm-23-experiment),
+normalize the predicate and constant first. This version takes binary32
+and binary64 scalars or fixed-length vectors with splat thresholds.
+Possibly undefined operands are frozen before sharing them between
+the direction comparison and the FMA. This experiment keeps the
+signed-zero distinction even in the exceptional cases.
+
+`make difference-proof` [parses the transformed functions](../tests/llvm/difference.py)
+and checks the exact coefficient, input order, sign changes, select,
+comparison and optional complement against `verified` or `promoted`.
+The 65 unchanged controls include constrained FP, strict functions,
+denormal overrides, fast-math flags, `!fpmath`, other uses of the
+intermediates, wrong operand sharing, out-of-range thresholds, poison
+splats and scalable vectors. Lean distinguishes three mutations:
+using two in place of three, reversing the direction and negating the
+wrong input.
+
+| Fixture | Functions | Lanes | Distinct proofs | Native pair/shape checks | `.text` bytes, before → after |
+|---|---:|---:|---:|---:|---:|
+| Same precision | 96 | 512 | 32 | 3,145,728 | 3,569 → 5,110 |
+| Float extended to double | 192 | 1,344 | 64 | 6,291,456 | 10,229 → 10,230 |
+
+`make difference-native` separately compiles the generated functions
+and their [callers](../tests/llvm/divide_native.py) with `llc -O3
+-mtriple=x86_64-unknown-linux-gnu -mcpu=native -relocation-model=pic`.
+Both arms matched the integer oracle on z, including all eight predicate
+orientations per pair. The C caller also passed UBSan. The 288 static
+subtractions and 288 divides became 288 fused instructions. No
+conversion, standalone FP subtraction, division or call remained in
+the optimized objects. Their SHA-256 digests, in table order, are
+`cdaa26a87c2266224e2ee1be66bdb16d9a2a2d74579ae1375d634cb027f6574a`
+and `e1752e82e928a2677216e6e3e75e77d1bd7be9ad57c5ec4e3779cfac4a5a1db6`.
+
+The kernel checks reflected expressions on defined lanes. The fixture
+generator, parser, treatment of `undef` and poison, correspondence to
+LLVM semantics and emitted machine code require separate trust.

@@ -62,4 +62,15 @@ divide-native: divide-proof
 	$(ROW_CC) -DPROMOTE=3 -Ibuild tests/llvm/divide_native.c build/promote_fma-{call,stock}.o build/promote_bits-opt.o -o build/test-promote-bits
 	./build/test-promote-bits
 
-check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof
+.PHONY: difference-proof difference-native
+difference-proof: $(PLUGIN) proof
+	python3 -B tests/llvm/difference.py
+
+difference-native: difference-proof
+	python3 -B tests/llvm/difference.py --native
+	$(ROW_CC) -DDIFFERENCE=1 -Ibuild tests/llvm/divide_native.c build/difference-{call,stock,opt}.o -o build/test-difference
+	./build/test-difference
+	$(ROW_CC) -DDIFFERENCE=2 -Ibuild tests/llvm/divide_native.c build/difference_ext-{call,stock,opt}.o -o build/test-difference-ext
+	./build/test-difference-ext
+
+check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof difference-proof
