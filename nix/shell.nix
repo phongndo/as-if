@@ -1,0 +1,68 @@
+{
+  mkShell,
+  llvmPackages_23,
+  elan,
+  git,
+  jujutsu,
+  gnumake,
+  cmake,
+  ninja,
+  pkg-config,
+  python3,
+  curl,
+  jq,
+  patch,
+  unzip,
+  zlib,
+  libpng,
+  lib,
+  stdenv,
+  util-linux,
+  spirv-tools,
+  vulkan-loader,
+  vulkan-headers,
+  vulkan-tools,
+  mesa,
+}:
+
+let
+  llvm = llvmPackages_23;
+in
+mkShell {
+  # Elan honors lean-toolchain. nixpkgs.lean4 at this pin is an older release.
+  packages = [
+    elan
+    llvm.clang
+    llvm.llvm
+    llvm.llvm.dev
+    git
+    jujutsu
+    gnumake
+    cmake
+    ninja
+    pkg-config
+    python3
+    curl
+    jq
+    patch
+    unzip
+    zlib
+    libpng
+    spirv-tools
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isLinux [
+    util-linux
+    vulkan-loader
+    vulkan-headers
+    vulkan-tools
+  ];
+
+  # Set VK_DRIVER_FILES only for explicitly targeted tests, never globally.
+  AS_IF_ICD_DIR = lib.optionalString stdenv.hostPlatform.isLinux "${mesa}/share/vulkan/icd.d";
+  LLVM_DIR = "${llvm.llvm.dev}/lib/cmake/llvm";
+  shellHook = ''
+    export CC=clang CXX=clang++
+    export LEAN_NUM_THREADS="''${LEAN_NUM_THREADS:-4}"
+    export CMAKE_BUILD_PARALLEL_LEVEL="''${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+  '';
+}

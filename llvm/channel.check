@@ -1,0 +1,26 @@
+; The pinned Clang version preserves the division and infers nnan on some
+; guarded multiplies. This is a check on emitted IR, not a permission to
+; introduce nnan. Keep any restricted rewrite's own flag policy separate.
+
+; CHECK-LABEL: @baseline(
+; CHECK: [[Q:%[^ ]+]] = fdiv float {{.*}}, 2.570000e+02
+; CHECK: [[OK:%[^ ]+]] = fcmp ult float [[Q]], 2.550000e+02
+; CHECK: [[B:%[^ ]+]] = fadd float [[Q]], 5.000000e-01
+; CHECK: [[N:%[^ ]+]] = fptoui float [[B]] to i8
+; CHECK: select i1 [[OK]], i8 [[N]], i8 -1
+
+; CHECK-LABEL: @candidate(
+; CHECK: [[R:%[^ ]+]] = fmul {{(nnan )?}}float {{.*}}, f0x3B7F00FF
+; CHECK: [[OK2:%[^ ]+]] = fcmp ult float [[R]], 2.550000e+02
+; CHECK: [[B2:%[^ ]+]] = fadd float [[R]], 5.000000e-01
+; CHECK: [[N2:%[^ ]+]] = fptoui float [[B2]] to i8
+; CHECK: select i1 [[OK2]], i8 [[N2]], i8 -1
+
+; CHECK-LABEL: @control_div(
+; CHECK: fdiv float {{.*}}, 2.550000e+02
+; CHECK-LABEL: @control_mul(
+; CHECK: fmul {{(nnan )?}}float {{.*}}, f0x3B808081
+; CHECK-LABEL: @expose_div(
+; CHECK: fdiv float {{.*}}, 2.570000e+02
+; CHECK-LABEL: @expose_mul(
+; CHECK: fmul float {{.*}}, f0x3B7F00FF

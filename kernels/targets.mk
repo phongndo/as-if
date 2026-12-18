@@ -1,0 +1,70 @@
+ARCH := $(subst arm64,aarch64,$(shell uname -m))
+CPU_SRC := kernels/$(ARCH)/bf16.S
+CPU_TEST := tests/kernels/cpu.c
+GPU_TEST := tests/kernels/vulkan.c
+VK := build/bf16.spv
+ICD = $(AS_IF_ICD_DIR)/$(1)_icd.$(ARCH).json
+
+.PHONY: cpu cpu-all objects shader gpu gpu-amd gpu-soft gpu-isa lowering artifacts
+
+check: cpu objects shader lowering
+
+build/test-cpu: $(CPU_SRC) $(CPU_TEST) tests/kernels/vectors.h kernels/targets.mk | build
+	clang $(FLAGS) $(CPU_SRC) $(CPU_TEST) -o $@
+
+cpu: build/test-cpu
+	./$<
+
+cpu-all: build/test-cpu
+	./$< --all
+
+# Cross-assemble both ELF targets even on a host with only one CPU ISA.
+build/bf16-%.o: kernels/%/bf16.S kernels/targets.mk | build
+	"$$(clang -print-prog-name=clang)" --target=$*-unknown-linux-gnu -c $< -o $@
+
+objects: build/bf16-x86_64.o build/bf16-aarch64.o
+	@for f in $^; do \
+		llvm-objdump -dr "$$f" > "$$f.dis"; \
+		llvm-objcopy --dump-section .text="$$f.text" "$$f" /dev/null; \
+		test -s "$$f.text"; \
+	done
+
+$(VK): kernels/vulkan/bf16.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+
+shader: $(VK)
+	spirv-val --target-env vulkan1.1 $<
+	spirv-dis $< -o build/bf16.spv.dis
+
+build/test-vulkan: $(GPU_TEST) tests/kernels/vectors.h kernels/targets.mk | build
+	clang $(FLAGS) $< -lvulkan -o $@
+
+gpu: shader build/test-vulkan
+	./build/test-vulkan $(VK)
+
+gpu-amd: shader build/test-vulkan
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan $(VK)
+
+gpu-soft: shader build/test-vulkan
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan $(VK) --software
+
+# RADV prints the native compute program after the compiler's intermediate forms.
+gpu-isa: shader build/test-vulkan
+	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
+		./build/test-vulkan $(VK) 2>build/radv.log || { tail -20 build/radv.log; exit 1; }
+	sed -n '/^disasm:/,$$p' build/radv.log > build/bf16-amd.dis
+	grep -q s_endpgm build/bf16-amd.dis
+
+# Deliberately host-specific: the Nix compiler wrapper filters -march=native
+# by default. Restrict the override to these three local comparison commands.
+ROW_CC := env -u NIX_ENFORCE_NO_NATIVE clang $(FLAGS) -march=native
+lowering: | build
+	$(ROW_CC) -S -emit-llvm experiments/bf16/row.c -o build/row.ll
+	opt -passes=verify -disable-output build/row.ll
+	$(ROW_CC) -S experiments/bf16/row.c -o build/row.s
+	$(ROW_CC) experiments/bf16/row.c tests/kernels/row.c -o build/test-row
+	./build/test-row
+
+artifacts: objects shader
+	sha256sum build/bf16-{x86_64,aarch64}.o.text $(VK) >build/sha256sums
+	cat build/sha256sums

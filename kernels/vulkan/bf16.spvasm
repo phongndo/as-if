@@ -1,0 +1,62 @@
+; Vulkan 1.1 compute shader. One word in, one zero-extended BF16 out.
+; The input descriptor's range is the logical length; stores are disjoint.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %words ArrayStride 4
+               OpMemberDecorate %buffer 0 Offset 0
+               OpDecorate %buffer Block
+               OpDecorate %src DescriptorSet 0
+               OpDecorate %src Binding 0
+               OpDecorate %src NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 1
+               OpDecorate %dst NonReadable
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+          %u = OpTypeInt 32 0
+         %u3 = OpTypeVector %u 3
+      %input = OpTypePointer Input %u3
+         %id = OpVariable %input Input
+      %words = OpTypeRuntimeArray %u
+     %buffer = OpTypeStruct %words
+     %bufptr = OpTypePointer StorageBuffer %buffer
+     %u32ptr = OpTypePointer StorageBuffer %u
+        %src = OpVariable %bufptr StorageBuffer
+        %dst = OpVariable %bufptr StorageBuffer
+       %zero = OpConstant %u 0
+        %one = OpConstant %u 1
+        %cut = OpConstant %u 16
+      %quiet = OpConstant %u 64
+       %bias = OpConstant %u 0x7fff
+        %abs = OpConstant %u 0x7fffffff
+        %inf = OpConstant %u 0x7f800000
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %tid = OpLoad %u3 %id
+          %i = OpCompositeExtract %u %tid 0
+          %n = OpArrayLength %u %src 0
+      %valid = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+         %in = OpAccessChain %u32ptr %src %zero %i
+          %x = OpLoad %u %in
+         %hi = OpShiftRightLogical %u %x %cut
+        %odd = OpBitwiseAnd %u %hi %one
+          %a = OpIAdd %u %x %bias
+          %b = OpIAdd %u %a %odd
+    %rounded = OpShiftRightLogical %u %b %cut
+        %mag = OpBitwiseAnd %u %x %abs
+        %nan = OpUGreaterThan %bool %mag %inf
+       %qnan = OpBitwiseOr %u %hi %quiet
+          %y = OpSelect %u %nan %qnan %rounded
+        %out = OpAccessChain %u32ptr %dst %zero %i
+               OpStore %out %y
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

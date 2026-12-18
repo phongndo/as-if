@@ -1,0 +1,25 @@
+import Lean
+import AsIf
+
+open Lean
+
+-- Inspect every declaration in imported AsIf modules, including generated ones.
+-- Keep this separate from the proof library so metaprogramming stays out of it.
+run_cmd do
+  let env ← getEnv
+  let allowed := [`propext, `Classical.choice, `Quot.sound]
+  let mut count := 0
+  for name in env.header.moduleNames do
+    unless (`AsIf).isPrefixOf name do continue
+    let some idx := env.getModuleIdx? name | throwError "missing module {name}"
+    for decl in env.header.moduleData[idx.toNat]!.constants do
+      if let .axiomInfo _ := decl then throwError "local axiom: {decl.name}"
+      for ax in ← collectAxioms decl.name do
+        unless allowed.contains ax do throwError "{decl.name} depends on {ax}"
+      if let .thmInfo _ := decl then count := count + 1
+  if count == 0 then throwError "no AsIf theorems were checked"
+  IO.println s!"as-if: audited {count} theorems"
+
+#print axioms AsIf.equal_of_sharedEdges
+#print axioms AsIf.BF16.biasShift_eq_spec
+#print axioms AsIf.Quantize257.unique_nearest_on_grid

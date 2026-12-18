@@ -1,0 +1,64 @@
+SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+.DEFAULT_GOAL := check
+.DELETE_ON_ERROR:
+
+EX := experiments/quantize257
+FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
+export LEAN_NUM_THREADS ?= 4
+
+.PHONY: check doctor proof replay ir asm smoke exhaustive bench-test agents clean
+
+check: doctor proof ir smoke bench-test
+
+doctor:
+	@for tool in lean lake elan jj clang clang++ llvm-config opt llc llvm-objdump llvm-objcopy spirv-as spirv-val spirv-dis FileCheck cmake ninja python3; do command -v "$$tool" >/dev/null || { echo "Missing $$tool. Enter the Nix shell." >&2; exit 1; }; done
+	@lean --version | grep -F "version $$(sed 's/.*:v//' lean-toolchain),"
+	@lake --version
+	@jj --version
+	@clang --version | grep -F "clang version $$(llvm-config --version)"
+	@opt --version | grep -F "LLVM version $$(llvm-config --version)"
+	@test -f "$$(llvm-config --cmakedir)/LLVMConfig.cmake"
+	@python3 --version
+
+proof:
+	lake build
+	lake env lean tests/Audit.lean
+
+replay: proof
+	LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf
+
+build:
+	mkdir -p $@
+
+build/check-channel: $(EX)/channel.c $(EX)/check.c Makefile | build
+	clang $(FLAGS) $(EX)/channel.c $(EX)/check.c -lm -o $@
+
+smoke: build/check-channel
+	./$<
+
+exhaustive: build/check-channel
+	./$< --exhaustive
+
+build/channel.ll: $(EX)/channel.c Makefile | build
+	clang $(FLAGS) -S -emit-llvm $< -o $@
+
+ir: build/channel.ll
+	opt -passes=verify -disable-output $<
+	FileCheck llvm/channel.check --input-file=$<
+	@echo "Verified fixture: $<"
+
+asm: build/channel.ll
+	llc -O3 $< -o build/channel.s
+	@echo "Inspect build/channel.s"
+
+bench-test:
+	python3 -B -m unittest discover -s benchmarks -v
+
+agents:
+	python3 tools/worker.py check
+
+clean:
+	rm -rf build .lake/build
+
+include kernels/targets.mk

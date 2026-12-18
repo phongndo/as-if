@@ -1,0 +1,12 @@
+.direnv/
+.lake/
+.local/
+build/
+result
+result-*
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+.DS_Store

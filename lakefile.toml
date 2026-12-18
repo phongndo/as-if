@@ -1,0 +1,9 @@
+name = "as-if"
+version = "0.1.0-dev"
+defaultTargets = ["AsIf"]
+
+[leanOptions]
+warningAsError = true
+
+[[lean_lib]]
+name = "AsIf"

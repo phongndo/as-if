@@ -1,0 +1,65 @@
+# as-if
+
+**Formally verified software optimization.** The name comes from the
+as-if rule: an implementation can change how a program runs as long as
+it preserves the observable behavior the specification requires.
+
+Our first application is bit-exact floating-point conversion in compilers
+and model runtimes. We want faster CPU and GPU kernels, proofs that apply
+to the code we run, and measurements from real workloads.
+
+## First target: FP32 → BF16
+
+How fast can we convert a tensor without changing a single output bit?
+
+On a Ryzen 9 9950X, converting binary32 `0x00010000` to bfloat16 with
+`VCVTNE2PS2BF16` produced `0x0000`. The exact answer is `0x0001`. A model
+runtime can encounter both behaviors in the same row: full vectors take a
+hardware path and the tail takes a software path. [Reproduce the distinction](docs/bf16.md).
+
+The contract covers every binary32 input, including subnormals and NaNs.
+
+**Starting point:** Lean proves the integer rounding identity. There are
+handwritten scalar [x86-64](kernels/x86_64/bf16.S) and
+[AArch64](kernels/aarch64/bf16.S) routines, a [Vulkan compute shader in
+SPIR-V assembly](kernels/vulkan/bf16.spvasm), an independent test oracle
+and a [packed compiler baseline](experiments/bf16/row.c). Machine-code
+proofs, vectorized replacements, compiler integration and speedups remain open.
+
+## Run
+
+From a checkout with Nix flakes enabled:
+
+```sh
+nix develop --command make check replay
+nix develop --command make cpu-all
+```
+
+Nix pins the toolchain, including Clang/LLVM 23.1.5 and SPIR-V Tools. Elan
+downloads Lean 4.37.0 on first use. Inside the shell:
+
+| Command | Evidence |
+| --- | --- |
+| `make check` | Lean and axiom audit, native CPU test, two ELF objects, SPIR-V validation, packed row and earlier experiments |
+| `make replay` | Fresh kernel replay of `AsIf` with one thread |
+| `make cpu-all` | Native scalar assembly versus the C oracle on all 2³² inputs |
+| `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
+| `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
+| `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |
+| `make gpu` | Linux hardware test through the configured Vulkan driver; refuses CPU devices |
+| `make gpu-amd` / `make gpu-isa` | Pinned RADV hardware test / native instruction dump in `build/bf16-amd.dis` |
+| `make exhaustive` | Earlier ImageMagick divisor-257 C experiment, a separate workload |
+
+The reference host is x86-64 Linux. ARM64 can also run `make cpu cpu-all`
+with Clang and GNU Make. Cross-assembly alone never counts as hardware execution.
+CI uses software Vulkan; run hardware tests separately.
+
+## Develop
+
+Use colocated Jujutsu (`jj git init --colocate` once in a fresh Git clone).
+On `z` use `~/code/as-if`. Read [AGENTS.md](AGENTS.md) for build and workspace
+guidelines. `make agents` checks CLI and model availability without launching
+workers. See the [benchmark protocol](benchmarks/README.md)
+and [earlier image quantization evidence](docs/evidence.md).
+
+The repository builds independently of any private research checkout.
