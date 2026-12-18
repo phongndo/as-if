@@ -14,7 +14,7 @@ BIN = Path("build")
 
 
 @contextmanager
-def driver(name, prompt, steps, seed):
+def driver(name, prompt, steps, seed, *, all_logits=False):
     args = [BIN / name, MODEL, str(prompt), str(steps), str(seed)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         def read(n):
@@ -32,7 +32,7 @@ def driver(name, prompt, steps, seed):
             proc.stdin.write(str(mode).encode("ascii"))
             proc.stdin.flush()
             elapsed, = struct.unpack("=Q", read(8))
-            return elapsed, read(4 * width * (steps+1))
+            return elapsed, read(4 * width * (steps + (prompt if all_logits else 1)))
 
         try:
             yield tokens, run

@@ -1,0 +1,91 @@
+# Two arithmetic orders in CPU inference
+
+With [the pinned SmolLM2 BF16 model, llama.cpp and CPU build](llama.md),
+the highest-scoring next token changed on a 41-token prefix. Computing
+all 41 positions in one batch picked **3711**. Computing the identical
+token IDs one at a time picked **2049**. This is a comparison of finite
+logits with no sampling. Both orders use the same FP32-to-BF16 converter.
+
+```sh
+make llama-build smol-fetch
+make matrix-check
+python3 -B benchmarks/matrix.py --sweep
+```
+
+The [driver](../benchmarks/llama.c) uses one CPU worker and clears the
+context between evaluations. The [test](../benchmarks/matrix.py) checks
+the unmodified executable against pass-through interposition before
+comparing orders. Seed 29, final-position output only, SHA-256 of the
+41 little-endian int32 token IDs:
+`ec252fd4a263ce8134d3d76f2f2ddfab0a66402d2ba7f0557bc16b07b83c7d57`.
+
+| execution | score for 3711 | score for 2049 | SHA-256 of final 49,152 binary32 logits |
+|---|---:|---:|---|
+| stock batch | 22.62970352 | 22.59939957 | `cebeaf78669f713472268c1a1ba51c423547144c3649fead5fa6a642cda2a989` |
+| single tokens | 22.59718895 | 22.59978294 | `623a9f01581fd776173431b3726389f2e4574623f30deebb0eb89b3a1bbe8565` |
+| batch with row dots | 22.59718895 | 22.59978294 | `623a9f01581fd776173431b3726389f2e4574623f30deebb0eb89b3a1bbe8565` |
+
+Requesting logits at every position changes the dimensions of the last
+matrix products. The stock 41-way output still picks 3711 at position 40,
+but its final logit vector hashes to
+`a35b708dbd7d455f1653d30c5789baf86c2e1b24db17150dc3fcb76aa0673842`.
+Compare the same output policy when testing changes.
+
+## Where the calculations differ
+
+The [interposer](../benchmarks/matrix.c) has two independent switches.
+Both call through to the unmodified libraries. All counters are for
+intercepted calls; the driver checks the CPU dot binding and that the
+counts of declined BF16 output entries and vector dots agree.
+
+1. [llamafile_sgemm](https://github.com/ggml-org/llama.cpp/blob/9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567/ggml/src/ggml-cpu/llamafile/sgemm.cpp#L4363-L4451)
+   declines single columns. In the batched BF16 path each output uses
+   one chain of `VDPBF16PS` per vector lane. Declining BF16 × BF16 → F32
+   forces the [row dot](https://github.com/ggml-org/llama.cpp/blob/9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567/ggml/src/ggml-cpu/vec.cpp#L137-L156).
+   With these lengths it splits consecutive 32-element groups between
+   two chains, reduces each separately to binary32, adds them in binary64
+   starting at positive zero, then narrows. The compiled horizontal trees
+   combine offsets 8, 4, 2 and 1 in that order. The intermediate roundings
+   make these two programs observably different.
+2. [CPU flash attention](https://github.com/ggml-org/llama.cpp/blob/9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567/ggml/src/ggml-cpu/ops.cpp#L9684-L9712)
+   can switch to tiles at 64 queries. Setting `use_ref` on a local copy
+   of the parameters for this operator forces the vector path. There are
+   30 calls per batch. The context is too short for split-KV at 512.
+
+For a 64-token prefill with only the final output requested, the BF16
+matrix dispatch accepted 60 products of shape `(m,n,k)=(576,64,576)`,
+60 of `(192,64,576)`, 58 of `(1536,64,576)` and 29 of `(576,64,1536)`.
+The strides were `(k,k,m)` elements. Four single-column products used
+52,800 row dots. Declining all of them instead gave 9,772,608 row dots
+covering 6,655,868,928 input pairs. Four subsequent single-token steps
+in the 16+4 test used 818,688 dots on either path.
+
+## Sweep
+
+Three seeds (11, 29, 47), each with prefixes of lengths 2, 3, 4, 5, 7,
+8, 16, 32, 41, 63, 64 and 128. Request every output. Compare each batch
+to a separate unmodified process evaluating each token sequentially.
+Of 55,001,088 logit words across the 36 cases, 55,000,591 differed for
+stock batching. Greedy choices differed at position 42 of seed 11,
+length 63, and position 40 of seed 29 at lengths 41, 63, 64 and 128.
+These repeated prefixes are dependent observations. No inference about
+frequency in normal requests or model quality follows.
+
+* With row dots alone all 30 cases below 64 matched every serial bit.
+  All six longer cases still differed, starting at position 1. For
+  seed 11, length 64, 3,096,563 of 3,145,728 words differed.
+* With vector attention alone every case still differed. Below 64 this
+  switch left stock batch results unchanged.
+* With both switches all 36 outputs were byte-identical to serial.
+
+The two baselines serve different objectives. Replacing the stock batch
+kernel must preserve its one-chain result. Accelerating reproducible
+batching must preserve the two-chain row result and the appropriate
+attention order. [llama.cpp PR 31504](https://github.com/ggml-org/llama.cpp/pull/31504)
+already proposes routing some batch products through single-row code.
+This experiment concerns a specific CPU and BF16 model. It does not
+reproduce the quantized GPU reports in [issue 25618](https://github.com/ggml-org/llama.cpp/issues/25618).
+The tested `libggml-cpu.so` SHA-256 was
+`94591677eff390ff46db2117e04e34dd0f7ef2da1b01630ef6d5267e8ba06667`,
+`libllama.so` was
+`c256a3b1ef29044e6d1cd712b10f8117d4ec70d2f638d034d9acd7bda5f535e9`.

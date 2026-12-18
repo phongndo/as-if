@@ -58,6 +58,13 @@ def llama():
         ("ggml/src/ggml.c", "741da34e4c7b6158f0c9411dde9fc5e2a96428da"),
         ("ggml/src/ggml-impl.h", "9a04f64b16ce656c4dee288e4f278636e59328da"),
         ("ggml/CMakeLists.txt", "653a7b0dcc4c0984d1f4a96f3344b45aed09d03d"),
+        ("ggml/src/ggml-cpu/ggml-cpu.c", "dc1a34978b38ceee49a57c7c2ee291bcc975d06f"),
+        ("ggml/src/ggml-cpu/ggml-cpu-impl.h", "35aa0c3cff49b82c6d127317ac65bf6bd20df011"),
+        ("ggml/src/ggml-cpu/llamafile/sgemm.cpp", "256ffa4519ab19c7fcadb84c3615a967700d5c3b"),
+        ("ggml/src/ggml-cpu/llamafile/sgemm.h", "867b0c04aee846915938802be8fb5fcfea1ff2cb"),
+        ("ggml/src/ggml-cpu/vec.cpp", "8bd70673b1f32e14e1e7e876e7fe7484a858af66"),
+        ("ggml/src/ggml-cpu/ops.cpp", "eccb836ab466395f05379ec967ce27f80d0e2790"),
+        ("ggml/src/ggml-cpu/common.h", "2c62e6976fe4851a318c183be01ba051de9955c1"),
     ))
 
 

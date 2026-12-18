@@ -1,6 +1,6 @@
 /* One process, one model and one CPU worker. Harness for an unmodified,
- * separately built libllama. Only the BF16 CPU converter is replaceable.
- * The trace build checks the selected converter on every input row. */
+ * separately built libllama. Separate experiments interpose the CPU
+ * converter or the matrix dispatch. The stock build overrides neither. */
 #define _GNU_SOURCE
 #include "clock.h"
 #include "llama.h"
@@ -12,6 +12,12 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+
+#ifdef MATRIX
+extern void matrix_init(void);
+extern void matrix_select(int mode);
+extern void matrix_report(const char *phase);
+#endif
 
 typedef void convert(const float *, ggml_bf16_t *, int64_t);
 
@@ -99,6 +105,11 @@ static void emit(const void *address, size_t count) {
 }
 
 enum { max_batch = 128, max_steps = 16 };
+#ifdef ALL_LOGITS
+enum { all_logits = 1 };
+#else
+enum { all_logits = 0 };
+#endif
 
 static struct llama_batch_ext *batch(struct llama_context *ctx, llama_token *tokens,
                                      int start, int count) {
@@ -108,7 +119,7 @@ static struct llama_batch_ext *batch(struct llama_context *ctx, llama_token *tok
         llama_pos pos = start + i;
         int idx = llama_batch_ext_add_token(b, 0, tokens[pos]);
         if (idx < 0 || !llama_batch_ext_set_pos(b, idx, &pos) ||
-            !llama_batch_ext_set_output_logits(b, idx, i+1 == count)) abort();
+            !llama_batch_ext_set_output_logits(b, idx, all_logits || i+1 == count)) abort();
     }
     return b;
 }
@@ -132,6 +143,9 @@ int main(int argc, char **argv) {
 #endif
     llama_log_set(quiet, NULL);
     llama_backend_init();
+#ifdef MATRIX
+    matrix_init();
+#endif
     if (ggml_get_type_traits_cpu(GGML_TYPE_BF16)->from_float !=
         (ggml_from_float_t)ggml_cpu_fp32_to_bf16) {
         fputs("unexpected CPU converter binding\n", stderr);
@@ -168,8 +182,12 @@ int main(int argc, char **argv) {
     struct llama_batch_ext *batches[1 + max_steps];
     batches[0] = batch(ctx, tokens, 0, prompt);
     for (int i = 1; i <= steps; ++i) batches[i] = batch(ctx, tokens, prompt+i-1, 1);
+    struct llama_batch_ext *serial[max_batch];
+    if (all_logits)
+        for (int i = 0; i < prompt; ++i) serial[i] = batch(ctx, tokens, i, 1);
     size_t bytes = (size_t)width * sizeof(float);
-    float *out = malloc(bytes * (steps+1));
+    int outputs = all_logits ? prompt : 1;
+    float *out = malloc(bytes * (steps+outputs));
     if (!out) abort();
     emit(&width, sizeof width);
     emit(tokens, (prompt+steps)*sizeof *tokens);
@@ -181,22 +199,34 @@ int main(int argc, char **argv) {
 #endif
     int mode;
     while ((mode = getchar()) != EOF) {
+        int sequential = all_logits && mode == 'S';
+        if (sequential) mode = '0';
+#ifdef MATRIX
+        matrix_select(mode);
+#else
         if (mode != '0' && mode != '1') abort();
 #ifdef STOCK
         if (mode != '0') abort();
 #else
         active = mode == '0' ? original : candidate;
 #endif
+#endif
         llama_memory_clear(llama_get_memory(ctx), true);
 #ifdef TIMING
         uint64_t start = ns();
 #endif
-        for (int i = 0; i <= steps; ++i) {
-            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batches[i])) abort();
+        int prefill = sequential ? prompt : 1;
+        for (int i = 0; i < steps+prefill; ++i) {
+            struct llama_batch_ext *b = sequential && i < prompt ? serial[i] : batches[i+1-prefill];
+            if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, b)) abort();
             llama_synchronize(ctx);
-            memcpy(out + (size_t)i * width, llama_get_logits(ctx), bytes);
+            size_t pos = sequential || !i ? i : i+outputs-1;
+            memcpy(out + pos * width, llama_get_logits(ctx), bytes * (sequential || i ? 1 : outputs));
 #ifdef TRACE
             if (!i) report("prefill");
+#endif
+#ifdef MATRIX_TRACE
+            if (i+1 == prefill) matrix_report(sequential ? "serial" : "prefill");
 #endif
         }
 #ifdef TIMING
@@ -207,14 +237,19 @@ int main(int argc, char **argv) {
 #ifdef TRACE
         if (steps) report("decode");
 #endif
-        for (size_t i = 0; i < (size_t)width * (steps+1); ++i)
+#ifdef MATRIX_TRACE
+        if (steps) matrix_report("decode");
+#endif
+        for (size_t i = 0; i < (size_t)width * (steps+outputs); ++i)
             if (!isfinite(out[i])) abort();
         emit(&elapsed, sizeof elapsed);
-        emit(out, bytes * (steps + 1));
+        emit(out, bytes * (steps + outputs));
         fflush(stdout);
     }
     free(out);
     for (int i = 0; i <= steps; ++i) llama_batch_ext_free(batches[i]);
+    if (all_logits)
+        for (int i = 0; i < prompt; ++i) llama_batch_ext_free(serial[i]);
     llama_free(ctx);
     llama_model_free(model);
     llama_backend_free();

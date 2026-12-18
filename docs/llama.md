@@ -81,3 +81,7 @@ and checks the linked and mapped bytes in both interposing executables.
 These observations establish a live optimization site. They provide
 no evidence of subnormal loss on this inference path. See the separate
 [timing plan](../benchmarks/smol-plan.md).
+
+[A separate experiment](matrix.md) traces BF16 matrix dispatch and CPU
+attention. It includes a next-token change with identical input IDs and
+weights when switching from one-token to batched evaluation.

@@ -61,3 +61,18 @@ smol-text: proof build/smol-trace build/smol-time
 
 smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check
+
+MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c
+MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
+	-DSTOCK -DMATRIX -Wl,--export-dynamic
+
+build/smol-all: $(SMOL_DEPS)
+	$(ROW_CC) $(LLAMA_INC) -DSTOCK -DALL_LOGITS $< $(SMOL_LIBS) -o $@
+
+build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC)
+	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_TRACE $(if $(filter build/matrix-all,$@),-DALL_LOGITS) \
+		$(MATRIX_SRC) $(SMOL_LIBS) -o $@
+
+.PHONY: matrix-check
+matrix-check: build/smol-stock build/smol-all build/matrix-trace build/matrix-all
+	python3 -B benchmarks/matrix.py
