@@ -51,8 +51,8 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
-check: packed row-text packed-isa fused-isa rms-isa divide-isa
-.PHONY: divide-isa promote-isa promote-all
+check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa
+.PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all
 check: dot-isa dot-text tile-isa dot merge-isa
 DOT_DEPS := tests/kernels/dot.c kernels/x86_64/dot.h tests/kernels/live.h build/dot-x86_64.o kernels/targets.mk
@@ -104,6 +104,16 @@ promote-isa: proof build/promote-isa
 	./build/promote-isa | lake env lean --run tests/isa/Promote.lean
 
 promote-all: build/promote-isa
+	./$< --all
+
+build/iou-isa: tests/isa/iou.c experiments/nms/iou.h experiments/divide/plan.h \
+		experiments/divide/promote.h tests/llvm/divide_oracle.h kernels/targets.mk | build
+	clang $(FLAGS) -fno-math-errno $< -o $@
+
+iou-isa: proof build/iou-isa
+	./build/iou-isa | lake env lean --run tests/isa/IoU.lean
+
+iou-all: build/iou-isa
 	./$< --all
 
 divide-isa: proof build/divide-isa build/residual-isa promote-isa

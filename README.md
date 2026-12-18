@@ -72,6 +72,9 @@ can remove a scale operation from the FMA's dependency chain.
 In [torchvision non-maximum suppression](docs/nms.md), even the
 precision of the threshold matters: binary32 `3/10` exceeds double
 `0.3`, while rounding that threshold to binary32 loses the decision.
+At a [half threshold](docs/nms.md#a-fused-test-at-one-half) a single
+FMA tests the rounded intersection-over-union comparison. Lean proves
+the resulting sequence of kept indices for two vector schedules.
 
 ## One rounding for half and BF16 FMA
 
@@ -113,6 +116,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |
 | `make divide-proof divide-isa divide-native` | [Quotient comparisons](docs/divide.md), integer and hardware oracles, scalar and vector fixtures |
 | `make promote-isa promote-all` | [Runtime double thresholds](docs/divide.md#a-wider-runtime-threshold) for binary32 quotients, including every normal cutoff interval |
+| `make iou-isa iou-all` | [Rounded intersection over union](docs/nms.md#one-guard-for-all-pairs) and both half-threshold boundary probes for every nonnegative finite binary32 intersection |
 | `make detector-fetch` then `make detector-capture nms-original` | Optional [Faster R-CNN inputs and original torchvision CPU NMS](docs/nms.md) |
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |

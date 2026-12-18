@@ -41,6 +41,105 @@ These theorems assume agreement of the two pair tests where required.
 They do not verify the sort, tensor layout, memory accesses, C++ code
 generation or the dispatcher. Replay them with `make check replay`.
 
+## One guard for all pairs
+
+Write `A` and `B` for the two rounded areas, `I` for the rounded
+intersection, `S = RN(A+B)` and `D = RN(S-I)`. All operations use
+round-to-nearest, ties to even, with gradual underflow. Keep the
+parentheses: identical `[0,0,FLT_MAX,1]` boxes give `S = +∞` and
+`I/D = 0`. Reassociating to `A+(B-I)` would give a quotient of one.
+
+[`IoU.bounds`](../AsIf/Optimizations/IoU.lean) proves that if both area
+**words** are below positive infinity in unsigned order, then
+
+```
+0 ≤ I ≤ min(A,B) ≤ D ≤ +∞.
+```
+
+This test excludes negative zero as well as negative, infinite and NaN
+areas. A finite area forces both rounded differences and their operands
+to be finite. In each dimension the clamped intersection extent is at
+most the magnitude of either source extent, even if both dimensions
+are inverted. Monotone rounding preserves the product bounds. Doubling
+the smaller area is exact on the unbounded binary grid, so `S` is at
+least that large or overflows to infinity. Subtracting `I` and rounding
+again cannot go below the smaller area.
+
+Consequently one unsigned interval check per area suffices to take the
+[guarded residual path](divide.md#subtracting-from-the-exponent) for
+**every** pair. For example, with a double threshold of `0.7` the
+floored binary32 cutoff `c` has word `0x3f333333`. Require all area
+words in `[0x0d000000,0x7f800000)` and test
+
+```
+fma(-c, D, I) > bitcast_float(bits(D) - 0x0c800000)
+```
+
+There is no per-pair sign or exponent test. This works even when
+`D = +∞`. In general let `e` be the exponent field of the floored
+cutoff, `25 ≤ e ≤ 151`, and `k = 151-e`. The area lower bound is
+`(k+1)<<23` and the bit subtraction is `k<<23`.
+
+## A fused test at one half
+
+For the full interval of double thresholds `[0.5, 0.5+2⁻²⁴)`, allow
+areas down to **positive zero**. The comparison becomes
+
+```
+RN(I / RN(S-I)) > 0.5   ↔   fma(3, I, -S) > 0.
+```
+
+[`IoU.half_fused`](../AsIf/Optimizations/IoUHalf.lean) accounts for
+both roundings. First, the quotient test reduces to `D < 2I`. For
+finite `S ≥ 2I`, if `S < 3I`, the exact difference falls below `2I`
+by at least half the preceding gap. Indeed `S` is a multiple of the
+spacing at `2I`, which is either the minimum unit or twice the spacing
+at `I`. In the latter case a half-gap tie requires an odd significand
+at `2I`: its even predecessor wins the tie. For `S ≥ 3I` monotonicity
+suffices. Finally `3I-S` is an integer multiple of the smallest
+subnormal, so a positive result cannot round to zero. Overflow of `S`
+always gives a false decision. This also handles `I=S=0`, whose
+quotient is NaN. `half32` and `half64` instantiate the pair theorem.
+
+[`IoU.verified`](../AsIf/Optimizations/IoUCheck.lean) composes the
+geometry, arithmetic, promoted comparison and both 16-lane schedules.
+It quantifies over all binary32 coordinate words, all binary64 threshold
+words and an arbitrary supplied order. An unsupported threshold or
+failed area check selects the scalar reference for the whole call.
+The observable is the complete list of original IDs in score order.
+The theorem starts after sorting. It models neither NaN payload identity
+nor exception flags, trapping or non-default floating-point controls.
+The reference uses a chosen NaN per precision and ordered comparisons.
+This is a source-level theorem; the C++ implementation and physical ISA
+are separate checks.
+
+### Why the rounding points matter
+
+These binary32 rectangles share the origin; the table gives their
+opposite corners as hexadecimal words. The first box always has height
+one. The three [kernel-checked witnesses](../AsIf/Optimizations/IoUCheck.lean)
+use the actual rounded areas and intersections.
+
+| First width | Second width, height | Double threshold | Hit | Failed alternative |
+|---|---|---:|---|---|
+| `3f800003` | `3f800003,3fffffff` | 0.5 | yes | `RN(3I) = S` loses a strict hit |
+| `3fc00026` | `3fc00025,3fb6db6d` | 0.7 | yes | using exact `S-I` with the correct quotient midpoint loses a hit |
+| `3f800001` | `3f800001,3fb6db6e` | 0.7 | no | `17I > 7S` gives a false positive |
+
+`make iou-isa` compares [hardware](../tests/isa/iou.c) against the
+[Lean evaluation](../tests/isa/IoU.lean), with an independent integer
+quotient oracle. On the 9950X, all 8,192 binary32 pairs matched: 3,381
+half, 2,211 residual, 2,266 area and 334 threshold fallbacks. Another
+1,048,576 binary64 pairs checked the fused test against hardware and
+integer quotient rounding. `make iou-all` visits both boundary probes
+for **every** finite sign-clear binary32 `I`: the last float below
+exact `3I` and its successor (zero and the minimum subnormal for `I=0`).
+It substitutes infinity if the finite probe would violate `S ≥ 2I`.
+Of 4,278,190,080 probes, 4,269,801,472 were unmodified. Hardware
+division and the FMA agreed with the exact binary64 comparison throughout;
+using `RN(3I)` instead changed 706,041,257 decisions. These are boundary
+tests, not the frequency of differences on detector inputs.
+
 ## Replay
 
 Use the pinned Nix environment on z (x86-64 Linux, CPython 3.14).
