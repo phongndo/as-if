@@ -75,6 +75,9 @@ run_cmd do
 #print axioms AsIf.Division.Residual.make
 #print axioms AsIf.Division.Residual.underflow
 #print axioms AsIf.Division.Residual.overestimate
+#print axioms AsIf.Division.Residual.lower_bits
+#print axioms AsIf.Division.Residual.guarded
+#print axioms AsIf.Division.Residual.mixed_correct
 #print axioms AsIf.Sum.round_add
 #print axioms AsIf.Sum.correct
 #print axioms AsIf.X86.BF16Scalar.correct

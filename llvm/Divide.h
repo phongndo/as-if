@@ -25,7 +25,9 @@ inline APFloat divisionMidpoint(APFloat C, const fltSemantics &Wide) {
   return C;
 }
 
-inline bool foldDivide(FCmpInst &Cmp, bool UseFMA) {
+enum class DivisionMethod { Widen, Residual, Bits };
+
+inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
   auto P = Cmp.getPredicate();
   Value *LHS = Cmp.getOperand(0);
   auto *Threshold = dyn_cast<Constant>(Cmp.getOperand(1));
@@ -42,6 +44,7 @@ inline bool foldDivide(FCmpInst &Cmp, bool UseFMA) {
       isa<ScalableVectorType>(LHS->getType()))
     return false;
   Type *T = Div->getType(), *Elt = T->getScalarType();
+  bool UseFMA = Method != DivisionMethod::Widen;
   if (UseFMA && !(Elt->isFloatTy() || Elt->isDoubleTy()))
     return false;
   if (T->isVectorTy())
@@ -111,10 +114,24 @@ inline bool foldDivide(FCmpInst &Cmp, bool UseFMA) {
     Value *Small = B.CreateICmpULT(Magnitude, ConstantInt::get(I, Cut),
                                    "asif.small");
     A = B.CreateSelect(Small, B.CreateFMul(A, power(K)), A, "asif.u");
-    D = B.CreateSelect(Small, D, B.CreateFMul(D, power(-K)), "asif.v");
     APFloat M = scalbn(C, K, APFloat::rmNearestTiesToEven);
     M.changeSign();
-    A = B.CreateFMA(ConstantFP::get(T, M), D, A, {}, "asif.residual");
+    Value *Coefficient = ConstantFP::get(T, M);
+    Value *Factor = D;
+    if (Method == DivisionMethod::Bits) {
+      // Use the original divisor in the FMA. For the comparison only,
+      // subtract K from its exponent field unless the divisor is small.
+      // No nowrap flags: an unselected subtraction can wrap at zero.
+      C.changeSign();
+      Coefficient = B.CreateSelect(Small, Coefficient, ConstantFP::get(T, C));
+      APInt Delta = APInt(W, K) << (APFloat::semanticsPrecision(Sem) - 1);
+      Value *Lower = B.CreateSub(Magnitude, ConstantInt::get(I, Delta));
+      D = B.CreateBitCast(B.CreateSelect(Small, Magnitude, Lower), T);
+    } else {
+      D = B.CreateSelect(Small, D, B.CreateFMul(D, power(-K)), "asif.v");
+      Factor = D;
+    }
+    A = B.CreateFMA(Coefficient, Factor, A, {}, "asif.residual");
   } else {
     Type *V = T->getWithNewType(Wide);
     APFloat M = divisionMidpoint(C, Wide->getFltSemantics());

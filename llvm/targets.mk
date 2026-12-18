@@ -6,6 +6,7 @@ OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
 OPT_ODD := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-odd -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
+OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
 
 $(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/Divide.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
@@ -52,5 +53,7 @@ divide-native: divide-proof
 	./build/test-divide
 	$(ROW_CC) -DRESIDUAL -Ibuild tests/llvm/divide_native.c build/residual-{call,stock,opt}.o -o build/test-residual
 	./build/test-residual
+	$(ROW_CC) -DRESIDUAL=2 -Ibuild tests/llvm/divide_native.c build/residual-{call,stock}.o build/mixed-opt.o -o build/test-mixed
+	./build/test-mixed
 
 check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof

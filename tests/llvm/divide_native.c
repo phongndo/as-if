@@ -16,7 +16,7 @@ struct test {
 };
 #ifdef RESIDUAL
 #include "residual-table.h"
-static const char *strategy = "residual";
+static const char *strategy = RESIDUAL == 1 ? "residual" : "mixed";
 #else
 #include "divide-table.h"
 static const char *strategy = "division";

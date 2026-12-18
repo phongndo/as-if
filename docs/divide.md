@@ -96,6 +96,24 @@ Two binary32 cases at `c = 0x3e99999a` illustrate why this matters:
 * `x = 0x7e000000, y = 0x7f000000`. The quotient is `0.25`. Always
   scaling up the numerator produces infinity and the wrong answer.
 
+### Subtracting from the exponent
+
+For `bits(b) ≥ bits(t)`, a second implementation uses
+
+```
+RN(fma(-c, b, a)) > bitcast(bits(b) − (k << (p−1)))
+```
+
+At a finite `b`, the right operand is exactly `b · 2^(-k)` and the
+unrounded product `c · b` is unchanged. The subtraction can execute
+independently of the FMA. At `b = +∞` or NaN the subtraction can
+produce a finite number; **it does not implement floating-point
+scaling there**. The FMA still uses the original `b`. Its result is
+−∞ or NaN, so the ordered comparison is false for any right operand.
+For small divisors use the previous numerator-scaling branch. An
+alternative is to execute the original division on a whole SIMD group
+if any lane fails the guard.
+
 Residual tests against half an ulp times the divisor have a history in
 division correction. For example, [Dutton et al., §4, Algorithms 1–2](https://arxiv.org/html/2404.00387)
 use a bounded quotient estimate and additional precision; §2 excludes
@@ -124,6 +142,11 @@ and divisor words and a restricted range of threshold exponents.
   `correct` covers the branch form; `selects_correct` allows computing
   both products before selecting the FMA operands. `underflow` and
   `overestimate` check the two failures above.
+* [DivideGuard.lean](../AsIf/Optimizations/DivideGuard.lean) proves
+  the shifted value in `lower_bits` and the exceptional case in
+  `nonfinite`. `guarded` verifies the direct expression with a tested
+  divisor. `mixed_correct` verifies the total version with selects,
+  including a wrapping word subtraction on the unselected side.
 
 Run `make check replay` in the pinned shell. The comparison proofs admit
 independent arbitrary NaN results at each operation. Their observable is
@@ -141,7 +164,7 @@ boundary uses the previous magnitude word before checking applicability;
 flags, `!fpmath`, strict functions, non-IEEE denormal modes, unsupported
 constants, predications and scalable vectors alone. It freezes a possibly
 undefined divisor's integer representation before duplicating it. The
-signed numerator is only read once.
+signed numerator is only read once in the power and widening rules.
 
 At ordinary powers at or below one, binary16, binary32 and binary64
 use scaling. Other binary16/32 cases use a wider product. BF16 always
@@ -236,6 +259,29 @@ traps remain outside the contract.
 | `CheckResidual.lean` | `d2ddd115e0a6d18e75eaa615c9392e6fdb768c12a9f7dc6a74c1e936c0d9ee11` |
 | `residual-stock.o` | `f7a6bf57e8aaf032bd16fea00ccc94d057f50065fdd572b3319c18e2d8d49882` |
 | `residual-opt.o` | `f5cbe27d44045d7d1b1ec023b4109c8db85a9b067d76cacffe2d4d73b222d990` |
+
+### Mixed integer and floating-point lowering
+
+`-passes=as-if-divide-bits` has the same domain as `as-if-divide-fma`
+and shares its cheap power path. In the other cases it selects the
+coefficient `−C` or `−c`, the scaled or original numerator, and the
+original or shifted comparison word. It leaves both wrap flags off
+the integer subtraction. The same `make check replay divide-native`
+run checks another 768 fixtures (4,096 lanes, 256 distinct expressions)
+with `mixed_correct`, three corruptions including a wrong exponent
+delta, 37 refusals and the four power-path controls. The compiled
+experiment shares byte-identical stock IR, object, callers and inputs
+with the residual experiment. All 25,165,824 observations matched;
+the C caller also passed under UBSan. There were 768 fused instructions
+and no divides, precision conversions or calls. ELF `.text` grew
+further to **78,197 bytes**. The 16,384 hardware observations now also
+check the raw modular subtraction, second fused result and decision.
+
+| `build/` file | SHA-256 on z |
+|---|---|
+| `mixed-fixture.after.ll` | `592692dec84911dbd0a80ca30a69e67c5561517cd066bf4d5416202fdfd55f7e` |
+| `CheckMixed.lean` | `9a3f25e58c47ae91a8ee948b98c30a8e9add3813697e963a224b6d4aa755f0b8` |
+| `mixed-opt.o` | `80b226c3d16263ed539eea64c71246d051b507a6d9c2bcc4fff9ca403c0ecb63` |
 
 ### Where this applies
 

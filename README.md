@@ -66,7 +66,9 @@ For a [quotient with two variable operands](docs/divide.md), a comparison
 with `0.5` can double the signed numerator instead. More generally, a
 single wider product at the rounding midpoint handles every positive
 normal binary32 threshold. A [same-precision FMA](docs/divide.md#a-same-precision-fma-including-binary64)
-also works for a range of binary64 thresholds including `0.3`.
+also works for a range of binary64 thresholds including `0.3`. A
+[guarded exponent subtraction](docs/divide.md#subtracting-from-the-exponent)
+can remove a scale operation from the FMA's dependency chain.
 
 ## One rounding for half and BF16 FMA
 

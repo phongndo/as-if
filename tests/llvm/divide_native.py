@@ -52,10 +52,15 @@ def build(stem, thresholds):
     Path(f"build/{stem}-call.ll").write_text("\n".join(ir) + "\n")
     header = decls + ["static const struct test tests[] = {"] + tests + ["};"]
     Path(f"build/{stem}-table.h").write_text("\n".join(header) + "\n")
-    for label, source in (("stock", "fixture"), ("opt", "fixture.after"), ("call", "call")):
-        obj = Path(f"build/{stem}-{label}.o")
+    modules = [(stem, "stock", "fixture"), (stem, "opt", "fixture.after"), (stem, "call", "call")]
+    if stem == "residual":
+        if Path("build/residual-fixture.ll").read_bytes() != Path("build/mixed-fixture.ll").read_bytes():
+            raise ValueError("cannot share input and caller across different programs")
+        modules.append(("mixed", "opt", "fixture.after"))
+    for name, label, source in modules:
+        obj = Path(f"build/{name}-{label}.o")
         subprocess.run(["llc", "-O3", "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=native",
-                        "-relocation-model=pic", "-filetype=obj", f"build/{stem}-{source}.ll",
+                        "-relocation-model=pic", "-filetype=obj", f"build/{name}-{source}.ll",
                         "-o", obj], check=True)
         if label != "call":
             syms = obj.with_suffix(".syms")
