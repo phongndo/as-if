@@ -13,7 +13,8 @@ typedef void filter64(const double *, const double *, uint8_t *, size_t);
     ROOT_DECL(w, ult); ROOT_DECL(w, ugt); ROOT_DECL(w, ule); ROOT_DECL(w, uge);\
     ROOT_DECL(w, clt); ROOT_DECL(w, cgt);                                      \
     ROOT_DECL(w, rowlt); ROOT_DECL(w, rowgt);                                  \
-    extern filter##w rd_root##w##_lt, rd_root##w##_gt
+    extern filter##w rd_root##w##_lt, rd_root##w##_gt;                         \
+    extern filter##w hoist_root##w##_rowlt, hoist_root##w##_rowgt
 
 ROOT_DECLS(32);
 ROOT_DECLS(64);

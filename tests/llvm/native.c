@@ -59,6 +59,8 @@ static void fail(const char *name, uint64_t x, uint64_t y, size_t i,
         CASE(w, ult, 12, 0), CASE(w, ugt, 10, 0), CASE(w, ule, 13, 0), CASE(w, uge, 11, 0),\
         CASE(w, clt, 4, 1), CASE(w, cgt, 2, 1), CASE(w, rowlt, 4, 2), CASE(w, rowgt, 2, 2),\
         { "rd_lt", 4, 0, NULL, rd_root##w##_lt }, { "rd_gt", 2, 0, NULL, rd_root##w##_gt },\
+        { "hoist_lt", 4, 2, NULL, hoist_root##w##_rowlt },                      \
+        { "hoist_gt", 2, 2, NULL, hoist_root##w##_rowgt },                      \
     };                                                                          \
     static void check##w(size_t offset, size_t n) {                              \
         const t *x = x##w+offset, *y = y##w+offset;                              \
@@ -149,7 +151,7 @@ static void sample(void) {
         check64(0, count);
     }
     printf("roots: %u bulk pairs per width, %u x %u edge grid, 22 offsets, lengths 0..65; "
-           "stock and transformed 12 filters/width plus directed LT,GT passed\n",
+           "stock and transformed 12 filters/width plus directed and hoisted LT,GT passed\n",
            128*count, edges, edges);
 }
 
