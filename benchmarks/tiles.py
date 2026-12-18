@@ -160,6 +160,7 @@ def main():
     choice.add_argument("--check", action="store_true")
     choice.add_argument("--suite", choices=SUITES)
     p.add_argument("--cpu", type=int, required=True)
+    p.add_argument("--controller", type=int, default=6)
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     if bool(args.out) != bool(args.suite):
@@ -169,12 +170,17 @@ def main():
     os.sched_setaffinity(0, {args.cpu})
     session = None
     if args.suite:
-        session = Session(args.out, args.cpu, artifacts(), False)
+        # All reference processes exit before the monitored session starts.
+        base, _, prompt, steps = SUITES[args.suite]
+        for seed in (11, 29, 47):
+            expected(prompt, steps, seed, base == "serial", base in BATCH)
+        session = Session(args.out, args.cpu, artifacts(), False, controller_cpu=args.controller)
         session.metadata.update(weights_sha256=WEIGHTS, suite=args.suite, modes=MODES,
                                 inference_wait="thread-self", clock="CLOCK_MONOTONIC_RAW")
     else:
         check_monitor(args.cpu)
         check_inputs()
+        os.sched_setaffinity(0, {args.controller})
     try:
         for suite in (SUITES if args.check else [args.suite]):
             for seed in (11, 29, 47):

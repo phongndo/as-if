@@ -86,8 +86,10 @@ class Buffer:
 
 
 class Session:
-    def __init__(self, out, cpu, libraries, exploratory):
-        os.sched_setaffinity(0, {cpu})
+    def __init__(self, out, cpu, libraries, exploratory, *, controller_cpu=None):
+        # With an out-of-process timer, the controller may run on a
+        # separate core. Its activity still counts against the host limits.
+        os.sched_setaffinity(0, {cpu if controller_cpu is None else controller_cpu})
         self.out = Path(out)
         self.out.mkdir(parents=True, exist_ok=False)
         self.cpu, self.exploratory = cpu, exploratory
@@ -118,6 +120,12 @@ class Session:
                 self.metadata[field] = (root / field).read_text().strip()
         siblings = self.metadata.get("topology/thread_siblings_list", str(cpu)).split(",")
         self.sibling = next((int(s) for s in siblings if int(s) != cpu), None)
+        if controller_cpu is not None:
+            if controller_cpu in (cpu, self.sibling):
+                raise ValueError("controller must use a different physical core")
+            parent = Path(f"/sys/devices/system/cpu/cpu{controller_cpu}")
+            self.metadata.update(controller_cpu=controller_cpu,
+                                 controller_cache=(parent / "cache/index3/shared_cpu_list").read_text().strip())
         self.before = self.previous = cpu_times()
         self.start_sched = self.previous_sched = scheduler()
         self.metadata["schedstat"] = "thread-self"
@@ -148,22 +156,27 @@ class Session:
         self.previous, self.previous_at = after, now
         self.metadata["windows"].append(load)
         if not wait_ok(load):
-            self.reject(f"target CPU contention in window: {load}")
+            self.reject(f"measuring thread contention in window: {load}")
         if (load["peak"] > 0.7 or load["foreign"] > 1.25 or load["sibling"] > 0.1):
             self.reject(f"competing CPU activity in window: {load}")
 
     def finish(self):
+        self.check_pin()
         self.monitor()
         load = activity(difference(cpu_times(), self.before), self.cpu, self.sibling)
         load.update(wait_time(scheduler(), self.start_sched))
         self.metadata["activity"] = load
         if not wait_ok(load):
-            self.reject(f"target CPU contention over session: {load}")
+            self.reject(f"measuring thread contention over session: {load}")
         if load["foreign"] > 0.5 or load["sibling"] > 0.05:
             self.reject(f"competing CPU activity over session: {load}")
         self.metadata.update(status="complete",
                              utc_end=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
         self.save()
+
+    def check_pin(self):
+        if os.sched_getaffinity(0) != {self.metadata.get("controller_cpu", self.cpu)}:
+            self.reject("lost CPU pin")
 
     def pair(self, label, seed, workload, src_hash, expected, dst, baseline, candidate,
              measure, *, units, logical_bytes=None):
@@ -194,8 +207,7 @@ class Session:
         rows = []
         for block in range(9 if self.exploratory else 30):
             self.monitor()
-            if os.sched_getaffinity(0) != {self.cpu}:
-                self.reject("lost CPU pin")
+            self.check_pin()
             order = [0, 1]
             rng.shuffle(order)
             times, hashes = [0, 0], ["", ""]

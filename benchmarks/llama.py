@@ -17,7 +17,9 @@ BIN = Path("build")
 def driver(name, prompt, steps, seed, *, all_logits=False, watch=None):
     args = [BIN / name, MODEL, str(prompt), str(steps), str(seed)]
     if watch is not None:
-        args.append(str(watch.cpu))
+        # The child checks this pin before loading the model and on both
+        # sides of every command. The controller uses another physical core.
+        args = ["taskset", "-c", str(watch.cpu), *args, str(watch.cpu)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         def read(n):
             data = proc.stdout.read(n)

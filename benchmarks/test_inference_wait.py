@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from inference_wait import InferenceWait, verify_samples
 from llama import driver
+from trial import Session
 
 
 class InferenceTests(unittest.TestCase):
@@ -80,6 +81,7 @@ class InferenceTests(unittest.TestCase):
                 with driver("test", 2, 1, 29, all_logits=True, watch=watch) as (ids, run):
                     self.assertEqual(ids, bytes(12))
                     if monitored:
+                        self.assertEqual(popen.call_args.args[0][:3], ["taskset", "-c", "11"])
                         self.assertEqual(popen.call_args.args[0][-1], "11")
                         with self.assertRaisesRegex(ValueError, "contention"):
                             run("N")
@@ -88,3 +90,14 @@ class InferenceTests(unittest.TestCase):
                         self.assertEqual(run("N"), (500_000_000, data))
                     self.assertEqual(proc.stdin.getvalue(), b"N")
                 proc.wait.assert_called_once()
+
+    def test_separate_controller(self):
+        s = Session.__new__(Session)
+        s.cpu, s.metadata = 11, {"controller_cpu": 6}
+        s.save = lambda: None
+        with patch("trial.os.sched_getaffinity", return_value={6}):
+            s.check_pin()
+        with patch("trial.os.sched_getaffinity", return_value={11}):
+            with self.assertRaisesRegex(RuntimeError, "lost CPU pin"):
+                s.check_pin()
+        self.assertEqual(s.metadata["status"], "excluded")

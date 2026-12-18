@@ -55,7 +55,7 @@ Include NaN detection on intrinsics paths, including the controls.
 ```sh
 make llama-build smol-fetch
 make check replay matrix-ubsan matrix-sweep bench-tiles
-python3 -B benchmarks/tiles.py --cpu 11 --suite repro --out DIR
+python3 -B benchmarks/tiles.py --cpu 11 --controller 6 --suite repro --out DIR
 ```
 
 Use a clean, frozen jj parent, the Nix toolchain and the [previous
@@ -87,11 +87,28 @@ CPU affinity and MXCSR controls on either side of each measurement.
 Check that BF16 matrix and attention dispatch run on that thread.
 Record elapsed and runnable-wait nanoseconds for all 66 commands per
 comparison (two initial checks, two calibration calls, two warmups,
-60 block arms). Exclude the
-entire suite if the wait exceeds 1% of elapsed time within any complete
+60 block arms). Exclude the entire suite if the wait exceeds 1% of
+elapsed time within any complete
 window totaling at least 0.5 s of timed execution, or over a comparison
 including the last partial window. Start a fresh window after the
 command crossing 0.5 s. Apply the independent parent and host checks
 as well. Exclude incomplete runs, affinity or timer failures and
 incorrect results. Report exclusions and repeat a failed suite from
 the start in a fresh directory.
+
+### Controller placement amendment
+
+Both initial `repro` attempts at `f265b8110c42ec19c30057a2c1403d1422fbdf62`
+were excluded. The controller, then on the inference CPU, waited runnable
+for 16.51 ms in 1.586 s and 11.63 ms in 1.103 s. A separate diagnostic
+with 48 commands found 24.09 ms of controller wait between issuing the
+command and receiving its header when both processes shared CPU 11,
+and zero when the controller ran on CPU 6.
+
+Restart the study from scratch. Before starting each session, compute
+all three reference outputs on CPU 11. Pin the controller to CPU 6
+(separate L3) and launch the inference process with `taskset -c 11`.
+The original activity and scheduler thresholds apply unchanged. Count
+the controller as foreign load, including all hashing and pipe copies;
+measure its wait separately from the inference thread's. Keep the
+original pairings, randomization, gates, binaries and primary comparison.
