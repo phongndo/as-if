@@ -14,7 +14,7 @@ variable {f g : Format}
 def add (f : Format) (nan x y : Nat) :=
   write f .nearest nan (((read f x).add .nearest (read f y)).scale f.q)
 
-private theorem finite (f : Format) (nan : Nat) (v : Int) (z : Bool) :
+theorem write_scaled (f : Format) (nan : Nat) (v : Int) (z : Bool) :
     write f .nearest nan ((Exact.finite v z).scale f.q) =
       f.pack (negative v z) (round f 1 v.natAbs) := by
   simp only [Exact.scale, write, Odd.neg_scale, magnitude, Int.natAbs_mul, Int.natAbs_natCast]
@@ -36,7 +36,7 @@ theorem add_zero (f : Format) (nan : Nat) {x : Nat} (hx : x < 2*f.sign) :
     have := f.pos
     cases s <;> simp [Exact.add, Exact.scale, write, Format.pack, Nat.ne_of_lt f.room,
       Nat.ne_of_gt f.pos]
-  rw [ite_eq_right inf, Exact.add, finite]
+  rw [ite_eq_right inf, Exact.add, write_scaled]
   have exact' := round_exact f (by decide : 0 < 1) (Nat.le_of_not_gt big)
   rw [Nat.one_mul] at exact'
   have := f.room
@@ -74,9 +74,9 @@ private theorem finite_pair (h : Extension f g) (nan n : Nat) {a b : Int} {x y :
     have := increasing f.nt hy
     have := Int.natAbs_add_le a b
     omega
-  rw [Exact.scale, finite, Odd.neg_scale, Int.natAbs_mul, Int.natAbs_natCast, Nat.mul_comm]
+  rw [Exact.scale, write_scaled, Odd.neg_scale, Int.natAbs_mul, Int.natAbs_natCast, Nat.mul_comm]
   change Odd.shrink _ _ (g.pack _ (wide h (a+b).natAbs)) = _
-  rw [Odd.shrink_pack _ _ _ (wide_finite h limit), round_add h hx hy ea eb, finite]
+  rw [Odd.shrink_pack _ _ _ (wide_finite h limit), round_add h hx hy ea eb, write_scaled]
 
 theorem correct (h : Extension f g) {n₀ n₁ n₂ : Nat}
     (h₀ : g.inf < n₀ % g.sign) (h₁ : g.inf < n₁ % g.sign)

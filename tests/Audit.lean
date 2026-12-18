@@ -68,6 +68,13 @@ run_cmd do
 #print axioms AsIf.Division.wide_mul
 #print axioms AsIf.Division.wide_correct
 #print axioms AsIf.Division.verified
+#print axioms AsIf.Division.Residual.gap
+#print axioms AsIf.Division.Residual.test_round
+#print axioms AsIf.Division.Residual.correct
+#print axioms AsIf.Division.Residual.selects_correct
+#print axioms AsIf.Division.Residual.make
+#print axioms AsIf.Division.Residual.underflow
+#print axioms AsIf.Division.Residual.overestimate
 #print axioms AsIf.Sum.round_add
 #print axioms AsIf.Sum.correct
 #print axioms AsIf.X86.BF16Scalar.correct

@@ -4,7 +4,7 @@
 Both operands vary. The strict comparison is ordered: a NaN returns
 false. Assume binary arithmetic, round to nearest with ties to even,
 gradual underflow, and no observation of exceptions or of the quotient
-itself. The two rules below allow **every input word**, including NaNs,
+itself. The rules below allow **every input word**, including NaNs,
 signed zeros and infinities. The threshold is positive, finite and normal.
 
 In binary32, take `x = 0x3eaaab47`, `y = 0x3f8e3965` and
@@ -53,6 +53,50 @@ Anything over an infinite denominator fails. NaNs stay unordered; the
 sign of a NaN is immaterial. These cases also explain the need for
 care when deriving other predicates by negation.
 
+## A same-precision FMA, including binary64
+
+There is a third option on hardware with fused multiply-add. Write a
+normal threshold as `c = M · 2^e`, with integer significand `M`, and
+let `k = 1 − e`, `C = 2M`. Its exact upper midpoint is
+`(C + 1) · 2^(-k)`. `C` is representable even though `C + 1` is too
+wide. For `0 ≤ k ≤ bias − 1`, prepare the following two numbers:
+
+```
+if b < t:   u = RN(a * 2^k);   v = b
+else:       u = a;             v = RN(b * 2^(-k))
+return RN(fma(-C, v, u)) > v
+```
+
+`RN(fma(...))` denotes one rounding of `u − C·v`, with no intermediate
+rounding of the product. For the split, compare magnitude **words**;
+`t` can be any power of two from `min_normal · 2^k` through `1`.
+For `0.3` in binary64, `k = 55`. Neither the setup nor the decision
+requires arithmetic wider than binary64.
+
+For finite positive values compare the exact `u` with `(C+1)·v`.
+If `u` is larger, its grid spacing is a multiple of the spacing at
+`v`. The positive gap `u − (C+1)·v` is therefore at least one full
+step at `v`. The exact residual `u − C·v` is at least `next(v)` and
+remains strictly above `v` after rounding. In the other direction
+monotonicity suffices. This argument also works in subnormal units.
+The large-divisor branch scales `b` exactly. In the small-divisor
+branch, an overflow of a positive scaled numerator still gives a true
+decision because `(C+1)·t` fits below or at the virtual overflow neighbor.
+
+Two binary32 cases at `c = 0x3e99999a` illustrate why this matters:
+
+* `x = 1, y = 3` as **words**. The quotient passes. Comparing the
+  unscaled fused residual with the product of the divisor and half an
+  ulp fails: both round to zero.
+* `x = 0x7e000000, y = 0x7f000000`. The quotient is `0.25`. Always
+  scaling up the numerator produces infinity and the wrong answer.
+
+Residual tests against half an ulp times the divisor have a history in
+division correction. For example, [Dutton et al., §4, Algorithms 1–2](https://arxiv.org/html/2404.00387)
+use a bounded quotient estimate and additional precision; §2 excludes
+subnormals. Here only the comparison survives, with arbitrary dividend
+and divisor words and a restricted range of threshold exponents.
+
 ## Proof and replay
 
 * [Division.lean](../AsIf/Float/Division.lean) defines division on words
@@ -68,6 +112,13 @@ care when deriving other predicates by negation.
   composes the result. `Boundary` checks a proposed midpoint against
   adjacent source words. `naive_product`, `wrong_direction` and
   `subnormal_tie` check the counterexamples by kernel reduction.
+* [DivideResidual.lean](../AsIf/Optimizations/DivideResidual.lean)
+  proves the gap and rounded residual tests, establishes exact downward
+  scaling and the overflow case, and constructs a `Plan` in `make`.
+  `Layout` is checked for binary16, BF16, binary32 and binary64.
+  `correct` covers the branch form; `selects_correct` allows computing
+  both products before selecting the FMA operands. `underflow` and
+  `overestimate` check the two failures above.
 
 Run `make check replay` in the pinned shell. The comparison proofs admit
 independent arbitrary NaN results at each operation. Their observable is
