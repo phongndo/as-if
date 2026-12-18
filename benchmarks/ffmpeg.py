@@ -11,7 +11,7 @@ import struct
 import sys
 import wave
 
-from trial import Buffer, digest
+from trial import Buffer, Session, command, digest
 
 
 FILES = {
@@ -199,14 +199,62 @@ def check(graphs):
                 raise ValueError(f"{job.name} inactive")
 
 
+def measure_clip(session, graphs, seed, job):
+    expected, n, counts = verify(graphs, job)
+    if not 0 < n <= job.samples or counts[2] == 0:
+        session.reject("inactive graph")
+    session.metadata["clips"][str(seed)] = {
+        "speech": FILES[seed], "samples": job.samples, "width": job.width,
+        "channels": job.channels, "block": job.block, "rate": job.rate, "settings": job.settings,
+        "samples_out": n, "trace": counts, "result_bytes": len(expected),
+    }
+    dst = Buffer(len(expected))
+    scratch = Buffer(job.capacity)
+    for layout in LAYOUTS:
+        def measure(mode, reps):
+            total = 0
+            for _ in range(reps):
+                ns, size, trace = graphs[layout](job, mode, scratch)
+                if size != len(expected) or scratch.view[:size] != expected or any(trace):
+                    session.reject(f"output or instrumentation changed: {mode}")
+                total += ns
+            dst.view[:] = scratch.view[:len(expected)]
+            return total
+
+        for stock, candidate in [("stock", "combined"), ("channels", "combined"),
+                                 ("direct", "cut"), ("stock", "direct"), ("direct", "channels")]:
+            session.pair(layout, seed, job.name, digest(job.data), expected, dst,
+                         stock, candidate, measure, units=1)
+
+
 def main():
     if sys.byteorder != "little":
         raise ValueError("requires little-endian PCM")
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--check", action="store_true", required=True)
-    p.parse_args()
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--check", action="store_true")
+    group.add_argument("--suite", choices=["mono", "double", "stereo"])
+    p.add_argument("--out", type=Path)
+    p.add_argument("--cpu", type=int)
+    args = p.parse_args()
+    if args.suite and (args.cpu is None or args.out is None):
+        p.error("timing requires --cpu and --out")
     graphs = {name: driver(name) for name in ("original", *LAYOUTS)}
-    check(graphs)
+    if args.check:
+        check(graphs)
+        return
+    session = Session(args.out, args.cpu, [libpath(k) for k in graphs], False)
+    session.metadata["clips"] = {}
+    folder = Path("build/ffmpeg/variants")
+    session.metadata["objects"] = {
+        name: {"sha256": digest((folder / (name + ".o")).read_bytes()),
+               "sizes": command("llvm-size", "-A", folder / (name + ".o")),
+               "compiler": (folder / (name + ".cmd")).read_text().replace(str(Path.cwd()), ".")}
+        for name in ("baseline", *MODES[1:])}
+    for seed in FILES:
+        job = next(j for j in speech(seed) if j.name == args.suite)
+        measure_clip(session, graphs, seed, job)
+    session.finish()
 
 
 if __name__ == "__main__":
