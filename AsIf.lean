@@ -19,6 +19,7 @@ import AsIf.Optimizations.NMS
 import AsIf.Optimizations.NMSPanel
 import AsIf.Optimizations.IoU
 import AsIf.Optimizations.IoUHalf
+import AsIf.Optimizations.DivideDifference
 import AsIf.Optimizations.IoUCheck
 import AsIf.Optimizations.IoUScan
 import AsIf.Optimizations.NMSOrder

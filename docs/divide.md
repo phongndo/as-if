@@ -146,6 +146,11 @@ power of two beyond the largest finite binary32 number. In particular
 the power rule at `0.5` works throughout `[0.5, 0.5 + 2⁻²⁴)`. Outside
 the supported interval keep the source comparison, including for NaNs.
 
+If the divisor is itself a rounded difference `RN(y-x)` and the dividend
+is `x`, two cutoffs allow [fusing the subtraction and division](difference.md).
+At `0.5` or `1`, a single FMA and ordered tests work for either sign,
+including the case where the difference is exactly zero.
+
 ## Proof and replay
 
 * [Division.lean](../AsIf/Float/Division.lean) defines division on words

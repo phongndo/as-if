@@ -51,8 +51,9 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
-check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa
+check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
+.PHONY: difference-isa difference-all
 .PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all
 check: dot-isa dot-text tile-isa dot merge-isa
 DOT_DEPS := tests/kernels/dot.c kernels/x86_64/dot.h tests/kernels/live.h build/dot-x86_64.o kernels/targets.mk
@@ -119,6 +120,16 @@ iou-all: build/iou-isa
 divide-isa: proof build/divide-isa build/residual-isa promote-isa
 	./build/divide-isa | lake env lean --run tests/isa/Division.lean
 	./build/residual-isa | lake env lean --run tests/isa/Residual.lean
+
+build/difference-isa: tests/isa/difference.c tests/llvm/difference_cases.h \
+		tests/llvm/subtract.h tests/llvm/divide_oracle.h kernels/targets.mk | build
+	clang $(FLAGS) -fno-math-errno $< -o $@
+
+difference-isa: proof build/difference-isa
+	./build/difference-isa | lake env lean --run tests/isa/Difference.lean
+
+difference-all: build/difference-isa
+	./$< --all
 
 build/rms-isa: tests/isa/rms.c experiments/rms/cut.h kernels/targets.mk | build
 	clang $(FLAGS) -fno-math-errno $< -o $@
