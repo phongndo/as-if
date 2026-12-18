@@ -125,6 +125,11 @@ On the Ryzen 9 9950X (microcode `0xb404035`), Clang/LLVM 23.1.5:
   The transformed object has no undefined symbols. The stock half row
   calls `__truncdfhf2` after scalar binary64 FMAs.
 
+`make bench-odd` runs the [additional controls](../benchmarks/odd-plan.md)
+on the same triples and checks both row boundaries with inaccessible
+pages at lengths 0–257. It verifies both link orders and all the planned
+benchmark inputs against the integer oracle.
+
 ### A failure after correct IR
 
 An early BF16 scalar tail inserted narrow operands into vectors.

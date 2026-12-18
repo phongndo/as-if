@@ -2,7 +2,12 @@
 ODD_DIR := experiments/odd
 ODD_CC := $(ROW_CC) -fno-math-errno -fPIC
 ODD_DEPS := $(ODD_DIR)/targets.mk Makefile
-ODD_OBJS := build/odd-stock.o build/odd-opt.o
+ODD_OBJS := build/odd-stock.o build/odd-opt.o build/odd-controls.o
+
+build/odd-controls.o: $(ODD_DIR)/controls.c $(ODD_DEPS) | build
+	$(ODD_CC) -c $< -o $@
+	test -z "$$(llvm-nm --undefined-only $@)"
+	llvm-objdump -dr $@ > $@.dis
 
 build/odd-input.ll: $(ODD_DIR)/rows.c $(ODD_DEPS) | build
 	$(ODD_CC) -S -emit-llvm $< -o $@
@@ -37,6 +42,17 @@ build/test-odd: tests/llvm/odd.c tests/llvm/odd_oracle.h tests/kernels/vectors.h
 .PHONY: odd-native
 odd-native: odd-code build/test-odd
 	./build/test-odd
+
+ODD_BENCH := benchmarks/odd.c benchmarks/clock.h tests/llvm/odd_oracle.h $(ODD_OBJS) $(ODD_DEPS)
+build/bench-odd.so: $(ODD_BENCH)
+	$(ODD_CC) -shared $< $(ODD_OBJS) -o $@
+
+build/bench-odd-alt.so: $(ODD_BENCH)
+	$(ODD_CC) -shared build/odd-controls.o build/odd-opt.o build/odd-stock.o $< -o $@
+
+.PHONY: bench-odd
+bench-odd: odd-native build/bench-odd.so build/bench-odd-alt.so
+	python3 -B benchmarks/odd.py --check
 
 build/odd-isa: tests/isa/odd.c tests/llvm/odd_oracle.h build/odd-opt.o $(ODD_DEPS)
 	$(ODD_CC) $< build/odd-opt.o -o $@
