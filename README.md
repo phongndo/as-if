@@ -19,12 +19,15 @@ hardware path and the tail takes a software path. [Reproduce the distinction](do
 
 The contract covers every binary32 input, including subnormals and NaNs.
 
-**Starting point:** Lean proves the integer rounding identity. There are
+Lean proves the [nearest-even property on a binary grid](AsIf/Float/Grid.lean)
+and [the 39-byte scalar x86-64 function](docs/x86.md) against a partial
+long-mode model. The check matches the assembled, linked and mapped bytes
+to the Lean constant on the reference host. There are
 handwritten scalar [x86-64](kernels/x86_64/bf16.S) and
 [AArch64](kernels/aarch64/bf16.S) routines, a [Vulkan compute shader in
 SPIR-V assembly](kernels/vulkan/bf16.spvasm), an independent test oracle
-and a [packed compiler baseline](experiments/bf16/row.c). Machine-code
-proofs, vectorized replacements, compiler integration and speedups remain open.
+and a [packed compiler baseline](experiments/bf16/row.c). The AArch64 and GPU
+implementations have separate test evidence.
 
 ## Run
 
@@ -42,6 +45,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | --- | --- |
 | `make check` | Lean and axiom audit, native CPU test, two ELF objects, SPIR-V validation, packed row and earlier experiments |
 | `make replay` | Fresh kernel replay of `AsIf` with one thread |
+| `make x86-text` / `make scalar-isa` | Check object bytes / compare x86-64 register and flag effects with the Lean model |
 | `make cpu-all` | Native scalar assembly versus the C oracle on all 2³² inputs |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |

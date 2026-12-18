@@ -8,6 +8,11 @@ open Lean
 run_cmd do
   let env ← getEnv
   let allowed := [`propext, `Classical.choice, `Quot.sound]
+  for file in ← System.FilePath.walkDir "AsIf" do
+    unless file.extension == some "lean" do continue
+    let name := (file.withExtension "").components.foldl Name.str Name.anonymous
+    unless env.header.moduleNames.contains name do
+      throwError "proof file outside the AsIf import closure: {file}"
   let mut count := 0
   for name in env.header.moduleNames do
     unless (`AsIf).isPrefixOf name do continue
@@ -24,4 +29,5 @@ run_cmd do
 #print axioms AsIf.BF16.biasShift_eq_spec
 #print axioms AsIf.BF16.finite
 #print axioms AsIf.Grid.optimal
+#print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.Quantize257.unique_nearest_on_grid

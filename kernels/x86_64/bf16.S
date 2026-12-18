@@ -15,4 +15,7 @@ as_if_bf16:
     cmovbel %edx, %eax
     ret
 .size as_if_bf16, .-as_if_bf16
+.globl as_if_bf16_end
+.hidden as_if_bf16_end
+as_if_bf16_end:
 .section .note.GNU-stack,"",@progbits

@@ -9,7 +9,7 @@ ICD = $(AS_IF_ICD_DIR)/$(1)_icd.$(ARCH).json
 
 check: cpu objects shader lowering
 
-build/test-cpu: $(CPU_SRC) $(CPU_TEST) tests/kernels/vectors.h kernels/targets.mk | build
+build/test-cpu: $(CPU_SRC) $(CPU_TEST) tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk | build
 	clang $(FLAGS) $(CPU_SRC) $(CPU_TEST) -o $@
 
 cpu: build/test-cpu
@@ -28,6 +28,22 @@ objects: build/bf16-x86_64.o build/bf16-aarch64.o
 		llvm-objcopy --dump-section .text="$$f.text" "$$f" /dev/null; \
 		test -s "$$f.text"; \
 	done
+
+.PHONY: x86-text
+check: x86-text
+X86_CPU := $(if $(filter x86_64,$(ARCH)),build/test-cpu)
+x86-text: proof build/bf16-x86_64.o $(X86_CPU)
+	python3 tools/check_text.py AsIf.X86.BF16Scalar.bytes as_if_bf16 build/bf16-x86_64.o $(X86_CPU)
+
+ifeq ($(ARCH),x86_64)
+.PHONY: scalar-isa
+check: scalar-isa
+build/scalar-isa: tests/isa/scalar.c kernels/targets.mk | build
+	clang $(FLAGS) $< -o $@
+
+scalar-isa: build/scalar-isa proof
+	./$< | lake env lean --run tests/isa/Scalar.lean
+endif
 
 $(VK): kernels/vulkan/bf16.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@

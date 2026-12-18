@@ -7,6 +7,9 @@ extern uint32_t as_if_bf16(uint32_t);
 
 #if defined(__x86_64__)
 #include <immintrin.h>
+#include "live.h"
+
+extern const unsigned char as_if_bf16_end[];
 
 /* Probe the instruction used by ggml's optional AVX-512 BF16 row loop. */
 __attribute__((target("avx512bf16,avx512f"), noinline))
@@ -20,6 +23,10 @@ static uint16_t hardware_bf16(uint32_t word) {
 #endif
 
 int main(int argc, char **argv) {
+#if defined(__x86_64__)
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16"))
+        return dump_live_text((uintptr_t)as_if_bf16, (uintptr_t)as_if_bf16_end);
+#endif
     int all = argc == 2 && !strcmp(argv[1], "--all");
     if (argc != 1 && !all) return 2;
     uint64_t count = all ? UINT64_C(1) << 32 : vector_count;
