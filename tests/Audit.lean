@@ -31,10 +31,16 @@ run_cmd do
 #print axioms AsIf.Grid.optimal
 #print axioms AsIf.Grid.round_optimal
 #print axioms AsIf.Grid.round_mono
+#print axioms AsIf.Grid.up_correct
+#print axioms AsIf.Fused.inspect_write
 #print axioms AsIf.Grid.root_optimal
 #print axioms AsIf.RootCompare.binary32
 #print axioms AsIf.RootCompare.binary64
 #print axioms AsIf.RootCompare.sound
+#print axioms AsIf.RootFMA.correct
+#print axioms AsIf.RootFMA.binary32
+#print axioms AsIf.RootFMA.binary64
+#print axioms AsIf.RootFMA.filter_correct
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift

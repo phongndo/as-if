@@ -38,6 +38,9 @@ For finite `x ≥ 0` and finite `y > 0`, `RN(√x) < y` is equivalent to
 decision boundary. [The derivation, counterexample to ordinary squaring
 and LLVM pass](docs/root.md) cover rounding, exceptional inputs and
 validation of specific lowered comparisons.
+With a variable threshold, a [fused residual](docs/root.md#dynamic-thresholds)
+can replace the square root. The proof includes the sign of a result
+rounded to zero.
 
 ## Run
 
@@ -61,6 +64,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make packed packed-all` | AVX-512 BF16 candidate and relaxed-path checks, including all words |
 | `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
+| `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |

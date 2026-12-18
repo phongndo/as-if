@@ -50,6 +50,19 @@ theorem last_pos (f : Format) : 0 < f.last := by
   rw [eq, show Grid.value f.n 0 = 0 by simp [Grid.value]] at h
   exact Nat.not_lt_of_le h (Nat.pow_pos (by decide))
 
+def pack (f : Format) (negative : Bool) (mag : Nat) :=
+  if negative then f.sign + mag else mag
+
+theorem packed {f : Format} {m : Nat} (s : Bool) (h : m < f.sign) :
+    f.pack s m % f.sign = m ∧ decide (f.sign ≤ f.pack s m) = s := by
+  cases s <;> simp [pack, Nat.mod_eq_of_lt h, Nat.not_le.mpr h]
+
+theorem words {f : Format} {b : Nat} (h : b < 2 * f.sign) :
+    ∃ s m, m < f.sign ∧ b = f.pack s m := by
+  by_cases hs : b < f.sign
+  · exact ⟨false, b, hs, rfl⟩
+  · exact ⟨true, b - f.sign, by omega, by simp [pack]; omega⟩
+
 /-- Projection adequate for comparing a nonnegative result. NaN payloads
 and the two zero signs are invisible. Negative nonzero numbers (including
 −∞) compare below every valid square root. -/
@@ -64,6 +77,14 @@ def classify (f : Format) (bits : Nat) : Class :=
   if m > f.inf then .nan
   else if bits ≥ f.sign ∧ m ≠ 0 then .negative
   else .nonneg m
+
+theorem classify_pack {f : Format} {m : Nat} (s : Bool) (h : m < f.sign) :
+    f.classify (f.pack s m) =
+      if m > f.inf then .nan else if s ∧ m ≠ 0 then .negative else .nonneg m := by
+  have ⟨hm, hs⟩ := packed s h
+  have equiv : f.sign ≤ f.pack s m ↔ s = true :=
+    decide_eq_true_iff.symm.trans (by rw [hs])
+  simp only [classify, hm, equiv]
 
 theorem classified {f : Format} {bits k : Nat} (h : f.classify bits = .nonneg k) :
     k ≤ f.inf := by

@@ -50,8 +50,14 @@ PACKED_ASM := kernels/x86_64/row.S
 build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
-.PHONY: packed packed-all row-text packed-isa
-check: packed row-text packed-isa
+.PHONY: packed packed-all row-text packed-isa fused-isa
+check: packed row-text packed-isa fused-isa
+build/fused-isa: tests/isa/fused.c kernels/targets.mk | build
+	clang $(FLAGS) $< -o $@
+
+fused-isa: proof build/fused-isa
+	./build/fused-isa | lake env lean --run tests/isa/Fused.lean
+
 build/packed.o: experiments/bf16/packed.c experiments/bf16/packed.h kernels/targets.mk | build
 	clang $(FLAGS) $(PACKED_ISA) -c $< -o $@
 PACKED_DEPS := tests/kernels/packed.c build/packed.o build/row-x86_64.o tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk

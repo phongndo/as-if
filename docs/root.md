@@ -91,6 +91,71 @@ The related LLVM discussions include [#55918](https://github.com/llvm/llvm-proje
 [#91707](https://github.com/llvm/llvm-project/pull/91707) and the
 [zero-threshold case](https://github.com/llvm/llvm-project/pull/101626).
 
+## Dynamic thresholds
+
+The product in the middle of the rule can be compared **without rounding
+it first**. Form the residual with one fused operation. Here `u` and `f`
+reinterpret a lane as an unsigned integer or floating-point number of
+the same width, `S` is the sign bit, `I` the positive infinity word,
+and all integer arithmetic wraps. `smax` interprets both words as signed.
+
+```
+lt: a = f(smax(u(y), 0) - 1)
+    d = fma(a, y, -x)
+    return (x >= 0) && (u(d) <= I)
+
+gt: a = f(umin(u(y) + 1, I - 1))
+    d = fma(a, y, +0.0 - x)
+    return (x >= 0) && (u(d) + S <= I)
+```
+
+These are ordered strict comparisons, using ordinary nearest-even
+rounding. For `lt` the integer comparison accepts +0 through +∞.
+For `gt` adding `S` flips the sign bit, selecting −0 through −∞.
+Neither admits a NaN of either sign. This distinction matters:
+
+* At binary32 `x=0x00000001, y=0x1a3504f3`, the rounded root equals `y`.
+  The exact lower residual is negative but rounds to **−0**. A floating
+  `d >= 0` would accept the input incorrectly.
+* At `x=+0, y=−0`, the upper product is −0. Computing `-x` gives −0,
+  so the sum has the wrong sign. `+0.0 - x` gives +0 for both zeros.
+  Opposite signs cancelling exactly give +0 in nearest mode.
+* For `lt`, either zero or a negative threshold makes the predecessor
+  operand an all-ones NaN. For `gt`, the integer minimum makes a
+  negative nonzero threshold multiply a positive finite value. At the
+  largest finite threshold the saturated product is at least as large
+  as every finite input. Two positive infinities produce an unordered
+  residual and neither strict test succeeds.
+
+An alternative uses an FMA rounded toward −∞, followed by the ordinary
+ordered comparisons `d >= 0` or `d < 0`. A negative nonzero residual then
+rounds to at most the negative minimum subnormal; either zero sign is
+accepted by `>= 0`. The square root being replaced is always nearest-even.
+Flushing subnormal inputs or changing the rounding mode invalidates the
+stated contracts. FP status flags can differ, even for finite arguments.
+
+[Fused](../AsIf/Float/Fused.lean) defines multiplication and addition
+with exact signed integers, zero signs and extended values. Finite results
+use [bounded nearest-even](../AsIf/Float/Round.lean) or [directed](../AsIf/Float/Directed.lean)
+rounding with a single final rounding step. `Fused.inspect_write` proves
+which sign tests survive this rounding. [RootFMA.correct](../AsIf/Optimizations/RootFMA.lean)
+proves both variants against the arithmetic-midpoint root specification.
+[RootFMA.filter_correct](../AsIf/Optimizations/RootBits.lean) covers
+fixed-width integer operations, the intermediate subtraction and eight
+strict/inclusive ordered/unordered predicates in the nearest-mode variant.
+The two strict tests have separate binary32 and binary64 corollaries.
+Theorems allow **any** NaN sign and payload; they do not establish the
+semantics of a particular machine's FMA.
+
+`make fused-isa` compares the executable arithmetic model with x86
+`vfmadd213ss/sd {rn-sae,rd-sae}` and `vsqrtss/sd {rn-sae}`. On the Ryzen
+9 9950X all 13,312 input triples agreed, including cancellation, overflow,
+subnormal results and signed zeros. Only the NaN class is compared for
+NaN outputs. The [test generator](../tests/isa/fused.c) uses the Cartesian
+cube of 16 words and 2,560 additional triples per width. Its observation
+stream had SHA-256 `50d2b379d3979c815a1f61c9b6b705860ddf3e65e376a12e059c9e9c5c144b24`
+on this machine; other machines may choose different NaN payloads.
+
 ## LLVM 23 pass and translation check
 
 `make plugin root-ir root-proof` builds [the pass](../llvm/AsIf.cpp),
