@@ -115,9 +115,10 @@ one CPU worker and default MXCSR controls.
 | 8 | 4×4 intrinsics, one chain and packed reductions | Original | Noninterposed batch |
 | 9 | 4×4 intrinsics, one chain and separate reductions | Original | Noninterposed batch |
 
-For the pinned CPU build, [a two-binary proof](x86.md#compiled-ggml-row-dot)
-relates every 4×2 assembly lane to the original compiled row dot at
-the lengths used here. The trace recomputes each intercepted replacement into separate storage
+For the pinned CPU build, [the matrix proof](x86.md#matrix-traversal)
+compares the 4×2 panel schedule with calling the original compiled row
+dot at every output. It models the outer loops at source level. The
+trace recomputes each intercepted replacement into separate storage
 with the linked row dot or batched SGEMM and checks every byte before
 returning to the graph. For each of modes 4–7 it checked 229,027,968
 intermediate binary32 words over the 36 all-position cases. Modes 8–9
@@ -161,9 +162,9 @@ deliberately dense NaNs. The counts depend on code generation.
 Modes 6, 8 and 9 now test every output vector with `VFPCLASSPS`. If
 any result is NaN, the original operation recomputes the entire matrix.
 Modes 4–9 then matched all 106,848 graph outputs each. No recomputation
-was needed on the model sweep. Only the 4×2 assembly has the decoded
-tile proof. The C panel loops, interposition, library and graph tests
-provide experimental evidence. Sticky status flags are outside the
+was needed on the model sweep. The 4×2 assembly has the decoded
+tile proof. The compiled C panel loops, interposition, library and graph
+tests provide experimental evidence. Sticky status flags are outside the
 graph comparison. See the [timing plan](../benchmarks/matrix-plan.md).
 
 ## Whole-model timing

@@ -40,6 +40,9 @@ code. Lean [compares its bytes with the compiled ggml dot routine](docs/x86.md#c
 The [second verified version](docs/x86.md#649-byte-bf16-dot-tile) removes
 the final conversions to and from binary64, retaining the positive-zero
 add needed for the correct zero sign.
+[The matrix proof](docs/x86.md#matrix-traversal) composes both decoded
+tiles with the outer loop schedule and compares all output bytes to
+calling the compiled row dot once per cell.
 With vector attention, the original 660-byte tile matched every sequential logit
 bit in 36 batch tests. The full graph comparison is empirical. On one
 9950X core, [64-token prefill](docs/matrix.md#whole-model-timing) was
@@ -117,7 +120,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |
-| `make library-isa` | Check the loaded ggml symbol, replay the two-binary proof and compare decoded register and memory effects on hardware |
+| `make library-isa` | Check the loaded ggml symbol, replay the tile and matrix proofs and compare decoded row effects on hardware |
 | `make merge-all` | [Removing the binary64 merge](docs/x86.md#removing-the-wide-merge), every binary32 left operand with two partners |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make chain-ir chain-proof` | Check the `as-if-cuts` lowering for signed chains and all 16 comparison predicates |

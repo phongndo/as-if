@@ -154,19 +154,8 @@ structure SameInputs (tile lib : State) (n i : Nat) : Prop where
     Dot.source tile.mem (Dot.baseB tile (i/4)) j = Dot.source lib.mem (right lib) j
 
 private theorem sameWord (f : Arithmetic) {tile lib : State} {i : Nat}
-    (same : SameInputs tile lib n i) : Dot.output f tile n i = output f lib n := by
-  unfold Dot.output output Dot.row
-  have chains (p : Nat) (hp : p < 2) (k : Nat) (hk : k ≤ n) (j : Nat) (hj : j < 16) :
-      Dot.chain f (Dot.source tile.mem (Dot.baseA tile (i%4)))
-        (Dot.source tile.mem (Dot.baseB tile (i/4))) p k j =
-      Dot.chain f (Dot.source lib.mem (left lib)) (Dot.source lib.mem (right lib)) p k j := by
-    induction k with
-    | zero => rfl
-    | succ m ih =>
-      simp only [Dot.chain, ih (by omega), same.a (32*m+16*p+j) (by omega),
-        same.b (32*m+16*p+j) (by omega)]
-  rw [Dot.reduce_congr _ (chains 0 (by decide) n (Nat.le_refl _)),
-    Dot.reduce_congr _ (chains 1 (by decide) n (Nat.le_refl _))]
+    (same : SameInputs tile lib n i) : Dot.output f tile n i = output f lib n :=
+  Dot.row_congr f same.a same.b
 
 theorem equivalent_image (image : Image bytes) {f : Arithmetic} {code : Code} {suffix : List Dot.Op}
     (cert : Dot.TileImage f code suffix) {tile lib : State} {i : Nat}

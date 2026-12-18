@@ -84,4 +84,17 @@ theorem reduced (f : Arithmetic) (s : State) {i : Nat} (hi : i < 8) :
       finish f (reduce f.add (s.z i)) (reduce f.add (s.z (8+i))) := by
   rw [eval_append, merge_lane _ _ hi, tree_lane _ _ i (by omega), tree_lane _ _ (8+i) (by omega)]
 
+theorem row_congr (f : Arithmetic) {a b x y : Vec} {n : Nat}
+    (left : ∀ j, j < 32*n → a j = x j) (right : ∀ j, j < 32*n → b j = y j) :
+    row f a b n = row f x y n := by
+  have chains (p : Nat) (hp : p < 2) (k : Nat) (hk : k ≤ n) (j : Nat) (hj : j < 16) :
+      chain f a b p k j = chain f x y p k j := by
+    induction k with
+    | zero => rfl
+    | succ m ih =>
+      simp only [chain, ih (by omega), left (32*m+16*p+j) (by omega),
+        right (32*m+16*p+j) (by omega)]
+  rw [row, row, reduce_congr _ (chains 0 (by decide) n (Nat.le_refl _)),
+    reduce_congr _ (chains 1 (by decide) n (Nat.le_refl _))]
+
 end AsIf.X86.Dot

@@ -28,3 +28,4 @@ import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
 import AsIf.X86.DotMerge
 import AsIf.X86.DotNarrow
+import AsIf.X86.PanelProduct

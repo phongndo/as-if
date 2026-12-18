@@ -1,4 +1,4 @@
-"""Reflect the ELF and mapped ggml dot symbol, then replay tile equivalence."""
+"""Reflect the ELF and mapped ggml dot symbol, then replay tile and matrix equivalence."""
 
 import argparse
 from hashlib import sha256
@@ -35,6 +35,16 @@ def certificate(data):
         f"def ggml : Code := {list(data)}",
         "theorem image : Image ggml := by constructor <;> decide +kernel",
     ]
+
+    def audit(name):
+        lines.extend([
+            f"#print axioms {name}",
+            "run_cmd do",
+            f"  for ax in ← Lean.collectAxioms `{name} do",
+            "    unless [`propext, `Classical.choice, `Quot.sound].contains ax do",
+            '      throwError "unexpected axiom: {ax}"',
+        ])
+
     for name, code, proof in (("checked", "Dot.bytes", "equivalent image Dot.x86"),
                                ("checkedNarrow", "Dot.Narrow.bytes", "Dot.Narrow.equivalent image")):
         lines.extend([
@@ -46,12 +56,19 @@ def certificate(data):
             "      Dot.Post Dot.x86 tile u n ∧ Post Dot.x86 lib v n ∧",
             "      u.z 0 i = readD v.mem (dst lib) :=",
             f"  {proof} ht hl hi same",
-            f"#print axioms {name}",
-            "run_cmd do",
-            f"  for ax in ← Lean.collectAxioms `{name} do",
-            "    unless [`propext, `Classical.choice, `Quot.sound].contains ax do",
-            '      throwError "unexpected axiom: {ax}"',
         ])
+        audit(name)
+    lines.extend([
+        "open Dot.Panel in",
+        "theorem checkedProduct {d : Shape} {s : State} (h : Shared d s) :",
+        "    ∃ out ref, Exec Dot.x86 s d Dot.bytes (schedule d) s.mem out ∧",
+        "      Exec Dot.x86 s d Dot.Narrow.bytes (schedule d) s.mem out ∧",
+        "      Rows Dot.x86 s d ggml (calls d) s.mem ref ∧ Dot.Panel.Post Dot.x86 s d out ∧",
+        "      Agree s out ref ∧ ∀ i, i < d.m → ∀ j, j < d.n →",
+        "        readD out (Dot.Panel.address d i j) = readD ref (Dot.Panel.address d i j) :=",
+        "  matched image h",
+    ])
+    audit("checkedProduct")
     for index, orig, value, field in CHANGES:
         if data[index] != orig:
             raise ValueError(f"wrong control at {index:#x}")
@@ -87,7 +104,8 @@ def main():
                    check=True)
     (build / f"{SYMBOL}.text").write_bytes(data)
     print(f"{SYMBOL}: {len(data)} bytes, SHA-256 {EXPECTED}, ELF + {len(args.executables)} mapped; "
-          f"five decode facts, both tiles, {len(CHANGES)} rejected mutations, one unreachable control")
+          f"five decode facts, both tiles and full product, {len(CHANGES)} rejected mutations, "
+          "one unreachable control")
 
 
 if __name__ == "__main__":
