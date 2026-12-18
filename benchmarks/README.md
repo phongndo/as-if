@@ -119,3 +119,27 @@ Each range in the reports describes separate configurations; a range
 is not a confidence interval. Intervals use paired block bootstrap
 resampling within a single configuration, with no multiple-testing
 adjustment. The plans mark the primary comparisons.
+
+### Compiler costs
+
+`python3 -B benchmarks/passes.py --show benchmarks/evidence/passes.json.gz`
+replays the [instrumented LLVM measurements](passes-plan.md). `opt`
+reports the following wall time in each pass on an expanded module,
+median of 30 runs on CPU 11. The no-op control is shown separately.
+The last two columns divide pass time by copies and by sites respectively.
+Each vector operation or entire chain counts once.
+
+| Pass and workload | Copies | Pass ms | No-op ms | µs/copy | µs/site |
+|---|---:|---:|---:|---:|---:|
+| `as-if`, constant root fixtures | 4 | 3.90 | 0.60 | 975.0 | 0.85 |
+| `as-if-fma`, 24 root loops | 64 | 8.30 | 0.20 | 129.7 | 1.80 |
+| `as-if-cuts`, signed chains | 2 | 6.60 | 0.30 | 3300.0 | 2.75 |
+| `as-if-odd`, two FMA loops | 512 | 14.20 | 0.10 | 27.7 | 4.62 |
+| `as-if-divide`, quotient fixtures | 4 | 5.70 | 0.60 | 1425.0 | 1.35 |
+
+Revision `c79c406d8567b46286c757d03646ce589eb3fb99`, same plugin
+SHA-256 as the root and narrow FMA trials:
+`2600cc8b42de426570259b60d206a45ffc3db6237848c8ec63f42671cc686938`.
+An earlier session was excluded when another CPU reached 72% in an
+activity window. The times include timer overhead, exclude backend
+compilation, and come from modules rich in matching operations.

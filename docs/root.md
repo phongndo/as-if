@@ -272,6 +272,8 @@ The 95% intervals straddle 2 for four of the six comparisons. Unordered
 1.636–1.787× for binary64. Across the 24 functions the ELF `.text`
 section grew from 4,544 to 9,148 bytes. The four directed controls
 occupied 2,257 bytes and the four hoisted controls 3,200 bytes.
+The [instrumented pass](../benchmarks/README.md#compiler-costs) took
+about 130 µs per copy of the 24-loop module.
 
 | Other `<` cases | binary32 speedup | binary64 speedup |
 |---|---:|---:|

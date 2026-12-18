@@ -180,6 +180,8 @@ For tiny inputs the stock half path took 35.75–36.75 ns/element.
 The artificial distribution stresses underflow. At length three even
 the stock BF16 code was faster (0.651–0.656× stock / pass). Full
 tables for all 396 comparisons, with times and intervals, are retained.
+The [compiler measurement](../benchmarks/README.md#compiler-costs) gave
+about 28 µs per copy of the two-loop module in the pass itself.
 These results concern the specified loops and host. They do not measure
 a native half FMA, a contraction of two separate rounded operations,
 or the effect on an application.

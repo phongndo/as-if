@@ -1,6 +1,7 @@
 """Isolated LLVM pass costs on replicated, previously checked IR."""
 
 import argparse
+import gzip
 import json
 import os
 from pathlib import Path
@@ -151,7 +152,8 @@ def main():
             p.error("--out needs --cpu")
         measure(args.out, args.cpu)
     path = args.show or args.out / "manifest.json"
-    show(json.loads(path.read_text()))
+    data = path.read_bytes()
+    show(json.loads(gzip.decompress(data) if path.suffix == ".gz" else data))
 
 
 if __name__ == "__main__":

@@ -58,6 +58,7 @@ bench-test: | build
 .PHONY: evidence
 evidence:
 	python3 -B benchmarks/evidence.py
+	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes.json.gz
 
 agents:
 	python3 tools/worker.py check
