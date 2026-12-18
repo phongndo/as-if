@@ -9,6 +9,10 @@ signed zeros and infinities. The threshold must be positive, finite and
 normal. Each implementation has further format or exponent restrictions
 below. Here `p` denotes precision including the implicit leading bit.
 
+[Measured throughput and regressions](quotient-results.md) include
+comparisons against Clang's vector division, both comparison precisions
+and masked AVX-512 controls.
+
 In binary32, take `x = 0x3eaaab47`, `y = 0x3f8e3965` and
 `c = 0x3e99999a` (`0.3f`). The rounded quotient equals `c`, so the test
 is false. `RN(y*c) = 0x3eaaab46` is one step below `x`, so moving the

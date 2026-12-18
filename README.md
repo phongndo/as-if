@@ -71,6 +71,9 @@ also works for a range of binary64 thresholds including `0.3`. A
 can remove a scale operation from the FMA's dependency chain.
 For [a divisor of the form `y-x`](docs/difference.md), a signed FMA
 test can eliminate both the subtraction and division at `0.5` or `1`.
+In [paired filter trials](docs/quotient-results.md), comparing a quotient
+to one improved throughput by 2.26–2.42× for warm rows. With `0.3f`,
+using a wider product nearly doubled execution time.
 In [torchvision non-maximum suppression](docs/nms.md), even the
 precision of the threshold matters: binary32 `3/10` exceeds double
 `0.3`, while rounding that threshold to binary32 loses the decision.

@@ -151,3 +151,30 @@ SHA-256 as the root and narrow FMA trials:
 An earlier session was excluded when another CPU reached 72% in an
 activity window. The times include timer overhead, exclude backend
 compilation, and come from modules rich in matching operations.
+
+## Quotient filters and compiler follow-up
+
+The [filter study](../docs/quotient-results.md) adds 732 comparisons
+and 21,960 paired blocks across nine `quotient-*.tar.gz` archives.
+`python3 -B benchmarks/quotient_evidence.py --show` checks and lists
+them in [plan](quotient-plan.md) order. `make evidence` also runs the
+checker. All nine plus `passes-quotient.json.gz` used clean revision
+`0a6cda2c16b75ce258dea2b6a4c18f6456761a0c`, CPU 11 and plugin SHA-256
+`d6c09d65ed3e8ef5bee64c8da8aa5fa3cf88b42b2ae4b9313743e41498253036`.
+
+The same [compiler protocol](passes-plan.md#quotient-follow-up) with
+eight fixture families gave the following medians. Each vector counts as
+one site, and each site here has its own function. The original division
+fixture is included for reference. Two earlier compiler sessions exceeded
+the 1% driver thread wait limit (1.52% and 1.01% in one window each).
+
+| Fixture | Copies | Pass ms | No-op ms | µs/site |
+|---|---:|---:|---:|---:|
+| `divide` | 4 | 5.80 | .60 | 1.37 |
+| `residual` | 5 | 7.90 | .50 | 2.06 |
+| `mixed` | 5 | 8.20 | .50 | 2.14 |
+| `promote` | 9 | 5.60 | .50 | 1.44 |
+| `promote_fma` | 11 | 7.10 | .50 | 1.79 |
+| `promote_bits` | 11 | 7.30 | .50 | 1.84 |
+| `difference` | 40 | 5.60 | .50 | 1.46 |
+| `difference_ext` | 20 | 5.70 | .50 | 1.48 |

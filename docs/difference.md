@@ -16,6 +16,10 @@ the subtraction produces **+0**. Positive inputs give +∞ and negative
 inputs give −∞, so equality must take the unnegated branch. Just using
 the sign of the residual fails even at `x = 1, y = 0`.
 
+In the [loop measurements](quotient-results.md#absorbing-a-rounded-subtraction)
+the change improved on vector division. The simpler rule that keeps the
+subtraction was often faster still.
+
 ## Why this works
 
 For finite inputs, the true region is exactly

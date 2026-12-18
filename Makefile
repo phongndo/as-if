@@ -59,6 +59,7 @@ bench-test: | build
 evidence:
 	python3 -B benchmarks/evidence.py
 	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes.json.gz
+	python3 -B benchmarks/quotient_evidence.py
 
 agents:
 	python3 tools/worker.py check
