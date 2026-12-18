@@ -49,6 +49,13 @@ run_cmd do
 #print axioms AsIf.Dyadic.encode_iff
 #print axioms AsIf.Dyadic.fast_eq
 #print axioms AsIf.RMS.correct
+#print axioms AsIf.Ordered.read_eq
+#print axioms AsIf.Ordered.roundedLe_iff
+#print axioms AsIf.Chain.edge_iff
+#print axioms AsIf.Chain.path_sound
+#print axioms AsIf.Chain.propose_ok
+#print axioms AsIf.Chain.run_correct
+#print axioms AsIf.Chain.sound
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift

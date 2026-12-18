@@ -45,6 +45,8 @@ rounded to zero.
 For [FFmpeg RMS silence detection](docs/rms.md) a second preimage
 eliminates the rounded division as well. Lean proves the comparison
 cutoff for a chain of operations and a two-product integer implementation.
+The [signed comparison checker](docs/chains.md) also handles offsets,
+positive scaling, FMA and domains that change at a rounded zero.
 
 ## Run
 

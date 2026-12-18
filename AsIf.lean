@@ -7,4 +7,5 @@ import AsIf.Optimizations.BF16Lift
 import AsIf.Optimizations.RootCheck
 import AsIf.Optimizations.RootBits
 import AsIf.Optimizations.RMS
+import AsIf.Optimizations.ChainCheck
 import AsIf.X86.BF16Row
