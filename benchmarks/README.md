@@ -70,3 +70,21 @@ sibling exceeded 5%. Counts are normalized by total ticks of the target
 CPU. This catches large unrelated loads starting during measurement;
 short interrupts, frequency changes and other noise can remain. An
 interrupted, excluded or incomplete session supplies no estimates.
+
+## Retained measurements
+
+Keep one `tar.gz` per accepted session under `benchmarks/evidence/`.
+Each has the original `manifest.json` with machine details, commands,
+input and binary hashes, and a CSV per comparison. To check and list
+per-seed results, including separate bootstrap intervals:
+
+```sh
+python3 -B benchmarks/record.py benchmarks/evidence/bf16-primary.tar.gz --show
+```
+
+The [reader](record.py) checks the host limits, three seeds, 30 blocks,
+arm order, repetitions, output digests and summary arithmetic. It reads
+the archive in memory. It can also check a local result directory and
+save it with `--save benchmarks/evidence/NAME.tar.gz`. A successful replay
+of the statistics assumes the recorded inputs, binaries and observations
+are genuine. Rerunning the experiment requires the corresponding plan.
