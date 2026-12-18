@@ -89,6 +89,7 @@ run_cmd do
 #print axioms AsIf.Division.Promote.correct
 #print axioms AsIf.Division.Promote.midpoint32
 #print axioms AsIf.Division.Promote.binary32
+#print axioms AsIf.Division.Promote.verified
 #print axioms AsIf.Division.Promote.floor32_gt
 #print axioms AsIf.Division.Promote.half_interval
 #print axioms AsIf.Division.Promote.three_tenths

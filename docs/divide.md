@@ -329,6 +329,35 @@ check the raw modular subtraction, second fused result and decision.
 | `CheckMixed.lean` | `9a3f25e58c47ae91a8ee948b98c30a8e9add3813697e963a224b6d4aa755f0b8` |
 | `mixed-opt.o` | `80b226c3d16263ed539eea64c71246d051b507a6d9c2bcc4fff9ca403c0ecb63` |
 
+### Promotion in LLVM
+
+All three passes also recognize a single-use `fpext` from a binary32
+division to a binary64 comparison. Both denormal modes must be IEEE.
+For an inclusive predicate take the predecessor in **double**, then
+floor the strict threshold. For example, `0.5f >= next64(0.5)` fails;
+converting the right operand to float before taking its predecessor
+would make it pass. `Promote.verified` connects the reflected result
+to the original double predicate. The test harness proposes the float
+word by bisection over integers, separately from the plugin's shift.
+
+`make check replay divide-native` on z verified these additional fixtures:
+
+| Rule | Programs / lanes | Distinct proofs | Refusals | Native pair/shape observations | Stock → replaced `.text` bytes |
+|---|---:|---:|---:|---:|---:|
+| Wider | 432 / 3,024 | 144 | 23 | 14,155,776 | 18,431 → 28,541 |
+| FMA | 360 / 2,520 | 120 | 25 | 11,796,480 | 15,359 → 23,808 |
+| Exponent subtraction | 360 / 2,520 | 120 | 25 | 11,796,480 | 15,359 → 26,496 |
+
+All arms matched the integer quotient, independent binary64 promotion
+and comparison. The same two shortcut counterexamples run per rule;
+UBSan passed on the C callers. No replacement contained a divide. Each
+same-precision object had 192 fused operations and zero precision
+conversions; the other sites used powers. The wider set also includes
+three thresholds outside the residual plan. SHA-256 of the stock IR:
+`e0a5736163a1e87684c9ae08107a31e749f190f263283a27e87555f4cf74821d`
+(wider), `b4130449eb6d53d540c95539b045b58e48edec789786f09c6e3b6d63bae42caf`
+(both same-precision sets).
+
 ### Where this applies
 
 The [torchvision CPU NMS loop](https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/torchvision/csrc/ops/cpu/nms_kernel.cpp#L84-L89)

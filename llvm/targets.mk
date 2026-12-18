@@ -55,5 +55,11 @@ divide-native: divide-proof
 	./build/test-residual
 	$(ROW_CC) -DRESIDUAL=2 -Ibuild tests/llvm/divide_native.c build/residual-{call,stock}.o build/mixed-opt.o -o build/test-mixed
 	./build/test-mixed
+	$(ROW_CC) -DPROMOTE=1 -Ibuild tests/llvm/divide_native.c build/promote-{call,stock,opt}.o -o build/test-promote
+	./build/test-promote
+	$(ROW_CC) -DPROMOTE=2 -Ibuild tests/llvm/divide_native.c build/promote_fma-{call,stock,opt}.o -o build/test-promote-fma
+	./build/test-promote-fma
+	$(ROW_CC) -DPROMOTE=3 -Ibuild tests/llvm/divide_native.c build/promote_fma-{call,stock}.o build/promote_bits-opt.o -o build/test-promote-bits
+	./build/test-promote-bits
 
 check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof

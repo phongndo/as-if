@@ -38,7 +38,17 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
     LHS = Cmp.getOperand(1);
     P = FCmpInst::getSwappedPredicate(P);
   }
-  auto *Div = dyn_cast<BinaryOperator>(LHS);
+  // C/C++ can promote a rounded float quotient for comparison to a
+  // double. Check each precision's environment and require sole uses
+  // for both instructions in the chain.
+  auto *Ext = dyn_cast<FPExtInst>(LHS);
+  if (Ext &&
+      (!Ext->getSrcTy()->getScalarType()->isFloatTy() ||
+       !Ext->getDestTy()->getScalarType()->isDoubleTy() || !Ext->hasOneUse() ||
+       Ext->getFastMathFlags().any() || Ext->getMetadata(LLVMContext::MD_fpmath) ||
+       Cmp.getFunction()->getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE()))
+    return false;
+  auto *Div = dyn_cast<BinaryOperator>(Ext ? Ext->getOperand(0) : LHS);
   if (!Div || Div->getOpcode() != Instruction::FDiv || !Div->hasOneUse() ||
       Div->getFastMathFlags().any() || Div->getMetadata(LLVMContext::MD_fpmath))
     return false;
@@ -63,6 +73,14 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
     C.next(/*nextDown=*/true);
   if (!C.isNormal() || C.isNegative())
     return false;
+  if (Ext) {
+    // Take the predecessor in the source comparison precision *before*
+    // flooring. See Division.Promote.verified and its boundary tests.
+    uint64_t U = C.bitcastToAPInt().getZExtValue();
+    if (U < UINT64_C(0x3810000000000000) || U >= UINT64_C(0x47f0000000000000))
+      return false;
+    C = APFloat(APFloat::IEEEsingle(), APInt(32, (U >> 29) - UINT64_C(0x1c0000000)));
+  }
 
   IRBuilder<> B(&Cmp);
   int E = C.getExactLog2();
@@ -142,7 +160,7 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
     Result = B.CreateNot(Result);
   Cmp.replaceAllUsesWith(Result);
   Cmp.eraseFromParent();
-  RecursivelyDeleteTriviallyDeadInstructions(Div);
+  RecursivelyDeleteTriviallyDeadInstructions(LHS);
   return true;
 }
 } // namespace asif

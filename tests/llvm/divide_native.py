@@ -7,7 +7,7 @@ to raw bytes; the LLVM ABI inside the experiment includes i1 vectors.
 from pathlib import Path
 import subprocess
 
-from divide import FORMATS, cases, residual_cases, ty
+from divide import FORMATS, cases, promoted_cases, residual_cases, ty
 
 
 def wrapper(name, f, j, n, prefix, symbols):
@@ -53,10 +53,11 @@ def build(stem, thresholds):
     header = decls + ["static const struct test tests[] = {"] + tests + ["};"]
     Path(f"build/{stem}-table.h").write_text("\n".join(header) + "\n")
     modules = [(stem, "stock", "fixture"), (stem, "opt", "fixture.after"), (stem, "call", "call")]
-    if stem == "residual":
-        if Path("build/residual-fixture.ll").read_bytes() != Path("build/mixed-fixture.ll").read_bytes():
+    partner = {"residual": "mixed", "promote_fma": "promote_bits"}.get(stem)
+    if partner:
+        if Path(f"build/{stem}-fixture.ll").read_bytes() != Path(f"build/{partner}-fixture.ll").read_bytes():
             raise ValueError("cannot share input and caller across different programs")
-        modules.append(("mixed", "opt", "fixture.after"))
+        modules.append((partner, "opt", "fixture.after"))
     for name, label, source in modules:
         obj = Path(f"build/{name}-{label}.o")
         subprocess.run(["llc", "-O3", "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=native",
@@ -72,10 +73,10 @@ def build(stem, thresholds):
             raise ValueError("remaining division")
         if label == "stock" and "vdiv" not in dis:
             raise ValueError("missing baseline")
-        if stem == "residual" and label == "opt":
+        if partner and label == "opt":
             if "vcvt" in dis or "callq" in dis:
                 raise ValueError("unexpected format conversion or library call")
-            for suffix in ("ps", "pd", "ss", "sd"):
+            for suffix in (("ps", "pd", "ss", "sd") if stem == "residual" else ("ps", "ss")):
                 if not any(("vfm" in line or "vfnm" in line) and suffix in line
                            for line in dis.splitlines()):
                     raise ValueError(f"missing fused instruction ({suffix})")
@@ -84,3 +85,5 @@ def build(stem, thresholds):
 if __name__ == "__main__":
     build("divide", cases)
     build("residual", residual_cases)
+    build("promote", promoted_cases)
+    build("promote_fma", lambda f: promoted_cases(f, True))

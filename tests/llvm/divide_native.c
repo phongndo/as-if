@@ -14,7 +14,16 @@ struct test {
     uint64_t c;
     batch *stock, *opt;
 };
-#ifdef RESIDUAL
+#if defined(PROMOTE)
+#include "../../experiments/divide/promote.h"
+#if PROMOTE == 1
+#include "promote-table.h"
+static const char *strategy = "promoted wide";
+#else
+#include "promote_fma-table.h"
+static const char *strategy = PROMOTE == 2 ? "promoted FMA" : "promoted mixed";
+#endif
+#elif defined(RESIDUAL)
 #include "residual-table.h"
 static const char *strategy = RESIDUAL == 1 ? "residual" : "mixed";
 #else
@@ -26,6 +35,11 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
     unsigned char a[64], b[64], stock[34], opt[34], expected[32];
     struct format f = formats[t->k];
     uint64_t mask = 2*f.sign - 1, x[32], y[32];
+#ifdef PROMOTE
+    uint64_t cut = promote_floor(t->c);
+#else
+    uint64_t cut = t->c;
+#endif
     unsigned size = f.width/8;
     for (unsigned i = 0; i < t->lanes; ++i) {
         unsigned j = base + i;
@@ -35,7 +49,18 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
             v = edge(f, j);
         } else if (t->k == 2 && j == 1024) {
             u = 0x3eaaab47; v = 0x3f8e3965;
-#ifdef RESIDUAL
+#ifdef PROMOTE
+        } else if (j == 1025) {
+            u = 0x40400000; v = 0x41200000;
+        } else if (j == 1026) {
+            u = 0x3f800000; v = 0x40000000;
+        } else if (j >= 16384 && j < 65536) {
+            u = cut + (j % 3) - 1; v = 0x3f800000;
+            if (j & 4) {
+                u ^= f.sign;
+                v ^= f.sign;
+            }
+#elif defined(RESIDUAL)
         } else if (j == 1025 || j == 1026) {
             u = 1; v = j-1022;
         } else if (j == 1027) {
@@ -45,8 +70,8 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
             /* Stress both sides of the magnitude split, including cases
              * where incorrect downscaling would lose a low bit. */
             unsigned k = f.bias + f.frac + 1 - (unsigned)(t->c >> f.frac);
-            uint64_t cut = (uint64_t)(k+1) << f.frac;
-            v = ((cut + (v & 1023) - 512) ^ (v & f.sign));
+            uint64_t split = (uint64_t)(k+1) << f.frac;
+            v = ((split + (v & 1023) - 512) ^ (v & f.sign));
             u = (product(f, v, t->c) + (j % 5) - 2) & mask;
 #endif
         } else if (j >= 65536) {
@@ -57,14 +82,18 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
                 if (f.width == 16) v = (u * 40503 + 971) & mask;
             } else {
                 if (f.width == 16) v = j & mask;
-                u = (product(f, v, t->c) + (j % 5) - 2) & mask;
+                u = (product(f, v, cut) + (j % 5) - 2) & mask;
             }
         }
         x[i] = u; y[i] = v;
         memcpy(a + size*i, &u, size);
         memcpy(b + size*i, &v, size);
         uint64_t q = quotient(f, u, v);
+#ifdef PROMOTE
+        expected[i] = ordered_gt(formats[3], extend32(q), t->c) ? 0x33 : 0xcc;
+#else
         expected[i] = q > t->c && q <= f.inf ? 0x33 : 0xcc;
+#endif
     }
     memset(stock, 0x55, sizeof stock);
     memset(opt, 0x55, sizeof opt);

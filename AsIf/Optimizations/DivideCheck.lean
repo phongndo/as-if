@@ -1,4 +1,4 @@
-import AsIf.Optimizations.DivideWide
+import AsIf.Optimizations.DividePromote
 import AsIf.Optimizations.ChainCheck
 
 /-!
@@ -54,5 +54,23 @@ theorem verified {f g : Format} {c q a b : Nat} (hc : c < f.inf)
     (if invert then !compare g 2 a b else compare g 2 a b) =
       reference f (predicate inclusive invert swap) swap q (c + inclusive.toNat) := by
   rw [compare_gt, correct, normalize hc]
+
+/-- Normalize the predicate at the original **double** precision before
+flooring the strict threshold. This includes inclusive comparisons with
+a double lying strictly between two consecutive binary32 values. -/
+theorem Promote.verified {g : Format} {a b c nan ext : Nat}
+    {u : Promote.Wide} {x y : Promote.Word}
+    (ok : Promote.accept u = true) (cut : (Promote.floor32 u).toNat = c)
+    (bound : nan < 2*Promote.F.sign) (wide : Promote.G.inf < ext % Promote.G.sign)
+    (inclusive invert swap : Bool)
+    (correct : gt g a b = gt Promote.F (divide Promote.F nan x.toNat y.toNat) c) :
+    (if invert then !compare g 2 a b else compare g 2 a b) =
+      reference Promote.G (predicate inclusive invert swap) swap
+        (Odd.widen single.toExtension ext (divide Promote.F nan x.toNat y.toNat))
+        (u.toNat + inclusive.toNat) := by
+  have lt := Nat.lt_of_lt_of_le ((Promote.accepted u).mp ok).2 Promote.float_double.limit
+  have eq := Promote.floor32_gt bound wide x y u ok
+  rw [cut] at eq
+  exact Division.verified lt inclusive invert swap (correct.trans eq)
 
 end AsIf.Division

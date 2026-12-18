@@ -15,6 +15,7 @@ from roots import FORMATS, PLUGIN, PREDS, recover_words
 WIDE = {"half": (FORMATS[2], "half"), "bfloat": (FORMATS[3], "bfloat"),
         "float": (FORMATS[3], "single")}
 PASSES = {"divide": "as-if-divide", "residual": "as-if-divide-fma", "mixed": "as-if-divide-bits"}
+PROMOTED = {"promote": "divide", "promote_fma": "residual", "promote_bits": "mixed"}
 
 
 @dataclass(frozen=True)
@@ -59,19 +60,50 @@ def residual_cases(f):
         yield from (0x3fd3333333333333, 0x3fe6666666666666, 0x3fee666666666666)
 
 
+def promoted_cases(f, residual=False):
+    if f.ty != "float":
+        return
+    # Double predecessor, exact value and both ends of a floor interval.
+    yield from (0x3810000000000000, 0x381000001fffffff, 0x3990000020000001,
+                0x3fd3333333333333, 0x3fd3333340000000, 0x3fdfffffffffffff,
+                0x3fe0000000000000, 0x3fe0000000000001, 0x3fe000001fffffff,
+                0x3fe0000020000000, 0x3fe6666666666666, 0x3fefffffffffffff,
+                0x3ff0000000000000, 0x3ff000001fffffff, 0x417fffffffffffff)
+    if not residual:
+        yield from (0x3810000020000000, 0x47efffffe0000000, 0x47efffffffffffff)
+
+
+def floor32(u):
+    # Integer bisection over exact values, independent of the pass's shift.
+    f, g = FORMATS[2:]
+    lo, hi = 0, f.inf
+    while lo+1 < hi:
+        t = (lo+hi)//2
+        if f.value(t) << (g.q - f.q) <= g.value(u):
+            lo = t
+        else:
+            hi = t
+    return lo
+
+
 def ty(t, n):
     return f"<{n} x {t}>" if n else t
 
 
-def fixture(name, f, c, p, swap, n, defined):
+def fixture(name, f, c, p, swap, n, defined, promoted=False):
     t, result = ty(f.ty, n), ty("i1", n)
     param = t + (" noundef" if defined else "")
-    word = f"f0x{c:0{f.width//4}X}"
-    val = f"splat ({f.ty} {word})" if n else word
+    fmt = FORMATS[3] if promoted else f
+    cmp_ty = ty(fmt.ty, n)
+    word = f"f0x{c:0{fmt.width//4}X}"
+    val = f"splat ({fmt.ty} {word})" if n else word
     args = f"{val}, %q" if swap else f"%q, {val}"
+    div = f"%q = fdiv {t} %x, %y"
+    if promoted:
+        div = f"%d = fdiv {t} %x, %y\n  %q = fpext {t} %d to {cmp_ty}"
     return f"""define {result} @{name}({param} %x, {param} %y) {{
-  %q = fdiv {t} %x, %y
-  %c = fcmp {PREDS[p]} {t} {args}
+  {div}
+  %c = fcmp {PREDS[p]} {cmp_ty} {args}
   ret {result} %c
 }}"""
 
@@ -198,7 +230,7 @@ def parse(f, n, body, words):
     return "\n".join(lines), Residual(**residual) if residual else constant, bool(widening)
 
 
-def statement(f, c, p, inc, inv, swap, expression, constant, wide):
+def statement(f, c, p, inc, inv, swap, expression, constant, wide, promoted=None):
     fmt = f"Format.{f.lean}"
     args = " ".join(str(x).lower() for x in (inc, inv, swap))
     check = "constructor <;> decide +kernel"
@@ -234,18 +266,27 @@ def statement(f, c, p, inc, inv, swap, expression, constant, wide):
         cert = f"Power {fmt} {k} {c} {one if constant is None else constant}"
         proof = "power_correct (by decide) cert hn h3 x y"
         params = ""
+    cmp_fmt, threshold = fmt, c + inc
+    src = f"(divide {fmt} nan x.toNat y.toNat)"
+    apply = "verified cert.finite"
+    if promoted is not None:
+        cmp_fmt, threshold = "Format.binary64", promoted + inc
+        params += (f" (bn : nan < 2^{f.width}) (ext : Nat) "
+                   f"(he : {FORMATS[3].inf} < ext % {FORMATS[3].sign})")
+        src = f"(Odd.widen Division.single.toExtension ext {src})"
+        apply = (f"Promote.verified (u := {promoted}#64) (x := x) (y := y) (c := {c}) "
+                 f"(by decide) (by decide) bn he")
     return f"""example (x y : BitVec {f.width}) (nan : Nat) (hn : {f.inf} < nan % {f.sign})
     {params} (n3 : Nat) (h3 : {g.inf} < n3 % {g.sign}) :
     (
 {expression}) =
-    Division.reference {fmt} {p} {str(swap).lower()}
-      (divide {fmt} nan x.toNat y.toNat) {c+inc} := by
+    Division.reference {cmp_fmt} {p} {str(swap).lower()}
+      {src} {threshold} := by
   have cert : {cert} := by {check}
-  exact verified cert.finite {args} ({proof})"""
+  exact {apply} {args} ({proof})"""
 
 
-def refusals(label):
-    residual = label != "divide"
+def ordinary_refusals(residual):
     f = FORMATS[2]
     base = fixture("base", f, 0x3f000000, 2, False, 0, False)
     vec = fixture("vec", f, 0x3f000000, 2, False, 2, False)
@@ -287,11 +328,42 @@ def refusals(label):
             fixture("other", FORMATS[1], 0x3f80, 2, False, 0, True).replace(
                 ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
         ]
+    return cases
+
+
+def promoted_refusals(residual):
+    def promote(u=0x3fd3333333333333, p=2, n=0):
+        return fixture("promote", FORMATS[2], u, p, False, n, False, True)
+
+    src = promote()
+    cases = [promote(i) for i in (0, 1, 0x380fffffffffffff, 0x47f0000000000000,
+                                  0x7ff0000000000000, 0x7ff0000000000001, 0xbfe0000000000000)]
+    cases += [
+        promote(0x3810000000000000, 3), promote(p=1), promote(p=4),
+        src.replace("fpext", "fpext nnan"), src.replace("fdiv", "fdiv fast"),
+        src.replace("fcmp", "fcmp nsz"), src.replace(") {", ") strictfp {"),
+        src.replace(") {", ") denormal_fpenv(ieee, float: preservesign) {"),
+        src.replace(") {", ") denormal_fpenv(dynamic, float: ieee) {"),
+        src.replace("%c =", "%left = fcmp ogt float %d, %x\n  %c ="),
+        src.replace("%c =", "%left = fcmp ogt double %q, 0.0\n  %c ="),
+        src.replace("float", "half"), src.replace("float", "bfloat"),
+        src.replace("to double\n", "to double, !fpmath !0\n") + "\n!0 = !{float 1.0}",
+        promote(n=2).replace("<2 x", "<vscale x 2 x"),
+        promote(n=2).replace("splat (double f0x3FD3333333333333)", "<double 0.5, double 1.0>"),
+    ]
+    if residual:
+        cases += [promote(0x3810000020000000), promote(0x47efffffffffffff)]
+    return cases
+
+
+def refusals(label, promoted=False):
+    residual = label != "divide"
+    cases = promoted_refusals(residual) if promoted else ordinary_refusals(residual)
     passes = PASSES[label]
     for fn in cases:
         if transform(fn, passes) != transform(fn, "no-op-function"):
             raise ValueError(f"changed refused case:\n{fn}")
-    if residual:
+    if residual and not promoted:
         # Same cheap power path; the affected sign choice is frozen once.
         for f in FORMATS[2:]:
             for n in (0, 512//f.width):
@@ -345,11 +417,14 @@ def counterexamples(f, c, body, words, label):
         (divide .binary32 0x7fc00000 x.toNat y.toNat) {c} := by decide +kernel"""
 
 
-def check(label):
+def check(stem):
+    promoted = stem in PROMOTED
+    label = PROMOTED.get(stem, stem)
     residual = label != "divide"
     specs, src = {}, []
     for f in FORMATS:
-        for j, c in enumerate(residual_cases(f) if residual else cases(f)):
+        values = promoted_cases(f, residual) if promoted else residual_cases(f) if residual else cases(f)
+        for j, c in enumerate(values):
             for inc in (False, True):
                 for inv in (False, True):
                     for swap in (False, True):
@@ -358,11 +433,11 @@ def check(label):
                             name = f"div_{f.suffix}_{j}_{int(swap)}_{p}_{n}"
                             defined = (j + n + inc + swap) % 2 == 1
                             specs[name] = f, c, p, inc, inv, swap, n, defined
-                            src.append(fixture(name, f, c + inc, p, swap, n, defined))
+                            src.append(fixture(name, f, c + inc, p, swap, n, defined, promoted))
     raw = "\n".join(src) + "\n"
-    Path(f"build/{label}-fixture.ll").write_text(raw)
+    Path(f"build/{stem}-fixture.ll").write_text(raw)
     out = transform(raw, PASSES[label])
-    Path(f"build/{label}-fixture.after.ll").write_text(out)
+    Path(f"build/{stem}-fixture.after.ll").write_text(out)
     funcs = re.findall(r"^define (.*?) @(\w+)\((.*?)\) \{([^}]*)}", out, re.M)
     if len(funcs) != len(specs) or {fn[1] for fn in funcs} != set(specs):
         raise ValueError("unexpected function set")
@@ -381,20 +456,35 @@ def check(label):
     unique, negatives, total = {}, [], 0
     for result, name, params, body in funcs:
         f, c, p, inc, inv, swap, n, defined = specs[name]
+        u = c if promoted else None
+        if promoted:
+            c = floor32(u)
+        promoted_power = promoted and c <= 0x3f800000 and (c & 0x7fffff) == 0
+        use_fma = residual and not promoted_power
         arg = ty(f.ty, n) + (" noundef" if defined else "")
         if (result != ty("i1", n) or params != f"{arg} %x, {arg} %y" or
-                body.count(" = freeze ") != (1+residual)*int(not defined)):
+                body.count(" = freeze ") != (1+use_fma)*int(not defined)):
             raise ValueError(name)
         e = parse(f, n, body, words)
-        if (residual != isinstance(e[1], Residual) or
-                (residual and (e[1].down is None) != (label == "mixed"))):
+        if (use_fma != isinstance(e[1], Residual) or
+                (use_fma and (e[1].down is None) != (label == "mixed"))):
             raise ValueError("unexpected strategy")
-        s = statement(f, c, p, inc, inv, swap, *e)
+        s = statement(f, c, p, inc, inv, swap, *e, u)
         unique.setdefault(s, []).append(name)
         total += n or 1
-        if f.ty == "float" and n == 0 and p == 2 and not swap:
+        if not promoted and f.ty == "float" and n == 0 and p == 2 and not swap:
             negatives.extend(counterexamples(f, c, body, words, label))
-    if len(negatives) != 2 + residual:
+    if promoted:
+        # Substituting the nearest threshold for the floor, and taking
+        # the predecessor at the wrong width, both change the predicate.
+        negatives.extend([
+            "example : Promote.source 0x7fc00000 0x7ff8000000000000 0x40400000 0x41200000 "
+            "0x3fd3333333333333 ≠ gt .binary32 (divide .binary32 0x7fc00000 "
+            "0x40400000 0x41200000) 0x3e99999a := by decide +kernel",
+            "example : Division.compare .binary64 3 0x3fe0000000000000 0x3fe0000000000001 ≠ "
+            "Division.compare .binary32 3 0x3f000000 0x3f000000 := by decide +kernel",
+        ])
+    if len(negatives) != 2 + (residual and not promoted):
         raise ValueError("missing counterexamples")
     lean = ["import AsIf.Optimizations.DivideCheck", "open AsIf AsIf.Division",
             "set_option exponentiation.threshold 4096"]
@@ -403,14 +493,14 @@ def check(label):
         lean.insert(0, f"import AsIf.Optimizations.{module}")
     for s, names in unique.items():
         lean.extend(["-- " + ", ".join(names), s])
-    file = Path(f"build/Check{label.title()}.lean")
+    file = Path(f"build/Check{stem.title()}.lean")
     file.write_text("\n".join(lean + negatives) + "\n")
-    refused = refusals(label)
+    refused = refusals(label, promoted)
     subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
-    print(f"{label}: {len(specs)} programs, {total} lanes, {len(unique)} kernel-checked "
+    print(f"{stem}: {len(specs)} programs, {total} lanes, {len(unique)} kernel-checked "
           f"expressions, {len(negatives)} counterexamples, {refused} refusals")
 
 
 if __name__ == "__main__":
-    for strategy in PASSES:
+    for strategy in (*PASSES, *PROMOTED):
         check(strategy)
