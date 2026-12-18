@@ -46,15 +46,23 @@ scalar-isa: build/scalar-isa proof
 
 ifeq ($(shell uname -s),Linux)
 PACKED_ISA := -mavx512f -mavx512vl -mavx512bw -mavx512dq -mavx512bf16
-.PHONY: packed packed-all
-check: packed
+PACKED_ASM := kernels/x86_64/row.S
+build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+.PHONY: packed packed-all row-text
+check: packed row-text
 build/packed.o: experiments/bf16/packed.c experiments/bf16/packed.h kernels/targets.mk | build
 	clang $(FLAGS) $(PACKED_ISA) -c $< -o $@
-build/test-packed: tests/kernels/packed.c build/packed.o tests/kernels/vectors.h kernels/targets.mk
-	clang $(FLAGS) $< build/packed.o -o $@
+PACKED_DEPS := tests/kernels/packed.c build/packed.o build/row-x86_64.o tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk
+build/test-packed: $(PACKED_DEPS)
+	clang $(FLAGS) $< build/packed.o build/row-x86_64.o -o $@
 
 packed: build/test-packed
 	./$<
+
+row-text: proof build/test-packed
+	python3 tools/check_text.py AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed
 
 packed-all: build/test-packed
 	./$< --all
@@ -91,12 +99,12 @@ gpu-isa: shader build/test-vulkan
 # by default. Restrict the override to these three local comparison commands.
 ROW_CC := env -u NIX_ENFORCE_NO_NATIVE clang $(FLAGS) -march=native
 SCHEDULES := experiments/bf16/schedule.S
-BF_BENCH := benchmarks/bf16.c experiments/bf16/row.c experiments/bf16/packed.c $(SCHEDULES)
+BF_BENCH := benchmarks/bf16.c experiments/bf16/row.c experiments/bf16/packed.c $(SCHEDULES) $(PACKED_ASM)
 build/bench-bf16.so: $(BF_BENCH) benchmarks/clock.h experiments/bf16/packed.h tests/kernels/vectors.h kernels/targets.mk | build
 	$(ROW_CC) -fPIC -shared $(BF_BENCH) -o $@
 
-build/test-schedules: tests/kernels/packed.c build/packed.o tests/kernels/vectors.h $(SCHEDULES) kernels/targets.mk
-	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o $(SCHEDULES) -o $@
+build/test-schedules: $(PACKED_DEPS) $(SCHEDULES)
+	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o build/row-x86_64.o $(SCHEDULES) -o $@
 
 .PHONY: schedules
 schedules: build/test-schedules

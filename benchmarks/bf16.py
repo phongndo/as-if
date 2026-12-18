@@ -29,7 +29,7 @@ def main():
     p.add_argument("--explore", action="store_true")
     args = p.parse_args()
     flags = set(Path("/proc/cpuinfo").read_text().split())
-    if not {"avx512f", "avx512dq", "avx512bw", "avx512vl", "avx512_bf16"} <= flags:
+    if not {"avx512f", "avx512dq", "avx512bw", "avx512vl", "avx512_bf16", "bmi2"} <= flags:
         p.error("requires native AVX-512 BF16 host")
     libraries = [Path("build/bench-bf16.so")]
     session = Session(args.out, args.cpu, libraries, args.explore)
@@ -44,7 +44,7 @@ def main():
                                  (4099, 1, 3), (33, 0, 0), (65536, 0, 0)]:
                 names = ["packed_integer", "packed_lift", "packed_single", "packed_adaptive"]
                 names += ["pair32", "pair64", "pair128", "pair256", "single64", "single128",
-                          "probe32", "probe64", "probe128"]
+                          "probe32", "probe64", "probe128", "as_if_bf16_row"]
                 if kind < 2:
                     names.append("packed_flush")
                 run(lib, session, path.stem, n, off, kind, 17, "as_if_row", names)

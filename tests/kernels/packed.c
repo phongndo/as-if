@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "vectors.h"
+#include "live.h"
 #include "../../experiments/bf16/packed.h"
 #include <immintrin.h>
 #include <inttypes.h>
@@ -16,6 +17,7 @@ struct kernel {
 };
 
 static const struct kernel kernels[] = {
+    {as_if_bf16_row, "row.S", 0},
     {packed_integer, "integer", 0}, {packed_lift, "lift", 0},
     {packed_single, "single", 0}, {packed_adaptive, "adaptive", 0},
     {packed_flush, "raw", 1},
@@ -30,7 +32,7 @@ static const struct kernel kernels[] = {
 static int available(void) {
     return __builtin_cpu_supports("avx512f") && __builtin_cpu_supports("avx512dq")
         && __builtin_cpu_supports("avx512bw") && __builtin_cpu_supports("avx512vl")
-        && __builtin_cpu_supports("avx512bf16");
+        && __builtin_cpu_supports("avx512bf16") && __builtin_cpu_supports("bmi2");
 }
 
 static uint16_t raw_expected(uint32_t x) {
@@ -126,8 +128,11 @@ static int all(void) {
 }
 
 int main(int argc, char **argv) {
+    extern const unsigned char as_if_bf16_row_end[];
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_row"))
+        return dump_live_text((uintptr_t)as_if_bf16_row, (uintptr_t)as_if_bf16_row_end);
     if (!available()) {
-        puts("Packed: skipped (requires AVX-512 F/DQ/BW/VL/BF16)");
+        puts("Packed: skipped (requires AVX-512 F/DQ/BW/VL/BF16 and BMI2)");
         return argc == 1 ? 0 : 2;
     }
     if (argc == 2 && !strcmp(argv[1], "--all")) return all();
