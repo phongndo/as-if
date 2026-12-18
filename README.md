@@ -90,6 +90,9 @@ precision of the threshold matters: binary32 `3/10` exceeds double
 At a [half threshold](docs/nms.md#a-fused-test-at-one-half) a single
 FMA tests the rounded intersection-over-union comparison. Lean proves
 the resulting sequence of kept indices for two vector schedules.
+In [Faster R-CNN tests](docs/nms-results.md), the optimized operator
+ran 13.54–13.96× faster on the recorded calls. Median whole-model
+speedups were below 0.1% on all three images.
 
 ## One rounding for half and BF16 FMA
 

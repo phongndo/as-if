@@ -178,3 +178,13 @@ the 1% driver thread wait limit (1.52% and 1.01% in one window each).
 | `promote_bits` | 11 | 7.30 | .50 | 1.84 |
 | `difference` | 40 | 5.60 | .50 | 1.46 |
 | `difference_ext` | 20 | 5.70 | .50 | 1.48 |
+
+## Torchvision and Faster R-CNN
+
+The [NMS plan](nms-plan.md) covers 246 operator comparisons and six
+whole-model comparisons at `b27d6335ee10c952492d0fe6cbaa4186d707afbd`.
+See [operator and detector results](../docs/nms-results.md) for timings,
+attribution, regressions and exclusions. `make evidence` includes
+`python3 -B benchmarks/nms_evidence.py`; add `--show` for ranges.
+The seven archives are `nms-{real,causes,proposals,head,stress}.tar.gz`
+and `detector-{main,alt}.tar.gz`. Each comparison has 30 paired blocks.

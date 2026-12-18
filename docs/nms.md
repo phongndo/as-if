@@ -1,5 +1,9 @@
 # Exact non-maximum suppression on the CPU
 
+On the three captured images, the [paired measurements](nms-results.md)
+show a 13.54–13.96× improvement for the six NMS calls in each image
+and less than 0.1% in median speedup for Faster R-CNN as a whole.
+
 An IoU threshold is a runtime double in torchvision. The CPU operator
 divides in the boxes' precision and only **then** promotes the result.
 For boxes `[0,0,10,1]` and `[0,0,3,1]`, scores `[2,1]`, the kernel
