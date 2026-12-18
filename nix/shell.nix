@@ -7,6 +7,8 @@
   gnumake,
   cmake,
   ninja,
+  nasm,
+  vorbis-tools,
   pkg-config,
   python3,
   curl,
@@ -52,10 +54,12 @@ mkShell {
   ]
   ++ lib.optionals stdenv.hostPlatform.isLinux [
     util-linux
+    vorbis-tools
     vulkan-loader
     vulkan-headers
     vulkan-tools
-  ];
+  ]
+  ++ lib.optional stdenv.hostPlatform.isx86_64 nasm;
 
   # Set VK_DRIVER_FILES only for explicitly targeted tests, never globally.
   AS_IF_ICD_DIR = lib.optionalString stdenv.hostPlatform.isLinux "${mesa}/share/vulkan/icd.d";
