@@ -43,6 +43,22 @@ build/scalar-isa: tests/isa/scalar.c kernels/targets.mk | build
 
 scalar-isa: build/scalar-isa proof
 	./$< | lake env lean --run tests/isa/Scalar.lean
+
+ifeq ($(shell uname -s),Linux)
+PACKED_ISA := -mavx512f -mavx512vl -mavx512bw -mavx512dq -mavx512bf16
+.PHONY: packed packed-all
+check: packed
+build/packed.o: experiments/bf16/packed.c experiments/bf16/packed.h kernels/targets.mk | build
+	clang $(FLAGS) $(PACKED_ISA) -c $< -o $@
+build/test-packed: tests/kernels/packed.c build/packed.o tests/kernels/vectors.h kernels/targets.mk
+	clang $(FLAGS) $< build/packed.o -o $@
+
+packed: build/test-packed
+	./$<
+
+packed-all: build/test-packed
+	./$< --all
+endif
 endif
 
 $(VK): kernels/vulkan/bf16.spvasm kernels/targets.mk | build
