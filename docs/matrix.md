@@ -275,8 +275,9 @@ the next operator. Declined shapes take the reference path.
 
 Single-column-only E, F, J, K and O run separately in `make matrix-check`,
 including 1, 1+7 and 16+4 cases. Both commands check the 41-token witness,
-including token IDs, final logit bytes and greedy choices. The separate
-timing study below predates these fixed-pitch and larger tiles.
+including token IDs, final logit bytes and greedy choices. See the
+[fixed-pitch and larger-tile results](tiles-results.md) for the 36 new
+timing suites. The original study below predates these kernels.
 
 ## Whole-model timing
 

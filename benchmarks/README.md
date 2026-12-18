@@ -188,3 +188,13 @@ attribution, regressions and exclusions. `make evidence` includes
 `python3 -B benchmarks/nms_evidence.py`; add `--show` for ranges.
 The seven archives are `nms-{real,causes,proposals,head,stress}.tar.gz`
 and `detector-{main,alt}.tar.gz`. Each comparison has 30 paired blocks.
+
+## Fixed-pitch BF16 inference
+
+The [follow-up study](tiles-plan.md) adds 36 `tiles-*.tar.gz` archives at
+`736b5ab286d1523fb320fac7de84f8fed8fb0b0f`. `make evidence` includes
+`python3 -B benchmarks/tiles_evidence.py`. It replays 216 comparisons,
+6,480 paired blocks and the child thread's own 14,256 timer and scheduler
+observations. Add `--show` to reproduce all [results tables](../docs/tiles-results.md)
+in plan order, in milliseconds. The controller was pinned to CPU 6 and
+counted as foreign activity. The inference CPU and limits stayed unchanged.

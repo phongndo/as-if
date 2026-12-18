@@ -47,13 +47,13 @@ checker](docs/x86.md#fixed-pitch-tiles) extends this comparison to 15
 more kernels. The [graph tests](docs/matrix.md#a-guard-that-depends-on-the-reference)
 also caught a dispatch error: for six rows the library changes arithmetic
 order, enough to change a finite result from zero to one.
-With vector attention, both tiles matched every sequential logit
-bit in 36 batch tests. The full graph comparison is empirical. On one
-9950X core, [64-token prefill with the 660-byte tile](docs/matrix.md#whole-model-timing) was
-2.30–2.38× faster than forcing the original row routine. A matched
-intrinsics tile was slightly faster than the assembly. A separate
-one-chain tile preserved stock batched logits and improved throughput
-by 1.18× over stock.
+With vector attention the fixed 4×3 kernel matched every sequential
+logit bit in 36 batch tests. The full graph comparison is empirical.
+On one 9950X core, [64-token prefill](docs/tiles-results.md) was
+2.78–2.81× faster than forcing the original row routine and 1.10–1.11×
+faster than our same-shape intrinsics control. A separate 6×4 intrinsics
+tile preserved stock batched logits and improved throughput by 1.27×
+over stock. Single-token gains were smaller.
 
 ## Compiler experiment: eliminate square roots in comparisons
 
