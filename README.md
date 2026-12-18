@@ -37,7 +37,10 @@ On a [41-token prompt in SmolLM2](docs/matrix.md), the CPU runtime chose
 a different next token when asked to process the same prefix in a batch.
 An eight-output BF16 kernel preserves the reduction order of the single-row
 code. Lean [compares its bytes with the compiled ggml dot routine](docs/x86.md#compiled-ggml-row-dot).
-With vector attention, the tiled version matched every sequential logit
+The [second verified version](docs/x86.md#649-byte-bf16-dot-tile) removes
+the final conversions to and from binary64, retaining the positive-zero
+add needed for the correct zero sign.
+With vector attention, the original 660-byte tile matched every sequential logit
 bit in 36 batch tests. The full graph comparison is empirical. On one
 9950X core, [64-token prefill](docs/matrix.md#whole-model-timing) was
 2.30–2.38× faster than forcing the original row routine. A matched
@@ -112,7 +115,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make matrix-check` | [Batch size, BF16 reductions and a greedy token change](docs/matrix.md) on the same pinned model |
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
-| `make dot-isa tile-isa dot dot-text` | [Decoded 4×2 BF16 dot tile](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
+| `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |
 | `make library-isa` | Check the loaded ggml symbol, replay the two-binary proof and compare decoded register and memory effects on hardware |
 | `make merge-all` | [Removing the binary64 merge](docs/x86.md#removing-the-wide-merge), every binary32 left operand with two partners |

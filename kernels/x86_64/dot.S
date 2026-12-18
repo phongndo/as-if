@@ -2,12 +2,20 @@
  * Four consecutive rows of k BF16s from a, two from b, k a positive
  * multiple of 64. Return four spatially adjacent results for b[0],
  * then four for b[1]. The two 32-element halves of each 64-element
- * step feed separate chains. DAZ and FTZ off for the final reduction. */
+ * step feed separate chains. DAZ and FTZ off for the final reduction.
+ * Build the alternative as a different symbol in its own object. */
+#ifdef NARROW_MERGE
+#define TILE as_if_bf16_4x2_narrow
+#define END_TILE as_if_bf16_4x2_narrow_end
+#else
+#define TILE as_if_bf16_4x2
+#define END_TILE as_if_bf16_4x2_end
+#endif
 .text
 .p2align 6
-.globl as_if_bf16_4x2
-.type as_if_bf16_4x2, @function
-as_if_bf16_4x2:
+.globl TILE
+.type TILE, @function
+TILE:
     leaq (%rdi,%rdx,2), %rcx
     leaq (%rcx,%rdx,2), %r8
     leaq (%r8,%rdx,2), %r9
@@ -63,15 +71,24 @@ as_if_bf16_4x2:
     level vshufps, 0x88, 0xdd, 0,2
 
     vextractf32x8 $1, %zmm0, %ymm1
+#ifdef NARROW_MERGE
+    /* The initial +0 is necessary when both trees return -0. Keep
+     * embedded rounding, then zero the unspecified upper eight lanes. */
+    vxorps %zmm2, %zmm2, %zmm2
+    vaddps {rn-sae}, %zmm2, %zmm0, %zmm0
+    vaddps {rn-sae}, %zmm1, %zmm0, %zmm0
+    vextractf32x8 $0, %zmm0, %ymm0
+#else
     vcvtps2pd {sae}, %ymm0, %zmm0
     vcvtps2pd {sae}, %ymm1, %zmm1
     vxorps %zmm2, %zmm2, %zmm2
     vaddpd {rn-sae}, %zmm2, %zmm0, %zmm0
     vaddpd {rn-sae}, %zmm1, %zmm0, %zmm0
     vcvtpd2ps {rn-sae}, %zmm0, %ymm0
+#endif
     ret
-.size as_if_bf16_4x2, .-as_if_bf16_4x2
-.globl as_if_bf16_4x2_end
-.hidden as_if_bf16_4x2_end
-as_if_bf16_4x2_end:
+.size TILE, .-TILE
+.globl END_TILE
+.hidden END_TILE
+END_TILE:
 .section .note.GNU-stack,"",@progbits

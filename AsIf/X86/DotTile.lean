@@ -188,20 +188,40 @@ private theorem lowerResult (w : AtStep f s t n n) (i : Nat) (hi : i < 8) :
     rw [w.accum (8+i) (by omega) k hk, show (8+i)%4 = i%4 by omega,
       show (8+i)/4%2 = i/4 by omega, show (8+i)/8 = 1 by omega]
 
-private theorem finalize (w : AtStep f s t n n) :
-    ∃ u, Run f (permissions s) bytes 0x13c t u ∧ Post f s u n := by
+/-- A replacement merge must decode at the actual loop targets, avoid
+all memory and scalar effects, and agree on the entire return register.
+The other vector registers are caller-saved. -/
+structure TileImage (f : Arithmetic) (code : Code) (suffix : List Op) : Prop where
+  entry : decodeAt code 0 = some (setup ++ body, .jnz 0x72 0x13c)
+  again : decodeAt code 0x72 = some (body, .jnz 0x72 0x13c)
+  last : decodeAt code 0x13c = some (tree ++ suffix, .ret)
+  regs : (tree ++ suffix).all registerOnly = true
+  vector : (tree ++ suffix).all vectorOnly = true
+  result : ∀ s, (eval f s suffix).z 0 = (eval f s merge).z 0
+
+theorem image (f : Arithmetic) : TileImage f bytes merge :=
+  ⟨entry, again, last, by decide, by decide, fun _ => rfl⟩
+
+variable {code : Code} {suffix : List Op}
+
+private theorem finalize (cert : TileImage f code suffix) (w : AtStep f s t n n) :
+    ∃ u, Run f (permissions s) code 0x13c t u ∧ Post f s u n := by
   have sp : t.reg rsp = s.reg rsp := congrArg Prod.fst w.keep
   have slot : (permissions s).stack (t.reg rsp).toNat := congrArg BitVec.toNat sp
-  have core := sameCore (tree ++ merge) (by decide) f t
-  have stack : (permissions s).stack ((eval f t (tree ++ merge)).reg rsp).toNat := by
+  have core := sameCore _ cert.vector f t
+  have stack : (permissions s).stack ((eval f t (tree ++ suffix)).reg rsp).toNat := by
     rw [core]; exact slot
-  refine ⟨_, .done last (noReads (tree ++ merge) (by decide) _ _ _) stack,
-    ?_, ?_, lowerResult w, fun i hi _ => upperZero f t i hi⟩
+  have eq : (eval f t (tree ++ suffix)).z 0 = (eval f t (tree ++ merge)).z 0 := by
+    rw [eval_append, eval_append, cert.result]
+  refine ⟨_, .done cert.last (noReads _ cert.regs _ _ _) stack, ?_, ?_, ?_, ?_⟩
   · rw [core]; exact return_ok w
   · rw [core]; exact w.mem
+  · exact fun i hi => (congrFun eq i).trans (lowerResult w i hi)
+  · exact fun i hi _ => (congrFun eq i).trans (upperZero f t i hi)
 
-private theorem loop (h : Args s n) (w : AtStep f s t n j) (hj : j < n) :
-    ∃ u, Run f (permissions s) bytes 0x72 t u ∧ Post f s u n := by
+private theorem loop (cert : TileImage f code suffix) (h : Args s n)
+    (w : AtStep f s t n j) (hj : j < n) :
+    ∃ u, Run f (permissions s) code 0x72 t u ∧ Post f s u n := by
   generalize rem : n - (j+1) = remaining
   induction remaining generalizing t j with
   | zero =>
@@ -212,8 +232,8 @@ private theorem loop (h : Args s n) (w : AtStep f s t n j) (hj : j < n) :
       change ((eval f t body).reg rdx == 0) = true
       rw [beq_iff_eq, BitVec.toNat_eq, next.remaining, Nat.sub_self, Nat.mul_zero]
       rfl
-    obtain ⟨u, run, post⟩ := finalize next
-    refine ⟨u, .branch again (allowedBody h w hj) ?_, post⟩
+    obtain ⟨u, run, post⟩ := finalize cert next
+    refine ⟨u, .branch cert.again (allowedBody h w hj) ?_, post⟩
     rw [ite_eq_left flag]
     exact run
   | succ i ih =>
@@ -224,27 +244,31 @@ private theorem loop (h : Args s n) (w : AtStep f s t n j) (hj : j < n) :
       change ¬64*(n-(j+1)) = 0
       omega
     obtain ⟨u, run, post⟩ := ih next (by omega) (by omega)
-    refine ⟨u, .branch again (allowedBody h w hj) ?_, post⟩
+    refine ⟨u, .branch cert.again (allowedBody h w hj) ?_, post⟩
     rw [ite_eq_right flag]
     exact run
+
+theorem TileImage.correct (cert : TileImage f code suffix) (h : Args s n) :
+    ∃ t, Run f (permissions s) code 0 s t ∧ Post f s t n := by
+  obtain ⟨u, run, post⟩ := loop cert h (start h f) h.positive
+  refine ⟨u, ?_, post⟩
+  cases run with
+  | branch dec safe more =>
+    rw [cert.again] at dec
+    cases dec
+    apply Run.branch cert.entry
+    · exact (safe_append _ _ _ _ _).mpr ⟨noReads setup (by decide) _ _ _, safe⟩
+    · rw [eval_append]
+      exact more
+  | done dec _ _ => rw [cert.again] at dec; cases dec
 
 /-- For every defined input bit pattern and initial vector state, the
 decoded function terminates within its two read-only regions and the
 return slot. Its eight outputs are the separate row results, in order,
 for any uniform deterministic lane arithmetic. -/
 theorem correct (f : Arithmetic) (s : State) (h : Args s n) :
-    ∃ t, Run f (permissions s) bytes 0 s t ∧ Post f s t n := by
-  obtain ⟨u, run, post⟩ := loop h (start h f) h.positive
-  refine ⟨u, ?_, post⟩
-  cases run with
-  | branch dec safe more =>
-    rw [again] at dec
-    cases dec
-    apply Run.branch entry
-    · exact (safe_append _ _ _ _ _).mpr ⟨noReads setup (by decide) _ _ _, safe⟩
-    · rw [eval_append]
-      exact more
-  | done dec _ _ => rw [again] at dec; cases dec
+    ∃ t, Run f (permissions s) bytes 0 s t ∧ Post f s t n :=
+  (image f).correct h
 
 theorem result (h : Args s n) (run : Run x86 (permissions s) bytes 0 s t) :
     Post x86 s t n := by

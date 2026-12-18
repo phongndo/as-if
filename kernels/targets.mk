@@ -56,16 +56,23 @@ check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa differenc
 .PHONY: difference-isa difference-all
 .PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all
 check: dot-isa dot-text tile-isa dot merge-isa
-DOT_DEPS := tests/kernels/dot.c kernels/x86_64/dot.h tests/kernels/live.h build/dot-x86_64.o kernels/targets.mk
+DOT_TILES := build/dot-x86_64.o build/dot-narrow.o
+DOT_HEADERS := kernels/x86_64/dot.h tests/kernels/live.h tests/kernels/dot_text.h
+DOT_DEPS := tests/kernels/dot.c $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
 
 build/test-dot: $(DOT_DEPS)
-	clang $(FLAGS) $< build/dot-x86_64.o -o $@
+	clang $(FLAGS) $< $(DOT_TILES) -o $@
 
 dot: build/test-dot
 	./$<
 
-dot-text: proof build/test-dot
-	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o build/test-dot
+define CHECK_TILES
+python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o $(1)
+python3 tools/check_text.py AsIf.X86.Dot.Narrow.bytes as_if_bf16_4x2_narrow build/dot-narrow.o $(1)
+endef
+
+dot-text: proof build/test-dot build/tile-isa
+	$(call CHECK_TILES,build/test-dot build/tile-isa)
 
 build/dot-isa: tests/isa/dot.c kernels/targets.mk | build
 	clang $(FLAGS) $< -o $@
@@ -82,14 +89,14 @@ merge-isa: build/merge-isa
 merge-all: build/merge-isa
 	./$< --all
 
-build/tile-isa: tests/isa/tile.c tests/isa/tile.S build/dot-x86_64.o kernels/targets.mk
-	clang $(FLAGS) $< tests/isa/tile.S build/dot-x86_64.o -o $@
+build/tile-isa: tests/isa/tile.c tests/isa/tile.S $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
+	clang $(FLAGS) $< tests/isa/tile.S $(DOT_TILES) -o $@
 
 tile-isa: proof build/tile-isa
 	./build/tile-isa | lake env lean --run tests/isa/Tile.lean
 
-build/dot-x86_64.o: kernels/x86_64/dot.S kernels/targets.mk | build
-	clang -c $< -o $@
+$(DOT_TILES): kernels/x86_64/dot.S kernels/targets.mk | build
+	clang $(if $(filter build/dot-narrow.o,$@),-DNARROW_MERGE) -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
 build/divide-isa: tests/isa/divide.c tests/llvm/divide_oracle.h kernels/targets.mk | build

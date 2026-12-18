@@ -8,4 +8,7 @@
 extern __m256 as_if_bf16_4x2(const void *a, const void *b, size_t k)
     __attribute__((target("avx512f,avx512dq,avx512bf16")));
 extern const unsigned char as_if_bf16_4x2_end[];
+extern __m256 as_if_bf16_4x2_narrow(const void *a, const void *b, size_t k)
+    __attribute__((target("avx512f,avx512dq,avx512bf16")));
+extern const unsigned char as_if_bf16_4x2_narrow_end[];
 #endif

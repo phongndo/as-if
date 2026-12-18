@@ -34,20 +34,24 @@ def certificate(data):
         "open AsIf.X86 AsIf.X86.Library",
         f"def ggml : Code := {list(data)}",
         "theorem image : Image ggml := by constructor <;> decide +kernel",
-        "theorem checked {tile lib : State} {n i : Nat}",
-        "    (ht : Dot.Args tile n) (hl : Args lib n) (hi : i < 8)",
-        "    (same : SameInputs tile lib n i) :",
-        "    ∃ u v, Dot.Run Dot.x86 (Dot.permissions tile) Dot.bytes 0 tile u ∧",
-        "      Run Dot.x86 (permissions lib) ggml 0 lib v ∧",
-        "      Dot.Post Dot.x86 tile u n ∧ Post Dot.x86 lib v n ∧",
-        "      u.z 0 i = readD v.mem (dst lib) :=",
-        "  equivalent image Dot.x86 ht hl hi same",
-        "#print axioms checked",
-        "run_cmd do",
-        "  for ax in ← Lean.collectAxioms `checked do",
-        "    unless [`propext, `Classical.choice, `Quot.sound].contains ax do",
-        '      throwError "unexpected axiom: {ax}"',
     ]
+    for name, code, proof in (("checked", "Dot.bytes", "equivalent image Dot.x86"),
+                               ("checkedNarrow", "Dot.Narrow.bytes", "Dot.Narrow.equivalent image")):
+        lines.extend([
+            f"theorem {name} {{tile lib : State}} {{n i : Nat}}",
+            "    (ht : Dot.Args tile n) (hl : Args lib n) (hi : i < 8)",
+            "    (same : SameInputs tile lib n i) :",
+            f"    ∃ u v, Dot.Run Dot.x86 (Dot.permissions tile) {code} 0 tile u ∧",
+            "      Run Dot.x86 (permissions lib) ggml 0 lib v ∧",
+            "      Dot.Post Dot.x86 tile u n ∧ Post Dot.x86 lib v n ∧",
+            "      u.z 0 i = readD v.mem (dst lib) :=",
+            f"  {proof} ht hl hi same",
+            f"#print axioms {name}",
+            "run_cmd do",
+            f"  for ax in ← Lean.collectAxioms `{name} do",
+            "    unless [`propext, `Classical.choice, `Quot.sound].contains ax do",
+            '      throwError "unexpected axiom: {ax}"',
+        ])
     for index, orig, value, field in CHANGES:
         if data[index] != orig:
             raise ValueError(f"wrong control at {index:#x}")
@@ -83,7 +87,7 @@ def main():
                    check=True)
     (build / f"{SYMBOL}.text").write_bytes(data)
     print(f"{SYMBOL}: {len(data)} bytes, SHA-256 {EXPECTED}, ELF + {len(args.executables)} mapped; "
-          f"five decode facts, {len(CHANGES)} rejected mutations, one unreachable control")
+          f"five decode facts, both tiles, {len(CHANGES)} rejected mutations, one unreachable control")
 
 
 if __name__ == "__main__":

@@ -168,15 +168,23 @@ private theorem sameWord (f : Arithmetic) {tile lib : State} {i : Nat}
   rw [Dot.reduce_congr _ (chains 0 (by decide) n (Nat.le_refl _)),
     Dot.reduce_congr _ (chains 1 (by decide) n (Nat.le_refl _))]
 
+theorem equivalent_image (image : Image bytes) {f : Arithmetic} {code : Code} {suffix : List Dot.Op}
+    (cert : Dot.TileImage f code suffix) {tile lib : State} {i : Nat}
+    (ht : Dot.Args tile n) (hl : Args lib n) (hi : i < 8) (same : SameInputs tile lib n i) :
+    ∃ u v, Dot.Run f (Dot.permissions tile) code 0 tile u ∧
+      Run f (permissions lib) bytes 0 lib v ∧ Dot.Post f tile u n ∧ Post f lib v n ∧
+      u.z 0 i = readD v.mem (dst lib) := by
+  obtain ⟨u, a, b⟩ := cert.correct ht
+  obtain ⟨v, c, d⟩ := correct image f lib hl
+  exact ⟨u, v, a, c, b, d, (b.2.2.1 i hi).trans ((sameWord f same).trans d.result.symm)⟩
+
 /-- A particular YMM lane of the decoded assembly tile equals the word
 stored by a complete execution of the decoded ggml row routine. -/
 theorem equivalent (image : Image bytes) (f : Arithmetic) {tile lib : State} {i : Nat}
     (ht : Dot.Args tile n) (hl : Args lib n) (hi : i < 8) (same : SameInputs tile lib n i) :
     ∃ u v, Dot.Run f (Dot.permissions tile) Dot.bytes 0 tile u ∧
       Run f (permissions lib) bytes 0 lib v ∧ Dot.Post f tile u n ∧ Post f lib v n ∧
-      u.z 0 i = readD v.mem (dst lib) := by
-  obtain ⟨u, a, b⟩ := Dot.correct f tile ht
-  obtain ⟨v, c, d⟩ := correct image f lib hl
-  exact ⟨u, v, a, c, b, d, (b.2.2.1 i hi).trans ((sameWord f same).trans d.result.symm)⟩
+      u.z 0 i = readD v.mem (dst lib) :=
+  equivalent_image image (Dot.image f) ht hl hi same
 
 end AsIf.X86.Library

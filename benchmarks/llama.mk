@@ -68,7 +68,7 @@ MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
 build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) tests/kernels/ggml_text.h benchmarks/llama.mk
-	clang $(FLAGS) $(LLAMA_INC) -DGGML $< build/dot-x86_64.o $(LLAMA_LINK) -ldl -o $@
+	clang $(FLAGS) $(LLAMA_INC) -DGGML $< $(DOT_TILES) $(LLAMA_LINK) -ldl -o $@
 
 .PHONY: ggml-dot
 ggml-dot: build/test-ggml-dot

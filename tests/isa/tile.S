@@ -1,9 +1,10 @@
 /* Capture the uninstrumented tile's caller-visible results and scratch
  * registers. Recover the snapshot pointer from the stack into R11. */
 .text
-.globl observe_tile
-.type observe_tile,@function
-observe_tile:
+.macro observe name, tile
+.globl \name
+.type \name,@function
+\name:
     pushq %rbx
     pushq %rbp
     pushq %r12
@@ -22,8 +23,8 @@ observe_tile:
     .irp j,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21
     vpbroadcastq %r8, %zmm\j
     .endr
-    call as_if_bf16_4x2
-.Ltile_return:
+    call \tile
+1:
     movq (%rsp), %r11
     movq %rax,   0(%r11)
     movq %rcx,   8(%r11)
@@ -48,7 +49,7 @@ observe_tile:
     movq %rsp, %rax
     subq 1544(%r11), %rax
     movq %rax, 1544(%r11)
-    leaq .Ltile_return(%rip), %rax
+    leaq 1b(%rip), %rax
     xorq -8(%rsp), %rax
     movq %rax, 1552(%r11)
     vzeroupper
@@ -60,5 +61,8 @@ observe_tile:
     popq %rbp
     popq %rbx
     ret
-.size observe_tile, .-observe_tile
+.size \name, .-\name
+.endm
+observe observe_tile, as_if_bf16_4x2
+observe observe_narrow, as_if_bf16_4x2_narrow
 .section .note.GNU-stack,"",@progbits

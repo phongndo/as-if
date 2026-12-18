@@ -155,6 +155,7 @@ run_cmd do
 #print axioms AsIf.X86.Dot.body_lane
 #print axioms AsIf.X86.Dot.tree_lane
 #print axioms AsIf.X86.Dot.reduced
+#print axioms AsIf.X86.Dot.TileImage.correct
 #print axioms AsIf.X86.Dot.correct
 #print axioms AsIf.X86.Dot.result
 #print axioms AsIf.X86.Dot.different
@@ -168,4 +169,9 @@ run_cmd do
 #print axioms AsIf.X86.Dot.Merge.correct
 #print axioms AsIf.X86.Dot.Merge.need_zero
 #print axioms AsIf.X86.Dot.Merge.reachable
+#print axioms AsIf.X86.Dot.Narrow.merge_eq
+#print axioms AsIf.X86.Dot.Narrow.image
+#print axioms AsIf.X86.Dot.Narrow.correct
+#print axioms AsIf.X86.Dot.Narrow.result
+#print axioms AsIf.X86.Dot.Narrow.equivalent
 #print axioms AsIf.Quantize257.unique_nearest_on_grid

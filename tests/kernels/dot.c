@@ -1,6 +1,5 @@
 #define _GNU_SOURCE
-#include "live.h"
-#include "../../kernels/x86_64/dot.h"
+#include "dot_text.h"
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -45,7 +44,12 @@ static TARGET float reference(const unsigned char *a, const unsigned char *b, si
 }
 
 static TARGET void run(const void *a, const void *b, size_t k, float *out) {
+    unsigned mode = _mm_getcsr();
     _mm256_storeu_ps(out, as_if_bf16_4x2(a, b, k));
+    if (_mm_getcsr() != mode) abort();
+    float narrow[8];
+    _mm256_storeu_ps(narrow, as_if_bf16_4x2_narrow(a, b, k));
+    if (_mm_getcsr() != mode || memcmp(out, narrow, sizeof narrow)) abort();
 }
 
 static uint32_t bits(float x) {
@@ -154,8 +158,7 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "ggml_vec_dot_bf16"))
         return dump_ggml_dot();
 #endif
-    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_4x2"))
-        return dump_live_text((uintptr_t)as_if_bf16_4x2, (uintptr_t)as_if_bf16_4x2_end);
+    if (argc == 3 && !strcmp(argv[1], "--text")) return dump_dot_tile(argv[2]);
     if (!__builtin_cpu_supports("avx512bf16") || !__builtin_cpu_supports("avx512f") ||
         !__builtin_cpu_supports("avx512dq")) {
         puts("dot tile: skipped (requires AVX-512 F/DQ/BF16)");
@@ -192,6 +195,6 @@ int main(int argc, char **argv) {
 #ifdef GGML
     puts("aligned rows also matched the linked ggml_vec_dot_bf16");
 #endif
-    printf("dot tile: %zu calls × 8 outputs including read-only guards, aliasing, "
+    printf("dot tiles: %zu calls each × 8 outputs including read-only guards, aliasing, "
            "misalignment and all four MXCSR rounding controls\n", calls);
 }

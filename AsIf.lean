@@ -27,3 +27,4 @@ import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
 import AsIf.X86.DotMerge
+import AsIf.X86.DotNarrow
