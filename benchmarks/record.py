@@ -18,7 +18,7 @@ import statistics
 import tarfile
 
 from pairs import summarize
-from trial import activity, digest
+from trial import activity, digest, wait_ok
 
 
 def require(ok, why):
@@ -61,6 +61,10 @@ def host(m):
             "requires completed confirmation on a clean revision")
     require(re.fullmatch("[0-9a-f]{40}", m["revision"]), "revision")
     require(m["windows"], "missing activity observations")
+    if "schedstat" in m:
+        require(m["schedstat"] == "thread-self" and
+                all(wait_ok(a) for a in [*m["windows"], m["activity"]]),
+                "rejected target CPU contention")
     for load in m["windows"]:
         require(load["ticks"] > 0 and 0 <= load["peak"] <= .7 and
                 0 <= load["sibling"] <= .1 and 0 <= load["foreign"] <= 1.25,

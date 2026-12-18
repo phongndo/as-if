@@ -16,6 +16,13 @@ class RecordTests(unittest.TestCase):
              "cpu": 0, "topology/thread_siblings_list": "0,1",
              "cpu_ticks_total_busy": {"cpu0": [50, 50], "cpu1": [50, 0]}}
         host(m)
+        observed = window | {"elapsed_ns": 500000000, "wait_ns": 5000000}
+        scheduled = m | {"schedstat": "thread-self", "windows": [observed], "activity": observed}
+        host(scheduled)
+        for bad in ({"wait_ns": 5000001}, {"wait_ns": -1}, {"elapsed_ns": 0}):
+            for change in ({"activity": observed | bad}, {"windows": [observed | bad]}):
+                with self.assertRaisesRegex(ValueError, "contention"):
+                    host(scheduled | change)
         for bad in ({"status": "excluded"}, {"status": "incomplete"}, {"changes": "M source"},
                     {"exploratory": True}, {"windows": [window | {"peak": 0.8}]},
                     {"activity": window | {"sibling": 0.06}},

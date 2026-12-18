@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from trial import Buffer, Session, activity, difference, digest
+from trial import Buffer, Session, activity, difference, digest, wait_ok, wait_time
 
 
 class BufferTests(unittest.TestCase):
@@ -23,6 +23,11 @@ class BufferTests(unittest.TestCase):
 
 
 class TrialTests(unittest.TestCase):
+    def test_pinned_cpu_contention(self):
+        self.assertTrue(wait_ok(wait_time((201, 3), (1, 1))))
+        self.assertFalse(wait_ok(wait_time((200, 3), (1, 1))))
+        self.assertFalse(wait_ok(wait_time((201, 0), (1, 1))))
+
     def test_load(self):
         start = {"cpu0": [120, 20], "cpu1": [120, 10], "cpu2": [120, 1]}
         end = {"cpu0": [220, 120], "cpu1": [220, 11], "cpu2": [220, 96]}

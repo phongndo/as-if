@@ -71,6 +71,14 @@ CPU. This catches large unrelated loads starting during measurement;
 short interrupts, frequency changes and other noise can remain. An
 interrupted, excluded or incomplete session supplies no estimates.
 
+Starting with the quotient filters, also sample the measuring thread's
+`/proc/thread-self/schedstat` wait counter. Reject the session if runnable
+time waiting for a CPU exceeds 1% of elapsed time in any monitored window
+or overall. This adds a check for competition on the pinned logical CPU.
+It does not measure blocked time, child process wait counters or every
+source of interference. The first study and the original NMS plan used
+only the off-CPU counters above.
+
 ## Retained measurements
 
 Keep one `tar.gz` per accepted session under `benchmarks/evidence/`.

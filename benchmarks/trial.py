@@ -50,6 +50,20 @@ def difference(after, before):
     return {k: [a - b for a, b in zip(v, before[k])] for k, v in after.items()}
 
 
+def scheduler():
+    # Second field: time runnable but off CPU. This can reveal a job
+    # competing for the pinned logical CPU itself, invisible to activity().
+    return time.monotonic_ns(), int(Path("/proc/thread-self/schedstat").read_text().split()[1])
+
+
+def wait_time(after, before):
+    return {"elapsed_ns": after[0] - before[0], "wait_ns": after[1] - before[1]}
+
+
+def wait_ok(load):
+    return load["elapsed_ns"] > 0 and 0 <= 100*load["wait_ns"] <= load["elapsed_ns"]
+
+
 def image(path):
     symbols = command("llvm-nm", "-S", "--defined-only", str(path))
     # Keep just the relevant text sizes for multi-megabyte runtime libraries.
@@ -105,6 +119,8 @@ class Session:
         siblings = self.metadata.get("topology/thread_siblings_list", str(cpu)).split(",")
         self.sibling = next((int(s) for s in siblings if int(s) != cpu), None)
         self.before = self.previous = cpu_times()
+        self.start_sched = self.previous_sched = scheduler()
+        self.metadata["schedstat"] = "thread-self"
         self.previous_at = time.monotonic()
         self.save()
 
@@ -126,15 +142,23 @@ class Session:
             return
         after = cpu_times()
         load = activity(difference(after, self.previous), self.cpu, self.sibling)
+        sched = scheduler()
+        load.update(wait_time(sched, self.previous_sched))
+        self.previous_sched = sched
         self.previous, self.previous_at = after, now
         self.metadata["windows"].append(load)
+        if not wait_ok(load):
+            self.reject(f"target CPU contention in window: {load}")
         if (load["peak"] > 0.7 or load["foreign"] > 1.25 or load["sibling"] > 0.1):
             self.reject(f"competing CPU activity in window: {load}")
 
     def finish(self):
         self.monitor()
         load = activity(difference(cpu_times(), self.before), self.cpu, self.sibling)
+        load.update(wait_time(scheduler(), self.start_sched))
         self.metadata["activity"] = load
+        if not wait_ok(load):
+            self.reject(f"target CPU contention over session: {load}")
         if load["foreign"] > 0.5 or load["sibling"] > 0.05:
             self.reject(f"competing CPU activity over session: {load}")
         self.metadata.update(status="complete",
