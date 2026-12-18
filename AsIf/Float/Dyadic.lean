@@ -16,7 +16,7 @@ def shift (n i : Nat) := i/n - 1
 
 theorem fields (n i : Nat) : value n i = mant n i * 2^shift n i := rfl
 
-private theorem encoding {n e m : Nat} (hn : 0 < n) (hi : m < 2*n)
+theorem encoding {n e m : Nat} (hn : 0 < n) (hi : m < 2*n)
     (lo : e = 0 ∨ n ≤ m) :
     value n (n*e + m) = m * 2^e ∧ spacing n (n*e + m) = 2^e := by
   by_cases small : m < n

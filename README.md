@@ -48,6 +48,13 @@ cutoff for a chain of operations and a two-product integer implementation.
 The [signed comparison checker](docs/chains.md) also handles offsets,
 positive scaling, FMA and domains that change at a rounded zero.
 
+## One rounding for half and BF16 FMA
+
+The two [directed FMAs and a low-bit test](docs/odd.md) preserve every
+non-NaN result bit when emulating a narrow fused multiply-add with
+binary32 operations. The proof includes a BF16 example where even
+intermediate rounding to binary64 gives the wrong result.
+
 ## Run
 
 From a checkout with Nix flakes enabled:

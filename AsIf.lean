@@ -8,4 +8,5 @@ import AsIf.Optimizations.RootCheck
 import AsIf.Optimizations.RootBits
 import AsIf.Optimizations.RMS
 import AsIf.Optimizations.ChainCheck
+import AsIf.Optimizations.OddBits
 import AsIf.X86.BF16Row
