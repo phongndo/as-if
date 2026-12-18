@@ -66,6 +66,13 @@ MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c
 MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
+build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) benchmarks/llama.mk
+	clang $(FLAGS) $(LLAMA_INC) -DGGML $< build/dot-x86_64.o $(LLAMA_LINK) -o $@
+
+.PHONY: ggml-dot
+ggml-dot: build/test-ggml-dot
+	./$<
+
 build/smol-all: $(SMOL_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DSTOCK -DALL_LOGITS $< $(SMOL_LIBS) -o $@
 

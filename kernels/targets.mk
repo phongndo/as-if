@@ -53,6 +53,35 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
 check: packed row-text packed-isa fused-isa rms-isa divide-isa
 .PHONY: divide-isa
+.PHONY: dot-isa dot-text tile-isa dot
+check: dot-isa dot-text tile-isa dot
+DOT_DEPS := tests/kernels/dot.c kernels/x86_64/dot.h tests/kernels/live.h build/dot-x86_64.o kernels/targets.mk
+
+build/test-dot: $(DOT_DEPS)
+	clang $(FLAGS) $< build/dot-x86_64.o -o $@
+
+dot: build/test-dot
+	./$<
+
+dot-text: proof build/test-dot
+	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o build/test-dot
+
+build/dot-isa: tests/isa/dot.c kernels/targets.mk | build
+	clang $(FLAGS) $< -o $@
+
+dot-isa: proof build/dot-isa
+	./build/dot-isa | lake env lean --run tests/isa/Dot.lean
+
+build/tile-isa: tests/isa/tile.c tests/isa/tile.S build/dot-x86_64.o kernels/targets.mk
+	clang $(FLAGS) $< tests/isa/tile.S build/dot-x86_64.o -o $@
+
+tile-isa: proof build/tile-isa
+	./build/tile-isa | lake env lean --run tests/isa/Tile.lean
+
+build/dot-x86_64.o: kernels/x86_64/dot.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
 build/divide-isa: tests/isa/divide.c tests/llvm/divide_oracle.h kernels/targets.mk | build
 	clang $(FLAGS) -fno-math-errno $< -o $@
 

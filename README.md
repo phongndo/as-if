@@ -82,6 +82,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make packed packed-all` | AVX-512 BF16 candidate and relaxed-path checks, including all words |
 | `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make matrix-check` | [Batch size, BF16 reductions and a greedy token change](docs/matrix.md) on the same pinned model |
+| `make dot-isa tile-isa dot dot-text` | [Decoded 4×2 BF16 dot tile](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
+| `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make chain-ir chain-proof` | Check the `as-if-cuts` lowering for signed chains and all 16 comparison predicates |
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |

@@ -11,3 +11,4 @@ import AsIf.Optimizations.ChainCheck
 import AsIf.Optimizations.OddBits
 import AsIf.Optimizations.DivideCheck
 import AsIf.X86.BF16Row
+import AsIf.X86.DotTile

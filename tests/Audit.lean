@@ -74,4 +74,10 @@ run_cmd do
 #print axioms AsIf.X86.BF16Lanes.probe_eq
 #print axioms AsIf.X86.BF16Row.correct
 #print axioms AsIf.X86.BF16Row.result
+#print axioms AsIf.X86.Dot.body_lane
+#print axioms AsIf.X86.Dot.tree_lane
+#print axioms AsIf.X86.Dot.reduced
+#print axioms AsIf.X86.Dot.correct
+#print axioms AsIf.X86.Dot.result
+#print axioms AsIf.X86.Dot.different
 #print axioms AsIf.Quantize257.unique_nearest_on_grid
