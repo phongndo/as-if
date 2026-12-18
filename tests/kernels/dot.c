@@ -74,6 +74,32 @@ static TARGET void different(void) {
     puts("dot k=128: alternating chains give 1, one chain gives 0");
 }
 
+static TARGET void signed_zero(void) {
+    bf a[4*64], b[2*64];
+    for (size_t j = 0; j < 4*64; ++j) a[j].bits = 0x8080;
+    for (size_t j = 0; j < 2*64; ++j) b[j].bits = 0x3f00;
+    float out[8];
+    run(a, b, 64, out);
+    for (size_t j = 0; j < 8; ++j)
+        if (bits(out[j]) != 0) abort();
+    float chains[2];
+    for (size_t p = 0; p < 2; ++p) {
+        __m512 acc = _mm512_dpbf16_ps(_mm512_setzero_ps(),
+            (__m512bh)_mm512_loadu_si512(a+32*p), (__m512bh)_mm512_loadu_si512(b+32*p));
+        float v[16];
+        _mm512_storeu_ps(v, acc);
+        chains[p] = reduce(v);
+        if (bits(chains[p]) != 0x80000000) abort();
+    }
+    if (bits(chains[0]+chains[1]) != 0x80000000) abort();
+#ifdef GGML
+    float stock;
+    ggml_vec_dot_bf16(64, &stock, 0, a, 0, b, 0, 1);
+    if (bits(stock) != 0) abort();
+#endif
+    puts("dot k=64: two negative-zero chains; dropping the initial +0.0 changes the sign");
+}
+
 static size_t calls;
 static void check(unsigned char *a, unsigned char *b, size_t k) {
     float want[8], got[8];
@@ -137,6 +163,7 @@ int main(int argc, char **argv) {
     }
     if (argc != 1 || (_mm_getcsr() & 0xffc0) != 0x1f80) return 2;
     different();
+    signed_zero();
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
     if (page < 4096 || page > 1048576) return 2;
     size_t range = 32*page, bytes = 2*range + 3*page;

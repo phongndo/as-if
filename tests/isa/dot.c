@@ -17,18 +17,20 @@ static uint32_t random_word(void) {
 static TARGET void observe(uint32_t c, uint32_t a, uint32_t b) {
     __m512i x = _mm512_set1_epi32((int)a), y = _mm512_set1_epi32((int)b);
     __m512i z = _mm512_set1_epi32((int)c);
-    __m512i sum, wideX, wideY, wideSum, wide0 = _mm512_setzero_si512();
+    __m512i sum, narrow, wideX, wideY, wideSum, wide0 = _mm512_setzero_si512();
     __m256i lo = _mm512_castsi512_si256(x), hi = _mm512_castsi512_si256(y), result;
     __asm__ volatile ("vdpbf16ps %2,%1,%0" : "+v"(z) : "v"(x), "v"(y));
     __asm__ volatile ("vaddps %{rn-sae%},%2,%1,%0" : "=v"(sum) : "v"(x), "v"(y));
+    __asm__ volatile ("vaddps %{rn-sae%},%2,%1,%0" : "=v"(narrow) : "v"(x), "v"(wide0));
+    __asm__ volatile ("vaddps %{rn-sae%},%1,%0,%0" : "+v"(narrow) : "v"(y));
     __asm__ volatile ("vcvtps2pd %{sae%},%1,%0" : "=v"(wideX) : "v"(lo));
     __asm__ volatile ("vcvtps2pd %{sae%},%1,%0" : "=v"(wideY) : "v"(hi));
     __asm__ volatile ("vaddpd %{rn-sae%},%2,%1,%0" : "=v"(wideSum) : "v"(wideX), "v"(wide0));
     __asm__ volatile ("vaddpd %{rn-sae%},%1,%0,%0" : "+v"(wideSum) : "v"(wideY));
     __asm__ volatile ("vcvtpd2ps %{rn-sae%},%1,%0" : "=v"(result) : "v"(wideSum));
-    printf("%u %u %u %u %u %" PRIu64 " %" PRIu64 " %u\n", c, a, b,
+    printf("%u %u %u %u %u %" PRIu64 " %" PRIu64 " %u %u\n", c, a, b,
            (uint32_t)z[0], (uint32_t)sum[0], (uint64_t)wideX[0], (uint64_t)wideSum[0],
-           (uint32_t)result[0]);
+           (uint32_t)result[0], (uint32_t)narrow[0]);
 }
 
 int main(void) {

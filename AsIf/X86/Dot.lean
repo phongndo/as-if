@@ -44,12 +44,12 @@ def row (f : Arithmetic) (x y : Vec) (steps : Nat) : DWord :=
 
 /-- Select one sign and payload. If both operands are NaNs, prefer
 the first. Invalid operations without a NaN return indefinite. -/
-private def payload (f : Format) (a b other : Nat) :=
+def payload (f : Format) (a b other : Nat) :=
   if f.inf < a % f.sign then a ||| (f.n / 2)
   else if f.inf < b % f.sign then b ||| (f.n / 2)
   else other
 
-private def indefinite (f : Format) := f.sign + f.inf + f.n / 2
+def indefinite (f : Format) := f.sign + f.inf + f.n / 2
 
 def addRN (f : Format) (a b : Nat) :=
   let nan := payload f a b (indefinite f)

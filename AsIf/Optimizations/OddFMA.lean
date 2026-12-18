@@ -46,7 +46,7 @@ theorem read_widen (h : Extension f g) {nan : Nat} (hn : g.inf < nan % g.sign) (
     Exact.scale, v, ↓reduceIte]
   split <;> simp [Int.mul_neg, Int.mul_comm]
 
-private theorem neg_scale (q : Nat) (v : Int) (s : Bool) :
+theorem neg_scale (q : Nat) (v : Int) (s : Bool) :
     negative (v * ↑(2^q : Nat)) s = negative v s := by
   have pos : (0 : Int) < ↑(2^q : Nat) := by exact_mod_cast Nat.pow_pos (by decide : 0 < 2)
   have neg : v * ↑(2^q : Nat) < 0 ↔ v < 0 := by
@@ -65,7 +65,7 @@ private theorem twice (q d : Nat) (a : Exact) :
   cases a <;> simp [Exact.scale, Nat.pow_add]
   ac_rfl
 
-private theorem add_scale (q : Nat) (m : Mode) (a b : Exact) :
+theorem add_scale (q : Nat) (m : Mode) (a b : Exact) :
     (a.scale q).add m (b.scale q) = (a.add m b).scale q := by
   cases a <;> cases b <;> simp only [Exact.scale, Exact.add, neg_scale, Int.add_mul]
   split <;> rfl
@@ -105,7 +105,7 @@ private theorem parity (h : Extension f g) (s : Bool) (i : Nat) :
     g.pack s i % 2 = i%2 := by
   cases s <;> simp [Format.pack, Nat.add_mod, h.sign]
 
-private theorem shrink_pack (h : Extension f g) (nan : Nat) (s : Bool)
+theorem shrink_pack (h : Extension f g) (nan : Nat) (s : Bool)
     {m : Nat} (hm : m ≤ g.last) :
     shrink h nan (g.pack s m) = f.pack s (round f (2^h.gap) (value g.n m)) := by
   have lt : m < g.inf := by have := g.endpoint; omega

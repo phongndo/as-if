@@ -10,6 +10,8 @@ import AsIf.Optimizations.RMS
 import AsIf.Optimizations.ChainCheck
 import AsIf.Optimizations.OddBits
 import AsIf.Optimizations.DivideCheck
+import AsIf.Optimizations.Add
 import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
+import AsIf.X86.DotMerge

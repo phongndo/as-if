@@ -68,6 +68,8 @@ run_cmd do
 #print axioms AsIf.Division.wide_mul
 #print axioms AsIf.Division.wide_correct
 #print axioms AsIf.Division.verified
+#print axioms AsIf.Sum.round_add
+#print axioms AsIf.Sum.correct
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift
@@ -86,4 +88,8 @@ run_cmd do
 #print axioms AsIf.X86.Library.Post.result
 #print axioms AsIf.X86.Library.Post.frame
 #print axioms AsIf.X86.Library.equivalent
+#print axioms AsIf.X86.Dot.Merge.add
+#print axioms AsIf.X86.Dot.Merge.correct
+#print axioms AsIf.X86.Dot.Merge.need_zero
+#print axioms AsIf.X86.Dot.Merge.reachable
 #print axioms AsIf.Quantize257.unique_nearest_on_grid

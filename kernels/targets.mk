@@ -53,8 +53,8 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 .PHONY: packed packed-all row-text packed-isa fused-isa rms-isa rms-all
 check: packed row-text packed-isa fused-isa rms-isa divide-isa
 .PHONY: divide-isa
-.PHONY: dot-isa dot-text tile-isa dot
-check: dot-isa dot-text tile-isa dot
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all
+check: dot-isa dot-text tile-isa dot merge-isa
 DOT_DEPS := tests/kernels/dot.c kernels/x86_64/dot.h tests/kernels/live.h build/dot-x86_64.o kernels/targets.mk
 
 build/test-dot: $(DOT_DEPS)
@@ -71,6 +71,15 @@ build/dot-isa: tests/isa/dot.c kernels/targets.mk | build
 
 dot-isa: proof build/dot-isa
 	./build/dot-isa | lake env lean --run tests/isa/Dot.lean
+
+build/merge-isa: tests/isa/merge.c kernels/targets.mk | build
+	clang $(FLAGS) $< -o $@
+
+merge-isa: build/merge-isa
+	./$<
+
+merge-all: build/merge-isa
+	./$< --all
 
 build/tile-isa: tests/isa/tile.c tests/isa/tile.S build/dot-x86_64.o kernels/targets.mk
 	clang $(FLAGS) $< tests/isa/tile.S build/dot-x86_64.o -o $@
