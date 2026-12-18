@@ -37,4 +37,6 @@ run_cmd do
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift
 #print axioms AsIf.X86.BF16Lanes.probe_eq
+#print axioms AsIf.X86.BF16Row.correct
+#print axioms AsIf.X86.BF16Row.result
 #print axioms AsIf.Quantize257.unique_nearest_on_grid

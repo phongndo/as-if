@@ -20,8 +20,10 @@ hardware path and the tail takes a software path. [Reproduce the distinction](do
 The contract covers every binary32 input, including subnormals and NaNs.
 
 Lean proves the [nearest-even property on a binary grid](AsIf/Float/Grid.lean)
-and [the 39-byte scalar x86-64 function](docs/x86.md) against a partial
-long-mode model. The check matches the assembled, linked and mapped bytes
+and [the 39-byte scalar and 316-byte packed x86-64 functions](docs/x86.md)
+against a partial long-mode model. The packed proof includes in-place
+conversion and bounds for each active lane. The check matches the assembled,
+linked and mapped bytes
 to the Lean constant on the reference host. There are
 handwritten scalar [x86-64](kernels/x86_64/bf16.S) and
 [AArch64](kernels/aarch64/bf16.S) routines, a [Vulkan compute shader in
@@ -55,7 +57,9 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make replay` | Fresh kernel replay of `AsIf` with one thread |
 | `make x86-text` / `make scalar-isa` | Check object bytes / compare x86-64 register and flag effects with the Lean model |
 | `make cpu-all` | Native scalar assembly versus the C oracle on all 2³² inputs |
+| `make row-text packed-isa` | Match packed bytes and compare hardware register, mask and memory observations with decoded execution |
 | `make packed packed-all` | AVX-512 BF16 candidate and relaxed-path checks, including all words |
+| `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |

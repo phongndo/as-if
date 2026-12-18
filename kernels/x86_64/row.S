@@ -1,5 +1,6 @@
 /* SysV: void as_if_bf16_row(const uint32_t *src, uint16_t *dst, size_t n).
- * Disjoint arrays. AVX-512 F/BW/BF16, BMI2. No changes to MXCSR. */
+ * Disjoint arrays or dst at/below src (including in-place packing).
+ * AVX-512 F/BW/BF16, BMI2. No changes to MXCSR. */
 .text
 .p2align 6
 .globl as_if_bf16_row

@@ -50,8 +50,8 @@ PACKED_ASM := kernels/x86_64/row.S
 build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
-.PHONY: packed packed-all row-text
-check: packed row-text
+.PHONY: packed packed-all row-text packed-isa
+check: packed row-text packed-isa
 build/packed.o: experiments/bf16/packed.c experiments/bf16/packed.h kernels/targets.mk | build
 	clang $(FLAGS) $(PACKED_ISA) -c $< -o $@
 PACKED_DEPS := tests/kernels/packed.c build/packed.o build/row-x86_64.o tests/kernels/vectors.h tests/kernels/live.h kernels/targets.mk
@@ -63,6 +63,12 @@ packed: build/test-packed
 
 row-text: proof build/test-packed
 	python3 tools/check_text.py AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed
+
+build/packed-isa: tests/isa/packed.c tests/isa/packed.S build/row-x86_64.o tests/kernels/vectors.h kernels/targets.mk
+	clang $(FLAGS) $< tests/isa/packed.S build/row-x86_64.o -o $@
+
+packed-isa: proof build/packed-isa
+	./build/packed-isa | lake env lean --run tests/isa/Packed.lean
 
 packed-all: build/test-packed
 	./$< --all

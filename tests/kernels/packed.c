@@ -99,6 +99,42 @@ static void guards(void) {
     if (munmap(map, 5 * page)) exit(1);
 }
 
+/* Call the assembly symbol at arbitrary byte offsets. Keep the C variants'
+ * aligned, restrict-qualified interfaces out of the overlap test. */
+extern void pack_bytes(const void *, void *, size_t) __asm__("as_if_bf16_row");
+
+static void overlap(void) {
+    unsigned char input[2304], actual[2304], expected[2304];
+    const size_t placements[][2] = {
+        {0, 0}, {7, 7}, {17, 16}, {137, 1}, {1059, 3}, {1, 1041},
+    };
+    for (size_t n = 0; n <= 257; ++n)
+        for (size_t j = 0; j < sizeof placements / sizeof *placements; ++j)
+            for (unsigned kind = 0; kind < 3; ++kind) {
+                size_t a = placements[j][0], d = placements[j][1];
+                memset(input, 0xad, sizeof input);
+                for (size_t i = 0; i < n; ++i) {
+                    uint32_t v = 0x3f000000u + (uint32_t)i * 7919u;
+                    if (kind == 1 && i == 95) v = 0x80008001;
+                    if (kind == 2) v = vector_word((i * 7919) % vector_count);
+                    memcpy(input + a + 4*i, &v, 4);
+                }
+                memcpy(actual, input, sizeof input);
+                memcpy(expected, input, sizeof input);
+                for (size_t i = 0; i < n; ++i) {
+                    uint32_t v;
+                    memcpy(&v, input + a + 4*i, 4);
+                    uint16_t y = (uint16_t)expected_bf16(v);
+                    memcpy(expected + d + 2*i, &y, 2);
+                }
+                pack_bytes(actual + a, actual + d, n);
+                if (memcmp(actual, expected, sizeof expected)) {
+                    fprintf(stderr, "pack_bytes src=%zu dst=%zu n=%zu kind=%u\n", a, d, n, kind);
+                    exit(1);
+                }
+            }
+}
+
 _Alignas(64) static uint32_t src[vector_count + 32];
 _Alignas(64) static uint16_t dst[vector_count + 32];
 
@@ -138,7 +174,8 @@ int main(int argc, char **argv) {
     if (argc == 2 && !strcmp(argv[1], "--all")) return all();
     if (argc != 1) return 2;
     guards();
+    overlap();
     modes();
-    printf("Packed: %zu paths, guards 0..257, %u probes × 16 MXCSR modes passed\n",
+    printf("Packed: %zu paths, guards/assembly overlap 0..257, %u probes × 16 MXCSR modes passed\n",
            sizeof kernels / sizeof *kernels, vector_count);
 }
