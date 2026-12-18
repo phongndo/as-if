@@ -29,4 +29,10 @@ chain-ir: $(PLUGIN)
 chain-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/chains.py
 
+.PHONY: chain-native
+chain-native: chain-proof
+	python3 -B tests/llvm/chain_native.py
+	$(ROW_CC) -Ibuild tests/llvm/chain_native.c build/chain-{call,stock,cuts,soft}.o -o build/test-chains
+	./build/test-chains
+
 check: root-ir root-proof chain-ir chain-proof
