@@ -231,6 +231,16 @@ make check replay divide-native
   and multiplication against Lean on 16,384 pairs across all four
   formats, with an additional x86 hardware quotient on the 8,192
   binary32/64 pairs. Compare all non-NaN bits and NaN classification.
+* `make promote-isa` (also part of `divide-isa`) compares the
+  [hardware observations](../tests/isa/promote.c) with
+  [Lean](../tests/isa/Promote.lean) on 16,384 triples. This includes
+  9,951 fast paths with a checked floor, midpoint and product. An
+  integer oracle separately normalizes and promotes the rounded
+  quotient. `make promote-all` on z passed both endpoints and the
+  midpoint of **all 2,130,706,432** intervals of positive normal float
+  cutoffs. The independent endpoints use hardware conversion and the
+  midpoint uses a double average. This sweep checks setup, not the
+  Cartesian product of operands.
 * `make divide-native` uses `llc -O3 -mtriple=x86_64-unknown-linux-gnu
   -mcpu=native -relocation-model=pic` on both fixture files. [Separate
   callers](../tests/llvm/divide_native.py) collect a byte of eight predicate

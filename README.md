@@ -109,6 +109,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make chain-ir chain-proof` | Check the `as-if-cuts` lowering for signed chains and all 16 comparison predicates |
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |
 | `make divide-proof divide-isa divide-native` | [Quotient comparisons](docs/divide.md), integer and hardware oracles, scalar and vector fixtures |
+| `make promote-isa promote-all` | [Runtime double thresholds](docs/divide.md#a-wider-runtime-threshold) for binary32 quotients, including every normal cutoff interval |
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |

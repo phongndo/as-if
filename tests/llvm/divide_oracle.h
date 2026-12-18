@@ -74,6 +74,26 @@ static inline uint64_t product(struct format f, uint64_t x, uint64_t y) {
                            a.e + b.e - f.bias + carry);
 }
 
+/* Promote a binary32 result to binary64, using integer normalization.
+ * Only NaN classification matters in a comparison. */
+static inline uint64_t extend32(uint32_t x) {
+    const struct format f = formats[2], g = formats[3];
+    uint64_t sign = (x & f.sign) << 32;
+    x &= f.sign - 1;
+    if (x >= f.inf) return sign | (g.inf + (x > f.inf));
+    if (!x) return sign;
+    struct normal a = normalize(f, x);
+    uint64_t exponent = (uint64_t)(a.e + g.bias - f.bias - 1);
+    return sign | ((exponent << g.frac) + (a.m << (g.frac - f.frac)));
+}
+
+static inline int ordered_gt(struct format f, uint64_t x, uint64_t y) {
+    uint64_t a = x & (f.sign-1), b = y & (f.sign-1);
+    if (a > f.inf || b > f.inf || (!a && !b)) return 0;
+    if ((x ^ y) & f.sign) return !(x & f.sign);
+    return x & f.sign ? a < b : a > b;
+}
+
 static inline uint64_t draw(uint64_t *state) {
     uint64_t x = *state;
     x ^= x << 13; x ^= x >> 7; x ^= x << 17;
