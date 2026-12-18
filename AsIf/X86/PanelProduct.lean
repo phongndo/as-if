@@ -159,7 +159,8 @@ private theorem replace_tiles (lib : Library.Image ggml) (cert : TileImage f cod
       ih (fun x hx => valid x (by simp [hx])) next kept same
     exact ⟨n', done.append rest, final, unchanged⟩
 
-theorem Agree.read (h : Shared d s) (eq : Agree s m n) (hi : i < d.m) (hj : j < d.n) :
+theorem Agree.read {r c : Nat} (h : Shared d s r c) (eq : Agree s m n)
+    (hi : i < d.m) (hj : j < d.n) :
     readD m (address d i j) = readD n (address d i j) := by
   unfold readD
   apply congrArg (BitVec.ofNat 32)

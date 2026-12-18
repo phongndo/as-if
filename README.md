@@ -122,7 +122,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make fixed fixed-isa fixed-ubsan fixed-replay` | [Fifteen fixed-pitch kernels](docs/x86.md#fixed-pitch-tiles), symbolic schedule checking, linked bytes, fresh replay and hardware |
-| `make fixed-library` | Compare every fixed-pitch tile to the compiled `ggml_vec_dot_bf16` in Lean and on the CPU |
+| `make fixed-library` | Compare every fixed-pitch tile to compiled `ggml_vec_dot_bf16` and replay [whole-product equivalence](docs/x86.md#from-individual-tiles-to-whole-matrices) |
 | `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |
 | `make library-isa` | Check the loaded ggml symbol, replay the tile and matrix proofs and compare decoded row effects on hardware |
 | `make merge-all` | [Removing the binary64 merge](docs/x86.md#removing-the-wide-merge), every binary32 left operand with two partners |

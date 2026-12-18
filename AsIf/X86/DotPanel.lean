@@ -151,7 +151,7 @@ theorem bounded (hi : i < d.m) (hj : j < d.n) :
   unfold address limit
   omega
 
-private theorem injective {a b : Nat} (hi : i < d.m) (ha : a < d.m)
+theorem injective {a b : Nat} (hi : i < d.m) (ha : a < d.m)
     (eq : address d i j = address d a b) : i = a ∧ j = b := by
   unfold address at eq
   have : j = b := by

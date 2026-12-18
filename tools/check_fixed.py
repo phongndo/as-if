@@ -105,6 +105,12 @@ def certificate(data):
 def library():
     lines = [
         "import CheckFixed", "import CheckLibrary", "open AsIf.X86 AsIf.X86.Dot CheckFixed",
+        "open Panel (Index grid address)",
+        "private def template (k : Nat) : State :=",
+        "  { reg := fun r => BitVec.ofNat 64 (match r.val with",
+        "      | 2 => k | 4 => 0x8000000 | 6 => 0x2000000 | 7 => 0x1000000 | _ => 0)",
+        "    z := fun _ _ => 0, cf := false, zf := false, mxcsr := 0x1f80, rip := 0",
+        "    mem := fun _ => 0 }",
     ]
     for m, n, k in LAYOUTS:
         id = f"{m}x{n}_{k}"
@@ -118,6 +124,21 @@ def library():
             "      u.z 0 i = readD v.mem (Library.dst lib) :=",
             f"  image{id}.equivalent image ht hl hi same",
             *audit("equivalent" + id),
+            f"example : Panel.Shared ⟨576,{1 if n == 1 else 7},{k//64},0x4000000⟩",
+            f"    (template {k}) {m} {n} := by",
+            "  constructor",
+            "  · constructor <;> decide +kernel",
+            "  all_goals decide +kernel",
+            f"theorem product{id} {{d : Panel.Shape}} {{s : State}} {{p : Nat}} {{xs : List Index}}",
+            f"    (h : Panel.Shared d s {m} {n}) (pitch : count s = {k}) (hp : 0 < p)",
+            "    (order : xs.Perm (grid d)) :",
+            f"    ∃ out ref, Fixed.Product.Exec s d d{id} b{id}",
+            f"        (Fixed.Product.schedule d d{id} p) s.mem out ∧",
+            "      Panel.Rows x86 s d ggml xs s.mem ref ∧ Panel.Post x86 s d out ∧",
+            "      Panel.Agree s out ref ∧ ∀ i, i < d.m → ∀ j, j < d.n →",
+            "        readD out (address d i j) = readD ref (address d i j) :=",
+            f"  Fixed.Product.matched image{id} image h pitch hp order",
+            *audit("product" + id),
         ]
     return lines
 

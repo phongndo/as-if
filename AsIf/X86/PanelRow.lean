@@ -8,7 +8,8 @@ overwritten that slot and part of C. Neither can affect an input load.
 
 namespace AsIf.X86.Dot.Panel
 
-structure Shared (d : Shape) (s : State) : Prop extends Args d s where
+structure Shared (d : Shape) (s : State) (r : Nat := 4) (c : Nat := 2) : Prop
+    extends Args d s r c where
   bound : count s + 64 < 2^31
   room : 8 ≤ Library.slot s
   leftSpill : baseA s d.m ≤ Library.spill s ∨ Library.slot s ≤ (s.reg rdi).toNat
@@ -30,9 +31,9 @@ def Agree (s : State) (a b : Memory) := ∀ p, OffSpill s p → a p = b p
 def Kept (s : State) (d : Shape) (m : Memory) :=
   ∀ a, OffSpill s a → Outside d a → m a = s.mem a
 
-variable {s : State} {d : Shape} {m m' : Memory} {i j : Nat}
+variable {s : State} {d : Shape} {m m' : Memory} {i j r c : Nat}
 
-theorem Shared.spill (h : Shared d s) : Library.spill s + 8 = Library.slot s := by
+theorem Shared.spill (h : Shared d s r c) : Library.spill s + 8 = Library.slot s := by
   have room := h.room
   unfold Library.spill Library.slot at *
   rw [BitVec.toNat_sub_of_le (by exact BitVec.le_def.mpr room)]
@@ -46,7 +47,7 @@ private theorem fit (s : State) (hi : i < d.m) (hj : j < d.n) :
   unfold baseA baseB
   omega
 
-private theorem direct_ptr (h : Shared d s) (hi : i < d.m) (hj : j < d.n) (m : Memory) :
+private theorem direct_ptr (h : Shared d s r c) (hi : i < d.m) (hj : j < d.n) (m : Memory) :
     Library.left (direct s d i j m) = baseA s i ∧
     Library.right (direct s d i j m) = baseB s j ∧
     Library.dst (direct s d i j m) = address d i j := by
@@ -60,7 +61,7 @@ private theorem direct_ptr (h : Shared d s) (hi : i < d.m) (hj : j < d.n) (m : M
   simp only [BitVec.toNat_ofNat]
   exact ⟨Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)⟩
 
-theorem direct_args (h : Shared d s) (hi : i < d.m) (hj : j < d.n) (m : Memory) :
+theorem direct_args (h : Shared d s r c) (hi : i < d.m) (hj : j < d.n) (m : Memory) :
     Library.Args (direct s d i j m) d.steps := by
   have len : Library.count (direct s d i j m) = count s := by
     change ((s.reg rdx).setWidth 32).toNat = _
@@ -81,7 +82,7 @@ theorem direct_args (h : Shared d s) (hi : i < d.m) (hj : j < d.n) (m : Memory) 
   · rw [c]
     exact h.outSpill.imp (fun e => Nat.le_trans up e) (fun e => Nat.le_trans e lo)
 
-private theorem preserved (h : Shared d s) (keep : Kept s d m)
+private theorem preserved (h : Shared d s r c) (keep : Kept s d m)
     {base addr last : Nat} (lo : base ≤ addr) (hi : addr + 2*count s ≤ last)
     (out : last ≤ d.dst ∨ limit d ≤ base)
     (stack : last ≤ Library.spill s ∨ Library.slot s ≤ base) :
@@ -94,7 +95,7 @@ private theorem preserved (h : Shared d s) (keep : Kept s d m)
   intro a lower upper
   exact keep a (by unfold OffSpill; omega) (by unfold Outside; omega)
 
-theorem direct_value (h : Shared d s) (keep : Kept s d m)
+theorem direct_value (h : Shared d s r c) (keep : Kept s d m)
     (hi : i < d.m) (hj : j < d.n) (f : Arithmetic) :
     Library.output f (direct s d i j m) d.steps = cell f s d i j := by
   obtain ⟨a,b,_⟩ := direct_ptr h hi hj m
@@ -103,13 +104,13 @@ theorem direct_value (h : Shared d s) (keep : Kept s d m)
   exact row_congr f (preserved h keep (Nat.le_add_right ..) l h.left h.leftSpill)
     (preserved h keep (Nat.le_add_right ..) r h.right h.rightSpill)
 
-private theorem store_same (a x k p : Nat) (e : m p = m' p) :
+theorem store_same (a x k p : Nat) (e : m p = m' p) :
     storeLE m a x k p = storeLE m' a x k p := by
   induction k generalizing a x with
   | zero => exact e
   | succ k ih => simp only [storeLE, ih]
 
-theorem direct_store (h : Shared d s) (keep : Kept s d m)
+theorem direct_store (h : Shared d s r c) (keep : Kept s d m)
     (hi : i < d.m) (hj : j < d.n) {f : Arithmetic} {u : State}
     (post : Library.Post f (direct s d i j m) u d.steps) (eq : Agree s m' m) :
     Agree s (storeLE m' (address d i j) (cell f s d i j).toNat 4) u.mem ∧ Kept s d u.mem := by

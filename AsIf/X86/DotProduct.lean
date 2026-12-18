@@ -10,10 +10,10 @@ entries. The caller itself is a model of the loops, not decoded C code.
 
 namespace AsIf.X86.Dot.Panel
 
-structure Args (d : Shape) (s : State) : Prop where
+structure Args (d : Shape) (s : State) (r : Nat := 4) (c : Nat := 2) : Prop where
   positive : 0 < d.m
-  rows : d.m % 4 = 0
-  cols : 2 ≤ d.n
+  rows : d.m % r = 0
+  cols : c ≤ d.n
   size : count s = 64*d.steps
   nonempty : 0 < d.steps
   leftEnd : baseA s d.m < 2^64
@@ -107,14 +107,14 @@ theorem output_bound (h : Args d s) (v : Valid d t) {l : Nat} (hl : l ∈ lanes 
   have ⟨a,b⟩ := store_bound v h.cols hl
   exact ⟨a,b,Nat.lt_of_le_of_lt b h.outEnd⟩
 
-theorem stack_same (h : Args d s) (fr : Frame s d m) :
+theorem stack_same {r c : Nat} (h : Args d s r c) (fr : Frame s d m) :
     readLE m (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
   apply readLE_agree
   intro a lo hi
   have := h.stack
   exact fr a (by unfold Outside; omega)
 
-private theorem inputs (h : Args d s) (fr : Frame s d m) (a rows : Nat)
+theorem inputs {r c : Nat} (h : Args d s r c) (fr : Frame s d m) (a rows : Nat)
     (disjoint : a + 2*count s*rows ≤ d.dst ∨ limit d ≤ a) (hi : i < rows) :
     ∀ l, l < 32*d.steps →
       source m (a + 2*count s*i) l = source s.mem (a + 2*count s*i) l := by
