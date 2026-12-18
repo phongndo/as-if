@@ -107,6 +107,30 @@ Configure reports LGPL 2.1 or later. The
 IDs for the license, configure and both filter sources. Keep the extracted
 source, license and generated objects local.
 
+`make -j2 ffmpeg-variants` uses the pinned source and configure flags.
+[The generator](../experiments/rms/ffmpeg.py) recompiles a control and
+requires byte-for-byte agreement with the original `af_silenceremove.o`.
+For RMS with full active windows it creates the following frame paths:
+
+| Variant | Detector | Channels |
+| --- | --- | --- |
+| `direct` | inline the original divide and root | dynamic |
+| `cut` | compare the clamped sum with a new cutoff per frame | dynamic |
+| `channels` | same arithmetic as `direct` | specialize mono and stereo |
+| `combined` | same arithmetic as `cut` | specialize mono and stereo |
+| `trace` | count fallback calls, fast start/stop samples per channel and fast frames | as `combined` |
+
+The variants retain the original fallback for the entire frame while a
+live window fills, for other detectors and for out-of-range thresholds.
+Computing the bounds from the current options each frame accommodates
+runtime commands. The cutoff variants leave the rolling update intact.
+The generator checks the specialized loops for indirect calls, divides
+and square roots. It retains the generated C, compiler commands, objects
+and disassembly in `build/ffmpeg/variants/`. The code-size cost is
+substantial: `.text` on z is 16,315 bytes for the original, 43,803 for
+`direct`, 44,155 for `cut`, 57,579 for `channels` and 57,627 for
+`combined`, plus 162 cold bytes each.
+
 ## Speech credits
 
 These excerpts from [LibriSpeech SLR12](https://www.openslr.org/12/) are

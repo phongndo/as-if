@@ -23,3 +23,12 @@ ffmpeg-build: ffmpeg-fetch | build
 		--disable-swresample --disable-swscale --enable-avfilter \
 		--enable-filter=silenceremove --extra-cflags="$(FF_FLAGS)"
 	$(FF_ENV) $(MAKE) -C $(FF_DIR) -j2 V=1 libavfilter/libavfilter.a libavutil/libavutil.a
+
+FF_OBJECT := $(FF_DIR)/libavfilter/af_silenceremove.o
+FF_VARIANTS := $(addprefix $(FF_DIR)/variants/,baseline.o direct.o cut.o channels.o combined.o trace.o)
+
+$(FF_DIR)/variants/%.o: experiments/rms/ffmpeg.py experiments/rms/cut.h $(FF_OBJECT) benchmarks/ffmpeg.mk
+	$(FF_ENV) python3 -B $< $*
+
+.PHONY: ffmpeg-variants
+ffmpeg-variants: $(FF_VARIANTS)
