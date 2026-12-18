@@ -12,6 +12,8 @@ observe_row:
     pushq %r14
     pushq %r15
     pushq %rcx
+    leaq -8(%rsp), %rax
+    movq %rax, 456(%rcx)
     movq %r8, %rax
     movq %r8, %rbx
     leaq 1(%r8), %rbp
@@ -30,7 +32,8 @@ observe_row:
     kmovq %r14, %k4
     sahf
     call as_if_bf16_row
-    popq %rcx
+.Lpacked_return:
+    movq (%rsp), %rcx
     movq %rax,   0(%rcx)
     movq %rdi,   8(%rcx)
     movq %rsi,  16(%rcx)
@@ -53,7 +56,14 @@ observe_row:
     vmovdqu64 %zmm2, 264(%rcx)
     vmovdqu64 %zmm3, 328(%rcx)
     vmovdqu64 %zmm4, 392(%rcx)
+    movq %rsp, %rax
+    subq 456(%rcx), %rax
+    movq %rax, 456(%rcx)
+    leaq .Lpacked_return(%rip), %rax
+    xorq -8(%rsp), %rax
+    movq %rax, 464(%rcx)
     vzeroupper
+    addq $8, %rsp
     popq %r15
     popq %r14
     popq %r13
