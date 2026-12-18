@@ -41,6 +41,14 @@ run_cmd do
 #print axioms AsIf.RootFMA.binary32
 #print axioms AsIf.RootFMA.binary64
 #print axioms AsIf.RootFMA.filter_correct
+#print axioms AsIf.Preimage.scale_iff
+#print axioms AsIf.Preimage.run_iff
+#print axioms AsIf.Preimage.search_eq
+#print axioms AsIf.Preimage.certificate_iff
+#print axioms AsIf.Preimage.rms_correct
+#print axioms AsIf.Dyadic.encode_iff
+#print axioms AsIf.Dyadic.fast_eq
+#print axioms AsIf.RMS.correct
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift

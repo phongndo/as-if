@@ -6,4 +6,5 @@ import AsIf.X86.BF16Scalar
 import AsIf.Optimizations.BF16Lift
 import AsIf.Optimizations.RootCheck
 import AsIf.Optimizations.RootBits
+import AsIf.Optimizations.RMS
 import AsIf.X86.BF16Row

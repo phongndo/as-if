@@ -15,6 +15,57 @@ is off until the user selects start or stop periods. With trimming on:
   with `any` or `all` channel aggregation. Each sample that gets as far
   as the channel loop makes an indirect detector call per channel.
 
+## Removing both rounded operations
+
+Let `x` be the already rounded, clamped sum and `d` the result of converting
+the current window length to the working precision. Both the division
+and the square root round to nearest with ties to even. For a nonnegative
+threshold `y`, first compute the closed upper bound
+`i = RD(y · nextUp(y))` for the quotient, with explicit endpoints for the
+largest finite value and infinity. [The root proof](root.md) justifies
+this first step. Then pull `i` back through division:
+
+```
+RN(x / d) ≤ i  iff  2x < d · (i + nextUp(i))
+                  or 2x = d · (i + nextUp(i)) and i is even.
+```
+
+Here the right side is exact arithmetic. At the last finite `i`, use the
+next power of two as the virtual successor. At `i = +∞` accept everything.
+Taking the greatest admissible input code `k` leaves just `x ≤ k` for
+stop or `x > k` for start. This preserves the original two roundings.
+For example, in binary32 with `y = 0x3c23d70a` (0.01 rounded) and
+`d = 320`, `RN(RN(y·y)·d)` is `0x3d03126e`. The original accepts
+`x = 0x3d03126f` on the stop side. Even zero is interesting: with the
+same window and a zero threshold, the first 160 **positive** subnormal
+inputs round to zero on division.
+
+* [`Preimage.run_iff`](../AsIf/Optimizations/Preimage.lean) handles
+  arbitrary finite chains of square roots and positive rational scaling,
+  rounded after each operation. `search_eq` justifies searching with the
+  original computation as the oracle. `certificate_iff` reduces checking
+  an independent result to at most two neighbors.
+* [`Dyadic.encode_iff`](../AsIf/Float/Dyadic.lean) and `fast_eq` give an
+  alternative using integers. Express a bound in subnormal units as
+  `z · 2^a / 2^b`. The leading bit of `z` determines the binade and the
+  number of bits to discard. Subtract one code if the bound is strict
+  and no nonzero bit was discarded. Clamp to the largest finite code last.
+* [`RMS.correct`](../AsIf/Optimizations/RMS.lean) proves the resulting
+  two-product method for both comparisons. For a significand `M` on a
+  grid of spacing `s`, the adjacent value is `(M+1)·s` even across a
+  binade boundary. The two integer products are therefore `M_y·(M_y+1)`
+  and `M_d·(2M_i+1)`. They fit in 49 bits for binary32 and 107 for
+  binary64. The proof also bounds shifts and the unclamped temporary.
+
+The contract covers all magnitudes from zero through positive infinity,
+with `0 < d < +∞`, under gradual underflow. Either signed zero represents
+zero. Only the Boolean is observed; flags, traps, NaN payloads and errno
+are excluded. The numerical theorem starts at the rolling sum. The C
+implementation, input conversion, window management and scheduling
+need their own evidence.
+
+## Build
+
 On Linux x86-64 in the pinned shell:
 
 ```sh
