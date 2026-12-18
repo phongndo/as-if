@@ -158,3 +158,69 @@ library-text: proof $(LIBRARY_TESTS)
 
 library-isa: library-text
 	./build/library-isa | lake env lean --run tests/isa/Library.lean
+
+GREEDY := experiments/greedy
+GREEDY_DRIVER := benchmarks/greedy.c $(GREEDY)/verify.c
+GREEDY_UPSTREAM := build/ngram-map.o build/greedy-ngram.o
+GREEDY_COMMON := $(GREEDY_DRIVER) $(GREEDY)/verify.h benchmarks/inference_wait.h benchmarks/clock.h \
+	tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB) benchmarks/llama.mk $(GREEDY_UPSTREAM)
+GREEDY_CPP := $(LLAMA_ENV) clang++ -std=c++17 $(LLAMA_OPT) -ffunction-sections -fdata-sections \
+	$(LLAMA_INC) -isystem $(LLAMA_DIR)/common
+GREEDY_LINK := $(GREEDY_UPSTREAM) -Wl,--gc-sections -lstdc++ $(SMOL_LIBS)
+GREEDY_IMPL := benchmarks/matrix.c build/product.o $(MATRIX_TILES)
+GREEDY_BINS := build/greedy build/greedy-alt
+GREEDY_HEADERS := $(LLAMA_DIR)/common/common.h $(LLAMA_DIR)/common/log.h $(LLAMA_DIR)/common/ngram-map.h
+
+build/ngram-map.o: $(LLAMA_DIR)/common/ngram-map.cpp $(GREEDY_HEADERS) benchmarks/llama.mk | build
+	$(GREEDY_CPP) -c $< -o $@
+
+build/greedy-ngram.o: benchmarks/greedy_ngram.cpp $(GREEDY_HEADERS) benchmarks/llama.mk | build
+	$(GREEDY_CPP) -Wall -Wextra -Werror -c $< -o $@
+
+build/greedy-plain: $(GREEDY_COMMON)
+	$(ROW_CC) $(LLAMA_INC) -DPLAIN $(GREEDY_DRIVER) $(GREEDY_LINK) -o $@
+
+$(GREEDY_BINS): $(GREEDY_COMMON) $(GREEDY_IMPL) $(MATRIX_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) \
+		$(if $(filter %-alt,$@),build/fixed.o build/dot-narrow.o build/dot-x86_64.o build/product.o \
+			benchmarks/matrix.c $(GREEDY)/verify.c benchmarks/greedy.c,$(GREEDY_DRIVER) $(GREEDY_IMPL)) \
+		$(GREEDY_LINK) -o $@
+
+build/greedy-sanitize: $(GREEDY_COMMON) $(MATRIX_TILES) $(MATRIX_DEPS) benchmarks/matrix.c experiments/matrix/product.c
+	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+		$(GREEDY_DRIVER) benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(GREEDY_LINK) -o $@
+
+.PHONY: greedy-text
+greedy-text: proof build/greedy-plain $(GREEDY_BINS)
+	$(call CHECK_TILES,$(GREEDY_BINS))
+	python3 -B tools/check_fixed.py --mapped-only $(GREEDY_BINS)
+	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so build/greedy-plain $(GREEDY_BINS)
+
+.PHONY: greedy-reference greedy-boundary greedy-check greedy-sanitize
+greedy-reference: build/greedy-plain
+	python3 -B benchmarks/greedy_check.py --cpu $(TILES_CPU) --stage reference
+
+greedy-boundary: build/greedy-plain $(GREEDY_BINS) build/smol-stock
+	python3 -B benchmarks/greedy_check.py --cpu $(TILES_CPU) --stage boundaries
+
+greedy-check: greedy-text build/smol-stock
+	python3 -B benchmarks/greedy_check.py --cpu $(TILES_CPU)
+
+greedy-sanitize: build/greedy-sanitize build/greedy-plain build/smol-stock
+	python3 -B benchmarks/greedy_check.py --cpu $(TILES_CPU) --stage sanitize
+
+build/test-greedy build/test-greedy-sanitize: tests/kernels/greedy.c $(GREEDY)/verify.c $(GREEDY)/verify.h benchmarks/llama.mk | build
+	$(ROW_CC) $(if $(filter %-sanitize,$@),-O2 -fsanitize=address -fsanitize=undefined -fno-sanitize-recover=all) \
+		$< $(GREEDY)/verify.c -o $@
+
+.PHONY: greedy-native greedy-isa
+greedy-native: build/test-greedy build/test-greedy-sanitize
+	./build/test-greedy
+	./build/test-greedy-sanitize
+
+greedy-isa: proof build/test-greedy
+	./build/test-greedy --emit | lake env lean -DwarningAsError=true --run tests/isa/Greedy.lean
+
+.PHONY: bench-greedy
+bench-greedy: greedy-native greedy-isa greedy-check greedy-sanitize
+	python3 -B benchmarks/greedy_time.py --cpu $(TILES_CPU) --check

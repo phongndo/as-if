@@ -60,6 +60,10 @@ to generation. For a deterministic causal network, Lean proves that
 batching a known next token with arbitrary guesses, accepting a prefix
 and rolling back the rest preserves all committed tokens, scores and
 layer caches. The arithmetic for each position must be batch invariant.
+On [12 SmolLM2 requests](docs/greedy.md#executing-the-protocol), the
+native implementation matched the sequential IDs, committed logit bits,
+serialized sequence state and output text. A second context checked
+rejected branches and 305 cache restorations.
 
 ## Compiler experiment: eliminate square roots in comparisons
 
@@ -147,6 +151,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make matrix-ubsan matrix-sweep` | Guarded graph, reduction trees, NaN fallback and 36 sets of per-position logit comparisons |
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make bench-tiles` | Check both layouts and the monitored driver for the [fixed-pitch inference study](benchmarks/tiles-plan.md) |
+| `make bench-greedy` | [Greedy verification](docs/greedy.md), native and Lean decision checks, cache rollback, sanitized controls and both link layouts |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make fixed fixed-isa fixed-ubsan fixed-replay` | [Fifteen fixed-pitch kernels](docs/x86.md#fixed-pitch-tiles), symbolic schedule checking, linked bytes, fresh replay and hardware |
 | `make fixed-library` | Compare every fixed-pitch tile to compiled `ggml_vec_dot_bf16` and replay [whole-product equivalence](docs/x86.md#from-individual-tiles-to-whole-matrices) |

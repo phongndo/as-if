@@ -58,6 +58,14 @@ def llama():
                     "f3b12de7745eba590efba5f025769c93b289393d8d79f1cd6de1ca216eb4b787")
     extract(archive, Path(f".local/llama.cpp-{LLAMA}"), (
         ("LICENSE", "e7dca554bcb802f98408383a864404e3aa4eacca"),
+        ("include/llama.h", "a827f525c6a818ee542dc3e657956eb55c0cad74"),
+        ("src/llama-kv-cache.cpp", "129bb6da526b737538b258d92fd9b5dca11036e2"),
+        ("src/llama-context.cpp", "fbbf6f591595087e408e2cdc3fcf288e33e52937"),
+        ("src/llama-batch.cpp", "06e63b47820444674e111b2e1e31f1b2b0916949"),
+        ("common/common.h", "9f20aae95a398975ed19e1f79681a8f0de5e66c9"),
+        ("common/log.h", "93ea58e76158add30c7050032d641261317af800"),
+        ("common/ngram-map.cpp", "d1cb4519f2248d20772f917cea7c8578ddf89975"),
+        ("common/ngram-map.h", "97608ef170f25783ba78347ebb63b50c4d2e638f"),
         ("ggml/src/ggml.c", "741da34e4c7b6158f0c9411dde9fc5e2a96428da"),
         ("ggml/src/ggml-impl.h", "9a04f64b16ce656c4dee288e4f278636e59328da"),
         ("ggml/CMakeLists.txt", "653a7b0dcc4c0984d1f4a96f3344b45aed09d03d"),

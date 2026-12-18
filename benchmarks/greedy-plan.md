@@ -70,3 +70,42 @@ Exclude an entire session on any limit violation and retain the reason.
 No timing-driven resizing, pooling across prompts or changes to the
 primary arm. The benchmark implementation and all preflight hashes
 must be checkpointed on a clean revision before timings.
+
+## Preflight record
+
+Revision `61aad024e3e8196469a337561d141e9da9eae662` fixed the prompts,
+arms and analysis before the first corpus run. Use `make bench-greedy`
+on the [pinned build](../docs/greedy.md#executing-the-protocol). The
+SHA-256 digests below use Python's `json.dumps(..., sort_keys=True)`
+with the default separators:
+
+* Inputs, seeds, limit, arms and ordered suites:
+  `8bc9debfe5ad9afc53ce4bc94ed68afc0ddeef51a7fded765f7017124b92efef`.
+* [Reference IDs and hashes](greedy-reference.jsonl) keyed by group
+  and seed: `bcb353b80d83830b884ed0137311e8dfe99190f798d88746930c0df73d063d92`.
+* Paths to SHA-256 for three linked drivers, six objects and four
+  shared libraries: `0974a66f79a5cb4cce064a824e858b21ac5d7e5a6de51918b43f91a9e05751cf`.
+  `--check` prints this digest for the local build. The timing command
+  requires the frozen build, including its link paths.
+
+The input hash covers little-endian 32-bit format and generation limit
+followed by UTF-8 input bytes. The observation hash covers three 32-bit
+words (prompt count, generation count, stop flag), all prompt and output
+IDs, returned score bytes starting with the last prompt row, serialized
+sequence bytes and decoded text. Compare actual proposals separately,
+including every rejected ID. Recreate the independent records with:
+
+```sh
+python3 -B benchmarks/greedy_check.py --stage reference --save build/greedy-new.jsonl
+cmp build/greedy-new.jsonl benchmarks/greedy-reference.jsonl
+python3 -B benchmarks/greedy_time.py --cpu 11 --out .local/results/greedy-edit-1 --suite edit
+```
+
+Use an unused file and output directory. For the remaining sessions,
+substitute each suite in order, advancing the attempt number after any
+exclusion. Log timing phases as `[arm, prefill_ns, generation_ns]` in
+the same order as the inference thread samples. The prefill field also
+contains clearing the previous state, formatting and tokenization. The
+remaining time after generation includes detokenization. Report generated
+tokens per second using committed IDs divided by median generation time;
+include a terminal ID in the numerator whenever one was processed.
