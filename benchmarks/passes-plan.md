@@ -55,3 +55,26 @@ time for the driver thread. This does not measure wait time inside `opt`.
 | `promote_bits` | `as-if-divide-bits` | 11 | 360 |
 | `difference` | `as-if-divide-difference` | 40 | 96 |
 | `difference_ext` | `as-if-divide-difference` | 20 | 192 |
+
+## BF16 FMA follow-up
+
+Apply the same isolated pass protocol after [the BF16 gates](bfone-plan.md).
+Run `python3 -B benchmarks/passes.py --study bfone --cpu 11 --out DIR`.
+Both options instantiate `asif::BFOnePass`; distinguish them by the
+pipeline and the emitted FMA counts. On shared inputs require identical
+source and replicated bitcode hashes between the two passes. Count
+each original BF16 FMA site once, including vectors that produce two
+binary32 FMAs. The row modules include a second, unaffected half loop.
+These measurements exclude subsequent InstCombine and vectorization.
+
+| Input | Passes | Copies | Sites per copy |
+|---|---|---:|---:|
+| 38 scalar and vector functions | `as-if-bfone`, `as-if-bfpack` | 80 | 38 |
+| `bfone-v3-init.ll` | `as-if-bfone` | 1,024 | 1 |
+| `bfone-v3-stock.ll` | `as-if-bfone` | 512 | 5 |
+| `bfone-v3-force.ll` | `as-if-bfone`, `as-if-bfpack` | 768 | 2 |
+| `bfone-zen-stock.ll` | `as-if-bfone`, `as-if-bfpack` | 768 | 3 |
+
+SHA-256 of the eight prepared input records (sorted JSON, including
+the transformed module digests) on `z`:
+`d9e4d2db299ad30ac76766bd03e45053cdf3f3876afae142b228ac492a9a97bd`.

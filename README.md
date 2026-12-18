@@ -158,6 +158,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
 | `make bfone-census bfone-census-ubsan` | Independently check the [BF16 error count](docs/bfone.md) and probe the correction at rounding boundaries |
 | `make bfone-replay bfone-shapes bfone-native bfone-ubsan bfone-isa` | [One-FMA lowering](docs/bfone.md#llvm-lowering) in LLVM 23, including vectorized loops on v3 and Zen 5 |
+| `make bench-bfone` | Verify both mapped layouts and all inputs for the [BF16 FMA study](benchmarks/bfone-plan.md) |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |
 | `make bfloat-load` | [BF16 vector load and integer freeze](docs/bfone.md#a-bf16-load-can-change-bits-even-with-an-integer-freeze), with and without InstCombine |
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |

@@ -37,7 +37,17 @@ QUOTIENT = {
                           r" = (?:fsub|fdiv|fpext) ")
        for stem, copies, sites in (("difference", 40, 96), ("difference_ext", 20, 192))},
 }
-STUDIES = {"original": CASES, "quotient": QUOTIENT}
+BFMA = r"call [^\n]*@llvm\.fma\.(?:v\d+)?bf16\("
+BFONE = {
+    "bfone-fixture": ("as-if-bfone", 80, 38, 38, BFMA),
+    "bfpack-fixture": ("as-if-bfpack", 80, 38, 38, BFMA),
+    "bfone-v3-init": ("as-if-bfone", 1024, 2, 1, BFMA),
+    "bfone-v3-stock": ("as-if-bfone", 512, 2, 5, BFMA),
+    **{f"{name}-{row}": (f"as-if-{name}", 768, 2, sites, BFMA)
+       for row, sites in (("v3-force", 2), ("zen-stock", 3))
+       for name in ("bfone", "bfpack")},
+}
+STUDIES = {"original": CASES, "quotient": QUOTIENT, "bfone": BFONE}
 FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.M | re.S)
 
 
@@ -63,7 +73,10 @@ def run_opt(path, strategy, *flags):
 
 def prepare(stem, cases=CASES):
     pipeline, copies, functions, sites, pattern = cases[stem]
-    source = Path(f"build/{stem}.ll")
+    # Matched lowering comparisons must see identical bitcode input.
+    src = (stem.replace("bfpack-", "bfone-")
+           if stem in ("bfpack-v3-force", "bfpack-zen-stock") else stem)
+    source = Path(f"build/{src}.ll")
     raw = source.read_text()
     marker = r" = fcmp " if pipeline == "as-if-cuts" else pattern
     if pipeline == "as-if-divide-difference":
@@ -76,6 +89,13 @@ def prepare(stem, cases=CASES):
     output = run_opt(bitcode, pipeline, "-S", "-verify-each", "-o", "-").stdout
     require(len(re.findall(r"^define ", output, re.M)) == functions * copies, stem)
     require(not re.search(pattern, output), f"{stem} incomplete rewrite")
+    if pattern == BFMA:
+        wide = len(re.findall(r"call [^\n]*@llvm\.fma\.(?:v\d+)?f32\(", output))
+        extra = 8 if stem == "bfpack-fixture" else int(pipeline == "as-if-bfpack")
+        require(wide == (sites+extra)*copies, "wrong number of widened FMAs")
+        half = r"call [^\n]*@llvm\.fma\.(?:v\d+)?f16\("
+        require(len(re.findall(half, output)) == len(re.findall(half, raw))*copies,
+                "half control changed")
     return {"source": digest(source.read_bytes()), "bitcode": digest(bitcode.read_bytes()),
             "transformed": digest(output.encode()), "file": str(bitcode),
             "pipeline": pipeline, "copies": copies, "sites": sites, "functions": functions}
@@ -87,9 +107,17 @@ def wall(line):
     return float(values[-1])
 
 
+def pass_name(pipeline, control):
+    if control:
+        return "NoOpFunctionPass"
+    if pipeline in ("as-if-bfone", "as-if-bfpack"):
+        return "BFOnePass"
+    return "OddPass" if pipeline == "as-if-odd" else "AsIfPass"
+
+
 def timed(info, control):
     name = "no-op-function" if control else info["pipeline"]
-    target = "NoOpFunctionPass" if control else "OddPass" if name == "as-if-odd" else "AsIfPass"
+    target = pass_name(name, control)
     result = run_opt(info["file"], name, "-disable-output", "-time-passes")
     lines = [s.strip() for s in result.stderr.splitlines() if s.rstrip().endswith(target)]
     require(len(lines) == 1, f"missing or ambiguous {target}: {result.stderr[:800]}")
@@ -109,6 +137,13 @@ def orders(cases=CASES):
                 yield name, arm
 
 
+def matched(inputs):
+    for kind in ("fixture", "v3-force", "zen-stock"):
+        a, b = (inputs[f"{pass_id}-{kind}"] for pass_id in ("bfone", "bfpack"))
+        require(a["source"] == b["source"] and a["bitcode"] == b["bitcode"] and
+                a["transformed"] != b["transformed"], f"{kind}: unmatched pass inputs")
+
+
 def measure(out, cpu, study):
     session = Session(out, cpu, [PLUGIN], False)
     m = session.metadata
@@ -121,6 +156,8 @@ def measure(out, cpu, study):
         for control in (True, False):
             timed(inputs[name], control)
         session.monitor()
+    if study == "bfone":
+        matched(inputs)
     session.save()
     report = m["pass_observations"] = []
     for stem, arm in orders(cases):
@@ -136,6 +173,8 @@ def show(m):
     host(m)
     cases = STUDIES[m.get("study", "original")]
     require(set(m["inputs"]) == set(cases), "wrong pass fixtures")
+    if cases is BFONE:
+        matched(m["inputs"])
     rows = m["pass_observations"]
     require([(k, a) for k, a, _ in rows] == list(orders(cases)), "incomplete sequence")
     for name, (pipeline, copies, functions, sites, _) in cases.items():
@@ -144,8 +183,7 @@ def show(m):
                 (pipeline, copies, functions, sites), "unexpected inputs")
         values = {}
         for arm in ("pass", "noop"):
-            target = "NoOpFunctionPass" if arm == "noop" else \
-                "OddPass" if pipeline == "as-if-odd" else "AsIfPass"
+            target = pass_name(pipeline, arm == "noop")
             samples = [wall(line) for k, a, line in rows
                        if (k, a) == (name, arm) and line.endswith(target)]
             require(len(samples) == 30 and min(samples) >= 0, "invalid timings")
@@ -166,8 +204,13 @@ def main():
     args = p.parse_args()
     study = args.study or "original"
     if args.check:
+        inputs = {}
         for name in STUDIES[study]:
-            print(name, prepare(name, STUDIES[study]))
+            inputs[name] = prepare(name, STUDIES[study])
+            print(name, inputs[name])
+        if study == "bfone":
+            matched(inputs)
+            print("fixtures", digest(json.dumps(inputs, sort_keys=True).encode()))
         return
     if args.out:
         if args.cpu is None:

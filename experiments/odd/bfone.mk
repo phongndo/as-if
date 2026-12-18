@@ -160,3 +160,25 @@ bfloat-load: | build
 	test -z "$$(llvm-nm --undefined-only --just-symbol-name build/bfloat-load-combined.o)"
 	$(ODD_CC) tests/llvm/bfloat-load.c build/bfloat-load{,-combined,-zen}.o -o build/bfloat-load
 	./build/bfloat-load
+
+# The two links use identical objects in reverse order. Include the
+# original odd experiment's C input generator and indirect-call timer.
+BFONE_BENCH := build/bfone-samples.o build/bfone-clock.o $(BFONE_ROWS) \
+	build/odd-opt.o build/odd-controls.o $(BFONE_CONTROLS)
+build/bfone-samples.o build/bfone-clock.o: build/bfone-%.o: tests/llvm/odd_oracle.h \
+	benchmarks/clock.h $(BFONE_DEPS) | build
+	$(ODD_CC) -c benchmarks/$(if $(filter samples,$*),bfone,odd).c -o $@
+build/bfone-samples.o: benchmarks/bfone.c
+build/bfone-clock.o: benchmarks/odd.c
+
+build/bench-bfone-main.so: $(BFONE_BENCH)
+	$(ODD_CC) -shared -Wl,-z,now,-z,defs $(BFONE_BENCH) -o $@
+
+build/bench-bfone-alt.so: $(BFONE_BENCH)
+	$(ODD_CC) -shared -Wl,-z,now,-z,defs $$(printf '%s\n' $(BFONE_BENCH) | tac) -o $@
+
+.PHONY: bench-bfone
+bench-bfone: bfone-native bfone-ubsan bfone-shapes bfone-isa bfone-row-proof bfloat-load \
+		build/bench-bfone-main.so build/bench-bfone-alt.so
+	python3 -B benchmarks/bfone.py --check
+	python3 -B benchmarks/passes.py --study bfone --check
