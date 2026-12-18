@@ -73,6 +73,26 @@ static Tensor run(const char *name, const Request &r) {
 #endif
 }
 
+#ifndef ORIGINAL
+// Untimed fallback control. Only modify this thread's MXCSR during the
+// two calls. Keep exception masking enabled and restore the saved word.
+extern "C" bool nms_control(const char *name, const Request *request, unsigned mode) {
+    environment();
+    if (mode >= 16) std::abort();
+    unsigned saved = _mm_getcsr();
+    unsigned test = 0x1f80 | ((mode&3)<<13) | ((mode&4)<<4) | ((mode&8)<<12);
+    _mm_setcsr(test);
+    auto ref = run("torchvision::nms", *request);
+    _mm_setcsr(test);
+    auto got = run(name, *request);
+    unsigned after = _mm_getcsr();
+    _mm_setcsr(saved);
+    return (after & 0xffc0) == test && ref.numel() == got.numel() &&
+        (!ref.numel() || !std::memcmp(ref.const_data_ptr<int64_t>(),
+                                      got.const_data_ptr<int64_t>(), 8*ref.numel()));
+}
+#endif
+
 extern "C" uint64_t nms_measure(const char *name, const Request *const *requests, size_t count,
                                int64_t *out, size_t capacity, size_t reps) {
     environment();

@@ -13,6 +13,19 @@ DIRECTORY = Path("build/detector")
 CAPTURE = "4fe672aa45b6380d85cc15fec03ce61907bcfffac3ecc767576baa1c25e6d3c8"
 ORIGINAL = Path("build/nms-original.so")
 IMAGES = {11: "astronaut", 29: "chelsea", 47: "coffee"}
+STOCK = "torchvision::nms"
+VARIANTS = ("scalar_stock", "scalar_floor", "scalar_twice", "scalar_fma",
+            "forward_stock", "forward_floor", "forward_twice", "forward_fma",
+            "reverse_stock", "reverse_floor", "reverse_twice", "reverse_fma")
+LAYOUTS = ("main", "alt")
+
+
+def operator(layout, variant):
+    if variant == "stock":
+        return STOCK
+    if layout not in (*LAYOUTS, "trace") or variant not in VARIANTS:
+        raise ValueError("unknown NMS variant")
+    return f"asif_nms_{layout}::{variant}"
 
 
 @dataclass(frozen=True)
@@ -72,6 +85,9 @@ def load(path):
     lib.nms_measure.argtypes = (ct.c_char_p, ct.POINTER(ct.c_void_p), ct.c_size_t,
                                 ct.c_void_p, ct.c_size_t, ct.c_size_t)
     lib.nms_measure.restype = ct.c_uint64
+    if path != ORIGINAL:
+        lib.nms_control.argtypes = (ct.c_char_p, ct.c_void_p, ct.c_uint)
+        lib.nms_control.restype = ct.c_bool
     return lib
 
 
@@ -80,6 +96,7 @@ class Batch:
         self.lib = lib
         self.args = (ct.c_void_p * len(requests))()
         self.capacity = sum(len(r)+1 for r in requests)
+        self.lengths = [len(r) for r in requests]
         self.dst = Buffer(self.capacity*8)
         for i, r in enumerate(requests):
             self.args[i] = lib.nms_new(len(r), r.width, r.boxes, r.scores, r.threshold, r.strided)
@@ -100,9 +117,12 @@ class Batch:
         self.measure(name, 1)
         count = 0
         words = self.dst.view.cast("q")
-        for _ in self.args:
-            if not 0 <= words[count] < self.capacity-count:
+        for length in self.lengths:
+            if not 0 <= words[count] <= length:
                 raise ValueError("bad keep count")
+            ids = words[count+1:count+1+words[count]]
+            if len(set(ids)) != len(ids) or any(i < 0 or i >= length for i in ids):
+                raise ValueError("invalid kept index")
             count += words[count]+1
         if any(x != -1 for x in words[count:]):
             raise ValueError("bad output suffix")

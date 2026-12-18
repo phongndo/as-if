@@ -1,7 +1,8 @@
-"""Capture all CPU torchvision NMS requests from a pinned Faster R-CNN."""
+"""Capture and replay all CPU torchvision NMS requests in a pinned Faster R-CNN."""
 
 import argparse
 from contextlib import contextmanager
+import ctypes as ct
 import hashlib
 import io
 import json
@@ -11,9 +12,11 @@ import sys
 import zipfile
 
 sys.path[:0] = [".local/torch-2.16.0+cpu", ".local/torchvision-0.29.2+cpu"]
+sys.path.append(str(Path(__file__).resolve().parent))
 import torch
 import torchvision
 from PIL import Image
+from nms import LAYOUTS, captures
 
 
 ROOT = Path(".local/refs")
@@ -54,12 +57,16 @@ def image(name):
 
 
 def raw(t):
-    return t.detach().contiguous().numpy().tobytes()
+    return t.detach().resolve_neg().contiguous().numpy().tobytes()
 
 
 def outputs(result):
     record, = result
-    if set(record) != {"boxes", "labels", "scores"}:
+    if (set(record) != {"boxes", "labels", "scores"} or
+            record["scores"].dtype != torch.float32 or record["scores"].ndim != 1 or
+            record["boxes"].dtype != torch.float32 or record["labels"].dtype != torch.int64 or
+            record["labels"].shape != record["scores"].shape or
+            record["boxes"].shape != (record["scores"].numel(), 4)):
         raise ValueError("unexpected detection outputs")
     return b"".join(raw(record[k]) for k in ("boxes", "labels", "scores"))
 
@@ -75,14 +82,13 @@ def intercept(fn):
         boxes.nms = original
 
 
-def capture(net, name):
-    x = image(name)
-    expected = outputs(net([x]))
+def observed_calls(net, x, op, trace=None):
     requests, indices, calls = bytearray(), bytearray(), []
-    stock = torchvision.ops.boxes.nms
 
     def record(boxes, scores, threshold):
-        keep = stock(boxes, scores, threshold)
+        keep = op(boxes, scores, threshold)
+        if trace and trace() != {0.5: 4, 0.7: 5}[threshold]:
+            raise ValueError("unexpected NMS fast path")
         if (boxes.dtype != torch.float32 or scores.dtype != torch.float32 or
                 keep.dtype != torch.int64 or boxes.shape != (scores.numel(), 4) or
                 boxes.device.type != "cpu" or scores.device.type != "cpu" or
@@ -99,6 +105,13 @@ def capture(net, name):
 
     with intercept(record):
         observed = outputs(net([x]))
+    return observed, requests, indices, calls
+
+
+def capture(net, name):
+    x = image(name)
+    expected = outputs(net([x]))
+    observed, requests, indices, calls = observed_calls(net, x, torchvision.ops.boxes.nms)
     if observed != expected or {c[1] for c in calls} != {0.5, 0.7}:
         raise ValueError(f"capture diverged: {name}, {calls}")
     (OUTPUT / f"{name}.requests").write_bytes(requests)
@@ -111,12 +124,75 @@ def capture(net, name):
     return info
 
 
+def operators():
+    # The wheel already registers torchvision::nms. Load only the
+    # candidates; rejected calls fall through to the wheel's native CPU op.
+    for layout in (*LAYOUTS, "trace"):
+        torch.ops.load_library(str(Path(f"build/nms-{layout}.so").resolve()))
+    return ct.CDLL(str(Path("build/nms-trace.so").resolve())).nms_path
+
+
+def tensor_controls():
+    stock = torch.ops.torchvision.nms
+    b = torch.tensor([[0, 0, 3, 1], [1, 0, 4, 1], [2, 0, 5, 1]], dtype=torch.float32)
+    s = torch.tensor([2., 1., 1.])
+    views = [
+        (b, s), (b.T.contiguous().T, s), (b[:1].expand_as(b), s[:1].expand_as(s)),
+        (torch.cat([b[:1], b])[1:], torch.cat([s[:1], s])[1:]),
+        (torch._neg_view(b), torch._neg_view(s)), (b.double(), s.double()),
+    ]
+    variants = [torch.ops.asif_nms_main.forward_fma, torch.ops.asif_nms_main.reverse_fma]
+    for boxes, scores in views:
+        before = raw(boxes), raw(scores)
+        for threshold in (0.3, 0.5, 0.7, -0.5, float("nan")):
+            expected = stock(boxes, scores, threshold)
+            for op in variants:
+                got = op(boxes, scores, threshold)
+                if (got.dtype != torch.int64 or got.shape != expected.shape or
+                        raw(got) != raw(expected) or before != (raw(boxes), raw(scores))):
+                    raise ValueError("tensor view mismatch")
+    for boxes, scores in [(b[:, :3], s), (b[0], s), (b, s[:2]), (b, s[:, None]), (b, s.double())]:
+        for op in [stock, *variants]:
+            try:
+                op(boxes, scores, 0.7)
+            except RuntimeError:
+                continue
+            raise ValueError("invalid tensors accepted")
+    print(f"detector: {len(views)} tensor views x five thresholds, five invalid controls", flush=True)
+
+
+def check(net):
+    path = operators()
+    tensor_controls()
+    for name, info in captures().items():
+        x = image(name)
+        expected = outputs(net([x]))
+        if (digest(expected) != info["outputs"] or digest(raw(x)) != info["rgb"] or
+                expected != (OUTPUT / f"{name}.outputs").read_bytes()):
+            raise ValueError(f"reference detector drift: {name}")
+        for label in ("trace", *LAYOUTS):
+            for variant in ("forward_fma", "reverse_fma"):
+                op = getattr(getattr(torch.ops, f"asif_nms_{label}"), variant)
+                out, requests, indices, calls = observed_calls(
+                    net, x, op, path if label == "trace" else None)
+                if (out != expected or calls != info["calls"] or
+                        digest(requests) != info["requests"] or digest(indices) != info["indices"]):
+                    raise ValueError(f"detector mismatch: {name} {label} {variant}")
+                print(f"detector: {name} {label} {variant} all {len(calls)} calls, "
+                      f"{info['detections']} final detections, {digest(out)}", flush=True)
+
+
 @torch.inference_mode()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--capture", action="store_true", required=True)
-    parser.parse_args()
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--capture", action="store_true")
+    group.add_argument("--check", action="store_true")
+    args = parser.parse_args()
     net = model()
+    if args.check:
+        check(net)
+        return
     OUTPUT.mkdir(parents=True, exist_ok=True)
     info = {name: capture(net, name) for name in SAMPLES}
     (OUTPUT / "inputs.json").write_text(json.dumps(info, indent=2) + "\n")

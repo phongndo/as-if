@@ -118,6 +118,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make promote-isa promote-all` | [Runtime double thresholds](docs/divide.md#a-wider-runtime-threshold) for binary32 quotients, including every normal cutoff interval |
 | `make iou-isa iou-all` | [Rounded intersection over union](docs/nms.md#one-guard-for-all-pairs) and both half-threshold boundary probes for every nonnegative finite binary32 intersection |
 | `make detector-fetch` then `make detector-capture nms-original` | Optional [Faster R-CNN inputs and original torchvision CPU NMS](docs/nms.md) |
+| `make nms-check detector-check` | [AVX-512 NMS](docs/nms.md#cpu-operator-experiments), guard pages, dispatcher controls and bytewise Faster R-CNN inference checks |
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |

@@ -40,3 +40,43 @@ detector-capture: build/nms-original.so
 .PHONY: nms-original
 nms-original: build/nms-original.so
 	$(NMS_ENV) python3 -B benchmarks/nms.py --original
+
+NMS_HEADERS := experiments/nms/scan.h experiments/nms/iou.h experiments/divide/plan.h \
+	experiments/divide/promote.h benchmarks/nms.mk
+NMS_BUILDS := build/nms-main.so build/nms-alt.so build/nms-trace.so
+
+build/nms-scalar.inc: experiments/nms/scalar.py $(NMS_VISION)/cpu/nms_kernel.cpp | build
+	python3 -B $<
+
+build/nms-scan.o: experiments/nms/scan.cpp $(NMS_HEADERS) | build
+	$(NMS_CXX) -fvisibility=hidden -c $< -o $@
+	llvm-objdump -dr --demangle $@ > $@.dis
+
+build/nms-operator-%.o: experiments/nms/operator.cpp build/nms-scalar.inc $(NMS_HEADERS) $(NMS_DEPS)
+	$(NMS_CXX) -fvisibility=hidden -Ibuild -DNMS_NAMESPACE=asif_nms_$* \
+		$(if $(filter trace,$*),-DNMS_TRACE) -c $< -o $@
+
+build/nms-driver.o: benchmarks/nms.cpp $(NMS_DEPS) benchmarks/clock.h | build
+	$(NMS_CXX) -c $< -o $@
+
+.SECONDARY: build/nms-operator-main.o build/nms-operator-alt.o build/nms-operator-trace.o
+$(NMS_BUILDS): build/nms-%.so: build/nms-operator-%.o build/nms-scan.o build/nms-driver.o
+	$(NMS_CXX) -shared $(if $(filter alt,$*),build/nms-driver.o build/nms-scan.o $<,$^) $(NMS_LIBS) -o $@
+
+.PHONY: nms-build
+nms-build: build/nms-original.so $(NMS_BUILDS)
+
+build/nms-guards: tests/kernels/nms.cpp build/nms-scan.o $(NMS_HEADERS)
+	$(NMS_CXX) $< build/nms-scan.o -o $@
+
+.PHONY: nms-guards
+nms-guards: build/nms-guards
+	./$<
+
+.PHONY: nms-check
+nms-check: nms-original nms-build nms-guards
+	$(NMS_ENV) python3 -B benchmarks/nms_check.py
+
+.PHONY: detector-check
+detector-check: nms-build
+	$(DETECTOR) --check

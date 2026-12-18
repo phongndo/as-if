@@ -151,6 +151,7 @@ includes that step. Run the steps in order.
 make detector-fetch
 make detector-capture
 make nms-original
+make -j2 nms-check detector-check
 ```
 
 [`tools/reference.py`](../tools/reference.py) records full archive
@@ -214,3 +215,70 @@ machine the [native replay](../benchmarks/nms.py) matched the wheel's
 2,745 indices in order for 14,354 boxes, both contiguous and at stride
 two with intervening bytes filled with `0xa5`. This is a small
 detector workload, with no claim about COCO accuracy or other data.
+
+## CPU operator experiments
+
+[Separate dispatcher registrations](../experiments/nms/operator.cpp)
+combine three schedules and four arithmetic policies. The scalar controls
+are [generated](../experiments/nms/scalar.py) from the checked upstream
+source with its license. They keep the tensor slices, allocations, stable
+sort and both suppressed-ID tests. The [two AVX-512 scans](../experiments/nms/scan.cpp)
+pack coordinates and rounded areas into groups of 16 in score order.
+The forward loop visits live bits from least to most significant and
+updates the masks for later groups. The reverse loop packs survivors
+over consumed boxes. Its last mask excludes all lanes past the current
+survivor count. In both directions the second operand of `MINPS` and
+`MAXPS` is the one that `std::min` and `std::max` retain on ties and
+unordered comparisons.
+
+| Suffix | Comparison for the half interval | Other supported thresholds |
+|---|---|---|
+| `stock` | Promote the rounded float quotient | Same |
+| `floor` | Compare the same quotient with the floored float threshold | Same |
+| `twice` | `I+I > S-I` in float | Guarded residual |
+| `fma` | `fma(3,I,-S) > 0` | Guarded residual |
+
+The two division-free policies have identical setup and guards. On
+rejection, the whole call goes to `torchvision::nms`, including a fresh
+sort if the area check failed after sorting. A trace build reports
+the final path. The CPU experiment requires a native AVX-512 target,
+ordinary float strided tensors, `1 ≤ n ≤ INT32_MAX`, masked exceptions,
+nearest rounding and gradual underflow. The CPU wrapper defers unsupported
+inputs and controls to the original operator. It assumes sufficient
+memory (320 bytes per group for panels, plus order, output, and masks),
+valid tensor storage and indices from the library sort. It has no runtime
+ISA dispatch. The comparison covers inference outputs, excluding allocator
+behavior, unsupported dispatch keys, exception diagnostics and sticky flags.
+
+`make nms-check` passed on z. The [raw buffer tests](../tests/kernels/nms.cpp)
+checked 82,408 scan calls and 6,018,142 returned indices with read-only
+inputs, guard pages at either end, output canaries, shuffled permutations,
+lengths 1–257 and selected larger lengths through 4,097. Invalid sizes
+and schedules were also rejected. The same tests passed with
+`-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`. The
+[dispatcher tests](../benchmarks/nms_check.py) matched all 12 variants
+against the unmodified source on 631 controls and 18 captured calls,
+both contiguous and stride two, in two link layouts and a trace build.
+They include the three boundary witnesses above, ties, exceptional
+scores and coordinates, inverted boxes, setup boundaries, and a separate
+probe for all 15 non-default masked rounding/FTZ/DAZ combinations.
+Trace counts were 4,314 fallbacks, 3,876 promoted, 3,414 floored,
+546 doubled, 546 fused half and 2,880 residual.
+
+`make detector-check` runs the official Python model and replaces only
+the NMS callback with `forward_fma` or `reverse_fma`. For each layout
+and the trace build, all three images matched the reference RGB, request
+and ordered index hashes and every final box, label and score byte.
+Trace checks found five residual calls and one half call per image.
+Six tensor views at five thresholds and five invalid input controls
+also matched the reference outcomes.
+
+With the flags above, `.text` is 16,714 bytes for `nms-kernel.o`,
+48,362 for `nms-operator-main.o` (all 12 registrations and the scalar
+controls), and 11,461 for `nms-scan.o` (both directions, five rules).
+The latter has SHA-256 `d2c0cfcecf65750ea13deef2dabdb698a7fbb5265811d37d6b12270a90b22992`.
+In its disassembly, only the first two rules use `vdivps`, and only
+the promoted rule uses `vcvtps2pd`. The fused half loops use `vfmsub231ps`;
+the residual loops use `vpsubd` and `vfmadd213ps` with a negative coefficient.
+These are inspections and native tests. No machine-code equivalence
+claim is made for the dispatcher or the scan.
