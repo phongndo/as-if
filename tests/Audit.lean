@@ -31,6 +31,12 @@ run_cmd do
 #print axioms AsIf.Grid.optimal
 #print axioms AsIf.Grid.round_optimal
 #print axioms AsIf.Grid.round_mono
+#print axioms AsIf.Format.Binary.bits
+#print axioms AsIf.Format.Binary.parity
+#print axioms AsIf.Format.Binary.virtual
+#print axioms AsIf.Format.Binary.overflow
+#print axioms AsIf.Format.Binary.to_zero
+#print axioms AsIf.Format.Binary.nearest
 #print axioms AsIf.Grid.up_correct
 #print axioms AsIf.Fused.inspect_write
 #print axioms AsIf.Grid.root_optimal
@@ -80,6 +86,7 @@ run_cmd do
 #print axioms AsIf.Division.Residual.mixed_correct
 #print axioms AsIf.Sum.round_add
 #print axioms AsIf.Sum.correct
+#print axioms AsIf.Sum.fits
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.X86.BF16Lanes.store_lift

@@ -1,4 +1,5 @@
 import AsIf.Optimizations.Add
+import AsIf.Float.Binary
 
 /-!
 Compare a rounded quotient with a threshold using the original precision,
@@ -259,11 +260,7 @@ theorem selects_correct (hs : f.sign = 2^w) (h : Plan f c k m r d t) {n₀ n₁ 
   · simpa only [selects, lane, applyPlan, small, ↓reduceIte] using correct hs h h₀ h₁ h₃ x y
   · simpa only [selects, lane, applyPlan, small, ↓reduceIte] using correct hs h h₀ h₂ h₃ x y
 
-structure Layout (f : Format) (p bias : Nat) : Prop where
-  digits : f.n = 2^p
-  unit : f.q+1 = bias+p
-  last : f.inf = f.n * (2*bias+1)
-  room : p+1 < bias
+abbrev Layout := Format.Binary
 
 variable {p bias : Nat}
 
@@ -319,10 +316,10 @@ theorem make (l : Layout f p bias) (hc : f.n ≤ c) (hf : c < f.inf)
   · rw [shift, Nat.mul_div_cancel_left _ f.nt, Nat.add_sub_cancel]; exact lo
   · exact limit l hi c
 
-theorem single : Layout .binary32 23 127 := by constructor <;> decide
-theorem double : Layout .binary64 52 1023 := by constructor <;> decide
-theorem half : Layout .binary16 10 15 := by constructor <;> decide
-theorem bfloat : Layout .bfloat16 7 127 := by constructor <;> decide
+theorem single : Layout .binary32 23 127 := Format.Binary.single
+theorem double : Layout .binary64 52 1023 := Format.Binary.double
+theorem half : Layout .binary16 10 15 := Format.Binary.half
+theorem bfloat : Layout .bfloat16 7 127 := Format.Binary.bfloat
 
 /-- A binary64 boundary for which there is no hardware widening to
 binary128. Either split point is valid. -/

@@ -96,4 +96,16 @@ theorem correct (h : Extension f g) {n₀ n₁ n₂ : Nat}
     | split <;> first | exact bad | exact inf _
     | exact finite_pair h nan n₂ (input hx).1 (input hy).1 (input hx).2 (input hy).2 _
 
+/-- The equality above holds even for an arbitrary final marker for
+invalid results. With a marker that fits in the narrow format the
+observed result is a word of that format. -/
+theorem fits (h : Extension f g) {n₀ n₁ n₂ nan : Nat}
+    (h₀ : g.inf < n₀ % g.sign) (h₁ : g.inf < n₁ % g.sign)
+    (h₂ : g.inf < n₂ % g.sign) (hn : nan < 2*f.sign) (x y : Nat) :
+    Odd.shrink h.toExtension nan
+      (add g n₂ (Odd.widen h.toExtension n₀ x) (Odd.widen h.toExtension n₁ y)) <
+      2*f.sign := by
+  rw [correct h h₀ h₁ h₂, add]
+  exact write_bound hn _ _
+
 end AsIf.Sum
