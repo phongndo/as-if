@@ -32,7 +32,7 @@ chain-proof: $(PLUGIN) proof
 .PHONY: chain-native
 chain-native: chain-proof
 	python3 -B tests/llvm/chain_native.py
-	$(ROW_CC) -Ibuild tests/llvm/chain_native.c build/chain-{call,stock,cuts,soft}.o -o build/test-chains
+	$(ROW_CC) -fno-math-errno -Ibuild tests/llvm/chain_native.c build/chain-{call,stock,cuts,soft}.o -o build/test-chains
 	./build/test-chains
 
 check: root-ir root-proof chain-ir chain-proof

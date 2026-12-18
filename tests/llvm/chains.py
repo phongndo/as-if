@@ -37,6 +37,14 @@ def cases(f):
     yield [("add", sign), root, ("fma", inf - 1, inf - 1)], inf
     yield [("mul", 1), root], quiet
     yield [("sub", sign + one), ("div", small)], inf + 1
+    # Exact product is a midpoint, the addend is small but normal.
+    # Widening the FMA to binary32 loses it in both cases; widening to
+    # binary64 still loses it for BF16 with a 2^-80 addend.
+    if f.suffix == "bf16":
+        yield [("fma", 0x3f83, 0x3080)], 0x3fc4
+        yield [("fma", 0x3f83, 0x1780)], 0x3fc4
+    if f.suffix == "f16":
+        yield [("fma", 0x3c03, 0x0400)], 0x6e04
 
 
 def key(f, b):
@@ -202,11 +210,15 @@ def main():
         "(.fcmp 2 0x3d03126e) = false := by decide +kernel",
         "example : verify Format.binary64 ops_f64_3 0 2 proof_f64_3 "
         "(.fcmp 2 0x3fd5555555555556) = false := by decide +kernel",
+        "example : verify Format.bfloat16 ops_bf16_19 0x3fc4 2 proof_bf16_19 "
+        "(.fcmp 2 0x3fc0) = false := by decide +kernel",
+        "example : verify Format.binary16 ops_f16_18 0x6e04 2 proof_f16_18 "
+        "(.fcmp 2 0x6e00) = false := by decide +kernel",
     ])
     file = Path("build/CheckChains.lean")
     file.write_text("\n".join(proofs) + "\n")
     subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
-    print(f"opt: {len(specs)} signed chains checked by the kernel; 4 negative controls")
+    print(f"opt: {len(specs)} signed chains checked by the kernel; 6 negative controls")
 
 
 if __name__ == "__main__":

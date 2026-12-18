@@ -104,19 +104,21 @@ successor. The split product rounds to 1. The fused operation returns
 the positive difference. Contracting these instructions would change
 the answer.
 
-The [translation test](../tests/llvm/chains.py) runs 18 cases in each
-format for every predicate, alternating the operand order. It reads the
+The [translation test](../tests/llvm/chains.py) runs 18 common cases in
+each format, one additional half case and two additional BF16 cases
+for every predicate, alternating the operand order. It reads the
 resulting scalar IR into `Chain.Code` and supplies independent integer
 midpoint witnesses for the source operations. The kernel accepted all
-1,152 instances. Four negative controls require rejection of a perturbed
+1,200 instances. Six negative controls require rejection of a perturbed
 path, a zero guard that drops valid negative inputs, a wrong RMS bound,
-and the split bound used for FMA. The generated files in `build/` retain
+the split bound used for FMA and two bounds from double rounding.
+The generated files in `build/` retain
 the inputs, output and kernel checks. SHA-256 on LLVM 23.1.5 / Lean 4.37.0:
 
 ```
-962ecacb4668eece843774abbd2f6c11672ef0dde5d6c65019b1488281981b20  chains.ll
-21d045ab93f2387e0df2beb4e8f91e38b7e1a3db4e92283f1f8e23652352ebb0  chains.after.ll
-ace074914be9c9b4e638938410bbfb1aa9f0374432e5485ec019a25fd3f918f5  CheckChains.lean
+9cae503dbbaa032a1fa49b622ac23e9f4905b51e6aedef9830b5f00f3918014f  chains.ll
+ac4dfa50f3a9c69d43d6c8dd0bc8bc590c28072be5e3be08c2bb71d078d6f7eb  chains.after.ll
+a68f737b3df592a4fef17cea8344964a616ef7767abdb48f9d6f3e6726336b42  CheckChains.lean
 ```
 
 These instances rely on the correspondence between the generated
@@ -124,3 +126,58 @@ source and its Lean operations, LLVM's reading of literals, and the
 restricted Python parser. Neither LLVM poison semantics nor full vector
 and machine execution are in this proof. [IR tests](../tests/llvm/chains.ll)
 exercise vector splats, shared inputs, freeze and refusal cases.
+
+## What the machine did
+
+`make chain-native` compiles the same scalar functions on Linux x86-64
+with `llc -O3 -mcpu=native -relocation-model=pic`. A [separate caller](../tests/llvm/chain_native.py)
+uses the raw word ABI to pack the 16 predicate answers into one mask.
+The [driver](../tests/llvm/chain_native.c) predicts the mask from the
+three input edges in the checked witnesses. It tries every half and BF16
+input word. For each binary32 and binary64 expression it uses 262,144
+generated words and 103 probes around edges, infinities and signed zeros.
+MXCSR has nearest rounding, gradual underflow and masked exceptions.
+
+On the Ryzen 9 9950X, all 11,996,796 input/expression pairs agreed for
+`as-if-cuts`. Stock compilation agreed for half, binary32 and binary64.
+For BF16, there were **7,170** disagreements, including **two** that
+remained with `-mattr=-avx512bf16`. These counts refer to masks, so a
+change to several predicates at the same input counts once.
+
+* For `sqrt(x/320) ≤ 0` at `x=0x00a1`, division gives a little more
+  than half of the least BF16 subnormal. The exact BF16 quotient is 1
+  in subnormal units and the comparison is false. The native source
+  path converts the binary32 division result with `vcvtneps2bf16`,
+  gets zero and returns true.
+* All operands here are **normal** BF16 values:
+  `fma(0x3fc0, 0x3f83, 0x1780) > 0x3fc4`. In real numbers the product
+  is `1.5 · (1 + 3/128) = 196.5/128`, exactly halfway between
+  `0x3fc4` and `0x3fc5`. Adding `2⁻⁸⁰` puts it strictly above the
+  midpoint. A binary32 FMA rounds back to the midpoint; either BF16
+  conversion then rounds down to even. Even an intermediate binary64
+  FMA would lose the addend. The second case uses `0x3080` (`2⁻³⁰`),
+  which also disappears in binary32.
+
+Disassembly shows `vfmadd213ss` followed by `vcvtneps2bf16` or a call
+to `__truncsfbf2`. The driver independently evaluates a promotion model
+in binary32 with and without [conversion flushing](bf16.md). Both
+variants agree with the respective compiled source on the entire BF16
+suite. The model must account for elimination of `x + (-0)` before
+promotion: treating that identity as another flushing conversion made
+the first attempt at the model fail on `0x8001` in case 15.
+
+LLVM 23.1.5 [specifies the fused operation](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L17168-L17198)
+with an approximation exception for `afn`, absent here. The
+[scalar promotion code](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/lib/CodeGen/SelectionDAG/LegalizeFloatTypes.cpp#L2878-L2905)
+has a special binary64 path for half. Related issues include
+[RISC-V half vector FMA](https://github.com/llvm/llvm-project/issues/236967)
+and [double rounding on integer to BF16 conversion](https://github.com/llvm/llvm-project/issues/234750).
+The observations concern this pinned toolchain and these specific forms.
+They show why timing a faster comparison against the compiled source
+requires checking whether the two actually agree on the workload.
+
+```
+d745511ff2efd6ccfa983025bb4215d6a88e8faae79f05c2859c2a786f58a344  chain-stock.o
+a0ca3129eb7a47e6bd8d88fef7bd24715ba45159b3c99792bf2c536c6e0fea52  chain-cuts.o
+8b10d5fa3409ca28c60fa3070d2230ff26b23412ce5f64f2ba28a5d6ea204d7f  chain-soft.o
+```

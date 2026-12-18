@@ -49,7 +49,15 @@ def main():
             if not key(f, y):
                 a = b = c = 2*f.inf + 1
             constants = [f"{x:#x}ull" for x in (f.sign, f.inf, a, b, c)]
-            args = ", ".join([f'"{name}"', *symbols, *constants])
+            program = "NULL"
+            if f.suffix == "bf16":
+                program = f"steps_{name}"
+                decls.append(f"static const struct step {program}[] = {{")
+                for op, *args in ops:
+                    x, y0 = (args + [0, 0])[:2]
+                    decls.append(f"    {{ OP_{op}, {x:#x}, {y0:#x} }},")
+                decls.append("    { OP_end, 0, 0 }\n};")
+            args = ", ".join([f'"{name}"', *symbols, *constants, program, f"{y:#x}ull"])
             rows.append(f"    {{ {args} }},")
     Path("build/chain-call.ll").write_text("\n".join(ir) + "\n")
     header = decls + ["static const struct test tests[] = {"] + rows + ["};"]

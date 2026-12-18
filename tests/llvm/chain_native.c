@@ -5,12 +5,19 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "../kernels/vectors.h"
 
 typedef uint32_t filter(uint64_t);
+struct step {
+    enum { OP_add, OP_sub, OP_mul, OP_div, OP_root, OP_fma, OP_end } op;
+    uint16_t a, b;
+};
 struct test {
     const char *name;
     filter *stock, *cuts, *soft;
     uint64_t sign, inf, invalid, strict, inclusive;
+    const struct step *ops;
+    uint64_t y;
 };
 #include "chain-table.h"
 
@@ -32,6 +39,35 @@ struct counts {
     uint64_t inputs, stock, soft, first;
 };
 
+static float widen(uint16_t x) {
+    return __builtin_bit_cast(float, (uint32_t)x << 16);
+}
+
+/* A hypothesis for the observed backend behavior: evaluate in binary32,
+ * then narrow, optionally treating binary32 subnormals as signed zero. */
+static uint32_t promoted(const struct test *t, uint16_t x, int flush) {
+    float v = widen(x);
+    for (const struct step *s = t->ops; s->op != OP_end; ++s) {
+        /* SelectionDAG eliminates x + (-0) before promotion. */
+        if (s->op == OP_add && s->a == 0x8000) continue;
+        float a = widen(s->a);
+        switch (s->op) {
+        case OP_add: v += a; break;
+        case OP_sub: v -= a; break;
+        case OP_mul: v *= a; break;
+        case OP_div: v /= a; break;
+        case OP_root: v = __builtin_sqrtf(v); break;
+        case OP_fma: v = __builtin_fmaf(v, a, widen(s->b)); break;
+        default: abort();
+        }
+        uint32_t r = __builtin_bit_cast(uint32_t, v);
+        if (flush && !(r & 0x7f800000)) r &= 0x80000000;
+        v = widen(expected_bf16(r));
+    }
+    float y = widen((uint16_t)t->y);
+    return v == y ? 0xaaaa : v < y ? 0xf0f0 : v > y ? 0xcccc : 0xff00;
+}
+
 static void check(const struct test *t, struct counts *c, uint64_t x) {
     uint32_t expected = reference(t, x);
     uint32_t got = t->cuts(x);
@@ -43,7 +79,14 @@ static void check(const struct test *t, struct counts *c, uint64_t x) {
         if (!c->stock) c->first = x;
         ++c->stock;
     }
-    if (t->soft && t->soft(x) != expected) ++c->soft;
+    if (t->soft) {
+        uint32_t soft = t->soft(x);
+        uint32_t hw = promoted(t, (uint16_t)x, 1);
+        uint32_t sw = promoted(t, (uint16_t)x, 0);
+        if (got != hw) failure(t, "native lowering model", x, got, hw);
+        if (soft != sw) failure(t, "software lowering model", x, soft, sw);
+        if (soft != expected) ++c->soft;
+    }
 }
 
 int main(void) {
