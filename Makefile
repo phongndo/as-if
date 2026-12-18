@@ -70,6 +70,7 @@ include kernels/targets.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
 include experiments/odd/targets.mk
+include experiments/divide/targets.mk
 include benchmarks/llama.mk
 include benchmarks/ffmpeg.mk
 include benchmarks/nms.mk

@@ -33,3 +33,25 @@ Compute per-copy and per-site time from the pass median without subtracting
 the control. Reject the full run for missing timer rows, failed commands,
 activity or affinity failure. Repeated functions can benefit from caches;
 the inputs are deliberately rich in opportunities for each pass.
+
+## Quotient follow-up
+
+Repeat the same protocol with the newly built plugin, independently
+of the original five workloads. Use `make check replay divide-native
+difference-native` and `python3 -B benchmarks/passes.py --study quotient
+--check` first. Then `python3 -B benchmarks/passes.py --study quotient
+--cpu 11 --out DIR`. Each fixture has one site per function. Every
+subtraction, division and extension in the two difference fixtures must
+disappear. The shared trial harness additionally monitors runnable wait
+time for the driver thread. This does not measure wait time inside `opt`.
+
+| Fixture stem (before `-fixture.ll`) | Pass | Copies | Sites per copy |
+|---|---|---:|---:|
+| `divide` | `as-if-divide` | 4 | 1,056 |
+| `residual` | `as-if-divide-fma` | 5 | 768 |
+| `mixed` | `as-if-divide-bits` | 5 | 768 |
+| `promote` | `as-if-divide` | 9 | 432 |
+| `promote_fma` | `as-if-divide-fma` | 11 | 360 |
+| `promote_bits` | `as-if-divide-bits` | 11 | 360 |
+| `difference` | `as-if-divide-difference` | 40 | 96 |
+| `difference_ext` | `as-if-divide-difference` | 20 | 192 |

@@ -25,6 +25,19 @@ CASES = {
     "odd-stock": ("as-if-odd", 512, 2, 6, FMA),
     "divide-fixture": ("as-if-divide", 4, 1056, 1056, r" = fdiv "),
 }
+QUOTIENT = {
+    **{f"{stem}-fixture": (f"as-if-divide{suffix}", copies, sites, sites, r" = fdiv ")
+       for stem, suffix, copies, sites in (
+           ("divide", "", 4, 1056),
+           ("residual", "-fma", 5, 768), ("mixed", "-bits", 5, 768),
+           ("promote", "", 9, 432), ("promote_fma", "-fma", 11, 360),
+           ("promote_bits", "-bits", 11, 360),
+       )},
+    **{f"{stem}-fixture": ("as-if-divide-difference", copies, sites, sites,
+                          r" = (?:fsub|fdiv|fpext) ")
+       for stem, copies, sites in (("difference", 40, 96), ("difference_ext", 20, 192))},
+}
+STUDIES = {"original": CASES, "quotient": QUOTIENT}
 FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.M | re.S)
 
 
@@ -48,11 +61,14 @@ def run_opt(path, strategy, *flags):
                           capture_output=True, text=True, check=True)
 
 
-def prepare(stem):
-    pipeline, copies, functions, sites, pattern = CASES[stem]
+def prepare(stem, cases=CASES):
+    pipeline, copies, functions, sites, pattern = cases[stem]
     source = Path(f"build/{stem}.ll")
     raw = source.read_text()
     marker = r" = fcmp " if pipeline == "as-if-cuts" else pattern
+    if pipeline == "as-if-divide-difference":
+        marker = r" = fdiv "
+        require(raw.count(" = fsub ") == sites, f"{stem} missing difference")
     require(len(re.findall(marker, raw)) == sites, f"{stem} input count")
     bitcode = Path(f"build/cost-{stem}.bc")
     subprocess.run(["opt", "-passes=verify", "-o", bitcode, "-"], text=True, check=True,
@@ -81,10 +97,10 @@ def timed(info, control):
     return lines[0]
 
 
-def orders():
+def orders(cases=CASES):
     rng = random.Random(257)
     for _ in range(30):
-        items = list(CASES)
+        items = list(cases)
         rng.shuffle(items)
         for name in items:
             arms = ["pass", "noop"]
@@ -93,19 +109,21 @@ def orders():
                 yield name, arm
 
 
-def measure(out, cpu):
+def measure(out, cpu, study):
     session = Session(out, cpu, [PLUGIN], False)
     m = session.metadata
+    m["study"] = study
+    cases = STUDIES[study]
     m["opt"] = command("opt", "--version")
     inputs = m["inputs"] = {}
-    for name in CASES:
-        inputs[name] = prepare(name)
+    for name in cases:
+        inputs[name] = prepare(name, cases)
         for control in (True, False):
             timed(inputs[name], control)
         session.monitor()
     session.save()
     report = m["pass_observations"] = []
-    for stem, arm in orders():
+    for stem, arm in orders(cases):
         if os.sched_getaffinity(0) != {cpu}:
             session.reject("lost CPU pin")
         line = timed(inputs[stem], arm == "noop")
@@ -116,9 +134,11 @@ def measure(out, cpu):
 
 def show(m):
     host(m)
+    cases = STUDIES[m.get("study", "original")]
+    require(set(m["inputs"]) == set(cases), "wrong pass fixtures")
     rows = m["pass_observations"]
-    require([(k, a) for k, a, _ in rows] == list(orders()), "incomplete sequence")
-    for name, (pipeline, copies, functions, sites, _) in CASES.items():
+    require([(k, a) for k, a, _ in rows] == list(orders(cases)), "incomplete sequence")
+    for name, (pipeline, copies, functions, sites, _) in cases.items():
         info = m["inputs"][name]
         require((info["pipeline"], info["copies"], info["functions"], info["sites"]) ==
                 (pipeline, copies, functions, sites), "unexpected inputs")
@@ -142,18 +162,22 @@ def main():
     group.add_argument("--out", type=Path)
     group.add_argument("--show", type=Path)
     p.add_argument("--cpu", type=int)
+    p.add_argument("--study", choices=STUDIES)
     args = p.parse_args()
+    study = args.study or "original"
     if args.check:
-        for name in CASES:
-            print(name, prepare(name))
+        for name in STUDIES[study]:
+            print(name, prepare(name, STUDIES[study]))
         return
     if args.out:
         if args.cpu is None:
             p.error("--out needs --cpu")
-        measure(args.out, args.cpu)
+        measure(args.out, args.cpu, study)
     path = args.show or args.out / "manifest.json"
     data = path.read_bytes()
-    show(json.loads(gzip.decompress(data) if path.suffix == ".gz" else data))
+    m = json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
+    require(not args.study or args.study == m.get("study", "original"), "unexpected study")
+    show(m)
 
 
 if __name__ == "__main__":
