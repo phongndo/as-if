@@ -93,6 +93,12 @@ run_cmd do
 #print axioms AsIf.Division.Promote.floor32_gt
 #print axioms AsIf.Division.Promote.half_interval
 #print axioms AsIf.Division.Promote.three_tenths
+#print axioms AsIf.NMS.scalar_greedy
+#print axioms AsIf.NMS.paint_future
+#print axioms AsIf.NMS.correct
+#print axioms AsIf.NMS.search_any
+#print axioms AsIf.NMS.backwards_correct
+#print axioms AsIf.NMS.chain
 #print axioms AsIf.Sum.round_add
 #print axioms AsIf.Sum.correct
 #print axioms AsIf.Sum.fits

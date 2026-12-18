@@ -18,6 +18,29 @@ cover the rounded quotient and promotion. The rest of the operator
 includes a stable descending sort and greedy decisions: only a box
 that survives all earlier decisions can suppress another box.
 
+## Greedy order
+
+[`AsIf.NMS`](../AsIf/Optimizations/NMS.lean) starts from the sorted
+original IDs. `scalar` tests a live anchor against the remaining
+unsuppressed IDs; `scalar_greedy` proves the result equals the rule
+“keep this ID iff no earlier survivor hits it.” It allows an asymmetric
+hit predicate. NaN inputs can make operand order significant.
+
+`correct` changes the flag layout from original ID to score position.
+It proves equality of **the whole ordered list**, for every input
+length and every positive mask width. The packed loop ORs a full mask
+per group, beginning with the group containing the anchor. It may
+compare already dead entries, earlier positions, the anchor itself
+and padding in the final group. The proof identifies the future bits
+that can still be read and checks their lane numbers. `backwards_correct`
+instead compares the candidate with groups of earlier survivors and
+stops at the first nonzero mask. This version must exclude padding.
+The `chain` example shows why ORing hits from dead anchors is wrong.
+
+These theorems assume agreement of the two pair tests where required.
+They do not verify the sort, tensor layout, memory accesses, C++ code
+generation or the dispatcher. Replay them with `make check replay`.
+
 ## Replay
 
 Use the pinned Nix environment on z (x86-64 Linux, CPython 3.14).
