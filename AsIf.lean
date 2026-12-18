@@ -40,3 +40,4 @@ import AsIf.X86.DotMerge
 import AsIf.X86.DotNarrow
 import AsIf.X86.PanelProduct
 import AsIf.X86.FixedProduct
+import AsIf.GPU.Launch

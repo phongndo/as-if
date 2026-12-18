@@ -28,8 +28,13 @@ to the Lean constant on the reference host. There are
 handwritten scalar [x86-64](kernels/x86_64/bf16.S) and
 [AArch64](kernels/aarch64/bf16.S) routines, a [Vulkan compute shader in
 SPIR-V assembly](kernels/vulkan/bf16.spvasm), an independent test oracle
-and a [packed compiler baseline](experiments/bf16/row.c). The AArch64 and GPU
-implementations have separate test evidence.
+and a [packed compiler baseline](experiments/bf16/row.c).
+The [Vulkan proof](docs/gpu.md) compares two independently decoded
+programs: the submitted SPIR-V and 132 bytes of RDNA 2 instructions
+from a RADV pipeline export. Both write one **32-bit** word per result.
+It covers partial and inactive waves, arbitrary data interleavings,
+descriptor stability and every output byte. The GPU's live instruction
+memory remains unobserved.
 
 ## Reproducible batched inference
 
@@ -203,6 +208,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |
 | `make gpu` | Linux hardware test through the configured Vulkan driver; refuses CPU devices |
 | `make gpu-amd` / `make gpu-isa` | Pinned RADV hardware test / native instruction dump in `build/bf16-amd.dis` |
+| `make shader-check` | [SPIR-V interpreter](docs/gpu.md), generated proof, mutation controls and independent kernel replay |
+| `make gpu-capture` / `make gpu-all` | [RADV export and same-process re-import](docs/gpu.md#what-runs), descriptor checks, both programs and optional exhaustive hardware sweep |
 | `make exhaustive` | Earlier ImageMagick divisor-257 C experiment, a separate workload |
 
 The reference host is x86-64 Linux. ARM64 can also run `make cpu cpu-all`

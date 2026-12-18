@@ -184,6 +184,26 @@ shader: $(VK)
 	spirv-val --target-env vulkan1.1 $<
 	spirv-dis $< -o build/bf16.spv.dis
 
+.PHONY: shader-image shader-check gpu-capture gpu-all gpu-evidence rdna-fetch
+check: shader-image
+shader-image: proof shader
+	python3 -B tools/check_shader.py --image-only
+
+shader-check: proof shader
+	python3 -B tools/check_shader.py
+
+rdna-fetch:
+	python3 -B tools/reference.py rdna
+
+gpu-evidence: proof shader
+	python3 -B tools/replay_radv.py $(if $(RDNA_XML),--xml "$(RDNA_XML)")
+
+build/test-radv: $(GPU_TEST) tests/kernels/vulkan_capture.h tests/kernels/vectors.h kernels/targets.mk | build
+	clang $(FLAGS) -DAS_IF_CAPTURE $< -lvulkan $$(pkg-config --cflags --libs libcrypto) -o $@
+
+gpu-capture gpu-all: proof gpu-isa build/test-radv
+	VK_DRIVER_FILES=$(call ICD,radeon) python3 -B tools/check_radv.py $(if $(filter gpu-all,$@),--all)
+
 build/test-vulkan: $(GPU_TEST) tests/kernels/vectors.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -o $@
 

@@ -184,10 +184,26 @@ def smol():
           "bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca")
 
 
+def rdna():
+    archive = fetch("isa20260806.zip", "https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip",
+                    "82404f1126761b7877595b622afa7e1f311f2f41e89a3abe9aaf8ad045c082e2")
+    path = ROOT / "rdna2.xml"
+    with zipfile.ZipFile(archive) as z:
+        data = z.read("amdgpu_isa_rdna2.xml")
+    if hashlib.sha256(data).hexdigest() != "d671ecbc36543674ab59e9b2feffd56718fd2137e7ad913c314f2e2508b9f4f7":
+        raise ValueError("RDNA 2 XML")
+    if not path.exists():
+        with path.open("xb") as out:
+            out.write(data)
+    if path.read_bytes() != data:
+        raise ValueError(path)
+    print(path, sha256(path))
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     sources = {"llama": llama, "smol": smol, "ffmpeg": ffmpeg, "speech": speech,
-               "nms": nms, "detector": detector}
+               "nms": nms, "detector": detector, "rdna": rdna}
     p.add_argument("inputs", nargs="+", choices=sources)
     for item in p.parse_args().inputs:
         sources[item]()
