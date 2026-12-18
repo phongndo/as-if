@@ -7,7 +7,7 @@ to raw bytes; the LLVM ABI inside the experiment includes i1 vectors.
 from pathlib import Path
 import subprocess
 
-from divide import FORMATS, cases, ty
+from divide import FORMATS, cases, residual_cases, ty
 
 
 def wrapper(name, f, j, n, prefix, symbols):
@@ -37,11 +37,11 @@ def wrapper(name, f, j, n, prefix, symbols):
     yield "}"
 
 
-def main():
+def build(stem, thresholds):
     ir, decls, tests = [], [], []
     symbols = {"stock_": [], "opt_": []}
     for k, f in enumerate(FORMATS):
-        for j, c in enumerate(cases(f)):
+        for j, c in enumerate(thresholds(f)):
             for n in (0, 128//f.width, 512//f.width):
                 name = f"batch_{f.suffix}_{j}_{n}"
                 for prefix, syms in symbols.items():
@@ -49,13 +49,13 @@ def main():
                     decls.append(f"extern batch {prefix}{name};")
                 tests.append(f'    {{"{name}", {k}, {n or 1}, {c:#x}ull, '
                              f'stock_{name}, opt_{name}}},')
-    Path("build/divide-call.ll").write_text("\n".join(ir) + "\n")
+    Path(f"build/{stem}-call.ll").write_text("\n".join(ir) + "\n")
     header = decls + ["static const struct test tests[] = {"] + tests + ["};"]
-    Path("build/divide-table.h").write_text("\n".join(header) + "\n")
+    Path(f"build/{stem}-table.h").write_text("\n".join(header) + "\n")
     for label, source in (("stock", "fixture"), ("opt", "fixture.after"), ("call", "call")):
-        obj = Path(f"build/divide-{label}.o")
+        obj = Path(f"build/{stem}-{label}.o")
         subprocess.run(["llc", "-O3", "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=native",
-                        "-relocation-model=pic", "-filetype=obj", f"build/divide-{source}.ll",
+                        "-relocation-model=pic", "-filetype=obj", f"build/{stem}-{source}.ll",
                         "-o", obj], check=True)
         if label != "call":
             syms = obj.with_suffix(".syms")
@@ -67,7 +67,15 @@ def main():
             raise ValueError("remaining division")
         if label == "stock" and "vdiv" not in dis:
             raise ValueError("missing baseline")
+        if stem == "residual" and label == "opt":
+            if "vcvt" in dis or "callq" in dis:
+                raise ValueError("unexpected format conversion or library call")
+            for suffix in ("ps", "pd", "ss", "sd"):
+                if not any(("vfm" in line or "vfnm" in line) and suffix in line
+                           for line in dis.splitlines()):
+                    raise ValueError(f"missing fused instruction ({suffix})")
 
 
 if __name__ == "__main__":
-    main()
+    build("divide", cases)
+    build("residual", residual_cases)

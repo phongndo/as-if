@@ -5,7 +5,9 @@ Both operands vary. The strict comparison is ordered: a NaN returns
 false. Assume binary arithmetic, round to nearest with ties to even,
 gradual underflow, and no observation of exceptions or of the quotient
 itself. The rules below allow **every input word**, including NaNs,
-signed zeros and infinities. The threshold is positive, finite and normal.
+signed zeros and infinities. The threshold must be positive, finite and
+normal. Each implementation has further format or exponent restrictions
+below. Here `p` denotes precision including the implicit leading bit.
 
 In binary32, take `x = 0x3eaaab47`, `y = 0x3f8e3965` and
 `c = 0x3e99999a` (`0.3f`). The rounded quotient equals `c`, so the test
@@ -56,7 +58,7 @@ care when deriving other predicates by negation.
 ## A same-precision FMA, including binary64
 
 There is a third option on hardware with fused multiply-add. Write a
-normal threshold as `c = M · 2^e`, with integer significand `M`, and
+normal threshold as `c = M · 2^e`, with `2^(p−1) ≤ M < 2^p`, and
 let `k = 1 − e`, `C = 2M`. Its exact upper midpoint is
 `(C + 1) · 2^(-k)`. `C` is representable even though `C + 1` is too
 wide. For `0 ≤ k ≤ bias − 1`, prepare the following two numbers:
@@ -70,8 +72,11 @@ return RN(fma(-C, v, u)) > v
 `RN(fma(...))` denotes one rounding of `u − C·v`, with no intermediate
 rounding of the product. For the split, compare magnitude **words**;
 `t` can be any power of two from `min_normal · 2^k` through `1`.
-For `0.3` in binary64, `k = 55`. Neither the setup nor the decision
-requires arithmetic wider than binary64.
+The range of unbiased exponents of `c` is [−102, 24] for binary32
+and [−969, 53] for binary64. For `0.3` in binary64, `k = 55`.
+Neither the setup nor the decision requires arithmetic wider than
+binary64. In `Residual.Layout` the parameter named `p` counts just
+the fraction bits, one less than the precision used here.
 
 For finite positive values compare the exact `u` with `(C+1)·v`.
 If `u` is larger, its grid spacing is a multiple of the spacing at
@@ -189,6 +194,48 @@ Reproduction hashes (SHA-256, Ryzen 9 9950X):
 | `CheckDivide.lean` | `461af697f63b37a9da2f4fe4c98e9ab326de0f1f7424f9397593e294ffe59530` |
 | `divide-stock.o` | `fcaafa86c84118bda5af4d9dfffbb7c35aa9506c8c4a0fbba2ad3c84d0c436f7` |
 | `divide-opt.o` | `cdab980973ad6eb842a612cd45364cc8da35762f5edca904c4cc906208f34e80` |
+
+### Same-precision lowering
+
+`-passes=as-if-divide-fma` accepts binary32 and binary64. It retains
+the cheap power rule at and below one. Otherwise it checks the exponent
+range above, uses the lowest allowed split, and emits a magnitude-word
+comparison, two products, two selects, `llvm.fma` and an ordered
+comparison. It freezes each possibly undefined input before duplication.
+`as-if-divide` can run afterwards on any remaining supported divisions.
+Neither pass changes the function's FP environment. Exception status and
+traps remain outside the contract.
+
+`make check replay divide-native` additionally covers:
+
+* 768 residual fixtures with 4,096 lanes and 256 distinct reflected
+  expressions. The kernel checks `Plan` for the constants recovered from
+  IR and `selects_correct` for the operands actually used. Three corrupted
+  expressions force one of the two branches or change the coefficient.
+  There are 37 refusal tests and four checks of the unchanged power path.
+* [16,384 hardware observations](../tests/isa/Residual.lean), varying
+  the threshold across every admitted exponent at each width. Check
+  [plan constants](../experiments/divide/plan.h), **both** products
+  including the unselected one, the fused result, the source division
+  and the Boolean, allowing different NaN payloads. The integer quotient
+  oracle also checks the decision.
+* 25,165,824 pair/shape observations on the compiled stock and rewritten
+  functions (96 shapes, eight predicates each), including neighborhoods
+  of the magnitude split and both counterexamples. A separate build
+  with `-fsanitize=undefined -fno-sanitize-recover=all` on the C caller
+  passed. The first experiment's generated files kept their hashes.
+  In this second set of standalone functions 768 `vdiv*` instructions
+  became 768 `vfmadd*` instructions plus scaling and selection. There
+  were no calls or precision conversions in the replacement. ELF `.text`
+  grew from **20,475 to 67,061 bytes**.
+
+| `build/` file | SHA-256 on z |
+|---|---|
+| `residual-fixture.ll` | `3316dcee6814bbf4a194918ba6c6f379b83485d020d1b15e88dd29200fbf8558` |
+| `residual-fixture.after.ll` | `59cc588c221b8aa9d391d914c9760dfa0c35e7ba376bc2442f01411bb516f370` |
+| `CheckResidual.lean` | `d2ddd115e0a6d18e75eaa615c9392e6fdb768c12a9f7dc6a74c1e936c0d9ee11` |
+| `residual-stock.o` | `f7a6bf57e8aaf032bd16fea00ccc94d057f50065fdd572b3319c18e2d8d49882` |
+| `residual-opt.o` | `f5cbe27d44045d7d1b1ec023b4109c8db85a9b067d76cacffe2d4d73b222d990` |
 
 ### Where this applies
 

@@ -14,7 +14,13 @@ struct test {
     uint64_t c;
     batch *stock, *opt;
 };
+#ifdef RESIDUAL
+#include "residual-table.h"
+static const char *strategy = "residual";
+#else
 #include "divide-table.h"
+static const char *strategy = "division";
+#endif
 
 static void check(const struct test *t, unsigned base, uint64_t *seed) {
     unsigned char a[64], b[64], stock[34], opt[34], expected[32];
@@ -29,6 +35,20 @@ static void check(const struct test *t, unsigned base, uint64_t *seed) {
             v = edge(f, j);
         } else if (t->k == 2 && j == 1024) {
             u = 0x3eaaab47; v = 0x3f8e3965;
+#ifdef RESIDUAL
+        } else if (j == 1025 || j == 1026) {
+            u = 1; v = j-1022;
+        } else if (j == 1027) {
+            v = (uint64_t)(2*f.bias) << f.frac;
+            u = v - (UINT64_C(2) << f.frac);
+        } else if (j >= 16384 && j < 65536) {
+            /* Stress both sides of the magnitude split, including cases
+             * where incorrect downscaling would lose a low bit. */
+            unsigned k = f.bias + f.frac + 1 - (unsigned)(t->c >> f.frac);
+            uint64_t cut = (uint64_t)(k+1) << f.frac;
+            v = ((cut + (v & 1023) - 512) ^ (v & f.sign));
+            u = (product(f, v, t->c) + (j % 5) - 2) & mask;
+#endif
         } else if (j >= 65536) {
             /* Include all half and BF16 words in both operand positions,
              * then vary the numerator across the rounded product. */
@@ -71,7 +91,7 @@ int main(void) {
         for (unsigned j = 0; j < count; j += t->lanes)
             check(t, j, &seed);
     }
-    printf("division: stock and optimized, %zu shapes x 8 functions, %zu pair/shape "
+    printf("%s: stock and optimized, %zu shapes x 8 functions, %zu pair/shape "
            "observations matched integer quotient and remainder\n",
-           test_count, test_count * count);
+           strategy, test_count, test_count * count);
 }

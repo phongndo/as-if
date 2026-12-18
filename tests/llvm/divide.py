@@ -33,6 +33,22 @@ def cases(f):
         yield from (0x3e99999a, 0x3f333333, 0x3f733333)
 
 
+def residual_cases(f):
+    if f.width < 32:
+        return
+    n = 1 << f.fraction
+    one = (f.inf - n) // 2
+    first = (f.fraction + 2)*n
+    end = one + (f.fraction + 2)*n
+    # k = bias-1, bias-2, interior, 1 and 0, including binade ends.
+    yield from (first+1, first+n-1, first+n+1, one-n-1, one-n+1, one-1, one+1,
+                one+n//2, one+n, end-2*n, end-n-1, end-n, end-1)
+    if f.width == 32:
+        yield from (0x3e99999a, 0x3f333333, 0x3f733333)
+    else:
+        yield from (0x3fd3333333333333, 0x3fe6666666666666, 0x3fee666666666666)
+
+
 def ty(t, n):
     return f"<{n} x {t}>" if n else t
 
@@ -58,6 +74,8 @@ def parse(f, n, body, words):
     env = {"%x": (t, "x"), "%y": (t, "y")}
     lines, widening = [], 0
     constant = None
+    raw_bits = set(env)
+    residual = []
 
     def val(k, a):
         actual, v = env[a]
@@ -72,6 +90,9 @@ def parse(f, n, body, words):
         if not m:
             raise ValueError(a)
         return m[1]
+
+    def word(a):
+        return val(t, a) + (".toNat" if a in raw_bits else "")
 
     def op(s):
         nonlocal widening, constant
@@ -90,6 +111,13 @@ def parse(f, n, body, words):
             return i, f"{val(i, m[1])} &&& (BitVec.ofNat {w} {mask})"
         if m := re.fullmatch(rf"xor {i} (%[\w.]+), (%[\w.]+)", s):
             return i, f"{val(i, m[1])} ^^^ {val(i, m[2])}"
+        if m := re.fullmatch(rf"icmp ult {i} (%[\w.]+), (.*)", s):
+            if not residual and not widening:
+                cut = int(literal(i, m[2])) % (1 << w)
+                residual.append(cut)
+                return "pred", f"{val(i, m[1])}.toNat < {cut}"
+        if m := re.fullmatch(rf"select i1 (%[\w.]+), {t} (%[\w.]+), {t} (%[\w.]+)", s):
+            return t, f"if {val('pred', m[1])} then {word(m[2])} else {word(m[3])}"
         if m := re.fullmatch(rf"fpext {t} (%[\w.]+) to (\w+)", s):
             if g and g.ty == m[2] and widening < 2:
                 widening += 1
@@ -97,19 +125,30 @@ def parse(f, n, body, words):
                               f"{val(t, m[1])}.toNat")
         if m := re.fullmatch(r"fmul (\w+) (%[\w.]+), (.*)", s):
             fmt = g if widening else f
+            if m[1] == t and len(residual) in (1, 2):
+                c = words[f, literal(t, m[3])]
+                which = len(residual)
+                residual.append(c)
+                return t, f"Division.mul .{f.lean} n{which} {word(m[2])} {c}"
             if constant is None and m[1] == fmt.ty:
                 c = literal(fmt.ty, m[3])
                 constant = words[fmt, c]
                 v = val(fmt.ty, m[2]) + ("" if widening else ".toNat")
                 return fmt.ty, f"Division.mul .{fmt.lean} n3 {v} {constant}"
+        suffix = (f"v{n}" if n else "") + f.suffix
+        if m := re.fullmatch(rf"call {t} @llvm\.fma\.{suffix}\({t} (.*), "
+                             rf"{t} (%[\w.]+), {t} (%[\w.]+)\)", s):
+            if len(residual) == 3:
+                coeff = words[f, literal(t, m[1])]
+                residual.append(coeff)
+                read = f"Fused.read .{f.lean}"
+                return t, (f"Fused.fma .{f.lean} .nearest n3 ({read} {coeff}) "
+                           f"({read} {word(m[2])}) ({read} {word(m[3])})")
         if m := re.fullmatch(r"fcmp ogt (\w+) (%[\w.]+), (%[\w.]+)", s):
             fmt = g if widening else f
             if m[1] == fmt.ty:
-                a, b = val(fmt.ty, m[2]), val(fmt.ty, m[3])
-                if not widening:
-                    if constant is None:
-                        a += ".toNat"
-                    b += ".toNat"
+                a, b = ((val(fmt.ty, m[2]), val(fmt.ty, m[3])) if widening else
+                        (word(m[2]), word(m[3])))
                 return "i1", f"Division.compare .{fmt.lean} 2 {a} {b}"
         if m := re.fullmatch(r"xor i1 (%[\w.]+), (.*)", s):
             if literal("i1", m[2]) == "true":
@@ -122,19 +161,34 @@ def parse(f, n, body, words):
         if var in env or not re.fullmatch(r"%[\w.]+", var):
             raise ValueError(line)
         key, expr = op(operation)
+        if key == t and operation.startswith("bitcast "):
+            raw_bits.add(var)
         env[var] = key, f"v{j}"
         lines.append(f"    let v{j} := {expr}")
     m = re.fullmatch(rf"ret {ty('i1', n)} (%[\w.]+)", raw[-1].strip())
-    if not m or widening not in (0, 2):
+    if (not m or widening not in (0, 2) or len(residual) not in (0, 4)
+            or (residual and (widening or constant is not None))):
         raise ValueError(body)
     lines.append(f"    {val('i1', m[1])}")
-    return "\n".join(lines), constant, bool(widening)
+    return "\n".join(lines), tuple(residual) if residual else constant, bool(widening)
 
 
 def statement(f, c, p, inc, inv, swap, expression, constant, wide):
     fmt = f"Format.{f.lean}"
     args = " ".join(str(x).lower() for x in (inc, inv, swap))
-    if wide:
+    check = "constructor <;> decide +kernel"
+    if isinstance(constant, tuple):
+        g = f
+        cut, up, down, neg = constant
+        if neg <= f.sign:
+            raise ValueError("expected a negative FMA coefficient")
+        k = f.q + 2 - (c >> f.fraction)
+        cert = f"Residual.Plan {fmt} {c} {k} {neg-f.sign} {up} {down} {cut}"
+        check = "constructor <;> first | decide +kernel | constructor <;> decide +kernel"
+        proof = "Residual.selects_correct (by decide) cert hn h1 h2 h3 x y"
+        params = (f"(n1 n2 : Nat) (h1 : {f.inf} < n1 % {f.sign}) "
+                  f"(h2 : {f.inf} < n2 % {f.sign})")
+    elif wide:
         g, ext = WIDE[f.ty]
         cert = f"Boundary Division.{ext} {c} {constant}"
         proof = "wide_correct (by decide) cert hn h1 h2 h3 x y"
@@ -153,11 +207,11 @@ def statement(f, c, p, inc, inv, swap, expression, constant, wide):
 {expression}) =
     Division.reference {fmt} {p} {str(swap).lower()}
       (divide {fmt} nan x.toNat y.toNat) {c+inc} := by
-  have cert : {cert} := by constructor <;> decide +kernel
+  have cert : {cert} := by {check}
   exact verified cert.finite {args} ({proof})"""
 
 
-def refusals():
+def refusals(residual):
     f = FORMATS[2]
     base = fixture("base", f, 0x3f000000, 2, False, 0, False)
     vec = fixture("vec", f, 0x3f000000, 2, False, 2, False)
@@ -172,27 +226,87 @@ def refusals():
         vec.replace("<2 x", "<vscale x 2 x"),
         vec.replace("splat (float f0x3F000000)", "<float 0.5, float 1.0>"),
         vec.replace("splat (float f0x3F000000)", "<float 0.5, float poison>"),
-        fixture("other", FORMATS[3], 0x3ff8000000000000, 2, False, 0, True),
-        fixture("other", f, 0x3e99999a, 2, False, 0, True).replace(
-            ") {", ") denormal_fpenv(preservesign, float: ieee) {"),
-        fixture("other", FORMATS[0], 0x3801, 2, False, 0, True).replace(
-            ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
     ]
     for c in (0, 1, 0x7fffff, f.sign, 0xbf800000, f.inf, f.inf + 1):
         cases.append(fixture("other", f, c, 2, False, 0, True))
     cases.append(fixture("other", f, 0x800000, 3, False, 0, True))
     for p in (1, 4, 5, 6, 7, 8, 9, 10, 11, 14):
         cases.append(fixture("other", f, 0x3f000000, p, False, 0, True))
+    if residual:
+        for fmt in FORMATS[:2]:
+            cases.append(fixture("narrow", fmt, (fmt.inf >> 1) + 1, 2, False, 0, True))
+        for fmt in FORMATS[2:]:
+            n = 1 << fmt.fraction
+            for c in ((fmt.fraction+2)*n-1, (fmt.inf-n)//2+(fmt.fraction+2)*n):
+                cases.append(fixture("limit", fmt, c, 2, False, 0, True))
+        cases += [base.replace("f0x3F000000", "f0x3E99999A").replace(") {", ") " + attr + " {")
+                  for attr in ("strictfp", "denormal_fpenv(ieee, float: preservesign)")]
+    else:
+        cases += [
+            fixture("other", FORMATS[3], 0x3ff8000000000000, 2, False, 0, True),
+            fixture("other", f, 0x3e99999a, 2, False, 0, True).replace(
+                ") {", ") denormal_fpenv(preservesign, float: ieee) {"),
+            fixture("other", FORMATS[0], 0x3801, 2, False, 0, True).replace(
+                ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
+        ]
+    passes = "as-if-divide-fma" if residual else "as-if-divide"
     for fn in cases:
-        if transform(fn) != transform(fn, "no-op-function"):
+        if transform(fn, passes) != transform(fn, "no-op-function"):
             raise ValueError(f"changed refused case:\n{fn}")
+    if residual:
+        # Same cheap power path; the affected sign choice is frozen once.
+        for f in FORMATS[2:]:
+            for n in (0, 512//f.width):
+                fn = fixture("power", f, (f.inf-(1 << f.fraction))//2, 2, False, n, False)
+                if transform(fn, passes) != transform(fn):
+                    raise ValueError("lost power path")
     return len(cases)
 
 
-def main():
+def counterexamples(f, c, body, words, residual):
+    if residual:
+        if c != 0x3e99999a:
+            return
+        # Always downscale the divisor, always upscale the numerator, and
+        # use a coefficient one encoded step above the correct one.
+        corruptions = [
+            ("226492416", "0", 1, 4),
+            ("226492416", "2147483647", 0x7e000000, 0x7f000000),
+            ("f0xCB99999A", "f0xCB99999B", c+1, 0x3f800000),
+        ]
+        words.update(recover_words([(f, "f0xCB99999B")]))
+        nan = 0x7fc00000
+    elif c == 0x3f000000:
+        # Ignore the divisor's sign, e.g. at (1, -0).
+        corruptions = [("-2147483648", "0", 0x3f800000, f.sign)]
+        nan = 0x7fc00000
+    elif c == 0x3e99999a:
+        # Use the widened threshold itself, omitting the half ulp.
+        corruptions = [("f0x3FD3333350000000", "f0x3FD3333340000000", 0x3eaaab47, 0x3f8e3965)]
+        words.update(recover_words([(FORMATS[3], "f0x3FD3333340000000")]))
+        nan = 0x7ff8000000000000
+    else:
+        return
+    for old, new, x, y in corruptions:
+        if body.count(old) != 1:
+            raise ValueError("ambiguous negative control")
+        neg = parse(f, 0, body.replace(old, new), words)[0]
+        extra = f"let n1 := {nan:#x}\n    let n2 := n1" if c != 0x3f000000 else ""
+        yield f"""example :
+    let x := {x}#32
+    let y := {y}#32
+    {extra}
+    let n3 := {nan}
+    (
+{neg}) ≠ Division.compare .binary32 2
+        (divide .binary32 0x7fc00000 x.toNat y.toNat) {c} := by decide +kernel"""
+
+
+def check(residual):
+    label = "residual" if residual else "divide"
     specs, src = {}, []
     for f in FORMATS:
-        for j, c in enumerate(cases(f)):
+        for j, c in enumerate(residual_cases(f) if residual else cases(f)):
             for inc in (False, True):
                 for inv in (False, True):
                     for swap in (False, True):
@@ -203,14 +317,16 @@ def main():
                             specs[name] = f, c, p, inc, inv, swap, n, defined
                             src.append(fixture(name, f, c + inc, p, swap, n, defined))
     raw = "\n".join(src) + "\n"
-    Path("build/divide-fixture.ll").write_text(raw)
-    out = transform(raw)
-    Path("build/divide-fixture.after.ll").write_text(out)
+    Path(f"build/{label}-fixture.ll").write_text(raw)
+    out = transform(raw, "as-if-divide-fma" if residual else "as-if-divide")
+    Path(f"build/{label}-fixture.after.ll").write_text(out)
     funcs = re.findall(r"^define (.*?) @(\w+)\((.*?)\) \{([^}]*)}", out, re.M)
     if len(funcs) != len(specs) or {fn[1] for fn in funcs} != set(specs):
         raise ValueError("unexpected function set")
     tokens = {}
-    for t, k in re.findall(r"fmul (?:<\d+ x )?(\w+)>? %[\w.]+, (?:splat \(\w+ )?([^\s)]+)", out):
+    products = re.findall(r"fmul (?:<\d+ x )?(\w+)>? %[\w.]+, (?:splat \(\w+ )?([^\s)]+)", out)
+    fused = re.findall(r"@llvm\.fma\.\w+\((?:<\d+ x )?(\w+)>? (?:splat \(\w+ )?([^\s),]+)", out)
+    for t, k in products + fused:
         fmt, = [f for f in FORMATS if f.ty == t]
         tokens[fmt, k] = None
     words = recover_words(list(tokens))
@@ -219,49 +335,32 @@ def main():
         f, c, p, inc, inv, swap, n, defined = specs[name]
         arg = ty(f.ty, n) + (" noundef" if defined else "")
         if (result != ty("i1", n) or params != f"{arg} %x, {arg} %y" or
-                body.count(" = freeze ") != int(not defined)):
+                body.count(" = freeze ") != (1+residual)*int(not defined)):
             raise ValueError(name)
         e = parse(f, n, body, words)
+        if residual != isinstance(e[1], tuple):
+            raise ValueError("unexpected strategy")
         s = statement(f, c, p, inc, inv, swap, *e)
         unique.setdefault(s, []).append(name)
         total += n or 1
         if f.ty == "float" and n == 0 and p == 2 and not swap:
-            if c == 0x3f000000:
-                # Ignore the divisor's sign, e.g. at (1, -0).
-                wrong = body.replace("-2147483648", "0")
-                x, y = 0x3f800000, f.sign
-            elif c == 0x3e99999a:
-                # Use the widened threshold itself, omitting the half ulp.
-                wrong = body.replace("f0x3FD3333350000000", "f0x3FD3333340000000")
-                x, y = 0x3eaaab47, 0x3f8e3965
-            else:
-                continue
-            if wrong == body:
-                raise ValueError("unchanged negative control")
-            words.update(recover_words([(FORMATS[3], "f0x3FD3333340000000")]))
-            neg = parse(f, n, wrong, words)[0]
-            extra = "let n1 := 0x7ff8000000000000\n    let n2 := n1" if e[2] else ""
-            negatives.append(f"""example :
-    let x := {x}#32
-    let y := {y}#32
-    {extra}
-    let n3 := {0x7fc00000 if c == 0x3f000000 else 0x7ff8000000000000}
-    (
-{neg}) ≠ Division.compare .binary32 2
-        (divide .binary32 0x7fc00000 x.toNat y.toNat) {c} := by decide +kernel""")
-    if len(negatives) != 2:
+            negatives.extend(counterexamples(f, c, body, words, residual))
+    if len(negatives) != 2 + residual:
         raise ValueError("missing counterexamples")
     lean = ["import AsIf.Optimizations.DivideCheck", "open AsIf AsIf.Division",
             "set_option exponentiation.threshold 4096"]
+    if residual:
+        lean.insert(0, "import AsIf.Optimizations.DivideResidual")
     for s, names in unique.items():
         lean.extend(["-- " + ", ".join(names), s])
-    file = Path("build/CheckDivide.lean")
+    file = Path(f"build/Check{label.title()}.lean")
     file.write_text("\n".join(lean + negatives) + "\n")
-    refused = refusals()
+    refused = refusals(residual)
     subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
-    print(f"divide: {len(specs)} programs, {total} lanes, {len(unique)} kernel-checked "
+    print(f"{label}: {len(specs)} programs, {total} lanes, {len(unique)} kernel-checked "
           f"expressions, {len(negatives)} counterexamples, {refused} refusals")
 
 
 if __name__ == "__main__":
-    main()
+    check(False)
+    check(True)

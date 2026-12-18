@@ -5,6 +5,7 @@ OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
 OPT_ODD := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-odd -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
+OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 
 $(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/Divide.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
@@ -49,5 +50,7 @@ divide-native: divide-proof
 	python3 -B tests/llvm/divide_native.py
 	$(ROW_CC) -Ibuild tests/llvm/divide_native.c build/divide-{call,stock,opt}.o -o build/test-divide
 	./build/test-divide
+	$(ROW_CC) -DRESIDUAL -Ibuild tests/llvm/divide_native.c build/residual-{call,stock,opt}.o -o build/test-residual
+	./build/test-residual
 
 check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof

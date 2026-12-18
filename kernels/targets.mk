@@ -94,8 +94,12 @@ build/dot-x86_64.o: kernels/x86_64/dot.S kernels/targets.mk | build
 build/divide-isa: tests/isa/divide.c tests/llvm/divide_oracle.h kernels/targets.mk | build
 	clang $(FLAGS) -fno-math-errno $< -o $@
 
-divide-isa: proof build/divide-isa
+build/residual-isa: tests/isa/residual.c tests/llvm/divide_oracle.h experiments/divide/plan.h kernels/targets.mk | build
+	clang $(FLAGS) -fno-math-errno $< -o $@
+
+divide-isa: proof build/divide-isa build/residual-isa
 	./build/divide-isa | lake env lean --run tests/isa/Division.lean
+	./build/residual-isa | lake env lean --run tests/isa/Residual.lean
 
 build/rms-isa: tests/isa/rms.c experiments/rms/cut.h kernels/targets.mk | build
 	clang $(FLAGS) -fno-math-errno $< -o $@

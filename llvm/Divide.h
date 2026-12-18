@@ -1,6 +1,6 @@
 // Compare a singly used quotient with an interchange-format constant.
 // Preserves the Boolean decision under nearest-even, gradual underflow.
-// See docs/divide.md and AsIf/Optimizations/DivideWide.lean.
+// See docs/divide.md, DivideWide.lean and DivideResidual.lean.
 #ifndef AS_IF_DIVIDE_H
 #define AS_IF_DIVIDE_H
 
@@ -25,13 +25,13 @@ inline APFloat divisionMidpoint(APFloat C, const fltSemantics &Wide) {
   return C;
 }
 
-inline bool foldDivide(FCmpInst &Cmp) {
+inline bool foldDivide(FCmpInst &Cmp, bool UseFMA) {
   auto P = Cmp.getPredicate();
   Value *LHS = Cmp.getOperand(0);
-  auto *K = dyn_cast<Constant>(Cmp.getOperand(1));
-  if (!K) {
-    K = dyn_cast<Constant>(LHS);
-    if (!K)
+  auto *Threshold = dyn_cast<Constant>(Cmp.getOperand(1));
+  if (!Threshold) {
+    Threshold = dyn_cast<Constant>(LHS);
+    if (!Threshold)
       return false;
     LHS = Cmp.getOperand(1);
     P = FCmpInst::getSwappedPredicate(P);
@@ -42,9 +42,11 @@ inline bool foldDivide(FCmpInst &Cmp) {
       isa<ScalableVectorType>(LHS->getType()))
     return false;
   Type *T = Div->getType(), *Elt = T->getScalarType();
+  if (UseFMA && !(Elt->isFloatTy() || Elt->isDoubleTy()))
+    return false;
   if (T->isVectorTy())
-    K = K->getSplatValue();
-  auto *FP = dyn_cast_if_present<ConstantFP>(K);
+    Threshold = Threshold->getSplatValue();
+  auto *FP = dyn_cast_if_present<ConstantFP>(Threshold);
   if (!FP)
     return false;
   bool Invert = FCmpInst::isUnordered(P);
@@ -65,28 +67,54 @@ inline bool foldDivide(FCmpInst &Cmp) {
   // Avoid introducing any bfloat arithmetic or bfloat comparisons:
   // they can lower via a conversion which flushes subnormals on x86.
   bool Scale = E != INT_MIN && E <= 0 && !Elt->isBFloatTy();
+  bool Residual = UseFMA && !Scale;
   Type *Wide = Elt->isHalfTy() ? B.getFloatTy() : B.getDoubleTy();
-  if (!Scale && (Elt->isDoubleTy() ||
-                 Cmp.getFunction()->getDenormalMode(Wide->getFltSemantics()) !=
-                     DenormalMode::getIEEE()))
+  const fltSemantics &Sem = C.getSemantics();
+  int K = int(APFloat::semanticsPrecision(Sem)) - ilogb(C);
+  if (Residual && (K < 0 || K > -APFloat::semanticsMinExponent(Sem)))
+    return false;
+  if (!Scale && !Residual &&
+      (Elt->isDoubleTy() ||
+       Cmp.getFunction()->getDenormalMode(Wide->getFltSemantics()) !=
+           DenormalMode::getIEEE()))
     return false;
 
   unsigned W = Elt->getScalarSizeInBits();
   Type *I = T->getWithNewType(B.getIntNTy(W));
   APInt Sign = APInt::getSignMask(W);
-  auto *X = B.CreateBitCast(Div->getOperand(0), I);
+  Value *X = B.CreateBitCast(Div->getOperand(0), I);
   Value *Y = B.CreateBitCast(Div->getOperand(1), I);
-  // Two reads (sign and magnitude) must share a single choice.
+  // Share the sign and magnitude choices, and the numerator when both
+  // its unscaled and scaled versions feed a select.
   if (!isGuaranteedNotToBeUndefOrPoison(Y))
     Y = B.CreateFreeze(Y, "asif.y");
+  if (Residual && !isGuaranteedNotToBeUndefOrPoison(X))
+    X = B.CreateFreeze(X, "asif.x");
   Value *A = B.CreateBitCast(B.CreateXor(X, B.CreateAnd(Y, Sign)), T);
-  Value *D = B.CreateBitCast(B.CreateAnd(Y, ~Sign), T);
+  Value *Magnitude = B.CreateAnd(Y, ~Sign);
+  Value *D = B.CreateBitCast(Magnitude, T);
   if (Scale) {
     if (E) {
       APFloat R = scalbn(APFloat::getOne(C.getSemantics()), -E,
                          APFloat::rmNearestTiesToEven);
       A = B.CreateFMul(A, ConstantFP::get(T, R), "asif.scale");
     }
+  } else if (Residual) {
+    // Multiply the exact midpoint by 2^K to get the odd integer M+1.
+    // M = C * 2^K is representable. The large-divisor branch scales
+    // D exactly; in the other branch A may safely overflow.
+    auto power = [&](int Exp) {
+      return ConstantFP::get(T, scalbn(APFloat::getOne(Sem), Exp,
+                                        APFloat::rmNearestTiesToEven));
+    };
+    APInt Cut = APInt(W, K + 1) << (APFloat::semanticsPrecision(Sem) - 1);
+    Value *Small = B.CreateICmpULT(Magnitude, ConstantInt::get(I, Cut),
+                                   "asif.small");
+    A = B.CreateSelect(Small, B.CreateFMul(A, power(K)), A, "asif.u");
+    D = B.CreateSelect(Small, D, B.CreateFMul(D, power(-K)), "asif.v");
+    APFloat M = scalbn(C, K, APFloat::rmNearestTiesToEven);
+    M.changeSign();
+    A = B.CreateFMA(ConstantFP::get(T, M), D, A, {}, "asif.residual");
   } else {
     Type *V = T->getWithNewType(Wide);
     APFloat M = divisionMidpoint(C, Wide->getFltSemantics());
