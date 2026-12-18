@@ -22,4 +22,6 @@ run_cmd do
 
 #print axioms AsIf.equal_of_sharedEdges
 #print axioms AsIf.BF16.biasShift_eq_spec
+#print axioms AsIf.BF16.finite
+#print axioms AsIf.Grid.optimal
 #print axioms AsIf.Quantize257.unique_nearest_on_grid
