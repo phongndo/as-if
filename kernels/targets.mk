@@ -90,9 +90,17 @@ gpu-isa: shader build/test-vulkan
 # Deliberately host-specific: the Nix compiler wrapper filters -march=native
 # by default. Restrict the override to these three local comparison commands.
 ROW_CC := env -u NIX_ENFORCE_NO_NATIVE clang $(FLAGS) -march=native
-BF_BENCH := benchmarks/bf16.c experiments/bf16/row.c experiments/bf16/packed.c
+SCHEDULES := experiments/bf16/schedule.S
+BF_BENCH := benchmarks/bf16.c experiments/bf16/row.c experiments/bf16/packed.c $(SCHEDULES)
 build/bench-bf16.so: $(BF_BENCH) benchmarks/clock.h experiments/bf16/packed.h tests/kernels/vectors.h kernels/targets.mk | build
 	$(ROW_CC) -fPIC -shared $(BF_BENCH) -o $@
+
+build/test-schedules: tests/kernels/packed.c build/packed.o tests/kernels/vectors.h $(SCHEDULES) kernels/targets.mk
+	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o $(SCHEDULES) -o $@
+
+.PHONY: schedules
+schedules: build/test-schedules
+	./$<
 
 lowering: | build
 	$(ROW_CC) -S -emit-llvm experiments/bf16/row.c -o build/row.ll

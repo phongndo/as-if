@@ -19,6 +19,11 @@ static const struct kernel kernels[] = {
     {packed_integer, "integer", 0}, {packed_lift, "lift", 0},
     {packed_single, "single", 0}, {packed_adaptive, "adaptive", 0},
     {packed_flush, "raw", 1},
+#ifdef TRIAL_SCHEDULES
+    {pair32, "pair32", 0}, {pair64, "pair64", 0}, {pair128, "pair128", 0},
+    {pair256, "pair256", 0}, {single64, "single64", 0}, {single128, "single128", 0},
+    {probe32, "probe32", 0}, {probe64, "probe64", 0}, {probe128, "probe128", 0},
+#endif
 };
 
 /* Run the test harness itself without AVX-512. */

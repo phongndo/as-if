@@ -43,6 +43,8 @@ def main():
             for n, off, kind in [(4096, 0, 0), (4096, 0, 1), (4096, 0, 2),
                                  (4099, 1, 3), (33, 0, 0), (65536, 0, 0)]:
                 names = ["packed_integer", "packed_lift", "packed_single", "packed_adaptive"]
+                names += ["pair32", "pair64", "pair128", "pair256", "single64", "single128",
+                          "probe32", "probe64", "probe128"]
                 if kind < 2:
                     names.append("packed_flush")
                 run(lib, session, path.stem, n, off, kind, 17, "as_if_row", names)

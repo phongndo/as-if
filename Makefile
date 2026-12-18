@@ -63,3 +63,4 @@ clean:
 
 include kernels/targets.mk
 include llvm/targets.mk
+include benchmarks/llama.mk
