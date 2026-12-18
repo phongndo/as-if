@@ -58,7 +58,7 @@ check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa differenc
 check: dot-isa dot-text tile-isa dot merge-isa
 DOT_TILES := build/dot-x86_64.o build/dot-narrow.o
 DOT_HEADERS := kernels/x86_64/dot.h tests/kernels/live.h tests/kernels/dot_text.h
-DOT_DEPS := tests/kernels/dot.c $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
+DOT_DEPS := tests/kernels/dot.c tests/kernels/dot_reference.h $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
 
 build/test-dot: $(DOT_DEPS)
 	clang $(FLAGS) $< $(DOT_TILES) -o $@

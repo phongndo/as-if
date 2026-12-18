@@ -194,4 +194,12 @@ run_cmd do
 #print axioms AsIf.X86.Dot.Panel.calls_length
 #print axioms AsIf.X86.Dot.Panel.Rows.unique
 #print axioms AsIf.X86.Dot.Panel.matched
+#print axioms AsIf.X86.Dot.Fixed.symbolic
+#print axioms AsIf.X86.Dot.Fixed.safe
+#print axioms AsIf.X86.Dot.Fixed.twelve
+#print axioms AsIf.X86.Dot.Fixed.lane
+#print axioms AsIf.X86.Dot.Fixed.upper
+#print axioms AsIf.X86.Dot.Fixed.Image.correct
+#print axioms AsIf.X86.Dot.Fixed.Image.result
+#print axioms AsIf.X86.Dot.Fixed.Image.equivalent
 #print axioms AsIf.Quantize257.unique_nearest_on_grid

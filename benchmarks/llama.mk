@@ -75,6 +75,16 @@ build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) tests/kernels/ggml_text.h benchmar
 ggml-dot: build/test-ggml-dot
 	./$<
 
+build/test-ggml-fixed: $(FIXED_DEPS) $(LLAMA_LIB) tests/kernels/ggml_text.h benchmarks/llama.mk
+	clang $(FLAGS) -Ibuild $(LLAMA_INC) -DGGML $< build/fixed.o $(LLAMA_LINK) -ldl -o $@
+
+.PHONY: ggml-fixed fixed-library
+ggml-fixed: build/test-ggml-fixed
+	./$<
+
+fixed-library: fixed-replay library-text ggml-fixed
+	python3 -B tools/check_fixed.py --library build/test-ggml-fixed
+
 build/smol-all: $(SMOL_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DSTOCK -DALL_LOGITS $< $(SMOL_LIBS) -o $@
 

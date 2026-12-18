@@ -68,6 +68,7 @@ clean:
 	rm -rf build .lake/build
 
 include kernels/targets.mk
+include kernels/fixed.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
 include experiments/odd/targets.mk

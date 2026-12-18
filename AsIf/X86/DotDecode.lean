@@ -3,7 +3,7 @@ import AsIf.X86.DotMachine
 /-!
 Long-mode decoder for the dot kernel. Intel SDM vol. 2 §2, 325383-093US.
 Accept only register arithmetic, unmasked EVEX, ordinary 64-bit SIB
-addresses and nonnegative disp8 (full vector tuple). The vector FP
+addresses and nonnegative disp8 (full vector tuple) or disp32. The vector FP
 instructions either have fixed rounding or specify RN-SAE / SAE.
 -/
 
@@ -36,6 +36,10 @@ private def evex (p0 p1 p2 op m : Byte) (tail : Code) : Option (Op × Code) := d
     | 1, x :: more =>
       guard (x.toNat < 128)
       return (.load d base (64 * x.toNat), more)
+    | 2, i :: j :: k :: l :: more =>
+      -- A full displacement is in bytes. Only disp8 scales by 64.
+      guard (l.toNat < 128)
+      return (.load d base (imm32 i j k l).toNat, more)
     | _, _ => none
   else
     match map, pp, w, form, op.toNat, tail with
