@@ -66,6 +66,27 @@ product are multiples of `S²`, giving the gap.
 
 The definitions use exact integer arithmetic. The theorems do not by
 themselves establish how a compiler matches IR or which bytes execute.
+
+### Prior work
+
+The adjacent-product criterion is the **Tuckerman rounding test**.
+P. W. Markstein describes it in [*Computation of elementary functions on
+the IBM RISC System/6000 processor*](https://doi.org/10.1147/rd.341.0111)
+(1990), equation (10) and the subsequent discussion of `x − g² = ±g`.
+It decides whether a candidate square root is rounded correctly. Here
+we use each endpoint independently to eliminate an operation whose only
+observable is a comparison. For the general no-midpoint result, see
+[Jeannerod, Louvet, Muller and Panhaleux](https://doi.org/10.1109/TC.2010.144)
+(2011), §2.1. [Kahan's 1996 test note](https://people.eecs.berkeley.edu/~wkahan/SQRTest.pdf)
+explains why random testing alone misses near-midpoint cases.
+
+[GCC `match.pd`](https://gnu.googlesource.com/gcc/+/5e9057c66637d0799fd249f0fce965febcac3128/gcc/match.pd#8991)
+already handles several constant square-root comparisons under
+`flag_unsafe_math_optimizations && !flag_errno_math`. Its general case
+starts from a rounded square and checks square roots at that value and
+possibly a neighbor. The LLVM experiment uses directed products and
+requires no fast-math flags. No claim of priority for the arithmetic
+criterion or the idea of optimizing these comparisons is intended.
 The related LLVM discussions include [#55918](https://github.com/llvm/llvm-project/issues/55918),
 [#91707](https://github.com/llvm/llvm-project/pull/91707) and the
 [zero-threshold case](https://github.com/llvm/llvm-project/pull/101626).

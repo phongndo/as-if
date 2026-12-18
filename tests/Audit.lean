@@ -29,6 +29,8 @@ run_cmd do
 #print axioms AsIf.BF16.biasShift_eq_spec
 #print axioms AsIf.BF16.finite
 #print axioms AsIf.Grid.optimal
+#print axioms AsIf.Grid.round_optimal
+#print axioms AsIf.Grid.round_mono
 #print axioms AsIf.Grid.root_optimal
 #print axioms AsIf.RootCompare.binary32
 #print axioms AsIf.RootCompare.binary64

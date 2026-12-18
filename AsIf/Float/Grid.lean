@@ -65,13 +65,15 @@ def distance (a b : Nat) : Nat := a - b + (b - a)
 
 /-- The cut characterization really minimizes absolute error, against
 *every* point on the grid. A tie can only be with an odd neighbor. -/
-theorem optimal {g : Nat → Nat} (inc : ∀ {i j}, i < j → g i < g j)
-    {x k : Nat} (h : NearestEven g x k) (j : Nat) (diff : j ≠ k) :
+theorem optimal_bounded {g : Nat → Nat} (inc : ∀ {i j}, i < j → g i < g j)
+    {x k endp : Nat} (hk : k ≤ endp)
+    (h : ∀ i, i < endp → (i < k ↔ Above (g i) (g (i+1)) i x))
+    (j : Nat) (hj : j ≤ endp) (diff : j ≠ k) :
     distance x (g k) < distance x (g j) ∨
     (distance x (g k) = distance x (g j) ∧ k % 2 = 0 ∧ j % 2 = 1) := by
   unfold distance
   rcases Nat.lt_or_gt_of_ne diff with lt | gt
-  · have cut := (h (k-1)).mp (by omega)
+  · have cut := (h (k-1) (by omega)).mp (by omega)
     rw [Nat.sub_add_cancel (by omega)] at cut
     unfold Above at cut
     have := inc lt
@@ -79,13 +81,19 @@ theorem optimal {g : Nat → Nat} (inc : ∀ {i j}, i < j → g i < g j)
     · rw [show k - 1 = j by omega] at cut; omega
     · have := inc (show j < k - 1 by omega)
       omega
-  · have cut := (not_congr (h k)).mp (Nat.lt_irrefl k)
+  · have cut := (not_congr (h k (by omega))).mp (Nat.lt_irrefl k)
     unfold Above at cut
     have := inc gt
     by_cases adj : k + 1 = j
     · rw [adj] at cut; omega
     · have := inc (show k + 1 < j by omega)
       omega
+
+theorem optimal {g : Nat → Nat} (inc : ∀ {i j}, i < j → g i < g j)
+    {x k : Nat} (h : NearestEven g x k) (j : Nat) (diff : j ≠ k) :
+    distance x (g k) < distance x (g j) ∨
+    (distance x (g k) = distance x (g j) ∧ k % 2 = 0 ∧ j % 2 = 1) :=
+  optimal_bounded inc (Nat.le_max_left k j) (fun i _ => h i) j (Nat.le_max_right k j) diff
 
 theorem bracket {g : Nat → Nat} (inc : ∀ {i j}, i < j → g i < g j)
     {x i k : Nat} (lo : g i ≤ x) (hi : x ≤ g (i+1)) (near : k = i ∨ k = i+1)

@@ -12,8 +12,8 @@ structure Format where
   sign : Nat
   precision : 2 ≤ n
   pos : 0 < inf
-  room : inf < sign
-  one : 2^q ≤ Grid.value n inf
+  nanSpace : inf + 1 < sign
+  oneFinite : 2^q ≤ Grid.value n (inf-1)
 
 namespace Format
 
@@ -37,6 +37,18 @@ theorem endpoint (f : Format) : f.last + 1 = f.inf :=
   Nat.sub_add_cancel f.pos
 
 theorem nt (f : Format) : 0 < f.n := Nat.lt_of_lt_of_le (by decide) f.precision
+
+theorem room (f : Format) : f.inf < f.sign := Nat.lt_trans (Nat.lt_succ_self _) f.nanSpace
+
+theorem one (f : Format) : 2^f.q ≤ Grid.value f.n f.inf :=
+  Nat.le_trans f.oneFinite (Nat.le_of_lt (Grid.increasing f.nt (Nat.sub_lt f.pos (by decide))))
+
+theorem last_pos (f : Format) : 0 < f.last := by
+  have h : 2^f.q ≤ Grid.value f.n f.last := f.oneFinite
+  apply Nat.pos_of_ne_zero
+  intro eq
+  rw [eq, show Grid.value f.n 0 = 0 by simp [Grid.value]] at h
+  exact Nat.not_lt_of_le h (Nat.pow_pos (by decide))
 
 /-- Projection adequate for comparing a nonnegative result. NaN payloads
 and the two zero signs are invisible. Negative nonzero numbers (including
