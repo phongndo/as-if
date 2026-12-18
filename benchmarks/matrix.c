@@ -19,6 +19,9 @@ static __typeof__(llamafile_sgemm) *sgemm;
 static dot *row;
 static int mode;
 static struct matrix_stats stats;
+/* Only the thread that initialized the driver may execute these calls.
+ * Its own schedstat is sampled around each monitored command. */
+static _Thread_local bool owner;
 
 /* 0..3 isolate the two order switches. Later commands attempt a product
  * and inherit the indicated reference on DECLINE or REDO. The last
@@ -181,7 +184,7 @@ void matrix_report(const char *phase, int queries, int repeats, int all_logits) 
 
 void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params *p,
                                          struct ggml_tensor *dst) {
-    if (p->ith || p->nth != 1 || p->use_ref) abort();
+    if (!owner || p->ith || p->nth != 1 || p->use_ref) abort();
 #ifdef MATRIX_TRACE
     ++fa;
     long_queries += dst->src[0]->ne[1] >= 64;
@@ -195,6 +198,7 @@ void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params *p,
 }
 
 void matrix_init(void) {
+    owner = true;
     original_attention = dlsym(RTLD_NEXT, "ggml_compute_forward_flash_attn_ext");
     if (!original_attention || original_attention == ggml_compute_forward_flash_attn_ext) abort();
     sgemm = dlsym(RTLD_NEXT, "llamafile_sgemm");
@@ -211,6 +215,7 @@ void matrix_init(void) {
 }
 
 void matrix_select(int c) {
+    if (!owner) abort();
     if (c >= '0' && c <= '9') mode = c - '0';
     else if (c >= 'A' && c <= 'Z' && c != 'S') mode = 10 + c - 'A';
     else abort();
@@ -252,7 +257,7 @@ bool llamafile_sgemm(const struct ggml_compute_params *params, int64_t m, int64_
                      void *c, int64_t ldc, int ta, int tb, int tc) {
     if (ta != GGML_TYPE_BF16 || tb != GGML_TYPE_BF16 || tc != GGML_TYPE_F32)
         return sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
-    if (params->nth != 1 || params->ith || params->use_ref) abort();
+    if (!owner || params->nth != 1 || params->ith || params->use_ref) abort();
     enum matrix_status status = mode < 4 ? DECLINE :
         matrix_product(policies[mode].product, original_row, m, n, k, a, lda, b, ldb, c, ldc);
     int how = 0;

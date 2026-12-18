@@ -132,16 +132,21 @@ matrix-check: matrix-text panel-isa matrix-products build/smol-stock build/smol-
 matrix-sweep: matrix-text panel-isa build/smol-stock build/smol-all
 	python3 -B benchmarks/matrix.py --sweep
 
-MATRIX_TIME := build/matrix-time build/matrix-alt build/matrix-full
-$(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS)
-	$(ROW_CC) $(MATRIX_FLAGS) -DTIMING $(if $(filter build/matrix-full,$@),-DALL_LOGITS) \
-		$(if $(filter build/matrix-alt,$@),build/fixed.o build/dot-narrow.o build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
+MATRIX_TIME := build/matrix-time build/matrix-alt build/matrix-full build/matrix-full-alt
+$(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS) benchmarks/inference_wait.h
+	$(ROW_CC) $(MATRIX_FLAGS) -DTIMING $(if $(filter build/matrix-full%,$@),-DALL_LOGITS) \
+		$(if $(filter %-alt,$@),build/fixed.o build/dot-narrow.o build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
 		$(SMOL_LIBS) -o $@
 
 bench-matrix: matrix-check library-isa $(MATRIX_TIME)
 	$(call CHECK_TILES,$(MATRIX_TIME))
 	python3 -B tools/check_fixed.py --mapped-only $(MATRIX_TIME)
 	python3 -B benchmarks/matrix_time.py --check
+
+.PHONY: bench-tiles
+TILES_CPU ?= 11
+bench-tiles: bench-matrix fixed-library
+	python3 -B benchmarks/tiles.py --cpu $(TILES_CPU) --check
 
 .PHONY: library-text library-isa
 build/library-isa: tests/isa/library.c tests/isa/library.S tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB) benchmarks/llama.mk

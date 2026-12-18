@@ -14,8 +14,10 @@ BIN = Path("build")
 
 
 @contextmanager
-def driver(name, prompt, steps, seed, *, all_logits=False):
+def driver(name, prompt, steps, seed, *, all_logits=False, watch=None):
     args = [BIN / name, MODEL, str(prompt), str(steps), str(seed)]
+    if watch is not None:
+        args.append(str(watch.cpu))
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         def read(n):
             data = proc.stdout.read(n)
@@ -35,7 +37,14 @@ def driver(name, prompt, steps, seed, *, all_logits=False):
             proc.stdin.write(command)
             proc.stdin.flush()
             elapsed, = struct.unpack("=Q", read(8))
-            return elapsed, read(4 * width * (steps + (prompt if all_logits else 1)))
+            if watch is not None:
+                wait, = struct.unpack("=Q", read(8))
+            data = read(4 * width * (steps + (prompt if all_logits else 1)))
+            # Drain the command's entire reply before a possible rejection.
+            # Otherwise the child can be blocked writing logits at wait().
+            if watch is not None:
+                watch.sample(elapsed, wait)
+            return elapsed, data
 
         try:
             yield tokens, run

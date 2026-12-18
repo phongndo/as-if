@@ -18,6 +18,9 @@
 #include "../tests/kernels/dot_text.h"
 #include "../tests/kernels/fixed_text.h"
 #include "../tests/kernels/ggml_text.h"
+#ifdef TIMING
+#include "inference_wait.h"
+#endif
 #endif
 
 typedef void convert(const float *, ggml_bf16_t *, int64_t);
@@ -138,7 +141,15 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], CONVERTER))
         return dump_live_text((uintptr_t)candidate, (uintptr_t)as_if_bf16_row_end);
 #endif
+#if defined(MATRIX) && defined(TIMING)
+    /* The extra argument opts into the extended timing protocol. Keep
+     * the original wire format for existing inference experiments. */
+    if (argc != 5 && argc != 6) return 2;
+    const int cpu = argc == 6 ? monitor_cpu(argv[5]) : -1;
+    if (cpu >= 0) (void)runnable_wait(cpu);
+#else
     if (argc != 5) return 2;
+#endif
     const int prompt = atoi(argv[2]), steps = atoi(argv[3]), seed = atoi(argv[4]);
     if (prompt < 1 || prompt > max_batch || steps < 0 || steps > max_steps || seed < 0) return 2;
 #ifndef STOCK
@@ -221,6 +232,9 @@ int main(int argc, char **argv) {
 #endif
         llama_memory_clear(llama_get_memory(ctx), true);
 #ifdef TIMING
+#ifdef MATRIX
+        uint64_t before = cpu < 0 ? 0 : runnable_wait(cpu);
+#endif
         uint64_t start = ns();
 #endif
         int prefill = sequential ? prompt : 1;
@@ -240,7 +254,14 @@ int main(int argc, char **argv) {
 #endif
         }
 #ifdef TIMING
-        uint64_t elapsed = ns() - start;
+        uint64_t end = ns();
+        if (end <= start) abort();
+        uint64_t elapsed = end - start;
+#ifdef MATRIX
+        uint64_t after = cpu < 0 ? 0 : runnable_wait(cpu);
+        if (after < before) abort();
+        uint64_t waiting = after - before;
+#endif
 #else
         uint64_t elapsed = 0;
 #endif
@@ -256,6 +277,9 @@ int main(int argc, char **argv) {
         for (size_t i = 0; i < (size_t)width * (steps+outputs); ++i)
             if (!isfinite(out[i])) abort();
         emit(&elapsed, sizeof elapsed);
+#if defined(MATRIX) && defined(TIMING)
+        if (cpu >= 0) emit(&waiting, sizeof waiting);
+#endif
         emit(out, bytes * (steps + outputs));
         fflush(stdout);
     }
