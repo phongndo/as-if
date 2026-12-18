@@ -1,0 +1,78 @@
+import AsIf.Float.Grid
+
+namespace AsIf
+
+/-- Parameters of a sign-magnitude binary interchange format. `inf` is
+the positive infinity encoding, `sign` the negative zero encoding, `q`
+the negated exponent of the smallest positive subnormal. -/
+structure Format where
+  n : Nat
+  q : Nat
+  inf : Nat
+  sign : Nat
+  precision : 2 ≤ n
+  pos : 0 < inf
+  room : inf < sign
+  one : 2^q ≤ Grid.value n inf
+
+namespace Format
+
+def binary16 : Format :=
+  ⟨1024, 24, 0x7c00, 0x8000, by decide, by decide, by decide, by decide⟩
+
+def bfloat16 : Format :=
+  ⟨128, 133, 0x7f80, 0x8000, by decide, by decide, by decide, by decide⟩
+
+def binary32 : Format :=
+  ⟨0x800000, 149, 0x7f800000, 0x80000000, by decide, by decide, by decide, by decide⟩
+
+set_option exponentiation.threshold 2048 in
+def binary64 : Format :=
+  ⟨2^52, 1074, 0x7ff0000000000000, 0x8000000000000000,
+   by decide, by decide, by decide, by decide⟩
+
+def last (f : Format) := f.inf - 1
+
+theorem endpoint (f : Format) : f.last + 1 = f.inf :=
+  Nat.sub_add_cancel f.pos
+
+theorem nt (f : Format) : 0 < f.n := Nat.lt_of_lt_of_le (by decide) f.precision
+
+/-- Projection adequate for comparing a nonnegative result. NaN payloads
+and the two zero signs are invisible. Negative nonzero numbers (including
+−∞) compare below every valid square root. -/
+inductive Class where
+  | nan
+  | negative
+  | nonneg (code : Nat)
+  deriving DecidableEq, Repr
+
+def classify (f : Format) (bits : Nat) : Class :=
+  let m := bits % f.sign
+  if m > f.inf then .nan
+  else if bits ≥ f.sign ∧ m ≠ 0 then .negative
+  else .nonneg m
+
+theorem classified {f : Format} {bits k : Nat} (h : f.classify bits = .nonneg k) :
+    k ≤ f.inf := by
+  simp only [classify] at h
+  split at h
+  · contradiction
+  · split at h
+    · contradiction
+    · cases h; omega
+
+end Format
+
+/-- LLVM FCmp predicate bits: low to high = equal, greater, less, unordered. -/
+inductive Relation where
+  | eq | gt | lt | uno
+  deriving DecidableEq, Repr
+
+def Relation.test (p : BitVec 4) : Relation → Bool
+  | .eq => p.getLsbD 0
+  | .gt => p.getLsbD 1
+  | .lt => p.getLsbD 2
+  | .uno => p.getLsbD 3
+
+end AsIf
