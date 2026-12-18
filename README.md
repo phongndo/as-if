@@ -48,6 +48,11 @@ cutoff for a chain of operations and a two-product integer implementation.
 The [signed comparison checker](docs/chains.md) also handles offsets,
 positive scaling, FMA and domains that change at a rounded zero.
 
+For a [quotient with two variable operands](docs/divide.md), a comparison
+with `0.5` can double the signed numerator instead. More generally, a
+single wider product at the rounding midpoint handles every positive
+normal binary32 threshold.
+
 ## One rounding for half and BF16 FMA
 
 The two [directed FMAs and a low-bit test](docs/odd.md) preserve every
