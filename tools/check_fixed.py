@@ -159,6 +159,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--library", action="store_true")
+    group.add_argument("--emit-text", action="store_true")
     group.add_argument("--mapped-only", action="store_true")
     parser.add_argument("executables", type=Path, nargs="+")
     args = parser.parse_args()
@@ -169,10 +170,10 @@ def main():
             if hashlib.sha256(live).hexdigest() != EXPECTED:
                 raise ValueError(f"{exe}: unexpected mapped row routine")
         replay("CheckFixedLibrary", library())
-    elif args.mapped_only:
+    elif args.emit_text:
         for (m, n, k), raw in data.items():
             (BUILD / f"as_if_bf16_{m}x{n}_{k}.text").write_bytes(raw)
-    else:
+    elif not args.mapped_only:
         replay("CheckFixed", certificate(data))
 
 

@@ -12,6 +12,12 @@ SWEEP = {
     "serial": "ec46eb4746bdabfc92044cf368720ab5a81022f5737edcad29ed85a25009db2b",
 }
 
+# S is the serial command in the all-position build. Only request the
+# single-column policies when at least one such product occurs.
+WIDE = "567ABCDGHILMNUV"
+ONE = "EFJKO"
+BATCH = "89PQRT"
+
 
 def differences(left, right):
     if len(left) != len(right):
@@ -91,12 +97,13 @@ def check(prompt, steps, seed, all_logits):
                 raise ValueError("attention path changed below tile size")
         if (prompt, steps, seed) == (41, 0, 29):
             witness(tokens, stock, rows, serial, all_logits)
-        for mode, want in ((4, rows), (5, serial), (6, serial), (7, serial),
-                           (8, expected), (9, expected), ("A", serial)):
-            _, got = run(mode)
-            if got != want:
-                raise ValueError(f"matrix mode {mode}: {differences(want, got)}")
-        print(f"matched {len(serial)//4} logits per mode: 4 row; 5–7 and A serial; 8–9 stock",
+        modes = WIDE + (ONE if steps or prompt == 1 or not all_logits else "")
+        for commands, want in (("4", rows), (modes, serial), (BATCH, expected)):
+            for mode in commands:
+                _, got = run(mode)
+                if got != want:
+                    raise ValueError(f"matrix mode {mode}: {differences(want, got)}")
+        print(f"matched {len(serial)//4} logits per mode: 4 row; {modes} serial; {BATCH} stock",
               flush=True)
         return {k: sha256(b).digest() for k, b in
                 (("tokens", tokens), ("stock", stock), ("rows", rows), ("serial", serial))}
@@ -117,6 +124,8 @@ def main():
             continue
         check(64, 0, seed, False)
         check(16, 4, seed, False)
+        check(1, 0, seed, False)
+        check(1, 7, seed, False)
         check(8, 0, seed, True)
     check(41, 0, 29, False)
     if args.sweep:
@@ -126,6 +135,7 @@ def main():
         print("36-case sweep: token and three reference logit digests reproduced")
     else:
         check(64, 0, 29, True)
+        check(65, 0, 29, False)
         check(41, 0, 29, True)
 
 

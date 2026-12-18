@@ -14,6 +14,15 @@ enum product {
     NARROW_ROWS,    /* decoded 4x2, binary32 merge */
     PLAIN_BATCH,    /* 4x4 intrinsics, one accumulator, separate reductions */
     PACKED_BATCH,   /* 4x4 intrinsics, one accumulator, packed reductions */
+    /* Fixed pitch (64, 576, 1536): decoded calls and matching compiler
+     * controls. Single-column paths are reserved for n=1. */
+    TILE_4x2, TILE_4x3, TILE_6x2, TILE_8x1, TILE_12x1,
+    TREE_4x2, TREE_4x3, TREE_6x2, TREE_8x1, TREE_12x1,
+    PANEL_ONE, PANEL_ALL, /* 4x3 with one tile row or all rows per panel */
+    HYBRID_12, GGML_ONE,
+    PACKED_4x6, PACKED_6x4, PLAIN_4x6, PLAIN_6x4, /* one-chain controls */
+    HYBRID_8, HYBRID_TREE,
+    PRODUCT_COUNT,
 };
 
 typedef void row_fn(int, float *, const void *, const void *);

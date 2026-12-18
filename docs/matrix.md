@@ -160,7 +160,7 @@ inside the compiler's independent horizontal reductions, including with
 order in the pinned builds.
 
 `make matrix-products matrix-ubsan` runs the [guard and graph tests](../tests/kernels/product.c).
-The expanded corpus covers 38,640 synthetic products and 4,546,080
+The two-tile build at `db0cada4` covered 38,640 synthetic products and 4,546,080
 output words per build. It includes guard-page ends, offsets 2, 62 and 4
 bytes from alignment for A, B and C respectively, and aliased read-only
 inputs. The packed paths matched their respective fixed-order oracles.
@@ -187,6 +187,96 @@ recomputation was needed on the model sweep. Both 4×2 assembly variants
 have decoded tile proofs. The compiled C panel loops, interposition and graph
 tests provide experimental evidence. Sticky status flags are outside the
 graph comparison. See the [timing plan](../benchmarks/matrix-plan.md).
+
+## Fixed-pitch and larger tiles
+
+The [fixed-pitch dispatch](../experiments/matrix/fixed.h) accepts row
+lengths 64, 576 and 1,536. The [whole-product theorem](x86.md#from-individual-tiles-to-whole-matrices)
+applies to the 15 assembly kernels under the stated caller conditions.
+The matching intrinsics use a fixed pitch, the same panel traversal,
+separate horizontal reductions, two binary32 adds including the initial
+positive zero, and the NaN check. They are empirical controls.
+
+| Mode | Calculation | Shape guard in addition to common checks |
+|---|---|---|
+| B, C, D | Assembly 4×2, 4×3, 6×2 | `m` divisible by tile height, `n` at least tile width |
+| E, F | Assembly 8×1, 12×1 | Same row guard, `n=1` |
+| G, H, I, J, K | Separate trees matching B through F respectively | Same as the corresponding assembly |
+| L, M | Mode C with one tile row or all tile rows per panel | Same as C |
+| N, U | For `n≥3` use C; for `n=2` use B; for `n=1` use F or E respectively | Guard of selected tile |
+| V | Separate trees matching N | Same as N |
+| O | Linked `ggml_vec_dot_bf16` once per row | `n=1` |
+| P, Q | One chain, packed 4×6, 6×4 | `m` divisible by 4, 12 respectively, `n≥6`, `n≥4` respectively |
+| R, T | Separate trees matching P, Q | Same as P, Q |
+
+Only P, Q, R and T target the original batch arithmetic and attention.
+These [24-output intrinsics](../experiments/matrix/batch24.h) allow
+any otherwise supported `k`, including lengths outside the fixed set.
+The other new modes use vector attention and the row order. The
+single-column-only modes leave larger products to row dots. `S` in an
+all-position build still requests sequential inference. Except for L
+and M, a panel spans four tile rows at `k ≤ 1024` and two otherwise.
+
+The number of dots computed can exceed the number stored. For the
+207 wide products of a final-only 64-token batch, B makes 1,214,976
+calls with no discarded results. C makes 835,296 calls and discards
+303,744 results: two columns of every last tile. D makes 809,984
+calls and discards none. For N, add 4,400 calls for the 52,800
+single-column dots. The model has 204,672 dots in a one-token step.
+
+### A guard that depends on the reference
+
+The first 6×4 control checked `m % 6 == 0`. This was insufficient.
+The graph test on 6×2×64 showed the [pinned `tinyBLAS::matmul`](https://github.com/ggml-org/llama.cpp/blob/9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567/ggml/src/ggml-cpu/llamafile/sgemm.cpp#L574-L614)
+declining an even row count. Its three cases require a multiple
+of 16, 8 or 4. Declining routes the graph to the two-chain row dot.
+The distinction survives on entirely finite inputs:
+
+* Use `m=6,n=4,k=64` with both matrices zero except in the first row
+  of each. At indices 0, 2 and 32 set `A` to `4580 c580 3f80` and
+  `B` to `4580 4580 3f80` (hexadecimal BF16).
+* The row routine cancels `2²⁴` and `−2²⁴` in the first tree, then
+  adds 1. A single chain loses 1 in a tie before cancellation.
+  [`Dot.short_difference`](../AsIf/X86/Dot.lean) checks the two words.
+* On z, stock returned `0x3f800000` at `C[0]` and the initial Q returned
+  `0x00000000`. Both 6×4 modes now require a multiple of 12. The graph
+  regression checks that both decline and reproduce every stock word.
+
+### Extended tests
+
+`make matrix-products matrix-ubsan` now checks 124,848 products and
+24,223,068 outputs in each build, plus 216,792 declines with inaccessible
+inputs and output. The 6,720 reduction probes run on 26 paths. The
+packed paths agreed with their fixed-order oracles. The five separate
+two-chain controls G–K changed 186,648, 99,932, 87,290, 650 and 674
+quiet NaNs respectively before fallback in the optimized build. With
+UBSan the counts were 119,094, 122,138, 107,146, 440 and 821. The tests
+require exact non-NaN bits and reject any unguarded difference.
+
+In addition to the original 468 graph cases, the 20 new modes each ran
+1,360 graph cases covering 279,936 output words, including shape and
+pitch declines. All final bytes matched. G–K recomputed 384, 360, 288,
+12 and 12 matrices respectively. P and R each recomputed 384, Q and T
+each recomputed 224, and V recomputed 396. No assembly mode required
+recomputation. These counts include deliberately exceptional inputs.
+
+`make matrix-sweep` compares 22 product modes on every all-position
+request, including the 15 new multi-column modes. Each matched all
+55,001,088 logit words for its reference. The trace checked the following
+counts of intermediate output words **per mode** before handing them to
+the next operator. Declined shapes take the reference path.
+
+| New modes | Words checked in the 36 cases |
+|---|---:|
+| B, D, G, I, N, U, V | 229,027,968 |
+| C, H, L, M | 227,799,936 |
+| P, R | 220,431,744 |
+| Q, T | 225,957,888 |
+
+Single-column-only E, F, J, K and O run separately in `make matrix-check`,
+including 1, 1+7 and 16+4 cases. Both commands check the 41-token witness,
+including token IDs, final logit bytes and greedy choices. The separate
+timing study below predates these fixed-pitch and larger tiles.
 
 ## Whole-model timing
 

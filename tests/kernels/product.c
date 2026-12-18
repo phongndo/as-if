@@ -3,6 +3,7 @@
 #include "../../benchmarks/matrix.h"
 #include "../../experiments/matrix/product.h"
 #include "dot_text.h"
+#include "fixed_text.h"
 #include "ggml_text.h"
 #include "ggml-cpu.h"
 #include <immintrin.h>
@@ -12,6 +13,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include "matrix_cases.h"
 
 typedef ggml_bf16_t bf;
 extern void ggml_vec_dot_bf16(int, float *, size_t, bf *, size_t, bf *, size_t, int);
@@ -35,7 +37,7 @@ static float single(size_t k, const bf *a, const bf *b) {
 }
 
 static size_t words, products;
-static size_t payloads[PACKED_BATCH+1];
+static size_t payloads[PRODUCT_COUNT], accepted[PRODUCT_COUNT], rejected[PRODUCT_COUNT];
 static unsigned state = 47;
 static bf next(unsigned pattern) {
     state = state * 1664525u + 1013904223u;
@@ -50,7 +52,7 @@ static bf next(unsigned pattern) {
 
 static void test(unsigned pattern, size_t m, size_t n, size_t k, unsigned layout) {
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
-    size_t stride = 32*page;
+    size_t stride = (m > 40 ? 64 : 32)*page;
     size_t size = 3*stride + 4*page;
     unsigned char *p = mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED || 2*m*k > stride || 2*n*k > stride || m*n*4 > stride) abort();
@@ -67,19 +69,29 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k, unsigned layout
     float *c = (float *)(layout == 1 ? out+4 : out+stride-bytes);
     if (layout == 1 && ((uintptr_t)a%64 != 2 || (uintptr_t)b%64 != 62 ||
                         (uintptr_t)c%64 != 4)) abort();
-    float *ref = malloc(bytes);
-    if (!ref) abort();
-    for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
-        if (q >= PLAIN_BATCH && n < 4) continue;
-        if (q == GGML_ROWS || q == PLAIN_BATCH) {
-            for (size_t j = 0; j < n; ++j)
-                for (size_t i = 0; i < m; ++i)
-                    if (q == GGML_ROWS) row((int)k, ref+j*m+i, a+i*k, b+j*k);
-                    else ref[j*m+i] = single(k, a+i*k, b+j*k);
+    float *dual = malloc(2*bytes);
+    if (!dual) abort();
+    float *batch = dual + m*n;
+    for (size_t j = 0; j < n; ++j)
+        for (size_t i = 0; i < m; ++i) {
+            row((int)k, dual+j*m+i, a+i*k, b+j*k);
+            batch[j*m+i] = single(k, a+i*k, b+j*k);
         }
+    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+        struct trial t = trials[h];
+        enum product q = t.q;
+        if (!accepts(t, m, n, k)) {
+            if (matrix_product(q, row, m, n, k, NULL, k, NULL, k, NULL, m) != DECLINE) abort();
+            ++rejected[q];
+            continue;
+        }
+        float *ref = t.kind == STOCK_CHAIN ? batch : dual;
         memset(out, 0xa5, stride);
+        for (size_t i = 0; i < bytes; ++i)
+            ((unsigned char *)c)[i] = ~((unsigned char *)ref)[i];
         enum matrix_status status = matrix_product(q, row, m, n, k, a, k, b, k, c, m);
         if (status == DECLINE) abort();
+        ++accepted[q];
         bool nan = false;
         size_t begin = (unsigned char *)c-out;
         for (size_t i = 0; i < begin; ++i) if (out[i] != 0xa5) abort();
@@ -92,10 +104,10 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k, unsigned layout
                 uint32_t got, want;
                 memcpy(&got, c+i, 4);
                 memcpy(&want, ref+i, 4);
-                /* In the two intrinsic controls LLVM can exchange the
+                /* In the separate-tree controls LLVM can exchange the
                  * addends of individual horizontal adds. Count every
                  * changed NaN, even when both are quiet. */
-                if (status == REDO && (q == PLAIN_ROWS || q == PLAIN_BATCH) &&
+                if (status == REDO && (t.kind == GUARDED_DUAL || strchr("9RT", t.mode)) &&
                     (got & 0x7fc00000) == 0x7fc00000 && (want & 0x7fc00000) == 0x7fc00000) {
                     ++payloads[q];
                     continue;
@@ -105,36 +117,43 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k, unsigned layout
                 exit(1);
             }
         }
-        if ((status == REDO) != (nan && (q == PLAIN_ROWS || q >= PLAIN_BATCH))) abort();
+        if ((status == REDO) != (nan && t.kind != DUAL)) abort();
         words += m*n;
         ++products;
     }
-    free(ref);
+    free(dual);
     if (munmap(p, size)) abort();
 }
 
 static void declines(void) {
     unsigned original = _mm_getcsr();
     if (matrix_product((enum product)-1, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4) ||
-        matrix_product(PACKED_BATCH+1, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4) ||
+        matrix_product(PRODUCT_COUNT, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4) ||
+        matrix_product(GGML_ONE, NULL, 4, 1, 64, NULL, 64, NULL, 64, NULL, 4) ||
         matrix_product(GGML_ROWS, NULL, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4)) abort();
-    for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
+    bool seen[PRODUCT_COUNT] = {0};
+    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+        struct trial t = trials[h];
+        enum product q = t.q;
+        int m = t.r, n = t.c;
+        if (seen[q] || !accepts(t, m, n, 64)) abort();
+        seen[q] = true;
         for (int i = -1; i <= 65; ++i) {
-            if (i != 64 && matrix_product(q, row, 4, 4, i, NULL, i, NULL, i, NULL, 4)) abort();
-            if ((i <= 0 || i%4) && matrix_product(q, row, i, 4, 64, NULL, 64, NULL, 64, NULL, i)) abort();
+            if (i != 64 && matrix_product(q, row, m, n, i, NULL, i, NULL, i, NULL, m)) abort();
+            if ((i <= 0 || i%m) && matrix_product(q, row, i, n, 64, NULL, 64, NULL, 64, NULL, i)) abort();
         }
-        for (int n = -1; n < (q >= PLAIN_BATCH ? 4 : 2); ++n)
-            if (matrix_product(q, row, 4, n, 64, NULL, 64, NULL, 64, NULL, 4)) abort();
-        if (matrix_product(q, row, 4, 4, 64, NULL, 65, NULL, 64, NULL, 4) ||
-            matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 63, NULL, 4) ||
-            matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 5)) abort();
+        for (int j = -1; j < n; ++j)
+            if (matrix_product(q, row, m, j, 64, NULL, 64, NULL, 64, NULL, m)) abort();
+        if (matrix_product(q, row, m, n, 64, NULL, 65, NULL, 64, NULL, m) ||
+            matrix_product(q, row, m, n, 64, NULL, 64, NULL, 63, NULL, m) ||
+            matrix_product(q, row, m, n, 64, NULL, 64, NULL, 64, NULL, m+1)) abort();
         const int64_t big = INT64_C(1)<<31, k = big-128;
-        if (matrix_product(q, row, big, 4, 64, NULL, 64, NULL, 64, NULL, big) ||
-            matrix_product(q, row, 4, big, 64, NULL, 64, NULL, 64, NULL, 4) ||
-            matrix_product(q, row, 4, 4, k, NULL, k, NULL, k, NULL, 4)) abort();
+        if (matrix_product(q, row, big*m, n, 64, NULL, 64, NULL, 64, NULL, big*m) ||
+            matrix_product(q, row, m, big, 64, NULL, 64, NULL, 64, NULL, m) ||
+            matrix_product(q, row, m, n, k, NULL, k, NULL, k, NULL, m)) abort();
         for (unsigned bit = 6; bit < 16; ++bit) {
             _mm_setcsr(original ^ (1u << bit));
-            if (matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4)) abort();
+            if (matrix_product(q, row, m, n, 64, NULL, 64, NULL, 64, NULL, m)) abort();
             _mm_setcsr(original);
         }
     }
@@ -151,8 +170,8 @@ static void trees(void) {
             for (unsigned y = 0; y < 16; ++y)
                 for (unsigned z = 0; z < 16; ++z) {
                     if (x == y || y == z || x == z) continue;
-                    bf a[4*64] = {0}, b[4*64] = {0};
-                    for (unsigned i = 0; i < 4; ++i) {
+                    bf a[12*64] = {0}, b[12*64] = {0};
+                    for (unsigned i = 0; i < 12; ++i) {
                         unsigned o = 64*i+32*chain;
                         a[o+2*x].bits = b[o+2*x].bits = 0x4580;
                         a[o+2*y].bits = b[o+2*y].bits = 0x3f80;
@@ -161,10 +180,13 @@ static void trees(void) {
                     }
                     bool lost = __builtin_ctz(x^y) > __builtin_ctz(x^z);
                     uint32_t want = lost ? 0 : 0x3f800000;
-                    for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
-                        float c[16];
-                        if (matrix_product(q, row, 4, 4, 64, a, 64, b, 64, c, 4) != READY) abort();
-                        for (int i = 0; i < 16; ++i)
+                    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+                        struct trial t = trials[h];
+                        enum product q = t.q;
+                        int m = t.r, n = t.c == 1 ? 1 : t.c == 6 ? 6 : 4;
+                        float c[48];
+                        if (matrix_product(q, row, m, n, 64, a, 64, b, 64, c, m) != READY) abort();
+                        for (int i = 0; i < m*n; ++i)
                             if (memcmp(c+i, &want, 4)) {
                                 fprintf(stderr, "tree: path=%d chain=%u triple=%u,%u,%u lane=%d\n",
                                         q, chain, x, y, z, i);
@@ -175,8 +197,8 @@ static void trees(void) {
                     ones += !lost;
                 }
     if (zeros != 2240 || ones != 4480) abort();
-    printf("trees: %zu ordered triples per path (%zu zeros, %zu ones), 16 lanes each\n",
-           zeros+ones, zeros, ones);
+    printf("trees: %zu ordered triples per path (%zu zeros, %zu ones), %d paths\n",
+           zeros+ones, zeros, ones, PRODUCT_COUNT);
 }
 
 static uint64_t finished[256], redone[256];
@@ -243,6 +265,44 @@ static void priorities(void) {
     ggml_free(ctx);
 }
 
+/* A 6x4 tile fits, but ggml declines its one-chain path for m=6.
+ * A pair of opposite products of magnitude 2^24 cancels before adding
+ * the unit in the row order. A single chain loses that unit first. */
+static void order_guard(void) {
+    struct ggml_context *ctx = ggml_init((struct ggml_init_params){.mem_size = 1<<20});
+    if (!ctx) abort();
+    struct ggml_tensor *a = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 64, 6);
+    struct ggml_tensor *b = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, 64, 4);
+    struct ggml_tensor *c = ggml_mul_mat(ctx, a, b);
+    struct ggml_cgraph *g = ggml_new_graph_custom(ctx, 16, false);
+    ggml_build_forward_expand(g, c);
+    bf *x = a->data, *y = b->data;
+    memset(x, 0, 6*64*sizeof *x);
+    memset(y, 0, 4*64*sizeof *y);
+    x[0].bits = y[0].bits = y[2].bits = 0x4580;
+    x[2].bits = 0xc580;
+    x[32].bits = y[32].bits = 0x3f80;
+    float one = single(64, x, y);
+    uint32_t z;
+    memcpy(&z, &one, 4);
+    if (z) abort();
+    const uint32_t want[24] = {0x3f800000};
+    for (const char *p = "0QT"; *p; ++p) {
+        matrix_select(*p);
+        memset(c->data, 0xff, sizeof want);
+        if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS) abort();
+        struct matrix_stats s = matrix_counts();
+        if (memcmp(c->data, want, sizeof want) || s.rows != 1 || s.batch || s.ready || s.redo) {
+            fprintf(stderr, "6x4x64 mode %c: C[0]=%a expected 1, rows=%" PRIu64
+                    " batch=%" PRIu64 " ready=%" PRIu64 "\n",
+                    *p, (double)*(float *)c->data, s.rows, s.batch, s.ready);
+            abort();
+        }
+    }
+    puts("6x4x64: one chain gives 0, stock declines and returns 1; both 6x4 controls declined");
+    ggml_free(ctx);
+}
+
 /* Exercise the actual batched dispatch with a regular ggml threadpool.
  * A per-output oracle with one fixed NaN order cannot establish which
  * operand priority the compiler chose for every upstream tile shape. */
@@ -256,6 +316,7 @@ static void graph(void) {
     state = 0xe7b3082f;
     ggml_cpu_init();
     matrix_init();
+    order_guard();
     priorities();
     for (int m = 4; m <= 16; m *= 2)
         for (size_t j = 0; j < sizeof cols/sizeof *cols; ++j)
@@ -327,9 +388,89 @@ static void graph(void) {
            total, differences);
 }
 
+/* Separate from the original corpus, so its input stream and counts are
+ * unchanged. Force each eligible and ineligible dispatch through real
+ * ggml, including unsupported pitches and row or column remainders. */
+static void more_graphs(void) {
+    const int rows[] = {4, 6, 8, 12, 24};
+    const int cols[] = {1,2,3,4,5,6,7,8,9,10,11,12,13,41,63,64,65};
+    const int lengths[] = {64,128,576,1536};
+    size_t total = 0, skipped[PRODUCT_COUNT] = {0};
+    state = 0xb60fe177;
+    for (size_t r = 0; r < sizeof rows/sizeof *rows; ++r)
+        for (size_t j = 0; j < sizeof cols/sizeof *cols; ++j)
+            for (size_t l = 0; l < sizeof lengths/sizeof *lengths; ++l) {
+                int m = rows[r], n = cols[j], k = lengths[l];
+                struct ggml_context *ctx = ggml_init((struct ggml_init_params){.mem_size = 4<<20});
+                if (!ctx) abort();
+                struct ggml_tensor *a = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, k, m);
+                struct ggml_tensor *b = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, k, n);
+                struct ggml_tensor *c = ggml_mul_mat(ctx, a, b);
+                if (c->type != GGML_TYPE_F32 || c->ne[0] != m || c->ne[1] != n) abort();
+                struct ggml_cgraph *g = ggml_new_graph_custom(ctx, 16, false);
+                ggml_build_forward_expand(g, c);
+                uint32_t ref[2][24*65];
+                for (unsigned pattern = 0; pattern < 4; ++pattern) {
+                    for (int i = 0; i < m*k; ++i) ((bf *)a->data)[i] = next(pattern);
+                    for (int i = 0; i < n*k; ++i) ((bf *)b->data)[i] = next(pattern);
+                    bool nan[2] = {0};
+                    for (int p = 0; p < 2; ++p) {
+                        matrix_select('0'+p);
+                        if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS) abort();
+                        memcpy(ref[p], c->data, 4*m*n);
+                        for (int i = 0; i < m*n; ++i)
+                            nan[p] |= (ref[p][i] & 0x7fffffff) > 0x7f800000;
+                    }
+                    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+                        struct trial t = trials[h];
+                        if (t.mode < 'B') continue;
+                        int p = t.kind != STOCK_CHAIN;
+                        bool run = accepts(t, m, n, k);
+                        bool redo = run && nan[p] && t.kind != DUAL;
+                        bool ready = run && !redo;
+                        bool batch = !ready && !p && n >= 2 && m%4 == 0;
+                        matrix_select(t.mode);
+                        for (int i = 0; i < m*n; ++i) {
+                            uint32_t poison = ~ref[p][i];
+                            memcpy((float *)c->data+i, &poison, 4);
+                        }
+                        if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS) abort();
+                        struct matrix_stats s = matrix_counts();
+                        if (s.ready != ready || s.redo != redo || s.batch != batch ||
+                            s.rows != (!ready && !batch) || s.words != (ready ? (uint64_t)m*n : 0) ||
+                            memcmp(c->data, ref[p], 4*m*n)) {
+                            fprintf(stderr, "graph %c %dx%dx%d pattern=%u expected ready=%d "
+                                    "redo=%d batch=%d; saw %" PRIu64 "/%" PRIu64 "/%" PRIu64 "\n",
+                                    t.mode, m, n, k, pattern, ready, redo, batch, s.ready, s.redo, s.batch);
+                            abort();
+                        }
+                        finished[(unsigned)t.mode] += s.ready;
+                        redone[(unsigned)t.mode] += s.redo;
+                        skipped[t.q] += !run;
+                    }
+                    total += m*n;
+                }
+                ggml_free(ctx);
+            }
+    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+        struct trial t = trials[h];
+        unsigned mode = (unsigned)t.mode;
+        if (mode < 'B') continue;
+        if (!finished[mode] || !skipped[t.q] || (!!redone[mode] != (t.kind != DUAL)) ||
+            finished[mode]+redone[mode]+skipped[t.q] != 1360) abort();
+        printf("ggml mode %c: %" PRIu64 " ready, %" PRIu64 " recomputed, %zu declined\n",
+               mode, finished[mode], redone[mode], skipped[t.q]);
+    }
+    if (total != 279936) abort();
+    printf("ggml graph extension: %zu outputs × 20 modes exact\n", total);
+}
+
 int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "--text"))
-        return !strcmp(argv[2], "ggml_vec_dot_bf16") ? dump_ggml_dot() : dump_dot_tile(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "--text")) {
+        if (!strcmp(argv[2], "ggml_vec_dot_bf16")) return dump_ggml_dot();
+        int rc = dump_dot_tile(argv[2]);
+        return rc == 2 ? dump_fixed_tile(argv[2]) : rc;
+    }
     if (argc != 1) return 2;
     if (!__builtin_cpu_supports("avx512bf16") || (_mm_getcsr() & 0xffc0) != 0x1f80) return 2;
     declines();
@@ -341,10 +482,29 @@ int main(int argc, char **argv) {
                 for (size_t m = 4; m <= 20; m += 4)
                     for (unsigned layout = 0; layout < 3; ++layout)
                         test(p, m, n, lengths[i], layout);
-    if (products != 38640 || words != 4546080) abort();
-    printf("matrix: %zu products, %zu outputs, packed paths matched their fixed-order oracles\n",
-           products, words);
-    printf("quiet NaN word differences in plain row/batch controls: %zu/%zu\n",
-           payloads[PLAIN_ROWS], payloads[PLAIN_BATCH]);
+    const size_t rows[] = {1,4,6,8,12,18,24,30,36,48,60};
+    const size_t extra[] = {64,128,576,1088,1536};
+    for (unsigned p = 0; p < 4; ++p)
+        for (size_t i = 0; i < sizeof extra/sizeof *extra; ++i)
+            for (size_t n = 1; n <= 13; ++n)
+                for (size_t r = 0; r < sizeof rows/sizeof *rows; ++r) {
+                    size_t m = rows[r];
+                    if (m%4 == 0 && m <= 20 && n >= 2) continue;
+                    for (unsigned layout = 0; layout < 3; ++layout)
+                        test(p, m, n, extra[i], layout);
+                }
+    size_t declined = 0;
+    for (int h = 0; h < PRODUCT_COUNT; ++h) {
+        struct trial t = trials[h];
+        enum product q = t.q;
+        if (!accepted[q] || !rejected[q] || accepted[q]+rejected[q] != 13140) abort();
+        declined += rejected[q];
+        printf("mode %c: %zu accepted, %zu declined, %zu provisional NaN differences\n",
+               t.mode, accepted[q], rejected[q], payloads[q]);
+    }
+    if (products != 124848 || words != 24223068 || declined != 216792) abort();
+    printf("matrix: %zu products, %zu outputs, %zu declines; packed paths matched their fixed-order oracles\n",
+           products, words, declined);
     graph();
+    more_graphs();
 }

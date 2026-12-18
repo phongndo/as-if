@@ -16,6 +16,7 @@
 #ifdef MATRIX
 #include "matrix.h"
 #include "../tests/kernels/dot_text.h"
+#include "../tests/kernels/fixed_text.h"
 #include "../tests/kernels/ggml_text.h"
 #endif
 
@@ -126,8 +127,11 @@ static struct llama_batch_ext *batch(struct llama_context *ctx, llama_token *tok
 
 int main(int argc, char **argv) {
 #ifdef MATRIX
-    if (argc == 3 && !strcmp(argv[1], "--text"))
-        return !strcmp(argv[2], "ggml_vec_dot_bf16") ? dump_ggml_dot() : dump_dot_tile(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "--text")) {
+        if (!strcmp(argv[2], "ggml_vec_dot_bf16")) return dump_ggml_dot();
+        int rc = dump_dot_tile(argv[2]);
+        return rc == 2 ? dump_fixed_tile(argv[2]) : rc;
+    }
 #endif
 #ifdef ROW_TEXT
     extern const unsigned char as_if_bf16_row_end[];

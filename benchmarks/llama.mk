@@ -62,10 +62,12 @@ smol-text: proof build/smol-trace build/smol-time
 smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check
 
-MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o $(DOT_TILES)
-PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h benchmarks/llama.mk
-MATRIX_DEPS := $(PRODUCT_DEPS) benchmarks/matrix.h $(DOT_HEADERS) tests/kernels/ggml_text.h
-MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
+MATRIX_TILES := $(DOT_TILES) build/fixed.o
+MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o $(MATRIX_TILES)
+PRODUCT_DEPS := experiments/matrix/product.h experiments/matrix/fixed.h experiments/matrix/batch24.h \
+	kernels/x86_64/dot.h kernels/x86_64/fixed.h build/fixed.inc benchmarks/llama.mk
+MATRIX_DEPS := $(PRODUCT_DEPS) benchmarks/matrix.h $(DOT_HEADERS) tests/kernels/ggml_text.h $(FIXED_HEADERS)
+MATRIX_FLAGS := -Ibuild $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
 build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) tests/kernels/ggml_text.h benchmarks/llama.mk
@@ -89,30 +91,32 @@ build/smol-all: $(SMOL_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DSTOCK -DALL_LOGITS $< $(SMOL_LIBS) -o $@
 
 build/product.o: experiments/matrix/product.c $(PRODUCT_DEPS) | build
-	$(ROW_CC) -c $< -o $@
+	$(ROW_CC) -Ibuild -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
 build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_TRACE $(if $(filter build/matrix-all,$@),-DALL_LOGITS) \
 		$(MATRIX_SRC) $(SMOL_LIBS) -o $@
 
-build/test-product: tests/kernels/product.c build/product.o $(DOT_TILES) benchmarks/matrix.c $(LLAMA_LIB) $(MATRIX_DEPS)
-	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS $< benchmarks/matrix.c build/product.o $(DOT_TILES) $(LLAMA_LINK) -ldl -o $@
+PRODUCT_TEST := tests/kernels/product.c tests/kernels/matrix_cases.h $(MATRIX_TILES) benchmarks/matrix.c $(LLAMA_LIB) $(MATRIX_DEPS)
+build/test-product: $(PRODUCT_TEST) build/product.o
+	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS $< benchmarks/matrix.c build/product.o $(MATRIX_TILES) $(LLAMA_LINK) -ldl -o $@
 
-build/test-product-ubsan: tests/kernels/product.c experiments/matrix/product.c $(DOT_TILES) benchmarks/matrix.c $(LLAMA_LIB) $(MATRIX_DEPS)
+build/test-product-ubsan: $(PRODUCT_TEST) experiments/matrix/product.c
 	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS -O2 -fsanitize=undefined -fsanitize-trap=all \
-		$< benchmarks/matrix.c experiments/matrix/product.c $(DOT_TILES) $(LLAMA_LINK) -ldl -o $@
+		$< benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(LLAMA_LINK) -ldl -o $@
 
 .PHONY: matrix-ubsan
 matrix-ubsan: build/test-product-ubsan
 	./$<
 
-build/panel-isa: tests/isa/panel.c build/product.o $(PRODUCT_DEPS)
-	$(ROW_CC) $< build/product.o -o $@
+build/panel-isa: tests/isa/panel.c tests/isa/fixed_calls.h build/product.o $(PRODUCT_DEPS)
+	$(ROW_CC) -Ibuild $< build/product.o -o $@
 
 .PHONY: panel-isa
 panel-isa: proof build/panel-isa
 	./build/panel-isa | lake env lean -DwarningAsError=true --run tests/isa/Panel.lean
+	./build/panel-isa --fixed | lake env lean -DwarningAsError=true --run tests/isa/FixedPanel.lean
 
 .PHONY: matrix-check matrix-text matrix-products matrix-sweep bench-matrix
 matrix-products: build/test-product
@@ -120,6 +124,7 @@ matrix-products: build/test-product
 
 matrix-text: proof build/matrix-trace build/matrix-all build/test-product build/test-ggml-dot
 	$(call CHECK_TILES,build/matrix-trace build/matrix-all build/test-product build/test-ggml-dot)
+	python3 -B tools/check_fixed.py --mapped-only build/matrix-trace build/matrix-all build/test-product
 
 matrix-check: matrix-text panel-isa matrix-products build/smol-stock build/smol-all
 	python3 -B benchmarks/matrix.py
@@ -130,11 +135,12 @@ matrix-sweep: matrix-text panel-isa build/smol-stock build/smol-all
 MATRIX_TIME := build/matrix-time build/matrix-alt build/matrix-full
 $(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) -DTIMING $(if $(filter build/matrix-full,$@),-DALL_LOGITS) \
-		$(if $(filter build/matrix-alt,$@),build/dot-narrow.o build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
+		$(if $(filter build/matrix-alt,$@),build/fixed.o build/dot-narrow.o build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
 		$(SMOL_LIBS) -o $@
 
 bench-matrix: matrix-check library-isa $(MATRIX_TIME)
 	$(call CHECK_TILES,$(MATRIX_TIME))
+	python3 -B tools/check_fixed.py --mapped-only $(MATRIX_TIME)
 	python3 -B benchmarks/matrix_time.py --check
 
 .PHONY: library-text library-isa

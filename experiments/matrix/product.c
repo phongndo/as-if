@@ -1,5 +1,6 @@
 #include "product.h"
 #include "../../kernels/x86_64/dot.h"
+#include "../../kernels/x86_64/fixed.h"
 
 /* The pinned library uses the usual masked, gradual, nearest-even FP
  * environment. Only output bits are compared; sticky flags may differ. */
@@ -86,6 +87,9 @@ static __m512 packed_batch(input a, input b, size_t k) { return batch(a, b, k, t
 __attribute__((noinline))
 static __m512 plain_batch(input a, input b, size_t k) { return batch(a, b, k, false); }
 
+#include "fixed.h"
+#include "batch24.h"
+
 /* Keep a short panel of weight rows hot while traversing B. For a short
  * last tile, use a complete pair or quartet ending at n and store only
  * the missing columns. Never form an out-of-range pointer for a load. */
@@ -130,10 +134,20 @@ static inline enum matrix_status traverse(enum product which, row_fn *row, size_
 enum matrix_status matrix_product(enum product which, row_fn *row, int64_t m, int64_t n, int64_t k,
                                   const void *a, int64_t lda, const void *b, int64_t ldb,
                                   float *c, int64_t ldc) {
-    if ((unsigned)which > PACKED_BATCH || (which == GGML_ROWS && !row)) return DECLINE;
-    if (m <= 0 || m % 4 || k <= 0 || k % 64 || n < (which >= PLAIN_BATCH ? 4 : 2) ||
+    if ((unsigned)which >= PRODUCT_COUNT || (which == GGML_ROWS && !row)) return DECLINE;
+    if (m <= 0 || k <= 0 || k % 64 || n <= 0 ||
         lda != k || ldb != k || ldc != m || k > INT32_MAX-128 || n > INT32_MAX ||
         m > INT32_MAX || (_mm_getcsr() & 0xffc0) != 0x1f80)
         return DECLINE;
-    return traverse(which, row, m, n, k, a, b, c);
+    if (which <= PACKED_BATCH) {
+        if (m % 4 || n < (which >= PLAIN_BATCH ? 4 : 2)) return DECLINE;
+        return traverse(which, row, m, n, k, a, b, c);
+    }
+    switch (which) {
+    case PACKED_4x6: return wide(4, 6, true, m, n, k, a, b, c);
+    case PACKED_6x4: return wide(6, 4, true, m, n, k, a, b, c);
+    case PLAIN_4x6: return wide(4, 6, false, m, n, k, a, b, c);
+    case PLAIN_6x4: return wide(6, 4, false, m, n, k, a, b, c);
+    default: return fixed(which, row, m, n, k, a, b, c);
+    }
 }

@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include "../../experiments/matrix/product.h"
 #include "../../kernels/x86_64/dot.h"
+#include "../../kernels/x86_64/fixed.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,13 +43,14 @@ __m256 as_if_bf16_4x2_narrow(const void *x, const void *y, size_t k) {
 }
 
 static void row(int k, float *dst, const void *x, const void *y) {
-    if (current != GGML_ROWS) abort();
+    if (current != GGML_ROWS && current != GGML_ONE) abort();
     emit(offset(x, left), offset(y, right), k, offset(dst, dest));
     uint32_t tag = 0x3f000000 + ++serial;
     memcpy(dst, &tag, sizeof tag);
 }
 
-static void check(size_t m, size_t n, size_t k) {
+static void observe_cases(size_t m, size_t n, size_t k, const enum product *paths,
+                          unsigned count, unsigned first) {
     const size_t length = (m+n)*2*k + 128;
     unsigned char *a = mmap(NULL, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     float *buf = malloc((m*n+2)*sizeof(float));
@@ -57,12 +59,11 @@ static void check(size_t m, size_t n, size_t k) {
     left = (uintptr_t)(a+2);
     right = (uintptr_t)(a+2*m*k+62);
     dest = (uintptr_t)c;
-    const enum product paths[] = {GGML_ROWS, PACKED_ROWS, NARROW_ROWS};
-    for (unsigned i = 0; i < sizeof paths/sizeof *paths; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         serial = 0;
         current = paths[i];
         memset(buf, 0xa5, (m*n+2)*sizeof(float));
-        emit(i, m, n, k);
+        emit(first+i, m, n, k);
         if (matrix_product(current, row, m, n, k, (const void *)left, k,
                            (const void *)right, k, c, m) != READY) abort();
         if (fwrite(buf, sizeof(float), m*n+2, stdout) != m*n+2) abort();
@@ -71,7 +72,19 @@ static void check(size_t m, size_t n, size_t k) {
     if (munmap(a, length)) abort();
 }
 
-int main(void) {
+static void check(size_t m, size_t n, size_t k) {
+    const enum product paths[] = {GGML_ROWS, PACKED_ROWS, NARROW_ROWS};
+    observe_cases(m, n, k, paths, sizeof paths/sizeof *paths, 0);
+}
+
+#include "fixed_calls.h"
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--fixed")) {
+        fixed_shapes();
+        return fflush(stdout) != 0;
+    }
+    if (argc != 1) return 2;
     const size_t k[] = {64,576,1024,1088,1536};
     for (size_t i = 0; i < sizeof k/sizeof *k; ++i)
         for (size_t m = 4; m <= 36; m += 4)

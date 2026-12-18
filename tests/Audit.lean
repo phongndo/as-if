@@ -159,6 +159,7 @@ run_cmd do
 #print axioms AsIf.X86.Dot.correct
 #print axioms AsIf.X86.Dot.result
 #print axioms AsIf.X86.Dot.different
+#print axioms AsIf.X86.Dot.short_difference
 #print axioms AsIf.X86.Library.reduced
 #print axioms AsIf.X86.Library.continue_iff
 #print axioms AsIf.X86.Library.correct

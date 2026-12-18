@@ -28,7 +28,7 @@ fixed-ubsan: build/test-fixed-ubsan
 	./$<
 
 fixed-isa: proof build/test-fixed build/fixed-isa
-	python3 -B tools/check_fixed.py --mapped-only build/test-fixed build/fixed-isa
+	python3 -B tools/check_fixed.py --emit-text build/test-fixed build/fixed-isa
 	./build/fixed-isa | lake env lean -DwarningAsError=true --run tests/isa/Tile.lean fixed
 
 fixed-replay: proof $(FIXED_TEST) build/fixed-isa

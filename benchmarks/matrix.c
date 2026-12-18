@@ -21,29 +21,57 @@ static int mode;
 static struct matrix_stats stats;
 
 /* 0..3 isolate the two order switches. Later commands attempt a product
- * and inherit the indicated reference on DECLINE or REDO. */
+ * and inherit the indicated reference on DECLINE or REDO. The last
+ * two fields independently predict dispatch on this model's shapes.
+ * Zero in wide_min disables the multi-column path. S is reserved for
+ * running the unmodified model one token at a time. */
+#define LETTER(c) [10+(c)-'A']
 static const struct policy {
     bool rows, vector;
     enum product product;
+    unsigned wide_min;
+    bool one;
 } policies[] = {
-    [0] = {false, false, 0}, [1] = {true, false, 0},
-    [2] = {true, true, 0},   [3] = {false, true, 0},
-    [4] = {true, false, PACKED_ROWS},
-    [5] = {true, true, PACKED_ROWS},
-    [6] = {true, true, PLAIN_ROWS},
-    [7] = {true, true, GGML_ROWS},
-    [8] = {false, false, PACKED_BATCH},
-    [9] = {false, false, PLAIN_BATCH},
-    [10] = {true, true, NARROW_ROWS},
+    [0] = {false, false, 0, 0, false}, [1] = {true, false, 0, 0, false},
+    [2] = {true, true, 0, 0, false},   [3] = {false, true, 0, 0, false},
+    [4] = {true, false, PACKED_ROWS, 2, false},
+    [5] = {true, true, PACKED_ROWS, 2, false},
+    [6] = {true, true, PLAIN_ROWS, 2, false},
+    [7] = {true, true, GGML_ROWS, 2, false},
+    [8] = {false, false, PACKED_BATCH, 4, false},
+    [9] = {false, false, PLAIN_BATCH, 4, false},
+    LETTER('A') = {true, true, NARROW_ROWS, 2, false},
+    LETTER('B') = {true, true, TILE_4x2, 2, false},
+    LETTER('C') = {true, true, TILE_4x3, 3, false},
+    LETTER('D') = {true, true, TILE_6x2, 2, false},
+    LETTER('E') = {true, true, TILE_8x1, 0, true},
+    LETTER('F') = {true, true, TILE_12x1, 0, true},
+    LETTER('G') = {true, true, TREE_4x2, 2, false},
+    LETTER('H') = {true, true, TREE_4x3, 3, false},
+    LETTER('I') = {true, true, TREE_6x2, 2, false},
+    LETTER('J') = {true, true, TREE_8x1, 0, true},
+    LETTER('K') = {true, true, TREE_12x1, 0, true},
+    LETTER('L') = {true, true, PANEL_ONE, 3, false},
+    LETTER('M') = {true, true, PANEL_ALL, 3, false},
+    LETTER('N') = {true, true, HYBRID_12, 2, true},
+    LETTER('O') = {true, true, GGML_ONE, 0, true},
+    LETTER('P') = {false, false, PACKED_4x6, 6, false},
+    LETTER('Q') = {false, false, PACKED_6x4, 4, false},
+    LETTER('R') = {false, false, PLAIN_4x6, 6, false},
+    LETTER('T') = {false, false, PLAIN_6x4, 4, false},
+    LETTER('U') = {true, true, HYBRID_8, 2, true},
+    LETTER('V') = {true, true, HYBRID_TREE, 2, true},
 };
+#undef LETTER
 
 struct matrix_stats matrix_counts(void) { return stats; }
 
 /* Frozen shape counts in SmolLM2-135M. The last four calls have only
  * one column when requesting just the final logit vector. */
-static int expected_dispatch(int n) {
-    if (mode >= 4 && n >= (policies[mode].rows ? 2 : 4)) return mode;
-    return !policies[mode].rows && n > 1;
+static int expected_dispatch(unsigned n) {
+    const struct policy p = policies[mode];
+    if ((p.one && n == 1) || (p.wide_min && n >= p.wide_min)) return mode;
+    return !p.rows && n > 1;
 }
 
 void matrix_verify(int prompt, int steps, int all_logits, int sequential) {
@@ -53,6 +81,10 @@ void matrix_verify(int prompt, int steps, int all_logits, int sequential) {
     uint64_t ready = how >= 4 ? wide : 0;
     uint64_t batch = how == 1 ? wide : 0;
     uint64_t words = ready ? (all_logits ? 204672 : 151872) * (uint64_t)prompt : 0;
+    if (expected_dispatch(1) >= 4) {
+        ready += 211*passes - wide;
+        words += 204672*(passes - !!wide) + (wide && !all_logits ? 52800 : 0);
+    }
     if (stats.rows != 211*passes - batch - ready || stats.batch != batch ||
         stats.ready != ready || stats.words != words || stats.redo ||
         stats.attention != 30*passes || stats.vector != (policies[mode].vector ? 30*passes : 0) ||
@@ -180,7 +212,7 @@ void matrix_init(void) {
 
 void matrix_select(int c) {
     if (c >= '0' && c <= '9') mode = c - '0';
-    else if (c >= 'A' && c <= 'Z') mode = 10 + c - 'A';
+    else if (c >= 'A' && c <= 'Z' && c != 'S') mode = 10 + c - 'A';
     else abort();
     if ((unsigned)mode >= sizeof policies/sizeof *policies) abort();
     stats = (struct matrix_stats){0};

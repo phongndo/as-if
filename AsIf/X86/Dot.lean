@@ -118,4 +118,14 @@ theorem different :
     row x86 witnessA witnessB 2 = 0x3f800000 ∧
     single x86 witnessA witnessB 4 = 0 := by decide +kernel
 
+/-- The 6×4×64 dispatch counterexample. Products 2²⁴ and −2²⁴ occupy
+different lanes of the first vector. Only the first lane of the second
+vector contributes 1. The separate reduction cancels before the merge. -/
+theorem short_difference :
+    let x : Vec := fun i => match i with
+      | 0 => 0x4580 | 1 => 0xc580 | 16 => 0x3f80 | _ => 0
+    let y : Vec := fun i => match i with
+      | 0 | 1 => 0x4580 | 16 => 0x3f80 | _ => 0
+    row x86 x y 1 = 0x3f800000 ∧ single x86 x y 2 = 0 := by decide +kernel
+
 end AsIf.X86.Dot

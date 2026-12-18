@@ -42,7 +42,11 @@ the final conversions to and from binary64, retaining the positive-zero
 add needed for the correct zero sign.
 [The matrix proof](docs/x86.md#matrix-traversal) composes both decoded
 tiles with the outer loop schedule and compares all output bytes to
-calling the compiled row dot once per cell.
+calling the compiled row dot once per cell. A [symbolic schedule
+checker](docs/x86.md#fixed-pitch-tiles) extends this comparison to 15
+more kernels. The [graph tests](docs/matrix.md#a-guard-that-depends-on-the-reference)
+also caught a dispatch error: for six rows the library changes arithmetic
+order, enough to change a finite result from zero to one.
 With vector attention, both tiles matched every sequential logit
 bit in 36 batch tests. The full graph comparison is empirical. On one
 9950X core, [64-token prefill with the 660-byte tile](docs/matrix.md#whole-model-timing) was
