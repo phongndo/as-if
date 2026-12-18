@@ -115,7 +115,9 @@ one CPU worker and default MXCSR controls.
 | 8 | 4×4 intrinsics, one chain and packed reductions | Original | Noninterposed batch |
 | 9 | 4×4 intrinsics, one chain and separate reductions | Original | Noninterposed batch |
 
-The trace recomputes each intercepted replacement into separate storage
+For the pinned CPU build, [a two-binary proof](x86.md#compiled-ggml-row-dot)
+relates every 4×2 assembly lane to the original compiled row dot at
+the lengths used here. The trace recomputes each intercepted replacement into separate storage
 with the linked row dot or batched SGEMM and checks every byte before
 returning to the graph. For each of modes 4–7 it checked 229,027,968
 intermediate binary32 words over the 36 all-position cases. Modes 8–9

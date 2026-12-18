@@ -63,12 +63,12 @@ smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check
 
 MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o build/dot-x86_64.o
-PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h benchmarks/llama.mk
+PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h tests/kernels/ggml_text.h benchmarks/llama.mk
 MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
-build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) benchmarks/llama.mk
-	clang $(FLAGS) $(LLAMA_INC) -DGGML $< build/dot-x86_64.o $(LLAMA_LINK) -o $@
+build/test-ggml-dot: $(DOT_DEPS) $(LLAMA_LIB) tests/kernels/ggml_text.h benchmarks/llama.mk
+	clang $(FLAGS) $(LLAMA_INC) -DGGML $< build/dot-x86_64.o $(LLAMA_LINK) -ldl -o $@
 
 .PHONY: ggml-dot
 ggml-dot: build/test-ggml-dot
@@ -104,6 +104,17 @@ $(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(PRODUCT_DEPS)
 		$(if $(filter build/matrix-alt,$@),build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
 		$(SMOL_LIBS) -o $@
 
-bench-matrix: matrix-check $(MATRIX_TIME)
+bench-matrix: matrix-check library-isa $(MATRIX_TIME)
 	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o $(MATRIX_TIME)
 	python3 -B benchmarks/matrix_time.py --check
+
+.PHONY: library-text library-isa
+build/library-isa: tests/isa/library.c tests/isa/library.S tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB) benchmarks/llama.mk
+	clang $(FLAGS) $< tests/isa/library.S $(LLAMA_LINK) -ldl -o $@
+
+LIBRARY_TESTS := build/library-isa build/test-ggml-dot build/matrix-trace build/matrix-all $(MATRIX_TIME)
+library-text: proof $(LIBRARY_TESTS)
+	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so $(LIBRARY_TESTS)
+
+library-isa: library-text
+	./build/library-isa | lake env lean --run tests/isa/Library.lean

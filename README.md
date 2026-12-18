@@ -31,6 +31,15 @@ SPIR-V assembly](kernels/vulkan/bf16.spvasm), an independent test oracle
 and a [packed compiler baseline](experiments/bf16/row.c). The AArch64 and GPU
 implementations have separate test evidence.
 
+## Reproducible batched inference
+
+On a [41-token prompt in SmolLM2](docs/matrix.md), the CPU runtime chose
+a different next token when asked to process the same prefix in a batch.
+An eight-output BF16 kernel preserves the reduction order of the single-row
+code. Lean [compares its bytes with the compiled ggml dot routine](docs/x86.md#compiled-ggml-row-dot).
+With vector attention, the tiled version matched every sequential logit
+bit in 36 batch tests. The full graph comparison is empirical.
+
 ## Compiler experiment: eliminate square roots in comparisons
 
 For finite `x ≥ 0` and finite `y > 0`, `RN(√x) < y` is equivalent to
@@ -85,6 +94,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make dot-isa tile-isa dot dot-text` | [Decoded 4×2 BF16 dot tile](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |
+| `make library-isa` | Check the loaded ggml symbol, replay the two-binary proof and compare decoded register and memory effects on hardware |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make chain-ir chain-proof` | Check the `as-if-cuts` lowering for signed chains and all 16 comparison predicates |
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |

@@ -15,6 +15,7 @@
 
 #ifdef MATRIX
 #include "../kernels/x86_64/dot.h"
+#include "../tests/kernels/ggml_text.h"
 extern void matrix_init(void);
 extern void matrix_select(int mode);
 extern void matrix_report(const char *phase);
@@ -129,6 +130,8 @@ int main(int argc, char **argv) {
 #ifdef MATRIX
     if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_4x2"))
         return dump_live_text((uintptr_t)as_if_bf16_4x2, (uintptr_t)as_if_bf16_4x2_end);
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "ggml_vec_dot_bf16"))
+        return dump_ggml_dot();
 #endif
 #ifdef ROW_TEXT
     extern const unsigned char as_if_bf16_row_end[];

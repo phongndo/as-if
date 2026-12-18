@@ -8,6 +8,7 @@
 
 #ifdef GGML
 #include "ggml-cpu.h"
+#include "ggml_text.h"
 typedef ggml_bf16_t bf;
 extern void ggml_vec_dot_bf16(int, float *, size_t, bf *, size_t, bf *, size_t, int);
 #else
@@ -123,6 +124,10 @@ static uint16_t input(unsigned kind, size_t i) {
 }
 
 int main(int argc, char **argv) {
+#ifdef GGML
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "ggml_vec_dot_bf16"))
+        return dump_ggml_dot();
+#endif
     if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_4x2"))
         return dump_live_text((uintptr_t)as_if_bf16_4x2, (uintptr_t)as_if_bf16_4x2_end);
     if (!__builtin_cpu_supports("avx512bf16") || !__builtin_cpu_supports("avx512f") ||

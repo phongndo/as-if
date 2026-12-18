@@ -80,4 +80,10 @@ run_cmd do
 #print axioms AsIf.X86.Dot.correct
 #print axioms AsIf.X86.Dot.result
 #print axioms AsIf.X86.Dot.different
+#print axioms AsIf.X86.Library.reduced
+#print axioms AsIf.X86.Library.continue_iff
+#print axioms AsIf.X86.Library.correct
+#print axioms AsIf.X86.Library.Post.result
+#print axioms AsIf.X86.Library.Post.frame
+#print axioms AsIf.X86.Library.equivalent
 #print axioms AsIf.Quantize257.unique_nearest_on_grid
