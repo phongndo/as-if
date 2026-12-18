@@ -4,6 +4,8 @@
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <string.h>
+#include "../experiments/matrix/product.h"
 #include "ggml-cpu.h"
 #include "ggml-cpu-impl.h"
 #include "llamafile/sgemm.h"
@@ -12,7 +14,12 @@ typedef void dot(int, float *, size_t, ggml_bf16_t *, size_t, ggml_bf16_t *, siz
 typedef void attention(const struct ggml_compute_params *, struct ggml_tensor *);
 static attention *original_attention;
 static __typeof__(llamafile_sgemm) *sgemm;
+static dot *row;
 static int mode;
+
+static void original_row(int k, float *c, const void *a, const void *b) {
+    row(k, c, 0, (ggml_bf16_t *)a, 0, (ggml_bf16_t *)b, 0, 1);
+}
 
 #ifdef MATRIX_TRACE
 enum { limit = 64 };
@@ -25,7 +32,7 @@ static struct shape shapes[limit];
 static unsigned used;
 static uint64_t dots, elements;
 static int fa, long_queries;
-static dot *row;
+static uint64_t verified;
 
 static void count(int64_t m, int64_t n, int64_t k, int64_t lda,
                   int64_t ldb, int64_t ldc, int how) {
@@ -62,6 +69,19 @@ void matrix_report(const char *phase) {
         if (!p.how) expected += p.m*p.n*p.calls;
     }
     if (expected != dots) abort();
+    if (mode >= 4) {
+        uint64_t replaced = 0;
+        for (unsigned i = 0; i < used; ++i) {
+            struct shape p = shapes[i];
+            if (p.n >= (mode >= 8 ? 4 : 2)) {
+                if (p.how != mode) abort();
+                replaced += p.m*p.n*p.calls;
+            }
+        }
+        if (replaced != verified) abort();
+        fprintf(stderr, "  verified matrix outputs=%" PRIu64 "\n", verified);
+    }
+    verified = 0;
     used = 0;
     dots = elements = 0;
     fa = long_queries = 0;
@@ -76,7 +96,7 @@ void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params *p,
     long_queries += dst->src[0]->ne[1] >= 64;
 #endif
     struct ggml_compute_params local = *p;
-    if (mode == 2 || mode == 3) local.use_ref = true;
+    if (mode == 2 || mode == 3 || (mode >= 5 && mode <= 7)) local.use_ref = true;
     original_attention(&local, dst);
 }
 
@@ -85,18 +105,50 @@ void matrix_init(void) {
     if (!original_attention || original_attention == ggml_compute_forward_flash_attn_ext) abort();
     sgemm = dlsym(RTLD_NEXT, "llamafile_sgemm");
     if (!sgemm || sgemm == llamafile_sgemm) abort();
-#ifdef MATRIX_TRACE
     row = dlsym(RTLD_NEXT, "ggml_vec_dot_bf16");
-    if (!row || row == ggml_vec_dot_bf16 ||
+    if (!row) abort();
+#ifdef MATRIX_TRACE
+    if (row == ggml_vec_dot_bf16 ||
         ggml_get_type_traits_cpu(GGML_TYPE_BF16)->vec_dot != (ggml_vec_dot_t)ggml_vec_dot_bf16)
         abort();
+#else
+    if (ggml_get_type_traits_cpu(GGML_TYPE_BF16)->vec_dot != (ggml_vec_dot_t)row) abort();
 #endif
 }
 
 void matrix_select(int c) {
     mode = c - '0';
-    if (mode < 0 || mode > 3) abort();
+    if (mode < 0 || mode > 9) abort();
 }
+
+#ifdef MATRIX_TRACE
+/* Audit the intermediate matrix before any consuming operator. Both
+ * references go straight to the linked runtime, bypassing the counters. */
+static void compare(const struct ggml_compute_params *params, int64_t m, int64_t n, int64_t k,
+                    const ggml_bf16_t *a, const ggml_bf16_t *b, const float *c) {
+    size_t bytes = (size_t)m*n*sizeof(float);
+    float *want = malloc(bytes);
+    if (!want) abort();
+    memset(want, 0x55, bytes);
+    if (mode >= 8) {
+        if (!sgemm(params, m, n, k, a, k, b, k, want, m,
+                   GGML_TYPE_BF16, GGML_TYPE_BF16, GGML_TYPE_F32)) abort();
+    } else {
+        for (int64_t j = 0; j < n; ++j)
+            for (int64_t i = 0; i < m; ++i)
+                original_row((int)k, want + j*m + i, a + i*k, b + j*k);
+    }
+    if (memcmp(c, want, bytes)) {
+        size_t i = 0;
+        while (!memcmp(c+i, want+i, sizeof(float))) ++i;
+        fprintf(stderr, "mode %d matrix %" PRId64 "x%" PRId64 "x%" PRId64
+                " at %zu: %a expected %a\n", mode, m, n, k, i, c[i], want[i]);
+        abort();
+    }
+    verified += m*n;
+    free(want);
+}
+#endif
 
 bool llamafile_sgemm(const struct ggml_compute_params *params, int64_t m, int64_t n, int64_t k,
                      const void *a, int64_t lda, const void *b, int64_t ldb,
@@ -104,8 +156,19 @@ bool llamafile_sgemm(const struct ggml_compute_params *params, int64_t m, int64_
     if (ta != GGML_TYPE_BF16 || tb != GGML_TYPE_BF16 || tc != GGML_TYPE_F32)
         return sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
     if (params->nth != 1 || params->ith || params->use_ref) abort();
-    int how = mode == 1 || mode == 2 ? 0 :
-              sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
+    static const enum product products[] = {
+        [4] = PACKED_ROWS, [5] = PACKED_ROWS, [6] = PLAIN_ROWS, [7] = GGML_ROWS,
+        [8] = PACKED_BATCH, [9] = PLAIN_BATCH,
+    };
+    int how = 0;
+    if (mode >= 4 && matrix_product(products[mode], original_row, m, n, k, a, lda, b, ldb, c, ldc) == READY) {
+        how = mode;
+#ifdef MATRIX_TRACE
+        compare(params, m, n, k, a, b, c);
+#endif
+    } else if (mode == 0 || mode == 3 || mode >= 8) {
+        how = sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
+    }
 #ifdef MATRIX_TRACE
     count(m, n, k, lda, ldb, ldc, how);
 #endif

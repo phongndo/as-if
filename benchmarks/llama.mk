@@ -62,7 +62,8 @@ smol-text: proof build/smol-trace build/smol-time
 smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check
 
-MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c
+MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o build/dot-x86_64.o
+PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h benchmarks/llama.mk
 MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
@@ -76,10 +77,33 @@ ggml-dot: build/test-ggml-dot
 build/smol-all: $(SMOL_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DSTOCK -DALL_LOGITS $< $(SMOL_LIBS) -o $@
 
-build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC)
+build/product.o: experiments/matrix/product.c $(PRODUCT_DEPS) | build
+	$(ROW_CC) -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC) $(PRODUCT_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_TRACE $(if $(filter build/matrix-all,$@),-DALL_LOGITS) \
 		$(MATRIX_SRC) $(SMOL_LIBS) -o $@
 
-.PHONY: matrix-check
-matrix-check: build/smol-stock build/smol-all build/matrix-trace build/matrix-all
+build/test-product: tests/kernels/product.c build/product.o build/dot-x86_64.o benchmarks/matrix.c $(LLAMA_LIB) $(PRODUCT_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) $< benchmarks/matrix.c build/product.o build/dot-x86_64.o $(LLAMA_LINK) -ldl -o $@
+
+.PHONY: matrix-check matrix-text matrix-products bench-matrix
+matrix-products: build/test-product
+	./$<
+
+matrix-text: proof build/matrix-trace build/matrix-all
+	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o build/matrix-trace build/matrix-all
+
+matrix-check: matrix-text matrix-products build/smol-stock build/smol-all
 	python3 -B benchmarks/matrix.py
+
+MATRIX_TIME := build/matrix-time build/matrix-alt build/matrix-full
+$(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(PRODUCT_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) -DTIMING $(if $(filter build/matrix-full,$@),-DALL_LOGITS) \
+		$(if $(filter build/matrix-alt,$@),build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
+		$(SMOL_LIBS) -o $@
+
+bench-matrix: matrix-check $(MATRIX_TIME)
+	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o $(MATRIX_TIME)
+	python3 -B benchmarks/matrix_time.py --check

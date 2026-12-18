@@ -28,6 +28,14 @@ def changes(left, right):
     return [(i, a, b) for i, (a, b) in enumerate(zip(greedy(left), greedy(right))) if a != b]
 
 
+def serial_logits(prompt, steps, seed, tokens, all_logits=False):
+    with driver("smol-all", prompt, steps, seed, all_logits=True) as (other, run):
+        if other != tokens:
+            raise ValueError("serial tokens")
+        _, data = run("S")
+        return data if all_logits else data[-49152*4*(steps+1):]
+
+
 def witness(tokens, stock, rows, serial):
     if digest(tokens) != "ec252fd4a263ce8134d3d76f2f2ddfab0a66402d2ba7f0557bc16b07b83c7d57":
         raise ValueError("unexpected 41-token sequence")
@@ -43,8 +51,7 @@ def check(prompt, steps, seed, all_logits):
     plain = "smol-all" if all_logits else "smol-stock"
     with driver(plain, prompt, steps, seed, all_logits=all_logits) as (tokens, run):
         _, expected = run(0)
-        if all_logits:
-            _, serial = run("S")
+    serial = serial_logits(prompt, steps, seed, tokens, all_logits)
     with driver(name, prompt, steps, seed, all_logits=all_logits) as (other, run):
         if tokens != other:
             raise ValueError("tokens")
@@ -55,23 +62,27 @@ def check(prompt, steps, seed, all_logits):
         print(f"seed={seed} batch={prompt}+{steps} all={all_logits} tokens={digest(tokens)} "
               f"stock={digest(stock)} row={digest(rows)} {differences(stock, rows)}", flush=True)
         print(f"greedy changes (output index, stock, row): {changes(stock, rows)}", flush=True)
+        _, both = run(2)
+        if serial != both:
+            raise ValueError("unexplained difference from one-token evaluation")
         if all_logits:
-            _, both = run(2)
             _, attention = run(3)
             print(f"serial={digest(serial)} vs stock: {differences(serial, stock)} "
                   f"vs row: {differences(serial, rows)}", flush=True)
             print(f"vs attention: {differences(serial, attention)} "
                   f"vs both: {differences(serial, both)}", flush=True)
             print(f"greedy (output index, serial, stock): {changes(serial, stock)}", flush=True)
-            if serial != both:
-                raise ValueError("unexplained difference from one-token evaluation")
             if prompt < 64 and (rows != both or stock != attention):
                 raise ValueError("attention path changed below tile size")
         elif (prompt, steps, seed) == (41, 0, 29):
-            with driver("smol-all", prompt, steps, seed, all_logits=True) as (ids, run_serial):
-                if ids != tokens:
-                    raise ValueError("serial tokens")
-                witness(tokens, stock, rows, run_serial("S")[1])
+            witness(tokens, stock, rows, serial)
+        for mode, want in ((4, rows), (5, serial), (6, serial), (7, serial),
+                           (8, expected), (9, expected)):
+            _, got = run(mode)
+            if got != want:
+                raise ValueError(f"matrix mode {mode}: {differences(want, got)}")
+        print(f"matched {len(serial)//4} logits per mode: 4 row; 5–7 serial; 8–9 stock",
+              flush=True)
 
 
 def main():

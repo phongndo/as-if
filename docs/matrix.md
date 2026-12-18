@@ -89,3 +89,77 @@ The tested `libggml-cpu.so` SHA-256 was
 `94591677eff390ff46db2117e04e34dd0f7ef2da1b01630ef6d5267e8ba06667`,
 `libllama.so` was
 `c256a3b1ef29044e6d1cd712b10f8117d4ec70d2f638d034d9acd7bda5f535e9`.
+
+## Batching with the row result
+
+The [decoded 4×2 tile](x86.md#660-byte-bf16-dot-tile) computes eight
+outputs in parallel. Its 16 accumulators keep the row order. A
+[panel loop](../experiments/matrix/product.c) uses 16 consecutive weight
+rows for `k=576` and eight for `k=1536`, traversing the batch in pairs.
+When the last column is alone it computes the last two columns and stores
+only the missing output. Single-column problems continue to use ggml.
+The input and output strides must be `k,k,m`, `m` divisible by four and
+`k` a positive multiple of 64. The experiment requires disjoint output,
+one CPU worker and default MXCSR controls.
+
+| Mode | Matrix dispatch | Attention | Comparison in the sweep |
+|---|---|---|---|
+| 0 | Original | Original | Noninterposed batch |
+| 1 | Fallback row dots | Original | Isolate matrix order |
+| 2 | Fallback row dots | Vector | Sequential |
+| 3 | Original | Vector | Isolate attention order |
+| 4 | 4×2 assembly | Original | Mode 1 |
+| 5 | 4×2 assembly | Vector | Sequential |
+| 6 | 4×2 intrinsics, separate reductions | Vector | Sequential |
+| 7 | Same panel loop calling `ggml_vec_dot_bf16` | Vector | Sequential |
+| 8 | 4×4 intrinsics, one chain and packed reductions | Original | Noninterposed batch |
+| 9 | 4×4 intrinsics, one chain and separate reductions | Original | Noninterposed batch |
+
+The trace recomputes each intercepted replacement into separate storage
+with the linked row dot or batched SGEMM and checks every byte before
+returning to the graph. For each of modes 4–7 it checked 229,027,968
+intermediate binary32 words over the 36 all-position cases. Modes 8–9
+checked 225,957,888 each; they leave batches smaller than four to ggml.
+All checks passed. Each mode 4–9 also matched **all 55,001,088 logit
+words** of its corresponding reference, including the greedy witnesses.
+The separate 41-token final-output check is excluded from those counts.
+For 64 tokens and final-only output mode 5 replaced 9,719,808 dots in
+1,214,976 assembly calls. The 52,800 single-column row dots remained.
+
+Checksums for the sweep, SHA-256 of the concatenated 32-byte per-case
+SHA-256 digests, in the seed and length order above:
+
+| Data | SHA-256 |
+|---|---|
+| Token IDs | `461f89134501a140c906cf91a5ec7f06d34df4196f5f7c5f3818d753e599c605` |
+| Stock batch | `ab187491967ed835436cd135aea3d606306bf5085ab345446dd93424df617efe` |
+| Mode 1 | `0b8a1faf86b6272407654beac131f25cc2069d9da09615fe2e132d3c4fcbd3bd` |
+| Sequential | `ec46eb4746bdabfc92044cf368720ab5a81022f5737edcad29ed85a25009db2b` |
+
+## Why the intrinsics paths need a fallback
+
+On the same host, create a BF16×BF16 matrix product with `m=n=4`,
+`k=64`. Fill both inputs with positive zeros except `A[0,0]=0x7fc1`
+and `A[0,2]=0x7fc2`. In `C[2,0]` (column 2, row 0) the compiled
+batched library returns `0x7fc20000`. The packed tree returns
+`0x7fc10000`. These are different quiet NaNs. Operand order can change
+inside the compiler's independent horizontal reductions, including with
+`-fno-fast-math`. The row function and the assembly tile use a fixed
+order in the pinned builds.
+
+`make matrix-products` runs the [guard and graph tests](../tests/kernels/product.c).
+Before any fallback, 7,600 synthetic matrix products covered 900,000
+words. The packed paths matched their respective fixed-order oracles.
+The separate-tree 4×2 and 4×4 controls changed 31,023 and 9,020 quiet
+NaN words respectively. With UBSan those counts became 66,072 and zero.
+Against the actual ggml graph the unguarded packed 4×4 changed 15,210
+of 106,848 words, all quiet NaNs. These adversarial inputs contain
+deliberately dense NaNs. The counts depend on code generation.
+
+Modes 6, 8 and 9 now test every output vector with `VFPCLASSPS`. If
+any result is NaN, the original operation recomputes the entire matrix.
+Modes 4–9 then matched all 106,848 graph outputs each. No recomputation
+was needed on the model sweep. Only the 4×2 assembly has the decoded
+tile proof. The C panel loops, interposition, library and graph tests
+provide experimental evidence. Sticky status flags are outside the
+graph comparison. See the [timing plan](../benchmarks/matrix-plan.md).
