@@ -339,17 +339,21 @@ def promoted_refusals(residual):
     cases = [promote(i) for i in (0, 1, 0x380fffffffffffff, 0x47f0000000000000,
                                   0x7ff0000000000000, 0x7ff0000000000001, 0xbfe0000000000000)]
     cases += [
-        promote(0x3810000000000000, 3), promote(p=1), promote(p=4),
+        promote(0x3810000000000000, 3), promote(0x7ff0000000000000, 3),
+        promote(p=1), promote(p=4),
         src.replace("fpext", "fpext nnan"), src.replace("fdiv", "fdiv fast"),
         src.replace("fcmp", "fcmp nsz"), src.replace(") {", ") strictfp {"),
         src.replace(") {", ") denormal_fpenv(ieee, float: preservesign) {"),
         src.replace(") {", ") denormal_fpenv(dynamic, float: ieee) {"),
+        src.replace(") {", ") denormal_fpenv(preservesign, float: ieee) {"),
         src.replace("%c =", "%left = fcmp ogt float %d, %x\n  %c ="),
         src.replace("%c =", "%left = fcmp ogt double %q, 0.0\n  %c ="),
         src.replace("float", "half"), src.replace("float", "bfloat"),
+        src.replace("%x, %y\n", "%x, %y, !fpmath !0\n") + "\n!0 = !{float 1.0}",
         src.replace("to double\n", "to double, !fpmath !0\n") + "\n!0 = !{float 1.0}",
         promote(n=2).replace("<2 x", "<vscale x 2 x"),
         promote(n=2).replace("splat (double f0x3FD3333333333333)", "<double 0.5, double 1.0>"),
+        promote(n=2).replace("splat (double f0x3FD3333333333333)", "<double 0.5, double poison>"),
     ]
     if residual:
         cases += [promote(0x3810000020000000), promote(0x47efffffffffffff)]

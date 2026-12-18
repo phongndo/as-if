@@ -194,7 +194,9 @@ opts into [the lowering](../llvm/Divide.h). It consumes a single-use `fdiv`
 and a constant or fixed-length vector splat. It handles `ogt` and `oge`,
 their unordered complements, and the four swapped forms. An inclusive
 boundary uses the previous magnitude word before checking applicability;
-`oge +inf` can thus use the overflow midpoint. The pass leaves fast-math
+`oge +inf` on a binary32 quotient compared in binary32 can thus use
+the overflow midpoint. Following promotion to binary64 this particular
+constant fails the range guard. The pass leaves fast-math
 flags, `!fpmath`, strict functions, non-IEEE denormal modes, unsupported
 constants, predications and scalable vectors alone. For binary16 and BF16
 it also requires an IEEE binary32 denormal mode in case legalization
@@ -344,9 +346,9 @@ word by bisection over integers, separately from the plugin's shift.
 
 | Rule | Programs / lanes | Distinct proofs | Refusals | Native pair/shape observations | Stock → replaced `.text` bytes |
 |---|---:|---:|---:|---:|---:|
-| Wider | 432 / 3,024 | 144 | 23 | 14,155,776 | 18,431 → 28,541 |
-| FMA | 360 / 2,520 | 120 | 25 | 11,796,480 | 15,359 → 23,808 |
-| Exponent subtraction | 360 / 2,520 | 120 | 25 | 11,796,480 | 15,359 → 26,496 |
+| Wider | 432 / 3,024 | 144 | 27 | 14,155,776 | 18,431 → 28,541 |
+| FMA | 360 / 2,520 | 120 | 29 | 11,796,480 | 15,359 → 23,808 |
+| Exponent subtraction | 360 / 2,520 | 120 | 29 | 11,796,480 | 15,359 → 26,496 |
 
 All arms matched the integer quotient, independent binary64 promotion
 and comparison. The same two shortcut counterexamples run per rule;
