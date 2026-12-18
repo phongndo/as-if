@@ -3,6 +3,8 @@
 BFONE_DEPS := experiments/odd/bfone.mk $(ODD_DEPS)
 BFONE_MACHINES := v3 zen
 BFONE_IR := $(foreach a,$(BFONE_MACHINES),$(addprefix build/bfone-$(a)-,opt.ll late.ll stock.ll))
+BFONE_IR += $(addprefix build/bfone-,v3-force.ll v3-vec.ll v3-words.ll zen-words.ll)
+BFONE_IR += $(addprefix build/bfone-,v3-clean.ll zen-clean.ll)
 BFONE_ROWS := $(BFONE_IR:.ll=.o) build/bfone.o
 BFONE_LLC := llc -O3 -relocation-model=pic -filetype=obj
 BFONE_TWO := build/bfone-v3-two.o build/bfone-zen-two.o
@@ -56,6 +58,24 @@ build/bfone-%-stock.ll: build/bfone-%-init.ll
 build/bfone-%-late.ll: build/bfone-%-stock.ll $(PLUGIN)
 	$(OPT_BFONE) -S $< -o $@
 
+# Default O3 leaves the BF16 loop scalar on v3. Also compare both late
+# substitutions with the same explicitly vectorized input at width 16.
+build/bfone-v3-force.ll: build/bfone-v3-init.ll
+	opt -force-vector-width=16 -passes='default<O3>,instnamer' -verify-each -S $< -o $@
+
+build/bfone-v3-vec.ll: build/bfone-v3-force.ll $(PLUGIN)
+	$(OPT_BFONE) -S $< -o $@
+
+build/bfone-v3-words.ll: build/bfone-v3-force.ll $(PLUGIN)
+	$(OPT_BFPACK) -S $< -o $@
+
+build/bfone-zen-words.ll: build/bfone-zen-stock.ll $(PLUGIN)
+	$(OPT_BFPACK) -S $< -o $@
+
+# Re-type the loads and stores as i16 before legalizing the bitcasts.
+build/bfone-%-clean.ll: build/bfone-%-words.ll
+	opt -passes=instcombine -verify-each -S $< -o $@
+
 BFONE_INPUTS := $(foreach a,$(BFONE_MACHINES),$(addprefix build/bfone-$(a)-,init.ll pass.ll))
 .SECONDARY: $(BFONE_INPUTS)
 
@@ -72,33 +92,41 @@ $(BFONE_IR:.ll=.o): build/bfone-%.o: build/bfone-%.ll
 .PHONY: bfone-row-proof bfone-code bfone-shapes bfone-replay
 bfone-row-proof: build/bfone-opt.ll $(BFONE_INPUTS) $(BFONE_IR) proof
 	python3 -B tests/llvm/bfone.py --row
+	python3 -B tests/llvm/bfpack.py --row
 
-bfone-replay: bfone-row-proof bfone-proof
-	for m in CheckBFOne CheckBFOneRow; do \
+bfone-replay: bfone-row-proof bfone-proof bfpack-proof
+	for m in CheckBFOne CheckBFOneRow CheckBFPack CheckBFPackRow; do \
 		LEAN_PATH=build LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" \
 			--fresh --verbose $$m; \
 	done
 
 bfone-code: $(BFONE_ROWS)
-	for f in build/bfone.o build/bfone-{v3,zen}-{opt,late}.o; do \
+	for f in build/bfone.o build/bfone-{v3,zen}-{opt,late,clean}.o build/bfone-{v3-vec,zen-words}.o; do \
 		grep -Eq 'vfmadd[0-9]+ss' $$f.dis; \
 		! grep -Eq 'call|vcvtne|\{r[du]-sae\}' $$f.dis || exit 1; \
 	done
-	for f in build/bfone.o build/bfone-{v3,zen}-opt.o build/bfone-zen-late.o; do \
+	for f in build/bfone.o build/bfone-{v3,zen}-{opt,words,clean}.o build/bfone-{v3-vec,zen-late}.o; do \
 		grep -Eq 'vfmadd[0-9]+ps' $$f.dis; done
-	! grep -Eq 'zmm|%k[0-7]' build/bfone-v3-{stock,opt,late}.o.dis
-	! grep -Eq 'vfmadd[0-9]+ps' build/bfone-v3-{late,stock}.o.dis
+	for f in build/bfone-{v3,zen}-{words,clean}.o; do grep -q 'vpsraw' $$f.dis; done
+	! grep -Eq 'zmm|%k[0-7]' build/bfone-v3-{stock,opt,late,vec,force,words,clean}.o.dis
+	! grep -Eq 'vfmadd[0-9]+ps' build/bfone-v3-{late,stock,force}.o.dis
+	test "$$(grep -c __truncsfbf2 build/bfone-v3-words.o.dis)" = 48
+	test "$$(grep -c __truncsfbf2 build/bfone-v3-force.o.dis)" = 17
 	grep -Fq '__truncsfbf2' build/bfone-v3-stock.o.dis
 	grep -Fq 'vcvtne' build/bfone-zen-stock.o.dis
 
-bfone-shapes: bfone-proof
+bfone-shapes: bfone-proof bfpack-proof
 	python3 -B tests/llvm/odd_shapes.py --bfone
 	for cpu in native x86-64-v3; do \
-		p=bfone; if [[ $$cpu == x86-64-v3 ]]; then p=bfone-v3; fi; \
-		$(BFONE_LLC) -mcpu=$$cpu build/$$p-fixture.after.ll -o build/$$p-fixture.o; \
-		$(BFONE_LLC) -mcpu=$$cpu build/bfone-call.ll -o build/$$p-call.o; \
-		$(ODD_CC) -DBFONE -Ibuild tests/llvm/odd_shapes.c build/$$p-{fixture,call}.o -o build/$$p-shapes; \
-		./build/$$p-shapes; \
+		s=; if [[ $$cpu == x86-64-v3 ]]; then s=-v3; fi; \
+		$(BFONE_LLC) -mcpu=$$cpu build/bfone-call.ll -o build/bfone$$s-call.o; \
+		for name in bfone bfpack; do \
+			p=$$name$$s; \
+			$(BFONE_LLC) -mcpu=$$cpu build/$$p-fixture.after.ll -o build/$$p-fixture.o; \
+			$(ODD_CC) -DBFONE -DLABEL=\"$$p\" -Ibuild tests/llvm/odd_shapes.c \
+				build/$$p-fixture.o build/bfone$$s-call.o -o build/$$p-shapes; \
+			./build/$$p-shapes; \
+		done; \
 	done
 
 BFONE_TEST := tests/llvm/bfone.c tests/llvm/odd_oracle.h tests/kernels/vectors.h \
@@ -118,3 +146,17 @@ bfone-ubsan: build/test-bfone-ubsan
 
 bfone-isa: proof build/test-bfone
 	./build/test-bfone --emit | lake env lean --run tests/isa/BFOne.lean
+
+.PHONY: bfloat-load
+bfloat-load: | build
+	opt -passes=verify -disable-output tests/llvm/bfloat-load.ll
+	llc -O3 -mcpu=x86-64-v3 -filetype=obj tests/llvm/bfloat-load.ll -o build/bfloat-load.o
+	sed 's/@load_/@zen_/g' tests/llvm/bfloat-load.ll | \
+		llc -O3 -mcpu=znver5 -filetype=obj -o build/bfloat-load-zen.o
+	sed 's/@load_/@combined_/g' tests/llvm/bfloat-load.ll | \
+		opt -passes=instcombine -verify-each -S -o build/bfloat-load-combined.ll
+	llc -O3 -mcpu=x86-64-v3 -filetype=obj build/bfloat-load-combined.ll -o build/bfloat-load-combined.o
+	llvm-objdump -dr build/bfloat-load{,-combined,-zen}.o > build/bfloat-load.dis
+	test -z "$$(llvm-nm --undefined-only --just-symbol-name build/bfloat-load-combined.o)"
+	$(ODD_CC) tests/llvm/bfloat-load.c build/bfloat-load{,-combined,-zen}.o -o build/bfloat-load
+	./build/bfloat-load

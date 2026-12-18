@@ -269,26 +269,85 @@ number of pairs. It covers little-endian lane splitting, reassembly,
 the block-wide decision and the same NaN choices as `ir_correct`. The
 theorem for a lane does not constrain the contents of other lanes.
 AVX-512 masks tails; AVX2 repeats the last 16 elements when a full
-block fits and uses scalar arithmetic on shorter rows. The memory
-traversal, compiled instructions and `dual` control are tested separately.
+block fits and uses the original 32-bit correction formula on shorter
+rows. Clang also vectorizes part of this short loop. The memory
+traversal, compiled instructions, Clang vector extensions and `dual`
+control are tested separately.
+
+### Interleaved LLVM pass
+
+`as-if-bfpack` selects the same unconditional packed arithmetic for
+little-endian vectors of 8, 16, 32 or 64 elements. It uses `as-if-bfone`
+arithmetic for scalars and the other supported widths. Freeze each
+potentially undefined input **before** joining neighboring halfwords:
+poison in one element of a bitcast pair could otherwise affect its
+defined neighbor.
+
+The [paired expression checker](../tests/llvm/bfpack.py) recognizes
+two lane counts, `N` for the 16-bit words and `N/2` for the 32-bit
+words and FMAs. It allows only the original halfword inputs as sources
+for the widening bitcasts. Each pair has two independently chosen FMA
+NaN results. [`Packed.pair_correct` and `combined_correct`](../AsIf/Optimizations/BFOne/Packed.lean)
+check the reflected expression at either lane index, directly after
+substitution and after `instcombine`. This includes the latter's two
+`or disjoint` flags, `sub nsw`, reordered XOR and sign-bit flip. The
+same evidence limits apply as for the elementwise checks.
+
+* The fixture test again checks 38 functions, 466 lanes, 18 refusals
+  and four kernel-checked counterexamples, this time including mutations
+  to the signed comparison and the addend-distance test. All 38
+  functions are left unchanged under a big-endian layout.
+* On v3, `force` adds `-force-vector-width=16` to the stock `opt`
+  command. It gives a 16-lane site and a scalar tail. `vec` runs the
+  elementwise pass on that IR. On Zen 5 use ordinary stock IR (32 lanes,
+  four lanes, scalar). On both targets `words` runs `as-if-bfpack` on
+  the vectorized input and `clean` adds one `instcombine` after it.
+  The checker reproduces six more `opt` outputs byte for byte, reflects
+  five direct and five combined sites (108 lanes), checks both `vec`
+  sites and rejects 26 altered rows. `bfone-replay` also runs the fresh
+  kernel on `CheckBFPack` and `CheckBFPackRow`.
+
+### A BF16 load can change bits even with an integer freeze
+
+On v3, `words` has two YMM FMAs per 16 results but also **48 calls** to
+`__truncsfbf2` per vector iteration, one per input word. `clean` lets
+LLVM retype the loads and stores as integers; its row shrinks from
+2,615 to 447 bytes with no calls. The corresponding Zen 5 sizes are
+682 and 695 bytes, both free of calls.
+
+`make bfloat-load` isolates an effect hidden by the permissive arithmetic
+NaN contract. The [reduction](../tests/llvm/bfloat-load.ll) loads
+`<16 x bfloat>`, bitcasts to `<16 x i16>`, freezes that integer vector,
+stores it and also stores the paired words with one bit toggled. There
+are no BF16 inserts or FP arithmetic. [Defined bits should survive](odd.md#a-failure-after-correct-ir).
+With `llc -O3 -mcpu=x86-64-v3`, 16 conversion calls quiet all 126
+signaling NaNs in **each** lane, including `7f81 → 7fc1` in the direct
+copy. The [test](../tests/llvm/bfloat-load.c) also undoes the XOR and
+checks that the second output matches the first. Removing the freeze,
+loading integers, adding `instcombine` or targeting `znver5` each
+preserved all 65,536 words at every position. These are observations
+on LLVM 23.1.5 and the linked runtime on `z`. The workaround has only
+been checked for these pipelines.
 
 ### Native controls
 
-* Two separate memory-ABI caller builds each passed 477,184 triples
-  across 38 [functions](../tests/llvm/odd_shapes.c).
+* For each pass two separate memory-ABI caller builds each passed 477,184
+  triples across 38 [functions](../tests/llvm/odd_shapes.c).
 * The [row test](../tests/llvm/bfone.c) compared 8,804,560 triples per
   row against the integer oracle, then 470,470 additional triples with
-  zero or one possible midpoint per row. The five transformed rows and the
-  exact controls passed. V3 stock differed on 104,904 and Zen stock
+  zero or one possible midpoint per row. The ten BFOne and BFPack
+  transformed rows and all eleven exact controls passed. V3 stock and
+  `force` each differed on 104,904 and Zen stock
   on 738,358 triples. The former matched gradual double rounding, the
   latter additionally flushed exponent-zero binary32 results. Each
   row also ran lengths 0–257 with 16 combinations of guard placement,
-  read-only inputs, output canaries and MXCSR checks. The UBSan build
+  read-only inputs, two output canaries and MXCSR checks (198,144 calls
+  in each build). The UBSan build
   instruments the test driver, packed and TwoSum controls; separately
   compiled LLVM objects and the original odd controls execute unchanged.
 * `bfone-isa` sends 16,384 observations from that driver to
   [Lean](../tests/isa/BFOne.lean). The separately computed binary32 FMA,
-  ten compiled row outputs and integer oracle all matched, with 535 NaNs
+  15 compiled row outputs and integer oracle all matched, with 535 NaNs
   and 1,155 corrections to gradual double rounding. This compares results;
   it does not decode the instructions or inspect internal registers.
 * The independent [TwoSum controls](../experiments/odd/twosum.c) use
@@ -311,5 +370,12 @@ Selected SHA-256 values on `z`, LLVM 23.1.5:
 8c382a3296079c0b2f9269a8127ad07a0a0ccc056a55e47cadbf06fc1d40143a  build/CheckBFOneRow.lean
 62a9ac8225df84a2119964a41eeb49763d737a3d13d335542cc78b9275b727ef  build/bfone-v3-packed.o
 dd725ed68b1340f6a14b026ebd8cca0da0d8e76a37ecb60a89098164514b584b  build/bfone-zen-packed.o
-2439b2e4a3ac73fc256b087e0819ff47dc314e3caec51ee7e1e27dce2d0f26aa  ./build/test-bfone --emit
+d99e75021bbb4719b5771348d910fa97754879a2d9b337b9a084fd4f5ccc9580  build/bfone-v3-words.ll
+d674ca6507ada0e35ac00b8a893cceacf4422ffe00a21b08cbaa58cf5f40b3c2  build/bfone-v3-clean.ll
+7616e213362827901cbf392884dc9f0d26ee7d2febd326dbc2ebced2c7f600a0  build/bfone-zen-words.ll
+a38182108229ebb466e974e6057b17d5704702b820b67b5a3c9ebac65098d0ce  build/bfone-zen-clean.ll
+fe68a0bb3a4a83de0d20185a43d551fd7058bccdc1aa6727ba88e369285cf363  build/CheckBFPack.lean
+2ef1e0448ef4d4f088cc2c32d5bfa962f381b869ada7409321830b932ee17d24  build/CheckBFPackRow.lean
+329cfd20dc33a99438ac237f0bac7211b6f2c9bf4f6101ccf9c7228858ef73e4  tests/llvm/bfloat-load.ll
+6479de35fa18b807e5d1e858e7b3499bde2fdc56acd8a2362411b31b2c4a1ef0  ./build/test-bfone --emit
 ```

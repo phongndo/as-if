@@ -11,7 +11,6 @@ struct shape {
 };
 #ifdef BFONE
 #include "bfone-shapes.h"
-#define LABEL "bfone"
 #else
 #include "odd-shapes.h"
 #define LABEL "odd"

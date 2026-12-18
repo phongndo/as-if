@@ -25,7 +25,7 @@ def main : IO Unit := do
     let line := (← input.getLine).trimAscii.toString
     let some (a::b::c::r::oracle::rows) := (line.splitOn " ").mapM String.toNat?
       | throw <| IO.userError s!"expected observation {i}"
-    unless rows.length == 10 && (a :: b :: c :: oracle :: rows).all (· < 65536) && r < 2^32 do
+    unless rows.length == 15 && (a :: b :: c :: oracle :: rows).all (· < 65536) && r < 2^32 do
       throw <| IO.userError s!"malformed observation {i}"
     let aw := BitVec.ofNat 16 a
     let bw := BitVec.ofNat 16 b
@@ -43,5 +43,5 @@ def main : IO Unit := do
     else if BF16.spec (BitVec.ofNat 32 r) != expected then corrected := corrected + 1
   unless (← input.getLine).isEmpty && 0 < nanCount && 0 < corrected do
     throw <| IO.userError "coverage or stream length"
-  IO.println s!"bfone: 16384 binary32 FMAs, integer oracle and ten compiled rows matched, \
+  IO.println s!"bfone: 16384 binary32 FMAs, integer oracle and 15 compiled rows matched, \
     {nanCount} NaNs, {corrected} corrections"

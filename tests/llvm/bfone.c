@@ -17,6 +17,8 @@ extern row v3_opt_bfloat_fma, v3_late_bfloat_fma, v3_stock_bfloat_fma, zen_stock
 extern row v3_two_bfloat_fma, zen_two_bfloat_fma;
 extern row v3_pack_bfloat_fma, v3_test_bfloat_fma;
 extern row zen_pack_bfloat_fma, zen_test_bfloat_fma, zen_dual_bfloat_fma;
+extern row v3_force_bfloat_fma, v3_vec_bfloat_fma, v3_words_bfloat_fma, v3_clean_bfloat_fma;
+extern row zen_words_bfloat_fma, zen_clean_bfloat_fma;
 extern row opt_bfloat_fma, pair_bfloat_fma, integer_bfloat_fma, screen_bfloat_fma;
 
 enum contract { exact, gradual, flush };
@@ -30,12 +32,14 @@ static const struct variant {
     ROW(v3_opt, exact), ROW(v3_late, exact),
     ROW(v3_pack, exact), ROW(v3_test, exact),
     ROW(zen_pack, exact), ROW(zen_test, exact), ROW(zen_dual, exact),
+    ROW(v3_vec, exact), ROW(v3_words, exact), ROW(v3_clean, exact),
+    ROW(zen_words, exact), ROW(zen_clean, exact), ROW(v3_force, gradual),
     ROW(v3_stock, gradual), ROW(zen_stock, flush),
     ROW(v3_two, exact), ROW(zen_two, exact),
     ROW(opt, exact), ROW(pair, exact), ROW(integer, exact), ROW(screen, exact),
 #undef ROW
 };
-enum { rows = sizeof variants / sizeof *variants, width = 1024, isa_rows = 10 };
+enum { rows = sizeof variants / sizeof *variants, width = 1024, isa_rows = 15 };
 
 // Each witness appears at every offset in the short forwarded rows.
 static const uint16_t witness[][3] = {
@@ -187,18 +191,18 @@ static void guards(void) {
             memcpy(b, q[1], 2*n);
             memcpy(c, q[2], 2*n);
             test(n, 0);
-            for (unsigned j = 0; j < rows; ++j) {
-                memset(p[3], 0xaa, page);
+            for (unsigned j = 0; j < rows; ++j) for (unsigned pad = 0x55; pad <= 0xaa; pad += 0x55) {
+                memset(p[3], pad, page);
                 variants[j].run(q[0], q[1], q[2], q[3], n);
                 if (memcmp(q[3], output[j] + 1, 2*n)) abort();
                 const uint16_t *unused = side & 8 ? p[3] : p[3] + n;
-                for (unsigned i = 0; i < page/2 - n; ++i) if (unused[i] != 0xaaaa) abort();
+                for (unsigned i = 0; i < page/2 - n; ++i) if (unused[i] != 257*pad) abort();
                 if ((_mm_getcsr() & 0xffc0) != 0x1f80) abort();
                 ++calls;
             }
         }
     if (munmap(mem, 9*page)) abort();
-    printf("bfone: %u protected calls passed, 16 edge placements, lengths 0-257\n", calls);
+    printf("bfone: %u protected calls passed, 16 edge placements, two canaries, lengths 0-257\n", calls);
 }
 
 // A single halfway lane has to force the accurate path even in the high

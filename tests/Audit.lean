@@ -86,6 +86,8 @@ run_cmd do
 #print axioms AsIf.BFOne.Packed.correct
 #print axioms AsIf.BFOne.Packed.expand_eq
 #print axioms AsIf.BFOne.Packed.gather_eq
+#print axioms AsIf.BFOne.Packed.pair_correct
+#print axioms AsIf.BFOne.Packed.combined_correct
 #print axioms AsIf.BFOne.Packed.block_correct
 #print axioms AsIf.BFOne.signed_test
 #print axioms AsIf.BFOne.tighter

@@ -105,7 +105,9 @@ also suffice. Lean counts exactly 732,836,715,056 double-rounding errors
 among all ordered finite BF16 triples. Two regression cases lose the
 side of a tie even in binary128. The [LLVM pass](docs/bfone.md#llvm-lowering)
 also works on AVX2 with FMA. Applying it before vectorization changes
-which loops LLVM can vectorize.
+which loops LLVM can vectorize. A [second lowering](docs/bfone.md#interleaved-llvm-pass)
+splits adjacent pairs of BF16 inputs and corrects twice as many lanes
+per integer vector.
 
 ## Run
 
@@ -157,6 +159,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bfone-census bfone-census-ubsan` | Independently check the [BF16 error count](docs/bfone.md) and probe the correction at rounding boundaries |
 | `make bfone-replay bfone-shapes bfone-native bfone-ubsan bfone-isa` | [One-FMA lowering](docs/bfone.md#llvm-lowering) in LLVM 23, including vectorized loops on v3 and Zen 5 |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |
+| `make bfloat-load` | [BF16 vector load and integer freeze](docs/bfone.md#a-bf16-load-can-change-bits-even-with-an-integer-freeze), with and without InstCombine |
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
 | `make root-native root-edges root-all` | Optional AVX-512 stock vs transformed loops, every binary32 boundary and radicand |
 | `make rms-isa rms-all` | Compare integer cutoffs with Lean and hardware, sweep binary32 thresholds and divisors |

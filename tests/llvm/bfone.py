@@ -23,8 +23,8 @@ CALL = re.compile(r"  (%[\w.]+) = (?:tail )?call (<(\d+) x bfloat>|bfloat) "
                   r"@llvm\.fma\.(?:v\d+)?bf16\(\2 (%[\w.]+), \2 (%[\w.]+), \2 (%[\w.]+)\)")
 
 
-def opt(ir):
-    return subprocess.check_output(["opt", f"-load-pass-plugin={PLUGIN}", "-passes=as-if-bfone",
+def opt(ir, name="as-if-bfone"):
+    return subprocess.check_output(["opt", f"-load-pass-plugin={PLUGIN}", f"-passes={name}",
                                     "-verify-each", "-S", "-o", "-", "-"], text=True, input=ir)
 
 
@@ -78,7 +78,7 @@ def reflect(raw, length, defined, optimized=False):
             args = " ".join(f"(read .binary32 {typed('float', arg)}.toNat)"
                             for arg in m.group(2, 3, 4))
             return "float", f"BitVec.ofNat 32 (fma .binary32 .nearest n.toNat {args})"
-        if m := re.fullmatch(r"tail call float @llvm\.fabs\.(v\d+)?f32\(float (%\w+)\)", op):
+        if m := re.fullmatch(r"(?:tail )?call float @llvm\.fabs\.(v\d+)?f32\(float (%\w+)\)", op):
             if not optimized or (m[1] or "") != (f"v{length}" if length else ""):
                 raise ValueError(op)
             return "float", f"{typed('float', m[2])} &&& 0x7fffffff"
@@ -192,7 +192,7 @@ def environment(text):
     return attrs, funcs
 
 
-def check_row(before, after, expected):
+def check_row(before, after, expected, reflection=reflect):
     """Admit exactly the expected rewrites of the instnamer-labelled input."""
     attrs, source = environment(before)
     changed, out = environment(after)
@@ -216,7 +216,7 @@ def check_row(before, after, expected):
             n = int(m[3] or "0")
             if ret in names:
                 raise ValueError(line)
-            rows.append((n, reflect(raw, n, False)))
+            rows.append((n, reflection(raw, n, False)))
             names[ret] = m[1]
             i = end
         else:
@@ -229,15 +229,18 @@ def check_row(before, after, expected):
     return rows
 
 
-def vectorized(ir, width):
-    """Check the three arithmetic blocks after O3, from the loaded i16s
+def vectorized(ir, width, reflection=reflect, *, short=True, extra_fmas=0):
+    """Check the arithmetic blocks after O3, from the loaded i16s
     to the actual stored i16s. The loop bounds remain outside this check."""
     _, (_, func) = environment(ir)
     args = [arg.split()[-1] for arg in func[2].split(", ")]
     if args != ["%arg", "%arg14", "%arg15", "%arg16", "%arg17"]:
         raise ValueError("unexpected post-O3 arguments")
     body = func[3]
-    if body.count("@llvm.fma.") != 3 or body.count("  store ") != 3 or body.count(" = load ") != 9:
+    expected = [width, 4, 0] if short else [width, 0]
+    count = len(expected)
+    if (body.count("@llvm.fma.") != count+extra_fmas or body.count("  store ") != count or
+            body.count(" = load ") != count*3):
         raise ValueError("unexpected load/store/FMA count")
     found = []
     for block in body.split("\n\n"):
@@ -274,13 +277,13 @@ def vectorized(ir, width):
             raise ValueError(indices)
         raw = "\n".join(lines[loads[-1]+1:stop-1] + [f"  ret {ty} {store[3]}"])
         raw = re.sub(r"%[a-zA-Z_.][\w.]*", lambda q: params[q[0]], raw)
-        found.append((n, reflect(raw, n, False, optimized=True)))
-    if [n for n, _ in found] != [width, 4, 0]:
+        found.append((n, reflection(raw, n, False, optimized=True)))
+    if [n for n, _ in found] != expected:
         raise ValueError("vectorized row coverage")
     return found
 
 
-def refusals():
+def refusals(run=opt):
     base = fixture("bfloat", 0, False)[1]
     cases = [
         fixture("half", 0, True)[1],
@@ -302,7 +305,7 @@ def refusals():
             "llvm.fma.v4bf16", "llvm.fma.nxv4bf16"),
     ]
     for ir in [TRIPLE + c for c in cases] + [TRIPLE.replace("x86_64", "aarch64") + base]:
-        out = opt(ir)
+        out = run(ir)
         if out.count("call ") != 1 or "bitcast " in out or "freeze " in out:
             raise ValueError(ir)
     return len(cases) + 1
@@ -362,9 +365,9 @@ def fixtures():
           f" {refusals()} refusals")
 
 
-def reproduce(source, stem, passes):
-    cmd = ["opt", "-S", "-verify-each", f"-passes={passes}"]
-    if "as-if-bfone" in passes:
+def reproduce(source, stem, passes, *flags):
+    cmd = ["opt", "-S", "-verify-each", f"-passes={passes}", *flags]
+    if "as-if-bf" in passes:
         cmd.append(f"-load-pass-plugin={PLUGIN}")
     raw = subprocess.check_output([*cmd, f"build/{source}.ll", "-o", "-"])
     if raw != Path(f"build/{stem}.ll").read_bytes():

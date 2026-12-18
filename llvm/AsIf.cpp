@@ -293,6 +293,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::OddPass());
                   else if (Name == "as-if-bfone")
                     FPM.addPass(asif::BFOnePass());
+                  else if (Name == "as-if-bfpack")
+                    FPM.addPass(asif::BFOnePass(true));
                   else if (Name == "as-if-divide")
                     FPM.addPass(AsIfPass(Strategy::Divide));
                   else if (Name == "as-if-divide-fma")

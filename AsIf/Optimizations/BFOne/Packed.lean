@@ -175,6 +175,91 @@ theorem widePair_eq (n : Bool → DWord) (a b c : DWord) (t : Bool) :
     widePair n a b c t = rn (n t) (get t a) (get t b) (get t c) := by
   simp only [widePair, expand_eq, rn]
 
+/-- Pair expression for a direct LLVM substitution. Both the original
+16-bit lanes and the final result are interpreted in little-endian order. -/
+def interleaved (n : Bool → DWord) (a b c : DWord) (t : Bool) : Word :=
+  let r := widePair n a b c
+  let h := get t (highs (r false) (r true))
+  let l := get t (lows (r false) (r true))
+  let z := get t c
+  let delta := (h &&& 0x7fff) - (z &&& 0x7fff)
+  let distant := (z &&& 0x7fff) != 0 && (2047 : Word).slt delta
+  let sel := if distant then (h ^^^ z) ^^^ 65535 else h <<< 15
+  let carry := (sel.sshiftRight 15).slt (l + 0x8000)
+  h + (BitVec.ofBool carry).setWidth 16
+
+theorem pair_correct (n : Bool → DWord) (a b c : DWord) (t : Bool)
+    (hn : permitted (get t a) (get t b) (get t c) (n t)) :
+    allowed .bfloat16 (get t a).toNat (get t b).toNat (get t c).toNat ((n t).toNat/65536) ∧
+    (interleaved n a b c t).toNat = fma .bfloat16 .nearest ((n t).toNat/65536)
+      (read .bfloat16 (get t a).toNat) (read .bfloat16 (get t b).toNat)
+      (read .bfloat16 (get t c).toNat) := by
+  have ⟨hh,hl⟩ := gather_eq t (widePair n a b c)
+  have complement (x : Word) : x ^^^ 65535 = ~~~x := BitVec.xor_allOnes
+  simp only [interleaved, hh, hl, complement]
+  rw [widePair_eq]
+  exact correct hn true (fun _ => rfl)
+
+theorem disjoint (e o : DWord) :
+    (e >>> 16) &&& (o &&& 0xffff0000) = 0 ∧
+      (e &&& (0xffff : DWord)) &&& (o <<< 16) = 0 := by
+  have zero (i : Nat) : (0 : DWord).getLsbD i = false := BitVec.getLsbD_zero
+  constructor <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi
+  · rw [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_and,
+      maskBit i hi, zero]
+    by_cases h : i < 16
+    · simp [h]
+    · rw [BitVec.getLsbD_of_ge e _ (by omega), Bool.false_and]
+  · have lo : (0xffff : DWord).getLsbD i = decide (i < 16) := by
+      rw [show (0xffff : DWord) = ~~~(0xffff0000 : DWord) by rfl, BitVec.getLsbD_not,
+        maskBit i hi, decide_eq_true hi, Bool.true_and, Bool.not_not]
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_and, lo, BitVec.getLsbD_shiftLeft,
+      zero]
+    cases decide (i < 16) <;> simp
+
+theorem delta_safe (h z : Word) : ¬(h &&& 0x7fff).ssubOverflow (z &&& 0x7fff) := by
+  have low (x : Word) : (x &&& 0x7fff).msb = false := by
+    rw [BitVec.msb_and, show (0x7fff : Word).msb = false by rfl, Bool.and_false]
+  rw [BitVec.ssubOverflow_eq, low, low]
+  simp
+
+theorem flip (x : Word) : x ^^^ 0x8000 = x + 0x8000 := by
+  have a : (x.toNat ^^^ 32768) / 2^15 = (x.toNat / 32768 ^^^ 1) := Nat.xor_div_two_pow ..
+  have b : (x.toNat ^^^ 32768) % 2^15 = x.toNat % 32768 := by
+    rw [Nat.xor_mod_two_pow, show 32768%2^15 = 0 by rfl, Nat.xor_zero]
+  rw [BitVec.toNat_eq, BitVec.toNat_xor, BitVec.toNat_add,
+    show (0x8000 : Word).toNat = 32768 by rfl]
+  have hx := x.isLt
+  rcases show x.toNat/32768 = 0 ∨ x.toNat/32768 = 1 by omega with l|l <;>
+    rw [l] at a <;> simp only [Nat.zero_xor, Nat.xor_self] at a <;> omega
+
+/-- Additional obligations and arithmetic after InstCombine. -/
+theorem combined_correct (n : Bool → DWord) (a b c : DWord) (t : Bool)
+    (hn : permitted (get t a) (get t b) (get t c) (n t)) :
+    allowed .bfloat16 (get t a).toNat (get t b).toNat (get t c).toNat ((n t).toNat/65536) ∧
+    (let r := widePair n a b c
+     let e := r false
+     let o := r true
+     let h := get t (highs e o)
+     let l := get t (lows e o)
+     let z := get t c
+     let delta := (h &&& 0x7fff) - (z &&& 0x7fff)
+     let distant := (z &&& 0x7fff) != 0 && (2047 : Word).slt delta
+     let sel := if distant then (z ^^^ h) ^^^ 65535 else h <<< 15
+     let carry := (sel.sshiftRight 15).slt (l ^^^ 0x8000)
+     (e >>> 16) &&& (o &&& 0xffff0000) = 0 ∧
+     (e &&& (0xffff : DWord)) &&& (o <<< 16) = 0 ∧
+     ¬(h &&& 0x7fff).ssubOverflow (z &&& 0x7fff) ∧
+     (h + (BitVec.ofBool carry).setWidth 16).toNat =
+       fma .bfloat16 .nearest ((n t).toNat/65536)
+         (read .bfloat16 (get t a).toNat) (read .bfloat16 (get t b).toNat)
+         (read .bfloat16 (get t c).toNat)) := by
+  have ⟨ok, eq⟩ := pair_correct n a b c t hn
+  have ⟨d₀,d₁⟩ := disjoint (widePair n a b c false) (widePair n a b c true)
+  refine ⟨ok, d₀, d₁, delta_safe _ _, ?_⟩
+  simp only [flip, BitVec.xor_comm (get t c)]
+  exact eq
+
 variable {k : Nat}
 
 def screen (l : Fin k → DWord) : Bool :=

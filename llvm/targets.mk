@@ -5,6 +5,7 @@ OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
 OPT_ODD := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-odd -verify-each
 OPT_BFONE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bfone -verify-each
+OPT_BFPACK := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bfpack -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
@@ -44,9 +45,12 @@ chain-native: chain-proof
 odd-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/odd.py
 
-.PHONY: bfone-proof
+.PHONY: bfone-proof bfpack-proof
 bfone-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/bfone.py
+
+bfpack-proof: $(PLUGIN) proof
+	python3 -B tests/llvm/bfpack.py
 
 .PHONY: divide-proof divide-native
 divide-proof: $(PLUGIN) proof
@@ -78,4 +82,4 @@ difference-native: difference-proof
 	$(ROW_CC) -DDIFFERENCE=2 -Ibuild tests/llvm/divide_native.c build/difference_ext-{call,stock,opt}.o -o build/test-difference-ext
 	./build/test-difference-ext
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof divide-proof difference-proof
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof
