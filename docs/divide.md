@@ -120,6 +120,32 @@ use a bounded quotient estimate and additional precision; §2 excludes
 subnormals. Here only the comparison survives, with arbitrary dividend
 and divisor words and a restricted range of threshold exponents.
 
+## A wider runtime threshold
+
+In `(double)(x / y) > threshold`, let `x` and `y` be binary32 and
+`threshold` binary64. Division rounds **before** promotion. With
+`x = 3`, `y = 10`, `threshold = 0.3`, the test passes: the quotient
+rounds to `0x3e99999a`, just above the double. Converting the threshold
+to the nearest float gives equality and loses the decision. Computing
+the quotient in double would also give equality.
+
+For `2⁻¹²⁶ ≤ threshold < 2¹²⁸`, compute the following once, using
+the unsigned binary64 word `u`:
+
+```
+c = (u >> 29) - 0x1c0000000
+m = ((u >> 29) << 29) + 0x10000000
+```
+
+`c` encodes the largest binary32 value at or below the threshold.
+The quotient is a binary32 word, so comparing it directly with `c`
+preserves the strict decision. For `0.3` this gives `0x3e999999`.
+`m` is the binary64 word at the exact midpoint **above `c`**, ready
+for the wider product. The upper bound on the interval is the virtual
+power of two beyond the largest finite binary32 number. In particular
+the power rule at `0.5` works throughout `[0.5, 0.5 + 2⁻²⁴)`. Outside
+the supported interval keep the source comparison, including for NaNs.
+
 ## Proof and replay
 
 * [Division.lean](../AsIf/Float/Division.lean) defines division on words
@@ -147,6 +173,14 @@ and divisor words and a restricted range of threshold exponents.
   `nonfinite`. `guarded` verifies the direct expression with a tested
   divisor. `mixed_correct` verifies the total version with selects,
   including a wrapping word subtraction on the unselected side.
+* [DividePromote.lean](../AsIf/Optimizations/DividePromote.lean)
+  proves `floor_gt` for arbitrary narrow result words and `correct`
+  for the wider product, with layouts for binary16→binary32 and both
+  BF16 and binary32→binary64. `binary32` uses the actual fixed-width
+  shifts, addition and guard and covers every pair of 32-bit operands
+  and every 64-bit threshold, with source fallback. `floor32_gt`
+  covers the subtraction and truncation; `half_interval` proves the
+  doubling path. `three_tenths` checks the threshold counterexample.
 
 Run `make check replay` in the pinned shell. The comparison proofs admit
 independent arbitrary NaN results at each operation. Their observable is

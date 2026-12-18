@@ -14,6 +14,7 @@ import AsIf.Optimizations.DivideCheck
 import AsIf.Optimizations.Add
 import AsIf.Optimizations.DivideResidual
 import AsIf.Optimizations.DivideGuard
+import AsIf.Optimizations.DividePromote
 import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
