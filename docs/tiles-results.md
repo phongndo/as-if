@@ -1,8 +1,8 @@
 # BF16 tiles in SmolLM2: fixed pitches and larger batches
 
 On one Ryzen 9 9950X core, the 4×3 assembly kernel took **44.70–44.99 ms**
-for 64-token prefill, down from **124.86–126.37 ms** with ggml's single-row
-routine. Both arms used vector attention, reproduced the final logits of
+for 64-token prefill, down from **124.86–126.37 ms** with ggml's forced
+row fallback. Both arms used vector attention, reproduced the final logits of
 sequential evaluation byte for byte and returned the same greedy choice.
 The paired speedup was **2.78–2.81×**. Relative to our fixed 4×3 intrinsics
 control the speedup was **1.10–1.11×**.
@@ -24,8 +24,11 @@ over stock. The two speedups answer different questions.
   process running the corresponding original calculation. The 41-token
   seed-29 case preserved choice 2049. The [trace and graph tests](matrix.md#extended-tests)
   check intermediate matrices, shapes and fallbacks separately. The timed
-  builds check dispatch counts and reject recomputation. The NaN test
-  runs on the intrinsics paths.
+  builds check aggregate dispatch counts against the pinned model's
+  shapes and reject recomputation. The NaN test runs on the intrinsics
+  paths. These sequences stay below the 512-position threshold for
+  [split-KV attention](matrix.md#where-the-calculations-differ). No result
+  here establishes agreement when the reference splits the KV reduction.
 * The [machine-code theorems](x86.md#from-individual-tiles-to-whole-matrices)
   cover decoded assembly tiles composed with a modeled panel traversal
   and decoded `ggml_vec_dot_bf16` calls. The proof requires exact pitches,
