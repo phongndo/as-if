@@ -169,6 +169,9 @@ also checks the disassemblies for scalar hardware FMA.
 
 ## LLVM lowering
 
+See [row and compiler timings](bfone-results.md) for comparisons with
+the earlier exact pass, handwritten controls, and unmodified LLVM.
+
 `opt -load-pass-plugin=build/AsIf.so -passes=as-if-bfone -verify-each`
 opts into [BFOnePass](../llvm/BFOne.h). It targets ordinary
 [`llvm.fma`](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L17168-L17198)

@@ -62,6 +62,7 @@ evidence:
 	python3 -B benchmarks/quotient_evidence.py
 	python3 -B benchmarks/nms_evidence.py
 	python3 -B benchmarks/tiles_evidence.py
+	python3 -B benchmarks/bfone_evidence.py
 
 agents:
 	python3 tools/worker.py check

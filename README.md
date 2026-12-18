@@ -107,7 +107,10 @@ side of a tie even in binary128. The [LLVM pass](docs/bfone.md#llvm-lowering)
 also works on AVX2 with FMA. Applying it before vectorization changes
 which loops LLVM can vectorize. A [second lowering](docs/bfone.md#interleaved-llvm-pass)
 splits adjacent pairs of BF16 inputs and corrects twice as many lanes
-per integer vector.
+per integer vector. On [warm rows of 4,096 elements](docs/bfone-results.md)
+it ran 1.58–1.59× faster than the earlier exact LLVM lowering on Zen 5.
+A handwritten two-FMA implementation using the same pairing beat both
+compiler passes. Short rows and streaming arrays behaved differently.
 
 ## Run
 

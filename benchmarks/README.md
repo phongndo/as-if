@@ -198,3 +198,14 @@ The [follow-up study](tiles-plan.md) adds 36 `tiles-*.tar.gz` archives at
 observations. Add `--show` to reproduce all [results tables](../docs/tiles-results.md)
 in plan order, in milliseconds. The controller was pinned to CPU 6 and
 counted as foreign activity. The inference CPU and limits stayed unchanged.
+
+## BF16 FMA
+
+The [row study](bfone-plan.md) and [compiler follow-up](passes-plan.md#bf16-fma-follow-up)
+used `3b893538b310029619464578966ea3abd3d206a3`. The 11 `bfone-*.tar.gz`
+archives contain 804 comparisons and 24,120 paired blocks. The eight
+isolated pass workloads are in `passes-bfone.json.gz`. `make evidence`
+includes `python3 -B benchmarks/bfone_evidence.py`; add `--show` for
+the 134 groups of six comparisons. See the [results](../docs/bfone-results.md)
+for the primary intervals, handwritten controls, layout and size effects,
+code generation, compiler time and evidence limits.
