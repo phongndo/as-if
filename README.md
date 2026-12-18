@@ -65,6 +65,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
+| `make root-native root-edges root-all` | Optional AVX-512 stock vs transformed loops, every binary32 boundary and radicand |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |

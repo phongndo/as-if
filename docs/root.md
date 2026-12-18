@@ -206,3 +206,41 @@ The kernel checks concrete disagreements at `(+0, −0)` and `(+0, +∞)`.
 As for the constant checker, this
 checks parsed operations and leaves the parser and LLVM outside the
 kernel. The vector test checks IR structure.
+
+## Compiled loops and boundary sweeps
+
+`make root-native root-edges root-all` is an optional Linux x86-64 test
+for a native AVX-512F/BW/VL host. [The build](../experiments/root/targets.mk)
+feeds the **same** optimized [Clang loop IR](../experiments/root/filters.c)
+to stock and transformed pipelines, then runs `default<O3>` and `llc -O3`
+on both. The transformed pipeline inserts `as-if-fma` before that final
+optimization. Use `-march=native -O3 -fno-fast-math -fno-math-errno
+-ffp-contract=off -fno-lto -fPIC`. The library symbols are prefixed after
+compilation. A separate [intrinsics implementation](../experiments/root/directed.c)
+uses AVX-512 downward rounding for the two strict predicates.
+
+On z, Clang/LLVM 23.1.5 emitted 24 stock loops with 72 static square-root
+instructions in total (including tails). The transformed object had
+56 fused multiply-add/subtract instructions and no square roots. In
+`opt_root64_cgt` the vector comparison uses one broadcast threshold.
+Inspect `build/root-{stock,opt,directed}.o.dis`.
+
+The [native tests](../tests/llvm/native.c) passed:
+
+* Per width, 2,097,152 generated pairs, a Cartesian grid of 22 edge
+  words, and lengths 0–65 at 22 starting offsets. The independent
+  predicate oracle uses an explicit hardware nearest-even square root
+  and integer classification. Test all eight dynamic comparisons and
+  two strict predicates each with a literal and a row-wide threshold.
+  Include the two directed controls and both numerical counterexamples.
+* For **every** adjacent nonnegative binary32 pair `a,b` from `+0` to
+  `+∞`, use `x₀ = min(RD(a·b), lastFinite)` and `x₁ = nextUp(x₀)`.
+  Check both `< b` and `> a` on both inputs with the stock, transformed
+  and directed loops. All 2,139,095,040 pairs gave the expected transition.
+* Independently sweep all 4,294,967,296 binary32 radicand words in
+  permuted order, comparing stock and transformed `<` and `>` at the
+  literal `0x3fc00001` and at one varying threshold per input.
+
+The sweeps cover decision boundaries and individual radicands, leaving
+most of the 2⁶⁴ possible pairs untested. The arithmetic theorem covers
+all pairs; native execution and compiler testing supply separate evidence.
