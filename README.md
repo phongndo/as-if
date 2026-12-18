@@ -55,6 +55,12 @@ faster than our same-shape intrinsics control. A separate 6×4 intrinsics
 tile preserved stock batched logits and improved throughput by 1.27×
 over stock. Single-token gains were smaller.
 
+[Greedy verification](docs/greedy.md) extends the scheduling argument
+to generation. For a deterministic causal network, Lean proves that
+batching a known next token with arbitrary guesses, accepting a prefix
+and rolling back the rest preserves all committed tokens, scores and
+layer caches. The arithmetic for each position must be batch invariant.
+
 ## Compiler experiment: eliminate square roots in comparisons
 
 For finite `x ≥ 0` and finite `y > 0`, `RN(√x) < y` is equivalent to

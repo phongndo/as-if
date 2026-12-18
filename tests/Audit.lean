@@ -26,6 +26,25 @@ run_cmd do
   IO.println s!"as-if: audited {count} theorems"
 
 #print axioms AsIf.equal_of_sharedEdges
+#print axioms AsIf.Causal.masked_eq
+#print axioms AsIf.Causal.Layer.batch_cons
+#print axioms AsIf.Causal.batch_cons
+#print axioms AsIf.Causal.rollback
+#print axioms AsIf.Causal.Model.evaluate_teacher
+#print axioms AsIf.Causal.Model.discard
+#print axioms AsIf.Causal.Policy.kept_prefix
+#print axioms AsIf.Causal.Policy.pending
+#print axioms AsIf.Causal.Policy.boundary
+#print axioms AsIf.Causal.Model.committed
+#print axioms AsIf.Causal.Model.resume
+#print axioms AsIf.Causal.Model.progress
+#print axioms AsIf.Causal.Model.greedy
+#print axioms AsIf.Causal.Model.request
+#print axioms AsIf.Causal.Argmax.winner
+#print axioms AsIf.Causal.Argmax.certify
+#print axioms AsIf.Causal.Argmax.Tree.first_eq
+#print axioms AsIf.Causal.Argmax.same_zero
+#print axioms AsIf.Causal.Argmax.greedy
 #print axioms AsIf.BF16.biasShift_eq_spec
 #print axioms AsIf.BF16.finite
 #print axioms AsIf.Grid.optimal
