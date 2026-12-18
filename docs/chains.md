@@ -77,8 +77,9 @@ opt -load-pass-plugin=build/AsIf.so -passes=as-if-cuts -verify-each \
 `as-if-cuts` is a separate opt-in [function pass](../llvm/AsIf.cpp).
 It works backwards from either operand of `fcmp` through at most 32
 single-use steps. A shared subexpression can remain as the new input.
-The matcher accepts scalars or vector splats in binary16, BF16, binary32
-or binary64. It skips strict FP functions, non-IEEE denormal modes,
+The matcher accepts scalars or fixed-length vector splats in binary16,
+BF16, binary32 or binary64. It skips strict FP functions, non-IEEE
+denormal modes (including the binary32 mode for narrow inputs),
 fast-math flags and explicit accuracy hints. An input that may be
 undefined is frozen once before reuse.
 

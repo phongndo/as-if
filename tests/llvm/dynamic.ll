@@ -79,6 +79,15 @@ define i1 @fastcmp(float %x, float %y) {
   ret i1 %b
 }
 
+; CHECK-LABEL: define <vscale x 2 x i1> @scalable
+; CHECK: call <vscale x 2 x float> @llvm.sqrt.nxv2f32
+define <vscale x 2 x i1> @scalable(<vscale x 2 x float> %x, <vscale x 2 x float> %y) {
+  %r = call <vscale x 2 x float> @llvm.sqrt.nxv2f32(<vscale x 2 x float> %x)
+  %b = fcmp olt <vscale x 2 x float> %r, %y
+  ret <vscale x 2 x i1> %b
+}
+
+declare <vscale x 2 x float> @llvm.sqrt.nxv2f32(<vscale x 2 x float>)
 declare float @llvm.sqrt.f32(float)
 declare half @llvm.sqrt.f16(half)
 declare <4 x double> @llvm.sqrt.v4f64(<4 x double>)

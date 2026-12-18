@@ -136,6 +136,22 @@ define <2 x i1> @nonsplat(<2 x float> %x) {
   ret <2 x i1> %r
 }
 
+; CHECK-LABEL: define i1 @narrow_flush
+; CHECK: fmul half
+define i1 @narrow_flush(half %x) denormal_fpenv(ieee, float: dynamic) {
+  %q = fmul half %x, 3.0
+  %r = fcmp olt half %q, 1.0
+  ret i1 %r
+}
+
+; CHECK-LABEL: define <vscale x 2 x i1> @scalable
+; CHECK: fdiv <vscale x 2 x float>
+define <vscale x 2 x i1> @scalable(<vscale x 2 x float> %x) {
+  %q = fdiv <vscale x 2 x float> %x, splat (float 3.0)
+  %r = fcmp olt <vscale x 2 x float> %q, splat (float 1.0)
+  ret <vscale x 2 x i1> %r
+}
+
 declare float @llvm.sqrt.f32(float)
 declare <4 x float> @llvm.sqrt.v4f32(<4 x float>)
 declare double @llvm.fma.f64(double, double, double)

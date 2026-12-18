@@ -183,7 +183,9 @@ checks IR shapes, and checks specific lowered expressions as follows:
    be rejected. These examples check the checker, including its failure path.
 
 The pass targets single-use `llvm.sqrt`, ordinary IEEE denormal modes,
-and a scalar constant or vector splat. It rejects strict FP functions,
+and a scalar constant or fixed-length vector splat. For narrow inputs
+it also checks the binary32 denormal mode to allow for legalization
+through binary32. It rejects strict FP functions,
 approximate operations and explicit accuracy metadata. An operand which
 could be `undef` or poison is frozen before duplication. Tests cover
 some refusal cases and splat lowering. The rank model concerns **defined

@@ -162,7 +162,9 @@ their unordered complements, and the four swapped forms. An inclusive
 boundary uses the previous magnitude word before checking applicability;
 `oge +inf` can thus use the overflow midpoint. The pass leaves fast-math
 flags, `!fpmath`, strict functions, non-IEEE denormal modes, unsupported
-constants, predications and scalable vectors alone. It freezes a possibly
+constants, predications and scalable vectors alone. For binary16 and BF16
+it also requires an IEEE binary32 denormal mode in case legalization
+introduces binary32 operations. It freezes a possibly
 undefined divisor's integer representation before duplicating it. The
 signed numerator is only read once in the power and widening rules.
 
@@ -188,7 +190,7 @@ make check replay divide-native
   the comparison and predicate orientation to the original `fcmp` mask.
   The kernel also rejects the intended equivalences by counterexample
   when a divisor sign is dropped or when the midpoint is replaced by
-  `widen(0.3f)`. Another 32 cases require unchanged IR. The parser,
+  `widen(0.3f)`. Another 34 cases require unchanged IR. The parser,
   `undef`/poison refinement and the link to the LLVM specification
   remain outside the theorem.
 * `make divide-isa` checks [integer quotient and remainder rounding](../tests/llvm/divide_oracle.h)

@@ -282,6 +282,10 @@ def refusals(label):
                 ") {", ") denormal_fpenv(preservesign, float: ieee) {"),
             fixture("other", FORMATS[0], 0x3801, 2, False, 0, True).replace(
                 ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
+            fixture("other", FORMATS[0], 0x3800, 2, False, 0, True).replace(
+                ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
+            fixture("other", FORMATS[1], 0x3f80, 2, False, 0, True).replace(
+                ") {", ") denormal_fpenv(ieee, float: preservesign) {"),
         ]
     passes = PASSES[label]
     for fn in cases:

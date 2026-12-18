@@ -69,6 +69,24 @@ define i1 @multi(float %x, ptr %out) {
   ret i1 %b
 }
 
+; CHECK-LABEL: define i1 @narrow_flush
+; CHECK: call bfloat @llvm.sqrt.bf16
+define i1 @narrow_flush(bfloat %x) denormal_fpenv(ieee, float: preservesign) {
+  %r = call bfloat @llvm.sqrt.bf16(bfloat %x)
+  %b = fcmp olt bfloat %r, 1.0
+  ret i1 %b
+}
+
+; CHECK-LABEL: define <vscale x 2 x i1> @scalable
+; CHECK: call <vscale x 2 x float> @llvm.sqrt.nxv2f32
+define <vscale x 2 x i1> @scalable(<vscale x 2 x float> %x) {
+  %r = call <vscale x 2 x float> @llvm.sqrt.nxv2f32(<vscale x 2 x float> %x)
+  %b = fcmp olt <vscale x 2 x float> %r, splat (float 1.0)
+  ret <vscale x 2 x i1> %b
+}
+
+declare bfloat @llvm.sqrt.bf16(bfloat)
+declare <vscale x 2 x float> @llvm.sqrt.nxv2f32(<vscale x 2 x float>)
 declare float @llvm.sqrt.f32(float)
 declare double @llvm.sqrt.f64(double)
 declare <8 x float> @llvm.sqrt.v8f32(<8 x float>)

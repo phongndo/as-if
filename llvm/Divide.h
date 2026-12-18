@@ -40,8 +40,7 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
   }
   auto *Div = dyn_cast<BinaryOperator>(LHS);
   if (!Div || Div->getOpcode() != Instruction::FDiv || !Div->hasOneUse() ||
-      Div->getFastMathFlags().any() || Div->getMetadata(LLVMContext::MD_fpmath) ||
-      isa<ScalableVectorType>(LHS->getType()))
+      Div->getFastMathFlags().any() || Div->getMetadata(LLVMContext::MD_fpmath))
     return false;
   Type *T = Div->getType(), *Elt = T->getScalarType();
   bool UseFMA = Method != DivisionMethod::Widen;

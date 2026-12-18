@@ -203,10 +203,17 @@ static bool foldChain(FCmpInst &Cmp) {
 enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits };
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
-  Type *T = Cmp.getOperand(0)->getType()->getScalarType();
+  Type *Shape = Cmp.getOperand(0)->getType();
+  if (isa<ScalableVectorType>(Shape))
+    return false;
+  Type *T = Shape->getScalarType();
   if (!(T->isFloatTy() || T->isDoubleTy() || T->isHalfTy() || T->isBFloatTy()) ||
       Cmp.getFunction()->getDenormalMode(T->getFltSemantics()) !=
           DenormalMode::getIEEE() ||
+      // A backend can legalize narrow values through binary32 even if
+      // no float instruction appears in the pass's output.
+      ((T->isHalfTy() || T->isBFloatTy()) &&
+       Cmp.getFunction()->getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE()) ||
       Cmp.getFastMathFlags().any())
     return false;
   if (Kind == Strategy::Chain)
