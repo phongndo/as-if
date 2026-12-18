@@ -52,7 +52,7 @@ asm: build/channel.ll
 	llc -O3 $< -o build/channel.s
 	@echo "Inspect build/channel.s"
 
-bench-test:
+bench-test: | build
 	python3 -B -m unittest discover -s benchmarks -v
 
 agents:

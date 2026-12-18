@@ -127,7 +127,7 @@ class Session:
                 hashes[side] = digest(dst.view)
                 if hashes[side] != expected_hash:
                     raise ValueError(f"{key} output changed during block {block}")
-            rows.append(dict(block=block, baseline_ns=times[0], candidate_ns=times[1],
+            rows.append(dict(block=str(block), baseline_ns=times[0], candidate_ns=times[1],
                              baseline_hash=hashes[0], candidate_hash=hashes[1],
                              first=names[order[0]], repetitions=reps))
         with gzip.open(self.out / f"{key}.csv.gz", "wt", newline="", encoding="utf-8") as f:

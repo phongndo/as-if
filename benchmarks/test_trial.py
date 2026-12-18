@@ -1,7 +1,12 @@
 import ctypes as ct
+import csv
+import gzip
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from trial import Buffer, digest
+from trial import Buffer, Session, digest
 
 
 class BufferTests(unittest.TestCase):
@@ -15,6 +20,34 @@ class BufferTests(unittest.TestCase):
             ct.memset(buf.ptr.value + 32, 0xFF, 1)
             self.assertEqual(buf.view[-1], 0xFF)
             self.assertEqual(bytes(buf.buf).count(b"\0"), 63 + offset)
+
+
+class TrialTests(unittest.TestCase):
+    def test_pair_round_trip(self):
+        # Synthetic clock; exercise the complete calibration, output check,
+        # block numbering and serialization without actually timing anything.
+        s = Session.__new__(Session)
+        s.cpu, s.exploratory, s.metadata = 0, True, {"runs": {}}
+        s.save = lambda: None
+        dst = Buffer(7)
+
+        def measure(name, reps):
+            dst.clear(1)
+            return (100 if name == "base" else 50) * reps
+
+        with tempfile.TemporaryDirectory(dir="build") as tmp, \
+                patch("trial.os.sched_getaffinity", return_value={0}), patch("builtins.print"):
+            s.out = Path(tmp)
+            result = s.pair("test", 5, "sim", "input", b"\1"*7, dst, "base", "new",
+                            measure, units=7)
+            self.assertEqual(result["median_speedup"], 2)
+            with gzip.open(next(s.out.glob("*.csv.gz")), "rt") as f:
+                blocks = list(csv.DictReader(f))
+            self.assertEqual(len(blocks), 9)
+            self.assertEqual(blocks[0]["block"], "0")
+            self.assertTrue(all(int(b["candidate_ns"]) >= 150000 for b in blocks))
+            with self.assertRaisesRegex(ValueError, "at byte 0"):
+                s.pair("bad", 6, "sim", "input", b"\0"*7, dst, "base", "new", measure, units=7)
 
 
 if __name__ == "__main__":
