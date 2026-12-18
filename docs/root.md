@@ -69,3 +69,39 @@ themselves establish how a compiler matches IR or which bytes execute.
 The related LLVM discussions include [#55918](https://github.com/llvm/llvm-project/issues/55918),
 [#91707](https://github.com/llvm/llvm-project/pull/91707) and the
 [zero-threshold case](https://github.com/llvm/llvm-project/pull/101626).
+
+## LLVM 23 pass and translation check
+
+`make plugin root-ir root-proof` builds [the pass](../llvm/AsIf.cpp),
+checks IR shapes, and checks specific lowered expressions as follows:
+
+1. [Generate](../tests/llvm/roots.py) 1,152 scalar functions: 18 thresholds
+   × 16 predicates × binary16, BF16, binary32 and binary64. Alternate the
+   operand order. Run `opt -load-pass-plugin=build/AsIf.so -passes=as-if
+   -verify-each`. The pass uses LLVM's APFloat for the adjacent product.
+2. Parse the resulting comparisons and Boolean instructions into
+   [Filter](../AsIf/Semantics/Filter.lean). Use LLVM bitcasts to read
+   decimal constants back as raw words. Independently propose the cuts
+   with integer binary search. See `build/roots{,.after}.ll` and
+   `build/CheckRoots.lean`.
+3. Check each expression by kernel reduction. [RootCompare.sound](../AsIf/Optimizations/RootCheck.lean)
+   proves acceptance implies equality with the reference for **every
+   input word**. Each cut needs only two neighboring values. Boolean
+   equality needs just the unordered case, rank zero, and one representative
+   after each distinct comparison edge. `Filter.agrees_iff` proves sufficiency.
+   Ranks extend from −∞ to +∞ and identify ±0. A first checker attempted
+   equality beyond +∞ too, rejecting correct infinity rewrites. The
+   restriction to actual ranks is justified by `Format.rank_bound`.
+4. Negative controls perturb a cut, remove the nonnegative-input guard
+   and replace the strict bound by the rounded square. All three must
+   be rejected. These examples check the checker, including its failure path.
+
+The pass targets single-use `llvm.sqrt`, ordinary IEEE denormal modes,
+and a scalar constant or vector splat. It rejects strict FP functions,
+approximate operations and explicit accuracy metadata. An operand which
+could be `undef` or poison is frozen before duplication. Tests cover
+some refusal cases and splat lowering. The rank model concerns **defined
+floating-point inputs**. The IR reader, the Python parser, handling
+of `undef` and poison, optimization pipeline and machine code generation
+are outside the proof. Kernel reduction covers the reflected scalar
+expressions. There is no blanket proof of the C++ plugin.

@@ -62,6 +62,33 @@ theorem classified {f : Format} {bits k : Nat} (h : f.classify bits = .nonneg k)
     · contradiction
     · cases h; omega
 
+/-- −∞ has rank 0; either zero has rank `inf`; +∞ has rank `2*inf`.
+The unordered class has no rank. -/
+def rank (f : Format) (bits : Nat) : Option Nat :=
+  match f.classify bits with
+  | .nan => none
+  | .negative => some (f.inf - bits % f.sign)
+  | .nonneg m => some (f.inf + m)
+
+theorem rank_bound (f : Format) (bits r : Nat) (hr : f.rank bits = some r) :
+    r ≤ 2 * f.inf := by
+  unfold rank at hr
+  cases h : f.classify bits <;> rw [h] at hr
+  · contradiction
+  · cases hr; omega
+  · have := classified h
+    cases hr; omega
+
+theorem negative_rank {f : Format} {bits : Nat} (h : f.classify bits = .negative) :
+    f.inf - bits % f.sign ≤ f.last := by
+  unfold last
+  simp only [classify] at h
+  split at h
+  · contradiction
+  · split at h
+    · omega
+    · contradiction
+
 end Format
 
 /-- LLVM FCmp predicate bits: low to high = equal, greater, less, unordered. -/

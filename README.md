@@ -29,6 +29,14 @@ SPIR-V assembly](kernels/vulkan/bf16.spvasm), an independent test oracle
 and a [packed compiler baseline](experiments/bf16/row.c). The AArch64 and GPU
 implementations have separate test evidence.
 
+## Compiler experiment: eliminate square roots in comparisons
+
+For finite `x ≥ 0` and finite `y > 0`, `RN(√x) < y` is equivalent to
+`x ≤ RD(prev(y) · y)`. A product of adjacent values gives the exact
+decision boundary. [The derivation, counterexample to ordinary squaring
+and LLVM pass](docs/root.md) cover rounding, exceptional inputs and
+validation of specific lowered comparisons.
+
 ## Run
 
 From a checkout with Nix flakes enabled:
@@ -47,6 +55,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make replay` | Fresh kernel replay of `AsIf` with one thread |
 | `make x86-text` / `make scalar-isa` | Check object bytes / compare x86-64 register and flag effects with the Lean model |
 | `make cpu-all` | Native scalar assembly versus the C oracle on all 2³² inputs |
+| `make packed packed-all` | AVX-512 BF16 candidate and relaxed-path checks, including all words |
+| `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |

@@ -32,6 +32,7 @@ run_cmd do
 #print axioms AsIf.Grid.root_optimal
 #print axioms AsIf.RootCompare.binary32
 #print axioms AsIf.RootCompare.binary64
+#print axioms AsIf.RootCompare.sound
 #print axioms AsIf.X86.BF16Scalar.correct
 #print axioms AsIf.BF16.lift_correct
 #print axioms AsIf.Quantize257.unique_nearest_on_grid
