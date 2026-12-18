@@ -9,7 +9,13 @@ struct shape {
     shape_fn *call;
     unsigned bf, n;
 };
+#ifdef BFONE
+#include "bfone-shapes.h"
+#define LABEL "bfone"
+#else
 #include "odd-shapes.h"
+#define LABEL "odd"
+#endif
 
 static uint32_t state = 0x3b1dcff1;
 static uint16_t next(void) {
@@ -55,7 +61,7 @@ int main(void) {
             }
         }
     }
-    printf("odd shapes: %zu programs, %u triples, %u failures\n",
+    printf(LABEL " shapes: %zu programs, %u triples, %u failures\n",
            sizeof shapes / sizeof *shapes, total, fail);
     return fail != 0;
 }

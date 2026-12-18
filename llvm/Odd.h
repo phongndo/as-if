@@ -16,6 +16,17 @@
 namespace asif {
 using namespace llvm;
 
+// Common eligibility checks for the two narrow FMA lowerings.
+inline bool ordinaryFMA(const IntrinsicInst &C) {
+  if (C.getIntrinsicID() != Intrinsic::fma || C.getFastMathFlags().any() ||
+      C.hasOperandBundles() || C.isMustTailCall() || C.hasFnAttr(Attribute::StrictFP) ||
+      C.getMetadata(LLVMContext::MD_fpmath) || isa<ScalableVectorType>(C.getType()))
+    return false;
+  auto *V = dyn_cast<FixedVectorType>(C.getType());
+  unsigned N = V ? V->getNumElements() : 1;
+  return N <= 16 || N == 32 || N == 64;
+}
+
 struct OddPass : OptionalPassInfoMixin<OddPass> {
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &) {
     if (F.getParent()->getTargetTriple().getArch() != Triple::x86_64 ||
@@ -35,19 +46,13 @@ struct OddPass : OptionalPassInfoMixin<OddPass> {
     bool Changed = false;
     for (Instruction &I : make_early_inc_range(instructions(F))) {
       auto *C = dyn_cast<IntrinsicInst>(&I);
-      if (!C || C->getIntrinsicID() != Intrinsic::fma ||
-          C->getFastMathFlags().any() || C->hasOperandBundles() ||
-          C->isMustTailCall() || C->hasFnAttr(Attribute::StrictFP) ||
-          C->getMetadata(LLVMContext::MD_fpmath))
+      if (!C || !ordinaryFMA(*C))
         continue;
       Type *T = C->getType(), *E = T->getScalarType();
       if (!((Half && E->isHalfTy()) || (BF && E->isBFloatTy())) ||
-          F.getDenormalMode(E->getFltSemantics()) != DenormalMode::getIEEE() ||
-          isa<ScalableVectorType>(T))
+          F.getDenormalMode(E->getFltSemantics()) != DenormalMode::getIEEE())
         continue;
       unsigned N = T->isVectorTy() ? cast<FixedVectorType>(T)->getNumElements() : 1;
-      if (N > 64 || (N > 16 && N != 32 && N != 64))
-        continue;
       IRBuilder<> B(C);
       // Share one choice of every operand between both roundings.
       SmallVector<Value *, 3> Args;

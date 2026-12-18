@@ -11,6 +11,8 @@ import AsIf.Optimizations.RMS
 import AsIf.Optimizations.ChainCheck
 import AsIf.Optimizations.OddBits
 import AsIf.Optimizations.BFOne.Examples
+import AsIf.Optimizations.BFOne.LLVM
+import AsIf.Optimizations.BFOne.Vector
 import AsIf.Optimizations.BFOne.Census
 import AsIf.Optimizations.DivideCheck
 import AsIf.Optimizations.Add

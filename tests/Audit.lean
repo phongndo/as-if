@@ -76,6 +76,12 @@ run_cmd do
 #print axioms AsIf.BFOne.bit_eq
 #print axioms AsIf.BFOne.bits_eq
 #print axioms AsIf.BFOne.lane_correct
+#print axioms AsIf.BFOne.transfer
+#print axioms AsIf.BFOne.aligned
+#print axioms AsIf.BFOne.ir_correct
+#print axioms AsIf.BFOne.signed_test
+#print axioms AsIf.BFOne.tighter
+#print axioms AsIf.BFOne.optimized_correct
 #print axioms AsIf.BFOne.mismatch
 #print axioms AsIf.BFOne.overflow
 #print axioms AsIf.BFOne.boundary

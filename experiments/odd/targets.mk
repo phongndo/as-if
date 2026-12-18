@@ -89,3 +89,5 @@ bfloat-pack: | build
 	llvm-objdump -dr build/bfloat-pack{,-soft}.o > build/bfloat-pack.dis
 	$(ODD_CC) tests/llvm/bfloat-pack.c build/bfloat-pack{,-soft}.o -o build/bfloat-pack
 	./build/bfloat-pack
+
+include experiments/odd/bfone.mk

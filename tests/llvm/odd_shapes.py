@@ -1,12 +1,17 @@
 """Generate separate memory-ABI callers for the reflected FMA functions."""
 
+import argparse
 from pathlib import Path
 from odd import TYPES, fixture
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bfone", action="store_true")
+    one = parser.parse_args().bfone
+    prefix = "bfone" if one else "odd"
     ir, c, tests = ['target triple = "x86_64-unknown-linux-gnu"'], [], []
-    for t in TYPES:
+    for t in (("bfloat",) if one else TYPES):
         for n in (0, *range(1, 17), 32, 64):
             ty = f"<{n} x {t}>" if n else t
             for defined in (False, True):
@@ -22,8 +27,8 @@ define void @call_{name}(ptr %a, ptr %b, ptr %c, ptr %d) {{
 }}""")
                 c.append(f"extern shape_fn call_{name};")
                 tests.append(f'    {{"{name}", call_{name}, {int(t == "bfloat")}, {n or 1}}},')
-    Path("build/odd-call.ll").write_text("\n".join(ir) + "\n")
-    Path("build/odd-shapes.h").write_text("\n".join([
+    Path(f"build/{prefix}-call.ll").write_text("\n".join(ir) + "\n")
+    Path(f"build/{prefix}-shapes.h").write_text("\n".join([
         *c, "static const struct shape shapes[] = {", *tests, "};", ""]))
 
 

@@ -4,6 +4,9 @@ Given three BF16 input words, compute `a*b+c` with **one final rounding**
 to BF16. The following implementation needs no directed rounding and no
 native BF16 arithmetic. It works even if the product would underflow or
 overflow binary32. Compute the product and sum in a *fused* operation.
+This version quiets **any** wide NaN. The [x86-64 LLVM
+pass](#llvm-lowering) takes advantage of the narrower set of NaNs allowed
+by the IR.
 
 ```text
 wide(x) = reinterpret_as_float32(uint32(x) << 16)
@@ -162,4 +165,119 @@ also checks the disassemblies for scalar hardware FMA.
 2d14368ea150588b06ac63ce6c1aebd459c6f707d7c2cffbde26de89b8cdf660  tests/llvm/bfone_census.c
 9f23b78d1773fa94e63057d1c813afd623f3a68609715635ba4dc1571d2f3016  build/bfone-census
 30a956f120cfc424f3a43b0c089d1c42565232efd9e62635054d522a56010c1a  build/bfone-census-ubsan
+```
+
+## LLVM lowering
+
+`opt -load-pass-plugin=build/AsIf.so -passes=as-if-bfone -verify-each`
+opts into [BFOnePass](../llvm/BFOne.h). It targets ordinary
+[`llvm.fma`](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L17168-L17198)
+on x86-64, with explicit `+fma`, IEEE denormal modes for BF16 and binary32,
+nearest-even rounding and masked exceptions (on the test host,
+`MXCSR & 0xffc0 == 0x1f80`, including DAZ and FTZ off). There is no
+run-time control change. The pass excludes fast math, strict FP, operand
+bundles, `musttail` and `!fpmath`. It handles scalars and fixed vectors
+of 1–16, 32 and 64 lanes. Where a defined operand is not guaranteed, it
+freezes its integer representation once before widening. This avoids
+introducing the [problematic BF16 freeze](odd.md#a-failure-after-correct-ir)
+and permits a single choice of addend across uses.
+
+The pass emits the final shift and truncation **without** the NaN select.
+The [LLVM 23 rules](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L4222-L4271)
+allow a preferred NaN or an input NaN with its payload unchanged, with
+or without quieting and with either sign. There are no extra payloads on
+x86. Widening by integer shift makes the low 16 bits zero in all these
+cases. [BFOne.transfer, aligned and ir_correct](../AsIf/Optimizations/BFOne/LLVM.lean)
+prove that every such choice passes through the integer bias and yields
+an allowed BF16 choice. This includes unchanged signaling NaNs: an IR
+result of `7f810000` can give `7f81` when that NaN came from an operand.
+The x86 hardware tests require quiet results. An arbitrary NaN such as
+`7fffffff` would make the branch-free formula unsound: it could give
+`8000` with a zero addend. It cannot arise under the stated IR contract.
+
+### Checking the actual row
+
+The [row experiment](../experiments/odd/bfone.mk) compiles
+[`__builtin_elementwise_fma`](../experiments/odd/rows.c) twice, targeting
+`x86-64-v3` and `znver5`. Both variants run on the same Ryzen. Front-end
+flags: `-O3 -fno-fast-math -ffp-contract=off -fno-lto -fno-math-errno
+-fPIC -Xclang -disable-llvm-passes`, then `function(sroa,instnamer)` in
+`opt`. For each target compare:
+
+1. `stock`: `default<O3>` and `instnamer`.
+2. `late`: apply the pass to `stock`, immediately before `llc`.
+3. `opt`: apply the pass to the scalar loop **before** `default<O3>`.
+
+All use `llc -O3 -relocation-model=pic -filetype=obj`. A fifth transformed
+row, `bfone`, uses the original [odd study](odd.md#llvm-and-x86-checks)
+native `stock` input with `instnamer` and late lowering. The build checks
+the disassemblies. On v3, stock contains scalar FMAs and calls
+`__truncsfbf2`; late removes the calls but stays scalar. Early lowering
+enables 16-element vector iterations with two YMM FMAs. On Zen 5, both
+transformed rows have 32-element vector iterations with two ZMM FMAs.
+The two early loops also have four-element and scalar tails.
+
+```sh
+make check replay bfone-replay bfone-shapes
+make bfone-native bfone-ubsan bfone-isa
+```
+
+The [reflection test](../tests/llvm/bfone.py) runs `opt` on 38 functions
+(466 lanes), with and without `noundef`, checks the same arithmetic
+under both feature sets, rejects 18 unsupported cases, and has four
+kernel-checked counterexamples to altered constants or predicates. It
+also reproduces all 12 `opt` steps byte for byte from the existing input
+IR. For the direct substitutions it checks the surrounding function
+bodies, ignoring predecessor comments and restoring SSA result names.
+For the two early rows after vectorization it checks the operand bases,
+common index and the instructions between the three loaded values and
+the stored value. This covers 13 direct substitutions and six post-O3
+sites, 139 lanes in total, with 16 rejected mutations.
+
+The generated Lean statements check the reflected lane expressions by
+definitional equality. [BFOne.optimized_correct](../AsIf/Optimizations/BFOne/Vector.lean)
+also discharges the five unsigned no-wrap obligations in each optimized
+lane (three shifts, add and truncation), including when the wide result
+is a NaN. `bfone-replay` replays both generated modules with a fresh
+kernel. The parser, mapping to LLVM, poison and undef semantics, loop
+control, pointer arithmetic, aliasing, scheduling and backend remain
+outside these lane proofs.
+
+### Native controls
+
+* Two separate memory-ABI caller builds each passed 477,184 triples
+  across 38 [functions](../tests/llvm/odd_shapes.c).
+* The [row test](../tests/llvm/bfone.c) compared 8,804,560 triples per
+  row against the integer oracle. The five transformed rows and the
+  exact controls passed. V3 stock differed on 104,904 and Zen stock
+  on 738,358 triples. The former matched gradual double rounding, the
+  latter additionally flushed exponent-zero binary32 results. Each
+  row also ran lengths 0–257 with 16 combinations of guard placement,
+  read-only inputs, output canaries and MXCSR checks. The UBSan build
+  instruments the test driver and TwoSum controls; separately compiled
+  LLVM objects execute unchanged.
+* `bfone-isa` sends 16,384 observations from that driver to
+  [Lean](../tests/isa/BFOne.lean). The separately computed binary32 FMA,
+  five compiled row outputs and integer oracle all matched, with 535 NaNs
+  and 1,155 corrections to gradual double rounding. This compares results;
+  it does not decode the instructions or inspect internal registers.
+* The independent [TwoSum controls](../experiments/odd/twosum.c) use
+  packed binary64 arithmetic (four or eight lanes). They retain the
+  exact product and addition residual, adjust an even inexact sum to
+  the adjacent odd double toward the exact sum and narrow directly to
+  BF16. Adding `2^-81` to tiny magnitudes exposes the subnormal code
+  using binary64 spacing `2^-133`. These are local implementations of
+  a related method, with separate tests. No CUDA headers or CCCL
+  binaries are used.
+
+Selected SHA-256 values on `z`, LLVM 23.1.5:
+
+```text
+50b76053765e0b0fbaeb644528edd4286ffc0f5ba02f781383b40c8bc380e894  build/bfone-v3-init.ll
+036b02bbabdb2fbc9ad8f124c866f6fa27910fb4b846b1cd8f50fb384057bf6f  build/bfone-zen-init.ll
+154ca146c097cad8101c1e85a1c30d369bd90c7624f53b3458d345587012e635  build/bfone-v3-opt.ll
+262d5f2425ab28c3ab8909037d9309b8bba0a46e560932229394e83c35792feb  build/bfone-zen-opt.ll
+33ed0712106ddf53eeed6e24cdcdbdcb2836757876576ce1a706c878a0061104  build/CheckBFOne.lean
+8c382a3296079c0b2f9269a8127ad07a0a0ccc056a55e47cadbf06fc1d40143a  build/CheckBFOneRow.lean
+2c9f3afebe7cdc1068413d79a518cfcb96dab0559b66a971ae5b34192570bcec  ./build/test-bfone --emit
 ```

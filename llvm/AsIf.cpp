@@ -1,5 +1,6 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
+#include "BFOne.h"
 #include "Chain.h"
 #include "Divide.h"
 #include "Odd.h"
@@ -290,6 +291,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Chain));
                   else if (Name == "as-if-odd")
                     FPM.addPass(asif::OddPass());
+                  else if (Name == "as-if-bfone")
+                    FPM.addPass(asif::BFOnePass());
                   else if (Name == "as-if-divide")
                     FPM.addPass(AsIfPass(Strategy::Divide));
                   else if (Name == "as-if-divide-fma")

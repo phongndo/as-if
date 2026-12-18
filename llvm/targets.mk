@@ -4,11 +4,12 @@ OPT_AS_IF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if -verify-each
 OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
 OPT_ODD := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-odd -verify-each
+OPT_BFONE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bfone -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/Divide.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -43,6 +44,10 @@ chain-native: chain-proof
 odd-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/odd.py
 
+.PHONY: bfone-proof
+bfone-proof: $(PLUGIN) proof
+	python3 -B tests/llvm/bfone.py
+
 .PHONY: divide-proof divide-native
 divide-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/divide.py
@@ -73,4 +78,4 @@ difference-native: difference-proof
 	$(ROW_CC) -DDIFFERENCE=2 -Ibuild tests/llvm/divide_native.c build/difference_ext-{call,stock,opt}.o -o build/test-difference-ext
 	./build/test-difference-ext
 
-check: root-ir root-proof chain-ir chain-proof odd-proof divide-proof difference-proof
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof divide-proof difference-proof
