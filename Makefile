@@ -64,6 +64,7 @@ evidence:
 	python3 -B benchmarks/tiles_evidence.py
 	python3 -B benchmarks/bfone_evidence.py
 	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
+	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 
 agents:
 	python3 tools/worker.py check

@@ -69,6 +69,13 @@ ran 1.71×, 2.39–2.40× and 1.43× faster. The model missed all three edits.
 Copying helped the verifier; two of three question prompts had median
 paired speedups below one.
 
+On the raw prompt `A train`, both ordinary batch and sequential runs
+first generate ` is`. Feeding that same ID to a [common reader](docs/retained.md)
+with the two saved caches changes its next choice. In 35 separate tests,
+exchanging just the low bit of one FP16 element flipped the decision
+in both directions. Lean proves the serialized field offsets; the
+model's responses to those changes are experimental.
+
 ## Compiler experiment: eliminate square roots in comparisons
 
 For finite `x ≥ 0` and finite `y > 0`, `RN(√x) < y` is equivalent to
@@ -156,6 +163,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make bench-tiles` | Check both layouts and the monitored driver for the [fixed-pitch inference study](benchmarks/tiles-plan.md) |
 | `make bench-greedy` | [Greedy verification](docs/greedy.md), native and Lean decision checks, cache rollback, sanitized controls and both link layouts |
+| `make retained-check retained-sanitize retained-swaps` | [Prefix transfers](docs/retained.md), snapshot controls, forced continuations and 33,020 individual cache substitutions |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make fixed fixed-isa fixed-ubsan fixed-replay` | [Fifteen fixed-pitch kernels](docs/x86.md#fixed-pitch-tiles), symbolic schedule checking, linked bytes, fresh replay and hardware |
 | `make fixed-library` | Compare every fixed-pitch tile to compiled `ggml_vec_dot_bf16` and replay [whole-product equivalence](docs/x86.md#from-individual-tiles-to-whole-matrices) |

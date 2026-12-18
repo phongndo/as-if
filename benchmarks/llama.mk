@@ -224,3 +224,36 @@ greedy-isa: proof build/test-greedy
 .PHONY: bench-greedy
 bench-greedy: greedy-native greedy-isa greedy-check greedy-sanitize
 	python3 -B benchmarks/greedy_time.py --cpu $(TILES_CPU) --check
+
+RETAINED_DEPS := benchmarks/retained.c benchmarks/inference_wait.h $(LLAMA_LIB) benchmarks/llama.mk \
+	tests/kernels/ggml_text.h tests/kernels/live.h
+build/retained-plain: $(RETAINED_DEPS)
+	$(ROW_CC) $(LLAMA_INC) -DPLAIN $< $(SMOL_LIBS) -o $@
+
+build/retained: $(RETAINED_DEPS) $(GREEDY_IMPL) $(MATRIX_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) $< $(GREEDY_IMPL) $(SMOL_LIBS) -o $@
+
+build/retained-sanitize: $(RETAINED_DEPS) $(MATRIX_TILES) $(MATRIX_DEPS) benchmarks/matrix.c experiments/matrix/product.c
+	$(ROW_CC) $(MATRIX_FLAGS) -O2 -fsanitize=address,undefined -fno-sanitize-recover=all \
+		$< benchmarks/matrix.c experiments/matrix/product.c $(MATRIX_TILES) $(SMOL_LIBS) -o $@
+
+.PHONY: retained-text retained-isa retained-check retained-sanitize retained-swaps
+retained-text: proof build/retained build/retained-plain
+	$(call CHECK_TILES,build/retained)
+	python3 -B tools/check_fixed.py --mapped-only build/retained
+	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so build/retained-plain build/retained
+
+retained-isa: proof build/retained-plain
+	taskset -c $(TILES_CPU) ./build/retained-plain .local/refs/smol-bf16.gguf $(TILES_CPU) --one | \
+		lake env lean -s 131072 -DwarningAsError=true --run tests/isa/Retained.lean
+
+retained-check: retained-text retained-isa build/greedy-plain build/greedy build/smol-all
+	python3 -B benchmarks/retained.py --cpu $(TILES_CPU)
+	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --scan
+
+retained-sanitize: build/retained-sanitize build/retained-plain build/greedy-plain build/greedy-sanitize build/smol-all
+	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --sanitize
+
+retained-swaps: build/retained build/retained-sanitize
+	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --swap
+	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --swap --sanitize

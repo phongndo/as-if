@@ -31,6 +31,7 @@ import AsIf.Optimizations.IoUScan
 import AsIf.Optimizations.NMSOrder
 import AsIf.Optimizations.Greedy
 import AsIf.Optimizations.Argmax
+import AsIf.Semantics.Cell
 import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow

@@ -146,8 +146,10 @@ There are three distinct controls:
   Asking for eight further tokens gives `3711 418 4962 28 351 253 3890 418`
   under stock batching and `2049 418 216 39 42 36 37 28` sequentially.
   Mode U with verification reproduces the sequential result. These
-  observations do not separate the effects of the KV differences and
-  the differing last prompt scores.
+   observations alone do not separate the effects of the KV differences
+   and the differing last prompt scores. [Restoring the same prefix in
+   a second reader](retained.md) isolates the cache effect, including a
+   two-token prompt with an identical first choice.
 
 ### Search and rollback
 
