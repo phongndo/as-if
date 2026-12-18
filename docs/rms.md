@@ -138,7 +138,7 @@ Run `make -j2 ffmpeg-check` after the build and speech download. The
 It registers no new global filters. The original-only graph links against
 the unmodified static libraries. Two additional link layouts include the
 same filter and all four variants plus the instrumentation. All outputs
-must match the original-only graph, including channel layout dimensions,
+must match the original-only graph, including channel count,
 rate, sample format, time base, every frame's PTS, duration and length,
 and every returned PCM byte.
 

@@ -45,10 +45,11 @@ def snapshot (t : State) : List Nat :=
     (List.range 8).map fun i => (Dot.toDouble (t.z r) i).toNat
   regs.map (fun r => (t.reg r).toNat) ++
     [t.cf.toNat, t.zf.toNat, (project t.toCore).mxcsr.toNat] ++ vectors ++
-    [readLE t.mem 0x1fff8 8, readLE t.mem 0x10000 4]
+    [readLE t.mem 0x1fff8 8, readLE t.mem 0x10000 4, (t.reg rsp - 0x20000).toNat, t.rip.toNat]
 
 def main : IO Unit := do
   let binary ← IO.FS.readBinFile "build/ggml_vec_dot_bf16.text"
+  unless binary.size == 613 do throw <| IO.userError "ggml symbol length"
   let bytes := binary.data.toList.map UInt8.toBitVec
   let input ← IO.getStdin
   let lens := #[64, 128, 192, 576, 1536]
@@ -59,14 +60,14 @@ def main : IO Unit := do
       return
     let some (k :: seed :: mode :: raw) := (line.splitOn " ").mapM String.toNat?
       | throw <| IO.userError s!"missing observation {i}"
-    unless k == lens[i/8]?.getD 0 && raw.length == 2*k+163 do
+    unless k == lens[i/8]?.getD 0 && raw.length == 2*k+165 do
       throw <| IO.userError s!"malformed observation {i}"
     let s := initial (raw.take (2*k)).toArray k seed mode
-    let some t := simulate bytes 32 0 s | throw <| IO.userError s!"no return at {i}"
+    let some t := simulate bytes (k/64 + 4) 0 s | throw <| IO.userError s!"no return at {i}"
     let got := raw.drop (2*k)
     let want := snapshot t
-    for (x, y) in got.zip want, j in [:got.length] do
-      unless x == y do throw <| IO.userError s!"{i} k={k} slot={j} model {y} CPU {x}"
     unless got.length == want.length do throw <| IO.userError "snapshot length"
+    for x in got, y in want, j in [:got.length] do
+      unless x == y do throw <| IO.userError s!"{i} k={k} slot={j} model {y} CPU {x}"
   unless (← input.getLine).isEmpty do throw <| IO.userError "extra observations"
-  IO.println "library: 40 decoded calls matched GPRs, CF/ZF, MXCSR controls, ZMM0..17 and both stores"
+  IO.println "library: 40 decoded calls matched GPRs, CF/ZF, MXCSR controls, ZMM0..17, stores and return"

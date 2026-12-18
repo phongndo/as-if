@@ -43,25 +43,30 @@ def snapshot (t : State) : List Nat :=
   let regs := [rax, rcx, rdx, rbx, rbp, rsi, rdi, 8, 9, 10, 12, 13, 14, 15]
   let vectors := (List.range 22).flatMap fun r =>
     (List.range 8).map fun i => (toDouble (t.z r) i).toNat
-  regs.map (fun r => (t.reg r).toNat) ++ [t.cf.toNat, t.zf.toNat, t.mxcsr.toNat] ++ vectors
+  regs.map (fun r => (t.reg r).toNat) ++ [t.cf.toNat, t.zf.toNat, t.mxcsr.toNat] ++ vectors ++
+    [(t.reg rsp - 0x20000).toNat, t.rip.toNat]
 
 def main : IO Unit := do
   let input ← IO.getStdin
-  let lens := #[64, 128, 192, 576, 1536]
-  for i in [:20] do
+  let lens := #[64, 128, 192, 576, 1536, 64]
+  for i in [:21] do
     let line := (← input.getLine).trimAscii.toString
     if i == 0 && line == "skip" then
       IO.println "tile: skipped (requires AVX-512 F/DQ/BF16)"
       return
     let some (k :: seed :: mode :: raw) := (line.splitOn " ").mapM String.toNat?
       | throw <| IO.userError s!"missing observation {i}"
-    unless k == lens[i/4]?.getD 0 && raw.length == 6*k+193 do
+    unless k == lens[i/4]?.getD 0 && raw.length == 6*k+195 do
       throw <| IO.userError s!"malformed observation {i}"
     let s := initial (raw.take (6*k)).toArray k seed mode
-    let some t := simulate 32 0 s | throw <| IO.userError s!"no return at {i}"
+    let some t := simulate (k/64 + 2) 0 s | throw <| IO.userError s!"no return at {i}"
+    if i == 20 then
+      for lane in [:8] do
+        unless t.z 0 lane == (if lane%4 == 3 then 0x42800000 else 0) do
+          throw <| IO.userError "last row isolation"
     let got := raw.drop (6*k)
     let want := snapshot t
     unless got == want do
       throw <| IO.userError s!"{i} k={k} model {want}\nCPU {got}"
   unless (← input.getLine).isEmpty do throw <| IO.userError "extra observations"
-  IO.println "tile: 20 decoded calls matched GPR deltas, CF/ZF, MXCSR and ZMM0..21"
+  IO.println "tile: 21 decoded calls matched GPRs, CF/ZF, MXCSR, ZMM0..21, stack and return slot"

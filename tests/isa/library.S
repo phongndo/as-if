@@ -14,6 +14,8 @@ observe_row:
     pushq %r8
     pushq $1
     pushq $0
+    leaq -8(%rsp), %r11
+    movq %r11, 1304(%r8)
     movq %rdx, %rbx
     leaq 1(%rdx), %rbp
     leaq 2(%rdx), %r12
@@ -27,6 +29,7 @@ observe_row:
     movl $0, %r8d
     movl $0, %edx
     call *ggml_vec_dot_bf16@GOTPCREL(%rip)
+.Lrow_return:
     movq 16(%rsp), %r11
     movq %rax,   0(%r11)
     movq %rcx,   8(%r11)
@@ -50,6 +53,12 @@ observe_row:
     .endr
     movq -16(%rsp), %r10
     movq %r10, 1288(%r11)
+    movq %rsp, %rax
+    subq 1304(%r11), %rax
+    movq %rax, 1304(%r11)
+    leaq .Lrow_return(%rip), %rax
+    xorq -8(%rsp), %rax
+    movq %rax, 1312(%r11)
     vzeroupper
     addq $24, %rsp
     popq %r15

@@ -15,7 +15,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     const unsigned lengths[] = {64, 128, 192, 576, 1536};
-    uint16_t data[2*1536];
+    uint16_t data[2*1536], before[2*1536];
     uint64_t seed = UINT64_C(0x89128305124df211);
     const unsigned saved = _mm_getcsr();
     unsigned changed = 0;
@@ -35,17 +35,19 @@ int main(int argc, char **argv) {
             }
             data[j] = x;
         }
-        uint64_t state[17+18*8+2] = {0};
+        memcpy(before, data, 2*k*sizeof *data);
+        uint64_t state[17+18*8+4] = {0};
         unsigned mode = 0x1f80 | (seed & 63);
         float dst = 1.0f;
         _mm_setcsr(mode);
         observe_row((seed & 0xffffffff00000000ULL) | k, &dst, seed, data, state, data+k);
         _mm_setcsr(saved);
+        if (memcmp(before, data, 2*k*sizeof *data)) return 3;
         changed += state[16] != mode;
         state[16] &= ~UINT64_C(63);
         memcpy(state+162, &dst, 4);
         printf("%u %" PRIu64 " %u", k, seed, mode);
-        for (unsigned j = 0; j < 2*k; ++j) printf(" %u", data[j]);
+        for (unsigned j = 0; j < 2*k; ++j) printf(" %u", before[j]);
         for (size_t j = 0; j < sizeof state / sizeof *state; ++j) printf(" %" PRIu64, state[j]);
         putchar('\n');
     }
