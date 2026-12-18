@@ -1,5 +1,6 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
-// See docs/root.md for the numerical rule and its scope.
+// See docs/root.md and docs/chains.md for the numerical rules and scope.
+#include "Chain.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -22,17 +23,6 @@ struct Cuts {
   Edge Strict, Inclusive;
 };
 
-// Endpoints have to be handled before applying the product rule:
-// infinity times the largest finite number is infinity in IEEE arithmetic.
-static APFloat rootCut(APFloat A) {
-  if (A.isInfinity() || A.isLargest())
-    return A;
-  APFloat B = A;
-  B.next(/*nextDown=*/false);
-  A.multiply(B, APFloat::rmTowardNegative);
-  return A;
-}
-
 static Cuts rootCuts(APFloat Y) {
   assert(!Y.isNaN());
   if (Y.isZero())
@@ -41,7 +31,7 @@ static Cuts rootCuts(APFloat Y) {
     return {};
   APFloat Prev = Y;
   Prev.next(/*nextDown=*/true);
-  return {rootCut(Prev), rootCut(Y)};
+  return {asif::rootCut(Prev), asif::rootCut(Y)};
 }
 
 static Constant *truth(Type *Ty, bool V) {
@@ -51,7 +41,7 @@ static Constant *truth(Type *Ty, bool V) {
 // Emit ordinary IR comparisons. In particular, `!(X <= bound)` and
 // `X > bound` behave differently for unordered X.
 static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
-                   bool NonnegativeDomain) {
+                   bool NonnegativeDomain, const Edge &Invalid = {}) {
   Type *T = X->getType();
   Type *R = T->getWithNewType(B.getInt1Ty());
   // The original had one use of X. Multiple independent choices of an
@@ -60,27 +50,31 @@ static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
     X = B.CreateFreeze(X, "asif.x");
   Value *Valid = nullptr;
   auto valid = [&]() -> Value * {
-    if (!Valid)
-      Valid = B.CreateFCmp(NonnegativeDomain ? FCmpInst::FCMP_OGE
-                                             : FCmpInst::FCMP_ORD,
-                           X, ConstantFP::getZero(T), "asif.valid");
+    if (!Valid) {
+      if (Invalid)
+        Valid = B.CreateFCmpOGT(X, ConstantFP::get(T, *Invalid), "asif.valid");
+      else
+        Valid = B.CreateFCmp(NonnegativeDomain ? FCmpInst::FCMP_OGE
+                                               : FCmpInst::FCMP_ORD,
+                             X, ConstantFP::getZero(T), "asif.valid");
+    }
     return Valid;
   };
   auto le = [&](const Edge &K) -> Value * {
-    if (!K)
+    if (!K || (Invalid && *Invalid == *K))
       return truth(R, false);
     if (K->isInfinity() && !K->isNegative())
       return valid();
     Value *Below = B.CreateFCmpOLE(X, ConstantFP::get(T, *K), "asif.le");
-    return NonnegativeDomain ? B.CreateAnd(valid(), Below) : Below;
+    return NonnegativeDomain || Invalid ? B.CreateAnd(valid(), Below) : Below;
   };
   auto gt = [&](const Edge &K) -> Value * {
     if (!K)
       return valid();
     if (K->isInfinity() && !K->isNegative())
       return truth(R, false);
-    // All nonempty root cuts are >= 0. The strict comparison by itself
-    // excludes the invalid (negative or unordered) part of the domain.
+    // A nonempty cut includes the entire invalid prefix. The strict
+    // comparison by itself also excludes unordered inputs.
     return B.CreateFCmpOGT(X, ConstantFP::get(T, *K), "asif.gt");
   };
   bool Negate = FCmpInst::isUnordered(P);
@@ -164,13 +158,57 @@ static IntrinsicInst *singleRoot(Value *V) {
   return S;
 }
 
-static bool fold(FCmpInst &Cmp, bool AllowFMA) {
+static bool foldChain(FCmpInst &Cmp) {
+  Pred P = Cmp.getPredicate();
+  Value *Head = Cmp.getOperand(0);
+  auto *Y = dyn_cast<ConstantFP>(Cmp.getOperand(1));
+  if (!Y) {
+    Y = dyn_cast<ConstantFP>(Head);
+    if (!Y)
+      return false;
+    Head = Cmp.getOperand(1);
+    P = FCmpInst::getSwappedPredicate(P);
+  }
+  const APFloat &Threshold = Y->getValueAPF();
+  asif::Domain D(Threshold);
+  uint64_t Invalid = 0, Inclusive = D.key(Threshold);
+  uint64_t Strict = Inclusive ? Inclusive - 1 : 0;
+  Value *X = Head;
+  // Only consume a bounded suffix of single-use instructions. The
+  // remaining X can still be an arbitrary shared expression.
+  for (unsigned Depth = 0; Depth < 32; ++Depth) {
+    auto S = asif::Step::match(X);
+    if (!S)
+      break;
+    Invalid = D.pull(*S, Invalid);
+    Strict = D.pull(*S, Strict);
+    Inclusive = D.pull(*S, Inclusive);
+    X = S->Input;
+  }
+  if (X == Head)
+    return false;
+  IRBuilder<> B(&Cmp);
+  Value *Result = Y->isNaN()
+                      ? truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0)
+                      : emit(B, X, P, {D.edge(Strict), D.edge(Inclusive)},
+                             /*NonnegativeDomain=*/false, D.edge(Invalid));
+  Cmp.replaceAllUsesWith(Result);
+  Cmp.eraseFromParent();
+  RecursivelyDeleteTriviallyDeadInstructions(Head);
+  return true;
+}
+
+enum class Strategy { Root, FMA, Chain };
+
+static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *T = Cmp.getOperand(0)->getType()->getScalarType();
   if (!(T->isFloatTy() || T->isDoubleTy() || T->isHalfTy() || T->isBFloatTy()) ||
       Cmp.getFunction()->getDenormalMode(T->getFltSemantics()) !=
           DenormalMode::getIEEE() ||
       Cmp.getFastMathFlags().any())
     return false;
+  if (Kind == Strategy::Chain)
+    return foldChain(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -188,7 +226,7 @@ static bool fold(FCmpInst &Cmp, bool AllowFMA) {
     Result = Y->isNaN() ? truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0)
                         : emit(B, X, P, rootCuts(Y->getValueAPF()),
                                /*NonnegativeDomain=*/true);
-  else if (AllowFMA)
+  else if (Kind == Strategy::FMA)
     Result = dynamicRoot(B, X, Other, P);
   if (!Result)
     return false;
@@ -199,7 +237,7 @@ static bool fold(FCmpInst &Cmp, bool AllowFMA) {
 }
 
 struct AsIfPass : OptionalPassInfoMixin<AsIfPass> {
-  explicit AsIfPass(bool AllowFMA) : AllowFMA(AllowFMA) {}
+  explicit AsIfPass(Strategy Kind) : Kind(Kind) {}
 
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &) {
     if (F.hasFnAttribute(Attribute::StrictFP))
@@ -212,12 +250,12 @@ struct AsIfPass : OptionalPassInfoMixin<AsIfPass> {
     bool Changed = false;
     for (Value *V : Worklist)
       if (auto *Cmp = dyn_cast_if_present<FCmpInst>(V))
-        Changed |= fold(*Cmp, AllowFMA);
+        Changed |= fold(*Cmp, Kind);
     return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
   }
 
 private:
-  bool AllowFMA;
+  Strategy Kind;
 };
 } // namespace
 
@@ -227,9 +265,14 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
             PB.registerPipelineParsingCallback(
                 [](StringRef Name, FunctionPassManager &FPM,
                    ArrayRef<PassBuilder::PipelineElement>) {
-                  if (Name != "as-if" && Name != "as-if-fma")
+                  if (Name == "as-if")
+                    FPM.addPass(AsIfPass(Strategy::Root));
+                  else if (Name == "as-if-fma")
+                    FPM.addPass(AsIfPass(Strategy::FMA));
+                  else if (Name == "as-if-cuts")
+                    FPM.addPass(AsIfPass(Strategy::Chain));
+                  else
                     return false;
-                  FPM.addPass(AsIfPass(Name == "as-if-fma"));
                   return true;
                 });
           }};

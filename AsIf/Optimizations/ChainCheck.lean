@@ -97,4 +97,53 @@ theorem sound {f : Format} {ops : List (Op f)} {y : Nat} {p : BitVec 4}
   rw [Filter.bounded_eval _ (f.rank_bound x), Filter.bounded_eval _ (f.rank_bound x)] at eq
   exact eq.trans (reference_correct h.1 p nans hx)
 
+/-- Target syntax keeps the actual comparison constants as words. This
+leaves conversion of their sign and magnitude into ranks inside Lean. -/
+inductive Code where
+  | lit (v : Bool)
+  | fcmp (p : BitVec 4) (b : Nat)
+  | both (a b : Code)
+  | either (a b : Code)
+  | invert (a : Code)
+
+def Code.eval (f : Format) (x : Nat) : Code → Bool
+  | .lit v => v
+  | .fcmp p b => Relation.test p (compare (f.rank x) (f.rank b))
+  | .both a b => eval f x a && eval f x b
+  | .either a b => eval f x a || eval f x b
+  | .invert a => !eval f x a
+
+def Code.filter (f : Format) : Code → Filter
+  | .lit v => .lit v
+  | .fcmp p b => reference p (word f b) ⟨[], [], []⟩
+  | .both a b => .both (filter f a) (filter f b)
+  | .either a b => .either (filter f a) (filter f b)
+  | .invert a => .invert (filter f a)
+
+theorem Code.filter_correct {f : Format} (nans : Nat → NaN f)
+    {x : Nat} (hx : x < 2*f.sign) (c : Code) :
+    Filter.eval (f.rank x) (c.filter f) = c.eval f x := by
+  induction c with
+  | lit _ => rfl
+  | fcmp p b =>
+    have ok : valid f [] (word f b) ⟨[], [], []⟩ = true := by simp [valid, path]
+    exact reference_correct (ops := []) ok p nans hx
+  | both a b ih jh | either a b ih jh =>
+    cases h : a.eval f x <;>
+      simp [filter, eval, Filter.both, Filter.either, Filter.eval, ih, jh, h]
+  | invert a ih =>
+    cases h : a.eval f x <;> simp [filter, eval, Filter.invert, Filter.eval, ih, h]
+
+def verify (f : Format) (ops : List (Op f)) (y : Nat) (p : BitVec 4)
+    (w : Witness) (code : Code) : Bool :=
+  check f ops y p w (code.filter f)
+
+theorem verified {f : Format} {ops : List (Op f)} {y : Nat} {p : BitVec 4}
+    {w : Witness} {code : Code} (h : verify f ops y p w code = true)
+    (nans : Nat → NaN f) {x : Nat} (hx : x < 2*f.sign) :
+    code.eval f x =
+      Relation.test p (compare (f.rank (execute nans ops x)) (f.rank y)) := by
+  rw [← Code.filter_correct nans hx]
+  exact sound h nans hx
+
 end AsIf.Chain

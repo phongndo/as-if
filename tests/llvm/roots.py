@@ -99,7 +99,7 @@ def recover_words(pairs):
     return result
 
 
-def parse(f, body, words):
+def parse(f, body, words, *, word_code=False):
     env = {"true": "(.lit true)", "false": "(.lit false)"}
     aliases = {"%x"}
     lines = body.strip().splitlines()
@@ -116,6 +116,9 @@ def parse(f, body, words):
             if ty != f.ty or value not in aliases:
                 raise ValueError(line)
             k = words[f, token]
+            if word_code:
+                env[var] = f"(.fcmp {PREDS.index(lhs)} {k})"
+                continue
             if k > f.inf:
                 raise ValueError(f"unexpected threshold {k}")
             if lhs == "oge" and k == 0:

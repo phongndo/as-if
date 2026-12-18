@@ -2,8 +2,9 @@ PLUGIN := build/AsIf.so
 PLUGIN_FLAGS := -fPIC -shared -O2 -Wall -Wextra -Wno-unused-parameter -Werror
 OPT_AS_IF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if -verify-each
 OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
+OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -20,4 +21,12 @@ root-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/roots.py
 	python3 -B tests/llvm/dynamic.py
 
-check: root-ir root-proof
+.PHONY: chain-ir chain-proof
+chain-ir: $(PLUGIN)
+	$(OPT_CUTS) -S tests/llvm/chains.ll -o build/chains.fixture.ll
+	FileCheck tests/llvm/chains.ll --input-file=build/chains.fixture.ll
+
+chain-proof: $(PLUGIN) proof
+	python3 -B tests/llvm/chains.py
+
+check: root-ir root-proof chain-ir chain-proof
