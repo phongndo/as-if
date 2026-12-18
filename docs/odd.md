@@ -64,6 +64,103 @@ theorems. `make check replay` runs the dependency audit and fresh
 kernel replay. An instruction model still needs testing against the
 machine that executes it.
 
+## LLVM and x86 checks
+
+The opt-in [as-if-odd pass](../llvm/Odd.h) runs **after vectorization**.
+It requires x86-64 and explicit `+avx512f,+fma`, plus `+f16c` for
+half or `+avx512bf16,+avx512bw,+avx512vl` for BF16. It skips targets
+advertising native AVX-512 FP16 for the half case. The experiment
+assumes the ordinary LLVM FP environment, including gradual underflow
+and nearest rounding in MXCSR. For example:
+
+```sh
+make plugin build/odd-stock.ll
+opt -load-pass-plugin=build/AsIf.so -passes=as-if-odd -verify-each \
+    -S build/odd-stock.ll -o build/odd-opt.ll
+make check replay odd-shapes odd-native odd-isa bfloat-pack
+```
+
+The pass handles ordinary `llvm.fma` on scalar values or fixed vectors
+of 1–16, 32 or 64 elements. It freezes potentially undefined operands
+before either FMA, zero-pads short vectors and splits wide ones. It
+skips fast-math flags, non-IEEE denormal modes, strict functions and
+calls, operand bundles, must-tail calls and accuracy metadata.
+The [translation test](../tests/llvm/odd.py) follows every output
+lane back through the actual shuffles and arithmetic of 76 functions
+with and without `noundef`. There are 932 lanes, reducing to two
+distinct Lean terms after renaming and sharing identical expressions.
+The kernel checks each by definitional equality and the lane theorems.
+Corrupting the rounding direction or the correction gives a checked
+counterexample; crossing input lanes in either format is rejected.
+The reader also tests 16 refusals. This checks the reflected **defined**
+lanes. The parser, lane mapping, broader LLVM refinement (including
+poison and NaN payload rules) and backend remain separate obligations.
+
+On the Ryzen 9 9950X (microcode `0xb404035`), Clang/LLVM 23.1.5:
+
+* `odd-shapes` compiled all 76 functions with independent memory-ABI
+  wrappers. All 954,368 lane observations passed.
+* `odd-native` compiles [two C loops](../experiments/odd/rows.c) with
+  `-O3 -fno-fast-math -ffp-contract=off -fno-lto -march=native
+  -fno-math-errno -fPIC`, `opt -passes='default<O3>'`, then optionally
+  `as-if-odd`, then `llc -O3 -relocation-model=pic`. The [driver](../tests/llvm/odd.c)
+  checked 8,289,540 triples per format against [signed magnitude
+  arithmetic with 576-bit integers](../tests/llvm/odd_oracle.h).
+  It exercises lengths 0–129, a 40³ edge grid, every 16-bit word in
+  each position with selected partners, cancellation and 2²² generated
+  triples. NaNs must be quiet with preferred or input payload. Both
+  transformed rows passed. Stock half passed; stock BF16 differed on
+  616,755 cases. A binary32 FMA with gradual narrowing differed on
+  53,930 and the flushing conversion changed another 562,825 answers.
+  The suite intentionally stresses these cases. These counts do not
+  estimate their prevalence in an application.
+* `odd-isa` independently observes the three widened operands and both
+  directed FMAs in 16 hardware lanes. [Lean](../tests/isa/Odd.lean)
+  matched those, the final compiled row and the integer oracle on
+  16,384 triples, ignoring NaN sign and payload. See Intel SDM
+  325383-093US, vol. 2C, pp. 5-220ff (infinite-precision multiply-add
+  before rounding) and 5-68ff (half narrowing). The compiled half row
+  uses `vcvtps2ph $4` with MXCSR rounding. ELF function sizes changed
+  from 3,280 to 497 bytes for half and 2,767 to 761 bytes for BF16.
+  The transformed object has no undefined symbols. The stock half row
+  calls `__truncdfhf2` after scalar binary64 FMAs.
+
+### A failure after correct IR
+
+An early BF16 scalar tail inserted narrow operands into vectors.
+On `fma(0001,3f80,0000)` it returned zero. Widening the scalars first
+fixed that case, but running `default<O3>` **after** the pass introduced
+SLP packing of the other two operands. A length-three test with
+`fma(3f80,0001,0000)` at index two still failed. Testing the subnormal
+only in operand one would have missed this. The late pipeline above
+and a check for unexpected XMM BF16 conversions cover the frozen loops.
+
+`make bfloat-pack` reproduces a smaller [load/insert/freeze/store
+example](../tests/llvm/bfloat-pack.ll) without any arithmetic. `llc
+-O3 -mcpu=native` emitted two `vcvtneps2bf16` instructions. For
+each of two lanes over all 65,536 words, 254 subnormals flushed and
+126 signaling NaNs were quieted. With `-mattr=-avx512bf16` the two
+`__truncsfbf2` calls still quieted those NaNs. The plain BF16 variant
+without `freeze` and the frozen integer variant both copied every bit
+in both builds. The [LLVM 23 freeze semantics](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L13453-L13468)
+preserve defined input elements; [NaN representation bits](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L4230-L4253)
+are preserved without floating-point math. The workaround is local to
+the tested pipeline. It gives no guarantee for arbitrary surrounding IR.
+
+SHA-256 for the pinned checks:
+
+```
+6844bbf3e5c1833979df3688ed08a81575b8e931b0dbe62e9366e64ca7add99d  odd-input.ll
+6f41b8d1ca387f107eb3387e1aacf26ead99774c4db05dddc74f532abdbf6d66  odd-stock.ll
+945e939e68777009029f5ab7b561661922d3200af11bcb2ee3307eb3110cca6d  odd-opt.ll
+49f3b54ae4c94bd2f94240eb50f9a42eb0815b77d6f45607e4fa2f1b453fbdf9  odd-stock.o
+e2dbc4f820ff68f3abacd8f696076bde51e00958e5801bee0a667013213c8d0a  odd-opt.o
+ea06530b0cb12d65167b4176cbaf08d3ddb0fa66fc7dd6b0a0d551ea746dfa28  odd-fixture.after.ll
+a4e4142085b83cb5447670171a138b1ab6817af0ddba6bece92e6ddcaf4b6a1d  CheckOdd.lean
+f2f9e5820d64c680be6f51458e1b318be7a2211b2937543db20c85c3686a5ae1  bfloat-pack.o
+47684db384c14bd9ac93900fa738cfd7cfe522dd50bca9ad4a59eab4e24bee39  bfloat-pack-soft.o
+```
+
 ## Prior work
 
 Round to odd and the double-rounding result are established. See

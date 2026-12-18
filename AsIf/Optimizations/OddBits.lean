@@ -11,11 +11,11 @@ narrowing with the corrected x86 conversion.
 namespace AsIf.Odd
 open Grid Fused X86
 
-def selectOdd (l u : DWord) := if l &&& 1 = 0 then u else l
+def selectOdd (l u : DWord) := if l &&& 1 == 0 then u else l
 
 theorem bits (l u : DWord) :
     (selectOdd l u).toNat = pick l.toNat u.toNat := by
-  simp only [selectOdd, BitVec.toNat_eq, BitVec.toNat_and, pick]
+  simp only [selectOdd, beq_iff_eq, BitVec.toNat_eq, BitVec.toNat_and, pick]
   change (if l.toNat &&& 1 = 0 then u else l).toNat = _
   rw [Nat.and_one_is_mod]
   split <;> split <;> omega

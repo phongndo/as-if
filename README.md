@@ -79,6 +79,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make plugin root-ir root-proof` | LLVM 23 plugin, IR fixtures and kernel-checked scalar comparisons |
 | `make chain-ir chain-proof` | Check the `as-if-cuts` lowering for signed chains and all 16 comparison predicates |
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |
+| `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
+| `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
 | `make root-native root-edges root-all` | Optional AVX-512 stock vs transformed loops, every binary32 boundary and radicand |
 | `make rms-isa rms-all` | Compare integer cutoffs with Lean and hardware, sweep binary32 thresholds and divisors |

@@ -1,6 +1,7 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
 #include "Chain.h"
+#include "Odd.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -271,6 +272,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::FMA));
                   else if (Name == "as-if-cuts")
                     FPM.addPass(AsIfPass(Strategy::Chain));
+                  else if (Name == "as-if-odd")
+                    FPM.addPass(asif::OddPass());
                   else
                     return false;
                   return true;

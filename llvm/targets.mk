@@ -3,8 +3,9 @@ PLUGIN_FLAGS := -fPIC -shared -O2 -Wall -Wextra -Wno-unused-parameter -Werror
 OPT_AS_IF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if -verify-each
 OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
+OPT_ODD := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-odd -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -35,4 +36,8 @@ chain-native: chain-proof
 	$(ROW_CC) -fno-math-errno -Ibuild tests/llvm/chain_native.c build/chain-{call,stock,cuts,soft}.o -o build/test-chains
 	./build/test-chains
 
-check: root-ir root-proof chain-ir chain-proof
+.PHONY: odd-proof
+odd-proof: $(PLUGIN) proof
+	python3 -B tests/llvm/odd.py
+
+check: root-ir root-proof chain-ir chain-proof odd-proof
