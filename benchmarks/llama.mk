@@ -62,8 +62,9 @@ smol-text: proof build/smol-trace build/smol-time
 smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check
 
-MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o build/dot-x86_64.o
-PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h tests/kernels/ggml_text.h benchmarks/llama.mk
+MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o $(DOT_TILES)
+PRODUCT_DEPS := experiments/matrix/product.h kernels/x86_64/dot.h benchmarks/llama.mk
+MATRIX_DEPS := $(PRODUCT_DEPS) benchmarks/matrix.h $(DOT_HEADERS) tests/kernels/ggml_text.h
 MATRIX_FLAGS := $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
 	-DSTOCK -DMATRIX -Wl,--export-dynamic
 
@@ -81,38 +82,56 @@ build/product.o: experiments/matrix/product.c $(PRODUCT_DEPS) | build
 	$(ROW_CC) -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC) $(PRODUCT_DEPS)
+build/matrix-trace build/matrix-all: $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_TRACE $(if $(filter build/matrix-all,$@),-DALL_LOGITS) \
 		$(MATRIX_SRC) $(SMOL_LIBS) -o $@
 
-build/test-product: tests/kernels/product.c build/product.o build/dot-x86_64.o benchmarks/matrix.c $(LLAMA_LIB) $(PRODUCT_DEPS)
-	$(ROW_CC) $(MATRIX_FLAGS) $< benchmarks/matrix.c build/product.o build/dot-x86_64.o $(LLAMA_LINK) -ldl -o $@
+build/test-product: tests/kernels/product.c build/product.o $(DOT_TILES) benchmarks/matrix.c $(LLAMA_LIB) $(MATRIX_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS $< benchmarks/matrix.c build/product.o $(DOT_TILES) $(LLAMA_LINK) -ldl -o $@
 
-.PHONY: matrix-check matrix-text matrix-products bench-matrix
+build/test-product-ubsan: tests/kernels/product.c experiments/matrix/product.c $(DOT_TILES) benchmarks/matrix.c $(LLAMA_LIB) $(MATRIX_DEPS)
+	$(ROW_CC) $(MATRIX_FLAGS) -DMATRIX_GUARDS -O2 -fsanitize=undefined -fsanitize-trap=all \
+		$< benchmarks/matrix.c experiments/matrix/product.c $(DOT_TILES) $(LLAMA_LINK) -ldl -o $@
+
+.PHONY: matrix-ubsan
+matrix-ubsan: build/test-product-ubsan
+	./$<
+
+build/panel-isa: tests/isa/panel.c build/product.o $(PRODUCT_DEPS)
+	$(ROW_CC) $< build/product.o -o $@
+
+.PHONY: panel-isa
+panel-isa: proof build/panel-isa
+	./build/panel-isa | lake env lean -DwarningAsError=true --run tests/isa/Panel.lean
+
+.PHONY: matrix-check matrix-text matrix-products matrix-sweep bench-matrix
 matrix-products: build/test-product
 	./$<
 
-matrix-text: proof build/matrix-trace build/matrix-all
-	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o build/matrix-trace build/matrix-all
+matrix-text: proof build/matrix-trace build/matrix-all build/test-product build/test-ggml-dot
+	$(call CHECK_TILES,build/matrix-trace build/matrix-all build/test-product build/test-ggml-dot)
 
-matrix-check: matrix-text matrix-products build/smol-stock build/smol-all
+matrix-check: matrix-text panel-isa matrix-products build/smol-stock build/smol-all
 	python3 -B benchmarks/matrix.py
 
+matrix-sweep: matrix-text panel-isa build/smol-stock build/smol-all
+	python3 -B benchmarks/matrix.py --sweep
+
 MATRIX_TIME := build/matrix-time build/matrix-alt build/matrix-full
-$(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(PRODUCT_DEPS)
+$(MATRIX_TIME): $(SMOL_DEPS) $(MATRIX_SRC) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) -DTIMING $(if $(filter build/matrix-full,$@),-DALL_LOGITS) \
-		$(if $(filter build/matrix-alt,$@),build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
+		$(if $(filter build/matrix-alt,$@),build/dot-narrow.o build/dot-x86_64.o build/product.o benchmarks/matrix.c benchmarks/llama.c,$(MATRIX_SRC)) \
 		$(SMOL_LIBS) -o $@
 
 bench-matrix: matrix-check library-isa $(MATRIX_TIME)
-	python3 tools/check_text.py AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o $(MATRIX_TIME)
+	$(call CHECK_TILES,$(MATRIX_TIME))
 	python3 -B benchmarks/matrix_time.py --check
 
 .PHONY: library-text library-isa
 build/library-isa: tests/isa/library.c tests/isa/library.S tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB) benchmarks/llama.mk
 	clang $(FLAGS) $< tests/isa/library.S $(LLAMA_LINK) -ldl -o $@
 
-LIBRARY_TESTS := build/library-isa build/test-ggml-dot build/matrix-trace build/matrix-all $(MATRIX_TIME)
+LIBRARY_TESTS := build/library-isa build/test-ggml-dot build/test-product build/matrix-trace build/matrix-all $(MATRIX_TIME)
 library-text: proof $(LIBRARY_TESTS)
 	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so $(LIBRARY_TESTS)
 

@@ -43,9 +43,9 @@ add needed for the correct zero sign.
 [The matrix proof](docs/x86.md#matrix-traversal) composes both decoded
 tiles with the outer loop schedule and compares all output bytes to
 calling the compiled row dot once per cell.
-With vector attention, the original 660-byte tile matched every sequential logit
+With vector attention, both tiles matched every sequential logit
 bit in 36 batch tests. The full graph comparison is empirical. On one
-9950X core, [64-token prefill](docs/matrix.md#whole-model-timing) was
+9950X core, [64-token prefill with the 660-byte tile](docs/matrix.md#whole-model-timing) was
 2.30–2.38× faster than forcing the original row routine. A matched
 intrinsics tile was slightly faster than the assembly. A separate
 one-chain tile preserved stock batched logits and improved throughput
@@ -117,6 +117,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make packed packed-all` | AVX-512 BF16 candidate and relaxed-path checks, including all words |
 | `make llama-build smol-fetch` then `make ggml-rows smol-check` | Optional pinned [ggml row and SmolLM2 inference tests](docs/llama.md) |
 | `make matrix-check` | [Batch size, BF16 reductions and a greedy token change](docs/matrix.md) on the same pinned model |
+| `make panel-isa` | [Compiled traversal](docs/x86.md#testing-the-compiled-traversal), argument offsets, lane stores and odd tails |
+| `make matrix-ubsan matrix-sweep` | Guarded graph, reduction trees, NaN fallback and 36 sets of per-position logit comparisons |
 | `make bench-matrix` | Verify the [tiled matrix paths and controls](benchmarks/matrix-plan.md) against sequential and batched inference |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make ggml-dot` | Optional direct comparison with the pinned `ggml_vec_dot_bf16` |

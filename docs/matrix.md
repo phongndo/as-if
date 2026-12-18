@@ -8,8 +8,7 @@ logits with no sampling. Both orders use the same FP32-to-BF16 converter.
 
 ```sh
 make llama-build smol-fetch
-make matrix-check
-python3 -B benchmarks/matrix.py --sweep
+make matrix-check matrix-ubsan matrix-sweep
 ```
 
 The [driver](../benchmarks/llama.c) uses one CPU worker and clears the
@@ -114,19 +113,22 @@ one CPU worker and default MXCSR controls.
 | 7 | Same panel loop calling `ggml_vec_dot_bf16` | Vector | Sequential |
 | 8 | 4×4 intrinsics, one chain and packed reductions | Original | Noninterposed batch |
 | 9 | 4×4 intrinsics, one chain and separate reductions | Original | Noninterposed batch |
+| A | [4×2 assembly, binary32 merge](x86.md#649-byte-bf16-dot-tile) | Vector | Sequential |
 
 For the pinned CPU build, [the matrix proof](x86.md#matrix-traversal)
 compares the 4×2 panel schedule with calling the original compiled row
-dot at every output. It models the outer loops at source level. The
-trace recomputes each intercepted replacement into separate storage
+dot at every output. It models the outer loops at source level.
+[`make panel-isa`](x86.md#testing-the-compiled-traversal) checks the
+compiled caller using tagged returns. The model trace recomputes each
+intercepted replacement into separate storage
 with the linked row dot or batched SGEMM and checks every byte before
-returning to the graph. For each of modes 4–7 it checked 229,027,968
+returning to the graph. For each of modes 4–7 and A it checked 229,027,968
 intermediate binary32 words over the 36 all-position cases. Modes 8–9
 checked 225,957,888 each; they leave batches smaller than four to ggml.
-All checks passed. Each mode 4–9 also matched **all 55,001,088 logit
+All checks passed. Each mode 4–9 and A also matched **all 55,001,088 logit
 words** of its corresponding reference, including the greedy witnesses.
 The separate 41-token final-output check is excluded from those counts.
-For 64 tokens and final-only output mode 5 replaced 9,719,808 dots in
+For 64 tokens and final-only output each of modes 5 and A replaced 9,719,808 dots in
 1,214,976 assembly calls. The 52,800 single-column row dots remained.
 
 Checksums for the sweep, SHA-256 of the concatenated 32-byte per-case
@@ -139,6 +141,13 @@ SHA-256 digests, in the seed and length order above:
 | Mode 1 | `0b8a1faf86b6272407654beac131f25cc2069d9da09615fe2e132d3c4fcbd3bd` |
 | Sequential | `ec46eb4746bdabfc92044cf368720ab5a81022f5737edcad29ed85a25009db2b` |
 
+The sweep enforces these four digests and both 41-token output policies.
+Trace binaries also check every shape, stride, dispatch, multiplicity,
+fallback dot count and input-pair count. The new timed binaries check
+aggregate dispatch counts, accepted output sizes, attention decisions
+and absence of recomputation after stopping the clock. Both arms incur
+the counter updates. The first study below used the earlier drivers.
+
 ## Why the intrinsics paths need a fallback
 
 On the same host, create a BF16×BF16 matrix product with `m=n=4`,
@@ -150,20 +159,32 @@ inside the compiler's independent horizontal reductions, including with
 `-fno-fast-math`. The row function and the assembly tile use a fixed
 order in the pinned builds.
 
-`make matrix-products` runs the [guard and graph tests](../tests/kernels/product.c).
-Before any fallback, 7,600 synthetic matrix products covered 900,000
-words. The packed paths matched their respective fixed-order oracles.
-The separate-tree 4×2 and 4×4 controls changed 31,023 and 9,020 quiet
-NaN words respectively. With UBSan those counts became 66,072 and zero.
+`make matrix-products matrix-ubsan` runs the [guard and graph tests](../tests/kernels/product.c).
+The expanded corpus covers 38,640 synthetic products and 4,546,080
+output words per build. It includes guard-page ends, offsets 2, 62 and 4
+bytes from alignment for A, B and C respectively, and aliased read-only
+inputs. The packed paths matched their respective fixed-order oracles.
+The separate-tree 4×2 and 4×4 controls changed 138,218 and 39,992 quiet
+NaN words respectively. With UBSan those counts became 138,218 and zero.
 Against the actual ggml graph the unguarded packed 4×4 changed 15,210
 of 106,848 words, all quiet NaNs. These adversarial inputs contain
 deliberately dense NaNs. The counts depend on code generation.
 
+To probe reduction order independently, place the products `2²⁴`, `1`
+and `−2²⁴` in three different lanes of either group of 32. Only adding
+the first two together first loses the unit. For the `8,4,2,1` tree the
+first pair shares the longest suffix of low index bits. All six paths
+matched the predicted 2,240 zeros and 4,480 ones over the 6,720 ordered
+triples in each of 16 output positions.
+
 Modes 6, 8 and 9 now test every output vector with `VFPCLASSPS`. If
 any result is NaN, the original operation recomputes the entire matrix.
-Modes 4–9 then matched all 106,848 graph outputs each. No recomputation
-was needed on the model sweep. The 4×2 assembly has the decoded
-tile proof. The compiled C panel loops, interposition, library and graph
+Each of these modes recomputed 234 of 468 graph products. Modes 4, 5,
+7 and A accepted all 468. The guard build replaces provisional words
+with signaling NaNs just before fallback to expose incomplete rewrites.
+Modes 4–9 and A then matched all 106,848 graph outputs each. No
+recomputation was needed on the model sweep. Both 4×2 assembly variants
+have decoded tile proofs. The compiled C panel loops, interposition and graph
 tests provide experimental evidence. Sticky status flags are outside the
 graph comparison. See the [timing plan](../benchmarks/matrix-plan.md).
 

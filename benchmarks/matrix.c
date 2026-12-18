@@ -4,7 +4,9 @@
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include "matrix.h"
 #include "../experiments/matrix/product.h"
 #include "ggml-cpu.h"
 #include "ggml-cpu-impl.h"
@@ -16,6 +18,53 @@ static attention *original_attention;
 static __typeof__(llamafile_sgemm) *sgemm;
 static dot *row;
 static int mode;
+static struct matrix_stats stats;
+
+/* 0..3 isolate the two order switches. Later commands attempt a product
+ * and inherit the indicated reference on DECLINE or REDO. */
+static const struct policy {
+    bool rows, vector;
+    enum product product;
+} policies[] = {
+    [0] = {false, false, 0}, [1] = {true, false, 0},
+    [2] = {true, true, 0},   [3] = {false, true, 0},
+    [4] = {true, false, PACKED_ROWS},
+    [5] = {true, true, PACKED_ROWS},
+    [6] = {true, true, PLAIN_ROWS},
+    [7] = {true, true, GGML_ROWS},
+    [8] = {false, false, PACKED_BATCH},
+    [9] = {false, false, PLAIN_BATCH},
+    [10] = {true, true, NARROW_ROWS},
+};
+
+struct matrix_stats matrix_counts(void) { return stats; }
+
+/* Frozen shape counts in SmolLM2-135M. The last four calls have only
+ * one column when requesting just the final logit vector. */
+static int expected_dispatch(int n) {
+    if (mode >= 4 && n >= (policies[mode].rows ? 2 : 4)) return mode;
+    return !policies[mode].rows && n > 1;
+}
+
+void matrix_verify(int prompt, int steps, int all_logits, int sequential) {
+    uint64_t passes = (sequential ? prompt : 1) + steps;
+    uint64_t wide = sequential || prompt == 1 ? 0 : all_logits ? 211 : 207;
+    int how = expected_dispatch(prompt);
+    uint64_t ready = how >= 4 ? wide : 0;
+    uint64_t batch = how == 1 ? wide : 0;
+    uint64_t words = ready ? (all_logits ? 204672 : 151872) * (uint64_t)prompt : 0;
+    if (stats.rows != 211*passes - batch - ready || stats.batch != batch ||
+        stats.ready != ready || stats.words != words || stats.redo ||
+        stats.attention != 30*passes || stats.vector != (policies[mode].vector ? 30*passes : 0) ||
+        stats.large != (uint64_t)(!sequential && prompt >= 64 ? 30 : 0)) {
+        fprintf(stderr, "mode %d: row=%" PRIu64 " batch=%" PRIu64 " ready=%" PRIu64
+                " redo=%" PRIu64 " words=%" PRIu64 " attention=%" PRIu64
+                " vector=%" PRIu64 " large=%" PRIu64 "\n",
+                mode, stats.rows, stats.batch, stats.ready, stats.redo, stats.words,
+                stats.attention, stats.vector, stats.large);
+        abort();
+    }
+}
 
 static void original_row(int k, float *c, const void *a, const void *b) {
     row(k, c, 0, (ggml_bf16_t *)a, 0, (ggml_bf16_t *)b, 0, 1);
@@ -56,31 +105,41 @@ void ggml_vec_dot_bf16(int n, float *s, size_t bs, ggml_bf16_t *x, size_t bx,
     row(n, s, bs, x, bx, y, by, nrc);
 }
 
-void matrix_report(const char *phase) {
+static uint64_t frequency(struct shape p, int q, int repeats, int all_logits) {
+    static const struct { int m, k, total, final; } layers[] = {
+        {576,576,60,0}, {192,576,60,0}, {1536,576,60,2}, {576,1536,30,1}, {49152,576,1,1}
+    };
+    for (size_t i = 0; i < sizeof layers/sizeof *layers; ++i) {
+        if (layers[i].m != p.m || layers[i].k != p.k) continue;
+        int last = all_logits ? 0 : layers[i].final;
+        return repeats * ((p.n == q ? layers[i].total - last : 0) + (p.n == 1 ? last : 0));
+    }
+    return 0;
+}
+
+void matrix_report(const char *phase, int queries, int repeats, int all_logits) {
     fprintf(stderr, "mode=%d %s dot=%" PRIu64 " elements=%" PRIu64
             " attention=%d q>=64:%d\n", mode, phase, dots, elements, fa, long_queries);
-    uint64_t expected = 0;
-    if (!used || !fa) abort();
+    uint64_t expected = 0, pairs = 0, calls = 0, replaced = 0;
+    if (!used || fa != 30*repeats || long_queries != (queries >= 64 ? fa : 0)) abort();
     for (unsigned i = 0; i < used; ++i) {
         struct shape p = shapes[i];
         fprintf(stderr, "  m=%" PRId64 " n=%" PRId64 " k=%" PRId64
                 " strides=%" PRId64 ",%" PRId64 ",%" PRId64 " dispatch=%d calls=%" PRIu64 "\n",
                 p.m, p.n, p.k, p.lda, p.ldb, p.ldc, p.how, p.calls);
-        if (!p.how) expected += p.m*p.n*p.calls;
-    }
-    if (expected != dots) abort();
-    if (mode >= 4) {
-        uint64_t replaced = 0;
-        for (unsigned i = 0; i < used; ++i) {
-            struct shape p = shapes[i];
-            if (p.n >= (mode >= 8 ? 4 : 2)) {
-                if (p.how != mode) abort();
-                replaced += p.m*p.n*p.calls;
-            }
+        if (p.lda != p.k || p.ldb != p.k || p.ldc != p.m ||
+            p.how != expected_dispatch((int)p.n) ||
+            p.calls != frequency(p, queries, repeats, all_logits)) abort();
+        calls += p.calls;
+        if (!p.how) {
+            expected += p.m*p.n*p.calls;
+            pairs += p.m*p.n*p.calls*p.k;
         }
-        if (replaced != verified) abort();
-        fprintf(stderr, "  verified matrix outputs=%" PRIu64 "\n", verified);
+        if (p.how >= 4) replaced += p.m*p.n*p.calls;
     }
+    if (calls != 211u*repeats || expected != dots || pairs != elements || replaced != verified)
+        abort();
+    if (mode >= 4) fprintf(stderr, "  verified matrix outputs=%" PRIu64 "\n", verified);
     verified = 0;
     used = 0;
     dots = elements = 0;
@@ -90,13 +149,16 @@ void matrix_report(const char *phase) {
 
 void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params *p,
                                          struct ggml_tensor *dst) {
-    if (p->ith || p->nth != 1) abort();
+    if (p->ith || p->nth != 1 || p->use_ref) abort();
 #ifdef MATRIX_TRACE
     ++fa;
     long_queries += dst->src[0]->ne[1] >= 64;
 #endif
     struct ggml_compute_params local = *p;
-    if (mode == 2 || mode == 3 || (mode >= 5 && mode <= 7)) local.use_ref = true;
+    if (policies[mode].vector) local.use_ref = true;
+    ++stats.attention;
+    stats.vector += local.use_ref;
+    stats.large += dst->src[0]->ne[1] >= 64;
     original_attention(&local, dst);
 }
 
@@ -117,8 +179,11 @@ void matrix_init(void) {
 }
 
 void matrix_select(int c) {
-    mode = c - '0';
-    if (mode < 0 || mode > 9) abort();
+    if (c >= '0' && c <= '9') mode = c - '0';
+    else if (c >= 'A' && c <= 'Z') mode = 10 + c - 'A';
+    else abort();
+    if ((unsigned)mode >= sizeof policies/sizeof *policies) abort();
+    stats = (struct matrix_stats){0};
 }
 
 #ifdef MATRIX_TRACE
@@ -130,7 +195,7 @@ static void compare(const struct ggml_compute_params *params, int64_t m, int64_t
     float *want = malloc(bytes);
     if (!want) abort();
     memset(want, 0x55, bytes);
-    if (mode >= 8) {
+    if (!policies[mode].rows) {
         if (!sgemm(params, m, n, k, a, k, b, k, want, m,
                    GGML_TYPE_BF16, GGML_TYPE_BF16, GGML_TYPE_F32)) abort();
     } else {
@@ -156,18 +221,30 @@ bool llamafile_sgemm(const struct ggml_compute_params *params, int64_t m, int64_
     if (ta != GGML_TYPE_BF16 || tb != GGML_TYPE_BF16 || tc != GGML_TYPE_F32)
         return sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
     if (params->nth != 1 || params->ith || params->use_ref) abort();
-    static const enum product products[] = {
-        [4] = PACKED_ROWS, [5] = PACKED_ROWS, [6] = PLAIN_ROWS, [7] = GGML_ROWS,
-        [8] = PACKED_BATCH, [9] = PLAIN_BATCH,
-    };
+    enum matrix_status status = mode < 4 ? DECLINE :
+        matrix_product(policies[mode].product, original_row, m, n, k, a, lda, b, ldb, c, ldc);
     int how = 0;
-    if (mode >= 4 && matrix_product(products[mode], original_row, m, n, k, a, lda, b, ldb, c, ldc) == READY) {
+    if (status == READY) {
         how = mode;
+        ++stats.ready;
+        stats.words += (uint64_t)m*n;
 #ifdef MATRIX_TRACE
         compare(params, m, n, k, a, b, c);
 #endif
-    } else if (mode == 0 || mode == 3 || mode >= 8) {
-        how = sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
+    } else {
+        if (status == REDO) {
+            ++stats.redo;
+#ifdef MATRIX_GUARDS
+            /* A signaling NaN cannot be a result of either reference.
+             * Expose a partial rewrite even when all old answers were right. */
+            uint32_t poison = 0x7f800001;
+            for (int64_t i = 0; i < m*n; ++i) memcpy((float *)c+i, &poison, 4);
+#endif
+        }
+        if (!policies[mode].rows)
+            how = sgemm(params, m, n, k, a, lda, b, ldb, c, ldc, ta, tb, tc);
+        if (how) ++stats.batch;
+        else ++stats.rows;
     }
 #ifdef MATRIX_TRACE
     count(m, n, k, lda, ldb, ldc, how);

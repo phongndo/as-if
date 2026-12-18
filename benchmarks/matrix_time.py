@@ -9,6 +9,8 @@ from trial import Buffer, Session, digest
 
 MODES = {"stock": 0, "rows": 2, "tile": 5, "plain": 6, "direct": 7,
          "packed4": 8, "plain4": 9, "serial": "S"}
+# Retain the mode map and suites in the original study's manifests.
+CHECK_MODES = {**MODES, "narrow": "A"}
 # Baseline, candidate, prefill length, single-token steps.
 SUITES = {
     "repro": ("rows", "tile", 64, 0),
@@ -44,7 +46,7 @@ def measure_case(session, image, suite, seed):
         def measure(name, repetitions):
             total = 0
             for _ in range(repetitions):
-                elapsed, got = run(MODES[name])
+                elapsed, got = run(CHECK_MODES[name])
                 if elapsed <= 0 or got != expected:
                     reason = f"timed output or timer {image} {name} {seed}"
                     if session:
@@ -58,7 +60,10 @@ def measure_case(session, image, suite, seed):
             session.pair(image, seed, f"prefill{prompt}-decode{steps}", digest(tokens),
                          expected, dst, baseline, candidate, measure, units=1)
         else:
-            for name in (baseline, candidate):
+            checks = [baseline, candidate]
+            if candidate == "tile":
+                checks.append("narrow")
+            for name in checks:
                 measure(name, 1)
             print(f"{image} {suite} seed={seed} logits={digest(expected)}", flush=True)
 
@@ -81,7 +86,7 @@ def main():
         if not args.check:
             libs = sorted((BIN / "llama/bin").glob("*.so"))
             binaries = [BIN / name for name in [*images, "smol-stock", "smol-all",
-                                                 "dot-x86_64.o", "product.o"]]
+                                                 "dot-x86_64.o", "dot-narrow.o", "product.o"]]
             session = Session(args.out, args.cpu, [*binaries, *libs], False)
             session.metadata.update(weights_sha256=WEIGHTS, suite=suite, modes=MODES)
         for seed in ([29] if args.check else [11, 29, 47]):

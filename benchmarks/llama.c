@@ -14,11 +14,9 @@
 #include <string.h>
 
 #ifdef MATRIX
-#include "../kernels/x86_64/dot.h"
+#include "matrix.h"
+#include "../tests/kernels/dot_text.h"
 #include "../tests/kernels/ggml_text.h"
-extern void matrix_init(void);
-extern void matrix_select(int mode);
-extern void matrix_report(const char *phase);
 #endif
 
 typedef void convert(const float *, ggml_bf16_t *, int64_t);
@@ -128,10 +126,8 @@ static struct llama_batch_ext *batch(struct llama_context *ctx, llama_token *tok
 
 int main(int argc, char **argv) {
 #ifdef MATRIX
-    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "as_if_bf16_4x2"))
-        return dump_live_text((uintptr_t)as_if_bf16_4x2, (uintptr_t)as_if_bf16_4x2_end);
-    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], "ggml_vec_dot_bf16"))
-        return dump_ggml_dot();
+    if (argc == 3 && !strcmp(argv[1], "--text"))
+        return !strcmp(argv[2], "ggml_vec_dot_bf16") ? dump_ggml_dot() : dump_dot_tile(argv[2]);
 #endif
 #ifdef ROW_TEXT
     extern const unsigned char as_if_bf16_row_end[];
@@ -234,7 +230,9 @@ int main(int argc, char **argv) {
             if (!i) report("prefill");
 #endif
 #ifdef MATRIX_TRACE
-            if (i+1 == prefill) matrix_report(sequential ? "serial" : "prefill");
+            if (i+1 == prefill)
+                matrix_report(sequential ? "serial" : "prefill", sequential ? 1 : prompt,
+                              prefill, all_logits);
 #endif
         }
 #ifdef TIMING
@@ -246,7 +244,10 @@ int main(int argc, char **argv) {
         if (steps) report("decode");
 #endif
 #ifdef MATRIX_TRACE
-        if (steps) matrix_report("decode");
+        if (steps) matrix_report("decode", 1, steps, all_logits);
+#endif
+#ifdef MATRIX
+        matrix_verify(prompt, steps, all_logits, sequential);
 #endif
         for (size_t i = 0; i < (size_t)width * (steps+outputs); ++i)
             if (!isfinite(out[i])) abort();

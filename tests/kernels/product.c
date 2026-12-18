@@ -1,8 +1,12 @@
 /* Check column tails, panel boundaries and NaN operand order. */
 #define _GNU_SOURCE
+#include "../../benchmarks/matrix.h"
 #include "../../experiments/matrix/product.h"
+#include "dot_text.h"
+#include "ggml_text.h"
 #include "ggml-cpu.h"
 #include <immintrin.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,8 +15,6 @@
 
 typedef ggml_bf16_t bf;
 extern void ggml_vec_dot_bf16(int, float *, size_t, bf *, size_t, bf *, size_t, int);
-extern void matrix_init(void);
-extern void matrix_select(int);
 
 static void row(int k, float *out, const void *a, const void *b) {
     ggml_vec_dot_bf16(k, out, 0, (bf *)a, 0, (bf *)b, 0, 1);
@@ -46,7 +48,7 @@ static bf next(unsigned pattern) {
     return (bf){x};
 }
 
-static void test(unsigned pattern, size_t m, size_t n, size_t k) {
+static void test(unsigned pattern, size_t m, size_t n, size_t k, unsigned layout) {
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
     size_t stride = 32*page;
     size_t size = 3*stride + 4*page;
@@ -56,11 +58,15 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k) {
     for (int i = 0; i < 3; ++i)
         if (mprotect(left+i*(stride+page), stride, PROT_READ | PROT_WRITE)) abort();
     bf *a = (bf *)(left+stride-2*m*k), *b = (bf *)(right+stride-2*n*k);
+    if (layout == 1) { a = (bf *)(left+2); b = (bf *)(right+62); }
+    if (layout == 2) { a = b = (bf *)(left+stride-2*(m > n ? m : n)*k); }
     for (size_t i = 0; i < m*k; ++i) a[i] = next(pattern);
     for (size_t i = 0; i < n*k; ++i) b[i] = next(pattern);
     if (mprotect(left, stride, PROT_READ) || mprotect(right, stride, PROT_READ)) abort();
     size_t bytes = m*n*sizeof(float);
-    float *c = (float *)(out+stride-bytes);
+    float *c = (float *)(layout == 1 ? out+4 : out+stride-bytes);
+    if (layout == 1 && ((uintptr_t)a%64 != 2 || (uintptr_t)b%64 != 62 ||
+                        (uintptr_t)c%64 != 4)) abort();
     float *ref = malloc(bytes);
     if (!ref) abort();
     for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
@@ -75,7 +81,9 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k) {
         enum matrix_status status = matrix_product(q, row, m, n, k, a, k, b, k, c, m);
         if (status == DECLINE) abort();
         bool nan = false;
-        for (size_t i = 0; i < stride-bytes; ++i) if (out[i] != 0xa5) abort();
+        size_t begin = (unsigned char *)c-out;
+        for (size_t i = 0; i < begin; ++i) if (out[i] != 0xa5) abort();
+        for (size_t i = begin+bytes; i < stride; ++i) if (out[i] != 0xa5) abort();
         for (size_t i = 0; i < m*n; ++i) {
             uint32_t word;
             memcpy(&word, c+i, 4);
@@ -97,7 +105,7 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k) {
                 exit(1);
             }
         }
-        if ((status == REDO) != (nan && q != GGML_ROWS && q != PACKED_ROWS)) abort();
+        if ((status == REDO) != (nan && (q == PLAIN_ROWS || q >= PLAIN_BATCH))) abort();
         words += m*n;
         ++products;
     }
@@ -107,6 +115,9 @@ static void test(unsigned pattern, size_t m, size_t n, size_t k) {
 
 static void declines(void) {
     unsigned original = _mm_getcsr();
+    if (matrix_product((enum product)-1, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4) ||
+        matrix_product(PACKED_BATCH+1, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4) ||
+        matrix_product(GGML_ROWS, NULL, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4)) abort();
     for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
         for (int i = -1; i <= 65; ++i) {
             if (i != 64 && matrix_product(q, row, 4, 4, i, NULL, i, NULL, i, NULL, 4)) abort();
@@ -117,12 +128,75 @@ static void declines(void) {
         if (matrix_product(q, row, 4, 4, 64, NULL, 65, NULL, 64, NULL, 4) ||
             matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 63, NULL, 4) ||
             matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 5)) abort();
+        const int64_t big = INT64_C(1)<<31, k = big-128;
+        if (matrix_product(q, row, big, 4, 64, NULL, 64, NULL, 64, NULL, big) ||
+            matrix_product(q, row, 4, big, 64, NULL, 64, NULL, 64, NULL, 4) ||
+            matrix_product(q, row, 4, 4, k, NULL, k, NULL, k, NULL, 4)) abort();
         for (unsigned bit = 6; bit < 16; ++bit) {
             _mm_setcsr(original ^ (1u << bit));
             if (matrix_product(q, row, 4, 4, 64, NULL, 64, NULL, 64, NULL, 4)) abort();
             _mm_setcsr(original);
         }
     }
+}
+
+/* Three nonzero lanes: +2^24, 1 and -2^24. Only adding the first two
+ * before the third loses the 1. The 8,4,2,1 tree pairs the two indices
+ * with the longest common suffix of low bits. Probe every ordered triple
+ * in each chain. This catches reassociation even without a NaN. */
+static void trees(void) {
+    size_t zeros = 0, ones = 0;
+    for (unsigned chain = 0; chain < 2; ++chain)
+        for (unsigned x = 0; x < 16; ++x)
+            for (unsigned y = 0; y < 16; ++y)
+                for (unsigned z = 0; z < 16; ++z) {
+                    if (x == y || y == z || x == z) continue;
+                    bf a[4*64] = {0}, b[4*64] = {0};
+                    for (unsigned i = 0; i < 4; ++i) {
+                        unsigned o = 64*i+32*chain;
+                        a[o+2*x].bits = b[o+2*x].bits = 0x4580;
+                        a[o+2*y].bits = b[o+2*y].bits = 0x3f80;
+                        a[o+2*z].bits = 0xc580;
+                        b[o+2*z].bits = 0x4580;
+                    }
+                    bool lost = __builtin_ctz(x^y) > __builtin_ctz(x^z);
+                    uint32_t want = lost ? 0 : 0x3f800000;
+                    for (int q = GGML_ROWS; q <= PACKED_BATCH; ++q) {
+                        float c[16];
+                        if (matrix_product(q, row, 4, 4, 64, a, 64, b, 64, c, 4) != READY) abort();
+                        for (int i = 0; i < 16; ++i)
+                            if (memcmp(c+i, &want, 4)) {
+                                fprintf(stderr, "tree: path=%d chain=%u triple=%u,%u,%u lane=%d\n",
+                                        q, chain, x, y, z, i);
+                                abort();
+                            }
+                    }
+                    zeros += lost;
+                    ones += !lost;
+                }
+    if (zeros != 2240 || ones != 4480) abort();
+    printf("trees: %zu ordered triples per path (%zu zeros, %zu ones), 16 lanes each\n",
+           zeros+ones, zeros, ones);
+}
+
+static uint64_t finished[256], redone[256];
+
+/* Check the actual interposed route, including which reference overwrote
+ * all provisional words. The guard build poisons C immediately before REDO. */
+static void route(unsigned char mode, const float *want, size_t words) {
+    struct matrix_stats s = matrix_counts();
+    bool batch = mode == '8' || mode == '9';
+    bool nan = false;
+    for (size_t i = 0; i < words; ++i) {
+        uint32_t word;
+        memcpy(&word, want+i, 4);
+        nan |= (word & 0x7fffffff) > 0x7f800000;
+    }
+    bool redo = nan && (batch || mode == '6');
+    if (s.redo != redo || s.ready != !redo || s.words != (redo ? 0 : words) ||
+        s.rows != (redo && !batch) || s.batch != (redo && batch)) abort();
+    finished[mode] += s.ready;
+    redone[mode] += s.redo;
 }
 
 /* Two NaN products among zeros. Print a compact witness of an operand
@@ -163,6 +237,7 @@ static void priorities(void) {
             memset(c->data, 0xaa, sizeof want);
             if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS ||
                 memcmp(want, c->data, sizeof want)) abort();
+            if (matrix_counts().redo != 1 || matrix_counts().batch != 1) abort();
         }
     }
     ggml_free(ctx);
@@ -175,6 +250,10 @@ static void graph(void) {
     size_t total = 0, differences = 0;
     const int cols[] = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 41, 64, 128};
     const int lengths[] = {64, 576, 1536};
+    const char modes[] = "4567A89";
+    /* Freeze the initial graph corpus independently of additions to test().
+     * The first study advanced seed 47 through 17,172,480 input words. */
+    state = 0xe7b3082f;
     ggml_cpu_init();
     matrix_init();
     priorities();
@@ -220,33 +299,50 @@ static void graph(void) {
                         memset(c->data, 0xaa, m*n*4);
                         if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS ||
                             memcmp(stock, c->data, m*n*4)) abort();
+                        route(mode, stock, m*n);
                     }
                     matrix_select('1');
                     if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS) abort();
                     memcpy(stock, c->data, m*n*4);
-                    for (int mode = '4'; mode <= '7'; ++mode) {
+                    for (unsigned h = 0; modes[h] != '8'; ++h) {
+                        int mode = modes[h];
                         matrix_select(mode);
                         memset(c->data, 0xaa, m*n*4);
                         if (ggml_graph_compute_with_ctx(ctx, g, 1) != GGML_STATUS_SUCCESS ||
                             memcmp(stock, c->data, m*n*4)) abort();
+                        route(mode, stock, m*n);
                     }
                 }
                 ggml_free(ctx);
             }
-    printf("ggml graph: %zu outputs × 6 modes exact, %zu quiet NaNs changed before fallback\n",
+    for (const char *p = modes; *p; ++p) {
+        unsigned mode = (unsigned)*p;
+        if (!finished[mode] || finished[mode]+redone[mode] != 468 ||
+            (!!redone[mode] != !!strchr("689", *p))) abort();
+        printf("ggml mode %c: %" PRIu64 " ready, %" PRIu64 " recomputed\n",
+               *p, finished[mode], redone[mode]);
+    }
+    if (total != 106848) abort();
+    printf("ggml graph: %zu outputs × 7 modes exact, %zu quiet NaNs changed before fallback\n",
            total, differences);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--text"))
+        return !strcmp(argv[2], "ggml_vec_dot_bf16") ? dump_ggml_dot() : dump_dot_tile(argv[2]);
+    if (argc != 1) return 2;
     if (!__builtin_cpu_supports("avx512bf16") || (_mm_getcsr() & 0xffc0) != 0x1f80) return 2;
     declines();
-    const size_t lengths[] = {64, 128, 192, 576, 1536};
+    trees();
+    const size_t lengths[] = {64, 128, 192, 576, 1024, 1088, 1536};
     for (unsigned p = 0; p < 4; ++p)
         for (size_t i = 0; i < sizeof lengths / sizeof *lengths; ++i)
             for (size_t n = 2; n <= 17; ++n)
                 for (size_t m = 4; m <= 20; m += 4)
-                    test(p, m, n, lengths[i]);
-    printf("matrix: %zu products, %zu outputs checked, packed paths exact including NaN payloads\n",
+                    for (unsigned layout = 0; layout < 3; ++layout)
+                        test(p, m, n, lengths[i], layout);
+    if (products != 38640 || words != 4546080) abort();
+    printf("matrix: %zu products, %zu outputs, packed paths matched their fixed-order oracles\n",
            products, words);
     printf("quiet NaN word differences in plain row/batch controls: %zu/%zu\n",
            payloads[PLAIN_ROWS], payloads[PLAIN_BATCH]);

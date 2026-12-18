@@ -10,7 +10,8 @@
 enum product {
     GGML_ROWS,      /* tiled traversal, one original function call per dot */
     PLAIN_ROWS,     /* 4x2 intrinsics with separate horizontal reductions */
-    PACKED_ROWS,    /* the decoded 4x2 assembly */
+    PACKED_ROWS,    /* decoded 4x2, binary64 merge */
+    NARROW_ROWS,    /* decoded 4x2, binary32 merge */
     PLAIN_BATCH,    /* 4x4 intrinsics, one accumulator, separate reductions */
     PACKED_BATCH,   /* 4x4 intrinsics, one accumulator, packed reductions */
 };

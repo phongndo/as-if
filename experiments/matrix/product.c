@@ -107,7 +107,9 @@ static inline enum matrix_status traverse(enum product which, row_fn *row, size_
                         for (size_t r = 0; r < 4; ++r)
                             row((int)k, z+col*m+r, x+2*k*r, y+2*k*col);
                 } else if (width == 2) {
-                    __m256 v = which == PACKED_ROWS ? as_if_bf16_4x2(x, y, k) : plain_rows(x, y, k);
+                    __m256 v = which == PACKED_ROWS ? as_if_bf16_4x2(x, y, k) :
+                               which == NARROW_ROWS ? as_if_bf16_4x2_narrow(x, y, k) :
+                               plain_rows(x, y, k);
                     if (which == PLAIN_ROWS) suspect |= _mm256_fpclass_ps_mask(v, 0x81);
                     if (start == j) _mm_storeu_ps(z, _mm256_castps256_ps128(v));
                     _mm_storeu_ps(z+m, _mm256_extractf128_ps(v, 1));
@@ -128,10 +130,10 @@ static inline enum matrix_status traverse(enum product which, row_fn *row, size_
 enum matrix_status matrix_product(enum product which, row_fn *row, int64_t m, int64_t n, int64_t k,
                                   const void *a, int64_t lda, const void *b, int64_t ldb,
                                   float *c, int64_t ldc) {
+    if ((unsigned)which > PACKED_BATCH || (which == GGML_ROWS && !row)) return DECLINE;
     if (m <= 0 || m % 4 || k <= 0 || k % 64 || n < (which >= PLAIN_BATCH ? 4 : 2) ||
         lda != k || ldb != k || ldc != m || k > INT32_MAX-128 || n > INT32_MAX ||
         m > INT32_MAX || (_mm_getcsr() & 0xffc0) != 0x1f80)
         return DECLINE;
-    if (which > PACKED_BATCH || (which == GGML_ROWS && !row)) return DECLINE;
     return traverse(which, row, m, n, k, a, b, c);
 }

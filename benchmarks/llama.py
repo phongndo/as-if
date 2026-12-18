@@ -29,7 +29,10 @@ def driver(name, prompt, steps, seed, *, all_logits=False):
         tokens = read(4 * (prompt+steps))
 
         def run(mode):
-            proc.stdin.write(str(mode).encode("ascii"))
+            command = str(mode).encode("ascii")
+            if len(command) != 1:
+                raise ValueError("driver expects exactly one command byte")
+            proc.stdin.write(command)
             proc.stdin.flush()
             elapsed, = struct.unpack("=Q", read(8))
             return elapsed, read(4 * width * (steps + (prompt if all_logits else 1)))
