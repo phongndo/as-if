@@ -63,6 +63,7 @@ evidence:
 	python3 -B benchmarks/nms_evidence.py
 	python3 -B benchmarks/tiles_evidence.py
 	python3 -B benchmarks/bfone_evidence.py
+	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
 
 agents:
 	python3 tools/worker.py check

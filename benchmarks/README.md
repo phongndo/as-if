@@ -209,3 +209,13 @@ includes `python3 -B benchmarks/bfone_evidence.py`; add `--show` for
 the 134 groups of six comparisons. See the [results](../docs/bfone-results.md)
 for the primary intervals, handwritten controls, layout and size effects,
 code generation, compiler time and evidence limits.
+
+## Greedy generation
+
+The [plan](greedy-plan.md) and [results](../docs/greedy-results.md) cover
+16 `greedy-*.tar.gz` sessions at `d9266d772531545cce5b83c6b55ae0f6456008d4`.
+`make evidence` checks the [complete appendix](../docs/greedy-data.md) with
+`python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md`.
+It replays 96 comparisons, 2,880 pairs, 6,336 inference samples and 60
+trajectories. `--details` prints times, intervals, rates and acceptance
+by guess position. Each input number denotes a different prompt.

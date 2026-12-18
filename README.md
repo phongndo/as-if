@@ -64,6 +64,10 @@ On [12 SmolLM2 requests](docs/greedy.md#executing-the-protocol), the
 native implementation matched the sequential IDs, committed logit bits,
 serialized sequence state and output text. A second context checked
 rejected branches and 305 cache restorations.
+Against the same optimized target, [complete edit requests](docs/greedy-results.md)
+ran 1.71×, 2.39–2.40× and 1.43× faster. The model missed all three edits.
+Copying helped the verifier; two of three question prompts had median
+paired speedups below one.
 
 ## Compiler experiment: eliminate square roots in comparisons
 

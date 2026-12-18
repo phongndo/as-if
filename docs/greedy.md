@@ -232,3 +232,5 @@ and detokenized bytes to the separate reference.
 Correctness here means matching this greedy model. It often fails the
 task it was given: it kept `total`, `Friday` and `London` in the three
 edit requests. High draft acceptance can reflect that copying behavior.
+The [paired timings](greedy-results.md) separate the cost of the full
+request from generation, including the cases where verification lost.
