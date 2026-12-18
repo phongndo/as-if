@@ -71,6 +71,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
 | `make root-native root-edges root-all` | Optional AVX-512 stock vs transformed loops, every binary32 boundary and radicand |
 | `make rms-isa rms-all` | Compare integer cutoffs with Lean and hardware, sweep binary32 thresholds and divisors |
+| `make ffmpeg-build speech-fetch` then `make -j2 ffmpeg-check` | Optional [RMS tests](docs/rms.md) on FFmpeg graphs and three speech excerpts |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |

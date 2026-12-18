@@ -131,6 +131,33 @@ substantial: `.text` on z is 16,315 bytes for the original, 43,803 for
 `direct`, 44,155 for `cut`, 57,579 for `channels` and 57,627 for
 `combined`, plus 162 cold bytes each.
 
+## Graph tests
+
+Run `make -j2 ffmpeg-check` after the build and speech download. The
+[driver](../benchmarks/ffmpeg.c) uses `abuffer → silenceremove → abuffersink`.
+It registers no new global filters. The original-only graph links against
+the unmodified static libraries. Two additional link layouts include the
+same filter and all four variants plus the instrumentation. All outputs
+must match the original-only graph, including channel layout dimensions,
+rate, sample format, time base, every frame's PTS, duration and length,
+and every returned PCM byte.
+
+The [suite](../benchmarks/ffmpeg.py) passed on 83 controls, covering
+1, 2 and 6 channels, run-time commands, full and filling windows, other
+detectors, trims at either end and within audio, timestamp modes, zeros,
+tiny values, infinities and NaNs. Tracing counted 449,690 fallback RMS
+evaluations, 6,016 specialized start and 1,683,098 specialized stop
+evaluations across these controls. Nine speech cases also passed. For
+the three unmodified mono inputs with stop trimming at 0.01, the trace
+counted 236,416, 266,896 and 221,537 specialized comparisons, respectively,
+and 1,024 original comparisons on each first frame.
+
+The normal-input counterexample above also changes actual graph output.
+Feed 320 zero samples followed by binary32 `0x3e372dbf` and `0.5`, with
+`start_periods=1:start_threshold=0.01`. The first nonzero sample squares
+to `0x3d03126f`. Stock and all four variants emit just `0.5`. A separately
+linked negative control with ordinary squaring emits both samples.
+
 ## Speech credits
 
 These excerpts from [LibriSpeech SLR12](https://www.openslr.org/12/) are

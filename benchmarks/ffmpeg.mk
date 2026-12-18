@@ -32,3 +32,28 @@ $(FF_DIR)/variants/%.o: experiments/rms/ffmpeg.py experiments/rms/cut.h $(FF_OBJ
 
 .PHONY: ffmpeg-variants
 ffmpeg-variants: $(FF_VARIANTS)
+
+FF_LIBS := $(FF_DIR)/libavfilter/libavfilter.a $(FF_DIR)/libavutil/libavutil.a
+FF_LINK := $(FF_ENV) clang -std=c17 -Wall -Wextra -Werror $(FF_FLAGS) -fPIC -shared \
+	-I$(FF_DIR) -isystem $(FF_SRC) -Wl,-z,defs -Wl,-Bsymbolic
+FF_LINK_LIBS := $(FF_LIBS) -lm -latomic -pthread
+FF_DEPS := benchmarks/ffmpeg.c benchmarks/clock.h benchmarks/ffmpeg.mk $(FF_LIBS)
+
+build/ff-original.so: $(FF_DEPS)
+	$(FF_LINK) -DORIGINAL $< $(FF_LINK_LIBS) -o $@
+
+build/ff-negative.so: $(FF_DEPS) $(FF_DIR)/variants/naive.o
+	$(FF_LINK) -DNEGATIVE $< $(FF_DIR)/variants/naive.o $(FF_LINK_LIBS) -o $@
+
+build/ff-forward.so: $(FF_DEPS) $(FF_VARIANTS)
+	$(FF_LINK) $< $(FF_VARIANTS) $(FF_LINK_LIBS) -o $@
+
+build/ff-reverse.so: $(FF_DEPS) $(FF_VARIANTS)
+	$(FF_LINK) $< $(addprefix $(FF_DIR)/variants/,trace.o combined.o channels.o cut.o direct.o baseline.o) \
+		$(FF_LINK_LIBS) -o $@
+
+.PHONY: ffmpeg-drivers ffmpeg-check
+ffmpeg-drivers: build/ff-original.so build/ff-negative.so build/ff-forward.so build/ff-reverse.so
+
+ffmpeg-check: ffmpeg-drivers
+	python3 -B benchmarks/ffmpeg.py --check

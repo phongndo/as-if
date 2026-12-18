@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build/ffmpeg"
 SOURCE = BUILD / "src/libavfilter"
 OUT = BUILD / "variants"
-NAMES = ("direct", "cut", "channels", "combined", "trace")
+NAMES = ("direct", "cut", "channels", "combined", "trace", "naive")
 
 
 def read(path, expected):
@@ -63,7 +63,7 @@ def templates(template, cut, trace):
     return template + "\n" + extra + fast
 
 
-def cases(text, cut, channels):
+def cases(text, cut, channels, naive):
     helpers, dispatch = [], []
     switch = section(text, "    switch (outlink->format)", "    av_frame_free(&in);")
     for ty, fmt, width, suffix, source, dest in [
@@ -78,7 +78,9 @@ def cases(text, cut, channels):
         dispatch.append(f"case AV_SAMPLE_FMT_{fmt}: {{")
         for side in ("start", "stop"):
             value = f"({ty})s->{side}_threshold"
-            if cut:
+            if naive:
+                value = f"({value} * {value}) * s->{side}_window->nb_samples"
+            elif cut:
                 bits = f"uint{width}_t"
                 value = (f"__builtin_bit_cast({ty}, ({bits})rms_threshold(rms{width}, "
                          f"__builtin_bit_cast({bits}, ({ty})s->{side}_window->nb_samples), "
@@ -109,7 +111,7 @@ static __attribute__((noinline)) int {name}(AVFilterContext *ctx, const {ty} *{s
 
 
 def variant(text, template, name):
-    cut = name in ("cut", "combined", "trace")
+    cut = name in ("cut", "combined", "trace", "naive")
     channels = name in ("channels", "combined", "trace")
     trace = name == "trace"
     tmpl = f"{name}_template.c"
@@ -119,7 +121,7 @@ def variant(text, template, name):
     if trace:
         declarations += "extern uint64_t asif_rms_counts[4];\n"
     body = replace(body, "#define DEPTH 32", declarations + "#define DEPTH 32")
-    helpers, dispatch = cases(text, cut, channels)
+    helpers, dispatch = cases(text, cut, channels, name == "naive")
     frame = "static int filter_frame("
     body = replace(body, frame, helpers + "\n\n" + frame)
     switch = "    switch (outlink->format)"
