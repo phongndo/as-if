@@ -13,6 +13,9 @@ affects even [normal BF16 inputs](chains.md#what-the-machine-did).
 The second case also fails through binary64. Both witnesses are
 [kernel reductions](../AsIf/Optimizations/OddBits.lean) of the same
 arithmetic definitions used for the general theorem.
+For BF16 alone, [the midpoint characterization](bfone.md) also gives
+an exact algorithm with one ordinary FMA, a count over all finite input
+triples and two examples that fail even through binary128.
 
 ## Algorithm
 

@@ -53,14 +53,14 @@ theorem neg_scale (q : Nat) (v : Int) (s : Bool) :
     simpa only [Int.zero_mul] using Int.mul_lt_mul_right pos (b := v) (c := 0)
   simp only [negative, neg, Int.mul_eq_zero, Int.ne_of_gt pos, or_false]
 
-private theorem mul_scale (q : Nat) (a b : Exact) :
+theorem mul_scale (q : Nat) (a b : Exact) :
     (a.scale q).mul (b.scale q) = (a.mul b).scale (q+q) := by
   have nz : (↑(2^q : Nat) : Int) ≠ 0 := by exact_mod_cast Nat.ne_of_gt (Nat.pow_pos (by decide : 0 < 2))
   cases a <;> cases b <;> simp only [Exact.scale, Exact.mul, neg_scale, Int.mul_eq_zero,
     nz, or_false, Nat.pow_add, Int.natCast_mul, Exact.finite.injEq, and_true]
   all_goals first | (split <;> rfl) | ac_rfl
 
-private theorem twice (q d : Nat) (a : Exact) :
+theorem twice (q d : Nat) (a : Exact) :
     (a.scale d).scale (q+d) = (a.scale q).scale (d+d) := by
   cases a <;> simp [Exact.scale, Nat.pow_add]
   ac_rfl

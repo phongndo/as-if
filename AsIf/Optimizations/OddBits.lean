@@ -53,17 +53,19 @@ theorem half_correct {na nb nc lo hi : DWord} (ha : wideNaN na) (hb : wideNaN nb
 
 def shiftIn (x : Word) : DWord := x.setWidth 32 <<< 16
 
+theorem shiftIn_nat (x : Word) : (shiftIn x).toNat = 65536 * x.toNat := by
+  have bound : x.toNat < 65536 := x.isLt
+  rw [shiftIn, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq]
+  change (x.toNat % 4294967296 * 65536) % 4294967296 = _
+  omega
+
 theorem read_shift (x : Word) :
     read .binary32 (shiftIn x).toNat = (read .bfloat16 x.toNat).scale bfloat.gap := by
   have bound : x.toNat < 65536 := x.isLt
-  have eq : (shiftIn x).toNat = 65536 * x.toNat := by
-    rw [shiftIn, BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq]
-    change (x.toNat % 4294967296 * 65536) % 4294967296 = _
-    omega
   have v (m : Nat) : value 0x800000 (65536*m) = 65536 * value 128 m := by
     rw [refine_value 128 65536 _, Nat.mul_div_cancel_left _ (by decide),
       Nat.mul_mod_right, Nat.zero_mul, Nat.add_zero]
-  rw [eq]
+  rw [shiftIn_nat]
   let dec (n inf : Nat) (s : Bool) (m : Nat) : Exact :=
     if inf < m then .nan else if m = inf then .infinity s
     else .finite (if s then -↑(value n m) else ↑(value n m)) s

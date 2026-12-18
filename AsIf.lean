@@ -10,6 +10,8 @@ import AsIf.Optimizations.RootBits
 import AsIf.Optimizations.RMS
 import AsIf.Optimizations.ChainCheck
 import AsIf.Optimizations.OddBits
+import AsIf.Optimizations.BFOne.Examples
+import AsIf.Optimizations.BFOne.Census
 import AsIf.Optimizations.DivideCheck
 import AsIf.Optimizations.Add
 import AsIf.Optimizations.DivideResidual

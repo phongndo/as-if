@@ -4,6 +4,18 @@ ODD_CC := $(ROW_CC) -fno-math-errno -fPIC
 ODD_DEPS := $(ODD_DIR)/targets.mk Makefile
 ODD_OBJS := build/odd-stock.o build/odd-opt.o build/odd-controls.o
 
+build/bfone-census build/bfone-census-ubsan: tests/llvm/bfone_census.c tests/llvm/odd_oracle.h $(ODD_DEPS) | build
+	$(ODD_CC) -std=c2x $(if $(filter %-ubsan,$@),-O2 -fsanitize=undefined -fsanitize-trap=all) $< -lm -o $@
+	llvm-objdump -dr $@ > $@.dis
+	grep -Eq 'vfm(add|sub)[0-9]+ss' $@.dis
+
+.PHONY: bfone-census bfone-census-ubsan
+bfone-census: build/bfone-census
+	./$<
+
+bfone-census-ubsan: build/bfone-census-ubsan
+	./$<
+
 build/odd-controls.o: $(ODD_DIR)/controls.c $(ODD_DEPS) | build
 	$(ODD_CC) -c $< -o $@
 	test -z "$$(llvm-nm --undefined-only $@)"

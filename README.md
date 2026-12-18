@@ -100,6 +100,10 @@ The two [directed FMAs and a low-bit test](docs/odd.md) preserve every
 non-NaN result bit when emulating a narrow fused multiply-add with
 binary32 operations. The proof includes a BF16 example where even
 intermediate rounding to binary64 gives the wrong result.
+For BF16, [one ordinary binary32 FMA and an integer correction](docs/bfone.md)
+also suffice. Lean counts exactly 732,836,715,056 double-rounding errors
+among all ordered finite BF16 triples. Two regression cases lose the
+side of a tie even in binary128.
 
 ## Run
 
@@ -148,6 +152,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-nms` | Validate all [operator timing inputs, policies and dispatch paths](benchmarks/nms-plan.md) on both layouts |
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
+| `make bfone-census bfone-census-ubsan` | Independently check the [BF16 error count](docs/bfone.md) and probe the correction at rounding boundaries |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |
 | `make fused-isa` | Compare exact Lean FMA and square-root models against x86 embedded rounding |
 | `make root-native root-edges root-all` | Optional AVX-512 stock vs transformed loops, every binary32 boundary and radicand |
