@@ -60,6 +60,27 @@ extern "C" Request *nms_new(int64_t n, unsigned width, const void *xyxy, const v
 
 extern "C" void nms_delete(Request *r) { delete r; }
 
+// Validate the staged tensors after the trials, including the allocation
+// gaps of the stride-two views created above. All checks are untimed.
+extern "C" bool nms_intact(const Request *r, int64_t n, unsigned width, const void *xyxy,
+                           const void *scores, bool strided) {
+    if (r->boxes.numel() != n*4 || r->scores.numel() != n ||
+        (width != 4 && width != 8)) return false;
+    auto equal = [&](const Tensor &t, const void *src, int64_t count) {
+        if (!count) return true;
+        auto *p = static_cast<const unsigned char *>(t.const_data_ptr());
+        auto *q = static_cast<const unsigned char *>(src);
+        if (!strided) return std::memcmp(p, q, count*width) == 0;
+        for (int64_t i = 0; i < count; ++i) {
+            if (std::memcmp(p+2*i*width, q+i*width, width)) return false;
+            for (unsigned j = 0; j < width; ++j)
+                if (p[(2*i+1)*width+j] != 0xa5) return false;
+        }
+        return true;
+    };
+    return equal(r->boxes, xyxy, n*4) && equal(r->scores, scores, n);
+}
+
 static Tensor run(const char *name, const Request &r) {
 #ifdef ORIGINAL
     if (std::strcmp(name, "torchvision::nms") != 0) std::abort();

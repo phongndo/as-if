@@ -6,9 +6,11 @@ import ctypes as ct
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import sys
+import time
 import zipfile
 
 sys.path[:0] = [".local/torch-2.16.0+cpu", ".local/torchvision-0.29.2+cpu"]
@@ -16,7 +18,9 @@ sys.path.append(str(Path(__file__).resolve().parent))
 import torch
 import torchvision
 from PIL import Image
-from nms import LAYOUTS, captures
+from nms import CAPTURE, IMAGES, LAYOUTS, captures
+from nms_time import BUILDS, PRIMARY, TRACE, runtime
+from trial import Buffer, Session
 
 
 ROOT = Path(".local/refs")
@@ -186,14 +190,66 @@ def check(net):
                       f"{info['detections']} final detections, {digest(out)}", flush=True)
 
 
+def benchmark(net, out, cpu, layout):
+    """Keep the Python NMS entry point the same for both dispatcher arms."""
+    trace = operators()
+    runtimes = runtime(detector=True)
+    ops = {"wheel": torch.ops.torchvision.nms,
+           PRIMARY: getattr(getattr(torch.ops, f"asif_nms_{layout}"), PRIMARY)}
+    session = Session(out, cpu, [*BUILDS, TRACE], False)
+    session.metadata.update(suite="detector", layout=layout, weights=WEIGHT_HASH, runtime=runtimes,
+                            capture=CAPTURE, clock="CLOCK_MONOTONIC_RAW", dispatch={},
+                            versions=[torch.__version__, torchvision.__version__])
+    for seed, name in IMAGES.items():
+        info = captures()[name]
+        x = image(name)
+        expected = (OUTPUT / f"{name}.outputs").read_bytes()
+        if (digest(expected) != info["outputs"] or digest(raw(x)) != info["rgb"] or
+                outputs(net([x])) != expected):
+            raise ValueError(f"reference drift: {name}")
+        observed, requests, indices, calls = observed_calls(
+            net, x, getattr(torch.ops.asif_nms_trace, PRIMARY), trace, True)
+        if (observed != expected or digest(requests) != info["requests"] or
+                digest(indices) != info["indices"] or calls != info["calls"]):
+            raise ValueError(f"trace drift: {name}")
+        session.metadata["dispatch"][name] = info
+        dst = Buffer(len(expected))
+
+        def measure(arm, reps):
+            if reps != 1 or torch.get_num_threads() != 1:
+                raise ValueError("expected one inference with one CPU worker")
+            with intercept(ops[arm]):
+                start = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+                result = net([x])
+                end = time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)
+            dst.view[:] = outputs(result)
+            return end - start
+
+        session.pair(layout, seed, "detector", info["rgb"], expected, dst, "wheel", PRIMARY,
+                     measure, units=1)
+        if digest(raw(x)) != info["rgb"]:
+            raise ValueError("detector input changed")
+    session.finish()
+
+
 @torch.inference_mode()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--capture", action="store_true")
     group.add_argument("--check", action="store_true")
+    group.add_argument("--time", choices=LAYOUTS)
+    parser.add_argument("--cpu", type=int)
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args()
+    if args.time:
+        if args.cpu is None or not args.out:
+            parser.error("timing requires --out and --cpu")
+        os.sched_setaffinity(0, {args.cpu})
     net = model()
+    if args.time:
+        benchmark(net, args.out, args.cpu, args.time)
+        return
     if args.check:
         check(net)
         return

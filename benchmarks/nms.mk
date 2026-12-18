@@ -80,3 +80,10 @@ nms-check: nms-original nms-build nms-guards
 .PHONY: detector-check
 detector-check: nms-build
 	$(DETECTOR) --check
+
+.PHONY: bench-nms detector-time
+bench-nms: nms-check
+	$(NMS_ENV) python3 -B benchmarks/nms_time.py --check
+
+detector-time: nms-build
+	$(DETECTOR) --time "$(LAYOUT)" --cpu "$(CPU)" --out "$(OUT)"

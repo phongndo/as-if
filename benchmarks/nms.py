@@ -82,6 +82,9 @@ def load(path):
     lib.nms_new.restype = ct.c_void_p
     lib.nms_delete.argtypes = (ct.c_void_p,)
     lib.nms_delete.restype = None
+    lib.nms_intact.argtypes = (ct.c_void_p, ct.c_int64, ct.c_uint, ct.c_void_p,
+                               ct.c_void_p, ct.c_bool)
+    lib.nms_intact.restype = ct.c_bool
     lib.nms_measure.argtypes = (ct.c_char_p, ct.POINTER(ct.c_void_p), ct.c_size_t,
                                 ct.c_void_p, ct.c_size_t, ct.c_size_t)
     lib.nms_measure.restype = ct.c_uint64
@@ -94,6 +97,7 @@ def load(path):
 class Batch:
     def __init__(self, lib, requests):
         self.lib = lib
+        self.requests = requests
         self.args = (ct.c_void_p * len(requests))()
         self.capacity = sum(len(r)+1 for r in requests)
         self.lengths = [len(r) for r in requests]
@@ -105,8 +109,13 @@ class Batch:
         return self
 
     def __exit__(self, *exc):
-        for ptr in self.args:
-            self.lib.nms_delete(ptr)
+        try:
+            for ptr, r in zip(self.args, self.requests, strict=True):
+                if not self.lib.nms_intact(ptr, len(r), r.width, r.boxes, r.scores, r.strided):
+                    raise ValueError("NMS input or stride padding changed")
+        finally:
+            for ptr in self.args:
+                self.lib.nms_delete(ptr)
 
     def measure(self, name, reps):
         return self.lib.nms_measure(name.encode(), self.args, len(self.args), self.dst.ptr,
