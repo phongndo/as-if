@@ -69,6 +69,9 @@ normal binary32 threshold. A [same-precision FMA](docs/divide.md#a-same-precisio
 also works for a range of binary64 thresholds including `0.3`. A
 [guarded exponent subtraction](docs/divide.md#subtracting-from-the-exponent)
 can remove a scale operation from the FMA's dependency chain.
+In [torchvision non-maximum suppression](docs/nms.md), even the
+precision of the threshold matters: binary32 `3/10` exceeds double
+`0.3`, while rounding that threshold to binary32 loses the decision.
 
 ## One rounding for half and BF16 FMA
 
@@ -110,6 +113,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make chain-native` | Execute the scalar chain filters and [isolate BF16 double rounding and flushing](docs/chains.md#what-the-machine-did) |
 | `make divide-proof divide-isa divide-native` | [Quotient comparisons](docs/divide.md), integer and hardware oracles, scalar and vector fixtures |
 | `make promote-isa promote-all` | [Runtime double thresholds](docs/divide.md#a-wider-runtime-threshold) for binary32 quotients, including every normal cutoff interval |
+| `make detector-fetch` then `make detector-capture nms-original` | Optional [Faster R-CNN inputs and original torchvision CPU NMS](docs/nms.md) |
 | `make odd-proof odd-shapes odd-native odd-isa` | Verify and execute [half and BF16 FMA lowering](docs/odd.md) on the reference AVX-512 target |
 | `make bench-odd` | Check [independent vector FMA controls and timing inputs](benchmarks/odd-plan.md) |
 | `make bfloat-pack` | Isolate [changes to BF16 words in a load/insert/freeze/store](docs/odd.md#a-failure-after-correct-ir) |

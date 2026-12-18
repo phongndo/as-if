@@ -8,13 +8,16 @@ import argparse
 import hashlib
 from pathlib import Path
 import subprocess
+import sys
 import tarfile
 import tempfile
+import zipfile
 
 ROOT = Path(".local/refs")
 LLAMA = "9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567"
 SMOL = "bd2155e8c614fea6765fb5fc014d8ca99e4c746e"
 FFMPEG = "bd505dec27ddadfdee2ee870c7eec1660a6806ae"
+VISION = "4174d08e42fb04453a373a1208bb086913347adf"
 
 
 def sha256(path):
@@ -79,6 +82,74 @@ def ffmpeg():
     ))
 
 
+def unpack_wheel(wheel, dst, selected):
+    with zipfile.ZipFile(wheel) as z:
+        if not dst.exists():
+            with tempfile.TemporaryDirectory(dir=".local") as tmp:
+                z.extractall(tmp)
+                Path(tmp).rename(dst)
+        for name in selected:
+            with z.open(name) as entry:
+                expected = hashlib.file_digest(entry, "sha256").hexdigest()
+            if sha256(dst / name) != expected:
+                raise ValueError(name)
+            print(name, expected)
+
+
+def nms():
+    archive = fetch("vision.tar.gz", f"https://codeload.github.com/pytorch/vision/tar.gz/{VISION}",
+                    "d68ecc0b6978e635e48a95765b55396d61e38810210b46d33e2597278f84d660")
+    extract(archive, Path(f".local/vision-{VISION}"), (
+        ("LICENSE", "1edcf92c3317b90fedd187e2eaad101bd1c1efc5"),
+        ("torchvision/csrc/macros.h", "f907280e24ed2076e7bdb59072d7ccdfa2909452"),
+        ("torchvision/csrc/ops/nms.h", "580478dc470b08a7478d848edf1516d2c03d0f48"),
+        ("torchvision/csrc/ops/nms.cpp", "3564b1db3e30758a502892908c95ca877dbed4e4"),
+        ("torchvision/csrc/ops/cpu/nms_kernel.cpp", "7be32c5e7040f3b02b2ff9d9fd58a0033f57796d"),
+        ("torchvision/csrc/ops/StableABICompat.h", "84e231aa000d20a12f6af807213e529ff2a55f79"),
+    ))
+    # Official CPU wheel: includes LibTorch, headers and all license files.
+    # Unpack privately. Nothing gets installed in the Python environment.
+    wheel = fetch("torch-2.16.0+cpu.whl",
+                  "https://download-r2.pytorch.org/whl/cpu/"
+                  "torch-2.16.0%2Bcpu-cp314-cp314-manylinux_2_28_x86_64.whl",
+                  "829879eec072385f61e5bd371a2e55fd8e6e23068e58eb6562ea5c933a3fd47e")
+    unpack_wheel(wheel, Path(".local/torch-2.16.0+cpu"), (
+        "torch/version.py", "torch/include/torch/csrc/stable/ops.h",
+        "torch-2.16.0+cpu.dist-info/licenses/LICENSE", "torch/lib/libtorch_cpu.so",
+        "torch/lib/libtorch.so", "torch/lib/libc10.so"))
+
+
+def detector():
+    nms()
+    if sys.version_info[:2] != (3, 14):
+        raise ValueError("the detector uses the pinned CPython 3.14 shell on Linux x86-64")
+    # The Python package is used for the detector and as a separate NMS
+    # reference. Compile the C++ experiments from the source pin above.
+    archive = fetch("torchvision-0.29.2+cpu.whl",
+                    "https://download-r2.pytorch.org/whl/cpu/"
+                    "torchvision-0.29.2%2Bcpu-py3-none-manylinux_2_28_x86_64.whl",
+                    "87631236a47be98ab21301e8cb4fc1cbb9325fe0aa7a022e18d2f894087b68c3")
+    unpack_wheel(archive, Path(".local/torchvision-0.29.2+cpu"), (
+        "torchvision/version.py", "torchvision-0.29.2+cpu.dist-info/LICENSE",
+        "torchvision/_C_stable.so", "torchvision/ops/boxes.py",
+        "torchvision/models/detection/faster_rcnn.py"))
+    fetch("skimage-samples-0.26.whl", "https://files.pythonhosted.org/packages/73/c3/"
+          "cec6a3cbaadfdcc02bd6ff02f3abfe09eaa7f4d4e0a525a1e3a3f4bce49c/"
+          "scikit_image-0.26.0-cp314-cp314-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+          "c6624a76c6085218248154cc7e1500e6b488edcd9499004dd0d35040607d7505")
+    weights = "fasterrcnn_resnet50_fpn_v2_coco-dd69338a.pth"
+    fetch(weights, "https://download.pytorch.org/models/" + weights,
+          "dd69338a24b8d7381807e247652bdc356325bcbaf1cd3e092e00e0a1a58706bf")
+    env = Path(".local/detector-venv")
+    if not env.exists():
+        subprocess.run([sys.executable, "-m", "venv", env], check=True)
+    subprocess.run([env / "bin/python", "-I", "-m", "pip", "--isolated",
+                    "--disable-pip-version-check", "--no-cache-dir", "install",
+                    "--index-url", "https://pypi.org/simple", "--only-binary=:all:",
+                    "--no-deps", "--no-compile", "--require-hashes",
+                    "-r", "tools/detector-requirements.txt"], check=True)
+
+
 # LibriSpeech SLR12 excerpts. See docs/rms.md for credits and registry pin.
 SPEECH = {
     "5703-47212-0000": ("f09254a0daf4b14b292868d46dc2e3c8e158d19fafff739ad4c3931e2ce7b1b0",
@@ -107,7 +178,8 @@ def smol():
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    sources = {"llama": llama, "smol": smol, "ffmpeg": ffmpeg, "speech": speech}
+    sources = {"llama": llama, "smol": smol, "ffmpeg": ffmpeg, "speech": speech,
+               "nms": nms, "detector": detector}
     p.add_argument("inputs", nargs="+", choices=sources)
     for item in p.parse_args().inputs:
         sources[item]()

@@ -72,3 +72,4 @@ include experiments/root/targets.mk
 include experiments/odd/targets.mk
 include benchmarks/llama.mk
 include benchmarks/ffmpeg.mk
+include benchmarks/nms.mk
