@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <optional>
 #include "StableABICompat.h"
 #include "scan.h"
+#include "order.h"
 
 namespace asif_nms {
 namespace {
@@ -18,12 +20,16 @@ namespace stable_helpers = vision::ops::stable_helpers;
 
 #ifdef NMS_TRACE
 thread_local Rule path;
+thread_local int order_path;
 extern "C" __attribute__((visibility("default"))) int nms_path() {
     return static_cast<int>(path);
 }
+extern "C" __attribute__((visibility("default"))) int nms_order() { return order_path; }
+inline void order_record(int code) { order_path = code; }
 inline void record(Rule rule) { path = rule; }
 #else
 inline void record(Rule) {}
+inline void order_record(int) {}
 #endif
 
 Tensor fallback(const Tensor &boxes, const Tensor &scores, double threshold) {
@@ -55,7 +61,8 @@ bool ordinary(const Tensor &x) {
 
 __attribute__((noinline))
 Tensor dispatch(Schedule schedule, Policy policy, const Tensor &boxes, const Tensor &scores,
-                double threshold) {
+                double threshold, bool try_sorted = false) {
+    order_record(0);
     if ((_mm_getcsr() & 0xffc0) != 0x1f80 || !ordinary(boxes) || !ordinary(scores) ||
         boxes.dim() != 2 || boxes.size(1) != 4 || scores.dim() != 1 ||
         boxes.size(0) != scores.size(0) || boxes.size(0) <= 0 || boxes.size(0) > INT32_MAX)
@@ -75,13 +82,25 @@ Tensor dispatch(Schedule schedule, Policy policy, const Tensor &boxes, const Ten
     }
     auto n = boxes.size(0);
     auto data = torch::stable::contiguous(boxes);
-    auto order = std::get<1>(stable_helpers::sort(scores, true, 0, true));
-    auto keep = torch::stable::new_empty(boxes, {n}, ScalarType::Long);
-    if (!order.is_contiguous() || order.scalar_type() != ScalarType::Long ||
-        order.numel() != n || !keep.is_contiguous())
+    auto *xyxy = data.const_data_ptr<float>();
+    if (reinterpret_cast<uintptr_t>(xyxy) % alignof(float))
         return fallback(boxes, scores, threshold);
-    int64_t count = scan(schedule, choice, data.const_data_ptr<float>(),
-                         order.const_data_ptr<int64_t>(), n, keep.mutable_data_ptr<int64_t>());
+    const int64_t *ids = identity.data();
+    std::optional<Tensor> order;
+    if (try_sorted && n <= static_cast<int64_t>(identity.size()) && scores.is_contiguous() &&
+        !(reinterpret_cast<uintptr_t>(scores.const_data_ptr<float>()) % alignof(float)) &&
+        descending(scores.const_data_ptr<float>(), n)) {
+        order_record(2);
+    } else {
+        order_record(1);
+        order.emplace(std::get<1>(stable_helpers::sort(scores, true, 0, true)));
+        if (!order->is_contiguous() || order->scalar_type() != ScalarType::Long ||
+            order->numel() != n) return fallback(boxes, scores, threshold);
+        ids = order->const_data_ptr<int64_t>();
+    }
+    auto keep = torch::stable::new_empty(boxes, {n}, ScalarType::Long);
+    if (!keep.is_contiguous()) return fallback(boxes, scores, threshold);
+    int64_t count = scan(schedule, choice, xyxy, ids, n, keep.mutable_data_ptr<int64_t>());
     if (count < 0) return fallback(boxes, scores, threshold);
     return torch::stable::narrow(keep, 0, 0, count);
 }
@@ -98,22 +117,31 @@ Tensor dispatch(Schedule schedule, Policy policy, const Tensor &boxes, const Ten
     F(reverse_stock, reverse, original) \
     F(reverse_floor, reverse, floor) \
     F(reverse_twice, reverse, twice) \
-    F(reverse_fma, reverse, fused)
+    F(reverse_fma, reverse, fused) \
+    F(sorted_forward_stock, forward, original, true) \
+    F(sorted_forward_floor, forward, floor, true) \
+    F(sorted_forward_twice, forward, twice, true) \
+    F(sorted_forward_fma, forward, fused, true) \
+    F(sorted_reverse_stock, reverse, original, true) \
+    F(sorted_reverse_floor, reverse, floor, true) \
+    F(sorted_reverse_twice, reverse, twice, true) \
+    F(sorted_reverse_fma, reverse, fused, true)
 
-#define DEFINE(name, schedule, policy) \
+#define DEFINE(name, schedule, policy, ...) \
     Tensor name(const Tensor &boxes, const Tensor &scores, double threshold) { \
-        return dispatch(Schedule::schedule, Policy::policy, boxes, scores, threshold); \
+        return dispatch(Schedule::schedule, Policy::policy, boxes, scores, threshold \
+                        __VA_OPT__(,) __VA_ARGS__); \
     }
 METHODS(DEFINE)
 
 STABLE_TORCH_LIBRARY_FRAGMENT(NMS_NAMESPACE, m) {
-#define SCHEMA(name, schedule, policy) \
+#define SCHEMA(name, schedule, policy, ...) \
     m.def(#name "(Tensor dets, Tensor scores, float iou_threshold) -> Tensor");
     METHODS(SCHEMA)
 }
 
 STABLE_TORCH_LIBRARY_IMPL(NMS_NAMESPACE, CPU, m) {
-#define IMPL(name, schedule, policy) m.impl(#name, TORCH_BOX(&name));
+#define IMPL(name, schedule, policy, ...) m.impl(#name, TORCH_BOX(&name));
     METHODS(IMPL)
 }
 

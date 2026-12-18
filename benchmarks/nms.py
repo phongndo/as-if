@@ -14,9 +14,9 @@ CAPTURE = "4fe672aa45b6380d85cc15fec03ce61907bcfffac3ecc767576baa1c25e6d3c8"
 ORIGINAL = Path("build/nms-original.so")
 IMAGES = {11: "astronaut", 29: "chelsea", 47: "coffee"}
 STOCK = "torchvision::nms"
-VARIANTS = ("scalar_stock", "scalar_floor", "scalar_twice", "scalar_fma",
-            "forward_stock", "forward_floor", "forward_twice", "forward_fma",
-            "reverse_stock", "reverse_floor", "reverse_twice", "reverse_fma")
+VARIANTS = tuple(f"{scan}_{policy}"
+                 for scan in ("scalar", "forward", "reverse", "sorted_forward", "sorted_reverse")
+                 for policy in ("stock", "floor", "twice", "fma"))
 LAYOUTS = ("main", "alt")
 
 

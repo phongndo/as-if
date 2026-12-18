@@ -1,6 +1,7 @@
 // Raw scan tests with read-only inputs and a checked output suffix.
 // Every buffer either begins or ends at a guard page.
 #include "scan.h"
+#include "order.h"
 #include <immintrin.h>
 #include <algorithm>
 #include <bit>
@@ -71,6 +72,29 @@ std::vector<int64_t> reference(const float *boxes, const int64_t *order, int n, 
 }
 
 uint64_t counts[6], checked;
+
+void order_test(int n, bool end) {
+    Guarded<float> scores(n, end);
+    auto *p = scores.data;
+    for (int i = 0; i < n; ++i) {
+        if (identity[i] != i) std::abort();
+        p[i] = i%2 ? -0.f : 0.f;
+    }
+    scores.protect(PROT_READ);
+    if (!descending(p, n)) std::abort();
+    scores.protect(PROT_READ | PROT_WRITE);
+    for (int i = 0; i < n; ++i) p[i] = n-i;
+    if (!descending(p, n)) std::abort();
+    for (int i = 0; i < n; ++i) {
+        float saved = p[i];
+        p[i] = f(0x7f800001);
+        if (descending(p, n) != (n == 1)) std::abort();
+        p[i] = f(0xff800000);
+        if (descending(p, n) != (i == n-1)) std::abort();
+        p[i] = saved;
+    }
+}
+
 void test(int n, bool end, unsigned pattern, double threshold) {
     Guarded<float> boxes(4*n, end);
     Guarded<int64_t> ids(n, end), output(n, end);
@@ -129,6 +153,10 @@ int main() {
     for (auto n : {INT64_C(-1), INT64_C(0), INT64_C(2147483648)})
         if (scan(Schedule::forward, c, nullptr, nullptr, n, nullptr) != -1) return 1;
     if (scan(Schedule::scalar, c, nullptr, nullptr, 1, nullptr) != -1) return 1;
+    for (bool end : {false, true}) {
+        for (int n = 1; n <= 257; ++n) order_test(n, end);
+        for (int n : {511,512,513,1023,1024}) order_test(n, end);
+    }
     const double thresholds[] = {0.5, 0.7, 0.3, 0.0, -0.5, 1.0, 0x1p-102, 0x1p24,
                                  0x1.000001fffffffp-1, __builtin_nan(""), __builtin_inf()};
     for (int n = 1; n <= 257; ++n) {

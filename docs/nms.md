@@ -267,7 +267,14 @@ unordered comparisons.
 The two division-free policies have identical setup and guards. On
 rejection, the whole call goes to `torchvision::nms`, including a fresh
 sort if the area check failed after sorting. A trace build reports
-the final path. The CPU experiment requires a native AVX-512 target,
+the final path. Eight additional `sorted_` variants of the two vector
+scans [test adjacent scores](../experiments/nms/order.h) for descending
+order on contiguous inputs up to 1,024 boxes. On success they use a
+constant identity table (8,192 bytes). Otherwise they use the library
+sort. This shares all ten underlying SIMD loops between the sorted
+and ordinary registrations.
+
+The CPU experiment requires a native AVX-512 target,
 ordinary float strided tensors, `1 ≤ n ≤ INT32_MAX`, masked exceptions,
 nearest rounding and gradual underflow. The CPU wrapper defers unsupported
 inputs and controls to the original operator. It assumes sufficient
@@ -281,26 +288,33 @@ checked 82,408 scan calls and 6,018,142 returned indices with read-only
 inputs, guard pages at either end, output canaries, shuffled permutations,
 lengths 1–257 and selected larger lengths through 4,097. Invalid sizes
 and schedules were also rejected. The same tests passed with
-`-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`. The
-[dispatcher tests](../benchmarks/nms_check.py) matched all 12 variants
-against the unmodified source on 631 controls and 18 captured calls,
+`-O2 -fsanitize=address,undefined -fno-sanitize-recover=all`. Score
+guards also check signed-zero ties and inject an inversion or a
+signaling NaN at each position through length 257 and selected lengths
+up to 1,024. The [dispatcher tests](../benchmarks/nms_check.py) matched
+all 20 variants against the unmodified source on 663 controls and 18 captured calls,
 both contiguous and stride two, in two link layouts and a trace build.
 They include the three boundary witnesses above, ties, exceptional
 scores and coordinates, inverted boxes, setup boundaries, and a separate
 probe for all 15 non-default masked rounding/FTZ/DAZ combinations.
-Trace counts were 4,314 fallbacks, 3,876 promoted, 3,414 floored,
-546 doubled, 546 fused half and 2,880 residual.
+Trace counts were 7,190 fallbacks, 6,780 promoted, 6,010 floored,
+910 doubled, 910 fused half and 5,440 residual. There were 2,736
+successful identity checks, 16,936 library sorts in the vector wrapper
+and 7,568 calls that skipped this wrapper's order step.
 
 `make detector-check` runs the official Python model and replaces only
-the NMS callback with `forward_fma` or `reverse_fma`. For each layout
+the NMS callback with `forward_fma`, `reverse_fma` or their `sorted_`
+versions. For each layout
 and the trace build, all three images matched the reference RGB, request
 and ordered index hashes and every final box, label and score byte.
 Trace checks found five residual calls and one half call per image.
+The identity path applied to all 15 proposal calls, including a tie
+in the third `astronaut` call. All three head calls required a sort.
 Six tensor views at five thresholds and five invalid input controls
 also matched the reference outcomes.
 
 With the flags above, `.text` is 16,714 bytes for `nms-kernel.o`,
-48,362 for `nms-operator-main.o` (all 12 registrations and the scalar
+59,450 for `nms-operator-main.o` (all 20 registrations and the scalar
 controls), and 11,461 for `nms-scan.o` (both directions, five rules).
 The latter has SHA-256 `d2c0cfcecf65750ea13deef2dabdb698a7fbb5265811d37d6b12270a90b22992`.
 In its disassembly, only the first two rules use `vdivps`, and only

@@ -82,13 +82,16 @@ def intercept(fn):
         boxes.nms = original
 
 
-def observed_calls(net, x, op, trace=None):
+def observed_calls(net, x, op, trace=None, sorted_scan=False):
     requests, indices, calls = bytearray(), bytearray(), []
 
     def record(boxes, scores, threshold):
         keep = op(boxes, scores, threshold)
-        if trace and trace() != {0.5: 4, 0.7: 5}[threshold]:
-            raise ValueError("unexpected NMS fast path")
+        if trace:
+            if trace.nms_path() != {0.5: 4, 0.7: 5}[threshold]:
+                raise ValueError("unexpected NMS fast path")
+            if trace.nms_order() != (2 if sorted_scan and threshold == 0.7 else 1):
+                raise ValueError("unexpected NMS score sort")
         if (boxes.dtype != torch.float32 or scores.dtype != torch.float32 or
                 keep.dtype != torch.int64 or boxes.shape != (scores.numel(), 4) or
                 boxes.device.type != "cpu" or scores.device.type != "cpu" or
@@ -129,7 +132,7 @@ def operators():
     # candidates; rejected calls fall through to the wheel's native CPU op.
     for layout in (*LAYOUTS, "trace"):
         torch.ops.load_library(str(Path(f"build/nms-{layout}.so").resolve()))
-    return ct.CDLL(str(Path("build/nms-trace.so").resolve())).nms_path
+    return ct.CDLL(str(Path("build/nms-trace.so").resolve()))
 
 
 def tensor_controls():
@@ -141,7 +144,8 @@ def tensor_controls():
         (torch.cat([b[:1], b])[1:], torch.cat([s[:1], s])[1:]),
         (torch._neg_view(b), torch._neg_view(s)), (b.double(), s.double()),
     ]
-    variants = [torch.ops.asif_nms_main.forward_fma, torch.ops.asif_nms_main.reverse_fma]
+    variants = [torch.ops.asif_nms_main.forward_fma, torch.ops.asif_nms_main.reverse_fma,
+                torch.ops.asif_nms_main.sorted_forward_fma, torch.ops.asif_nms_main.sorted_reverse_fma]
     for boxes, scores in views:
         before = raw(boxes), raw(scores)
         for threshold in (0.3, 0.5, 0.7, -0.5, float("nan")):
@@ -171,10 +175,10 @@ def check(net):
                 expected != (OUTPUT / f"{name}.outputs").read_bytes()):
             raise ValueError(f"reference detector drift: {name}")
         for label in ("trace", *LAYOUTS):
-            for variant in ("forward_fma", "reverse_fma"):
+            for variant in ("forward_fma", "reverse_fma", "sorted_forward_fma", "sorted_reverse_fma"):
                 op = getattr(getattr(torch.ops, f"asif_nms_{label}"), variant)
                 out, requests, indices, calls = observed_calls(
-                    net, x, op, path if label == "trace" else None)
+                    net, x, op, path if label == "trace" else None, variant.startswith("sorted_"))
                 if (out != expected or calls != info["calls"] or
                         digest(requests) != info["requests"] or digest(indices) != info["indices"]):
                     raise ValueError(f"detector mismatch: {name} {label} {variant}")

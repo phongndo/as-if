@@ -52,7 +52,7 @@ build/nms-scan.o: experiments/nms/scan.cpp $(NMS_HEADERS) | build
 	$(NMS_CXX) -fvisibility=hidden -c $< -o $@
 	llvm-objdump -dr --demangle $@ > $@.dis
 
-build/nms-operator-%.o: experiments/nms/operator.cpp build/nms-scalar.inc $(NMS_HEADERS) $(NMS_DEPS)
+build/nms-operator-%.o: experiments/nms/operator.cpp experiments/nms/order.h build/nms-scalar.inc $(NMS_HEADERS) $(NMS_DEPS)
 	$(NMS_CXX) -fvisibility=hidden -Ibuild -DNMS_NAMESPACE=asif_nms_$* \
 		$(if $(filter trace,$*),-DNMS_TRACE) -c $< -o $@
 
@@ -66,7 +66,7 @@ $(NMS_BUILDS): build/nms-%.so: build/nms-operator-%.o build/nms-scan.o build/nms
 .PHONY: nms-build
 nms-build: build/nms-original.so $(NMS_BUILDS)
 
-build/nms-guards: tests/kernels/nms.cpp build/nms-scan.o $(NMS_HEADERS)
+build/nms-guards: tests/kernels/nms.cpp experiments/nms/order.h build/nms-scan.o $(NMS_HEADERS)
 	$(NMS_CXX) $< build/nms-scan.o -o $@
 
 .PHONY: nms-guards

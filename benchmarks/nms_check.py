@@ -91,9 +91,17 @@ def controls():
         bound = (152-field) << 23
         for w in [bound, max(0, bound-1)]:
             yield request([(0, 0, f(w), 1), unit], t), None
+    for n in (15, 16, 17, 32, 33, 1023, 1024, 1025):
+        scores = [math.inf, *([0., -0.] * n)[:n-2], -math.inf]
+        yield request([unit]*n, 0.7, scores), indices(0)
+        scores[-1] = math.inf
+        yield request([unit]*n, 0.7, scores), indices(0)
+        scores[-1] = math.nan
+        yield request([unit]*n, 0.7, scores), indices(n-1)
+        yield request([unit]*n, 0.7, [*range(n, 1, -1), n+1]), indices(n-1)
 
 
-def expected_rule(r, name):
+def threshold_rule(r, name):
     if not len(r) or r.width != 4:
         return 0
     if name.endswith("_stock"):
@@ -105,18 +113,34 @@ def expected_rule(r, name):
         return 2
     if not 2**-102 <= t < 2**25:
         return 0
-    half = 0.5 <= t < 0.5+2**-24
-    limit = 0 if half else 2.0**(25 - math.frexp(t)[1] - 126)
-    for x, y, z, w in struct.iter_unpack("<4f", r.boxes):
-        area = rn(rn(z-x)*rn(w-y))
-        if not (math.isfinite(area) and math.copysign(1., area) > 0 and area >= limit):
-            return 0
-    if not half:
+    if not 0.5 <= t < 0.5+2**-24:
         return 5
     return 3 if name.endswith("_twice") else 4
 
 
-def verify(lib, layout, r, expected, counts):
+def expected_rule(r, name):
+    rule = threshold_rule(r, name)
+    if rule < 3:
+        return rule
+    limit = 0 if rule != 5 else 2.0**(25 - math.frexp(r.threshold)[1] - 126)
+    for x, y, z, w in struct.iter_unpack("<4f", r.boxes):
+        area = rn(rn(z-x)*rn(w-y))
+        if not (math.isfinite(area) and math.copysign(1., area) > 0 and area >= limit):
+            return 0
+    return rule
+
+
+def expected_order(r, name):
+    if not threshold_rule(r, name) or name.startswith("scalar_"):
+        return 0
+    if name.startswith("sorted_") and len(r) <= 1024 and (not r.strided or len(r) == 1):
+        s = struct.unpack(f"<{len(r)}f", r.scores)
+        if all(a >= b for a, b in zip(s, s[1:])):
+            return 2
+    return 1
+
+
+def verify(lib, layout, r, expected, counts, orders):
     with Batch(lib, [r]) as batch:
         want = batch.check(STOCK, expected)
         for name in VARIANTS:
@@ -127,6 +151,10 @@ def verify(lib, layout, r, expected, counts):
                 if path != pred:
                     raise ValueError(f"{name}, n={len(r)}, t={r.threshold}: rule {path} != {pred}")
                 counts[path] += 1
+                order = lib.nms_order()
+                if order != expected_order(r, name):
+                    raise ValueError(f"{name}, n={len(r)}: unexpected order {order}")
+                orders[order] += 1
         batch.check(STOCK, want)
         return want
 
@@ -136,29 +164,30 @@ def main():
     cases = list(controls())
     for layout in ("trace", *LAYOUTS):
         lib = load(Path(f"build/nms-{layout}.so"))
-        counts = Counter()
+        counts, orders = Counter(), Counter()
         for stride in (False, True):
             for i, (r, want) in enumerate(cases):
                 try:
-                    verify(lib, layout, replace(r, strided=stride), want, counts)
+                    verify(lib, layout, replace(r, strided=stride), want, counts, orders)
                 except ValueError as exc:
                     raise ValueError(f"{layout} stride={stride} case {i}") from exc
             for image in IMAGES.values():
                 calls, expected = captured(image, stride)
-                actual = b"".join(verify(lib, layout, r, None, counts) for r in calls)
+                actual = b"".join(verify(lib, layout, r, None, counts, orders) for r in calls)
                 if actual != expected:
                     raise ValueError(f"{layout} {image}: captured indices")
         if layout == "trace":
-            if set(counts) != set(range(6)):
+            if set(counts) != set(range(6)) or set(orders) != set(range(3)):
                 raise ValueError("missing path")
             probe = request([(0, 0, 10, 1), (0, 0, 3, 1)], 0.3)
             with Batch(lib, [probe]) as batch:
                 for mode in range(1, 16):
                     for v in VARIANTS:
                         if (not lib.nms_control(operator(layout, v).encode(), batch.args[0], mode)
-                                or lib.nms_path() != 0):
+                                or lib.nms_path() != 0 or lib.nms_order() != 0):
                             raise ValueError(f"{v}: MXCSR fallback, mode={mode}")
             print(f"nms: trace counts {dict(sorted(counts.items()))}, 15 MXCSR fallback controls")
+            print(f"nms: trace order counts {dict(sorted(orders.items()))}")
         print(f"nms: {layout}, {len(cases)} controls + 18 captured calls, {len(VARIANTS)} variants,"
               " contiguous and strided")
     del original
