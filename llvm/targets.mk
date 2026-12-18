@@ -1,6 +1,7 @@
 PLUGIN := build/AsIf.so
 PLUGIN_FLAGS := -fPIC -shared -O2 -Wall -Wextra -Wno-unused-parameter -Werror
 OPT_AS_IF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if -verify-each
+OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 
 $(PLUGIN): llvm/AsIf.cpp llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
@@ -12,8 +13,11 @@ plugin: $(PLUGIN)
 root-ir: $(PLUGIN)
 	$(OPT_AS_IF) -S tests/llvm/root.ll -o build/root.after.ll
 	FileCheck tests/llvm/root.ll --input-file=build/root.after.ll
+	$(OPT_FMA) -S tests/llvm/dynamic.ll -o build/dynamic.fixture.ll
+	FileCheck tests/llvm/dynamic.ll --input-file=build/dynamic.fixture.ll
 
 root-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/roots.py
+	python3 -B tests/llvm/dynamic.py
 
 check: root-ir root-proof

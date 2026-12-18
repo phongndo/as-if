@@ -102,7 +102,69 @@ static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
   return Negate ? B.CreateNot(V) : V;
 }
 
-static bool fold(FCmpInst &Cmp) {
+// An explicit opt-in. This can be a throughput win on a target with
+// fast FMA, and a regression on a serial dependency chain or without FMA.
+// RootFMA.filter_correct models a defined lane of these operations.
+static Value *dynamicRoot(IRBuilder<> &B, Value *X, Value *Y, Pred P) {
+  Type *T = X->getType();
+  Type *Element = T->getScalarType();
+  if (!(Element->isFloatTy() || Element->isDoubleTy()))
+    return nullptr;
+  bool Invert = FCmpInst::isUnordered(P);
+  if (Invert)
+    P = FCmpInst::getInversePredicate(P);
+  if (P != FCmpInst::FCMP_OLT && P != FCmpInst::FCMP_OGT &&
+      P != FCmpInst::FCMP_OLE && P != FCmpInst::FCMP_OGE)
+    return nullptr;
+  bool GT = P == FCmpInst::FCMP_OGT || P == FCmpInst::FCMP_OLE;
+  bool Inclusive = P == FCmpInst::FCMP_OLE || P == FCmpInst::FCMP_OGE;
+  if (!isGuaranteedNotToBeUndefOrPoison(X))
+    X = B.CreateFreeze(X, "asif.x");
+  if (!isGuaranteedNotToBeUndefOrPoison(Y))
+    Y = B.CreateFreeze(Y, "asif.y");
+  unsigned W = Element->getScalarSizeInBits();
+  Type *I = T->getWithNewType(B.getIntNTy(W));
+  auto word = [&](const APInt &V) { return ConstantInt::get(I, V); };
+  APInt Inf = APFloat::getInf(Element->getFltSemantics()).bitcastToAPInt();
+  Constant *Zero = ConstantFP::getZero(T);
+  Value *Bits = B.CreateBitCast(Y, I);
+  Value *Adjacent;
+  if (GT) {
+    Value *Next = B.CreateAdd(Bits, ConstantInt::get(I, 1));
+    Adjacent = B.CreateBinaryIntrinsic(Intrinsic::umin, Next, word(Inf - 1));
+  } else {
+    Value *Clamp = B.CreateBinaryIntrinsic(Intrinsic::smax, Bits,
+                                           ConstantInt::get(I, 0));
+    Adjacent = B.CreateSub(Clamp, ConstantInt::get(I, 1));
+  }
+  // At x=+0,y=-0 the upper product is -0. Subtraction from +0
+  // guarantees that exact cancellation will give a positive zero.
+  Value *C = GT ? B.CreateFSub(Zero, X) : B.CreateFNeg(X);
+  Value *D = B.CreateFMA(B.CreateBitCast(Adjacent, T), Y, C, {}, "asif.d");
+  Value *R = B.CreateBitCast(D, I);
+  if (GT)
+    R = B.CreateAdd(R, word(APInt::getSignMask(W)));
+  Value *Test = B.CreateICmpULE(R, word(Inf), "asif.sign");
+  Value *Valid = B.CreateFCmpOGE(X, Zero, "asif.valid");
+  Value *Result = B.CreateAnd(Valid, Test);
+  if (Inclusive) {
+    Value *Ordered = B.CreateAnd(Valid, B.CreateFCmpORD(Y, Zero));
+    Result = B.CreateAnd(Ordered, B.CreateNot(Result));
+  }
+  return Invert ? B.CreateNot(Result) : Result;
+}
+
+static IntrinsicInst *singleRoot(Value *V) {
+  auto *S = dyn_cast<IntrinsicInst>(V);
+  if (!S || S->getIntrinsicID() != Intrinsic::sqrt || !S->hasOneUse() ||
+      S->hasOperandBundles() || S->isMustTailCall() ||
+      S->hasFnAttr(Attribute::StrictFP) || S->getFastMathFlags().any() ||
+      S->getMetadata(LLVMContext::MD_fpmath))
+    return nullptr;
+  return S;
+}
+
+static bool fold(FCmpInst &Cmp, bool AllowFMA) {
   Type *T = Cmp.getOperand(0)->getType()->getScalarType();
   if (!(T->isFloatTy() || T->isDoubleTy() || T->isHalfTy() || T->isBFloatTy()) ||
       Cmp.getFunction()->getDenormalMode(T->getFltSemantics()) !=
@@ -110,26 +172,26 @@ static bool fold(FCmpInst &Cmp) {
       Cmp.getFastMathFlags().any())
     return false;
   Pred P = Cmp.getPredicate();
-  Value *Arg = Cmp.getOperand(0);
-  auto *Y = dyn_cast<ConstantFP>(Cmp.getOperand(1));
-  if (!Y) {
-    Y = dyn_cast<ConstantFP>(Arg);
-    if (!Y)
+  auto *S = singleRoot(Cmp.getOperand(0));
+  Value *Other = Cmp.getOperand(1);
+  if (!S) {
+    S = singleRoot(Other);
+    if (!S)
       return false;
-    Arg = Cmp.getOperand(1);
+    Other = Cmp.getOperand(0);
     P = FCmpInst::getSwappedPredicate(P);
   }
-  auto *S = dyn_cast<IntrinsicInst>(Arg);
-  if (!S || S->getIntrinsicID() != Intrinsic::sqrt || !S->hasOneUse() ||
-      S->hasOperandBundles() || S->isMustTailCall() ||
-      S->hasFnAttr(Attribute::StrictFP) || S->getFastMathFlags().any() ||
-      S->getMetadata(LLVMContext::MD_fpmath))
-    return false;
   IRBuilder<> B(&Cmp);
-  Value *Result =
-      Y->isNaN() ? truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0)
-                 : emit(B, S->getArgOperand(0), P, rootCuts(Y->getValueAPF()),
-                        /*NonnegativeDomain=*/true);
+  Value *X = S->getArgOperand(0);
+  Value *Result = nullptr;
+  if (auto *Y = dyn_cast<ConstantFP>(Other))
+    Result = Y->isNaN() ? truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0)
+                        : emit(B, X, P, rootCuts(Y->getValueAPF()),
+                               /*NonnegativeDomain=*/true);
+  else if (AllowFMA)
+    Result = dynamicRoot(B, X, Other, P);
+  if (!Result)
+    return false;
   Cmp.replaceAllUsesWith(Result);
   Cmp.eraseFromParent();
   RecursivelyDeleteTriviallyDeadInstructions(S);
@@ -137,6 +199,8 @@ static bool fold(FCmpInst &Cmp) {
 }
 
 struct AsIfPass : OptionalPassInfoMixin<AsIfPass> {
+  explicit AsIfPass(bool AllowFMA) : AllowFMA(AllowFMA) {}
+
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &) {
     if (F.hasFnAttribute(Attribute::StrictFP))
       return PreservedAnalyses::all();
@@ -148,9 +212,12 @@ struct AsIfPass : OptionalPassInfoMixin<AsIfPass> {
     bool Changed = false;
     for (Value *V : Worklist)
       if (auto *Cmp = dyn_cast_if_present<FCmpInst>(V))
-        Changed |= fold(*Cmp);
+        Changed |= fold(*Cmp, AllowFMA);
     return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
   }
+
+private:
+  bool AllowFMA;
 };
 } // namespace
 
@@ -160,9 +227,9 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
             PB.registerPipelineParsingCallback(
                 [](StringRef Name, FunctionPassManager &FPM,
                    ArrayRef<PassBuilder::PipelineElement>) {
-                  if (Name != "as-if")
+                  if (Name != "as-if" && Name != "as-if-fma")
                     return false;
-                  FPM.addPass(AsIfPass());
+                  FPM.addPass(AsIfPass(Name == "as-if-fma"));
                   return true;
                 });
           }};

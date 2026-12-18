@@ -191,3 +191,18 @@ floating-point inputs**. The IR reader, the Python parser, handling
 of `undef` and poison, optimization pipeline and machine code generation
 are outside the proof. Kernel reduction covers the reflected scalar
 expressions. There is no blanket proof of the C++ plugin.
+
+`-passes=as-if-fma` opts into dynamic binary32 and binary64 thresholds
+for ordered `<`, `>`, `≤`, `≥` and their logical complements, in either
+operand order. It retains constant folding. The pass makes no cost-model
+claim: use a machine with fused multiply-add and check generated code.
+`make root-proof` also [reflects](../tests/llvm/dynamic.py) 32 dynamic
+scalar functions, including both potentially undefined and `noundef`
+inputs. Each emitted sequence of SSA definitions must type-check against
+`RootFMA.filter_correct` by definitional equality for arbitrary defined
+input words. Integer literals are reduced modulo the width. Negative
+controls change `+0.0 - x` to `-x` and decrease the upper bound by one.
+The kernel checks concrete disagreements at `(+0, −0)` and `(+0, +∞)`.
+As for the constant checker, this
+checks parsed operations and leaves the parser and LLVM outside the
+kernel. The vector test checks IR structure.
