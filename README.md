@@ -75,6 +75,9 @@ with the two saved caches changes its next choice. In 35 separate tests,
 exchanging just the low bit of one FP16 element flipped the decision
 in both directions. Lean proves the serialized field offsets; the
 model's responses to those changes are experimental.
+On raw `c`, [one rejected comma guess](docs/retained.md#a-rejected-guess-can-change-a-later-token)
+changed stock generation from `, 2` to `, 1`. Restoring only the
+trimmed cache and feeding a space reproduced the digit change.
 
 ## Compiler experiment: eliminate square roots in comparisons
 
@@ -164,6 +167,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make bench-tiles` | Check both layouts and the monitored driver for the [fixed-pitch inference study](benchmarks/tiles-plan.md) |
 | `make bench-greedy` | [Greedy verification](docs/greedy.md), native and Lean decision checks, cache rollback, sanitized controls and both link layouts |
 | `make retained-check retained-sanitize retained-swaps` | [Prefix transfers](docs/retained.md), snapshot controls, forced continuations and 33,020 individual cache substitutions |
+| `make rejected rejected-sanitize rejected-isa rejected-sweep` | [Rejected guesses](docs/retained.md#a-rejected-guess-can-change-a-later-token), byte-level rollback and continuation at widths 1–128 |
 | `make dot-isa tile-isa dot dot-text` | [Both decoded 4×2 BF16 dot tiles](docs/x86.md#660-byte-bf16-dot-tile), reduction order, hardware, and linked bytes |
 | `make fixed fixed-isa fixed-ubsan fixed-replay` | [Fifteen fixed-pitch kernels](docs/x86.md#fixed-pitch-tiles), symbolic schedule checking, linked bytes, fresh replay and hardware |
 | `make fixed-library` | Compare every fixed-pitch tile to compiled `ggml_vec_dot_bf16` and replay [whole-product equivalence](docs/x86.md#from-individual-tiles-to-whole-matrices) |

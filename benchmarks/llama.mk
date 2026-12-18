@@ -180,6 +180,9 @@ build/greedy-ngram.o: benchmarks/greedy_ngram.cpp $(GREEDY_HEADERS) benchmarks/l
 build/greedy-plain: $(GREEDY_COMMON)
 	$(ROW_CC) $(LLAMA_INC) -DPLAIN $(GREEDY_DRIVER) $(GREEDY_LINK) -o $@
 
+build/greedy-reject: $(GREEDY_COMMON)
+	$(ROW_CC) $(LLAMA_INC) -DPLAIN -DREJECTION_CONTROL $(GREEDY_DRIVER) $(GREEDY_LINK) -o $@
+
 $(GREEDY_BINS): $(GREEDY_COMMON) $(GREEDY_IMPL) $(MATRIX_DEPS)
 	$(ROW_CC) $(MATRIX_FLAGS) \
 		$(if $(filter %-alt,$@),build/fixed.o build/dot-narrow.o build/dot-x86_64.o build/product.o \
@@ -225,7 +228,7 @@ greedy-isa: proof build/test-greedy
 bench-greedy: greedy-native greedy-isa greedy-check greedy-sanitize
 	python3 -B benchmarks/greedy_time.py --cpu $(TILES_CPU) --check
 
-RETAINED_DEPS := benchmarks/retained.c benchmarks/inference_wait.h $(LLAMA_LIB) benchmarks/llama.mk \
+RETAINED_DEPS := benchmarks/retained.c benchmarks/rejected.h benchmarks/inference_wait.h $(LLAMA_LIB) benchmarks/llama.mk \
 	tests/kernels/ggml_text.h tests/kernels/live.h
 build/retained-plain: $(RETAINED_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DPLAIN $< $(SMOL_LIBS) -o $@
@@ -257,3 +260,18 @@ retained-sanitize: build/retained-sanitize build/retained-plain build/greedy-pla
 retained-swaps: build/retained build/retained-sanitize
 	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --swap
 	python3 -B benchmarks/retained.py --cpu $(TILES_CPU) --swap --sanitize
+
+.PHONY: rejected rejected-sanitize rejected-sweep rejected-isa
+rejected-isa: proof build/retained
+	python3 -B benchmarks/rejected.py --cpu $(TILES_CPU) --emit | \
+		lake env lean -s 131072 -DwarningAsError=true --run tests/isa/Rejected.lean
+
+rejected rejected-sanitize rejected-sweep: build/greedy-reject
+rejected: build/retained build/retained-plain build/greedy build/greedy-plain
+	python3 -B benchmarks/rejected.py --cpu $(TILES_CPU)
+
+rejected-sanitize: build/retained-sanitize build/retained-plain build/greedy-sanitize build/greedy-plain
+	python3 -B benchmarks/rejected.py --cpu $(TILES_CPU) --sanitize
+
+rejected-sweep: build/retained build/retained-plain build/greedy build/greedy-plain
+	python3 -B benchmarks/rejected.py --cpu $(TILES_CPU) --sweep

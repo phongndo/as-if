@@ -213,10 +213,16 @@ static bool read_request(struct request *r) {
         !r->method || r->method > 127 || !strchr("-NnLIAFB", r->method) ||
         r->width < 1 || r->width > batch_max || r->limit > batch_max || r->audit > 1 ||
         !r->size || r->size > (r->kind == ids ? batch_max : text_max) ||
+#if defined(PLAIN) && defined(REJECTION_CONTROL)
+        /* Diagnostic only: let the unhooked runtime verify a single
+         * supplied proposal without enforcing serial equality. */
+        r->audit || r->mode != '0' || r->method != 'F' || r->extra != r->width-1 ||
+#else
         (r->method == 'F' ? !r->audit || r->extra != r->width-1 : r->extra != 0) ||
+#endif
         (r->mode == 'S' && r->method != '-') ||
         (r->method == '-' && r->width != 1)) exit(2);
-#ifdef PLAIN
+#if defined(PLAIN) && !defined(REJECTION_CONTROL)
     if ((r->mode != 'S' && r->mode != '0') || r->method != '-') exit(2);
 #endif
     if (r->kind == ids) {

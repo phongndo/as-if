@@ -122,6 +122,12 @@ static void restore(struct session s, struct snapshot prefix, int n) {
     free(restored.p);
 }
 
+static int top(const float *scores) {
+    int best = 0;
+    for (int i = 1; i < width; ++i) if (scores[i] > scores[best]) best = i;
+    return best;
+}
+
 /* "A train" → " is". Change one FP16 element at a time to the observed
  * value from the other run. No caller-supplied state bytes or metadata.
  * Verify the exact mixed state on every restore. */
@@ -174,9 +180,7 @@ static void swap_one(struct session writer, struct session reader, float *scores
                 restore(reader, base, 2);
                 memcpy(base.p+offset, &a, 2);
                 process(reader, 'S', t, 2, 1, 1, scores);
-                int best = 0;
-                for (int k = 1; k < width; ++k) if (scores[k] > scores[best]) best = k;
-                uint32_t item[] = {side, (uint32_t)offset, a, b, best};
+                uint32_t item[] = {side, (uint32_t)offset, a, b, top(scores)};
                 float pair[] = {scores[216], scores[4138]};
                 emit(item, sizeof item);
                 emit(pair, sizeof pair);
@@ -190,10 +194,12 @@ static void swap_one(struct session writer, struct session reader, float *scores
 
 static int supported(unsigned x) {
 #ifndef PLAIN
-    if (x == 'U' || x == '2') return 1;
+    if (x == 'U' || x == '1' || x == '2' || x == '3') return 1;
 #endif
     return x == 'S' || x == '0';
 }
+
+#include "rejected.h"
 
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--text")) {
@@ -207,7 +213,8 @@ int main(int argc, char **argv) {
     }
     int brief = argc == 4 && !strcmp(argv[3], "--one");
     int swaps = brief || (argc == 4 && !strcmp(argv[3], "--swap"));
-    if (argc != 3 && !swaps) return 2;
+    int reject = argc == 4 && !strcmp(argv[3], "--reject");
+    if (argc != 3 && !swaps && !reject) return 2;
     int cpu = monitor_cpu(argv[2]);
     (void)runnable_wait(cpu);
     llama_log_set(quiet, NULL);
@@ -224,8 +231,8 @@ int main(int argc, char **argv) {
     float *scores = malloc(row*(limit+1)), *check = malloc(row*limit);
     if (!scores || !check) abort();
     if (swaps) swap_one(writer, reader, scores, cpu, brief);
-    int status = 0;
-    while (!swaps) {
+    int status = reject ? rejection(writer, reader, scores, cpu) : 0;
+    while (argc == 3) {
         uint32_t h[4];
         size_t got = fread(h, 1, sizeof h, stdin);
         if (!got && feof(stdin)) break;

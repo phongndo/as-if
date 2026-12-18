@@ -314,6 +314,24 @@ theorem extend (net : Network X (Entry k)) (xs : List X) (h : Fits (Retained.sav
     · simp [Layer.batch, prev]
     · exact tail t ht
 
+def handoff (reader : Network X (Entry k)) (depth pos : Nat)
+    (writer : Network X (Entry k)) :=
+  (decode k depth pos (encode pos (Retained.save writer))).bind (Retained.restore reader)
+
+theorem handoff_batch (m : Model X R) (writer reader : Network X (Entry k)) (xs : List Nat)
+    (same : Retained.clear writer = Retained.clear reader) (h : Fits (Retained.save writer) n) :
+    handoff reader writer.length (n+xs.length) (m.evaluate writer xs).1 =
+      some (m.evaluate writer xs).1 := by
+  have shape := extend writer (xs.map m.embed) h
+  rw [List.length_map] at shape
+  have len := congrArg List.length (Retained.after m writer xs)
+  simp only [Retained.clear, List.length_map] at len
+  have eq := roundtrip (Retained.save (m.evaluate writer xs).1) shape
+  rw [show (Retained.save (m.evaluate writer xs).1).length = writer.length by
+        simp [Retained.save, len]] at eq
+  rw [handoff, eq, Option.bind_some]
+  exact Retained.restored ((Retained.after m writer xs).trans same)
+
 /-- Read only the byte record into a compatible decoder. Concatenating
 the outputs on either side of the transfer gives precisely the serial
 rows and final network, including any earlier live prefix. -/
@@ -323,15 +341,10 @@ theorem transfer (m : Model X R) (writer reader : Network X (Entry k)) (xs ys : 
     let bs := encode (n+xs.length) (Retained.save first.1)
     ((decode k writer.length (n+xs.length) bs).bind (Retained.restore reader)).map
       (fun live => Model.addRows first.2 (m.evaluate live ys)) = some (m.teacher writer (xs++ys)) := by
-  have shape := extend writer (xs.map m.embed) h
-  rw [List.length_map] at shape
-  have len := congrArg List.length (Retained.after m writer xs)
-  simp only [Retained.clear, List.length_map] at len
-  have eq := roundtrip (Retained.save (m.evaluate writer xs).1) shape
-  rw [show (Retained.save (m.evaluate writer xs).1).length = writer.length by
-        simp [Retained.save, len]] at eq
+  have back := handoff_batch m writer reader xs same h
+  unfold handoff at back
   dsimp only
-  rw [eq]
-  exact Retained.forced m writer reader xs ys same
+  rw [back, Option.map_some, Retained.teacher_append m writer xs ys]
+  simp only [Model.evaluate_teacher]
 
 end AsIf.Causal.Sequence

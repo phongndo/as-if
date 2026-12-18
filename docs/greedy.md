@@ -65,6 +65,13 @@ and the extra decision after a fully accepted block, without leaving a
 pending unevaluated token at the budget boundary. `Model.greedy` proves
 equivalence for the whole run and `Model.request` includes the prompt.
 
+The [serialized handoff and rejection test](retained.md#a-rejected-guess-can-change-a-later-token)
+shows what can happen when the arithmetic changes with batch size.
+On raw `c`, adding one incorrect comma guess changes stock greedy
+generation from `, 2` to `, 1`. The stock verifier correctly discards
+the guess, but its retained cache already differs. A second rejected
+guess can hide the difference in the text.
+
 The policy can be any deterministic choice and stopping rule of these
 types. For actual greedy decoding, [Argmax.lean](../AsIf/Optimizations/Argmax.lean)
 proves that a left-to-right strict-improvement scan selects the **first**

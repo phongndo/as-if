@@ -62,6 +62,14 @@ run_cmd do
 #print axioms AsIf.Causal.Sequence.Slot.replace
 #print axioms AsIf.Causal.Sequence.Slot.readback
 #print axioms AsIf.Causal.Sequence.Slot.key
+#print axioms AsIf.Causal.Sequence.handoff_batch
+#print axioms AsIf.Causal.Sequence.crop_encode
+#print axioms AsIf.Causal.Sequence.crop_decode
+#print axioms AsIf.Causal.Sequence.crop_trim
+#print axioms AsIf.Causal.Sequence.crop_verify
+#print axioms AsIf.Causal.Sequence.accepted
+#print axioms AsIf.Causal.Sequence.resume
+#print axioms AsIf.Causal.Sequence.rejected
 #print axioms AsIf.BF16.biasShift_eq_spec
 #print axioms AsIf.BF16.finite
 #print axioms AsIf.Grid.optimal

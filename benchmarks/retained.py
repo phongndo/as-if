@@ -192,10 +192,10 @@ def short(run, stock, independent, hooked, image, cpu):
         direct[mode] = r
         print(f"A train: {mode} {c.generated} {c.text!r}, {describe(r)}")
     raw = words([49, 4445, 314])
-    for f, modes in ((stock, "S0"), (run, "S02U")):
+    for f, modes in ((stock, "S0"), (run, "S0123U")):
         for a in modes:
             for b in modes:
-                require(f(a+b, raw, 2) == direct["0" if a == "0" else "S"], "restore after A train")
+                require(f(a+b, raw, 2) == direct["0" if a in "03" else "S"], "restore after A train")
     s, t = direct["S"], direct["0"]
     require(difference(s.logits, t.logits) == difference(s.prompt, t.prompt) == VOCAB and
             sum(a != b for a, b in zip(s.kv, t.kv)) == 17488, "different negative control")
@@ -224,7 +224,7 @@ def short(run, stock, independent, hooked, image, cpu):
         f = memoryview(scores).cast("f")
         print(f"key test {i}: {kv[5476:5478][::-1].hex()} {f[216]:.9f} {f[4138]:.9f} → {choice}")
     require(digest(data) == SHORT, "key, logits or final state changed")
-    print(f"two writers, identical next token, 20 cross checks; single-bit stream {SHORT}")
+    print(f"two writers, identical next token, 40 cross checks; single-bit stream {SHORT}")
 
 
 def swaps(data):
@@ -259,6 +259,8 @@ def swaps(data):
         both = offsets.intersection(*changed)
         counts = (len(offsets), *(len(offsets & z) for z in changed), len(both))
         require(counts == want and 5476 in both, "swap counts or one-bit witness")
+        if label == "lowest-bit":
+            require(min(both) == 5476, "earliest bidirectional lowest-bit change")
         print(label, "offsets, changed serial, stock, both:", *counts)
     for side, changes in enumerate(changed):
         keys = sum(i < 56+780*30 for i in changes)

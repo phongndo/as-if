@@ -122,6 +122,78 @@ after `28`. Changing the writer alone or the reader alone can switch
 the final choice in the last row of the table. This illustrates why
 agreement on the diagonal can miss a problem after a handoff.
 
+For `A train` we also crossed `1` (forced row dots, ordinary attention)
+and `3` (ordinary matrix dispatch, vector attention) with all four
+policies. In all 36 hooked runs and four unhooked controls, the
+**writer's matrix policy** determined the entire observation. A two-token
+prompt is below the attention tiling threshold. Writers `0` and `3`
+matched stock; `S`, `1`, `2` and `U` matched sequential.
+
+## A rejected guess can change a later token
+
+Start with the raw byte **`c`** (ID 83), without a chat template or
+added tokens. Generate three IDs. The first choice is a comma (28).
+Offer a second comma as a guess in the same call. The scores after the
+first comma select a space (216), so remove the second comma and keep
+only `c,`. The first three paths next consume that same space in an
+ordinary single-token call:
+
+| Computation of the first comma | Generated IDs | New text |
+| --- | --- | --- |
+| Alone | 28 216 34 | `, 2` |
+| Stock batch with one rejected comma | 28 216 33 | `, 1` |
+| Mode U with one rejected comma | 28 216 34 | `, 2` |
+| Stock with a rejected comma, then a second batch with a rejected space | 28 216 34 | `, 2` |
+
+The fourth row has **two** failed guesses. It recovers the sequential
+text while changing scores and the final cache. Testing just this
+schedule and comparing only the text would miss the difference.
+These are selected witnesses for one model and build.
+
+The [diagnostic test](../benchmarks/rejected.py) checks that every
+retained entry equals the corresponding entry **before** removal.
+Restoring those entries in a cleared context and consuming the space
+gives the same scores as continuing in the original context. The space
+ID and the serialized cache suffice to reproduce the different digit.
+The stock batch already computed the retained comma differently.
+There is no evidence here of a stale rejected cell being read.
+
+We varied the proposal width (known token included) from 1 to 128,
+filling the guesses with commas. At widths 2, 63 and 64 we separately
+repeated with IDs 0, 4445 and 49151. All guesses failed at the first
+opportunity. The width-one control has no guess. The following four
+observations cover all 137 cases. For each row we compared every score
+word after the comma, space and digit, plus the corresponding three
+snapshots. The differences count FP16 elements in the trimmed two-token
+snapshot relative to the first row. Scores are after the space.
+
+| Matrix and attention arithmetic | Changed elements | `1` (33) | `2` (34) | Winner |
+| --- | ---: | ---: | ---: | ---: |
+| Sequential order | 0 | 25.333499908 | 25.337133408 | 34 |
+| Batch matrix only | 7,872 | 25.377527237 | 25.377489090 | 33 |
+| Tiled attention only | 8,921 | 25.424255371 | 25.420562744 | 33 |
+| Both switches | 8,910 | 25.416545868 | 25.411384583 | 33 |
+
+Each divergent path changed all 49,152 score words after the space.
+With just the matrix switch the two leaders are 20 binary32 steps apart.
+At widths 2–63, `0` and `3` changed the matrix arithmetic, while `1`
+matched `2` and `U`. At 64–128, `1` changed attention alone, `3`
+changed the matrix alone and `0` changed both. `2` and `U` matched
+sequential even on the discarded rows. The unhooked `S` and `0`
+controls ran 274 calls; five hooked policies ran 685 calls covering
+43,215 proposal rows. The optimized and sanitized sweeps agreed.
+
+Widths above three probe rollback directly, with a guaranteed mismatch
+after one committed ID. The [ordinary generation loop](../benchmarks/greedy.c)
+caps a proposal by the remaining budget. A separate `-DPLAIN
+-DREJECTION_CONTROL` executable runs that loop with an explicit first
+proposal, no hooks, no intermediate snapshots and no second context.
+All six proposals (four single guesses and two pairs) returned `, 1`,
+with the same committed scores and final cache as the two-context test.
+Width one reproduced `, 2`. The extra build only changes which requests
+the driver accepts. The three ordinary optimized binaries retained
+their earlier hashes.
+
 ## What Lean proves
 
 * [Retained](../AsIf/Semantics/Retained.lean) proves that restoring the
@@ -147,6 +219,20 @@ agreement on the diagonal can miss a problem after a handoff.
   key or value at a chosen layer, position and lane changes only its
   two-byte field in the encoding. `Slot.readback` decodes the result.
   `Slot.key` specializes the exact one-bit change above in both directions.
+* [Crop](../AsIf/Semantics/Crop.lean) proves a byte operation on a
+  validated full record: rebuild the position header and take a prefix
+  of each key and value array. `crop_decode` recovers exactly the
+  retained entries. `crop_verify` equates that operation to serializing
+  the model's post-verification state, including full acceptance and
+  immediate stop.
+* [Rejected](../AsIf/Semantics/Rejected.lean) composes verification,
+  rollback, the byte codec and continuation with a new proposer.
+  `accepted` restores the whole live network. `resume` preserves the
+  serial observation for proposals within budget. `rejected` permits
+  an arbitrary suffix when the known ID is nonterminal and the very
+  next guess fails. These theorems require the same deterministic
+  position functions in each evaluation. The stock example shows the
+  practical importance of that requirement.
 
 Here `n` live positions take `752 + 23052 n` bytes. There are 32 fixed
 header/configuration bytes and `n` 12-byte position records. The
@@ -164,6 +250,13 @@ compiled runtime, all layer arithmetic, masked execution and the actual
 values of the scores remain empirical. The byte record excludes logits,
 free KV cells and allocator state.
 
+The [rejection checker](../tests/isa/Rejected.lean) independently reads
+eight native walks at widths 2 and 64, decodes 40 snapshots and checks
+32 crops, including the transition across rollback. It checks 1,572,864
+finite scores, reconstructs the accepted block using `Policy.accept`
+and scans for the first maximum using the binary32 rank. It never needs
+to select from the rejected suffix.
+
 ## Reproduction
 
 Use the [pinned build and weights](llama.md), one worker on the 9950X,
@@ -179,6 +272,9 @@ make llama-build smol-fetch
 make retained-check retained-sanitize TILES_CPU=9
 make retained-swaps TILES_CPU=11
 python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
+make rejected rejected-sanitize rejected-isa TILES_CPU=5
+make rejected-sweep TILES_CPU=11
+python3 -B benchmarks/rejected.py --sweep --sanitize --cpu 7 --controller 4
 ```
 
 The short run alone is `python3 -B benchmarks/retained.py --short`
@@ -210,3 +306,8 @@ SHA-256 of the uncompressed streams:
 | Both original states and 33,020 substitutions | `def9a70cfca9e4d395b69e68545393ab7ae04914b366014b01221a7d1730e754` |
 | Eight longer crosses, 16 paths each | `1bbdf0346c013b02114154710de6b6db28ea85a0fe172cdc40f59d374b300ea7` |
 | Seven-token cross | `0407c7f63a2522aa228ed62ca34848909715aba65c5a6717ab264e6cc8d2af67` |
+| Eight walks sent to Lean | `6ae6e7b67c062140895b46f5a3e29731abf59c29060591e18dcf680d63bc48d7` |
+| [Full rejection sweep](../benchmarks/rejected.py) aggregate, including proposal hashes | `f0c6619e8c5db1efdd7a701411e550d55e17511f344693815b61edd7dc270e27` |
+| `c`, ordinary sequential observation | `80a712bdf9757b439b05f6afe82bd0f33d6e47ad11367768266c5c2d445c81ad` |
+| `c`, one stock rejection, uninterrupted | `65a2d30734d270851a41f2b98f6dee435bbd8072e410e7a87ef8b99ae4081458` |
+| `c`, two stock rejections | `7251666432c593bb7ca57532da6c7d4288059ce15b763d4c82794caa94844b15` |
