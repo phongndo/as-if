@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from trial import Buffer, Session, digest
+from trial import Buffer, Session, activity, difference, digest
 
 
 class BufferTests(unittest.TestCase):
@@ -23,12 +23,19 @@ class BufferTests(unittest.TestCase):
 
 
 class TrialTests(unittest.TestCase):
+    def test_load(self):
+        start = {"cpu0": [120, 20], "cpu1": [120, 10], "cpu2": [120, 1]}
+        end = {"cpu0": [220, 120], "cpu1": [220, 11], "cpu2": [220, 96]}
+        self.assertEqual(activity(difference(end, start), 0, 1),
+                         {"ticks": 100, "foreign": .96, "peak": .95, "sibling": .01})
+
     def test_pair_round_trip(self):
         # Synthetic clock; exercise the complete calibration, output check,
         # block numbering and serialization without actually timing anything.
         s = Session.__new__(Session)
         s.cpu, s.exploratory, s.metadata = 0, True, {"runs": {}}
         s.save = lambda: None
+        s.monitor = lambda: None
         dst = Buffer(7)
 
         def measure(name, reps):

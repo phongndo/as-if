@@ -19,8 +19,10 @@ void inputs(uint32_t *src, uint16_t *oracle, size_t n, unsigned seed, unsigned k
     }
 }
 
-uint64_t measure(row_fn *fn, const uint32_t *src, uint16_t *dst, size_t n, size_t reps) {
+extern void repeat_rows(void *fn, const void *src, void *dst, size_t n, size_t reps);
+
+uint64_t measure(void *fn, const uint32_t *src, uint16_t *dst, size_t n, size_t reps) {
     uint64_t start = ns();
-    for (size_t i = 0; i < reps; ++i) fn(src, dst, n);
+    repeat_rows(fn, src, dst, n, reps);
     return ns() - start;
 }

@@ -105,9 +105,17 @@ gpu-isa: shader build/test-vulkan
 # by default. Restrict the override to these three local comparison commands.
 ROW_CC := env -u NIX_ENFORCE_NO_NATIVE clang $(FLAGS) -march=native
 SCHEDULES := experiments/bf16/schedule.S
-BF_BENCH := benchmarks/bf16.c experiments/bf16/row.c experiments/bf16/packed.c $(SCHEDULES) $(PACKED_ASM)
-build/bench-bf16.so: $(BF_BENCH) benchmarks/clock.h experiments/bf16/packed.h tests/kernels/vectors.h kernels/targets.mk | build
+BF_BENCH := benchmarks/bf16.c benchmarks/repeat.S experiments/bf16/row.c experiments/bf16/packed.c $(SCHEDULES) $(PACKED_ASM)
+BF_DEPS := $(BF_BENCH) benchmarks/clock.h experiments/bf16/packed.h tests/kernels/vectors.h kernels/targets.mk
+build/bench-bf16.so: $(BF_DEPS) | build
 	$(ROW_CC) -fPIC -shared $(BF_BENCH) -o $@
+
+build/bench-bf16-alt.so: $(BF_DEPS) | build
+	$(ROW_CC) -fPIC -shared $(PACKED_ASM) $(SCHEDULES) experiments/bf16/packed.c \
+		experiments/bf16/row.c benchmarks/repeat.S benchmarks/bf16.c -o $@
+
+.PHONY: bench-bf16
+bench-bf16: build/bench-bf16.so build/bench-bf16-alt.so
 
 build/test-schedules: $(PACKED_DEPS) $(SCHEDULES)
 	clang $(FLAGS) -DTRIAL_SCHEDULES $< build/packed.o build/row-x86_64.o $(SCHEDULES) -o $@

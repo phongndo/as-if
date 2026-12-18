@@ -73,6 +73,11 @@ prints every token and logit SHA-256. For seed 11, 64-token input
 `313cb99a96d06510a782b871ae0e5b81d7b5aeaa91c0e10b098aa0f4e17ba233`
 gave logits `84c0acbd756eead14dce4c3622b5dbd6b943b3e3185833019444584b8132e4da`.
 
+Replay the initial schedule with `make build/smol-trace-pair64` followed
+by `python3 -B benchmarks/llama.py --check --pair64`. `make smol-check`
+now uses the [selected assembly function](x86.md#316-byte-packed-bf16-function)
+and checks the linked and mapped bytes in both interposing executables.
+
 These observations establish a live optimization site. They provide
 no evidence of subnormal loss on this inference path. See the separate
 [timing plan](../benchmarks/smol-plan.md).

@@ -11,6 +11,7 @@ import random
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from pairs import summarize
@@ -33,6 +34,28 @@ def cpu_times():
             times = list(map(int, fields[:8]))
             counts[name] = [sum(times), sum(times) - times[3] - times[4]]
     return counts
+
+
+def activity(delta, cpu, sibling):
+    ticks = delta[f"cpu{cpu}"][0]
+    if ticks <= 0:
+        raise ValueError("no accounting ticks")
+    other = [busy for k, (_, busy) in delta.items() if k != f"cpu{cpu}"]
+    return {"ticks": ticks, "foreign": sum(other) / ticks,
+            "peak": max(other, default=0) / ticks,
+            "sibling": delta.get(f"cpu{sibling}", [0, 0])[1] / ticks}
+
+
+def difference(after, before):
+    return {k: [a - b for a, b in zip(v, before[k])] for k, v in after.items()}
+
+
+def image(path):
+    symbols = command("llvm-nm", "-S", "--defined-only", str(path))
+    # Keep just the relevant text sizes for multi-megabyte runtime libraries.
+    if len(symbols) > 32768:
+        symbols = "\n".join(s for s in symbols.splitlines() if "fp32_to_bf16" in s)
+    return {"sha256": digest(path.read_bytes()), "text": symbols}
 
 
 class Buffer:
@@ -59,6 +82,7 @@ class Session:
             "exploratory": exploratory,
             "revision": command("jj", "log", "-r", "@-", "--no-graph", "-T", "commit_id"),
             "changes": command("jj", "diff", "--summary"),
+            "utc_start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "clang": command("clang", "--version").splitlines()[0],
             "kernel": platform.release(),
             "cpu": cpu,
@@ -66,10 +90,10 @@ class Session:
                          for line in Path("/proc/cpuinfo").read_text().split("\n\n")[0].splitlines()
                          for key, value in [line.split(":", 1)]
                          if key.strip() in ("model name", "stepping", "microcode", "flags")},
-            "libraries": {str(p): {"sha256": digest(p.read_bytes()),
-                                   "text": command("llvm-nm", "-S", "--defined-only", str(p))}
-                          for p in libraries},
+            "libraries": {str(p): image(p) for p in libraries},
             "runs": {},
+            "windows": [],
+            "status": "incomplete",
         }
         if not exploratory and self.metadata["changes"]:
             raise ValueError("freeze tracked changes before confirmatory trials")
@@ -78,16 +102,44 @@ class Session:
                       "topology/thread_siblings_list", "cache/index3/shared_cpu_list"]:
             if (root / field).exists():
                 self.metadata[field] = (root / field).read_text().strip()
-        self.before = cpu_times()
+        siblings = self.metadata.get("topology/thread_siblings_list", str(cpu)).split(",")
+        self.sibling = next((int(s) for s in siblings if int(s) != cpu), None)
+        self.before = self.previous = cpu_times()
+        self.previous_at = time.monotonic()
         self.save()
 
     def save(self):
-        after = cpu_times()
-        self.metadata["cpu_ticks_total_busy"] = {
-            k: [a - b for a, b in zip(after[k], self.before[k])] for k in self.before
-        }
+        self.metadata["cpu_ticks_total_busy"] = difference(cpu_times(), self.before)
         (self.out / "manifest.json").write_text(
             json.dumps(self.metadata, indent=2) + "\n", encoding="utf-8")
+
+    def reject(self, why):
+        self.metadata.update(status="excluded", reason=why)
+        self.save()
+        raise RuntimeError(why)
+
+    def monitor(self):
+        # Sample outside the timed regions. /proc/stat has coarse tick
+        # resolution; also check the cumulative counters on completion.
+        now = time.monotonic()
+        if now - self.previous_at < 0.5:
+            return
+        after = cpu_times()
+        load = activity(difference(after, self.previous), self.cpu, self.sibling)
+        self.previous, self.previous_at = after, now
+        self.metadata["windows"].append(load)
+        if (load["peak"] > 0.7 or load["foreign"] > 1.25 or load["sibling"] > 0.1):
+            self.reject(f"competing CPU activity in window: {load}")
+
+    def finish(self):
+        self.monitor()
+        load = activity(difference(cpu_times(), self.before), self.cpu, self.sibling)
+        self.metadata["activity"] = load
+        if load["foreign"] > 0.5 or load["sibling"] > 0.05:
+            self.reject(f"competing CPU activity over session: {load}")
+        self.metadata.update(status="complete",
+                             utc_end=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        self.save()
 
     def pair(self, label, seed, workload, src_hash, expected, dst, baseline, candidate,
              measure, *, units, logical_bytes=None):
@@ -117,8 +169,9 @@ class Session:
         rng = random.Random(f"{seed}:{key}")
         rows = []
         for block in range(9 if self.exploratory else 30):
+            self.monitor()
             if os.sched_getaffinity(0) != {self.cpu}:
-                raise RuntimeError("lost CPU pin")
+                self.reject("lost CPU pin")
             order = [0, 1]
             rng.shuffle(order)
             times, hashes = [0, 0], ["", ""]
@@ -147,5 +200,5 @@ class Session:
         lo, hi = stats["bootstrap_95"]
         print(f"{key} {stats['baseline_ns_per_unit']:.5f} → "
               f"{stats['candidate_ns_per_unit']:.5f} ns/unit "
-              f"{stats['median_speedup']:.3f}x [{lo:.3f},{hi:.3f}]", flush=True)
+              f"{stats['median_speedup']:.3f}x [{lo:.3f},{hi:.3f}]")
         return stats

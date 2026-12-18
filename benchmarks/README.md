@@ -56,3 +56,17 @@ The interval assumes independent blocks and says nothing about other CPUs.
 Report elapsed times and speed ratios separately for each configuration.
 Keep the input manifest, small raw CSVs, commands and result summary in
 the reviewable evidence. Keep binaries and large datasets out of Git.
+
+## Host activity
+
+Before confirmatory runs, inspect host activity and postpone timing
+during builds or other heavy computations. The Linux harness records
+per-CPU `/proc/stat` ticks excluding guest double counting, idle and
+I/O wait from busy time. Each half second or longer, between blocks,
+reject a session if another logical CPU used over 70% of one core, the
+SMT sibling used over 10%, or combined off-CPU activity exceeded 1.25
+cores. Also reject if overall off-CPU activity exceeded 0.5 core or the
+sibling exceeded 5%. Counts are normalized by total ticks of the target
+CPU. This catches large unrelated loads starting during measurement;
+short interrupts, frequency changes and other noise can remain. An
+interrupted, excluded or incomplete session supplies no estimates.

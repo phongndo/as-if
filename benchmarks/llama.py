@@ -6,7 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 
-from trial import digest
+from trial import Buffer, Session, digest
 
 MODEL = Path(".local/refs/smol-bf16.gguf")
 WEIGHTS = "bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca"
@@ -42,10 +42,10 @@ def driver(name, prompt, steps, seed):
                 raise RuntimeError(f"{name} failed: {proc.returncode}")
 
 
-def check(prompt, steps, seed):
+def check(prompt, steps, seed, trace):
     with driver("smol-stock", prompt, steps, seed) as (tokens, stock):
         _, expected = stock(0)
-    with driver("smol-trace", prompt, steps, seed) as (other, traced):
+    with driver(trace, prompt, steps, seed) as (other, traced):
         if tokens != other:
             raise ValueError("different token sequences")
         for mode in (0, 1):
@@ -57,15 +57,53 @@ def check(prompt, steps, seed):
           f"logits={digest(expected)} bytes={len(expected)}", flush=True)
 
 
+def time_pass(session, prompt, steps, seed):
+    with driver("smol-stock", prompt, steps, seed) as (tokens, stock):
+        _, expected = stock(0)
+    with driver("smol-time", prompt, steps, seed) as (other, timed):
+        if tokens != other:
+            session.reject("different token sequences")
+        dst = Buffer(len(expected))
+
+        def measure(name, repetitions):
+            total = 0
+            for _ in range(repetitions):
+                elapsed, data = timed(int(name != "stock"))
+                if data != expected or elapsed <= 0:
+                    session.reject("timed logits or timer failure")
+                total += elapsed
+                dst.view[:] = data
+            return total
+
+        session.pair("smol", seed, f"prefill{prompt}-decode{steps}", digest(tokens),
+                     expected, dst, "stock", "as_if_bf16_row", measure, units=1)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--check", action="store_true", required=True)
-    p.parse_args()
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--check", action="store_true")
+    group.add_argument("--out", type=Path)
+    p.add_argument("--cpu", type=int)
+    p.add_argument("--pair64", action="store_true", help="replay initial trace")
+    args = p.parse_args()
+    if not args.check and (args.cpu is None or args.pair64):
+        p.error("timing requires --cpu and the frozen candidate")
     if digest(MODEL.read_bytes()) != WEIGHTS:
         raise ValueError("unexpected model")
+    if not args.check:
+        libraries = sorted((BIN / "llama/bin").glob("*.so"))
+        session = Session(args.out, args.cpu, [BIN / "smol-stock", BIN / "smol-time",
+                                              *libraries], False)
+        session.metadata["weights_sha256"] = WEIGHTS
     for seed in (11, 29, 47):
-        check(16, 4, seed)
-        check(64, 0, seed)
+        for prompt, steps in ((64, 0), (16, 4)):
+            if args.check:
+                check(prompt, steps, seed, "smol-trace-pair64" if args.pair64 else "smol-trace")
+            else:
+                time_pass(session, prompt, steps, seed)
+    if not args.check:
+        session.finish()
 
 
 if __name__ == "__main__":

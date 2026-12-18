@@ -49,3 +49,34 @@ never part of the confirmatory estimates.
   exact revision, commands, flags, text sizes and CPU context. Summarize
   using `pairs.py`, separately per seed, with 10,000 block resamples.
   Error intervals are conditional on independent blocks on this host.
+
+## Selection and confirmation matrix
+
+Freeze `as_if_bf16_row` from `86f9532c5729d5f4f29983f7e0f2799711e1d9a1`,
+text SHA-256 `dbdde472aec78b02ead9645ca3e6275cdf6537b0c99730cce258f2eb8483fea9`.
+The design probes two groups at once, then switches permanently to
+correction on a zero. The choice addresses both dense rows and the
+repeated recomputation seen with `probe64` on zero-rich rows. It also
+keeps the entire tail inside the verified function. Two preliminary
+screening runs showed substantial concurrent CPU activity in their
+cumulative tick counts. Exclude them from performance evidence.
+
+Build `make bench-bf16`. Use `python3 -B benchmarks/bf16.py --cpu 11
+--suite SUITE --out DIR` once for each independently recorded suite below.
+Every comparison uses the same [System V call loop](repeat.S). Reverse
+the link order for a second layout. Check the mapped candidate digest
+in each library. `as_if_row` is Clang's vectorized integer conversion.
+
+* `primary`: both planned baselines, ggml CPU and reference rows, public
+  and bare hardware rows (relaxed), and `packed_lift`, `packed_adaptive`,
+  `pair128`, `probe64`. Each ratio is baseline over selected candidate.
+  The internal controls are alternative algorithms from the search.
+* `controls`: both planned baselines, ggml CPU and `packed_lift` for
+  lengths 33, 4099, the two additional 4096 distributions, and aligned
+  dense lengths 576 and 1536 observed in inference.
+* `stream`: both planned baselines for the 96 MiB sweep.
+
+All use the original seeds, sample counts, calibration and checks.
+The assembly uses the same bytes for both layouts; the results describe
+the fixed binary and processor. Apply [the host checks](README.md#host-activity)
+to each whole suite.

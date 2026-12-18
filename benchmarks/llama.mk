@@ -38,9 +38,9 @@ ggml-rows: build/test-ggml
 	grep -q vcvtne2ps2bf16 build/ggml-base.dis
 
 SMOL_LIBS := -lllama $(LLAMA_LINK) -ldl
-SMOL_DEPS := benchmarks/llama.c benchmarks/clock.h tests/kernels/vectors.h $(LLAMA_LIB) benchmarks/llama.mk
-SMOL_ASM := experiments/bf16/schedule.S build/packed.o
-SMOL_OVERRIDE := -DCONVERTER='"pair64"' -Wl,--export-dynamic
+SMOL_DEPS := benchmarks/llama.c benchmarks/clock.h tests/kernels/vectors.h tests/kernels/live.h $(LLAMA_LIB) benchmarks/llama.mk
+SMOL_ASM := build/row-x86_64.o
+SMOL_OVERRIDE := -DCONVERTER='"as_if_bf16_row"' -DROW_TEXT -Wl,--export-dynamic
 
 build/smol-stock: $(SMOL_DEPS)
 	$(ROW_CC) $(LLAMA_INC) -DSTOCK $< $(SMOL_LIBS) -o $@
@@ -48,6 +48,16 @@ build/smol-stock: $(SMOL_DEPS)
 build/smol-trace: $(SMOL_DEPS) $(SMOL_ASM)
 	$(ROW_CC) $(LLAMA_INC) -DTRACE $(SMOL_OVERRIDE) $< $(SMOL_ASM) $(SMOL_LIBS) -o $@
 
-.PHONY: smol-check
-smol-check: build/smol-stock build/smol-trace
+build/smol-time: $(SMOL_DEPS) $(SMOL_ASM)
+	$(ROW_CC) $(LLAMA_INC) -DTIMING $(SMOL_OVERRIDE) $< $(SMOL_ASM) $(SMOL_LIBS) -o $@
+
+build/smol-trace-pair64: $(SMOL_DEPS) experiments/bf16/schedule.S build/packed.o
+	$(ROW_CC) $(LLAMA_INC) -DTRACE -DCONVERTER='"pair64"' -Wl,--export-dynamic $< \
+		experiments/bf16/schedule.S build/packed.o $(SMOL_LIBS) -o $@
+
+.PHONY: smol-check smol-text
+smol-text: proof build/smol-trace build/smol-time
+	python3 tools/check_text.py AsIf.X86.BF16Row.bytes as_if_bf16_row $(SMOL_ASM) build/smol-trace build/smol-time
+
+smol-check: smol-text build/smol-stock
 	python3 -B benchmarks/llama.py --check

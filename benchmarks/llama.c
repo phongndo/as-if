@@ -6,6 +6,7 @@
 #include "llama.h"
 #include "ggml-cpu.h"
 #include "../tests/kernels/vectors.h"
+#include "../tests/kernels/live.h"
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <math.h>
@@ -66,6 +67,7 @@ static void report(const char *phase) {
             active == original ? "stock" : CONVERTER, phase, public_calls, ref_calls,
             counts.calls, counts.elements, counts.min, counts.max, counts.zeros, counts.tiny,
             counts.changed, counts.nonfinite);
+    if (strcmp(phase, "init") && !counts.calls) abort();
     counts = (struct stats){0};
     public_calls = ref_calls = 0;
 }
@@ -112,6 +114,11 @@ static struct llama_batch_ext *batch(struct llama_context *ctx, llama_token *tok
 }
 
 int main(int argc, char **argv) {
+#ifdef ROW_TEXT
+    extern const unsigned char as_if_bf16_row_end[];
+    if (argc == 3 && !strcmp(argv[1], "--text") && !strcmp(argv[2], CONVERTER))
+        return dump_live_text((uintptr_t)candidate, (uintptr_t)as_if_bf16_row_end);
+#endif
     if (argc != 5) return 2;
     const int prompt = atoi(argv[2]), steps = atoi(argv[3]), seed = atoi(argv[4]);
     if (prompt < 1 || prompt > max_batch || steps < 0 || steps > max_steps || seed < 0) return 2;

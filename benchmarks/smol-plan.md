@@ -31,3 +31,9 @@ products still read the same weights and compute the same dot products.
   revisions and library hashes. Exclude entire runs on an incorrect
   binding, hash mismatch, CPU migration, competing heavy work or timer
   failure, keeping the reason. No inference beyond these workloads.
+
+Frozen path: [the selected 316-byte converter](bf16-plan.md#selection-and-confirmation-matrix).
+`make smol-check` verifies linked and mapped candidate bytes for trace
+and timing builds. Then use `python3 -B benchmarks/llama.py --cpu 11
+--out DIR`. Apply [the host checks](README.md#host-activity) to the
+entire six-configuration session.
