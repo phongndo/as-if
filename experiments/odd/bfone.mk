@@ -6,7 +6,21 @@ BFONE_IR := $(foreach a,$(BFONE_MACHINES),$(addprefix build/bfone-$(a)-,opt.ll l
 BFONE_ROWS := $(BFONE_IR:.ll=.o) build/bfone.o
 BFONE_LLC := llc -O3 -relocation-model=pic -filetype=obj
 BFONE_TWO := build/bfone-v3-two.o build/bfone-zen-two.o
+BFONE_PACKED := build/bfone-v3-packed.o build/bfone-zen-packed.o
+BFONE_CONTROLS := $(BFONE_TWO) $(BFONE_PACKED)
 BFONE_UB := -O2 -fsanitize=undefined -fsanitize-trap=all
+
+$(BFONE_PACKED) $(BFONE_PACKED:.o=-ub.o): build/bfone-%.o: $(ODD_DIR)/packed.c $(BFONE_DEPS) | build
+	clang $(FLAGS) -march=$(if $(filter v3-%,$*),x86-64-v3,znver5) -fno-math-errno -fPIC \
+		$(if $(filter %-ub,$*),$(BFONE_UB)) -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+	grep -Eq 'vfmadd[0-9]+ps' $@.dis
+	grep -q 'vpsraw' $@.dis
+	! grep -Eq 'vcvtne|call' $@.dis
+	test -z "$$(llvm-nm --undefined-only $@)"
+	if [[ $* == zen-* ]]; then \
+		grep -Fq '{rd-sae}' $@.dis; grep -Fq '{ru-sae}' $@.dis; \
+	else ! grep -Eq 'zmm|%k[0-7]' $@.dis; fi
 
 $(BFONE_TWO) $(BFONE_TWO:.o=-ub.o): build/bfone-%.o: $(ODD_DIR)/twosum.c $(BFONE_DEPS) | build
 	clang $(FLAGS) -march=$(if $(filter v3-%,$*),x86-64-v3,znver5) -fno-math-errno -fPIC \
@@ -89,10 +103,10 @@ bfone-shapes: bfone-proof
 
 BFONE_TEST := tests/llvm/bfone.c tests/llvm/odd_oracle.h tests/kernels/vectors.h \
 	$(BFONE_ROWS) build/odd-opt.o build/odd-controls.o $(BFONE_DEPS)
-build/test-bfone: $(BFONE_TEST) $(BFONE_TWO)
+build/test-bfone: $(BFONE_TEST) $(BFONE_CONTROLS)
 	$(ODD_CC) $< $(filter %.o,$^) -o $@
 
-build/test-bfone-ubsan: $(BFONE_TEST) $(BFONE_TWO:.o=-ub.o)
+build/test-bfone-ubsan: $(BFONE_TEST) $(BFONE_CONTROLS:.o=-ub.o)
 	$(ODD_CC) $(BFONE_UB) $< $(filter %.o,$^) -o $@
 
 .PHONY: bfone-native bfone-ubsan bfone-isa

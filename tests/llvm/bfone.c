@@ -15,6 +15,8 @@ typedef void row(const uint16_t *, const uint16_t *, const uint16_t *, uint16_t 
 extern row bfone_bfloat_fma, zen_opt_bfloat_fma, zen_late_bfloat_fma;
 extern row v3_opt_bfloat_fma, v3_late_bfloat_fma, v3_stock_bfloat_fma, zen_stock_bfloat_fma;
 extern row v3_two_bfloat_fma, zen_two_bfloat_fma;
+extern row v3_pack_bfloat_fma, v3_test_bfloat_fma;
+extern row zen_pack_bfloat_fma, zen_test_bfloat_fma, zen_dual_bfloat_fma;
 extern row opt_bfloat_fma, pair_bfloat_fma, integer_bfloat_fma, screen_bfloat_fma;
 
 enum contract { exact, gradual, flush };
@@ -26,12 +28,14 @@ static const struct variant {
 #define ROW(name, how) {#name, name##_bfloat_fma, how}
     ROW(bfone, exact), ROW(zen_opt, exact), ROW(zen_late, exact),
     ROW(v3_opt, exact), ROW(v3_late, exact),
+    ROW(v3_pack, exact), ROW(v3_test, exact),
+    ROW(zen_pack, exact), ROW(zen_test, exact), ROW(zen_dual, exact),
     ROW(v3_stock, gradual), ROW(zen_stock, flush),
     ROW(v3_two, exact), ROW(zen_two, exact),
     ROW(opt, exact), ROW(pair, exact), ROW(integer, exact), ROW(screen, exact),
 #undef ROW
 };
-enum { rows = sizeof variants / sizeof *variants, width = 1024, isa_rows = 5 };
+enum { rows = sizeof variants / sizeof *variants, width = 1024, isa_rows = 10 };
 
 // Each witness appears at every offset in the short forwarded rows.
 static const uint16_t witness[][3] = {
@@ -197,10 +201,39 @@ static void guards(void) {
     printf("bfone: %u protected calls passed, 16 edge placements, lengths 0-257\n", calls);
 }
 
+// A single halfway lane has to force the accurate path even in the high
+// half of the mask or in an overlapping or masked final block. Use both
+// addend signs and an exact tie, each needing a different decision from
+// the unconditional fast path on at least one of the cases.
+static void isolated(void) {
+    uint64_t start = count;
+    const unsigned ties[] = {0, 1, 3, 4, 5};
+    for (unsigned n = 1; n <= 65; ++n) {
+        for (unsigned i = 0; i < n; ++i) {
+            a[i] = 0x3f80;
+            b[i] = 0x3f80;
+            c[i] = i & 1 ? 0x8000 : 0x3f80;
+        }
+        test(n, 0);
+        for (unsigned i = 0; i < n; ++i) {
+            uint16_t old = c[i];
+            for (unsigned t = 0; t < sizeof ties / sizeof *ties; ++t) {
+                known(i, ties[t]);
+                float r = __builtin_fmaf(wide(a[i]), wide(b[i]), wide(c[i]));
+                if ((__builtin_bit_cast(uint32_t, r) & 0xffff) != 0x8000) abort();
+                test(n, 0);
+            }
+            a[i] = b[i] = 0x3f80;
+            c[i] = old;
+        }
+    }
+    printf("bfone: %" PRIu64 " additional triples per row, zero or one midpoint\n", count-start);
+}
+
 int main(int argc, char **argv) {
     if ((_mm_getcsr() & 0xffc0) != 0x1f80) return 2;
     if (argc == 2 && !strcmp(argv[1], "--emit")) observations();
-    else if (argc == 1) { samples(); guards(); }
+    else if (argc == 1) { samples(); isolated(); guards(); }
     else return 2;
     return 0;
 }

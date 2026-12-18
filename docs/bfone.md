@@ -243,22 +243,52 @@ kernel. The parser, mapping to LLVM, poison and undef semantics, loop
 control, pointer arithmetic, aliasing, scheduling and backend remain
 outside these lane proofs.
 
+### Rounding twice as many lanes per vector
+
+The [packed controls](../experiments/odd/packed.c) load adjacent BF16 pairs
+as 32-bit words. Shift the even elements up by 16 bits and clear the low
+bits to isolate the odd elements. Compute two independent vector FMAs.
+Reassemble two vectors in input order: the high halfwords `H` of all
+the results, and their low halfwords `L`. Now each comparison handles
+16 lanes on AVX2 or 32 on AVX-512BW.
+
+* The signed difference `(H & 32767) - (c & 32767)` fits in 16 bits.
+  Test it against 2047 and require nonzero addend magnitude.
+* Choose `~(H ^ c)` when that test succeeds, `H << 15` otherwise.
+  Replicating its sign bit gives the signed threshold `-1` or `0`.
+  Increment `H` when `L` with its sign bit flipped exceeds that threshold
+  in signed order. Only `L = 0x8000` can distinguish the thresholds.
+* `pack` always uses this rule. `test` first checks the entire block for
+  such a low half. With none, it just adds the top bit of `L` to `H`.
+  `dual` on Zen uses the same arrangement, with a pair of directed FMAs
+  per lane and the [odd endpoint](odd.md) followed by ordinary rounding.
+
+[`Packed.block_correct`](../AsIf/Optimizations/BFOne/Packed.lean)
+establishes the result of `pack` and `test` on defined words for any
+number of pairs. It covers little-endian lane splitting, reassembly,
+the block-wide decision and the same NaN choices as `ir_correct`. The
+theorem for a lane does not constrain the contents of other lanes.
+AVX-512 masks tails; AVX2 repeats the last 16 elements when a full
+block fits and uses scalar arithmetic on shorter rows. The memory
+traversal, compiled instructions and `dual` control are tested separately.
+
 ### Native controls
 
 * Two separate memory-ABI caller builds each passed 477,184 triples
   across 38 [functions](../tests/llvm/odd_shapes.c).
 * The [row test](../tests/llvm/bfone.c) compared 8,804,560 triples per
-  row against the integer oracle. The five transformed rows and the
+  row against the integer oracle, then 470,470 additional triples with
+  zero or one possible midpoint per row. The five transformed rows and the
   exact controls passed. V3 stock differed on 104,904 and Zen stock
   on 738,358 triples. The former matched gradual double rounding, the
   latter additionally flushed exponent-zero binary32 results. Each
   row also ran lengths 0–257 with 16 combinations of guard placement,
   read-only inputs, output canaries and MXCSR checks. The UBSan build
-  instruments the test driver and TwoSum controls; separately compiled
-  LLVM objects execute unchanged.
+  instruments the test driver, packed and TwoSum controls; separately
+  compiled LLVM objects and the original odd controls execute unchanged.
 * `bfone-isa` sends 16,384 observations from that driver to
   [Lean](../tests/isa/BFOne.lean). The separately computed binary32 FMA,
-  five compiled row outputs and integer oracle all matched, with 535 NaNs
+  ten compiled row outputs and integer oracle all matched, with 535 NaNs
   and 1,155 corrections to gradual double rounding. This compares results;
   it does not decode the instructions or inspect internal registers.
 * The independent [TwoSum controls](../experiments/odd/twosum.c) use
@@ -279,5 +309,7 @@ Selected SHA-256 values on `z`, LLVM 23.1.5:
 262d5f2425ab28c3ab8909037d9309b8bba0a46e560932229394e83c35792feb  build/bfone-zen-opt.ll
 33ed0712106ddf53eeed6e24cdcdbdcb2836757876576ce1a706c878a0061104  build/CheckBFOne.lean
 8c382a3296079c0b2f9269a8127ad07a0a0ccc056a55e47cadbf06fc1d40143a  build/CheckBFOneRow.lean
-2c9f3afebe7cdc1068413d79a518cfcb96dab0559b66a971ae5b34192570bcec  ./build/test-bfone --emit
+62a9ac8225df84a2119964a41eeb49763d737a3d13d335542cc78b9275b727ef  build/bfone-v3-packed.o
+dd725ed68b1340f6a14b026ebd8cca0da0d8e76a37ecb60a89098164514b584b  build/bfone-zen-packed.o
+2439b2e4a3ac73fc256b087e0819ff47dc314e3caec51ee7e1e27dce2d0f26aa  ./build/test-bfone --emit
 ```

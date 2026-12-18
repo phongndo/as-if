@@ -1,4 +1,4 @@
-import AsIf.Optimizations.BFOne.LLVM
+import AsIf.Optimizations.BFOne.Packed
 
 /-! Hardware differential test. The separately exposed wide FMA and the
 compiled rows may each choose their own permitted quiet NaN. -/
@@ -23,10 +23,9 @@ def main : IO Unit := do
   let mut corrected := 0
   for i in [:16384] do
     let line := (← input.getLine).trimAscii.toString
-    let some [a,b,c,r,oracle,v,w,x,y,z] := (line.splitOn " ").mapM String.toNat?
+    let some (a::b::c::r::oracle::rows) := (line.splitOn " ").mapM String.toNat?
       | throw <| IO.userError s!"expected observation {i}"
-    let rows := [v,w,x,y,z]
-    unless (a :: b :: c :: oracle :: rows).all (· < 65536) && r < 2^32 do
+    unless rows.length == 10 && (a :: b :: c :: oracle :: rows).all (· < 65536) && r < 2^32 do
       throw <| IO.userError s!"malformed observation {i}"
     let aw := BitVec.ofNat 16 a
     let bw := BitVec.ofNat 16 b
@@ -36,11 +35,13 @@ def main : IO Unit := do
       (read .bfloat16 b) (read .bfloat16 c)
     unless decide (permitted aw bw cw n) && n.toNat % 0x80000000 ≥ 0x7fc00000 &&
         (rn n aw bw cw).toNat == r && oracle == expected &&
-        ((ir n aw bw cw).toNat :: rows).all (agrees a b c expected) do
+        ((ir n aw bw cw).toNat :: (Packed.lane true n aw bw cw).toNat ::
+         (Packed.lane (r%65536 == 32768) n aw bw cw).toNat ::
+         rows).all (agrees a b c expected) do
       throw <| IO.userError s!"observation {i}: {line}, exact {expected}, wide {rn n aw bw cw}"
     if expected % 32768 > 0x7f80 then nanCount := nanCount + 1
     else if BF16.spec (BitVec.ofNat 32 r) != expected then corrected := corrected + 1
   unless (← input.getLine).isEmpty && 0 < nanCount && 0 < corrected do
     throw <| IO.userError "coverage or stream length"
-  IO.println s!"bfone: 16384 binary32 FMAs, integer oracle and five compiled rows matched, \
+  IO.println s!"bfone: 16384 binary32 FMAs, integer oracle and ten compiled rows matched, \
     {nanCount} NaNs, {corrected} corrections"

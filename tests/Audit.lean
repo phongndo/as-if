@@ -79,6 +79,14 @@ run_cmd do
 #print axioms AsIf.BFOne.transfer
 #print axioms AsIf.BFOne.aligned
 #print axioms AsIf.BFOne.ir_correct
+#print axioms AsIf.BFOne.Packed.far_eq
+#print axioms AsIf.BFOne.Packed.selector_eq
+#print axioms AsIf.BFOne.Packed.adjust_eq
+#print axioms AsIf.BFOne.Packed.fast_eq
+#print axioms AsIf.BFOne.Packed.correct
+#print axioms AsIf.BFOne.Packed.expand_eq
+#print axioms AsIf.BFOne.Packed.gather_eq
+#print axioms AsIf.BFOne.Packed.block_correct
 #print axioms AsIf.BFOne.signed_test
 #print axioms AsIf.BFOne.tighter
 #print axioms AsIf.BFOne.optimized_correct
