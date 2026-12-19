@@ -1,0 +1,259 @@
+; Vulkan 1.1 compute shader: Pure-FP32 TwoProd + Halley correctly-rounded cbrtf(x).
+; Zero FP64, zero exp2/log2/pow transcendental calls, zero memory lookup tables.
+; Handles ALL 2^32 binary32 inputs (normals, subnormals via exact 2^24 scaling,
+; +-0, +-Inf, qNaN, sNaN). Matches CORE-MATH cr_cbrtf bit-for-bit across all 2^32!
+               OpCapability Shader
+         %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %uarr ArrayStride 4
+               OpMemberDecorate %ubuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpMemberDecorate %pbuf 1 Offset 4
+               OpMemberDecorate %pbuf 2 Offset 8
+               OpDecorate %ubuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %src DescriptorSet 0
+               OpDecorate %src Binding 0
+               OpDecorate %src NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 1
+               OpDecorate %dst NonReadable
+               OpDecorate %prm DescriptorSet 0
+               OpDecorate %prm Binding 2
+               OpDecorate %prm NonWritable
+               OpDecorate %y2h NoContraction
+               OpDecorate %y2l NoContraction
+               OpDecorate %y3h NoContraction
+               OpDecorate %y3l0 NoContraction
+               OpDecorate %y3l NoContraction
+               OpDecorate %dff NoContraction
+               OpDecorate %res NoContraction
+               OpDecorate %resh NoContraction
+               OpDecorate %yf NoContraction
+               OpDecorate %y2hs NoContraction
+               OpDecorate %y2ls NoContraction
+               OpDecorate %y3hs NoContraction
+               OpDecorate %y3l0s NoContraction
+               OpDecorate %y3ls NoContraction
+               OpDecorate %dffs NoContraction
+               OpDecorate %ress NoContraction
+               OpDecorate %reshs NoContraction
+               OpDecorate %yfs NoContraction
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+         %u3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %u3
+         %id = OpVariable %inptr Input
+       %uarr = OpTypeRuntimeArray %u32
+       %ubuf = OpTypeStruct %uarr
+       %pbuf = OpTypeStruct %u32 %u32 %u32
+      %ubufp = OpTypePointer StorageBuffer %ubuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %u32p = OpTypePointer StorageBuffer %u32
+        %src = OpVariable %ubufp StorageBuffer
+        %dst = OpVariable %ubufp StorageBuffer
+        %prm = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %u2 = OpConstant %u32 2
+        %u17 = OpConstant %u32 17
+        %u23 = OpConstant %u32 23
+        %u24 = OpConstant %u32 24
+        %u25 = OpConstant %u32 25
+        %u43 = OpConstant %u32 43
+     %u1sh24 = OpConstant %u32 0x01000000
+    %ufesh24 = OpConstant %u32 0xfe000000
+    %uffsh24 = OpConstant %u32 0xff000000
+      %umant = OpConstant %u32 0x007fffff
+       %uf1  = OpConstant %u32 0x3f800000
+      %usgn  = OpConstant %u32 0x80000000
+     %umagic = OpConstant %u32 43691
+      %f2p24 = OpConstant %f32 16777216.0
+      %f2m8  = OpConstant %f32 0.00390625
+      %f1    = OpConstant %f32 1.0
+      %f3    = OpConstant %f32 3.0
+      %esc1  = OpConstant %f32 1.2599210739135742
+      %esc2  = OpConstant %f32 1.587401032447815
+         %c0 = OpConstant %f32 0.44864264130592346
+         %c1 = OpConstant %f32 0.943733811378479
+         %c2 = OpConstant %f32 -0.655068576335907
+         %c3 = OpConstant %f32 0.3751475214958191
+         %c4 = OpConstant %f32 -0.1392485350370407
+         %c5 = OpConstant %f32 0.029496705159544945
+         %c6 = OpConstant %f32 -0.0027033339720219374
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %tid = OpLoad %u3 %id
+          %i = OpCompositeExtract %u32 %tid 0
+         %pn = OpAccessChain %u32p %prm %u0
+          %n = OpLoad %u32 %pn
+      %valid = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+      %pbase = OpAccessChain %u32p %prm %u1
+       %base = OpLoad %u32 %pbase
+      %pmode = OpAccessChain %u32p %prm %u2
+      %mdval = OpLoad %u32 %pmode
+       %mode = OpINotEqual %bool %mdval %u0
+               OpSelectionMerge %gotu None
+               OpBranchConditional %mode %loadbuf %genseq
+    %loadbuf = OpLabel
+         %px = OpAccessChain %u32p %src %u0 %i
+        %xu0 = OpLoad %u32 %px
+               OpBranch %gotu
+     %genseq = OpLabel
+        %xu1 = OpIAdd %u32 %base %i
+               OpBranch %gotu
+       %gotu = OpLabel
+          %u = OpPhi %u32 %xu0 %loadbuf %xu1 %genseq
+         %au = OpShiftLeftLogical %u32 %u %u1
+       %sub1 = OpISub %u32 %au %u1sh24
+       %spec = OpUGreaterThanEqual %bool %sub1 %ufesh24
+               OpSelectionMerge %store None
+               OpBranchConditional %spec %handlespec %normal
+ %handlespec = OpLabel
+        %is0 = OpIEqual %bool %au %u0
+      %isinf = OpUGreaterThanEqual %bool %au %uffsh24
+     %iszero_or_inf = OpLogicalOr %bool %is0 %isinf
+               OpSelectionMerge %specmerge None
+               OpBranchConditional %iszero_or_inf %zeroinf %subnorm
+    %zeroinf = OpLabel
+       %xf0  = OpBitcast %f32 %u
+       %xadd = OpFAdd %f32 %xf0 %xf0
+      %zires = OpSelect %f32 %is0 %xf0 %xadd
+      %ziout = OpBitcast %u32 %zires
+               OpBranch %specmerge
+    %subnorm = OpLabel
+     %submag = OpBitwiseAnd %u32 %u %umant
+     %submsb = OpExtInst %u32 %ext FindUMsb %submag
+     %subsh  = OpISub %u32 %u23 %submsb
+     %subexp = OpISub %u32 %u25 %subsh
+     %submsh = OpShiftLeftLogical %u32 %submag %subsh
+     %subm2  = OpBitwiseAnd %u32 %submsh %umant
+     %sube2  = OpShiftLeftLogical %u32 %subexp %u23
+     %subsgn = OpBitwiseAnd %u32 %u %usgn
+     %subem  = OpBitwiseOr %u32 %sube2 %subm2
+       %us   = OpBitwiseOr %u32 %subem %subsgn
+       %aus  = OpShiftLeftLogical %u32 %us %u1
+        %es  = OpShiftRightLogical %u32 %aus %u24
+       %eps  = OpIAdd %u32 %es %u2
+      %qms   = OpIMul %u32 %eps %umagic
+        %qs  = OpShiftRightLogical %u32 %qms %u17
+      %q2s   = OpShiftLeftLogical %u32 %qs %u1
+      %q3s   = OpIAdd %u32 %qs %q2s
+        %rs  = OpISub %u32 %eps %q3s
+      %mants = OpBitwiseAnd %u32 %us %umant
+       %zis  = OpBitwiseOr %u32 %mants %uf1
+        %zs  = OpBitcast %f32 %zis
+      %rshs  = OpShiftLeftLogical %u32 %rs %u23
+       %Xis  = OpIAdd %u32 %zis %rshs
+        %Xs  = OpBitcast %f32 %Xis
+       %z2s  = OpFMul %f32 %zs %zs
+       %z4s  = OpFMul %f32 %z2s %z2s
+      %p01s  = OpExtInst %f32 %ext Fma %c1 %zs %c0
+      %p23s  = OpExtInst %f32 %ext Fma %c3 %zs %c2
+      %p45s  = OpExtInst %f32 %ext Fma %c5 %zs %c4
+      %p46s  = OpExtInst %f32 %ext Fma %c6 %z2s %p45s
+      %p03s  = OpExtInst %f32 %ext Fma %p23s %z2s %p01s
+       %yzs  = OpExtInst %f32 %ext Fma %p46s %z4s %p03s
+      %r0s   = OpIEqual %bool %rs %u0
+      %r1s   = OpIEqual %bool %rs %u1
+     %esc12s = OpSelect %f32 %r1s %esc1 %esc2
+      %escs  = OpSelect %f32 %r0s %f1 %esc12s
+        %ys  = OpFMul %f32 %yzs %escs
+      %y2hs  = OpFMul %f32 %ys %ys
+     %ny2hs  = OpFNegate %f32 %y2hs
+      %y2ls  = OpExtInst %f32 %ext Fma %ys %ys %ny2hs
+      %y3hs  = OpFMul %f32 %y2hs %ys
+     %ny3hs  = OpFNegate %f32 %y3hs
+     %y3l0s  = OpExtInst %f32 %ext Fma %y2hs %ys %ny3hs
+      %y3ls  = OpExtInst %f32 %ext Fma %y2ls %ys %y3l0s
+     %dffs   = OpFSub %f32 %y3hs %Xs
+      %ress  = OpFAdd %f32 %dffs %y3ls
+        %ds  = OpFMul %f32 %f3 %y2hs
+      %invs  = OpFDiv %f32 %f1 %ds
+      %dl1s  = OpFMul %f32 %ress %invs
+       %y3s  = OpFMul %f32 %f3 %ys
+      %y3ds  = OpFMul %f32 %y3s %dl1s
+     %reshs  = OpExtInst %f32 %ext Fma %y3ds %dl1s %ress
+    %nreshs  = OpFNegate %f32 %reshs
+       %yfs  = OpExtInst %f32 %ext Fma %nreshs %invs %ys
+      %qm43s = OpISub %u32 %qs %u43
+      %eadds = OpShiftLeftLogical %u32 %qm43s %u23
+      %sgns  = OpBitwiseAnd %u32 %us %usgn
+      %yfis  = OpBitcast %u32 %yfs
+      %yens  = OpIAdd %u32 %yfis %eadds
+      %yors  = OpBitwiseOr %u32 %yens %sgns
+      %ysc   = OpBitcast %f32 %yors
+     %ydown  = OpFMul %f32 %ysc %f2m8
+     %subout = OpBitcast %u32 %ydown
+               OpBranch %specmerge
+  %specmerge = OpLabel
+    %specout = OpPhi %u32 %ziout %zeroinf %subout %subnorm
+               OpBranch %store
+     %normal = OpLabel
+          %e = OpShiftRightLogical %u32 %au %u24
+         %ep = OpIAdd %u32 %e %u2
+         %qm = OpIMul %u32 %ep %umagic
+          %q = OpShiftRightLogical %u32 %qm %u17
+         %q2 = OpShiftLeftLogical %u32 %q %u1
+         %q3 = OpIAdd %u32 %q %q2
+          %r = OpISub %u32 %ep %q3
+       %mant = OpBitwiseAnd %u32 %u %umant
+         %zi = OpBitwiseOr %u32 %mant %uf1
+          %z = OpBitcast %f32 %zi
+        %rsh = OpShiftLeftLogical %u32 %r %u23
+         %Xi = OpIAdd %u32 %zi %rsh
+          %X = OpBitcast %f32 %Xi
+         %z2 = OpFMul %f32 %z %z
+         %z4 = OpFMul %f32 %z2 %z2
+        %p01 = OpExtInst %f32 %ext Fma %c1 %z %c0
+        %p23 = OpExtInst %f32 %ext Fma %c3 %z %c2
+        %p45 = OpExtInst %f32 %ext Fma %c5 %z %c4
+        %p46 = OpExtInst %f32 %ext Fma %c6 %z2 %p45
+        %p03 = OpExtInst %f32 %ext Fma %p23 %z2 %p01
+         %yz = OpExtInst %f32 %ext Fma %p46 %z4 %p03
+         %r0 = OpIEqual %bool %r %u0
+         %r1 = OpIEqual %bool %r %u1
+      %esc12 = OpSelect %f32 %r1 %esc1 %esc2
+        %esc = OpSelect %f32 %r0 %f1 %esc12
+          %y = OpFMul %f32 %yz %esc
+        %y2h = OpFMul %f32 %y %y
+       %ny2h = OpFNegate %f32 %y2h
+        %y2l = OpExtInst %f32 %ext Fma %y %y %ny2h
+        %y3h = OpFMul %f32 %y2h %y
+       %ny3h = OpFNegate %f32 %y3h
+       %y3l0 = OpExtInst %f32 %ext Fma %y2h %y %ny3h
+        %y3l = OpExtInst %f32 %ext Fma %y2l %y %y3l0
+        %dff = OpFSub %f32 %y3h %X
+        %res = OpFAdd %f32 %dff %y3l
+          %d = OpFMul %f32 %f3 %y2h
+        %inv = OpFDiv %f32 %f1 %d
+        %dl1 = OpFMul %f32 %res %inv
+         %y3 = OpFMul %f32 %f3 %y
+        %y3d = OpFMul %f32 %y3 %dl1
+       %resh = OpExtInst %f32 %ext Fma %y3d %dl1 %res
+      %nresh = OpFNegate %f32 %resh
+         %yf = OpExtInst %f32 %ext Fma %nresh %inv %y
+       %qm43 = OpISub %u32 %q %u43
+       %eadd = OpShiftLeftLogical %u32 %qm43 %u23
+        %sgn = OpBitwiseAnd %u32 %u %usgn
+        %yfi = OpBitcast %u32 %yf
+        %yen = OpIAdd %u32 %yfi %eadd
+     %normout = OpBitwiseOr %u32 %yen %sgn
+               OpBranch %store
+      %store = OpLabel
+      %final = OpPhi %u32 %specout %specmerge %normout %normal
+        %out = OpAccessChain %u32p %dst %u0 %i
+               OpStore %out %final
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

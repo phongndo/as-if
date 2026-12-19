@@ -1,0 +1,90 @@
+; Vulkan 1.1 compute shader: 64-element expf(x) > 0.5f & logf(x) > -1.0f loop
+; using As-If exact preimage single-fcmp elimination (AsIf.MonotoneCompare).
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpDecorate %uarr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %ubuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpDecorate %fbuf Block
+               OpDecorate %ubuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %src DescriptorSet 0
+               OpDecorate %src Binding 0
+               OpDecorate %src NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 1
+               OpDecorate %dst NonReadable
+               OpDecorate %prm DescriptorSet 0
+               OpDecorate %prm Binding 2
+               OpDecorate %prm NonWritable
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+         %u3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %u3
+         %id = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %uarr = OpTypeRuntimeArray %u32
+       %fbuf = OpTypeStruct %farr
+       %ubuf = OpTypeStruct %uarr
+       %pbuf = OpTypeStruct %u32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %ubufp = OpTypePointer StorageBuffer %ubuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+        %src = OpVariable %fbufp StorageBuffer
+        %dst = OpVariable %ubufp StorageBuffer
+        %prm = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+        %c64 = OpConstant %u32 64
+    %expcut  = OpConstant %f32 -0.6931471228599548
+    %logcut  = OpConstant %f32 0.3678794503211975
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %tid = OpLoad %u3 %id
+          %i = OpCompositeExtract %u32 %tid 0
+         %pn = OpAccessChain %u32p %prm %u0
+          %n = OpLoad %u32 %pn
+      %valid = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+         %px = OpAccessChain %f32p %src %u0 %i
+         %x0 = OpLoad %f32 %px
+               OpBranch %loop
+       %loop = OpLabel
+          %j = OpPhi %u32 %u0 %work %jnext %cont
+        %acc = OpPhi %u32 %u0 %work %accnext %cont
+       %more = OpULessThan %bool %j %c64
+               OpLoopMerge %after %cont None
+               OpBranchConditional %more %body %after
+       %body = OpLabel
+         %py = OpAccessChain %f32p %src %u0 %j
+          %y = OpLoad %f32 %py
+          %v = OpFSub %f32 %x0 %y
+         %c1 = OpFOrdGreaterThan %bool %v %expcut
+         %c2 = OpFOrdGreaterThan %bool %v %logcut
+        %i1  = OpSelect %u32 %c1 %u1 %u0
+        %i2  = OpSelect %u32 %c2 %u1 %u0
+        %inc = OpIAdd %u32 %i1 %i2
+    %accnext = OpIAdd %u32 %acc %inc
+               OpBranch %cont
+       %cont = OpLabel
+      %jnext = OpIAdd %u32 %j %u1
+               OpBranch %loop
+      %after = OpLabel
+        %out = OpAccessChain %u32p %dst %u0 %i
+               OpStore %out %acc
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

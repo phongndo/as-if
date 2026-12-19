@@ -273,7 +273,7 @@ build/hypot_%.spv: kernels/vulkan/hypot_%.spvasm kernels/targets.mk | build
 build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
-.PHONY: gpu-hypot-soft gpu-hypot gpu-hypot-bench
+.PHONY: gpu-hypot-soft gpu-hypot gpu-hypot-bench gpu-hypot-isa
 check: gpu-hypot-soft
 gpu-hypot-soft: $(HYPOT_SPVS) build/test-vulkan-hypot
 	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-hypot --software build
@@ -283,6 +283,45 @@ gpu-hypot: $(HYPOT_SPVS) build/test-vulkan-hypot
 
 gpu-hypot-bench: $(HYPOT_SPVS) build/test-vulkan-hypot
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-hypot --bench --pair build
+
+gpu-hypot-isa: proof build/hypot_lt_core.spv build/test-vulkan-hypot
+	python3 -B tools/check_radv_hypot.py
+
+CBRT_SPVS := build/cbrtf_cr.spv build/cbrtf_base.spv
+build/cbrtf_%.spv: kernels/vulkan/cbrtf_%.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+CBRT_VK_FLAGS := $(if $(filter x86_64,$(ARCH)),-mavx512f -mavx512vl -mavx512bw -mavx512dq)
+build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c kernels/x86_64/cbrt.h kernels/targets.mk | build
+	clang $(FLAGS) $(CBRT_VK_FLAGS) $< -lvulkan -lm -o $@
+
+.PHONY: gpu-cbrt-soft gpu-cbrt-all gpu-cbrt-bench
+check: gpu-cbrt-soft
+gpu-cbrt-soft: $(CBRT_SPVS) build/test-vulkan-cbrt
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-cbrt --software build
+
+gpu-cbrt-all: $(CBRT_SPVS) build/test-vulkan-cbrt
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-cbrt --all build
+
+gpu-cbrt-bench: $(CBRT_SPVS) build/test-vulkan-cbrt
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-cbrt --bench build
+
+EXPLOG_SPVS := build/explog_gpu_asif.spv build/explog_gpu_base.spv
+build/explog_gpu_%.spv: kernels/vulkan/explog_gpu_%.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/test-vulkan-explog: tests/kernels/vulkan_explog.c kernels/targets.mk | build
+	clang $(FLAGS) $< -lvulkan -lm -o $@
+
+.PHONY: gpu-explog-soft gpu-explog-bench
+check: gpu-explog-soft
+gpu-explog-soft: $(EXPLOG_SPVS) build/test-vulkan-explog
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-explog --software build
+
+gpu-explog-bench: $(EXPLOG_SPVS) build/test-vulkan-explog
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-explog --bench build
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
