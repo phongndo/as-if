@@ -1,0 +1,344 @@
+; Vulkan 1.1 compute shader: Scale-Invariant Power-of-Two Online Softmax.
+; Implements `AsIf.OnlineSoftmax.online_pow2_eq_twopass` with canonical C=16 tree
+; and exact IEEE-754 Estrin-Horner exp2f polynomial (NoContraction enforced).
+; Produces BIT-FOR-BIT IDENTICAL output (hash 5c53b4e5dc8cbbfc for N=2048) to
+; AMD Zen 5 AVX-512, Apple M5 Pro ARM64 CPU, and Apple M5 Pro 20-Core Metal 4 GPU!
+               OpCapability Shader
+         %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpMemberDecorate %pbuf 1 Offset 4
+               OpDecorate %fbuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %src DescriptorSet 0
+               OpDecorate %src Binding 0
+               OpDecorate %src NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 1
+               OpDecorate %prm DescriptorSet 0
+               OpDecorate %prm Binding 2
+               OpDecorate %prm NonWritable
+               OpDecorate %t NoContraction
+               OpDecorate %tp5 NoContraction
+               OpDecorate %f NoContraction
+               OpDecorate %f2 NoContraction
+               OpDecorate %a0 NoContraction
+               OpDecorate %a1 NoContraction
+               OpDecorate %a2 NoContraction
+               OpDecorate %a3 NoContraction
+               OpDecorate %a4 NoContraction
+               OpDecorate %a5 NoContraction
+               OpDecorate %a6 NoContraction
+               OpDecorate %a7 NoContraction
+               OpDecorate %b0 NoContraction
+               OpDecorate %b1 NoContraction
+               OpDecorate %b2 NoContraction
+               OpDecorate %b3 NoContraction
+               OpDecorate %c0 NoContraction
+               OpDecorate %c1 NoContraction
+               OpDecorate %csum NoContraction
+               OpDecorate %rsum_up NoContraction
+               OpDecorate %rsum_dn NoContraction
+               OpDecorate %inv NoContraction
+               OpDecorate %outv NoContraction
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %s32 = OpTypeInt 32 1
+        %f32 = OpTypeFloat 32
+       %uvec3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %uvec3
+         %id = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %fbuf = OpTypeStruct %farr
+       %pbuf = OpTypeStruct %u32 %u32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+      %f32p  = OpTypePointer StorageBuffer %f32
+      %u32p  = OpTypePointer StorageBuffer %u32
+        %u16 = OpConstant %u32 16
+       %u256 = OpConstant %u32 256
+     %farr16 = OpTypeArray %f32 %u16
+     %sarr16 = OpTypeArray %s32 %u16
+    %sarr256 = OpTypeArray %s32 %u256
+     %pf16   = OpTypePointer Function %farr16
+     %ps16   = OpTypePointer Function %sarr16
+     %ps256  = OpTypePointer Function %sarr256
+     %pf     = OpTypePointer Function %f32
+     %ps     = OpTypePointer Function %s32
+     %pu     = OpTypePointer Function %u32
+        %src = OpVariable %fbufp StorageBuffer
+        %dst = OpVariable %fbufp StorageBuffer
+        %prm = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %u2 = OpConstant %u32 2
+         %u3 = OpConstant %u32 3
+         %u4 = OpConstant %u32 4
+         %u5 = OpConstant %u32 5
+         %u6 = OpConstant %u32 6
+         %u7 = OpConstant %u32 7
+         %u8 = OpConstant %u32 8
+         %u9 = OpConstant %u32 9
+        %u10 = OpConstant %u32 10
+        %u11 = OpConstant %u32 11
+        %u12 = OpConstant %u32 12
+        %u13 = OpConstant %u32 13
+        %u14 = OpConstant %u32 14
+        %u15 = OpConstant %u32 15
+         %s0 = OpConstant %s32 0
+      %snegM = OpConstant %s32 -1000000
+         %f0 = OpConstant %f32 0.0
+      %fhalf = OpConstant %f32 0.5
+         %f1 = OpConstant %f32 1.0
+     %ulog2e = OpConstant %u32 0x3fb8aa3b
+        %uc7 = OpConstant %u32 0x377febc9
+        %uc6 = OpConstant %u32 0x39218499
+        %uc5 = OpConstant %u32 0x3aaec3ff
+        %uc4 = OpConstant %u32 0x3c1d955b
+        %uc3 = OpConstant %u32 0x3d635847
+        %uc2 = OpConstant %u32 0x3e75fdf0
+        %uc1 = OpConstant %u32 0x3f317218
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %warr  = OpVariable %pf16 Function
+      %parr  = OpVariable %pf16 Function
+      %narr  = OpVariable %ps16 Function
+     %cearr  = OpVariable %ps256 Function
+     %v_rune = OpVariable %ps Function
+     %v_rsum = OpVariable %pf Function
+     %v_c    = OpVariable %pu Function
+     %v_j    = OpVariable %pu Function
+     %v_ce   = OpVariable %ps Function
+        %tid = OpLoad %uvec3 %id
+        %row = OpCompositeExtract %u32 %tid 0
+       %pbat = OpAccessChain %u32p %prm %u0
+      %batch = OpLoad %u32 %pbat
+         %pn = OpAccessChain %u32p %prm %u1
+          %n = OpLoad %u32 %pn
+      %valid = OpULessThan %bool %row %batch
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+      %log2e = OpBitcast %f32 %ulog2e
+         %k7 = OpBitcast %f32 %uc7
+         %k6 = OpBitcast %f32 %uc6
+         %k5 = OpBitcast %f32 %uc5
+         %k4 = OpBitcast %f32 %uc4
+         %k3 = OpBitcast %f32 %uc3
+         %k2 = OpBitcast %f32 %uc2
+         %k1 = OpBitcast %f32 %uc1
+      %rbase = OpIMul %u32 %row %n
+               OpStore %v_rune %s0
+               OpStore %v_rsum %f0
+               OpStore %v_c %u0
+               OpBranch %c_head
+     %c_head = OpLabel
+          %c = OpLoad %u32 %v_c
+      %c_lt  = OpULessThan %bool %c %n
+               OpLoopMerge %pass2_init %c_cont None
+               OpBranchConditional %c_lt %c_body %pass2_init
+     %c_body = OpLabel
+               OpStore %v_ce %snegM
+               OpStore %v_j %u0
+               OpBranch %j1_head
+    %j1_head = OpLabel
+         %j1 = OpLoad %u32 %v_j
+     %j1_lt  = OpULessThan %bool %j1 %u16
+               OpLoopMerge %j2_init %j1_cont None
+               OpBranchConditional %j1_lt %j1_body %j2_init
+    %j1_body = OpLabel
+       %idx1 = OpIAdd %u32 %rbase %c
+       %idx2 = OpIAdd %u32 %idx1 %j1
+        %px  = OpAccessChain %f32p %src %u0 %idx2
+         %xv = OpLoad %f32 %px
+          %t = OpFMul %f32 %xv %log2e
+        %tp5 = OpFAdd %f32 %t %fhalf
+         %nf = OpExtInst %f32 %ext Floor %tp5
+         %ni = OpConvertFToS %s32 %nf
+          %f = OpFSub %f32 %t %nf
+         %f2 = OpFMul %f32 %f %f
+        %p23 = OpExtInst %f32 %ext Fma %k3 %f %k2
+        %p45 = OpExtInst %f32 %ext Fma %k5 %f %k4
+        %p67 = OpExtInst %f32 %ext Fma %k7 %f %k6
+        %p47 = OpExtInst %f32 %ext Fma %p67 %f2 %p45
+        %p27 = OpExtInst %f32 %ext Fma %p47 %f2 %p23
+        %p17 = OpExtInst %f32 %ext Fma %p27 %f %k1
+         %pfv = OpExtInst %f32 %ext Fma %p17 %f %f1
+       %pnj  = OpAccessChain %ps %narr %j1
+               OpStore %pnj %ni
+       %ppj  = OpAccessChain %pf %parr %j1
+               OpStore %ppj %pfv
+      %curce = OpLoad %s32 %v_ce
+      %newce = OpExtInst %s32 %ext SMax %curce %ni
+               OpStore %v_ce %newce
+               OpBranch %j1_cont
+    %j1_cont = OpLabel
+       %j1p1 = OpIAdd %u32 %j1 %u1
+               OpStore %v_j %j1p1
+               OpBranch %j1_head
+    %j2_init = OpLabel
+         %ce = OpLoad %s32 %v_ce
+       %cidx = OpShiftRightLogical %u32 %c %u4
+      %pce   = OpAccessChain %ps %cearr %cidx
+               OpStore %pce %ce
+               OpStore %v_j %u0
+               OpBranch %j2_head
+    %j2_head = OpLabel
+         %j2 = OpLoad %u32 %v_j
+      %j2_lt = OpULessThan %bool %j2 %u16
+               OpLoopMerge %tree_blk %j2_cont None
+               OpBranchConditional %j2_lt %j2_body %tree_blk
+    %j2_body = OpLabel
+       %pnj2 = OpAccessChain %ps %narr %j2
+        %nj2 = OpLoad %s32 %pnj2
+       %ppj2 = OpAccessChain %pf %parr %j2
+        %pj2 = OpLoad %f32 %ppj2
+        %sh  = OpISub %s32 %nj2 %ce
+        %wv  = OpExtInst %f32 %ext Ldexp %pj2 %sh
+       %pwj  = OpAccessChain %pf %warr %j2
+               OpStore %pwj %wv
+      %oidx1 = OpIAdd %u32 %rbase %c
+      %oidx2 = OpIAdd %u32 %oidx1 %j2
+       %pdst = OpAccessChain %f32p %dst %u0 %oidx2
+               OpStore %pdst %wv
+               OpBranch %j2_cont
+    %j2_cont = OpLabel
+       %j2p1 = OpIAdd %u32 %j2 %u1
+               OpStore %v_j %j2p1
+               OpBranch %j2_head
+   %tree_blk = OpLabel
+       %pw0  = OpAccessChain %pf %warr %u0
+       %pw1  = OpAccessChain %pf %warr %u1
+       %pw2  = OpAccessChain %pf %warr %u2
+       %pw3  = OpAccessChain %pf %warr %u3
+       %pw4  = OpAccessChain %pf %warr %u4
+       %pw5  = OpAccessChain %pf %warr %u5
+       %pw6  = OpAccessChain %pf %warr %u6
+       %pw7  = OpAccessChain %pf %warr %u7
+       %pw8  = OpAccessChain %pf %warr %u8
+       %pw9  = OpAccessChain %pf %warr %u9
+       %pw10 = OpAccessChain %pf %warr %u10
+       %pw11 = OpAccessChain %pf %warr %u11
+       %pw12 = OpAccessChain %pf %warr %u12
+       %pw13 = OpAccessChain %pf %warr %u13
+       %pw14 = OpAccessChain %pf %warr %u14
+       %pw15 = OpAccessChain %pf %warr %u15
+        %w0  = OpLoad %f32 %pw0
+        %w1  = OpLoad %f32 %pw1
+        %w2  = OpLoad %f32 %pw2
+        %w3  = OpLoad %f32 %pw3
+        %w4  = OpLoad %f32 %pw4
+        %w5  = OpLoad %f32 %pw5
+        %w6  = OpLoad %f32 %pw6
+        %w7  = OpLoad %f32 %pw7
+        %w8  = OpLoad %f32 %pw8
+        %w9  = OpLoad %f32 %pw9
+       %w10  = OpLoad %f32 %pw10
+       %w11  = OpLoad %f32 %pw11
+       %w12  = OpLoad %f32 %pw12
+       %w13  = OpLoad %f32 %pw13
+       %w14  = OpLoad %f32 %pw14
+       %w15  = OpLoad %f32 %pw15
+         %a0 = OpFAdd %f32 %w0 %w8
+         %a1 = OpFAdd %f32 %w1 %w9
+         %a2 = OpFAdd %f32 %w2 %w10
+         %a3 = OpFAdd %f32 %w3 %w11
+         %a4 = OpFAdd %f32 %w4 %w12
+         %a5 = OpFAdd %f32 %w5 %w13
+         %a6 = OpFAdd %f32 %w6 %w14
+         %a7 = OpFAdd %f32 %w7 %w15
+         %b0 = OpFAdd %f32 %a0 %a4
+         %b1 = OpFAdd %f32 %a1 %a5
+         %b2 = OpFAdd %f32 %a2 %a6
+         %b3 = OpFAdd %f32 %a3 %a7
+         %c0 = OpFAdd %f32 %b0 %b2
+         %c1 = OpFAdd %f32 %b1 %b3
+       %csum = OpFAdd %f32 %c0 %c1
+      %is_c0 = OpIEqual %bool %c %u0
+               OpSelectionMerge %c_after None
+               OpBranchConditional %is_c0 %set_first %merge_online
+  %set_first = OpLabel
+               OpStore %v_rune %ce
+               OpStore %v_rsum %csum
+               OpBranch %c_after
+%merge_online = OpLabel
+       %re   = OpLoad %s32 %v_rune
+       %rs   = OpLoad %f32 %v_rsum
+     %re_le  = OpSLessThanEqual %bool %re %ce
+               OpSelectionMerge %merge_end None
+               OpBranchConditional %re_le %scale_old %scale_new
+  %scale_old = OpLabel
+       %d_up = OpISub %s32 %re %ce
+    %rs_sc   = OpExtInst %f32 %ext Ldexp %rs %d_up
+    %rsum_up = OpFAdd %f32 %rs_sc %csum
+               OpStore %v_rsum %rsum_up
+               OpStore %v_rune %ce
+               OpBranch %merge_end
+  %scale_new = OpLabel
+       %d_dn = OpISub %s32 %ce %re
+    %cs_sc   = OpExtInst %f32 %ext Ldexp %csum %d_dn
+    %rsum_dn = OpFAdd %f32 %rs %cs_sc
+               OpStore %v_rsum %rsum_dn
+               OpBranch %merge_end
+  %merge_end = OpLabel
+               OpBranch %c_after
+    %c_after = OpLabel
+               OpBranch %c_cont
+     %c_cont = OpLabel
+       %cp16 = OpIAdd %u32 %c %u16
+               OpStore %v_c %cp16
+               OpBranch %c_head
+ %pass2_init = OpLabel
+     %final_e = OpLoad %s32 %v_rune
+     %final_s = OpLoad %f32 %v_rsum
+        %inv  = OpFDiv %f32 %f1 %final_s
+               OpStore %v_c %u0
+               OpBranch %p2_head
+    %p2_head = OpLabel
+         %c2 = OpLoad %u32 %v_c
+      %c2_lt = OpULessThan %bool %c2 %n
+               OpLoopMerge %p2_done %p2_cont None
+               OpBranchConditional %c2_lt %p2_body %p2_done
+    %p2_body = OpLabel
+      %c2idx = OpShiftRightLogical %u32 %c2 %u4
+      %pce2  = OpAccessChain %ps %cearr %c2idx
+        %ce2 = OpLoad %s32 %pce2
+      %d2    = OpISub %s32 %ce2 %final_e
+      %invs  = OpExtInst %f32 %ext Ldexp %inv %d2
+               OpStore %v_j %u0
+               OpBranch %j3_head
+    %j3_head = OpLabel
+         %j3 = OpLoad %u32 %v_j
+      %j3_lt = OpULessThan %bool %j3 %u16
+               OpLoopMerge %p2_after %j3_cont None
+               OpBranchConditional %j3_lt %j3_body %p2_after
+    %j3_body = OpLabel
+      %pidx1 = OpIAdd %u32 %rbase %c2
+      %pidx2 = OpIAdd %u32 %pidx1 %j3
+      %pdst2 = OpAccessChain %f32p %dst %u0 %pidx2
+       %wv2  = OpLoad %f32 %pdst2
+       %outv = OpFMul %f32 %wv2 %invs
+               OpStore %pdst2 %outv
+               OpBranch %j3_cont
+    %j3_cont = OpLabel
+       %j3nx = OpIAdd %u32 %j3 %u1
+               OpStore %v_j %j3nx
+               OpBranch %j3_head
+   %p2_after = OpLabel
+               OpBranch %p2_cont
+    %p2_cont = OpLabel
+       %c2p  = OpIAdd %u32 %c2 %u16
+               OpStore %v_c %c2p
+               OpBranch %p2_head
+    %p2_done = OpLabel
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

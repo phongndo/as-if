@@ -505,3 +505,14 @@ run_cmd do
 #print axioms AsIf.X86.HypotLoop64.decode_77
 #print axioms AsIf.X86.HypotLoop64.decode_334
 #print axioms AsIf.X86.HypotLoop64.row64_correct
+#print axioms AsIf.OnlineSoftmax.value_add_mul_n
+#print axioms AsIf.OnlineSoftmax.roundMag_scale_down
+#print axioms AsIf.OnlineSoftmax.scalef_neg_int_eq_scaleDown
+#print axioms AsIf.OnlineSoftmax.fadd_scaleDown_distrib
+#print axioms AsIf.OnlineSoftmax.fmul_scaleDown_distrib
+#print axioms AsIf.OnlineSoftmax.fma_scaleDown_distrib
+#print axioms AsIf.OnlineSoftmax.standard_flash_rescale_not_distributive
+#print axioms AsIf.OnlineSoftmax.online_pow2_eq_twopass
+#print axioms AsIf.OnlineSoftmax.batch_eval_invariant
+#print axioms AsIf.X86.OnlineRescale.decode_rescale16
+#print axioms AsIf.X86.OnlineRescale.rescale_add16_correct

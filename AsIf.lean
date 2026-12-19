@@ -66,3 +66,5 @@ import AsIf.GPU.PTX
 import AsIf.AArch64.HypotBlock
 import AsIf.RISCV.HypotBlock
 import AsIf.TPU.MXU
+import AsIf.Optimizations.OnlineSoftmax
+import AsIf.X86.OnlineRescale

@@ -239,6 +239,66 @@ theorem readD_writeYMM (m : Memory) (a : Nat) (v : ZVal) (j : Fin 8) :
       · exact ih _ hnd.2 (fun _ _ _ => rfl) hmem'
   exact hfold (List.finRange 8) m (List.nodup_finRange 8) (fun _ _ _ => rfl) (List.mem_finRange j)
 
+theorem writeZMM_ne {m : Memory} {a x : Nat} {v : ZVal} (h : x < a ∨ a + 64 ≤ x) :
+    writeZMM m a v x = m x := by
+  have hfold : ∀ (l : List (Fin 16)) (mem : Memory), mem x = m x →
+      (l.foldl (fun acc i => writeD acc (a + 4 * i.val) (v i)) mem) x = m x := by
+    intro l
+    induction l with
+    | nil => intro mem hm; exact hm
+    | cons i is ih =>
+      intro mem hm
+      simp only [List.foldl_cons]
+      apply ih
+      rw [writeD, writeLE_ne (by omega), hm]
+  exact hfold (List.finRange 16) m rfl
+
+theorem readLE_writeZMM_disjoint {m : Memory} {a x n : Nat} {v : ZVal}
+    (h : a + 64 ≤ x ∨ x + n ≤ a) :
+    readLE (writeZMM m a v) x n = readLE m x n := by
+  induction n generalizing x with
+  | zero => rfl
+  | succ n ih =>
+    simp only [readLE]
+    rw [writeZMM_ne (by omega : x < a ∨ a + 64 ≤ x), ih (by omega)]
+
+theorem readD_writeZMM (m : Memory) (a : Nat) (v : ZVal) (j : Fin 16) :
+    readD (writeZMM m a v) (a + 4 * j.val) = v j := by
+  have hfold : ∀ (l : List (Fin 16)) (mem : Memory),
+      l.Nodup → j ∈ l →
+      readD (l.foldl (fun acc i => writeD acc (a + 4 * i.val) (v i)) mem)
+        (a + 4 * j.val) = v j := by
+    intro l
+    induction l with
+    | nil => intro _ _ hmem; cases hmem
+    | cons i is ih =>
+      intro mem hnd hmem
+      simp only [List.foldl_cons]
+      rw [List.nodup_cons] at hnd
+      rcases List.mem_cons.mp hmem with rfl | hmem'
+      · have hkeep : ∀ (ls : List (Fin 16)) (mm : Memory),
+            j ∉ ls →
+            readD (ls.foldl (fun acc k => writeD acc (a + 4 * k.val) (v k)) mm)
+              (a + 4 * j.val) = readD mm (a + 4 * j.val) := by
+          intro ls
+          induction ls with
+          | nil => intro _ _; rfl
+          | cons k ks ihk =>
+            intro mm hnot
+            simp only [List.foldl_cons]
+            rw [ihk _ (fun h => hnot (List.mem_cons_of_mem _ h))]
+            have hne : k.val ≠ j.val := fun h => hnot (by rw [← Fin.ext h]; exact List.mem_cons_self)
+            simp only [readD, writeD]
+            rw [readLE_writeLE_disjoint (by omega)]
+        rw [hkeep is _ hnd.1, readD_writeD_same]
+      · exact ih _ hnd.2 hmem'
+  exact hfold (List.finRange 16) m (List.nodup_finRange 16) (List.mem_finRange j)
+
+theorem writeZMMMasked32_k0 (m : Memory) (a : Nat) (km : KReg → KVal) (v : ZVal) :
+    writeZMMMasked32 m a km ⟨0, by decide⟩ v = writeZMM m a v := by
+  unfold writeZMMMasked32 writeZMM
+  simp [maskActive]
+
 /-- Full architectural state of the unified x86-64 numerical ISA model. -/
 structure Machine extends Core where
   zmm : ZReg → ZVal

@@ -66,8 +66,21 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text
+
+build/online_rescale-x86_64.o: kernels/x86_64/online_rescale.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-llm-softmax: tests/kernels/llm_softmax.c kernels/x86_64/llm_softmax.h tests/kernels/live.h build/online_rescale-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< build/online_rescale-x86_64.o -lm -lmvec -o $@
+
+llm-softmax: build/test-llm-softmax
+	./$<
+
+online-rescale-text: proof build/online_rescale-x86_64.o build/test-llm-softmax
+	python3 tools/check_text.py AsIf.X86.OnlineRescale.bytesRescale16 as_if_online_rescale_add16 build/online_rescale-x86_64.o build/test-llm-softmax
 
 build/hypot_lt-x86_64.o: kernels/x86_64/hypot_lt.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -324,6 +337,21 @@ gpu-explog-soft: $(EXPLOG_SPVS) build/test-vulkan-explog
 
 gpu-explog-bench: $(EXPLOG_SPVS) build/test-vulkan-explog
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-explog --bench build
+
+build/llm_softmax_pow2.spv: kernels/vulkan/llm_softmax_pow2.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c kernels/targets.mk | build
+	clang $(FLAGS) $< -lvulkan -lm -o $@
+
+.PHONY: gpu-llm-soft gpu-llm
+check: gpu-llm-soft
+gpu-llm-soft: build/llm_softmax_pow2.spv build/test-vulkan-llm-softmax
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-softmax --software build/llm_softmax_pow2.spv
+
+gpu-llm: build/llm_softmax_pow2.spv build/test-vulkan-llm-softmax
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-softmax build/llm_softmax_pow2.spv
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
