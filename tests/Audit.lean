@@ -45,6 +45,9 @@ run_cmd do
 #print axioms AsIf.Causal.Argmax.Tree.first_eq
 #print axioms AsIf.Causal.Argmax.same_zero
 #print axioms AsIf.Causal.Argmax.greedy
+#print axioms AsIf.Causal.Argmax.Packed.flags_lane
+#print axioms AsIf.Causal.Argmax.Packed.bound
+#print axioms AsIf.Causal.Argmax.Packed.correct
 #print axioms AsIf.Causal.Retained.restored
 #print axioms AsIf.Causal.Retained.forced
 #print axioms AsIf.Causal.Retained.decision
@@ -104,6 +107,11 @@ run_cmd do
 #print axioms AsIf.Grid.optimal
 #print axioms AsIf.Grid.round_optimal
 #print axioms AsIf.Grid.round_mono
+#print axioms AsIf.Grid.direct_correct
+#print axioms AsIf.X86.Dot.Direct.encode_eq
+#print axioms AsIf.X86.Dot.Direct.fast_eq
+#print axioms AsIf.X86.Dot.Direct.row_eq
+#print axioms AsIf.X86.Dot.Direct.single_eq
 #print axioms AsIf.Format.Binary.bits
 #print axioms AsIf.Format.Binary.parity
 #print axioms AsIf.Format.Binary.virtual

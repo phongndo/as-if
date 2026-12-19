@@ -31,12 +31,14 @@ import AsIf.Optimizations.IoUScan
 import AsIf.Optimizations.NMSOrder
 import AsIf.Optimizations.Greedy
 import AsIf.Optimizations.Argmax
+import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
 import AsIf.X86.BF16Row
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
 import AsIf.X86.DotMerge
+import AsIf.X86.DirectDot
 import AsIf.X86.DotNarrow
 import AsIf.X86.PanelProduct
 import AsIf.X86.FixedProduct
