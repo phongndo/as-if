@@ -546,3 +546,8 @@ run_cmd do
 #print axioms AsIf.X86.QuantDot.vnni_dot64_loop_correct
 #print axioms AsIf.X86.QuantDot.vnniAcc1_lane_eq_intDot4
 #print axioms AsIf.X86.QuantDot.vnni_block32_eq_signed_intDot
+#print axioms AsIf.TransformerBlock.e8m0_quant_scale_exact
+#print axioms AsIf.TransformerBlock.transformerLayer_batch_invariant
+#print axioms AsIf.TransformerBlock.transformerLayer_batch_append
+#print axioms AsIf.TransformerBlock.transformerLayer_attn_congr
+#print axioms AsIf.TransformerBlock.transformerLayer_pow2_online_eq_twopass

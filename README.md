@@ -228,6 +228,59 @@ blocks), and [docs/cbrt.md](docs/cbrt.md) (54 comparisons, 1,620 paired blocks):
   **RISC-V RV64GCV RVV 1.0 VLA** (78-byte ELF proved for arbitrary `vlmax` &
   pinned), **NVIDIA PTX 8.x**, and **Google TPU MXU/VPU**, plus 4-target LLVM 23
   codegen verification (`make multiarch-codegen`). See [docs/multi-arch.md](docs/multi-arch.md).
+- **Four-Silicon Bit-Exact LLM Inference & Activation Gates** (validated live
+  on **AMD Ryzen 9 9950X Zen 5 CPU**, **AMD RDNA 2 Vulkan GPU**, **Apple M5 Pro
+  ARM64 CPU**, and **Apple M5 Pro 20-Core Metal 4 GPU**):
+  - **Apple Silicon AArch64 Live Byte Pin & Metal 4 GPU**: Live-pinned all 80
+    bytes of `AsIf.AArch64.HypotBlock.bytes` on physical Apple M5 Pro silicon;
+    exhaustive all-$2^{32}$ Metal 4 GPU sweep caught `16,711,678` non-NaN FTZ
+    errors + `16,646,143` NaN canonicalizations in native `bfloat(float)`.
+  - **Scale-Invariant Power-of-Two Online Softmax & FlashAttention**
+    ([AsIf/Optimizations/OnlineSoftmax.lean](AsIf/Optimizations/OnlineSoftmax.lean),
+    40-byte raw-ELF Zen 5 proof [AsIf/X86/OnlineRescale.lean](AsIf/X86/OnlineRescale.lean)):
+    Proves 1-pass tiled online rescaling equals 2-pass global normalization
+    bit-for-bit in pure `binary32` (zero FP64, zero `exp()` on rescale);
+    matches identically across all 4 silicons (`5c53b4e5dc8cbbfc` softmax,
+    `b3fbe944e7cd576d` FlashAttention) while standard FlashAttention drifts on
+    `1,965 / 2,048` softmax outputs and `113 / 128` attention channels (up to `125` ULP).
+  - **Exact 3-Rounding Activation Gates (`as-if-actgate` LLVM 23 pass)**
+    ([docs/actgate.md](docs/actgate.md),
+    [AsIf/Optimizations/ActivationGate.lean](AsIf/Optimizations/ActivationGate.lean)):
+    Eliminates `sigmoid(x) = 1/(1+exp(-x))`, `tanhf`/`tanh`, and `erff`/`erf`
+    threshold comparisons via tail-direct 106-bit certification (**0 / 4,294,967,296**
+    all-$2^{32}$ binary32 errors, catching boundary bugs in glibc 2.44 AVX-512
+    `_ZGVeN16v_tanhf` and `_ZGVeN16v_erff`), delivering **81×–685×** over stock
+    Clang 23 and **9.5×–44.7×** over AVX-512 `libmvec`.
+  - **Bit-Exact 32-Lane Canonical RMSNorm** ([docs/rmsnorm.md](docs/rmsnorm.md),
+    [AsIf/Optimizations/RMSNorm.lean](AsIf/Optimizations/RMSNorm.lean),
+    [AsIf/X86/RMSNorm.lean](AsIf/X86/RMSNorm.lean)): Both full arbitrary-`n`
+    AVX-512 loops (`73 B` + `93 B`) proved directly from raw ELF `.text` bytes
+    and live-pinned; **0 / 262,144** bit diffs across all 4 silicons
+    (`46382772b7ce9e42`) at **18.44×** on Zen 5, **11.25×** on Apple M5 Pro
+    ARM64, and **205.3 GB/s (1.00× = zero overhead)** on Metal 4 GPU (vs
+    `3,325–3,397 / 4,096` channel drift in hardware `rsqrt`).
+  - **Bit-Exact `Q4_0 × Q8_0` Linear Layers & Raw-ELF AVX-512 VNNI Proof**
+    ([docs/quantdot.md](docs/quantdot.md),
+    [AsIf/Optimizations/QuantDot.lean](AsIf/Optimizations/QuantDot.lean),
+    [AsIf/X86/QuantDot.lean](AsIf/X86/QuantDot.lean)): Proves `VPDPBUSD`
+    unsigned-bias soundness, exact `binary32` representability, and OCP
+    Microscaling `E8M0` scale factoring; decodes and proves the 47-byte raw-ELF
+    AVX-512 VNNI `VPDPBUSD` loop (`as_if_vnni_dot64_loop`) end-to-end; matches
+    all 4 silicons (`88f781674f057025`, `0` diffs across `B=1..16`) at
+    **48.1 GMAC/s (17.4×)** on 1 Zen 5 core, **65.2 GMAC/s (39.9×)** on 1 Apple
+    M5 Pro core (`SDOT`), and **620.0 GMAC/s (1.24 TOPS, 1.10× faster than naive FP32)**
+    on Metal 4 GPU.
+  - **End-to-End Bit-Exact Llama-3 Transformer Layer Across 4 Silicons**
+    ([docs/transformer.md](docs/transformer.md),
+    [AsIf/Optimizations/TransformerBlock.lean](AsIf/Optimizations/TransformerBlock.lean)):
+    Composes RMSNorm, OCP `E8M0` dynamic quantization, 6× `Q4_0 × Q8_0`
+    projections, 8-head Power-of-Two Online FlashAttention, polynomial SwiGLU,
+    residual adds, and greedy argmax into a complete layer with **0 / 8,192 bit
+    diffs** (`hidden=8c988058286cebd9`, `logits=85e17018a97439a4`,
+    `all_B_h=f1b188410e6452ba`, `greedy_tok=225`) across **AMD Zen 5** (`9.94×`,
+    `12,406 tok/s`), **AMD RDNA 2 Vulkan GPU** (`7,734 tok/s`), **Apple M5 Pro
+    ARM64** (`20.81×`, `12,862 tok/s`), and **Apple M5 Pro Metal 4 GPU**
+    (`29,731 tok/s` in a single command buffer).
 
 ## Run
 
@@ -298,6 +351,10 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make gpu-hypot-soft` / `make gpu-hypot-bench` / `make gpu-hypot-isa` | Verify Vulkan `hypot < r` shaders on Lavapipe / benchmark streaming + 64-neighbor pairwise compute on physical AMD RDNA 2 GPU / pin live RADV ISA to `AsIf.GPU.AMDHypot.image` |
 | `make gpu-cbrt-soft` / `make gpu-cbrt-all` / `make gpu-cbrt-bench` | Verify GPU pure-FP32 TwoProd+Halley `cbrtf_cr.spv` on Lavapipe / exhaustive all-$2^{32}$ sweep & benchmark on physical AMD RDNA 2 GPU |
 | `make gpu-explog-soft` / `make gpu-explog-bench` | Verify GPU `explog` preimage elimination on Lavapipe / benchmark against AMD RDNA 2 hardware `Exp`/`Log` SFU |
+| `make actgate-ir actgate-native` | LLVM 23 `as-if-actgate` FileCheck refusal controls and 35.6M-point Zen 5 differential test for exact `sigmoid`/`tanh`/`erf` gates ([docs/actgate.md](docs/actgate.md)) |
+| `make llm-rmsnorm rmsnorm-text` / `make gpu-rmsnorm-soft gpu-rmsnorm` | Bit-exact 32-lane canonical RMSNorm, live ELF byte pins for both AVX-512 loops, Lavapipe & physical AMD RDNA 2 GPU ([docs/rmsnorm.md](docs/rmsnorm.md)) |
+| `make llm-quantdot quantdot-text` / `make gpu-quantdot-soft gpu-quantdot` | Bit-exact `Q4_0 × Q8_0` linear layers, live ELF byte pin for `VPDPBUSD` loop, Lavapipe & physical AMD RDNA 2 GPU ([docs/quantdot.md](docs/quantdot.md)) |
+| `make llm-transformer` / `make gpu-transformer-soft gpu-transformer` | Complete 8-stage bit-exact Llama-3 Transformer Layer + LM Head on Zen 5, Lavapipe & physical AMD RDNA 2 GPU ([docs/transformer.md](docs/transformer.md)) |
 | `make explog-ir explog-native` / `make bench-explog` | LLVM 23 `as-if-explog` FileCheck refusal controls, 30.9M-point Zen 5 differential test, and paired-block benchmark harness ([docs/explog.md](docs/explog.md)) |
 | `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning for all 6 proved AVX-512 routines |
 | `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 native differential tests (constant, runtime `r`, 3D `hypot3`) |

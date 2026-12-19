@@ -1,0 +1,68 @@
+; Vulkan 1.1 / SPIR-V 1.3 compute shader: Canonical IEEE-754 Residual Vector Add.
+; out[i] = a[i] + b[i] (NoContraction), LocalSize 64.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gid
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %gid BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpDecorate %fbuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %abuf DescriptorSet 0
+               OpDecorate %abuf Binding 0
+               OpDecorate %abuf NonWritable
+               OpDecorate %bbuf DescriptorSet 0
+               OpDecorate %bbuf Binding 1
+               OpDecorate %bbuf NonWritable
+               OpDecorate %obuf DescriptorSet 0
+               OpDecorate %obuf Binding 2
+               OpDecorate %pvar DescriptorSet 0
+               OpDecorate %pvar Binding 3
+               OpDecorate %pvar NonWritable
+               OpDecorate %sum NoContraction
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+      %uvec3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %uvec3
+        %gid = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %fbuf = OpTypeStruct %farr
+       %pbuf = OpTypeStruct %u32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+       %abuf = OpVariable %fbufp StorageBuffer
+       %bbuf = OpVariable %fbufp StorageBuffer
+       %obuf = OpVariable %fbufp StorageBuffer
+       %pvar = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+     %gvec   = OpLoad %uvec3 %gid
+          %i = OpCompositeExtract %u32 %gvec 0
+        %p_n = OpAccessChain %u32p %pvar %u0
+          %n = OpLoad %u32 %p_n
+         %ok = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %ok %work %done
+
+       %work = OpLabel
+         %ap = OpAccessChain %f32p %abuf %u0 %i
+         %av = OpLoad %f32 %ap
+         %bp = OpAccessChain %f32p %bbuf %u0 %i
+         %bv = OpLoad %f32 %bp
+        %sum = OpFAdd %f32 %av %bv
+         %op = OpAccessChain %f32p %obuf %u0 %i
+               OpStore %op %sum
+               OpBranch %done
+
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

@@ -413,6 +413,43 @@ gpu-quantdot-soft: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
 gpu-quantdot: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-q4-q8 build/llm_q4_q8.spv
 
+build/test-llm-transformer: tests/kernels/llm_transformer.c kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_transformer.c build/rmsnorm-x86_64.o -lm -o $@
+
+.PHONY: llm-transformer
+check: llm-transformer
+llm-transformer: build/test-llm-transformer
+	./build/test-llm-transformer
+
+build/llm_e8m0_quant.spv: kernels/vulkan/llm_e8m0_quant.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/llm_mha_pow2.spv: kernels/vulkan/llm_mha_pow2.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/llm_vec_add.spv: kernels/vulkan/llm_vec_add.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/llm_swiglu.spv: kernels/vulkan/llm_swiglu.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+TF_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_mha_pow2.spv build/llm_vec_add.spv build/llm_swiglu.spv
+
+build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c kernels/targets.mk | build
+	clang $(FLAGS) tests/kernels/vulkan_llm_transformer.c -lvulkan -lm -o $@
+
+.PHONY: gpu-transformer-soft gpu-transformer
+check: gpu-transformer-soft
+gpu-transformer-soft: $(TF_SPV) build/test-vulkan-llm-transformer
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-transformer
+
+gpu-transformer: $(TF_SPV) build/test-vulkan-llm-transformer
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-transformer
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \

@@ -73,3 +73,4 @@ import AsIf.Optimizations.RMSNorm
 import AsIf.X86.RMSNorm
 import AsIf.Optimizations.QuantDot
 import AsIf.X86.QuantDot
+import AsIf.Optimizations.TransformerBlock
