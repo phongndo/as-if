@@ -234,3 +234,13 @@ See [results and regressions](../docs/team-results.md) and the
 [individual intervals](../docs/team-data.md). Every active worker has
 its own wait budget. The controller and all SMT siblings count toward
 foreign activity.
+
+## Hypot comparisons, correctly-rounded `hypot`, and spatial queries
+
+The [plan](hypot-plan.md) and [results](../docs/hypot-results.md) cover four
+`hypot-{kernels,llvm,cr,spatial}.tar.gz` archives at
+`175ed41d6ad6e5427777fb3b064a093334244e9e` on CPU 11 (SMT sibling 27).
+`make evidence` runs `python3 -B benchmarks/hypot_evidence.py`, replaying
+114 comparisons and 3,420 paired blocks across both link layouts and three
+seeds, along with the non-bit-exact glibc `libmvec` and scalar FP64 rounding
+error controls. Add `--show` to print all range summaries.

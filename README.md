@@ -153,6 +153,42 @@ it ran 1.58–1.59× faster than the earlier exact LLVM lowering on Zen 5.
 A handwritten two-FMA implementation using the same pairing beat both
 compiler passes. Short rows and streaming arrays behaved differently.
 
+## Unified x86-64 numerical ISA & exact `hypot` / spatial queries
+
+[AsIf/X86/ISA](docs/x86-isa.md) builds a unified Lean 4 model of Legacy, REX,
+VEX, and EVEX AVX-512 numerical x86-64 instructions (16 GPRs, 32 ZMMs, 8
+opmasks, byte-addressed memory, exact IEEE-754 binary32/binary64 arithmetic,
+and x86 NaN propagation), differentially validated bit-for-bit against Zen 5
+hardware across 140 assembled AVX-512 micro-kernels (`make x86-isa`, 5,364
+output bytes).
+
+Using this ISA model together with general IEEE-754 error-free transformations
+([AsIf/Float/EFT.lean](AsIf/Float/EFT.lean)) and pure integer-grid `hypot`
+semantics ([AsIf/Float/Hypot.lean](AsIf/Float/Hypot.lean), including
+kernel-checked Pythagorean exact halfway tie witnesses in both parities for
+binary32 and binary64), we formally verify exact `hypot(x, y) < r` elimination
+end-to-end from raw ELF `.text` bytes ([AsIf/X86/HypotBlock.lean](AsIf/X86/HypotBlock.lean),
+pinned via `make hypot-text`) and implement an LLVM 23 pass (`as-if-hypot`,
+[llvm/Hypot.h](llvm/Hypot.h)) that lowers binary32 `hypotf` comparisons to
+branchless auto-vectorizable binary64 Sterbenz IR. See [docs/hypot.md](docs/hypot.md)
+and the [confirmatory Zen 5 results](docs/hypot-results.md) (114 comparisons,
+3,420 paired blocks):
+- **Verified AVX-512 `hypot < r` kernels**: `0.050–0.057 ns/elem` FP32
+  (**36.5×–143.5×** vs glibc scalar `hypotf`, **91×–97×** streaming RAM,
+  **2.0×–2.5× faster** than non-exact glibc `libmvec` which has 14.8% rounding
+  errors); `0.112–0.116 ns/elem` FP64 (**25.3×–70.7×** vs glibc scalar `hypot`,
+  **2.2×–2.8× faster** than `libmvec` which has 13.9% errors).
+- **LLVM 23 `as-if-hypot` pass (portable C, `-fno-fast-math`)**: **9.95×** on
+  FP32 loops (auto-vectorized into AVX-512, even on 50% near-circle adversarial
+  inputs) and **2.0×–4.5×** on FP64 loops.
+- **Correctly-rounded AVX-512 `hypotf`/`hypot`**: **7.2×–8.0×** (FP32) and
+  **6.5×–6.7×** (FP64) faster than scalar glibc with **0 rounding errors**
+  (fixing glibc scalar FP64's near-circle rounding errors).
+- **End-to-end 2D spatial radius-query / DBSCAN CSR neighbor graph** ($N = 16{,}384$
+  points, grid build + query + CSR output, identical graph SHA-256): **5.78×–5.98×**
+  (FP32) and **9.70×–9.78×** (FP64) with verified AVX-512 cell scans, and
+  **3.13×–3.20×** (FP64) from the LLVM pass alone with zero source changes.
+
 ## Run
 
 From a checkout with Nix flakes enabled:
@@ -215,6 +251,10 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make ffmpeg-build speech-fetch` then `make -j2 ffmpeg-check` | Optional [RMS tests](docs/rms.md) on FFmpeg graphs and three speech excerpts |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
+| `make x86-isa` | Differentially validate the [unified x86-64 AVX-512 ISA model](docs/x86-isa.md) against Zen 5 hardware across 140 kernels |
+| `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning |
+| `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 auto-vectorized native differential tests |
+| `make bench-hypot` | Build both link layouts for the [hypot and spatial radius-query study](benchmarks/hypot-plan.md) |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |
 | `make gpu` | Linux hardware test through the configured Vulkan driver; refuses CPU devices |
 | `make gpu-amd` / `make gpu-isa` | Pinned RADV hardware test / native instruction dump in `build/bf16-amd.dis` |
