@@ -106,6 +106,7 @@ inductive Instr where
   -- AVX-512 512-bit Integer SIMD (32-bit and 64-bit lanes)
   | vint32 (op : IntVecOp) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
   | vint64 (op : IntVecOp) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
+  | vpdpbusd (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
   | vpcmpu32 (dst : KReg) (km : KReg) (src1 : ZReg) (src2 : VecSrc) (imm : Nat)
   | vpcmpu64 (dst : KReg) (km : KReg) (src1 : ZReg) (src2 : VecSrc) (imm : Nat)
   | vpbcast32GPR (dst : ZReg) (k : KReg) (z : Bool) (src : Reg)

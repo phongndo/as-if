@@ -28,8 +28,11 @@ All four physical compute engines execute the identical deterministic `M=1024 ×
 
 ## Evidence Scope & Caveats
 
-- **Formally proved in Lean**: Pure algebraic/IEEE-754 theorems (`vnni_unsigned_bias_identity`, `int4_int8_block32_bound`, `intDot_append`, `nat_le_2_24_exact_binary32`, `mxfp4_e8m0_mul_factor_exact`, `q4_q8_gemm_batch_invariant`).
-- **Hardware-validated kernels (source-aligned, not yet raw-ELF-decoded)**: `kernels/x86_64/llm_quantdot.h` (Zen 5 AVX-512 VNNI + ARM64 `SDOT`), `kernels/vulkan/llm_q4_q8.spvasm` (AMD RDNA 2 + Lavapipe), and `kernels/metal/asif_llm.metal` (`q4_q8_linear_kernel`, `q4_q8_linear4_kernel`). Closing the raw-ELF machine-code proof gap for Zen 5 `VPDPBUSD` is tracked as the immediate next milestone.
+- **Formally proved in Lean (pure math)**: `AsIf/Optimizations/QuantDot.lean` (`vnni_unsigned_bias_identity`, `int4_int8_block32_bound`, `intDot_append`, `nat_le_2_24_exact_binary32`, `mxfp4_e8m0_mul_factor_exact`, `q4_q8_gemm_batch_invariant`).
+- **Formally proved & live-pinned raw ELF `.text` machine code (Zen 5 AVX-512 VNNI)**:
+  - `AsIf/X86/QuantDot.lean` decodes the exact 47-byte `.text` of `as_if_vnni_dot64_loop` (`kernels/x86_64/quantdot_vnni.S`, SHA-256 `aff267f96e24d842fa4cfbfdc1b7a0cc00d456310c8417d10a3bec7a3afe9a2a`, including EVEX `VPDPBUSD` `62 f2 75 48 50 06`) via `AsIf.X86.ISA.decodeAt`, proves arbitrary-`n` termination, memory frame preservation, and System V AMD64 `Returns` (`vnni_dot64_loop_correct`), and bridges the 16-lane `int32` output through `vnni_unsigned_bias_identity` to `AsIf.QuantDot.intDot` (`vnni_block32_eq_signed_intDot`) with zero `int32` wraparound.
+  - Live-pinned across Lean, `build/quantdot_vnni-x86_64.o`, and mapped memory of `build/test-llm-quantdot` via `make quantdot-text`, executed on Zen 5 with `0 / 1024` bit diffs (`hash=88f781674f057025`), and independently replayed with `leanchecker --fresh --verbose AsIf.X86.QuantDot`.
+- **Hardware-validated production kernels (source-aligned to `AsIf.QuantDot`)**: the 4-row C/intrinsics GEMV (`kernels/x86_64/llm_quantdot.h`, Zen 5 AVX-512 VNNI & ARM64 `SDOT`), Vulkan SPIR-V shader (`kernels/vulkan/llm_q4_q8.spvasm`, AMD RDNA 2 & Lavapipe), and Metal 4 shaders (`kernels/metal/asif_llm.metal`, Apple M5 Pro GPU) are hardware-verified bit-exact (`0` diffs, `88f781674f057025`), while only `as_if_vnni_dot64_loop` is raw-ELF machine-code proved.
 - **Replay commands**:
-  - `direnv exec . make proof llm-quantdot gpu-quantdot-soft gpu-quantdot`
-  - `direnv exec . lake env "$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf.Optimizations.QuantDot`
+  - `direnv exec . make proof llm-quantdot quantdot-text gpu-quantdot-soft gpu-quantdot`
+  - `direnv exec . lake env "$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf.X86.QuantDot`

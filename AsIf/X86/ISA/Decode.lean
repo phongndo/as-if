@@ -399,6 +399,10 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
       -- VPMULLD
       let (src, u) ← getSrc false
       return (.vint32 .mul zDst aaa z zSrc1 src, u)
+    else if op.toNat = 0x50 ∧ w = 0 then
+      -- VPDPBUSD (AVX-512 VNNI: EVEX.512.66.0F38.W0 50 /r)
+      let (src, u) ← getSrc false
+      return (.vpdpbusd zDst aaa z zSrc1 src, u)
     else if op.toNat = 0x18 ∧ w = 0 then
       -- VBROADCASTSS zmm, xmm/m32
       guard (zSrc1.val = 0 ∧ !bc)

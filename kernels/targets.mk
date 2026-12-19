@@ -383,13 +383,20 @@ gpu-rmsnorm-soft: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
 gpu-rmsnorm: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv
 
-build/test-llm-quantdot: tests/kernels/llm_quantdot.c kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
-	$(ROW_CC) tests/kernels/llm_quantdot.c -lm -o $@
+build/quantdot_vnni-x86_64.o: kernels/x86_64/quantdot_vnni.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
 
-.PHONY: llm-quantdot
-check: llm-quantdot
+build/test-llm-quantdot: tests/kernels/llm_quantdot.c kernels/x86_64/llm_quantdot.h build/quantdot_vnni-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_quantdot.c build/quantdot_vnni-x86_64.o -lm -o $@
+
+.PHONY: llm-quantdot quantdot-text
+check: llm-quantdot quantdot-text
 llm-quantdot: build/test-llm-quantdot
 	./build/test-llm-quantdot
+
+quantdot-text: proof build/quantdot_vnni-x86_64.o build/test-llm-quantdot
+	python3 tools/check_text.py AsIf.X86.QuantDot.bytes as_if_vnni_dot64_loop build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 
 build/llm_q4_q8.spv: kernels/vulkan/llm_q4_q8.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@

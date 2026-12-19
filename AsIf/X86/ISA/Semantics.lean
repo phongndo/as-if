@@ -124,6 +124,25 @@ def intVec64 : IntVecOp → QWord → QWord → QWord
   | .maxu => fun a b => if a.toNat ≥ b.toNat then a else b
   | .minu => fun a b => if a.toNat ≤ b.toNat then a else b
 
+/-- Unsigned byte `j ∈ {0, 1, 2, 3}` of a 32-bit word as an integer in `[0, 255]`. -/
+def uByte32 (w : DWord) (j : Nat) : Int :=
+  ((w.toNat / (2 ^ (8 * j))) % 256 : Nat)
+
+/-- Signed two's-complement byte `j ∈ {0, 1, 2, 3}` of a 32-bit word in `[-128, 127]`. -/
+def sByte32 (w : DWord) (j : Nat) : Int :=
+  let b := (w.toNat / (2 ^ (8 * j))) % 256
+  if b < 128 then (b : Int) else (b : Int) - 256
+
+/-- One 32-bit lane of AVX-512 VNNI `VPDPBUSD`:
+`dst + ∑_{j=0}^{3} uint8(u_j) * int8(v_j) (mod 2^32)`. -/
+def dpbusdLane (acc u v : DWord) : DWord :=
+  let s : Int :=
+    uByte32 u 0 * sByte32 v 0 +
+    uByte32 u 1 * sByte32 v 1 +
+    uByte32 u 2 * sByte32 v 2 +
+    uByte32 u 3 * sByte32 v 3
+  acc + BitVec.ofInt 32 s
+
 /-- Unsigned integer comparison predicate for `VPCMPUD`/`VPCMPUQ` (`imm8[2:0]`).
 Intel SDM Vol. 2C Table 5-20: 0=EQ, 1=LT, 2=LE, 3=FALSE, 4=NEQ, 5=NLT(GE), 6=NLE(GT), 7=TRUE. -/
 def ucmp (imm : Nat) (a b : Nat) : Bool :=
@@ -341,6 +360,12 @@ def step (s : Machine) : Instr → Machine
     let v2 := evalVecSrc s s2
     let res := ZVal.ofQWord fun i => intVec64 op (v1.toQWord i) (v2.toQWord i)
     s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vpdpbusd dst k z s1 s2 =>
+    let vd := s.zmm dst
+    let v1 := s.zmm s1
+    let v2 := evalVecSrc s s2
+    let res : ZVal := fun i => dpbusdLane (vd i) (v1 i) (v2 i)
+    s.putZMM dst (applyMask32 s.k k z vd res)
   | .vpcmpu32 dst km s1 s2 imm =>
     let v1 := s.zmm s1
     let v2 := evalVecSrc s s2
@@ -492,6 +517,7 @@ def Allowed (p : Permissions) (s : Machine) : Instr → Prop
   | .vperm64 _ _ _ _ src2 => AllowedSrc p s src2
   | .vint32 _ _ _ _ _ src2 => AllowedSrc p s src2
   | .vint64 _ _ _ _ _ src2 => AllowedSrc p s src2
+  | .vpdpbusd _ _ _ _ src2 => AllowedSrc p s src2
   | .vpcmpu32 _ _ _ src2 _ => AllowedSrc p s src2
   | .vpcmpu64 _ _ _ src2 _ => AllowedSrc p s src2
   | .kmovWStore addr _ => p.write (evalAddr s addr).toNat 2

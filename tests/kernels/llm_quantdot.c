@@ -11,6 +11,38 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef __x86_64__
+extern void as_if_vnni_dot64_loop(const uint8_t *wu, const int8_t *qx, int32_t *out16, size_t n);
+extern const unsigned char as_if_vnni_dot64_loop_end[];
+
+static float as_if_q4_q8_dot_proved_elf(const AsIfQ4Block *restrict w,
+                                        const AsIfQ8Block *restrict x,
+                                        size_t n_blocks) {
+    float acc = 0.0f;
+    uint8_t wu64[64];
+    int8_t  qx64[64];
+    int32_t out16[16];
+    for (size_t b = 0; b + 2 <= n_blocks; b += 2) {
+        for (int j = 0; j < 16; j++) {
+            wu64[j]      = (uint8_t)(w[b].qs[j] & 0x0Fu);
+            wu64[j + 16] = (uint8_t)(w[b].qs[j] >> 4);
+            wu64[j + 32] = (uint8_t)(w[b + 1].qs[j] & 0x0Fu);
+            wu64[j + 48] = (uint8_t)(w[b + 1].qs[j] >> 4);
+        }
+        memcpy(qx64,      x[b].qs,     32);
+        memcpy(qx64 + 32, x[b + 1].qs, 32);
+        as_if_vnni_dot64_loop(wu64, qx64, out16, 1);
+        int32_t s0 = 0, s1 = 0;
+        for (int i = 0; i < 8; i++) { s0 += out16[i]; s1 += out16[i + 8]; }
+        int32_t d0 = s0 - 8 * x[b].sum_q;
+        int32_t d1 = s1 - 8 * x[b + 1].sum_q;
+        acc = acc + ((w[b].scale * x[b].scale) * (float)d0);
+        acc = acc + ((w[b + 1].scale * x[b + 1].scale) * (float)d1);
+    }
+    return acc;
+}
+#endif
+
 #pragma STDC FP_CONTRACT OFF
 
 static uint64_t now_ns(void) {
@@ -75,7 +107,17 @@ static double median_d(double *v, int n) {
     return (n & 1) ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+#ifdef __x86_64__
+    if (argc == 3 && strcmp(argv[1], "--text") == 0 &&
+        strcmp(argv[2], "as_if_vnni_dot64_loop") == 0) {
+        const unsigned char *s = (const unsigned char *)(uintptr_t)as_if_vnni_dot64_loop;
+        const unsigned char *e = as_if_vnni_dot64_loop_end;
+        return fwrite(s, 1, (size_t)(e - s), stdout) == (size_t)(e - s) ? 0 : 1;
+    }
+#else
+    (void)argc; (void)argv;
+#endif
     enum { M = 1024, K = 4096, NB = K / 32, BATCH = 16 };
     AsIfQ4Block *W = malloc(M * NB * sizeof(AsIfQ4Block));
     AsIfQ8Block *X = malloc(BATCH * NB * sizeof(AsIfQ8Block));
@@ -126,6 +168,25 @@ int main(void) {
         fprintf(stderr, "FATAL: Q4_0 x Q8_0 hardware SIMD mismatch!\n");
         return 1;
     }
+#ifdef __x86_64__
+    {
+        float *y_elf = malloc(M * sizeof(float));
+        if (!y_elf) return 1;
+        for (size_t m = 0; m < M; m++)
+            y_elf[m] = as_if_q4_q8_dot_proved_elf(W + m * NB, X, NB);
+        uint64_t h_elf = fnv1a_word32(y_elf, M);
+        size_t elf_diffs = 0;
+        for (size_t m = 0; m < M; m++)
+            if (f32_bits(y_sc[m]) != f32_bits(y_elf[m])) elf_diffs++;
+        printf("  proved ELF vpdpbusd     hash=%016llx  diffs=%zu/%d\n",
+               (unsigned long long)h_elf, elf_diffs, M);
+        free(y_elf);
+        if (elf_diffs != 0 || h_elf != h_sc) {
+            fprintf(stderr, "FATAL: proved ELF as_if_vnni_dot64_loop mismatch!\n");
+            return 1;
+        }
+    }
+#endif
 
     /* Batch invariance check (B=1 vs B=16) */
     for (int t = 0; t < BATCH; t++)
