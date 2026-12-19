@@ -1,4 +1,4 @@
-"""Replay the hypot and spatial radius-query study from its archives."""
+"""Replay the hypot and 2D/3D spatial radius-query study from its archives."""
 
 import argparse
 from collections import defaultdict
@@ -7,16 +7,17 @@ from pathlib import Path
 from record import load, require, validate
 
 ROOT = Path(__file__).with_name("evidence")
-REVISION = "175ed41d6ad6e5427777fb3b064a093334244e9e"
+REVISION = "ba4367d03b0f2a9b4211950b5bd20b4982a91d5a"
 ARTIFACTS = {
-    "AsIf.so": "6c6da725ebfcf4e4ea7e348c51c2d87b455cc6619e1f2a6af0a5af6c9a2c61c5",
+    "AsIf.so": "833e7ab31d1d5bd45f0caaee31114f1112ed684441180c6b31d191193029a540",
     "hypot_lt-x86_64.o": "fd693484639188a4db76677b3ff28dc7b980854c81e310b24f56fab09f6fb2ec",
-    "hypot-llvm-stock.o": "1784cb6bd0e5aaccefe4bd2151a52a43636440d1ea4f04b2776160ddaf485351",
-    "hypot-llvm-opt.o": "4823a6cfc3025be69a387cf97306308d6ec7a33bb32bd47ea6c9cd80820f798a",
+    "hypot_cr-x86_64.o": "136e9bf8f576f5d8d17878860afe93fb621f0c9bcb29ca12ed7c4879fe817ab7",
+    "hypot-llvm-stock.o": "0d45a54232386f6485a2f684ce38c0013ad3516a4b48451e92bdeeed5973b626",
+    "hypot-llvm-opt.o": "fbc8a763353c2ccc825c08f69fd5a5bcdcb59fc2b465e76721f9172cdb851a6a",
 }
 LIBRARIES = {
-    "build/bench-hypot.so": "f78c8ec4322fea960b3580e4b5c5cf6424a3a23dc48083ab30127cb689685735",
-    "build/bench-hypot-alt.so": "2315e92cc24f1fa910d5877574132e3fb26b9eea8548c07d9c0ed4e63b3598d3",
+    "build/bench-hypot.so": "5374365ee3f0f732578f4a519c2a3e018df4529b9cabda8fd5b915a49add23a4",
+    "build/bench-hypot-alt.so": "0332120d111420ca33782a751fc4dc83666b4308669495f165eedd1179b3be46",
 }
 LAYOUTS = ("bench-hypot", "bench-hypot-alt")
 SEEDS = (11, 29, 47)
@@ -35,18 +36,28 @@ SUITES = {
         ("llvm-f32-4096-unif", 4096, "stock", "asif_llvm"),
         ("llvm-f32-4096-near", 4096, "stock", "asif_llvm"),
         ("llvm-f32-65536-unif", 65536, "stock", "asif_llvm"),
+        ("llvm-f32-4096-runtime", 4096, "stock", "asif_llvm"),
+        ("llvm-f32-3d-4096", 4096, "stock", "asif_llvm"),
         ("llvm-f64-4096-unif", 4096, "stock", "asif_llvm"),
         ("llvm-f64-65536-unif", 65536, "stock", "asif_llvm"),
     ],
     "cr": [
         ("cr-f32-4096-unif", 4096, "stock", "asif_cr"),
+        ("coremath-cr-f32-4096-unif", 4096, "coremath", "asif_cr"),
         ("cr-f32-4096-near", 4096, "stock", "asif_cr"),
+        ("coremath-cr-f32-4096-near", 4096, "coremath", "asif_cr"),
+        ("coremath-cr-f64-4096-unif", 4096, "coremath", "asif_cr"),
+        ("coremath-cr-f64-4096-near", 4096, "coremath", "asif_cr"),
     ],
     "spatial": [
         ("spatial-f32-16384-llvm", 16384, "stock", "llvm"),
         ("spatial-f32-16384-avx512", 16384, "stock", "avx512"),
         ("spatial-f64-16384-llvm", 16384, "stock", "llvm"),
         ("spatial-f64-16384-avx512", 16384, "stock", "avx512"),
+        ("spatial-3d-f32-16384-llvm", 16384, "stock", "llvm"),
+        ("spatial-3d-f32-16384-avx512", 16384, "stock", "avx512"),
+        ("spatial-3d-f64-16384-llvm", 16384, "stock", "llvm"),
+        ("spatial-3d-f64-16384-avx512", 16384, "stock", "avx512"),
     ],
 }
 
@@ -61,7 +72,8 @@ def check_suite(m, suite):
     require(m["artifacts"] == ARTIFACTS, "artifact hashes")
     require({k: v["sha256"] for k, v in m["libraries"].items()} == LIBRARIES, "library hashes")
     ctrl = m["non_bit_exact_controls"]
-    require(ctrl["n"] == 4096 and ctrl["libmvec_f32_rounding_errors"] == 606 and
+    require(ctrl["n"] == 4096 and ctrl.get("have_coremath") is True and
+            ctrl["libmvec_f32_rounding_errors"] == 606 and
             ctrl["libmvec_f64_rounding_errors"] == 569 and
             ctrl["glibc_scalar_f64_near_circle_errors"] == 26, "control error counts")
 
@@ -104,7 +116,7 @@ def main():
             print(f"# {suite}")
             for name, rows in groups.items():
                 print(name, *ranges(rows), sep="\t")
-    require(total == 114, "unexpected hypot comparison count")
+    require(total == 174, "unexpected hypot comparison count")
     print(f"Hypot & spatial: {total} comparisons, {total * 30:,} paired blocks across 4 archives passed")
 
 
