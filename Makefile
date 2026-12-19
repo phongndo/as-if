@@ -87,3 +87,4 @@ include benchmarks/team.mk
 include benchmarks/ffmpeg.mk
 include benchmarks/nms.mk
 include benchmarks/hypot.mk
+include benchmarks/cbrt.mk

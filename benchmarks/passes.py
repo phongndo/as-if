@@ -47,18 +47,23 @@ BFONE = {
        for row, sites in (("v3-force", 2), ("zen-stock", 3))
        for name in ("bfone", "bfpack")},
 }
-STUDIES = {"original": CASES, "quotient": QUOTIENT, "bfone": BFONE}
+HYPOT_CBRT = {
+    "hypot-llvm-opt-in": ("as-if-hypot", 128, 8, 3, r"call float @hypotf\("),
+    "cbrt-llvm-opt-in": ("as-if-cbrt", 256, 3, 3, r"call (?:float @cbrtf|double @cbrt)\("),
+}
+STUDIES = {"original": CASES, "quotient": QUOTIENT, "bfone": BFONE, "hypot_cbrt": HYPOT_CBRT}
 FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.M | re.S)
+ALLOWED_LIBCALLS = {"hypotf", "hypot", "hypot3f", "hypot3", "cbrtf", "cbrt"}
 
 
 def replicate(text, copies, functions):
-    # Only for the known IR in CASES. These functions call intrinsics
-    # exclusively, so the bodies can be copied with a fresh external name.
+    # Only for the known IR in CASES. These functions call intrinsics or
+    # pure math libcalls exclusively, so bodies can be copied with fresh names.
     matches = list(FUNCTION.finditer(text))
     require(len(matches) == functions and text.count("\ndefine ") + text.startswith("define ")
             == functions, "input functions")
     for match in matches:
-        require(all(name.startswith("llvm.") for name in
+        require(all(name.startswith("llvm.") or name in ALLOWED_LIBCALLS for name in
                     re.findall(r"@([\w.]+)", match[0][match[0].index("("):])), "external call")
     extra = [match[0].replace("@" + match[1] + "(", f"@{match[1]}.copy{n}(", 1)
              for n in range(1, copies) for match in matches]
