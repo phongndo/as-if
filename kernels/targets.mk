@@ -29,11 +29,23 @@ objects: build/bf16-x86_64.o build/bf16-aarch64.o
 		test -s "$$f.text"; \
 	done
 
-.PHONY: x86-text
-check: x86-text
+.PHONY: x86-text multiarch-text
+check: x86-text multiarch-text
 X86_CPU := $(if $(filter x86_64,$(ARCH)),build/test-cpu)
 x86-text: proof build/bf16-x86_64.o $(X86_CPU)
 	python3 tools/check_text.py AsIf.X86.BF16Scalar.bytes as_if_bf16 build/bf16-x86_64.o $(X86_CPU)
+
+build/hypot_lt-aarch64.o: kernels/aarch64/hypot_lt.S kernels/targets.mk | build
+	"$$(clang -print-prog-name=clang)" --target=aarch64-unknown-linux-gnu -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/hypot_lt-riscv64.o: kernels/riscv64/hypot_lt.S kernels/targets.mk | build
+	"$$(clang -print-prog-name=clang)" --target=riscv64-unknown-linux-gnu -march=rv64gcv -mabi=lp64d -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+multiarch-text: proof build/hypot_lt-aarch64.o build/hypot_lt-riscv64.o
+	python3 tools/check_text.py AsIf.AArch64.HypotBlock.bytes as_if_hypotf_lt_block4 build/hypot_lt-aarch64.o
+	python3 tools/check_text.py AsIf.RISCV.HypotBlock.bytes as_if_hypotf_lt_rvv build/hypot_lt-riscv64.o
 
 ifeq ($(ARCH),x86_64)
 .PHONY: scalar-isa

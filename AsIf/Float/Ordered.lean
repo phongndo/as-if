@@ -177,4 +177,59 @@ def ordGe (f : Format) (a b : Nat) : Bool := ordLe f b a
 def ordEq (f : Format) (a b : Nat) : Bool :=
   decide (0 < word f a ∧ word f a = word f b)
 
+/-- Signed rank decomposition for any non-NaN interchange word `d < 2 * f.sign`. -/
+theorem word_of_nonnan (f : Format) {d : Nat} (hd : d < 2 * f.sign)
+    (hfin : d % f.sign ≤ f.inf) :
+    word f d = signed f (decide (f.sign ≤ d)) (d % f.sign) := by
+  obtain ⟨s, m, hm, heq⟩ := Format.words hd
+  have ⟨hm_eq, hs_eq⟩ := Format.packed s hm
+  rw [heq, hm_eq, hs_eq]
+  rw [heq, hm_eq] at hfin
+  exact word_pack f s hfin
+
+/-- `|x| < r` on binary interchange words (for finite `r < f.inf`) iff magnitude `< r`. -/
+theorem ordLt_abs_iff (f : Format) (x : Nat) {r : Nat} (hr : r < f.inf) :
+    ordLt f (x % f.sign) r = true ↔ x % f.sign < r := by
+  unfold ordLt
+  rw [decide_eq_true_eq]
+  have hmod : x % f.sign < f.sign := Nat.mod_lt _ (Nat.lt_trans f.pos f.room)
+  have hr_w : word f r = zero f + r := by
+    simpa [Format.pack, signed] using word_pack f false (Nat.le_of_lt hr)
+  rw [hr_w]
+  have hzero : 0 < zero f := by unfold zero; omega
+  by_cases hnan : f.inf < x % f.sign
+  · have hw0 : word f (x % f.sign) = 0 := word_nan (by rwa [Nat.mod_eq_of_lt hmod])
+    rw [hw0]; omega
+  · have hw : word f (x % f.sign) = zero f + x % f.sign := by
+      simpa [Format.pack, signed] using word_pack f false (Nat.le_of_not_gt hnan)
+    rw [hw]; omega
+
+/-- `|d| ≤ eps` on finite binary interchange words iff magnitude `≤ eps`. -/
+theorem ordLe_abs_iff (f : Format) {d eps : Nat}
+    (hd : d % f.sign < f.inf) (heps : eps < f.inf) :
+    ordLe f (d % f.sign) eps = true ↔ d % f.sign ≤ eps := by
+  unfold ordLe
+  rw [decide_eq_true_eq]
+  have heps_w : word f eps = zero f + eps := by
+    simpa [Format.pack, signed] using word_pack f false (Nat.le_of_lt heps)
+  have hd_w : word f (d % f.sign) = zero f + d % f.sign := by
+    simpa [Format.pack, signed] using word_pack f false (Nat.le_of_lt hd)
+  rw [heps_w, hd_w]
+  have hzero : 0 < zero f := by unfold zero; omega
+  omega
+
+/-- For any finite nonzero word `d` (`0 < d % f.sign < f.inf`), `d < +0` iff `d` is negative. -/
+theorem ordLt_zero_iff (f : Format) {d : Nat} (hd_lt : d < 2 * f.sign)
+    (hd : d % f.sign < f.inf) (hpos : 0 < d % f.sign) :
+    ordLt f d 0 = true ↔ f.sign ≤ d := by
+  unfold ordLt
+  rw [decide_eq_true_eq]
+  have hw0 : word f 0 = zero f := by
+    simpa [Format.pack, signed] using word_pack f false (Nat.zero_le f.inf)
+  rw [hw0, word_of_nonnan f hd_lt (Nat.le_of_lt hd)]
+  unfold signed zero
+  by_cases hs : f.sign ≤ d
+  · simp only [hs, decide_true, ↓reduceIte, iff_true]; omega
+  · simp only [hs, decide_false, Bool.false_eq_true, ↓reduceIte, iff_false]; omega
+
 end AsIf.Ordered
