@@ -226,8 +226,10 @@ class Response:
 
 
 @contextmanager
-def driver(image, cpu):
+def driver(image, cpu, *, team=None):
     args = ["taskset", "-c", str(cpu), BIN / image, MODEL, str(cpu)]
+    if team is not None:
+        args.append(str(team.count))
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         def read(n):
             data = proc.stdout.read(n)
@@ -243,6 +245,8 @@ def driver(image, cpu):
             require(1 <= prefix <= 128 and calls <= size <= limit <= 128 and
                     0 <= stopped <= 1 and chars <= 16384 and kv_bytes == state_size(prefix+size),
                     "bad response header")
+            if team is not None:
+                team.observe(read, proc.pid, h[0], h[3])
             trace = []
             for _ in range(calls):
                 n, kept = struct.unpack("<2I", read(8))

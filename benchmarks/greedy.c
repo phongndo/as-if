@@ -10,7 +10,12 @@
 #include <string.h>
 #ifndef PLAIN
 #include "matrix.h"
+#ifdef AS_IF_TEAM
+#include "pool.h"
+static int workers;
+#else
 #include "../tests/kernels/dot_text.h"
+#endif
 #include "../tests/kernels/fixed_text.h"
 #endif
 #include "../tests/kernels/ggml_text.h"
@@ -53,13 +58,20 @@ struct context {
 
 static struct context create(struct llama_model *model) {
     struct llama_context_params cp = llama_context_default_params();
+#ifdef AS_IF_TEAM
+    cp.n_threads = cp.n_threads_batch = workers;
+#else
     cp.n_threads = cp.n_threads_batch = 1;
+#endif
     cp.n_ctx = capacity;
     cp.n_batch = cp.n_ubatch = batch_max;
     cp.no_perf = true;
     struct llama_context *ctx = llama_init_from_model(model, cp);
     if (!ctx || llama_n_ctx(ctx) != capacity || llama_n_batch(ctx) != batch_max ||
         llama_n_ubatch(ctx) != batch_max || llama_n_seq_max(ctx) != 1) abort();
+#ifdef AS_IF_TEAM
+    pool_attach(ctx);
+#endif
     struct context s = {ctx, llama_batch_ext_init(ctx), llama_get_memory(ctx)};
     if (!s.batch || !s.mem) abort();
     return s;
@@ -209,7 +221,12 @@ static bool read_request(struct request *r) {
     if (count != sizeof h) exit(2);
     *r = (struct request){.kind=h[0], .mode=h[1], .method=h[2], .width=h[3], .limit=h[4],
                           .audit=h[5], .size=h[6], .extra=h[7]};
-    if (r->kind > ids || !r->mode || r->mode > 127 || !strchr("S02UV", r->mode) ||
+    if (r->kind > ids || !r->mode || r->mode > 127 ||
+#ifdef AS_IF_TEAM
+        !strchr("S02UVR", r->mode) ||
+#else
+        !strchr("S02UV", r->mode) ||
+#endif
         !r->method || r->method > 127 || !strchr("-NnLIAFB", r->method) ||
         r->width < 1 || r->width > batch_max || r->limit > batch_max || r->audit > 1 ||
         !r->size || r->size > (r->kind == ids ? batch_max : text_max) ||
@@ -286,7 +303,13 @@ static void run(const struct request *r, struct context s, struct context shadow
     struct round rounds[batch_max];
     llama_token tokens[capacity];
     char decoded[text_max];
+#ifdef AS_IF_TEAM
+    struct sample before, after;
+    pool_sample(&before);
+    uint64_t wait0 = before.workers[0].wait;
+#else
     uint64_t wait0 = runnable_wait(cpu);
+#endif
     uint64_t start = ns();
     llama_memory_clear(s.mem, true);
     int prefix = prompt(r, tokens);
@@ -333,7 +356,12 @@ static void run(const struct request *r, struct context s, struct context shadow
     uint64_t end = ns();
     int len = llama_detokenize(dictionary, tokens+prefix, produced, decoded, sizeof decoded, true, false);
     uint64_t finish = ns();
+#ifdef AS_IF_TEAM
+    pool_sample(&after);
+    uint64_t wait1 = after.workers[0].wait;
+#else
     uint64_t wait1 = runnable_wait(cpu);
+#endif
     if (finish <= start || ready <= start || end < ready || wait1 < wait0 || len < 0 ||
         len > text_max || known != -1) abort();
     check_finite(out, produced+1);
@@ -344,6 +372,9 @@ static void run(const struct request *r, struct context s, struct context shadow
     uint32_t counts[] = {prefix, produced, calls, stopped, kv.size, len};
     emit(measures, sizeof measures);
     emit(counts, sizeof counts);
+#ifdef AS_IF_TEAM
+    pool_write(&before, &after);
+#endif
     for (int i = 0; i < calls; ++i) {
         emit(&rounds[i].n, sizeof rounds[i].n);
         emit(&rounds[i].kept, sizeof rounds[i].kept);
@@ -357,21 +388,35 @@ static void run(const struct request *r, struct context s, struct context shadow
     free(kv.bytes);
 }
 
+#ifdef AS_IF_TEAM
+#include "team_teacher.h"
+#endif
+
 int main(int argc, char **argv) {
-    if (argc != 3) return 2;
-    if (!strcmp(argv[1], "--text")) {
+    if (argc == 3 && !strcmp(argv[1], "--text")) {
         if (!strcmp(argv[2], "ggml_vec_dot_bf16")) return dump_ggml_dot();
-#ifndef PLAIN
+#ifdef AS_IF_TEAM
+        return dump_fixed_tile(argv[2]);
+#elif !defined(PLAIN)
         int rc = dump_dot_tile(argv[2]);
         return rc == 2 ? dump_fixed_tile(argv[2]) : rc;
 #else
         return 2;
 #endif
     }
+#ifdef AS_IF_TEAM
+    bool teacher = argc == 5 && !strcmp(argv[4], "--teacher");
+    if (argc != 4 && !teacher) return 2;
+#else
+    if (argc != 3) return 2;
+#endif
     cpu = monitor_cpu(argv[2]);
     (void)runnable_wait(cpu);
     llama_log_set(quiet, NULL);
     llama_backend_init();
+#ifdef AS_IF_TEAM
+    workers = pool_open(cpu, argv[3]);
+#endif
 #ifndef PLAIN
     matrix_init();
 #endif
@@ -385,18 +430,28 @@ int main(int argc, char **argv) {
         llama_model_n_layer(model) != 30 || llama_model_n_embd(model) != 576) abort();
     for (int i = 0; i < vocab; ++i) terminal[i] = llama_vocab_is_eog(dictionary, i);
     struct context s = create(model), shadow = {0};
-    float *out = malloc((batch_max+1)*stride);
-    if (!out) abort();
-    emit(terminal, sizeof terminal);
-    if (fflush(stdout)) abort();
-    struct request r;
-    while (read_request(&r)) {
-        if (r.audit && !shadow.ctx) shadow = create(model);
-        run(&r, s, shadow, out);
+#ifdef AS_IF_TEAM
+    pool_warm(s.ctx, s.batch);
+    if (teacher) teacher_loop(s);
+    else
+#endif
+    {
+        float *out = malloc((batch_max+1)*stride);
+        if (!out) abort();
+        emit(terminal, sizeof terminal);
+        if (fflush(stdout)) abort();
+        struct request r;
+        while (read_request(&r)) {
+            if (r.audit && !shadow.ctx) shadow = create(model);
+            run(&r, s, shadow, out);
+        }
+        free(out);
     }
-    free(out);
     if (shadow.ctx) destroy(shadow);
     destroy(s);
+#ifdef AS_IF_TEAM
+    pool_close();
+#endif
     llama_model_free(model);
     llama_backend_free();
 }

@@ -1,0 +1,66 @@
+# Fixed-pitch row-order kernels with exclusive ownership of whole tile rows.
+TEAM_HEADERS := experiments/matrix/team.h experiments/matrix/range.h experiments/matrix/product.h \
+	kernels/x86_64/fixed.h build/fixed.inc benchmarks/team.mk
+
+build/team.o: experiments/matrix/team.c $(TEAM_HEADERS) | build
+	$(ROW_CC) -Ibuild -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/team-isa: tests/isa/team.c build/team.o $(TEAM_HEADERS)
+	$(ROW_CC) -Ibuild $< build/team.o -o $@
+
+.PHONY: team-isa
+team-isa: proof build/team-isa
+	./build/team-isa | lake env lean -DwarningAsError=true --run tests/isa/Team.lean
+
+TEAM_TEST := tests/kernels/team.c tests/kernels/dot_reference.h tests/kernels/ggml_text.h \
+	$(TEAM_HEADERS) $(FIXED_HEADERS) build/fixed.o $(LLAMA_LIB)
+TEAM_FLAGS := $(ROW_CC) -Ibuild -pthread $(LLAMA_INC)
+TEAM_SAN := -O2 -fsanitize=address,undefined -fno-sanitize-recover=all
+build/test-team: $(TEAM_TEST) build/team.o
+	$(TEAM_FLAGS) $< build/team.o build/fixed.o $(LLAMA_LINK) -ldl -o $@
+
+build/test-team-sanitize: $(TEAM_TEST) experiments/matrix/team.c
+	$(TEAM_FLAGS) $(TEAM_SAN) $< experiments/matrix/team.c build/fixed.o $(LLAMA_LINK) -ldl -o $@
+
+.PHONY: team-native team-sanitize
+team-native: build/test-team
+	./$<
+	python3 -B tools/check_fixed.py --mapped-only $<
+
+team-sanitize: build/test-team-sanitize
+	./$<
+	python3 -B tools/check_fixed.py --mapped-only $<
+
+POOL_DEPS := $(GREEDY_COMMON) $(TEAM_HEADERS) $(FIXED_HEADERS) benchmarks/pool.c \
+	benchmarks/pool.h benchmarks/matrix.h benchmarks/team_teacher.h build/fixed.o
+POOL_FLAGS := $(ROW_CC) $(MATRIX_FLAGS) -DAS_IF_TEAM -pthread
+POOL_BINS := build/team build/team-alt
+$(POOL_BINS): $(POOL_DEPS) build/team.o
+	$(POOL_FLAGS) \
+		$(if $(filter %-alt,$@),build/fixed.o build/team.o benchmarks/pool.c \
+			$(GREEDY)/verify.c benchmarks/greedy.c,$(GREEDY_DRIVER) benchmarks/pool.c build/team.o build/fixed.o) \
+		$(GREEDY_LINK) -o $@
+
+build/team-sanitize: $(POOL_DEPS) experiments/matrix/team.c
+	$(POOL_FLAGS) $(TEAM_SAN) $(GREEDY_DRIVER) benchmarks/pool.c experiments/matrix/team.c \
+		build/fixed.o $(GREEDY_LINK) -o $@
+
+.PHONY: team-text
+TEAM_IMAGES := $(POOL_BINS) build/team-sanitize build/test-team build/test-team-sanitize
+team-text: proof $(TEAM_IMAGES)
+	python3 -B tools/check_fixed.py --mapped-only $(TEAM_IMAGES)
+	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so $(TEAM_IMAGES)
+
+TEAM_CPU ?= 15
+TEAM_REFS := build/greedy-plain build/retained-plain build/smol-all build/smol-stock
+.PHONY: team-check team-asan
+team-check: team-text $(TEAM_REFS)
+	python3 -B benchmarks/team_check.py --cpu $(TEAM_CPU)
+
+team-asan: build/team-sanitize $(TEAM_REFS)
+	python3 -B benchmarks/team_check.py --cpu $(TEAM_CPU) --sanitize
+
+.PHONY: bench-team
+bench-team: $(POOL_BINS) $(TEAM_REFS)
+	python3 -B benchmarks/team_time.py --cpu $(TEAM_CPU) --check

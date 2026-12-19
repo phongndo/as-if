@@ -46,6 +46,30 @@ def activity(delta, cpu, sibling):
             "sibling": delta.get(f"cpu{sibling}", [0, 0])[1] / ticks}
 
 
+def team_activity(delta, cpus, siblings):
+    """Keep the same absolute off-team budget as for one measuring CPU.
+
+    The primary supplies the tick denominator; any worker's SMT sibling
+    can exclude the trial. Include controller work in the foreign load.
+    """
+    if (not cpus or len(cpus) != len(siblings) or
+            any(type(n) is not int or n < 0 for n in [*cpus, *siblings]) or
+            len(set(cpus + siblings)) != 2*len(cpus) or
+            any(f"cpu{n}" not in delta for n in [*cpus, *siblings])):
+        raise ValueError("missing or overlapping CPU observations")
+    if any(type(t) is not int or type(b) is not int or not 0 <= b <= t
+           for t, b in delta.values()):
+        raise ValueError("bad CPU tick counts")
+    ticks = delta[f"cpu{cpus[0]}"][0]
+    if ticks <= 0:
+        raise ValueError("no accounting ticks")
+    team = {f"cpu{n}" for n in cpus}
+    other = [busy for k, (_, busy) in delta.items() if k not in team]
+    loads = [delta[f"cpu{n}"][1] / ticks for n in siblings]
+    return {"ticks": ticks, "foreign": sum(other) / ticks, "peak": max(other) / ticks,
+            "sibling": max(loads), "siblings": loads, "ticks_by_cpu": delta}
+
+
 def difference(after, before):
     return {k: [a - b for a, b in zip(v, before[k])] for k, v in after.items()}
 
@@ -86,7 +110,7 @@ class Buffer:
 
 
 class Session:
-    def __init__(self, out, cpu, libraries, exploratory, *, controller_cpu=None):
+    def __init__(self, out, cpu, libraries, exploratory, *, controller_cpu=None, team_cpus=None):
         # With an out-of-process timer, the controller may run on a
         # separate core. Its activity still counts against the host limits.
         os.sched_setaffinity(0, {cpu if controller_cpu is None else controller_cpu})
@@ -126,7 +150,27 @@ class Session:
             parent = Path(f"/sys/devices/system/cpu/cpu{controller_cpu}")
             self.metadata.update(controller_cpu=controller_cpu,
                                  controller_cache=(parent / "cache/index3/shared_cpu_list").read_text().strip())
+        self.team_cpus = team_cpus
+        if team_cpus is not None:
+            if not team_cpus or cpu != team_cpus[0] or controller_cpu is None:
+                raise ValueError("missing primary worker or controller")
+            self.team_siblings = []
+            for n in team_cpus:
+                path = Path(f"/sys/devices/system/cpu/cpu{n}")
+                group = list(map(int, (path / "topology/thread_siblings_list").read_text().split(",")))
+                if len(group) != 2 or n not in group:
+                    raise ValueError("expected one sibling per worker")
+                self.team_siblings.append(next(s for s in group if s != n))
+                for field in ("cache/index3/shared_cpu_list", "cpufreq/scaling_governor",
+                              "cpufreq/scaling_driver"):
+                    if (path / field).read_text().strip() != self.metadata[field]:
+                        raise ValueError(f"worker {n} differs in {field}")
+            if controller_cpu in team_cpus + self.team_siblings:
+                raise ValueError("controller on a team core")
+            self.metadata.update(team_cpus=team_cpus, team_siblings=self.team_siblings)
         self.before = self.previous = cpu_times()
+        if team_cpus is not None:
+            team_activity(self.before, team_cpus, self.team_siblings)
         self.start_sched = self.previous_sched = scheduler()
         self.metadata["schedstat"] = "thread-self"
         self.previous_at = time.monotonic()
@@ -142,6 +186,11 @@ class Session:
         self.save()
         raise RuntimeError(why)
 
+    def load(self, delta):
+        if self.team_cpus is not None:
+            return team_activity(delta, self.team_cpus, self.team_siblings)
+        return activity(delta, self.cpu, self.sibling)
+
     def monitor(self):
         # Sample outside the timed regions. /proc/stat has coarse tick
         # resolution; also check the cumulative counters on completion.
@@ -149,7 +198,7 @@ class Session:
         if now - self.previous_at < 0.5:
             return
         after = cpu_times()
-        load = activity(difference(after, self.previous), self.cpu, self.sibling)
+        load = self.load(difference(after, self.previous))
         sched = scheduler()
         load.update(wait_time(sched, self.previous_sched))
         self.previous_sched = sched
@@ -163,7 +212,7 @@ class Session:
     def finish(self):
         self.check_pin()
         self.monitor()
-        load = activity(difference(cpu_times(), self.before), self.cpu, self.sibling)
+        load = self.load(difference(cpu_times(), self.before))
         load.update(wait_time(scheduler(), self.start_sched))
         self.metadata["activity"] = load
         if not wait_ok(load):

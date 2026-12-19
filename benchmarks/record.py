@@ -18,7 +18,7 @@ import statistics
 import tarfile
 
 from pairs import summarize
-from trial import activity, digest, wait_ok
+from trial import activity, digest, team_activity, wait_ok
 
 
 def require(ok, why):
@@ -77,7 +77,20 @@ def host(m):
     require(f"cpu{cpu}" in counts and (sibling is None or f"cpu{sibling}" in counts),
             "missing CPU observations")
     # save() samples again just after the final load check.
-    for load in (m["activity"], activity(counts, cpu, sibling)):
+    if "team_cpus" in m:
+        cores, others = m["team_cpus"], m["team_siblings"]
+        require(cores and others and cores[0] == cpu and others[0] == sibling and
+                m["controller_cpu"] not in cores + others and m.get("schedstat") == "thread-self",
+                "pool or controller topology")
+        for sample in [*m["windows"], m["activity"]]:
+            ticks = sample["ticks_by_cpu"]
+            require(ticks.keys() == counts.keys(), "incomplete team tick record")
+            actual = team_activity(ticks, cores, others)
+            require(all(sample[k] == v for k, v in actual.items()), "team activity mismatch")
+        overall = team_activity(counts, cores, others)
+    else:
+        overall = activity(counts, cpu, sibling)
+    for load in (m["activity"], overall):
         require(load["ticks"] > 0 and 0 <= load["foreign"] <= .5 and
                 0 <= load["sibling"] <= .05, f"rejected overall activity: {load}")
 

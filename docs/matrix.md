@@ -5,6 +5,8 @@ the highest-scoring next token changed on a 41-token prefix. Computing
 all 41 positions in one batch picked **3711**. Computing the identical
 token IDs one at a time picked **2049**. This is a comparison of finite
 logits with no sampling. Both orders use the same FP32-to-BF16 converter.
+The [multi-worker experiments](team.md) check complete score rows and
+serialized KV across one to eight workers.
 
 ```sh
 make llama-build smol-fetch

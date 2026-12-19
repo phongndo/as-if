@@ -61,6 +61,11 @@ faster than our same-shape intrinsics control. A separate 6×4 intrinsics
 tile preserved stock batched logits and improved throughput by 1.27×
 over stock. Single-token gains were smaller.
 
+The [multi-worker proof](docs/x86.md#shared-output-with-multiple-workers)
+allows each decoded tile instruction to see a different prefix of
+shared output stores. [Native runs with one through eight workers](docs/team.md)
+checked both score bits and serialized KV against a single-worker reference.
+
 [Greedy verification](docs/greedy.md) extends the scheduling argument
 to generation. For a deterministic causal network, Lean proves that
 batching a known next token with arbitrary guesses, accepting a prefix

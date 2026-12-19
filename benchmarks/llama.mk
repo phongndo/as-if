@@ -64,7 +64,7 @@ smol-check: smol-text build/smol-stock
 
 MATRIX_TILES := $(DOT_TILES) build/fixed.o
 MATRIX_SRC := benchmarks/llama.c benchmarks/matrix.c build/product.o $(MATRIX_TILES)
-PRODUCT_DEPS := experiments/matrix/product.h experiments/matrix/fixed.h experiments/matrix/batch24.h \
+PRODUCT_DEPS := experiments/matrix/product.h experiments/matrix/fixed.h experiments/matrix/range.h experiments/matrix/batch24.h \
 	kernels/x86_64/dot.h kernels/x86_64/fixed.h build/fixed.inc benchmarks/llama.mk
 MATRIX_DEPS := $(PRODUCT_DEPS) benchmarks/matrix.h $(DOT_HEADERS) tests/kernels/ggml_text.h $(FIXED_HEADERS)
 MATRIX_FLAGS := -Ibuild $(LLAMA_INC) -isystem $(LLAMA_DIR)/ggml/src -isystem $(LLAMA_DIR)/ggml/src/ggml-cpu \
