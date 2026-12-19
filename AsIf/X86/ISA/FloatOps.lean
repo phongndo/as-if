@@ -51,7 +51,8 @@ def fadd (f : Format) (qbit indef a b : Nat) : Nat :=
   Fused.write f .nearest nan (((read f a).add .nearest (read f b)).scale f.q)
 
 def fsub (f : Format) (qbit indef a b : Nat) : Nat :=
-  fadd f qbit indef a (fneg f b)
+  let nan := nan2 f qbit indef a b
+  Fused.write f .nearest nan (((read f a).add .nearest (read f (fneg f b))).scale f.q)
 
 def fmul (f : Format) (qbit indef a b : Nat) : Nat :=
   let nan := nan2 f qbit indef a b
@@ -60,8 +61,11 @@ def fmul (f : Format) (qbit indef a b : Nat) : Nat :=
 def fdiv (f : Format) (qbit indef a b : Nat) : Nat :=
   Division.divide f (nan2 f qbit indef a b) a b
 
-def fma (f : Format) (qbit indef a b c : Nat) : Nat :=
-  Fused.fma f .nearest (nan3 f qbit indef a b c) (read f a) (read f b) (read f c)
+def fma (f : Format) (qbit indef a b c : Nat) (negP negC : Bool := false) : Nat :=
+  let nan := nan3 f qbit indef a b c
+  let a' := if negP then fneg f a else a
+  let c' := if negC then fneg f c else c
+  Fused.fma f .nearest nan (read f a') (read f b) (read f c')
 
 def fsqrt (f : Format) (qbit indef a : Nat) : Nat :=
   let m := a % f.sign
@@ -128,10 +132,10 @@ def sub32 (a b : DWord) : DWord := BitVec.ofNat 32 (fsub .binary32 qbit32 qnan32
 def mul32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmul .binary32 qbit32 qnan32 a.toNat b.toNat)
 def div32 (a b : DWord) : DWord := BitVec.ofNat 32 (fdiv .binary32 qbit32 qnan32 a.toNat b.toNat)
 def sqrt32 (a : DWord) : DWord := BitVec.ofNat 32 (fsqrt .binary32 qbit32 qnan32 a.toNat)
-def fmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat)
-def fmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat (fneg .binary32 c.toNat))
-def fnmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 (fneg .binary32 a.toNat) b.toNat c.toNat)
-def fnmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 (fneg .binary32 a.toNat) b.toNat (fneg .binary32 c.toNat))
+def fmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat false false)
+def fmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat false true)
+def fnmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat true false)
+def fnmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat true true)
 def min32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmin .binary32 a.toNat b.toNat)
 def max32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmax .binary32 a.toNat b.toNat)
 def cmp32 (imm : Nat) (a b : DWord) : Bool := fcmp .binary32 imm a.toNat b.toNat
@@ -141,10 +145,10 @@ def sub64 (a b : QWord) : QWord := BitVec.ofNat 64 (fsub .binary64 qbit64 qnan64
 def mul64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmul .binary64 qbit64 qnan64 a.toNat b.toNat)
 def div64 (a b : QWord) : QWord := BitVec.ofNat 64 (fdiv .binary64 qbit64 qnan64 a.toNat b.toNat)
 def sqrt64 (a : QWord) : QWord := BitVec.ofNat 64 (fsqrt .binary64 qbit64 qnan64 a.toNat)
-def fmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat)
-def fmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat (fneg .binary64 c.toNat))
-def fnmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 (fneg .binary64 a.toNat) b.toNat c.toNat)
-def fnmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 (fneg .binary64 a.toNat) b.toNat (fneg .binary64 c.toNat))
+def fmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat false false)
+def fmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat false true)
+def fnmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat true false)
+def fnmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat true true)
 def min64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmin .binary64 a.toNat b.toNat)
 def max64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmax .binary64 a.toNat b.toNat)
 def cmp64 (imm : Nat) (a b : QWord) : Bool := fcmp .binary64 imm a.toNat b.toNat

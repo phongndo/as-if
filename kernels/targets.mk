@@ -54,8 +54,14 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all
-check: dot-isa dot-text tile-isa dot merge-isa
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa
+
+build/x86-isa: tests/isa/x86_isa.c tests/isa/x86_isa.S kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< tests/isa/x86_isa.S -o $@
+
+x86-isa: proof build/x86-isa
+	./build/x86-isa | lake env lean --run tests/isa/X86ISA.lean
 DOT_TILES := build/dot-x86_64.o build/dot-narrow.o
 DOT_HEADERS := kernels/x86_64/dot.h tests/kernels/live.h tests/kernels/dot_text.h
 DOT_DEPS := tests/kernels/dot.c tests/kernels/dot_reference.h $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
