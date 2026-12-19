@@ -534,3 +534,9 @@ run_cmd do
 #print axioms AsIf.X86.RMSNorm.scale32_loop_correct
 #print axioms AsIf.X86.RMSNorm.sqStep16_lane_eq_ieee
 #print axioms AsIf.X86.RMSNorm.scaleVec16_lane_eq_ieee
+#print axioms AsIf.QuantDot.vnni_unsigned_bias_identity
+#print axioms AsIf.QuantDot.int4_int8_block32_bound
+#print axioms AsIf.QuantDot.intDot_append
+#print axioms AsIf.QuantDot.nat_le_2_24_exact_binary32
+#print axioms AsIf.QuantDot.mxfp4_e8m0_mul_factor_exact
+#print axioms AsIf.QuantDot.q4_q8_gemm_batch_invariant

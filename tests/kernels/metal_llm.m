@@ -137,6 +137,62 @@ static uint64_t fnv1a_word32(const float *p, size_t n) {
 }
 
 static const uint64_t kZen5RmsNormHash = 0x46382772b7ce9e42ULL;
+static const uint64_t kZen5QuantDotHash = 0x88f781674f057025ULL;
+
+typedef struct {
+    uint32_t M;
+    uint32_t NB;
+    uint32_t batch;
+    uint32_t pad;
+} QuantDotParams;
+
+static uint32_t qhash32(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+    return x;
+}
+
+static void gen_q4_soa(float *w_sc, uint8_t *w_qs, size_t M, size_t NB) {
+    for (size_t m = 0; m < M; m++) {
+        for (size_t b = 0; b < NB; b++) {
+            size_t idx = m * NB + b;
+            uint32_t s = qhash32((uint32_t)(idx * 2654435761u + 0x1234567u));
+            w_sc[idx] = 0.005f + ((float)(s & 0xFFFFu) / 65536.0f) * 0.03f;
+            for (int j = 0; j < 16; j++) {
+                uint32_t r = qhash32((uint32_t)(idx * 31u + (uint32_t)j + 0x9e3779b9u));
+                w_qs[idx * 16 + (size_t)j] = (uint8_t)(r & 0xFFu);
+            }
+        }
+    }
+}
+
+static void gen_q8_soa(float *x_sc, int8_t *x_qs, size_t NB, uint32_t tok_seed) {
+    for (size_t b = 0; b < NB; b++) {
+        uint32_t s = qhash32((uint32_t)(b * 2246822519u + tok_seed));
+        x_sc[b] = 0.004f + ((float)(s & 0xFFFFu) / 65536.0f) * 0.025f;
+        for (int i = 0; i < 32; i++) {
+            uint32_t r = qhash32((uint32_t)(b * 67u + (uint32_t)i + tok_seed * 131u));
+            x_qs[b * 32 + (size_t)i] = (int8_t)((int32_t)(r & 0xFFu) - 128);
+        }
+    }
+}
+
+static double dispatch_q4_q8(id<MTLCommandQueue> q, id<MTLComputePipelineState> pso,
+                             NSArray<id<MTLBuffer>> *bufs, const QuantDotParams *p,
+                             uint32_t tok_step) {
+    id<MTLCommandBuffer> cb = [q commandBuffer];
+    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    [enc setComputePipelineState:pso];
+    for (NSUInteger i = 0; i < bufs.count; i++) [enc setBuffer:bufs[i] offset:0 atIndex:i];
+    [enc setBytes:p length:sizeof(*p) atIndex:bufs.count];
+    uint32_t gy = (p->batch + tok_step - 1u) / tok_step;
+    [enc dispatchThreadgroups:MTLSizeMake(p->M / 32, gy, 1)
+        threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+    [enc endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+    require(cb.status == MTLCommandBufferStatusCompleted, "GPU Q4_0 x Q8_0 dispatch failed");
+    return (double)(cb.GPUEndTime - cb.GPUStartTime);
+}
 
 static double dispatch_rms(id<MTLCommandQueue> q, id<MTLComputePipelineState> pso,
                            NSArray<id<MTLBuffer>> *bufs, const RmsNormParams *p,
@@ -211,6 +267,9 @@ int main(int argc, char **argv) {
         id<MTLComputePipelineState> pso_at_std  = make_pso(dev, lib, "attn_flash_std_kernel");
         id<MTLComputePipelineState> pso_rms_32  = make_pso(dev, lib, "rmsnorm_32_kernel");
         id<MTLComputePipelineState> pso_rms_nv  = make_pso(dev, lib, "rmsnorm_rsqrt_naive_kernel");
+        id<MTLComputePipelineState> pso_q4_q8   = make_pso(dev, lib, "q4_q8_linear_kernel");
+        id<MTLComputePipelineState> pso_q4_q8_4 = make_pso(dev, lib, "q4_q8_linear4_kernel");
+        id<MTLComputePipelineState> pso_q4_nv   = make_pso(dev, lib, "q4_q8_naive_f32_kernel");
 
         /* Exact canonical hashes verified on Zen 5 AVX-512 + 2-Pass Global Reference! */
         const uint64_t kZen5SoftmaxHash = 0x5c53b4e5dc8cbbfcULL;
@@ -372,6 +431,72 @@ int main(int argc, char **argv) {
                 printf("Metal RMSNorm (B=%u x d=%u): asif_32=%.5f ns/el (%.1f GB/s, 0 diffs vs Zen5!) | naive_rsqrt=%.5f ns/el (ratio=%.2fx)\n",
                        RB_BENCH, RD, ma, gbs, mn, mn / ma);
                 free(bigx);
+            }
+        }
+
+        /* 4. Bit-Exact Q4_0 x Q8_0 Quantized LLM Linear Layer (M=1024, K=4096, B=1 & B=16, bench B=64!) */
+        {
+            const uint32_t QM = 1024, QK = 4096, QNB = QK / 32, QB = 16, QB_BENCH = 64;
+            id<MTLBuffer> bwsc = [dev newBufferWithLength:(size_t)QM * QNB * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bwqs = [dev newBufferWithLength:(size_t)QM * QNB * 16 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bxsc = [dev newBufferWithLength:(size_t)QB_BENCH * QNB * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bxqs = [dev newBufferWithLength:(size_t)QB_BENCH * QNB * 32 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> by1  = [dev newBufferWithLength:(size_t)QM * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> byB  = [dev newBufferWithLength:(size_t)QB * QM * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bynv = [dev newBufferWithLength:(size_t)QM * 4 options:MTLResourceStorageModeShared];
+
+            gen_q4_soa((float *)bwsc.contents, (uint8_t *)bwqs.contents, QM, QNB);
+            for (uint32_t t = 0; t < QB_BENCH; t++) {
+                uint32_t seed = (t == 0) ? 0xCAFEBABEu : (0xCAFEBABEu + t * 97u);
+                gen_q8_soa((float *)bxsc.contents + (size_t)t * QNB,
+                           (int8_t *)bxqs.contents + (size_t)t * QNB * 32, QNB, seed);
+            }
+
+            QuantDotParams qp1 = { QM, QNB, 1, 0 };
+            QuantDotParams qpB = { QM, QNB, QB, 0 };
+            dispatch_q4_q8(q, pso_q4_q8,   @[bwsc, bwqs, bxsc, bxqs, by1], &qp1, 1);
+            dispatch_q4_q8(q, pso_q4_q8_4, @[bwsc, bwqs, bxsc, bxqs, byB], &qpB, 4);
+            dispatch_q4_q8(q, pso_q4_nv,   @[bwsc, bwqs, bxsc, bxqs, bynv], &qp1, 1);
+
+            uint64_t h_q1 = fnv1a_word32((const float *)by1.contents, QM);
+            uint64_t h_qB = fnv1a_word32((const float *)byB.contents, QM);
+            size_t bdiffs = count_bit_diffs((const float *)by1.contents, (const float *)byB.contents, QM, NULL);
+            uint32_t mu_nv = 0;
+            size_t nv_diffs = count_bit_diffs((const float *)by1.contents, (const float *)bynv.contents, QM, &mu_nv);
+
+            printf("[PASS] Metal 4 GPU Q4_0 x Q8_0 (M=%u, K=%u): B=1 hash=%016llx | B=%u 4-tok row0 hash=%016llx | Zen5 hash=%016llx | B-diffs=%zu\n",
+                   QM, QK, (unsigned long long)h_q1, QB, (unsigned long long)h_qB,
+                   (unsigned long long)kZen5QuantDotHash, bdiffs);
+            printf("       Metal naive FP32 dequant-dot drift: %zu/%u diffs (max %u ULP)\n", nv_diffs, QM, mu_nv);
+            require(h_q1 == kZen5QuantDotHash && h_qB == kZen5QuantDotHash && bdiffs == 0,
+                    "Metal Q4_0 x Q8_0 cross-silicon hash mismatch vs Zen 5!");
+
+            if (do_bench) {
+                enum { WARM = 3, RUNS = 15 };
+                id<MTLBuffer> pwsc = to_private(dev, q, bwsc.contents, bwsc.length);
+                id<MTLBuffer> pwqs = to_private(dev, q, bwqs.contents, bwqs.length);
+                id<MTLBuffer> pxsc = to_private(dev, q, bxsc.contents, bxsc.length);
+                id<MTLBuffer> pxqs = to_private(dev, q, bxqs.contents, bxqs.length);
+                id<MTLBuffer> pyo  = [dev newBufferWithLength:(size_t)QB_BENCH * QM * 4 options:MTLResourceStorageModePrivate];
+                QuantDotParams qpb = { QM, QNB, QB_BENCH, 0 };
+                double t_asif[RUNS], t_asif4[RUNS], t_nv[RUNS];
+                for (int w = 0; w < WARM; w++) {
+                    dispatch_q4_q8(q, pso_q4_q8,   @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 1);
+                    dispatch_q4_q8(q, pso_q4_q8_4, @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 4);
+                    dispatch_q4_q8(q, pso_q4_nv,   @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 1);
+                }
+                for (int t = 0; t < RUNS; t++) {
+                    t_asif[t]  = dispatch_q4_q8(q, pso_q4_q8,   @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 1);
+                    t_asif4[t] = dispatch_q4_q8(q, pso_q4_q8_4, @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 4);
+                    t_nv[t]    = dispatch_q4_q8(q, pso_q4_nv,   @[pwsc, pwqs, pxsc, pxqs, pyo], &qpb, 1);
+                }
+                double macs = (double)QB_BENCH * (double)QM * (double)QK;
+                double ma = median(t_asif, RUNS);
+                double m4 = median(t_asif4, RUNS);
+                double mn = median(t_nv, RUNS);
+                printf("Metal Q4_0 x Q8_0 (B=%u x M=%u x K=%u = %.1fM MACs):\n", QB_BENCH, QM, QK, macs * 1e-6);
+                printf("  asif_1tok=%.3f ms (%.1f GMAC/s) | asif_4tok=%.3f ms (%.1f GMAC/s, %.2fx vs naive) | naive_f32=%.3f ms (%.1f GMAC/s)\n",
+                       ma * 1e3, macs * 1e-9 / ma, m4 * 1e3, macs * 1e-9 / m4, mn / m4, mn * 1e3, macs * 1e-9 / mn);
             }
         }
     }

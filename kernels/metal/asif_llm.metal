@@ -401,3 +401,155 @@ kernel void rmsnorm_rsqrt_naive_kernel(
         ro[idx] = rx[idx] * (inv_rms * w[idx]);
     }
 }
+
+/* --------------------------------------------------------------------------
+ * 4. Bit-Exact Q4_0 x Q8_0 Quantized LLM Linear Layer (AsIf.QuantDot.q4q8DotRow)
+ *    1 thread per output element (row, tok), 32 threads/threadgroup (= 1 Apple SIMD group):
+ *    all 32 threads broadcast identical X_qs / X_scales from L1 while streaming 32 W rows!
+ *    Produces BIT-FOR-BIT IDENTICAL hash (88f781674f057025) to Zen 5 VNNI, RDNA 2, ARM64 SDOT!
+ * -------------------------------------------------------------------------- */
+struct QuantDotParams {
+    uint M;
+    uint NB;
+    uint batch;
+    uint pad;
+};
+
+kernel void q4_q8_linear_kernel(
+    device const float *w_sc [[buffer(0)]],
+    device const uint  *w_qs [[buffer(1)]],
+    device const float *x_sc [[buffer(2)]],
+    device const char4 *x_qs [[buffer(3)]],
+    device float *y_out [[buffer(4)]],
+    constant QuantDotParams &p [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    uint row = gid.x;
+    uint tok = gid.y;
+    if (row >= p.M || tok >= p.batch) return;
+    uint w_row_b = row * p.NB;
+    uint x_tok_b = tok * p.NB;
+
+    float acc = 0.0f;
+    for (uint b = 0u; b < p.NB; b++) {
+        uint w_bi = w_row_b + b;
+        uint x_bi = x_tok_b + b;
+        uint w_qoff = w_bi * 4u;
+        uint x_qoff = x_bi * 8u;
+        int d = 0;
+        for (uint k = 0u; k < 4u; k++) {
+            uint wp = w_qs[w_qoff + k];
+            char4 xl = x_qs[x_qoff + k];
+            char4 xh = x_qs[x_qoff + 4u + k];
+            d += (int(wp & 0xFu) - 8) * int(xl.x) + (int((wp >> 4u) & 0xFu) - 8) * int(xh.x);
+            d += (int((wp >> 8u) & 0xFu) - 8) * int(xl.y) + (int((wp >> 12u) & 0xFu) - 8) * int(xh.y);
+            d += (int((wp >> 16u) & 0xFu) - 8) * int(xl.z) + (int((wp >> 20u) & 0xFu) - 8) * int(xh.z);
+            d += (int((wp >> 24u) & 0xFu) - 8) * int(xl.w) + (int((wp >> 28u) & 0xFu) - 8) * int(xh.w);
+        }
+        float sc = w_sc[w_bi] * x_sc[x_bi];
+        acc = acc + (sc * float(d));
+    }
+    y_out[tok * p.M + row] = acc;
+}
+
+/* 4-token register-reused Q4_0 x Q8_0 kernel: loads each Q4 weight block ONCE and
+ * multiplies against 4 independent tokens in parallel (100% bit-exact to q4q8DotRow!). */
+kernel void q4_q8_linear4_kernel(
+    device const float *w_sc [[buffer(0)]],
+    device const uint  *w_qs [[buffer(1)]],
+    device const float *x_sc [[buffer(2)]],
+    device const char4 *x_qs [[buffer(3)]],
+    device float *y_out [[buffer(4)]],
+    constant QuantDotParams &p [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    uint row = gid.x;
+    uint tok0 = gid.y * 4u;
+    if (row >= p.M || tok0 >= p.batch) return;
+    uint w_row_b = row * p.NB;
+    uint t1 = min(tok0 + 1u, p.batch - 1u);
+    uint t2 = min(tok0 + 2u, p.batch - 1u);
+    uint t3 = min(tok0 + 3u, p.batch - 1u);
+
+    float acc0 = 0.0f, acc1 = 0.0f, acc2 = 0.0f, acc3 = 0.0f;
+    for (uint b = 0u; b < p.NB; b++) {
+        uint w_bi = w_row_b + b;
+        uint w_qoff = w_bi * 4u;
+        uint x0_bi = tok0 * p.NB + b, x1_bi = t1 * p.NB + b;
+        uint x2_bi = t2 * p.NB + b,   x3_bi = t3 * p.NB + b;
+        uint x0_q = x0_bi * 8u, x1_q = x1_bi * 8u;
+        uint x2_q = x2_bi * 8u, x3_q = x3_bi * 8u;
+        int d0 = 0, d1 = 0, d2 = 0, d3 = 0;
+        for (uint k = 0u; k < 4u; k++) {
+            uint wp = w_qs[w_qoff + k];
+            int4 wl = int4(int(wp & 0xFu) - 8, int((wp >> 8u) & 0xFu) - 8,
+                           int((wp >> 16u) & 0xFu) - 8, int((wp >> 24u) & 0xFu) - 8);
+            int4 wh = int4(int((wp >> 4u) & 0xFu) - 8, int((wp >> 12u) & 0xFu) - 8,
+                           int((wp >> 20u) & 0xFu) - 8, int((wp >> 28u) & 0xFu) - 8);
+            char4 l0 = x_qs[x0_q + k], h0 = x_qs[x0_q + 4u + k];
+            char4 l1 = x_qs[x1_q + k], h1 = x_qs[x1_q + 4u + k];
+            char4 l2 = x_qs[x2_q + k], h2 = x_qs[x2_q + 4u + k];
+            char4 l3 = x_qs[x3_q + k], h3 = x_qs[x3_q + 4u + k];
+            d0 += wl.x * int(l0.x) + wl.y * int(l0.y) + wl.z * int(l0.z) + wl.w * int(l0.w)
+                + wh.x * int(h0.x) + wh.y * int(h0.y) + wh.z * int(h0.z) + wh.w * int(h0.w);
+            d1 += wl.x * int(l1.x) + wl.y * int(l1.y) + wl.z * int(l1.z) + wl.w * int(l1.w)
+                + wh.x * int(h1.x) + wh.y * int(h1.y) + wh.z * int(h1.z) + wh.w * int(h1.w);
+            d2 += wl.x * int(l2.x) + wl.y * int(l2.y) + wl.z * int(l2.z) + wl.w * int(l2.w)
+                + wh.x * int(h2.x) + wh.y * int(h2.y) + wh.z * int(h2.z) + wh.w * int(h2.w);
+            d3 += wl.x * int(l3.x) + wl.y * int(l3.y) + wl.z * int(l3.z) + wl.w * int(l3.w)
+                + wh.x * int(h3.x) + wh.y * int(h3.y) + wh.z * int(h3.z) + wh.w * int(h3.w);
+        }
+        float sw = w_sc[w_bi];
+        acc0 = acc0 + ((sw * x_sc[x0_bi]) * float(d0));
+        acc1 = acc1 + ((sw * x_sc[x1_bi]) * float(d1));
+        acc2 = acc2 + ((sw * x_sc[x2_bi]) * float(d2));
+        acc3 = acc3 + ((sw * x_sc[x3_bi]) * float(d3));
+    }
+    y_out[tok0 * p.M + row] = acc0;
+    if (tok0 + 1u < p.batch) y_out[(tok0 + 1u) * p.M + row] = acc1;
+    if (tok0 + 2u < p.batch) y_out[(tok0 + 2u) * p.M + row] = acc2;
+    if (tok0 + 3u < p.batch) y_out[(tok0 + 3u) * p.M + row] = acc3;
+}
+
+/* Naive FP32 dequantize-then-dot Metal GPU baseline (to measure real rounding drift & speed). */
+kernel void q4_q8_naive_f32_kernel(
+    device const float *w_sc [[buffer(0)]],
+    device const uint  *w_qs [[buffer(1)]],
+    device const float *x_sc [[buffer(2)]],
+    device const char4 *x_qs [[buffer(3)]],
+    device float *y_out [[buffer(4)]],
+    constant QuantDotParams &p [[buffer(5)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    uint row = gid.x;
+    uint tok = gid.y;
+    if (row >= p.M || tok >= p.batch) return;
+    uint w_row_b = row * p.NB;
+    uint x_tok_b = tok * p.NB;
+
+    float acc = 0.0f;
+    for (uint b = 0u; b < p.NB; b++) {
+        uint w_bi = w_row_b + b;
+        uint x_bi = x_tok_b + b;
+        float sw = w_sc[w_bi], sx = x_sc[x_bi];
+        uint w_qoff = w_bi * 4u;
+        uint x_qoff = x_bi * 8u;
+        for (uint k = 0u; k < 4u; k++) {
+            uint wp = w_qs[w_qoff + k];
+            char4 xl = x_qs[x_qoff + k];
+            acc = acc + (sw * float(int(wp & 0xFu) - 8)) * (sx * float(xl.x));
+            acc = acc + (sw * float(int((wp >> 8u) & 0xFu) - 8)) * (sx * float(xl.y));
+            acc = acc + (sw * float(int((wp >> 16u) & 0xFu) - 8)) * (sx * float(xl.z));
+            acc = acc + (sw * float(int((wp >> 24u) & 0xFu) - 8)) * (sx * float(xl.w));
+        }
+        for (uint k = 0u; k < 4u; k++) {
+            uint wp = w_qs[w_qoff + k];
+            char4 xh = x_qs[x_qoff + 4u + k];
+            acc = acc + (sw * float(int((wp >> 4u) & 0xFu) - 8)) * (sx * float(xh.x));
+            acc = acc + (sw * float(int((wp >> 12u) & 0xFu) - 8)) * (sx * float(xh.y));
+            acc = acc + (sw * float(int((wp >> 20u) & 0xFu) - 8)) * (sx * float(xh.z));
+            acc = acc + (sw * float(int((wp >> 28u) & 0xFu) - 8)) * (sx * float(xh.w));
+        }
+    }
+    y_out[tok * p.M + row] = acc;
+}

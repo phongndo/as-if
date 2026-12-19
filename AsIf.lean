@@ -71,3 +71,4 @@ import AsIf.X86.OnlineRescale
 import AsIf.Optimizations.ActivationGate
 import AsIf.Optimizations.RMSNorm
 import AsIf.X86.RMSNorm
+import AsIf.Optimizations.QuantDot
