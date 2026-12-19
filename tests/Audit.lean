@@ -521,3 +521,16 @@ run_cmd do
 #print axioms AsIf.ActivationGate.fdiv_one_pos_and_antitone
 #print axioms AsIf.ActivationGate.sigmoid_monoSpec
 #print axioms AsIf.ActivationGate.sigmoid_ordGt_single_fcmp
+#print axioms AsIf.RMSNorm.sumSq32_append
+#print axioms AsIf.RMSNorm.rmsnorm_batch_invariant
+#print axioms AsIf.RMSNorm.rmsnorm_batch_append
+#print axioms AsIf.RMSNorm.sum_sq_nonassoc_counterexample
+#print axioms AsIf.RMSNorm.scale_assoc_counterexample
+#print axioms AsIf.X86.RMSNorm.decode_sq_0
+#print axioms AsIf.X86.RMSNorm.decode_sq_18
+#print axioms AsIf.X86.RMSNorm.sq32_loop_correct
+#print axioms AsIf.X86.RMSNorm.decode_sc_0
+#print axioms AsIf.X86.RMSNorm.decode_sc_11
+#print axioms AsIf.X86.RMSNorm.scale32_loop_correct
+#print axioms AsIf.X86.RMSNorm.sqStep16_lane_eq_ieee
+#print axioms AsIf.X86.RMSNorm.scaleVec16_lane_eq_ieee

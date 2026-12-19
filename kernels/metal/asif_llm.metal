@@ -327,3 +327,77 @@ kernel void attn_flash_std_kernel(
 
     out[gid * p.d + lid] = acc * (1.0f / denom);
 }
+
+/* --------------------------------------------------------------------------
+ * 3. Bit-Exact 32-Lane Canonical LLM RMSNorm (1 simdgroup = 32 threads per row!)
+ *    Zero shared memory, zero threadgroup barriers: 5 register-only simd_shuffle_down
+ *    steps implement the exact canonical binary tree `AsIf.RMSNorm.treeReduce32`!
+ *    Produces BIT-FOR-BIT IDENTICAL hash 46382772b7ce9e42 to Zen 5 AVX-512,
+ *    AMD RDNA 2 Vulkan GPU, and Apple M5 Pro ARM64 NEON!
+ * -------------------------------------------------------------------------- */
+struct RmsNormParams {
+    uint batch;
+    uint n_blocks;
+    float inv_d;
+    float eps;
+};
+
+kernel void rmsnorm_32_kernel(
+    device const float *x [[buffer(0)]],
+    device const float *w [[buffer(1)]],
+    device float *out [[buffer(2)]],
+    constant RmsNormParams &p [[buffer(3)]],
+    uint gid [[threadgroup_position_in_grid]],
+    uint lid [[thread_position_in_threadgroup]])
+{
+    if (gid >= p.batch) return;
+    uint d = p.n_blocks * 32u;
+    device const float *rx = x + gid * d;
+    device float *ro = out + gid * d;
+
+    float acc = 0.0f;
+    for (uint b = 0u; b < p.n_blocks; b++) {
+        float v = rx[b * 32u + lid];
+        acc = fma(v, v, acc);
+    }
+    /* Exact 5-stage binary reduction tree (32 -> 16 -> 8 -> 4 -> 2 -> 1) in registers! */
+    acc = acc + simd_shuffle_down(acc, 16u);
+    acc = acc + simd_shuffle_down(acc, 8u);
+    acc = acc + simd_shuffle_down(acc, 4u);
+    acc = acc + simd_shuffle_down(acc, 2u);
+    acc = acc + simd_shuffle_down(acc, 1u);
+    float total = simd_broadcast_first(acc);
+    float inv_rms = 1.0f / sqrt(fma(total, p.inv_d, p.eps));
+
+    for (uint b = 0u; b < p.n_blocks; b++) {
+        uint idx = b * 32u + lid;
+        ro[idx] = (rx[idx] * inv_rms) * w[idx];
+    }
+}
+
+/* Naive Metal rsqrt() baseline to measure real hardware rsqrt bit divergence! */
+kernel void rmsnorm_rsqrt_naive_kernel(
+    device const float *x [[buffer(0)]],
+    device const float *w [[buffer(1)]],
+    device float *out [[buffer(2)]],
+    constant RmsNormParams &p [[buffer(3)]],
+    uint gid [[threadgroup_position_in_grid]],
+    uint lid [[thread_position_in_threadgroup]])
+{
+    if (gid >= p.batch) return;
+    uint d = p.n_blocks * 32u;
+    device const float *rx = x + gid * d;
+    device float *ro = out + gid * d;
+
+    float acc = 0.0f;
+    for (uint b = 0u; b < p.n_blocks; b++) {
+        float v = rx[b * 32u + lid];
+        acc = fma(v, v, acc);
+    }
+    float total = simd_sum(acc);
+    float inv_rms = rsqrt(fma(total, p.inv_d, p.eps));
+    for (uint b = 0u; b < p.n_blocks; b++) {
+        uint idx = b * 32u + lid;
+        ro[idx] = rx[idx] * (inv_rms * w[idx]);
+    }
+}

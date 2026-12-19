@@ -1,0 +1,200 @@
+; Vulkan 1.1 / SPIR-V 1.3 compute shader: Bit-Exact 32-Lane Canonical LLM RMSNorm.
+; Implements AsIf.RMSNorm.rmsNorm32Row (1 workgroup = 32 threads = 1 RDNA Wave32):
+;   1. Pass 1: 32 parallel GLSL.std.450 Fma lanes (acc = fma(x, x, acc))
+;   2. Fixed 5-stage Workgroup shared-memory binary tree (32 -> 16 -> 8 -> 4 -> 2 -> 1)
+;   3. Exact IEEE-754 inv_rms = 1.0 / sqrt(fma(total, inv_d, eps)) (NoContraction)
+;   4. Pass 2: out[i] = (x[i] * inv_rms) * w[i] (NoContraction)
+; Produces BIT-FOR-BIT IDENTICAL output (hash 46382772b7ce9e42 for Llama-3 d=4096)
+; across Zen 5 AVX-512, AMD RDNA 2 GPU, Apple M5 Pro ARM64, and Apple Metal 4 GPU!
+               OpCapability Shader
+         %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %wgid %lid
+               OpExecutionMode %main LocalSize 32 1 1
+               OpDecorate %wgid BuiltIn WorkgroupId
+               OpDecorate %lid BuiltIn LocalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpMemberDecorate %pbuf 1 Offset 4
+               OpMemberDecorate %pbuf 2 Offset 8
+               OpMemberDecorate %pbuf 3 Offset 12
+               OpDecorate %fbuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %xbuf DescriptorSet 0
+               OpDecorate %xbuf Binding 0
+               OpDecorate %xbuf NonWritable
+               OpDecorate %wbuf DescriptorSet 0
+               OpDecorate %wbuf Binding 1
+               OpDecorate %wbuf NonWritable
+               OpDecorate %obuf DescriptorSet 0
+               OpDecorate %obuf Binding 2
+               OpDecorate %pvar DescriptorSet 0
+               OpDecorate %pvar Binding 3
+               OpDecorate %pvar NonWritable
+               OpDecorate %rsum NoContraction
+               OpDecorate %rms NoContraction
+               OpDecorate %inv_rms NoContraction
+               OpDecorate %p1 NoContraction
+               OpDecorate %p2 NoContraction
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+      %uvec3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %uvec3
+       %wgid = OpVariable %inptr Input
+        %lid = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %fbuf = OpTypeStruct %farr
+       %pbuf = OpTypeStruct %u32 %u32 %f32 %f32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+       %pf32 = OpTypePointer Function %f32
+       %pu32 = OpTypePointer Function %u32
+        %u32_32 = OpConstant %u32 32
+      %sharr = OpTypeArray %f32 %u32_32
+        %wgp = OpTypePointer Workgroup %sharr
+      %wgf32 = OpTypePointer Workgroup %f32
+         %sh = OpVariable %wgp Workgroup
+       %xbuf = OpVariable %fbufp StorageBuffer
+       %wbuf = OpVariable %fbufp StorageBuffer
+       %obuf = OpVariable %fbufp StorageBuffer
+       %pvar = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %u2 = OpConstant %u32 2
+         %u3 = OpConstant %u32 3
+        %u16 = OpConstant %u32 16
+       %u264 = OpConstant %u32 264
+         %f0 = OpConstant %f32 0.0
+         %f1 = OpConstant %f32 1.0
+
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %acc_v = OpVariable %pf32 Function
+        %t_v = OpVariable %pu32 Function
+      %str_v = OpVariable %pu32 Function
+     %wg_vec = OpLoad %uvec3 %wgid
+        %row = OpCompositeExtract %u32 %wg_vec 0
+    %lid_vec = OpLoad %uvec3 %lid
+          %k = OpCompositeExtract %u32 %lid_vec 0
+     %p_nb   = OpAccessChain %u32p %pvar %u0
+   %n_blocks = OpLoad %u32 %p_nb
+     %p_ba   = OpAccessChain %u32p %pvar %u1
+      %batch = OpLoad %u32 %p_ba
+     %in_b   = OpULessThan %bool %row %batch
+               OpSelectionMerge %done_all None
+               OpBranchConditional %in_b %body %done_all
+
+       %body = OpLabel
+     %p_invd = OpAccessChain %f32p %pvar %u2
+      %inv_d = OpLoad %f32 %p_invd
+     %p_eps  = OpAccessChain %f32p %pvar %u3
+        %eps = OpLoad %f32 %p_eps
+          %d = OpIMul %u32 %n_blocks %u32_32
+   %row_base = OpIMul %u32 %row %d
+               OpStore %acc_v %f0
+               OpStore %t_v %u0
+               OpBranch %p1_hdr
+
+     ; --- Pass 1: 32 parallel canonical FMA lanes ---
+     %p1_hdr = OpLabel
+               OpLoopMerge %p1_end %p1_cont None
+               OpBranch %p1_chk
+     %p1_chk = OpLabel
+         %t1 = OpLoad %u32 %t_v
+       %c_p1 = OpULessThan %bool %t1 %n_blocks
+               OpBranchConditional %c_p1 %p1_bdy %p1_end
+     %p1_bdy = OpLabel
+       %off1 = OpIMul %u32 %t1 %u32_32
+      %idx1a = OpIAdd %u32 %off1 %k
+       %idx1 = OpIAdd %u32 %row_base %idx1a
+        %xp1 = OpAccessChain %f32p %xbuf %u0 %idx1
+         %xv = OpLoad %f32 %xp1
+       %acur = OpLoad %f32 %acc_v
+       %anxt = OpExtInst %f32 %ext Fma %xv %xv %acur
+               OpStore %acc_v %anxt
+               OpBranch %p1_cont
+    %p1_cont = OpLabel
+       %t1_n = OpIAdd %u32 %t1 %u1
+               OpStore %t_v %t1_n
+               OpBranch %p1_hdr
+     %p1_end = OpLabel
+       %afin = OpLoad %f32 %acc_v
+      %sh_pk = OpAccessChain %wgf32 %sh %k
+               OpStore %sh_pk %afin
+               OpStore %str_v %u16
+               OpBranch %tr_hdr
+
+     ; --- Fixed 5-stage binary reduction tree (stride = 16, 8, 4, 2, 1) ---
+     %tr_hdr = OpLabel
+               OpLoopMerge %tr_end %tr_cont None
+               OpBranch %tr_chk
+     %tr_chk = OpLabel
+        %str = OpLoad %u32 %str_v
+       %c_tr = OpUGreaterThan %bool %str %u0
+               OpBranchConditional %c_tr %tr_bdy %tr_end
+     %tr_bdy = OpLabel
+               OpControlBarrier %u2 %u2 %u264
+       %k_lt = OpULessThan %bool %k %str
+               OpSelectionMerge %tr_after None
+               OpBranchConditional %k_lt %tr_add %tr_after
+     %tr_add = OpLabel
+        %k_p = OpIAdd %u32 %k %str
+      %sh_p2 = OpAccessChain %wgf32 %sh %k_p
+        %va  = OpLoad %f32 %sh_pk
+        %vb  = OpLoad %f32 %sh_p2
+       %rsum = OpFAdd %f32 %va %vb
+               OpStore %sh_pk %rsum
+               OpBranch %tr_after
+   %tr_after = OpLabel
+               OpBranch %tr_cont
+    %tr_cont = OpLabel
+      %str_n = OpShiftRightLogical %u32 %str %u1
+               OpStore %str_v %str_n
+               OpBranch %tr_hdr
+     %tr_end = OpLabel
+               OpControlBarrier %u2 %u2 %u264
+      %sh_p0 = OpAccessChain %wgf32 %sh %u0
+      %total = OpLoad %f32 %sh_p0
+    %mean_sq = OpExtInst %f32 %ext Fma %total %inv_d %eps
+        %rms = OpExtInst %f32 %ext Sqrt %mean_sq
+    %inv_rms = OpFDiv %f32 %f1 %rms
+
+     ; --- Pass 2: out[row*d + 32*t + k] = (x[...] * inv_rms) * w[32*t + k] ---
+               OpStore %t_v %u0
+               OpBranch %p2_hdr
+     %p2_hdr = OpLabel
+               OpLoopMerge %p2_end %p2_cont None
+               OpBranch %p2_chk
+     %p2_chk = OpLabel
+         %t2 = OpLoad %u32 %t_v
+       %c_p2 = OpULessThan %bool %t2 %n_blocks
+               OpBranchConditional %c_p2 %p2_bdy %p2_end
+     %p2_bdy = OpLabel
+       %off2 = OpIMul %u32 %t2 %u32_32
+      %ch2   = OpIAdd %u32 %off2 %k
+      %idx2  = OpIAdd %u32 %row_base %ch2
+        %xp2 = OpAccessChain %f32p %xbuf %u0 %idx2
+        %wp2 = OpAccessChain %f32p %wbuf %u0 %ch2
+        %op2 = OpAccessChain %f32p %obuf %u0 %idx2
+        %xv2 = OpLoad %f32 %xp2
+        %wv2 = OpLoad %f32 %wp2
+         %p1 = OpFMul %f32 %xv2 %inv_rms
+         %p2 = OpFMul %f32 %p1 %wv2
+               OpStore %op2 %p2
+               OpBranch %p2_cont
+    %p2_cont = OpLabel
+       %t2_n = OpIAdd %u32 %t2 %u1
+               OpStore %t_v %t2_n
+               OpBranch %p2_hdr
+     %p2_end = OpLabel
+               OpBranch %done_all
+
+   %done_all = OpLabel
+               OpReturn
+               OpFunctionEnd

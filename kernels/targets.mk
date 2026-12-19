@@ -353,6 +353,36 @@ gpu-llm-soft: build/llm_softmax_pow2.spv build/test-vulkan-llm-softmax
 gpu-llm: build/llm_softmax_pow2.spv build/test-vulkan-llm-softmax
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-softmax build/llm_softmax_pow2.spv
 
+build/rmsnorm-x86_64.o: kernels/x86_64/rmsnorm.S kernels/targets.mk | build
+	clang -c $< -o $@
+
+build/test-llm-rmsnorm: tests/kernels/llm_rmsnorm.c kernels/x86_64/llm_rmsnorm.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_rmsnorm.c build/rmsnorm-x86_64.o -lm -o $@
+
+.PHONY: llm-rmsnorm rmsnorm-text
+check: llm-rmsnorm rmsnorm-text
+llm-rmsnorm: build/test-llm-rmsnorm
+	./build/test-llm-rmsnorm
+
+rmsnorm-text: proof build/rmsnorm-x86_64.o build/test-llm-rmsnorm
+	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesSq32 as_if_rmsnorm_sq32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
+	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesScale32 as_if_rmsnorm_scale32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
+
+build/llm_rmsnorm_32.spv: kernels/vulkan/llm_rmsnorm_32.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
+	clang $(FLAGS) tests/kernels/vulkan_llm_rmsnorm.c -lvulkan -lm -o $@
+
+.PHONY: gpu-rmsnorm-soft gpu-rmsnorm
+check: gpu-rmsnorm-soft
+gpu-rmsnorm-soft: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv --soft
+
+gpu-rmsnorm: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \

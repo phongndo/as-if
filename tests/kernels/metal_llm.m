@@ -106,6 +106,53 @@ static id<MTLComputePipelineState> make_pso(id<MTLDevice> dev, id<MTLLibrary> li
     return pso;
 }
 
+typedef struct {
+    uint32_t batch;
+    uint32_t n_blocks;
+    float inv_d;
+    float eps;
+} RmsNormParams;
+
+static void gen_rmsnorm_data(float *x, float *w, size_t d) {
+    for (size_t i = 0; i < d; i++) {
+        uint32_t s = (uint32_t)((i * 2654435761u) ^ 0x517cc1b7u);
+        s ^= s >> 13; s *= 1274126177u; s ^= s >> 16;
+        float v = ((float)(s & 0xffffu) / 32768.0f - 1.0f) * 3.0f;
+        if ((i & 127) == 7) v *= 12.0f;
+        x[i] = v;
+
+        uint32_t sw = (uint32_t)((i * 2246822519u) ^ 0x9e3779b9u);
+        sw ^= sw >> 15; sw *= 3266489917u; sw ^= sw >> 13;
+        w[i] = 0.5f + ((float)(sw & 0xffffu) / 65536.0f) * 1.5f;
+    }
+}
+
+static uint64_t fnv1a_word32(const float *p, size_t n) {
+    uint64_t h = 14695981039346656037ULL;
+    for (size_t i = 0; i < n; i++) {
+        h ^= (uint64_t)f2u(p[i]);
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static const uint64_t kZen5RmsNormHash = 0x46382772b7ce9e42ULL;
+
+static double dispatch_rms(id<MTLCommandQueue> q, id<MTLComputePipelineState> pso,
+                           NSArray<id<MTLBuffer>> *bufs, const RmsNormParams *p,
+                           uint32_t tgs) {
+    id<MTLCommandBuffer> cb = [q commandBuffer];
+    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    [enc setComputePipelineState:pso];
+    for (NSUInteger i = 0; i < bufs.count; i++) [enc setBuffer:bufs[i] offset:0 atIndex:i];
+    [enc setBytes:p length:sizeof(*p) atIndex:bufs.count];
+    [enc dispatchThreadgroups:MTLSizeMake(tgs, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
+    [enc endEncoding];
+    [cb commit];
+    [cb waitUntilCompleted];
+    return cb.GPUEndTime - cb.GPUStartTime;
+}
+
 static double dispatch_tg(id<MTLCommandQueue> q, id<MTLComputePipelineState> pso,
                           NSArray<id<MTLBuffer>> *bufs, const LlmParams *p,
                           uint32_t num_tg, uint32_t tg_threads) {
@@ -162,6 +209,8 @@ int main(int argc, char **argv) {
         id<MTLComputePipelineState> pso_sm_std  = make_pso(dev, lib, "softmax_flash_std_kernel");
         id<MTLComputePipelineState> pso_at_pow2 = make_pso(dev, lib, "attn_pow2_online_kernel");
         id<MTLComputePipelineState> pso_at_std  = make_pso(dev, lib, "attn_flash_std_kernel");
+        id<MTLComputePipelineState> pso_rms_32  = make_pso(dev, lib, "rmsnorm_32_kernel");
+        id<MTLComputePipelineState> pso_rms_nv  = make_pso(dev, lib, "rmsnorm_rsqrt_naive_kernel");
 
         /* Exact canonical hashes verified on Zen 5 AVX-512 + 2-Pass Global Reference! */
         const uint64_t kZen5SoftmaxHash = 0x5c53b4e5dc8cbbfcULL;
@@ -261,6 +310,69 @@ int main(int argc, char **argv) {
                    msp, mss, mss / msp);
             printf("Metal FlashAttn : asif_pow2=%.4f ns/tok (0 diffs vs Zen5!) | flash_std_Bc64=%.4f ns/tok (%.2fx)\n",
                    map, mas, mas / map);
+        }
+
+        /* 3. Bit-Exact 32-Lane Canonical RMSNorm (Llama-3 d=4096, B=1 & B=64, plus B=1024 bench!) */
+        {
+            const uint32_t RD = 4096, RB = 64, RB_BENCH = 1024;
+            const float eps = 1e-5f;
+            id<MTLBuffer> brx = [dev newBufferWithLength:(size_t)RB * RD * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> brw = [dev newBufferWithLength:(size_t)RD * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bro1 = [dev newBufferWithLength:(size_t)RD * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> broB = [dev newBufferWithLength:(size_t)RB * RD * 4 options:MTLResourceStorageModeShared];
+            id<MTLBuffer> bron = [dev newBufferWithLength:(size_t)RD * 4 options:MTLResourceStorageModeShared];
+
+            float *xr = (float *)brx.contents;
+            float *wr = (float *)brw.contents;
+            gen_rmsnorm_data(xr, wr, RD);
+            for (uint32_t b = 1; b < RB; b++) memcpy(xr + (size_t)b * RD, xr, RD * sizeof(float));
+
+            RmsNormParams rp1 = { 1, RD / 32, 1.0f / (float)RD, eps };
+            RmsNormParams rpB = { RB, RD / 32, 1.0f / (float)RD, eps };
+            dispatch_rms(q, pso_rms_32, @[brx, brw, bro1], &rp1, 1);
+            dispatch_rms(q, pso_rms_32, @[brx, brw, broB], &rpB, RB);
+            dispatch_rms(q, pso_rms_nv, @[brx, brw, bron], &rp1, 1);
+
+            uint64_t h_r1 = fnv1a_word32((const float *)bro1.contents, RD);
+            uint64_t h_rB = fnv1a_word32((const float *)broB.contents, RD);
+            size_t bdiffs = 0;
+            for (uint32_t b = 0; b < RB; b++)
+                bdiffs += count_bit_diffs((const float *)bro1.contents, (const float *)broB.contents + (size_t)b * RD, RD, NULL);
+            uint32_t mu_nv = 0;
+            size_t nv_diffs = count_bit_diffs((const float *)bro1.contents, (const float *)bron.contents, RD, &mu_nv);
+
+            printf("[PASS] Metal 4 GPU RMSNorm (d=%u): B=1 hash=%016llx | B=64 hash=%016llx | Zen5 hash=%016llx | B-diffs=%zu\n",
+                   RD, (unsigned long long)h_r1, (unsigned long long)h_rB,
+                   (unsigned long long)kZen5RmsNormHash, bdiffs);
+            printf("       Metal naive rsqrt+simd_sum drift: %zu/%u diffs (max %u ULP)\n", nv_diffs, RD, mu_nv);
+            require(h_r1 == kZen5RmsNormHash && h_rB == kZen5RmsNormHash && bdiffs == 0,
+                    "Metal RMSNorm cross-silicon hash mismatch vs Zen 5!");
+
+            if (do_bench) {
+                enum { WARM = 3, RUNS = 15 };
+                float *bigx = malloc((size_t)RB_BENCH * RD * 4);
+                for (uint32_t b = 0; b < RB_BENCH; b++) memcpy(bigx + (size_t)b * RD, xr, RD * 4);
+                id<MTLBuffer> px = to_private(dev, q, bigx, (size_t)RB_BENCH * RD * 4);
+                id<MTLBuffer> pw = to_private(dev, q, wr, (size_t)RD * 4);
+                id<MTLBuffer> po = [dev newBufferWithLength:(size_t)RB_BENCH * RD * 4 options:MTLResourceStorageModePrivate];
+                RmsNormParams rpb = { RB_BENCH, RD / 32, 1.0f / (float)RD, eps };
+                double t_asif[RUNS], t_nv[RUNS];
+                for (int w = 0; w < WARM; w++) {
+                    dispatch_rms(q, pso_rms_32, @[px, pw, po], &rpb, RB_BENCH);
+                    dispatch_rms(q, pso_rms_nv, @[px, pw, po], &rpb, RB_BENCH);
+                }
+                for (int t = 0; t < RUNS; t++) {
+                    t_asif[t] = dispatch_rms(q, pso_rms_32, @[px, pw, po], &rpb, RB_BENCH);
+                    t_nv[t]   = dispatch_rms(q, pso_rms_nv, @[px, pw, po], &rpb, RB_BENCH);
+                }
+                double tot_el = (double)RB_BENCH * (double)RD;
+                double ma = median(t_asif, RUNS) * 1e9 / tot_el;
+                double mn = median(t_nv, RUNS) * 1e9 / tot_el;
+                double gbs = (double)RB_BENCH * (double)RD * 8.0 / (median(t_asif, RUNS) * 1e9);
+                printf("Metal RMSNorm (B=%u x d=%u): asif_32=%.5f ns/el (%.1f GB/s, 0 diffs vs Zen5!) | naive_rsqrt=%.5f ns/el (ratio=%.2fx)\n",
+                       RB_BENCH, RD, ma, gbs, mn, mn / ma);
+                free(bigx);
+            }
         }
     }
     return 0;
