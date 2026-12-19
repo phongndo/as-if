@@ -551,3 +551,9 @@ run_cmd do
 #print axioms AsIf.TransformerBlock.transformerLayer_batch_append
 #print axioms AsIf.TransformerBlock.transformerLayer_attn_congr
 #print axioms AsIf.TransformerBlock.transformerLayer_pow2_online_eq_twopass
+#print axioms AsIf.SoftmaxArgmax.exp_near_zero_rounds_to_one_counterexample
+#print axioms AsIf.SoftmaxArgmax.binary32_spacing_le_val
+#print axioms AsIf.SoftmaxArgmax.fdiv_strict_of_gap
+#print axioms AsIf.SoftmaxArgmax.fneg_involutive
+#print axioms AsIf.SoftmaxArgmax.invSigmoid_eq_sigmoid_fneg
+#print axioms AsIf.SoftmaxArgmax.invSigmoid_antitone

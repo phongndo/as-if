@@ -48,7 +48,8 @@ static Constant *truth(Type *Ty, bool V) {
 // Emit ordinary IR comparisons. In particular, `!(X <= bound)` and
 // `X > bound` behave differently for unordered X.
 static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
-                   bool NonnegativeDomain, const Edge &Invalid = {}) {
+                   bool NonnegativeDomain, const Edge &Invalid = {},
+                   bool Antitone = false) {
   Type *T = X->getType();
   Type *R = T->getWithNewType(B.getInt1Ty());
   // The original had one use of X. Multiple independent choices of an
@@ -72,6 +73,11 @@ static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
       return truth(R, false);
     if (K->isInfinity() && !K->isNegative())
       return valid();
+    if (Antitone) {
+      APFloat NegK = *K;
+      NegK.changeSign();
+      return B.CreateFCmpOGE(X, ConstantFP::get(T, NegK), "asif.ge");
+    }
     Value *Below = B.CreateFCmpOLE(X, ConstantFP::get(T, *K), "asif.le");
     return NonnegativeDomain || Invalid ? B.CreateAnd(valid(), Below) : Below;
   };
@@ -80,6 +86,11 @@ static Value *emit(IRBuilder<> &B, Value *X, Pred P, const Cuts &C,
       return valid();
     if (K->isInfinity() && !K->isNegative())
       return truth(R, false);
+    if (Antitone) {
+      APFloat NegK = *K;
+      NegK.changeSign();
+      return B.CreateFCmpOLT(X, ConstantFP::get(T, NegK), "asif.lt");
+    }
     // A nonempty cut includes the entire invalid prefix. The strict
     // comparison by itself also excludes unordered inputs.
     return B.CreateFCmpOGT(X, ConstantFP::get(T, *K), "asif.gt");
@@ -242,7 +253,7 @@ static bool foldActGate(FCmpInst &Cmp) {
     if (!MaybeCuts)
       return false;
     Result = emit(B, M->Input, P, {MaybeCuts->first, MaybeCuts->second},
-                  /*NonnegativeDomain=*/false);
+                  /*NonnegativeDomain=*/false, /*Invalid=*/{}, M->Antitone);
   }
   Cmp.replaceAllUsesWith(Result);
   Cmp.eraseFromParent();

@@ -50,8 +50,35 @@ certifying even extreme binary64 saturation cuts (`tanh(x) < 1.0` ↔ `x <= 0x40
 - **Multi-Target Codegen (`make multiarch-codegen`)**: verified clean single-compare lowering
   with zero transcendental calls across `nvptx64` (`sm_90`), `amdgcn` (`gfx1100`),
   `aarch64`, and `riscv64`.
-- **Native Differential (`make actgate-native`)**: 22 unmodified C functions (16 binary32 +
-  6 binary64) passed **35,618,972 comparisons with 0 mismatches**.
+- **Native Differential (`make actgate-native`)**: 26 unmodified C functions (19 binary32 +
+  7 binary64, including antitone 2-class softmax / 2-expert MoE router `1 / (1 + exp(z))`)
+  passed **42,294,527 comparisons with 0 mismatches**, and independently reproduced on live
+  Zen 5 glibc 2.44 our Lean-proved `SoftmaxArgmax` counterexample.
+
+## Softmax Argmax Counterexample & 2-Class Softmax / MoE Router Gates
+
+In [`AsIf/Optimizations/SoftmaxArgmax.lean`](../AsIf/Optimizations/SoftmaxArgmax.lean)
+(audited strictly under `{propext, Classical.choice, Quot.sound}`, replayed via
+`leanchecker --fresh --verbose AsIf.Optimizations.SoftmaxArgmax`), we establish three
+theorems directly addressing softmax elimination in LLMs and classifiers:
+
+1. **Formal Counterexample to Folklore `argmax(softmax(z)) = argmax(z)` (`exp_near_zero_rounds_to_one_counterexample`)**:
+   On IEEE-754 `binary32`, `z₀ = 0x3e7fffff` (`0.25 - 2^-26`) and `z₁ = 0x3e800000` (`0.25`)
+   satisfy `z₀ < z₁` (so `argmax(z) = 1`), yet `fsub(z₀, z₁) = -2^-26` (`0xb2800000`) and
+   `exp(-2^-26) ∈ [1 - 2^-26, 1]` rounds to `1.0f = exp(0)` under round-to-nearest-even —
+   creating an exact `0.5f == 0.5f` softmax tie where lowest-index-wins `argmax(softmax(z)) = 0 ≠ 1`
+   (confirmed live on Zen 5 glibc 2.44 in `make actgate-native`).
+2. **Exact Separation Sufficiency (`fdiv_strict_of_gap`)**:
+   Whenever `0 ≤ a < b` satisfy `2^22 * (b - a) > b` (`b - a > 2^-22 * b ≈ 2.38e-7 * b`, just
+   2 ULPs at `b = 1.0f`) and `b / S` lands in the normal `binary32` range, IEEE-754 division
+   preserves strict order `RN(a / S) < RN(b / S)` for **every** positive denominator `S > 0`.
+   Thus eliminating `softmax` in `argmax(softmax(z))` is 100% formally sound whenever every
+   runner-up logit satisfies `exp(z_j - m) < 1 - 2^-22`.
+3. **Antitone 2-Class Softmax & 2-Expert MoE Router Lowering (`invSigmoid_antitone`)**:
+   `1 / (1 + exp(z))` (e.g., `1 / (1 + exp(b - a)) > 0.8f`) is total antitone on `[-∞, +∞]`
+   and maps `NaN → NaN`. `as-if-actgate` matches it directly without emitting `fneg`,
+   lowering `1 / (1 + exp(b - a)) > τ` to ONE `fsub` + ONE `fcmp olt (b - a), -cut(τ)` in
+   both scalar and fixed-width vector IR (`<8 x float>`).
 - **Exhaustive ALL-`2^32` Binary32 Sweep on Zen 5** (`benchmarks/actgate_bench.c`, 3.60 s, 16 threads):
   - `sigmoid(x) > 0.8f`: **0 / 4,294,967,296** CR errors, **0** glibc 2.44 diffs, **0** `libmvec` diffs.
   - `tanhf(x) > 0.5f`: **0 / 4,294,967,296** CR errors, **0** glibc 2.44 diffs (**1** boundary

@@ -437,6 +437,7 @@ struct ActGateMatch {
   Instruction *Root = nullptr;
   Value *Input = nullptr;
   ActGateKind Kind = ActGateKind::Sigmoid;
+  bool Antitone = false; // true for 1 / (1 + exp(z)) (e.g. 2-class softmax 1/(1+exp(b-a)))
 };
 
 // Match a pure, single-use, IEEE-754 activation gate expression:
@@ -519,9 +520,11 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
                                      /*CheckNegZero=*/true))
       X = Sub->getOperand(1);
   }
-  if (!X)
-    return std::nullopt;
-  return ActGateMatch{Div, X, ActGateKind::Sigmoid};
+  if (X)
+    return ActGateMatch{Div, X, ActGateKind::Sigmoid, /*Antitone=*/false};
+  // Antitone inverted sigmoid / 2-class softmax / 2-expert MoE router:
+  //   1.0 / (1.0 + exp(z))  (e.g. z = b - a)
+  return ActGateMatch{Div, Arg, ActGateKind::Sigmoid, /*Antitone=*/true};
 }
 
 // Compute certified inclusive upper bounds {Strict, Inclusive} on X for

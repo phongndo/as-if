@@ -176,6 +176,38 @@ define i1 @tanhf_ugt_half(float %x) {
   ret i1 %r
 }
 
+; 12. Antitone 2-class softmax / 2-expert MoE router: 1 / (1 + exp(b - a)) > 0.8 -> fcmp olt (b - a), -cut
+; CHECK-LABEL: @moe2_router_gt_08(
+; CHECK-NOT:   call float @expf
+; CHECK-NOT:   fdiv
+; CHECK:       %diff = fsub float %b, %a
+; CHECK:       fcmp olt float {{%asif\.x|%diff}},
+; CHECK-NOT:   fcmp
+; CHECK:       ret i1
+define i1 @moe2_router_gt_08(float %a, float %b) {
+  %diff = fsub float %b, %a
+  %e = call float @expf(float %diff)
+  %d = fadd float 1.000000e+00, %e
+  %p = fdiv float 1.000000e+00, %d
+  %r = fcmp ogt float %p, 0x3FE99999A0000000
+  ret i1 %r
+}
+
+; 13. Fixed-width vector <8 x float> 2-class softmax gate: 1 / (1 + exp(z)) <= 0.25 -> fcmp oge z, -cut
+; CHECK-LABEL: @invsig_vec8_le_025(
+; CHECK-NOT:   llvm.exp.v8f32
+; CHECK-NOT:   fdiv
+; CHECK:       fcmp oge <8 x float> {{%asif\.x|%z}},
+; CHECK-NOT:   fcmp
+; CHECK:       ret <8 x i1>
+define <8 x i1> @invsig_vec8_le_025(<8 x float> %z) {
+  %e = call <8 x float> @llvm.exp.v8f32(<8 x float> %z)
+  %d = fadd <8 x float> splat (float 1.000000e+00), %e
+  %p = fdiv <8 x float> splat (float 1.000000e+00), %d
+  %r = fcmp ole <8 x float> %p, splat (float 2.500000e-01)
+  ret <8 x i1> %r
+}
+
 ; --- Refusal controls ---
 
 ; CHECK-LABEL: @refuse_fastmath(
