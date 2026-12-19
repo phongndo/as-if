@@ -65,9 +65,25 @@ team-asan: build/team-sanitize $(TEAM_REFS)
 bench-team: $(POOL_BINS) $(TEAM_REFS)
 	python3 -B benchmarks/team_time.py --cpu $(TEAM_CPU) --check
 
-.PHONY: readout-isa
+.PHONY: readout-isa readout-check readout-team readout-sanitize
 readout-isa: fixed-replay library-text
 	LEAN_PATH=build LEAN_NUM_THREADS=1 lake env lean -DwarningAsError=true -R tests/isa \
 		-o build/CheckReadout.olean tests/isa/CheckReadout.lean
 	LEAN_PATH=build LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" \
 		--fresh --verbose CheckReadout
+
+build/readout-plain: benchmarks/readout.c benchmarks/inference_wait.h $(LLAMA_LIB)
+	$(ROW_CC) -Ibenchmarks -Itests/kernels $(LLAMA_INC) $< $(SMOL_LIBS) -o $@
+
+build/readout build/readout-sanitize: benchmarks/readout.c benchmarks/inference_wait.h $(LLAMA_LIB)
+	$(ROW_CC) -Ibenchmarks -Itests/kernels $(MATRIX_FLAGS) -DINSPECT $(if $(filter %-sanitize,$@),$(TEAM_SAN)) \
+		$< $(SMOL_LIBS) -o $@
+
+readout-check: build/readout build/readout-plain $(POOL_BINS)
+	python3 -B benchmarks/readout.py --cpu $(TEAM_CPU) --live --team
+
+readout-sanitize: build/readout build/readout-plain build/readout-sanitize build/team-sanitize
+	python3 -B benchmarks/readout.py --cpu $(TEAM_CPU) --live --sanitize
+
+readout-team: $(POOL_BINS) build/team-sanitize
+	python3 -B benchmarks/readout.py --cpu $(TEAM_CPU) --team --sanitize

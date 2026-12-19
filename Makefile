@@ -66,6 +66,7 @@ evidence:
 	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
 	python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
 	python3 -B benchmarks/hypot_evidence.py
+	python3 -B benchmarks/readout_evidence.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only
 
