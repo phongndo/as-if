@@ -10,9 +10,14 @@
  */
     .text
     .p2align 4
+#ifdef __APPLE__
+    .globl _as_if_hypotf_lt_block4
+_as_if_hypotf_lt_block4:
+#else
     .globl as_if_hypotf_lt_block4
     .type as_if_hypotf_lt_block4, @function
 as_if_hypotf_lt_block4:
+#endif
     dup     v0.4s, v0.s[0]
     dup     v1.4s, v1.s[0]
     dup     v2.4s, v2.s[0]
@@ -33,5 +38,7 @@ as_if_hypotf_lt_block4:
     str     q7, [x2]
     str     q6, [x3]
     ret
+#ifndef __APPLE__
     .size as_if_hypotf_lt_block4, .-as_if_hypotf_lt_block4
     .section .note.GNU-stack,"",@progbits
+#endif
