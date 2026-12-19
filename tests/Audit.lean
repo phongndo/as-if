@@ -473,7 +473,16 @@ run_cmd do
 #print axioms AsIf.GPU.AMDHypot.decoded
 #print axioms AsIf.GPU.AMDHypot.tag32_sound
 #print axioms AsIf.GPU.AMDHypot.amd_hypot_core_exact
+#print axioms AsIf.GPU.PTX.ptx_ftz_unsound_for_hypot
+#print axioms AsIf.GPU.PTX.ballot32_eq_zero_iff
+#print axioms AsIf.GPU.PTX.ptx_hypot_lane_sound
+#print axioms AsIf.GPU.PTX.ptx_warp_skip_fallback
 #print axioms AsIf.AArch64.HypotBlock.decoded
 #print axioms AsIf.AArch64.HypotBlock.block4_correct
 #print axioms AsIf.RISCV.HypotBlock.decoded
 #print axioms AsIf.RISCV.HypotBlock.block_rvv_correct
+#print axioms AsIf.TPU.MXU.bf16_widen_exact
+#print axioms AsIf.TPU.MXU.mxu_batch_split_invariant
+#print axioms AsIf.TPU.MXU.mxu_column_tile_invariant
+#print axioms AsIf.TPU.MXU.mxu_k_tile_invariant
+#print axioms AsIf.TPU.MXU.vpu_hypot_lt_exact

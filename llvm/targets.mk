@@ -108,4 +108,16 @@ cbrt-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno tests/llvm/cbrt_native.c build/cbrt_native.opt.o -lm -o build/test-cbrt-llvm
 	./build/test-cbrt-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native
+.PHONY: multiarch-codegen
+multiarch-codegen: $(PLUGIN)
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
+	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
+	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
+	FileCheck --check-prefix=AMDGCN tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_amdgcn.s
+	llc -O3 -mtriple=aarch64-unknown-linux-gnu build/multiarch_codegen.after.ll -o build/multiarch_aarch64.s
+	FileCheck --check-prefix=AARCH64 tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_aarch64.s
+	llc -O3 -mtriple=riscv64-unknown-linux-gnu -mattr=+d,+v build/multiarch_codegen.after.ll -o build/multiarch_riscv64.s
+	FileCheck --check-prefix=RISCV tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_riscv64.s
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native multiarch-codegen

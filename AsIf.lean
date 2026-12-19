@@ -59,5 +59,7 @@ import AsIf.X86.HypotLoop
 import AsIf.X86.HypotCRBlock
 import AsIf.GPU.Launch
 import AsIf.GPU.AMDHypot
+import AsIf.GPU.PTX
 import AsIf.AArch64.HypotBlock
 import AsIf.RISCV.HypotBlock
+import AsIf.TPU.MXU
