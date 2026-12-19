@@ -7,6 +7,52 @@
 
 declare float @cbrtf(float) #0
 declare float @hypotf(float, float) #0
+declare float @expf(float) #0
+declare float @logf(float) #0
+
+; expf(x) > 0.5f  -->  single exact ordered comparison (zero expf on every target!)
+define i1 @exp_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp_gt_half
+; NVPTX-NOT:   expf
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: exp_gt_half:
+; AMDGCN-NOT:   expf
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: exp_gt_half:
+; AARCH64-NOT:   expf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: exp_gt_half:
+; RISCV-NOT:   expf
+; RISCV:       flt.s
+  %e = call float @expf(float %x)
+  %r = fcmp ogt float %e, 5.000000e-01
+  ret i1 %r
+}
+
+; logf(x) > -1.0f  -->  single exact ordered comparison (zero logf, auto-excludes x < 0!)
+define i1 @log_gt_neg1(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log_gt_neg1
+; NVPTX-NOT:   logf
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: log_gt_neg1:
+; AMDGCN-NOT:   logf
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: log_gt_neg1:
+; AARCH64-NOT:   logf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: log_gt_neg1:
+; RISCV-NOT:   logf
+; RISCV:       flt.s
+  %l = call float @logf(float %x)
+  %r = fcmp ogt float %l, -1.000000e+00
+  ret i1 %r
+}
 
 ; cbrtf(x) < 2.0f  -->  single exact ordered comparison (zero libm call on every target!)
 define i1 @cbrt_lt_two(float %x) {

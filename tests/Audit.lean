@@ -486,3 +486,11 @@ run_cmd do
 #print axioms AsIf.TPU.MXU.mxu_column_tile_invariant
 #print axioms AsIf.TPU.MXU.mxu_k_tile_invariant
 #print axioms AsIf.TPU.MXU.vpu_hypot_lt_exact
+#print axioms AsIf.MonotoneCompare.mono_ordLt_iff
+#print axioms AsIf.MonotoneCompare.mono_ordLe_iff
+#print axioms AsIf.MonotoneCompare.mono_ordGt_iff
+#print axioms AsIf.MonotoneCompare.mono_ordGe_iff
+#print axioms AsIf.MonotoneCompare.total_ordLt_single_fcmp
+#print axioms AsIf.MonotoneCompare.any_ordGt_single_fcmp
+#print axioms AsIf.MonotoneCompare.any_ordGe_single_fcmp
+#print axioms AsIf.MonotoneCompare.nonneg_ordLt_two_fcmp

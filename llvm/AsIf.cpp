@@ -4,6 +4,7 @@
 #include "Cbrt.h"
 #include "Chain.h"
 #include "Divide.h"
+#include "ExpLog.h"
 #include "Hypot.h"
 #include "Odd.h"
 #include "llvm/ADT/FloatingPointMode.h"
@@ -212,8 +213,41 @@ enum class Strategy {
   DivideBits,
   Difference,
   Hypot,
-  Cbrt
+  Cbrt,
+  ExpLog
 };
+
+static bool foldExpLog(FCmpInst &Cmp) {
+  Pred P = Cmp.getPredicate();
+  auto [CI, Kind] = asif::matchExpLogCall(Cmp.getOperand(0));
+  Value *Other = Cmp.getOperand(1);
+  if (!CI) {
+    std::tie(CI, Kind) = asif::matchExpLogCall(Other);
+    if (!CI)
+      return false;
+    Other = Cmp.getOperand(0);
+    P = FCmpInst::getSwappedPredicate(P);
+  }
+  auto *Y = dyn_cast<ConstantFP>(Other);
+  if (!Y)
+    return false;
+  IRBuilder<> B(&Cmp);
+  Value *X = CI->getArgOperand(0);
+  bool NonnegDom = (Kind == asif::ExpLogKind::Log || Kind == asif::ExpLogKind::Log2);
+  Value *Result;
+  if (Y->isNaN()) {
+    Result = truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0);
+  } else {
+    auto MaybeCuts = asif::expLogCuts(Kind, Y->getValueAPF());
+    if (!MaybeCuts)
+      return false;
+    Result = emit(B, X, P, {MaybeCuts->first, MaybeCuts->second}, NonnegDom);
+  }
+  Cmp.replaceAllUsesWith(Result);
+  Cmp.eraseFromParent();
+  RecursivelyDeleteTriviallyDeadInstructions(CI);
+  return true;
+}
 
 static bool foldCbrt(FCmpInst &Cmp) {
   Pred P = Cmp.getPredicate();
@@ -272,6 +306,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return asif::foldHypot(Cmp);
   if (Kind == Strategy::Cbrt)
     return foldCbrt(Cmp);
+  if (Kind == Strategy::ExpLog)
+    return foldExpLog(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -352,6 +388,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Hypot));
                   else if (Name == "as-if-cbrt")
                     FPM.addPass(AsIfPass(Strategy::Cbrt));
+                  else if (Name == "as-if-explog")
+                    FPM.addPass(AsIfPass(Strategy::ExpLog));
                   else
                     return false;
                   return true;
