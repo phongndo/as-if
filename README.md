@@ -153,41 +153,52 @@ it ran 1.58–1.59× faster than the earlier exact LLVM lowering on Zen 5.
 A handwritten two-FMA implementation using the same pairing beat both
 compiler passes. Short rows and streaming arrays behaved differently.
 
-## Unified x86-64 numerical ISA & exact `hypot` / spatial queries
+## Unified x86-64 numerical ISA, exact `hypot` / spatial queries, and `cbrt`
 
 [AsIf/X86/ISA](docs/x86-isa.md) builds a unified Lean 4 model of Legacy, REX,
 VEX, and EVEX AVX-512 numerical x86-64 instructions (16 GPRs, 32 ZMMs, 8
 opmasks, byte-addressed memory, exact IEEE-754 binary32/binary64 arithmetic,
-and x86 NaN propagation), differentially validated bit-for-bit against Zen 5
-hardware across 140 assembled AVX-512 micro-kernels (`make x86-isa`, 5,364
-output bytes).
+`VCVTPS2PD`/`VCVTPD2PS`, and x86 NaN propagation), differentially validated
+bit-for-bit against Zen 5 hardware across **144 assembled AVX-512 micro-kernels**
+(`make x86-isa`, 5,556 output bytes).
 
 Using this ISA model together with general IEEE-754 error-free transformations
-([AsIf/Float/EFT.lean](AsIf/Float/EFT.lean)) and pure integer-grid `hypot`
-semantics ([AsIf/Float/Hypot.lean](AsIf/Float/Hypot.lean), including
-kernel-checked Pythagorean exact halfway tie witnesses in both parities for
-binary32 and binary64), we formally verify exact `hypot(x, y) < r` elimination
-end-to-end from raw ELF `.text` bytes ([AsIf/X86/HypotBlock.lean](AsIf/X86/HypotBlock.lean),
-pinned via `make hypot-text`) and implement an LLVM 23 pass (`as-if-hypot`,
-[llvm/Hypot.h](llvm/Hypot.h)) that lowers binary32 `hypotf` comparisons to
-branchless auto-vectorizable binary64 Sterbenz IR. See [docs/hypot.md](docs/hypot.md)
-and the [confirmatory Zen 5 results](docs/hypot-results.md) (114 comparisons,
-3,420 paired blocks):
-- **Verified AVX-512 `hypot < r` kernels**: `0.050–0.057 ns/elem` FP32
-  (**36.5×–143.5×** vs glibc scalar `hypotf`, **91×–97×** streaming RAM,
-  **2.0×–2.5× faster** than non-exact glibc `libmvec` which has 14.8% rounding
-  errors); `0.112–0.116 ns/elem` FP64 (**25.3×–70.7×** vs glibc scalar `hypot`,
-  **2.2×–2.8× faster** than `libmvec` which has 13.9% errors).
-- **LLVM 23 `as-if-hypot` pass (portable C, `-fno-fast-math`)**: **9.95×** on
-  FP32 loops (auto-vectorized into AVX-512, even on 50% near-circle adversarial
-  inputs) and **2.0×–4.5×** on FP64 loops.
-- **Correctly-rounded AVX-512 `hypotf`/`hypot`**: **7.2×–8.0×** (FP32) and
-  **6.5×–6.7×** (FP64) faster than scalar glibc with **0 rounding errors**
-  (fixing glibc scalar FP64's near-circle rounding errors).
-- **End-to-end 2D spatial radius-query / DBSCAN CSR neighbor graph** ($N = 16{,}384$
-  points, grid build + query + CSR output, identical graph SHA-256): **5.78×–5.98×**
-  (FP32) and **9.70×–9.78×** (FP64) with verified AVX-512 cell scans, and
-  **3.13×–3.20×** (FP64) from the LLVM pass alone with zero source changes.
+([AsIf/Float/EFT.lean](AsIf/Float/EFT.lean)) and pure integer-grid semantics
+([AsIf/Float/Hypot.lean](AsIf/Float/Hypot.lean), [AsIf/Float/Cbrt.lean](AsIf/Float/Cbrt.lean)),
+we close the machine-code proof gap across **four assembled AVX-512 ELF routines**
+(pinned via `make hypot-text`: `as_if_hypotf_lt_block16`, the full 456-byte
+2×-unrolled loop `as_if_hypotf_lt_row`, `as_if_hypot_lt_block8`, and the
+154-byte widened binary64 CR block `as_if_hypotf_cr_block8`), ship two LLVM 23
+passes (`as-if-hypot` with runtime `r` & 3D `hypot3`, and `as-if-cbrt`), and
+confirm end-to-end Zen 5 wins against CORE-MATH, glibc 2.44, `libmvec`, and
+PyTorch 2.16.0+cpu. See [docs/hypot.md](docs/hypot.md),
+[docs/hypot-results.md](docs/hypot-results.md) (174 comparisons, 5,220 paired
+blocks), and [docs/cbrt.md](docs/cbrt.md) (54 comparisons, 1,620 paired blocks):
+- **Verified AVX-512 `hypot < r` kernels**: `0.050–0.057 ns/elem` FP32 uniform
+  (**35.1×–143.9×** vs glibc scalar, **86×–96×** streaming RAM, **2.0×–2.2× faster**
+  than non-exact `libmvec` with 14.8% errors, **14.1× faster** than PyTorch
+  `torch.hypot < 1`); **`0.130–0.139 ns/elem`** (**15.9×–56.6×**) even on 50%
+  adversarial ±5 ULP near-circle inputs via branchless AVX-512 binary64 Sterbenz;
+  `0.112–0.120 ns/elem` FP64 (**25.1×–71.7×** vs glibc scalar, **2.2×–2.3× faster**
+  than `libmvec` with 13.9% errors, **11.7× faster** than PyTorch).
+- **Correctly-rounded AVX-512 `hypotf`/`hypot` vs CORE-MATH (0 errors)**:
+  **14.7×–16.7×** faster than CORE-MATH `cr_hypotf` (`0.189–0.201 ns/elem`,
+  **2.86× faster** than PyTorch `torch.hypot`) and **9.7×–9.9×** faster than
+  CORE-MATH `cr_hypot` (`0.339–0.341 ns/elem`, **3.34× faster** than PyTorch).
+- **End-to-end 2D & 3D spatial radius-query CSR neighbor graphs** ($N = 16{,}384$,
+  full pipeline, bit-for-bit SHA-256 identical across 6.85M–8.15M edges):
+  **14.8×–15.5×** (2D FP32), **27.1×–27.5×** (2D FP64), **16.2×–17.4×** (3D FP32),
+  and **13.6×–13.9×** (3D FP64) with boxless 2-FMA/3-FMA + `vpcompressd`;
+  **1.91×–1.95×** (2D FP32), **4.34×–4.42×** (2D FP64), and **2.62×–2.72×** (3D)
+  from `as-if-hypot` alone with zero source changes (pass overhead `9.38 µs/site`).
+- **Second ubiquitous `libm` target (`cbrt`)**: Lean proves `Cbrt.no_tie` (zero
+  halfway ties in any binary format) and exact single-`fcmp` preimages; pure
+  16-wide FP32 AVX-512 TwoProd+Halley `as_if_cbrtf_row` has **0 errors across all
+  $2^{32}$ binary32 inputs** (vs `libmvec`'s **35.35%** error rate) at
+  `0.189–0.195 ns/elem` (**11.9×–12.4×** faster than CORE-MATH `cr_cbrtf`,
+  **12.9×–13.2×** faster than glibc `cbrtf`); `as-if-cbrt` LLVM 23 pass delivers
+  **107×–177×** (FP32) and **146×–256×** (FP64) on `cbrt(x) < c` loops (pass
+  overhead `0.78 µs/site`).
 
 ## Run
 
@@ -253,10 +264,13 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
 | `make readout-isa readout-bindings readout-certs` | [Readout selection equivalence](docs/readout.md), ELF SwiGLU + GGUF bindings, and fresh Lean certificates for all 74 score rows & 12 competing dot pairs |
 | `make readout-check readout-team readout-sanitize` | Two-row readout counterexamples (`[xd`, `."l`), causal interventions, and multi-worker/layout/sanitizer controls |
-| `make x86-isa` | Differentially validate the [unified x86-64 AVX-512 ISA model](docs/x86-isa.md) against Zen 5 hardware across 140 kernels |
-| `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning |
-| `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 auto-vectorized native differential tests |
-| `make bench-hypot` | Build both link layouts for the [hypot and spatial radius-query study](benchmarks/hypot-plan.md) |
+| `make x86-isa` | Differentially validate the [unified x86-64 AVX-512 ISA model](docs/x86-isa.md) against Zen 5 hardware across 144 kernels |
+| `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning for all 4 proved routines |
+| `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 native differential tests (constant, runtime `r`, 3D `hypot3`) |
+| `make bench-hypot` | Build both link layouts for the [hypot and 2D/3D spatial radius-query study](benchmarks/hypot-v2-plan.md) |
+| `make cbrt cbrt-all` | Quick / exhaustive all-$2^{32}$ binary32 tests for [pure-FP32 AVX-512 TwoProd+Halley `cbrtf`](docs/cbrt.md) |
+| `make cbrt-ir cbrt-native` | LLVM 23 `as-if-cbrt` FileCheck refusal controls and 4.9M-point Zen 5 differential test against exact integer midpoints |
+| `make bench-cbrt` | Build both link layouts for the [cbrt study](benchmarks/cbrt-plan.md) |
 | `make gpu-soft` | Linux software Vulkan test through Mesa lavapipe |
 | `make gpu` | Linux hardware test through the configured Vulkan driver; refuses CPU devices |
 | `make gpu-amd` / `make gpu-isa` | Pinned RADV hardware test / native instruction dump in `build/bf16-amd.dis` |
