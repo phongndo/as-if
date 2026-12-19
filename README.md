@@ -251,6 +251,8 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make ffmpeg-build speech-fetch` then `make -j2 ffmpeg-check` | Optional [RMS tests](docs/rms.md) on FFmpeg graphs and three speech excerpts |
 | `make lowering` | Host Clang lowering in `build/row.ll` and `build/row.s`, packed-output checks |
 | `make artifacts` | Disassembly and SHA-256 digests of the ELF text sections and SPIR-V module |
+| `make readout-isa readout-bindings readout-certs` | [Readout selection equivalence](docs/readout.md), ELF SwiGLU + GGUF bindings, and fresh Lean certificates for all 74 score rows & 12 competing dot pairs |
+| `make readout-check readout-team readout-sanitize` | Two-row readout counterexamples (`[xd`, `."l`), causal interventions, and multi-worker/layout/sanitizer controls |
 | `make x86-isa` | Differentially validate the [unified x86-64 AVX-512 ISA model](docs/x86-isa.md) against Zen 5 hardware across 140 kernels |
 | `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning |
 | `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 auto-vectorized native differential tests |
