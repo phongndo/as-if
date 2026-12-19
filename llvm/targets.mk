@@ -12,8 +12,9 @@ OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -ve
 OPT_HYPOT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-hypot -verify-each
 OPT_CBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cbrt -verify-each
 OPT_EXPLOG := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-explog -verify-each
+OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -111,7 +112,7 @@ cbrt-native: $(PLUGIN)
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
@@ -133,4 +134,16 @@ explog-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno tests/llvm/explog_native.c build/explog_native.opt.o -lm -o build/test-explog-llvm
 	./build/test-explog-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native multiarch-codegen
+.PHONY: actgate-ir actgate-native
+actgate-ir: $(PLUGIN)
+	$(OPT_ACTGATE) -S tests/llvm/actgate.ll -o build/actgate.after.ll
+	FileCheck tests/llvm/actgate.ll --input-file=build/actgate.after.ll
+
+actgate-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/actgate_native.c -o build/actgate_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-actgate),default<O3>" -verify-each build/actgate_native.before.ll -o build/actgate_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/actgate_native.opt.bc -o build/actgate_native.opt.o
+	$(ROW_CC) -fno-math-errno tests/llvm/actgate_native.c build/actgate_native.opt.o -lm -o build/test-actgate-llvm
+	./build/test-actgate-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native multiarch-codegen

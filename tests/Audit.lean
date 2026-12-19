@@ -516,3 +516,8 @@ run_cmd do
 #print axioms AsIf.OnlineSoftmax.batch_eval_invariant
 #print axioms AsIf.X86.OnlineRescale.decode_rescale16
 #print axioms AsIf.X86.OnlineRescale.rescale_add16_correct
+#print axioms AsIf.ActivationGate.word_fneg_antitone
+#print axioms AsIf.ActivationGate.fadd_one_pos_and_mono
+#print axioms AsIf.ActivationGate.fdiv_one_pos_and_antitone
+#print axioms AsIf.ActivationGate.sigmoid_monoSpec
+#print axioms AsIf.ActivationGate.sigmoid_ordGt_single_fcmp

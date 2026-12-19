@@ -9,6 +9,77 @@ declare float @cbrtf(float) #0
 declare float @hypotf(float, float) #0
 declare float @expf(float) #0
 declare float @logf(float) #0
+declare float @tanhf(float) #0
+declare float @erff(float) #0
+
+; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
+define i1 @sigmoid_gt_08(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sigmoid_gt_08
+; NVPTX-NOT:   expf
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: sigmoid_gt_08:
+; AMDGCN-NOT:   expf
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: sigmoid_gt_08:
+; AARCH64-NOT:   expf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: sigmoid_gt_08:
+; RISCV-NOT:   expf
+; RISCV:       flt.s
+  %nx = fneg float %x
+  %e = call float @expf(float %nx)
+  %d = fadd float 1.000000e+00, %e
+  %s = fdiv float 1.000000e+00, %d
+  %r = fcmp ogt float %s, 0x3FE99999A0000000
+  ret i1 %r
+}
+
+; tanhf(x) > 0.5f  -->  single exact ordered comparison (zero tanhf!)
+define i1 @tanh_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_gt_half
+; NVPTX-NOT:   tanhf
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: tanh_gt_half:
+; AMDGCN-NOT:   tanhf
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: tanh_gt_half:
+; AARCH64-NOT:   tanhf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: tanh_gt_half:
+; RISCV-NOT:   tanhf
+; RISCV:       flt.s
+  %t = call float @tanhf(float %x)
+  %r = fcmp ogt float %t, 5.000000e-01
+  ret i1 %r
+}
+
+; erff(x) > 0.5f  -->  single exact ordered comparison (zero erff!)
+define i1 @erf_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erf_gt_half
+; NVPTX-NOT:   erff
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: erf_gt_half:
+; AMDGCN-NOT:   erff
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: erf_gt_half:
+; AARCH64-NOT:   erff
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: erf_gt_half:
+; RISCV-NOT:   erff
+; RISCV:       flt.s
+  %e = call float @erff(float %x)
+  %r = fcmp ogt float %e, 5.000000e-01
+  ret i1 %r
+}
 
 ; expf(x) > 0.5f  -->  single exact ordered comparison (zero expf on every target!)
 define i1 @exp_gt_half(float %x) {

@@ -68,3 +68,4 @@ import AsIf.RISCV.HypotBlock
 import AsIf.TPU.MXU
 import AsIf.Optimizations.OnlineSoftmax
 import AsIf.X86.OnlineRescale
+import AsIf.Optimizations.ActivationGate

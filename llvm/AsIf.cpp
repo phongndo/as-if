@@ -1,5 +1,6 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
+#include "ActGate.h"
 #include "BFOne.h"
 #include "Cbrt.h"
 #include "Chain.h"
@@ -214,8 +215,40 @@ enum class Strategy {
   Difference,
   Hypot,
   Cbrt,
-  ExpLog
+  ExpLog,
+  ActGate
 };
+
+static bool foldActGate(FCmpInst &Cmp) {
+  Pred P = Cmp.getPredicate();
+  auto M = asif::matchActGate(Cmp.getOperand(0));
+  Value *Other = Cmp.getOperand(1);
+  if (!M) {
+    M = asif::matchActGate(Other);
+    if (!M)
+      return false;
+    Other = Cmp.getOperand(0);
+    P = FCmpInst::getSwappedPredicate(P);
+  }
+  auto MaybeY = asif::actgate_detail::getConstantFP(Other);
+  if (!MaybeY)
+    return false;
+  IRBuilder<> B(&Cmp);
+  Value *Result;
+  if (MaybeY->isNaN()) {
+    Result = truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0);
+  } else {
+    auto MaybeCuts = asif::actGateCuts(M->Kind, *MaybeY);
+    if (!MaybeCuts)
+      return false;
+    Result = emit(B, M->Input, P, {MaybeCuts->first, MaybeCuts->second},
+                  /*NonnegativeDomain=*/false);
+  }
+  Cmp.replaceAllUsesWith(Result);
+  Cmp.eraseFromParent();
+  RecursivelyDeleteTriviallyDeadInstructions(M->Root);
+  return true;
+}
 
 static bool foldExpLog(FCmpInst &Cmp) {
   Pred P = Cmp.getPredicate();
@@ -308,6 +341,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return foldCbrt(Cmp);
   if (Kind == Strategy::ExpLog)
     return foldExpLog(Cmp);
+  if (Kind == Strategy::ActGate)
+    return foldActGate(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -390,6 +425,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Cbrt));
                   else if (Name == "as-if-explog")
                     FPM.addPass(AsIfPass(Strategy::ExpLog));
+                  else if (Name == "as-if-actgate")
+                    FPM.addPass(AsIfPass(Strategy::ActGate));
                   else
                     return false;
                   return true;
