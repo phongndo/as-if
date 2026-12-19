@@ -11,8 +11,12 @@
 /* External symbols from hypot_llvm.c (stock vs as-if-hypot pass). */
 extern void stock_llvm_hypotf_lt_1(const float *, const float *, uint8_t *, size_t);
 extern void opt_llvm_hypotf_lt_1(const float *, const float *, uint8_t *, size_t);
+extern void stock_llvm_hypotf_lt_runtime(const float *, const float *, uint8_t *, size_t, float);
+extern void opt_llvm_hypotf_lt_runtime(const float *, const float *, uint8_t *, size_t, float);
 extern void stock_llvm_hypot_lt_1(const double *, const double *, uint8_t *, size_t);
 extern void opt_llvm_hypot_lt_1(const double *, const double *, uint8_t *, size_t);
+extern void stock_llvm_hypotf3_lt_1(const float *, const float *, const float *, uint8_t *, size_t);
+extern void opt_llvm_hypotf3_lt_1(const float *, const float *, const float *, uint8_t *, size_t);
 
 extern size_t stock_spatial_2d_f32(
     const float *, const float *, size_t, float, float, int, int,
@@ -26,10 +30,52 @@ extern size_t stock_spatial_2d_f64(
 extern size_t opt_spatial_2d_f64(
     const double *, const double *, size_t, double, double, int, int,
     int32_t *, int32_t *, double *, double *, int32_t *, int32_t *, int32_t *, size_t);
+extern size_t stock_spatial_3d_f32(
+    const float *, const float *, const float *, size_t, int,
+    int32_t *, int32_t *, float *, float *, float *, int32_t *, int32_t *, int32_t *, size_t);
+extern size_t opt_spatial_3d_f32(
+    const float *, const float *, const float *, size_t, int,
+    int32_t *, int32_t *, float *, float *, float *, int32_t *, int32_t *, int32_t *, size_t);
+extern size_t stock_spatial_3d_f64(
+    const double *, const double *, const double *, size_t, int,
+    int32_t *, int32_t *, double *, double *, double *, int32_t *, int32_t *, int32_t *, size_t);
+extern size_t opt_spatial_3d_f64(
+    const double *, const double *, const double *, size_t, int,
+    int32_t *, int32_t *, double *, double *, double *, int32_t *, int32_t *, int32_t *, size_t);
 
 /* glibc libmvec AVX-512 symbols (for accuracy + speed reference control). */
 extern __m512 _ZGVeN16vv_hypotf(__m512, __m512);
 extern __m512d _ZGVeN8vv_hypot(__m512d, __m512d);
+
+#ifdef HAVE_COREMATH
+extern float cr_hypotf(float, float);
+extern double cr_hypot(double, double);
+#endif
+
+/* Faithful C++17 std::hypot(x, y, z)-equivalent scalar 3D hypot definitions. */
+float hypot3f(float x, float y, float z) {
+    float ax = fabsf(x), ay = fabsf(y), az = fabsf(z);
+    if (isinf(ax) || isinf(ay) || isinf(az)) return INFINITY;
+    if (isnan(ax) || isnan(ay) || isnan(az)) return NAN;
+    float m = ax > ay ? ax : ay;
+    if (az > m) m = az;
+    if (m == 0.0f) return 0.0f;
+    double dx = (double)ax / (double)m;
+    double dy = (double)ay / (double)m;
+    double dz = (double)az / (double)m;
+    return (float)((double)m * sqrt(dx * dx + dy * dy + dz * dz));
+}
+
+double hypot3(double x, double y, double z) {
+    double ax = fabs(x), ay = fabs(y), az = fabs(z);
+    if (isinf(ax) || isinf(ay) || isinf(az)) return INFINITY;
+    if (isnan(ax) || isnan(ay) || isnan(az)) return NAN;
+    double m = ax > ay ? ax : ay;
+    if (az > m) m = az;
+    if (m == 0.0) return 0.0;
+    double rx = ax / m, ry = ay / m, rz = az / m;
+    return m * sqrt(rx * rx + ry * ry + rz * rz);
+}
 
 static inline uint64_t splitmix64(uint64_t *s) {
     uint64_t z = (*s += 0x9e3779b97f4a7c15ULL);
@@ -143,6 +189,52 @@ void spatial_inputs_2d64(double *x, double *y, size_t n, uint32_t seed) {
     }
 }
 
+void spatial_inputs_3d32(float *x, float *y, float *z, size_t n, uint32_t seed) {
+    uint64_t s = 0xd1b54a32d192ed03ULL ^ ((uint64_t)seed * 0x9e3779b97f4a7c15ULL);
+    const float cx[8] = {0.20f, 0.75f, 0.35f, 0.80f, 0.25f, 0.65f, 0.50f, 0.82f};
+    const float cy[8] = {0.25f, 0.70f, 0.80f, 0.30f, 0.55f, 0.20f, 0.50f, 0.78f};
+    const float cz[8] = {0.30f, 0.25f, 0.65f, 0.75f, 0.80f, 0.45f, 0.50f, 0.20f};
+    for (size_t i = 0; i < n; i++) {
+        if ((i & 3) != 0) {
+            int k = (int)(splitmix64(&s) & 7);
+            double px = (double)cx[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            double py = (double)cy[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            double pz = (double)cz[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            if (px < 0.0) px = 0.0; else if (px > 0.999999) px = 0.999999;
+            if (py < 0.0) py = 0.0; else if (py > 0.999999) py = 0.999999;
+            if (pz < 0.0) pz = 0.0; else if (pz > 0.999999) pz = 0.999999;
+            x[i] = (float)px; y[i] = (float)py; z[i] = (float)pz;
+        } else {
+            x[i] = (float)(u01(&s) * 0.999999);
+            y[i] = (float)(u01(&s) * 0.999999);
+            z[i] = (float)(u01(&s) * 0.999999);
+        }
+    }
+}
+
+void spatial_inputs_3d64(double *x, double *y, double *z, size_t n, uint32_t seed) {
+    uint64_t s = 0x94d049bb133111ebULL ^ ((uint64_t)seed * 0x9e3779b97f4a7c15ULL);
+    const double cx[8] = {0.20, 0.75, 0.35, 0.80, 0.25, 0.65, 0.50, 0.82};
+    const double cy[8] = {0.25, 0.70, 0.80, 0.30, 0.55, 0.20, 0.50, 0.78};
+    const double cz[8] = {0.30, 0.25, 0.65, 0.75, 0.80, 0.45, 0.50, 0.20};
+    for (size_t i = 0; i < n; i++) {
+        if ((i & 3) != 0) {
+            int k = (int)(splitmix64(&s) & 7);
+            double px = cx[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            double py = cy[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            double pz = cz[k] + (u01(&s) + u01(&s) + u01(&s) - 1.5) * 0.14;
+            if (px < 0.0) px = 0.0; else if (px > 0.999999) px = 0.999999;
+            if (py < 0.0) py = 0.0; else if (py > 0.999999) py = 0.999999;
+            if (pz < 0.0) pz = 0.0; else if (pz > 0.999999) pz = 0.999999;
+            x[i] = px; y[i] = py; z[i] = pz;
+        } else {
+            x[i] = u01(&s) * 0.999999;
+            y[i] = u01(&s) * 0.999999;
+            z[i] = u01(&s) * 0.999999;
+        }
+    }
+}
+
 /* -------------------------------------------------------------------------
  * Isolated kernels
  * ------------------------------------------------------------------------- */
@@ -222,6 +314,14 @@ static void stock_hypotf_cr_impl(const float *x, const float *y, float *out, siz
     for (size_t i = 0; i < n; i++) out[i] = hypotf(x[i], y[i]);
 }
 
+static void coremath_hypotf_cr_impl(const float *x, const float *y, float *out, size_t n) {
+#ifdef HAVE_COREMATH
+    for (size_t i = 0; i < n; i++) out[i] = cr_hypotf(x[i], y[i]);
+#else
+    for (size_t i = 0; i < n; i++) out[i] = as_if_hypotf_cr_scalar(x[i], y[i]);
+#endif
+}
+
 static void asif_hypotf_cr_impl(const float *x, const float *y, float *out, size_t n) {
     as_if_hypotf_cr_array(x, y, out, n);
 }
@@ -235,6 +335,14 @@ static void libmvec_hypotf_val_impl(const float *x, const float *y, float *out, 
 
 static void stock_hypot_cr_impl(const double *x, const double *y, double *out, size_t n) {
     for (size_t i = 0; i < n; i++) out[i] = hypot(x[i], y[i]);
+}
+
+static void coremath_hypot_cr_impl(const double *x, const double *y, double *out, size_t n) {
+#ifdef HAVE_COREMATH
+    for (size_t i = 0; i < n; i++) out[i] = cr_hypot(x[i], y[i]);
+#else
+    for (size_t i = 0; i < n; i++) out[i] = as_if_hypot_cr_scalar(x[i], y[i]);
+#endif
 }
 
 static void asif_hypot_cr_impl(const double *x, const double *y, double *out, size_t n) {
@@ -318,7 +426,6 @@ size_t avx512_spatial_2d_f32(
     }
     const as_if_hypotf_plan plan = as_if_hypotf_make_plan(r);
     const __m512i absmask = _mm512_set1_epi32(0x7fffffff);
-    const __m512 vr = _mm512_set1_ps(plan.r);
     const __m512 vc = _mm512_set1_ps(plan.neg_cut);
     const __m512 ve = _mm512_set1_ps(plan.eps);
     const __m512 vz = _mm512_setzero_ps();
@@ -342,15 +449,10 @@ size_t avx512_spatial_2d_f32(
             for (; q + 16 <= end; q += 16) {
                 __m512 dx = _mm512_sub_ps(_mm512_loadu_ps(sx + q), vpx);
                 __m512 dy = _mm512_sub_ps(_mm512_loadu_ps(sy + q), vpy);
-                __m512 adx = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(dx), absmask));
-                __m512 ady = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(dy), absmask));
-                __mmask16 box = _mm512_cmp_ps_mask(adx, vr, _CMP_LT_OQ);
-                box = _mm512_mask_cmp_ps_mask(box, ady, vr, _CMP_LT_OQ);
-                if (!box) continue;
                 __m512 d = _mm512_fmadd_ps(dy, dy, _mm512_fmadd_ps(dx, dx, vc));
                 __m512 ad = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(d), absmask));
-                __mmask16 amb = _mm512_mask_cmp_ps_mask(box, ad, ve, _CMP_LE_OQ);
-                __mmask16 res = _mm512_mask_cmp_ps_mask(box, d, vz, _CMP_LT_OQ);
+                __mmask16 amb = _mm512_cmp_ps_mask(ad, ve, _CMP_LE_OQ);
+                __mmask16 res = _mm512_cmp_ps_mask(d, vz, _CMP_LT_OQ);
                 if (__builtin_expect(amb != 0, 0)) {
                     uint32_t m = (uint32_t)amb;
                     while (m) {
@@ -363,12 +465,21 @@ size_t avx512_spatial_2d_f32(
                         m &= m - 1u;
                     }
                 }
-                uint32_t hits = (uint32_t)res;
-                while (hits) {
-                    unsigned lane = (unsigned)__builtin_ctz(hits);
-                    if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
-                    edges++;
-                    hits &= hits - 1u;
+                if (res) {
+                    size_t cnt = (size_t)__builtin_popcount((uint32_t)res);
+                    if (__builtin_expect(edges + 16 <= max_edges, 1)) {
+                        __m512i vidx = _mm512_loadu_si512(sidx + q);
+                        _mm512_mask_compressstoreu_epi32(neighbors + edges, res, vidx);
+                        edges += cnt;
+                    } else {
+                        uint32_t hits = (uint32_t)res;
+                        while (hits) {
+                            unsigned lane = (unsigned)__builtin_ctz(hits);
+                            if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
+                            edges++;
+                            hits &= hits - 1u;
+                        }
+                    }
                 }
             }
             for (; q < end; q++) {
@@ -419,7 +530,6 @@ size_t avx512_spatial_2d_f64(
     }
     const as_if_hypot_plan plan = as_if_hypot_make_plan(r);
     const __m512i absmask = _mm512_set1_epi64(0x7fffffffffffffffLL);
-    const __m512d vr = _mm512_set1_pd(plan.r);
     const __m512d vc = _mm512_set1_pd(plan.neg_cut);
     const __m512d ve = _mm512_set1_pd(plan.eps);
     const __m512d vz = _mm512_setzero_pd();
@@ -443,15 +553,10 @@ size_t avx512_spatial_2d_f64(
             for (; q + 8 <= end; q += 8) {
                 __m512d dx = _mm512_sub_pd(_mm512_loadu_pd(sx + q), vpx);
                 __m512d dy = _mm512_sub_pd(_mm512_loadu_pd(sy + q), vpy);
-                __m512d adx = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(dx), absmask));
-                __m512d ady = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(dy), absmask));
-                __mmask8 box = _mm512_cmp_pd_mask(adx, vr, _CMP_LT_OQ);
-                box = _mm512_mask_cmp_pd_mask(box, ady, vr, _CMP_LT_OQ);
-                if (!box) continue;
                 __m512d d = _mm512_fmadd_pd(dy, dy, _mm512_fmadd_pd(dx, dx, vc));
                 __m512d ad = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(d), absmask));
-                __mmask8 amb = _mm512_mask_cmp_pd_mask(box, ad, ve, _CMP_LE_OQ);
-                __mmask8 res = _mm512_mask_cmp_pd_mask(box, d, vz, _CMP_LT_OQ);
+                __mmask8 amb = _mm512_cmp_pd_mask(ad, ve, _CMP_LE_OQ);
+                __mmask8 res = _mm512_cmp_pd_mask(d, vz, _CMP_LT_OQ);
                 if (__builtin_expect(amb != 0, 0)) {
                     uint32_t m = (uint32_t)amb;
                     while (m) {
@@ -464,18 +569,258 @@ size_t avx512_spatial_2d_f64(
                         m &= m - 1u;
                     }
                 }
-                uint32_t hits = (uint32_t)res;
-                while (hits) {
-                    unsigned lane = (unsigned)__builtin_ctz(hits);
-                    if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
-                    edges++;
-                    hits &= hits - 1u;
+                if (res) {
+                    size_t cnt = (size_t)__builtin_popcount((uint32_t)res);
+                    if (__builtin_expect(edges + 8 <= max_edges, 1)) {
+                        __m256i vidx = _mm256_loadu_si256((const __m256i *)(sidx + q));
+                        _mm256_mask_compressstoreu_epi32(neighbors + edges, res, vidx);
+                        edges += cnt;
+                    } else {
+                        uint32_t hits = (uint32_t)res;
+                        while (hits) {
+                            unsigned lane = (unsigned)__builtin_ctz(hits);
+                            if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
+                            edges++;
+                            hits &= hits - 1u;
+                        }
+                    }
                 }
             }
             for (; q < end; q++) {
                 if (as_if_hypot_lt_exact(sx[q] - px, sy[q] - py, r)) {
                     if (edges < max_edges) neighbors[edges] = sidx[q];
                     edges++;
+                }
+            }
+        }
+    }
+    offsets[n] = (int32_t)edges;
+    return edges;
+}
+
+/* End-to-end 3D AVX-512 verified spatial radius-query (3-FMA + vpcompressd). */
+size_t avx512_spatial_3d_f32(
+    const float *restrict x, const float *restrict y, const float *restrict z, size_t n,
+    int gcnt,
+    int32_t *restrict cell_head, int32_t *restrict cell_cnt,
+    float *restrict sx, float *restrict sy, float *restrict sz, int32_t *restrict sidx,
+    int32_t *restrict offsets, int32_t *restrict neighbors, size_t max_edges) {
+    const float r = 0.125f;
+    const float inv_r = 8.0f;
+    const size_t ncells = (size_t)gcnt * (size_t)gcnt * (size_t)gcnt;
+    for (size_t c = 0; c < ncells; c++) cell_cnt[c] = 0;
+    for (size_t i = 0; i < n; i++) {
+        int cx = (int)(x[i] * inv_r);
+        int cy = (int)(y[i] * inv_r);
+        int cz = (int)(z[i] * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        cell_cnt[((size_t)cz * (size_t)gcnt + (size_t)cy) * (size_t)gcnt + (size_t)cx]++;
+    }
+    int32_t acc = 0;
+    for (size_t c = 0; c < ncells; c++) {
+        cell_head[c] = acc;
+        acc += cell_cnt[c];
+        cell_cnt[c] = cell_head[c];
+    }
+    cell_head[ncells] = acc;
+    for (size_t i = 0; i < n; i++) {
+        int cx = (int)(x[i] * inv_r);
+        int cy = (int)(y[i] * inv_r);
+        int cz = (int)(z[i] * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        int32_t dst = cell_cnt[((size_t)cz * (size_t)gcnt + (size_t)cy) * (size_t)gcnt + (size_t)cx]++;
+        sx[dst] = x[i]; sy[dst] = y[i]; sz[dst] = z[i];
+        sidx[dst] = (int32_t)i;
+    }
+    const as_if_hypotf_plan plan = as_if_hypotf_make_plan(r);
+    const __m512i absmask = _mm512_set1_epi32(0x7fffffff);
+    const __m512 vc = _mm512_set1_ps(plan.neg_cut);
+    const __m512 ve = _mm512_set1_ps(plan.eps * 2.0f);
+    const __m512 vz = _mm512_setzero_ps();
+    size_t edges = 0;
+    for (size_t i = 0; i < n; i++) {
+        offsets[i] = (int32_t)edges;
+        float px = x[i], py = y[i], pz = z[i];
+        __m512 vpx = _mm512_set1_ps(px);
+        __m512 vpy = _mm512_set1_ps(py);
+        __m512 vpz = _mm512_set1_ps(pz);
+        int cx = (int)(px * inv_r);
+        int cy = (int)(py * inv_r);
+        int cz = (int)(pz * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        int z0 = (cz > 0) ? cz - 1 : 0, z1 = (cz + 1 < gcnt) ? cz + 1 : gcnt - 1;
+        int y0 = (cy > 0) ? cy - 1 : 0, y1 = (cy + 1 < gcnt) ? cy + 1 : gcnt - 1;
+        int x0 = (cx > 0) ? cx - 1 : 0, x1 = (cx + 1 < gcnt) ? cx + 1 : gcnt - 1;
+        for (int nz = z0; nz <= z1; nz++) {
+            for (int ny = y0; ny <= y1; ny++) {
+                size_t row = ((size_t)nz * (size_t)gcnt + (size_t)ny) * (size_t)gcnt;
+                int32_t q = cell_head[row + (size_t)x0];
+                int32_t end = cell_head[row + (size_t)x1 + 1];
+                for (; q + 16 <= end; q += 16) {
+                    __m512 dx = _mm512_sub_ps(_mm512_loadu_ps(sx + q), vpx);
+                    __m512 dy = _mm512_sub_ps(_mm512_loadu_ps(sy + q), vpy);
+                    __m512 dz = _mm512_sub_ps(_mm512_loadu_ps(sz + q), vpz);
+                    __m512 t = _mm512_fmadd_ps(dx, dx, vc);
+                    t = _mm512_fmadd_ps(dy, dy, t);
+                    __m512 d = _mm512_fmadd_ps(dz, dz, t);
+                    __m512 ad = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(d), absmask));
+                    __mmask16 amb = _mm512_cmp_ps_mask(ad, ve, _CMP_LE_OQ);
+                    __mmask16 res = _mm512_cmp_ps_mask(d, vz, _CMP_LT_OQ);
+                    if (__builtin_expect(amb != 0, 0)) {
+                        uint32_t m = (uint32_t)amb;
+                        while (m) {
+                            unsigned lane = (unsigned)__builtin_ctz(m);
+                            int32_t idx = q + (int32_t)lane;
+                            if (hypot3f(sx[idx] - px, sy[idx] - py, sz[idx] - pz) < r)
+                                res |= (__mmask16)(1u << lane);
+                            else
+                                res &= (__mmask16)~(1u << lane);
+                            m &= m - 1u;
+                        }
+                    }
+                    if (res) {
+                        size_t cnt = (size_t)__builtin_popcount((uint32_t)res);
+                        if (__builtin_expect(edges + 16 <= max_edges, 1)) {
+                            __m512i vidx = _mm512_loadu_si512(sidx + q);
+                            _mm512_mask_compressstoreu_epi32(neighbors + edges, res, vidx);
+                            edges += cnt;
+                        } else {
+                            uint32_t hits = (uint32_t)res;
+                            while (hits) {
+                                unsigned lane = (unsigned)__builtin_ctz(hits);
+                                if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
+                                edges++;
+                                hits &= hits - 1u;
+                            }
+                        }
+                    }
+                }
+                for (; q < end; q++) {
+                    if (hypot3f(sx[q] - px, sy[q] - py, sz[q] - pz) < r) {
+                        if (edges < max_edges) neighbors[edges] = sidx[q];
+                        edges++;
+                    }
+                }
+            }
+        }
+    }
+    offsets[n] = (int32_t)edges;
+    return edges;
+}
+
+size_t avx512_spatial_3d_f64(
+    const double *restrict x, const double *restrict y, const double *restrict z, size_t n,
+    int gcnt,
+    int32_t *restrict cell_head, int32_t *restrict cell_cnt,
+    double *restrict sx, double *restrict sy, double *restrict sz, int32_t *restrict sidx,
+    int32_t *restrict offsets, int32_t *restrict neighbors, size_t max_edges) {
+    const double r = 0.125;
+    const double inv_r = 8.0;
+    const size_t ncells = (size_t)gcnt * (size_t)gcnt * (size_t)gcnt;
+    for (size_t c = 0; c < ncells; c++) cell_cnt[c] = 0;
+    for (size_t i = 0; i < n; i++) {
+        int cx = (int)(x[i] * inv_r);
+        int cy = (int)(y[i] * inv_r);
+        int cz = (int)(z[i] * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        cell_cnt[((size_t)cz * (size_t)gcnt + (size_t)cy) * (size_t)gcnt + (size_t)cx]++;
+    }
+    int32_t acc = 0;
+    for (size_t c = 0; c < ncells; c++) {
+        cell_head[c] = acc;
+        acc += cell_cnt[c];
+        cell_cnt[c] = cell_head[c];
+    }
+    cell_head[ncells] = acc;
+    for (size_t i = 0; i < n; i++) {
+        int cx = (int)(x[i] * inv_r);
+        int cy = (int)(y[i] * inv_r);
+        int cz = (int)(z[i] * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        int32_t dst = cell_cnt[((size_t)cz * (size_t)gcnt + (size_t)cy) * (size_t)gcnt + (size_t)cx]++;
+        sx[dst] = x[i]; sy[dst] = y[i]; sz[dst] = z[i];
+        sidx[dst] = (int32_t)i;
+    }
+    const as_if_hypot_plan plan = as_if_hypot_make_plan(r);
+    const __m512i absmask = _mm512_set1_epi64(0x7fffffffffffffffLL);
+    const __m512d vc = _mm512_set1_pd(plan.neg_cut);
+    const __m512d ve = _mm512_set1_pd(plan.eps * 2.0);
+    const __m512d vz = _mm512_setzero_pd();
+    size_t edges = 0;
+    for (size_t i = 0; i < n; i++) {
+        offsets[i] = (int32_t)edges;
+        double px = x[i], py = y[i], pz = z[i];
+        __m512d vpx = _mm512_set1_pd(px);
+        __m512d vpy = _mm512_set1_pd(py);
+        __m512d vpz = _mm512_set1_pd(pz);
+        int cx = (int)(px * inv_r);
+        int cy = (int)(py * inv_r);
+        int cz = (int)(pz * inv_r);
+        if (cx < 0) cx = 0; else if (cx >= gcnt) cx = gcnt - 1;
+        if (cy < 0) cy = 0; else if (cy >= gcnt) cy = gcnt - 1;
+        if (cz < 0) cz = 0; else if (cz >= gcnt) cz = gcnt - 1;
+        int z0 = (cz > 0) ? cz - 1 : 0, z1 = (cz + 1 < gcnt) ? cz + 1 : gcnt - 1;
+        int y0 = (cy > 0) ? cy - 1 : 0, y1 = (cy + 1 < gcnt) ? cy + 1 : gcnt - 1;
+        int x0 = (cx > 0) ? cx - 1 : 0, x1 = (cx + 1 < gcnt) ? cx + 1 : gcnt - 1;
+        for (int nz = z0; nz <= z1; nz++) {
+            for (int ny = y0; ny <= y1; ny++) {
+                size_t row = ((size_t)nz * (size_t)gcnt + (size_t)ny) * (size_t)gcnt;
+                int32_t q = cell_head[row + (size_t)x0];
+                int32_t end = cell_head[row + (size_t)x1 + 1];
+                for (; q + 8 <= end; q += 8) {
+                    __m512d dx = _mm512_sub_pd(_mm512_loadu_pd(sx + q), vpx);
+                    __m512d dy = _mm512_sub_pd(_mm512_loadu_pd(sy + q), vpy);
+                    __m512d dz = _mm512_sub_pd(_mm512_loadu_pd(sz + q), vpz);
+                    __m512d t = _mm512_fmadd_pd(dx, dx, vc);
+                    t = _mm512_fmadd_pd(dy, dy, t);
+                    __m512d d = _mm512_fmadd_pd(dz, dz, t);
+                    __m512d ad = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(d), absmask));
+                    __mmask8 amb = _mm512_cmp_pd_mask(ad, ve, _CMP_LE_OQ);
+                    __mmask8 res = _mm512_cmp_pd_mask(d, vz, _CMP_LT_OQ);
+                    if (__builtin_expect(amb != 0, 0)) {
+                        uint32_t m = (uint32_t)amb;
+                        while (m) {
+                            unsigned lane = (unsigned)__builtin_ctz(m);
+                            int32_t idx = q + (int32_t)lane;
+                            if (hypot3(sx[idx] - px, sy[idx] - py, sz[idx] - pz) < r)
+                                res |= (__mmask8)(1u << lane);
+                            else
+                                res &= (__mmask8)~(1u << lane);
+                            m &= m - 1u;
+                        }
+                    }
+                    if (res) {
+                        size_t cnt = (size_t)__builtin_popcount((uint32_t)res);
+                        if (__builtin_expect(edges + 8 <= max_edges, 1)) {
+                            __m256i vidx = _mm256_loadu_si256((const __m256i *)(sidx + q));
+                            _mm256_mask_compressstoreu_epi32(neighbors + edges, res, vidx);
+                            edges += cnt;
+                        } else {
+                            uint32_t hits = (uint32_t)res;
+                            while (hits) {
+                                unsigned lane = (unsigned)__builtin_ctz(hits);
+                                if (edges < max_edges) neighbors[edges] = sidx[q + (int32_t)lane];
+                                edges++;
+                                hits &= hits - 1u;
+                            }
+                        }
+                    }
+                }
+                for (; q < end; q++) {
+                    if (hypot3(sx[q] - px, sy[q] - py, sz[q] - pz) < r) {
+                        if (edges < max_edges) neighbors[edges] = sidx[q];
+                        edges++;
+                    }
                 }
             }
         }
@@ -534,6 +879,36 @@ uint64_t measure_f32_llvm(int kind, const float *x, const float *y, uint8_t *out
     return dt;
 }
 
+uint64_t measure_f32_llvm_runtime(int kind, const float *x, const float *y, uint8_t *out,
+                                  size_t n, float r, size_t reps) {
+    check_mxcsr();
+    void (*fn)(const float *, const float *, uint8_t *, size_t, float) =
+        (kind == 0) ? stock_llvm_hypotf_lt_runtime : opt_llvm_hypotf_lt_runtime;
+    uint64_t t0 = ns();
+    for (size_t k = 0; k < reps; k++) {
+        fn(x, y, out, n, r);
+        __asm__ volatile("" : : "r"(out) : "memory");
+    }
+    uint64_t dt = ns() - t0;
+    check_mxcsr();
+    return dt;
+}
+
+uint64_t measure_f32_3d_llvm(int kind, const float *x, const float *y, const float *z,
+                             uint8_t *out, size_t n, size_t reps) {
+    check_mxcsr();
+    void (*fn)(const float *, const float *, const float *, uint8_t *, size_t) =
+        (kind == 0) ? stock_llvm_hypotf3_lt_1 : opt_llvm_hypotf3_lt_1;
+    uint64_t t0 = ns();
+    for (size_t k = 0; k < reps; k++) {
+        fn(x, y, z, out, n);
+        __asm__ volatile("" : : "r"(out) : "memory");
+    }
+    uint64_t dt = ns() - t0;
+    check_mxcsr();
+    return dt;
+}
+
 uint64_t measure_f64_llvm(int kind, const double *x, const double *y, uint8_t *out,
                           size_t n, size_t reps) {
     check_mxcsr();
@@ -554,7 +929,8 @@ uint64_t measure_f32_cr(int kind, const float *x, const float *y, float *out,
     check_mxcsr();
     void (*fn)(const float *, const float *, float *, size_t) =
         (kind == 0) ? stock_hypotf_cr_impl
-                    : (kind == 1 ? asif_hypotf_cr_impl : libmvec_hypotf_val_impl);
+                    : (kind == 1 ? asif_hypotf_cr_impl
+                                 : (kind == 2 ? libmvec_hypotf_val_impl : coremath_hypotf_cr_impl));
     uint64_t t0 = ns();
     for (size_t k = 0; k < reps; k++) {
         fn(x, y, out, n);
@@ -570,7 +946,8 @@ uint64_t measure_f64_cr(int kind, const double *x, const double *y, double *out,
     check_mxcsr();
     void (*fn)(const double *, const double *, double *, size_t) =
         (kind == 0) ? stock_hypot_cr_impl
-                    : (kind == 1 ? asif_hypot_cr_impl : libmvec_hypot_val_impl);
+                    : (kind == 1 ? asif_hypot_cr_impl
+                                 : (kind == 2 ? libmvec_hypot_val_impl : coremath_hypot_cr_impl));
     uint64_t t0 = ns();
     for (size_t k = 0; k < reps; k++) {
         fn(x, y, out, n);
@@ -640,6 +1017,60 @@ uint64_t measure_spatial_f64(
     *out_edges = edges;
     check_mxcsr();
     return dt;
+}
+
+uint64_t measure_spatial_3d_f32(
+    int kind, const float *x, const float *y, const float *z, size_t n,
+    int32_t *cell_head, int32_t *cell_cnt, float *sx, float *sy, float *sz, int32_t *sidx,
+    int32_t *offsets, int32_t *neighbors, size_t max_edges, size_t *out_edges, size_t reps) {
+    check_mxcsr();
+    size_t (*fn)(const float *, const float *, const float *, size_t, int,
+                 int32_t *, int32_t *, float *, float *, float *, int32_t *,
+                 int32_t *, int32_t *, size_t) =
+        (kind == 0) ? stock_spatial_3d_f32
+                    : (kind == 1 ? opt_spatial_3d_f32 : avx512_spatial_3d_f32);
+    size_t edges = 0;
+    uint64_t t0 = ns();
+    for (size_t k = 0; k < reps; k++) {
+        edges = fn(x, y, z, n, 8, cell_head, cell_cnt, sx, sy, sz, sidx,
+                   offsets, neighbors, max_edges);
+        __asm__ volatile("" : : "r"(neighbors), "r"(offsets) : "memory");
+    }
+    uint64_t dt = ns() - t0;
+    *out_edges = edges;
+    check_mxcsr();
+    return dt;
+}
+
+uint64_t measure_spatial_3d_f64(
+    int kind, const double *x, const double *y, const double *z, size_t n,
+    int32_t *cell_head, int32_t *cell_cnt, double *sx, double *sy, double *sz, int32_t *sidx,
+    int32_t *offsets, int32_t *neighbors, size_t max_edges, size_t *out_edges, size_t reps) {
+    check_mxcsr();
+    size_t (*fn)(const double *, const double *, const double *, size_t, int,
+                 int32_t *, int32_t *, double *, double *, double *, int32_t *,
+                 int32_t *, int32_t *, size_t) =
+        (kind == 0) ? stock_spatial_3d_f64
+                    : (kind == 1 ? opt_spatial_3d_f64 : avx512_spatial_3d_f64);
+    size_t edges = 0;
+    uint64_t t0 = ns();
+    for (size_t k = 0; k < reps; k++) {
+        edges = fn(x, y, z, n, 8, cell_head, cell_cnt, sx, sy, sz, sidx,
+                   offsets, neighbors, max_edges);
+        __asm__ volatile("" : : "r"(neighbors), "r"(offsets) : "memory");
+    }
+    uint64_t dt = ns() - t0;
+    *out_edges = edges;
+    check_mxcsr();
+    return dt;
+}
+
+int have_coremath(void) {
+#ifdef HAVE_COREMATH
+    return 1;
+#else
+    return 0;
+#endif
 }
 
 /* Exact oracle reference helpers for verification before timing. */
