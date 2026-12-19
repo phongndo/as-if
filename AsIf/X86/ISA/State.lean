@@ -1,0 +1,226 @@
+import AsIf.X86.Core
+
+/-!
+Unified architectural state for long-mode x86-64 numerical programming
+(GPRs, 32×512-bit ZMM vectors, 8 opmask registers `k0..k7`, RFLAGS,
+MXCSR, and byte-addressed memory with explicit read/write/stack permissions).
+
+Intel SDM Vol. 1 & Vol. 2 (325383-093US):
+- 16 general-purpose 64-bit registers (`RAX..R15`); 32-bit writes zero-extend.
+- 32 vector registers (`ZMM0..ZMM31`), viewed as 16×32-bit or 8×64-bit lanes.
+  128-bit and 256-bit VEX/EVEX writes zero the upper lanes.
+- 8 opmask registers (`k0..k7`), 64 bits wide; `k0` as a writemask means
+  unmasked (all lanes active).
+-/
+
+namespace AsIf.X86.ISA
+
+open AsIf.X86
+
+abbrev ZReg := Fin 32
+abbrev KReg := Fin 8
+abbrev ZVal := Fin 16 → DWord
+abbrev KVal := BitVec 64
+
+def ZVal.zero : ZVal := fun _ => 0
+
+def ZVal.broadcast32 (x : DWord) : ZVal := fun _ => x
+
+def ZVal.toQWord (v : ZVal) (i : Fin 8) : QWord :=
+  let lo := (v ⟨2 * i.val, by omega⟩).toNat
+  let hi := (v ⟨2 * i.val + 1, by omega⟩).toNat
+  BitVec.ofNat 64 (lo + 2 ^ 32 * hi)
+
+def ZVal.ofQWord (f : Fin 8 → QWord) : ZVal := fun i =>
+  let q := (f ⟨i.val / 2, by omega⟩).toNat
+  BitVec.ofNat 32 (if i.val % 2 = 0 then q else q / 2 ^ 32)
+
+def ZVal.broadcast64 (x : QWord) : ZVal := ZVal.ofQWord (fun _ => x)
+
+theorem ZVal.toQWord_ofQWord (f : Fin 8 → QWord) (i : Fin 8) :
+    (ZVal.ofQWord f).toQWord i = f i := by
+  apply BitVec.eq_of_toNat_eq
+  have hi : (⟨2 * i.val / 2, by omega⟩ : Fin 8) = i := Fin.ext (by dsimp; omega)
+  have hi1 : (⟨(2 * i.val + 1) / 2, by omega⟩ : Fin 8) = i := Fin.ext (by dsimp; omega)
+  simp only [toQWord, ofQWord, BitVec.toNat_ofNat, hi, hi1,
+    show 2 * i.val % 2 = 0 by omega,
+    show (2 * i.val + 1) % 2 = 1 by omega,
+    ↓reduceIte, show ¬ (1 = 0) by decide]
+  have hlt : (f i).toNat < 2 ^ 64 := (f i).isLt
+  omega
+
+theorem ZVal.ofQWord_toQWord (v : ZVal) : ZVal.ofQWord v.toQWord = v := by
+  funext i
+  apply BitVec.eq_of_toNat_eq
+  simp only [ofQWord, toQWord, BitVec.toNat_ofNat]
+  by_cases he : i.val % 2 = 0
+  · simp only [he, ↓reduceIte]
+    have hidx : (⟨2 * (i.val / 2), by omega⟩ : Fin 16) = i := Fin.ext (by dsimp; omega)
+    rw [hidx]
+    have hlo : (v i).toNat < 2 ^ 32 := (v i).isLt
+    have hhi : (v ⟨2 * (i.val / 2) + 1, by omega⟩).toNat < 2 ^ 32 :=
+      (v ⟨2 * (i.val / 2) + 1, by omega⟩).isLt
+    omega
+  · simp only [he, ↓reduceIte]
+    have hidx : (⟨2 * (i.val / 2) + 1, by omega⟩ : Fin 16) = i := Fin.ext (by dsimp; omega)
+    rw [hidx]
+    have hlo : (v ⟨2 * (i.val / 2), by omega⟩).toNat < 2 ^ 32 :=
+      (v ⟨2 * (i.val / 2), by omega⟩).isLt
+    have hhi : (v i).toNat < 2 ^ 32 := (v i).isLt
+    omega
+
+/-- Mask bit `i` for writemask `k`: `k = 0` (`k0`) always enables every lane. -/
+def maskActive (km : KReg → KVal) (k : KReg) (i : Nat) : Bool :=
+  if k.val = 0 then true else (km k).getLsbD i
+
+/-- Apply AVX-512 merging or zeroing masking on 16×32-bit lanes. -/
+def applyMask32 (km : KReg → KVal) (k : KReg) (zeroing : Bool) (old res : ZVal) : ZVal :=
+  fun i => if maskActive km k i.val then res i else if zeroing then 0 else old i
+
+/-- Apply AVX-512 merging or zeroing masking on 8×64-bit lanes. -/
+def applyMask64 (km : KReg → KVal) (k : KReg) (zeroing : Bool) (old res : ZVal) : ZVal :=
+  ZVal.ofQWord fun i =>
+    if maskActive km k i.val then res.toQWord i
+    else if zeroing then 0 else old.toQWord i
+
+/-- Little-endian memory reads and writes. -/
+def readD (m : Memory) (a : Nat) : DWord := BitVec.ofNat 32 (readLE m a 4)
+def readQ (m : Memory) (a : Nat) : QWord := BitVec.ofNat 64 (readLE m a 8)
+
+def readZMM (m : Memory) (a : Nat) : ZVal := fun i => readD m (a + 4 * i.val)
+
+def writeByte (m : Memory) (a : Nat) (b : Byte) : Memory :=
+  fun x => if x = a then b else m x
+
+def writeLE (m : Memory) (a : Nat) : Nat → Nat → Memory
+  | 0, _ => m
+  | n + 1, v => writeLE (writeByte m a (BitVec.ofNat 8 v)) (a + 1) n (v / 256)
+
+def writeU16 (m : Memory) (a : Nat) (v : Word) : Memory := writeLE m a 2 v.toNat
+def writeD (m : Memory) (a : Nat) (v : DWord) : Memory := writeLE m a 4 v.toNat
+def writeQ (m : Memory) (a : Nat) (v : QWord) : Memory := writeLE m a 8 v.toNat
+
+def writeZMM (m : Memory) (a : Nat) (v : ZVal) : Memory :=
+  (List.finRange 16).foldl (fun mem i => writeD mem (a + 4 * i.val) (v i)) m
+
+def writeZMMMasked32 (m : Memory) (a : Nat) (km : KReg → KVal) (k : KReg) (v : ZVal) : Memory :=
+  (List.finRange 16).foldl (fun mem i =>
+    if maskActive km k i.val then writeD mem (a + 4 * i.val) (v i) else mem) m
+
+def writeZMMMasked64 (m : Memory) (a : Nat) (km : KReg → KVal) (k : KReg) (v : ZVal) : Memory :=
+  (List.finRange 8).foldl (fun mem i =>
+    if maskActive km k i.val then writeQ mem (a + 8 * i.val) (v.toQWord i) else mem) m
+
+theorem readLE_writeByte_ne {m : Memory} {a x : Nat} {b : Byte} {n : Nat}
+    (h : a < x ∨ x + n ≤ a) : readLE (writeByte m a b) x n = readLE m x n := by
+  induction n generalizing x with
+  | zero => rfl
+  | succ n ih =>
+    simp only [readLE, writeByte, show x ≠ a by omega, ↓reduceIte]
+    rw [ih (by omega)]
+
+theorem readLE_writeLE_disjoint {m : Memory} {a x k n v : Nat}
+    (h : a + k ≤ x ∨ x + n ≤ a) :
+    readLE (writeLE m a k v) x n = readLE m x n := by
+  induction k generalizing m a v with
+  | zero => rfl
+  | succ k ih =>
+    simp only [writeLE]
+    rw [ih (by omega), readLE_writeByte_ne (by omega)]
+
+theorem writeByte_comm {m : Memory} {a b : Nat} {u v : Byte} (ne : a ≠ b) :
+    writeByte (writeByte m a u) b v = writeByte (writeByte m b v) a u := by
+  funext x
+  simp only [writeByte]
+  by_cases h1 : x = b <;> by_cases h2 : x = a <;> simp [h1, h2]
+  · exact absurd (h2.symm.trans h1) ne
+  · exact fun h => absurd h.symm ne
+  · exact fun h => absurd h ne
+
+theorem writeLE_ne {m : Memory} {a x n v : Nat} (h : x < a ∨ a + n ≤ x) :
+    writeLE m a n v x = m x := by
+  induction n generalizing m a v with
+  | zero => rfl
+  | succ n ih =>
+    simp only [writeLE]
+    rw [ih (by omega), writeByte, ite_eq_right (by omega)]
+
+theorem readLE_writeLE_same (m : Memory) (a n v : Nat) :
+    readLE (writeLE m a n v) a n = v % 2 ^ (8 * n) := by
+  induction n generalizing m a v with
+  | zero => simp [readLE, Nat.mod_one]
+  | succ n ih =>
+    simp only [writeLE, readLE]
+    rw [writeLE_ne (by omega), show writeByte m a (BitVec.ofNat 8 v) a = BitVec.ofNat 8 v by simp [writeByte]]
+    rw [ih, BitVec.toNat_ofNat]
+    have hpow : 2 ^ (8 * (n + 1)) = 256 * 2 ^ (8 * n) := by
+      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm]
+    rw [hpow, Nat.mod_mul]
+
+theorem readD_writeD_same (m : Memory) (a : Nat) (v : DWord) :
+    readD (writeD m a v) a = v := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [readD, writeD, BitVec.toNat_ofNat, readLE_writeLE_same]
+  have := v.isLt
+  omega
+
+theorem readQ_writeQ_same (m : Memory) (a : Nat) (v : QWord) :
+    readQ (writeQ m a v) a = v := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [readQ, writeQ, BitVec.toNat_ofNat, readLE_writeLE_same]
+  have := v.isLt
+  omega
+
+theorem readU16_writeU16_same (m : Memory) (a : Nat) (v : Word) :
+    BitVec.ofNat 16 (readLE (writeU16 m a v) a 2) = v := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [writeU16, BitVec.toNat_ofNat, readLE_writeLE_same]
+  have := v.isLt
+  omega
+
+/-- Full architectural state of the unified x86-64 numerical ISA model. -/
+structure Machine extends Core where
+  zmm : ZReg → ZVal
+  k : KReg → KVal
+  sf : Bool
+  of : Bool
+  pf : Bool
+
+def Machine.putGPR (s : Machine) (r : Reg) (v : QWord) : Machine :=
+  { s with toCore := s.toCore.write r v }
+
+def Machine.putGPR32 (s : Machine) (r : Reg) (v : DWord) : Machine :=
+  { s with toCore := s.toCore.write32 r v }
+
+def Machine.putZMM (s : Machine) (z : ZReg) (v : ZVal) : Machine :=
+  { s with zmm := fun i => if i = z then v else s.zmm i }
+
+def Machine.putK (s : Machine) (r : KReg) (v : KVal) : Machine :=
+  { s with k := fun i => if i = r then v else s.k i }
+
+def Machine.putMem (s : Machine) (m : Memory) : Machine :=
+  { s with toCore := { s.toCore with mem := m } }
+
+def Machine.putFlags (s : Machine) (cf zf sf of pf : Bool) : Machine :=
+  { s with toCore := { s.toCore with cf := cf, zf := zf }, sf := sf, of := of, pf := pf }
+
+/-- `VZEROUPPER`: zeros bits 511:128 of ZMM0..ZMM15, preserves ZMM16..ZMM31. -/
+def Machine.vzeroupper (s : Machine) : Machine :=
+  { s with zmm := fun z =>
+      if z.val < 16 then fun i => if i.val < 4 then s.zmm z i else 0
+      else s.zmm z }
+
+/-- Permissions governing valid memory accesses. -/
+structure Permissions where
+  read : Nat → Nat → Prop
+  write : Nat → Nat → Prop
+  stack : Nat → Prop
+
+/-- Even parity of the low 8 bits (x86 PF). -/
+def parity8 (x : Nat) : Bool :=
+  let b := x % 256
+  let p := (b % 2) + (b / 2 % 2) + (b / 4 % 2) + (b / 8 % 2) +
+           (b / 16 % 2) + (b / 32 % 2) + (b / 64 % 2) + (b / 128 % 2)
+  p % 2 == 0
+
+end AsIf.X86.ISA

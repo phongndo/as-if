@@ -1,0 +1,207 @@
+import AsIf.Float.Fused
+import AsIf.Float.Division
+import AsIf.Float.Root
+import AsIf.Float.Ordered
+import AsIf.X86.Core
+
+/-!
+Exact IEEE-754 scalar lane semantics for x86-64 SSE/AVX/AVX-512 binary32
+and binary64 instructions, grounded directly in `AsIf.Float`.
+
+Intel SDM Vol. 1 §4.8.3 & Vol. 2 (325383-093US):
+- Default x86 QNaN indefinite: `0xffc00000` (binary32), `0xfff8000000000000` (binary64).
+- Binary NaN propagation (x86): if operand 1 is NaN, quiet operand 1 (set MSB of
+  significand); else if operand 2 is NaN, quiet operand 2; else canonical QNaN
+  indefinite on invalid operation (`∞ - ∞`, `0 * ∞`, `0 / 0`, `∞ / ∞`, `√(neg)`).
+- Ternary FMA NaN propagation: first NaN among `(a, b, c)` quieted, else indefinite.
+- `VMINPS/PD` and `VMAXPS/PD`: if either operand is NaN or both are ±0, return the
+  **second source** operand unchanged (exact x86 SDM behavior!).
+- `VCMPPS/PD imm8`: all 32 IEEE-754 comparison predicates (bits 4:0 of `imm8`).
+-/
+
+namespace AsIf.X86.ISA.FloatOps
+
+open AsIf Grid Format Fused
+
+abbrev qnan32 : Nat := 0xffc00000
+abbrev qnan64 : Nat := 0xfff8000000000000
+abbrev qbit32 : Nat := 0x00400000
+abbrev qbit64 : Nat := 0x0008000000000000
+
+def isNaN (f : Format) (x : Nat) : Bool := f.inf < x % f.sign
+
+def quietNaN (qbit x : Nat) : Nat := x ||| qbit
+
+def nan2 (f : Format) (qbit indef a b : Nat) : Nat :=
+  if isNaN f a then quietNaN qbit a
+  else if isNaN f b then quietNaN qbit b
+  else indef
+
+def nan3 (f : Format) (qbit indef a b c : Nat) : Nat :=
+  if isNaN f a then quietNaN qbit a
+  else if isNaN f b then quietNaN qbit b
+  else if isNaN f c then quietNaN qbit c
+  else indef
+
+def fneg (f : Format) (x : Nat) : Nat := x ^^^ f.sign
+
+/-- Binary32 / binary64 exact nearest-even arithmetic via `Fused` & `Division` & `Grid.root`. -/
+def fadd (f : Format) (qbit indef a b : Nat) : Nat :=
+  let nan := nan2 f qbit indef a b
+  Fused.write f .nearest nan (((read f a).add .nearest (read f b)).scale f.q)
+
+def fsub (f : Format) (qbit indef a b : Nat) : Nat :=
+  fadd f qbit indef a (fneg f b)
+
+def fmul (f : Format) (qbit indef a b : Nat) : Nat :=
+  let nan := nan2 f qbit indef a b
+  Fused.write f .nearest nan ((read f a).mul (read f b))
+
+def fdiv (f : Format) (qbit indef a b : Nat) : Nat :=
+  Division.divide f (nan2 f qbit indef a b) a b
+
+def fma (f : Format) (qbit indef a b c : Nat) : Nat :=
+  Fused.fma f .nearest (nan3 f qbit indef a b c) (read f a) (read f b) (read f c)
+
+def fsqrt (f : Format) (qbit indef a : Nat) : Nat :=
+  let m := a % f.sign
+  let neg := f.sign ≤ a
+  if isNaN f a then quietNaN qbit a
+  else if m = 0 then a
+  else if neg then indef
+  else if m = f.inf then f.inf
+  else Grid.root f.n f.q m f.last
+
+/-- x86 `VMINPS/PD(a, b)`: if `a < b` (both ordered, nonzero-distinct) return `a`, else `b`.
+Matches Intel SDM exactly on NaNs and `-0.0` vs `+0.0`! -/
+def fmin (f : Format) (a b : Nat) : Nat :=
+  let wa := Ordered.word f a
+  let wb := Ordered.word f b
+  if wa = 0 ∨ wb = 0 then b
+  else if wa < wb then a
+  else b
+
+/-- x86 `VMAXPS/PD(a, b)`: if `b < a` (both ordered) return `a`, else `b`.
+Matches Intel SDM exactly on NaNs and `-0.0` vs `+0.0`! -/
+def fmax (f : Format) (a b : Nat) : Nat :=
+  let wa := Ordered.word f a
+  let wb := Ordered.word f b
+  if wa = 0 ∨ wb = 0 then b
+  else if wb < wa then a
+  else b
+
+/-- AVX/AVX-512 `VCMPPS/PD` predicate evaluation on `imm8[4:0]`.
+Intel SDM Vol. 2A Table 3-1:
+- Low 3 bits select the base comparison (EQ, LT, LE, UNORD, NEQ, NLT, NLE, ORD).
+- Bit 3 (0x08) toggles ordered vs unordered for NEQ/NLT/NLE or quiet/signaling,
+  matching Intel's exact 32-entry table. -/
+def fcmp (f : Format) (imm : Nat) (a b : Nat) : Bool :=
+  let wa := Ordered.word f a
+  let wb := Ordered.word f b
+  let uno := wa = 0 ∨ wb = 0
+  let eq := !uno ∧ wa = wb
+  let lt := !uno ∧ wa < wb
+  let gt := !uno ∧ wb < wa
+  match imm % 32 with
+  | 0  | 16 => eq                    -- EQ_OQ / EQ_OS
+  | 1  | 17 => lt                    -- LT_OS / LT_OQ
+  | 2  | 18 => lt ∨ eq               -- LE_OS / LE_OQ
+  | 3  | 19 => uno                   -- UNORD_Q / UNORD_S
+  | 4  | 20 => !eq                   -- NEQ_UQ / NEQ_US  (true on NaN!)
+  | 5  | 21 => !lt                   -- NLT_US / NLT_UQ  (true on NaN!)
+  | 6  | 22 => !(lt ∨ eq)            -- NLE_US / NLE_UQ  (true on NaN!)
+  | 7  | 23 => !uno                  -- ORD_Q / ORD_S
+  | 8  | 24 => eq ∨ uno              -- EQ_UQ / EQ_US
+  | 9  | 25 => !(gt ∨ eq)            -- NGE_US / NGE_UQ  (= lt ∨ uno)
+  | 10 | 26 => !gt                   -- NGT_US / NGT_UQ  (= lt ∨ eq ∨ uno)
+  | 11 | 27 => false                 -- FALSE_OQ / FALSE_OS
+  | 12 | 28 => !uno ∧ !eq            -- NEQ_OQ / NEQ_OS
+  | 13 | 29 => gt ∨ eq               -- GE_OS / GE_OQ
+  | 14 | 30 => gt                    -- GT_OS / GT_OQ
+  | 15 | 31 => true                  -- TRUE_UQ / TRUE_US
+  | _ => false
+
+/-! ### BitVec 32 / BitVec 64 Specializations -/
+
+def add32 (a b : DWord) : DWord := BitVec.ofNat 32 (fadd .binary32 qbit32 qnan32 a.toNat b.toNat)
+def sub32 (a b : DWord) : DWord := BitVec.ofNat 32 (fsub .binary32 qbit32 qnan32 a.toNat b.toNat)
+def mul32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmul .binary32 qbit32 qnan32 a.toNat b.toNat)
+def div32 (a b : DWord) : DWord := BitVec.ofNat 32 (fdiv .binary32 qbit32 qnan32 a.toNat b.toNat)
+def sqrt32 (a : DWord) : DWord := BitVec.ofNat 32 (fsqrt .binary32 qbit32 qnan32 a.toNat)
+def fmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat)
+def fmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 a.toNat b.toNat (fneg .binary32 c.toNat))
+def fnmadd32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 (fneg .binary32 a.toNat) b.toNat c.toNat)
+def fnmsub32 (a b c : DWord) : DWord := BitVec.ofNat 32 (fma .binary32 qbit32 qnan32 (fneg .binary32 a.toNat) b.toNat (fneg .binary32 c.toNat))
+def min32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmin .binary32 a.toNat b.toNat)
+def max32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmax .binary32 a.toNat b.toNat)
+def cmp32 (imm : Nat) (a b : DWord) : Bool := fcmp .binary32 imm a.toNat b.toNat
+
+def add64 (a b : QWord) : QWord := BitVec.ofNat 64 (fadd .binary64 qbit64 qnan64 a.toNat b.toNat)
+def sub64 (a b : QWord) : QWord := BitVec.ofNat 64 (fsub .binary64 qbit64 qnan64 a.toNat b.toNat)
+def mul64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmul .binary64 qbit64 qnan64 a.toNat b.toNat)
+def div64 (a b : QWord) : QWord := BitVec.ofNat 64 (fdiv .binary64 qbit64 qnan64 a.toNat b.toNat)
+def sqrt64 (a : QWord) : QWord := BitVec.ofNat 64 (fsqrt .binary64 qbit64 qnan64 a.toNat)
+def fmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat)
+def fmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 a.toNat b.toNat (fneg .binary64 c.toNat))
+def fnmadd64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 (fneg .binary64 a.toNat) b.toNat c.toNat)
+def fnmsub64 (a b c : QWord) : QWord := BitVec.ofNat 64 (fma .binary64 qbit64 qnan64 (fneg .binary64 a.toNat) b.toNat (fneg .binary64 c.toNat))
+def min64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmin .binary64 a.toNat b.toNat)
+def max64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmax .binary64 a.toNat b.toNat)
+def cmp64 (imm : Nat) (a b : QWord) : Bool := fcmp .binary64 imm a.toNat b.toNat
+
+/-- Bridge lemma: `cmp32 17` (`_CMP_LT_OQ`) on non-NaN words matches `Ordered.word` `<`. -/
+theorem cmp32_lt_oq (a b : DWord) :
+    cmp32 17 a b = decide (0 < Ordered.word .binary32 a.toNat ∧
+      Ordered.word .binary32 a.toNat < Ordered.word .binary32 b.toNat) := by
+  unfold cmp32 fcmp
+  simp only [show 17 % 32 = 17 from rfl]
+  by_cases ha : Ordered.word .binary32 a.toNat = 0
+  · simp [ha]
+  · by_cases hb : Ordered.word .binary32 b.toNat = 0
+    · simp [hb]
+    · simp [ha, hb, show 0 < Ordered.word .binary32 a.toNat by omega]
+
+theorem cmp64_lt_oq (a b : QWord) :
+    cmp64 17 a b = decide (0 < Ordered.word .binary64 a.toNat ∧
+      Ordered.word .binary64 a.toNat < Ordered.word .binary64 b.toNat) := by
+  unfold cmp64 fcmp
+  simp only [show 17 % 32 = 17 from rfl]
+  by_cases ha : Ordered.word .binary64 a.toNat = 0
+  · simp [ha]
+  · by_cases hb : Ordered.word .binary64 b.toNat = 0
+    · simp [hb]
+    · simp [ha, hb, show 0 < Ordered.word .binary64 a.toNat by omega]
+
+theorem cmp32_le_oq (a b : DWord) :
+    cmp32 18 a b = decide (0 < Ordered.word .binary32 a.toNat ∧
+      0 < Ordered.word .binary32 b.toNat ∧
+      Ordered.word .binary32 a.toNat ≤ Ordered.word .binary32 b.toNat) := by
+  unfold cmp32 fcmp
+  simp only [show 18 % 32 = 18 from rfl]
+  by_cases ha : Ordered.word .binary32 a.toNat = 0
+  · simp [ha]
+  · by_cases hb : Ordered.word .binary32 b.toNat = 0
+    · simp [hb]
+    · simp [ha, hb, show 0 < Ordered.word .binary32 a.toNat by omega,
+        show 0 < Ordered.word .binary32 b.toNat by omega]
+      apply Bool.eq_iff_iff.mpr
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      omega
+
+theorem cmp64_le_oq (a b : QWord) :
+    cmp64 18 a b = decide (0 < Ordered.word .binary64 a.toNat ∧
+      0 < Ordered.word .binary64 b.toNat ∧
+      Ordered.word .binary64 a.toNat ≤ Ordered.word .binary64 b.toNat) := by
+  unfold cmp64 fcmp
+  simp only [show 18 % 32 = 18 from rfl]
+  by_cases ha : Ordered.word .binary64 a.toNat = 0
+  · simp [ha]
+  · by_cases hb : Ordered.word .binary64 b.toNat = 0
+    · simp [hb]
+    · simp [ha, hb, show 0 < Ordered.word .binary64 a.toNat by omega,
+        show 0 < Ordered.word .binary64 b.toNat by omega]
+      apply Bool.eq_iff_iff.mpr
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      omega
+
+end AsIf.X86.ISA.FloatOps

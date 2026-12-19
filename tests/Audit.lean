@@ -422,3 +422,14 @@ run_cmd do
 #print axioms AsIf.HypotCompare.fma2_uniform_guard
 #print axioms AsIf.HypotExact.residual_selects_exact
 #print axioms AsIf.HypotExact.hypot_sterbenz_exact
+#print axioms AsIf.X86.ISA.ZVal.toQWord_ofQWord
+#print axioms AsIf.X86.ISA.ZVal.ofQWord_toQWord
+#print axioms AsIf.X86.ISA.readD_writeD_same
+#print axioms AsIf.X86.ISA.readQ_writeQ_same
+#print axioms AsIf.X86.ISA.FloatOps.cmp32_lt_oq
+#print axioms AsIf.X86.ISA.FloatOps.cmp64_lt_oq
+#print axioms AsIf.X86.ISA.FloatOps.cmp32_le_oq
+#print axioms AsIf.X86.ISA.FloatOps.cmp64_le_oq
+#print axioms AsIf.X86.ISA.Run.unique
+#print axioms AsIf.X86.ISA.buildMask16_bit
+#print axioms AsIf.X86.ISA.buildMask8_bit

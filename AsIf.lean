@@ -50,4 +50,5 @@ import AsIf.X86.FixedInterleave
 import AsIf.X86.ReadoutLayout
 import AsIf.X86.Activation
 import AsIf.X86.Mean
+import AsIf.X86.ISA.Semantics
 import AsIf.GPU.Launch
