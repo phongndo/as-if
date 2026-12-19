@@ -1,0 +1,114 @@
+; Vulkan 1.1 compute shader: Compute-bound 64-neighbor pairwise radius count
+; using standard IEEE overflow-safe FP32 scaled hypot(dx, dy) < r.
+               OpCapability Shader
+         %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpDecorate %uarr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %ubuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpMemberDecorate %pbuf 1 Offset 4
+               OpMemberDecorate %pbuf 2 Offset 8
+               OpMemberDecorate %pbuf 3 Offset 12
+               OpDecorate %fbuf Block
+               OpDecorate %ubuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %srcX DescriptorSet 0
+               OpDecorate %srcX Binding 0
+               OpDecorate %srcX NonWritable
+               OpDecorate %srcY DescriptorSet 0
+               OpDecorate %srcY Binding 1
+               OpDecorate %srcY NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 2
+               OpDecorate %dst NonReadable
+               OpDecorate %prm DescriptorSet 0
+               OpDecorate %prm Binding 3
+               OpDecorate %prm NonWritable
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+         %u3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %u3
+         %id = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %uarr = OpTypeRuntimeArray %u32
+       %fbuf = OpTypeStruct %farr
+       %ubuf = OpTypeStruct %uarr
+       %pbuf = OpTypeStruct %f32 %f32 %f32 %u32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %ubufp = OpTypePointer StorageBuffer %ubuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+       %srcX = OpVariable %fbufp StorageBuffer
+       %srcY = OpVariable %fbufp StorageBuffer
+        %dst = OpVariable %ubufp StorageBuffer
+        %prm = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %c3 = OpConstant %u32 3
+        %c64 = OpConstant %u32 64
+         %f0 = OpConstant %f32 0.0
+         %f1 = OpConstant %f32 1.0
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %tid = OpLoad %u3 %id
+          %i = OpCompositeExtract %u32 %tid 0
+         %pn = OpAccessChain %u32p %prm %c3
+          %n = OpLoad %u32 %pn
+      %valid = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+         %pr = OpAccessChain %f32p %prm %u0
+          %r = OpLoad %f32 %pr
+         %px = OpAccessChain %f32p %srcX %u0 %i
+         %py = OpAccessChain %f32p %srcY %u0 %i
+         %qx = OpLoad %f32 %px
+         %qy = OpLoad %f32 %py
+               OpBranch %loop
+       %loop = OpLabel
+          %j = OpPhi %u32 %u0 %work %jnext %cont
+        %acc = OpPhi %u32 %u0 %work %accnext %cont
+       %more = OpULessThan %bool %j %c64
+               OpLoopMerge %after %cont None
+               OpBranchConditional %more %body %after
+       %body = OpLabel
+        %pcx = OpAccessChain %f32p %srcX %u0 %j
+        %pcy = OpAccessChain %f32p %srcY %u0 %j
+         %cx = OpLoad %f32 %pcx
+         %cy = OpLoad %f32 %pcy
+          %x = OpFSub %f32 %qx %cx
+          %y = OpFSub %f32 %qy %cy
+         %ax = OpExtInst %f32 %ext FAbs %x
+         %ay = OpExtInst %f32 %ext FAbs %y
+        %xgt = OpFOrdGreaterThan %bool %ax %ay
+          %a = OpSelect %f32 %xgt %ax %ay
+          %b = OpSelect %f32 %xgt %ay %ax
+         %az = OpFOrdEqual %bool %a %f0
+          %q = OpFDiv %f32 %b %a
+         %q2 = OpExtInst %f32 %ext Fma %q %q %f1
+         %sq = OpExtInst %f32 %ext Sqrt %q2
+         %hd = OpFMul %f32 %a %sq
+          %h = OpSelect %f32 %az %f0 %hd
+         %lt = OpFOrdLessThan %bool %h %r
+        %inc = OpSelect %u32 %lt %u1 %u0
+    %accnext = OpIAdd %u32 %acc %inc
+               OpBranch %cont
+       %cont = OpLabel
+      %jnext = OpIAdd %u32 %j %u1
+               OpBranch %loop
+      %after = OpLabel
+        %out = OpAccessChain %u32p %dst %u0 %i
+               OpStore %out %acc
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

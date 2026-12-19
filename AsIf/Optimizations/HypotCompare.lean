@@ -472,14 +472,15 @@ private theorem value_le {n i j : Nat} (hn : 0 < n) (h : i ≤ j) : value n i �
   · exact Nat.le_of_lt (increasing hn lt)
 
 /-- Automatic finiteness and uniform `x, y`-independent error band `eps` for
-the 2-FMA fast path: given `cut = round f (4 * 2^q) (midpoint4 f.n (r - 1))`
-and upper bounds `cap, dcap < f.inf` covering `|t|` and `|d|`, every pair
-`(x, y)` inside the bounding box `|x| < r ∧ |y| < r` yields finite `t, d`
-and an exact decision whenever `eps < |d|`. -/
-theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
+the 2-FMA fast path, given any cut approximation `cut ≤ cap` whose distance to
+the exact squared midpoint is at most `2 * 2^q * spacing(cut)` (satisfied by
+both `cut = round(...)` and `cut = r²`). Every pair `(x, y)` inside `|x| < r ∧ |y| < r`
+yields finite `t, d` and an exact decision whenever `eps < |d|`. -/
+theorem fma2_uniform_guard_of_bound {f : Format} {nan r cut cap dcap eps : Nat}
     (hn_nan : f.inf < nan % f.sign) (hn_lt : nan < 2 * f.sign)
     (hr0 : 0 < r) (hr : r < f.inf)
-    (hcut_eq : cut = round f (4 * 2 ^ f.q) (midpoint4 f.n (r - 1)))
+    (hcut_err : Int.natAbs (↑(4 * 2 ^ f.q * value f.n cut) - ↑(midpoint4 f.n (r - 1))) ≤
+      2 * 2 ^ f.q * spacing f.n cut)
     (hcut_le : cut ≤ cap) (hcap : cap < f.inf) (hdcap : dcap < f.inf)
     (hx_bound : value f.n (r - 1) ^ 2 ≤ 2 ^ f.q * value f.n cap)
     (hd_bound : value f.n (r - 1) ^ 2 + 2 ^ f.q * value f.n cap ≤ 2 ^ f.q * value f.n dcap)
@@ -492,7 +493,6 @@ theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
     (eps < d % f.sign → (ordLt f (hypot f nan x y) r = true ↔ f.sign ≤ d)) := by
   dsimp only
   have hposq : 0 < 2 ^ f.q := Nat.pow_pos (by decide)
-  have hpos4q : 0 < 4 * 2 ^ f.q := by omega
   have hfc : cut < f.inf := Nat.lt_of_le_of_lt hcut_le hcap
   have hfx : x % f.sign < f.inf := Nat.lt_trans hxr hr
   have hfy : y % f.sign < f.inf := Nat.lt_trans hyr hr
@@ -560,15 +560,6 @@ theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
     Nat.lt_of_le_of_lt hd_le hdcap
   refine ⟨ht_le, hd_le, fun heps => ?_⟩
   rw [hypot_lt_iff hn_nan hr0 hr x y]
-  have hcut_err : Int.natAbs (↑(4 * 2 ^ f.q * value f.n cut) - ↑(midpoint4 f.n (r - 1))) ≤
-      2 * 2 ^ f.q * spacing f.n cut := by
-    have hrerr := round_error f hpos4q (midpoint4 f.n (r - 1)) (hcut_eq ▸ hfc)
-    rw [← hcut_eq] at hrerr
-    have h42 : 4 * 2 ^ f.q * spacing f.n cut = 2 * (2 * 2 ^ f.q * spacing f.n cut) := by
-      rw [← Nat.mul_assoc, ← Nat.mul_assoc, show 2 * 2 = 4 from rfl]
-    rw [h42] at hrerr
-    unfold distance at hrerr
-    omega
   have hsp_cut : spacing f.n cut ≤ spacing f.n cap := spacing_mono hcut_le
   have hsp_t : spacing f.n (Fused.fma f .nearest nan (read f x) (read f x) (read f (f.pack true cut)) % f.sign) ≤
       spacing f.n cap := spacing_mono ht_le
@@ -602,5 +593,36 @@ theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
   have hdec := fma2_fast_path_decides hn_lt hx hy hfx hfy hfc hcut_err ht_fin hd_fin hclear
   dsimp only at hdec
   exact ⟨fun ⟨_, _, hna⟩ => hdec.mp hna, fun hneg => ⟨hxr, hyr, hdec.mpr hneg⟩⟩
+
+/-- Specialization of `fma2_uniform_guard_of_bound` to the exact rounded cut
+`cut = round f (4 * 2^q) (midpoint4 f.n (r - 1))`. -/
+theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
+    (hn_nan : f.inf < nan % f.sign) (hn_lt : nan < 2 * f.sign)
+    (hr0 : 0 < r) (hr : r < f.inf)
+    (hcut_eq : cut = round f (4 * 2 ^ f.q) (midpoint4 f.n (r - 1)))
+    (hcut_le : cut ≤ cap) (hcap : cap < f.inf) (hdcap : dcap < f.inf)
+    (hx_bound : value f.n (r - 1) ^ 2 ≤ 2 ^ f.q * value f.n cap)
+    (hd_bound : value f.n (r - 1) ^ 2 + 2 ^ f.q * value f.n cap ≤ 2 ^ f.q * value f.n dcap)
+    (heps_bound : 2 * spacing f.n cap + spacing f.n dcap ≤ 2 * value f.n eps)
+    {x y : Nat} (hx : x < 2 * f.sign) (hy : y < 2 * f.sign)
+    (hxr : x % f.sign < r) (hyr : y % f.sign < r) :
+    let t := Fused.fma f .nearest nan (read f x) (read f x) (read f (f.pack true cut))
+    let d := Fused.fma f .nearest nan (read f y) (read f y) (read f t)
+    t % f.sign ≤ cap ∧ d % f.sign ≤ dcap ∧
+    (eps < d % f.sign → (ordLt f (hypot f nan x y) r = true ↔ f.sign ≤ d)) := by
+  have hposq : 0 < 2 ^ f.q := Nat.pow_pos (by decide)
+  have hpos4q : 0 < 4 * 2 ^ f.q := by omega
+  have hfc : cut < f.inf := Nat.lt_of_le_of_lt hcut_le hcap
+  have hcut_err : Int.natAbs (↑(4 * 2 ^ f.q * value f.n cut) - ↑(midpoint4 f.n (r - 1))) ≤
+      2 * 2 ^ f.q * spacing f.n cut := by
+    have hrerr := round_error f hpos4q (midpoint4 f.n (r - 1)) (hcut_eq ▸ hfc)
+    rw [← hcut_eq] at hrerr
+    have h42 : 4 * 2 ^ f.q * spacing f.n cut = 2 * (2 * 2 ^ f.q * spacing f.n cut) := by
+      rw [← Nat.mul_assoc, ← Nat.mul_assoc, show 2 * 2 = 4 from rfl]
+    rw [h42] at hrerr
+    unfold distance at hrerr
+    omega
+  exact fma2_uniform_guard_of_bound hn_nan hn_lt hr0 hr hcut_err hcut_le hcap hdcap
+    hx_bound hd_bound heps_bound hx hy hxr hyr
 
 end AsIf.HypotCompare

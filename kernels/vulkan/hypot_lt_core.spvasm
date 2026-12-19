@@ -1,0 +1,85 @@
+; Vulkan 1.1 compute shader: As-If pure-FP32 2-FMA guarded hypot(x, y) < 1.0 core.
+; Input binding 0: float x[], binding 1: float y[].
+; Output binding 2: uint32_t tag[] (0 = guaranteed false, 1 = guaranteed true, 2 = ambiguous).
+; Straight-line VALU body (no sqrt, no div, no FP64, no inner branch) designed for
+; direct native RDNA 2 ISA decoding and formal verification in AsIf.GPU.AMDHypot.
+               OpCapability Shader
+         %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %id
+               OpExecutionMode %main LocalSize 64 1 1
+               OpDecorate %id BuiltIn GlobalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpDecorate %uarr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %ubuf 0 Offset 0
+               OpDecorate %fbuf Block
+               OpDecorate %ubuf Block
+               OpDecorate %srcX DescriptorSet 0
+               OpDecorate %srcX Binding 0
+               OpDecorate %srcX NonWritable
+               OpDecorate %srcY DescriptorSet 0
+               OpDecorate %srcY Binding 1
+               OpDecorate %srcY NonWritable
+               OpDecorate %dst DescriptorSet 0
+               OpDecorate %dst Binding 2
+               OpDecorate %dst NonReadable
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %f32 = OpTypeFloat 32
+         %u3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %u3
+         %id = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %uarr = OpTypeRuntimeArray %u32
+       %fbuf = OpTypeStruct %farr
+       %ubuf = OpTypeStruct %uarr
+     %fbufp  = OpTypePointer StorageBuffer %fbuf
+     %ubufp  = OpTypePointer StorageBuffer %ubuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+       %srcX = OpVariable %fbufp StorageBuffer
+       %srcY = OpVariable %fbufp StorageBuffer
+        %dst = OpVariable %ubufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %u2 = OpConstant %u32 2
+         %r1 = OpConstant %f32 1.0
+      %negr2 = OpConstant %f32 -1.0
+       %posg = OpConstant %f32 9.53674316e-07
+       %negg = OpConstant %f32 -9.53674316e-07
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %tid = OpLoad %u3 %id
+          %i = OpCompositeExtract %u32 %tid 0
+          %n = OpArrayLength %u32 %srcX 0
+      %valid = OpULessThan %bool %i %n
+               OpSelectionMerge %done None
+               OpBranchConditional %valid %work %done
+       %work = OpLabel
+        %px  = OpAccessChain %f32p %srcX %u0 %i
+        %py  = OpAccessChain %f32p %srcY %u0 %i
+          %x = OpLoad %f32 %px
+          %y = OpLoad %f32 %py
+         %ax = OpExtInst %f32 %ext FAbs %x
+         %ay = OpExtInst %f32 %ext FAbs %y
+        %bx  = OpFOrdLessThan %bool %ax %r1
+        %by  = OpFOrdLessThan %bool %ay %r1
+      %inbox = OpLogicalAnd %bool %bx %by
+          %t = OpExtInst %f32 %ext Fma %x %x %negr2
+          %s = OpExtInst %f32 %ext Fma %y %y %t
+       %ltg  = OpFOrdLessThan %bool %s %negg
+       %gtg  = OpFOrdGreaterThan %bool %s %posg
+      %is_lt = OpLogicalAnd %bool %inbox %ltg
+     %notbox = OpLogicalNot %bool %inbox
+      %is_ge = OpLogicalOr %bool %gtg %notbox
+        %res0 = OpSelect %u32 %is_ge %u0 %u2
+        %res  = OpSelect %u32 %is_lt %u1 %res0
+        %out = OpAccessChain %u32p %dst %u0 %i
+               OpStore %out %res
+               OpBranch %done
+       %done = OpLabel
+               OpReturn
+               OpFunctionEnd

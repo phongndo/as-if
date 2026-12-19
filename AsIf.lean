@@ -58,3 +58,4 @@ import AsIf.X86.HypotBlock
 import AsIf.X86.HypotLoop
 import AsIf.X86.HypotCRBlock
 import AsIf.GPU.Launch
+import AsIf.GPU.AMDHypot

@@ -251,6 +251,27 @@ gpu-amd: shader build/test-vulkan
 gpu-soft: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan $(VK) --software
 
+HYPOT_SPVS := build/hypot_lt_core.spv build/hypot_lt_asif.spv build/hypot_lt_base.spv build/hypot_lt_f64.spv \
+	build/hypot_pair_asif.spv build/hypot_pair_base.spv build/hypot_pair_f64.spv
+
+build/hypot_%.spv: kernels/vulkan/hypot_%.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c kernels/targets.mk | build
+	clang $(FLAGS) $< -lvulkan -lm -o $@
+
+.PHONY: gpu-hypot-soft gpu-hypot gpu-hypot-bench
+check: gpu-hypot-soft
+gpu-hypot-soft: $(HYPOT_SPVS) build/test-vulkan-hypot
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-hypot --software build
+
+gpu-hypot: $(HYPOT_SPVS) build/test-vulkan-hypot
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-hypot build
+
+gpu-hypot-bench: $(HYPOT_SPVS) build/test-vulkan-hypot
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-hypot --bench --pair build
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \

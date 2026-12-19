@@ -470,3 +470,6 @@ run_cmd do
 #print axioms AsIf.X86.HypotLoop.row32_correct
 #print axioms AsIf.X86.HypotCRBlock.decodeCR32
 #print axioms AsIf.X86.HypotCRBlock.cr_block8_correct
+#print axioms AsIf.GPU.AMDHypot.decoded
+#print axioms AsIf.GPU.AMDHypot.tag32_sound
+#print axioms AsIf.GPU.AMDHypot.amd_hypot_core_exact
