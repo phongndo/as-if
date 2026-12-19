@@ -65,6 +65,10 @@ The [multi-worker proof](docs/x86.md#shared-output-with-multiple-workers)
 allows each decoded tile instruction to see a different prefix of
 shared output stores. [Native runs with one through eight workers](docs/team.md)
 checked both score bits and serialized KV against a single-worker reference.
+With [four workers](docs/team-results.md), 64-token final-only prefill
+took 14.2 ms versus 35.1–35.4 ms for forced rows and 15.4 ms for the
+matched compiler control. Eight one-token calls regressed from about
+38 to 41 ms.
 
 [Greedy verification](docs/greedy.md) extends the scheduling argument
 to generation. For a deterministic causal network, Lean proves that

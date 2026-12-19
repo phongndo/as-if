@@ -223,3 +223,14 @@ The [plan](greedy-plan.md) and [results](../docs/greedy-results.md) cover
 It replays 96 comparisons, 2,880 pairs, 6,336 inference samples and 60
 trajectories. `--details` prints times, intervals, rates and acceptance
 by guess position. Each input number denotes a different prompt.
+
+## Multicore inference
+
+The [plan](team-plan.md) covers the 22 `team-*.tar.gz` archives at
+`d8b8ea0a3a95489e793701a48270d5ea85a6850d`. `make evidence` runs
+`python3 -B benchmarks/team_evidence.py --verify docs/team-data.md`:
+132 comparisons, 3,960 pairs and 42,372 per-worker observations.
+See [results and regressions](../docs/team-results.md) and the
+[individual intervals](../docs/team-data.md). Every active worker has
+its own wait budget. The controller and all SMT siblings count toward
+foreign activity.

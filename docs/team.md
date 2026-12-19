@@ -132,3 +132,5 @@ and complete exclusive stores. It does not establish those runtime
 properties or cover different contexts, offload, sampling, concurrent
 requests, or application quality. The [timing plan](../benchmarks/team-plan.md)
 uses only comparisons with equal output bytes.
+See the [multicore measurements](team-results.md) for the resulting
+speedups, single-token regressions and proposal controls.
