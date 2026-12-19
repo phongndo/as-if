@@ -163,4 +163,18 @@ theorem word_write {f : Format} {nan : Nat} (hn : f.inf < nan % f.sign)
       simp [hz, Fused.magnitude, rounded, signed, eq]
     · simp [Fused.magnitude, Fused.negative, hz, rounded]
 
+/-- IEEE-754 ordered comparisons on `word`: rank `0` is NaN, so `0 < word a ∧ 0 < word b`
+enforces orderedness, and `-0` and `+0` share `word = zero f`. -/
+def ordLt (f : Format) (a b : Nat) : Bool :=
+  decide (0 < word f a ∧ word f a < word f b)
+
+def ordLe (f : Format) (a b : Nat) : Bool :=
+  decide (0 < word f a ∧ word f a ≤ word f b)
+
+def ordGt (f : Format) (a b : Nat) : Bool := ordLt f b a
+def ordGe (f : Format) (a b : Nat) : Bool := ordLe f b a
+
+def ordEq (f : Format) (a b : Nat) : Bool :=
+  decide (0 < word f a ∧ word f a = word f b)
+
 end AsIf.Ordered

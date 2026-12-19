@@ -23,16 +23,11 @@ ordered comparisons (`<`, `<=`, `>`, `>=`) on any binary `Format`.
 namespace AsIf.HypotCompare
 open Grid Format Fused Hypot EFT
 
-/-- Ordered floating-point comparisons defined directly on `Ordered.word`:
-rank `0` is NaN, so `0 < word a ∧ 0 < word b` enforces orderedness. -/
-def ordLt (f : Format) (a b : Nat) : Bool :=
-  decide (0 < Ordered.word f a ∧ Ordered.word f a < Ordered.word f b)
-
-def ordLe (f : Format) (a b : Nat) : Bool :=
-  decide (0 < Ordered.word f a ∧ Ordered.word f a ≤ Ordered.word f b)
-
-def ordGt (f : Format) (a b : Nat) : Bool := ordLt f b a
-def ordGe (f : Format) (a b : Nat) : Bool := ordLe f b a
+/-- Ordered floating-point comparisons, shared from `AsIf.Ordered`. -/
+abbrev ordLt := Ordered.ordLt
+abbrev ordLe := Ordered.ordLe
+abbrev ordGt := Ordered.ordGt
+abbrev ordGe := Ordered.ordGe
 
 theorem word_pos_finite (f : Format) {r : Nat} (hr : r < f.inf) :
     Ordered.word f r = Ordered.zero f + r := by
@@ -48,8 +43,7 @@ theorem hypot_lt_iff {f : Format} {nan r : Nat}
     ordLt f (hypot f nan x y) r = true ↔
       x % f.sign < r ∧ y % f.sign < r ∧
         ¬ AboveSq f.n (value f.n (x % f.sign) ^ 2 + value f.n (y % f.sign) ^ 2) (r - 1) := by
-  rw [ordLt, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
-  dsimp only
+  simp only [ordLt, Ordered.ordLt, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
   generalize x % f.sign = a
   generalize y % f.sign = b
   have hzero : 0 < Ordered.zero f := by unfold Ordered.zero; omega
@@ -86,8 +80,7 @@ theorem hypot_le_iff {f : Format} {nan r : Nat}
     ordLe f (hypot f nan x y) r = true ↔
       x % f.sign ≤ r ∧ y % f.sign ≤ r ∧
         ¬ AboveSq f.n (value f.n (x % f.sign) ^ 2 + value f.n (y % f.sign) ^ 2) r := by
-  rw [ordLe, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
-  dsimp only
+  simp only [ordLe, Ordered.ordLe, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
   generalize x % f.sign = a
   generalize y % f.sign = b
   have hzero : 0 < Ordered.zero f := by unfold Ordered.zero; omega
@@ -127,8 +120,7 @@ theorem hypot_gt_iff {f : Format} {nan r : Nat}
       (x % f.sign < f.inf ∧ y % f.sign < f.inf ∧
         (r < x % f.sign ∨ r < y % f.sign ∨
           AboveSq f.n (value f.n (x % f.sign) ^ 2 + value f.n (y % f.sign) ^ 2) r)) := by
-  rw [ordGt, ordLt, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
-  dsimp only
+  simp only [ordGt, Ordered.ordGt, Ordered.ordLt, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
   generalize x % f.sign = a
   generalize y % f.sign = b
   have hzero : 0 < Ordered.zero f := by unfold Ordered.zero; omega
@@ -173,8 +165,7 @@ theorem hypot_ge_iff {f : Format} {nan r : Nat}
       (x % f.sign < f.inf ∧ y % f.sign < f.inf ∧
         (r ≤ x % f.sign ∨ r ≤ y % f.sign ∨
           AboveSq f.n (value f.n (x % f.sign) ^ 2 + value f.n (y % f.sign) ^ 2) (r - 1))) := by
-  rw [ordGe, ordLe, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
-  dsimp only
+  simp only [ordGe, Ordered.ordGe, Ordered.ordLe, decide_eq_true_eq, word_hypot hn, word_pos_finite f hr]
   generalize x % f.sign = a
   generalize y % f.sign = b
   have hzero : 0 < Ordered.zero f := by unfold Ordered.zero; omega
@@ -220,8 +211,7 @@ theorem hypot3_lt_iff {f : Format} {nan r : Nat}
       x % f.sign < r ∧ y % f.sign < r ∧ z % f.sign < r ∧
         ¬ AboveSq f.n (value f.n (x % f.sign) ^ 2 + value f.n (y % f.sign) ^ 2 +
             value f.n (z % f.sign) ^ 2) (r - 1) := by
-  rw [ordLt, decide_eq_true_eq, word_hypot3 hn, word_pos_finite f hr]
-  dsimp only
+  simp only [ordLt, Ordered.ordLt, decide_eq_true_eq, word_hypot3 hn, word_pos_finite f hr]
   generalize x % f.sign = a
   generalize y % f.sign = b
   generalize z % f.sign = c
