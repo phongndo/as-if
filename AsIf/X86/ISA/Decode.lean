@@ -90,12 +90,17 @@ private def decodeVex2 (p op : Byte) (tail : Code) : Option (Instr × Code) := d
     | _, _, _ => none
   else
     -- Memory store of opmask: KMOVW m16, k (0x91 pp=0 L=0) / KMOVB m8, k (0x91 pp=1 L=0)
-    guard (op.toNat = 0x91 ∧ l = 0 ∧ vvvv = 0)
-    let (addr, u) ← decodeMem 0 0 1 modrm rest
-    match pp with
-    | 0 => return (.kmovWStore addr (mkK reg), u)
-    | 1 => return (.kmovBStore addr (mkK reg), u)
-    | _ => none
+    -- Or 256-bit VEX VMOVUPS m256, ymm (0x11 pp=0 L=1 vvvv=0)
+    if op.toNat = 0x11 ∧ pp = 0 ∧ l = 1 ∧ vvvv = 0 then
+      let (addr, u) ← decodeMem 0 0 1 modrm rest
+      return (.vmovStore256 addr (mkZMM 0 r reg), u)
+    else do
+      guard (op.toNat = 0x91 ∧ l = 0 ∧ vvvv = 0)
+      let (addr, u) ← decodeMem 0 0 1 modrm rest
+      match pp with
+      | 0 => return (.kmovWStore addr (mkK reg), u)
+      | 1 => return (.kmovBStore addr (mkK reg), u)
+      | _ => none
 
 /-- Decode 3-byte VEX (`0xC4 p1 p2 op ...`): extended opmask forms (`REX.B`/`X`/`W`). -/
 private def decodeVex3 (p1 p2 op : Byte) (tail : Code) : Option (Instr × Code) := do
@@ -127,12 +132,16 @@ private def decodeVex3 (p1 p2 op : Byte) (tail : Code) : Option (Instr × Code) 
     | 0x93, 0, 0, 0 => return (.kmovWToGPR (mkGPR r reg) (mkK rm), rest)
     | _, _, _, _ => none
   else
-    guard (op.toNat = 0x91 ∧ l = 0 ∧ vvvv = 0 ∧ w = 0)
-    let (addr, u) ← decodeMem b x 1 modrm rest
-    match pp with
-    | 0 => return (.kmovWStore addr (mkK reg), u)
-    | 1 => return (.kmovBStore addr (mkK reg), u)
-    | _ => none
+    if op.toNat = 0x11 ∧ pp = 0 ∧ l = 1 ∧ vvvv = 0 ∧ w = 0 then
+      let (addr, u) ← decodeMem b x 1 modrm rest
+      return (.vmovStore256 addr (mkZMM 0 r reg), u)
+    else do
+      guard (op.toNat = 0x91 ∧ l = 0 ∧ vvvv = 0 ∧ w = 0)
+      let (addr, u) ← decodeMem b x 1 modrm rest
+      match pp with
+      | 0 => return (.kmovWStore addr (mkK reg), u)
+      | 1 => return (.kmovBStore addr (mkK reg), u)
+      | _ => none
 
 private def fmaKindOf (op : Nat) : Option FmaKind :=
   match op with
@@ -215,6 +224,24 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
       if op.toNat = 0x7f ∧ pp = 2 ∧ w = 0 then return (.vmovStore32 addr aaa zDst, u)
       if op.toNat = 0x7f ∧ pp = 2 ∧ w = 1 then return (.vmovStore64 addr aaa zDst, u)
       none
+    else if (op.toNat = 0x28 ∨ op.toNat = 0x10) ∧ isReg ∧ !bc then
+      -- Register-to-register VMOVAPS/PD / VMOVUPS/PD
+      guard (zSrc1.val = 0)
+      if pp = 0 ∧ w = 0 then return (.vmovReg32 zDst aaa z zSrc2, tail)
+      else if pp = 1 ∧ w = 1 then return (.vmovReg64 zDst aaa z zSrc2, tail)
+      else none
+    else if op.toNat = 0x5a then
+      -- VCVTPS2PD (pp=0, w=0, Half tuple dispScale=32) / VCVTPD2PS (pp=1, w=1)
+      guard (zSrc1.val = 0)
+      if pp = 0 ∧ w = 0 ∧ !bc then
+        if isReg then return (.vcvtps2pdReg zDst aaa z zSrc2, tail)
+        else
+          let (addr, u) ← decodeMem b x 32 modrm tail
+          return (.vcvtps2pdMem zDst aaa z addr, u)
+      else if pp = 1 ∧ w = 1 then
+        let (src, u) ← getSrc true
+        return (.vcvtpd2ps zDst aaa z src, u)
+      else none
     else if op.toNat = 0x51 then
       -- VSQRTPS (pp=0, w=0) / VSQRTPD (pp=1, w=1)
       guard (zSrc1.val = 0)
@@ -345,9 +372,29 @@ def decodeInstr : Code → Option (Instr × Code)
     else if b.toNat = 0xc4 then
       let p1 :: p2 :: op :: rest := tail | none
       decodeVex3 p1 p2 op rest
-    -- NOP (0x90)
+    -- NOP (0x90) and multi-byte NOPs (0F 1F /0, 66 [2E] 0F 1F /0)
     else if b.toNat = 0x90 then
       return (.nop, tail)
+    else if b.toNat = 0x0f then
+      let op2 :: m :: rest := tail | none
+      guard (op2.toNat = 0x1f ∧ (m.toNat / 8) % 8 = 0)
+      if m.toNat ≥ 192 then return (.nop, rest)
+      else
+        let (_, u) ← decodeMem 0 0 1 m rest
+        return (.nop, u)
+    else if b.toNat = 0x66 then
+      let rest0 := match tail with | p :: r => if p.toNat = 0x2e then r else tail | [] => []
+      let op1 :: op2 :: m :: rest := rest0 | none
+      guard (op1.toNat = 0x0f ∧ op2.toNat = 0x1f ∧ (m.toNat / 8) % 8 = 0)
+      if m.toNat ≥ 192 then return (.nop, rest)
+      else
+        let (_, u) ← decodeMem 0 0 1 m rest
+        return (.nop, u)
+    -- 32-bit TEST r32, r32 (0x85 /r)
+    else if b.toNat = 0x85 then
+      let m :: rest := tail | none
+      guard (m.toNat ≥ 192)
+      return (.test32 (mkGPR 0 (m.toNat % 8)) (mkGPR 0 (m.toNat / 8 % 8)), rest)
     -- 32-bit MOV r32, imm32 (0xB8..0xBF)
     else if 0xb8 ≤ b.toNat ∧ b.toNat ≤ 0xbf then
       let i0 :: i1 :: i2 :: i3 :: rest := tail | none
@@ -371,8 +418,11 @@ def decodeInstr : Code → Option (Instr × Code)
       let op :: rest := tail | none
       match w, op.toNat, rest with
       | 1, 0x89, m :: u =>
-        guard (m.toNat ≥ 192)
-        return (.mov64 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
+        if m.toNat ≥ 192 then
+          return (.mov64 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
+        else
+          let (addr, u2) ← decodeMem bBit x 1 m u
+          return (.store64 addr (mkGPR r (m.toNat / 8 % 8)), u2)
       | 0, 0x89, m :: u =>
         guard (m.toNat ≥ 192)
         return (.mov32 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
@@ -382,6 +432,18 @@ def decodeInstr : Code → Option (Instr × Code)
       | 1, 0x85, m :: u =>
         guard (m.toNat ≥ 192)
         return (.test64 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
+      | 0, 0x85, m :: u =>
+        guard (m.toNat ≥ 192)
+        return (.test32 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
+      | 1, 0x09, m :: u =>
+        guard (m.toNat ≥ 192)
+        return (.or64 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
+      | 1, 0xc1, m :: i :: u =>
+        guard (m.toNat ≥ 192 ∧ (m.toNat / 8) % 8 = 4)
+        return (.shlImm64 (mkGPR bBit (m.toNat % 8)) (i.toNat % 64), u)
+      | 1, 0xff, m :: u =>
+        guard (m.toNat ≥ 192 ∧ (m.toNat / 8) % 8 = 0)
+        return (.inc64 (mkGPR bBit (m.toNat % 8)), u)
       | 1, 0x39, m :: u =>
         guard (m.toNat ≥ 192)
         return (.cmp64 (mkGPR bBit (m.toNat % 8)) (mkGPR r (m.toNat / 8 % 8)), u)
@@ -450,9 +512,13 @@ private def decodeBlockFuel (size : Nat) : Nat → Code → Option Block
       guard (0 ≤ target)
       return ([], .jmp target.toNat)
     | 0x0f, ext :: a :: b' :: c :: d :: u =>
-      guard (0x80 ≤ ext.toNat ∧ ext.toNat ≤ 0x8f)
-      let cc ← condOf (ext.toNat - 0x80)
-      mkBranch cc (size - u.length) (readS32 a b' c d)
+      if 0x80 ≤ ext.toNat ∧ ext.toNat ≤ 0x8f then
+        let cc ← condOf (ext.toNat - 0x80)
+        mkBranch cc (size - u.length) (readS32 a b' c d)
+      else
+        let (ins, rest) ← decodeInstr (b :: tail)
+        let (more, term) ← decodeBlockFuel size fuel rest
+        return (ins :: more, term)
     | op, i :: u =>
       if 0x70 ≤ op ∧ op ≤ 0x7f then
         let cc ← condOf (op - 0x70)

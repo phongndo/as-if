@@ -147,4 +147,28 @@ isa_vpcmpud_5:
     ret
 isa_vpcmpud_5_end:
 
+/* Widening VCVTPS2PD (32B load -> 64B store) and VMOVAPD reg-reg */
+.globl isa_vcvtps2pd
+.globl isa_vcvtps2pd_end
+.p2align 4
+isa_vcvtps2pd:
+    vcvtps2pd (%rdi), %zmm0
+    vmovapd %zmm0, %zmm1
+    vmovupd %zmm1, (%rcx)
+    vzeroupper
+    ret
+isa_vcvtps2pd_end:
+
+/* Narrowing VCVTPD2PS (64B load -> 32B VEX VMOVUPS %ymm store) */
+.globl isa_vcvtpd2ps
+.globl isa_vcvtpd2ps_end
+.p2align 4
+isa_vcvtpd2ps:
+    vmovupd (%rdi), %zmm0
+    vcvtpd2ps %zmm0, %ymm1
+    vmovups %ymm1, (%rcx)
+    vzeroupper
+    ret
+isa_vcvtpd2ps_end:
+
 .section .note.GNU-stack,"",@progbits

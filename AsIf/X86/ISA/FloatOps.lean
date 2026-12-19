@@ -153,6 +153,41 @@ def min64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmin .binary64 a.toNat b.toN
 def max64 (a b : QWord) : QWord := BitVec.ofNat 64 (fmax .binary64 a.toNat b.toNat)
 def cmp64 (imm : Nat) (a b : QWord) : Bool := fcmp .binary64 imm a.toNat b.toNat
 
+/-- Exact binary32 → binary64 conversion (`VCVTPS2PD`, Intel SDM Vol. 2C).
+Widens finite values exactly (`2^925` grid-unit shift) and quiets NaN payloads
+shifted left by 29 bits while preserving the sign bit. -/
+def f32ToF64Nat (a : Nat) : Nat :=
+  let s := decide (Format.binary32.sign ≤ a)
+  let m := a % Format.binary32.sign
+  if Format.binary32.inf < m then
+    let payload := (m % 0x800000) ||| 0x400000
+    Format.binary64.pack s (Format.binary64.inf + payload * 2 ^ 29)
+  else if m = Format.binary32.inf then
+    Format.binary64.pack s Format.binary64.inf
+  else if m = 0 then
+    Format.binary64.pack s 0
+  else
+    Format.binary64.pack s (Grid.round .binary64 1 (Grid.value Format.binary32.n m * 2 ^ 925))
+
+/-- Exact binary64 → binary32 nearest-even conversion (`VCVTPD2PS`, Intel SDM Vol. 2C).
+Rounds finite magnitudes via `Grid.round .binary32 (2^925)` and quiets NaN payloads
+shifted right by 29 bits while preserving the sign bit. -/
+def f64ToF32Nat (a : Nat) : Nat :=
+  let s := decide (Format.binary64.sign ≤ a)
+  let m := a % Format.binary64.sign
+  if Format.binary64.inf < m then
+    let payload := ((m % (2 ^ 52)) / (2 ^ 29)) ||| 0x400000
+    Format.binary32.pack s (Format.binary32.inf + payload)
+  else if m = Format.binary64.inf then
+    Format.binary32.pack s Format.binary32.inf
+  else if m = 0 then
+    Format.binary32.pack s 0
+  else
+    Format.binary32.pack s (Grid.round .binary32 (2 ^ 925) (Grid.value Format.binary64.n m))
+
+def f32ToF64 (a : DWord) : QWord := BitVec.ofNat 64 (f32ToF64Nat a.toNat)
+def f64ToF32 (a : QWord) : DWord := BitVec.ofNat 32 (f64ToF32Nat a.toNat)
+
 /-- Bridge lemma: `cmp32 17` (`_CMP_LT_OQ`) on non-NaN words matches `Ordered.word` `<`. -/
 theorem cmp32_lt_oq (a b : DWord) :
     cmp32 17 a b = decide (0 < Ordered.word .binary32 a.toNat ∧

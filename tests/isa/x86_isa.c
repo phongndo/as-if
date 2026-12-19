@@ -31,6 +31,7 @@ DECL(isa_vcmppd_4) DECL(isa_vcmppd_7) DECL(isa_vcmppd_13) DECL(isa_vcmppd_14)
 DECL(isa_vcmppd_17) DECL(isa_vcmppd_18) DECL(isa_vcmppd_29) DECL(isa_vcmppd_30)
 
 DECL(isa_vpcmpud_5)
+DECL(isa_vcvtps2pd) DECL(isa_vcvtpd2ps)
 
 static void emit_hex(const uint8_t *p, size_t n) {
     for (size_t i = 0; i < n; i++) printf("%02x", p[i]);
@@ -203,6 +204,30 @@ int main(void) {
                     (const uint8_t *)f64_a, (const uint8_t *)f64_b, (const uint8_t *)f64_c,
                     masks[m] & 0xffu, 2);
     }
+
+    /* VCVTPS2PD (covering normal, subnormal, ±0, ±Inf, sNaN, qNaN payloads) */
+    uint32_t f32_hi[16] = {0};
+    memcpy(f32_hi, f32_a + 8, 32);
+    run_vec("vcvtps2pd_lo", isa_vcvtps2pd, isa_vcvtps2pd_end,
+            (const uint8_t *)f32_a, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffu, 64);
+    run_vec("vcvtps2pd_hi", isa_vcvtps2pd, isa_vcvtps2pd_end,
+            (const uint8_t *)f32_hi, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffu, 64);
+
+    /* VCVTPD2PS (covering overflow, underflow, subnormal, ties-to-even, ±0, ±Inf, sNaN/qNaN) */
+    static const uint64_t f64_cvt[8] = {
+        0x3ff0000010000000ULL, /* 1.0 + 0.5 ulp_f32 (even tie -> 1.0) */
+        0x3ff0000030000000ULL, /* 1.0 + 1.5 ulp_f32 (odd tie -> 1.0 + 2 ulp) */
+        0x380fffffffffffffULL, /* just below FLT_MIN */
+        0x36a0000000000000ULL, /* smallest binary32 subnormal 2^-149 */
+        0x47efffffefffffffULL, /* just below binary32 overflow threshold */
+        0x47effffff0000000ULL, /* exact binary32 overflow halfway -> +Inf */
+        0x7ff0000000000001ULL, /* signaling NaN with payload 1 */
+        0xfff8000020000000ULL, /* negative quiet NaN with payload */
+    };
+    run_vec("vcvtpd2ps_std", isa_vcvtpd2ps, isa_vcvtpd2ps_end,
+            (const uint8_t *)f64_a, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+    run_vec("vcvtpd2ps_edge", isa_vcvtpd2ps, isa_vcvtpd2ps_end,
+            (const uint8_t *)f64_cvt, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
 
     return 0;
 }

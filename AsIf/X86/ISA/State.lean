@@ -103,6 +103,9 @@ def writeQ (m : Memory) (a : Nat) (v : QWord) : Memory := writeLE m a 8 v.toNat
 def writeZMM (m : Memory) (a : Nat) (v : ZVal) : Memory :=
   (List.finRange 16).foldl (fun mem i => writeD mem (a + 4 * i.val) (v i)) m
 
+def writeYMM (m : Memory) (a : Nat) (v : ZVal) : Memory :=
+  (List.finRange 8).foldl (fun mem i => writeD mem (a + 4 * i.val) (v ⟨i.val, by omega⟩)) m
+
 def writeZMMMasked32 (m : Memory) (a : Nat) (km : KReg → KVal) (k : KReg) (v : ZVal) : Memory :=
   (List.finRange 16).foldl (fun mem i =>
     if maskActive km k i.val then writeD mem (a + 4 * i.val) (v i) else mem) m
@@ -177,6 +180,64 @@ theorem readU16_writeU16_same (m : Memory) (a : Nat) (v : Word) :
   simp only [writeU16, BitVec.toNat_ofNat, readLE_writeLE_same]
   have := v.isLt
   omega
+
+theorem writeYMM_ne {m : Memory} {a x : Nat} {v : ZVal} (h : x < a ∨ a + 32 ≤ x) :
+    writeYMM m a v x = m x := by
+  have hfold : ∀ (l : List (Fin 8)) (mem : Memory), mem x = m x →
+      (l.foldl (fun acc i => writeD acc (a + 4 * i.val) (v ⟨i.val, by omega⟩)) mem) x = m x := by
+    intro l
+    induction l with
+    | nil => intro mem hm; exact hm
+    | cons i is ih =>
+      intro mem hm
+      simp only [List.foldl_cons]
+      apply ih
+      rw [writeD, writeLE_ne (by omega), hm]
+  exact hfold (List.finRange 8) m rfl
+
+theorem readLE_writeYMM_disjoint {m : Memory} {a x n : Nat} {v : ZVal}
+    (h : a + 32 ≤ x ∨ x + n ≤ a) :
+    readLE (writeYMM m a v) x n = readLE m x n := by
+  induction n generalizing x with
+  | zero => rfl
+  | succ n ih =>
+    simp only [readLE]
+    rw [writeYMM_ne (by omega : x < a ∨ a + 32 ≤ x), ih (by omega)]
+
+theorem readD_writeYMM (m : Memory) (a : Nat) (v : ZVal) (j : Fin 8) :
+    readD (writeYMM m a v) (a + 4 * j.val) = v ⟨j.val, by omega⟩ := by
+  have hfold : ∀ (l : List (Fin 8)) (mem : Memory),
+      l.Nodup →
+      (∀ k ∈ l, k ≠ j → readD mem (a + 4 * j.val) = readD mem (a + 4 * j.val)) →
+      j ∈ l →
+      readD (l.foldl (fun acc i => writeD acc (a + 4 * i.val) (v ⟨i.val, by omega⟩)) mem)
+        (a + 4 * j.val) = v ⟨j.val, by omega⟩ := by
+    intro l
+    induction l with
+    | nil => intro _ _ _ hmem; cases hmem
+    | cons i is ih =>
+      intro mem hnd _ hmem
+      simp only [List.foldl_cons]
+      rw [List.nodup_cons] at hnd
+      rcases List.mem_cons.mp hmem with rfl | hmem'
+      · -- `i = j`, and `j ∉ is`, so subsequent writes are disjoint from `a + 4*j`
+        have hkeep : ∀ (ls : List (Fin 8)) (mm : Memory),
+            j ∉ ls →
+            readD (ls.foldl (fun acc k => writeD acc (a + 4 * k.val) (v ⟨k.val, by omega⟩)) mm)
+              (a + 4 * j.val) = readD mm (a + 4 * j.val) := by
+          intro ls
+          induction ls with
+          | nil => intro _ _; rfl
+          | cons k ks ihk =>
+            intro mm hnot
+            simp only [List.foldl_cons]
+            rw [ihk _ (fun h => hnot (List.mem_cons_of_mem _ h))]
+            have hne : k.val ≠ j.val := fun h => hnot (by rw [← Fin.ext h]; exact List.mem_cons_self)
+            simp only [readD, writeD]
+            rw [readLE_writeLE_disjoint (by omega)]
+        rw [hkeep is _ hnd.1, readD_writeD_same]
+      · exact ih _ hnd.2 (fun _ _ _ => rfl) hmem'
+  exact hfold (List.finRange 8) m (List.nodup_finRange 8) (fun _ _ _ => rfl) (List.mem_finRange j)
 
 /-- Full architectural state of the unified x86-64 numerical ISA model. -/
 structure Machine extends Core where
@@ -263,5 +324,20 @@ def parity8 (x : Nat) : Bool :=
 @[simp] theorem vzeroupper_mem (s : Machine) : s.vzeroupper.mem = s.mem := rfl
 @[simp] theorem vzeroupper_mxcsr (s : Machine) : s.vzeroupper.mxcsr = s.mxcsr := rfl
 @[simp] theorem vzeroupper_k (s : Machine) (r : KReg) : s.vzeroupper.k r = s.k r := rfl
+
+@[simp] theorem putFlags_reg (s : Machine) (cf zf sf of pf : Bool) (r : Reg) :
+    (s.putFlags cf zf sf of pf).reg r = s.reg r := rfl
+@[simp] theorem putFlags_mem (s : Machine) (cf zf sf of pf : Bool) :
+    (s.putFlags cf zf sf of pf).mem = s.mem := rfl
+@[simp] theorem putFlags_mxcsr (s : Machine) (cf zf sf of pf : Bool) :
+    (s.putFlags cf zf sf of pf).mxcsr = s.mxcsr := rfl
+@[simp] theorem putFlags_zmm (s : Machine) (cf zf sf of pf : Bool) (z : ZReg) :
+    (s.putFlags cf zf sf of pf).zmm z = s.zmm z := rfl
+@[simp] theorem putFlags_k (s : Machine) (cf zf sf of pf : Bool) (r : KReg) :
+    (s.putFlags cf zf sf of pf).k r = s.k r := rfl
+@[simp] theorem putFlags_cf (s : Machine) (cf zf sf of pf : Bool) :
+    (s.putFlags cf zf sf of pf).cf = cf := rfl
+@[simp] theorem putFlags_zf (s : Machine) (cf zf sf of pf : Bool) :
+    (s.putFlags cf zf sf of pf).zf = zf := rfl
 
 end AsIf.X86.ISA

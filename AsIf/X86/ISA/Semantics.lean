@@ -144,6 +144,30 @@ def step (s : Machine) : Instr → Machine
   | .vmovStore32 addr k src =>
     let a := (evalAddr s addr).toNat
     s.putMem (writeZMMMasked32 s.mem a s.k k (s.zmm src))
+  | .vmovStore256 addr src =>
+    let a := (evalAddr s addr).toNat
+    s.putMem (writeYMM s.mem a (s.zmm src))
+  | .vmovReg32 dst k z src =>
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) (s.zmm src))
+  | .vmovReg64 dst k z src =>
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) (s.zmm src))
+  | .vcvtps2pdReg dst k z src =>
+    let v := s.zmm src
+    let res := ZVal.ofQWord fun i => f32ToF64 (v ⟨i.val, by omega⟩)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vcvtps2pdMem dst k z addr =>
+    let a := (evalAddr s addr).toNat
+    let res := ZVal.ofQWord fun i => f32ToF64 (readD s.mem (a + 4 * i.val))
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vcvtpd2ps dst k z src =>
+    let v := evalVecSrc s src
+    let old := s.zmm dst
+    let res : ZVal := fun i =>
+      if h : i.val < 8 then
+        if maskActive s.k k i.val then f64ToF32 (v.toQWord ⟨i.val, h⟩)
+        else if z then 0 else old i
+      else 0
+    s.putZMM dst res
   | .vbcst32Reg dst k z src =>
     let res := ZVal.broadcast32 (s.zmm src ⟨0, by decide⟩)
     s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
@@ -227,6 +251,9 @@ def step (s : Machine) : Instr → Machine
     s.putFlags (v == 255) (v == 0) false false false
   | .mov64 dst src => s.putGPR dst (s.reg src)
   | .mov32 dst src => s.putGPR32 dst ((s.reg src).setWidth 32)
+  | .store64 addr src =>
+    let a := (evalAddr s addr).toNat
+    s.putMem (writeQ s.mem a (s.reg src))
   | .movImm32 dst imm => s.putGPR32 dst imm
   | .movImm64 dst imm => s.putGPR dst imm
   | .addImm64 dst imm =>
@@ -243,6 +270,24 @@ def step (s : Machine) : Instr → Machine
     let sf := y.msb
     let of := (a.msb != imm.msb) && (y.msb != a.msb)
     (s.putGPR dst y).putFlags cf (y == 0) sf of (parity8 y.toNat)
+  | .shlImm64 dst imm =>
+    let a := s.reg dst
+    let c := imm % 64
+    let y := a <<< c
+    if c = 0 then s
+    else
+      let cf := a.getLsbD (64 - c)
+      let of := if c = 1 then y.msb != cf else s.of
+      (s.putGPR dst y).putFlags cf (y == 0) y.msb of (parity8 y.toNat)
+  | .or64 dst src =>
+    let y := s.reg dst ||| s.reg src
+    (s.putGPR dst y).putFlags false (y == 0) y.msb false (parity8 y.toNat)
+  | .inc64 dst =>
+    let a := s.reg dst
+    let y := a + 1
+    let of := !a.msb && y.msb
+    -- INC preserves CF!
+    (s.putGPR dst y).putFlags s.cf (y == 0) y.msb of (parity8 y.toNat)
   | .cmpImm64 lhs imm =>
     let a := s.reg lhs
     let y := a - imm
@@ -260,6 +305,9 @@ def step (s : Machine) : Instr → Machine
     s.putFlags cf (y == 0) sf of (parity8 y.toNat)
   | .test64 lhs rhs =>
     let y := s.reg lhs &&& s.reg rhs
+    s.putFlags false (y == 0) y.msb false (parity8 y.toNat)
+  | .test32 lhs rhs =>
+    let y := (s.reg lhs).setWidth 32 &&& (s.reg rhs).setWidth 32
     s.putFlags false (y == 0) y.msb false (parity8 y.toNat)
   | .xor32 dst src =>
     let y := (s.reg dst).setWidth 32 ^^^ (s.reg src).setWidth 32
@@ -290,6 +338,12 @@ def Allowed (p : Permissions) (s : Machine) : Instr → Prop
     ∀ i : Fin 16, maskActive s.k k i.val = true → p.read ((evalAddr s addr).toNat + 4 * i.val) 4
   | .vmovStore32 addr k _ =>
     ∀ i : Fin 16, maskActive s.k k i.val = true → p.write ((evalAddr s addr).toNat + 4 * i.val) 4
+  | .vmovStore256 addr _ =>
+    ∀ i : Fin 8, p.write ((evalAddr s addr).toNat + 4 * i.val) 4
+  | .vcvtps2pdMem _ k _ addr =>
+    ∀ i : Fin 8, maskActive s.k k i.val = true → p.read ((evalAddr s addr).toNat + 4 * i.val) 4
+  | .vcvtpd2ps _ _ _ src => AllowedSrc p s src
+  | .store64 addr _ => p.write (evalAddr s addr).toNat 8
   | .vbcst32Mem _ _ _ addr => p.read (evalAddr s addr).toNat 4
   | .vfp64 _ _ _ _ _ src2 => AllowedSrc p s src2
   | .vfma64 _ _ _ _ _ src3 => AllowedSrc p s src3
