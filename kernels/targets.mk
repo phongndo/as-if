@@ -54,8 +54,22 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text
+
+build/hypot_lt-x86_64.o: kernels/x86_64/hypot_lt.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-hypot: tests/kernels/hypot.c kernels/x86_64/hypot.h tests/kernels/live.h build/hypot_lt-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< build/hypot_lt-x86_64.o -lm -o $@
+
+hypot: build/test-hypot
+	./$<
+
+hypot-text: proof build/hypot_lt-x86_64.o build/test-hypot
+	python3 tools/check_text.py AsIf.X86.HypotBlock.bytes32 as_if_hypotf_lt_block16 build/hypot_lt-x86_64.o build/test-hypot
+	python3 tools/check_text.py AsIf.X86.HypotBlock.bytes64 as_if_hypot_lt_block8 build/hypot_lt-x86_64.o build/test-hypot
 
 build/x86-isa: tests/isa/x86_isa.c tests/isa/x86_isa.S kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< tests/isa/x86_isa.S -o $@

@@ -407,6 +407,11 @@ def decodeInstr : Code → Option (Instr × Code)
         -- LEA r64, mem
         let (addr, u2) ← decodeMem bBit x 1 m u
         return (.lea (mkGPR r (m.toNat / 8 % 8)) addr, u2)
+      | 1, opNat, i0 :: i1 :: i2 :: i3 :: i4 :: i5 :: i6 :: i7 :: u =>
+        guard (0xb8 ≤ opNat ∧ opNat ≤ 0xbf)
+        let lo := (imm32 i0 i1 i2 i3).toNat
+        let hi := (imm32 i4 i5 i6 i7).toNat
+        return (.movImm64 (mkGPR bBit (opNat - 0xb8)) (BitVec.ofNat 64 (lo + 2 ^ 32 * hi)), u)
       | _, _, _ => none
     else none
 

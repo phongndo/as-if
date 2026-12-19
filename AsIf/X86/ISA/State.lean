@@ -223,4 +223,45 @@ def parity8 (x : Nat) : Bool :=
            (b / 16 % 2) + (b / 32 % 2) + (b / 64 % 2) + (b / 128 % 2)
   p % 2 == 0
 
+/-! ### Reusable Machine State Frame Lemmas -/
+
+@[simp] theorem putGPR_reg (s : Machine) (d r : Reg) (v : QWord) :
+    (s.putGPR d v).reg r = if r = d then v else s.reg r := rfl
+@[simp] theorem putGPR_mem (s : Machine) (d : Reg) (v : QWord) : (s.putGPR d v).mem = s.mem := rfl
+@[simp] theorem putGPR_mxcsr (s : Machine) (d : Reg) (v : QWord) : (s.putGPR d v).mxcsr = s.mxcsr := rfl
+@[simp] theorem putGPR_zmm (s : Machine) (d : Reg) (v : QWord) (z : ZReg) : (s.putGPR d v).zmm z = s.zmm z := rfl
+@[simp] theorem putGPR_k (s : Machine) (d : Reg) (v : QWord) (r : KReg) : (s.putGPR d v).k r = s.k r := rfl
+
+@[simp] theorem putGPR32_reg (s : Machine) (d r : Reg) (v : DWord) :
+    (s.putGPR32 d v).reg r = if r = d then v.setWidth 64 else s.reg r := rfl
+@[simp] theorem putGPR32_mem (s : Machine) (d : Reg) (v : DWord) : (s.putGPR32 d v).mem = s.mem := rfl
+@[simp] theorem putGPR32_mxcsr (s : Machine) (d : Reg) (v : DWord) : (s.putGPR32 d v).mxcsr = s.mxcsr := rfl
+@[simp] theorem putGPR32_zmm (s : Machine) (d : Reg) (v : DWord) (z : ZReg) : (s.putGPR32 d v).zmm z = s.zmm z := rfl
+@[simp] theorem putGPR32_k (s : Machine) (d : Reg) (v : DWord) (r : KReg) : (s.putGPR32 d v).k r = s.k r := rfl
+
+@[simp] theorem putZMM_reg (s : Machine) (d : ZReg) (v : ZVal) (r : Reg) : (s.putZMM d v).reg r = s.reg r := rfl
+@[simp] theorem putZMM_mem (s : Machine) (d : ZReg) (v : ZVal) : (s.putZMM d v).mem = s.mem := rfl
+@[simp] theorem putZMM_mxcsr (s : Machine) (d : ZReg) (v : ZVal) : (s.putZMM d v).mxcsr = s.mxcsr := rfl
+@[simp] theorem putZMM_zmm (s : Machine) (d z : ZReg) (v : ZVal) :
+    (s.putZMM d v).zmm z = if z = d then v else s.zmm z := rfl
+@[simp] theorem putZMM_k (s : Machine) (d : ZReg) (v : ZVal) (r : KReg) : (s.putZMM d v).k r = s.k r := rfl
+
+@[simp] theorem putK_reg (s : Machine) (d : KReg) (v : KVal) (r : Reg) : (s.putK d v).reg r = s.reg r := rfl
+@[simp] theorem putK_mem (s : Machine) (d : KReg) (v : KVal) : (s.putK d v).mem = s.mem := rfl
+@[simp] theorem putK_mxcsr (s : Machine) (d : KReg) (v : KVal) : (s.putK d v).mxcsr = s.mxcsr := rfl
+@[simp] theorem putK_zmm (s : Machine) (d : KReg) (v : KVal) (z : ZReg) : (s.putK d v).zmm z = s.zmm z := rfl
+@[simp] theorem putK_k (s : Machine) (d r : KReg) (v : KVal) :
+    (s.putK d v).k r = if r = d then v else s.k r := rfl
+
+@[simp] theorem putMem_reg (s : Machine) (m : Memory) (r : Reg) : (s.putMem m).reg r = s.reg r := rfl
+@[simp] theorem putMem_mem (s : Machine) (m : Memory) : (s.putMem m).mem = m := rfl
+@[simp] theorem putMem_mxcsr (s : Machine) (m : Memory) : (s.putMem m).mxcsr = s.mxcsr := rfl
+@[simp] theorem putMem_zmm (s : Machine) (m : Memory) (z : ZReg) : (s.putMem m).zmm z = s.zmm z := rfl
+@[simp] theorem putMem_k (s : Machine) (m : Memory) (r : KReg) : (s.putMem m).k r = s.k r := rfl
+
+@[simp] theorem vzeroupper_reg (s : Machine) (r : Reg) : s.vzeroupper.reg r = s.reg r := rfl
+@[simp] theorem vzeroupper_mem (s : Machine) : s.vzeroupper.mem = s.mem := rfl
+@[simp] theorem vzeroupper_mxcsr (s : Machine) : s.vzeroupper.mxcsr = s.mxcsr := rfl
+@[simp] theorem vzeroupper_k (s : Machine) (r : KReg) : s.vzeroupper.k r = s.k r := rfl
+
 end AsIf.X86.ISA

@@ -433,3 +433,7 @@ run_cmd do
 #print axioms AsIf.X86.ISA.Run.unique
 #print axioms AsIf.X86.ISA.buildMask16_bit
 #print axioms AsIf.X86.ISA.buildMask8_bit
+#print axioms AsIf.X86.HypotBlock.decode32
+#print axioms AsIf.X86.HypotBlock.decode64
+#print axioms AsIf.X86.HypotBlock.block16_correct
+#print axioms AsIf.X86.HypotBlock.block8_correct
