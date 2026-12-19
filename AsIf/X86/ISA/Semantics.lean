@@ -360,6 +360,7 @@ def step (s : Machine) : Instr → Machine
   | .kbinW op dst s1 s2 => s.putK dst (maskBin op 16 (s.k s1) (s.k s2))
   | .kbinB op dst s1 s2 => s.putK dst (maskBin op 8 (s.k s1) (s.k s2))
   | .kmovWToGPR dst src => s.putGPR dst (s.k src &&& BitVec.ofNat 64 0xffff)
+  | .kmovBToGPR dst src => s.putGPR dst (s.k src &&& BitVec.ofNat 64 0xff)
   | .kmovWFromGPR dst src => s.putK dst (s.reg src &&& BitVec.ofNat 64 0xffff)
   | .kmovWStore addr src =>
     let a := (evalAddr s addr).toNat

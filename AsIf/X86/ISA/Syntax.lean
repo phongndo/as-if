@@ -114,6 +114,7 @@ inductive Instr where
   | kbinW (op : MaskBinOp) (dst src1 src2 : KReg)
   | kbinB (op : MaskBinOp) (dst src1 src2 : KReg)
   | kmovWToGPR (dst : Reg) (src : KReg)
+  | kmovBToGPR (dst : Reg) (src : KReg)
   | kmovWFromGPR (dst : KReg) (src : Reg)
   | kmovWStore (addr : Addr) (src : KReg)
   | kmovBStore (addr : Addr) (src : KReg)

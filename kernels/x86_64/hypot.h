@@ -41,6 +41,15 @@ extern uint64_t as_if_hypot_lt_row(
     double r, double neg_cut, double eps);
 extern const unsigned char as_if_hypot_lt_row_end[];
 
+/* Formally verified branchless widened binary64 Sterbenz 8-lane FP32
+ * hypotf(x, y) < r kernel (proved in AsIf/X86/HypotF64Block.lean).
+ * ZERO sqrt, ZERO division, ZERO fallback across all 2^64 pairs and all
+ * finite positive binary32 r (both even and odd bit parity). */
+extern uint32_t as_if_hypotf_lt_f64_block8(
+    const float *x, const float *y, uint32_t r_odd,
+    double r, double m2);
+extern const unsigned char as_if_hypotf_lt_f64_block8_end[];
+
 /* Formally verified ELF .text correctly-rounded 8-lane binary32 hypotf block
  * (proved in AsIf/X86/HypotCRBlock.lean). Returns 8-bit slow-path mask. */
 extern uint32_t as_if_hypotf_cr_block8(

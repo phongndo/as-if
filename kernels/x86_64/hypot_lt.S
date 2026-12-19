@@ -301,4 +301,51 @@ as_if_hypot_lt_row:
 .hidden as_if_hypot_lt_row_end
 as_if_hypot_lt_row_end:
 
+/* Formally verified branchless widened binary64 Sterbenz 8-lane FP32
+   hypotf(x, y) < r kernel (ZERO sqrt, ZERO division, ZERO fallback!).
+   Exact for ALL 2^64 bit patterns (x[i], y[i]) and ANY finite positive
+   binary32 threshold r (both even and odd bit parity).
+
+   System V AMD64 ABI:
+     rdi  = const float *x       (8 floats = 32 bytes)
+     rsi  = const float *y       (8 floats = 32 bytes)
+     edx  = uint32_t r_odd       (r_bits & 1: 0 for even r, nonzero for odd r)
+     xmm0 = double r             (exact widened (double)r32)
+     xmm1 = double m2            (exact squared midpoint ((prev(r32)+r32)/2)^2)
+   Returns: eax = 8-bit exact result mask (bit i == 1 iff hypotf(x[i], y[i]) < r). */
+.globl as_if_hypotf_lt_f64_block8
+.type as_if_hypotf_lt_f64_block8, @function
+.p2align 4
+as_if_hypotf_lt_f64_block8:
+    vcvtps2pd (%rdi), %zmm2
+    vcvtps2pd (%rsi), %zmm3
+    movabsq $0x7fffffffffffffff, %rax
+    vpbroadcastq %rax, %zmm4
+    vbroadcastsd %xmm0, %zmm0
+    vbroadcastsd %xmm1, %zmm1
+    vpandq  %zmm4, %zmm2, %zmm2
+    vpandq  %zmm4, %zmm3, %zmm3
+    vcmppd  $17, %zmm0, %zmm2, %k1
+    vcmppd  $17, %zmm0, %zmm3, %k1{%k1}
+    vmulpd  %zmm2, %zmm2, %zmm2
+    vmulpd  %zmm3, %zmm3, %zmm3
+    vmaxpd  %zmm3, %zmm2, %zmm4
+    vminpd  %zmm3, %zmm2, %zmm5
+    vsubpd  %zmm4, %zmm1, %zmm1
+    testl   %edx, %edx
+    jnz     .Lf64b8_odd
+    vcmppd  $17, %zmm1, %zmm5, %k2{%k1}
+    kmovw   %k2, %eax
+    vzeroupper
+    ret
+.Lf64b8_odd:
+    vcmppd  $18, %zmm1, %zmm5, %k2{%k1}
+    kmovw   %k2, %eax
+    vzeroupper
+    ret
+.size as_if_hypotf_lt_f64_block8, .-as_if_hypotf_lt_f64_block8
+.globl as_if_hypotf_lt_f64_block8_end
+.hidden as_if_hypotf_lt_f64_block8_end
+as_if_hypotf_lt_f64_block8_end:
+
 .section .note.GNU-stack,"",@progbits

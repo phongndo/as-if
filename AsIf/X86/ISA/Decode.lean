@@ -87,6 +87,7 @@ private def decodeVex2 (p op : Byte) (tail : Code) : Option (Instr × Code) := d
     | 0x98, 1, 0 => return (.kortestB (mkK reg) (mkK rm), rest)
     | 0x92, 0, 0 => return (.kmovWFromGPR (mkK reg) (mkGPR 0 rm), rest)
     | 0x93, 0, 0 => return (.kmovWToGPR (mkGPR r reg) (mkK rm), rest)
+    | 0x93, 1, 0 => return (.kmovBToGPR (mkGPR r reg) (mkK rm), rest)
     | _, _, _ => none
   else
     -- Memory store of opmask: KMOVW m16, k (0x91 pp=0 L=0) / KMOVB m8, k (0x91 pp=1 L=0)
@@ -130,6 +131,7 @@ private def decodeVex3 (p1 p2 op : Byte) (tail : Code) : Option (Instr × Code) 
     | 0x98, 1, 0, 0 => return (.kortestB (mkK reg) (mkK rm), rest)
     | 0x92, 0, 0, 0 => return (.kmovWFromGPR (mkK reg) (mkGPR b rm), rest)
     | 0x93, 0, 0, 0 => return (.kmovWToGPR (mkGPR r reg) (mkK rm), rest)
+    | 0x93, 1, 0, 0 => return (.kmovBToGPR (mkGPR r reg) (mkK rm), rest)
     | _, _, _, _ => none
   else
     if op.toNat = 0x11 ∧ pp = 0 ∧ l = 1 ∧ vvvv = 0 ∧ w = 0 then

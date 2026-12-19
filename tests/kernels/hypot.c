@@ -569,7 +569,53 @@ static void test_adversarial_sweeps(void) {
         }
     }
     free(x64); free(y64); free(h64); free(b64); free(amb);
-    printf("hypot kernel suite PASS: ties, guard-pages, specials, 393216x2 adversarial sweeps, 3D hypot3, CR hypotf/hypot "
+    /* Direct test of formally verified branchless widened binary64 Sterbenz block
+     * as_if_hypotf_lt_f64_block8 across even & odd r, subnormals, FLT_MAX, Inf, NaN, ties! */
+    const uint32_t f64b8_rs[] = {
+        0x00000001u, 0x00000002u, 0x007fffffu, 0x00800000u,
+        0x3f7fffffu, 0x3f800000u, 0x3f800001u, 0x40490fdbu, 0x7f7ffffeu, 0x7f7fffffu
+    };
+    float bx[8], by[8];
+    for (size_t ir = 0; ir < sizeof(f64b8_rs) / sizeof(f64b8_rs[0]); ir++) {
+        uint32_t rb = f64b8_rs[ir];
+        float rf = as_if_bits_f32(rb);
+        double rd = (double)rf;
+        double m = 0.5 * ((double)as_if_bits_f32(rb - 1u) + rd);
+        double m2 = m * m;
+        /* Fixed special-values block: ±0, subnormal, boundary, FLT_MAX, ±Inf, NaN */
+        const uint32_t sx[8] = {0x00000000u, 0x80000001u, rb - 1u, rb, 0x3f3504f3u, 0x7f7fffffu, 0x7f800000u, 0x7fc00005u};
+        const uint32_t sy[8] = {0x80000000u, 0x00000001u, 0x00000000u, 0x00000000u, 0x3f3504f3u, 0x7f7fffffu, 0x7fc00005u, 0xff800000u};
+        for (int i = 0; i < 8; i++) { bx[i] = as_if_bits_f32(sx[i]); by[i] = as_if_bits_f32(sy[i]); }
+        uint32_t mask = as_if_hypotf_lt_f64_block8(bx, by, rb & 1u, rd, m2);
+        for (int i = 0; i < 8; i++) {
+            bool got = ((mask >> i) & 1u) != 0;
+            bool exp = as_if_hypotf_lt_exact(bx[i], by[i], rf);
+            assert(got == exp);
+        }
+        /* 256 adversarial near-circle blocks (2,048 pairs per radius) */
+        for (int blk = 0; blk < 256; blk++) {
+            for (int i = 0; i < 8; i++) {
+                double th = (double)(xorshift64() >> 11) * (1.5707963267948966 / (double)(1ULL << 53));
+                uint32_t xb = as_if_f32_bits((float)(rd * cos(th)));
+                uint32_t yb = as_if_f32_bits((float)(rd * sin(th)));
+                int32_t jx = (int32_t)(xorshift64() % 11) - 5;
+                int32_t jy = (int32_t)(xorshift64() % 11) - 5;
+                if (xb > 10u && xb < 0x7f7ffff0u) xb += (uint32_t)jx;
+                if (yb > 10u && yb < 0x7f7ffff0u) yb += (uint32_t)jy;
+                if (xorshift64() & 1) xb ^= 0x80000000u;
+                if (xorshift64() & 1) yb ^= 0x80000000u;
+                bx[i] = as_if_bits_f32(xb);
+                by[i] = as_if_bits_f32(yb);
+            }
+            uint32_t msk = as_if_hypotf_lt_f64_block8(bx, by, rb & 1u, rd, m2);
+            for (int i = 0; i < 8; i++) {
+                bool got = ((msk >> i) & 1u) != 0;
+                bool exp = as_if_hypotf_lt_exact(bx[i], by[i], rf);
+                assert(got == exp);
+            }
+        }
+    }
+    printf("hypot kernel suite PASS: ties, guard-pages, specials, 393216x2 adversarial sweeps, 3D hypot3, CR hypotf/hypot, F64-Sterbenz block8 "
            "(info: glibc scalar hypot differed on %zu/4096 near-circle f64 pairs)\n",
            glibc_scalar_f64_errors);
 }
@@ -585,6 +631,12 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "as_if_hypot_lt_block8") == 0)
             return dump_live_text((uintptr_t)&as_if_hypot_lt_block8,
                                   (uintptr_t)as_if_hypot_lt_block8_end);
+        if (strcmp(argv[2], "as_if_hypot_lt_row") == 0)
+            return dump_live_text((uintptr_t)&as_if_hypot_lt_row,
+                                  (uintptr_t)as_if_hypot_lt_row_end);
+        if (strcmp(argv[2], "as_if_hypotf_lt_f64_block8") == 0)
+            return dump_live_text((uintptr_t)&as_if_hypotf_lt_f64_block8,
+                                  (uintptr_t)as_if_hypotf_lt_f64_block8_end);
         if (strcmp(argv[2], "as_if_hypotf_cr_block8") == 0)
             return dump_live_text((uintptr_t)&as_if_hypotf_cr_block8,
                                   (uintptr_t)as_if_hypotf_cr_block8_end);

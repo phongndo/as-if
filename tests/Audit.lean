@@ -497,3 +497,11 @@ run_cmd do
 #print axioms AsIf.HypotExact.widen_f32_midpoint_sq_exact
 #print axioms AsIf.HypotExact.f32_widen_pa_lt_m2
 #print axioms AsIf.HypotExact.f32_widen_sterbenz_lt_exact
+#print axioms AsIf.X86.HypotF64Block.decode_0
+#print axioms AsIf.X86.HypotF64Block.decode_100
+#print axioms AsIf.X86.HypotF64Block.decode_115
+#print axioms AsIf.X86.HypotF64Block.f64_block8_correct
+#print axioms AsIf.X86.HypotLoop64.decode_0
+#print axioms AsIf.X86.HypotLoop64.decode_77
+#print axioms AsIf.X86.HypotLoop64.decode_334
+#print axioms AsIf.X86.HypotLoop64.row64_correct

@@ -497,6 +497,74 @@ private theorem eval_ops64_summary (s : Machine) :
   intro reg hne
   simp [hne]
 
+/-- Single-lane binary64 soundness: if lane `(xi, yi)` is not flagged ambiguous,
+its fast-path result equals exact IEEE-754 `hypot(xi, yi) < r`. -/
+theorem lane64_sound {r cut cap dcap eps : Nat}
+    (gp : GuardParams .binary64 r cut cap dcap eps)
+    (xi yi : QWord) :
+    let m64 := BitVec.ofNat 64 0x7fffffffffffffff
+    let negCut := BitVec.ofNat 64 (Format.binary64.pack true cut)
+    let inBox := cmp64 17 (xi &&& m64) (BitVec.ofNat 64 r) && cmp64 17 (yi &&& m64) (BitVec.ofNat 64 r)
+    let di := fmadd64 yi yi (fmadd64 xi xi negCut)
+    (inBox && cmp64 18 (di &&& m64) (BitVec.ofNat 64 eps)) = false →
+    (inBox && cmp64 17 di 0) =
+      ordLt .binary64 (hypot .binary64 qnan64 xi.toNat yi.toNat) r := by
+  intro m64 negCut inBox di hamb
+  dsimp only [inBox, di, m64] at hamb ⊢
+  rw [cmp64_abs_lt gp.hr xi, cmp64_abs_lt gp.hr yi] at hamb ⊢
+  by_cases hbox : xi.toNat % Format.binary64.sign < r ∧ yi.toNat % Format.binary64.sign < r
+  · have ⟨hxr, hyr⟩ := hbox
+    have hguard := fma2_uniform_guard (f := .binary64) (nan := qnan64)
+      (by decide) (by decide) gp.hr0 gp.hr gp.hcut_eq gp.hcut_le gp.hcap gp.hdcap
+      gp.hx_bound gp.hd_bound gp.heps_bound xi.isLt yi.isLt hxr hyr
+    dsimp only at hguard
+    obtain ⟨ht_le, hd_le, hdec⟩ := hguard
+    have hfc : cut < Format.binary64.inf := Nat.lt_of_le_of_lt gp.hcut_le gp.hcap
+    have hcut_lt : Format.binary64.pack true cut < 2 ^ 64 := by
+      have hsign : Format.binary64.sign = 2 ^ 63 := rfl
+      have hinf : Format.binary64.inf < Format.binary64.sign := Format.binary64.room
+      simp only [Format.pack, ↓reduceIte]; omega
+    have hnc_toNat : negCut.toNat = Format.binary64.pack true cut := by
+      simp [negCut, Nat.mod_eq_of_lt hcut_lt]
+    have hnc_fin : negCut.toNat % Format.binary64.sign < Format.binary64.inf := by
+      rw [hnc_toNat, (Format.packed true (Nat.lt_trans hfc Format.binary64.room)).1]; exact hfc
+    have hti_eq : (fmadd64 xi xi negCut).toNat = Fused.fma .binary64 .nearest qnan64
+        (Fused.read .binary64 xi.toNat) (Fused.read .binary64 xi.toNat)
+        (Fused.read .binary64 (Format.binary64.pack true cut)) := by
+      rw [fmadd64_finite (Nat.lt_trans hxr gp.hr) (Nat.lt_trans hxr gp.hr) hnc_fin, hnc_toNat]
+    have hti_fin : (fmadd64 xi xi negCut).toNat % Format.binary64.sign < Format.binary64.inf := by
+      rw [hti_eq]; exact Nat.lt_of_le_of_lt ht_le gp.hcap
+    have hdi_eq : (fmadd64 yi yi (fmadd64 xi xi negCut)).toNat = Fused.fma .binary64 .nearest qnan64
+        (Fused.read .binary64 yi.toNat) (Fused.read .binary64 yi.toNat)
+        (Fused.read .binary64 (Fused.fma .binary64 .nearest qnan64
+          (Fused.read .binary64 xi.toNat) (Fused.read .binary64 xi.toNat)
+          (Fused.read .binary64 (Format.binary64.pack true cut)))) := by
+      rw [fmadd64_finite (Nat.lt_trans hyr gp.hr) (Nat.lt_trans hyr gp.hr) hti_fin, hti_eq]
+    have hdi_fin : (fmadd64 yi yi (fmadd64 xi xi negCut)).toNat % Format.binary64.sign < Format.binary64.inf := by
+      rw [hdi_eq]; exact Nat.lt_of_le_of_lt hd_le gp.hdcap
+    rw [cmp64_abs_le gp.heps_fin hdi_fin] at hamb
+    simp only [hxr, hyr, decide_true, Bool.true_and, decide_eq_false_iff_not, Nat.not_le] at hamb
+    have hdi_nz : 0 < (fmadd64 yi yi (fmadd64 xi xi negCut)).toNat % Format.binary64.sign := by omega
+    rw [cmp64_lt_zero hdi_fin hdi_nz]
+    simp only [hxr, hyr, decide_true, Bool.true_and]
+    have hiff := hdec (by rwa [← hdi_eq])
+    rw [← hdi_eq] at hiff
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    exact hiff.symm
+  · have hfalse : (decide (xi.toNat % Format.binary64.sign < r) &&
+        decide (yi.toNat % Format.binary64.sign < r)) = false := by
+      by_cases h1 : xi.toNat % Format.binary64.sign < r
+      · have h2 : ¬ (yi.toNat % Format.binary64.sign < r) := fun h2 => hbox ⟨h1, h2⟩
+        simp [h1, h2]
+      · simp [h1]
+    rw [hfalse, Bool.false_and]
+    symm
+    rw [Bool.eq_false_iff]
+    intro hlt
+    have ⟨h1, h2, _⟩ := (hypot_lt_iff (by decide) gp.hr0 gp.hr xi.toNat yi.toNat).mp hlt
+    exact hbox ⟨h1, h2⟩
+
 /-- **End-to-End Binary64 AVX-512 Verification Theorem (`as_if_hypot_lt_block8`)**:
 Exact counterpart of `block16_correct` for the 126-byte FP64 AVX-512 ELF `.text`,
 covering ALL 2¹²⁸ pairs of binary64 inputs per lane! -/
@@ -601,69 +669,6 @@ theorem block8_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Nat
     simp only [BitVec.getLsbD_setWidth, show i.val < 8 from i.isLt, decide_true, Bool.true_and, buildMask8_bit] at hamb ⊢
     rw [hr_reg, hc_reg] at hamb ⊢
     rw [he_reg] at hamb
-    generalize readQ s.mem ((s.reg rdi).toNat + 8 * i.val) = xi at hamb ⊢
-    generalize readQ s.mem ((s.reg rsi).toNat + 8 * i.val) = yi at hamb ⊢
-    let negCut : QWord := BitVec.ofNat 64 (Format.binary64.pack true cut)
-    let ti := fmadd64 xi xi negCut
-    let di := fmadd64 yi yi ti
-    change ((cmp64 17 (xi &&& BitVec.ofNat 64 0x7fffffffffffffff) (BitVec.ofNat 64 r) &&
-        cmp64 17 (yi &&& BitVec.ofNat 64 0x7fffffffffffffff) (BitVec.ofNat 64 r)) &&
-       cmp64 18 (di &&& BitVec.ofNat 64 0x7fffffffffffffff) (BitVec.ofNat 64 eps)) = false at hamb
-    change ((cmp64 17 (xi &&& BitVec.ofNat 64 0x7fffffffffffffff) (BitVec.ofNat 64 r) &&
-        cmp64 17 (yi &&& BitVec.ofNat 64 0x7fffffffffffffff) (BitVec.ofNat 64 r)) &&
-       cmp64 17 di 0) = _
-    rw [cmp64_abs_lt gp.hr xi, cmp64_abs_lt gp.hr yi] at hamb ⊢
-    by_cases hbox : xi.toNat % Format.binary64.sign < r ∧ yi.toNat % Format.binary64.sign < r
-    · have ⟨hxr, hyr⟩ := hbox
-      have hguard := fma2_uniform_guard (f := .binary64) (nan := qnan64)
-        (by decide) (by decide) gp.hr0 gp.hr gp.hcut_eq gp.hcut_le gp.hcap gp.hdcap
-        gp.hx_bound gp.hd_bound gp.heps_bound xi.isLt yi.isLt hxr hyr
-      dsimp only at hguard
-      obtain ⟨ht_le, hd_le, hdec⟩ := hguard
-      have hfc : cut < Format.binary64.inf := Nat.lt_of_le_of_lt gp.hcut_le gp.hcap
-      have hcut_lt : Format.binary64.pack true cut < 2 ^ 64 := by
-        have hsign : Format.binary64.sign = 2 ^ 63 := rfl
-        have hinf : Format.binary64.inf < Format.binary64.sign := Format.binary64.room
-        simp only [Format.pack, ↓reduceIte]; omega
-      have hnc_toNat : negCut.toNat = Format.binary64.pack true cut := by
-        simp [negCut, Nat.mod_eq_of_lt hcut_lt]
-      have hnc_fin : negCut.toNat % Format.binary64.sign < Format.binary64.inf := by
-        rw [hnc_toNat, (Format.packed true (Nat.lt_trans hfc Format.binary64.room)).1]; exact hfc
-      have hti_eq : ti.toNat = Fused.fma .binary64 .nearest qnan64
-          (Fused.read .binary64 xi.toNat) (Fused.read .binary64 xi.toNat)
-          (Fused.read .binary64 (Format.binary64.pack true cut)) := by
-        rw [fmadd64_finite (Nat.lt_trans hxr gp.hr) (Nat.lt_trans hxr gp.hr) hnc_fin, hnc_toNat]
-      have hti_fin : ti.toNat % Format.binary64.sign < Format.binary64.inf := by
-        rw [hti_eq]; exact Nat.lt_of_le_of_lt ht_le gp.hcap
-      have hdi_eq : di.toNat = Fused.fma .binary64 .nearest qnan64
-          (Fused.read .binary64 yi.toNat) (Fused.read .binary64 yi.toNat)
-          (Fused.read .binary64 (Fused.fma .binary64 .nearest qnan64
-            (Fused.read .binary64 xi.toNat) (Fused.read .binary64 xi.toNat)
-            (Fused.read .binary64 (Format.binary64.pack true cut)))) := by
-        rw [fmadd64_finite (Nat.lt_trans hyr gp.hr) (Nat.lt_trans hyr gp.hr) hti_fin, hti_eq]
-      have hdi_fin : di.toNat % Format.binary64.sign < Format.binary64.inf := by
-        rw [hdi_eq]; exact Nat.lt_of_le_of_lt hd_le gp.hdcap
-      rw [cmp64_abs_le gp.heps_fin hdi_fin] at hamb
-      simp only [hxr, hyr, decide_true, Bool.true_and, decide_eq_false_iff_not, Nat.not_le] at hamb
-      have hdi_nz : 0 < di.toNat % Format.binary64.sign := by omega
-      rw [cmp64_lt_zero hdi_fin hdi_nz]
-      simp only [hxr, hyr, decide_true, Bool.true_and]
-      have hiff := hdec (by rwa [← hdi_eq])
-      rw [← hdi_eq] at hiff
-      apply Bool.eq_iff_iff.mpr
-      simp only [decide_eq_true_eq]
-      exact hiff.symm
-    · have hfalse : (decide (xi.toNat % Format.binary64.sign < r) &&
-          decide (yi.toNat % Format.binary64.sign < r)) = false := by
-        by_cases h1 : xi.toNat % Format.binary64.sign < r
-        · have h2 : ¬ (yi.toNat % Format.binary64.sign < r) := fun h2 => hbox ⟨h1, h2⟩
-          simp [h1, h2]
-        · simp [h1]
-      rw [hfalse, Bool.false_and]
-      symm
-      rw [Bool.eq_false_iff]
-      intro hlt
-      have ⟨h1, h2, _⟩ := (hypot_lt_iff (by decide) gp.hr0 gp.hr xi.toNat yi.toNat).mp hlt
-      exact hbox ⟨h1, h2⟩
+    exact lane64_sound gp _ _ hamb
 
 end AsIf.X86.HypotBlock
