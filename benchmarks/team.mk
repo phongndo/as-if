@@ -64,3 +64,10 @@ team-asan: build/team-sanitize $(TEAM_REFS)
 .PHONY: bench-team
 bench-team: $(POOL_BINS) $(TEAM_REFS)
 	python3 -B benchmarks/team_time.py --cpu $(TEAM_CPU) --check
+
+.PHONY: readout-isa
+readout-isa: fixed-replay library-text
+	LEAN_PATH=build LEAN_NUM_THREADS=1 lake env lean -DwarningAsError=true -R tests/isa \
+		-o build/CheckReadout.olean tests/isa/CheckReadout.lean
+	LEAN_PATH=build LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" \
+		--fresh --verbose CheckReadout

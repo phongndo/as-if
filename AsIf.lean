@@ -43,4 +43,7 @@ import AsIf.X86.DotNarrow
 import AsIf.X86.PanelProduct
 import AsIf.X86.FixedProduct
 import AsIf.X86.FixedInterleave
+import AsIf.X86.ReadoutLayout
+import AsIf.X86.Activation
+import AsIf.X86.Mean
 import AsIf.GPU.Launch

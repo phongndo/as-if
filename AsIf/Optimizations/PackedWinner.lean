@@ -99,6 +99,14 @@ private theorem hit {a : Nat} (h : a < B) (zero : a &&& S = 0) : a < S := by
   unfold B S at *
   omega
 
+theorem below {x n v : Nat} (h : flags x n v = 0) {i : Nat} (hi : i < n) :
+    lane x i % S < v := by
+  have low := flags_lane hi x v
+  rw [h, show lane 0 i = 0 by simp [lane]] at low
+  have := hit (show lane x i % S + (S-v) < B by unfold B S; omega) low.symm
+  unfold S at *
+  omega
+
 private theorem missing {i j : Nat} (ne : i ≠ j) : lane (B^i * S) j = 0 := by
   have hb : 1 < B := by decide
   have pos : 0 < B^j := Nat.pow_pos (by decide)
