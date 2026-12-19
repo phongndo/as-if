@@ -54,8 +54,8 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt
 
 build/hypot_lt-x86_64.o: kernels/x86_64/hypot_lt.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -67,6 +67,15 @@ build/hypot_cr-x86_64.o: kernels/x86_64/hypot_cr.S kernels/targets.mk | build
 
 build/test-hypot: tests/kernels/hypot.c kernels/x86_64/hypot.h tests/kernels/live.h build/hypot_lt-x86_64.o build/hypot_cr-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< build/hypot_lt-x86_64.o build/hypot_cr-x86_64.o -lm -o $@
+
+build/test-cbrt: tests/kernels/cbrt.c kernels/x86_64/cbrt.h kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< -lm -o $@
+
+cbrt: build/test-cbrt
+	./$<
+
+cbrt-all: build/test-cbrt
+	./$< --all
 
 hypot: build/test-hypot
 	./$<
