@@ -52,5 +52,6 @@ import AsIf.X86.Activation
 import AsIf.X86.Mean
 import AsIf.X86.ISA.Semantics
 import AsIf.X86.HypotBlock
+import AsIf.X86.HypotLoop
 import AsIf.X86.HypotCRBlock
 import AsIf.GPU.Launch

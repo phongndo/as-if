@@ -579,6 +579,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "as_if_hypotf_lt_block16") == 0)
             return dump_live_text((uintptr_t)&as_if_hypotf_lt_block16,
                                   (uintptr_t)as_if_hypotf_lt_block16_end);
+        if (strcmp(argv[2], "as_if_hypotf_lt_row") == 0)
+            return dump_live_text((uintptr_t)&as_if_hypotf_lt_row,
+                                  (uintptr_t)as_if_hypotf_lt_row_end);
         if (strcmp(argv[2], "as_if_hypot_lt_block8") == 0)
             return dump_live_text((uintptr_t)&as_if_hypot_lt_block8,
                                   (uintptr_t)as_if_hypot_lt_block8_end);

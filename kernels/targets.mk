@@ -73,6 +73,7 @@ hypot: build/test-hypot
 
 hypot-text: proof build/hypot_lt-x86_64.o build/hypot_cr-x86_64.o build/test-hypot
 	python3 tools/check_text.py AsIf.X86.HypotBlock.bytes32 as_if_hypotf_lt_block16 build/hypot_lt-x86_64.o build/test-hypot
+	python3 tools/check_text.py AsIf.X86.HypotLoop.bytesRow32 as_if_hypotf_lt_row build/hypot_lt-x86_64.o build/test-hypot
 	python3 tools/check_text.py AsIf.X86.HypotBlock.bytes64 as_if_hypot_lt_block8 build/hypot_lt-x86_64.o build/test-hypot
 	python3 tools/check_text.py AsIf.X86.HypotCRBlock.bytesCR32 as_if_hypotf_cr_block8 build/hypot_cr-x86_64.o build/test-hypot
 

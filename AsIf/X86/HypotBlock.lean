@@ -291,6 +291,71 @@ structure GuardParams (f : Format) (r cut cap dcap eps : Nat) : Prop where
   hd_bound : Grid.value f.n (r - 1) ^ 2 + 2 ^ f.q * Grid.value f.n cap ≤ 2 ^ f.q * Grid.value f.n dcap
   heps_bound : 2 * Grid.spacing f.n cap + Grid.spacing f.n dcap ≤ 2 * Grid.value f.n eps
 
+/-- Shared per-lane 2-FMA guard soundness for binary32 (`as_if_hypotf_lt_block16` and `as_if_hypotf_lt_row`). -/
+theorem lane32_sound {r cut cap dcap eps : Nat}
+    (gp : GuardParams .binary32 r cut cap dcap eps) (xi yi : DWord) :
+    let m32 := BitVec.ofNat 32 0x7fffffff
+    let negCut := BitVec.ofNat 32 (Format.binary32.pack true cut)
+    let inBox := cmp32 17 (xi &&& m32) (BitVec.ofNat 32 r) && cmp32 17 (yi &&& m32) (BitVec.ofNat 32 r)
+    let d := fmadd32 yi yi (fmadd32 xi xi negCut)
+    (inBox && cmp32 18 (d &&& m32) (BitVec.ofNat 32 eps)) = false →
+    (inBox && cmp32 17 d 0) = ordLt .binary32 (hypot .binary32 qnan32 xi.toNat yi.toNat) r := by
+  intro m32 negCut inBox d hamb
+  dsimp only [inBox, d, m32, negCut] at hamb ⊢
+  rw [cmp32_abs_lt gp.hr xi, cmp32_abs_lt gp.hr yi] at hamb ⊢
+  by_cases hbox : xi.toNat % Format.binary32.sign < r ∧ yi.toNat % Format.binary32.sign < r
+  · have ⟨hxr, hyr⟩ := hbox
+    have hguard := fma2_uniform_guard (f := .binary32) (nan := qnan32)
+      (by decide) (by decide) gp.hr0 gp.hr gp.hcut_eq gp.hcut_le gp.hcap gp.hdcap
+      gp.hx_bound gp.hd_bound gp.heps_bound xi.isLt yi.isLt hxr hyr
+    dsimp only at hguard
+    obtain ⟨ht_le, hd_le, hdec⟩ := hguard
+    have hfc : cut < Format.binary32.inf := Nat.lt_of_le_of_lt gp.hcut_le gp.hcap
+    have hcut_lt : Format.binary32.pack true cut < 2 ^ 32 := by
+      have hsign : Format.binary32.sign = 2 ^ 31 := rfl
+      have hinf : Format.binary32.inf < Format.binary32.sign := Format.binary32.room
+      simp only [Format.pack, ↓reduceIte]; omega
+    have hnc_toNat : negCut.toNat = Format.binary32.pack true cut := by
+      simp [negCut, Nat.mod_eq_of_lt hcut_lt]
+    have hnc_fin : negCut.toNat % Format.binary32.sign < Format.binary32.inf := by
+      rw [hnc_toNat, (Format.packed true (Nat.lt_trans hfc Format.binary32.room)).1]; exact hfc
+    have hti_eq : (fmadd32 xi xi negCut).toNat = Fused.fma .binary32 .nearest qnan32
+        (Fused.read .binary32 xi.toNat) (Fused.read .binary32 xi.toNat)
+        (Fused.read .binary32 (Format.binary32.pack true cut)) := by
+      rw [fmadd32_finite (Nat.lt_trans hxr gp.hr) (Nat.lt_trans hxr gp.hr) hnc_fin, hnc_toNat]
+    have hti_fin : (fmadd32 xi xi negCut).toNat % Format.binary32.sign < Format.binary32.inf := by
+      rw [hti_eq]; exact Nat.lt_of_le_of_lt ht_le gp.hcap
+    have hdi_eq : (fmadd32 yi yi (fmadd32 xi xi negCut)).toNat = Fused.fma .binary32 .nearest qnan32
+        (Fused.read .binary32 yi.toNat) (Fused.read .binary32 yi.toNat)
+        (Fused.read .binary32 (Fused.fma .binary32 .nearest qnan32
+          (Fused.read .binary32 xi.toNat) (Fused.read .binary32 xi.toNat)
+          (Fused.read .binary32 (Format.binary32.pack true cut)))) := by
+      rw [fmadd32_finite (Nat.lt_trans hyr gp.hr) (Nat.lt_trans hyr gp.hr) hti_fin, hti_eq]
+    have hdi_fin : (fmadd32 yi yi (fmadd32 xi xi negCut)).toNat % Format.binary32.sign < Format.binary32.inf := by
+      rw [hdi_eq]; exact Nat.lt_of_le_of_lt hd_le gp.hdcap
+    rw [cmp32_abs_le gp.heps_fin hdi_fin] at hamb
+    simp only [hxr, hyr, decide_true, Bool.true_and, decide_eq_false_iff_not, Nat.not_le] at hamb
+    have hdi_nz : 0 < (fmadd32 yi yi (fmadd32 xi xi negCut)).toNat % Format.binary32.sign := by omega
+    rw [cmp32_lt_zero hdi_fin hdi_nz]
+    simp only [hxr, hyr, decide_true, Bool.true_and]
+    have hiff := hdec (by rwa [← hdi_eq])
+    rw [← hdi_eq] at hiff
+    apply Bool.eq_iff_iff.mpr
+    simp only [decide_eq_true_eq]
+    exact hiff.symm
+  · have hfalse : (decide (xi.toNat % Format.binary32.sign < r) &&
+        decide (yi.toNat % Format.binary32.sign < r)) = false := by
+      by_cases h1 : xi.toNat % Format.binary32.sign < r
+      · have h2 : ¬ (yi.toNat % Format.binary32.sign < r) := fun h2 => hbox ⟨h1, h2⟩
+        simp [h1, h2]
+      · simp [h1]
+    rw [hfalse, Bool.false_and]
+    symm
+    rw [Bool.eq_false_iff]
+    intro hlt
+    have ⟨h1, h2, _⟩ := (hypot_lt_iff (by decide) gp.hr0 gp.hr xi.toNat yi.toNat).mp hlt
+    exact hbox ⟨h1, h2⟩
+
 private theorem eval_ops32_summary (s : Machine) :
     let e := eval s ops32
     let x : Fin 16 → DWord := fun i => readD s.mem ((s.reg rdi).toNat + 4 * i.val)
@@ -405,70 +470,7 @@ theorem block16_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Na
     simp only [BitVec.getLsbD_setWidth, show i.val < 16 from i.isLt, decide_true, Bool.true_and, buildMask16_bit] at hamb ⊢
     rw [hr_reg, hc_reg] at hamb ⊢
     rw [he_reg] at hamb
-    generalize readD s.mem ((s.reg rdi).toNat + 4 * i.val) = xi at hamb ⊢
-    generalize readD s.mem ((s.reg rsi).toNat + 4 * i.val) = yi at hamb ⊢
-    let negCut : DWord := BitVec.ofNat 32 (Format.binary32.pack true cut)
-    let ti := fmadd32 xi xi negCut
-    let di := fmadd32 yi yi ti
-    change ((cmp32 17 (xi &&& BitVec.ofNat 32 0x7fffffff) (BitVec.ofNat 32 r) &&
-        cmp32 17 (yi &&& BitVec.ofNat 32 0x7fffffff) (BitVec.ofNat 32 r)) &&
-       cmp32 18 (di &&& BitVec.ofNat 32 0x7fffffff) (BitVec.ofNat 32 eps)) = false at hamb
-    change ((cmp32 17 (xi &&& BitVec.ofNat 32 0x7fffffff) (BitVec.ofNat 32 r) &&
-        cmp32 17 (yi &&& BitVec.ofNat 32 0x7fffffff) (BitVec.ofNat 32 r)) &&
-       cmp32 17 di 0) = _
-    rw [cmp32_abs_lt gp.hr xi, cmp32_abs_lt gp.hr yi] at hamb ⊢
-    by_cases hbox : xi.toNat % Format.binary32.sign < r ∧ yi.toNat % Format.binary32.sign < r
-    · have ⟨hxr, hyr⟩ := hbox
-      have hguard := fma2_uniform_guard (f := .binary32) (nan := qnan32)
-        (by decide) (by decide) gp.hr0 gp.hr gp.hcut_eq gp.hcut_le gp.hcap gp.hdcap
-        gp.hx_bound gp.hd_bound gp.heps_bound xi.isLt yi.isLt hxr hyr
-      dsimp only at hguard
-      obtain ⟨ht_le, hd_le, hdec⟩ := hguard
-      have hfc : cut < Format.binary32.inf := Nat.lt_of_le_of_lt gp.hcut_le gp.hcap
-      have hcut_lt : Format.binary32.pack true cut < 2 ^ 32 := by
-        have hsign : Format.binary32.sign = 2 ^ 31 := rfl
-        have hinf : Format.binary32.inf < Format.binary32.sign := Format.binary32.room
-        simp only [Format.pack, ↓reduceIte]; omega
-      have hnc_toNat : negCut.toNat = Format.binary32.pack true cut := by
-        simp [negCut, Nat.mod_eq_of_lt hcut_lt]
-      have hnc_fin : negCut.toNat % Format.binary32.sign < Format.binary32.inf := by
-        rw [hnc_toNat, (Format.packed true (Nat.lt_trans hfc Format.binary32.room)).1]; exact hfc
-      have hti_eq : ti.toNat = Fused.fma .binary32 .nearest qnan32
-          (Fused.read .binary32 xi.toNat) (Fused.read .binary32 xi.toNat)
-          (Fused.read .binary32 (Format.binary32.pack true cut)) := by
-        rw [fmadd32_finite (Nat.lt_trans hxr gp.hr) (Nat.lt_trans hxr gp.hr) hnc_fin, hnc_toNat]
-      have hti_fin : ti.toNat % Format.binary32.sign < Format.binary32.inf := by
-        rw [hti_eq]; exact Nat.lt_of_le_of_lt ht_le gp.hcap
-      have hdi_eq : di.toNat = Fused.fma .binary32 .nearest qnan32
-          (Fused.read .binary32 yi.toNat) (Fused.read .binary32 yi.toNat)
-          (Fused.read .binary32 (Fused.fma .binary32 .nearest qnan32
-            (Fused.read .binary32 xi.toNat) (Fused.read .binary32 xi.toNat)
-            (Fused.read .binary32 (Format.binary32.pack true cut)))) := by
-        rw [fmadd32_finite (Nat.lt_trans hyr gp.hr) (Nat.lt_trans hyr gp.hr) hti_fin, hti_eq]
-      have hdi_fin : di.toNat % Format.binary32.sign < Format.binary32.inf := by
-        rw [hdi_eq]; exact Nat.lt_of_le_of_lt hd_le gp.hdcap
-      rw [cmp32_abs_le gp.heps_fin hdi_fin] at hamb
-      simp only [hxr, hyr, decide_true, Bool.true_and, decide_eq_false_iff_not, Nat.not_le] at hamb
-      have hdi_nz : 0 < di.toNat % Format.binary32.sign := by omega
-      rw [cmp32_lt_zero hdi_fin hdi_nz]
-      simp only [hxr, hyr, decide_true, Bool.true_and]
-      have hiff := hdec (by rwa [← hdi_eq])
-      rw [← hdi_eq] at hiff
-      apply Bool.eq_iff_iff.mpr
-      simp only [decide_eq_true_eq]
-      exact hiff.symm
-    · have hfalse : (decide (xi.toNat % Format.binary32.sign < r) &&
-          decide (yi.toNat % Format.binary32.sign < r)) = false := by
-        by_cases h1 : xi.toNat % Format.binary32.sign < r
-        · have h2 : ¬ (yi.toNat % Format.binary32.sign < r) := fun h2 => hbox ⟨h1, h2⟩
-          simp [h1, h2]
-        · simp [h1]
-      rw [hfalse, Bool.false_and]
-      symm
-      rw [Bool.eq_false_iff]
-      intro hlt
-      have ⟨h1, h2, _⟩ := (hypot_lt_iff (by decide) gp.hr0 gp.hr xi.toNat yi.toNat).mp hlt
-      exact hbox ⟨h1, h2⟩
+    exact lane32_sound gp _ _ hamb
 
 private theorem eval_ops64_summary (s : Machine) :
     let e := eval s ops64

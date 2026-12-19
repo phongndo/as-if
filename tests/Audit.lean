@@ -441,5 +441,9 @@ run_cmd do
 #print axioms AsIf.X86.HypotBlock.decode64
 #print axioms AsIf.X86.HypotBlock.block16_correct
 #print axioms AsIf.X86.HypotBlock.block8_correct
+#print axioms AsIf.X86.HypotLoop.decode_0
+#print axioms AsIf.X86.HypotLoop.decode_77
+#print axioms AsIf.X86.HypotLoop.decode_334
+#print axioms AsIf.X86.HypotLoop.row32_correct
 #print axioms AsIf.X86.HypotCRBlock.decodeCR32
 #print axioms AsIf.X86.HypotCRBlock.cr_block8_correct
