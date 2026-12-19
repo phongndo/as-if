@@ -1,4 +1,5 @@
 import AsIf.X86.ISA.State
+import AsIf.Float.IEEE754
 
 /-!
 Abstract instruction syntax for the unified x86-64 numerical ISA model.
@@ -43,7 +44,7 @@ inductive FmaKind where
 
 /-- Packed integer SIMD binary operations (32-bit or 64-bit lanes). -/
 inductive IntVecOp where
-  | add | sub | band | bor | bxor | maxu | minu
+  | add | sub | mul | band | bor | bxor | maxu | minu
   deriving DecidableEq, Repr
 
 /-- Opmask binary operations (`k1 = k2 op k3`). -/
@@ -82,6 +83,26 @@ inductive Instr where
   | vmovStore64 (addr : Addr) (k : KReg) (src : ZReg)
   | vbcst64Reg (dst : ZReg) (k : KReg) (z : Bool) (src : ZReg)
   | vbcst64Mem (dst : ZReg) (k : KReg) (z : Bool) (addr : Addr)
+  -- AVX-512 Embedded Rounding ({rn-sae, rd-sae, ru-sae, rz-sae}) & IEEE-754 Extensions
+  | vfp32R (op : FpBinOp) (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src1 src2 : ZReg)
+  | vfma32R (kind : FmaKind) (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src2 src3 : ZReg)
+  | vsqrt32R (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : ZReg)
+  | vfp64R (op : FpBinOp) (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src1 src2 : ZReg)
+  | vfma64R (kind : FmaKind) (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src2 src3 : ZReg)
+  | vsqrt64R (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : ZReg)
+  | vcvtpd2psR (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : ZReg)
+  | vrndscale32 (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc) (imm : Nat)
+  | vrndscale64 (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc) (imm : Nat)
+  | vcvtps2dq (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)
+  | vcvtpd2dq (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)
+  | vcvtdq2ps (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)
+  | vcvtdq2pdReg (dst : ZReg) (k : KReg) (z : Bool) (src : ZReg)
+  | vgetexp32 (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)
+  | vgetexp64 (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)
+  | vscalef32 (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
+  | vscalef64 (rm : IEEE754.RMode) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
+  | vperm32 (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
+  | vperm64 (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
   -- AVX-512 512-bit Integer SIMD (32-bit and 64-bit lanes)
   | vint32 (op : IntVecOp) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
   | vint64 (op : IntVecOp) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)

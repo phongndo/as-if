@@ -401,6 +401,10 @@ run_cmd do
 #print axioms AsIf.X86.Dot.Fixed.Product.Workers.independent
 #print axioms AsIf.X86.Dot.Fixed.Product.Workers.interleaved
 #print axioms AsIf.Quantize257.unique_nearest_on_grid
+#print axioms AsIf.IEEE754.downD_correct
+#print axioms AsIf.IEEE754.upD_correct
+#print axioms AsIf.IEEE754.roundMag_bound
+#print axioms AsIf.IEEE754.fsqrt_zero
 #print axioms AsIf.EFT.round_error
 #print axioms AsIf.EFT.fma_nearest_error
 #print axioms AsIf.EFT.sterbenz

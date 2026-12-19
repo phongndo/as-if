@@ -1,5 +1,6 @@
 import AsIf.Semantics.Thresholds
 import AsIf.Float.Binary
+import AsIf.Float.IEEE754
 import AsIf.Float.EFT
 import AsIf.Float.Hypot
 import AsIf.Float.Cbrt

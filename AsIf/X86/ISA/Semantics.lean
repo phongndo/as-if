@@ -72,14 +72,54 @@ def fma64Lane (kind : FmaKind) (d s2 s3 : QWord) : QWord :=
   | .fnmsub213 => fnmsub64 s2 d s3
   | .fnmsub231 => fnmsub64 s2 s3 d
 
+def fpBin32M (rm : IEEE754.RMode) : FpBinOp → DWord → DWord → DWord
+  | .add => add32M rm | .sub => sub32M rm | .mul => mul32M rm | .div => div32M rm
+  | .min => min32 | .max => max32
+  | .band => (· &&& ·) | .bor => (· ||| ·) | .bxor => (· ^^^ ·)
+
+def fpBin64M (rm : IEEE754.RMode) : FpBinOp → QWord → QWord → QWord
+  | .add => add64M rm | .sub => sub64M rm | .mul => mul64M rm | .div => div64M rm
+  | .min => min64 | .max => max64
+  | .band => (· &&& ·) | .bor => (· ||| ·) | .bxor => (· ^^^ ·)
+
+def fma32LaneM (rm : IEEE754.RMode) (kind : FmaKind) (d s2 s3 : DWord) : DWord :=
+  match kind with
+  | .fmadd132  => fma32M rm d s3 s2 false false
+  | .fmadd213  => fma32M rm s2 d s3 false false
+  | .fmadd231  => fma32M rm s2 s3 d false false
+  | .fmsub132  => fma32M rm d s3 s2 false true
+  | .fmsub213  => fma32M rm s2 d s3 false true
+  | .fmsub231  => fma32M rm s2 s3 d false true
+  | .fnmadd132 => fma32M rm d s3 s2 true false
+  | .fnmadd213 => fma32M rm s2 d s3 true false
+  | .fnmadd231 => fma32M rm s2 s3 d true false
+  | .fnmsub132 => fma32M rm d s3 s2 true true
+  | .fnmsub213 => fma32M rm s2 d s3 true true
+  | .fnmsub231 => fma32M rm s2 s3 d true true
+
+def fma64LaneM (rm : IEEE754.RMode) (kind : FmaKind) (d s2 s3 : QWord) : QWord :=
+  match kind with
+  | .fmadd132  => fma64M rm d s3 s2 false false
+  | .fmadd213  => fma64M rm s2 d s3 false false
+  | .fmadd231  => fma64M rm s2 s3 d false false
+  | .fmsub132  => fma64M rm d s3 s2 false true
+  | .fmsub213  => fma64M rm s2 d s3 false true
+  | .fmsub231  => fma64M rm s2 s3 d false true
+  | .fnmadd132 => fma64M rm d s3 s2 true false
+  | .fnmadd213 => fma64M rm s2 d s3 true false
+  | .fnmadd231 => fma64M rm s2 s3 d true false
+  | .fnmsub132 => fma64M rm d s3 s2 true true
+  | .fnmsub213 => fma64M rm s2 d s3 true true
+  | .fnmsub231 => fma64M rm s2 s3 d true true
+
 def intVec32 : IntVecOp → DWord → DWord → DWord
-  | .add => (· + ·) | .sub => (· - ·)
+  | .add => (· + ·) | .sub => (· - ·) | .mul => (· * ·)
   | .band => (· &&& ·) | .bor => (· ||| ·) | .bxor => (· ^^^ ·)
   | .maxu => fun a b => if a.toNat ≥ b.toNat then a else b
   | .minu => fun a b => if a.toNat ≤ b.toNat then a else b
 
 def intVec64 : IntVecOp → QWord → QWord → QWord
-  | .add => (· + ·) | .sub => (· - ·)
+  | .add => (· + ·) | .sub => (· - ·) | .mul => (· * ·)
   | .band => (· &&& ·) | .bor => (· ||| ·) | .bxor => (· ^^^ ·)
   | .maxu => fun a b => if a.toNat ≥ b.toNat then a else b
   | .minu => fun a b => if a.toNat ≤ b.toNat then a else b
@@ -206,6 +246,90 @@ def step (s : Machine) : Instr → Machine
     s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
   | .vbcst64Mem dst k z addr =>
     let res := ZVal.broadcast64 (readQ s.mem (evalAddr s addr).toNat)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vfp32R op rm dst k z s1 s2 =>
+    let v1 := s.zmm s1; let v2 := s.zmm s2
+    let res : ZVal := fun i => fpBin32M rm op (v1 i) (v2 i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vfma32R kind rm dst k z s2 s3 =>
+    let vd := s.zmm dst; let v2 := s.zmm s2; let v3 := s.zmm s3
+    let res : ZVal := fun i => fma32LaneM rm kind (vd i) (v2 i) (v3 i)
+    s.putZMM dst (applyMask32 s.k k z vd res)
+  | .vsqrt32R rm dst k z src =>
+    let v := s.zmm src
+    let res : ZVal := fun i => sqrt32M rm (v i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vfp64R op rm dst k z s1 s2 =>
+    let v1 := s.zmm s1; let v2 := s.zmm s2
+    let res := ZVal.ofQWord fun i => fpBin64M rm op (v1.toQWord i) (v2.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vfma64R kind rm dst k z s2 s3 =>
+    let vd := s.zmm dst; let v2 := s.zmm s2; let v3 := s.zmm s3
+    let res := ZVal.ofQWord fun i => fma64LaneM rm kind (vd.toQWord i) (v2.toQWord i) (v3.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z vd res)
+  | .vsqrt64R rm dst k z src =>
+    let v := s.zmm src
+    let res := ZVal.ofQWord fun i => sqrt64M rm (v.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vcvtpd2psR rm dst k z src =>
+    let v := s.zmm src; let old := s.zmm dst
+    let res : ZVal := fun i =>
+      if h : i.val < 8 then
+        if maskActive s.k k i.val then f64ToF32M rm (v.toQWord ⟨i.val, h⟩)
+        else if z then 0 else old i
+      else 0
+    s.putZMM dst res
+  | .vrndscale32 dst k z src imm =>
+    let v := evalVecSrc s src
+    let res : ZVal := fun i => rndscale32 imm (v i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vrndscale64 dst k z src imm =>
+    let v := evalVecSrc s src
+    let res := ZVal.ofQWord fun i => rndscale64 imm (v.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vcvtps2dq rm dst k z src =>
+    let v := evalVecSrc s src
+    let res : ZVal := fun i => cvtps2dq rm (v i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vcvtpd2dq rm dst k z src =>
+    let v := evalVecSrc s src; let old := s.zmm dst
+    let res : ZVal := fun i =>
+      if h : i.val < 8 then
+        if maskActive s.k k i.val then cvtpd2dq rm (v.toQWord ⟨i.val, h⟩)
+        else if z then 0 else old i
+      else 0
+    s.putZMM dst res
+  | .vcvtdq2ps rm dst k z src =>
+    let v := evalVecSrc s src
+    let res : ZVal := fun i => cvtdq2ps rm (v i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vcvtdq2pdReg dst k z src =>
+    let v := s.zmm src
+    let res := ZVal.ofQWord fun i => cvtdq2pd (v ⟨i.val, by omega⟩)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vgetexp32 dst k z src =>
+    let v := evalVecSrc s src
+    let res : ZVal := fun i => getexp32 (v i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vgetexp64 dst k z src =>
+    let v := evalVecSrc s src
+    let res := ZVal.ofQWord fun i => getexp64 (v.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vscalef32 rm dst k z s1 s2 =>
+    let v1 := s.zmm s1; let v2 := evalVecSrc s s2
+    let res : ZVal := fun i => scalef32 rm (v1 i) (v2 i)
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vscalef64 rm dst k z s1 s2 =>
+    let v1 := s.zmm s1; let v2 := evalVecSrc s s2
+    let res := ZVal.ofQWord fun i => scalef64 rm (v1.toQWord i) (v2.toQWord i)
+    s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
+  | .vperm32 dst k z s1 s2 =>
+    let idx := s.zmm s1; let v := evalVecSrc s s2
+    let res : ZVal := fun i => v ⟨(idx i).toNat % 16, Nat.mod_lt _ (by decide)⟩
+    s.putZMM dst (applyMask32 s.k k z (s.zmm dst) res)
+  | .vperm64 dst k z s1 s2 =>
+    let idx := s.zmm s1; let v := evalVecSrc s s2
+    let res := ZVal.ofQWord fun i => v.toQWord ⟨(idx.toQWord i).toNat % 8, Nat.mod_lt _ (by decide)⟩
     s.putZMM dst (applyMask64 s.k k z (s.zmm dst) res)
   | .vint32 op dst k z s1 s2 =>
     let v1 := s.zmm s1
@@ -354,6 +478,17 @@ def Allowed (p : Permissions) (s : Machine) : Instr → Prop
   | .vmovStore64 addr k _ =>
     ∀ i : Fin 8, maskActive s.k k i.val = true → p.write ((evalAddr s addr).toNat + 8 * i.val) 8
   | .vbcst64Mem _ _ _ addr => p.read (evalAddr s addr).toNat 8
+  | .vrndscale32 _ _ _ src _ => AllowedSrc p s src
+  | .vrndscale64 _ _ _ src _ => AllowedSrc p s src
+  | .vcvtps2dq _ _ _ _ src => AllowedSrc p s src
+  | .vcvtpd2dq _ _ _ _ src => AllowedSrc p s src
+  | .vcvtdq2ps _ _ _ _ src => AllowedSrc p s src
+  | .vgetexp32 _ _ _ src => AllowedSrc p s src
+  | .vgetexp64 _ _ _ src => AllowedSrc p s src
+  | .vscalef32 _ _ _ _ _ src2 => AllowedSrc p s src2
+  | .vscalef64 _ _ _ _ _ src2 => AllowedSrc p s src2
+  | .vperm32 _ _ _ _ src2 => AllowedSrc p s src2
+  | .vperm64 _ _ _ _ src2 => AllowedSrc p s src2
   | .vint32 _ _ _ _ _ src2 => AllowedSrc p s src2
   | .vint64 _ _ _ _ _ src2 => AllowedSrc p s src2
   | .vpcmpu32 _ _ _ src2 _ => AllowedSrc p s src2

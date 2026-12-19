@@ -33,6 +33,30 @@ DECL(isa_vcmppd_17) DECL(isa_vcmppd_18) DECL(isa_vcmppd_29) DECL(isa_vcmppd_30)
 DECL(isa_vpcmpud_5)
 DECL(isa_vcvtps2pd) DECL(isa_vcvtpd2ps)
 
+DECL(isa_vaddps_rn) DECL(isa_vaddps_rd) DECL(isa_vaddps_ru) DECL(isa_vaddps_rz)
+DECL(isa_vsubps_rd) DECL(isa_vsubps_ru)
+DECL(isa_vmulps_rd) DECL(isa_vmulps_ru) DECL(isa_vmulps_rz)
+DECL(isa_vdivps_rd) DECL(isa_vdivps_ru) DECL(isa_vdivps_rz)
+DECL(isa_vsqrtps_rd) DECL(isa_vsqrtps_ru) DECL(isa_vsqrtps_rz)
+DECL(isa_vfmadd213ps_rd) DECL(isa_vfmadd213ps_ru) DECL(isa_vfmadd213ps_rz)
+
+DECL(isa_vaddpd_rn) DECL(isa_vaddpd_rd) DECL(isa_vaddpd_ru) DECL(isa_vaddpd_rz)
+DECL(isa_vsubpd_rd) DECL(isa_vsubpd_ru)
+DECL(isa_vmulpd_rd) DECL(isa_vmulpd_ru) DECL(isa_vmulpd_rz)
+DECL(isa_vdivpd_rd) DECL(isa_vdivpd_ru) DECL(isa_vdivpd_rz)
+DECL(isa_vsqrtpd_rd) DECL(isa_vsqrtpd_ru) DECL(isa_vsqrtpd_rz)
+DECL(isa_vfmadd213pd_rd) DECL(isa_vfmadd213pd_ru) DECL(isa_vfmadd213pd_rz)
+
+DECL(isa_vcvtpd2ps_rd) DECL(isa_vcvtpd2ps_ru) DECL(isa_vcvtpd2ps_rz)
+DECL(isa_vrndscaleps_0) DECL(isa_vrndscaleps_1) DECL(isa_vrndscaleps_2) DECL(isa_vrndscaleps_3)
+DECL(isa_vrndscalepd_0) DECL(isa_vrndscalepd_1) DECL(isa_vrndscalepd_2) DECL(isa_vrndscalepd_3)
+DECL(isa_vcvtps2dq) DECL(isa_vcvtps2dq_rd) DECL(isa_vcvttps2dq)
+DECL(isa_vcvtdq2ps) DECL(isa_vcvtdq2ps_rd)
+DECL(isa_vcvtpd2dq) DECL(isa_vcvttpd2dq) DECL(isa_vcvtdq2pd)
+DECL(isa_vgetexpps) DECL(isa_vgetexppd)
+DECL(isa_vscalefps) DECL(isa_vscalefpd)
+DECL(isa_vpermps) DECL(isa_vpermpd) DECL(isa_vpmulld)
+
 static void emit_hex(const uint8_t *p, size_t n) {
     for (size_t i = 0; i < n; i++) printf("%02x", p[i]);
 }
@@ -228,6 +252,155 @@ int main(void) {
             (const uint8_t *)f64_a, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
     run_vec("vcvtpd2ps_edge", isa_vcvtpd2ps, isa_vcvtpd2ps_end,
             (const uint8_t *)f64_cvt, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+
+    /* EVEX embedded rounding {rn-sae, rd-sae, ru-sae, rz-sae} for FP32 */
+    struct { const char *name; op_fn fn; const void *end; } er32[] = {
+        {"vaddps_rn", isa_vaddps_rn, isa_vaddps_rn_end},
+        {"vaddps_rd", isa_vaddps_rd, isa_vaddps_rd_end},
+        {"vaddps_ru", isa_vaddps_ru, isa_vaddps_ru_end},
+        {"vaddps_rz", isa_vaddps_rz, isa_vaddps_rz_end},
+        {"vsubps_rd", isa_vsubps_rd, isa_vsubps_rd_end},
+        {"vsubps_ru", isa_vsubps_ru, isa_vsubps_ru_end},
+        {"vmulps_rd", isa_vmulps_rd, isa_vmulps_rd_end},
+        {"vmulps_ru", isa_vmulps_ru, isa_vmulps_ru_end},
+        {"vmulps_rz", isa_vmulps_rz, isa_vmulps_rz_end},
+        {"vdivps_rd", isa_vdivps_rd, isa_vdivps_rd_end},
+        {"vdivps_ru", isa_vdivps_ru, isa_vdivps_ru_end},
+        {"vdivps_rz", isa_vdivps_rz, isa_vdivps_rz_end},
+        {"vsqrtps_rd", isa_vsqrtps_rd, isa_vsqrtps_rd_end},
+        {"vsqrtps_ru", isa_vsqrtps_ru, isa_vsqrtps_ru_end},
+        {"vsqrtps_rz", isa_vsqrtps_rz, isa_vsqrtps_rz_end},
+        {"vfmadd213ps_rd", isa_vfmadd213ps_rd, isa_vfmadd213ps_rd_end},
+        {"vfmadd213ps_ru", isa_vfmadd213ps_ru, isa_vfmadd213ps_ru_end},
+        {"vfmadd213ps_rz", isa_vfmadd213ps_rz, isa_vfmadd213ps_rz_end},
+    };
+    for (size_t i = 0; i < sizeof(er32) / sizeof(er32[0]); i++)
+        run_vec(er32[i].name, er32[i].fn, er32[i].end,
+                (const uint8_t *)f32_a, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+
+    /* EVEX embedded rounding {rn-sae, rd-sae, ru-sae, rz-sae} for FP64 */
+    struct { const char *name; op_fn fn; const void *end; } er64[] = {
+        {"vaddpd_rn", isa_vaddpd_rn, isa_vaddpd_rn_end},
+        {"vaddpd_rd", isa_vaddpd_rd, isa_vaddpd_rd_end},
+        {"vaddpd_ru", isa_vaddpd_ru, isa_vaddpd_ru_end},
+        {"vaddpd_rz", isa_vaddpd_rz, isa_vaddpd_rz_end},
+        {"vsubpd_rd", isa_vsubpd_rd, isa_vsubpd_rd_end},
+        {"vsubpd_ru", isa_vsubpd_ru, isa_vsubpd_ru_end},
+        {"vmulpd_rd", isa_vmulpd_rd, isa_vmulpd_rd_end},
+        {"vmulpd_ru", isa_vmulpd_ru, isa_vmulpd_ru_end},
+        {"vmulpd_rz", isa_vmulpd_rz, isa_vmulpd_rz_end},
+        {"vdivpd_rd", isa_vdivpd_rd, isa_vdivpd_rd_end},
+        {"vdivpd_ru", isa_vdivpd_ru, isa_vdivpd_ru_end},
+        {"vdivpd_rz", isa_vdivpd_rz, isa_vdivpd_rz_end},
+        {"vsqrtpd_rd", isa_vsqrtpd_rd, isa_vsqrtpd_rd_end},
+        {"vsqrtpd_ru", isa_vsqrtpd_ru, isa_vsqrtpd_ru_end},
+        {"vsqrtpd_rz", isa_vsqrtpd_rz, isa_vsqrtpd_rz_end},
+        {"vfmadd213pd_rd", isa_vfmadd213pd_rd, isa_vfmadd213pd_rd_end},
+        {"vfmadd213pd_ru", isa_vfmadd213pd_ru, isa_vfmadd213pd_ru_end},
+        {"vfmadd213pd_rz", isa_vfmadd213pd_rz, isa_vfmadd213pd_rz_end},
+    };
+    for (size_t i = 0; i < sizeof(er64) / sizeof(er64[0]); i++)
+        run_vec(er64[i].name, er64[i].fn, er64[i].end,
+                (const uint8_t *)f64_a, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+
+    /* VCVTPD2PS with EVEX {er} */
+    run_vec("vcvtpd2ps_rd", isa_vcvtpd2ps_rd, isa_vcvtpd2ps_rd_end,
+            (const uint8_t *)f64_cvt, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+    run_vec("vcvtpd2ps_ru", isa_vcvtpd2ps_ru, isa_vcvtpd2ps_ru_end,
+            (const uint8_t *)f64_cvt, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+    run_vec("vcvtpd2ps_rz", isa_vcvtpd2ps_rz, isa_vcvtpd2ps_rz_end,
+            (const uint8_t *)f64_cvt, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+
+    /* VRNDSCALEPS / VRNDSCALEPD with fractional, negative, tie, ±0, ±Inf, NaN inputs */
+    static const uint32_t f32_rnd[16] = {
+        0x00000000u, 0x80000000u, 0x3f000000u, 0xbf000000u, /* +0, -0, +0.5, -0.5 */
+        0x3fc00000u, 0xbfc00000u, 0x40200000u, 0xc0200000u, /* +1.5, -1.5, +2.5, -2.5 */
+        0x3e800000u, 0xbe800000u, 0x4b000001u, 0xcb000001u, /* +0.25, -0.25, 2^23+1, -(2^23+1) */
+        0x00000001u, 0x80000001u, 0x7f800000u, 0x7f800005u  /* +minsub, -minsub, +Inf, sNaN */
+    };
+    static const uint64_t f64_rnd[8] = {
+        0x0000000000000000ULL, 0x8000000000000000ULL,
+        0x3fe0000000000000ULL, 0xbfe0000000000000ULL, /* +0.5, -0.5 */
+        0x3ff8000000000000ULL, 0xbff8000000000000ULL, /* +1.5, -1.5 */
+        0x41dfffffffc00000ULL, 0x7ff0000000000007ULL  /* 2^31-1, sNaN */
+    };
+    run_vec("vrndscaleps_0", isa_vrndscaleps_0, isa_vrndscaleps_0_end,
+            (const uint8_t *)f32_rnd, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vrndscaleps_1", isa_vrndscaleps_1, isa_vrndscaleps_1_end,
+            (const uint8_t *)f32_rnd, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vrndscaleps_2", isa_vrndscaleps_2, isa_vrndscaleps_2_end,
+            (const uint8_t *)f32_rnd, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vrndscaleps_3", isa_vrndscaleps_3, isa_vrndscaleps_3_end,
+            (const uint8_t *)f32_rnd, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vrndscalepd_0", isa_vrndscalepd_0, isa_vrndscalepd_0_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+    run_vec("vrndscalepd_1", isa_vrndscalepd_1, isa_vrndscalepd_1_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+    run_vec("vrndscalepd_2", isa_vrndscalepd_2, isa_vrndscalepd_2_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+    run_vec("vrndscalepd_3", isa_vrndscalepd_3, isa_vrndscalepd_3_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+
+    /* Float <-> Int32 conversions (including out-of-range, -2^31, +2^31, ±0.5, NaN, ±Inf) */
+    static const uint32_t f32_i32[16] = {
+        0x00000000u, 0x80000000u, 0x3f000000u, 0xbf000000u,
+        0x3fc00000u, 0xbfc00000u, 0x4effffffu, 0x4f000000u, /* max-in-range f32, +2^31 (OOB) */
+        0xcf000000u, 0xcf000001u, 0x7f800000u, 0xff800000u, /* -2^31 (in range), < -2^31 (OOB), ±Inf */
+        0x7fc00001u, 0x7f800003u, 0x42280000u, 0xc2280000u  /* qNaN, sNaN, +42.0, -42.0 */
+    };
+    static const int32_t s32_in[16] = {
+        0, 1, -1, 42, -42, 16777216, 16777217, -16777217,
+        16777218, 16777219, 2147483647, -2147483647 - 1,
+        2147483520, -2147483520, 123456789, -123456789
+    };
+    run_vec("vcvtps2dq", isa_vcvtps2dq, isa_vcvtps2dq_end,
+            (const uint8_t *)f32_i32, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vcvtps2dq_rd", isa_vcvtps2dq_rd, isa_vcvtps2dq_rd_end,
+            (const uint8_t *)f32_i32, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vcvttps2dq", isa_vcvttps2dq, isa_vcvttps2dq_end,
+            (const uint8_t *)f32_i32, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vcvtdq2ps", isa_vcvtdq2ps, isa_vcvtdq2ps_end,
+            (const uint8_t *)s32_in, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vcvtdq2ps_rd", isa_vcvtdq2ps_rd, isa_vcvtdq2ps_rd_end,
+            (const uint8_t *)s32_in, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vcvtpd2dq", isa_vcvtpd2dq, isa_vcvtpd2dq_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+    run_vec("vcvttpd2dq", isa_vcvttpd2dq, isa_vcvttpd2dq_end,
+            (const uint8_t *)f64_rnd, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 32);
+    run_vec("vcvtdq2pd", isa_vcvtdq2pd, isa_vcvtdq2pd_end,
+            (const uint8_t *)s32_in, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+
+    /* VGETEXP / VSCALEF */
+    static const uint32_t f32_scale[16] = {
+        0x00000000u, 0x80000000u, 0x41200000u, 0xc1200000u, /* 0, -0, +10, -10 */
+        0x43000000u, 0xc3000000u, 0x43800000u, 0xc3800000u, /* +128, -128, +256, -256 */
+        0x3fc00000u, 0xbfc00000u, 0x7f800000u, 0xff800000u, /* +1.5, -1.5, +Inf, -Inf */
+        0x7fc00003u, 0x7f800005u, 0x40800000u, 0xc0800000u  /* qNaN, sNaN, +4, -4 */
+    };
+    static const uint64_t f64_scale[8] = {
+        0x0000000000000000ULL, 0x8000000000000000ULL,
+        0x4024000000000000ULL, 0xc024000000000000ULL, /* +10, -10 */
+        0x4090000000000000ULL, 0xc090000000000000ULL, /* +1024, -1024 */
+        0x7ff0000000000000ULL, 0xfff0000000000000ULL  /* +Inf, -Inf */
+    };
+    run_vec("vgetexpps", isa_vgetexpps, isa_vgetexpps_end,
+            (const uint8_t *)f32_a, (const uint8_t *)f32_b, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vgetexppd", isa_vgetexppd, isa_vgetexppd_end,
+            (const uint8_t *)f64_a, (const uint8_t *)f64_b, (const uint8_t *)f64_c, 0xffu, 64);
+    run_vec("vscalefps", isa_vscalefps, isa_vscalefps_end,
+            (const uint8_t *)f32_a, (const uint8_t *)f32_scale, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vscalefpd", isa_vscalefpd, isa_vscalefpd_end,
+            (const uint8_t *)f64_a, (const uint8_t *)f64_scale, (const uint8_t *)f64_c, 0xffu, 64);
+
+    /* VPERMPS / VPERMPD / VPMULLD */
+    static const uint32_t perm32[16] = { 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
+    static const uint64_t perm64[8]  = { 7, 6, 5, 4, 3, 2, 1, 0 };
+    run_vec("vpermps", isa_vpermps, isa_vpermps_end,
+            (const uint8_t *)perm32, (const uint8_t *)f32_a, (const uint8_t *)f32_c, 0xffffu, 64);
+    run_vec("vpermpd", isa_vpermpd, isa_vpermpd_end,
+            (const uint8_t *)perm64, (const uint8_t *)f64_a, (const uint8_t *)f64_c, 0xffu, 64);
+    run_vec("vpmulld", isa_vpmulld, isa_vpmulld_end,
+            (const uint8_t *)s32_in, (const uint8_t *)f32_a, (const uint8_t *)f32_c, 0xffffu, 64);
 
     return 0;
 }

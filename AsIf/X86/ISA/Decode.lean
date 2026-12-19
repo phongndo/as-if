@@ -186,14 +186,19 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
   let bc  := bit p2.toNat 4 == 1
   let v'  := invBit p2.toNat 3
   let aaa := mkK (p2.toNat % 8)
-  -- Require 512-bit vector length (L'L = 2)
-  guard (ll = 2)
   let regLow := (modrm.toNat / 8) % 8
   let rmLow  := modrm.toNat % 8
   let zDst : ZReg := mkZMM r' r regLow
   let zSrc1 : ZReg := ⟨16 * (v' % 2) + vvvv, by omega⟩
   let zSrc2 : ZReg := mkZMM x b rmLow
   let isReg := modrm.toNat ≥ 192
+  -- EVEX embedded rounding ({er}): when isReg && bc, L'L encodes rounding mode for 512-bit ops!
+  -- Otherwise require 512-bit vector length (L'L = 2).
+  let isER := isReg && bc
+  let erMode : IEEE754.RMode :=
+    match ll with
+    | 0 => .rn | 1 => .rd | 2 => .ru | _ => .rz
+  guard (isER || ll = 2)
   -- Helper for source operand (register, 512-bit mem, or broadcast32/64)
   let getSrc (is64 : Bool) : Option (VecSrc × Code) := do
     if isReg then
@@ -231,7 +236,7 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
       else if pp = 1 ∧ w = 1 then return (.vmovReg64 zDst aaa z zSrc2, tail)
       else none
     else if op.toNat = 0x5a then
-      -- VCVTPS2PD (pp=0, w=0, Half tuple dispScale=32) / VCVTPD2PS (pp=1, w=1)
+      -- VCVTPS2PD (pp=0, w=0, Half tuple dispScale=32) / VCVTPD2PS (pp=1, w=1, supports {er})
       guard (zSrc1.val = 0)
       if pp = 0 ∧ w = 0 ∧ !bc then
         if isReg then return (.vcvtps2pdReg zDst aaa z zSrc2, tail)
@@ -239,18 +244,59 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
           let (addr, u) ← decodeMem b x 32 modrm tail
           return (.vcvtps2pdMem zDst aaa z addr, u)
       else if pp = 1 ∧ w = 1 then
-        let (src, u) ← getSrc true
-        return (.vcvtpd2ps zDst aaa z src, u)
+        if isER then return (.vcvtpd2psR erMode zDst aaa z zSrc2, tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vcvtpd2ps zDst aaa z src, u)
+      else none
+    else if op.toNat = 0x5b ∧ w = 0 then
+      -- VCVTDQ2PS (pp=0, supports {er}), VCVTPS2DQ (pp=1, supports {er}), VCVTTPS2DQ (pp=2, always .rz)
+      guard (zSrc1.val = 0)
+      if pp = 0 then
+        if isER then return (.vcvtdq2ps erMode zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vcvtdq2ps .rn zDst aaa z src, u)
+      else if pp = 1 then
+        if isER then return (.vcvtps2dq erMode zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vcvtps2dq .rn zDst aaa z src, u)
+      else if pp = 2 then
+        if isER then return (.vcvtps2dq .rz zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vcvtps2dq .rz zDst aaa z src, u)
+      else none
+    else if op.toNat = 0xe6 then
+      -- VCVTTPD2DQ (pp=1, w=1, .rz), VCVTPD2DQ (pp=3, w=1, {er}), VCVTDQ2PD (pp=2, w=0, reg)
+      guard (zSrc1.val = 0)
+      if pp = 1 ∧ w = 1 then
+        if isER then return (.vcvtpd2dq .rz zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vcvtpd2dq .rz zDst aaa z src, u)
+      else if pp = 3 ∧ w = 1 then
+        if isER then return (.vcvtpd2dq erMode zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vcvtpd2dq .rn zDst aaa z src, u)
+      else if pp = 2 ∧ w = 0 ∧ isReg ∧ !bc then
+        return (.vcvtdq2pdReg zDst aaa z zSrc2, tail)
       else none
     else if op.toNat = 0x51 then
-      -- VSQRTPS (pp=0, w=0) / VSQRTPD (pp=1, w=1)
+      -- VSQRTPS (pp=0, w=0) / VSQRTPD (pp=1, w=1), supports {er}
       guard (zSrc1.val = 0)
       if pp = 0 ∧ w = 0 then
-        let (src, u) ← getSrc false
-        return (.vsqrt32 zDst aaa z src, u)
+        if isER then return (.vsqrt32R erMode zDst aaa z zSrc2, tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vsqrt32 zDst aaa z src, u)
       else if pp = 1 ∧ w = 1 then
-        let (src, u) ← getSrc true
-        return (.vsqrt64 zDst aaa z src, u)
+        if isER then return (.vsqrt64R erMode zDst aaa z zSrc2, tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vsqrt64 zDst aaa z src, u)
       else none
     else if op.toNat = 0xc2 then
       -- VCMPPS (pp=0, w=0) / VCMPPD (pp=1, w=1) -> opmask k_dst!
@@ -267,11 +313,15 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
       else none
     else if let some fop := fpBinOpOf op.toNat then
       if pp = 0 ∧ w = 0 then
-        let (src, u) ← getSrc false
-        return (.vfp32 fop zDst aaa z zSrc1 src, u)
+        if isER then return (.vfp32R fop erMode zDst aaa z zSrc1 zSrc2, tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vfp32 fop zDst aaa z zSrc1 src, u)
       else if pp = 1 ∧ w = 1 then
-        let (src, u) ← getSrc true
-        return (.vfp64 fop zDst aaa z zSrc1 src, u)
+        if isER then return (.vfp64R fop erMode zDst aaa z zSrc1 zSrc2, tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vfp64 fop zDst aaa z zSrc1 src, u)
       else none
     else if pp = 1 then
       -- Packed integer SIMD in 0F map with pp=66:
@@ -297,15 +347,56 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
       else none
     else none
   | 2 =>
-    -- Map 0F38: FMA, broadcasts, VPMAXUD/UQ, VPMINUD/UQ
+    -- Map 0F38: FMA (supports {er}), broadcasts, VPERMPS/PD, VSCALEF, VGETEXP, VPMULLD, VPMAXU, VPMINU
     guard (pp = 1)
     if let some fk := fmaKindOf op.toNat then
       if w = 0 then
+        if isER then return (.vfma32R fk erMode zDst aaa z zSrc1 zSrc2, tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vfma32 fk zDst aaa z zSrc1 src, u)
+      else
+        if isER then return (.vfma64R fk erMode zDst aaa z zSrc1 zSrc2, tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vfma64 fk zDst aaa z zSrc1 src, u)
+    else if op.toNat = 0x16 then
+      -- VPERMPS (w=0) / VPERMPD (w=1)
+      if w = 0 then
         let (src, u) ← getSrc false
-        return (.vfma32 fk zDst aaa z zSrc1 src, u)
+        return (.vperm32 zDst aaa z zSrc1 src, u)
       else
         let (src, u) ← getSrc true
-        return (.vfma64 fk zDst aaa z zSrc1 src, u)
+        return (.vperm64 zDst aaa z zSrc1 src, u)
+    else if op.toNat = 0x2c then
+      -- VSCALEFPS (w=0) / VSCALEFPD (w=1), supports {er}
+      if w = 0 then
+        if isER then return (.vscalef32 erMode zDst aaa z zSrc1 (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vscalef32 .rn zDst aaa z zSrc1 src, u)
+      else
+        if isER then return (.vscalef64 erMode zDst aaa z zSrc1 (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vscalef64 .rn zDst aaa z zSrc1 src, u)
+    else if op.toNat = 0x42 then
+      -- VGETEXPPS (w=0) / VGETEXPPD (w=1)
+      guard (zSrc1.val = 0)
+      if w = 0 then
+        if isER then return (.vgetexp32 zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc false
+          return (.vgetexp32 zDst aaa z src, u)
+      else
+        if isER then return (.vgetexp64 zDst aaa z (.reg zSrc2), tail)
+        else
+          let (src, u) ← getSrc true
+          return (.vgetexp64 zDst aaa z src, u)
+    else if op.toNat = 0x40 ∧ w = 0 then
+      -- VPMULLD
+      let (src, u) ← getSrc false
+      return (.vint32 .mul zDst aaa z zSrc1 src, u)
     else if op.toNat = 0x18 ∧ w = 0 then
       -- VBROADCASTSS zmm, xmm/m32
       guard (zSrc1.val = 0 ∧ !bc)
@@ -343,17 +434,38 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
         return (.vint64 .minu zDst aaa z zSrc1 src, u)
     else none
   | 3 =>
-    -- Map 0F3A: VPCMPUD (0x1E pp=1 w=0) / VPCMPUQ (0x1E pp=1 w=1)
-    guard (pp = 1 ∧ op.toNat = 0x1e ∧ !z ∧ r = 0 ∧ r' = 0)
-    let kDst := mkK regLow
-    if w = 0 then
-      let (src, u) ← getSrc false
-      let imm :: u2 := u | none
-      return (.vpcmpu32 kDst aaa zSrc1 src imm.toNat, u2)
-    else
-      let (src, u) ← getSrc true
-      let imm :: u2 := u | none
-      return (.vpcmpu64 kDst aaa zSrc1 src imm.toNat, u2)
+    -- Map 0F3A: VPCMPUD/UQ (0x1E), VRNDSCALEPS (0x08 w=0), VRNDSCALEPD (0x09 w=1)
+    guard (pp = 1)
+    if op.toNat = 0x1e then
+      guard (!z ∧ r = 0 ∧ r' = 0)
+      let kDst := mkK regLow
+      if w = 0 then
+        let (src, u) ← getSrc false
+        let imm :: u2 := u | none
+        return (.vpcmpu32 kDst aaa zSrc1 src imm.toNat, u2)
+      else
+        let (src, u) ← getSrc true
+        let imm :: u2 := u | none
+        return (.vpcmpu64 kDst aaa zSrc1 src imm.toNat, u2)
+    else if op.toNat = 0x08 ∧ w = 0 then
+      guard (zSrc1.val = 0)
+      if isER then
+        let imm :: u2 := tail | none
+        return (.vrndscale32 zDst aaa z (.reg zSrc2) imm.toNat, u2)
+      else
+        let (src, u) ← getSrc false
+        let imm :: u2 := u | none
+        return (.vrndscale32 zDst aaa z src imm.toNat, u2)
+    else if op.toNat = 0x09 ∧ w = 1 then
+      guard (zSrc1.val = 0)
+      if isER then
+        let imm :: u2 := tail | none
+        return (.vrndscale64 zDst aaa z (.reg zSrc2) imm.toNat, u2)
+      else
+        let (src, u) ← getSrc true
+        let imm :: u2 := u | none
+        return (.vrndscale64 zDst aaa z src imm.toNat, u2)
+    else none
   | _ => none
 
 /-- Decode a single straight-line instruction (non-branch, non-ret). -/

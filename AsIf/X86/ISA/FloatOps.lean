@@ -1,7 +1,4 @@
-import AsIf.Float.Fused
-import AsIf.Float.Division
-import AsIf.Float.Root
-import AsIf.Float.Ordered
+import AsIf.Float.IEEE754
 import AsIf.X86.Core
 
 /-!
@@ -189,6 +186,115 @@ def f64ToF32Nat (a : Nat) : Nat :=
 
 def f32ToF64 (a : DWord) : QWord := BitVec.ofNat 64 (f32ToF64Nat a.toNat)
 def f64ToF32 (a : QWord) : DWord := BitVec.ofNat 32 (f64ToF32Nat a.toNat)
+
+/-! ### Directed Rounding Modes (`rn`, `rd`, `ru`, `rz`) & IEEE-754 Extensions -/
+
+open AsIf.IEEE754 in
+def add32M (rm : RMode) (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fadd .binary32 rm (nan2 .binary32 qbit32 qnan32 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def sub32M (rm : RMode) (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fsub .binary32 rm (nan2 .binary32 qbit32 qnan32 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def mul32M (rm : RMode) (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fmul .binary32 rm (nan2 .binary32 qbit32 qnan32 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def div32M (rm : RMode) (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fdiv .binary32 rm (nan2 .binary32 qbit32 qnan32 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def sqrt32M (rm : RMode) (a : DWord) : DWord :=
+  let nan := if isNaN .binary32 a.toNat then quietNaN qbit32 a.toNat else qnan32
+  BitVec.ofNat 32 (IEEE754.fsqrt .binary32 rm nan a.toNat)
+
+open AsIf.IEEE754 in
+def fma32M (rm : RMode) (a b c : DWord) (negP negC : Bool) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fma .binary32 rm (nan3 .binary32 qbit32 qnan32 a.toNat b.toNat c.toNat)
+    a.toNat b.toNat c.toNat negP negC)
+
+open AsIf.IEEE754 in
+def add64M (rm : RMode) (a b : QWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.fadd .binary64 rm (nan2 .binary64 qbit64 qnan64 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def sub64M (rm : RMode) (a b : QWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.fsub .binary64 rm (nan2 .binary64 qbit64 qnan64 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def mul64M (rm : RMode) (a b : QWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.fmul .binary64 rm (nan2 .binary64 qbit64 qnan64 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def div64M (rm : RMode) (a b : QWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.fdiv .binary64 rm (nan2 .binary64 qbit64 qnan64 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def sqrt64M (rm : RMode) (a : QWord) : QWord :=
+  let nan := if isNaN .binary64 a.toNat then quietNaN qbit64 a.toNat else qnan64
+  BitVec.ofNat 64 (IEEE754.fsqrt .binary64 rm nan a.toNat)
+
+open AsIf.IEEE754 in
+def fma64M (rm : RMode) (a b c : QWord) (negP negC : Bool) : QWord :=
+  BitVec.ofNat 64 (IEEE754.fma .binary64 rm (nan3 .binary64 qbit64 qnan64 a.toNat b.toNat c.toNat)
+    a.toNat b.toNat c.toNat negP negC)
+
+open AsIf.IEEE754 in
+def f64ToF32M (rm : RMode) (a : QWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.f64ToF32Mode rm a.toNat)
+
+open AsIf.IEEE754 in
+def rmodeOfBits (b : Nat) : RMode :=
+  match b % 4 with
+  | 0 => .rn | 1 => .rd | 2 => .ru | _ => .rz
+
+open AsIf.IEEE754 in
+def rndscale32 (imm : Nat) (a : DWord) : DWord :=
+  let rm := if (imm / 4) % 2 = 1 then .rn else rmodeOfBits imm
+  let nan := if isNaN .binary32 a.toNat then quietNaN qbit32 a.toNat else qnan32
+  BitVec.ofNat 32 (IEEE754.roundToIntegral .binary32 rm nan a.toNat)
+
+open AsIf.IEEE754 in
+def rndscale64 (imm : Nat) (a : QWord) : QWord :=
+  let rm := if (imm / 4) % 2 = 1 then .rn else rmodeOfBits imm
+  let nan := if isNaN .binary64 a.toNat then quietNaN qbit64 a.toNat else qnan64
+  BitVec.ofNat 64 (IEEE754.roundToIntegral .binary64 rm nan a.toNat)
+
+open AsIf.IEEE754 in
+def cvtps2dq (rm : RMode) (a : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fToSInt32 .binary32 rm 0x80000000 a.toNat)
+
+open AsIf.IEEE754 in
+def cvtpd2dq (rm : RMode) (a : QWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.fToSInt32 .binary64 rm 0x80000000 a.toNat)
+
+open AsIf.IEEE754 in
+def cvtdq2ps (rm : RMode) (a : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.sInt32ToF .binary32 rm a.toNat)
+
+open AsIf.IEEE754 in
+def cvtdq2pd (a : DWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.sInt32ToF .binary64 .rn a.toNat)
+
+open AsIf.IEEE754 in
+def getexp32 (a : DWord) : DWord :=
+  let nan := if isNaN .binary32 a.toNat then quietNaN qbit32 a.toNat else qnan32
+  BitVec.ofNat 32 (IEEE754.getExp .binary32 nan a.toNat)
+
+open AsIf.IEEE754 in
+def getexp64 (a : QWord) : QWord :=
+  let nan := if isNaN .binary64 a.toNat then quietNaN qbit64 a.toNat else qnan64
+  BitVec.ofNat 64 (IEEE754.getExp .binary64 nan a.toNat)
+
+open AsIf.IEEE754 in
+def scalef32 (rm : RMode) (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (IEEE754.scalef .binary32 rm (nan2 .binary32 qbit32 qnan32 a.toNat b.toNat) a.toNat b.toNat)
+
+open AsIf.IEEE754 in
+def scalef64 (rm : RMode) (a b : QWord) : QWord :=
+  BitVec.ofNat 64 (IEEE754.scalef .binary64 rm (nan2 .binary64 qbit64 qnan64 a.toNat b.toNat) a.toNat b.toNat)
 
 /-- Bridge lemma: `cmp32 17` (`_CMP_LT_OQ`) on non-NaN words matches `Ordered.word` `<`. -/
 theorem cmp32_lt_oq (a b : DWord) :
