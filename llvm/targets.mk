@@ -10,8 +10,9 @@ OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
 OPT_HYPOT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-hypot -verify-each
+OPT_CBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cbrt -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -95,4 +96,16 @@ hypot-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno tests/llvm/hypot_native.c build/hypot_native.opt.o -lm -o build/test-hypot-llvm
 	./build/test-hypot-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native
+.PHONY: cbrt-ir cbrt-native
+cbrt-ir: $(PLUGIN)
+	$(OPT_CBRT) -S tests/llvm/cbrt.ll -o build/cbrt.after.ll
+	FileCheck tests/llvm/cbrt.ll --input-file=build/cbrt.after.ll
+
+cbrt-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/cbrt_native.c -o build/cbrt_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-cbrt),default<O3>" -verify-each build/cbrt_native.before.ll -o build/cbrt_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/cbrt_native.opt.bc -o build/cbrt_native.opt.o
+	$(ROW_CC) -fno-math-errno tests/llvm/cbrt_native.c build/cbrt_native.opt.o -lm -o build/test-cbrt-llvm
+	./build/test-cbrt-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native

@@ -1,6 +1,7 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
 #include "BFOne.h"
+#include "Cbrt.h"
 #include "Chain.h"
 #include "Divide.h"
 #include "Hypot.h"
@@ -202,7 +203,46 @@ static bool foldChain(FCmpInst &Cmp) {
   return true;
 }
 
-enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits, Difference, Hypot };
+enum class Strategy {
+  Root,
+  FMA,
+  Chain,
+  Divide,
+  DivideFMA,
+  DivideBits,
+  Difference,
+  Hypot,
+  Cbrt
+};
+
+static bool foldCbrt(FCmpInst &Cmp) {
+  Pred P = Cmp.getPredicate();
+  CallInst *CI = asif::matchCbrtCall(Cmp.getOperand(0));
+  Value *Other = Cmp.getOperand(1);
+  if (!CI) {
+    CI = asif::matchCbrtCall(Other);
+    if (!CI)
+      return false;
+    Other = Cmp.getOperand(0);
+    P = FCmpInst::getSwappedPredicate(P);
+  }
+  auto *Y = dyn_cast<ConstantFP>(Other);
+  if (!Y)
+    return false;
+  IRBuilder<> B(&Cmp);
+  Value *X = CI->getArgOperand(0);
+  Value *Result;
+  if (Y->isNaN()) {
+    Result = truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0);
+  } else {
+    auto [Strict, Inclusive] = asif::cbrtCuts(Y->getValueAPF());
+    Result = emit(B, X, P, {Strict, Inclusive}, /*NonnegativeDomain=*/false);
+  }
+  Cmp.replaceAllUsesWith(Result);
+  Cmp.eraseFromParent();
+  RecursivelyDeleteTriviallyDeadInstructions(CI);
+  return true;
+}
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *Shape = Cmp.getOperand(0)->getType();
@@ -230,6 +270,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return asif::foldDivide(Cmp, asif::DivisionMethod::Difference);
   if (Kind == Strategy::Hypot)
     return asif::foldHypot(Cmp);
+  if (Kind == Strategy::Cbrt)
+    return foldCbrt(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -308,6 +350,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Difference));
                   else if (Name == "as-if-hypot")
                     FPM.addPass(AsIfPass(Strategy::Hypot));
+                  else if (Name == "as-if-cbrt")
+                    FPM.addPass(AsIfPass(Strategy::Cbrt));
                   else
                     return false;
                   return true;
