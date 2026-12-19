@@ -89,7 +89,7 @@ theorem store_bound (h : Panel.Args d s a.m a.n) (ok : a.Valid) (v : Valid d a t
   have ⟨a,b⟩ := Panel.bounded hi hj
   exact ⟨a,b,Nat.lt_of_le_of_lt b h.outEnd⟩
 
-private theorem value (h : Panel.Args d s a.m a.n) (ok : a.Valid) (pitch : count s = a.k)
+theorem value (h : Panel.Args d s a.m a.n) (ok : a.Valid) (pitch : count s = a.k)
     (fr : Frame s d m) (v : Valid d a t) (hl : l ∈ lanes d a t) :
     row x86 (left (enter s d a t m) a l) (right (enter s d a t m) a l) (a.k/64) =
     cell x86 s d (dest d a t l).1 (dest d a t l).2 := by

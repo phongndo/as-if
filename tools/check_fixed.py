@@ -105,7 +105,8 @@ def certificate(data):
 def library():
     lines = [
         "import CheckFixed", "import CheckLibrary", "open AsIf.X86 AsIf.X86.Dot CheckFixed",
-        "open Panel (Index grid address)",
+        "open Panel (Index grid address Tile)",
+        "open Fixed.Product.Workers (Snapshot Concurrent team writes drain)",
         "private def template (k : Nat) : State :=",
         "  { reg := fun r => BitVec.ofNat 64 (match r.val with",
         "      | 2 => k | 4 => 0x8000000 | 6 => 0x2000000 | 7 => 0x1000000 | _ => 0)",
@@ -139,6 +140,21 @@ def library():
             "        readD out (address d i j) = readD ref (address d i j) :=",
             f"  Fixed.Product.matched image{id} image h pitch hp order",
             *audit("product" + id),
+            f"theorem concurrent{id} {{d : Panel.Shape}} {{s : State}} {{p n : Nat}}",
+            f"    (h : Panel.Shared d s {m} {n}) (pitch : count s = {k})",
+            "    (hp : 0 < p) (hn : 0 < n) {snap : Tile → State}",
+            f"    (ready : ∀ t ∈ team d d{id} p n, Snapshot d d{id} s (snap t))",
+            "    {ys : List Index} (order : ys.Perm (grid d)) :",
+            "    ∃ ref, Panel.Rows x86 s d ggml ys s.mem ref ∧",
+            f"      ∀ xs, xs.Perm (writes d d{id} (team d d{id} p n)) → ∀ clock,",
+            f"        (∃ r, Concurrent d d{id} b{id} snap r (team d d{id} p n) xs clock) ∧",
+            f"        ∀ r, Concurrent d d{id} b{id} snap r (team d d{id} p n) xs clock →",
+            f"          let out := drain d d{id} r s.mem xs",
+            "          Panel.Post x86 s d out ∧ Panel.Agree s out ref ∧",
+            "          ∀ i, i < d.m → ∀ j, j < d.n →",
+            "            readD out (address d i j) = readD ref (address d i j) :=",
+            f"  Fixed.Product.Workers.interleaved image{id} image h pitch hp hn ready order",
+            *audit("concurrent" + id),
         ]
     return lines
 
