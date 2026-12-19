@@ -15,46 +15,66 @@ driver ISA capture, and formal ISA/IR codegen proofs explicitly:
 
 | Target | Formal Lean Model | Verified Artifact | Evidence Scope |
 |---|---|---|---|
-| **x86-64 AVX-512** (Zen 5) | `AsIf/X86/ISA/*` (all 4 rounding modes, EVEX `{er}`, `VRNDSCALE`, `VCVT*DQ`, `VGETEXP`, `VSCALEF`, `VPERMPS/PD`, `VPMULLD`) | `as_if_hypotf_lt_block16`, `as_if_hypotf_lt_row`, `as_if_hypot_lt_block8`, `as_if_hypotf_cr_block8` | **206/206** kernels (9,364 output bytes) bit-exact on physical Zen 5 (`make x86-isa`); ELF + mapped bytes pinned (`make hypot-text`); paired-block Zen 5 benchmarks archived |
-| **AMD RDNA 2 GPU** (`gfx1036`, wave64) | `AsIf/GPU/AMDHypot.lean` | 41-dword (164-byte) native RDNA 2 binary captured from Mesa RADV 26.3.1 for `kernels/vulkan/hypot_lt_core.spvasm`; full Vulkan shaders `hypot_{lt,pair}_{asif,base,f64}.spvasm` | **Executed & benchmarked on physical AMD RDNA 2 GPU** (`RADV RAPHAEL_MENDOCINO`, PCI `1002:13c0`, `make gpu-hypot-bench`) + Lavapipe software control (`make gpu-hypot-soft`); native RDNA 2 binary decoded & proved in Lean (`amd_hypot_core_exact`) |
+| **x86-64 AVX-512** (Zen 5) | `AsIf/X86/ISA/*` (all 4 rounding modes, EVEX `{er}`, `VRNDSCALE`, `VCVT*DQ`, `VGETEXP`, `VSCALEF`, `VPERMPS/PD`, `VPMULLD`) | All **6** production `hypot` ELF kernels: `as_if_hypotf_lt_block16` (121 B), `as_if_hypotf_lt_row` (456 B full 2× loop), `as_if_hypot_lt_block8` (126 B), `as_if_hypot_lt_row` (456 B full 2× loop), `as_if_hypotf_lt_f64_block8` (130 B branchless F64 Sterbenz, zero fallback), `as_if_hypotf_cr_block8` (154 B) | **206/206** ISA kernels (9,364 output bytes) bit-exact on physical Zen 5 (`make x86-isa`); all 6 ELF + mapped binaries pinned (`make hypot-text`); paired-block Zen 5 benchmarks archived (`hypot`, `cbrt`, `explog`) |
+| **AMD RDNA 2 GPU** (`gfx1036`, wave64) | `AsIf/GPU/AMDHypot.lean`, `AsIf/Optimizations/HypotExact.lean` (`f32_widen_sterbenz_lt_exact`) | 41-dword (164-byte) native RDNA 2 binary live-pinned against Mesa RADV 26.3.1 (`make gpu-hypot-isa`); Vulkan shaders `hypot_{lt,pair}_{asif,base,f64}.spvasm`, `cbrtf_{cr,base}.spvasm`, `explog_gpu_{asif,base}.spvasm` | **Executed & benchmarked on physical AMD RDNA 2 GPU** (`RADV RAPHAEL_MENDOCINO`, PCI `1002:13c0`): live RADV ISA pin (`c5101e17...`), **0 / 2³²** exhaustive `cbrtf_cr` sweep, **21.74×** exact pairwise `hypot`, **2.24×** vs HW `Exp`/`Log` SFU + Lavapipe CI controls |
 | **ARM64 AArch64 NEON** | `AsIf/AArch64/ISA.lean`, `AsIf/AArch64/HypotBlock.lean` | 80-byte cross-assembled ELF `.text` of `as_if_hypotf_lt_block4` (`kernels/aarch64/hypot_lt.S`) | Cross-assembled ELF `.text` pinned byte-for-byte via `tools/check_text.py` (`make multiarch-text`, SHA-256 `747214d0...`) + decoded & proved in Lean (`block4_correct`). Cross-assembly only (not executed on ARM64 hardware here) |
 | **RISC-V RV64GCV (RVV 1.0 VLA)** | `AsIf/RISCV/ISA.lean`, `AsIf/RISCV/HypotBlock.lean` | 78-byte cross-assembled ELF `.text` of `as_if_hypotf_lt_rvv` (`kernels/riscv64/hypot_lt.S`) | Cross-assembled ELF `.text` pinned byte-for-byte via `tools/check_text.py` (`make multiarch-text`, SHA-256 `b424f366...`) + **Vector-Length-Agnostic** proof for arbitrary `vlmax` (`block_rvv_correct`). Cross-assembly only |
 | **NVIDIA GPU (PTX 8.x, Hopper `sm_90`)** | `AsIf/GPU/PTX.lean` | `kernels/ptx/hypot_lt.ptx` + real NVPTX `llc -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90` codegen from `build/AsIf.so` (`make multiarch-codegen`) | Formal warp-level `vote.sync.ballot.b32` skip proof (`ptx_warp_skip_fallback`), formal `.ftz` unsoundness counterexample (`ptx_ftz_unsound_for_hypot`), and verified LLVM→PTX lowering (no NVIDIA GPU on host `z`) |
 | **Google TPU (MXU & 128-lane VPU)** | `AsIf/TPU/MXU.lean` | Formal BF16→FP32 systolic MXU tile model + 128-lane VPU `hypot < r` | Proved exact BF16→FP32 widening (`bf16_widen_exact`), bit-exact batch/column/K-tile reduction invariance (`mxu_{batch_split,column_tile,k_tile}_invariant`), and 128-lane VPU `hypot < r` soundness (`vpu_hypot_lt_exact`). Formal model only |
 
-## Physical AMD RDNA 2 GPU Results (`make gpu-hypot-bench`)
+## Physical AMD RDNA 2 GPU Results (`make gpu-hypot-bench gpu-hypot-isa gpu-cbrt-all gpu-cbrt-bench gpu-explog-bench`)
 
 Measured on host `z`'s integrated AMD RDNA 2 GPU (`AMD Ryzen 9 9950X`,
 `RADV RAPHAEL_MENDOCINO`, PCI `1002:13c0`, Mesa 26.3.1, hardware
 `vkCmdWriteTimestamp` with `10.00 ns` resolution, device-local buffers):
 
-### Accuracy on 65,536 Adversarial Pairs (Ties, Subnormals, `FLT_MAX`, `±Inf`, `NaN`)
+### 1. Live RADV Native ISA Verification (`make gpu-hypot-isa`)
 
-| Shader | Physical RDNA 2 Mismatches | Lavapipe CPU Mismatches |
-|---|---:|---:|
-| `hypot_lt_asif.spv` (2-FMA FP32 fast path + wave-skipped exact FP64 Sterbenz) | **0 / 65,536** | **0 / 65,536** |
-| `hypot_lt_base.spv` (standard IEEE overflow-safe FP32 `a * sqrt(1 + (b/a)^2)`) | **4,621 / 65,536** | **4,869 / 65,536** |
-| `hypot_lt_f64.spv` (exact widened FP64 `sqrt(x^2 + y^2) < r`) | **0 / 65,536** | **0 / 65,536** |
+`tools/check_radv_hypot.py` captures the live RADV-compiled ISA for
+`build/hypot_lt_core.spv` directly from Mesa RADV 26.3.1 (`RADV_DEBUG=shaders`)
+and verifies byte-for-byte SHA-256 identity (`c5101e170ceb669378b96a03f8f1cbb1c194d2b6517ace1bc77b880045be9209`,
+41 dwords / 164 bytes) against the kernel-proved Lean constant `AsIf.GPU.AMDHypot.image`.
 
-Notice that standard FP32 scaled `hypot` is both **inaccurate** (7% error rate
-on adversarial boundary inputs) and **non-portable** (different mismatch counts
-between AMD RDNA 2 hardware and Lavapipe CPU due to GPU SFU rounding).
+### 2. Exact IEEE-754 `hypotf(x, y) < r` (Both Even & Odd Parity `r`, Proved in `f32_widen_sterbenz_lt_exact`)
 
-### Compute-Bound 64-Neighbor Pairwise Radius-Count (262,144 × 64 = 16.78M Pairs, Bit-Exact Verified)
+Accuracy on 65,536 adversarial pairs (ties, `(0x3f3504f3, 0x3f3504f3, 1.0f)`, subnormals, `FLT_MAX`, `±Inf`, `NaN`):
+
+| Shader | RDNA 2 (`r=1.0f` even) | RDNA 2 (`r=0x3f800001` odd) | Lavapipe (`r=1.0f` / odd) |
+|---|---:|---:|---:|
+| `hypot_lt_asif.spv` (2-FMA FP32 fast path + wave-skipped exact FP64 midpoint Sterbenz) | **0 / 65,536** | **0 / 65,536** | **0 / 0** |
+| `hypot_lt_base.spv` (standard IEEE overflow-safe FP32 `a * sqrt(1 + (b/a)^2)`) | **4,447 / 65,536** | **1,954 / 65,536** | **3,691 / 2,293** |
+| `hypot_lt_f64.spv` (exact widened FP64 `(float)sqrt(x^2 + y^2) < r`) | **0 / 65,536** | **0 / 65,536** | **0 / 0** |
+
+Compute-bound 64-neighbor pairwise radius-count (262,144 × 64 = 16.78M pairs, bit-exact verified):
 
 | Shader | Median (`ns/pair`) | Speedup vs `fp32-scaled-base` | Speedup vs `fp64-sqrt-base` |
 |---|---:|---:|---:|
-| `hypot_pair_asif.spv` | **0.0423** (`p25=0.0423`, `p75=0.0423`) | **1.49×** (and 0 vs 4,621 errors) | **20.53×** |
-| `hypot_pair_base.spv` | 0.0632 | 1.00× | 13.75× |
-| `hypot_pair_f64.spv` | 0.8687 | 0.07× | 1.00× |
+| `hypot_pair_asif.spv` | **0.0423** (`p25=0.0423`, `p75=0.0423`) | **1.49×** (and 0 vs 4,447 errors) | **21.74×** |
+| `hypot_pair_base.spv` | 0.0632 | 1.00× | 14.55× |
+| `hypot_pair_f64.spv` | 0.9196 | 0.07× | 1.00× |
 
-### Streaming 1-to-1 Pass (4,194,304 Pairs, 48 MiB Device-Local)
+Streaming 1-to-1 pass (4,194,304 pairs, 48 MiB device-local):
+- `uniform`: **0.1969 ns/elem** (DDR5 61 GB/s BW ceiling, **4.71×** vs `fp64-sqrt-base` at `0.9282 ns/elem`)
+- `near-50pct` (50% within ±5 ULPs): **0.6494 ns/elem** (**1.43×** vs `fp64-sqrt-base`)
+- `interior-100pct`: **0.1956 ns/elem** (**4.74×** vs `fp64-sqrt-base`)
 
-| Distribution | `asif` (`ns/elem`) | `fp32-scaled-base` | `fp64-sqrt-base` | Speedup vs `fp64-sqrt-base` |
-|---|---:|---:|---:|---:|
-| `uniform` | **0.1968** (DDR5 61 GB/s BW ceiling) | 0.1965 | 0.9262 | **4.71×** |
-| `near-50pct` (50% within ±5 ULPs) | **0.4298** | 0.1963 | 0.9262 | **2.16×** |
-| `interior-100pct` | **0.1966** | 0.1963 | 0.9259 | **4.71×** |
+### 3. Exhaustive All-$2^{32}$ Correctly-Rounded GPU `cbrtf` (`make gpu-cbrt-all gpu-cbrt-bench`)
+
+[kernels/vulkan/cbrtf_cr.spvasm](../kernels/vulkan/cbrtf_cr.spvasm) uses pure
+FP32 TwoProd + Halley refinement with integer `FindUMsb` subnormal normalization
+(zero FP64, zero SFU transcendentals, and immune to default GPU flush-to-zero):
+
+| Shader | Exhaustive All $2^{32}$ Errors on RDNA 2 | Error Rate | Throughput (`ns/elem`) |
+|---|---:|---:|---:|
+| `cbrtf_cr.spv` (pure-FP32 TwoProd + Halley + `FindUMsb`) | **0 / 4,294,967,296** | **0.000000%** | **0.1678** (5.96B/s) |
+| `cbrtf_base.spv` (standard GPU `exp2(log2(\|x\|)/3)`) | **3,946,689,352 / 4,294,967,296** | **91.89%** | 0.0647 |
+
+### 4. Exact GPU `expf` & `logf` Preimage Elimination (`make gpu-explog-bench`)
+
+Compute-bound 64-iteration `expf(v) > 0.5f` + `logf(v) > -1.0f` loop (16.78M pairs):
+- `explog_gpu_asif.spv`: **`0.0197 ns/pair`** (`p25=0.0197`, `p75=0.0197`), **0 / 65,536** rows mismatched.
+- `explog_gpu_base.spv` (hardware GLSL `Exp`/`Log` SFU): **`0.0443 ns/pair`**, **1 / 65,536** boundary row mismatched.
+- **`2.24×` faster than AMD hardware transcendental SFU instructions**, with zero rounding errors.
 
 ## Multi-Target LLVM 23 Codegen (`make multiarch-codegen`)
 

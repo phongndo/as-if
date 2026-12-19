@@ -206,19 +206,27 @@ blocks), and [docs/cbrt.md](docs/cbrt.md) (54 comparisons, 1,620 paired blocks):
   to preimage cuts (1 `fcmp` for `exp`/`exp2` and for `log`/`log2` `>`/`>=`,
   2 `fcmp`s for `log`/`log2` `<`/`<=`). [llvm/ExpLog.h](llvm/ExpLog.h) uses
   certified 106-bit double-double arithmetic, passes **30.9M** native Zen 5
-  differential checks with 0 mismatches, and delivers **26×–45×** over stock
-  Clang 23 and **3.1×–19.4×** over AVX-512 `libmvec` ([docs/explog.md](docs/explog.md)).
-- **Multi-Architecture Foundations (6 Targets, 1 Shared IEEE-754 Layer)**:
+  differential checks with 0 mismatches, and delivers archived paired-block
+  speedups ([benchmarks/evidence/explog.tar.gz](benchmarks/evidence/explog.tar.gz),
+  60 comparisons / 1,800 blocks) of **71.7×–84.5×** over stock Clang 23 and
+  **8.4×–44.7×** over AVX-512 `libmvec` (`8.4×–10.2×` on `expf`, `27.7×–32.4×`
+  on `exp`), plus **2.24×** over AMD RDNA 2 hardware `Exp`/`Log` SFU instructions
+  with 0 boundary errors ([docs/explog.md](docs/explog.md)).
+- **Deep Real-Silicon Validation & Multi-Architecture Foundations**:
   [AsIf/Float/IEEE754.lean](AsIf/Float/IEEE754.lean) models all 4 IEEE-754-2019
   rounding modes and extensions, validated **206/206** bit-exact on Zen 5
-  (`make x86-isa`) and imported verbatim by **x86-64 AVX-512**, **AMD RDNA 2 GPU**
-  (41-dword native RADV `hypot_lt_core` proved in `AsIf.GPU.AMDHypot` + physical
-  RDNA 2 GPU pairwise benchmark achieving **20.53×** vs exact FP64 and **1.49×**
-  vs inaccurate FP32 scaled `hypot` with 0 vs 4,621 errors), **ARM64 AArch64 NEON**
-  (80-byte ELF proved & pinned), **RISC-V RV64GCV RVV 1.0 VLA** (78-byte ELF
-  proved for arbitrary `vlmax` & pinned), **NVIDIA PTX 8.x** (warp `vote.ballot`
-  skip + formal `.ftz` counterexample), and **Google TPU MXU/VPU** (systolic
-  batch/tile invariance + 128-lane VPU `hypot < r`), plus 4-target LLVM 23
+  (`make x86-isa`) and imported verbatim across **x86-64 AVX-512** (all **6**
+  production `hypot` ELF kernels proved directly from raw `.text` bytes and
+  live-pinned, including both full 2×-unrolled loops `as_if_hypotf_lt_row` and
+  `as_if_hypot_lt_row` and the zero-fallback branchless F64-Sterbenz block
+  `as_if_hypotf_lt_f64_block8`), **AMD RDNA 2 GPU** (live RADV ISA pin
+  `make gpu-hypot-isa` matching `AsIf.GPU.AMDHypot.image`; **0 / 4,294,967,296**
+  exhaustive all-$2^{32}$ GPU `cbrtf_cr.spv` errors at 5.96B/s vs **91.89%**
+  errors for GPU `exp2(log2(|x|)/3)`; **21.74×** exact pairwise `hypot` vs
+  FP64 and **1.49×** vs inaccurate FP32 scaled `hypot`; **2.24×** vs hardware
+  `Exp`/`Log` SFU), **ARM64 AArch64 NEON** (80-byte ELF proved & pinned),
+  **RISC-V RV64GCV RVV 1.0 VLA** (78-byte ELF proved for arbitrary `vlmax` &
+  pinned), **NVIDIA PTX 8.x**, and **Google TPU MXU/VPU**, plus 4-target LLVM 23
   codegen verification (`make multiarch-codegen`). See [docs/multi-arch.md](docs/multi-arch.md).
 
 ## Run
@@ -287,9 +295,11 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make readout-check readout-team readout-sanitize` | Two-row readout counterexamples (`[xd`, `."l`), causal interventions, and multi-worker/layout/sanitizer controls |
 | `make x86-isa` | Differentially validate the [unified x86-64 AVX-512 ISA model](docs/x86-isa.md) against Zen 5 hardware across 206 kernels |
 | `make multiarch-text multiarch-codegen` | Pin proved AArch64 NEON & VLA RISC-V RVV 1.0 ELF `.text` bytes + verify LLVM 23 codegen across Hopper PTX, RDNA 3 AMDGCN, AArch64, and RISC-V ([docs/multi-arch.md](docs/multi-arch.md)) |
-| `make gpu-hypot-soft` / `make gpu-hypot-bench` | Verify Vulkan `hypot < r` shaders on Lavapipe / benchmark streaming + 64-neighbor pairwise compute on physical AMD RDNA 2 GPU |
-| `make explog-ir explog-native` | LLVM 23 `as-if-explog` FileCheck refusal controls and 30.9M-point Zen 5 differential test ([docs/explog.md](docs/explog.md)) |
-| `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning for all 4 proved routines |
+| `make gpu-hypot-soft` / `make gpu-hypot-bench` / `make gpu-hypot-isa` | Verify Vulkan `hypot < r` shaders on Lavapipe / benchmark streaming + 64-neighbor pairwise compute on physical AMD RDNA 2 GPU / pin live RADV ISA to `AsIf.GPU.AMDHypot.image` |
+| `make gpu-cbrt-soft` / `make gpu-cbrt-all` / `make gpu-cbrt-bench` | Verify GPU pure-FP32 TwoProd+Halley `cbrtf_cr.spv` on Lavapipe / exhaustive all-$2^{32}$ sweep & benchmark on physical AMD RDNA 2 GPU |
+| `make gpu-explog-soft` / `make gpu-explog-bench` | Verify GPU `explog` preimage elimination on Lavapipe / benchmark against AMD RDNA 2 hardware `Exp`/`Log` SFU |
+| `make explog-ir explog-native` / `make bench-explog` | LLVM 23 `as-if-explog` FileCheck refusal controls, 30.9M-point Zen 5 differential test, and paired-block benchmark harness ([docs/explog.md](docs/explog.md)) |
+| `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning for all 6 proved AVX-512 routines |
 | `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 native differential tests (constant, runtime `r`, 3D `hypot3`) |
 | `make bench-hypot` | Build both link layouts for the [hypot and 2D/3D spatial radius-query study](benchmarks/hypot-v2-plan.md) |
 | `make cbrt cbrt-all` | Quick / exhaustive all-$2^{32}$ binary32 tests for [pure-FP32 AVX-512 TwoProd+Halley `cbrtf`](docs/cbrt.md) |
