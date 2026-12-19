@@ -9,8 +9,9 @@ OPT_BFPACK := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bfpack -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
+OPT_HYPOT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-hypot -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -82,4 +83,16 @@ difference-native: difference-proof
 	$(ROW_CC) -DDIFFERENCE=2 -Ibuild tests/llvm/divide_native.c build/difference_ext-{call,stock,opt}.o -o build/test-difference-ext
 	./build/test-difference-ext
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof
+.PHONY: hypot-ir hypot-native
+hypot-ir: $(PLUGIN)
+	$(OPT_HYPOT) -S tests/llvm/hypot.ll -o build/hypot.after.ll
+	FileCheck tests/llvm/hypot.ll --input-file=build/hypot.after.ll
+
+hypot-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/hypot_native.c -o build/hypot_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot),default<O3>" -verify-each build/hypot_native.before.ll -o build/hypot_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/hypot_native.opt.bc -o build/hypot_native.opt.o
+	$(ROW_CC) -fno-math-errno tests/llvm/hypot_native.c build/hypot_native.opt.o -lm -o build/test-hypot-llvm
+	./build/test-hypot-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native

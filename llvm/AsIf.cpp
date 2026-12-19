@@ -3,6 +3,7 @@
 #include "BFOne.h"
 #include "Chain.h"
 #include "Divide.h"
+#include "Hypot.h"
 #include "Odd.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -201,7 +202,7 @@ static bool foldChain(FCmpInst &Cmp) {
   return true;
 }
 
-enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits, Difference };
+enum class Strategy { Root, FMA, Chain, Divide, DivideFMA, DivideBits, Difference, Hypot };
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *Shape = Cmp.getOperand(0)->getType();
@@ -227,6 +228,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return asif::foldDivide(Cmp, asif::DivisionMethod::Bits);
   if (Kind == Strategy::Difference)
     return asif::foldDivide(Cmp, asif::DivisionMethod::Difference);
+  if (Kind == Strategy::Hypot)
+    return asif::foldHypot(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -303,6 +306,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::DivideBits));
                   else if (Name == "as-if-divide-difference")
                     FPM.addPass(AsIfPass(Strategy::Difference));
+                  else if (Name == "as-if-hypot")
+                    FPM.addPass(AsIfPass(Strategy::Hypot));
                   else
                     return false;
                   return true;
