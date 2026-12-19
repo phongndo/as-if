@@ -422,6 +422,10 @@ run_cmd do
 #print axioms AsIf.HypotCompare.fma2_uniform_guard
 #print axioms AsIf.HypotExact.residual_selects_exact
 #print axioms AsIf.HypotExact.hypot_sterbenz_exact
+#print axioms AsIf.HypotExact.exact_binary64
+#print axioms AsIf.HypotExact.widen_f32_exact
+#print axioms AsIf.HypotExact.widen_f32_sq_exact
+#print axioms AsIf.HypotExact.widen_cr_f32_core
 #print axioms AsIf.X86.ISA.ZVal.toQWord_ofQWord
 #print axioms AsIf.X86.ISA.ZVal.ofQWord_toQWord
 #print axioms AsIf.X86.ISA.readD_writeD_same
@@ -437,3 +441,5 @@ run_cmd do
 #print axioms AsIf.X86.HypotBlock.decode64
 #print axioms AsIf.X86.HypotBlock.block16_correct
 #print axioms AsIf.X86.HypotBlock.block8_correct
+#print axioms AsIf.X86.HypotCRBlock.decodeCR32
+#print axioms AsIf.X86.HypotCRBlock.cr_block8_correct

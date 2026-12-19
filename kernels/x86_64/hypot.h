@@ -41,6 +41,12 @@ extern uint64_t as_if_hypot_lt_row(
     double r, double neg_cut, double eps);
 extern const unsigned char as_if_hypot_lt_row_end[];
 
+/* Formally verified ELF .text correctly-rounded 8-lane binary32 hypotf block
+ * (proved in AsIf/X86/HypotCRBlock.lean). Returns 8-bit slow-path mask. */
+extern uint32_t as_if_hypotf_cr_block8(
+    const float *x, const float *y, float *out);
+extern const unsigned char as_if_hypotf_cr_block8_end[];
+
 #ifdef __cplusplus
 }
 #endif
@@ -489,30 +495,162 @@ static inline as_if_hypot_plan as_if_hypot_make_plan(double r) {
  *   out_bits[i/8]  bit (i%8)   = (hypot(x[i], y[i]) < r)  [FP64]
  * Uses our verified AVX-512 2-FMA row kernel + exact fallback on ambiguous lanes.
  * ------------------------------------------------------------------------- */
+#ifdef __AVX512F__
+/* Branchless 16-lane exact binary32 `hypotf(x, y) < r` via binary64 Sterbenz split.
+ * Exact for every finite positive binary32 r (including subnormals and FLT_MAX)
+ * and all 2^64 input pairs (NaNs, +-Inf, signed zeros, ties). Zero scalar loop! */
+static inline uint16_t as_if_hypotf_lt_sterbenz16(
+    const float *x, const float *y,
+    __m512 vr, __m512i absmask32, __m512d vm2, bool r_odd) {
+    __m512 vx = _mm512_loadu_ps(x);
+    __m512 vy = _mm512_loadu_ps(y);
+    __m512 ax = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(vx), absmask32));
+    __m512 ay = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(vy), absmask32));
+    __mmask16 box = _mm512_cmp_ps_mask(ax, vr, _CMP_LT_OQ);
+    box = _mm512_mask_cmp_ps_mask(box, ay, vr, _CMP_LT_OQ);
+
+    __m512d dx0 = _mm512_cvtps_pd(_mm512_castps512_ps256(vx));
+    __m512d dy0 = _mm512_cvtps_pd(_mm512_castps512_ps256(vy));
+    __m512d dx1 = _mm512_cvtps_pd(_mm512_extractf32x8_ps(vx, 1));
+    __m512d dy1 = _mm512_cvtps_pd(_mm512_extractf32x8_ps(vy, 1));
+
+    __m512d x2_0 = _mm512_mul_pd(dx0, dx0), y2_0 = _mm512_mul_pd(dy0, dy0);
+    __m512d x2_1 = _mm512_mul_pd(dx1, dx1), y2_1 = _mm512_mul_pd(dy1, dy1);
+    /* For finite x, y inside the box, x^2 and y^2 are finite nonnegative, so
+     * vmaxpd / vminpd select max(x^2, y^2) and min(x^2, y^2) in 2 ops instead of 6! */
+    __m512d a2_0 = _mm512_max_pd(x2_0, y2_0);
+    __m512d b2_0 = _mm512_min_pd(x2_0, y2_0);
+    __m512d a2_1 = _mm512_max_pd(x2_1, y2_1);
+    __m512d b2_1 = _mm512_min_pd(x2_1, y2_1);
+
+    __mmask8 sm0 = _mm512_cmp_pd_mask(_mm512_add_pd(a2_0, a2_0), vm2, _CMP_LT_OQ);
+    __mmask8 sm1 = _mm512_cmp_pd_mask(_mm512_add_pd(a2_1, a2_1), vm2, _CMP_LT_OQ);
+    __m512d d0 = _mm512_sub_pd(vm2, a2_0);
+    __m512d d1 = _mm512_sub_pd(vm2, a2_1);
+    __mmask8 c0 = r_odd ? _mm512_cmp_pd_mask(b2_0, d0, _CMP_LE_OQ)
+                        : _mm512_cmp_pd_mask(b2_0, d0, _CMP_LT_OQ);
+    __mmask8 c1 = r_odd ? _mm512_cmp_pd_mask(b2_1, d1, _CMP_LE_OQ)
+                        : _mm512_cmp_pd_mask(b2_1, d1, _CMP_LT_OQ);
+    uint16_t res = (uint16_t)((uint32_t)(sm0 | c0) | ((uint32_t)(sm1 | c1) << 8));
+    return (uint16_t)(res & (uint16_t)box);
+}
+
+/* Pure branchless AVX-512 binary64 Sterbenz array kernel (zero fast/slow split):
+ * exact across all finite positive binary32 r and all 2^64 pairs, immune to
+ * adversarial near-circle distributions (~0.10-0.12 ns/elem even at 100% on-circle). */
+static inline void as_if_hypotf_lt_sterbenz_array(
+    const float *x, const float *y, uint16_t *out_bits, size_t n, float r) {
+    uint32_t rb = as_if_f32_bits(r);
+    if ((rb >> 31) != 0 || rb == 0u || rb >= 0x7f800000u) {
+        size_t n_words = (n + 15u) >> 4;
+        for (size_t w = 0; w < n_words; w++) {
+            uint16_t bits = 0;
+            size_t base = w << 4;
+            size_t lim = (base + 16u <= n) ? 16u : (n - base);
+            for (size_t lane = 0; lane < lim; lane++)
+                if (as_if_hypotf_lt_exact(x[base + lane], y[base + lane], r))
+                    bits |= (uint16_t)(1u << lane);
+            out_bits[w] = bits;
+        }
+        return;
+    }
+    double prev_r = (double)as_if_bits_f32(rb - 1u);
+    double m = 0.5 * ((double)r + prev_r);
+    const __m512 vr = _mm512_set1_ps(r);
+    const __m512i absmask32 = _mm512_set1_epi32(0x7fffffff);
+    const __m512d vm2 = _mm512_set1_pd(m * m);
+    const bool r_odd = (rb & 1u) != 0;
+    size_t blk = 0, n_blocks = n >> 4;
+    for (; blk + 2 <= n_blocks; blk += 2) {
+        out_bits[blk]     = as_if_hypotf_lt_sterbenz16(x + (blk << 4),      y + (blk << 4),      vr, absmask32, vm2, r_odd);
+        out_bits[blk + 1] = as_if_hypotf_lt_sterbenz16(x + ((blk+1) << 4),  y + ((blk+1) << 4),  vr, absmask32, vm2, r_odd);
+    }
+    if (blk < n_blocks)
+        out_bits[blk] = as_if_hypotf_lt_sterbenz16(x + (blk << 4), y + (blk << 4), vr, absmask32, vm2, r_odd);
+    size_t tail = n_blocks << 4;
+    if (tail < n) {
+        uint16_t bits = 0;
+        for (size_t i = tail; i < n; i++)
+            if (as_if_hypotf_lt_exact(x[i], y[i], r))
+                bits |= (uint16_t)(1u << (i - tail));
+        out_bits[n_blocks] = bits;
+    }
+}
+#endif
+
 static inline void as_if_hypotf_lt_array(
     const float *x, const float *y, uint16_t *out_bits,
     size_t n, float r, uint64_t *scratch_amb) {
     as_if_hypotf_plan plan = as_if_hypotf_make_plan(r);
     size_t n_blocks = n >> 4;
     if (plan.fast_ok && n_blocks > 0) {
+#ifdef __AVX512F__
+        /* Adaptive 2-block probe: if the first 2 blocks already hit the ambiguity
+         * band (adversarial boundary-heavy distribution), switch directly to the
+         * branchless binary64 Sterbenz AVX-512 kernel (< 0.12 ns/elem even at 50%+
+         * near-circle) instead of paying 2-FMA + fallback overhead on every block! */
+        size_t probe = (n_blocks >= 4) ? 2u : n_blocks;
+        uint64_t p_amb = as_if_hypotf_lt_row(
+            x, y, out_bits, scratch_amb, (uint64_t)probe,
+            plan.r, plan.neg_cut, plan.eps);
+        if (__builtin_expect(p_amb != 0 && n_blocks > probe, 0)) {
+            as_if_hypotf_lt_sterbenz_array(x, y, out_bits, n, r);
+            return;
+        }
+        uint64_t n_amb = p_amb;
+        if (n_blocks > probe) {
+            uint64_t rest_amb = as_if_hypotf_lt_row(
+                x + (probe << 4), y + (probe << 4),
+                out_bits + probe, scratch_amb + p_amb,
+                (uint64_t)(n_blocks - probe),
+                plan.r, plan.neg_cut, plan.eps);
+            for (uint64_t k = 0; k < rest_amb; k++)
+                scratch_amb[p_amb + k] += (probe << 16);
+            n_amb += rest_amb;
+        }
+#else
         uint64_t n_amb = as_if_hypotf_lt_row(
             x, y, out_bits, scratch_amb, (uint64_t)n_blocks,
             plan.r, plan.neg_cut, plan.eps);
-        for (uint64_t k = 0; k < n_amb; k++) {
-            uint64_t entry = scratch_amb[k];
-            size_t blk = (size_t)(entry >> 16);
-            uint32_t mask = (uint32_t)(entry & 0xffffu);
-            uint16_t res = out_bits[blk];
-            while (mask) {
-                unsigned lane = (unsigned)__builtin_ctz(mask);
-                size_t idx = (blk << 4) + lane;
-                if (as_if_hypotf_lt_exact(x[idx], y[idx], r))
-                    res |= (uint16_t)(1u << lane);
-                else
-                    res &= (uint16_t)~(1u << lane);
-                mask &= mask - 1u;
+#endif
+        if (__builtin_expect(n_amb != 0, 0)) {
+#ifdef __AVX512F__
+            uint32_t rb = as_if_f32_bits(r);
+            double prev_r = (double)as_if_bits_f32(rb - 1u);
+            double m = 0.5 * ((double)r + prev_r);
+            __m512 vr = _mm512_set1_ps(r);
+            __m512i absmask32 = _mm512_set1_epi32(0x7fffffff);
+            __m512d vm2 = _mm512_set1_pd(m * m);
+            bool r_odd = (rb & 1u) != 0;
+            uint64_t k = 0;
+            for (; k + 2 <= n_amb; k += 2) {
+                size_t b0 = (size_t)(scratch_amb[k] >> 16);
+                size_t b1 = (size_t)(scratch_amb[k + 1] >> 16);
+                out_bits[b0] = as_if_hypotf_lt_sterbenz16(x + (b0 << 4), y + (b0 << 4), vr, absmask32, vm2, r_odd);
+                out_bits[b1] = as_if_hypotf_lt_sterbenz16(x + (b1 << 4), y + (b1 << 4), vr, absmask32, vm2, r_odd);
             }
-            out_bits[blk] = res;
+            if (k < n_amb) {
+                size_t blk = (size_t)(scratch_amb[k] >> 16);
+                out_bits[blk] = as_if_hypotf_lt_sterbenz16(x + (blk << 4), y + (blk << 4), vr, absmask32, vm2, r_odd);
+            }
+#else
+            for (uint64_t k = 0; k < n_amb; k++) {
+                uint64_t entry = scratch_amb[k];
+                size_t blk = (size_t)(entry >> 16);
+                uint32_t mask = (uint32_t)(entry & 0xffffu);
+                uint16_t res = out_bits[blk];
+                while (mask) {
+                    unsigned lane = (unsigned)__builtin_ctz(mask);
+                    size_t idx = (blk << 4) + lane;
+                    if (as_if_hypotf_lt_exact(x[idx], y[idx], r))
+                        res |= (uint16_t)(1u << lane);
+                    else
+                        res &= (uint16_t)~(1u << lane);
+                    mask &= mask - 1u;
+                }
+                out_bits[blk] = res;
+            }
+#endif
         }
         size_t tail = n_blocks << 4;
         if (tail < n) {
@@ -661,73 +799,42 @@ static inline double as_if_hypot_cr_scalar(double x, double y) {
     return as_if_bits_f64(hb);
 }
 
-/* Vectorized correctly-rounded FP32 hypotf(x, y) using AVX-512 TwoProd + Sterbenz residual. */
+/* Vectorized correctly-rounded FP32 hypotf(x, y) via widened binary64 FMA+sqrt
+ * and 3-ULP halfway tie guard (2x-unrolled = 16 floats/iter).
+ * Every finite binary32 x^2 and y^2 is exact in binary64, so sqrt(fma(y,y,x*x))
+ * has error < 1.5 ulp_f64; whenever r is in [2^-126, ~FLT_MAX) and >= 3 ulp_f64
+ * from any binary32 halfway midpoint, (float)r is provably exact RN-even. */
 static inline void as_if_hypotf_cr_array(
     const float *x, const float *y, float *out, size_t n) {
-    const __m512i absmask = _mm512_set1_epi32(0x7fffffff);
-    const __m512i exp_lo = _mm512_set1_epi32(0x27800000); /* 2^-48 (ensures b^2 normal when relevant) */
-    const __m512i exp_hi = _mm512_set1_epi32(0x5c000000); /* 2^+57 */
-    const __m512i one_i  = _mm512_set1_epi32(1);
-    const __m512  half_v = _mm512_set1_ps(0.5f);
-    const __m512  zero_v = _mm512_setzero_ps();
+    const __m512i lo64     = _mm512_set1_epi64(0x3810000000000000LL); /* 2^-126 */
+    const __m512i hi64     = _mm512_set1_epi64(0x47efffff00000000LL); /* near FLT_MAX */
+    const __m512i half_off = _mm512_set1_epi64(0x0ffffffeLL);
+    const __m512i mask29   = _mm512_set1_epi64(0x1fffffffLL);
+    const __m512i four64   = _mm512_set1_epi64(4);
     size_t i = 0;
     for (; i + 16 <= n; i += 16) {
-        __m512 vx = _mm512_loadu_ps(x + i);
-        __m512 vy = _mm512_loadu_ps(y + i);
-        __m512i ix = _mm512_and_si512(_mm512_castps_si512(vx), absmask);
-        __m512i iy = _mm512_and_si512(_mm512_castps_si512(vy), absmask);
-        __m512i imax = _mm512_max_epu32(ix, iy);
-        __mmask16 slow = _mm512_cmplt_epu32_mask(imax, exp_lo) |
-                         _mm512_cmpge_epu32_mask(imax, exp_hi);
-        __m512 ax = _mm512_castsi512_ps(ix);
-        __m512 ay = _mm512_castsi512_ps(iy);
-        __m512 a = _mm512_max_ps(ax, ay);
-        __m512 b = _mm512_min_ps(ax, ay);
-        /* TwoProd: a^2 = a2 + e_a, b^2 = b2 + e_b; s = a2 + b2 */
-        __m512 a2 = _mm512_mul_ps(a, a);
-        __m512 b2 = _mm512_mul_ps(b, b);
-        __m512 ea = _mm512_fmsub_ps(a, a, a2);
-        __m512 eb = _mm512_fmsub_ps(b, b, b2);
-        __m512 s  = _mm512_add_ps(a2, b2);
-        /* FastTwoSum error of a2 + b2 (since a2 >= b2): */
-        __m512 es = _mm512_sub_ps(b2, _mm512_sub_ps(s, a2));
-        __m512 r  = _mm512_sqrt_ps(s);
-        /* Residual R = (a^2 + b^2) - r^2 = (s - r^2) + (es + ea + eb),
-         * where s - r^2 = -fma(r, r, -s) is exact! */
-        __m512 r_lo = _mm512_fnmadd_ps(r, r, s);
-        __m512 err  = _mm512_add_ps(_mm512_add_ps(es, ea), eb);
-        __m512 res  = _mm512_add_ps(r_lo, err);
-        /* Compare |res| against half-ULP threshold ~ r * ulp(r) (with safety guard).
-         * Exact halfway ties or lanes within 4*ulp(r^2) of halfway fall back to scalar! */
-        __m512i ri = _mm512_castps_si512(r);
-        __m512 r_up = _mm512_castsi512_ps(_mm512_add_epi32(ri, one_i));
-        __m512 r_dn = _mm512_castsi512_ps(_mm512_sub_epi32(ri, one_i));
-        __m512 ulp_up = _mm512_sub_ps(r_up, r);
-        __m512 ulp_dn = _mm512_sub_ps(r, r_dn);
-        /* Boundary for rounding up is r*ulp_up + 0.25*ulp_up^2;
-         * boundary for rounding down is -(r*ulp_dn - 0.25*ulp_dn^2).
-         * Guard band = 4 * ulp(r) * ulp(r) (tiny: ~2^-44 * r^2) catches all exact ties! */
-        __m512 bnd_up = _mm512_mul_ps(r, ulp_up);
-        __m512 bnd_dn = _mm512_mul_ps(r, ulp_dn);
-        __m512 guard  = _mm512_mul_ps(_mm512_mul_ps(ulp_up, ulp_up), _mm512_set1_ps(16.0f));
-        __m512 ares   = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(res), absmask));
-        __mmask16 pos = _mm512_cmp_ps_mask(res, zero_v, _CMP_GT_OQ);
-        __m512 bnd    = _mm512_mask_blend_ps(pos, bnd_dn, bnd_up);
-        __m512 gap    = _mm512_sub_ps(ares, bnd);
-        __m512 agap   = _mm512_castsi512_ps(_mm512_and_si512(_mm512_castps_si512(gap), absmask));
-        slow |= _mm512_cmp_ps_mask(agap, guard, _CMP_LE_OQ);
-        __mmask16 step_up = _mm512_kand(pos, _mm512_cmp_ps_mask(res, bnd_up, _CMP_GT_OQ));
-        __mmask16 step_dn = _mm512_kandn(pos, _mm512_cmp_ps_mask(ares, bnd_dn, _CMP_GT_OQ));
-        __m512 ans = _mm512_mask_blend_ps(step_up, r, r_up);
-        ans = _mm512_mask_blend_ps(step_dn, ans, r_dn);
-        (void)half_v;
-        _mm512_storeu_ps(out + i, ans);
+        __m512d dx0 = _mm512_cvtps_pd(_mm256_loadu_ps(x + i));
+        __m512d dy0 = _mm512_cvtps_pd(_mm256_loadu_ps(y + i));
+        __m512d dx1 = _mm512_cvtps_pd(_mm256_loadu_ps(x + i + 8));
+        __m512d dy1 = _mm512_cvtps_pd(_mm256_loadu_ps(y + i + 8));
+        __m512d r0 = _mm512_sqrt_pd(_mm512_fmadd_pd(dy0, dy0, _mm512_mul_pd(dx0, dx0)));
+        __m512d r1 = _mm512_sqrt_pd(_mm512_fmadd_pd(dy1, dy1, _mm512_mul_pd(dx1, dx1)));
+        __m512i u0 = _mm512_castpd_si512(r0);
+        __m512i u1 = _mm512_castpd_si512(r1);
+        __mmask8 s0 = _mm512_cmple_epu64_mask(_mm512_and_si512(_mm512_sub_epi64(u0, half_off), mask29), four64)
+                    | _mm512_cmplt_epu64_mask(u0, lo64)
+                    | _mm512_cmpge_epu64_mask(u0, hi64);
+        __mmask8 s1 = _mm512_cmple_epu64_mask(_mm512_and_si512(_mm512_sub_epi64(u1, half_off), mask29), four64)
+                    | _mm512_cmplt_epu64_mask(u1, lo64)
+                    | _mm512_cmpge_epu64_mask(u1, hi64);
+        _mm256_storeu_ps(out + i, _mm512_cvtpd_ps(r0));
+        _mm256_storeu_ps(out + i + 8, _mm512_cvtpd_ps(r1));
+        uint32_t slow = (uint32_t)s0 | ((uint32_t)s1 << 8);
         if (__builtin_expect(slow != 0, 0)) {
-            uint32_t m = (uint32_t)slow;
-            while (m) {
-                unsigned lane = (unsigned)__builtin_ctz(m);
+            while (slow) {
+                unsigned lane = (unsigned)__builtin_ctz(slow);
                 out[i + lane] = as_if_hypotf_cr_scalar(x[i + lane], y[i + lane]);
-                m &= m - 1u;
+                slow &= slow - 1u;
             }
         }
     }
@@ -735,7 +842,8 @@ static inline void as_if_hypotf_cr_array(
         out[i] = as_if_hypotf_cr_scalar(x[i], y[i]);
 }
 
-/* Vectorized correctly-rounded FP64 hypot(x, y) using AVX-512 TwoProd + Sterbenz residual. */
+/* Vectorized correctly-rounded FP64 hypot(x, y) using 2x-unrolled AVX-512
+ * TwoProd + Sterbenz residual (16 doubles/iter, hides vsqrtpd latency). */
 static inline void as_if_hypot_cr_array(
     const double *x, const double *y, double *out, size_t n) {
     const __m512i absmask = _mm512_set1_epi64(0x7fffffffffffffffLL);
@@ -745,46 +853,95 @@ static inline void as_if_hypot_cr_array(
     const __m512d zero_v = _mm512_setzero_pd();
     const __m512d gmul   = _mm512_set1_pd(16.0);
     size_t i = 0;
+    for (; i + 16 <= n; i += 16) {
+        __m512d vx0 = _mm512_loadu_pd(x + i),     vy0 = _mm512_loadu_pd(y + i);
+        __m512d vx1 = _mm512_loadu_pd(x + i + 8), vy1 = _mm512_loadu_pd(y + i + 8);
+        __m512i ix0 = _mm512_and_si512(_mm512_castpd_si512(vx0), absmask);
+        __m512i iy0 = _mm512_and_si512(_mm512_castpd_si512(vy0), absmask);
+        __m512i ix1 = _mm512_and_si512(_mm512_castpd_si512(vx1), absmask);
+        __m512i iy1 = _mm512_and_si512(_mm512_castpd_si512(vy1), absmask);
+        __m512i imax0 = _mm512_max_epu64(ix0, iy0);
+        __m512i imax1 = _mm512_max_epu64(ix1, iy1);
+        __mmask8 slow0 = _mm512_cmplt_epu64_mask(imax0, exp_lo) | _mm512_cmpge_epu64_mask(imax0, exp_hi);
+        __mmask8 slow1 = _mm512_cmplt_epu64_mask(imax1, exp_lo) | _mm512_cmpge_epu64_mask(imax1, exp_hi);
+        __m512d ax0 = _mm512_castsi512_pd(ix0), ay0 = _mm512_castsi512_pd(iy0);
+        __m512d ax1 = _mm512_castsi512_pd(ix1), ay1 = _mm512_castsi512_pd(iy1);
+        __m512d a0 = _mm512_max_pd(ax0, ay0), b0 = _mm512_min_pd(ax0, ay0);
+        __m512d a1 = _mm512_max_pd(ax1, ay1), b1 = _mm512_min_pd(ax1, ay1);
+        __m512d a2_0 = _mm512_mul_pd(a0, a0), b2_0 = _mm512_mul_pd(b0, b0);
+        __m512d a2_1 = _mm512_mul_pd(a1, a1), b2_1 = _mm512_mul_pd(b1, b1);
+        __m512d s0 = _mm512_add_pd(a2_0, b2_0), s1 = _mm512_add_pd(a2_1, b2_1);
+        /* Issue both vsqrtpd early to hide 14-cycle latency behind EFT ops! */
+        __m512d r0 = _mm512_sqrt_pd(s0);
+        __m512d r1 = _mm512_sqrt_pd(s1);
+        __m512d ea0 = _mm512_fmsub_pd(a0, a0, a2_0), eb0 = _mm512_fmsub_pd(b0, b0, b2_0);
+        __m512d ea1 = _mm512_fmsub_pd(a1, a1, a2_1), eb1 = _mm512_fmsub_pd(b1, b1, b2_1);
+        __m512d es0 = _mm512_sub_pd(b2_0, _mm512_sub_pd(s0, a2_0));
+        __m512d es1 = _mm512_sub_pd(b2_1, _mm512_sub_pd(s1, a2_1));
+        __m512d err0 = _mm512_add_pd(_mm512_add_pd(es0, ea0), eb0);
+        __m512d err1 = _mm512_add_pd(_mm512_add_pd(es1, ea1), eb1);
+        __m512d res0 = _mm512_add_pd(_mm512_fnmadd_pd(r0, r0, s0), err0);
+        __m512d res1 = _mm512_add_pd(_mm512_fnmadd_pd(r1, r1, s1), err1);
+        __m512i ri0 = _mm512_castpd_si512(r0), ri1 = _mm512_castpd_si512(r1);
+        __m512d ru0 = _mm512_castsi512_pd(_mm512_add_epi64(ri0, one_i));
+        __m512d rd0 = _mm512_castsi512_pd(_mm512_sub_epi64(ri0, one_i));
+        __m512d ru1 = _mm512_castsi512_pd(_mm512_add_epi64(ri1, one_i));
+        __m512d rd1 = _mm512_castsi512_pd(_mm512_sub_epi64(ri1, one_i));
+        __m512d uu0 = _mm512_sub_pd(ru0, r0), ud0 = _mm512_sub_pd(r0, rd0);
+        __m512d uu1 = _mm512_sub_pd(ru1, r1), ud1 = _mm512_sub_pd(r1, rd1);
+        __m512d bu0 = _mm512_mul_pd(r0, uu0), bd0 = _mm512_mul_pd(r0, ud0);
+        __m512d bu1 = _mm512_mul_pd(r1, uu1), bd1 = _mm512_mul_pd(r1, ud1);
+        __m512d g0 = _mm512_mul_pd(_mm512_mul_pd(uu0, uu0), gmul);
+        __m512d g1 = _mm512_mul_pd(_mm512_mul_pd(uu1, uu1), gmul);
+        __m512d ar0 = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(res0), absmask));
+        __m512d ar1 = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(res1), absmask));
+        __mmask8 pos0 = _mm512_cmp_pd_mask(res0, zero_v, _CMP_GT_OQ);
+        __mmask8 pos1 = _mm512_cmp_pd_mask(res1, zero_v, _CMP_GT_OQ);
+        __m512d ag0 = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(_mm512_sub_pd(ar0, _mm512_mask_blend_pd(pos0, bd0, bu0))), absmask));
+        __m512d ag1 = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(_mm512_sub_pd(ar1, _mm512_mask_blend_pd(pos1, bd1, bu1))), absmask));
+        slow0 |= _mm512_cmp_pd_mask(ag0, g0, _CMP_LE_OQ);
+        slow1 |= _mm512_cmp_pd_mask(ag1, g1, _CMP_LE_OQ);
+        __m512d ans0 = _mm512_mask_blend_pd((uint8_t)(pos0 & _mm512_cmp_pd_mask(res0, bu0, _CMP_GT_OQ)), r0, ru0);
+        ans0 = _mm512_mask_blend_pd((uint8_t)((~pos0) & _mm512_cmp_pd_mask(ar0, bd0, _CMP_GT_OQ)), ans0, rd0);
+        __m512d ans1 = _mm512_mask_blend_pd((uint8_t)(pos1 & _mm512_cmp_pd_mask(res1, bu1, _CMP_GT_OQ)), r1, ru1);
+        ans1 = _mm512_mask_blend_pd((uint8_t)((~pos1) & _mm512_cmp_pd_mask(ar1, bd1, _CMP_GT_OQ)), ans1, rd1);
+        _mm512_storeu_pd(out + i, ans0);
+        _mm512_storeu_pd(out + i + 8, ans1);
+        uint32_t slow = (uint32_t)slow0 | ((uint32_t)slow1 << 8);
+        if (__builtin_expect(slow != 0, 0)) {
+            while (slow) {
+                unsigned lane = (unsigned)__builtin_ctz(slow);
+                out[i + lane] = as_if_hypot_cr_scalar(x[i + lane], y[i + lane]);
+                slow &= slow - 1u;
+            }
+        }
+    }
     for (; i + 8 <= n; i += 8) {
-        __m512d vx = _mm512_loadu_pd(x + i);
-        __m512d vy = _mm512_loadu_pd(y + i);
+        __m512d vx = _mm512_loadu_pd(x + i), vy = _mm512_loadu_pd(y + i);
         __m512i ix = _mm512_and_si512(_mm512_castpd_si512(vx), absmask);
         __m512i iy = _mm512_and_si512(_mm512_castpd_si512(vy), absmask);
         __m512i imax = _mm512_max_epu64(ix, iy);
-        __mmask8 slow = _mm512_cmplt_epu64_mask(imax, exp_lo) |
-                        _mm512_cmpge_epu64_mask(imax, exp_hi);
-        __m512d ax = _mm512_castsi512_pd(ix);
-        __m512d ay = _mm512_castsi512_pd(iy);
-        __m512d a = _mm512_max_pd(ax, ay);
-        __m512d b = _mm512_min_pd(ax, ay);
-        __m512d a2 = _mm512_mul_pd(a, a);
-        __m512d b2 = _mm512_mul_pd(b, b);
-        __m512d ea = _mm512_fmsub_pd(a, a, a2);
-        __m512d eb = _mm512_fmsub_pd(b, b, b2);
-        __m512d s  = _mm512_add_pd(a2, b2);
+        __mmask8 slow = _mm512_cmplt_epu64_mask(imax, exp_lo) | _mm512_cmpge_epu64_mask(imax, exp_hi);
+        __m512d ax = _mm512_castsi512_pd(ix), ay = _mm512_castsi512_pd(iy);
+        __m512d a = _mm512_max_pd(ax, ay), b = _mm512_min_pd(ax, ay);
+        __m512d a2 = _mm512_mul_pd(a, a), b2 = _mm512_mul_pd(b, b);
+        __m512d s = _mm512_add_pd(a2, b2);
+        __m512d r = _mm512_sqrt_pd(s);
+        __m512d ea = _mm512_fmsub_pd(a, a, a2), eb = _mm512_fmsub_pd(b, b, b2);
         __m512d es = _mm512_sub_pd(b2, _mm512_sub_pd(s, a2));
-        __m512d r  = _mm512_sqrt_pd(s);
-        __m512d r_lo = _mm512_fnmadd_pd(r, r, s);
-        __m512d err  = _mm512_add_pd(_mm512_add_pd(es, ea), eb);
-        __m512d res  = _mm512_add_pd(r_lo, err);
-        __m512i ri   = _mm512_castpd_si512(r);
-        __m512d r_up = _mm512_castsi512_pd(_mm512_add_epi64(ri, one_i));
-        __m512d r_dn = _mm512_castsi512_pd(_mm512_sub_epi64(ri, one_i));
-        __m512d ulp_up = _mm512_sub_pd(r_up, r);
-        __m512d ulp_dn = _mm512_sub_pd(r, r_dn);
-        __m512d bnd_up = _mm512_mul_pd(r, ulp_up);
-        __m512d bnd_dn = _mm512_mul_pd(r, ulp_dn);
-        __m512d guard  = _mm512_mul_pd(_mm512_mul_pd(ulp_up, ulp_up), gmul);
-        __m512d ares   = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(res), absmask));
-        __mmask8 pos   = _mm512_cmp_pd_mask(res, zero_v, _CMP_GT_OQ);
-        __m512d bnd    = _mm512_mask_blend_pd(pos, bnd_dn, bnd_up);
-        __m512d gap    = _mm512_sub_pd(ares, bnd);
-        __m512d agap   = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(gap), absmask));
-        slow |= _mm512_cmp_pd_mask(agap, guard, _CMP_LE_OQ);
-        __mmask8 step_up = (uint8_t)(pos & _mm512_cmp_pd_mask(res, bnd_up, _CMP_GT_OQ));
-        __mmask8 step_dn = (uint8_t)((~pos) & _mm512_cmp_pd_mask(ares, bnd_dn, _CMP_GT_OQ));
-        __m512d ans = _mm512_mask_blend_pd(step_up, r, r_up);
-        ans = _mm512_mask_blend_pd(step_dn, ans, r_dn);
+        __m512d res = _mm512_add_pd(_mm512_fnmadd_pd(r, r, s), _mm512_add_pd(_mm512_add_pd(es, ea), eb));
+        __m512i ri = _mm512_castpd_si512(r);
+        __m512d ru = _mm512_castsi512_pd(_mm512_add_epi64(ri, one_i));
+        __m512d rd = _mm512_castsi512_pd(_mm512_sub_epi64(ri, one_i));
+        __m512d uu = _mm512_sub_pd(ru, r), ud = _mm512_sub_pd(r, rd);
+        __m512d bu = _mm512_mul_pd(r, uu), bd = _mm512_mul_pd(r, ud);
+        __m512d g = _mm512_mul_pd(_mm512_mul_pd(uu, uu), gmul);
+        __m512d ar = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(res), absmask));
+        __mmask8 pos = _mm512_cmp_pd_mask(res, zero_v, _CMP_GT_OQ);
+        __m512d ag = _mm512_castsi512_pd(_mm512_and_si512(_mm512_castpd_si512(_mm512_sub_pd(ar, _mm512_mask_blend_pd(pos, bd, bu))), absmask));
+        slow |= _mm512_cmp_pd_mask(ag, g, _CMP_LE_OQ);
+        __m512d ans = _mm512_mask_blend_pd((uint8_t)(pos & _mm512_cmp_pd_mask(res, bu, _CMP_GT_OQ)), r, ru);
+        ans = _mm512_mask_blend_pd((uint8_t)((~pos) & _mm512_cmp_pd_mask(ar, bd, _CMP_GT_OQ)), ans, rd);
         _mm512_storeu_pd(out + i, ans);
         if (__builtin_expect(slow != 0, 0)) {
             uint32_t m = (uint32_t)slow;

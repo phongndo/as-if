@@ -167,10 +167,11 @@ def f32ToF64Nat (a : Nat) : Nat :=
   else if m = 0 then
     Format.binary64.pack s 0
   else
-    Format.binary64.pack s (Grid.round .binary64 1 (Grid.value Format.binary32.n m * 2 ^ 925))
+    Format.binary64.pack s (Grid.round .binary64 1
+      (Grid.value Format.binary32.n m * 2 ^ (Format.binary64.q - Format.binary32.q)))
 
 /-- Exact binary64 → binary32 nearest-even conversion (`VCVTPD2PS`, Intel SDM Vol. 2C).
-Rounds finite magnitudes via `Grid.round .binary32 (2^925)` and quiets NaN payloads
+Rounds finite magnitudes via `Grid.round .binary32 (2^(q64 - q32))` and quiets NaN payloads
 shifted right by 29 bits while preserving the sign bit. -/
 def f64ToF32Nat (a : Nat) : Nat :=
   let s := decide (Format.binary64.sign ≤ a)
@@ -183,7 +184,8 @@ def f64ToF32Nat (a : Nat) : Nat :=
   else if m = 0 then
     Format.binary32.pack s 0
   else
-    Format.binary32.pack s (Grid.round .binary32 (2 ^ 925) (Grid.value Format.binary64.n m))
+    Format.binary32.pack s (Grid.round .binary32
+      (2 ^ (Format.binary64.q - Format.binary32.q)) (Grid.value Format.binary64.n m))
 
 def f32ToF64 (a : DWord) : QWord := BitVec.ofNat 64 (f32ToF64Nat a.toNat)
 def f64ToF32 (a : QWord) : DWord := BitVec.ofNat 32 (f64ToF32Nat a.toNat)

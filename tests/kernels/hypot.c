@@ -169,6 +169,15 @@ static void test_pythagorean_ties(void) {
                 assert(got == as_if_hypotf_lt_exact(vx[i], vy[i], r_up));
             }
         }
+        /* Check formally verified ELF block as_if_hypotf_cr_block8 on exact ties! */
+        float cr_out[8] = {0};
+        uint32_t cr_slow = as_if_hypotf_cr_block8(vx + 4, vy + 4, cr_out);
+        assert(cr_slow < 256u);
+        assert((cr_slow & (1u << 4)) != 0); /* lane 4 (vx[8]) is exact tie -> MUST be flagged slow! */
+        for (int i = 0; i < 8; i++) {
+            if (((cr_slow >> i) & 1u) == 0)
+                check_f32_cr(vx[4 + i], vy[4 + i], cr_out[i], "cr_block8_tie");
+        }
     }
 
     /* Binary64 even & odd ties (matching AsIf/Float/Hypot.lean!):
@@ -280,6 +289,21 @@ static void test_guard_pages(void) {
             assert((((*out_res8 >> i) & 1u) != 0) == as_if_hypot_lt_exact(dx[i], dy[i], 1.0));
     }
 
+    /* Guard-page test for 32-byte reads/write of as_if_hypotf_cr_block8! */
+    float *cr_x = (float *)(buf + pg - 32);
+    float *cr_y = (float *)(buf2 + pg - 32);
+    float *cr_o = (float *)(buf3 + pg - 32);
+    for (int i = 0; i < 8; i++) {
+        cr_x[i] = 0.3f * (float)(i + 1);
+        cr_y[i] = 0.4f * (float)(8 - i);
+    }
+    uint32_t cr_ret = as_if_hypotf_cr_block8(cr_x, cr_y, cr_o);
+    assert(cr_ret < 256u);
+    for (int i = 0; i < 8; i++) {
+        if (((cr_ret >> i) & 1u) == 0)
+            check_f32_cr(cr_x[i], cr_y[i], cr_o[i], "cr_block8_guard");
+    }
+
     munmap(buf, (size_t)(2 * pg));
     munmap(buf2, (size_t)(2 * pg));
     munmap(buf3, (size_t)(2 * pg));
@@ -327,6 +351,16 @@ static void test_special_values(void) {
     as_if_hypotf_cr_array(xs32, ys32, hs32, n_pairs32);
     for (size_t i = 0; i < n_pairs32; i++)
         check_f32_cr(xs32[i], ys32[i], hs32[i], "special32");
+    /* Also test ELF as_if_hypotf_cr_block8 directly on all special pairs! */
+    for (size_t i = 0; i + 8 <= n_pairs32; i += 8) {
+        float bo[8];
+        uint32_t sm = as_if_hypotf_cr_block8(xs32 + i, ys32 + i, bo);
+        assert(sm < 256u);
+        for (size_t lane = 0; lane < 8; lane++) {
+            if (((sm >> lane) & 1u) == 0)
+                check_f32_cr(xs32[i + lane], ys32[i + lane], bo[lane], "cr_block8_special");
+        }
+    }
 
     /* Test hypotf < r across all radii & array lengths! */
     for (size_t ir = 0; ir < nr32; ir++) {
@@ -548,6 +582,9 @@ int main(int argc, char **argv) {
         if (strcmp(argv[2], "as_if_hypot_lt_block8") == 0)
             return dump_live_text((uintptr_t)&as_if_hypot_lt_block8,
                                   (uintptr_t)as_if_hypot_lt_block8_end);
+        if (strcmp(argv[2], "as_if_hypotf_cr_block8") == 0)
+            return dump_live_text((uintptr_t)&as_if_hypotf_cr_block8,
+                                  (uintptr_t)as_if_hypotf_cr_block8_end);
         return 2;
     }
     test_pythagorean_ties();
