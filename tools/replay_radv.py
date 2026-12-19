@@ -6,6 +6,7 @@ and data streams independently. Compare to the recorded SHA-256s.
 """
 
 import argparse
+from copy import deepcopy
 import json
 from pathlib import Path
 import re
@@ -13,10 +14,14 @@ import struct
 import tempfile
 
 from check_radv import (BUILD, COUNT, GROUPS, HEADER, ISA, MASK, RECORD, SHADER, SPV,
-                        check_active, launches, llvm, normalized, output, proof,
-                        properties, require, sha, trace)
+                        check_active, flip, launches, llvm, normalized, output, proof,
+                        properties, reject, require, sha, trace)
 
 ARCHIVE = Path("benchmarks/evidence/radv.json")
+PIN = "99cccbb4c42b0335d788cdb34ea6d6e60c134e0d3dff233b8f07b0ce37ecab62"
+PREFIX = "438c4caa9f035a26b450fc24bfbe56879b447c3de360ec7602c97f133f56e103"
+STREAMS = ("ada46352b257d7efe29181a796ad229502b8dd96d2f03df37759a7b492f829b4",
+           "e1068c41e1ff3e3eac98ce2d9b01bb7acde96ac1006012600663e9c257d73a31")
 
 
 def submission(props):
@@ -49,7 +54,7 @@ def boundary():
 
 def record(data):
     raw = struct.pack("<204I", *data["words"])
-    require(raw == normalized(raw) and sha(raw) == data["prefix"], "header or padding")
+    require(raw == normalized(raw) and sha(raw) == data["prefix"] == PREFIX, "header or padding")
     layout = data["legacy"]
     code = raw[HEADER:HEADER+132]
     require(sha(code) == data["executable"] == ISA, "ISA pin")
@@ -67,12 +72,32 @@ def record(data):
     return raw, code
 
 
-def replay(data, xml=None):
+def corruptions(data, raw, log, props):
+    # Exercise the parser below the archive digest. Updating the recorded
+    # prefix hash too must not permit changes to unobserved header fields.
+    offsets = (0, 60, 112, 325, 327, 484, 632, 636, 640, 664, 795, 796, 815)
+    for i in offsets:
+        bad = deepcopy(data)
+        bad["words"][i//4] ^= 1 << (8*(i % 4))
+        reject(record, bad)
+        bad["prefix"] = sha(flip(raw, i))
+        reject(record, bad)
+    # Change every field of the first dispatch, the transition to the
+    # exhaustive sweep, and the very last descriptor.
+    for i in [*range(0, 56, 4), 56*129+8, 56*130+8, len(log)-1]:
+        reject(trace, flip(log, i), props, True)
+    reject(trace, log[:-1], props, True)
+    reject(trace, log + log[-56:], props, True)
+
+
+def replay(data, xml=None, record_only=False):
     raw, code = record(data)
     props = properties("\n".join(f"{k}={v}" for k, v in data["properties"].items()), True)
     f = data["files"]
     require(all(re.fullmatch(r"[0-9a-f]{64}", d) for d in [*f.values(), data["runner"]]), "digests")
-    require(sha(SPV.read_bytes()) == f["argument.spv"] == SHADER, "shader input")
+    require(f["argument.spv"] == SHADER, "shader input")
+    for name in ("first", "replay"):
+        require((props[name+"_input"], props[name+"_output"]) == STREAMS, "active stream hashes")
     for kind in ("dis", "aco", "nir"):
         require(f["first."+kind] == f["replay."+kind], "representation")
     require(f["first.dis"] == "04822a9347a4ccd26907898daef0d7dd9bfab38d0e7bfdb731407cc64eb2ee61",
@@ -84,15 +109,21 @@ def replay(data, xml=None):
             len(tables) == data["tables"] == 130, "dispatch counts")
     require(sha(tables[COUNT]) == f["table.bin"] and
             int(props["table_va"]) & MASK == 0x800000800200, "table")
+    corruptions(data, raw, log, props)
     src, dst = boundary()
     output(src, dst, dst)
     require(sha(src) == f["input.bin"] and sha(dst) == f["output.bin"] == f["replay.bin"],
             "test vector hashes")
-    with tempfile.TemporaryDirectory(dir=BUILD) as path:
-        llvm(code, Path(path))
     if xml:
         from check_rdna import check
         check(xml.read_bytes(), code)
+    if record_only:
+        print("RADV record: header, executable, 4,225 launches, 130 tables, boundary words "
+              "and recorded stream hashes checked")
+        return
+    require(sha(SPV.read_bytes()) == SHADER, "rebuilt SPIR-V")
+    with tempfile.TemporaryDirectory(dir=BUILD) as path:
+        llvm(code, Path(path))
     proof(SPV.read_bytes(), code, tables[COUNT], props, raw, tables, "CheckArchive")
     check_active(props, src, dst, True)
     print("RADV archive: cleared header, ISA, 4,225 launches, 130 tables and both streams checked")
@@ -102,5 +133,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=ARCHIVE)
     parser.add_argument("--xml", type=Path)
+    parser.add_argument("--record-only", action="store_true",
+                        help="skip rebuilding the shader, LLVM, Lean and the two exhaustive streams")
     args = parser.parse_args()
-    replay(json.loads(args.archive.read_text()), args.xml)
+    raw = args.archive.read_bytes()
+    if args.archive.resolve() == ARCHIVE.resolve():
+        require(sha(raw) == PIN, "changed retained capture")
+    replay(json.loads(raw), args.xml, args.record_only)

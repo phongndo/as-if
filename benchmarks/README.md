@@ -22,6 +22,10 @@ Record device, driver, dispatch dimensions, queue, buffer residency and
 workgroup size. Match formats and transfer sizes. The current Vulkan
 smoke test expands outputs to 32 bits and uses host-coherent buffers;
 it is unsuitable for throughput comparisons with packed device kernels.
+The [RADV correctness study](../docs/gpu.md#exhaustive-hardware-result)
+retains a compact export projection and hashes for both exhaustive runs.
+`make evidence` checks the record without a driver. `make gpu-evidence`
+also regenerates the exhaustive streams and compiled proof.
 
 **Image workload.** Use the pinned ImageMagick revision in
 [the evidence guide](../docs/evidence.md), Q16 HDRI, single-threaded. Start

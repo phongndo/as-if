@@ -34,7 +34,8 @@ programs: the submitted SPIR-V and 132 bytes of RDNA 2 instructions
 from a RADV pipeline export. Both write one **32-bit** word per result.
 It covers partial and inactive waves, arbitrary data interleavings,
 descriptor stability and every output byte. The GPU's live instruction
-memory remains unobserved.
+memory remains unobserved. On the 9950X integrated GPU the original
+and re-imported pipelines each [matched every binary32 encoding](docs/gpu.md#exhaustive-hardware-result).
 
 ## Reproducible batched inference
 
@@ -210,6 +211,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make gpu-amd` / `make gpu-isa` | Pinned RADV hardware test / native instruction dump in `build/bf16-amd.dis` |
 | `make shader-check` | [SPIR-V interpreter](docs/gpu.md), generated proof, mutation controls and independent kernel replay |
 | `make gpu-capture` / `make gpu-all` | [RADV export and same-process re-import](docs/gpu.md#what-runs), descriptor checks, both programs and optional exhaustive hardware sweep |
+| `make gpu-evidence` | [Offline replay](docs/gpu.md#exhaustive-hardware-result) of both 16 GiB streams, the dispatch records and the retained RADV certificate |
 | `make exhaustive` | Earlier ImageMagick divisor-257 C experiment, a separate workload |
 
 The reference host is x86-64 Linux. ARM64 can also run `make cpu cpu-all`

@@ -178,6 +178,58 @@ dwords at 60 and 636. All live certificates use the original prefix.
 | Code including its five padding dwords | `211ff1a4070d902fef5a9c1b2ee998aea823c8b65334552ac27b7081ba1a1261` |
 | Queried assembly including final NUL | `04822a9347a4ccd26907898daef0d7dd9bfab38d0e7bfdb731407cc64eb2ee61` |
 
+## Exhaustive hardware result
+
+At `713c9f95e6ef0291a170087b47fe51ee5a2ae28d` on z (Linux 6.18.67,
+Vulkan loader and device API 1.4.363), **both pipelines matched all
+4,294,967,296 inputs**. This includes all NaNs, signed zeros, gradual
+underflow and overflow. Each pipeline also matched on 401,473 diagnostic
+words. The runner checked the full dword, its unchanged source, the
+unchanged descriptor bytes, and 274,495 inactive lanes per pipeline
+with distinct source and destination canaries. Each comparison ran
+after a compute-to-host dependency and a queue wait. The ordinary
+descriptor-set control covered 393,217 words with 63 inactive lanes.
+
+Each pipeline used 4,225 dispatches. First test lengths 1 through 128,
+then 393,217 boundary words (every retained half with low halves 0, 1,
+32767, 32768, 32769 and 65535, then `0x00010000`). Then 4,096 chunks
+of 1,048,576 consecutive inputs, unsigned and ascending. Every dispatch
+adds one inactive group, so there are 16,385 groups per full chunk.
+The stride was 1,048,640 dwords, memory type 6 (flags `0x0e`, heap 0).
+The buffer address was `0xffff800000000000`; output and descriptor table
+started at byte offsets `0x400100` and `0x800200`.
+
+The [retained capture](../benchmarks/evidence/radv.json) contains the
+cleared header and code, device properties, sizes, counts and hashes.
+For each pipeline the host saved one 56-byte record per dispatch:
+four little-endian dwords for count, group count, chunk base and sweep
+flag, a 64-bit table address and both 16-byte descriptors. The two
+236,600-byte traces were identical. SHA-256 covers active words in
+dispatch order, including the diagnostic prefix and excluding padding.
+
+| Data | SHA-256 |
+| --- | --- |
+| Runner | `192d868b4a092f5bb2f9ee4fbd9d9c6975e5301720b902368f39c378c5989cb0` |
+| Retained JSON | `99cccbb4c42b0335d788cdb34ea6d6e60c134e0d3dff233b8f07b0ce37ecab62` |
+| Dispatch trace | `67b5fdb27a05e9526ab4b4d14ae100478e8966eeb963602be2995c4f21ff6dd3` |
+| 4,295,368,769 input words | `ada46352b257d7efe29181a796ad229502b8dd96d2f03df37759a7b492f829b4` |
+| 4,295,368,769 output words | `e1068c41e1ff3e3eac98ce2d9b01bb7acde96ac1006012600663e9c257d73a31` |
+
+[`replay_radv.py`](../tools/replay_radv.py) regenerates the records,
+the 130 distinct tables and the boundary vectors. `make evidence` runs
+these checks and checks the recorded stream hashes against the pins.
+`make gpu-evidence` additionally rebuilds the two streams, reassembles
+the executable and checks the generated Lean module in a fresh kernel.
+Both targets reject 26 changes to the retained prefix (half with an
+updated prefix hash) and 19 changes to the reconstructed dispatch trace.
+The offline `CheckArchive.lean` using the cleared prefix had SHA-256
+`8e77247862786f67de12f535e8d324918e5e101fe7cf617777455a236db8e2c5`.
+The output generator emits runs of repeated words for each upper half,
+using its parity and the infinity/NaN boundary to split the runs. The
+live host instead compares each word individually. The archive contains
+no opaque export or debug strings; their hashes describe the original
+observations. A replay cannot authenticate a hardware run.
+
 ## Reproduction
 
 Run inside the pinned development shell:
@@ -186,13 +238,24 @@ Run inside the pinned development shell:
 make check replay shader-check
 make gpu-soft                     # software Vulkan control
 make gpu-isa gpu-capture          # on the pinned AMD hardware
-make gpu-all                      # includes every binary32 encoding twice
+VK_LAYER_PATH="$AS_IF_LAYER_DIR" VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation \
+  make gpu-all                    # includes every binary32 encoding twice
 make gpu-evidence                 # offline, including both 16 GiB streams
 make rdna-fetch                   # optional pinned AMD XML download
 make gpu-evidence RDNA_XML=.local/refs/rdna2.xml
 ```
 
 `gpu-capture` and `gpu-all` print a fresh directory under `build/`.
+The recorded run used `LEAN_NUM_THREADS=2` and the explicit Khronos
+validation layer 1.4.363.0. Neither diagnostic pipeline reported a
+validation error or warning. The live `CheckSuppliedShader` and
+`CheckExport` certificates replayed with SHA-256
+`57e17d6954a91ae7f54fa2557232bee3b0ab6c448139584a0d9bec849009144e`
+and `28270d89af8ff3012a89d4719bc07c3a3e88da6055235d862a113c97f1674bd6`.
+Negative controls changed 24 SPIR-V and 33 native dwords, eight
+descriptor fields, ten record bytes, nine command traces and 52
+offline capture inputs. Additional semantic probes tested a one-unit
+bias error, missing waits and a misaddressed scalar descriptor load.
 The diagnostic uses `clang -std=c11 -Wall -Wextra -Werror -O3
 -fno-fast-math -ffp-contract=off -fno-lto -DAS_IF_CAPTURE`, the Vulkan
 loader and libcrypto for streaming SHA-256. These are correctness runs

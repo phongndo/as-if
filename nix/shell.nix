@@ -16,6 +16,7 @@
   patch,
   unzip,
   zlib,
+  openssl,
   libpng,
   lib,
   stdenv,
@@ -24,6 +25,7 @@
   vulkan-loader,
   vulkan-headers,
   vulkan-tools,
+  vulkan-validation-layers,
   mesa,
 }:
 
@@ -58,11 +60,13 @@ mkShell {
     vulkan-loader
     vulkan-headers
     vulkan-tools
+    openssl
   ]
   ++ lib.optional stdenv.hostPlatform.isx86_64 nasm;
 
   # Set VK_DRIVER_FILES only for explicitly targeted tests, never globally.
   AS_IF_ICD_DIR = lib.optionalString stdenv.hostPlatform.isLinux "${mesa}/share/vulkan/icd.d";
+  AS_IF_LAYER_DIR = lib.optionalString stdenv.hostPlatform.isLinux "${vulkan-validation-layers}/share/vulkan/explicit_layer.d";
   LLVM_DIR = "${llvm.llvm.dev}/lib/cmake/llvm";
   shellHook = ''
     export CC=clang CXX=clang++
