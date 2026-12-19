@@ -69,7 +69,6 @@
        %work = OpLabel
          %pr = OpAccessChain %f32p %prm %u0
           %r = OpLoad %f32 %pr
-         %dr = OpFConvert %f64 %r
          %px = OpAccessChain %f32p %srcX %u0 %i
          %py = OpAccessChain %f32p %srcY %u0 %i
          %qx = OpLoad %f32 %px
@@ -93,7 +92,8 @@
          %x2 = OpFMul %f64 %dx %dx
         %sum = OpExtInst %f64 %ext Fma %dy %dy %x2
           %h = OpExtInst %f64 %ext Sqrt %sum
-         %lt = OpFOrdLessThan %bool %h %dr
+         %hf = OpFConvert %f32 %h
+         %lt = OpFOrdLessThan %bool %hf %r
         %inc = OpSelect %u32 %lt %u1 %u0
     %accnext = OpIAdd %u32 %acc %inc
                OpBranch %cont

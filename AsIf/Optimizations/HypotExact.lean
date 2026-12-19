@@ -750,4 +750,343 @@ theorem widen_cr_f32_core {S32 s r : Nat}
   exact (mag_eq_of_strict_bracket .binary32 (Nat.lt_of_lt_of_le (by decide) hh_lo)
     (Nat.lt_trans hh_hi (by decide)) hlo32 hhi32).symm
 
+/-! ### Exact Widened Binary64 Sterbenz Midpoint Comparison (`hypotf(x, y) < r`) -/
+
+/-- For any finite positive binary32 threshold `r` (`0 < r < Format.binary32.inf`),
+the squared rounding midpoint `((value32(r - 1) + value32(r)) / 2)^2` is an EXACT
+finite binary64 grid value (`m2 < Format.binary64.inf`, 50 mantissa bits ≤ 53). -/
+theorem widen_f32_midpoint_sq_exact {r : Nat} (hr0 : 0 < r) (hr : r < Format.binary32.inf) :
+    ∃ m2 < Format.binary64.inf,
+      4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
+        midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2 := by
+  have hr1 : r - 1 < Format.binary32.inf := Nat.lt_of_le_of_lt (Nat.sub_le r 1) hr
+  let M := (if (r - 1) / 2 ^ 23 = 0 then 0 else 2 ^ 23) + (r - 1) % 2 ^ 23
+  let E := (r - 1) / 2 ^ 23 - 1
+  have hdiv : (r - 1) / 2 ^ 23 < 255 := by
+    change r - 1 < 255 * 2 ^ 23 at hr1
+    exact (Nat.div_lt_iff_lt_mul (by decide)).mpr hr1
+  have hmod : (r - 1) % 2 ^ 23 < 2 ^ 23 := Nat.mod_lt (r - 1) (by decide)
+  have hM : M < 2 ^ 24 := by dsimp only [M]; split <;> omega
+  have hM2 : (2 * M + 1) ^ 2 < 2 ^ 53 := by
+    have h1 : 2 * M + 1 < 2 ^ 25 := by omega
+    have h2 : (2 * M + 1) ^ 2 < (2 ^ 25) ^ 2 := by
+      simpa [Nat.pow_two] using Nat.mul_lt_mul_of_lt_of_lt h1 h1
+    exact Nat.lt_trans h2 (by decide)
+  have hE : 2 * E + 774 ≤ 2045 := by dsimp only [E]; omega
+  obtain ⟨m2, hm2, hvm2⟩ := exact_binary64 hM2 hE
+  refine ⟨m2, hm2, ?_⟩
+  have hsum : value Format.binary32.n (r - 1) + value Format.binary32.n r = (2 * M + 1) * 2 ^ E := by
+    have hst : value Format.binary32.n r =
+        value Format.binary32.n (r - 1) + spacing Format.binary32.n (r - 1) := by
+      simpa [Nat.sub_add_cancel hr0] using step Format.binary32.nt (r - 1)
+    have hv1 : value Format.binary32.n (r - 1) = M * 2 ^ E := rfl
+    have hsp1 : spacing Format.binary32.n (r - 1) = 2 ^ E := rfl
+    rw [hst, hv1, hsp1]
+    rw [← Nat.add_assoc, ← Nat.add_mul, ← Nat.two_mul, ← Nat.succ_mul]
+  have hmid : midpoint4 Format.binary32.n (r - 1) = (2 * M + 1) ^ 2 * 2 ^ (2 * E) := by
+    unfold midpoint4
+    rw [Nat.sub_add_cancel hr0, hsum, Nat.mul_pow, ← Nat.pow_mul, Nat.mul_comm E 2]
+  have hexp : 2 + (2 * E + 774) + Format.binary64.q = 2 * E + f32ToF64Shift * 2 := by
+    have h1 : f32ToF64Shift = 925 := rfl
+    have h2 : Format.binary64.q = 1074 := rfl
+    omega
+  rw [hvm2, hmid, ← Nat.pow_mul]
+  have h4 : (4 : Nat) = 2 ^ 2 := rfl
+  rw [h4, Nat.mul_assoc ((2 * M + 1) ^ 2), Nat.mul_left_comm (2 ^ 2) ((2 * M + 1) ^ 2),
+    Nat.mul_assoc ((2 * M + 1) ^ 2), ← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add,
+    ← Nat.add_assoc, hexp]
+
+/-- Whenever `a < r`, the widened binary64 square `pa` is strictly below the squared midpoint `m2`. -/
+theorem f32_widen_pa_lt_m2 {a r pa m2 : Nat}
+    (hr0 : 0 < r) (har : a < r)
+    (hpa : value Format.binary64.n pa * 2 ^ Format.binary64.q = (value Format.binary32.n a * 2 ^ f32ToF64Shift) ^ 2)
+    (hm2 : 4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
+      midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2) :
+    value Format.binary64.n pa < value Format.binary64.n m2 := by
+  have ha_le : value Format.binary32.n a ≤ value Format.binary32.n (r - 1) := by
+    rcases Nat.eq_or_lt_of_le (Nat.le_sub_one_of_lt har) with heq | hlt
+    · exact Nat.le_of_eq (congrArg _ heq)
+    · exact Nat.le_of_lt (increasing Format.binary32.nt hlt)
+  have hstep : value Format.binary32.n (r - 1) < value Format.binary32.n r :=
+    increasing Format.binary32.nt (Nat.sub_lt hr0 (by decide))
+  have h2a : 2 * value Format.binary32.n a < value Format.binary32.n (r - 1) + value Format.binary32.n r := by
+    omega
+  have hsq : 4 * value Format.binary32.n a ^ 2 < midpoint4 Format.binary32.n (r - 1) := by
+    unfold midpoint4
+    rw [Nat.sub_add_cancel hr0]
+    have := Nat.mul_lt_mul_of_lt_of_lt h2a h2a
+    rw [← Nat.pow_two, ← Nat.pow_two, two_mul_sq] at this
+    exact this
+  have hmul : 4 * (value Format.binary64.n pa * 2 ^ Format.binary64.q) <
+      4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) := by
+    rw [hpa, hm2, Nat.mul_pow, ← Nat.mul_assoc]
+    exact Nat.mul_lt_mul_of_pos_right hsq (Nat.pow_pos (Nat.pow_pos (by decide)))
+  exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_mul_lt_mul_left hmul)
+
+/-- **Exact Widened Binary64 Sterbenz Comparison Theorem (ISA-Independent)**:
+For EVERY finite binary32 `(a, b, r)` with `0 < r < Format.binary32.inf` and
+`b ≤ a < r`, let `pa, pb` be the exact binary64 squares of `a, b` (`vmulpd`),
+`m2` be the exact binary64 squared midpoint `((r-1 + r)/2)^2`, and
+`diff = round .binary64 1 (value64 m2 - value64 pa)` (`vsubpd` / `vfmsub231pd`).
+Then:
+- When `r` has even bits (`(r - 1) % 2 = 1`): `mag .binary32 (a² + b²) < r ↔ pb < diff`
+- When `r` has odd bits (`(r - 1) % 2 = 0`): `mag .binary32 (a² + b²) < r ↔ pb ≤ diff`
+Zero `sqrt`, zero division, zero rounding error across ALL `2^96` binary32 triples! -/
+theorem f32_widen_sterbenz_lt_exact {a b r pa pb m2 : Nat}
+    (hr0 : 0 < r) (hr : r < Format.binary32.inf)
+    (hba : b ≤ a) (har : a < r)
+    (hpa_fin : pa < Format.binary64.inf)
+    (hm2_fin : m2 < Format.binary64.inf)
+    (hpa : value Format.binary64.n pa * 2 ^ Format.binary64.q = (value Format.binary32.n a * 2 ^ f32ToF64Shift) ^ 2)
+    (hpb : value Format.binary64.n pb * 2 ^ Format.binary64.q = (value Format.binary32.n b * 2 ^ f32ToF64Shift) ^ 2)
+    (hm2 : 4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
+      midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2) :
+    let diff := round .binary64 1 (value Format.binary64.n m2 - value Format.binary64.n pa)
+    let S32 := value Format.binary32.n a ^ 2 + value Format.binary32.n b ^ 2
+    ((r - 1) % 2 = 1 → (mag .binary32 S32 < r ↔ pb < diff)) ∧
+    ((r - 1) % 2 = 0 → (mag .binary32 S32 < r ↔ pb ≤ diff)) := by
+  dsimp only
+  let diff := round .binary64 1 (value Format.binary64.n m2 - value Format.binary64.n pa)
+  let S32 := value Format.binary32.n a ^ 2 + value Format.binary32.n b ^ 2
+  have hpa_lt_m2 : value Format.binary64.n pa < value Format.binary64.n m2 :=
+    f32_widen_pa_lt_m2 hr0 har hpa hm2
+  have hsum_scale : 4 * ((value Format.binary64.n pa + value Format.binary64.n pb) * 2 ^ Format.binary64.q) =
+      (4 * S32) * (2 ^ f32ToF64Shift) ^ 2 := by
+    rw [Nat.add_mul, hpa, hpb, Nat.mul_pow, Nat.mul_pow, ← Nat.add_mul, ← Nat.mul_assoc]
+  have hP_pos : 0 < (2 ^ f32ToF64Shift) ^ 2 := Nat.pow_pos (Nat.pow_pos (by decide))
+  have hQ_pos : 0 < 2 ^ Format.binary64.q := Nat.pow_pos (by decide)
+  have hlt_iff : 4 * S32 < midpoint4 Format.binary32.n (r - 1) ↔
+      value Format.binary64.n pa + value Format.binary64.n pb < value Format.binary64.n m2 := by
+    constructor
+    · intro h
+      have h1 := Nat.mul_lt_mul_of_pos_right h hP_pos
+      rw [← hsum_scale, ← hm2] at h1
+      exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_mul_lt_mul_left h1)
+    · intro h
+      have h1 : 4 * ((value Format.binary64.n pa + value Format.binary64.n pb) * 2 ^ Format.binary64.q) <
+          4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) :=
+        Nat.mul_lt_mul_of_pos_left (Nat.mul_lt_mul_of_pos_right h hQ_pos) (by decide)
+      rw [hsum_scale, hm2] at h1
+      exact Nat.lt_of_mul_lt_mul_right h1
+  have hle_iff : 4 * S32 ≤ midpoint4 Format.binary32.n (r - 1) ↔
+      value Format.binary64.n pa + value Format.binary64.n pb ≤ value Format.binary64.n m2 := by
+    constructor
+    · intro h
+      have h1 := Nat.mul_le_mul_right ((2 ^ f32ToF64Shift) ^ 2) h
+      rw [← hsum_scale, ← hm2] at h1
+      exact Nat.le_of_mul_le_mul_right (Nat.le_of_mul_le_mul_left h1 (by decide)) hQ_pos
+    · intro h
+      have h1 : 4 * ((value Format.binary64.n pa + value Format.binary64.n pb) * 2 ^ Format.binary64.q) ≤
+          4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) :=
+        Nat.mul_le_mul_left 4 (Nat.mul_le_mul_right (2 ^ Format.binary64.q) h)
+      rw [hsum_scale, hm2] at h1
+      exact Nat.le_of_mul_le_mul_right h1 hP_pos
+  have hmag_iff : mag .binary32 S32 < r ↔ ¬ AboveSq Format.binary32.n S32 (r - 1) := by
+    have ⟨_, hck⟩ := mag_correct .binary32 S32
+    have hr1_lt : r - 1 < Format.binary32.inf := Nat.lt_of_le_of_lt (Nat.sub_le r 1) hr
+    have h1 := hck (r - 1) hr1_lt
+    exact ⟨fun hlt hab => by have := h1.mpr hab; omega,
+           fun hnab => by
+             by_cases hgt : r - 1 < mag .binary32 S32
+             · exact absurd (h1.mp hgt) hnab
+             · omega⟩
+  have hpb_le_pa : pb ≤ pa := by
+    have hvb : value Format.binary32.n b ≤ value Format.binary32.n a := by
+      rcases Nat.eq_or_lt_of_le hba with heq | hlt
+      · exact Nat.le_of_eq (congrArg _ heq)
+      · exact Nat.le_of_lt (increasing Format.binary32.nt hlt)
+    have hvpb : value Format.binary64.n pb ≤ value Format.binary64.n pa := by
+      have hsq : (value Format.binary32.n b * 2 ^ f32ToF64Shift) ^ 2 ≤
+          (value Format.binary32.n a * 2 ^ f32ToF64Shift) ^ 2 := by
+        rw [Nat.pow_two, Nat.pow_two]
+        exact Nat.mul_le_mul (Nat.mul_le_mul_right _ hvb) (Nat.mul_le_mul_right _ hvb)
+      rw [← hpb, ← hpa] at hsq
+      exact Nat.le_of_mul_le_mul_right hsq hQ_pos
+    exact Nat.le_of_not_lt fun hgt =>
+      Nat.not_lt_of_le hvpb (increasing Format.binary64.nt hgt)
+  by_cases hst : value Format.binary64.n m2 ≤ 2 * value Format.binary64.n pa
+  · -- Case 1 (Sterbenz): `m2 - pa` is EXACT in binary64!
+    obtain ⟨d, hd, hvd⟩ := hypot_sterbenz_exact .binary64 hpa_fin hm2_fin (Nat.le_of_lt hpa_lt_m2) hst
+    have hdiff_eq : diff = d := by
+      dsimp only [diff]
+      rw [← hvd]
+      simpa using round_exact .binary64 (d := 1) (by decide) (Nat.le_of_lt hd)
+    have hpb_lt_diff : pb < diff ↔ value Format.binary64.n pa + value Format.binary64.n pb < value Format.binary64.n m2 := by
+      rw [hdiff_eq]
+      constructor
+      · intro hlt
+        have := increasing Format.binary64.nt hlt
+        rw [hvd] at this; omega
+      · intro hlt
+        exact Nat.lt_of_not_ge fun hge => by
+          have hv : value Format.binary64.n d ≤ value Format.binary64.n pb := by
+            rcases Nat.eq_or_lt_of_le hge with heq | hlt'
+            · exact Nat.le_of_eq (congrArg _ heq)
+            · exact Nat.le_of_lt (increasing Format.binary64.nt hlt')
+          rw [hvd] at hv; omega
+    have hpb_le_diff : pb ≤ diff ↔ value Format.binary64.n pa + value Format.binary64.n pb ≤ value Format.binary64.n m2 := by
+      rw [hdiff_eq]
+      constructor
+      · intro hle
+        have hv : value Format.binary64.n pb ≤ value Format.binary64.n d := by
+          rcases Nat.eq_or_lt_of_le hle with heq | hlt'
+          · exact Nat.le_of_eq (congrArg _ heq)
+          · exact Nat.le_of_lt (increasing Format.binary64.nt hlt')
+        rw [hvd] at hv; omega
+      · intro hle
+        exact Nat.le_of_not_lt fun hgt => by
+          have := increasing Format.binary64.nt hgt
+          rw [hvd] at this; omega
+    constructor
+    · intro hodd
+      rw [hmag_iff, hpb_lt_diff, ← hlt_iff]
+      unfold AboveSq; omega
+    · intro heven
+      rw [hmag_iff, hpb_le_diff, ← hle_iff]
+      unfold AboveSq; omega
+  · -- Case 2 (Far-inside): `2 * value64 pa < value64 m2` -> BOTH math and `pb < diff` are TRUE!
+    have hfar : 2 * value Format.binary64.n pa < value Format.binary64.n m2 := Nat.lt_of_not_ge hst
+    have hvb_le_va : value Format.binary64.n pb ≤ value Format.binary64.n pa := by
+      rcases Nat.eq_or_lt_of_le hpb_le_pa with heq | hlt
+      · exact Nat.le_of_eq (congrArg _ heq)
+      · exact Nat.le_of_lt (increasing Format.binary64.nt hlt)
+    have hmath_lt : 4 * S32 < midpoint4 Format.binary32.n (r - 1) :=
+      hlt_iff.mpr (by omega)
+    have hpa_lt_diff : pa < diff := by
+      by_cases ha0 : a = 0
+      · have hpa0 : pa = 0 := by
+          have hv0 : value Format.binary64.n pa = 0 := by
+            have : value Format.binary64.n pa * 2 ^ Format.binary64.q = 0 := by
+              rw [hpa, ha0, show value Format.binary32.n 0 = 0 from rfl, Nat.zero_mul]
+            exact (Nat.mul_eq_zero.mp this).resolve_right (Nat.ne_of_gt hQ_pos)
+          rcases Nat.eq_zero_or_pos pa with h0 | hpos
+          · exact h0
+          · exfalso
+            have := increasing Format.binary64.nt hpos
+            have hz : value Format.binary64.n 0 = 0 := rfl
+            omega
+        have hm2_pos : 0 < m2 := by
+          rcases Nat.eq_zero_or_pos m2 with hm0 | hpos
+          · exfalso
+            rw [hm0] at hpa_lt_m2
+            have hz : value Format.binary64.n 0 = 0 := rfl
+            omega
+          · exact hpos
+        have hdiff_m2 : diff = m2 := by
+          dsimp only [diff]
+          rw [hpa0, show value Format.binary64.n 0 = 0 from rfl, Nat.sub_zero]
+          simpa using round_exact .binary64 (d := 1) (by decide) (Nat.le_of_lt hm2_fin)
+        rw [hpa0, hdiff_m2]; exact hm2_pos
+      · -- `a > 0`: `2^(2*Ea + 774)` divides both `value64 pa` and `value64 m2`, giving a ≥ 4 ULP gap!
+        let Ma := (if a / 2 ^ 23 = 0 then 0 else 2 ^ 23) + a % 2 ^ 23
+        let Ea := a / 2 ^ 23 - 1
+        let Mr := (if (r - 1) / 2 ^ 23 = 0 then 0 else 2 ^ 23) + (r - 1) % 2 ^ 23
+        let Er := (r - 1) / 2 ^ 23 - 1
+        have hEa_le_Er : Ea ≤ Er :=
+          Nat.sub_le_sub_right (Nat.div_le_div_right (Nat.le_sub_one_of_lt har)) 1
+        have hMa_lt : Ma < 2 ^ 24 := by
+          have hmod := Nat.mod_lt a (by decide : 0 < 2 ^ 23)
+          dsimp only [Ma]; split <;> omega
+        have hMa_pos : 0 < Ma := by
+          dsimp only [Ma]
+          split
+          · rename_i hd0
+            have hdiv := Nat.div_add_mod a (2 ^ 23)
+            rw [hd0, Nat.mul_zero, Nat.zero_add] at hdiv
+            omega
+          · omega
+        have hva_eq : value Format.binary32.n a = Ma * 2 ^ Ea := rfl
+        have hvpa_eq : value Format.binary64.n pa = Ma ^ 2 * 2 ^ (2 * Ea + 776) := by
+          have hexp : (Ea + f32ToF64Shift) * 2 = (2 * Ea + 776) + Format.binary64.q := by
+            have h1 : f32ToF64Shift = 925 := rfl
+            have h2 : Format.binary64.q = 1074 := rfl
+            omega
+          have h1 : value Format.binary64.n pa * 2 ^ Format.binary64.q =
+              (Ma ^ 2 * 2 ^ (2 * Ea + 776)) * 2 ^ Format.binary64.q := by
+            rw [hpa, hva_eq, Nat.mul_assoc Ma, ← Nat.pow_add, Nat.mul_pow, ← Nat.pow_mul,
+              Nat.mul_assoc, ← Nat.pow_add, hexp]
+          exact Nat.eq_of_mul_eq_mul_right hQ_pos h1
+        have hvm2_eq : value Format.binary64.n m2 = (2 * Mr + 1) ^ 2 * 2 ^ (2 * Er + 774) := by
+          have hst : value Format.binary32.n r =
+              value Format.binary32.n (r - 1) + spacing Format.binary32.n (r - 1) := by
+            simpa [Nat.sub_add_cancel hr0] using step Format.binary32.nt (r - 1)
+          have hsum : value Format.binary32.n (r - 1) + value Format.binary32.n r = (2 * Mr + 1) * 2 ^ Er := by
+            have hv1 : value Format.binary32.n (r - 1) = Mr * 2 ^ Er := rfl
+            have hsp1 : spacing Format.binary32.n (r - 1) = 2 ^ Er := rfl
+            rw [hst, hv1, hsp1, ← Nat.add_assoc, ← Nat.add_mul, ← Nat.two_mul, ← Nat.succ_mul]
+          have hmid : midpoint4 Format.binary32.n (r - 1) = (2 * Mr + 1) ^ 2 * 2 ^ (2 * Er) := by
+            unfold midpoint4
+            rw [Nat.sub_add_cancel hr0, hsum, Nat.mul_pow, ← Nat.pow_mul, Nat.mul_comm Er 2]
+          have hexp : 2 + (2 * Er + 774) + Format.binary64.q = 2 * Er + f32ToF64Shift * 2 := by
+            have h1 : f32ToF64Shift = 925 := rfl
+            have h2 : Format.binary64.q = 1074 := rfl
+            omega
+          have h1 : 4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
+              4 * (((2 * Mr + 1) ^ 2 * 2 ^ (2 * Er + 774)) * 2 ^ Format.binary64.q) := by
+            rw [hm2, hmid, ← Nat.pow_mul]
+            symm
+            have h4 : (4 : Nat) = 2 ^ 2 := rfl
+            rw [h4, Nat.mul_assoc ((2 * Mr + 1) ^ 2), Nat.mul_left_comm (2 ^ 2) ((2 * Mr + 1) ^ 2),
+              Nat.mul_assoc ((2 * Mr + 1) ^ 2), ← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add,
+              ← Nat.add_assoc, hexp]
+          exact Nat.eq_of_mul_eq_mul_right hQ_pos (Nat.eq_of_mul_eq_mul_left (by decide) h1)
+        let G := 2 ^ (2 * Ea + 774)
+        have hdvd_pa : G ∣ value Format.binary64.n pa := by
+          rw [hvpa_eq]
+          exact Nat.dvd_trans (Nat.pow_dvd_pow 2 (show 2 * Ea + 774 ≤ 2 * Ea + 776 by omega))
+            (Nat.dvd_mul_left _ _)
+        have hdvd_m2 : G ∣ value Format.binary64.n m2 := by
+          rw [hvm2_eq]
+          exact Nat.dvd_trans (Nat.pow_dvd_pow 2 (show 2 * Ea + 774 ≤ 2 * Er + 774 by omega))
+            (Nat.dvd_mul_left _ _)
+        have hdvd_gap : G ∣ value Format.binary64.n m2 - 2 * value Format.binary64.n pa :=
+          Nat.dvd_sub hdvd_m2 (Nat.dvd_trans hdvd_pa (Nat.dvd_mul_left _ 2))
+        have hgap_ge : G ≤ value Format.binary64.n m2 - 2 * value Format.binary64.n pa :=
+          Nat.le_of_dvd (Nat.sub_pos_of_lt hfar) hdvd_gap
+        have hpa_lt_G : value Format.binary64.n pa < 2 ^ 50 * G := by
+          rw [hvpa_eq]
+          have hMa2 : Ma ^ 2 < 2 ^ 48 := by
+            simpa [Nat.pow_two] using Nat.mul_lt_mul_of_lt_of_lt hMa_lt hMa_lt
+          have hpow : 2 ^ (2 * Ea + 776) = 2 ^ 2 * G := by
+            dsimp only [G]; rw [← Nat.pow_add, Nat.add_comm 2]
+          rw [hpow, ← Nat.mul_assoc, show (2 ^ 50 : Nat) = 2 ^ 48 * 2 ^ 2 by decide]
+          exact Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_right hMa2 (by decide)) (Nat.pow_pos (by decide))
+        have hpa_norm : 2 ^ 52 * spacing Format.binary64.n pa ≤ value Format.binary64.n pa := by
+          have hpa_ge : 2 ^ 52 ≤ value Format.binary64.n pa := by
+            rw [hvpa_eq]
+            have h1 : 1 * 2 ^ 52 ≤ Ma ^ 2 * 2 ^ (2 * Ea + 776) :=
+              Nat.mul_le_mul (Nat.pow_pos hMa_pos) (pow2_le (by omega))
+            simpa using h1
+          have hdiv_ne : pa / 2 ^ 52 ≠ 0 := by
+            intro hd0
+            have hlt : value Format.binary64.n pa < 2 ^ 52 := by
+              simp [value, spacing, Format.binary64, hd0, Nat.mod_lt pa (by decide : 0 < 2 ^ 52)]
+            omega
+          unfold value Format.binary64
+          rw [ite_eq_right hdiv_ne]
+          exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+        have hsp_lt_G : spacing Format.binary64.n pa < G := by
+          have h1 : 2 ^ 52 * spacing Format.binary64.n pa < 2 ^ 50 * G :=
+            Nat.lt_of_le_of_lt hpa_norm hpa_lt_G
+          have h2 : 2 ^ 50 * spacing Format.binary64.n pa < 2 ^ 50 * G :=
+            Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (by decide)) h1
+          exact Nat.lt_of_mul_lt_mul_left h2
+        have ⟨_, hrc⟩ := round_correct .binary64 (d := 1) (by decide)
+          (value Format.binary64.n m2 - value Format.binary64.n pa)
+        apply (hrc pa hpa_fin).mpr
+        left
+        have hst_pa := step Format.binary64.nt pa
+        simp only [Nat.one_mul]
+        omega
+    have hpb_lt_diff : pb < diff := Nat.lt_of_le_of_lt hpb_le_pa hpa_lt_diff
+    constructor
+    · intro _
+      rw [hmag_iff]
+      refine ⟨fun _ => hpb_lt_diff, fun _ => ?_⟩
+      unfold AboveSq; omega
+    · intro _
+      rw [hmag_iff]
+      refine ⟨fun _ => Nat.le_of_lt hpb_lt_diff, fun _ => ?_⟩
+      unfold AboveSq; omega
+
 end AsIf.HypotExact

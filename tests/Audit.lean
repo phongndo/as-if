@@ -494,3 +494,6 @@ run_cmd do
 #print axioms AsIf.MonotoneCompare.any_ordGt_single_fcmp
 #print axioms AsIf.MonotoneCompare.any_ordGe_single_fcmp
 #print axioms AsIf.MonotoneCompare.nonneg_ordLt_two_fcmp
+#print axioms AsIf.HypotExact.widen_f32_midpoint_sq_exact
+#print axioms AsIf.HypotExact.f32_widen_pa_lt_m2
+#print axioms AsIf.HypotExact.f32_widen_sterbenz_lt_exact

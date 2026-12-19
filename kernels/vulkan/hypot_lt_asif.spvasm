@@ -33,6 +33,12 @@
                OpDecorate %prm DescriptorSet 0
                OpDecorate %prm Binding 3
                OpDecorate %prm NonWritable
+               OpDecorate %msum NoContraction
+               OpDecorate %m NoContraction
+               OpDecorate %m2 NoContraction
+               OpDecorate %a2 NoContraction
+               OpDecorate %diff NoContraction
+               OpDecorate %b2 NoContraction
        %void = OpTypeVoid
          %fn = OpTypeFunction %void
        %bool = OpTypeBool
@@ -60,6 +66,7 @@
          %u1 = OpConstant %u32 1
          %u2 = OpConstant %u32 2
          %c3 = OpConstant %u32 3
+        %d05 = OpConstant %f64 0.5
        %main = OpFunction %void None %fn
       %entry = OpLabel
         %tid = OpLoad %u3 %id
@@ -98,17 +105,27 @@
                OpSelectionMerge %merge None
                OpBranchConditional %amb %slow %merge
        %slow = OpLabel
+      %rbits = OpBitcast %u32 %r
+     %rpbits = OpISub %u32 %rbits %u1
+      %rprev = OpBitcast %f32 %rpbits
          %dx = OpFConvert %f64 %ax
          %dy = OpFConvert %f64 %ay
          %dr = OpFConvert %f64 %r
+        %dpr = OpFConvert %f64 %rprev
+       %msum = OpFAdd %f64 %dpr %dr
+          %m = OpFMul %f64 %msum %d05
+         %m2 = OpFMul %f64 %m %m
         %xgt = OpFOrdGreaterThan %bool %dx %dy
           %a = OpSelect %f64 %xgt %dx %dy
           %b = OpSelect %f64 %xgt %dy %dx
-         %r2 = OpFMul %f64 %dr %dr
-         %na = OpFNegate %f64 %a
-       %diff = OpExtInst %f64 %ext Fma %na %a %r2
+         %a2 = OpFMul %f64 %a %a
+       %diff = OpFSub %f64 %m2 %a2
          %b2 = OpFMul %f64 %b %b
-     %slowlt = OpFOrdLessThan %bool %b2 %diff
+       %rpar = OpBitwiseAnd %u32 %rbits %u1
+       %rodd = OpINotEqual %bool %rpar %u0
+       %lt_b = OpFOrdLessThan %bool %b2 %diff
+       %le_b = OpFOrdLessThanEqual %bool %b2 %diff
+     %slowlt = OpSelect %bool %rodd %le_b %lt_b
                OpBranch %merge
       %merge = OpLabel
       %final = OpPhi %bool %is_lt %work %slowlt %slow

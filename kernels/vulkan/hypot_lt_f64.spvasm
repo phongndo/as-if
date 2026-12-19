@@ -75,11 +75,11 @@
           %y = OpLoad %f32 %py
          %dx = OpFConvert %f64 %x
          %dy = OpFConvert %f64 %y
-         %dr = OpFConvert %f64 %r
          %x2 = OpFMul %f64 %dx %dx
         %sum = OpExtInst %f64 %ext Fma %dy %dy %x2
          %h  = OpExtInst %f64 %ext Sqrt %sum
-        %lt  = OpFOrdLessThan %bool %h %dr
+        %hf  = OpFConvert %f32 %h
+        %lt  = OpFOrdLessThan %bool %hf %r
         %res = OpSelect %u32 %lt %u1 %u0
         %out = OpAccessChain %u32p %dst %u0 %i
                OpStore %out %res

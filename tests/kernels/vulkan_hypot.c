@@ -36,19 +36,24 @@ static float bits_f32(uint32_t u) {
     return v;
 }
 
-/* Exact mathematical oracle for binary32 hypot(x, y) < r (r finite > 0).
- * Uses exact binary64 widening + Sterbenz/FMA difference (proved in AsIf). */
+/* Exact IEEE-754 binary32 oracle for hypotf(x, y) < r (r finite > 0).
+ * Uses exact binary64 squared midpoint m^2 = ((prev(r) + r)/2)^2 + Sterbenz
+ * difference + tie-to-even parity (proved in AsIf.HypotExact.f32_widen_sterbenz_lt_exact). */
 static uint32_t exact_hypotf_lt(float x, float y, float r) {
-    if (!(r > 0.0f)) return 0u;
+    if (!(r > 0.0f) || isinf(r)) return 0u;
     if (isinf(x) || isinf(y)) return 0u;
     if (isnan(x) || isnan(y)) return 0u;
-    double ax = fabs((double)x);
-    double ay = fabs((double)y);
+    float axf = fabsf(x), ayf = fabsf(y);
+    if (!(axf < r && ayf < r)) return 0u;
+    uint32_t rb = f32_bits(r);
+    double m = 0.5 * ((double)bits_f32(rb - 1u) + (double)r);
+    double m2 = m * m;
+    double ax = (double)axf, ay = (double)ayf;
     double a = ax > ay ? ax : ay;
     double b = ax > ay ? ay : ax;
-    double dr = (double)r;
-    double diff = fma(-a, a, dr * dr);
-    return (b * b < diff) ? 1u : 0u;
+    double diff = m2 - a * a;
+    double b2 = b * b;
+    return (rb & 1u) ? ((b2 <= diff) ? 1u : 0u) : ((b2 < diff) ? 1u : 0u);
 }
 
 static uint64_t xorshift64(uint64_t *s) {
@@ -522,21 +527,33 @@ int main(int argc, char **argv) {
     }
     vkUpdateDescriptorSets(dev, 3, w3, 0, NULL);
 
-    /* Test hypot_lt_asif, hypot_lt_base, hypot_lt_f64 */
+    /* Verify oracle matches IEEE-754 hypotf(x, y) < r on the rounding boundary (0x3f3504f3, 0x3f3504f3, 1.0f)! */
+    require(exact_hypotf_lt(bits_f32(0x3f3504f3u), bits_f32(0x3f3504f3u), 1.0f) == 0u,
+            "oracle failed IEEE-754 hypotf rounding boundary (0x3f3504f3, 0x3f3504f3) < 1.0f!");
+    /* Test hypot_lt_asif, hypot_lt_base, hypot_lt_f64 at BOTH even r=1.0f and odd r=nextafterf(1.0f, 2.0f) */
     Pipe *pipes[3] = { &pipe_asif, &pipe_base, &pipe_f64 };
     const char *names[3] = { "asif", "fp32-scaled-base", "fp64-sqrt-base" };
-    for (int k = 0; k < 3; k++) {
-        run_dispatch(dev, queue, pool, pipes[k], dset4, (N + 63u) / 64u, VK_NULL_HANDLE, 1, NULL);
-        VK(vkMapMemory(dev, bo.mem, 0, bo.size, 0, &ptr));
-        memcpy(hout, ptr, N * 4u);
-        vkUnmapMemory(dev, bo.mem);
-        uint32_t errs = 0;
-        for (uint32_t i = 0; i < N; i++) {
-            uint32_t want = exact_hypotf_lt(hx[i], hy[i], r);
-            if (hout[i] != want) errs++;
+    const float test_rs[2] = { 1.0f, bits_f32(0x3f800001u) };
+    for (int ri = 0; ri < 2; ri++) {
+        float tr = test_rs[ri];
+        Params tprm = { .r = tr, .neg_r2 = -(tr * tr), .guard = ldexpf(1.0f, -20), .n = N };
+        VK(vkMapMemory(dev, bp.mem, 0, bp.size, 0, &ptr));
+        memcpy(ptr, &tprm, sizeof(tprm));
+        vkUnmapMemory(dev, bp.mem);
+        for (int k = 0; k < 3; k++) {
+            run_dispatch(dev, queue, pool, pipes[k], dset4, (N + 63u) / 64u, VK_NULL_HANDLE, 1, NULL);
+            VK(vkMapMemory(dev, bo.mem, 0, bo.size, 0, &ptr));
+            memcpy(hout, ptr, N * 4u);
+            vkUnmapMemory(dev, bo.mem);
+            uint32_t errs = 0;
+            for (uint32_t i = 0; i < N; i++) {
+                uint32_t want = exact_hypotf_lt(hx[i], hy[i], tr);
+                if (hout[i] != want) errs++;
+            }
+            printf("correctness r=0x%08x %-18s: %u / %u mismatches\n",
+                   f32_bits(tr), names[k], errs, N);
+            if (k == 0 || k == 2) require(errs == 0, "exact shader had mismatches!");
         }
-        printf("correctness %-18s: %u / %u mismatches\n", names[k], errs, N);
-        if (k == 0 || k == 2) require(errs == 0, "exact shader had mismatches!");
     }
 
     /* Test hypot_lt_core (0 = false, 1 = true, 2 = ambiguous) */
