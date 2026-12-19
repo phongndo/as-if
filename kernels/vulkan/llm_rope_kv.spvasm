@@ -1,0 +1,276 @@
+; Vulkan 1.1 / SPIR-V 1.3 compute shader: Bit-Exact RoPE(pos) + Live KV-Cache Append.
+; Pure IEEE-754 Cody-Waite sincos (ZERO vendor sin/cos calls) + NoContraction!
+; 1 workgroup of 32 threads (pairs j=0..31) per head (dispatch n_heads x 1 x 1).
+               OpCapability Shader
+        %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %wgid %lid
+               OpExecutionMode %main LocalSize 32 1 1
+               OpDecorate %wgid BuiltIn WorkgroupId
+               OpDecorate %lid BuiltIn LocalInvocationId
+               OpDecorate %farr ArrayStride 4
+               OpMemberDecorate %fbuf 0 Offset 0
+               OpMemberDecorate %pbuf 0 Offset 0
+               OpMemberDecorate %pbuf 1 Offset 4
+               OpMemberDecorate %pbuf 2 Offset 8
+               OpMemberDecorate %pbuf 3 Offset 12
+               OpDecorate %fbuf Block
+               OpDecorate %pbuf Block
+               OpDecorate %qbuf DescriptorSet 0
+               OpDecorate %qbuf Binding 0
+               OpDecorate %kin  DescriptorSet 0
+               OpDecorate %kin  Binding 1
+               OpDecorate %kin  NonWritable
+               OpDecorate %vin  DescriptorSet 0
+               OpDecorate %vin  Binding 2
+               OpDecorate %vin  NonWritable
+               OpDecorate %kbuf DescriptorSet 0
+               OpDecorate %kbuf Binding 3
+               OpDecorate %vbuf DescriptorSet 0
+               OpDecorate %vbuf Binding 4
+               OpDecorate %pvar DescriptorSet 0
+               OpDecorate %pvar Binding 5
+               OpDecorate %pvar NonWritable
+               OpDecorate %y_f NoContraction
+               OpDecorate %yph NoContraction
+               OpDecorate %rf NoContraction
+               OpDecorate %f2 NoContraction
+               OpDecorate %theta NoContraction
+               OpDecorate %t_sc NoContraction
+               OpDecorate %k_hi NoContraction
+               OpDecorate %t_mhi NoContraction
+               OpDecorate %k_lo NoContraction
+               OpDecorate %r NoContraction
+               OpDecorate %r2 NoContraction
+               OpDecorate %st1 NoContraction
+               OpDecorate %st2 NoContraction
+               OpDecorate %st3 NoContraction
+               OpDecorate %st4 NoContraction
+               OpDecorate %st5 NoContraction
+               OpDecorate %st6 NoContraction
+               OpDecorate %sin_r NoContraction
+               OpDecorate %ct1 NoContraction
+               OpDecorate %ct2 NoContraction
+               OpDecorate %ct3 NoContraction
+               OpDecorate %ct4 NoContraction
+               OpDecorate %ct5 NoContraction
+               OpDecorate %cos_r NoContraction
+               OpDecorate %q0c NoContraction
+               OpDecorate %q1s NoContraction
+               OpDecorate %qn0 NoContraction
+               OpDecorate %q0s NoContraction
+               OpDecorate %q1c NoContraction
+               OpDecorate %qn1 NoContraction
+               OpDecorate %k0c NoContraction
+               OpDecorate %k1s NoContraction
+               OpDecorate %kn0 NoContraction
+               OpDecorate %k0s NoContraction
+               OpDecorate %k1c NoContraction
+               OpDecorate %kn1 NoContraction
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %bool = OpTypeBool
+        %u32 = OpTypeInt 32 0
+        %s32 = OpTypeInt 32 1
+        %f32 = OpTypeFloat 32
+      %uvec3 = OpTypeVector %u32 3
+      %inptr = OpTypePointer Input %uvec3
+       %wgid = OpVariable %inptr Input
+        %lid = OpVariable %inptr Input
+       %farr = OpTypeRuntimeArray %f32
+       %fbuf = OpTypeStruct %farr
+       %pbuf = OpTypeStruct %u32 %u32 %u32 %u32
+      %fbufp = OpTypePointer StorageBuffer %fbuf
+      %pbufp = OpTypePointer StorageBuffer %pbuf
+       %f32p = OpTypePointer StorageBuffer %f32
+       %u32p = OpTypePointer StorageBuffer %u32
+       %pf32 = OpTypePointer Function %f32
+       %qbuf = OpVariable %fbufp StorageBuffer
+        %kin = OpVariable %fbufp StorageBuffer
+        %vin = OpVariable %fbufp StorageBuffer
+       %kbuf = OpVariable %fbufp StorageBuffer
+       %vbuf = OpVariable %fbufp StorageBuffer
+       %pvar = OpVariable %pbufp StorageBuffer
+         %u0 = OpConstant %u32 0
+         %u1 = OpConstant %u32 1
+         %u2 = OpConstant %u32 2
+         %u3 = OpConstant %u32 3
+        %u32c = OpConstant %u32 32
+        %u64c = OpConstant %u32 64
+       %u_ns = OpConstant %u32 0xbed49a78
+       %u_c7 = OpConstant %u32 0x377febc9
+       %u_c6 = OpConstant %u32 0x39218499
+       %u_c5 = OpConstant %u32 0x3aaec3ff
+       %u_c4 = OpConstant %u32 0x3c1d955b
+       %u_c3 = OpConstant %u32 0x3d635847
+       %u_c2 = OpConstant %u32 0x3e75fdf0
+       %u_c1 = OpConstant %u32 0x3f317218
+      %u_ip2 = OpConstant %u32 0x3f22f983
+      %u_p2h = OpConstant %u32 0x3fc90f80
+      %u_p2l = OpConstant %u32 0x37354443
+       %u_s1 = OpConstant %u32 0xbe2aaaaa
+       %u_s2 = OpConstant %u32 0x3c088889
+       %u_s3 = OpConstant %u32 0xb9500d01
+      %u_cs2 = OpConstant %u32 0x3d2aaaab
+      %u_cs3 = OpConstant %u32 0xbab60b61
+       %f0_5 = OpConstant %f32 0.5
+      %fm0_5 = OpConstant %f32 -0.5
+         %f1 = OpConstant %f32 1.0
+
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %c_v = OpVariable %pf32 Function
+        %s_v = OpVariable %pf32 Function
+     %wg_vec = OpLoad %uvec3 %wgid
+          %h = OpCompositeExtract %u32 %wg_vec 0
+    %lid_vec = OpLoad %uvec3 %lid
+          %j = OpCompositeExtract %u32 %lid_vec 0
+       %p_nh = OpAccessChain %u32p %pvar %u0
+    %n_heads = OpLoad %u32 %p_nh
+       %p_mt = OpAccessChain %u32p %pvar %u1
+      %max_t = OpLoad %u32 %p_mt
+       %p_ps = OpAccessChain %u32p %pvar %u2
+        %pos = OpLoad %u32 %p_ps
+       %ok_h = OpULessThan %bool %h %n_heads
+       %ok_j = OpULessThan %bool %j %u32c
+         %ok = OpLogicalAnd %bool %ok_h %ok_j
+               OpSelectionMerge %done_all None
+               OpBranchConditional %ok %work %done_all
+
+       %work = OpLabel
+; inv_freq(j) = ldexp(asif_exp2_poly(y - nf), int(nf))
+        %j_f = OpConvertUToF %f32 %j
+      %nstep = OpBitcast %f32 %u_ns
+        %y_f = OpFMul %f32 %j_f %nstep
+        %yph = OpFAdd %f32 %y_f %f0_5
+         %nf = OpExtInst %f32 %ext Floor %yph
+         %ni = OpConvertFToS %s32 %nf
+         %rf = OpFSub %f32 %y_f %nf
+         %c7 = OpBitcast %f32 %u_c7
+         %c6 = OpBitcast %f32 %u_c6
+         %c5 = OpBitcast %f32 %u_c5
+         %c4 = OpBitcast %f32 %u_c4
+         %c3 = OpBitcast %f32 %u_c3
+         %c2 = OpBitcast %f32 %u_c2
+         %c1 = OpBitcast %f32 %u_c1
+         %f2 = OpFMul %f32 %rf %rf
+        %p23 = OpExtInst %f32 %ext Fma %c3 %rf %c2
+        %p45 = OpExtInst %f32 %ext Fma %c5 %rf %c4
+        %p67 = OpExtInst %f32 %ext Fma %c7 %rf %c6
+        %p47 = OpExtInst %f32 %ext Fma %p67 %f2 %p45
+        %p27 = OpExtInst %f32 %ext Fma %p47 %f2 %p23
+        %p17 = OpExtInst %f32 %ext Fma %p27 %rf %c1
+         %pv = OpExtInst %f32 %ext Fma %p17 %rf %f1
+   %inv_freq = OpExtInst %f32 %ext Ldexp %pv %ni
+
+; theta = float(pos) * inv_freq; Cody-Waite sincos
+      %pos_f = OpConvertUToF %f32 %pos
+      %theta = OpFMul %f32 %pos_f %inv_freq
+   %inv_pio2 = OpBitcast %f32 %u_ip2
+    %pio2_hi = OpBitcast %f32 %u_p2h
+    %pio2_lo = OpBitcast %f32 %u_p2l
+       %t_sc = OpFMul %f32 %theta %inv_pio2
+         %kf = OpExtInst %f32 %ext RoundEven %t_sc
+         %ki = OpConvertFToS %s32 %kf
+       %k_hi = OpFMul %f32 %kf %pio2_hi
+      %t_mhi = OpFSub %f32 %theta %k_hi
+       %k_lo = OpFMul %f32 %kf %pio2_lo
+          %r = OpFSub %f32 %t_mhi %k_lo
+         %r2 = OpFMul %f32 %r %r
+         %s1 = OpBitcast %f32 %u_s1
+         %s2 = OpBitcast %f32 %u_s2
+         %s3 = OpBitcast %f32 %u_s3
+        %cs2 = OpBitcast %f32 %u_cs2
+        %cs3 = OpBitcast %f32 %u_cs3
+        %st1 = OpFMul %f32 %r2 %s3
+        %st2 = OpFAdd %f32 %s2 %st1
+        %st3 = OpFMul %f32 %r2 %st2
+        %st4 = OpFAdd %f32 %s1 %st3
+        %st5 = OpFMul %f32 %r2 %st4
+        %st6 = OpFMul %f32 %r %st5
+      %sin_r = OpFAdd %f32 %r %st6
+        %ct1 = OpFMul %f32 %r2 %cs3
+        %ct2 = OpFAdd %f32 %cs2 %ct1
+        %ct3 = OpFMul %f32 %r2 %ct2
+        %ct4 = OpFAdd %f32 %fm0_5 %ct3
+        %ct5 = OpFMul %f32 %r2 %ct4
+      %cos_r = OpFAdd %f32 %f1 %ct5
+        %ku  = OpBitcast %u32 %ki
+        %qd  = OpBitwiseAnd %u32 %ku %u3
+     %nsin_r = OpFNegate %f32 %sin_r
+     %ncos_r = OpFNegate %f32 %cos_r
+
+               OpSelectionMerge %q_done None
+               OpSwitch %qd %q3 0 %q0 1 %q1 2 %q2
+
+         %q0 = OpLabel
+               OpStore %c_v %cos_r
+               OpStore %s_v %sin_r
+               OpBranch %q_done
+         %q1 = OpLabel
+               OpStore %c_v %nsin_r
+               OpStore %s_v %cos_r
+               OpBranch %q_done
+         %q2 = OpLabel
+               OpStore %c_v %ncos_r
+               OpStore %s_v %nsin_r
+               OpBranch %q_done
+         %q3 = OpLabel
+               OpStore %c_v %sin_r
+               OpStore %s_v %ncos_r
+               OpBranch %q_done
+
+     %q_done = OpLabel
+         %cv = OpLoad %f32 %c_v
+         %sv = OpLoad %f32 %s_v
+        %h64 = OpIMul %u32 %h %u64c
+         %j2 = OpIMul %u32 %j %u2
+      %q_i0  = OpIAdd %u32 %h64 %j2
+      %q_i1  = OpIAdd %u32 %q_i0 %u1
+       %qp0  = OpAccessChain %f32p %qbuf %u0 %q_i0
+       %qp1  = OpAccessChain %f32p %qbuf %u0 %q_i1
+        %q0v = OpLoad %f32 %qp0
+        %q1v = OpLoad %f32 %qp1
+        %q0c = OpFMul %f32 %q0v %cv
+        %q1s = OpFMul %f32 %q1v %sv
+        %qn0 = OpFSub %f32 %q0c %q1s
+        %q0s = OpFMul %f32 %q0v %sv
+        %q1c = OpFMul %f32 %q1v %cv
+        %qn1 = OpFAdd %f32 %q0s %q1c
+               OpStore %qp0 %qn0
+               OpStore %qp1 %qn1
+
+       %kp0  = OpAccessChain %f32p %kin %u0 %q_i0
+       %kp1  = OpAccessChain %f32p %kin %u0 %q_i1
+        %k0v = OpLoad %f32 %kp0
+        %k1v = OpLoad %f32 %kp1
+        %k0c = OpFMul %f32 %k0v %cv
+        %k1s = OpFMul %f32 %k1v %sv
+        %kn0 = OpFSub %f32 %k0c %k1s
+        %k0s = OpFMul %f32 %k0v %sv
+        %k1c = OpFMul %f32 %k1v %cv
+        %kn1 = OpFAdd %f32 %k0s %k1c
+
+       %h_mt = OpIMul %u32 %h %max_t
+      %h_pos = OpIAdd %u32 %h_mt %pos
+      %kv_b  = OpIMul %u32 %h_pos %u64c
+      %kv_i0 = OpIAdd %u32 %kv_b %j2
+      %kv_i1 = OpIAdd %u32 %kv_i0 %u1
+      %kcp0  = OpAccessChain %f32p %kbuf %u0 %kv_i0
+      %kcp1  = OpAccessChain %f32p %kbuf %u0 %kv_i1
+               OpStore %kcp0 %kn0
+               OpStore %kcp1 %kn1
+
+       %vp0  = OpAccessChain %f32p %vin %u0 %q_i0
+       %vp1  = OpAccessChain %f32p %vin %u0 %q_i1
+        %v0v = OpLoad %f32 %vp0
+        %v1v = OpLoad %f32 %vp1
+      %vcp0  = OpAccessChain %f32p %vbuf %u0 %kv_i0
+      %vcp1  = OpAccessChain %f32p %vbuf %u0 %kv_i1
+               OpStore %vcp0 %v0v
+               OpStore %vcp1 %v1v
+               OpBranch %done_all
+
+   %done_all = OpLabel
+               OpReturn
+               OpFunctionEnd

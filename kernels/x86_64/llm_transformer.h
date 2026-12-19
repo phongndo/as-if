@@ -54,6 +54,55 @@ static inline float asif_exp2_poly_f32(float f) {
     return fmaf(fmaf(p27, f, c1), f, 1.0f);
 }
 
+/* Cross-silicon bit-exact sincos(theta) using pure IEEE-754 Cody-Waite reduction
+ * + minimax polynomial (ZERO vendor sinf/cosf calls -> 0 bit diffs across all 4 silicons!). */
+static inline void asif_sincos_f32(float theta, float *out_c, float *out_s) {
+    const float inv_pio2 = asif_u32_to_f32(0x3f22f983u); /* 2 / pi */
+    const float pio2_hi  = asif_u32_to_f32(0x3fc90f80u); /* exact 17-bit pi/2 */
+    const float pio2_lo  = asif_u32_to_f32(0x37354443u); /* remainder */
+    const float s1 = asif_u32_to_f32(0xbe2aaaaau);       /* -1/6 */
+    const float s2 = asif_u32_to_f32(0x3c088889u);       /*  1/120 */
+    const float s3 = asif_u32_to_f32(0xb9500d01u);       /* -1/5040 */
+    const float c2 = asif_u32_to_f32(0x3d2aaaabu);       /*  1/24 */
+    const float c3 = asif_u32_to_f32(0xbab60b61u);       /* -1/720 */
+
+    float kf = nearbyintf(theta * inv_pio2);
+    int32_t k = (int32_t)kf;
+    float r = (theta - kf * pio2_hi) - kf * pio2_lo;
+    float r2 = r * r;
+    float sin_r = r + r * (r2 * (s1 + r2 * (s2 + r2 * s3)));
+    float cos_r = 1.0f + r2 * (-0.5f + r2 * (c2 + r2 * c3));
+    uint32_t q = (uint32_t)k & 3u;
+    if (q == 0u)      { *out_c =  cos_r; *out_s =  sin_r; }
+    else if (q == 1u) { *out_c = -sin_r; *out_s =  cos_r; }
+    else if (q == 2u) { *out_c = -cos_r; *out_s = -sin_r; }
+    else              { *out_c =  sin_r; *out_s = -cos_r; }
+}
+
+/* Exact Llama-3 RoPE frequency theta = 10000^(-2j/64) via shared asif_exp2_poly_f32! */
+static inline float asif_rope_inv_freq(uint32_t j) {
+    const float neg_step = asif_u32_to_f32(0xbed49a78u); /* -log2(10000)/32 = -0.41524101 */
+    float y = (float)j * neg_step;
+    float nf = floorf(y + 0.5f);
+    int n = (int)nf;
+    return ldexpf(asif_exp2_poly_f32(y - nf), n);
+}
+
+/* Canonical non-contracted Bit-Exact RoPE rotation across all n_heads (d_head = 64). */
+static inline void asif_rope_apply(float *restrict vec, size_t n_heads, uint32_t pos) {
+    for (size_t h = 0; h < n_heads; h++) {
+        float *vh = vec + h * 64;
+        for (uint32_t j = 0; j < 32; j++) {
+            float c, s;
+            asif_sincos_f32((float)pos * asif_rope_inv_freq(j), &c, &s);
+            float x0 = vh[2u * j];
+            float x1 = vh[2u * j + 1u];
+            vh[2u * j]      = (x0 * c) - (x1 * s);
+            vh[2u * j + 1u] = (x0 * s) + (x1 * c);
+        }
+    }
+}
+
 /* Cross-silicon bit-exact sigmoid(x) = 1 / (1 + exp(-x)) using asif_exp2_poly_f32
  * (zero vendor libm expf() calls -> 0 bit diffs across glibc, macOS, RDNA 2, Metal 4!). */
 static inline float asif_sigmoid_poly_f32(float x) {
@@ -163,6 +212,85 @@ static inline void asif_mha_pow2_online(const float *restrict q,
                 float v[16];
                 for (int k = 0; k < 16; k++)
                     v[k] = tw[k] * Vh[(c + (size_t)k) * 64 + (size_t)j];
+                tile_o[j] = asif_tree16_sum(v);
+            }
+
+            if (c == 0) {
+                run_e = ce;
+                denom = csum;
+                memcpy(acc, tile_o, sizeof(acc));
+            } else if (ce > run_e) {
+                int sh = ce - run_e;
+                denom = asif_scale_pow2_down(denom, sh) + csum;
+                for (int j = 0; j < 64; j++)
+                    acc[j] = asif_scale_pow2_down(acc[j], sh) + tile_o[j];
+                run_e = ce;
+            } else {
+                int sh = run_e - ce;
+                denom = denom + asif_scale_pow2_down(csum, sh);
+                for (int j = 0; j < 64; j++)
+                    acc[j] = acc[j] + asif_scale_pow2_down(tile_o[j], sh);
+            }
+        }
+        float inv_den = 1.0f / denom;
+        for (int j = 0; j < 64; j++) oh[j] = acc[j] * inv_den;
+    }
+}
+
+/* Causal live-KV-cache version of Multi-Head 1-Pass Power-of-Two Online FlashAttention:
+ * attends over exact active prefix [0 .. cur_len - 1] inside a pre-allocated cache
+ * of stride max_t (masks future slots c + k >= cur_len to exact weight 0.0f!). */
+static inline void asif_mha_pow2_causal(const float *restrict q,
+                                        const float *restrict K,
+                                        const float *restrict V,
+                                        float *restrict out,
+                                        size_t n_heads,
+                                        size_t max_t,
+                                        size_t cur_len) {
+    const float inv_sqrt_d = 0.125f;
+    const float log2e = asif_u32_to_f32(0x3fb8aa3bu);
+    size_t t_tiles = (cur_len + 15u) & ~(size_t)15u;
+    for (size_t h = 0; h < n_heads; h++) {
+        const float *qh = q + h * 64;
+        const float *Kh = K + h * max_t * 64;
+        const float *Vh = V + h * max_t * 64;
+        float *oh = out + h * 64;
+
+        int run_e = 0;
+        float denom = 0.0f;
+        float acc[64];
+        memset(acc, 0, sizeof(acc));
+
+        for (size_t c = 0; c < t_tiles; c += 16) {
+            int tn[16];
+            float tw[16];
+            int ce = -1000000;
+            for (int k = 0; k < 16; k++) {
+                if (c + (size_t)k < cur_len) {
+                    float sc = asif_dot_tree64(qh, Kh + (c + (size_t)k) * 64) * inv_sqrt_d;
+                    float t = sc * log2e;
+                    float nf = floorf(t + 0.5f);
+                    tn[k] = (int)nf;
+                    tw[k] = asif_exp2_poly_f32(t - nf);
+                    if (tn[k] > ce) ce = tn[k];
+                } else {
+                    tn[k] = -1000000;
+                    tw[k] = 0.0f;
+                }
+            }
+            for (int k = 0; k < 16; k++) {
+                if (c + (size_t)k < cur_len)
+                    tw[k] = asif_scale_pow2_down(tw[k], ce - tn[k]);
+            }
+            float csum = asif_tree16_sum(tw);
+
+            float tile_o[64];
+            for (int j = 0; j < 64; j++) {
+                float v[16];
+                for (int k = 0; k < 16; k++)
+                    v[k] = (c + (size_t)k < cur_len)
+                        ? (tw[k] * Vh[(c + (size_t)k) * 64 + (size_t)j])
+                        : 0.0f;
                 tile_o[j] = asif_tree16_sum(v);
             }
 

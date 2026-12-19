@@ -450,6 +450,35 @@ gpu-transformer-soft: $(TF_SPV) build/test-vulkan-llm-transformer
 gpu-transformer: $(TF_SPV) build/test-vulkan-llm-transformer
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-transformer
 
+build/test-llm-autoreg: tests/kernels/llm_autoreg.c kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_autoreg.c build/rmsnorm-x86_64.o -lm -o $@
+
+.PHONY: llm-autoreg
+check: llm-autoreg
+llm-autoreg: build/test-llm-autoreg
+	./build/test-llm-autoreg
+
+build/llm_rope_kv.spv: kernels/vulkan/llm_rope_kv.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/llm_mha_causal.spv: kernels/vulkan/llm_mha_causal.spvasm kernels/targets.mk | build
+	spirv-as --target-env vulkan1.1 $< -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+AR_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_rope_kv.spv build/llm_mha_causal.spv build/llm_vec_add.spv build/llm_swiglu.spv
+
+build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c kernels/targets.mk | build
+	clang $(FLAGS) tests/kernels/vulkan_llm_autoreg.c -lvulkan -lm -o $@
+
+.PHONY: gpu-autoreg-soft gpu-autoreg
+check: gpu-autoreg-soft
+gpu-autoreg-soft: $(AR_SPV) build/test-vulkan-llm-autoreg
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-autoreg
+
+gpu-autoreg: $(AR_SPV) build/test-vulkan-llm-autoreg
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-autoreg
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \

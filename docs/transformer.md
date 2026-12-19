@@ -34,7 +34,25 @@ Every stage maps directly to Lean 4 theorems audited strictly under `{propext, C
 ## Honest Evidence Boundaries
 
 - **Machine-code proved (raw ELF `.text` decoded in Lean + live-pinned)**: Zen 5 `as_if_rmsnorm_sq32_loop` (`73 B`), `as_if_rmsnorm_scale32_loop` (`93 B`), `as_if_vnni_dot64_loop` (`47 B`), and `as_if_online_rescale_add16` (`40 B`).
-- **Source-level Lean composition proofs + live four-silicon hardware validation**: `AsIf/Optimizations/TransformerBlock.lean` proves batch invariance, concatenation invariance, `E8M0` scale exactness, and online-vs-two-pass substitution at the mathematical specification level; the full C/Vulkan/Metal multi-stage layer orchestrators (`llm_transformer.h`, `vulkan_llm_transformer.c`, `asif_transformer.metal`) are hardware-verified bit-exact across all four silicon engines rather than whole-program binary-verified.
+- **Source-level Lean composition proofs + live four-silicon hardware validation**: `AsIf/Optimizations/TransformerBlock.lean` and `AsIf/Optimizations/RoPE.lean` prove batch invariance, concatenation invariance, `E8M0` scale exactness, online-vs-two-pass substitution, FMA contraction counterexample on `RoPE` (`0x00000000` vs `0x28800000`), and multi-step autoregressive checkpoint/resume + cross-silicon equivalence; the full C/Vulkan/Metal multi-stage layer orchestrators (`llm_transformer.h`, `vulkan_llm_transformer.c`, `vulkan_llm_autoreg.c`, `asif_transformer.metal`) are hardware-verified bit-exact across all four silicon engines rather than whole-program binary-verified.
+
+## 32-Step Autoregressive Decoding with Bit-Exact `RoPE` & Live KV-Cache Append
+
+In [`AsIf/Optimizations/RoPE.lean`](../AsIf/Optimizations/RoPE.lean) (audited strictly under `{propext, Classical.choice, Quot.sound}`, replayed via `leanchecker --fresh --verbose AsIf.Optimizations.RoPE`), we prove:
+- `rope_fma_vs_mulsub_counterexample`: Contracting `(x0 * c) - (x1 * s)` into `fma(x0, c, -(x1 * s))` changes binary32 `+0.0f` (`0x00000000`) to `2^-46` (`0x28800000`) on `x0 = c = 0x3f800001`, `x1 = 0x3f800000`, `s = 0x3f800002` — proving why `FP_CONTRACT OFF` / `NoContraction` is mandatory for cross-silicon `RoPE`.
+- `autoreg_decode_add` & `autoreg_decode_congr`: Exact checkpoint/resume KV-cache invariance (`32` steps ≡ `16 + 16` steps) and multi-step cross-silicon token/KV-cache determinism.
+
+Across **32 consecutive autoregressive decoding steps** (live `Embedding → RMSNorm → Q/K/V Q4_0×Q8_0 → Bit-Exact Cody-Waite RoPE(pos) → Live KV-Cache Append → Causal Power-of-Two Online FlashAttention → O + Resid → Post-Attn RMSNorm → SwiGLU FFN + Resid → LM-Head → Greedy Argmax`, **640 GPU kernel launches**):
+
+| Physical Silicon Engine | Token Seq Hash (`32` toks) | Live `K_cache` Hash (`16,384` f32s) | Live `V_cache` Hash (`16,384` f32s) | Final Hidden Hash (`512` f32s) | Bit Diffs (`33,280` f32s) | Speed |
+|---|---:|---:|---:|---:|---:|---|
+| **AMD Ryzen 9 9950X Zen 5 CPU** (1 core) | `4050217ca0ebf835` | `6e41335a2ea4611c` | `868c1ccd8f8dcd32` | `76f5bb48cd7f2ddd` | `0 / 33,280` | **`2.21 ms`** (`14,472 tok/s`, **13.66×** vs naive) |
+| **AMD RDNA 2 GPU** (Vulkan 1.1, 2 CU) | `4050217ca0ebf835` | `6e41335a2ea4611c` | `868c1ccd8f8dcd32` | `76f5bb48cd7f2ddd` | `0 / 33,280` | **`8.45 ms`** (`3,785 tok/s`) |
+| **Apple M5 Pro ARM64 CPU** (1 core, `SDOT`) | `4050217ca0ebf835` | `6e41335a2ea4611c` | `868c1ccd8f8dcd32` | `76f5bb48cd7f2ddd` | `0 / 33,280` | **`3.54 ms`** (`9,029 tok/s`, **17.83×** vs naive) |
+| **Apple M5 Pro 20-Core Metal 4 GPU** | `4050217ca0ebf835` | `6e41335a2ea4611c` | `868c1ccd8f8dcd32` | `76f5bb48cd7f2ddd` | `0 / 33,280` | **`16.10 ms`** (`1,987 tok/s`) |
+| **Lavapipe CPU Software Control** | `4050217ca0ebf835` | `6e41335a2ea4611c` | `868c1ccd8f8dcd32` | `76f5bb48cd7f2ddd` | `0 / 33,280` | `82.47 ms` (`388 tok/s`) |
+
 - **Replay commands**:
-  - `direnv exec . make proof llm-transformer gpu-transformer-soft gpu-transformer`
+  - `direnv exec . make proof llm-transformer gpu-transformer-soft gpu-transformer llm-autoreg gpu-autoreg-soft gpu-autoreg`
   - `direnv exec . lake env "$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf.Optimizations.TransformerBlock`
+  - `direnv exec . lake env "$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf.Optimizations.RoPE`

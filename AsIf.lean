@@ -75,3 +75,4 @@ import AsIf.Optimizations.QuantDot
 import AsIf.X86.QuantDot
 import AsIf.Optimizations.TransformerBlock
 import AsIf.Optimizations.SoftmaxArgmax
+import AsIf.Optimizations.RoPE

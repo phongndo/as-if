@@ -557,3 +557,7 @@ run_cmd do
 #print axioms AsIf.SoftmaxArgmax.fneg_involutive
 #print axioms AsIf.SoftmaxArgmax.invSigmoid_eq_sigmoid_fneg
 #print axioms AsIf.SoftmaxArgmax.invSigmoid_antitone
+#print axioms AsIf.RoPE.rope_fma_vs_mulsub_counterexample
+#print axioms AsIf.RoPE.autoreg_decode_add
+#print axioms AsIf.RoPE.autoreg_decode_congr
+#print axioms AsIf.RoPE.autoreg_decode_hist_length

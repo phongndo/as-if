@@ -280,7 +280,16 @@ blocks), and [docs/cbrt.md](docs/cbrt.md) (54 comparisons, 1,620 paired blocks):
     `all_B_h=f1b188410e6452ba`, `greedy_tok=225`) across **AMD Zen 5** (`9.94×`,
     `12,406 tok/s`), **AMD RDNA 2 Vulkan GPU** (`7,734 tok/s`), **Apple M5 Pro
     ARM64** (`20.81×`, `12,862 tok/s`), and **Apple M5 Pro Metal 4 GPU**
-    (`29,731 tok/s` in a single command buffer).
+    (`29,731 tok/s` in a single command buffer). Extended to **32-step
+    autoregressive token generation with bit-exact Cody-Waite `RoPE` & live
+    KV-cache append** ([AsIf/Optimizations/RoPE.lean](AsIf/Optimizations/RoPE.lean)):
+    **0 / 33,280 bit diffs** (`tok=4050217ca0ebf835`, `K=6e41335a2ea4611c`,
+    `V=868c1ccd8f8dcd32`, `h=76f5bb48cd7f2ddd`) and **32/32 identical generated
+    tokens** across all 4 physical silicons (`13.66×` on Zen 5, `17.83×` on
+    Apple M5 Pro ARM64, plus exact `16+16` checkpoint/resume equivalence),
+    alongside formal IEEE-754 proofs of `argmax(softmax(z))` tie-flip
+    counterexamples and antitone 2-class softmax / 2-expert MoE router lowering
+    ([AsIf/Optimizations/SoftmaxArgmax.lean](AsIf/Optimizations/SoftmaxArgmax.lean)).
 
 ## Run
 
@@ -355,6 +364,7 @@ downloads Lean 4.37.0 on first use. Inside the shell:
 | `make llm-rmsnorm rmsnorm-text` / `make gpu-rmsnorm-soft gpu-rmsnorm` | Bit-exact 32-lane canonical RMSNorm, live ELF byte pins for both AVX-512 loops, Lavapipe & physical AMD RDNA 2 GPU ([docs/rmsnorm.md](docs/rmsnorm.md)) |
 | `make llm-quantdot quantdot-text` / `make gpu-quantdot-soft gpu-quantdot` | Bit-exact `Q4_0 × Q8_0` linear layers, live ELF byte pin for `VPDPBUSD` loop, Lavapipe & physical AMD RDNA 2 GPU ([docs/quantdot.md](docs/quantdot.md)) |
 | `make llm-transformer` / `make gpu-transformer-soft gpu-transformer` | Complete 8-stage bit-exact Llama-3 Transformer Layer + LM Head on Zen 5, Lavapipe & physical AMD RDNA 2 GPU ([docs/transformer.md](docs/transformer.md)) |
+| `make llm-autoreg` / `make gpu-autoreg-soft gpu-autoreg` | 32-step autoregressive Llama-3 generation with bit-exact `RoPE` & live KV-cache append on Zen 5, Lavapipe & physical AMD RDNA 2 GPU ([docs/transformer.md](docs/transformer.md)) |
 | `make explog-ir explog-native` / `make bench-explog` | LLVM 23 `as-if-explog` FileCheck refusal controls, 30.9M-point Zen 5 differential test, and paired-block benchmark harness ([docs/explog.md](docs/explog.md)) |
 | `make hypot hypot-text` | Guard-page, Pythagorean tie, special-value and adversarial tests for [exact `hypot`](docs/hypot.md) + ELF/mapped byte pinning for all 6 proved AVX-512 routines |
 | `make hypot-ir hypot-native` | LLVM 23 `as-if-hypot` FileCheck refusal controls and Zen 5 native differential tests (constant, runtime `r`, 3D `hypot3`) |

@@ -303,3 +303,173 @@ kernel void layer_swiglu_kernel(
         out[i] = (g * asif_sigmoid_poly(g)) * up[i];
     }
 }
+
+/* Kernel 7: Bit-Exact RoPE(pos) on Q and K + Live KV-Cache Append at slot `pos`!
+ * Pure IEEE-754 Cody-Waite sincos (ZERO vendor sin/cos calls) + NoContraction!
+ * 1 threadgroup of 32 pairs per head (8 threadgroups = 256 threads total). */
+struct RopeKvParams { uint n_heads; uint max_t; uint pos; uint pad; };
+
+static inline void asif_sincos_mtl(float theta, thread float &out_c, thread float &out_s) {
+    const float inv_pio2 = as_type<float>(0x3f22f983u);
+    const float pio2_hi  = as_type<float>(0x3fc90f80u);
+    const float pio2_lo  = as_type<float>(0x37354443u);
+    const float s1 = as_type<float>(0xbe2aaaaau);
+    const float s2 = as_type<float>(0x3c088889u);
+    const float s3 = as_type<float>(0xb9500d01u);
+    const float c2 = as_type<float>(0x3d2aaaabu);
+    const float c3 = as_type<float>(0xbab60b61u);
+
+    float kf = rint(theta * inv_pio2);
+    int k = int(kf);
+    float r = (theta - kf * pio2_hi) - kf * pio2_lo;
+    float r2 = r * r;
+    float sin_r = r + r * (r2 * (s1 + r2 * (s2 + r2 * s3)));
+    float cos_r = 1.0f + r2 * (-0.5f + r2 * (c2 + r2 * c3));
+    uint q = uint(k) & 3u;
+    if (q == 0u)      { out_c =  cos_r; out_s =  sin_r; }
+    else if (q == 1u) { out_c = -sin_r; out_s =  cos_r; }
+    else if (q == 2u) { out_c = -cos_r; out_s = -sin_r; }
+    else              { out_c =  sin_r; out_s = -cos_r; }
+}
+
+static inline float asif_rope_inv_freq_mtl(uint j) {
+    const float neg_step = as_type<float>(0xbed49a78u);
+    float y = float(j) * neg_step;
+    float nf = floor(y + 0.5f);
+    int n = int(nf);
+    return ldexp(asif_exp2_poly(y - nf), n);
+}
+
+kernel void layer_rope_kv_append_kernel(
+    device float *Q [[buffer(0)]],
+    device const float *K_in [[buffer(1)]],
+    device const float *V_in [[buffer(2)]],
+    device float *K_cache [[buffer(3)]],
+    device float *V_cache [[buffer(4)]],
+    constant RopeKvParams &p [[buffer(5)]],
+    uint2 tgid [[threadgroup_position_in_grid]],
+    uint2 lid2 [[thread_position_in_threadgroup]])
+{
+    uint h = tgid.x;
+    uint j = lid2.x;
+    if (h >= p.n_heads || j >= 32u) return;
+
+    float c, s;
+    asif_sincos_mtl(float(p.pos) * asif_rope_inv_freq_mtl(j), c, s);
+    uint q_idx = h * 64u + 2u * j;
+    float q0 = Q[q_idx], q1 = Q[q_idx + 1u];
+    Q[q_idx]      = (q0 * c) - (q1 * s);
+    Q[q_idx + 1u] = (q0 * s) + (q1 * c);
+
+    float k0 = K_in[q_idx], k1 = K_in[q_idx + 1u];
+    uint kv_idx = (h * p.max_t + p.pos) * 64u + 2u * j;
+    K_cache[kv_idx]      = (k0 * c) - (k1 * s);
+    K_cache[kv_idx + 1u] = (k0 * s) + (k1 * c);
+    V_cache[kv_idx]      = V_in[q_idx];
+    V_cache[kv_idx + 1u] = V_in[q_idx + 1u];
+}
+
+/* Kernel 8: Causal Multi-Head 1-Pass Power-of-Two Online FlashAttention (cur_len <= max_t) */
+struct CausalAttnParams { uint n_heads; uint max_t; uint cur_len; uint pad; };
+
+kernel void layer_mha_pow2_causal_kernel(
+    device const float *Q [[buffer(0)]],
+    device const float *K [[buffer(1)]],
+    device const float *V [[buffer(2)]],
+    device float *out [[buffer(3)]],
+    constant CausalAttnParams &p [[buffer(4)]],
+    uint2 tgid [[threadgroup_position_in_grid]],
+    uint2 lid2 [[thread_position_in_threadgroup]])
+{
+    uint h = tgid.x;
+    uint lid = lid2.x;
+    if (h >= p.n_heads || lid >= 64u) return;
+
+    const float inv_sqrt_d = 0.125f;
+    const float log2e = as_type<float>(0x3fb8aa3bu);
+    device const float *qh = Q + h * 64u;
+    device const float *Kh = K + h * p.max_t * 64u;
+    device const float *Vh = V + h * p.max_t * 64u;
+    device float *oh = out + h * 64u;
+
+    threadgroup float tg_dot[64];
+    threadgroup int   tg_n[16];
+    threadgroup float tg_w[16];
+    threadgroup int   tg_ce;
+    threadgroup float tg_csum;
+
+    float q_val = qh[lid];
+    int run_e = 0;
+    float denom = 0.0f;
+    float acc = 0.0f;
+    uint t_tiles = (p.cur_len + 15u) & ~15u;
+
+    for (uint c = 0u; c < t_tiles; c += 16u) {
+        for (uint k = 0u; k < 16u; k++) {
+            if (c + k < p.cur_len) {
+                tg_dot[lid] = q_val * Kh[(c + k) * 64u + lid];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid < 32u) tg_dot[lid] = tg_dot[lid] + tg_dot[lid + 32u];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid < 16u) tg_dot[lid] = tg_dot[lid] + tg_dot[lid + 16u];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid < 8u)  tg_dot[lid] = tg_dot[lid] + tg_dot[lid + 8u];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid < 4u)  tg_dot[lid] = tg_dot[lid] + tg_dot[lid + 4u];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid < 2u)  tg_dot[lid] = tg_dot[lid] + tg_dot[lid + 2u];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+                if (lid == 0u) {
+                    float sc = (tg_dot[0] + tg_dot[1]) * inv_sqrt_d;
+                    float t = sc * log2e;
+                    float nf = floor(t + 0.5f);
+                    tg_n[k] = int(nf);
+                    tg_w[k] = asif_exp2_poly(t - nf);
+                }
+            } else {
+                if (lid == 0u) { tg_n[k] = -1000000; tg_w[k] = 0.0f; }
+            }
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+        }
+
+        if (lid == 0u) {
+            int ce = -1000000;
+            for (uint k = 0u; k < 16u; k++) ce = max(ce, tg_n[k]);
+            tg_ce = ce;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        int ce = tg_ce;
+        if (lid < 16u && (c + lid < p.cur_len))
+            tg_w[lid] = asif_scale_pow2_down(tg_w[lid], ce - tg_n[lid]);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (lid == 0u) tg_csum = tree16_sum_tg(tg_w);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        float csum = tg_csum;
+
+        float v[16];
+        for (uint k = 0u; k < 16u; k++)
+            v[k] = (c + k < p.cur_len) ? (tg_w[k] * Vh[(c + k) * 64u + lid]) : 0.0f;
+        float a0 = v[0] + v[8],  a1 = v[1] + v[9],  a2 = v[2] + v[10], a3 = v[3] + v[11];
+        float a4 = v[4] + v[12], a5 = v[5] + v[13], a6 = v[6] + v[14], a7 = v[7] + v[15];
+        float b0 = a0 + a4, b1 = a1 + a5, b2 = a2 + a6, b3 = a3 + a7;
+        float tile_o = (b0 + b2) + (b1 + b3);
+
+        if (c == 0u) {
+            run_e = ce;
+            denom = csum;
+            acc = tile_o;
+        } else if (ce > run_e) {
+            int sh = ce - run_e;
+            denom = asif_scale_pow2_down(denom, sh) + csum;
+            acc = asif_scale_pow2_down(acc, sh) + tile_o;
+            run_e = ce;
+        } else {
+            int sh = run_e - ce;
+            denom = denom + asif_scale_pow2_down(csum, sh);
+            acc = acc + asif_scale_pow2_down(tile_o, sh);
+        }
+    }
+    oh[lid] = acc * (1.0f / denom);
+}
