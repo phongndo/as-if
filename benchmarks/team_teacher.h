@@ -9,7 +9,11 @@ static void teacher_loop(struct context s) {
         uint32_t h[4];
         size_t bytes = fread(h, 1, sizeof h, stdin);
         if (!bytes && feof(stdin)) break;
+#ifdef AS_IF_DISPATCH
+        if (bytes != sizeof h || !h[0] || h[0] > 127 || !strchr("S02UVRW", h[0]) ||
+#else
         if (bytes != sizeof h || !h[0] || h[0] > 127 || !strchr("S02UVR", h[0]) ||
+#endif
             h[1] > 1 || !h[2] || h[2] > batch_max || h[3] > batch_max) exit(2);
         int policy = h[0], all = h[1], prefix = h[2], steps = h[3];
         int rows = (all ? prefix : 1)+steps;

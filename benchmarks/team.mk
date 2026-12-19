@@ -46,6 +46,23 @@ build/team-sanitize: $(POOL_DEPS) experiments/matrix/team.c
 	$(POOL_FLAGS) $(TEAM_SAN) $(GREEDY_DRIVER) benchmarks/pool.c experiments/matrix/team.c \
 		build/fixed.o $(GREEDY_LINK) -o $@
 
+DISPATCH_BINS := build/dispatch build/dispatch-alt
+$(DISPATCH_BINS): $(POOL_DEPS) build/team.o
+	$(POOL_FLAGS) -DAS_IF_DISPATCH \
+		$(if $(filter %-alt,$@),build/fixed.o build/team.o benchmarks/pool.c \
+			$(GREEDY)/verify.c benchmarks/greedy.c,$(GREEDY_DRIVER) benchmarks/pool.c build/team.o build/fixed.o) \
+		$(GREEDY_LINK) -o $@
+
+build/dispatch-sanitize: $(POOL_DEPS) experiments/matrix/team.c
+	$(POOL_FLAGS) -DAS_IF_DISPATCH $(TEAM_SAN) $(GREEDY_DRIVER) benchmarks/pool.c experiments/matrix/team.c \
+		build/fixed.o $(GREEDY_LINK) -o $@
+
+.PHONY: bench-dispatch
+bench-dispatch: $(DISPATCH_BINS) build/dispatch-sanitize $(TEAM_REFS)
+	python3 -B tools/check_fixed.py --mapped-only $(DISPATCH_BINS) build/dispatch-sanitize
+	python3 -B tools/check_library.py $(LLAMA_BIN)/libggml-cpu.so $(DISPATCH_BINS) build/dispatch-sanitize
+	python3 -B benchmarks/dispatch.py --cpu $(TEAM_CPU) --check
+
 .PHONY: team-text
 TEAM_IMAGES := $(POOL_BINS) build/team-sanitize build/test-team build/test-team-sanitize
 team-text: proof $(TEAM_IMAGES)

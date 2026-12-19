@@ -148,7 +148,18 @@ bool llamafile_sgemm(const struct ggml_compute_params *p, int64_t m, int64_t n, 
         if (taken != (n > 1 && mode == '0')) abort();
         return taken;
     }
-    enum implementation impl = mode == 'U' ? ASSEMBLY : mode == 'V' ? COMPILER : LINKED;
+#ifdef AS_IF_DISPATCH
+    if (mode == 'W' && n == 1) {
+        ++w->rows;
+        return false;
+    }
+#endif
+    enum implementation impl =
+        (mode == 'U'
+#ifdef AS_IF_DISPATCH
+         || mode == 'W'
+#endif
+        ) ? ASSEMBLY : mode == 'V' ? COMPILER : LINKED;
     struct portion z;
     if (!team_product(impl, original_row, p->ith, count, m, n, k, a, lda, b, ldb, c, ldc, &z)
         || z.retries) abort();
@@ -172,7 +183,11 @@ void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params *p,
 }
 
 void matrix_select(int command) {
+#ifdef AS_IF_DISPATCH
+    if (!command || !strchr("02UVRW", command)) abort();
+#else
     if (!command || !strchr("02UVR", command)) abort();
+#endif
     mode = command;
     for (int i = 0; i < count; ++i) {
         struct worker *w = worker+i;
@@ -182,13 +197,21 @@ void matrix_select(int command) {
 
 void matrix_verify(int prompt, int steps, int all, int sequential) {
     if (steps || sequential || prompt <= 0 || prompt > 128) abort();
+#ifdef AS_IF_DISPATCH
+    bool hybrid = mode == 'W';
+#else
+    bool hybrid = false;
+#endif
     bool custom = mode != '0' && mode != '2';
+    unsigned expect_rows = hybrid ? (prompt == 1 ? 211u : (all ? 0u : 4u)) : 0u;
+    unsigned expect_ready = hybrid ? (211u - expect_rows) : (custom ? 211u : 0u);
     uint64_t outputs = 0;
     for (int i = 0; i < count; ++i) {
         const struct worker *w = worker+i;
         if (w->tid <= 0 || w->wide != (prompt == 1 ? 0u : (unsigned)prompt) ||
             w->attention != 30 || w->vector != (mode == '0' ? 0u : 30u) ||
-            w->long_queries != (prompt >= 64 ? 30u : 0u) || w->ready != (custom ? 211u : 0u) ||
+            w->long_queries != (prompt >= 64 ? 30u : 0u) || w->ready != expect_ready ||
+            (hybrid && w->rows != expect_rows) ||
             w->ready+w->rows+w->batch != 211u) abort();
         for (unsigned j = 0; j < 5; ++j) {
             unsigned last = prompt == 1 ? shape[j].total : all ? 0 : shape[j].final;
@@ -196,7 +219,8 @@ void matrix_verify(int prompt, int steps, int all, int sequential) {
         }
         outputs += w->outputs;
     }
-    uint64_t words = all ? 204672*prompt : 151872*prompt+52800;
+    uint64_t words = hybrid ? (prompt == 1 ? 0 : (all ? 204672*prompt : 151872*prompt))
+                            : (all ? 204672*prompt : 151872*prompt+52800);
     if (outputs != (custom ? words : 0)) abort();
 }
 

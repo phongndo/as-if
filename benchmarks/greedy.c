@@ -222,7 +222,9 @@ static bool read_request(struct request *r) {
     *r = (struct request){.kind=h[0], .mode=h[1], .method=h[2], .width=h[3], .limit=h[4],
                           .audit=h[5], .size=h[6], .extra=h[7]};
     if (r->kind > ids || !r->mode || r->mode > 127 ||
-#ifdef AS_IF_TEAM
+#ifdef AS_IF_DISPATCH
+        !strchr("S02UVRW", r->mode) ||
+#elif defined(AS_IF_TEAM)
         !strchr("S02UVR", r->mode) ||
 #else
         !strchr("S02UV", r->mode) ||
