@@ -10,3 +10,6 @@ clang -O2 -Wall -Wextra -Werror tests/cross/dot2.c "$source" -o build/cross/dot2
 build/cross/dot2-native | tee build/cross/native.words
 # The first line records initial FP control/status. NaN selection is target-specific.
 if [[ $# -eq 1 ]]; then diff -u "tests/cross/$1.words" build/cross/native.words; fi
+twosum=${source/eft_dot2/eft_twosum}
+clang -O2 -Wall -Wextra -Werror tests/cross/twosum.c "$twosum" -o build/cross/twosum-native
+build/cross/twosum-native

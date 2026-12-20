@@ -9,6 +9,9 @@ for [Ryzen 9950X](../tests/cross/zen5.words), [Apple M5 Pro](../tests/cross/m5.w
 and [RV64GCV emulation](../tests/cross/rvv.words). See the [run guide](running.md#cross-cpu-probes).
 No physical RISC-V result is available.
 
+See also [a finite-input TwoSum counterexample](addition-errors.md) with
+a finite high result but different physical NaN signs.
+
 ## Which bits agree in a compensated dot?
 
 One step per lane from `s = c = +0`, same input repeated across the vector.
