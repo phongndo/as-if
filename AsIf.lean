@@ -3,6 +3,11 @@ import AsIf.Float.Binary
 import AsIf.Float.IEEE754
 import AsIf.Float.Nearest
 import AsIf.Float.EFT
+import AsIf.Float.AddError
+import AsIf.Float.FastTwoSum
+import AsIf.Float.TwoSum
+import AsIf.Float.TwoSumOverflow
+import AsIf.Float.TwoSumFamily
 import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
 import AsIf.Optimizations.HypotCompare

@@ -1514,3 +1514,11 @@ run_cmd do
 #print axioms AsIf.PairRound.from_high
 #print axioms AsIf.PairRound.vanish
 #print axioms AsIf.PairRound.lost_ties
+#print axioms AsIf.EFT.RN.residual
+#print axioms AsIf.EFT.fastTwoSum
+#print axioms AsIf.EFT.components
+#print axioms AsIf.EFT.twoSum
+#print axioms AsIf.EFT.RN.overflow_iff
+#print axioms AsIf.EFT.RN.ordered_safe
+#print axioms AsIf.EFT.TwoSumFamily.coverage
+#print axioms AsIf.EFT.TwoSumFamily.distinct

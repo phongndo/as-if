@@ -44,4 +44,53 @@ all swapped orders the signed error was exactly the required half
 step. Both controls had exact sums and zero errors. The same tests
 passed on the two CPUs and all six emulated configurations in the
 [cross-CPU replay](running.md#cross-cpu-probes). No physical RISC-V
-execution is inferred. This count describes the constructed family.
+execution is inferred. The following proof establishes completeness.
+
+## Are there other finite-sum failures?
+
+**No, for this binary32 order under nearest-even with gradual underflow.**
+The [coverage and distinctness theorems](../AsIf/Float/TwoSumFamily.lean)
+give a bijective enumeration by indices 0 through 8,388,605. They work
+over exact signed integer multiples of the least subnormal. This identifies
+the two zeros, but neither operand is zero in any failure. The enumeration
+checks representability of both inputs and finiteness of the first sum.
+It characterizes overflow of the next subtraction without enumerating
+2⁶⁴ pairs. The [remaining steps](../AsIf/Float/TwoSum.lean) cannot overflow
+if those two operations have finite results.
+
+Here is the key restriction. With e = s − (a+b), the exact argument of
+the second operation is b+e. Since |b| ≤ Ω and |e| ≤ δ/2, reaching
+the overflow threshold requires equality in both bounds with matching
+signs. [The formal criterion](../AsIf/Float/TwoSumOverflow.lean)
+is necessary and sufficient. Reflect both inputs to take b positive.
+Equality in the error bound requires the spacing immediately **below**
+s to be δ. At the start of the top binade that spacing is only δ/2.
+Every admissible s is therefore an even significand strictly inside
+the binade. Solving a = s−Ω−δ/2 gives exactly the family above.
+
+## Why all later operations are exact
+
+* [Representability](../AsIf/Float/AddError.lean) follows from
+  two facts. The initial error is no larger in magnitude than the
+  smaller operand, since the larger one is itself a candidate.
+  When |s| is at least the smaller magnitude the error is a multiple
+  of that operand's spacing. Otherwise the error is a multiple of
+  s's spacing while at most half that spacing, so it is zero.
+* [FastTwoSum](../AsIf/Float/FastTwoSum.lean) applies for |a| ≥ |b|.
+  For |s| ≥ |a| use |s| ≤ 2|a|, the common sign and divisibility
+  by a's spacing. For |b| < |s| < |a| the magnitude of s−a is at
+  most |b| plus half of s's spacing. It fits on the lattice of s.
+  Thus v is exact and b−v is the representable error already proved.
+* For |a| ≤ |b| and |s| ≥ |a|, apply FastTwoSum to s and −a.
+  It gives p = s−v exactly, and a−p is the negation of that addition's
+  error. Also |b−v| ≤ 2|e| ≤ |b|/2 for at least three bits of
+  precision, so Sterbenz gives exact subtraction. In the remaining
+  cancellation case the first sum is exact. The sum of the two
+  recovered parts is itself the representable error.
+
+The exact-transform algorithms and their general overflow hazard are
+known techniques and results. The checked enumeration and comparison
+to the particular assembly invocations are separate contributions.
+Priority of the exact classification is unresolved. The result
+concerns a single addition. It does not imply that a compensated
+reduction rounds correctly or that arbitrarily permuted terms agree.
