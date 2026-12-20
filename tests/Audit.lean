@@ -663,6 +663,11 @@ run_cmd do
 #print axioms AsIf.X86.PackedGemmVNNI.decode_done
 #print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_loop_correct
 #print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_batch_invariant
+#print axioms AsIf.X86.EFTDot2.decode_entry
+#print axioms AsIf.X86.EFTDot2.decode_loop
+#print axioms AsIf.X86.EFTDot2.decode_done
+#print axioms AsIf.X86.EFTDot2.dot2Run_lane_eq
+#print axioms AsIf.X86.EFTDot2.dot2_avx512_loop_correct
 #print axioms AsIf.AArch64.QuantDotSDOT.decode_ok
 #print axioms AsIf.AArch64.QuantDotSDOT.sdot_block32_exact_intDot
 #print axioms AsIf.AArch64.QuantDotSDOT.sdot_eq_vnni_block32
@@ -685,3 +690,10 @@ run_cmd do
 #print axioms AsIf.TanhErfCompare.monotone_cut_eq_iff
 #print axioms AsIf.TanhErfCompare.saturation_plateau_eq_iff
 #print axioms AsIf.TanhErfCompare.tanh_erf_finite_saturation_witness
+#print axioms AsIf.SigmoidCompare.comp_antitone_antitone
+#print axioms AsIf.SigmoidCompare.composite_sigmoid_monotone
+#print axioms AsIf.SigmoidCompare.sigmoid_all_ordered_cuts
+#print axioms AsIf.SigmoidCompare.sigmoid_sat_finite
+#print axioms AsIf.SigmoidCompare.sigmoid_saturation_refutes_inf
+#print axioms AsIf.SigmoidCompare.sigmoid_f64_double_round_witness
+#print axioms AsIf.SigmoidCompare.rto_negative_tail_rounds_down

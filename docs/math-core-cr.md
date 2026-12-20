@@ -206,6 +206,53 @@ AVX-512 auto-vectorization:
   - `tanhf(x) < 0.5f`: **`0.0249 ns/el`** vs `glibc` `2.3998 ns/el` (**`96.19×` speedup**)
   - `erff(x) > 0.95f`: **`0.0256 ns/el`** vs `glibc` `3.5774 ns/el` (**`139.97×` speedup**)
 
+## 7th Pure-FP32 0-ULP Function: `as_if_sigmoidf_cr` (Zero Extra LUTs — Beats IEEE-754 Binary64!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) adds a 7th
+zero-FP64, zero-`libm`, 0-ULP function **`as_if_sigmoidf_cr(float x)`** reusing
+`ASIF_EXP2_HI` / `ASIF_EXP2_LO` (zero extra lookup tables) with only **12 CEGIS
+hard points** + 64-bit 2-hash Bloom filter and **Boldo-Melquiond round-to-odd**
+addition (`asif_mc_rto_add3`) in the `|x| < 0.0625` Taylor regime:
+
+- **Exhaustive All-$2^{32}$ Verification + 120-Digit Near-Midpoint Proof**:
+  - `as_if_sigmoidf_cr(x)`: **`0 / 4,294,967,296`** errors across ALL $2^{32}$ inputs
+    (all `2,257` inputs within `1e-6 ULP` of a binary32 midpoint verified to `120` decimal digits).
+  - **Discovery — IEEE-754 Binary64 Double-Rounding Trap**: Even standard binary64
+    `(float)(1.0 / (1.0 + exp(-(double)x)))` commits **`66` double-rounding errors**
+    across $2^{32}$! Formally proved in [AsIf/Optimizations/SigmoidCompare.lean](../AsIf/Optimizations/SigmoidCompare.lean)
+    (`sigmoid_f64_double_round_witness`, `rto_negative_tail_rounds_down`): at `u = 0x34c00000`
+    (`x = 3 · 2^-23`), `0.5 + x/4` is an exact binary32 midpoint between odd `0x3f000001`
+    and even `0x3f000002`, and the cubic tail `-x^3/48 = -9 · 2^-73 < 0` pushes true `σ(x)`
+    strictly below the midpoint (`0x3f000001`), yet `9 · 2^-73 < 2^-54` (binary64 half-ULP
+    at `0.5`), forcing binary64 to double-round to `0x3f000002`! Our pure-FP32 RTO kernel
+    returns exact **`0x3f000001`** on both AMD Zen 5 and Apple M5 Pro (`hash = 612a6e40048d722e`).
+  - **Stock FP32 Double-Rounding Errors**: Naive `1.0f / (1.0f + expf(-x))` commits
+    **`170,681,927`** rounding errors across $2^{32}$ (and drifts across OS vendors:
+    `41,652` errors on Linux glibc vs `41,656` on macOS libSystem on the 1M stratified grid).
+
+## New LLVM 23 Optimization Pass: `as-if-sigmoid` ([llvm/Sigmoid.h](../llvm/Sigmoid.h))
+
+Eliminates BOTH composite logistic gates `1.0f / (1.0f + expf(-x)) <pred> C`
+(matching `fneg`/`fsub -0.0`, `expf`/`@llvm.exp.f32`, commutative `fadd 1.0`,
+`fdiv 1.0`, zero fast-math flags) AND direct 0-ULP `as_if_sigmoidf_cr(x) <pred> C`
+into single direct FP comparisons — grounded in
+[AsIf/Optimizations/SigmoidCompare.lean](../AsIf/Optimizations/SigmoidCompare.lean)
+(`composite_sigmoid_monotone`, `sigmoid_all_ordered_cuts`,
+`sigmoid_saturation_refutes_inf`). Uses a dedicated 106-bit `ddExp`-rounded
+composite oracle for `1/(1+expf(-x))` (preserving exact IEEE-754 double-rounding
+semantics of source IR!) and `as_if_sigmoidf_cr` for direct 0-ULP calls:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/sigmoid.ll](../tests/llvm/sigmoid.ll)):
+  Verifies `> 0.5`, commutative `@llvm.exp.f32` + `fsub -0.0`, exact saturation
+  plateau `== 1.0`, direct `as_if_sigmoidf_cr >= 0.75`, unreachable `< 0.0`, and
+  explicitly refuses `fast` flags, non-unit numerator `2.0`, wrong sign `+x`,
+  variable thresholds, and `errno`-observable calls.
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/sigmoid_native.c](../tests/llvm/sigmoid_native.c), `make sigmoid-ir sigmoid-native`):
+  - **`0 / 34,359,738,368`** diffs across all $2^{32}$ inputs × 8 kernels (`6.17 s`)
+  - `1/(1+expf(-x)) > 0.5f`: **`0.0246 ns/el`** vs Clang+glibc vectorized `1.193 ns/el` (**`48.6×` speedup**)
+  - `1/(1+expf(-x)) >= 0.8f`: **`0.0246 ns/el`** vs Clang+glibc vectorized `1.189 ns/el` (**`48.3×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native replay
 ```

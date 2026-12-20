@@ -595,6 +595,20 @@ packed-gemm-vnni: build/test-packed-gemm-vnni
 packed-gemm-vnni-text: proof build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
 	python3 tools/check_text.py AsIf.X86.PackedGemmVNNI.bytes as_if_vnni_gemm_2x2_loop build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
 
+build/eft_dot2-x86_64.o: kernels/x86_64/eft_dot2.S kernels/targets.mk | build
+	clang -c $< -o $@
+
+build/test-eft-dot2: tests/kernels/eft_dot2.c build/eft_dot2-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/eft_dot2.c build/eft_dot2-x86_64.o -lm -o $@
+
+.PHONY: eft-dot2 eft-dot2-text
+check: eft-dot2 eft-dot2-text
+eft-dot2: build/test-eft-dot2
+	./build/test-eft-dot2
+
+eft-dot2-text: proof build/eft_dot2-x86_64.o build/test-eft-dot2
+	python3 tools/check_text.py AsIf.X86.EFTDot2.bytes as_if_dot2_avx512_loop build/eft_dot2-x86_64.o build/test-eft-dot2
+
 build/quantdot_sdot-aarch64.o: kernels/aarch64/quantdot_sdot.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -march=armv8.4-a+dotprod -c $< -o $@
 

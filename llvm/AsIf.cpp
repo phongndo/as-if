@@ -9,6 +9,7 @@
 #include "Hypot.h"
 #include "Odd.h"
 #include "Rsqrt.h"
+#include "Sigmoid.h"
 #include "TanhErf.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -231,6 +232,7 @@ enum class Strategy {
   ExpLog,
   ActGate,
   Rsqrt,
+  Sigmoid,
   TanhErf
 };
 
@@ -390,6 +392,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return foldActGate(Cmp);
   if (Kind == Strategy::Rsqrt)
     return asif::foldRsqrt(Cmp);
+  if (Kind == Strategy::Sigmoid)
+    return asif::foldSigmoid(Cmp);
   if (Kind == Strategy::TanhErf)
     return asif::foldTanhErf(Cmp);
   Pred P = Cmp.getPredicate();
@@ -478,6 +482,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::ActGate));
                   else if (Name == "as-if-rsqrt")
                     FPM.addPass(AsIfPass(Strategy::Rsqrt));
+                  else if (Name == "as-if-sigmoid")
+                    FPM.addPass(AsIfPass(Strategy::Sigmoid));
                   else if (Name == "as-if-tanh-erf")
                     FPM.addPass(AsIfPass(Strategy::TanhErf));
                   else

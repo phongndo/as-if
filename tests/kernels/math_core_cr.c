@@ -119,6 +119,25 @@ int main(int argc, char **argv) {
                f2u(dbl_rnd), f2u(single_rnd));
     }
 
+    /* 1b. Hardware witness: pure-FP32 as_if_sigmoidf_cr beats IEEE-754 binary64 double-rounding! */
+    {
+        volatile float xw = u2f(0x34c00000u); /* 3 * 2^-23: binary64 double-rounds to 0x3f000002 */
+        float sig_f64 = (float)(1.0 / (1.0 + exp(-(double)xw)));
+        float sig_cr  = as_if_sigmoidf_cr(xw);
+        if (f2u(sig_f64) != 0x3f000002u || f2u(sig_cr) != 0x3f000001u) {
+            fprintf(stderr, "FATAL: sigmoid f64 double-round witness mismatch (f64=0x%08x cr=0x%08x)!\n",
+                    f2u(sig_f64), f2u(sig_cr));
+            return 1;
+        }
+        volatile float xw2 = u2f(0xba928601u); /* binary64 double-rounds to 0x3effdb5e vs exact 0x3effdb5f */
+        if (f2u(as_if_sigmoidf_cr(xw2)) != 0x3effdb5fu) {
+            fprintf(stderr, "FATAL: sigmoid 0xba928601 mismatch!\n");
+            return 1;
+        }
+        printf("Witness: sigmoid(0x34c00000) binary64=0x%08x (double-round!) vs pure-FP32 CR=0x%08x  PASS\n",
+               f2u(sig_f64), f2u(sig_cr));
+    }
+
     const char *names[6] = { "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff" };
 
     /* 2. Stratified + Hard-Point + RoPE Verification (canonical cross-silicon hashes!) */
@@ -182,6 +201,36 @@ int main(int argc, char **argv) {
         printf("  RoPE 0-ULP sincos (65536 angles): cr_errs=%llu  libm_errs=%llu  hash=%016llx\n",
                (unsigned long long)rope_errs, (unsigned long long)rope_libm_errs, (unsigned long long)h_rope);
         total_cr_errs += rope_errs;
+    }
+
+    /* 3b. Exact 0-ULP sigmoidf (7th function, zero extra LUTs, beats IEEE-754 binary64!) */
+    {
+        uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
+        for (uint32_t k = 0; k < 1048576u; k++) {
+            uint32_t u = (k << 12) | ((k * 2654435761u) & 0xfffu);
+            float x = u2f(u);
+            float cr = as_if_sigmoidf_cr(x);
+            float nv = 1.0f / (1.0f + expf(-x));
+            float rf = (float)(1.0 / (1.0 + exp(-(double)x)));
+            uint32_t uc = f2u(cr), un = f2u(nv), ur = f2u(rf);
+            if ((ur & 0x7fffffffu) <= 0x7f800000u) {
+                h ^= (uint64_t)uc;
+                h *= 1099511628211ULL;
+                if (uc != ur) ec++;
+                if (un != uc) el++;
+            } else if ((uc & 0x7fffffffu) <= 0x7f800000u) {
+                ec++;
+            }
+        }
+        for (int i = 0; i < ASIF_HARD_SIGMOID_N; i++) {
+            uint32_t uc = f2u(as_if_sigmoidf_cr(u2f(ASIF_HARD_SIGMOID[i][0])));
+            h ^= (uint64_t)uc;
+            h *= 1099511628211ULL;
+            if (uc != ASIF_HARD_SIGMOID[i][1]) ec++;
+        }
+        printf("  sigmoidf stratified+hard: cr_errs=%llu  naive_fp32_errs=%llu  hash=%016llx\n",
+               (unsigned long long)ec, (unsigned long long)el, (unsigned long long)h);
+        total_cr_errs += ec;
     }
 
     /* 4. Optional Exhaustive All-2^32 Sweep (`--all`) */

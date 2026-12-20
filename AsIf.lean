@@ -89,7 +89,9 @@ import AsIf.Optimizations.SciLinAlg
 import AsIf.Optimizations.SimdBloomGuard
 import AsIf.Optimizations.TransformerCompose
 import AsIf.X86.PackedGemmVNNI
+import AsIf.X86.EFTDot2
 import AsIf.AArch64.QuantDotSDOT
 import AsIf.AArch64.PackedGemmSDOT
 import AsIf.RISCV.QuantDotRVV
 import AsIf.Optimizations.TanhErfCompare
+import AsIf.Optimizations.SigmoidCompare

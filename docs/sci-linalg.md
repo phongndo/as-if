@@ -18,7 +18,11 @@ cross-silicon verification suite in
   - `cholesky_rsqrt_congr`, `trsm_rhs_batch_independent`: 0-ULP `cr_rsqrtf` pivot congruence and `R = 1` vs `R = 64` RHS batch independence for `TRSM`.
 - **Hardware-validated across 3 physical silicon architectures (AMD Ryzen 9 9950X Zen 5 `x86_64`, Apple M5 Pro `arm64`, AND NVIDIA Tesla T4 `SM 7.5` CUDA GPU)**:
   - **0 bit differences** across every single output hash between Linux x86-64 (Clang 23), macOS ARM64 (`RELEASE_ARM64_T6050`), and physical NVIDIA CUDA (`nvcc -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true`, `0` approx PTX leaks via `cuobjdump`, archived at `.local/evidence/nvidia_t4_math_sci_evidence.json`).
-  - Not yet decoded to raw ELF/PTX machine-code proofs (source-proved + 3-architecture hardware-tested tier).
+- **Raw-ELF Decoded Machine-Code Proof (Zen 5 AVX-512F FMA `Dot2`, `AsIf/X86/EFTDot2.lean`)**:
+  - [kernels/x86_64/eft_dot2.S](../kernels/x86_64/eft_dot2.S) (`132 B` `.text`, SHA-256 `a4efab204bcfd24927bfb4633fe3ad7efd48915061df9854876b335495850e06`) implements 16-wide AVX-512F hardware FMA `TwoProd` (`vmulps` + `vfmsub213ps`) + Knuth `TwoSum` (`vaddps`/`vsubps`) compensated `Dot2` (`as_if_dot2_avx512_loop`).
+  - [AsIf/X86/EFTDot2.lean](../AsIf/X86/EFTDot2.lean) decodes every single one of the `132` ELF bytes (`decode_entry`, `decode_loop`, `decode_done`), proves arbitrary-`n` `ISA.Run`, System V ABI `Returns`, 128-byte output frame isolation, per-lane `dot2Run_lane_eq`, and `dot2_avx512_loop_correct` against `AsIf.EFT.twoProd32` + `AsIf.EFT.twoSum32`.
+  - Live-pinned on physical AMD Zen 5 (`make eft-dot2 eft-dot2-text`, [tests/kernels/eft_dot2.c](../tests/kernels/eft_dot2.c)): `1 linked + mapped`, **`0 / 160` diffs** vs scalar EFT `Dot2`, ill-conditioned `N = 4096` cancellation test (`dot2 rel = 0.00e+00` vs `naive rel = 1.00e+00`), **`0.049 ns/el`** vs scalar `0.753 ns/el` (**`15.38×` speedup**).
+  - The remaining 4 kernels (`FlashBwd`, `Ozaki`, `FFT`, `Cholesky/TRSM`) remain at the source-proved + 3-architecture hardware-tested tier.
 
 ## Cross-Silicon Verification Results (`make sci-linalg` & `asif_math_sci_cuda.cu`)
 

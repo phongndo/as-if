@@ -14,9 +14,10 @@ OPT_CBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cbrt -verify-each
 OPT_EXPLOG := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-explog -verify-each
 OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-each
 OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
+OPT_SIGMOID := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sigmoid -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/TanhErf.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -172,4 +173,16 @@ tanherf-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/tanherf_native.c build/tanherf_native.opt.o -lm -o build/test-tanherf-llvm
 	./build/test-tanherf-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native multiarch-codegen
+.PHONY: sigmoid-ir sigmoid-native
+sigmoid-ir: $(PLUGIN)
+	$(OPT_SIGMOID) -S tests/llvm/sigmoid.ll -o build/sigmoid.after.ll
+	FileCheck tests/llvm/sigmoid.ll --input-file=build/sigmoid.after.ll
+
+sigmoid-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/sigmoid_native.c -o build/sigmoid_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-sigmoid),default<O3>" -verify-each build/sigmoid_native.before.ll -o build/sigmoid_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/sigmoid_native.opt.bc -o build/sigmoid_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/sigmoid_native.c build/sigmoid_native.opt.o -lm -o build/test-sigmoid-llvm
+	./build/test-sigmoid-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native multiarch-codegen
