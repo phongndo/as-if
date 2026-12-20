@@ -1,28 +1,10 @@
 #!/usr/bin/env python3
-"""Google Cloud TPU (v5e / v6e) 5-Silicon, 4-Vendor Bit-Exact SciLin & DetTrain Suite (`as-if`).
+"""Fixed scientific workload for JAX and a portable integer control.
 
-Verifies ZERO bit differences across ALL 9 canonical hashes against:
-  - AMD Ryzen 9 9950X (Zen 5 AVX-512F)
-  - Apple M5 Pro ARM64 CPU (NEON)
-  - Apple M5 Pro 20-Core Metal 4 GPU (Zero FP64)
-  - NVIDIA Tesla T4 CUDA GPU (Zero FP64)
-  - Google Cloud TPU v5e / v6e (JAX/XLA, Zero FP64 EFT!)
-
-Suites (all strictly pure-FP32, zero FP64, zero vendor SFU/VPU approx leaks):
-  1. 1024-pt Cooley-Tukey Radix-2 FFT + PowerSpec (0-ULP cospif/sinpif + Pillar #10 + Pillar #27)
-  2. 64x64 SPD Cholesky (A = L L^T) + Forward/Backward TRSM (0-ULP rsqrtf + Dot2 + Pillar #11)
-  3. 64x64 Power-of-Two FlashAttention-2 Forward + Full Backward (O, dQ, dK, dV; 0-ULP exp2f + Dot2 + Pillar #24)
-  4. 64x64 Compensated Dot2 Reproducible GEMM (B=1 vs B=64 = 0/4096)
-
-Also quantifies real Google Cloud TPU native JAX/XLA drift (`jnp.fft.fft`,
-`jnp.linalg.cholesky`, `jnp.linalg.solve`, naive `jax.nn.softmax` attention,
-and `jnp.matmul` MXU `B=1` vs `B=64`) on the EXACT same inputs!
-
-Usage:
-  Local stdlib verification (no JAX needed):
-    python3 kernels/tpu/asif_scilin_tpu.py --dry-run-stdlib
-  Google Cloud TPU (v5e / v6e):
-    python3 kernels/tpu/asif_scilin_tpu.py --json out.json
+The stdlib path checks only FFT, power, Cholesky, solve and GEMM.
+The JAX path also checks dense causal attention forward and backward.
+Arithmetic, backend and input coverage are documented in
+docs/training-audit.md and docs/jax-audit.md.
 """
 
 from __future__ import annotations
@@ -514,14 +496,19 @@ def run_stdlib_dry_run() -> dict:
 
 
 # =============================================================================
-# 2. Google Cloud TPU (JAX / XLA) Full Pure-FP32 0-ULP SciLin + DetTrain Suite
+# 2. JAX arithmetic and fixed scientific workloads
 # =============================================================================
-def jax_primitives():
+def jax_primitives(*, integer=True):
     """Expose the same operations to the word tests and the scientific workload."""
     from types import SimpleNamespace
 
     import jax.numpy as jnp  # ty: ignore[import-not-found]
     from jax import lax  # ty: ignore[import-not-found]
+
+    if __package__:
+        from . import binary32_jax as words
+    else:
+        import binary32_jax as words
 
     def u2f_j(u):
         return lax.bitcast_convert_type(jnp.asarray(u, dtype=jnp.uint32), jnp.float32)
@@ -538,7 +525,8 @@ def jax_primitives():
     def ssub(a, b):
         return lax.optimization_barrier(lax.sub(a, b))
 
-    # Strictly Pure-FP32 EFT Primitives (ZERO FP64, ZERO VPU approx, ZERO FMA contraction!)
+    # Split arithmetic for bounded reduced arguments. A barrier is not
+    # a general IEEE guarantee. See the subnormal and overflow witnesses.
     def twoprod_f32(a, b):
         p = smul(a, b)
         c = jnp.float32(4097.0)
@@ -567,14 +555,6 @@ def jax_primitives():
         s = sadd(a, b)
         e = ssub(b, ssub(s, a))
         return s, e
-
-    def exact_sign3_f32(x0, x1, x2):
-        t1, e1 = twosum_f32(x0, x1)
-        t2, e2 = twosum_f32(t1, x2)
-        t3, e3 = twosum_f32(e1, e2)
-        hi, lo = twosum_f32(t2, t3)
-        hi2, lo2 = twosum_f32(hi, e3)
-        return jnp.where(hi2 != jnp.float32(0.0), hi2, lax.add(lo, lo2))
 
     def fma_f32(a, b, c):
         p_hi, p_lo = twoprod_f32(a, b)
@@ -614,94 +594,6 @@ def jax_primitives():
         pl = fma_f32(al, b, pl)
         return fast2sum_f32(ph, pl)
 
-    def fdiv_cr_jax(a, b):
-        a = a.astype(jnp.float32)
-        b = b.astype(jnp.float32)
-        ua = f2u_j(a)
-        ub = f2u_j(b)
-        sgn = (ua ^ ub) & jnp.uint32(0x80000000)
-        a_zero = (ua & jnp.uint32(0x7FFFFFFF)) == 0
-        ea = ((ua >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
-        eb = ((ub >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
-        a1 = u2f_j(jnp.uint32(0x3F800000) | (ua & jnp.uint32(0x007FFFFF)))
-        b1 = u2f_j(jnp.uint32(0x3F800000) | (ub & jnp.uint32(0x007FFFFF)))
-        r = u2f_j(jnp.uint32(0x7EF311C2) - f2u_j(b1))
-        for _ in range(3):
-            p, e = twoprod_f32(b1, r)
-            r = fma_f32(r, lax.sub(lax.sub(jnp.float32(1.0), p), e), r)
-        q = lax.mul(a1, r)
-        p, e = twoprod_f32(q, b1)
-        q = fma_f32(lax.sub(lax.sub(a1, p), e), r, q)
-        p, e = twoprod_f32(q, b1)
-        res = exact_sign3_f32(a1, -p, -e)
-        qu = f2u_j(q)
-        qn = u2f_j(qu - jnp.uint32(1))
-        qp = u2f_j(qu + jnp.uint32(1))
-        neg_r = res < jnp.float32(0.0)
-        pos_r = res > jnp.float32(0.0)
-        lo_end = jnp.where(neg_r, qn, q)
-        hi_end = jnp.where(neg_r, q, qp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
-        s_hi, s_lo = twoprod_f32(lo_end, b1)
-        rm = exact_sign3_f32(lax.sub(s_hi, a1), lax.mul(h, b1), s_lo)
-        q_odd = (qu & jnp.uint32(1)) != 0
-        step_dn = neg_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
-        step_up = pos_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
-        q = jnp.where(step_dn, qn, jnp.where(step_up, qp, q))
-        qu2 = f2u_j(q)
-        q_exp = ((qu2 >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
-        out_e = ea - eb + q_exp
-        out_u = (
-            sgn
-            | (out_e.astype(jnp.uint32) << jnp.uint32(23))
-            | (qu2 & jnp.uint32(0x007FFFFF))
-        )
-        return u2f_j(jnp.where(a_zero, sgn, out_u))
-
-    def cr_rsqrtf_jax(x):
-        ux = f2u_j(x)
-        e = (ux >> jnp.uint32(23)).astype(jnp.int32) - jnp.int32(127)
-        k = e >> jnp.int32(1)
-        odd = e & jnp.int32(1)
-        ua = ((jnp.int32(127) + odd).astype(jnp.uint32) << jnp.uint32(23)) | (
-            ux & jnp.uint32(0x007FFFFF)
-        )
-        a = u2f_j(ua)
-        y = u2f_j(jnp.uint32(0x5F375A86) - (ua >> jnp.uint32(1)))
-        ha = lax.mul(jnp.float32(0.5), a)
-        y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
-        y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
-        y2_hi, y2_lo = twoprod_f32(y, y)
-        ay2_hi, ay2_lo = twoprod_f32(a, y2_hi)
-        ay2_lo = fma_f32(a, y2_lo, ay2_lo)
-        r = lax.sub(lax.sub(jnp.float32(1.0), ay2_hi), ay2_lo)
-        y = fma_f32(lax.mul(jnp.float32(0.5), y), r, y)
-        p_hi, p_lo = twoprod_f32(y, y)
-        q_hi, q_lo = twoprod_f32(a, p_hi)
-        q_lo = fma_f32(a, p_lo, q_lo)
-        res = lax.add(lax.sub(q_hi, jnp.float32(1.0)), q_lo)
-        yu = f2u_j(y)
-        yn = u2f_j(yu - jnp.uint32(1))
-        yp = u2f_j(yu + jnp.uint32(1))
-        pos_r = res > jnp.float32(0.0)
-        neg_r = res < jnp.float32(0.0)
-        lo_end = jnp.where(pos_r, yn, y)
-        hi_end = jnp.where(pos_r, y, yp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
-        s_hi, s_lo = twoprod_f32(lo_end, lo_end)
-        c1 = lax.mul(lax.mul(jnp.float32(2.0), lo_end), h)
-        t_hi = lax.add(s_hi, c1)
-        t_lo = lax.add(lax.add(lax.add(lax.sub(s_hi, t_hi), c1), s_lo), lax.mul(h, h))
-        am_hi, am_lo = twoprod_f32(a, t_hi)
-        am_lo = fma_f32(a, t_lo, am_lo)
-        rm = lax.add(lax.sub(am_hi, jnp.float32(1.0)), am_lo)
-        y_odd = (yu & jnp.uint32(1)) != 0
-        step_dn = pos_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & y_odd))
-        step_up = neg_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & y_odd))
-        y = jnp.where(step_dn, yn, jnp.where(step_up, yp, y))
-        out_u = f2u_j(y) - (k.astype(jnp.uint32) << jnp.uint32(23))
-        return u2f_j(out_u)
-
     exp2_hi_tbl = u2f_j(jnp.array(EXP2_HI, dtype=jnp.uint32))
     exp2_lo_tbl = u2f_j(jnp.array(EXP2_LO, dtype=jnp.uint32))
     sin64_hi_tbl = u2f_j(jnp.array(SIN64_HI, dtype=jnp.uint32))
@@ -712,6 +604,13 @@ def jax_primitives():
     def exp2f_cr_jax(x):
         ux = f2u_j(x)
         ax = ux & jnp.uint32(0x7FFFFFFF)
+        # Range-reduce only safe operands. Handle the external limits
+        # using input words, avoiding an out-of-range conversion to int.
+        negative = ux >= jnp.uint32(0x80000000)
+        high = ~negative & (ax >= jnp.uint32(0x43000000))
+        low = negative & (ax >= jnp.uint32(0x43160000))
+        tiny = ax < jnp.uint32(0x33000000)
+        x = jnp.where(high | low | tiny, jnp.float32(0), x)
         kf = jnp.rint(lax.mul(x, jnp.float32(64.0)))
         ki = kf.astype(jnp.int32)
         r = fma_f32(kf, jnp.float32(-0.015625), x)
@@ -727,17 +626,14 @@ def jax_primitives():
         ph, pl = df_mul_f(ph, pl, r)
         vh, vl = df_add(th, tl, *df_mul(th, tl, ph, pl))
         vh, vl = fast2sum_f32(vh, vl)
-        y = lax.add(vh, vl)
-        k_clip = jnp.clip(k, -126, 127)
-        res = lax.mul(
-            y, u2f_j((k_clip + jnp.int32(127)).astype(jnp.uint32) << jnp.uint32(23))
-        )
-        res = jnp.where(ax < jnp.uint32(0x33000000), lax.add(jnp.float32(1.0), x), res)
-        res = jnp.where(ax == jnp.uint32(0), jnp.float32(1.0), res)
-        res = jnp.where(x <= jnp.float32(-150.0), jnp.float32(0.0), res)
+        bits = words.scale_pair(f2u_j(vh), f2u_j(vl), k)
+        bits = jnp.where(tiny, jnp.uint32(words.ONE), bits)
+        bits = jnp.where(high, jnp.uint32(words.INF), bits)
+        bits = jnp.where(low, jnp.uint32(0), bits)
+        bits = jnp.where(ax > words.INF, jnp.uint32(words.NAN), bits)
         for hx, hy in HARD_EXP2:
-            res = jnp.where(ux == jnp.uint32(hx), u2f_j(hy), res)
-        return res
+            bits = jnp.where(ux == jnp.uint32(hx), jnp.uint32(hy), bits)
+        return u2f_j(bits)
 
     def sincos_reduced_jax(rh, rl):
         jf = jnp.rint(lax.mul(rh, u2f_j(0x41A2F983)))
@@ -776,7 +672,9 @@ def jax_primitives():
         ux = f2u_j(x)
         sign = ux & jnp.uint32(0x80000000)
         ax = ux & jnp.uint32(0x7FFFFFFF)
-        a = u2f_j(ax)
+        tiny = ax < jnp.uint32(0x2B800000)
+        integral = ax >= jnp.uint32(0x4B000000)
+        a = u2f_j(jnp.where(tiny | integral, jnp.uint32(0), ax))
         kf = jnp.rint(lax.mul(a, jnp.float32(2.0)))
         q = kf.astype(jnp.int32) & jnp.int32(3)
         t = lax.sub(a, lax.mul(jnp.float32(0.5), kf))
@@ -803,7 +701,7 @@ def jax_primitives():
         sin_out = jnp.where(
             t == jnp.float32(0.0), sv_exact, u2f_j(f2u_j(sv_raw) ^ sign)
         )
-        sin_out = jnp.where(ax == jnp.uint32(0), x, sin_out)
+        sin_out = u2f_j(jnp.where(tiny, sign | words.tiny_sinpi(ax), f2u_j(sin_out)))
         for hx, hy in HARD_SINPI:
             sin_out = jnp.where(
                 ax == jnp.uint32(hx), u2f_j(sign | jnp.uint32(hy)), sin_out
@@ -827,18 +725,47 @@ def jax_primitives():
         cos_out = jnp.where(ax < jnp.uint32(0x38800000), jnp.float32(1.0), cos_out)
         for hx, hy in HARD_COSPI:
             cos_out = jnp.where(ax == jnp.uint32(hx), u2f_j(hy), cos_out)
-        return cos_out, sin_out
+        # From 2^23 through 2^24 the low bit is integer parity.
+        # Thereafter every finite value is an even integer.
+        odd = (ax < jnp.uint32(0x4B800000)) & ((ax & jnp.uint32(1)) != 0)
+        integer_cos = jnp.where(odd, jnp.float32(-1), jnp.float32(1))
+        cos_out = jnp.where(integral, integer_cos, cos_out)
+        nan = jnp.uint32(words.NAN)
+        return (
+            u2f_j(jnp.where(ax >= words.INF, nan, f2u_j(cos_out))),
+            u2f_j(jnp.where(ax >= words.INF, nan, f2u_j(sin_out))),
+        )
+
+    def as_float(fn):
+        def operation(*args):
+            return u2f_j(fn(*(f2u_j(a) for a in args)))
+
+        return operation
+
+    def integer_product(a, b):
+        x, y = f2u_j(a), f2u_j(b)
+        p = words.mul(x, y)
+        return u2f_j(p), u2f_j(words.fma(x, y, p ^ jnp.uint32(words.SIGN)))
+
+    def integer_sum(a, b):
+        x, y = f2u_j(a), f2u_j(b)
+        s = words.add(x, y)
+        first = (x & jnp.uint32(words.MASK)) >= (y & jnp.uint32(words.MASK))
+        hi, lo = jnp.where(first, x, y), jnp.where(first, y, x)
+        r = words.sub(lo, words.sub(s, hi))
+        # The six-operation control returns +0 on an exact finite sum.
+        return u2f_j(s), u2f_j(jnp.where(r == jnp.uint32(words.SIGN), jnp.uint32(0), r))
 
     return SimpleNamespace(
         u2f=u2f_j,
-        add=sadd,
-        sub=ssub,
-        mul=smul,
-        two_sum=twosum_f32,
-        two_prod=twoprod_f32,
-        fma=fma_f32,
-        divide=fdiv_cr_jax,
-        rsqrt=cr_rsqrtf_jax,
+        add=as_float(words.add) if integer else sadd,
+        sub=as_float(words.sub) if integer else ssub,
+        mul=as_float(words.mul) if integer else smul,
+        two_sum=integer_sum if integer else twosum_f32,
+        two_prod=integer_product if integer else twoprod_f32,
+        fma=as_float(words.fma) if integer else fma_f32,
+        divide=as_float(words.divide),
+        rsqrt=as_float(words.rsqrt),
         exp2=exp2f_cr_jax,
         sincospi=sincospi_cr_jax,
     )
@@ -857,7 +784,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         f"as-if TPU SciLin+DetTrain Suite: backend={backend}, devices={[str(d) for d in devs]}"
     )
 
-    ops = jax_primitives()
+    ops = jax_primitives(integer=False)
     u2f_j, sadd, ssub, smul = ops.u2f, ops.add, ops.sub, ops.mul
     twoprod_f32, twosum_f32 = ops.two_prod, ops.two_sum
     fdiv_cr_jax, cr_rsqrtf_jax = ops.divide, ops.rsqrt

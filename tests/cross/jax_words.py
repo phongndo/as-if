@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import importlib.util
+import sys
 from pathlib import Path
 from struct import pack, unpack
 
@@ -77,6 +78,7 @@ def run(module, path, verbose=False):
         ("divide", 2, ref.divide),
         ("rsqrt", 1, ref.rsqrt),
         ("add", 2, ref.add),
+        ("sub", 2, ref.sub),
         ("mul", 2, ref.mul),
     ):
         rows = [t[:arity] for t in raw]
@@ -104,6 +106,7 @@ def main():
     if spec is None or spec.loader is None:
         raise ValueError("missing JAX module")
     module = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(args.module.resolve().parent))
     spec.loader.exec_module(module)
     if run(module, args.vectors, args.verbose):
         raise SystemExit(1)
