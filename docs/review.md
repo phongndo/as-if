@@ -59,3 +59,7 @@ nontermination and a comparison that changes with a real libm binding.
 distinguish agreement on normal inputs, overflow, NaN propagation and
 implementation-specific choices of active lanes. The observed discrepancies
 are consistent with the narrower statements about the Lean models.
+
+A [second full-domain failure](exp2-rounding.md) shows how a shared
+binary64 reference hid errors in exp2. It changes a causal attention
+result even with perfectly reproducible arithmetic across the CPUs.

@@ -1,0 +1,71 @@
+# Two missed rounding boundaries in binary32 exp2
+
+**Refuted** for CLM-025's inherited claim of zero errors in `exp2f`.
+Both results were independently found by a directed enclosure scan on z.
+Both inputs were already known in [CORE-MATH](https://core-math.gitlabpages.inria.fr/).
+The locally available [exp2f source, revision df4d068f](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/exp2/exp2f.c#L122)
+handles them explicitly. This is a counterexample to this project's validation
+method. No priority is claimed for the inputs.
+
+| input | exact value enclosed between | rounded binary64 | inherited word | correctly rounded binary32 |
+|---|---|---|---|---|
+| `3b429d37` | 1.00206047296524057536697430 and 1.00206047296524057536697431 | `0x1.008709p+0` | `3f804384` | `3f804385` |
+| `bcf3a937` | 0.979594260454177863788105117 and 0.979594260454177863788105118 | `0x1.f58d61p-1` | `3f7ac6b0` | `3f7ac6b1` |
+
+For both inputs the exact result is just above a binary32 midpoint.
+Each binary64 result **is** the midpoint. The lower neighbor has an even
+significand. The inherited [test](../tests/kernels/math_core_cr.c)
+used `(float)exp2((double)x)`. Even a correctly rounded binary64 library
+will select the wrong neighbor via this route. The candidate itself uses
+two binary32 words. Before scaling, `asif_exp2_df_core` returned
+`(0x1.008708p+0, 0x1p-24)` with exponent 0 and
+`(0x1.f58d6p+0, 0x1p-24)` with exponent −1. These too give the
+midpoints. Neither input was in the correction table. Hardware FMA and
+gradual underflow do not prevent this loss. On z, direct system
+`exp2f` got both right.
+
+## Evidence and replay
+
+The original header SHA-256 is
+`2722a27af521a4303543d713500f36e14fd9b30cc96f1b07095e1ec3c7b2a8c1`.
+To reproduce the failures in this checkout, use the unchanged baseline
+header with [the minimal row](../tests/oracle/exp2_row.c).
+
+```sh
+mkdir -p build/exp2-old
+git show 75a79f76:kernels/x86_64/math_core_cr.h >build/exp2-old/math_core_cr.h
+clang -O2 -std=c11 -mfma -ffp-contract=off -fno-fast-math -Ibuild/exp2-old \
+  tests/oracle/exp2_row.c -lm -o build/exp2-old/row
+build/exp2-old/row  # exits 1
+nix develop .#oracle --command make build/oracle-orders
+./build/oracle-orders
+```
+
+[MPFR at 24 and 53 significant bits](../tests/oracle/orders.c) checks both
+rounding paths independently of Arb. All results in this comparison are
+normal. The [full scan](../tests/oracle/evidence/exp2f-961119af.txt.gz)
+uses the unchanged exp2 implementation in `961119af`, Clang 23.1.5,
+[the scalar flags](math-audit.md#full-scalar-sweeps-on-z) and binary
+`6e1ff12bd9e927841c6368ae9d4dc3544325c9f2cebc687a71783a0a8fbb2129`.
+The archive prefixes each range's output with its zero-based index
+and a tab. Range i contains the 2²³ consecutive raw words starting at
+i·2²³. All 512 were checked, with two discrepancies, zero unresolved
+inputs and zero signaling outputs. The equivalent sequential command
+at that revision is `build/oracle exp2f 0 100000000`. It reports failure,
+as it should. The same two words failed in targeted runs on Ryzen 9950X
+scalar and AVX-512 and physical Apple M5 Pro scalar, NEON and Metal.
+Only the x86 scalar result above covers the full domain.
+
+## Consequence for model execution
+
+The positive input cannot occur after subtracting an actual row maximum.
+The negative input can. In [the training fixture](../tests/kernels/scilin_det_train.c),
+take two tokens and 64 channels. Set Q[1,0], V[0,0] and dO[1,0] to one,
+K[0,0] to `be28e497` and everything else to zero. The two scores in row
+one are `bcf3a937` and zero after the binary32 scale `3e38aa3b`. Both
+weights lead to denominator `3ffd6358` and reciprocal `3f0151c6`.
+The fixture multiplies by that rounded reciprocal. P[1,0], O[1,0] and
+dV[0,0] therefore change from `3efd5c73` to `3efd5c74`. The other
+factors in the two dot products are just zeros and ones. This demonstrates
+an observable change under a fixed operation order, without asserting that
+the overall attention formula is correctly rounded.
