@@ -112,3 +112,7 @@ import AsIf.X86.RoPE
 import AsIf.AArch64.RoPENEON
 import AsIf.RISCV.RoPERVV
 import AsIf.Optimizations.AsinhAtanhCompare
+import AsIf.X86.FFTBfly
+import AsIf.AArch64.FFTBflyNEON
+import AsIf.RISCV.FFTBflyRVV
+import AsIf.Optimizations.Expm1Log1pCompare

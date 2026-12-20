@@ -9,6 +9,7 @@
 #include "Chain.h"
 #include "Divide.h"
 #include "ExpLog.h"
+#include "Expm1Log1p.h"
 #include "Hypot.h"
 #include "Odd.h"
 #include "Rsqrt.h"
@@ -505,6 +506,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::SinhCosh));
                   else if (Name == "as-if-asinh-atanh")
                     FPM.addPass(asif::AsinhAtanhPass());
+                  else if (Name == "as-if-expm1-log1p")
+                    FPM.addPass(asif::Expm1Log1pPass());
                   else if (Name == "as-if-tanh-erf")
                     FPM.addPass(AsIfPass(Strategy::TanhErf));
                   else

@@ -19,9 +19,10 @@ OPT_ATAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-atan -verify-each
 OPT_ASINACOS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asin-acos -verify-each
 OPT_SINHCOSH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sinh-cosh -verify-each
 OPT_ASINHATANH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asinh-atanh -verify-each
+OPT_EXPM1LOG1P := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-expm1-log1p -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/TanhErf.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -119,7 +120,7 @@ cbrt-native: $(PLUGIN)
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh,as-if-expm1-log1p)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
@@ -237,4 +238,16 @@ asinhatanh-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/asinhatanh_native.c build/asinhatanh_native.opt.o -lm -o build/test-asinhatanh-llvm
 	./build/test-asinhatanh-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native multiarch-codegen
+.PHONY: expm1log1p-ir expm1log1p-native
+expm1log1p-ir: $(PLUGIN)
+	$(OPT_EXPM1LOG1P) -S tests/llvm/expm1log1p.ll -o build/expm1log1p.after.ll
+	FileCheck tests/llvm/expm1log1p.ll --input-file=build/expm1log1p.after.ll
+
+expm1log1p-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/expm1log1p_native.c -o build/expm1log1p_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-expm1-log1p),default<O3>" -verify-each build/expm1log1p_native.before.ll -o build/expm1log1p_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/expm1log1p_native.opt.bc -o build/expm1log1p_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/expm1log1p_native.c build/expm1log1p_native.opt.o -lm -o build/test-expm1log1p-llvm
+	./build/test-expm1log1p-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native multiarch-codegen

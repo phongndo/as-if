@@ -55,13 +55,15 @@ typedef enum {
     FN_COSH    = 15,
     FN_ASINH   = 16,
     FN_ATANH   = 17,
-    FN_COUNT   = 18
+    FN_EXPM1   = 18,
+    FN_LOG1P   = 19,
+    FN_COUNT   = 20
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
-    "sinhf", "coshf", "asinhf", "atanhf"
+    "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -84,6 +86,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_COSH:    return as_if_coshf_cr(x);
         case FN_ASINH:   return as_if_asinhf_cr(x);
         case FN_ATANH:   return as_if_atanhf_cr(x);
+        case FN_EXPM1:   return as_if_expm1f_cr(x);
+        case FN_LOG1P:   return as_if_log1pf_cr(x);
         default: return 0.0f;
     }
 }
@@ -108,6 +112,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_COSH:    return coshf(x);
         case FN_ASINH:   return asinhf(x);
         case FN_ATANH:   return atanhf(x);
+        case FN_EXPM1:   return expm1f(x);
+        case FN_LOG1P:   return log1pf(x);
         default: return 0.0f;
     }
 }
@@ -133,6 +139,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_COSH:    return as_if_coshf_avx512(x);
         case FN_ASINH:   return as_if_asinhf_avx512(x);
         case FN_ATANH:   return as_if_atanhf_avx512(x);
+        case FN_EXPM1:   return as_if_expm1f_avx512(x);
+        case FN_LOG1P:   return as_if_log1pf_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -268,6 +276,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_COSH)    hp = ASIF_HARD_COSH[k % ASIF_HARD_COSH_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_ASINH)   hp = ASIF_HARD_ASINH[k % ASIF_HARD_ASINH_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_ATANH)   hp = ASIF_HARD_ATANH[k % ASIF_HARD_ATANH_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_EXPM1)   hp = ASIF_HARD_EXPM1[k % ASIF_HARD_EXPM1_N][0];
+                else if (f == FN_LOG1P)   hp = ASIF_HARD_LOG1P[k % ASIF_HARD_LOG1P_N][0];
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -301,7 +311,8 @@ static int run_quick_and_bench(void) {
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH) in[i] = u * 1.98f - 0.99f;
-            else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH) in[i] = u * 20.0f - 10.0f;
+            else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1) in[i] = u * 20.0f - 10.0f;
+            else if (f == FN_LOG1P) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
         }
         /* Verify 0 diffs on benchmark array + count glibc rounding errors */
@@ -359,12 +370,14 @@ int main(int argc, char **argv) {
     int do_aa  = (argc > 1 && strcmp(argv[1], "--asinacos") == 0);
     int do_sh  = (argc > 1 && strcmp(argv[1], "--sinhcosh") == 0);
     int do_at  = (argc > 1 && strcmp(argv[1], "--asinhatanh") == 0);
+    int do_el  = (argc > 1 && strcmp(argv[1], "--expm1log1p") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
     else if (do_aa)  fail |= run_exhaustive_all(12);
     else if (do_sh)  fail |= run_exhaustive_all(14);
     else if (do_at)  fail |= run_exhaustive_all(16);
+    else if (do_el)  fail |= run_exhaustive_all(18);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

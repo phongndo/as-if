@@ -20,10 +20,10 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[18] = {
+static const char *FN_NAMES[20] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
-    "sinhf", "coshf", "asinhf", "atanhf"
+    "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -45,7 +45,9 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 14u: return as_if_sinhf_cr(x);
         case 15u: return as_if_coshf_cr(x);
         case 16u: return as_if_asinhf_cr(x);
-        default:  return as_if_atanhf_cr(x);
+        case 17u: return as_if_atanhf_cr(x);
+        case 18u: return as_if_expm1f_cr(x);
+        default:  return as_if_log1pf_cr(x);
     }
 }
 
@@ -104,11 +106,12 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
         int start_fid = 6;
-        int end_fid = 18;
+        int end_fid = 20;
         for (int a = 1; a < argc; a++) {
-            if (strcmp(argv[a], "--all18") == 0) start_fid = 0;
+            if (strcmp(argv[a], "--all20") == 0) start_fid = 0;
             if (strcmp(argv[a], "--sinhcosh") == 0) { start_fid = 14; end_fid = 16; }
             if (strcmp(argv[a], "--asinhatanh") == 0) { start_fid = 16; end_fid = 18; }
+            if (strcmp(argv[a], "--expm1log1p") == 0) { start_fid = 18; end_fid = 20; }
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }

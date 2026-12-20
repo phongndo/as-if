@@ -66,8 +66,19 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text
+
+build/fft_bfly-x86_64.o: kernels/x86_64/fft_bfly.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-fft-bfly-x86: tests/kernels/fft_bfly_x86.c tests/kernels/live.h build/fft_bfly-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f $< build/fft_bfly-x86_64.o -lm -o $@
+
+fft-bfly-text: proof build/fft_bfly-x86_64.o build/test-fft-bfly-x86
+	python3 tools/check_text.py AsIf.X86.FFTBfly.bytesBfly16 as_if_fft_bfly16_avx512 build/fft_bfly-x86_64.o build/test-fft-bfly-x86
+	./build/test-fft-bfly-x86
 
 build/rope-x86_64.o: kernels/x86_64/rope.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -647,7 +658,10 @@ build/online_rescale_neon-aarch64.o: kernels/aarch64/online_rescale_neon.S kerne
 build/rope_neon-aarch64.o: kernels/aarch64/rope_neon.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o
+build/fft_bfly_neon-aarch64.o: kernels/aarch64/fft_bfly_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
@@ -657,6 +671,7 @@ arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarc
 	python3 tools/check_text.py AsIf.AArch64.LayerNormNEON.bytesVar as_if_layernorm_var_neon_loop build/layernorm_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.OnlineRescaleNEON.bytes as_if_online_rescale_neon_loop build/online_rescale_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.RoPENEON.bytes as_if_rope_neon_loop build/rope_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.FFTBflyNEON.bytes as_if_fft_bfly_neon_loop build/fft_bfly_neon-aarch64.o
 
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
@@ -679,9 +694,12 @@ build/packed_gemm_rvv-riscv64.o: kernels/riscv/packed_gemm_rvv.S kernels/targets
 build/rope_rvv-riscv64.o: kernels/riscv/rope_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/fft_bfly_rvv-riscv64.o: kernels/riscv/fft_bfly_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o build/fft_bfly_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
@@ -691,6 +709,7 @@ riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o 
 	python3 tools/check_text.py AsIf.RISCV.OnlineRescaleRVV.bytes as_if_online_rescale_rvv_step build/online_rescale_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.PackedGemmRVV.bytes as_if_rvv_gemm_2x2_block32 build/packed_gemm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RoPERVV.bytes as_if_rope_rvv_step build/rope_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.FFTBflyRVV.bytes as_if_fft_bfly_rvv_step build/fft_bfly_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

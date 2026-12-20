@@ -113,7 +113,9 @@ AMD Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing
 | **`coshf`** | **`0 / 4,294,967,296`** | `4.16 s` | **`5.306`** | `50.691` | **`9.55×`** | `0.525` | `0` (macOS: `742k`, CUDA: `65.4M`) |
 | **`asinhf`** | **`0 / 4,294,967,296`** | `15.79 s` | **`14.374`** | `50.459` | **`3.51×`** | `2.758` | `0` (macOS: `374k`, CUDA: **`544.5M`**) |
 | **`atanhf`** | **`0 / 4,294,967,296`** | `4.46 s` | **`5.822`** | `51.994` | **`8.93×`** | `0.699` | `0` (macOS: `92.7k`, CUDA: **`190.1M`**) |
-| **18-Fn Total** | **`0 / 77,309,411,328`** | — | `1.80–20.94` | `18.2–94.8` | **`3.51×–13.06×`** | — | Zero FP64! |
+| **`expm1f`** | **`0 / 4,294,967,296`** | `10.19 s` | **`3.365`** | `27.414` | **`8.15×`** | `2.914` | `0` (macOS: **`2.98M`**, CUDA: **`26.5M`**) |
+| **`log1pf`** | **`0 / 4,294,967,296`** | `15.36 s` | **`11.278`** | `40.252` | **`3.57×`** | `2.221` | `0` (macOS: **`2.24M`**, CUDA: **`42.5M`**) |
+| **20-Fn Total** | **`0 / 85,899,345,920`** | — | `1.80–21.12` | `18.2–98.8` | **`3.51×–13.07×`** | — | Zero FP64! |
 
 *Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
 (`0.35–0.53 ns/el` for `exp2f`/`log2f`/`expf`/`logf`/`sinf`/`cosf` and naive
@@ -481,7 +483,9 @@ all $2^{32} \times 14 = 60,129,542,144$ binary32 inputs** in unified memory
 | **`coshf`** | **`0 / 4,294,967,296`** | `67,039,058` | `1.561%` | `228.0 ms` | **`9.89`** |
 | **`asinhf`** | **`0 / 4,294,967,296`** | **`1,362,661,516`** | **`31.727%`** | `697.3 ms` | **`7.69`** |
 | **`atanhf`** | **`0 / 4,294,967,296`** | `118,996,106` | `2.771%` | `202.7 ms` | **`12.23`** |
-| **18-Fn Total** | **`0 / 77,309,411,328`** | **`7,322,738,157`** | — | `6.25 s` GPU total! | **`7.18–17.65`** |
+| **`expm1f`** | **`0 / 4,294,967,296`** | **`2,135,124,213`** | **`49.712%`** | `292.4 ms` | **`15.44`** |
+| **`log1pf`** | **`0 / 4,294,967,296`** | **`2,593,472,942`** | **`60.384%`** | `489.9 ms` | **`9.09`** |
+| **20-Fn Total** | **`0 / 85,899,345,920`** | **`12,051,335,312`** | — | `7.03 s` GPU total! | **`7.18–17.65`** |
 
 Canonical cross-silicon hashes on Metal 4 GPU (`asinf = 479ee144a6dfda41`,
 `acosf = 274a884227fa511b`) match AMD Zen 5, Apple M5 Pro CPU, and NVIDIA CUDA bit-for-bit!
@@ -579,6 +583,56 @@ no-finite-overflow `asinhf` elimination:
   - `asinhf(x) < 2.0f`: **`0.0237 ns/el`** vs `glibc` `3.1517 ns/el` (**`133.26×` speedup**)
   - `atanhf(x) < 2.0f`: **`0.0256 ns/el`** vs `glibc` `3.0992 ns/el` (**`120.90×` speedup**)
 
+## 19th & 20th Pure-FP32 0-ULP Kernels (`as_if_expm1f_cr` & `as_if_log1pf_cr` — Zero Extra LUTs!) + LLVM 23 `as-if-expm1-log1p` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes our
+landmark **20-function zero-FP64, 0-ULP math core (`85,899,345,920` exhaustively
+verified binary32 inputs across ALL FIVE backends = `429,496,729,600` (`429.5
+BILLION`) evaluations with `0` errors!)** by adding **`as_if_expm1f_cr`** (only
+**9** hard points, reusing `ASIF_EXP2_HI/LO`) and **`as_if_log1pf_cr`** (37
+hard points, reusing `ASIF_LOG2_INVC/HI/LO`) with **`0 B` extra LUTs**:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_expm1f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `9ce946b627101f7b` | **`2,978,469`** | **`2,135,124,213` (`49.71%`!)** | `26,510,788` (`0.62%`) | **`25.52 Gelem/s` (`4.91×`)** |
+| **`as_if_log1pf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `c06b819172be9e87` | **`2,237,332`** | **`2,593,472,942` (`60.38%`!)** | `42,499,890` (`0.99%`) | **`17.95 Gelem/s` (`5.38×`)** |
+
+- **130-Digit Binary64 Double-Rounding Discovery (ALL 9 `log1pf` Traps Beaten!)**:
+  Exhaustive 130-digit verification of all 356 near-midpoint `log1pf` inputs
+  exposed **9** inputs where standard IEEE-754 `binary64` `(float)log1p((double)x)`
+  double-rounds 1 ULP wrong (`0x35400003`, `0x3710001b`, `0x3efd81ad`,
+  `0x41078feb`, `0x65d890d3`, `0x6f31a8ec`, `0xb53ffffd`, `0xb70fffe5`,
+  `0xbb0ec8c4`), whereas our pure-FP32 `as_if_log1pf_cr` returns the exact
+  130-digit correctly-rounded `binary32` result on **all 9** across all 5 backends!
+- **Cross-Vendor GPU & SIMD Evidence**:
+  - Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_expm1log1p_evidence.txt`):
+    `0 / 8.59B` (`15.44`/`9.09 Gelem/s`), exposing **`4.729B`** catastrophic-cancellation
+    errors in naive `exp(x)-1` / `log(1+x)` (**`12.05 BILLION`** total Metal 4 errors across 20 fns!).
+  - NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_expm1log1p_evidence.txt`):
+    `1,693` PTX lines, **`0` approx leaks**, `0 / 8.59B`, **`25.52`/`17.95 Gelem/s`**
+    (**`4.91×`/`5.38×`** faster than CUDA FP64), **`3.211B`** total CUDA errors across 20 fns!
+  - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_expm1log1p_evidence.txt`):
+    `0 / 8.59B` (`6.93`/`13.69 ns/el`, `2.26×`/`1.68×` vs scalar), exposing **`5.216M`** macOS `libSystem` errors!
+  - AMD Zen 5 16-wide AVX-512: `0 / 8.59B` (`3.365`/`11.278 ns/el`, **`8.15×`/`3.57×`** vs scalar).
+
+### New LLVM 23 Optimization Pass: `as-if-expm1-log1p` ([llvm/Expm1Log1p.h](../llvm/Expm1Log1p.h))
+
+Introduces **Shifted Lower-Pole Monotone Preimage Elimination**
+(`ShiftedPoleMonotone` in [AsIf/Optimizations/Expm1Log1pCompare.lean](../AsIf/Optimizations/Expm1Log1pCompare.lean)):
+proves exact pole/infinity identities (`log1pf(x) == -Inf ↔ x == -1.0f`,
+`log1pf(x) == +Inf ↔ x == +Inf`, `log1pf(x) > -Inf ↔ -1.0f < x`), constructive
+refutation of omitting the `-1.0f ≤ x` domain guard (`log1p_unbounded_cut_unsound`),
+and the finite lower saturation plateau refutation for `expm1f(x) == -1.0f`
+(`expm1_lower_plateau_refutation`, `x ≤ -17.328680f`):
+
+- **FileCheck & Refusal Controls** ([tests/llvm/expm1log1p.ll](../tests/llvm/expm1log1p.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/expm1log1p_native.c](../tests/llvm/expm1log1p_native.c), `make expm1log1p-ir expm1log1p-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`19.26 s`, including `log1pf(x) <= 0x3ecdeee1` binary64 trap threshold!)
+  - `expm1f(x) < 2.0f`: **`0.0227 ns/el`** vs `glibc` `2.3033 ns/el` (**`101.31×` speedup**)
+  - `log1pf(x) < 2.0f`: **`0.0253 ns/el`** vs `glibc` `2.1188 ns/el` (**`83.65×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native replay
 ```
