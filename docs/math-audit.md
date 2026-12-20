@@ -512,3 +512,12 @@ tie handling, the runtime lookup, and whether a correction is needed
 are separate checks. To replay the link to source and the proofs use
 `make oracle-filters proof`. Regenerate only after inspecting changes
 to the tables, using `python3 -B tests/oracle/certificates.py --write`.
+
+After adding one positive arctangent key, regenerating both masks and
+restoring the input sign after lookup, all 181,582 directed pairs
+(input SHA-256 `5a74ce72b05d5e8d211ee2faa4ea94bbb2d2b6701bcb5dfd811f793cbb463325`)
+passed AVX-512 and M5 Pro scalar, NEON and Metal. The paired
+arctangent vectors are also in the scalar regression. The
+[asin](../tests/oracle/evidence/full/asinf.gz) and
+[acos](../tests/oracle/evidence/full/acosf.gz) archives are separate
+full-domain checks at `6121154e`.
