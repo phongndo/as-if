@@ -393,4 +393,41 @@ theorem sigmoid_ordGt_single_fcmp (f : Format) (nan oneCode : Nat) (expFn : Nat 
   any_ordGt_single_fcmp (sigmoid_monoSpec f nan oneCode expFn hnan h1_pos h1_fin hexp hexp_nonneg)
     hp hhi x
 
+/-- Exact 3-rounding IEEE-754 `SiLU(x) = x / (1 + exp(-x))`. -/
+def ieeeSiLU (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat) (x : Nat) : Nat :=
+  let e := expFn (fneg f x)
+  let d := IEEE754.fadd f .rn nan oneCode e
+  IEEE754.fdiv f .rn nan x d
+
+/-- **Formal IEEE-754 Counterexample for `SiLU(-Inf) = NaN`**:
+When `exp(+Inf) = +Inf`, `ieeeSiLU(-Inf) = (-Inf) / (1 + Inf) = (-Inf) / (+Inf) = nan`!
+Therefore, ordered `SiLU(x) < c` (`olt`, `c > 0`) evaluates to `false` at `x = -Inf`
+(NOT `true` as `x < cut` would!), proving why `as-if-actgate` MUST refuse `olt`/`ole`
+on `SiLU` while upper-tail `ogt`/`oge`/`ule`/`ult` lower cleanly to ONE single `fcmp`! -/
+theorem silu_neg_inf_is_nan (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
+    (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf)
+    (hexp_inf : expFn (fneg f (f.pack true f.inf)) = f.pack false f.inf) :
+    ieeeSiLU f nan oneCode expFn (f.pack true f.inf) = nan := by
+  unfold ieeeSiLU
+  dsimp only
+  rw [hexp_inf]
+  have hinf_lt_s : f.inf < f.sign := f.room
+  have hden : IEEE754.fadd f .rn nan oneCode (f.pack false f.inf) = f.pack false f.inf := by
+    have hinf_word : zero f ≤ Ordered.word f (f.pack false f.inf) := by
+      have hmod : f.pack false f.inf % f.sign = f.inf := by
+        unfold Format.pack; simp [Nat.mod_eq_of_lt hinf_lt_s]
+      have hw := word_eq_signed f (x := f.pack false f.inf) (by omega)
+      rw [hw]; unfold signed zero Format.pack
+      simp only [show ¬(f.sign ≤ f.inf) by omega, decide_false, Bool.false_eq_true, ite_false]
+      omega
+    have hmod : f.pack false f.inf % f.sign = f.inf := by
+      unfold Format.pack; simp [Nat.mod_eq_of_lt hinf_lt_s]
+    exact (fadd_one_nonneg_eval f nan oneCode h1_pos h1_fin hinf_word).1 hmod
+  rw [hden]
+  unfold IEEE754.fdiv Format.pack
+  have hma : (f.sign + f.inf) % f.sign = f.inf := by
+    rw [Nat.add_mod_left, Nat.mod_eq_of_lt hinf_lt_s]
+  have hmb : f.inf % f.sign = f.inf := Nat.mod_eq_of_lt hinf_lt_s
+  simp only [Bool.false_eq_true, ite_false, ite_true, hma, hmb, Nat.lt_irrefl, or_self, and_self]
+
 end AsIf.ActivationGate

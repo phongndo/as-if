@@ -270,4 +270,77 @@ define i1 @refuse_dynamic_threshold(float %x, float %c) {
   ret i1 %r
 }
 
+; ---- Exact 3-rounding IEEE-754 SiLU upper-tail gate lowering (c > 0) ----
+
+; CHECK-LABEL: @siluf_gt_half(
+; CHECK-NOT:   call float @expf
+; CHECK-NOT:   fdiv
+; CHECK:       fcmp ogt float %x,
+; CHECK-NOT:   fcmp
+; CHECK:       ret i1
+define i1 @siluf_gt_half(float %x) {
+  %nx = fneg float %x
+  %e = call float @expf(float %nx)
+  %d = fadd float 1.000000e+00, %e
+  %s = fdiv float %x, %d
+  %r = fcmp ogt float %s, 5.000000e-01
+  ret i1 %r
+}
+
+; CHECK-LABEL: @silu_f64_ge_one(
+; CHECK-NOT:   call double @exp
+; CHECK-NOT:   fdiv
+; CHECK:       fcmp ogt double %x,
+; CHECK-NOT:   fcmp
+; CHECK:       ret i1
+define i1 @silu_f64_ge_one(double %x) {
+  %nx = fneg double %x
+  %e = call double @exp(double %nx)
+  %d = fadd double %e, 1.000000e+00
+  %s = fdiv double %x, %d
+  %r = fcmp oge double %s, 1.000000e+00
+  ret i1 %r
+}
+
+; CHECK-LABEL: @silu_vec16_ule_2(
+; CHECK-NOT:   llvm.exp.v16f32
+; CHECK-NOT:   fdiv
+; CHECK:       fcmp ule <16 x float> %x,
+; CHECK-NOT:   fcmp
+; CHECK:       ret <16 x i1>
+define <16 x i1> @silu_vec16_ule_2(<16 x float> %x) {
+  %nx = fneg <16 x float> %x
+  %e = call <16 x float> @llvm.exp.v16f32(<16 x float> %nx)
+  %d = fadd <16 x float> splat (float 1.000000e+00), %e
+  %s = fdiv <16 x float> %x, %d
+  %r = fcmp ule <16 x float> %s, splat (float 2.000000e+00)
+  ret <16 x i1> %r
+}
+
+; Refusal control: ordered olt MUST be refused because SiLU(-Inf) = NaN!
+; CHECK-LABEL: @refuse_siluf_olt(
+; CHECK:       call float @expf
+; CHECK:       fdiv float %x
+define i1 @refuse_siluf_olt(float %x) {
+  %nx = fneg float %x
+  %e = call float @expf(float %nx)
+  %d = fadd float 1.000000e+00, %e
+  %s = fdiv float %x, %d
+  %r = fcmp olt float %s, 5.000000e-01
+  ret i1 %r
+}
+
+; Refusal control: non-positive threshold c <= 0 MUST be refused (non-monotone!)
+; CHECK-LABEL: @refuse_siluf_nonpos_thresh(
+; CHECK:       call float @expf
+; CHECK:       fdiv float %x
+define i1 @refuse_siluf_nonpos_thresh(float %x) {
+  %nx = fneg float %x
+  %e = call float @expf(float %nx)
+  %d = fadd float 1.000000e+00, %e
+  %s = fdiv float %x, %d
+  %r = fcmp ogt float %s, -0.100000e+00
+  ret i1 %r
+}
+
 attributes #0 = { nounwind readnone willreturn }

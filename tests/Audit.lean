@@ -585,3 +585,4 @@ run_cmd do
 #print axioms AsIf.DetTraining.trainSteps_congr
 #print axioms AsIf.DetTraining.adamW_shard_independent
 #print axioms AsIf.DetTraining.flashBwdScoreGrad_congr
+#print axioms AsIf.ActivationGate.silu_neg_inf_is_nan

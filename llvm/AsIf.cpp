@@ -244,6 +244,36 @@ static bool foldActGate(FCmpInst &Cmp) {
   auto MaybeY = asif::actgate_detail::getConstantFP(Other);
   if (!MaybeY)
     return false;
+  if (M->Kind == asif::ActGateKind::SiLU) {
+    // SiLU(x) = x / (1 + exp(-x)) is strictly monotone on [0, +Inf], <= 0 on (-Inf, 0],
+    // and NaN at x = -Inf (AsIf.ActivationGate.silu_neg_inf_is_nan).
+    // Thus for strictly positive finite c > 0, ONLY upper-tail predicates OGT/OGE/ULE/ULT
+    // preserve exact IEEE-754 semantics across ALL inputs (including x = -Inf & NaN)!
+    if (MaybeY->isNaN() || MaybeY->isInfinity() || MaybeY->isZero() ||
+        MaybeY->isNegative())
+      return false;
+    if (P != FCmpInst::FCMP_OGT && P != FCmpInst::FCMP_OGE &&
+        P != FCmpInst::FCMP_ULE && P != FCmpInst::FCMP_ULT)
+      return false;
+    auto MaybeCuts = asif::actGateCuts(M->Kind, *MaybeY);
+    if (!MaybeCuts)
+      return false;
+    std::optional<APFloat> Cut =
+        (P == FCmpInst::FCMP_OGT || P == FCmpInst::FCMP_ULE) ? MaybeCuts->second
+                                                             : MaybeCuts->first;
+    if (!Cut || Cut->isInfinity())
+      return false;
+    Pred OutP = (P == FCmpInst::FCMP_OGT || P == FCmpInst::FCMP_OGE)
+                    ? FCmpInst::FCMP_OGT
+                    : FCmpInst::FCMP_ULE;
+    IRBuilder<> B(&Cmp);
+    Constant *CutC = ConstantFP::get(M->Input->getType(), *Cut);
+    Value *Result = B.CreateFCmp(OutP, M->Input, CutC);
+    Cmp.replaceAllUsesWith(Result);
+    Cmp.eraseFromParent();
+    RecursivelyDeleteTriviallyDeadInstructions(M->Root);
+    return true;
+  }
   IRBuilder<> B(&Cmp);
   Value *Result;
   if (MaybeY->isNaN()) {

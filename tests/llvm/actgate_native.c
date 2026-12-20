@@ -45,6 +45,10 @@ int opt_tanh_gt_05(double x)    { return tanh(x) > 0.5; }
 int opt_tanh_lt_1(double x)     { return tanh(x) < 1.0; }
 int opt_erf_gt_05(double x)     { return erf(x) > 0.5; }
 int opt_erf_lt_1(double x)      { return erf(x) < 1.0; }
+int opt_siluf_gt_05(float x)    { return (x / (1.0f + expf(-x))) > 0.5f; }
+int opt_siluf_ge_1(float x)     { return (x / (1.0f + expf(-x))) >= 1.0f; }
+int opt_siluf_not_gt_2(float x) { return !((x / (1.0f + expf(-x))) > 2.0f); }
+int opt_silu_gt_1(double x)     { return (x / (1.0 + exp(-x))) > 1.0; }
 
 #else
 
@@ -77,6 +81,10 @@ extern int opt_tanh_gt_05(double x);
 extern int opt_tanh_lt_1(double x);
 extern int opt_erf_gt_05(double x);
 extern int opt_erf_lt_1(double x);
+extern int opt_siluf_gt_05(float x);
+extern int opt_siluf_ge_1(float x);
+extern int opt_siluf_not_gt_2(float x);
+extern int opt_silu_gt_1(double x);
 
 static float u32_f32(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 static uint32_t f32_u32(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
@@ -90,6 +98,11 @@ static float cr_sigf_ref(float x) {
     float d = 1.0f + e;
     return 1.0f / d;
 }
+static float cr_siluf_ref(float x) {
+    float e = (float)expl((long double)(-x));
+    float d = 1.0f + e;
+    return x / d;
+}
 static float cr_tanhf_ref(float x) { return (float)tanhl((long double)x); }
 static float cr_erff_ref(float x)  { return (float)erfl((long double)x); }
 
@@ -97,6 +110,11 @@ static double cr_sig_ref(double x) {
     double e = (double)expl((long double)(-x));
     double d = 1.0 + e;
     return 1.0 / d;
+}
+static double cr_silu_ref(double x) {
+    double e = (double)expl((long double)(-x));
+    double d = 1.0 + e;
+    return x / d;
 }
 static double cr_tanh_ref(double x) { return (double)tanhl((long double)x); }
 static double cr_erf_ref(double x)  { return (double)erfl((long double)x); }
@@ -126,6 +144,7 @@ static void test_f32_point(float x) {
     float isg = cr_sigf_ref(-x);
     float th = cr_tanhf_ref(x);
     float ef = cr_erff_ref(x);
+    float sl = cr_siluf_ref(x);
     check_f32("sigf>0.8",    opt_sigf_gt_08(x),     sg > 0.8f, x);
     check_f32("sigf>=0.8",   opt_sigf_ge_08(x),     sg >= 0.8f, x);
     check_f32("sigf<0.5",    opt_sigf_lt_05(x),     sg < 0.5f, x);
@@ -145,6 +164,9 @@ static void test_f32_point(float x) {
     check_f32("erff<=-0.5",  opt_erff_le_neg05(x),  ef <= -0.5f, x);
     check_f32("erff<1",      opt_erff_lt_1(x),      ef < 1.0f, x);
     check_f32("erff>0.999",  opt_erff_gt_0999(x),   ef > 0.999f, x);
+    check_f32("siluf>0.5",   opt_siluf_gt_05(x),    sl > 0.5f, x);
+    check_f32("siluf>=1.0",  opt_siluf_ge_1(x),     sl >= 1.0f, x);
+    check_f32("!(siluf>2)",  opt_siluf_not_gt_2(x), !(sl > 2.0f), x);
 }
 
 static void test_f64_point(double x) {
@@ -161,6 +183,7 @@ static void test_f64_point(double x) {
     check_f64("tanh<1",    opt_tanh_lt_1(x),  x <= u64_f64(0x40330fc1931f09c9ULL), x);
     check_f64("erf>0.5",   opt_erf_gt_05(x),  ef > 0.5, x);
     check_f64("erf<1",     opt_erf_lt_1(x),   x <= u64_f64(0x4017afb48dc96626ULL), x);
+    check_f64("silu>1",    opt_silu_gt_1(x),  cr_silu_ref(x) > 1.0, x);
 }
 
 int main(void) {
@@ -177,7 +200,8 @@ int main(void) {
     float centers32[] = {
         1.38629436f, -1.38629436f, 0.0f, 16.635532f, -88.722839f,
         0.54930614f, -0.25541281f, 9.010913f,
-        0.47693628f, -0.47693628f, 3.919206f, 2.326754f
+        0.47693628f, -0.47693628f, 3.919206f, 2.326754f,
+        0.738835f, 1.278465f, 2.216555f
     };
     for (size_t k = 0; k < sizeof(centers32) / sizeof(centers32[0]); k++) {
         uint32_t base = f32_u32(centers32[k]);
@@ -230,7 +254,7 @@ int main(void) {
                am_z, am_sm);
     }
 
-    printf("actgate-native: %llu comparisons across 26 functions matched certified oracle with 0 mismatches\n",
+    printf("actgate-native: %llu comparisons across 30 functions matched certified oracle with 0 mismatches\n",
            (unsigned long long)checked);
     return 0;
 }

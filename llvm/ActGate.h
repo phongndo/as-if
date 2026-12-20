@@ -32,7 +32,7 @@
 namespace asif {
 using namespace llvm;
 
-enum class ActGateKind { Sigmoid, Tanh, Erf };
+enum class ActGateKind { Sigmoid, Tanh, Erf, SiLU };
 
 namespace actgate_detail {
 using namespace explog_detail;
@@ -140,6 +140,34 @@ evalSigmoidExact(const fltSemantics &Sem, uint64_t R) {
   APFloat sig = one;
   sig.divide(denom, APFloat::rmNearestTiesToEven);
   return sig;
+}
+
+// Certified exact 3-rounding IEEE-754 evaluation of SiLU(x) = x/(1+exp(-x))
+// at ordered rank R for positive thresholds c > 0 (clamps x <= 0 to 0.0 since
+// SiLU(x) <= 0 < c for all finite x <= 0 and SiLU(-Inf) = NaN is handled by
+// restricting predicates to upper-tail OGT/OGE/ULE/ULT!).
+static inline std::optional<APFloat>
+evalSiLUExact(const fltSemantics &Sem, uint64_t R) {
+  bool Neg = false;
+  uint64_t Mag = 0;
+  double x = rankToDouble(Sem, R, Neg, Mag);
+  if (Neg || x <= 0.0)
+    return APFloat::getZero(Sem, /*Negative=*/false);
+  if (std::isinf(x))
+    return APFloat::getInf(Sem, /*Negative=*/false);
+  APFloat xF = rankToAPFloat(Sem, R);
+  double nx = -x;
+  if (nx < -100.0)
+    return xF;
+  ScaledDD ex = ddExp(nx);
+  auto exF = roundPosScaledCertified(Sem, ex);
+  if (!exF)
+    return std::nullopt;
+  APFloat denom(Sem, 1);
+  denom.add(*exF, APFloat::rmNearestTiesToEven);
+  APFloat out = xF;
+  out.divide(denom, APFloat::rmNearestTiesToEven);
+  return out;
 }
 
 // Evaluate tanh(x) for finite x as ScaledDD with relative error < 2^-100 across
@@ -282,8 +310,9 @@ static inline std::optional<bool> evalActAtRank(const fltSemantics &Sem,
                                                 const APFloat &C,
                                                 const MidpointSpec &M,
                                                 bool wantLe) {
-  if (Kind == ActGateKind::Sigmoid) {
-    auto sig = evalSigmoidExact(Sem, R);
+  if (Kind == ActGateKind::Sigmoid || Kind == ActGateKind::SiLU) {
+    auto sig = (Kind == ActGateKind::Sigmoid) ? evalSigmoidExact(Sem, R)
+                                              : evalSiLUExact(Sem, R);
     if (!sig)
       return std::nullopt;
     APFloat::cmpResult cmp = sig->compare(C);
@@ -356,7 +385,7 @@ searchActCut(const fltSemantics &Sem, ActGateKind Kind, const APFloat &C,
   uint64_t TopRank = 2 * InfBits + 1;
 
   MidpointSpec M = buildMidpoint(C, wantLe);
-  if (Kind != ActGateKind::Sigmoid) {
+  if (Kind != ActGateKind::Sigmoid && Kind != ActGateKind::SiLU) {
     if (M.alwaysFalse)
       return std::optional<APFloat>(std::nullopt);
     if (M.alwaysTrue)
@@ -475,7 +504,8 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
     return std::nullopt;
   }
 
-  // 2. Check exact 3-rounding IEEE-754 sigmoid: 1.0 / (1.0 + exp(-x))
+  // 2. Check exact 3-rounding IEEE-754 sigmoid (1.0 / (1.0 + exp(-x))) or
+  //    SiLU (x / (1.0 + exp(-x)))!
   auto *Div = dyn_cast<BinaryOperator>(V);
   if (!Div || Div->getOpcode() != Instruction::FDiv || !Div->hasOneUse() ||
       Div->getFastMathFlags().any() ||
@@ -487,8 +517,7 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
   Type *Scalar = Ty->getScalarType();
   if (!(Scalar->isFloatTy() || Scalar->isDoubleTy()))
     return std::nullopt;
-  if (!actgate_detail::isExactConst(Div->getOperand(0), 1.0))
-    return std::nullopt;
+  bool IsOneNum = actgate_detail::isExactConst(Div->getOperand(0), 1.0);
 
   auto *Add = dyn_cast<BinaryOperator>(Div->getOperand(1));
   if (!Add || Add->getOpcode() != Instruction::FAdd || !Add->hasOneUse() ||
@@ -520,11 +549,17 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
                                      /*CheckNegZero=*/true))
       X = Sub->getOperand(1);
   }
-  if (X)
-    return ActGateMatch{Div, X, ActGateKind::Sigmoid, /*Antitone=*/false};
-  // Antitone inverted sigmoid / 2-class softmax / 2-expert MoE router:
-  //   1.0 / (1.0 + exp(z))  (e.g. z = b - a)
-  return ActGateMatch{Div, Arg, ActGateKind::Sigmoid, /*Antitone=*/true};
+  if (IsOneNum) {
+    if (X)
+      return ActGateMatch{Div, X, ActGateKind::Sigmoid, /*Antitone=*/false};
+    // Antitone inverted sigmoid / 2-class softmax / 2-expert MoE router:
+    //   1.0 / (1.0 + exp(z))  (e.g. z = b - a)
+    return ActGateMatch{Div, Arg, ActGateKind::Sigmoid, /*Antitone=*/true};
+  }
+  // Exact 3-rounding IEEE-754 SiLU: x / (1.0 + exp(-x))
+  if (X && Div->getOperand(0) == X)
+    return ActGateMatch{Div, X, ActGateKind::SiLU, /*Antitone=*/false};
+  return std::nullopt;
 }
 
 // Compute certified inclusive upper bounds {Strict, Inclusive} on X for
