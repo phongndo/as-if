@@ -68,3 +68,18 @@ check: oracle-coverage
 oracle-coverage:
 	python3 -B tests/oracle/test_sweep.py
 	python3 -B tests/oracle/ledgers.py
+
+# Exact integer norms. Test native scalar and vector paths without a libm oracle.
+build/hypot-midpoint: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h kernels/x86_64/hypot.h $(ORACLE)/targets.mk | build
+	clang $(FLAGS) $(if $(filter x86_64,$(ARCH)),-march=x86-64-v4 -DLEGACY,) $< -lm -o $@
+
+.PHONY: hypot-midpoint hypot-midpoint-full
+check: hypot-midpoint
+hypot-midpoint: build/hypot-midpoint
+	python3 -B tests/oracle/norms.py --samples 1024 >build/hypot-quick
+	./$< <build/hypot-quick
+
+hypot-midpoint-full: build/hypot-midpoint
+	python3 -B tests/oracle/norms.py >build/hypot-vectors.tmp
+	mv build/hypot-vectors.tmp build/hypot-vectors
+	./$< <build/hypot-vectors

@@ -248,3 +248,19 @@ Use `nix develop .#oracle --command make math-preimages` for the native
 binary32 predicate experiment. After that build a smaller rerun can use
 `python3 -B tests/llvm/adversarial/predicates.py --groups trigamma logit --level O0 O3`.
 The generator overwrites its scratch files in `build/preimages`.
+
+### Widened binary32 norms
+
+Use `make hypot-widen` on x86-64-v4 Linux to reproduce the
+[constructed rounding failures](hypot-audit.md) on the old provisional
+block output and check repairs. Run `make hypot-midpoint-full` for the
+larger integer reference stream. The smaller `make hypot-midpoint` runs
+as part of `make check`. For a standalone replay on Apple Silicon copy
+`kernels/hypot_midpoint.h`, `tests/kernels/hypot_midpoint.c` and the
+generated `build/hypot-vectors` with those relative paths.
+
+```sh
+clang -std=c11 -Wall -Wextra -Werror -O3 -ffp-contract=off -fno-fast-math \
+  -fno-lto -mcpu=native tests/kernels/hypot_midpoint.c -lm -o build/hypot-midpoint
+./build/hypot-midpoint <build/hypot-vectors
+```

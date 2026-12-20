@@ -110,3 +110,33 @@ including either sign of zero. Infinity dominates all NaNs. Otherwise
 NaNs yield 0x7fc00000. FP status flags, trapping and NaN payloads
 are outside the observation. These are integer-grid operation proofs.
 They do not verify a C compiler, memory accesses or a new binary.
+
+## Native experiment
+
+The [implementation](../kernels/hypot_midpoint.h) is separate from
+the inherited array routine. It processes aligned words in the vector,
+with no per-lane scalar fallback other than the final short array tail.
+It detects nonfinite results separately and restores the specified
+NaN convention. Exact in-place output is supported for either input.
+Other partial input/output overlaps are excluded.
+
+[The independent generator](../tests/oracle/norms.py) represents input
+magnitudes in least-subnormal units, adds their squares as unbounded
+integers, and uses an integer square root to find the result spacing.
+Comparing against the exact squared midpoint determines the low bit,
+including a tie at a binade edge. The [driver](../tests/kernels/hypot_midpoint.c)
+tests disjoint and in-place slices of lengths 1 to 128 and zero-length
+calls. Its expected words do not use a rounded intermediate, a C norm
+or the implementation's residual test.
+
+On z with Clang 23.1.5 and GCC 16.2.0, scalar and AVX-512, the new
+implementation and both legacy variants passed 1,140,324 input pairs.
+Legacy NaNs were compared by class. On a, Apple M5 Pro with Apple
+Clang 21.0.0, the new scalar and NEON paths passed the identical file.
+Both builds used `-std=c11 -O3 -fno-fast-math -ffp-contract=off -fno-lto`
+with `-march=x86-64-v4` or `-mcpu=native`. The same files also passed
+at `-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all`
+with `float-cast-overflow` added on z. The complete stream has SHA-256
+`f0ae6a3ae86cd1f8e6be6054038f1a48aae2dc2420a9979f8fc049f608dc354c`.
+This is sampled machine evidence even though the numerical theorem is
+universal. No timing inference follows from it.

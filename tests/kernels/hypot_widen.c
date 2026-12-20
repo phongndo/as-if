@@ -1,5 +1,6 @@
 // A scaled family of rounding-cell witnesses. See docs/hypot-audit.md.
 #include "../../kernels/x86_64/hypot.h"
+#include "../../kernels/hypot_midpoint.h"
 #include <stdio.h>
 
 int main(void) {
@@ -20,6 +21,10 @@ int main(void) {
                 x[i] = (i & 4 ? c : a) * (i & 1 ? -1.f : 1.f);
                 y[i] = (i & 4 ? a : c) * (i & 2 ? -1.f : 1.f);
             }
+            as_if_hypotf_midpoint_array(x, y, rounded, 16);
+            for (int i = 0; i < 16; ++i)
+                if (rounded[i] != want || as_if_hypotf_midpoint(x[i], y[i]) != want)
+                    return 1;
             uint32_t slow = as_if_hypotf_cr_block8(x, y, raw);
             as_if_hypotf_cr_array(x, y, rounded, 16);
             if (!e && (b == -1 || b == 2))
