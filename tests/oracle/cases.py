@@ -65,6 +65,7 @@ def corpus(samples):
             for word in range(base, 0x7F800000, 1 << 24):
                 neighbors(name, word)
     for name, word in (
+        ("exp2m1f", 0x41C80000),
         ("softplusf", 0x39EA41D0),
         ("logsigmoidf", 0xB9EA41D0),
         ("mishf", 0xB3A00000),

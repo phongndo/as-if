@@ -164,3 +164,12 @@ tie. The values are 2²⁵ − 1, halfway between 2²⁵ − 2 and 2²⁵, and
 endpoint, respectively 0x4c000000 and 0xbf800000. The candidate already
 returned those words. The reference needs an exact evaluation at these
 arguments.
+
+The reference now evaluates 2ˣ − 1 directly for integral |x| ≤ 53.
+For x = ±n, n > 0, its magnitude has n consecutive ones in binary,
+so the subtraction is exact in binary64. The two original commands
+now return the expected words. Adding ±25 and their neighbors to the
+default corpus gives 181,516 pairs with SHA-256
+`9ca1aa09f09888486b9ba80ca8a4757561f86bbe6477399f7fb44ca43853eb8e`
+and zero mismatches or unresolved cases on z. Use the earlier corpus
+at `adaa2ebb` to replay the original hashes.

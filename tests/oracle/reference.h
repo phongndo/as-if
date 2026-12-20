@@ -105,6 +105,10 @@ inline Ball real(Function f, double d) {
   case F_rsqrtf:
     return 1 / sqrt(x);
   case F_exp2m1f:
+    // Exact in binary64 for these integer exponents. Includes both
+    // binary32 ties at ±25, where expm1(x log 2) straddles a midpoint.
+    if (d == std::trunc(d) && std::abs(d) <= 53)
+      return Ball(std::ldexp(1., int(d)) - 1.);
     return expm1(x * log(2));
   case F_log2p1f:
     return log1p(x) / log(2);
