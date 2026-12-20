@@ -647,3 +647,14 @@ run_cmd do
 #print axioms AsIf.SciLinAlg.fft_butterfly_congr
 #print axioms AsIf.SciLinAlg.cholesky_rsqrt_congr
 #print axioms AsIf.SciLinAlg.trsm_rhs_batch_independent
+#print axioms AsIf.SimdBloomGuard.simdPatch_lane_eq
+#print axioms AsIf.SimdBloomGuard.bloom2_no_false_negatives
+#print axioms AsIf.SimdBloomGuard.lut64_split32_eq
+#print axioms AsIf.SimdBloomGuard.bloom256_word_bit_eq
+#print axioms AsIf.TransformerCompose.stackEval_batch_independent
+#print axioms AsIf.TransformerCompose.stackEval_batch_append
+#print axioms AsIf.TransformerCompose.stackEval_batch_reverse
+#print axioms AsIf.TransformerCompose.stackEval_congr
+#print axioms AsIf.TransformerCompose.stackEval_paged_eq_contiguous
+#print axioms AsIf.TransformerCompose.autoregRollout_congr
+#print axioms AsIf.TransformerCompose.autoregRollout_paged_eq_contiguous

@@ -564,6 +564,15 @@ math-core-cr: build/test-math-core-cr
 math-core-cr-all: build/test-math-core-cr
 	./build/test-math-core-cr --all
 
+build/test-math-core-avx512: tests/kernels/math_core_avx512.c kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h kernels/targets.mk | build
+	$(ROW_CC) -pthread tests/kernels/math_core_avx512.c -lm -o $@
+
+math-core-avx512: build/test-math-core-avx512
+	./build/test-math-core-avx512
+
+math-core-avx512-all: build/test-math-core-avx512
+	./build/test-math-core-avx512 --all
+
 build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h kernels/x86_64/math_core_cr.h kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/sci_linalg.c -lm -o $@
 

@@ -71,9 +71,40 @@ exposed two real hardware/library behaviors:
 | **RoPE `sincos` (65,536 angles)** | **`0`** (`674dbb5d522e5fb3`) | **`3,126` (`4.8%`)** | (glibc: `1,357` = `2.1%`) | Exact bit match |
 
 *Honest latency note*: On scalar 1T CPU, pure-FP32 double-float CR math runs at
-`19.3–67.8 ns/el` on Zen 5 (`10.3–43.0 ns/el` on M5 Pro) vs `1.4–2.7 ns/el` for
-non-CR `libm`; its primary win is **0-ULP cross-silicon determinism on zero-FP64
+`18.3–67.5 ns/el` on Zen 5 (`10.3–43.0 ns/el` on M5 Pro) vs `1.4–2.7 ns/el` for
+scalar `libm`; its primary win is **0-ULP cross-silicon determinism on zero-FP64
 GPUs (`2.6–9.1 Gelem/s` on Apple Metal 4)** and **exact RoPE table generation**.
+
+### 3. 16-Wide AVX-512 Pure-FP32 Vectorized Math Core (`make math-core-avx512-all`, 25.77B inputs)
+
+[kernels/x86_64/math_core_avx512.h](../kernels/x86_64/math_core_avx512.h)
+vectorizes all six pure-FP32 0-ULP functions to 16-wide AVX-512 (`__m512`) using
+register-resident LUTs (`2× VPERMT2PS + VBLENDMPS` for 64-entry tables, zero
+memory gathers) and single-cycle `VPERMD` 256-bit Bloom filters, formally backed
+by [AsIf/Optimizations/SimdBloomGuard.lean](../AsIf/Optimizations/SimdBloomGuard.lean)
+(`simdPatch_lane_eq`, `bloom2_no_false_negatives`, `lut64_split32_eq`,
+`bloom256_word_bit_eq`).
+
+Exhaustive all-$2^{32}$ differential check (`make math-core-avx512-all`, AMD
+Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing (`N = 262,144`,
+15 trials median):
+
+| Function | Exhaustive All-$2^{32}$ Diffs vs Scalar CR | Sweep Time | AVX-512 CR (`ns/el`) | Scalar CR (`ns/el`) | Speedup vs Scalar | `glibc`/`libmvec` (`ns/el`) | `glibc` Errors (`N=262k`) |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`exp2f`** | **`0 / 4,294,967,296`** | `4.75 s` | **`1.788`** | `18.274` | **`10.22×`** | `0.366` | `165` |
+| **`log2f`** | **`0 / 4,294,967,296`** | `10.89 s` | **`3.659`** | `34.168` | **`9.34×`** | `0.357` | `155` |
+| **`sinf`** | **`0 / 4,294,967,296`** | `32.61 s` | **`4.567`** | `49.454` | **`10.83×`** | `0.525` | `3,460` |
+| **`cosf`** | **`0 / 4,294,967,296`** | `32.41 s` | **`4.555`** | `49.030` | **`10.76×`** | `0.524` | `3,408` |
+| **`tanhf`** | **`0 / 4,294,967,296`** | `3.62 s` | **`3.728`** | `45.205` | **`12.13×`** | `2.247` | `0` |
+| **`erff`** | **`0 / 4,294,967,296`** | `15.08 s` | **`9.415`** | `67.515` | **`7.17×`** | `3.334` | `0` |
+
+*Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
+(`0.36–0.53 ns/el` for `exp2f`/`log2f`/`sinf`/`cosf`), which is `1.66×–8.7×`
+faster than our 0-ULP double-float AVX-512 kernels but produces `155–3,460`
+rounding differences per 262k inputs (`58+ million` across all $2^{32}$). Our
+16-wide AVX-512 CR library cuts 0-ULP CPU latency by **`7.17×–12.13×`** with
+**`0 / 25,769,803,776`** differences from scalar CR and bit-exact parity with
+Apple Metal 4 GPU.
 
 ## New LLVM 23 Optimization Pass: `as-if-rsqrt` ([llvm/Rsqrt.h](../llvm/Rsqrt.h))
 

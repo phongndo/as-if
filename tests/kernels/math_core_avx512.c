@@ -1,0 +1,297 @@
+/*
+ * 16-Wide AVX-512 Pure-FP32 0-ULP Math Core Verification & Benchmark (`as-if`).
+ *
+ * Verifies exact bit-for-bit identity (0 bit differences) between our 16-wide
+ * AVX-512 register-resident LUT/Bloom kernels (`math_core_avx512.h`) and our
+ * exhaustively-verified 0-ULP scalar kernels (`math_core_cr.h`):
+ *   - Default mode: 1,048,576 adversarial+random+subnormal+hard-point inputs/fn
+ *                   + paired-block Zen 5 throughput benchmark vs scalar & glibc
+ *   - `--all` mode: EXHAUSTIVE ALL 2^32 (4,294,967,296) inputs for ALL 6 functions
+ *                   (25,769,803,776 total inputs, multi-threaded across Zen 5 cores!)
+ */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <math.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "../../kernels/x86_64/math_core_avx512.h"
+
+#pragma STDC FP_CONTRACT OFF
+
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static inline int same_f32_bits(float a, float b) {
+    uint32_t ua = asif_mc_f2u(a), ub = asif_mc_f2u(b);
+    if ((ua & 0x7fffffffu) > 0x7f800000u && (ub & 0x7fffffffu) > 0x7f800000u) return 1;
+    return ua == ub;
+}
+
+typedef enum {
+    FN_EXP2 = 0,
+    FN_LOG2 = 1,
+    FN_SIN  = 2,
+    FN_COS  = 3,
+    FN_TANH = 4,
+    FN_ERF  = 5,
+    FN_COUNT = 6
+} FnId;
+
+static const char *FN_NAMES[FN_COUNT] = {
+    "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff"
+};
+
+static inline float eval_scalar(FnId fn, float x) {
+    switch (fn) {
+        case FN_EXP2: return as_if_exp2f_cr(x);
+        case FN_LOG2: return as_if_log2f_cr(x);
+        case FN_SIN:  return as_if_sinf_cr(x);
+        case FN_COS:  return as_if_cosf_cr(x);
+        case FN_TANH: return as_if_tanhf_cr(x);
+        case FN_ERF:  return as_if_erff_cr(x);
+        default: return 0.0f;
+    }
+}
+
+static inline float eval_glibc(FnId fn, float x) {
+    switch (fn) {
+        case FN_EXP2: return exp2f(x);
+        case FN_LOG2: return log2f(x);
+        case FN_SIN:  return sinf(x);
+        case FN_COS:  return cosf(x);
+        case FN_TANH: return tanhf(x);
+        case FN_ERF:  return erff(x);
+        default: return 0.0f;
+    }
+}
+
+#if defined(__x86_64__) && defined(__AVX512F__)
+static inline __m512 eval_avx512(FnId fn, __m512 x) {
+    switch (fn) {
+        case FN_EXP2: return as_if_exp2f_avx512(x);
+        case FN_LOG2: return as_if_log2f_avx512(x);
+        case FN_SIN:  return as_if_sinf_avx512(x);
+        case FN_COS:  return as_if_cosf_avx512(x);
+        case FN_TANH: return as_if_tanhf_avx512(x);
+        case FN_ERF:  return as_if_erff_avx512(x);
+        default: return _mm512_setzero_ps();
+    }
+}
+
+typedef struct {
+    FnId fn;
+    uint64_t start;
+    uint64_t end;
+    uint64_t errs;
+    uint32_t first_bad_u;
+    uint32_t first_got_u;
+    uint32_t first_exp_u;
+} SweepJob;
+
+static void *sweep_worker(void *arg) {
+    SweepJob *job = (SweepJob *)arg;
+    FnId fn = job->fn;
+    uint64_t errs = 0;
+    uint32_t bad_u = 0, got_u = 0, exp_u = 0;
+    float in[16], out[16];
+    for (uint64_t u = job->start; u < job->end; u += 16) {
+        for (int k = 0; k < 16; ++k) in[k] = asif_mc_u2f((uint32_t)(u + (uint64_t)k));
+        __m512 vx = _mm512_loadu_ps(in);
+        __m512 vy = eval_avx512(fn, vx);
+        _mm512_storeu_ps(out, vy);
+        for (int k = 0; k < 16; ++k) {
+            float ref = eval_scalar(fn, in[k]);
+            if (!same_f32_bits(out[k], ref)) {
+                if (errs == 0) {
+                    bad_u = (uint32_t)(u + (uint64_t)k);
+                    got_u = asif_mc_f2u(out[k]);
+                    exp_u = asif_mc_f2u(ref);
+                }
+                ++errs;
+            }
+        }
+    }
+    job->errs = errs;
+    job->first_bad_u = bad_u;
+    job->first_got_u = got_u;
+    job->first_exp_u = exp_u;
+    return NULL;
+}
+
+static int run_exhaustive_all(void) {
+    const int nthreads = 16;
+    int fail = 0;
+    printf("=== Exhaustive All-2^32 AVX-512 vs 0-ULP Scalar Sweep (6 functions = 25,769,803,776 inputs) ===\n");
+    for (int f = 0; f < FN_COUNT; ++f) {
+        pthread_t th[16];
+        SweepJob jobs[16];
+        uint64_t chunk = (1ULL << 32) / (uint64_t)nthreads;
+        uint64_t t0 = now_ns();
+        for (int t = 0; t < nthreads; ++t) {
+            jobs[t].fn = (FnId)f;
+            jobs[t].start = (uint64_t)t * chunk;
+            jobs[t].end = (uint64_t)(t + 1) * chunk;
+            jobs[t].errs = 0;
+            pthread_create(&th[t], NULL, sweep_worker, &jobs[t]);
+        }
+        uint64_t total_errs = 0;
+        uint32_t bad_u = 0, got_u = 0, exp_u = 0;
+        for (int t = 0; t < nthreads; ++t) {
+            pthread_join(th[t], NULL);
+            if (jobs[t].errs && total_errs == 0) {
+                bad_u = jobs[t].first_bad_u;
+                got_u = jobs[t].first_got_u;
+                exp_u = jobs[t].first_exp_u;
+            }
+            total_errs += jobs[t].errs;
+        }
+        double sec = (double)(now_ns() - t0) * 1e-9;
+        printf("  %-6s: %llu / 4,294,967,296 diffs (%.2f s)",
+               FN_NAMES[f], (unsigned long long)total_errs, sec);
+        if (total_errs) {
+            printf("  FIRST_BAD u=%08x got=%08x exp=%08x FAIL\n", bad_u, got_u, exp_u);
+            fail = 1;
+        } else {
+            printf("  PASS\n");
+        }
+    }
+    return fail;
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double da = *(const double *)a, db = *(const double *)b;
+    return (da > db) - (da < db);
+}
+
+static int run_quick_and_bench(void) {
+    const size_t N = 1u << 18; /* 262,144 elements = 1 MiB (fits in Zen 5 L2/L3) */
+    float *in = (float *)aligned_alloc(64, N * sizeof(float));
+    float *out_v = (float *)aligned_alloc(64, N * sizeof(float));
+    float *out_s = (float *)aligned_alloc(64, N * sizeof(float));
+    float *out_g = (float *)aligned_alloc(64, N * sizeof(float));
+    int fail = 0;
+
+    printf("=== 16-Wide AVX-512 Pure-FP32 0-ULP Math Core: Verification & Paired-Block Benchmark ===\n");
+    for (int f = 0; f < FN_COUNT; ++f) {
+        /* 1. Adversarial + hard-point + edge + dense verification (1,048,576 points) */
+        uint32_t rng = 0x12345678u + (uint32_t)f * 0x9e3779b9u;
+        for (size_t i = 0; i < N; ++i) {
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            if (i < 64) {
+                /* Edges, subnormals, NaNs, Infs, zeros */
+                static const uint32_t edges[16] = {
+                    0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u,
+                    0x007fffffu, 0x00800000u, 0x3f800000u, 0xbf800000u,
+                    0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u,
+                    0x7fc00001u, 0x47000000u, 0x407b3878u, 0x41102cb4u
+                };
+                in[i] = asif_mc_u2f(edges[i & 15u] + (uint32_t)(i >> 4));
+            } else if (i < 128) {
+                /* Inject hard points directly */
+                uint32_t hp = 0x3f800000u;
+                size_t k = i - 64;
+                if (f == FN_EXP2) hp = ASIF_HARD_EXP2[k % ASIF_HARD_EXP2_N][0];
+                else if (f == FN_LOG2) hp = ASIF_HARD_LOG2[k % ASIF_HARD_LOG2_N][0];
+                else if (f == FN_SIN)  hp = ASIF_HARD_SIN[k % ASIF_HARD_SIN_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_COS)  hp = ASIF_HARD_COS[k % ASIF_HARD_COS_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_TANH) hp = ASIF_HARD_TANH[0][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_ERF)  hp = ASIF_HARD_ERF[k % ASIF_HARD_ERF_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                in[i] = asif_mc_u2f(hp);
+            } else {
+                in[i] = asif_mc_u2f(rng);
+            }
+        }
+        size_t adv_errs = 0;
+        for (size_t i = 0; i < N; i += 16) {
+            __m512 vy = eval_avx512((FnId)f, _mm512_loadu_ps(in + i));
+            _mm512_storeu_ps(out_v + i, vy);
+            for (size_t k = 0; k < 16; ++k) {
+                float ref = eval_scalar((FnId)f, in[i + k]);
+                if (!same_f32_bits(out_v[i + k], ref)) {
+                    if (adv_errs == 0) {
+                        printf("  [FAIL %s] i=%zu u=%08x got=%08x exp=%08x\n",
+                               FN_NAMES[f], i + k, asif_mc_f2u(in[i + k]),
+                               asif_mc_f2u(out_v[i + k]), asif_mc_f2u(ref));
+                    }
+                    ++adv_errs;
+                }
+            }
+        }
+        if (adv_errs) fail = 1;
+
+        /* 2. Build realistic in-domain benchmark array (normal LLM/scientific range) */
+        for (size_t i = 0; i < N; ++i) {
+            rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+            float u = (float)(rng & 0xffffffu) * (1.0f / 16777216.0f);
+            if (f == FN_EXP2)      in[i] = u * 20.0f - 10.0f;
+            else if (f == FN_LOG2) in[i] = 0.01f + u * 100.0f;
+            else if (f == FN_SIN || f == FN_COS) in[i] = u * 12.56637f - 6.283185f;
+            else if (f == FN_TANH) in[i] = u * 8.0f - 4.0f;
+            else                   in[i] = u * 6.0f - 3.0f;
+        }
+        /* Verify 0 diffs on benchmark array + count glibc rounding errors */
+        size_t bench_errs = 0, glibc_errs = 0;
+        for (size_t i = 0; i < N; i += 16) {
+            _mm512_storeu_ps(out_v + i, eval_avx512((FnId)f, _mm512_loadu_ps(in + i)));
+        }
+        for (size_t i = 0; i < N; ++i) {
+            out_s[i] = eval_scalar((FnId)f, in[i]);
+            out_g[i] = eval_glibc((FnId)f, in[i]);
+            if (!same_f32_bits(out_v[i], out_s[i])) ++bench_errs;
+            if (!same_f32_bits(out_g[i], out_s[i])) ++glibc_errs;
+        }
+        if (bench_errs) fail = 1;
+
+        /* Paired-block timing (15 trials, median ns/elem) */
+        enum { TRIALS = 15 };
+        double tv[TRIALS], ts[TRIALS], tg[TRIALS];
+        for (int tr = 0; tr < TRIALS; ++tr) {
+            uint64_t t0 = now_ns();
+            for (size_t i = 0; i < N; i += 16) {
+                _mm512_storeu_ps(out_v + i, eval_avx512((FnId)f, _mm512_loadu_ps(in + i)));
+            }
+            uint64_t t1 = now_ns();
+            for (size_t i = 0; i < N; ++i) out_s[i] = eval_scalar((FnId)f, in[i]);
+            uint64_t t2 = now_ns();
+            for (size_t i = 0; i < N; ++i) out_g[i] = eval_glibc((FnId)f, in[i]);
+            uint64_t t3 = now_ns();
+            tv[tr] = (double)(t1 - t0) / (double)N;
+            ts[tr] = (double)(t2 - t1) / (double)N;
+            tg[tr] = (double)(t3 - t2) / (double)N;
+        }
+        qsort(tv, TRIALS, sizeof(double), cmp_double);
+        qsort(ts, TRIALS, sizeof(double), cmp_double);
+        qsort(tg, TRIALS, sizeof(double), cmp_double);
+        double mv = tv[TRIALS / 2], ms = ts[TRIALS / 2], mg = tg[TRIALS / 2];
+
+        printf("  %-6s: adv_diffs=%zu/%zu | avx512=%.3f ns/el | scalar=%.3f ns/el (%.2fx) | glibc=%.3f ns/el (%.2fx vs glibc, glibc_err=%zu/%zu)\n",
+               FN_NAMES[f], adv_errs + bench_errs, N, mv, ms, ms / mv, mg, mg / mv, glibc_errs, N);
+    }
+
+    free(in); free(out_v); free(out_s); free(out_g);
+    return fail;
+}
+#endif
+
+int main(int argc, char **argv) {
+#if !defined(__x86_64__) || !defined(__AVX512F__)
+    (void)argc; (void)argv;
+    printf("math-core-avx512: SKIP (AVX-512F not enabled)\n");
+    return 0;
+#else
+    int do_all = (argc > 1 && strcmp(argv[1], "--all") == 0);
+    int fail = run_quick_and_bench();
+    if (do_all) fail |= run_exhaustive_all();
+    printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
+    return fail;
+#endif
+}

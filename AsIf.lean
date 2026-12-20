@@ -86,3 +86,5 @@ import AsIf.X86.LayerNorm
 import AsIf.Optimizations.PagedAttention
 import AsIf.Optimizations.MathCoreCR
 import AsIf.Optimizations.SciLinAlg
+import AsIf.Optimizations.SimdBloomGuard
+import AsIf.Optimizations.TransformerCompose
