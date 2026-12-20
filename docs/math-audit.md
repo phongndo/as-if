@@ -181,3 +181,8 @@ negative binade with magnitudes from 1024 up to 2048. It leaves 39
 of 8,388,608 inputs unresolved, first 0xc481d7e3. The bounds from one
 integration by parts have a fixed analytic width. Computing those same
 bounds to 3,072 bits cannot always select one binary32 rounding cell.
+
+When the first 96-bit enclosure is inconclusive the oracle now
+switches to log(erfc(−x/√2)/2) with unbounded exponent arithmetic in
+Arb. On replay all 39 inputs resolved, zero mismatched. At the first
+word the new 192-bit enclosure rounds to 0xc903b710.

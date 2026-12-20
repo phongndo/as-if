@@ -188,7 +188,9 @@ inline Ball real(Function f, double d) {
   case F_logndtrf: {
     if (d > 0)
       return log1p(-cdf(-x));
-    if (d > -1024)
+    // The Mills bracket has a nonzero width even at infinite precision.
+    // If its endpoints disagree, evaluate the function itself.
+    if (d > -1024 || precision > 96)
       return log(cdf(x));
     // Integrating the normal tail by parts bounds Phi(-a) between
     // phi(a)/(a + 1/a) and phi(a)/a. Avoid exp(-a^2/2) here.

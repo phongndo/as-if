@@ -19,6 +19,7 @@ oracle-orders: build/oracle build/oracle-orders
 	./build/oracle mishf b3a00000
 	./build/oracle normcdff 33a06c99
 	./build/oracle normcdff b3206c99
+	./build/oracle logndtrf c481d7e3
 	./build/oracle-orders
 
 build/no-tables.h: $(ORACLE)/tables.py kernels/x86_64/math_core_cr.h | build
