@@ -7,15 +7,15 @@ Why does changing batch size $B$ or FlashAttention tile size $B_c$ flip LLM toke
    $$\text{fmul}(\alpha, \text{fadd}(a, b)) = \texttt{0x3fc00000} \neq \texttt{0x3fc00001} = \text{fadd}(\text{fmul}(\alpha, a), \text{fmul}(\alpha, b)).$$
 
 2. **Formal Solution (`AsIf/Optimizations/OnlineSoftmax.lean`)**:
-   Track the running maximum in base-2 logits as an **integer exponent** $k_t = \max_j \lfloor \tilde{x}_j + \tfrac{1}{2} \rfloor$, and rescale accumulators by exact powers of two $2^{k_{\text{old}} - k_{\text{new}}}$ (`VSCALEFPS` on AVX-512, `ldexp` on Vulkan/Metal/ARM64 — zero `exp()` calls on tile rescale!).
+   Track the running maximum in base-2 logits as an **integer exponent** $k_t = \max_j \lfloor \tilde{x}_j + \tfrac{1}{2} \rfloor$, and rescale accumulators by exact powers of two $2^{k_{\text{old}} - k_{\text{new}}}$ (`VSCALEFPS` on AVX-512, `ldexp` on Vulkan/Metal/ARM64 — zero `exp()` calls on tile rescale).
    Proved directly over `AsIf.IEEE754` for all formats with even `f.n` (`binary16`, `bfloat16`, `binary32`, `binary64`) and all four IEEE-754 rounding modes (`rn`, `rd`, `ru`, `rz`), strictly within `[propext, Classical.choice, Quot.sound]`:
    - `scalef_neg_int_eq_scaleDown`: IEEE-754 `scalef(a, -s)` shifts only the exponent with **0 ULP** error whenever the result remains normal.
    - `fadd_scaleDown_distrib`, `fmul_scaleDown_distrib`, `fma_scaleDown_distrib`: power-of-two scaling distributes **bit-for-bit exactly** over IEEE-754 `add`, `mul`, and `fma`.
    - `online_pow2_eq_twopass`: 1-pass tiled online accumulation (`onlineRun`) produces the **exact same IEEE-754 bit pattern** as 2-pass global accumulation (`twoPassRun`) for arbitrary tile streams under `NormalSafe` (normal intermediate range).
    - `batch_eval_invariant`: row-independent canonical chunk reduction (`C = 16`) is bit-for-bit invariant to batch size $B$.
 
-3. **3-ISA Raw-Binary Machine-Code Equivalence Pillar (5th 3-ISA Pillar!)**:
-   All three architectures — x86-64 AVX-512F ([AsIf/X86/OnlineRescale.lean](../AsIf/X86/OnlineRescale.lean)), ARM64 NEON ([AsIf/AArch64/OnlineRescaleNEON.lean](../AsIf/AArch64/OnlineRescaleNEON.lean)), and Vector-Length-Agnostic RISC-V RVV 1.0 ([AsIf/RISCV/OnlineRescaleRVV.lean](../AsIf/RISCV/OnlineRescaleRVV.lean)) — are decoded directly from raw ELF/Mach-O `.text` bytes, proved to satisfy `three_isa_online_rescale_equiv` (via `fmul32_pow2_eq_scaleDown` bridging strictly unfused `FMUL+FADD` on ARM64/RVV to hardware `VSCALEFPS+VADDPS` on AVX-512F!), and pinned via `tools/check_text.py`:
+3. **3-ISA Raw-Binary Machine-Code Equivalence (`OnlineRescale`)**:
+   All three architectures — x86-64 AVX-512F ([AsIf/X86/OnlineRescale.lean](../AsIf/X86/OnlineRescale.lean)), ARM64 NEON ([AsIf/AArch64/OnlineRescaleNEON.lean](../AsIf/AArch64/OnlineRescaleNEON.lean)), and Vector-Length-Agnostic RISC-V RVV 1.0 ([AsIf/RISCV/OnlineRescaleRVV.lean](../AsIf/RISCV/OnlineRescaleRVV.lean)) — are decoded directly from raw ELF/Mach-O `.text` bytes, proved to satisfy `three_isa_online_rescale_equiv` (via `fmul32_pow2_eq_scaleDown` bridging strictly unfused `FMUL+FADD` on ARM64/RVV to hardware `VSCALEFPS+VADDPS` on AVX-512F), and pinned via `tools/check_text.py`:
 
    | ISA | Symbol | Size | SHA-256 | Hardware / Proof Status |
    | :--- | :--- | ---: | :--- | :--- |
@@ -53,8 +53,8 @@ Using our canonical 16-lane binary reduction tree and non-contracted Estrin-Horn
 |---|---|---|---|---:|
 | Softmax (`N=2048`) | Zen 5 AVX-512 | `2.5358 ns/el` (glibc scalar) / `2.5638 ns/el` (`flash_std`) / `0.2029 ns/el` (`libmvec` AVX-512) | **0.2265 ns/el** (using `fmul_scaleDown_distrib` in Pass 2) | **11.20×** vs scalar, **11.32×** vs `flash_std`, 0.90× vs non-deterministic `libmvec` |
 | FlashAttention (`N=2048, d=128`) | Zen 5 AVX-512 | `4.4987 ns/tok` (`flash_std` `Bc=64`) | **3.0360 ns/tok** (calling Lean-proved `as_if_online_rescale_add16`) | **1.48×** |
-| FlashAttention (`B=64, N=2048, d=128`) | Apple M5 Pro 20-Core Metal 4 GPU | `6.2892 ns/tok` (`flash_std` `Bc=64`, 113/128 diffs) | **5.3663 ns/tok** (0 diffs vs Zen 5!) | **1.17×** |
-| Softmax (`B=64, N=2048`) | Apple M5 Pro 20-Core Metal 4 GPU | `1.6966 ns/el` (`flash_std` `Bc=64`, HW `exp` SFU) | `2.2717 ns/el` (software Estrin-Horner `exp2`, 0 diffs vs Zen 5!) | 0.75× (honest cost of bit-exact SW `exp2` vs non-deterministic HW SFU) |
+| FlashAttention (`B=64, N=2048, d=128`) | Apple M5 Pro 20-Core Metal 4 GPU | `6.2892 ns/tok` (`flash_std` `Bc=64`, 113/128 diffs) | **5.3663 ns/tok** (0 diffs vs Zen 5) | **1.17×** |
+| Softmax (`B=64, N=2048`) | Apple M5 Pro 20-Core Metal 4 GPU | `1.6966 ns/el` (`flash_std` `Bc=64`, HW `exp` SFU) | `2.2717 ns/el` (software Estrin-Horner `exp2`, 0 diffs vs Zen 5) | 0.75× (honest cost of bit-exact SW `exp2` vs non-deterministic HW SFU) |
 
 ## Honest Scope & Caveats
 

@@ -1,6 +1,6 @@
 # Research guide
 
-[Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Roadmap](../ROADMAP.md)
+[Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
 
 Start with [a conversion that loses one bit](bf16.md). Then follow the
 [CPU](x86.md) or [GPU](gpu.md) study to see how the proof relates to the

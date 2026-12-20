@@ -4,7 +4,7 @@
 
 Using `tools/discover.py --task rsqrt_cr`, we discovered and formally grounded a **pure-FP32 (zero FP64, zero `sqrtf`, zero `fdiv`) 0-ULP correctly-rounded `rsqrtf`** (`cr_rsqrtf(x) = RN_f32(1/sqrt(x))`) that achieves **0 rounding errors across all $2^{32}$ IEEE-754 binary32 inputs** (verified exhaustively across all $2^{24}$ mantissa encodings in $[1, 4)$ + all subnormals/extremes/Inf/NaN, extended to all exponents by `AsIf.RsqrtCR.rsqrt_pow4_scale`):
 
-- **Why `1.0f / sqrtf(x)` fails**: Standard `1.0f / sqrtf(x)` suffers **4,362,792 / 16,777,216 (26.00%) double-rounding errors**! Our Lean 4 theorem `AsIf.RsqrtCR.rsqrt_div_sqrt_double_rounding_counterexample` proves that even the **very first float above `1.0f`** (`0x3f800001 = 1 + 2^-23`) fails: `fsqrt(0x3f800001) = 1.0f` → `1.0f / sqrtf(x) = 1.0f` (`0x3f800000`), whereas `(1 + 2^-23)(1 - 2^-25)^2 > 1` so true `cr_rsqrtf(0x3f800001) = 0x3f7fffff` (`1 - 2^-24`).
+- **Why `1.0f / sqrtf(x)` fails**: Standard `1.0f / sqrtf(x)` suffers `4,362,792 / 16,777,216` (`26.00%`) double-rounding errors. Our Lean 4 theorem `AsIf.RsqrtCR.rsqrt_div_sqrt_double_rounding_counterexample` proves that even the first float above `1.0f` (`0x3f800001 = 1 + 2^-23`) fails: `fsqrt(0x3f800001) = 1.0f` → `1.0f / sqrtf(x) = 1.0f` (`0x3f800000`), whereas `(1 + 2^-23)(1 - 2^-25)^2 > 1` so true `cr_rsqrtf(0x3f800001) = 0x3f7fffff` (`1 - 2^-24`).
 - **Why GPUs need Zero-FP64**: Apple Silicon Metal 4 has **NO FP64 hardware**, and consumer AMD/NVIDIA GPUs run FP64 at 1/16–1/64 FP32 rate. Our Dekker/FMA TwoProd kernel uses **ONLY FP32 `fma`/`mul`/`add`/`sub` + integer shift + hardware `vrsqrt14ps`/`rsqrt`**.
 
 ## Real-Silicon Benchmarks & Exhaustive Error Counts

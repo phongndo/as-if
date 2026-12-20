@@ -35,7 +35,7 @@ Apex, cuDNN, TensorRT):
 - **`groupNorm_group_independent`**: Each channel group `g ∈ [0, G)` depends
   solely on its own `(C / G) · H · W` slice and per-channel affine parameters.
 
-### 2. End-to-End 3-ISA Decoded ELF/Mach-O Machine-Code Proofs (**4th 3-ISA Raw-Binary Equivalence Pillar!**)
+### 2. End-to-End 3-ISA Decoded ELF/Mach-O Machine-Code Proofs (`LayerNorm`)
 
 Both hot `LayerNorm` passes are verified directly from raw machine-code bytes across **three distinct ISAs** — x86-64 AVX-512F ([AsIf/X86/LayerNorm.lean](../AsIf/X86/LayerNorm.lean)), ARM64 NEON ([AsIf/AArch64/LayerNormNEON.lean](../AsIf/AArch64/LayerNormNEON.lean)), and Vector-Length-Agnostic RISC-V RVV 1.0 ([AsIf/RISCV/LayerNormRVV.lean](../AsIf/RISCV/LayerNormRVV.lean)) — with cross-ISA lane equivalence proved in `three_isa_layernorm_sum_equiv` and `three_isa_layernorm_var_equiv`:
 

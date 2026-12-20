@@ -5,7 +5,7 @@
 We compose all formally verified `as-if` numerical primitives into a complete, end-to-end 8-stage Llama-3 Transformer Decoder Layer + LM Head (`D=512`, `n_heads=8`, `d_head=64`, `T_kv=256`, `D_ff=1024`, `vocab=256`) and execute the **exact same layer** on **four distinct physical compute engines from two competing hardware vendors** — **AMD Zen 5 CPU (x86-64 AVX-512F/VNNI)**, **AMD RDNA 2 GPU (Vulkan 1.1 SPIR-V 1.3)**, **Apple M5 Pro CPU (ARM64 NEON + `SDOT`)**, and **Apple M5 Pro 20-Core GPU (Metal 4)** — plus a **Lavapipe software control**:
 
 - **Zero bit differences (`0 / 8,192` hidden-state `binary32` words, `0 / 4,096` LM-head logits, `0` greedy token flips)** across all four physical silicon engines AND between `B = 1` autoregressive decode and `B = 16` batched prefill.
-- **9.94× end-to-end speedup** on AMD Zen 5 (`0.081 ms` / `12,406 tok/s` single core) and **20.81× end-to-end speedup** on Apple M5 Pro ARM64 (`0.078 ms` / `12,862 tok/s` single core) vs a standard non-canonical FP32 baseline (which diverges on `419 / 512` hidden channels by up to `256` ULP in a single layer!).
+- `9.94×` single-core throughput on AMD Zen 5 (`0.081 ms` / `12,406 tok/s`) and `20.81×` on Apple M5 Pro ARM64 (`0.078 ms` / `12,862 tok/s`) vs an unoptimized non-canonical FP32 baseline (which diverges on `419 / 512` hidden channels by up to `256` ULP in a single layer).
 - **`29,731 tok/s`** (`0.538 ms` for `B = 16`) in a single Metal 4 command buffer on the Apple M5 Pro 20-Core GPU with zero host readbacks between stages.
 
 ## Layer Pipeline & Formal Foundations

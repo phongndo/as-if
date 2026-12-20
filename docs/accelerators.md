@@ -3,27 +3,27 @@
 ## Evidence Tier (Honest Classification)
 
 - **Physical Cloud Silicon Validated (4th Vendor — Google Cloud TPU v5e, `TPU_0`, JAX/XLA)** — archived at `.local/evidence/google_tpu_v5e_evidence.json`:
-  - **8 / 8 suites PASS** and **0 bit differences** against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 `SDOT`, Apple M5 Pro Metal 4 GPU, NVIDIA L4 (`sm_89`), and NVIDIA Tesla T4 (`sm_75`) — completing **7 physical silicons across all 4 major vendors (AMD, Apple, NVIDIA, Google)**!
-  - **Real Google TPU v5e VPU Approximation Discovery (65,536 inputs in `[1.0, ~1.0078]`)**:
-    - Native XLA `lax.rsqrt(x)`: **`28,779 / 65,536` errors (43.9%)**
-    - Native XLA `lax.div(1.0, lax.sqrt(x))`: **`28,779 / 65,536` errors (43.9%)** — XLA lowers `1/sqrt(x)` directly to the TPU's approximate `rsqrt` unit!
-    - Native XLA `lax.div(1.0, x)`: **`15,372 / 65,536` errors (23.5%)**
-    - Native XLA `lax.sqrt(x)`: **`8,778 / 65,536` errors (13.4%)**
-    - **`as-if` EFT `cr_rsqrtf` / `fdiv_cr` / `fsqrt_cr`**: **`0 / 65,536` errors (0.000%)** across all three!
-  - **Real Google TPU v5e MXU `B=1` vs `B=64` Matmul Drift (`576×576`)**:
-    - `Precision.DEFAULT` (BF16 MXU): **`576 / 576` (100.0%)** outputs drift between `B=1` and `B=64`.
-    - `Precision.HIGHEST` (FP32 MXU): **`481 / 576` (83.5%)** outputs still drift between `B=1` and `B=64`!
+  - **8 / 8 suites PASS** and **0 bit differences** against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 `SDOT`, Apple M5 Pro Metal 4 GPU, NVIDIA L4 (`sm_89`), and NVIDIA Tesla T4 (`sm_75`) across 7 physical silicons and 4 vendors.
+  - **Google TPU v5e VPU Approximation Measurements (65,536 inputs in `[1.0, ~1.0078]`)**:
+    - Native XLA `lax.rsqrt(x)`: `28,779 / 65,536` differences vs exact RNE (`43.9%`)
+    - Native XLA `lax.div(1.0, lax.sqrt(x))`: `28,779 / 65,536` differences (`43.9%`) — XLA lowers `1/sqrt(x)` directly to the TPU's approximate `rsqrt` unit.
+    - Native XLA `lax.div(1.0, x)`: `15,372 / 65,536` differences (`23.5%`)
+    - Native XLA `lax.sqrt(x)`: `8,778 / 65,536` differences (`13.4%`)
+    - `as-if` EFT `cr_rsqrtf` / `fdiv_cr` / `fsqrt_cr`: `0 / 65,536` differences (`0.000%`) across all three.
+  - **Google TPU v5e MXU `B=1` vs `B=64` Matmul Drift (`576×576`)**:
+    - `Precision.DEFAULT` (BF16 MXU): `576 / 576` (`100.0%`) outputs drift between `B=1` and `B=64`.
+    - `Precision.HIGHEST` (FP32 MXU): `481 / 576` (`83.5%`) outputs drift between `B=1` and `B=64`.
   - **Real Google TPU v5e Softmax Drift & Timing (`N=2048`)**:
     - `as-if` Power-of-Two Online Softmax: **`5c53b4e5dc8cbbfc`** (`0 / 2,048` diffs vs all 6 other silicons), `975.5 µs` vs `jax.nn.softmax` `158.6 µs` (`6.15×` slower due to sequential 128-tile `lax.scan`, whereas `jax.nn.softmax` drifts on **`1,999 / 2,048` = 97.6%** of outputs).
   - **All 13 TPU v5e Canonical Hashes Verified Bit-Exact (`0` diffs)**: `BF16` (`0x00010000 -> 0x0001`), `OnlineSoftmax(2048) = 5c53b4e5dc8cbbfc`, `RMSNorm32(4096) = 46382772b7ce9e42`, `Q4_0 × Q8_0(1024×4096) = 88f781674f057025`, `8-Stage Transformer(B=16)` (`h=8c988058286cebd9`, `log=85e17018a97439a4`, `allB=f1b188410e6452ba`, `tok=225`), `32-Step Autoreg RoPE+KV` (`tok=4050217ca0ebf835`, `K=6e41335a2ea4611c`, `V=868c1ccd8f8dcd32`, `h=76f5bb48cd7f2ddd`), `MXFP4(1024×1024) = ce3d2d8ef3081efc`, and `16-Step DetAdamW = ae5ca3912830072f`.
 - **Physical Cloud Silicon Validated (3rd Vendor — NVIDIA CUDA 13.0, Driver 580.82.07)**:
   1. **NVIDIA L4 (Ada Lovelace `SM 8.9`, 58 SMs, 23 GiB)** — archived at `.local/evidence/nvidia_l4_evidence.json`:
-     - **0 / 9 suite failures** and **0 bit differences** against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 `SDOT`, Apple M5 Pro Metal 4 GPU, and Google Cloud TPU v5e across **all 16 canonical hashes**!
-     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cbrtf_cr`**: **`0 / 4,294,967,296`** errors (vs NVIDIA CUDA `cbrtf`: **`517,699,732 / 4,294,967,296` = 12.05%** errors!) at **`32.15 Gelem/s`** vs CUDA `cbrtf` **`32.10 Gelem/s`** (**1.002×**, zero overhead for 0-ULP!).
-     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cr_rsqrtf` (zero FP64/sqrt/div)**: **`0 / 4,294,967,296`** errors (vs NVIDIA CUDA `rsqrtf`: **`463,314,104`** errors = 21.6% of positives; IEEE `1.0f/sqrtf(x)`: **`556,013,448`** double-rounding errors = 25.9%!) at **`32.03 Gelem/s`** (matches `1/sqrtf` `32.03 Gelem/s`, **2.29× faster** than FP64 `14.01 Gelem/s`!).
-     - **`cuobjdump` PTX/SASS audit**: `5,408` PTX lines, `12,856` `sm_89` SASS lines, **`0` approximate PTX leaks** (`rcp.approx`, `rsqrt.approx`, `div.approx`, `sqrt.approx`) inside all `as-if` kernels!
+     - `0 / 9` suite failures and `0` bit differences against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 `SDOT`, Apple M5 Pro Metal 4 GPU, and Google Cloud TPU v5e across all 16 canonical hashes.
+     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cbrtf_cr`**: `0 / 4,294,967,296` differences vs exact RNE (vs NVIDIA CUDA `cbrtf`: `517,699,732 / 4,294,967,296` = `12.05%` 1-ULP differences, within CUDA's documented 1-ULP specification) at `32.15 Gelem/s` vs CUDA `cbrtf` `32.10 Gelem/s` (`1.002×`).
+     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cr_rsqrtf` (zero FP64/sqrt/div)**: `0 / 4,294,967,296` differences vs exact RNE (vs NVIDIA CUDA `rsqrtf`: `463,314,104` differences = `21.6%` of positives; IEEE `1.0f/sqrtf(x)`: `556,013,448` double-rounding differences = `25.9%`) at `32.03 Gelem/s` (matches `1/sqrtf` `32.03 Gelem/s`, `2.29×` faster than FP64 `14.01 Gelem/s`).
+     - **`cuobjdump` PTX/SASS audit**: `5,408` PTX lines, `12,856` `sm_89` SASS lines, `0` approximate PTX leaks (`rcp.approx`, `rsqrt.approx`, `div.approx`, `sqrt.approx`) inside `as-if` kernels.
      - **Throughput**: `OnlineSoftmax(64×2048) = 54.4 µs` (vs PyTorch `10.9 µs`), `RMSNorm32(64×4096) = 26.2 µs`, `Q4_0 × Q8_0(1024×4096) = 48.0 GMAC/s`, `8-Stage TransformerLayer(B=16) = 40,880 tok/s`, `32-Step Autoreg = 5.50 ms`.
-     - **Real PyTorch/cuBLAS `B=1` vs `B=64` Matmul Drift (`576×576`)**: **`482 / 576` (83.7%)** drifted outputs with `allow_tf32=False` (strict FP32 cuBLAS) and **`576 / 576` (100.0%)** drifted outputs with `allow_tf32=True`!
+     - **PyTorch/cuBLAS `B=1` vs `B=64` Matmul Drift (`576×576`)**: `482 / 576` (`83.7%`) drifted outputs with `allow_tf32=False` (strict FP32 cuBLAS) and `576 / 576` (`100.0%`) drifted outputs with `allow_tf32=True`.
   2. **NVIDIA Tesla T4 (Turing `SM 7.5`, 40 SMs, 15 GiB)** — archived at `.local/evidence/nvidia_t4_evidence.json`:
      - **0 / 9 suite failures**, **0 bit differences** across all 16 canonical hashes, **0 approx PTX leaks** (`12,552` `sm_75` SASS lines).
      - `cbrtf_cr`: **`0 / 4,194,304`** errors (vs CUDA `cbrtf` `388,994 / 4,194,304`) at **`30.52 Gelem/s`** (vs `30.62 Gelem/s`).

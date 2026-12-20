@@ -76,7 +76,7 @@ Lean, `.o`, linked binary, and live mapped memory via `make hypot-text`:
 All proofs depend strictly on `[propext, Classical.choice, Quot.sound]`, pass
 `tests/Audit.lean` (`7,988` theorems) and `leanchecker --fresh --verbose AsIf`.
 
-## 4. Upstream-Grade LLVM 23 Compiler Pass (`as-if-hypot`)
+## 4. LLVM 23 Compiler Pass (`as-if-hypot`)
 
 [llvm/Hypot.h](../llvm/Hypot.h) (registered as `as-if-hypot` in
 [llvm/AsIf.cpp](../llvm/AsIf.cpp)) rewrites all 8 ordered/unordered predicates

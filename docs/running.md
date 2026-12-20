@@ -1,6 +1,6 @@
 # Run the checks
 
-[Research guide](README.md) · [Benchmark protocol](../benchmarks/README.md)
+[Research guide](README.md) · [Benchmark protocol](../benchmarks/README.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md)
 
 ## Start with the proofs
 
@@ -46,7 +46,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | Compiler lowering | `make lowering` |
 | Object and shader hashes | `make artifacts` |
 | Instruction model against hardware | `make x86-isa` |
-| Cross-assembly and compiler output | `make multiarch-text multiarch-codegen` |
+| Cross-assembly and compiler output | `make multiarch-text multiarch-codegen df-rsqrt-text arm64-sdot-text riscv-rvv-text` |
 | Replay recorded benchmark evidence | `make evidence` |
 | Earlier [image quantization experiment](evidence.md) | `make exhaustive` |
 
@@ -92,7 +92,7 @@ See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and 
 | BF16 loads | `make bfloat-load` |
 | Fused operations and rounding | `make fused-isa` |
 | Algorithm discovery and reciprocal square root | `make test-discover rsqrt-cr` |
-| Math functions and reciprocal square root lowering | `make math-core-cr rsqrt-ir rsqrt-native` |
+| Math functions and reciprocal square root lowering | `make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native century-ir century-native` |
 | Exponential and logarithmic comparisons | `make explog-ir explog-native` / `make bench-explog` |
 | Distance kernels and bytes | `make hypot hypot-text` |
 | Distance lowering | `make hypot-ir hypot-native` |
@@ -152,5 +152,5 @@ The [SmolLM2 demo](smol-4silicon.md) expects `.local/refs/smol-q4_0.gguf`. Follo
 | Autoregressive decoding | `make llm-autoreg` / `make gpu-autoreg-soft gpu-autoreg` |
 | SmolLM2 on CPU and Vulkan | `make llm-smol` / `make gpu-smol` |
 | Sampling | `make llm-sampling` |
-| Paged attention | `make llm-paged-attn` |
-| Low precision, routing and training | `make llm-frontiers` |
+| Paged attention | `make llm-paged-attn llm-smol-serve` |
+| Low precision, routing and training | `make llm-frontiers sci-linalg` |

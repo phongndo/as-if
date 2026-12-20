@@ -14,7 +14,7 @@
 3. **Complete BOTH-Pass 3-ISA Raw-ELF `RMSNorm` Equivalence (`x86-64 AVX-512F 73 B / 93 B == ARM64 NEON 32 B / 40 B == RISC-V RVV 1.0 22 B / 30 B`)**:
    - **Pass 1 Sum-of-Squares**:
      - **ARM64 NEON** (`as_if_rmsnorm_sq_neon_loop`, `32 B`, SHA-256 `6dc0f6a3de32d164...`, `AsIf/AArch64/RMSNormNEON.lean`): arbitrary-`n` `ISA.Run` loop proof (`rmsnorm_sq_neon_loop_correct`) + `neon_rmsnorm_sq_eq_avx512` + live-pinned on physical Apple M5 Pro (`tests/kernels/rmsnorm_neon.c`: `mapped_diffs=(0/32, 0/40)`, `bit_diffs=(0/24, 0/1192)`, `hash_sq=a7b67faf2147938b`, `0.3507 ns/el`).
-     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_sq_rvv_step`, `22 B`, SHA-256 `e37a82456de7a4f5...`, `AsIf/RISCV/RMSNormRVV.lean`): VLA proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_sq_equiv`**!
+     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_sq_rvv_step`, `22 B`, SHA-256 `e37a82456de7a4f5...`, `AsIf/RISCV/RMSNormRVV.lean`): VLA proof for all `VLEN ≥ 128` + `three_isa_rmsnorm_sq_equiv`.
    - **Pass 2 Scale**:
      - **ARM64 NEON** (`as_if_rmsnorm_scale_neon_loop`, `40 B`, SHA-256 `0af247dd9da7c89b...`): arbitrary-`n` `ISA.Run` loop proof + live-pinned on physical Apple M5 Pro (`mapped_40B_diffs = 0/40`, `hash_scale=fd433dc2c1ad51a9`, `0.1016 ns/el`).
      - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_scale_rvv_step`, `30 B`, SHA-256 `f308addbd469a2f0...`): VLA proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_equiv`** (`make arm64-sdot-text riscv-rvv-text`).

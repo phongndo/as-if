@@ -1,0 +1,267 @@
+# Comprehensive Claim Register
+
+[Research guide](README.md) · [Critical assessment](critical-assessment.md) · [Verification scope](../VERIFICATION.md) · [Run the checks](running.md)
+
+This register inventories every substantive research claim in `as-if` from the
+earliest image-quantization study through the 100-function math core and
+39-pillar multi-ISA raw-ELF suite. Each entry assigns a stable identifier,
+separates proof from empirical check and performance measurement, states
+explicit assumptions and trust boundaries, and gives self-contained
+reproduction commands.
+
+## Evidence Type Legend
+
+| Code | Meaning |
+|---|---|
+| **`[P]`** | **Formal Lean 4 proof**: imported through [AsIf.lean](../AsIf.lean), audited by [tests/Audit.lean](../tests/Audit.lean) strictly within `{propext, Classical.choice, Quot.sound}` (zero `sorry`/`admit`/`native_decide`/local axioms), and freshly replayed by `leanchecker --fresh --verbose AsIf`. |
+| **`[E]`** | **Exhaustive empirical check**: enumerates the entire input domain (e.g., all $2^{32}$ `binary32` bit patterns or all $2^{16}$ narrow words) on physical hardware. |
+| **`[S]`** | **Sampled or workload-specific experiment**: tested on specific prompts, models, matrices, seeds, or stratified/adversarial vectors. |
+| **`[B-PR]`** | **Pre-registered paired-block benchmark**: follows [benchmarks/README.md](../benchmarks/README.md) with frozen plan, dual link layouts, bootstrap intervals, and tracked archive in `benchmarks/evidence/`. |
+| **`[B-EX]`** | **Exploratory timing**: single-script timing without pre-registered dual-link-order bootstrap protocol. |
+| **`[C]`** | **Unproved assumption, semantic-bridge gap, or unexecuted target**: explicitly marks what is NOT proved or NOT run on real hardware. |
+
+---
+
+## Master Claim Table (`CLM-001` – `CLM-025`)
+
+### CLM-001 — Divisor-257 Image Channel Quantization
+- **Evidence Types**: `[P]` `[E]` `[C]`
+- **Claim**: Exact threshold agreement on ordered intervals (`equal_of_sharedEdges`) and integer optimality `257 * 0xff00ff = 2^32 - 1` (`unique_nearest_on_grid`), with C implementation verified exhaustively across `channel.c` and LLVM IR checked by `FileCheck`.
+- **Implementation**: [experiments/quantize257/channel.c](../experiments/quantize257/channel.c), [llvm/channel.check](../llvm/channel.check)
+- **Lean Theorems**: [AsIf/Semantics/Thresholds.lean](../AsIf/Semantics/Thresholds.lean) (`equal_of_sharedEdges`), [AsIf/Optimizations/Quantize257.lean](../AsIf/Optimizations/Quantize257.lean) (`unique_nearest_on_grid`)
+- **Assumptions & Gaps `[C]`**: Theorems cover abstract threshold crossings and integer grid spacing; relating C/LLVM floating-point rounding to the integer grid is verified empirically (`make exhaustive`), not proved in Lean. Earlier pilot timings are excluded.
+- **Test / Evidence**: [experiments/quantize257/check.c](../experiments/quantize257/check.c), [docs/evidence.md](evidence.md)
+- **Reproduction**: `make ir asm smoke exhaustive` (local CPU, no external weights).
+
+### CLM-002 — Exact FP32 → BF16 Rounding, Subnormal Lift, and Raw-ELF CPU Proofs
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: Bias-shift rounding (`BF16.biasShift_eq_spec`) and subnormal-lift workaround (`BF16Lift.lift_correct`, proving `VCVTNEPS2BF16` mismatches exactly on `±[0x00008001..0x007fffff]`) preserve exact IEEE-754 RNE BF16 including gradual underflow, signed zeros, infinities, and NaN payloads; decoded raw-ELF proofs cover 39 B scalar (`as_if_bf16`) and 316 B packed AVX-512 (`as_if_bf16_row`).
+- **Implementation**: [kernels/x86_64/bf16.S](../kernels/x86_64/bf16.S), [kernels/x86_64/bf16_row.S](../kernels/x86_64/bf16_row.S), [kernels/aarch64/bf16.S](../kernels/aarch64/bf16.S)
+- **Lean Theorems**: [AsIf/Kernels/BF16Correct.lean](../AsIf/Kernels/BF16Correct.lean) (`finite`, `infinity`, `nan`), [AsIf/Optimizations/BF16Lift.lean](../AsIf/Optimizations/BF16Lift.lean) (`mismatch`, `lift_correct`), [AsIf/X86/BF16Scalar.lean](../AsIf/X86/BF16Scalar.lean) (`correct`), [AsIf/X86/BF16Row.lean](../AsIf/X86/BF16Row.lean) (`correct`)
+- **Assumptions & Gaps `[C]`**: Assumes hand-transcribed x86 ISA semantics (`AsIf/X86/Scalar.lean`, `Packed.lean`), non-wrapping 64-bit addresses, immutable code mapping, and unobserved FP exception flags. ARM64 `bf16.S` is exhaustively hardware-tested (`0 / 2^32`) on Apple M5 Pro, not ELF-decoded in Lean.
+- **Test / Evidence**: [docs/bf16.md](bf16.md), [docs/x86.md](x86.md), `benchmarks/evidence/bf16-{primary,controls,stream}.tar.gz`
+- **Reproduction**: `make x86-text scalar-isa cpu-all row-text packed-isa packed packed-all lowering artifacts evidence-core` (local Zen 5; ARM64 requires Apple M5 Pro / ARM64 host).
+
+### CLM-003 — Vulkan SPIR-V 1.3 and Live-Captured RADV RDNA 2 BF16 Binary Proof
+- **Evidence Types**: `[P]` `[E]` `[S]` `[C]`
+- **Claim**: A 956 B SPIR-V 1.3 shader and the 132 B RADV-compiled RDNA 2 wave64 binary (`gfx1036`, Mesa RADV) both decode in Lean, satisfy race-free arbitrary-schedule equivalence (`any_order`, `exact_of_decode`), and produce `0 / 2^32` errors on physical AMD RDNA 2 and Lavapipe.
+- **Implementation**: [kernels/vulkan/bf16.spvasm](../kernels/vulkan/bf16.spvasm), [tests/kernels/vulkan.c](../tests/kernels/vulkan.c)
+- **Lean Theorems**: [AsIf/GPU/Dispatch.lean](../AsIf/GPU/Dispatch.lean) (`race_free`, `any_order`), [AsIf/GPU/SPIRV.lean](../AsIf/GPU/SPIRV.lean) (`decoded`, `exact_of_decode`), [AsIf/GPU/AMDCode.lean](../AsIf/GPU/AMDCode.lean), [AsIf/GPU/AMDScalar.lean](../AsIf/GPU/AMDScalar.lean)
+- **Assumptions & Gaps `[C]`**: Hand-transcribed SPIR-V/RDNA 2 models (checked against AMD XML fields via `tools/check_rdna.py`); driver binary layout pinned to one Mesa RADV version; cannot inspect instructions actually fetched by GPU hardware.
+- **Test / Evidence**: [docs/gpu.md](gpu.md), `benchmarks/evidence/radv.json`
+- **Reproduction**: `make gpu-soft shader-check evidence-records` (local CPU/Lavapipe); `make gpu gpu-amd gpu-isa gpu-capture gpu-all` (requires physical AMD RDNA 2 GPU with RADV).
+
+### CLM-004 — Exact `sqrt(x) < y`, Monotone Chains, and RMS Audio Silence Elimination
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: Adjacent-product Tuckerman rules (`RN(√x) < y ↔ x ≤ RD(a·y)`), dynamic FMA filtering (`RootFMA`), 32-step monotone-chain preimage pullback (`Chain`), and `sqrt(r/w)` audio silence threshold elimination (`RMS`) preserve exact IEEE-754 Booleans across all `binary32`/`binary64` encodings (including NaNs, infinities, signed zeros, and subnormals), implemented as refusal-controlled LLVM 23 passes (`as-if`, `as-if-fma`, `as-if-cuts`).
+- **Implementation**: [llvm/AsIf.cpp](../llvm/AsIf.cpp), [llvm/Chain.h](../llvm/Chain.h)
+- **Lean Theorems**: [AsIf/Optimizations/RootCompare.lean](../AsIf/Optimizations/RootCompare.lean) (`binary32`, `binary64`, `sound`), [AsIf/Optimizations/RootFMA.lean](../AsIf/Optimizations/RootFMA.lean) (`correct`, `filter_correct`), [AsIf/Optimizations/Chain.lean](../AsIf/Optimizations/Chain.lean), [AsIf/Optimizations/RMS.lean](../AsIf/Optimizations/RMS.lean)
+- **Assumptions & Gaps `[C]`**: Excludes `errno`-observable calls, FP status flags, traps, and fast-math flags (explicitly refused by pass). LLVM C++ pass implementation itself is not formally verified in Lean (checked by FileCheck + exhaustive native tests).
+- **Test / Evidence**: [docs/root.md](root.md), [docs/chains.md](chains.md), [docs/rms.md](rms.md), `benchmarks/evidence/root-*.tar.gz`, `benchmarks/evidence/rms-*.tar.gz`, `benchmarks/evidence/passes.json.gz`
+- **Reproduction**: `make plugin root-ir root-proof root-native root-edges root-all chain-ir chain-proof chain-native rms-isa rms-all evidence-core` (FFmpeg audio fixture requires `make ffmpeg-build speech-fetch`).
+
+### CLM-005 — Exact Quotient (`x/y > c`) and Fused-Difference (`x/(y-x) > c`) Elimination
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: Exact division-free thresholds for `RN(x/y) > c` (`as-if-divide*`) and FMA-fused `RN(x / RN(y-x)) > c` for `c ∈ {0.5, 1}` (`as-if-divide-difference`) over all binary32/binary64 encodings; unit-threshold comparison reaches `2.26–2.42×` on Zen 5, whereas binary64 midpoint product for `0.3f` regresses to `~0.5×` (preserved negative result).
+- **Implementation**: [llvm/Divide.h](../llvm/Divide.h)
+- **Lean Theorems**: [AsIf/Optimizations/Divide.lean](../AsIf/Optimizations/Divide.lean), [AsIf/Optimizations/DivideDifference.lean](../AsIf/Optimizations/DivideDifference.lean), [AsIf/Optimizations/DividePromote.lean](../AsIf/Optimizations/DividePromote.lean), [AsIf/Optimizations/DivideResidual.lean](../AsIf/Optimizations/DivideResidual.lean)
+- **Assumptions & Gaps `[C]`**: Threshold `c` must be positive, finite, and normal; LLVM pass C++ code validated by tests, not mechanized in Lean.
+- **Test / Evidence**: [docs/divide.md](divide.md), [docs/difference.md](difference.md), [docs/quotient-results.md](quotient-results.md), `benchmarks/evidence/quotient-*.tar.gz`, `benchmarks/evidence/passes-quotient.json.gz`
+- **Reproduction**: `make divide-proof divide-isa divide-native promote-isa promote-all difference-isa difference-all difference-native evidence-quotient`.
+
+### CLM-006 — Exact CPU Non-Maximum Suppression (NMS) and IoU Guard
+- **Evidence Types**: `[P]` `[S]` `[B-PR]` `[C]`
+- **Claim**: Exact bit-vector panel NMS (`NMS`, `NMSPanel`), sorted-bypass theorem (`NMSOrder.sorted_identity`), and division-free IoU bounds (`IoU.bounds`) preserve the exact torchvision NMS output list; operator speedup is `13.54–13.96×` on 3 captured Faster R-CNN images, while whole-detector speedup is `< 0.1%` (`1.00007–1.00079×`, preserved negative result).
+- **Implementation**: [benchmarks/nms.cpp](../benchmarks/nms.cpp)
+- **Lean Theorems**: [AsIf/Optimizations/NMS.lean](../AsIf/Optimizations/NMS.lean) (`scalar_greedy`, `correct`, `backwards_correct`), [AsIf/Optimizations/NMSPanel.lean](../AsIf/Optimizations/NMSPanel.lean) (`forward_eq`, `reverse_eq`, `walk_eq`), [AsIf/Optimizations/NMSOrder.lean](../AsIf/Optimizations/NMSOrder.lean) (`sorted_identity`), [AsIf/Optimizations/IoU.lean](../AsIf/Optimizations/IoU.lean) (`bounds`)
+- **Assumptions & Gaps `[C]`**: Stable sort specification is a premise; C++ codegen, tensor layout, and PyTorch dispatcher are outside Lean proofs. Detector capture requires external torchvision weights (`make detector-fetch`).
+- **Test / Evidence**: [docs/nms.md](nms.md), [docs/nms-results.md](nms-results.md), `benchmarks/evidence/nms-*.tar.gz`, `benchmarks/evidence/detector-*.tar.gz`
+- **Reproduction**: `make iou-isa iou-all evidence-vision` (offline); `make detector-fetch detector-capture nms-original nms-check detector-check` (external assets).
+
+### CLM-007 — Correctly-Rounded Binary16 and BF16 FMA via Directed Round-to-Odd
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: Two directed `binary32` FMAs (round-to-odd) compute single-rounded `binary16` and `bfloat16` FMA across all $2^{48}$ input triples (`as-if-odd`), avoiding double-rounding witnesses (`6e00 3c03 0400` in binary16; `3fc0 3f83 1780` in BF16).
+- **Implementation**: [llvm/Odd.h](../llvm/Odd.h)
+- **Lean Theorems**: [AsIf/Optimizations/OddFMA.lean](../AsIf/Optimizations/OddFMA.lean), [AsIf/Optimizations/OddBits.lean](../AsIf/Optimizations/OddBits.lean)
+- **Assumptions & Gaps `[C]`**: Requires EVEX static directed rounding (`{rd-sae}`/`{ru-sae}`) or equivalent; status flags/traps unobserved.
+- **Test / Evidence**: [docs/odd.md](odd.md), `benchmarks/evidence/odd-*.tar.gz`
+- **Reproduction**: `make odd-proof odd-shapes odd-native odd-isa evidence-core`.
+
+### CLM-008 — Single-FMA Exact BF16 FMA (`BFOne`) and Exact 48-Bit Error Census
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: One nearest-even `binary32` FMA plus an unsigned addend-magnitude test (`far`) computes exact single-rounded BF16 FMA over all $2^{48}$ triples (`BFOne.lane_correct`); exact combinatorial proof (`BFOne.Census`) establishes `732,836,715,056` double-rounding errors among `278,189,309,952,000` ordered finite triples (`0.26343%`); paired LLVM pass `as-if-bfpack` achieves `1.5811–1.5905×` over `as-if-odd` on warm Zen 5 rows (while elementwise `as-if-bfone` loses and handwritten paired 2-FMA `odd` remains fastest).
+- **Implementation**: [llvm/BFOne.h](../llvm/BFOne.h), [benchmarks/bfone.c](../benchmarks/bfone.c)
+- **Lean Theorems**: [AsIf/Optimizations/BFOne/Bits.lean](../AsIf/Optimizations/BFOne/Bits.lean) (`lane_correct`), [AsIf/Optimizations/BFOne/Midpoint.lean](../AsIf/Optimizations/BFOne/Midpoint.lean) (`isolate`), [AsIf/Optimizations/BFOne/Census.lean](../AsIf/Optimizations/BFOne/Census.lean) (`errors`, `triples`), [AsIf/Optimizations/BFOne/LLVM.lean](../AsIf/Optimizations/BFOne/LLVM.lean), [AsIf/Optimizations/BFOne/Packed.lean](../AsIf/Optimizations/BFOne/Packed.lean)
+- **Assumptions & Gaps `[C]`**: Status flags/traps/alternate rounding modes excluded; LLVM lowering verified via IR/native/UBSan tests, not mechanized inside LLVM.
+- **Test / Evidence**: [docs/bfone.md](bfone.md), [docs/bfone-results.md](bfone-results.md), `benchmarks/evidence/bfone-*.tar.gz`, `benchmarks/evidence/passes-bfone.json.gz`
+- **Reproduction**: `make bfone-proof bfpack-proof bfone-census bfone-replay bfone-shapes bfone-native bfone-isa evidence-bf16`.
+
+### CLM-009 — Exact `hypot(x, y) < r`, Pythagorean Ties, CR `hypotf`, and Raw-ELF / RDNA 2 Proofs
+- **Evidence Types**: `[P]` `[E]` `[S]` `[B-PR]` `[C]`
+- **Claim**: Formal IEEE-754 `hypot`/`hypot3` specification with kernel-checked Pythagorean ties in both parities (`tie_{even,odd}_binary{32,64}`), Sterbenz's Lemma (`AsIf/Float/EFT.lean`), 2-FMA guarded fast path + exact Sterbenz fallback (`HypotCompare`, `HypotExact`), raw-ELF AVX-512 proofs (`121 B`, `456 B` loop `row32_correct`, `126 B`, `154 B` CR block), live-pinned RADV RDNA 2 ISA (`164 B`, SHA-256 `c5101e17...`, `21.74×` vs FP64 pairwise), live-pinned Apple M5 Pro ARM64 (`80 B`), and LLVM pass `as-if-hypot` (`174` pre-registered paired comparisons on Zen 5).
+- **Implementation**: [kernels/x86_64/hypot_lt.S](../kernels/x86_64/hypot_lt.S), [kernels/aarch64/hypot_lt.S](../kernels/aarch64/hypot_lt.S), [kernels/vulkan/hypot_lt_asif.spvasm](../kernels/vulkan/hypot_lt_asif.spvasm), [kernels/metal/asif_metal.metal](../kernels/metal/asif_metal.metal), [llvm/Hypot.h](../llvm/Hypot.h)
+- **Lean Theorems**: [AsIf/Float/Hypot.lean](../AsIf/Float/Hypot.lean), [AsIf/Float/EFT.lean](../AsIf/Float/EFT.lean), [AsIf/Optimizations/HypotCompare.lean](../AsIf/Optimizations/HypotCompare.lean), [AsIf/Optimizations/HypotExact.lean](../AsIf/Optimizations/HypotExact.lean), [AsIf/X86/HypotLoop.lean](../AsIf/X86/HypotLoop.lean), [AsIf/X86/HypotCRBlock.lean](../AsIf/X86/HypotCRBlock.lean), [AsIf/GPU/AMDHypot.lean](../AsIf/GPU/AMDHypot.lean), [AsIf/AArch64/HypotBlock.lean](../AsIf/AArch64/HypotBlock.lean), [AsIf/RISCV/HypotBlock.lean](../AsIf/RISCV/HypotBlock.lean)
+- **Assumptions & Gaps `[C]`**: Guarded fast path regresses (`0.93×` on M5 Pro) when 50% of inputs lie within `±5` ULPs of the boundary; RISC-V `HypotBlock` is cross-assembled only; Metal 4 AGX binary is opaque.
+- **Test / Evidence**: [docs/hypot.md](hypot.md), [docs/hypot-results.md](hypot-results.md), [docs/apple-silicon.md](apple-silicon.md), `benchmarks/evidence/hypot-*.tar.gz`, `benchmarks/evidence/passes-hypot.json.gz`
+- **Reproduction**: `make hypot hypot-text hypot-ir hypot-native gpu-hypot-soft evidence-math` (local); `make gpu-hypot-bench gpu-hypot-isa` (AMD RDNA 2).
+
+### CLM-010 — Exact `cbrt` Comparison Elimination & All-$2^{32}$ Pure-FP32 CR `cbrtf`
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` `[C]`
+- **Claim**: Exact monotone `cbrt` preimage theorem (`CbrtCompare`, `as-if-cbrt`) and pure-FP32 TwoProd + Halley + integer `clz`/`FindUMsb` `cbrtf_cr` achieving `0 / 4,294,967,296` differences vs CORE-MATH/exact cube midpoints across AMD Zen 5, AMD RDNA 2 (`0.1678 ns/el`), Apple M5 Pro NEON (`2.30×` vs Apple `libm`), Apple Metal 4 (`92.88B/s` compute-64), and NVIDIA L4 (`32.15 Gelem/s`, parity with CUDA `cbrtf`).
+- **Implementation**: [kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h), [kernels/vulkan/cbrtf_cr.spvasm](../kernels/vulkan/cbrtf_cr.spvasm), [kernels/metal/asif_metal.metal](../kernels/metal/asif_metal.metal), [kernels/cuda/asif_h100.cu](../kernels/cuda/asif_h100.cu), [llvm/Cbrt.h](../llvm/Cbrt.h)
+- **Lean Theorems**: [AsIf/Float/Cbrt.lean](../AsIf/Float/Cbrt.lean), [AsIf/Optimizations/CbrtCompare.lean](../AsIf/Optimizations/CbrtCompare.lean)
+- **Assumptions & Gaps `[C]`**: Correctness of the Halley + TwoProd `cbrtf_cr` implementation itself is established by exhaustive all-$2^{32}$ enumeration (`make cbrt-all`), not a Lean proof of the polynomial/Halley body. CUDA/Metal GPU `cbrtf` baselines are documented non-CR (`≤ 1` ULP or SFU).
+- **Test / Evidence**: [docs/cbrt.md](cbrt.md), [docs/apple-silicon.md](apple-silicon.md), [docs/accelerators.md](accelerators.md), `benchmarks/evidence/cbrt.tar.gz`, `.local/evidence/nvidia_l4_evidence.json`
+- **Reproduction**: `make cbrt cbrt-all cbrt-ir cbrt-native gpu-cbrt-soft evidence-math` (local); `make gpu-cbrt-all gpu-cbrt-bench` (RDNA 2).
+
+### CLM-011 — Monotone Preimage Framework & 45 Registered LLVM 23 Passes (`as-if-*`)
+- **Evidence Types**: `[P]` `[E]` `[B-PR]` (for `explog`) / `[B-EX]` (for later passes) `[C]`
+- **Claim**: `AsIf.Optimizations.MonotoneCompare` proves general monotone preimage elimination over `Format`; `llvm/AsIf.cpp` registers `45` pass names (`10` core/BF16/divide/root/chain passes + `35` elementary/special-function comparison passes through `as-if-century`), each verified by FileCheck (with fast-math and `errno` refusal controls), exhaustive all-$2^{32}$ native Zen 5 differential checks (`0` diffs), and 4-target `llc` codegen (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Implementation**: [llvm/AsIf.cpp](../llvm/AsIf.cpp) + 39 `llvm/*.h` headers
+- **Lean Theorems**: [AsIf/Optimizations/MonotoneCompare.lean](../AsIf/Optimizations/MonotoneCompare.lean), [AsIf/Optimizations/ActivationGate.lean](../AsIf/Optimizations/ActivationGate.lean), plus `*Compare.lean` modules (`TanhErfCompare` through `CenturyCompare`)
+- **Assumptions & Gaps `[C]`**: **Important distinction**: `MonotoneCompare`, `RootCompare`, `Divide`, `HypotCompare`, and `CbrtCompare` prove theorems directly on `AsIf.Float.Format`/`Grid`; later `*Compare.lean` modules (`LgammaCompare`..`CenturyCompare`) prove abstract `Int → Int` order-theoretic templates assuming monotonicity/cut hypotheses. Concrete pass soundness relies on exhaustive all-$2^{32}$ native testing (`tests/llvm/*_native.c`) against `math_core_cr.h`, not Lean verification of `llvm/*.h`. Cross-TU scalar speedups (`5×–10,951×`) reflect eliminating calls to slow scalar DF math kernels, not realistic whole-application gains.
+- **Test / Evidence**: [docs/explog.md](explog.md), [docs/actgate.md](actgate.md), [docs/math-core-cr.md](math-core-cr.md), `benchmarks/evidence/explog.tar.gz`, `tests/llvm/*.{ll,c}`, `.local/evidence/zen5_p39_century_evidence.txt`
+- **Reproduction**: `make explog-ir explog-native century-ir century-native multiarch-codegen` (or `make -f llvm/targets.mk` targets; full `llvm/targets.mk check` sweeps all passes).
+
+### CLM-012 — Batch vs. Serial Arithmetic Divergence in Stock `llama.cpp` BF16 & Fixed-Pitch Assembly Tiles
+- **Evidence Types**: `[P]` `[S]` `[B-PR]` `[C]`
+- **Claim**: On pinned unmodified `llama.cpp` (`9f7ebbcb`, SmolLM2-135M BF16, Zen 5), stock batched prefill diverges from serial single-token execution (`55,000,591 / 55,001,088` logit words across 36 sweeps; greedy flips on seed 11 len 63 and seed 29 lens 41/63/64/128) due to single-chain `llamafile_sgemm` vs two-chain `ggml_vec_dot_bf16` and tiled attention at `n ≥ 64`; fixed-pitch decoded AVX-512 tiles (`4×2`, `4×3`, `8×1`) + vector attention reproduce serial bits across `1–8` workers with `2.78–2.81×` speedup vs forced row fallback (`1T`, 64-tok) and `~2.48×` at `4T` (while 8-worker single-token calls are slower).
+- **Implementation**: [experiments/matrix/product.c](../experiments/matrix/product.c), [experiments/matrix/team.c](../experiments/matrix/team.c), [benchmarks/matrix.c](../benchmarks/matrix.c), [benchmarks/pool.c](../benchmarks/pool.c)
+- **Lean Theorems**: [AsIf/X86/DotTile.lean](../AsIf/X86/DotTile.lean), [AsIf/X86/FixedProduct.lean](../AsIf/X86/FixedProduct.lean), [AsIf/X86/FixedInterleave.lean](../AsIf/X86/FixedInterleave.lean), [AsIf/X86/PanelProduct.lean](../AsIf/X86/PanelProduct.lean), [AsIf/X86/LibraryRow.lean](../AsIf/X86/LibraryRow.lean)
+- **Assumptions & Gaps `[C]`**: Specific to one pinned CPU library (`libggml-cpu.so` SHA-256 `94591677...`), one 135M BF16 model, and Zen 5 AVX-512 BF16; context `< 512` (below split-KV threshold). Requires external `llama.cpp` build and BF16 weights.
+- **Test / Evidence**: [docs/matrix.md](matrix.md), [docs/tiles-results.md](tiles-results.md), [docs/team.md](team.md), [docs/team-results.md](team-results.md), `benchmarks/evidence/matrix-*.tar.gz`, `tiles-*.tar.gz`, `team-*.tar.gz`
+- **Reproduction**: `make evidence-vision evidence-inference` (offline replay); `make llama-build smol-fetch matrix-check matrix-ubsan matrix-sweep fixed-library` (live with external weights).
+
+### CLM-013 — Exact Two-Row Readout-Selection Counterexamples (`[xd`, `."l`) and Causal Interventions
+- **Evidence Types**: `[P]` `[S]` `[C]`
+- **Claim**: Toggling `mask=2` (last logit only) vs `mask=3` (both logits) on pinned SmolLM2-135M BF16 flips greedy tokens (`[xd`: `28 ↔ 77`; `."l`: `1764 ↔ 23`) with byte-identical KV caches; single-coordinate interventions flip the winner in both directions (coordinate `1326` 1-ULP shift crossing a BF16 midpoint on `[xd`; coordinate `377` exact BF16 halfway tie `0xbfbe8000` vs `0xbfbe8001` on `."l`), backed by Lean-checked certificates for all 74 distinct 49,152-word score rows and `.rodata`/GGUF binding checks.
+- **Implementation**: [benchmarks/readout.c](../benchmarks/readout.c), [tools/check_readout_bindings.py](../tools/check_readout_bindings.py)
+- **Lean Theorems**: [AsIf/X86/ReadoutLayout.lean](../AsIf/X86/ReadoutLayout.lean), [AsIf/X86/Activation.lean](../AsIf/X86/Activation.lean), [AsIf/X86/Mean.lean](../AsIf/X86/Mean.lean), [AsIf/Optimizations/PackedWinner.lean](../AsIf/Optimizations/PackedWinner.lean)
+- **Assumptions & Gaps `[C]`**: Prompts were targeted near-ties on one 135M BF16 model and do not measure real-world flip prevalence.
+- **Test / Evidence**: [docs/readout.md](readout.md), `benchmarks/evidence/readout.xz` (`107 MB`), `benchmarks/evidence/readout-edits.xz` (`3.7 MB`)
+- **Reproduction**: `make evidence-records bench-test` (offline lossless archive replay); `make readout-isa readout-bindings readout-certs readout-check readout-team` (requires pinned BF16 model).
+
+### CLM-014 — Retained KV-Cache Divergence (`A train`) and Exact Speculative Greedy Verification
+- **Evidence Types**: `[P]` `[S]` `[B-PR]` `[C]`
+- **Claim**: Identical first token (`314`) with stock-batch vs serial KV cache diverges on the very next token (` is 10` vs ` is moving at a`); `AsIf.Optimizations.Greedy` proves arbitrary-draft batched verification with rollback preserves exact `(token, scores)` and KV state of sequential decoding; preselected edit prompts run `1.43–2.40×` faster on Zen 5, though SmolLM2-135M failed all three edit tasks by copying input text (preserved negative caveat).
+- **Implementation**: [benchmarks/greedy.c](../benchmarks/greedy.c), [benchmarks/greedy_ngram.cpp](../benchmarks/greedy_ngram.cpp)
+- **Lean Theorems**: [AsIf/Semantics/Causal.lean](../AsIf/Semantics/Causal.lean) (`batch_cons`, `Model.discard`), [AsIf/Optimizations/Greedy.lean](../AsIf/Optimizations/Greedy.lean) (`committed`, `resume`, `greedy`), [AsIf/Semantics/Rejected.lean](../AsIf/Semantics/Rejected.lean)
+- **Assumptions & Gaps `[C]`**: Proof assumes per-position computation is batch-shape independent (which requires fixed-order kernels such as CLM-012).
+- **Test / Evidence**: [docs/retained.md](retained.md), [docs/greedy.md](greedy.md), [docs/greedy-results.md](greedy-results.md), `benchmarks/evidence/retained.xz`, `benchmarks/evidence/greedy-*.tar.gz`
+- **Reproduction**: `make evidence-inference evidence-records` (offline); `make retained-check rejected` (requires pinned BF16 model).
+
+### CLM-015 — Scale-Invariant Power-of-Two Online Softmax & FlashAttention
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Standard FlashAttention `exp(m₁ - m₂)` rescaling fails IEEE-754 distributivity (`standard_flash_rescale_not_distributive`: `0x3fc00000 ≠ 0x3fc00001`), causing `113–124 / 128` output drifts across `Bc ∈ {16, 256}`; integer-exponent power-of-two rescaling (`2^(k_old - k_new)`) distributes bit-exactly across all 4 rounding modes under `NormalSafe`, equates 1-pass tiled online accumulation to 2-pass global accumulation (`online_pow2_eq_twopass`), has a 3-ISA raw-ELF pillar (`OnlineRescale`), and matches hash `5c53b4e5dc8cbbfc` (`N=2048`) across all 7 physical silicons (4 vendors).
+- **Implementation**: [kernels/x86_64/online_rescale.S](../kernels/x86_64/online_rescale.S), [kernels/aarch64/online_rescale_neon.S](../kernels/aarch64/online_rescale_neon.S), [kernels/riscv/online_rescale_rvv.S](../kernels/riscv/online_rescale_rvv.S), [kernels/vulkan/llm_softmax_pow2.spvasm](../kernels/vulkan/llm_softmax_pow2.spvasm), [kernels/metal/asif_llm.metal](../kernels/metal/asif_llm.metal)
+- **Lean Theorems**: [AsIf/Optimizations/OnlineSoftmax.lean](../AsIf/Optimizations/OnlineSoftmax.lean) (`standard_flash_rescale_not_distributive`, `fadd_scaleDown_distrib`, `online_pow2_eq_twopass`, `batch_eval_invariant`), [AsIf/X86/OnlineRescale.lean](../AsIf/X86/OnlineRescale.lean), [AsIf/AArch64/OnlineRescaleNEON.lean](../AsIf/AArch64/OnlineRescaleNEON.lean), [AsIf/RISCV/OnlineRescaleRVV.lean](../AsIf/RISCV/OnlineRescaleRVV.lean) (`three_isa_online_rescale_equiv`)
+- **Assumptions & Gaps `[C]`**: `online_pow2_eq_twopass` requires `NormalSafe` (breaks if logit spread `Δk > 126` forces subnormal intermediates); outer loops and software `exp2` (`max_err = 0.87 ULP`) are tested, not ELF-proved; Metal 4 software `exp2` softmax is `0.75×` vs HW SFU and TPU v5e sequential `lax.scan` is `6.15×` slower than `jax.nn.softmax`.
+- **Test / Evidence**: [docs/online-softmax.md](online-softmax.md), [docs/accelerators.md](accelerators.md), `.local/evidence/{nvidia_l4,nvidia_t4,google_tpu_v5e}_evidence.json`
+- **Reproduction**: `make llm-softmax online-rescale-text gpu-llm-soft` (local); `make gpu-llm` (RDNA 2).
+
+### CLM-016 — Canonical 32-Lane `RMSNorm` and Two-Pass `LayerNorm` / `GroupNorm`
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Minimal binary32 counterexamples prove non-associativity in `RMSNorm`, reassociation drift in `x*(s*w)`, and 100% variance annihilation in one-pass `LayerNorm` (`[4096.0f, 4097.0f] → 0.0f` vs `0.25f`); fixed 32-lane FMA + 5-stage binary reduction tree + 0-ULP `cr_rsqrtf` achieves batch invariance (`B=1` vs `B=64`), 3-ISA raw-ELF proofs for all hot loops (`RMSNorm`, `LayerNorm`, `LayerNormAffine`), and bit-exact cross-silicon hashes (`RMSNorm = 46382772b7ce9e42` across 7 silicons / 4 vendors; `LayerNorm = 82accd2dfd6577a6` across Zen 5 & Apple M5 Pro).
+- **Implementation**: [kernels/x86_64/rmsnorm.S](../kernels/x86_64/rmsnorm.S), [kernels/x86_64/layernorm.S](../kernels/x86_64/layernorm.S), [kernels/x86_64/llm_rmsnorm.h](../kernels/x86_64/llm_rmsnorm.h), [kernels/x86_64/llm_layernorm.h](../kernels/x86_64/llm_layernorm.h)
+- **Lean Theorems**: [AsIf/Optimizations/RMSNorm.lean](../AsIf/Optimizations/RMSNorm.lean), [AsIf/Optimizations/LayerNorm.lean](../AsIf/Optimizations/LayerNorm.lean), [AsIf/X86/RMSNorm.lean](../AsIf/X86/RMSNorm.lean), [AsIf/X86/LayerNorm.lean](../AsIf/X86/LayerNorm.lean) (+ `AArch64` & `RISCV` counterparts)
+- **Assumptions & Gaps `[C]`**: Scalar 5-step tree reduction glue and `cr_rsqrtf` call in C headers are differentially tested, not ELF-decoded; RVV is cross-assembled only.
+- **Test / Evidence**: [docs/rmsnorm.md](rmsnorm.md), [docs/layernorm.md](layernorm.md), `.local/evidence/{nvidia_l4,google_tpu_v5e}_evidence.json`
+- **Reproduction**: `make llm-rmsnorm rmsnorm-text llm-layernorm layernorm-text gpu-rmsnorm-soft` (local); `make gpu-rmsnorm` (RDNA 2).
+
+### CLM-017 — Exact Quantized Dot Products & Tiled GEMM (`Q4_0 × Q8_0`, `MXFP4`, `FP8 E4M3`)
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Exact integer-arithmetic bias identities (`vnni_unsigned_bias_identity`, `mxfp4_vnni_bias_identity`) and overflow-free block bounds (`|Q4×Q8| ≤ 32,768`, `|MXFP4| ≤ 4,608`, `|E4M3| < 2^41`) prove exact tile-invariant `VPDPBUSD`/`SDOT`/`INT64` accumulation; 3-ISA raw-ELF proofs cover `QuantDot` and `PackedGemm` (`sdot_gemm_2x2_eq_vnni_gemm_2x2`); cross-silicon hashes match across Zen 5, RDNA 2, Apple M5 Pro, Metal 4, NVIDIA L4/T4, and Google TPU v5e (`Q4_0 = 88f781674f057025`, `MXFP4 = ce3d2d8ef3081efc`).
+- **Implementation**: [kernels/x86_64/quantdot_vnni.S](../kernels/x86_64/quantdot_vnni.S), [kernels/x86_64/packed_gemm_vnni.S](../kernels/x86_64/packed_gemm_vnni.S), [kernels/aarch64/quantdot_sdot.S](../kernels/aarch64/quantdot_sdot.S), [kernels/aarch64/packed_gemm_sdot.S](../kernels/aarch64/packed_gemm_sdot.S), [kernels/riscv/quantdot_rvv.S](../kernels/riscv/quantdot_rvv.S), [kernels/riscv/packed_gemm_rvv.S](../kernels/riscv/packed_gemm_rvv.S)
+- **Lean Theorems**: [AsIf/Optimizations/QuantDot.lean](../AsIf/Optimizations/QuantDot.lean), [AsIf/Optimizations/FP8MXFP4.lean](../AsIf/Optimizations/FP8MXFP4.lean), [AsIf/X86/QuantDot.lean](../AsIf/X86/QuantDot.lean), [AsIf/X86/PackedGemmVNNI.lean](../AsIf/X86/PackedGemmVNNI.lean), [AsIf/AArch64/PackedGemmSDOT.lean](../AsIf/AArch64/PackedGemmSDOT.lean), [AsIf/RISCV/PackedGemmRVV.lean](../AsIf/RISCV/PackedGemmRVV.lean)
+- **Assumptions & Gaps `[C]`**: `FP8 E4M3` and `MXFP4` are source-proved + hardware-tested (not ELF-decoded); RVV is cross-assembled only.
+- **Test / Evidence**: [docs/quantdot.md](quantdot.md), [docs/frontiers.md](frontiers.md), [docs/accelerators.md](accelerators.md)
+- **Reproduction**: `make llm-quantdot quantdot-text llm-frontiers gpu-quantdot-soft` (local); `make gpu-quantdot` (RDNA 2).
+
+### CLM-018 — Zero-FP64 Pure-FP32 0-ULP `cr_rsqrtf` & Cross-Vendor Hardware/Compiler Findings
+- **Evidence Types**: `[P]` `[E]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Pure-FP32 (zero FP64, zero `sqrt`/`div`) `cr_rsqrtf` achieves `0 / 2^32` errors across AMD Zen 5, Apple M5 Pro, and NVIDIA L4 (`32.03 Gelem/s`, `2.29×` faster than FP64) and `0 / 65,536` on Google TPU v5e, while documenting four real hardware/compiler behaviors:
+  1. `1.0f / sqrtf(x)` fails on `0x3f800001` (`rsqrt_div_sqrt_double_rounding_counterexample`, `26.00%` double-rounding rate).
+  2. Apple Metal 4 native `bfloat(float)` flushes `16,711,678` subnormals under `MTLMathModeSafe`; Metal 4 `1.0f / sqrt(x)` has `26.9%` (`17,607 / 65,536`) error rate under `MTLMathModeSafe` and flips a SmolLM2 token at Layer 4.
+  3. Google Cloud TPU v5e XLA lowers `lax.div(1.0, lax.sqrt(x))` directly to approximate `rsqrt` (`28,779 / 65,536 = 43.9%` error; `lax.div` `23.5%`, `lax.sqrt` `13.4%`).
+  4. JAX/XLA NVPTX silently contracts unfused `mul+sub`/`mul+add` to FMA unless blocked by `lax.optimization_barrier` (which incurs `2.3×–69×` latency penalty).
+- **Implementation**: [kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h), [kernels/cuda/asif_h100.cu](../kernels/cuda/asif_h100.cu), [kernels/tpu/asif_tpu_v6e.py](../kernels/tpu/asif_tpu_v6e.py), [kernels/tpu/asif_scilin_tpu.py](../kernels/tpu/asif_scilin_tpu.py), [tools/discover.py](../tools/discover.py)
+- **Lean Theorems**: [AsIf/Optimizations/RsqrtCR.lean](../AsIf/Optimizations/RsqrtCR.lean) (`rsqrt_pow4_scale`, `rsqrt_div_sqrt_double_rounding_counterexample`)
+- **Assumptions & Gaps `[C]`**: Correct rounding of `cr_rsqrtf` across all $2^{24}$ mantissas is established by exhaustive empirical enumeration (`make rsqrt-cr`, NVIDIA L4 all-$2^{32}$), extended across exponents by Lean `rsqrt_pow4_scale`. TPU v5e and Apple Metal 4 findings require those respective devices to re-run.
+- **Test / Evidence**: [docs/rsqrt-cr.md](rsqrt-cr.md), [docs/apple-silicon.md](apple-silicon.md), [docs/accelerators.md](accelerators.md), `.local/evidence/{nvidia_l4,google_tpu_v5e}_evidence.json`, `.local/evidence/jax_xla_t4_scilin_det_evidence.txt`
+- **Reproduction**: `make test-discover rsqrt-cr rsqrt-ir rsqrt-native tpu-dryrun` (local); NVIDIA/TPU/Apple runs require external hardware.
+
+### CLM-019 — 6-Silicon, 4-Vendor Bit-Exact 30-Layer SmolLM2-135M `Q4_0` Inference
+- **Evidence Types**: `[P]` (component models) `[S]` `[B-EX]` `[C]`
+- **Claim**: On one 41-token English prompt with pure `Q4_0` SmolLM2-135M-Instruct weights (`SHA-256 dd00ccd6...`), six physical silicon engines across AMD (Zen 5, RDNA 2), Apple (M5 Pro ARM64, Metal 4), NVIDIA (Tesla T4 CUDA, `0 / 2,923` approx PTX), and Google (TPU v5e INT8 MXU) produce identical hashes for 24 generated tokens, 49,152 final logits, and 30-layer K/V caches (`797,952` f32 words including `11,520` zero-padding slots; AMD CPU vs Vulkan checked byte-for-byte = `3,191,904` bytes SHA-256 `a8fa9690...`), invariant across `B=1` vs `B=41` and `1T`/`8T`/`16T`, whereas stock `cuBLAS` on the same T4 drifts on `83.7–90.8%` of outputs between `B=1` and `B=41`.
+- **Implementation**: [kernels/x86_64/llm_smol.h](../kernels/x86_64/llm_smol.h), [kernels/cuda/asif_smol_cuda.cu](../kernels/cuda/asif_smol_cuda.cu), [kernels/tpu/asif_smol_tpu.py](../kernels/tpu/asif_smol_tpu.py), [kernels/metal/asif_transformer.metal](../kernels/metal/asif_transformer.metal), [tests/kernels/llm_smol.c](../tests/kernels/llm_smol.c)
+- **Lean Theorems**: [AsIf/Optimizations/TransformerBlock.lean](../AsIf/Optimizations/TransformerBlock.lean), [AsIf/Optimizations/RoPE.lean](../AsIf/Optimizations/RoPE.lean), [AsIf/Optimizations/TransformerCompose.lean](../AsIf/Optimizations/TransformerCompose.lean)
+- **Assumptions & Gaps `[C]`**: **Single model (135M `Q4_0`) and single 41-token prompt.** Lean proves abstract component composition, NOT end-to-end equivalence of the C/Vulkan/Metal/CUDA/JAX runtime implementations. Exploratory comparison vs `llama.cpp` (`12,237` vs `6,013` tok/s) uses different activation scales and diverges after token 18, so it does NOT prove a speedup at identical numerical output. Requires external `smol-q4_0.gguf` weights.
+- **Test / Evidence**: [docs/smol-4silicon.md](smol-4silicon.md), [VERIFICATION.md](../VERIFICATION.md), `.local/evidence/{nvidia_t4_smol,google_tpu_v5e_smol}_evidence.json`
+- **Reproduction**: `make smol-fetch llama-build && bash tools/prepare-smol.sh && make llm-smol gpu-smol && python3 tools/compare-smol.py` (Zen 5 + RDNA 2); external hardware required for Apple/NVIDIA/TPU.
+
+### CLM-020 — Deterministic Non-Greedy Sampling (`Top-K`, `Min-P`, `Top-P`) & `Philox-4x32-10`
+- **Evidence Types**: `[P]` `[S]` `[C]`
+- **Claim**: Strict canonical tie-breaking `(prob desc, token_id asc)`, concrete binary32 1-ULP `Top-P` nucleus-flip counterexample (`0x3f666667` vs `0x3f666666` flips support `{0,1} → {0,1,2}`), exact `Philox-4x32-10` Salmon et al. test vector (`rfl`), exact 24-bit uniform conversion (`philox_uniform24_exact_f32`), and bit-exact non-greedy SmolLM2-135M sampling across Zen 5 (`1T B=1 == 8T B=41`), Apple M5 Pro, and NVIDIA T4 (`Philox` verified across 3 vendors).
+- **Implementation**: [kernels/x86_64/llm_sampling.h](../kernels/x86_64/llm_sampling.h), [tests/kernels/llm_sampling.c](../tests/kernels/llm_sampling.c)
+- **Lean Theorems**: [AsIf/Optimizations/Sampling.lean](../AsIf/Optimizations/Sampling.lean) (`topP_1ulp_drift_flip_counterexample`, `philox4x32_10_zero_vector`, `philox_uniform24_exact_f32`, `sampleBatch_independent`), [AsIf/Sampling/NucleusPhilox.lean](../AsIf/Sampling/NucleusPhilox.lean)
+- **Assumptions & Gaps `[C]`**: Native C sampler verified by differential testing, not extracted from Lean; real-model check requires `.local/refs/smol-q4_0.gguf`.
+- **Test / Evidence**: [docs/sampling.md](sampling.md), `.local/evidence/zen5_nucleus_philox_evidence.txt`
+- **Reproduction**: `make llm-sampling` (synthetic tests run locally without weights; real-model check requires `smol-q4_0.gguf`).
+
+### CLM-021 — PagedAttention, Copy-on-Write Prefix Caching, and Split-KV Drift Counterexample
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Canonical 16-token logical-tile PagedAttention over arbitrary scrambled physical pages (`blockSize > 0`) and CoW shared prefixes produces bit-identical outputs to contiguous unpaged causal attention (`pagedPow2Attn_eq_contiguous`, `prefixShare_after_cow_append`, `prefixCache_block_savings`), whereas parallel Split-KV tree reduction diverges (`splitKV_order_drift_counterexample`: `0x4b800001` vs `0x4b800000`); verified with `0 / 393,216` logit diffs on SmolLM2-135M across Zen 5 (`2.22×`) and Apple M5 Pro (`2.67×`), and unified CoW + Philox serving (`block_size ∈ {16, 7}`, `0 / 196,608` logits, `1.83×` Zen 5 / `4.13×` M5 Pro).
+- **Implementation**: [kernels/x86_64/llm_paged_attn.h](../kernels/x86_64/llm_paged_attn.h), [tests/kernels/llm_paged_attn.c](../tests/kernels/llm_paged_attn.c), [tests/kernels/llm_smol_serve.c](../tests/kernels/llm_smol_serve.c)
+- **Lean Theorems**: [AsIf/Optimizations/PagedAttention.lean](../AsIf/Optimizations/PagedAttention.lean), [AsIf/Optimizations/PagedPrefixELF.lean](../AsIf/Optimizations/PagedPrefixELF.lean)
+- **Assumptions & Gaps `[C]`**: CoW page-table runtime in C is tested, not formally verified end-to-end; real-model checks require `smol-q4_0.gguf`.
+- **Test / Evidence**: [docs/paged-attention.md](paged-attention.md)
+- **Reproduction**: `make llm-paged-attn llm-smol-serve` (synthetic tests run without weights; SmolLM2 tests require `smol-q4_0.gguf`).
+
+### CLM-022 — Deterministic MoE Top-K Routing, DDP AllReduce, and `AdamW`
+- **Evidence Types**: `[P]` `[S]` `[C]`
+- **Claim**: Canonical lowest-index tie-breaking makes MoE Top-K routing order- and shard-merge-invariant (vs concrete tie-flip counterexample `moe_tie_order_flip_counterexample`); fixed-point lattice gradient AllReduce (`gradAllReduce_append`) achieves `0 / 1,024` order diffs (vs `619 / 1,024` in FP32); 16-step `AdamW` (`hash=ae5ca3912830072f`) matches across Zen 5, Apple M5 Pro, NVIDIA L4/T4, Google TPU v5e, and `8+8` checkpoint/resume.
+- **Implementation**: [tests/kernels/llm_frontiers.c](../tests/kernels/llm_frontiers.c), [kernels/cuda/asif_h100.cu](../kernels/cuda/asif_h100.cu), [kernels/tpu/asif_tpu_v6e.py](../kernels/tpu/asif_tpu_v6e.py)
+- **Lean Theorems**: [AsIf/Optimizations/MoETopK.lean](../AsIf/Optimizations/MoETopK.lean), [AsIf/Optimizations/DetTraining.lean](../AsIf/Optimizations/DetTraining.lean)
+- **Assumptions & Gaps `[C]`**: Evaluated on synthetic small-scale tensors (`P=1024`, `E=256`), not multi-node distributed training; fixed-point AllReduce assumes gradients fit within lattice dynamic range without saturation.
+- **Test / Evidence**: [docs/frontiers.md](frontiers.md), [docs/accelerators.md](accelerators.md), `.local/evidence/{nvidia_l4,google_tpu_v5e}_evidence.json`
+- **Reproduction**: `make llm-frontiers` (local CPU).
+
+### CLM-023 — Scientific Linear Algebra & Deterministic FlashAttention Backward Across 5 Backends
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: Pure-FP32 deterministic implementations of 1024-pt Radix-2 FFT + PowerSpec (using 0-ULP `sincosf_cr`), `64×64` SPD Cholesky + TRSM (using 0-ULP `cr_rsqrtf` + `Dot2`), `64×64` Power-of-Two FlashAttention-2 Forward + Full Backward (`dQ`/`dK`/`dV`), and `64×64` Compensated `Dot2` / Ozaki-slice GEMM produce `0` bit differences across all 9 canonical hashes on AMD Zen 5, Apple M5 Pro CPU, Apple Metal 4 GPU, NVIDIA T4 CUDA (`--fmad=false`), and JAX/XLA GPU (`lax.optimization_barrier`).
+- **Implementation**: [kernels/x86_64/sci_linalg.h](../kernels/x86_64/sci_linalg.h), [tests/kernels/sci_linalg.c](../tests/kernels/sci_linalg.c), [tests/kernels/scilin_det_train.c](../tests/kernels/scilin_det_train.c), [tests/kernels/metal_scilin_det.m](../tests/kernels/metal_scilin_det.m), [kernels/tpu/asif_scilin_tpu.py](../kernels/tpu/asif_scilin_tpu.py)
+- **Lean Theorems**: [AsIf/Optimizations/SciLinAlg.lean](../AsIf/Optimizations/SciLinAlg.lean), [AsIf/Optimizations/SciLinComposition.lean](../AsIf/Optimizations/SciLinComposition.lean)
+- **Assumptions & Gaps `[C]`**: Small matrix sizes (`64×64` / `128×128`, `N=1024` FFT); JAX/XLA suite hardware-verified on T4 GPU and stdlib-verified locally, NOT executed on physical TPU; `lax.optimization_barrier` incurs `2.3×–69×` slowdown on GPU.
+- **Test / Evidence**: [docs/sci-linalg.md](sci-linalg.md), [docs/accelerators.md](accelerators.md), `.local/evidence/{zen5,apple_m5_cpu,apple_m5_metal4,nvidia_t4,jax_xla_t4}_scilin_det_evidence.txt`
+- **Reproduction**: `make sci-linalg tpu-dryrun` (local CPU); Metal 4 / CUDA / XLA runs require external GPUs.
+
+### CLM-024 — 39-Pillar 3-ISA Raw-ELF Equivalence Framework (`x86-64 AVX-512` == `ARM64 NEON` == `RISC-V RVV 1.0 VLA`)
+- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
+- **Claim**: 39 numerical leaf kernels (`HypotBlock`, `QuantDot`, `PackedGemm`, `EFTDot2`, `RMSNorm`, `LayerNorm`, `OnlineRescale`, `RoPE`, `FFTBfly`, `LayerNormAffine`, `TRSMUpdate`, `CompSGD`, `AdamWMoments`, `AttnScoreShift`, `AdamWWeightUpdate`, `SwiGLURes`, `MoETop2Merge`, `LoRAMerge`, `FlashAttnVAcc`, `CFGLerp`, `CMulConj`, `ResAddScale`, `RMSNormBwd`, `FlashBwdDS`, `LayerNormBwd`, `CrossEntropyBwd`, `PowerSpec`, `MSESq`, `MomentumSGD`, `SwiGLUBwd`, `AXPBY`, and the 8-kernel EFT/double-float suite `EFT2Sum`, `EFT2Prod`, `EFTCompFMA`, `DFAdd`, `DFMul`, `DFDiv`, `DFSqrt`, `DFRsqrt`) are decoded from raw ELF bytes in Lean across x86-64 AVX-512, ARM64 NEON, and VLA RISC-V RVV 1.0 (`VLEN ≥ 128`), pinned via `tools/check_text.py`, proved lane-equivalent across all 3 ISAs under finite-input hypotheses, and live-pinned on physical Zen 5 and Apple M5 Pro (e.g., Pillar #39 `DFRsqrt`: `106 B == 96 B == 82 B`, `hash=86dc656b709840bd` identical on Zen 5 `0.1460 ns/el` and M5 Pro `0.5478 ns/el`).
+- **Implementation**: `kernels/x86_64/*.S`, `kernels/aarch64/*.S`, `kernels/riscv/*.S`, [tools/check_text.py](../tools/check_text.py)
+- **Lean Theorems**: `AsIf/X86/*.lean`, `AsIf/AArch64/*.lean`, `AsIf/RISCV/*.lean`, [AsIf/Optimizations/EFTComposition.lean](../AsIf/Optimizations/EFTComposition.lean), [AsIf/Optimizations/TransformerBwdComposition.lean](../AsIf/Optimizations/TransformerBwdComposition.lean)
+- **Assumptions & Gaps `[C]`**: **Zero physical RISC-V or QEMU RVV execution** (cross-assembly + hand-transcribed Lean model only). AArch64 ISA lacks a randomized standalone differential suite comparable to `make x86-isa`. Equivalence theorems assume finite inputs (default QNaN encodings differ between x86 and ARM/RISC-V), non-aliasing memory, non-wrapping addresses, and default RNE rounding. `DF*` proofs establish 3-ISA operational equivalence and concrete 48-bit witnesses, NOT general real-number error bounds over all inputs. Many modules share repetitive single-loop proof structure.
+- **Test / Evidence**: [docs/multi-arch.md](multi-arch.md), `.local/evidence/zen5_p39_century_evidence.txt`, `.local/evidence/apple_m5_core100_evidence.txt`
+- **Reproduction**: `make x86-isa multiarch-text df-rsqrt-text arm64-sdot-text riscv-rvv-text proof replay` (local Zen 5 + cross-assembly; live ARM64 execution requires ARM64 host).
+
+### CLM-025 — 100-Function Zero-FP64 Pure-FP32 Math Core Across 5 Physical Backends
+- **Evidence Types**: `[P]` (partial components) `[E]` (cross-backend + ephemeral MPFR) `[B-EX]` `[C]`
+- **Claim**: 100 unary `binary32` functions (plus `sincosf`) in `kernels/x86_64/math_core_cr.h` (pure FP32 + integer EFT/RTO + Bloom-filtered hard-point tables, zero FP64 hardware) produce `0` differences across all $2^{32}$ inputs on 5 physical backends: AMD Zen 5 scalar C, AMD Zen 5 16-wide AVX-512 (`math_core_avx512.h`), Apple M5 Pro 4-wide NEON (`math_core_neon.h`), Apple M5 Pro 20-core Metal 4 GPU (`asif_math_core_cr.metal`), and NVIDIA Tesla T4 CUDA (`--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`, `0` `.approx`/`.ftz` PTX leaks in `k_cr_only`).
+- **Implementation**: [kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h), [kernels/x86_64/math_core_avx512.h](../kernels/x86_64/math_core_avx512.h), [kernels/aarch64/math_core_neon.h](../kernels/aarch64/math_core_neon.h), [kernels/metal/asif_math_core_cr.metal](../kernels/metal/asif_math_core_cr.metal), [tests/kernels/metal_math_core_cr.m](../tests/kernels/metal_math_core_cr.m)
+- **Lean Theorems**: [AsIf/Optimizations/MathCoreCR.lean](../AsIf/Optimizations/MathCoreCR.lean) (sign symmetries, subnormal double-rounding witness, Payne-Hanek alignment, `exp2` split), [AsIf/Optimizations/SimdBloomGuard.lean](../AsIf/Optimizations/SimdBloomGuard.lean) (Bloom no-false-negative, LUT split, masked patch)
+- **Assumptions & Gaps `[C]`**: **Critical trust boundary**: Lean proves only structural lemmas, NOT the 100 C function bodies or hard-point tables. Correct rounding against exact real values was checked during development via ephemeral 256-bit MPFR sweep scripts (using a `double` pre-filter + `±32` f64-ULP midpoint check; `#1–#14` in `tests/kernels/math_core_cr.c` compare against host `glibc` `double`). Cross-backend sweeps compare against our own C header `as_if_*_cr` (shared reference). No permanent tracked MPFR audit script yet covers all 100 functions. Scalar CPU execution is `10–30×` slower than `libmvec`. Baseline error counts on GPU include documented 1–3 ULP builtins and naive composite FP32 expressions.
+- **Test / Evidence**: [docs/math-core-cr.md](math-core-cr.md), `.local/evidence/{zen5_avx512,apple_m5,apple_m5_neon,nvidia_t4}_core*_evidence.txt`
+- **Reproduction**: `make math-core-cr math-core-avx512` (local Zen 5; `--all` sweeps all $2^{32}$ inputs); Apple M5 Pro NEON/Metal 4 and NVIDIA T4 CUDA require external hardware.
+
+---
+
+## Trust-Chain and External-Hardware Summary
+
+| Dependency / Risk Class | Affected Claims | How an Independent Reviewer Can Audit |
+|---|---|---|
+| **Shared C reference + ephemeral MPFR pre-filter** | `CLM-025`, `CLM-011` (`#13–#35`) | Run a clean-room 256-bit MPFR sweep over `kernels/x86_64/math_core_cr.h` |
+| **Hand-transcribed Lean ISA models (esp. unexecuted RVV)** | `CLM-002`, `CLM-003`, `CLM-009`, `CLM-012`, `CLM-015`, `CLM-016`, `CLM-017`, `CLM-024` | Run `make x86-isa`; execute `kernels/riscv/*.S` under `qemu-riscv64 -cpu rv64,v=true` |
+| **Abstract `Int → Int` templates vs concrete C++ LLVM passes** | `CLM-011` (`as-if-lgamma` .. `as-if-century`) | Inspect `llvm/*.h`, check refusal controls, run `tests/llvm/*_native.c` |
+| **Exploratory (non-pre-registered) timings** | `CLM-015`–`CLM-025` | Re-benchmark under [benchmarks/README.md](../benchmarks/README.md) with matched baselines |
+| **External hardware required** | Apple M5 Pro (`CLM-002`, `009`, `010`, `015`–`025`); AMD RDNA 2 (`CLM-003`, `009`, `010`, `015`–`017`, `019`); NVIDIA L4/T4 (`CLM-010`, `015`–`020`, `022`, `023`, `025`); Google TPU v5e (`CLM-015`–`019`, `022`) | Local CPU checks + Lavapipe + `tpu-dryrun` + `cuda-ptx-check` + `multiarch-codegen` run without external hardware |
+| **External model weights / binaries required** | `CLM-006` (torchvision Faster R-CNN), `CLM-004` (FFmpeg speech), `CLM-012`–`014`, `CLM-019`–`021` (`llama.cpp` + SmolLM2-135M) | Offline archives replay without downloads via `make evidence` |
