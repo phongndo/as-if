@@ -66,3 +66,4 @@ oracle-recheck: build/oracle
 check: oracle-coverage
 oracle-coverage:
 	python3 -B tests/oracle/test_sweep.py
+	python3 -B tests/oracle/ledgers.py

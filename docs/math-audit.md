@@ -186,3 +186,32 @@ When the first 96-bit enclosure is inconclusive the oracle now
 switches to log(erfc(−x/√2)/2) with unbounded exponent arithmetic in
 Arb. On replay all 39 inputs resolved, zero mismatched. At the first
 word the new 192-bit enclosure rounds to 0xc903b710.
+
+## Full scalar sweeps on z
+
+The [coverage index](../tests/oracle/evidence/full/index.tsv) names
+each function with a completed sweep, the revision of the tested
+oracle and candidate sources, the binary SHA-256 and the SHA-256 of
+the canonical uncompressed ledger. Each compressed ledger contains
+512 disjoint half-open ranges of 2²³ raw input words, a command, binary
+identity and checked output counts for every range. No sampled result
+enters this index. The [replay instructions](running.md) use the same
+14-process driver as the original runs. The first driver revision is
+`ee1b7198`. The executable for the first four functions was built
+from `adaa2ebb` with Clang 23.1.5, FLINT 3.6.0 and MPFR 4.2.2.
+The target is the x86-64 C scalar kernel under strict arithmetic
+at `-O2 -mfma -ffp-contract=off -fno-fast-math -fno-lto`.
+
+**Independently verified by exhaustive comparison under that contract**
+for Softplus, LogSigmoid, Mish and the normal CDF. Each had zero
+mismatches, zero unresolved references, zero signaling outputs and no
+96-bit first passes requiring refinement. This includes ±0, infinities
+and every NaN encoding as *inputs*. NaN outputs are compared by class.
+The checks do not establish exception behavior, other rounding modes,
+payloads, compiler flags, SIMD, GPU code or proof of the real formulas.
+In particular the binary64 counterexamples concern different programs.
+
+`make oracle-coverage` reads the index and all ledgers, reconstructs
+the partition, checks counts, identities and checksums, and rejects
+missing or unindexed ledgers. This is a consistency check on archived
+evidence. A new execution still requires the numerical oracle.
