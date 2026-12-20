@@ -245,6 +245,7 @@ reproduction commands.
 - **Reproduction**: `make x86-isa multiarch-text df-rsqrt-text arm64-sdot-text riscv-rvv-text proof replay` (local Zen 5 + cross-assembly; live ARM64 execution requires ARM64 host).
 
 ### CLM-025 — 100-Function Zero-FP64 Pure-FP32 Math Core Across 5 Physical Backends
+> **Refuted for correct rounding.** See [independent counterexamples](math-audit.md). Historical cross-backend agreement is a separate question.
 - **Evidence Types**: `[P]` (partial components) `[E]` (cross-backend + ephemeral MPFR) `[B-EX]` `[C]`
 - **Claim**: 100 unary `binary32` functions (plus `sincosf`) in `kernels/x86_64/math_core_cr.h` (pure FP32 + integer EFT/RTO + Bloom-filtered hard-point tables, zero FP64 hardware) produce `0` differences across all $2^{32}$ inputs on 5 physical backends: AMD Zen 5 scalar C, AMD Zen 5 16-wide AVX-512 (`math_core_avx512.h`), Apple M5 Pro 4-wide NEON (`math_core_neon.h`), Apple M5 Pro 20-core Metal 4 GPU (`asif_math_core_cr.metal`), and NVIDIA Tesla T4 CUDA (`--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`, `0` `.approx`/`.ftz` PTX leaks in `k_cr_only`).
 - **Implementation**: [kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h), [kernels/x86_64/math_core_avx512.h](../kernels/x86_64/math_core_avx512.h), [kernels/aarch64/math_core_neon.h](../kernels/aarch64/math_core_neon.h), [kernels/metal/asif_math_core_cr.metal](../kernels/metal/asif_math_core_cr.metal), [tests/kernels/metal_math_core_cr.m](../tests/kernels/metal_math_core_cr.m)

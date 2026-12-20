@@ -1,0 +1,101 @@
+# Independent binary32 audit
+
+[Run the checks](running.md#independent-math-reference) · [Baseline review](review.md) · [Historical study](math-core-cr.md)
+
+## CLM-025. Correct rounding on the inherited scalar implementation
+
+**Refuted.** The scalar header at `75a79f767b7779d53a85dfc01bfbd352a951f669`
+(SHA-256 `2722a27af521a4303543d713500f36e14fd9b30cc96f1b07095e1ec3c7b2a8c1`)
+fails on finite arguments. Examples below use raw binary32 words. These
+are numerical discrepancies even if a GPU agrees with the host result.
+
+| Function | Input | Inherited | RNE | What went wrong |
+|---|---|---|---|---|
+| J₁ | 00000003 | 00000002 | 00000001 | Halving rounded the exact midpoint, dropping the negative cubic term. |
+| Trigamma | 500005a7 | 2efff4b2 | 2efff4b3 | The first term 1/x misses a positive correction. |
+| log Φ | cb000800 | d6001000 | d6001001 | The rounded square loses which side of a midpoint the log tail occupies. |
+| log Φ | df800000 | ff800000 | ff000000 | Overflow was tested against the scale for x², before accounting for the factor ½. |
+| expm1(x)/x | c1ffffff | 3d000001 | 3d000000 | Replacing expm1(x) with −1 changes a near-midpoint quotient. |
+| log erfc | 4b000800 | d6801000 | d6801001 | Same omitted logarithmic correction at a square midpoint. |
+| exp(x) E₁(x) | 4c0005a9 | 32fff4af | 32fff4ae | The leading reciprocal omits a negative correction. |
+| Dawson | 4680057b | 37fff50a | 37fff50b | The leading half reciprocal omits a positive correction. |
+
+On z with Clang 23.1.5, [these flags](../tests/oracle/targets.mk), FLINT
+3.6.0 and MPFR 4.2.2, the [retained output](../tests/oracle/evidence/75a79f76.txt)
+records 51 mismatches, zero unresolved, 4,911 refinements on 181,510
+function/input pairs (input SHA-256
+`67dbe84a5974c4c8e49710cd0b74a4b9192f672692dc937b4fadf37217e38096`).
+Increasing the deterministic sample to 8,192 words per function gave 76
+mismatches in the same seven functions out of 997,508 distinct pairs,
+zero unresolved (input SHA-256
+`288a43d55dcd15ae7994141d404761e8c527f1aafc66f56bb03b6ce3ad32705a`).
+Selection is adversarial and includes discovered witnesses. Neither
+ratio estimates a probability. The remaining functions are unresolved
+over the full domain.
+
+### What the oracle measures
+
+[Independent formulas](../tests/oracle/reference.h) use Arb real balls.
+The candidate is a separate C translation unit with LTO disabled. No
+candidate result, double prefilter, polynomial, Bloom mask or stored
+correction supplies a reference value. The manifest names the functions.
+[The corpus](../tests/oracle/cases.py) takes keys from the header, adds
+neighbors and sign flips, probes every binary exponent and includes both
+kinds of NaNs, zeros and infinities. The test compares signed result bits,
+accepts any NaN for a NaN result and reports signaling outputs separately.
+Flags, payload preservation, traps and errno are outside this test.
+
+[The driver](../tests/oracle/check.cpp) starts at 96 bits and doubles up to
+3,072. It obtains [outward endpoints](https://flintlib.org/doc/arb/arb_get_interval_arf.html)
+and rounds each directly with [MPFR](https://www.mpfr.org/mpfr-current/mpfr.html#Conversion-Functions).
+Monotonicity of nearest-even rounding makes identical endpoint words
+sufficient. Disagreement or an indeterminate ball at the cap fails the
+run as unresolved. This trusts the libraries, formula transcription and
+[explicit domain conventions](../tests/oracle/domain.h), including poles,
+zero signs and some analytically bounded tails. The oracle is independent
+of the implementation but is not a formal proof. For SELU the constants
+solve the standard normal moment equations. For tanh GELU the cubic
+coefficient is exactly 44715/1000000. The sinc argument is in half turns.
+
+### Embedded data
+
+[The table test](../tests/oracle/tables.py) checked all 2,691 stored keys and
+values in 92 `ASIF_HARD_*` arrays. Every stored value matched both the
+oracle and the scalar output at its key. Disabling all those lookups
+changed 2,682 outputs. Five log1p, one exp10, one erfc and two gamma keys
+still matched on this build. This does not establish redundancy on other
+backends. These pairs alone require 21,528 bytes in the source layout,
+before Bloom masks, other arrays, immediate constants or scalar branches.
+Physical object size depends on optimization. Historical “0 B extra LUTs”
+figures exclude at least these corrections. The acospif immediate and
+scaled K Bessel mantissa branches are also probed by the corpus.
+
+## Which compositions actually double round?
+
+The following results distinguish rounding the exact mathematical value
+to binary64 then binary32 from evaluating several binary64 operations.
+The first test requires agreement of both enclosure endpoints at each
+precision. [The graph test](../tests/oracle/orders.c) uses MPFR with
+53-bit significands and RNE at each operation, including transcendentals.
+All intermediates in these graphs are normal. This describes specified
+orders, independent of any particular host libm.
+
+| Function and input | Direct RNE32 | RNE32 after RNE64 | Binary64 graph observations |
+|---|---|---|---|
+| Softplus 39ea41d0 | 3f3180bd | 3f3180bc | log1p(exp(x)) fails, log(1+exp(x)) succeeds here. |
+| LogSigmoid b9ea41d0 | bf3180bd | bf3180bc | −log1p(exp(−x)) fails, log(1/(1+exp(−x))) succeeds here. |
+| Mish b3a00000 | b33fffff | b33fffff | With e=exp(x), w=e·(e+2), x·(w/(w+2)) fails, (x·w)/(w+2) succeeds. Both tanh graphs succeed. |
+| Φ 33a06c99 | 3f000001 | 3f000000 | Both erfc(−z)/2 and (1+erf(z))/2 fail for z=x/√2. |
+| Φ b3206c99 | 3effffff | 3f000000 | Both fail again. |
+
+**Mish is an evaluation-order counterexample.** Its correctly rounded
+binary64 value is −0x1.7ffffefffffffp−25, one binary64 step toward zero
+from the binary32 midpoint −0x1.7fffffp−25. Rounding the ratio first
+loses that step. A different graph succeeding once gives no general
+accuracy guarantee. In particular log(1+exp(x)) loses small tails by
+cancellation when 1+exp(x) rounds to 1.
+
+The inherited [Lean statements](../AsIf/Optimizations/SoftplusCompare.lean)
+check relations between supplied integers. They do not derive those
+integers from exp, log or tanh. The plateau example supplies an artificial
+step function, and the monotonicity lemma assumes its input is monotone.

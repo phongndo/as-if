@@ -1,5 +1,7 @@
 # Pure-FP32 binary32 math core (100 functions) and comparison-elimination passes
 
+> **Correction.** [Independent tests](math-audit.md) refute the inherited full-domain correct-rounding claim. The following historical measurements compare particular implementations. Their headline totals and vendor attributions are not validated error counts.
+
 See [claim-register.md](claim-register.md) (`CLM-011`, `CLM-018`, `CLM-025`)
 and [critical-assessment.md](critical-assessment.md) (§3.1–§3.4) for full
 trust boundaries, baseline caveats, and adversarial audit priorities.

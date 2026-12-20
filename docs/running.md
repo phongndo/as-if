@@ -154,3 +154,34 @@ The [SmolLM2 demo](smol-4silicon.md) expects `.local/refs/smol-q4_0.gguf`. Follo
 | Sampling | `make llm-sampling` |
 | Paged attention | `make llm-paged-attn llm-smol-serve` |
 | Low precision, routing and training | `make llm-frontiers sci-linalg` |
+
+## Independent math reference
+
+On x86-64 with FMA, use the separate shell for [the audit](math-audit.md).
+The default shell needs no extra packages.
+
+```sh
+nix develop .#oracle --command make oracle-tables oracle-orders oracle-cases
+./build/oracle j1f 00000003
+python3 tests/oracle/cases.py --samples 8192 | ./build/oracle
+```
+
+For the historical failure, use the revision introducing the oracle,
+before the numerical fixes. The candidate header there is byte-identical
+to the inherited one. `oracle-cases` is expected to fail on that revision.
+
+To split an input interval, give hexadecimal endpoints, exclusive at the
+right. Omitting both endpoints requests all 2³² words for one function.
+Repeat the same command to resume. The following small example checks
+32,768 inputs in four shards.
+
+```sh
+python3 -B tests/oracle/sweep.py softplusf .local/coverage --begin 39ea0000 --end 39ea8000 --bits 13
+python3 -B tests/oracle/sweep.py softplusf .local/coverage --begin 39ea0000 --end 39ea8000 --bits 13 --verify
+```
+
+The verifier reconstructs every required range and checks its count,
+command, executable SHA-256 and summary digest. Missing or invalid records
+fail verification. Failed and unresolved shards get no completion record.
+Use a fresh directory for a different executable. The checks assume honest
+records and a stable environment. They cannot authenticate execution.

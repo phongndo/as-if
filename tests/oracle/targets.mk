@@ -1,0 +1,33 @@
+ORACLE := tests/oracle
+ORACLE_FLAGS := -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-lto
+build/oracle-candidate.o: $(ORACLE)/candidate.c $(ORACLE)/functions.inc kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -mfma -c $< -o $@
+
+build/oracle: $(ORACLE)/check.cpp $(ORACLE)/functions.inc $(ORACLE)/domain.h $(ORACLE)/reference.h $(ORACLE)/ball.h $(ORACLE)/targets.mk build/oracle-candidate.o | build
+	clang++ -std=c++20 $(ORACLE_FLAGS) $< build/oracle-candidate.o $$(pkg-config --cflags --libs flint) -lm -o $@
+
+build/oracle-orders: $(ORACLE)/orders.c $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@
+
+.PHONY: oracle-cases oracle-orders
+oracle-cases: build/oracle
+	python3 tests/oracle/cases.py | ./build/oracle
+
+oracle-orders: build/oracle build/oracle-orders
+	./build/oracle softplusf 39ea41d0
+	./build/oracle logsigmoidf b9ea41d0
+	./build/oracle mishf b3a00000
+	./build/oracle normcdff 33a06c99
+	./build/oracle normcdff b3206c99
+	./build/oracle-orders
+
+build/no-tables.h: $(ORACLE)/tables.py kernels/x86_64/math_core_cr.h | build
+	python3 -B tests/oracle/tables.py --generate
+
+build/oracle-no-tables: build/oracle build/no-tables.h
+	clang -std=c11 $(ORACLE_FLAGS) -mfma -DNO_TABLES -Ibuild -c $(ORACLE)/candidate.c -o build/no-tables.o
+	clang++ -std=c++20 $(ORACLE_FLAGS) $(ORACLE)/check.cpp build/no-tables.o $$(pkg-config --cflags --libs flint) -lm -o $@
+
+.PHONY: oracle-tables
+oracle-tables: build/oracle-no-tables
+	python3 -B tests/oracle/tables.py
