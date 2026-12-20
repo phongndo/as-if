@@ -1,0 +1,213 @@
+#define _POSIX_C_SOURCE 200809L
+/* Exhaustive All-2^32 (25,769,803,776 Inputs) Verification, Apple macOS libm
+ * Error Census, & Throughput Benchmark for 4-Wide ARM64 NEON 0-ULP Math Core
+ * (`kernels/aarch64/math_core_neon.h`).
+ *
+ * On physical Apple M5 Pro (`a`):
+ *   clang -std=c11 -Wall -Wextra -Werror -O3 -mcpu=native -fno-fast-math \
+ *     -ffp-contract=off -pthread tests/kernels/math_core_neon.c -lm -o test_neon
+ *   ./test_neon --all
+ */
+#include "../../kernels/aarch64/math_core_neon.h"
+#include <math.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#pragma STDC FP_CONTRACT OFF
+
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static int bits_eq(float a, float b) {
+    uint32_t ua = asif_mc_f2u(a), ub = asif_mc_f2u(b);
+    if ((ua & 0x7fffffffu) > 0x7f800000u && (ub & 0x7fffffffu) > 0x7f800000u) return 1;
+    return ua == ub;
+}
+
+typedef struct {
+    int fn_id;
+    int tid;
+    int n_threads;
+    uint64_t neon_diffs;
+    uint64_t libm_diffs;
+    uint32_t first_neon_u;
+    uint32_t first_libm_u;
+    uint32_t first_libm_got;
+    uint32_t first_libm_exp;
+} SweepArg;
+
+static void *sweep_worker(void *p) {
+    SweepArg *A = (SweepArg *)p;
+    uint64_t total = 1ULL << 32;
+    uint64_t chunk = total / (uint64_t)A->n_threads;
+    uint64_t lo = (uint64_t)A->tid * chunk;
+    uint64_t hi = (A->tid == A->n_threads - 1) ? total : (lo + chunk);
+    uint64_t nd = 0, ld = 0;
+    uint32_t f_nu = 0, f_lu = 0, f_lg = 0, f_le = 0;
+
+    for (uint64_t u = lo; u < hi; u += 4) {
+        uint32_t in_u[4] = { (uint32_t)u, (uint32_t)(u + 1), (uint32_t)(u + 2), (uint32_t)(u + 3) };
+        float32x4_t vx = vreinterpretq_f32_u32(vld1q_u32(in_u));
+        float32x4_t vy;
+        switch (A->fn_id) {
+            case 0: vy = as_if_exp2f_neon(vx); break;
+            case 1: vy = as_if_log2f_neon(vx); break;
+            case 2: vy = as_if_sinf_neon(vx); break;
+            case 3: vy = as_if_cosf_neon(vx); break;
+            case 4: vy = as_if_tanhf_neon(vx); break;
+            default: vy = as_if_erff_neon(vx); break;
+        }
+        float out[4];
+        vst1q_f32(out, vy);
+        for (int k = 0; k < 4; ++k) {
+            float x = asif_mc_u2f(in_u[k]);
+            float ref, lm;
+            switch (A->fn_id) {
+                case 0: ref = as_if_exp2f_cr(x); lm = exp2f(x); break;
+                case 1: ref = as_if_log2f_cr(x); lm = log2f(x); break;
+                case 2: ref = as_if_sinf_cr(x);  lm = sinf(x);  break;
+                case 3: ref = as_if_cosf_cr(x);  lm = cosf(x);  break;
+                case 4: ref = as_if_tanhf_cr(x); lm = tanhf(x); break;
+                default: ref = as_if_erff_cr(x); lm = erff(x);  break;
+            }
+            if (!bits_eq(out[k], ref)) {
+                if (nd == 0) f_nu = in_u[k];
+                ++nd;
+            }
+            if (!bits_eq(lm, ref)) {
+                if (ld == 0) {
+                    f_lu = in_u[k];
+                    f_lg = asif_mc_f2u(lm);
+                    f_le = asif_mc_f2u(ref);
+                }
+                ++ld;
+            }
+        }
+    }
+    A->neon_diffs = nd;
+    A->libm_diffs = ld;
+    A->first_neon_u = f_nu;
+    A->first_libm_u = f_lu;
+    A->first_libm_got = f_lg;
+    A->first_libm_exp = f_le;
+    return NULL;
+}
+
+static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) {
+    int reps = 60;
+    double best = 1e9;
+    for (int r = 0; r < reps; ++r) {
+        uint64_t t0 = now_ns();
+        if (mode == 0) {
+            for (int i = 0; i < n; i += 4) {
+                float32x4_t x = vld1q_f32(in + i);
+                float32x4_t y = (fn_id == 0) ? as_if_exp2f_neon(x) :
+                                (fn_id == 1) ? as_if_log2f_neon(x) :
+                                (fn_id == 2) ? as_if_sinf_neon(x) :
+                                (fn_id == 3) ? as_if_cosf_neon(x) :
+                                (fn_id == 4) ? as_if_tanhf_neon(x) :
+                                               as_if_erff_neon(x);
+                vst1q_f32(out + i, y);
+            }
+        } else if (mode == 1) {
+            for (int i = 0; i < n; ++i) {
+                out[i] = (fn_id == 0) ? as_if_exp2f_cr(in[i]) :
+                         (fn_id == 1) ? as_if_log2f_cr(in[i]) :
+                         (fn_id == 2) ? as_if_sinf_cr(in[i]) :
+                         (fn_id == 3) ? as_if_cosf_cr(in[i]) :
+                         (fn_id == 4) ? as_if_tanhf_cr(in[i]) :
+                                        as_if_erff_cr(in[i]);
+            }
+        } else {
+            for (int i = 0; i < n; ++i) {
+                out[i] = (fn_id == 0) ? exp2f(in[i]) :
+                         (fn_id == 1) ? log2f(in[i]) :
+                         (fn_id == 2) ? sinf(in[i]) :
+                         (fn_id == 3) ? cosf(in[i]) :
+                         (fn_id == 4) ? tanhf(in[i]) :
+                                        erff(in[i]);
+            }
+        }
+        double ns = (double)(now_ns() - t0) / (double)n;
+        if (ns < best) best = ns;
+    }
+    return best;
+}
+
+int main(int argc, char **argv) {
+    int run_all = (argc > 1 && strcmp(argv[1], "--all") == 0);
+    const char *names[6] = { "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff" };
+
+    /* 1. Benchmark (N = 65,536 normal inputs) */
+    enum { N = 65536 };
+    float *in = (float *)malloc(N * sizeof(float));
+    float *out = (float *)malloc(N * sizeof(float));
+    int fail = 0;
+
+    printf("ARM64 NEON 4-Wide 0-ULP Pure-FP32 Math Core (Apple Silicon):\n");
+    for (int fn = 0; fn < 6; ++fn) {
+        for (int i = 0; i < N; ++i) {
+            float u = (float)i / (float)N;
+            if (fn == 0) in[i] = -20.0f + 40.0f * u;
+            else if (fn == 1) in[i] = 0.01f + 100.0f * u;
+            else if (fn == 2 || fn == 3) in[i] = -100.0f + 200.0f * u;
+            else if (fn == 4) in[i] = -6.0f + 12.0f * u;
+            else in[i] = -3.5f + 7.0f * u;
+        }
+        double t_neon = bench_fn(fn, in, out, N, 0);
+        double t_cr   = bench_fn(fn, in, out, N, 1);
+        double t_libm = bench_fn(fn, in, out, N, 2);
+        printf("  %-6s bench: neon_0ulp=%.2f ns/el | scalar_cr=%.2f ns/el (%.2fx) | macos_libm=%.2f ns/el (%.2fx vs libm)\n",
+               names[fn], t_neon, t_cr, t_cr / t_neon, t_libm, t_libm / t_neon);
+    }
+
+    if (run_all) {
+        enum { NT = 12 };
+        printf("\nExhaustive All-2^32 Sweep (6 x 4,294,967,296 = 25,769,803,776 inputs, %d threads):\n", NT);
+        uint64_t total_libm_err = 0;
+        for (int fn = 0; fn < 6; ++fn) {
+            uint64_t t0 = now_ns();
+            pthread_t th[NT];
+            SweepArg args[NT];
+            for (int t = 0; t < NT; ++t) {
+                memset(&args[t], 0, sizeof(args[t]));
+                args[t].fn_id = fn;
+                args[t].tid = t;
+                args[t].n_threads = NT;
+                pthread_create(&th[t], NULL, sweep_worker, &args[t]);
+            }
+            uint64_t nd = 0, ld = 0;
+            uint32_t f_lu = 0, f_lg = 0, f_le = 0, f_nu = 0;
+            for (int t = 0; t < NT; ++t) {
+                pthread_join(th[t], NULL);
+                if (nd == 0 && args[t].neon_diffs) f_nu = args[t].first_neon_u;
+                if (ld == 0 && args[t].libm_diffs) {
+                    f_lu = args[t].first_libm_u;
+                    f_lg = args[t].first_libm_got;
+                    f_le = args[t].first_libm_exp;
+                }
+                nd += args[t].neon_diffs;
+                ld += args[t].libm_diffs;
+            }
+            total_libm_err += ld;
+            double sec = (double)(now_ns() - t0) * 1e-9;
+            printf("  %-6s ALL 2^32 (%.2fs): neon_vs_cr=%llu/4294967296 | macos_libm_err=%llu (first u=0x%08x libm=0x%08x cr=0x%08x)\n",
+                   names[fn], sec, (unsigned long long)nd, (unsigned long long)ld, f_lu, f_lg, f_le);
+            if (nd != 0) {
+                fprintf(stderr, "FAIL %s: first neon diff at u=0x%08x\n", names[fn], f_nu);
+                fail = 1;
+            }
+        }
+        printf("  TOTAL macOS libSystem/libm errors across 25,769,803,776 inputs: %llu\n",
+               (unsigned long long)total_libm_err);
+    }
+    free(in); free(out);
+    return fail;
+}

@@ -118,10 +118,38 @@ def fma32 (a b c : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
     (read .binary32 a.toNat) (read .binary32 b.toNat) (read .binary32 c.toNat))
 
+/-- Signed 8-bit interpretation of the low byte of a `DWord` (`[-128, 127]`). -/
+def s8OfWord (w : DWord) : Int :=
+  let b := w.toNat % 256
+  if b < 128 then (b : Int) else (b : Int) - 256
+
+/-- Signed 16-bit interpretation of the low halfword of a `DWord` (`[-32768, 32767]`). -/
+def s16OfWord (w : DWord) : Int :=
+  let h := w.toNat % 65536
+  if h < 32768 then (h : Int) else (h : Int) - 65536
+
+/-- Signed 32-bit interpretation of a `DWord` (`[-2^31, 2^31 - 1]`). -/
+def s32OfWord (w : DWord) : Int :=
+  if w.toNat < 2 ^ 31 then (w.toNat : Int) else (w.toNat : Int) - 2 ^ 32
+
+/-- Sum `f 0 + f 1 + ... + f (n - 1)` in `Int`. -/
+def sumRange (f : Nat → Int) : Nat → Int
+  | 0 => 0
+  | n + 1 => sumRange f n + f n
+
 /-- RISC-V RV64GCV + RVC instruction AST. -/
 inductive Instr where
+  | addi (rd rs1 : Reg) (imm : Int)
   | vsetvliE32M1 (rd rs1 : Reg)
+  | vsetvliE8M2 (rd rs1 : Reg)
+  | vsetvliE16M4 (rd rs1 : Reg)
+  | vsetivliE32M1 (rd : Reg) (uimm : Nat)
+  | vle8 (vd : VReg) (rs1 : Reg)
   | vle32 (vd : VReg) (rs1 : Reg)
+  | vwmulVv (vd vs2 vs1 : VReg)
+  | vmvVi (vd : VReg) (simm : Int)
+  | vwredsumVs (vd vs2 vs1 : VReg)
+  | vmvXS (rd : Reg) (vs2 : VReg)
   | vfabs (vd vs : VReg)
   | vmfltVf (vd vs2 : VReg) (fs1 : FReg)
   | vmfleVf (vd vs2 : VReg) (fs1 : FReg)
@@ -147,9 +175,23 @@ def decodeWord32 (w : Nat) : Option Instr :=
   let rs2 := field w 20 5
   let vm := field w 25 1
   let f6 := field w 26 6
-  -- vsetvli rd, rs1, e32, m1, ta, ma (zimm = 0x0d0)
-  if op = 0x57 && f3 = 7 && field w 20 12 = 0x0d0 then
+  -- addi rd, rs1, imm12 (op=0x13, f3=0)
+  if op = 0x13 && f3 = 0 then
+    let imm12 := field w 20 12
+    let simm : Int := if imm12 < 2048 then (imm12 : Int) else (imm12 : Int) - 4096
+    some (.addi (mkR rd) (mkR rs1) simm)
+  -- vsetvli / vsetivli (op=0x57, f3=7)
+  else if op = 0x57 && f3 = 7 && field w 20 12 = 0x0d0 then
     some (.vsetvliE32M1 (mkR rd) (mkR rs1))
+  else if op = 0x57 && f3 = 7 && field w 20 12 = 0x0c1 then
+    some (.vsetvliE8M2 (mkR rd) (mkR rs1))
+  else if op = 0x57 && f3 = 7 && field w 20 12 = 0x0ca then
+    some (.vsetvliE16M4 (mkR rd) (mkR rs1))
+  else if op = 0x57 && f3 = 7 && field w 30 2 = 3 && field w 20 10 = 0x0d0 then
+    some (.vsetivliE32M1 (mkR rd) rs1)
+  -- vle8.v vd, (rs1) (unmasked unit-stride e8 load: op=0x07, f3=0, lumop=0, vm=1, mop=0, nf=0)
+  else if op = 0x07 && f3 = 0 && rs2 = 0 && vm = 1 && f6 = 0 then
+    some (.vle8 (mkV rd) (mkR rs1))
   -- vle32.v vd, (rs1) (unmasked unit-stride e32 load: op=0x07, f3=6, lumop=0, vm=1, mop=0, nf=0)
   else if op = 0x07 && f3 = 6 && rs2 = 0 && vm = 1 && f6 = 0 then
     some (.vle32 (mkV rd) (mkR rs1))
@@ -159,14 +201,24 @@ def decodeWord32 (w : Nat) : Option Instr :=
   -- fmv.w.x fd, rs1 (op=0x53, f7=0x78, rs2=0, f3=0)
   else if op = 0x53 && f3 = 0 && rs2 = 0 && field w 25 7 = 0x78 then
     some (.fmvWX (mkF rd) (mkR rs1))
+  -- OPIVV (op=0x57, f3=0, vm=1): vwredsum.vs (f6=0x31)
+  else if op = 0x57 && f3 = 0 && vm = 1 && f6 = 0x31 then
+    some (.vwredsumVs (mkV rd) (mkV rs2) (mkV rs1))
+  -- OPIVI (op=0x57, f3=3, vm=1): vmv.v.i (f6=0x17, vs2=0)
+  else if op = 0x57 && f3 = 3 && vm = 1 && f6 = 0x17 && rs2 = 0 then
+    let simm5 : Int := if rs1 < 16 then (rs1 : Int) else (rs1 : Int) - 32
+    some (.vmvVi (mkV rd) simm5)
   -- OPFVV (op=0x57, f3=1, vm=1): vfsgnjx.vv (vfabs when vs1=vs2), vfmacc.vv
   else if op = 0x57 && f3 = 1 && vm = 1 then
     if f6 = 0x0a && rs1 = rs2 then some (.vfabs (mkV rd) (mkV rs2))
     else if f6 = 0x2c then some (.vfmaccVv (mkV rd) (mkV rs1) (mkV rs2))
     else none
-  -- OPMVV (op=0x57, f3=2, vm=1): vmand.mm (f6=0x19)
-  else if op = 0x57 && f3 = 2 && vm = 1 && f6 = 0x19 then
-    some (.vmandMm (mkV rd) (mkV rs2) (mkV rs1))
+  -- OPMVV (op=0x57, f3=2, vm=1): vmand.mm (f6=0x19), vwmul.vv (f6=0x3b), vmv.x.s (f6=0x10, rs1=0)
+  else if op = 0x57 && f3 = 2 && vm = 1 then
+    if f6 = 0x19 then some (.vmandMm (mkV rd) (mkV rs2) (mkV rs1))
+    else if f6 = 0x3b then some (.vwmulVv (mkV rd) (mkV rs2) (mkV rs1))
+    else if f6 = 0x10 && rs1 = 0 then some (.vmvXS (mkR rd) (mkV rs2))
+    else none
   -- OPFVF (op=0x57, f3=5, vm=1): vfmv.v.f (f6=0x17, vs2=0), vmflt.vf (f6=0x1b), vmfle.vf (f6=0x19)
   else if op = 0x57 && f3 = 5 && vm = 1 then
     if f6 = 0x17 && rs2 = 0 then some (.vfmvVf (mkV rd) (mkF rs1))
@@ -223,12 +275,37 @@ def State.setM (s : State) (r : VReg) (val : Nat → Bool) : State :=
   { s with m := fun i => if i = r then val else s.m i }
 
 def step (s : State) : Instr → State
+  | .addi rd rs1 imm =>
+    s.setX rd (s.readX rs1 + BitVec.ofInt 64 imm)
   | .vsetvliE32M1 rd rs1 =>
     let newVl := min (s.readX rs1).toNat s.vlmax
     ({ s with vl := newVl }).setX rd (BitVec.ofNat 64 newVl)
+  | .vsetvliE8M2 rd rs1 =>
+    let newVl := min (s.readX rs1).toNat (8 * s.vlmax)
+    ({ s with vl := newVl }).setX rd (BitVec.ofNat 64 newVl)
+  | .vsetvliE16M4 rd rs1 =>
+    let newVl := min (s.readX rs1).toNat (8 * s.vlmax)
+    ({ s with vl := newVl }).setX rd (BitVec.ofNat 64 newVl)
+  | .vsetivliE32M1 rd uimm =>
+    let newVl := min uimm s.vlmax
+    ({ s with vl := newVl }).setX rd (BitVec.ofNat 64 newVl)
+  | .vle8 vd rs1 =>
+    let base := (s.readX rs1).toNat
+    s.setV vd (fun i => BitVec.ofNat 32 (s.mem (base + i)).toNat)
   | .vle32 vd rs1 =>
     let base := (s.readX rs1).toNat
     s.setV vd (fun i => readD s.mem (base + 4 * i))
+  | .vwmulVv vd vs2 vs1 =>
+    s.setV vd (fun i =>
+      let prod := s8OfWord (s.v vs2 i) * s8OfWord (s.v vs1 i)
+      BitVec.ofNat 32 (BitVec.ofInt 16 prod).toNat)
+  | .vmvVi vd simm =>
+    s.setV vd (fun _ => BitVec.ofInt 32 simm)
+  | .vwredsumVs vd vs2 vs1 =>
+    let acc := s.v vs1 0 + BitVec.ofInt 32 (sumRange (fun i => s16OfWord (s.v vs2 i)) s.vl)
+    s.setV vd (fun i => if i = 0 then acc else s.v vd i)
+  | .vmvXS rd vs2 =>
+    s.setX rd (BitVec.ofInt 64 (s32OfWord (s.v vs2 0)))
   | .vfabs vd vs => s.setV vd (fun i => fabs32 (s.v vs i))
   | .vmfltVf vd vs2 fs1 =>
     s.setM vd (fun i => Ordered.ordLt .binary32 (s.v vs2 i).toNat (s.f fs1).toNat)

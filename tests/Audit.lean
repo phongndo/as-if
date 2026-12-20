@@ -671,6 +671,10 @@ run_cmd do
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_batch_invariant
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_exact_intDots
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_eq_vnni_gemm_2x2
+#print axioms AsIf.RISCV.QuantDotRVV.decode_ok
+#print axioms AsIf.RISCV.QuantDotRVV.eval_a0
+#print axioms AsIf.RISCV.QuantDotRVV.rvv_block32_exact_intDot
+#print axioms AsIf.RISCV.QuantDotRVV.three_isa_quantdot_equiv
 #print axioms AsIf.TanhErfCompare.ordToBits_lt_2_32
 #print axioms AsIf.TanhErfCompare.ordToBits_not_nan
 #print axioms AsIf.TanhErfCompare.ordToBits_injective

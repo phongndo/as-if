@@ -139,6 +139,34 @@ exact 200-digit arithmetic gives:
   and Linux `glibc`, whereas **NVIDIA CUDA's FP64 `(float)cos((double)x)`
   returns `0x3f08aebe` (wrong by 1 ULP)**!
 
+### 5. 4-Wide ARM64 NEON Pure-FP32 0-ULP Math Core & Exhaustive 25.77B Apple macOS `libSystem`/`libm` Census
+
+[kernels/aarch64/math_core_neon.h](../kernels/aarch64/math_core_neon.h)
+vectorizes all six zero-FP64 0-ULP functions to 4-wide ARM64 NEON
+(`float32x4_t`, `vfmaq_f32` TwoProd, exact `vdivq_f32`, `vrndnq_f32`,
+single-cycle `vqtbl2q_u8` 256-bit Bloom filters, `vmaxvq_u32` horizontal guard).
+Executed exhaustively across **all $2^{32} \times 6 = 25,769,803,776$ inputs**
+on physical **Apple M5 Pro (`arm64`, 12 threads)** via
+[tests/kernels/math_core_neon.c](../tests/kernels/math_core_neon.c) (archived
+at `.local/evidence/apple_m5_neon_math_census.json`):
+
+| Function | Exhaustive All-$2^{32}$ NEON vs Scalar CR | **Apple macOS `libSystem`/`libm` Errors (all $2^{32}$)** | First macOS `libm` Counterexample (`u -> libm vs CR`) | NEON 0-ULP (`ns/el`) | Scalar CR (`ns/el`) | Speedup vs Scalar | macOS `libm` (`ns/el`) |
+| :--- | :---: | ---: | :--- | ---: | ---: | ---: | ---: |
+| **`exp2f`** | **`0 / 4,294,967,296`** (`5.24 s`) | `2,035,533` | `0x33b8aa30 -> 0x3f800001 vs 0x3f800000` | **`6.01`** | `10.19` | **`1.70×`** | `1.30` |
+| **`log2f`** | **`0 / 4,294,967,296`** (`12.86 s`) | `604` | `0x00974467 -> 0xc2fb84a2 vs 0xc2fb84a1` | **`8.21`** | `20.68` | **`2.52×`** | `1.51` |
+| **`sinf`** | **`0 / 4,294,967,296`** (`41.97 s`) | `346,516,413` | `0x39e89769 -> 0x39e89769 vs 0x39e89768` | **`11.44`** | `35.13` | **`3.07×`** | `1.25` |
+| **`cosf`** | **`0 / 4,294,967,296`** (`41.59 s`) | `295,141,876` | `0x3a0f1bbd -> 0x3f7ffffe vs 0x3f7ffffd` | **`11.29`** | `34.76` | **`3.08×`** | `1.39` |
+| **`tanhf`** | **`0 / 4,294,967,296`** (`3.77 s`) | `4,421,346` | `0x39b89ba3 -> 0x39b89ba3 vs 0x39b89ba2` | **`8.65`** | `27.74` | **`3.21×`** | `1.50` |
+| **`erff`** | **`0 / 4,294,967,296`** (`14.68 s`) | `3,491,866` | `0x24e69748 -> 0x250218d5 vs 0x250218d6` | **`15.81`** | `43.53` | **`2.75×`** | `1.51` |
+| **Total** | **`0 / 25,769,803,776`** | **`651,607,638`** | 0 bit diffs across Zen 5 = M5 Pro = CUDA T4! | | | | |
+
+*Honest latency note*: Apple macOS `libSystem`/`libm` (`1.25–1.51 ns/el`) is
+faster on CPU because it uses non-CR approximations that accumulate
+`651,607,638` rounding errors across all $2^{32} \times 6$ inputs; our 4-wide
+NEON 0-ULP core delivers `1.70×–3.21×` speedup over scalar CR with
+`0 / 25,769,803,776` errors and bit-exact parity across AMD Zen 5 AVX-512,
+Apple M5 Pro ARM64 NEON, Apple Metal 4 GPU, and NVIDIA Tesla T4 CUDA.
+
 ## New LLVM 23 Optimization Pass: `as-if-rsqrt` ([llvm/Rsqrt.h](../llvm/Rsqrt.h))
 
 Eliminates `1.0 / sqrt(x) <pred> C` (all 16 IEEE-754 ordered/unordered

@@ -91,4 +91,5 @@ import AsIf.Optimizations.TransformerCompose
 import AsIf.X86.PackedGemmVNNI
 import AsIf.AArch64.QuantDotSDOT
 import AsIf.AArch64.PackedGemmSDOT
+import AsIf.RISCV.QuantDotRVV
 import AsIf.Optimizations.TanhErfCompare
