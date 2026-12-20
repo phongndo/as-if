@@ -153,3 +153,7 @@ import AsIf.X86.FlashAttnVAcc
 import AsIf.AArch64.FlashAttnVAccNEON
 import AsIf.RISCV.FlashAttnVAccRVV
 import AsIf.Optimizations.SoftplusCompare
+import AsIf.Optimizations.NormCdfCompare
+import AsIf.X86.CFGLerp
+import AsIf.AArch64.CFGLerpNEON
+import AsIf.RISCV.CFGLerpRVV

@@ -33,6 +33,8 @@ declare float @acospif(float) #0
 declare float @atanpif(float) #0
 declare float @softplusf(float) #0
 declare float @logsigmoidf(float) #0
+declare float @normcdff(float) #0
+declare float @erfcxf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -693,6 +695,50 @@ define i1 @logsig_lt_neg1(float %x) {
 ; RISCV:       fle.s
   %s = call float @logsigmoidf(float %x)
   %r = fcmp olt float %s, -1.000000e+00
+  ret i1 %r
+}
+
+; normcdff(x) > 0.95f  -->  single exact ordered comparison (zero normcdff on every target!)
+define i1 @normcdf_gt_095(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) normcdf_gt_095
+; NVPTX-NOT:   normcdff
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: normcdf_gt_095:
+; AMDGCN-NOT:   normcdff
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: normcdf_gt_095:
+; AARCH64-NOT:   normcdff
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: normcdf_gt_095:
+; RISCV-NOT:   normcdff
+; RISCV:       flt.s
+  %p = call float @normcdff(float %x)
+  %r = fcmp ogt float %p, 0x3fee666660000000
+  ret i1 %r
+}
+
+; erfcxf(x) < 0.5f  -->  antitone direction-reversed single compare (zero erfcxf on every target!)
+define i1 @erfcx_lt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfcx_lt_half
+; NVPTX-NOT:   erfcxf
+; NVPTX:       setp.ge.f32
+;
+; AMDGCN-LABEL: erfcx_lt_half:
+; AMDGCN-NOT:   erfcxf
+; AMDGCN:       v_cmp_le_f32
+;
+; AARCH64-LABEL: erfcx_lt_half:
+; AARCH64-NOT:   erfcxf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: erfcx_lt_half:
+; RISCV-NOT:   erfcxf
+; RISCV:       fle.s
+  %e = call float @erfcxf(float %x)
+  %r = fcmp olt float %e, 5.000000e-01
   ret i1 %r
 }
 

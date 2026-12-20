@@ -17,6 +17,7 @@
 #include "Expm1Log1p.h"
 #include "Hypot.h"
 #include "InvTrigPi.h"
+#include "NormCdf.h"
 #include "Odd.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
@@ -523,6 +524,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::InvTrigPiPass());
                   else if (Name == "as-if-softplus")
                     FPM.addPass(asif::SoftplusPass());
+                  else if (Name == "as-if-normcdf")
+                    FPM.addPass(asif::NormCdfPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

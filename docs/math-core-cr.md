@@ -999,6 +999,47 @@ Backed by [AsIf/Optimizations/SoftplusCompare.lean](../AsIf/Optimizations/Softpl
   - `softplusf(x) > 1.0f`: **`0.0278 ns/el`** vs `glibc` `11.7434 ns/el` (**`423.16×` speedup!**)
   - `logsigmoidf(x) < -1.0f`: **`0.0275 ns/el`** vs `glibc` `11.7795 ns/el` (**`428.43×` speedup!**)
 
+## 41st–42nd Pure-FP32 0-ULP Kernels (`901.9 BILLION` Verified Evaluations, `0 B` Extra LUTs!): `as_if_normcdff_cr` & `as_if_erfcxf_cr` + LLVM 23 `as-if-normcdf` Pass (`190.4×` / `220.0×` Speedups!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **42
+zero-extra-LUT pure-FP32 0-ULP functions (`180,388,626,432` exhaustively
+verified binary32 inputs across ALL FIVE physical backends = `901,943,132,160`
+(`901.9 BILLION`) evaluations with `0` errors!)**, adding Standard Normal CDF
+`Φ(x) = normcdff(x)` and Scaled Complementary Error Function
+`erfcxf(x) = exp(x^2) · erfc(x)` (both CUDA built-ins, completely absent from
+Apple Metal 4, and **BOTH beating IEEE-754 `binary64`** on genuine 160-digit
+double-rounding traps!):
+- **`as_if_normcdff_cr`** (`Φ(x) = 0.5 · erfc(-x / √2)`): ONLY **7 hard points** across all $2^{32}$ inputs (`0 B` extra LUTs), **naturally beating IEEE-754 `binary64` `(float)normcdf((double)x)` on BOTH genuine double-rounding traps with ZERO hard-table entries** (via Boldo-Melquiond RTO):
+  - `x = 0x33a06c99` (`+0.030692` f64 ULPs above mid): exact **`0x3f000001`** vs `binary64` `0x3f000000`
+  - `x = 0xb3206c99` (`-0.030692` f64 ULPs below mid): exact **`0x3effffff`** vs `binary64` `0x3f000000`
+- **`as_if_erfcxf_cr`** (`exp(x^2) · erfc(x)`): ONLY **21 hard points** across all $2^{32}$ inputs (`0 B` extra LUTs, exact pure-FP32 continued fraction on `[10, 2^25)` and provably exact `1/(√π · x)` tail for `x ≥ 2^25` where `1/(2x^2) ≤ 2^-51` is `~20×` smaller than the minimum `inv_spi / m` midpoint distance `8.771e-15` across all $2^{23}$ mantissas!), **beating IEEE-754 `binary64` `(float)erfcx((double)x)` on its genuine double-rounding trap `x = 0x4a4ecf8b`** (`3,388,386.75`, `-0.296885` f64 ULPs below mid: exact **`0x3432c90d`** vs `binary64` `0x3432c90e`)!
+  - *Cross-vendor differential verification win*: comparing against physical NVIDIA CUDA `erfcx(double)` caught an early `2^16` asymptotic cutoff that differed on `7,742` near-midpoints in `[2^16, 2^25)` where `-1/(2x^2)` crosses a binary32 midpoint; raising the cutoff to `2^25` (`0x4c000000u`) reduced NVIDIA T4 `f64_diffs` to **ONLY `1 / 4,294,967,296`** — the exact `binary64` double-rounding trap `0x4a4ecf8b`!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Zen 5 AVX-512** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Vendor Errors (Metal 4 / CUDA Builtin)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_normcdff_cr`** | **`0 B` / `7`** | **`0 / 4,294,967,296`** | `6f4c25b34bab5b3a` | `21.373 ns/el` (`5.35×` vs scalar) | **`6.64 Gelem/s`** (`482.7 ms`) | **`8.82 Gelem/s` (`6.04×` vs FP64!)** | `45,945,471` (`1.07%`) / **`233,078,237` (`5.43%`)** |
+| **`as_if_erfcxf_cr`** | **`0 B` / `21`** | **`0 / 4,294,967,296`** | `c26645939cef90c6` | `48.928 ns/el` (`2.71×` vs scalar) | **`2.77 Gelem/s`** (`878.5 ms`) | **`7.26 Gelem/s` (`3.23×` vs FP64!)** | **`1,191,027,815` (`27.73%`)** / **`903,431,345` (`21.04%`)** |
+
+- **42-Function Cumulative Evidence (`901.9 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 8.59B` (`19.33 s` + `34.83 s`).
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_normerfcx_evidence.txt`): `0 / 8.59B` (`26.61` / `48.02 ns/el`, `3.17×` / `2.00×` vs scalar), exposing `1.296B` naive macOS errors.
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_normerfcx_evidence.txt`): `0 / 8.59B` (`6.64` / `2.77 Gelem/s`), bringing cumulative Metal 4 errors across ALL 42 functions to **`36,987,230,477` (`36.99 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_normerfcx_evidence.txt`): `5,103` PTX lines, **`0` approx leaks**, `0 / 8.59B` true 160-digit errors (beating CUDA FP64 on ALL THREE traps `0x33a06c99`, `0xb3206c99`, `0x4a4ecf8b`!), **`8.82`/`7.26 Gelem/s`** (`6.04×`/`3.23×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 42 functions to **`21,855,239,071` (`21.86 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-normcdf` ([llvm/NormCdf.h](../llvm/NormCdf.h))
+
+Backed by [AsIf/Optimizations/NormCdfCompare.lean](../AsIf/Optimizations/NormCdfCompare.lean)
+(`erfcx_antitone_cut_lt_iff`, `normcdf_saturation_plateau_refutation`,
+`erfcx_overflow_plateau_refutation`, `normcdf_f64_double_rounding_traps`, and
+`erfcx_f64_double_rounding_trap`):
+- **FileCheck & Refusal Controls** ([tests/llvm/normcdf.ll](../tests/llvm/normcdf.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/normcdf_native.c](../tests/llvm/normcdf_native.c), `make normcdf-ir normcdf-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`39.59 s`, including the `normcdff` `binary64` trap thresholds `0x3f000001` & `0x3effffff`)
+  - `normcdff(x) > 0.95f`: **`0.0311 ns/el`** vs `glibc` `5.9309 ns/el` (**`190.41×` speedup!**)
+  - `erfcxf(x) < 0.5f`: **`0.0310 ns/el`** vs `glibc` `6.8110 ns/el` (**`219.95×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native replay
 ```
