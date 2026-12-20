@@ -152,3 +152,15 @@ gcc -std=c11 -ffp-contract=off -fno-fast-math -fno-lto -march=x86-64-v4 \
   -O3 -DSCALAR tests/oracle/simd.c -lm -o build/cross
 ./build/cross <build/oracle.vectors
 ```
+
+### An exact midpoint in the reference computation
+
+At `e3ca7ea7`, `build/oracle exp2m1f 41c80000` and
+`build/oracle exp2m1f c1c80000` both exit nonzero as unresolved at
+3072 bits. These inputs are ±25. Increasing the precision of
+`expm1(x log 2)` does not force an enclosure to lie on one side of a
+tie. The values are 2²⁵ − 1, halfway between 2²⁵ − 2 and 2²⁵, and
+−1 + 2⁻²⁵, halfway between −1 and −1 + 2⁻²⁴. Both round to the even
+endpoint, respectively 0x4c000000 and 0xbf800000. The candidate already
+returned those words. The reference needs an exact evaluation at these
+arguments.
