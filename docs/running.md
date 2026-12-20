@@ -162,11 +162,12 @@ The default shell needs no extra packages.
 
 ```sh
 nix develop .#oracle --command make oracle-tables oracle-orders oracle-cases
+nix develop .#oracle --command make oracle-tails
 ./build/oracle j1f 00000003
 python3 tests/oracle/cases.py --samples 8192 | ./build/oracle
 ```
 
-For the historical failure, use the revision introducing the oracle,
+For the historical sampled failure, use revision `7804b6f1`,
 before the numerical fixes. The candidate header there is byte-identical
 to the inherited one. `oracle-cases` is expected to fail on that revision.
 

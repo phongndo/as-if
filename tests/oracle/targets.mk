@@ -31,3 +31,10 @@ build/oracle-no-tables: build/oracle build/no-tables.h
 .PHONY: oracle-tables
 oracle-tables: build/oracle-no-tables
 	python3 -B tests/oracle/tables.py
+
+build/oracle-tails: $(ORACLE)/tails.c build/oracle-candidate.o
+	clang -std=c11 $(ORACLE_FLAGS) $^ -lm -o $@
+
+.PHONY: oracle-tails
+oracle-tails: build/oracle-tails
+	./build/oracle-tails

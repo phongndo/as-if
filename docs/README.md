@@ -14,7 +14,7 @@ kernel covers only part of a full model run.
 | Question | Studies |
 | --- | --- |
 | When does rounding twice change the answer? | [Half precision and BF16](odd.md), [single rounding](bfone.md), [measurements](bfone-results.md) |
-| How do we compute elementary functions accurately? | [Cube root](cbrt.md), [reciprocal square root](rsqrt-cr.md), [math functions and algorithm discovery](math-core-cr.md), [independent rounding audit](math-audit.md) |
+| How do we compute elementary functions accurately? | [Cube root](cbrt.md), [reciprocal square root](rsqrt-cr.md), [math functions and algorithm discovery](math-core-cr.md), [independent rounding audit](math-audit.md), [tail bounds](math-tails.md) |
 | Which instructions does the proof cover? | [x86 instruction model](x86-isa.md), [multiple architectures](multi-arch.md), [Apple Silicon](apple-silicon.md), [accelerators](accelerators.md) |
 
 ## Compiler optimizations

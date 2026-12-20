@@ -234,3 +234,4 @@ import AsIf.Optimizations.CardinalCompare
 import AsIf.Optimizations.ProbCompare
 import AsIf.Optimizations.DistCompare
 import AsIf.Optimizations.CenturyCompare
+import AsIf.Optimizations.LogTail

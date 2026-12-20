@@ -1370,3 +1370,6 @@ run_cmd do
 #print axioms AsIf.CenturyCompare.century_monotone_lt_iff
 #print axioms AsIf.CenturyCompare.century_range_oob_false
 #print axioms AsIf.CenturyCompare.century_even_antitone_eq_interval
+#print axioms AsIf.LogTail.gap
+#print axioms AsIf.LogTail.round_eq
+#print axioms AsIf.LogTail.fma_eq
