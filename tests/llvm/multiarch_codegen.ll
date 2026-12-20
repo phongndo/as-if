@@ -37,6 +37,8 @@ declare float @normcdff(float) #0
 declare float @erfcxf(float) #0
 declare float @erfinvf(float) #0
 declare float @normcdfinvf(float) #0
+declare float @rcbrtf(float) #0
+declare float @erfcinvf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -787,6 +789,51 @@ define i1 @ndtri_lt_neg2(float %p) {
 ; RISCV:       fle.s
   %z = call float @normcdfinvf(float %p)
   %r = fcmp olt float %z, -2.000000e+00
+  ret i1 %r
+}
+
+; rcbrtf(x) < 1.0f  -->  two-branch signed-zero-exact bit-range compare (zero rcbrtf on every target!)
+define i1 @rcbrt_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) rcbrt_lt_one
+; NVPTX-NOT:   rcbrtf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: rcbrt_lt_one:
+; AMDGCN-NOT:   rcbrtf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: rcbrt_lt_one:
+; AARCH64-NOT:   rcbrtf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: rcbrt_lt_one:
+; RISCV-NOT:   rcbrtf
+; RISCV:       sltu
+  %v = call float @rcbrtf(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; erfcinvf(x) > 1.0f  -->  domain-guarded closed interval [0.0, k] (zero erfcinvf on every target!)
+define i1 @erfcinv_gt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfcinv_gt_one
+; NVPTX-NOT:   erfcinvf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: erfcinv_gt_one:
+; AMDGCN-NOT:   erfcinvf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: erfcinv_gt_one:
+; AARCH64-NOT:   erfcinvf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: erfcinv_gt_one:
+; RISCV-NOT:   erfcinvf
+; RISCV:       fle.s
+  %v = call float @erfcinvf(float %x)
+  %r = fcmp ogt float %v, 1.000000e+00
   ret i1 %r
 }
 

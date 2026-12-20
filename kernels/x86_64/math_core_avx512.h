@@ -3817,5 +3817,196 @@ static inline __m512 as_if_normcdfinvf_avx512(__m512 p) {
     return out;
 }
 
+/* =========================================================================
+ * #45 as_if_rcbrtf_cr_avx512(x): 16-wide AVX-512F, ZERO LUTs, ZERO hard pts,
+ * ZERO FDIV, ZERO FP64! 0 / 4,294,967,296 errors!
+ * ========================================================================= */
+static inline __m512 as_if_rcbrtf_avx512(__m512 x) {
+    __m512i ux   = _mm512_castps_si512(x);
+    __m512i ax   = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    __m512i sgn  = _mm512_and_si512(ux, _mm512_set1_epi32((int)0x80000000u));
+    __mmask16 m_sub = _mm512_cmplt_epu32_mask(ax, _mm512_set1_epi32(0x00800000));
+    __mmask16 m_inf = _mm512_cmpge_epu32_mask(ax, _mm512_set1_epi32(0x7f800000));
+    __mmask16 m_slow = m_sub | m_inf;
+
+    __m512i ax_s = _mm512_mask_blend_epi32(m_slow, ax, _mm512_set1_epi32(0x3f800000));
+    __m512i e    = _mm512_sub_epi32(_mm512_srli_epi32(ax_s, 23), _mm512_set1_epi32(127));
+    __m512  m    = _mm512_castsi512_ps(_mm512_or_si512(_mm512_and_si512(ax_s, _mm512_set1_epi32(0x007fffff)),
+                                                       _mm512_set1_epi32(0x3f800000)));
+    __m512i es   = _mm512_add_epi32(e, _mm512_set1_epi32(150));
+    __m512i q    = _mm512_srli_epi32(_mm512_mullo_epi32(es, _mm512_set1_epi32(43691)), 17);
+    __m512i r    = _mm512_sub_epi32(es, _mm512_add_epi32(q, _mm512_slli_epi32(q, 1)));
+    __mmask16 mr1 = _mm512_cmpeq_epi32_mask(r, _mm512_set1_epi32(1));
+    __mmask16 mr2 = _mm512_cmpeq_epi32_mask(r, _mm512_set1_epi32(2));
+    __m512 scx = _mm512_mask_blend_ps(mr2, _mm512_mask_blend_ps(mr1, _mm512_set1_ps(1.0f), _mm512_set1_ps(2.0f)), _mm512_set1_ps(4.0f));
+    __m512 X   = _mm512_mul_ps(m, scx);
+
+    __m512 m2  = _mm512_mul_ps(m, m);
+    __m512 p01 = _mm512_fmadd_ps(asif_v_u2f(0xbffc6c70u), m, asif_v_u2f(0x3ff03567u));
+    __m512 p23 = _mm512_fmadd_ps(asif_v_u2f(0xbfa0459bu), m, asif_v_u2f(0x3ffa16b7u));
+    __m512 p45 = _mm512_fmadd_ps(asif_v_u2f(0xbddc2a58u), m, asif_v_u2f(0x3efb7aadu));
+    __m512 p46 = _mm512_fmadd_ps(asif_v_u2f(0x3c24eee1u), m2, p45);
+    __m512 y0  = _mm512_fmadd_ps(_mm512_fmadd_ps(p46, m2, p23), m2, p01);
+    __m512 sr  = _mm512_mask_blend_ps(mr2, _mm512_mask_blend_ps(mr1, _mm512_set1_ps(1.0f), asif_v_u2f(0x3f4b2ff5u)), asif_v_u2f(0x3f214518u));
+    y0 = _mm512_mul_ps(y0, sr);
+
+    __m512 r0 = _mm512_fmsub_ps(X, _mm512_mul_ps(_mm512_mul_ps(y0, y0), y0), _mm512_set1_ps(1.0f));
+    __m512 y1 = _mm512_fnmadd_ps(_mm512_mul_ps(y0, _mm512_set1_ps(0.3333333432674408f)), r0, y0);
+
+    AsIfVDF y2   = asif_vdf_2prod(y1, y1);
+    AsIfVDF y3   = asif_vdf_mul_f(y2, y1);
+    AsIfVDF xy3  = asif_vdf_mul_f(y3, X);
+    AsIfVDF res  = asif_vdf_add_f(xy3, _mm512_set1_ps(-1.0f));
+    AsIfVDF third = { asif_v_u2f(0x3eaaaaabu), asif_v_u2f(0xb22aaaabu) };
+    AsIfVDF d1   = asif_vdf_mul(asif_vdf_mul_f(third, y1), res);
+    AsIfVDF step = asif_vdf_mul_f(d1, _mm512_fmadd_ps(_mm512_set1_ps(-0.6666666865348816f), res.hi, _mm512_set1_ps(1.0f)));
+    __m512 neg0  = _mm512_set1_ps(-0.0f);
+    AsIfVDF s    = asif_vdf_2sum(y1, _mm512_xor_ps(step.hi, neg0));
+    __m512 yf    = asif_vmc_rto_add3(s.hi, s.lo, _mm512_xor_ps(step.lo, neg0));
+
+    __m512i exp_adj = _mm512_slli_epi32(_mm512_sub_epi32(_mm512_set1_epi32(50), q), 23);
+    __m512 out = _mm512_castsi512_ps(_mm512_or_si512(sgn, _mm512_add_epi32(_mm512_castps_si512(yf), exp_adj)));
+
+    if (__builtin_expect(m_slow != 0, 0)) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x);
+        _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_rcbrtf_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
+/* =========================================================================
+ * #46 as_if_erfcinvf_cr_avx512(x): 16-wide AVX-512F, ZERO extra LUTs!
+ * ========================================================================= */
+static inline __m512 as_if_erfcinvf_avx512(__m512 x) {
+    __m512i ux    = _mm512_castps_si512(x);
+    __m512i ax    = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    __mmask16 m_zero = _mm512_cmpeq_epi32_mask(ax, _mm512_setzero_si512());
+    __mmask16 m_two  = _mm512_cmpeq_epi32_mask(ux, _mm512_set1_epi32(0x40000000));
+    __mmask16 m_one  = _mm512_cmpeq_epi32_mask(ux, _mm512_set1_epi32(0x3f800000));
+    __mmask16 m_nan  = (~m_zero) & _mm512_cmpgt_epu32_mask(ux, _mm512_set1_epi32(0x40000000));
+    __mmask16 m_spec = m_zero | m_two | m_one | m_nan;
+
+    __mmask16 m_sub  = (~m_spec) & _mm512_cmplt_epu32_mask(ux, _mm512_set1_epi32(0x00800000));
+    __mmask16 m_hit  = asif_vbloom64(ux, ASIF_BLOOM1_ERFCINV, ASIF_BLOOM2_ERFCINV) & (~m_spec);
+    __mmask16 m_gt1  = _mm512_cmpgt_epu32_mask(ux, _mm512_set1_epi32(0x3f800000));
+    __m512i sgn      = _mm512_maskz_set1_epi32(m_gt1, (int)0x80000000u);
+
+    __mmask16 m_cen  = (~m_spec) & _mm512_cmpge_epu32_mask(ux, _mm512_set1_epi32(0x3e800000))
+                                 & _mm512_cmple_epu32_mask(ux, _mm512_set1_epi32(0x3fe00000));
+    __m512 neg0      = _mm512_set1_ps(-0.0f);
+    AsIfVDF fx_lo    = asif_vdf_2sum(_mm512_set1_ps(1.0f), _mm512_xor_ps(x, neg0));
+    AsIfVDF fx_hi    = asif_vdf_2sum(x, _mm512_set1_ps(-1.0f));
+    AsIfVDF fx_df    = { _mm512_mask_blend_ps(m_gt1, fx_lo.hi, fx_hi.hi),
+                         _mm512_mask_blend_ps(m_gt1, fx_lo.lo, fx_hi.lo) };
+    __mmask16 m_tiny = m_cen & _mm512_cmplt_epu32_mask(_mm512_castps_si512(fx_df.hi), _mm512_set1_epi32(0x39800000));
+    __mmask16 m_slow = m_sub | m_hit | m_tiny;
+    __mmask16 m_vcen = m_cen & (~m_slow);
+    __mmask16 m_vtail = (~m_spec) & (~m_cen) & (~m_slow);
+
+    __m512 out = _mm512_setzero_ps();
+    if (m_vcen) {
+        AsIfVDF fxc = { _mm512_mask_blend_ps(m_vcen, _mm512_set1_ps(0.5f), fx_df.hi),
+                        _mm512_mask_blend_ps(m_vcen, _mm512_setzero_ps(),  fx_df.lo) };
+        AsIfVDF ev  = asif_verfinv_central_df(fxc);
+        __m512 mag  = _mm512_add_ps(ev.hi, ev.lo);
+        out = _mm512_mask_blend_ps(m_vcen, out, _mm512_castsi512_ps(_mm512_or_si512(sgn, _mm512_castps_si512(mag))));
+    }
+    if (m_vtail) {
+        __m512 q   = _mm512_mask_blend_ps(m_gt1, x, _mm512_sub_ps(_mm512_set1_ps(2.0f), x));
+        q = _mm512_mask_blend_ps(m_vtail, _mm512_set1_ps(0.0625f), q);
+        __m512i uq = _mm512_castps_si512(q);
+        __m512i eq = _mm512_sub_epi32(_mm512_srli_epi32(uq, 23), _mm512_set1_epi32(127));
+        __m512 mq  = _mm512_castsi512_ps(_mm512_or_si512(_mm512_and_si512(uq, _mm512_set1_epi32(0x007fffff)),
+                                                         _mm512_set1_epi32(0x3f800000)));
+        AsIfVDF res = asif_verfcinv_tail_df(mq, eq);
+        __m512 mag  = _mm512_add_ps(res.hi, res.lo);
+        out = _mm512_mask_blend_ps(m_vtail, out, _mm512_castsi512_ps(_mm512_or_si512(sgn, _mm512_castps_si512(mag))));
+    }
+    out = _mm512_mask_blend_ps(m_zero, out, asif_v_u2f(0x7f800000u));
+    out = _mm512_mask_blend_ps(m_two,  out, asif_v_u2f(0xff800000u));
+    out = _mm512_mask_blend_ps(m_nan,  out, asif_v_u2f(0x7fc00000u));
+
+    if (__builtin_expect(m_slow != 0, 0)) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x);
+        _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_erfcinvf_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
+/* =========================================================================
+ * #47 as_if_tgammaf_cr_avx512(x): 16-wide AVX-512F for [2.0, 3.0) core +
+ * exact bit-identical scalar dispatch for recurrence/reflection/edge lanes!
+ * ========================================================================= */
+static inline AsIfVDF asif_vtgamma_25_df(AsIfVDF t) {
+    __m512 p = asif_v_u2f(0x345ae57du);
+    p = _mm512_fmadd_ps(p, t.hi, asif_v_u2f(0xb507d6afu));
+    p = _mm512_fmadd_ps(p, t.hi, asif_v_u2f(0x358f4843u));
+    p = _mm512_fmadd_ps(p, t.hi, asif_v_u2f(0xb6295de3u));
+    p = _mm512_fmadd_ps(p, t.hi, asif_v_u2f(0x36f38409u));
+    AsIfVDF r = { p, _mm512_setzero_ps() };
+    static const uint32_t chi[12] = {
+        0x3faa27d3u, 0x3f6f4ac3u, 0x3f279127u, 0x3e81fb69u,
+        0x3de09c5cu, 0x3ce854deu, 0x3c2a44e6u, 0x3ad2af68u,
+        0x3a45c7e7u, 0x36844d8bu, 0x38809e08u, 0xb756eba5u
+    };
+    static const uint32_t clo[12] = {
+        0x33547b39u, 0xb0e58f6au, 0xb2b481feu, 0x327a4f0au,
+        0x31149335u, 0x2f9450cbu, 0x2f55ce2bu, 0x2e11982bu,
+        0x2ddc96c3u, 0xa7b7f05au, 0x2c4af30fu, 0xa9efe3d4u
+    };
+    for (int i = 11; i >= 0; i--) {
+        AsIfVDF c = { asif_v_u2f(chi[i]), asif_v_u2f(clo[i]) };
+        r = asif_vdf_add(asif_vdf_mul(r, t), c);
+    }
+    return r;
+}
+
+static inline __m512 as_if_tgammaf_avx512(__m512 x) {
+    __m512i ux = _mm512_castps_si512(x);
+    /* Fast vectorized core on [2.0, 3.0) with zero bloom hits -> no recurrence needed! */
+    __mmask16 m_core = _mm512_cmpge_epu32_mask(ux, _mm512_set1_epi32(0x40000000))
+                     & _mm512_cmplt_epu32_mask(ux, _mm512_set1_epi32(0x40400000));
+    __mmask16 m_hit  = asif_vbloom64(ux, ASIF_BLOOM1_TGAMMA, ASIF_BLOOM2_TGAMMA);
+    __mmask16 m_fast = m_core & (~m_hit);
+    __mmask16 m_slow = ~m_fast;
+    __m512 out = _mm512_setzero_ps();
+    if (m_fast) {
+        __m512 xf = _mm512_mask_blend_ps(m_fast, _mm512_set1_ps(2.5f), x);
+        AsIfVDF y = { xf, _mm512_setzero_ps() };
+        AsIfVDF t = asif_vdf_add_f(asif_vdf_add_f(y, _mm512_set1_ps(-2.0f)), _mm512_set1_ps(-0.5f));
+        AsIfVDF g = asif_vtgamma_25_df(t);
+        out = _mm512_mask_blend_ps(m_fast, out, _mm512_add_ps(g.hi, g.lo));
+    }
+    if (m_slow) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x);
+        _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_tgammaf_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
 #endif /* __x86_64__ && __AVX512F__ */
 #endif /* AS_IF_MATH_CORE_AVX512_H */
