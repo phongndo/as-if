@@ -19,13 +19,19 @@ constexpr const char *names[] = {
 // These constants solve E[SELU(Z)] = 0 and E[SELU(Z)^2] = 1 for
 // standard normal Z. Do not seed the oracle with rounded coefficients.
 inline Ball selu(const Ball &x, bool negative) {
-  auto sqrt = unary<arb_sqrt>;
-  auto exp = unary<arb_exp>;
-  auto erfc = unary<arb_hypgeom_erfc>;
-  Ball m = exp(0.5) * erfc(1 / sqrt(2));
-  Ball alpha = sqrt(2 / pi()) / (1 - m);
-  Ball scale =
-      sqrt(2 / (1 + alpha * alpha * (exp(2) * erfc(sqrt(2)) - 2 * m + 1)));
+  // A shard visits millions of arguments. Reuse only bounds computed
+  // for the current refinement precision, including after a retry.
+  static thread_local slong cached = 0;
+  static thread_local Ball alpha, scale;
+  if (cached != precision) {
+    auto sqrt = unary<arb_sqrt>;
+    auto exp = unary<arb_exp>;
+    auto erfc = unary<arb_hypgeom_erfc>;
+    Ball m = exp(0.5) * erfc(1 / sqrt(2));
+    alpha = sqrt(2 / pi()) / (1 - m);
+    scale = sqrt(2 / (1 + alpha * alpha * (exp(2) * erfc(sqrt(2)) - 2 * m + 1)));
+    cached = precision;
+  }
   return scale * (negative ? alpha * unary<arb_expm1>(x) : x);
 }
 
