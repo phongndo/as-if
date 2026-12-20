@@ -49,3 +49,6 @@ LLVM sweeps. These check selected predicates relative to implementations.
 They did not detect the [incorrect numerical words](math-audit.md) or
 the [name collision](#clm-011-a-name-does-not-establish-function-semantics).
 [Corrected tail results](math-tails.md) cover the seven listed ranges.
+
+The [compiler audit](compiler-audit.md) also reproduces loss of
+nontermination and a comparison that changes with a real libm binding.
