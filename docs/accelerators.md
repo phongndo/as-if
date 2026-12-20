@@ -1,6 +1,12 @@
 # Cloud Accelerator Suites: NVIDIA CUDA (L4 / T4 / H100) & Google TPU (v6e / v5e)
 
-## Evidence Tier (Honest Classification)
+## Scope of the recorded runs
+
+The hardware results below are recorded observations. The local JSON
+files mentioned below are outside the repository. The CUDA suite compares
+against its own reference functions and hashes. L4 covered all input words
+for the two scalar functions. T4 used subsets. A notebook check, compiler
+target or CPU dry run provides no evidence of execution on H100 or TPU.
 
 - **Physical Cloud Silicon Validated (3rd Vendor — NVIDIA CUDA 13.0, Driver 580.82.07)**:
   1. **NVIDIA L4 (Ada Lovelace `SM 8.9`, 58 SMs, 23 GiB)** — archived at `.local/evidence/nvidia_l4_evidence.json`:

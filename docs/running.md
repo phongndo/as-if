@@ -1,0 +1,156 @@
+# Run the checks
+
+[Research guide](README.md) · [Benchmark protocol](../benchmarks/README.md)
+
+## Start with the proofs
+
+From the repository root with Nix flakes enabled, run
+
+```sh
+nix develop --command make proof
+```
+
+The first run downloads the pinned toolchain. This builds the Lean library
+and runs the axiom audit. No model weights or GPU are needed. For a fresh
+kernel replay, run `nix develop --command make replay`.
+
+## Run the test suite
+
+On the reference platform (Linux x86-64 with AVX-512), enter the development
+shell and check the toolchain before running the suite.
+
+```sh
+nix develop
+make doctor
+make check
+```
+
+The suite includes native CPU execution, software Vulkan and compiler tests.
+Physical GPU checks are separate. On ARM64, `make cpu` and `make cpu-all`
+also work with Clang and GNU Make. Cross-assembly alone tests no hardware.
+
+Run the commands below inside the shell. Pick the study you want to reproduce.
+Some sweeps enumerate billions of inputs. See the linked study for hardware
+requirements and scope. Use a quiet host for timing.
+
+## Conversion and machine code
+
+Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
+
+| Check | Command |
+| --- | --- |
+| Scalar bytes and register effects | `make x86-text` / `make scalar-isa` |
+| All scalar inputs | `make cpu-all` |
+| Packed bytes and instruction behavior | `make row-text packed-isa` |
+| Packed conversion and fast paths | `make packed packed-all` |
+| Compiler lowering | `make lowering` |
+| Object and shader hashes | `make artifacts` |
+| Instruction model against hardware | `make x86-isa` |
+| Cross-assembly and compiler output | `make multiarch-text multiarch-codegen` |
+| Replay recorded benchmark evidence | `make evidence` |
+| Earlier [image quantization experiment](evidence.md) | `make exhaustive` |
+
+## GPU execution
+
+For [Vulkan](gpu.md), software checks use lavapipe. AMD hardware checks use RADV. See the [accelerator notes](accelerators.md) for actual device runs.
+
+| Check | Command |
+| --- | --- |
+| Software Vulkan | `make gpu-soft` |
+| Hardware Vulkan | `make gpu` |
+| AMD execution and disassembly | `make gpu-amd` / `make gpu-isa` |
+| Shader interpreter and proof | `make shader-check` |
+| Pipeline capture and exhaustive runs | `make gpu-capture` / `make gpu-all` |
+| Offline GPU evidence | `make gpu-evidence` |
+| Distance comparisons | `make gpu-hypot-soft` / `make gpu-hypot-bench` / `make gpu-hypot-isa` |
+| Cube root | `make gpu-cbrt-soft` / `make gpu-cbrt-all` / `make gpu-cbrt-bench` |
+| Exponential and logarithmic comparisons | `make gpu-explog-soft` / `make gpu-explog-bench` |
+| Local PTX, TPU dry run and notebook checks | `make cuda-ptx-check tpu-dryrun colab-check` |
+
+## Arithmetic and compiler passes
+
+See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and [math functions](math-core-cr.md).
+
+| Check | Command |
+| --- | --- |
+| Build the plugin and check square root comparisons | `make plugin root-ir root-proof` |
+| Native square root boundaries | `make root-native root-edges root-all` |
+| Comparison chains | `make chain-ir chain-proof` |
+| Native chains | `make chain-native` |
+| Quotient comparisons | `make divide-proof divide-isa divide-native` |
+| Wider thresholds | `make promote-isa promote-all` |
+| Signed differences | `make difference-isa difference-all` |
+| Native difference filters | `make difference-native` |
+| Quotient benchmarks | `make bench-quotient` |
+| Half precision and BF16 rounding | `make odd-proof odd-shapes odd-native odd-isa` |
+| Rounding benchmarks | `make bench-odd` |
+| Count BF16 errors | `make bfone-census bfone-census-ubsan` |
+| Sweep intermediate precision | `make bfone-precision` |
+| Single FMA lowering | `make bfone-replay bfone-shapes bfone-native bfone-ubsan bfone-isa` |
+| FMA benchmarks | `make bench-bfone` |
+| BF16 packing | `make bfloat-pack` |
+| BF16 loads | `make bfloat-load` |
+| Fused operations and rounding | `make fused-isa` |
+| Algorithm discovery and reciprocal square root | `make test-discover rsqrt-cr` |
+| Math functions and reciprocal square root lowering | `make math-core-cr rsqrt-ir rsqrt-native` |
+| Exponential and logarithmic comparisons | `make explog-ir explog-native` / `make bench-explog` |
+| Distance kernels and bytes | `make hypot hypot-text` |
+| Distance lowering | `make hypot-ir hypot-native` |
+| Spatial benchmarks | `make bench-hypot` |
+| Cube root inputs | `make cbrt cbrt-all` |
+| Cube root lowering | `make cbrt-ir cbrt-native` |
+| Cube root benchmarks | `make bench-cbrt` |
+
+## Detection and audio
+
+The optional [detector](nms.md) and [audio](rms.md) experiments fetch external assets. Review their input requirements first.
+
+| Check | Command |
+| --- | --- |
+| Intersection over union | `make iou-isa iou-all` |
+| Fetch and capture detector inputs | `make detector-fetch` then `make detector-capture nms-original` |
+| Suppression and detector outputs | `make nms-check detector-check` |
+| Detection benchmarks | `make bench-nms` |
+| Audio thresholds | `make rms-isa rms-all` |
+| Fetch and build audio fixtures | `make ffmpeg-build speech-fetch` then `make -j2 ffmpeg-check` |
+
+## Batched inference
+
+Start with [llama.cpp setup](llama.md) for experiments that need the external library and BF16 model. The first row downloads these inputs.
+
+| Check | Command |
+| --- | --- |
+| Prepare llama.cpp and BF16 inputs | `make llama-build smol-fetch` then `make ggml-rows smol-check` |
+| Batching and arithmetic order | `make matrix-check` |
+| Panel traversal | `make panel-isa` |
+| Graph and reduction order | `make matrix-ubsan matrix-sweep` |
+| Matrix benchmarks | `make bench-matrix` |
+| Tile benchmarks | `make bench-tiles` |
+| Greedy decoding | `make bench-greedy` |
+| Retained cache state | `make retained-check retained-sanitize retained-swaps` |
+| Rejected guesses | `make rejected rejected-sanitize rejected-isa rejected-sweep` |
+| Dot product tiles | `make dot-isa tile-isa dot dot-text` |
+| Fixed layouts | `make fixed fixed-isa fixed-ubsan fixed-replay` |
+| Fixed tiles against ggml | `make fixed-library` |
+| Reference dot product | `make ggml-dot` |
+| Loaded library instructions | `make library-isa` |
+| Wide merge elimination | `make merge-all` |
+| Final score proofs and bindings | `make readout-isa readout-bindings readout-certs` |
+| Final score tests | `make readout-check readout-team readout-sanitize` |
+
+## Transformer experiments
+
+The [SmolLM2 demo](smol-4silicon.md) expects `.local/refs/smol-q4_0.gguf`. Follow the [Q4 preparation steps](../VERIFICATION.md#optional-model-reproduction) after the BF16 download. Check for skipped model tests in the sampling and paged attention output.
+
+| Check | Command |
+| --- | --- |
+| Activation lowering | `make actgate-ir actgate-native` |
+| RMS normalization | `make llm-rmsnorm rmsnorm-text` / `make gpu-rmsnorm-soft gpu-rmsnorm` |
+| Layer and group normalization | `make llm-layernorm layernorm-text` |
+| Quantized dot products | `make llm-quantdot quantdot-text` / `make gpu-quantdot-soft gpu-quantdot` |
+| Transformer block | `make llm-transformer` / `make gpu-transformer-soft gpu-transformer` |
+| Autoregressive decoding | `make llm-autoreg` / `make gpu-autoreg-soft gpu-autoreg` |
+| SmolLM2 on CPU and Vulkan | `make llm-smol` / `make gpu-smol` |
+| Sampling | `make llm-sampling` |
+| Paged attention | `make llm-paged-attn` |
+| Low precision, routing and training | `make llm-frontiers` |

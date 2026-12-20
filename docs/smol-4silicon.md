@@ -1,8 +1,9 @@
-# Real Open-Weights 30-Layer LLM Bit-Exactness Across 4 Physical Silicons
+# SmolLM2 inference on two CPUs and two GPUs
 
-## Summary
-
-We upgraded our 4-silicon bit-exact LLM stack from a single synthetic Transformer layer to a **real, 30-layer, 135M-parameter open-weights model** — **HuggingFaceTB SmolLM2-135M-Instruct** (Apache 2.0, quantized to official GGUF v3 `Q4_0` at `.local/refs/smol-q4_0.gguf`, 74 MB) — and verified **0 bit differences across all 797,952 output floats** (49,152 final vocab logits + 30 layers × 374,400 K-cache floats + 30 layers × 374,400 V-cache floats) and **24/24 identical generated English tokens** across:
+For one 41-token prompt, four implementations of SmolLM2-135M-Instruct
+with Q4_0 weights produced matching hashes for 24 generated tokens,
+final logits and both cache buffers. The comparisons cover the following
+configurations.
 
 1. **AMD Zen 5 AVX-512 VNNI** (`z`, Ryzen 9 9950X, `1T` & `8T`, `B=1` & `B=41`)
 2. **AMD RDNA 2 Vulkan 1.1 GPU** (`z`, `RADV RAPHAEL_MENDOCINO`, Mesa 26.3.1, raw SPIR-V 1.3)
@@ -19,41 +20,54 @@ We upgraded our 4-silicon bit-exact LLM stack from a single synthetic Transforme
   > `" composite number.\n\nIn the case of a prime number, the only possible values are 2, 3,"`
   - Token IDs: `15674 1230 30 198 198 788 260 1671 282 253 9552 1230 28 260 805 1636 2396 359 216 34 28 216 35 28`
 
-## 4-Silicon Canonical Hashes & Throughput Results
+## Output hashes and recorded throughput
 
-| Physical Engine | Prefill (`41` tok) | Decode (`24` tok) | `tok` Hash | `logits` (`49,152`) | `K30` (`374,400`) | `V30` (`374,400`) | Bit Diffs |
+The [direct comparison](../VERIFICATION.md#compare-cpu-and-vulkan-bytes-on-the-amd-host)
+checks the AMD CPU and Vulkan results byte for byte. The Apple comparison
+uses hashes. Of 797,952 floating-point slots, 11,520 are unused cache
+slots initialized to zero. Only the last logits are included. Decode
+throughput counts 23 forward passes because prefill produces the first token.
+
+| Physical Engine | Prefill (`41` tok) | Decode (`24` tok) | `tok` Hash | `logits` (`49,152`) | `K30` (`374,400`) | `V30` (`374,400`) | Hash match |
 |---|---:|---:|---|---|---|---|---:|
-| **AMD Zen 5 AVX-512 VNNI (1T, Packed `16×8`)** | 23.76 ms (**1,726 tok/s**) | 38.45 ms (**598.2 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **AMD Zen 5 AVX-512 VNNI (8T, Packed `16×8`)** | 4.49 ms (**9,128 tok/s**) | 24.83 ms (**926.4 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **AMD Zen 5 AVX-512 VNNI (16T, Packed `16×8`)** | 3.23 ms (**12,693 tok/s**) | — | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **AMD RDNA 2 Vulkan GPU (`RADV`)** | 471.5 ms (87.0 tok/s) | 510.4 ms (45.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×4`)** | 46.92 ms (**874 tok/s**) | 52.55 ms (**437.7 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×4`)** | 10.19 ms (**4,024 tok/s**) | 25.22 ms (**911.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **Apple M5 Pro Metal 4 GPU (20-core)** | 175.6 ms (233.5 tok/s) | 118.5 ms (194.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **AMD Zen 5 AVX-512 VNNI (1T, Packed `16×8`)** | 23.76 ms (**1,726 tok/s**) | 38.45 ms (**598.2 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **AMD Zen 5 AVX-512 VNNI (8T, Packed `16×8`)** | 4.49 ms (**9,128 tok/s**) | 24.83 ms (**926.4 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **AMD Zen 5 AVX-512 VNNI (16T, Packed `16×8`)** | 3.23 ms (**12,693 tok/s**) | — | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **AMD RDNA 2 Vulkan GPU (`RADV`)** | 471.5 ms (87.0 tok/s) | 510.4 ms (45.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×4`)** | 46.92 ms (**874 tok/s**) | 52.55 ms (**437.7 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×4`)** | 10.19 ms (**4,024 tok/s**) | 25.22 ms (**911.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **Apple M5 Pro Metal 4 GPU (20-core)** | 175.6 ms (233.5 tok/s) | 118.5 ms (194.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 
 - **Batch & Thread Invariance**: `B=1` sequential prefill vs `B=41` batched prefill and `1T` vs `8T` row-panel execution all produce **0 / 797,952 bit differences** on both Zen 5 and Apple M5 Pro.
 
-## Apples-to-Apples Comparison vs Stock `llama.cpp` (`9f7ebbcb`)
+## Comparison with llama.cpp
 
-Measured on the exact same `.local/refs/smol-q4_0.gguf` file on `z` (Zen 5, compiled with `-O3 -march=native -fno-fast-math -ffp-contract=off`):
+These exploratory measurements used the same GGUF on Zen 5 with
+`-O3 -march=native -fno-fast-math -ffp-contract=off`. The runtimes use
+different activation scales. The generated sequences agree for the first
+18 tokens and then diverge. These timings cannot establish a speedup at
+equivalent output quality.
 
-- **Packed/Tiled Bit-Exact GEMM (`kernels/x86_64/llm_quantgemm.h`, Lean theorems in `AsIf/Optimizations/QuantDot.lean`)** beats stock `llama.cpp` across **ALL THREE CPU METRICS** while preserving **0 / 797,952 bit differences** across all 4 engines:
-  - **8T Batched Prefill (`41` tokens)**: `as-if` **`9,128 tok/s`** (`4.49 ms`, up `5.91×` from `1,544 tok/s`!) vs stock `llama.cpp` `6,013 tok/s` (`6.82 ms`) — **`+51.8%` FASTER than stock `llama.cpp`!** (And **`12,693 tok/s`** / `3.23 ms` on 16T!)
-  - **8T Decode (`24` tokens)**: `as-if` **`926.4 tok/s`** (`24.83 ms`) vs stock `llama.cpp` `662.8 tok/s` (`36.21 ms`) — **`+39.8%` FASTER than stock `llama.cpp`!**
-  - **1T Decode (`24` tokens)**: `as-if` **`598.2 tok/s`** (`38.45 ms`, up `2.99×` from `200.0 tok/s`) vs stock `llama.cpp` `447.3 tok/s` — **`+33.7%` FASTER than stock `llama.cpp`!**
-  - **Apple M5 Pro ARM64 `SDOT` (8T)**: jumped `2.42×` on prefill (`1,662 → 4,024 tok/s`) and reached **`911.9 tok/s`** on 8T decode with **0 / 797,952 bit diffs**!
-  - **How**: Lossless 64-byte-aligned 16-row panel packing (`AsIfQ4Panel16Blk`, 0% memory overhead), 16×8 AVX-512 VNNI register tiling (amortizing weight unpack 8× and replacing `_mm_hadd_epi32` with an involutive 4×4 lane-transpose sum proved in `vnni_transpose4x4_sum` & `perm16_involutive`), fused QKV & Gate+Up thread-pool dispatches (`q4q8_multi_matrix_eq_concat`), and bit-exact 16-wide AVX-512 vectorization of `SwiGLU`, `E8M0` quantization, and causal attention!
-  - **Honest determinism note**: On CPU-only `smol-q4_0.gguf` compiled with `-fno-fast-math -ffp-contract=off`, stock `llama.cpp` itself showed `0/49,152` `B=1` vs `B=41` diffs on a single Zen 5 CPU; divergence in stock stacks occurs across **different hardware backends** (x86 vs ARM64 vs Vulkan vs Metal), across **non-Q4_0 BLAS/GPU prefill GEMM kernels**, and under vendor `rsqrt`/`exp`/`sin`/`cos` lowering.
-  - **Output comparison**: Stock `llama.cpp` generates `" composite number.\n\nIn the case of a prime number, the only possible values are the natural number 2,"` (matching `as-if` on the first 18 consecutive tokens before diverging naturally from OCP E8M0 power-of-two activation quantization vs arbitrary FP16 `Q8_0` activation scaling).
+| Workload | as-if (tokens/s) | llama.cpp 9f7ebbcb (tokens/s) |
+| --- | ---: | ---: |
+| Eight threads, prefill | 9,128 | 6,013 |
+| Eight threads, decode | 926.4 | 662.8 |
+| One thread, decode | 598.2 | 447.3 |
 
-## Real-Silicon Compiler Bug Discovered on Apple M5 Pro Metal 4
+The stock Q4_0 CPU run also matched all 49,152 final logits between
+sequential and batched prefill in this configuration. A useful next
+comparison would hold activation quantization fixed and use the
+[paired benchmark protocol](../benchmarks/README.md).
 
-Upgrading from a 1-layer synthetic model to 30 real Transformer layers exposed a subtle real-silicon compiler bug on **Apple M5 Pro Metal 4**:
+## Metal rounding observation
 
-- Even with **`MTLMathModeSafe`** and **`#pragma clang fp contract(off)`**, Apple's Metal 4 shader compiler lowered `1.0f / sqrt(x)` inside `layer_rmsnorm32_kernel` to an approximate `rsqrt` instruction!
+On the tested M5 Pro, the expression `1.0f / sqrt(x)` in the normalization
+shader sometimes differed from a separately rounded square root and division.
+The output comparison alone cannot identify the emitted instruction.
+
 - A targeted sweep over 65,536 inputs on M5 Pro Metal 4 measured a **26.9% bit-error rate (`17,607 / 65,536`)** for `1.0f / sqrt(x)` under `MTLMathModeSafe` (minimal counterexample: `x = 0x3e0007b2` → IEEE-754 `0x4034ff83`, Metal `0x4034ff82`).
 - In 30-layer SmolLM2-135M, that single 1-ULP error at **Layer 4 `attn_norm`** amplified across 26 remaining layers and **flipped a generated English token** (`"2 and 3,"` instead of `"2, 3,"`).
-- Switching to explicit **`precise::divide(1.0f, precise::sqrt(x))`** (and `precise::divide` in attention/sigmoid) reduced Metal 4 errors from **17,607/65,536 → 0/65,536** and restored **0 / 797,952 bit differences** across all 4 physical silicons!
+- Switching to explicit **`precise::divide(1.0f, precise::sqrt(x))`** (and `precise::divide` in attention/sigmoid) reduced Metal 4 errors from **17,607/65,536 → 0/65,536** and restored matching hashes across all four configurations.
 
 ## Evidence Tier & Replay
 

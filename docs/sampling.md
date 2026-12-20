@@ -1,8 +1,10 @@
-# Formally Verified Deterministic Non-Greedy Sampling (`Top-K`, `Top-P`, `Min-P`, Temperature + Philox-4x32-10)
+# Reproducible sampling on two CPUs
 
-## Summary
-
-We extended bit-exact LLM inference beyond greedy decoding (`argmax`) to full **non-greedy stochastic decoding** (`Temperature` → Power-of-Two Online Softmax → Canonical `Top-K` → `Min-P` → `Top-P` Nucleus → Counter-Based `Philox-4x32-10` CDF Inversion), formally proved in Lean 4 ([AsIf/Optimizations/Sampling.lean](../AsIf/Optimizations/Sampling.lean), audited under `{propext, Classical.choice, Quot.sound}` and replayed with `leanchecker --fresh`) and cross-silicon validated with **0 bit/token differences** across **AMD Zen 5 AVX-512** (`z`) and **Apple M5 Pro ARM64** (`a`).
+[Sampling.lean](../AsIf/Optimizations/Sampling.lean) proves properties of
+the mathematical model. The native test compares sampled token IDs
+between Zen 5 and Apple M5 Pro runs under specific batch and thread
+settings. The proof does not establish equivalence of the entire native
+sampler or arbitrary concurrent implementations.
 
 ## Formal Theorems (`AsIf.Sampling`)
 
@@ -15,7 +17,7 @@ We extended bit-exact LLM inference beyond greedy decoding (`argmax`) to full **
 - **Counter-Based Philox-4x32-10 PRNG**:
   - `philox4x32_10_zero_vector`: proves the official Salmon et al. (SC'11) Random123 test vector `(0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8)` by kernel `rfl`.
   - `philox_uniform24_exact_f32`: proves `(w0 >>> 8) * 2^-24` lies on the exact `binary32` grid (**0 rounding error** across all hardware).
-  - `sampleCDF_lt_length` & `sampleBatch_independent`: proves CDF inversion always stays inside the nucleus support and serving a request inside an arbitrary concurrent batch produces the exact same token ID as solo `B = 1` serving.
+  - `sampleCDF_lt_length` & `sampleBatch_independent`: proves CDF inversion always stays inside the nucleus support and mapping the model sampler over a batch gives the same result at each index as applying it to that request separately.
 
 ## Real-Silicon Validation (`make llm-sampling`)
 

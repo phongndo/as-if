@@ -13,4 +13,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: nix develop --command make check replay cpu-all gpu-soft exhaustive
+      - name: Check proofs and run supported tests
+        run: |
+          targets=(check)
+          for feature in avx512f avx512bw avx512dq avx512vl avx512_bf16 avx512_vnni bmi2; do
+            if ! grep -qw "$feature" /proc/cpuinfo; then
+              echo "::notice::Missing $feature. Running the portable suite without AVX-512 execution."
+              targets=(doctor ir smoke bench-test objects shader multiarch-codegen)
+              break
+            fi
+          done
+          nix develop --command make "${targets[@]}" replay cpu-all gpu-soft exhaustive

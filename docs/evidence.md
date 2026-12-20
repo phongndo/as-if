@@ -22,28 +22,10 @@ and tensor-kernel project starts with [the BF16 case](bf16.md).
    Preserve the distinction between compiler inference and the flags a
    proposed transformation is allowed to add.
 
-## Optional lead reference on z
+## Earlier pilot
 
-The earlier Nous study is available read-only in
-`~/nous/projects/llvm-float-rewrites/optimization/` at Nous revision
-`476d0a2c2a440ce7554a151349dcc43711b64eb7`. An older archive under
-`~/nous/.local/llvm-fp-research.zip` uses `projects/001` and has SHA-256
-`c85af8a8471f201dfe060f359f21778a13bce82724087fc00997560512105a94`.
-If the directory changes, use `git -C ~/nous show REV:PATH` with the
-revision above. Keep the originals intact. No build path may refer to Nous.
-
-| Question | Where to look in the earlier study |
-| --- | --- |
-| What was the idea? | `QUANTIZATION.md`, `SLICES.md`, `REPLAY.md` |
-| How were rounding boundaries verified? | `proofs/QScale.lean`, `QCert.lean`, `QVerify.lean`, `QOutcome.lean` |
-| Which broader conditions were sufficient? | `proofs/QFast.lean`, `QRecognize.lean`, `QPolicy.lean` |
-| What assumptions connect the rule to LLVM? | `proofs/QSlice.lean`, `QScope.lean`, `QTight.lean`, `research/late.py`, `bench/late/bind.cpp` |
-| What did the prototype do? | `experiments/quantize/fast.patch`, `bench/quantize/`, `bench/late/`, `results/late/` |
-
-The old report recorded 505 sites in 46 files, mostly inlined copies of
-one source pattern. It reported 1.153–1.170× RGB8 encoding speed on one
-Ryzen 9 9950X under aligned layouts. These are prior observations and a
-replication target. Keep fresh measurements separate.
+The earlier image quantization study used a separate implementation and
+workload. Its timings are outside the scope of this repository's results.
 
 ## Source pins from the pilot
 

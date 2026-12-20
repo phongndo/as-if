@@ -5,14 +5,29 @@ owns only its assignment in its own workspace. A worker never delegates,
 changes bookmarks, pushes, or edits another checkout.
 
 Work on numerical kernels, with [FP32 → BF16](docs/bf16.md) as the first
-compiler and model-runtime target. On `z` use `~/code/as-if`. Leave other
+compiler and model-runtime target. Leave other
 research checkouts and their jj workers intact. Keep builds self-contained.
+
+## Where to document changes
+
+Keep the root README a short introduction for new readers. Change it when
+the project's purpose or main entry points change. Routine kernel, proof
+and benchmark work should leave it alone. Keep implementation details,
+specifications, command lists, progress updates and performance figures out.
+
+- Put definitions and assumptions next to the code or theorem. Explain
+  the experiment, counterexamples and limits in the relevant topic under
+  `docs/`. Link a new study from [the research guide](docs/README.md).
+- Put setup and reusable replay commands in [the run guide](docs/running.md).
+  Keep benchmark protocols and supporting data under `benchmarks/`.
+- Link to the source of a claim instead of copying results into an index.
+  Keep private notes and agent logs in ignored `.local/`.
 
 ## Start here
 
 1. At the checkout root, check `hostname -s`, `jj status`, `jj workspace list`
    and `jj log -r @-`. Preserve existing work. On a fresh Git clone run
-   `jj git init --colocate` once. The main checkout on z already has jj.
+   `jj git init --colocate` once. Skip initialization when jj is already configured.
 2. Run `direnv exec . make doctor` in the approved main checkout. For a
    new workspace use `nix develop --command make doctor`. Verify the pinned
    versions after changing workspaces. No global toolchain changes.
@@ -22,7 +37,7 @@ research checkouts and their jj workers intact. Keep builds self-contained.
    Record the exact revision, command, flags, hardware and failures.
 4. Keep scratch data in ignored `.local/`, `build/`, or `.lake/`. Include
    small evidence, input hashes and replay commands with each conclusion.
-   Keep builds independent of `~/nous` and `~/code/llvm-project`.
+   Keep builds independent of other research and compiler checkouts.
 
 ## What counts as evidence
 
@@ -48,9 +63,9 @@ research checkouts and their jj workers intact. Keep builds self-contained.
   authorization. Keep unpublished source and traces inside their approved
   scope. Check provenance and licenses before reusing outside code.
 
-## Parallel work on z
+## Optional parallel work
 
-Use OpenCode's native subagents for independent reviews when possible.
+When using OpenCode, use its native subagents for independent reviews when possible.
 `tools/worker.py` is a lead-only helper for isolated writers or CLI fallback.
 It creates sibling jj workspaces under `~/.local/share/as-if/kernel-workers/`
 and selects DeepSeek Flash Fast through OpenCode. Workspaces share

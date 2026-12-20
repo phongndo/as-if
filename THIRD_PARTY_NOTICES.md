@@ -1,0 +1,16 @@
+# External materials and dependencies
+
+This inventory describes research dependencies. Keep the original license and notices with any permitted redistribution. External downloads and locally generated artifacts are excluded from this source distribution.
+
+| Material | Reference and handling |
+| --- | --- |
+| LLVM and Clang | Compiler and plugin APIs. Review [LLVM licensing](https://llvm.org/docs/DeveloperPolicy.html) for reused source. |
+| Lean | Toolchain pinned by lean-toolchain. The Lake manifest lists no additional packages at the reference revision. |
+| llama.cpp | MIT, revision 9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567. The optional benchmark build retains the upstream license. See [llama.cpp experiments](docs/llama.md). |
+| SmolLM2-135M-Instruct | Alcoft BF16 GGUF revision bd2155e8c614fea6765fb5fc014d8ca99e4c746e. Weights and local Q4 conversions are separate inputs. See [model and source links](docs/llama.md). |
+| CORE-MATH | External numerical reference. Preserve applicable per-file authorship and MIT notices for any reused implementation. See [cube root](docs/cbrt.md). |
+| torchvision | BSD-3-Clause, revision 4174d08e42fb04453a373a1208bb086913347adf. Generated NMS code carries the upstream license. Keep detector inputs and development artifacts local. See [NMS](docs/nms.md). |
+| FFmpeg and audio | Revision bd505dec27ddadfdee2ee870c7eec1660a6806ae. Preserve the source headers and applicable build-specific terms. External audio has separate attribution requirements. See [RMS](docs/rms.md). |
+| Vendor ISA materials | Use locally obtained source manuals and XML under their own terms. Do not bundle downloaded reference material. |
+
+For reference, the pinned [ggml notice](notices/ggml.txt) and [torchvision notice](notices/torchvision.txt) are included with trailing whitespace normalized. These notices apply to their respective materials.

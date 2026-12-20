@@ -1,17 +1,17 @@
-# Zero-FP64, 0-ULP Correctly-Rounded GPU Math Core & `as-if-rsqrt` LLVM 23 Pass
+# Testing six binary32 functions and a reciprocal square root compiler pass
 
-Standard vendor math libraries and GPU special-function units (SFUs) exhibit
-massive silent rounding drift across platforms — and `CORE-MATH` relies heavily
-on `binary64` (`double`), which **does not exist** on Apple Metal 4 GPUs and is
-1/32×–1/64× throttled on AMD RDNA 2 and NVIDIA L4/T4 inference GPUs.
+The [CPU](../kernels/x86_64/math_core_cr.h) and [Metal](../kernels/metal/asif_math_core_cr.metal)
+implementations use single-precision arithmetic and integer operations.
+The [CPU sweep](../tests/kernels/math_core_cr.c) compares each result with
+the host double-precision math function cast to float. It accepts any NaN
+when the reference returns NaN. Counts labeled errors below are differences
+from that reference. Even exhaustive agreement with it does not prove
+correct rounding against the exact real function.
 
-Using CEGIS synthesis and pure-FP32 IEEE-754 Error-Free Transformations
-(`TwoSum`, `FastTwoSum`, FMA `TwoProd`), we synthesize and verify a complete
-**zero-FP64, zero-`libm`, 0-ULP correctly-rounded binary32 math core**
-([kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) and
-[kernels/metal/asif_math_core_cr.metal](../kernels/metal/asif_math_core_cr.metal))
-covering **all $2^{32} = 4,294,967,296$ binary32 bit patterns** per function
-(25.77 billion inputs total) with **0 rounding errors**.
+The Lean results cover specific identities, counterexamples and conditional
+properties. The full implementations and the reference library remain
+outside those proofs. The exhaustive results below concern the CPU.
+The Metal test used a sample.
 
 ## Formal Lean 4 Foundations ([AsIf/Optimizations/MathCoreCR.lean](../AsIf/Optimizations/MathCoreCR.lean))
 
@@ -31,10 +31,9 @@ covering **all $2^{32} = 4,294,967,296$ binary32 bit patterns** per function
   pure-integer Payne-Hanek binary-point alignment (`b_idx = e + 30`, word-0 zero
   pad, quadrant bits `2^1, 2^0` in `acc[1] >> 30`) across all `|x| ≥ 2^-7` up to
   `FLT_MAX` with zero FP64.
-- **Hard-Point Table & RoPE Congruence (`applyHardTable_exact`,
-  `rope_sincos_congr`)**: Certifies deterministic Table-Maker's-Dilemma override
-  tables (only **154 total entries** across all 6 functions out of 25.77B inputs,
-  guarded by a 2-probe Bloom filter) and cross-silicon RoPE bit-exactness.
+- **Correction tables and RoPE**. `applyHardTable_exact` and `rope_sincos_congr`
+  express conditions for agreement. Entries and implementations require
+  separate validation.
 
 ## Exhaustive All-$2^{32}$ & Cross-Silicon Hardware Validation
 
@@ -58,8 +57,7 @@ exposed two real hardware/library behaviors:
 1. **Apple Metal 4 GPU subnormal FTZ**: Even with `MTLMathModeSafe`, Metal 4
    flushes subnormal inputs in `x * 16777216.0f` to zero (`2,049` errors on
    `log2f`, `6,315` on `erff` before our fix). Replacing FP subnormal scaling
-   with **pure-integer `clz` normalization** made all 6 functions **100%
-   FTZ-immune (`0 / 1,048,596` errors on Metal 4 GPU!)**.
+   with **pure-integer `clz` normalization** removed the observed differences on the tested sample.
 2. **Quantified Vendor Drift (1,048,596 stratified inputs + 65,536 RoPE angles)**:
 
 | Function | `as-if` CR (Zen 5 = M5 CPU = Metal 4) | macOS `libm` Errors | **Metal 4 GPU SFU Errors** | **Metal 4 CR Throughput** |

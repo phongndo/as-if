@@ -1,0 +1,13 @@
+cff-version: "1.2.0"
+message: "Please cite as-if and report the revision, experiment and hardware you used."
+title: "as-if: Verified numerical optimization"
+type: software
+authors:
+  - name: "phongndo"
+    website: "https://github.com/phongndo"
+repository-code: "https://github.com/phongndo/as-if"
+keywords:
+  - "formal verification"
+  - "floating-point arithmetic"
+  - "Lean"
+  - "numerical optimization"
