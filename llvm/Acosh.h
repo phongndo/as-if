@@ -8,6 +8,7 @@
 #ifndef AS_IF_LLVM_ACOSH_H
 #define AS_IF_LLVM_ACOSH_H
 
+#include "MathContract.h"
 #include "AsinAcos.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
@@ -135,7 +136,7 @@ static inline bool matchAcoshCall(Value *V, CallInst *&CI, Value *&X) {
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return false;
   StringRef Name = Callee->getName();
@@ -184,6 +185,7 @@ struct AcoshPass : PassInfoMixin<AcoshPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = acosh_detail::emitCompare(B, X, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

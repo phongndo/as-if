@@ -13,6 +13,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
 #endif
+#include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -87,7 +88,7 @@ static inline std::optional<Match> matchCall(Value *V) {
   if (!CI || !CI->hasOneUse() || CI->getFastMathFlags().any() ||
       !CI->getType()->isFloatTy())
     return std::nullopt;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee || CI->arg_size() != 1)
     return std::nullopt;
   if (!(CI->doesNotAccessMemory() || CI->onlyReadsMemory()))

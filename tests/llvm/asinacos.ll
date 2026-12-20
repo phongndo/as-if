@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-asin-acos -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-asin-acos -verify-each -S %s | FileCheck %s
 
 declare float @asinf(float) #0
 declare float @acosf(float) #0

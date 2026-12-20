@@ -14,6 +14,7 @@
 #ifndef AS_IF_LLVM_LOGIT_H
 #define AS_IF_LLVM_LOGIT_H
 
+#include "MathContract.h"
 #include "BesselK.h"
 
 namespace asif {
@@ -75,7 +76,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, Value *&Src, Kind &K) {
     return false;
   if (!CI->doesNotAccessMemory())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "logitf" || Name == "as_if_logitf_cr") {
@@ -122,6 +123,7 @@ struct LogitPass : PassInfoMixin<LogitPass> {
 
       const APFloat &AP = CFP->getValueAPF();
       IRBuilder<> B(Cmp);
+      Src = asif::stableInput(B, Src);
       Value *Rep = nullptr;
       if (AP.isNaN()) {
         Rep = ConstantInt::get(Cmp->getType(), FCmpInst::isUnordered(P));

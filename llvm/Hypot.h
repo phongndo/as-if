@@ -21,6 +21,7 @@
 #ifndef AS_IF_LLVM_HYPOT_H
 #define AS_IF_LLVM_HYPOT_H
 
+#include "MathContract.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/FloatingPointMode.h"
@@ -106,7 +107,7 @@ static inline HypotMatch matchHypotCall(Value *V) {
   // so we never drop errno writes, exceptions, or non-termination.
   if (!CI->doesNotAccessMemory() || !CI->willReturn() || !CI->doesNotThrow())
     return {};
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return {};
   Type *Ty = CI->getType();
@@ -463,13 +464,6 @@ static inline bool foldHypotF64(FCmpInst &Cmp, CallInst *CI,
   IRBuilder<> B(&Cmp);
   Type *F64 = B.getDoubleTy();
   Type *I64 = B.getInt64Ty();
-  Value *X = CI->getArgOperand(0);
-  Value *Y = CI->getArgOperand(1);
-  if (!isGuaranteedNotToBeUndefOrPoison(X))
-    X = B.CreateFreeze(X, "asif.x");
-  if (!isGuaranteedNotToBeUndefOrPoison(Y))
-    Y = B.CreateFreeze(Y, "asif.y");
-
   Value *NegCutV = nullptr;
   Value *EpsV = nullptr;
   Value *OutOfRange = nullptr;
@@ -529,6 +523,13 @@ static inline bool foldHypotF64(FCmpInst &Cmp, CallInst *CI,
         ConstantInt::get(I64, static_cast<uint64_t>(1069ULL << 52)));
     EpsV = B.CreateBitCast(EpsBits, F64, "asif.eps");
   }
+
+  Value *X = CI->getArgOperand(0);
+  Value *Y = CI->getArgOperand(1);
+  if (!isGuaranteedNotToBeUndefOrPoison(X))
+    X = B.CreateFreeze(X, "asif.x");
+  if (!isGuaranteedNotToBeUndefOrPoison(Y))
+    Y = B.CreateFreeze(Y, "asif.y");
 
   // Boxless 2-FMA fast path: zero fabs(x)/fabs(y), zero InBox branch!
   Value *T = B.CreateFMA(X, X, NegCutV, {}, "asif.t");

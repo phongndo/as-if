@@ -11,7 +11,7 @@ build/explog-llvm-stock.o: build/explog-llvm-stock.ll | build
 	$(EXPLOG_CC) -Wno-unused-command-line-argument -c build/explog-llvm-stock.bc -o $@
 
 build/explog-llvm-opt.o: build/explog-llvm-opt-in.ll $(PLUGIN) | build
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-explog),default<O3>" -verify-each $< -o build/explog-llvm-opt.bc
+	$(MATH_OPT) -passes="function(as-if-explog),default<O3>" -verify-each $< -o build/explog-llvm-opt.bc
 	$(EXPLOG_CC) -Wno-unused-command-line-argument -c build/explog-llvm-opt.bc -o $@
 
 build/explog-bench.o: benchmarks/explog.c benchmarks/clock.h benchmarks/explog.mk | build

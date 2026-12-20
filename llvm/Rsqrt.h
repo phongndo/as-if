@@ -8,6 +8,7 @@
 #ifndef AS_IF_LLVM_RSQRT_H
 #define AS_IF_LLVM_RSQRT_H
 
+#include "MathContract.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/IR/Constants.h"
@@ -96,20 +97,20 @@ struct RsqrtMatch {
 static inline std::optional<RsqrtMatch> matchRsqrt(Value *V) {
   auto *Div = dyn_cast<BinaryOperator>(V);
   if (!Div || Div->getOpcode() != Instruction::FDiv || !Div->hasOneUse() ||
-      Div->getFastMathFlags().any())
+      Div->getFastMathFlags().any() || Div->getMetadata(LLVMContext::MD_fpmath))
     return std::nullopt;
   auto *Num = dyn_cast<ConstantFP>(Div->getOperand(0));
   if (!Num || !Num->isExactlyValue(1.0))
     return std::nullopt;
   auto *CI = dyn_cast<CallInst>(Div->getOperand(1));
-  if (!CI || !CI->hasOneUse() || CI->getFastMathFlags().any())
+  if (!asif::mathFunction(CI) || !CI->hasOneUse() || CI->getFastMathFlags().any())
     return std::nullopt;
   if (auto *II = dyn_cast<IntrinsicInst>(CI)) {
     if (II->getIntrinsicID() != Intrinsic::sqrt)
       return std::nullopt;
     return RsqrtMatch{Div, CI, II->getArgOperand(0)};
   }
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee || CI->arg_size() != 1)
     return std::nullopt;
   StringRef Name = Callee->getName();

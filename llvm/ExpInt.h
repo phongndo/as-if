@@ -8,6 +8,7 @@
 #ifndef AS_IF_LLVM_EXPINT_H
 #define AS_IF_LLVM_EXPINT_H
 
+#include "MathContract.h"
 #include "LambertW.h"
 
 namespace asif {
@@ -80,7 +81,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, Value *&Src, Kind &K) {
     return false;
   if (!CI->doesNotAccessMemory())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "e1f" || Name == "as_if_e1f_cr") {
@@ -132,6 +133,7 @@ struct ExpIntPass : PassInfoMixin<ExpIntPass> {
       if (std::isnan(C))
         continue;
       IRBuilder<> B(Cmp);
+      Src = asif::stableInput(B, Src);
       Value *Rep = expint_detail::emitCompare(B, Src, K, P, C);
       Cmp->replaceAllUsesWith(Rep);
       Cmp->eraseFromParent();

@@ -20,6 +20,7 @@
 #ifndef AS_IF_LLVM_SIGMOID_H
 #define AS_IF_LLVM_SIGMOID_H
 
+#include "MathContract.h"
 #include "ExpLog.h"
 #include "TanhErf.h"
 #include "llvm/IR/Constants.h"
@@ -122,7 +123,7 @@ static inline std::optional<Match> matchSigmoid(Value *V) {
     if (!CI->hasOneUse() || CI->getFastMathFlags().any() ||
         !CI->getType()->isFloatTy() || CI->arg_size() != 1)
       return std::nullopt;
-    Function *Callee = CI->getCalledFunction();
+    Function *Callee = asif::mathFunction(CI);
     if (!Callee)
       return std::nullopt;
     if (!(CI->doesNotAccessMemory() || CI->onlyReadsMemory()))
@@ -158,7 +159,7 @@ static inline std::optional<Match> matchSigmoid(Value *V) {
   if (!ExpCall || !ExpCall->hasOneUse() || ExpCall->getFastMathFlags().any() ||
       !ExpCall->getType()->isFloatTy() || ExpCall->arg_size() != 1)
     return std::nullopt;
-  Function *Callee = ExpCall->getCalledFunction();
+  Function *Callee = asif::mathFunction(ExpCall);
   if (!Callee)
     return std::nullopt;
   if (!(ExpCall->doesNotAccessMemory() || ExpCall->onlyReadsMemory()))

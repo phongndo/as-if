@@ -17,6 +17,7 @@
 #ifndef AS_IF_LLVM_LGAMMA_H
 #define AS_IF_LLVM_LGAMMA_H
 
+#include "MathContract.h"
 #include "Rcbrt.h"
 
 namespace asif {
@@ -136,12 +137,17 @@ static inline bool isKnownNonNegOrNaN(Value *V) {
     return AP.isNaN() || !AP.isNegative() || AP.isZero();
   }
   if (auto *BO = dyn_cast<BinaryOperator>(V)) {
-    // x * x is always >= +0.0f (or NaN) in IEEE-754!
-    if (BO->getOpcode() == Instruction::FMul && BO->getOperand(0) == BO->getOperand(1))
+    // Without a defined input, the two uses may have different signs.
+    if (BO->getOpcode() == Instruction::FMul && !BO->getFastMathFlags().any() &&
+        !BO->getMetadata(LLVMContext::MD_fpmath) &&
+        BO->getOperand(0) == BO->getOperand(1) &&
+        isGuaranteedNotToBeUndefOrPoison(BO->getOperand(0)))
       return true;
   }
   if (auto *CI = dyn_cast<CallInst>(V)) {
-    if (Function *F = CI->getCalledFunction()) {
+    if (CI->arg_size() != 1)
+      return false;
+    if (Function *F = asif::mathFunction(CI)) {
       StringRef N = F->getName();
       if (N == "llvm.fabs.f32" || N == "fabsf" || N == "llvm.sqrt.f32" || N == "sqrtf" ||
           N == "expf" || N == "exp2f" || N == "exp10f" || N == "coshf" || N == "erfcf" ||
@@ -161,7 +167,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, CallInst *&FabsCI,
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name != "lgammaf" && Name != "as_if_lgammaf_cr")
@@ -175,7 +181,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, CallInst *&FabsCI,
   if (auto *Inner = dyn_cast<CallInst>(Arg)) {
     if (Inner->arg_size() == 1 && !Inner->getFastMathFlags().any() &&
         Inner->getArgOperand(0)->getType()->isFloatTy()) {
-      if (Function *IF = Inner->getCalledFunction()) {
+      if (Function *IF = asif::mathFunction(Inner)) {
         StringRef IN = IF->getName();
         if (IN == "llvm.fabs.f32" || (IN == "fabsf" && Inner->doesNotAccessMemory())) {
           FabsCI = Inner;
@@ -227,6 +233,7 @@ struct LgammaPass : PassInfoMixin<LgammaPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      Src = asif::stableInput(B, Src);
       Value *Rep = lgamma_detail::emitLgammaCompare(B, Src, StripSign, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

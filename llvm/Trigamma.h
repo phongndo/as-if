@@ -9,6 +9,7 @@
 #ifndef AS_IF_LLVM_TRIGAMMA_H
 #define AS_IF_LLVM_TRIGAMMA_H
 
+#include "MathContract.h"
 #include "Logit.h"
 
 namespace asif {
@@ -102,7 +103,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, Value *&Src, Kind &K) {
     return false;
   if (!CI->doesNotAccessMemory())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "trigammaf" || Name == "as_if_trigammaf_cr") {
@@ -156,6 +157,7 @@ struct TrigammaPass : PassInfoMixin<TrigammaPass> {
       if (K == trigamma_detail::Kind::Trigamma && (std::isnan(C) || C > 8.0f))
         continue;
       IRBuilder<> B(Cmp);
+      Src = asif::stableInput(B, Src);
       Value *Rep = trigamma_detail::emitCompare(B, Src, K, P, C);
       Cmp->replaceAllUsesWith(Rep);
       Cmp->eraseFromParent();

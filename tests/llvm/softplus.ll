@@ -7,7 +7,7 @@ declare float @softplusf_errno(float)
 
 ; CHECK-LABEL: define i1 @softplus_gt_one(
 ; CHECK-NOT:   call float @softplusf
-; CHECK:       fcmp ogt float %x,
+; CHECK:       fcmp ogt float %asif.input,
 define i1 @softplus_gt_one(float %x) {
   %y = call float @softplusf(float %x)
   %r = fcmp ogt float %y, 1.000000e+00
@@ -25,7 +25,7 @@ define i1 @softplus_lt_zero_impossible(float %x) {
 
 ; CHECK-LABEL: define i1 @softplus_eq_zero_plateau(
 ; CHECK-NOT:   call float @as_if_softplusf_cr
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp ole float %asif.input,
 define i1 @softplus_eq_zero_plateau(float %x) {
   %y = call float @as_if_softplusf_cr(float %x)
   %r = fcmp oeq float %y, 0.000000e+00
@@ -34,7 +34,7 @@ define i1 @softplus_eq_zero_plateau(float %x) {
 
 ; CHECK-LABEL: define i1 @logsig_lt_neg1(
 ; CHECK-NOT:   call float @logsigmoidf
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp ole float %asif.input,
 define i1 @logsig_lt_neg1(float %x) {
   %y = call float @logsigmoidf(float %x)
   %r = fcmp olt float %y, -1.000000e+00

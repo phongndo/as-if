@@ -1,13 +1,13 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-dist -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-dist -verify-each -S %s | FileCheck %s
 
-declare float @as_if_norm_pdf_f_cr(float) nounwind readnone
-declare float @as_if_log_norm_pdf_f_cr(float) nounwind readnone
-declare float @as_if_cauchy_cdff_cr(float) nounwind readnone
-declare float @as_if_cauchy_pdff_cr(float) nounwind readnone
+declare float @as_if_norm_pdf_f_cr(float) nounwind willreturn readnone
+declare float @as_if_log_norm_pdf_f_cr(float) nounwind willreturn readnone
+declare float @as_if_cauchy_cdff_cr(float) nounwind willreturn readnone
+declare float @as_if_cauchy_pdff_cr(float) nounwind willreturn readnone
 
 ; CHECK-LABEL: define i1 @npdf_gt_01(
 ; CHECK-NOT: call float @as_if_norm_pdf_f_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @npdf_gt_01(float %x) {
   %y = call float @as_if_norm_pdf_f_cr(float %x)
@@ -26,7 +26,7 @@ define i1 @npdf_gt_half_false(float %x) {
 
 ; CHECK-LABEL: define i1 @lnpdf_gt_neg2(
 ; CHECK-NOT: call float @as_if_log_norm_pdf_f_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @lnpdf_gt_neg2(float %x) {
   %y = call float @as_if_log_norm_pdf_f_cr(float %x)
@@ -36,7 +36,7 @@ define i1 @lnpdf_gt_neg2(float %x) {
 
 ; CHECK-LABEL: define i1 @ccdf_lt_075(
 ; CHECK-NOT: call float @as_if_cauchy_cdff_cr
-; CHECK: fcmp ole float %x,
+; CHECK: fcmp ole float %asif.input,
 define i1 @ccdf_lt_075(float %x) {
   %y = call float @as_if_cauchy_cdff_cr(float %x)
   %c = fcmp olt float %y, 7.500000e-01
@@ -45,7 +45,7 @@ define i1 @ccdf_lt_075(float %x) {
 
 ; CHECK-LABEL: define i1 @cpdf_gt_01(
 ; CHECK-NOT: call float @as_if_cauchy_pdff_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @cpdf_gt_01(float %x) {
   %y = call float @as_if_cauchy_pdff_cr(float %x)

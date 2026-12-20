@@ -11,6 +11,7 @@
 // Grounded in `AsIf/Optimizations/DistCompare.lean`.
 // Strictly refuses fast-math flags and errno-observable calls.
 
+#include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/IRBuilder.h"
@@ -35,7 +36,7 @@ struct DistPass : llvm::PassInfoMixin<DistPass> {
       return Kind::None;
     if (!CI->doesNotAccessMemory())
       return Kind::None;
-    auto *F = CI->getCalledFunction();
+    auto *F = asif::mathFunction(CI);
     if (!F)
       return Kind::None;
     llvm::StringRef N = F->getName();
@@ -167,6 +168,7 @@ struct DistPass : llvm::PassInfoMixin<DistPass> {
       float C = APV.convertToFloat();
       llvm::Value *X = CI->getArgOperand(0);
       llvm::IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
 
       bool isUnord = llvm::FCmpInst::isUnordered(Pred);
       auto OrdPred = isUnord ? llvm::FCmpInst::getInversePredicate(Pred) : Pred;

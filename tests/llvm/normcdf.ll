@@ -7,7 +7,7 @@ declare float @normcdff_errno(float)
 
 ; CHECK-LABEL: define i1 @normcdf_gt_95(
 ; CHECK-NOT:   call float @normcdff
-; CHECK:       fcmp ogt float %x,
+; CHECK:       fcmp ogt float %asif.input,
 define i1 @normcdf_gt_95(float %x) {
   %y = call float @normcdff(float %x)
   %r = fcmp ogt float %y, 0x3FEE666660000000
@@ -25,7 +25,7 @@ define i1 @normcdf_gt_one_impossible(float %x) {
 
 ; CHECK-LABEL: define i1 @erfcx_lt_half(
 ; CHECK-NOT:   call float @erfcxf
-; CHECK:       fcmp oge float %x,
+; CHECK:       fcmp oge float %asif.input,
 define i1 @erfcx_lt_half(float %x) {
   %y = call float @erfcxf(float %x)
   %r = fcmp olt float %y, 5.000000e-01

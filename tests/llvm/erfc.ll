@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-erfc -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-erfc -verify-each -S %s | FileCheck %s
 ; FileCheck & refusal controls for `as-if-erfc` (`llvm/Erfc.h`),
 ; backed by `AsIf/Optimizations/ErfcCompare.lean` (`AntitoneTotal`).
 
@@ -9,7 +9,7 @@ declare float @erfcf_errno(float)
 ; 1. Antitone p-value test: erfcf(x) < 0.05f -> x >= cut (direction FLIPPED!)
 ; CHECK-LABEL: define i1 @erfc_lt_005(float %x)
 ; CHECK-NOT:   call float @erfcf
-; CHECK:       %asif.ge = fcmp oge float %x,
+; CHECK:       %asif.ge = fcmp oge float %asif.input,
 ; CHECK:       ret i1 %asif.ge
 define i1 @erfc_lt_005(float %x) {
   %a = call float @erfcf(float %x)
@@ -20,7 +20,7 @@ define i1 @erfc_lt_005(float %x) {
 ; 2. Finite upper saturation plateau: erfcf(x) == 2.0f -> x <= cut (NOT x == -Inf!)
 ; CHECK-LABEL: define i1 @erfc_eq_2(float %x)
 ; CHECK-NOT:   call float @erfcf
-; CHECK:       %asif.le = fcmp ole float %x,
+; CHECK:       %asif.le = fcmp ole float %asif.input,
 ; CHECK:       ret i1 %asif.le
 define i1 @erfc_eq_2(float %x) {
   %a = call float @erfcf(float %x)
@@ -31,7 +31,7 @@ define i1 @erfc_eq_2(float %x) {
 ; 3. Finite lower underflow plateau: erfcf(x) == 0.0f -> x >= cut (NOT x == +Inf!)
 ; CHECK-LABEL: define i1 @erfc_eq_0(float %x)
 ; CHECK-NOT:   call float @erfcf
-; CHECK:       %asif.ge = fcmp oge float %x,
+; CHECK:       %asif.ge = fcmp oge float %asif.input,
 ; CHECK:       ret i1 %asif.ge
 define i1 @erfc_eq_0(float %x) {
   %a = call float @erfcf(float %x)
@@ -62,7 +62,7 @@ define i1 @erfc_gt_2(float %x) {
 ; 6. Direct `as_if_erfcf_cr(x) >= 1.0f` -> x < cut (includes ±0.0 and tiny positive x!)
 ; CHECK-LABEL: define i1 @erfc_cr_ge_1(float %x)
 ; CHECK-NOT:   call float @as_if_erfcf_cr
-; CHECK:       %asif.lt = fcmp olt float %x,
+; CHECK:       %asif.lt = fcmp olt float %asif.input,
 ; CHECK:       ret i1 %asif.lt
 define i1 @erfc_cr_ge_1(float %x) {
   %a = call float @as_if_erfcf_cr(float %x)

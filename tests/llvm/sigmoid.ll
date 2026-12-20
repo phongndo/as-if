@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-sigmoid -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-sigmoid -verify-each -S %s | FileCheck %s
 
 declare float @expf(float) #0
 declare float @llvm.exp.f32(float) #0

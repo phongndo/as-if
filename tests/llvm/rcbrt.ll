@@ -7,7 +7,7 @@ declare float @rcbrtf_errno(float)
 
 ; CHECK-LABEL: define i1 @rcbrt_lt_one(
 ; CHECK-NOT:   call float @rcbrtf
-; CHECK:       bitcast float %x to i32
+; CHECK:       bitcast float %asif.input to i32
 ; CHECK:       icmp ule i32
 define i1 @rcbrt_lt_one(float %x) {
   %y = call float @rcbrtf(float %x)
@@ -17,7 +17,7 @@ define i1 @rcbrt_lt_one(float %x) {
 
 ; CHECK-LABEL: define i1 @rcbrt_lt_zero(
 ; CHECK-NOT:   call float @rcbrtf
-; CHECK:       bitcast float %x to i32
+; CHECK:       bitcast float %asif.input to i32
 define i1 @rcbrt_lt_zero(float %x) {
   %y = call float @rcbrtf(float %x)
   %r = fcmp olt float %y, 0.000000e+00
@@ -26,8 +26,8 @@ define i1 @rcbrt_lt_zero(float %x) {
 
 ; CHECK-LABEL: define i1 @erfcinv_gt_one(
 ; CHECK-NOT:   call float @erfcinvf
-; CHECK:       fcmp oge float %x, 0.000000e+00
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp oge float %asif.input, 0.000000e+00
+; CHECK:       fcmp ole float %asif.input,
 define i1 @erfcinv_gt_one(float %x) {
   %y = call float @erfcinvf(float %x)
   %r = fcmp ogt float %y, 1.000000e+00
@@ -36,8 +36,8 @@ define i1 @erfcinv_gt_one(float %x) {
 
 ; CHECK-LABEL: define i1 @erfcinv_lt_neg1(
 ; CHECK-NOT:   call float @erfcinvf
-; CHECK:       fcmp oge float %x,
-; CHECK:       fcmp ole float %x, 2.000000e+00
+; CHECK:       fcmp oge float %asif.input,
+; CHECK:       fcmp ole float %asif.input, 2.000000e+00
 define i1 @erfcinv_lt_neg1(float %x) {
   %y = call float @erfcinvf(float %x)
   %r = fcmp olt float %y, -1.000000e+00

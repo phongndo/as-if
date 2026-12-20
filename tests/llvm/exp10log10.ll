@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-exp10-log10 -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-exp10-log10 -verify-each -S %s | FileCheck %s
 
 declare float @exp10f(float) #0
 declare float @log10f(float) #0
@@ -20,7 +20,7 @@ define i1 @exp10_lt_100(float %x) {
 ; 2. exp10f(x) == 0.0 -> finite underflow plateau (fcmp ole x, -45.154499, NOT x == -Inf!)
 ; CHECK-LABEL: define i1 @exp10_eq_zero(float %x)
 ; CHECK-NOT: call float @exp10f
-; CHECK: fcmp ole float %x,
+; CHECK: fcmp ole float %asif.input,
 ; CHECK: ret i1
 define i1 @exp10_eq_zero(float %x) {
   %a = call float @exp10f(float %x)
@@ -41,7 +41,7 @@ define i1 @exp10_lt_zero(float %x) {
 ; 4. SignedZeroPoleMonotone: log10f(x) == -Inf -> single fcmp oeq %x, 0.0 (accepts BOTH -0.0 and +0.0!)
 ; CHECK-LABEL: define i1 @log10_eq_neg_inf(float %x)
 ; CHECK-NOT: call float @log10f
-; CHECK: fcmp oeq float %x, 0.000000e+00
+; CHECK: fcmp oeq float %asif.input, 0.000000e+00
 ; CHECK: ret i1
 define i1 @log10_eq_neg_inf(float %x) {
   %a = call float @log10f(float %x)
@@ -52,7 +52,7 @@ define i1 @log10_eq_neg_inf(float %x) {
 ; 5. SignedZeroPoleMonotone: log10f(x) == +Inf -> single fcmp oeq %x, +inf!
 ; CHECK-LABEL: define i1 @log10_eq_pos_inf(float %x)
 ; CHECK-NOT: call float @log10f
-; CHECK: fcmp oeq float %x, +inf
+; CHECK: fcmp oeq float %asif.input, +inf
 ; CHECK: ret i1
 define i1 @log10_eq_pos_inf(float %x) {
   %a = call float @log10f(float %x)
@@ -63,8 +63,8 @@ define i1 @log10_eq_pos_inf(float %x) {
 ; 6. SignedZeroPoleMonotone: log10f(x) < 2.0 -> domain-guarded closed interval [0.0, k]!
 ; CHECK-LABEL: define i1 @log10_lt_two(float %x)
 ; CHECK-NOT: call float @log10f
-; CHECK: fcmp oge float %x, 0.000000e+00
-; CHECK: fcmp ole float %x,
+; CHECK: fcmp oge float %asif.input, 0.000000e+00
+; CHECK: fcmp ole float %asif.input,
 ; CHECK: and i1
 ; CHECK: ret i1
 define i1 @log10_lt_two(float %x) {
@@ -76,7 +76,7 @@ define i1 @log10_lt_two(float %x) {
 ; 7. Intrinsic @llvm.log10.f32(x) > -Inf -> single fcmp oge %x, min_subnormal (excludes ±0.0!)
 ; CHECK-LABEL: define i1 @log10_gt_neg_inf(float %x)
 ; CHECK-NOT: call float @llvm.log10.f32
-; CHECK: fcmp oge float %x,
+; CHECK: fcmp oge float %asif.input,
 ; CHECK-NOT: and i1
 ; CHECK: ret i1
 define i1 @log10_gt_neg_inf(float %x) {
@@ -89,8 +89,8 @@ define i1 @log10_gt_neg_inf(float %x) {
 ;    (Note: log10f(10.0 + 1 ULP) ALSO rounds to 1.0f, so naive x <= 10.0f is UNSOUND!)
 ; CHECK-LABEL: define i1 @log10_ugt_one(float %x)
 ; CHECK-NOT: call float @log10f
-; CHECK: fcmp oge float %x, 0.000000e+00
-; CHECK: fcmp ole float %x,
+; CHECK: fcmp oge float %asif.input, 0.000000e+00
+; CHECK: fcmp ole float %asif.input,
 ; CHECK: and i1
 ; CHECK: xor i1
 ; CHECK: ret i1

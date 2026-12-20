@@ -7,6 +7,7 @@
 #ifndef AS_IF_LLVM_NORMCDF_H
 #define AS_IF_LLVM_NORMCDF_H
 
+#include "MathContract.h"
 #include "TanhErf.h"
 
 namespace asif {
@@ -153,7 +154,7 @@ static inline bool matchNormCdfCall(Value *V, CallInst *&CI, Value *&X, Kind &K)
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "normcdff" || Name == "as_if_normcdff_cr") {
@@ -200,6 +201,7 @@ struct NormCdfPass : PassInfoMixin<NormCdfPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = normcdf_detail::emitCompare(B, X, K, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

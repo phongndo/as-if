@@ -11,6 +11,7 @@
 // `range_oob_false`).
 // Strictly refuses fast-math flags and errno-observable calls.
 
+#include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/IRBuilder.h"
@@ -36,7 +37,7 @@ struct GaussianPass : llvm::PassInfoMixin<GaussianPass> {
       return Kind::None;
     if (!CI->doesNotAccessMemory())
       return Kind::None;
-    auto *F = CI->getCalledFunction();
+    auto *F = asif::mathFunction(CI);
     if (!F)
       return Kind::None;
     llvm::StringRef N = F->getName();
@@ -164,6 +165,7 @@ struct GaussianPass : llvm::PassInfoMixin<GaussianPass> {
       float C = APV.convertToFloat();
       llvm::Value *X = CI->getArgOperand(0);
       llvm::IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
 
       bool isUnord = llvm::FCmpInst::isUnordered(Pred);
       auto OrdPred = isUnord ? llvm::FCmpInst::getInversePredicate(Pred) : Pred;

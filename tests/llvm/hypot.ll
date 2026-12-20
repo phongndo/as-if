@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-hypot -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-hypot -verify-each -S %s | FileCheck %s
 
 declare float @hypotf(float, float) nounwind willreturn
 declare double @hypot(double, double) nounwind willreturn memory(none)

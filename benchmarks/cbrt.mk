@@ -28,7 +28,7 @@ build/cbrt-llvm-stock.o: build/cbrt-llvm-stock.ll | build
 	$(CBRT_CC) -Wno-unused-command-line-argument -c build/cbrt-llvm-stock.bc -o $@
 
 build/cbrt-llvm-opt.o: build/cbrt-llvm-opt-in.ll $(PLUGIN) | build
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-cbrt),default<O3>" -verify-each $< -o build/cbrt-llvm-opt.bc
+	$(MATH_OPT) -passes="function(as-if-cbrt),default<O3>" -verify-each $< -o build/cbrt-llvm-opt.bc
 	$(CBRT_CC) -Wno-unused-command-line-argument -c build/cbrt-llvm-opt.bc -o $@
 
 build/cbrt-bench.o: benchmarks/cbrt.c kernels/x86_64/cbrt.h benchmarks/clock.h benchmarks/cbrt.mk | build

@@ -1,13 +1,13 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-century -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-century -verify-each -S %s | FileCheck %s
 
-declare float @as_if_log_cauchy_pdff_cr(float) nounwind readnone
-declare float @as_if_laplace_cdff_cr(float) nounwind readnone
-declare float @as_if_gumbel_cdff_cr(float) nounwind readnone
-declare float @as_if_sechf_cr(float) nounwind readnone
+declare float @as_if_log_cauchy_pdff_cr(float) nounwind willreturn readnone
+declare float @as_if_laplace_cdff_cr(float) nounwind willreturn readnone
+declare float @as_if_gumbel_cdff_cr(float) nounwind willreturn readnone
+declare float @as_if_sechf_cr(float) nounwind willreturn readnone
 
 ; CHECK-LABEL: define i1 @lcpdf_gt_neg2(
 ; CHECK-NOT: call float @as_if_log_cauchy_pdff_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @lcpdf_gt_neg2(float %x) {
   %y = call float @as_if_log_cauchy_pdff_cr(float %x)
@@ -26,7 +26,7 @@ define i1 @lcpdf_gt_zero_false(float %x) {
 
 ; CHECK-LABEL: define i1 @lapcdf_lt_075(
 ; CHECK-NOT: call float @as_if_laplace_cdff_cr
-; CHECK: fcmp ole float %x,
+; CHECK: fcmp ole float %asif.input,
 define i1 @lapcdf_lt_075(float %x) {
   %y = call float @as_if_laplace_cdff_cr(float %x)
   %c = fcmp olt float %y, 7.500000e-01
@@ -35,7 +35,7 @@ define i1 @lapcdf_lt_075(float %x) {
 
 ; CHECK-LABEL: define i1 @gumbcdf_gt_05(
 ; CHECK-NOT: call float @as_if_gumbel_cdff_cr
-; CHECK: fcmp oge float %x,
+; CHECK: fcmp oge float %asif.input,
 define i1 @gumbcdf_gt_05(float %x) {
   %y = call float @as_if_gumbel_cdff_cr(float %x)
   %c = fcmp ogt float %y, 5.000000e-01
@@ -44,7 +44,7 @@ define i1 @gumbcdf_gt_05(float %x) {
 
 ; CHECK-LABEL: define i1 @sech_gt_05(
 ; CHECK-NOT: call float @as_if_sechf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @sech_gt_05(float %x) {
   %y = call float @as_if_sechf_cr(float %x)

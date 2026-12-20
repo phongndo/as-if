@@ -1,5 +1,5 @@
 ; FileCheck tests & refusal controls for `as-if-rsqrt` (`1.0 / sqrt(x) <pred> C`).
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-rsqrt -verify-each -S %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-rsqrt -verify-each -S %s
 
 declare float @llvm.sqrt.f32(float)
 declare double @llvm.sqrt.f64(double)

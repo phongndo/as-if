@@ -1,10 +1,10 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-trigamma -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-trigamma -verify-each -S %s | FileCheck %s
 
 declare float @trigammaf(float)
 declare float @logndtrf(float)
 declare float @exprelf(float)
 declare float @logerfcf(float)
-attributes #0 = { memory(none) nounwind }
+attributes #0 = { memory(none) nounwind willreturn }
 
 ; CHECK-LABEL: define i1 @trigamma_lt_one(
 ; CHECK-NOT: call float @trigammaf

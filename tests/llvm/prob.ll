@@ -1,13 +1,13 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-prob -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-prob -verify-each -S %s | FileCheck %s
 
-declare float @as_if_sigmoid_derivf_cr(float) nounwind readnone
-declare float @as_if_tanh_derivf_cr(float) nounwind readnone
-declare float @as_if_coshm1f_cr(float) nounwind readnone
-declare float @as_if_lorentz_gammaf_cr(float) nounwind readnone
+declare float @as_if_sigmoid_derivf_cr(float) nounwind willreturn readnone
+declare float @as_if_tanh_derivf_cr(float) nounwind willreturn readnone
+declare float @as_if_coshm1f_cr(float) nounwind willreturn readnone
+declare float @as_if_lorentz_gammaf_cr(float) nounwind willreturn readnone
 
 ; CHECK-LABEL: define i1 @sigd_gt_01(
 ; CHECK-NOT: call float @as_if_sigmoid_derivf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @sigd_gt_01(float %x) {
   %y = call float @as_if_sigmoid_derivf_cr(float %x)
@@ -26,7 +26,7 @@ define i1 @sigd_gt_quarter_false(float %x) {
 
 ; CHECK-LABEL: define i1 @tanhd_gt_half(
 ; CHECK-NOT: call float @as_if_tanh_derivf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @tanhd_gt_half(float %x) {
   %y = call float @as_if_tanh_derivf_cr(float %x)
@@ -36,7 +36,7 @@ define i1 @tanhd_gt_half(float %x) {
 
 ; CHECK-LABEL: define i1 @coshm1_lt_one(
 ; CHECK-NOT: call float @as_if_coshm1f_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @coshm1_lt_one(float %x) {
   %y = call float @as_if_coshm1f_cr(float %x)
@@ -46,7 +46,7 @@ define i1 @coshm1_lt_one(float %x) {
 
 ; CHECK-LABEL: define i1 @lorentz_gt_two(
 ; CHECK-NOT: call float @as_if_lorentz_gammaf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp oge float
 ; CHECK: fcmp ole float {{.*}}, 1.000000e+00
 define i1 @lorentz_gt_two(float %x) {

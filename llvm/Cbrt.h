@@ -10,6 +10,7 @@
 #ifndef AS_IF_LLVM_CBRT_H
 #define AS_IF_LLVM_CBRT_H
 
+#include "MathContract.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/IR/Constants.h"
@@ -96,7 +97,7 @@ static inline CallInst *matchCbrtCall(Value *V) {
     return nullptr;
   if (CI->arg_size() != 1)
     return nullptr;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return nullptr;
   Type *Ty = CI->getType();

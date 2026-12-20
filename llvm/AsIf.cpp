@@ -391,7 +391,8 @@ static bool foldCbrt(FCmpInst &Cmp) {
 
 static bool fold(FCmpInst &Cmp, Strategy Kind) {
   Type *Shape = Cmp.getOperand(0)->getType();
-  if (isa<ScalableVectorType>(Shape))
+  if (Cmp.getFunction()->hasFnAttribute(Attribute::StrictFP) ||
+      isa<ScalableVectorType>(Shape))
     return false;
   Type *T = Shape->getScalarType();
   if (!(T->isFloatTy() || T->isDoubleTy() || T->isHalfTy() || T->isBFloatTy()) ||

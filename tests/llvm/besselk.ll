@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-bessel-k -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-bessel-k -verify-each -S %s | FileCheck %s
 
 declare float @cyl_bessel_k0f(float)
 declare float @cyl_bessel_k1f(float) #0

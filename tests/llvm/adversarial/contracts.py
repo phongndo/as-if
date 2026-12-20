@@ -6,48 +6,52 @@ import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).parent
-PASSES = dict(
-    line.split()
-    for line in """hypot hypotf
-cbrt cbrtf
-explog expf
-actgate tanhf
-rsqrt sqrtf
-sigmoid as_if_sigmoidf_cr
-atan atanf
-asin-acos asinf
-sinh-cosh sinhf
-asinh-atanh asinhf
-expm1-log1p expm1f
-exp2m1-log2p1 exp2m1f
-exp10m1-log10p1 exp10m1f
-inv-trigpi asinpif
-softplus softplusf
-normcdf normcdff
-erfinv erfinvf
-rcbrt rcbrtf
-lgamma lgammaf
-bessel-i cyl_bessel_i0f
-bessel-k cyl_bessel_k0f
-logit logitf
-trigamma trigammaf
-lambertw lambert_w0f
-expint e1f
-gaussian as_if_exp_neg_sqf_cr
-charbonnier as_if_rsqrt1pf_cr
-cardinal as_if_log1p_div_xf_cr
-prob as_if_sigmoid_derivf_cr
-dist as_if_norm_pdf_f_cr
-century as_if_sechf_cr
-exp10-log10 exp10f
-acosh acoshf
-erfc erfcf
-tanh-erf tanhf""".splitlines()
-)
+PASSES = {
+    "hypot": "hypotf",
+    "cbrt": "cbrtf",
+    "explog": "expf",
+    "actgate": "tanhf",
+    "rsqrt": "sqrtf",
+    "sigmoid": "as_if_sigmoidf_cr",
+    "atan": "atanf",
+    "asin-acos": "asinf",
+    "sinh-cosh": "sinhf",
+    "asinh-atanh": "asinhf",
+    "expm1-log1p": "expm1f",
+    "exp2m1-log2p1": "exp2m1f",
+    "exp10m1-log10p1": "exp10m1f",
+    "inv-trigpi": "asinpif",
+    "softplus": "softplusf",
+    "normcdf": "normcdff",
+    "erfinv": "erfinvf",
+    "rcbrt": "rcbrtf",
+    "lgamma": "lgammaf",
+    "bessel-i": "cyl_bessel_i0f",
+    "bessel-k": "cyl_bessel_k0f",
+    "logit": "logitf",
+    "trigamma": "trigammaf",
+    "lambertw": "lambert_w0f",
+    "expint": "e1f",
+    "gaussian": "as_if_exp_neg_sqf_cr",
+    "charbonnier": "as_if_rsqrt1pf_cr",
+    "cardinal": "as_if_log1p_div_xf_cr",
+    "prob": "as_if_sigmoid_derivf_cr",
+    "dist": "as_if_norm_pdf_f_cr",
+    "century": "as_if_sechf_cr",
+    "exp10-log10": "exp10f",
+    "acosh": "acoshf",
+    "erfc": "erfcf",
+    "tanh-erf": "tanhf",
+}
 TAG = '"as-if-math"="rne-v1"'
 PURE = "memory(none) nounwind willreturn"
 CASES = [
     "positive",
+    "unstable",
+    "dynamic",
+    "poison",
+    "frozen",
+    "diamond",
     "unmarked",
     "readonly",
     "effect",
@@ -110,11 +114,25 @@ def fixture(p, mode):
     lhs = "%q" if p == "rsqrt" else "%y"
     if mode == "shared":
         after += f"\n  store float {lhs}, ptr %out"
-    return f"""define i1 @{mode}(float noundef %x, float noundef %z, ptr %out) {caller} {{
+    if mode in ("poison", "frozen"):
+        subst = "poison" if mode == "poison" else "%input"
+        before = before.replace("%x", subst)
+        args = args.replace("%x", subst)
+        if mode == "frozen":
+            before = "%input = freeze float %x\n  " + before
+    if mode == "diamond":
+        after += """
+  br i1 %b, label %use, label %skip
+skip:
+  ret i1 true
+use:"""
+    threshold = "%z" if mode == "dynamic" else "5.000000e-01"
+    defined = "" if mode in ("unstable", "frozen") else "noundef"
+    return f"""define i1 @{mode}(float {defined} %x, float noundef %z, ptr %out, i1 %b) {caller} {{
   {before}
   %y = call {call_flags} float @{PASSES[p]}({args}) {attr} {tag} {extra}
   {after}
-  %c = fcmp {cmp_flags} olt float {lhs}, 5.000000e-01
+  %c = fcmp {cmp_flags} olt float {lhs}, {threshold}
   ret i1 %c
 }}
 """
@@ -141,11 +159,31 @@ def check(plugin, historical):
         for mode in CASES:
             body = result.split(f"@{mode}(", 1)[1].split("\n}", 1)[0]
             original = re.search(r"%c = fcmp (contract )?olt float %[qy],", body)
-            preserved = original and f"@{name}(" in body
-            if (mode == "positive" and original) or (
-                mode != "positive" and not preserved
+            call = f"@{name}(" in body
+            if mode in ("positive", "unstable", "poison", "frozen", "diamond") or (
+                mode == "dynamic" and p == "hypot"
             ):
+                if (
+                    original
+                    or call
+                    or (
+                        mode in ("unstable", "frozen")
+                        and body.count("freeze float %x") != 1
+                    )
+                ):
+                    failures.append((p, mode))
+            elif not original or not call:
                 failures.append((p, mode))
+        if not historical:
+            # A declaration may carry the binding if all its calls satisfy it.
+            decl = f"declare float @{name}({args})"
+            tagged = src.replace(decl, decl + " " + TAG)
+            for assumed, sample in [(True, src), (False, tagged)]:
+                extra = transform(plugin, "as-if-" + p, sample, assumed)
+                for mode, change in [("unmarked", True), ("unknowncontract", False)]:
+                    body = extra.split(f"@{mode}(", 1)[1].split("\n}", 1)[0]
+                    if (f"@{name}(" in body) == change:
+                        failures.append((p, mode))
     for mode in CASES:
         mismatches = [p for p, m in failures if m == mode]
         if mismatches:
@@ -160,6 +198,9 @@ def check(plugin, historical):
             result = transform(plugin, "as-if-century", src, assume)
             if "%y = call float @sechf" not in result:
                 raise SystemExit(f"lost call in {fixture_name} with {assume=}")
+    src = (HERE / "hypot-noop.ll").read_text()
+    if "freeze" in transform(plugin, "as-if-hypot", src):
+        raise SystemExit("failed hypot match changed IR")
     src = (HERE / "libm.ll").read_text()
     for pipe in ["as-if-explog", "function(as-if-explog),default<O3>"]:
         result = transform(plugin, pipe, src)

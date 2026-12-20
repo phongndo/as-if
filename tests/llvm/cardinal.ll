@@ -1,14 +1,14 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-cardinal -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-cardinal -verify-each -S %s | FileCheck %s
 
-declare float @as_if_log1p_div_xf_cr(float) nounwind readnone
-declare float @as_if_tanh_over_xf_cr(float) nounwind readnone
-declare float @as_if_atan_over_xf_cr(float) nounwind readnone
-declare float @as_if_sinh_over_xf_cr(float) nounwind readnone
+declare float @as_if_log1p_div_xf_cr(float) nounwind willreturn readnone
+declare float @as_if_tanh_over_xf_cr(float) nounwind willreturn readnone
+declare float @as_if_atan_over_xf_cr(float) nounwind willreturn readnone
+declare float @as_if_sinh_over_xf_cr(float) nounwind willreturn readnone
 
 ; CHECK-LABEL: define i1 @l1px_gt_half(
 ; CHECK-NOT: call float @as_if_log1p_div_xf_cr
-; CHECK: fcmp ole float %x,
-; CHECK: fcmp oge float %x, -1.000000e+00
+; CHECK: fcmp ole float %asif.input,
+; CHECK: fcmp oge float %asif.input, -1.000000e+00
 define i1 @l1px_gt_half(float %x) {
   %y = call float @as_if_log1p_div_xf_cr(float %x)
   %c = fcmp ogt float %y, 5.000000e-01
@@ -17,7 +17,7 @@ define i1 @l1px_gt_half(float %x) {
 
 ; CHECK-LABEL: define i1 @tanhx_gt_half(
 ; CHECK-NOT: call float @as_if_tanh_over_xf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @tanhx_gt_half(float %x) {
   %y = call float @as_if_tanh_over_xf_cr(float %x)
@@ -36,7 +36,7 @@ define i1 @tanhx_gt_one_false(float %x) {
 
 ; CHECK-LABEL: define i1 @atanx_gt_half(
 ; CHECK-NOT: call float @as_if_atan_over_xf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @atanx_gt_half(float %x) {
   %y = call float @as_if_atan_over_xf_cr(float %x)
@@ -46,7 +46,7 @@ define i1 @atanx_gt_half(float %x) {
 
 ; CHECK-LABEL: define i1 @sinhx_lt_two(
 ; CHECK-NOT: call float @as_if_sinh_over_xf_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @sinhx_lt_two(float %x) {
   %y = call float @as_if_sinh_over_xf_cr(float %x)

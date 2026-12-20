@@ -7,7 +7,7 @@ declare float @exp10m1f_errno(float)
 
 ; CHECK-LABEL: define i1 @exp10m1_lt_nine(
 ; CHECK-NOT:   call float @exp10m1f
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp ole float %asif.input,
 define i1 @exp10m1_lt_nine(float %x) {
   %y = call float @exp10m1f(float %x)
   %r = fcmp olt float %y, 9.000000e+00
@@ -25,7 +25,7 @@ define i1 @exp10m1_lt_neg1_impossible(float %x) {
 
 ; CHECK-LABEL: define i1 @exp10m1_eq_neg1_plateau(
 ; CHECK-NOT:   call float @exp10m1f
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp ole float %asif.input,
 define i1 @exp10m1_eq_neg1_plateau(float %x) {
   %y = call float @exp10m1f(float %x)
   %r = fcmp oeq float %y, -1.000000e+00
@@ -34,8 +34,8 @@ define i1 @exp10m1_eq_neg1_plateau(float %x) {
 
 ; CHECK-LABEL: define i1 @log10p1_lt_one(
 ; CHECK-NOT:   call float @log10p1f
-; CHECK:       fcmp oge float %x, -1.000000e+00
-; CHECK:       fcmp ole float %x,
+; CHECK:       fcmp oge float %asif.input, -1.000000e+00
+; CHECK:       fcmp ole float %asif.input,
 ; CHECK:       and i1
 define i1 @log10p1_lt_one(float %x) {
   %y = call float @log10p1f(float %x)
@@ -45,7 +45,7 @@ define i1 @log10p1_lt_one(float %x) {
 
 ; CHECK-LABEL: define i1 @log10p1_eq_neginf_pole(
 ; CHECK-NOT:   call float @log10p1f
-; CHECK:       fcmp oeq float %x, -1.000000e+00
+; CHECK:       fcmp oeq float %asif.input, -1.000000e+00
 define i1 @log10p1_eq_neginf_pole(float %x) {
   %y = call float @log10p1f(float %x)
   %r = fcmp oeq float %y, 0xFFF0000000000000
@@ -54,7 +54,7 @@ define i1 @log10p1_eq_neginf_pole(float %x) {
 
 ; CHECK-LABEL: define i1 @log10p1_cr_gt_zero(
 ; CHECK-NOT:   call float @as_if_log10p1f_cr
-; CHECK:       fcmp oge float %x,
+; CHECK:       fcmp oge float %asif.input,
 define i1 @log10p1_cr_gt_zero(float %x) {
   %y = call float @as_if_log10p1f_cr(float %x)
   %r = fcmp ogt float %y, 0.000000e+00

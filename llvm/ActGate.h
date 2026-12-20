@@ -16,6 +16,7 @@
 #ifndef AS_IF_LLVM_ACTGATE_H
 #define AS_IF_LLVM_ACTGATE_H
 
+#include "MathContract.h"
 #include "ExpLog.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
@@ -428,7 +429,7 @@ static inline bool isExactConst(Value *V, double Val, bool CheckNegZero = false)
 }
 
 static inline bool isPureActCall(CallInst *CI) {
-  if (!CI || !CI->hasOneUse() || CI->hasOperandBundles() ||
+  if (!asif::mathFunction(CI) || !CI->hasOneUse() || CI->hasOperandBundles() ||
       CI->isMustTailCall() || CI->isNoBuiltin() ||
       CI->hasFnAttr(Attribute::StrictFP) || CI->getFastMathFlags().any() ||
       CI->getMetadata(LLVMContext::MD_fpmath))
@@ -453,7 +454,7 @@ static inline bool isExpCall(CallInst *CI) {
   Type *Ty = CI->getType();
   if (Ty->isVectorTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return false;
   StringRef Name = Callee->getName();
@@ -486,7 +487,7 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
     Type *Ty = CI->getType();
     if (Ty->isVectorTy())
       return std::nullopt;
-    Function *Callee = CI->getCalledFunction();
+    Function *Callee = asif::mathFunction(CI);
     if (!Callee)
       return std::nullopt;
     StringRef Name = Callee->getName();
@@ -540,11 +541,11 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
   Value *X = nullptr;
   if (auto *UO = dyn_cast<UnaryOperator>(Arg)) {
     if (UO->getOpcode() == Instruction::FNeg && UO->hasOneUse() &&
-        !UO->getFastMathFlags().any())
+        !UO->getFastMathFlags().any() && !UO->getMetadata(LLVMContext::MD_fpmath))
       X = UO->getOperand(0);
   } else if (auto *Sub = dyn_cast<BinaryOperator>(Arg)) {
     if (Sub->getOpcode() == Instruction::FSub && Sub->hasOneUse() &&
-        !Sub->getFastMathFlags().any() &&
+        !Sub->getFastMathFlags().any() && !Sub->getMetadata(LLVMContext::MD_fpmath) &&
         actgate_detail::isExactConst(Sub->getOperand(0), 0.0,
                                      /*CheckNegZero=*/true))
       X = Sub->getOperand(1);

@@ -14,6 +14,7 @@
 #ifndef AS_IF_LLVM_EXPLOG_H
 #define AS_IF_LLVM_EXPLOG_H
 
+#include "MathContract.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/IR/Constants.h"
@@ -532,7 +533,7 @@ searchCut(const fltSemantics &Sem, ExpLogKind Kind, const APFloat &C,
 // expf/exp, exp2f/exp2, logf/log, log2f/log2 (or matching LLVM intrinsic).
 static inline std::pair<CallInst *, ExpLogKind> matchExpLogCall(Value *V) {
   auto *CI = dyn_cast<CallInst>(V);
-  if (!CI || !CI->hasOneUse() || CI->hasOperandBundles() ||
+  if (!asif::mathFunction(CI) || !CI->hasOneUse() || CI->hasOperandBundles() ||
       CI->isMustTailCall() || CI->isNoBuiltin() ||
       CI->hasFnAttr(Attribute::StrictFP) || CI->getFastMathFlags().any() ||
       CI->getMetadata(LLVMContext::MD_fpmath))
@@ -554,7 +555,7 @@ static inline std::pair<CallInst *, ExpLogKind> matchExpLogCall(Value *V) {
     default: return {nullptr, ExpLogKind::Exp};
     }
   }
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return {nullptr, ExpLogKind::Exp};
   StringRef Name = Callee->getName();

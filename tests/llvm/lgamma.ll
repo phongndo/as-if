@@ -9,7 +9,7 @@ declare float @expf(float) #0
 ; CHECK-LABEL: define i1 @lgamma_abs_lt_two(
 ; CHECK-NOT:   call float @lgammaf
 ; CHECK-NOT:   call float @llvm.fabs.f32
-; CHECK:       bitcast float %x to i32
+; CHECK:       bitcast float %asif.input to i32
 ; CHECK:       and i32 %{{.*}}, 2147483647
 ; CHECK:       icmp ule i32
 define i1 @lgamma_abs_lt_two(float %x) {
@@ -35,7 +35,7 @@ define i1 @lgamma_abs_lt_below_min(float %x) {
 ; CHECK-NOT:   call float @lgammaf
 ; CHECK:       fmul float %x, %x
 ; CHECK:       icmp ule i32
-define i1 @lgamma_sq_lt_one(float %x) {
+define i1 @lgamma_sq_lt_one(float noundef %x) {
   %sq = fmul float %x, %x
   %y = call float @lgammaf(float %sq)
   %r = fcmp olt float %y, 1.000000e+00

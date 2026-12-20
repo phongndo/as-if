@@ -14,6 +14,7 @@
 #ifndef AS_IF_LLVM_SINHCOSH_H
 #define AS_IF_LLVM_SINHCOSH_H
 
+#include "MathContract.h"
 #include "TanhErf.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
@@ -170,7 +171,7 @@ static inline std::optional<Match> matchCall(Value *V) {
   if (!CI || !CI->hasOneUse() || CI->getFastMathFlags().any() ||
       !CI->getType()->isFloatTy() || CI->arg_size() != 1)
     return std::nullopt;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return std::nullopt;
   if (!(CI->doesNotAccessMemory() || CI->onlyReadsMemory()))

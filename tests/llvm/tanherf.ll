@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-tanh-erf -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-tanh-erf -verify-each -S %s | FileCheck %s
 
 declare float @tanhf(float) #0
 declare float @llvm.tanh.f32(float) #0

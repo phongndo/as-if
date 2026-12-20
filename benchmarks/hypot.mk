@@ -30,7 +30,7 @@ build/hypot-llvm-stock.o: build/hypot-llvm-stock.ll | build
 	$(HYPOT_CC) -Wno-unused-command-line-argument -c build/hypot-llvm-stock.bc -o $@
 
 build/hypot-llvm-opt.o: build/hypot-llvm-opt-in.ll $(PLUGIN) | build
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot),default<O3>" -verify-each $< -o build/hypot-llvm-opt.bc
+	$(MATH_OPT) -passes="function(as-if-hypot),default<O3>" -verify-each $< -o build/hypot-llvm-opt.bc
 	$(HYPOT_CC) -Wno-unused-command-line-argument -c build/hypot-llvm-opt.bc -o $@
 
 build/hypot-bench.o: benchmarks/hypot.c kernels/x86_64/hypot.h benchmarks/clock.h benchmarks/hypot.mk | build

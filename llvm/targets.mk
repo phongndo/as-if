@@ -1,5 +1,5 @@
 PLUGIN := build/AsIf.so
-PLUGIN_FLAGS := -fPIC -shared -O2 -Wall -Wextra -Wno-unused-parameter -Werror
+PLUGIN_FLAGS := -fno-fast-math -ffp-contract=off -fno-lto -fPIC -shared -O2 -Wall -Wextra -Wno-unused-parameter -Werror
 OPT_AS_IF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if -verify-each
 OPT_FMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-fma -verify-each
 OPT_CUTS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cuts -verify-each
@@ -9,43 +9,45 @@ OPT_BFPACK := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bfpack -verify-each
 OPT_DIVIDE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide -verify-each
 OPT_RESIDUAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-fma -verify-each
 OPT_DIVIDE_BITS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-divide-bits -verify-each
-OPT_HYPOT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-hypot -verify-each
-OPT_CBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cbrt -verify-each
-OPT_EXPLOG := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-explog -verify-each
-OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-each
-OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
-OPT_SIGMOID := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sigmoid -verify-each
-OPT_ATAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-atan -verify-each
-OPT_ASINACOS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asin-acos -verify-each
-OPT_SINHCOSH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sinh-cosh -verify-each
-OPT_ASINHATANH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asinh-atanh -verify-each
-OPT_EXPM1LOG1P := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-expm1-log1p -verify-each
-OPT_EXP10LOG10 := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-exp10-log10 -verify-each
-OPT_ACOSH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-acosh -verify-each
-OPT_ERFC := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-erfc -verify-each
-OPT_EXP2M1LOG2P1 := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-exp2m1-log2p1 -verify-each
-OPT_EXP10M1LOG10P1 := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-exp10m1-log10p1 -verify-each
-OPT_INVTRIGPI := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-inv-trigpi -verify-each
-OPT_SOFTPLUS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-softplus -verify-each
-OPT_NORMCDF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-normcdf -verify-each
-OPT_ERFINV := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-erfinv -verify-each
-OPT_RCBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rcbrt -verify-each
-OPT_LGAMMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-lgamma -verify-each
-OPT_BESSELI := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bessel-i -verify-each
-OPT_BESSELK := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bessel-k -verify-each
-OPT_LOGIT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-logit -verify-each
-OPT_TRIGAMMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-trigamma -verify-each
-OPT_LAMBERTW := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-lambertw -verify-each
-OPT_EXPINT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-expint -verify-each
-OPT_GAUSSIAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-gaussian -verify-each
-OPT_CHARBONNIER := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-charbonnier -verify-each
-OPT_CARDINAL := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cardinal -verify-each
-OPT_PROB := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-prob -verify-each
-OPT_DIST := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-dist -verify-each
-OPT_CENTURY := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-century -verify-each
-OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
+# Controlled numerical experiments only, see docs/compiler-audit.md.
+MATH_OPT := opt -load-pass-plugin=$(PLUGIN) -as-if-assume-math-contract
+OPT_HYPOT := $(MATH_OPT) -passes=as-if-hypot -verify-each
+OPT_CBRT := $(MATH_OPT) -passes=as-if-cbrt -verify-each
+OPT_EXPLOG := $(MATH_OPT) -passes=as-if-explog -verify-each
+OPT_ACTGATE := $(MATH_OPT) -passes=as-if-actgate -verify-each
+OPT_RSQRT := $(MATH_OPT) -passes=as-if-rsqrt -verify-each
+OPT_SIGMOID := $(MATH_OPT) -passes=as-if-sigmoid -verify-each
+OPT_ATAN := $(MATH_OPT) -passes=as-if-atan -verify-each
+OPT_ASINACOS := $(MATH_OPT) -passes=as-if-asin-acos -verify-each
+OPT_SINHCOSH := $(MATH_OPT) -passes=as-if-sinh-cosh -verify-each
+OPT_ASINHATANH := $(MATH_OPT) -passes=as-if-asinh-atanh -verify-each
+OPT_EXPM1LOG1P := $(MATH_OPT) -passes=as-if-expm1-log1p -verify-each
+OPT_EXP10LOG10 := $(MATH_OPT) -passes=as-if-exp10-log10 -verify-each
+OPT_ACOSH := $(MATH_OPT) -passes=as-if-acosh -verify-each
+OPT_ERFC := $(MATH_OPT) -passes=as-if-erfc -verify-each
+OPT_EXP2M1LOG2P1 := $(MATH_OPT) -passes=as-if-exp2m1-log2p1 -verify-each
+OPT_EXP10M1LOG10P1 := $(MATH_OPT) -passes=as-if-exp10m1-log10p1 -verify-each
+OPT_INVTRIGPI := $(MATH_OPT) -passes=as-if-inv-trigpi -verify-each
+OPT_SOFTPLUS := $(MATH_OPT) -passes=as-if-softplus -verify-each
+OPT_NORMCDF := $(MATH_OPT) -passes=as-if-normcdf -verify-each
+OPT_ERFINV := $(MATH_OPT) -passes=as-if-erfinv -verify-each
+OPT_RCBRT := $(MATH_OPT) -passes=as-if-rcbrt -verify-each
+OPT_LGAMMA := $(MATH_OPT) -passes=as-if-lgamma -verify-each
+OPT_BESSELI := $(MATH_OPT) -passes=as-if-bessel-i -verify-each
+OPT_BESSELK := $(MATH_OPT) -passes=as-if-bessel-k -verify-each
+OPT_LOGIT := $(MATH_OPT) -passes=as-if-logit -verify-each
+OPT_TRIGAMMA := $(MATH_OPT) -passes=as-if-trigamma -verify-each
+OPT_LAMBERTW := $(MATH_OPT) -passes=as-if-lambertw -verify-each
+OPT_EXPINT := $(MATH_OPT) -passes=as-if-expint -verify-each
+OPT_GAUSSIAN := $(MATH_OPT) -passes=as-if-gaussian -verify-each
+OPT_CHARBONNIER := $(MATH_OPT) -passes=as-if-charbonnier -verify-each
+OPT_CARDINAL := $(MATH_OPT) -passes=as-if-cardinal -verify-each
+OPT_PROB := $(MATH_OPT) -passes=as-if-prob -verify-each
+OPT_DIST := $(MATH_OPT) -passes=as-if-dist -verify-each
+OPT_CENTURY := $(MATH_OPT) -passes=as-if-century -verify-each
+OPT_TANHERF := $(MATH_OPT) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/BesselI.h llvm/BesselK.h llvm/Logit.h llvm/Trigamma.h llvm/LambertW.h llvm/ExpInt.h llvm/Gaussian.h llvm/Charbonnier.h llvm/Cardinal.h llvm/Prob.h llvm/Dist.h llvm/Century.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/MathContract.h llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/BesselI.h llvm/BesselK.h llvm/Logit.h llvm/Trigamma.h llvm/LambertW.h llvm/ExpInt.h llvm/Gaussian.h llvm/Charbonnier.h llvm/Cardinal.h llvm/Prob.h llvm/Dist.h llvm/Century.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -124,7 +126,7 @@ hypot-ir: $(PLUGIN)
 
 hypot-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/hypot_native.c -o build/hypot_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot),default<O3>" -verify-each build/hypot_native.before.ll -o build/hypot_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-hypot),default<O3>" -verify-each build/hypot_native.before.ll -o build/hypot_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/hypot_native.opt.bc -o build/hypot_native.opt.o
 	$(ROW_CC) -fno-math-errno tests/llvm/hypot_native.c build/hypot_native.opt.o -lm -o build/test-hypot-llvm
 	./build/test-hypot-llvm
@@ -136,14 +138,14 @@ cbrt-ir: $(PLUGIN)
 
 cbrt-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/cbrt_native.c -o build/cbrt_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-cbrt),default<O3>" -verify-each build/cbrt_native.before.ll -o build/cbrt_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-cbrt),default<O3>" -verify-each build/cbrt_native.before.ll -o build/cbrt_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/cbrt_native.opt.bc -o build/cbrt_native.opt.o
 	$(ROW_CC) -fno-math-errno tests/llvm/cbrt_native.c build/cbrt_native.opt.o -lm -o build/test-cbrt-llvm
 	./build/test-cbrt-llvm
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh,as-if-expm1-log1p,as-if-exp10-log10,as-if-acosh,as-if-erfc,as-if-exp2m1-log2p1,as-if-exp10m1-log10p1,as-if-inv-trigpi,as-if-softplus,as-if-normcdf,as-if-erfinv,as-if-rcbrt,as-if-lgamma,as-if-bessel-i,as-if-bessel-k,as-if-logit,as-if-trigamma,as-if-lambertw,as-if-expint,as-if-gaussian,as-if-charbonnier,as-if-cardinal,as-if-prob,as-if-dist,as-if-century)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	$(MATH_OPT) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh,as-if-expm1-log1p,as-if-exp10-log10,as-if-acosh,as-if-erfc,as-if-exp2m1-log2p1,as-if-exp10m1-log10p1,as-if-inv-trigpi,as-if-softplus,as-if-normcdf,as-if-erfinv,as-if-rcbrt,as-if-lgamma,as-if-bessel-i,as-if-bessel-k,as-if-logit,as-if-trigamma,as-if-lambertw,as-if-expint,as-if-gaussian,as-if-charbonnier,as-if-cardinal,as-if-prob,as-if-dist,as-if-century)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
@@ -160,7 +162,7 @@ explog-ir: $(PLUGIN)
 
 explog-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/explog_native.c -o build/explog_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-explog),default<O3>" -verify-each build/explog_native.before.ll -o build/explog_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-explog),default<O3>" -verify-each build/explog_native.before.ll -o build/explog_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/explog_native.opt.bc -o build/explog_native.opt.o
 	$(ROW_CC) -fno-math-errno tests/llvm/explog_native.c build/explog_native.opt.o -lm -o build/test-explog-llvm
 	./build/test-explog-llvm
@@ -172,7 +174,7 @@ actgate-ir: $(PLUGIN)
 
 actgate-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/actgate_native.c -o build/actgate_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-actgate),default<O3>" -verify-each build/actgate_native.before.ll -o build/actgate_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-actgate),default<O3>" -verify-each build/actgate_native.before.ll -o build/actgate_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/actgate_native.opt.bc -o build/actgate_native.opt.o
 	$(ROW_CC) -fno-math-errno tests/llvm/actgate_native.c build/actgate_native.opt.o -lm -o build/test-actgate-llvm
 	./build/test-actgate-llvm
@@ -184,7 +186,7 @@ rsqrt-ir: $(PLUGIN)
 
 rsqrt-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/rsqrt_native.c -o build/rsqrt_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-rsqrt),default<O3>" -verify-each build/rsqrt_native.before.ll -o build/rsqrt_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-rsqrt),default<O3>" -verify-each build/rsqrt_native.before.ll -o build/rsqrt_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/rsqrt_native.opt.bc -o build/rsqrt_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/rsqrt_native.c build/rsqrt_native.opt.o -lm -o build/test-rsqrt-llvm
 	./build/test-rsqrt-llvm
@@ -196,7 +198,7 @@ tanherf-ir: $(PLUGIN)
 
 tanherf-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/tanherf_native.c -o build/tanherf_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-tanh-erf),default<O3>" -verify-each build/tanherf_native.before.ll -o build/tanherf_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-tanh-erf),default<O3>" -verify-each build/tanherf_native.before.ll -o build/tanherf_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/tanherf_native.opt.bc -o build/tanherf_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/tanherf_native.c build/tanherf_native.opt.o -lm -o build/test-tanherf-llvm
 	./build/test-tanherf-llvm
@@ -208,7 +210,7 @@ sigmoid-ir: $(PLUGIN)
 
 sigmoid-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/sigmoid_native.c -o build/sigmoid_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-sigmoid),default<O3>" -verify-each build/sigmoid_native.before.ll -o build/sigmoid_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-sigmoid),default<O3>" -verify-each build/sigmoid_native.before.ll -o build/sigmoid_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/sigmoid_native.opt.bc -o build/sigmoid_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/sigmoid_native.c build/sigmoid_native.opt.o -lm -o build/test-sigmoid-llvm
 	./build/test-sigmoid-llvm
@@ -220,7 +222,7 @@ atan-ir: $(PLUGIN)
 
 atan-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/atan_native.c -o build/atan_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-atan),default<O3>" -verify-each build/atan_native.before.ll -o build/atan_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-atan),default<O3>" -verify-each build/atan_native.before.ll -o build/atan_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/atan_native.opt.bc -o build/atan_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/atan_native.c build/atan_native.opt.o -lm -o build/test-atan-llvm
 	./build/test-atan-llvm
@@ -232,7 +234,7 @@ asinacos-ir: $(PLUGIN)
 
 asinacos-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/asinacos_native.c -o build/asinacos_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-asin-acos),default<O3>" -verify-each build/asinacos_native.before.ll -o build/asinacos_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-asin-acos),default<O3>" -verify-each build/asinacos_native.before.ll -o build/asinacos_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/asinacos_native.opt.bc -o build/asinacos_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/asinacos_native.c build/asinacos_native.opt.o -lm -o build/test-asinacos-llvm
 	./build/test-asinacos-llvm
@@ -244,7 +246,7 @@ sinhcosh-ir: $(PLUGIN)
 
 sinhcosh-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/sinhcosh_native.c -o build/sinhcosh_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-sinh-cosh),default<O3>" -verify-each build/sinhcosh_native.before.ll -o build/sinhcosh_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-sinh-cosh),default<O3>" -verify-each build/sinhcosh_native.before.ll -o build/sinhcosh_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/sinhcosh_native.opt.bc -o build/sinhcosh_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/sinhcosh_native.c build/sinhcosh_native.opt.o -lm -o build/test-sinhcosh-llvm
 	./build/test-sinhcosh-llvm
@@ -256,7 +258,7 @@ asinhatanh-ir: $(PLUGIN)
 
 asinhatanh-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/asinhatanh_native.c -o build/asinhatanh_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-asinh-atanh),default<O3>" -verify-each build/asinhatanh_native.before.ll -o build/asinhatanh_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-asinh-atanh),default<O3>" -verify-each build/asinhatanh_native.before.ll -o build/asinhatanh_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/asinhatanh_native.opt.bc -o build/asinhatanh_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/asinhatanh_native.c build/asinhatanh_native.opt.o -lm -o build/test-asinhatanh-llvm
 	./build/test-asinhatanh-llvm
@@ -268,7 +270,7 @@ expm1log1p-ir: $(PLUGIN)
 
 expm1log1p-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/expm1log1p_native.c -o build/expm1log1p_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-expm1-log1p),default<O3>" -verify-each build/expm1log1p_native.before.ll -o build/expm1log1p_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-expm1-log1p),default<O3>" -verify-each build/expm1log1p_native.before.ll -o build/expm1log1p_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/expm1log1p_native.opt.bc -o build/expm1log1p_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/expm1log1p_native.c build/expm1log1p_native.opt.o -lm -o build/test-expm1log1p-llvm
 	./build/test-expm1log1p-llvm
@@ -280,7 +282,7 @@ exp10log10-ir: $(PLUGIN)
 
 exp10log10-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/exp10log10_native.c -o build/exp10log10_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-exp10-log10),default<O3>" -verify-each build/exp10log10_native.before.ll -o build/exp10log10_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-exp10-log10),default<O3>" -verify-each build/exp10log10_native.before.ll -o build/exp10log10_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/exp10log10_native.opt.bc -o build/exp10log10_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/exp10log10_native.c build/exp10log10_native.opt.o -lm -o build/test-exp10log10-llvm
 	./build/test-exp10log10-llvm
@@ -292,7 +294,7 @@ acosh-ir: $(PLUGIN)
 
 acosh-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/acosh_native.c -o build/acosh_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-acosh),default<O3>" -verify-each build/acosh_native.before.ll -o build/acosh_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-acosh),default<O3>" -verify-each build/acosh_native.before.ll -o build/acosh_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/acosh_native.opt.bc -o build/acosh_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/acosh_native.c build/acosh_native.opt.o -lm -o build/test-acosh-llvm
 	./build/test-acosh-llvm
@@ -304,7 +306,7 @@ erfc-ir: $(PLUGIN)
 
 erfc-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/erfc_native.c -o build/erfc_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-erfc),default<O3>" -verify-each build/erfc_native.before.ll -o build/erfc_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-erfc),default<O3>" -verify-each build/erfc_native.before.ll -o build/erfc_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/erfc_native.opt.bc -o build/erfc_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/erfc_native.c build/erfc_native.opt.o -lm -o build/test-erfc-llvm
 	./build/test-erfc-llvm
@@ -316,7 +318,7 @@ exp2m1log2p1-ir: $(PLUGIN)
 
 exp2m1log2p1-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/exp2m1log2p1_native.c -o build/exp2m1log2p1_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-exp2m1-log2p1),default<O3>" -verify-each build/exp2m1log2p1_native.before.ll -o build/exp2m1log2p1_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-exp2m1-log2p1),default<O3>" -verify-each build/exp2m1log2p1_native.before.ll -o build/exp2m1log2p1_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/exp2m1log2p1_native.opt.bc -o build/exp2m1log2p1_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/exp2m1log2p1_native.c build/exp2m1log2p1_native.opt.o -lm -o build/test-exp2m1log2p1-llvm
 	./build/test-exp2m1log2p1-llvm
@@ -328,7 +330,7 @@ exp10m1log10p1-ir: $(PLUGIN)
 
 exp10m1log10p1-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/exp10m1log10p1_native.c -o build/exp10m1log10p1_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-exp10m1-log10p1),default<O3>" -verify-each build/exp10m1log10p1_native.before.ll -o build/exp10m1log10p1_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-exp10m1-log10p1),default<O3>" -verify-each build/exp10m1log10p1_native.before.ll -o build/exp10m1log10p1_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/exp10m1log10p1_native.opt.bc -o build/exp10m1log10p1_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/exp10m1log10p1_native.c build/exp10m1log10p1_native.opt.o -lm -o build/test-exp10m1log10p1-llvm
 	./build/test-exp10m1log10p1-llvm
@@ -340,7 +342,7 @@ invtrigpi-ir: $(PLUGIN)
 
 invtrigpi-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/invtrigpi_native.c -o build/invtrigpi_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-inv-trigpi),default<O3>" -verify-each build/invtrigpi_native.before.ll -o build/invtrigpi_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-inv-trigpi),default<O3>" -verify-each build/invtrigpi_native.before.ll -o build/invtrigpi_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/invtrigpi_native.opt.bc -o build/invtrigpi_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/invtrigpi_native.c build/invtrigpi_native.opt.o -lm -o build/test-invtrigpi-llvm
 	./build/test-invtrigpi-llvm
@@ -352,7 +354,7 @@ softplus-ir: $(PLUGIN)
 
 softplus-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/softplus_native.c -o build/softplus_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-softplus),default<O3>" -verify-each build/softplus_native.before.ll -o build/softplus_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-softplus),default<O3>" -verify-each build/softplus_native.before.ll -o build/softplus_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/softplus_native.opt.bc -o build/softplus_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/softplus_native.c build/softplus_native.opt.o -lm -o build/test-softplus-llvm
 	./build/test-softplus-llvm
@@ -364,7 +366,7 @@ normcdf-ir: $(PLUGIN)
 
 normcdf-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/normcdf_native.c -o build/normcdf_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-normcdf),default<O3>" -verify-each build/normcdf_native.before.ll -o build/normcdf_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-normcdf),default<O3>" -verify-each build/normcdf_native.before.ll -o build/normcdf_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/normcdf_native.opt.bc -o build/normcdf_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/normcdf_native.c build/normcdf_native.opt.o -lm -o build/test-normcdf-llvm
 	./build/test-normcdf-llvm
@@ -376,7 +378,7 @@ erfinv-ir: $(PLUGIN)
 
 erfinv-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/erfinv_native.c -o build/erfinv_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-erfinv),default<O3>" -verify-each build/erfinv_native.before.ll -o build/erfinv_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-erfinv),default<O3>" -verify-each build/erfinv_native.before.ll -o build/erfinv_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/erfinv_native.opt.bc -o build/erfinv_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/erfinv_native.c build/erfinv_native.opt.o -lm -o build/test-erfinv-llvm
 	./build/test-erfinv-llvm
@@ -388,7 +390,7 @@ rcbrt-ir: $(PLUGIN)
 
 rcbrt-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/rcbrt_native.c -o build/rcbrt_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-rcbrt),default<O3>" -verify-each build/rcbrt_native.before.ll -o build/rcbrt_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-rcbrt),default<O3>" -verify-each build/rcbrt_native.before.ll -o build/rcbrt_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/rcbrt_native.opt.bc -o build/rcbrt_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/rcbrt_native.c build/rcbrt_native.opt.o -lm -o build/test-rcbrt-llvm
 	./build/test-rcbrt-llvm
@@ -400,7 +402,7 @@ lgamma-ir: $(PLUGIN)
 
 lgamma-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/lgamma_native.c -o build/lgamma_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-lgamma),default<O3>" -verify-each build/lgamma_native.before.ll -o build/lgamma_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-lgamma),default<O3>" -verify-each build/lgamma_native.before.ll -o build/lgamma_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/lgamma_native.opt.bc -o build/lgamma_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/lgamma_native.c build/lgamma_native.opt.o -lm -o build/test-lgamma-llvm
 	./build/test-lgamma-llvm
@@ -412,7 +414,7 @@ besseli-ir: $(PLUGIN)
 
 besseli-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/besseli_native.c -o build/besseli_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-bessel-i),default<O3>" -verify-each build/besseli_native.before.ll -o build/besseli_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-bessel-i),default<O3>" -verify-each build/besseli_native.before.ll -o build/besseli_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/besseli_native.opt.bc -o build/besseli_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/besseli_native.c build/besseli_native.opt.o -lm -o build/test-besseli-llvm
 	./build/test-besseli-llvm
@@ -424,7 +426,7 @@ besselk-ir: $(PLUGIN)
 
 besselk-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/besselk_native.c -o build/besselk_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-bessel-k),default<O3>" -verify-each build/besselk_native.before.ll -o build/besselk_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-bessel-k),default<O3>" -verify-each build/besselk_native.before.ll -o build/besselk_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/besselk_native.opt.bc -o build/besselk_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/besselk_native.c build/besselk_native.opt.o -lm -o build/test-besselk-llvm
 	./build/test-besselk-llvm
@@ -436,7 +438,7 @@ logit-ir: $(PLUGIN)
 
 logit-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/logit_native.c -o build/logit_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-logit),default<O3>" -verify-each build/logit_native.before.ll -o build/logit_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-logit),default<O3>" -verify-each build/logit_native.before.ll -o build/logit_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/logit_native.opt.bc -o build/logit_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/logit_native.c build/logit_native.opt.o -lm -o build/test-logit-llvm
 	./build/test-logit-llvm
@@ -448,7 +450,7 @@ trigamma-ir: $(PLUGIN)
 
 trigamma-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/trigamma_native.c -o build/trigamma_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-trigamma),default<O3>" -verify-each build/trigamma_native.before.ll -o build/trigamma_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-trigamma),default<O3>" -verify-each build/trigamma_native.before.ll -o build/trigamma_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/trigamma_native.opt.bc -o build/trigamma_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/trigamma_native.c build/trigamma_native.opt.o -lm -o build/test-trigamma-llvm
 	./build/test-trigamma-llvm
@@ -460,7 +462,7 @@ lambertw-ir: $(PLUGIN)
 
 lambertw-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/lambertw_native.c -o build/lambertw_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-lambertw),default<O3>" -verify-each build/lambertw_native.before.ll -o build/lambertw_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-lambertw),default<O3>" -verify-each build/lambertw_native.before.ll -o build/lambertw_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/lambertw_native.opt.bc -o build/lambertw_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/lambertw_native.c build/lambertw_native.opt.o -lm -o build/test-lambertw-llvm
 	./build/test-lambertw-llvm
@@ -472,7 +474,7 @@ expint-ir: $(PLUGIN)
 
 expint-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/expint_native.c -o build/expint_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-expint),default<O3>" -verify-each build/expint_native.before.ll -o build/expint_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-expint),default<O3>" -verify-each build/expint_native.before.ll -o build/expint_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/expint_native.opt.bc -o build/expint_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/expint_native.c build/expint_native.opt.o -lm -o build/test-expint-llvm
 	./build/test-expint-llvm
@@ -484,7 +486,7 @@ gaussian-ir: $(PLUGIN)
 
 gaussian-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/gaussian_native.c -o build/gaussian_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-gaussian),default<O3>" -verify-each build/gaussian_native.before.ll -o build/gaussian_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-gaussian),default<O3>" -verify-each build/gaussian_native.before.ll -o build/gaussian_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/gaussian_native.opt.bc -o build/gaussian_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/gaussian_native.c build/gaussian_native.opt.o -lm -o build/test-gaussian-llvm
 	./build/test-gaussian-llvm
@@ -496,7 +498,7 @@ charbonnier-ir: $(PLUGIN)
 
 charbonnier-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/charbonnier_native.c -o build/charbonnier_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-charbonnier),default<O3>" -verify-each build/charbonnier_native.before.ll -o build/charbonnier_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-charbonnier),default<O3>" -verify-each build/charbonnier_native.before.ll -o build/charbonnier_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/charbonnier_native.opt.bc -o build/charbonnier_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/charbonnier_native.c build/charbonnier_native.opt.o -lm -o build/test-charbonnier-llvm
 	./build/test-charbonnier-llvm
@@ -508,7 +510,7 @@ cardinal-ir: $(PLUGIN)
 
 cardinal-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/cardinal_native.c -o build/cardinal_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-cardinal),default<O3>" -verify-each build/cardinal_native.before.ll -o build/cardinal_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-cardinal),default<O3>" -verify-each build/cardinal_native.before.ll -o build/cardinal_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/cardinal_native.opt.bc -o build/cardinal_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/cardinal_native.c build/cardinal_native.opt.o -lm -o build/test-cardinal-llvm
 	./build/test-cardinal-llvm
@@ -520,7 +522,7 @@ prob-ir: $(PLUGIN)
 
 prob-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/prob_native.c -o build/prob_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-prob),default<O3>" -verify-each build/prob_native.before.ll -o build/prob_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-prob),default<O3>" -verify-each build/prob_native.before.ll -o build/prob_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/prob_native.opt.bc -o build/prob_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/prob_native.c build/prob_native.opt.o -lm -o build/test-prob-llvm
 	./build/test-prob-llvm
@@ -532,7 +534,7 @@ dist-ir: $(PLUGIN)
 
 dist-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/dist_native.c -o build/dist_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-dist),default<O3>" -verify-each build/dist_native.before.ll -o build/dist_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-dist),default<O3>" -verify-each build/dist_native.before.ll -o build/dist_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/dist_native.opt.bc -o build/dist_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/dist_native.c build/dist_native.opt.o -lm -o build/test-dist-llvm
 	./build/test-dist-llvm
@@ -544,9 +546,16 @@ century-ir: $(PLUGIN)
 
 century-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/century_native.c -o build/century_native.before.ll
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-century),default<O3>" -verify-each build/century_native.before.ll -o build/century_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-century),default<O3>" -verify-each build/century_native.before.ll -o build/century_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/century_native.opt.bc -o build/century_native.opt.o
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/century_native.c build/century_native.opt.o -lm -o build/test-century-llvm
 	./build/test-century-llvm
 
 check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native cardinal-ir cardinal-native prob-ir prob-native dist-ir dist-native century-ir century-native multiarch-codegen
+
+
+.PHONY: math-contracts
+check: math-contracts
+math-contracts: $(PLUGIN)
+	python3 -B tests/llvm/adversarial/contracts.py
+	sh tests/llvm/adversarial/libm.sh

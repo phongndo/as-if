@@ -7,6 +7,7 @@
 #ifndef AS_IF_LLVM_INVTRIGPI_H
 #define AS_IF_LLVM_INVTRIGPI_H
 
+#include "MathContract.h"
 #include "AsinAcos.h"
 
 namespace asif {
@@ -197,7 +198,7 @@ static inline bool matchInvTrigPiCall(Value *V, CallInst *&CI, Value *&X, Kind &
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "asinpif" || Name == "as_if_asinpif_cr") {
@@ -248,6 +249,7 @@ struct InvTrigPiPass : PassInfoMixin<InvTrigPiPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = invtrigpi_detail::emitCompare(B, X, K, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

@@ -9,6 +9,7 @@
 #ifndef AS_IF_LLVM_ERFINV_H
 #define AS_IF_LLVM_ERFINV_H
 
+#include "MathContract.h"
 #include "AsinAcos.h"
 
 namespace asif {
@@ -107,7 +108,7 @@ static inline bool matchErfInvCall(Value *V, CallInst *&CI, Value *&X, Kind &K) 
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee) return false;
   StringRef Name = Callee->getName();
   if (Name == "erfinvf" || Name == "as_if_erfinvf_cr") {
@@ -154,6 +155,7 @@ struct ErfInvPass : PassInfoMixin<ErfInvPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = erfinv_detail::emitCompare(B, X, K, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

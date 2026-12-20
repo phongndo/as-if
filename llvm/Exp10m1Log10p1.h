@@ -9,6 +9,7 @@
 #ifndef AS_IF_LLVM_EXP10M1LOG10P1_H
 #define AS_IF_LLVM_EXP10M1LOG10P1_H
 
+#include "MathContract.h"
 #include "Expm1Log1p.h"
 
 namespace asif {
@@ -175,7 +176,7 @@ static inline bool matchExp10m1Log10p1Call(Value *V, CallInst *&CI, Value *&X, K
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return false;
   StringRef Name = Callee->getName();
@@ -233,6 +234,7 @@ struct Exp10m1Log10p1Pass : PassInfoMixin<Exp10m1Log10p1Pass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = exp10m1log10p1_detail::emitCompare(B, X, K, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

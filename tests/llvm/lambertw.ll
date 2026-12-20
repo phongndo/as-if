@@ -1,10 +1,10 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-lambertw -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-lambertw -verify-each -S %s | FileCheck %s
 
 declare float @lambert_w0f(float)
 declare float @cloglogf(float)
 declare float @invcloglogf(float)
 declare float @softsignf(float)
-attributes #0 = { memory(none) nounwind }
+attributes #0 = { memory(none) nounwind willreturn }
 
 ; CHECK-LABEL: define i1 @lambertw_lt_one(
 ; CHECK-NOT: call float @lambert_w0f

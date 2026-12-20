@@ -85,3 +85,65 @@ opt -load-pass-plugin=build/AsIf.so -passes=as-if-hypot -verify-each \
 The pass reports no change and preserves all analyses. This is a pass
 bookkeeping defect. The two dead instructions leave the returned value
 unchanged.
+
+## Opt-in boundary for numerical calls
+
+[The shared check](../llvm/MathContract.h) now rejects unmarked
+libm declarations, library-like LLVM intrinsics and arbitrary user
+symbols. It treats the ordinary `llvm.sqrt` and `llvm.fabs` operations
+separately. A producer can make the following assertion on a call or
+its declaration.
+
+```llvm
+declare float @as_if_softplusf_cr(float) nounwind willreturn memory(none) "as-if-math"="rne-v1"
+```
+
+This string has meaning **only to this plugin**. It is a trusted
+assertion that all of the following hold on the executions of interest.
+
+* All possible bindings, including interposition and lowering after
+  optimization, compute the stated operation at that precision. The
+  comparison sees the correctly rounded result in round-to-nearest,
+  ties-to-even, with gradual underflow. Compositions such as reciprocal
+  of sqrt round at each specified operation. The as-if extensions use
+  the domains, infinities and zero signs of the [math contracts](math-audit.md).
+  For hypot any infinite operand dominates a NaN, including a signaling
+  NaN. Otherwise a NaN argument gives an unordered result. A platform
+  with different special-value behavior needs input restrictions.
+* No observation depends on evaluating the call, its position, traps,
+  FP status flags, errno, signgam, synchronization, or a NaN payload.
+  There is no change in the floating-point environment. The only
+  observation of the result here is the comparison bit.
+* The host evaluating cuts has the required IEEE behavior. The build
+  disables contraction and fast math. The check inspects the host
+  rounding mode and, on SSE hosts, the MXCSR rounding and flush bits.
+  These checks alone cannot certify a host math implementation.
+
+The implementation also requires a single-use direct call to a
+non-variadic declaration with the ordinary calling convention, matching
+operand and result types, `memory(none)`, `willreturn` and `nounwind`.
+It rejects bundles, convergence, strict FP, fast-math flags,
+`!fpmath` on the call, `nobuiltin`, non-IEEE denormal modes and
+interposable linkage as classified by LLVM. Those filters cannot check
+the numerical assertion, including dynamic symbol binding. New
+comparisons share a frozen input when a single source use would
+otherwise be duplicated. An unconstrained `x*x` no longer suffices
+to establish nonnegativity for lgamma. The double hypot path waits
+until a constant threshold is accepted before inserting freezes.
+
+For controlled fixtures and historical experiments the explicit flag
+`-as-if-assume-math-contract` supplies the same assertion module-wide
+for unmarked calls. An explicit unknown version still fails closed.
+The make variable `MATH_OPT` selects this mode. This is an experimental
+assumption, **unjustified for general system libm**. The speed of an
+opted-in transformation alone cannot establish a speedup at equal
+semantics. Avoid this flag for ordinary code.
+
+On z, `make math-contracts` preserves all three original counterexamples.
+With and without the default O3 pipeline the unmarked expf comparisons
+remain. The linked program reports 1 for both versions. The negative
+hypot threshold leaves no freeze. The generated tests also check
+declaration tags, explicit overrides, runtime thresholds, undefined
+inputs, poison, an existing freeze and cross-block uses. Each pipeline
+must still remove its positive call. These checks cover admission and
+IR structure. Numerical cut correctness is a separate question.

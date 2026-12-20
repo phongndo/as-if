@@ -1,13 +1,13 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-charbonnier -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-charbonnier -verify-each -S %s | FileCheck %s
 
-declare float @as_if_rsqrt1pf_cr(float) nounwind readnone
-declare float @as_if_sqrt1pm1f_cr(float) nounwind readnone
-declare float @as_if_hypot1f_cr(float) nounwind readnone
+declare float @as_if_rsqrt1pf_cr(float) nounwind willreturn readnone
+declare float @as_if_sqrt1pm1f_cr(float) nounwind willreturn readnone
+declare float @as_if_hypot1f_cr(float) nounwind willreturn readnone
 
 ; CHECK-LABEL: define i1 @rsqrt1p_gt_half(
 ; CHECK-NOT: call float @as_if_rsqrt1pf_cr
-; CHECK: fcmp ole float %x,
-; CHECK: fcmp oge float %x, -1.000000e+00
+; CHECK: fcmp ole float %asif.input,
+; CHECK: fcmp oge float %asif.input, -1.000000e+00
 define i1 @rsqrt1p_gt_half(float %x) {
   %y = call float @as_if_rsqrt1pf_cr(float %x)
   %c = fcmp ogt float %y, 5.000000e-01
@@ -25,8 +25,8 @@ define i1 @rsqrt1p_lt_zero_false(float %x) {
 
 ; CHECK-LABEL: define i1 @sqrt1pm1_lt_one(
 ; CHECK-NOT: call float @as_if_sqrt1pm1f_cr
-; CHECK: fcmp ole float %x,
-; CHECK: fcmp oge float %x, -1.000000e+00
+; CHECK: fcmp ole float %asif.input,
+; CHECK: fcmp oge float %asif.input, -1.000000e+00
 define i1 @sqrt1pm1_lt_one(float %x) {
   %y = call float @as_if_sqrt1pm1f_cr(float %x)
   %c = fcmp olt float %y, 1.000000e+00
@@ -35,7 +35,7 @@ define i1 @sqrt1pm1_lt_one(float %x) {
 
 ; CHECK-LABEL: define i1 @hypot1_lt_two(
 ; CHECK-NOT: call float @as_if_hypot1f_cr
-; CHECK: call float @llvm.fabs.f32(float %x)
+; CHECK: call float @llvm.fabs.f32(float %asif.input)
 ; CHECK: fcmp ole float
 define i1 @hypot1_lt_two(float %x) {
   %y = call float @as_if_hypot1f_cr(float %x)

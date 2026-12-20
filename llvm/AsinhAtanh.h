@@ -9,6 +9,7 @@
 #ifndef AS_IF_LLVM_ASINHATANH_H
 #define AS_IF_LLVM_ASINHATANH_H
 
+#include "MathContract.h"
 #include "AsinAcos.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Constants.h"
@@ -182,7 +183,7 @@ static inline bool matchAsinhAtanhCall(Value *V, CallInst *&CI, Value *&X, Kind 
     return false;
   if (!CI->getType()->isFloatTy() || !CI->getArgOperand(0)->getType()->isFloatTy())
     return false;
-  Function *Callee = CI->getCalledFunction();
+  Function *Callee = asif::mathFunction(CI);
   if (!Callee)
     return false;
   StringRef Name = Callee->getName();
@@ -240,6 +241,7 @@ struct AsinhAtanhPass : PassInfoMixin<AsinhAtanhPass> {
 
       float C = AP.convertToFloat();
       IRBuilder<> B(FC);
+      X = asif::stableInput(B, X);
       Value *Rep = asinhatanh_detail::emitCompare(B, X, K, P, C);
       FC->replaceAllUsesWith(Rep);
       FC->eraseFromParent();

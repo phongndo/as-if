@@ -234,3 +234,12 @@ build. It reconstructs all ranges and validates the binary identity
 Existing ledger files are never overwritten. An archive can establish
 internal completeness, not the truth of an oracle or the provenance
 of an execution. `make oracle-coverage` checks damaged-record handling.
+
+### LLVM numerical contracts
+
+Run `make math-contracts` for the call eligibility tests and a linked
+libm comparison. The controlled math fixtures and benchmark builds
+use an [explicit numerical assumption](compiler-audit.md#opt-in-boundary-for-numerical-calls).
+Ordinary unmarked libm calls are ineligible by default. The global
+flag on these experiments has no independent evidence for an arbitrary
+libm or dynamically bound function.

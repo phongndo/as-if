@@ -1,4 +1,4 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-sinh-cosh -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-sinh-cosh -verify-each -S %s | FileCheck %s
 
 declare float @sinhf(float) #0
 declare float @coshf(float) #0

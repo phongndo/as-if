@@ -1,10 +1,10 @@
-; RUN: opt -load-pass-plugin=build/AsIf.so -passes=as-if-expint -verify-each -S %s | FileCheck %s
+; RUN: opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract -passes=as-if-expint -verify-each -S %s | FileCheck %s
 
 declare float @e1f(float)
 declare float @e1ef(float)
 declare float @eluf(float)
 declare float @seluf(float)
-attributes #0 = { memory(none) nounwind }
+attributes #0 = { memory(none) nounwind willreturn }
 
 ; CHECK-LABEL: define i1 @e1_lt_one(
 ; CHECK-NOT: call float @e1f
