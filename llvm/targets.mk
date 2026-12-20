@@ -117,7 +117,7 @@ cbrt-native: $(PLUGIN)
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s

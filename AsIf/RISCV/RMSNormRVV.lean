@@ -105,4 +105,70 @@ theorem three_isa_rmsnorm_equiv (invRms x w : DWord)
       AsIf.X86.ISA.FloatOps.mul32 (AsIf.X86.ISA.FloatOps.mul32 x invRms) w :=
   ⟨rfl, AsIf.AArch64.RMSNormNEON.neon_rmsnorm_scale_eq_avx512 invRms x w hinv hx hw hxi⟩
 
+/-! ### Pass-1 Sum-of-Squares Raw-ELF Verification (`as_if_rmsnorm_sq_rvv_step`, 22 B) -/
+
+/-- Exact 22-byte `.text` of `as_if_rmsnorm_sq_rvv_step` (`build/rmsnorm_rvv-riscv64.o`,
+SHA-256 `e37a82456de7a4f5a38f82dccf94ef84ef8ba65d6fc85a91780dae8957ebdc09`). -/
+def bytesSq : List Byte :=
+  [ 0xd7, 0x72, 0x06, 0x0d, 0x07, 0x60, 0x05, 0x02,
+    0x87, 0xe0, 0x05, 0x02, 0x57, 0x90, 0x10, 0xb2,
+    0x27, 0x60, 0x05, 0x02, 0x82, 0x80 ]
+
+def opsSq : List Instr :=
+  [ .vsetvliE32M1 t0 a2,
+    .vle32 v0 a0,
+    .vle32 v1 a1,
+    .vfmaccVv v0 v1 v1,
+    .vse32 v0 a0,
+    .ret ]
+
+theorem decode_sq_ok : decodeBytes bytesSq = some opsSq := by decide +kernel
+
+def sqLaneRvv (acc x : DWord) : DWord := fma32 x x acc
+
+theorem rvv_rmsnorm_sq_correct (s : State) :
+    let e := eval s opsSq
+    let vl := min (s.readX a2).toNat s.vlmax
+    let pAcc := (s.readX a0).toNat
+    let pX := (s.readX a1).toNat
+    (∀ r : Reg, r ≠ t0 → e.readX r = s.readX r) ∧
+    (∀ i < vl, readD e.mem (pAcc + 4 * i) =
+      sqLaneRvv (readD s.mem (pAcc + 4 * i)) (readD s.mem (pX + 4 * i))) ∧
+    (∀ p : Nat, (p < pAcc ∨ pAcc + 4 * vl ≤ p) → e.mem p = s.mem p) := by
+  dsimp only
+  simp only [opsSq, eval, List.foldl_cons, List.foldl_nil, step, State.setX, State.setV, State.readX,
+    sqLaneRvv]
+  have ha0 : a0.val ≠ 0 := by decide
+  have ha1 : a1.val ≠ 0 := by decide
+  have ha2 : a2.val ≠ 0 := by decide
+  have ht0 : t0.val ≠ 0 := by decide
+  simp only [ha0, ha1, ha2, ht0, ↓reduceIte,
+    show a0 ≠ t0 by decide, show a1 ≠ t0 by decide]
+  refine ⟨?_, ?_, ?_⟩
+  · intro r hr
+    by_cases hr0 : r.val = 0
+    · simp [hr0]
+    · simp [hr0, hr]
+  · intro i hi
+    rw [readD_storeVec32_same _ _ _ _ hi]
+    simp [v0, v1]
+  · intro p hp
+    exact storeVec32_outside _ _ hp
+
+theorem rvv_rmsnorm_sq_eq_neon (acc x : DWord) :
+    sqLaneRvv acc x = AsIf.AArch64.RMSNormNEON.sqLaneNeon acc x :=
+  rfl
+
+/-- **7th Complete 3-ISA Raw-ELF Equivalence Pillar (`RMSNorm` Pass-1 Sum-of-Squares)**:
+  - **x86-64 AVX-512F** (`AsIf.X86.RMSNorm.bytesSq32`, 73 B, live-pinned on AMD Zen 5)
+  - **ARM64 NEON** (`AsIf.AArch64.RMSNormNEON.bytesSq`, 32 B, live-pinned on Apple M5 Pro)
+  - **RISC-V RVV 1.0** (`AsIf.RISCV.RMSNormRVV.bytesSq`, 22 B, VLA for all `VLEN ≥ 128`) -/
+theorem three_isa_rmsnorm_sq_equiv (acc x : DWord)
+    (hacc : AsIf.AArch64.EFTDot2NEON.isFinite32 acc)
+    (hx : AsIf.AArch64.EFTDot2NEON.isFinite32 x) :
+    sqLaneRvv acc x = AsIf.AArch64.RMSNormNEON.sqLaneNeon acc x ∧
+    AsIf.AArch64.RMSNormNEON.sqLaneNeon acc x =
+      AsIf.X86.ISA.FloatOps.fmadd32 x x acc :=
+  ⟨rfl, AsIf.AArch64.RMSNormNEON.neon_rmsnorm_sq_eq_avx512 acc x hacc hx⟩
+
 end AsIf.RISCV.RMSNormRVV

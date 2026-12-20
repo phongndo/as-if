@@ -1,0 +1,249 @@
+/* Apple M5 Pro 20-Core Metal 4 GPU Complete 14-Function Zero-FP64 0-ULP Math Core
+ * Exhaustive All-2^32 GPU Verification, Apple Metal 4 Builtin Census & GPU-Timestamped Benchmark!
+ *
+ * Sweeps ALL 2^32 = 4,294,967,296 binary32 inputs per function on physical Metal 4 GPU
+ * (which has ZERO FP64 hardware!) in 64M-element unified-memory chunks, checking every
+ * single output bit-for-bit against CPU `as_if_*_cr` (12 threads) and counting every
+ * single Apple Metal 4 native builtin / naive rounding error across all 2^32 inputs!
+ */
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#include <math.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "../../kernels/x86_64/math_core_cr.h"
+
+#pragma STDC FP_CONTRACT OFF
+
+static const char *FN_NAMES[14] = {
+    "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
+    "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf"
+};
+
+static inline float cpu_cr_eval(uint32_t fid, float x) {
+    switch (fid) {
+        case 0u:  return as_if_exp2f_cr(x);
+        case 1u:  return as_if_log2f_cr(x);
+        case 2u:  return as_if_sinf_cr(x);
+        case 3u:  return as_if_cosf_cr(x);
+        case 4u:  return as_if_tanhf_cr(x);
+        case 5u:  return as_if_erff_cr(x);
+        case 6u:  return as_if_sigmoidf_cr(x);
+        case 7u:  return as_if_siluf_cr(x);
+        case 8u:  return as_if_geluf_cr(x);
+        case 9u:  return as_if_expf_cr(x);
+        case 10u: return as_if_logf_cr(x);
+        case 11u: return as_if_atanf_cr(x);
+        case 12u: return as_if_asinf_cr(x);
+        default:  return as_if_acosf_cr(x);
+    }
+}
+
+typedef struct {
+    uint32_t fid;
+    uint32_t base;
+    uint32_t start;
+    uint32_t count;
+    const uint32_t *gpu_cr;
+    const uint32_t *gpu_sfu;
+    uint64_t errs_cr;
+    uint64_t errs_sfu;
+    uint32_t first_bad_u;
+    uint32_t first_bad_gpu;
+    uint32_t first_bad_ref;
+} CheckJob;
+
+static void *check_worker(void *vp) {
+    CheckJob *J = (CheckJob *)vp;
+    uint64_t ec = 0, es = 0;
+    const uint32_t fid = J->fid;
+    const uint32_t base = J->base;
+    const uint32_t *gcr = J->gpu_cr;
+    const uint32_t *gsfu = J->gpu_sfu;
+    for (uint32_t i = J->start; i < J->start + J->count; i++) {
+        uint32_t u = base + i;
+        float x = asif_mc_u2f(u);
+        uint32_t ref = asif_mc_f2u(cpu_cr_eval(fid, x));
+        uint32_t uc = gcr[i];
+        uint32_t us = gsfu[i];
+        if ((ref & 0x7fffffffu) > 0x7f800000u) {
+            if ((uc & 0x7fffffffu) <= 0x7f800000u) {
+                if (ec == 0) { J->first_bad_u = u; J->first_bad_gpu = uc; J->first_bad_ref = ref; }
+                ec++;
+            }
+            if ((us & 0x7fffffffu) <= 0x7f800000u) es++;
+        } else {
+            if (uc != ref) {
+                if (ec == 0) { J->first_bad_u = u; J->first_bad_gpu = uc; J->first_bad_ref = ref; }
+                ec++;
+            }
+            if (us != ref) es++;
+        }
+    }
+    J->errs_cr = ec;
+    J->errs_sfu = es;
+    return NULL;
+}
+
+static int cmp_double(const void *a, const void *b) {
+    double da = *(const double *)a, db = *(const double *)b;
+    return (da > db) - (da < db);
+}
+
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
+        int start_fid = 6; /* default: sweep new functions 6..13 (34.36B GPU evals), bench all 14! */
+        for (int a = 1; a < argc; a++) {
+            if (strcmp(argv[a], "--all14") == 0) start_fid = 0;
+        }
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
+        if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }
+        printf("Metal 4 Device: %s\n", [[dev name] UTF8String]);
+        id<MTLCommandQueue> queue = [dev newCommandQueue];
+        NSError *err = nil;
+        NSString *src = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:mpath]
+                                                  encoding:NSUTF8StringEncoding error:&err];
+        if (!src) { fprintf(stderr, "Read error: %s\n", [[err localizedDescription] UTF8String]); return 1; }
+        MTLCompileOptions *opts = [MTLCompileOptions new];
+        opts.mathMode = MTLMathModeSafe;
+        opts.mathFloatingPointFunctions = MTLMathFloatingPointFunctionsPrecise;
+        id<MTLLibrary> lib = [dev newLibraryWithSource:src options:opts error:&err];
+        if (!lib) { fprintf(stderr, "Metal compile error: %s\n", [[err localizedDescription] UTF8String]); return 1; }
+
+        id<MTLComputePipelineState> p_sweep = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"k_math_core_sweep"] error:&err];
+        id<MTLComputePipelineState> p_bench = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"k_math_core_bench"] error:&err];
+        id<MTLComputePipelineState> p_eval  = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"k_math_core_eval"] error:&err];
+        if (!p_sweep || !p_bench || !p_eval) {
+            fprintf(stderr, "Pipeline error: %s\n", [[err localizedDescription] UTF8String]);
+            return 1;
+        }
+
+        /* 1. Exhaustive All-2^32 GPU Sweep (64 chunks of 2^26 = 67,108,864 each) */
+        const uint32_t CHUNK = 1u << 26;
+        id<MTLBuffer> b_cr  = [dev newBufferWithLength:(size_t)CHUNK * 4u options:MTLResourceStorageModeShared];
+        id<MTLBuffer> b_sfu = [dev newBufferWithLength:(size_t)CHUNK * 4u options:MTLResourceStorageModeShared];
+        const int NT = 12;
+        uint64_t total_gpu_errs = 0, total_sfu_errs = 0;
+
+        printf("\n=== Exhaustive All-2^32 Physical Metal 4 GPU Sweep (fid %d..13) ===\n", start_fid);
+        for (uint32_t fid = (uint32_t)start_fid; fid < 14u; fid++) {
+            uint64_t f_cr = 0, f_sfu = 0;
+            uint32_t first_u = 0, first_g = 0, first_r = 0;
+            double gpu_ms = 0.0;
+            for (uint32_t c = 0; c < 64u; c++) {
+                uint32_t base = c * CHUNK;
+                id<MTLCommandBuffer> cb = [queue commandBuffer];
+                id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                [enc setComputePipelineState:p_sweep];
+                [enc setBuffer:b_cr offset:0 atIndex:0];
+                [enc setBuffer:b_sfu offset:0 atIndex:1];
+                [enc setBytes:&base length:sizeof(base) atIndex:2];
+                [enc setBytes:&fid length:sizeof(fid) atIndex:3];
+                [enc setBytes:&CHUNK length:sizeof(CHUNK) atIndex:4];
+                [enc dispatchThreads:MTLSizeMake(CHUNK, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                [enc endEncoding];
+                [cb commit];
+                [cb waitUntilCompleted];
+                gpu_ms += (cb.GPUEndTime - cb.GPUStartTime) * 1e3;
+
+                pthread_t th[12];
+                CheckJob jobs[12];
+                uint32_t slice = CHUNK / (uint32_t)NT;
+                for (int t = 0; t < NT; t++) {
+                    jobs[t].fid = fid;
+                    jobs[t].base = base;
+                    jobs[t].start = (uint32_t)t * slice;
+                    jobs[t].count = (t == NT - 1) ? (CHUNK - jobs[t].start) : slice;
+                    jobs[t].gpu_cr = (const uint32_t *)b_cr.contents;
+                    jobs[t].gpu_sfu = (const uint32_t *)b_sfu.contents;
+                    jobs[t].errs_cr = 0;
+                    jobs[t].errs_sfu = 0;
+                    pthread_create(&th[t], NULL, check_worker, &jobs[t]);
+                }
+                for (int t = 0; t < NT; t++) {
+                    pthread_join(th[t], NULL);
+                    if (jobs[t].errs_cr && f_cr == 0) {
+                        first_u = jobs[t].first_bad_u;
+                        first_g = jobs[t].first_bad_gpu;
+                        first_r = jobs[t].first_bad_ref;
+                    }
+                    f_cr += jobs[t].errs_cr;
+                    f_sfu += jobs[t].errs_sfu;
+                }
+            }
+            total_gpu_errs += f_cr;
+            total_sfu_errs += f_sfu;
+            printf("%-9s: metal4_cr_errs=%llu/4294967296  metal4_builtin_errs=%12llu (%.3f%%)  gpu_sweep=%.1f ms",
+                   FN_NAMES[fid], (unsigned long long)f_cr, (unsigned long long)f_sfu,
+                   100.0 * (double)f_sfu / 4294967296.0, gpu_ms);
+            if (f_cr) printf("  FIRST_BAD u=0x%08x gpu=0x%08x ref=0x%08x", first_u, first_g, first_r);
+            printf("\n");
+            fflush(stdout);
+        }
+
+        /* 2. Canonical Cross-Silicon Hash Check for asin/acos (65,536 points in [-1.25, 1.25]) */
+        const uint32_t HN = 65536u;
+        id<MTLBuffer> b_in = [dev newBufferWithLength:(size_t)HN * 4u options:MTLResourceStorageModeShared];
+        uint32_t *pin = (uint32_t *)b_in.contents;
+        for (uint32_t i = 0; i < HN; i++) {
+            float x = -1.25f + (2.5f * (float)i) / 65535.0f;
+            pin[i] = asif_mc_f2u(x);
+        }
+        for (uint32_t fid = 12u; fid < 14u; fid++) {
+            id<MTLCommandBuffer> cb = [queue commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            [enc setComputePipelineState:p_eval];
+            [enc setBuffer:b_in offset:0 atIndex:0];
+            [enc setBuffer:b_cr offset:0 atIndex:1];
+            [enc setBuffer:b_sfu offset:0 atIndex:2];
+            [enc setBytes:&fid length:sizeof(fid) atIndex:3];
+            [enc setBytes:&HN length:sizeof(HN) atIndex:4];
+            [enc dispatchThreads:MTLSizeMake(HN, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+            [enc endEncoding];
+            [cb commit];
+            [cb waitUntilCompleted];
+            const uint32_t *out = (const uint32_t *)b_cr.contents;
+            uint64_t h = 14695981039346656037ULL;
+            for (uint32_t i = 0; i < HN; i++) {
+                uint32_t uy = out[i];
+                if ((uy & 0x7fffffffu) > 0x7f800000u) uy = 0x7fc00000u;
+                h ^= uy; h *= 1099511628211ULL;
+            }
+            printf("hash %-6s = %016llx\n", FN_NAMES[fid], (unsigned long long)h);
+        }
+
+        /* 3. Hardware GPU-Timestamped Compute Benchmark for ALL 14 Functions (4M threads x 16 = 67.1M evals) */
+        const uint32_t BN = 4u * 1024u * 1024u;
+        id<MTLBuffer> b_sink = [dev newBufferWithLength:(size_t)BN * 4u options:MTLResourceStorageModeShared];
+        printf("\n=== Physical Apple M5 Pro Metal 4 GPU Throughput (ALL 14 Functions, Zero FP64) ===\n");
+        for (uint32_t fid = 0u; fid < 14u; fid++) {
+            double times[9];
+            for (int r = 0; r < 9; r++) {
+                id<MTLCommandBuffer> cb = [queue commandBuffer];
+                id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+                [enc setComputePipelineState:p_bench];
+                [enc setBuffer:b_sink offset:0 atIndex:0];
+                [enc setBytes:&fid length:sizeof(fid) atIndex:1];
+                [enc setBytes:&BN length:sizeof(BN) atIndex:2];
+                [enc dispatchThreads:MTLSizeMake(BN, 1, 1) threadsPerThreadgroup:MTLSizeMake(256, 1, 1)];
+                [enc endEncoding];
+                [cb commit];
+                [cb waitUntilCompleted];
+                times[r] = cb.GPUEndTime - cb.GPUStartTime;
+            }
+            qsort(times, 9, sizeof(double), cmp_double);
+            double gelem_s = ((double)BN * 16.0) / (times[4] * 1e9);
+            printf("%-9s: %.2f Gelem/s (%.3f ms for 67.1M evals)\n", FN_NAMES[fid], gelem_s, times[4] * 1e3);
+            fflush(stdout);
+        }
+        printf("TOTAL metal4_cr_errs=%llu  metal4_builtin_errs=%llu\n",
+               (unsigned long long)total_gpu_errs, (unsigned long long)total_sfu_errs);
+        return (total_gpu_errs != 0) ? 1 : 0;
+    }
+}

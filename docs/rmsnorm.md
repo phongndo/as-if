@@ -11,9 +11,13 @@
    - `as_if_rmsnorm_sq32_loop` (**73 bytes**, SHA-256 `d1dd0dac4084236dc62c6724393569f7cb655fd88558b743a72fa3efd9793877`): arbitrary `n_blocks` loop induction over `ISA.Run`, `Core.Returns`, exact 128-byte frame preservation, and exact lane link to `IEEE754.fma`.
    - `as_if_rmsnorm_scale32_loop` (**93 bytes**, SHA-256 `c44169ef9ef52a33b54ebb67295609013de54dbb0f2b1d46103eba70efdb4566`): arbitrary `n_blocks` loop induction over `ISA.Run`, `Core.Returns`, exact `128 * n_blocks`-byte frame preservation, and exact lane link to `IEEE754.fmul`.
    - Both routines live-pinned across Lean, `.o`, linked binary, and live mapped Zen 5 memory via `make rmsnorm-text` (`tools/check_text.py`).
-3. **3-ISA Raw-ELF `RMSNorm` Pass-2 Equivalence (`x86-64 AVX-512F 93 B == ARM64 NEON 40 B == RISC-V RVV 1.0 30 B`)**:
-   - **ARM64 NEON** (`kernels/aarch64/rmsnorm_neon.S`, `40 B`, SHA-256 `0af247dd9da7c89be0e9e0844e76cd53a8809abffea79a6815346ad6aece378f`, `AsIf/AArch64/RMSNormNEON.lean`): arbitrary-`n` `ISA.Run` loop proof + live-pinned on physical Apple M5 Pro (`mapped_40B_diffs = 0/40`, `bit_diffs = 0/4096`, `hash = 2254aafeead3b66a`, `0.1736 ns/el`).
-   - **RISC-V RVV 1.0 VLA** (`kernels/riscv/rmsnorm_rvv.S`, `30 B`, SHA-256 `f308addbd469a2f0af4d3f6825d43c8f8b4608f3b86ba707a9419e53762c377a`, `AsIf/RISCV/RMSNormRVV.lean`): Vector-Length-Agnostic proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_equiv`** directly equating all three raw ELF/Mach-O binaries (`make arm64-sdot-text riscv-rvv-text`).
+3. **Complete BOTH-Pass 3-ISA Raw-ELF `RMSNorm` Equivalence (`x86-64 AVX-512F 73 B / 93 B == ARM64 NEON 32 B / 40 B == RISC-V RVV 1.0 22 B / 30 B`)**:
+   - **Pass 1 Sum-of-Squares**:
+     - **ARM64 NEON** (`as_if_rmsnorm_sq_neon_loop`, `32 B`, SHA-256 `6dc0f6a3de32d164...`, `AsIf/AArch64/RMSNormNEON.lean`): arbitrary-`n` `ISA.Run` loop proof (`rmsnorm_sq_neon_loop_correct`) + `neon_rmsnorm_sq_eq_avx512` + live-pinned on physical Apple M5 Pro (`tests/kernels/rmsnorm_neon.c`: `mapped_diffs=(0/32, 0/40)`, `bit_diffs=(0/24, 0/1192)`, `hash_sq=a7b67faf2147938b`, `0.3507 ns/el`).
+     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_sq_rvv_step`, `22 B`, SHA-256 `e37a82456de7a4f5...`, `AsIf/RISCV/RMSNormRVV.lean`): VLA proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_sq_equiv`**!
+   - **Pass 2 Scale**:
+     - **ARM64 NEON** (`as_if_rmsnorm_scale_neon_loop`, `40 B`, SHA-256 `0af247dd9da7c89b...`): arbitrary-`n` `ISA.Run` loop proof + live-pinned on physical Apple M5 Pro (`mapped_40B_diffs = 0/40`, `hash_scale=fd433dc2c1ad51a9`, `0.1016 ns/el`).
+     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_scale_rvv_step`, `30 B`, SHA-256 `f308addbd469a2f0...`): VLA proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_equiv`** (`make arm64-sdot-text riscv-rvv-text`).
 
 ## Why Width 32 Is Universal Across Modern Hardware
 

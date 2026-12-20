@@ -638,6 +638,7 @@ arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarc
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.RMSNormNEON.bytes as_if_rmsnorm_scale_neon_loop build/rmsnorm_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.RMSNormNEON.bytesSq as_if_rmsnorm_sq_neon_loop build/rmsnorm_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.LayerNormNEON.bytesSum as_if_layernorm_sum_neon_loop build/layernorm_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.LayerNormNEON.bytesVar as_if_layernorm_var_neon_loop build/layernorm_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.OnlineRescaleNEON.bytes as_if_online_rescale_neon_loop build/online_rescale_neon-aarch64.o
@@ -666,6 +667,7 @@ riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o 
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytesSq as_if_rmsnorm_sq_rvv_step build/rmsnorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.LayerNormRVV.bytesSum as_if_layernorm_sum_rvv_step build/layernorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.LayerNormRVV.bytesVar as_if_layernorm_var_rvv_step build/layernorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.OnlineRescaleRVV.bytes as_if_online_rescale_rvv_step build/online_rescale_rvv-riscv64.o

@@ -11,6 +11,9 @@ declare float @expf(float) #0
 declare float @logf(float) #0
 declare float @tanhf(float) #0
 declare float @erff(float) #0
+declare float @atanf(float) #0
+declare float @asinf(float) #0
+declare float @acosf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -175,6 +178,74 @@ define i1 @hypot_lt_one(float %x, float %y) {
 ; RISCV:       fmul.d
   %h = call float @hypotf(float %x, float %y)
   %r = fcmp olt float %h, 1.000000e+00
+  ret i1 %r
+}
+
+; atanf(x) < 1.0f  -->  single exact ordered comparison (zero atanf on every target!)
+define i1 @atan_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atan_lt_one
+; NVPTX-NOT:   atanf
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: atan_lt_one:
+; AMDGCN-NOT:   atanf
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: atan_lt_one:
+; AARCH64-NOT:   atanf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: atan_lt_one:
+; RISCV-NOT:   atanf
+; RISCV:       fle.s
+  %a = call float @atanf(float %x)
+  %r = fcmp olt float %a, 1.000000e+00
+  ret i1 %r
+}
+
+; asinf(x) < 1.0f  -->  domain-guarded closed interval [-1.0, k] (zero asinf on every target!)
+define i1 @asin_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asin_lt_one
+; NVPTX-NOT:   asinf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: asin_lt_one:
+; AMDGCN-NOT:   asinf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: asin_lt_one:
+; AARCH64-NOT:   asinf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: asin_lt_one:
+; RISCV-NOT:   asinf
+; RISCV:       fle.s
+  %a = call float @asinf(float %x)
+  %r = fcmp olt float %a, 1.000000e+00
+  ret i1 %r
+}
+
+; acosf(x) < 1.0f  -->  antitone domain-guarded closed interval [k, +1.0] (zero acosf on every target!)
+define i1 @acos_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acos_lt_one
+; NVPTX-NOT:   acosf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: acos_lt_one:
+; AMDGCN-NOT:   acosf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: acos_lt_one:
+; AARCH64-NOT:   acosf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: acos_lt_one:
+; RISCV-NOT:   acosf
+; RISCV:       fle.s
+  %a = call float @acosf(float %x)
+  %r = fcmp olt float %a, 1.000000e+00
   ret i1 %r
 }
 

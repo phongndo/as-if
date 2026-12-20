@@ -10,8 +10,10 @@ correct rounding against the exact real function.
 
 The Lean results cover specific identities, counterexamples and conditional
 properties. The full implementations and the reference library remain
-outside those proofs. The exhaustive results below concern the CPU.
-The Metal test used a sample.
+outside those proofs. All 14 pure-FP32 functions are now exhaustively verified
+across ALL $2^{32}$ inputs (`60,129,542,144` evaluations each) on BOTH CPU
+(AMD Zen 5 & Apple M5 Pro) AND physical Apple M5 Pro 20-core Metal 4 GPU
+(zero FP64 hardware!).
 
 ## Formal Lean 4 Foundations ([AsIf/Optimizations/MathCoreCR.lean](../AsIf/Optimizations/MathCoreCR.lean))
 
@@ -432,6 +434,37 @@ fast-math flags) into domain-guarded closed-interval compares:
   - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`16.23 s`, including ordered, unordered, `|x|>1` NaN, signed zeros, and BOTH binary64 trap boundaries!)
   - `asinf(x) < 1.0f`: **`0.0259 ns/el`** vs `glibc` `4.1446 ns/el` (**`159.78×` speedup**)
   - `acosf(x) < 1.0f`: **`0.0258 ns/el`** vs `glibc` `4.0809 ns/el` (**`158.25×` speedup**)
+
+### 8. Exhaustive All-$2^{32}$ × 14 Functions (`60.13B` GPU Evaluations) on Physical Apple M5 Pro 20-Core Metal 4 GPU
+
+[kernels/metal/asif_math_core_cr.metal](../kernels/metal/asif_math_core_cr.metal)
+and [tests/kernels/metal_math_core_cr.m](../tests/kernels/metal_math_core_cr.m)
+run ALL **14 pure-FP32 0-ULP functions** natively on physical **Apple M5 Pro
+20-core Metal 4 GPU** (`MTLMathModeSafe + MTLMathFloatingPointFunctionsPrecise`,
+which has **zero FP64 hardware**!) and exhaustively check **every single one of
+all $2^{32} \times 14 = 60,129,542,144$ binary32 inputs** in unified memory
+(archived at `.local/evidence/apple_m5_metal4_math14_60B.txt`):
+
+| Function | Metal 4 GPU CR Errors (all $2^{32}$) | **Apple Metal 4 GPU Builtin/Naive Errors (all $2^{32}$)** | Metal 4 Error Rate | All-$2^{32}$ GPU Sweep Time | Metal 4 CR Throughput (`Gelem/s`) |
+| :--- | :---: | ---: | ---: | ---: | ---: |
+| **`exp2f`** | **`0 / 4,294,967,296`** | `172,732,519` | `4.022%` | `271.9 ms` | **`17.45`** |
+| **`log2f`** | **`0 / 4,294,967,296`** | **`1,082,501,798`** | **`25.204%`** | `542.4 ms` | **`12.39`** |
+| **`sinf`** | **`0 / 4,294,967,296`** | **`1,005,494,818`** | **`23.411%`** | `704.6 ms` | **`9.21`** |
+| **`cosf`** | **`0 / 4,294,967,296`** | **`1,015,138,302`** | **`23.636%`** | `713.8 ms` | **`9.22`** |
+| **`tanhf`** | **`0 / 4,294,967,296`** | `74,623,094` | `1.737%` | `212.5 ms` | **`15.10`** |
+| **`erff`** | **`0 / 4,294,967,296`** | N/A (not in MSL) | — | `352.2 ms` | **`11.81`** |
+| **`sigmoidf`** | **`0 / 4,294,967,296`** | `194,765,969` | `4.535%` | `263.2 ms` | **`10.33`** |
+| **`siluf`** | **`0 / 4,294,967,296`** | `222,015,178` | `5.169%` | `259.2 ms` | **`11.04`** |
+| **`geluf`** | **`0 / 4,294,967,296`** | `260,552,388` | `6.066%` | `279.6 ms` | **`9.63`** |
+| **`expf`** | **`0 / 4,294,967,296`** | `173,082,865` | `4.030%` | `261.9 ms` | **`17.65`** |
+| **`logf`** | **`0 / 4,294,967,296`** | **`976,101,729`** | **`22.727%`** | `555.2 ms` | **`11.83`** |
+| **`atanf`** | **`0 / 4,294,967,296`** | `210,342,275` | `4.897%` | `309.5 ms` | **`7.18`** |
+| **`asinf`** | **`0 / 4,294,967,296`** | `81,744,870` | `1.903%` | `198.5 ms` | **`15.58`** |
+| **`acosf`** | **`0 / 4,294,967,296`** | `183,064,178` | `4.262%` | `250.4 ms` | **`11.41`** |
+| **14-Fn Total** | **`0 / 60,129,542,144`** | **`5,652,159,983`** | — | `4.88 s` GPU total! | **`7.18–17.65`** |
+
+Canonical cross-silicon hashes on Metal 4 GPU (`asinf = 479ee144a6dfda41`,
+`acosf = 274a884227fa511b`) match AMD Zen 5 and Apple M5 Pro CPU bit-for-bit!
 
 ```sh
 direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native replay

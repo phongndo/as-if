@@ -41,3 +41,41 @@ as_if_rmsnorm_scale_neon_loop:
 #if !defined(__APPLE__)
     .size as_if_rmsnorm_scale_neon_loop, .-as_if_rmsnorm_scale_neon_loop
 #endif
+
+/* 4-wide ARM64 NEON RMSNorm Pass-1 Sum-of-Squares Loop (`acc[i] = fma(x[i], x[i], acc[i])`).
+ *
+ * Signature (AAPCS64):
+ *   void as_if_rmsnorm_sq_neon_loop(float acc[4], const float *x, size_t n_blocks);
+ *
+ *   x0 = acc      (float[4], updated in-place)
+ *   x1 = x        (const float *, 4*n_blocks elements)
+ *   x2 = n_blocks (number of 4-float NEON vectors)
+ *
+ * 32 bytes total! Decoded from raw ELF/Mach-O bytes and proved lane-for-lane
+ * bit-identical to x86-64 AVX-512F (`AsIf.X86.RMSNorm.bytesSq32`, 73 B) and
+ * RISC-V RVV 1.0 VLA (`AsIf.RISCV.RMSNormRVV.bytesSq`, 22 B)!
+ */
+#if defined(__APPLE__)
+    .p2align 2
+    .globl _as_if_rmsnorm_sq_neon_loop
+_as_if_rmsnorm_sq_neon_loop:
+#else
+    .p2align 2
+    .globl as_if_rmsnorm_sq_neon_loop
+    .type as_if_rmsnorm_sq_neon_loop, %function
+as_if_rmsnorm_sq_neon_loop:
+#endif
+    cbz  x2, .Lsq_done
+    ldr  q0, [x0]
+.Lsq_loop:
+    ldr  q1, [x1], #16
+    fmla v0.4s, v1.4s, v1.4s
+    subs x2, x2, #1
+    b.ne .Lsq_loop
+    str  q0, [x0]
+.Lsq_done:
+    ret
+#if !defined(__APPLE__)
+    .size as_if_rmsnorm_sq_neon_loop, .-as_if_rmsnorm_sq_neon_loop
+    .section .note.GNU-stack,"",@progbits
+#endif

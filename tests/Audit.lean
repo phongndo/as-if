@@ -776,3 +776,14 @@ run_cmd do
 #print axioms AsIf.AsinAcosCompare.asin_unbounded_cut_unsound
 #print axioms AsIf.AsinAcosCompare.acos_unbounded_cut_unsound
 #print axioms AsIf.AsinAcosCompare.acos_f64_double_rounding_traps
+#print axioms AsIf.AArch64.RMSNormNEON.decode_sq_0
+#print axioms AsIf.AArch64.RMSNormNEON.decode_sq_4
+#print axioms AsIf.AArch64.RMSNormNEON.decode_sq_8
+#print axioms AsIf.AArch64.RMSNormNEON.decode_sq_24
+#print axioms AsIf.AArch64.RMSNormNEON.decode_sq_28
+#print axioms AsIf.AArch64.RMSNormNEON.rmsnorm_sq_neon_loop_correct
+#print axioms AsIf.AArch64.RMSNormNEON.neon_rmsnorm_sq_eq_avx512
+#print axioms AsIf.RISCV.RMSNormRVV.decode_sq_ok
+#print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_sq_correct
+#print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_sq_eq_neon
+#print axioms AsIf.RISCV.RMSNormRVV.three_isa_rmsnorm_sq_equiv

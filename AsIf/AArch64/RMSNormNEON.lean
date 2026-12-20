@@ -1,4 +1,5 @@
 import AsIf.AArch64.EFTDot2NEON
+import AsIf.AArch64.LayerNormNEON
 import AsIf.X86.RMSNorm
 
 /-!
@@ -315,5 +316,181 @@ theorem neon_rmsnorm_scale_eq_avx512 (invRms x w : DWord)
   have h2 : fmul32 (fmul32 x invRms) w = AsIf.X86.ISA.FloatOps.mul32 (fmul32 x invRms) w :=
     EFTDot2NEON.fmul32_eq_x86 (fmul32 x invRms) w hxi hw
   rw [h2, h1]
+
+/-! ### Pass-1 Sum-of-Squares Raw-Binary Verification (`as_if_rmsnorm_sq_neon_loop`, 32 B) -/
+
+/-- Exact 32-byte `.text` of `as_if_rmsnorm_sq_neon_loop` (`kernels/aarch64/rmsnorm_neon.S`,
+SHA-256 `6dc0f6a3de32d16482f66df1c8b53029c2c8e3ff6bb3285c5e31c2e6d0b91740`). -/
+def bytesSq : List Byte :=
+  [ 0xe2, 0x00, 0x00, 0xb4, 0x00, 0x00, 0xc0, 0x3d,
+    0x21, 0x04, 0xc1, 0x3c, 0x20, 0xcc, 0x21, 0x4e,
+    0x42, 0x04, 0x00, 0xf1, 0xa1, 0xff, 0xff, 0x54,
+    0x00, 0x00, 0x80, 0x3d, 0xc0, 0x03, 0x5f, 0xd6 ]
+
+private def sqOpsLoop : List Instr :=
+  [ .ldrQPost16 v1 x1,
+    .fmla4s v0 v1 v1,
+    .subsX1 x2 x2 ]
+
+private def sqOpsEntryBody : List Instr :=
+  .ldrQ v0 x0 :: sqOpsLoop
+
+private def sqOpsStore : List Instr :=
+  [ .strQ v0 x0 ]
+
+theorem decode_sq_0  : decodeAt bytesSq 0  = some ([],             .cbz x2 28 4) := by decide +kernel
+theorem decode_sq_4  : decodeAt bytesSq 4  = some (sqOpsEntryBody, .bne 8 24) := by decide +kernel
+theorem decode_sq_8  : decodeAt bytesSq 8  = some (sqOpsLoop,      .bne 8 24) := by decide +kernel
+theorem decode_sq_24 : decodeAt bytesSq 24 = some (sqOpsStore,     .ret) := by decide +kernel
+theorem decode_sq_28 : decodeAt bytesSq 28 = some ([],             .ret) := by decide +kernel
+
+/-- Exact NEON RMSNorm Pass-1 lane step `fma32 x x acc`. -/
+def sqLaneNeon (acc x : DWord) : DWord := fma32 x x acc
+
+def sqStep4Neon (acc x : Vec4) : Vec4 := fun i => sqLaneNeon (acc i) (x i)
+
+def sqFold4Neon (mem : Memory) : Nat → Nat → Vec4 → Vec4
+  | _, 0, acc => acc
+  | pX, n + 1, acc => sqFold4Neon mem (pX + 16) n (sqStep4Neon acc (loadVec4 mem pX))
+
+private theorem sq_step_summary (s : State) :
+    let e := eval s sqOpsLoop
+    e.x x1 = s.x x1 + BitVec.ofNat 64 16 ∧
+    e.x x2 = s.x x2 - BitVec.ofNat 64 1 ∧
+    (∀ r : XReg, r ≠ x1 → r ≠ x2 → e.x r = s.x r) ∧
+    e.v v0 = sqStep4Neon (s.v v0) (loadVec4 s.mem (s.x x1).toNat) ∧
+    e.mem = s.mem ∧
+    e.zf = (s.x x2 - BitVec.ofNat 64 1 == 0#64) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [sqOpsLoop, eval, step, State.setX, State.setV, x1, x2]
+  · simp [sqOpsLoop, eval, step, State.setX, State.setV, x1, x2]
+  · intro r hr1 hr2
+    simp only [sqOpsLoop, eval, List.foldl_cons, List.foldl_nil, step, State.setX, State.setV, hr1, hr2, ↓reduceIte]
+  · funext i
+    simp [sqOpsLoop, eval, step, State.setX, State.setV, sqStep4Neon, sqLaneNeon, v0, v1]
+  · simp [sqOpsLoop, eval, step, State.setX, State.setV]
+  · simp [sqOpsLoop, eval, step, State.setX, State.setV, x1, x2]
+
+private theorem sq_loop_run (k : Nat) :
+    ∀ (s : State), k < 2 ^ 64 → s.x x2 = BitVec.ofNat 64 k →
+      (s.x x1).toNat + 16 * k < 2 ^ 64 →
+      ∃ sFinal,
+        Run bytesSq (if k = 0 then 24 else 8) s sFinal ∧
+        (∀ r : XReg, r ≠ x1 → r ≠ x2 → sFinal.x r = s.x r) ∧
+        sFinal.mem = storeVec4 s.mem (s.x x0).toNat (sqFold4Neon s.mem (s.x x1).toNat k (s.v v0)) := by
+  induction k with
+  | zero =>
+    intro s _ _ _
+    let sDone := eval s sqOpsStore
+    refine ⟨sDone, ?_, ?_, ?_⟩
+    · simp only [↓reduceIte]
+      exact Run.ret decode_sq_24
+    · intro r _ _; rfl
+    · rfl
+  | succ m ih =>
+    intro s hlt hx2 hx1
+    simp only [Nat.succ_ne_zero, ↓reduceIte]
+    have ⟨he_x1, he_x2, he_reg, he_v0, he_mem, he_zf⟩ := sq_step_summary s
+    let e := eval s sqOpsLoop
+    have hsub : s.x x2 - BitVec.ofNat 64 1 = BitVec.ofNat 64 m := by
+      rw [hx2]; exact sub1_toNat m hlt
+    have hx1_16 : (e.x x1).toNat = (s.x x1).toNat + 16 := by
+      rw [he_x1]; exact add16_toNat (s.x x1) (by omega)
+    have he_x0 : e.x x0 = s.x x0 := he_reg x0 (by decide) (by decide)
+    have hih := ih e (by omega) (by rw [he_x2, hsub]) (by rw [hx1_16]; omega)
+    rcases hih with ⟨sFinal, hrun_ih, hreg_ih, hmem_ih⟩
+    have hcond : e.zf = decide (m = 0) := by
+      rw [he_zf, hsub]
+      cases m with
+      | zero => decide
+      | succ m' =>
+        have hne : BitVec.ofNat 64 (m' + 1) ≠ 0#64 := by
+          intro h0; have htn := congrArg BitVec.toNat h0; simp only [BitVec.toNat_ofNat] at htn; omega
+        simp [hne]
+    have hnext : (if !e.zf then 8 else 24) = (if m = 0 then 24 else 8) := by
+      rw [hcond]; cases m <;> rfl
+    refine ⟨sFinal, Run.bne decode_sq_8 (by rw [hnext]; exact hrun_ih), ?_, ?_⟩
+    · intro r hr1 hr2; rw [hreg_ih r hr1 hr2, he_reg r hr1 hr2]
+    · rw [hmem_ih, he_x0, he_mem, hx1_16, he_v0]; rfl
+
+/-- End-to-end **Raw-Binary ARM64 NEON RMSNorm Pass-1 Sum-of-Squares Theorem** (32 B):
+For arbitrary `n < 2^64`, executing all 32 decoded ARM64 bytes updates `acc[0..3]`
+to `sqFold4Neon s.mem x n acc0`, preserves all callee-saved registers, and leaves
+every memory byte outside `[acc, acc + 16)` untouched. -/
+theorem rmsnorm_sq_neon_loop_correct (s : State) (n : Nat)
+    (hn : n < 2 ^ 64)
+    (hx2 : s.x x2 = BitVec.ofNat 64 n)
+    (hx1 : (s.x x1).toNat + 16 * n < 2 ^ 64) :
+    ∃ sFinal,
+      Run bytesSq 0 s sFinal ∧
+      (∀ r : XReg, r ≠ x1 → r ≠ x2 → sFinal.x r = s.x r) ∧
+      (∀ i : Fin 4,
+        loadVec4 sFinal.mem (s.x x0).toNat i =
+        sqFold4Neon s.mem (s.x x1).toNat n (loadVec4 s.mem (s.x x0).toNat) i) ∧
+      (∀ p : Nat, (p < (s.x x0).toNat ∨ (s.x x0).toNat + 16 ≤ p) →
+        sFinal.mem p = s.mem p) := by
+  cases n with
+  | zero =>
+    refine ⟨s, ?_, fun _ _ _ => rfl, ?_, fun _ _ => rfl⟩
+    · apply Run.cbz decode_sq_0
+      have hcbz : (s.x x2 == 0#64) = true := by rw [hx2]; decide
+      simp only [eval, List.foldl_nil, hcbz, ↓reduceIte]
+      exact Run.ret decode_sq_28
+    · intro i; rfl
+  | succ k =>
+    have hcbz : (s.x x2 == 0#64) = false := by
+      rw [hx2]
+      simp only [beq_eq_false_iff_ne, ne_eq]
+      intro h0; have htn := congrArg BitVec.toNat h0; simp only [BitVec.toNat_ofNat] at htn; omega
+    let s1 := step s (.ldrQ v0 x0)
+    have hs1_x : ∀ r, s1.x r = s.x r := fun _ => rfl
+    have hs1_mem : s1.mem = s.mem := rfl
+    have hs1_v0 : s1.v v0 = loadVec4 s.mem (s.x x0).toNat := by
+      funext i; simp [s1, step, State.setV]
+    have ⟨he_x1, he_x2, he_reg, he_v0, he_mem, he_zf⟩ := sq_step_summary s1
+    let e := eval s sqOpsEntryBody
+    have he_eq : e = eval s1 sqOpsLoop := rfl
+    have hsub : s.x x2 - BitVec.ofNat 64 1 = BitVec.ofNat 64 k := by
+      rw [hx2]; exact sub1_toNat k hn
+    have he_x1_16 : (e.x x1).toNat = (s.x x1).toNat + 16 := by
+      rw [he_eq, he_x1, hs1_x]; exact add16_toNat (s.x x1) (by omega)
+    have he_x0 : e.x x0 = s.x x0 := by rw [he_eq, he_reg x0 (by decide) (by decide), hs1_x]
+    have he_mem' : e.mem = s.mem := by rw [he_eq, he_mem, hs1_mem]
+    have he_v0' : e.v v0 = sqStep4Neon (loadVec4 s.mem (s.x x0).toNat) (loadVec4 s.mem (s.x x1).toNat) := by
+      rw [he_eq, he_v0, hs1_v0, hs1_mem, hs1_x]
+    have hih := sq_loop_run k e (by omega) (by rw [he_eq, he_x2, hs1_x, hsub]) (by rw [he_x1_16]; omega)
+    rcases hih with ⟨sFinal, hrun_ih, hreg_ih, hmem_ih⟩
+    have hcond : e.zf = decide (k = 0) := by
+      rw [he_eq, he_zf, hs1_x, hsub]
+      cases k with
+      | zero => decide
+      | succ m =>
+        have hne : BitVec.ofNat 64 (m + 1) ≠ 0#64 := by
+          intro h0; have htn := congrArg BitVec.toNat h0; simp only [BitVec.toNat_ofNat] at htn; omega
+        simp [hne]
+    have hnext : (if !e.zf then 8 else 24) = (if k = 0 then 24 else 8) := by
+      rw [hcond]; cases k <;> rfl
+    refine ⟨sFinal, ?_, ?_, ?_, ?_⟩
+    · apply Run.cbz decode_sq_0
+      simp only [eval, List.foldl_nil, hcbz, Bool.false_eq_true, ↓reduceIte]
+      exact Run.bne decode_sq_4 (by rw [hnext]; exact hrun_ih)
+    · intro r hr1 hr2; rw [hreg_ih r hr1 hr2, he_eq, he_reg r hr1 hr2, hs1_x]
+    · intro i
+      rw [hmem_ih, he_x0, he_mem', he_x1_16, he_v0', loadVec4_storeVec4_same]
+      rfl
+    · intro p hp
+      rw [hmem_ih, he_x0, he_mem']
+      exact storeVec4_outside s.mem (s.x x0).toNat p _ hp
+
+/-- **Cross-ISA Raw-Binary `RMSNorm` Pass-1 Sum-of-Squares Equivalence
+(`ARM64 NEON 32 B == x86-64 AVX-512F 73 B`)**:
+For all finite binary32 `acc` and `x`, ARM64 NEON `FMLA v0.4s, v1.4s, v1.4s`
+produces the exact same 32-bit IEEE-754 bit pattern as x86-64 AVX-512F
+`VFMADD231PS zmm0, zmm1, zmm1` (`AsIf.X86.RMSNorm.bytesSq32`). -/
+theorem neon_rmsnorm_sq_eq_avx512 (acc x : DWord)
+    (hacc : EFTDot2NEON.isFinite32 acc)
+    (hx : EFTDot2NEON.isFinite32 x) :
+    sqLaneNeon acc x = AsIf.X86.ISA.FloatOps.fmadd32 x x acc :=
+  LayerNormNEON.fma32_eq_x86 x x acc hx hx hacc
 
 end AsIf.AArch64.RMSNormNEON

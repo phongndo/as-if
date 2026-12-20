@@ -26,3 +26,27 @@ as_if_rmsnorm_scale_rvv_step:
     vse32.v v0, (a0)
     ret
     .size as_if_rmsnorm_scale_rvv_step, .-as_if_rmsnorm_scale_rvv_step
+
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic RMSNorm Pass-1 Sum-of-Squares Step.
+ *
+ * Signature (RISC-V LP64D ABI):
+ *   void as_if_rmsnorm_sq_rvv_step(float *acc, const float *x, size_t n);
+ *
+ *   a0 = acc (float *, updated in-place for vl = min(n, vlmax))
+ *   a1 = x   (const float *, vl elements)
+ *   a2 = n   (active element count)
+ *
+ * 22 bytes total! Proved bit-identical to x86-64 AVX-512F (73 B) and ARM64 NEON (32 B)!
+ */
+    .globl as_if_rmsnorm_sq_rvv_step
+    .type as_if_rmsnorm_sq_rvv_step, @function
+    .p2align 2
+as_if_rmsnorm_sq_rvv_step:
+    vsetvli t0, a2, e32, m1, ta, ma
+    vle32.v v0, (a0)
+    vle32.v v1, (a1)
+    vfmacc.vv v0, v1, v1
+    vse32.v v0, (a0)
+    ret
+    .size as_if_rmsnorm_sq_rvv_step, .-as_if_rmsnorm_sq_rvv_step
+    .section .note.GNU-stack,"",@progbits
