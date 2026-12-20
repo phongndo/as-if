@@ -264,3 +264,6 @@ clang -std=c11 -Wall -Wextra -Werror -O3 -ffp-contract=off -fno-fast-math \
   -fno-lto -mcpu=native tests/kernels/hypot_midpoint.c -lm -o build/hypot-midpoint
 ./build/hypot-midpoint <build/hypot-vectors
 ```
+
+Run `nix develop .#oracle --command make hypot-preimages` to test
+the LLVM norm comparisons at O0 and O3 with MPFR-bound calls.

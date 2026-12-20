@@ -221,3 +221,27 @@ can share a hardware lowering with untranslated code. The lgamma
 expression is lgamma(abs(x)). These experiments sample binary32
 comparisons. They neither test all thresholds nor validate binary64,
 other library implementations, or the separate hypot pipeline.
+
+### Two- and three-dimensional norms
+
+The remaining named-call pipeline uses an independent
+[integer square-root oracle](../tests/oracle/norms.py) for the
+comparison and [MPFR](../tests/oracle/hypot_ir.c) to implement
+surviving library calls. After the plugin step the test renames
+retained calls to private reference symbols, then runs the default
+pipeline. The library computes the exact sum of up to three binary64
+squares at 4,224 bits, checking exactness of each arithmetic step.
+Directed square roots must round to a common endpoint word. Both
+references follow the project rule for infinity and signaling NaNs.
+
+[The probes](../tests/oracle/hypot_ir.py) include eight ordered and
+unordered inequalities with both operand orders, binary32 and
+binary64, two-dimensional runtime thresholds, three-dimensional
+constant thresholds, branch-only uses, and the ends of the guarded
+exponent bands. The generator checks that the expected conditional
+slow paths are present before lowering. On z the generated stream of
+400,700 eight-bit masks (SHA-256 of records
+`25bb310693fdbd86d09b698c4d454ce951268525e7ad772b4e44423723c39791`)
+matched at O0 and O3. This is a sampled comparison test under an
+explicit binding. It cannot validate the accuracy of libm or C++
+standard library overloads.

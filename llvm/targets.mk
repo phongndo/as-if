@@ -563,3 +563,7 @@ math-contracts: $(PLUGIN)
 .PHONY: math-preimages
 math-preimages: $(PLUGIN) build/oracle
 	python3 -B tests/llvm/adversarial/predicates.py --level O0 O3
+
+.PHONY: hypot-preimages
+hypot-preimages: $(PLUGIN)
+	python3 -B tests/oracle/hypot_ir.py
