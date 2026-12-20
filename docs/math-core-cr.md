@@ -107,7 +107,9 @@ AMD Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing
 | **`expf`** | **`0 / 4,294,967,296`** | `6.32 s` | **`2.010`** | `24.908` | **`12.39×`** | `0.525` | `145` |
 | **`logf`** | **`0 / 4,294,967,296`** | `10.73 s` | **`3.576`** | `33.220` | **`9.29×`** | `0.524` | `198` |
 | **`atanf`** | **`0 / 4,294,967,296`** | `12.74 s` | **`7.173`** | `80.058` | **`11.16×`** | `3.574` | `0` (macOS: `40.19%`) |
-| **12-Fn Total** | **`0 / 51,539,607,552`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
+| **`asinf`** | **`0 / 4,294,967,296`** | `5.21 s` | **`5.654`** | `44.867` | **`7.93×`** | `0.700` | `0` (macOS: `581k`, CUDA: `24.5M`) |
+| **`acosf`** | **`0 / 4,294,967,296`** | `11.66 s` | **`7.078`** | `47.070` | **`6.65×`** | `0.699` | `0` (macOS: `475k`, CUDA: `4.51M`) |
+| **14-Fn Total** | **`0 / 60,129,542,144`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
 
 *Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
 (`0.35–0.53 ns/el` for `exp2f`/`log2f`/`expf`/`logf`/`sinf`/`cosf` and naive
@@ -337,12 +339,15 @@ physical **Apple M5 Pro (`arm64`, 12 threads)** via
 | **`expf`** | **`0 / 4,294,967,296`** (`7.09 s`) | **`5.31`** | `13.46` | **`2.53×`** | **`2,041,856`** (`12×` glibc!) | `u=0x337ffff1` (`0x3f800001` vs `0x3f800000`) |
 | **`logf`** | **`0 / 4,294,967,296`** (`12.97 s`) | **`7.98`** | `20.34` | **`2.55×`** | `13,537` | `u=0x0002f4de` (`0xc2b6358a` vs `0xc2b63589`) |
 | **`atanf`** | **`0 / 4,294,967,296`** (`14.46 s`) | **`17.30`** | `51.68` | **`2.99×`** | **`1,726,005,054`** (`40.19%`!) | `u=0x39b89ba3` (`0x39b89ba3` vs `0x39b89ba2`) |
-| **Subtotal (Fn 7–12)** | **`0 / 25,769,803,776`** | `5.31–23.45` | `13.5–66.9` | **`2.53×–2.99×`** | **`2,239,165,830`** | Zero FP64! |
+| **`asinf`** | **`0 / 4,294,967,296`** (`7.81 s`) | **`8.65`** | `24.81` | **`2.87×`** | `581,248` | `u=0x39e89768` (`0x39e89768` vs `0x39e89769`) |
+| **`acosf`** | **`0 / 4,294,967,296`** (`11.80 s`) | **`9.89`** | `26.03` | **`2.63×`** | `475,118` | `u=0x328885a3` (`0x3fc90fda` vs `0x3fc90fdb`) |
+| **Subtotal (Fn 7–14)** | **`0 / 34,359,738,368`** | `5.29–23.45` | `13.5–67.6` | **`2.55×–2.99×`** | **`2,240,222,196`** | Zero FP64! |
 
-*Combined 3-Backend Parity*: Every single one of all **12 functions** is now
-exhaustively verified across all **$2^{32}$ inputs (`51,539,607,552` total
-inputs each)** with **`0` errors** on **AMD Zen 5 16-wide AVX-512**, **Apple M5
-Pro 4-wide ARM64 NEON**, AND **NVIDIA Tesla T4 CUDA GPU**!
+*Combined 4-Silicon Parity (240.5 Billion Exhaustive Evaluations!)*: Every single
+one of all **14 functions** is now exhaustively verified across all **$2^{32}$
+inputs (`60,129,542,144` inputs each)** with **`0` errors** on **AMD Zen 5
+16-wide AVX-512**, **Apple M5 Pro 4-wide ARM64 NEON**, **Apple M5 Pro 20-Core
+Metal 4 GPU**, AND **NVIDIA Tesla T4 CUDA GPU**!
 
 ## New LLVM 23 Optimization Pass: `as-if-atan` ([llvm/Atan.h](../llvm/Atan.h))
 
@@ -400,8 +405,15 @@ residual $\sqrt{z}$ DF refinement) and BOTH functions:
 
 | Function | LUT Bytes | CEGIS Hard Points | All-$2^{32}$ Errors (Zen 5 & M5 Pro) | Canonical Cross-Silicon Hash | **Apple macOS `libSystem` Errors (all $2^{32}$)** | **IEEE-754 `binary64` Double-Rounding Traps Beaten** |
 | :--- | ---: | ---: | :---: | :---: | ---: | :---: |
-| **`as_if_asinf_cr`** | **`0 B`** | `5` (pos, odd sym.) | **`0 / 4,294,967,296`** | `479ee144a6dfda41` | **`581,248`** | `0` |
-| **`as_if_acosf_cr`** | **`0 B`** | `10` | **`0 / 4,294,967,296`** | `274a884227fa511b` | **`475,118`** | **`2`** (`0x328885a3`, `0x39826222`) |
+| **`as_if_asinf_cr`** | **`0 B`** | `5` (pos, odd sym.) | **`0 / 4,294,967,296`** | `479ee144a6dfda41` | **`581,248`** (CUDA: **`24,491,042`**) | `0` (`18.07 Gelem/s` T4 = **`3.61×`** FP64) |
+| **`as_if_acosf_cr`** | **`0 B`** | `10` | **`0 / 4,294,967,296`** | `274a884227fa511b` | **`475,118`** (CUDA: **`4,508,287`**) | **`2`** (`0x328885a3`, `0x39826222`; `17.37 Gelem/s` T4 = **`3.98×`** FP64) |
+
+*NVIDIA Tesla T4 CUDA Audit* (archived at `.local/evidence/nvidia_t4_asin_acos_evidence.txt`):
+`nvcc -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true`,
+`cuobjdump --dump-ptx`: `4,311` lines, **`0` approximate PTX leaks** in CR kernels;
+`0 / 8,589,934,592` errors, exact hash match (`479ee144a6dfda41`, `274a884227fa511b`),
+exposing **`28,999,329`** NVIDIA CUDA `asinf`/`acosf` errors (**`2,304,039,501`**
+total CUDA errors across all 14 functions!) and beating CUDA FP64 by **`3.61×` / `3.98×`**!
 
 *Binary64 double-rounding discovery (120-digit verified)*: On `x = 0x328885a3`
 (`acos(x) - mid = +6.1232e-17`) and `x = 0x39826222` (`acos(x) - mid =
