@@ -561,3 +561,8 @@ run_cmd do
 #print axioms AsIf.RoPE.autoreg_decode_add
 #print axioms AsIf.RoPE.autoreg_decode_congr
 #print axioms AsIf.RoPE.autoreg_decode_hist_length
+#print axioms AsIf.RsqrtCR.rsqrt_pow4_scale
+#print axioms AsIf.RsqrtCR.rsqrt_twoprod_residual
+#print axioms AsIf.RsqrtCR.rsqrt_midpoint_square_split
+#print axioms AsIf.RsqrtCR.rsqrt_div_sqrt_double_rounding_counterexample
+#print axioms AsIf.RsqrtCR.rsqrt_odd_no_midpoint_tie

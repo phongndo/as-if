@@ -514,6 +514,14 @@ check: test-discover
 test-discover: tools/discover.py benchmarks/test_discover.py
 	python3 benchmarks/test_discover.py
 
+build/test-rsqrt-cr: tests/kernels/rsqrt_cr.c kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/rsqrt_cr.c -lm -o $@
+
+.PHONY: rsqrt-cr
+check: rsqrt-cr
+rsqrt-cr: build/test-rsqrt-cr
+	./build/test-rsqrt-cr
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
