@@ -205,3 +205,8 @@ clang -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto \
   tests/oracle/candidate.c tests/oracle/tails.c -o build/apple-tails
 ./build/apple-tails
 ```
+
+## Attention arithmetic
+
+Run `make scale-down` for the small scaling and attention regressions and
+`make scale-down-classes` for the full [significand test](attention-boundary.md).

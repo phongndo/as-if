@@ -29,12 +29,7 @@
 static inline uint32_t asif_f32_to_u32(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static inline float    asif_u32_to_f32(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 
-/* Exact power-of-two scale-down matching AsIf.OnlineSoftmax.scaleDown / ldexpf(x, -s). */
-static inline float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    if (s >= 254) return ((asif_f32_to_u32(x) & 0x80000000u) != 0u) ? -0.0f : 0.0f;
-    return ldexpf(x, -s);
-}
+#include "scale_down.h"
 
 /* Exact 7th-order minimax exp2(f) on [-0.5, 0.5] (shared bit-for-bit across all 4 silicons!). */
 static inline float asif_exp2_poly_f32(float f) {

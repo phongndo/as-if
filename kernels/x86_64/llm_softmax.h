@@ -1,17 +1,10 @@
-/* Scale-Invariant Power-of-Two Online Softmax & FlashAttention (Zen 5 AVX-512 + Portable C).
- *
- * Implements the formally verified theorem `AsIf.OnlineSoftmax.online_pow2_eq_twopass`
- * and calls the ELF-machine-code-proved 40-byte Zen 5 AVX-512 kernel
- * `as_if_online_rescale_add16` (`AsIf/X86/OnlineRescale.lean`, `VSCALEFPS` + `VADDPS`).
- *
- * Guarantees (whenever intermediate exponents stay in normal binary32 range):
- *   1. 1-pass tiled Power-of-Two Online Softmax and 1-pass Online FlashAttention
- *      produce BIT-FOR-BIT IDENTICAL IEEE-754 outputs to 2-pass Global Softmax/Attention
- *      across ALL tile sizes B_c in {16, 32, 64, 128, 256} and ALL batch sizes B >= 1.
- *   2. Using the canonical 16-lane leaf tree + exact IEEE-754 Horner exp2f polynomial,
- *      Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 NEON, and Apple M5 Pro
- *      20-core Metal 4 GPU produce the EXACT SAME SHA-256 bit output!
- */
+/* Power-of-two online reductions with fixed chunks of 16 lanes.
+ * Use finite scores with integer peaks in [-1000000,1000000],
+ * non-overlapping inputs/outputs, positive n and tile_bc divisible
+ * by 16, and representable sizes and offsets. AVX-512 attention
+ * requires d divisible by 16 and at most 256.
+ * The tile-sum theorem does not establish equality to the two-pass
+ * leaf computation. See docs/attention-boundary.md. */
 #ifndef AS_IF_LLM_SOFTMAX_H
 #define AS_IF_LLM_SOFTMAX_H
 
@@ -37,18 +30,7 @@ static inline float asif_sm_u2f(uint32_t u) {
     return x;
 }
 
-/* Exact IEEE-754 binary32 power-of-two down-scaling `scalef(x, -s)` for s >= 0.
- * Matches `AsIf.OnlineSoftmax.scaleDown` / AVX-512 `VSCALEFPS` bit-for-bit on normal floats. */
-static inline float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    uint32_t u = asif_sm_f2u(x);
-    uint32_t exp = (u >> 23) & 0xffu;
-    if (__builtin_expect(exp > (uint32_t)s && exp < 0xffu, 1)) {
-        return asif_sm_u2f(u - ((uint32_t)s << 23));
-    }
-    if (s >= 254) return (u & 0x80000000u) ? -0.0f : 0.0f;
-    return ldexpf(x, -s);
-}
+#include "scale_down.h"
 
 /* Canonical deterministic exp2(f) on f in [-0.5, 0.5] using exact non-contracted FMA Estrin tree.
  * 3-level FMA depth (vs 7 for Horner), max error < 0.87 ULP; 100% bit-exact across
@@ -112,8 +94,7 @@ static inline void asif_softmax_twopass_scalar(const float *x, float *out, size_
 }
 
 /* --------------------------------------------------------------------------
- * 1-Pass Power-of-Two Online Softmax (portable scalar, any tile size B_c >= 16)
- * Proved bit-exact with 2-Pass Global Softmax in AsIf.OnlineSoftmax.online_pow2_eq_twopass!
+ * Power-of-two online denominator with a second pass over the scores.
  * -------------------------------------------------------------------------- */
 static inline void asif_softmax_online_pow2_scalar(const float *x, float *out,
                                                    size_t n, size_t tile_bc) {
@@ -442,9 +423,7 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
             run_sum = run_sum + asif_scalef_ss_down(csum, run_e - ce);
         }
     }
-    /* Pass 2: by `AsIf.OnlineSoftmax.fmul_scaleDown_distrib`,
-     *   scaleDown(w, delta) * inv == w * scaleDown(inv, delta) BIT-FOR-BIT EXACTLY!
-     * Eliminates vector VSCALEFPS from Pass 2 completely! */
+    /* Moving the rescale to the reciprocal requires exact scaling of both factors. */
     const float inv = 1.0f / run_sum;
     for (size_t i = 0; i < n; i += 16) {
         int delta = run_e - chunk_e[i >> 4];

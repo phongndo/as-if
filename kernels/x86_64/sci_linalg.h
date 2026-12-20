@@ -45,16 +45,10 @@ static inline float asif_sla_u2f(uint32_t u) {
     return x;
 }
 
-/* Exact power-of-two downscale: x * 2^(-s) for s >= 0, exact IEEE-754 RNE. */
+#include "scale_down.h"
+
 static inline float asif_sla_scale_pow2_down(float x, int32_t s) {
-    if (s <= 0) return x;
-    if (s >= 254) return (asif_sla_f2u(x) & 0x80000000u) ? -0.0f : 0.0f;
-    float y = x;
-    while (s > 126) {
-        y = y * asif_sla_u2f((uint32_t)(127 - 126) << 23);
-        s -= 126;
-    }
-    return y * asif_sla_u2f((uint32_t)(127 - s) << 23);
+    return asif_scale_pow2_down(x, s);
 }
 
 /* Canonical 7th-degree exp2(f) on [-0.5, 0.5] matching llm_softmax.h & TPU/CUDA. */

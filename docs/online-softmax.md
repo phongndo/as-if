@@ -1,6 +1,9 @@
 # Scale-Invariant Power-of-Two Online Softmax & FlashAttention
 
-Why does changing batch size $B$ or FlashAttention tile size $B_c$ flip LLM tokens even at `temperature = 0`?
+See [the independent review](attention-boundary.md) for a gap-one
+counterexample to equivalence with the global leaf computation and
+the corrected scaling algorithm. The historical measurements below
+cover specific inputs and fixed traversal orders.
 
 1. **Formal Root-Cause Counterexample (`AsIf.OnlineSoftmax.standard_flash_rescale_not_distributive`)**:
    Standard FlashAttention rescales running denominators and value accumulators by $\alpha = \text{fl}(\exp(m_1 - m_2))$. Because $\alpha$ is not a power of two, IEEE-754 multiplication fails to distribute over IEEE-754 addition. We prove a minimal binary32 counterexample (`α = 0.75f`, `a = 1.0f`, `b = 1.0f + 2^(-23)`) where
@@ -11,7 +14,7 @@ Why does changing batch size $B$ or FlashAttention tile size $B_c$ flip LLM toke
    Proved directly over `AsIf.IEEE754` for all formats with even `f.n` (`binary16`, `bfloat16`, `binary32`, `binary64`) and all four IEEE-754 rounding modes (`rn`, `rd`, `ru`, `rz`), strictly within `[propext, Classical.choice, Quot.sound]`:
    - `scalef_neg_int_eq_scaleDown`: IEEE-754 `scalef(a, -s)` shifts only the exponent with **0 ULP** error whenever the result remains normal.
    - `fadd_scaleDown_distrib`, `fmul_scaleDown_distrib`, `fma_scaleDown_distrib`: power-of-two scaling distributes **bit-for-bit exactly** over IEEE-754 `add`, `mul`, and `fma`.
-   - `online_pow2_eq_twopass`: 1-pass tiled online accumulation (`onlineRun`) produces the **exact same IEEE-754 bit pattern** as 2-pass global accumulation (`twoPassRun`) for arbitrary tile streams under `NormalSafe` (normal intermediate range).
+   - `online_pow2_eq_twopass` compares folds over the **same summaries** with a normal-range hypothesis on each tile and prefix at the final scale.
    - `batch_eval_invariant`: row-independent canonical chunk reduction (`C = 16`) is bit-for-bit invariant to batch size $B$.
 
 3. **3-ISA Raw-Binary Machine-Code Equivalence (`OnlineRescale`)**:
@@ -58,5 +61,5 @@ Using our canonical 16-lane binary reduction tree and non-contracted Estrin-Horn
 
 ## Honest Scope & Caveats
 
-- `online_pow2_eq_twopass` requires `NormalSafe` (intermediate scaled exponents remain in binary32 normal range, i.e., logit spread $\Delta k \lesssim 126$, which holds for standard LLM attention logits; extreme outliers exceeding $\Delta k > 126$ underflow into subnormals where `scaleDown` no longer equals exact shifting).
+- A score spread bound alone is insufficient. Earlier product rounding may change the answer even for a one-bit shift.
 - Zen 5 AVX-512 proves the 40-byte `as_if_online_rescale_add16` kernel from raw ELF bytes; the outer loops, `exp2` polynomial, Vulkan shader, and Metal shader are verified by differential testing against the 2-pass reference and cross-silicon hash equality.

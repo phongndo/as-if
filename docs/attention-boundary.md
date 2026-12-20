@@ -87,3 +87,32 @@ uses ldexpf. This experiment neither runs PTX nor tests nvcc.
 
 The same premature saturation at 254 also appears by inspection in
 both hand-written Vulkan MHA shaders, Metal, and CUDA wrappers.
+
+## A single rounded shift
+
+[The shared CPU helper](../kernels/x86_64/scale_down.h) handles every
+finite binary32 input, both signs and every nonnegative int shift.
+It preserves the word on negative shifts or nonfinite inputs. It
+does not emulate exception flags. With encoded exponent e, subtract
+s from the exponent if s < e. Otherwise form the integer significand
+m (with the hidden bit only if e > 0) and shift it right by
+k = s − max(e−1, 0). Shift zero is handled first. For 1 ≤ k ≤ 24,
+add 2^(k−1) − 1 plus bit k of m before shifting. This rounds ties to
+even and lets a carry encode the smallest normal without a special case.
+The sum fits in 25 bits. For larger k the correctly signed result is zero.
+
+[ScaleRNE.down_eq_round and scalef_eq](../AsIf/Optimizations/ScaleRNE.lean)
+prove this arithmetic on the exact grid, including agreement with the
+modeled RNE instruction for finite x and an encoded negative integer
+exponent or −0. The general grid theorem also permits any natural shift
+without encoding it as a float. They do not verify the C bit operations
+or compiler. In particular, one correctly rounded scale still cannot in
+general be decomposed into two correctly rounded scales.
+
+The default test covers exponent and sign combinations at selected
+fraction words and boundary shifts. On z, `make scale-down-classes`
+gave zero differences from scalbnf in 420,572,804 comparisons. Along
+with the default cases, this covers each of the 2²⁴ significands for
+each k from 1 to 25 using exponent 0 or 254 and a positive sign. k=25
+represents the saturating branch. This is a reduction by arithmetic
+case, not a Cartesian product of all inputs and shifts.

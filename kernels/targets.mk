@@ -425,7 +425,7 @@ build/online_rescale-x86_64.o: kernels/x86_64/online_rescale.S kernels/targets.m
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-llm-softmax: tests/kernels/llm_softmax.c kernels/x86_64/llm_softmax.h tests/kernels/live.h build/online_rescale-x86_64.o kernels/targets.mk | build
+build/test-llm-softmax: tests/kernels/llm_softmax.c kernels/x86_64/llm_softmax.h kernels/x86_64/scale_down.h tests/kernels/live.h build/online_rescale-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< build/online_rescale-x86_64.o -lm -lmvec -o $@
 
 llm-softmax: build/test-llm-softmax
@@ -765,7 +765,7 @@ gpu-quantdot-soft: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
 gpu-quantdot: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-q4-q8 build/llm_q4_q8.spv
 
-build/test-llm-transformer: tests/kernels/llm_transformer.c kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-transformer: tests/kernels/llm_transformer.c kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_transformer.c build/rmsnorm-x86_64.o -lm -o $@
 
 .PHONY: llm-transformer
@@ -802,7 +802,7 @@ gpu-transformer-soft: $(TF_SPV) build/test-vulkan-llm-transformer
 gpu-transformer: $(TF_SPV) build/test-vulkan-llm-transformer
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-transformer
 
-build/test-llm-autoreg: tests/kernels/llm_autoreg.c kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-autoreg: tests/kernels/llm_autoreg.c kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_autoreg.c build/rmsnorm-x86_64.o -lm -o $@
 
 .PHONY: llm-autoreg
@@ -831,13 +831,13 @@ gpu-autoreg-soft: $(AR_SPV) build/test-vulkan-llm-autoreg
 gpu-autoreg: $(AR_SPV) build/test-vulkan-llm-autoreg
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-autoreg
 
-build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_paged_attn.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_paged_attn.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol.c build/rmsnorm-x86_64.o -lm -o $@
 
-build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol_serve.c build/rmsnorm-x86_64.o -lm -o $@
 
-build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -pthread tests/kernels/vulkan_llm_smol.c build/rmsnorm-x86_64.o -lvulkan -lm -o $@
 
 .PHONY: llm-smol llm-smol-serve gpu-smol
@@ -885,7 +885,7 @@ check: rsqrt-cr
 rsqrt-cr: build/test-rsqrt-cr
 	./build/test-rsqrt-cr
 
-build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
 
 .PHONY: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn math-core-cr
@@ -893,7 +893,7 @@ check: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn ma
 llm-frontiers: build/test-llm-frontiers
 	./build/test-llm-frontiers
 
-build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_sampling.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_sampling.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_sampling.c build/rmsnorm-x86_64.o -lm -o $@
 
 llm-sampling: build/test-llm-sampling
@@ -912,7 +912,7 @@ layernorm-text: proof build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesSum32 as_if_layernorm_sum32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesVar32 as_if_layernorm_var32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 
-build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_paged_attn.c build/rmsnorm-x86_64.o -lm -o $@
 
 llm-paged-attn: build/test-llm-paged-attn
@@ -936,7 +936,7 @@ math-core-avx512: build/test-math-core-avx512
 math-core-avx512-all: build/test-math-core-avx512
 	./build/test-math-core-avx512 --all
 
-build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h kernels/x86_64/math_core_cr.h kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
+build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h kernels/x86_64/scale_down.h kernels/x86_64/math_core_cr.h kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/sci_linalg.c -lm -o $@
 
 sci-linalg: build/test-sci-linalg
@@ -1322,3 +1322,19 @@ lowering: | build
 artifacts: objects shader
 	sha256sum build/bf16-{x86_64,aarch64}.o.text $(VK) >build/sha256sums
 	cat build/sha256sums
+
+.PHONY: scale-down scale-down-classes
+check: scale-down
+
+build/test-scale-down: tests/kernels/scale_down.c kernels/x86_64/scale_down.h kernels/x86_64/llm_softmax.h kernels/x86_64/sci_linalg.h kernels/x86_64/rsqrt_cr.h kernels/x86_64/math_core_cr.h kernels/targets.mk | build
+	clang $(FLAGS) $< -lm -o $@
+
+build/test-attention-boundary: tests/kernels/attention_boundary.c kernels/x86_64/scale_down.h kernels/x86_64/llm_softmax.h kernels/targets.mk | build
+	clang $(FLAGS) $< -lm -o $@
+
+scale-down: build/test-scale-down build/test-attention-boundary
+	./build/test-scale-down
+	./build/test-attention-boundary
+
+scale-down-classes: build/test-scale-down
+	./build/test-scale-down --classes
