@@ -184,3 +184,40 @@ mask contains one bit per LLVM floating-point predicate, including
 both unconditional values. The failures are concentrated in the above
 NaN cases. Repeated input words at the same threshold do not constitute
 independent discoveries.
+
+### Corrected comparison folding
+
+After [the call gate](../llvm/MathContract.h), the affected matchers
+handle unconditional predicates and NaN thresholds before building IR
+or searching ordered ranges. On the reduced module, each return is
+now the expected constant both directly and after O3. The fixtures
+are part of `make math-contracts`.
+
+On z, rebuilding the plugin with the flags in
+[targets.mk](../llvm/targets.mk) and rerunning the same grid with
+the corrected code gave **zero mismatches in 5,501,876 masks** at
+both O0 and O3. The [generator](../tests/llvm/adversarial/predicates.py)
+produces separate modules for 34 pipelines, each with one independent
+single-use call per predicate and alternating operand orders. It runs
+the pass before generic optimization, links the modules, runs the
+requested default optimization pipeline and lowers with llc. The
+input and reference pairs have SHA-256
+`a5a3b75b7db1b62aff3f0c8eaa634abfc35e84f2bf8526e38db619b309eb97c0`.
+There are 239,212 such pairs across the tested expressions. The input
+grid includes every binary exponent, reflected words, neighbors of
+representative constants and words mined from the emitted IR. Extraction
+of integer encodings is heuristic. There are 23 threshold words per
+expression including both zeros, infinities and a quiet NaN.
+
+30,388 of 31,280 original call sites disappeared at the plugin step.
+For untranslated calls the probe links the corresponding C candidate
+under a private test name. A mask can include both types. The
+[driver](../tests/llvm/adversarial/predicates.c) compares to the
+[Arb reference](math-audit.md) or to the specific composite arithmetic
+graph. For composite sigmoid, the exp result comes from Arb and the
+remaining add and divide run in binary32. For reciprocal of sqrt the
+reference is host `1.0f / sqrtf(x)`, which also tests zero signs but
+can share a hardware lowering with untranslated code. The lgamma
+expression is lgamma(abs(x)). These experiments sample binary32
+comparisons. They neither test all thresholds nor validate binary64,
+other library implementations, or the separate hypot pipeline.

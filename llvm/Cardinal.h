@@ -167,8 +167,10 @@ struct CardinalPass : llvm::PassInfoMixin<CardinalPass> {
       if (CI->getFastMathFlags().any())
         continue;
       llvm::APFloat APV = CFP->getValueAPF();
-      if (APV.isNaN())
+      if (asif::foldTrivialComparison(FC, CI, APV)) {
+        Changed = true;
         continue;
+      }
       float C = APV.convertToFloat();
       llvm::Value *X = CI->getArgOperand(0);
       llvm::IRBuilder<> B(FC);
@@ -188,8 +190,6 @@ struct CardinalPass : llvm::PassInfoMixin<CardinalPass> {
         if (P == llvm::FCmpInst::FCMP_ORD)
           return isEven ? B.CreateFCmpORD(X, X)
                         : B.CreateFCmpOGE(X, llvm::ConstantFP::get(X->getType(), -1.0));
-        if (P == llvm::FCmpInst::FCMP_FALSE)
-          return B.getFalse();
         if (P == llvm::FCmpInst::FCMP_ONE) {
           uint32_t eqLo = 1u, eqHi = 0u;
           if (isAntiKind(K)) {

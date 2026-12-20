@@ -198,6 +198,12 @@ def check(plugin, historical):
             result = transform(plugin, "as-if-century", src, assume)
             if "%y = call float @sechf" not in result:
                 raise SystemExit(f"lost call in {fixture_name} with {assume=}")
+    src = (HERE / "nan.ll").read_text()
+    passes = "as-if-trigamma,as-if-bessel-i,as-if-bessel-k,as-if-logit,as-if-century"
+    for pipeline in [passes, f"function({passes}),default<O3>"]:
+        result = transform(plugin, pipeline, src)
+        if re.findall(r"ret i1 (\w+)", result) != ["false"] + ["true"] * 4:
+            raise SystemExit(f"incorrect NaN or constant predicate under {pipeline}")
     src = (HERE / "hypot-noop.ll").read_text()
     if "freeze" in transform(plugin, "as-if-hypot", src):
         raise SystemExit("failed hypot match changed IR")

@@ -243,3 +243,8 @@ use an [explicit numerical assumption](compiler-audit.md#opt-in-boundary-for-num
 Ordinary unmarked libm calls are ineligible by default. The global
 flag on these experiments has no independent evidence for an arbitrary
 libm or dynamically bound function.
+
+Use `nix develop .#oracle --command make math-preimages` for the native
+binary32 predicate experiment. After that build a smaller rerun can use
+`python3 -B tests/llvm/adversarial/predicates.py --groups trigamma logit --level O0 O3`.
+The generator overwrites its scratch files in `build/preimages`.

@@ -122,15 +122,14 @@ struct LogitPass : PassInfoMixin<LogitPass> {
         continue;
 
       const APFloat &AP = CFP->getValueAPF();
+      if (asif::foldTrivialComparison(Cmp, CI, AP)) {
+        Changed = true;
+        continue;
+      }
       IRBuilder<> B(Cmp);
       Src = asif::stableInput(B, Src);
-      Value *Rep = nullptr;
-      if (AP.isNaN()) {
-        Rep = ConstantInt::get(Cmp->getType(), FCmpInst::isUnordered(P));
-      } else {
-        float C = AP.convertToFloat();
-        Rep = logit_detail::emitCompare(B, Src, K, P, C);
-      }
+      float C = AP.convertToFloat();
+      Value *Rep = logit_detail::emitCompare(B, Src, K, P, C);
       Cmp->replaceAllUsesWith(Rep);
       Cmp->eraseFromParent();
       if (CI->use_empty())

@@ -559,3 +559,7 @@ check: math-contracts
 math-contracts: $(PLUGIN)
 	python3 -B tests/llvm/adversarial/contracts.py
 	sh tests/llvm/adversarial/libm.sh
+
+.PHONY: math-preimages
+math-preimages: $(PLUGIN) build/oracle
+	python3 -B tests/llvm/adversarial/predicates.py --level O0 O3

@@ -214,15 +214,14 @@ struct BesselIPass : PassInfoMixin<BesselIPass> {
         continue;
 
       const APFloat &AP = CFP->getValueAPF();
+      if (asif::foldTrivialComparison(Cmp, CI, AP)) {
+        Changed = true;
+        continue;
+      }
       IRBuilder<> B(Cmp);
       Src = asif::stableInput(B, Src);
-      Value *Rep = nullptr;
-      if (AP.isNaN()) {
-        Rep = ConstantInt::get(Cmp->getType(), FCmpInst::isUnordered(P));
-      } else {
-        float C = AP.convertToFloat();
-        Rep = besseli_detail::emitCompare(B, Src, K, P, C);
-      }
+      float C = AP.convertToFloat();
+      Value *Rep = besseli_detail::emitCompare(B, Src, K, P, C);
       Cmp->replaceAllUsesWith(Rep);
       Cmp->eraseFromParent();
       if (CI->use_empty())

@@ -28,6 +28,22 @@ inline llvm::Value *stableInput(llvm::IRBuilder<> &B, llvm::Value *X) {
              : B.CreateFreeze(X, "asif.input");
 }
 
+// For scalar comparisons, the constant predicates and a NaN threshold
+// need no range search. LLVM isUnordered deliberately excludes FCMP_TRUE.
+// Call only after the call eligibility and single-use checks.
+inline bool foldTrivialComparison(llvm::FCmpInst *Cmp, llvm::CallInst *Call,
+                                  const llvm::APFloat &Threshold) {
+  using namespace llvm;
+  auto P = Cmp->getPredicate();
+  if (P != FCmpInst::FCMP_TRUE && P != FCmpInst::FCMP_FALSE && !Threshold.isNaN())
+    return false;
+  bool Result = P == FCmpInst::FCMP_TRUE || FCmpInst::isUnordered(P);
+  Cmp->replaceAllUsesWith(ConstantInt::get(Cmp->getType(), Result));
+  Cmp->eraseFromParent();
+  Call->eraseFromParent();
+  return true;
+}
+
 // Shared gate for named functions and libm-like intrinsics. Individual
 // matchers must additionally check the particular symbol, arity and shape.
 inline llvm::Function *mathFunction(const llvm::CallInst *Call) {

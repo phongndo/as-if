@@ -31,7 +31,7 @@ static inline float evalKind(Kind K, float x) {
 
 static inline bool evalPred(FCmpInst::Predicate P, float a, float b) {
   if (std::isnan(a) || std::isnan(b))
-    return FCmpInst::isUnordered(P);
+    return P == FCmpInst::FCMP_TRUE || FCmpInst::isUnordered(P);
   switch (P) {
   case FCmpInst::FCMP_OEQ: case FCmpInst::FCMP_UEQ: return a == b;
   case FCmpInst::FCMP_OGT: case FCmpInst::FCMP_UGT: return a > b;
@@ -151,10 +151,14 @@ struct TrigammaPass : PassInfoMixin<TrigammaPass> {
         continue;
       if (!CI->hasOneUse())
         continue;
+      if (asif::foldTrivialComparison(Cmp, CI, CFP->getValueAPF())) {
+        Changed = true;
+        continue;
+      }
       float C = CFP->getValueAPF().convertToFloat();
       // For trigammaf, negative non-pole values satisfy psi_1(x) > 5*pi^2/6 > 8.22467.
-      // Refuse thresholds C > 8.0f (or NaN) where negative branches cross C!
-      if (K == trigamma_detail::Kind::Trigamma && (std::isnan(C) || C > 8.0f))
+      // Refuse thresholds C > 8.0f where negative branches can cross C.
+      if (K == trigamma_detail::Kind::Trigamma && C > 8.0f)
         continue;
       IRBuilder<> B(Cmp);
       Src = asif::stableInput(B, Src);

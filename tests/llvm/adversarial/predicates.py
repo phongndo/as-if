@@ -282,11 +282,23 @@ def run(args):
         subprocess.run(
             [
                 "opt",
-                f"-passes=default<{level}>",
-                "-verify-each",
+                f"-passes=verify,default<{level}>,verify",
                 module,
                 "-o",
                 optimized,
+            ],
+            check=True,
+        )
+        obj = optimized.with_suffix(".o")
+        subprocess.run(
+            [
+                "llc",
+                "-O2" if level == "Os" else f"-{level}",
+                "-filetype=obj",
+                "-relocation-model=pic",
+                optimized,
+                "-o",
+                obj,
             ],
             check=True,
         )
@@ -304,7 +316,7 @@ def run(args):
                 "-fno-lto",
                 f"-I{BUILD}",
                 SOURCE / "predicates.c",
-                optimized,
+                obj,
                 "build/oracle-candidate.o",
                 "-lm",
                 "-o",

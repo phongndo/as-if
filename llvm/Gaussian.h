@@ -160,8 +160,10 @@ struct GaussianPass : llvm::PassInfoMixin<GaussianPass> {
       if (CI->getFastMathFlags().any())
         continue;
       llvm::APFloat APV = CFP->getValueAPF();
-      if (APV.isNaN())
+      if (asif::foldTrivialComparison(FC, CI, APV)) {
+        Changed = true;
         continue;
+      }
       float C = APV.convertToFloat();
       llvm::Value *X = CI->getArgOperand(0);
       llvm::IRBuilder<> B(FC);
@@ -183,8 +185,6 @@ struct GaussianPass : llvm::PassInfoMixin<GaussianPass> {
           return isEven ? B.CreateFCmpORD(X, X)
                         : B.CreateFCmpOGE(X, llvm::ConstantFP::get(X->getType(), 0.0));
         }
-        if (P == llvm::FCmpInst::FCMP_FALSE)
-          return B.getFalse();
         if (P == llvm::FCmpInst::FCMP_ONE) {
           // f(x) != c (ordered) <=> (in valid domain) && !(f(x) == c)
           uint32_t eqLo, eqHi;
