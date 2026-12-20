@@ -16,9 +16,10 @@ OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-eac
 OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
 OPT_SIGMOID := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sigmoid -verify-each
 OPT_ATAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-atan -verify-each
+OPT_ASINACOS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asin-acos -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/TanhErf.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -198,4 +199,16 @@ atan-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/atan_native.c build/atan_native.opt.o -lm -o build/test-atan-llvm
 	./build/test-atan-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native multiarch-codegen
+.PHONY: asinacos-ir asinacos-native
+asinacos-ir: $(PLUGIN)
+	$(OPT_ASINACOS) -S tests/llvm/asinacos.ll -o build/asinacos.after.ll
+	FileCheck tests/llvm/asinacos.ll --input-file=build/asinacos.after.ll
+
+asinacos-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/asinacos_native.c -o build/asinacos_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-asin-acos),default<O3>" -verify-each build/asinacos_native.before.ll -o build/asinacos_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/asinacos_native.opt.bc -o build/asinacos_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/asinacos_native.c build/asinacos_native.opt.o -lm -o build/test-asinacos-llvm
+	./build/test-asinacos-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native multiarch-codegen

@@ -1,6 +1,7 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
 #include "ActGate.h"
+#include "AsinAcos.h"
 #include "Atan.h"
 #include "BFOne.h"
 #include "Cbrt.h"
@@ -235,6 +236,7 @@ enum class Strategy {
   Rsqrt,
   Sigmoid,
   Atan,
+  AsinAcos,
   TanhErf
 };
 
@@ -398,6 +400,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return asif::foldSigmoid(Cmp);
   if (Kind == Strategy::Atan)
     return asif::foldAtan(Cmp);
+  if (Kind == Strategy::AsinAcos)
+    return asif::foldAsinAcos(Cmp);
   if (Kind == Strategy::TanhErf)
     return asif::foldTanhErf(Cmp);
   Pred P = Cmp.getPredicate();
@@ -490,6 +494,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::Sigmoid));
                   else if (Name == "as-if-atan")
                     FPM.addPass(AsIfPass(Strategy::Atan));
+                  else if (Name == "as-if-asin-acos")
+                    FPM.addPass(AsIfPass(Strategy::AsinAcos));
                   else if (Name == "as-if-tanh-erf")
                     FPM.addPass(AsIfPass(Strategy::TanhErf));
                   else

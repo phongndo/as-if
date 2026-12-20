@@ -101,7 +101,9 @@ import AsIf.RISCV.EFTDot2RVV
 import AsIf.RISCV.RMSNormRVV
 import AsIf.RISCV.LayerNormRVV
 import AsIf.RISCV.OnlineRescaleRVV
+import AsIf.RISCV.PackedGemmRVV
 import AsIf.Optimizations.TanhErfCompare
 import AsIf.Optimizations.SigmoidCompare
 import AsIf.Optimizations.ActivationCR
 import AsIf.Optimizations.AtanCompare
+import AsIf.Optimizations.AsinAcosCompare

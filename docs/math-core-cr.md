@@ -385,6 +385,54 @@ semantics of source IR!) and `as_if_sigmoidf_cr` for direct 0-ULP calls:
   - `1/(1+expf(-x)) > 0.5f`: **`0.0246 ns/el`** vs Clang+glibc vectorized `1.193 ns/el` (**`48.6×` speedup**)
   - `1/(1+expf(-x)) >= 0.8f`: **`0.0246 ns/el`** vs Clang+glibc vectorized `1.189 ns/el` (**`48.3×` speedup**)
 
+## 13th & 14th Pure-FP32 0-ULP Kernels (`as_if_asinf_cr` & `as_if_acosf_cr` — Zero Extra LUTs!) + LLVM 23 `as-if-asin-acos` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) extends our
+zero-FP64, 0-ULP math core to **14 functions (`60,129,542,144` exhaustively
+verified inputs)** with **`as_if_asinf_cr`** and **`as_if_acosf_cr`** using
+**`0 B` of lookup tables**: a single degree-12 Chebyshev double-float
+polynomial $P(t) \approx (\arcsin(\sqrt{t}) - \sqrt{t})/t^{3/2}$ on $[0, 0.25]$
+(`-53.5` bits relative accuracy) serves BOTH branches ($|x| \le 0.5$ directly;
+$0.5 < |x| < 1$ via exact Sterbenz $z = \tfrac{1}{2}(1-|x|)$ + exact FMA
+residual $\sqrt{z}$ DF refinement) and BOTH functions:
+
+| Function | LUT Bytes | CEGIS Hard Points | All-$2^{32}$ Errors (Zen 5 & M5 Pro) | Canonical Cross-Silicon Hash | **Apple macOS `libSystem` Errors (all $2^{32}$)** | **IEEE-754 `binary64` Double-Rounding Traps Beaten** |
+| :--- | ---: | ---: | :---: | :---: | ---: | :---: |
+| **`as_if_asinf_cr`** | **`0 B`** | `5` (pos, odd sym.) | **`0 / 4,294,967,296`** | `479ee144a6dfda41` | **`581,248`** | `0` |
+| **`as_if_acosf_cr`** | **`0 B`** | `10` | **`0 / 4,294,967,296`** | `274a884227fa511b` | **`475,118`** | **`2`** (`0x328885a3`, `0x39826222`) |
+
+*Binary64 double-rounding discovery (120-digit verified)*: On `x = 0x328885a3`
+(`acos(x) - mid = +6.1232e-17`) and `x = 0x39826222` (`acos(x) - mid =
++9.9740e-18`), IEEE-754 `binary64` `acos((double)x)` rounds to the **exact**
+binary32 midpoint (`f64 - mid == 0`), causing `(float)acos((double)x)` to break
+the tie to even and return the wrong bits (`0x3fc90fda` and `0x3fc907b4`),
+whereas our pure-FP32 `as_if_acosf_cr` returns the true 0-ULP bits (`0x3fc90fdb`
+and `0x3fc907b5`).
+
+### New LLVM 23 Optimization Pass: `as-if-asin-acos` ([llvm/AsinAcos.h](../llvm/AsinAcos.h))
+
+Unlike total monotone passes (`tanh`, `erf`, `sigmoid`, `atan`), `asinf`
+(monotone) and `acosf` (antitone) are **partial** on `[-1, 1]` and return `NaN`
+for all `|x| > 1`. Grounded in
+[AsIf/Optimizations/AsinAcosCompare.lean](../AsIf/Optimizations/AsinAcosCompare.lean)
+(`DomainMonotone`, `DomainAntitone`, constructive refutations
+`asin_unbounded_cut_unsound` / `acos_unbounded_cut_unsound` proving domain
+guards are mathematically mandatory, and `acos_f64_double_rounding_traps`),
+`as-if-asin-acos` eliminates `asinf`/`acosf`/`@llvm.{asin,acos}.f32`/`as_if_{asin,acos}f_cr`
+comparisons across **all 16 IEEE-754 ordered and unordered predicates** (zero
+fast-math flags) into domain-guarded closed-interval compares:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/asinacos.ll](../tests/llvm/asinacos.ll)):
+  Verifies monotone `asinf < 1.0`, antitone `acosf < 1.0`, unordered `acosf ugt 1.0`,
+  `@llvm.asin.f32 >= 0.5`, single-point collapse `@llvm.acos.f32 == 0.0` (`x == 1.0`),
+  unreachable `asinf > 2.0`, `as_if_acosf_cr >= pi/2` (trap #1 boundary), and refuses
+  `fast`, dynamic thresholds, `errno`-observable calls, and `NaN` thresholds.
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/asinacos_native.c](../tests/llvm/asinacos_native.c), `make asinacos-ir asinacos-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`16.23 s`, including ordered, unordered, `|x|>1` NaN, signed zeros, and BOTH binary64 trap boundaries!)
+  - `asinf(x) < 1.0f`: **`0.0259 ns/el`** vs `glibc` `4.1446 ns/el` (**`159.78×` speedup**)
+  - `acosf(x) < 1.0f`: **`0.0258 ns/el`** vs `glibc` `4.0809 ns/el` (**`158.25×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native replay
 ```

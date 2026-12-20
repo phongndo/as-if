@@ -657,15 +657,19 @@ build/layernorm_rvv-riscv64.o: kernels/riscv/layernorm_rvv.S kernels/targets.mk 
 build/online_rescale_rvv-riscv64.o: kernels/riscv/online_rescale_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/packed_gemm_rvv-riscv64.o: kernels/riscv/packed_gemm_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.LayerNormRVV.bytesSum as_if_layernorm_sum_rvv_step build/layernorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.LayerNormRVV.bytesVar as_if_layernorm_var_rvv_step build/layernorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.OnlineRescaleRVV.bytes as_if_online_rescale_rvv_step build/online_rescale_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.PackedGemmRVV.bytes as_if_rvv_gemm_2x2_block32 build/packed_gemm_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
