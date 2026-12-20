@@ -1,5 +1,6 @@
 // Exact preimages of comparisons in ordinary (unconstrained) LLVM IR.
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
+#include "Acosh.h"
 #include "ActGate.h"
 #include "AsinAcos.h"
 #include "AsinhAtanh.h"
@@ -511,6 +512,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::Expm1Log1pPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
+                  else if (Name == "as-if-acosh")
+                    FPM.addPass(asif::AcoshPass());
                   else if (Name == "as-if-tanh-erf")
                     FPM.addPass(AsIfPass(Strategy::TanhErf));
                   else

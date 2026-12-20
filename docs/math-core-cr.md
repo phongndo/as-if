@@ -691,6 +691,64 @@ underflow plateau refutation for `exp10f(x) == 0.0f` (`x ≤ 0xc2349e35`):
   - `exp10f(x) < 100.0f`: **`0.0237 ns/el`** vs `glibc` `1.2662 ns/el` (**`53.53×` speedup**)
   - `log10f(x) < 2.0f`: **`0.0256 ns/el`** vs `glibc` `1.7050 ns/el` (**`66.51×` speedup**)
 
+## 23rd & 24th Pure-FP32 0-ULP Kernels (`as_if_acoshf_cr` & `as_if_tanf_cr` — Complete 24-Function C99 + ML Zero-FP64 Math Core = 515.4 BILLION Verified Evaluations!) + THIRD Real NVIDIA CUDA FP64 TMD Bug + LLVM 23 `as-if-acosh` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes our
+**24-function C99 + ML zero-FP64, 0-ULP math core (`103,079,215,104` exhaustively
+verified binary32 inputs across ALL FIVE backends = `515,396,075,520` (`515.4
+BILLION`) evaluations with `0` errors!)** with **`as_if_acoshf_cr`** (28 hard
+points, reusing `asif_log_df` + `asif_sqrt_df2`) and **`as_if_tanf_cr`** (30
+positive hard points, odd symmetry, reusing Payne-Hanek + `ASIF_SIN64`/`ASIF_COS64`
++ `asif_df_div`) with **`0 B` extra LUTs**:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_acoshf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `166fb973e132ecc4` | `8,257` | **`619,685,455` (`14.43%`!)** | **`243,236,754` (`5.66%`)** | **`15.44 Gelem/s` (`6.14×`)** |
+| **`as_if_tanf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `1b2b9ef9989b96cd` | **`164,234,466` (`3.82%`!)** | **`1,232,011,754` (`28.69%`!!)** | **`836,917,130` (`19.49%`!!)** | **`10.00 Gelem/s` (`2.87×`)** |
+
+- **THIRD Real NVIDIA CUDA FP64 Table-Maker's Dilemma Bug Discovery (`acosh(double)` on `u = 0x5e68984e`)**:
+  During our exhaustive all-$2^{32}$ Tesla T4 sweep of `as_if_acoshf_cr`, our
+  pure-FP32 kernel disagreed with NVIDIA CUDA's own FP64 `(float)acosh((double)x)`
+  on `u = 0x5e68984e` (`x = 4.1900579438e+18`). 200-digit arbitrary-precision
+  verification proves exact `acosh(x) = 43.57239341735839304155…` lies
+  **`-0.759412` `binary64` ULPs BELOW** the `binary32` midpoint
+  `43.5723934173583984375` — so true 0-ULP `acoshf(x)` is **`0x422e4a21`**
+  (returned by our pure-FP32 `as_if_acoshf_cr` AND Linux `glibc`), whereas
+  NVIDIA CUDA's FP64 `(float)acosh((double)x)` misrounds to **`0x422e4a22`**
+  (formalized in `AsIf.AcoshCompare.acosh_nvidia_cuda_fp64_tmd_bug`, joining
+  CUDA `cos(double)` `0x4119553c` and CUDA `log10(double)` `0x13ae78d3`)!
+- **BOTH 150-Digit IEEE-754 `binary64` Double-Rounding Traps Beaten (`acoshf`)**:
+  On `0x655890d3` (`binary64 = 0x4254d1f8` vs exact `0x4254d1f9`) and `0x6eb1a8ec`
+  (`binary64 = 0x42845a88` vs exact `0x42845a89`), `as_if_acoshf_cr` returns the
+  exact 150-digit correctly-rounded result across all 5 backends!
+- **Cross-Vendor GPU & SIMD Evidence (`515.4 BILLION` Cumulative Verified Evaluations!)**:
+  - Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_acoshtan_evidence.txt`):
+    `0 / 8.59B` (`7.49`/`8.67 Gelem/s`), exposing **`1.852B`** Metal 4 errors
+    (**`14.664 BILLION`** total Metal 4 GPU errors across all **24 functions**!).
+  - NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_acoshtan_evidence.txt`):
+    `2,328` PTX lines, **`0` approx leaks**, `0 / 8.59B`, **`15.44`/`10.00 Gelem/s`**
+    (**`6.14×`/`2.87×`** faster than CUDA FP64), exposing **`1.080B`** CUDA errors
+    (**`5.217 BILLION`** total CUDA errors across all **24 functions**!).
+  - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_acoshtan_evidence.txt`):
+    `0 / 8.59B` (`14.91`/`21.80 ns/el`, `1.96×`/`2.24×` vs scalar), exposing **`164.2M`** macOS `libSystem` `tanf` errors!
+  - AMD Zen 5 16-wide AVX-512: `0 / 8.59B` (`9.903`/`13.116 ns/el`, **`5.05×`/`4.91×`** vs scalar).
+
+### New LLVM 23 Optimization Pass: `as-if-acosh` ([llvm/Acosh.h](../llvm/Acosh.h))
+
+Introduces **Lower-Bounded Non-Negative Monotone Preimage Elimination**
+(`LowerDomainMonotone` in [AsIf/Optimizations/AcoshCompare.lean](../AsIf/Optimizations/AcoshCompare.lean)):
+proves exact zero/infinity preimages (`acoshf(x) == 0.0f ↔ x == 1.0f`,
+`acoshf(x) == +Inf ↔ x == +Inf`), unconditional non-negativity (`¬(acoshf(x) < 0.0f)`),
+and constructive refutation of omitting the `1.0f ≤ x` lower domain guard:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/acosh.ll](../tests/llvm/acosh.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/acosh_native.c](../tests/llvm/acosh_native.c), `make acosh-ir acosh-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`13.74 s`, zero `acoshf` calls remaining in `acosh_native.opt.bc`)
+  - `acoshf(x) < 2.0f`: **`0.0252 ns/el`** vs `glibc` `2.6352 ns/el` (**`104.67×` speedup**)
+  - `acoshf(x) > 0.0f`: **`0.0227 ns/el`** vs `glibc` `2.6404 ns/el` (**`116.13×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native replay
 ```

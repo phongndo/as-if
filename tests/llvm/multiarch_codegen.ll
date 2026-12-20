@@ -22,6 +22,7 @@ declare float @expm1f(float) #0
 declare float @log1pf(float) #0
 declare float @exp10f(float) #0
 declare float @log10f(float) #0
+declare float @acoshf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -435,6 +436,29 @@ define i1 @log10_lt_two(float %x) {
 ; RISCV-NOT:   log10f
 ; RISCV:       fle.s
   %a = call float @log10f(float %x)
+  %r = fcmp olt float %a, 2.000000e+00
+  ret i1 %r
+}
+
+; acoshf(x) < 2.0f  -->  lower-bounded closed interval [1.0, k] (zero acoshf on every target!)
+define i1 @acosh_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acosh_lt_two
+; NVPTX-NOT:   acoshf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: acosh_lt_two:
+; AMDGCN-NOT:   acoshf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: acosh_lt_two:
+; AARCH64-NOT:   acoshf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: acosh_lt_two:
+; RISCV-NOT:   acoshf
+; RISCV:       fle.s
+  %a = call float @acoshf(float %x)
   %r = fcmp olt float %a, 2.000000e+00
   ret i1 %r
 }

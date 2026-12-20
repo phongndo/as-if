@@ -2148,4 +2148,165 @@ static inline float as_if_log10f_cr(float x) {
     return res.hi + res.lo;
 }
 
+/* ============================================================================
+ * 23. as_if_acoshf_cr(x) — 0-ULP pure-FP32 acosh(x) (0 B extra LUTs)
+ *
+ * Reuses `asif_log_df` and `asif_sqrt_df2` (0 B extra LUTs!).
+ *   - Domain [1.0f, +Inf]: x < 1 -> qNaN, x == 1 -> +0.0f, +Inf -> +Inf.
+ *   - Only 28 hard points across ALL 2^32 binary32 inputs (150-digit verified).
+ *   - Beats IEEE-754 binary64 `(float)acosh((double)x)` on BOTH double-rounding
+ *     traps: `0x655890d3 -> 0x4254d1f9` (f64 `0x4254d1f8`) and
+ *     `0x6eb1a8ec -> 0x42845a89` (f64 `0x42845a88`)!
+ * ============================================================================ */
+
+static const uint32_t ASIF_HARD_ACOSH[28][2] = {
+    { 0x3f803b30u, 0x3d76265fu },
+    { 0x41b5b653u, 0x40743387u },
+    { 0x41fc3f4du, 0x40849a89u },
+    { 0x4243b73eu, 0x4092ab4fu },
+    { 0x42afb693u, 0x40a566fbu },
+    { 0x43cee7aau, 0x40d6fe61u },
+    { 0x43db811au, 0x40d8e2a1u },
+    { 0x4559f1c7u, 0x410d9981u },
+    { 0x4708c6ecu, 0x413281bfu },
+    { 0x47c01e27u, 0x41430886u },
+    { 0x4c28a9eeu, 0x419261b3u },
+    { 0x4e05f412u, 0x41a6b811u },
+    { 0x5a1007c2u, 0x42163117u },
+    { 0x5b69c85fu, 0x421daca7u },
+    { 0x5c2ffb5eu, 0x42221563u },
+    { 0x5d0b2d5bu, 0x4226b0b1u },
+    { 0x64627fa3u, 0x424f7453u },
+    { 0x655890d3u, 0x4254d1f9u }, /* Beats FP64 double-rounding trap (f64 -> 0x4254d1f8) */
+    { 0x68a30aaau, 0x426717bfu },
+    { 0x6c9f23ebu, 0x427d2d35u },
+    { 0x6df054f2u, 0x42822f73u },
+    { 0x6eb1a8ecu, 0x42845a89u }, /* Beats FP64 double-rounding trap (f64 -> 0x42845a88) */
+    { 0x708d528du, 0x428970f1u },
+    { 0x7385dee8u, 0x4291a68du },
+    { 0x73e61451u, 0x4292bbd3u },
+    { 0x74096a73u, 0x429316d3u },
+    { 0x78bd0b73u, 0x42a03429u },
+    { 0x79f08b30u, 0x42a3754bu }
+};
+enum { ASIF_HARD_ACOSH_N = 28 };
+static const uint64_t ASIF_BLOOM1_ACOSH = 0xe1402286318ae090ULL;
+static const uint64_t ASIF_BLOOM2_ACOSH = 0xe12860aac2241114ULL;
+
+static inline float as_if_acoshf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ux < 0x3f800000u || ux > 0x7f800000u) return asif_mc_u2f(0x7fc00000u);
+    if (ux == 0x3f800000u) return 0.0f;
+    if (ux == 0x7f800000u) return x;
+    if (__builtin_expect(((ASIF_BLOOM1_ACOSH >> ((ux * 0x9e3779b1u) >> 26)) &
+                          (ASIF_BLOOM2_ACOSH >> ((ux * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_ACOSH_N; _hi++) {
+            if (ux == ASIF_HARD_ACOSH[_hi][0]) return asif_mc_u2f(ASIF_HARD_ACOSH[_hi][1]);
+        }
+    }
+    if (ux >= 0x47800000u) {
+        AsIfDF res = asif_log_df((AsIfDF){ x, 0.0f }, 1);
+        if (ux < 0x4c800000u) {
+            float inv_x = 1.0f / x;
+            res = asif_df_add_f(res, -0.25f * inv_x * inv_x);
+        }
+        return res.hi + res.lo;
+    }
+    if (ux < 0x40000000u) {
+        float t = x - 1.0f;
+        AsIfDF xp1 = asif_df_2sum(x, 1.0f);
+        AsIfDF d2 = asif_df_mul_f(xp1, t);
+        AsIfDF s = asif_sqrt_df2(d2);
+        AsIfDF u = asif_df_add_f(s, t);
+        if (u.hi < 0.0625f) {
+            float uh = u.hi;
+            float pt = fmaf(uh, asif_mc_u2f(0xbe000000u), asif_mc_u2f(0x3e124925u));
+            pt = fmaf(uh, pt, asif_mc_u2f(0xbe2aaaabu));
+            AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3e4ccccdu), asif_mc_u2f(0xb14ccccdu) }, uh * pt);
+            p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbe800000u), 0.0f }, asif_df_mul(p, u));
+            p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3eaaaaabu), asif_mc_u2f(0xb22aaaabu) }, asif_df_mul(p, u));
+            p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbf000000u), 0.0f }, asif_df_mul(p, u));
+            AsIfDF res = asif_df_add(u, asif_df_mul(p, asif_df_mul(u, u)));
+            return res.hi + res.lo;
+        }
+        AsIfDF y = asif_df_add_f(u, 1.0f);
+        AsIfDF res = asif_log_df(y, 0);
+        return res.hi + res.lo;
+    }
+    AsIfDF x2 = asif_df_2prod(x, x);
+    AsIfDF rad = asif_df_add_f(x2, -1.0f);
+    AsIfDF rt = asif_sqrt_df2(rad);
+    AsIfDF y = asif_df_add_f(rt, x);
+    AsIfDF res = asif_log_df(y, 0);
+    return res.hi + res.lo;
+}
+
+/* ============================================================================
+ * 24. as_if_tanf_cr(x) — 0-ULP pure-FP32 tan(x) (0 B extra LUTs)
+ *
+ * Reuses `asif_mc_trig_reduce` (Cody-Waite + 192-bit pure-integer Payne-Hanek),
+ * `asif_mc_sincos_reduced` (`ASIF_SIN64`/`ASIF_COS64`), and `asif_df_div` (0 B
+ * extra LUTs!). Only 30 positive hard points (odd symmetry) across ALL 2^32
+ * binary32 inputs (150-digit verified).
+ * ============================================================================ */
+
+static const uint32_t ASIF_HARD_TAN[30][2] = {
+    { 0x3e19205eu, 0x3e1a4733u },
+    { 0x408174ddu, 0x3fa29b31u },
+    { 0x43f683abu, 0xbe510ed9u },
+    { 0x48632aa3u, 0xbf4f824bu },
+    { 0x4872b9fau, 0xc12f32ddu },
+    { 0x4c0a82a3u, 0xbffd2655u },
+    { 0x4d7913bau, 0x3ee7dbf8u },
+    { 0x505b24ecu, 0xbf8fd6dfu },
+    { 0x520b67a9u, 0xbfaa3e32u },
+    { 0x575852f8u, 0xbfc0e1dau },
+    { 0x577b61e6u, 0xbf7727adu },
+    { 0x57ddad01u, 0x3e9f5671u },
+    { 0x5a848ab9u, 0xc0ea3967u },
+    { 0x5ba19165u, 0xbf7e6aa9u },
+    { 0x5d5873aeu, 0x3ea6bfedu },
+    { 0x5ef23c3fu, 0x3ffd27c1u },
+    { 0x613d28d9u, 0x3ec05657u },
+    { 0x6187688au, 0x3db012f5u },
+    { 0x61fe289fu, 0xbcb3073du },
+    { 0x65eb435bu, 0xbfbcdfafu },
+    { 0x670d6012u, 0xc05d70d7u },
+    { 0x6a70270cu, 0xc18c93aau },
+    { 0x6e398443u, 0xbf48c503u },
+    { 0x77b68a9fu, 0x3f1716e5u },
+    { 0x783b4e9cu, 0xc0eafe9du },
+    { 0x7945a734u, 0x3fbd2b95u },
+    { 0x79c42c65u, 0x3fa2e336u },
+    { 0x7a98d2c2u, 0x3f4aef73u },
+    { 0x7c9c3490u, 0x3f309e83u },
+    { 0x7dae7426u, 0x3f4ac6dbu }
+};
+enum { ASIF_HARD_TAN_N = 30 };
+static const uint64_t ASIF_BLOOM1_TAN = 0x20579830023c6613ULL;
+static const uint64_t ASIF_BLOOM2_TAN = 0x4cc04d080673a729ULL;
+
+static inline float as_if_tanf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) return x - x;
+    if (ax < 0x39800000u) return x;
+    if (__builtin_expect(((ASIF_BLOOM1_TAN >> ((ax * 0x9e3779b1u) >> 26)) &
+                          (ASIF_BLOOM2_TAN >> ((ax * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_TAN_N; _hi++) {
+            if (ax == ASIF_HARD_TAN[_hi][0]) return asif_mc_u2f(sign ^ ASIF_HARD_TAN[_hi][1]);
+        }
+    }
+    AsIfDF r, sv, cv;
+    int q = asif_mc_trig_reduce(asif_mc_u2f(ax), &r);
+    asif_mc_sincos_reduced(r, &sv, &cv);
+    AsIfDF res = (q & 1) ? asif_df_div((AsIfDF){ -cv.hi, -cv.lo }, sv)
+                         : asif_df_div(sv, cv);
+    float v = res.hi + res.lo;
+    return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
+}
+
 #endif

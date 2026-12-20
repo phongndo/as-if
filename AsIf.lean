@@ -123,3 +123,7 @@ import AsIf.X86.TRSMUpdate
 import AsIf.AArch64.TRSMUpdateNEON
 import AsIf.RISCV.TRSMUpdateRVV
 import AsIf.Optimizations.Exp10Log10Compare
+import AsIf.Optimizations.AcoshCompare
+import AsIf.X86.CompSGD
+import AsIf.AArch64.CompSGDNEON
+import AsIf.RISCV.CompSGDRVV
