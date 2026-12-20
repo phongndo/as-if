@@ -591,3 +591,15 @@ run_cmd do
 #print axioms AsIf.DetTraining.adamW_shard_independent
 #print axioms AsIf.DetTraining.flashBwdScoreGrad_congr
 #print axioms AsIf.ActivationGate.silu_neg_inf_is_nan
+#print axioms AsIf.Sampling.candBetter_irrefl
+#print axioms AsIf.Sampling.candBetter_asymm
+#print axioms AsIf.Sampling.candBetter_trans
+#print axioms AsIf.Sampling.candBetter_total_of_ne_idx
+#print axioms AsIf.Sampling.topP_1ulp_drift_flip_counterexample
+#print axioms AsIf.Sampling.topPPrefix_nonempty
+#print axioms AsIf.Sampling.topPPrefix_mono
+#print axioms AsIf.Sampling.minPFilter_keeps_head
+#print axioms AsIf.Sampling.philox4x32_10_zero_vector
+#print axioms AsIf.Sampling.philox_uniform24_exact_f32
+#print axioms AsIf.Sampling.sampleCDF_lt_length
+#print axioms AsIf.Sampling.sampleBatch_independent

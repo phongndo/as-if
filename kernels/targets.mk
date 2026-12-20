@@ -525,10 +525,16 @@ rsqrt-cr: build/test-rsqrt-cr
 build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
 
-.PHONY: llm-frontiers
-check: llm-frontiers
+.PHONY: llm-frontiers llm-sampling
+check: llm-frontiers llm-sampling
 llm-frontiers: build/test-llm-frontiers
 	./build/test-llm-frontiers
+
+build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_sampling.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) -pthread tests/kernels/llm_sampling.c build/rmsnorm-x86_64.o -lm -o $@
+
+llm-sampling: build/test-llm-sampling
+	./build/test-llm-sampling
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

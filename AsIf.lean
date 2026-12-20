@@ -80,3 +80,4 @@ import AsIf.Optimizations.RsqrtCR
 import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
+import AsIf.Optimizations.Sampling
