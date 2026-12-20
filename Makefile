@@ -61,20 +61,35 @@ asm: build/channel.ll
 bench-test: | build
 	python3 -B -m unittest discover -s benchmarks -v
 
-.PHONY: evidence
-evidence:
+EVIDENCE_CHECKS := evidence-core evidence-quotient evidence-vision evidence-bf16 evidence-inference evidence-math evidence-records
+.PHONY: evidence $(EVIDENCE_CHECKS)
+evidence: $(EVIDENCE_CHECKS)
+
+evidence-core:
 	python3 -B benchmarks/evidence.py
 	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes.json.gz
 	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes-hypot.json.gz
+
+evidence-quotient:
 	python3 -B benchmarks/quotient_evidence.py
+
+evidence-vision:
 	python3 -B benchmarks/nms_evidence.py
 	python3 -B benchmarks/tiles_evidence.py
+
+evidence-bf16:
 	python3 -B benchmarks/bfone_evidence.py
+
+evidence-inference:
 	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
 	python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
+
+evidence-math:
 	python3 -B benchmarks/hypot_evidence.py
 	python3 -B benchmarks/cbrt_evidence.py
 	python3 -B benchmarks/explog_evidence.py
+
+evidence-records:
 	python3 -B benchmarks/readout_evidence.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only

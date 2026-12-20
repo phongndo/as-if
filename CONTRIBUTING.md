@@ -24,3 +24,21 @@ For documentation and files with separate notices, follow the
 and preserve its original terms.
 
 Upstream projects have separate rules. Check their current licensing and AI disclosure policies before preparing a patch. Ask all relevant rightsholders before offering different terms.
+
+## Continuous integration
+
+Pull requests and pushes to main run four jobs in parallel. To reproduce
+them, use a clean checkout in the pinned shell for each command.
+
+| Command | Coverage |
+| --- | --- |
+| `make bench-test` | Fast regression tests for the benchmark tools |
+| `bash tools/ci.sh proofs` | Lean build, axiom audit, fresh replay, machine-code and shader checks, plus the full `make check` on supported CPUs |
+| `bash tools/ci.sh kernels` | LLVM transformations, cross-target code generation, discovery tests, exhaustive scalar BF16 and image checks, software Vulkan |
+| `bash tools/ci.sh evidence` | Recheck the archived experiments and recorded GPU evidence |
+
+The aggregate `check` requires every job to succeed. Review the run summary
+for missing CPU features. For hardware claims, attach results from the target
+device at the reviewed revision, following [VERIFICATION.md](VERIFICATION.md).
+For speed claims, follow the [benchmark protocol](benchmarks/README.md).
+CI checks the archived measurements without retiming the workloads.
