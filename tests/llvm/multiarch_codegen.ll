@@ -28,6 +28,9 @@ declare float @exp2m1f(float) #0
 declare float @log2p1f(float) #0
 declare float @exp10m1f(float) #0
 declare float @log10p1f(float) #0
+declare float @asinpif(float) #0
+declare float @acospif(float) #0
+declare float @atanpif(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -576,6 +579,74 @@ define i1 @log10p1_lt_one(float %x) {
 ; RISCV:       fle.s
   %l = call float @log10p1f(float %x)
   %r = fcmp olt float %l, 1.000000e+00
+  ret i1 %r
+}
+
+; asinpif(x) < 0.25f  -->  closed domain interval [-1.0f, cut] (zero asinpif on every target!)
+define i1 @asinpi_lt_quarter(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asinpi_lt_quarter
+; NVPTX-NOT:   asinpif
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: asinpi_lt_quarter:
+; AMDGCN-NOT:   asinpif
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: asinpi_lt_quarter:
+; AARCH64-NOT:   asinpif
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: asinpi_lt_quarter:
+; RISCV-NOT:   asinpif
+; RISCV:       fle.s
+  %a = call float @asinpif(float %x)
+  %r = fcmp olt float %a, 2.500000e-01
+  ret i1 %r
+}
+
+; acospif(x) < 0.25f  -->  antitone closed interval [cut, +1.0f] (zero acospif on every target!)
+define i1 @acospi_lt_quarter(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acospi_lt_quarter
+; NVPTX-NOT:   acospif
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: acospi_lt_quarter:
+; AMDGCN-NOT:   acospif
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: acospi_lt_quarter:
+; AARCH64-NOT:   acospif
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: acospi_lt_quarter:
+; RISCV-NOT:   acospif
+; RISCV:       fle.s
+  %a = call float @acospif(float %x)
+  %r = fcmp olt float %a, 2.500000e-01
+  ret i1 %r
+}
+
+; atanpif(x) < 0.25f  -->  single exact ordered comparison (zero atanpif on every target!)
+define i1 @atanpi_lt_quarter(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atanpi_lt_quarter
+; NVPTX-NOT:   atanpif
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: atanpi_lt_quarter:
+; AMDGCN-NOT:   atanpif
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: atanpi_lt_quarter:
+; AARCH64-NOT:   atanpif
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: atanpi_lt_quarter:
+; RISCV-NOT:   atanpif
+; RISCV:       fle.s
+  %a = call float @atanpif(float %x)
+  %r = fcmp olt float %a, 2.500000e-01
   ret i1 %r
 }
 

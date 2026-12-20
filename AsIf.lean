@@ -145,3 +145,7 @@ import AsIf.X86.MoETop2Merge
 import AsIf.AArch64.MoETop2MergeNEON
 import AsIf.RISCV.MoETop2MergeRVV
 import AsIf.Optimizations.Exp10m1Log10p1Compare
+import AsIf.X86.LoRAMerge
+import AsIf.AArch64.LoRAMergeNEON
+import AsIf.RISCV.LoRAMergeRVV
+import AsIf.Optimizations.InvTrigPiCompare

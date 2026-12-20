@@ -16,6 +16,7 @@
 #include "Exp2m1Log2p1.h"
 #include "Expm1Log1p.h"
 #include "Hypot.h"
+#include "InvTrigPi.h"
 #include "Odd.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
@@ -517,6 +518,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::Exp2m1Log2p1Pass());
                   else if (Name == "as-if-exp10m1-log10p1")
                     FPM.addPass(asif::Exp10m1Log10p1Pass());
+                  else if (Name == "as-if-inv-trigpi")
+                    FPM.addPass(asif::InvTrigPiPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

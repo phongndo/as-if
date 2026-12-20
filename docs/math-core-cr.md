@@ -922,6 +922,45 @@ Backed by [AsIf/Optimizations/Exp10m1Log10p1Compare.lean](../AsIf/Optimizations/
   - `exp10m1f(x) < 9.0f`: **`0.0339 ns/el`** vs `glibc` `2.3602 ns/el` (**`69.56×` speedup!**)
   - `log10p1f(x) < 1.0f`: **`0.0368 ns/el`** vs `glibc` `2.1641 ns/el` (**`58.76×` speedup!**)
 
+## 35th–37th Pure-FP32 0-ULP Kernels (Complete IEEE-754-2019 / C23 Half-Revolution Trig Suite: `as_if_asinpif_cr`, `as_if_acospif_cr`, `as_if_atanpif_cr` — `0 B` Extra LUTs! `794.6 BILLION` Verified Evaluations!) + LLVM 23 `as-if-inv-trigpi` Pass (`73.5×` / `74.2×` / `112.7×` Speedups!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **37
+functions (`158,913,789,952` exhaustively verified binary32 inputs across ALL
+FIVE backends = `794,568,949,760` (`794.6 BILLION`) evaluations with `0`
+errors!)** by completing ALL SIX IEEE-754-2019 / ISO C23 half-revolution
+trigonometric functions (`sinpi`, `cospi`, `tanpi`, **`asinpi`**, **`acospi`**,
+**`atanpi`**) with `0 B` extra lookup tables and vectorized Boldo-Melquiond
+round-to-odd addition (`asif_vmc_rto_add3` / `asif_nmc_rto_add3`):
+- `as_if_asinpif_cr`: only **8 positive hard points** (`0 B` extra LUTs).
+- `as_if_acospif_cr`: only **1 SINGLE hard point out of $2^{32}$** (`0x3f019994 -> 0x3ea97cf3` = `0.000000023%`!).
+- `as_if_atanpif_cr`: only **7 positive hard points** (`0 B` extra LUTs reusing `ASIF_ATAN8`), **beating IEEE-754 `binary64` `(float)atanpi((double)x)` on the genuine double-rounding trap pair `x = ±0x3f693531`** (`-0.025098` f64 ULPs below midpoint: exact `±0x3e70d331` vs `binary64` `±0x3e70d332`!).
+
+| Function | LUT / Hard Pts | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Zen 5 AVX-512** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Naive `asin/acos/atan(x)/π` Errors (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_asinpif_cr`** | **`0 B` / `8`** | **`0 / 4,294,967,296`** | `162c24358d63db21` | `7.273 ns/el` (`7.06×` vs scalar) | **`12.46 Gelem/s`** (`417.1 ms`) | **`17.93 Gelem/s` (`4.80×` vs FP64!)** | `1,074,907,494` (`25.03%`) / `1,008,111,328` (`23.47%`) |
+| **`as_if_acospif_cr`** | **`0 B` / `1`** | **`0 / 4,294,967,296`** | `f3c00d53cd75f19e` | `6.664 ns/el` (`9.23×` vs scalar) | **`16.04 Gelem/s`** (`333.2 ms`) | **`18.07 Gelem/s` (`5.21×` vs FP64!)** | `138,570,677` (`3.23%`) / `199,548,960` (`4.65%`) |
+| **`as_if_atanpif_cr`** | **`0 B` / `7`** | **`0 / 4,294,967,296`** | `656cc379449b7aa1` | **`7.365 ns/el` (`15.26×` vs scalar, `1.64×` vs glibc!)** | **`8.35 Gelem/s`** (`506.9 ms`) | **`11.81 Gelem/s` (`3.99×` vs FP64!)** | `1,179,805,024` (`27.47%`) / `1,271,209,948` (`29.60%`) |
+
+- **37-Function Cumulative Evidence (`794.6 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 12.88B` + `0 / 12.88B` vs glibc C23 CORE-MATH `asinpif`/`acospif`/`atanpif`!
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_invtrigpi_evidence.txt`): `0 / 12.88B` (`9.40` / `9.25` / `17.85 ns/el`), exposing `4.202B` naive macOS errors.
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_invtrigpi_evidence.txt`): `0 / 12.88B` (`12.46` / `16.04` / `8.35 Gelem/s`, filling a missing MSL gap where Apple provides `sinpi/cospi/tanpi` but omits `asinpi/acospi/atanpi`), bringing cumulative Metal 4 errors across ALL 37 functions to **`34,075,469,156` (`34.08 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_invtrigpi_evidence.txt`): `2,184` PTX lines, **`0` approx leaks**, `0 / 12.88B` true 160-digit errors (beating CUDA FP64 on `atanpi(±0x3f693531)`), **`17.93`/`18.07`/`11.81 Gelem/s`** (`4.80×`/`5.21×`/`3.99×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 37 functions to **`19,360,971,689` (`19.36 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-inv-trigpi` ([llvm/InvTrigPi.h](../llvm/InvTrigPi.h))
+
+Backed by [AsIf/Optimizations/InvTrigPiCompare.lean](../AsIf/Optimizations/InvTrigPiCompare.lean)
+(`asinpi_domain_exact`, `acospi_domain_exact`,
+`atanpi_saturation_plateau_refutation`, and `atanpi_f64_double_rounding_trap`):
+- **FileCheck & Refusal Controls** ([tests/llvm/invtrigpi.ll](../tests/llvm/invtrigpi.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/invtrigpi_native.c](../tests/llvm/invtrigpi_native.c), `make invtrigpi-ir invtrigpi-native`):
+  - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`29.39 s`, including the `atanpi(±0x3f693531)` `binary64` trap threshold `0x3e70d331`)
+  - `asinpif(x) < 0.25f`: **`0.0360 ns/el`** vs `glibc` `2.6461 ns/el` (**`73.54×` speedup!**)
+  - `acospif(x) < 0.25f`: **`0.0338 ns/el`** vs `glibc` `2.5101 ns/el` (**`74.23×` speedup!**)
+  - `atanpif(x) < 0.25f`: **`0.0306 ns/el`** vs `glibc` `3.4520 ns/el` (**`112.66×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native replay
 ```
