@@ -230,6 +230,39 @@ addition (`asif_mc_rto_add3`) in the `|x| < 0.0625` Taylor regime:
     **`170,681,927`** rounding errors across $2^{32}$ (and drifts across OS vendors:
     `41,652` errors on Linux glibc vs `41,656` on macOS libSystem on the 1M stratified grid).
 
+## 8th & 9th Pure-FP32 0-ULP LLM Activations: `as_if_siluf_cr` & `as_if_geluf_cr` (38.65B Total Verified Inputs!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands the
+zero-FP64, zero-`libm`, 0-ULP math core to the two dominant modern Transformer
+FFN activations, formally backed by [AsIf/Optimizations/ActivationCR.lean](../AsIf/Optimizations/ActivationCR.lean)
+(`subnormal_tie_break_pos_exact`, `subnormal_tie_break_neg_exact`,
+`f64_double_round_iff_pos`, `f64_double_round_iff_neg`, `subnormal_f64_bug_count`,
+`gelu_exponent_exact_square`):
+
+| Activation | Extra LUTs | Hard Points (all $2^{32}$) | Exhaustive All-$2^{32}$ + Near-Midpoint (90–130 Digits) | **IEEE-754 Binary64 Errors Beaten** | Stock FP32 Double-Round Errors | Canonical Cross-Silicon Hash (Zen 5 == M5 Pro) |
+| :--- | :--- | :---: | :---: | ---: | ---: | :--- |
+| **`as_if_siluf_cr(x)`** (`x/(1+e^-x)`) | **0 B** (reuses `EXP2`) | **`9`** | **`0 / 4,294,967,296`** (`1,032` near-mids @ 120 digits) | **`8,388,608`** (`2^23` subnormal/min-normals!) | `176,147,058` + NaN at `-Inf` | `e1c5b3d829ca422e` |
+| **`as_if_geluf_cr(x)`** (`0.5x(1+erf(x/√2))`) | `112 B` (14 DF `z·erfcx`) | **`11`** | **`0 / 4,294,967,296`** (`954` near-mids @ 90–130 digits) | **`8,388,610`** (`2^23` subnormals **+ 2 normal inputs!**) | `164,349,126` + tail cancel | `eccf84dbc3611e90` |
+
+- **Discovery 1 — Universal `2^23 = 8,388,608` Binary64 Subnormal/Min-Normal Trap**:
+  Because both `silu(x) = x/2 + x^2/4 - …` and `gelu(x) = x/2 + x^2/√(2π) - …`
+  have a strictly positive quadratic term `+c·x^2 > 0`, every subnormal and
+  min-normal `ax < 0x01000000` with `ax % 4 = 1` (`x > 0`, `2^22` inputs) or
+  `ax % 4 = 3` (`x < 0`, `2^22` inputs) lies strictly above the exact binary32
+  midpoint `x/2`. IEEE-754 binary64 absorbs `x^2 ≪ 2^-54` into `1.0` and
+  double-rounds all `8,388,608` inputs wrong (witness `0x00000001 -> 0x00000000`
+  vs true `0x00000001`), whereas our 3-line pure-integer tie-break gets all
+  `2^25` signed subnormal/min-normals exact (proved in `AsIf.ActivationCR`).
+- **Discovery 2 — Two Normal IEEE-754 Binary64 `gelu` Failures Beaten**:
+  1. `u = 0x37b0a46f`: `gelu(x) - midpoint = -9.14e-22` → true `0x3730a531`
+     (`as_if_geluf_cr`) vs binary64 `0x3730a532` (double-rounding!).
+  2. `u = 0xc13ced3a` (`x = -11.807917`): `gelu(x) - midpoint = -2.40e-46`
+     (130-digit CF verified to `4.15e-150`) → true `0x8c882138` (`as_if_geluf_cr`)
+     vs binary64 `0.5 * x * erfc(-x * M_SQRT1_2) = 0x8c882137` — because
+     binary64 rounds `x * M_SQRT1_2` before squaring in `exp(-z^2)`, whereas our
+     pure-FP32 EFT exploits `z^2 = x^2 / 2 = 0.5 * TwoProd(x, x)` with zero
+     `1/√2` rounding amplification!
+
 ## New LLVM 23 Optimization Pass: `as-if-sigmoid` ([llvm/Sigmoid.h](../llvm/Sigmoid.h))
 
 Eliminates BOTH composite logistic gates `1.0f / (1.0f + expf(-x)) <pred> C`

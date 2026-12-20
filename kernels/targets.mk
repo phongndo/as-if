@@ -479,15 +479,21 @@ gpu-autoreg-soft: $(AR_SPV) build/test-vulkan-llm-autoreg
 gpu-autoreg: $(AR_SPV) build/test-vulkan-llm-autoreg
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-autoreg
 
-build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_paged_attn.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol.c build/rmsnorm-x86_64.o -lm -o $@
+
+build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) -pthread tests/kernels/llm_smol_serve.c build/rmsnorm-x86_64.o -lm -o $@
 
 build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -pthread tests/kernels/vulkan_llm_smol.c build/rmsnorm-x86_64.o -lvulkan -lm -o $@
 
-.PHONY: llm-smol gpu-smol
+.PHONY: llm-smol llm-smol-serve gpu-smol
 llm-smol: build/test-llm-smol
 	./build/test-llm-smol .local/refs/smol-q4_0.gguf
+
+llm-smol-serve: build/test-llm-smol-serve
+	./build/test-llm-smol-serve .local/refs/smol-q4_0.gguf
 
 gpu-smol: $(AR_SPV) build/test-vulkan-llm-smol
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf

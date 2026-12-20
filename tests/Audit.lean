@@ -697,3 +697,10 @@ run_cmd do
 #print axioms AsIf.SigmoidCompare.sigmoid_saturation_refutes_inf
 #print axioms AsIf.SigmoidCompare.sigmoid_f64_double_round_witness
 #print axioms AsIf.SigmoidCompare.rto_negative_tail_rounds_down
+#print axioms AsIf.ActivationCR.subnormal_tie_break_pos_exact
+#print axioms AsIf.ActivationCR.subnormal_tie_break_neg_exact
+#print axioms AsIf.ActivationCR.f64_double_round_iff_pos
+#print axioms AsIf.ActivationCR.f64_double_round_iff_neg
+#print axioms AsIf.ActivationCR.minimal_subnormal_witnesses
+#print axioms AsIf.ActivationCR.subnormal_f64_bug_count
+#print axioms AsIf.ActivationCR.gelu_exponent_exact_square

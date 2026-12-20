@@ -95,3 +95,4 @@ import AsIf.AArch64.PackedGemmSDOT
 import AsIf.RISCV.QuantDotRVV
 import AsIf.Optimizations.TanhErfCompare
 import AsIf.Optimizations.SigmoidCompare
+import AsIf.Optimizations.ActivationCR

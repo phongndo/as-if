@@ -14,6 +14,7 @@
 
 #include "llm_transformer.h"
 #include "llm_quantgemm.h"
+#include "llm_paged_attn.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -608,6 +609,73 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
         }
 
         asif_mha_pow2_causal_gqa(q, Kl, Vl, attn, M->n_heads, M->n_heads_kv, max_t, (size_t)pos + 1u);
+        asif_e8m0_quantize_q8(attn, qd, nb_d);
+        asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, qd, o, D, nb_d, 1);
+        asif_vec_add_f32(h, o, h_mid, D);
+
+        as_if_rmsnorm32_row(x1, h_mid, L->ffn_norm, D, M->eps);
+        asif_e8m0_quantize_q8(x1, qd, nb_d);
+        {
+            const AsIfQ4Block *w2[2]  = { L->W_gate, L->W_up };
+            const AsIfQ4Packed *p2[2] = { &L->P_gate, &L->P_up };
+            float *y2[2]              = { gate, up };
+            size_t m2[2]              = { D_ff, D_ff };
+            asif_q4_q8_gemm_multi(pool, 2, w2, p2, y2, m2, qd, nb_d, 1);
+        }
+        asif_swiglu_f32(gate, up, ffn, D_ff);
+        asif_e8m0_quantize_q8(ffn, qff, nb_ff);
+        asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, qff, down, D, nb_ff, 1);
+        asif_vec_add_f32(h_mid, down, h, D);
+    }
+
+    if (!logits_out) return 0u;
+    as_if_rmsnorm32_row(x1, h, M->output_norm, D, M->eps);
+    asif_e8m0_quantize_q8(x1, qd, nb_d);
+    asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, qd, logits_out, M->vocab, nb_d, 1);
+    return asif_greedy_argmax(logits_out, M->vocab);
+}
+
+/* Single-token autoregressive forward step over a Paged CoW KV Pool (`AsIfPagedKVPool`).
+ * Bit-for-bit identical to `asif_smol_forward_token` across all block sizes & CoW forks! */
+static inline uint32_t asif_smol_forward_token_paged(const AsIfSmolModel *M,
+                                                     uint32_t pos,
+                                                     uint32_t tok,
+                                                     AsIfPagedKVPool *P,
+                                                     AsIfPagedSeq *S,
+                                                     float *logits_out,
+                                                     AsIfPool *pool) {
+    const size_t D = M->D, D_ff = M->D_ff;
+    const size_t nb_d = D / 32u, nb_ff = D_ff / 32u;
+    const size_t kv_dim = M->n_heads_kv * M->d_head;
+
+    if (asif_paged_ensure_writable_block(P, S, (size_t)pos / P->block_size) != 0)
+        return 0u;
+    if ((size_t)pos + 1u > S->cur_len) S->cur_len = (size_t)pos + 1u;
+
+    float h[1024], x1[1024], q[1024], k[512], v[512], attn[1024], o[1024], h_mid[1024];
+    float gate[2048], up[2048], ffn[2048], down[1024];
+    AsIfQ8Block qd[32], qff[64];
+
+    asif_smol_embed_token(M, tok, h);
+
+    for (uint32_t l = 0; l < M->n_layers; l++) {
+        const AsIfSmolLayer *L = &M->layers[l];
+
+        as_if_rmsnorm32_row(x1, h, L->attn_norm, D, M->eps);
+        asif_e8m0_quantize_q8(x1, qd, nb_d);
+        {
+            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
+            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
+            float *y3[3]              = { q, k, v };
+            size_t m3[3]              = { D, kv_dim, kv_dim };
+            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
+        }
+
+        asif_rope_apply_base(q, M->n_heads,    pos, M->rope_neg_step_bits);
+        asif_rope_apply_base(k, M->n_heads_kv, pos, M->rope_neg_step_bits);
+        asif_paged_write_kv_layer(P, S, l, (size_t)pos, k, v);
+
+        asif_mha_pow2_paged_gqa(q, P, S, l, attn, M->n_heads, M->n_heads_kv, (size_t)pos + 1u);
         asif_e8m0_quantize_q8(attn, qd, nb_d);
         asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, qd, o, D, nb_d, 1);
         asif_vec_add_f32(h, o, h_mid, D);

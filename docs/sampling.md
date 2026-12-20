@@ -27,6 +27,7 @@ sampler or arbitrary concurrent implementations.
 | 1-ULP `Top-P` flip (`3f666667` vs `3f666666`) | `kept=2` vs `kept=3` | PASS | PASS | **0** |
 | Dense-tie `V=49,152` `TopK=40/MinP=0.05/TopP=0.90` (`B=1` vs rev `B=16`) | `5b6eb8503a54050c` | PASS | PASS | **0 / 128** |
 | Real 30L SmolLM2-135M non-greedy 24-tok (`T=0.7, K=40, MinP=0.05, TopP=0.90`) | `89fb68957522bb4c` | PASS (`1T B=1 == 8T B=41`) | PASS (`1T B=1 == 8T B=41`) | **0 / 24 tok** |
+| Real 30L SmolLM2-135M CoW Paged + Philox (`R=4, T=0.8`, `B=16` & `B=7` split, `make llm-smol-serve`) | `tok=47aab58bf2f86dab` `logits=209029ab8bb755ce` | PASS (`1.83×`) | PASS (`4.13×`) | **0 / 196,608 logits, 0 / 64 tok** |
 
 Sampled English completion (bit-identical across both CPUs and batch/thread modes):
 > `" composite number.\n\nIn a set of prime numbers, the largest prime number is 2, the smallest prime number"`
