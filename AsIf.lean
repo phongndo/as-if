@@ -107,3 +107,4 @@ import AsIf.Optimizations.SigmoidCompare
 import AsIf.Optimizations.ActivationCR
 import AsIf.Optimizations.AtanCompare
 import AsIf.Optimizations.AsinAcosCompare
+import AsIf.Optimizations.SinhCoshCompare

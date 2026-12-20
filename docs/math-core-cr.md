@@ -473,11 +473,57 @@ all $2^{32} \times 14 = 60,129,542,144$ binary32 inputs** in unified memory
 | **`atanf`** | **`0 / 4,294,967,296`** | `210,342,275` | `4.897%` | `309.5 ms` | **`7.18`** |
 | **`asinf`** | **`0 / 4,294,967,296`** | `81,744,870` | `1.903%` | `198.5 ms` | **`15.58`** |
 | **`acosf`** | **`0 / 4,294,967,296`** | `183,064,178` | `4.262%` | `250.4 ms` | **`11.41`** |
-| **14-Fn Total** | **`0 / 60,129,542,144`** | **`5,652,159,983`** | — | `4.88 s` GPU total! | **`7.18–17.65`** |
+| **`sinhf`** | **`0 / 4,294,967,296`** | `121,881,494` | `2.838%` | `243.8 ms` | **`10.08`** |
+| **`coshf`** | **`0 / 4,294,967,296`** | `67,039,058` | `1.561%` | `228.0 ms` | **`9.89`** |
+| **16-Fn Total** | **`0 / 68,719,476,736`** | **`5,841,080,535`** | — | `5.35 s` GPU total! | **`7.18–17.65`** |
 
 Canonical cross-silicon hashes on Metal 4 GPU (`asinf = 479ee144a6dfda41`,
-`acosf = 274a884227fa511b`) match AMD Zen 5 and Apple M5 Pro CPU bit-for-bit!
+`acosf = 274a884227fa511b`) match AMD Zen 5, Apple M5 Pro CPU, and NVIDIA CUDA bit-for-bit!
+
+## 15th & 16th Pure-FP32 0-ULP Kernels (`as_if_sinhf_cr` & `as_if_coshf_cr` — Zero Extra LUTs!) + LLVM 23 `as-if-sinh-cosh` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands our
+zero-FP64, 0-ULP math core to **16 functions (`68,719,476,736` exhaustively
+verified inputs on ALL FOUR silicons = `274.9B` evaluations!)** with
+**`as_if_sinhf_cr`** (11 positive hard points) and **`as_if_coshf_cr`** (10
+positive hard points) using **`0 B` extra LUTs** (reusing `ASIF_EXP2_HI/LO`):
+exact degree-5 odd/even Taylor DF for `|x| ≤ 0.5` (with Boldo-Melquiond RTO for
+`coshf`), single `asif_exp_df_scaled` + `asif_df_div` on `(0.5, 18.0)`, and
+exact `k - 1` scaling on `[18.0, 89.415993)` avoiding premature `expf` overflow
+on `[88.72, 89.42]`:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (4 Silicons) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_sinhf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `6ea03e75e1b47bfc` | `780,374` | `121,881,494` (`2.84%`) | `38,397,002` (`0.89%`) | **`17.28 Gelem/s` (`4.30×`)** |
+| **`as_if_coshf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `daea55b5b5068786` | `742,200` | `67,039,058` (`1.56%`) | `65,403,872` (`1.52%`) | **`17.61 Gelem/s` (`3.71×`)** |
+
+*Binary64 double-rounding discovery (120-digit verified)*: On `x = ±0x3a1285ff`
+(`sinh(x) - mid = -2.5430e-20 < 0`), IEEE-754 `binary64` `sinh((double)x)` rounds
+to the exact binary32 midpoint and breaks the tie to even (`±0x3a128600`),
+whereas `as_if_sinhf_cr` returns the true 0-ULP `±0x3a1285ff` on all 4 silicons.
+*NVIDIA T4 PTX audit* (`.local/evidence/nvidia_t4_sinh_cosh_evidence.txt`):
+`8,513` PTX lines, **`0` approximate PTX leaks** (`2,407,840,375` total NVIDIA
+CUDA errors exposed across all 16 functions!).
+
+### New LLVM 23 Optimization Pass: `as-if-sinh-cosh` ([llvm/SinhCosh.h](../llvm/SinhCosh.h))
+
+Introduces **Symmetric Even-Unimodal Preimage Elimination** (`EvenMonotone` in
+[AsIf/Optimizations/SinhCoshCompare.lean](../AsIf/Optimizations/SinhCoshCompare.lean)):
+every ordered/unordered comparison `coshf(x) <pred> C` reduces to `llvm.fabs.f32(x)`
+against exact cut(s) (handling the 1.9B-float `coshf(x) == 1.0f` plateau
+`|x| ≤ 0x39b504f3`, finite `+Inf` overflow plateau `|x| ≥ 0x42b2d4fd`, and `NaN`
+propagation), alongside total-monotone `sinhf(x) <pred> C` elimination:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/sinhcosh.ll](../tests/llvm/sinhcosh.ll)):
+  Verifies `sinhf < 2.0`, even-unimodal `coshf < 2.0`, `coshf == 1.0` plateau,
+  `coshf == +Inf` overflow plateau, unreachable `coshf < 1.0`, unordered `coshf ugt 5.0`,
+  `@llvm.sinh.f32 >= 1.0`, and refuses `fast`, dynamic thresholds, `errno`, and `NaN` thresholds.
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/sinhcosh_native.c](../tests/llvm/sinhcosh_native.c), `make sinhcosh-ir sinhcosh-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`7.04 s`)
+  - `sinhf(x) < 2.0f`: **`0.0237 ns/el`** vs `glibc` `2.6385 ns/el` (**`111.56×` speedup**)
+  - `coshf(x) < 2.0f`: **`0.0243 ns/el`** vs `glibc` `2.6356 ns/el` (**`108.63×` speedup**)
 
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native replay
 ```

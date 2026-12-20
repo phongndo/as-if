@@ -17,9 +17,10 @@ OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
 OPT_SIGMOID := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sigmoid -verify-each
 OPT_ATAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-atan -verify-each
 OPT_ASINACOS := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-asin-acos -verify-each
+OPT_SINHCOSH := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sinh-cosh -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/TanhErf.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -117,7 +118,7 @@ cbrt-native: $(PLUGIN)
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
@@ -211,4 +212,16 @@ asinacos-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/asinacos_native.c build/asinacos_native.opt.o -lm -o build/test-asinacos-llvm
 	./build/test-asinacos-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native multiarch-codegen
+.PHONY: sinhcosh-ir sinhcosh-native
+sinhcosh-ir: $(PLUGIN)
+	$(OPT_SINHCOSH) -S tests/llvm/sinhcosh.ll -o build/sinhcosh.after.ll
+	FileCheck tests/llvm/sinhcosh.ll --input-file=build/sinhcosh.after.ll
+
+sinhcosh-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/sinhcosh_native.c -o build/sinhcosh_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-sinh-cosh),default<O3>" -verify-each build/sinhcosh_native.before.ll -o build/sinhcosh_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/sinhcosh_native.opt.bc -o build/sinhcosh_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/sinhcosh_native.c build/sinhcosh_native.opt.o -lm -o build/test-sinhcosh-llvm
+	./build/test-sinhcosh-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native multiarch-codegen

@@ -79,13 +79,13 @@ Compute-bound 64-iteration `expf(v) > 0.5f` + `logf(v) > -1.0f` loop (16.78M pai
 
 ## Multi-Target LLVM 23 Codegen (`make multiarch-codegen`)
 
-Running `build/AsIf.so` (`-passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos)"`)
+Running `build/AsIf.so` (`-passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh)"`)
 and lowering via `llc -O3` verifies via FileCheck ([tests/llvm/multiarch_codegen.ll](../tests/llvm/multiarch_codegen.ll))
 that:
 - `cbrtf(x) < 2.0f`, `expf(x) > 0.5f`, `logf(x) > -1.0f`, `sigmoid(x) > 0.8f`,
   `tanhf(x) > 0.5f`, `erff(x) > 0.5f`, `atanf(x) < 1.0f`, `asinf(x) < 1.0f`,
-  and `acosf(x) < 1.0f` each lower to direct compare instructions with zero
-  libm calls on NVIDIA Hopper (`sm_90`), AMD RDNA 3 (`gfx1100`), ARM64, and
-  RISC-V RV64GCV.
+  `acosf(x) < 1.0f`, `sinhf(x) < 2.0f`, and `coshf(x) < 2.0f` (`fabs` + compare)
+  each lower to direct compare instructions with zero libm calls on NVIDIA Hopper
+  (`sm_90`), AMD RDNA 3 (`gfx1100`), ARM64, and RISC-V RV64GCV.
 - `hypotf(x, y) < 1.0f` lowers to branchless exact binary64 Sterbenz with zero
   `hypotf` calls and zero `sqrt` instructions on all four targets.

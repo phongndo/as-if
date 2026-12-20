@@ -14,6 +14,8 @@ declare float @erff(float) #0
 declare float @atanf(float) #0
 declare float @asinf(float) #0
 declare float @acosf(float) #0
+declare float @sinhf(float) #0
+declare float @coshf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -246,6 +248,53 @@ define i1 @acos_lt_one(float %x) {
 ; RISCV:       fle.s
   %a = call float @acosf(float %x)
   %r = fcmp olt float %a, 1.000000e+00
+  ret i1 %r
+}
+
+; sinhf(x) < 2.0f  -->  single exact ordered comparison (zero sinhf on every target!)
+define i1 @sinh_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sinh_lt_two
+; NVPTX-NOT:   sinhf
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: sinh_lt_two:
+; AMDGCN-NOT:   sinhf
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: sinh_lt_two:
+; AARCH64-NOT:   sinhf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: sinh_lt_two:
+; RISCV-NOT:   sinhf
+; RISCV:       fle.s
+  %a = call float @sinhf(float %x)
+  %r = fcmp olt float %a, 2.000000e+00
+  ret i1 %r
+}
+
+; coshf(x) < 2.0f  -->  even-unimodal fabs + single compare (zero coshf on every target!)
+define i1 @cosh_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cosh_lt_two
+; NVPTX-NOT:   coshf
+; NVPTX:       abs.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: cosh_lt_two:
+; AMDGCN-NOT:   coshf
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: cosh_lt_two:
+; AARCH64-NOT:   coshf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: cosh_lt_two:
+; RISCV-NOT:   coshf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %a = call float @coshf(float %x)
+  %r = fcmp olt float %a, 2.000000e+00
   ret i1 %r
 }
 

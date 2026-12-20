@@ -20,9 +20,9 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[14] = {
+static const char *FN_NAMES[16] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
-    "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf"
+    "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf", "sinhf", "coshf"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -40,7 +40,9 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 10u: return as_if_logf_cr(x);
         case 11u: return as_if_atanf_cr(x);
         case 12u: return as_if_asinf_cr(x);
-        default:  return as_if_acosf_cr(x);
+        case 13u: return as_if_acosf_cr(x);
+        case 14u: return as_if_sinhf_cr(x);
+        default:  return as_if_coshf_cr(x);
     }
 }
 
@@ -98,9 +100,11 @@ static int cmp_double(const void *a, const void *b) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
-        int start_fid = 6; /* default: sweep new functions 6..13 (34.36B GPU evals), bench all 14! */
+        int start_fid = 6;
+        int end_fid = 16;
         for (int a = 1; a < argc; a++) {
-            if (strcmp(argv[a], "--all14") == 0) start_fid = 0;
+            if (strcmp(argv[a], "--all16") == 0) start_fid = 0;
+            if (strcmp(argv[a], "--sinhcosh") == 0) start_fid = 14;
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }
@@ -131,8 +135,8 @@ int main(int argc, char **argv) {
         const int NT = 12;
         uint64_t total_gpu_errs = 0, total_sfu_errs = 0;
 
-        printf("\n=== Exhaustive All-2^32 Physical Metal 4 GPU Sweep (fid %d..13) ===\n", start_fid);
-        for (uint32_t fid = (uint32_t)start_fid; fid < 14u; fid++) {
+        printf("\n=== Exhaustive All-2^32 Physical Metal 4 GPU Sweep (fid %d..%d) ===\n", start_fid, end_fid - 1);
+        for (uint32_t fid = (uint32_t)start_fid; fid < (uint32_t)end_fid; fid++) {
             uint64_t f_cr = 0, f_sfu = 0;
             uint32_t first_u = 0, first_g = 0, first_r = 0;
             double gpu_ms = 0.0;
@@ -221,8 +225,8 @@ int main(int argc, char **argv) {
         /* 3. Hardware GPU-Timestamped Compute Benchmark for ALL 14 Functions (4M threads x 16 = 67.1M evals) */
         const uint32_t BN = 4u * 1024u * 1024u;
         id<MTLBuffer> b_sink = [dev newBufferWithLength:(size_t)BN * 4u options:MTLResourceStorageModeShared];
-        printf("\n=== Physical Apple M5 Pro Metal 4 GPU Throughput (ALL 14 Functions, Zero FP64) ===\n");
-        for (uint32_t fid = 0u; fid < 14u; fid++) {
+        printf("\n=== Physical Apple M5 Pro Metal 4 GPU Throughput (ALL 16 Functions, Zero FP64) ===\n");
+        for (uint32_t fid = (uint32_t)(start_fid == 14 ? 14 : 0); fid < 16u; fid++) {
             double times[9];
             for (int r = 0; r < 9; r++) {
                 id<MTLCommandBuffer> cb = [queue commandBuffer];

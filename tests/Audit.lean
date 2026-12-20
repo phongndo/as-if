@@ -787,3 +787,9 @@ run_cmd do
 #print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_sq_correct
 #print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_sq_eq_neon
 #print axioms AsIf.RISCV.RMSNormRVV.three_isa_rmsnorm_sq_equiv
+#print axioms AsIf.SinhCoshCompare.even_unimodal_all_ordered
+#print axioms AsIf.SinhCoshCompare.even_unimodal_unord_duality
+#print axioms AsIf.SinhCoshCompare.absBits32_neg_eq
+#print axioms AsIf.SinhCoshCompare.cosh_finite_one_plateau_refutation
+#print axioms AsIf.SinhCoshCompare.sinh_cosh_finite_inf_overflow_refutation
+#print axioms AsIf.SinhCoshCompare.sinh_f64_double_rounding_trap
