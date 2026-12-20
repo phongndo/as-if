@@ -379,13 +379,138 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         )
         return p, e
 
+    def twosum_f32(a, b):
+        s = lax.add(a, b)
+        v = lax.sub(s, a)
+        e = lax.add(lax.sub(a, lax.sub(s, v)), lax.sub(b, v))
+        return s, e
+
+    def exact_sign3_f32(x0, x1, x2):
+        t1, e1 = twosum_f32(x0, x1)
+        t2, e2 = twosum_f32(t1, x2)
+        t3, e3 = twosum_f32(e1, e2)
+        hi, lo = twosum_f32(t2, t3)
+        hi2, lo2 = twosum_f32(hi, e3)
+        return jnp.where(hi2 != jnp.float32(0.0), hi2, lax.add(lo, lo2))
+
+    def exact_sign4_f32(x0, x1, x2, x3):
+        a1, b1 = twosum_f32(x0, x1)
+        a2, b2 = twosum_f32(x2, x3)
+        s1, e1 = twosum_f32(a1, a2)
+        s2, e2 = twosum_f32(b1, b2)
+        return exact_sign3_f32(s1, s2, lax.add(e1, e2))
+
     def fma_f32(a, b, c):
         if f64_probe:
             return (
                 a.astype(jnp.float64) * b.astype(jnp.float64) + c.astype(jnp.float64)
             ).astype(jnp.float32)
-        p, e = twoprod_f32(a, b)
-        return lax.add(lax.add(p, c), e)
+        # Pure-FP32 Boldo-Melquiond exact RNE FMA (0 ULP, zero f64!)
+        p_hi, p_lo = twoprod_f32(a, b)
+        s_hi, s_lo = twosum_f32(p_hi, c)
+        t_hi, t_lo = twosum_f32(s_lo, p_lo)
+        tu = f2u(t_hi)
+        even = (tu & jnp.uint32(1)) == 0
+        nz = (t_lo != jnp.float32(0.0)) & (t_hi != jnp.float32(0.0)) & even
+        same_sign = (t_lo > jnp.float32(0.0)) == (t_hi > jnp.float32(0.0))
+        tu_odd = jnp.where(
+            nz,
+            jnp.where(same_sign, tu + jnp.uint32(1), tu - jnp.uint32(1)),
+            tu,
+        )
+        return lax.add(s_hi, u2f(tu_odd))
+
+    def fdiv_cr_jax(a, b):
+        if f64_probe:
+            return (a.astype(jnp.float64) / b.astype(jnp.float64)).astype(jnp.float32)
+        a = a.astype(jnp.float32)
+        b = b.astype(jnp.float32)
+        ua = f2u(a)
+        ub = f2u(b)
+        sgn = (ua ^ ub) & jnp.uint32(0x80000000)
+        a_zero = (ua & jnp.uint32(0x7FFFFFFF)) == 0
+        ea = ((ua >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
+        eb = ((ub >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
+        a1 = u2f(jnp.uint32(0x3F800000) | (ua & jnp.uint32(0x007FFFFF)))
+        b1 = u2f(jnp.uint32(0x3F800000) | (ub & jnp.uint32(0x007FFFFF)))
+        r = u2f(jnp.uint32(0x7EF311C2) - f2u(b1))
+        for _ in range(3):
+            p, e = twoprod_f32(b1, r)
+            r = fma_f32(r, lax.sub(lax.sub(jnp.float32(1.0), p), e), r)
+        q = lax.mul(a1, r)
+        p, e = twoprod_f32(q, b1)
+        q = fma_f32(lax.sub(lax.sub(a1, p), e), r, q)
+        p, e = twoprod_f32(q, b1)
+        res = exact_sign3_f32(a1, -p, -e)
+        qu = f2u(q)
+        qn = u2f(qu - jnp.uint32(1))
+        qp = u2f(qu + jnp.uint32(1))
+        neg_r = res < jnp.float32(0.0)
+        pos_r = res > jnp.float32(0.0)
+        lo_end = jnp.where(neg_r, qn, q)
+        hi_end = jnp.where(neg_r, q, qp)
+        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        s_hi, s_lo = twoprod_f32(lo_end, b1)
+        rm = exact_sign3_f32(lax.sub(s_hi, a1), lax.mul(h, b1), s_lo)
+        q_odd = (qu & jnp.uint32(1)) != 0
+        step_dn = neg_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
+        step_up = pos_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
+        q = jnp.where(step_dn, qn, jnp.where(step_up, qp, q))
+        qu2 = f2u(q)
+        q_exp = ((qu2 >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32)
+        out_e = ea - eb + q_exp
+        out_u = (
+            sgn
+            | (out_e.astype(jnp.uint32) << jnp.uint32(23))
+            | (qu2 & jnp.uint32(0x007FFFFF))
+        )
+        return u2f(jnp.where(a_zero, sgn, out_u))
+
+    def fsqrt_cr_jax(x):
+        if f64_probe:
+            return jnp.sqrt(x.astype(jnp.float64)).astype(jnp.float32)
+        x = x.astype(jnp.float32)
+        ux = f2u(x)
+        x_zero = (ux & jnp.uint32(0x7FFFFFFF)) == 0
+        e = ((ux >> jnp.uint32(23)) & jnp.uint32(0xFF)).astype(jnp.int32) - jnp.int32(
+            127
+        )
+        k = e >> jnp.int32(1)
+        odd = e & jnp.int32(1)
+        ua = ((jnp.int32(127) + odd).astype(jnp.uint32) << jnp.uint32(23)) | (
+            ux & jnp.uint32(0x007FFFFF)
+        )
+        a = u2f(ua)
+        y = u2f(jnp.uint32(0x5F375A86) - (ua >> jnp.uint32(1)))
+        ha = lax.mul(jnp.float32(0.5), a)
+        for _ in range(3):
+            y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
+        s = lax.mul(a, y)
+        p, pe = twoprod_f32(s, s)
+        s = fma_f32(lax.mul(jnp.float32(0.5), y), lax.sub(lax.sub(a, p), pe), s)
+        p, pe = twoprod_f32(s, s)
+        res = exact_sign3_f32(lax.sub(p, a), pe, jnp.float32(0.0))
+        su = f2u(s)
+        sn = u2f(su - jnp.uint32(1))
+        sp = u2f(su + jnp.uint32(1))
+        pos_r = res > jnp.float32(0.0)
+        neg_r = res < jnp.float32(0.0)
+        lo_end = jnp.where(pos_r, sn, s)
+        hi_end = jnp.where(pos_r, s, sp)
+        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        q_hi, q_lo = twoprod_f32(lo_end, lo_end)
+        rm = exact_sign4_f32(
+            lax.sub(q_hi, a),
+            lax.mul(lax.mul(jnp.float32(2.0), lo_end), h),
+            q_lo,
+            lax.mul(h, h),
+        )
+        s_odd = (su & jnp.uint32(1)) != 0
+        step_dn = pos_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & s_odd))
+        step_up = neg_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & s_odd))
+        s = jnp.where(step_dn, sn, jnp.where(step_up, sp, s))
+        out_u = f2u(s) + (k.astype(jnp.uint32) << jnp.uint32(23))
+        return u2f(jnp.where(x_zero, ux, out_u))
 
     def scale_pow2_down_jax(x, s):
         x = x.astype(jnp.float32)
@@ -439,7 +564,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         y = lax.mul(-x, log2e)
         nf = jnp.floor(lax.add(y, jnp.float32(0.5)))
         e = ldexp_jax(exp2_poly_jax(lax.sub(y, nf)), nf.astype(jnp.int32))
-        val = lax.div(jnp.float32(1.0), lax.add(jnp.float32(1.0), e))
+        val = fdiv_cr_jax(jnp.float32(1.0), lax.add(jnp.float32(1.0), e))
         return jnp.where(
             y >= jnp.float32(88.0),
             jnp.float32(0.0),
@@ -578,7 +703,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         (final_e, final_sum, _), (all_tw, all_ce) = lax.scan(
             step, (jnp.int32(0), jnp.float32(0.0), jnp.bool_(True)), chunks
         )
-        inv = lax.div(jnp.float32(1.0), final_sum)
+        inv = fdiv_cr_jax(jnp.float32(1.0), final_sum)
         inv_s = scale_pow2_down_jax(inv, final_e - all_ce)[:, None]
         return lax.mul(all_tw, inv_s).reshape(n)
 
@@ -599,8 +724,10 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         s4 = lax.add(s8[:, :4], s8[:, 4:])
         s2 = lax.add(s4[:, :2], s4[:, 2:])
         total = lax.add(s2[:, 0], s2[:, 1])
-        inv_d = lax.div(jnp.float32(1.0), jnp.float32(d))
-        inv_rms = lax.div(jnp.float32(1.0), lax.sqrt(fma_f32(total, inv_d, eps_f)))
+        inv_d = fdiv_cr_jax(jnp.float32(1.0), jnp.float32(d))
+        inv_rms = fdiv_cr_jax(
+            jnp.float32(1.0), fsqrt_cr_jax(fma_f32(total, inv_d, eps_f))
+        )
         return lax.mul(lax.mul(x, inv_rms[:, None]), w[None, :])
 
     @jax.jit
@@ -710,7 +837,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             ),
             jnp.arange(n_tiles, dtype=jnp.int32),
         )
-        return lax.mul(acc, lax.div(jnp.float32(1.0), denom)[..., None])
+        return lax.mul(acc, fdiv_cr_jax(jnp.float32(1.0), denom)[..., None])
 
     # ---- 1. BF16 RNE ----
     bf_in = jnp.array(
@@ -720,7 +847,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     assert bf_got == [0x0001, 0x3F80, 0x3F82, 0x7FC0], f"BF16 mismatch: {bf_got}"
     print("  [1/8] TPU BF16 RNE (incl 0x00010000 -> 0x0001): PASS")
 
-    # ---- 2. cr_rsqrtf (pure-FP32 0-ULP vs TPU lax.rsqrt error rate!) ----
+    # ---- 2. cr_rsqrtf + fdiv_cr + fsqrt_cr (pure-FP32 0-ULP vs TPU lax.rsqrt/div/sqrt!) ----
     rsq_u = np.arange(0x3F800000, 0x3F800000 + 65536, dtype=np.uint32)
     rsq_x = jnp.asarray(rsq_u.view(np.float32))
     rsq_asif = np.asarray(cr_rsqrtf_jax(rsq_x).block_until_ready())
@@ -730,16 +857,32 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             rsq_x
         ).block_until_ready()
     )
-    # Exact binary64 oracle on host
-    rsq_ref = (1.0 / np.sqrt(rsq_u.view(np.float32).astype(np.float64))).astype(
-        np.float32
+    rcp_asif = np.asarray(
+        jax.jit(lambda z: fdiv_cr_jax(jnp.float32(1.0), z))(rsq_x).block_until_ready()
     )
+    rcp_lax = np.asarray(
+        jax.jit(lambda z: lax.div(jnp.float32(1.0), z))(rsq_x).block_until_ready()
+    )
+    sq_asif = np.asarray(jax.jit(fsqrt_cr_jax)(rsq_x).block_until_ready())
+    sq_lax = np.asarray(jax.jit(lax.sqrt)(rsq_x).block_until_ready())
+    # Exact binary64 oracle on host
+    x64 = rsq_u.view(np.float32).astype(np.float64)
+    rsq_ref = (1.0 / np.sqrt(x64)).astype(np.float32)
+    rcp_ref = (1.0 / x64).astype(np.float32)
+    sq_ref = np.sqrt(x64).astype(np.float32)
     rsq_err_asif = int(np.sum(rsq_asif.view(np.uint32) != rsq_ref.view(np.uint32)))
     rsq_err_lax = int(np.sum(rsq_lax.view(np.uint32) != rsq_ref.view(np.uint32)))
     rsq_err_div = int(np.sum(rsq_divsqrt.view(np.uint32) != rsq_ref.view(np.uint32)))
+    rcp_err_asif = int(np.sum(rcp_asif.view(np.uint32) != rcp_ref.view(np.uint32)))
+    rcp_err_lax = int(np.sum(rcp_lax.view(np.uint32) != rcp_ref.view(np.uint32)))
+    sq_err_asif = int(np.sum(sq_asif.view(np.uint32) != sq_ref.view(np.uint32)))
+    sq_err_lax = int(np.sum(sq_lax.view(np.uint32) != sq_ref.view(np.uint32)))
     assert rsq_err_asif == 0, f"cr_rsqrtf errors on TPU: {rsq_err_asif}"
+    assert rcp_err_asif == 0, f"fdiv_cr errors on TPU: {rcp_err_asif}"
+    assert sq_err_asif == 0, f"fsqrt_cr errors on TPU: {sq_err_asif}"
     print(
-        f"  [2/8] TPU cr_rsqrtf (65536): as-if={rsq_err_asif}/65536 | lax.rsqrt={rsq_err_lax}/65536 | 1/sqrt={rsq_err_div}/65536: PASS"
+        f"  [2/8] TPU 0-ULP EFT (65536): rsqrt as-if={rsq_err_asif} vs lax.rsqrt={rsq_err_lax} & 1/sqrt={rsq_err_div} | "
+        f"1/x as-if={rcp_err_asif} vs lax.div={rcp_err_lax} | sqrt as-if={sq_err_asif} vs lax.sqrt={sq_err_lax}: PASS"
     )
 
     # ---- 3. Power-of-Two Online Softmax (5c53b4e5dc8cbbfc) + bench vs jax.nn.softmax ----
@@ -936,7 +1079,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     def autoreg_32_jax():
         def step(carry, pos):
             tok, kc, vc = carry
-            h_in = emb[tok : tok + 1]  # [1, D]
+            h_in = emb[tok][None, :]  # [1, D]
             x1 = rmsnorm32_batch_jax(h_in, n1)
             qsc, qqs = e8m0_quant_jax(x1)
             q = q4_q8_linear_jax(wq[0], wq[1], qsc, qqs).reshape(NH, 32, 2)
@@ -1094,14 +1237,14 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             th, m, v, b1p, b2p = carry
             b1p = lax.mul(b1p, b1)
             b2p = lax.mul(b2p, b2)
-            ic1 = lax.div(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b1p))
-            ic2 = lax.div(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b2p))
+            ic1 = fdiv_cr_jax(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b1p))
+            ic2 = fdiv_cr_jax(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b2p))
             m = lax.add(lax.mul(b1, m), lax.mul(o1, g_vec))
             v = lax.add(lax.mul(b2, v), lax.mul(o2, lax.mul(g_vec, g_vec)))
             mh, vh = lax.mul(m, ic1), lax.mul(v, ic2)
             th = lax.sub(
                 lax.mul(th, wd),
-                lax.mul(lr, lax.div(mh, lax.add(lax.sqrt(vh), eps))),
+                lax.mul(lr, fdiv_cr_jax(mh, lax.add(fsqrt_cr_jax(vh), eps))),
             )
             return (th, m, v, b1p, b2p), None
 
@@ -1153,6 +1296,10 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         "cr_rsqrtf_65536_asif_err": rsq_err_asif,
         "cr_rsqrtf_65536_lax_rsqrt_err": rsq_err_lax,
         "cr_rsqrtf_65536_divsqrt_err": rsq_err_div,
+        "fdiv_cr_65536_asif_err": rcp_err_asif,
+        "fdiv_cr_65536_lax_div_err": rcp_err_lax,
+        "fsqrt_cr_65536_asif_err": sq_err_asif,
+        "fsqrt_cr_65536_lax_sqrt_err": sq_err_lax,
         "hashes": {
             "online_softmax_2048": f"{h_sm:016x}",
             "rmsnorm32_4096": f"{h_rms:016x}",
