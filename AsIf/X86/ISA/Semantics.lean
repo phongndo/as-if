@@ -176,6 +176,8 @@ def maskBin (op : MaskBinOp) (width : Nat) (a b : KVal) : KVal :=
 
 /-- Execute one straight-line instruction. -/
 def step (s : Machine) : Instr → Machine
+  | .vrangeAbs32 high dst s1 s2 =>
+    s.putZMM dst (fun i => FloatOps.rangeAbs32 high (s.zmm s1 i) (s.zmm s2 i))
   | .vfp32 op dst k z s1 s2 =>
     let v1 := s.zmm s1
     let v2 := evalVecSrc s s2

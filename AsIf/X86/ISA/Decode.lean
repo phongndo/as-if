@@ -442,6 +442,13 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
   | 3 =>
     -- Map 0F3A: VPCMPUD/UQ (0x1E), VRNDSCALEPS (0x08 w=0), VRNDSCALEPD (0x09 w=1)
     guard (pp = 1)
+    -- AVX-512DQ VRANGEPS. Only unmasked ZMM register forms with
+    -- sign taken from the selected argument, no SAE or broadcast.
+    if op.toNat = 0x50 then
+      guard (w = 0 ∧ isReg ∧ !bc ∧ !z ∧ aaa.val = 0)
+      let imm :: rest := tail | none
+      guard (imm.toNat = 6 ∨ imm.toNat = 7)
+      return (.vrangeAbs32 (imm.toNat == 7) zDst zSrc1 zSrc2, rest)
     if op.toNat = 0x1e then
       guard (!z ∧ r = 0 ∧ r' = 0)
       let kDst := mkK regLow

@@ -60,6 +60,7 @@ inductive Cond where
 /-- Straight-line (non-branching) instruction. -/
 inductive Instr where
   -- AVX-512 512-bit FP32
+  | vrangeAbs32 (high : Bool) (dst src1 src2 : ZReg)
   | vfp32 (op : FpBinOp) (dst : ZReg) (k : KReg) (z : Bool) (src1 : ZReg) (src2 : VecSrc)
   | vfma32 (kind : FmaKind) (dst : ZReg) (k : KReg) (z : Bool) (src2 : ZReg) (src3 : VecSrc)
   | vsqrt32 (dst : ZReg) (k : KReg) (z : Bool) (src : VecSrc)

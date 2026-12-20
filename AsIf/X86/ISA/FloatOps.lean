@@ -124,6 +124,21 @@ def fcmp (f : Format) (imm : Nat) (a b : Nat) : Bool :=
 
 /-! ### BitVec 32 / BitVec 64 Specializations -/
 
+/-- VRANGEPS for the two absolute comparisons with selected sign
+(imm 6 and 7), DAZ clear. Intel SDM, VRANGEPD shared tables
+5-21 to 5-23. Ties favor the positive sign for MAX_ABS, including
+opposite-signed zero. Signaling NaNs take precedence. -/
+def rangeAbs32 (high : Bool) (a b : DWord) : DWord :=
+  let x := a.toNat % binary32.sign
+  let y := b.toNat % binary32.sign
+  if binary32.inf < x ∧ x < 0x7fc00000 then a ||| 0x00400000#32
+  else if binary32.inf < y ∧ y < 0x7fc00000 then b ||| 0x00400000#32
+  else if binary32.inf < y then a
+  else if binary32.inf < x then b
+  else if y < x ∨ (x = y ∧ a.toNat ≤ b.toNat) then
+    if high then a else b
+  else if high then b else a
+
 def add32 (a b : DWord) : DWord := BitVec.ofNat 32 (fadd .binary32 qbit32 qnan32 a.toNat b.toNat)
 def sub32 (a b : DWord) : DWord := BitVec.ofNat 32 (fsub .binary32 qbit32 qnan32 a.toNat b.toNat)
 def mul32 (a b : DWord) : DWord := BitVec.ofNat 32 (fmul .binary32 qbit32 qnan32 a.toNat b.toNat)
