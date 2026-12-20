@@ -55,16 +55,34 @@ def audit_tables(source, expected):
         raise ValueError("missing membership filter")
 
 
+def scaling_code(source):
+    # Check both normalizing and rounding operations including their bit casts.
+    start = source.index("asif_mc_up64(")
+    end = source.index("\n}", source.index("asif_mc_scale_df_pow2(", start))
+    return (
+        source[start:end]
+        .replace("uint32_t", "uint")
+        .replace("__builtin_clz(", "clz(")
+        .replace("asif_clz32(", "clz(")
+        .replace("ASIF_HD ", "")
+    )
+
+
 def audit():
     source = SOURCE.read_text()
     expected = {}
     for fn, x, out in corrections(source):
         expected.setdefault(fn, []).append((x, out))
     audit_tables(source, expected)
-    audit_tables(Path("kernels/metal/asif_math_core_cr.metal").read_text(), expected)
+    metal = Path("kernels/metal/asif_math_core_cr.metal").read_text()
+    cuda = Path("kernels/cuda/asif_math_sci_cuda.cu").read_text()
+    for other in (metal, cuda):
+        if scaling_code(source) != scaling_code(other):
+            raise ValueError("scaled-pair rounding code differs across backends")
+    audit_tables(metal, expected)
     suite = {"exp2f", "log2f", "sinf", "cosf", "tanhf", "erff"}
     audit_tables(
-        Path("kernels/cuda/asif_math_sci_cuda.cu").read_text(),
+        cuda,
         {fn: expected[fn] for fn in suite},
     )
     tree = ast.parse(Path("kernels/tpu/asif_scilin_tpu.py").read_text())

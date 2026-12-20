@@ -6,7 +6,7 @@ The contract in the inherited helper `asif_mc_scale_df_pow2` is a
 single rounding of (h + l) · 2ᵏ, where the two binary32 inputs
 represent an unevaluated sum. [The small test](../tests/oracle/scale_df.c)
 refutes this even for normalized pairs of normal numbers. Copy the
-test sources to `75a79f76` and run on z with gradual underflow and
+test sources from `a540cfa4` to `75a79f76` and run on z with gradual underflow and
 round-to-nearest ties-to-even.
 
 ```sh
@@ -53,3 +53,49 @@ For instance even (2⁻¹⁴⁹ + 0) · 2⁰ returned zero on the GPU, consisten
 with a flush in the initial renormalization. These are tests of the
 helper with its own inputs. They establish no error rate or even
 reachability for any particular public function.
+
+## Replacement
+
+[The corrected helper](../kernels/x86_64/math_core_cr.h) sorts by
+magnitude and handles signed zero. Assume finite inputs, nearest-even
+binary32 addition and subtraction with the indicated operation order,
+and bit-preserving transfers between floats and integers. Exception
+flags are outside the contract. For the exponent field e of the larger
+magnitude the following choices put the FastTwoSum operations in a
+range where even subnormal operands and residuals survive a backend
+that flushes arithmetic results.
+
+* Below 50, multiply both operands by 2⁶⁴ using only their bits.
+  Even the smallest nonzero operand becomes 2⁻⁸⁵.
+* At or above 50, if the smaller field is below 25, its magnitude
+  is strictly below a quarter of one ulp of the larger. Even at a
+  power of two it cannot affect the rounded high part. Keep its bits.
+* Otherwise halve both if e is 254. Even a sum of two maximum finite
+  operands then fits. The smaller adjusted field is at least 24.
+  Its least bit therefore has exponent at least −126. Exact
+  differences in this calculation are all multiples of that normal
+  quantum. No nonzero subnormal arithmetic is needed.
+
+Undo the common shift in the integer exponent. Saturate for overflow
+or a shift beyond the smallest half step, testing k against the bounds
+before adding to avoid signed overflow. Within the normal range the
+rounded significand is unchanged. On the subnormal grid the final
+integer rounding discards j bits. Compare the low j bits of the
+significand with 2ʲ⁻¹. At equality use the sign of the residual
+relative to the sign of the high part. Only a zero residual uses
+the parity of the retained quotient.
+
+All 693,192 comparisons passed on z, M5 Pro CPU and Metal with
+the replacement. The small regression now also covers reversed
+operand order, integer shift limits, cancellation to a subnormal
+followed by scaling up, and a sum that would overflow before scaling
+down. It passed on z with undefined behavior sanitization. The
+[filter audit](../tests/oracle/filters.py) additionally checks the
+text of both scaling routines across C, Metal and generated CUDA after
+normalizing the type names, CLZ intrinsic and CUDA annotations. This
+is source evidence only for CUDA.
+
+The ordinary scalar, AVX-512, M5 CPU, NEON and Metal tests still
+agreed on the 181,582 pairs of the [targeted corpus](math-audit.md)
+with SHA-256 `b75b613a4760f11a5f70e1cc9d3d6eaa7dfa692ee4ff06af298c66ce115233b1`.
+Earlier exhaustive ledgers apply only to their recorded revisions.

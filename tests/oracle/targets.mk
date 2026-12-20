@@ -112,3 +112,24 @@ oracle-thread-errors: build/fail-threads
 	  if grep -F 'ALL-2^32 ' "$$log"; then exit 1; fi; \
 	done
 endif
+
+build/scale-df: $(ORACLE)/scale_df.c kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -Ikernels/x86_64 $< -lm -o $@
+
+build/scale-pairs: $(ORACLE)/scale_pairs.c $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@
+
+build/scale.pairs: build/scale-pairs
+	./$< >$@
+
+build/test-pairs: $(ORACLE)/run_pairs.c $(ORACLE)/read_pairs.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -Ikernels/x86_64 $< -lm -o $@
+
+.PHONY: scale-df oracle-pairs
+scale-df: build/scale-df
+	./$<
+
+oracle-pairs: build/test-pairs build/scale.pairs
+	./$< <build/scale.pairs
+
+check: scale-df

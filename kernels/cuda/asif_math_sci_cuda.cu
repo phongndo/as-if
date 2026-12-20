@@ -143,63 +143,65 @@ ASIF_HD static inline AsIfDF asif_df_div(AsIfDF a, AsIfDF b) {
     return asif_df_add_f(s, q3);
 }
 
-/* Exact binary32 scaling of normalized double-float (v.hi + v.lo) by 2^k,
- * handling normal AND subnormal outputs with ZERO double rounding! */
+/* Scale small operands into the normal range before any FP operation.
+ * Input is finite with exponent field below 50. Preserve signed zero. */
+ASIF_HD static inline uint32_t asif_mc_up64(uint32_t word) {
+    uint32_t a = word & 0x7fffffffu;
+    if (a == 0u) return word;
+    if (a >= 0x00800000u) return word + (64u << 23);
+    int shift = asif_clz32(a) - 8;
+    return (word & 0x80000000u) | ((uint32_t)(65 - shift) << 23) |
+           ((a << shift) & 0x007fffffu);
+}
+
+/* RN((hi + lo) * 2^k) on finite binary32 operands. Keep the residual
+ * separate until a subnormal midpoint actually needs its sign.
+ * See docs/pair-scaling.md for assumptions and tests. */
 ASIF_HD static inline float asif_mc_scale_df_pow2(AsIfDF v, int k) {
-    v = asif_df_fast2sum(v.hi, v.lo);
-    uint32_t uh = asif_mc_f2u(v.hi);
-    uint32_t sign = uh & 0x80000000u;
-    uint32_t ah = uh & 0x7fffffffu;
-    if (ah == 0u) return asif_mc_u2f(sign);
-    int eh = (int)(ah >> 23) - 127;
-    int eff_e = eh + k;
-    if (eff_e >= -126 && eff_e <= 127) {
-        float y = v.hi + v.lo;
-        if (k >= -126 && k <= 127) {
-            return y * asif_mc_u2f((uint32_t)(k + 127) << 23);
+    uint32_t h = asif_mc_f2u(v.hi), l = asif_mc_f2u(v.lo);
+    if ((l & 0x7fffffffu) > (h & 0x7fffffffu)) {
+        uint32_t tmp = l;
+        l = h;
+        h = tmp;
+    }
+    int e = (int)((h & 0x7fffffffu) >> 23);
+    if (e == 255) return v.hi + v.lo;
+    if ((h & 0x7fffffffu) == 0u) return asif_mc_u2f(h & l);
+
+    /* The smaller term is below a quarter ulp when e >= 50 and
+     * its field is below 25. Then h is already the rounded sum. */
+    if (e < 50 || ((l & 0x7fffffffu) >> 23) >= 25u) {
+        int offset = 0;
+        if (e < 50) {
+            offset = 64;
+            h = asif_mc_up64(h);
+            l = asif_mc_up64(l);
+        } else if (e == 254) {
+            offset = -1;
+            h -= 1u << 23;
+            l -= 1u << 23;
         }
-        if (k > 127) {
-            return (y * asif_mc_u2f((uint32_t)(127 + 64) << 23)) *
-                   asif_mc_u2f((uint32_t)(k - 64 + 127) << 23);
-        }
-        return (y * asif_mc_u2f((uint32_t)(127 - 64) << 23)) *
-               asif_mc_u2f((uint32_t)(k + 64 + 127) << 23);
+        v = asif_df_fast2sum(asif_mc_u2f(h), asif_mc_u2f(l));
+        h = asif_mc_f2u(v.hi);
+        if ((h & 0x7fffffffu) == 0u) return v.hi;
+        l = asif_mc_f2u(v.lo);
+        e = (int)((h & 0x7fffffffu) >> 23) - offset;
     }
-    if (eff_e > 127) {
-        if (eff_e == 128 && k > 127) {
-            return ((v.hi + v.lo) * asif_mc_u2f((uint32_t)(127 + 64) << 23)) *
-                   asif_mc_u2f((uint32_t)(k - 64 + 127) << 23);
-        }
-        return asif_mc_u2f(sign | 0x7f800000u);
-    }
-    /* True subnormal output (eff_e < -126): round directly on the 2^-149 grid! */
-    if (eff_e < -151) return asif_mc_u2f(sign);
-    int sh = k + 149; /* total shift to express value in units of 2^-149 */
-    AsIfDF scaled = v;
-    while (sh > 127) {
-        float s = asif_mc_u2f((uint32_t)(127 + 64) << 23);
-        scaled.hi *= s; scaled.lo *= s; sh -= 64;
-    }
-    while (sh < -126) {
-        float s = asif_mc_u2f((uint32_t)(127 - 64) << 23);
-        scaled.hi *= s; scaled.lo *= s; sh += 64;
-    }
-    float s = asif_mc_u2f((uint32_t)(sh + 127) << 23);
-    scaled.hi *= s; scaled.lo *= s;
-    float ri = rintf(scaled.hi);
-    float rem = (scaled.hi - ri) + scaled.lo;
-    if (rem > 0.5f) { ri += 1.0f; }
-    else if (rem < -0.5f) { ri -= 1.0f; }
-    else if (rem == 0.5f) {
-        int32_t ii = (int32_t)ri;
-        if (ii & 1) ri += 1.0f;
-    } else if (rem == -0.5f) {
-        int32_t ii = (int32_t)ri;
-        if (ii & 1) ri -= 1.0f;
-    }
-    int32_t mag = (int32_t)fabsf(ri);
-    if (mag == 0) return asif_mc_u2f(sign);
-    return asif_mc_u2f(sign | (uint32_t)mag);
+    uint32_t sign = h & 0x80000000u;
+    if (k >= 255 - e) return asif_mc_u2f(sign | 0x7f800000u);
+    if (k <= -24 - e) return asif_mc_u2f(sign);
+    e += k;
+    uint32_t frac = h & 0x007fffffu;
+    if (e > 0) return asif_mc_u2f(sign | ((uint32_t)e << 23) | frac);
+
+    uint32_t m = 0x00800000u | frac;
+    int shift = 1 - e; /* 1..24 */
+    uint32_t q = m >> shift;
+    uint32_t rem = m - (q << shift);
+    uint32_t mid = 1u << (shift - 1);
+    uint32_t up = (l & 0x7fffffffu) == 0u ? (q & 1u) : 1u ^ ((l ^ h) >> 31);
+    if (rem > mid || (rem == mid && up)) ++q;
+    return asif_mc_u2f(sign | q);
 }
 
 /* ========================= 1. EXP2F (Pure-FP32, 0-ULP) ========================= */

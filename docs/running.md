@@ -322,3 +322,19 @@ clang -O2 -fobjc-arc -framework Metal -framework Foundation \
   tests/kernels/metal_scilin_det.m -o build/scientific-metal
 build/scientific-metal kernels/metal/asif_math_core_cr.metal build/scientific.words
 ```
+
+### Scaled pairs
+
+For [the subnormal and exponent tests](pair-scaling.md) run
+`make scale-df oracle-filters` in the default shell and
+`nix develop .#oracle --command make oracle-pairs`. On Apple Silicon,
+using the same `build/scale.pairs` file, run the following.
+
+```sh
+clang -Ikernels/x86_64 -O2 -std=c11 -fno-fast-math -ffp-contract=off \
+  tests/oracle/run_pairs.c -lm -o build/test-pairs
+build/test-pairs <build/scale.pairs
+clang -O2 -Wall -Wextra -Werror -fobjc-arc -framework Foundation \
+  -framework Metal tests/oracle/pairs.m -o build/metal-pairs
+build/metal-pairs <build/scale.pairs
+```
