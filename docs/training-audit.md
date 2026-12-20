@@ -108,3 +108,45 @@ No guard reconstructs gradual underflow or positive overflow. Even
 the perfectly representable, normal input 128 fails. This probe
 does not imply that the random scores of the 64-row workload reach
 these arguments.
+
+## Independent operation-level replay
+
+[The reference](../tests/training/reference.cpp) uses MPFR at precision
+24 and exponent limits −148 and 128. Each operation passes its ternary
+rounding direction to [mpfr_subnormalize](https://www.mpfr.org/mpfr-current/mpfr.html#index-mpfr_005fsubnormalize).
+It uses direct sinπ, cosπ, reciprocal square root and base-two
+exponential. No binary64 reference or correction tables intervene.
+The dot product obtains the residual of a sum by one rounding of
+the exact three-term sum x + y − RN(x+y). This tests the implementation's
+TwoSum chain. The product error is a single rounded multiply-add.
+The transform recursively decimates the input. The solve constructs
+one row of L at a time and solves the first triangular system alongside it.
+
+Binary32 result bits under nearest-even and gradual underflow are the
+observables. The checked inputs and intermediates are finite. The
+reference fails on nonfinite data. It does not check flags, errno,
+NaN propagation, scheduling independence or a bound on the error
+relative to the real transform. The pseudorandom samples, dimension,
+mask, multiply order, stored score multiplier `3e38aa3b`, reciprocal
+normalization and backward scale 1/8 are part of the specification.
+The backward expression is the conventional softmax derivative
+evaluated with rounded intermediates. It is not differentiation of
+a discontinuous rounding function.
+
+The reference stream is little-endian binary32 in row-major order.
+It contains 1,024 words each of real FFT, imaginary FFT and power,
+4,096 of L, 64 of x, 4,096 each of Q, K, V, dO, P, O, dS, dQ, dK
+and dV, 64 of D, and 4,096 of the GEMM result. SHA-256 is
+`389d8b5f7948b6cb9c8f042a8f5f151a1ec0599c3516bc5b2e1cd9256fad0ed7`.
+
+**Independently verified for these fixed inputs.** The [updated test](../tests/kernels/scilin_det_train.c)
+agreed in all 52,352 words on the Ryzen 9 9950X (Clang 23.1.5)
+and M5 Pro (Apple Clang 21.0.0, build 2100.5.3.3). The [Metal test](../tests/kernels/metal_scilin_det.m)
+on the M5 Pro agreed with the same stream. Neither CPU comparison
+depends on matching hashes to establish equality. The reference also
+agrees with each of the nine inherited digests. The CPU test now uses
+flat storage for strided arrays, checks every digest and rejects
+nonfinite residuals. Injecting the mutation above fails both the digest
+and per-word checks, the latter reporting dK[0] expected `bbd183f9`.
+An additional run with address and undefined behavior sanitizers
+on z passed. See the [run guide](running.md#scientific-reference-replay).

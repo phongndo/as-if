@@ -118,3 +118,4 @@ include benchmarks/hypot.mk
 include benchmarks/cbrt.mk
 include benchmarks/explog.mk
 include tests/oracle/targets.mk
+include tests/training/targets.mk

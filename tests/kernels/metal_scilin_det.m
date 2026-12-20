@@ -1,9 +1,6 @@
-/* Physical Apple M5 Pro 20-Core Metal 4 GPU (Zero FP64!) End-to-End Verification for:
- *   1. 1024-Point Cooley-Tukey Radix-2 FFT + PowerSpec (0-ULP sinpif/cospif + Pillar #10/#27)
- *   2. 64x64 SPD Cholesky + Forward/Backward TRSM (0-ULP rsqrtf + Dot2 + Pillar #11)
- *   3. Power-of-Two FlashAttention-2 Forward + Full Backward (O, dQ, dK, dV; 0-ULP exp2f + Pillar #24)
- *   4. Compensated Dot2 Reproducible GEMM (64x64)
- * Verifies 0 bit differences across ALL 9 canonical hashes vs AMD Zen 5 CPU & Apple M5 Pro ARM64 CPU! */
+/* One Metal thread per fixed scientific workload. The optional second
+ * argument selects a per-word comparison against the MPFR output. */
+#include "../training/compare.h"
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdint.h>
@@ -196,10 +193,12 @@ static NSString *const SCILIN_MSL = @"\n"
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc > 3) return 2;
+        scientific_open(argc == 3 ? argv[2] : NULL);
         const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }
-        printf("Metal 4 Device: %s (Zero FP64)\n", [[dev name] UTF8String]);
+        printf("Metal device: %s\n", [[dev name] UTF8String]);
         id<MTLCommandQueue> q = [dev newCommandQueue];
         NSError *err = nil;
         NSString *base = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:mpath]
@@ -229,12 +228,18 @@ int main(int argc, char **argv) {
         id<MTLBuffer> b_B  = [dev newBufferWithLength:4096*4 options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_C  = [dev newBufferWithLength:4096*4 options:MTLResourceStorageModeShared];
 
+        if (!q || !b_re || !b_im || !b_ps || !b_A || !b_L || !b_x ||
+            !b_sc || !b_fb || !b_B || !b_C) {
+            fprintf(stderr, "Metal queue or buffer creation failed\n");
+            return 1;
+        }
         uint32_t det_re[1024], det_im[1024], det_ps[1024], det_L[4096], det_x[64], det_O[4096], det_dQ[4096], det_C[4096];
         int fail = 0;
 
         for (uint32_t naive = 0; naive <= 1; ++naive) {
             id<MTLCommandBuffer> cb = [q commandBuffer];
             id<MTLComputeCommandEncoder> e = [cb computeCommandEncoder];
+            if (!e) { fprintf(stderr, "Metal encoder creation failed\n"); return 1; }
             [e setComputePipelineState:p_fft]; [e setBuffer:b_re offset:0 atIndex:0]; [e setBuffer:b_im offset:0 atIndex:1]; [e setBuffer:b_ps offset:0 atIndex:2]; [e setBytes:&naive length:4 atIndex:3];
             [e dispatchThreads:MTLSizeMake(1,1,1) threadsPerThreadgroup:MTLSizeMake(1,1,1)];
             [e setComputePipelineState:p_chol]; [e setBuffer:b_A offset:0 atIndex:0]; [e setBuffer:b_L offset:0 atIndex:1]; [e setBuffer:b_x offset:0 atIndex:2]; [e setBuffer:b_sc offset:0 atIndex:3]; [e setBytes:&naive length:4 atIndex:4];
@@ -244,6 +249,11 @@ int main(int argc, char **argv) {
             [e setComputePipelineState:p_gemm]; [e setBuffer:b_A offset:0 atIndex:0]; [e setBuffer:b_B offset:0 atIndex:1]; [e setBuffer:b_C offset:0 atIndex:2]; [e setBytes:&naive length:4 atIndex:3];
             [e dispatchThreads:MTLSizeMake(1,1,1) threadsPerThreadgroup:MTLSizeMake(1,1,1)];
             [e endEncoding]; [cb commit]; [cb waitUntilCompleted];
+
+            if (cb.status != MTLCommandBufferStatusCompleted) {
+                fprintf(stderr, "Metal command failed: %s\n", [[cb.error description] UTF8String]);
+                return 1;
+            }
 
             const uint32_t *pre = (const uint32_t *)[b_re contents];
             const uint32_t *pim = (const uint32_t *)[b_im contents];
@@ -267,16 +277,22 @@ int main(int argc, char **argv) {
                 uint64_t h_dK  = fnv_u32_arr(pfb + 8*4096, 4096);
                 uint64_t h_dV  = fnv_u32_arr(pfb + 9*4096, 4096);
                 uint64_t h_C   = fnv_u32_arr(pC, 4096);
-                int ok = (h_fft == 0x9a7e4a9599c2c58bULL && h_psd == 0x41ecc280f94971daULL &&
-                          h_L   == 0x7d15f28ba39b9af0ULL && h_x   == 0xa27a13681f12b11aULL &&
-                          h_O   == 0x29cb088c9e6b01ddULL && h_dQ  == 0x2bfbae3dc3fdce95ULL &&
-                          h_dK  == 0x4d896d1feb443144ULL && h_dV  == 0x71076b5fc4729a8fULL &&
-                          h_C   == 0x459c026c48754881ULL);
+                scientific_plane("real", pre, 1024);
+                scientific_plane("imag", pim, 1024);
+                scientific_plane("psd", pps, 1024);
+                scientific_plane("L", pL, 4096);
+                scientific_plane("x", px, 64);
+                const char *names[] = {"Q","K","V","dO","P","O","dS","dQ","dK","dV"};
+                for (int i = 0; i < 10; ++i) scientific_plane(names[i], pfb+i*4096, 4096);
+                scientific_plane("D", pfb+10*4096, 64);
+                scientific_plane("C", pC, 4096);
+                scientific_close();
+                int ok = scientific_digests(h_fft, h_psd, h_L, h_x, h_O, h_dQ, h_dK, h_dV, h_C);
                 if (!ok) fail = 1;
-                printf("metal4-scilin-det (%s):\n", ok ? "ALL 9 HASHES MATCH ZEN5 + APPLE_CPU (0 BIT DIFFS!)" : "MISMATCH");
+                printf("metal4-scilin-det (%s):\n", ok ? "nine digests match" : "MISMATCH");
                 printf("  fft1024   : h_fft=%016llx h_psd=%016llx\n", (unsigned long long)h_fft, (unsigned long long)h_psd);
                 printf("  cholesky64: h_L  =%016llx h_x  =%016llx\n", (unsigned long long)h_L, (unsigned long long)h_x);
-                printf("  flashbwd64: h_O  =%016llx h_dQ =%016llx h_dK=%016llx h_dV=%016llx\n",
+                printf("  attention64: h_O  =%016llx h_dQ =%016llx h_dK=%016llx h_dV=%016llx\n",
                        (unsigned long long)h_O, (unsigned long long)h_dQ, (unsigned long long)h_dK, (unsigned long long)h_dV);
                 printf("  dot2gemm64: h_C  =%016llx\n", (unsigned long long)h_C);
             } else {

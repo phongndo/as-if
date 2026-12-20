@@ -299,3 +299,26 @@ For historical results use the script at `75a79f76` (SHA-256
 `266da53ae8288e636939518fe87df2ad2aac4a675b13966f94c83d34dc52de13`).
 CPU affinity in this command identifies the original environment.
 The timing fields were ignored. The stdlib mode does not invoke JAX.
+
+### Scientific reference replay
+
+In the default shell, `make scientific-cpu scientific-reject` checks
+the fixed digests and a deliberate gradient corruption. Both run in
+`make check`. For the [full binary32 comparison](training-audit.md#independent-operation-level-replay)
+use the MPFR shell. On z the CPU test adds `-mfma` to the project flags.
+
+```sh
+nix develop .#oracle --command make scientific-reference
+```
+
+For Apple CPU and GPU use the same generated `build/scientific.words`
+in an authorized local checkout with a Metal-capable macOS SDK.
+
+```sh
+clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off \
+  -fno-lto tests/kernels/scilin_det_train.c -lm -o build/scientific-cpu
+build/scientific-cpu build/scientific.words
+clang -O2 -fobjc-arc -framework Metal -framework Foundation \
+  tests/kernels/metal_scilin_det.m -o build/scientific-metal
+build/scientific-metal kernels/metal/asif_math_core_cr.metal build/scientific.words
+```
