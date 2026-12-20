@@ -1544,3 +1544,9 @@ run_cmd do
 #print axioms AsIf.EFT.Product.Closest.exact_iff
 #print axioms AsIf.EFT.Product.even
 #print axioms AsIf.PairExecution.lift
+#print axioms AsIf.EFT.Lane.ProductResult.exact
+#print axioms AsIf.EFT.Lane.product_result
+#print axioms AsIf.TwoProdExecution.avx512
+#print axioms AsIf.TwoProdExecution.neon
+#print axioms AsIf.TwoProdExecution.rvv
+#print axioms AsIf.TwoProdExecution.sharp

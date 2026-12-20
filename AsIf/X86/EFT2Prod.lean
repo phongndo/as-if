@@ -52,7 +52,7 @@ def twoProdEX86 (a b : DWord) : DWord :=
 /-- Constructive IEEE-754 proof that hardware FMA is essential for `TwoProd`:
 at `a = b = 1 + 2^-23` (`0x3f800001`), exact `(1 + 2^-23)^2 = 1 + 2^-22 + 2^-46`.
 `p = mul32 a b = 0x3f800002`, and exact hardware-FMA `e = fma(a, b, -p) = 0x28800000` (`+2^-46`),
-whereas unfused `sub32 (mul32 a b) p` collapses to `0x00000000`, losing 100% of the product error! -/
+whereas unfused `sub32 (mul32 a b) p` collapses to `0x00000000`, losing the nonzero product error. -/
 theorem twoprod_unfused_destroys_error :
     let a : DWord := BitVec.ofNat 32 0x3f800001
     twoProdPX86 a a = 0x3f800002#32 ∧

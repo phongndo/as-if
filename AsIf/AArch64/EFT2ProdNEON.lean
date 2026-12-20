@@ -2,9 +2,7 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.EFT2Prod
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Hardware-FMA Two-Output `TwoProd`**
-(`AsIf.AArch64.EFT2ProdNEON`, `kernels/aarch64/eft_twoprod_neon.S`, 44 bytes,
-SHA-256 `679c132f082239c8...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+The AArch64 loop stores a multiply and one fused residual in each lane.
 -/
 
 namespace AsIf.AArch64.EFT2ProdNEON

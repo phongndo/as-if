@@ -1,17 +1,11 @@
-/* 16-wide AVX-512F Hardware-FMA Two-Output Error-Free Multiplication (`as_if_eft_twoprod16_avx512`).
- *
- * Signature (System V AMD64 ABI):
+/* TwoProductFMA, 16 lanes, SysV AMD64.
  *   void as_if_eft_twoprod16_avx512(float *p_out, float *e_out, const float *a, const float *b);
  *
- *   rdi = p_out (16 floats: p = fl(a * b))
- *   rsi = e_out (16 floats: exact rounding error e = fma(a, b, -p) such that p + e = a * b over R!)
- *   rdx = a     (16 floats)
- *   rcx = b     (16 floats)
- *
- * Uses exact hardware FMA (`vmulps` + `vfmsub231ps`), paired with Pillar #32 (`EFT2Sum`) to
- * provide complete 3-ISA raw-ELF double-float EFT foundations.
- * Decoded from raw ELF bytes in `AsIf/X86/EFT2Prod.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/EFT2ProdNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFT2ProdRVV.lean`).
+ * For finite inputs, a finite product p, round-to-nearest ties-to-even
+ * and gradual underflow, e = fma(a,b,-p) recovers the error exactly
+ * iff a*b is an integer multiple of the least subnormal. Otherwise
+ * p+e is the nearest such multiple, with ties to even.
+ * See docs/product-errors.md and AsIf/Optimizations/TwoProdExecution.lean.
  */
     .text
     .globl as_if_eft_twoprod16_avx512

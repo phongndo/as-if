@@ -368,3 +368,12 @@ jj file show -r 75a79f76 kernels/x86_64/eft_twoprod.S >build/cross/inherited-pro
 clang -O2 -Wall -Wextra -Werror -ffp-contract=off tests/cross/twoprod.c build/cross/inherited-prod.S -o build/cross/product
 build/cross/product | diff -u tests/cross/twoprod.words -
 ```
+
+For [TwoProd's modeled output](product-errors.md#stored-words-and-model-limits)
+compare the freshly assembled symbols and, on z, the linked function.
+
+```sh
+make eft-twoprod-text build/eft_twoprod_neon-aarch64.o build/eft_twoprod_rvv-riscv64.o
+python3 tools/check_text.py AsIf.AArch64.EFT2ProdNEON.bytes as_if_eft_twoprod_neon_loop build/eft_twoprod_neon-aarch64.o
+python3 tools/check_text.py AsIf.RISCV.EFT2ProdRVV.bytes as_if_eft_twoprod_rvv_step build/eft_twoprod_rvv-riscv64.o
+```

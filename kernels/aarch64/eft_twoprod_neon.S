@@ -1,16 +1,11 @@
-/* 4-wide ARM64 NEON Hardware-FMA Two-Output Error-Free Multiplication (`as_if_eft_twoprod_neon_loop`).
- *
- * Signature (AAPCS64):
+/* TwoProductFMA, n_vec4 blocks of four lanes, AAPCS64.
  *   void as_if_eft_twoprod_neon_loop(float *p_out, float *e_out, const float *a, const float *b, size_t n_vec4);
  *
- *   x0 = p_out  (4*n_vec4 floats: p = fl(a * b))
- *   x1 = e_out  (4*n_vec4 floats: exact rounding error e = fma(a, b, -p))
- *   x2 = a      (4*n_vec4 floats)
- *   x3 = b      (4*n_vec4 floats)
- *   x4 = n_vec4 (number of 4-float NEON vectors)
- *
- * Decoded from raw bytes in `AsIf/AArch64/EFT2ProdNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/EFT2Prod.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFT2ProdRVV.lean`).
+ * For finite inputs, a finite product p, round-to-nearest ties-to-even
+ * and gradual underflow, e = fma(a,b,-p) recovers the error exactly
+ * iff a*b is an integer multiple of the least subnormal. Otherwise
+ * p+e is the nearest such multiple, with ties to even.
+ * See docs/product-errors.md and AsIf/Optimizations/TwoProdExecution.lean.
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

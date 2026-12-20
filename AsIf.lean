@@ -13,6 +13,7 @@ import AsIf.Float.TwoSumOverflow
 import AsIf.Float.TwoSumFamily
 import AsIf.Float.Lane
 import AsIf.Float.LaneTwoSum
+import AsIf.Float.LaneTwoProd
 import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
 import AsIf.Optimizations.HypotCompare
@@ -265,6 +266,7 @@ import AsIf.RISCV.DFRsqrtRVV
 import AsIf.Optimizations.EFTComposition
 import AsIf.Optimizations.PairExecution
 import AsIf.Optimizations.TwoSumExecution
+import AsIf.Optimizations.TwoProdExecution
 import AsIf.Optimizations.AbsTwoSum
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare

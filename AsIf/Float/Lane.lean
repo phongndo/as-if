@@ -106,22 +106,13 @@ theorem Result.exact {x : Int} {w : Word} (h : Result x w) (fit : Fits F x) :
   have fin := h.iff.mpr (no_overflow fit)
   exact ⟨fin,(h.spec fin).exact fit⟩
 
-theorem store_result (x : Int) (z : Bool) : Result x (store x z) := by
-  have le := (round_correct F (by decide : 0 < 1) x.natAbs).1
-  have lt := Nat.lt_of_le_of_lt le F.room
-  have fin : finite (store x z) ↔ round F 1 x.natAbs < F.inf := by
-    unfold finite
-    rw [stored,(Format.packed _ lt).1]
-  constructor
-  · rw [fin,Overflow]
-    omega
-  intro hw
+theorem packed_value {x : Int} {z : Bool} {i : Nat} {w : Word}
+    (hi : i < F.sign) (enc : w.toNat = F.pack (negative x z) i)
+    (hz : x = 0 → value F.n i = 0) :
+    value F.n i = (val w).natAbs ∧ (0 ≤ x → 0 ≤ val w) ∧ (x ≤ 0 → val w ≤ 0) := by
   unfold val
-  rw [stored,signedVal_pack F _ lt]
-  have hz : x = 0 → value F.n (round F 1 x.natAbs) = 0 := by
-    rintro rfl
-    decide +kernel
-  refine ⟨fin.mp hw,?_,?_,?_⟩
+  rw [enc,signedVal_pack F _ hi]
+  refine ⟨?_,?_,?_⟩
   · split <;> simp
   · intro hx
     split
@@ -137,6 +128,19 @@ theorem store_result (x : Int) (z : Bool) : Result x (store x z) := by
       simp [negative] at sign
       rw [hz (by omega)]
       omega
+
+theorem store_result (x : Int) (z : Bool) : Result x (store x z) := by
+  have le := (round_correct F (by decide : 0 < 1) x.natAbs).1
+  have lt := Nat.lt_of_le_of_lt le F.room
+  have fin : finite (store x z) ↔ round F 1 x.natAbs < F.inf := by
+    unfold finite
+    rw [stored,(Format.packed _ lt).1]
+  constructor
+  · rw [fin,Overflow]
+    omega
+  intro hw
+  obtain ⟨mag,pos,neg⟩ := packed_value lt (stored x z) (by rintro rfl; decide +kernel)
+  exact ⟨fin.mp hw,mag,pos,neg⟩
 
 /-- These are the definitions used by the RVV and AArch64 lane models. -/
 def add (a b : Word) : Word := BitVec.ofNat 32 (write F .nearest 0x7fc00000

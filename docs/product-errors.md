@@ -107,3 +107,24 @@ and rounding setting is more general. Here the divisibility test
 also handles smaller products and the theorem specifies the best
 recoverable value even when exactness fails. Novelty of this
 formulation remains unresolved.
+
+## Stored words and model limits
+
+[LaneTwoProd](../AsIf/Float/LaneTwoProd.lean) proves the coefficient
+identities for the binary32 reader, writer, product and sign-flipped
+fused residual. [TwoProdExecution](../AsIf/Optimizations/TwoProdExecution.lean)
+then derives `ProductResult` for every active output lane from the
+modeled memory and input bits. Its domain computes the finite-product
+test from the mathematical product. Its `sharp` lemma checks both
+sides of the halfway example at the bit level.
+
+The [shared memory contracts](../AsIf/Optimizations/PairExecution.lean)
+retain different hypotheses. AVX-512 requires read and write permissions,
+separate outputs and a disjoint return slot. NEON requires disjoint
+input and output ranges and nonwrapping postincrements. RVV covers
+every legal active length and disjoint output blocks in an unbounded
+memory model. It does not establish allocation bounds for a caller.
+The byte comparisons matched the 46-byte AVX-512 object and mapped
+function, the 44-byte cross-assembled NEON function and the 34-byte
+cross-assembled RVV function. These checks do not prove the model
+itself, or show that the Mac Mach-O executable has the same bytes.

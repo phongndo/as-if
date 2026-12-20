@@ -1,16 +1,11 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Hardware-FMA TwoProd Step.
- *
- * Signature (RISC-V LP64D ABI):
+/* TwoProductFMA, one e32,m1 step, LP64D, hardware-selected active length.
  *   void as_if_eft_twoprod_rvv_step(float *p_out, float *e_out, const float *a, const float *b, size_t n);
  *
- *   a0 = p_out (p = fl(a * b) for vl = min(n, vlmax))
- *   a1 = e_out (exact rounding error e = fma(a, b, -p) for vl = min(n, vlmax))
- *   a2 = a
- *   a3 = b
- *   a4 = n     (active element count; holds for ALL VLEN >= 128!)
- *
- * Decoded from raw ELF bytes in `AsIf/RISCV/EFT2ProdRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/EFT2Prod.lean`) and ARM64 NEON (`AsIf/AArch64/EFT2ProdNEON.lean`).
+ * For finite inputs, a finite product p, round-to-nearest ties-to-even
+ * and gradual underflow, e = fma(a,b,-p) recovers the error exactly
+ * iff a*b is an integer multiple of the least subnormal. Otherwise
+ * p+e is the nearest such multiple, with ties to even.
+ * See docs/product-errors.md and AsIf/Optimizations/TwoProdExecution.lean.
  */
     .text
     .globl as_if_eft_twoprod_rvv_step

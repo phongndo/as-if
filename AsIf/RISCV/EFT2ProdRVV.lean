@@ -2,11 +2,8 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.EFT2ProdNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Hardware-FMA Two-Output `TwoProd`**
-(`AsIf.RISCV.EFT2ProdRVV`, `kernels/riscv/eft_twoprod_rvv.S`, 34 bytes,
-SHA-256 `83a645fef23936f5...`) + **33rd Complete 3-ISA Raw-Binary Equivalence Pillar**:
-
-  **`x86-64 AVX-512F (46 B) == ARM64 NEON (44 B) == RISC-V RVV 1.0 VLA (34 B)`**
+An RVV step in the maximal VL model. TwoProdExecution.rvv extends
+the output theorem to every legal active length.
 -/
 
 namespace AsIf.RISCV.EFT2ProdRVV
@@ -99,11 +96,8 @@ theorem rvv_eft_twoprod_correct (s : State)
   · intro p hpp hpe
     rw [storeVec32_outside _ _ hpe, storeVec32_outside _ _ hpp]
 
-/-- **33rd Complete 3-ISA Raw-Binary Equivalence Theorem (`EFT2Prod`)**:
-`as_if_eft_twoprod_rvv_step` (34 B RISC-V RVV 1.0 VLA) ==
-`as_if_eft_twoprod_neon_loop` (44 B ARM64 NEON) ==
-`as_if_eft_twoprod16_avx512` (46 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(p, e)` outputs of hardware-FMA `TwoProd` across all finite binary32 inputs! -/
+/-- Equality of both lane formulas for finite operands and a finite
+rounded product, including an underflowing residual. -/
 theorem three_isa_eft_twoprod_equiv (a b : DWord)
     (ha : AsIf.AArch64.EFTDot2NEON.isFinite32 a)
     (hb : AsIf.AArch64.EFTDot2NEON.isFinite32 b)
