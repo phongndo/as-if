@@ -47,6 +47,10 @@ declare float @cyl_bessel_k0f(float) #0
 declare float @cyl_bessel_k1ef(float) #0
 declare float @logitf(float) #0
 declare float @log1mexpf(float) #0
+declare float @trigammaf(float) #0
+declare float @logndtrf(float) #0
+declare float @exprelf(float) #0
+declare float @logerfcf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -997,6 +1001,50 @@ define i1 @log1mexp_lt_m1(float %x) {
 ; RISCV-NOT:   log1mexpf
 ; RISCV:       sltu
   %v = call float @log1mexpf(float %x)
+  %r = fcmp olt float %v, -1.000000e+00
+  ret i1 %r
+}
+
+; trigammaf(x) < 1.0f  -->  single positive-domain tail bit-range check (zero trigammaf!)
+define i1 @trigamma_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) trigamma_lt_one
+; NVPTX-NOT:   trigammaf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: trigamma_lt_one:
+; AMDGCN-NOT:   trigammaf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: trigamma_lt_one:
+; AARCH64-NOT:   trigammaf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: trigamma_lt_one:
+; RISCV-NOT:   trigammaf
+; RISCV:       sltu
+  %v = call float @trigammaf(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; logndtrf(x) < -1.0f  -->  global monotone bit-range check (zero logndtrf!)
+define i1 @logndtr_lt_m1(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logndtr_lt_m1
+; NVPTX-NOT:   logndtrf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: logndtr_lt_m1:
+; AMDGCN-NOT:   logndtrf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: logndtr_lt_m1:
+; AARCH64-NOT:   logndtrf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: logndtr_lt_m1:
+; RISCV-NOT:   logndtrf
+; RISCV:       sltu
+  %v = call float @logndtrf(float %x)
   %r = fcmp olt float %v, -1.000000e+00
   ret i1 %r
 }

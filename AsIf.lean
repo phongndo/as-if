@@ -196,3 +196,7 @@ import AsIf.RISCV.MomentumSGDRVV
 import AsIf.X86.SwiGLUBwd
 import AsIf.AArch64.SwiGLUBwdNEON
 import AsIf.RISCV.SwiGLUBwdRVV
+import AsIf.X86.AXPBY
+import AsIf.AArch64.AXPBYNEON
+import AsIf.RISCV.AXPBYRVV
+import AsIf.Optimizations.TrigammaCompare

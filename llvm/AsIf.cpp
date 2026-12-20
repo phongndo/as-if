@@ -25,6 +25,7 @@
 #include "BesselI.h"
 #include "BesselK.h"
 #include "Logit.h"
+#include "Trigamma.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
@@ -544,6 +545,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::BesselKPass());
                   else if (Name == "as-if-logit")
                     FPM.addPass(asif::LogitPass());
+                  else if (Name == "as-if-trigamma")
+                    FPM.addPass(asif::TrigammaPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")
