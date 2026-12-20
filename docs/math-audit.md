@@ -303,3 +303,8 @@ runtime coverage. These checks establish agreement of the stored data.
 Control flow can still skip a lookup. `make oracle-tables` checks the
 returned word and separately disables dictionary matches to assess
 necessity. Neither check counts inline branches as dictionary entries.
+
+The same `logf` repair rerun also passed all 181,558 cases for scalar,
+NEON and Metal on the M5 Pro. Separately, the
+[log1p ledger](../tests/oracle/evidence/full/log1pf.gz) records a
+full-domain scalar pass on z at `4b93645a`.
