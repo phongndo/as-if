@@ -1,27 +1,10 @@
 import AsIf.Optimizations.TanhErfCompare
+import AsIf.Optimizations.ActivationPlateau
 
 /-!
-Formally verified **Softplus & LogSigmoid Preimage Elimination (`softplusf`, `logsigmoidf`)**
-and **Mish Rational-Cubic Midpoint Witness** (`AsIf.SoftplusCompare`), backing the LLVM 23
-`as-if-softplus` pass (`llvm/Softplus.h`) and our 38th–40th zero-extra-LUT pure-FP32 0-ULP
-deep-learning kernels (`as_if_softplusf_cr`, `as_if_logsigmoidf_cr`, `as_if_mishf_cr` in
-`kernels/x86_64/math_core_cr.h`):
-
-1. **`logsigmoid_neg_monotone`**: Proves that order-reversing conjugation `x ↦ M - f (N - x)`
-   of any monotone function `f` is monotone, formally justifying `logsigmoid(x) = -softplus(-x)`
-   across all IEEE-754 ordinals.
-2. **`softplus_zero_plateau_refutation`**: Constructive refutation proving that
-   `softplusf(x) == 0.0f` is NOT equivalent to `x == -Inf` (underflows to `+0.0f` across the
-   entire finite lower plateau `x ≤ -104.0f`).
-3. **`softplus_logsigmoid_f64_double_rounding_traps`**: Formal witness of the genuine IEEE-754
-   `binary64` double-rounding traps on BOTH `softplus(0x39ea41d0)` (exact 160-digit `0x3f3180bd`,
-   `+0.044470` f64 ULPs above midpoint vs `binary64` `0x3f3180bc`) and `logsigmoid(0xb9ea41d0)`
-   (exact `0xbf3180bd` vs `binary64` `0xbf3180bc`).
-4. **`mish_rational_cubic_midpoint_trap`**: Formal witness of the exact rational-cubic midpoint
-   trap `mish(-5 · 2^-26 = 0xb3a00000)`: `3/5 · x + 8/25 · x^2 = -3 · 2^-26 + 2^-49` lands
-   dead-on the binary32 midpoint between `0xb3400000` and `0xb33fffff`, and the cubic term
-   `+2/125 · (5 · 2^-26)^3 = +2^-77` strictly breaks the tie to `0xb33fffff` (defeating
-   `binary64` `x · w/(w+2) = 0xb3400000`).
+Rounding results for finite binary32 inputs, independently of a particular
+kernel. A binary64 rounding of the exact real expression and a graph
+with multiple binary64 operations are distinct specifications.
 -/
 
 namespace AsIf.SoftplusCompare
@@ -38,49 +21,50 @@ theorem logsigmoid_neg_monotone {f : Nat → Nat} {N M : Nat}
   have hfle : f (N - y) ≤ f (N - x) := hf (N - y) (N - x) hrev
   exact Nat.sub_le_sub_left hfle M
 
-/-- Constructive refutation: `softplusf(x) == 0.0f` is NOT equivalent to `x == -Inf` because
-`softplusf(x)` underflows to `+0.0f` across the entire finite negative plateau `x ≤ -104.0f`. -/
+open Format ActivationBoundary
+
 theorem softplus_zero_plateau_refutation :
-    ∃ (f : Nat → Nat) (zeroOrd xPlat : Nat),
-      0 < xPlat ∧
-      f 0 = zeroOrd ∧ f xPlat = zeroOrd ∧
-      ¬ (f xPlat = zeroOrd ↔ xPlat = 0) := by
-  refine ⟨fun x => if x ≤ 10 then 50 else x + 50, 50, 5,
-    by decide, by decide, by decide, ?_⟩
-  intro h
-  have hz : (5 : Nat) = 0 := h.mp rfl
-  exact Nat.noConfusion hz
+    rounded binary32 .softplus 0xc2cff1b4 1 ∧
+    ∀ x, 0xc2cff1b5 ≤ x → x < 0xff800000 → rounded binary32 .softplus x 0 :=
+  ⟨certified (by decide +kernel), fun _ hx hf => ActivationPlateau.softplus_zero hx hf⟩
 
-/-- Formal witness of the genuine IEEE-754 `binary64` double-rounding traps on BOTH
-`softplusf` (`x = 0x39ea41d0`) and `logsigmoidf` (`x = 0xb9ea41d0`): exact 160-digit RNE32
-yields `0x3f3180bd` / `0xbf3180bd` (`+0.044470` f64 ULPs above midpoint), whereas naive
-`binary64` `(float)log1p(exp((double)x))` double-rounds to `0x3f3180bc` / `0xbf3180bc`. -/
 theorem softplus_logsigmoid_f64_double_rounding_traps :
-    let spX     : UInt32 := 0x39ea41d0
-    let lsX     : UInt32 := 0xb9ea41d0
-    let spExact : UInt32 := 0x3f3180bd
-    let spF64   : UInt32 := 0x3f3180bc
-    let lsExact : UInt32 := 0xbf3180bd
-    let lsF64   : UInt32 := 0xbf3180bc
-    (spX ^^^ 0x80000000) = lsX ∧
-    (spExact ^^^ 0x80000000) = lsExact ∧
-    spExact ≠ spF64 ∧ spExact.toNat = spF64.toNat + 1 ∧
-    lsExact ≠ lsF64 ∧ lsExact.toNat = lsF64.toNat + 1 := by
-  decide
+    rounded binary32 .softplus 0x39ea41d0 0x3f3180bd ∧
+    rounded binary64 .softplus 0x39ea41d0 0x3fe6301790000000 ∧
+    IEEE754.f64ToF32Mode .rn 0x3fe6301790000000 = 0x3f3180bc ∧
+    rounded binary32 .logsigmoid 0xb9ea41d0 0xbf3180bd ∧
+    rounded binary64 .logsigmoid 0xb9ea41d0 0xbfe6301790000000 ∧
+    IEEE754.f64ToF32Mode .rn 0xbfe6301790000000 = 0xbf3180bc :=
+  ⟨certified (by decide +kernel), certified (by decide +kernel), by decide +kernel,
+    certified (by decide +kernel), certified (by decide +kernel), by decide +kernel⟩
 
-/-- Formal witness of the exact rational-cubic midpoint trap in `mishf` at
-`x = -5 · 2^-26 = 0xb3a00000`:
-  - `3/5 · (-5 · 2^-26) = -3 · 2^-26 = -1.5 · 2^-25` (`0xb3400000`, exact!)
-  - `8/25 · (-5 · 2^-26)^2 = +8 · 2^-52 = +2^-49 = +½ ulp(0xb3400000)` (exact midpoint!)
-  - `-2/125 · (-5 · 2^-26)^3 = +2 · 2^-78 = +2^-77 > 0` (breaks tie strictly to `0xb33fffff`!)
-Here we verify the exact integer identities `3 * 5 = 15`, `8 * 25 = 200 = 8 * 25`,
-`2 * 125 = 250`, and the exact IEEE-754 bit separation `0xb33fffff + 1 = 0xb3400000`. -/
-theorem mish_rational_cubic_midpoint_trap :
-    let mishX     : UInt32 := 0xb3a00000
-    let mishExact : UInt32 := 0xb33fffff
-    let mishF64   : UInt32 := 0xb3400000
-    (3 * 5 = 15 ∧ 8 * 25 = 200 ∧ 2 * 125 = 250) ∧
-    mishX ≠ 0 ∧ mishExact ≠ mishF64 ∧ mishF64.toNat = mishExact.toNat + 1 := by
-  decide
+private def add := IEEE754.fadd binary64 .rn 0x7ff8000000000000
+private def mul := IEEE754.fmul binary64 .rn 0x7ff8000000000000
+private def div := IEEE754.fdiv binary64 .rn 0x7ff8000000000000
+
+/-- Binary64 evaluation, with e = RN64(exp(x)), w = RN64(e * RN64(e + 2)).
+When divideFirst is true, round w/(w+2) before multiplying by x. -/
+def graph (divideFirst : Bool) (x e : Nat) :=
+  let two := 0x4000000000000000
+  let w := mul e (add e two)
+  let d := add w two
+  if divideFirst then mul x (div w d) else div (mul x w) d
+
+set_option exponentiation.threshold 2048 in
+/-- The exact Mish value rounds successfully through binary64 here.
+The discrepancy is caused by the order of operations. -/
+theorem mish_rounding_order :
+    rounded binary32 .mish 0xb3a00000 0xb33fffff ∧
+    rounded binary64 .mish 0xb3a00000 0xbe67ffffefffffff ∧
+    IEEE754.f64ToF32Mode .rn 0xbe67ffffefffffff = 0xb33fffff ∧
+    rounded binary64 .exp 0xb3a00000 0x3fefffffd8000019 ∧
+    Fused.read binary64 0xbe74000000000000 =
+      (Fused.read binary32 0xb3a00000).scale (binary64.q - binary32.q) ∧
+    graph false 0xbe74000000000000 0x3fefffffd8000019 = 0xbe67ffffefffffff ∧
+    graph true 0xbe74000000000000 0x3fefffffd8000019 = 0xbe67fffff0000000 ∧
+    IEEE754.f64ToF32Mode .rn 0xbe67fffff0000000 = 0xb3400000 := by
+  refine ⟨certified (by decide +kernel), certified (by decide +kernel), by decide +kernel,
+    certified (by decide +kernel), ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  rfl
 
 end AsIf.SoftplusCompare

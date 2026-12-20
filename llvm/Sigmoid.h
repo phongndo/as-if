@@ -1,22 +1,10 @@
-// Exact elimination of composite `1.0f / (1.0f + expf(-x)) <pred> C` and
-// 0-ULP `as_if_sigmoidf_cr(x) <pred> C` comparisons in ordinary IEEE-754
-// binary32 LLVM IR (no fast-math flags required!).
-//
-// Formalized in `AsIf/Optimizations/SigmoidCompare.lean`:
-//   - `composite_sigmoid_monotone`: `1 / (1 + exp(-x))` is ALWAYS monotone
-//     non-decreasing across all ordered IEEE-754 inputs.
-//   - `sigmoid_all_ordered_cuts`: every ordered/unordered predicate collapses
-//     to exact strict/inclusive preimage cuts `(StrictOrd, InclOrd)`.
-//   - `sigmoid_saturation_refutes_inf`: exact finite saturation plateaus
-//     (`== 1.0f` for `x >= 0x418a7127` / composite `x >= 0x41851593` and
-//     `== 0.0f` for large negative `x`) are handled with 0 ULP error.
-//
-// Uses two distinct zero-host-libm oracles:
-//   - Composite `1/(1+expf(-x))`: 106-bit `explog_detail::ddExp(-x)` rounded
-//     to exact 0-ULP binary32 `e`, then IEEE-754 `1.0f / (1.0f + e)` (matching
-//     the exact double-rounding semantics of the source IR!).
-//   - Direct `as_if_sigmoidf_cr(x)`: our CEGIS 0-ULP pure-FP32 kernel
-//     (0 / 2^32 errors, beating even IEEE-754 binary64's 66 double-round bugs!).
+// Comparison preimages for opted-in direct sigmoid calls and the
+// separately rounded 1/(1+exp(-x)) graph. The two graphs reach 1 at
+// different inputs (0x418aa123 and 0x41851592). See docs/math-audit.md.
+// SigmoidCompare.lean proves particular boundaries and a conditional
+// monotonicity result. The search uses the direct C kernel or ddExp
+// plus host arithmetic. Accuracy of these evaluators and agreement with
+// the calling environment are separate obligations.
 #ifndef AS_IF_LLVM_SIGMOID_H
 #define AS_IF_LLVM_SIGMOID_H
 

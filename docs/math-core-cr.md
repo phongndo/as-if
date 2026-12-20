@@ -386,15 +386,12 @@ plateaus (`atanf(x) == 0x3fc90fdb` iff `x > 0x4c700517`), `±0.0`, `±Inf`, and 
 
 ## New LLVM 23 Optimization Pass: `as-if-sigmoid` ([llvm/Sigmoid.h](../llvm/Sigmoid.h))
 
-Eliminates BOTH composite logistic gates `1.0f / (1.0f + expf(-x)) <pred> C`
-(matching `fneg`/`fsub -0.0`, `expf`/`@llvm.exp.f32`, commutative `fadd 1.0`,
-`fdiv 1.0`, zero fast-math flags) AND direct 0-ULP `as_if_sigmoidf_cr(x) <pred> C`
-into single direct FP comparisons — grounded in
-[AsIf/Optimizations/SigmoidCompare.lean](../AsIf/Optimizations/SigmoidCompare.lean)
-(`composite_sigmoid_monotone`, `sigmoid_all_ordered_cuts`,
-`sigmoid_saturation_refutes_inf`). Uses a dedicated 106-bit `ddExp`-rounded
-composite oracle for `1/(1+expf(-x))` (preserving exact IEEE-754 double-rounding
-semantics of source IR) and `as_if_sigmoidf_cr` for direct 0-ULP calls:
+The [pass](../llvm/Sigmoid.h) handles two different graphs. The
+[boundary proofs](../AsIf/Optimizations/SigmoidCompare.lean)
+distinguish direct rounding from separately rounded operations.
+See the [counterexamples and assumptions](math-audit.md#sigmoid-saturation-is-a-different-question-for-the-composite-graph)
+and the [LLVM contract](compiler-audit.md). The timings below are
+historical measurements.
 
 - **FileCheck & Refusal Controls** ([tests/llvm/sigmoid.ll](../tests/llvm/sigmoid.ll)):
   Verifies `> 0.5`, commutative `@llvm.exp.f32` + `fsub -0.0`, exact saturation
@@ -999,7 +996,7 @@ activations and loss primitives (`sigmoid`, `silu`, `gelu`, **`softplus`**,
 Backed by [AsIf/Optimizations/SoftplusCompare.lean](../AsIf/Optimizations/SoftplusCompare.lean)
 (`logsigmoid_neg_monotone`, `softplus_zero_plateau_refutation`,
 `softplus_logsigmoid_f64_double_rounding_traps`, and
-`mish_rational_cubic_midpoint_trap`):
+`mish_rounding_order`):
 - **FileCheck & Refusal Controls** ([tests/llvm/softplus.ll](../tests/llvm/softplus.ll))
   + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
 - **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**

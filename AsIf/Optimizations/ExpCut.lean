@@ -18,7 +18,7 @@ structure Ratio where
 def le (a b : Ratio) := a.n * b.d ≤ b.n * a.d
 def lt (a b : Ratio) := a.n * b.d < b.n * a.d
 
-private theorem chain {a b c : Ratio} (hb : 0 < b.d) (h : le a b) (g : le b c) :
+theorem chain {a b c : Ratio} (hb : 0 < b.d) (h : le a b) (g : le b c) :
     le a c := by
   have one := Nat.mul_le_mul_right c.d h
   have two := Nat.mul_le_mul_right a.d g
@@ -27,7 +27,7 @@ private theorem chain {a b c : Ratio} (hb : 0 < b.d) (h : le a b) (g : le b c) :
   rw [Nat.mul_right_comm a.n, Nat.mul_right_comm c.n] at both
   exact Nat.le_of_mul_le_mul_right both hb
 
-private theorem chain_lt {a b c : Ratio} (ha : 0 < a.d) (h : le a b) (g : lt b c) :
+theorem chain_lt {a b c : Ratio} (ha : 0 < a.d) (h : le a b) (g : lt b c) :
     lt a c := by
   have one := Nat.mul_le_mul_right c.d h
   have two := Nat.mul_lt_mul_of_pos_right g ha
@@ -36,7 +36,7 @@ private theorem chain_lt {a b c : Ratio} (ha : 0 < a.d) (h : le a b) (g : lt b c
   rw [Nat.mul_right_comm a.n, Nat.mul_right_comm c.n] at both
   exact Nat.lt_of_mul_lt_mul_right both
 
-private theorem lt_chain {a b c : Ratio} (hc : 0 < c.d) (h : lt a b) (g : le b c) :
+theorem lt_chain {a b c : Ratio} (hc : 0 < c.d) (h : lt a b) (g : le b c) :
     lt a c := by
   have one := Nat.mul_lt_mul_of_pos_right h hc
   have two := Nat.mul_le_mul_right a.d g
@@ -123,7 +123,7 @@ theorem disjoint {p q : Nat} {x : Ratio} (hq : 0 < q) (h : expLt p q x) :
   obtain ⟨_, _, hi, all⟩ := h
   exact Nat.lt_asymm lo (chain_lt (lower_pos hq p j) (all j) hi)
 
-private theorem arg_mono {p r : Nat} (h : p ≤ r) (q j : Nat) :
+theorem arg_mono {p r : Nat} (h : p ≤ r) (q j : Nat) :
     le (lower p q j) (lower r q j) :=
   Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (Nat.add_le_add_left h _) _)
 

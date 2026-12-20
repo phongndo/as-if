@@ -95,10 +95,28 @@ loses that step. A different graph succeeding once gives no general
 accuracy guarantee. In particular log(1+exp(x)) loses small tails by
 cancellation when 1+exp(x) rounds to 1.
 
-The inherited [Lean statements](../AsIf/Optimizations/SoftplusCompare.lean)
-check relations between supplied integers. They do not derive those
-integers from exp, log or tanh. The plateau example supplies an artificial
-step function, and the monotonicity lemma assumes its input is monotone.
+At `75a79f76` the Lean witnesses compared supplied integers, and the
+plateau theorem used an artificial step function. The
+[replacement proofs](../AsIf/Optimizations/SoftplusCompare.lean)
+derive both formats' results for the first three rows using
+[expressions in exponentials](../AsIf/Optimizations/ExpExpr.lean).
+For Mish the proof also derives the rounded exponential, widens the
+input exactly and checks both rational evaluation graphs with IEEE
+nearest-even operations. The graphs differ by one binary64 step here.
+The normal CDF rows still use independent enclosures and MPFR.
+
+Each expression denotes a sequence of exact rationals. A strict
+comparison exhibits a common positive gap separating every sufficiently
+late pair of terms. The checker proves interval containment by induction
+on the expression, requiring positive lower bounds for reciprocals.
+Subtraction of nonnegative quantities truncates at zero, so formulas
+such as exp(−|x|) use reciprocals and the sign is handled explicitly.
+[The rounding property](../AsIf/Optimizations/ActivationBoundary.lean)
+requires separation at every grid midpoint, with exponential thresholds
+for log magnitudes. The analytic specifications use Euler's exponential
+and the rational expression for Mish. They do not derive that identity
+from an independently defined hyperbolic tangent. These are proofs about
+exact functions, with no claim about how the C expressions lower.
 
 ## Replaying expected words on physical hardware
 
@@ -429,3 +447,18 @@ The direct result reaches one when exp(x) ≥ 2²⁵−1. The separately
 rounded expression reaches one when its rounded exp(−x) is at most
 2⁻²⁴. The addition then rounds to one before division. These are
 different contracts, even when exp itself is correctly rounded.
+
+[ActivationPlateau](../AsIf/Optimizations/ActivationPlateau.lean)
+proves both finite tails using 1 + exp(−a) for a ≥ 0. Its reciprocal
+rounds to one on every finite binary32 input with magnitude at least
+`418aa123` on the positive side. Its logarithm rounds to zero from
+`c2cff1b5` through `ff7fffff` on the negative Softplus side. Each
+immediately preceding magnitude is checked separately. At the first
+negative value before underflow, `c2cff1b4`, the rounded result is
+the least positive subnormal. The proofs include a uniform gap above
+one for each fixed log argument, including those at the very largest
+finite inputs. [SigmoidCompare](../AsIf/Optimizations/SigmoidCompare.lean)
+also checks both composite rows with IEEE addition and division and
+derives the direct-versus-binary64 disagreement at `34c00000`. The
+actual LLVM preimage search and its compile-time exponential approximation
+are outside these theorems.

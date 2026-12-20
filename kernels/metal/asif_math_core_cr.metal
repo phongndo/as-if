@@ -820,7 +820,7 @@ static inline float as_if_sigmoidf_cr(float x) {
     uint ax = ux & 0x7fffffffu;
     if (ax > 0x7f800000u) return x + x;
     if (ax == 0u) return 0.5f;
-    if (x >= 17.5f) return 1.0f; /* exact saturation plateau: x >= 0x418a7127 */
+    if (x >= 17.5f) return 1.0f; /* conservative shortcut, direct RN reaches one at 0x418aa123 */
     if (x <= -104.0f) return 0.0f;
 
     /* Small |x| < 0.0625: degree-9 Taylor with exact EFT + Boldo-Melquiond RTO */

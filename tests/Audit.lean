@@ -760,6 +760,7 @@ run_cmd do
 #print axioms AsIf.SigmoidCompare.sigmoid_sat_finite
 #print axioms AsIf.SigmoidCompare.sigmoid_saturation_refutes_inf
 #print axioms AsIf.SigmoidCompare.sigmoid_f64_double_round_witness
+#print axioms AsIf.SigmoidCompare.composite_boundary
 #print axioms AsIf.SigmoidCompare.rto_negative_tail_rounds_down
 #print axioms AsIf.ActivationCR.subnormal_tie_break_pos_exact
 #print axioms AsIf.ActivationCR.subnormal_tie_break_neg_exact
@@ -1008,7 +1009,7 @@ run_cmd do
 #print axioms AsIf.SoftplusCompare.logsigmoid_neg_monotone
 #print axioms AsIf.SoftplusCompare.softplus_zero_plateau_refutation
 #print axioms AsIf.SoftplusCompare.softplus_logsigmoid_f64_double_rounding_traps
-#print axioms AsIf.SoftplusCompare.mish_rational_cubic_midpoint_trap
+#print axioms AsIf.SoftplusCompare.mish_rounding_order
 #print axioms AsIf.X86.CFGLerp.decode_cfg_lerp16
 #print axioms AsIf.X86.CFGLerp.cfg_lerp_fma_counterexample
 #print axioms AsIf.X86.CFGLerp.cfg_lerp_naive_weighted_sum_refutation
@@ -1438,3 +1439,12 @@ run_cmd do
 #print axioms AsIf.LogBoundary.certified
 #print axioms AsIf.LogBoundary.rounded_unique
 #print axioms AsIf.LogBoundary.double_rounding
+#print axioms AsIf.ExpExpr.sound
+#print axioms AsIf.ExpExpr.checked
+#print axioms AsIf.ExpExpr.asymm
+#print axioms AsIf.ActivationBoundary.sound
+#print axioms AsIf.ActivationBoundary.certified
+#print axioms AsIf.ActivationBoundary.rounded_unique
+#print axioms AsIf.ActivationPlateau.above_one
+#print axioms AsIf.ActivationPlateau.sigmoid_one
+#print axioms AsIf.ActivationPlateau.softplus_zero
