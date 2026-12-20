@@ -127,3 +127,32 @@ rational enclosures, factor preparation, compiler and hardware remain
 outside Lean. The integer check separately brackets the correction up
 to exponent 25. From exponent 26 the smallest nonzero gap in doubled
 units is at least 64 and then at least 256.
+
+## Corrections and replay
+
+The corrected [CPU implementation](../kernels/x86_64/math_core_cr.h)
+and [Metal implementation](../kernels/metal/asif_math_core_cr.metal)
+use truncation in the tiny J₁ range and the two fused log formulas.
+In the four reciprocal kernels the leading term is obtained by division.
+Where the correction can matter, T is 2⁴⁸. Since 0 < D± < 2m, a
+32-bit wrapping multiply recovers the entire distance. The implementation
+uses that distance to choose a neighboring word. At a binade boundary the
+significand for the leading term in these units is 2²⁴. The guards avoid
+using this representation once a correction is too small to matter.
+
+For exprel, extending the interior algorithm to −34 removed the original
+six errors but created a new one. At `c2069913` it gave `3cf37372`,
+one below the correct `3cf37373`. That experiment can be repeated by
+changing the baseline cutoff from −30 to −34 and running
+`./build/oracle exprelf c2069913` after rebuilding. Of the 12 possible
+crossings, exactly those with D− = 1 and a < 32 need a decrement.
+The corrected branch uses that predicate and keeps the original cutoff.
+
+On z the [new sweep](../tests/oracle/evidence/tails-corrected.txt)
+found no errors and no undecided cuts across the same 6,401,556,480
+function/word pairs. The inherited result was 16,403,370 wrong pairs.
+Both counts refer only to the ranges above. The 157-case
+[regression file](../tests/oracle/regression.vectors) includes every
+mismatch from the initial independent sample, the failed experiment,
+five evaluation-order witnesses and one ordinary input per function.
+`make oracle-recheck` in the oracle shell recomputes its expected words.

@@ -1,18 +1,6 @@
-/* Pure-FP32 (Zero-FP64, Zero-libm) 0-ULP Correctly-Rounded GPU Math Core (`as-if`).
- *
- * Synthesized via CEGIS (`tools/discover.py`) and exhaustively verified across
- * ALL 2^32 binary32 inputs (0 / 4,294,967,296 rounding errors per function!):
- *   - as_if_exp2f_cr(x)
- *   - as_if_log2f_cr(x)
- *   - as_if_sinf_cr(x) / as_if_cosf_cr(x) / as_if_sincosf_cr(x, &s, &c)
- *   - as_if_tanhf_cr(x)
- *   - as_if_erff_cr(x)
- *
- * Uses strictly IEEE-754 binary32 Error-Free Transformations (TwoSum, FastTwoSum,
- * FMA TwoProd) — compiles identically on AMD Zen 5 AVX-512, Apple M5 Pro ARM64,
- * Apple Metal 4 GPU (which has NO FP64!), AMD RDNA 2 Vulkan, and NVIDIA CUDA.
- */
-
+/* Experimental binary32 kernels. RNE, gradual underflow, no implicit
+ * contraction. The _cr suffix describes a target. For measured scope,
+ * counterexamples and open proof obligations see docs/math-audit.md. */
 
 #include <metal_stdlib>
 using namespace metal;
@@ -4490,15 +4478,8 @@ static inline float as_if_j1f_cr(float x) {
     }
     if (ax < 0x39000000u) {
         if (ax == 0u) return x;
-        if (ax < 0x01000000u) {
-            if (ax < 0x00800000u) {
-                uint h = (ax >> 1) + ((ax & 3u) == 3u ? 1u : 0u);
-                return asif_mc_u2f(sign | h);
-            }
-            uint fm = 0x00800000u | (ax & 0x007fffffu);
-            uint h = (fm >> 1) + ((fm & 3u) == 3u ? 1u : 0u);
-            return asif_mc_u2f(sign | h);
-        }
+        /* J1(a) is strictly below a/2 for positive tiny a. */
+        if (ax < 0x01000000u) return asif_mc_u2f(sign | (ax >> 1));
         return asif_mc_u2f(sign | (ax - 0x00800000u));
     }
     if ((((ASIF_BLOOM1_J1[((ax * 0x9e3779b1u) >> 30)] >> (((ax * 0x9e3779b1u) >> 24) & 63u)) &
@@ -6224,6 +6205,54 @@ static inline float asif_msl_rcp_pos_cr(float x) {
     return asif_mc_scale_df_pow2(invm, -e);
 }
 
+/* Exact relative distance to the next reciprocal rounding cut in
+ * units of 2^-48. Inputs are positive normals. q is RN(1/a) or
+ * RN(0.5/a), normal in the calling ranges. The product wraps modulo
+ * 2^32, cancelling 2^48. Both distances fit in 25 bits.
+ * See docs/math-tails.md for the analytic bounds and census. */
+static inline uint asif_mc_sig(uint u) {
+    return (u & 0x007fffffu) | 0x00800000u;
+}
+
+static inline uint asif_mc_recip_gap(uint m, uint q, int upward) {
+    uint r = m == 0x00800000u ? 0x01000000u : asif_mc_sig(q);
+    return upward ? m * (2u * r + 1u) : 0u - m * (2u * r - 1u);
+}
+
+/* 2^33 <= x. Test the upper cut against the 1/(2x) relative term. */
+static inline float asif_mc_trigamma_tail(uint ux, float q) {
+    int e = (int)(ux >> 23) - 127;
+    if (e >= 48) return q;
+    uint m = asif_mc_sig(ux), r = asif_mc_f2u(q);
+    uint gap = asif_mc_recip_gap(m, r, 1);
+    return asif_mc_u2f(r + ((ulong)gap * m <= ((ulong)1 << (70-e))));
+}
+
+/* 2^25 <= x. gap*(x+1) < 2^48, after division by 2^(e-23).
+ * The integer reference checks that the opposite bound never straddles. */
+static inline float asif_mc_e1e_tail(uint ux, float q) {
+    int e = (int)(ux >> 23) - 127;
+    if (e >= 48) return q;
+    uint m = asif_mc_sig(ux), r = asif_mc_f2u(q);
+    uint gap = asif_mc_recip_gap(m, r, 0);
+    ulong p = (ulong)gap * m + (gap >> (e-23));
+    return asif_mc_u2f(r - (p < ((ulong)1 << (71-e))));
+}
+
+/* 2^14 <= a. Compare gap*m^2 with 2^(93-2e). Remove four low
+ * bits after multiplication to keep the comparison within 64 bits.
+ * Equality cannot occur for a non-power-of-two significand. */
+static inline float asif_mc_dawson_tail(uint ax, float q) {
+    int e = (int)(ax >> 23) - 127;
+    if (e >= 24) return q;
+    uint m = asif_mc_sig(ax), r = asif_mc_f2u(q);
+    uint gap = asif_mc_recip_gap(m, r, 1);
+    if (gap >= (1u << 19)) return q;
+    ulong square = (ulong)m * m;
+    ulong p = gap * (square >> 4) + ((gap * (square & 15u)) >> 4);
+    return asif_mc_u2f(r + (p < ((ulong)1 << (89-2*e))));
+}
+
 static inline float as_if_trigammaf_cr(float x) {
     uint ux = as_type<uint>(x);
     uint ax = ux & 0x7fffffffu;
@@ -6254,7 +6283,7 @@ static inline float as_if_trigammaf_cr(float x) {
         return asif_mc_scale_df_pow2(invs2, -2 * k_shift);
     }
     if (!sgn) {
-        if (ux >= 0x50000000u) return asif_msl_rcp_pos_cr(x);
+        if (ux >= 0x50000000u) return asif_mc_trigamma_tail(ux, asif_msl_rcp_pos_cr(x));
         AsIfDF r = asif_trigamma_pos_df(AsIfDF{ x, 0.0f });
         return r.hi + r.lo;
     }
@@ -6314,8 +6343,8 @@ static inline float as_if_logndtrf_cr(float x) {
     if (ax == 0u) return as_type<float>(0xbf317218u);
     if (ax == 0x7f800000u) return sgn ? as_type<float>(0xff800000u) : as_type<float>(0x80000000u);
     if (!sgn && x >= 14.3f) return as_type<float>(0x80000000u);
-    if (sgn && x <= -1.8446744e19f) return as_type<float>(0xff800000u);
-    if (sgn && ax >= 0x4b000000u) return (-0.5f * x) * x;
+    /* LogTail.fma_eq: the log correction fits the same rounding cell as 17. */
+    if (sgn && ax >= 0x4b000000u) return fma(-0.5f * x, x, -17.0f);
     uint _h1 = (ux * 0x9e3779b1u) >> 24;
     uint _h2 = (ux * 0x85ebca6bu) >> 24;
     if (__builtin_expect(((ASIF_BLOOM1_LOGNDTR[_h1 >> 5] >> (_h1 & 31u)) &
@@ -6428,7 +6457,13 @@ static inline float as_if_exprelf_cr(float x) {
         AsIfDF res = asif_df_add_f(asif_df_mul_f(p, x), 1.0f);
         return res.hi + res.lo;
     }
-    if (sgn && x <= -30.0f) return asif_msl_rcp_pos_cr(-x);
+    if (sgn && x <= -30.0f) {
+        float q = asif_msl_rcp_pos_cr(-x);
+        /* Among the 12 possible cuts only gap=1 with |x|<32 crosses. */
+        if (x > -32.0f && asif_mc_recip_gap(asif_mc_sig(ax), asif_mc_f2u(q), 0) == 1u)
+            return asif_mc_u2f(asif_mc_f2u(q) - 1u);
+        return q;
+    }
     int k = 0;
     AsIfDF ex = asif_exp_df_scaled(AsIfDF{ x, 0.0f }, &k);
     if (!sgn && x >= 30.0f) {
@@ -6481,7 +6516,8 @@ static inline float as_if_logerfcf_cr(float x) {
     if (ax > 0x7f800000u) return x + x;
     if (ax == 0u) return 0.0f;
     if (ax == 0x7f800000u) return sgn ? as_type<float>(0x3f317218u) : as_type<float>(0xff800000u);
-    if (!sgn && ax >= 0x4b000000u) return -(x * x);
+    /* Same midpoint exclusion as the log-CDF tail, with leading term x^2. */
+    if (!sgn && ax >= 0x4b000000u) return fma(-x, x, -17.0f);
     if (sgn && x <= -5.0f) return as_type<float>(0x3f317218u);
     uint _h1 = (ux * 0x9e3779b1u) >> 24;
     uint _h2 = (ux * 0x85ebca6bu) >> 24;
@@ -6883,7 +6919,7 @@ static inline float as_if_e1ef_cr(float x) {
     if (ax == 0u) return as_type<float>(0x7f800000u);
     if (sgn) return as_type<float>(0x7fc00000u);
     if (ax == 0x7f800000u) return 0.0f;
-    if (ux >= 0x4c000000u) return asif_msl_rcp_pos_cr(x);
+    if (ux >= 0x4c000000u) return asif_mc_e1e_tail(ux, asif_msl_rcp_pos_cr(x));
     uint _h1 = (ux * 0x9e3779b1u) >> 24, _h2 = (ux * 0x85ebca6bu) >> 24;
     if (((ASIF_BLOOM1_E1E[_h1 >> 5] >> (_h1 & 31u)) &
          (ASIF_BLOOM2_E1E[_h2 >> 5] >> (_h2 & 31u)) & 1u) != 0u) {
@@ -7366,7 +7402,7 @@ static inline float as_if_dawsnf_cr(float x) {
     if (ax < 0x39000000u) return x;
     float a = as_type<float>(ax);
     if (ax >= 0x46800000u) {
-        if (ax < 0x7e000000u) return as_type<float>(sgn | as_type<uint>(precise::divide(0.5f, a)));
+        if (ax < 0x7e000000u) return as_type<float>(sgn | as_type<uint>(asif_mc_dawson_tail(ax, precise::divide(0.5f, a))));
         int e = (int)(ax >> 23) - 127;
         float m = as_type<float>((127u << 23) | (ax & 0x007fffffu));
         float mag = asif_mc_scale_df_pow2(asif_df_div(AsIfDF{ 1.0f, 0.0f }, AsIfDF{ m, 0.0f }), -e - 1);

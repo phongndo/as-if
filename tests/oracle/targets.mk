@@ -48,3 +48,15 @@ build/oracle-avx512: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.in
 .PHONY: oracle-avx512
 oracle-avx512: build/oracle-avx512 build/oracle.vectors
 	./build/oracle-avx512 <build/oracle.vectors
+
+# This small fixed corpus can be run without FLINT in the default shell.
+build/oracle-scalar: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.inc kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -DSCALAR $(if $(filter x86_64,$(ARCH)),-mfma,) $< -lm -o $@
+
+.PHONY: oracle-regression oracle-recheck
+check: oracle-regression
+oracle-regression: build/oracle-scalar $(if $(filter x86_64,$(ARCH)),build/oracle-avx512,)
+	@for driver in $^; do ./$$driver <$(ORACLE)/regression.vectors; done
+
+oracle-recheck: build/oracle
+	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors

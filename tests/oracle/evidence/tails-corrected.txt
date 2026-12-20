@@ -1,0 +1,7 @@
+j1f checked=33554432 wrong=0 unresolved=0
+trigammaf checked=796917760 wrong=0 unresolved=0
+dawsnf checked=1912602624 wrong=0 unresolved=0
+e1ef checked=864026624 wrong=0 unresolved=0
+exprelf checked=1032847360 wrong=0 unresolved=0
+logndtrf checked=880803840 wrong=0 unresolved=0
+logerfcf checked=880803840 wrong=0 unresolved=0

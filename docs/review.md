@@ -40,3 +40,12 @@ rewrite precondition, independent of the numerical quality of the kernel.
 **Refuted** as a sufficient condition on the C leaf computation. The
 [gap-one witness and two scaling defects](attention-boundary.md)
 distinguish the Lean result from the claimed implementation bridge.
+
+## CLM-025. The inherited tests were insufficient
+
+**Refuted** for the full-domain claim. The original incremental
+`direnv exec . make check` on z exited successfully, including the native
+LLVM sweeps. These check selected predicates relative to implementations.
+They did not detect the [incorrect numerical words](math-audit.md) or
+the [name collision](#clm-011-a-name-does-not-establish-function-semantics).
+[Corrected tail results](math-tails.md) cover the seven listed ranges.
