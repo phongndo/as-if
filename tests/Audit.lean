@@ -603,3 +603,13 @@ run_cmd do
 #print axioms AsIf.Sampling.philox_uniform24_exact_f32
 #print axioms AsIf.Sampling.sampleCDF_lt_length
 #print axioms AsIf.Sampling.sampleBatch_independent
+#print axioms AsIf.LayerNorm.onepass_var_catastrophic_cancellation
+#print axioms AsIf.LayerNorm.var_order_drift_counterexample
+#print axioms AsIf.LayerNorm.lnSum32_append
+#print axioms AsIf.LayerNorm.lnVar32_append
+#print axioms AsIf.LayerNorm.layerNormBatch_invariant
+#print axioms AsIf.LayerNorm.groupNorm_group_independent
+#print axioms AsIf.X86.LayerNorm.sum32_loop_correct
+#print axioms AsIf.X86.LayerNorm.var32_loop_correct
+#print axioms AsIf.X86.LayerNorm.sumStep16_lane_eq_ieee
+#print axioms AsIf.X86.LayerNorm.varStep16_lane_eq_ieee

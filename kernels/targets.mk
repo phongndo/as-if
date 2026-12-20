@@ -525,8 +525,8 @@ rsqrt-cr: build/test-rsqrt-cr
 build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
 
-.PHONY: llm-frontiers llm-sampling
-check: llm-frontiers llm-sampling
+.PHONY: llm-frontiers llm-sampling llm-layernorm layernorm-text
+check: llm-frontiers llm-sampling llm-layernorm layernorm-text
 llm-frontiers: build/test-llm-frontiers
 	./build/test-llm-frontiers
 
@@ -535,6 +535,19 @@ build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_samplin
 
 llm-sampling: build/test-llm-sampling
 	./build/test-llm-sampling
+
+build/layernorm-x86_64.o: kernels/x86_64/layernorm.S kernels/targets.mk | build
+	clang -c $< -o $@
+
+build/test-llm-layernorm: tests/kernels/llm_layernorm.c kernels/x86_64/llm_layernorm.h kernels/x86_64/rsqrt_cr.h build/layernorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_layernorm.c build/layernorm-x86_64.o -lm -o $@
+
+llm-layernorm: build/test-llm-layernorm
+	./build/test-llm-layernorm
+
+layernorm-text: proof build/layernorm-x86_64.o build/test-llm-layernorm
+	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesSum32 as_if_layernorm_sum32_loop build/layernorm-x86_64.o build/test-llm-layernorm
+	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesVar32 as_if_layernorm_var32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
