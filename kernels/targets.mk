@@ -66,8 +66,30 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text
+
+build/momentum_sgd-x86_64.o: kernels/x86_64/momentum_sgd.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-momentum-sgd-x86: tests/kernels/momentum_sgd_x86.c tests/kernels/live.h build/momentum_sgd-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f $< build/momentum_sgd-x86_64.o -lm -o $@
+
+momentum-sgd-text: proof build/momentum_sgd-x86_64.o build/test-momentum-sgd-x86
+	python3 tools/check_text.py AsIf.X86.MomentumSGD.bytesMomentumSGD16 as_if_momentum_sgd16_avx512 build/momentum_sgd-x86_64.o build/test-momentum-sgd-x86
+	./build/test-momentum-sgd-x86
+
+build/swiglu_bwd-x86_64.o: kernels/x86_64/swiglu_bwd.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-swiglu-bwd-x86: tests/kernels/swiglu_bwd_x86.c tests/kernels/live.h build/swiglu_bwd-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f $< build/swiglu_bwd-x86_64.o -lm -o $@
+
+swiglu-bwd-text: proof build/swiglu_bwd-x86_64.o build/test-swiglu-bwd-x86
+	python3 tools/check_text.py AsIf.X86.SwiGLUBwd.bytesSwiGLUBwd16 as_if_swiglu_bwd16_avx512 build/swiglu_bwd-x86_64.o build/test-swiglu-bwd-x86
+	./build/test-swiglu-bwd-x86
 
 build/mse_sq-x86_64.o: kernels/x86_64/mse_sq.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -742,9 +764,10 @@ cuda-ptx-check: kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100_ptx_probe.c
 build/test-smol-cuda-host: kernels/cuda/asif_smol_cuda.cu kernels/targets.mk | build
 	clang++ -x c++ -std=c++17 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -DASIF_HOST_ONLY $< -lm -o $@
 
-tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py build/test-smol-cuda-host
+tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py kernels/tpu/asif_scilin_tpu.py build/test-smol-cuda-host
 	python3 kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib
 	python3 kernels/tpu/asif_smol_tpu.py --dry-run-stdlib
+	python3 kernels/tpu/asif_scilin_tpu.py --dry-run-stdlib
 
 colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py
 	python3 -m py_compile kernels/tpu/asif_tpu_v6e.py tools/gen_colab_notebooks.py
@@ -927,7 +950,13 @@ build/power_spec_neon-aarch64.o: kernels/aarch64/power_spec_neon.S kernels/targe
 build/mse_sq_neon-aarch64.o: kernels/aarch64/mse_sq_neon.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o build/layernorm_affine_neon-aarch64.o build/trsm_update_neon-aarch64.o build/comp_sgd_neon-aarch64.o build/adamw_moments_neon-aarch64.o build/attn_score_shift_neon-aarch64.o build/adamw_weight_update_neon-aarch64.o build/swiglu_res_neon-aarch64.o build/moe_top2_merge_neon-aarch64.o build/lora_merge_neon-aarch64.o build/flash_attn_vacc_neon-aarch64.o build/cfg_lerp_neon-aarch64.o build/cmul_conj_neon-aarch64.o build/res_add_scale_neon-aarch64.o build/rmsnorm_bwd_neon-aarch64.o build/flash_bwd_ds_neon-aarch64.o build/layernorm_bwd_neon-aarch64.o build/ce_bwd_neon-aarch64.o build/power_spec_neon-aarch64.o build/mse_sq_neon-aarch64.o
+build/momentum_sgd_neon-aarch64.o: kernels/aarch64/momentum_sgd_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+build/swiglu_bwd_neon-aarch64.o: kernels/aarch64/swiglu_bwd_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o build/layernorm_affine_neon-aarch64.o build/trsm_update_neon-aarch64.o build/comp_sgd_neon-aarch64.o build/adamw_moments_neon-aarch64.o build/attn_score_shift_neon-aarch64.o build/adamw_weight_update_neon-aarch64.o build/swiglu_res_neon-aarch64.o build/moe_top2_merge_neon-aarch64.o build/lora_merge_neon-aarch64.o build/flash_attn_vacc_neon-aarch64.o build/cfg_lerp_neon-aarch64.o build/cmul_conj_neon-aarch64.o build/res_add_scale_neon-aarch64.o build/rmsnorm_bwd_neon-aarch64.o build/flash_bwd_ds_neon-aarch64.o build/layernorm_bwd_neon-aarch64.o build/ce_bwd_neon-aarch64.o build/power_spec_neon-aarch64.o build/mse_sq_neon-aarch64.o build/momentum_sgd_neon-aarch64.o build/swiglu_bwd_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
@@ -957,6 +986,8 @@ arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarc
 	python3 tools/check_text.py AsIf.AArch64.CrossEntropyBwdNEON.bytes as_if_ce_bwd_neon_loop build/ce_bwd_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PowerSpecNEON.bytes as_if_power_spec_neon_loop build/power_spec_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.MSESqNEON.bytes as_if_mse_sq_neon_loop build/mse_sq_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.MomentumSGDNEON.bytes as_if_momentum_sgd_neon_loop build/momentum_sgd_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.SwiGLUBwdNEON.bytes as_if_swiglu_bwd_neon_loop build/swiglu_bwd_neon-aarch64.o
 
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
@@ -1039,9 +1070,15 @@ build/power_spec_rvv-riscv64.o: kernels/riscv/power_spec_rvv.S kernels/targets.m
 build/mse_sq_rvv-riscv64.o: kernels/riscv/mse_sq_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/momentum_sgd_rvv-riscv64.o: kernels/riscv/momentum_sgd_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
+build/swiglu_bwd_rvv-riscv64.o: kernels/riscv/swiglu_bwd_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o build/fft_bfly_rvv-riscv64.o build/layernorm_affine_rvv-riscv64.o build/trsm_update_rvv-riscv64.o build/comp_sgd_rvv-riscv64.o build/adamw_moments_rvv-riscv64.o build/attn_score_shift_rvv-riscv64.o build/adamw_weight_update_rvv-riscv64.o build/swiglu_res_rvv-riscv64.o build/moe_top2_merge_rvv-riscv64.o build/lora_merge_rvv-riscv64.o build/flash_attn_vacc_rvv-riscv64.o build/cfg_lerp_rvv-riscv64.o build/cmul_conj_rvv-riscv64.o build/res_add_scale_rvv-riscv64.o build/rmsnorm_bwd_rvv-riscv64.o build/flash_bwd_ds_rvv-riscv64.o build/layernorm_bwd_rvv-riscv64.o build/ce_bwd_rvv-riscv64.o build/power_spec_rvv-riscv64.o build/mse_sq_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o build/fft_bfly_rvv-riscv64.o build/layernorm_affine_rvv-riscv64.o build/trsm_update_rvv-riscv64.o build/comp_sgd_rvv-riscv64.o build/adamw_moments_rvv-riscv64.o build/attn_score_shift_rvv-riscv64.o build/adamw_weight_update_rvv-riscv64.o build/swiglu_res_rvv-riscv64.o build/moe_top2_merge_rvv-riscv64.o build/lora_merge_rvv-riscv64.o build/flash_attn_vacc_rvv-riscv64.o build/cfg_lerp_rvv-riscv64.o build/cmul_conj_rvv-riscv64.o build/res_add_scale_rvv-riscv64.o build/rmsnorm_bwd_rvv-riscv64.o build/flash_bwd_ds_rvv-riscv64.o build/layernorm_bwd_rvv-riscv64.o build/ce_bwd_rvv-riscv64.o build/power_spec_rvv-riscv64.o build/mse_sq_rvv-riscv64.o build/momentum_sgd_rvv-riscv64.o build/swiglu_bwd_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
@@ -1071,6 +1108,8 @@ riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o 
 	python3 tools/check_text.py AsIf.RISCV.CrossEntropyBwdRVV.bytes as_if_ce_bwd_rvv_step build/ce_bwd_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.PowerSpecRVV.bytes as_if_power_spec_rvv_step build/power_spec_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.MSESqRVV.bytes as_if_mse_sq_rvv_step build/mse_sq_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.MomentumSGDRVV.bytes as_if_momentum_sgd_rvv_step build/momentum_sgd_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.SwiGLUBwdRVV.bytes as_if_swiglu_bwd_rvv_step build/swiglu_bwd_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

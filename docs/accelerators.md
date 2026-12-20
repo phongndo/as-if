@@ -51,3 +51,18 @@
 | `MoE Top-8/256 (dense ties)` | `640378212d2f2641` | PASS | — | PASS | — | PASS | PASS | — |
 | `DDP AllReduce + 16-Step AdamW` | `ae5ca3912830072f` (`0/1024`) | PASS | — | PASS | — | PASS | PASS | **PASS** |
 | **Real 30-Layer SmolLM2-135M (`Q4_0`, `797,952` f32)** | `tok=e15766f19965d16c`, `log=b223fa284b4b0fff`, `K30=8f4eefb3a9d1e2d8`, `V30=3b92702d7be0bdad` | **PASS (`9,128` tok/s)** | **PASS (`87` tok/s)** | **PASS (`4,024` tok/s)** | **PASS (`234` tok/s)** | — | **PASS (`2,037` tok/s, `0` approx PTX)** | **PASS (`5,503` tok/s, `7.45 ms`)** |
+
+## 5-Backend Bit-Exact Scientific Linear Algebra & Deterministic Training (`scilin_det_train` & `asif_scilin_tpu.py`)
+
+Strictly pure-FP32 (zero FP64, zero vendor SFU calls) end-to-end verification across **AMD Zen 5 CPU**, **Apple M5 Pro ARM64 CPU**, **Apple M5 Pro Metal 4 GPU**, **NVIDIA Tesla T4 CUDA C++ (`--fmad=false`)**, and **JAX/XLA Pure-FP32 EFT (`kernels/tpu/asif_scilin_tpu.py`, `cuda:0`)** — **0 bit differences** across all 9 canonical hashes (evidence in `.local/evidence/{zen5,apple_m5_cpu,apple_m5_metal4,nvidia_t4,jax_xla_t4}_scilin_det_evidence.txt`):
+
+| Kernel / Pipeline | Canonical Hash(es) | Zen 5 / M5 CPU / Metal 4 / CUDA / JAX-XLA | Native Metal 4 Drift | Native CUDA Drift | Native JAX/XLA GPU Drift |
+|---|---|---|---:|---:|---:|
+| **1024-pt Radix-2 FFT + PowerSpec** (`cospif`/`sinpif` + Pillars #10, #27) | `fft=9a7e4a9599c2c58b`, `psd=41ecc280f94971da` | **0 diffs (all 5)** | `1,000/1,024` FFT, `871` PSD | `1,007/1,024` FFT, `961` PSD | `992/1,024` FFT, `879` PSD |
+| **64×64 SPD Cholesky + Fwd/Bwd TRSM** (`rsqrtf` + `Dot2` + Pillar #11) | `L=7d15f28ba39b9af0`, `x=a27a13681f12b11a` | **0 diffs (all 5)** | `168/4,096` `L`, `9/64` `x` | `843/4,096` `L`, `41/64` `x` | `1,335/4,096` `L`, `52/64` `x` |
+| **64×64 FlashAttention-2 Fwd + Full Bwd** (`exp2f` + `Dot2` + Pillar #24) | `O=29cb088c9e6b01dd`, `dQ=2bfbae3dc3fdce95`, `dK=4d896d1feb443144`, `dV=71076b5fc4729a8f` | **0 diffs (all 5)** | `3,024/4,096` `O`, `2,571` `dQ` | `3,054/4,096` `O`, `2,645` `dQ` | `3,180/4,096` `O`, `3,453` `dQ` |
+| **64×64 Compensated `Dot2` GEMM** (`B=1` vs `B=64` = `0/4096`) | `C=459c026c48754881` | **0 diffs (all 5)** | `3,339/4,096` (81.5%) | `3,339/4,096` (81.5%) | `2,964/4,096` `B=1` vs `B=64` (`Precision.HIGHEST`) |
+
+### Silent XLA/NVPTX FMA-Contraction Discovery & Honest Barrier Overhead
+- Without `lax.optimization_barrier`, XLA/NVPTX silently contracts `lax.sub(lax.mul(vr, wr), lax.mul(vi, wi))` and `lax.add(lax.mul(re, re), lax.mul(im, im))` into fused FMA, breaking cross-backend FFT/PSD identity (`9b61e70e35428aab` ≠ `9a7e4a9599c2c58b`, `bfe55c60e1efd771` ≠ `41ecc280f94971da`).
+- Wrapping strictly-unfused EFT/butterfly/PowerSpec ops in `lax.optimization_barrier` defeats silent XLA FMA contraction and achieves **9/9 exact bit identity**, at an honest fusion-splitting slowdown on GPU (`fft1024_psd`: `318.7 µs → 22.1 ms`, `dot2_gemm64`: `691 µs → 2.99 ms`, `flash_attn2`: `6.98 ms → 16.0 ms`) — highlighting why direct compiler controls (`nvcc --fmad=false`, Metal `MTLMathModeSafe`, `-ffp-contract=off`) are 20–70× faster than HLO barriers.

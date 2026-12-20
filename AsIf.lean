@@ -190,3 +190,9 @@ import AsIf.X86.MSESq
 import AsIf.AArch64.MSESqNEON
 import AsIf.RISCV.MSESqRVV
 import AsIf.Optimizations.SciLinComposition
+import AsIf.X86.MomentumSGD
+import AsIf.AArch64.MomentumSGDNEON
+import AsIf.RISCV.MomentumSGDRVV
+import AsIf.X86.SwiGLUBwd
+import AsIf.AArch64.SwiGLUBwdNEON
+import AsIf.RISCV.SwiGLUBwdRVV
