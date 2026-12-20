@@ -108,3 +108,6 @@ import AsIf.Optimizations.ActivationCR
 import AsIf.Optimizations.AtanCompare
 import AsIf.Optimizations.AsinAcosCompare
 import AsIf.Optimizations.SinhCoshCompare
+import AsIf.X86.RoPE
+import AsIf.AArch64.RoPENEON
+import AsIf.RISCV.RoPERVV

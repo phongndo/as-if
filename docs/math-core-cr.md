@@ -109,7 +109,9 @@ AMD Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing
 | **`atanf`** | **`0 / 4,294,967,296`** | `12.74 s` | **`7.173`** | `80.058` | **`11.16×`** | `3.574` | `0` (macOS: `40.19%`) |
 | **`asinf`** | **`0 / 4,294,967,296`** | `5.21 s` | **`5.654`** | `44.867` | **`7.93×`** | `0.700` | `0` (macOS: `581k`, CUDA: `24.5M`) |
 | **`acosf`** | **`0 / 4,294,967,296`** | `11.66 s` | **`7.078`** | `47.070` | **`6.65×`** | `0.699` | `0` (macOS: `475k`, CUDA: `4.51M`) |
-| **14-Fn Total** | **`0 / 60,129,542,144`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
+| **`sinhf`** | **`0 / 4,294,967,296`** | `3.76 s` | **`5.595`** | `51.215` | **`9.15×`** | `0.706` | `0` (macOS: `780k`, CUDA: `38.4M`) |
+| **`coshf`** | **`0 / 4,294,967,296`** | `4.16 s` | **`5.306`** | `50.691` | **`9.55×`** | `0.525` | `0` (macOS: `742k`, CUDA: `65.4M`) |
+| **16-Fn Total** | **`0 / 68,719,476,736`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
 
 *Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
 (`0.35–0.53 ns/el` for `exp2f`/`log2f`/`expf`/`logf`/`sinf`/`cosf` and naive
@@ -501,6 +503,12 @@ on `[88.72, 89.42]`:
 (`sinh(x) - mid = -2.5430e-20 < 0`), IEEE-754 `binary64` `sinh((double)x)` rounds
 to the exact binary32 midpoint and breaks the tie to even (`±0x3a128600`),
 whereas `as_if_sinhf_cr` returns the true 0-ULP `±0x3a1285ff` on all 4 silicons.
+*Vectorized 16-fn SIMD parity (all $2^{32}$)*: 16-wide Zen 5 AVX-512 (`sinhf`:
+`5.595 ns/el` = **`9.15×`** vs scalar; `coshf`: `5.306 ns/el` = **`9.55×`**) AND
+4-wide Apple M5 Pro NEON (`sinhf`: `10.74 ns/el` = **`2.74×`**; `coshf`:
+`10.47 ns/el` = **`2.79×`**) both achieved **`0 / 8,589,934,592`** diffs —
+completing **`0 / 343.6 BILLION`** verified evaluations across all 5 backends
+(Scalar, AVX-512, NEON, Metal 4 GPU, CUDA)!
 *NVIDIA T4 PTX audit* (`.local/evidence/nvidia_t4_sinh_cosh_evidence.txt`):
 `8,513` PTX lines, **`0` approximate PTX leaks** (`2,407,840,375` total NVIDIA
 CUDA errors exposed across all 16 functions!).

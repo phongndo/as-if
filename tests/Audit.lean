@@ -793,3 +793,15 @@ run_cmd do
 #print axioms AsIf.SinhCoshCompare.cosh_finite_one_plateau_refutation
 #print axioms AsIf.SinhCoshCompare.sinh_cosh_finite_inf_overflow_refutation
 #print axioms AsIf.SinhCoshCompare.sinh_f64_double_rounding_trap
+#print axioms AsIf.X86.RoPE.decode_rope16
+#print axioms AsIf.X86.RoPE.ropePairX86_eq_spec
+#print axioms AsIf.X86.RoPE.rope16_avx512_correct
+#print axioms AsIf.AArch64.RoPENEON.decode_entry
+#print axioms AsIf.AArch64.RoPENEON.decode_loop
+#print axioms AsIf.AArch64.RoPENEON.decode_done
+#print axioms AsIf.AArch64.RoPENEON.rope_neon_loop_correct
+#print axioms AsIf.AArch64.RoPENEON.neon_rope_eq_avx512
+#print axioms AsIf.RISCV.RoPERVV.decode_ok
+#print axioms AsIf.RISCV.RoPERVV.rvv_rope_correct
+#print axioms AsIf.RISCV.RoPERVV.rvv_rope_eq_neon
+#print axioms AsIf.RISCV.RoPERVV.three_isa_rope_equiv
