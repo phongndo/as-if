@@ -509,6 +509,11 @@ colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/
 	python3 -m py_compile kernels/tpu/asif_tpu_v6e.py tools/gen_colab_notebooks.py
 	python3 -c 'import json; [json.load(open(p)) for p in ("colab/nvidia_h100_suite.ipynb", "colab/tpu_v6e_suite.ipynb")]'
 
+.PHONY: test-discover
+check: test-discover
+test-discover: tools/discover.py benchmarks/test_discover.py
+	python3 benchmarks/test_discover.py
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
