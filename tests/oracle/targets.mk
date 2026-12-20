@@ -60,3 +60,8 @@ oracle-regression: build/oracle-scalar $(if $(filter x86_64,$(ARCH)),build/oracl
 
 oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors
+
+.PHONY: oracle-coverage
+check: oracle-coverage
+oracle-coverage:
+	python3 -B tests/oracle/test_sweep.py

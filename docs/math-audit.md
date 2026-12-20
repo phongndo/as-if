@@ -130,3 +130,25 @@ The first four fields of each mismatch line matched the scalar log
 directly. The M5 Pro CPU also reproduced every failure count in the
 [seven tail sweeps](math-tails.md) with Apple Clang at
 `-std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto`.
+
+## Replay after the tail corrections
+
+At `adaa2ebb` the same reference file gave 0 discrepancies and 0
+signaling outputs on each of the five paths. The two CPUs also
+agreed with all the integer [tail checks](math-tails.md). These are
+separate checks. The GPU has no full tail census here. The tested
+source SHA-256 values were
+`2a0c5a2a3bf183edd76188ab356eb983ef8d09e8c75eef7c8669ce973c083a65`
+(C) and `2910ad25d959c829f6165464b3c97a5f7924f7d7b536a85cb6ec159721f7e2d1`
+(Metal).
+
+GCC 16.2.0 and Clang 23.1.5 on z also passed that file in scalar and
+AVX-512 modes at `-O3`. Clang at `-O1 -g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`
+reported no errors in either mode. Common command for these checks
+(replace the compiler, optimization and optional `-DSCALAR` as needed)
+
+```sh
+gcc -std=c11 -ffp-contract=off -fno-fast-math -fno-lto -march=x86-64-v4 \
+  -O3 -DSCALAR tests/oracle/simd.c -lm -o build/cross
+./build/cross <build/oracle.vectors
+```

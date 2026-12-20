@@ -210,3 +210,27 @@ clang -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto \
 
 Run `make scale-down` for the small scaling and attention regressions and
 `make scale-down-classes` for the full [significand test](attention-boundary.md).
+
+### Full binary32 sweeps
+
+Use an immutable copy across a long run, so later test builds cannot
+replace a running program. The directory for records and the ledger
+output below are separate. Choose the process count to fit the host.
+
+```sh
+nix develop .#oracle --command make build/oracle
+cp build/oracle build/oracle-frozen
+python3 -B tests/oracle/sweep.py softplusf .local/coverage \
+  --binary build/oracle-frozen --bits 23 --jobs 14 --archive .local/softplusf.gz
+python3 -B tests/oracle/sweep.py softplusf .local/coverage \
+  --binary build/oracle-frozen --bits 23 --verify
+python3 -B tests/oracle/sweep.py softplusf .local/softplusf.gz --bits 23 --verify
+```
+
+The second command using the directory compares records to the local
+binary. The final command checks the ledger independently of any local
+build. It reconstructs all ranges and validates the binary identity
+*within* the records, without executing commands from the archive.
+Existing ledger files are never overwritten. An archive can establish
+internal completeness, not the truth of an oracle or the provenance
+of an execution. `make oracle-coverage` checks damaged-record handling.
