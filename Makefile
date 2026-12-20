@@ -119,3 +119,4 @@ include benchmarks/cbrt.mk
 include benchmarks/explog.mk
 include tests/oracle/targets.mk
 include tests/training/targets.mk
+include tests/cross/targets.mk
