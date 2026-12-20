@@ -169,3 +169,7 @@ import AsIf.X86.RMSNormBwd
 import AsIf.AArch64.RMSNormBwdNEON
 import AsIf.RISCV.RMSNormBwdRVV
 import AsIf.Optimizations.LgammaCompare
+import AsIf.X86.FlashBwdDS
+import AsIf.AArch64.FlashBwdDSNEON
+import AsIf.RISCV.FlashBwdDSRVV
+import AsIf.Sampling.NucleusPhilox

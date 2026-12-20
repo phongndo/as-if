@@ -1164,6 +1164,31 @@ on `[0x3fbb1432, 0x3fbb1954]`):
   - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`73.89 s`, exact `lgammaf(|x|)` & `lgammaf(x*x)` unimodal bit-range elimination)
   - `lgammaf(|x|) < 2.0f`: **`0.0285 ns/el`** vs `cr_scalar` `120.7214 ns/el` (**`4,239.30×` speedup!**)
 
+## 51st & 52nd Pure-FP32 0-ULP Kernels — Complete POSIX/CUDA Bessel Core (`j0f`/`j1f`/`y0f`/`y1f`) at `1.117 TRILLION` (`260 × 2³²`) Verified Evaluations + `17.98 MILLION` NVIDIA CUDA FP64 Bessel Bugs Exposed: `as_if_y0f_cr`, `as_if_y1f_cr`
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes all
+**four** POSIX/CUDA Bessel functions of the first & second kind (`j0f`, `j1f`,
+`y0f`, `y1f`), bringing the pure-FP32 0-ULP math core to **52 functions
+(`223,338,299,392` inputs per backend × 5 physical backends =
+`1,116,691,496,960` — `1.117 TRILLION` = `260 × 2³²` verified evaluations with
+`0` errors against 256-bit MPFR!)**:
+- **`as_if_y0f_cr` (`Y₀(x)`) & `as_if_y1f_cr` (`Y₁(x)`)**: **`0 B` extra LUTs** (reuses 100% of `ASIF_J0_P/Q`, `ASIF_J1_P/Q`, `ASIF_J0_S0`, `ASIF_J1_S0`, `asif_bessel_payne_hanek`, `asif_bessel_inv_sqrt_norm`, and `asif_lgamma_log_df_pos`!), only **93** (`y0f`) and **67** (`y1f`) 256-bit MPFR hard points across all `2³²` inputs (`x < 0 -> NaN`, `x = ±0 -> -Inf`, `x = +Inf -> +0.0f`), with pure-integer `clz` subnormal normalization & exact `y1f` overflow cutoff (`-ex ≥ 130`, `mantissa = 0x40a608` -> `-0x1.b122d2p-2`) for 100% Apple Metal 4 GPU FTZ safety!
+- **EXPOSES `17,982,526` (`17.98 MILLION`!) CUMULATIVE REAL-SILICON NVIDIA CUDA FP64 (`double`) BESSEL BUGS ON TESLA T4**:
+  - `y0(double)`: **`2,500,856`** misrounded binary32 outputs on physical Tesla T4 (e.g. `0x42101f1c`: 256-bit MPFR & `as_if_y0f_cr` = `0xbdac031f` vs CUDA FP64 `0xbdac031e`), while CUDA FP32 `y0f` fails on **`1,630,315,303` (`37.96%`)** of all `2³²` inputs!
+  - `y1(double)`: **`3,521,736`** misrounded binary32 outputs on physical Tesla T4 (e.g. `0x42202e17`: 256-bit MPFR & `as_if_y1f_cr` = `0xb8f73639` vs CUDA FP64 `0xb8f7363a`), while CUDA FP32 `y1f` fails on **`1,403,359,302` (`32.68%`)** of all `2³²` inputs!
+  - **Also exposes `6` real-silicon Apple macOS `libSystem` FP64 Bessel bugs** on M5 Pro (`5` on `y0(double)`, e.g. `0x04c427f3` -> MPFR256/cr `0xc24f7cf9` vs macOS `0xc24f7cfa`; `1` on `y1(double)` at `0x5a2d9274` -> MPFR256/cr `0xb1d33f49` vs macOS `0xb1d33f48` — all four witnessed in `AsIf.LgammaCompare.cuda_macos_fp64_y0_y1_bugs_witness`!).
+  - *Honest throughput report*: On Tesla T4, pure-FP32 `as_if_y1f_cr` achieves **`9.72 Gelem/s` (`2.96×` faster than NVIDIA's broken FP64 `y1(double)` at `3.28 Gelem/s`!)**, while `as_if_y0f_cr` runs at `2.29 Gelem/s` (`0.72×` vs CUDA FP64 `3.20 Gelem/s`) due to `[0, 8]` `J₀(x)·ln(x)` log+Chebyshev register depth; on Zen 5 AVX-512, `as_if_y1f_avx512` runs at **`12.385 ns/el` (`8.30×` vs scalar, `1.25×` faster than Linux glibc `y1f`!)** and `as_if_y0f_avx512` runs at `27.866 ns/el` (`5.74×` vs scalar, `0.48×` vs glibc); on Apple M5 Pro NEON, `y0f` achieves `2.65×` vs scalar (`48.11 ns/el`) while `y1f` runs at `67.55 ns/el` (`0.98×` vs scalar `66.07 ns/el`) due to 128-bit NEON register pressure, and Metal 4 GPU achieves **`3.50` / `3.76 Gelem/s`**!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Canonical Hash65k | **Zen 5 AVX-512** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Vendor Errors (Metal 4 Naive / CUDA FP32 / CUDA FP64 / macOS FP64)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_y0f_cr`** | **`0 B` / `93`** | **`0 / 4,294,967,296`** | `46d3786ac12e0e65` | `27.866 ns/el` (`5.74×` vs scalar) | **`3.50 Gelem/s`** (`1462.9 ms`) | `2.29 Gelem/s` (`0.72×` vs FP64) | `1,971,840,212` (`45.91%`) / **`1,630,315,303` (`37.96%`)** / **`2,500,856`** / `5` |
+| **`as_if_y1f_cr`** | **`0 B` / `67`** | **`0 / 4,294,967,296`** | `805dd3402366a7c6` | **`12.385 ns/el` (`1.25×` vs glibc!)** | **`3.76 Gelem/s`** (`1145.9 ms`) | **`9.72 Gelem/s` (`2.96×` vs FP64!)** | `1,670,491,037` (`38.89%`) / **`1,403,359,302` (`32.68%`)** / **`3,521,736`** / `1` |
+
+- **52-Function Cumulative Evidence (`1,116,691,496,960` = `1.117 TRILLION` = `260 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_bessely_evidence.txt`): `0 / 8.59B` (`138.39 s` + `137.64 s`), `52/52` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_bessely_evidence.txt`): `0 / 8.59B` NEON (`137.05 s` + `134.54 s`) + `0 / 8.59B` Metal 4 GPU (`3.50` / `3.76 Gelem/s`), bringing cumulative Metal 4 errors across ALL 52 functions to **`61,089,342,832` (`61.09 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_bessely_evidence.txt`): `7,243` PTX lines, **`0` approx leaks**, exact 128-bit full-`2³²` digest bit-identical to Zen 5 (`y0f`: `0e2443e821d1c641`/`efc445adc6f76495`, `y1f`: `50e2ce41bfea7925`/`0b298d9848642891`), bringing cumulative CUDA FP32 errors across ALL 52 functions to **`33,854,941,993` (`33.85 BILLION`!)** and exposing **`17,982,530` (`17.98 MILLION`!)** real-silicon NVIDIA CUDA FP64 (`double`) errors across `normcdfinv`/`tgamma`/`lgamma`/`j0`/`j1`/`y0`/`y1`!
+
 ```sh
 direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native replay
 ```

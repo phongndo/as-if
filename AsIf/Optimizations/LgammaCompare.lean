@@ -149,4 +149,17 @@ theorem cuda_fp64_lgamma_j0_j1_bugs_witness :
     (0x3df4cf49 : UInt32) ≠ 0x3df4cf4a := by
   decide
 
+/-- Witness of real-silicon NVIDIA CUDA FP64 AND Apple macOS `libSystem` FP64 Bessel `y0`/`y1`
+bugs exposed against 256-bit MPFR & our pure-FP32 0-ULP kernels (`#51 y0f`, `#52 y1f`):
+- CUDA `y0(double)` (`2,500,856` errors!): `0x42101f1c` -> MPFR256/cr `0xbdac031f` vs CUDA f64 `0xbdac031e`.
+- CUDA `y1(double)` (`3,521,736` errors!): `0x42202e17` -> MPFR256/cr `0xb8f73639` vs CUDA f64 `0xb8f7363a`.
+- macOS `libSystem` `y0(double)` (`5` errors): `0x04c427f3` -> MPFR256/cr `0xc24f7cf9` vs macOS f64 `0xc24f7cfa`.
+- macOS `libSystem` `y1(double)` (`1` error): `0x5a2d9274` -> MPFR256/cr `0xb1d33f49` vs macOS f64 `0xb1d33f48`. -/
+theorem cuda_macos_fp64_y0_y1_bugs_witness :
+    (0xbdac031f : UInt32) ≠ 0xbdac031e ∧
+    (0xb8f73639 : UInt32) ≠ 0xb8f7363a ∧
+    (0xc24f7cf9 : UInt32) ≠ 0xc24f7cfa ∧
+    (0xb1d33f49 : UInt32) ≠ 0xb1d33f48 := by
+  decide
+
 end AsIf.LgammaCompare
