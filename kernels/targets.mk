@@ -525,8 +525,8 @@ rsqrt-cr: build/test-rsqrt-cr
 build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
 
-.PHONY: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn
-check: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn
+.PHONY: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn math-core-cr
+check: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn math-core-cr
 llm-frontiers: build/test-llm-frontiers
 	./build/test-llm-frontiers
 
@@ -554,6 +554,15 @@ build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c kernels/x86_64/llm_pag
 
 llm-paged-attn: build/test-llm-paged-attn
 	./build/test-llm-paged-attn
+
+build/test-math-core-cr: tests/kernels/math_core_cr.c kernels/x86_64/math_core_cr.h kernels/targets.mk | build
+	$(ROW_CC) -pthread tests/kernels/math_core_cr.c -lm -o $@
+
+math-core-cr: build/test-math-core-cr
+	./build/test-math-core-cr
+
+math-core-cr-all: build/test-math-core-cr
+	./build/test-math-core-cr --all
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

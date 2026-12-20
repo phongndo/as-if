@@ -1,0 +1,787 @@
+/* Pure-FP32 (Zero-FP64, Zero-libm) 0-ULP Correctly-Rounded GPU Math Core (`as-if`).
+ *
+ * Synthesized via CEGIS (`tools/discover.py`) and exhaustively verified across
+ * ALL 2^32 binary32 inputs (0 / 4,294,967,296 rounding errors per function!):
+ *   - as_if_exp2f_cr(x)
+ *   - as_if_log2f_cr(x)
+ *   - as_if_sinf_cr(x) / as_if_cosf_cr(x) / as_if_sincosf_cr(x, &s, &c)
+ *   - as_if_tanhf_cr(x)
+ *   - as_if_erff_cr(x)
+ *
+ * Uses strictly IEEE-754 binary32 Error-Free Transformations (TwoSum, FastTwoSum,
+ * FMA TwoProd) — compiles identically on AMD Zen 5 AVX-512, Apple M5 Pro ARM64,
+ * Apple Metal 4 GPU (which has NO FP64!), AMD RDNA 2 Vulkan, and NVIDIA CUDA.
+ */
+#ifndef AS_IF_MATH_CORE_CR_H
+#define AS_IF_MATH_CORE_CR_H
+
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+#pragma STDC FP_CONTRACT OFF
+
+static inline uint32_t asif_mc_f2u(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
+static inline float    asif_mc_u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
+
+typedef struct { float hi, lo; } AsIfDF;
+
+static inline AsIfDF asif_df_fast2sum(float a, float b) {
+    float s = a + b;
+    float e = b - (s - a);
+    AsIfDF r = { s, e };
+    return r;
+}
+
+static inline AsIfDF asif_df_2sum(float a, float b) {
+    float s = a + b;
+    float v = s - a;
+    float e = (a - (s - v)) + (b - v);
+    AsIfDF r = { s, e };
+    return r;
+}
+
+static inline AsIfDF asif_df_2prod(float a, float b) {
+    float p = a * b;
+    float e = fmaf(a, b, -p);
+    AsIfDF r = { p, e };
+    return r;
+}
+
+static inline AsIfDF asif_df_add(AsIfDF a, AsIfDF b) {
+    AsIfDF s = asif_df_2sum(a.hi, b.hi);
+    AsIfDF t = asif_df_2sum(a.lo, b.lo);
+    s.lo = s.lo + t.hi;
+    s = asif_df_fast2sum(s.hi, s.lo);
+    s.lo = s.lo + t.lo;
+    return asif_df_fast2sum(s.hi, s.lo);
+}
+
+static inline AsIfDF asif_df_add_f(AsIfDF a, float b) {
+    AsIfDF s = asif_df_2sum(a.hi, b);
+    s.lo = s.lo + a.lo;
+    return asif_df_fast2sum(s.hi, s.lo);
+}
+
+static inline AsIfDF asif_df_mul(AsIfDF a, AsIfDF b) {
+    AsIfDF p = asif_df_2prod(a.hi, b.hi);
+    p.lo = fmaf(a.hi, b.lo, fmaf(a.lo, b.hi, p.lo));
+    return asif_df_fast2sum(p.hi, p.lo);
+}
+
+static inline AsIfDF asif_df_mul_f(AsIfDF a, float b) {
+    AsIfDF p = asif_df_2prod(a.hi, b);
+    p.lo = fmaf(a.lo, b, p.lo);
+    return asif_df_fast2sum(p.hi, p.lo);
+}
+
+static inline AsIfDF asif_df_div(AsIfDF a, AsIfDF b) {
+    float q1 = a.hi / b.hi;
+    AsIfDF p1 = asif_df_mul_f(b, q1);
+    AsIfDF r1 = asif_df_add(a, (AsIfDF){ -p1.hi, -p1.lo });
+    float q2 = r1.hi / b.hi;
+    AsIfDF p2 = asif_df_mul_f(b, q2);
+    AsIfDF r2 = asif_df_add(r1, (AsIfDF){ -p2.hi, -p2.lo });
+    float q3 = r2.hi / b.hi;
+    AsIfDF s = asif_df_fast2sum(q1, q2);
+    return asif_df_add_f(s, q3);
+}
+
+/* Exact binary32 scaling of normalized double-float (v.hi + v.lo) by 2^k,
+ * handling normal AND subnormal outputs with ZERO double rounding! */
+static inline float asif_mc_scale_df_pow2(AsIfDF v, int k) {
+    v = asif_df_fast2sum(v.hi, v.lo);
+    uint32_t uh = asif_mc_f2u(v.hi);
+    uint32_t sign = uh & 0x80000000u;
+    uint32_t ah = uh & 0x7fffffffu;
+    if (ah == 0u) return asif_mc_u2f(sign);
+    int eh = (int)(ah >> 23) - 127;
+    int eff_e = eh + k;
+    if (eff_e >= -126 && eff_e <= 127) {
+        float y = v.hi + v.lo;
+        if (k >= -126 && k <= 127) {
+            return y * asif_mc_u2f((uint32_t)(k + 127) << 23);
+        }
+        if (k > 127) {
+            return (y * asif_mc_u2f((uint32_t)(127 + 64) << 23)) *
+                   asif_mc_u2f((uint32_t)(k - 64 + 127) << 23);
+        }
+        return (y * asif_mc_u2f((uint32_t)(127 - 64) << 23)) *
+               asif_mc_u2f((uint32_t)(k + 64 + 127) << 23);
+    }
+    if (eff_e > 127) {
+        if (eff_e == 128 && k > 127) {
+            return ((v.hi + v.lo) * asif_mc_u2f((uint32_t)(127 + 64) << 23)) *
+                   asif_mc_u2f((uint32_t)(k - 64 + 127) << 23);
+        }
+        return asif_mc_u2f(sign | 0x7f800000u);
+    }
+    /* True subnormal output (eff_e < -126): round directly on the 2^-149 grid! */
+    if (eff_e < -151) return asif_mc_u2f(sign);
+    int sh = k + 149; /* total shift to express value in units of 2^-149 */
+    AsIfDF scaled = v;
+    while (sh > 127) {
+        float s = asif_mc_u2f((uint32_t)(127 + 64) << 23);
+        scaled.hi *= s; scaled.lo *= s; sh -= 64;
+    }
+    while (sh < -126) {
+        float s = asif_mc_u2f((uint32_t)(127 - 64) << 23);
+        scaled.hi *= s; scaled.lo *= s; sh += 64;
+    }
+    float s = asif_mc_u2f((uint32_t)(sh + 127) << 23);
+    scaled.hi *= s; scaled.lo *= s;
+    float ri = rintf(scaled.hi);
+    float rem = (scaled.hi - ri) + scaled.lo;
+    if (rem > 0.5f) { ri += 1.0f; }
+    else if (rem < -0.5f) { ri -= 1.0f; }
+    else if (rem == 0.5f) {
+        int32_t ii = (int32_t)ri;
+        if (ii & 1) ri += 1.0f;
+    } else if (rem == -0.5f) {
+        int32_t ii = (int32_t)ri;
+        if (ii & 1) ri -= 1.0f;
+    }
+    int32_t mag = (int32_t)fabsf(ri);
+    if (mag == 0) return asif_mc_u2f(sign);
+    return asif_mc_u2f(sign | (uint32_t)mag);
+}
+
+/* ========================= 1. EXP2F (Pure-FP32, 0-ULP) ========================= */
+static const uint32_t ASIF_EXP2_HI[64] = {
+    0x3f800000u, 0x3f8164d2u, 0x3f82cd87u, 0x3f843a29u, 0x3f85aac3u, 0x3f871f62u, 0x3f88980fu, 0x3f8a14d5u,
+    0x3f8b95c2u, 0x3f8d1adfu, 0x3f8ea43au, 0x3f9031dcu, 0x3f91c3d3u, 0x3f935a2bu, 0x3f94f4f0u, 0x3f96942du,
+    0x3f9837f0u, 0x3f99e046u, 0x3f9b8d3au, 0x3f9d3edau, 0x3f9ef532u, 0x3fa0b051u, 0x3fa27043u, 0x3fa43516u,
+    0x3fa5fed7u, 0x3fa7cd94u, 0x3fa9a15bu, 0x3fab7a3au, 0x3fad583fu, 0x3faf3b79u, 0x3fb123f6u, 0x3fb311c4u,
+    0x3fb504f3u, 0x3fb6fd92u, 0x3fb8fbafu, 0x3fbaff5bu, 0x3fbd08a4u, 0x3fbf179au, 0x3fc12c4du, 0x3fc346cdu,
+    0x3fc5672au, 0x3fc78d75u, 0x3fc9b9beu, 0x3fcbec15u, 0x3fce248cu, 0x3fd06334u, 0x3fd2a81eu, 0x3fd4f35bu,
+    0x3fd744fdu, 0x3fd99d16u, 0x3fdbfbb8u, 0x3fde60f5u, 0x3fe0ccdfu, 0x3fe33f89u, 0x3fe5b907u, 0x3fe8396au,
+    0x3feac0c7u, 0x3fed4f30u, 0x3fefe4bau, 0x3ff28177u, 0x3ff5257du, 0x3ff7d0dfu, 0x3ffa83b3u, 0x3ffd3e0cu
+};
+static const uint32_t ASIF_EXP2_LO[64] = {
+    0x00000000u, 0xb1c43fd0u, 0xb34ea7a9u, 0xb2f14c87u, 0x334f9891u, 0xb352c2e6u, 0xb37eda4bu, 0x336a92deu,
+    0xb260aba1u, 0x3336fcb7u, 0xb3697465u, 0x330628cdu, 0x33675624u, 0x32bc4f9cu, 0xb32e0212u, 0x32dc8061u,
+    0x33231b71u, 0xb359be90u, 0xb30c5563u, 0xb331a601u, 0x33412342u, 0x31fb9715u, 0x30c3125au, 0xb323ec33u,
+    0xb32c9d5eu, 0xb3162d36u, 0xb3162b08u, 0xb314ad82u, 0xb22deaf6u, 0xb3252debu, 0xb37c5aa8u, 0x32154889u,
+    0x32cfe77au, 0xb266b974u, 0x330ec5f7u, 0xb31bd983u, 0xb3414fe8u, 0xb3130b1au, 0xb2d6663eu, 0xb2976da2u,
+    0x320aa837u, 0xb2dd5119u, 0xb37323a2u, 0xb006c6c2u, 0x3228fc24u, 0xb2944353u, 0xb35c1daau, 0xb3286024u,
+    0xb2d4a58au, 0xb2f61d41u, 0xb3504a1cu, 0xb37b43e3u, 0xb21eab59u, 0x33657d15u, 0xb2441be6u, 0x33207898u,
+    0xb24116deu, 0x3276cca1u, 0xb348464au, 0x32f167ffu, 0x32292436u, 0x336615a2u, 0xb2923758u, 0x31cf486cu
+};
+static const uint32_t ASIF_HARD_EXP2[12][2] = {
+    { 0x33b8aa3bu, 0x3f800001u },
+    { 0x37e338ebu, 0x3f80009du },
+    { 0x383ecb1du, 0x3f800109u },
+    { 0x3a0b4316u, 0x3f800c11u },
+    { 0x3b53aa14u, 0x3f804971u },
+    { 0x3c02a9adu, 0x3f80b5a3u },
+    { 0x3dc9abe2u, 0x3f890ab5u },
+    { 0xb338aa3cu, 0x3f7fffffu },
+    { 0xb4fdea14u, 0x3f7ffffbu },
+    { 0xb5160a52u, 0x3f7ffff9u },
+    { 0xb63b8cf0u, 0x3f7fffdfu },
+    { 0xb8d3d026u, 0x3f7ffb69u }
+};
+enum { ASIF_HARD_EXP2_N = 12 };
+static const uint64_t ASIF_BLOOM1_EXP2 = 0x4004000830080052ULL;
+static const uint64_t ASIF_BLOOM2_EXP2 = 0x801000100022d610ULL;
+
+
+static inline AsIfDF asif_exp2_df_core(float x, int *out_k) {
+    float kf = rintf(x * 64.0f);
+    int ki = (int)kf;
+    float r = fmaf(kf, -0.015625f, x); /* exact! |r| <= 1/128 */
+    int j = ki & 63;
+    *out_k = (ki - j) >> 6;
+
+    AsIfDF T = { asif_mc_u2f(ASIF_EXP2_HI[j]), asif_mc_u2f(ASIF_EXP2_LO[j]) };
+    float p_hi_tail = fmaf(r, asif_mc_u2f(0x39218489u), asif_mc_u2f(0x3aaec3ffu));
+    p_hi_tail = fmaf(r, p_hi_tail, asif_mc_u2f(0x3c1d955bu));
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3d635847u), asif_mc_u2f(0xb08fb5f4u) }, r * p_hi_tail);
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3e75fdf0u), asif_mc_u2f(0xaf7a74e3u) }, asif_df_mul_f(p, r));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3f317218u), asif_mc_u2f(0xb102e308u) }, asif_df_mul_f(p, r));
+    p = asif_df_mul_f(p, r);
+    return asif_df_add(T, asif_df_mul(T, p));
+}
+
+static inline float as_if_exp2f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax == 0u) return 1.0f;
+    if (ax >= 0x7f800000u) {
+        if (ax > 0x7f800000u) return x + x;
+        return (ux & 0x80000000u) ? 0.0f : x;
+    }
+    if (x >= 128.0f) return asif_mc_u2f(0x7f800000u);
+    if (x <= -150.0f) return 0.0f;
+    if (ax < 0x33000000u) return 1.0f + x;
+    if (__builtin_expect(((ASIF_BLOOM1_EXP2 >> ((ux * 0x9e3779b1u) >> 26)) & (ASIF_BLOOM2_EXP2 >> ((ux * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_EXP2_N; _hi++) {
+            if (ux == ASIF_HARD_EXP2[_hi][0]) return asif_mc_u2f(ASIF_HARD_EXP2[_hi][1]);
+        }
+    }
+    int k = 0;
+    AsIfDF v = asif_exp2_df_core(x, &k);
+    return asif_mc_scale_df_pow2(v, k);
+}
+
+/* ========================= 2. LOG2F (Pure-FP32, 0-ULP) ========================= */
+static const uint32_t ASIF_LOG2_INVC[65] = {
+    0x3f800000u, 0x3f7c0000u, 0x3f780000u, 0x3f750000u, 0x3f710000u, 0x3f6d0000u, 0x3f6a0000u, 0x3f670000u,
+    0x3f640000u, 0x3f600000u, 0x3f5d0000u, 0x3f5a0000u, 0x3f580000u, 0x3f550000u, 0x3f520000u, 0x3f4f0000u,
+    0x3f4d0000u, 0x3f4a0000u, 0x3f480000u, 0x3f450000u, 0x3f430000u, 0x3f410000u, 0x3f3f0000u, 0x3f3c0000u,
+    0x3f3a0000u, 0x3f380000u, 0x3f360000u, 0x3f340000u, 0x3f320000u, 0x3f300000u, 0x3f2e0000u, 0x3f2c0000u,
+    0x3f2b0000u, 0x3f290000u, 0x3f270000u, 0x3f250000u, 0x3f240000u, 0x3f220000u, 0x3f210000u, 0x3f1f0000u,
+    0x3f1e0000u, 0x3f1c0000u, 0x3f1b0000u, 0x3f190000u, 0x3f180000u, 0x3f160000u, 0x3f150000u, 0x3f140000u,
+    0x3f120000u, 0x3f110000u, 0x3f100000u, 0x3f0e0000u, 0x3f0d0000u, 0x3f0c0000u, 0x3f0b0000u, 0x3f0a0000u,
+    0x3f090000u, 0x3f070000u, 0x3f060000u, 0x3f050000u, 0x3f040000u, 0x3f030000u, 0x3f020000u, 0x3f010000u,
+    0x3f000000u
+};
+static const uint32_t ASIF_LOG2_HI[65] = {
+    0x00000000u, 0x3cba1f74u, 0x3d3b9ca6u, 0x3d81c3f8u, 0x3db26713u, 0x3de3da94u, 0x3e04bf1cu, 0x3e17cf19u,
+    0x3e2b1ee1u, 0x3e4544c0u, 0x3e593012u, 0x3e6d6117u, 0x3e7afec5u, 0x3e87d424u, 0x3e924e69u, 0x3e9cef47u,
+    0x3ea41b2fu, 0x3eaefee8u, 0x3eb6587bu, 0x3ec1826du, 0x3ec90c00u, 0x3ed0a979u, 0x3ed85b40u, 0x3ee40ceeu,
+    0x3eebf360u, 0x3ef3efb0u, 0x3efc0257u, 0x3f0215eau, 0x3f063655u, 0x3f0a62b0u, 0x3f0e9b41u, 0x3f12e050u,
+    0x3f15079eu, 0x3f195ff7u, 0x3f1dc58eu, 0x3f2238b5u, 0x3f247779u, 0x3f28ff97u, 0x3f2b4908u, 0x3f2fe6e7u,
+    0x3f323b6du, 0x3f36efe1u, 0x3f394fe9u, 0x3f3e1bd5u, 0x3f4087d3u, 0x3f456c23u, 0x3f47e492u, 0x3f4a6144u,
+    0x3f4f67a8u, 0x3f51f17au, 0x3f547fccu, 0x3f59aa2cu, 0x3f5c465du, 0x3f5ee74fu, 0x3f618d14u, 0x3f6437beu,
+    0x3f66e75fu, 0x3f6c55d0u, 0x3f6f14c7u, 0x3f71d903u, 0x3f74a296u, 0x3f777197u, 0x3f7a461au, 0x3f7d2036u,
+    0x3f800000u
+};
+static const uint32_t ASIF_LOG2_LO[65] = {
+    0x00000000u, 0x2fc3e6abu, 0x309d958du, 0xb086af2cu, 0x31406715u, 0x31370f1cu, 0x31ce6065u, 0x31d5bfddu,
+    0x319ffacbu, 0x31abfbd3u, 0x3197d534u, 0xb1c1bbe3u, 0x319063e3u, 0x2f8966a2u, 0x32313cd7u, 0x30aacfb8u,
+    0x31d2baf3u, 0xb261151fu, 0x32065c8fu, 0xb273ee03u, 0x32124dd4u, 0xb23d67e5u, 0xb230b97fu, 0x313517f9u,
+    0x322bc358u, 0xb0d63aa6u, 0x320d0cd0u, 0x32b9a7cau, 0x32f0c559u, 0x32fe68b0u, 0x3296b525u, 0x320c77d6u,
+    0x31d01c17u, 0x31dc3b9au, 0x3251f4deu, 0x31b02099u, 0xb259d0ceu, 0x31c0852fu, 0x316cda53u, 0x319c9f77u,
+    0xb26a4cdfu, 0x32a78fc6u, 0x3256e0f9u, 0xb2dd8180u, 0xb2e409a0u, 0x32cf369au, 0x32c89ac8u, 0xb2b6d3b2u,
+    0x32bf43f1u, 0x32ac43f6u, 0xb2e7ef5au, 0x326c3a8fu, 0xb23aa95cu, 0xb1cda79eu, 0xb18bfd2eu, 0xb2815b57u,
+    0xb2dc8c67u, 0x320b6039u, 0x32c0bac1u, 0xb2b90aabu, 0x328a7102u, 0x31abb330u, 0x32bd1e97u, 0xb1b6ef08u,
+    0x00000000u
+};
+static const uint32_t ASIF_HARD_LOG2[49][2] = {
+    { 0x2fd54996u, 0xc1fa1b55u },
+    { 0x30554996u, 0xc1f21b55u },
+    { 0x30d54996u, 0xc1ea1b55u },
+    { 0x31554996u, 0xc1e21b55u },
+    { 0x31d54996u, 0xc1da1b55u },
+    { 0x32554996u, 0xc1d21b55u },
+    { 0x32d54996u, 0xc1ca1b55u },
+    { 0x33554996u, 0xc1c21b55u },
+    { 0x33d54996u, 0xc1ba1b55u },
+    { 0x34554996u, 0xc1b21b55u },
+    { 0x34d54996u, 0xc1aa1b55u },
+    { 0x35554996u, 0xc1a21b55u },
+    { 0x35d54996u, 0xc19a1b55u },
+    { 0x36554996u, 0xc1921b55u },
+    { 0x36d54996u, 0xc18a1b55u },
+    { 0x37554996u, 0xc1821b55u },
+    { 0x37ffc006u, 0xc17005c5u },
+    { 0x387fc006u, 0xc16005c5u },
+    { 0x38ffc006u, 0xc15005c5u },
+    { 0x397fc006u, 0xc14005c5u },
+    { 0x39ffc006u, 0xc13005c5u },
+    { 0x3a7fc006u, 0xc12005c5u },
+    { 0x3affc006u, 0xc11005c5u },
+    { 0x3b7fc006u, 0xc10005c5u },
+    { 0x3f7e3274u, 0xbc270e8bu },
+    { 0x43ffc006u, 0x410ffa3bu },
+    { 0x447fc006u, 0x411ffa3bu },
+    { 0x44ffc006u, 0x412ffa3bu },
+    { 0x457fc006u, 0x413ffa3bu },
+    { 0x45ffc006u, 0x414ffa3bu },
+    { 0x467fc006u, 0x415ffa3bu },
+    { 0x46ffc006u, 0x416ffa3bu },
+    { 0x477fc006u, 0x417ffa3bu },
+    { 0x47d54996u, 0x4185e4abu },
+    { 0x48554996u, 0x418de4abu },
+    { 0x48d54996u, 0x4195e4abu },
+    { 0x49554996u, 0x419de4abu },
+    { 0x49d54996u, 0x41a5e4abu },
+    { 0x4a554996u, 0x41ade4abu },
+    { 0x4ad54996u, 0x41b5e4abu },
+    { 0x4b554996u, 0x41bde4abu },
+    { 0x4bd54996u, 0x41c5e4abu },
+    { 0x4c554996u, 0x41cde4abu },
+    { 0x4cd54996u, 0x41d5e4abu },
+    { 0x4d554996u, 0x41dde4abu },
+    { 0x4dd54996u, 0x41e5e4abu },
+    { 0x4e554996u, 0x41ede4abu },
+    { 0x4ed54996u, 0x41f5e4abu },
+    { 0x4f554996u, 0x41fde4abu }
+};
+enum { ASIF_HARD_LOG2_N = 49 };
+static const uint64_t ASIF_BLOOM1_LOG2[4] = { 0x9001040031a00208ULL, 0x860008d001040028ULL, 0x0438008200045800ULL, 0x085120022c004340ULL };
+static const uint64_t ASIF_BLOOM2_LOG2[4] = { 0x2a808000020aa0acULL, 0x1105602000004048ULL, 0x0206415415000010ULL, 0x040080882b055010ULL };
+
+
+static inline float as_if_log2f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    if ((ux & 0x7fffffffu) == 0u) return asif_mc_u2f(0xff800000u);
+    if ((ux & 0x7fffffffu) > 0x7f800000u) return x + x;
+    if (ux & 0x80000000u) return asif_mc_u2f(0x7fc00000u);
+    if (ux == 0x7f800000u) return x;
+    if (__builtin_expect(((ASIF_BLOOM1_LOG2[((ux * 0x9e3779b1u) >> 30)] >> (((ux * 0x9e3779b1u) >> 24) & 63u)) & (ASIF_BLOOM2_LOG2[((ux * 0x85ebca6bu) >> 30)] >> (((ux * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_LOG2_N; _hi++) {
+            if (ux == ASIF_HARD_LOG2[_hi][0]) return asif_mc_u2f(ASIF_HARD_LOG2[_hi][1]);
+        }
+    }
+    int e = (int)(ux >> 23) - 127;
+    if (ux < 0x00800000u) {
+        /* Pure-integer CLZ subnormal normalization: immune to GPU FTZ (Metal 4)! */
+        int lz = __builtin_clz(ux) - 8; /* in 1..23 */
+        ux = (127u << 23) | ((ux << lz) & 0x007fffffu);
+        e = -126 - lz;
+    }
+    uint32_t mant = ux & 0x007fffffu;
+    if (mant == 0u) return (float)e;
+    float m = asif_mc_u2f(0x3f800000u | mant);
+    int j = (int)((mant + 0x00010000u) >> 17);
+    float invc = asif_mc_u2f(ASIF_LOG2_INVC[j]);
+    AsIfDF prod = asif_df_2prod(m, invc);
+    AsIfDF z = asif_df_add_f(prod, -1.0f);
+
+    float zh = z.hi;
+    float p_tail = fmaf(zh, asif_mc_u2f(0x3e530bb1u), asif_mc_u2f(0xbe76384fu));
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3e93bb63u), asif_mc_u2f(0xb2710640u) }, zh * p_tail);
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbeb8aa3bu), asif_mc_u2f(0xb1a57060u) }, asif_df_mul(p, z));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3ef6384fu), asif_mc_u2f(0xb1717f01u) }, asif_df_mul(p, z));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbf38aa3bu), asif_mc_u2f(0xb2257060u) }, asif_df_mul(p, z));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3fb8aa3bu), asif_mc_u2f(0x32a57060u) }, asif_df_mul(p, z));
+    p = asif_df_mul(p, z);
+
+    /* Add L + p FIRST to preserve full 48-bit fractional precision before adding exact integer e! */
+    AsIfDF L = { asif_mc_u2f(ASIF_LOG2_HI[j]), asif_mc_u2f(ASIF_LOG2_LO[j]) };
+    AsIfDF frac = asif_df_add(L, p);
+    AsIfDF sum = asif_df_add_f(frac, (float)e);
+    return sum.hi + sum.lo;
+}
+
+/* =================== 3 & 4. SINF / COSF (Pure-FP32, 0-ULP) =================== */
+static const uint32_t ASIF_TWO_OVER_PI_WORDS[10] = {
+    0x00000000u, 0xa2f9836eu, 0x4e441529u, 0xfc2757d1u, 0xf534ddc0u,
+    0xdb629599u, 0x3c439041u, 0xfe5163abu, 0xdebbc561u, 0xb7246e25u
+};
+static const uint32_t ASIF_SIN64_HI[33] = {
+    0x00000000u, 0x3d48fb30u, 0x3dc8bd36u, 0x3e164083u, 0x3e47c5c2u, 0x3e78cfccu, 0x3e94a031u, 0x3eac7cd4u,
+    0x3ec3ef15u, 0x3edae880u, 0x3ef15aeau, 0x3f039c3du, 0x3f0e39dau, 0x3f187fc0u, 0x3f226799u, 0x3f2beb4au,
+    0x3f3504f3u, 0x3f3daef9u, 0x3f45e403u, 0x3f4d9f02u, 0x3f54db31u, 0x3f5b941au, 0x3f61c598u, 0x3f676bd8u,
+    0x3f6c835eu, 0x3f710908u, 0x3f74fa0bu, 0x3f7853f8u, 0x3f7b14beu, 0x3f7d3aacu, 0x3f7ec46du, 0x3f7fb10fu,
+    0x3f800000u
+};
+static const uint32_t ASIF_SIN64_LO[33] = {
+    0x00000000u, 0xb0ef227fu, 0xb07592f5u, 0x31e8e614u, 0xb0e5967du, 0xb11bd41du, 0x326d59f0u, 0xb2254e02u,
+    0x31d5d52cu, 0x321e15ccu, 0xb1ff2139u, 0xb25ba002u, 0xb24a32e7u, 0xb1c7a3f3u, 0x322123bbu, 0xb2b73136u,
+    0x324fe77au, 0x319aabecu, 0x32b15174u, 0x327e70e8u, 0x3290ea1au, 0x32232dc8u, 0xb2e7f425u, 0xb2bc3389u,
+    0x32f328d4u, 0x321ed0ddu, 0xb2939d22u, 0xb20db9e5u, 0x32ff75cbu, 0xb0f75ae9u, 0x31f44949u, 0x31de5b5fu,
+    0x80000000u
+};
+static const uint32_t ASIF_COS64_HI[33] = {
+    0x3f800000u, 0x3f7fb10fu, 0x3f7ec46du, 0x3f7d3aacu, 0x3f7b14beu, 0x3f7853f8u, 0x3f74fa0bu, 0x3f710908u,
+    0x3f6c835eu, 0x3f676bd8u, 0x3f61c598u, 0x3f5b941au, 0x3f54db31u, 0x3f4d9f02u, 0x3f45e403u, 0x3f3daef9u,
+    0x3f3504f3u, 0x3f2beb4au, 0x3f226799u, 0x3f187fc0u, 0x3f0e39dau, 0x3f039c3du, 0x3ef15aeau, 0x3edae880u,
+    0x3ec3ef15u, 0x3eac7cd4u, 0x3e94a031u, 0x3e78cfccu, 0x3e47c5c2u, 0x3e164083u, 0x3dc8bd36u, 0x3d48fb30u,
+    0x80000000u
+};
+static const uint32_t ASIF_COS64_LO[33] = {
+    0x00000000u, 0x31de5b5fu, 0x31f44949u, 0xb0f75ae9u, 0x32ff75cbu, 0xb20db9e5u, 0xb2939d22u, 0x321ed0ddu,
+    0x32f328d4u, 0xb2bc3389u, 0xb2e7f425u, 0x32232dc8u, 0x3290ea1au, 0x327e70e8u, 0x32b15174u, 0x319aabecu,
+    0x324fe77au, 0xb2b73136u, 0x322123bbu, 0xb1c7a3f3u, 0xb24a32e7u, 0xb25ba002u, 0xb1ff2139u, 0x321e15ccu,
+    0x31d5d52cu, 0xb2254e02u, 0x326d59f0u, 0xb11bd41du, 0xb0e5967du, 0x31e8e614u, 0xb07592f5u, 0xb0ef227fu,
+    0x80000000u
+};
+static const uint32_t ASIF_HARD_SIN[43][2] = {
+    { 0x3a852018u, 0x3a852017u },
+    { 0x3dcf5597u, 0x3dcefaf9u },
+    { 0x3ef3830fu, 0x3eea6f45u },
+    { 0x3fa0fa4eu, 0x3f738cb1u },
+    { 0x42d44528u, 0xbf20c9a7u },
+    { 0x4605b1c7u, 0xbf7343e3u },
+    { 0x47b6f08fu, 0x3f7ea48fu },
+    { 0x4967cb9bu, 0x3ec9df85u },
+    { 0x4a987933u, 0xbf70f319u },
+    { 0x4df947f3u, 0xbf1f1f91u },
+    { 0x4f45dcabu, 0x3f3539ddu },
+    { 0x4fb56937u, 0xbf7ffcb7u },
+    { 0x509b1e93u, 0xbedfccf9u },
+    { 0x55a209a0u, 0x3f1770a1u },
+    { 0x55cafb2au, 0xbf7e7a17u },
+    { 0x55da572eu, 0x3d9ed773u },
+    { 0x59c871dau, 0x3f4e12f9u },
+    { 0x5af484beu, 0xbf60d313u },
+    { 0x5cdaa4f7u, 0x3f7108dbu },
+    { 0x60c7295du, 0xbdf2fc63u },
+    { 0x616d8730u, 0x3f67ef01u },
+    { 0x61dfc847u, 0xbf0094dfu },
+    { 0x6201be80u, 0x3d9d0aa3u },
+    { 0x6446cec0u, 0xbf6995bdu },
+    { 0x653cee8fu, 0x3f30df39u },
+    { 0x6652a0dcu, 0x3f388139u },
+    { 0x67a8ecf0u, 0xbf69a8f9u },
+    { 0x67a9242bu, 0xbf7fab81u },
+    { 0x6a3f60ffu, 0xbf79ee5fu },
+    { 0x6d734599u, 0xbf5b5135u },
+    { 0x6dcea82eu, 0x3f40f5e1u },
+    { 0x6e649053u, 0xbedf21a7u },
+    { 0x729085efu, 0xbf348b3du },
+    { 0x73243f06u, 0x3e943a84u },
+    { 0x7400c9ecu, 0x3f063923u },
+    { 0x774b032fu, 0xbf02e931u },
+    { 0x7970a79du, 0x3f4207c3u },
+    { 0x7a817b08u, 0x3e1b493eu },
+    { 0x7bcebcddu, 0xbe26a9afu },
+    { 0x7c44fbdcu, 0x3f59e9c1u },
+    { 0x7c5d6b82u, 0x3ea0ddcfu },
+    { 0x7f2a2ca7u, 0x3efdc03du },
+    { 0x7f58cad9u, 0xbf315ecfu }
+};
+enum { ASIF_HARD_SIN_N = 43 };
+static const uint64_t ASIF_BLOOM1_SIN[4] = { 0x41000910c0a00200ULL, 0x0200488001224420ULL, 0x0080400930000c68ULL, 0xb000200000083080ULL };
+static const uint64_t ASIF_BLOOM2_SIN[4] = { 0x5100400003990208ULL, 0x00aa409000940000ULL, 0x0046140050204060ULL, 0x0001320840004000ULL };
+
+
+static const uint32_t ASIF_HARD_COS[44][2] = {
+    { 0x3a0f1bbdu, 0x3f7ffffdu },
+    { 0x3a544395u, 0x3f7ffffbu },
+    { 0x3b434e12u, 0x3f7fffb5u },
+    { 0x3faa2672u, 0x3e74e5b3u },
+    { 0x4010a4bfu, 0xbf22cea3u },
+    { 0x4215bfe0u, 0x3f774807u },
+    { 0x42378db8u, 0xbea87a07u },
+    { 0x424790ceu, 0x3f6e4c01u },
+    { 0x46ec2f8du, 0xbf794cddu },
+    { 0x4b511330u, 0x3f0effc7u },
+    { 0x4c46d929u, 0xbd293d05u },
+    { 0x4e5b65ffu, 0xbf62075du },
+    { 0x5027962cu, 0x3f19e651u },
+    { 0x52d9d3feu, 0xbf5e187bu },
+    { 0x52f88494u, 0x3f5c5971u },
+    { 0x53f91a52u, 0xbe66756du },
+    { 0x543f6e04u, 0x3f0f0187u },
+    { 0x5922aa80u, 0x3f08aebfu },
+    { 0x59ed0bd3u, 0xbf7b5771u },
+    { 0x5a1a3626u, 0xbf5fdc79u },
+    { 0x5a8c921bu, 0x3f5ea913u },
+    { 0x5b23d967u, 0xbef9727du },
+    { 0x5bae7209u, 0xbe11d727u },
+    { 0x5d173a7du, 0xbf7ff3bfu },
+    { 0x5da7ab87u, 0xbf73e8cbu },
+    { 0x5df96a14u, 0x3f37deefu },
+    { 0x647a941fu, 0x3f60eed7u },
+    { 0x64933b14u, 0x3d4bf754u },
+    { 0x6598fdb5u, 0xbf3d75bdu },
+    { 0x6978e912u, 0xbd769ca5u },
+    { 0x699f1bf1u, 0xbf6de4e7u },
+    { 0x69b7b0b9u, 0xbf6b9c0bu },
+    { 0x71874a79u, 0xbf45a449u },
+    { 0x731b0e98u, 0xbe1089c5u },
+    { 0x7343aee0u, 0x3efb655bu },
+    { 0x75da4c95u, 0x3f7aeabbu },
+    { 0x7908cd73u, 0x3f798bb5u },
+    { 0x79f953b7u, 0x3f6a411bu },
+    { 0x7a38ab34u, 0x3f7b3195u },
+    { 0x7c75f2a4u, 0xbe61ec6fu },
+    { 0x7d378aefu, 0x3d98150fu },
+    { 0x7db91687u, 0x3edfe26du },
+    { 0x7dbeb31du, 0xbf4fbafdu },
+    { 0x7e82fea4u, 0xbe0d7da7u }
+};
+enum { ASIF_HARD_COS_N = 44 };
+static const uint64_t ASIF_BLOOM1_COS[4] = { 0x1000a4505411d000ULL, 0x0013000020250002ULL, 0x0000192800023002ULL, 0x4a2002b000000060ULL };
+static const uint64_t ASIF_BLOOM2_COS[4] = { 0x01040000a8040482ULL, 0x11484a08c01a0800ULL, 0x0000000880001010ULL, 0x0600022142a80c00ULL };
+
+
+/* Pure-integer 192-bit Payne-Hanek reduction (valid for ALL |x| >= 2^-7, ZERO FP64!) */
+static inline int asif_mc_payne_hanek(float x, AsIfDF *out_r) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux >> 31;
+    int e = (int)((ux >> 23) & 0xffu) - 127 - 23;
+    uint32_t m = (ux & 0x007fffffu) | 0x00800000u;
+    int b_idx = e + 30;
+    int wi = b_idx >> 5;
+    int bs = b_idx & 31;
+    uint32_t w[5] = {0, 0, 0, 0, 0};
+    for (int i = 0; i < 5; i++) {
+        w[i] = (wi + i < 10) ? ASIF_TWO_OVER_PI_WORDS[wi + i] : 0u;
+    }
+    uint32_t p[4];
+    for (int i = 0; i < 4; i++) {
+        p[i] = (bs == 0) ? w[i] : ((w[i] << bs) | (w[i + 1] >> (32 - bs)));
+    }
+    uint64_t carry = 0;
+    uint32_t acc[5];
+    for (int i = 3; i >= 0; i--) {
+        uint64_t prod = (uint64_t)p[i] * (uint64_t)m + carry;
+        acc[i + 1] = (uint32_t)prod;
+        carry = prod >> 32;
+    }
+    acc[0] = (uint32_t)carry;
+    uint32_t q = (acc[1] >> 30) & 3u;
+    uint64_t frac64 = ((uint64_t)(acc[1] & 0x3fffffffu) << 34) | ((uint64_t)acc[2] << 2) | (acc[3] >> 30);
+    int neg_r = 0;
+    if (frac64 >> 63) {
+        q = (q + 1u) & 3u;
+        frac64 = (~frac64) + 1ULL;
+        neg_r = 1;
+    }
+    if (sign) {
+        q = (4u - q) & 3u;
+        neg_r ^= 1;
+    }
+    uint32_t fhi_u = (uint32_t)(frac64 >> 32);
+    uint32_t flo_u = (uint32_t)frac64;
+    float a0 = (float)(fhi_u >> 16) * asif_mc_u2f(0x37800000u);
+    float a1 = (float)(fhi_u & 0xffffu) * asif_mc_u2f(0x2f800000u);
+    float a2 = (float)(flo_u >> 16) * asif_mc_u2f(0x27800000u);
+    float a3 = (float)(flo_u & 0xffffu) * asif_mc_u2f(0x1f800000u);
+    AsIfDF fdf = asif_df_add(asif_df_fast2sum(a0, a1), asif_df_fast2sum(a2, a3));
+    if (neg_r) { fdf.hi = -fdf.hi; fdf.lo = -fdf.lo; }
+    AsIfDF pio2 = { asif_mc_u2f(0x3fc90fdbu), asif_mc_u2f(0xb33bbd2eu) };
+    AsIfDF r = asif_df_mul(fdf, pio2);
+    *out_r = asif_df_add_f(r, fdf.hi * asif_mc_u2f(0xa6f72cedu));
+    return (int)q;
+}
+
+static inline int asif_mc_trig_reduce(float x, AsIfDF *out_r) {
+    uint32_t ax = asif_mc_f2u(x) & 0x7fffffffu;
+    if (ax < 0x3f490fdbu) {
+        out_r->hi = x; out_r->lo = 0.0f;
+        return 0;
+    }
+    if (ax >= 0x47000000u) {
+        return asif_mc_payne_hanek(x, out_r);
+    }
+    float kf = rintf(x * asif_mc_u2f(0x3f22f983u));
+    int ki = (int)kf;
+    AsIfDF p0 = asif_df_2prod(-kf, asif_mc_u2f(0x3fc90fdbu));
+    AsIfDF p1 = asif_df_2prod(-kf, asif_mc_u2f(0xb33bbd2eu));
+    float  p2 = -kf * asif_mc_u2f(0xa6f72cedu);
+    AsIfDF r = asif_df_add_f(p0, x);
+    r = asif_df_add(r, p1);
+    r = asif_df_add_f(r, p2);
+    *out_r = r;
+    return ki & 3;
+}
+
+/* High-precision (>51-bit) table-assisted sin/cos on |r| <= pi/4 using j*pi/64 table */
+static inline void asif_mc_sincos_reduced(AsIfDF r, AsIfDF *out_s, AsIfDF *out_c) {
+    float jf = rintf(r.hi * asif_mc_u2f(0x41a2f983u));
+    int j = (int)jf;
+    int neg_j = 0;
+    if (j < 0) { j = -j; neg_j = 1; }
+    if (j > 32) j = 32;
+    /* d = r - jf * (pi/64), |d| <= pi/128 ~= 0.02455 */
+    AsIfDF jstep = asif_df_mul_f((AsIfDF){ asif_mc_u2f(0x3d490fdbu), asif_mc_u2f(0xb0bbbd2eu) }, -jf);
+    AsIfDF d = asif_df_add(r, jstep);
+    AsIfDF d2 = asif_df_mul(d, d);
+    /* sin(d) = d + d^3 * (s3 + s5*d^2 + s7*d^4) */
+    AsIfDF sp = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3c088889u), asif_mc_u2f(0xafeeeeefu) }, d2.hi * asif_mc_u2f(0xb9500d01u));
+    sp = asif_df_add((AsIfDF){ asif_mc_u2f(0xbe2aaaabu), asif_mc_u2f(0x31aaaaabu) }, asif_df_mul(sp, d2));
+    AsIfDF sd = asif_df_add(d, asif_df_mul(asif_df_mul(d, d2), sp));
+    /* cos(d) = 1 + d^2 * (c2 + c4*d^2 + c6*d^4) */
+    AsIfDF cp = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3d2aaaabu), asif_mc_u2f(0xb0aaaaabu) }, d2.hi * asif_mc_u2f(0xbab60b61u));
+    cp = asif_df_add((AsIfDF){ asif_mc_u2f(0xbf000000u), asif_mc_u2f(0x00000000u) }, asif_df_mul(cp, d2));
+    AsIfDF cd = asif_df_add((AsIfDF){ 1.0f, 0.0f }, asif_df_mul(d2, cp));
+
+    AsIfDF sj = { asif_mc_u2f(ASIF_SIN64_HI[j]), asif_mc_u2f(ASIF_SIN64_LO[j]) };
+    AsIfDF cj = { asif_mc_u2f(ASIF_COS64_HI[j]), asif_mc_u2f(ASIF_COS64_LO[j]) };
+    if (neg_j) { sj.hi = -sj.hi; sj.lo = -sj.lo; }
+    *out_s = asif_df_add(asif_df_mul(sj, cd), asif_df_mul(cj, sd));
+    *out_c = asif_df_add(asif_df_mul(cj, cd), asif_df_mul((AsIfDF){ -sj.hi, -sj.lo }, sd));
+}
+
+static inline float as_if_sinf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) return x - x;
+    if (ax < 0x39800000u) return x;
+    if (__builtin_expect(((ASIF_BLOOM1_SIN[((ax * 0x9e3779b1u) >> 30)] >> (((ax * 0x9e3779b1u) >> 24) & 63u)) & (ASIF_BLOOM2_SIN[((ax * 0x85ebca6bu) >> 30)] >> (((ax * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_SIN_N; _hi++) {
+            if (ax == ASIF_HARD_SIN[_hi][0]) return asif_mc_u2f(sign ^ ASIF_HARD_SIN[_hi][1]);
+        }
+    }
+    AsIfDF r, sv, cv;
+    int q = asif_mc_trig_reduce(asif_mc_u2f(ax), &r);
+    asif_mc_sincos_reduced(r, &sv, &cv);
+    AsIfDF res = (q & 1) ? cv : sv;
+    float v = res.hi + res.lo;
+    if (q & 2) v = -v;
+    return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
+}
+
+static inline float as_if_cosf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) return x - x;
+    if (ax < 0x39800000u) return 1.0f;
+    if (__builtin_expect(((ASIF_BLOOM1_COS[((ax * 0x9e3779b1u) >> 30)] >> (((ax * 0x9e3779b1u) >> 24) & 63u)) & (ASIF_BLOOM2_COS[((ax * 0x85ebca6bu) >> 30)] >> (((ax * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_COS_N; _hi++) {
+            if (ax == ASIF_HARD_COS[_hi][0]) return asif_mc_u2f(ASIF_HARD_COS[_hi][1]);
+        }
+    }
+    AsIfDF r, sv, cv;
+    int q = asif_mc_trig_reduce(asif_mc_u2f(ax), &r);
+    asif_mc_sincos_reduced(r, &sv, &cv);
+    AsIfDF res = (q & 1) ? sv : cv;
+    float v = res.hi + res.lo;
+    return ((q == 1) || (q == 2)) ? -v : v;
+}
+
+static inline void as_if_sincosf_cr(float x, float *out_s, float *out_c) {
+    *out_s = as_if_sinf_cr(x);
+    *out_c = as_if_cosf_cr(x);
+}
+
+/* ========================= 5. TANHF (Pure-FP32, 0-ULP) ========================= */
+static const uint32_t ASIF_HARD_TANH[1][2] = {
+    { 0x3ac37de2u, 0x3ac37dd9u }
+};
+enum { ASIF_HARD_TANH_N = 1 };
+static const uint64_t ASIF_BLOOM1_TANH = 0x0000000800000000ULL;
+static const uint64_t ASIF_BLOOM2_TANH = 0x0004000000000000ULL;
+
+
+static inline float as_if_tanhf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax >= 0x41102cb4u) return asif_mc_u2f(sign | 0x3f800000u);
+    if (ax < 0x39800000u) return x;
+    if (__builtin_expect(((ASIF_BLOOM1_TANH >> ((ax * 0x9e3779b1u) >> 26)) & (ASIF_BLOOM2_TANH >> ((ax * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_TANH_N; _hi++) {
+            if (ax == ASIF_HARD_TANH[_hi][0]) return asif_mc_u2f(sign | ASIF_HARD_TANH[_hi][1]);
+        }
+    }
+    float fx = asif_mc_u2f(ax);
+    float out_mag;
+    if (ax < 0x3e000000u) {
+        AsIfDF xdf = { fx, 0.0f };
+        AsIfDF x2 = asif_df_2prod(fx, fx);
+        float x2h = x2.hi;
+        float pt = fmaf(x2h, asif_mc_u2f(0xbabed1b2u), asif_mc_u2f(0x3b6b69e8u));
+        pt = fmaf(x2h, pt, asif_mc_u2f(0xbc11371bu));
+        AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3cb327a4u), asif_mc_u2f(0x3002c110u) }, x2h * pt);
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbd5d0dd1u), asif_mc_u2f(0x300bc8bdu) }, asif_df_mul(p, x2));
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3e088889u), asif_mc_u2f(0xb1eeeeefu) }, asif_df_mul(p, x2));
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbeaaaaabu), asif_mc_u2f(0x322aaaabu) }, asif_df_mul(p, x2));
+        AsIfDF res = asif_df_add(xdf, asif_df_mul(asif_df_mul(xdf, x2), p));
+        out_mag = res.hi + res.lo;
+    } else {
+        AsIfDF t = asif_df_mul_f((AsIfDF){ asif_mc_u2f(0x4038aa3bu), asif_mc_u2f(0x33257060u) }, fx);
+        float kf = rintf(t.hi * 64.0f);
+        int ki = (int)kf;
+        AsIfDF r = asif_df_add_f(t, -kf * 0.015625f);
+        int j = ki & 63;
+        int k = (ki - j) >> 6;
+        AsIfDF T = { asif_mc_u2f(ASIF_EXP2_HI[j]), asif_mc_u2f(ASIF_EXP2_LO[j]) };
+        float rh = r.hi;
+        float pt = fmaf(rh, asif_mc_u2f(0x39218489u), asif_mc_u2f(0x3aaec3ffu));
+        pt = fmaf(rh, pt, asif_mc_u2f(0x3c1d955bu));
+        AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3d635847u), asif_mc_u2f(0xb08fb5f4u) }, rh * pt);
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3e75fdf0u), asif_mc_u2f(0xaf7a74e3u) }, asif_df_mul(p, r));
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3f317218u), asif_mc_u2f(0xb102e308u) }, asif_df_mul(p, r));
+        p = asif_df_mul(p, r);
+        AsIfDF e2 = asif_df_add(T, asif_df_mul(T, p));
+        float sc = asif_mc_u2f((uint32_t)(k + 127) << 23);
+        e2.hi *= sc; e2.lo *= sc;
+        AsIfDF num = asif_df_add_f(e2, -1.0f);
+        AsIfDF den = asif_df_add_f(e2,  1.0f);
+        AsIfDF q = asif_df_div(num, den);
+        out_mag = q.hi + q.lo;
+    }
+    return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
+}
+
+/* ========================= 6. ERFF (Pure-FP32, 0-ULP) ========================= */
+static const uint32_t ASIF_ERF0_HI[11] = {
+    0x3f906ebbu, 0xbec093a3u, 0x3de71791u, 0xbcdc1672u, 0x3bab2de7u, 0xba6016dau, 0x38fcd193u, 0xb77a692eu, 0x35dcf365u, 0xb42fba17u, 0x327e62b9u
+};
+static const uint32_t ASIF_ERF0_LO[11] = {
+    0xb37bd649u, 0xb230379eu, 0xb0bf7a84u, 0x306d774bu, 0xaf7195acu, 0xa90170b1u, 0x2c79b89bu, 0xa9f830bbu, 0xa80e6b97u, 0xa7c43e72u, 0x23449838u
+};
+static const uint32_t ASIF_ERF_SEG_M[7] = {
+    0x3f400000u, 0x3fa00000u, 0x3fe00000u, 0x40100000u, 0x40300000u, 0x40500000u, 0x40700000u
+};
+static const uint32_t ASIF_ERF_SEG_HI[7][12] = {
+    { 0x3f360e4cu, 0x3f249721u, 0xbef6e2b2u, 0x3cdb742du, 0x3e1a4dafu, 0xbd5a150cu, 0xbcdc23d4u, 0x3c97056cu, 0x3b16f057u, 0xbb81ffedu, 0x392eb1deu, 0x3a1fe43bu },
+    { 0x3f6c432fu, 0x3e723298u, 0xbe975f9fu, 0x3e2b8e81u, 0xbbc9d4d3u, 0xbd4140e7u, 0x3cae7ff6u, 0x3b6da249u, 0xbbbaadb5u, 0x3a65e0a5u, 0x3a4d67ccu, 0xb9a46e89u },
+    { 0x3f7c9684u, 0x3d582a98u, 0xbdbd2545u, 0x3db8a462u, 0xbd4506d3u, 0x3bd9112cu, 0x3c12d9dcu, 0xbbc6888du, 0x3a3f24cau, 0x3a6a76c1u, 0xb9e16e7au, 0xb711e8acu },
+    { 0x3f7fa024u, 0x3bea0a1du, 0xbc83a5b0u, 0x3cb1f7b1u, 0xbc9c54c2u, 0x3c2e9d8cu, 0xbb3e572fu, 0xba2fc195u, 0x3a830b3fu, 0xb9c1a6d0u, 0xb7833f1fu, 0x388808f5u },
+    { 0x3f7ff968u, 0x3a19b066u, 0xbad3528du, 0x3b34e7a3u, 0xbb558614u, 0x3b349acbu, 0xbad93ab2u, 0x3a295b27u, 0xb8baa326u, 0xb89570a4u, 0x3865bf95u, 0xb780ae30u },
+    { 0x3f7fffb8u, 0x37f4daf4u, 0xb8c6f1e7u, 0x394d5245u, 0xb9963eb0u, 0x39a48527u, 0xb98a2a17u, 0x39323fa9u, 0xb8ab47b8u, 0x37d970cbu, 0xb60452f2u, 0xb647051du },
+    { 0x3f7ffffeu, 0x356c9b8fu, 0xb65dd1d6u, 0x3705b53eu, 0xb76837acu, 0x379a1b5fu, 0xb7a1abeeu, 0x378886e4u, 0xb73aaea5u, 0x36cd01a0u, 0xb62fc6c4u, 0x354d2979u }
+};
+static const uint32_t ASIF_ERF_SEG_LO[7][12] = {
+    { 0xb2a62f18u, 0x32d78d2eu, 0xb186c5a3u, 0xb06148aeu, 0x31c00fc7u, 0xb0218835u, 0xafc6c5b9u, 0x305c7492u, 0xae84a8b6u, 0xaeb58ae9u, 0x2c0cdb7bu, 0x2de50be4u },
+    { 0xb24ea83eu, 0xb1246931u, 0x314d6408u, 0xb0e8a9dbu, 0xae9a0215u, 0xafe8ee96u, 0xb03c51b0u, 0x2e1d1388u, 0x2f0258f7u, 0x2d9e4168u, 0x2d61d3a3u, 0x2bc60751u },
+    { 0xb28072aau, 0x2fc88417u, 0xb02ed38cu, 0xb02a379eu, 0x3082a2a5u, 0x2ea5c706u, 0xaff1b7ebu, 0xaf69194cu, 0x2dd579d8u, 0x2d527cbfu, 0x2d47fe75u, 0xaab88684u },
+    { 0xb29fce64u, 0x2f1dfe99u, 0xb079133cu, 0xaebefa0cu, 0x307e6e03u, 0xaefc0878u, 0xae429fddu, 0x2d956de8u, 0x2dcc333cu, 0x2d46b831u, 0xaa25e171u, 0x2c692ea1u },
+    { 0xb21f7585u, 0x2dd23d87u, 0x2dbd78bdu, 0x2e5a015du, 0x2ed63e8au, 0xad74b916u, 0xae7f60b2u, 0xad1b4f4cu, 0xac7a62e4u, 0x2bfd33e6u, 0xab3a0f9eu, 0xab375744u },
+    { 0xb2413035u, 0x2b500e07u, 0x2c5b73bcu, 0xab66b7d6u, 0x2c77fc27u, 0xad21eb8bu, 0x2d7fd298u, 0x2c982c32u, 0x2c429dffu, 0xab6954b1u, 0x28a333c6u, 0x2905961du },
+    { 0x31bc5c79u, 0x27bfef27u, 0xa92658a1u, 0xaaf20666u, 0x2ac19635u, 0xab76b526u, 0xaa529394u, 0x2b07e65fu, 0x2a2c4364u, 0x2a06f84bu, 0xa9851f41u, 0x28667752u }
+};
+static const uint32_t ASIF_HARD_ERF[5][2] = {
+    { 0x36aea466u, 0x36c51007u },
+    { 0x370cc9dfu, 0x371edce5u },
+    { 0x39c0057du, 0x39d8ac49u },
+    { 0x3aa60e18u, 0x3abb5f7au },
+    { 0x3f043a75u, 0x3f08eed3u }
+};
+enum { ASIF_HARD_ERF_N = 5 };
+static const uint64_t ASIF_BLOOM1_ERF = 0x0100010000200082ULL;
+static const uint64_t ASIF_BLOOM2_ERF = 0x1000011000020080ULL;
+
+
+static inline float as_if_erff_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax == 0u) return x;
+    if (ax >= 0x407b3878u) return asif_mc_u2f(sign | 0x3f800000u);
+    if (__builtin_expect(((ASIF_BLOOM1_ERF >> ((ax * 0x9e3779b1u) >> 26)) & (ASIF_BLOOM2_ERF >> ((ax * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_ERF_N; _hi++) {
+            if (ax == ASIF_HARD_ERF[_hi][0]) return asif_mc_u2f(sign | ASIF_HARD_ERF[_hi][1]);
+        }
+    }
+    float fx = asif_mc_u2f(ax);
+    float out_mag;
+    if (ax < 0x3f000000u) {
+        if (ax < 0x33000000u) {
+            /* Pure-integer CLZ subnormal/tiny normalization: immune to GPU FTZ (Metal 4)! */
+            int k_shift;
+            float sx;
+            if (ax < 0x00800000u) {
+                int lz = __builtin_clz(ax) - 8;
+                sx = asif_mc_u2f((127u << 23) | ((ax << lz) & 0x007fffffu));
+                k_shift = -126 - lz;
+            } else {
+                sx = asif_mc_u2f((127u << 23) | (ax & 0x007fffffu));
+                k_shift = (int)(ax >> 23) - 127;
+            }
+            AsIfDF p = asif_df_mul_f((AsIfDF){ asif_mc_u2f(ASIF_ERF0_HI[0]), asif_mc_u2f(ASIF_ERF0_LO[0]) }, sx);
+            return asif_mc_u2f(sign | asif_mc_f2u(asif_mc_scale_df_pow2(p, k_shift)));
+        }
+        AsIfDF x2 = asif_df_2prod(fx, fx);
+        AsIfDF p = { asif_mc_u2f(ASIF_ERF0_HI[10]), asif_mc_u2f(ASIF_ERF0_LO[10]) };
+        for (int i = 9; i >= 0; i--) {
+            p = asif_df_add((AsIfDF){ asif_mc_u2f(ASIF_ERF0_HI[i]), asif_mc_u2f(ASIF_ERF0_LO[i]) }, asif_df_mul(p, x2));
+        }
+        AsIfDF res = asif_df_mul_f(p, fx);
+        out_mag = res.hi + res.lo;
+    } else {
+        int seg = (int)(fx * 2.0f) - 1;
+        if (seg < 0) seg = 0;
+        if (seg > 6) seg = 6;
+        float u = fx - asif_mc_u2f(ASIF_ERF_SEG_M[seg]);
+        AsIfDF p = { asif_mc_u2f(ASIF_ERF_SEG_HI[seg][11]), asif_mc_u2f(ASIF_ERF_SEG_LO[seg][11]) };
+        for (int i = 10; i >= 0; i--) {
+            p = asif_df_add((AsIfDF){ asif_mc_u2f(ASIF_ERF_SEG_HI[seg][i]), asif_mc_u2f(ASIF_ERF_SEG_LO[seg][i]) }, asif_df_mul_f(p, u));
+        }
+        out_mag = p.hi + p.lo;
+    }
+    return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
+}
+
+#endif

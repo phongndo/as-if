@@ -8,6 +8,7 @@
 #include "ExpLog.h"
 #include "Hypot.h"
 #include "Odd.h"
+#include "Rsqrt.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -227,7 +228,8 @@ enum class Strategy {
   Hypot,
   Cbrt,
   ExpLog,
-  ActGate
+  ActGate,
+  Rsqrt
 };
 
 static bool foldActGate(FCmpInst &Cmp) {
@@ -384,6 +386,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
     return foldExpLog(Cmp);
   if (Kind == Strategy::ActGate)
     return foldActGate(Cmp);
+  if (Kind == Strategy::Rsqrt)
+    return asif::foldRsqrt(Cmp);
   Pred P = Cmp.getPredicate();
   auto *S = singleRoot(Cmp.getOperand(0));
   Value *Other = Cmp.getOperand(1);
@@ -468,6 +472,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::ExpLog));
                   else if (Name == "as-if-actgate")
                     FPM.addPass(AsIfPass(Strategy::ActGate));
+                  else if (Name == "as-if-rsqrt")
+                    FPM.addPass(AsIfPass(Strategy::Rsqrt));
                   else
                     return false;
                   return true;

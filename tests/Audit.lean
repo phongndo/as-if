@@ -625,3 +625,13 @@ run_cmd do
 #print axioms AsIf.PagedAttention.pagedBatch_independent
 #print axioms AsIf.PagedAttention.pagedBatch_reverse_eq
 #print axioms AsIf.PagedAttention.splitKV_order_drift_counterexample
+#print axioms AsIf.MathCoreCR.negBits32_involutive
+#print axioms AsIf.MathCoreCR.absBits32_negBits32
+#print axioms AsIf.MathCoreCR.even_fn_sign_invariant
+#print axioms AsIf.MathCoreCR.odd_fn_sign_flip
+#print axioms AsIf.MathCoreCR.exp2_split64_ident
+#print axioms AsIf.MathCoreCR.payne_hanek_bit_alignment
+#print axioms AsIf.MathCoreCR.payne_hanek_quadrant_involutive
+#print axioms AsIf.MathCoreCR.subnormal_double_round_counterexample
+#print axioms AsIf.MathCoreCR.applyHardTable_exact
+#print axioms AsIf.MathCoreCR.rope_sincos_congr
