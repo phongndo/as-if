@@ -215,3 +215,11 @@ In particular the binary64 counterexamples concern different programs.
 the partition, checks counts, identities and checksums, and rejects
 missing or unindexed ledgers. This is a consistency check on archived
 evidence. A new execution still requires the numerical oracle.
+
+At `961119af` a full sweep found that changing unconditionally to
+the composite expression in the refinement step was insufficient.
+`build/oracle logndtrf d8800800` exits unresolved at 3,072 bits. In
+contrast the analytic bracket at `5b6588f7` resolves this case at 192
+bits to 0xf1001001. The direct correctly rounded binary64 result is
+−0x1.002001p+99, narrowing to 0xf1001000, another double rounding.
+This failed run is excluded from the coverage index.
