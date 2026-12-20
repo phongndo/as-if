@@ -749,6 +749,51 @@ and constructive refutation of omitting the `1.0f ≤ x` lower domain guard:
   - `acoshf(x) < 2.0f`: **`0.0252 ns/el`** vs `glibc` `2.6352 ns/el` (**`104.67×` speedup**)
   - `acoshf(x) > 0.0f`: **`0.0227 ns/el`** vs `glibc` `2.6404 ns/el` (**`116.13×` speedup**)
 
+## 25th & 26th Pure-FP32 0-ULP Kernels (`as_if_erfcf_cr` & C23 `as_if_sinpif_cr` — Zero Extra LUTs! `558.3 BILLION` Verified Evaluations!) + LLVM 23 `as-if-erfc` Pass (`237.8×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands our
+zero-FP64, 0-ULP math core to **26 functions (`111,669,149,696` exhaustively
+verified binary32 inputs across ALL FIVE backends = `558,345,748,480` (`558.3
+BILLION`) evaluations with `0` errors!)** with **`as_if_erfcf_cr`** (only **5**
+hard points in `x ≥ 1.5` + naturally beats the 150-digit `binary64` trap
+`0xb76c9f62 -> 0x3f800085` via Boldo-Melquiond RTO, reusing `ASIF_ERF0`/`ASIF_ERF_SEG`/`ASIF_ZERFCX`/`ASIF_EXP2`)
+and IEEE-754-2019 / C23 **`as_if_sinpif_cr`** (only **6** positive hard points,
+exact Sterbenz mod-0.5 reduction with zero Payne-Hanek, reusing `ASIF_SIN64`/`ASIF_COS64`)
+with **`0 B` extra LUTs**:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_erfcf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `821402483d918328` | **`51,477,493` (`1.20%`)** | `45,169,007` (`1 - erf_cr`; no Metal builtin!) | **`230,105,768` (`5.36%`)** | **`7.36 Gelem/s` (`4.42×`)** |
+| **`as_if_sinpif_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `c61d5848d9a0fe81` | `170,000` (`__sinpif`) | **`1,729,014,760` (`40.26%`!!)** | **`715,480,486` (`16.66%`!!)** | **`14.03 Gelem/s` (`2.57×`)** |
+
+- **Cross-Vendor GPU & SIMD Evidence (`558.3 BILLION` Cumulative Verified Evaluations!)**:
+  - AMD Zen 5 16-wide AVX-512: `0 / 8.59B` (`erfcf`: `19.469 ns/el` = `6.78×` vs scalar; **`sinpif`: `3.454 ns/el` = `12.52×` vs scalar AND `1.69×` FASTER THAN `glibc` `sinf(pi*x)`** while eliminating `78.4%` rounding errors!).
+  - Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_erfcsinpi_evidence.txt`):
+    `0 / 8.59B` (`7.28`/`11.35 Gelem/s`), exposing **`1.774B`** Metal 4 errors
+    (**`16.438 BILLION`** total Metal 4 GPU errors across all **26 functions**!).
+  - NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_erfcsinpi_evidence.txt`):
+    `2,232` PTX lines, **`0` approx leaks**, `0 / 8.59B`, **`7.36`/`14.03 Gelem/s`**
+    (**`4.42×`/`2.57×`** faster than CUDA FP64), exposing **`945.6M`** CUDA errors
+    (**`6.162 BILLION`** total CUDA errors across all **26 functions**!).
+  - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_erfcsinpi_evidence.txt`):
+    `0 / 8.59B` (`28.93`/`9.32 ns/el`, `3.20×`/`3.13×` vs scalar), exposing **`51.48M`** macOS `libSystem` `erfcf` errors!
+
+### New LLVM 23 Optimization Pass: `as-if-erfc` ([llvm/Erfc.h](../llvm/Erfc.h))
+
+Introduces **Antitone Doubly-Saturated Total Monotone Preimage Elimination**
+(`AntitoneTotal` in [AsIf/Optimizations/ErfcCompare.lean](../AsIf/Optimizations/ErfcCompare.lean)):
+reverses comparison direction (`erfcf(x) < C ↔ x ≥ cut`), proves exact out-of-range
+constant-folding (`erfcf(x) < 0.0f → false`, `erfcf(x) > 2.0f → false`), and handles
+both finite saturation (`x ≤ -3.96f → 2.0f`) and subnormal underflow (`x ≥ 10.055f → 0.0f`) plateaus:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/erfc.ll](../tests/llvm/erfc.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/erfc_native.c](../tests/llvm/erfc_native.c), `make erfc-ir erfc-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`18.51 s`, zero `erfcf` calls remaining in `erfc_native.opt.bc`)
+  - `erfcf(x) < 0.05f` (p-value test): **`0.0238 ns/el`** vs `glibc` `5.6522 ns/el` (**`237.45×` speedup!**)
+  - `erfcf(x) < 1e-40f` (subnormal tail): **`0.0238 ns/el`** vs `glibc` `5.6597 ns/el` (**`237.76×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native replay
 ```

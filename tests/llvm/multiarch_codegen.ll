@@ -23,6 +23,7 @@ declare float @log1pf(float) #0
 declare float @exp10f(float) #0
 declare float @log10f(float) #0
 declare float @acoshf(float) #0
+declare float @erfcf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -460,6 +461,28 @@ define i1 @acosh_lt_two(float %x) {
 ; RISCV:       fle.s
   %a = call float @acoshf(float %x)
   %r = fcmp olt float %a, 2.000000e+00
+  ret i1 %r
+}
+
+; erfcf(x) < 0.05f  -->  antitone single comparison x >= cut (zero erfcf on every target!)
+define i1 @erfc_lt_005(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfc_lt_005
+; NVPTX-NOT:   erfcf
+; NVPTX:       setp.ge.f32
+;
+; AMDGCN-LABEL: erfc_lt_005:
+; AMDGCN-NOT:   erfcf
+; AMDGCN:       v_cmp_le_f32
+;
+; AARCH64-LABEL: erfc_lt_005:
+; AARCH64-NOT:   erfcf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: erfc_lt_005:
+; RISCV-NOT:   erfcf
+; RISCV:       fle.s
+  %a = call float @erfcf(float %x)
+  %r = fcmp olt float %a, 0x3FA99999A0000000
   ret i1 %r
 }
 

@@ -2165,6 +2165,136 @@ static inline float as_if_tanf_cr(float x) {
     return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
 }
 
+constant uint ASIF_HARD_ERFC[6][2] = {
+    { 0x3fac815au, 0x3d681349u },
+    { 0x3faf0760u, 0x3d59a537u },
+    { 0x3fdf148bu, 0x3c60a9c3u },
+    { 0x40991821u, 0x2d691bc0u },
+    { 0x410ca417u, 0x05bc9701u },
+    { 0xb76c9f62u, 0x3f800085u }
+};
+constant int ASIF_HARD_ERFC_N = 6;
+constant ulong ASIF_BLOOM1_ERFC = 0x0308005002000000UL;
+constant ulong ASIF_BLOOM2_ERFC = 0x0004804000804040UL;
+
+static inline float as_if_erfcf_cr(float x) {
+    uint ux = asif_mc_f2u(x);
+    uint ax = ux & 0x7fffffffu;
+    uint sign = ux & 0x80000000u;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax == 0u) return 1.0f;
+    if (sign && ax >= 0x40800000u) return 2.0f;
+    if (!sign && ax >= 0x41220000u) return 0.0f;
+    if (ax < 0x32800000u) return 1.0f;
+    if (__builtin_expect(((ASIF_BLOOM1_ERFC >> ((ux * 0x9e3779b1u) >> 26)) &
+                          (ASIF_BLOOM2_ERFC >> ((ux * 0x85ebca6bu) >> 26)) & 1UL) != 0UL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_ERFC_N; _hi++) {
+            if (ux == ASIF_HARD_ERFC[_hi][0]) return asif_mc_u2f(ASIF_HARD_ERFC[_hi][1]);
+        }
+    }
+    float fx = asif_mc_u2f(ax);
+    if (ax < 0x3f000000u) {
+        AsIfDF x2 = asif_df_2prod(fx, fx);
+        AsIfDF p = { asif_mc_u2f(ASIF_ERF0_HI[10]), asif_mc_u2f(ASIF_ERF0_LO[10]) };
+        for (int i = 9; i >= 0; i--) {
+            p = asif_df_add(AsIfDF{ asif_mc_u2f(ASIF_ERF0_HI[i]), asif_mc_u2f(ASIF_ERF0_LO[i]) },
+                            asif_df_mul(p, x2));
+        }
+        AsIfDF erf_x = asif_df_mul_f(p, x);
+        AsIfDF neg_erf = { -erf_x.hi, -erf_x.lo };
+        AsIfDF s = asif_df_2sum(1.0f, neg_erf.hi);
+        return asif_mc_rto_add3(s.hi, s.lo, neg_erf.lo);
+    }
+    if (sign != 0u || ax < 0x3fc00000u) {
+        int seg = int(fx * 2.0f) - 1;
+        if (seg < 0) seg = 0;
+        if (seg > 6) seg = 6;
+        float u = fx - asif_mc_u2f(ASIF_ERF_SEG_M[seg]);
+        AsIfDF p = { asif_mc_u2f(ASIF_ERF_SEG_HI[seg][11]), asif_mc_u2f(ASIF_ERF_SEG_LO[seg][11]) };
+        for (int i = 10; i >= 0; i--) {
+            p = asif_df_add(AsIfDF{ asif_mc_u2f(ASIF_ERF_SEG_HI[seg][i]), asif_mc_u2f(ASIF_ERF_SEG_LO[seg][i]) },
+                            asif_df_mul_f(p, u));
+        }
+        AsIfDF res = sign ? asif_df_add_f(p, 1.0f)
+                          : asif_df_add_f(AsIfDF{ -p.hi, -p.lo }, 1.0f);
+        return res.hi + res.lo;
+    }
+    AsIfDF xp2 = asif_df_2sum(fx, 2.0f);
+    AsIfDF w = asif_df_div(AsIfDF{ 1.0f, 0.0f }, xp2);
+    AsIfDF u = asif_df_add_f(w, -0.1875f);
+    AsIfDF gp = { asif_mc_u2f(ASIF_ZERFCX_HI[13]), asif_mc_u2f(ASIF_ZERFCX_LO[13]) };
+    for (int i = 12; i >= 0; i--) {
+        gp = asif_df_add(AsIfDF{ asif_mc_u2f(ASIF_ZERFCX_HI[i]), asif_mc_u2f(ASIF_ZERFCX_LO[i]) },
+                         asif_df_mul(gp, u));
+    }
+    AsIfDF erfcx_v = asif_df_div(gp, AsIfDF{ fx, 0.0f });
+    AsIfDF x2 = asif_df_2prod(fx, fx);
+    AsIfDF neg_x2 = { -x2.hi, -x2.lo };
+    int k = 0;
+    AsIfDF em = asif_exp_df_scaled(neg_x2, &k);
+    AsIfDF mag = asif_df_mul(erfcx_v, em);
+    return asif_mc_scale_df_pow2(mag, k);
+}
+
+constant uint ASIF_HARD_SINPI[6][2] = {
+    { 0x364d79e0u, 0x3721616bu },
+    { 0x375d7857u, 0x382df133u },
+    { 0x386acaf6u, 0x393867e5u },
+    { 0x3cc90961u, 0x3d9dbcc9u },
+    { 0x3d273e15u, 0x3e02fdf7u },
+    { 0x3d80c8a4u, 0x3e48fad5u }
+};
+constant int ASIF_HARD_SINPI_N = 6;
+constant ulong ASIF_BLOOM1_SINPI = 0x0c00404000000101UL;
+constant ulong ASIF_BLOOM2_SINPI = 0x2000200808000024UL;
+
+static inline float as_if_sinpif_cr(float x) {
+    uint ux = asif_mc_f2u(x);
+    uint sign = ux & 0x80000000u;
+    uint ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) return x - x;
+    if (ax == 0u) return asif_mc_u2f(ux);
+    if (ax >= 0x4b000000u) return asif_mc_u2f(sign);
+    if (__builtin_expect(((ASIF_BLOOM1_SINPI >> ((ax * 0x9e3779b1u) >> 26)) &
+                          (ASIF_BLOOM2_SINPI >> ((ax * 0x85ebca6bu) >> 26)) & 1UL) != 0UL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_SINPI_N; _hi++) {
+            if (ax == ASIF_HARD_SINPI[_hi][0]) return asif_mc_u2f(sign | ASIF_HARD_SINPI[_hi][1]);
+        }
+    }
+    if (ax < 0x33000000u) {
+        int k_shift;
+        float sx;
+        if (ax < 0x00800000u) {
+            int lz = int(clz(ax)) - 8;
+            sx = asif_mc_u2f((127u << 23) | ((ax << lz) & 0x007fffffu));
+            k_shift = -126 - lz;
+        } else {
+            sx = asif_mc_u2f((127u << 23) | (ax & 0x007fffffu));
+            k_shift = int(ax >> 23) - 127;
+        }
+        AsIfDF pi_df = { asif_mc_u2f(0x40490fdbu), asif_mc_u2f(0xb3bbbd2eu) };
+        AsIfDF p = asif_df_mul_f(pi_df, sx);
+        return asif_mc_u2f(sign | asif_mc_f2u(asif_mc_scale_df_pow2(p, k_shift)));
+    }
+    float a = asif_mc_u2f(ax);
+    float kf = rint(a * 2.0f);
+    int q = int(kf) & 3;
+    float t = a - 0.5f * kf;
+    if (t == 0.0f) {
+        if ((q & 1) == 0) return asif_mc_u2f(sign);
+        return asif_mc_u2f(sign ^ ((q & 2) ? 0x80000000u : 0u) ^ 0x3f800000u);
+    }
+    AsIfDF pi_df = { asif_mc_u2f(0x40490fdbu), asif_mc_u2f(0xb3bbbd2eu) };
+    AsIfDF r = asif_df_mul_f(pi_df, t);
+    r = asif_df_add_f(r, t * asif_mc_u2f(0xa7772cedu));
+    AsIfDF sv, cv;
+    asif_mc_sincos_reduced(r, &sv, &cv);
+    AsIfDF res = (q & 1) ? cv : sv;
+    float v = res.hi + res.lo;
+    if (q & 2) v = -v;
+    return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
+}
+
 kernel void k_math_core_eval(device const uint *in_bits [[buffer(0)]],
                              device uint *out_cr [[buffer(1)]],
                              device uint *out_sfu [[buffer(2)]],
@@ -2199,7 +2329,9 @@ kernel void k_math_core_eval(device const uint *in_bits [[buffer(0)]],
         case 20u: cr = as_if_exp10f_cr(x);   sfu = exp10(x); break;
         case 21u: cr = as_if_log10f_cr(x);   sfu = log10(x); break;
         case 22u: cr = as_if_acoshf_cr(x);   sfu = acosh(x); break;
-        default:  cr = as_if_tanf_cr(x);     sfu = tan(x);   break;
+        case 23u: cr = as_if_tanf_cr(x);     sfu = tan(x);   break;
+        case 24u: cr = as_if_erfcf_cr(x);    sfu = 1.0f - as_if_erff_cr(x); break;
+        default:  cr = as_if_sinpif_cr(x);   sfu = sinpi(x); break;
     }
     out_cr[gid]  = as_type<uint>(cr);
     out_sfu[gid] = as_type<uint>(sfu);
@@ -2239,7 +2371,9 @@ kernel void k_math_core_sweep(device uint *out_cr [[buffer(0)]],
         case 20u: cr = as_if_exp10f_cr(x);   sfu = exp10(x); break;
         case 21u: cr = as_if_log10f_cr(x);   sfu = log10(x); break;
         case 22u: cr = as_if_acoshf_cr(x);   sfu = acosh(x); break;
-        default:  cr = as_if_tanf_cr(x);     sfu = tan(x);   break;
+        case 23u: cr = as_if_tanf_cr(x);     sfu = tan(x);   break;
+        case 24u: cr = as_if_erfcf_cr(x);    sfu = 1.0f - as_if_erff_cr(x); break;
+        default:  cr = as_if_sinpif_cr(x);   sfu = sinpi(x); break;
     }
     out_cr[gid]  = as_type<uint>(cr);
     out_sfu[gid] = as_type<uint>(sfu);
@@ -2283,7 +2417,9 @@ kernel void k_math_core_bench(device uint *out_sink [[buffer(0)]],
             case 20u: y = as_if_exp10f_cr(x);   break;
             case 21u: y = as_if_log10f_cr(x);   break;
             case 22u: y = as_if_acoshf_cr(x);   break;
-            default:  y = as_if_tanf_cr(x);     break;
+            case 23u: y = as_if_tanf_cr(x);     break;
+            case 24u: y = as_if_erfcf_cr(x);    break;
+            default:  y = as_if_sinpif_cr(x);   break;
         }
         acc += y;
         x = x + 1e-4f;

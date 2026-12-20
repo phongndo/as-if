@@ -127,3 +127,7 @@ import AsIf.Optimizations.AcoshCompare
 import AsIf.X86.CompSGD
 import AsIf.AArch64.CompSGDNEON
 import AsIf.RISCV.CompSGDRVV
+import AsIf.Optimizations.ErfcCompare
+import AsIf.X86.AdamWMoments
+import AsIf.AArch64.AdamWMomentsNEON
+import AsIf.RISCV.AdamWMomentsRVV

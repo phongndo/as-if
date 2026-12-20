@@ -62,14 +62,16 @@ typedef enum {
     FN_LOG10   = 21,
     FN_ACOSH   = 22,
     FN_TAN     = 23,
-    FN_COUNT   = 24
+    FN_ERFC    = 24,
+    FN_SINPI   = 25,
+    FN_COUNT   = 26
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
-    "acoshf", "tanf"
+    "acoshf", "tanf", "erfcf", "sinpif"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -98,6 +100,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_LOG10:   return as_if_log10f_cr(x);
         case FN_ACOSH:   return as_if_acoshf_cr(x);
         case FN_TAN:     return as_if_tanf_cr(x);
+        case FN_ERFC:    return as_if_erfcf_cr(x);
+        case FN_SINPI:   return as_if_sinpif_cr(x);
         default: return 0.0f;
     }
 }
@@ -128,6 +132,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_LOG10:   return log10f(x);
         case FN_ACOSH:   return acoshf(x);
         case FN_TAN:     return tanf(x);
+        case FN_ERFC:    return erfcf(x);
+        case FN_SINPI:   return sinf(3.14159265358979323846f * x);
         default: return 0.0f;
     }
 }
@@ -159,6 +165,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_LOG10:   return as_if_log10f_avx512(x);
         case FN_ACOSH:   return as_if_acoshf_avx512(x);
         case FN_TAN:     return as_if_tanf_avx512(x);
+        case FN_ERFC:    return as_if_erfcf_avx512(x);
+        case FN_SINPI:   return as_if_sinpif_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -300,6 +308,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_LOG10)   hp = ASIF_HARD_LOG10[k % ASIF_HARD_LOG10_N][0];
                 else if (f == FN_ACOSH)   hp = ASIF_HARD_ACOSH[k % ASIF_HARD_ACOSH_N][0];
                 else if (f == FN_TAN)     hp = ASIF_HARD_TAN[k % ASIF_HARD_TAN_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_ERFC)    hp = ASIF_HARD_ERFC[k % ASIF_HARD_ERFC_N][0];
+                else if (f == FN_SINPI)   hp = ASIF_HARD_SINPI[k % ASIF_HARD_SINPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -329,8 +339,9 @@ static int run_quick_and_bench(void) {
             float u = (float)(rng & 0xffffffu) * (1.0f / 16777216.0f);
             if (f == FN_EXP2 || f == FN_EXP || f == FN_EXP10) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG2 || f == FN_LOG || f == FN_LOG10) in[i] = 0.01f + u * 100.0f;
-            else if (f == FN_SIN || f == FN_COS || f == FN_TAN) in[i] = u * 12.56637f - 6.283185f;
+            else if (f == FN_SIN || f == FN_COS || f == FN_TAN || f == FN_SINPI) in[i] = u * 12.56637f - 6.283185f;
             else if (f == FN_ACOSH) in[i] = 1.01f + u * 100.0f;
+            else if (f == FN_ERFC) in[i] = -3.0f + u * 11.0f;
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH) in[i] = u * 1.98f - 0.99f;
@@ -396,6 +407,7 @@ int main(int argc, char **argv) {
     int do_el  = (argc > 1 && strcmp(argv[1], "--expm1log1p") == 0);
     int do_e10 = (argc > 1 && strcmp(argv[1], "--exp10log10") == 0);
     int do_at2 = (argc > 1 && strcmp(argv[1], "--acoshtan") == 0);
+    int do_es  = (argc > 1 && strcmp(argv[1], "--erfcsinpi") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -405,6 +417,7 @@ int main(int argc, char **argv) {
     else if (do_el)  fail |= run_exhaustive_all(18);
     else if (do_e10) fail |= run_exhaustive_all(20);
     else if (do_at2) fail |= run_exhaustive_all(22);
+    else if (do_es)  fail |= run_exhaustive_all(24);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif
