@@ -153,11 +153,12 @@ constant uint ASIF_EXP2_LO[64] = {
     0xb2d4a58au, 0xb2f61d41u, 0xb3504a1cu, 0xb37b43e3u, 0xb21eab59u, 0x33657d15u, 0xb2441be6u, 0x33207898u,
     0xb24116deu, 0x3276cca1u, 0xb348464au, 0x32f167ffu, 0x32292436u, 0x336615a2u, 0xb2923758u, 0x31cf486cu
 };
-constant uint ASIF_HARD_EXP2[12][2] = {
+constant uint ASIF_HARD_EXP2[14][2] = {
     { 0x33b8aa3bu, 0x3f800001u },
     { 0x37e338ebu, 0x3f80009du },
     { 0x383ecb1du, 0x3f800109u },
     { 0x3a0b4316u, 0x3f800c11u },
+    { 0x3b429d37u, 0x3f804385u },
     { 0x3b53aa14u, 0x3f804971u },
     { 0x3c02a9adu, 0x3f80b5a3u },
     { 0x3dc9abe2u, 0x3f890ab5u },
@@ -165,10 +166,11 @@ constant uint ASIF_HARD_EXP2[12][2] = {
     { 0xb4fdea14u, 0x3f7ffffbu },
     { 0xb5160a52u, 0x3f7ffff9u },
     { 0xb63b8cf0u, 0x3f7fffdfu },
-    { 0xb8d3d026u, 0x3f7ffb69u }
+    { 0xb8d3d026u, 0x3f7ffb69u },
+    { 0xbcf3a937u, 0x3f7ac6b1u }
 };
-constant int ASIF_HARD_EXP2_N = 12;
-constant ulong ASIF_BLOOM1_EXP2 = 0x4004000830080052UL;
+constant int ASIF_HARD_EXP2_N = 14;
+constant ulong ASIF_BLOOM1_EXP2 = 0x40040008300808d2UL;
 constant ulong ASIF_BLOOM2_EXP2 = 0x801000100022d610UL;
 
 

@@ -69,3 +69,19 @@ dV[0,0] therefore change from `3efd5c73` to `3efd5c74`. The other
 factors in the two dot products are just zeros and ones. This demonstrates
 an observable change under a fixed operation order, without asserting that
 the overall attention formula is correctly rounded.
+
+## Correction
+
+The scalar and Metal tables now contain the two missing words and their
+64-bit membership filters have been recomputed. AVX-512 and NEON use the
+same filter and scalar fallback. The JAX table includes the pair. The
+standalone CUDA suite is regenerated with the matching six-function
+prefix of the header. Its host-only check exercises RoPE. Neither a JAX
+source edit nor the host check establishes physical CUDA or TPU behavior.
+
+The legacy scalar and CUDA count comparisons now substitute the two direct
+MPFR results when a binary64 proxy would fail. They remain proxy checks.
+The independent tests use the directed enclosures, plus the MPFR graph
+check. The updated scalar and AVX-512 regression corpus, including both
+cases, runs under `make oracle-regression`. The extra inputs also change
+the legacy stratified hash, which includes the correction table itself.

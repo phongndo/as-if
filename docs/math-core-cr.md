@@ -1,6 +1,6 @@
 # Pure-FP32 binary32 math core (100 functions) and comparison-elimination passes
 
-> **Correction.** [Independent tests](math-audit.md) refute the inherited full-domain correct-rounding claim. The following historical measurements compare particular implementations. Their headline totals and vendor attributions are not validated error counts.
+> **Correction.** [Independent tests](math-audit.md) refute the inherited full-domain correct-rounding claim. The [two missed exp2 inputs](exp2-rounding.md) also invalidate the first binary64 reference sweep. The following historical measurements compare particular implementations. Their headline totals and vendor attributions are not validated error counts.
 
 See [claim-register.md](claim-register.md) (`CLM-011`, `CLM-018`, `CLM-025`)
 and [critical-assessment.md](critical-assessment.md) (§3.1–§3.4) for full
@@ -19,10 +19,10 @@ naive composite FP32 expressions.
 
 The Lean results cover specific identities, counterexamples and conditional
 properties. The full implementations and the reference library remain
-outside those proofs. All 100 unary pure-FP32 functions (`#1–#100`, plus
-`sincosf`) have been compared exhaustively across all $2^{32}$ inputs on
-AMD Zen 5 (scalar + AVX-512), Apple M5 Pro (ARM64 NEON + 20-core Metal 4 GPU),
-and NVIDIA Tesla T4 CUDA with `0` cross-backend differences.
+outside those proofs. For current scalar coverage, see the [checked ranges](math-audit.md#full-scalar-sweeps-on-z).
+The original cross-device runs compared against the C kernel or other
+proxies. They refer to specific versions and do not cover the corrected
+kernels unless explicitly repeated.
 
 ## Formal Lean 4 Foundations ([AsIf/Optimizations/MathCoreCR.lean](../AsIf/Optimizations/MathCoreCR.lean))
 

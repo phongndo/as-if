@@ -2,11 +2,11 @@
  *
  * Physical NVIDIA CUDA Suite:
  *   Part A: Exhaustive ALL-2^32 GPU Verification & Benchmark of All 6 Zero-FP64
- *           0-ULP Math Core Functions (exp2f, log2f, sinf, cosf, tanhf, erff)
- *           + Exact NVIDIA CUDA libm Error Census (25,769,803,776 inputs)
+ *           Math Core Functions (exp2f, log2f, sinf, cosf, tanhf, erff)
+ *           + CUDA libm vs binary64 proxies with known exceptions (25,769,803,776 inputs)
  *   Part B: Parallel CUDA Scientific Linear Algebra & Deterministic Training
  *           (FlashAttention Backward, Ozaki GEMM, Radix-2 FFT, Cholesky+TRSM)
- *           verified 0-bit-diff against AMD Zen 5 & Apple M5 Pro!
+ *           See docs/sci-linalg.md for the scope of each comparison.
  *
  * Compile on NVIDIA GPU:
  *   nvcc -O3 -arch=sm_89 --fmad=false --prec-div=true --prec-sqrt=true \
@@ -66,20 +66,10 @@ ASIF_HD static inline int asif_clz32(uint32_t u) {
 #endif
 }
 
-/* Pure-FP32 (Zero-FP64, Zero-libm) 0-ULP Correctly-Rounded GPU Math Core (`as-if`).
- *
- * Synthesized via CEGIS (`tools/discover.py`) and exhaustively verified across
- * ALL 2^32 binary32 inputs (0 / 4,294,967,296 rounding errors per function!):
- *   - as_if_exp2f_cr(x)
- *   - as_if_log2f_cr(x)
- *   - as_if_sinf_cr(x) / as_if_cosf_cr(x) / as_if_sincosf_cr(x, &s, &c)
- *   - as_if_tanhf_cr(x)
- *   - as_if_erff_cr(x)
- *
- * Uses strictly IEEE-754 binary32 Error-Free Transformations (TwoSum, FastTwoSum,
- * FMA TwoProd) — compiles identically on AMD Zen 5 AVX-512, Apple M5 Pro ARM64,
- * Apple Metal 4 GPU (which has NO FP64!), AMD RDNA 2 Vulkan, and NVIDIA CUDA.
- */
+/* Experimental binary32 kernels. RNE, gradual underflow, no implicit
+ * contraction. The _cr suffix describes a target. For measured scope,
+ * counterexamples and open proof obligations see docs/math-audit.md. */
+
 #ifndef AS_IF_MATH_CORE_CR_H
 #define AS_IF_MATH_CORE_CR_H
 
@@ -233,11 +223,12 @@ ASIF_CONST uint32_t ASIF_EXP2_LO[64] = {
     0xb2d4a58au, 0xb2f61d41u, 0xb3504a1cu, 0xb37b43e3u, 0xb21eab59u, 0x33657d15u, 0xb2441be6u, 0x33207898u,
     0xb24116deu, 0x3276cca1u, 0xb348464au, 0x32f167ffu, 0x32292436u, 0x336615a2u, 0xb2923758u, 0x31cf486cu
 };
-ASIF_CONST uint32_t ASIF_HARD_EXP2[12][2] = {
+ASIF_CONST uint32_t ASIF_HARD_EXP2[14][2] = {
     { 0x33b8aa3bu, 0x3f800001u },
     { 0x37e338ebu, 0x3f80009du },
     { 0x383ecb1du, 0x3f800109u },
     { 0x3a0b4316u, 0x3f800c11u },
+    { 0x3b429d37u, 0x3f804385u },
     { 0x3b53aa14u, 0x3f804971u },
     { 0x3c02a9adu, 0x3f80b5a3u },
     { 0x3dc9abe2u, 0x3f890ab5u },
@@ -245,10 +236,11 @@ ASIF_CONST uint32_t ASIF_HARD_EXP2[12][2] = {
     { 0xb4fdea14u, 0x3f7ffffbu },
     { 0xb5160a52u, 0x3f7ffff9u },
     { 0xb63b8cf0u, 0x3f7fffdfu },
-    { 0xb8d3d026u, 0x3f7ffb69u }
+    { 0xb8d3d026u, 0x3f7ffb69u },
+    { 0xbcf3a937u, 0x3f7ac6b1u }
 };
-enum { ASIF_HARD_EXP2_N = 12 };
-ASIF_CONST uint64_t ASIF_BLOOM1_EXP2 = 0x4004000830080052ULL;
+enum { ASIF_HARD_EXP2_N = 14 };
+ASIF_CONST uint64_t ASIF_BLOOM1_EXP2 = 0x40040008300808d2ULL;
 ASIF_CONST uint64_t ASIF_BLOOM2_EXP2 = 0x801000100022d610ULL;
 
 
@@ -1080,7 +1072,13 @@ __global__ void k_sweep_all2_32(int fn_id, uint64_t start_u, uint64_t count,
         float x = __uint_as_float(u);
         double xd = (double)x;
         float y_asif = 0.0f, y_cuda = 0.0f, y_ref = 0.0f;
-        if (fn_id == 0) { y_asif = as_if_exp2f_cr(x); y_cuda = exp2f(x); y_ref = (float)exp2(xd); }
+        if (fn_id == 0) {
+            y_asif = as_if_exp2f_cr(x);
+            y_cuda = exp2f(x);
+            // Direct 24-bit MPFR results. See docs/exp2-rounding.md.
+            y_ref = u == 0x3b429d37u ? 0x1.00870ap+0f :
+                    u == 0xbcf3a937u ? 0x1.f58d62p-1f : (float)exp2(xd);
+        }
         else if (fn_id == 1) { y_asif = as_if_log2f_cr(x); y_cuda = log2f(x); y_ref = (float)log2(xd); }
         else if (fn_id == 2) { y_asif = as_if_sinf_cr(x);  y_cuda = sinf(x);  y_ref = (float)sin(xd);  }
         else if (fn_id == 3) { y_asif = as_if_cosf_cr(x);  y_cuda = cosf(x);  y_ref = (float)cos(xd);  }

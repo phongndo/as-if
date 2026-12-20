@@ -14,6 +14,8 @@ oracle-cases: build/oracle
 	python3 tests/oracle/cases.py | ./build/oracle
 
 oracle-orders: build/oracle build/oracle-orders
+	./build/oracle exp2f 3b429d37
+	./build/oracle exp2f bcf3a937
 	./build/oracle softplusf 39ea41d0
 	./build/oracle logsigmoidf b9ea41d0
 	./build/oracle mishf b3a00000
@@ -56,9 +58,13 @@ build/oracle-scalar: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.in
 	clang -std=c11 $(ORACLE_FLAGS) -DSCALAR $(if $(filter x86_64,$(ARCH)),-mfma,) $< -lm -o $@
 
 .PHONY: oracle-regression oracle-recheck
+build/oracle-exp2-row: $(ORACLE)/exp2_row.c kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -Ikernels/x86_64 $< -lm -o $@
+
 check: oracle-regression
-oracle-regression: build/oracle-scalar $(if $(filter x86_64,$(ARCH)),build/oracle-avx512,)
-	@for driver in $^; do ./$$driver <$(ORACLE)/regression.vectors; done
+oracle-regression: build/oracle-exp2-row build/oracle-scalar $(if $(filter x86_64,$(ARCH)),build/oracle-avx512,)
+	./build/oracle-exp2-row
+	@for driver in $(filter-out build/oracle-exp2-row,$^); do ./$$driver <$(ORACLE)/regression.vectors || exit $$?; done
 
 oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors

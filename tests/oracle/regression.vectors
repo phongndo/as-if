@@ -1,3 +1,5 @@
+exp2f 3b429d37 3f804385
+exp2f bcf3a937 3f7ac6b1
 exp2f 3f000000 3fb504f3
 log2f 3f000000 bf800000
 sinf 3f000000 3ef57744
@@ -155,4 +157,4 @@ log_cauchy_pdff 3f000000 bfaf167a
 laplace_cdff 3f000000 3f325d34
 gumbel_cdff 3f000000 3f0b94cc
 sechf 3f000000 3f630690
-end 157
+end 159

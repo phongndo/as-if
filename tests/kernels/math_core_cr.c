@@ -1,16 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for the Zero-FP64, 0-ULP GPU Math Core:
- *   as_if_exp2f_cr, as_if_log2f_cr, as_if_sinf_cr, as_if_cosf_cr, as_if_tanhf_cr, as_if_erff_cr
- *
- * Default mode (`./build/test-math-core-cr`):
- *   - Verifies Lean subnormal double-rounding counterexample (`0x3f7ffffa + 0x33400000`)
- *   - Verifies ALL 154 CEGIS-discovered Lefevre-Muller Table Maker's Dilemma hard points
- *   - Verifies 1,048,576 stratified + subnormal + huge Payne-Hanek + RoPE angles per function
- *   - Emits canonical cross-silicon FNV-1a hashes (bit-identical across Zen 5, Apple M5 Pro, Metal 4!)
- *   - Runs paired-block benchmarks vs libm & FP64 reference
- * Exhaustive mode (`./build/test-math-core-cr --all`):
- *   - 16-thread exhaustive sweep over ALL 2^32 = 4,294,967,296 binary32 inputs per function
- *     (25.77 billion evaluations total), confirming 0 / 4,294,967,296 errors on every function!
+/* Differential checks against system binary64 functions with known
+ * double-rounding exceptions and a separate exploratory timer. The --all
+ * option covers every input for the first six functions. See tests/oracle
+ * for independent enclosures and docs/exp2-rounding.md for the exceptions.
  */
 #include "../../kernels/x86_64/math_core_cr.h"
 #include <math.h>
@@ -40,6 +32,13 @@ typedef struct {
     uint64_t errs_libm;
 } SweepArg;
 
+/* The direct 24-bit MPFR checks live in tests/oracle/orders.c. */
+static float exp2_proxy(uint32_t u, double x) {
+    if (u == 0x3b429d37u) return 0x1.00870ap+0f;
+    if (u == 0xbcf3a937u) return 0x1.f58d62p-1f;
+    return (float)exp2(x);
+}
+
 static void *sweep_worker(void *p) {
     SweepArg *A = (SweepArg *)p;
     uint64_t ec = 0, el = 0;
@@ -49,7 +48,7 @@ static void *sweep_worker(void *p) {
         double xd = (double)x;
         float cr = 0.0f, lm = 0.0f, rf = 0.0f;
         switch (A->func_id) {
-            case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = (float)exp2(xd); break;
+            case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = exp2_proxy(u, xd); break;
             case 1: cr = as_if_log2f_cr(x); lm = log2f(x); rf = (float)log2(xd); break;
             case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = (float)sin(xd);  break;
             case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = (float)cos(xd);  break;
@@ -75,7 +74,7 @@ static int check_one(int fid, uint32_t u, uint64_t *errs_cr, uint64_t *errs_libm
     double xd = (double)x;
     float cr = 0.0f, lm = 0.0f, rf = 0.0f;
     switch (fid) {
-        case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = (float)exp2(xd); break;
+        case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = exp2_proxy(u, xd); break;
         case 1: cr = as_if_log2f_cr(x); lm = log2f(x); rf = (float)log2(xd); break;
         case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = (float)sin(xd);  break;
         case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = (float)cos(xd);  break;
@@ -102,6 +101,7 @@ static int check_one(int fid, uint32_t u, uint64_t *errs_cr, uint64_t *errs_libm
 }
 
 int main(int argc, char **argv) {
+    puts("Reference: binary64 library proxies with explicit exceptions. See tests/oracle for interval checks.");
     int exhaustive = (argc > 1 && strcmp(argv[1], "--all") == 0);
 
     /* 1. Hardware witness of Lean-proved subnormal double-rounding counterexample */
@@ -169,7 +169,7 @@ int main(int argc, char **argv) {
             uint32_t u = (k << 12) | ((k * 2654435761u) & 0xfffu);
             check_one(f, u, &ec, &el, &h);
         }
-        /* All 154 CEGIS hard points (both signs) + special values + subnormals */
+        /* Table entries (both signs) + special values + subnormals */
         const uint32_t specials[] = {
             0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u, 0x007fffffu, 0x00800000u,
             0x3f800000u, 0xbf800000u, 0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u,
@@ -201,7 +201,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3. Exact 0-ULP RoPE sincos check across pos = 0..2047, j = 0..31 (65,536 angles) */
+    /* 3. RoPE sincos check across pos = 0..2047, j = 0..31 (65,536 angles) */
     {
         uint64_t h_rope = 14695981039346656037ULL;
         uint64_t rope_errs = 0, rope_libm_errs = 0;
@@ -218,12 +218,12 @@ int main(int argc, char **argv) {
                 h_rope *= 1099511628211ULL;
             }
         }
-        printf("  RoPE 0-ULP sincos (65536 angles): cr_errs=%llu  libm_errs=%llu  hash=%016llx\n",
+        printf("  RoPE sincos (65536 angles): cr_errs=%llu  libm_errs=%llu  hash=%016llx\n",
                (unsigned long long)rope_errs, (unsigned long long)rope_libm_errs, (unsigned long long)h_rope);
         total_cr_errs += rope_errs;
     }
 
-    /* 3b. Exact 0-ULP sigmoidf (7th function, zero extra LUTs, beats IEEE-754 binary64!) */
+    /* 3b. sigmoidf (7th function, with known proxy exceptions) */
     {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
         for (uint32_t k = 0; k < 1048576u; k++) {
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3c. Exact 0-ULP siluf (8th function, 9 hard points, zero extra LUTs!) */
+    /* 3c. siluf (8th function, 9 hard points, zero extra LUTs!) */
     {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
         for (uint32_t k = 0; k < 1048576u; k++) {
@@ -284,7 +284,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3d. Exact 0-ULP geluf (9th function, 11 hard points, exact -x^2/2 tail!) */
+    /* 3d. geluf (9th function, 11 hard points, exact -x^2/2 tail!) */
     {
         const double inv_s2_d = 0.707106781186547524400844362104849039;
         const float inv_s2_f = 0.7071067811865475f;
@@ -318,7 +318,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3e. Exact 0-ULP expf & logf (10th & 11th functions, zero extra LUTs!) */
+    /* 3e. expf & logf (10th & 11th functions, zero extra LUTs!) */
     {
         for (int which = 0; which < 2; which++) {
             uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
@@ -357,7 +357,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* 3f. Exact 0-ULP atanf (12th function, 10 positive hard points, 64 B LUT!) */
+    /* 3f. atanf (12th function, 10 positive hard points, 64 B LUT!) */
     {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
         for (uint32_t k = 0; k < 1048576u; k++) {
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
         float *in = (float *)malloc(N * sizeof(float));
         float *out = (float *)malloc(N * sizeof(float));
         for (int i = 0; i < N; i++) in[i] = 0.1f + 3.8f * ((float)i / (float)N);
-        printf("Throughput (N=%d, scalar 1T, pure-FP32 0-ULP vs libm):\n", N);
+        printf("Throughput (N=%d, scalar 1T, pure-FP32 vs libm):\n", N);
         for (int f = 0; f < 6; f++) {
             uint64_t t0 = now_ns();
             for (int i = 0; i < N; i++) {
@@ -460,7 +460,7 @@ int main(int argc, char **argv) {
     }
 
     if (total_cr_errs != 0) {
-        fprintf(stderr, "FATAL: %llu total CR math core errors!\n", (unsigned long long)total_cr_errs);
+        fprintf(stderr, "FATAL: %llu total math proxy discrepancies\n", (unsigned long long)total_cr_errs);
         return 1;
     }
     return 0;

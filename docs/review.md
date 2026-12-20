@@ -53,13 +53,13 @@ the [name collision](#clm-011-a-name-does-not-establish-function-semantics).
 The [compiler audit](compiler-audit.md) also reproduces loss of
 nontermination and a comparison that changes with a real libm binding.
 
+A [second full-domain failure](exp2-rounding.md) shows how a shared
+binary64 reference hid errors in exp2. It changes a causal attention
+result even with reproducible arithmetic across CPUs.
+
 ## CLM-024. Finite operands and vector length
 
 **Overstated** for physical lanes. [Dot2 and vector length probes](cross-audit.md)
 distinguish agreement on normal inputs, overflow, NaN propagation and
 implementation-specific choices of active lanes. The observed discrepancies
 are consistent with the narrower statements about the Lean models.
-
-A [second full-domain failure](exp2-rounding.md) shows how a shared
-binary64 reference hid errors in exp2. It changes a causal attention
-result even with perfectly reproducible arithmetic across the CPUs.
