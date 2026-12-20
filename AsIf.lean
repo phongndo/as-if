@@ -149,3 +149,7 @@ import AsIf.X86.LoRAMerge
 import AsIf.AArch64.LoRAMergeNEON
 import AsIf.RISCV.LoRAMergeRVV
 import AsIf.Optimizations.InvTrigPiCompare
+import AsIf.X86.FlashAttnVAcc
+import AsIf.AArch64.FlashAttnVAccNEON
+import AsIf.RISCV.FlashAttnVAccRVV
+import AsIf.Optimizations.SoftplusCompare

@@ -72,10 +72,13 @@ typedef enum {
     FN_LOG2P1  = 31,
     FN_EXP10M1 = 32,
     FN_LOG10P1 = 33,
-    FN_ASINPI  = 34,
-    FN_ACOSPI  = 35,
-    FN_ATANPI  = 36,
-    FN_COUNT   = 37
+    FN_ASINPI     = 34,
+    FN_ACOSPI     = 35,
+    FN_ATANPI     = 36,
+    FN_SOFTPLUS   = 37,
+    FN_LOGSIGMOID = 38,
+    FN_MISH       = 39,
+    FN_COUNT      = 40
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -83,7 +86,8 @@ static const char *FN_NAMES[FN_COUNT] = {
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
     "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
-    "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif"
+    "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
+    "softplusf", "logsigf", "mishf"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -122,9 +126,12 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_LOG2P1:  return as_if_log2p1f_cr(x);
         case FN_EXP10M1: return as_if_exp10m1f_cr(x);
         case FN_LOG10P1: return as_if_log10p1f_cr(x);
-        case FN_ASINPI:  return as_if_asinpif_cr(x);
-        case FN_ACOSPI:  return as_if_acospif_cr(x);
-        case FN_ATANPI:  return as_if_atanpif_cr(x);
+        case FN_ASINPI:     return as_if_asinpif_cr(x);
+        case FN_ACOSPI:     return as_if_acospif_cr(x);
+        case FN_ATANPI:     return as_if_atanpif_cr(x);
+        case FN_SOFTPLUS:   return as_if_softplusf_cr(x);
+        case FN_LOGSIGMOID: return as_if_logsigmoidf_cr(x);
+        case FN_MISH:       return as_if_mishf_cr(x);
         default: return 0.0f;
     }
 }
@@ -165,9 +172,12 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_LOG2P1:  return log2f(1.0f + x);
         case FN_EXP10M1: return exp10f(x) - 1.0f;
         case FN_LOG10P1: return log10f(1.0f + x);
-        case FN_ASINPI:  return asinf(x) * 0.31830988618379067f;
-        case FN_ACOSPI:  return acosf(x) * 0.31830988618379067f;
-        case FN_ATANPI:  return atanf(x) * 0.31830988618379067f;
+        case FN_ASINPI:     return asinf(x) * 0.31830988618379067f;
+        case FN_ACOSPI:     return acosf(x) * 0.31830988618379067f;
+        case FN_ATANPI:     return atanf(x) * 0.31830988618379067f;
+        case FN_SOFTPLUS:   return (x > 0.0f) ? (x + log1pf(expf(-x))) : log1pf(expf(x));
+        case FN_LOGSIGMOID: return -(((-x) > 0.0f) ? ((-x) + log1pf(expf(x))) : log1pf(expf(-x)));
+        case FN_MISH:       return x * tanhf((x > 0.0f) ? (x + log1pf(expf(-x))) : log1pf(expf(x)));
         default: return 0.0f;
     }
 }
@@ -209,9 +219,12 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_LOG2P1:  return as_if_log2p1f_avx512(x);
         case FN_EXP10M1: return as_if_exp10m1f_avx512(x);
         case FN_LOG10P1: return as_if_log10p1f_avx512(x);
-        case FN_ASINPI:  return as_if_asinpif_avx512(x);
-        case FN_ACOSPI:  return as_if_acospif_avx512(x);
-        case FN_ATANPI:  return as_if_atanpif_avx512(x);
+        case FN_ASINPI:     return as_if_asinpif_avx512(x);
+        case FN_ACOSPI:     return as_if_acospif_avx512(x);
+        case FN_ATANPI:     return as_if_atanpif_avx512(x);
+        case FN_SOFTPLUS:   return as_if_softplusf_avx512(x);
+        case FN_LOGSIGMOID: return as_if_logsigmoidf_avx512(x);
+        case FN_MISH:       return as_if_mishf_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -361,9 +374,12 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_LOG2P1)  hp = ASIF_HARD_LOG2P1[k % ASIF_HARD_LOG2P1_N][0];
                 else if (f == FN_EXP10M1) hp = ASIF_HARD_EXP10M1[k % ASIF_HARD_EXP10M1_N][0];
                 else if (f == FN_LOG10P1) hp = ASIF_HARD_LOG10P1[k % ASIF_HARD_LOG10P1_N][0];
-                else if (f == FN_ASINPI)  hp = ASIF_HARD_ASINPI[k % ASIF_HARD_ASINPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
-                else if (f == FN_ACOSPI)  hp = 0x3f019994u;
-                else if (f == FN_ATANPI)  hp = ASIF_HARD_ATANPI[k % ASIF_HARD_ATANPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_ASINPI)     hp = ASIF_HARD_ASINPI[k % ASIF_HARD_ASINPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_ACOSPI)     hp = 0x3f019994u;
+                else if (f == FN_ATANPI)     hp = ASIF_HARD_ATANPI[k % ASIF_HARD_ATANPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_SOFTPLUS)   hp = ASIF_HARD_SOFTPLUS[k % ASIF_HARD_SOFTPLUS_N][0];
+                else if (f == FN_LOGSIGMOID) hp = ASIF_HARD_SOFTPLUS[k % ASIF_HARD_SOFTPLUS_N][0] ^ 0x80000000u;
+                else if (f == FN_MISH)       hp = ASIF_HARD_MISH[k % ASIF_HARD_MISH_N][0];
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -396,7 +412,7 @@ static int run_quick_and_bench(void) {
             else if (f == FN_SIN || f == FN_COS || f == FN_TAN || f == FN_SINPI || f == FN_COSPI || f == FN_TANPI) in[i] = u * 12.56637f - 6.283185f;
             else if (f == FN_ACOSH) in[i] = 1.01f + u * 100.0f;
             else if (f == FN_ERFC) in[i] = -3.0f + u * 11.0f;
-            else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
+            else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU || f == FN_SOFTPLUS || f == FN_LOGSIGMOID || f == FN_MISH) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN || f == FN_ATANPI) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH || f == FN_ASINPI || f == FN_ACOSPI) in[i] = u * 1.98f - 0.99f;
             else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
@@ -467,6 +483,7 @@ int main(int argc, char **argv) {
     int do_2m  = (argc > 1 && strcmp(argv[1], "--exp2m1log2p1") == 0);
     int do_10m = (argc > 1 && strcmp(argv[1], "--exp10m1log10p1") == 0);
     int do_itp = (argc > 1 && strcmp(argv[1], "--invtrigpi") == 0);
+    int do_dl4 = (argc > 1 && strcmp(argv[1], "--dl40") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -482,6 +499,7 @@ int main(int argc, char **argv) {
     else if (do_2m)  fail |= run_exhaustive_all(30);
     else if (do_10m) fail |= run_exhaustive_all(32);
     else if (do_itp) fail |= run_exhaustive_all(34);
+    else if (do_dl4) fail |= run_exhaustive_all(37);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

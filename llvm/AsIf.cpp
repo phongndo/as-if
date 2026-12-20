@@ -21,6 +21,7 @@
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
+#include "Softplus.h"
 #include "TanhErf.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
@@ -520,6 +521,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::Exp10m1Log10p1Pass());
                   else if (Name == "as-if-inv-trigpi")
                     FPM.addPass(asif::InvTrigPiPass());
+                  else if (Name == "as-if-softplus")
+                    FPM.addPass(asif::SoftplusPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

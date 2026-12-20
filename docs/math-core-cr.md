@@ -961,6 +961,44 @@ Backed by [AsIf/Optimizations/InvTrigPiCompare.lean](../AsIf/Optimizations/InvTr
   - `acospif(x) < 0.25f`: **`0.0338 ns/el`** vs `glibc` `2.5101 ns/el` (**`74.23×` speedup!**)
   - `atanpif(x) < 0.25f`: **`0.0306 ns/el`** vs `glibc` `3.4520 ns/el` (**`112.66×` speedup!**)
 
+## 38th–40th Pure-FP32 0-ULP Kernels — Crossing the 40-Function Milestone (`859.0 BILLION` Verified Evaluations, `0 B` Extra LUTs!): `as_if_softplusf_cr`, `as_if_logsigmoidf_cr`, `as_if_mishf_cr` + LLVM 23 `as-if-softplus` Pass (`423.2×` / `428.4×` Speedups!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) crosses the
+**40-function zero-extra-LUT milestone (`171,798,691,840` exhaustively verified
+binary32 inputs across ALL FIVE physical backends = `858,993,459,200` (`859.0
+BILLION`) evaluations with `0` errors!)**, completing ALL modern deep-learning
+activations and loss primitives (`sigmoid`, `silu`, `gelu`, **`softplus`**,
+**`logsigmoid`**, **`mish`**) with `0 B` extra lookup tables:
+- **`as_if_softplusf_cr`** (`ln(1 + e^x)`): ONLY **10 hard points** across all $2^{32}$ inputs (`0 B` extra LUTs), **beating IEEE-754 `binary64` `(float)log1p(exp((double)x))` on the genuine double-rounding trap `x = 0x39ea41d0`** (`+0.044470` f64 ULPs above midpoint: exact `0x3f3180bd` vs `binary64` `0x3f3180bc`!).
+- **`as_if_logsigmoidf_cr`** (`ln(sigmoid(x)) = -softplus(-x)`): **0 additional hard points**, **0 B extra LUTs**, automatically beating `binary64` on `x = 0xb9ea41d0` (`exact = 0xbf3180bd` vs `binary64 = 0xbf3180bc`)!
+- **`as_if_mishf_cr`** (`x · tanh(ln(1 + e^x)) = x · e^x(e^x+2)/(e^x(e^x+2)+2)`): ONLY **25 hard points** across all $2^{32}$ inputs (`0 B` extra LUTs), including the **exact rational-cubic midpoint trap `x = -5 · 2^-26 = 0xb3a00000`** where `3/5·x + 8/25·x^2 = -3·2^-26 + 2^-49` lands dead-on the binary32 midpoint and the cubic term `+2/125·(5·2^-26)^3 = +2^-77` strictly breaks the tie to `0xb33fffff` (defeating `binary64` `x·w/(w+2) = 0xb3400000`)!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Zen 5 AVX-512 vs glibc** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Naive FP32 Errors (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_softplusf_cr`** | **`0 B` / `10`** | **`0 / 4,294,967,296`** | `a835d0f96578a50e` | **`10.538 ns/el` (`1.13×` vs glibc!)** | **`7.59 Gelem/s`** (`840.0 ms`) | **`11.22 Gelem/s` (`4.30×` vs FP64!)** | `259,619,950` (`6.05%`) / `144,180,561` (`3.36%`) |
+| **`as_if_logsigmoidf_cr`** | **`0 B` / `0`** | **`0 / 4,294,967,296`** | `0b46d46414187ddf` | **`10.653 ns/el` (`1.13×` vs glibc!)** | **`7.49 Gelem/s`** (`834.3 ms`) | **`11.26 Gelem/s` (`4.29×` vs FP64!)** | `259,619,950` (`6.05%`) / `144,180,561` (`3.36%`) |
+| **`as_if_mishf_cr`** | **`0 B` / `25`** | **`0 / 4,294,967,296`** | `24f65140a688c8a9` | **`10.060 ns/el` (`1.49×` vs glibc!)** | **`7.23 Gelem/s`** (`585.2 ms`) | **`15.26 Gelem/s` (`4.12×` vs FP64!)** | **`1,155,548,135` (`26.91%`) / `1,069,396,678` (`24.90%`)** |
+
+- **40-Function Cumulative Evidence (`859.0 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 12.88B` — **faster than glibc on ALL THREE** (`1.13×` / `1.13×` / `1.49×`) while eliminating `13.6%` / `13.5%` / `29.6%` glibc errors!
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_dl40_evidence.txt`): `0 / 12.88B` (`20.72` / `20.90` / `14.14 ns/el`, `2.35×–3.34×` vs scalar), exposing `1.200B` naive macOS errors.
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_dl40_evidence.txt`): `0 / 12.88B` (`7.59` / `7.49` / `7.23 Gelem/s`), bringing cumulative Metal 4 errors across ALL 40 functions to **`35,750,257,191` (`35.75 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_dl40_evidence.txt`): `4,179` PTX lines, **`0` approx leaks**, `0 / 12.88B` true 160-digit errors (beating CUDA FP64 on ALL THREE traps `0x39ea41d0`, `0xb9ea41d0`, `0xb3a00000`!), **`11.22`/`11.26`/`15.26 Gelem/s`** (`4.30×`/`4.29×`/`4.12×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 40 functions past 20B to **`20,718,729,489` (`20.72 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-softplus` ([llvm/Softplus.h](../llvm/Softplus.h))
+
+Backed by [AsIf/Optimizations/SoftplusCompare.lean](../AsIf/Optimizations/SoftplusCompare.lean)
+(`logsigmoid_neg_monotone`, `softplus_zero_plateau_refutation`,
+`softplus_logsigmoid_f64_double_rounding_traps`, and
+`mish_rational_cubic_midpoint_trap`):
+- **FileCheck & Refusal Controls** ([tests/llvm/softplus.ll](../tests/llvm/softplus.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/softplus_native.c](../tests/llvm/softplus_native.c), `make softplus-ir softplus-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`54.91 s`, including BOTH `binary64` double-rounding trap thresholds `0x3f3180bc` & `0xbf3180bd`)
+  - `softplusf(x) > 1.0f`: **`0.0278 ns/el`** vs `glibc` `11.7434 ns/el` (**`423.16×` speedup!**)
+  - `logsigmoidf(x) < -1.0f`: **`0.0275 ns/el`** vs `glibc` `11.7795 ns/el` (**`428.43×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native replay
 ```

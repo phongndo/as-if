@@ -31,6 +31,8 @@ declare float @log10p1f(float) #0
 declare float @asinpif(float) #0
 declare float @acospif(float) #0
 declare float @atanpif(float) #0
+declare float @softplusf(float) #0
+declare float @logsigmoidf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -647,6 +649,50 @@ define i1 @atanpi_lt_quarter(float %x) {
 ; RISCV:       fle.s
   %a = call float @atanpif(float %x)
   %r = fcmp olt float %a, 2.500000e-01
+  ret i1 %r
+}
+
+; softplusf(x) > 1.0f  -->  single exact ordered comparison (zero softplusf on every target!)
+define i1 @softplus_gt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) softplus_gt_one
+; NVPTX-NOT:   softplusf
+; NVPTX:       setp.gt.f32
+;
+; AMDGCN-LABEL: softplus_gt_one:
+; AMDGCN-NOT:   softplusf
+; AMDGCN:       v_cmp_lt_f32
+;
+; AARCH64-LABEL: softplus_gt_one:
+; AARCH64-NOT:   softplusf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: softplus_gt_one:
+; RISCV-NOT:   softplusf
+; RISCV:       flt.s
+  %s = call float @softplusf(float %x)
+  %r = fcmp ogt float %s, 1.000000e+00
+  ret i1 %r
+}
+
+; logsigmoidf(x) < -1.0f  -->  single exact ordered comparison (zero logsigmoidf on every target!)
+define i1 @logsig_lt_neg1(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logsig_lt_neg1
+; NVPTX-NOT:   logsigmoidf
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: logsig_lt_neg1:
+; AMDGCN-NOT:   logsigmoidf
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: logsig_lt_neg1:
+; AARCH64-NOT:   logsigmoidf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: logsig_lt_neg1:
+; RISCV-NOT:   logsigmoidf
+; RISCV:       fle.s
+  %s = call float @logsigmoidf(float %x)
+  %r = fcmp olt float %s, -1.000000e+00
   ret i1 %r
 }
 
