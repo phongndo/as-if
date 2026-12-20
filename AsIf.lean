@@ -17,6 +17,7 @@ import AsIf.Optimizations.LogBoundary
 import AsIf.Optimizations.ExpExpr
 import AsIf.Optimizations.ActivationBoundary
 import AsIf.Optimizations.ActivationPlateau
+import AsIf.Optimizations.NaturalTables
 import AsIf.Optimizations.HypotMidpoint
 import AsIf.Optimizations.CbrtCompare
 import AsIf.Optimizations.MonotoneCompare

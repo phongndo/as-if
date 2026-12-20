@@ -490,3 +490,25 @@ The [sine](../tests/oracle/evidence/full/sinf.gz) and
 `6121154e` after the three new magnitude entries. The corrected
 scalar kernels passed the entire domain independently. These ledgers
 are separate from the targeted mixed-lane accelerator checks.
+
+## Checking the natural function dictionaries
+
+[The generated obligations](../AsIf/Optimizations/NaturalTables.lean)
+cover the stored pairs for log, log1p, exp, expm1, sigmoid, SiLU,
+Softplus, Mish, tanh, sinh, cosh, coshm1, sech, logcosh, sigmoid and
+tanh derivatives, tanh(x)/x, sinh(x)/x, exprel, exp(−x²), softsign,
+Laplace CDF, logit, log1mexp and inverse Softplus. They also cover
+sign reuse for tanh, sinh and cosh, the negated Softplus pairs for
+LogSigmoid, and the negative expm1 entry used by ELU. The signs and
+formulas are in [ActivationBoundary](../AsIf/Optimizations/ActivationBoundary.lean).
+For logarithm and log1p use [LogBoundary](../AsIf/Optimizations/LogBoundary.lean).
+
+The generator supplies proposed outputs. For each listed pair the
+kernel checks separation from the adjacent rounding midpoints and
+the proof extends that result to the complete set of midpoints.
+The specification uses finite binary32 inputs and nearest rounding,
+and the proof covers no other input by interpolation. Special values,
+tie handling, the runtime lookup, and whether a correction is needed
+are separate checks. To replay the link to source and the proofs use
+`make oracle-filters proof`. Regenerate only after inspecting changes
+to the tables, using `python3 -B tests/oracle/certificates.py --write`.
