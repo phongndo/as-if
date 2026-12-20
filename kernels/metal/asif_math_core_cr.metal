@@ -1263,16 +1263,17 @@ constant uint ASIF_ATAN8_LO[9] = {
     0x00000000u, 0xb0aa7a12u, 0xb15a6fe4u, 0x30f26f78u, 0x31ac376au,
     0x32bdefebu, 0x31c9a7b8u, 0x322f08c6u, 0xb2bbbd2eu
 };
-constant uint ASIF_HARD_ATAN[10][2] = {
-    { 0x3dbb6ac7u, 0x3dbae583u }, { 0x3e242361u, 0x3e22c0f5u },
-    { 0x3ee06db1u, 0x3ed38381u }, { 0x40357f1du, 0x3f9dab29u },
-    { 0x40f91ad2u, 0x3fb8b567u }, { 0x4309084eu, 0x3fc820bbu },
-    { 0x43d8ed1au, 0x3fc8c453u }, { 0x4a2367a3u, 0x3fc90fd7u },
-    { 0x4ae1e272u, 0x3fc90fd9u }, { 0x4c700518u, 0x3fc90fdbu }
+constant uint ASIF_HARD_ATAN[11][2] = {
+    { 0x3d8d6b23u, 0x3d8d31c3u }, { 0x3dbb6ac7u, 0x3dbae583u },
+    { 0x3e242361u, 0x3e22c0f5u }, { 0x3ee06db1u, 0x3ed38381u },
+    { 0x40357f1du, 0x3f9dab29u }, { 0x40f91ad2u, 0x3fb8b567u },
+    { 0x4309084eu, 0x3fc820bbu }, { 0x43d8ed1au, 0x3fc8c453u },
+    { 0x4a2367a3u, 0x3fc90fd7u }, { 0x4ae1e272u, 0x3fc90fd9u },
+    { 0x4c700518u, 0x3fc90fdbu }
 };
-constant int ASIF_HARD_ATAN_N = 10;
+constant int ASIF_HARD_ATAN_N = 11;
 constant ulong ASIF_BLOOM1_ATAN = 0x0180200d08800006UL;
-constant ulong ASIF_BLOOM2_ATAN = 0x0008890050840022UL;
+constant ulong ASIF_BLOOM2_ATAN = 0x0048890050840022UL;
 
 static inline float as_if_atanf_cr(float x) {
     uint ux = asif_mc_f2u(x);
