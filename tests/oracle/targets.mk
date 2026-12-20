@@ -38,3 +38,13 @@ build/oracle-tails: $(ORACLE)/tails.c build/oracle-candidate.o
 .PHONY: oracle-tails
 oracle-tails: build/oracle-tails
 	./build/oracle-tails
+
+build/oracle.vectors: build/oracle $(ORACLE)/cases.py $(ORACLE)/tables.py $(ORACLE)/targets.mk
+	python3 -B $(ORACLE)/cases.py | ./build/oracle --vectors >$@
+
+build/oracle-avx512: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 $< -lm -o $@
+
+.PHONY: oracle-avx512
+oracle-avx512: build/oracle-avx512 build/oracle.vectors
+	./build/oracle-avx512 <build/oracle.vectors

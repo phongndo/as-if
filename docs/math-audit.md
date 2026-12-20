@@ -99,3 +99,34 @@ The inherited [Lean statements](../AsIf/Optimizations/SoftplusCompare.lean)
 check relations between supplied integers. They do not derive those
 integers from exp, log or tanh. The plateau example supplies an artificial
 step function, and the monotonicity lemma assumes its input is monotone.
+
+## Replaying expected words on physical hardware
+
+The [vector consumer](../tests/oracle/vectors.h) reads a stream of input
+and expected words. The producer computes the expected column without
+calling a candidate. The [SIMD driver](../tests/oracle/simd.c) exercises
+mixed lanes, including scalar fallbacks. The [Metal driver](../tests/oracle/metal.m)
+dispatches `k_math_core_eval` and checks command completion before reading
+results. Reference words remain on the host. Signed zeros count, NaN
+payloads do not. A missing function, truncated stream or bad final count
+fails the run. Check file integrity separately by SHA-256.
+
+With the inherited kernels, each of the following gave exactly the
+[51 scalar discrepancies](../tests/oracle/evidence/75a79f76.txt) in the
+same 181,510 cases. No path returned a signaling NaN. This agreement
+does not count as independent confirmation of a kernel's mathematics.
+
+* Ryzen 9 9950X, Clang 23.1.5, scalar and AVX-512 (`-march=x86-64-v4`).
+* Apple M5 Pro, macOS 27.2.1, Apple Clang 21.0.0, scalar and NEON
+  (`-mcpu=native`), and the physical M5 Pro GPU with Metal safe mode
+  and precise functions. See [the driver script](../tests/oracle/check-apple.sh).
+
+The reference stream SHA-256 was
+`5fe41f669f741924705bf8e80ecbe2cb85a313a39814e7777db6dd3445838f48`.
+For the AVX-512 and three Apple runs, removing the identifying first
+line from the logs yielded SHA-256
+`29b447d6a6c43875f00b7dcac84501754144372894dda1662b8b9d3bf88eeccc`.
+The first four fields of each mismatch line matched the scalar log
+directly. The M5 Pro CPU also reproduced every failure count in the
+[seven tail sweeps](math-tails.md) with Apple Clang at
+`-std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto`.

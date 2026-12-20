@@ -67,15 +67,24 @@ static std::optional<float> expected(Function f, float x, bool trace) {
   return std::nullopt;
 }
 
-static bool dump;
+static bool dump, vectors;
 static uint64_t n = 0, wrong = 0, unknown = 0, refined = 0, snan = 0;
 static void check(Function f, uint32_t word, bool trace = false) {
   float x = std::bit_cast<float>(word);
   auto want = expected(f, x, trace);
-  uint32_t got = bits(candidate(f, x));
   n++;
   if (precision > 96)
     refined++;
+  if (vectors) {
+    if (want)
+      printf("%s %08x %08x\n", names[f], word, bits(*want));
+    else {
+      fprintf(stderr, "%s %08x unresolved\n", names[f], word);
+      unknown++;
+    }
+    return;
+  }
+  uint32_t got = bits(candidate(f, x));
   bool mismatch = false;
   if (!want)
     unknown++;
@@ -96,7 +105,7 @@ static void check(Function f, uint32_t word, bool trace = false) {
 
 static void usage() {
   fprintf(stderr, "use: oracle FUNCTION HEX_WORD | FUNCTION HEX_BEGIN "
-                  "HEX_END_EXCLUSIVE | < (function hexword) ...\n");
+                  "HEX_END_EXCLUSIVE | [--vectors | --dump] < (function hexword) ...\n");
   std::exit(2);
 }
 
@@ -126,7 +135,8 @@ int main(int argc, char **argv) {
     return 2;
   }
   dump = argc == 2 && !strcmp(argv[1], "--dump");
-  if (argc == 1 || dump) {
+  vectors = argc == 2 && !strcmp(argv[1], "--vectors");
+  if (argc == 1 || dump || vectors) {
     char name[64], input[32];
     int rc;
     while ((rc = scanf("%63s %31s", name, input)) == 2)
@@ -143,6 +153,12 @@ int main(int argc, char **argv) {
       check(f, i, argc == 3);
   } else
     usage();
+  if (vectors) {
+    if (unknown || fflush(stdout) || ferror(stdout))
+      return 1;
+    printf("end %" PRIu64 "\n", n);
+    return fflush(stdout) || ferror(stdout);
+  }
   printf("checked=%" PRIu64 " wrong=%" PRIu64 " unresolved=%" PRIu64
          " refined=%" PRIu64 " signaling_outputs=%" PRIu64 "\n",
          n, wrong, unknown, refined, snan);

@@ -186,3 +186,22 @@ command, executable SHA-256 and summary digest. Missing or invalid records
 fail verification. Failed and unresolved shards get no completion record.
 Use a fresh directory for a different executable. The checks assume honest
 records and a stable environment. They cannot authenticate execution.
+
+For the historical tail failures use revision `58b7816c`. To export
+expected words and check AVX-512 on an x86-64-v4 machine, run
+
+```sh
+nix develop .#oracle --command make build/oracle.vectors oracle-avx512
+sha256sum build/oracle.vectors
+```
+
+On Apple silicon use the same source revision and `build/oracle.vectors`,
+verify its SHA-256, then run the following from the checkout root.
+
+```sh
+shasum -a 256 build/oracle.vectors
+sh tests/oracle/check-apple.sh
+clang -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto \
+  tests/oracle/candidate.c tests/oracle/tails.c -o build/apple-tails
+./build/apple-tails
+```
