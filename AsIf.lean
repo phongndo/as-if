@@ -134,3 +134,6 @@ import AsIf.RISCV.AdamWMomentsRVV
 import AsIf.X86.AttnScoreShift
 import AsIf.AArch64.AttnScoreShiftNEON
 import AsIf.RISCV.AttnScoreShiftRVV
+import AsIf.X86.AdamWWeightUpdate
+import AsIf.AArch64.AdamWWeightUpdateNEON
+import AsIf.RISCV.AdamWWeightUpdateRVV

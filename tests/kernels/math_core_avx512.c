@@ -66,14 +66,16 @@ typedef enum {
     FN_SINPI   = 25,
     FN_COSPI   = 26,
     FN_TANPI   = 27,
-    FN_COUNT   = 28
+    FN_CBRT    = 28,
+    FN_RSQRT   = 29,
+    FN_COUNT   = 30
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
-    "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif"
+    "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -106,6 +108,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_SINPI:   return as_if_sinpif_cr(x);
         case FN_COSPI:   return as_if_cospif_cr(x);
         case FN_TANPI:   return as_if_tanpif_cr(x);
+        case FN_CBRT:    return as_if_cbrtf_cr(x);
+        case FN_RSQRT:   return as_if_rsqrtf_cr(x);
         default: return 0.0f;
     }
 }
@@ -140,6 +144,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_SINPI:   return sinf(3.14159265358979323846f * x);
         case FN_COSPI:   return cosf(3.14159265358979323846f * x);
         case FN_TANPI:   return tanf(3.14159265358979323846f * x);
+        case FN_CBRT:    return cbrtf(x);
+        case FN_RSQRT:   return 1.0f / sqrtf(x);
         default: return 0.0f;
     }
 }
@@ -175,6 +181,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_SINPI:   return as_if_sinpif_avx512(x);
         case FN_COSPI:   return as_if_cospif_avx512(x);
         case FN_TANPI:   return as_if_tanpif_avx512(x);
+        case FN_CBRT:    return as_if_cbrtf_avx512(x);
+        case FN_RSQRT:   return as_if_rsqrtf_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -348,7 +356,7 @@ static int run_quick_and_bench(void) {
             rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
             float u = (float)(rng & 0xffffffu) * (1.0f / 16777216.0f);
             if (f == FN_EXP2 || f == FN_EXP || f == FN_EXP10) in[i] = u * 20.0f - 10.0f;
-            else if (f == FN_LOG2 || f == FN_LOG || f == FN_LOG10) in[i] = 0.01f + u * 100.0f;
+            else if (f == FN_LOG2 || f == FN_LOG || f == FN_LOG10 || f == FN_RSQRT) in[i] = 0.01f + u * 100.0f;
             else if (f == FN_SIN || f == FN_COS || f == FN_TAN || f == FN_SINPI || f == FN_COSPI || f == FN_TANPI) in[i] = u * 12.56637f - 6.283185f;
             else if (f == FN_ACOSH) in[i] = 1.01f + u * 100.0f;
             else if (f == FN_ERFC) in[i] = -3.0f + u * 11.0f;
@@ -419,6 +427,7 @@ int main(int argc, char **argv) {
     int do_at2 = (argc > 1 && strcmp(argv[1], "--acoshtan") == 0);
     int do_es  = (argc > 1 && strcmp(argv[1], "--erfcsinpi") == 0);
     int do_ct  = (argc > 1 && strcmp(argv[1], "--cospitanpi") == 0);
+    int do_cr  = (argc > 1 && strcmp(argv[1], "--cbrtrsqrt") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -430,6 +439,7 @@ int main(int argc, char **argv) {
     else if (do_at2) fail |= run_exhaustive_all(22);
     else if (do_es)  fail |= run_exhaustive_all(24);
     else if (do_ct)  fail |= run_exhaustive_all(26);
+    else if (do_cr)  fail |= run_exhaustive_all(28);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

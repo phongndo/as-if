@@ -2579,4 +2579,139 @@ static inline float as_if_tanpif_cr(float x) {
     return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
 }
 
+/* ============================================================================
+ * 29. as_if_cbrtf_cr(x) — 0-ULP pure-FP32 cube root (0 B extra LUTs, 0 hard pts)
+ *
+ * Degree-6 Chebyshev Estrin seed + TwoProd FMA residual + Halley cubic step +
+ * pure-integer `clz` subnormal normalization (100% immune to GPU FTZ!).
+ * Zero FP64, zero hard-point table, 0 / 2^32 errors across all binary32 inputs!
+ * ============================================================================ */
+
+static inline float as_if_cbrtf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax == 0u) return x;
+    if (ax >= 0x7f800000u) return x + x;
+    int e_unbiased;
+    uint32_t mant;
+    if (ax < 0x00800000u) {
+        int lz = __builtin_clz(ax) - 8;
+        mant = (ax << lz) & 0x007fffffu;
+        e_unbiased = -126 - lz;
+    } else {
+        mant = ax & 0x007fffffu;
+        e_unbiased = (int)(ax >> 23) - 127;
+    }
+    int es = e_unbiased + 150;
+    int q = (es * 43691) >> 17;
+    int r = es - 3 * q;
+    uint32_t uz = 0x3f800000u | mant;
+    float z = asif_mc_u2f(uz);
+    float X = asif_mc_u2f(uz + ((uint32_t)r << 23));
+
+    float z2 = z * z;
+    float z4 = z2 * z2;
+    float p01 = fmaf(asif_mc_u2f(0x3f71988au), z, asif_mc_u2f(0x3ee5b47du));
+    float p23 = fmaf(asif_mc_u2f(0x3ec01356u), z, asif_mc_u2f(0xbf27b293u));
+    float p45 = fmaf(asif_mc_u2f(0x3cf1a313u), z, asif_mc_u2f(0xbe0e972bu));
+    float p46 = fmaf(asif_mc_u2f(0xbb312a6bu), z2, p45);
+    float yz  = fmaf(p46, z4, fmaf(p23, z2, p01));
+    float esc = (r == 0) ? 1.0f : ((r == 1) ? asif_mc_u2f(0x3fa14518u) : asif_mc_u2f(0x3fcb2ff5u));
+    float y   = yz * esc;
+
+    float y2_hi = y * y;
+    float y2_lo = fmaf(y, y, -y2_hi);
+    float y3_hi = y2_hi * y;
+    float y3_lo = fmaf(y2_lo, y, fmaf(y2_hi, y, -y3_hi));
+    float res   = (y3_hi - X) + y3_lo;
+
+    float inv = 1.0f / (3.0f * y2_hi);
+    float delta1 = res * inv;
+    float res_h  = fmaf((3.0f * y) * delta1, delta1, res);
+    float yf     = fmaf(-res_h, inv, y);
+
+    uint32_t out_u = asif_mc_f2u(yf) + (uint32_t)((q - 50) << 23);
+    return asif_mc_u2f(out_u | sign);
+}
+
+/* ============================================================================
+ * 30. as_if_rsqrtf_cr(x) — 0-ULP pure-FP32 1/sqrt(x) (0 B extra LUTs, 0 hard pts)
+ *
+ * Pure-integer `clz` power-of-4 normalization (100% immune to GPU FTZ!) +
+ * fast seed + 2 NR steps + TwoProd exact residual + TwoProd midpoint tie-break.
+ * Zero FP64, zero sqrt, zero fdiv, zero hard points, 0 / 2^32 errors!
+ * ============================================================================ */
+
+static inline float as_if_rsqrtf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    if (ux == 0x00000000u) return asif_mc_u2f(0x7f800000u);
+    if (ux == 0x80000000u) return asif_mc_u2f(0xff800000u);
+    if ((ux & 0x7fffffffu) > 0x7f800000u) return x + x;
+    if (ux & 0x80000000u) return asif_mc_u2f(0x7fc00000u);
+    if (ux == 0x7f800000u) return 0.0f;
+
+    int e;
+    uint32_t mant;
+    if (ux < 0x00800000u) {
+        int lz = __builtin_clz(ux) - 8;
+        mant = (ux << lz) & 0x007fffffu;
+        e = -126 - lz;
+    } else {
+        mant = ux & 0x007fffffu;
+        e = (int)(ux >> 23) - 127;
+    }
+    int k = (e >= 0) ? (e >> 1) : -((-e + 1) >> 1);
+    int odd = e - 2 * k;
+    uint32_t ua = ((uint32_t)(127 + odd) << 23) | mant;
+    float a = asif_mc_u2f(ua);
+
+    float y = asif_mc_u2f(0x5f375a86u - (ua >> 1));
+    float ha = 0.5f * a;
+    y = y * fmaf(-ha, y * y, 1.5f);
+    y = y * fmaf(-ha, y * y, 1.5f);
+
+    float y2_hi  = y * y;
+    float y2_lo  = fmaf(y, y, -y2_hi);
+    float ay2_hi = a * y2_hi;
+    float ay2_lo = fmaf(a, y2_lo, fmaf(a, y2_hi, -ay2_hi));
+    float r      = (1.0f - ay2_hi) - ay2_lo;
+    y = fmaf(0.5f * y, r, y);
+
+    float p_hi = y * y;
+    float p_lo = fmaf(y, y, -p_hi);
+    float q_hi = a * p_hi;
+    float q_lo = fmaf(a, p_lo, fmaf(a, p_hi, -q_hi));
+    float res  = (q_hi - 1.0f) + q_lo;
+    uint32_t yu = asif_mc_f2u(y);
+    if (res > 0.0f) {
+        float yn = asif_mc_u2f(yu - 1u);
+        float h = 0.5f * (y - yn);
+        float s_hi = yn * yn;
+        float s_lo = fmaf(yn, yn, -s_hi);
+        float c1 = 2.0f * yn * h;
+        float t_hi = s_hi + c1;
+        float t_lo = (s_hi - t_hi) + c1 + s_lo + h * h;
+        float am_hi = a * t_hi;
+        float am_lo = fmaf(a, t_lo, fmaf(a, t_hi, -am_hi));
+        float rm = (am_hi - 1.0f) + am_lo;
+        if (rm > 0.0f || (rm == 0.0f && (yu & 1u))) y = yn;
+    } else if (res < 0.0f) {
+        float yp = asif_mc_u2f(yu + 1u);
+        float h = 0.5f * (yp - y);
+        float s_hi = y * y;
+        float s_lo = fmaf(y, y, -s_hi);
+        float c1 = 2.0f * y * h;
+        float t_hi = s_hi + c1;
+        float t_lo = (s_hi - t_hi) + c1 + s_lo + h * h;
+        float am_hi = a * t_hi;
+        float am_lo = fmaf(a, t_lo, fmaf(a, t_hi, -am_hi));
+        float rm = (am_hi - 1.0f) + am_lo;
+        if (rm < 0.0f || (rm == 0.0f && (yu & 1u))) y = yp;
+    }
+    uint32_t out_u = asif_mc_f2u(y);
+    int out_e = (int)(out_u >> 23) - k;
+    return asif_mc_u2f(((uint32_t)out_e << 23) | (out_u & 0x007fffffu));
+}
+
 #endif

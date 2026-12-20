@@ -916,3 +916,16 @@ run_cmd do
 #print axioms AsIf.RISCV.AttnScoreShiftRVV.rvv_attn_score_shift_correct
 #print axioms AsIf.RISCV.AttnScoreShiftRVV.rvv_attn_score_shift_eq_neon
 #print axioms AsIf.RISCV.AttnScoreShiftRVV.three_isa_attn_score_shift_equiv
+#print axioms AsIf.X86.AdamWWeightUpdate.decode_adamw_update16
+#print axioms AsIf.X86.AdamWWeightUpdate.adamw_weight_update_fma_counterexample
+#print axioms AsIf.X86.AdamWWeightUpdate.adamw_weight_update16_avx512_correct
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.decode_entry
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.decode_prol
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.decode_loop
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.decode_done
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.neon_adamw_weight_update_correct
+#print axioms AsIf.AArch64.AdamWWeightUpdateNEON.neon_adamw_weight_update_eq_avx512
+#print axioms AsIf.RISCV.AdamWWeightUpdateRVV.decode_ok
+#print axioms AsIf.RISCV.AdamWWeightUpdateRVV.rvv_adamw_weight_update_correct
+#print axioms AsIf.RISCV.AdamWWeightUpdateRVV.rvv_adamw_weight_update_eq_neon
+#print axioms AsIf.RISCV.AdamWWeightUpdateRVV.three_isa_adamw_weight_update_equiv

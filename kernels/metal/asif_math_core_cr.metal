@@ -2398,6 +2398,127 @@ static inline float as_if_tanpif_cr(float x) {
     return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
 }
 
+/* ============= 29. CBRTF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs, 0 HARD PTS) ============= */
+static inline float as_if_cbrtf_cr(float x) {
+    uint ux = asif_mc_f2u(x);
+    uint sign = ux & 0x80000000u;
+    uint ax = ux & 0x7fffffffu;
+    if (ax == 0u) return x;
+    if (ax >= 0x7f800000u) return x + x;
+    int e_unbiased;
+    uint mant;
+    if (ax < 0x00800000u) {
+        int lz = (int)clz(ax) - 8;
+        mant = (ax << lz) & 0x007fffffu;
+        e_unbiased = -126 - lz;
+    } else {
+        mant = ax & 0x007fffffu;
+        e_unbiased = (int)(ax >> 23) - 127;
+    }
+    int es = e_unbiased + 150;
+    int q = (es * 43691) >> 17;
+    int r = es - 3 * q;
+    uint uz = 0x3f800000u | mant;
+    float z = asif_mc_u2f(uz);
+    float X = asif_mc_u2f(uz + ((uint)r << 23));
+
+    float z2 = z * z;
+    float z4 = z2 * z2;
+    float p01 = fma(asif_mc_u2f(0x3f71988au), z, asif_mc_u2f(0x3ee5b47du));
+    float p23 = fma(asif_mc_u2f(0x3ec01356u), z, asif_mc_u2f(0xbf27b293u));
+    float p45 = fma(asif_mc_u2f(0x3cf1a313u), z, asif_mc_u2f(0xbe0e972bu));
+    float p46 = fma(asif_mc_u2f(0xbb312a6bu), z2, p45);
+    float yz  = fma(p46, z4, fma(p23, z2, p01));
+    float esc = (r == 0) ? 1.0f : ((r == 1) ? asif_mc_u2f(0x3fa14518u) : asif_mc_u2f(0x3fcb2ff5u));
+    float y   = yz * esc;
+
+    float y2_hi = y * y;
+    float y2_lo = fma(y, y, -y2_hi);
+    float y3_hi = y2_hi * y;
+    float y3_lo = fma(y2_lo, y, fma(y2_hi, y, -y3_hi));
+    float res   = (y3_hi - X) + y3_lo;
+
+    float inv = precise::divide(1.0f, 3.0f * y2_hi);
+    float delta1 = res * inv;
+    float res_h  = fma((3.0f * y) * delta1, delta1, res);
+    float yf     = fma(-res_h, inv, y);
+
+    uint out_u = asif_mc_f2u(yf) + (uint)((q - 50) << 23);
+    return asif_mc_u2f(out_u | sign);
+}
+
+/* ============= 30. RSQRTF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs, 0 HARD PTS) ============= */
+static inline float as_if_rsqrtf_cr(float x) {
+    uint ux = asif_mc_f2u(x);
+    if (ux == 0x00000000u) return asif_mc_u2f(0x7f800000u);
+    if (ux == 0x80000000u) return asif_mc_u2f(0xff800000u);
+    if ((ux & 0x7fffffffu) > 0x7f800000u) return x + x;
+    if (ux & 0x80000000u) return asif_mc_u2f(0x7fc00000u);
+    if (ux == 0x7f800000u) return 0.0f;
+
+    int e;
+    uint mant;
+    if (ux < 0x00800000u) {
+        int lz = (int)clz(ux) - 8;
+        mant = (ux << lz) & 0x007fffffu;
+        e = -126 - lz;
+    } else {
+        mant = ux & 0x007fffffu;
+        e = (int)(ux >> 23) - 127;
+    }
+    int k = (e >= 0) ? (e >> 1) : -((-e + 1) >> 1);
+    int odd = e - 2 * k;
+    uint ua = ((uint)(127 + odd) << 23) | mant;
+    float a = asif_mc_u2f(ua);
+
+    float y = asif_mc_u2f(0x5f375a86u - (ua >> 1));
+    float ha = 0.5f * a;
+    y = y * fma(-ha, y * y, 1.5f);
+    y = y * fma(-ha, y * y, 1.5f);
+
+    float y2_hi  = y * y;
+    float y2_lo  = fma(y, y, -y2_hi);
+    float ay2_hi = a * y2_hi;
+    float ay2_lo = fma(a, y2_lo, fma(a, y2_hi, -ay2_hi));
+    float r      = (1.0f - ay2_hi) - ay2_lo;
+    y = fma(0.5f * y, r, y);
+
+    float p_hi = y * y;
+    float p_lo = fma(y, y, -p_hi);
+    float q_hi = a * p_hi;
+    float q_lo = fma(a, p_lo, fma(a, p_hi, -q_hi));
+    float res  = (q_hi - 1.0f) + q_lo;
+    uint yu = asif_mc_f2u(y);
+    if (res > 0.0f) {
+        float yn = asif_mc_u2f(yu - 1u);
+        float h = 0.5f * (y - yn);
+        float s_hi = yn * yn;
+        float s_lo = fma(yn, yn, -s_hi);
+        float c1 = 2.0f * yn * h;
+        float t_hi = s_hi + c1;
+        float t_lo = (s_hi - t_hi) + c1 + s_lo + h * h;
+        float am_hi = a * t_hi;
+        float am_lo = fma(a, t_lo, fma(a, t_hi, -am_hi));
+        float rm = (am_hi - 1.0f) + am_lo;
+        if (rm > 0.0f || (rm == 0.0f && (yu & 1u))) y = yn;
+    } else if (res < 0.0f) {
+        float yp = asif_mc_u2f(yu + 1u);
+        float h = 0.5f * (yp - y);
+        float s_hi = y * y;
+        float s_lo = fma(y, y, -s_hi);
+        float c1 = 2.0f * y * h;
+        float t_hi = s_hi + c1;
+        float t_lo = (s_hi - t_hi) + c1 + s_lo + h * h;
+        float am_hi = a * t_hi;
+        float am_lo = fma(a, t_lo, fma(a, t_hi, -am_hi));
+        float rm = (am_hi - 1.0f) + am_lo;
+        if (rm < 0.0f || (rm == 0.0f && (yu & 1u))) y = yp;
+    }
+    uint out_u = asif_mc_f2u(y);
+    int out_e = (int)(out_u >> 23) - k;
+    return asif_mc_u2f(((uint)out_e << 23) | (out_u & 0x007fffffu));
+}
+
 kernel void k_math_core_eval(device const uint *in_bits [[buffer(0)]],
                              device uint *out_cr [[buffer(1)]],
                              device uint *out_sfu [[buffer(2)]],
@@ -2436,7 +2557,9 @@ kernel void k_math_core_eval(device const uint *in_bits [[buffer(0)]],
         case 24u: cr = as_if_erfcf_cr(x);    sfu = 1.0f - as_if_erff_cr(x); break;
         case 25u: cr = as_if_sinpif_cr(x);   sfu = sinpi(x); break;
         case 26u: cr = as_if_cospif_cr(x);   sfu = cospi(x); break;
-        default:  cr = as_if_tanpif_cr(x);   sfu = tanpi(x); break;
+        case 27u: cr = as_if_tanpif_cr(x);   sfu = tanpi(x); break;
+        case 28u: cr = as_if_cbrtf_cr(x);    sfu = copysign(exp2(log2(fabs(x)) * (1.0f / 3.0f)), x); break;
+        default:  cr = as_if_rsqrtf_cr(x);   sfu = rsqrt(x); break;
     }
     out_cr[gid]  = as_type<uint>(cr);
     out_sfu[gid] = as_type<uint>(sfu);
@@ -2480,7 +2603,9 @@ kernel void k_math_core_sweep(device uint *out_cr [[buffer(0)]],
         case 24u: cr = as_if_erfcf_cr(x);    sfu = 1.0f - as_if_erff_cr(x); break;
         case 25u: cr = as_if_sinpif_cr(x);   sfu = sinpi(x); break;
         case 26u: cr = as_if_cospif_cr(x);   sfu = cospi(x); break;
-        default:  cr = as_if_tanpif_cr(x);   sfu = tanpi(x); break;
+        case 27u: cr = as_if_tanpif_cr(x);   sfu = tanpi(x); break;
+        case 28u: cr = as_if_cbrtf_cr(x);    sfu = copysign(exp2(log2(fabs(x)) * (1.0f / 3.0f)), x); break;
+        default:  cr = as_if_rsqrtf_cr(x);   sfu = rsqrt(x); break;
     }
     out_cr[gid]  = as_type<uint>(cr);
     out_sfu[gid] = as_type<uint>(sfu);
@@ -2492,7 +2617,7 @@ kernel void k_math_core_bench(device uint *out_sink [[buffer(0)]],
                               uint gid [[thread_position_in_grid]]) {
     if (gid >= n) return;
     float x;
-    if (fid == 1u || fid == 10u || fid == 21u)        x = 0.125f + float(gid & 65535u) * 0.001f;
+    if (fid == 1u || fid == 10u || fid == 21u || fid == 29u) x = 0.125f + float(gid & 65535u) * 0.001f;
     else if (fid == 22u)                              x = 1.05f + float(gid & 65535u) * 0.001f;
     else if (fid == 12u || fid == 13u || fid == 17u)  x = -0.95f + float(gid & 65535u) * (1.9f / 65535.0f);
     else if (fid == 19u)                              x = -0.95f + float(gid & 65535u) * (8.95f / 65535.0f);
@@ -2528,7 +2653,9 @@ kernel void k_math_core_bench(device uint *out_sink [[buffer(0)]],
             case 24u: y = as_if_erfcf_cr(x);    break;
             case 25u: y = as_if_sinpif_cr(x);   break;
             case 26u: y = as_if_cospif_cr(x);   break;
-            default:  y = as_if_tanpif_cr(x);   break;
+            case 27u: y = as_if_tanpif_cr(x);   break;
+            case 28u: y = as_if_cbrtf_cr(x);    break;
+            default:  y = as_if_rsqrtf_cr(x);   break;
         }
         acc += y;
         x = x + 1e-4f;

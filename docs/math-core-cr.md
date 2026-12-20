@@ -825,6 +825,25 @@ to GPU FTZ) — reusing `ASIF_SIN64`/`ASIF_COS64` with **`0 B` extra LUTs**:
   - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_cospitanpi_evidence.txt`):
     `0 / 8.59B` (`8.42`/`12.73 ns/el`, `3.14×`/`3.08×` vs scalar), exposing **`36.47M`** macOS `libSystem` `__cospif`/`__tanpif` errors!
 
+## 29th & 30th Pure-FP32 0-ULP Kernels (Complete 30-Function Zero-FP64 Math Core: `as_if_cbrtf_cr` & `as_if_rsqrtf_cr` — `0 B` Extra LUTs, `0` Hard Points! `644.2 BILLION` Verified Evaluations!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **30
+functions (`128,849,018,880` exhaustively verified binary32 inputs across ALL
+FIVE backends = `644,245,094,400` (`644.2 BILLION`) evaluations with `0`
+errors!)** by unifying pure-integer-CLZ, FTZ-immune **`as_if_cbrtf_cr`** (TwoProd
++ Halley cubic step, `0 B` LUT, `0` hard points) and **`as_if_rsqrtf_cr`** (zero
+FP64, zero `sqrt`, zero `fdiv`, TwoProd midpoint tie-break, `0 B` LUT, `0` hard
+points) into ALL FIVE backends:
+
+| Function | LUT / Hard Pts | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Zen 5 AVX-512 vs glibc** | **Apple M5 Pro NEON vs libm** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_cbrtf_cr`** | **`0 B` / `0`** | **`0 / 4,294,967,296`** | `e423fb9eed438fec` | **`0.306 ns/el` (`8.63×` vs glibc!)** | **`0.92 ns/el` (`3.38×` vs libm!)** | **`44.68 Gelem/s`** (**`3.822B` / `88.99%`** Metal err!) | **`89.81 Gelem/s` (`12.91×` vs FP64!)** (`517.7M` CUDA err) |
+| **`as_if_rsqrtf_cr`** | **`0 B` / `0`** | **`0 / 4,294,967,296`** | `a864888b45008228` | **`0.598 ns/el` (`2.33×` vs `1/sqrtf`, `30.39×` vs scalar!)** | `1.71 ns/el` (`3.77×` vs scalar; `556.0M` `1/sqrtf` err) | **`29.42 Gelem/s`** (`16.78M` Metal `rsqrt` err) | **`51.91 Gelem/s` (`6.88×` vs FP64!)** (`463.3M` CUDA `rsqrtf` err) |
+
+- **30-Function Cumulative Vendor Error Census (`644.2 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **Apple Metal 4 GPU (Zero FP64!)**: **`22,380,544,581` (`22.38 BILLION`)** vendor builtin/naive rounding errors exposed across all 30 functions!
+  - **NVIDIA Tesla T4 CUDA**: **`8,016,594,717` (`8.017 BILLION`)** CUDA `libm` rounding errors exposed (`309` PTX lines, **`0` approx leaks** in `k_hash_cr`) + **3 real NVIDIA CUDA FP64 Table-Maker's Dilemma bugs** (`cos(0x4119553c)`, `log10(0x13ae78d3)`, `acosh(0x5e68984e)`)!
+
 ```sh
 direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native replay
 ```

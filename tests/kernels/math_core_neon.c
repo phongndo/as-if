@@ -84,7 +84,9 @@ static void *sweep_worker(void *p) {
             case 24: vy = as_if_erfcf_neon(vx); break;
             case 25: vy = as_if_sinpif_neon(vx); break;
             case 26: vy = as_if_cospif_neon(vx); break;
-            default: vy = as_if_tanpif_neon(vx); break;
+            case 27: vy = as_if_tanpif_neon(vx); break;
+            case 28: vy = as_if_cbrtf_neon(vx); break;
+            default: vy = as_if_rsqrtf_neon(vx); break;
         }
         float out[4];
         vst1q_f32(out, vy);
@@ -119,7 +121,9 @@ static void *sweep_worker(void *p) {
                 case 24: ref = as_if_erfcf_cr(x);   lm = erfcf(x); break;
                 case 25: ref = as_if_sinpif_cr(x);  lm = __sinpif(x); break;
                 case 26: ref = as_if_cospif_cr(x);  lm = __cospif(x); break;
-                default: ref = as_if_tanpif_cr(x);  lm = __tanpif(x); break;
+                case 27: ref = as_if_tanpif_cr(x);  lm = __tanpif(x); break;
+                case 28: ref = as_if_cbrtf_cr(x);   lm = cbrtf(x); break;
+                default: ref = as_if_rsqrtf_cr(x);  lm = 1.0f / sqrtf(x); break;
             }
             if (!bits_eq(out[k], ref)) {
                 if (nd == 0) f_nu = in_u[k];
@@ -181,7 +185,9 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 24: y = as_if_erfcf_neon(x); break;
                     case 25: y = as_if_sinpif_neon(x); break;
                     case 26: y = as_if_cospif_neon(x); break;
-                    default: y = as_if_tanpif_neon(x); break;
+                    case 27: y = as_if_tanpif_neon(x); break;
+                    case 28: y = as_if_cbrtf_neon(x); break;
+                    default: y = as_if_rsqrtf_neon(x); break;
                 }
                 vst1q_f32(out + i, y);
             }
@@ -215,7 +221,9 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 24: out[i] = as_if_erfcf_cr(in[i]); break;
                     case 25: out[i] = as_if_sinpif_cr(in[i]); break;
                     case 26: out[i] = as_if_cospif_cr(in[i]); break;
-                    default: out[i] = as_if_tanpif_cr(in[i]); break;
+                    case 27: out[i] = as_if_tanpif_cr(in[i]); break;
+                    case 28: out[i] = as_if_cbrtf_cr(in[i]); break;
+                    default: out[i] = as_if_rsqrtf_cr(in[i]); break;
                 }
             }
         } else {
@@ -249,7 +257,9 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 24: out[i] = erfcf(xi); break;
                     case 25: out[i] = __sinpif(xi); break;
                     case 26: out[i] = __cospif(xi); break;
-                    default: out[i] = __tanpif(xi); break;
+                    case 27: out[i] = __tanpif(xi); break;
+                    case 28: out[i] = cbrtf(xi); break;
+                    default: out[i] = 1.0f / sqrtf(xi); break;
                 }
             }
         }
@@ -270,11 +280,12 @@ int main(int argc, char **argv) {
     int run_at2 = (argc > 1 && strcmp(argv[1], "--acoshtan") == 0);
     int run_es  = (argc > 1 && strcmp(argv[1], "--erfcsinpi") == 0);
     int run_ct  = (argc > 1 && strcmp(argv[1], "--cospitanpi") == 0);
-    const char *names[28] = {
+    int run_cr  = (argc > 1 && strcmp(argv[1], "--cbrtrsqrt") == 0);
+    const char *names[30] = {
         "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
         "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
         "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
-        "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif"
+        "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf"
     };
 
     /* 1. Benchmark (N = 65,536 normal inputs) */
@@ -283,12 +294,12 @@ int main(int argc, char **argv) {
     float *out = (float *)malloc(N * sizeof(float));
     int fail = 0;
 
-    printf("ARM64 NEON 4-Wide 0-ULP Pure-FP32 Math Core (Apple Silicon, 28 functions):\n");
-    for (int fn = 0; fn < 28; ++fn) {
+    printf("ARM64 NEON 4-Wide 0-ULP Pure-FP32 Math Core (Apple Silicon, 30 functions):\n");
+    for (int fn = 0; fn < 30; ++fn) {
         for (int i = 0; i < N; ++i) {
             float u = (float)i / (float)N;
             if (fn == 0 || fn == 9 || fn == 14 || fn == 15 || fn == 16 || fn == 18 || fn == 20) in[i] = -10.0f + 20.0f * u;
-            else if (fn == 1 || fn == 10 || fn == 21) in[i] = 0.01f + 100.0f * u;
+            else if (fn == 1 || fn == 10 || fn == 21 || fn == 29) in[i] = 0.01f + 100.0f * u;
             else if (fn == 22) in[i] = 1.01f + 100.0f * u;
             else if (fn == 2 || fn == 3 || fn == 23 || fn == 25 || fn == 26 || fn == 27) in[i] = -100.0f + 200.0f * u;
             else if (fn == 24) in[i] = -3.0f + 11.0f * u;
@@ -305,13 +316,13 @@ int main(int argc, char **argv) {
                names[fn], t_neon, t_cr, t_cr / t_neon, t_libm, t_libm / t_neon);
     }
 
-    if (run_all || run_new || run_aa || run_sh || run_at || run_el || run_e10 || run_at2 || run_es || run_ct) {
-        int start_fn = run_all ? 0 : (run_ct ? 26 : (run_es ? 24 : (run_at2 ? 22 : (run_e10 ? 20 : (run_el ? 18 : (run_at ? 16 : (run_sh ? 14 : (run_aa ? 12 : 6))))))));
+    if (run_all || run_new || run_aa || run_sh || run_at || run_el || run_e10 || run_at2 || run_es || run_ct || run_cr) {
+        int start_fn = run_all ? 0 : (run_cr ? 28 : (run_ct ? 26 : (run_es ? 24 : (run_at2 ? 22 : (run_e10 ? 20 : (run_el ? 18 : (run_at ? 16 : (run_sh ? 14 : (run_aa ? 12 : 6)))))))));
         enum { NT = 12 };
         printf("\nExhaustive All-2^32 Sweep (%d x 4,294,967,296 = %llu inputs, %d threads):\n",
-               28 - start_fn, (unsigned long long)(28 - start_fn) * (1ULL << 32), NT);
+               30 - start_fn, (unsigned long long)(30 - start_fn) * (1ULL << 32), NT);
         uint64_t total_libm_err = 0;
-        for (int fn = start_fn; fn < 28; ++fn) {
+        for (int fn = start_fn; fn < 30; ++fn) {
             uint64_t t0 = now_ns();
             pthread_t th[NT];
             SweepArg args[NT];
