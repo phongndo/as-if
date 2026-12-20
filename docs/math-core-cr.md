@@ -284,6 +284,30 @@ exhaustively verified binary32 inputs with `0` errors!)** by adding base-$e$
   1-ULP rounding errors (first error `u = 0x39b89ba3`: libm `0x39b89ba3` vs true
   `0x39b89ba2`)!
 
+### Physical NVIDIA Tesla T4 Exhaustive All-$2^{32}$ GPU Census of Functions 7–12 (**51.54B Total GPU-Verified Inputs!**)
+
+Compiling the exact same zero-FP64 `kernels/x86_64/math_core_cr.h` on physical
+**NVIDIA Tesla T4 (`SM 7.5`, 40 SMs)** (`nvcc -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true`,
+`cuobjdump --dump-ptx`: `19,511` PTX lines, **`0` approximate PTX instructions**
+in `as_if_*_cr` kernels; archived at `.local/evidence/nvidia_t4_math_core_12fn_evidence.json`)
+swept **all $2^{32}$ inputs for all 6 new functions (`25,769,803,776` GPU
+evaluations)** — completing exhaustive **`51,539,607,552`-input** verification
+of the entire **12-function zero-FP64 math core** on physical NVIDIA GPU with
+**`0` errors**, eliminating **`2,275,040,172` (`2.275B`)** NVIDIA CUDA `libm`/naive
+FP32 rounding errors across all 12 functions while running **`2.95×–4.74×` faster
+than CUDA FP64**:
+
+| Function | NVIDIA T4 Zero-FP64 CR Errors (all $2^{32}$) | CUDA FP64 Double-Round Bugs Beaten | **NVIDIA CUDA FP32 `libm`/Naive Errors** | T4 CR Throughput (`Gelem/s`) | T4 CUDA FP64 (`Gelem/s`) | Speedup vs CUDA FP64 |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: |
+| **`as_if_sigmoidf_cr`** | **`0 / 4,294,967,296`** | **`66`** | `187,336,683` | **`14.745`** | `4.477` | **`3.29×`** |
+| **`as_if_siluf_cr`** | **`0 / 4,294,967,296`** | **`8,388,608`** (`2^23` subnormals) | `193,455,931` | **`14.119`** | `3.993` | **`3.54×`** |
+| **`as_if_geluf_cr`** | **`0 / 4,294,967,296`** | **`8,388,610`** (`2^23` + `2` normals!) | `164,925,623` | **`3.023`** | `0.874` | **`3.46×`** |
+| **`as_if_expf_cr`** | **`0 / 4,294,967,296`** | `0` | **`159,912,805`** (`3.72%`) | **`21.139`** | `6.207` | **`3.41×`** |
+| **`as_if_logf_cr`** | **`0 / 4,294,967,296`** | `0` | **`72,516,688`** (`1.69%`) | **`15.382`** | `3.243` | **`4.74×`** |
+| **`as_if_atanf_cr`** | **`0 / 4,294,967,296`** | `0` | **`29,868,616`** (`0.70%`) | **`10.584`** | `3.592` | **`2.95×`** |
+| **Subtotal (Fn 7–12)** | **`0 / 25,769,803,776`** | **`16,777,284`** | **`808,016,346`** | `3.02–21.14` | `0.87–6.21` | **`2.95×–4.74×`** |
+| **Combined 12-Fn Total** | **`0 / 51,539,607,552`** | **`16,777,285`** (incl. `cos` TMD!) | **`2,275,040,172`** | Zero FP64! | — | **0 approx PTX** |
+
 ## New LLVM 23 Optimization Pass: `as-if-atan` ([llvm/Atan.h](../llvm/Atan.h))
 
 Eliminates `atanf(x) <pred> C`, `@llvm.atan.f32(x) <pred> C`, and

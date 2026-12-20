@@ -35,24 +35,24 @@ Apex, cuDNN, TensorRT):
 - **`groupNorm_group_independent`**: Each channel group `g ∈ [0, G)` depends
   solely on its own `(C / G) · H · W` slice and per-channel affine parameters.
 
-### 2. End-to-End Decoded ELF AVX-512 Machine-Code Proofs ([AsIf/X86/LayerNorm.lean](../AsIf/X86/LayerNorm.lean))
+### 2. End-to-End 3-ISA Decoded ELF/Mach-O Machine-Code Proofs (**4th 3-ISA Raw-Binary Equivalence Pillar!**)
 
-Both hot assembly loops in [kernels/x86_64/layernorm.S](../kernels/x86_64/layernorm.S)
-are verified directly from their raw ELF `.text` bytes via `AsIf.X86.ISA.decodeAt`
-and `ISA.Run` for arbitrary `n_blocks` (`D = 32 · n_blocks`):
+Both hot `LayerNorm` passes are verified directly from raw machine-code bytes across **three distinct ISAs** — x86-64 AVX-512F ([AsIf/X86/LayerNorm.lean](../AsIf/X86/LayerNorm.lean)), ARM64 NEON ([AsIf/AArch64/LayerNormNEON.lean](../AsIf/AArch64/LayerNormNEON.lean)), and Vector-Length-Agnostic RISC-V RVV 1.0 ([AsIf/RISCV/LayerNormRVV.lean](../AsIf/RISCV/LayerNormRVV.lean)) — with cross-ISA lane equivalence proved in `three_isa_layernorm_sum_equiv` and `three_isa_layernorm_var_equiv`:
 
-| Symbol | Size | SHA-256 (Lean = `.o` = linked + live mapped) | Theorem |
-| :--- | ---: | :--- | :--- |
-| `as_if_layernorm_sum32_loop` | 61 B | `8b04bc20a30f0830652a627b05ae59ade236b8785d3e2d940b1a72e7866efb31` | `AsIf.X86.LayerNorm.sum32_loop_correct` |
-| `as_if_layernorm_var32_loop` | 91 B | `e05a8ac7d489c8ef802165173d5903bcd99b8255de88b31b7730854eb36d218a` | `AsIf.X86.LayerNorm.var32_loop_correct` |
+| Pass | ISA | Symbol | Size | SHA-256 (Pinned by `tools/check_text.py`) | Hardware / Proof Status |
+| :--- | :--- | :--- | ---: | :--- | :--- |
+| **Pass 1 (Sum)** | **x86-64 AVX-512F** | `as_if_layernorm_sum32_loop` | 61 B | `8b04bc20a30f0830...` | Live-pinned on AMD Zen 5 (`0/61` diffs), arbitrary `n_blocks` |
+| **Pass 1 (Sum)** | **ARM64 NEON** | `as_if_layernorm_sum_neon_loop` | 32 B | `f5856d10597fa4ed...` | **Live-pinned on Apple M5 Pro (`0/32` diffs, `0.2934 ns/el`)**, arbitrary `n` |
+| **Pass 1 (Sum)** | **RISC-V RVV 1.0** | `as_if_layernorm_sum_rvv_step` | 22 B | `40067c6cedd44470...` | Cross-assembled ELF pinned, VLA for all `VLEN ≥ 128` |
+| **Pass 2 (Var)** | **x86-64 AVX-512F** | `as_if_layernorm_var32_loop` | 91 B | `e05a8ac7d489c8ef...` | Live-pinned on AMD Zen 5 (`0/91` diffs), arbitrary `n_blocks` |
+| **Pass 2 (Var)** | **ARM64 NEON** | `as_if_layernorm_var_neon_loop` | 40 B | `f21a8f825aaa79b8...` | **Live-pinned on Apple M5 Pro (`0/40` diffs, `0.3623 ns/el`)**, arbitrary `n` |
+| **Pass 2 (Var)** | **RISC-V RVV 1.0** | `as_if_layernorm_var_rvv_step` | 30 B | `a76104abdc6395de...` | Cross-assembled ELF pinned, VLA for all `VLEN ≥ 128` |
 
 Each theorem establishes:
-1. Loop termination for arbitrary `n_blocks`,
-2. Exact System V AMD64 ABI callee-saved register, `rsp`, return address, and
-   `MXCSR` preservation (`Core.Returns`),
-3. Strict memory frame preservation outside the 128-byte `acc32` buffer,
-4. Lane-by-lane equality to `IEEE754.fadd`, `IEEE754.fsub`, and `IEEE754.fma`
-   (`sumStep16_lane_eq_ieee`, `varStep16_lane_eq_ieee`).
+1. Loop termination for arbitrary block count `n` (or VLA strip `vl = min(n, vlmax)` on RVV),
+2. Exact ABI callee-saved register preservation (`Core.Returns` / AAPCS64 / LP64D),
+3. Strict memory frame preservation outside the accumulator buffer,
+4. Bit-for-bit equality across all three ISAs on all finite binary32 inputs (`three_isa_layernorm_sum_equiv`, `three_isa_layernorm_var_equiv`, with `ARM64 == RVV` proved by `rfl` even on NaNs).
 
 Both passes combine with our fixed 5-stage binary reduction tree and zero-FP64,
 0-ULP correctly-rounded `as_if_rsqrtf_cr_scalar` ([docs/rsqrt-cr.md](rsqrt-cr.md)).
@@ -88,12 +88,11 @@ Executed via `direnv exec . make llm-layernorm layernorm-text` on AMD Ryzen 9
 
 ## Evidence Scope & Reproduction
 
-- **Hardware-validated decoded binary**: `as_if_layernorm_sum32_loop` (61 B) and
-  `as_if_layernorm_var32_loop` (91 B) on x86-64 Zen 5, pinned live by
-  `tools/check_text.py`.
+- **Hardware-validated decoded binary**: x86-64 Zen 5 `as_if_layernorm_sum32_loop` (61 B) & `as_if_layernorm_var32_loop` (91 B) live-pinned via `tools/check_text.py`; ARM64 NEON `as_if_layernorm_sum_neon_loop` (32 B, `0.2934 ns/el`, `hash_sum=95b67e578c5fa1a6`) & `as_if_layernorm_var_neon_loop` (40 B, `0.3623 ns/el`, `hash_var=9a17149d4c3eb0c4`) live-pinned (`0/32`, `0/40` diffs) on physical Apple M5 Pro via [tests/kernels/layernorm_neon.c](../tests/kernels/layernorm_neon.c).
+- **Cross-assembled ELF verified**: RISC-V RVV 1.0 `as_if_layernorm_sum_rvv_step` (22 B) & `as_if_layernorm_var_rvv_step` (30 B), pinned via `make riscv-rvv-text` (no physical RVV silicon executed).
 - **Source-proved + hardware-validated**: Pass-3 affine transform, 5-stage tree
-  reduction, 0-ULP `as_if_rsqrtf_cr_scalar`, ARM64 NEON path, and `GroupNorm`.
+  reduction, 0-ULP `as_if_rsqrtf_cr_scalar`, and `GroupNorm`.
 
 ```sh
-direnv exec . make llm-layernorm layernorm-text replay
+direnv exec . make llm-layernorm layernorm-text arm64-sdot-text riscv-rvv-text replay
 ```
