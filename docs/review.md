@@ -108,3 +108,20 @@ on Linux x86-64 injects each failure into the scalar driver and checks
 for the expected diagnostic, nonzero status and absence of a completed
 sweep line. Both cases passed on z. This exercises the shared error
 handling, not the numerical comparisons in the workers.
+
+## CLM-012–021. Incomplete runtime pool
+
+**Refuted** for unconditional progress of a threaded model dispatch.
+The [pool regression](../tests/kernels/llm_pool.c) injects EAGAIN on
+worker creation without changing any system limit. Build on z with
+`env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O3 -ffp-contract=off -fno-fast-math -march=native -pthread tests/kernels/llm_pool.c -lm -o build/test-llm-pool`.
+The pool source at `c8fab186` was unchanged from the inherited
+revision. The first injected failure returned an eight-participant
+pool, with seven launch attempts, six successes and zero joins.
+An additional dispatch timed out after one second. The reason follows
+from the synchronization protocol. Each worker contributes once per
+generation. The caller waits for seven completions before advancing
+the generation, and only six workers can increment the counter.
+This finding does not invalidate an output from a successfully
+completed dispatch. A separate null-allocation path in the old constructor
+dereferenced an unchecked per-worker argument pointer.
