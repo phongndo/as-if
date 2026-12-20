@@ -794,6 +794,37 @@ both finite saturation (`x ≤ -3.96f → 2.0f`) and subnormal underflow (`x ≥
   - `erfcf(x) < 0.05f` (p-value test): **`0.0238 ns/el`** vs `glibc` `5.6522 ns/el` (**`237.45×` speedup!**)
   - `erfcf(x) < 1e-40f` (subnormal tail): **`0.0238 ns/el`** vs `glibc` `5.6597 ns/el` (**`237.76×` speedup!**)
 
+## 27th & 28th Pure-FP32 0-ULP Kernels (Complete IEEE-754-2019 / C23 Half-Revolution Trig Triad: `as_if_cospif_cr` & `as_if_tanpif_cr` — Zero Extra LUTs! `601.3 BILLION` Verified Evaluations!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes ALL
+THREE IEEE-754-2019 / ISO C23 half-revolution trigonometric functions (`sinpif`,
+`cospif`, `tanpif`) and expands our zero-FP64, 0-ULP math core to **28 functions
+(`120,259,084,288` exhaustively verified binary32 inputs across ALL FIVE backends
+= `601,295,421,440` (`601.3 BILLION`) evaluations with `0` errors!)** with
+**`as_if_cospif_cr`** (only **3** positive hard points, 160-digit verified, exact
+`+0.0f` at all half-integers `n + 0.5`) and **`as_if_tanpif_cr`** (only **8**
+positive hard points, 160-digit verified, IEEE-754-2019 exact signed `±0.0f` at
+integers and `±Inf` at half-integers, pure-integer CLZ subnormal scaling immune
+to GPU FTZ) — reusing `ASIF_SIN64`/`ASIF_COS64` with **`0 B` extra LUTs**:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_cospif_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `01ec9caadc7056f9` | `196,726` (`__cospif`) | **`214,311,476` (`4.99%`)** | **`33,409,368` (`0.78%`)** | **`14.63 Gelem/s` (`2.40×`)** |
+| **`as_if_tanpif_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `a724831618595253` | **`36,274,265` (`0.84%`)** (`__tanpif`) | **`1,889,374,944` (`43.99%`!!)** | **`839,683,992` (`19.55%`!!)** (`sinpif/cospif`) | **`11.15 Gelem/s` (`4.50×`)** |
+
+- **Cross-Vendor GPU & SIMD Evidence (`601.3 BILLION` Cumulative Verified Evaluations!)**:
+  - AMD Zen 5 16-wide AVX-512: `0 / 8.59B` (**`cospif`: `2.993 ns/el` = `13.48×` vs scalar AND `1.97×` FASTER THAN `glibc` `cosf(pi*x)`** while eliminating `78.6%` rounding errors; `tanpif`: `4.551 ns/el` = `12.18×` vs scalar!).
+  - Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_cospitanpi_evidence.txt`):
+    `0 / 8.59B` (`14.49`/`7.67 Gelem/s`, `351`/`514 ms` full $2^{32}$ sweeps),
+    exposing **`2.104B`** Metal 4 errors (**`18,541,652,567` = `18.54 BILLION`**
+    total Metal 4 GPU errors across all **28 functions**!).
+  - NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_cospitanpi_evidence.txt`):
+    `1,292` PTX lines, **`0` approx leaks**, `0 / 8.59B`, **`14.63`/`11.15 Gelem/s`**
+    (**`2.40×`/`4.50×`** faster than CUDA FP64), exposing **`873.1M`** CUDA errors
+    (**`7,035,580,881` = `7.036 BILLION`** total CUDA errors across all **28 functions**!).
+  - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_cospitanpi_evidence.txt`):
+    `0 / 8.59B` (`8.42`/`12.73 ns/el`, `3.14×`/`3.08×` vs scalar), exposing **`36.47M`** macOS `libSystem` `__cospif`/`__tanpif` errors!
+
 ```sh
 direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native replay
 ```

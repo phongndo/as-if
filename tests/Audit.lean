@@ -903,3 +903,16 @@ run_cmd do
 #print axioms AsIf.RISCV.AdamWMomentsRVV.rvv_adamw_moments_correct
 #print axioms AsIf.RISCV.AdamWMomentsRVV.rvv_adamw_moments_eq_neon
 #print axioms AsIf.RISCV.AdamWMomentsRVV.three_isa_adamw_moments_equiv
+#print axioms AsIf.X86.AttnScoreShift.decode_attn_score16
+#print axioms AsIf.X86.AttnScoreShift.attn_score_fma_positive_overflow
+#print axioms AsIf.X86.AttnScoreShift.attn_score_shift16_avx512_correct
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.decode_entry
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.decode_prol
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.decode_loop
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.decode_done
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.neon_attn_score_shift_correct
+#print axioms AsIf.AArch64.AttnScoreShiftNEON.neon_attn_score_shift_eq_avx512
+#print axioms AsIf.RISCV.AttnScoreShiftRVV.decode_ok
+#print axioms AsIf.RISCV.AttnScoreShiftRVV.rvv_attn_score_shift_correct
+#print axioms AsIf.RISCV.AttnScoreShiftRVV.rvv_attn_score_shift_eq_neon
+#print axioms AsIf.RISCV.AttnScoreShiftRVV.three_isa_attn_score_shift_equiv

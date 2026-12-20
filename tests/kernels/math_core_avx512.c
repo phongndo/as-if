@@ -64,14 +64,16 @@ typedef enum {
     FN_TAN     = 23,
     FN_ERFC    = 24,
     FN_SINPI   = 25,
-    FN_COUNT   = 26
+    FN_COSPI   = 26,
+    FN_TANPI   = 27,
+    FN_COUNT   = 28
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
-    "acoshf", "tanf", "erfcf", "sinpif"
+    "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -102,6 +104,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_TAN:     return as_if_tanf_cr(x);
         case FN_ERFC:    return as_if_erfcf_cr(x);
         case FN_SINPI:   return as_if_sinpif_cr(x);
+        case FN_COSPI:   return as_if_cospif_cr(x);
+        case FN_TANPI:   return as_if_tanpif_cr(x);
         default: return 0.0f;
     }
 }
@@ -134,6 +138,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_TAN:     return tanf(x);
         case FN_ERFC:    return erfcf(x);
         case FN_SINPI:   return sinf(3.14159265358979323846f * x);
+        case FN_COSPI:   return cosf(3.14159265358979323846f * x);
+        case FN_TANPI:   return tanf(3.14159265358979323846f * x);
         default: return 0.0f;
     }
 }
@@ -167,6 +173,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_TAN:     return as_if_tanf_avx512(x);
         case FN_ERFC:    return as_if_erfcf_avx512(x);
         case FN_SINPI:   return as_if_sinpif_avx512(x);
+        case FN_COSPI:   return as_if_cospif_avx512(x);
+        case FN_TANPI:   return as_if_tanpif_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -310,6 +318,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_TAN)     hp = ASIF_HARD_TAN[k % ASIF_HARD_TAN_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_ERFC)    hp = ASIF_HARD_ERFC[k % ASIF_HARD_ERFC_N][0];
                 else if (f == FN_SINPI)   hp = ASIF_HARD_SINPI[k % ASIF_HARD_SINPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_COSPI)   hp = ASIF_HARD_COSPI[k % ASIF_HARD_COSPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_TANPI)   hp = ASIF_HARD_TANPI[k % ASIF_HARD_TANPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -339,7 +349,7 @@ static int run_quick_and_bench(void) {
             float u = (float)(rng & 0xffffffu) * (1.0f / 16777216.0f);
             if (f == FN_EXP2 || f == FN_EXP || f == FN_EXP10) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG2 || f == FN_LOG || f == FN_LOG10) in[i] = 0.01f + u * 100.0f;
-            else if (f == FN_SIN || f == FN_COS || f == FN_TAN || f == FN_SINPI) in[i] = u * 12.56637f - 6.283185f;
+            else if (f == FN_SIN || f == FN_COS || f == FN_TAN || f == FN_SINPI || f == FN_COSPI || f == FN_TANPI) in[i] = u * 12.56637f - 6.283185f;
             else if (f == FN_ACOSH) in[i] = 1.01f + u * 100.0f;
             else if (f == FN_ERFC) in[i] = -3.0f + u * 11.0f;
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
@@ -408,6 +418,7 @@ int main(int argc, char **argv) {
     int do_e10 = (argc > 1 && strcmp(argv[1], "--exp10log10") == 0);
     int do_at2 = (argc > 1 && strcmp(argv[1], "--acoshtan") == 0);
     int do_es  = (argc > 1 && strcmp(argv[1], "--erfcsinpi") == 0);
+    int do_ct  = (argc > 1 && strcmp(argv[1], "--cospitanpi") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -418,6 +429,7 @@ int main(int argc, char **argv) {
     else if (do_e10) fail |= run_exhaustive_all(20);
     else if (do_at2) fail |= run_exhaustive_all(22);
     else if (do_es)  fail |= run_exhaustive_all(24);
+    else if (do_ct)  fail |= run_exhaustive_all(26);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

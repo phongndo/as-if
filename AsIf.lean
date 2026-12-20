@@ -131,3 +131,6 @@ import AsIf.Optimizations.ErfcCompare
 import AsIf.X86.AdamWMoments
 import AsIf.AArch64.AdamWMomentsNEON
 import AsIf.RISCV.AdamWMomentsRVV
+import AsIf.X86.AttnScoreShift
+import AsIf.AArch64.AttnScoreShiftNEON
+import AsIf.RISCV.AttnScoreShiftRVV
