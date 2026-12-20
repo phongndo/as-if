@@ -16,6 +16,8 @@ declare float @asinf(float) #0
 declare float @acosf(float) #0
 declare float @sinhf(float) #0
 declare float @coshf(float) #0
+declare float @asinhf(float) #0
+declare float @atanhf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -294,6 +296,51 @@ define i1 @cosh_lt_two(float %x) {
 ; RISCV:       fabs.s
 ; RISCV:       fle.s
   %a = call float @coshf(float %x)
+  %r = fcmp olt float %a, 2.000000e+00
+  ret i1 %r
+}
+
+; asinhf(x) < 2.0f  -->  single exact ordered comparison (zero asinhf on every target!)
+define i1 @asinh_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asinh_lt_two
+; NVPTX-NOT:   asinhf
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: asinh_lt_two:
+; AMDGCN-NOT:   asinhf
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: asinh_lt_two:
+; AARCH64-NOT:   asinhf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: asinh_lt_two:
+; RISCV-NOT:   asinhf
+; RISCV:       fle.s
+  %a = call float @asinhf(float %x)
+  %r = fcmp olt float %a, 2.000000e+00
+  ret i1 %r
+}
+
+; atanhf(x) < 2.0f  -->  pole-domain closed interval [-1.0, k] (zero atanhf on every target!)
+define i1 @atanh_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atanh_lt_two
+; NVPTX-NOT:   atanhf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: atanh_lt_two:
+; AMDGCN-NOT:   atanhf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: atanh_lt_two:
+; AARCH64-NOT:   atanhf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: atanh_lt_two:
+; RISCV-NOT:   atanhf
+; RISCV:       fle.s
+  %a = call float @atanhf(float %x)
   %r = fcmp olt float %a, 2.000000e+00
   ret i1 %r
 }

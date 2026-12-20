@@ -805,3 +805,10 @@ run_cmd do
 #print axioms AsIf.RISCV.RoPERVV.rvv_rope_correct
 #print axioms AsIf.RISCV.RoPERVV.rvv_rope_eq_neon
 #print axioms AsIf.RISCV.RoPERVV.three_isa_rope_equiv
+#print axioms AsIf.AsinhAtanhCompare.pole_pos_inf_eq_iff
+#print axioms AsIf.AsinhAtanhCompare.pole_neg_inf_eq_iff
+#print axioms AsIf.AsinhAtanhCompare.pole_pos_inf_lt_iff
+#print axioms AsIf.AsinhAtanhCompare.pole_neg_inf_gt_iff
+#print axioms AsIf.AsinhAtanhCompare.atanh_pole_cut_refutations
+#print axioms AsIf.AsinhAtanhCompare.total_no_finite_inf_eq_iff
+#print axioms AsIf.AsinhAtanhCompare.asinh_f64_double_rounding_traps

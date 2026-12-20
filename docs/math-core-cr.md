@@ -111,7 +111,9 @@ AMD Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing
 | **`acosf`** | **`0 / 4,294,967,296`** | `11.66 s` | **`7.078`** | `47.070` | **`6.65×`** | `0.699` | `0` (macOS: `475k`, CUDA: `4.51M`) |
 | **`sinhf`** | **`0 / 4,294,967,296`** | `3.76 s` | **`5.595`** | `51.215` | **`9.15×`** | `0.706` | `0` (macOS: `780k`, CUDA: `38.4M`) |
 | **`coshf`** | **`0 / 4,294,967,296`** | `4.16 s` | **`5.306`** | `50.691` | **`9.55×`** | `0.525` | `0` (macOS: `742k`, CUDA: `65.4M`) |
-| **16-Fn Total** | **`0 / 68,719,476,736`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
+| **`asinhf`** | **`0 / 4,294,967,296`** | `15.79 s` | **`14.374`** | `50.459` | **`3.51×`** | `2.758` | `0` (macOS: `374k`, CUDA: **`544.5M`**) |
+| **`atanhf`** | **`0 / 4,294,967,296`** | `4.46 s` | **`5.822`** | `51.994` | **`8.93×`** | `0.699` | `0` (macOS: `92.7k`, CUDA: **`190.1M`**) |
+| **18-Fn Total** | **`0 / 77,309,411,328`** | — | `1.80–20.94` | `18.2–94.8` | **`3.51×–13.06×`** | — | Zero FP64! |
 
 *Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
 (`0.35–0.53 ns/el` for `exp2f`/`log2f`/`expf`/`logf`/`sinf`/`cosf` and naive
@@ -477,7 +479,9 @@ all $2^{32} \times 14 = 60,129,542,144$ binary32 inputs** in unified memory
 | **`acosf`** | **`0 / 4,294,967,296`** | `183,064,178` | `4.262%` | `250.4 ms` | **`11.41`** |
 | **`sinhf`** | **`0 / 4,294,967,296`** | `121,881,494` | `2.838%` | `243.8 ms` | **`10.08`** |
 | **`coshf`** | **`0 / 4,294,967,296`** | `67,039,058` | `1.561%` | `228.0 ms` | **`9.89`** |
-| **16-Fn Total** | **`0 / 68,719,476,736`** | **`5,841,080,535`** | — | `5.35 s` GPU total! | **`7.18–17.65`** |
+| **`asinhf`** | **`0 / 4,294,967,296`** | **`1,362,661,516`** | **`31.727%`** | `697.3 ms` | **`7.69`** |
+| **`atanhf`** | **`0 / 4,294,967,296`** | `118,996,106` | `2.771%` | `202.7 ms` | **`12.23`** |
+| **18-Fn Total** | **`0 / 77,309,411,328`** | **`7,322,738,157`** | — | `6.25 s` GPU total! | **`7.18–17.65`** |
 
 Canonical cross-silicon hashes on Metal 4 GPU (`asinf = 479ee144a6dfda41`,
 `acosf = 274a884227fa511b`) match AMD Zen 5, Apple M5 Pro CPU, and NVIDIA CUDA bit-for-bit!
@@ -532,6 +536,49 @@ propagation), alongside total-monotone `sinhf(x) <pred> C` elimination:
   - `sinhf(x) < 2.0f`: **`0.0237 ns/el`** vs `glibc` `2.6385 ns/el` (**`111.56×` speedup**)
   - `coshf(x) < 2.0f`: **`0.0243 ns/el`** vs `glibc` `2.6356 ns/el` (**`108.63×` speedup**)
 
+## 17th & 18th Pure-FP32 0-ULP Kernels (`as_if_asinhf_cr` & `as_if_atanhf_cr` — Zero Extra LUTs!) + LLVM 23 `as-if-asinh-atanh` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands our
+zero-FP64, 0-ULP math core to **18 functions (`77,309,411,328` exhaustively
+verified inputs across ALL FIVE backends = `386.5 BILLION` evaluations with
+`0` errors!)** with **`as_if_asinhf_cr`** (31 positive hard points) and
+**`as_if_atanhf_cr`** (only **5** positive hard points!) reusing
+`ASIF_LOG2_INVC/HI/LO` via `asif_log_df` (**`0 B` extra LUTs!**):
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_asinhf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `9fce123ca623d955` | `374,056` | **`1,362,661,516` (`31.73%`!)** | **`544,541,440` (`12.68%`!)** | **`16.23 Gelem/s` (`6.59×`)** |
+| **`as_if_atanhf_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `a284aa7f207e97d5` | `92,678` | `118,996,106` (`2.77%`) | `190,056,816` (`4.43%`) | **`15.34 Gelem/s` (`5.80×`)** |
+
+- **130-Digit Binary64 Double-Rounding Discovery**: On ALL **six** signed inputs
+  `±0x4bdd65a5` (`+4.536e-16`), `±0x655890d3` (`+2.154e-16`), and `±0x6eb1a8ec`
+  (`+6.487e-15`), IEEE-754 `binary64` `(float)asinh((double)x)` double-rounds 1 ULP
+  low (`±0x418f034a`, `±0x4254d1f8`, `±0x42845a88`), whereas `as_if_asinhf_cr`
+  returns the true 0-ULP result (`±0x418f034b`, `±0x4254d1f9`, `±0x42845a89`)
+  across all 5 backends!
+- **Cross-Vendor GPU Evidence**: Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_asinhatanh_evidence.txt`:
+  `0 / 8.59B` at `7.69`/`12.23 Gelem/s`, **`7.323B` total Metal 4 errors** across 18 fns!);
+  NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_asinh_atanh_evidence.txt`:
+  `1,765` PTX lines, **`0` approx leaks**, **`3.142B` total CUDA errors** across 18 fns!);
+  Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_asinhatanh_evidence.txt`:
+  `0 / 8.59B` at `16.89`/`11.84 ns/el`, `1.77×`/`2.83×` vs scalar).
+
+### New LLVM 23 Optimization Pass: `as-if-asinh-atanh` ([llvm/AsinhAtanh.h](../llvm/AsinhAtanh.h))
+
+Introduces **Surjective Infinite-Pole Domain-Restricted Preimage Elimination**
+(`PoleDomainMonotone` in [AsIf/Optimizations/AsinhAtanhCompare.lean](../AsIf/Optimizations/AsinhAtanhCompare.lean)):
+proves exact pole-equality (`atanhf(x) == +Inf ↔ x == +1.0f`, `atanhf(x) == -Inf ↔ x == -1.0f`)
+and finite-pole interval (`atanhf(x) < +Inf ↔ -1.0f ≤ x < +1.0f`) laws alongside
+no-finite-overflow `asinhf` elimination:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/asinhatanh.ll](../tests/llvm/asinhatanh.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/asinhatanh_native.c](../tests/llvm/asinhatanh_native.c), `make asinhatanh-ir asinhatanh-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`14.54 s`)
+  - `asinhf(x) < 2.0f`: **`0.0237 ns/el`** vs `glibc` `3.1517 ns/el` (**`133.26×` speedup**)
+  - `atanhf(x) < 2.0f`: **`0.0256 ns/el`** vs `glibc` `3.0992 ns/el` (**`120.90×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native replay
 ```

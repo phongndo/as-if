@@ -2,6 +2,7 @@
 // See docs/root.md and docs/chains.md for the numerical rules and scope.
 #include "ActGate.h"
 #include "AsinAcos.h"
+#include "AsinhAtanh.h"
 #include "Atan.h"
 #include "BFOne.h"
 #include "Cbrt.h"
@@ -502,6 +503,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::AsinAcos));
                   else if (Name == "as-if-sinh-cosh")
                     FPM.addPass(AsIfPass(Strategy::SinhCosh));
+                  else if (Name == "as-if-asinh-atanh")
+                    FPM.addPass(asif::AsinhAtanhPass());
                   else if (Name == "as-if-tanh-erf")
                     FPM.addPass(AsIfPass(Strategy::TanhErf));
                   else

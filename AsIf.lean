@@ -111,3 +111,4 @@ import AsIf.Optimizations.SinhCoshCompare
 import AsIf.X86.RoPE
 import AsIf.AArch64.RoPENEON
 import AsIf.RISCV.RoPERVV
+import AsIf.Optimizations.AsinhAtanhCompare
