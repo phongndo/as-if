@@ -173,3 +173,11 @@ default corpus gives 181,516 pairs with SHA-256
 `9ca1aa09f09888486b9ba80ca8a4757561f86bbe6477399f7fb44ca43853eb8e`
 and zero mismatches or unresolved cases on z. Use the earlier corpus
 at `adaa2ebb` to replay the original hashes.
+
+### A tail bound that does not refine
+
+At `5b6588f7`, `build/oracle logndtrf c4800000 c5000000` checks the
+negative binade with magnitudes from 1024 up to 2048. It leaves 39
+of 8,388,608 inputs unresolved, first 0xc481d7e3. The bounds from one
+integration by parts have a fixed analytic width. Computing those same
+bounds to 3,072 bits cannot always select one binary32 rounding cell.
