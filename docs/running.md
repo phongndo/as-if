@@ -267,3 +267,13 @@ clang -std=c11 -Wall -Wextra -Werror -O3 -ffp-contract=off -fno-fast-math \
 
 Run `nix develop .#oracle --command make hypot-preimages` to test
 the LLVM norm comparisons at O0 and O3 with MPFR-bound calls.
+
+## Cross-CPU probes
+
+Follow [the interpretation and limitations](cross-audit.md). From the
+root on Linux, use `nix develop .#cross --command bash tests/cross/run-rvv.sh`
+for the freestanding RV64GCV tests in QEMU, with no target sysroot.
+On AVX-512F x86-64 or AArch64 run `bash tests/cross/native.sh`. Append
+`zen5` or `m5` to compare all words to that machine's recording, including
+the initial FP control and status word. A different initial environment
+or target-specific NaN propagation can change that comparison.

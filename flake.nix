@@ -14,6 +14,9 @@
     {
       devShells = eachSystem (system: {
         default = nixpkgs.legacyPackages.${system}.callPackage ./nix/shell.nix { };
+        cross = with nixpkgs.legacyPackages.${system}; mkShell {
+          packages = [ llvmPackages_23.clang llvmPackages_23.lld llvmPackages_23.llvm qemu-user gnumake python3 ];
+        };
         oracle = with nixpkgs.legacyPackages.${system}; mkShell {
           packages = [ llvmPackages_23.clang gnumake python3 pkg-config flint mpfr gmp ];
         };

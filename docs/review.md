@@ -52,3 +52,10 @@ the [name collision](#clm-011-a-name-does-not-establish-function-semantics).
 
 The [compiler audit](compiler-audit.md) also reproduces loss of
 nontermination and a comparison that changes with a real libm binding.
+
+## CLM-024. Finite operands and vector length
+
+**Overstated** for physical lanes. [Dot2 and vector length probes](cross-audit.md)
+distinguish agreement on normal inputs, overflow, NaN propagation and
+implementation-specific choices of active lanes. The observed discrepancies
+are consistent with the narrower statements about the Lean models.
