@@ -285,3 +285,10 @@ got all five right with its refinement path on z (Clang 23.1.5,
 `-O2 -std=c11 -fno-fast-math -ffp-contract=off -fno-builtin-log -fno-builtin-logf -mfma`).
 The system binary64 library followed by a cast missed all five.
 These selected cases cannot be used to estimate library-wide error rates.
+
+The repair adds the five direct results to the scalar and Metal tables
+and regenerates both membership filters. The SIMD dispatches use those
+filters to enter the scalar fallback. The fixed corpus exercises all
+five in mixed lanes. The 181,558-case rerun (input SHA-256
+`5fa2696bbda6290a503f09776e831cf181b33a6185b817475d79b4d57457642c`)
+passed on AVX-512. The scan above concerns the code before this correction.

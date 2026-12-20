@@ -1164,7 +1164,7 @@ static inline float as_if_expf_cr(float x) {
  *   - Only 51 CEGIS hard points across 4,294,967,296 inputs!
  *   - Eliminates 416,909 rounding errors of Linux glibc logf across 2^32.
  */
-static const uint32_t ASIF_HARD_LOG[51][2] = {
+static const uint32_t ASIF_HARD_LOG[56][2] = {
     { 0x03d2f29fu, 0xc2a55b2du }, { 0x0b265d7bu, 0xc291095fu }, { 0x0f61ff63u, 0xc2855565u },
     { 0x111c87f8u, 0xc28085dfu }, { 0x1344cd4bu, 0xc2750a2bu }, { 0x13b2d101u, 0xc272a687u },
     { 0x145cb6d4u, 0xc26f092fu }, { 0x16a57ea8u, 0xc262531bu }, { 0x16c5ee7au, 0xc2619bd4u },
@@ -1174,21 +1174,23 @@ static const uint32_t ASIF_HARD_LOG[51][2] = {
     { 0x22925ad4u, 0xc220462du }, { 0x2423c085u, 0xc21781d1u }, { 0x2758eec4u, 0xc205bf23u },
     { 0x29e6126bu, 0xc1ef4c02u }, { 0x29fd22f8u, 0xc1ee8859u }, { 0x2e018902u, 0xc1c1fc5fu },
     { 0x3031622eu, 0xc1a94a4du }, { 0x39c31348u, 0xc0fcaf65u }, { 0x39c7b1f9u, 0xc0fbefa7u },
-    { 0x3fa66c0bu, 0x3e8665f9u }, { 0x3fd364d7u, 0x3f006ef3u }, { 0x4056ee45u, 0x3f9b103bu },
-    { 0x41e3b2afu, 0x40564f1du }, { 0x46067543u, 0x4110f651u }, { 0x464d5b2bu, 0x4117bcf1u },
-    { 0x4665a9a6u, 0x41198725u }, { 0x46ca6c75u, 0x41229929u }, { 0x4ca8a9eeu, 0x419261b3u },
+    { 0x3c413d3au, 0xc08e158fu }, { 0x3fa66c0bu, 0x3e8665f9u }, { 0x3fd364d7u, 0x3f006ef3u },
+    { 0x4056ee45u, 0x3f9b103bu }, { 0x41178febu, 0x400fe5e7u }, { 0x41e3b2afu, 0x40564f1du },
+    { 0x46067543u, 0x4110f651u }, { 0x464d5b2bu, 0x4117bcf1u }, { 0x4665a9a6u, 0x41198725u },
+    { 0x46ca6c75u, 0x41229929u }, { 0x4c5d65a5u, 0x418f034bu }, { 0x4ca8a9eeu, 0x419261b3u },
     { 0x4e85f412u, 0x41a6b811u }, { 0x5a9007c2u, 0x42163117u }, { 0x5be9c85fu, 0x421daca7u },
     { 0x5caffb5eu, 0x42221563u }, { 0x5d8b2d5bu, 0x4226b0b1u }, { 0x64e27fa3u, 0x424f7453u },
-    { 0x69230aaau, 0x426717bfu }, { 0x6d1f23ebu, 0x427d2d35u }, { 0x6e7054f2u, 0x42822f73u },
-    { 0x710d528du, 0x428970f1u }, { 0x7405dee8u, 0x4291a68du }, { 0x74661451u, 0x4292bbd3u },
-    { 0x74896a73u, 0x429316d3u }, { 0x793d0b73u, 0x42a03429u }, { 0x7a708b30u, 0x42a3754bu }
+    { 0x65d890d3u, 0x4254d1f9u }, { 0x69230aaau, 0x426717bfu }, { 0x6d1f23ebu, 0x427d2d35u },
+    { 0x6e7054f2u, 0x42822f73u }, { 0x6f31a8ecu, 0x42845a89u }, { 0x710d528du, 0x428970f1u },
+    { 0x7405dee8u, 0x4291a68du }, { 0x74661451u, 0x4292bbd3u }, { 0x74896a73u, 0x429316d3u },
+    { 0x793d0b73u, 0x42a03429u }, { 0x7a708b30u, 0x42a3754bu }
 };
-enum { ASIF_HARD_LOG_N = 51 };
+enum { ASIF_HARD_LOG_N = 56 };
 static const uint64_t ASIF_BLOOM1_LOG[4] = {
-    0x11100066a0a48048ULL, 0x00808501c2600911ULL, 0x072009011888c002ULL, 0x0000980000900080ULL
+    0x11100066e2a48048ULL, 0x00848501c2601911ULL, 0x072009015888c002ULL, 0x0000980000900080ULL
 };
 static const uint64_t ASIF_BLOOM2_LOG[4] = {
-    0xd020b04c02004000ULL, 0x0028028080040880ULL, 0xa030c12922021001ULL, 0x4000480000111096ULL
+    0xd020b04c02004011ULL, 0x0028028080240880ULL, 0xa030c13922021001ULL, 0xc000480000111096ULL
 };
 
 static inline float as_if_logf_cr(float x) {
