@@ -516,18 +516,12 @@ def run_stdlib_dry_run() -> dict:
 # =============================================================================
 # 2. Google Cloud TPU (JAX / XLA) Full Pure-FP32 0-ULP SciLin + DetTrain Suite
 # =============================================================================
-def run_jax_tpu_scilin(json_out: str | None) -> dict:
-    import jax  # ty: ignore[import-not-found]
-    import jax.numpy as jnp  # ty: ignore[import-not-found]
-    import numpy as np  # ty: ignore[import-not-found]
-    from jax import lax  # ty: ignore[import-not-found]
+def jax_primitives():
+    """Expose the same operations to the word tests and the scientific workload."""
+    from types import SimpleNamespace
 
-    jax.config.update("jax_default_matmul_precision", "highest")
-    devs = jax.devices()
-    backend = jax.default_backend()
-    print(
-        f"as-if TPU SciLin+DetTrain Suite: backend={backend}, devices={[str(d) for d in devs]}"
-    )
+    import jax.numpy as jnp  # ty: ignore[import-not-found]
+    from jax import lax  # ty: ignore[import-not-found]
 
     def u2f_j(u):
         return lax.bitcast_convert_type(jnp.asarray(u, dtype=jnp.uint32), jnp.float32)
@@ -834,6 +828,40 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         for hx, hy in HARD_COSPI:
             cos_out = jnp.where(ax == jnp.uint32(hx), u2f_j(hy), cos_out)
         return cos_out, sin_out
+
+    return SimpleNamespace(
+        u2f=u2f_j,
+        add=sadd,
+        sub=ssub,
+        mul=smul,
+        two_sum=twosum_f32,
+        two_prod=twoprod_f32,
+        fma=fma_f32,
+        divide=fdiv_cr_jax,
+        rsqrt=cr_rsqrtf_jax,
+        exp2=exp2f_cr_jax,
+        sincospi=sincospi_cr_jax,
+    )
+
+
+def run_jax_tpu_scilin(json_out: str | None) -> dict:
+    import jax  # ty: ignore[import-not-found]
+    import jax.numpy as jnp  # ty: ignore[import-not-found]
+    import numpy as np  # ty: ignore[import-not-found]
+    from jax import lax  # ty: ignore[import-not-found]
+
+    jax.config.update("jax_default_matmul_precision", "highest")
+    devs = jax.devices()
+    backend = jax.default_backend()
+    print(
+        f"as-if TPU SciLin+DetTrain Suite: backend={backend}, devices={[str(d) for d in devs]}"
+    )
+
+    ops = jax_primitives()
+    u2f_j, sadd, ssub, smul = ops.u2f, ops.add, ops.sub, ops.mul
+    twoprod_f32, twosum_f32 = ops.two_prod, ops.two_sum
+    fdiv_cr_jax, cr_rsqrtf_jax = ops.divide, ops.rsqrt
+    exp2f_cr_jax, sincospi_cr_jax = ops.exp2, ops.sincospi
 
     def dot2_axis0(a, b, active_mask=None):
         """Canonical sequential Ogita-Rump-Oishi Dot2 along axis 0 (vectorized over trailing dims)."""
