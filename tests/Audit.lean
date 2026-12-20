@@ -698,6 +698,12 @@ run_cmd do
 #print axioms AsIf.AArch64.LayerNormNEON.fma32_eq_x86
 #print axioms AsIf.AArch64.LayerNormNEON.neon_layernorm_sum_eq_avx512
 #print axioms AsIf.AArch64.LayerNormNEON.neon_layernorm_var_eq_avx512
+#print axioms AsIf.AArch64.OnlineRescaleNEON.decode_entry
+#print axioms AsIf.AArch64.OnlineRescaleNEON.decode_loop
+#print axioms AsIf.AArch64.OnlineRescaleNEON.decode_done
+#print axioms AsIf.AArch64.OnlineRescaleNEON.online_rescale_neon_loop_correct
+#print axioms AsIf.AArch64.OnlineRescaleNEON.fmul32_pow2_eq_scaleDown
+#print axioms AsIf.AArch64.OnlineRescaleNEON.neon_online_rescale_eq_avx512
 #print axioms AsIf.RISCV.QuantDotRVV.decode_ok
 #print axioms AsIf.RISCV.QuantDotRVV.eval_a0
 #print axioms AsIf.RISCV.QuantDotRVV.rvv_block32_exact_intDot
@@ -718,6 +724,10 @@ run_cmd do
 #print axioms AsIf.RISCV.LayerNormRVV.rvv_layernorm_var_eq_neon
 #print axioms AsIf.RISCV.LayerNormRVV.three_isa_layernorm_sum_equiv
 #print axioms AsIf.RISCV.LayerNormRVV.three_isa_layernorm_var_equiv
+#print axioms AsIf.RISCV.OnlineRescaleRVV.decode_ok
+#print axioms AsIf.RISCV.OnlineRescaleRVV.rvv_online_rescale_correct
+#print axioms AsIf.RISCV.OnlineRescaleRVV.rvv_online_rescale_eq_neon
+#print axioms AsIf.RISCV.OnlineRescaleRVV.three_isa_online_rescale_equiv
 #print axioms AsIf.TanhErfCompare.ordToBits_lt_2_32
 #print axioms AsIf.TanhErfCompare.ordToBits_not_nan
 #print axioms AsIf.TanhErfCompare.ordToBits_injective

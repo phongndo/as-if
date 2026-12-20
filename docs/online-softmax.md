@@ -14,8 +14,14 @@ Why does changing batch size $B$ or FlashAttention tile size $B_c$ flip LLM toke
    - `online_pow2_eq_twopass`: 1-pass tiled online accumulation (`onlineRun`) produces the **exact same IEEE-754 bit pattern** as 2-pass global accumulation (`twoPassRun`) for arbitrary tile streams under `NormalSafe` (normal intermediate range).
    - `batch_eval_invariant`: row-independent canonical chunk reduction (`C = 16`) is bit-for-bit invariant to batch size $B$.
 
-3. **Machine-Code Proof (`AsIf/X86/OnlineRescale.lean`)**:
-   [kernels/x86_64/online_rescale.S](../kernels/x86_64/online_rescale.S) (`as_if_online_rescale_add16`, **40 bytes**, AVX-512 `vbroadcastss` + `vmovups` + `vscalefps` + `vaddps` + `vmovups` + `vzeroupper` + `ret`) is decoded directly from raw ELF `.text` bytes (`decode_rescale16`), proved in `AsIf.X86.ISA` (`rescale_add16_correct`) with `Core.Returns` and exact 64-byte frame preservation, kernel-replayed via `leanchecker --fresh`, and live-pinned (`make online-rescale-text`, **SHA-256 `4ac38323424bae2b6898321b77b97051a2690e580870024d96ee6c9c13ff1df1`** across Lean, `.o`, linked binary, and live Zen 5 mapped memory).
+3. **3-ISA Raw-Binary Machine-Code Equivalence Pillar (5th 3-ISA Pillar!)**:
+   All three architectures — x86-64 AVX-512F ([AsIf/X86/OnlineRescale.lean](../AsIf/X86/OnlineRescale.lean)), ARM64 NEON ([AsIf/AArch64/OnlineRescaleNEON.lean](../AsIf/AArch64/OnlineRescaleNEON.lean)), and Vector-Length-Agnostic RISC-V RVV 1.0 ([AsIf/RISCV/OnlineRescaleRVV.lean](../AsIf/RISCV/OnlineRescaleRVV.lean)) — are decoded directly from raw ELF/Mach-O `.text` bytes, proved to satisfy `three_isa_online_rescale_equiv` (via `fmul32_pow2_eq_scaleDown` bridging strictly unfused `FMUL+FADD` on ARM64/RVV to hardware `VSCALEFPS+VADDPS` on AVX-512F!), and pinned via `tools/check_text.py`:
+
+   | ISA | Symbol | Size | SHA-256 | Hardware / Proof Status |
+   | :--- | :--- | ---: | :--- | :--- |
+   | **x86-64 AVX-512F** | `as_if_online_rescale_add16` (`VSCALEFPS+VADDPS`) | 40 B | `4ac38323424bae2b...` | Live-pinned on AMD Zen 5 (`0/40` diffs, `make online-rescale-text`) |
+   | **ARM64 NEON** | `as_if_online_rescale_neon_loop` (`FMUL+FADD`) | 40 B | `2da86f9ff9edc8c8...` | **Live-pinned on Apple M5 Pro (`0/40` diffs, `0/1192` 2-pass diffs, `0.1433 ns/el`)** |
+   | **RISC-V RVV 1.0** | `as_if_online_rescale_rvv_step` (`VFMUL+VFADD`) | 30 B | `8c9494d825f130d6...` | Cross-assembled ELF pinned, VLA for all `VLEN ≥ 128` (`rfl` == NEON) |
 
 ## Four-Silicon Bit-Exact Cross-Device Verification
 

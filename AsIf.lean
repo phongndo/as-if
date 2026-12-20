@@ -95,10 +95,12 @@ import AsIf.AArch64.PackedGemmSDOT
 import AsIf.AArch64.EFTDot2NEON
 import AsIf.AArch64.RMSNormNEON
 import AsIf.AArch64.LayerNormNEON
+import AsIf.AArch64.OnlineRescaleNEON
 import AsIf.RISCV.QuantDotRVV
 import AsIf.RISCV.EFTDot2RVV
 import AsIf.RISCV.RMSNormRVV
 import AsIf.RISCV.LayerNormRVV
+import AsIf.RISCV.OnlineRescaleRVV
 import AsIf.Optimizations.TanhErfCompare
 import AsIf.Optimizations.SigmoidCompare
 import AsIf.Optimizations.ActivationCR

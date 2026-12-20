@@ -75,36 +75,45 @@ exposed two real hardware/library behaviors:
 scalar `libm`; its primary win is **0-ULP cross-silicon determinism on zero-FP64
 GPUs (`2.6–9.1 Gelem/s` on Apple Metal 4)** and **exact RoPE table generation**.
 
-### 3. 16-Wide AVX-512 Pure-FP32 Vectorized Math Core (`make math-core-avx512-all`, 25.77B inputs)
+### 3. Complete 12-Function 16-Wide AVX-512 Pure-FP32 Vectorized Math Core (`make math-core-avx512-all`, 51.54B inputs)
 
 [kernels/x86_64/math_core_avx512.h](../kernels/x86_64/math_core_avx512.h)
-vectorizes all six pure-FP32 0-ULP functions to 16-wide AVX-512 (`__m512`) using
-register-resident LUTs (`2× VPERMT2PS + VBLENDMPS` for 64-entry tables, zero
-memory gathers) and single-cycle `VPERMD` 256-bit Bloom filters, formally backed
-by [AsIf/Optimizations/SimdBloomGuard.lean](../AsIf/Optimizations/SimdBloomGuard.lean)
+vectorizes **all twelve** pure-FP32 0-ULP functions to 16-wide AVX-512 (`__m512`)
+using register-resident LUTs (`2× VPERMT2PS + VBLENDMPS` for 64-entry tables,
+1-ZMM `VPERMPS` for 7-segment `erf` and 9-entry `atan(k/8)`, zero memory gathers),
+16-wide branchless Boldo-Melquiond round-to-odd (`asif_vmc_rto_add3`), and
+single-cycle `VPERMD` 256-bit / 64-bit Bloom filters — formally backed by
+[AsIf/Optimizations/SimdBloomGuard.lean](../AsIf/Optimizations/SimdBloomGuard.lean)
 (`simdPatch_lane_eq`, `bloom2_no_false_negatives`, `lut64_split32_eq`,
 `bloom256_word_bit_eq`).
 
-Exhaustive all-$2^{32}$ differential check (`make math-core-avx512-all`, AMD
-Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing (`N = 262,144`,
-15 trials median):
+Exhaustive all-$2^{32}$ differential check (`test-math-core-avx512 --all`/`--new`,
+AMD Ryzen 9 9950X Zen 5, 16 threads) plus paired-block single-core timing
+(`N = 262,144`, 15 trials median):
 
-| Function | Exhaustive All-$2^{32}$ Diffs vs Scalar CR | Sweep Time | AVX-512 CR (`ns/el`) | Scalar CR (`ns/el`) | Speedup vs Scalar | `glibc`/`libmvec` (`ns/el`) | `glibc` Errors (`N=262k`) |
+| Function | Exhaustive All-$2^{32}$ Diffs vs Scalar CR | Sweep Time | AVX-512 CR (`ns/el`) | Scalar CR (`ns/el`) | Speedup vs Scalar | `glibc`/Naive (`ns/el`) | `glibc`/Naive Errors (`N=262k`) |
 | :--- | :---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **`exp2f`** | **`0 / 4,294,967,296`** | `4.75 s` | **`1.788`** | `18.274` | **`10.22×`** | `0.366` | `165` |
-| **`log2f`** | **`0 / 4,294,967,296`** | `10.89 s` | **`3.659`** | `34.168` | **`9.34×`** | `0.357` | `155` |
-| **`sinf`** | **`0 / 4,294,967,296`** | `32.61 s` | **`4.567`** | `49.454` | **`10.83×`** | `0.525` | `3,460` |
-| **`cosf`** | **`0 / 4,294,967,296`** | `32.41 s` | **`4.555`** | `49.030` | **`10.76×`** | `0.524` | `3,408` |
-| **`tanhf`** | **`0 / 4,294,967,296`** | `3.62 s` | **`3.728`** | `45.205` | **`12.13×`** | `2.247` | `0` |
-| **`erff`** | **`0 / 4,294,967,296`** | `15.08 s` | **`9.415`** | `67.515` | **`7.17×`** | `3.334` | `0` |
+| **`exp2f`** | **`0 / 4,294,967,296`** | `4.75 s` | **`1.796`** | `18.236` | **`10.15×`** | `0.366` | `165` |
+| **`log2f`** | **`0 / 4,294,967,296`** | `10.89 s` | **`3.627`** | `33.922` | **`9.35×`** | `0.529` | `155` |
+| **`sinf`** | **`0 / 4,294,967,296`** | `32.61 s` | **`4.548`** | `49.375` | **`10.86×`** | `0.351` | `3,460` |
+| **`cosf`** | **`0 / 4,294,967,296`** | `32.41 s` | **`4.550`** | `48.989` | **`10.77×`** | `0.386` | `3,408` |
+| **`tanhf`** | **`0 / 4,294,967,296`** | `3.62 s` | **`3.488`** | `45.549` | **`13.06×`** | `2.245` | `0` |
+| **`erff`** | **`0 / 4,294,967,296`** | `15.08 s` | **`9.417`** | `67.499` | **`7.17×`** | `3.334` | `0` |
+| **`sigmoidf`** | **`0 / 4,294,967,296`** | `4.51 s` | **`4.824`** | `47.142` | **`9.77×`** | `0.525` | **`94,613` (`36.1%`)** |
+| **`siluf`** | **`0 / 4,294,967,296`** | `5.27 s` | **`4.246`** | `53.471` | **`12.59×`** | `0.525` | **`81,195` (`31.0%`)** |
+| **`geluf`** | **`0 / 4,294,967,296`** | `19.11 s` | **`20.936`** | `94.820` | **`4.53×`** | `3.921` | **`125,895` (`48.0%`)** |
+| **`expf`** | **`0 / 4,294,967,296`** | `6.32 s` | **`2.010`** | `24.908` | **`12.39×`** | `0.525` | `145` |
+| **`logf`** | **`0 / 4,294,967,296`** | `10.73 s` | **`3.576`** | `33.220` | **`9.29×`** | `0.524` | `198` |
+| **`atanf`** | **`0 / 4,294,967,296`** | `12.74 s` | **`7.173`** | `80.058` | **`11.16×`** | `3.574` | `0` (macOS: `40.19%`) |
+| **12-Fn Total** | **`0 / 51,539,607,552`** | — | `1.80–20.94` | `18.2–94.8` | **`4.53×–13.06×`** | — | Zero FP64! |
 
 *Honest note*: Clang 23 auto-vectorizes the `glibc` baseline loop to `libmvec`
-(`0.36–0.53 ns/el` for `exp2f`/`log2f`/`sinf`/`cosf`), which is `1.66×–8.7×`
-faster than our 0-ULP double-float AVX-512 kernels but produces `155–3,460`
-rounding differences per 262k inputs (`58+ million` across all $2^{32}$). Our
-16-wide AVX-512 CR library cuts 0-ULP CPU latency by **`7.17×–12.13×`** with
-**`0 / 25,769,803,776`** differences from scalar CR and bit-exact parity with
-Apple Metal 4 GPU.
+(`0.35–0.53 ns/el` for `exp2f`/`log2f`/`expf`/`logf`/`sinf`/`cosf` and naive
+`sigmoid`/`silu`), which is faster than our 0-ULP double-float AVX-512 kernels
+but produces `145–125,895` rounding errors per 262k inputs (`31–48%` error rate
+on LLM activations `sigmoid`/`silu`/`gelu`!). Our 16-wide AVX-512 CR library
+cuts 0-ULP CPU latency by **`4.53×–13.06×`** with **`0 / 51,539,607,552`**
+differences from scalar CR and bit-exact parity with NVIDIA CUDA & Apple silicon.
 
 ### 4. Physical NVIDIA CUDA Exhaustive All-$2^{32}$ Census & CUDA FP64 `cos(double)` Bug Discovery
 
