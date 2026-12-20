@@ -11,6 +11,7 @@
  */
 
 #define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 
 #include <math.h>
 #include <pthread.h>
@@ -57,13 +58,15 @@ typedef enum {
     FN_ATANH   = 17,
     FN_EXPM1   = 18,
     FN_LOG1P   = 19,
-    FN_COUNT   = 20
+    FN_EXP10   = 20,
+    FN_LOG10   = 21,
+    FN_COUNT   = 22
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
-    "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf"
+    "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -88,6 +91,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_ATANH:   return as_if_atanhf_cr(x);
         case FN_EXPM1:   return as_if_expm1f_cr(x);
         case FN_LOG1P:   return as_if_log1pf_cr(x);
+        case FN_EXP10:   return as_if_exp10f_cr(x);
+        case FN_LOG10:   return as_if_log10f_cr(x);
         default: return 0.0f;
     }
 }
@@ -114,6 +119,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_ATANH:   return atanhf(x);
         case FN_EXPM1:   return expm1f(x);
         case FN_LOG1P:   return log1pf(x);
+        case FN_EXP10:   return exp10f(x);
+        case FN_LOG10:   return log10f(x);
         default: return 0.0f;
     }
 }
@@ -141,6 +148,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_ATANH:   return as_if_atanhf_avx512(x);
         case FN_EXPM1:   return as_if_expm1f_avx512(x);
         case FN_LOG1P:   return as_if_log1pf_avx512(x);
+        case FN_EXP10:   return as_if_exp10f_avx512(x);
+        case FN_LOG10:   return as_if_log10f_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -278,6 +287,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_ATANH)   hp = ASIF_HARD_ATANH[k % ASIF_HARD_ATANH_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_EXPM1)   hp = ASIF_HARD_EXPM1[k % ASIF_HARD_EXPM1_N][0];
                 else if (f == FN_LOG1P)   hp = ASIF_HARD_LOG1P[k % ASIF_HARD_LOG1P_N][0];
+                else if (f == FN_EXP10)   hp = ASIF_HARD_EXP10[k % ASIF_HARD_EXP10_N][0];
+                else if (f == FN_LOG10)   hp = ASIF_HARD_LOG10[k % ASIF_HARD_LOG10_N][0];
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -305,8 +316,8 @@ static int run_quick_and_bench(void) {
         for (size_t i = 0; i < N; ++i) {
             rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
             float u = (float)(rng & 0xffffffu) * (1.0f / 16777216.0f);
-            if (f == FN_EXP2 || f == FN_EXP) in[i] = u * 20.0f - 10.0f;
-            else if (f == FN_LOG2 || f == FN_LOG) in[i] = 0.01f + u * 100.0f;
+            if (f == FN_EXP2 || f == FN_EXP || f == FN_EXP10) in[i] = u * 20.0f - 10.0f;
+            else if (f == FN_LOG2 || f == FN_LOG || f == FN_LOG10) in[i] = 0.01f + u * 100.0f;
             else if (f == FN_SIN || f == FN_COS) in[i] = u * 12.56637f - 6.283185f;
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN) in[i] = u * 20.0f - 10.0f;
@@ -371,6 +382,7 @@ int main(int argc, char **argv) {
     int do_sh  = (argc > 1 && strcmp(argv[1], "--sinhcosh") == 0);
     int do_at  = (argc > 1 && strcmp(argv[1], "--asinhatanh") == 0);
     int do_el  = (argc > 1 && strcmp(argv[1], "--expm1log1p") == 0);
+    int do_e10 = (argc > 1 && strcmp(argv[1], "--exp10log10") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -378,6 +390,7 @@ int main(int argc, char **argv) {
     else if (do_sh)  fail |= run_exhaustive_all(14);
     else if (do_at)  fail |= run_exhaustive_all(16);
     else if (do_el)  fail |= run_exhaustive_all(18);
+    else if (do_e10) fail |= run_exhaustive_all(20);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

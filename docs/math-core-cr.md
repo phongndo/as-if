@@ -633,6 +633,64 @@ and the finite lower saturation plateau refutation for `expm1f(x) == -1.0f`
   - `expm1f(x) < 2.0f`: **`0.0227 ns/el`** vs `glibc` `2.3033 ns/el` (**`101.31×` speedup**)
   - `log1pf(x) < 2.0f`: **`0.0253 ns/el`** vs `glibc` `2.1188 ns/el` (**`83.65×` speedup**)
 
+## 21st & 22nd Pure-FP32 0-ULP Kernels (`as_if_exp10f_cr` & `as_if_log10f_cr` — Zero Extra LUTs!) + SECOND Real NVIDIA CUDA FP64 TMD Bug Discovery + LLVM 23 `as-if-exp10-log10` Pass
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands our
+zero-FP64, 0-ULP math core to **22 functions (`94,489,280,512` exhaustively
+verified binary32 inputs across ALL FIVE backends = `472,446,402,560` (`472.4
+BILLION`) evaluations with `0` errors!)** with **`as_if_exp10f_cr`** (27 hard
+points, exact `10^0..10^10`, subnormal cutoff `0xc2349e35`, reusing `ASIF_EXP2_HI/LO`)
+and **`as_if_log10f_cr`** (65 hard points, exact `log10(10^0..10^10)`, reusing
+`ASIF_LOG2_INVC/HI/LO`) with **`0 B` extra LUTs**:
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | Linux `glibc` / macOS `libSystem` Errors | **Apple Metal 4 GPU Errors** | **NVIDIA CUDA `libm` Errors** | **NVIDIA T4 Speedup vs FP64** |
+| :--- | ---: | :---: | :---: | ---: | ---: | ---: | :---: |
+| **`as_if_exp10f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `e1ec944ced807f2d` | `169,838` / **`2,043,672`** | **`174,096,567` (`4.05%`)** | **`162,340,068` (`3.78%`)** | **`27.81 Gelem/s` (`4.91×`)** |
+| **`as_if_log10f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `cc4303678e92c4dd` | `0` / `511` | **`586,653,292` (`13.66%`!)** | **`763,162,985` (`17.77%`!!)** | **`19.21 Gelem/s` (`6.01×`)** |
+
+- **SECOND Real NVIDIA CUDA FP64 Table-Maker's Dilemma Bug Discovery (`log10(double)` on `u = 0x13ae78d3`)**:
+  During our exhaustive all-$2^{32}$ Tesla T4 sweep of `as_if_log10f_cr`, our
+  pure-FP32 kernel disagreed with NVIDIA CUDA's own FP64 `(float)log10((double)x)`
+  on exactly **1** input (`u = 0x13ae78d3`, `x = 4.404291708092562e-27`).
+  200-digit arbitrary-precision verification proves that exact `log10(x) =
+  -26.356123924255368485777…` lies **`+0.734079` `binary64` ULPs ABOVE** the
+  `binary32` midpoint `-26.35612392425537109375` — so the true 0-ULP result is
+  **`0xc1d2d957`** (returned by our pure-FP32 `as_if_log10f_cr` AND Linux
+  `glibc` `log10f`), whereas NVIDIA CUDA's FP64 `(float)log10((double)x)`
+  misrounds to **`0xc1d2d958`** (formalized in `AsIf.Exp10Log10Compare.log10_nvidia_cuda_fp64_tmd_bug`)!
+- **130-Digit IEEE-754 `binary64` Double-Rounding Trap Beaten**:
+  On `u = 0x0efeee7a`, standard IEEE-754 `binary64` `(float)log10((double)x)`
+  double-rounds to `0xc1e99d22`, whereas `as_if_log10f_cr` returns the true
+  0-ULP `0xc1e99d23` across all 5 backends!
+- **Cross-Vendor GPU & SIMD Evidence (472.4B Cumulative Verified Evaluations!)**:
+  - Apple Metal 4 GPU (`.local/evidence/apple_m5_metal4_exp10log10_evidence.txt`):
+    `0 / 8.59B` (`12.65`/`10.72 Gelem/s`), exposing **`760,749,859`** Metal 4 errors
+    (**`12.812 BILLION`** total Metal 4 GPU errors across all **22 functions**!).
+  - NVIDIA Tesla T4 CUDA (`.local/evidence/nvidia_t4_exp10log10_evidence.txt`):
+    `1,636` PTX lines, **`0` approx leaks**, `0 / 8.59B`, **`27.81`/`19.21 Gelem/s`**
+    (**`4.91×`/`6.01×`** faster than CUDA FP64), exposing **`925.5M`** CUDA errors
+    (**`4.137 BILLION`** total CUDA errors across all **22 functions**!).
+  - Apple M5 Pro ARM64 NEON (`.local/evidence/apple_m5_neon_exp10log10_evidence.txt`):
+    `0 / 8.59B` (`6.23`/`9.66 ns/el`, `2.13×`/`2.36×` vs scalar), exposing **`2.044M`** macOS `libSystem` errors!
+  - AMD Zen 5 16-wide AVX-512: `0 / 8.59B` (`4.586`/`4.999 ns/el`, **`4.96×`/`7.31×`** vs scalar).
+
+### New LLVM 23 Optimization Pass: `as-if-exp10-log10` ([llvm/Exp10Log10.h](../llvm/Exp10Log10.h))
+
+Introduces **Signed-Zero Collapsed Lower-Pole Preimage Elimination**
+(`SignedZeroPoleMonotone` in [AsIf/Optimizations/Exp10Log10Compare.lean](../AsIf/Optimizations/Exp10Log10Compare.lean)):
+proves exact signed-zero pole equality (`log10f(x) == -Inf ↔ x = -0.0f ∨ x = +0.0f`),
+strict above-pole (`log10f(x) > -Inf ↔ x > +0.0f`), exact non-algebraic rounding
+cuts (`log10f(x) <= 1.0f` includes `10.0f + 1 ULP = 0x41200001`!), and the finite
+underflow plateau refutation for `exp10f(x) == 0.0f` (`x ≤ 0xc2349e35`):
+
+- **FileCheck & Refusal Controls** ([tests/llvm/exp10log10.ll](../tests/llvm/exp10log10.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/exp10log10_native.c](../tests/llvm/exp10log10_native.c), `make exp10log10-ir exp10log10-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`16.31 s`, zero `exp10`/`log10` calls remaining in `exp10log10_native.opt.bc`)
+  - `exp10f(x) < 100.0f`: **`0.0237 ns/el`** vs `glibc` `1.2662 ns/el` (**`53.53×` speedup**)
+  - `log10f(x) < 2.0f`: **`0.0256 ns/el`** vs `glibc` `1.7050 ns/el` (**`66.51×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native replay
 ```

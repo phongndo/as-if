@@ -119,3 +119,7 @@ import AsIf.Optimizations.Expm1Log1pCompare
 import AsIf.X86.LayerNormAffine
 import AsIf.AArch64.LayerNormAffineNEON
 import AsIf.RISCV.LayerNormAffineRVV
+import AsIf.X86.TRSMUpdate
+import AsIf.AArch64.TRSMUpdateNEON
+import AsIf.RISCV.TRSMUpdateRVV
+import AsIf.Optimizations.Exp10Log10Compare
