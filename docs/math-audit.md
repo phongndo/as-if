@@ -462,3 +462,25 @@ also checks both composite rows with IEEE addition and division and
 derives the direct-versus-binary64 disagreement at `34c00000`. The
 actual LLVM preimage search and its compile-time exponential approximation
 are outside these theorems.
+
+## An arctangent counterexample
+
+**Refuted** for the inherited scalar kernel. The
+[full scan](../tests/oracle/evidence/atanf-c0cf3c0f.txt.gz) at
+`c0cf3c0f` (binary
+`f6af76d602b8eba69c433d494f45cf4273d8f04b194ecb21f6258cf85d2253ba`)
+used the [same partition](exp2-rounding.md#evidence-and-replay).
+Two sign-related mismatches, no unresolved points. Replay
+`build/oracle atanf 3d8d6b23` or the opposite sign at `bd8d6b23`.
+The magnitude of the true result is strictly between
+0.0689425654709339160124840833 and 0.0689425654709339160124840834.
+[At 53 significant bits](../tests/oracle/orders.c) the magnitude is
+`0x1.1a6385p-4`, which narrows to `3d8d31c2`. The direct 24-bit
+answer has magnitude `3d8d31c3`. In both cases restore the input sign.
+
+Both failed on the original scalar header, z AVX-512 and M5 Pro scalar,
+NEON and Metal. The z system `atanf` and
+[CORE-MATH atanf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/atan/atanf.c)
+agreed with the direct result on both words. Narrowed system `atan`
+missed both. Same compiler and flags as the sine comparison with
+`atan` and `atanf` as the builtin exclusions.

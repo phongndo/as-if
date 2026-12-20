@@ -66,6 +66,9 @@ static int check_rounding(const char *name, unary_mpfr op, uint32_t u,
 }
 
 int main(void) {
+  if (check_rounding("atan", mpfr_atan, 0x3d8d6b23, 0x3d8d31c3, 0x3d8d31c2) ||
+      check_rounding("atan", mpfr_atan, 0xbd8d6b23, 0xbd8d31c3, 0xbd8d31c2))
+    return 1;
   if (check_rounding("cos", mpfr_cos, 0x5f18b878, 0x3f7f14bb, 0x3f7f14bc) ||
       check_rounding("cos", mpfr_cos, 0xdf18b878, 0x3f7f14bb, 0x3f7f14bc) ||
       check_rounding("cos", mpfr_cos, 0x6115cb11, 0x3f78142f, 0x3f78142e) ||
