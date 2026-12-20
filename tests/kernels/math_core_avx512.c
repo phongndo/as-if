@@ -80,7 +80,9 @@ typedef enum {
     FN_MISH       = 39,
     FN_NORMCDF    = 40,
     FN_ERFCX      = 41,
-    FN_COUNT      = 42
+    FN_ERFINV     = 42,
+    FN_NDTRI      = 43,
+    FN_COUNT      = 44
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -89,7 +91,7 @@ static const char *FN_NAMES[FN_COUNT] = {
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
     "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
     "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
-    "softplusf", "logsigf", "mishf", "normcdff", "erfcxf"
+    "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -136,6 +138,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_MISH:       return as_if_mishf_cr(x);
         case FN_NORMCDF:    return as_if_normcdff_cr(x);
         case FN_ERFCX:      return as_if_erfcxf_cr(x);
+        case FN_ERFINV:     return as_if_erfinvf_cr(x);
+        case FN_NDTRI:      return as_if_normcdfinvf_cr(x);
         default: return 0.0f;
     }
 }
@@ -184,6 +188,15 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_MISH:       return x * tanhf((x > 0.0f) ? (x + log1pf(expf(-x))) : log1pf(expf(x)));
         case FN_NORMCDF:    return 0.5f * erfcf(-x * 0.7071067811865475f);
         case FN_ERFCX:      return expf(x * x) * erfcf(x);
+        case FN_ERFINV: {
+            float l = logf(1.0f - x * x), t = 4.33074675f + 0.5f * l;
+            return copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), x);
+        }
+        case FN_NDTRI: {
+            float z = 2.0f * x - 1.0f;
+            float l = logf(1.0f - z * z), t = 4.33074675f + 0.5f * l;
+            return 1.41421356f * copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), z);
+        }
         default: return 0.0f;
     }
 }
@@ -233,6 +246,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_MISH:       return as_if_mishf_avx512(x);
         case FN_NORMCDF:    return as_if_normcdff_avx512(x);
         case FN_ERFCX:      return as_if_erfcxf_avx512(x);
+        case FN_ERFINV:     return as_if_erfinvf_avx512(x);
+        case FN_NDTRI:      return as_if_normcdfinvf_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -390,6 +405,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_MISH)       hp = ASIF_HARD_MISH[k % ASIF_HARD_MISH_N][0];
                 else if (f == FN_NORMCDF)    hp = ASIF_HARD_NORMCDF[k % ASIF_HARD_NORMCDF_N][0];
                 else if (f == FN_ERFCX)      hp = ASIF_HARD_ERFCX[k % ASIF_HARD_ERFCX_N][0];
+                else if (f == FN_ERFINV)     hp = ASIF_HARD_ERFINV[k % ASIF_HARD_ERFINV_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_NDTRI)      hp = ASIF_HARD_NDTRI[k % ASIF_HARD_NDTRI_N][0];
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -425,7 +442,8 @@ static int run_quick_and_bench(void) {
             else if (f == FN_NORMCDF) in[i] = -6.0f + u * 12.0f;
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU || f == FN_SOFTPLUS || f == FN_LOGSIGMOID || f == FN_MISH) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN || f == FN_ATANPI) in[i] = u * 20.0f - 10.0f;
-            else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH || f == FN_ASINPI || f == FN_ACOSPI) in[i] = u * 1.98f - 0.99f;
+            else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH || f == FN_ASINPI || f == FN_ACOSPI || f == FN_ERFINV) in[i] = u * 1.98f - 0.99f;
+            else if (f == FN_NDTRI) in[i] = 0.005f + u * 0.99f;
             else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG1P || f == FN_LOG2P1 || f == FN_LOG10P1) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
@@ -496,6 +514,7 @@ int main(int argc, char **argv) {
     int do_itp = (argc > 1 && strcmp(argv[1], "--invtrigpi") == 0);
     int do_dl4 = (argc > 1 && strcmp(argv[1], "--dl40") == 0);
     int do_ne  = (argc > 1 && strcmp(argv[1], "--normerfcx") == 0);
+    int do_ei  = (argc > 1 && strcmp(argv[1], "--erfinv") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -513,6 +532,7 @@ int main(int argc, char **argv) {
     else if (do_itp) fail |= run_exhaustive_all(34);
     else if (do_dl4) fail |= run_exhaustive_all(37);
     else if (do_ne)  fail |= run_exhaustive_all(40);
+    else if (do_ei)  fail |= run_exhaustive_all(42);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

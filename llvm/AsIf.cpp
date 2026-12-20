@@ -10,6 +10,7 @@
 #include "Chain.h"
 #include "Divide.h"
 #include "Erfc.h"
+#include "ErfInv.h"
 #include "ExpLog.h"
 #include "Exp10Log10.h"
 #include "Exp10m1Log10p1.h"
@@ -526,6 +527,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::SoftplusPass());
                   else if (Name == "as-if-normcdf")
                     FPM.addPass(asif::NormCdfPass());
+                  else if (Name == "as-if-erfinv")
+                    FPM.addPass(asif::ErfInvPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

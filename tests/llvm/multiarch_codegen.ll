@@ -35,6 +35,8 @@ declare float @softplusf(float) #0
 declare float @logsigmoidf(float) #0
 declare float @normcdff(float) #0
 declare float @erfcxf(float) #0
+declare float @erfinvf(float) #0
+declare float @normcdfinvf(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -739,6 +741,52 @@ define i1 @erfcx_lt_half(float %x) {
 ; RISCV:       fle.s
   %e = call float @erfcxf(float %x)
   %r = fcmp olt float %e, 5.000000e-01
+  ret i1 %r
+}
+
+; erfinvf(x) > 1.0f  -->  domain-guarded closed interval [k, +1.0] (zero erfinvf on every target!)
+define i1 @erfinv_gt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfinv_gt_one
+; NVPTX-NOT:   erfinvf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: erfinv_gt_one:
+; AMDGCN-NOT:   erfinvf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: erfinv_gt_one:
+; AARCH64-NOT:   erfinvf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: erfinv_gt_one:
+; RISCV-NOT:   erfinvf
+; RISCV:       fle.s
+  %e = call float @erfinvf(float %x)
+  %r = fcmp ogt float %e, 1.000000e+00
+  ret i1 %r
+}
+
+; normcdfinvf(p) < -2.0f  -->  domain-guarded closed interval [0.0, k] (zero normcdfinvf on every target!)
+define i1 @ndtri_lt_neg2(float %p) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) ndtri_lt_neg2
+; NVPTX-NOT:   normcdfinvf
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: ndtri_lt_neg2:
+; AMDGCN-NOT:   normcdfinvf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: ndtri_lt_neg2:
+; AARCH64-NOT:   normcdfinvf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: ndtri_lt_neg2:
+; RISCV-NOT:   normcdfinvf
+; RISCV:       fle.s
+  %z = call float @normcdfinvf(float %p)
+  %r = fcmp olt float %z, -2.000000e+00
   ret i1 %r
 }
 

@@ -98,7 +98,9 @@ static void *sweep_worker(void *p) {
             case 38: vy = as_if_logsigmoidf_neon(vx); break;
             case 39: vy = as_if_mishf_neon(vx); break;
             case 40: vy = as_if_normcdff_neon(vx); break;
-            default: vy = as_if_erfcxf_neon(vx); break;
+            case 41: vy = as_if_erfcxf_neon(vx); break;
+            case 42: vy = as_if_erfinvf_neon(vx); break;
+            default: vy = as_if_normcdfinvf_neon(vx); break;
         }
         float out[4];
         vst1q_f32(out, vy);
@@ -147,7 +149,20 @@ static void *sweep_worker(void *p) {
                 case 38: ref = as_if_logsigmoidf_cr(x); lm = -(((-x) > 0.0f) ? ((-x) + log1pf(expf(x))) : log1pf(expf(-x))); break;
                 case 39: ref = as_if_mishf_cr(x);    lm = x * tanhf((x > 0.0f) ? (x + log1pf(expf(-x))) : log1pf(expf(x))); break;
                 case 40: ref = as_if_normcdff_cr(x); lm = 0.5f * erfcf(-x * 0.7071067811865475f); break;
-                default: ref = as_if_erfcxf_cr(x);   lm = expf(x * x) * erfcf(x); break;
+                case 41: ref = as_if_erfcxf_cr(x);   lm = expf(x * x) * erfcf(x); break;
+                case 42: {
+                    ref = as_if_erfinvf_cr(x);
+                    float l = logf(1.0f - x * x), t = 4.33074675f + 0.5f * l;
+                    lm = copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), x);
+                    break;
+                }
+                default: {
+                    ref = as_if_normcdfinvf_cr(x);
+                    float z = 2.0f * x - 1.0f;
+                    float l = logf(1.0f - z * z), t = 4.33074675f + 0.5f * l;
+                    lm = 1.41421356f * copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), z);
+                    break;
+                }
             }
             if (!bits_eq(out[k], ref)) {
                 if (nd == 0) f_nu = in_u[k];
@@ -223,7 +238,9 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 38: y = as_if_logsigmoidf_neon(x); break;
                     case 39: y = as_if_mishf_neon(x); break;
                     case 40: y = as_if_normcdff_neon(x); break;
-                    default: y = as_if_erfcxf_neon(x); break;
+                    case 41: y = as_if_erfcxf_neon(x); break;
+                    case 42: y = as_if_erfinvf_neon(x); break;
+                    default: y = as_if_normcdfinvf_neon(x); break;
                 }
                 vst1q_f32(out + i, y);
             }
@@ -271,7 +288,9 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 38: out[i] = as_if_logsigmoidf_cr(in[i]); break;
                     case 39: out[i] = as_if_mishf_cr(in[i]); break;
                     case 40: out[i] = as_if_normcdff_cr(in[i]); break;
-                    default: out[i] = as_if_erfcxf_cr(in[i]); break;
+                    case 41: out[i] = as_if_erfcxf_cr(in[i]); break;
+                    case 42: out[i] = as_if_erfinvf_cr(in[i]); break;
+                    default: out[i] = as_if_normcdfinvf_cr(in[i]); break;
                 }
             }
         } else {
@@ -319,7 +338,18 @@ static double bench_fn(int fn_id, const float *in, float *out, int n, int mode) 
                     case 38: out[i] = -(((-xi) > 0.0f) ? ((-xi) + log1pf(expf(xi))) : log1pf(expf(-xi))); break;
                     case 39: out[i] = xi * tanhf((xi > 0.0f) ? (xi + log1pf(expf(-xi))) : log1pf(expf(xi))); break;
                     case 40: out[i] = 0.5f * erfcf(-xi * 0.7071067811865475f); break;
-                    default: out[i] = expf(xi * xi) * erfcf(xi); break;
+                    case 41: out[i] = expf(xi * xi) * erfcf(xi); break;
+                    case 42: {
+                        float l = logf(1.0f - xi * xi), t = 4.33074675f + 0.5f * l;
+                        out[i] = copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), xi);
+                        break;
+                    }
+                    default: {
+                        float z = 2.0f * xi - 1.0f;
+                        float l = logf(1.0f - z * z), t = 4.33074675f + 0.5f * l;
+                        out[i] = 1.41421356f * copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), z);
+                        break;
+                    }
                 }
             }
         }
@@ -346,13 +376,14 @@ int main(int argc, char **argv) {
     int run_itp = (argc > 1 && strcmp(argv[1], "--invtrigpi") == 0);
     int run_dl4 = (argc > 1 && strcmp(argv[1], "--dl40") == 0);
     int run_ne  = (argc > 1 && strcmp(argv[1], "--normerfcx") == 0);
-    const char *names[42] = {
+    int run_ei  = (argc > 1 && strcmp(argv[1], "--erfinv") == 0);
+    const char *names[44] = {
         "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
         "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
         "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
         "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
         "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
-        "softplusf", "logsigf", "mishf", "normcdff", "erfcxf"
+        "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif"
     };
 
     /* 1. Benchmark (N = 65,536 normal inputs) */
@@ -361,8 +392,8 @@ int main(int argc, char **argv) {
     float *out = (float *)malloc(N * sizeof(float));
     int fail = 0;
 
-    printf("ARM64 NEON 4-Wide 0-ULP Pure-FP32 Math Core (Apple Silicon, 42 functions):\n");
-    for (int fn = 0; fn < 42; ++fn) {
+    printf("ARM64 NEON 4-Wide 0-ULP Pure-FP32 Math Core (Apple Silicon, 44 functions):\n");
+    for (int fn = 0; fn < 44; ++fn) {
         for (int i = 0; i < N; ++i) {
             float u = (float)i / (float)N;
             if (fn == 0 || fn == 9 || fn == 14 || fn == 15 || fn == 16 || fn == 18 || fn == 20 || fn == 30 || fn == 32) in[i] = -10.0f + 20.0f * u;
@@ -373,7 +404,8 @@ int main(int argc, char **argv) {
             else if (fn == 40) in[i] = -6.0f + 12.0f * u;
             else if (fn == 4 || fn == 6 || fn == 7 || fn == 37 || fn == 38 || fn == 39) in[i] = -8.0f + 16.0f * u;
             else if (fn == 11 || fn == 36) in[i] = -10.0f + 20.0f * u;
-            else if (fn == 12 || fn == 13 || fn == 17 || fn == 34 || fn == 35) in[i] = -0.99f + 1.98f * u;
+            else if (fn == 12 || fn == 13 || fn == 17 || fn == 34 || fn == 35 || fn == 42) in[i] = -0.99f + 1.98f * u;
+            else if (fn == 43) in[i] = 0.005f + 0.99f * u;
             else if (fn == 19 || fn == 31 || fn == 33) in[i] = -0.95f + 20.0f * u;
             else in[i] = -3.5f + 7.0f * u;
         }
@@ -384,13 +416,13 @@ int main(int argc, char **argv) {
                names[fn], t_neon, t_cr, t_cr / t_neon, t_libm, t_libm / t_neon);
     }
 
-    if (run_all || run_new || run_aa || run_sh || run_at || run_el || run_e10 || run_at2 || run_es || run_ct || run_cr || run_2m || run_10m || run_itp || run_dl4 || run_ne) {
-        int start_fn = run_all ? 0 : (run_ne ? 40 : (run_dl4 ? 37 : (run_itp ? 34 : (run_10m ? 32 : (run_2m ? 30 : (run_cr ? 28 : (run_ct ? 26 : (run_es ? 24 : (run_at2 ? 22 : (run_e10 ? 20 : (run_el ? 18 : (run_at ? 16 : (run_sh ? 14 : (run_aa ? 12 : 6))))))))))))));
+    if (run_all || run_new || run_aa || run_sh || run_at || run_el || run_e10 || run_at2 || run_es || run_ct || run_cr || run_2m || run_10m || run_itp || run_dl4 || run_ne || run_ei) {
+        int start_fn = run_all ? 0 : (run_ei ? 42 : (run_ne ? 40 : (run_dl4 ? 37 : (run_itp ? 34 : (run_10m ? 32 : (run_2m ? 30 : (run_cr ? 28 : (run_ct ? 26 : (run_es ? 24 : (run_at2 ? 22 : (run_e10 ? 20 : (run_el ? 18 : (run_at ? 16 : (run_sh ? 14 : (run_aa ? 12 : 6)))))))))))))));
         enum { NT = 12 };
         printf("\nExhaustive All-2^32 Sweep (%d x 4,294,967,296 = %llu inputs, %d threads):\n",
-               42 - start_fn, (unsigned long long)(42 - start_fn) * (1ULL << 32), NT);
+               44 - start_fn, (unsigned long long)(44 - start_fn) * (1ULL << 32), NT);
         uint64_t total_libm_err = 0;
-        for (int fn = start_fn; fn < 42; ++fn) {
+        for (int fn = start_fn; fn < 44; ++fn) {
             uint64_t t0 = now_ns();
             pthread_t th[NT];
             SweepArg args[NT];

@@ -1040,6 +1040,46 @@ Backed by [AsIf/Optimizations/NormCdfCompare.lean](../AsIf/Optimizations/NormCdf
   - `normcdff(x) > 0.95f`: **`0.0311 ns/el`** vs `glibc` `5.9309 ns/el` (**`190.41×` speedup!**)
   - `erfcxf(x) < 0.5f`: **`0.0310 ns/el`** vs `glibc` `6.8110 ns/el` (**`219.95×` speedup!**)
 
+## 43rd–44th Pure-FP32 0-ULP Kernels (`944.9 BILLION` Verified Evaluations, `0 B` Extra LUTs, Real-Silicon Bug Caught in NVIDIA CUDA `normcdfinv(double)`!): `as_if_erfinvf_cr` & `as_if_normcdfinvf_cr` (`ndtrif`) + LLVM 23 `as-if-erfinv` Pass (`2,852×` / `2,737×` Speedups!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **44
+zero-extra-LUT pure-FP32 0-ULP functions (`188,978,561,024` exhaustively
+verified binary32 inputs across ALL FIVE physical backends = `944,892,805,120`
+(`944.9 BILLION`) evaluations with `0` errors!)**, adding Inverse Error Function
+`erfinvf(x)` and Probit / Inverse Standard Normal CDF `normcdfinvf(p)` =
+`Φ⁻¹(p)` (both CUDA built-ins and PyTorch `torch.special.{erfinv,ndtri}`,
+completely absent from `glibc`, macOS `libSystem`, and Apple Metal 4!):
+- **Zero-Extra-LUT 1-Step Cubic Halley Architecture**: A 10-float Chebyshev seed (`27–30` bits) followed by a SINGLE double-float cubic Halley step reusing `ASIF_ERF0`, `ASIF_ERF_SEG`, `ASIF_ZERFCX`, `asif_exp_df_scaled`, and `as_if_logf_cr`, using exact overflow/underflow-free `erfcx(y₀) − q · exp(y₀²)` all the way down to subnormal `p = FLT_TRUE_MIN = 2⁻¹⁴⁹` (`-14.34f`)!
+- **`as_if_erfinvf_cr`** (`erf⁻¹(x)`): ONLY **6 positive hard points** across all $2^{32}$ inputs (`0 B` extra LUTs), **`0 / 4,294,967,296`** diffs against 160-digit exact AND NVIDIA CUDA `erfinv(double)`.
+- **`as_if_normcdfinvf_cr`** (`Φ⁻¹(p)` / `ndtrif(p)`): ONLY **25 hard points** across all $2^{32}$ inputs (`0 B` extra LUTs) — **AND CATCHES A REAL-SILICON BUG IN NVIDIA CUDA'S DOUBLE-PRECISION `normcdfinv(double)`** on physical Tesla T4 (`sm_75`):
+  - At `p = 0x34378022` (`1.709 × 10⁻⁷`), the exact 160-digit value of `Φ⁻¹(p)` sits **`-0.787` `binary64` ULPs below the `binary32` midpoint** (NOT a double-rounding trap — even correctly-rounded `binary64` MUST round to `0xc0a32972`!).
+  - Our zero-FP64 pure-FP32 `as_if_normcdfinvf_cr` returns exact **`0xc0a32972`**, whereas NVIDIA CUDA's `normcdfinv(double)` on Tesla T4 misrounds to **`0xc0a32973`** (`f64_diffs = 1 / 4,294,967,296`, witnessed in `AsIf.ErfInvCompare.cuda_fp64_normcdfinv_misround_witness`)!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Zen 5 AVX-512** | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Vendor Errors (Metal 4 Winitzki / CUDA Builtin)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_erfinvf_cr`** | **`0 B` / `6`** | **`0 / 4,294,967,296`** | `e3d3e25a78f54674` | `29.263 ns/el` (`4.55×` vs scalar) | **`5.39 Gelem/s`** (`431.4 ms`) | **`7.10 Gelem/s` (`3.36×` vs FP64!)** | `2,130,651,754` (`49.61%`) / **`974,096,422` (`22.68%`)** |
+| **`as_if_normcdfinvf_cr`** | **`0 B` / `25`** | **`0 / 4,294,967,296`** | `cdc0e6bb93700b32` | `40.721 ns/el` (`3.37×` vs scalar) | **`3.33 Gelem/s`** (`1058.6 ms`) | **`6.76 Gelem/s` (`3.67×` vs FP64!)** | `1,920,983,613` (`44.73%`) / **`612,507,325` (`14.26%`)** |
+
+- **44-Function Cumulative Evidence (`944.9 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 8.59B` (`14.84 s` + `77.74 s`).
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_erfinv_evidence.txt`): `0 / 8.59B` (`29.97` / `39.99 ns/el`, `3.00×` / `2.36×` vs scalar).
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_erfinv_evidence.txt`): `0 / 8.59B` (`5.39` / `3.33 Gelem/s`), bringing cumulative Metal 4 errors across ALL 44 functions past 41B to **`41,038,865,844` (`41.04 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_erfinv_evidence.txt`): `6,962` PTX lines, **`0` approx leaks**, `0 / 8.59B` true 160-digit errors (**beating NVIDIA CUDA's own `normcdfinv(double)` at `0x34378022`!**), **`7.10`/`6.76 Gelem/s`** (`3.36×`/`3.67×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 44 functions to **`23,441,842,818` (`23.44 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-erfinv` ([llvm/ErfInv.h](../llvm/ErfInv.h))
+
+Backed by [AsIf/Optimizations/ErfInvCompare.lean](../AsIf/Optimizations/ErfInvCompare.lean)
+(`erfinv_pole_domain_lt_iff`, `erfinv_out_of_domain_refutation`,
+`normcdfinv_unit_domain_lt_iff`, `erfinv_pole_eq_inf_exact`, and
+`cuda_fp64_normcdfinv_misround_witness`):
+- **FileCheck & Refusal Controls** ([tests/llvm/erfinv.ll](../tests/llvm/erfinv.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/erfinv_native.c](../tests/llvm/erfinv_native.c), `make erfinv-ir erfinv-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`73.20 s`, exact closed-domain `[-1, 1]` / `[0, 1]` guards + unique `±Inf` poles + `-0.0f` handling)
+  - `erfinvf(x) > 1.0f`: **`0.0472 ns/el`** vs `cr_scalar` `134.6437 ns/el` (**`2,852.26×` speedup!**)
+  - `normcdfinvf(p) > 1.96f`: **`0.0508 ns/el`** vs `cr_scalar` `139.1746 ns/el` (**`2,737.02×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native replay
 ```
