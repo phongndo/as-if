@@ -355,3 +355,16 @@ For the [magnitude-ordered addition](addition-errors.md#a-shorter-avx-512dq-alte
 check on z, run `make eft-twosum-abs-text`. This requires AVX-512DQ.
 It also runs in `make check`. The two printed counts of `007ffffe`
 are in hexadecimal and refer to the same family in reversed input orders.
+
+Both cross-CPU scripts also check [underflow in TwoProd](product-errors.md).
+The last line of `tests/cross/twoprod.words` gives hexadecimal counts of
+finite products, inexact residuals, and inexact residuals with a normal
+rounded product. To isolate the inherited x86 leaf, use these commands
+in a checkout with the test and the baseline revision.
+
+```sh
+mkdir -p build/cross
+jj file show -r 75a79f76 kernels/x86_64/eft_twoprod.S >build/cross/inherited-prod.S
+clang -O2 -Wall -Wextra -Werror -ffp-contract=off tests/cross/twoprod.c build/cross/inherited-prod.S -o build/cross/product
+build/cross/product | diff -u tests/cross/twoprod.words -
+```
