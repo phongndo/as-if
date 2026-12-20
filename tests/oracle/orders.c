@@ -66,6 +66,9 @@ static int check_rounding(const char *name, unary_mpfr op, uint32_t u,
 }
 
 int main(void) {
+  if (check_rounding("sin", mpfr_sin, 0x46199998, 0xbeb1fa5d, 0xbeb1fa5e) ||
+      check_rounding("sin", mpfr_sin, 0xc6199998, 0x3eb1fa5d, 0x3eb1fa5e))
+    return 1;
   if (check_rounding("exp2", mpfr_exp2, 0x3b429d37, 0x3f804385, 0x3f804384) ||
       check_rounding("exp2", mpfr_exp2, 0xbcf3a937, 0x3f7ac6b1, 0x3f7ac6b0) ||
       check_rounding("log", mpfr_log, 0x3c413d3a, 0xc08e158f, 0xc08e1590) ||

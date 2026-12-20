@@ -330,3 +330,32 @@ precision and iteration count affect success but cannot justify a
 false comparison. This is a rational-cut specification of the limit.
 A connection to a real analysis library, evaluation of the C code
 and compiler preservation are separate obligations.
+
+## A missed sine midpoint
+
+**Refuted** for the original scalar header, including a targeted
+rebuild from `75a79f76`. The
+[full sinf scan](../tests/oracle/evidence/sinf-4b93645a.txt.gz)
+at `4b93645a` used binary
+`437246b23f2c0fe3b4354266d3167a34ed9887684c3a134f5f0917ece620f2b2`
+and the [exp2 range convention](exp2-rounding.md#evidence-and-replay).
+Across all 2³² inputs these are the only differences. Replay
+`build/oracle sinf 46199998` and `build/oracle sinf c6199998` at
+that revision. There were no unresolved inputs.
+
+| Input | Binary64 rounding | Inherited and via binary64 | Direct binary32 |
+|---|---|---|---|
+| `46199998` | `-0x1.63f4bbp-2` | `beb1fa5e` | `beb1fa5d` |
+| `c6199998` | `0x1.63f4bbp-2` | `3eb1fa5e` | `3eb1fa5d` |
+
+Arb bounds give a magnitude strictly between
+0.347613260149955729948638715 and 0.347613260149955729948638716.
+In both rows the intermediate binary64 word is exactly a binary32
+midpoint. The same two wrong outputs reproduced on the M5 Pro
+CPU and GPU, in AVX-512 and NEON mixed lanes, and with both
+`sinf` and narrowed `sin` in the system libm on z.
+[CORE-MATH sinf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/sin/sinf.c)
+returned both direct results with Clang 23.1.5 and
+`-O2 -std=c11 -fno-fast-math -ffp-contract=off -fno-builtin-sin -fno-builtin-sinf -mfma`.
+Agreement with a binary64 proxy can hide the error even if the
+library is perfectly rounded to binary64.
