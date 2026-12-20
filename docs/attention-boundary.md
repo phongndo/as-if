@@ -122,7 +122,7 @@ case, not a Cartesian product of all inputs and shifts.
 [Two inputs](../tests/kernels/softmax_range.c) disagree on AVX-512
 at `75a79f76` and again after correcting the single shift at `4da1c905`.
 Each row has 16 copies of x followed by 16 of y. Use
-`clang -std=c11 -O3 -march=x86-64-v4 -fno-fast-math -ffp-contract=off tests/kernels/softmax_range.c -lm -o build/range`
+`clang -std=c11 -O3 -march=x86-64-v4 -fno-fast-math -ffp-contract=off tests/kernels/softmax_range.c kernels/x86_64/online_rescale.S -lm -o build/range`
 and run `./build/range`. The comparison is against the specified scalar
 order, without claiming real softmax is correctly rounded.
 
@@ -136,3 +136,31 @@ the scalar result and shifted weight are normal. The second rounds the
 shifted weight to `00795668` and scales the reciprocal exactly. The
 baseline moves the scale without testing either precondition. Each
 example disagrees at all 16 low-score outputs.
+
+[ScaleRNE.unsafe_transfer](../AsIf/Optimizations/ScaleRNE.lean) derives all
+four words from the stated p, r and gap. In the same file
+`move_to_reciprocal` proves a sufficient condition. Let l be the shift to
+the local peak and d the remaining shift. If both p scaled down by l+d
+and r scaled down by d stay normal, moving d from p to r leaves the exact
+product and thus its rounded value unchanged, even for a subnormal result.
+Some subnormal shifts are exact too. The guard conservatively rejects them.
+
+The [AVX-512 softmax](../kernels/x86_64/llm_softmax.h) tracks the
+minimum exponent and computes the full row spread S. In the documented
+score range (rounded integer peaks between −10⁶ and 10⁶), the reduced
+argument lies in [−0.5, 0.5]. Around 0.5 the addition can round a
+neighbor onto the integer, and the subsequent subtraction rounds to
+−0.5. For the fixed polynomial, bounding the absolute coefficients
+and rounding each bound outward gives |p23| < .27, |p45| < .012,
+|p67| < .00017, |p47| < .013, |p27| < .28 and the penultimate FMA
+below .84 in magnitude. Thus p > .5. The normal shift test
+S ≤ 125 and S < exponent_field(r) suffices for every lane. These
+argument and polynomial estimates are manual. A row failing the guard
+recomputes weights directly at the final peak, avoiding two successive
+roundings. Both paths retain the online denominator. The checks target
+the scalar **online** order.
+
+On z, `make softmax-range` reproduced both scalar words in the table and
+found zero differences from the scalar online kernels in 1,129,536 more
+softmax and attention outputs from 4,096 generated rows. This includes
+the heap allocation path beyond 512 chunks. The test is empirical.

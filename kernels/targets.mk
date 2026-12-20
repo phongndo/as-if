@@ -1338,3 +1338,14 @@ scale-down: build/test-scale-down build/test-attention-boundary
 
 scale-down-classes: build/test-scale-down
 	./build/test-scale-down --classes
+
+ifeq ($(ARCH),x86_64)
+.PHONY: softmax-range
+check: softmax-range
+
+build/test-softmax-range: tests/kernels/softmax_range.c kernels/x86_64/llm_softmax.h kernels/x86_64/scale_down.h build/online_rescale-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -march=x86-64-v4 $< build/online_rescale-x86_64.o -lm -o $@
+
+softmax-range: build/test-softmax-range
+	./$<
+endif

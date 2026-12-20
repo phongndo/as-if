@@ -32,9 +32,8 @@ static inline float asif_sm_u2f(uint32_t u) {
 
 #include "scale_down.h"
 
-/* Canonical deterministic exp2(f) on f in [-0.5, 0.5] using exact non-contracted FMA Estrin tree.
- * 3-level FMA depth (vs 7 for Horner), max error < 0.87 ULP; 100% bit-exact across
- * Zen 5 AVX-512, AMD RDNA 2 Vulkan, Apple M5 Pro NEON, and Apple M5 Pro Metal 4 GPU! */
+/* Fixed degree-seven approximation on [-0.5, 0.5], with explicit FMA.
+ * The range bound used for scaling is explained in attention-boundary.md. */
 static inline float asif_exp2_poly_scalar(float f) {
     const float c7 = asif_sm_u2f(0x377febc9u); /* 1.525273e-5 */
     const float c6 = asif_sm_u2f(0x39218499u); /* 1.540353e-4 */
@@ -357,6 +356,12 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
     int chunk_e_stack[512];
     int *chunk_e = (n / 16 <= 512) ? chunk_e_stack : (int *)malloc((n / 16) * sizeof(int));
 
+    if (!chunk_e) {
+        asif_softmax_online_pow2_scalar(x, out, n, 16);
+        return;
+    }
+    __m512 min_peak = _mm512_set1_ps(INFINITY);
+
     /* Pass 1: 2x-unrolled fused sweep (32 floats/iter) with zero libm calls */
     size_t c = 0;
     for (; c + 32 <= n; c += 32) {
@@ -371,6 +376,7 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
         __m512 vp0 = asif_exp2_poly_avx512(vf0);
         __m512 vp1 = asif_exp2_poly_avx512(vf1);
 
+        min_peak = _mm512_min_ps(min_peak, _mm512_min_ps(vnf0, vnf1));
         float cm0 = _mm512_reduce_max_ps(vnf0);
         float cm1 = _mm512_reduce_max_ps(vnf1);
         int ce0 = (int)cm0, ce1 = (int)cm1;
@@ -406,6 +412,7 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
         __m512 vnf = _mm512_roundscale_ps(_mm512_add_ps(vt, vhalf), _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
         __m512 vf = _mm512_sub_ps(vt, vnf);
         __m512 vp = asif_exp2_poly_avx512(vf);
+        min_peak = _mm512_min_ps(min_peak, vnf);
         float cmax_f = _mm512_reduce_max_ps(vnf);
         int ce = (int)cmax_f;
         chunk_e[c >> 4] = ce;
@@ -423,12 +430,28 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
             run_sum = run_sum + asif_scalef_ss_down(csum, run_e - ce);
         }
     }
-    /* Moving the rescale to the reciprocal requires exact scaling of both factors. */
+    /* ScaleRNE.move_to_reciprocal. Each weight is >= 0.5 before
+     * scaling. Check the weight and the reciprocal separately. */
     const float inv = 1.0f / run_sum;
-    for (size_t i = 0; i < n; i += 16) {
-        int delta = run_e - chunk_e[i >> 4];
-        __m512 vinv = _mm512_set1_ps(asif_scalef_ss_down(inv, delta));
-        _mm512_storeu_ps(out + i, _mm512_mul_ps(_mm512_loadu_ps(out + i), vinv));
+    const int spread = run_e - (int)_mm512_reduce_min_ps(min_peak);
+    if (spread <= 125 && spread < (int)(asif_sm_f2u(inv) >> 23)) {
+        for (size_t i = 0; i < n; i += 16) {
+            int delta = run_e - chunk_e[i >> 4];
+            __m512 vinv = _mm512_set1_ps(asif_scalef_ss_down(inv, delta));
+            _mm512_storeu_ps(out + i, _mm512_mul_ps(_mm512_loadu_ps(out + i), vinv));
+        }
+    } else {
+        /* A stored local weight may already be rounded. Recompute at
+         * the final scale, avoiding a second shift of a subnormal. */
+        const __m512 peak = _mm512_set1_ps((float)run_e);
+        for (size_t i = 0; i < n; i += 16) {
+            __m512 t = _mm512_mul_ps(_mm512_loadu_ps(x + i), vlog2e);
+            __m512 e = _mm512_roundscale_ps(_mm512_add_ps(t, vhalf),
+                                           _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+            __m512 p = asif_exp2_poly_avx512(_mm512_sub_ps(t, e));
+            __m512 w = _mm512_scalef_ps(p, _mm512_sub_ps(e, peak));
+            _mm512_storeu_ps(out + i, _mm512_mul_ps(w, _mm512_set1_ps(inv)));
+        }
     }
     if (chunk_e != chunk_e_stack) free(chunk_e);
 }

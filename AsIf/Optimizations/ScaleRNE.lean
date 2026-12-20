@@ -169,4 +169,39 @@ theorem scalef_eq (nan : Nat) {a b s : Nat}
     rw [ite_eq_right hneg']
     simp only [Int.natAbs_neg, Int.natAbs_natCast, roundMag]
 
+
+/-- Move d of the l+d exponent steps from a weight p to a reciprocal r.
+The guard requires normal shifted factors. No normality assumption on
+the rounded *product* is necessary. -/
+theorem move_to_reciprocal (g : Format) (nan : Nat) {p r l d : Nat}
+    (hp : p < g.inf) (hr : r < g.inf)
+    (wp : g.n + (l+d)*g.n ≤ p) (wr : g.n + d*g.n ≤ r) :
+    fmul g .rn nan (p - (l+d)*g.n) r =
+    fmul g .rn nan (p - l*g.n) (r - d*g.n) := by
+  rw [Nat.add_mul] at wp ⊢
+  rw [← Nat.sub_sub]
+  have w : g.n + d*g.n ≤ p - l*g.n := by omega
+  rw [fmul_nonneg_rn g _ (by omega) hr, fmul_nonneg_rn g _ (by omega) (by omega)]
+  congr 1
+  calc
+    _ = value g.n (p-l*g.n-d*g.n) * (value g.n (r-d*g.n) * 2^d) := by
+      rw [value_sub_mul_n g.nt wr]
+    _ = _ := by
+      rw [← Nat.mul_assoc, Nat.mul_right_comm, value_sub_mul_n g.nt w]
+
+/-- Below the normal range on either side, moving that factor can
+change even a normal output. All four results are rounded in the model. -/
+theorem unsafe_transfer :
+    let scalar := fun p r s => fmul f .rn 0x7fc00000 (down f 23 p s) r
+    let moved := fun p r s => fmul f .rn 0x7fc00000 p (down f 23 r s)
+    scalar 0x3fb4e849 0x3d7aee4d 122 = 0x00b1533e ∧
+    moved  0x3fb4e849 0x3d7aee4d 122 = 0x00b1533d ∧
+    scalar 0x3f72acd1 0x3d800000 126 = 0x00079566 ∧
+    moved  0x3f72acd1 0x3d800000 126 = 0x00079567 := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_⟩
+  all_goals
+    rw [fmul_nonneg_rn f _ (by decide) (by decide)]
+    apply round_eq_of_bracket <;> (try unfold Above) <;> decide
+
 end AsIf.ScaleRNE

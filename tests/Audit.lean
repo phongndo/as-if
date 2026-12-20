@@ -1382,3 +1382,5 @@ run_cmd do
 #print axioms AsIf.ScaleRNE.round_small
 #print axioms AsIf.ScaleRNE.down_eq_round
 #print axioms AsIf.ScaleRNE.scalef_eq
+#print axioms AsIf.ScaleRNE.move_to_reciprocal
+#print axioms AsIf.ScaleRNE.unsafe_transfer
