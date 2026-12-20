@@ -395,9 +395,10 @@ static inline void asif_cpu_pause(void) {
 }
 
 typedef void (*AsIfRangeFn)(void *ctx, size_t i0, size_t i1);
+typedef void (*AsIfStrideFn)(void *ctx, size_t tid, size_t nt);
 
 typedef struct {
-    int mode; /* 0 = single GEMM, 1 = range fn, 2 = multi-GEMM (fused QKV / Gate+Up) */
+    int mode; /* 0 = single GEMM, 1 = range fn, 2 = multi-GEMM, 3 = strided fn */
     const AsIfQ4Block *W;
     const AsIfQ4Packed *P;
     const AsIfQ8Block *X;
@@ -410,6 +411,7 @@ typedef struct {
     float *Ym[3];
     size_t Mm[3];
     AsIfRangeFn fn;
+    AsIfStrideFn sfn;
     void *ctx;
     size_t N;
 } AsIfGemmJob;
@@ -417,10 +419,10 @@ typedef struct {
 typedef struct {
     int n_threads;
     pthread_t threads[15];
-    _Atomic uint64_t gen;
-    _Atomic int done_cnt;
-    _Atomic int stop;
-    AsIfGemmJob job;
+    _Alignas(64) _Atomic uint64_t gen;
+    _Alignas(64) _Atomic int done_cnt;
+    _Alignas(64) _Atomic int stop;
+    _Alignas(64) AsIfGemmJob job;
 } AsIfPool;
 
 typedef struct {
@@ -428,24 +430,32 @@ typedef struct {
     int tid;
 } AsIfPoolArg;
 
+static inline void asif_balanced_slice(size_t total, int tid, int nt, size_t *out0, size_t *out1) {
+    size_t base = total / (size_t)nt;
+    size_t rem  = total % (size_t)nt;
+    size_t t    = (size_t)tid;
+    size_t p0   = t * base + (t < rem ? t : rem);
+    *out0 = p0;
+    *out1 = p0 + base + (t < rem ? 1u : 0u);
+}
+
 static inline void asif_gemm_slice(const AsIfGemmJob *J, int tid, int nt) {
+    if (J->mode == 3) {
+        J->sfn(J->ctx, (size_t)tid, (size_t)nt);
+        return;
+    }
     if (J->mode == 1) {
-        size_t chunk = (J->N + (size_t)nt - 1u) / (size_t)nt;
-        size_t i0 = (size_t)tid * chunk;
-        if (i0 >= J->N) return;
-        size_t i1 = i0 + chunk;
-        if (i1 > J->N) i1 = J->N;
-        J->fn(J->ctx, i0, i1);
+        size_t i0, i1;
+        asif_balanced_slice(J->N, tid, nt, &i0, &i1);
+        if (i0 < i1) J->fn(J->ctx, i0, i1);
         return;
     }
     if (J->mode == 2) {
         size_t total_panels = 0;
         for (int k = 0; k < J->n_mats; k++) total_panels += (J->Mm[k] + 15u) >> 4;
-        size_t p_per_t = (total_panels + (size_t)nt - 1u) / (size_t)nt;
-        size_t p0 = (size_t)tid * p_per_t;
-        if (p0 >= total_panels) return;
-        size_t p1 = p0 + p_per_t;
-        if (p1 > total_panels) p1 = total_panels;
+        size_t p0, p1;
+        asif_balanced_slice(total_panels, tid, nt, &p0, &p1);
+        if (p0 >= p1) return;
         size_t cur = 0;
         for (int k = 0; k < J->n_mats; k++) {
             size_t np = (J->Mm[k] + 15u) >> 4;
@@ -464,10 +474,11 @@ static inline void asif_gemm_slice(const AsIfGemmJob *J, int tid, int nt) {
     }
     size_t M = J->M, nb = J->nb, B = J->B;
     size_t n_panels = (M + 15u) >> 4;
-    size_t p_per_t = (n_panels + (size_t)nt - 1u) / (size_t)nt;
-    size_t r0 = ((size_t)tid * p_per_t) << 4;
-    if (r0 >= M) return;
-    size_t r1 = r0 + (p_per_t << 4);
+    size_t p0, p1;
+    asif_balanced_slice(n_panels, tid, nt, &p0, &p1);
+    if (p0 >= p1) return;
+    size_t r0 = p0 << 4;
+    size_t r1 = p1 << 4;
     if (r1 > M) r1 = M;
     asif_q4_packed_gemm_range(J->W, J->P, J->X, J->Y, M, nb, B, r0, r1);
 }
@@ -493,7 +504,10 @@ static void *asif_pool_worker(void *arg) {
 static inline AsIfPool *asif_pool_create(int n_threads) {
     if (n_threads < 1) n_threads = 1;
     if (n_threads > 16) n_threads = 16;
-    AsIfPool *P = (AsIfPool *)calloc(1, sizeof(AsIfPool));
+    void *ptr = NULL;
+    if (posix_memalign(&ptr, 64, sizeof(AsIfPool)) != 0) return NULL;
+    AsIfPool *P = (AsIfPool *)ptr;
+    memset(P, 0, sizeof(AsIfPool));
     P->n_threads = n_threads;
     atomic_init(&P->gen, 0);
     atomic_init(&P->done_cnt, 0);
@@ -565,6 +579,17 @@ static inline void asif_pool_for(AsIfPool *P, size_t N, AsIfRangeFn fn, void *ct
     asif_pool_dispatch(P, J);
 }
 
+static inline void asif_pool_strided(AsIfPool *P, AsIfStrideFn sfn, void *ctx) {
+    AsIfGemmJob J;
+    memset(&J, 0, sizeof(J));
+    J.mode = 3; J.sfn = sfn; J.ctx = ctx;
+    if (!P || P->n_threads <= 1) {
+        sfn(ctx, 0, 1);
+        return;
+    }
+    asif_pool_dispatch(P, J);
+}
+
 /* Single-token autoregressive forward step across all M->n_layers layers.
  * If logits_out != NULL, computes final norm + tied LM-head and returns greedy argmax. */
 static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
@@ -582,8 +607,11 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
 
     float h[1024], x1[1024], q[1024], k[512], v[512], attn[1024], o[1024], h_mid[1024];
     float gate[2048], up[2048], ffn[2048], down[1024];
+    float rope_inv[32], rope_cos[32], rope_sin[32];
     AsIfQ8Block qd[32], qff[64];
 
+    asif_rope_precompute_inv_freq(rope_inv, M->rope_neg_step_bits);
+    asif_rope_precompute_pos(rope_cos, rope_sin, pos, rope_inv);
     asif_smol_embed_token(M, tok, h);
 
     for (uint32_t l = 0; l < M->n_layers; l++) {
@@ -601,8 +629,8 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
             asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
         }
 
-        asif_rope_apply_base(q, M->n_heads,    pos, M->rope_neg_step_bits);
-        asif_rope_apply_base(k, M->n_heads_kv, pos, M->rope_neg_step_bits);
+        asif_rope_apply_table(q, M->n_heads,    rope_cos, rope_sin);
+        asif_rope_apply_table(k, M->n_heads_kv, rope_cos, rope_sin);
         for (size_t kh = 0; kh < M->n_heads_kv; kh++) {
             memcpy(Kl + (kh * max_t + (size_t)pos) * 64u, k + kh * 64u, 64u * sizeof(float));
             memcpy(Vl + (kh * max_t + (size_t)pos) * 64u, v + kh * 64u, 64u * sizeof(float));
@@ -654,8 +682,11 @@ static inline uint32_t asif_smol_forward_token_paged(const AsIfSmolModel *M,
 
     float h[1024], x1[1024], q[1024], k[512], v[512], attn[1024], o[1024], h_mid[1024];
     float gate[2048], up[2048], ffn[2048], down[1024];
+    float rope_inv[32], rope_cos[32], rope_sin[32];
     AsIfQ8Block qd[32], qff[64];
 
+    asif_rope_precompute_inv_freq(rope_inv, M->rope_neg_step_bits);
+    asif_rope_precompute_pos(rope_cos, rope_sin, pos, rope_inv);
     asif_smol_embed_token(M, tok, h);
 
     for (uint32_t l = 0; l < M->n_layers; l++) {
@@ -671,8 +702,8 @@ static inline uint32_t asif_smol_forward_token_paged(const AsIfSmolModel *M,
             asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
         }
 
-        asif_rope_apply_base(q, M->n_heads,    pos, M->rope_neg_step_bits);
-        asif_rope_apply_base(k, M->n_heads_kv, pos, M->rope_neg_step_bits);
+        asif_rope_apply_table(q, M->n_heads,    rope_cos, rope_sin);
+        asif_rope_apply_table(k, M->n_heads_kv, rope_cos, rope_sin);
         asif_paged_write_kv_layer(P, S, l, (size_t)pos, k, v);
 
         asif_mha_pow2_paged_gqa(q, P, S, l, attn, M->n_heads, M->n_heads_kv, (size_t)pos + 1u);
@@ -706,8 +737,10 @@ typedef struct {
     const AsIfSmolModel *M;
     const AsIfSmolLayer *L;
     uint32_t pos0;
+    size_t B;
     size_t max_t;
     float *H, *X1, *Q, *K, *V, *Attn, *O, *Gate, *Up, *Ffn, *Kl, *Vl;
+    float *RopeCos, *RopeSin;
     AsIfQ8Block *Qd, *Qff;
 } AsIfPrefillCtx;
 
@@ -724,18 +757,20 @@ static void asif_pf_rope_kv(void *p, size_t b0, size_t b1) {
     size_t D = C->M->D, kv_dim = C->M->n_heads_kv * C->M->d_head;
     for (size_t b = b0; b < b1; b++) {
         uint32_t pos = C->pos0 + (uint32_t)b;
-        asif_rope_apply_base(C->Q + b * D,      C->M->n_heads,    pos, C->M->rope_neg_step_bits);
-        asif_rope_apply_base(C->K + b * kv_dim, C->M->n_heads_kv, pos, C->M->rope_neg_step_bits);
+        const float *rc = C->RopeCos + b * 32u;
+        const float *rs = C->RopeSin + b * 32u;
+        asif_rope_apply_table(C->Q + b * D,      C->M->n_heads,    rc, rs);
+        asif_rope_apply_table(C->K + b * kv_dim, C->M->n_heads_kv, rc, rs);
         for (size_t kh = 0; kh < C->M->n_heads_kv; kh++) {
             memcpy(C->Kl + (kh * C->max_t + (size_t)pos) * 64u, C->K + b * kv_dim + kh * 64u, 64u * sizeof(float));
             memcpy(C->Vl + (kh * C->max_t + (size_t)pos) * 64u, C->V + b * kv_dim + kh * 64u, 64u * sizeof(float));
         }
     }
 }
-static void asif_pf_mha(void *p, size_t b0, size_t b1) {
+static void asif_pf_mha_strided(void *p, size_t tid, size_t nt) {
     AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
     size_t D = C->M->D, nb_d = D / 32u;
-    for (size_t b = b0; b < b1; b++) {
+    for (size_t b = tid; b < C->B; b += nt) {
         uint32_t pos = C->pos0 + (uint32_t)b;
         asif_mha_pow2_causal_gqa(C->Q + b * D, C->Kl, C->Vl, C->Attn + b * D,
                                  C->M->n_heads, C->M->n_heads_kv, C->max_t, (size_t)pos + 1u);
@@ -765,6 +800,15 @@ static void asif_pf_res2(void *p, size_t b0, size_t b1) {
     for (size_t b = b0; b < b1; b++)
         asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
 }
+static void asif_pf_res2_norm1(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D, nb_d = D / 32u;
+    for (size_t b = b0; b < b1; b++) {
+        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
+        as_if_rmsnorm32_row(C->X1 + b * D, C->H + b * D, C->L->attn_norm, D, C->M->eps);
+        asif_e8m0_quantize_q8(C->X1 + b * D, C->Qd + b * nb_d, nb_d);
+    }
+}
 
 /* Batched prompt prefill of B tokens starting at pos0.
  * Computes the EXACT same canonical IEEE-754 operations per token as B=1 sequential prefill,
@@ -793,19 +837,27 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
     float *Gate = (float *)malloc(B * D_ff * sizeof(float));
     float *Up   = (float *)malloc(B * D_ff * sizeof(float));
     float *Ffn  = (float *)malloc(B * D_ff * sizeof(float));
+    float *RopeCos = (float *)malloc(B * 32u * sizeof(float));
+    float *RopeSin = (float *)malloc(B * 32u * sizeof(float));
     AsIfQ8Block *Qd  = (AsIfQ8Block *)malloc(B * nb_d * sizeof(AsIfQ8Block));
     AsIfQ8Block *Qff = (AsIfQ8Block *)malloc(B * nb_ff * sizeof(AsIfQ8Block));
 
-    for (size_t b = 0; b < B; b++) asif_smol_embed_token(M, toks[b], H + b * D);
+    float rope_inv[32];
+    asif_rope_precompute_inv_freq(rope_inv, M->rope_neg_step_bits);
+    for (size_t b = 0; b < B; b++) {
+        asif_smol_embed_token(M, toks[b], H + b * D);
+        asif_rope_precompute_pos(RopeCos + b * 32u, RopeSin + b * 32u, pos0 + (uint32_t)b, rope_inv);
+    }
 
-    AsIfPrefillCtx ctx = { M, NULL, pos0, max_t, H, X1, Q, K, V, Attn, O, Gate, Up, Ffn, NULL, NULL, Qd, Qff };
+    AsIfPrefillCtx ctx = { M, &M->layers[0], pos0, B, max_t, H, X1, Q, K, V, Attn, O, Gate, Up, Ffn, NULL, NULL, RopeCos, RopeSin, Qd, Qff };
+    asif_pool_for(pool, B, asif_pf_norm1, &ctx);
+
     for (uint32_t l = 0; l < M->n_layers; l++) {
         const AsIfSmolLayer *L = &M->layers[l];
         ctx.L  = L;
         ctx.Kl = K_cache + (size_t)l * kv_layer_stride;
         ctx.Vl = V_cache + (size_t)l * kv_layer_stride;
 
-        asif_pool_for(pool, B, asif_pf_norm1, &ctx);
         {
             const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
             const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
@@ -815,7 +867,7 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
         }
 
         asif_pool_for(pool, B, asif_pf_rope_kv, &ctx);
-        asif_pool_for(pool, B, asif_pf_mha, &ctx);
+        asif_pool_strided(pool, asif_pf_mha_strided, &ctx);
         asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, Qd, O, D, nb_d, B);
         asif_pool_for(pool, B, asif_pf_res_norm2, &ctx);
         {
@@ -827,7 +879,12 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
         }
         asif_pool_for(pool, B, asif_pf_swiglu, &ctx);
         asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, Qff, O, D, nb_ff, B);
-        asif_pool_for(pool, B, asif_pf_res2, &ctx);
+        if (l + 1u < M->n_layers) {
+            ctx.L = &M->layers[l + 1u];
+            asif_pool_for(pool, B, asif_pf_res2_norm1, &ctx);
+        } else {
+            asif_pool_for(pool, B, asif_pf_res2, &ctx);
+        }
     }
 
     as_if_rmsnorm32_row(X1, H + (B - 1u) * D, M->output_norm, D, M->eps);
@@ -836,7 +893,7 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
     uint32_t next_tok = asif_greedy_argmax(last_logits_out, M->vocab);
 
     free(H); free(X1); free(Q); free(K); free(V); free(Attn); free(O);
-    free(Gate); free(Up); free(Ffn); free(Qd); free(Qff);
+    free(Gate); free(Up); free(Ffn); free(RopeCos); free(RopeSin); free(Qd); free(Qff);
     return next_tok;
 }
 

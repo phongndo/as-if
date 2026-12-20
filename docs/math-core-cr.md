@@ -317,6 +317,31 @@ than CUDA FP64**:
 | **Subtotal (Fn 7–12)** | **`0 / 25,769,803,776`** | **`16,777,284`** | **`808,016,346`** | `3.02–21.14` | `0.87–6.21` | **`2.95×–4.74×`** |
 | **Combined 12-Fn Total** | **`0 / 51,539,607,552`** | **`16,777,285`** (incl. `cos` TMD!) | **`2,275,040,172`** | Zero FP64! | — | **0 approx PTX** |
 
+### Complete 12-Function 4-Wide ARM64 NEON Verification & Apple macOS `libSystem` All-$2^{32}$ Census (Apple M5 Pro)
+
+[kernels/aarch64/math_core_neon.h](../kernels/aarch64/math_core_neon.h)
+vectorizes **all twelve** pure-FP32 0-ULP functions to 4-wide ARM64 NEON
+(`float32x4_t`, including 4-wide branchless Boldo-Melquiond round-to-odd
+`asif_nmc_rto_add3` and register-resident `vqtbl2q_u8` 256-bit Bloom filters)
+and was exhaustively swept across all `51,539,607,552` (`12 × 2^32`) inputs on
+physical **Apple M5 Pro (`arm64`, 12 threads)** via
+[tests/kernels/math_core_neon.c](../tests/kernels/math_core_neon.c) (`--new` / `--all`):
+
+| Function | M5 Pro NEON vs Scalar CR (all $2^{32}$) | NEON (`ns/el`) | Scalar CR (`ns/el`) | Speedup vs Scalar | **Apple macOS `libSystem`/Naive Errors (all $2^{32}$)** | First macOS Error Witness |
+| :--- | :---: | ---: | ---: | ---: | ---: | :--- |
+| **`sigmoidf`** | **`0 / 4,294,967,296`** (`4.80 s`) | **`9.90`** | `27.10` | **`2.74×`** | `170,695,492` | `u=0x33bffff6` (`0x3f000001` vs `0x3f000000`) |
+| **`siluf`** | **`0 / 4,294,967,296`** (`5.39 s`) | **`9.66`** | `26.89` | **`2.78×`** | `176,151,064` | `u=0x00000001` (`0x00000000` vs `0x00000001`) |
+| **`geluf`** | **`0 / 4,294,967,296`** (`20.67 s`) | **`23.45`** | `66.91` | **`2.85×`** | `164,258,827` | `u=0x00000001` (`0x00000000` vs `0x00000001`) |
+| **`expf`** | **`0 / 4,294,967,296`** (`7.09 s`) | **`5.31`** | `13.46` | **`2.53×`** | **`2,041,856`** (`12×` glibc!) | `u=0x337ffff1` (`0x3f800001` vs `0x3f800000`) |
+| **`logf`** | **`0 / 4,294,967,296`** (`12.97 s`) | **`7.98`** | `20.34` | **`2.55×`** | `13,537` | `u=0x0002f4de` (`0xc2b6358a` vs `0xc2b63589`) |
+| **`atanf`** | **`0 / 4,294,967,296`** (`14.46 s`) | **`17.30`** | `51.68` | **`2.99×`** | **`1,726,005,054`** (`40.19%`!) | `u=0x39b89ba3` (`0x39b89ba3` vs `0x39b89ba2`) |
+| **Subtotal (Fn 7–12)** | **`0 / 25,769,803,776`** | `5.31–23.45` | `13.5–66.9` | **`2.53×–2.99×`** | **`2,239,165,830`** | Zero FP64! |
+
+*Combined 3-Backend Parity*: Every single one of all **12 functions** is now
+exhaustively verified across all **$2^{32}$ inputs (`51,539,607,552` total
+inputs each)** with **`0` errors** on **AMD Zen 5 16-wide AVX-512**, **Apple M5
+Pro 4-wide ARM64 NEON**, AND **NVIDIA Tesla T4 CUDA GPU**!
+
 ## New LLVM 23 Optimization Pass: `as-if-atan` ([llvm/Atan.h](../llvm/Atan.h))
 
 Eliminates `atanf(x) <pred> C`, `@llvm.atan.f32(x) <pred> C`, and

@@ -225,6 +225,59 @@ static inline void asif_q4_panel16_t8(const AsIfQ4Panel16Blk *restrict panel,
     _mm512_storeu_ps(ybase + 6 * M, _mm512_permutexvar_ps(unperm, a6));
     _mm512_storeu_ps(ybase + 7 * M, _mm512_permutexvar_ps(unperm, a7));
 }
+
+/* 16-row x 16-token register-tiled microkernel (256 output cells in 16 ZMM accumulators,
+ * unpacking 16-row weights ONCE and reusing 16x across tokens — 0 bit diffs vs t1/t8!). */
+static inline void asif_q4_panel16_t16(const AsIfQ4Panel16Blk *restrict panel,
+                                       const AsIfQ8Block *restrict xbase, size_t nb,
+                                       float *restrict ybase, size_t M) {
+    const __m512i mask0f = _mm512_set1_epi8(0x0F);
+    const __m512i zero   = _mm512_setzero_si512();
+    const __m512i unperm = _mm512_setr_epi32(0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15);
+    __m512 a0  = _mm512_setzero_ps(), a1  = _mm512_setzero_ps();
+    __m512 a2  = _mm512_setzero_ps(), a3  = _mm512_setzero_ps();
+    __m512 a4  = _mm512_setzero_ps(), a5  = _mm512_setzero_ps();
+    __m512 a6  = _mm512_setzero_ps(), a7  = _mm512_setzero_ps();
+    __m512 a8  = _mm512_setzero_ps(), a9  = _mm512_setzero_ps();
+    __m512 a10 = _mm512_setzero_ps(), a11 = _mm512_setzero_ps();
+    __m512 a12 = _mm512_setzero_ps(), a13 = _mm512_setzero_ps();
+    __m512 a14 = _mm512_setzero_ps(), a15 = _mm512_setzero_ps();
+    for (size_t b = 0; b < nb; b++) {
+        ASIF_VNNI_LOAD_W16(&panel[b]);
+        ASIF_VNNI_STEP_TOK(a0,  &xbase[ 0 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a1,  &xbase[ 1 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a2,  &xbase[ 2 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a3,  &xbase[ 3 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a4,  &xbase[ 4 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a5,  &xbase[ 5 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a6,  &xbase[ 6 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a7,  &xbase[ 7 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a8,  &xbase[ 8 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a9,  &xbase[ 9 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a10, &xbase[10 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a11, &xbase[11 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a12, &xbase[12 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a13, &xbase[13 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a14, &xbase[14 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+        ASIF_VNNI_STEP_TOK(a15, &xbase[15 * nb + b], sw, wl0, wh0, wl1, wh1, wl2, wh2, wl3, wh3);
+    }
+    _mm512_storeu_ps(ybase +  0 * M, _mm512_permutexvar_ps(unperm, a0));
+    _mm512_storeu_ps(ybase +  1 * M, _mm512_permutexvar_ps(unperm, a1));
+    _mm512_storeu_ps(ybase +  2 * M, _mm512_permutexvar_ps(unperm, a2));
+    _mm512_storeu_ps(ybase +  3 * M, _mm512_permutexvar_ps(unperm, a3));
+    _mm512_storeu_ps(ybase +  4 * M, _mm512_permutexvar_ps(unperm, a4));
+    _mm512_storeu_ps(ybase +  5 * M, _mm512_permutexvar_ps(unperm, a5));
+    _mm512_storeu_ps(ybase +  6 * M, _mm512_permutexvar_ps(unperm, a6));
+    _mm512_storeu_ps(ybase +  7 * M, _mm512_permutexvar_ps(unperm, a7));
+    _mm512_storeu_ps(ybase +  8 * M, _mm512_permutexvar_ps(unperm, a8));
+    _mm512_storeu_ps(ybase +  9 * M, _mm512_permutexvar_ps(unperm, a9));
+    _mm512_storeu_ps(ybase + 10 * M, _mm512_permutexvar_ps(unperm, a10));
+    _mm512_storeu_ps(ybase + 11 * M, _mm512_permutexvar_ps(unperm, a11));
+    _mm512_storeu_ps(ybase + 12 * M, _mm512_permutexvar_ps(unperm, a12));
+    _mm512_storeu_ps(ybase + 13 * M, _mm512_permutexvar_ps(unperm, a13));
+    _mm512_storeu_ps(ybase + 14 * M, _mm512_permutexvar_ps(unperm, a14));
+    _mm512_storeu_ps(ybase + 15 * M, _mm512_permutexvar_ps(unperm, a15));
+}
 #undef ASIF_VNNI_STEP_TOK
 #undef ASIF_VNNI_LOAD_W16
 
@@ -275,6 +328,63 @@ static inline void asif_q4_panel4_t4(const uint8_t *restrict qs4, const float *r
     vst1q_f32(ybase + 3 * M, a3);
 }
 
+/* 4-row x 8-token ARM64 SDOT microkernel (32 cells in 8 NEON accumulators,
+ * unpacking 4-row weights ONCE and reusing 8x across tokens — 0 bit diffs vs t1/t4!). */
+static inline void asif_q4_panel4_t8(const uint8_t *restrict qs4, const float *restrict sc4,
+                                     const AsIfQ8Block *restrict xbase, size_t nb,
+                                     float *restrict ybase, size_t M) {
+    const uint8x16_t mask0f = vdupq_n_u8(0x0F);
+    const int8x16_t  bias8  = vdupq_n_s8(8);
+    const int32x4_t  z32    = vdupq_n_s32(0);
+    float32x4_t a0 = vdupq_n_f32(0.0f), a1 = vdupq_n_f32(0.0f);
+    float32x4_t a2 = vdupq_n_f32(0.0f), a3 = vdupq_n_f32(0.0f);
+    float32x4_t a4 = vdupq_n_f32(0.0f), a5 = vdupq_n_f32(0.0f);
+    float32x4_t a6 = vdupq_n_f32(0.0f), a7 = vdupq_n_f32(0.0f);
+    for (size_t b = 0; b < nb; b++) {
+        const uint8_t *q = qs4 + b * 64u;
+        uint8x16_t p0 = vld1q_u8(q + 0),  p1 = vld1q_u8(q + 16);
+        uint8x16_t p2 = vld1q_u8(q + 32), p3 = vld1q_u8(q + 48);
+        int8x16_t wl0 = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(p0, mask0f)), bias8);
+        int8x16_t wh0 = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(p0, 4)), bias8);
+        int8x16_t wl1 = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(p1, mask0f)), bias8);
+        int8x16_t wh1 = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(p1, 4)), bias8);
+        int8x16_t wl2 = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(p2, mask0f)), bias8);
+        int8x16_t wh2 = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(p2, 4)), bias8);
+        int8x16_t wl3 = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(p3, mask0f)), bias8);
+        int8x16_t wh3 = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(p3, 4)), bias8);
+        float32x4_t sw = vld1q_f32(sc4 + b * 4u);
+
+#define ASIF_SDOT_TOK8(acc_v, xb_p) do { \
+        int8x16_t xl_ = vld1q_s8((xb_p)->qs); \
+        int8x16_t xh_ = vld1q_s8((xb_p)->qs + 16); \
+        int32x4_t r0_ = vdotq_s32(vdotq_s32(z32, wl0, xl_), wh0, xh_); \
+        int32x4_t r1_ = vdotq_s32(vdotq_s32(z32, wl1, xl_), wh1, xh_); \
+        int32x4_t r2_ = vdotq_s32(vdotq_s32(z32, wl2, xl_), wh2, xh_); \
+        int32x4_t r3_ = vdotq_s32(vdotq_s32(z32, wl3, xl_), wh3, xh_); \
+        int32x4_t d4_ = vpaddq_s32(vpaddq_s32(r0_, r1_), vpaddq_s32(r2_, r3_)); \
+        float32x4_t sx_ = vdupq_n_f32((xb_p)->scale); \
+        (acc_v) = vaddq_f32((acc_v), vmulq_f32(vmulq_f32(sw, sx_), vcvtq_f32_s32(d4_))); \
+    } while (0)
+        ASIF_SDOT_TOK8(a0, &xbase[0 * nb + b]);
+        ASIF_SDOT_TOK8(a1, &xbase[1 * nb + b]);
+        ASIF_SDOT_TOK8(a2, &xbase[2 * nb + b]);
+        ASIF_SDOT_TOK8(a3, &xbase[3 * nb + b]);
+        ASIF_SDOT_TOK8(a4, &xbase[4 * nb + b]);
+        ASIF_SDOT_TOK8(a5, &xbase[5 * nb + b]);
+        ASIF_SDOT_TOK8(a6, &xbase[6 * nb + b]);
+        ASIF_SDOT_TOK8(a7, &xbase[7 * nb + b]);
+#undef ASIF_SDOT_TOK8
+    }
+    vst1q_f32(ybase + 0 * M, a0);
+    vst1q_f32(ybase + 1 * M, a1);
+    vst1q_f32(ybase + 2 * M, a2);
+    vst1q_f32(ybase + 3 * M, a3);
+    vst1q_f32(ybase + 4 * M, a4);
+    vst1q_f32(ybase + 5 * M, a5);
+    vst1q_f32(ybase + 6 * M, a6);
+    vst1q_f32(ybase + 7 * M, a7);
+}
+
 static inline void asif_q4_panel4_t1(const uint8_t *restrict qs4, const float *restrict sc4,
                                      const AsIfQ8Block *restrict x0,
                                      float *restrict y0, size_t nb) {
@@ -316,6 +426,8 @@ static inline void asif_q4_packed_gemm_range(const AsIfQ4Block *restrict W,
         for (; m + 16u <= r1; m += 16u) {
             const AsIfQ4Panel16Blk *panel = P->panels16 + (m >> 4) * nb;
             size_t t = 0;
+            for (; t + 16u <= B; t += 16u)
+                asif_q4_panel16_t16(panel, X + t * nb, nb, Y + t * M + m, M);
             for (; t + 8u <= B; t += 8u)
                 asif_q4_panel16_t8(panel, X + t * nb, nb, Y + t * M + m, M);
             for (; t + 4u <= B; t += 4u)
@@ -334,6 +446,8 @@ static inline void asif_q4_packed_gemm_range(const AsIfQ4Block *restrict W,
             const uint8_t *qs = P->qs4 + p_off * 64u;
             const float   *sc = P->sc4 + p_off * 4u;
             size_t t = 0;
+            for (; t + 8u <= B; t += 8u)
+                asif_q4_panel4_t8(qs, sc, X + t * nb, nb, Y + t * M + m, M);
             for (; t + 4u <= B; t += 4u)
                 asif_q4_panel4_t4(qs, sc, X + t * nb, nb, Y + t * M + m, M);
             for (; t < B; t++)

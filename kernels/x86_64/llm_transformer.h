@@ -95,20 +95,42 @@ static inline float asif_rope_inv_freq(uint32_t j) {
     return asif_rope_inv_freq_base(j, 0xbed49a78u);
 }
 
-/* Canonical non-contracted Bit-Exact RoPE rotation across all n_heads (d_head = 64). */
-static inline void asif_rope_apply_base(float *restrict vec, size_t n_heads,
-                                        uint32_t pos, uint32_t neg_step_bits) {
+/* Precompute exact RoPE inverse frequencies (once per model/batch). */
+static inline void asif_rope_precompute_inv_freq(float inv_freq[32], uint32_t neg_step_bits) {
+    for (uint32_t j = 0; j < 32; j++)
+        inv_freq[j] = asif_rope_inv_freq_base(j, neg_step_bits);
+}
+
+/* Precompute exact RoPE (cos, sin) table for a single position `pos` (reused across all layers & heads!). */
+static inline void asif_rope_precompute_pos(float cos32[32], float sin32[32],
+                                            uint32_t pos, const float inv_freq[32]) {
+    float p = (float)pos;
+    for (uint32_t j = 0; j < 32; j++)
+        asif_sincos_f32(p * inv_freq[j], &cos32[j], &sin32[j]);
+}
+
+/* Apply precomputed bit-exact non-contracted RoPE (cos32, sin32) across all n_heads (d_head = 64). */
+static inline void asif_rope_apply_table(float *restrict vec, size_t n_heads,
+                                         const float cos32[32], const float sin32[32]) {
     for (size_t h = 0; h < n_heads; h++) {
         float *vh = vec + h * 64;
         for (uint32_t j = 0; j < 32; j++) {
-            float c, s;
-            asif_sincos_f32((float)pos * asif_rope_inv_freq_base(j, neg_step_bits), &c, &s);
+            float c = cos32[j], s = sin32[j];
             float x0 = vh[2u * j];
             float x1 = vh[2u * j + 1u];
             vh[2u * j]      = (x0 * c) - (x1 * s);
             vh[2u * j + 1u] = (x0 * s) + (x1 * c);
         }
     }
+}
+
+/* Canonical non-contracted Bit-Exact RoPE rotation across all n_heads (d_head = 64). */
+static inline void asif_rope_apply_base(float *restrict vec, size_t n_heads,
+                                        uint32_t pos, uint32_t neg_step_bits) {
+    float inv_freq[32], cos32[32], sin32[32];
+    asif_rope_precompute_inv_freq(inv_freq, neg_step_bits);
+    asif_rope_precompute_pos(cos32, sin32, pos, inv_freq);
+    asif_rope_apply_table(vec, n_heads, cos32, sin32);
 }
 
 static inline void asif_rope_apply(float *restrict vec, size_t n_heads, uint32_t pos) {
@@ -326,6 +348,45 @@ static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
             int tn[16];
             float tw[16];
             int ce = -1000000;
+#if defined(__x86_64__) && defined(__AVX512F__)
+            float scs[16];
+            __mmask16 m_act = 0;
+            for (int k = 0; k < 16; k++) {
+                if (c + (size_t)k < cur_len) {
+                    scs[k] = asif_dot_tree64(qh, Kh + (c + (size_t)k) * 64) * inv_sqrt_d;
+                    m_act |= (__mmask16)(1u << k);
+                } else {
+                    scs[k] = 0.0f;
+                }
+            }
+            const __m512 v_log2e = _mm512_set1_ps(log2e);
+            const __m512 v_half  = _mm512_set1_ps(0.5f);
+            const __m512 c7 = _mm512_set1_ps(asif_u32_to_f32(0x377febc9u));
+            const __m512 c6 = _mm512_set1_ps(asif_u32_to_f32(0x39218499u));
+            const __m512 c5 = _mm512_set1_ps(asif_u32_to_f32(0x3aaec3ffu));
+            const __m512 c4 = _mm512_set1_ps(asif_u32_to_f32(0x3c1d955bu));
+            const __m512 c3 = _mm512_set1_ps(asif_u32_to_f32(0x3d635847u));
+            const __m512 c2 = _mm512_set1_ps(asif_u32_to_f32(0x3e75fdf0u));
+            const __m512 c1 = _mm512_set1_ps(asif_u32_to_f32(0x3f317218u));
+            __m512 vt   = _mm512_mul_ps(_mm512_loadu_ps(scs), v_log2e);
+            __m512 vnf  = _mm512_roundscale_ps(_mm512_add_ps(vt, v_half), _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+            __m512i vtn = _mm512_mask_blend_epi32(m_act, _mm512_set1_epi32(-1000000), _mm512_cvttps_epi32(vnf));
+            ce = _mm512_reduce_max_epi32(vtn);
+            __m512 vf   = _mm512_sub_ps(vt, vnf);
+            __m512 vf2  = _mm512_mul_ps(vf, vf);
+            __m512 p23  = _mm512_fmadd_ps(c3, vf, c2);
+            __m512 p45  = _mm512_fmadd_ps(c5, vf, c4);
+            __m512 p67  = _mm512_fmadd_ps(c7, vf, c6);
+            __m512 p47  = _mm512_fmadd_ps(p67, vf2, p45);
+            __m512 p27  = _mm512_fmadd_ps(p47, vf2, p23);
+            __m512 vtw  = _mm512_fmadd_ps(_mm512_fmadd_ps(p27, vf, c1), vf, _mm512_set1_ps(1.0f));
+            __m512i vsh = _mm512_sub_epi32(_mm512_set1_epi32(ce), vtn);
+            __m512 vneg_sh = _mm512_cvtepi32_ps(_mm512_sub_epi32(_mm512_setzero_si512(), vsh));
+            vtw = _mm512_scalef_ps(vtw, vneg_sh);
+            vtw = _mm512_maskz_mov_ps(m_act, vtw);
+            _mm512_storeu_ps(tw, vtw);
+            (void)tn;
+#else
             for (int k = 0; k < 16; k++) {
                 if (c + (size_t)k < cur_len) {
                     float sc = asif_dot_tree64(qh, Kh + (c + (size_t)k) * 64) * inv_sqrt_d;
@@ -343,6 +404,7 @@ static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
                 if (c + (size_t)k < cur_len)
                     tw[k] = asif_scale_pow2_down(tw[k], ce - tn[k]);
             }
+#endif
             float csum = asif_tree16_sum(tw);
 
             float tile_o[64];
@@ -381,18 +443,36 @@ static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
             } else if (ce > run_e) {
                 int sh = ce - run_e;
                 denom = asif_scale_pow2_down(denom, sh) + csum;
+#if defined(__x86_64__) && defined(__AVX512F__)
+                __m512 vsh = _mm512_set1_ps((float)(-sh));
+                for (int j = 0; j < 64; j += 16)
+                    _mm512_storeu_ps(acc + j, _mm512_add_ps(_mm512_scalef_ps(_mm512_loadu_ps(acc + j), vsh), _mm512_loadu_ps(tile_o + j)));
+#else
                 for (int j = 0; j < 64; j++)
                     acc[j] = asif_scale_pow2_down(acc[j], sh) + tile_o[j];
+#endif
                 run_e = ce;
             } else {
                 int sh = run_e - ce;
                 denom = denom + asif_scale_pow2_down(csum, sh);
+#if defined(__x86_64__) && defined(__AVX512F__)
+                __m512 vsh = _mm512_set1_ps((float)(-sh));
+                for (int j = 0; j < 64; j += 16)
+                    _mm512_storeu_ps(acc + j, _mm512_add_ps(_mm512_loadu_ps(acc + j), _mm512_scalef_ps(_mm512_loadu_ps(tile_o + j), vsh)));
+#else
                 for (int j = 0; j < 64; j++)
                     acc[j] = acc[j] + asif_scale_pow2_down(tile_o[j], sh);
+#endif
             }
         }
         float inv_den = 1.0f / denom;
+#if defined(__x86_64__) && defined(__AVX512F__)
+        __m512 vinv = _mm512_set1_ps(inv_den);
+        for (int j = 0; j < 64; j += 16)
+            _mm512_storeu_ps(oh + j, _mm512_mul_ps(_mm512_loadu_ps(acc + j), vinv));
+#else
         for (int j = 0; j < 64; j++) oh[j] = acc[j] * inv_den;
+#endif
     }
 }
 

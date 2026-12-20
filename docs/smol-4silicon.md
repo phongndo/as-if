@@ -34,12 +34,11 @@ throughput counts 23 forward passes because prefill produces the first token.
 
 | Physical Engine | Prefill (`41` tok) | Decode (`24` tok) | `tok` Hash | `logits` (`49,152`) | `K30` (`374,400`) | `V30` (`374,400`) | Hash match |
 |---|---:|---:|---|---|---|---|---:|
-| **AMD Zen 5 AVX-512 VNNI (1T, Packed `16×8`)** | 23.76 ms (**1,726 tok/s**) | 38.45 ms (**598.2 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
-| **AMD Zen 5 AVX-512 VNNI (8T, Packed `16×8`)** | 4.49 ms (**9,128 tok/s**) | 24.83 ms (**926.4 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
-| **AMD Zen 5 AVX-512 VNNI (16T, Packed `16×8`)** | 3.23 ms (**12,693 tok/s**) | — | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **AMD Zen 5 AVX-512 VNNI (1T, Packed `16×16` + RoPE cache)** | 18.10 ms (**2,266 tok/s**) | 32.48 ms (**708.2 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **AMD Zen 5 AVX-512 VNNI (8T, Packed `16×16` + RoPE cache)** | 3.35 ms (**12,237 tok/s**) | 19.80 ms (**1,161.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 | **AMD RDNA 2 Vulkan GPU (`RADV`)** | 471.5 ms (87.0 tok/s) | 510.4 ms (45.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
-| **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×4`)** | 46.92 ms (**874 tok/s**) | 52.55 ms (**437.7 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
-| **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×4`)** | 10.19 ms (**4,024 tok/s**) | 25.22 ms (**911.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×8` + RoPE cache)** | 41.66 ms (**984 tok/s**) | 51.94 ms (**442.8 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×8` + RoPE cache)** | 8.19 ms (**5,008 tok/s**) | 24.13 ms (**953.1 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 | **Apple M5 Pro Metal 4 GPU (20-core)** | 175.6 ms (233.5 tok/s) | 118.5 ms (194.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 | **NVIDIA Tesla T4 CUDA (`sm_75`, `__dp4a`, `0` approx PTX)** | 20.13 ms (**2,037 tok/s**) | 122.35 ms (**188.0 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **Yes** |
 | **Google Cloud TPU v5e (`TPU_0`, JAX/XLA INT8 MXU)** | 7.45 ms (**5,503 tok/s**) | 275.81 ms (83.4 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **Yes** |
@@ -57,9 +56,9 @@ equivalent output quality.
 
 | Workload | as-if (tokens/s) | llama.cpp 9f7ebbcb (tokens/s) |
 | --- | ---: | ---: |
-| Eight threads, prefill | 9,128 | 6,013 |
-| Eight threads, decode | 926.4 | 662.8 |
-| One thread, decode | 598.2 | 447.3 |
+| Eight threads, prefill | **12,237** | 6,013 |
+| Eight threads, decode | **1,161.9** | 662.8 |
+| One thread, decode | **708.2** | 447.3 |
 
 The stock Q4_0 CPU run also matched all 49,152 final logits between
 sequential and batched prefill in this configuration. A useful next
