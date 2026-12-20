@@ -1,9 +1,11 @@
-import AsIf.Optimizations.ExpCut
+import AsIf.Optimizations.PositiveSeries
+import AsIf.Optimizations.RootWindow
 
 /-!
 Interval arithmetic for limits of nonnegative rational expressions.
-Only the exponential node is transcendental. Its semantics is the
-Euler sequence, independent of any precision parameter. Subtraction
+Exponential nodes use the Euler sequence. Series nodes use finite
+prefixes, and roots use dyadic floors. These definitions are
+independent of the working precision in the checker. Subtraction
 is truncated at zero. Inversion requires a strictly positive lower
 bound. A failed check makes no claim about the result.
 -/
@@ -111,6 +113,8 @@ theorem window_sound {B k p q j : Nat} (hB : 0 < B) (h : window B k p q = some a
 inductive Expr where
   | rat (p q : Nat)
   | exp (p q : Nat)
+  | series (s : PositiveSeries.Series)
+  | root (a : Expr)
   | plus (a b : Expr)
   | times (a b : Expr)
   | minus (a b : Expr)
@@ -119,6 +123,8 @@ inductive Expr where
 def eval (j : Nat) : Expr → Ratio
   | .rat p q => ⟨p,q⟩
   | .exp p q => lower p q j
+  | .series s => PositiveSeries.partialSum s 0 j
+  | .root x => RootWindow.floor j (eval j x)
   | .plus a b => add (eval j a) (eval j b)
   | .times a b => mul (eval j a) (eval j b)
   | .minus a b => sub (eval j a) (eval j b)
@@ -127,6 +133,11 @@ def eval (j : Nat) : Expr → Ratio
 def bounds (B k : Nat) : Expr → Option Box
   | .rat p q => if 0 < q then some ⟨⟨p,q⟩, ⟨p,q⟩⟩ else none
   | .exp p q => window B k p q
+  | .series s =>
+    let v := PositiveSeries.interval s B 0 k
+    if s.check k then some ⟨⟨v.1,B⟩,⟨v.2,B⟩⟩ else none
+  | .root x =>
+    (bounds B k x).bind fun w => some ⟨RootWindow.floor k w.lo,RootWindow.ceiling k w.hi⟩
   | .plus a b =>
     (bounds B k a).bind fun x => (bounds B k b).bind fun y => some (plus x y)
   | .times a b =>
@@ -148,6 +159,20 @@ theorem sound {B k j : Nat} (hB : 0 < B) (hj : k ≤ j) {e : Expr} (h : bounds B
       exact ⟨hq, hq, hq, Nat.le_refl _, Nat.le_refl _⟩
     · contradiction
   | exp p q => exact window_sound hB h hj
+  | series s =>
+    simp only [bounds] at h
+    split at h
+    · rename_i hk
+      cases h
+      obtain ⟨hd,hl,hu⟩ := PositiveSeries.enclosure hk (i := 0) (by omega) hj B
+      exact ⟨hB,hB,hd,hl,hu⟩
+    · contradiction
+  | root x ih =>
+    simp only [bounds, Option.bind_eq_some_iff, Option.some.injEq] at h
+    obtain ⟨w,hw,rfl⟩ := h
+    have c := ih hw
+    obtain ⟨lo,hi⟩ := RootWindow.enclose c.l c.u c.p c.left c.right hj
+    exact ⟨Nat.pow_pos (by decide),Nat.pow_pos (by decide),Nat.pow_pos (by decide),lo,hi⟩
   | plus x y ih ig | times x y ih ig | minus x y ih ig =>
     simp only [bounds, Option.bind_eq_some_iff, Option.some.injEq] at h
     obtain ⟨a, ha, b, hb, rfl⟩ := h

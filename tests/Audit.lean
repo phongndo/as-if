@@ -1475,3 +1475,8 @@ run_cmd do
 #print axioms AsIf.NaturalTables.logitf_correct
 #print axioms AsIf.NaturalTables.log1mexpf_correct
 #print axioms AsIf.NaturalTables.invsoftplusf_correct
+#print axioms AsIf.PositiveSeries.tail_bound
+#print axioms AsIf.PositiveSeries.enclosure
+#print axioms AsIf.RootWindow.digit_spec
+#print axioms AsIf.RootWindow.enclose
+#print axioms AsIf.Gaussian.certified

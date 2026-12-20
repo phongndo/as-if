@@ -103,7 +103,7 @@ derive both formats' results for the first three rows using
 For Mish the proof also derives the rounded exponential, widens the
 input exactly and checks both rational evaluation graphs with IEEE
 nearest-even operations. The graphs differ by one binary64 step here.
-The normal CDF rows still use independent enclosures and MPFR.
+The [Gaussian proofs](gaussian-rounding.md) now cover the two CDF rows as well.
 
 Each expression denotes a sequence of exact rationals. A strict
 comparison exhibits a common positive gap separating every sufficiently
