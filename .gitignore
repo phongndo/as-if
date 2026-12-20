@@ -1,6 +1,7 @@
 .direnv/
 .lake/
 .local/
+.venv/
 build/
 result
 result-*

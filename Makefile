@@ -7,12 +7,12 @@ EX := experiments/quantize257
 FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
 export LEAN_NUM_THREADS ?= 4
 
-.PHONY: check doctor proof replay ir asm smoke exhaustive bench-test agents clean
+.PHONY: check doctor proof replay ir asm smoke exhaustive bench-test agents colab-setup clean
 
 check: doctor proof ir smoke bench-test
 
 doctor:
-	@for tool in lean lake elan jj clang clang++ llvm-config opt llc llvm-objdump llvm-objcopy spirv-as spirv-val spirv-dis FileCheck cmake ninja python3; do command -v "$$tool" >/dev/null || { echo "Missing $$tool. Enter the Nix shell." >&2; exit 1; }; done
+	@for tool in lean lake elan jj clang clang++ llvm-config opt llc llvm-objdump llvm-objcopy spirv-as spirv-val spirv-dis FileCheck cmake ninja python3 uv; do command -v "$$tool" >/dev/null || { echo "Missing $$tool. Enter the Nix shell." >&2; exit 1; }; done
 	@lean --version | grep -F "version $$(sed 's/.*:v//' lean-toolchain),"
 	@lake --version
 	@jj --version
@@ -20,6 +20,7 @@ doctor:
 	@opt --version | grep -F "LLVM version $$(llvm-config --version)"
 	@test -f "$$(llvm-config --cmakedir)/LLVMConfig.cmake"
 	@python3 --version
+	@uv --version
 
 proof:
 	lake build
@@ -75,6 +76,10 @@ evidence:
 
 agents:
 	python3 tools/worker.py check
+
+colab-setup:
+	uv sync
+	uv run colab --help >/dev/null
 
 clean:
 	rm -rf build .lake/build

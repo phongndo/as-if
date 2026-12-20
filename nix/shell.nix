@@ -11,6 +11,7 @@
   vorbis-tools,
   pkg-config,
   python3,
+  uv,
   curl,
   jq,
   patch,
@@ -46,6 +47,7 @@ mkShell {
     ninja
     pkg-config
     python3
+    uv
     curl
     jq
     patch
@@ -72,5 +74,8 @@ mkShell {
     export CC=clang CXX=clang++
     export LEAN_NUM_THREADS="''${LEAN_NUM_THREADS:-4}"
     export CMAKE_BUILD_PARALLEL_LEVEL="''${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
+    if [ -d "$PWD/.venv/bin" ]; then
+      export PATH="$PWD/.venv/bin:$PATH"
+    fi
   '';
 }
