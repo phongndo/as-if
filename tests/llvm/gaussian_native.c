@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,9 +79,9 @@ static double now_s(void) {
 int main(void) {
     double t0 = now_s();
     Job js[16]; pthread_t th[16];
-    for (int t = 0; t < 16; ++t) { js[t] = (Job){ t, 16, 0 }; pthread_create(&th[t], NULL, worker, &js[t]); }
+    for (int t = 0; t < 16; ++t) { js[t] = (Job){ t, 16, 0 }; sweep_start(&th[t], worker, &js[t]); }
     uint64_t tot = 0;
-    for (int t = 0; t < 16; ++t) { pthread_join(th[t], NULL); tot += js[t].diffs; }
+    for (int t = 0; t < 16; ++t) { sweep_join(th[t]); tot += js[t].diffs; }
     double dt = now_s() - t0;
     printf("gaussian-native: %llu / 51539607552 diffs (12 kernels x all 2^32, %.2f s) %s\n",
            (unsigned long long)tot, dt, tot ? "FAIL" : "PASS");

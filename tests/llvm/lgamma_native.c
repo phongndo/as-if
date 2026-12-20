@@ -34,7 +34,7 @@ __attribute__((noinline)) int k_bench_lg_asif(const float *a, int n) {
 
 #else
 
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -112,11 +112,11 @@ int main(void) {
         jobs[t].start = (uint64_t)t * chunk;
         jobs[t].end   = (uint64_t)(t + 1) * chunk;
         jobs[t].errs  = 0;
-        pthread_create(&th[t], NULL, worker, &jobs[t]);
+        sweep_start(&th[t], worker, &jobs[t]);
     }
     uint64_t total_errs = 0;
     for (int t = 0; t < NT; ++t) {
-        pthread_join(th[t], NULL);
+        sweep_join(th[t]);
         if (jobs[t].errs && total_errs == 0) {
             fprintf(stderr, "FAIL: first diff at u=0x%08x kernel=%d\n",
                     jobs[t].first_u, jobs[t].first_k);

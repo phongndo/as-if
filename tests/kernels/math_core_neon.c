@@ -10,7 +10,7 @@
  */
 #include "../../kernels/aarch64/math_core_neon.h"
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,10 +45,11 @@ typedef struct {
 
 static void *sweep_worker(void *p) {
     SweepArg *A = (SweepArg *)p;
-    uint64_t total = 1ULL << 32;
-    uint64_t chunk = total / (uint64_t)A->n_threads;
-    uint64_t lo = (uint64_t)A->tid * chunk;
-    uint64_t hi = (A->tid == A->n_threads - 1) ? total : (lo + chunk);
+    // Partition vectors first. Splitting words at floor(2^32/12)
+    // overlapped three lanes per worker and wrapped the last vector.
+    const uint64_t vectors = 1ULL << 30;
+    const uint64_t lo = 4 * (vectors * A->tid / A->n_threads);
+    const uint64_t hi = 4 * (vectors * (A->tid + 1) / A->n_threads);
     uint64_t nd = 0, ld = 0;
     uint32_t f_nu = 0, f_lu = 0, f_lg = 0, f_le = 0;
 
@@ -564,12 +565,12 @@ int main(int argc, char **argv) {
                 args[t].fn_id = fn;
                 args[t].tid = t;
                 args[t].n_threads = NT;
-                pthread_create(&th[t], NULL, sweep_worker, &args[t]);
+                sweep_start(&th[t], sweep_worker, &args[t]);
             }
             uint64_t nd = 0, ld = 0;
             uint32_t f_lu = 0, f_lg = 0, f_le = 0, f_nu = 0;
             for (int t = 0; t < NT; ++t) {
-                pthread_join(th[t], NULL);
+                sweep_join(th[t]);
                 if (nd == 0 && args[t].neon_diffs) f_nu = args[t].first_neon_u;
                 if (ld == 0 && args[t].libm_diffs) {
                     f_lu = args[t].first_libm_u;

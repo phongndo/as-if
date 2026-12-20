@@ -3,7 +3,7 @@
  * across ALL 4,294,967,296 binary32 inputs (42,949,672,960 total evaluations) = 0 diffs! */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,10 +91,10 @@ int main(void) {
         jobs[t].lo = (1ULL << 32) * t / NT;
         jobs[t].hi = (1ULL << 32) * (t + 1) / NT;
         jobs[t].diffs = 0;
-        pthread_create(&th[t], NULL, worker, &jobs[t]);
+        sweep_start(&th[t], worker, &jobs[t]);
     }
     uint64_t diffs = 0;
-    for (int t = 0; t < NT; ++t) { pthread_join(th[t], NULL); diffs += jobs[t].diffs; }
+    for (int t = 0; t < NT; ++t) { sweep_join(th[t]); diffs += jobs[t].diffs; }
     double sec = (double)(now_ns() - t0) * 1e-9;
     printf("logit-native: %llu / 42,949,672,960 diffs (10 kernels x all 2^32, %.2f s) %s\n",
            (unsigned long long)diffs, sec, diffs ? "FAIL" : "PASS");

@@ -15,7 +15,7 @@
  */
 #include <arm_neon.h>
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -571,13 +571,12 @@ static void verify_cbrt_all(void) {
         args[t].neon_errs = 0;
         args[t].libm_errs = 0;
         args[t].first_libm_bad = 0;
-        require(pthread_create(&th[t], NULL, cbrt_sweep_worker, &args[t]) == 0,
-                "pthread_create");
+        sweep_start(&th[t], cbrt_sweep_worker, &args[t]);
     }
     uint64_t nerr = 0, lerr = 0;
     uint32_t first_bad = 0;
     for (int t = 0; t < NTHR; t++) {
-        pthread_join(th[t], NULL);
+        sweep_join(th[t]);
         nerr += args[t].neon_errs;
         if (lerr == 0 && args[t].libm_errs > 0) first_bad = args[t].first_libm_bad;
         lerr += args[t].libm_errs;

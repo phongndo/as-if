@@ -95,3 +95,20 @@ hypot-midpoint-full: build/hypot-midpoint
 	python3 -B tests/oracle/norms.py >build/hypot-vectors.tmp
 	mv build/hypot-vectors.tmp build/hypot-vectors
 	./$< <build/hypot-vectors
+
+# GNU-compatible linkers can inject failures into the real scalar driver.
+ifeq ($(shell uname -sm),Linux x86_64)
+check: oracle-thread-errors
+.PHONY: oracle-thread-errors
+build/fail-threads: tests/oracle/fail_threads.c tests/kernels/math_core_cr.c tests/sweep_threads.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	$(ROW_CC) -pthread $< tests/kernels/math_core_cr.c -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=clock_gettime -lm -o $@
+
+oracle-thread-errors: build/fail-threads
+	@set -eu; for stage in create join; do \
+	  log=build/fail-$$stage.log; \
+	  if [ "$$stage" = join ]; then export TEST_FAILED_JOIN=1; else unset TEST_FAILED_JOIN; fi; \
+	  if ./$< --all >"$$log" 2>&1; then cat "$$log"; exit 1; fi; \
+	  grep -F "Incomplete sweep (pthread_$$stage returned" "$$log"; \
+	  if grep -F 'ALL-2^32 ' "$$log"; then exit 1; fi; \
+	done
+endif

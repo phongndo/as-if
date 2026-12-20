@@ -11,7 +11,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -288,10 +288,10 @@ static void check_bf16_batch_mt(const uint32_t *gpu_out, uint64_t base, size_t c
         args[t].end = (t == NTHR - 1) ? count : (size_t)(t + 1) * stride;
         args[t].nonnan_errs = args[t].nan_payload_diffs = args[t].nan_nonnan_errs = 0;
         args[t].first_nonnan = args[t].first_nan = 0;
-        pthread_create(&th[t], NULL, check_bf16_batch_worker, &args[t]);
+        sweep_start(&th[t], check_bf16_batch_worker, &args[t]);
     }
     for (int t = 0; t < NTHR; t++) {
-        pthread_join(th[t], NULL);
+        sweep_join(th[t]);
         if (*nonnan == 0 && args[t].nonnan_errs > 0) *first_nn = args[t].first_nonnan;
         if (*nan_pd == 0 && args[t].nan_payload_diffs > 0) *first_nan = args[t].first_nan;
         *nonnan += args[t].nonnan_errs;
@@ -349,11 +349,11 @@ static uint64_t check_cbrt_batch_mt(const uint32_t *gpu_out, uint64_t base, size
         args[t].end = (t == NTHR - 1) ? count : (size_t)(t + 1) * stride;
         args[t].errs = 0;
         args[t].first_bad = 0;
-        pthread_create(&th[t], NULL, check_cbrt_batch_worker, &args[t]);
+        sweep_start(&th[t], check_cbrt_batch_worker, &args[t]);
     }
     uint64_t total = 0;
     for (int t = 0; t < NTHR; t++) {
-        pthread_join(th[t], NULL);
+        sweep_join(th[t]);
         if (total == 0 && args[t].errs > 0 && first_bad_out) *first_bad_out = args[t].first_bad;
         total += args[t].errs;
     }

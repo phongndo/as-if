@@ -14,7 +14,7 @@
 #define _GNU_SOURCE
 
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -416,12 +416,12 @@ static int run_exhaustive_all(int start_fn) {
             jobs[t].start = (uint64_t)t * chunk;
             jobs[t].end = (uint64_t)(t + 1) * chunk;
             jobs[t].errs = 0;
-            pthread_create(&th[t], NULL, sweep_worker, &jobs[t]);
+            sweep_start(&th[t], sweep_worker, &jobs[t]);
         }
         uint64_t total_errs = 0;
         uint32_t bad_u = 0, got_u = 0, exp_u = 0;
         for (int t = 0; t < nthreads; ++t) {
-            pthread_join(th[t], NULL);
+            sweep_join(th[t]);
             if (jobs[t].errs && total_errs == 0) {
                 bad_u = jobs[t].first_bad_u;
                 got_u = jobs[t].first_got_u;

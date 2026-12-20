@@ -6,7 +6,7 @@
  */
 #include "../../kernels/x86_64/math_core_cr.h"
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -414,11 +414,11 @@ int main(int argc, char **argv) {
                 args[t].count = chunk;
                 args[t].errs_cr = 0;
                 args[t].errs_libm = 0;
-                pthread_create(&th[t], NULL, sweep_worker, &args[t]);
+                sweep_start(&th[t], sweep_worker, &args[t]);
             }
             uint64_t ec = 0, el = 0;
             for (int t = 0; t < NT; t++) {
-                pthread_join(th[t], NULL);
+                sweep_join(th[t]);
                 ec += args[t].errs_cr;
                 el += args[t].errs_libm;
             }

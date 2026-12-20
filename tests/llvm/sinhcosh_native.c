@@ -44,7 +44,7 @@ __attribute__((noinline)) int k_bench_cosh_asif(const float *a, int n) {
 
 #else
 
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,11 +142,11 @@ int main(void) {
         jobs[i].start = (uint64_t)i * chunk;
         jobs[i].end = (i == NT - 1) ? (1ULL << 32) : jobs[i].start + chunk;
         jobs[i].errs = 0; jobs[i].first_u = 0; jobs[i].first_k = -1;
-        pthread_create(&th[i], NULL, worker, &jobs[i]);
+        sweep_start(&th[i], worker, &jobs[i]);
     }
     uint64_t total_errs = 0;
     for (int i = 0; i < NT; ++i) {
-        pthread_join(th[i], NULL);
+        sweep_join(th[i]);
         if (jobs[i].errs) {
             fprintf(stderr, "FAIL thread %d: %llu errs, first u=0x%08x k=%d\n",
                     i, (unsigned long long)jobs[i].errs, jobs[i].first_u, jobs[i].first_k);

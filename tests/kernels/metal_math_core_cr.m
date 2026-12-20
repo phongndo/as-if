@@ -9,7 +9,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -296,10 +296,10 @@ int main(int argc, char **argv) {
                     jobs[t].gpu_sfu = (const uint32_t *)b_sfu.contents;
                     jobs[t].errs_cr = 0;
                     jobs[t].errs_sfu = 0;
-                    pthread_create(&th[t], NULL, check_worker, &jobs[t]);
+                    sweep_start(&th[t], check_worker, &jobs[t]);
                 }
                 for (int t = 0; t < NT; t++) {
-                    pthread_join(th[t], NULL);
+                    sweep_join(th[t]);
                     if (jobs[t].errs_cr && f_cr == 0) {
                         first_u = jobs[t].first_bad_u;
                         first_g = jobs[t].first_bad_gpu;

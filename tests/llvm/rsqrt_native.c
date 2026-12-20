@@ -15,7 +15,7 @@ int opt_rsqrt_f64_lt(double x) { return (1.0  / sqrt(x))  <  0.1;  }
 #else
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -73,12 +73,12 @@ int main(void) {
         args[t].count = chunk;
         args[t].diffs = 0;
         args[t].first_bad = 0;
-        pthread_create(&th[t], NULL, sweep, &args[t]);
+        sweep_start(&th[t], sweep, &args[t]);
     }
     uint64_t diffs = 0;
     uint32_t bad = 0;
     for (int t = 0; t < NT; t++) {
-        pthread_join(th[t], NULL);
+        sweep_join(th[t]);
         if (args[t].diffs && diffs == 0) bad = args[t].first_bad;
         diffs += args[t].diffs;
     }

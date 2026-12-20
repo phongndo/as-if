@@ -99,3 +99,12 @@ The last partition has length 357,913,945 and wraps three words past
 the end back to zero. This covers every input but counts 36 twice.
 This observation concerns the loop in `math_core_neon.c`, independent
 of any historical zero-error claim.
+
+The [checked helpers](../tests/sweep_threads.h) terminate the driver
+on launch failure, join failure or worker cancellation. The NEON
+driver partitions 2³⁰ vector indices by consecutive integer endpoints,
+then multiplies both endpoints by four. `make oracle-thread-errors`
+on Linux x86-64 injects each failure into the scalar driver and checks
+for the expected diagnostic, nonzero status and absence of a completed
+sweep line. Both cases passed on z. This exercises the shared error
+handling, not the numerical comparisons in the workers.

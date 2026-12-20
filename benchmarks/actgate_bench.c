@@ -4,7 +4,7 @@
 #include "clock.h"
 #include <immintrin.h>
 #include <math.h>
-#include <pthread.h>
+#include "../tests/sweep_threads.h"
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -190,11 +190,11 @@ static void run_exhaustive_f32(void) {
         memset(&args[i], 0, sizeof(args[i]));
         args[i].lo = (uint64_t)i * step;
         args[i].hi = (uint64_t)(i + 1) * step;
-        pthread_create(&th[i], NULL, sweep_worker, &args[i]);
+        sweep_start(&th[i], sweep_worker, &args[i]);
     }
     SweepArg tot = {0};
     for (int i = 0; i < NT; i++) {
-        pthread_join(th[i], NULL);
+        sweep_join(th[i]);
         tot.err_sig_cr += args[i].err_sig_cr;
         tot.err_tanh_cr += args[i].err_tanh_cr;
         tot.err_erf_cr += args[i].err_erf_cr;

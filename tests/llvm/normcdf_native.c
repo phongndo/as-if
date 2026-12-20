@@ -38,7 +38,7 @@ __attribute__((noinline)) int k_bench_ex_asif(const float *a, int n) {
 
 #else
 
-#include <pthread.h>
+#include "../sweep_threads.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,11 +122,11 @@ int main(void) {
     uint64_t t0 = now_ns();
     for (int i = 0; i < NT; ++i) {
         jobs[i] = (Job){ (uint64_t)i * chunk, (uint64_t)(i + 1) * chunk, 0, 0, -1 };
-        pthread_create(&th[i], NULL, worker, &jobs[i]);
+        sweep_start(&th[i], worker, &jobs[i]);
     }
     uint64_t total_errs = 0; uint32_t first_u = 0; int first_k = -1;
     for (int i = 0; i < NT; ++i) {
-        pthread_join(th[i], NULL);
+        sweep_join(th[i]);
         if (jobs[i].errs && total_errs == 0) { first_u = jobs[i].first_u; first_k = jobs[i].first_k; }
         total_errs += jobs[i].errs;
     }
