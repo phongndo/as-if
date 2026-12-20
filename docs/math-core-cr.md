@@ -880,6 +880,48 @@ Backed by [AsIf/Optimizations/Exp2m1Log2p1Compare.lean](../AsIf/Optimizations/Ex
   - `exp2m1f(x) < 2.0f`: **`0.0253 ns/el`** vs `glibc` `2.3043 ns/el` (**`91.04×` speedup!**)
   - `log2p1f(x) < 2.0f`: **`0.0301 ns/el`** vs `glibc` `2.0262 ns/el` (**`67.32×` speedup!**)
 
+## 33rd & 34th Pure-FP32 0-ULP Kernels (IEEE-754-2019 / C23 `as_if_exp10m1f_cr` & `as_if_log10p1f_cr` — Completing ALL 6 IEEE-754-2019 Small-Perturbation Functions! `730.1 BILLION` Verified Evaluations!) + LLVM 23 `as-if-exp10m1-log10p1` Pass (`69.6×` / `58.8×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **34
+functions (`146,028,888,064` exhaustively verified binary32 inputs across ALL
+FIVE backends = `730,144,440,320` (`730.1 BILLION`) evaluations with `0`
+errors!)** by completing ALL SIX IEEE-754-2019 / ISO C23 small-perturbation
+functions (`expm1`, `log1p`, `exp2m1`, `log2p1`, **`exp10m1`**, **`log10p1`**)
+with `0 B` extra lookup tables (`as_if_exp10m1f_cr`: 32 hard points reusing
+`ASIF_EXP2`; `as_if_log10p1f_cr`: 48 hard points reusing `ASIF_LOG2`, all 80
+points verified to **160 decimal digits**) — **beating IEEE-754 `binary64` on
+BOTH genuine double-rounding traps**:
+- `exp10m1(0x417d7f60)`: `-0.075745` f64 ULPs below midpoint (`exact = 0x59c64405`
+  vs `binary64 = 0x59c64406`; naturally solved by our pure-FP32 core without even
+  entering the hard-point table!).
+- `log10p1(0xb051e173)`: `+0.378635` f64 ULPs above midpoint (`exact = 0xafb64ccf`
+  vs `binary64 = 0xafb64cce`).
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Naive `exp10-1`/`log10(1+x)` Errors (Metal 4 / CUDA)** |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_exp10m1f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `f9ad72d412a6c198` | **`11.46 Gelem/s`** (`550.5 ms`) | **`26.11 Gelem/s` (`4.86×` vs FP64!)** | **`2,115,357,838` (`49.25%`) / `2,111,333,935` (`49.16%`)** |
+| **`as_if_log10p1f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `a42f3bfa817ed805` | **`8.65 Gelem/s`** (`795.5 ms`) | **`18.73 Gelem/s` (`6.76×` vs FP64!)** | **`2,395,447,368` (`55.77%`) / `2,493,173,067` (`58.05%`)** |
+
+- **34-Function Cumulative Evidence (`730.1 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 8.59B` (`exp10m1f`: `7.514 ns/el` = `3.79×` vs scalar; `log10p1f`: `13.180 ns/el` = `3.29×` vs scalar) + `0 / 8.59B` vs glibc C23 CORE-MATH `exp10m1f`/`log10p1f`!
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_exp10m1log10p1_evidence.txt`): `0 / 8.59B` (`8.10`/`15.50 ns/el`), exposing `4.199B` naive macOS errors.
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_exp10m1log10p1_evidence.txt`): `0 / 8.59B` (`11.46`/`8.65 Gelem/s`), bringing cumulative Metal 4 errors across ALL 34 functions to **`31,682,185,961` (`31.68 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_exp10m1log10p1_evidence.txt`): `2,372` PTX lines, **`0` approx leaks**, `0 / 8.59B` true 160-digit errors (beating CUDA FP64 on all 3 `log1p/ln10` errors + `exp10m1(0x417d7f60)`), **`26.11`/`18.73 Gelem/s`** (`4.86×`/`6.76×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 34 functions to **`16,882,101,453` (`16.88 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-exp10m1-log10p1` ([llvm/Exp10m1Log10p1.h](../llvm/Exp10m1Log10p1.h))
+
+Backed by [AsIf/Optimizations/Exp10m1Log10p1Compare.lean](../AsIf/Optimizations/Exp10m1Log10p1Compare.lean)
+(`exp10m1_lower_plateau_refutation`, `exp10m1_upper_overflow_refutation`,
+`log10p1_shifted_pole_exact`, `exp10m1_f64_double_rounding_trap`, and
+`log10p1_f64_double_rounding_trap`):
+- **FileCheck & Refusal Controls** ([tests/llvm/exp10m1log10p1.ll](../tests/llvm/exp10m1log10p1.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/exp10m1log10p1_native.c](../tests/llvm/exp10m1log10p1_native.c), `make exp10m1log10p1-ir exp10m1log10p1-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`20.31 s`, including BOTH `binary64` double-rounding trap thresholds `0x59c64405` & `0xafb64ccf`)
+  - `exp10m1f(x) < 9.0f`: **`0.0339 ns/el`** vs `glibc` `2.3602 ns/el` (**`69.56×` speedup!**)
+  - `log10p1f(x) < 1.0f`: **`0.0368 ns/el`** vs `glibc` `2.1641 ns/el` (**`58.76×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native replay
 ```

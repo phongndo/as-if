@@ -26,6 +26,8 @@ declare float @acoshf(float) #0
 declare float @erfcf(float) #0
 declare float @exp2m1f(float) #0
 declare float @log2p1f(float) #0
+declare float @exp10m1f(float) #0
+declare float @log10p1f(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -529,6 +531,51 @@ define i1 @log2p1_lt_two(float %x) {
 ; RISCV:       fle.s
   %l = call float @log2p1f(float %x)
   %r = fcmp olt float %l, 2.000000e+00
+  ret i1 %r
+}
+
+; exp10m1f(x) < 9.0f  -->  single exact ordered comparison (zero exp10m1f on every target!)
+define i1 @exp10m1_lt_nine(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp10m1_lt_nine
+; NVPTX-NOT:   exp10m1f
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: exp10m1_lt_nine:
+; AMDGCN-NOT:   exp10m1f
+; AMDGCN:       v_cmp_ge_f32
+;
+; AARCH64-LABEL: exp10m1_lt_nine:
+; AARCH64-NOT:   exp10m1f
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: exp10m1_lt_nine:
+; RISCV-NOT:   exp10m1f
+; RISCV:       fle.s
+  %e = call float @exp10m1f(float %x)
+  %r = fcmp olt float %e, 9.000000e+00
+  ret i1 %r
+}
+
+; log10p1f(x) < 1.0f  -->  shifted-pole interval [-1.0f, cut] (zero log10p1f on every target!)
+define i1 @log10p1_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log10p1_lt_one
+; NVPTX-NOT:   log10p1f
+; NVPTX:       setp.ge.f32
+; NVPTX:       setp.le.f32
+;
+; AMDGCN-LABEL: log10p1_lt_one:
+; AMDGCN-NOT:   log10p1f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: log10p1_lt_one:
+; AARCH64-NOT:   log10p1f
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: log10p1_lt_one:
+; RISCV-NOT:   log10p1f
+; RISCV:       fle.s
+  %l = call float @log10p1f(float %x)
+  %r = fcmp olt float %l, 1.000000e+00
   ret i1 %r
 }
 

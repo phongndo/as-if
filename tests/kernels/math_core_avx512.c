@@ -70,7 +70,9 @@ typedef enum {
     FN_RSQRT   = 29,
     FN_EXP2M1  = 30,
     FN_LOG2P1  = 31,
-    FN_COUNT   = 32
+    FN_EXP10M1 = 32,
+    FN_LOG10P1 = 33,
+    FN_COUNT   = 34
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -78,7 +80,7 @@ static const char *FN_NAMES[FN_COUNT] = {
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
     "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
-    "exp2m1f", "log2p1f"
+    "exp2m1f", "log2p1f", "exp10m1f", "log10p1f"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -115,6 +117,8 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_RSQRT:   return as_if_rsqrtf_cr(x);
         case FN_EXP2M1:  return as_if_exp2m1f_cr(x);
         case FN_LOG2P1:  return as_if_log2p1f_cr(x);
+        case FN_EXP10M1: return as_if_exp10m1f_cr(x);
+        case FN_LOG10P1: return as_if_log10p1f_cr(x);
         default: return 0.0f;
     }
 }
@@ -153,6 +157,8 @@ static inline float eval_glibc(FnId fn, float x) {
         case FN_RSQRT:   return 1.0f / sqrtf(x);
         case FN_EXP2M1:  return exp2f(x) - 1.0f;
         case FN_LOG2P1:  return log2f(1.0f + x);
+        case FN_EXP10M1: return exp10f(x) - 1.0f;
+        case FN_LOG10P1: return log10f(1.0f + x);
         default: return 0.0f;
     }
 }
@@ -192,6 +198,8 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_RSQRT:   return as_if_rsqrtf_avx512(x);
         case FN_EXP2M1:  return as_if_exp2m1f_avx512(x);
         case FN_LOG2P1:  return as_if_log2p1f_avx512(x);
+        case FN_EXP10M1: return as_if_exp10m1f_avx512(x);
+        case FN_LOG10P1: return as_if_log10p1f_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -339,6 +347,8 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_TANPI)   hp = ASIF_HARD_TANPI[k % ASIF_HARD_TANPI_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_EXP2M1)  hp = ASIF_HARD_EXP2M1[k % ASIF_HARD_EXP2M1_N][0];
                 else if (f == FN_LOG2P1)  hp = ASIF_HARD_LOG2P1[k % ASIF_HARD_LOG2P1_N][0];
+                else if (f == FN_EXP10M1) hp = ASIF_HARD_EXP10M1[k % ASIF_HARD_EXP10M1_N][0];
+                else if (f == FN_LOG10P1) hp = ASIF_HARD_LOG10P1[k % ASIF_HARD_LOG10P1_N][0];
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -374,8 +384,8 @@ static int run_quick_and_bench(void) {
             else if (f == FN_TANH || f == FN_SIGMOID || f == FN_SILU) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ATAN) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_ASIN || f == FN_ACOS || f == FN_ATANH) in[i] = u * 1.98f - 0.99f;
-            else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1) in[i] = u * 20.0f - 10.0f;
-            else if (f == FN_LOG1P || f == FN_LOG2P1) in[i] = -0.95f + u * 20.0f;
+            else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
+            else if (f == FN_LOG1P || f == FN_LOG2P1 || f == FN_LOG10P1) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
         }
         /* Verify 0 diffs on benchmark array + count glibc rounding errors */
@@ -440,6 +450,7 @@ int main(int argc, char **argv) {
     int do_ct  = (argc > 1 && strcmp(argv[1], "--cospitanpi") == 0);
     int do_cr  = (argc > 1 && strcmp(argv[1], "--cbrtrsqrt") == 0);
     int do_2m  = (argc > 1 && strcmp(argv[1], "--exp2m1log2p1") == 0);
+    int do_10m = (argc > 1 && strcmp(argv[1], "--exp10m1log10p1") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -453,6 +464,7 @@ int main(int argc, char **argv) {
     else if (do_ct)  fail |= run_exhaustive_all(26);
     else if (do_cr)  fail |= run_exhaustive_all(28);
     else if (do_2m)  fail |= run_exhaustive_all(30);
+    else if (do_10m) fail |= run_exhaustive_all(32);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

@@ -2322,5 +2322,186 @@ static inline float32x4_t as_if_log2p1f_neon(float32x4_t x) {
     return out;
 }
 
+/* ============================================================================
+ * 33. as_if_exp10m1f_neon — 4-wide ARM64 NEON 0-ULP exp10m1f (0 B extra LUTs)
+ * ============================================================================ */
+
+static inline float32x4_t as_if_exp10m1f_neon(float32x4_t x) {
+    uint32x4_t ux = vreinterpretq_u32_f32(x);
+    uint32x4_t ax = vandq_u32(ux, vdupq_n_u32(0x7fffffffu));
+    uint32x4_t m_nan  = vcgtq_u32(ax, vdupq_n_u32(0x7f800000u));
+    uint32x4_t m_zero = vceqq_u32(ax, vdupq_n_u32(0u));
+    uint32x4_t m_neg1 = vandq_u32(vcgeq_u32(ux, vdupq_n_u32(0xc1000000u)),
+                                  vcleq_u32(ux, vdupq_n_u32(0xff800000u)));
+    uint32x4_t m_inf  = vandq_u32(vcgeq_u32(ux, vdupq_n_u32(0x421a209bu)),
+                                  vcleq_u32(ux, vdupq_n_u32(0x7f800000u)));
+    uint32x4_t m_done = vorrq_u32(vorrq_u32(m_nan, m_zero), vorrq_u32(m_neg1, m_inf));
+    uint32x4_t m_tiny = vbicq_u32(vcltq_u32(ax, vdupq_n_u32(0x25000000u)), m_zero);
+    uint32x4_t m_big  = vandq_u32(vcgeq_u32(ux, vdupq_n_u32(0x41680000u)),
+                                  vcltq_u32(ux, vdupq_n_u32(0x421a209bu)));
+    uint32x4_t m_blm  = asif_nbloom64(ux, ASIF_BLOOM1_EXP10M1, ASIF_BLOOM2_EXP10M1);
+    uint32x4_t m_slow = vbicq_u32(vorrq_u32(vorrq_u32(m_tiny, m_big), m_blm), m_done);
+    uint32x4_t m_skip = vorrq_u32(m_done, m_slow);
+
+    float32x4_t xs = vbslq_f32(m_skip, vdupq_n_f32(0.5f), x);
+    uint32x4_t m_lo = vbicq_u32(vcleq_u32(ax, vdupq_n_u32(0x3e000000u)), m_skip);
+    uint32x4_t m_hi = vbicq_u32(vmvnq_u32(m_lo), m_skip);
+
+    float32x4_t out = vdupq_n_f32(0.0f);
+    if (vmaxvq_u32(m_lo) != 0u) {
+        float32x4_t xl = vbslq_f32(m_lo, xs, vdupq_n_f32(0.0f));
+        AsIfNDF ln10_df = { asif_n_u2f(0x40135d8eu), asif_n_u2f(0xb309555du) };
+        AsIfNDF t  = asif_ndf_mul_f(ln10_df, xl);
+        AsIfNDF t2 = asif_ndf_mul(t, t);
+        float32x4_t th = t.hi;
+        float32x4_t pt = vfmaq_f32(asif_n_u2f(0x3638ef1du), th, asif_n_u2f(0x3493f27eu));
+        pt = vfmaq_f32(asif_n_u2f(0x37d00d01u), th, pt);
+        pt = vfmaq_f32(asif_n_u2f(0x39500d01u), th, pt);
+        AsIfNDF p = asif_ndf_add_f((AsIfNDF){ asif_n_u2f(0x3ab60b61u), asif_n_u2f(0xae13e93fu) }, vmulq_f32(th, pt));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3c088889u), asif_n_u2f(0xafeeeeefu) }, asif_ndf_mul(p, t));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3d2aaaabu), asif_n_u2f(0xb0aaaaabu) }, asif_ndf_mul(p, t));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3e2aaaabu), asif_n_u2f(0xb1aaaaabu) }, asif_ndf_mul(p, t));
+        p = asif_ndf_add((AsIfNDF){ vdupq_n_f32(0.5f), vdupq_n_f32(0.0f) }, asif_ndf_mul(p, t));
+        AsIfNDF res = asif_ndf_add(t, asif_ndf_mul(t2, p));
+        out = vbslq_f32(m_lo, vaddq_f32(res.hi, res.lo), out);
+    }
+    if (vmaxvq_u32(m_hi) != 0u) {
+        float32x4_t xh = vbslq_f32(m_hi, xs, vdupq_n_f32(0.5f));
+        AsIfNDF log2_10 = { asif_n_u2f(0x40549a78u), asif_n_u2f(0x33979a37u) };
+        AsIfNDF z  = asif_ndf_mul_f(log2_10, xh);
+        float32x4_t kf = vrndnq_f32(vmulq_f32(z.hi, vdupq_n_f32(64.0f)));
+        int32x4_t ki   = vcvtq_s32_f32(kf);
+        int32x4_t k    = vshrq_n_s32(ki, 6);
+        uint32x4_t j   = vandq_u32(vreinterpretq_u32_s32(ki), vdupq_n_u32(63u));
+        AsIfNDF r  = asif_ndf_add_f(z, vmulq_f32(kf, vdupq_n_f32(-0.015625f)));
+        float32x4_t rh = r.hi;
+        AsIfNDF T  = { asif_nlut_f32(j, ASIF_EXP2_HI), asif_nlut_f32(j, ASIF_EXP2_LO) };
+        float32x4_t pt = vfmaq_f32(asif_n_u2f(0x3aaec3ffu), rh, asif_n_u2f(0x39218489u));
+        pt = vfmaq_f32(asif_n_u2f(0x3c1d955bu), rh, pt);
+        AsIfNDF p  = asif_ndf_add_f((AsIfNDF){ asif_n_u2f(0x3d635847u), asif_n_u2f(0xb08fb5f4u) }, vmulq_f32(rh, pt));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3e75fdf0u), asif_n_u2f(0xaf7a74e3u) }, asif_ndf_mul(p, r));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3f317218u), asif_n_u2f(0xb102e308u) }, asif_ndf_mul(p, r));
+        p = asif_ndf_mul(p, r);
+        AsIfNDF v  = asif_ndf_add(T, asif_ndf_mul(T, p));
+        float32x4_t sc = vreinterpretq_f32_s32(vshlq_n_s32(vaddq_s32(k, vdupq_n_s32(127)), 23));
+        AsIfNDF e10 = { vmulq_f32(v.hi, sc), vmulq_f32(v.lo, sc) };
+        AsIfNDF res = asif_ndf_add_f(e10, vdupq_n_f32(-1.0f));
+        out = vbslq_f32(m_hi, vaddq_f32(res.hi, res.lo), out);
+    }
+
+    out = vbslq_f32(m_zero, x, out);
+    out = vbslq_f32(m_neg1, vdupq_n_f32(-1.0f), out);
+    out = vbslq_f32(m_inf,  asif_n_u2f(0x7f800000u), out);
+    out = vbslq_f32(m_nan,  vaddq_f32(x, x), out);
+
+    if (__builtin_expect(vmaxvq_u32(m_slow) != 0u, 0)) {
+        float xin[4], yout[4];
+        uint32_t ms[4];
+        vst1q_f32(xin, x); vst1q_f32(yout, out); vst1q_u32(ms, m_slow);
+        for (int i = 0; i < 4; ++i)
+            if (ms[i]) yout[i] = as_if_exp10m1f_cr(xin[i]);
+        out = vld1q_f32(yout);
+    }
+    return out;
+}
+
+/* ============================================================================
+ * 34. as_if_log10p1f_neon — 4-wide ARM64 NEON 0-ULP log10p1f (0 B extra LUTs)
+ * ============================================================================ */
+
+static inline float32x4_t as_if_log10p1f_neon(float32x4_t x) {
+    uint32x4_t ux = vreinterpretq_u32_f32(x);
+    uint32x4_t ax = vandq_u32(ux, vdupq_n_u32(0x7fffffffu));
+    uint32x4_t m_nan  = vcgtq_u32(ax, vdupq_n_u32(0x7f800000u));
+    uint32x4_t m_zero = vceqq_u32(ax, vdupq_n_u32(0u));
+    uint32x4_t m_ltm1 = vbicq_u32(vcgtq_u32(ux, vdupq_n_u32(0xbf800000u)), m_nan);
+    uint32x4_t m_eqm1 = vceqq_u32(ux, vdupq_n_u32(0xbf800000u));
+    uint32x4_t m_pinf = vceqq_u32(ux, vdupq_n_u32(0x7f800000u));
+    uint32x4_t m_done = vorrq_u32(vorrq_u32(vorrq_u32(m_nan, m_zero), vorrq_u32(m_ltm1, m_eqm1)), m_pinf);
+    uint32x4_t m_tiny = vbicq_u32(vcltq_u32(ax, vdupq_n_u32(0x26000000u)), m_zero);
+    uint32x4_t m_blm  = asif_nbloom64(ux, ASIF_BLOOM1_LOG10P1, ASIF_BLOOM2_LOG10P1);
+    uint32x4_t m_slow = vbicq_u32(vorrq_u32(m_tiny, m_blm), m_done);
+    uint32x4_t m_skip = vorrq_u32(m_done, m_slow);
+
+    float32x4_t xs = vbslq_f32(m_skip, vdupq_n_f32(0.5f), x);
+    uint32x4_t m_lo = vbicq_u32(vcleq_u32(ax, vdupq_n_u32(0x3e000000u)), m_skip);
+    uint32x4_t m_hi = vbicq_u32(vmvnq_u32(m_lo), m_skip);
+
+    float32x4_t out = vdupq_n_f32(0.0f);
+    if (vmaxvq_u32(m_lo) != 0u) {
+        float32x4_t xl = vbslq_f32(m_lo, xs, vdupq_n_f32(0.0f));
+        AsIfNDF x2 = asif_ndf_2prod(xl, xl);
+        float32x4_t pt = vfmaq_f32(asif_n_u2f(0x3d9d89d9u), xl, asif_n_u2f(0xbd924925u));
+        pt = vfmaq_f32(asif_n_u2f(0xbdaaaaabu), xl, pt);
+        pt = vfmaq_f32(asif_n_u2f(0x3dba2e8cu), xl, pt);
+        pt = vfmaq_f32(asif_n_u2f(0xbdcccccdu), xl, pt);
+        pt = vfmaq_f32(asif_n_u2f(0x3de38e39u), xl, pt);
+        AsIfNDF p = asif_ndf_add_f((AsIfNDF){ asif_n_u2f(0xbe000000u), vdupq_n_f32(0.0f) }, vmulq_f32(xl, pt));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3e124925u), asif_n_u2f(0xb1db6db7u) }, asif_ndf_mul_f(p, xl));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0xbe2aaaabu), asif_n_u2f(0x31aaaaabu) }, asif_ndf_mul_f(p, xl));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3e4ccccdu), asif_n_u2f(0xb14ccccdu) }, asif_ndf_mul_f(p, xl));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0xbe800000u), vdupq_n_f32(0.0f) }, asif_ndf_mul_f(p, xl));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3eaaaaabu), asif_n_u2f(0xb22aaaabu) }, asif_ndf_mul_f(p, xl));
+        p = asif_ndf_add((AsIfNDF){ vdupq_n_f32(-0.5f), vdupq_n_f32(0.0f) }, asif_ndf_mul_f(p, xl));
+        AsIfNDF ln1p   = asif_ndf_add((AsIfNDF){ xl, vdupq_n_f32(0.0f) }, asif_ndf_mul(x2, p));
+        AsIfNDF log10e = { asif_n_u2f(0x3ede5bd9u), asif_n_u2f(0xb22d91afu) };
+        AsIfNDF res    = asif_ndf_mul(ln1p, log10e);
+        out = vbslq_f32(m_lo, vaddq_f32(res.hi, res.lo), out);
+    }
+    if (vmaxvq_u32(m_hi) != 0u) {
+        float32x4_t xh = vbslq_f32(m_hi, xs, vdupq_n_f32(0.5f));
+        uint32x4_t axh = vandq_u32(vreinterpretq_u32_f32(xh), vdupq_n_u32(0x7fffffffu));
+        uint32x4_t m_huge = vcgeq_u32(axh, vdupq_n_u32(0x7f000000u));
+        AsIfNDF y = asif_ndf_2sum(vdupq_n_f32(1.0f), xh);
+        y.hi = vbslq_f32(m_huge, xh, y.hi);
+        y.lo = vbslq_f32(m_huge, vdupq_n_f32(0.0f), y.lo);
+        uint32x4_t uy = vreinterpretq_u32_f32(y.hi);
+        int32x4_t e   = vsubq_s32(vreinterpretq_s32_u32(vshrq_n_u32(uy, 23)), vdupq_n_s32(127));
+        uint32x4_t mant = vandq_u32(uy, vdupq_n_u32(0x007fffffu));
+        float32x4_t mh  = vreinterpretq_f32_u32(vorrq_u32(mant, vdupq_n_u32(0x3f800000u)));
+        uint32x4_t m_ext = vorrq_u32(vcltq_s32(e, vdupq_n_s32(-126)), vcgtq_s32(e, vdupq_n_s32(127)));
+        int32x4_t e_cl   = vbslq_s32(m_ext, vdupq_n_s32(0), e);
+        float32x4_t ml   = vmulq_f32(y.lo, vreinterpretq_f32_s32(vshlq_n_s32(vsubq_s32(vdupq_n_s32(127), e_cl), 23)));
+        if (__builtin_expect(vmaxvq_u32(m_ext) != 0u, 0)) {
+            float32x4_t ml2 = vmulq_f32(
+                vmulq_f32(y.lo, vreinterpretq_f32_s32(vshlq_n_s32(vdupq_n_s32(63), 23))),
+                vreinterpretq_f32_s32(vshlq_n_s32(vsubq_s32(vdupq_n_s32(191), e), 23)));
+            ml = vbslq_f32(m_ext, ml2, ml);
+        }
+        uint32x4_t idx  = vshrq_n_u32(vaddq_u32(mant, vdupq_n_u32(0x00010000u)), 17);
+        float32x4_t invc = asif_nlut_f32(idx, ASIF_LOG2_INVC);
+        AsIfNDF z = asif_ndf_add_f(asif_ndf_mul_f((AsIfNDF){ mh, ml }, invc), vdupq_n_f32(-1.0f));
+        float32x4_t zh = z.hi;
+        float32x4_t pt = vfmaq_f32(asif_n_u2f(0xbe76384fu), zh, asif_n_u2f(0x3e530bb1u));
+        AsIfNDF p = asif_ndf_add_f((AsIfNDF){ asif_n_u2f(0x3e93bb63u), asif_n_u2f(0xb2710640u) }, vmulq_f32(zh, pt));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0xbeb8aa3bu), asif_n_u2f(0xb1a57060u) }, asif_ndf_mul(p, z));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3ef6384fu), asif_n_u2f(0xb1717f01u) }, asif_ndf_mul(p, z));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0xbf38aa3bu), asif_n_u2f(0xb2257060u) }, asif_ndf_mul(p, z));
+        p = asif_ndf_add((AsIfNDF){ asif_n_u2f(0x3fb8aa3bu), asif_n_u2f(0x32a57060u) }, asif_ndf_mul(p, z));
+        p = asif_ndf_mul(p, z);
+        AsIfNDF L    = { asif_nlut_f32(idx, ASIF_LOG2_HI), asif_nlut_f32(idx, ASIF_LOG2_LO) };
+        AsIfNDF frac = asif_ndf_add(L, p);
+        AsIfNDF l2   = asif_ndf_add_f(frac, vcvtq_f32_s32(e));
+        AsIfNDF log10_2 = { asif_n_u2f(0x3e9a209bu), asif_n_u2f(0xb2760860u) };
+        AsIfNDF res  = asif_ndf_mul(l2, log10_2);
+        out = vbslq_f32(m_hi, vaddq_f32(res.hi, res.lo), out);
+    }
+
+    out = vbslq_f32(vorrq_u32(m_zero, m_pinf), x, out);
+    out = vbslq_f32(m_eqm1, asif_n_u2f(0xff800000u), out);
+    out = vbslq_f32(m_ltm1, asif_n_u2f(0x7fc00000u), out);
+    out = vbslq_f32(m_nan,  vaddq_f32(x, x), out);
+
+    if (__builtin_expect(vmaxvq_u32(m_slow) != 0u, 0)) {
+        float xin[4], yout[4];
+        uint32_t ms[4];
+        vst1q_f32(xin, x); vst1q_f32(yout, out); vst1q_u32(ms, m_slow);
+        for (int i = 0; i < 4; ++i)
+            if (ms[i]) yout[i] = as_if_log10p1f_cr(xin[i]);
+        out = vld1q_f32(yout);
+    }
+    return out;
+}
+
 #endif /* __aarch64__ */
 #endif /* AS_IF_MATH_CORE_NEON_H */

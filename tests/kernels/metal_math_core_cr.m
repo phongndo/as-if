@@ -20,12 +20,12 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[32] = {
+static const char *FN_NAMES[34] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
     "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
-    "exp2m1f", "log2p1f"
+    "exp2m1f", "log2p1f", "exp10m1f", "log10p1f"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -61,7 +61,9 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 28u: return as_if_cbrtf_cr(x);
         case 29u: return as_if_rsqrtf_cr(x);
         case 30u: return as_if_exp2m1f_cr(x);
-        default:  return as_if_log2p1f_cr(x);
+        case 31u: return as_if_log2p1f_cr(x);
+        case 32u: return as_if_exp10m1f_cr(x);
+        default:  return as_if_log10p1f_cr(x);
     }
 }
 
@@ -120,9 +122,9 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
         int start_fid = 6;
-        int end_fid = 32;
+        int end_fid = 34;
         for (int a = 1; a < argc; a++) {
-            if (strcmp(argv[a], "--all32") == 0) start_fid = 0;
+            if (strcmp(argv[a], "--all34") == 0) start_fid = 0;
             if (strcmp(argv[a], "--sinhcosh") == 0) { start_fid = 14; end_fid = 16; }
             if (strcmp(argv[a], "--asinhatanh") == 0) { start_fid = 16; end_fid = 18; }
             if (strcmp(argv[a], "--expm1log1p") == 0) { start_fid = 18; end_fid = 20; }
@@ -132,6 +134,7 @@ int main(int argc, char **argv) {
             if (strcmp(argv[a], "--cospitanpi") == 0) { start_fid = 26; end_fid = 28; }
             if (strcmp(argv[a], "--cbrtrsqrt") == 0) { start_fid = 28; end_fid = 30; }
             if (strcmp(argv[a], "--exp2m1log2p1") == 0) { start_fid = 30; end_fid = 32; }
+            if (strcmp(argv[a], "--exp10m1log10p1") == 0) { start_fid = 32; end_fid = 34; }
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }

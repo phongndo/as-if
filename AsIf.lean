@@ -141,3 +141,7 @@ import AsIf.X86.SwiGLURes
 import AsIf.AArch64.SwiGLUResNEON
 import AsIf.RISCV.SwiGLUResRVV
 import AsIf.Optimizations.Exp2m1Log2p1Compare
+import AsIf.X86.MoETop2Merge
+import AsIf.AArch64.MoETop2MergeNEON
+import AsIf.RISCV.MoETop2MergeRVV
+import AsIf.Optimizations.Exp10m1Log10p1Compare
