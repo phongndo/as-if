@@ -1,26 +1,51 @@
 name: Check as-if
 on:
   pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
+# Only superseded PR runs can be cancelled. Keep every main revision auditable.
+concurrency:
+  group: check-as-if-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  unit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make bench-test
+
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [proofs, kernels, evidence]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: Check proofs and run supported tests
-        run: |
-          targets=(check)
-          for feature in avx512f avx512bw avx512dq avx512vl avx512_bf16 avx512_vnni bmi2; do
-            if ! grep -qw "$feature" /proc/cpuinfo; then
-              echo "::notice::Missing $feature. Running the portable suite without AVX-512 execution."
-              targets=(doctor ir smoke bench-test objects shader multiarch-codegen)
-              break
-            fi
-          done
-          nix develop --command make "${targets[@]}" replay cpu-all gpu-soft exhaustive
+      - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
+
+  # Preserve the existing check name for branch protection.
+  check:
+    if: always()
+    needs: [unit, validate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every suite to pass
+        env:
+          UNIT: ${{ needs.unit.result }}
+          VALIDATION: ${{ needs.validate.result }}
+        run: test "$UNIT" = success && test "$VALIDATION" = success
