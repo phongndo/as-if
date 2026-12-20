@@ -613,3 +613,15 @@ run_cmd do
 #print axioms AsIf.X86.LayerNorm.var32_loop_correct
 #print axioms AsIf.X86.LayerNorm.sumStep16_lane_eq_ieee
 #print axioms AsIf.X86.LayerNorm.varStep16_lane_eq_ieee
+#print axioms AsIf.PagedAttention.writeBlockSlot_self
+#print axioms AsIf.PagedAttention.writeBlockSlot_ne_phys
+#print axioms AsIf.PagedAttention.pagedRead_write_disjoint
+#print axioms AsIf.PagedAttention.represents_cow_append
+#print axioms AsIf.PagedAttention.gatherTile_paged_eq_contiguous
+#print axioms AsIf.PagedAttention.pagedPow2Attn_eq_contiguous
+#print axioms AsIf.PagedAttention.prefixShare_eq_unshared
+#print axioms AsIf.PagedAttention.prefixShare_after_cow_append
+#print axioms AsIf.PagedAttention.prefixCache_block_savings
+#print axioms AsIf.PagedAttention.pagedBatch_independent
+#print axioms AsIf.PagedAttention.pagedBatch_reverse_eq
+#print axioms AsIf.PagedAttention.splitKV_order_drift_counterexample
