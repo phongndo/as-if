@@ -69,6 +69,10 @@ declare float @log1p_div_xf(float) #0
 declare float @tanh_over_xf(float) #0
 declare float @atan_over_xf(float) #0
 declare float @sinh_over_xf(float) #0
+declare float @sigmoid_derivf(float) #0
+declare float @tanh_derivf(float) #0
+declare float @coshm1f(float) #0
+declare float @lorentz_gammaf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1299,6 +1303,106 @@ define i1 @sinh_over_x_lt_two(float %x) {
 ; RISCV:       fle.s
   %v = call float @sinh_over_xf(float %x)
   %r = fcmp olt float %v, 2.000000e+00
+  ret i1 %r
+}
+
+; sigmoid_derivf(x) > 0.1f  -->  even fabs + single compare (zero sigmoid_derivf!)
+define i1 @sigmoid_deriv_gt_01(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sigmoid_deriv_gt_01
+; NVPTX-NOT:   sigmoid_derivf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: sigmoid_deriv_gt_01:
+; AMDGCN-NOT:   sigmoid_derivf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: sigmoid_deriv_gt_01:
+; AARCH64-NOT:   sigmoid_derivf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: sigmoid_deriv_gt_01:
+; RISCV-NOT:   sigmoid_derivf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @sigmoid_derivf(float %x)
+  %r = fcmp ogt float %v, 1.000000e-01
+  ret i1 %r
+}
+
+; tanh_derivf(x) > 0.5f  -->  even fabs + single compare (zero tanh_derivf!)
+define i1 @tanh_deriv_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_deriv_gt_half
+; NVPTX-NOT:   tanh_derivf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: tanh_deriv_gt_half:
+; AMDGCN-NOT:   tanh_derivf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: tanh_deriv_gt_half:
+; AARCH64-NOT:   tanh_derivf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: tanh_deriv_gt_half:
+; RISCV-NOT:   tanh_derivf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @tanh_derivf(float %x)
+  %r = fcmp ogt float %v, 5.000000e-01
+  ret i1 %r
+}
+
+; coshm1f(x) < 1.0f  -->  even fabs + single compare (zero coshm1f!)
+define i1 @coshm1_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) coshm1_lt_one
+; NVPTX-NOT:   coshm1f
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: coshm1_lt_one:
+; AMDGCN-NOT:   coshm1f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: coshm1_lt_one:
+; AARCH64-NOT:   coshm1f
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: coshm1_lt_one:
+; RISCV-NOT:   coshm1f
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @coshm1f(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; lorentz_gammaf(x) > 2.0f  -->  domain-guarded even fabs interval (zero lorentz_gammaf!)
+define i1 @lorentz_gamma_gt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lorentz_gamma_gt_two
+; NVPTX-NOT:   lorentz_gammaf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: lorentz_gamma_gt_two:
+; AMDGCN-NOT:   lorentz_gammaf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: lorentz_gamma_gt_two:
+; AARCH64-NOT:   lorentz_gammaf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: lorentz_gamma_gt_two:
+; RISCV-NOT:   lorentz_gammaf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @lorentz_gammaf(float %x)
+  %r = fcmp ogt float %v, 2.000000e+00
   ret i1 %r
 }
 

@@ -66,8 +66,19 @@ build/row-x86_64.o: $(PACKED_ASM) kernels/targets.mk | build
 check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa difference-isa
 .PHONY: divide-isa promote-isa promote-all iou-isa iou-all
 .PHONY: difference-isa difference-all
-.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text
-check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text
+.PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text df-div-text
+check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text df-div-text
+
+build/df_div-x86_64.o: kernels/x86_64/df_div.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-df-div-x86: tests/kernels/df_div_x86.c build/df_div-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f $< build/df_div-x86_64.o -lm -o $@
+
+df-div-text: proof build/df_div-x86_64.o build/test-df-div-x86
+	python3 tools/check_text.py AsIf.X86.DFDiv.bytesDFDiv16 as_if_df_div16_avx512 build/df_div-x86_64.o build/test-df-div-x86
+	./build/test-df-div-x86
 
 build/df_mul-x86_64.o: kernels/x86_64/df_mul.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -1040,7 +1051,10 @@ build/df_add_neon-aarch64.o: kernels/aarch64/df_add_neon.S kernels/targets.mk | 
 build/df_mul_neon-aarch64.o: kernels/aarch64/df_mul_neon.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o build/layernorm_affine_neon-aarch64.o build/trsm_update_neon-aarch64.o build/comp_sgd_neon-aarch64.o build/adamw_moments_neon-aarch64.o build/attn_score_shift_neon-aarch64.o build/adamw_weight_update_neon-aarch64.o build/swiglu_res_neon-aarch64.o build/moe_top2_merge_neon-aarch64.o build/lora_merge_neon-aarch64.o build/flash_attn_vacc_neon-aarch64.o build/cfg_lerp_neon-aarch64.o build/cmul_conj_neon-aarch64.o build/res_add_scale_neon-aarch64.o build/rmsnorm_bwd_neon-aarch64.o build/flash_bwd_ds_neon-aarch64.o build/layernorm_bwd_neon-aarch64.o build/ce_bwd_neon-aarch64.o build/power_spec_neon-aarch64.o build/mse_sq_neon-aarch64.o build/momentum_sgd_neon-aarch64.o build/swiglu_bwd_neon-aarch64.o build/axpby_neon-aarch64.o build/eft_twosum_neon-aarch64.o build/eft_twoprod_neon-aarch64.o build/eft_comp_fma_neon-aarch64.o build/df_add_neon-aarch64.o build/df_mul_neon-aarch64.o
+build/df_div_neon-aarch64.o: kernels/aarch64/df_div_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o build/layernorm_affine_neon-aarch64.o build/trsm_update_neon-aarch64.o build/comp_sgd_neon-aarch64.o build/adamw_moments_neon-aarch64.o build/attn_score_shift_neon-aarch64.o build/adamw_weight_update_neon-aarch64.o build/swiglu_res_neon-aarch64.o build/moe_top2_merge_neon-aarch64.o build/lora_merge_neon-aarch64.o build/flash_attn_vacc_neon-aarch64.o build/cfg_lerp_neon-aarch64.o build/cmul_conj_neon-aarch64.o build/res_add_scale_neon-aarch64.o build/rmsnorm_bwd_neon-aarch64.o build/flash_bwd_ds_neon-aarch64.o build/layernorm_bwd_neon-aarch64.o build/ce_bwd_neon-aarch64.o build/power_spec_neon-aarch64.o build/mse_sq_neon-aarch64.o build/momentum_sgd_neon-aarch64.o build/swiglu_bwd_neon-aarch64.o build/axpby_neon-aarch64.o build/eft_twosum_neon-aarch64.o build/eft_twoprod_neon-aarch64.o build/eft_comp_fma_neon-aarch64.o build/df_add_neon-aarch64.o build/df_mul_neon-aarch64.o build/df_div_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
@@ -1078,6 +1092,7 @@ arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarc
 	python3 tools/check_text.py AsIf.AArch64.EFTCompFMANEON.bytes as_if_eft_comp_fma_neon_loop build/eft_comp_fma_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.DFAddNEON.bytes as_if_df_add_neon_loop build/df_add_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.DFMulNEON.bytes as_if_df_mul_neon_loop build/df_mul_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.DFDivNEON.bytes as_if_df_div_neon_loop build/df_div_neon-aarch64.o
 
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
@@ -1184,9 +1199,12 @@ build/df_add_rvv-riscv64.o: kernels/riscv/df_add_rvv.S kernels/targets.mk | buil
 build/df_mul_rvv-riscv64.o: kernels/riscv/df_mul_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/df_div_rvv-riscv64.o: kernels/riscv/df_div_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o build/fft_bfly_rvv-riscv64.o build/layernorm_affine_rvv-riscv64.o build/trsm_update_rvv-riscv64.o build/comp_sgd_rvv-riscv64.o build/adamw_moments_rvv-riscv64.o build/attn_score_shift_rvv-riscv64.o build/adamw_weight_update_rvv-riscv64.o build/swiglu_res_rvv-riscv64.o build/moe_top2_merge_rvv-riscv64.o build/lora_merge_rvv-riscv64.o build/flash_attn_vacc_rvv-riscv64.o build/cfg_lerp_rvv-riscv64.o build/cmul_conj_rvv-riscv64.o build/res_add_scale_rvv-riscv64.o build/rmsnorm_bwd_rvv-riscv64.o build/flash_bwd_ds_rvv-riscv64.o build/layernorm_bwd_rvv-riscv64.o build/ce_bwd_rvv-riscv64.o build/power_spec_rvv-riscv64.o build/mse_sq_rvv-riscv64.o build/momentum_sgd_rvv-riscv64.o build/swiglu_bwd_rvv-riscv64.o build/axpby_rvv-riscv64.o build/eft_twosum_rvv-riscv64.o build/eft_twoprod_rvv-riscv64.o build/eft_comp_fma_rvv-riscv64.o build/df_add_rvv-riscv64.o build/df_mul_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o build/layernorm_rvv-riscv64.o build/online_rescale_rvv-riscv64.o build/packed_gemm_rvv-riscv64.o build/rope_rvv-riscv64.o build/fft_bfly_rvv-riscv64.o build/layernorm_affine_rvv-riscv64.o build/trsm_update_rvv-riscv64.o build/comp_sgd_rvv-riscv64.o build/adamw_moments_rvv-riscv64.o build/attn_score_shift_rvv-riscv64.o build/adamw_weight_update_rvv-riscv64.o build/swiglu_res_rvv-riscv64.o build/moe_top2_merge_rvv-riscv64.o build/lora_merge_rvv-riscv64.o build/flash_attn_vacc_rvv-riscv64.o build/cfg_lerp_rvv-riscv64.o build/cmul_conj_rvv-riscv64.o build/res_add_scale_rvv-riscv64.o build/rmsnorm_bwd_rvv-riscv64.o build/flash_bwd_ds_rvv-riscv64.o build/layernorm_bwd_rvv-riscv64.o build/ce_bwd_rvv-riscv64.o build/power_spec_rvv-riscv64.o build/mse_sq_rvv-riscv64.o build/momentum_sgd_rvv-riscv64.o build/swiglu_bwd_rvv-riscv64.o build/axpby_rvv-riscv64.o build/eft_twosum_rvv-riscv64.o build/eft_twoprod_rvv-riscv64.o build/eft_comp_fma_rvv-riscv64.o build/df_add_rvv-riscv64.o build/df_mul_rvv-riscv64.o build/df_div_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
@@ -1224,6 +1242,7 @@ riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o 
 	python3 tools/check_text.py AsIf.RISCV.EFTCompFMARVV.bytes as_if_eft_comp_fma_rvv_step build/eft_comp_fma_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.DFAddRVV.bytes as_if_df_add_rvv_step build/df_add_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.DFMulRVV.bytes as_if_df_mul_rvv_step build/df_mul_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.DFDivRVV.bytes as_if_df_div_rvv_step build/df_div_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

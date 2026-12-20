@@ -183,6 +183,9 @@ def fmul32 (a b : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
     ((read .binary32 a.toNat).mul (read .binary32 b.toNat)))
 
+def fdiv32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Division.divide .binary32 qnan32 a.toNat b.toNat)
+
 def fma32 (a b c : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
     (read .binary32 a.toNat) (read .binary32 b.toNat) (read .binary32 c.toNat))
@@ -225,6 +228,7 @@ inductive Instr where
   | vfaddVv (vd vs2 vs1 : VReg)
   | vfsubVv (vd vs2 vs1 : VReg)
   | vfmulVv (vd vs2 vs1 : VReg)
+  | vfdivVv (vd vs2 vs1 : VReg)
   | vmfltVf (vd vs2 : VReg) (fs1 : FReg)
   | vmfleVf (vd vs2 : VReg) (fs1 : FReg)
   | vmandMm (vd vs2 vs1 : VReg)
@@ -291,6 +295,7 @@ def decodeWord32 (w : Nat) : Option Instr :=
     else if f6 = 0x02 then some (.vfsubVv (mkV rd) (mkV rs2) (mkV rs1))
     else if f6 = 0x09 && rs1 = rs2 then some (.vfneg (mkV rd) (mkV rs2))
     else if f6 = 0x0a && rs1 = rs2 then some (.vfabs (mkV rd) (mkV rs2))
+    else if f6 = 0x20 then some (.vfdivVv (mkV rd) (mkV rs2) (mkV rs1))
     else if f6 = 0x24 then some (.vfmulVv (mkV rd) (mkV rs2) (mkV rs1))
     else if f6 = 0x2c then some (.vfmaccVv (mkV rd) (mkV rs1) (mkV rs2))
     else none
@@ -394,6 +399,7 @@ def step (s : State) : Instr → State
   | .vfaddVv vd vs2 vs1 => s.setV vd (fun i => fadd32 (s.v vs2 i) (s.v vs1 i))
   | .vfsubVv vd vs2 vs1 => s.setV vd (fun i => fsub32 (s.v vs2 i) (s.v vs1 i))
   | .vfmulVv vd vs2 vs1 => s.setV vd (fun i => fmul32 (s.v vs2 i) (s.v vs1 i))
+  | .vfdivVv vd vs2 vs1 => s.setV vd (fun i => fdiv32 (s.v vs2 i) (s.v vs1 i))
   | .vmfltVf vd vs2 fs1 =>
     s.setM vd (fun i => Ordered.ordLt .binary32 (s.v vs2 i).toNat (s.f fs1).toNat)
   | .vmfleVf vd vs2 fs1 =>

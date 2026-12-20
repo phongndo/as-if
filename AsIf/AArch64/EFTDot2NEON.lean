@@ -345,6 +345,9 @@ theorem dot2_neon_loop_correct (s : State) (n : Nat)
 /-- A binary32 word is finite iff its unsigned magnitude is strictly below `+Inf` (`0x7f800000`). -/
 def isFinite32 (w : DWord) : Prop := w.toNat % 0x80000000 < 0x7f800000
 
+/-- A binary32 word is nonzero iff its unsigned magnitude is nonzero (`≠ ±0.0`). -/
+def isNonZero32 (w : DWord) : Prop := w.toNat % 0x80000000 ≠ 0
+
 private theorem read_finite_is_finite (w : DWord) (h : isFinite32 w) :
     ∃ v z, AsIf.Fused.read .binary32 w.toNat = .finite v z := by
   unfold AsIf.Fused.read Format.binary32 isFinite32 at *
@@ -433,6 +436,32 @@ theorem fmadd32_eq_x86 (a b c : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (
     AsIf.X86.ISA.FloatOps.fma, AsIf.Fused.fma, hra, hrb, hrc,
     Bool.false_eq_true, ↓reduceIte]
   rfl
+
+theorem fnmadd32_eq_x86 (a b c : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (hc : isFinite32 c) :
+    fma32 (fneg32 a) b c = AsIf.X86.ISA.fma32Lane .fnmadd231 c a b := by
+  rcases read_finite_is_finite (fneg32 a) (isFinite32_fneg32 a ha) with ⟨va, za, hra⟩
+  rw [fneg32_toNat] at hra
+  rcases read_finite_is_finite b hb with ⟨vb, zb, hrb⟩
+  rcases read_finite_is_finite c hc with ⟨vc, zc, hrc⟩
+  simp only [fma32, AsIf.X86.ISA.fma32Lane, AsIf.X86.ISA.FloatOps.fnmadd32,
+    AsIf.X86.ISA.FloatOps.fma, AsIf.Fused.fma, fneg32_toNat, hra, hrb, hrc,
+    Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+theorem fdiv32_eq_x86 (a b : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (hbz : isNonZero32 b) :
+    fdiv32 a b = AsIf.X86.ISA.fpBin32 .div a b := by
+  unfold isFinite32 isNonZero32 at *
+  have hcond : ¬ (Format.binary32.inf < a.toNat % Format.binary32.sign ∨
+                  Format.binary32.inf < b.toNat % Format.binary32.sign ∨
+                  (a.toNat % Format.binary32.sign = 0 ∧ b.toNat % Format.binary32.sign = 0) ∨
+                  (a.toNat % Format.binary32.sign = Format.binary32.inf ∧
+                   b.toNat % Format.binary32.sign = Format.binary32.inf)) := by
+    change ¬ (0x7f800000 < a.toNat % 0x80000000 ∨ 0x7f800000 < b.toNat % 0x80000000 ∨
+              (a.toNat % 0x80000000 = 0 ∧ b.toNat % 0x80000000 = 0) ∨
+              (a.toNat % 0x80000000 = 0x7f800000 ∧ b.toNat % 0x80000000 = 0x7f800000))
+    omega
+  simp only [fdiv32, AsIf.X86.ISA.fpBin32, AsIf.X86.ISA.FloatOps.div32,
+    AsIf.X86.ISA.FloatOps.fdiv, AsIf.Division.divide, hcond, ↓reduceIte]
 
 /-- **Cross-ISA Raw-Binary `Dot2` Step Equivalence**:
 For all finite non-overflowing binary32 inputs `(s, c, a, b)` (so every intermediate

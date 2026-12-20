@@ -3,6 +3,7 @@ import AsIf.RISCV.EFT2ProdRVV
 import AsIf.RISCV.EFTCompFMARVV
 import AsIf.RISCV.DFAddRVV
 import AsIf.RISCV.DFMulRVV
+import AsIf.RISCV.DFDivRVV
 
 /-!
 End-to-end **3-ISA Raw-ELF Error-Free Transformation Composition**
@@ -187,5 +188,59 @@ theorem df_ring_fma_three_isa_equiv (ah al xh xl yh yl : BitVec 32)
     ah al (AsIf.RISCV.DFMulRVV.dfMulHiRvv xh xl yh yl) (AsIf.RISCV.DFMulRVV.dfMulLoRvv xh xl yh yl)
     hah hal hphR hpl hs hv ha' hda hdp he hl ht hsh hd
   exact ⟨by rw [s1, s2, hmx, hml], by rw [l1, l2, hmx, hml]⟩
+
+/-- End-to-end **Complete 3-ISA Raw-ELF Double-Float Field Composition**:
+Composes Pillar #37 (`DFDiv`, `88==76==66 B`) directly into Pillar #36 (`DFMul`, `88==72==62 B`)
+to form an exact 48-bit Double-Float Rational Scale `((xh, xl) / (yh, yl)) * (zh, zl)`
+bit-for-bit identical on BOTH `(ph, pl)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+theorem df_field_div_mul_three_isa_equiv (xh xl yh yl zh zl : BitVec 32)
+    (hxh : isFinite32 xh) (hxl : isFinite32 xl)
+    (hyh : isFinite32 yh) (hyz : isNonZero32 yh) (hyl : isFinite32 yl)
+    (hzh : isFinite32 zh) (hzl : isFinite32 zl)
+    (hq1 : isFinite32 (AsIf.RISCV.ISA.fdiv32 xh yh))
+    (hr0 : isFinite32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yh xh))
+    (hr1 : isFinite32 (AsIf.RISCV.ISA.fadd32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yh xh) xl))
+    (hr2 : isFinite32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yl
+                        (AsIf.RISCV.ISA.fadd32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yh xh) xl)))
+    (hq2 : isFinite32 (AsIf.RISCV.ISA.fdiv32
+                        (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yl
+                          (AsIf.RISCV.ISA.fadd32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fdiv32 xh yh)) yh xh) xl))
+                        yh))
+    (hqh : isFinite32 (AsIf.AArch64.DFDivNEON.dfDivHiNeon xh xl yh yl))
+    (hdq : isFinite32 (AsIf.RISCV.ISA.fsub32 (AsIf.AArch64.DFDivNEON.dfDivHiNeon xh xl yh yl) (AsIf.RISCV.ISA.fdiv32 xh yh)))
+    (hql : isFinite32 (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl))
+    (hp  : isFinite32 (AsIf.RISCV.ISA.fmul32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh))
+    (he0 : isFinite32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh
+                        (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fmul32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh))))
+    (he1 : isFinite32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zl
+                        (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh
+                          (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fmul32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh)))))
+    (he2 : isFinite32 (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh
+                        (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zl
+                          (AsIf.RISCV.ISA.fma32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh
+                            (AsIf.RISCV.ISA.fneg32 (AsIf.RISCV.ISA.fmul32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh))))))
+    (hph : isFinite32 (AsIf.AArch64.DFMulNEON.dfMulHiNeon
+                        (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh zl))
+    (hdm : isFinite32 (AsIf.RISCV.ISA.fsub32
+                        (AsIf.AArch64.DFMulNEON.dfMulHiNeon
+                          (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh zl)
+                        (AsIf.RISCV.ISA.fmul32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) zh))) :
+    AsIf.RISCV.DFMulRVV.dfMulHiRvv
+      (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh zl =
+      AsIf.X86.DFMul.dfMulHiX86
+        (AsIf.X86.DFDiv.dfDivHiX86 xh xl yh yl) (AsIf.X86.DFDiv.dfDivLoX86 xh xl yh yl) zh zl ∧
+    AsIf.RISCV.DFMulRVV.dfMulLoRvv
+      (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh zl =
+      AsIf.X86.DFMul.dfMulLoX86
+        (AsIf.X86.DFDiv.dfDivHiX86 xh xl yh yl) (AsIf.X86.DFDiv.dfDivLoX86 xh xl yh yl) zh zl := by
+  have ⟨⟨q1, q2⟩, ⟨ql1, ql2⟩⟩ := AsIf.RISCV.DFDivRVV.three_isa_df_div_equiv xh xl yh yl
+    hxh hxl hyh hyz hyl hq1 hr0 hr1 hr2 hq2 hqh hdq
+  have hqx : AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl = AsIf.X86.DFDiv.dfDivHiX86 xh xl yh yl := q1.trans q2
+  have hqlx : AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl = AsIf.X86.DFDiv.dfDivLoX86 xh xl yh yl := ql1.trans ql2
+  have hqhR : isFinite32 (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) := by rw [q1]; exact hqh
+  have ⟨⟨m1, m2⟩, ⟨ml1, ml2⟩⟩ := AsIf.RISCV.DFMulRVV.three_isa_df_mul_equiv
+    (AsIf.RISCV.DFDivRVV.dfDivHiRvv xh xl yh yl) (AsIf.RISCV.DFDivRVV.dfDivLoRvv xh xl yh yl) zh zl
+    hqhR hql hzh hzl hp he0 he1 he2 hph hdm
+  exact ⟨by rw [m1, m2, hqx, hqlx], by rw [ml1, ml2, hqx, hqlx]⟩
 
 end AsIf.Optimizations.EFTComposition
