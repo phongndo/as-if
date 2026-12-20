@@ -23,6 +23,7 @@
 #include "Rcbrt.h"
 #include "Lgamma.h"
 #include "BesselI.h"
+#include "BesselK.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
@@ -538,6 +539,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::LgammaPass());
                   else if (Name == "as-if-bessel-i")
                     FPM.addPass(asif::BesselIPass());
+                  else if (Name == "as-if-bessel-k")
+                    FPM.addPass(asif::BesselKPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

@@ -1232,6 +1232,46 @@ Backed by [AsIf/Optimizations/BesselICompare.lean](../AsIf/Optimizations/BesselI
   - `cyl_bessel_i0f(x) < 2.0f`: **`0.0267 ns/el`** vs `cr_scalar` `89.4672 ns/el` (**`3,350.59×` speedup!**)
   - `cyl_bessel_i0ef(x) < 0.5f`: **`0.0281 ns/el`** vs `cr_scalar` `116.3599 ns/el` (**`4,145.99×` speedup!**)
 
+## 57th–60th Pure-FP32 0-ULP Kernels — SIXTY-FUNCTION MILESTONE (`k0f`/`k1f`/`k0ef`/`k1ef`) at `1.288 TRILLION` (`300 × 2³²`) Verified Evaluations + `148` `binary64` Double-Rounding Traps Beaten + 22nd LLVM 23 Pass `as-if-bessel-k` (`5,989×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes all **eight**
+standard & modified Bessel functions of the first & second kind (`j0f`, `j1f`,
+`y0f`, `y1f`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`, `k0ef`, `k1ef`), hitting
+the **SIXTY-FUNCTION MILESTONE** (`257,698,037,760` inputs per backend × 5
+physical backends = **`1,288,490,188,800` — `1.288 TRILLION` = `300 × 2³²`**
+exhaustively verified evaluations with **`0` errors against 320-bit MPFR**!):
+- **`as_if_k0f_cr` (`49` pts), `as_if_k1f_cr` (`30` pts), `as_if_k0ef_cr` (`57` pts), `as_if_k1ef_cr` (`33` pts)**: **`0 B` extra LUTs** (only **`169`** total 320-bit MPFR hard points across all `17.18B` inputs, reusing `ASIF_I0_0_4`, `ASIF_I1X_0_4`, `asif_lgamma_log_df_pos`, `asif_exp_df_scaled`, and `asif_bessel_inv_sqrt_norm`, with pure-integer CLZ subnormal normalization for 100% Apple Metal 4 GPU FTZ safety, exact DF `1/x + 1` down to `2⁻⁵⁰` collapsing `32,544 -> 33` `k1ef` hard points, and 2-line periodic asymptotic mantissa formulas `0xXX98825d` & `0xXX1bffa4` for `x ≥ 2⁴⁸`).
+- **BEATS `148` GENUINE IEEE-754 `binary64` DOUBLE-ROUNDING TRAPS** vs 320-bit MPFR (`28` on `k0f`, `36` on `k0ef`, `84` on `k1ef`) AND preserves exact antitone monotonicity (`mono_bad = 0` across all `2.14B` non-negative inputs on all four functions!).
+- *Honest throughput note*: Because $K_0/K_1/K_{0e}/K_{1e}$ combine `1/sqrt(x)` + `1/x` DF division + degree-11 DF Chebyshev + `exp(-x)` on `[2, 4)`, 16-wide AVX-512 achieves `2.50×–5.27×` vs scalar (`21.6–52.2 ns/el`) while running slower than inaccurate naive FP32 approximations (`3.0–5.1 ns/el`, which fail on `48%–58%` of benchmark inputs); Metal 4 GPU sustains `3.23–3.96 Gelem/s` and Tesla T4 sustains `5.43–7.56 Gelem/s` with zero FP64!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 320-bit Errors (5 Backends) | Canonical Hash65k | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_k0f_cr`** | **`0 B` / `49`** | **`0 / 4,294,967,296`** | `09fb4f8174539a76` | `52.215 ns/el` (`2.65×`) | `56.63 ns` (`1.67×`) / **`3.27 Gelem/s`** | **`5.78 Gelem/s`** | `705,184,487` (`16.42%`) / `375,846,422` (`8.75%`) |
+| **`as_if_k1f_cr`** | **`0 B` / `30`** | **`0 / 4,294,967,296`** | `1df0fb05b6ff2d40` | `27.158 ns/el` (`5.08×`) | `39.58 ns` (`2.37×`) / **`3.23 Gelem/s`** | **`5.43 Gelem/s`** | `113,976,097` (`2.65%`) / `89,441,232` (`2.08%`) |
+| **`as_if_k0ef_cr`** | **`0 B` / `57`** | **`0 / 4,294,967,296`** | `f8834b69190399ea` | `45.631 ns/el` (`2.50×`) | `48.02 ns` (`1.58×`) / **`3.96 Gelem/s`** | **`7.56 Gelem/s`** | `1,007,617,298` (`23.46%`) / `766,798,830` (`17.85%`) |
+| **`as_if_k1ef_cr`** | **`0 B` / `33`** | **`0 / 4,294,967,296`** | `4565f3a0bc7599bb` | `21.636 ns/el` (`5.27×`) | `31.78 ns` (`2.38×`) / **`3.89 Gelem/s`** | **`7.53 Gelem/s`** | `459,678,022` (`10.70%`) / `522,817,297` (`12.17%`) |
+
+- **60-Function Cumulative Evidence (`1,288,490,188,800` = `1.288 TRILLION` = `300 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_besselk_evidence.txt`): `0 / 17.18B` (`96.67s`–`116.69s`), `60/60` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_besselk_evidence.txt`): `0 / 17.18B` NEON (`66.59s`–`76.35s`) + `0 / 17.18B` Metal 4 GPU (`3.23–3.96 Gelem/s`), bringing cumulative Metal 4 errors across ALL 60 functions to **`68,382,514,181` (`68.38 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_besselk_evidence.txt`): `13,064` PTX lines, **`0` approx leaks**, exact 128-bit full-`2³²` digest bit-identical to Zen 5 on all 4 functions (`MATCH_ZEN5_0DIFF`), bringing cumulative CUDA FP32 errors across ALL 60 functions to **`40,317,191,548` (`40.32 BILLION`!)**.
+
+### 22nd LLVM 23 Optimization Pass: `as-if-bessel-k` ([llvm/BesselK.h](../llvm/BesselK.h))
+
+Backed by [AsIf/Optimizations/BesselKCompare.lean](../AsIf/Optimizations/BesselKCompare.lean)
+(`besselk_antitone_lt_iff`, `besselk_antitone_gt_iff`,
+`besselk_nonpositive_c_lt_false`, `besselk_zero_pole_gt_true`,
+`besselk_naive_monotone_refutation`, `besselk_signed_zero_pole_safety`), with
+exact antitone monotonicity (`mono_bad = 0`) verified across all `2.14B`
+non-negative binary32 floats on all 4 functions:
+- **FileCheck & Refusal Controls** ([tests/llvm/besselk.ll](../tests/llvm/besselk.ll):
+  refuses fast-math and errno; preserves `k0f(±0) = +∞` and `k0f(x < 0) = NaN`) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/besselk_native.c](../tests/llvm/besselk_native.c), `make besselk-ir besselk-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`202.34 s`)
+  - `k0f(x) < 1.0f`: **`0.0252 ns/el`** vs `cr_scalar` `150.6763 ns/el` (**`5,989.44×` speedup!**)
+  - `k1ef(x) < 1.0f`: **`0.0254 ns/el`** vs `cr_scalar` `142.8239 ns/el` (**`5,632.26×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native replay
 ```

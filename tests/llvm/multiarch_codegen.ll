@@ -43,6 +43,8 @@ declare float @lgammaf(float) #0
 declare float @cyl_bessel_i0f(float) #0
 declare float @cyl_bessel_i1f(float) #0
 declare float @cyl_bessel_i0ef(float) #0
+declare float @cyl_bessel_k0f(float) #0
+declare float @cyl_bessel_k1ef(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -906,6 +908,50 @@ define i1 @besseli_i0e_lt_half(float %x) {
 ; RISCV:       sltu
   %v = call float @cyl_bessel_i0ef(float %x)
   %r = fcmp olt float %v, 5.000000e-01
+  ret i1 %r
+}
+
+; cyl_bessel_k0f(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k0f!)
+define i1 @besselk_k0_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besselk_k0_lt_one
+; NVPTX-NOT:   cyl_bessel_k0f
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: besselk_k0_lt_one:
+; AMDGCN-NOT:   cyl_bessel_k0f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: besselk_k0_lt_one:
+; AARCH64-NOT:   cyl_bessel_k0f
+; AARCH64:       cmp
+;
+; RISCV-LABEL: besselk_k0_lt_one:
+; RISCV-NOT:   cyl_bessel_k0f
+; RISCV:       sltu
+  %v = call float @cyl_bessel_k0f(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; cyl_bessel_k1ef(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k1ef!)
+define i1 @besselk_k1e_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besselk_k1e_lt_one
+; NVPTX-NOT:   cyl_bessel_k1ef
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: besselk_k1e_lt_one:
+; AMDGCN-NOT:   cyl_bessel_k1ef
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: besselk_k1e_lt_one:
+; AARCH64-NOT:   cyl_bessel_k1ef
+; AARCH64:       cmp
+;
+; RISCV-LABEL: besselk_k1e_lt_one:
+; RISCV-NOT:   cyl_bessel_k1ef
+; RISCV:       sltu
+  %v = call float @cyl_bessel_k1ef(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
   ret i1 %r
 }
 

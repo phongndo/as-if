@@ -177,3 +177,8 @@ import AsIf.X86.LayerNormBwd
 import AsIf.AArch64.LayerNormBwdNEON
 import AsIf.RISCV.LayerNormBwdRVV
 import AsIf.Optimizations.BesselICompare
+import AsIf.X86.CrossEntropyBwd
+import AsIf.AArch64.CrossEntropyBwdNEON
+import AsIf.RISCV.CrossEntropyBwdRVV
+import AsIf.Optimizations.PagedPrefixELF
+import AsIf.Optimizations.BesselKCompare

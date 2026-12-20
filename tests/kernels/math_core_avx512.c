@@ -94,7 +94,11 @@ typedef enum {
     FN_I1         = 53,
     FN_I0E        = 54,
     FN_I1E        = 55,
-    FN_COUNT      = 56
+    FN_K0         = 56,
+    FN_K1         = 57,
+    FN_K0E        = 58,
+    FN_K1E        = 59,
+    FN_COUNT      = 60
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -105,7 +109,7 @@ static const char *FN_NAMES[FN_COUNT] = {
     "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
     "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif",
     "rcbrtf", "erfcinvf", "tgammaf", "lgammaf", "j0f", "j1f", "y0f", "y1f",
-    "i0f", "i1f", "i0ef", "i1ef"
+    "i0f", "i1f", "i0ef", "i1ef", "k0f", "k1f", "k0ef", "k1ef"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -166,6 +170,10 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_I1:         return as_if_i1f_cr(x);
         case FN_I0E:        return as_if_i0ef_cr(x);
         case FN_I1E:        return as_if_i1ef_cr(x);
+        case FN_K0:         return as_if_k0f_cr(x);
+        case FN_K1:         return as_if_k1f_cr(x);
+        case FN_K0E:        return as_if_k0ef_cr(x);
+        case FN_K1E:        return as_if_k1ef_cr(x);
         default: return 0.0f;
     }
 }
@@ -248,6 +256,18 @@ static inline float eval_glibc(FnId fn, float x) {
         }
         case FN_I0E: return expf(-fabsf(x)) * eval_glibc(FN_I0, x);
         case FN_I1E: return expf(-fabsf(x)) * eval_glibc(FN_I1, x);
+        case FN_K0: {
+            if (x <= 0.0f) return (x == 0.0f) ? INFINITY : NAN;
+            if (x <= 2.0f) { float y = x * x * 0.25f; return -logf(x * 0.5f) * eval_glibc(FN_I0, x) + (-0.57721566f + y * (0.42278420f + y * (0.23069756f + y * (0.03488590f + y * (0.00262698f + y * (0.00010750f + y * 0.00000740f)))))); }
+            float y = 2.0f / x; return (expf(-x) / sqrtf(x)) * (1.25331414f + y * (-0.07832358f + y * (0.02189568f + y * (-0.01062446f + y * (0.00587872f + y * (-0.00251540f + y * 0.00053208f))))));
+        }
+        case FN_K1: {
+            if (x <= 0.0f) return (x == 0.0f) ? INFINITY : NAN;
+            if (x <= 2.0f) { float y = x * x * 0.25f; return logf(x * 0.5f) * eval_glibc(FN_I1, x) + (1.0f / x) * (1.0f + y * (0.15443144f + y * (-0.67278579f + y * (-0.18156897f + y * (-0.01919402f + y * (-0.00110404f - y * 0.00004686f)))))); }
+            float y = 2.0f / x; return (expf(-x) / sqrtf(x)) * (1.25331414f + y * (0.23498619f + y * (-0.03655620f + y * (0.01504268f + y * (-0.00780353f + y * (0.00325614f - y * 0.00068245f))))));
+        }
+        case FN_K0E: return expf(x) * eval_glibc(FN_K0, x);
+        case FN_K1E: return expf(x) * eval_glibc(FN_K1, x);
         default: return 0.0f;
     }
 }
@@ -311,6 +331,10 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_I1:         return as_if_i1f_avx512(x);
         case FN_I0E:        return as_if_i0ef_avx512(x);
         case FN_I1E:        return as_if_i1ef_avx512(x);
+        case FN_K0:         return as_if_k0f_avx512(x);
+        case FN_K1:         return as_if_k1f_avx512(x);
+        case FN_K0E:        return as_if_k0ef_avx512(x);
+        case FN_K1E:        return as_if_k1ef_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -524,6 +548,7 @@ static int run_quick_and_bench(void) {
             else if (f == FN_Y0) in[i] = 1.40f + u * 1.55f;
             else if (f == FN_Y1) in[i] = 3.26f + u * 1.20f;
             else if (f == FN_I0 || f == FN_I1 || f == FN_I0E || f == FN_I1E) in[i] = -3.8f + u * 7.6f;
+            else if (f == FN_K0 || f == FN_K1 || f == FN_K0E || f == FN_K1E) in[i] = 2.0f + u * 1.99f;
             else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG1P || f == FN_LOG2P1 || f == FN_LOG10P1) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
@@ -599,6 +624,7 @@ int main(int argc, char **argv) {
     int do_50  = (argc > 1 && strcmp(argv[1], "--fifty") == 0);
     int do_by  = (argc > 1 && strcmp(argv[1], "--bessely") == 0);
     int do_bi  = (argc > 1 && strcmp(argv[1], "--besseli") == 0);
+    int do_bk  = (argc > 1 && strcmp(argv[1], "--besselk") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -621,6 +647,7 @@ int main(int argc, char **argv) {
     else if (do_50)  fail |= run_exhaustive_all(47);
     else if (do_by)  fail |= run_exhaustive_all(50);
     else if (do_bi)  fail |= run_exhaustive_all(52);
+    else if (do_bk)  fail |= run_exhaustive_all(56);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif
