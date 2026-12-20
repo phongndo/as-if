@@ -844,6 +844,42 @@ points) into ALL FIVE backends:
   - **Apple Metal 4 GPU (Zero FP64!)**: **`22,380,544,581` (`22.38 BILLION`)** vendor builtin/naive rounding errors exposed across all 30 functions!
   - **NVIDIA Tesla T4 CUDA**: **`8,016,594,717` (`8.017 BILLION`)** CUDA `libm` rounding errors exposed (`309` PTX lines, **`0` approx leaks** in `k_hash_cr`) + **3 real NVIDIA CUDA FP64 Table-Maker's Dilemma bugs** (`cos(0x4119553c)`, `log10(0x13ae78d3)`, `acosh(0x5e68984e)`)!
 
+## 31st & 32nd Pure-FP32 0-ULP Kernels (IEEE-754-2019 / C23 `as_if_exp2m1f_cr` & `as_if_log2p1f_cr` — `0 B` Extra LUTs! `687.2 BILLION` Verified Evaluations!) + LLVM 23 `as-if-exp2m1-log2p1` Pass (`91.0×` / `67.3×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches **32
+functions (`137,438,953,472` exhaustively verified binary32 inputs across ALL
+FIVE backends = `687,194,767,360` (`687.2 BILLION`) evaluations with `0`
+errors!)** with IEEE-754-2019 / ISO C23 **`as_if_exp2m1f_cr`** (27 hard points,
+`0 B` extra LUTs reusing `ASIF_EXP2`) and **`as_if_log2p1f_cr`** (41 hard points,
+`0 B` extra LUTs reusing `ASIF_LOG2`, **160-digit verified**, **beating IEEE-754
+`binary64` `(float)log2p1((double)x)` on the genuine double-rounding trap
+`u = 0x4ebd09e3`**: `-0.041303` f64 ULPs below midpoint, exact `0x41f48013` vs
+`binary64` `0x41f48014`!):
+
+| Function | LUT Bytes | All-$2^{32}$ CR Errors (5 Backends) | Canonical Hash | **Apple Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Naive `exp2-1`/`log2(1+x)` Cancellation Errors (Metal 4 / CUDA)** |
+| :--- | ---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_exp2m1f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `2a1a19a745a3a250` | **`12.59 Gelem/s`** (`543.5 ms`) | **`29.18 Gelem/s` (`5.93×` vs FP64!)** | **`2,141,766,000` (`49.87%`) / `2,147,297,394` (`50.00%`)** |
+| **`as_if_log2p1f_cr`** | **`0 B`** | **`0 / 4,294,967,296`** | `04fc4a6261c394eb` | **`9.08 Gelem/s`** (`770.8 ms`) | **`19.30 Gelem/s` (`5.85×` vs FP64!)** | **`2,649,070,174` (`61.68%`) / `2,113,702,340` (`49.21%`)** |
+
+- **32-Function Cumulative Evidence (`687.2 BILLION` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512**: `0 / 8.59B` (`exp2m1f`: `5.395 ns/el` = `4.48×` vs scalar; `log2p1f`: `12.179 ns/el` = `3.31×` vs scalar) + `0 / 8.59B` vs glibc C23 CORE-MATH `exp2m1f`/`log2p1f`!
+  - **Apple M5 Pro ARM64 NEON** (`.local/evidence/apple_m5_neon_exp2m1log2p1_evidence.txt`): `0 / 8.59B` (`6.91`/`14.34 ns/el`), exposing `4.227B` naive `exp2f-1`/`log2f(1+x)` cancellation errors.
+  - **Apple Metal 4 GPU** (`.local/evidence/apple_m5_metal4_exp2m1log2p1_evidence.txt`): `0 / 8.59B` (`12.59`/`9.08 Gelem/s`), bringing cumulative Metal 4 errors across ALL 32 functions to **`27,171,380,755` (`27.17 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_exp2m1log2p1_evidence.txt`): `2,262` PTX lines, **`0` approx leaks**, `0 / 8.59B` true 160-digit errors (beating CUDA FP64 on `0x4ebd09e3`), **`29.18`/`19.30 Gelem/s`** (`5.93×`/`5.85×` vs CUDA FP64), bringing cumulative CUDA errors across ALL 32 functions to **`12,277,594,451` (`12.28 BILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-exp2m1-log2p1` ([llvm/Exp2m1Log2p1.h](../llvm/Exp2m1Log2p1.h))
+
+Backed by [AsIf/Optimizations/Exp2m1Log2p1Compare.lean](../AsIf/Optimizations/Exp2m1Log2p1Compare.lean)
+(`exp2m1_lower_plateau_refutation`, `exp2m1_upper_overflow_refutation`,
+`log2p1_shifted_pole_exact`, and `log2p1_f64_double_rounding_trap`):
+- **FileCheck & Refusal Controls** ([tests/llvm/exp2m1log2p1.ll](../tests/llvm/exp2m1log2p1.ll))
+  + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/exp2m1log2p1_native.c](../tests/llvm/exp2m1log2p1_native.c), `make exp2m1log2p1-ir exp2m1log2p1-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`20.22 s`, `0` remaining `exp2m1f`/`log2p1f` calls in `opt.bc`)
+  - `exp2m1f(x) < 2.0f`: **`0.0253 ns/el`** vs `glibc` `2.3043 ns/el` (**`91.04×` speedup!**)
+  - `log2p1f(x) < 2.0f`: **`0.0301 ns/el`** vs `glibc` `2.0262 ns/el` (**`67.32×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native replay
 ```

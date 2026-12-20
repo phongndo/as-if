@@ -137,3 +137,7 @@ import AsIf.RISCV.AttnScoreShiftRVV
 import AsIf.X86.AdamWWeightUpdate
 import AsIf.AArch64.AdamWWeightUpdateNEON
 import AsIf.RISCV.AdamWWeightUpdateRVV
+import AsIf.X86.SwiGLURes
+import AsIf.AArch64.SwiGLUResNEON
+import AsIf.RISCV.SwiGLUResRVV
+import AsIf.Optimizations.Exp2m1Log2p1Compare
