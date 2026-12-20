@@ -676,6 +676,16 @@ run_cmd do
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_batch_invariant
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_exact_intDots
 #print axioms AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_eq_vnni_gemm_2x2
+#print axioms AsIf.AArch64.EFTDot2NEON.decode_entry
+#print axioms AsIf.AArch64.EFTDot2NEON.decode_loop
+#print axioms AsIf.AArch64.EFTDot2NEON.decode_done
+#print axioms AsIf.AArch64.EFTDot2NEON.dot2NeonRun_lane_eq
+#print axioms AsIf.AArch64.EFTDot2NEON.dot2_neon_loop_correct
+#print axioms AsIf.AArch64.EFTDot2NEON.fadd32_eq_x86
+#print axioms AsIf.AArch64.EFTDot2NEON.fsub32_eq_x86
+#print axioms AsIf.AArch64.EFTDot2NEON.fmul32_eq_x86
+#print axioms AsIf.AArch64.EFTDot2NEON.fmsub32_eq_x86
+#print axioms AsIf.AArch64.EFTDot2NEON.neon_dot2_step_eq_avx512
 #print axioms AsIf.RISCV.QuantDotRVV.decode_ok
 #print axioms AsIf.RISCV.QuantDotRVV.eval_a0
 #print axioms AsIf.RISCV.QuantDotRVV.rvv_block32_exact_intDot

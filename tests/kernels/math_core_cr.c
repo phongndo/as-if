@@ -318,6 +318,45 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
+    /* 3e. Exact 0-ULP expf & logf (10th & 11th functions, zero extra LUTs!) */
+    {
+        for (int which = 0; which < 2; which++) {
+            uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
+            for (uint32_t k = 0; k < 1048576u; k++) {
+                uint32_t u = (k << 12) | ((k * 2654435761u) & 0xfffu);
+                float x = u2f(u);
+                float cr = which ? as_if_logf_cr(x) : as_if_expf_cr(x);
+                float lm = which ? logf(x) : expf(x);
+                float rf = which ? (float)log((double)x) : (float)exp((double)x);
+                uint32_t uc = f2u(cr), ul = f2u(lm), ur = f2u(rf);
+                if ((ur & 0x7fffffffu) <= 0x7f800000u) {
+                    h ^= (uint64_t)uc;
+                    h *= 1099511628211ULL;
+                    if (uc != ur) ec++;
+                    if (ul != ur) el++;
+                } else if ((uc & 0x7fffffffu) <= 0x7f800000u) {
+                    ec++;
+                }
+            }
+            if (which == 0) {
+                for (int i = 0; i < ASIF_HARD_EXP_N; i++) {
+                    uint32_t uc = f2u(as_if_expf_cr(u2f(ASIF_HARD_EXP[i][0])));
+                    h ^= (uint64_t)uc; h *= 1099511628211ULL;
+                    if (uc != ASIF_HARD_EXP[i][1]) ec++;
+                }
+            } else {
+                for (int i = 0; i < ASIF_HARD_LOG_N; i++) {
+                    uint32_t uc = f2u(as_if_logf_cr(u2f(ASIF_HARD_LOG[i][0])));
+                    h ^= (uint64_t)uc; h *= 1099511628211ULL;
+                    if (uc != ASIF_HARD_LOG[i][1]) ec++;
+                }
+            }
+            printf("  %-8s stratified+hard: cr_errs=%llu  libm_errs=%llu  hash=%016llx\n",
+                   which ? "logf" : "expf", (unsigned long long)ec, (unsigned long long)el, (unsigned long long)h);
+            total_cr_errs += ec;
+        }
+    }
+
     /* 4. Optional Exhaustive All-2^32 Sweep (`--all`) */
     if (exhaustive) {
         enum { NT = 16 };

@@ -621,9 +621,13 @@ build/quantdot_sdot-aarch64.o: kernels/aarch64/quantdot_sdot.S kernels/targets.m
 build/packed_gemm_sdot-aarch64.o: kernels/aarch64/packed_gemm_sdot.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -march=armv8.4-a+dotprod -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o
+build/eft_dot2_neon-aarch64.o: kernels/aarch64/eft_dot2_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
 
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@

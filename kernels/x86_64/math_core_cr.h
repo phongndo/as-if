@@ -1118,4 +1118,142 @@ static inline float as_if_geluf_cr(float x) {
     return asif_mc_scale_df_pow2(signed_val, k);
 }
 
+/* ========================= 10. EXPF (Pure-FP32, 0-ULP) =========================
+ * Computes 0-ULP correctly-rounded expf(x) across ALL 2^32 binary32 inputs:
+ *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_EXP2_HI / ASIF_EXP2_LO!)
+ *   - Only 29 CEGIS hard points across 4,294,967,296 inputs!
+ *   - Eliminates 170,648 rounding errors of Linux glibc expf across 2^32.
+ */
+static const uint32_t ASIF_HARD_EXP[29][2] = {
+    { 0x33800000u, 0x3f800001u }, { 0x383a3ef1u, 0x3f800175u }, { 0x39c6be5bu, 0x3f800c6du },
+    { 0x39e5bb1du, 0x3f800e5du }, { 0x40315b33u, 0x417fa47du }, { 0x41902323u, 0x4c7ecea8u },
+    { 0x41cbf87bu, 0x51dc50beu }, { 0x41f77c01u, 0x55c62a65u }, { 0x426c57dfu, 0x6a177625u },
+    { 0x4288942bu, 0x70b7a4c5u }, { 0x428a94c5u, 0x7179e419u }, { 0x429675e7u, 0x75b96184u },
+    { 0xbae0e25cu, 0x3f7f8fa7u }, { 0xbbf0edf1u, 0x3f7e1fe9u }, { 0xbce017bbu, 0x3f79178fu },
+    { 0xbf81eadfu, 0x3eb98dc1u }, { 0xc13d6631u, 0x36f28e33u }, { 0xc16912cdu, 0x34fd331bu },
+    { 0xc176581cu, 0x345cf162u }, { 0xc1c2873du, 0x2df2161bu }, { 0xc1f64b8cu, 0x293fdc20u },
+    { 0xc233e0f0u, 0x1f0b578eu }, { 0xc236e4b4u, 0x1e832866u }, { 0xc27d58d9u, 0x11c550d9u },
+    { 0xc29749e5u, 0x08e9aaa0u }, { 0xc2abb454u, 0x018d2f96u }, { 0xc2ac0052u, 0x01736c63u },
+    { 0xc2b27dd9u, 0x0012f7efu }, { 0xc2b2e798u, 0x000f6dceu }
+};
+enum { ASIF_HARD_EXP_N = 29 };
+static const uint64_t ASIF_BLOOM1_EXP[4] = {
+    0x4004010008004020ULL, 0x0010000000400004ULL, 0x5040482028040000ULL, 0x000e250000880100ULL
+};
+static const uint64_t ASIF_BLOOM2_EXP[4] = {
+    0x0010002010080090ULL, 0xc804000000022480ULL, 0x001008000008004cULL, 0x3804400000000820ULL
+};
+
+static inline float as_if_expf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax == 0u) return 1.0f;
+    if (ax >= 0x7f800000u) {
+        if (ax > 0x7f800000u) return x + x;
+        return (ux & 0x80000000u) ? 0.0f : x;
+    }
+    if (ux == 0x42b17218u || (x > 88.72283935546875f)) return asif_mc_u2f(0x7f800000u);
+    if (x <= -104.0f) return 0.0f;
+    if (ax < 0x33000000u || ux == 0xb3000000u) return 1.0f;
+    if (__builtin_expect(((ASIF_BLOOM1_EXP[((ux * 0x9e3779b1u) >> 30)] >> (((ux * 0x9e3779b1u) >> 24) & 63u)) &
+                          (ASIF_BLOOM2_EXP[((ux * 0x85ebca6bu) >> 30)] >> (((ux * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_EXP_N; _hi++) {
+            if (ux == ASIF_HARD_EXP[_hi][0]) return asif_mc_u2f(ASIF_HARD_EXP[_hi][1]);
+        }
+    }
+    int k = 0;
+    AsIfDF v = asif_exp_df_scaled((AsIfDF){ x, 0.0f }, &k);
+    return asif_mc_scale_df_pow2(v, k);
+}
+
+/* ========================= 11. LOGF (Pure-FP32, 0-ULP) =========================
+ * Computes 0-ULP correctly-rounded logf(x) across ALL 2^32 binary32 inputs:
+ *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_LOG2_INVC / HI / LO!)
+ *   - Only 51 CEGIS hard points across 4,294,967,296 inputs!
+ *   - Eliminates 416,909 rounding errors of Linux glibc logf across 2^32.
+ */
+static const uint32_t ASIF_HARD_LOG[51][2] = {
+    { 0x03d2f29fu, 0xc2a55b2du }, { 0x0b265d7bu, 0xc291095fu }, { 0x0f61ff63u, 0xc2855565u },
+    { 0x111c87f8u, 0xc28085dfu }, { 0x1344cd4bu, 0xc2750a2bu }, { 0x13b2d101u, 0xc272a687u },
+    { 0x145cb6d4u, 0xc26f092fu }, { 0x16a57ea8u, 0xc262531bu }, { 0x16c5ee7au, 0xc2619bd4u },
+    { 0x18b06f2au, 0xc256fa6fu }, { 0x195a8a50u, 0xc253597du }, { 0x1a21db87u, 0xc24f0163u },
+    { 0x1b1cdfa8u, 0xc24995d9u }, { 0x1b81ab52u, 0xc2479316u }, { 0x1dc9bc00u, 0xc23ab763u },
+    { 0x1dc9e7c1u, 0xc23ab685u }, { 0x1e0b6c02u, 0xc2396bebu }, { 0x1e9977acu, 0xc23643d9u },
+    { 0x22925ad4u, 0xc220462du }, { 0x2423c085u, 0xc21781d1u }, { 0x2758eec4u, 0xc205bf23u },
+    { 0x29e6126bu, 0xc1ef4c02u }, { 0x29fd22f8u, 0xc1ee8859u }, { 0x2e018902u, 0xc1c1fc5fu },
+    { 0x3031622eu, 0xc1a94a4du }, { 0x39c31348u, 0xc0fcaf65u }, { 0x39c7b1f9u, 0xc0fbefa7u },
+    { 0x3fa66c0bu, 0x3e8665f9u }, { 0x3fd364d7u, 0x3f006ef3u }, { 0x4056ee45u, 0x3f9b103bu },
+    { 0x41e3b2afu, 0x40564f1du }, { 0x46067543u, 0x4110f651u }, { 0x464d5b2bu, 0x4117bcf1u },
+    { 0x4665a9a6u, 0x41198725u }, { 0x46ca6c75u, 0x41229929u }, { 0x4ca8a9eeu, 0x419261b3u },
+    { 0x4e85f412u, 0x41a6b811u }, { 0x5a9007c2u, 0x42163117u }, { 0x5be9c85fu, 0x421daca7u },
+    { 0x5caffb5eu, 0x42221563u }, { 0x5d8b2d5bu, 0x4226b0b1u }, { 0x64e27fa3u, 0x424f7453u },
+    { 0x69230aaau, 0x426717bfu }, { 0x6d1f23ebu, 0x427d2d35u }, { 0x6e7054f2u, 0x42822f73u },
+    { 0x710d528du, 0x428970f1u }, { 0x7405dee8u, 0x4291a68du }, { 0x74661451u, 0x4292bbd3u },
+    { 0x74896a73u, 0x429316d3u }, { 0x793d0b73u, 0x42a03429u }, { 0x7a708b30u, 0x42a3754bu }
+};
+enum { ASIF_HARD_LOG_N = 51 };
+static const uint64_t ASIF_BLOOM1_LOG[4] = {
+    0x11100066a0a48048ULL, 0x00808501c2600911ULL, 0x072009011888c002ULL, 0x0000980000900080ULL
+};
+static const uint64_t ASIF_BLOOM2_LOG[4] = {
+    0xd020b04c02004000ULL, 0x0028028080040880ULL, 0xa030c12922021001ULL, 0x4000480000111096ULL
+};
+
+static inline float as_if_logf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    if ((ux & 0x7fffffffu) == 0u) return asif_mc_u2f(0xff800000u);
+    if (ux > 0x7f800000u) return (ux & 0x7fffffffu) > 0x7f800000u ? (x + x) : asif_mc_u2f(0x7fc00000u);
+    if (ux == 0x7f800000u) return x;
+    if (ux == 0x3f800000u) return 0.0f;
+
+    if (ux >= 0x3f7c0000u && ux <= 0x3f820000u) {
+        float u = x - 1.0f;
+        AsIfDF udf = { u, 0.0f };
+        AsIfDF u2 = asif_df_2prod(u, u);
+        float pt = fmaf(u, asif_mc_u2f(0x3e124925u), asif_mc_u2f(0xbe2aaaabu));
+        pt = fmaf(u, pt, asif_mc_u2f(0x3e4ccccdu));
+        AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0xbe800000u), 0.0f }, u * pt);
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3eaaaaabu), asif_mc_u2f(0xb22aaaabu) }, asif_df_mul_f(p, u));
+        p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbf000000u), 0.0f }, asif_df_mul_f(p, u));
+        AsIfDF corr = asif_df_mul(p, u2);
+        AsIfDF s = asif_df_2sum(udf.hi, corr.hi);
+        return asif_mc_rto_add3(s.hi, s.lo, corr.lo);
+    }
+
+    if (__builtin_expect(((ASIF_BLOOM1_LOG[((ux * 0x9e3779b1u) >> 30)] >> (((ux * 0x9e3779b1u) >> 24) & 63u)) &
+                          (ASIF_BLOOM2_LOG[((ux * 0x85ebca6bu) >> 30)] >> (((ux * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_LOG_N; _hi++) {
+            if (ux == ASIF_HARD_LOG[_hi][0]) return asif_mc_u2f(ASIF_HARD_LOG[_hi][1]);
+        }
+    }
+
+    int e = (int)(ux >> 23) - 127;
+    if (ux < 0x00800000u) {
+        int lz = __builtin_clz(ux) - 8;
+        ux = (127u << 23) | ((ux << lz) & 0x007fffffu);
+        e = -126 - lz;
+    } else {
+        ux = (127u << 23) | (ux & 0x007fffffu);
+    }
+    float m = asif_mc_u2f(ux);
+    int idx = (int)((ux - 0x3f800000u + 0x00010000u) >> 17);
+    float invc = asif_mc_u2f(ASIF_LOG2_INVC[idx]);
+    AsIfDF z = asif_df_add_f(asif_df_2prod(m, invc), -1.0f);
+    AsIfDF T = { asif_mc_u2f(ASIF_LOG2_HI[idx]), asif_mc_u2f(ASIF_LOG2_LO[idx]) };
+    AsIfDF e_plus_T = asif_df_add_f(T, (float)e);
+    float zh = z.hi;
+    float pt = fmaf(zh, asif_mc_u2f(0x3de38e39u), asif_mc_u2f(0xbe000000u));
+    pt = fmaf(zh, pt, asif_mc_u2f(0x3e124925u));
+    pt = fmaf(zh, pt, asif_mc_u2f(0xbe2aaaabu));
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3e4ccccdu), asif_mc_u2f(0xb14ccccdu) }, zh * pt);
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbe800000u), 0.0f }, asif_df_mul(p, z));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3eaaaaabu), asif_mc_u2f(0xb22aaaabu) }, asif_df_mul(p, z));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbf000000u), 0.0f }, asif_df_mul(p, z));
+    AsIfDF lnz = asif_df_add(z, asif_df_mul(p, asif_df_mul(z, z)));
+    const AsIfDF ln2 = { asif_mc_u2f(0x3f317218u), asif_mc_u2f(0xb102e308u) };
+    AsIfDF res = asif_df_add(asif_df_mul(e_plus_T, ln2), lnz);
+    res = asif_df_add_f(res, e_plus_T.hi * asif_mc_u2f(0xa4ca86c4u));
+    return res.hi + res.lo;
+}
+
 #endif

@@ -96,6 +96,19 @@ theorem loadVec4_storeVec4_disjoint (m : Memory) {a b : Nat} (v : Vec4)
 
 /-- Exact FP32 NEON lane helpers grounded in `AsIf.Float.IEEE754` / `AsIf.Fused` / `AsIf.Ordered`. -/
 def fabs32 (x : DWord) : DWord := x &&& BitVec.ofNat 32 0x7fffffff
+def fneg32 (x : DWord) : DWord := x ^^^ BitVec.ofNat 32 0x80000000
+
+def fadd32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    (((read .binary32 a.toNat).add .nearest (read .binary32 b.toNat)).scale Format.binary32.q))
+
+def fsub32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    (((read .binary32 a.toNat).add .nearest (read .binary32 (fneg32 b).toNat)).scale Format.binary32.q))
+
+def fmul32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    ((read .binary32 a.toNat).mul (read .binary32 b.toNat)))
 
 def fma32 (a b c : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
@@ -137,8 +150,22 @@ inductive Instr where
   | fcmge4s (vd vn vm : VReg)
   | fcmlt4sZero (vd vn : VReg)
   | and16b (vd vn vm : VReg)
+  | orr16b (vd vn vm : VReg)
   | fmla4s (vd vn vm : VReg)
+  | fadd4s (vd vn vm : VReg)
+  | fsub4s (vd vn vm : VReg)
+  | fmul4s (vd vn vm : VReg)
+  | fneg4s (vd vn : VReg)
+  | ldrQPost16 (vt : VReg) (xn : XReg)
+  | subsX1 (xd xn : XReg)
   | ret
+  deriving DecidableEq, Repr
+
+/-- Block terminators for arbitrary-`n` AArch64 control-flow graphs (`decodeAt` / `Run`). -/
+inductive Term where
+  | ret
+  | cbz (xt : XReg) (taken fall : Nat)
+  | bne (taken fall : Nat)
   deriving DecidableEq, Repr
 
 private def field (w start width : Nat) : Nat := w / 2 ^ start % 2 ^ width
@@ -165,8 +192,51 @@ def decodeWord (w : Nat) : Option Instr :=
   else if w = 0x6ea0e400 + rm * 65536 + rn * 32 + rd then some (.fcmgt4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x6e20e400 + rm * 65536 + rn * 32 + rd then some (.fcmge4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x4e201c00 + rm * 65536 + rn * 32 + rd then some (.and16b (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x4ea01c00 + rm * 65536 + rn * 32 + rd then some (.orr16b (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x4e20cc00 + rm * 65536 + rn * 32 + rd then some (.fmla4s (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x4e20d400 + rm * 65536 + rn * 32 + rd then some (.fadd4s (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x4ea0d400 + rm * 65536 + rn * 32 + rd then some (.fsub4s (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x6e20dc00 + rm * 65536 + rn * 32 + rd then some (.fmul4s (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x6ea0f800 + rn * 32 + rd then some (.fneg4s (mkV rd) (mkV rn))
+  else if w = 0x3cc10400 + rn * 32 + rd then some (.ldrQPost16 (mkV rd) (mkX rn))
+  else if w = 0xf1000400 + rn * 32 + rd then some (.subsX1 (mkX rd) (mkX rn))
   else none
+
+def readWordAt (bs : List Byte) (off : Nat) : Option Nat :=
+  match bs.drop off with
+  | b0 :: b1 :: b2 :: b3 :: _ =>
+    some (b0.toNat + 256 * (b1.toNat + 256 * (b2.toNat + 256 * b3.toNat)))
+  | _ => none
+
+private def signExt19 (imm19 : Nat) : Int :=
+  if imm19 < 262144 then (imm19 : Int) else (imm19 : Int) - 524288
+
+def decodeTermAt (w off : Nat) : Option Term :=
+  if w = 0xd65f03c0 then some .ret
+  else if w / 0x1000000 = 0xb4 then
+    let rt := field w 0 5
+    let imm19 := field w 5 19
+    let target : Int := (off : Int) + 4 * signExt19 imm19
+    if 0 ≤ target then some (.cbz (mkX rt) target.toNat (off + 4)) else none
+  else if w / 0x1000000 = 0x54 ∧ w % 32 = 1 then
+    let imm19 := field w 5 19
+    let target : Int := (off : Int) + 4 * signExt19 imm19
+    if 0 ≤ target then some (.bne target.toNat (off + 4)) else none
+  else none
+
+def decodeBlockFuel : Nat → List Byte → Nat → Option (List Instr × Term)
+  | 0, _, _ => none
+  | fuel + 1, bs, off => do
+    let w ← readWordAt bs off
+    match decodeTermAt w off with
+    | some t => some ([], t)
+    | none =>
+      let op ← decodeWord w
+      let (ops, t) ← decodeBlockFuel fuel bs (off + 4)
+      some (op :: ops, t)
+
+def decodeAt (bs : List Byte) (off : Nat) : Option (List Instr × Term) :=
+  decodeBlockFuel (bs.length + 1) bs off
 
 def decodeBytes : List Byte → Option (List Instr)
   | [] => some []
@@ -181,9 +251,13 @@ structure State where
   x : XReg → QWord
   v : VReg → Vec4
   mem : Memory
+  zf : Bool := false
 
 def State.setV (s : State) (r : VReg) (val : Vec4) : State :=
   { s with v := fun i => if i = r then val else s.v i }
+
+def State.setX (s : State) (r : XReg) (val : QWord) : State :=
+  { s with x := fun i => if i = r then val else s.x i }
 
 def step (s : State) : Instr → State
   | .dup4s vd vn => s.setV vd (fun _ => s.v vn ⟨0, by decide⟩)
@@ -200,10 +274,35 @@ def step (s : State) : Instr → State
   | .fcmge4s vd vn vm => s.setV vd (fun i => fcmge32 (s.v vn i) (s.v vm i))
   | .fcmlt4sZero vd vn => s.setV vd (fun i => fcmltZero32 (s.v vn i))
   | .and16b vd vn vm => s.setV vd (fun i => s.v vn i &&& s.v vm i)
+  | .orr16b vd vn vm => s.setV vd (fun i => s.v vn i ||| s.v vm i)
   | .fmla4s vd vn vm => s.setV vd (fun i => fma32 (s.v vn i) (s.v vm i) (s.v vd i))
+  | .fadd4s vd vn vm => s.setV vd (fun i => fadd32 (s.v vn i) (s.v vm i))
+  | .fsub4s vd vn vm => s.setV vd (fun i => fsub32 (s.v vn i) (s.v vm i))
+  | .fmul4s vd vn vm => s.setV vd (fun i => fmul32 (s.v vn i) (s.v vm i))
+  | .fneg4s vd vn => s.setV vd (fun i => fneg32 (s.v vn i))
+  | .ldrQPost16 vt xn =>
+    let val := loadVec4 s.mem (s.x xn).toNat
+    (s.setV vt val).setX xn (s.x xn + BitVec.ofNat 64 16)
+  | .subsX1 xd xn =>
+    let res := s.x xn - BitVec.ofNat 64 1
+    { s.setX xd res with zf := (res == 0#64) }
   | .ret => s
 
 def eval (s : State) (ops : List Instr) : State :=
   ops.foldl step s
+
+/-- Small-step control-flow execution of decoded AArch64 machine code from byte offset `off`. -/
+inductive Run (bs : List Byte) : Nat → State → State → Prop where
+  | ret {off ops s} :
+      decodeAt bs off = some (ops, .ret) →
+      Run bs off s (eval s ops)
+  | cbz {off ops xt t f s sFinal} :
+      decodeAt bs off = some (ops, .cbz xt t f) →
+      Run bs (if (eval s ops).x xt == 0#64 then t else f) (eval s ops) sFinal →
+      Run bs off s sFinal
+  | bne {off ops t f s sFinal} :
+      decodeAt bs off = some (ops, .bne t f) →
+      Run bs (if !(eval s ops).zf then t else f) (eval s ops) sFinal →
+      Run bs off s sFinal
 
 end AsIf.AArch64.ISA

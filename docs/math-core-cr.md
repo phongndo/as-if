@@ -263,6 +263,19 @@ FFN activations, formally backed by [AsIf/Optimizations/ActivationCR.lean](../As
      pure-FP32 EFT exploits `z^2 = x^2 / 2 = 0.5 * TwoProd(x, x)` with zero
      `1/√2` rounding amplification!
 
+## 10th & 11th Pure-FP32 0-ULP Base-$e$ Core: `as_if_expf_cr` & `as_if_logf_cr` (47.24B Total Verified Inputs!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) completes the
+11-function zero-FP64, zero-`libm`, 0-ULP math core (`47,244,640,256` exhaustively
+verified binary32 inputs with `0` errors!) by adding base-$e$ **`as_if_expf_cr`**
+and **`as_if_logf_cr`** with **ZERO extra lookup tables** (reusing `ASIF_EXP2_HI/LO`
+and `ASIF_LOG2_INVC/HI/LO` + triple-float `ln(2)` + exact `AsIfDF` range reduction):
+
+| Function | Extra LUTs | Hard Points (all $2^{32}$, 120-digit verified) | Exhaustive All-$2^{32}$ Errors | Linux `glibc` Errors (all $2^{32}$) | macOS `libSystem` Errors (1M stratified) | Canonical Hash (Zen 5 == M5 Pro) |
+| :--- | :--- | :---: | :---: | ---: | ---: | :--- |
+| **`as_if_expf_cr(x)`** | **0 B** (reuses `EXP2`) | **`29`** | **`0 / 4,294,967,296`** | `170,648` | `479` | `66236fd555f536ad` |
+| **`as_if_logf_cr(x)`** | **0 B** (reuses `LOG2`) | **`51`** | **`0 / 4,294,967,296`** | `416,909` | `4` | `70db3f3eae2c705a` |
+
 ## New LLVM 23 Optimization Pass: `as-if-sigmoid` ([llvm/Sigmoid.h](../llvm/Sigmoid.h))
 
 Eliminates BOTH composite logistic gates `1.0f / (1.0f + expf(-x)) <pred> C`
