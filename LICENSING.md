@@ -2,17 +2,18 @@
 
 Copyright 2026 phongndo and the as-if contributors.
 
-Original software in this repository is licensed under the [Apache License
-2.0 with LLVM exceptions](LICENSE) unless an individual file specifies
-otherwise. This includes Lean definitions and proofs, compiler passes,
-kernels, tests, tools and code examples.
+You can use original as-if software under **either** of these licenses, at your option.
+
+- [Apache License 2.0 with LLVM exceptions](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+This choice applies to Lean definitions and proofs, compiler passes, kernels,
+tests, tools and code examples unless a file specifies different terms.
+When redistributing the software, follow the terms of the license you choose.
 
 ```text
-SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+SPDX-License-Identifier: (Apache-2.0 WITH LLVM-exception) OR MIT
 ```
-
-An MIT option applies only where a file explicitly offers it. Building
-against llama.cpp does not change the license of the surrounding code.
 
 Original prose and diagrams in the README and docs/ are licensed under
 [CC BY 4.0](LICENSE-CC-BY-4.0). Credit the as-if contributors, identify

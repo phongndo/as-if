@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-License-Identifier: (Apache-2.0 WITH LLVM-exception) OR MIT
 # Run at the repository root after make smol-fetch llama-build.
 set -euo pipefail
 ll=.local/llama.cpp-9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567
