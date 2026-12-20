@@ -63,3 +63,39 @@ result even with reproducible arithmetic across CPUs.
 distinguish agreement on normal inputs, overflow, NaN propagation and
 implementation-specific choices of active lanes. The observed discrepancies
 are consistent with the narrower statements about the Lean models.
+
+## Can a failed launch report a perfect sweep?
+
+**Refuted** for the inherited scalar driver's coverage implication.
+The [fault injection fixture](../tests/oracle/fail_threads.c) makes
+every thread launch return EAGAIN. It initializes the synthetic handles,
+makes joins return ESRCH and disables the clock. No worker executes.
+On z, testing the headers and `tests/kernels/math_core_cr.c` from
+`75a79f76` with Clang 23.1.5 gave exit status zero after 96 failed
+launches. Each of the six functions was reported with zero errors over
+4,294,967,296 inputs. The same failure occurred at `cda79d04`.
+The counters start at zero and both pthread return values were ignored.
+This invalidates the inference from the exit status to coverage.
+There is no evidence that any particular historical run lost a worker.
+
+Replay on Linux with the fixture from this checkout and the other files
+from the indicated revision. Setting `TEST_FAILED_JOIN=1` switches to
+synthetic successful creation followed by failed join.
+
+```sh
+env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O2 -fno-fast-math -ffp-contract=off \
+  -march=native -pthread tests/oracle/fail_threads.c tests/kernels/math_core_cr.c \
+  -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=clock_gettime -lm -o build/fail-threads
+build/fail-threads --all
+TEST_FAILED_JOIN=1 build/fail-threads --all
+```
+
+The same unchecked pattern occurs in LLVM native harnesses, the
+vector sweeps and the Metal host checkers. The NEON sweep has an
+additional counting issue. With 12 partitions it strides by four
+starting at multiples of floor(2³²/12), or 357,913,941. Each of the
+first 11 partitions reads three words also checked by its successor.
+The last partition has length 357,913,945 and wraps three words past
+the end back to zero. This covers every input but counts 36 twice.
+This observation concerns the loop in `math_core_neon.c`, independent
+of any historical zero-error claim.
