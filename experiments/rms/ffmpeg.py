@@ -6,10 +6,10 @@ units in build/. The stock tree is read-only. No generated C is checked in.
 
 import argparse
 import hashlib
-from pathlib import Path
 import re
 import shlex
 import subprocess
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build/ffmpeg"
@@ -27,7 +27,7 @@ def read(path, expected):
 
 def section(text, begin, end):
     i = text.index(begin)
-    return text[i:text.index(end, i)]
+    return text[i : text.index(end, i)]
 
 
 def replace(text, old, new, count=1):
@@ -39,27 +39,47 @@ def replace(text, old, new, count=1):
 def templates(template, cut, trace):
     # Clone only the RMS and two per-sample functions. The original indirect
     # detector, queue, counters, flush logic and other detectors stay intact.
-    detector = section(template, "static ftype fn(compute_rms)", "static ftype fn(compute_dev)")
-    fast = template[template.index("static void fn(filter_start)"):]
+    detector = section(
+        template, "static ftype fn(compute_rms)", "static ftype fn(compute_dev)"
+    )
+    fast = template[template.index("static void fn(filter_start)") :]
     extra = ""
     if cut:
         extra = replace(detector, "fn(compute_rms)", "fn(energy)")
         extra = replace(extra, "return SQRT(r / window_size);", "return r;")
     for side in ("start", "stop"):
-        fast = replace(fast, f"static void fn(filter_{side})(",
-                       f"static inline __attribute__((always_inline)) void fn(fast_{side})("
-                       "ftype comparison, ")
-        fast = replace(fast, f"const ftype {side}_threshold = s->{side}_threshold;",
-                       f"const ftype {side}_threshold = comparison;")
+        fast = replace(
+            fast,
+            f"static void fn(filter_{side})(",
+            f"static inline __attribute__((always_inline)) void fn(fast_{side})("
+            "ftype comparison, ",
+        )
+        fast = replace(
+            fast,
+            f"const ftype {side}_threshold = s->{side}_threshold;",
+            f"const ftype {side}_threshold = comparison;",
+        )
         if trace:
             needle = f"t{side} = fn(s->compute)"
-            fast = replace(fast, needle, f"asif_rms_counts[{1 if side == 'start' else 2}]++;\n"
-                           f"        {needle}")
-    fast = replace(fast, "fn(s->compute)", "fn(energy)" if cut else "fn(compute_rms)", 2)
-    fast = replace(fast, "const int cache_size = s->cache_size;", "const int cache_size = 1;", 2)
+            fast = replace(
+                fast,
+                needle,
+                f"asif_rms_counts[{1 if side == 'start' else 2}]++;\n        {needle}",
+            )
+    fast = replace(
+        fast, "fn(s->compute)", "fn(energy)" if cut else "fn(compute_rms)", 2
+    )
+    fast = replace(
+        fast, "const int cache_size = s->cache_size;", "const int cache_size = 1;", 2
+    )
     if trace:
-        template = replace(template, detector, replace(
-            detector, "    ftype r;", "    ftype r;\n    asif_rms_counts[0]++;"))
+        template = replace(
+            template,
+            detector,
+            replace(
+                detector, "    ftype r;", "    ftype r;\n    asif_rms_counts[0]++;"
+            ),
+        )
     return template + "\n" + extra + fast
 
 
@@ -71,10 +91,14 @@ def cases(text, cut, channels, naive):
         ("double", "DBL", 64, "dbl", "srcd", "dstd"),
     ]:
         body = section(switch, f"        {source} =", "        break;")
-        body = body[body.index("        if (s->start_periods"):]
+        body = body[body.index("        if (s->start_periods") :]
         for side in ("start", "stop"):
-            body = replace(body, f"filter_{side}_{suffix}(ctx,",
-                           f"fast_{side}_{suffix}({side}_bound, ctx,", 2)
+            body = replace(
+                body,
+                f"filter_{side}_{suffix}(ctx,",
+                f"fast_{side}_{suffix}({side}_bound, ctx,",
+                2,
+            )
         dispatch.append(f"case AV_SAMPLE_FMT_{fmt}: {{")
         for side in ("start", "stop"):
             value = f"({ty})s->{side}_threshold"
@@ -82,11 +106,13 @@ def cases(text, cut, channels, naive):
                 value = f"({value} * {value}) * s->{side}_window->nb_samples"
             elif cut:
                 bits = f"uint{width}_t"
-                value = (f"__builtin_bit_cast({ty}, ({bits})rms_threshold(rms{width}, "
-                         f"__builtin_bit_cast({bits}, ({ty})s->{side}_window->nb_samples), "
-                         f"__builtin_bit_cast({bits}, {value}) & (UINT{width}_MAX >> 1)))")
+                value = (
+                    f"__builtin_bit_cast({ty}, ({bits})rms_threshold(rms{width}, "
+                    f"__builtin_bit_cast({bits}, ({ty})s->{side}_window->nb_samples), "
+                    f"__builtin_bit_cast({bits}, {value}) & (UINT{width}_MAX >> 1)))"
+                )
             dispatch.append(f"    const {ty} {side}_bound = {value};")
-        for fixed in ([1, 2, None] if channels else [None]):
+        for fixed in [1, 2, None] if channels else [None]:
             name = f"block_{suffix}_{fixed or 'any'}"
             dim = "int nb_channels, " if not fixed else ""
             constant = f"const int nb_channels = {fixed};" if fixed else ""
@@ -102,8 +128,10 @@ static __attribute__((noinline)) int {name}(AVFilterContext *ctx, const {ty} *{s
 }}""")
             cond = f"if (nb_channels == {fixed}) " if fixed else ""
             arg = "" if fixed else "nb_channels, "
-            dispatch.append(f"    {cond}out_nb_samples = {name}(ctx, (const {ty} *)in->data[0], "
-                            f"({ty} *)out->data[0], in_nb_samples, {arg}start_bound, stop_bound);")
+            dispatch.append(
+                f"    {cond}out_nb_samples = {name}(ctx, (const {ty} *)in->data[0], "
+                f"({ty} *)out->data[0], in_nb_samples, {arg}start_bound, stop_bound);"
+            )
             if fixed:
                 dispatch.append("    else")
         dispatch.append("    break;\n}")
@@ -127,7 +155,10 @@ def variant(text, template, name):
     switch = "    switch (outlink->format)"
     # While a live window is filling its denominator varies per sample.
     # Keep the original path for the entire frame in that case.
-    body = replace(body, switch, f"""    if (s->detection == D_RMS &&
+    body = replace(
+        body,
+        switch,
+        f"""    if (s->detection == D_RMS &&
         s->start_threshold >= 0 && s->stop_threshold >= 0 &&
         (outlink->format != AV_SAMPLE_FMT_FLT ||
          (s->start_threshold <= FLT_MAX && s->stop_threshold <= FLT_MAX)) &&
@@ -139,22 +170,38 @@ def variant(text, template, name):
 {dispatch}
         }}
     }} else
-{switch}""")
-    return replace(body, "const FFFilter ff_af_silenceremove =",
-                   f"const FFFilter ff_af_silenceremove_{name} =")
+{switch}""",
+    )
+    return replace(
+        body,
+        "const FFFilter ff_af_silenceremove =",
+        f"const FFFilter ff_af_silenceremove_{name} =",
+    )
 
 
 def inspect(name):
     path = OUT / (name + ".o")
-    dis = subprocess.check_output(["llvm-objdump", "-dr", "--no-show-raw-insn", path], text=True)
+    dis = subprocess.check_output(
+        ["llvm-objdump", "-dr", "--no-show-raw-insn", path], text=True
+    )
     path.with_suffix(".dis").write_text(dis)
-    funcs = dict(re.findall(r"^[0-9a-f]+ <(\w+)>:\n(.*?)(?=\n\n|\Z)", dis, re.M | re.S))
+    funcs = dict(
+        re.findall(
+            r"^[0-9a-f]+ <(\w+)>:\n(.*?)(?=\n\n|\Z)", dis, re.MULTILINE | re.DOTALL
+        )
+    )
     for ty in ["flt", "dbl"]:
         base = funcs[f"compute_rms_{ty}"]
         if "vdivs" not in base or "vsqrts" not in base:
             raise ValueError(f"{name}: unexpected original detector {ty}")
     blocks = [k for k in funcs if k.startswith("block_")]
-    expected = 0 if name == "baseline" else 6 if name in ("channels", "combined", "trace") else 2
+    expected = (
+        0
+        if name == "baseline"
+        else 6
+        if name in ("channels", "combined", "trace")
+        else 2
+    )
     if len(blocks) != expected:
         raise ValueError(f"{name}: expected {expected} blocks, found {blocks}")
     for block in blocks:
@@ -164,24 +211,40 @@ def inspect(name):
             raise ValueError(f"unexpected arithmetic in {name}: {block}")
         if "vmul" not in body or "vsub" not in body or re.search(r"callq?\s+\*", body):
             raise ValueError(f"unexpected loop in {name}: {block}")
-    print(f"FFmpeg {name}: {len(blocks)} specializations; SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+    print(
+        f"FFmpeg {name}: {len(blocks)} specializations; SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()}"
+    )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("variant", choices=("baseline", *NAMES))
     name = parser.parse_args().variant
-    text = read("af_silenceremove.c",
-                "22b0e23c5f50b4d3bf8585895e88f17551587a6d42070aa301e0de064f8a49bf")
-    template = read("silenceremove_template.c",
-                    "ffb46669d514f87b573ff8f9374b269bf0659a926054c1d6fe2cfd8076ae79c4")
+    text = read(
+        "af_silenceremove.c",
+        "22b0e23c5f50b4d3bf8585895e88f17551587a6d42070aa301e0de064f8a49bf",
+    )
+    template = read(
+        "silenceremove_template.c",
+        "ffb46669d514f87b573ff8f9374b269bf0659a926054c1d6fe2cfd8076ae79c4",
+    )
     OUT.mkdir(exist_ok=True)
     config = (BUILD / "ffbuild/config.mak").read_text()
 
     def flags(k):
-        return shlex.split(re.search(f"^{k}=(.*)$", config, re.M)[1])
+        m = re.search(f"^{k}=(.*)$", config, re.MULTILINE)
+        if m is None:
+            raise ValueError(f"missing {k} in config.mak")
+        return shlex.split(m[1])
 
-    cmd = ["clang", "-I.", "-Isrc/", *flags("CPPFLAGS"), "-DHAVE_AV_CONFIG_H", *flags("CFLAGS")]
+    cmd = [
+        "clang",
+        "-I.",
+        "-Isrc/",
+        *flags("CPPFLAGS"),
+        "-DHAVE_AV_CONFIG_H",
+        *flags("CFLAGS"),
+    ]
     if name == "baseline":
         src = "src/libavfilter/af_silenceremove.c"
     else:
@@ -191,8 +254,10 @@ def main():
     cmd.extend(["-c", "-o", f"variants/{name}.o", src])
     (OUT / f"{name}.cmd").write_text(shlex.join(cmd) + "\n")
     subprocess.run(cmd, cwd=BUILD, check=True)
-    if name == "baseline" and ((OUT / "baseline.o").read_bytes() !=
-                               (BUILD / "libavfilter/af_silenceremove.o").read_bytes()):
+    if name == "baseline" and (
+        (OUT / "baseline.o").read_bytes()
+        != (BUILD / "libavfilter/af_silenceremove.o").read_bytes()
+    ):
         raise ValueError("control compilation differs from the FFmpeg object")
     inspect(name)
 

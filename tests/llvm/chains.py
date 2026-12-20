@@ -3,9 +3,9 @@ raw-word output comparisons; propose three paths by integer bisection.
 Lean checks the domain, both threshold paths and the reflected Boolean.
 """
 
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 from roots import FORMATS, PLUGIN, PREDS, parse, recover_words
 
@@ -13,11 +13,15 @@ from roots import FORMATS, PLUGIN, PREDS, parse, recover_words
 def cases(f):
     n = 1 << f.fraction
     inf, sign, one = f.inf, f.sign, (f.inf - n) // 2
-    three = one + n + n//2
-    window = one + 8*n + n//4  # 320
-    quiet = sign + inf + n//2 + 1
-    small = {"f16": 0x211f, "bf16": 0x3c24, "f32": 0x3c23d70a,
-             "f64": 0x3f847ae147ae147b}[f.suffix]
+    three = one + n + n // 2
+    window = one + 8 * n + n // 4  # 320
+    quiet = sign + inf + n // 2 + 1
+    small = {
+        "f16": 0x211F,
+        "bf16": 0x3C24,
+        "f32": 0x3C23D70A,
+        "f64": 0x3F847AE147AE147B,
+    }[f.suffix]
     root = ("root",)
     yield [("div", window), root], small
     yield [("div", window), root], sign
@@ -41,10 +45,10 @@ def cases(f):
     # Widening the FMA to binary32 loses it in both cases; widening to
     # binary64 still loses it for BF16 with a 2^-80 addend.
     if f.suffix == "bf16":
-        yield [("fma", 0x3f83, 0x3080)], 0x3fc4
-        yield [("fma", 0x3f83, 0x1780)], 0x3fc4
+        yield [("fma", 0x3F83, 0x3080)], 0x3FC4
+        yield [("fma", 0x3F83, 0x1780)], 0x3FC4
     if f.suffix == "f16":
-        yield [("fma", 0x3c03, 0x0400)], 0x6e04
+        yield [("fma", 0x3C03, 0x0400)], 0x6E04
 
 
 def key(f, b):
@@ -63,7 +67,7 @@ def accepted(f, op, x, k):
     """Does one step at key x have key <= k? Use arithmetic midpoints,
     including the virtual overflow points. No calls to APFloat or libm.
     """
-    z, top = f.inf + 1, 2*f.inf + 1
+    z, top = f.inf + 1, 2 * f.inf + 1
     if k == top or x == 0:
         return True
     if op[0] == "root":
@@ -72,7 +76,7 @@ def accepted(f, op, x, k):
         if k < z or x == top:
             return False
         a = signed(f, x) << (f.q + 2)
-        b = (signed(f, k) + signed(f, k+1))**2
+        b = (signed(f, k) + signed(f, k + 1)) ** 2
     else:
         if x in (1, top) or k == 0:
             return x <= k
@@ -91,17 +95,17 @@ def accepted(f, op, x, k):
             num, den = v * c + unit * signed(f, key(f, op[2])), unit
         else:
             raise ValueError(op)
-        a = 2*num
-        b = den*(signed(f, k) + signed(f, k+1))
-    return a < b or (a == b and (k-z) % 2 == 0)
+        a = 2 * num
+        b = den * (signed(f, k) + signed(f, k + 1))
+    return a < b or (a == b and (k - z) % 2 == 0)
 
 
 def path(f, ops, k):
     ks = []
     for op in reversed(ops):
-        lo, hi = 0, 2*f.inf + 2
+        lo, hi = 0, 2 * f.inf + 2
         while lo + 1 < hi:
-            i = (lo + hi)//2
+            i = (lo + hi) // 2
             if accepted(f, op, i, k):
                 lo = i
             else:
@@ -113,7 +117,7 @@ def path(f, ops, k):
 
 def witness(f, ops, y):
     k = key(f, y)
-    return [path(f, ops, i) for i in (0, max(0, k-1), k)]
+    return [path(f, ops, i) for i in (0, max(0, k - 1), k)]
 
 
 def lit(f, b):
@@ -130,8 +134,10 @@ def body(f, ops, y, p, swap):
             c = lit(f, op[1])
             a, b = (c, x) if swap and name in ("add", "mul", "fma") else (x, c)
             if name == "fma":
-                instr = (f"call {t} @llvm.fma.{f.suffix}({t} {a}, {t} {b}, "
-                         f"{t} {lit(f, op[2])})")
+                instr = (
+                    f"call {t} @llvm.fma.{f.suffix}({t} {a}, {t} {b}, "
+                    f"{t} {lit(f, op[2])})"
+                )
             else:
                 instr = f"f{name} {t} {a}, {b}"
         x = f"%v{i}"
@@ -154,31 +160,60 @@ def lean_witness(ks):
 
 
 def main():
-    ir, proofs, specs = [], ["import AsIf.Optimizations.ChainCheck", "open AsIf AsIf.Chain",
-                             "set_option exponentiation.threshold 4096"], {}
+    ir, proofs, specs = (
+        [],
+        [
+            "import AsIf.Optimizations.ChainCheck",
+            "open AsIf AsIf.Chain",
+            "set_option exponentiation.threshold 4096",
+        ],
+        {},
+    )
     for f in FORMATS:
         t = f.ty
-        ir.extend([f"declare {t} @llvm.sqrt.{f.suffix}({t})",
-                   f"declare {t} @llvm.fma.{f.suffix}({t}, {t}, {t})"])
+        ir.extend(
+            [
+                f"declare {t} @llvm.sqrt.{f.suffix}({t})",
+                f"declare {t} @llvm.fma.{f.suffix}({t}, {t}, {t})",
+            ]
+        )
         for j, (ops, y) in enumerate(cases(f)):
             ident = f"{f.suffix}_{j}"
             fq = "Format." + f.lean
             w = witness(f, ops, y)
             spec = ", ".join(map(lean_op, ops))
-            proofs.extend([f"def ops_{ident} : List (Op {fq}) := [{spec}]",
-                           f"def proof_{ident} : Witness := {lean_witness(w)}"])
+            proofs.extend(
+                [
+                    f"def ops_{ident} : List (Op {fq}) := [{spec}]",
+                    f"def proof_{ident} : Witness := {lean_witness(w)}",
+                ]
+            )
             for p in range(16):
                 name = f"chain_{ident}_{p}"
                 specs[name] = f, y, p, ident
                 ir.append(f"define i1 @{name}({t} %x) {{")
-                ir.extend(body(f, ops, y, p, (j+p) % 2))
+                ir.extend(body(f, ops, y, p, (j + p) % 2))
                 ir.append("}")
     src = "\n".join(ir) + "\n"
     Path("build/chains.ll").write_text(src)
-    out = subprocess.check_output(["opt", f"-load-pass-plugin={PLUGIN}", "-passes=as-if-cuts",
-                                   "-verify-each", "-S", "-o", "-", "-"], input=src, text=True)
+    out = subprocess.check_output(
+        [
+            "opt",
+            f"-load-pass-plugin={PLUGIN}",
+            "-passes=as-if-cuts",
+            "-verify-each",
+            "-S",
+            "-o",
+            "-",
+            "-",
+        ],
+        input=src,
+        text=True,
+    )
     Path("build/chains.after.ll").write_text(out)
-    functions = re.findall(r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.M)
+    functions = re.findall(
+        r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.MULTILINE
+    )
     if len(functions) != len(specs) or {a[0] for a in functions} != set(specs):
         raise ValueError("wrong function set")
     tokens = {}
@@ -192,8 +227,10 @@ def main():
     for name, _, text in functions:
         f, y, p, ident = specs[name]
         expr = parse(f, text, words, word_code=True)
-        proofs.append(f"-- {name}\nexample : verify Format.{f.lean} ops_{ident} {y} {p} "
-                      f"proof_{ident} {expr} = true := by decide +kernel")
+        proofs.append(
+            f"-- {name}\nexample : verify Format.{f.lean} ops_{ident} {y} {p} "
+            f"proof_{ident} {expr} = true := by decide +kernel"
+        )
     # Negative controls: the zero threshold has a valid negative interval;
     # a rounded square misses a boundary; a fused and split multiply-add
     # differ at the binary64 word 0x3fd5555555555556.
@@ -201,23 +238,39 @@ def main():
     ops, y = next(cases(f))
     bad = witness(f, ops, y)
     bad[0][0] += 1
-    proofs.extend([
-        f"example : verify Format.binary32 ops_f32_0 {y} 2 {lean_witness(bad)} "
-        "(.fcmp 2 0x3d03126f) = false := by decide +kernel",
-        "example : verify Format.binary32 ops_f32_1 0 5 proof_f32_1 "
-        "(.both (.fcmp 3 0) (.fcmp 5 160)) = false := by decide +kernel",
-        f"example : verify Format.binary32 ops_f32_0 {y} 2 proof_f32_0 "
-        "(.fcmp 2 0x3d03126e) = false := by decide +kernel",
-        "example : verify Format.binary64 ops_f64_3 0 2 proof_f64_3 "
-        "(.fcmp 2 0x3fd5555555555556) = false := by decide +kernel",
-        "example : verify Format.bfloat16 ops_bf16_19 0x3fc4 2 proof_bf16_19 "
-        "(.fcmp 2 0x3fc0) = false := by decide +kernel",
-        "example : verify Format.binary16 ops_f16_18 0x6e04 2 proof_f16_18 "
-        "(.fcmp 2 0x6e00) = false := by decide +kernel",
-    ])
+    proofs.extend(
+        [
+            (
+                f"example : verify Format.binary32 ops_f32_0 {y} 2 {lean_witness(bad)} "
+                "(.fcmp 2 0x3d03126f) = false := by decide +kernel"
+            ),
+            (
+                "example : verify Format.binary32 ops_f32_1 0 5 proof_f32_1 "
+                "(.both (.fcmp 3 0) (.fcmp 5 160)) = false := by decide +kernel"
+            ),
+            (
+                f"example : verify Format.binary32 ops_f32_0 {y} 2 proof_f32_0 "
+                "(.fcmp 2 0x3d03126e) = false := by decide +kernel"
+            ),
+            (
+                "example : verify Format.binary64 ops_f64_3 0 2 proof_f64_3 "
+                "(.fcmp 2 0x3fd5555555555556) = false := by decide +kernel"
+            ),
+            (
+                "example : verify Format.bfloat16 ops_bf16_19 0x3fc4 2 proof_bf16_19 "
+                "(.fcmp 2 0x3fc0) = false := by decide +kernel"
+            ),
+            (
+                "example : verify Format.binary16 ops_f16_18 0x6e04 2 proof_f16_18 "
+                "(.fcmp 2 0x6e00) = false := by decide +kernel"
+            ),
+        ]
+    )
     file = Path("build/CheckChains.lean")
     file.write_text("\n".join(proofs) + "\n")
-    subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
+    subprocess.run(
+        ["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True
+    )
     print(f"opt: {len(specs)} signed chains checked by the kernel; 6 negative controls")
 
 

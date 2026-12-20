@@ -4,8 +4,8 @@ import argparse
 import functools
 import json
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from inference_wait import InferenceWait
 from llama import BIN, MODEL, WEIGHTS, driver
@@ -14,12 +14,26 @@ from trial import Buffer, Session, digest
 
 MODES = {
     **CHECK_MODES,
-    "fixed42": "B", "fixed43": "C", "fixed62": "D",
-    "fixed81": "E", "fixed121": "F",
-    "tree42": "G", "tree43": "H", "tree62": "I", "tree81": "J", "tree121": "K",
-    "shortpanel": "L", "allrows": "M", "mix12": "N", "onecall": "O",
-    "packed46": "P", "packed64": "Q", "plain46": "R", "plain64": "T",
-    "mix8": "U", "mixtree": "V",
+    "fixed42": "B",
+    "fixed43": "C",
+    "fixed62": "D",
+    "fixed81": "E",
+    "fixed121": "F",
+    "tree42": "G",
+    "tree43": "H",
+    "tree62": "I",
+    "tree81": "J",
+    "tree121": "K",
+    "shortpanel": "L",
+    "allrows": "M",
+    "mix12": "N",
+    "onecall": "O",
+    "packed46": "P",
+    "packed64": "Q",
+    "plain46": "R",
+    "plain64": "T",
+    "mix8": "U",
+    "mixtree": "V",
 }
 BATCH = {"stock", "packed4", "plain4", "packed46", "packed64", "plain46", "plain64"}
 IMAGES = ("matrix-time", "matrix-alt")
@@ -80,7 +94,10 @@ def images(suite):
 
 def artifacts():
     libs = sorted((BIN / "llama/bin").glob("*.so"))
-    return [*(BIN / name for name in (*IMAGES, *FULL, "smol-stock", "smol-all", *OBJECTS)), *libs]
+    return [
+        *(BIN / name for name in (*IMAGES, *FULL, "smol-stock", "smol-all", *OBJECTS)),
+        *libs,
+    ]
 
 
 @functools.cache
@@ -93,7 +110,9 @@ def check_inputs():
     for base, _, prompt, steps in SUITES.values():
         order = "batch" if base in BATCH else "serial" if base == "serial" else "row"
         for seed in (11, 29, 47):
-            tokens, logits = expected(prompt, steps, seed, order == "serial", order == "batch")
+            tokens, logits = expected(
+                prompt, steps, seed, order == "serial", order == "batch"
+            )
             for label, data in (("tokens", tokens), (order, logits)):
                 key = f"{workload(prompt, steps)}-{label}-s{seed}"
                 sha = digest(data)
@@ -109,11 +128,18 @@ def check_monitor(cpu):
     for image in (*IMAGES, *FULL):
         for arg, status in (("x", 2), ("-1", 2), ("65536", 2), (str(cpu ^ 1), 1)):
             cmd = [BIN / image, "/dev/null", "1", "0", "29", arg]
-            result = subprocess.run(cmd, input=b"", capture_output=True, timeout=5)
-            if (result.returncode != status or result.stdout or
-                    (status == 1 and b"inference CPU pin" not in result.stderr)):
+            result = subprocess.run(
+                cmd, check=False, input=b"", capture_output=True, timeout=5
+            )
+            if (
+                result.returncode != status
+                or result.stdout
+                or (status == 1 and b"inference CPU pin" not in result.stderr)
+            ):
                 raise ValueError(f"{image}: expected monitor rejection for {arg!r}")
-    print("tiles: invalid arguments and wrong CPU rejected in all four images", flush=True)
+    print(
+        "tiles: invalid arguments and wrong CPU rejected in all four images", flush=True
+    )
 
 
 def case(session, cpu, suite, image, seed):
@@ -121,7 +147,7 @@ def case(session, cpu, suite, image, seed):
     full = image in FULL
     if (base in BATCH) != (cand in BATCH) or full != (base == "serial"):
         raise ValueError("incompatible matrix orders or output policies")
-    if (image not in images(suite) or base == cand or MODES[base] == MODES[cand]):
+    if image not in images(suite) or base == cand or MODES[base] == MODES[cand]:
         raise ValueError("unexpected layout or duplicate arm")
     tokens, want = expected(prompt, steps, seed, full, base in BATCH)
     dst = Buffer(len(want))
@@ -140,8 +166,18 @@ def case(session, cpu, suite, image, seed):
             return elapsed
 
         if session:
-            stats = session.pair(image, seed, workload(prompt, steps), digest(tokens),
-                                 want, dst, base, cand, measure, units=1)
+            stats = session.pair(
+                image,
+                seed,
+                workload(prompt, steps),
+                digest(tokens),
+                want,
+                dst,
+                base,
+                cand,
+                measure,
+                units=1,
+            )
             stats["inference_ns"] = watch.finish()
             if len(stats["inference_ns"]) != 66:
                 session.reject("unexpected inference command count")
@@ -174,15 +210,22 @@ def main():
         base, _, prompt, steps = SUITES[args.suite]
         for seed in (11, 29, 47):
             expected(prompt, steps, seed, base == "serial", base in BATCH)
-        session = Session(args.out, args.cpu, artifacts(), False, controller_cpu=args.controller)
-        session.metadata.update(weights_sha256=WEIGHTS, suite=args.suite, modes=MODES,
-                                inference_wait="thread-self", clock="CLOCK_MONOTONIC_RAW")
+        session = Session(
+            args.out, args.cpu, artifacts(), False, controller_cpu=args.controller
+        )
+        session.metadata.update(
+            weights_sha256=WEIGHTS,
+            suite=args.suite,
+            modes=MODES,
+            inference_wait="thread-self",
+            clock="CLOCK_MONOTONIC_RAW",
+        )
     else:
         check_monitor(args.cpu)
         check_inputs()
         os.sched_setaffinity(0, {args.controller})
     try:
-        for suite in (SUITES if args.check else [args.suite]):
+        for suite in SUITES if args.check else [args.suite]:
             for seed in (11, 29, 47):
                 for image in images(suite):
                     case(session, args.cpu, suite, image, seed)

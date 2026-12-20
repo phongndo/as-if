@@ -4,8 +4,8 @@ Keep each emitted comparison function in a separate object from the
 caller. The oracle uses the input edges in the kernel-checked witnesses.
 """
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from chains import FORMATS, cases, key, witness
 
@@ -47,7 +47,7 @@ def main():
                 symbols.append(prefix + name)
             a, b, c = (ws[0] for ws in witness(f, ops, y))
             if not key(f, y):
-                a = b = c = 2*f.inf + 1
+                a = b = c = 2 * f.inf + 1
             constants = [f"{x:#x}ull" for x in (f.sign, f.inf, a, b, c)]
             program = "NULL"
             if f.suffix == "bf16":
@@ -63,19 +63,36 @@ def main():
     header = decls + ["static const struct test tests[] = {"] + rows + ["};"]
     Path("build/chain-table.h").write_text("\n".join(header) + "\n")
     for prefix, source, flags in [
-        ("stock", "chains", []), ("cuts", "chains.after", []),
-        ("soft", "chains", ["-mattr=-avx512bf16"]), ("call", "chain-call", []),
+        ("stock", "chains", []),
+        ("cuts", "chains.after", []),
+        ("soft", "chains", ["-mattr=-avx512bf16"]),
+        ("call", "chain-call", []),
     ]:
         obj = Path(f"build/chain-{prefix}.o")
-        common = ["llc", "-O3", "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=native",
-                  "-relocation-model=pic", "-filetype=obj"]
+        common = [
+            "llc",
+            "-O3",
+            "-mtriple=x86_64-unknown-linux-gnu",
+            "-mcpu=native",
+            "-relocation-model=pic",
+            "-filetype=obj",
+        ]
         subprocess.run([*common, *flags, f"build/{source}.ll", "-o", obj], check=True)
         if prefix != "call":
-            subprocess.run(["llvm-objcopy",
-                            *[f"--redefine-sym={n}={prefix}_{n}"
-                              for n in subprocess.check_output(
-                                  ["llvm-nm", "--defined-only", "-j", obj],
-                                  text=True).split() if n.startswith("chain_")], obj], check=True)
+            subprocess.run(
+                [
+                    "llvm-objcopy",
+                    *[
+                        f"--redefine-sym={n}={prefix}_{n}"
+                        for n in subprocess.check_output(
+                            ["llvm-nm", "--defined-only", "-j", obj], text=True
+                        ).split()
+                        if n.startswith("chain_")
+                    ],
+                    obj,
+                ],
+                check=True,
+            )
         with obj.with_suffix(".dis").open("w") as dis:
             subprocess.run(["llvm-objdump", "-dr", obj], stdout=dis, check=True)
 

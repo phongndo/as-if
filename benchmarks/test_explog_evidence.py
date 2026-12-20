@@ -1,8 +1,8 @@
 """Negative controls for the explog evidence archive."""
 
-from copy import deepcopy
 import json
 import unittest
+from copy import deepcopy
 
 from explog_evidence import ROOT, WORKLOADS, check_explog
 from record import load

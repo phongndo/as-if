@@ -1,10 +1,10 @@
 """Compare CPU inference logits on identical teacher-forced sequences."""
 
 import argparse
-from contextlib import contextmanager
-from pathlib import Path
 import struct
 import subprocess
+from contextlib import contextmanager
+from pathlib import Path
 
 from trial import Buffer, Session, digest
 
@@ -21,26 +21,29 @@ def driver(name, prompt, steps, seed, *, all_logits=False, watch=None):
         # sides of every command. The controller uses another physical core.
         args = ["taskset", "-c", str(watch.cpu), *args, str(watch.cpu)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        stdin, stdout = proc.stdin, proc.stdout
+        assert stdin is not None and stdout is not None
+
         def read(n):
-            data = proc.stdout.read(n)
+            data = stdout.read(n)
             if len(data) != n:
                 raise ValueError(f"{name} terminated early: {proc.poll()}")
             return data
 
-        width, = struct.unpack("=I", read(4))
+        (width,) = struct.unpack("=I", read(4))
         if width != 49152:
             raise ValueError(f"unexpected vocabulary size: {width}")
-        tokens = read(4 * (prompt+steps))
+        tokens = read(4 * (prompt + steps))
 
         def run(mode):
             command = str(mode).encode("ascii")
             if len(command) != 1:
                 raise ValueError("driver expects exactly one command byte")
-            proc.stdin.write(command)
-            proc.stdin.flush()
-            elapsed, = struct.unpack("=Q", read(8))
+            stdin.write(command)
+            stdin.flush()
+            (elapsed,) = struct.unpack("=Q", read(8))
             if watch is not None:
-                wait, = struct.unpack("=Q", read(8))
+                (wait,) = struct.unpack("=Q", read(8))
             data = read(4 * width * (steps + (prompt if all_logits else 1)))
             # Drain the command's entire reply before a possible rejection.
             # Otherwise the child can be blocked writing logits at wait().
@@ -51,7 +54,7 @@ def driver(name, prompt, steps, seed, *, all_logits=False, watch=None):
         try:
             yield tokens, run
         finally:
-            proc.stdin.close()
+            stdin.close()
             if proc.wait():
                 raise RuntimeError(f"{name} failed: {proc.returncode}")
 
@@ -67,8 +70,11 @@ def check(prompt, steps, seed, trace):
             if data != expected:
                 i = next(i for i, (a, b) in enumerate(zip(data, expected)) if a != b)
                 raise ValueError(f"seed={seed} mode={mode} differing logit byte {i}")
-    print(f"prompt={prompt} decode={steps} seed={seed} tokens={digest(tokens)} "
-          f"logits={digest(expected)} bytes={len(expected)}", flush=True)
+    print(
+        f"prompt={prompt} decode={steps} seed={seed} tokens={digest(tokens)} "
+        f"logits={digest(expected)} bytes={len(expected)}",
+        flush=True,
+    )
 
 
 def time_pass(session, prompt, steps, seed):
@@ -89,8 +95,18 @@ def time_pass(session, prompt, steps, seed):
                 dst.view[:] = data
             return total
 
-        session.pair("smol", seed, f"prefill{prompt}-decode{steps}", digest(tokens),
-                     expected, dst, "stock", "as_if_bf16_row", measure, units=1)
+        session.pair(
+            "smol",
+            seed,
+            f"prefill{prompt}-decode{steps}",
+            digest(tokens),
+            expected,
+            dst,
+            "stock",
+            "as_if_bf16_row",
+            measure,
+            units=1,
+        )
 
 
 def main():
@@ -107,13 +123,22 @@ def main():
         raise ValueError("unexpected model")
     if not args.check:
         libraries = sorted((BIN / "llama/bin").glob("*.so"))
-        session = Session(args.out, args.cpu, [BIN / "smol-stock", BIN / "smol-time",
-                                              *libraries], False)
+        session = Session(
+            args.out,
+            args.cpu,
+            [BIN / "smol-stock", BIN / "smol-time", *libraries],
+            False,
+        )
         session.metadata["weights_sha256"] = WEIGHTS
     for seed in (11, 29, 47):
         for prompt, steps in ((64, 0), (16, 4)):
             if args.check:
-                check(prompt, steps, seed, "smol-trace-pair64" if args.pair64 else "smol-trace")
+                check(
+                    prompt,
+                    steps,
+                    seed,
+                    "smol-trace-pair64" if args.pair64 else "smol-trace",
+                )
             else:
                 time_pass(session, prompt, steps, seed)
     if not args.check:

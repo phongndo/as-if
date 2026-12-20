@@ -1,5 +1,5 @@
-import ctypes as ct
 import csv
+import ctypes as ct
 import gzip
 import tempfile
 import unittest
@@ -13,6 +13,7 @@ class BufferTests(unittest.TestCase):
     def test_alignment_and_ownership(self):
         for offset in (0, 2, 4, 60):
             buf = Buffer(33, offset)
+            assert buf.ptr.value is not None
             self.assertEqual(buf.ptr.value % 64, offset)
             self.assertEqual(bytes(buf.view), bytes(33))
             buf.clear(0xA5)
@@ -31,8 +32,10 @@ class TrialTests(unittest.TestCase):
     def test_load(self):
         start = {"cpu0": [120, 20], "cpu1": [120, 10], "cpu2": [120, 1]}
         end = {"cpu0": [220, 120], "cpu1": [220, 11], "cpu2": [220, 96]}
-        self.assertEqual(activity(difference(end, start), 0, 1),
-                         {"ticks": 100, "foreign": .96, "peak": .95, "sibling": .01})
+        self.assertEqual(
+            activity(difference(end, start), 0, 1),
+            {"ticks": 100, "foreign": 0.96, "peak": 0.95, "sibling": 0.01},
+        )
 
     def test_pair_round_trip(self):
         # Synthetic clock; exercise the complete calibration, output check,
@@ -47,11 +50,24 @@ class TrialTests(unittest.TestCase):
             dst.clear(1)
             return (100 if name == "base" else 50) * reps
 
-        with tempfile.TemporaryDirectory(dir="build") as tmp, \
-                patch("trial.os.sched_getaffinity", return_value={0}), patch("builtins.print"):
+        with (
+            tempfile.TemporaryDirectory(dir="build") as tmp,
+            patch("trial.os.sched_getaffinity", return_value={0}),
+            patch("builtins.print"),
+        ):
             s.out = Path(tmp)
-            result = s.pair("test", 5, "sim", "input", b"\1"*7, dst, "base", "new",
-                            measure, units=7)
+            result = s.pair(
+                "test",
+                5,
+                "sim",
+                "input",
+                b"\1" * 7,
+                dst,
+                "base",
+                "new",
+                measure,
+                units=7,
+            )
             self.assertEqual(result["median_speedup"], 2)
             with gzip.open(next(s.out.glob("*.csv.gz")), "rt") as f:
                 blocks = list(csv.DictReader(f))
@@ -59,7 +75,18 @@ class TrialTests(unittest.TestCase):
             self.assertEqual(blocks[0]["block"], "0")
             self.assertTrue(all(int(b["candidate_ns"]) >= 150000 for b in blocks))
             with self.assertRaisesRegex(ValueError, "at byte 0"):
-                s.pair("bad", 6, "sim", "input", b"\0"*7, dst, "base", "new", measure, units=7)
+                s.pair(
+                    "bad",
+                    6,
+                    "sim",
+                    "input",
+                    b"\0" * 7,
+                    dst,
+                    "base",
+                    "new",
+                    measure,
+                    units=7,
+                )
 
 
 if __name__ == "__main__":

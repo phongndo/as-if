@@ -1,8 +1,8 @@
 """Negative controls for the cbrt evidence archive."""
 
-from copy import deepcopy
 import json
 import unittest
+from copy import deepcopy
 
 from cbrt_evidence import ROOT, WORKLOADS, check_cbrt
 from record import load

@@ -14,6 +14,7 @@ Enforces strict IEEE-754 binary32 semantics on TPU MXU/VPU:
   - Verifies 0 BIT DIFFERENCES against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU,
     Apple M5 Pro ARM64 SDOT, and Apple M5 Pro Metal 4 GPU!
 """
+
 from __future__ import annotations
 
 import argparse
@@ -120,15 +121,31 @@ def run_stdlib_dry_run() -> dict:
     ldexpf = libm.ldexpf
 
     # 1. BF16 RNE check (including subnormal 0x00010000 -> 0x0001)
-    bf16_cases = [(0x00010000, 0x0001), (0x3F808000, 0x3F80), (0x3F818000, 0x3F82), (0x7FC00001, 0x7FC0)]
+    bf16_cases = [
+        (0x00010000, 0x0001),
+        (0x3F808000, 0x3F80),
+        (0x3F818000, 0x3F82),
+        (0x7FC00001, 0x7FC0),
+    ]
     for u, exp in bf16_cases:
         ax = u & 0x7FFFFFFF
-        got = ((u >> 16) | 0x0040) & 0xFFFF if ax > 0x7F800000 else ((u + 0x7FFF + ((u >> 16) & 1)) >> 16) & 0xFFFF
+        got = (
+            ((u >> 16) | 0x0040) & 0xFFFF
+            if ax > 0x7F800000
+            else ((u + 0x7FFF + ((u >> 16) & 1)) >> 16) & 0xFFFF
+        )
         assert got == exp, f"BF16 mismatch for {u:#x}: got {got:#x} exp {exp:#x}"
 
     # 2. Exact hypot(x, y) < r (binary64 Sterbenz)
     def hypot_lt(x: float, y: float, r: float) -> bool:
-        if math.isnan(r) or r <= 0.0 or math.isinf(x) or math.isinf(y) or math.isnan(x) or math.isnan(y):
+        if (
+            math.isnan(r)
+            or r <= 0.0
+            or math.isinf(x)
+            or math.isinf(y)
+            or math.isnan(x)
+            or math.isnan(y)
+        ):
             return False
         if math.isinf(r):
             return True
@@ -143,7 +160,16 @@ def run_stdlib_dry_run() -> dict:
 
     # 3. Power-of-Two Online Softmax (4096 scores -> canonical hash 5c53b4e5dc8cbbfc)
     c7, c6, c5, c4, c3, c2, c1 = [
-        u32_to_f32(h) for h in (0x377FEBC9, 0x39218499, 0x3AAEC3FF, 0x3C1D955B, 0x3D635847, 0x3E75FDF0, 0x3F317218)
+        u32_to_f32(h)
+        for h in (
+            0x377FEBC9,
+            0x39218499,
+            0x3AAEC3FF,
+            0x3C1D955B,
+            0x3D635847,
+            0x3E75FDF0,
+            0x3F317218,
+        )
     ]
     log2e = u32_to_f32(0x3FB8AA3B)
 
@@ -206,7 +232,9 @@ def run_stdlib_dry_run() -> dict:
     assert h_sm == CANONICAL_HASHES["online_softmax_2048"], (
         f"OnlineSoftmax hash mismatch: got {h_sm:016x} exp {CANONICAL_HASHES['online_softmax_2048']:016x}"
     )
-    print(f"[TPU Dry-Run stdlib] BF16=PASS | hypot_lt=PASS | OnlineSoftmax(2048)={h_sm:016x} (EXACT match Zen 5 / RDNA 2 / M5 Pro!)")
+    print(
+        f"[TPU Dry-Run stdlib] BF16=PASS | hypot_lt=PASS | OnlineSoftmax(2048)={h_sm:016x} (EXACT match Zen 5 / RDNA 2 / M5 Pro!)"
+    )
     return {
         "backend": "stdlib_dry_run",
         "platform": platform.platform(),
@@ -220,17 +248,19 @@ def run_stdlib_dry_run() -> dict:
 # 2. Google Cloud TPU v6e (JAX / XLA / Pallas) Full Bit-Exact Suite
 # =============================================================================
 def run_jax_tpu_suite(json_out: str | None) -> dict:
-    import jax
-    import jax.lax as lax
-    import jax.numpy as jnp
-    import numpy as np
+    import jax  # ty: ignore[import-not-found]
+    import jax.numpy as jnp  # ty: ignore[import-not-found]
+    import numpy as np  # ty: ignore[import-not-found]
+    from jax import lax  # ty: ignore[import-not-found]
 
     jax.config.update("jax_default_matmul_precision", "highest")
     jax.config.update("jax_enable_x64", True)
 
     devs = jax.devices()
     backend = jax.default_backend()
-    print(f"as-if TPU v6e JAX Suite: backend={backend}, devices={[str(d) for d in devs]}")
+    print(
+        f"as-if TPU v6e JAX Suite: backend={backend}, devices={[str(d) for d in devs]}"
+    )
 
     def u2f(u: int):
         return lax.bitcast_convert_type(jnp.uint32(u), jnp.float32)
@@ -243,7 +273,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         # s >= 0 integer shift; handles normal & subnormal ranges via exact pow2 multiply
         x = x.astype(jnp.float32)
         s = s.astype(jnp.int32)
-        sign_zero = jnp.where((f2u(x) & jnp.uint32(0x80000000)) != 0, jnp.float32(-0.0), jnp.float32(0.0))
+        sign_zero = jnp.where(
+            (f2u(x) & jnp.uint32(0x80000000)) != 0, jnp.float32(-0.0), jnp.float32(0.0)
+        )
         s_clamped = jnp.clip(s, 0, 254)
         # Split s = s1 + s2 with s1, s2 <= 126 so 2^(-s1) and 2^(-s2) are exact normal powers of two!
         s1 = jnp.minimum(s_clamped, 126)
@@ -257,13 +289,25 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
     def exp2_poly_jax(f):
         c7, c6, c5, c4, c3, c2, c1 = [
-            u2f(h) for h in (0x377FEBC9, 0x39218499, 0x3AAEC3FF, 0x3C1D955B, 0x3D635847, 0x3E75FDF0, 0x3F317218)
+            u2f(h)
+            for h in (
+                0x377FEBC9,
+                0x39218499,
+                0x3AAEC3FF,
+                0x3C1D955B,
+                0x3D635847,
+                0x3E75FDF0,
+                0x3F317218,
+            )
         ]
         f2 = lax.mul(f, f)
+
         # Note: TPU VPU executes strict mul+add when using lax.mul/lax.add;
         # for FMA-exact match with Zen 5 / RDNA 2 / M5 Pro, use float64 exact a*b+c rounded once to float32!
         def fma_f32(a, b, c):
-            return (a.astype(jnp.float64) * b.astype(jnp.float64) + c.astype(jnp.float64)).astype(jnp.float32)
+            return (
+                a.astype(jnp.float64) * b.astype(jnp.float64) + c.astype(jnp.float64)
+            ).astype(jnp.float32)
 
         p23 = fma_f32(c3, f, c2)
         p45 = fma_f32(c5, f, c4)
@@ -282,7 +326,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         ax = u32_arr & jnp.uint32(0x7FFFFFFF)
         bias = jnp.uint32(0x7FFF) + ((u32_arr >> jnp.uint32(16)) & jnp.uint32(1))
         normal = ((u32_arr + bias) >> jnp.uint32(16)).astype(jnp.uint16)
-        qnan = (((u32_arr >> jnp.uint32(16)) | jnp.uint32(0x0040)) & jnp.uint32(0xFFFF)).astype(jnp.uint16)
+        qnan = (
+            ((u32_arr >> jnp.uint32(16)) | jnp.uint32(0x0040)) & jnp.uint32(0xFFFF)
+        ).astype(jnp.uint16)
         return jnp.where(ax > jnp.uint32(0x7F800000), qnan, normal)
 
     @jax.jit
@@ -314,12 +360,18 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         return lax.mul(all_tw, inv_s).reshape(n)
 
     @jax.jit
-    def rmsnorm32_jax(x, w, eps=jnp.float32(1e-5)):
+    def rmsnorm32_jax(x, w, eps=None):
+        eps_f = jnp.float32(1e-5) if eps is None else eps
         d = x.shape[-1]
         nb = d // 32
         xb = x.reshape(nb, 32)
+
         def fma_step(acc, blk):
-            return (blk.astype(jnp.float64) * blk.astype(jnp.float64) + acc.astype(jnp.float64)).astype(jnp.float32), None
+            return (
+                blk.astype(jnp.float64) * blk.astype(jnp.float64)
+                + acc.astype(jnp.float64)
+            ).astype(jnp.float32), None
+
         acc, _ = lax.scan(fma_step, jnp.zeros((32,), dtype=jnp.float32), xb)
         s16 = lax.add(acc[:16], acc[16:])
         s8 = lax.add(s16[:8], s16[8:])
@@ -327,12 +379,17 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         s2 = lax.add(s4[:2], s4[2:])
         total = lax.add(s2[0], s2[1])
         inv_d = lax.div(jnp.float32(1.0), jnp.float32(d))
-        ms = (total.astype(jnp.float64) * inv_d.astype(jnp.float64) + eps.astype(jnp.float64)).astype(jnp.float32)
+        ms = (
+            total.astype(jnp.float64) * inv_d.astype(jnp.float64)
+            + eps_f.astype(jnp.float64)
+        ).astype(jnp.float32)
         inv_rms = lax.div(jnp.float32(1.0), lax.sqrt(ms))
         return lax.mul(lax.mul(x, inv_rms), w)
 
     # 1. Verify BF16 RNE
-    bf_in = jnp.array([0x00010000, 0x3F808000, 0x3F818000, 0x7FC00001], dtype=jnp.uint32)
+    bf_in = jnp.array(
+        [0x00010000, 0x3F808000, 0x3F818000, 0x7FC00001], dtype=jnp.uint32
+    )
     bf_got = np.asarray(bf16_rne_jax(bf_in)).tolist()
     assert bf_got == [0x0001, 0x3F80, 0x3F82, 0x7FC0], f"BF16 mismatch: {bf_got}"
     print("  [1/4] TPU BF16 RNE (incl 0x00010000 -> 0x0001): PASS")
@@ -342,13 +399,19 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     sc_j = jnp.asarray(sc_np)
     out_j = online_softmax_pow2_jax(sc_j).block_until_ready()
     h_sm = fnv1a_bytes_f32_list(np.asarray(out_j))
-    assert h_sm == CANONICAL_HASHES["online_softmax_2048"], f"Softmax hash mismatch: {h_sm:016x}"
-    print(f"  [2/4] TPU Power-of-Two Online Softmax (2048): {h_sm:016x} (0/2048 diffs vs Zen 5 / RDNA 2 / M5 Pro!)")
+    assert h_sm == CANONICAL_HASHES["online_softmax_2048"], (
+        f"Softmax hash mismatch: {h_sm:016x}"
+    )
+    print(
+        f"  [2/4] TPU Power-of-Two Online Softmax (2048): {h_sm:016x} (0/2048 diffs vs Zen 5 / RDNA 2 / M5 Pro!)"
+    )
 
     # 3. Paired-block benchmark vs jax.nn.softmax (measuring speed + exact bit diffs!)
     jax_sm = jax.jit(lambda x: jax.nn.softmax(x))
     ref_jax = jax_sm(sc_j).block_until_ready()
-    jax_diffs = int(np.sum(np.asarray(out_j).view(np.uint32) != np.asarray(ref_jax).view(np.uint32)))
+    jax_diffs = int(
+        np.sum(np.asarray(out_j).view(np.uint32) != np.asarray(ref_jax).view(np.uint32))
+    )
     max_abs = float(np.max(np.abs(np.asarray(out_j) - np.asarray(ref_jax))))
     for _ in range(5):
         online_softmax_pow2_jax(sc_j).block_until_ready()
@@ -361,7 +424,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     for _ in range(50):
         jax_sm(sc_j).block_until_ready()
     us_jax = (time.perf_counter() - t0) * 1e6 / 50.0
-    print(f"  [3/4] Softmax bench: as-if={us_asif:.1f} us vs jax.nn.softmax={us_jax:.1f} us | bit_diffs_vs_jax={jax_diffs}/4096 max_abs={max_abs:.3e}")
+    print(
+        f"  [3/4] Softmax bench: as-if={us_asif:.1f} us vs jax.nn.softmax={us_jax:.1f} us | bit_diffs_vs_jax={jax_diffs}/4096 max_abs={max_abs:.3e}"
+    )
 
     # 4. Verify RMSNorm32 determinism
     x_rms = jnp.asarray(np.linspace(-2.0, 2.0, 576, dtype=np.float32))
@@ -388,9 +453,17 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="as-if Google TPU v6e JAX/Pallas verification suite")
-    ap.add_argument("--dry-run-stdlib", action="store_true", help="Run zero-dependency stdlib IEEE-754 dry run locally")
-    ap.add_argument("--json", default=None, help="Write structured JSON evidence to path")
+    ap = argparse.ArgumentParser(
+        description="as-if Google TPU v6e JAX/Pallas verification suite"
+    )
+    ap.add_argument(
+        "--dry-run-stdlib",
+        action="store_true",
+        help="Run zero-dependency stdlib IEEE-754 dry run locally",
+    )
+    ap.add_argument(
+        "--json", default=None, help="Write structured JSON evidence to path"
+    )
     args = ap.parse_args()
     if args.dry_run_stdlib:
         ev = run_stdlib_dry_run()

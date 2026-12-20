@@ -5,10 +5,10 @@ unknown operation, operand or predicate. The parser and the correspondence
 between LLVM and Filter are test infrastructure, not verified translations.
 """
 
-from dataclasses import dataclass
-from pathlib import Path
 import re
 import subprocess
+from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -56,25 +56,70 @@ class Format:
 
     def cases(self):
         one = self.inf // 2 - (1 << (self.fraction - 1))
-        yield from (0, self.sign, 1, self.sign | 1, (1 << self.fraction) - 1,
-                    1 << self.fraction, one - (self.q // 2 << self.fraction) + 1,
-                    one - 1, one, one + 1, one + (1 << (self.fraction - 1)) + 1,
-                    self.inf - 2, self.inf - 1, self.inf, self.inf + 1,
-                    self.sign | one, self.sign | self.inf, 2 * self.sign - 1)
+        yield from (
+            0,
+            self.sign,
+            1,
+            self.sign | 1,
+            (1 << self.fraction) - 1,
+            1 << self.fraction,
+            one - (self.q // 2 << self.fraction) + 1,
+            one - 1,
+            one,
+            one + 1,
+            one + (1 << (self.fraction - 1)) + 1,
+            self.inf - 2,
+            self.inf - 1,
+            self.inf,
+            self.inf + 1,
+            self.sign | one,
+            self.sign | self.inf,
+            2 * self.sign - 1,
+        )
 
 
-FORMATS = (Format("half", "f16", "binary16", 16, 10),
-           Format("bfloat", "bf16", "bfloat16", 16, 7),
-           Format("float", "f32", "binary32", 32, 23),
-           Format("double", "f64", "binary64", 64, 52))
-PREDS = "false oeq ogt oge olt ole one ord uno ueq ugt uge ult ule une true".split()
+FORMATS = (
+    Format("half", "f16", "binary16", 16, 10),
+    Format("bfloat", "bf16", "bfloat16", 16, 7),
+    Format("float", "f32", "binary32", 32, 23),
+    Format("double", "f64", "binary64", 64, 52),
+)
+PREDS = [
+    "false",
+    "oeq",
+    "ogt",
+    "oge",
+    "olt",
+    "ole",
+    "one",
+    "ord",
+    "uno",
+    "ueq",
+    "ugt",
+    "uge",
+    "ult",
+    "ule",
+    "une",
+    "true",
+]
 PLUGIN = Path("build/AsIf.so")
 
 
 def transform(src):
     return subprocess.check_output(
-        ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=as-if", "-verify-each",
-         "-S", "-o", "-", "-"], input=src, text=True)
+        [
+            "opt",
+            f"-load-pass-plugin={PLUGIN}",
+            "-passes=as-if",
+            "-verify-each",
+            "-S",
+            "-o",
+            "-",
+            "-",
+        ],
+        input=src,
+        text=True,
+    )
 
 
 def recover_words(pairs):
@@ -85,8 +130,11 @@ def recover_words(pairs):
             raise ValueError(token)
         t = f"i{f.width}"
         ir.append(f"define {t} @w{i}() {{ ret {t} bitcast ({f.ty} {token} to {t}) }}")
-    output = subprocess.check_output(["opt", "-S", "-passes=instsimplify", "-o", "-", "-"],
-                                     input="\n".join(ir), text=True)
+    output = subprocess.check_output(
+        ["opt", "-S", "-passes=instsimplify", "-o", "-", "-"],
+        input="\n".join(ir),
+        text=True,
+    )
     values = re.findall(r"define i(\d+) @w(\d+)\(\) \{\s+ret i\1 (-?\d+)\s+}", output)
     if len(values) != len(pairs):
         raise ValueError("word count mismatch")
@@ -166,7 +214,9 @@ def main():
     Path("build/roots.ll").write_text(src)
     out = transform(src)
     Path("build/roots.after.ll").write_text(out)
-    functions = re.findall(r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.M)
+    functions = re.findall(
+        r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.MULTILINE
+    )
     if len(functions) != len(specs) or {t[0] for t in functions} != set(specs):
         raise ValueError("wrong function set")
     tokens = {}
@@ -177,28 +227,41 @@ def main():
         for token in re.findall(r"fcmp \w+ \w+ %[\w.]+, (\S+)", body):
             tokens[f, token] = None
     words = recover_words(list(tokens))
-    lean = ["import AsIf.Optimizations.RootCheck", "open AsIf AsIf.RootCompare",
-            "set_option exponentiation.threshold 4096"]
+    lean = [
+        "import AsIf.Optimizations.RootCheck",
+        "open AsIf AsIf.RootCompare",
+        "set_option exponentiation.threshold 4096",
+    ]
     for name, _, body in functions:
         f, y, p = specs[name]
         expr = parse(f, body, words)
         lo, hi = f.down(y - 1), f.down(y)
         lean.append(f"-- {name}")
-        lean.append(f"example : check Format.{f.lean} {y} {p} {lo} {hi} {expr} = true "
-                    ":= by decide +kernel")
+        lean.append(
+            f"example : check Format.{f.lean} {y} {p} {lo} {hi} {expr} = true "
+            ":= by decide +kernel"
+        )
     # Negative controls: independent corruption of a proposed cut, removal of
     # the negative-input guard, and using the rounded square instead.
     lean += [
         "example : certificate Format.binary32 0x3fc00000 0x40100001 = false := by decide +kernel",
-        "example : check Format.binary32 0x3fc00001 4 0x40100000 0x40100002 "
-        "(.le (0x7f800000 + 0x40100000)) = false := by decide +kernel",
-        "example : check Format.binary32 0x3fc00001 4 0x40100000 0x40100002 "
-        "(.both (.gt 0x7f7fffff) (.le (0x7f800000 + 0x40100001))) = false := by decide +kernel",
+        (
+            "example : check Format.binary32 0x3fc00001 4 0x40100000 0x40100002 "
+            "(.le (0x7f800000 + 0x40100000)) = false := by decide +kernel"
+        ),
+        (
+            "example : check Format.binary32 0x3fc00001 4 0x40100000 0x40100002 "
+            "(.both (.gt 0x7f7fffff) (.le (0x7f800000 + 0x40100001))) = false := by decide +kernel"
+        ),
     ]
     file = Path("build/CheckRoots.lean")
     file.write_text("\n".join(lean) + "\n")
-    subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
-    print(f"opt: {len(specs)} scalar root filters checked by the kernel; 3 negative controls")
+    subprocess.run(
+        ["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True
+    )
+    print(
+        f"opt: {len(specs)} scalar root filters checked by the kernel; 3 negative controls"
+    )
 
 
 if __name__ == "__main__":

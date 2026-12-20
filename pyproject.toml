@@ -16,3 +16,9 @@ dev = [
 [tool.uv]
 package = false
 python-preference = "only-managed"
+
+[tool.ruff]
+exclude = [".direnv", ".lake", ".local", ".venv", "build"]
+
+[tool.ty.src]
+exclude = [".direnv", ".lake", ".local", ".venv", "build"]

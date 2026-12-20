@@ -3,16 +3,19 @@
 import argparse
 import hashlib
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from check_library import EXPECTED, SYMBOL
 from check_text import text
 
 BUILD = Path("build")
 # The expected set and argument layouts are kept separate from fixed.py.
-LAYOUTS = [(m, n, k) for m, n in [(4, 2), (4, 3), (6, 2), (8, 1), (12, 1)]
-           for k in (64, 576, 1536)]
+LAYOUTS = [
+    (m, n, k)
+    for m, n in [(4, 2), (4, 3), (6, 2), (8, 1), (12, 1)]
+    for k in (64, 576, 1536)
+]
 FINGERPRINT = "1011dc0da24278f22870f4bdfd5a9251299b6993bd628e3cbb25cd9705b44db5"
 
 
@@ -30,8 +33,11 @@ def images(executables):
     h = hashlib.sha256(b"".join(result.values())).hexdigest()
     if h != FINGERPRINT:
         raise ValueError(f"unrecognized fixed-pitch build: {h}")
-    print(f"fixed: {len(result)} symbols, {sum(map(len, result.values()))} bytes, SHA-256 {h}, "
-          f"ELF + {len(executables)} linked and mapped copies per symbol", flush=True)
+    print(
+        f"fixed: {len(result)} symbols, {sum(map(len, result.values()))} bytes, SHA-256 {h}, "
+        f"ELF + {len(executables)} linked and mapped copies per symbol",
+        flush=True,
+    )
     return result
 
 
@@ -47,7 +53,9 @@ def audit(name):
 
 def certificate(data):
     lines = [
-        "import Lean", "import AsIf", "open AsIf.X86 AsIf.X86.Dot",
+        "import Lean",
+        "import AsIf",
+        "open AsIf.X86 AsIf.X86.Dot",
         "namespace CheckFixed",
         "set_option maxHeartbeats 4000000",
     ]
@@ -66,19 +74,20 @@ def certificate(data):
     # All of these are changes to reachable instructions. The load
     # displacements exercise both EVEX forms in the same loop body.
     for off, before, after, field in (
-            (1, 0xc0, 0xc9, "entry"),       # clear a different GPR
-            (7, 0xc0, 0xc8, "entry"),       # different zero destination
-            (0x98, 0x06, 0x07, "schedule"), # substitute the A base for B
-            (0xa5, 0xc2, 0xca, "schedule"), # break the chain assignment
-            (0xad, 0x30, 0x31, "schedule"), # disp8: move by 64 bytes
-            (0xcb, 0x00, 0x01, "schedule"), # disp32: read outside the last row
-            (0xcc, 0x00, 0x80, "entry"),    # negative disp32
-            (0x228, 0x80, 0x40, "entry"),   # RAX step
-            (0x22f, 0x40, 0x20, "entry"),   # RDX decrement
-            (0x232, 0x5c, 0x5d, "entry"),   # branch into an instruction
-            (-27, 0x04, 0x44, "last"),      # lane selection
-            (-4, 0x18, 0x48, "last"),       # ambient rounding
-            (-1, 0xc3, 0x90, "last")):      # remove RET
+        (1, 0xC0, 0xC9, "entry"),  # clear a different GPR
+        (7, 0xC0, 0xC8, "entry"),  # different zero destination
+        (0x98, 0x06, 0x07, "schedule"),  # substitute the A base for B
+        (0xA5, 0xC2, 0xCA, "schedule"),  # break the chain assignment
+        (0xAD, 0x30, 0x31, "schedule"),  # disp8: move by 64 bytes
+        (0xCB, 0x00, 0x01, "schedule"),  # disp32: read outside the last row
+        (0xCC, 0x00, 0x80, "entry"),  # negative disp32
+        (0x228, 0x80, 0x40, "entry"),  # RAX step
+        (0x22F, 0x40, 0x20, "entry"),  # RDX decrement
+        (0x232, 0x5C, 0x5D, "entry"),  # branch into an instruction
+        (-27, 0x04, 0x44, "last"),  # lane selection
+        (-4, 0x18, 0x48, "last"),  # ambient rounding
+        (-1, 0xC3, 0x90, "last"),
+    ):  # remove RET
         raw = data[12, 1, 1536]
         if raw[off] != before:
             raise ValueError(f"mutation precondition at {off:#x}")
@@ -104,7 +113,9 @@ def certificate(data):
 
 def library():
     lines = [
-        "import CheckFixed", "import CheckLibrary", "open AsIf.X86 AsIf.X86.Dot CheckFixed",
+        "import CheckFixed",
+        "import CheckLibrary",
+        "open AsIf.X86 AsIf.X86.Dot CheckFixed",
         "open Panel (Index grid address Tile)",
         "open Fixed.Product.Workers (Snapshot Concurrent team writes drain)",
         "private def template (k : Nat) : State :=",
@@ -117,15 +128,15 @@ def library():
         id = f"{m}x{n}_{k}"
         lines += [
             f"theorem equivalent{id} {{tile lib : State}} {{i : Nat}}",
-            f"    (ht : Fixed.Args d{id} tile) (hl : Library.Args lib {k//64}) (hi : i < {m*n})",
+            f"    (ht : Fixed.Args d{id} tile) (hl : Library.Args lib {k // 64}) (hi : i < {m * n})",
             f"    (same : Fixed.SameInputs d{id} tile lib i) :",
             f"    ∃ u v, Run x86 (Fixed.permissions d{id} tile) b{id} 0 tile u ∧",
             "      Library.Run x86 (Library.permissions lib) ggml 0 lib v ∧",
-            f"      Fixed.Post d{id} tile u ∧ Library.Post x86 lib v {k//64} ∧",
+            f"      Fixed.Post d{id} tile u ∧ Library.Post x86 lib v {k // 64} ∧",
             "      u.z 0 i = readD v.mem (Library.dst lib) :=",
             f"  image{id}.equivalent image ht hl hi same",
             *audit("equivalent" + id),
-            f"example : Panel.Shared ⟨576,{1 if n == 1 else 7},{k//64},0x4000000⟩",
+            f"example : Panel.Shared ⟨576,{1 if n == 1 else 7},{k // 64},0x4000000⟩",
             f"    (template {k}) {m} {n} := by",
             "  constructor",
             "  · constructor <;> decide +kernel",
@@ -162,13 +173,35 @@ def library():
 def replay(module, lines):
     path = BUILD / f"{module}.lean"
     path.write_text("\n".join(lines) + "\n")
-    lean_path = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], text=True).strip()
-    prefix = Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip()) / "bin"
-    env = dict(os.environ, LEAN_PATH=f"{BUILD.resolve()}:{lean_path}", LEAN_NUM_THREADS="1")
-    subprocess.run([prefix / "lean", "-DwarningAsError=true", "-R", BUILD, "-o",
-                    path.with_suffix(".olean"), path], env=env, check=True)
-    subprocess.run([prefix / "leanchecker", "--fresh", "--verbose", module], env=env, check=True)
-    print(f"{module}: verified and replayed, file SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+    lean_path = subprocess.check_output(
+        ["lake", "env", "printenv", "LEAN_PATH"], text=True
+    ).strip()
+    prefix = (
+        Path(subprocess.check_output(["lean", "--print-prefix"], text=True).strip())
+        / "bin"
+    )
+    env = dict(
+        os.environ, LEAN_PATH=f"{BUILD.resolve()}:{lean_path}", LEAN_NUM_THREADS="1"
+    )
+    subprocess.run(
+        [
+            prefix / "lean",
+            "-DwarningAsError=true",
+            "-R",
+            BUILD,
+            "-o",
+            path.with_suffix(".olean"),
+            path,
+        ],
+        env=env,
+        check=True,
+    )
+    subprocess.run(
+        [prefix / "leanchecker", "--fresh", "--verbose", module], env=env, check=True
+    )
+    print(
+        f"{module}: verified and replayed, file SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()}"
+    )
 
 
 def main():

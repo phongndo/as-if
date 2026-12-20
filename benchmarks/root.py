@@ -29,7 +29,7 @@ def matrix(suite):
             for impl in ("opt", "rd"):
                 yield 2048, pred, impl
     if suite in ("size", "stream"):
-        for n in ([17, 257, 65539] if suite == "size" else [8388608]):
+        for n in [17, 257, 65539] if suite == "size" else [8388608]:
             yield n, "clt", "opt"
             yield n, "lt", "opt"
             yield n, "rowlt", "hoist"
@@ -58,7 +58,7 @@ def run(session, lib, label, suite, seed, width, n, pred, impl):
         return timer(fn(name), x.ptr, y.ptr, dst.ptr, n, reps)
 
     source = identity()
-    expected.clear(0xff)
+    expected.clear(0xFF)
     timer(fn("stock"), x.ptr, y.ptr, expected.ptr, n, 1)
     report = f"{suite}-f{width}-{n}-{pred}"
     if session is None:
@@ -67,8 +67,18 @@ def run(session, lib, label, suite, seed, width, n, pred, impl):
         if dst.view != expected.view:
             raise ValueError(f"mismatch: {label} {report} {impl} {seed}")
     else:
-        session.pair(label, seed, report, source, expected.view, dst, "stock", impl, measure,
-                     units=n)
+        session.pair(
+            label,
+            seed,
+            report,
+            source,
+            expected.view,
+            dst,
+            "stock",
+            impl,
+            measure,
+            units=n,
+        )
     if identity() != source:
         raise ValueError("mutated input")
 
@@ -88,8 +98,17 @@ def main():
         session = Session(args.out, args.cpu, BUILDS, False)
         session.metadata["artifacts"] = {
             file: digest((Path("build") / file).read_bytes())
-            for file in ["AsIf.so", "root-input.ll", "root-stock.ll", "root-opt.ll",
-                         "root-stock.o", "root-opt.o", "root-directed.o", "root-hoisted.o"]}
+            for file in [
+                "AsIf.so",
+                "root-input.ll",
+                "root-stock.ll",
+                "root-opt.ll",
+                "root-stock.o",
+                "root-opt.o",
+                "root-directed.o",
+                "root-hoisted.o",
+            ]
+        }
     for suite in SUITES if args.check else [args.suite]:
         for path in BUILDS:
             lib = ct.CDLL(str(path.resolve()))

@@ -1,8 +1,8 @@
 """Negative controls for the hypot and spatial radius-query evidence archives."""
 
-from copy import deepcopy
 import json
 import unittest
+from copy import deepcopy
 
 from hypot_evidence import ROOT, SUITES, check_suite
 from record import load

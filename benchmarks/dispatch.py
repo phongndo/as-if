@@ -7,11 +7,11 @@ See benchmarks/dispatch-plan.md.
 """
 
 import argparse
-from contextlib import ExitStack
 import os
+from contextlib import ExitStack
 from pathlib import Path
 
-from greedy import PLAIN, STRIDE, driver, require, schedule, source
+from greedy import PLAIN, driver, require, schedule, source
 from greedy_check import checksum, key
 from greedy_inputs import ARMS, LIMIT, SEEDS, prompt
 from greedy_time import fixtures
@@ -44,8 +44,16 @@ SUITES = {
 
 
 def artifacts():
-    images = [PLAIN, "retained-plain", "smol-all", *DISPATCH_IMAGES,
-              "fixed.o", "team.o", "ngram-map.o", "greedy-ngram.o"]
+    images = [
+        PLAIN,
+        "retained-plain",
+        "smol-all",
+        *DISPATCH_IMAGES,
+        "fixed.o",
+        "team.o",
+        "ngram-map.o",
+        "greedy-ngram.o",
+    ]
     return [*(BIN / name for name in images), *sorted((BIN / "llama/bin").glob("*.so"))]
 
 
@@ -71,8 +79,10 @@ def case(session, cpu, image, suite, seed, ref):
         else:
             p = prompt(group, seed)
             expected, src = ref.observation(), source(p, LIMIT)
-            traces = {name: schedule(ref.prefix, ref.generated, DISPATCH_ARMS[name], LIMIT)
-                      for name in arms}
+            traces = {
+                name: schedule(ref.prefix, ref.generated, DISPATCH_ARMS[name], LIMIT)
+                for name in arms
+            }
             phases = []
             extra.update(phases_ns=phases, proposals=traces)
             run = stack.enter_context(driver(image, cpu, team=team))
@@ -95,9 +105,13 @@ def case(session, cpu, image, suite, seed, ref):
 
         if not session:
             for name in arms:
-                require(measure(name, 1) >= 500000 and dst.view == expected, "preflight")
+                require(
+                    measure(name, 1) >= 500000 and dst.view == expected, "preflight"
+                )
             return
-        stats = session.pair(image, seed, suite, digest(src), expected, dst, *arms, measure, units=1)
+        stats = session.pair(
+            image, seed, suite, digest(src), expected, dst, *arms, measure, units=1
+        )
         pool = team.finish()
         if len(pool["samples"]) != 66 or (extra and len(phases) != 66):
             session.reject("unexpected command count")
@@ -123,16 +137,28 @@ def main():
     suites = list(SUITES) if args.check else [args.suite]
     frozen = records()
     refs, hashes = reference_set([SUITES[s][1] for s in suites], args.cpu)
-    require(all(h == frozen[k] for k, h in hashes.items()), "teacher references changed")
+    require(
+        all(h == frozen[k] for k, h in hashes.items()), "teacher references changed"
+    )
     session = None
     if args.suite:
         require(args.cpu == 15 and args.controller == 6, "unexpected CPUs")
-        session = Session(args.out, args.cpu, artifacts(), False, controller_cpu=args.controller,
-                          team_cpus=cpus(args.cpu, SUITES[args.suite][0]))
-        session.metadata.update(weights_sha256=WEIGHTS, suite=args.suite,
-                                binaries_sha256=images,
-                                clock="CLOCK_MONOTONIC_RAW", inference_wait="task/schedstat",
-                                greedy_sha256=checksum(fixtures()))
+        session = Session(
+            args.out,
+            args.cpu,
+            artifacts(),
+            False,
+            controller_cpu=args.controller,
+            team_cpus=cpus(args.cpu, SUITES[args.suite][0]),
+        )
+        session.metadata.update(
+            weights_sha256=WEIGHTS,
+            suite=args.suite,
+            binaries_sha256=images,
+            clock="CLOCK_MONOTONIC_RAW",
+            inference_wait="task/schedstat",
+            greedy_sha256=checksum(fixtures()),
+        )
         session.save()
     try:
         for suite in suites:

@@ -11,7 +11,6 @@ import re
 import subprocess
 from pathlib import Path
 
-
 ARCH_ELF = {
     "X86": "elf64-x86-64",
     "AArch64": "elf64-littleaarch64",
@@ -20,18 +19,35 @@ ARCH_ELF = {
 
 
 def text(path, name, expected_format="elf64-x86-64"):
-    [info] = json.loads(subprocess.check_output([
-        "llvm-readobj", "--elf-output-style=JSON", "--symbols", "--sections",
-        "--relocations", "--expand-relocs", path,
-    ]))
+    [info] = json.loads(
+        subprocess.check_output(
+            [
+                "llvm-readobj",
+                "--elf-output-style=JSON",
+                "--symbols",
+                "--sections",
+                "--relocations",
+                "--expand-relocs",
+                path,
+            ]
+        )
+    )
     if info["FileSummary"]["Format"] != expected_format:
-        raise ValueError(f"{path}: expected {expected_format}, got {info['FileSummary']['Format']}")
-    [sym] = [s["Symbol"] for s in info["Symbols"] if s["Symbol"]["Name"]["Name"] == name]
+        raise ValueError(
+            f"{path}: expected {expected_format}, got {info['FileSummary']['Format']}"
+        )
+    [sym] = [
+        s["Symbol"] for s in info["Symbols"] if s["Symbol"]["Name"]["Name"] == name
+    ]
     section = info["Sections"][sym["Section"]["Value"]]["Section"]
     start = sym["Value"] - section["Address"]
     end = start + sym["Size"]
-    if not (sym["Type"]["Name"] == "Function" and section["Name"]["Name"] == ".text"
-            and section["Flags"]["Value"] & 6 == 6 and 0 <= start < end <= section["Size"]):
+    if not (
+        sym["Type"]["Name"] == "Function"
+        and section["Name"]["Name"] == ".text"
+        and section["Flags"]["Value"] & 6 == 6
+        and 0 <= start < end <= section["Size"]
+    ):
         raise ValueError(f"{path}: invalid .text symbol {name}")
     for group in info["Relocations"]:
         reloc_section = info["Sections"][group["SectionIndex"]]["Section"]
@@ -39,7 +55,10 @@ def text(path, name, expected_format="elf64-x86-64"):
         # relocations anywhere in executable .text (including before symbol).
         for rel in group["Relocs"]:
             offset = rel["Relocation"]["Offset"] - section["Address"]
-            if reloc_section["Info"] == section["Index"] or 0 <= offset < section["Size"]:
+            if (
+                reloc_section["Info"] == section["Index"]
+                or 0 <= offset < section["Size"]
+            ):
                 raise ValueError(f"{path}: relocation in .text")
     with path.open("rb") as f:
         f.seek(section["Offset"] + start)
@@ -75,8 +94,10 @@ def main():
         encoding="utf-8",
     )
     subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", proof], check=True)
-    print(f"{args.symbol}: {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"
-          f" (Lean, {args.object}, {len(args.executables)} linked + mapped)")
+    print(
+        f"{args.symbol}: {len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest()}"
+        f" (Lean, {args.object}, {len(args.executables)} linked + mapped)"
+    )
 
 
 if __name__ == "__main__":

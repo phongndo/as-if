@@ -1,26 +1,35 @@
 """Generate and freshly replay audited Lean certificates for:
-  1. All 74 distinct 49,152-element readout score rows (argmax winner, top word,
-     and finiteness of all 3,637,248 logit words via AsIf.Causal.Argmax.Packed.correct).
-  2. All competing final dot products for both `[xd` and `."l` (gate, down, and
-     competing logit rows under both row-order and single-chain reductions via
-     AsIf.X86.Dot.Direct.row_eq / Direct.single_eq).
+1. All 74 distinct 49,152-element readout score rows (argmax winner, top word,
+   and finiteness of all 3,637,248 logit words via AsIf.Causal.Argmax.Packed.correct).
+2. All competing final dot products for both `[xd` and `."l` (gate, down, and
+   competing logit rows under both row-order and single-chain reductions via
+   AsIf.X86.Dot.Direct.row_eq / Direct.single_eq).
 """
 
 import argparse
-from pathlib import Path
 import struct
 import subprocess
 import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "benchmarks"))
 
-from greedy import STRIDE, VOCAB, require
-from llama import MODEL, WEIGHTS
-from matrix import greedy
-from readout import CASES, K, OFFSETS, read
-from readout_evidence import distinct_score_rows, load
-from trial import digest
+if TYPE_CHECKING:
+    from benchmarks.greedy import require
+    from benchmarks.llama import MODEL, WEIGHTS
+    from benchmarks.matrix import greedy
+    from benchmarks.readout import CASES, OFFSETS, K, read
+    from benchmarks.readout_evidence import distinct_score_rows, load
+    from benchmarks.trial import digest
+else:
+    from greedy import require
+    from llama import MODEL, WEIGHTS
+    from matrix import greedy
+    from readout import CASES, OFFSETS, K, read
+    from readout_evidence import distinct_score_rows, load
+    from trial import digest
 
 ALLOWED_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 
@@ -45,15 +54,40 @@ def check_axioms_output(out: str, expected_names: list[str]):
 def lean_run_and_replay(lean_file: Path, module_name: str, theorem_names: list[str]):
     olean = ROOT / "build" / f"{module_name}.olean"
     res = subprocess.run(
-        ["lake", "env", "lean", "-DwarningAsError=true", "-o", str(olean), str(lean_file)],
-        capture_output=True, text=True, check=True, cwd=ROOT,
+        [
+            "lake",
+            "env",
+            "lean",
+            "-DwarningAsError=true",
+            "-o",
+            str(olean),
+            str(lean_file),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=ROOT,
     )
     check_axioms_output(res.stdout + res.stderr, theorem_names)
-    prefix = subprocess.check_output(["lean", "--print-prefix"], text=True, cwd=ROOT).strip()
+    prefix = subprocess.check_output(
+        ["lean", "--print-prefix"], text=True, cwd=ROOT
+    ).strip()
     subprocess.run(
-        ["lake", "env", f"{prefix}/bin/leanchecker", "--fresh", "--verbose", module_name],
-        env={**dict(__import__("os").environ), "LEAN_PATH": str(ROOT / "build"), "LEAN_NUM_THREADS": "1"},
-        check=True, cwd=ROOT,
+        [
+            "lake",
+            "env",
+            f"{prefix}/bin/leanchecker",
+            "--fresh",
+            "--verbose",
+            module_name,
+        ],
+        env={
+            **dict(__import__("os").environ),
+            "LEAN_PATH": str(ROOT / "build"),
+            "LEAN_NUM_THREADS": "1",
+        },
+        check=True,
+        cwd=ROOT,
     )
 
 
@@ -94,7 +128,7 @@ def certify_rows():
         p = row_dir / f"row_{idx:02d}.bin"
         p.write_bytes(r)
         top = next(greedy(r))
-        top_word, = struct.unpack_from("<I", r, 4 * top)
+        (top_word,) = struct.unpack_from("<I", r, 4 * top)
         tname = f"row_{idx:02d}_winner"
         names.append(tname)
         lines += [
@@ -109,7 +143,9 @@ def certify_rows():
     out_file = ROOT / "build/CheckReadoutRows.lean"
     out_file.write_text("\n".join(lines), encoding="utf-8")
     lean_run_and_replay(out_file, "CheckReadoutRows", names)
-    print(f"Certified & freshly replayed ALL 74 readout score rows (3,637,248 logit words) in Lean!")
+    print(
+        "Certified & freshly replayed ALL 74 readout score rows (3,637,248 logit words) in Lean!"
+    )
 
 
 def certify_dots():
@@ -122,7 +158,7 @@ def certify_dots():
     def weight_row(layer, row_idx):
         k = K[layer]
         off = OFFSETS[layer] + 2 * k * row_idx
-        return model_bytes[off:off + 2 * k]
+        return model_bytes[off : off + 2 * k]
 
     # Collect competing dot proofs:
     # (name, layer, row_idx, input_b_bytes, expected_row_u32, expected_single_u32)
@@ -133,7 +169,7 @@ def certify_dots():
 
     def last_b(run, layer):
         k = K[layer]
-        return run.b[layer][2 * k:]
+        return run.b[layer][2 * k :]
 
     def last_c(run, layer, row_idx):
         m_stride = len(run.c[layer]) // 2
@@ -142,24 +178,94 @@ def certify_dots():
     # Verify both reductions on identical input where applicable, plus exact endpoint dots!
     specs = [
         # [xd gate 1326: same input u, row-order gives 0xc0af1db5, batch gives 0xc0af1db6!
-        ("xd_gate_1326", 1, 1326, last_b(a0, 1), last_c(a0, 1, 1326), last_c(a15, 1, 1326)),
+        (
+            "xd_gate_1326",
+            1,
+            1326,
+            last_b(a0, 1),
+            last_c(a0, 1, 1326),
+            last_c(a15, 1, 1326),
+        ),
         # [xd competing final logits 77 vs 28 at mode=0 input (both row and single!)
-        ("xd_m0_logit_28", 3, 28, last_b(a0, 3), last_c(a0, 3, 28), last_c(runs[CASES[0][0], 3, 8, 0], 3, 28)),
-        ("xd_m0_logit_77", 3, 77, last_b(a0, 3), last_c(a0, 3, 77), last_c(runs[CASES[0][0], 3, 8, 0], 3, 77)),
+        (
+            "xd_m0_logit_28",
+            3,
+            28,
+            last_b(a0, 3),
+            last_c(a0, 3, 28),
+            last_c(runs[CASES[0][0], 3, 8, 0], 3, 28),
+        ),
+        (
+            "xd_m0_logit_77",
+            3,
+            77,
+            last_b(a0, 3),
+            last_c(a0, 3, 77),
+            last_c(runs[CASES[0][0], 3, 8, 0], 3, 77),
+        ),
         # [xd competing final logits 77 vs 28 at mode=15 input (both row and single!)
-        ("xd_m15_logit_28", 3, 28, last_b(a15, 3), last_c(runs[CASES[0][0], 3, 7, 0], 3, 28), last_c(a15, 3, 28)),
-        ("xd_m15_logit_77", 3, 77, last_b(a15, 3), last_c(runs[CASES[0][0], 3, 7, 0], 3, 77), last_c(a15, 3, 77)),
+        (
+            "xd_m15_logit_28",
+            3,
+            28,
+            last_b(a15, 3),
+            last_c(runs[CASES[0][0], 3, 7, 0], 3, 28),
+            last_c(a15, 3, 28),
+        ),
+        (
+            "xd_m15_logit_77",
+            3,
+            77,
+            last_b(a15, 3),
+            last_c(runs[CASES[0][0], 3, 7, 0], 3, 77),
+            last_c(a15, 3, 77),
+        ),
         # ."l gate 205 & 948: same input u, row vs batch!
         ("ql_gate_205", 1, 205, last_b(b0, 1), last_c(b0, 1, 205), last_c(b15, 1, 205)),
         ("ql_gate_948", 1, 948, last_b(b0, 1), last_c(b0, 1, 948), last_c(b15, 1, 948)),
         # ."l down 377 (from mode=0 hidden input: row vs batch down-reduction)
-        ("ql_down_377_m0", 2, 377, last_b(b0, 2), last_c(b0, 2, 377), last_c(runs[CASES[1][0], 3, 4, 0], 2, 377)),
+        (
+            "ql_down_377_m0",
+            2,
+            377,
+            last_b(b0, 2),
+            last_c(b0, 2, 377),
+            last_c(runs[CASES[1][0], 3, 4, 0], 2, 377),
+        ),
         # ."l competing final logits 23 vs 1764 at mode=0 input
-        ("ql_m0_logit_1764", 3, 1764, last_b(b0, 3), last_c(b0, 3, 1764), last_c(runs[CASES[1][0], 3, 8, 0], 3, 1764)),
-        ("ql_m0_logit_23", 3, 23, last_b(b0, 3), last_c(b0, 3, 23), last_c(runs[CASES[1][0], 3, 8, 0], 3, 23)),
+        (
+            "ql_m0_logit_1764",
+            3,
+            1764,
+            last_b(b0, 3),
+            last_c(b0, 3, 1764),
+            last_c(runs[CASES[1][0], 3, 8, 0], 3, 1764),
+        ),
+        (
+            "ql_m0_logit_23",
+            3,
+            23,
+            last_b(b0, 3),
+            last_c(b0, 3, 23),
+            last_c(runs[CASES[1][0], 3, 8, 0], 3, 23),
+        ),
         # ."l competing final logits 23 vs 1764 at mode=15 input
-        ("ql_m15_logit_1764", 3, 1764, last_b(b15, 3), last_c(runs[CASES[1][0], 3, 7, 0], 3, 1764), last_c(b15, 3, 1764)),
-        ("ql_m15_logit_23", 3, 23, last_b(b15, 3), last_c(runs[CASES[1][0], 3, 7, 0], 3, 23), last_c(b15, 3, 23)),
+        (
+            "ql_m15_logit_1764",
+            3,
+            1764,
+            last_b(b15, 3),
+            last_c(runs[CASES[1][0], 3, 7, 0], 3, 1764),
+            last_c(b15, 3, 1764),
+        ),
+        (
+            "ql_m15_logit_23",
+            3,
+            23,
+            last_b(b15, 3),
+            last_c(runs[CASES[1][0], 3, 7, 0], 3, 23),
+            last_c(b15, 3, 23),
+        ),
     ]
 
     lines = [
@@ -194,7 +300,9 @@ def certify_dots():
     out_file = ROOT / "build/CheckReadoutDots.lean"
     out_file.write_text("\n".join(lines), encoding="utf-8")
     lean_run_and_replay(out_file, "CheckReadoutDots", names)
-    print(f"Certified & freshly replayed ALL {len(specs)} competing readout dots (24 hardware-exact BF16 reductions) in Lean!")
+    print(
+        f"Certified & freshly replayed ALL {len(specs)} competing readout dots (24 hardware-exact BF16 reductions) in Lean!"
+    )
 
 
 def main():

@@ -7,8 +7,16 @@ from llama import BIN, MODEL, WEIGHTS, driver
 from matrix import serial_logits
 from trial import Buffer, Session, digest
 
-MODES = {"stock": 0, "rows": 2, "tile": 5, "plain": 6, "direct": 7,
-         "packed4": 8, "plain4": 9, "serial": "S"}
+MODES = {
+    "stock": 0,
+    "rows": 2,
+    "tile": 5,
+    "plain": 6,
+    "direct": 7,
+    "packed4": 8,
+    "plain4": 9,
+    "serial": "S",
+}
 # Retain the mode map and suites in the original study's manifests.
 CHECK_MODES = {**MODES, "narrow": "A"}
 # Baseline, candidate, prefill length, single-token steps.
@@ -57,8 +65,18 @@ def measure_case(session, image, suite, seed):
             return total
 
         if session:
-            session.pair(image, seed, f"prefill{prompt}-decode{steps}", digest(tokens),
-                         expected, dst, baseline, candidate, measure, units=1)
+            session.pair(
+                image,
+                seed,
+                f"prefill{prompt}-decode{steps}",
+                digest(tokens),
+                expected,
+                dst,
+                baseline,
+                candidate,
+                measure,
+                units=1,
+            )
         else:
             checks = [baseline, candidate]
             if candidate == "tile":
@@ -85,11 +103,20 @@ def main():
         session = None
         if not args.check:
             libs = sorted((BIN / "llama/bin").glob("*.so"))
-            binaries = [BIN / name for name in [*images, "smol-stock", "smol-all",
-                                                 "dot-x86_64.o", "dot-narrow.o", "product.o"]]
+            binaries = [
+                BIN / name
+                for name in [
+                    *images,
+                    "smol-stock",
+                    "smol-all",
+                    "dot-x86_64.o",
+                    "dot-narrow.o",
+                    "product.o",
+                ]
+            ]
             session = Session(args.out, args.cpu, [*binaries, *libs], False)
             session.metadata.update(weights_sha256=WEIGHTS, suite=suite, modes=MODES)
-        for seed in ([29] if args.check else [11, 29, 47]):
+        for seed in [29] if args.check else [11, 29, 47]:
             for image in images:
                 measure_case(session, image, suite, seed)
         if session:

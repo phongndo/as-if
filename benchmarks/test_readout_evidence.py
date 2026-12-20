@@ -5,7 +5,16 @@ import unittest
 
 from greedy import STRIDE
 from readout import read, verify_records
-from readout_evidence import BODY, DIRECTORY, EDITS, OTHER, decode, distinct_score_rows, edits, load, verify
+from readout_evidence import (
+    BODY,
+    DIRECTORY,
+    EDITS,
+    OTHER,
+    decode,
+    distinct_score_rows,
+    edits,
+    verify,
+)
 
 
 class ReadoutEvidenceTests(unittest.TestCase):
@@ -40,11 +49,7 @@ class ReadoutEvidenceTests(unittest.TestCase):
         raw_body = lzma.decompress(self.files[BODY]) + b"\x00"
         with self.assertRaisesRegex(ValueError, "unconsumed readout data"):
             decode({EDITS: self.files[EDITS], BODY: lzma.compress(raw_body)})
-        # Out-of-range score table index
-        raw_body_bad = bytearray(lzma.decompress(self.files[BODY]))
-        # First score reference immediately follows OTHER*STRIDE + 48 + 20 + header
-        # Corrupting the first index byte in the plain stream at the end is guaranteed to hit an index
-        # or test via edits length check directly:
+        # Out-of-range score table index / wrong subset table length
         with self.assertRaisesRegex(ValueError, "wrong subset table length"):
             edits(b"\x00" * (63 * STRIDE), False)
         # Flipped bit in edits table changes uncompressed stream SHA-256
@@ -62,7 +67,9 @@ class ReadoutEvidenceTests(unittest.TestCase):
         bad_act = bytearray(r0.act)
         bad_act[0] ^= 1
         bad_records = dict(records)
-        bad_records[k0] = type(r0)(r0.scores, r0.kv, r0.b, r0.c, bytes(bad_act), r0.norms)
+        bad_records[k0] = type(r0)(
+            r0.scores, r0.kv, r0.b, r0.c, bytes(bad_act), r0.norms
+        )
         with self.assertRaisesRegex(ValueError, "SwiGLU mismatch"):
             verify_records(bad_records, plain)
         # Flip one plain score bit -> caught by interposition equality check

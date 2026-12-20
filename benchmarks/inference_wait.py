@@ -13,7 +13,12 @@ class InferenceWait:
         self.total, self.stalled = 0, 0
 
     def sample(self, elapsed, wait):
-        if (type(elapsed) is not int or type(wait) is not int or elapsed <= 0 or wait < 0):
+        if (
+            type(elapsed) is not int
+            or type(wait) is not int
+            or elapsed <= 0
+            or wait < 0
+        ):
             raise ValueError("invalid inference thread counters")
         self.samples.append([elapsed, wait])
         self.elapsed += elapsed
@@ -26,7 +31,9 @@ class InferenceWait:
 
     def check(self, where, elapsed, wait):
         if not wait_ok({"elapsed_ns": elapsed, "wait_ns": wait}):
-            self.reject(f"inference CPU contention in {where}: {wait} ns of {elapsed} ns")
+            self.reject(
+                f"inference CPU contention in {where}: {wait} ns of {elapsed} ns"
+            )
 
     def finish(self):
         self.check("comparison", self.total, self.stalled)
@@ -35,6 +42,7 @@ class InferenceWait:
 
 def verify_samples(stats, rows, arms):
     """Replay preflight, calibration, warmup and the 60 timed samples."""
+
     def fail(why):
         raise ValueError(why)
 

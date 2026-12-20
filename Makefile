@@ -7,7 +7,7 @@ EX := experiments/quantize257
 FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
 export LEAN_NUM_THREADS ?= 4
 
-.PHONY: check doctor proof replay ir asm smoke exhaustive bench-test agents colab-setup clean
+.PHONY: check doctor lint proof replay ir asm smoke exhaustive bench-test agents colab-setup clean
 
 check: doctor proof ir smoke bench-test
 
@@ -21,6 +21,11 @@ doctor:
 	@test -f "$$(llvm-config --cmakedir)/LLVMConfig.cmake"
 	@python3 --version
 	@uv --version
+
+lint:
+	uv run ruff check
+	uv run ruff format --check
+	uv run ty check
 
 proof:
 	lake build

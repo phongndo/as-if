@@ -5,6 +5,7 @@ Embeds the exact locally pre-validated sources (`kernels/cuda/asif_cuda_math.h`,
 `kernels/cuda/asif_h100.cu`, `kernels/tpu/asif_tpu_v6e.py`) directly into notebook
 cells so zero external repository credentials or manual setup are required.
 """
+
 from __future__ import annotations
 
 import json
@@ -78,7 +79,7 @@ Verifies **0 bit differences** against saved hashes from **AMD Zen 5 AVX-512**, 
         code_cell("%%writefile asif_cuda_math.h\n" + cuda_math),
         code_cell("%%writefile asif_h100.cu\n" + cuda_main),
         code_cell(
-            """import subprocess, json, re
+            """import subprocess
 
 cap = subprocess.check_output(
     ["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader"]
@@ -116,7 +117,10 @@ for ln in sass.splitlines()[:40]:
         ),
         code_cell(
             """# Paired-block benchmark vs PyTorch (CUDA) + JSON evidence export
-import json, time, torch
+import json
+import time
+
+import torch  # ty: ignore[import-not-found]
 
 device = torch.device("cuda")
 torch.backends.cuda.matmul.allow_tf32 = False
@@ -175,7 +179,8 @@ Verifies **0 bit differences** against saved hashes from **AMD Zen 5 AVX-512**, 
 - Paired-block benchmark vs `jax.nn.softmax` + exact bit-diff count + JSON evidence export."""
         ),
         code_cell(
-            """import jax
+            """import jax  # ty: ignore[import-not-found]
+
 print("JAX version:", jax.__version__)
 print("Backend:", jax.default_backend())
 print("Devices:", jax.devices())"""
@@ -187,7 +192,9 @@ print("Devices:", jax.devices())"""
         ),
         code_cell(
             """# Check batch invariance of default TPU MXU matmul (B=1 vs B=64)
-import jax, jax.numpy as jnp, numpy as np
+import jax  # ty: ignore[import-not-found]
+import jax.numpy as jnp  # ty: ignore[import-not-found]
+import numpy as np  # ty: ignore[import-not-found]
 
 key = jax.random.PRNGKey(42)
 W = jax.random.normal(key, (576, 576), dtype=jnp.float32)

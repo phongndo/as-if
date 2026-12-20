@@ -1,12 +1,12 @@
 """Negative controls for the recorded NMS dispatch and data contracts."""
 
+import json
+import unittest
 from collections import defaultdict
 from copy import deepcopy
-import json
 from pathlib import Path
-import unittest
 
-from nms_evidence import detector, metadata, operator, SUITES
+from nms_evidence import SUITES, detector, metadata, operator
 from record import load
 
 
@@ -28,13 +28,25 @@ class NMSTests(unittest.TestCase):
         metadata("nms-real", "real", m, binaries)
         metadata("detector-main", "detector", self.detector, binaries)
         wrong = deepcopy(m["libraries"])
-        next(iter(wrong.values()))["sha256"] = "a"*64
-        for change in ({"revision": "3"*40}, {"suite": "stress"}, {"cpu": 27}, {"command": []},
-                       {"capture": "a"*64}, {"runtime": {}}, {"libraries": wrong},
-                       {"libraries": {}}, {"text_bytes": {}}):
+        next(iter(wrong.values()))["sha256"] = "a" * 64
+        for change in (
+            {"revision": "3" * 40},
+            {"suite": "stress"},
+            {"cpu": 27},
+            {"command": []},
+            {"capture": "a" * 64},
+            {"runtime": {}},
+            {"libraries": wrong},
+            {"libraries": {}},
+            {"text_bytes": {}},
+        ):
             with self.assertRaises(ValueError):
                 metadata("nms-real", "real", m | change, binaries)
-        for change in ({"weights": "b"*64}, {"versions": []}, {"clock": "CLOCK_REALTIME"}):
+        for change in (
+            {"weights": "b" * 64},
+            {"versions": []},
+            {"clock": "CLOCK_REALTIME"},
+        ):
             with self.assertRaises(ValueError):
                 metadata("detector-main", "detector", self.detector | change, binaries)
 
@@ -47,7 +59,11 @@ class NMSTests(unittest.TestCase):
             detector(bad, "main", defaultdict(list))
         with self.assertRaisesRegex(ValueError, "order"):
             detector(m, "alt", defaultdict(list))
-        for change in ({"repetitions": 2}, {"output_sha256": "a"*64}, {"input_sha256": "b"*64}):
+        for change in (
+            {"repetitions": 2},
+            {"output_sha256": "a" * 64},
+            {"input_sha256": "b" * 64},
+        ):
             bad = deepcopy(m)
             next(iter(bad["runs"].values())).update(change)
             with self.assertRaisesRegex(ValueError, "contract"):
@@ -55,7 +71,9 @@ class NMSTests(unittest.TestCase):
 
     def test_operator(self):
         def check(m):
-            operator(m, SUITES[m["suite"]], self.detector["dispatch"], {}, defaultdict(list))
+            operator(
+                m, SUITES[m["suite"]], self.detector["dispatch"], {}, defaultdict(list)
+            )
 
         check(self.operator)
         check(self.stress)
@@ -70,6 +88,6 @@ class NMSTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing comparison"):
                 check(bad)
             bad = deepcopy(case)
-            next(iter(bad["runs"].values()))["output_sha256"] = "f"*64
+            next(iter(bad["runs"].values()))["output_sha256"] = "f" * 64
             with self.assertRaisesRegex(ValueError, "tensors|synthetic"):
                 check(bad)

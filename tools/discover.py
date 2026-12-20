@@ -19,13 +19,13 @@ Usage:
   python3 tools/discover.py --task gelu_gate
   python3 tools/discover.py --task all --json .local/discover/pareto.json
 """
+
 from __future__ import annotations
 
 import argparse
 import ctypes
 import json
 import math
-import os
 import struct
 import subprocess
 import tempfile
@@ -71,15 +71,24 @@ class CandidateResult:
 
 def compile_and_run_c(code: str, extra_flags: list[str] | None = None) -> str:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=OUT_DIR, suffix=".c", mode="w", delete=False) as f:
+    with tempfile.NamedTemporaryFile(
+        dir=OUT_DIR, suffix=".c", mode="w", delete=False
+    ) as f:
         f.write(code)
         src = Path(f.name)
     exe = src.with_suffix(".bin")
     try:
         flags = [
-            "clang", "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-O3", "-fno-fast-math", "-ffp-contract=off",
-            "-mavx512f", "-mfma",
+            "clang",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-O3",
+            "-fno-fast-math",
+            "-ffp-contract=off",
+            "-mavx512f",
+            "-mfma",
         ]
         if extra_flags:
             flags.extend(extra_flags)
@@ -393,10 +402,19 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
         # via exact Gaussian elimination on Chebyshev nodes, then CEGIS-polish binary32 FMA bits!
         lo, hi = math.sqrt(0.5) - 1.0, math.sqrt(2.0) - 1.0
         deg = 10
-        nodes = [0.5 * (lo + hi) + 0.5 * (hi - lo) * math.cos(math.pi * (2 * k + 1) / (2 * (deg + 1))) for k in range(deg + 1)]
-        vals = [math.log2(1.0 + z) / z if abs(z) > 1e-12 else 1.0 / math.log(2.0) for z in nodes]
+        nodes = [
+            0.5 * (lo + hi)
+            + 0.5 * (hi - lo) * math.cos(math.pi * (2 * k + 1) / (2 * (deg + 1)))
+            for k in range(deg + 1)
+        ]
+        vals = [
+            math.log2(1.0 + z) / z if abs(z) > 1e-12 else 1.0 / math.log(2.0)
+            for z in nodes
+        ]
         # Solve Vandermonde system in float64 for exact Chebyshev interpolant of log2(1+f)/f
-        A = [[nodes[i] ** j for j in range(deg + 1)] + [vals[i]] for i in range(deg + 1)]
+        A = [
+            [nodes[i] ** j for j in range(deg + 1)] + [vals[i]] for i in range(deg + 1)
+        ]
         for col in range(deg + 1):
             piv = max(range(col, deg + 1), key=lambda r: abs(A[r][col]))
             A[col], A[piv] = A[piv], A[col]
@@ -432,7 +450,9 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
                 ulp = abs(got - ref)
                 if ulp > max_ulp:
                     max_ulp = ulp
-                    worst = Witness(f"0x{f2u(x):08x}", f"0x{got:08x}", f"0x{ref:08x}", ulp)
+                    worst = Witness(
+                        f"0x{f2u(x):08x}", f"0x{got:08x}", f"0x{ref:08x}", ulp
+                    )
         return max_ulp, diffs, worst
 
     best_u = list(coeffs)
@@ -549,28 +569,58 @@ int main(void) {
                     tier1_diffs=int(parts[3].split("=")[1]),
                     max_ulp=0,
                     witnesses=[],
-                    params={"gelu_cut": parts[2].split("=")[1], "silu_cut": parts[6].split("=")[1]},
+                    params={
+                        "gelu_cut": parts[2].split("=")[1],
+                        "silu_cut": parts[6].split("=")[1],
+                    },
                 )
             )
     return res
 
 
 def run_tier3_lean_gate(module: str) -> str:
-    r1 = subprocess.run(["lake", "build", module], cwd=ROOT, capture_output=True, text=True)
+    r1 = subprocess.run(
+        ["lake", "build", module], check=False, cwd=ROOT, capture_output=True, text=True
+    )
     if r1.returncode != 0:
         return f"build_failed: {r1.stderr[-200:]}"
-    r2 = subprocess.run(["lake", "env", "leanchecker", "--fresh", module], cwd=ROOT, capture_output=True, text=True)
+    r2 = subprocess.run(
+        ["lake", "env", "leanchecker", "--fresh", module],
+        check=False,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
     if r2.returncode != 0:
         return f"replay_failed: {r2.stderr[-200:]}"
     return "PASS (leanchecker --fresh)"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="as-if 3-Tier CEGIS Algorithm Discovery Engine")
-    ap.add_argument("--task", choices=["rsqrt_cr", "exp2_poly", "log2_poly", "gelu_gate", "all"], default="all")
-    ap.add_argument("--exhaustive-mantissa", action="store_true", help="Sweep all 2^24 mantissa patterns for rsqrt_cr")
-    ap.add_argument("--cegis-iters", type=int, default=30, help="CEGIS optimization iterations for polynomials")
-    ap.add_argument("--verify-lean", default=None, help="Optional Tier-3 Lean module to build & replay")
+    ap = argparse.ArgumentParser(
+        description="as-if 3-Tier CEGIS Algorithm Discovery Engine"
+    )
+    ap.add_argument(
+        "--task",
+        choices=["rsqrt_cr", "exp2_poly", "log2_poly", "gelu_gate", "all"],
+        default="all",
+    )
+    ap.add_argument(
+        "--exhaustive-mantissa",
+        action="store_true",
+        help="Sweep all 2^24 mantissa patterns for rsqrt_cr",
+    )
+    ap.add_argument(
+        "--cegis-iters",
+        type=int,
+        default=30,
+        help="CEGIS optimization iterations for polynomials",
+    )
+    ap.add_argument(
+        "--verify-lean",
+        default=None,
+        help="Optional Tier-3 Lean module to build & replay",
+    )
     ap.add_argument("--json", default=None, help="Write Pareto discovery log JSON")
     args = ap.parse_args()
 
@@ -581,23 +631,33 @@ def main() -> int:
         rs = discover_rsqrt_cr(exhaustive_mantissa=args.exhaustive_mantissa)
         all_res.extend(rs)
         for r in rs:
-            print(f"[Tier1+2 rsqrt_cr] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} ns/elem={r.ns_per_elem} speedup={r.speedup}x")
+            print(
+                f"[Tier1+2 rsqrt_cr] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} ns/elem={r.ns_per_elem} speedup={r.speedup}x"
+            )
 
     if args.task in ("exp2_poly", "all"):
         r = discover_poly_cegis("exp2_poly", iters=args.cegis_iters)
         all_res.append(r)
-        print(f"[Tier1 exp2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}")
+        assert r.params is not None
+        print(
+            f"[Tier1 exp2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}"
+        )
 
     if args.task in ("log2_poly", "all"):
         r = discover_poly_cegis("log2_poly", iters=args.cegis_iters)
         all_res.append(r)
-        print(f"[Tier1 log2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}")
+        assert r.params is not None
+        print(
+            f"[Tier1 log2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}"
+        )
 
     if args.task in ("gelu_gate", "all"):
         gs = discover_gelu_silu_gates()
         all_res.extend(gs)
         for r in gs:
-            print(f"[Tier1 gelu_gate ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} params={r.params}")
+            print(
+                f"[Tier1 gelu_gate ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} params={r.params}"
+            )
 
     if args.verify_lean:
         st = run_tier3_lean_gate(args.verify_lean)
@@ -607,7 +667,9 @@ def main() -> int:
             r.tier3_status = st
 
     elapsed = time.perf_counter() - t0
-    print(f"Discovery run completed in {elapsed:.2f}s ({len(all_res)} candidates evaluated).")
+    print(
+        f"Discovery run completed in {elapsed:.2f}s ({len(all_res)} candidates evaluated)."
+    )
 
     if args.json:
         out_p = Path(args.json)

@@ -22,8 +22,7 @@ import struct
 import time
 from pathlib import Path
 
-import torch
-
+import torch  # ty: ignore[import-not-found]
 from hypot import bind as bind_hypot
 from trial import Buffer
 
@@ -67,23 +66,51 @@ def main():
 
     # 1. Exact IEEE-754 edge-case contract audit for torch.hypot
     # Pythagorean ties from AsIf/Float/Hypot.lean
-    tie_f32_even = (u32_to_f32(0x3f19999f), u32_to_f32(0x3f4cccd4), 0x3f800004)
-    tie_f32_odd = (u32_to_f32(0x3f1999a5), u32_to_f32(0x3f4cccdc), 0x3f80000a)
-    tie_f64_odd = (u64_to_f64(0x3fe3333333333335), u64_to_f64(0x3fe999999999999c), 0x3ff0000000000002)
-    tie_f64_even = (u64_to_f64(0x3fe333333333333b), u64_to_f64(0x3fe99999999999a4), 0x3ff0000000000006)
+    tie_f32_even = (u32_to_f32(0x3F19999F), u32_to_f32(0x3F4CCCD4), 0x3F800004)
+    tie_f32_odd = (u32_to_f32(0x3F1999A5), u32_to_f32(0x3F4CCCDC), 0x3F80000A)
+    tie_f64_odd = (
+        u64_to_f64(0x3FE3333333333335),
+        u64_to_f64(0x3FE999999999999C),
+        0x3FF0000000000002,
+    )
+    tie_f64_even = (
+        u64_to_f64(0x3FE333333333333B),
+        u64_to_f64(0x3FE99999999999A4),
+        0x3FF0000000000006,
+    )
 
-    t_even32 = f32_to_u32(torch.hypot(torch.tensor([tie_f32_even[0]], dtype=torch.float32),
-                                      torch.tensor([tie_f32_even[1]], dtype=torch.float32)).item())
-    t_odd32 = f32_to_u32(torch.hypot(torch.tensor([tie_f32_odd[0]], dtype=torch.float32),
-                                     torch.tensor([tie_f32_odd[1]], dtype=torch.float32)).item())
-    t_odd64 = f64_to_u64(torch.hypot(torch.tensor([tie_f64_odd[0]], dtype=torch.float64),
-                                     torch.tensor([tie_f64_odd[1]], dtype=torch.float64)).item())
-    t_even64 = f64_to_u64(torch.hypot(torch.tensor([tie_f64_even[0]], dtype=torch.float64),
-                                      torch.tensor([tie_f64_even[1]], dtype=torch.float64)).item())
-    t_inf_nan32 = torch.hypot(torch.tensor([float("inf")], dtype=torch.float32),
-                              torch.tensor([float("nan")], dtype=torch.float32)).item()
-    t_fltmax32 = torch.hypot(torch.tensor([3.40282347e+38], dtype=torch.float32),
-                             torch.tensor([1e30], dtype=torch.float32)).item()
+    t_even32 = f32_to_u32(
+        torch.hypot(
+            torch.tensor([tie_f32_even[0]], dtype=torch.float32),
+            torch.tensor([tie_f32_even[1]], dtype=torch.float32),
+        ).item()
+    )
+    t_odd32 = f32_to_u32(
+        torch.hypot(
+            torch.tensor([tie_f32_odd[0]], dtype=torch.float32),
+            torch.tensor([tie_f32_odd[1]], dtype=torch.float32),
+        ).item()
+    )
+    t_odd64 = f64_to_u64(
+        torch.hypot(
+            torch.tensor([tie_f64_odd[0]], dtype=torch.float64),
+            torch.tensor([tie_f64_odd[1]], dtype=torch.float64),
+        ).item()
+    )
+    t_even64 = f64_to_u64(
+        torch.hypot(
+            torch.tensor([tie_f64_even[0]], dtype=torch.float64),
+            torch.tensor([tie_f64_even[1]], dtype=torch.float64),
+        ).item()
+    )
+    t_inf_nan32 = torch.hypot(
+        torch.tensor([float("inf")], dtype=torch.float32),
+        torch.tensor([float("nan")], dtype=torch.float32),
+    ).item()
+    t_fltmax32 = torch.hypot(
+        torch.tensor([3.40282347e38], dtype=torch.float32),
+        torch.tensor([1e30], dtype=torch.float32),
+    ).item()
 
     # Random + near-circle rounding error audit vs exact RN-even oracle (N=4096)
     n = 4096
@@ -110,7 +137,8 @@ def main():
         "torch_hypot_f32_tie_odd_exact": t_odd32 == tie_f32_odd[2],
         "torch_hypot_f64_tie_odd_exact": t_odd64 == tie_f64_odd[2],
         "torch_hypot_f64_tie_even_exact": t_even64 == tie_f64_even[2],
-        "torch_hypot_f32_inf_nan_is_posinf": math.isinf(t_inf_nan32) and t_inf_nan32 > 0,
+        "torch_hypot_f32_inf_nan_is_posinf": math.isinf(t_inf_nan32)
+        and t_inf_nan32 > 0,
         "torch_hypot_f32_fltmax_no_overflow": math.isfinite(t_fltmax32),
         "torch_hypot_f32_rounding_errors_of_4096": err_torch_f32,
         "torch_hypot_f64_rounding_errors_of_4096": err_torch_f64,
@@ -126,12 +154,25 @@ def main():
     out32t = torch.empty_like(tx32b)
     out32b = torch.empty(N, dtype=torch.bool)
 
-    t_torch_hypotf = time_fn(lambda: torch.hypot(tx32b, ty32b, out=out32t), warmup=20, reps=300) / N
-    t_torch_hypotf_lt = time_fn(lambda: torch.lt(torch.hypot(tx32b, ty32b, out=out32t), 1.0, out=out32b), warmup=20, reps=300) / N
+    t_torch_hypotf = (
+        time_fn(lambda: torch.hypot(tx32b, ty32b, out=out32t), warmup=20, reps=300) / N
+    )
+    t_torch_hypotf_lt = (
+        time_fn(
+            lambda: torch.lt(torch.hypot(tx32b, ty32b, out=out32t), 1.0, out=out32b),
+            warmup=20,
+            reps=300,
+        )
+        / N
+    )
     lib.measure_f32_cr(1, x32b.ptr, y32b.ptr, v32b.ptr, N, 20)
-    t_asif_hypotf_cr = lib.measure_f32_cr(1, x32b.ptr, y32b.ptr, v32b.ptr, N, 300) / (300.0 * N)
+    t_asif_hypotf_cr = lib.measure_f32_cr(1, x32b.ptr, y32b.ptr, v32b.ptr, N, 300) / (
+        300.0 * N
+    )
     lib.measure_f32_bits(1, x32b.ptr, y32b.ptr, b32b.ptr, N, 1.0, sc.ptr, 20)
-    t_asif_hypotf_lt = lib.measure_f32_bits(1, x32b.ptr, y32b.ptr, b32b.ptr, N, 1.0, sc.ptr, 300) / (300.0 * N)
+    t_asif_hypotf_lt = lib.measure_f32_bits(
+        1, x32b.ptr, y32b.ptr, b32b.ptr, N, 1.0, sc.ptr, 300
+    ) / (300.0 * N)
 
     x64b, y64b, v64b = Buffer(N * 8), Buffer(N * 8), Buffer(N * 8)
     b64b, sc64 = Buffer(N // 8), Buffer((N // 8) * 8)
@@ -141,32 +182,81 @@ def main():
     out64t = torch.empty_like(tx64b)
     out64b = torch.empty(N, dtype=torch.bool)
 
-    t_torch_hypot = time_fn(lambda: torch.hypot(tx64b, ty64b, out=out64t), warmup=20, reps=200) / N
-    t_torch_hypot_lt = time_fn(lambda: torch.lt(torch.hypot(tx64b, ty64b, out=out64t), 1.0, out=out64b), warmup=20, reps=200) / N
+    t_torch_hypot = (
+        time_fn(lambda: torch.hypot(tx64b, ty64b, out=out64t), warmup=20, reps=200) / N
+    )
+    t_torch_hypot_lt = (
+        time_fn(
+            lambda: torch.lt(torch.hypot(tx64b, ty64b, out=out64t), 1.0, out=out64b),
+            warmup=20,
+            reps=200,
+        )
+        / N
+    )
     lib.measure_f64_cr(1, x64b.ptr, y64b.ptr, v64b.ptr, N, 20)
-    t_asif_hypot_cr = lib.measure_f64_cr(1, x64b.ptr, y64b.ptr, v64b.ptr, N, 200) / (200.0 * N)
+    t_asif_hypot_cr = lib.measure_f64_cr(1, x64b.ptr, y64b.ptr, v64b.ptr, N, 200) / (
+        200.0 * N
+    )
     lib.measure_f64_bits(1, x64b.ptr, y64b.ptr, b64b.ptr, N, 1.0, sc64.ptr, 20)
-    t_asif_hypot_lt = lib.measure_f64_bits(1, x64b.ptr, y64b.ptr, b64b.ptr, N, 1.0, sc64.ptr, 200) / (200.0 * N)
+    t_asif_hypot_lt = lib.measure_f64_bits(
+        1, x64b.ptr, y64b.ptr, b64b.ptr, N, 1.0, sc64.ptr, 200
+    ) / (200.0 * N)
 
     # 3. Real-world pairwise radius query (N=4096 in 2D): torch.cdist + radius mask vs as-if AVX-512 spatial
     M = 4096
     px, py = Buffer(M * 4), Buffer(M * 4)
     lib.spatial_inputs_2d32(px.ptr, py.ptr, M, 11)
-    P = torch.stack([
-        torch.frombuffer(bytearray(px.view), dtype=torch.float32),
-        torch.frombuffer(bytearray(py.view), dtype=torch.float32),
-    ], dim=1).contiguous()
-    t_cdist_ms = time_fn(lambda: torch.nonzero(torch.cdist(P, P, p=2.0) < 0.05), warmup=3, reps=15) / 1e6
+    P = torch.stack(
+        [
+            torch.frombuffer(bytearray(px.view), dtype=torch.float32),
+            torch.frombuffer(bytearray(py.view), dtype=torch.float32),
+        ],
+        dim=1,
+    ).contiguous()
+    t_cdist_ms = (
+        time_fn(
+            lambda: torch.nonzero(torch.cdist(P, P, p=2.0) < 0.05), warmup=3, reps=15
+        )
+        / 1e6
+    )
     edges_cdist = int((torch.cdist(P, P, p=2.0) < 0.05).sum().item())
 
     ch, cc = Buffer(401 * 4), Buffer(401 * 4)
     sx, sy, sidx = Buffer(M * 4), Buffer(M * 4), Buffer(M * 4)
     offs, nbrs = Buffer((M + 1) * 4), Buffer(2 * 1024 * 1024 * 4)
     oe = ct.c_size_t(0)
-    lib.measure_spatial_f32(2, px.ptr, py.ptr, M, ch.ptr, cc.ptr, sx.ptr, sy.ptr, sidx.ptr,
-                            offs.ptr, nbrs.ptr, 2 * 1024 * 1024, ct.byref(oe), 5)
-    t_asif_sp_ms = lib.measure_spatial_f32(2, px.ptr, py.ptr, M, ch.ptr, cc.ptr, sx.ptr, sy.ptr, sidx.ptr,
-                                           offs.ptr, nbrs.ptr, 2 * 1024 * 1024, ct.byref(oe), 20) / (20.0 * 1e6)
+    lib.measure_spatial_f32(
+        2,
+        px.ptr,
+        py.ptr,
+        M,
+        ch.ptr,
+        cc.ptr,
+        sx.ptr,
+        sy.ptr,
+        sidx.ptr,
+        offs.ptr,
+        nbrs.ptr,
+        2 * 1024 * 1024,
+        ct.byref(oe),
+        5,
+    )
+    t_asif_sp_ms = lib.measure_spatial_f32(
+        2,
+        px.ptr,
+        py.ptr,
+        M,
+        ch.ptr,
+        cc.ptr,
+        sx.ptr,
+        sy.ptr,
+        sidx.ptr,
+        offs.ptr,
+        nbrs.ptr,
+        2 * 1024 * 1024,
+        ct.byref(oe),
+        20,
+    ) / (20.0 * 1e6)
 
     report["timings"] = {
         "n_vec": N,

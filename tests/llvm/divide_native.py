@@ -4,8 +4,8 @@ Compile the fixtures and callers independently. The C ABI uses pointers
 to raw bytes; the LLVM ABI inside the experiment includes i1 vectors.
 """
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 from divide import FORMATS, cases, promoted_cases, residual_cases, ty
 
@@ -42,27 +42,47 @@ def build(stem, thresholds):
     symbols = {"stock_": [], "opt_": []}
     for k, f in enumerate(FORMATS):
         for j, c in enumerate(thresholds(f)):
-            for n in (0, 128//f.width, 512//f.width):
+            for n in (0, 128 // f.width, 512 // f.width):
                 name = f"batch_{f.suffix}_{j}_{n}"
                 for prefix, syms in symbols.items():
                     ir.extend(wrapper(name, f, j, n, prefix, syms))
                     decls.append(f"extern batch {prefix}{name};")
-                tests.append(f'    {{"{name}", {k}, {n or 1}, {c:#x}ull, '
-                             f'stock_{name}, opt_{name}}},')
+                tests.append(
+                    f'    {{"{name}", {k}, {n or 1}, {c:#x}ull, '
+                    f"stock_{name}, opt_{name}}},"
+                )
     Path(f"build/{stem}-call.ll").write_text("\n".join(ir) + "\n")
     header = decls + ["static const struct test tests[] = {"] + tests + ["};"]
     Path(f"build/{stem}-table.h").write_text("\n".join(header) + "\n")
-    modules = [(stem, "stock", "fixture"), (stem, "opt", "fixture.after"), (stem, "call", "call")]
+    modules = [
+        (stem, "stock", "fixture"),
+        (stem, "opt", "fixture.after"),
+        (stem, "call", "call"),
+    ]
     partner = {"residual": "mixed", "promote_fma": "promote_bits"}.get(stem)
     if partner:
-        if Path(f"build/{stem}-fixture.ll").read_bytes() != Path(f"build/{partner}-fixture.ll").read_bytes():
+        if (
+            Path(f"build/{stem}-fixture.ll").read_bytes()
+            != Path(f"build/{partner}-fixture.ll").read_bytes()
+        ):
             raise ValueError("cannot share input and caller across different programs")
         modules.append((partner, "opt", "fixture.after"))
     for name, label, source in modules:
         obj = Path(f"build/{name}-{label}.o")
-        subprocess.run(["llc", "-O3", "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=native",
-                        "-relocation-model=pic", "-filetype=obj", f"build/{name}-{source}.ll",
-                        "-o", obj], check=True)
+        subprocess.run(
+            [
+                "llc",
+                "-O3",
+                "-mtriple=x86_64-unknown-linux-gnu",
+                "-mcpu=native",
+                "-relocation-model=pic",
+                "-filetype=obj",
+                f"build/{name}-{source}.ll",
+                "-o",
+                obj,
+            ],
+            check=True,
+        )
         if label != "call":
             syms = obj.with_suffix(".syms")
             syms.write_text("\n".join(symbols[label + "_"]) + "\n")
@@ -79,9 +99,11 @@ def build(stem, thresholds):
             if stem.startswith("difference") and "vsub" in dis:
                 raise ValueError("remaining standalone subtraction")
             both = stem in ("residual", "difference")
-            for suffix in (("ps", "pd", "ss", "sd") if both else ("ps", "ss")):
-                if not any(("vfm" in line or "vfnm" in line) and suffix in line
-                           for line in dis.splitlines()):
+            for suffix in ("ps", "pd", "ss", "sd") if both else ("ps", "ss"):
+                if not any(
+                    ("vfm" in line or "vfnm" in line) and suffix in line
+                    for line in dis.splitlines()
+                ):
                     raise ValueError(f"missing fused instruction ({suffix})")
 
 

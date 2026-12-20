@@ -50,8 +50,18 @@ def run(session, path, lib, suite, seed, t, n):
                 raise ValueError(f"mismatch: {path.stem} {label} {name} {seed}")
     else:
         for base in bases:
-            session.pair(path.stem, seed, label, source, expected.view, dst, base, "opt",
-                         measure, units=n)
+            session.pair(
+                path.stem,
+                seed,
+                label,
+                source,
+                expected.view,
+                dst,
+                base,
+                "opt",
+                measure,
+                units=n,
+            )
     if identity() != source:
         raise ValueError("mutated input")
 
@@ -71,10 +81,20 @@ def main():
         session = Session(args.out, args.cpu, BUILDS, False)
         session.metadata["artifacts"] = {
             file: digest((Path("build") / file).read_bytes())
-            for file in ["AsIf.so", "odd-input.ll", "odd-stock.ll", "odd-opt.ll",
-                         "odd-stock.o", "odd-opt.o", "odd-controls.o"]}
+            for file in [
+                "AsIf.so",
+                "odd-input.ll",
+                "odd-stock.ll",
+                "odd-opt.ll",
+                "odd-stock.o",
+                "odd-opt.o",
+                "odd-controls.o",
+            ]
+        }
     for suite in SUITES if args.check else [args.suite]:
-        lengths = {"size": (3, 17, 257, 65539), "stream": (16777216,)}.get(suite, (4096,))
+        lengths = {"size": (3, 17, 257, 65539), "stream": (16777216,)}.get(
+            suite, (4096,)
+        )
         for path in BUILDS:
             lib = ct.CDLL(str(path.resolve()))
             for seed in (11, 29, 47):

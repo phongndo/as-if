@@ -1,8 +1,8 @@
 """Exercise checks for the archived request and its generation interval."""
 
-from copy import deepcopy
 import json
 import unittest
+from copy import deepcopy
 
 from greedy import schedule
 from greedy_check import arms
@@ -23,11 +23,21 @@ class GreedyStudy(unittest.TestCase):
 
     def test_setup(self):
         self.check(self.m)
-        for field, value in (("revision", "0"*40), ("suite", "question"), ("command", []),
-                             ("plan", "0"*64), ("reference_sha256", "f"*64),
-                             ("controller_cpu", 11), ("cpu", 6), ("kernel", "bogus"),
-                             ("schedstat", None), ("inference_wait", None), ("libraries", {}),
-                             ("clock", "TSC"), ("weights_sha256", "f"*64)):
+        for field, value in (
+            ("revision", "0" * 40),
+            ("suite", "question"),
+            ("command", []),
+            ("plan", "0" * 64),
+            ("reference_sha256", "f" * 64),
+            ("controller_cpu", 11),
+            ("cpu", 6),
+            ("kernel", "bogus"),
+            ("schedstat", None),
+            ("inference_wait", None),
+            ("libraries", {}),
+            ("clock", "TSC"),
+            ("weights_sha256", "f" * 64),
+        ):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 self.check(self.m | {field: value})
         refs = deepcopy(self.refs)
@@ -43,15 +53,17 @@ class GreedyStudy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check(m)
 
-        alter(lambda s: s.update(input_sha256="a"*64))
-        alter(lambda s: s.update(output_sha256="b"*64))
+        alter(lambda s: s.update(input_sha256="a" * 64))
+        alter(lambda s: s.update(output_sha256="b" * 64))
         alter(lambda s: s["phases_ns"].pop())
         alter(lambda s: s["phases_ns"][0].__setitem__(0, "adjust"))
         alter(lambda s: s["phases_ns"][6].__setitem__(1, 0))
         alter(lambda s: s["phases_ns"][7].__setitem__(2, -1))
         alter(lambda s: s["phases_ns"][9].__setitem__(2, s["inference_ns"][9][0]))
         alter(lambda s: s["inference_ns"][4].__setitem__(1, 10**10))
-        alter(lambda s: s["inference_ns"][6].__setitem__(0, s["inference_ns"][6][0]+1))
+        alter(
+            lambda s: s["inference_ns"][6].__setitem__(0, s["inference_ns"][6][0] + 1)
+        )
         alter(lambda s: s["inference_ns"].pop())
         alter(lambda s: s["proposals"].pop("plain"))
         alter(lambda s: s["proposals"]["adjust"].pop())
@@ -76,8 +88,15 @@ class GreedyStudy(unittest.TestCase):
                 trace = json.loads(json.dumps(trace))
                 replay(ref, arm, trace)
                 n += 1
-                for bad in (trace[:-1], trace + trace[:1], [[trace[0][0], trace[0][1]+1], *trace[1:]],
-                            [[[trace[0][0][0]+1, *trace[0][0][1:]], trace[0][1]], *trace[1:]]):
-                    with self.subTest(label=label, arm=arm), self.assertRaises(ValueError):
+                for bad in (
+                    trace[:-1],
+                    trace + trace[:1],
+                    [[trace[0][0], trace[0][1] + 1], *trace[1:]],
+                    [[[trace[0][0][0] + 1, *trace[0][0][1:]], trace[0][1]], *trace[1:]],
+                ):
+                    with (
+                        self.subTest(label=label, arm=arm),
+                        self.assertRaises(ValueError),
+                    ):
                         replay(ref, arm, bad)
         self.assertEqual(n, 60)

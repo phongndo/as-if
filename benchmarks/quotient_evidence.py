@@ -1,16 +1,15 @@
 """Replay the quotient study using recorded data only, without executing LLVM."""
 
 import argparse
-from collections import defaultdict
 import gzip
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from evidence import interval
 from passes import show
 from quotient import LAYOUTS, SEEDS, SUITES, matrix
 from record import digest, load, require, validate
-
 
 ROOT = Path(__file__).with_name("evidence")
 REVISION = "0a6cda2c16b75ce258dea2b6a4c18f6456761a0c"
@@ -31,26 +30,40 @@ def checksum(mapping):
 
 
 def environment(m, libraries):
-    require(m["revision"] == REVISION and m.get("schedstat") == "thread-self" and
-            m["cpu"] == 11 and m["topology/thread_siblings_list"] == "11,27" and
-            m["hardware"]["microcode"] == "0xb404035" and "9950X" in m["hardware"]["model name"]
-            and m["clang"] == "clang version 23.1.5", "wrong revision, host or toolchain")
-    require({k: v["sha256"] for k, v in m["libraries"].items()} == libraries,
-            "unexpected library")
+    require(
+        m["revision"] == REVISION
+        and m.get("schedstat") == "thread-self"
+        and m["cpu"] == 11
+        and m["topology/thread_siblings_list"] == "11,27"
+        and m["hardware"]["microcode"] == "0xb404035"
+        and "9950X" in m["hardware"]["model name"]
+        and m["clang"] == "clang version 23.1.5",
+        "wrong revision, host or toolchain",
+    )
+    require(
+        {k: v["sha256"] for k, v in m["libraries"].items()} == libraries,
+        "unexpected library",
+    )
 
 
 def compiler(m):
     environment(m, {"build/AsIf.so": PLUGIN})
-    require(m["study"] == "quotient" and checksum(m["inputs"]) == FIXTURES,
-            "wrong pass or fixtures")
+    require(
+        m["study"] == "quotient" and checksum(m["inputs"]) == FIXTURES,
+        "wrong pass or fixtures",
+    )
     show(m)
 
 
 def measurements(m, suite, data):
     environment(m, LIBS)
-    require(m["suite"] == suite and m["clock"] == "CLOCK_MONOTONIC_RAW" and
-            m["artifacts"].get("AsIf.so") == PLUGIN and checksum(m["artifacts"]) == ARTIFACTS,
-            f"{suite}: build, clock or suite mismatch")
+    require(
+        m["suite"] == suite
+        and m["clock"] == "CLOCK_MONOTONIC_RAW"
+        and m["artifacts"].get("AsIf.so") == PLUGIN
+        and checksum(m["artifacts"]) == ARTIFACTS,
+        f"{suite}: build, clock or suite mismatch",
+    )
     expected, groups = set(), defaultdict(list)
     for w in (32, 64):
         for n, _, key, base, opt in matrix(suite, w):
@@ -60,12 +73,20 @@ def measurements(m, suite, data):
                 ref = f"{workload}-s{seed}"
                 for layout in LAYOUTS:
                     name = f"{layout}-{pair}-s{seed}"
-                    require(name in m["runs"] and name not in expected, f"missing or duplicate {name}")
+                    require(
+                        name in m["runs"] and name not in expected,
+                        f"missing or duplicate {name}",
+                    )
                     expected.add(name)
                     s = m["runs"][name]
-                    require(s["units"] == n and s["seed"] == seed, f"{name}: length or seed")
+                    require(
+                        s["units"] == n and s["seed"] == seed, f"{name}: length or seed"
+                    )
                     h = (s["input_sha256"], s["output_sha256"])
-                    require(data.setdefault(ref, h) == h, f"{name}: inconsistent input or result")
+                    require(
+                        data.setdefault(ref, h) == h,
+                        f"{name}: inconsistent input or result",
+                    )
                     groups[pair].append(s)
     require(expected == set(m["runs"]), f"{suite}: extra comparison")
     return groups
@@ -75,7 +96,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true")
     args = p.parse_args()
-    compiler(json.loads(gzip.decompress((ROOT / "passes-quotient.json.gz").read_bytes())))
+    compiler(
+        json.loads(gzip.decompress((ROOT / "passes-quotient.json.gz").read_bytes()))
+    )
     total, data = 0, {}
     for suite in SUITES:
         m = validate(load(ROOT / f"quotient-{suite}.tar.gz"))
@@ -83,12 +106,26 @@ def main():
         total += len(m["runs"])
         if args.show:
             for name, rows in groups.items():
-                print(name, *(interval(rows, key) for key in
-                      ("baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup")), sep="\t")
-    require(total == 732 and len(data) == 234 and checksum(data) == DATA,
-            "unexpected workload, input or output")
-    print(f"Quotient filters: {total} comparisons, {total*30:,} pairs; "
-          "fixtures, coverage, hashes and statistics passed")
+                print(
+                    name,
+                    *(
+                        interval(rows, key)
+                        for key in (
+                            "baseline_ns_per_unit",
+                            "candidate_ns_per_unit",
+                            "median_speedup",
+                        )
+                    ),
+                    sep="\t",
+                )
+    require(
+        total == 732 and len(data) == 234 and checksum(data) == DATA,
+        "unexpected workload, input or output",
+    )
+    print(
+        f"Quotient filters: {total} comparisons, {total * 30:,} pairs; "
+        "fixtures, coverage, hashes and statistics passed"
+    )
 
 
 if __name__ == "__main__":

@@ -35,14 +35,24 @@ WORKLOADS = [
 
 
 def check_explog(m):
-    require(m["revision"] == REVISION and m.get("schedstat") == "thread-self" and
-            m["cpu"] == 11 and m["topology/thread_siblings_list"] == "11,27" and
-            m["hardware"]["microcode"] == "0xb404035" and "9950X" in m["hardware"]["model name"]
-            and m["kernel"] == "6.18.67" and m["clang"] == "clang version 23.1.5" and
-            m["cpufreq/scaling_governor"] == "performance" and
-            m["cpufreq/scaling_driver"] == "amd-pstate-epp", "revision, host or toolchain")
+    require(
+        m["revision"] == REVISION
+        and m.get("schedstat") == "thread-self"
+        and m["cpu"] == 11
+        and m["topology/thread_siblings_list"] == "11,27"
+        and m["hardware"]["microcode"] == "0xb404035"
+        and "9950X" in m["hardware"]["model name"]
+        and m["kernel"] == "6.18.67"
+        and m["clang"] == "clang version 23.1.5"
+        and m["cpufreq/scaling_governor"] == "performance"
+        and m["cpufreq/scaling_driver"] == "amd-pstate-epp",
+        "revision, host or toolchain",
+    )
     require(m["artifacts"] == ARTIFACTS, "artifact hashes")
-    require({k: v["sha256"] for k, v in m["libraries"].items()} == LIBRARIES, "library hashes")
+    require(
+        {k: v["sha256"] for k, v in m["libraries"].items()} == LIBRARIES,
+        "library hashes",
+    )
 
     expected_names = []
     groups = defaultdict(list)
@@ -54,11 +64,16 @@ def check_explog(m):
                 require(run_name in m["runs"], f"missing {run_name}")
                 expected_names.append(run_name)
                 s = m["runs"][run_name]
-                require(s["seed"] == seed and s["units"] == units, f"{run_name}: normalization")
+                require(
+                    s["seed"] == seed and s["units"] == units,
+                    f"{run_name}: normalization",
+                )
                 key = (name, seed)
                 pair_hash = (s["input_sha256"], s["output_sha256"])
-                require(cross_hash.setdefault(key, pair_hash) == pair_hash,
-                        f"{run_name}: layout hash mismatch")
+                require(
+                    cross_hash.setdefault(key, pair_hash) == pair_hash,
+                    f"{run_name}: layout hash mismatch",
+                )
                 groups[name].append(s)
     require(expected_names == list(m["runs"]), "extra or out-of-order comparisons")
     return groups

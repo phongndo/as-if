@@ -9,12 +9,12 @@ repeated row, every intervening tensor, and independent integer arithmetic.
 """
 
 import argparse
-from io import BytesIO
 import lzma
+from io import BytesIO
 from pathlib import Path
 
 from greedy import STRIDE, require, state_size
-from readout import CASES, K, M, PLAIN_HASH, TRACE_HASH, plans, read, verify_records
+from readout import CASES, PLAIN_HASH, TRACE_HASH, K, M, plans, read, verify_records
 from trial import digest
 
 DIRECTORY = Path(__file__).parent / "evidence"
@@ -57,7 +57,7 @@ def edits(data, encode):
     result = bytearray()
     mask = (1 << (8 * STRIDE)) - 1
     for i in range(64):
-        v = int.from_bytes(data[i * STRIDE:(i + 1) * STRIDE], "little")
+        v = int.from_bytes(data[i * STRIDE : (i + 1) * STRIDE], "little")
         p = predict(rows, i)
         out = (v - p if encode else v + p) & mask
         rows.append(v if encode else out)
@@ -67,7 +67,10 @@ def edits(data, encode):
 
 def verify(trace, plain):
     require((len(trace), len(plain)) == SIZES, "wrong stream lengths")
-    require(digest(trace) == TRACE_HASH and digest(plain) == PLAIN_HASH, "wrong readout stream hash")
+    require(
+        digest(trace) == TRACE_HASH and digest(plain) == PLAIN_HASH,
+        "wrong readout stream hash",
+    )
     return trace, plain
 
 
@@ -87,14 +90,16 @@ def encode(trace, plain):
         pos = 0
         for at in locations(verbose):
             body.extend(raw[pos:at])
-            row = raw[at:at + STRIDE]
+            row = raw[at : at + STRIDE]
             body.append(table.setdefault(row, len(table)))
             pos = at + STRIDE
         body.extend(raw[pos:])
     require(len(table) == 64 + OTHER, "changed score table cardinality")
     rows = b"".join(table)
-    return {EDITS: lzma.compress(edits(rows[:64 * STRIDE], True)),
-            BODY: lzma.compress(rows[64 * STRIDE:] + body)}
+    return {
+        EDITS: lzma.compress(edits(rows[: 64 * STRIDE], True)),
+        BODY: lzma.compress(rows[64 * STRIDE :] + body),
+    }
 
 
 def decode(files):
@@ -111,7 +116,7 @@ def decode(files):
             require(index and index[0] < 64 + OTHER, "bad score reference")
             i = index[0]
             used.add(i)
-            raw.extend(table[i * STRIDE:(i + 1) * STRIDE])
+            raw.extend(table[i * STRIDE : (i + 1) * STRIDE])
         raw.extend(body.read(size - len(raw)))
         streams.append(bytes(raw))
     require(not body.read(1) and len(used) == 64 + OTHER, "unconsumed readout data")
@@ -125,7 +130,7 @@ def distinct_score_rows(files=None):
     table = edits(lzma.decompress(files[EDITS]), False)
     body = BytesIO(lzma.decompress(files[BODY]))
     table += body.read(OTHER * STRIDE)
-    return [table[i * STRIDE:(i + 1) * STRIDE] for i in range(64 + OTHER)]
+    return [table[i * STRIDE : (i + 1) * STRIDE] for i in range(64 + OTHER)]
 
 
 def load():
@@ -140,8 +145,10 @@ def main():
     records = read(trace, True)
     plain_rec = read(plain, False)
     distinct = verify_records(records, plain_rec, weights=None, verbose=args.show)
-    print(f"Readout: 2 streams ({SIZES[0]:,} + {SIZES[1]:,} B), 74 score rows, "
-          f"{len(records)} traced runs, {distinct} distinct matrix rows passed")
+    print(
+        f"Readout: 2 streams ({SIZES[0]:,} + {SIZES[1]:,} B), 74 score rows, "
+        f"{len(records)} traced runs, {distinct} distinct matrix rows passed"
+    )
 
 
 if __name__ == "__main__":

@@ -1,16 +1,25 @@
 """Check the NMS and detector studies without loading LibTorch or any image."""
 
 import argparse
-from collections import defaultdict
 import json
+from collections import defaultdict
 from pathlib import Path
 
 from evidence import interval
 from nms import CAPTURE, IMAGES, LAYOUTS, ORIGINAL
-from nms_time import (BUILDS, OBJECTS, PRIMARY, SUITES, TORCH, TORCH_HASH, TRACE,
-                      VISION, VISION_HASH, inputs)
+from nms_time import (
+    BUILDS,
+    OBJECTS,
+    PRIMARY,
+    SUITES,
+    TORCH,
+    TORCH_HASH,
+    TRACE,
+    VISION,
+    VISION_HASH,
+    inputs,
+)
 from record import digest, load, require, validate
-
 
 REVISION = "b27d6335ee10c952492d0fe6cbaa4186d707afbd"
 WEIGHTS = "dd69338a24b8d7381807e247652bdc356325bcbaf1cd3e092e00e0a1a58706bf"
@@ -32,34 +41,50 @@ def session(root, name, suite, binaries):
 
 
 def metadata(name, suite, m, binaries):
-    require(m["revision"] == REVISION and m["suite"] == suite and m["capture"] == CAPTURE,
-            f"{name}: wrong revision, suite or input manifest")
-    require(m["cpu"] == 11 and m["topology/thread_siblings_list"] == "11,27" and
-             m["hardware"]["microcode"] == "0xb404035" and "9950X" in m["hardware"]["model name"]
-            and m["kernel"] == "6.18.67" and m["cpufreq/scaling_governor"] == "performance"
-            and m["cpufreq/scaling_driver"] == "amd-pstate-epp"
-            and m["clang"] == "clang version 23.1.5" and m["clock"] == "CLOCK_MONOTONIC_RAW",
-            f"{name}: machine or clock")
+    require(
+        m["revision"] == REVISION and m["suite"] == suite and m["capture"] == CAPTURE,
+        f"{name}: wrong revision, suite or input manifest",
+    )
+    require(
+        m["cpu"] == 11
+        and m["topology/thread_siblings_list"] == "11,27"
+        and m["hardware"]["microcode"] == "0xb404035"
+        and "9950X" in m["hardware"]["model name"]
+        and m["kernel"] == "6.18.67"
+        and m["cpufreq/scaling_governor"] == "performance"
+        and m["cpufreq/scaling_driver"] == "amd-pstate-epp"
+        and m["clang"] == "clang version 23.1.5"
+        and m["clock"] == "CLOCK_MONOTONIC_RAW",
+        f"{name}: machine or clock",
+    )
     attempt = {"detector-main": 5, "nms-stress": 3}.get(name, 1)
     out = f".local/results/{name}-{attempt}"
-    cmd = (["benchmarks/detector.py", "--time", m["layout"], "--cpu", "11", "--out", out]
-           if suite == "detector" else
-           ["benchmarks/nms_time.py", "--cpu", "11", "--out", out, "--suite", suite])
+    cmd = (
+        ["benchmarks/detector.py", "--time", m["layout"], "--cpu", "11", "--out", out]
+        if suite == "detector"
+        else ["benchmarks/nms_time.py", "--cpu", "11", "--out", out, "--suite", suite]
+    )
     require(m["command"] == cmd, f"{name}: invocation")
     runtime = {str(TORCH): TORCH_HASH}
     paths = [*BUILDS, TRACE]
     if suite == "detector":
         runtime[str(VISION)] = VISION_HASH
-        require(m["weights"] == WEIGHTS and m["versions"] == ["2.16.0+cpu", "0.29.2+cpu"],
-                f"{name}: model or wheel")
+        require(
+            m["weights"] == WEIGHTS and m["versions"] == ["2.16.0+cpu", "0.29.2+cpu"],
+            f"{name}: model or wheel",
+        )
     else:
         paths.extend([ORIGINAL, *OBJECTS])
         require(m["text_bytes"] == TEXT, f"{name}: text sizes")
-    require(m["runtime"] == runtime and set(m["libraries"]) == set(map(str, paths)),
-            f"{name}: libraries")
+    require(
+        m["runtime"] == runtime and set(m["libraries"]) == set(map(str, paths)),
+        f"{name}: libraries",
+    )
     for path, data in m["libraries"].items():
-        require(binaries.setdefault(path, data["sha256"]) == data["sha256"],
-                f"{name}: changed binary: {path}")
+        require(
+            binaries.setdefault(path, data["sha256"]) == data["sha256"],
+            f"{name}: changed binary: {path}",
+        )
 
 
 def observation(m, key, seed, wanted, groups):
@@ -75,14 +100,19 @@ def observation(m, key, seed, wanted, groups):
 def detector(m, layout, groups):
     require(m["layout"] == layout, "detector link order")
     info = m["dispatch"]
-    require(digest((json.dumps(info, indent=2) + "\n").encode()) == CAPTURE,
-            "detector did not reproduce the capture")
+    require(
+        digest((json.dumps(info, indent=2) + "\n").encode()) == CAPTURE,
+        "detector did not reproduce the capture",
+    )
     wanted = set()
     for seed, name in IMAGES.items():
         key = f"{layout}-detector-wheel-vs-{PRIMARY}-s{seed}"
         hashes = observation(m, key, seed, wanted, groups)
-        require(m["runs"][key]["repetitions"] == 1 and
-                hashes == (info[name]["rgb"], info[name]["outputs"]), f"{key}: contract")
+        require(
+            m["runs"][key]["repetitions"] == 1
+            and hashes == (info[name]["rgb"], info[name]["outputs"]),
+            f"{key}: contract",
+        )
     require(set(m["runs"]) == wanted, "unexpected detector comparisons")
     return info
 
@@ -90,7 +120,11 @@ def detector(m, layout, groups):
 def path(label, variant, t):
     # Identity is applicable only for contiguous, already descending RPN calls.
     # All shuffled synthetic orders and all detection-head orders have inversions.
-    order = 2 if variant.startswith("sorted_") and label in ("image", "rpn") and t == 0.7 else 1
+    order = (
+        2
+        if variant.startswith("sorted_") and label in ("image", "rpn") and t == 0.7
+        else 1
+    )
     policy = variant.rsplit("_", 1)[1]
     rule = {"stock": 1, "floor": 2, "twice": 3, "fma": 4}[policy]
     if rule >= 3 and t == 0.7:
@@ -112,23 +146,40 @@ def operator(m, entries, info, tensors, groups):
                 calls = calls[-1:]
             elif data != "image":
                 batch, expected = inputs(label, seed)
-                r, = batch
-                calls = [[len(r), r.threshold, len(expected)//8 - 1]]
-                synthetic = (digest(r.serialize()), digest(expected.ljust(8*(len(r)+1), b"\xff")))
+                (r,) = batch
+                calls = [[len(r), r.threshold, len(expected) // 8 - 1]]
+                synthetic = (
+                    digest(r.serialize()),
+                    digest(expected.ljust(8 * (len(r) + 1), b"\xff")),
+                )
             dispatch[f"{label}-s{seed}"] = [
-                dict(n=n, kept=k, threshold=t, paths={v: path(label, v, t) for v in variants})
-                for n, t, k in calls]
+                {
+                    "n": n,
+                    "kept": k,
+                    "threshold": t,
+                    "paths": {v: path(label, v, t) for v in variants},
+                }
+                for n, t, k in calls
+            ]
             for layout in LAYOUTS:
                 for base, opt in pairs:
                     trial = f"{layout}-{label}-{base}-vs-{opt}-s{seed}"
                     hashes = observation(m, trial, seed, wanted, groups)
                     if data in ("image", "rpn", "head"):
-                        require(tensors.setdefault(key, hashes) == hashes, f"{trial}: tensors")
+                        require(
+                            tensors.setdefault(key, hashes) == hashes,
+                            f"{trial}: tensors",
+                        )
                         if data == "image":
-                            require(hashes[0] == info[name]["requests"], f"{trial}: detector input")
+                            require(
+                                hashes[0] == info[name]["requests"],
+                                f"{trial}: detector input",
+                            )
                     else:
                         require(hashes == synthetic, f"{trial}: synthetic data")
-    require(m["dispatch"] == dispatch, f"{m['suite']}: arithmetic, order or kept counts")
+    require(
+        m["dispatch"] == dispatch, f"{m['suite']}: arithmetic, order or kept counts"
+    )
     require(set(m["runs"]) == wanted, f"{m['suite']}: unexpected comparisons")
 
 
@@ -146,14 +197,28 @@ def main():
         operator(m, entries, info, tensors, groups)
     require(checksum(binaries) == BINARIES, "unexpected program")
     require(checksum(tensors) == TENSORS, "unexpected request or result")
-    require(len(groups) == 42 and all(len(rows) == 6 for rows in groups.values()),
-            "expected 42 comparisons × two link layouts × three images or seeds")
+    require(
+        len(groups) == 42 and all(len(rows) == 6 for rows in groups.values()),
+        "expected 42 comparisons × two link layouts × three images or seeds",
+    )
     if args.show:
         for name, rows in groups.items():
-            print(name, *(interval(rows, k) for k in
-                  ("baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup")), sep="\t")
-    print("NMS and Faster R-CNN: 252 comparisons, 7,560 pairs; "
-          "coverage, hashes, dispatch and statistics passed")
+            print(
+                name,
+                *(
+                    interval(rows, k)
+                    for k in (
+                        "baseline_ns_per_unit",
+                        "candidate_ns_per_unit",
+                        "median_speedup",
+                    )
+                ),
+                sep="\t",
+            )
+    print(
+        "NMS and Faster R-CNN: 252 comparisons, 7,560 pairs; "
+        "coverage, hashes, dispatch and statistics passed"
+    )
 
 
 if __name__ == "__main__":

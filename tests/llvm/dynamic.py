@@ -5,9 +5,9 @@ represent defined input words, so a freeze is the identity. Floating data
 are words except for the exact FMA addend. See RootBits.lean.
 """
 
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 from roots import FORMATS, PLUGIN, PREDS
 
@@ -28,41 +28,61 @@ def emit(f, body):
         raise ValueError((expected, v))
 
     def operation(op):
-        if m := re.fullmatch(r"freeze (\w+) (%[xy])", op):
-            if m[1] == t:
-                return t, val(m[2], t)
-        if m := re.fullmatch(r"bitcast (\w+) (%[\w.]+) to (\w+)", op):
-            if {m[1], m[3]} == {ty, t}:
-                return m[3], val(m[2], m[1])
-        if m := re.fullmatch(r"(add|sub) (\w+) (%[\w.]+), (-?\d+)", op):
-            if m[2] == ty:
-                return ty, f"{val(m[3], ty)} {'+' if m[1] == 'add' else '-'} {val(m[4], ty)}"
-        if m := re.fullmatch(r"call (\w+) @llvm\.(smax|umin)\.\1\(\1 (%[\w.]+), \1 (-?\d+)\)", op):
-            if m[1] == ty:
-                a, b = val(m[3], ty), val(m[4], ty)
-                if m[2] == "smax":
-                    return ty, f"if {a}.slt {b} then {b} else {a}"
-                return ty, f"if {a} ≤ {b} then {a} else {b}"
-        if m := re.fullmatch(r"fneg (\w+) (%[\w.]+)", op):
-            if m[1] == t:
-                return "addend", f"(Fused.read f {val(m[2], t)}.toNat).neg"
-        if m := re.fullmatch(r"fsub (\w+) 0\.000000e\+00, (%[\w.]+)", op):
-            if m[1] == t:
-                return "addend", f"operand f nan.toNat true {val(m[2], t)}.toNat"
-        if m := re.fullmatch(r"call (\w+) @llvm\.fma\.(\w+)\(\1 (%[\w.]+), \1 (%[\w.]+), "
-                             r"\1 (%[\w.]+)\)", op):
-            if m[1] == t and m[2] == f.suffix:
-                return t, (f"BitVec.ofNat {w} (Fused.fma f .nearest nan.toNat "
-                           f"(Fused.read f {val(m[3], t)}.toNat) "
-                           f"(Fused.read f {val(m[4], t)}.toNat) {val(m[5], 'addend')})")
-        if m := re.fullmatch(r"icmp ule (\w+) (%[\w.]+), (-?\d+)", op):
-            if m[1] == ty:
-                return "i1", f"{val(m[2], ty)}.ule {val(m[3], ty)}"
-        if m := re.fullmatch(r"fcmp (ord|oge) (\w+) (%[\w.]+), 0\.000000e\+00", op):
-            if m[2] == t:
-                a = val(m[3], t)
-                return "i1", (f"valid f {a}.toNat" if m[1] == "oge" else
-                              f"f.classify {a}.toNat != .nan")
+        if (m := re.fullmatch(r"freeze (\w+) (%[xy])", op)) and m[1] == t:
+            return t, val(m[2], t)
+        if (m := re.fullmatch(r"bitcast (\w+) (%[\w.]+) to (\w+)", op)) and {
+            m[1],
+            m[3],
+        } == {ty, t}:
+            return m[3], val(m[2], m[1])
+        if (m := re.fullmatch(r"(add|sub) (\w+) (%[\w.]+), (-?\d+)", op)) and m[
+            2
+        ] == ty:
+            return (
+                ty,
+                f"{val(m[3], ty)} {'+' if m[1] == 'add' else '-'} {val(m[4], ty)}",
+            )
+        if (
+            m := re.fullmatch(
+                r"call (\w+) @llvm\.(smax|umin)\.\1\(\1 (%[\w.]+), \1 (-?\d+)\)", op
+            )
+        ) and m[1] == ty:
+            a, b = val(m[3], ty), val(m[4], ty)
+            if m[2] == "smax":
+                return ty, f"if {a}.slt {b} then {b} else {a}"
+            return ty, f"if {a} ≤ {b} then {a} else {b}"
+        if (m := re.fullmatch(r"fneg (\w+) (%[\w.]+)", op)) and m[1] == t:
+            return "addend", f"(Fused.read f {val(m[2], t)}.toNat).neg"
+        if (m := re.fullmatch(r"fsub (\w+) 0\.000000e\+00, (%[\w.]+)", op)) and m[
+            1
+        ] == t:
+            return "addend", f"operand f nan.toNat true {val(m[2], t)}.toNat"
+        if (
+            (
+                m := re.fullmatch(
+                    r"call (\w+) @llvm\.fma\.(\w+)\(\1 (%[\w.]+), \1 (%[\w.]+), \1 (%[\w.]+)\)",
+                    op,
+                )
+            )
+            and m[1] == t
+            and m[2] == f.suffix
+        ):
+            return t, (
+                f"BitVec.ofNat {w} (Fused.fma f .nearest nan.toNat "
+                f"(Fused.read f {val(m[3], t)}.toNat) "
+                f"(Fused.read f {val(m[4], t)}.toNat) {val(m[5], 'addend')})"
+            )
+        if (m := re.fullmatch(r"icmp ule (\w+) (%[\w.]+), (-?\d+)", op)) and m[1] == ty:
+            return "i1", f"{val(m[2], ty)}.ule {val(m[3], ty)}"
+        if (
+            m := re.fullmatch(r"fcmp (ord|oge) (\w+) (%[\w.]+), 0\.000000e\+00", op)
+        ) and m[2] == t:
+            a = val(m[3], t)
+            return "i1", (
+                f"valid f {a}.toNat"
+                if m[1] == "oge"
+                else f"f.classify {a}.toNat != .nan"
+            )
         if m := re.fullmatch(r"and i1 (%[\w.]+), (%[\w.]+)", op):
             return "i1", f"{val(m[1], 'i1')} && {val(m[2], 'i1')}"
         if m := re.fullmatch(r"xor i1 (%[\w.]+), true", op):
@@ -97,7 +117,9 @@ def main():
                     for swap in (False, True):
                         name = f"dyn_{f.suffix}_{p}_{int(swap)}"
                         q = (p & 9) | ((p & 2) << 1) | ((p & 4) >> 1) if swap else p
-                        attr, operands = (" noundef", "%y, %s") if swap else ("", "%s, %y")
+                        attr, operands = (
+                            (" noundef", "%y, %s") if swap else ("", "%s, %y")
+                        )
                         ir.append(f"""define i1 @{name}({t}{attr} %x, {t}{attr} %y) {{
   %s = call {t} @llvm.sqrt.{f.suffix}({t} %x)
   %r = fcmp {PREDS[q]} {t} {operands}
@@ -107,11 +129,25 @@ def main():
     raw = Path("build/dynamic.ll")
     raw.write_text("\n".join(ir) + "\n")
     out = subprocess.check_output(
-        ["opt", f"-load-pass-plugin={PLUGIN}", "-passes=as-if-fma", "-verify-each",
-         "-S", raw, "-o", "-"], text=True)
+        [
+            "opt",
+            f"-load-pass-plugin={PLUGIN}",
+            "-passes=as-if-fma",
+            "-verify-each",
+            "-S",
+            raw,
+            "-o",
+            "-",
+        ],
+        text=True,
+    )
     Path("build/dynamic.after.ll").write_text(out)
-    funcs = re.findall(r"^define i1 @(\w+)\((\w+)(?: noundef)? %x, \2(?: noundef)? %y\)"
-                       r" \{([^}]*)}", out, re.M)
+    funcs = re.findall(
+        r"^define i1 @(\w+)\((\w+)(?: noundef)? %x, \2(?: noundef)? %y\)"
+        r" \{([^}]*)}",
+        out,
+        re.MULTILINE,
+    )
     if len(funcs) != len(specs) or {t[0] for t in funcs} != set(specs):
         raise ValueError("unexpected function set")
     header = ["import AsIf.Optimizations.RootBits", "open AsIf AsIf.RootFMA"]
@@ -151,10 +187,14 @@ example :
     Relation.test {p} (RootCompare.source Format.binary32 x.toNat y.toNat) := by decide +kernel""")
     file = Path("build/CheckDynamic.lean")
     file.write_text("\n".join(lean) + "\n")
-    subprocess.run(["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True)
+    subprocess.run(
+        ["lake", "env", "lean", "-j1", "-DwarningAsError=true", file], check=True
+    )
     if corrupt != 2:
         raise ValueError("missing negative controls")
-    print(f"opt: {len(funcs)} dynamic root filters checked by the kernel; 2 counterexamples")
+    print(
+        f"opt: {len(funcs)} dynamic root filters checked by the kernel; 2 counterexamples"
+    )
 
 
 if __name__ == "__main__":

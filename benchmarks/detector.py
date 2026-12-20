@@ -1,27 +1,26 @@
 """Capture and replay all CPU torchvision NMS requests in a pinned Faster R-CNN."""
 
 import argparse
-from contextlib import contextmanager
 import ctypes as ct
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import struct
 import sys
 import time
 import zipfile
+from contextlib import contextmanager
+from pathlib import Path
 
 sys.path[:0] = [".local/torch-2.16.0+cpu", ".local/torchvision-0.29.2+cpu"]
 sys.path.append(str(Path(__file__).resolve().parent))
-import torch
-import torchvision
-from PIL import Image
+import torch  # ty: ignore[import-not-found]
+import torchvision  # ty: ignore[import-not-found]
 from nms import CAPTURE, IMAGES, LAYOUTS, captures
 from nms_time import BUILDS, PRIMARY, TRACE, runtime
+from PIL import Image  # ty: ignore[import-not-found]
 from trial import Buffer, Session
-
 
 ROOT = Path(".local/refs")
 OUTPUT = Path("build/detector")
@@ -40,14 +39,20 @@ def digest(b):
 
 def model():
     if (torch.__version__, torchvision.__version__, torch.get_num_threads()) != (
-            "2.16.0+cpu", "0.29.2+cpu", 1):
+        "2.16.0+cpu",
+        "0.29.2+cpu",
+        1,
+    ):
         raise ValueError("wrong detector environment")
     if digest(WEIGHTS.read_bytes()) != WEIGHT_HASH:
         raise ValueError("unexpected weights")
     torch.manual_seed(257)
     net = torchvision.models.detection.fasterrcnn_resnet50_fpn_v2(
-        weights=None, weights_backbone=None)
-    net.load_state_dict(torch.load(WEIGHTS, map_location="cpu", weights_only=True), strict=True)
+        weights=None, weights_backbone=None
+    )
+    net.load_state_dict(
+        torch.load(WEIGHTS, map_location="cpu", weights_only=True), strict=True
+    )
     return net.eval()
 
 
@@ -65,12 +70,16 @@ def raw(t):
 
 
 def outputs(result):
-    record, = result
-    if (set(record) != {"boxes", "labels", "scores"} or
-            record["scores"].dtype != torch.float32 or record["scores"].ndim != 1 or
-            record["boxes"].dtype != torch.float32 or record["labels"].dtype != torch.int64 or
-            record["labels"].shape != record["scores"].shape or
-            record["boxes"].shape != (record["scores"].numel(), 4)):
+    (record,) = result
+    if (
+        set(record) != {"boxes", "labels", "scores"}
+        or record["scores"].dtype != torch.float32
+        or record["scores"].ndim != 1
+        or record["boxes"].dtype != torch.float32
+        or record["labels"].dtype != torch.int64
+        or record["labels"].shape != record["scores"].shape
+        or record["boxes"].shape != (record["scores"].numel(), 4)
+    ):
         raise ValueError("unexpected detection outputs")
     return b"".join(raw(record[k]) for k in ("boxes", "labels", "scores"))
 
@@ -96,11 +105,19 @@ def observed_calls(net, x, op, trace=None, sorted_scan=False):
                 raise ValueError("unexpected NMS fast path")
             if trace.nms_order() != (2 if sorted_scan and threshold == 0.7 else 1):
                 raise ValueError("unexpected NMS score sort")
-        if (boxes.dtype != torch.float32 or scores.dtype != torch.float32 or
-                keep.dtype != torch.int64 or boxes.shape != (scores.numel(), 4) or
-                boxes.device.type != "cpu" or scores.device.type != "cpu" or
-                keep.device.type != "cpu" or scores.ndim != 1 or keep.ndim != 1 or
-                not boxes.is_contiguous() or not scores.is_contiguous()):
+        if (
+            boxes.dtype != torch.float32
+            or scores.dtype != torch.float32
+            or keep.dtype != torch.int64
+            or boxes.shape != (scores.numel(), 4)
+            or boxes.device.type != "cpu"
+            or scores.device.type != "cpu"
+            or keep.device.type != "cpu"
+            or scores.ndim != 1
+            or keep.ndim != 1
+            or not boxes.is_contiguous()
+            or not scores.is_contiguous()
+        ):
             raise ValueError("unsupported tensor layout")
         requests.extend(struct.pack("<Qd", scores.numel(), threshold))
         requests.extend(raw(boxes))
@@ -118,15 +135,23 @@ def observed_calls(net, x, op, trace=None, sorted_scan=False):
 def capture(net, name):
     x = image(name)
     expected = outputs(net([x]))
-    observed, requests, indices, calls = observed_calls(net, x, torchvision.ops.boxes.nms)
+    observed, requests, indices, calls = observed_calls(
+        net, x, torchvision.ops.boxes.nms
+    )
     if observed != expected or {c[1] for c in calls} != {0.5, 0.7}:
         raise ValueError(f"capture diverged: {name}, {calls}")
     (OUTPUT / f"{name}.requests").write_bytes(requests)
     (OUTPUT / f"{name}.indices").write_bytes(indices)
     (OUTPUT / f"{name}.outputs").write_bytes(expected)
-    info = {"image": SAMPLES[name], "rgb": digest(raw(x)), "requests": digest(requests),
-            "indices": digest(indices), "outputs": digest(expected), "calls": calls,
-            "detections": len(expected) // 28}
+    info = {
+        "image": SAMPLES[name],
+        "rgb": digest(raw(x)),
+        "requests": digest(requests),
+        "indices": digest(indices),
+        "outputs": digest(expected),
+        "calls": calls,
+        "detections": len(expected) // 28,
+    }
     print(name, json.dumps(info), flush=True)
     return info
 
@@ -142,31 +167,51 @@ def operators():
 def tensor_controls():
     stock = torch.ops.torchvision.nms
     b = torch.tensor([[0, 0, 3, 1], [1, 0, 4, 1], [2, 0, 5, 1]], dtype=torch.float32)
-    s = torch.tensor([2., 1., 1.])
+    s = torch.tensor([2.0, 1.0, 1.0])
     views = [
-        (b, s), (b.T.contiguous().T, s), (b[:1].expand_as(b), s[:1].expand_as(s)),
+        (b, s),
+        (b.T.contiguous().T, s),
+        (b[:1].expand_as(b), s[:1].expand_as(s)),
         (torch.cat([b[:1], b])[1:], torch.cat([s[:1], s])[1:]),
-        (torch._neg_view(b), torch._neg_view(s)), (b.double(), s.double()),
+        (torch._neg_view(b), torch._neg_view(s)),
+        (b.double(), s.double()),
     ]
-    variants = [torch.ops.asif_nms_main.forward_fma, torch.ops.asif_nms_main.reverse_fma,
-                torch.ops.asif_nms_main.sorted_forward_fma, torch.ops.asif_nms_main.sorted_reverse_fma]
+    variants = [
+        torch.ops.asif_nms_main.forward_fma,
+        torch.ops.asif_nms_main.reverse_fma,
+        torch.ops.asif_nms_main.sorted_forward_fma,
+        torch.ops.asif_nms_main.sorted_reverse_fma,
+    ]
     for boxes, scores in views:
         before = raw(boxes), raw(scores)
         for threshold in (0.3, 0.5, 0.7, -0.5, float("nan")):
             expected = stock(boxes, scores, threshold)
             for op in variants:
                 got = op(boxes, scores, threshold)
-                if (got.dtype != torch.int64 or got.shape != expected.shape or
-                        raw(got) != raw(expected) or before != (raw(boxes), raw(scores))):
+                if (
+                    got.dtype != torch.int64
+                    or got.shape != expected.shape
+                    or raw(got) != raw(expected)
+                    or before != (raw(boxes), raw(scores))
+                ):
                     raise ValueError("tensor view mismatch")
-    for boxes, scores in [(b[:, :3], s), (b[0], s), (b, s[:2]), (b, s[:, None]), (b, s.double())]:
+    for boxes, scores in [
+        (b[:, :3], s),
+        (b[0], s),
+        (b, s[:2]),
+        (b, s[:, None]),
+        (b, s.double()),
+    ]:
         for op in [stock, *variants]:
             try:
                 op(boxes, scores, 0.7)
             except RuntimeError:
                 continue
             raise ValueError("invalid tensors accepted")
-    print(f"detector: {len(views)} tensor views x five thresholds, five invalid controls", flush=True)
+    print(
+        f"detector: {len(views)} tensor views x five thresholds, five invalid controls",
+        flush=True,
+    )
 
 
 def check(net):
@@ -175,47 +220,84 @@ def check(net):
     for name, info in captures().items():
         x = image(name)
         expected = outputs(net([x]))
-        if (digest(expected) != info["outputs"] or digest(raw(x)) != info["rgb"] or
-                expected != (OUTPUT / f"{name}.outputs").read_bytes()):
+        if (
+            digest(expected) != info["outputs"]
+            or digest(raw(x)) != info["rgb"]
+            or expected != (OUTPUT / f"{name}.outputs").read_bytes()
+        ):
             raise ValueError(f"reference detector drift: {name}")
         for label in ("trace", *LAYOUTS):
-            for variant in ("forward_fma", "reverse_fma", "sorted_forward_fma", "sorted_reverse_fma"):
+            for variant in (
+                "forward_fma",
+                "reverse_fma",
+                "sorted_forward_fma",
+                "sorted_reverse_fma",
+            ):
                 op = getattr(getattr(torch.ops, f"asif_nms_{label}"), variant)
                 out, requests, indices, calls = observed_calls(
-                    net, x, op, path if label == "trace" else None, variant.startswith("sorted_"))
-                if (out != expected or calls != info["calls"] or
-                        digest(requests) != info["requests"] or digest(indices) != info["indices"]):
+                    net,
+                    x,
+                    op,
+                    path if label == "trace" else None,
+                    variant.startswith("sorted_"),
+                )
+                if (
+                    out != expected
+                    or calls != info["calls"]
+                    or digest(requests) != info["requests"]
+                    or digest(indices) != info["indices"]
+                ):
                     raise ValueError(f"detector mismatch: {name} {label} {variant}")
-                print(f"detector: {name} {label} {variant} all {len(calls)} calls, "
-                      f"{info['detections']} final detections, {digest(out)}", flush=True)
+                print(
+                    f"detector: {name} {label} {variant} all {len(calls)} calls, "
+                    f"{info['detections']} final detections, {digest(out)}",
+                    flush=True,
+                )
 
 
 def benchmark(net, out, cpu, layout):
     """Keep the Python NMS entry point the same for both dispatcher arms."""
     trace = operators()
     runtimes = runtime(detector=True)
-    ops = {"wheel": torch.ops.torchvision.nms,
-           PRIMARY: getattr(getattr(torch.ops, f"asif_nms_{layout}"), PRIMARY)}
+    ops = {
+        "wheel": torch.ops.torchvision.nms,
+        PRIMARY: getattr(getattr(torch.ops, f"asif_nms_{layout}"), PRIMARY),
+    }
     session = Session(out, cpu, [*BUILDS, TRACE], False)
-    session.metadata.update(suite="detector", layout=layout, weights=WEIGHT_HASH, runtime=runtimes,
-                            capture=CAPTURE, clock="CLOCK_MONOTONIC_RAW", dispatch={},
-                            versions=[torch.__version__, torchvision.__version__])
+    session.metadata.update(
+        suite="detector",
+        layout=layout,
+        weights=WEIGHT_HASH,
+        runtime=runtimes,
+        capture=CAPTURE,
+        clock="CLOCK_MONOTONIC_RAW",
+        dispatch={},
+        versions=[torch.__version__, torchvision.__version__],
+    )
     for seed, name in IMAGES.items():
         info = captures()[name]
         x = image(name)
         expected = (OUTPUT / f"{name}.outputs").read_bytes()
-        if (digest(expected) != info["outputs"] or digest(raw(x)) != info["rgb"] or
-                outputs(net([x])) != expected):
+        if (
+            digest(expected) != info["outputs"]
+            or digest(raw(x)) != info["rgb"]
+            or outputs(net([x])) != expected
+        ):
             raise ValueError(f"reference drift: {name}")
         observed, requests, indices, calls = observed_calls(
-            net, x, getattr(torch.ops.asif_nms_trace, PRIMARY), trace, True)
-        if (observed != expected or digest(requests) != info["requests"] or
-                digest(indices) != info["indices"] or calls != info["calls"]):
+            net, x, getattr(torch.ops.asif_nms_trace, PRIMARY), trace, True
+        )
+        if (
+            observed != expected
+            or digest(requests) != info["requests"]
+            or digest(indices) != info["indices"]
+            or calls != info["calls"]
+        ):
             raise ValueError(f"trace drift: {name}")
         session.metadata["dispatch"][name] = info
         dst = Buffer(len(expected))
 
-        def measure(arm, reps):
+        def measure(arm, reps, x=x, dst=dst):
             if reps != 1 or torch.get_num_threads() != 1:
                 raise ValueError("expected one inference with one CPU worker")
             with intercept(ops[arm]):
@@ -225,8 +307,18 @@ def benchmark(net, out, cpu, layout):
             dst.view[:] = outputs(result)
             return end - start
 
-        session.pair(layout, seed, "detector", info["rgb"], expected, dst, "wheel", PRIMARY,
-                     measure, units=1)
+        session.pair(
+            layout,
+            seed,
+            "detector",
+            info["rgb"],
+            expected,
+            dst,
+            "wheel",
+            PRIMARY,
+            measure,
+            units=1,
+        )
         if digest(raw(x)) != info["rgb"]:
             raise ValueError("detector input changed")
     session.finish()

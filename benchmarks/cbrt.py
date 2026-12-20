@@ -16,11 +16,30 @@ SEEDS = (11, 29, 47)
 def bind(lib):
     lib.cbrt_inputs32.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_uint32]
     lib.cbrt_inputs64.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_uint32]
-    lib.measure_cbrtf_cr.argtypes = [ct.c_int, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    lib.measure_cbrtf_cr.argtypes = [
+        ct.c_int,
+        ct.c_void_p,
+        ct.c_void_p,
+        ct.c_size_t,
+        ct.c_size_t,
+    ]
     lib.measure_cbrtf_cr.restype = ct.c_uint64
-    lib.measure_cbrtf_llvm.argtypes = [ct.c_int, ct.c_int, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    lib.measure_cbrtf_llvm.argtypes = [
+        ct.c_int,
+        ct.c_int,
+        ct.c_void_p,
+        ct.c_void_p,
+        ct.c_size_t,
+        ct.c_size_t,
+    ]
     lib.measure_cbrtf_llvm.restype = ct.c_uint64
-    lib.measure_cbrt_f64_llvm.argtypes = [ct.c_int, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    lib.measure_cbrt_f64_llvm.argtypes = [
+        ct.c_int,
+        ct.c_void_p,
+        ct.c_void_p,
+        ct.c_size_t,
+        ct.c_size_t,
+    ]
     lib.measure_cbrt_f64_llvm.restype = ct.c_uint64
     lib.cbrt_have_coremath.argtypes = []
     lib.cbrt_have_coremath.restype = ct.c_int
@@ -44,30 +63,62 @@ def run_all(session, lib, label, seed):
         lib.measure_cbrtf_cr(3, x.ptr, exp.ptr, n, 1)
 
         if lib.cbrt_have_coremath():
-            def meas_cm(arm, reps):
-                return lib.measure_cbrtf_cr(3 if arm == "coremath" else 1, x.ptr, dst.ptr, n, reps)
+
+            def meas_cm(arm, reps, x=x, dst=dst, n=n):
+                return lib.measure_cbrtf_cr(
+                    3 if arm == "coremath" else 1, x.ptr, dst.ptr, n, reps
+                )
+
             if session is None:
                 for arm in ("coremath", "asif_cr"):
                     dst.clear(0x55)
                     meas_cm(arm, 1)
                     if dst.view != exp.view:
-                        raise ValueError(f"mismatch {label} coremath-{name} {arm} seed={seed}")
+                        raise ValueError(
+                            f"mismatch {label} coremath-{name} {arm} seed={seed}"
+                        )
             else:
-                session.pair(label, seed, f"coremath-{name}", src, exp.view, dst,
-                             "coremath", "asif_cr", meas_cm, units=n)
+                session.pair(
+                    label,
+                    seed,
+                    f"coremath-{name}",
+                    src,
+                    exp.view,
+                    dst,
+                    "coremath",
+                    "asif_cr",
+                    meas_cm,
+                    units=n,
+                )
 
         if n == 4096:
-            def meas_gl(arm, reps):
-                return lib.measure_cbrtf_cr(0 if arm == "glibc" else 1, x.ptr, dst.ptr, n, reps)
+
+            def meas_gl(arm, reps, x=x, dst=dst, n=n):
+                return lib.measure_cbrtf_cr(
+                    0 if arm == "glibc" else 1, x.ptr, dst.ptr, n, reps
+                )
+
             if session is None:
                 for arm in ("glibc", "asif_cr"):
                     dst.clear(0x55)
                     meas_gl(arm, 1)
                     if dst.view != exp.view:
-                        raise ValueError(f"mismatch {label} glibc-{name} {arm} seed={seed}")
+                        raise ValueError(
+                            f"mismatch {label} glibc-{name} {arm} seed={seed}"
+                        )
             else:
-                session.pair(label, seed, f"glibc-{name}", src, exp.view, dst,
-                             "glibc", "asif_cr", meas_gl, units=n)
+                session.pair(
+                    label,
+                    seed,
+                    f"glibc-{name}",
+                    src,
+                    exp.view,
+                    dst,
+                    "glibc",
+                    "asif_cr",
+                    meas_gl,
+                    units=n,
+                )
 
     # 2. LLVM as-if-cbrt comparison elimination (zero code change!)
     for name, which, n in (
@@ -80,32 +131,65 @@ def run_all(session, lib, label, seed):
         lib.cbrt_inputs32(x.ptr, n, seed)
         src = hashlib.sha256(x.view).hexdigest()
         lib.measure_cbrtf_llvm(0, which, x.ptr, exp.ptr, n, 1)
-        def meas_lv(arm, reps, w=which):
-            return lib.measure_cbrtf_llvm(0 if arm == "stock" else 1, w, x.ptr, dst.ptr, n, reps)
+
+        def meas_lv(arm, reps, w=which, x=x, dst=dst, n=n):
+            return lib.measure_cbrtf_llvm(
+                0 if arm == "stock" else 1, w, x.ptr, dst.ptr, n, reps
+            )
+
         if session is None:
             dst.clear(0x55)
             meas_lv("asif_llvm", 1)
             if dst.view != exp.view:
                 raise ValueError(f"mismatch {label} {name} seed={seed}")
         else:
-            session.pair(label, seed, name, src, exp.view, dst, "stock", "asif_llvm", meas_lv, units=n)
+            session.pair(
+                label,
+                seed,
+                name,
+                src,
+                exp.view,
+                dst,
+                "stock",
+                "asif_llvm",
+                meas_lv,
+                units=n,
+            )
 
     # 3. FP64 LLVM as-if-cbrt: cbrt(x) < 3.0 (random uniform floats away from 27.0's 4-ULP glibc bug)
-    for name, n in (("llvm-cbrt-f64-lt3-4096", 4096), ("llvm-cbrt-f64-lt3-65536", 65536)):
+    for name, n in (
+        ("llvm-cbrt-f64-lt3-4096", 4096),
+        ("llvm-cbrt-f64-lt3-65536", 65536),
+    ):
         x64 = Buffer(n * 8)
         dst, exp = Buffer(n), Buffer(n)
         lib.cbrt_inputs64(x64.ptr, n, seed)
         src = hashlib.sha256(x64.view).hexdigest()
         lib.measure_cbrt_f64_llvm(0, x64.ptr, exp.ptr, n, 1)
-        def meas_lv64(arm, reps):
-            return lib.measure_cbrt_f64_llvm(0 if arm == "stock" else 1, x64.ptr, dst.ptr, n, reps)
+
+        def meas_lv64(arm, reps, x64=x64, dst=dst, n=n):
+            return lib.measure_cbrt_f64_llvm(
+                0 if arm == "stock" else 1, x64.ptr, dst.ptr, n, reps
+            )
+
         if session is None:
             dst.clear(0x55)
             meas_lv64("asif_llvm", 1)
             if dst.view != exp.view:
                 raise ValueError(f"mismatch {label} {name} seed={seed}")
         else:
-            session.pair(label, seed, name, src, exp.view, dst, "stock", "asif_llvm", meas_lv64, units=n)
+            session.pair(
+                label,
+                seed,
+                name,
+                src,
+                exp.view,
+                dst,
+                "stock",
+                "asif_llvm",
+                meas_lv64,
+                units=n,
+            )
 
 
 def measure_controls(lib):

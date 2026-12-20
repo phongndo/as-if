@@ -52,7 +52,9 @@ def main():
         f"example : AsIf.GPU.AMDHypot.image = {[w for w in words]} := by decide +kernel\n",
         encoding="utf-8",
     )
-    subprocess.run(["lake", "env", "lean", "-DwarningAsError=true", str(proof)], check=True)
+    subprocess.run(
+        ["lake", "env", "lean", "-DwarningAsError=true", str(proof)], check=True
+    )
     print(
         f"RADV live hypot_lt_core: {len(words)} dwords ({len(raw)} bytes), "
         f"SHA-256 {hashlib.sha256(raw).hexdigest()} matched AsIf.GPU.AMDHypot.image (kernel-verified)"

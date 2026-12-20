@@ -1,9 +1,9 @@
 """Replay the BF16-only FMA study from its archives, without the compiler or ISA."""
 
 import argparse
-from collections import defaultdict
 import gzip
 import json
+from collections import defaultdict
 from pathlib import Path
 
 import bfone
@@ -21,32 +21,63 @@ LIBRARIES = "d4aca48dbd0819b9465cebee5b82f035f830da0b964cf9dd1969a1e815a4bc3e"
 
 
 def environment(m, program, session, flag, value):
-    require(m["command"] == [f"benchmarks/{program}.py", "--cpu", "11", "--out",
-                             f".local/results/{session}-1", flag, value], "unexpected command")
-    require(m["revision"] == REVISION and m.get("schedstat") == "thread-self" and
-            m["cpu"] == 11 and m["topology/thread_siblings_list"] == "11,27" and
-            m["hardware"]["microcode"] == "0xb404035" and "9950X" in m["hardware"]["model name"]
-            and m["kernel"] == "6.18.67" and m["clang"] == "clang version 23.1.5" and
-            m["cpufreq/scaling_governor"] == "performance" and
-            m["cpufreq/scaling_driver"] == "amd-pstate-epp", "revision, host or toolchain")
+    require(
+        m["command"]
+        == [
+            f"benchmarks/{program}.py",
+            "--cpu",
+            "11",
+            "--out",
+            f".local/results/{session}-1",
+            flag,
+            value,
+        ],
+        "unexpected command",
+    )
+    require(
+        m["revision"] == REVISION
+        and m.get("schedstat") == "thread-self"
+        and m["cpu"] == 11
+        and m["topology/thread_siblings_list"] == "11,27"
+        and m["hardware"]["microcode"] == "0xb404035"
+        and "9950X" in m["hardware"]["model name"]
+        and m["kernel"] == "6.18.67"
+        and m["clang"] == "clang version 23.1.5"
+        and m["cpufreq/scaling_governor"] == "performance"
+        and m["cpufreq/scaling_driver"] == "amd-pstate-epp",
+        "revision, host or toolchain",
+    )
 
 
 def compiler(m):
     environment(m, "passes", "compiler-bfone", "--study", "bfone")
-    require(m["study"] == "bfone" and "LLVM version 23.1.5" in m["opt"] and
-            set(m["libraries"]) == {"build/AsIf.so"} and
-            m["libraries"]["build/AsIf.so"]["sha256"] == PLUGIN and
-            not m["runs"] and bfone.checksum(m["inputs"]) == FIXTURES, "compiler or fixtures")
+    require(
+        m["study"] == "bfone"
+        and "LLVM version 23.1.5" in m["opt"]
+        and set(m["libraries"]) == {"build/AsIf.so"}
+        and m["libraries"]["build/AsIf.so"]["sha256"] == PLUGIN
+        and not m["runs"]
+        and bfone.checksum(m["inputs"]) == FIXTURES,
+        "compiler or fixtures",
+    )
     show(m)
 
 
 def measurements(m, suite, data):
     environment(m, "bfone", f"bfone-{suite}", "--suite", suite)
-    require(m["suite"] == suite and m["clock"] == "CLOCK_MONOTONIC_RAW" and
-            m["schedule"] == bfone.schedule() == bfone.SCHEDULE, "suite, clock or plan")
-    require(bfone.checksum(m["libraries"]) == LIBRARIES and
-            bfone.checksum(m["images"]) == IMAGES and m["artifacts"]["AsIf.so"] == PLUGIN and
-            bfone.checksum(m["artifacts"]) == ARTIFACTS, "linked or mapped code, IR or objects")
+    require(
+        m["suite"] == suite
+        and m["clock"] == "CLOCK_MONOTONIC_RAW"
+        and m["schedule"] == bfone.schedule() == bfone.SCHEDULE,
+        "suite, clock or plan",
+    )
+    require(
+        bfone.checksum(m["libraries"]) == LIBRARIES
+        and bfone.checksum(m["images"]) == IMAGES
+        and m["artifacts"]["AsIf.so"] == PLUGIN
+        and bfone.checksum(m["artifacts"]) == ARTIFACTS,
+        "linked or mapped code, IR or objects",
+    )
     mode, lengths = bfone.SUITES[suite]
     keys = {bfone.label(mode, n, seed) for seed in bfone.SEEDS for n in lengths}
     require(keys == m["data"].keys(), "missing or extra input")
@@ -63,9 +94,12 @@ def measurements(m, suite, data):
                     require(name in m["runs"], f"missing {name}")
                     names.append(name)
                     s = m["runs"][name]
-                    require(s["seed"] == seed and s["units"] == n and
-                            [s["input_sha256"], s["output_sha256"]] == ref[:2],
-                            f"{name}: normalization or data")
+                    require(
+                        s["seed"] == seed
+                        and s["units"] == n
+                        and [s["input_sha256"], s["output_sha256"]] == ref[:2],
+                        f"{name}: normalization or data",
+                    )
                     groups[pair].append(s)
     require(names == list(m["runs"]), "duplicate, extra or out-of-order comparisons")
     return groups
@@ -97,8 +131,10 @@ def main():
                 print(name, *ranges(rows), sep="\t")
     complete(data)
     require(total == 804, "unexpected number of BF16 FMA comparisons")
-    print(f"BF16 FMA: {total} comparisons, {total*30:,} paired blocks, {len(data)} datasets, "
-          "24 earlier hash pairs and eight compiler workloads passed")
+    print(
+        f"BF16 FMA: {total} comparisons, {total * 30:,} paired blocks, {len(data)} datasets, "
+        "24 earlier hash pairs and eight compiler workloads passed"
+    )
 
 
 if __name__ == "__main__":

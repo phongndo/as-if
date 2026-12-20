@@ -15,9 +15,23 @@ SEEDS = (11, 29, 47)
 def bind(lib):
     lib.explog_inputs32.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_uint32, ct.c_int]
     lib.explog_inputs64.argtypes = [ct.c_void_p, ct.c_size_t, ct.c_uint32, ct.c_int]
-    lib.measure_explog_f32.argtypes = [ct.c_int, ct.c_int, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    lib.measure_explog_f32.argtypes = [
+        ct.c_int,
+        ct.c_int,
+        ct.c_void_p,
+        ct.c_void_p,
+        ct.c_size_t,
+        ct.c_size_t,
+    ]
     lib.measure_explog_f32.restype = ct.c_uint64
-    lib.measure_explog_f64.argtypes = [ct.c_int, ct.c_int, ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_size_t]
+    lib.measure_explog_f64.argtypes = [
+        ct.c_int,
+        ct.c_int,
+        ct.c_void_p,
+        ct.c_void_p,
+        ct.c_size_t,
+        ct.c_size_t,
+    ]
     lib.measure_explog_f64.restype = ct.c_uint64
 
 
@@ -46,7 +60,9 @@ def run_all(session, lib, label, seed):
         src = hashlib.sha256(x.view).hexdigest()
         fn(0, which, x.ptr, exp.ptr, n, 1)
 
-        def meas(arm, reps, f=fn, w=which, bid=base_id, bn=base_name):
+        def meas(
+            arm, reps, f=fn, w=which, bid=base_id, bn=base_name, x=x, dst=dst, n=n
+        ):
             return f(bid if arm == bn else 1, w, x.ptr, dst.ptr, n, reps)
 
         if session is None:
@@ -56,7 +72,18 @@ def run_all(session, lib, label, seed):
                 if dst.view != exp.view:
                     raise ValueError(f"mismatch {label} {name} {arm} seed={seed}")
         else:
-            session.pair(label, seed, name, src, exp.view, dst, base_name, "asif_llvm", meas, units=n)
+            session.pair(
+                label,
+                seed,
+                name,
+                src,
+                exp.view,
+                dst,
+                base_name,
+                "asif_llvm",
+                meas,
+                units=n,
+            )
 
 
 def main():
@@ -85,7 +112,9 @@ def main():
         for seed in SEEDS:
             run_all(session, lib, path.stem, seed)
     if args.check:
-        print("explog bench --check: passed bit-for-bit on both link layouts across 3 seeds (10 workloads)")
+        print(
+            "explog bench --check: passed bit-for-bit on both link layouts across 3 seeds (10 workloads)"
+        )
     if session:
         session.finish()
 

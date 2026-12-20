@@ -11,11 +11,11 @@ import gzip
 import io
 import json
 import math
-from pathlib import Path
 import random
 import re
 import statistics
 import tarfile
+from pathlib import Path
 
 from pairs import summarize
 from trial import activity, digest, team_activity, wait_ok
@@ -39,9 +39,14 @@ def load(path):
     files = {}
     with tarfile.open(path, mode="r:gz") as source:
         for item in source:
-            require(item.isfile() and name_ok(item.name) and item.name not in files,
-                    f"unexpected entry {item.name!r}")
-            files[item.name] = source.extractfile(item).read()
+            require(
+                item.isfile() and name_ok(item.name) and item.name not in files,
+                f"unexpected entry {item.name!r}",
+            )
+            member = source.extractfile(item)
+            require(member is not None, f"unreadable entry {item.name!r}")
+            assert member is not None
+            files[item.name] = member.read()
     return files
 
 
@@ -57,48 +62,77 @@ def encode(files):
 
 
 def host(m):
-    require(m["status"] == "complete" and m["exploratory"] is False and not m["changes"],
-            "requires completed confirmation on a clean revision")
+    require(
+        m["status"] == "complete" and m["exploratory"] is False and not m["changes"],
+        "requires completed confirmation on a clean revision",
+    )
     require(re.fullmatch("[0-9a-f]{40}", m["revision"]), "revision")
     require(m["windows"], "missing activity observations")
     if "schedstat" in m:
-        require(m["schedstat"] == "thread-self" and
-                all(wait_ok(a) for a in [*m["windows"], m["activity"]]),
-                "rejected target CPU contention")
+        require(
+            m["schedstat"] == "thread-self"
+            and all(wait_ok(a) for a in [*m["windows"], m["activity"]]),
+            "rejected target CPU contention",
+        )
     for load in m["windows"]:
-        require(load["ticks"] > 0 and 0 <= load["peak"] <= .7 and
-                0 <= load["sibling"] <= .1 and 0 <= load["foreign"] <= 1.25,
-                f"rejected activity window: {load}")
+        require(
+            load["ticks"] > 0
+            and 0 <= load["peak"] <= 0.7
+            and 0 <= load["sibling"] <= 0.1
+            and 0 <= load["foreign"] <= 1.25,
+            f"rejected activity window: {load}",
+        )
     cpu = m["cpu"]
     siblings = list(map(int, m["topology/thread_siblings_list"].split(",")))
     require(cpu in siblings and len(siblings) <= 2, "CPU topology")
     sibling = next((s for s in siblings if s != cpu), None)
     counts = m["cpu_ticks_total_busy"]
-    require(f"cpu{cpu}" in counts and (sibling is None or f"cpu{sibling}" in counts),
-            "missing CPU observations")
+    require(
+        f"cpu{cpu}" in counts and (sibling is None or f"cpu{sibling}" in counts),
+        "missing CPU observations",
+    )
     # save() samples again just after the final load check.
     if "team_cpus" in m:
         cores, others = m["team_cpus"], m["team_siblings"]
-        require(cores and others and cores[0] == cpu and others[0] == sibling and
-                m["controller_cpu"] not in cores + others and m.get("schedstat") == "thread-self",
-                "pool or controller topology")
+        require(
+            cores
+            and others
+            and cores[0] == cpu
+            and others[0] == sibling
+            and m["controller_cpu"] not in cores + others
+            and m.get("schedstat") == "thread-self",
+            "pool or controller topology",
+        )
         for sample in [*m["windows"], m["activity"]]:
             ticks = sample["ticks_by_cpu"]
             require(ticks.keys() == counts.keys(), "incomplete team tick record")
             actual = team_activity(ticks, cores, others)
-            require(all(sample[k] == v for k, v in actual.items()), "team activity mismatch")
+            require(
+                all(sample[k] == v for k, v in actual.items()), "team activity mismatch"
+            )
         overall = team_activity(counts, cores, others)
     else:
         overall = activity(counts, cpu, sibling)
     for load in (m["activity"], overall):
-        require(load["ticks"] > 0 and 0 <= load["foreign"] <= .5 and
-                0 <= load["sibling"] <= .05, f"rejected overall activity: {load}")
+        require(
+            load["ticks"] > 0
+            and 0 <= load["foreign"] <= 0.5
+            and 0 <= load["sibling"] <= 0.05,
+            f"rejected overall activity: {load}",
+        )
 
 
 def comparison(name, stats, rows):
-    require(len(rows) == 30 and [int(r["block"]) for r in rows] == list(range(30)), name)
-    require(all(re.fullmatch("[a-f0-9]{64}", stats[k + "_sha256"])
-                for k in ("input", "output")), f"{name}: SHA-256")
+    require(
+        len(rows) == 30 and [int(r["block"]) for r in rows] == list(range(30)), name
+    )
+    require(
+        all(
+            re.fullmatch("[a-f0-9]{64}", stats[k + "_sha256"])
+            for k in ("input", "output")
+        ),
+        f"{name}: SHA-256",
+    )
     seed = stats["seed"]
     require(seed in (11, 29, 47) and name.endswith(f"-s{seed}"), f"{name}: seed")
     base, other = name.rsplit("-s", 1)[0].rsplit("-vs-", 1)
@@ -115,8 +149,10 @@ def comparison(name, stats, rows):
         require(r["baseline_hash"] == stats["output_sha256"], f"{name}: reference hash")
     for side in ("baseline", "candidate"):
         ns = statistics.median(int(r[f"{side}_ns"]) for r in rows) / reps / units
-        require(math.isfinite(ns) and ns > 0 and ns == stats[f"{side}_ns_per_unit"],
-                f"{name}: {side} time")
+        require(
+            math.isfinite(ns) and ns > 0 and ns == stats[f"{side}_ns_per_unit"],
+            f"{name}: {side} time",
+        )
         logical = f"{side}_logical_GB_s"
         if logical in stats:
             require(stats[logical] == 6 / ns, f"{name}: logical bytes")
@@ -128,8 +164,10 @@ def validate(files):
     m = json.loads(files["manifest.json"])
     host(m)
     names = set(m["runs"])
-    require(names and {name + ".csv" for name in names} | {"manifest.json"} == set(files),
-            "recorded configurations do not match CSV files")
+    require(
+        names and {name + ".csv" for name in names} | {"manifest.json"} == set(files),
+        "recorded configurations do not match CSV files",
+    )
     groups = {}
     for name, stats in m["runs"].items():
         rows = csv.DictReader(io.StringIO(files[name + ".csv"].decode(), newline=""))
@@ -141,7 +179,9 @@ def validate(files):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("session", type=Path, help="local session directory or retained tar.gz")
+    p.add_argument(
+        "session", type=Path, help="local session directory or retained tar.gz"
+    )
     p.add_argument("--save", type=Path, help="write a new archive after validation")
     p.add_argument("--show", action="store_true", help="print per-comparison results")
     args = p.parse_args()
@@ -158,8 +198,14 @@ def main():
     if args.show:
         print("comparison\tbaseline ns/unit\tcandidate ns/unit\tspeedup\tlow\thigh")
         for name, s in m["runs"].items():
-            print(name, s["baseline_ns_per_unit"], s["candidate_ns_per_unit"],
-                  s["median_speedup"], *s["bootstrap_95"], sep="\t")
+            print(
+                name,
+                s["baseline_ns_per_unit"],
+                s["candidate_ns_per_unit"],
+                s["median_speedup"],
+                *s["bootstrap_95"],
+                sep="\t",
+            )
 
 
 if __name__ == "__main__":

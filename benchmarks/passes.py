@@ -4,15 +4,14 @@ import argparse
 import gzip
 import json
 import os
-from pathlib import Path
 import random
 import re
 import statistics
 import subprocess
+from pathlib import Path
 
 from record import host, require
 from trial import Session, command, digest
-
 
 PLUGIN = Path("build/AsIf.so")
 # Source stem: pass, copies, functions, rewritten idiom count, forbidden leftovers.
@@ -26,16 +25,27 @@ CASES = {
     "divide-fixture": ("as-if-divide", 4, 1056, 1056, r" = fdiv "),
 }
 QUOTIENT = {
-    **{f"{stem}-fixture": (f"as-if-divide{suffix}", copies, sites, sites, r" = fdiv ")
-       for stem, suffix, copies, sites in (
-           ("divide", "", 4, 1056),
-           ("residual", "-fma", 5, 768), ("mixed", "-bits", 5, 768),
-           ("promote", "", 9, 432), ("promote_fma", "-fma", 11, 360),
-           ("promote_bits", "-bits", 11, 360),
-       )},
-    **{f"{stem}-fixture": ("as-if-divide-difference", copies, sites, sites,
-                          r" = (?:fsub|fdiv|fpext) ")
-       for stem, copies, sites in (("difference", 40, 96), ("difference_ext", 20, 192))},
+    **{
+        f"{stem}-fixture": (f"as-if-divide{suffix}", copies, sites, sites, r" = fdiv ")
+        for stem, suffix, copies, sites in (
+            ("divide", "", 4, 1056),
+            ("residual", "-fma", 5, 768),
+            ("mixed", "-bits", 5, 768),
+            ("promote", "", 9, 432),
+            ("promote_fma", "-fma", 11, 360),
+            ("promote_bits", "-bits", 11, 360),
+        )
+    },
+    **{
+        f"{stem}-fixture": (
+            "as-if-divide-difference",
+            copies,
+            sites,
+            sites,
+            r" = (?:fsub|fdiv|fpext) ",
+        )
+        for stem, copies, sites in (("difference", 40, 96), ("difference_ext", 20, 192))
+    },
 }
 BFMA = r"call [^\n]*@llvm\.fma\.(?:v\d+)?bf16\("
 BFONE = {
@@ -43,16 +53,29 @@ BFONE = {
     "bfpack-fixture": ("as-if-bfpack", 80, 38, 38, BFMA),
     "bfone-v3-init": ("as-if-bfone", 1024, 2, 1, BFMA),
     "bfone-v3-stock": ("as-if-bfone", 512, 2, 5, BFMA),
-    **{f"{name}-{row}": (f"as-if-{name}", 768, 2, sites, BFMA)
-       for row, sites in (("v3-force", 2), ("zen-stock", 3))
-       for name in ("bfone", "bfpack")},
+    **{
+        f"{name}-{row}": (f"as-if-{name}", 768, 2, sites, BFMA)
+        for row, sites in (("v3-force", 2), ("zen-stock", 3))
+        for name in ("bfone", "bfpack")
+    },
 }
 HYPOT_CBRT = {
     "hypot-llvm-opt-in": ("as-if-hypot", 128, 8, 3, r"call float @hypotf\("),
-    "cbrt-llvm-opt-in": ("as-if-cbrt", 256, 3, 3, r"call (?:float @cbrtf|double @cbrt)\("),
+    "cbrt-llvm-opt-in": (
+        "as-if-cbrt",
+        256,
+        3,
+        3,
+        r"call (?:float @cbrtf|double @cbrt)\(",
+    ),
 }
-STUDIES = {"original": CASES, "quotient": QUOTIENT, "bfone": BFONE, "hypot_cbrt": HYPOT_CBRT}
-FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.M | re.S)
+STUDIES = {
+    "original": CASES,
+    "quotient": QUOTIENT,
+    "bfone": BFONE,
+    "hypot_cbrt": HYPOT_CBRT,
+}
+FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.MULTILINE | re.DOTALL)
 ALLOWED_LIBCALLS = {"hypotf", "hypot", "hypot3f", "hypot3", "cbrtf", "cbrt"}
 
 
@@ -60,27 +83,50 @@ def replicate(text, copies, functions):
     # Only for the known IR in CASES. These functions call intrinsics or
     # pure math libcalls exclusively, so bodies can be copied with fresh names.
     matches = list(FUNCTION.finditer(text))
-    require(len(matches) == functions and text.count("\ndefine ") + text.startswith("define ")
-            == functions, "input functions")
+    require(
+        len(matches) == functions
+        and text.count("\ndefine ") + text.startswith("define ") == functions,
+        "input functions",
+    )
     for match in matches:
-        require(all(name.startswith("llvm.") or name in ALLOWED_LIBCALLS for name in
-                    re.findall(r"@([\w.]+)", match[0][match[0].index("("):])), "external call")
-    extra = [match[0].replace("@" + match[1] + "(", f"@{match[1]}.copy{n}(", 1)
-             for n in range(1, copies) for match in matches]
+        require(
+            all(
+                name.startswith("llvm.") or name in ALLOWED_LIBCALLS
+                for name in re.findall(r"@([\w.]+)", match[0][match[0].index("(") :])
+            ),
+            "external call",
+        )
+    extra = [
+        match[0].replace("@" + match[1] + "(", f"@{match[1]}.copy{n}(", 1)
+        for n in range(1, copies)
+        for match in matches
+    ]
     return text + "\n" + "\n".join(extra) + "\n"
 
 
 def run_opt(path, strategy, *flags):
-    return subprocess.run(["opt", "-load-pass-plugin=" + str(PLUGIN),
-                           "-passes=" + strategy, *flags, str(path)],
-                          capture_output=True, text=True, check=True)
+    return subprocess.run(
+        [
+            "opt",
+            "-load-pass-plugin=" + str(PLUGIN),
+            "-passes=" + strategy,
+            *flags,
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
 
 def prepare(stem, cases=CASES):
     pipeline, copies, functions, sites, pattern = cases[stem]
     # Matched lowering comparisons must see identical bitcode input.
-    src = (stem.replace("bfpack-", "bfone-")
-           if stem in ("bfpack-v3-force", "bfpack-zen-stock") else stem)
+    src = (
+        stem.replace("bfpack-", "bfone-")
+        if stem in ("bfpack-v3-force", "bfpack-zen-stock")
+        else stem
+    )
     source = Path(f"build/{src}.ll")
     raw = source.read_text()
     marker = r" = fcmp " if pipeline == "as-if-cuts" else pattern
@@ -89,21 +135,36 @@ def prepare(stem, cases=CASES):
         require(raw.count(" = fsub ") == sites, f"{stem} missing difference")
     require(len(re.findall(marker, raw)) == sites, f"{stem} input count")
     bitcode = Path(f"build/cost-{stem}.bc")
-    subprocess.run(["opt", "-passes=verify", "-o", bitcode, "-"], text=True, check=True,
-                   input=replicate(raw, copies, functions))
+    subprocess.run(
+        ["opt", "-passes=verify", "-o", bitcode, "-"],
+        text=True,
+        check=True,
+        input=replicate(raw, copies, functions),
+    )
     output = run_opt(bitcode, pipeline, "-S", "-verify-each", "-o", "-").stdout
-    require(len(re.findall(r"^define ", output, re.M)) == functions * copies, stem)
+    require(
+        len(re.findall(r"^define ", output, re.MULTILINE)) == functions * copies, stem
+    )
     require(not re.search(pattern, output), f"{stem} incomplete rewrite")
     if pattern == BFMA:
         wide = len(re.findall(r"call [^\n]*@llvm\.fma\.(?:v\d+)?f32\(", output))
         extra = 8 if stem == "bfpack-fixture" else int(pipeline == "as-if-bfpack")
-        require(wide == (sites+extra)*copies, "wrong number of widened FMAs")
+        require(wide == (sites + extra) * copies, "wrong number of widened FMAs")
         half = r"call [^\n]*@llvm\.fma\.(?:v\d+)?f16\("
-        require(len(re.findall(half, output)) == len(re.findall(half, raw))*copies,
-                "half control changed")
-    return {"source": digest(source.read_bytes()), "bitcode": digest(bitcode.read_bytes()),
-            "transformed": digest(output.encode()), "file": str(bitcode),
-            "pipeline": pipeline, "copies": copies, "sites": sites, "functions": functions}
+        require(
+            len(re.findall(half, output)) == len(re.findall(half, raw)) * copies,
+            "half control changed",
+        )
+    return {
+        "source": digest(source.read_bytes()),
+        "bitcode": digest(bitcode.read_bytes()),
+        "transformed": digest(output.encode()),
+        "file": str(bitcode),
+        "pipeline": pipeline,
+        "copies": copies,
+        "sites": sites,
+        "functions": functions,
+    }
 
 
 def wall(line):
@@ -124,7 +185,9 @@ def timed(info, control):
     name = "no-op-function" if control else info["pipeline"]
     target = pass_name(name, control)
     result = run_opt(info["file"], name, "-disable-output", "-time-passes")
-    lines = [s.strip() for s in result.stderr.splitlines() if s.rstrip().endswith(target)]
+    lines = [
+        s.strip() for s in result.stderr.splitlines() if s.rstrip().endswith(target)
+    ]
     require(len(lines) == 1, f"missing or ambiguous {target}: {result.stderr[:800]}")
     wall(lines[0])
     return lines[0]
@@ -145,8 +208,12 @@ def orders(cases=CASES):
 def matched(inputs):
     for kind in ("fixture", "v3-force", "zen-stock"):
         a, b = (inputs[f"{pass_id}-{kind}"] for pass_id in ("bfone", "bfpack"))
-        require(a["source"] == b["source"] and a["bitcode"] == b["bitcode"] and
-                a["transformed"] != b["transformed"], f"{kind}: unmatched pass inputs")
+        require(
+            a["source"] == b["source"]
+            and a["bitcode"] == b["bitcode"]
+            and a["transformed"] != b["transformed"],
+            f"{kind}: unmatched pass inputs",
+        )
 
 
 def measure(out, cpu, study):
@@ -184,18 +251,26 @@ def show(m):
     require([(k, a) for k, a, _ in rows] == list(orders(cases)), "incomplete sequence")
     for name, (pipeline, copies, functions, sites, _) in cases.items():
         info = m["inputs"][name]
-        require((info["pipeline"], info["copies"], info["functions"], info["sites"]) ==
-                (pipeline, copies, functions, sites), "unexpected inputs")
+        require(
+            (info["pipeline"], info["copies"], info["functions"], info["sites"])
+            == (pipeline, copies, functions, sites),
+            "unexpected inputs",
+        )
         values = {}
         for arm in ("pass", "noop"):
             target = pass_name(pipeline, arm == "noop")
-            samples = [wall(line) for k, a, line in rows
-                       if (k, a) == (name, arm) and line.endswith(target)]
+            samples = [
+                wall(line)
+                for k, a, line in rows
+                if (k, a) == (name, arm) and line.endswith(target)
+            ]
             require(len(samples) == 30 and min(samples) >= 0, "invalid timings")
             values[arm] = statistics.median(samples)
         us = values["pass"] * 1e6 / copies
-        print(f"{name}: {copies} copies, median {1000*values['pass']:.2f} ms "
-              f"(noop {1000*values['noop']:.2f} ms); {us:.1f} us/copy, {us/sites:.2f} us/site")
+        print(
+            f"{name}: {copies} copies, median {1000 * values['pass']:.2f} ms "
+            f"(noop {1000 * values['noop']:.2f} ms); {us:.1f} us/copy, {us / sites:.2f} us/site"
+        )
 
 
 def main():
@@ -224,7 +299,9 @@ def main():
     path = args.show or args.out / "manifest.json"
     data = path.read_bytes()
     m = json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
-    require(not args.study or args.study == m.get("study", "original"), "unexpected study")
+    require(
+        not args.study or args.study == m.get("study", "original"), "unexpected study"
+    )
     show(m)
 
 
