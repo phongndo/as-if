@@ -1,4 +1,4 @@
-import AsIf.Float.IEEE754
+import AsIf.Float.Nearest
 
 /-!
 ISA-independent IEEE-754 theory of **Scale-Invariant Online Softmax & FlashAttention**.
@@ -653,85 +653,6 @@ theorem fma_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
 
 /-! ### 4. Negative Result: Standard FlashAttention Rescaling Is NOT Distributive! -/
 
-private theorem round_eq_of_bracket (f : Format) {d z k : Nat} (hd : 0 < d)
-    (hk : k < f.inf)
-    (hlo : k = 0 ∨ Above (d * value f.n (k - 1)) (d * value f.n k) (k - 1) z)
-    (hhi : ¬ Above (d * value f.n k) (d * value f.n (k + 1)) k z) :
-    round f d z = k := by
-  have ⟨_, cut⟩ := round_correct f hd z
-  have hle : round f d z ≤ k := by
-    apply Nat.le_of_not_gt; intro hgt
-    exact hhi ((cut k hk).mp hgt)
-  have hge : k ≤ round f d z := by
-    rcases hlo with rfl | hab
-    · exact Nat.zero_le _
-    · cases k with
-      | zero => exact Nat.zero_le _
-      | succ k' =>
-        have hlt := (cut k' (by omega)).mpr hab
-        omega
-  omega
-
-private theorem fadd_pos_rn (f : Format) (nan : Nat) {a b : Nat}
-    (ha : a < f.inf) (hb : b < f.inf) :
-    fadd f .rn nan a b = round f (2 ^ f.q) ((value f.n a + value f.n b) * 2 ^ f.q) := by
-  have hinf_lt : f.inf < f.sign := f.room
-  have hra : Fused.read f a = .finite (value f.n a) false := by
-    unfold Fused.read
-    simp [Nat.mod_eq_of_lt (Nat.lt_trans ha hinf_lt), show ¬ (f.inf < a) by omega,
-          show a ≠ f.inf by omega, show ¬ (f.sign ≤ a) by omega]
-  have hrb : Fused.read f b = .finite (value f.n b) false := by
-    unfold Fused.read
-    simp [Nat.mod_eq_of_lt (Nat.lt_trans hb hinf_lt), show ¬ (f.inf < b) by omega,
-          show b ≠ f.inf by omega, show ¬ (f.sign ≤ b) by omega]
-  have hcast : ((value f.n a : Int) + (value f.n b : Int)) * ((2 ^ f.q : Nat) : Int) =
-      (((value f.n a + value f.n b) * 2 ^ f.q : Nat) : Int) := by
-    rw [← Int.natCast_add, ← Int.natCast_mul]
-  have hneg : negative (((value f.n a + value f.n b) * 2 ^ f.q : Nat) : Int)
-      (if RMode.rn = RMode.rd then negative (↑(value f.n a)) false || negative (↑(value f.n b)) false
-       else negative (↑(value f.n a)) false && negative (↑(value f.n b)) false) = false := by
-    have h1 : negative (↑(value f.n a)) false = false := by
-      unfold negative; simp [show ¬ ((↑(value f.n a) : Int) < 0) by omega]
-    have h2 : negative (↑(value f.n b)) false = false := by
-      unfold negative; simp [show ¬ ((↑(value f.n b) : Int) < 0) by omega]
-    rw [h1, h2]; unfold negative; simp only [Bool.and_self, Bool.or_self, ite_self,
-      Bool.and_false, Bool.or_false, decide_eq_false_iff_not]
-    exact Int.not_lt.mpr (Int.natCast_nonneg _)
-  unfold fadd
-  rw [hra, hrb]
-  simp only [addExact, Exact.scale]
-  rw [hcast]
-  simp only [writeMode, hneg, Format.pack, Bool.false_eq_true, ↓reduceIte, roundMag, Int.natAbs_natCast]
-
-private theorem fmul_pos_rn (f : Format) (nan : Nat) {a b : Nat}
-    (ha : a < f.inf) (hb : b < f.inf) :
-    fmul f .rn nan a b = round f (2 ^ f.q) (value f.n a * value f.n b) := by
-  have hinf_lt : f.inf < f.sign := f.room
-  have hra : Fused.read f a = .finite (value f.n a) false := by
-    unfold Fused.read
-    simp [Nat.mod_eq_of_lt (Nat.lt_trans ha hinf_lt), show ¬ (f.inf < a) by omega,
-          show a ≠ f.inf by omega, show ¬ (f.sign ≤ a) by omega]
-  have hrb : Fused.read f b = .finite (value f.n b) false := by
-    unfold Fused.read
-    simp [Nat.mod_eq_of_lt (Nat.lt_trans hb hinf_lt), show ¬ (f.inf < b) by omega,
-          show b ≠ f.inf by omega, show ¬ (f.sign ≤ b) by omega]
-  have hcast : (↑(value f.n a) : Int) * ↑(value f.n b) = ((value f.n a * value f.n b : Nat) : Int) :=
-    (Int.natCast_mul ..).symm
-  have hneg : negative ((value f.n a * value f.n b : Nat) : Int)
-      (xor (negative (↑(value f.n a)) false) (negative (↑(value f.n b)) false)) = false := by
-    have h1 : negative (↑(value f.n a)) false = false := by
-      unfold negative; simp [show ¬ ((↑(value f.n a) : Int) < 0) by omega]
-    have h2 : negative (↑(value f.n b)) false = false := by
-      unfold negative; simp [show ¬ ((↑(value f.n b) : Int) < 0) by omega]
-    rw [h1, h2]; unfold negative; simp only [Bool.xor_self, Bool.and_false, Bool.or_false,
-      decide_eq_false_iff_not]
-    exact Int.not_lt.mpr (Int.natCast_nonneg _)
-  unfold fmul
-  rw [hra, hrb]
-  simp only [Exact.mul]
-  rw [hcast]
-  simp only [writeMode, hneg, Format.pack, Bool.false_eq_true, ↓reduceIte, roundMag, Int.natAbs_natCast]
-
 /-- Minimal binary32 counterexample proving that standard FlashAttention online softmax
 rescaling by a non-power-of-two factor `α = 0.75f` (`0x3f400000`) FAILS to distribute
 over IEEE-754 addition:
@@ -773,7 +694,7 @@ theorem standard_flash_rescale_not_distributive :
   have hq : f.q = 149 := rfl
   have hd_pos : 0 < 2 ^ f.q := Nat.pow_pos (by decide)
   have h_add_ab : fadd f .rn nan a b = 0x40000000 := by
-    rw [fadd_pos_rn f nan (by decide) (by decide)]
+    rw [fadd_nonneg_rn f nan (by decide) (by decide)]
     apply round_eq_of_bracket f hd_pos (by decide)
     · right; unfold Above
       rw [hv_3fffffff, hv_40000000, hv_3f800000, hv_3f800001]
@@ -805,17 +726,17 @@ theorem standard_flash_rescale_not_distributive :
       · exact Nat.lt_irrefl _ hlt
       · revert hodd; decide
   have h_mul_lhs : fmul f .rn nan alpha 0x40000000 = 0x3fc00000 := by
-    rw [fmul_pos_rn f nan (by decide) (by decide)]
+    rw [fmul_nonneg_rn f nan (by decide) (by decide)]
     have heq : value f.n alpha * value f.n 0x40000000 = 2 ^ f.q * value f.n 0x3fc00000 := by
       rw [hv_3f400000, hv_40000000, hv_3fc00000, hq]
     rw [heq]; exact round_exact f hd_pos (by decide)
   have h_mul_a : fmul f .rn nan alpha a = 0x3f400000 := by
-    rw [fmul_pos_rn f nan (by decide) (by decide)]
+    rw [fmul_nonneg_rn f nan (by decide) (by decide)]
     have heq : value f.n alpha * value f.n a = 2 ^ f.q * value f.n 0x3f400000 := by
       rw [hv_3f400000, hv_3f800000, hq]
     rw [heq]; exact round_exact f hd_pos (by decide)
   have h_mul_b : fmul f .rn nan alpha b = 0x3f400002 := by
-    rw [fmul_pos_rn f nan (by decide) (by decide)]
+    rw [fmul_nonneg_rn f nan (by decide) (by decide)]
     have hpow_pos : 0 < 2 ^ 251 := Nat.pow_pos (by decide)
     have hpow274 : 2 ^ f.q * 2 ^ 125 = 2 ^ 23 * 2 ^ 251 := by
       rw [hq, ← Nat.pow_add]
@@ -843,7 +764,7 @@ theorem standard_flash_rescale_not_distributive :
       have hgt' := Nat.mul_lt_mul_of_pos_right hgt hpow_pos
       omega
   have h_add_rhs : fadd f .rn nan 0x3f400000 0x3f400002 = 0x3fc00001 := by
-    rw [fadd_pos_rn f nan (by decide) (by decide)]
+    rw [fadd_nonneg_rn f nan (by decide) (by decide)]
     have heq : (value f.n 0x3f400000 + value f.n 0x3f400002) * 2 ^ f.q =
         2 ^ f.q * value f.n 0x3fc00001 := by
       rw [hv_3f400000, hv_3f400002, hv_3fc00001, Nat.mul_comm _ (2 ^ f.q)]

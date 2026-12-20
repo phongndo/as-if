@@ -1,4 +1,4 @@
-import AsIf.Float.IEEE754
+import AsIf.Float.Nearest
 
 /-!
 ISA-independent IEEE-754 Verification of **Batch-Invariant & Cross-Silicon
@@ -116,96 +116,6 @@ theorem rmsnorm_batch_append (f : Format) (nan oneCode invD eps : Nat)
       rmsNorm32Batch f nan oneCode invD eps wBlocks b₂ := by
   simp [rmsNorm32Batch, List.map_append]
 
-private theorem round_eq_of_bracket (f : Format) {d z k : Nat} (hd : 0 < d) (hk : k < f.inf)
-    (hlo : k = 0 ∨ Grid.Above (d * Grid.value f.n (k - 1)) (d * Grid.value f.n k) (k - 1) z)
-    (hhi : ¬ Grid.Above (d * Grid.value f.n k) (d * Grid.value f.n (k + 1)) k z) :
-    Grid.round f d z = k := by
-  have ⟨_, hopt⟩ := Grid.round_correct f hd z
-  have hle : Grid.round f d z ≤ k := by
-    by_cases h : k < Grid.round f d z
-    · exact absurd ((hopt k hk).mp h) hhi
-    · omega
-  have hge : k ≤ Grid.round f d z := by
-    rcases Nat.eq_zero_or_pos k with rfl | hpos
-    · omega
-    · have hab : Grid.Above (d * Grid.value f.n (k - 1)) (d * Grid.value f.n k) (k - 1) z :=
-        hlo.resolve_left (by omega)
-      have hk' : k - 1 < f.inf := by omega
-      have hstep : k - 1 + 1 = k := by omega
-      rw [← hstep] at hab
-      have hlt : k - 1 < Grid.round f d z := (hopt (k - 1) hk').mpr hab
-      omega
-  omega
-
-private theorem fadd_pos_rn (f : Format) (nan : Nat) {a b : Nat}
-    (ha : 0 < a ∧ a < f.inf) (hb : 0 < b ∧ b < f.inf) :
-    IEEE754.fadd f .rn nan a b =
-      Grid.round f (2 ^ f.q) ((Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q) := by
-  have ha_s : a < f.sign := Nat.lt_trans ha.2 f.room
-  have hb_s : b < f.sign := Nat.lt_trans hb.2 f.room
-  have hra : Fused.read f a = .finite (Grid.value f.n a) false := by
-    unfold Fused.read; simp [Nat.mod_eq_of_lt ha_s, show ¬ (f.inf < a) by omega,
-      show a ≠ f.inf by omega, show ¬ (f.sign ≤ a) by omega]
-  have hrb : Fused.read f b = .finite (Grid.value f.n b) false := by
-    unfold Fused.read; simp [Nat.mod_eq_of_lt hb_s, show ¬ (f.inf < b) by omega,
-      show b ≠ f.inf by omega, show ¬ (f.sign ≤ b) by omega]
-  have hvp : 0 < (Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q := by
-    have h1 := Grid.increasing f.nt ha.1
-    have hz : Grid.value f.n 0 = 0 := by simp [Grid.value, Grid.spacing]
-    exact Nat.mul_pos (by omega) (Nat.pow_pos (by decide))
-  have hcast : ((Grid.value f.n a : Int) + (Grid.value f.n b : Int)) * ((2 ^ f.q : Nat) : Int) =
-      (((Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q : Nat) : Int) := by
-    rw [← Int.natCast_add, ← Int.natCast_mul]
-  have hneg : ∀ zb, Fused.negative (((Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q : Nat) : Int) zb = false := by
-    intro zb; unfold Fused.negative
-    have h1 : ¬ ((((Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q : Nat) : Int) < 0) :=
-      Int.not_lt.mpr (Int.natCast_nonneg _)
-    have h2 : ¬ ((((Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q : Nat) : Int) = 0) := by
-      intro heq; have : (Grid.value f.n a + Grid.value f.n b) * 2 ^ f.q = 0 := Int.ofNat.inj heq
-      omega
-    simp only [decide_eq_false h1, decide_eq_false h2, Bool.false_and, Bool.or_false]
-  unfold IEEE754.fadd
-  rw [hra, hrb]
-  simp only [IEEE754.addExact, Fused.Exact.scale]
-  rw [hcast]
-  simp only [IEEE754.writeMode, hneg, IEEE754.roundMag, Int.natAbs_natCast, Format.pack,
-    Bool.false_eq_true, ↓reduceIte]
-
-private theorem fmul_pos_rn (f : Format) (nan : Nat) {a b : Nat}
-    (ha : 0 < a ∧ a < f.inf) (hb : 0 < b ∧ b < f.inf) :
-    IEEE754.fmul f .rn nan a b =
-      Grid.round f (2 ^ f.q) (Grid.value f.n a * Grid.value f.n b) := by
-  have ha_s : a < f.sign := Nat.lt_trans ha.2 f.room
-  have hb_s : b < f.sign := Nat.lt_trans hb.2 f.room
-  have hra : Fused.read f a = .finite (Grid.value f.n a) false := by
-    unfold Fused.read; simp [Nat.mod_eq_of_lt ha_s, show ¬ (f.inf < a) by omega,
-      show a ≠ f.inf by omega, show ¬ (f.sign ≤ a) by omega]
-  have hrb : Fused.read f b = .finite (Grid.value f.n b) false := by
-    unfold Fused.read; simp [Nat.mod_eq_of_lt hb_s, show ¬ (f.inf < b) by omega,
-      show b ≠ f.inf by omega, show ¬ (f.sign ≤ b) by omega]
-  have hvp : 0 < Grid.value f.n a * Grid.value f.n b := by
-    have h1 := Grid.increasing f.nt ha.1
-    have h2 := Grid.increasing f.nt hb.1
-    have hz : Grid.value f.n 0 = 0 := by simp [Grid.value, Grid.spacing]
-    exact Nat.mul_pos (by omega) (by omega)
-  have hcast : (Grid.value f.n a : Int) * (Grid.value f.n b : Int) =
-      ((Grid.value f.n a * Grid.value f.n b : Nat) : Int) := by
-    rw [← Int.natCast_mul]
-  have hneg : ∀ zb, Fused.negative ((Grid.value f.n a * Grid.value f.n b : Nat) : Int) zb = false := by
-    intro zb; unfold Fused.negative
-    have h1 : ¬ (((Grid.value f.n a * Grid.value f.n b : Nat) : Int) < 0) :=
-      Int.not_lt.mpr (Int.natCast_nonneg _)
-    have h2 : ¬ (((Grid.value f.n a * Grid.value f.n b : Nat) : Int) = 0) := by
-      intro heq; have : Grid.value f.n a * Grid.value f.n b = 0 := Int.ofNat.inj heq
-      omega
-    simp only [decide_eq_false h1, decide_eq_false h2, Bool.false_and, Bool.or_false]
-  unfold IEEE754.fmul
-  rw [hra, hrb]
-  simp only [Fused.Exact.mul]
-  rw [hcast]
-  simp only [IEEE754.writeMode, hneg, IEEE754.roundMag, Int.natAbs_natCast, Format.pack,
-    Bool.false_eq_true, ↓reduceIte]
-
 /-- **Counterexample 1 — Why Reduction Topology Must Be Pinned**:
 In IEEE-754 binary32, left-folded accumulation `((1.0f + 2^-24) + 2^-24)` rounds
 to `1.0f` (`0x3f800000`), whereas pairwise reduction `1.0f + (2^-24 + 2^-24)`
@@ -220,16 +130,16 @@ theorem sum_sq_nonassoc_counterexample :
   let f := Format.binary32
   have hd_pos : 0 < 2 ^ f.q := Nat.pow_pos (by decide)
   have h1 : IEEE754.fadd f .rn 0x7fc00000 0x3f800000 0x33800000 = 0x3f800000 := by
-    rw [fadd_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fadd_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   have h2 : IEEE754.fadd f .rn 0x7fc00000 0x33800000 0x33800000 = 0x34000000 := by
-    rw [fadd_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fadd_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   have h3 : IEEE754.fadd f .rn 0x7fc00000 0x3f800000 0x34000000 = 0x3f800001 := by
-    rw [fadd_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fadd_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   dsimp only
   rw [h1, h1, h2, h3]
@@ -250,20 +160,20 @@ theorem scale_assoc_counterexample :
   let f := Format.binary32
   have hd_pos : 0 < 2 ^ f.q := Nat.pow_pos (by decide)
   have h_xs : IEEE754.fmul f .rn 0x7fc00000 0x3f800001 0x3f800001 = 0x3f800002 := by
-    rw [fmul_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fmul_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   have h_lhs : IEEE754.fmul f .rn 0x7fc00000 0x3f800002 0x40400000 = 0x40400003 := by
-    rw [fmul_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fmul_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   have h_sw : IEEE754.fmul f .rn 0x7fc00000 0x3f800001 0x40400000 = 0x40400002 := by
-    rw [fmul_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fmul_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   have h_rhs : IEEE754.fmul f .rn 0x7fc00000 0x3f800001 0x40400002 = 0x40400004 := by
-    rw [fmul_pos_rn f _ (by decide) (by decide)]
-    exact round_eq_of_bracket f hd_pos (by decide)
+    rw [IEEE754.fmul_nonneg_rn f _ (by decide) (by decide)]
+    exact Grid.round_eq_of_bracket f hd_pos (by decide)
       (Or.inr (by unfold Grid.Above; decide)) (by unfold Grid.Above; decide)
   dsimp only
   rw [h_xs, h_lhs, h_sw, h_rhs]

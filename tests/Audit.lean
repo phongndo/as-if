@@ -1373,3 +1373,7 @@ run_cmd do
 #print axioms AsIf.LogTail.gap
 #print axioms AsIf.LogTail.round_eq
 #print axioms AsIf.LogTail.fma_eq
+#print axioms AsIf.Grid.round_eq_of_bracket
+#print axioms AsIf.IEEE754.fadd_nonneg_rn
+#print axioms AsIf.IEEE754.fmul_nonneg_rn
+#print axioms AsIf.IEEE754.fdiv_nonneg_rn
