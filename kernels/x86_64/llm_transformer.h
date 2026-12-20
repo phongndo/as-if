@@ -79,28 +79,40 @@ static inline void asif_sincos_f32(float theta, float *out_c, float *out_s) {
     else              { *out_c =  sin_r; *out_s = -cos_r; }
 }
 
-/* Exact Llama-3 RoPE frequency theta = 10000^(-2j/64) via shared asif_exp2_poly_f32! */
-static inline float asif_rope_inv_freq(uint32_t j) {
-    const float neg_step = asif_u32_to_f32(0xbed49a78u); /* -log2(10000)/32 = -0.41524101 */
+/* Exact RoPE frequency theta = base^(-2j/64) via shared asif_exp2_poly_f32!
+ * neg_step_bits = binary32(-log2(base) / 32):
+ *   base =  10000.0 -> 0xbed49a78u
+ *   base = 100000.0 -> 0xbf04e08bu (SmolLM2-135M) */
+static inline float asif_rope_inv_freq_base(uint32_t j, uint32_t neg_step_bits) {
+    const float neg_step = asif_u32_to_f32(neg_step_bits);
     float y = (float)j * neg_step;
     float nf = floorf(y + 0.5f);
     int n = (int)nf;
     return ldexpf(asif_exp2_poly_f32(y - nf), n);
 }
 
+static inline float asif_rope_inv_freq(uint32_t j) {
+    return asif_rope_inv_freq_base(j, 0xbed49a78u);
+}
+
 /* Canonical non-contracted Bit-Exact RoPE rotation across all n_heads (d_head = 64). */
-static inline void asif_rope_apply(float *restrict vec, size_t n_heads, uint32_t pos) {
+static inline void asif_rope_apply_base(float *restrict vec, size_t n_heads,
+                                        uint32_t pos, uint32_t neg_step_bits) {
     for (size_t h = 0; h < n_heads; h++) {
         float *vh = vec + h * 64;
         for (uint32_t j = 0; j < 32; j++) {
             float c, s;
-            asif_sincos_f32((float)pos * asif_rope_inv_freq(j), &c, &s);
+            asif_sincos_f32((float)pos * asif_rope_inv_freq_base(j, neg_step_bits), &c, &s);
             float x0 = vh[2u * j];
             float x1 = vh[2u * j + 1u];
             vh[2u * j]      = (x0 * c) - (x1 * s);
             vh[2u * j + 1u] = (x0 * s) + (x1 * c);
         }
     }
+}
+
+static inline void asif_rope_apply(float *restrict vec, size_t n_heads, uint32_t pos) {
+    asif_rope_apply_base(vec, n_heads, pos, 0xbed49a78u);
 }
 
 /* Cross-silicon bit-exact sigmoid(x) = 1 / (1 + exp(-x)) using asif_exp2_poly_f32
@@ -237,23 +249,26 @@ static inline void asif_mha_pow2_online(const float *restrict q,
     }
 }
 
-/* Causal live-KV-cache version of Multi-Head 1-Pass Power-of-Two Online FlashAttention:
+/* Causal live-KV-cache GQA version of Multi-Head 1-Pass Power-of-Two Online FlashAttention:
  * attends over exact active prefix [0 .. cur_len - 1] inside a pre-allocated cache
- * of stride max_t (masks future slots c + k >= cur_len to exact weight 0.0f!). */
-static inline void asif_mha_pow2_causal(const float *restrict q,
-                                        const float *restrict K,
-                                        const float *restrict V,
-                                        float *restrict out,
-                                        size_t n_heads,
-                                        size_t max_t,
-                                        size_t cur_len) {
+ * of stride max_t with GQA mapping kv_h = h / (n_heads / n_heads_kv). */
+static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
+                                            const float *restrict K,
+                                            const float *restrict V,
+                                            float *restrict out,
+                                            size_t n_heads,
+                                            size_t n_heads_kv,
+                                            size_t max_t,
+                                            size_t cur_len) {
     const float inv_sqrt_d = 0.125f;
     const float log2e = asif_u32_to_f32(0x3fb8aa3bu);
     size_t t_tiles = (cur_len + 15u) & ~(size_t)15u;
+    size_t group = n_heads / n_heads_kv;
     for (size_t h = 0; h < n_heads; h++) {
+        size_t kvh = h / group;
         const float *qh = q + h * 64;
-        const float *Kh = K + h * max_t * 64;
-        const float *Vh = V + h * max_t * 64;
+        const float *Kh = K + kvh * max_t * 64;
+        const float *Vh = V + kvh * max_t * 64;
         float *oh = out + h * 64;
 
         int run_e = 0;
@@ -314,6 +329,16 @@ static inline void asif_mha_pow2_causal(const float *restrict q,
         float inv_den = 1.0f / denom;
         for (int j = 0; j < 64; j++) oh[j] = acc[j] * inv_den;
     }
+}
+
+static inline void asif_mha_pow2_causal(const float *restrict q,
+                                        const float *restrict K,
+                                        const float *restrict V,
+                                        float *restrict out,
+                                        size_t n_heads,
+                                        size_t max_t,
+                                        size_t cur_len) {
+    asif_mha_pow2_causal_gqa(q, K, V, out, n_heads, n_heads, max_t, cur_len);
 }
 
 static inline void asif_swiglu_f32(const float *restrict gate,

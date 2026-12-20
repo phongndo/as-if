@@ -188,6 +188,10 @@
       %max_t = OpLoad %u32 %p_mt
        %p_cl = OpAccessChain %u32p %pvar %u2
     %cur_len = OpLoad %u32 %p_cl
+      %p_nkv = OpAccessChain %u32p %pvar %u3
+    %nkv_raw = OpLoad %u32 %p_nkv
+      %nkv_z = OpIEqual %bool %nkv_raw %u0
+ %n_heads_kv = OpSelect %u32 %nkv_z %n_heads %nkv_raw
        %ok_h = OpULessThan %bool %h %n_heads
                OpSelectionMerge %done_all None
                OpBranchConditional %ok_h %work %done_all
@@ -197,7 +201,9 @@
      %ql_idx = OpIAdd %u32 %h64 %l
        %ql_p = OpAccessChain %f32p %qbuf %u0 %ql_idx
       %q_val = OpLoad %f32 %ql_p
-      %h_mt  = OpIMul %u32 %h %max_t
+      %group = OpUDiv %u32 %n_heads %n_heads_kv
+        %kvh = OpUDiv %u32 %h %group
+      %h_mt  = OpIMul %u32 %kvh %max_t
     %kv_base = OpIMul %u32 %h_mt %u64c
     %cl_p15  = OpIAdd %u32 %cur_len %u15
     %t_tiles = OpBitwiseAnd %u32 %cl_p15 %u_mask16

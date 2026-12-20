@@ -112,7 +112,7 @@ kernel void softmax_pow2_online_kernel(
     }
 
     int final_e = tg_run_e;
-    float inv = 1.0f / tg_run_sum;
+    float inv = precise::divide(1.0f, tg_run_sum);
     for (uint c = 0u; c < p.n; c += 16u) {
         int delta = final_e - tg_chunk_e[c >> 4];
         float inv_s = asif_scale_pow2_down(inv, delta);
@@ -175,7 +175,7 @@ kernel void softmax_flash_std_kernel(
     }
 
     float final_m = tg_run_m;
-    float inv = 1.0f / tg_run_sum;
+    float inv = precise::divide(1.0f, tg_run_sum);
     for (uint c = 0u; c < p.n; c += 16u) {
         row_out[c + lid] = exp(row_in[c + lid] - final_m) * inv;
     }
@@ -262,7 +262,7 @@ kernel void attn_pow2_online_kernel(
         threadgroup_barrier(mem_flags::mem_threadgroup);
     }
 
-    out[gid * p.d + lid] = acc * (1.0f / denom);
+    out[gid * p.d + lid] = acc * precise::divide(1.0f, denom);
 }
 
 /* Standard FlashAttention 1-pass online attention baseline (`exp(m1 - m2)`) */
@@ -325,7 +325,7 @@ kernel void attn_flash_std_kernel(
         run_m = m_new;
     }
 
-    out[gid * p.d + lid] = acc * (1.0f / denom);
+    out[gid * p.d + lid] = acc * precise::divide(1.0f, denom);
 }
 
 /* --------------------------------------------------------------------------
@@ -367,7 +367,7 @@ kernel void rmsnorm_32_kernel(
     acc = acc + simd_shuffle_down(acc, 2u);
     acc = acc + simd_shuffle_down(acc, 1u);
     float total = simd_broadcast_first(acc);
-    float inv_rms = 1.0f / sqrt(fma(total, p.inv_d, p.eps));
+    float inv_rms = precise::divide(1.0f, precise::sqrt(fma(total, p.inv_d, p.eps)));
 
     for (uint b = 0u; b < p.n_blocks; b++) {
         uint idx = b * 32u + lid;

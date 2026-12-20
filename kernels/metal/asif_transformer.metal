@@ -52,7 +52,7 @@ static inline float asif_sigmoid_poly(float x) {
     int n = int(nf);
     float p = asif_exp2_poly(y - nf);
     float e = ldexp(p, n);
-    return 1.0f / (1.0f + e);
+    return precise::divide(1.0f, 1.0f + e);
 }
 
 static inline float tree16_sum_tg(threadgroup float *v) {
@@ -88,7 +88,7 @@ kernel void layer_rmsnorm32_kernel(
     acc = acc + simd_shuffle_down(acc, 2u);
     acc = acc + simd_shuffle_down(acc, 1u);
     float total = simd_broadcast_first(acc);
-    float inv_rms = 1.0f / sqrt(fma(total, p.inv_d, p.eps));
+    float inv_rms = precise::divide(1.0f, precise::sqrt(fma(total, p.inv_d, p.eps)));
     for (uint b = 0u; b < p.n_blocks; b++) {
         uint idx = b * 32u + lid;
         ro[idx] = (rx[idx] * inv_rms) * w[idx];
@@ -275,7 +275,7 @@ kernel void layer_mha_pow2_kernel(
             acc = acc + asif_scale_pow2_down(tile_o, sh);
         }
     }
-    oh[lid] = acc * (1.0f / denom);
+    oh[lid] = acc * precise::divide(1.0f, denom);
 }
 
 /* Kernel 5: Canonical Residual Add & Kernel 6: Exact Polynomial SwiGLU */
@@ -332,8 +332,8 @@ static inline void asif_sincos_mtl(float theta, thread float &out_c, thread floa
     else              { out_c =  sin_r; out_s = -cos_r; }
 }
 
-static inline float asif_rope_inv_freq_mtl(uint j) {
-    const float neg_step = as_type<float>(0xbed49a78u);
+static inline float asif_rope_inv_freq_mtl(uint j, uint neg_step_bits) {
+    const float neg_step = as_type<float>(neg_step_bits);
     float y = float(j) * neg_step;
     float nf = floor(y + 0.5f);
     int n = int(nf);
@@ -352,24 +352,29 @@ kernel void layer_rope_kv_append_kernel(
 {
     uint h = tgid.x;
     uint j = lid2.x;
-    if (h >= p.n_heads || j >= 32u) return;
+    uint n_heads = p.n_heads & 0xFFFFu;
+    uint n_heads_kv = (p.n_heads >> 16u) ? (p.n_heads >> 16u) : n_heads;
+    uint ns_bits = p.pad ? p.pad : 0xbed49a78u;
+    if (h >= n_heads || j >= 32u) return;
 
     float c, s;
-    asif_sincos_mtl(float(p.pos) * asif_rope_inv_freq_mtl(j), c, s);
+    asif_sincos_mtl(float(p.pos) * asif_rope_inv_freq_mtl(j, ns_bits), c, s);
     uint q_idx = h * 64u + 2u * j;
     float q0 = Q[q_idx], q1 = Q[q_idx + 1u];
     Q[q_idx]      = (q0 * c) - (q1 * s);
     Q[q_idx + 1u] = (q0 * s) + (q1 * c);
 
-    float k0 = K_in[q_idx], k1 = K_in[q_idx + 1u];
-    uint kv_idx = (h * p.max_t + p.pos) * 64u + 2u * j;
-    K_cache[kv_idx]      = (k0 * c) - (k1 * s);
-    K_cache[kv_idx + 1u] = (k0 * s) + (k1 * c);
-    V_cache[kv_idx]      = V_in[q_idx];
-    V_cache[kv_idx + 1u] = V_in[q_idx + 1u];
+    if (h < n_heads_kv) {
+        float k0 = K_in[q_idx], k1 = K_in[q_idx + 1u];
+        uint kv_idx = (h * p.max_t + p.pos) * 64u + 2u * j;
+        K_cache[kv_idx]      = (k0 * c) - (k1 * s);
+        K_cache[kv_idx + 1u] = (k0 * s) + (k1 * c);
+        V_cache[kv_idx]      = V_in[q_idx];
+        V_cache[kv_idx + 1u] = V_in[q_idx + 1u];
+    }
 }
 
-/* Kernel 8: Causal Multi-Head 1-Pass Power-of-Two Online FlashAttention (cur_len <= max_t) */
+/* Kernel 8: Causal Multi-Head 1-Pass Power-of-Two Online FlashAttention (cur_len <= max_t, GQA) */
 struct CausalAttnParams { uint n_heads; uint max_t; uint cur_len; uint pad; };
 
 kernel void layer_mha_pow2_causal_kernel(
@@ -385,11 +390,13 @@ kernel void layer_mha_pow2_causal_kernel(
     uint lid = lid2.x;
     if (h >= p.n_heads || lid >= 64u) return;
 
+    uint n_heads_kv = p.pad ? p.pad : p.n_heads;
+    uint kvh = h / (p.n_heads / n_heads_kv);
     const float inv_sqrt_d = 0.125f;
     const float log2e = as_type<float>(0x3fb8aa3bu);
     device const float *qh = Q + h * 64u;
-    device const float *Kh = K + h * p.max_t * 64u;
-    device const float *Vh = V + h * p.max_t * 64u;
+    device const float *Kh = K + kvh * p.max_t * 64u;
+    device const float *Vh = V + kvh * p.max_t * 64u;
     device float *oh = out + h * 64u;
 
     threadgroup float tg_dot[64];
@@ -471,5 +478,5 @@ kernel void layer_mha_pow2_causal_kernel(
             acc = acc + asif_scale_pow2_down(tile_o, sh);
         }
     }
-    oh[lid] = acc * (1.0f / denom);
+    oh[lid] = acc * precise::divide(1.0f, denom);
 }

@@ -95,6 +95,8 @@
          %u1 = OpConstant %u32 1
          %u2 = OpConstant %u32 2
          %u3 = OpConstant %u32 3
+        %u16 = OpConstant %u32 16
+      %u_m16 = OpConstant %u32 0xffff
         %u32c = OpConstant %u32 32
         %u64c = OpConstant %u32 64
        %u_ns = OpConstant %u32 0xbed49a78
@@ -126,11 +128,19 @@
     %lid_vec = OpLoad %uvec3 %lid
           %j = OpCompositeExtract %u32 %lid_vec 0
        %p_nh = OpAccessChain %u32p %pvar %u0
-    %n_heads = OpLoad %u32 %p_nh
+    %nh_pack = OpLoad %u32 %p_nh
+    %n_heads = OpBitwiseAnd %u32 %nh_pack %u_m16
+    %nkv_raw = OpShiftRightLogical %u32 %nh_pack %u16
+    %nkv_z   = OpIEqual %bool %nkv_raw %u0
+ %n_heads_kv = OpSelect %u32 %nkv_z %n_heads %nkv_raw
        %p_mt = OpAccessChain %u32p %pvar %u1
       %max_t = OpLoad %u32 %p_mt
        %p_ps = OpAccessChain %u32p %pvar %u2
         %pos = OpLoad %u32 %p_ps
+       %p_ns = OpAccessChain %u32p %pvar %u3
+     %ns_raw = OpLoad %u32 %p_ns
+       %ns_z = OpIEqual %bool %ns_raw %u0
+     %ns_u32 = OpSelect %u32 %ns_z %u_ns %ns_raw
        %ok_h = OpULessThan %bool %h %n_heads
        %ok_j = OpULessThan %bool %j %u32c
          %ok = OpLogicalAnd %bool %ok_h %ok_j
@@ -140,7 +150,7 @@
        %work = OpLabel
 ; inv_freq(j) = ldexp(asif_exp2_poly(y - nf), int(nf))
         %j_f = OpConvertUToF %f32 %j
-      %nstep = OpBitcast %f32 %u_ns
+      %nstep = OpBitcast %f32 %ns_u32
         %y_f = OpFMul %f32 %j_f %nstep
         %yph = OpFAdd %f32 %y_f %f0_5
          %nf = OpExtInst %f32 %ext Floor %yph
@@ -240,6 +250,11 @@
                OpStore %qp0 %qn0
                OpStore %qp1 %qn1
 
+      %do_kv = OpULessThan %bool %h %n_heads_kv
+               OpSelectionMerge %kv_done None
+               OpBranchConditional %do_kv %kv_work %kv_done
+
+    %kv_work = OpLabel
        %kp0  = OpAccessChain %f32p %kin %u0 %q_i0
        %kp1  = OpAccessChain %f32p %kin %u0 %q_i1
         %k0v = OpLoad %f32 %kp0
@@ -269,6 +284,9 @@
       %vcp1  = OpAccessChain %f32p %vbuf %u0 %kv_i1
                OpStore %vcp0 %v0v
                OpStore %vcp1 %v1v
+               OpBranch %kv_done
+
+    %kv_done = OpLabel
                OpBranch %done_all
 
    %done_all = OpLabel
