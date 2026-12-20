@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// SPDX-License-Identifier: (Apache-2.0 WITH LLVM-exception) OR MIT
 // Build with llama.cpp at the revision pinned by benchmarks/llama.mk.
 #include <llama.h>
 #include <stdio.h>

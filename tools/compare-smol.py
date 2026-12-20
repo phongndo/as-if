@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+# SPDX-License-Identifier: (Apache-2.0 WITH LLVM-exception) OR MIT
 """From the exported root after make llm-smol gpu-smol, run python3 tools/compare-smol.py."""
 
 import hashlib

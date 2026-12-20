@@ -14,10 +14,13 @@ Disclose tools used, what they produced and what you checked yourself. Be ready 
 
 ## Rights and credit
 
-Submit original software under [Apache-2.0 WITH LLVM-exception](LICENSE). For
-documentation and files with separate notices, follow the [licensing guide](LICENSING.md).
-Flag third-party materials before review. Only offer an MIT alternative for a
-llama.cpp patch if all relevant rightsholders agree and the files explicitly
-say so. Contributors retain their rights.
+By submitting original software, you agree to license it under both the
+[Apache License 2.0 with LLVM exceptions](LICENSE-APACHE) and the
+[MIT License](LICENSE-MIT). Recipients can choose either license.
+Contributors retain their rights.
+
+For documentation and files with separate notices, follow the
+[licensing guide](LICENSING.md). Flag third-party material before review
+and preserve its original terms.
 
 Upstream projects have separate rules. Check their current licensing and AI disclosure policies before preparing a patch. Ask all relevant rightsholders before offering different terms.
