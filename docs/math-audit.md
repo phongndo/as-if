@@ -256,3 +256,32 @@ inputs with 12,761 refinements and zero unresolved points. Its
 [ledger](../tests/oracle/evidence/full/logndtrf.gz) is separate from
 the failed attempt above. It covers the scalar function with the
 large-negative-argument correction, under the stated x86 flags.
+
+## Five missed natural-logarithm boundaries
+
+**Refuted** on the original `logf` implementation. The
+[scan at b9a4ae7f](../tests/oracle/evidence/logf-b9a4ae7f.txt.gz)
+used the unmodified log kernel, binary
+`50b70a8c0ab5759cd926b6c96fdf616eea885c7a3bd125d523cf44206516d03d`
+and the [same range convention](exp2-rounding.md#evidence-and-replay).
+The scan of all 2³² inputs produced five disagreements with 96-bit
+Arb enclosures and no unresolved cases. Replay `build/oracle logf 0 100000000`
+at that revision or use any individual word below. Both the targeted
+scalar and SIMD runs on Ryzen 9950X and M5 Pro and the Metal run on M5
+Pro produced the inherited word in each row. The binary64 values are
+independently rounded [by MPFR](../tests/oracle/orders.c).
+
+| Input | Rounded binary64 | Inherited and via binary64 | Direct binary32 | System logf on z |
+|---|---|---|---|---|
+| `3c413d3a` | `-0x1.1c2b1fp+2` | `c08e1590` | `c08e158f` | `c08e158f` |
+| `41178feb` | `0x1.1fcbcfp+1` | `400fe5e8` | `400fe5e7` | `400fe5e8` |
+| `4c5d65a5` | `0x1.1e0695p+4` | `418f034a` | `418f034b` | `418f034a` |
+| `65d890d3` | `0x1.a9a3f1p+5` | `4254d1f8` | `4254d1f9` | `4254d1f9` |
+| `6f31a8ec` | `0x1.08b511p+6` | `42845a88` | `42845a89` | `42845a89` |
+
+The intermediate binary64 value is a binary32 midpoint in each case.
+The stored exceptions missed all five. [CORE-MATH logf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/log/logf.c)
+got all five right with its refinement path on z (Clang 23.1.5,
+`-O2 -std=c11 -fno-fast-math -ffp-contract=off -fno-builtin-log -fno-builtin-logf -mfma`).
+The system binary64 library followed by a cast missed all five.
+These selected cases cannot be used to estimate library-wide error rates.
