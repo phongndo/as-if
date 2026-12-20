@@ -93,7 +93,7 @@ def below (B a b k m : Nat) : Bool :=
 
 def above (B a b k m : Nat) : Bool :=
   let v := estimate false B a b k
-  decide (m ≤ v.shift ∧ B < v.digits)
+  decide (m ≤ v.shift ∧ B < v.digits ∨ m < v.shift ∧ B ≤ v.digits)
 
 theorem below_sound {B a b k m : Nat} (hB : 0 < B) (hb : 0 < b)
     (test : below B a b k m) : a^(2^k) < 2^m * b^(2^k) := by
@@ -112,12 +112,15 @@ theorem below_sound {B a b k m : Nat} (hB : 0 < B) (hb : 0 < b)
 theorem above_sound {B a b k m : Nat} (hB : 0 < B) (hb : 0 < b)
     (test : above B a b k m) : 2^m * b^(2^k) < a^(2^k) := by
   let v := estimate false B a b k
-  have h : m ≤ v.shift ∧ B < v.digits := of_decide_eq_true test
+  have h : m ≤ v.shift ∧ B < v.digits ∨ m < v.shift ∧ B ≤ v.digits := of_decide_eq_true test
   have l : v.raw * b^(2^k) ≤ a^(2^k) * B := estimate_bound false hB hb k
   have hv : 2^m * B < v.raw := by
     rw [Nat.mul_comm]
-    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) h.1))
-      (Nat.mul_lt_mul_of_pos_right h.2 (Nat.pow_pos (by decide)))
+    rcases h with h | h
+    · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) h.1))
+        (Nat.mul_lt_mul_of_pos_right h.2 (Nat.pow_pos (by decide)))
+    · exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_left (Nat.pow_lt_pow_right (by decide) h.1) hB)
+        (Nat.mul_le_mul_right _ h.2)
   apply Nat.lt_of_mul_lt_mul_right (a := B)
   rw [Nat.mul_right_comm (2^m)]
   exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hv (Nat.pow_pos hb)) l

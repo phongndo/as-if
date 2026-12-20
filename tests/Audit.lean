@@ -1418,3 +1418,10 @@ run_cmd do
 #print axioms AsIf.Log2Boundary.magnitude_spec
 #print axioms AsIf.Log2Boundary.check_sound
 #print axioms AsIf.Log2Boundary.certified
+
+#print axioms AsIf.Exp2m1Boundary.magnitude_spec
+#print axioms AsIf.Exp2m1Boundary.monotone
+#print axioms AsIf.Exp2m1Boundary.check_sound
+#print axioms AsIf.Exp2m1Boundary.certified
+#print axioms AsIf.Exp2m1Boundary.negative_plateau
+#print axioms AsIf.Exp2m1Boundary.overflow

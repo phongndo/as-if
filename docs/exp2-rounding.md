@@ -133,3 +133,24 @@ For input `4ebd09e3` it derives `41f48013` directly, or
 `build/oracle log2p1f 4ebd09e3` independently reproduced those words.
 The statement assumes a correctly rounded binary64 operation when
 interpreting the two-stage result. An arbitrary platform libm may differ.
+
+## Thresholds for exp2m1
+
+The original endpoint results constructed unrelated piecewise functions
+on an ordered domain. They established the possibility of a plateau,
+without determining a threshold for the actual function.
+[The revised results](../AsIf/Optimizations/Exp2m1Log2p1Compare.lean)
+cover **every finite binary32 input word** on their respective sign
+branches. Negative inputs round to −1 precisely at and below −25.
+Nonnegative inputs overflow precisely at and above 128.
+
+For the [magnitude comparison](../AsIf/Optimizations/Exp2m1Boundary.lean)
+at a midpoint M/D, the corresponding test against 2^|x| uses (D+M)/D
+for positive x and D/(D−M) for negative x. Midpoints at or above 1
+are unreachable on the negative branch. Monotonicity follows on each
+branch from the exact power inequalities. The lower plateau starts
+at a tie, resolved by the even significand of 1. A strict certificate
+excludes the adjacent magnitude below 25. Two strict certificates
+separate the adjacent inputs on either side of the overflow cut.
+These are proofs about the rounded mathematical values. They do not
+verify the approximation, memory operations or compiler rewrite.

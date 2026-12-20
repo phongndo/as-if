@@ -10,6 +10,7 @@ import AsIf.Optimizations.HypotExact
 import AsIf.Optimizations.DyadicPower
 import AsIf.Optimizations.Exp2Boundary
 import AsIf.Optimizations.Log2Boundary
+import AsIf.Optimizations.Exp2m1Boundary
 import AsIf.Optimizations.HypotMidpoint
 import AsIf.Optimizations.CbrtCompare
 import AsIf.Optimizations.MonotoneCompare
