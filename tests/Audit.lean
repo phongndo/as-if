@@ -658,3 +658,8 @@ run_cmd do
 #print axioms AsIf.TransformerCompose.stackEval_paged_eq_contiguous
 #print axioms AsIf.TransformerCompose.autoregRollout_congr
 #print axioms AsIf.TransformerCompose.autoregRollout_paged_eq_contiguous
+#print axioms AsIf.X86.PackedGemmVNNI.decode_entry
+#print axioms AsIf.X86.PackedGemmVNNI.decode_loop
+#print axioms AsIf.X86.PackedGemmVNNI.decode_done
+#print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_loop_correct
+#print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_batch_invariant

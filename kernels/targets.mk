@@ -579,6 +579,18 @@ build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h ke
 sci-linalg: build/test-sci-linalg
 	./build/test-sci-linalg
 
+build/packed_gemm_vnni-x86_64.o: kernels/x86_64/packed_gemm_vnni.S kernels/targets.mk | build
+	clang -c $< -o $@
+
+build/test-packed-gemm-vnni: tests/kernels/packed_gemm_vnni.c build/packed_gemm_vnni-x86_64.o build/quantdot_vnni-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/packed_gemm_vnni.c build/packed_gemm_vnni-x86_64.o build/quantdot_vnni-x86_64.o -o $@
+
+packed-gemm-vnni: build/test-packed-gemm-vnni
+	./build/test-packed-gemm-vnni
+
+packed-gemm-vnni-text: proof build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
+	python3 tools/check_text.py AsIf.X86.PackedGemmVNNI.bytes as_if_vnni_gemm_2x2_loop build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
