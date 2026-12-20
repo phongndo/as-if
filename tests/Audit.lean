@@ -1160,3 +1160,17 @@ run_cmd do
 #print axioms AsIf.LogitCompare.log1mexp_nonpos_gt_zero_false
 #print axioms AsIf.LogitCompare.logit_gt_one_nan_refutation
 #print axioms AsIf.LogitCompare.logit_sterbenz_reflection_exact
+#print axioms AsIf.X86.MSESq.decode_mse_sq16
+#print axioms AsIf.X86.MSESq.mse_sq_fma_breaks_zero_loss
+#print axioms AsIf.X86.MSESq.mse_sq16_avx512_correct
+#print axioms AsIf.AArch64.MSESqNEON.decode_entry
+#print axioms AsIf.AArch64.MSESqNEON.decode_loop
+#print axioms AsIf.AArch64.MSESqNEON.decode_done
+#print axioms AsIf.AArch64.MSESqNEON.neon_mse_sq_correct
+#print axioms AsIf.AArch64.MSESqNEON.neon_mse_sq_eq_avx512
+#print axioms AsIf.RISCV.MSESqRVV.decode_ok
+#print axioms AsIf.RISCV.MSESqRVV.rvv_mse_sq_correct
+#print axioms AsIf.RISCV.MSESqRVV.rvv_mse_sq_eq_neon
+#print axioms AsIf.RISCV.MSESqRVV.three_isa_mse_sq_equiv
+#print axioms AsIf.Optimizations.SciLinComposition.spectral_psd_mse_three_isa_equiv
+#print axioms AsIf.Optimizations.SciLinComposition.flash_bwd_ds_mse_three_isa_equiv

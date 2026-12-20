@@ -186,3 +186,7 @@ import AsIf.X86.PowerSpec
 import AsIf.AArch64.PowerSpecNEON
 import AsIf.RISCV.PowerSpecRVV
 import AsIf.Optimizations.LogitCompare
+import AsIf.X86.MSESq
+import AsIf.AArch64.MSESqNEON
+import AsIf.RISCV.MSESqRVV
+import AsIf.Optimizations.SciLinComposition
