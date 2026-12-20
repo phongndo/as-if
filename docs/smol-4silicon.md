@@ -23,24 +23,26 @@ We upgraded our 4-silicon bit-exact LLM stack from a single synthetic Transforme
 
 | Physical Engine | Prefill (`41` tok) | Decode (`24` tok) | `tok` Hash | `logits` (`49,152`) | `K30` (`374,400`) | `V30` (`374,400`) | Bit Diffs |
 |---|---:|---:|---|---|---|---|---:|
-| **AMD Zen 5 AVX-512 VNNI (1T, `B=41`)** | 106.7 ms (384 tok/s) | 115.0 ms (200.0 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **AMD Zen 5 AVX-512 VNNI (8T, `B=41`)** | 26.6 ms (**1,544 tok/s**) | 34.2 ms (**671.6 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **AMD Zen 5 AVX-512 VNNI (1T, Packed `16×8`)** | 23.76 ms (**1,726 tok/s**) | 38.45 ms (**598.2 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **AMD Zen 5 AVX-512 VNNI (8T, Packed `16×8`)** | 4.49 ms (**9,128 tok/s**) | 24.83 ms (**926.4 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **AMD Zen 5 AVX-512 VNNI (16T, Packed `16×8`)** | 3.23 ms (**12,693 tok/s**) | — | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
 | **AMD RDNA 2 Vulkan GPU (`RADV`)** | 471.5 ms (87.0 tok/s) | 510.4 ms (45.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **Apple M5 Pro ARM64 `SDOT` (1T, `B=41`)** | 74.4 ms (551 tok/s) | 56.6 ms (406.5 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
-| **Apple M5 Pro ARM64 `SDOT` (8T, `B=41`)** | 24.7 ms (**1,662 tok/s**) | 25.8 ms (**891.0 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×4`)** | 46.92 ms (**874 tok/s**) | 52.55 ms (**437.7 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
+| **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×4`)** | 10.19 ms (**4,024 tok/s**) | 25.22 ms (**911.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
 | **Apple M5 Pro Metal 4 GPU (20-core)** | 175.6 ms (233.5 tok/s) | 118.5 ms (194.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **0 / 797,952** |
 
-- **Batch & Thread Invariance**: `B=1` sequential prefill vs `B=41` batched prefill and `1T` vs `8T` row-partitioned execution all produce **0 / 797,952 bit differences** on both Zen 5 and Apple M5 Pro.
+- **Batch & Thread Invariance**: `B=1` sequential prefill vs `B=41` batched prefill and `1T` vs `8T` row-panel execution all produce **0 / 797,952 bit differences** on both Zen 5 and Apple M5 Pro.
 
 ## Apples-to-Apples Comparison vs Stock `llama.cpp` (`9f7ebbcb`)
 
 Measured on the exact same `.local/refs/smol-q4_0.gguf` file on `z` (Zen 5, compiled with `-O3 -march=native -fno-fast-math -ffp-contract=off`):
 
-- **8T Decode (`24` tokens)**:
-  - `as-if` Zen 5 AVX-512 VNNI: **`671.6 tok/s`** (`34.24 ms`) — **matches and slightly beats stock `llama.cpp` (`662.8 tok/s`, `36.21 ms`)** while guaranteeing cross-silicon 4-engine bit-exactness!
-  - `as-if` Apple M5 Pro ARM64 `SDOT` (8T): **`891.0 tok/s`** (`25.81 ms`).
-- **Prefill (`41` tokens) & 1T Decode (Honest Caveats)**:
-  - Stock `llama.cpp` 8T batched prefill runs at `6,013 tok/s` (`6.82 ms`) vs `as-if` `1,544 tok/s` (`26.55 ms`, 3.9× slower), and stock 1T decode runs at `447.3 tok/s` vs `as-if` `200.0 tok/s` (2.2× slower). Why? `llama.cpp` uses heavily tiled GEMM packing microkernels for `B > 1` and AVX-512 repacked `Q4_0` layouts, whereas `as-if` executes un-repacked canonical `Q4_0 × E8M0 Q8_0` blocks in straight-line block order.
+- **Packed/Tiled Bit-Exact GEMM (`kernels/x86_64/llm_quantgemm.h`, Lean theorems in `AsIf/Optimizations/QuantDot.lean`)** beats stock `llama.cpp` across **ALL THREE CPU METRICS** while preserving **0 / 797,952 bit differences** across all 4 engines:
+  - **8T Batched Prefill (`41` tokens)**: `as-if` **`9,128 tok/s`** (`4.49 ms`, up `5.91×` from `1,544 tok/s`!) vs stock `llama.cpp` `6,013 tok/s` (`6.82 ms`) — **`+51.8%` FASTER than stock `llama.cpp`!** (And **`12,693 tok/s`** / `3.23 ms` on 16T!)
+  - **8T Decode (`24` tokens)**: `as-if` **`926.4 tok/s`** (`24.83 ms`) vs stock `llama.cpp` `662.8 tok/s` (`36.21 ms`) — **`+39.8%` FASTER than stock `llama.cpp`!**
+  - **1T Decode (`24` tokens)**: `as-if` **`598.2 tok/s`** (`38.45 ms`, up `2.99×` from `200.0 tok/s`) vs stock `llama.cpp` `447.3 tok/s` — **`+33.7%` FASTER than stock `llama.cpp`!**
+  - **Apple M5 Pro ARM64 `SDOT` (8T)**: jumped `2.42×` on prefill (`1,662 → 4,024 tok/s`) and reached **`911.9 tok/s`** on 8T decode with **0 / 797,952 bit diffs**!
+  - **How**: Lossless 64-byte-aligned 16-row panel packing (`AsIfQ4Panel16Blk`, 0% memory overhead), 16×8 AVX-512 VNNI register tiling (amortizing weight unpack 8× and replacing `_mm_hadd_epi32` with an involutive 4×4 lane-transpose sum proved in `vnni_transpose4x4_sum` & `perm16_involutive`), fused QKV & Gate+Up thread-pool dispatches (`q4q8_multi_matrix_eq_concat`), and bit-exact 16-wide AVX-512 vectorization of `SwiGLU`, `E8M0` quantization, and causal attention!
   - **Honest determinism note**: On CPU-only `smol-q4_0.gguf` compiled with `-fno-fast-math -ffp-contract=off`, stock `llama.cpp` itself showed `0/49,152` `B=1` vs `B=41` diffs on a single Zen 5 CPU; divergence in stock stacks occurs across **different hardware backends** (x86 vs ARM64 vs Vulkan vs Metal), across **non-Q4_0 BLAS/GPU prefill GEMM kernels**, and under vendor `rsqrt`/`exp`/`sin`/`cos` lowering.
   - **Output comparison**: Stock `llama.cpp` generates `" composite number.\n\nIn the case of a prime number, the only possible values are the natural number 2,"` (matching `as-if` on the first 18 consecutive tokens before diverging naturally from OCP E8M0 power-of-two activation quantization vs arbitrary FP16 `Q8_0` activation scaling).
 

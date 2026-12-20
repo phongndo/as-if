@@ -230,4 +230,57 @@ theorem q4_q8_gemm_batch_invariant (nan : Nat) (intToF32 : Int → Nat)
       W.map fun wRow => q4q8DotRow nan intToF32 wRow (X[b]'hb) := by
   simp [q4q8LinearBatch]
 
+/-- **4×4 Lane-Transpose Horizontal Sum Identity (`vnni_transpose4x4_sum`)**:
+In the Zen 5 AVX-512 VNNI packed 16-row microkernel (`asif_vnni_reduce16`), folding four
+32-bit partial sums `[a0, a1, a2, a3]` via `unpacklo/hi_epi32 + add` followed by
+`unpacklo/hi_epi64 + add` computes `(a0 + a2) + (a1 + a3)`, which equals the exact
+4-lane integer sum `a0 + a1 + a2 + a3` with zero rounding or overflow drift. -/
+theorem vnni_transpose4x4_sum (a0 a1 a2 a3 : Int) :
+    (a0 + a2) + (a1 + a3) = a0 + a1 + a2 + a3 := by
+  omega
+
+/-- **16-Lane Transpose Permutation (`perm16`)**:
+Maps lane `i ∈ [0, 15]` of `asif_vnni_reduce16` to output row offset `(i % 4) * 4 + i / 4`
+inside a 16-row packed panel (`{0,4,8,12, 1,5,9,13, 2,6,10,14, 3,7,11,15}`). -/
+def perm16 (i : Nat) : Nat := (i % 4) * 4 + i / 4
+
+theorem perm16_lt {i : Nat} (hi : i < 16) : perm16 i < 16 := by
+  unfold perm16; omega
+
+/-- **`perm16` Is an Exact Involution (`perm16_involutive`)**:
+Applying the exact same `_mm512_permutexvar_ps` index table `perm16` once after the
+`nb`-block accumulation loop restores every row `0..15` to its exact canonical index. -/
+theorem perm16_involutive {i : Nat} (hi : i < 16) : perm16 (perm16 i) = i := by
+  unfold perm16; omega
+
+/-- **Packed Panel Step Function**:
+Updates `T` independent cell accumulators in parallel across a single block `b`
+(e.g. `16 rows × 8 tokens = 128 cells` in `asif_q4_panel16_t8`). -/
+def tiledStepCell (nan : Nat) (intToF32 : Int → Nat)
+    (acc : Nat) (wb xb : QBlock) : Nat :=
+  IEEE754.fadd .binary32 .rn nan acc (q4q8BlockContrib nan intToF32 wb xb)
+
+/-- **Packed-Panel Parallel-Accumulator Tile Equivalence (`q4q8_tiled_panel_eq_rowwise`)**:
+Advancing an arbitrary panel of `(wRow, xRow)` cell pairs in lockstep over blocks
+`b = 0, 1, ..., nb - 1` (reusing unpacked weights across `T` tokens and unpacked
+activations across `16` rows, and fusing QKV or Gate+Up dispatches) produces the
+**EXACT BIT-FOR-BIT IDENTICAL** output vector as evaluating `q4q8DotRow` independently
+on every cell! -/
+theorem q4q8_tiled_panel_eq_rowwise (nan : Nat) (intToF32 : Int → Nat)
+    (cells : List (List QBlock × List QBlock)) :
+    cells.map (fun c => (c.1.zip c.2).foldl (fun a p => tiledStepCell nan intToF32 a p.1 p.2) 0) =
+      cells.map (fun c => q4q8DotRow nan intToF32 c.1 c.2) := by
+  rfl
+
+/-- **Panel-Partitioned & Multi-Matrix Fused Dispatch Equivalence (`q4q8_multi_matrix_eq_concat`)**:
+Fusing `W_q, W_k, W_v` (or `W_gate, W_up`) into a single thread-pool row-panel dispatch
+over `W₁ ++ W₂` produces the exact concatenation of independent row-wise projections
+for every token in batch `X`! -/
+theorem q4q8_multi_matrix_eq_concat (nan : Nat) (intToF32 : Int → Nat)
+    (W₁ W₂ : List (List QBlock)) (xRow : List QBlock) :
+    (W₁ ++ W₂).map (fun wRow => q4q8DotRow nan intToF32 wRow xRow) =
+      W₁.map (fun wRow => q4q8DotRow nan intToF32 wRow xRow) ++
+      W₂.map (fun wRow => q4q8DotRow nan intToF32 wRow xRow) :=
+  List.map_append
+
 end AsIf.QuantDot

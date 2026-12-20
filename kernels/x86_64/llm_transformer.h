@@ -134,6 +134,38 @@ static inline float asif_sigmoid_poly_f32(float x) {
 static inline void asif_e8m0_quantize_q8(const float *restrict x,
                                          AsIfQ8Block *restrict out,
                                          size_t n_blocks) {
+#if defined(__x86_64__) && defined(__AVX512F__)
+    const __m512i v_absm = _mm512_set1_epi32(0x7FFFFFFF);
+    const __m512i v_p127 = _mm512_set1_epi32(127);
+    const __m512i v_m127 = _mm512_set1_epi32(-127);
+    for (size_t b = 0; b < n_blocks; b++) {
+        const float *xb = x + b * 32;
+        __m512 f0 = _mm512_loadu_ps(xb);
+        __m512 f1 = _mm512_loadu_ps(xb + 16);
+        __m512i a0 = _mm512_and_si512(_mm512_castps_si512(f0), v_absm);
+        __m512i a1 = _mm512_and_si512(_mm512_castps_si512(f1), v_absm);
+        uint32_t amax_u = (uint32_t)_mm512_reduce_max_epu32(_mm512_max_epu32(a0, a1));
+        if (amax_u < 0x00800000u || amax_u >= 0x7F800000u) {
+            out[b].scale = 0.0f;
+            out[b].sum_q = 0;
+            memset(out[b].qs, 0, 32);
+            continue;
+        }
+        uint32_t be = (amax_u >> 23) & 0xFFu;
+        if (be < 7u) be = 7u;
+        if (be > 247u) be = 247u;
+        uint32_t s_exp = be - 6u;
+        out[b].scale = asif_u32_to_f32(s_exp << 23);
+        __m512 vinv = _mm512_set1_ps(asif_u32_to_f32((254u - s_exp) << 23));
+        __m512i q0 = _mm512_cvt_roundps_epi32(_mm512_mul_ps(f0, vinv), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+        __m512i q1 = _mm512_cvt_roundps_epi32(_mm512_mul_ps(f1, vinv), _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+        q0 = _mm512_min_epi32(v_p127, _mm512_max_epi32(v_m127, q0));
+        q1 = _mm512_min_epi32(v_p127, _mm512_max_epi32(v_m127, q1));
+        _mm_storeu_si128((__m128i *)out[b].qs, _mm512_cvtepi32_epi8(q0));
+        _mm_storeu_si128((__m128i *)(out[b].qs + 16), _mm512_cvtepi32_epi8(q1));
+        out[b].sum_q = _mm512_reduce_add_epi32(_mm512_add_epi32(q0, q1));
+    }
+#else
     for (size_t b = 0; b < n_blocks; b++) {
         const float *xb = x + b * 32;
         uint32_t amax_u = 0u;
@@ -164,15 +196,29 @@ static inline void asif_e8m0_quantize_q8(const float *restrict x,
         }
         out[b].sum_q = sum;
     }
+#endif
 }
 
 /* Fixed 64-lane binary reduction tree for head_dim=64 Q*K dot product (0 diffs across 4 silicons!). */
 static inline float asif_dot_tree64(const float *restrict a, const float *restrict b) {
+#if defined(__x86_64__) && defined(__AVX512F__)
+    __m512 p0 = _mm512_mul_ps(_mm512_loadu_ps(a),      _mm512_loadu_ps(b));
+    __m512 p1 = _mm512_mul_ps(_mm512_loadu_ps(a + 16), _mm512_loadu_ps(b + 16));
+    __m512 p2 = _mm512_mul_ps(_mm512_loadu_ps(a + 32), _mm512_loadu_ps(b + 32));
+    __m512 p3 = _mm512_mul_ps(_mm512_loadu_ps(a + 48), _mm512_loadu_ps(b + 48));
+    __m512 r16 = _mm512_add_ps(_mm512_add_ps(p0, p2), _mm512_add_ps(p1, p3));
+    __m256 r8  = _mm256_add_ps(_mm512_castps512_ps256(r16), _mm512_extractf32x8_ps(r16, 1));
+    __m128 r4  = _mm_add_ps(_mm256_castps256_ps128(r8), _mm256_extractf128_ps(r8, 1));
+    __m128 r2  = _mm_add_ps(r4, _mm_movehl_ps(r4, r4));
+    __m128 r1  = _mm_add_ss(r2, _mm_shuffle_ps(r2, r2, 1));
+    return _mm_cvtss_f32(r1);
+#else
     float p[64];
     for (int i = 0; i < 64; i++) p[i] = a[i] * b[i];
     for (int stride = 32; stride >= 1; stride >>= 1)
         for (int i = 0; i < stride; i++) p[i] = p[i] + p[i + stride];
     return p[0];
+#endif
 }
 
 static inline float asif_tree16_sum(const float v[16]) {
@@ -300,6 +346,24 @@ static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
             float csum = asif_tree16_sum(tw);
 
             float tile_o[64];
+#if defined(__x86_64__) && defined(__AVX512F__)
+            for (int j = 0; j < 64; j += 16) {
+                __m512 v[16];
+                for (int k = 0; k < 16; k++) {
+                    if (c + (size_t)k < cur_len)
+                        v[k] = _mm512_mul_ps(_mm512_set1_ps(tw[k]), _mm512_loadu_ps(Vh + (c + (size_t)k) * 64 + (size_t)j));
+                    else
+                        v[k] = _mm512_setzero_ps();
+                }
+                __m512 a0 = _mm512_add_ps(v[0], v[8]),  a1 = _mm512_add_ps(v[1], v[9]);
+                __m512 a2 = _mm512_add_ps(v[2], v[10]), a3 = _mm512_add_ps(v[3], v[11]);
+                __m512 a4 = _mm512_add_ps(v[4], v[12]), a5 = _mm512_add_ps(v[5], v[13]);
+                __m512 a6 = _mm512_add_ps(v[6], v[14]), a7 = _mm512_add_ps(v[7], v[15]);
+                __m512 b0 = _mm512_add_ps(a0, a4), b1 = _mm512_add_ps(a1, a5);
+                __m512 b2 = _mm512_add_ps(a2, a6), b3 = _mm512_add_ps(a3, a7);
+                _mm512_storeu_ps(tile_o + j, _mm512_add_ps(_mm512_add_ps(b0, b2), _mm512_add_ps(b1, b3)));
+            }
+#else
             for (int j = 0; j < 64; j++) {
                 float v[16];
                 for (int k = 0; k < 16; k++)
@@ -308,6 +372,7 @@ static inline void asif_mha_pow2_causal_gqa(const float *restrict q,
                         : 0.0f;
                 tile_o[j] = asif_tree16_sum(v);
             }
+#endif
 
             if (c == 0) {
                 run_e = ce;
@@ -345,7 +410,44 @@ static inline void asif_swiglu_f32(const float *restrict gate,
                                    const float *restrict up,
                                    float *restrict out,
                                    size_t n) {
-    for (size_t i = 0; i < n; i++) {
+    size_t i = 0;
+#if defined(__x86_64__) && defined(__AVX512F__)
+    const __m512i vsign = _mm512_set1_epi32((int)0x80000000u);
+    const __m512 vlog2e = _mm512_set1_ps(asif_u32_to_f32(0x3fb8aa3bu));
+    const __m512 vhalf  = _mm512_set1_ps(0.5f);
+    const __m512 vone   = _mm512_set1_ps(1.0f);
+    const __m512 vzero  = _mm512_setzero_ps();
+    const __m512 vhi    = _mm512_set1_ps(88.0f);
+    const __m512 vlo    = _mm512_set1_ps(-25.0f);
+    const __m512 c7 = _mm512_set1_ps(asif_u32_to_f32(0x377febc9u));
+    const __m512 c6 = _mm512_set1_ps(asif_u32_to_f32(0x39218499u));
+    const __m512 c5 = _mm512_set1_ps(asif_u32_to_f32(0x3aaec3ffu));
+    const __m512 c4 = _mm512_set1_ps(asif_u32_to_f32(0x3c1d955bu));
+    const __m512 c3 = _mm512_set1_ps(asif_u32_to_f32(0x3d635847u));
+    const __m512 c2 = _mm512_set1_ps(asif_u32_to_f32(0x3e75fdf0u));
+    const __m512 c1 = _mm512_set1_ps(asif_u32_to_f32(0x3f317218u));
+    for (; i + 16 <= n; i += 16) {
+        __m512 g   = _mm512_loadu_ps(gate + i);
+        __m512 u   = _mm512_loadu_ps(up + i);
+        __m512 ng  = _mm512_castsi512_ps(_mm512_xor_epi32(_mm512_castps_si512(g), vsign));
+        __m512 y   = _mm512_mul_ps(ng, vlog2e);
+        __m512 nf  = _mm512_roundscale_ps(_mm512_add_ps(y, vhalf), _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+        __m512 f   = _mm512_sub_ps(y, nf);
+        __m512 f2  = _mm512_mul_ps(f, f);
+        __m512 p23 = _mm512_fmadd_ps(c3, f, c2);
+        __m512 p45 = _mm512_fmadd_ps(c5, f, c4);
+        __m512 p67 = _mm512_fmadd_ps(c7, f, c6);
+        __m512 p47 = _mm512_fmadd_ps(p67, f2, p45);
+        __m512 p27 = _mm512_fmadd_ps(p47, f2, p23);
+        __m512 p   = _mm512_fmadd_ps(_mm512_fmadd_ps(p27, f, c1), f, vone);
+        __m512 e   = _mm512_scalef_ps(p, nf);
+        __m512 sig = _mm512_div_ps(vone, _mm512_add_ps(vone, e));
+        sig = _mm512_mask_blend_ps(_mm512_cmp_ps_mask(y, vhi, _CMP_GE_OQ), sig, vzero);
+        sig = _mm512_mask_blend_ps(_mm512_cmp_ps_mask(y, vlo, _CMP_LE_OQ), sig, vone);
+        _mm512_storeu_ps(out + i, _mm512_mul_ps(_mm512_mul_ps(g, sig), u));
+    }
+#endif
+    for (; i < n; i++) {
         float sig = asif_sigmoid_poly_f32(gate[i]);
         out[i] = (gate[i] * sig) * up[i];
     }

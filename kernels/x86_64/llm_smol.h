@@ -13,6 +13,7 @@
 #define AS_IF_LLM_SMOL_H
 
 #include "llm_transformer.h"
+#include "llm_quantgemm.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -55,6 +56,7 @@ typedef struct {
     AsIfQ4Block *W_gate;    /* [D_ff, D/32] */
     AsIfQ4Block *W_up;      /* [D_ff, D/32] */
     AsIfQ4Block *W_down;    /* [D, D_ff/32] */
+    AsIfQ4Packed P_q, P_k, P_v, P_o, P_gate, P_up, P_down;
 } AsIfSmolLayer;
 
 typedef struct {
@@ -72,6 +74,7 @@ typedef struct {
     float *output_norm;          /* [D] */
     AsIfQ4Block *token_embd;     /* [vocab, D/32] (tied LM-head when output.weight absent) */
     AsIfQ4Block *output_weight;  /* NULL if tied to token_embd */
+    AsIfQ4Packed P_output;       /* packed LM head */
     AsIfSmolLayer *layers;       /* [n_layers] */
     char **vocab_tokens;         /* [vocab] raw GPT-2 BPE strings (optional) */
 } AsIfSmolModel;
@@ -135,6 +138,7 @@ static inline void asif_smol_free(AsIfSmolModel *M) {
     free(M->output_norm);
     free(M->token_embd);
     if (M->output_weight && M->output_weight != M->token_embd) free(M->output_weight);
+    asif_q4_packed_free(&M->P_output);
     if (M->layers) {
         for (uint32_t l = 0; l < M->n_layers; l++) {
             free(M->layers[l].attn_norm);
@@ -146,6 +150,13 @@ static inline void asif_smol_free(AsIfSmolModel *M) {
             free(M->layers[l].W_gate);
             free(M->layers[l].W_up);
             free(M->layers[l].W_down);
+            asif_q4_packed_free(&M->layers[l].P_q);
+            asif_q4_packed_free(&M->layers[l].P_k);
+            asif_q4_packed_free(&M->layers[l].P_v);
+            asif_q4_packed_free(&M->layers[l].P_o);
+            asif_q4_packed_free(&M->layers[l].P_gate);
+            asif_q4_packed_free(&M->layers[l].P_up);
+            asif_q4_packed_free(&M->layers[l].P_down);
         }
         free(M->layers);
     }
@@ -342,6 +353,18 @@ static inline int asif_smol_load_gguf(const char *path, AsIfSmolModel *M) {
             !L->W_o || !L->W_gate || !L->W_up || !L->W_down) {
             asif_smol_free(M); return -1;
         }
+        if (asif_q4_pack(L->W_q,    M->D,   nb_d,  &L->P_q) != 0 ||
+            asif_q4_pack(L->W_k,    kv_dim, nb_d,  &L->P_k) != 0 ||
+            asif_q4_pack(L->W_v,    kv_dim, nb_d,  &L->P_v) != 0 ||
+            asif_q4_pack(L->W_o,    M->D,   nb_d,  &L->P_o) != 0 ||
+            asif_q4_pack(L->W_gate, M->D_ff, nb_d, &L->P_gate) != 0 ||
+            asif_q4_pack(L->W_up,   M->D_ff, nb_d, &L->P_up) != 0 ||
+            asif_q4_pack(L->W_down, M->D,   nb_ff, &L->P_down) != 0) {
+            asif_smol_free(M); return -1;
+        }
+    }
+    if (asif_q4_pack(M->output_weight, M->vocab, nb_d, &M->P_output) != 0) {
+        asif_smol_free(M); return -1;
     }
     return 0;
 }
@@ -360,14 +383,34 @@ static inline void asif_smol_embed_token(const AsIfSmolModel *M, uint32_t tok, f
     }
 }
 
-/* Bit-exact row-partitioned persistent thread pool for Q4_0 x Q8_0 GEMV/GEMM.
- * Every output row (m, b) computes the EXACT canonical block order, so 8T and B>1
- * produce 0 bit diffs vs 1T B=1! */
+/* Bit-exact row-partitioned persistent thread pool for packed Q4_0 x Q8_0 GEMV/GEMM
+ * and independent per-token prefill stages (0 bit diffs vs 1T B=1!). */
+static inline void asif_cpu_pause(void) {
+#if defined(__x86_64__)
+    __asm__ volatile("pause" ::: "memory");
+#elif defined(__aarch64__)
+    __asm__ volatile("yield" ::: "memory");
+#endif
+}
+
+typedef void (*AsIfRangeFn)(void *ctx, size_t i0, size_t i1);
+
 typedef struct {
+    int mode; /* 0 = single GEMM, 1 = range fn, 2 = multi-GEMM (fused QKV / Gate+Up) */
     const AsIfQ4Block *W;
+    const AsIfQ4Packed *P;
     const AsIfQ8Block *X;
     float *Y;
     size_t M, nb, B;
+    /* Multi-GEMM up to 3 matrices sharing X & B */
+    int n_mats;
+    const AsIfQ4Block *Wm[3];
+    const AsIfQ4Packed *Pm[3];
+    float *Ym[3];
+    size_t Mm[3];
+    AsIfRangeFn fn;
+    void *ctx;
+    size_t N;
 } AsIfGemmJob;
 
 typedef struct {
@@ -385,20 +428,47 @@ typedef struct {
 } AsIfPoolArg;
 
 static inline void asif_gemm_slice(const AsIfGemmJob *J, int tid, int nt) {
-    size_t M = J->M, nb = J->nb, B = J->B;
-    size_t chunk = ((M + (size_t)nt - 1u) / (size_t)nt + 3u) & ~(size_t)3u;
-    size_t r0 = (size_t)tid * chunk;
-    if (r0 >= M) return;
-    size_t r1 = r0 + chunk;
-    if (r1 > M) r1 = M;
-    /* Tile rows in strips of 64 so W stays hot in L1 across all B prompt tokens! */
-    for (size_t rm = r0; rm < r1; rm += 64u) {
-        size_t rows = (r1 - rm < 64u) ? (r1 - rm) : 64u;
-        const AsIfQ4Block *Wr = J->W + rm * nb;
-        for (size_t b = 0; b < B; b++) {
-            as_if_q4_q8_gemv_fast(Wr, J->X + b * nb, J->Y + b * M + rm, rows, nb);
-        }
+    if (J->mode == 1) {
+        size_t chunk = (J->N + (size_t)nt - 1u) / (size_t)nt;
+        size_t i0 = (size_t)tid * chunk;
+        if (i0 >= J->N) return;
+        size_t i1 = i0 + chunk;
+        if (i1 > J->N) i1 = J->N;
+        J->fn(J->ctx, i0, i1);
+        return;
     }
+    if (J->mode == 2) {
+        size_t total_panels = 0;
+        for (int k = 0; k < J->n_mats; k++) total_panels += (J->Mm[k] + 15u) >> 4;
+        size_t p_per_t = (total_panels + (size_t)nt - 1u) / (size_t)nt;
+        size_t p0 = (size_t)tid * p_per_t;
+        if (p0 >= total_panels) return;
+        size_t p1 = p0 + p_per_t;
+        if (p1 > total_panels) p1 = total_panels;
+        size_t cur = 0;
+        for (int k = 0; k < J->n_mats; k++) {
+            size_t np = (J->Mm[k] + 15u) >> 4;
+            size_t lo = (p0 > cur) ? (p0 - cur) : 0u;
+            size_t hi = (p1 < cur + np) ? (p1 - cur) : np;
+            if (p0 < cur + np && p1 > cur && lo < hi) {
+                size_t r0 = lo << 4;
+                size_t r1 = hi << 4;
+                if (r1 > J->Mm[k]) r1 = J->Mm[k];
+                asif_q4_packed_gemm_range(J->Wm[k], J->Pm[k], J->X, J->Ym[k],
+                                          J->Mm[k], J->nb, J->B, r0, r1);
+            }
+            cur += np;
+        }
+        return;
+    }
+    size_t M = J->M, nb = J->nb, B = J->B;
+    size_t n_panels = (M + 15u) >> 4;
+    size_t p_per_t = (n_panels + (size_t)nt - 1u) / (size_t)nt;
+    size_t r0 = ((size_t)tid * p_per_t) << 4;
+    if (r0 >= M) return;
+    size_t r1 = r0 + (p_per_t << 4);
+    if (r1 > M) r1 = M;
+    asif_q4_packed_gemm_range(J->W, J->P, J->X, J->Y, M, nb, B, r0, r1);
 }
 
 static void *asif_pool_worker(void *arg) {
@@ -411,6 +481,7 @@ static void *asif_pool_worker(void *arg) {
         uint64_t g;
         while ((g = atomic_load_explicit(&P->gen, memory_order_acquire)) == seen) {
             if (atomic_load_explicit(&P->stop, memory_order_relaxed)) return NULL;
+            asif_cpu_pause();
         }
         seen = g;
         asif_gemm_slice(&P->job, tid, P->n_threads);
@@ -441,11 +512,8 @@ static inline void asif_pool_destroy(AsIfPool *P) {
     free(P);
 }
 
-static inline void asif_q4_q8_gemm_pool(AsIfPool *P,
-                                        const AsIfQ4Block *W, const AsIfQ8Block *X,
-                                        float *Y, size_t M, size_t nb, size_t B) {
-    AsIfGemmJob J = { W, X, Y, M, nb, B };
-    if (!P || P->n_threads <= 1 || M < 64u) {
+static inline void asif_pool_dispatch(AsIfPool *P, AsIfGemmJob J) {
+    if (!P || P->n_threads <= 1) {
         asif_gemm_slice(&J, 0, 1);
         return;
     }
@@ -454,7 +522,46 @@ static inline void asif_q4_q8_gemm_pool(AsIfPool *P,
     atomic_fetch_add_explicit(&P->gen, 1, memory_order_release);
     asif_gemm_slice(&J, 0, P->n_threads);
     int need = P->n_threads - 1;
-    while (atomic_load_explicit(&P->done_cnt, memory_order_acquire) < need) { /* spin */ }
+    while (atomic_load_explicit(&P->done_cnt, memory_order_acquire) < need) { asif_cpu_pause(); }
+}
+
+static inline void asif_q4_q8_gemm_pool(AsIfPool *P,
+                                        const AsIfQ4Block *W, const AsIfQ4Packed *WP,
+                                        const AsIfQ8Block *X,
+                                        float *Y, size_t M, size_t nb, size_t B) {
+    AsIfGemmJob J;
+    memset(&J, 0, sizeof(J));
+    J.mode = 0; J.W = W; J.P = WP; J.X = X; J.Y = Y; J.M = M; J.nb = nb; J.B = B;
+    if (!P || P->n_threads <= 1 || M < 64u) {
+        asif_gemm_slice(&J, 0, 1);
+        return;
+    }
+    asif_pool_dispatch(P, J);
+}
+
+static inline void asif_q4_q8_gemm_multi(AsIfPool *P, int n_mats,
+                                         const AsIfQ4Block *const *Wm,
+                                         const AsIfQ4Packed *const *Pm,
+                                         float *const *Ym, const size_t *Mm,
+                                         const AsIfQ8Block *X, size_t nb, size_t B) {
+    AsIfGemmJob J;
+    memset(&J, 0, sizeof(J));
+    J.mode = 2; J.n_mats = n_mats; J.X = X; J.nb = nb; J.B = B;
+    for (int k = 0; k < n_mats; k++) {
+        J.Wm[k] = Wm[k]; J.Pm[k] = Pm[k]; J.Ym[k] = Ym[k]; J.Mm[k] = Mm[k];
+    }
+    asif_pool_dispatch(P, J);
+}
+
+static inline void asif_pool_for(AsIfPool *P, size_t N, AsIfRangeFn fn, void *ctx) {
+    AsIfGemmJob J;
+    memset(&J, 0, sizeof(J));
+    J.mode = 1; J.fn = fn; J.ctx = ctx; J.N = N;
+    if (!P || P->n_threads <= 1 || N < 4u) {
+        fn(ctx, 0, N);
+        return;
+    }
+    asif_pool_dispatch(P, J);
 }
 
 /* Single-token autoregressive forward step across all M->n_layers layers.
@@ -485,9 +592,13 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
 
         as_if_rmsnorm32_row(x1, h, L->attn_norm, D, M->eps);
         asif_e8m0_quantize_q8(x1, qd, nb_d);
-        asif_q4_q8_gemm_pool(pool, L->W_q, qd, q, D, nb_d, 1);
-        asif_q4_q8_gemm_pool(pool, L->W_k, qd, k, kv_dim, nb_d, 1);
-        asif_q4_q8_gemm_pool(pool, L->W_v, qd, v, kv_dim, nb_d, 1);
+        {
+            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
+            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
+            float *y3[3]              = { q, k, v };
+            size_t m3[3]              = { D, kv_dim, kv_dim };
+            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
+        }
 
         asif_rope_apply_base(q, M->n_heads,    pos, M->rope_neg_step_bits);
         asif_rope_apply_base(k, M->n_heads_kv, pos, M->rope_neg_step_bits);
@@ -498,29 +609,98 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
 
         asif_mha_pow2_causal_gqa(q, Kl, Vl, attn, M->n_heads, M->n_heads_kv, max_t, (size_t)pos + 1u);
         asif_e8m0_quantize_q8(attn, qd, nb_d);
-        asif_q4_q8_gemm_pool(pool, L->W_o, qd, o, D, nb_d, 1);
+        asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, qd, o, D, nb_d, 1);
         asif_vec_add_f32(h, o, h_mid, D);
 
         as_if_rmsnorm32_row(x1, h_mid, L->ffn_norm, D, M->eps);
         asif_e8m0_quantize_q8(x1, qd, nb_d);
-        asif_q4_q8_gemm_pool(pool, L->W_gate, qd, gate, D_ff, nb_d, 1);
-        asif_q4_q8_gemm_pool(pool, L->W_up,   qd, up,   D_ff, nb_d, 1);
+        {
+            const AsIfQ4Block *w2[2]  = { L->W_gate, L->W_up };
+            const AsIfQ4Packed *p2[2] = { &L->P_gate, &L->P_up };
+            float *y2[2]              = { gate, up };
+            size_t m2[2]              = { D_ff, D_ff };
+            asif_q4_q8_gemm_multi(pool, 2, w2, p2, y2, m2, qd, nb_d, 1);
+        }
         asif_swiglu_f32(gate, up, ffn, D_ff);
         asif_e8m0_quantize_q8(ffn, qff, nb_ff);
-        asif_q4_q8_gemm_pool(pool, L->W_down, qff, down, D, nb_ff, 1);
+        asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, qff, down, D, nb_ff, 1);
         asif_vec_add_f32(h_mid, down, h, D);
     }
 
     if (!logits_out) return 0u;
     as_if_rmsnorm32_row(x1, h, M->output_norm, D, M->eps);
     asif_e8m0_quantize_q8(x1, qd, nb_d);
-    asif_q4_q8_gemm_pool(pool, M->output_weight, qd, logits_out, M->vocab, nb_d, 1);
+    asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, qd, logits_out, M->vocab, nb_d, 1);
     return asif_greedy_argmax(logits_out, M->vocab);
+}
+
+typedef struct {
+    const AsIfSmolModel *M;
+    const AsIfSmolLayer *L;
+    uint32_t pos0;
+    size_t max_t;
+    float *H, *X1, *Q, *K, *V, *Attn, *O, *Gate, *Up, *Ffn, *Kl, *Vl;
+    AsIfQ8Block *Qd, *Qff;
+} AsIfPrefillCtx;
+
+static void asif_pf_norm1(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D, nb_d = D / 32u;
+    for (size_t b = b0; b < b1; b++) {
+        as_if_rmsnorm32_row(C->X1 + b * D, C->H + b * D, C->L->attn_norm, D, C->M->eps);
+        asif_e8m0_quantize_q8(C->X1 + b * D, C->Qd + b * nb_d, nb_d);
+    }
+}
+static void asif_pf_rope_kv(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D, kv_dim = C->M->n_heads_kv * C->M->d_head;
+    for (size_t b = b0; b < b1; b++) {
+        uint32_t pos = C->pos0 + (uint32_t)b;
+        asif_rope_apply_base(C->Q + b * D,      C->M->n_heads,    pos, C->M->rope_neg_step_bits);
+        asif_rope_apply_base(C->K + b * kv_dim, C->M->n_heads_kv, pos, C->M->rope_neg_step_bits);
+        for (size_t kh = 0; kh < C->M->n_heads_kv; kh++) {
+            memcpy(C->Kl + (kh * C->max_t + (size_t)pos) * 64u, C->K + b * kv_dim + kh * 64u, 64u * sizeof(float));
+            memcpy(C->Vl + (kh * C->max_t + (size_t)pos) * 64u, C->V + b * kv_dim + kh * 64u, 64u * sizeof(float));
+        }
+    }
+}
+static void asif_pf_mha(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D, nb_d = D / 32u;
+    for (size_t b = b0; b < b1; b++) {
+        uint32_t pos = C->pos0 + (uint32_t)b;
+        asif_mha_pow2_causal_gqa(C->Q + b * D, C->Kl, C->Vl, C->Attn + b * D,
+                                 C->M->n_heads, C->M->n_heads_kv, C->max_t, (size_t)pos + 1u);
+        asif_e8m0_quantize_q8(C->Attn + b * D, C->Qd + b * nb_d, nb_d);
+    }
+}
+static void asif_pf_res_norm2(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D, nb_d = D / 32u;
+    for (size_t b = b0; b < b1; b++) {
+        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
+        as_if_rmsnorm32_row(C->X1 + b * D, C->H + b * D, C->L->ffn_norm, D, C->M->eps);
+        asif_e8m0_quantize_q8(C->X1 + b * D, C->Qd + b * nb_d, nb_d);
+    }
+}
+static void asif_pf_swiglu(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D_ff = C->M->D_ff, nb_ff = D_ff / 32u;
+    for (size_t b = b0; b < b1; b++) {
+        asif_swiglu_f32(C->Gate + b * D_ff, C->Up + b * D_ff, C->Ffn + b * D_ff, D_ff);
+        asif_e8m0_quantize_q8(C->Ffn + b * D_ff, C->Qff + b * nb_ff, nb_ff);
+    }
+}
+static void asif_pf_res2(void *p, size_t b0, size_t b1) {
+    AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
+    size_t D = C->M->D;
+    for (size_t b = b0; b < b1; b++)
+        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
 }
 
 /* Batched prompt prefill of B tokens starting at pos0.
  * Computes the EXACT same canonical IEEE-754 operations per token as B=1 sequential prefill,
- * while reusing weight matrices in L1/L2 cache across all B tokens (0 bit diffs vs B=1!). */
+ * while reusing packed weight tiles in L1 cache across all B tokens (0 bit diffs vs B=1!). */
 static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
                                                uint32_t pos0,
                                                const uint32_t *toks,
@@ -550,54 +730,41 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
 
     for (size_t b = 0; b < B; b++) asif_smol_embed_token(M, toks[b], H + b * D);
 
+    AsIfPrefillCtx ctx = { M, NULL, pos0, max_t, H, X1, Q, K, V, Attn, O, Gate, Up, Ffn, NULL, NULL, Qd, Qff };
     for (uint32_t l = 0; l < M->n_layers; l++) {
         const AsIfSmolLayer *L = &M->layers[l];
-        float *Kl = K_cache + (size_t)l * kv_layer_stride;
-        float *Vl = V_cache + (size_t)l * kv_layer_stride;
+        ctx.L  = L;
+        ctx.Kl = K_cache + (size_t)l * kv_layer_stride;
+        ctx.Vl = V_cache + (size_t)l * kv_layer_stride;
 
-        for (size_t b = 0; b < B; b++) {
-            as_if_rmsnorm32_row(X1 + b * D, H + b * D, L->attn_norm, D, M->eps);
-            asif_e8m0_quantize_q8(X1 + b * D, Qd + b * nb_d, nb_d);
+        asif_pool_for(pool, B, asif_pf_norm1, &ctx);
+        {
+            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
+            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
+            float *y3[3]              = { Q, K, V };
+            size_t m3[3]              = { D, kv_dim, kv_dim };
+            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, Qd, nb_d, B);
         }
-        asif_q4_q8_gemm_pool(pool, L->W_q, Qd, Q, D, nb_d, B);
-        asif_q4_q8_gemm_pool(pool, L->W_k, Qd, K, kv_dim, nb_d, B);
-        asif_q4_q8_gemm_pool(pool, L->W_v, Qd, V, kv_dim, nb_d, B);
 
-        for (size_t b = 0; b < B; b++) {
-            uint32_t p = pos0 + (uint32_t)b;
-            asif_rope_apply_base(Q + b * D,      M->n_heads,    p, M->rope_neg_step_bits);
-            asif_rope_apply_base(K + b * kv_dim, M->n_heads_kv, p, M->rope_neg_step_bits);
-            for (size_t kh = 0; kh < M->n_heads_kv; kh++) {
-                memcpy(Kl + (kh * max_t + (size_t)p) * 64u, K + b * kv_dim + kh * 64u, 64u * sizeof(float));
-                memcpy(Vl + (kh * max_t + (size_t)p) * 64u, V + b * kv_dim + kh * 64u, 64u * sizeof(float));
-            }
+        asif_pool_for(pool, B, asif_pf_rope_kv, &ctx);
+        asif_pool_for(pool, B, asif_pf_mha, &ctx);
+        asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, Qd, O, D, nb_d, B);
+        asif_pool_for(pool, B, asif_pf_res_norm2, &ctx);
+        {
+            const AsIfQ4Block *w2[2]  = { L->W_gate, L->W_up };
+            const AsIfQ4Packed *p2[2] = { &L->P_gate, &L->P_up };
+            float *y2[2]              = { Gate, Up };
+            size_t m2[2]              = { D_ff, D_ff };
+            asif_q4_q8_gemm_multi(pool, 2, w2, p2, y2, m2, Qd, nb_d, B);
         }
-        for (size_t b = 0; b < B; b++) {
-            uint32_t p = pos0 + (uint32_t)b;
-            asif_mha_pow2_causal_gqa(Q + b * D, Kl, Vl, Attn + b * D,
-                                     M->n_heads, M->n_heads_kv, max_t, (size_t)p + 1u);
-            asif_e8m0_quantize_q8(Attn + b * D, Qd + b * nb_d, nb_d);
-        }
-        asif_q4_q8_gemm_pool(pool, L->W_o, Qd, O, D, nb_d, B);
-        for (size_t b = 0; b < B; b++) {
-            asif_vec_add_f32(H + b * D, O + b * D, H + b * D, D);
-            as_if_rmsnorm32_row(X1 + b * D, H + b * D, L->ffn_norm, D, M->eps);
-            asif_e8m0_quantize_q8(X1 + b * D, Qd + b * nb_d, nb_d);
-        }
-        asif_q4_q8_gemm_pool(pool, L->W_gate, Qd, Gate, D_ff, nb_d, B);
-        asif_q4_q8_gemm_pool(pool, L->W_up,   Qd, Up,   D_ff, nb_d, B);
-        for (size_t b = 0; b < B; b++) {
-            asif_swiglu_f32(Gate + b * D_ff, Up + b * D_ff, Ffn + b * D_ff, D_ff);
-            asif_e8m0_quantize_q8(Ffn + b * D_ff, Qff + b * nb_ff, nb_ff);
-        }
-        asif_q4_q8_gemm_pool(pool, L->W_down, Qff, O, D, nb_ff, B);
-        for (size_t b = 0; b < B; b++)
-            asif_vec_add_f32(H + b * D, O + b * D, H + b * D, D);
+        asif_pool_for(pool, B, asif_pf_swiglu, &ctx);
+        asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, Qff, O, D, nb_ff, B);
+        asif_pool_for(pool, B, asif_pf_res2, &ctx);
     }
 
     as_if_rmsnorm32_row(X1, H + (B - 1u) * D, M->output_norm, D, M->eps);
     asif_e8m0_quantize_q8(X1, Qd, nb_d);
-    asif_q4_q8_gemm_pool(pool, M->output_weight, Qd, last_logits_out, M->vocab, nb_d, 1);
+    asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, Qd, last_logits_out, M->vocab, nb_d, 1);
     uint32_t next_tok = asif_greedy_argmax(last_logits_out, M->vocab);
 
     free(H); free(X1); free(Q); free(K); free(V); free(Attn); free(O);

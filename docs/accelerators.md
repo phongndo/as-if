@@ -1,18 +1,38 @@
-# Cloud Accelerator Suites: NVIDIA H100 (CUDA/PTX) & Google TPU v6e (JAX/Pallas)
+# Cloud Accelerator Suites: NVIDIA CUDA (L4 / T4 / H100) & Google TPU (v6e / v5e)
 
 ## Evidence Tier (Honest Classification)
 
-- **Locally Pre-Validated (NOT yet executed on physical cloud H100 or Cloud TPU v6e)**:
-  1. **Hopper `sm_90` NVPTX Codegen (`make cuda-ptx-check`)**: `kernels/cuda/asif_cuda_math.h` and `kernels/cuda/asif_h100_ptx_probe.c` compile cleanly under LLVM 23 (`clang -D__NVPTX__ -O3 -fno-fast-math -ffp-contract=off -S -emit-llvm` → `llc -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 -fp-contract=off`) with **119 exact `div.rn.f32`/`fma.rn.f32`/`add.rn.f32`/`mul.rn.f32` instructions** and **0 approximate `rcp.approx`/`rsqrt.approx`/`div.approx`/`sqrt.approx` leaks**.
-  2. **TPU v6e Stdlib IEEE-754 Dry-Run (`make tpu-dryrun`)**: `kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib` executes locally on `z` with zero external packages and verifies `BF16` RNE (`0x00010000 -> 0x0001`), exact `hypot(x, y) < r`, and `OnlineSoftmax(2048)` matching the exact 4-silicon canonical hash **`5c53b4e5dc8cbbfc`** (`0 / 2,048` bit diffs).
-  3. **Colab Notebook Integrity (`make colab-check`)**: Both `colab/nvidia_h100_suite.ipynb` and `colab/tpu_v6e_suite.ipynb` are deterministically generated from the tested kernel files via `tools/gen_colab_notebooks.py` and validated as strict `nbformat 4.5` JSON.
+- **Physical Cloud Silicon Validated (3rd Vendor — NVIDIA CUDA 13.0, Driver 580.82.07)**:
+  1. **NVIDIA L4 (Ada Lovelace `SM 8.9`, 58 SMs, 23 GiB)** — archived at `.local/evidence/nvidia_l4_evidence.json`:
+     - **0 / 9 suite failures** and **0 bit differences** against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 `SDOT`, and Apple M5 Pro Metal 4 GPU across **all 16 canonical hashes**!
+     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cbrtf_cr`**: **`0 / 4,294,967,296`** errors (vs NVIDIA CUDA `cbrtf`: **`517,699,732 / 4,294,967,296` = 12.05%** errors!) at **`32.15 Gelem/s`** vs CUDA `cbrtf` **`32.10 Gelem/s`** (**1.002×**, zero overhead for 0-ULP!).
+     - **Exhaustive All-$2^{32}$ (`4,294,967,296` inputs) `cr_rsqrtf` (zero FP64/sqrt/div)**: **`0 / 4,294,967,296`** errors (vs NVIDIA CUDA `rsqrtf`: **`463,314,104`** errors = 21.6% of positives; IEEE `1.0f/sqrtf(x)`: **`556,013,448`** double-rounding errors = 25.9%!) at **`32.03 Gelem/s`** (matches `1/sqrtf` `32.03 Gelem/s`, **2.29× faster** than FP64 `14.01 Gelem/s`!).
+     - **`cuobjdump` PTX/SASS audit**: `5,408` PTX lines, `12,856` `sm_89` SASS lines, **`0` approximate PTX leaks** (`rcp.approx`, `rsqrt.approx`, `div.approx`, `sqrt.approx`) inside all `as-if` kernels!
+     - **Throughput**: `OnlineSoftmax(64×2048) = 54.4 µs` (vs PyTorch `10.9 µs`), `RMSNorm32(64×4096) = 26.2 µs`, `Q4_0 × Q8_0(1024×4096) = 48.0 GMAC/s`, `8-Stage TransformerLayer(B=16) = 40,880 tok/s`, `32-Step Autoreg = 5.50 ms`.
+     - **Real PyTorch/cuBLAS `B=1` vs `B=64` Matmul Drift (`576×576`)**: **`482 / 576` (83.7%)** drifted outputs with `allow_tf32=False` (strict FP32 cuBLAS) and **`576 / 576` (100.0%)** drifted outputs with `allow_tf32=True`!
+  2. **NVIDIA Tesla T4 (Turing `SM 7.5`, 40 SMs, 15 GiB)** — archived at `.local/evidence/nvidia_t4_evidence.json`:
+     - **0 / 9 suite failures**, **0 bit differences** across all 16 canonical hashes, **0 approx PTX leaks** (`12,552` `sm_75` SASS lines).
+     - `cbrtf_cr`: **`0 / 4,194,304`** errors (vs CUDA `cbrtf` `388,994 / 4,194,304`) at **`30.52 Gelem/s`** (vs `30.62 Gelem/s`).
+     - `cr_rsqrtf`: **`0 / 17,956,864`** errors (all $2^{24}$ mantissas + subnormals + edges; vs CUDA `rsqrtf` `3,869,436`, `1/sqrtf` `4,675,625`) at **`30.12 Gelem/s`** (**4.16× faster** than FP64 `7.24 Gelem/s`).
+     - PyTorch/cuBLAS `B=1` vs `B=64` drift: **`509 / 576` (88.4%)** in FP32.
+- **Locally Pre-Validated (Awaiting Cloud Capacity — Temporary HTTP 503 on Colab `H100`, `A100`, `G4`, `V6E1`, `V5E1`)**:
+  1. **Hopper `sm_90` NVPTX Codegen (`make cuda-ptx-check`)**: `kernels/cuda/asif_cuda_math.h` and `kernels/cuda/asif_h100_ptx_probe.c` compile cleanly under LLVM 23 (`clang -D__NVPTX__ -O3 -fno-fast-math -ffp-contract=off -S -emit-llvm` → `llc -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 -fp-contract=off`) with **170+ exact `.rn.f32` instructions** and **0 approximate PTX leaks**.
+  2. **TPU v6e / v5e Stdlib IEEE-754 Dry-Run (`make tpu-dryrun`)**: `kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib` executes locally on `z` with zero external packages and verifies `BF16` RNE (`0x00010000 -> 0x0001`), exact `hypot(x, y) < r`, `OnlineSoftmax(2048) = 5c53b4e5dc8cbbfc`, `RMSNorm32(4096) = 46382772b7ce9e42`, and `FP8 E4M3 = 488d1106`.
+  3. **Colab Notebook Integrity (`make colab-check`)**: Both `colab/nvidia_h100_suite.ipynb` and `colab/tpu_v6e_suite.ipynb` are deterministically generated via `tools/gen_colab_notebooks.py` and pass `ruff format --check` and strict `nbformat 4.5` JSON validation.
 
-## 1-Click Google AI Ultra Colab Artifacts
+## Cross-Silicon Canonical Hash Matrix (6 Physical GPUs/CPUs Across 3 Vendors)
 
-- **NVIDIA H100 (`colab/nvidia_h100_suite.ipynb` + `kernels/cuda/asif_h100.cu`)**:
-  - Compiles with `nvcc -O3 -arch=sm_90 --fmad=false --prec-div=true --prec-sqrt=true` (auto-detecting GPU compute capability).
-  - Verifies bit-for-bit match against saved Zen 5 / RDNA 2 / Apple M5 Pro hashes (`bf16`, `hypot_lt`, pure-FP32 0-ULP `cbrtf`, `OnlineSoftmax 5c53b4e5dc8cbbfc`, 8-stage `TransformerLayer 8c988058286cebd9 / 85e17018a97439a4 / f1b188410e6452ba / tok=225`, 32-step `Autoreg 4050217ca0ebf835 / 6e41335a2ea4611c / 868c1ccd8f8dcd32 / 76f5bb48cd7f2ddd`).
-  - Automatically captures `cuobjdump --dump-sass` & `cuobjdump --dump-ptx`, audits zero approx PTX leaks, benchmarks against PyTorch/cuBLAS (measuring `B=1` vs `B=64` cuBLAS bit diffs), and exports `asif_h100_evidence.json`.
-- **Google TPU v6e (`colab/tpu_v6e_suite.ipynb` + `kernels/tpu/asif_tpu_v6e.py`)**:
-  - Enforces `jax_default_matmul_precision="highest"` and exact IEEE-754 `lax.mul`/`lax.add`/`lax.div`/`lax.sqrt`/`lax.bitcast_convert_type`.
-  - Verifies `BF16` RNE, `OnlineSoftmax(2048) = 5c53b4e5dc8cbbfc`, and `RMSNorm32(576)`, benchmarks against `jax.nn.softmax` (recording exact bit-diff counts) and TPU default MXU vs `Precision.HIGHEST` `B=1` vs `B=64` matmul drift, and exports `asif_tpu_v6e_evidence.json`.
+| Kernel / Suite | Canonical Hash | AMD Zen 5 | AMD RDNA 2 | Apple M5 ARM64 | Apple M5 Metal 4 | NVIDIA L4 (`sm_89`) | NVIDIA T4 (`sm_75`) |
+|---|---|---|---|---|---|---|---|
+| `BF16 RNE` (`0x00010000`) | `0x0001` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `cr_rsqrtf` (0-ULP pure-FP32) | `0` err / $2^{32}$ | PASS | PASS | PASS | PASS | **PASS ($2^{32}$)** | PASS ($2^{24}$+) |
+| `cbrtf_cr` (0-ULP pure-FP32) | `0` err / $2^{32}$ | PASS | PASS ($2^{32}$) | PASS | PASS | **PASS ($2^{32}$)** | PASS ($2^{22}$) |
+| `OnlineSoftmax(2048)` | `5c53b4e5dc8cbbfc` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `RMSNorm32(4096)` | `46382772b7ce9e42` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `Q4_0 × Q8_0 (1024×4096)` | `88f781674f057025` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `8-Stage Transformer (B=16)` | `8c988058286cebd9` / `tok=225` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `32-Step Autoreg RoPE+KV` | `4050217ca0ebf835` | PASS | PASS | PASS | PASS | PASS | PASS |
+| `MXFP4 (1024×1024)` | `ce3d2d8ef3081efc` | PASS | — | PASS | — | PASS | PASS |
+| `FP8 E4M3 (4096)` | `488d1106` | PASS | — | PASS | — | PASS | PASS |
+| `MoE Top-8/256 (dense ties)` | `640378212d2f2641` | PASS | — | PASS | — | PASS | PASS |
+| `DDP AllReduce + 16-Step AdamW` | `ae5ca3912830072f` (`0/1024`) | PASS | — | PASS | — | PASS | PASS |

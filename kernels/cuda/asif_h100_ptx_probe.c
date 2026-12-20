@@ -17,6 +17,10 @@ void ptx_cbrtf_cr_kernel(const float *x, float *out, uint32_t i) {
     out[i] = asif_cbrtf_cr(x[i]);
 }
 
+void ptx_rsqrtf_cr_kernel(const float *x, float *out, uint32_t i) {
+    out[i] = asif_rsqrtf_cr(x[i]);
+}
+
 void ptx_exp2_sigmoid_rope_kernel(const float *x, float *out, uint32_t pos, uint32_t j, uint32_t i) {
     float c, s;
     asif_sincos_cw(asif_mul((float)pos, asif_rope_inv_freq(j, 0xbf04e08bu)), &c, &s);

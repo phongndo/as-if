@@ -109,68 +109,61 @@ ASIF_HD int asif_hypot_lt_f32(float x, float y, float r) {
     return diff > 0.0 ? 1 : 0;
 }
 
-/* 3. Pure-FP32 TwoProd + Halley 0-ULP correctly-rounded cbrtf (zero FP64!). */
+/* 3. Pure-FP32 TwoProd + Halley 0-ULP correctly-rounded cbrtf (zero FP64!).
+ * Matches kernels/x86_64/cbrt.h (as_if_cbrtf_core16): degree-6 Chebyshev Estrin seed
+ * (~21.9 bits) + exact TwoProd residual + 1 Halley cubic step -> 0 / 2^32 errors! */
 ASIF_HD float asif_cbrtf_cr(float x) {
-    uint32_t ux = asif_f2u(x);
-    uint32_t sign = ux & 0x80000000u;
-    uint32_t ax = ux & 0x7FFFFFFFu;
-    if (ax == 0u || ax >= 0x7F800000u) return x;
-    int exp_adj = 0;
-    float a = asif_u2f(ax);
-    if (ax < 0x00800000u) {
-        a = asif_mul(a, 16777216.0f); /* * 2^24 */
-        exp_adj = -8;
-        ax = asif_f2u(a);
+    uint32_t u = asif_f2u(x);
+    uint32_t au = u << 1;
+    if (au == 0u) return x;
+    if (au >= (0xffu << 24)) return asif_add(x, x);
+    int sub = 0;
+    if (au < (1u << 24)) {
+        x = asif_mul(x, 16777216.0f); /* * 2^24 (exact) */
+        u = asif_f2u(x);
+        au = u << 1;
+        sub = 1;
     }
-    /* Kahan bit-hack initial guess + 2 Halley steps + exact TwoProd residual polish */
-    uint32_t iy = (ax / 3u) + 0x2a517d47u;
-    float y = asif_u2f(iy);
-    for (int it = 0; it < 2; it++) {
-        float y3 = asif_mul(asif_mul(y, y), y);
-        float num = asif_add(y3, asif_add(a, a));
-        float den = asif_add(asif_add(y3, y3), a);
-        y = asif_mul(y, asif_div(num, den));
-    }
-    /* Exact TwoProd residual y^3 - a using FMA error-free transform */
+    uint32_t e = au >> 24;
+    uint32_t ep = e + 2u;
+    uint32_t q = (ep * 43691u) >> 17;
+    uint32_t r = ep - (q + (q << 1));
+
+    uint32_t zi = (u & 0x007fffffu) | 0x3f800000u;
+    float z = asif_u2f(zi);
+    float X = asif_u2f(zi + (r << 23));
+
+    const float c0 =  0x1.cb68fap-2f;
+    const float c1 =  0x1.e33114p-1f;
+    const float c2 = -0x1.4f6526p-1f;
+    const float c3 =  0x1.8026acp-2f;
+    const float c4 = -0x1.1d2e56p-3f;
+    const float c5 =  0x1.e34626p-6f;
+    const float c6 = -0x1.6254d6p-9f;
+    float z2 = asif_mul(z, z);
+    float z4 = asif_mul(z2, z2);
+    float p01 = asif_fma(c1, z, c0);
+    float p23 = asif_fma(c3, z, c2);
+    float p45 = asif_fma(c5, z, c4);
+    float p46 = asif_fma(c6, z2, p45);
+    float yz  = asif_fma(p46, z4, asif_fma(p23, z2, p01));
+    float esc = (r == 0u) ? 1.0f : ((r == 1u) ? 0x1.428a3p+0f : 0x1.965feap+0f);
+    float y   = asif_mul(yz, esc);
+
     float y2_hi = asif_mul(y, y);
     float y2_lo = asif_fma(y, y, -y2_hi);
     float y3_hi = asif_mul(y2_hi, y);
-    float y3_lo = asif_fma(y2_hi, y, -y3_hi);
-    y3_lo = asif_fma(y2_lo, y, y3_lo);
-    float err = asif_add(asif_sub(y3_hi, a), y3_lo);
-    float corr = asif_div(err, asif_mul(3.0f, y2_hi));
-    y = asif_sub(y, corr);
-    /* Final 1-ULP exact tie/neighbor check */
-    for (int step = 0; step < 2; step++) {
-        float s = asif_mul(y, y);
-        float slo = asif_fma(y, y, -s);
-        float c_hi = asif_mul(s, y);
-        float c_lo = asif_fma(s, y, -c_hi);
-        c_lo = asif_fma(slo, y, c_lo);
-        float r = asif_add(asif_sub(c_hi, a), c_lo);
-        uint32_t yu = asif_f2u(y);
-        if (r > 0.0f) {
-            float yn = asif_u2f(yu - 1u);
-            float mid = asif_mul(0.5f, asif_add(y, yn));
-            float m2 = asif_mul(mid, mid), m2l = asif_fma(mid, mid, -m2);
-            float m3 = asif_mul(m2, mid),  m3l = asif_fma(m2, mid, -m3);
-            m3l = asif_fma(m2l, mid, m3l);
-            float rm = asif_add(asif_sub(m3, a), m3l);
-            if (rm > 0.0f || (rm == 0.0f && (yu & 1u))) y = yn; else break;
-        } else if (r < 0.0f) {
-            float yp = asif_u2f(yu + 1u);
-            float mid = asif_mul(0.5f, asif_add(y, yp));
-            float m2 = asif_mul(mid, mid), m2l = asif_fma(mid, mid, -m2);
-            float m3 = asif_mul(m2, mid),  m3l = asif_fma(m2, mid, -m3);
-            m3l = asif_fma(m2l, mid, m3l);
-            float rm = asif_add(asif_sub(m3, a), m3l);
-            if (rm < 0.0f || (rm == 0.0f && (yu & 1u))) y = yp; else break;
-        } else {
-            break;
-        }
-    }
-    if (exp_adj != 0) y = asif_ldexp(y, exp_adj);
-    return asif_u2f(asif_f2u(y) | sign);
+    float y3_lo = asif_fma(y2_lo, y, asif_fma(y2_hi, y, -y3_hi));
+    float res   = asif_add(asif_sub(y3_hi, X), y3_lo);
+
+    float inv    = asif_div(1.0f, asif_mul(3.0f, y2_hi));
+    float delta1 = asif_mul(res, inv);
+    float res_h  = asif_fma(asif_mul(asif_mul(3.0f, y), delta1), delta1, res);
+    float yf     = asif_fma(-res_h, inv, y);
+
+    int32_t exp_shift = (int32_t)q - 43 - (sub ? 8 : 0);
+    uint32_t out_u = (asif_f2u(yf) + ((uint32_t)exp_shift << 23)) | (u & 0x80000000u);
+    return asif_u2f(out_u);
 }
 
 /* 4. Exact Power-of-Two Scale-Down matching AsIf.OnlineSoftmax.scaleDown */
@@ -238,6 +231,82 @@ ASIF_HD float asif_rope_inv_freq(uint32_t j, uint32_t neg_step_bits) {
     float y = asif_mul((float)j, asif_u2f(neg_step_bits));
     float nf = asif_floor(asif_add(y, 0.5f));
     return asif_ldexp(asif_exp2_poly(asif_sub(y, nf)), (int)nf);
+}
+
+/* 8. Pure-FP32 (zero FP64, zero sqrt, zero fdiv, zero approx PTX) 0-ULP cr_rsqrtf!
+ * Formally grounded in AsIf.Optimizations.RsqrtCR (`rsqrt_pow4_scale`,
+ * `rsqrt_twoprod_residual`, `rsqrt_midpoint_square_split`). */
+ASIF_HD float asif_rsqrtf_cr(float x) {
+    uint32_t ux = asif_f2u(x);
+    if (ux == 0x00000000u) return asif_u2f(0x7F800000u);
+    if (ux == 0x80000000u) return asif_u2f(0xFF800000u);
+    if ((ux & 0x7FFFFFFFu) > 0x7F800000u) return asif_add(x, x);
+    if (ux & 0x80000000u) return asif_u2f(0x7FC00000u);
+    if (ux == 0x7F800000u) return 0.0f;
+
+    int e = (int)(ux >> 23) - 127;
+    if (ux < 0x00800000u) {
+        x = asif_mul(x, 16777216.0f); /* * 2^24 (exact power of 4) */
+        ux = asif_f2u(x);
+        e = (int)(ux >> 23) - 127 - 24;
+    }
+    int k = (e >= 0) ? (e >> 1) : -((-e + 1) >> 1);
+    int odd = e - 2 * k;
+    float a = asif_u2f(((uint32_t)(127 + odd) << 23) | (ux & 0x007FFFFFu));
+
+    uint32_t ua = asif_f2u(a);
+    float y = asif_u2f(0x5f375a86u - (ua >> 1));
+    float ha = asif_mul(0.5f, a);
+    y = asif_mul(y, asif_fma(-ha, asif_mul(y, y), 1.5f));
+    y = asif_mul(y, asif_fma(-ha, asif_mul(y, y), 1.5f));
+
+    /* Exact TwoProd FMA residual: r = 1 - a*y^2 */
+    float y2_hi  = asif_mul(y, y);
+    float y2_lo  = asif_fma(y, y, -y2_hi);
+    float ay2_hi = asif_mul(a, y2_hi);
+    float ay2_lo = asif_fma(a, y2_hi, -ay2_hi);
+    ay2_lo = asif_fma(a, y2_lo, ay2_lo);
+    float r = asif_sub(asif_sub(1.0f, ay2_hi), ay2_lo);
+    y = asif_fma(asif_mul(0.5f, y), r, y);
+
+    /* Exact TwoProd midpoint tie-break */
+    float p_hi = asif_mul(y, y);
+    float p_lo = asif_fma(y, y, -p_hi);
+    float q_hi = asif_mul(a, p_hi);
+    float q_lo = asif_fma(a, p_hi, -q_hi);
+    q_lo = asif_fma(a, p_lo, q_lo);
+    float res = asif_add(asif_sub(q_hi, 1.0f), q_lo);
+    uint32_t yu = asif_f2u(y);
+    if (res > 0.0f) {
+        float yn   = asif_u2f(yu - 1u);
+        float h    = asif_mul(0.5f, asif_sub(y, yn));
+        float s_hi = asif_mul(yn, yn);
+        float s_lo = asif_fma(yn, yn, -s_hi);
+        float c1   = asif_mul(asif_mul(2.0f, yn), h);
+        float t_hi = asif_add(s_hi, c1);
+        float t_lo = asif_add(asif_add(asif_add(asif_sub(s_hi, t_hi), c1), s_lo), asif_mul(h, h));
+        float am_hi = asif_mul(a, t_hi);
+        float am_lo = asif_fma(a, t_hi, -am_hi);
+        am_lo = asif_fma(a, t_lo, am_lo);
+        float rm = asif_add(asif_sub(am_hi, 1.0f), am_lo);
+        if (rm > 0.0f || (rm == 0.0f && (yu & 1u))) y = yn;
+    } else if (res < 0.0f) {
+        float yp   = asif_u2f(yu + 1u);
+        float h    = asif_mul(0.5f, asif_sub(yp, y));
+        float s_hi = asif_mul(y, y);
+        float s_lo = asif_fma(y, y, -s_hi);
+        float c1   = asif_mul(asif_mul(2.0f, y), h);
+        float t_hi = asif_add(s_hi, c1);
+        float t_lo = asif_add(asif_add(asif_add(asif_sub(s_hi, t_hi), c1), s_lo), asif_mul(h, h));
+        float am_hi = asif_mul(a, t_hi);
+        float am_lo = asif_fma(a, t_hi, -am_hi);
+        am_lo = asif_fma(a, t_lo, am_lo);
+        float rm = asif_add(asif_sub(am_hi, 1.0f), am_lo);
+        if (rm < 0.0f || (rm == 0.0f && (yu & 1u))) y = yp;
+    }
+    uint32_t out_u = asif_f2u(y);
+    int out_e = (int)(out_u >> 23) - k;
+    return asif_u2f(((uint32_t)out_e << 23) | (out_u & 0x007FFFFFu));
 }
 
 #endif

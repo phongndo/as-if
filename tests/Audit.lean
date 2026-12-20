@@ -540,6 +540,11 @@ run_cmd do
 #print axioms AsIf.QuantDot.nat_le_2_24_exact_binary32
 #print axioms AsIf.QuantDot.mxfp4_e8m0_mul_factor_exact
 #print axioms AsIf.QuantDot.q4_q8_gemm_batch_invariant
+#print axioms AsIf.QuantDot.vnni_transpose4x4_sum
+#print axioms AsIf.QuantDot.perm16_lt
+#print axioms AsIf.QuantDot.perm16_involutive
+#print axioms AsIf.QuantDot.q4q8_tiled_panel_eq_rowwise
+#print axioms AsIf.QuantDot.q4q8_multi_matrix_eq_concat
 #print axioms AsIf.X86.QuantDot.decode_entry
 #print axioms AsIf.X86.QuantDot.decode_loop
 #print axioms AsIf.X86.QuantDot.decode_done
