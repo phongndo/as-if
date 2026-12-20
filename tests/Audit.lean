@@ -1429,3 +1429,12 @@ run_cmd do
 #print axioms AsIf.BaseTwoTables.exp2m1f_correct
 #print axioms AsIf.BaseTwoTables.log2f_correct
 #print axioms AsIf.BaseTwoTables.log2p1f_correct
+#print axioms AsIf.ExpCut.enclosure
+#print axioms AsIf.ExpCut.disjoint
+#print axioms AsIf.ExpCut.gt_sound
+#print axioms AsIf.ExpCut.lt_sound
+#print axioms AsIf.StrictRound.adjacent
+#print axioms AsIf.StrictRound.unique
+#print axioms AsIf.LogBoundary.certified
+#print axioms AsIf.LogBoundary.rounded_unique
+#print axioms AsIf.LogBoundary.double_rounding

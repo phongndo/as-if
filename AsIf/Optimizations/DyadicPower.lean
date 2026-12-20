@@ -125,4 +125,14 @@ theorem above_sound {B a b k m : Nat} (hB : 0 < B) (hb : 0 < b)
   rw [Nat.mul_right_comm (2^m)]
   exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_pos_right hv (Nat.pow_pos hb)) l
 
+/-- Rational comparisons when the estimated power is small enough to
+materialize its exponent. The estimates themselves are directed. -/
+theorem lower {B a b : Nat} (hB : 0 < B) (hb : 0 < b) (k : Nat) :
+    (estimate false B a b k).raw * b^(2^k) ≤ a^(2^k) * B :=
+  estimate_bound false hB hb k
+
+theorem upper {B a b : Nat} (hB : 0 < B) (hb : 0 < b) (k : Nat) :
+    a^(2^k) * B ≤ (estimate true B a b k).raw * b^(2^k) :=
+  estimate_bound true hB hb k
+
 end AsIf.DyadicPower

@@ -12,6 +12,8 @@ import AsIf.Optimizations.Exp2Boundary
 import AsIf.Optimizations.Log2Boundary
 import AsIf.Optimizations.Exp2m1Boundary
 import AsIf.Optimizations.BaseTwoTables
+import AsIf.Optimizations.ExpCut
+import AsIf.Optimizations.LogBoundary
 import AsIf.Optimizations.HypotMidpoint
 import AsIf.Optimizations.CbrtCompare
 import AsIf.Optimizations.MonotoneCompare

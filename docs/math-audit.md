@@ -308,3 +308,25 @@ The same `logf` repair rerun also passed all 181,558 cases for scalar,
 NEON and Metal on the M5 Pro. Separately, the
 [log1p ledger](../tests/oracle/evidence/full/log1pf.gz) records a
 full-domain scalar pass on z at `4b93645a`.
+
+[LogBoundary.double_rounding](../AsIf/Optimizations/LogBoundary.lean)
+derives the direct result, intermediate binary64 word and narrowed
+word for each row. These kernel-checked proofs do not import the Arb
+or MPFR results. The specification uses the inverse of the positive
+exponential and the reciprocal for arguments below one. For each
+format the theorem states strict separation at *every* midpoint.
+No tie rule for the logarithm is needed here. The last conversion
+uses the project's nearest-even binary64 narrowing.
+
+[ExpCut](../AsIf/Optimizations/ExpCut.lean) uses Euler's
+[limit definition](https://users.math.msu.edu/users/hensh/courses/320/summer15/handouts/Exponential_Function-2up.pdf)
+on the subsequence N = 2^k. At t ≥ 0 the lower sequence
+(1 + t/N)^N increases. The upper sequence (1 − t/N)^−N decreases
+once N > t. The proof bounds every lower term by each valid upper
+term. The strict upper comparison requires a common rational bound
+strictly below the tested threshold. This excludes equality at the
+limit. The checker uses outward integer repeated squaring, so the
+precision and iteration count affect success but cannot justify a
+false comparison. This is a rational-cut specification of the limit.
+A connection to a real analysis library, evaluation of the C code
+and compiler preservation are separate obligations.
