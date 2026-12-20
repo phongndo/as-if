@@ -200,3 +200,8 @@ import AsIf.X86.AXPBY
 import AsIf.AArch64.AXPBYNEON
 import AsIf.RISCV.AXPBYRVV
 import AsIf.Optimizations.TrigammaCompare
+import AsIf.X86.EFT2Sum
+import AsIf.AArch64.EFT2SumNEON
+import AsIf.RISCV.EFT2SumRVV
+import AsIf.Optimizations.TransformerBwdComposition
+import AsIf.Optimizations.LambertWCompare

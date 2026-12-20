@@ -1351,6 +1351,48 @@ Backed by [AsIf/Optimizations/TrigammaCompare.lean](../AsIf/Optimizations/Trigam
   - `exprelf(x) > 2.0f`: **`1,080.47×` speedup!**
   - `logerfcf(x) < -2.0f`: **`3,622.17×` speedup!**
 
+## 69th–72nd Pure-FP32 0-ULP Kernels (`lambert_w0f`/`cloglogf`/`invcloglogf`/`softsignf`) at `1.546 TRILLION` (`360 × 2³²`) Verified Evaluations + 25th LLVM 23 Pass `as-if-lambertw` (`203×–5,989×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) expands to
+**72 zero-FP64, 0-ULP pure-FP32 kernels** (`309,237,645,312` inputs per
+backend × 5 physical backends = **`1,546,188,226,560` — `1.546 TRILLION` =
+`360 × 2³²`** exhaustively verified evaluations with **`0` errors against
+256/320-bit MPFR**!) by adding four foundational scientific, GLM, and DL
+special functions (`scipy.special.lambertw` principal branch $W_0$, complementary
+log-log $\ln(-\ln(1-x))$, inverse cloglog / Gumbel CDF $1 - e^{-e^x}$, and
+`softsign(x) = x / (1 + |x|)`):
+- **`as_if_lambert_w0f_cr` (`34` pts), `as_if_cloglogf_cr` (`41` pts), `as_if_invcloglogf_cr` (`27` pts), `as_if_softsignf_cr` (`22` pts)**: **`0 B` extra LUTs** and **ZERO libm calls** (only **`124`** total 256-bit MPFR hard points across all `17.18B` inputs!), beating **`3` genuine IEEE-754 `binary64` double-rounding traps** (`1` on `invcloglogf`, `2` on `softsignf`), preserving exact monotonicity (`mono_bad = 0` on ALL 4 functions!), and 100% immune to Apple Metal 4 GPU FTZ on the very first run (`0 / 17.18B` Metal 4 errors!).
+- *Honest throughput note*: Full 48-bit DF precision achieves **`7.73×–13.18×`** Zen 5 AVX-512 speedup over scalar (including sub-nanosecond **`0.94 ns/el`** `softsignf`!), **`3.04–14.65 Gelem/s`** on Apple M5 Pro 20-Core Metal 4 GPU, and **`2.82–24.56 Gelem/s`** on NVIDIA Tesla T4 (`softsignf` reaches 80% of naive DRAM-bound speed with `0` vs `176.33M` errors), while inaccurate naive GPU FP32 formulas run faster on transcendentals (`21.6–30.7 Gelem/s` on T4) at the cost of `4.1%–45.0%` misrounded inputs.
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Full-$2^{32}$ Digest | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_lambert_w0f_cr`** | **`0 B` / `34`** | **`0 / 4,294,967,296`** | `4acc91d53d96ad84` | `23.91 ns/el` (`12.46×`) | `93.66 ns` (`3.11×`) / **`3.04 Gelem/s`** | **`2.82 Gelem/s`** | `304,224,976` (`7.08%`) / `286,225,934` (`6.66%`) |
+| **`as_if_cloglogf_cr`** | **`0 B` / `41`** | **`0 / 4,294,967,296`** | `fac3e643547ddd0e` | `7.02 ns/el` (`7.73×`) | `21.63 ns` (`1.53×`) / **`8.27 Gelem/s`** | **`12.80 Gelem/s`** | `1,916,147,369` (`44.61%`) / `1,913,589,433` (`44.55%`) |
+| **`as_if_invcloglogf_cr`** | **`0 B` / `27`** | **`0 / 4,294,967,296`** | `712a9de45f817968` | `5.04 ns/el` (`13.18×`) | `13.59 ns` (`3.02×`) / **`10.35 Gelem/s`** | **`11.94 Gelem/s`** | `199,491,926` (`4.64%`) / `1,930,745,147` (`44.95%`) |
+| **`as_if_softsignf_cr`** | **`0 B` / `22`** | **`0 / 4,294,967,296`** | `312a7bc502ec3922` | **`0.94 ns/el` (`10.33×`!)** | `2.67 ns` (`2.20×`) / **`14.65 Gelem/s`** | **`24.56 Gelem/s`** | `193,111,142` (`4.50%`) / `176,333,928` (`4.11%`) |
+
+- **72-Function Cumulative Evidence (`1,546,188,226,560` = `1.546 TRILLION` = `360 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_core72_evidence.txt`): `0 / 17.18B` (`7.73×–13.18×` vs scalar, `mono_bad = 0`), `72/72` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_core72_evidence.txt`): `0 / 17.18B` NEON (`1.53×–3.11×` vs scalar) + `0 / 17.18B` Metal 4 GPU (`3.04–14.65 Gelem/s`), bringing cumulative Metal 4 errors across ALL 72 functions to **`87,738,734,014` (`87.74 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_core72_evidence.txt`): `5,672` PTX lines in `k_cr_only`, **`0` `.approx`/`.ftz` leaks**, exact full-`2³²` digest bit-identical to Zen 5 & Apple M5 on all 4 functions (`MATCH_M5_0DIFF`), bringing cumulative CUDA FP32 errors across ALL 72 functions to **`56,820,466,328` (`56.82 BILLION`!)**.
+
+### 25th LLVM 23 Optimization Pass: `as-if-lambertw` ([llvm/LambertW.h](../llvm/LambertW.h))
+
+Backed by [AsIf/Optimizations/LambertWCompare.lean](../AsIf/Optimizations/LambertWCompare.lean)
+(`lambertw_domain_mono_lt_iff` on `[-1/e, +∞]` with tightest binary32 bound `0xbebc5ab1`,
+`range_floor_lt_false`, `range_ceil_gt_false`, constructive NaN refutation
+`lambertw_below_branch_nan_refutation`, `cloglog_unit_domain_lt_iff`,
+`cloglog_unit_domain_gt_iff`):
+- **FileCheck & Refusal Controls** ([tests/llvm/lambertw.ll](../tests/llvm/lambertw.ll):
+  folds `lambert_w0f(x) < -1.0f`, `invcloglogf(x) > 1.0f`, and `softsignf(x) < -1.0f` directly to `false`; refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/lambertw_native.c](../tests/llvm/lambertw_native.c), `make lambertw-ir lambertw-native`):
+  - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`110.86 s`)
+  - `lambert_w0f(x) < 1.0f`: **`0.0523 ns/el`** vs `313.2205 ns/el` (**`5,988.72×` speedup!**)
+  - `cloglogf(x) < 0.0f`: **`0.0452 ns/el`** vs `62.3942 ns/el` (**`1,380.25×` speedup!**)
+  - `invcloglogf(x) > 0.5f`: **`0.0454 ns/el`** vs `69.7016 ns/el` (**`1,535.76×` speedup!**)
+  - `softsignf(x) < 0.5f`: **`0.0508 ns/el`** vs `10.3387 ns/el` (**`203.32×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native replay
 ```

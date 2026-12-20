@@ -51,6 +51,10 @@ declare float @trigammaf(float) #0
 declare float @logndtrf(float) #0
 declare float @exprelf(float) #0
 declare float @logerfcf(float) #0
+declare float @lambert_w0f(float) #0
+declare float @cloglogf(float) #0
+declare float @invcloglogf(float) #0
+declare float @softsignf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1046,6 +1050,50 @@ define i1 @logndtr_lt_m1(float %x) {
 ; RISCV:       sltu
   %v = call float @logndtrf(float %x)
   %r = fcmp olt float %v, -1.000000e+00
+  ret i1 %r
+}
+
+; lambert_w0f(x) < 1.0f  -->  domain-bounded bit-range check (zero lambert_w0f!)
+define i1 @lambertw_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lambertw_lt_one
+; NVPTX-NOT:   lambert_w0f
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: lambertw_lt_one:
+; AMDGCN-NOT:   lambert_w0f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: lambertw_lt_one:
+; AARCH64-NOT:   lambert_w0f
+; AARCH64:       cmp
+;
+; RISCV-LABEL: lambertw_lt_one:
+; RISCV-NOT:   lambert_w0f
+; RISCV:       sltu
+  %v = call float @lambert_w0f(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; cloglogf(x) < 0.0f  -->  unit-domain bit-range check (zero cloglogf!)
+define i1 @cloglog_lt_zero(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cloglog_lt_zero
+; NVPTX-NOT:   cloglogf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: cloglog_lt_zero:
+; AMDGCN-NOT:   cloglogf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: cloglog_lt_zero:
+; AARCH64-NOT:   cloglogf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: cloglog_lt_zero:
+; RISCV-NOT:   cloglogf
+; RISCV:       sltu
+  %v = call float @cloglogf(float %x)
+  %r = fcmp olt float %v, 0.000000e+00
   ret i1 %r
 }
 
