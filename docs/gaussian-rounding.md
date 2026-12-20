@@ -90,3 +90,22 @@ atanpi and erf cases are checked explicitly. In particular the two
 are now certified independently of the historical library comparison.
 The replay and scope are the same as for
 [the natural function tables](math-audit.md#checking-the-natural-function-dictionaries).
+
+## Logarithms of small probabilities
+
+[ShiftedLog](../AsIf/Optimizations/ShiftedLog.lean) compares the positive
+magnitude A + ln(z), z > 1, with a rounding midpoint M. The exponent
+max(M−A, 0) is formed as a rational with exact integer subtraction.
+For an upper comparison the checker can decrease this exponent to
+384. The proof transfers the resulting strict inequality to the true
+midpoint by monotonicity. This permits a finite computation even when
+the width of one ulp of A would itself overflow an exponential.
+
+In the negative normal tail take A = x²/2 and z = |x|√(2π)/T₀ with
+successive continued-fraction parameters n/x². For positive log erfc
+arguments use A = x² and z = x√π/T₀ with parameters n/(2x²).
+The [table obligations](../AsIf/Optimizations/TailTables.lean)
+include both log functions. The separate theorem
+`ShiftedLog.missed_tails` derives the corrected words for
+`cb000800` and `df800000` in log Φ and `4b000800` in log erfc.
+All three inputs exposed errors in the [old tail rules](math-tails.md).

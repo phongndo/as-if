@@ -14,32 +14,43 @@ open Grid Format ExpCut ExpExpr Exp2Boundary StrictRound
 def threshold (logarithm : Bool) (f : Format) (p : Nat) : Expr :=
   if logarithm then .exp p (divisor f) else .rat p (divisor f)
 
-theorem threshold_mono (logarithm : Bool) (f : Format) {p r : Nat} (h : p ≤ r) (j : Nat) :
-    0 < (eval j (threshold logarithm f p)).d ∧ 0 < (eval j (threshold logarithm f r)).d ∧
-    le (eval j (threshold logarithm f p)) (eval j (threshold logarithm f r)) := by
+def ordered (a b : Expr) : Prop :=
+  ∀ j, 0 < (eval j a).d ∧ 0 < (eval j b).d ∧ le (eval j a) (eval j b)
+
+theorem threshold_mono (logarithm : Bool) (f : Format) {p r : Nat} (h : p ≤ r) :
+    ordered (threshold logarithm f p) (threshold logarithm f r) := by
+  intro j
   have hd : 0 < divisor f := Nat.pow_pos (by decide)
   cases logarithm
   · exact ⟨hd, hd, Nat.mul_le_mul_right _ h⟩
   · exact ⟨lower_pos hd _ _, lower_pos hd _ _, arg_mono h _ _⟩
 
-def magnitude (logarithm : Bool) (f : Format) (e : Expr) (r : Nat) : Prop :=
-  (logarithm = true → separated (threshold logarithm f 0) e) ∧
-  inCell f (fun p => separated (threshold logarithm f p) e)
-    (fun p => separated e (threshold logarithm f p)) r
+/-- A cut may pass through an increasing change of scale, for example
+an exponential for logarithms. For logarithms also require separation
+at zero, to fix the sign even for underflow. -/
+def cell (logarithm : Bool) (f : Format) (t : Nat → Expr) (e : Expr) (r : Nat) : Prop :=
+  (logarithm = true → separated (t 0) e) ∧
+  inCell f (fun p => separated (t p) e) (fun p => separated e (t p)) r
 
-theorem unique {logarithm : Bool} {f : Format} {e : Expr} {r s : Nat}
-    (hr : magnitude logarithm f e r) (hs : magnitude logarithm f e s) : r = s :=
+theorem cell_unique {logarithm : Bool} {f : Format} {t : Nat → Expr} {e : Expr} {r s : Nat}
+    (hr : cell logarithm f t e r) (hs : cell logarithm f t e s) : r = s :=
   StrictRound.unique (fun _ => asymm) hr.2 hs.2
 
-def test (B k : Nat) (logarithm : Bool) (f : Format) (e : Expr) (r : Nat) : Bool :=
+/-- At the right endpoint an underestimate u of the threshold t suffices.
+This permits a cap on the exponent in a large upper comparison. -/
+def probe (B k : Nat) (logarithm : Bool) (f : Format) (t u : Nat → Expr)
+    (e : Expr) (r : Nat) : Bool :=
   decide (r ≤ f.inf) &&
-  (decide (r ≠ 0) || !logarithm || check B k (threshold logarithm f 0) e) &&
-  (decide (r = 0) || check B k (threshold logarithm f (midpoint f (r-1))) e) &&
-  (decide (r = f.inf) || check B k e (threshold logarithm f (midpoint f r)))
+  (decide (r ≠ 0) || !logarithm || check B k (t 0) e) &&
+  (decide (r = 0) || check B k (t (midpoint f (r-1))) e) &&
+  (decide (r = f.inf) || check B k e (u (midpoint f r)))
 
-theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
-    (hb : 0 < B) (h : test B k logarithm f e r) : magnitude logarithm f e r := by
-  simp only [test, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
+theorem probe_sound {B k : Nat} {logarithm : Bool} {f : Format} {t u : Nat → Expr}
+    {e : Expr} {r : Nat} (hb : 0 < B)
+    (mono : ∀ {p q}, p ≤ q → ordered (t p) (t q))
+    (under : ∀ {p q}, p ≤ q → ordered (u p) (t q))
+    (h : probe B k logarithm f t u e r) : cell logarithm f t e r := by
+  simp only [probe, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
   obtain ⟨⟨⟨hf, pos⟩, low⟩, high⟩ := h
   constructor
   · intro hl
@@ -48,7 +59,7 @@ theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
       · contradiction
       · apply smaller (checked hb low)
         intro j
-        have t := threshold_mono logarithm f (Nat.zero_le (midpoint f (r-1))) j
+        have t := mono (Nat.zero_le (midpoint f (r-1))) j
         exact ⟨t.1,t.2.2⟩
     · simp [hl] at no
     · exact checked hb yes
@@ -57,13 +68,26 @@ theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
     · omega
     · apply smaller (checked hb low)
       intro j
-      have t := threshold_mono logarithm f (mid_mono f (show i ≤ r-1 by omega)) j
+      have t := mono (mid_mono f (show i ≤ r-1 by omega)) j
       exact ⟨t.1,t.2.2⟩
   · rcases high with sat | high
     · omega
     · apply bigger (checked hb high)
       intro j
-      exact (threshold_mono logarithm f (mid_mono f hi) j).2
+      exact (under (mid_mono f hi) j).2
+
+def magnitude (logarithm : Bool) (f : Format) := cell logarithm f (threshold logarithm f)
+
+theorem unique {logarithm : Bool} {f : Format} {e : Expr} {r s : Nat}
+    (hr : magnitude logarithm f e r) (hs : magnitude logarithm f e s) : r = s :=
+  cell_unique hr hs
+
+def test (B k : Nat) (logarithm : Bool) (f : Format) :=
+  probe B k logarithm f (threshold logarithm f) (threshold logarithm f)
+
+theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
+    (hb : 0 < B) (h : test B k logarithm f e r) : magnitude logarithm f e r :=
+  probe_sound hb (threshold_mono _ _) (threshold_mono _ _) h
 
 /-- Sign, whether to take a logarithm, and the expression of the
 nonnegative magnitude (or of its exponential). -/

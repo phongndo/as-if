@@ -66,6 +66,12 @@ GAUSSIAN = {
 }
 
 
+TAILS = {
+    "logndtrf": ("ShiftedLog", "rounded", " .logCdf"),
+    "logerfcf": ("ShiftedLog", "rounded", " .logErfc"),
+}
+
+
 def source(namespace, imports, functions):
     result = "".join(f"import AsIf.Optimizations.{dep}\n" for dep in imports)
     result += f"""
@@ -125,6 +131,7 @@ if __name__ == "__main__":
         ("BaseTwoTables", ["Exp2m1Boundary", "Log2Boundary"], BASE_TWO),
         ("NaturalTables", ["ActivationBoundary"], NATURAL),
         ("GaussianTables", ["Gaussian"], GAUSSIAN),
+        ("TailTables", ["ShiftedLog"], TAILS),
     ):
         target = OUT / f"{namespace}.lean"
         generated = source(namespace, imports, functions)

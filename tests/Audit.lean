@@ -1495,3 +1495,9 @@ run_cmd do
 #print axioms AsIf.GaussianTables.norm_pdf_f_correct
 #print axioms AsIf.GaussianTables.cauchy_cdff_correct
 #print axioms AsIf.GaussianTables.log_cauchy_pdff_correct
+#print axioms AsIf.ActivationBoundary.probe_sound
+#print axioms AsIf.ShiftedLog.unique
+#print axioms AsIf.ShiftedLog.certified
+#print axioms AsIf.ShiftedLog.missed_tails
+#print axioms AsIf.TailTables.logndtrf_correct
+#print axioms AsIf.TailTables.logerfcf_correct
