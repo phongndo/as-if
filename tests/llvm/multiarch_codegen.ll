@@ -45,6 +45,8 @@ declare float @cyl_bessel_i1f(float) #0
 declare float @cyl_bessel_i0ef(float) #0
 declare float @cyl_bessel_k0f(float) #0
 declare float @cyl_bessel_k1ef(float) #0
+declare float @logitf(float) #0
+declare float @log1mexpf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -952,6 +954,50 @@ define i1 @besselk_k1e_lt_one(float %x) {
 ; RISCV:       sltu
   %v = call float @cyl_bessel_k1ef(float %x)
   %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; logitf(x) < 0.0f  -->  monotone [0, 1] domain bit-range check (zero logitf!)
+define i1 @logit_lt_zero(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logit_lt_zero
+; NVPTX-NOT:   logitf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: logit_lt_zero:
+; AMDGCN-NOT:   logitf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: logit_lt_zero:
+; AARCH64-NOT:   logitf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: logit_lt_zero:
+; RISCV-NOT:   logitf
+; RISCV:       sltiu
+  %v = call float @logitf(float %x)
+  %r = fcmp olt float %v, 0.000000e+00
+  ret i1 %r
+}
+
+; log1mexpf(x) < -1.0f  -->  monotone [0, +Inf] domain bit-range check (zero log1mexpf!)
+define i1 @log1mexp_lt_m1(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log1mexp_lt_m1
+; NVPTX-NOT:   log1mexpf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: log1mexp_lt_m1:
+; AMDGCN-NOT:   log1mexpf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: log1mexp_lt_m1:
+; AARCH64-NOT:   log1mexpf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: log1mexp_lt_m1:
+; RISCV-NOT:   log1mexpf
+; RISCV:       sltu
+  %v = call float @log1mexpf(float %x)
+  %r = fcmp olt float %v, -1.000000e+00
   ret i1 %r
 }
 

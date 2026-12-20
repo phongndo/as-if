@@ -98,7 +98,11 @@ typedef enum {
     FN_K1         = 57,
     FN_K0E        = 58,
     FN_K1E        = 59,
-    FN_COUNT      = 60
+    FN_SINC       = 60,
+    FN_LOGIT      = 61,
+    FN_LOG1MEXP   = 62,
+    FN_DIGAMMA    = 63,
+    FN_COUNT      = 64
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -109,7 +113,8 @@ static const char *FN_NAMES[FN_COUNT] = {
     "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
     "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif",
     "rcbrtf", "erfcinvf", "tgammaf", "lgammaf", "j0f", "j1f", "y0f", "y1f",
-    "i0f", "i1f", "i0ef", "i1ef", "k0f", "k1f", "k0ef", "k1ef"
+    "i0f", "i1f", "i0ef", "i1ef", "k0f", "k1f", "k0ef", "k1ef",
+    "sincf", "logitf", "log1mexp", "digammaf"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -174,6 +179,10 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_K1:         return as_if_k1f_cr(x);
         case FN_K0E:        return as_if_k0ef_cr(x);
         case FN_K1E:        return as_if_k1ef_cr(x);
+        case FN_SINC:       return as_if_sincf_cr(x);
+        case FN_LOGIT:      return as_if_logitf_cr(x);
+        case FN_LOG1MEXP:   return as_if_log1mexpf_cr(x);
+        case FN_DIGAMMA:    return as_if_digammaf_cr(x);
         default: return 0.0f;
     }
 }
@@ -268,6 +277,15 @@ static inline float eval_glibc(FnId fn, float x) {
         }
         case FN_K0E: return expf(x) * eval_glibc(FN_K0, x);
         case FN_K1E: return expf(x) * eval_glibc(FN_K1, x);
+        case FN_SINC: { if (x == 0.0f) return 1.0f; float px = 3.14159265358979323846f * x; return sinf(px) / px; }
+        case FN_LOGIT: return logf(x / (1.0f - x));
+        case FN_LOG1MEXP: return logf(1.0f - expf(-x));
+        case FN_DIGAMMA: {
+            if (x <= 0.0f) return NAN;
+            float r = 0.0f; while (x < 7.0f) { r -= 1.0f / x; x += 1.0f; }
+            float inv = 1.0f / x, inv2 = inv * inv;
+            return r + logf(x) - 0.5f * inv - inv2 * (0.0833333333f - inv2 * (0.0083333333f - inv2 * 0.0039682540f));
+        }
         default: return 0.0f;
     }
 }
@@ -335,6 +353,10 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_K1:         return as_if_k1f_avx512(x);
         case FN_K0E:        return as_if_k0ef_avx512(x);
         case FN_K1E:        return as_if_k1ef_avx512(x);
+        case FN_SINC:       return as_if_sincf_avx512(x);
+        case FN_LOGIT:      return as_if_logitf_avx512(x);
+        case FN_LOG1MEXP:   return as_if_log1mexpf_avx512(x);
+        case FN_DIGAMMA:    return as_if_digammaf_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -549,6 +571,10 @@ static int run_quick_and_bench(void) {
             else if (f == FN_Y1) in[i] = 3.26f + u * 1.20f;
             else if (f == FN_I0 || f == FN_I1 || f == FN_I0E || f == FN_I1E) in[i] = -3.8f + u * 7.6f;
             else if (f == FN_K0 || f == FN_K1 || f == FN_K0E || f == FN_K1E) in[i] = 2.0f + u * 1.99f;
+            else if (f == FN_SINC) in[i] = 0.05f + u * 7.9f;
+            else if (f == FN_LOGIT) in[i] = 0.255f + u * 0.21f;
+            else if (f == FN_LOG1MEXP) in[i] = 0.07f + u * 0.67f;
+            else if (f == FN_DIGAMMA) in[i] = 2.01f + u * 1.98f;
             else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG1P || f == FN_LOG2P1 || f == FN_LOG10P1) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
@@ -625,6 +651,7 @@ int main(int argc, char **argv) {
     int do_by  = (argc > 1 && strcmp(argv[1], "--bessely") == 0);
     int do_bi  = (argc > 1 && strcmp(argv[1], "--besseli") == 0);
     int do_bk  = (argc > 1 && strcmp(argv[1], "--besselk") == 0);
+    int do_64  = (argc > 1 && strcmp(argv[1], "--core64") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -648,6 +675,7 @@ int main(int argc, char **argv) {
     else if (do_by)  fail |= run_exhaustive_all(50);
     else if (do_bi)  fail |= run_exhaustive_all(52);
     else if (do_bk)  fail |= run_exhaustive_all(56);
+    else if (do_64)  fail |= run_exhaustive_all(60);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

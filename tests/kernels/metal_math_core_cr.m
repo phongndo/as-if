@@ -20,7 +20,7 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[60] = {
+static const char *FN_NAMES[64] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
@@ -28,7 +28,8 @@ static const char *FN_NAMES[60] = {
     "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
     "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif",
     "rcbrtf", "erfcinvf", "tgammaf", "lgammaf", "j0f", "j1f", "y0f", "y1f",
-    "i0f", "i1f", "i0ef", "i1ef", "k0f", "k1f", "k0ef", "k1ef"
+    "i0f", "i1f", "i0ef", "i1ef", "k0f", "k1f", "k0ef", "k1ef",
+    "sincf", "logitf", "log1mexp", "digammaf"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -92,7 +93,11 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 56u: return as_if_k0f_cr(x);
         case 57u: return as_if_k1f_cr(x);
         case 58u: return as_if_k0ef_cr(x);
-        default:  return as_if_k1ef_cr(x);
+        case 59u: return as_if_k1ef_cr(x);
+        case 60u: return as_if_sincf_cr(x);
+        case 61u: return as_if_logitf_cr(x);
+        case 62u: return as_if_log1mexpf_cr(x);
+        default:  return as_if_digammaf_cr(x);
     }
 }
 
@@ -151,7 +156,7 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         const char *mpath = (argc > 1) ? argv[1] : "kernels/metal/asif_math_core_cr.metal";
         int start_fid = 6;
-        int end_fid = 60;
+        int end_fid = 64;
         for (int a = 1; a < argc; a++) {
             if (strcmp(argv[a], "--all47") == 0 || strcmp(argv[a], "--all44") == 0) start_fid = 0;
             if (strcmp(argv[a], "--sinhcosh") == 0) { start_fid = 14; end_fid = 16; }
@@ -173,6 +178,7 @@ int main(int argc, char **argv) {
             if (strcmp(argv[a], "--bessely") == 0) { start_fid = 50; end_fid = 52; }
             if (strcmp(argv[a], "--besseli") == 0) { start_fid = 52; end_fid = 56; }
             if (strcmp(argv[a], "--besselk") == 0) { start_fid = 56; end_fid = 60; }
+            if (strcmp(argv[a], "--core64") == 0) { start_fid = 60; end_fid = 64; }
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }

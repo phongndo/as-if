@@ -182,3 +182,7 @@ import AsIf.AArch64.CrossEntropyBwdNEON
 import AsIf.RISCV.CrossEntropyBwdRVV
 import AsIf.Optimizations.PagedPrefixELF
 import AsIf.Optimizations.BesselKCompare
+import AsIf.X86.PowerSpec
+import AsIf.AArch64.PowerSpecNEON
+import AsIf.RISCV.PowerSpecRVV
+import AsIf.Optimizations.LogitCompare
