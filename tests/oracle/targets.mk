@@ -75,6 +75,7 @@ check: oracle-coverage oracle-filters
 .PHONY: oracle-filters
 oracle-filters:
 	python3 -B tests/oracle/filters.py
+	python3 -B tests/oracle/certificates.py
 
 oracle-coverage:
 	python3 -B tests/oracle/test_sweep.py

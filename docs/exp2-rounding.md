@@ -161,3 +161,15 @@ the same flags. All 2³² inputs agreed with the independent reference,
 including 562,998,112 cases requiring refinement. This is exhaustive
 empirical evidence for this program. The proof covers the hard inputs
 described above.
+
+## Certifying the stored base-two corrections
+
+[BaseTwoTables](../AsIf/Optimizations/BaseTwoTables.lean) checks every
+listed input and expected output for exp2, exp2m1, log2 and log2p1 against
+these exact definitions. The [generator](../tests/oracle/certificates.py)
+emits obligations from the scalar table. It supplies no proof of the
+output words. Each theorem applies its certificate soundness lemma to
+every pair in the list. Replacing `3f804385` with `3f804384` in a copy
+of the generated module caused kernel rejection. These results say
+nothing about how execution reaches a table entry. The source comparison,
+disabled-table experiment and runtime tests check different obligations.

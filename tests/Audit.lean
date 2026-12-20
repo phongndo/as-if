@@ -1425,3 +1425,7 @@ run_cmd do
 #print axioms AsIf.Exp2m1Boundary.certified
 #print axioms AsIf.Exp2m1Boundary.negative_plateau
 #print axioms AsIf.Exp2m1Boundary.overflow
+#print axioms AsIf.BaseTwoTables.exp2f_correct
+#print axioms AsIf.BaseTwoTables.exp2m1f_correct
+#print axioms AsIf.BaseTwoTables.log2f_correct
+#print axioms AsIf.BaseTwoTables.log2p1f_correct

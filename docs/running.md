@@ -277,3 +277,9 @@ On AVX-512F x86-64 or AArch64 run `bash tests/cross/native.sh`. Append
 `zen5` or `m5` to compare all words to that machine's recording, including
 the initial FP control and status word. A different initial environment
 or target-specific NaN propagation can change that comparison.
+
+Use `make oracle-filters` to check the scalar, Metal, CUDA and JAX
+dictionary data and the generated base-two proof obligations. After
+an intentional table change, regenerate with
+`python3 -B tests/oracle/certificates.py --write` and run
+`make oracle-filters proof`. See [the exact comparison](exp2-rounding.md).
