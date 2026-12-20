@@ -2,9 +2,9 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.EFT2Sum
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Knuth's Exact Two-Output `TwoSum`**
-(`AsIf.AArch64.EFT2SumNEON`, `kernels/aarch64/eft_twosum_neon.S`, 56 bytes,
-SHA-256 `bf32a5c81a1a318e...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Knuth TwoSum on NEON, a loop over four-lane vectors. This module relates the
+instruction bytes to a sequence of rounded operations. The numerical
+proof and its precise overflow exception are in TwoSumExecution.
 -/
 
 namespace AsIf.AArch64.EFT2SumNEON

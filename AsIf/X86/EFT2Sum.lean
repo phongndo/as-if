@@ -1,26 +1,9 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Knuth's Exact Two-Output Error-Free Transformation (`TwoSum`)**
-(`AsIf.X86.EFT2Sum`, `kernels/x86_64/eft_twosum.S`, 64 bytes,
-SHA-256 `b033f17f4f85572e...`), **MILESTONE 32nd (POWER-OF-TWO!) Complete 3-ISA Raw-ELF Equivalence Pillar**!
-
-Directly decodes all 64 raw ELF `.text` bytes of `as_if_eft_twosum16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer memory frame preservation outside `[s_out, s_out + 64) ∪ [e_out, e_out + 64)`.
-3. Exact strictly non-reassociated per-lane Knuth `TwoSum` across all 16 lanes:
-   - `s[i]  = add32 a[i] b[i]`
-   - `bb    = sub32 s[i] a[i]`
-   - `aa    = sub32 s[i] bb`
-   - `e[i]  = add32 (sub32 a[i] aa) (sub32 b[i] bb)`
-4. **`twosum_reassoc_destroys_error`**: constructive IEEE-754 proof at
-   `a = 1.0f (0x3f800000)`, `b = 2^-24 (0x33800000)` that exact raw-ELF `TwoSum` recovers
-   `s = 1.0f (0x3f800000)` and exact rounding residual `e = +2^-24 (0x33800000) ≠ 0`,
-   whereas `-ffast-math` algebraic reassociation (`(a+b)-a -> b`, `b-b -> 0`) destroys 100%
-   of the error term (`e = 0x00000000`)!
-5. **`twosum_swap_witness`**: concrete check that `TwoSum(2^-24, 1.0f)` recovers the exact
-   same `(1.0f, 2^-24)` pair without any branch or magnitude ordering (unlike `FastTwoSum`).
+Knuth TwoSum on AVX-512, 16 independent lanes. This module relates the
+instruction bytes to a sequence of rounded operations. The numerical
+proof and its precise overflow exception are in TwoSumExecution.
 -/
 
 namespace AsIf.X86.EFT2Sum
@@ -75,11 +58,8 @@ def twoSumEX86 (a b : DWord) : DWord :=
   let aa := sub32 s bb
   add32 (sub32 a aa) (sub32 b bb)
 
-/-- Constructive IEEE-754 refutation of `-ffast-math` algebraic reassociation on `TwoSum`:
-at `a = 1.0f` (`0x3f800000`) and `b = 2^-24` (`0x33800000`), IEEE-754 round-to-nearest-even
-rounds `s = 1.0f + 2^-24` back to `1.0f`, while exact raw-ELF `TwoSum` recovers the full
-rounding error `e = +2^-24` (`0x33800000`). Algebraic reassociation (`(a+b)-a -> b`, `b-b -> 0`)
-collapses `e` to `0x00000000`, losing 100% of the compensated residual! -/
+/-- A witness against replacing the residual by zero under strict semantics.
+This does not check what any particular compiler emits. -/
 theorem twosum_reassoc_destroys_error :
     let a : DWord := BitVec.ofNat 32 0x3f800000
     let b : DWord := BitVec.ofNat 32 0x33800000
@@ -117,7 +97,7 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     twoSumSX86, twoSumEX86, k0, z0, z1, z2, z3, z4, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_eft_twosum16_avx512` (64 B)**. -/
+/-- Execution and output frame for the 64-byte AVX-512 function. -/
 theorem eft_twosum16_avx512_correct {p : Permissions} {s : Machine}
     (hp_s   : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_e   : ∀ i : Fin 16, p.write ((s.reg rsi).toNat + 4 * i.val) 4)

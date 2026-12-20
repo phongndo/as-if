@@ -338,3 +338,15 @@ clang -O2 -Wall -Wextra -Werror -fobjc-arc -framework Foundation \
   -framework Metal tests/oracle/pairs.m -o build/metal-pairs
 build/metal-pairs <build/scale.pairs
 ```
+
+For the [TwoSum byte and memory results](addition-errors.md#from-input-bits-to-stored-words)
+build and check the corresponding functions from the default shell on z.
+
+```sh
+make eft-twosum-text build/eft_twosum_neon-aarch64.o build/eft_twosum_rvv-riscv64.o
+python3 tools/check_text.py AsIf.AArch64.EFT2SumNEON.bytes as_if_eft_twosum_neon_loop build/eft_twosum_neon-aarch64.o
+python3 tools/check_text.py AsIf.RISCV.EFT2SumRVV.bytes as_if_eft_twosum_rvv_step build/eft_twosum_rvv-riscv64.o
+```
+
+Both [cross-CPU scripts](#cross-cpu-probes) also run the full exceptional
+family and print its size in hex for each operand order.

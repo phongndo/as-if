@@ -1522,3 +1522,12 @@ run_cmd do
 #print axioms AsIf.EFT.RN.ordered_safe
 #print axioms AsIf.EFT.TwoSumFamily.coverage
 #print axioms AsIf.EFT.TwoSumFamily.distinct
+#print axioms AsIf.EFT.Lane.exceptional_iff
+#print axioms AsIf.EFT.Lane.exceptional_result
+#print axioms AsIf.EFT.Lane.sum_error
+#print axioms AsIf.EFT.Lane.ordered
+#print axioms AsIf.TwoSumExecution.agreement
+#print axioms AsIf.TwoSumExecution.x86_invalid
+#print axioms AsIf.TwoSumExecution.avx512
+#print axioms AsIf.TwoSumExecution.neon
+#print axioms AsIf.TwoSumExecution.rvv

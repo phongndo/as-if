@@ -1,25 +1,10 @@
-/* 16-wide AVX-512F Knuth's Exact Two-Output Error-Free Transformation (`as_if_eft_twosum16_avx512`).
- *
- * Signature (System V AMD64 ABI):
+/* Knuth TwoSum with v = RN(s - a) after s = RN(a + b).
  *   void as_if_eft_twosum16_avx512(float *s_out, float *e_out, const float *a, const float *b);
  *
- *   rdi = s_out (16 floats: s = fl(a + b))
- *   rsi = e_out (16 floats: exact rounding error e such that s + e = a + b over R!)
- *   rdx = a     (16 floats)
- *   rcx = b     (16 floats)
- *
- * Implements Knuth's exact 6-operation TwoSum:
- *   s  = a + b
- *   bb = s - a
- *   aa = s - bb
- *   da = a - aa
- *   db = b - bb
- *   e  = da + db
- *
- * Strictly non-reassociated raw machine code (defeating `-ffast-math` algebraic cancellation
- * which otherwise collapses `e` identically to 0.0f!).
- * Decoded from raw ELF bytes in `AsIf/X86/EFT2Sum.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/EFT2SumNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFT2SumRVV.lean`).
+ * For finite binary32 operands, gradual underflow and nearest-even,
+ * the error is exact if s and v are both finite. For the exceptional
+ * inputs with finite s and infinite v, the error is a quiet NaN.
+ * See docs/addition-errors.md and AsIf/Optimizations/TwoSumExecution.lean.
  */
     .text
     .globl as_if_eft_twosum16_avx512

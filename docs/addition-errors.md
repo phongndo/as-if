@@ -94,3 +94,44 @@ to the particular assembly invocations are separate contributions.
 Priority of the exact classification is unresolved. The result
 concerns a single addition. It does not imply that a compensated
 reduction rounds correctly or that arbitrarily permuted terms agree.
+
+## From input bits to stored words
+
+[Lane](../AsIf/Float/Lane.lean) proves that the bit-vector read,
+sign toggle, exact addition, squared-unit rescaling, nearest-even
+write and pack operations implement the signed grid interpretation.
+[LaneTwoSum](../AsIf/Float/LaneTwoSum.lean) identifies the exceptional
+family directly from the decoded input words and proves ordinary error
+recovery. It also proves ordered FastTwoSum for any finite high sum
+with the larger magnitude first.
+
+[TwoSumExecution](../AsIf/Optimizations/TwoSumExecution.lean) composes
+the lane result with the three instruction models. On **finite input
+words with a finite rounded sum**, it derives a disjunction by input,
+with no other arithmetic assumptions. Outside the exceptional family
+the stored high and low words are finite, their integer values sum
+exactly to the input sum, and the three lane formulas agree bitwise.
+Inside the family the stored residual is `ffc00000` in the x86 model
+and `7fc00000` in both other models. The sign of an exact zero is
+retained for bit comparisons but ignored by the integer-value identity.
+
+* `avx512` uses the x86 permission, return and frame model. The two
+  output ranges must be disjoint from one another and the return
+  slot. The proof covers 16 lanes, with both inputs loaded first.
+* `neon` uses four-lane chunks and explicit 64-bit bounds and
+  separation from input and other output ranges. It retains the
+  register and memory frame in the inherited loop theorem.
+* `rvv` uses the [legal length model](cross-audit.md), a single
+  e32,m1 step and nonoverlapping output ranges of 4·VL bytes each.
+  It covers the active prefix and states the memory frame for that
+  choice. The leaf does not return VL. The natural-number memory
+  model does not establish physical address validity or page access.
+
+On z, the [byte comparison](../tools/check_text.py) found the 64-byte
+x86, 56-byte AArch64 and 46-byte RVV functions equal to the Lean
+constants in the respective objects. It also checked the x86 linked
+test and its mapped bytes. The measured data above are separate
+execution checks. The proof does not validate the hardware decoder,
+operating system, rounding mode setup or flags. The exceptional
+results also explain why the original per-lane equality theorem
+explicitly required a finite first subtraction.

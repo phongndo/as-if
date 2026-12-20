@@ -1,17 +1,10 @@
-/* 4-wide ARM64 NEON Knuth's Exact Two-Output Error-Free Transformation (`as_if_eft_twosum_neon_loop`).
- *
- * Signature (AAPCS64):
+/* Knuth TwoSum with v = RN(s - a) after s = RN(a + b).
  *   void as_if_eft_twosum_neon_loop(float *s_out, float *e_out, const float *a, const float *b, size_t n_vec4);
  *
- *   x0 = s_out  (4*n_vec4 floats: s = fl(a + b))
- *   x1 = e_out  (4*n_vec4 floats: exact rounding error e)
- *   x2 = a      (4*n_vec4 floats)
- *   x3 = b      (4*n_vec4 floats)
- *   x4 = n_vec4 (number of 4-float NEON vectors)
- *
- * Strictly non-reassociated Knuth TwoSum (`fadd` / `fsub`).
- * Decoded from raw bytes in `AsIf/AArch64/EFT2SumNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/EFT2Sum.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFT2SumRVV.lean`).
+ * For finite binary32 operands, gradual underflow and nearest-even,
+ * the error is exact if s and v are both finite. For the exceptional
+ * inputs with finite s and infinite v, the error is a quiet NaN.
+ * See docs/addition-errors.md and AsIf/Optimizations/TwoSumExecution.lean.
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

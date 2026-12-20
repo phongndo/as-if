@@ -2,11 +2,9 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.EFT2SumNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Knuth's Exact Two-Output `TwoSum`**
-(`AsIf.RISCV.EFT2SumRVV`, `kernels/riscv/eft_twosum_rvv.S`, 46 bytes,
-SHA-256 `3f9bf23a0f1ad7f4...`) + **MILESTONE 32nd (POWER-OF-TWO!) Complete 3-ISA Raw-Binary Equivalence Pillar**:
-
-  **`x86-64 AVX-512F (64 B) == ARM64 NEON (56 B) == RISC-V RVV 1.0 VLA (46 B)`**
+Knuth TwoSum on RVV, one e32,m1 step. This module relates the
+instruction bytes to a sequence of rounded operations. The numerical
+proof and its precise overflow exception are in TwoSumExecution.
 -/
 
 namespace AsIf.RISCV.EFT2SumRVV
@@ -109,12 +107,8 @@ theorem rvv_eft_twosum_correct (s : State)
   · intro p hps hpe
     rw [storeVec32_outside _ _ hpe, storeVec32_outside _ _ hps]
 
-/-- **MILESTONE 32nd (POWER-OF-TWO!) Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_eft_twosum_rvv_step` (46 B RISC-V RVV 1.0 VLA) ==
-`as_if_eft_twosum_neon_loop` (56 B ARM64 NEON) ==
-`as_if_eft_twosum16_avx512` (64 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(s, e)` outputs of Knuth's exact 6-operation Error-Free Transformation
-across all finite non-overflowing binary32 inputs, defeating `-ffast-math` algebraic cancellation! -/
+/-- Per-lane equivalence when the listed intermediates are finite.
+TwoSumExecution.agreement derives these preconditions from input values. -/
 theorem three_isa_eft_twosum_equiv (a b : DWord)
     (ha   : AsIf.AArch64.EFTDot2NEON.isFinite32 a)
     (hb   : AsIf.AArch64.EFTDot2NEON.isFinite32 b)

@@ -8,6 +8,8 @@ import AsIf.Float.FastTwoSum
 import AsIf.Float.TwoSum
 import AsIf.Float.TwoSumOverflow
 import AsIf.Float.TwoSumFamily
+import AsIf.Float.Lane
+import AsIf.Float.LaneTwoSum
 import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
 import AsIf.Optimizations.HypotCompare
@@ -258,6 +260,7 @@ import AsIf.X86.DFRsqrt
 import AsIf.AArch64.DFRsqrtNEON
 import AsIf.RISCV.DFRsqrtRVV
 import AsIf.Optimizations.EFTComposition
+import AsIf.Optimizations.TwoSumExecution
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare
 import AsIf.Optimizations.ExpIntCompare
