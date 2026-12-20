@@ -54,3 +54,39 @@ or implementation or compiler equivalence. The separate finite example
 Φ(5.5) rounding to one disproves the proposed infinity test. It alone
 does not establish an entire saturation interval. Use `make proof`
 for elaboration and axiom checks and `make replay` for kernel replay.
+
+## Scaled complementary error function
+
+The expression for erfcx at positive x ≥ 2 uses the
+[Laplace continued fraction](https://dlmf.nist.gov/7.9.E1).
+Normalize the successive denominators to one, obtaining
+
+\[
+ T_i = \frac{1}{1+ (i+1)T_{i+1}/(2x^2)}, \qquad
+ \operatorname{erfcx}(x) = \frac{T_0}{x\sqrt{\pi}}.
+\]
+
+[NormalTail](../AsIf/Optimizations/NormalTail.lean) starts with a
+terminal zero. Every possible longer suffix is in [0,1]. The rational
+map reverses order, so applying it to both ends in reverse order at
+each step yields an enclosure for *all* longer convergents. This avoids
+forming either the tiny erfc or the large exponential. Elsewhere use
+exp(x²) times erfc(x), with erf from the positive series. The relation
+between the two analytic representations is taken from the cited
+identity. A derivation of that identity is outside the Lean model.
+
+At `4a4ecf8b` the exact scaled function rounds to `3432c90d` in
+binary32. The binary64 result `3e865921b0000000` narrows to
+`3432c90e`. The certificate for x = −10 checks the overflow
+midpoint directly. A different formula or a tail rule that
+happens to work on these examples still requires its own evidence.
+
+[The generated tables](../AsIf/Optimizations/GaussianTables.lean)
+use the same enclosure checks for the stored corrections to atan,
+atanpi, atan(x)/x, erf, erfc, erfcx, Φ, GELU, the normal density,
+the Cauchy CDF and the log Cauchy density. The sign-reflected atan,
+atanpi and erf cases are checked explicitly. In particular the two
+[missed atan results](math-audit.md#an-arctangent-counterexample)
+are now certified independently of the historical library comparison.
+The replay and scope are the same as for
+[the natural function tables](math-audit.md#checking-the-natural-function-dictionaries).

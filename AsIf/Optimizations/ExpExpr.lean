@@ -1,3 +1,4 @@
+import AsIf.Optimizations.NormalTail
 import AsIf.Optimizations.PositiveSeries
 import AsIf.Optimizations.RootWindow
 
@@ -114,6 +115,7 @@ inductive Expr where
   | rat (p q : Nat)
   | exp (p q : Nat)
   | series (s : PositiveSeries.Series)
+  | fraction (p q : Nat)
   | root (a : Expr)
   | plus (a b : Expr)
   | times (a b : Expr)
@@ -124,6 +126,7 @@ def eval (j : Nat) : Expr → Ratio
   | .rat p q => ⟨p,q⟩
   | .exp p q => lower p q j
   | .series s => PositiveSeries.partialSum s 0 j
+  | .fraction p q => NormalTail.convergent p q 0 j
   | .root x => RootWindow.floor j (eval j x)
   | .plus a b => add (eval j a) (eval j b)
   | .times a b => mul (eval j a) (eval j b)
@@ -133,6 +136,9 @@ def eval (j : Nat) : Expr → Ratio
 def bounds (B k : Nat) : Expr → Option Box
   | .rat p q => if 0 < q then some ⟨⟨p,q⟩, ⟨p,q⟩⟩ else none
   | .exp p q => window B k p q
+  | .fraction p q =>
+    let v := NormalTail.ends p q 0 k
+    if 0 < q then some ⟨v.1,v.2⟩ else none
   | .series s =>
     let v := PositiveSeries.interval s B 0 k
     if s.check k then some ⟨⟨v.1,B⟩,⟨v.2,B⟩⟩ else none
@@ -159,6 +165,14 @@ theorem sound {B k j : Nat} (hB : 0 < B) (hj : k ≤ j) {e : Expr} (h : bounds B
       exact ⟨hq, hq, hq, Nat.le_refl _, Nat.le_refl _⟩
     · contradiction
   | exp p q => exact window_sound hB h hj
+  | fraction p q =>
+    simp only [bounds] at h
+    split at h
+    · rename_i hq
+      cases h
+      obtain ⟨hl,hu,lo,hi⟩ := NormalTail.enclosure hq p 0 hj
+      exact ⟨hl,hu,(NormalTail.valid hq p 0 j).1,lo,hi⟩
+    · contradiction
   | series s =>
     simp only [bounds] at h
     split at h

@@ -14,11 +14,13 @@ import AsIf.Optimizations.Exp2m1Boundary
 import AsIf.Optimizations.BaseTwoTables
 import AsIf.Optimizations.ExpCut
 import AsIf.Optimizations.LogBoundary
+import AsIf.Optimizations.NormalTail
 import AsIf.Optimizations.PositiveSeries
 import AsIf.Optimizations.RootWindow
 import AsIf.Optimizations.ExpExpr
 import AsIf.Optimizations.ActivationBoundary
 import AsIf.Optimizations.Gaussian
+import AsIf.Optimizations.GaussianTables
 import AsIf.Optimizations.ActivationPlateau
 import AsIf.Optimizations.NaturalTables
 import AsIf.Optimizations.HypotMidpoint

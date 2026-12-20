@@ -48,6 +48,24 @@ for op in [
     NATURAL[op + "f"] = ("ActivationBoundary", "rounded", f" .{constructor}")
 
 
+GAUSSIAN = {
+    name: ("Gaussian", "rounded", f" .{op}")
+    for name, op in {
+        "atanf": "atan",
+        "atanpif": "atanPi",
+        "atan_over_xf": "atanOverX",
+        "erff": "erf",
+        "erfcf": "erfc",
+        "erfcxf": "erfcx",
+        "normcdff": "cdf",
+        "geluf": "gelu",
+        "norm_pdf_f": "density",
+        "cauchy_cdff": "cauchyCdf",
+        "log_cauchy_pdff": "logCauchyDensity",
+    }.items()
+}
+
+
 def source(namespace, imports, functions):
     result = "".join(f"import AsIf.Optimizations.{dep}\n" for dep in imports)
     result += f"""
@@ -68,7 +86,7 @@ set_option exponentiation.threshold 512
         tables[name].append((x, y))
         # Include applications that use sign symmetry or a shared dictionary.
         sign = 0x80000000
-        if name in ("sinhf", "tanhf"):
+        if name in ("sinhf", "tanhf", "atanf", "atanpif", "erff"):
             tables[name].append((x ^ sign, y ^ sign))
         if name == "coshf":
             tables[name].append((x ^ sign, y))
@@ -106,6 +124,7 @@ if __name__ == "__main__":
     for namespace, imports, functions in (
         ("BaseTwoTables", ["Exp2m1Boundary", "Log2Boundary"], BASE_TWO),
         ("NaturalTables", ["ActivationBoundary"], NATURAL),
+        ("GaussianTables", ["Gaussian"], GAUSSIAN),
     ):
         target = OUT / f"{namespace}.lean"
         generated = source(namespace, imports, functions)

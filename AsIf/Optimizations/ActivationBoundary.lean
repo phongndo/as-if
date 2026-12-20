@@ -32,10 +32,10 @@ theorem unique {logarithm : Bool} {f : Format} {e : Expr} {r s : Nat}
   StrictRound.unique (fun _ => asymm) hr.2 hs.2
 
 def test (B k : Nat) (logarithm : Bool) (f : Format) (e : Expr) (r : Nat) : Bool :=
-  decide (r < f.inf) &&
+  decide (r ≤ f.inf) &&
   (decide (r ≠ 0) || !logarithm || check B k (threshold logarithm f 0) e) &&
   (decide (r = 0) || check B k (threshold logarithm f (midpoint f (r-1))) e) &&
-  check B k e (threshold logarithm f (midpoint f r))
+  (decide (r = f.inf) || check B k e (threshold logarithm f (midpoint f r)))
 
 theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
     (hb : 0 < B) (h : test B k logarithm f e r) : magnitude logarithm f e r := by
@@ -52,16 +52,18 @@ theorem sound {B k : Nat} {logarithm : Bool} {f : Format} {e : Expr} {r : Nat}
         exact ⟨t.1,t.2.2⟩
     · simp [hl] at no
     · exact checked hb yes
-  refine ⟨Nat.le_of_lt hf, fun i _ => ⟨fun hi => ?_, fun hi => ?_⟩⟩
+  refine ⟨hf, fun i hfin => ⟨fun hi => ?_, fun hi => ?_⟩⟩
   · rcases low with z | low
     · omega
     · apply smaller (checked hb low)
       intro j
       have t := threshold_mono logarithm f (mid_mono f (show i ≤ r-1 by omega)) j
       exact ⟨t.1,t.2.2⟩
-  · apply bigger (checked hb high)
-    intro j
-    exact (threshold_mono logarithm f (mid_mono f hi) j).2
+  · rcases high with sat | high
+    · omega
+    · apply bigger (checked hb high)
+      intro j
+      exact (threshold_mono logarithm f (mid_mono f hi) j).2
 
 /-- Sign, whether to take a logarithm, and the expression of the
 nonnegative magnitude (or of its exponential). -/

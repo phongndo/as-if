@@ -53,16 +53,91 @@ def cdf (x : Nat) : Expr :=
   let d := displacement (units x) scale32
   if binary32.sign ≤ x then .minus (.rat 1 2) d else .plus (.rat 1 2) d
 
-def normcdf (f : Format) (x y : Nat) :=
-  x < 2 * binary32.sign ∧ x % binary32.sign < binary32.inf ∧ magnitude false f (cdf x) y
+def a32 (x : Nat) := Expr.rat (units x) scale32
+def expSquare (x : Nat) := Expr.exp (units x * units x) (scale32 * scale32)
 
-def cert (f : Format) (x y : Nat) : Bool :=
+def erfMag (x : Nat) : Expr :=
+  let p := units x
+  let q := scale32
+  let s := Expr.series (gaussian (2*p*p) (q*q))
+  ratio (.times (.rat (2*p) q) s) (.times (expSquare x) (.root pi))
+
+def erfc (x : Nat) : Expr :=
+  if binary32.sign ≤ x then .plus (.rat 1 1) (erfMag x)
+  else .minus (.rat 1 1) (erfMag x)
+
+/-- For positive a ≥ 2 use the Laplace continued fraction. Its
+successive numerators after normalization are n/(2a²). -/
+def erfcx (x : Nat) : Expr :=
+  let p := units x
+  let q := scale32
+  if x < binary32.sign ∧ 2*q ≤ p then
+    ratio (.fraction (q*q) (2*p*p)) (.times (a32 x) (.root pi))
+  else .times (expSquare x) (erfc x)
+
+inductive Op where
+  | atan | atanPi | atanOverX | erf | erfc | erfcx | cdf | gelu | density
+  | cauchyCdf | cauchyDensity | logCauchyDensity
+
+def domainOf (op : Op) (x : Nat) : Bool :=
   decide (x < 2 * binary32.sign ∧ x % binary32.sign < binary32.inf) &&
-  test (2^352) 128 false f (cdf x) y
+  match op with
+  | .atanOverX => decide (0 < units x)
+  | _ => true
 
-theorem certified {f : Format} {x y : Nat} (h : cert f x y) : normcdf f x y := by
-  simp only [cert, Bool.and_eq_true, decide_eq_true_eq] at h
+def formulaOf (op : Op) (x : Nat) : Result :=
+  let neg := decide (binary32.sign ≤ x)
+  let atn := atan (units x) scale32
+  let angle := ratio atn pi
+  let a := a32 x
+  let d := Expr.times pi (.plus (.rat 1 1) (.times a a))
+  match op with
+  | .atan => ⟨neg,false,atn⟩
+  | .atanPi => ⟨neg,false,angle⟩
+  | .atanOverX => ⟨false,false,ratio atn a⟩
+  | .erf => ⟨neg,false,erfMag x⟩
+  | .erfc => ⟨false,false,erfc x⟩
+  | .erfcx => ⟨false,false,erfcx x⟩
+  | .cdf => ⟨false,false,cdf x⟩
+  | .gelu => ⟨neg,false,.times a (cdf x)⟩
+  | .density =>
+    let e := Expr.exp (units x * units x) (2 * scale32 * scale32)
+    ⟨false,false,.inverse (.times (.root (.times (.rat 2 1) pi)) e)⟩
+  | .cauchyCdf =>
+    ⟨false,false,if neg then .minus (.rat 1 2) angle else .plus (.rat 1 2) angle⟩
+  | .cauchyDensity => ⟨false,false,.inverse d⟩
+  | .logCauchyDensity => ⟨true,true,d⟩
+
+def rounded (f : Format) (op : Op) (x r : Nat) :=
+  let z := formulaOf op x
+  domainOf op x = true ∧ offset f z ≤ r ∧ magnitude z.logarithm f z.body (r - offset f z)
+
+theorem rounded_unique {f : Format} {op : Op} {x r s : Nat}
+    (hr : rounded f op x r) (hs : rounded f op x s) : r = s := by
+  have a := hr.2.1
+  have b := hs.2.1
+  have h := unique hr.2.2 hs.2.2
+  omega
+
+def testAt (k : Nat) (f : Format) (op : Op) (x r : Nat) : Bool :=
+  let z := formulaOf op x
+  domainOf op x && decide (offset f z ≤ r) &&
+    test (2^(2*k+96)) k z.logarithm f z.body (r - offset f z)
+
+theorem atPrecision {k : Nat} {f : Format} {op : Op} {x r : Nat} (h : testAt k f op x r) :
+    rounded f op x r := by
+  simp only [testAt, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1,h.1.2,ActivationBoundary.sound (Nat.pow_pos (by decide)) h.2⟩
 
+def precision : Op → Nat
+  | .erfc | .cdf | .gelu => 320
+  | .cauchyCdf | .erfcx => 224
+  | _ => 128
+
+def cert (f : Format) (op : Op) (x r : Nat) := testAt (precision op) f op x r
+
+theorem certified {f : Format} {op : Op} {x r : Nat}
+    (h : cert f op x r) : rounded f op x r :=
+  atPrecision (k := precision op) h
 
 end AsIf.Gaussian

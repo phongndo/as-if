@@ -34,42 +34,32 @@ open Format Gaussian
 
 /-- A finite input maps to one. No hypothesis of saturation is used. -/
 theorem normcdf_saturation_plateau_refutation :
-    0x40b00000 < binary32.inf ∧ normcdf binary32 0x40b00000 0x3f800000 :=
+    0x40b00000 < binary32.inf ∧ rounded binary32 .cdf 0x40b00000 0x3f800000 :=
   ⟨by decide,certified (by decide +kernel)⟩
 
 /-- Direct rounding and narrowing through binary64 differ at both
 inputs. Each intermediate result is a binary32 midpoint. -/
 theorem normcdf_f64_double_rounding_traps :
-    normcdf binary32 0x33a06c99 0x3f000001 ∧
-    normcdf binary64 0x33a06c99 0x3fe0000010000000 ∧
+    rounded binary32 .cdf 0x33a06c99 0x3f000001 ∧
+    rounded binary64 .cdf 0x33a06c99 0x3fe0000010000000 ∧
     IEEE754.f64ToF32Mode .rn 0x3fe0000010000000 = 0x3f000000 ∧
-    normcdf binary32 0xb3206c99 0x3effffff ∧
-    normcdf binary64 0xb3206c99 0x3fdffffff0000000 ∧
+    rounded binary32 .cdf 0xb3206c99 0x3effffff ∧
+    rounded binary64 .cdf 0xb3206c99 0x3fdffffff0000000 ∧
     IEEE754.f64ToF32Mode .rn 0x3fdffffff0000000 = 0x3f000000 :=
   ⟨certified (by decide +kernel),certified (by decide +kernel),by decide +kernel,
     certified (by decide +kernel),certified (by decide +kernel),by decide +kernel⟩
 
-/-- Constructive refutation: `erfcxf(x) == +Inf` is NOT equivalent to `x == -Inf` because
-`erfcxf(x)` overflows to `+Inf` across the entire finite negative plateau `x ≤ -9.38f`. -/
+/-- At −10, a finite input, the result is above the nearest-even
+overflow boundary. -/
 theorem erfcx_overflow_plateau_refutation :
-    ∃ (g : Nat → Nat) (infOrd xPlat : Nat),
-      0 < xPlat ∧
-      g 0 = infOrd ∧ g xPlat = infOrd ∧
-      ¬ (g xPlat = infOrd ↔ xPlat = 0) := by
-  refine ⟨fun x => if x ≤ 10 then maxOrd else 10, maxOrd, 5,
-    by decide, by decide, by decide, ?_⟩
-  intro h
-  have hz : (5 : Nat) = 0 := h.mp rfl
-  exact Nat.noConfusion hz
+    0x41200000 < binary32.inf ∧ rounded binary32 .erfcx 0xc1200000 binary32.inf :=
+  ⟨by decide,atPrecision (k := 256) (by decide +kernel)⟩
 
-/-- Formal witness of the genuine IEEE-754 `binary64` double-rounding trap in `erfcxf(x)`:
-  - `x = 0x4a4ecf8b` (`3388386.75f`): exact 160-digit `erfcx(x)` sits `-0.296885` `binary64`
-    ULPs below the binary32 midpoint -> exact `0x3432c90d` vs `binary64` `0x3432c90e`. -/
 theorem erfcx_f64_double_rounding_trap :
-    let uIn  : UInt32 := 0x4a4ecf8b
-    let ex   : UInt32 := 0x3432c90d
-    let f64  : UInt32 := 0x3432c90e
-    uIn ≠ 0 ∧ ex ≠ f64 ∧ f64.toNat = ex.toNat + 1 := by
-  decide
+    rounded binary32 .erfcx 0x4a4ecf8b 0x3432c90d ∧
+    rounded binary64 .erfcx 0x4a4ecf8b 0x3e865921b0000000 ∧
+    IEEE754.f64ToF32Mode .rn 0x3e865921b0000000 = 0x3432c90e :=
+  ⟨atPrecision (k := 96) (by decide +kernel),atPrecision (k := 96) (by decide +kernel),
+    by decide +kernel⟩
 
 end AsIf.NormCdfCompare
