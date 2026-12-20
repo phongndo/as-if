@@ -250,3 +250,9 @@ direct expression remains in use at smaller magnitudes.
 Replaying `c4800000 c5000000` and `d8800000 d9000000` separately
 resolved all words with zero mismatches and respectively 39 and 848
 refinements. Neither partition alone is a full sweep.
+
+The subsequent full `logndtrf` sweep at `b9a4ae7f` passed all 2³²
+inputs with 12,761 refinements and zero unresolved points. Its
+[ledger](../tests/oracle/evidence/full/logndtrf.gz) is separate from
+the failed attempt above. It covers the scalar function with the
+large-negative-argument correction, under the stated x86 flags.
