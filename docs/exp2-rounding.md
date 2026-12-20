@@ -116,3 +116,20 @@ The scale 2²⁵⁶ is a choice for these witnesses. If a test fails to
 separate the values, the checker proves nothing. All computations are
 kernel-checked. The result establishes exact rounding at these inputs,
 without verifying the implemented polynomial or the full compiler path.
+
+## The inverse comparison for log2
+
+For a rational argument a/b ≥ 1, compare (a/b) raised to 2^(q+1)
+with 2 raised to the integer representing the adjacent output midpoint.
+Here q is the exponent of the denominator for the output grid. Invert
+ratios below one and restore the sign. The same proof works for log2p1
+when 1+x is formed exactly on the input grid.
+
+The inherited `log2p1_f64_double_rounding_trap` merely compared three
+supplied integers. [Its replacement](../AsIf/Optimizations/Exp2m1Log2p1Compare.lean)
+uses the [rational cuts](../AsIf/Optimizations/Log2Boundary.lean).
+For input `4ebd09e3` it derives `41f48013` directly, or
+`403e900270000000` at binary64 and then `41f48014` when narrowed.
+`build/oracle log2p1f 4ebd09e3` independently reproduced those words.
+The statement assumes a correctly rounded binary64 operation when
+interpreting the two-stage result. An arbitrary platform libm may differ.

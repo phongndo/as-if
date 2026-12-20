@@ -1414,3 +1414,7 @@ run_cmd do
 #print axioms AsIf.Exp2Boundary.check_sound
 #print axioms AsIf.Exp2Boundary.certified
 #print axioms AsIf.Exp2Boundary.double_rounding
+
+#print axioms AsIf.Log2Boundary.magnitude_spec
+#print axioms AsIf.Log2Boundary.check_sound
+#print axioms AsIf.Log2Boundary.certified

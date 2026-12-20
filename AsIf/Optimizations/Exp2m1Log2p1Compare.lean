@@ -1,24 +1,10 @@
 import AsIf.Optimizations.Expm1Log1pCompare
+import AsIf.Optimizations.Log2Boundary
 
 /-!
-Formally verified **Base-2 Small-Perturbation Preimage Elimination (`exp2m1f` & `log2p1f`)**
-(`AsIf.Exp2m1Log2p1Compare`), backing the LLVM 23 `as-if-exp2m1-log2p1` pass
-(`llvm/Exp2m1Log2p1.h`) and our zero-extra-LUT pure-FP32 0-ULP `as_if_exp2m1f_cr` /
-`as_if_log2p1f_cr` kernels (`kernels/x86_64/math_core_cr.h`):
-
-1. **`exp2m1_lower_plateau_refutation`**: Constructive refutation proving that
-   `exp2m1f(x) == -1.0f` is NOT equivalent to `x == -Inf` (fails across the entire
-   finite lower saturation plateau `x ≤ -25.0f`, `0xc1c80000`), while `exp2m1f(x) < -1.0f`
-   is unconditionally false across all binary32 inputs.
-2. **`exp2m1_upper_overflow_refutation`**: Constructive refutation proving that
-   `exp2m1f(x) == +Inf` is NOT equivalent to `x == +Inf` (overflows at `x ≥ 128.0f`, `0x43000000`).
-3. **`log2p1_shifted_pole_exact`**: Instantiates `ShiftedPoleMonotone` (`Expm1Log1pCompare`)
-   for `log2p1f` on `[-1.0f, +Inf]` (`log2p1f(-1.0f) = -Inf`, `log2p1f(+Inf) = +Inf`,
-   `log2p1f(x < -1.0f) = NaN`), proving exact preimages and domain-guard soundness.
-4. **`log2p1_f64_double_rounding_trap`**: Formal witness of the genuine IEEE-754 `binary64`
-   double-rounding trap at `x = 0x4ebd09e3`: exact 160-digit `RNE32(log2(1 + x)) = 0x41f48013`
-   (`-0.041303` f64 ULPs below midpoint), whereas IEEE-754 `binary64` `(float)log2p1((double)x)`
-   double-rounds to `0x41f48014`!
+The endpoint lemmas use the abstract ordering model from Expm1Log1pCompare.
+Only the numerical sign and rounding claims tied to explicit grid
+definitions concern the concrete functions. See docs/exp2-rounding.md.
 -/
 
 namespace AsIf.Exp2m1Log2p1Compare
@@ -62,16 +48,15 @@ theorem log2p1_shifted_pole_exact {f : Nat → Option Nat} {dLo : Nat}
     (optOrdEq (f x) maxOrd ↔ x = maxOrd) :=
   ⟨shifted_pole_ord_iff sp x, shifted_pole_neg_inf_eq_iff sp x, shifted_pole_pos_inf_eq_iff sp x⟩
 
-/-- Formal witness of the genuine IEEE-754 `binary64` double-rounding trap in C23 `log2p1f`:
-at `x = 0x4ebd09e3` (`1.58577088e9`), exact 160-digit `RNE32(log2(1 + x))` is `0x41f48013`
-(`-0.041303` f64 ULPs below the binary32 midpoint), whereas `(float)log2p1((double)x)`
-double-rounds to `0x41f48014` (`1` ULP too high). Our pure-FP32 `as_if_log2p1f_cr`
-produces the exact `0x41f48013`. -/
+/-- Exact dyadic comparisons place log2(1+x) on different sides of
+the direct and two-stage rounding decisions. No C library call is assumed. -/
 theorem log2p1_f64_double_rounding_trap :
-    let uIn      : UInt32 := 0x4ebd09e3
-    let exactOut : UInt32 := 0x41f48013
-    let f64Out   : UInt32 := 0x41f48014
-    uIn ≠ 0 ∧ exactOut ≠ f64Out ∧ f64Out.toNat = exactOut.toNat + 1 := by
-  decide
+    Log2Boundary.log2 .binary32 true 0x4ebd09e3 = 0x41f48013 ∧
+    Log2Boundary.log2 .binary64 true 0x4ebd09e3 = 0x403e900270000000 ∧
+    IEEE754.f64ToF32Mode .rn (Log2Boundary.log2 .binary64 true 0x4ebd09e3) = 0x41f48014 := by
+  have h : Log2Boundary.log2 .binary64 true 0x4ebd09e3 = 0x403e900270000000 :=
+    Log2Boundary.certified (by decide +kernel)
+  rw [h]
+  exact ⟨Log2Boundary.certified (by decide +kernel), rfl, by decide +kernel⟩
 
 end AsIf.Exp2m1Log2p1Compare
