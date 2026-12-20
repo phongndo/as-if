@@ -2,16 +2,10 @@ import AsIf.Float.Fused
 import AsIf.Float.Ordered
 
 /-!
-Reusable IEEE-754 Error-Free Transformations and rounding-error bounds on
-any binary interchange `Format`:
-- `round_error`: nearest-even rounding error is at most half the spacing at
-  the rounded result.
-- `exists_code_of_mant`: any nonnegative integer representable as `m * 2^s`
-  with `m < 2*f.n` and below `f.inf` has an exact format code.
-- `sterbenz`: Sterbenz's Lemma on `Format` — subtracting two finite numbers
-  within a factor of two is exact.
-- `fma_error`: exact integer error bound for `Fused.fma f .nearest`.
-- `twoProd_exact`: FMA-based `TwoProd` error-free transformation (`a * b = p + e`).
+Finite representation, Sterbenz subtraction and nearest-even error
+bounds. The product bound here treats one FMA. The two-operation
+product, its exactness criterion and midpoint behavior are derived
+in ProdError, TwoProd and ProdEven.
 -/
 
 namespace AsIf.EFT

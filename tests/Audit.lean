@@ -1537,3 +1537,9 @@ run_cmd do
 #print axioms AsIf.TwoSumExecution.selected
 #print axioms AsIf.TwoSumExecution.magnitude_order
 #print axioms AsIf.TwoSumExecution.avx512dq
+#print axioms AsIf.EFT.Product.residual
+#print axioms AsIf.EFT.Product.residual_round
+#print axioms AsIf.EFT.Product.twoProd
+#print axioms AsIf.EFT.Product.Closest.optimal
+#print axioms AsIf.EFT.Product.Closest.exact_iff
+#print axioms AsIf.EFT.Product.even

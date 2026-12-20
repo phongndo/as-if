@@ -48,3 +48,62 @@ This is a known limitation of error-free transformations.
 distinguish the non-underflow case, analyze underflow in the split
 product, and give the two-operation FMA variant. A bound for their
 split algorithm cannot simply be assigned to the FMA kernel.
+
+## Exactness, optimality and ties
+
+Let η = 2⁻ᑫ be the least subnormal, D = 2ᑫ and let A, B, P and E
+denote the signed integer coefficients of the two inputs and the two
+stored words, in units of η. The real product is AB η². Suppose each
+input fits the format, and the nearest-even product P is finite.
+Evaluate E with **one** correctly rounded fused multiply-subtract,
+including gradual underflow. Then
+
+* E is finite.
+* The real expansion (P + E) η equals the product **if and only if**
+  D divides AB.
+* Otherwise its absolute error is at most η/2. This bound is attained
+  by the second row above. At equality P + E is even.
+* No integer multiple of η has smaller error. In particular, no sum
+  of finitely many finite words at the original scale does better.
+  A wider accumulator, a different scale or an exact integer product
+  can retain information this expansion loses.
+
+For two nonzero normal binary32 inputs with unbiased exponents u, v
+and integer significands M, N (24 bits including the leading bit),
+the criterion reduces to
+`u + v + trailingZeros(M) + trailingZeros(N) ≥ −103`.
+Indeed the product is MN times 2 to the power u + v − 46. Using an
+effective exponent of −126 and omitting the hidden bit gives the
+same test for nonzero subnormals. Zero products are exact. This
+integer formulation identifies the two zero encodings. Flags,
+NaN payloads and products rounding to infinity are outside it.
+
+### How the proof works
+
+[ProdError](../AsIf/Float/ProdError.lean) uses integer arithmetic in
+units of η². With n fraction patterns per exponent, the product has
+magnitude at most (2n − 1)² times a power of two T, and is divisible
+by T. Write R = AB − DP. If the rounded product has spacing one,
+|R| ≤ D/2. Otherwise its magnitude is at least n times its spacing
+S, and 2|R| ≤ DS. Combining nDS ≤ D|P| ≤ |AB| + |R| with the product
+bound gives |R| ≤ (2n − 1)T. Also T divides R. When DS is divisible
+by T this follows by subtraction. In the opposite case DS divides
+both terms and the half-spacing bound forces R = 0.
+
+If T ≥ D the short integer significand fits after rescaling. If
+T < D it is at most D/2, so |R| < nD. [TwoProd](../AsIf/Float/TwoProd.lean)
+derives the half-unit bound and the equivalence by comparing against
+an arbitrary integer multiple of D. [ProdEven](../AsIf/Float/ProdEven.lean)
+resolves ties. An odd high coefficient requires unit spacing. The
+low coefficient is then zero and the original rounding handles the
+tie. With an even high coefficient it suffices to check the residual
+rounding. These lemmas quantify over the repository's integer
+`Format` and its nearest-even grid.
+
+[Flocq's mult_error_FLT](https://flocq.gitlabpages.inria.fr/flocq/html/Flocq.Prop.Mult_error.html)
+already proves representability under a sufficient lower bound on
+product magnitude, which specializes to 2⁻¹⁰² for binary32. Its radix
+and rounding setting is more general. Here the divisibility test
+also handles smaller products and the theorem specifies the best
+recoverable value even when exactness fails. Novelty of this
+formulation remains unresolved.

@@ -5,6 +5,9 @@ import AsIf.Float.Nearest
 import AsIf.Float.EFT
 import AsIf.Float.AddError
 import AsIf.Float.FastTwoSum
+import AsIf.Float.ProdError
+import AsIf.Float.TwoProd
+import AsIf.Float.ProdEven
 import AsIf.Float.TwoSum
 import AsIf.Float.TwoSumOverflow
 import AsIf.Float.TwoSumFamily
