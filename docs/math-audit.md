@@ -400,3 +400,32 @@ The post-repair Apple check used the same 181,576 directed pairs as
 the AVX-512 check. All passed on M5 Pro scalar, NEON and Metal.
 [SiLU](../tests/oracle/evidence/full/siluf.gz) also passed its separate
 full-domain scalar test on z at `c0cf3c0f`.
+
+## Sigmoid saturation is a different question for the composite graph
+
+**Refuted** for the named direct threshold in the inherited Lean and
+kernel comments. At `75a79f76`, `sigmoidSatBits` was `418a7127`.
+The only numerical theorem about that word compared it to infinity.
+The plateau theorem assumed saturation. In the compiler header a
+comment also used `41851593` for the separately rounded expression.
+The pass actually searches for a cut. The implementation of the direct
+kernel short-circuits at 17.5, so neither comment establishes a wrong
+runtime output.
+
+At `c0cf3c0f`, `build/oracle-log sigmoidf 418a7127` (or
+`build/oracle` after rebuilding there) returns `3f7fffff`, as does
+the independent enclosure. Replay the remaining rows by substituting
+the given inputs. For the last two, use `expf` on the sign-flipped
+input and apply nearest-even binary32 addition and division.
+
+| Computation | Input x | Rounded exp(−x) if used | Result |
+|---|---|---|---|
+| Direct | `418aa122` | — | `3f7fffff` |
+| Direct | `418aa123` | — | `3f800000` |
+| Composite | `41851591` | `33800010` | `3f7ffffe` |
+| Composite | `41851592` | `337fffff` | `3f800000` |
+
+The direct result reaches one when exp(x) ≥ 2²⁵−1. The separately
+rounded expression reaches one when its rounded exp(−x) is at most
+2⁻²⁴. The addition then rounds to one before division. These are
+different contracts, even when exp itself is correctly rounded.

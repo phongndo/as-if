@@ -12,9 +12,15 @@ cosf e115cb11 3f78142f
 cosf 3f000000 3f60a940
 tanhf 3f000000 3eec9a9f
 erff 3f000000 3f053f7b
+sigmoidf 418a7127 3f7fffff
+sigmoidf 418aa122 3f7fffff
+sigmoidf 418aa123 3f800000
+sigmoidf 34c00000 3f000001
 sigmoidf 3f000000 3f1f597f
 siluf 3f000000 3e9f597f
 geluf 3f000000 3eb103af
+expf c1851591 33800010
+expf c1851592 337fffff
 expf 3f000000 3fd3094c
 logf 3c413d3a c08e158f
 logf 41178feb 400fe5e7
@@ -48,6 +54,8 @@ log10p1f 3f000000 3e345144
 asinpif 3f000000 3e2aaaab
 acospif 3f000000 3eaaaaab
 atanpif 3f000000 3e172029
+softplusf c2cff1b4 00000001
+softplusf c2cff1b5 00000000
 softplusf 3f000000 3f795d1c
 softplusf 39ea41d0 3f3180bd
 logsigmoidf 3f000000 bef2ba38
@@ -168,4 +176,4 @@ log_cauchy_pdff 3f000000 bfaf167a
 laplace_cdff 3f000000 3f325d34
 gumbel_cdff 3f000000 3f0b94cc
 sechf 3f000000 3f630690
-end 170
+end 178
