@@ -164,3 +164,61 @@ On z, `make softmax-range` reproduced both scalar words in the table and
 found zero differences from the scalar online kernels in 1,129,536 more
 softmax and attention outputs from 4,096 generated rows. This includes
 the heap allocation path beyond 512 chunks. The test is empirical.
+
+## Accelerator scaling audit
+
+**Refuted for the single-shift operation at `75a79f76`.** The
+[fixture](../tests/cross/scale_vectors.h) covers all finite exponent
+fields, 12 significands per field, both signs and shifts 0 through
+279. It adds one row for a partial workgroup. For shift s ≥ 0 the
+output is RN-even(x·2⁻ˢ), preserving the sign at zero. The reference
+is host `scalbnf` with gradual underflow. Only result words count.
+Some host tests also exercise the extremes of the signed exponent
+type. A count includes repetitions and does not estimate model drift.
+
+| Source and execution | Wrong / tested |
+|---|---:|
+| [CUDA math and SmolLM2](../tests/cross/scale_cuda.cpp), each compiled on z as C++17 host code | 7,152 / 1,725,843 |
+| CUDA scientific, same host control | 7,438 / 1,725,843 |
+| Clang NVPTX source branch on z, including multiplication by positive powers | 447,988 / 5,153,045 |
+| [JAX](../tests/cross/scale_jax.py) down, each model, eager and JIT separately | 146,088 / 1,719,722 |
+| JAX signed exponent, same four runs | 624,711 / 3,439,444 |
+| [Metal](../tests/cross/scale_metal.m) on M5 Pro, each of the two sources | 146,088 / 1,713,601 |
+| [Vulkan](../tests/cross/scale_spirv.py) on RADV Raphael/Mendocino, each MHA source | 146,088 / 1,713,601 |
+| Vulkan on llvmpipe LLVM 21.1.8, each MHA source | 146,112 / 1,713,601 |
+
+Clang 23.1.5 on z, JAX 0.12.1 CPU with x64 disabled, Mesa 26.3.1,
+Apple Clang 21.0.0 and Metal safe math with precise functions.
+The CUDA sources in this comparison use **no NVIDIA device**.
+The scientific host test also gave the same result against the
+original generated translation unit after unrelated table edits.
+For JAX the two sources are `asif_tpu_v6e.py` and `asif_smol_tpu.py`.
+The test extracts just their four local definitions. SHA-256 of the
+little-endian signed-exponent stream is
+`b453baacfbd9f2af37750628bdc9541a56253489aef3704bea6ca3001ceab536`.
+
+* Shifting `73800001` down by 254 should give `00000001`. The CUDA
+  wrappers saturate to zero. The scientific variant additionally
+  rounds in stages. The Clang probe makes the larger errors above.
+* Shifting `00000002` down by one should give `00000001`. Both
+  physical GPUs and JAX CPU produced zero. On RADV the entire
+  corpus matches a control that replaces the expected word with
+  its sign bit whenever s > 0 and s ≥ the input exponent field.
+  This also drops 508 cases that should round **up to a normal**.
+  To replay this diagnostic, insert
+  `if (i%280 && i%280 >= ((word>>23)&255)) return word & 0x80000000u;`
+  before the return in `expected_word`.
+* Under this diagnostic llvmpipe still drops both signs of all 12
+  tested significands with exponent field 254 and shift 253. For
+  example `7f000000` should give `00800000`. That exact result is
+  normal. The two Vulkan entry points isolate the original SPIR-V
+  helper with a new caller, including the original constants.
+  The full shaders do not request denormal preservation. See the
+  [Vulkan floating-point rules](https://docs.vulkan.org/spec/latest/appendices/spirvenv.html)
+  and [GLSL extended instructions](https://registry.khronos.org/SPIR-V/specs/unified1/GLSL.std.450.html).
+  This checks the project's numerical contract. It makes no finding
+  about driver conformance.
+
+These observations are local to the scaling helper. They cannot
+establish that a trained model encounters a particular bad word.
+See the [replay commands](running.md#accelerator-scaling).

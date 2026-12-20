@@ -405,3 +405,29 @@ jj file show -r e0651ddd kernels/tpu/asif_scilin_tpu.py |
 jj file show -r e0651ddd tests/cross/jax_words.py >build/probe.py
 JAX_PLATFORMS=cpu PYTHONPATH=tests/cross taskset -c 14,15 .local/jax/bin/python -B build/probe.py --module build/inherited_jax.py
 ```
+
+### Accelerator scaling
+
+Run from the checkout root. The [scaling audit](attention-boundary.md#accelerator-scaling-audit)
+uses the following targets. The first checks host builds of CUDA
+sources, the next two select RADV and llvmpipe explicitly. The JAX
+environment is the [local CPU environment](#local-jax-cpu-comparison).
+Use the revision adding the tests for the original failures.
+
+```sh
+make scale-cuda-host
+make scale-vulkan
+make scale-vulkan-soft
+make build/scale-reference
+JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    taskset -c 14,15 .local/jax/bin/python -B tests/cross/scale_jax.py
+```
+
+On Apple silicon use the same two Metal files and test sources.
+
+```sh
+mkdir -p build
+clang -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -fobjc-arc \
+    -framework Foundation -framework Metal tests/cross/scale_metal.m -o build/metal-scale
+build/metal-scale
+```

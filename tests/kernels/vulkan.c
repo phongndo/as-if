@@ -1,5 +1,15 @@
 /* Smoke test only. Keep the host-visible buffers out of performance claims. */
+#ifdef AS_IF_VECTOR_HEADER
+#include AS_IF_VECTOR_HEADER
+#else
 #include "vectors.h"
+#ifndef AS_IF_CAPTURE
+static inline uint32_t expected_word(uint32_t i, uint32_t x) {
+    (void)i;
+    return expected_bf16(x);
+}
+#endif
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -268,16 +278,19 @@ int main(int argc, char **argv) {
     };
     VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
     VK(vkQueueWaitIdle(queue));
+    unsigned wrong = 0;
     for (uint32_t i = 0; i < stride; i++) {
         uint32_t x = i < vector_count ? vector_word(i) : 0;
-        uint32_t want = i < vector_count ? expected_bf16(x) : 0xdeadbeef;
+        uint32_t want = i < vector_count ? expected_word(i, x) : 0xdeadbeef;
         if (src[i] != x || dst[i] != want) {
-            fprintf(stderr, "lane=%u input=%08x source=%08x result=%08x expected=%08x\n",
+            if (wrong++ < 5)
+                fprintf(stderr, "lane=%u input=%08x source=%08x result=%08x expected=%08x\n",
                     i, x, src[i], dst[i], want);
             failed = 1;
-            break;
         }
     }
+    if (failed) fprintf(stderr, "wrong=%u of %d test lanes plus %u canaries\n",
+                        wrong, vector_count, stride - vector_count);
     if (!failed) printf("Vulkan: %d encodings matched; %d canaries intact\n",
                         vector_count, stride - vector_count);
     vkDestroyDescriptorPool(device, pool, NULL);
