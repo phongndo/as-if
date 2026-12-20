@@ -100,6 +100,10 @@ int main(int argc, char **argv) {
 
     /* 3. B=41 batched prefill + 24-token decode (8T persistent pool) */
     AsIfPool *pool8 = asif_pool_create(8);
+    if (!pool8) {
+        fputs("Failed to start all eight pool participants\n", stderr);
+        return 1;
+    }
     /* Warm up thread pool once (OS thread migration), then verify & time steady-state 8T */
     next_tok = asif_smol_prefill_batch(&M, 0, prompt, N_PROMPT, MAX_T, K_mt, V_mt, logits_mt, pool8);
     double best_pf_8t = 1e9;
@@ -116,7 +120,7 @@ int main(int argc, char **argv) {
         gen_mt[g] = asif_smol_forward_token(&M, N_PROMPT + g - 1u, gen_mt[g - 1u],
                                             MAX_T, K_mt, V_mt, logits_mt, pool8);
     double ms_decode_8t = (double)(now_ns() - t0) * 1e-6;
-    asif_pool_destroy(pool8);
+    if (asif_pool_destroy(pool8)) return 1;
 
     /* Bit-exact comparisons */
     size_t diff_bat_logits = 0, diff_bat_kv = 0, diff_mt_logits = 0, diff_mt_kv = 0;

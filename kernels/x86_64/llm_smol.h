@@ -416,19 +416,22 @@ typedef struct {
     size_t N;
 } AsIfGemmJob;
 
-typedef struct {
-    int n_threads;
-    pthread_t threads[15];
-    _Alignas(64) _Atomic uint64_t gen;
-    _Alignas(64) _Atomic int done_cnt;
-    _Alignas(64) _Atomic int stop;
-    _Alignas(64) AsIfGemmJob job;
-} AsIfPool;
+typedef struct AsIfPool AsIfPool;
 
 typedef struct {
     AsIfPool *pool;
     int tid;
 } AsIfPoolArg;
+
+struct AsIfPool {
+    int n_threads;
+    pthread_t threads[15];
+    AsIfPoolArg args[15];
+    _Alignas(64) _Atomic uint64_t gen;
+    _Alignas(64) _Atomic int done_cnt;
+    _Alignas(64) _Atomic int stop;
+    _Alignas(64) AsIfGemmJob job;
+};
 
 static inline void asif_balanced_slice(size_t total, int tid, int nt, size_t *out0, size_t *out1) {
     size_t base = total / (size_t)nt;
@@ -487,7 +490,6 @@ static void *asif_pool_worker(void *arg) {
     AsIfPoolArg *A = (AsIfPoolArg *)arg;
     AsIfPool *P = A->pool;
     int tid = A->tid;
-    free(A);
     uint64_t seen = 0;
     for (;;) {
         uint64_t g;
@@ -501,6 +503,21 @@ static void *asif_pool_worker(void *arg) {
     }
 }
 
+/* The owner stops an idle pool, or the initialized prefix on startup
+ * failure. Never release storage after an unconfirmed join. */
+static inline int asif_pool_stop(AsIfPool *P, int started) {
+    atomic_store_explicit(&P->stop, 1, memory_order_release);
+    int err = 0;
+    for (int t = 0; t < started; t++) {
+        int rc = pthread_join(P->threads[t], NULL);
+        if (!err) err = rc;
+    }
+    if (!err) free(P);
+    return err;
+}
+
+/* A non-null result guarantees all requested participants, clamped to
+ * 1..16. Dispatch with NULL explicitly selects the serial path. */
 static inline AsIfPool *asif_pool_create(int n_threads) {
     if (n_threads < 1) n_threads = 1;
     if (n_threads > 16) n_threads = 16;
@@ -513,20 +530,20 @@ static inline AsIfPool *asif_pool_create(int n_threads) {
     atomic_init(&P->done_cnt, 0);
     atomic_init(&P->stop, 0);
     for (int t = 1; t < n_threads; t++) {
-        AsIfPoolArg *A = (AsIfPoolArg *)malloc(sizeof(AsIfPoolArg));
-        A->pool = P; A->tid = t;
-        pthread_create(&P->threads[t - 1], NULL, asif_pool_worker, A);
+        P->args[t - 1] = (AsIfPoolArg){P, t};
+        if (pthread_create(&P->threads[t - 1], NULL, asif_pool_worker, &P->args[t - 1])) {
+            asif_pool_stop(P, t - 1);
+            return NULL;
+        }
     }
     return P;
 }
 
-static inline void asif_pool_destroy(AsIfPool *P) {
-    if (!P) return;
-    atomic_store_explicit(&P->stop, 1, memory_order_release);
-    for (int t = 1; t < P->n_threads; t++) pthread_join(P->threads[t - 1], NULL);
-    free(P);
+static inline int asif_pool_destroy(AsIfPool *P) {
+    return P ? asif_pool_stop(P, P->n_threads - 1) : 0;
 }
 
+/* Single owner, synchronous jobs. No nested dispatch into the same pool. */
 static inline void asif_pool_dispatch(AsIfPool *P, AsIfGemmJob J) {
     if (!P || P->n_threads <= 1) {
         asif_gemm_slice(&J, 0, 1);

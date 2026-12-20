@@ -210,6 +210,10 @@ int main(int argc, char **argv) {
             return 1;
         }
         AsIfPool *tpool = asif_pool_create(8);
+        if (!tpool) {
+            fputs("Failed to start all eight pool participants\n", stderr);
+            return 1;
+        }
 
         /* Real 41-token shared system/prompt prefix from SmolLM2 benchmark */
         const uint32_t prefix_toks[41] = {
@@ -326,7 +330,7 @@ int main(int argc, char **argv) {
         for (int r = 0; r < R; r++) asif_paged_seq_release(&kv_pool, &reqs[r]);
         asif_paged_pool_free(&kv_pool);
         free(Kc); free(Vc); free(logits_ref); free(logits_pg);
-        asif_pool_destroy(tpool);
+        if (asif_pool_destroy(tpool)) return 1;
         asif_smol_free(&M);
     } else {
         printf("SmolLM2-135M GGUF not found at %s (skipping 30L real-model check)\n", gguf_path);

@@ -1356,3 +1356,13 @@ build/test-softmax-range: tests/kernels/softmax_range.c kernels/x86_64/llm_softm
 softmax-range: build/test-softmax-range
 	./$<
 endif
+
+ifeq ($(ARCH),x86_64)
+.PHONY: llm-pool
+check: llm-pool
+llm-pool: build/test-llm-pool
+	./$<
+
+build/test-llm-pool: tests/kernels/llm_pool.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
+	$(ROW_CC) -pthread $< -lm -o $@
+endif

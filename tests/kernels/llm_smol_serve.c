@@ -88,6 +88,10 @@ int main(int argc, char **argv) {
     size_t nuc_A[N_REQ][N_GEN];
 
     AsIfPool *pool8 = asif_pool_create(8);
+    if (!pool8) {
+        fputs("Failed to start all eight pool participants\n", stderr);
+        return 1;
+    }
 
     /* ==================== Schedule A: Unpaged Contiguous Single-Request Baseline (1T) ==================== */
     uint64_t t0 = now_ns();
@@ -275,7 +279,7 @@ int main(int argc, char **argv) {
     free(K_unpaged); free(V_unpaged);
     asif_paged_pool_free(&poolB);
     asif_paged_pool_free(&poolC);
-    asif_pool_destroy(pool8);
+    if (asif_pool_destroy(pool8)) return 1;
     asif_smol_free(&M);
 
     if (diff_logits_AB || diff_logits_AC || diff_tok_AB || diff_tok_AC) {

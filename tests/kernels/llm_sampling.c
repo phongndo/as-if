@@ -124,13 +124,17 @@ int main(int argc, char **argv) {
 
         /* 8T B=41 batched prefill + non-greedy decode */
         AsIfPool *pool8 = asif_pool_create(8);
+        if (!pool8) {
+            fputs("Failed to start all eight pool participants\n", stderr);
+            return 1;
+        }
         asif_smol_prefill_batch(&M, 0, prompt, N_PROMPT, MAX_T, K8, V8, log8, pool8);
         gen8[0] = asif_sample_token(log8, M.vocab, sp, 7u, 0u, NULL);
         for (uint32_t g = 1; g < N_GEN; g++) {
             asif_smol_forward_token(&M, N_PROMPT + g - 1u, gen8[g - 1u], MAX_T, K8, V8, log8, pool8);
             gen8[g] = asif_sample_token(log8, M.vocab, sp, 7u, g, NULL);
         }
-        asif_pool_destroy(pool8);
+        if (asif_pool_destroy(pool8)) return 1;
 
         int ok = (memcmp(gen1, gen8, sizeof(gen1)) == 0 && memcmp(log1, log8, M.vocab * 4) == 0);
         uint64_t h_tok = fnv1a_u32(gen1, N_GEN);

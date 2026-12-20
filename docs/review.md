@@ -125,3 +125,20 @@ the generation, and only six workers can increment the counter.
 This finding does not invalidate an output from a successfully
 completed dispatch. A separate null-allocation path in the old constructor
 dereferenced an unchecked per-worker argument pointer.
+
+The constructor now reserves worker arguments in the pool, stops and
+joins the initialized prefix on a failed launch, and returns null.
+Dispatch on null is the existing serial path. All four experiments
+requesting eight participants now fail explicitly if the pool is
+unavailable. Shutdown reports a join error and does not release
+potentially live storage in that case. The API still requires a single
+owner and synchronous non-reentrant jobs.
+
+`make llm-pool` passed on the Ryzen 9950X. So did a Clang build with
+`-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all`
+and an M5 Pro build using `-std=c11 -O3 -mcpu=native -ffp-contract=off
+-fno-fast-math -pthread -Wall -Wextra -Werror`. The test fails each
+launch position of an eight-participant pool separately. It counts
+successful joins, then verifies serial fallback and range and stride
+coverage with 1 through 16 participants. It does not establish
+absence of data races or check a model's numerical contract.

@@ -66,7 +66,7 @@ int main(void) {
         requested = joined = 0;
         AsIfPool *p = asif_pool_create(nt);
         if (!p || p->n_threads != nt || exercise(p)) return 1;
-        asif_pool_destroy(p);
+        if (asif_pool_destroy(p)) return 1;
         if (requested != nt - 1 || joined != nt - 1) return 1;
     }
     puts("Pool failure cleanup, serial fallback and exact range/stride coverage passed");
