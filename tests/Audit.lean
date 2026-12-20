@@ -1510,3 +1510,7 @@ run_cmd do
 #print axioms AsIf.TailInput.half_mul
 #print axioms AsIf.TailFMA.log_cdf
 #print axioms AsIf.TailFMA.log_erfc
+#print axioms AsIf.PairRound.round_shift
+#print axioms AsIf.PairRound.from_high
+#print axioms AsIf.PairRound.vanish
+#print axioms AsIf.PairRound.lost_ties

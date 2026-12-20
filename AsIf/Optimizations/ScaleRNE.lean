@@ -14,7 +14,7 @@ open Grid AsIf.Dyadic IEEE754 OnlineSoftmax
 shift used by the implementation when b is a power of two. -/
 def biased (m b : Nat) := (m + (b-1) + (m / (2*b)) % 2) / (2*b)
 
-private theorem flat (f : Format) {i : Nat} (hi : i ≤ f.n + 1) :
+theorem flat (f : Format) {i : Nat} (hi : i ≤ f.n + 1) :
     value f.n i = i := by
   have := f.precision
   by_cases h : i < f.n

@@ -93,6 +93,7 @@ import AsIf.TPU.MXU
 import AsIf.Optimizations.OnlineSoftmax
 import AsIf.Optimizations.AttentionBoundary
 import AsIf.Optimizations.ScaleRNE
+import AsIf.Optimizations.PairRound
 import AsIf.X86.OnlineRescale
 import AsIf.Optimizations.ActivationGate
 import AsIf.Optimizations.RMSNorm

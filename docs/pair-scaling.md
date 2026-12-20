@@ -99,3 +99,23 @@ The ordinary scalar, AVX-512, M5 CPU, NEON and Metal tests still
 agreed on the 181,582 pairs of the [targeted corpus](math-audit.md)
 with SHA-256 `b75b613a4760f11a5f70e1cc9d3d6eaa7dfa692ee4ff06af298c66ce115233b1`.
 Earlier exhaustive ledgers apply only to their recorded revisions.
+
+## Why a sign suffices
+
+[PairRound.round_shift](../AsIf/Optimizations/PairRound.lean) allows
+a slightly inaccurate high significand m. Suppose the exact magnitude
+z/d differs from m by strictly less than one, measured in units of
+the last bit of m. The final step is 2b of these units, where b is
+any positive integer. Its midpoint above integer output i is
+2bi + b, itself an integer. Hence m and z/d must be on the same
+side unless m equals that midpoint. In that case the direction
+of z relative to dm suffices. The proof checks the strict and tie
+cases at both adjacent cuts of the result, including zero and the
+transition to the first normal value.
+
+`PairRound.from_high` derives the hypothesis for the significand of
+a finite result of nearest-even rounding, using the grid's half-ulp
+bound. `vanish` covers shifts past the significand and `lost_ties`
+checks the exact rational inputs and true ties in the table above.
+The proof starts with the exact value and the direction of the
+residual. It does not assume that C or Metal actually preserves it.
