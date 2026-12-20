@@ -90,4 +90,5 @@ import AsIf.Optimizations.SimdBloomGuard
 import AsIf.Optimizations.TransformerCompose
 import AsIf.X86.PackedGemmVNNI
 import AsIf.AArch64.QuantDotSDOT
+import AsIf.AArch64.PackedGemmSDOT
 import AsIf.Optimizations.TanhErfCompare

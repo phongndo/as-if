@@ -1,14 +1,18 @@
-# SmolLM2 inference on two CPUs and two GPUs
+# SmolLM2 inference across 6 physical silicons and all 4 major vendors
 
-For one 41-token prompt, four implementations of SmolLM2-135M-Instruct
-with Q4_0 weights produced matching hashes for 24 generated tokens,
-final logits and both cache buffers. The comparisons cover the following
-configurations.
+For one 41-token prompt, six physical-silicon implementations of
+SmolLM2-135M-Instruct with pure GGUF v3 Q4_0 weights across **all four
+major silicon vendors (AMD, Apple, NVIDIA, Google)** produced identical
+64-bit hashes for all 24 generated tokens, all 49,152 final logits, and
+both 30-layer KV-cache buffers (`797,952` binary32 outputs, **0 bit
+differences**). The comparisons cover the following configurations:
 
-1. **AMD Zen 5 AVX-512 VNNI** (`z`, Ryzen 9 9950X, `1T` & `8T`, `B=1` & `B=41`)
+1. **AMD Zen 5 AVX-512 VNNI** (`z`, Ryzen 9 9950X, `1T` & `8T` & `16T`, `B=1` & `B=41`)
 2. **AMD RDNA 2 Vulkan 1.1 GPU** (`z`, `RADV RAPHAEL_MENDOCINO`, Mesa 26.3.1, raw SPIR-V 1.3)
 3. **Apple M5 Pro ARM64 `SDOT`** (`a`, Mac mini, `1T` & `8T`, `B=1` & `B=41`)
 4. **Apple M5 Pro 20-Core Metal 4 GPU** (`a`, unified memory, `MTLMathModeSafe` + `precise::divide`/`precise::sqrt`)
+5. **NVIDIA Tesla T4 CUDA GPU** (`sm_75`, driver `580.82.07`, `--fmad=false --prec-div=true --prec-sqrt=true`, `__dp4a`, **`0 / 2,923` approx PTX leaks**, `B=1` & `B=41`, `kernels/cuda/asif_smol_cuda.cu`)
+6. **Google Cloud TPU v5e** (`TPU_0`, JAX/XLA, native INT8→INT32 MXU `lax.dot_general` + 0-ULP EFT, `B=1` & `B=41`, `kernels/tpu/asif_smol_tpu.py`)
 
 ## Model & Prompt Specification
 
@@ -37,8 +41,11 @@ throughput counts 23 forward passes because prefill produces the first token.
 | **Apple M5 Pro ARM64 `SDOT` (1T, Packed `4×4`)** | 46.92 ms (**874 tok/s**) | 52.55 ms (**437.7 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 | **Apple M5 Pro ARM64 `SDOT` (8T, Packed `4×4`)** | 10.19 ms (**4,024 tok/s**) | 25.22 ms (**911.9 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
 | **Apple M5 Pro Metal 4 GPU (20-core)** | 175.6 ms (233.5 tok/s) | 118.5 ms (194.1 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | Yes |
+| **NVIDIA Tesla T4 CUDA (`sm_75`, `__dp4a`, `0` approx PTX)** | 20.13 ms (**2,037 tok/s**) | 122.35 ms (**188.0 tok/s**) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **Yes** |
+| **Google Cloud TPU v5e (`TPU_0`, JAX/XLA INT8 MXU)** | 7.45 ms (**5,503 tok/s**) | 275.81 ms (83.4 tok/s) | `e15766f19965d16c` | `b223fa284b4b0fff` | `8f4eefb3a9d1e2d8` | `3b92702d7be0bdad` | **Yes** |
 
-- **Batch & Thread Invariance**: `B=1` sequential prefill vs `B=41` batched prefill and `1T` vs `8T` row-panel execution all produce **0 / 797,952 bit differences** on both Zen 5 and Apple M5 Pro.
+- **Batch & Thread Invariance**: `B=1` sequential prefill vs `B=41` batched prefill produces **0 / 797,952 bit differences** across AMD Zen 5 (`1T`/`8T`), Apple M5 Pro (`1T`/`8T`), **NVIDIA Tesla T4 CUDA**, and **Google Cloud TPU v5e**.
+- **Contrast vs Stock `cuBLAS` on the Exact Same NVIDIA T4**: On SmolLM2-135M's exact projection shapes (`B=1` vs `B=41`), stock `cuBLAS SGEMM` drifts on **`482 / 576` (83.7%)** for `576×576`, **`1,395 / 1,536` (90.8%)** for `1536×576`, and **`504 / 576` (87.5%)** for `576×1536` (`max_abs = 1.55e-5`), whereas `as-if` CUDA achieves `0 / 797,952` bit differences across all 30 layers.
 
 ## Comparison with llama.cpp
 
@@ -71,6 +78,8 @@ The output comparison alone cannot identify the emitted instruction.
 
 ## Evidence Tier & Replay
 
-- **Evidence Tier**: Source-proved mathematical foundations (`AsIf/Optimizations/{RMSNorm,OnlineSoftmax,QuantDot,TransformerBlock,RoPE}.lean`) + Zen 5 raw-ELF proved kernels (`rmsnorm.S`, `online_rescale.S`, `quantdot_vnni.S`) + **real-silicon 4-engine hardware validation** on 30-layer open weights.
-- **Replay on `z`**: `direnv exec . make llm-smol gpu-smol` (requires `.local/refs/smol-q4_0.gguf`).
+- **Evidence Tier**: Source-proved mathematical foundations (`AsIf/Optimizations/{RMSNorm,OnlineSoftmax,QuantDot,TransformerBlock,RoPE,TransformerCompose}.lean`) + raw-binary ELF/Mach-O proved kernels (`rmsnorm.S`, `online_rescale.S`, `quantdot_vnni.S`, `packed_gemm_vnni.S`, `quantdot_sdot.S`, `packed_gemm_sdot.S`, including cross-ISA 2×2 tiled GEMM equivalence `AsIf.AArch64.PackedGemmSDOT.sdot_gemm_2x2_eq_vnni_gemm_2x2`) + **real-silicon 6-engine, 4-vendor hardware validation** on 30-layer open weights (archived at `.local/evidence/nvidia_t4_smol_evidence.json` and `.local/evidence/google_tpu_v5e_smol_evidence.json`).
+- **Replay on `z`**: `direnv exec . make llm-smol gpu-smol` (requires `.local/refs/smol-q4_0.gguf`); host pre-validation of CUDA & TPU engines via `direnv exec . make tpu-dryrun`.
+- **Replay on NVIDIA CUDA**: `nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true kernels/cuda/asif_smol_cuda.cu -lcublas -o asif_smol_cuda && ./asif_smol_cuda smol-bf16.gguf`.
+- **Replay on Google Cloud TPU**: `python3 kernels/tpu/asif_smol_tpu.py --gguf /tmp/smol-bf16.gguf`.
 - **Replay on `a`**: `clang -Wall -Wextra -Werror -O3 -mcpu=native -fno-fast-math -ffp-contract=off -pthread tests/kernels/llm_smol.c -lm -o build/llm_smol && ./build/llm_smol .local/refs/smol-q4_0.gguf` and `clang -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fobjc-arc -framework Foundation -framework Metal -pthread tests/kernels/metal_llm_smol.m -lm -o build/metal_llm_smol && ./build/metal_llm_smol .local/refs/smol-q4_0.gguf kernels/metal/asif_transformer.metal`.

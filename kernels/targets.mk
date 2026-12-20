@@ -502,8 +502,12 @@ cuda-ptx-check: kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100_ptx_probe.c
 	grep -Eq "div\.rn\.f32|rcp\.rn\.f32" build/asif_h100_sm90.ptx
 	! grep -Eq "rcp\.approx|rsqrt\.approx|div\.approx|sqrt\.approx" build/asif_h100_sm90.ptx
 
-tpu-dryrun: kernels/tpu/asif_tpu_v6e.py
+build/test-smol-cuda-host: kernels/cuda/asif_smol_cuda.cu kernels/targets.mk | build
+	clang++ -x c++ -std=c++17 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -DASIF_HOST_ONLY $< -lm -o $@
+
+tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py build/test-smol-cuda-host
 	python3 kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib
+	python3 kernels/tpu/asif_smol_tpu.py --dry-run-stdlib
 
 colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py
 	python3 -m py_compile kernels/tpu/asif_tpu_v6e.py tools/gen_colab_notebooks.py
@@ -594,8 +598,12 @@ packed-gemm-vnni-text: proof build/packed_gemm_vnni-x86_64.o build/test-packed-g
 build/quantdot_sdot-aarch64.o: kernels/aarch64/quantdot_sdot.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -march=armv8.4-a+dotprod -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o
+build/packed_gemm_sdot-aarch64.o: kernels/aarch64/packed_gemm_sdot.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -march=armv8.4-a+dotprod -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

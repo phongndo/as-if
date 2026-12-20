@@ -50,3 +50,4 @@
 | `FP8 E4M3 (4096)` | `488d1106` | PASS | — | PASS | — | PASS | PASS | — (stdlib) |
 | `MoE Top-8/256 (dense ties)` | `640378212d2f2641` | PASS | — | PASS | — | PASS | PASS | — |
 | `DDP AllReduce + 16-Step AdamW` | `ae5ca3912830072f` (`0/1024`) | PASS | — | PASS | — | PASS | PASS | **PASS** |
+| **Real 30-Layer SmolLM2-135M (`Q4_0`, `797,952` f32)** | `tok=e15766f19965d16c`, `log=b223fa284b4b0fff`, `K30=8f4eefb3a9d1e2d8`, `V30=3b92702d7be0bdad` | **PASS (`9,128` tok/s)** | **PASS (`87` tok/s)** | **PASS (`4,024` tok/s)** | **PASS (`234` tok/s)** | — | **PASS (`2,037` tok/s, `0` approx PTX)** | **PASS (`5,503` tok/s, `7.45 ms`)** |

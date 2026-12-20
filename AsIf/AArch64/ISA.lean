@@ -128,6 +128,9 @@ inductive Instr where
   | ldrQ (vt : VReg) (xn : XReg)
   | ldrQ16 (vt : VReg) (xn : XReg)
   | strQ (vt : VReg) (xn : XReg)
+  | strQ16 (vt : VReg) (xn : XReg)
+  | strQ32 (vt : VReg) (xn : XReg)
+  | strQ48 (vt : VReg) (xn : XReg)
   | sdot4s (vd vn vm : VReg)
   | fabs4s (vd vn : VReg)
   | fcmgt4s (vd vn vm : VReg)
@@ -153,6 +156,9 @@ def decodeWord (w : Nat) : Option Instr :=
   else if w = 0x3dc00000 + rn * 32 + rd then some (.ldrQ (mkV rd) (mkX rn))
   else if w = 0x3dc00400 + rn * 32 + rd then some (.ldrQ16 (mkV rd) (mkX rn))
   else if w = 0x3d800000 + rn * 32 + rd then some (.strQ (mkV rd) (mkX rn))
+  else if w = 0x3d800400 + rn * 32 + rd then some (.strQ16 (mkV rd) (mkX rn))
+  else if w = 0x3d800800 + rn * 32 + rd then some (.strQ32 (mkV rd) (mkX rn))
+  else if w = 0x3d800c00 + rn * 32 + rd then some (.strQ48 (mkV rd) (mkX rn))
   else if w = 0x4e809400 + rm * 65536 + rn * 32 + rd then some (.sdot4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x4ea0f800 + rn * 32 + rd then some (.fabs4s (mkV rd) (mkV rn))
   else if w = 0x4ea0e800 + rn * 32 + rd then some (.fcmlt4sZero (mkV rd) (mkV rn))
@@ -185,6 +191,9 @@ def step (s : State) : Instr → State
   | .ldrQ vt xn => s.setV vt (loadVec4 s.mem (s.x xn).toNat)
   | .ldrQ16 vt xn => s.setV vt (loadVec4 s.mem ((s.x xn).toNat + 16))
   | .strQ vt xn => { s with mem := storeVec4 s.mem (s.x xn).toNat (s.v vt) }
+  | .strQ16 vt xn => { s with mem := storeVec4 s.mem ((s.x xn).toNat + 16) (s.v vt) }
+  | .strQ32 vt xn => { s with mem := storeVec4 s.mem ((s.x xn).toNat + 32) (s.v vt) }
+  | .strQ48 vt xn => { s with mem := storeVec4 s.mem ((s.x xn).toNat + 48) (s.v vt) }
   | .sdot4s vd vn vm => s.setV vd (fun i => sdotLane (s.v vd i) (s.v vn i) (s.v vm i))
   | .fabs4s vd vn => s.setV vd (fun i => fabs32 (s.v vn i))
   | .fcmgt4s vd vn vm => s.setV vd (fun i => fcmgt32 (s.v vn i) (s.v vm i))
