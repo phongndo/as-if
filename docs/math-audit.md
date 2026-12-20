@@ -292,3 +292,14 @@ filters to enter the scalar fallback. The fixed corpus exercises all
 five in mixed lanes. The 181,558-case rerun (input SHA-256
 `5fa2696bbda6290a503f09776e831cf181b33a6185b817475d79b4d57457642c`)
 passed on AVX-512. The scan above concerns the code before this correction.
+
+[The filter audit](../tests/oracle/filters.py) recomputes both hash
+masks from integer keys with modulo-2³² arithmetic. `make oracle-filters`
+checks the masks, contents and declared array lengths for all 92 scalar
+and Metal dictionaries and the six generated CUDA dictionaries. It also
+compares the three explicit JAX dictionaries. Restoring the old exp2
+mask or changing a Metal output word is detected independently of
+runtime coverage. These checks establish agreement of the stored data.
+Control flow can still skip a lookup. `make oracle-tables` checks the
+returned word and separately disables dictionary matches to assess
+necessity. Neither check counts inline branches as dictionary entries.

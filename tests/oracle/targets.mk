@@ -70,7 +70,12 @@ oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors
 
 .PHONY: oracle-coverage
-check: oracle-coverage
+check: oracle-coverage oracle-filters
+
+.PHONY: oracle-filters
+oracle-filters:
+	python3 -B tests/oracle/filters.py
+
 oracle-coverage:
 	python3 -B tests/oracle/test_sweep.py
 	python3 -B tests/oracle/ledgers.py
