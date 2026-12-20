@@ -83,15 +83,15 @@ The GPU slowdown ratios in the historical report lack a matched,
 paired timing control here.
 
 The inherited JAX exponential also fails exact powers of two. In
-`run_jax_tpu_scilin`, just before the definition of
+`run_jax_tpu_scilin` at `75a79f76`, just before the definition of
 `sincos_reduced_jax`, insert the following probe and run the script.
 The same failures persisted after updating its hard pairs.
 
 ```python
-    x = jnp.array([-149., -127., -126., 127., 128., float("inf")], jnp.float32)
-    for method in (exp2f_cr_jax, jax.jit(exp2f_cr_jax)):
-        print(" ".join(f"{k:08x}" for k in np.asarray(method(x)).view(np.uint32)))
-    return {}
+x = jnp.array([-149.0, -127.0, -126.0, 127.0, 128.0, float("inf")], jnp.float32)
+for method in (exp2f_cr_jax, jax.jit(exp2f_cr_jax)):
+    print(" ".join(f"{k:08x}" for k in np.asarray(method(x)).view(np.uint32)))
+return {}
 ```
 
 | Input | Correct word | Eager and JIT on z |
@@ -150,3 +150,9 @@ nonfinite residuals. Injecting the mutation above fails both the digest
 and per-word checks, the latter reporting dK[0] expected `bbd183f9`.
 An additional run with address and undefined behavior sanitizers
 on z passed. See the [run guide](running.md#scientific-reference-replay).
+
+The [revised JAX paths](jax-audit.md#what-changed-and-what-was-tested)
+passed this same comparison in both arithmetic modes on CPU. The
+standard-library checks now run even under Python `-O`. They still
+cover just five digests. The revised JSON names the dense attention
+operation explicitly and omits the earlier uncontrolled timing ratios.

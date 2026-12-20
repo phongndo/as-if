@@ -380,13 +380,19 @@ python3 tools/check_text.py AsIf.RISCV.EFT2ProdRVV.bytes as_if_eft_twoprod_rvv_s
 
 ### JAX word audit
 
-In the [JAX environment](#cross-cpu-probes), run the following on z.
+In the [JAX environment](#local-jax-cpu-comparison), run the following on z.
 `cross-reference` checks the integer oracle independently of JAX.
 
 ```sh
-nix develop .#oracle --command make cross-reference build/oracle.vectors
-JAX_PLATFORMS=cpu taskset -c 14,15 .local/jax/bin/python -B tests/cross/jax_words.py
+nix develop .#oracle --command make cross-reference build/oracle.vectors build/scientific.words
+PYTHON=.local/jax/bin/python JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    taskset -c 14,15 bash tests/training/check-jax.sh
 ```
+
+This checks eager and JIT operations, both full scientific workloads
+against MPFR, and rejection of a one-bit mutation. The final
+`ValueError: P[64]` line is expected. See `build/scientific-split.json`
+and `build/scientific-integer.json` for the positive comparisons.
 
 To reproduce the [inherited failures](jax-audit.md), use the version
 of the exposure harness from `e0651ddd`. The only arithmetic changes

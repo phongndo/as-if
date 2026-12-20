@@ -11,12 +11,12 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import hashlib
 import json
 import math
 import platform
 import struct
 import sys
-import time
 from pathlib import Path
 
 CANONICAL_SCILIN = {
@@ -24,10 +24,10 @@ CANONICAL_SCILIN = {
     "psd1024": 0x41ECC280F94971DA,
     "chol64_L": 0x7D15F28BA39B9AF0,
     "chol64_x": 0xA27A13681F12B11A,
-    "flash64_O": 0x29CB088C9E6B01DD,
-    "flash64_dQ": 0x2BFBAE3DC3FDCE95,
-    "flash64_dK": 0x4D896D1FEB443144,
-    "flash64_dV": 0x71076B5FC4729A8F,
+    "attention64_O": 0x29CB088C9E6B01DD,
+    "attention64_dQ": 0x2BFBAE3DC3FDCE95,
+    "attention64_dK": 0x4D896D1FEB443144,
+    "attention64_dV": 0x71076B5FC4729A8F,
     "gemm64_C": 0x459C026C48754881,
 }
 
@@ -367,7 +367,7 @@ def lcg_gen(seed: int, count: int) -> list[float]:
 
 
 # =============================================================================
-# 1. Pure-stdlib IEEE-754 binary32 Dry-Run Verifier (verifies ALL 9 hashes!)
+# 1. Standard library check of five digests. Attention requires JAX.
 # =============================================================================
 def run_stdlib_dry_run() -> dict:
     lib = ctypes.CDLL("libm.so.6" if sys.platform.startswith("linux") else None)
@@ -423,8 +423,10 @@ def run_stdlib_dry_run() -> dict:
         (fnv_f32_seq(im) * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
     )
     h_psd = fnv_f32_seq(psd)
-    assert h_fft == CANONICAL_SCILIN["fft1024"], f"fft mismatch: {h_fft:016x}"
-    assert h_psd == CANONICAL_SCILIN["psd1024"], f"psd mismatch: {h_psd:016x}"
+    if h_fft != CANONICAL_SCILIN["fft1024"]:
+        raise ValueError(f"fft mismatch: {h_fft:016x}")
+    if h_psd != CANONICAL_SCILIN["psd1024"]:
+        raise ValueError(f"psd mismatch: {h_psd:016x}")
 
     # 2. Cholesky-64 + TRSM
     n64, r8 = 64, 8
@@ -465,8 +467,10 @@ def run_stdlib_dry_run() -> dict:
         x_vec[i] = f32(f32(y_vec[i] - dot2_py(col, x_vec[i + 1 :])) * invd[i])
     h_l = fnv_f32_seq([v for row in l_mat for v in row])
     h_x = fnv_f32_seq(x_vec)
-    assert h_l == CANONICAL_SCILIN["chol64_L"], f"chol_L mismatch: {h_l:016x}"
-    assert h_x == CANONICAL_SCILIN["chol64_x"], f"chol_x mismatch: {h_x:016x}"
+    if h_l != CANONICAL_SCILIN["chol64_L"]:
+        raise ValueError(f"chol_L mismatch: {h_l:016x}")
+    if h_x != CANONICAL_SCILIN["chol64_x"]:
+        raise ValueError(f"chol_x mismatch: {h_x:016x}")
 
     # 3. Dot2 GEMM-64
     raw4 = lcg_gen(0xD0726E33, 2 * n64 * n64)
@@ -478,11 +482,12 @@ def run_stdlib_dry_run() -> dict:
         for j in range(n64)
     ]
     h_c = fnv_f32_seq(c4)
-    assert h_c == CANONICAL_SCILIN["gemm64_C"], f"gemm_C mismatch: {h_c:016x}"
+    if h_c != CANONICAL_SCILIN["gemm64_C"]:
+        raise ValueError(f"gemm_C mismatch: {h_c:016x}")
 
     print(
-        f"[TPU SciLin Dry-Run stdlib] FFT={h_fft:016x} PSD={h_psd:016x} "
-        f"Chol_L={h_l:016x} Chol_x={h_x:016x} GEMM_C={h_c:016x} (ALL EXACT MATCH!)"
+        f"[stdlib, excluding attention] FFT={h_fft:016x} PSD={h_psd:016x} "
+        f"Chol_L={h_l:016x} Chol_x={h_x:016x} GEMM_C={h_c:016x}"
     )
     return {
         "backend": "stdlib_dry_run",
@@ -771,7 +776,34 @@ def jax_primitives(*, integer=True):
     )
 
 
-def run_jax_tpu_scilin(json_out: str | None) -> dict:
+def compare_words(path: Path, planes: dict) -> dict:
+    """Stream order is fixed by tests/training/reference.cpp."""
+    import numpy as np  # ty: ignore[import-not-found]
+
+    data = path.read_bytes()
+    if len(data) != 52352 * 4:
+        raise ValueError(f"expected 52352 binary32 words, got {len(data)} bytes")
+    expected = np.frombuffer(data, dtype="<u4")
+    pos = 0
+    for name, plane in planes.items():
+        values = np.asarray(plane)
+        if values.dtype != np.float32:
+            raise ValueError(f"{name} has dtype {values.dtype}")
+        words = values.ravel().view(np.uint32)
+        want = expected[pos : pos + words.size]
+        bad = np.flatnonzero(words != want)
+        if len(bad):
+            i = bad[0]
+            raise ValueError(
+                f"{name}[{i}] got {words[i]:08x} expected {want[i]:08x}, {len(bad)} mismatches"
+            )
+        pos += words.size
+    if pos != expected.size:
+        raise ValueError(f"checked {pos} words, expected {expected.size}")
+    return {"words": pos, "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def run_jax_tpu_scilin(json_out: str | None, *, integer=False, reference=None) -> dict:
     import jax  # ty: ignore[import-not-found]
     import jax.numpy as jnp  # ty: ignore[import-not-found]
     import numpy as np  # ty: ignore[import-not-found]
@@ -780,11 +812,9 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     jax.config.update("jax_default_matmul_precision", "highest")
     devs = jax.devices()
     backend = jax.default_backend()
-    print(
-        f"as-if TPU SciLin+DetTrain Suite: backend={backend}, devices={[str(d) for d in devs]}"
-    )
+    print(f"Scientific workload on backend={backend}, devices={[str(d) for d in devs]}")
 
-    ops = jax_primitives(integer=False)
+    ops = jax_primitives(integer=integer)
     u2f_j, sadd, ssub, smul = ops.u2f, ops.add, ops.sub, ops.mul
     twoprod_f32, twosum_f32 = ops.two_prod, ops.two_sum
     fdiv_cr_jax, cr_rsqrtf_jax = ops.divide, ops.rsqrt
@@ -801,7 +831,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
             p, e = twoprod_f32(ai, bi)
             t, q = twosum_f32(s, p)
             s_new = t
-            c_new = lax.add(c, lax.add(q, e))
+            c_new = sadd(c, sadd(q, e))
             if active_mask is not None:
                 m = active_mask[idx]
                 s_new = jnp.where(m, s_new, s)
@@ -809,7 +839,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
             return (s_new, c_new), None
 
         (s_f, c_f), _ = lax.scan(step, (zero, zero), jnp.arange(a.shape[0]))
-        return lax.add(s_f, c_f)
+        return sadd(s_f, c_f)
 
     # ---------- 1. FFT-1024 + PowerSpec ----------
     @jax.jit
@@ -826,7 +856,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
             re_v = re.reshape(nblk, 2, half)
             im_v = im.reshape(nblk, 2, half)
             ks = jnp.arange(half, dtype=jnp.float32)
-            ang = -lax.mul(ks, jnp.float32(1.0 / float(half)))
+            ang = -smul(ks, jnp.float32(1.0 / float(half)))
             wr, wi = sincospi_cr_jax(ang)
             wr = wr[None, :]
             wi = wi[None, :]
@@ -845,11 +875,6 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     im0_j = jnp.array(raw1[1::2], dtype=jnp.float32)
     re_out, im_out, psd_out = fft1024_jax(re0_j, im0_j)
     re_out.block_until_ready()
-    t0 = time.perf_counter()
-    for _ in range(100):
-        re_out, im_out, psd_out = fft1024_jax(re0_j, im0_j)
-    re_out.block_until_ready()
-    fft_us = (time.perf_counter() - t0) * 1e6 / 100.0
     re_np, im_np, psd_np = np.asarray(re_out), np.asarray(im_out), np.asarray(psd_out)
     h_fft = fnv_f32_seq(re_np) ^ (
         (fnv_f32_seq(im_np) * 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
@@ -876,26 +901,24 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         # Build A = 0.25 * Dot2(U, U^T) + 8*I
         u_a = jnp.broadcast_to(u_mat.T[:, :, None], (8, 64, 64))
         u_b = jnp.broadcast_to(u_mat.T[:, None, :], (8, 64, 64))
-        a_mat = lax.mul(dot2_axis0(u_a, u_b), jnp.float32(0.25))
-        a_mat = jnp.where(
-            jnp.eye(64, dtype=bool), lax.add(a_mat, jnp.float32(8.0)), a_mat
-        )
+        a_mat = smul(dot2_axis0(u_a, u_b), jnp.float32(0.25))
+        a_mat = jnp.where(jnp.eye(64, dtype=bool), sadd(a_mat, jnp.float32(8.0)), a_mat)
 
         def chol_col(j, carry):
             l_cur, invd_cur = carry
             mask_j = jnp.arange(64) < j
             lj = l_cur[j, :]
             diag_sum = dot2_axis0(lj, lj, active_mask=mask_j)
-            diag = lax.sub(a_mat[j, j], diag_sum)
+            diag = ssub(a_mat[j, j], diag_sum)
             r = cr_rsqrtf_jax(diag)
-            l_jj = lax.mul(diag, r)
+            l_jj = smul(diag, r)
             # Vectorized dot(L[i, :j], L[j, :j]) for all i
             dots = dot2_axis0(
                 l_cur.T,
                 jnp.broadcast_to(lj[:, None], (64, 64)),
                 active_mask=mask_j[:, None],
             )
-            col_vals = lax.mul(lax.sub(a_mat[:, j], dots), r)
+            col_vals = smul(ssub(a_mat[:, j], dots), r)
             rows = jnp.arange(64)
             new_col = jnp.where(
                 rows == j, l_jj, jnp.where(rows > j, col_vals, l_cur[:, j])
@@ -914,7 +937,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         def fwd_trsm(i, y_cur):
             mask_i = jnp.arange(64) < i
             d = dot2_axis0(l_mat[i, :], y_cur, active_mask=mask_i)
-            yi = lax.mul(lax.sub(b_vec[i], d), invd[i])
+            yi = smul(ssub(b_vec[i], d), invd[i])
             return y_cur.at[i].set(yi)
 
         y_vec = lax.fori_loop(0, 64, fwd_trsm, jnp.zeros(64, jnp.float32))
@@ -923,7 +946,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
             i = 63 - step
             mask_i = jnp.arange(64) > i
             d = dot2_axis0(l_mat[:, i], x_cur, active_mask=mask_i)
-            xi = lax.mul(lax.sub(y_vec[i], d), invd[i])
+            xi = smul(ssub(y_vec[i], d), invd[i])
             return x_cur.at[i].set(xi)
 
         x_vec = lax.fori_loop(0, 64, bwd_trsm, jnp.zeros(64, jnp.float32))
@@ -937,11 +960,6 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     )
     a_j, l_j, x_j = cholesky64_jax(jnp.array(u2), jnp.array(b2))
     x_j.block_until_ready()
-    t0 = time.perf_counter()
-    for _ in range(50):
-        a_j, l_j, x_j = cholesky64_jax(jnp.array(u2), jnp.array(b2))
-    x_j.block_until_ready()
-    chol_us = (time.perf_counter() - t0) * 1e6 / 50.0
     l_np, x_np = np.asarray(l_j), np.asarray(x_j)
     h_l = fnv_f32_seq(l_np.ravel())
     h_x = fnv_f32_seq(x_np)
@@ -950,13 +968,13 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     chol_l_naive_diffs = int(np.sum(l_naive.view(np.uint32) != l_np.view(np.uint32)))
     chol_x_naive_diffs = int(np.sum(x_naive.view(np.uint32) != x_np.view(np.uint32)))
 
-    # ---------- 3. FlashAttention-2 Forward + Full Backward (O, dQ, dK, dV) ----------
+    # ---------- 3. Dense causal attention forward and backward (O, dQ, dK, dV) ----------
     @jax.jit
-    def flash_bwd64_jax(q_m, k_m, v_m, do_m):
+    def attention64_jax(q_m, k_m, v_m, do_m):
         scale = jnp.float32(0.125)
         scale_log2 = u2f_j(0x3E38AA3B)
         # S[i, j] = Dot2(Q[i], K[j]) * scale_log2
-        s_mat = lax.mul(
+        s_mat = smul(
             dot2_axis0(
                 jnp.broadcast_to(q_m.T[:, :, None], (64, 64, 64)),
                 jnp.broadcast_to(k_m.T[:, None, :], (64, 64, 64)),
@@ -967,16 +985,16 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         mx = jnp.max(
             jnp.where(causal, s_mat, jnp.float32(-1e30)), axis=1, keepdims=True
         )
-        e_mat = jnp.where(causal, exp2f_cr_jax(lax.sub(s_mat, mx)), jnp.float32(0.0))
+        e_mat = jnp.where(causal, exp2f_cr_jax(ssub(s_mat, mx)), jnp.float32(0.0))
 
         # Exact left-to-right lsum per row for j <= i
         def sum_row(carry, j):
             m = jnp.arange(64) >= j
-            return jnp.where(m, lax.add(carry, e_mat[:, j]), carry), None
+            return jnp.where(m, sadd(carry, e_mat[:, j]), carry), None
 
         lsum, _ = lax.scan(sum_row, jnp.zeros(64, jnp.float32), jnp.arange(64))
         inv_l = fdiv_cr_jax(jnp.float32(1.0), lsum)[:, None]
-        p_mat = jnp.where(causal, lax.mul(e_mat, inv_l), jnp.float32(0.0))
+        p_mat = jnp.where(causal, smul(e_mat, inv_l), jnp.float32(0.0))
 
         # O[i, k] = Dot2(P[i, :i+1], V[:i+1, k])
         o_mat = dot2_axis0(
@@ -992,7 +1010,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         )
         ds_mat = jnp.where(
             causal,
-            lax.mul(lax.mul(p_mat, lax.sub(dp_mat, d_vec[:, None])), scale),
+            smul(smul(p_mat, ssub(dp_mat, d_vec[:, None])), scale),
             jnp.float32(0.0),
         )
         dq_mat = dot2_axis0(
@@ -1011,7 +1029,7 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
             jnp.broadcast_to(do_m[:, None, :], (64, 64, 64)),
             active_mask=causal[:, :, None],
         )
-        return o_mat, dq_mat, dk_mat, dv_mat
+        return o_mat, dq_mat, dk_mat, dv_mat, p_mat, ds_mat, d_vec
 
     raw3 = lcg_gen(0xF1A54B2D, 4 * 64 * 64)
     q3 = np.array([f32(v * 0.5) for v in raw3[0::4]], dtype=np.float32).reshape(64, 64)
@@ -1024,13 +1042,8 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         jnp.array(v3),
         jnp.array(do3),
     )
-    o_j, dq_j, dk_j, dv_j = flash_bwd64_jax(q3_j, k3_j, v3_j, do3_j)
+    o_j, dq_j, dk_j, dv_j, p_j, ds_j, d_j = attention64_jax(q3_j, k3_j, v3_j, do3_j)
     dv_j.block_until_ready()
-    t0 = time.perf_counter()
-    for _ in range(50):
-        o_j, dq_j, dk_j, dv_j = flash_bwd64_jax(q3_j, k3_j, v3_j, do3_j)
-    dv_j.block_until_ready()
-    flash_us = (time.perf_counter() - t0) * 1e6 / 50.0
     o_np, dq_np, dk_np, dv_np = (
         np.asarray(o_j),
         np.asarray(dq_j),
@@ -1049,8 +1062,10 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     d_n = jnp.sum(do3_j * (p_n @ v3_j), axis=-1, keepdims=True)
     ds_n = p_n * ((do3_j @ v3_j.T) - d_n) * jnp.float32(0.125)
     dq_n = np.asarray((ds_n @ k3_j).astype(jnp.float32))
-    flash_o_naive_diffs = int(np.sum(o_n.view(np.uint32) != o_np.view(np.uint32)))
-    flash_dq_naive_diffs = int(np.sum(dq_n.view(np.uint32) != dq_np.view(np.uint32)))
+    attention_o_naive_diffs = int(np.sum(o_n.view(np.uint32) != o_np.view(np.uint32)))
+    attention_dq_naive_diffs = int(
+        np.sum(dq_n.view(np.uint32) != dq_np.view(np.uint32))
+    )
 
     # ---------- 4. Compensated Dot2 Reproducible GEMM (64x64, B=1 vs B=64) ----------
     @jax.jit
@@ -1070,22 +1085,17 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     a4_j, b4_j = jnp.array(a4), jnp.array(b4)
     c_b64 = dot2_gemm64_jax(a4_j, b4_j)
     c_b64.block_until_ready()
-    t0 = time.perf_counter()
-    for _ in range(100):
-        c_b64 = dot2_gemm64_jax(a4_j, b4_j)
-    c_b64.block_until_ready()
-    gemm_us = (time.perf_counter() - t0) * 1e6 / 100.0
     c_b64_np = np.asarray(c_b64)
     c_b1_rows = np.stack(
         [np.asarray(dot2_gemm_row_jax(a4_j[i], b4_j)) for i in range(64)], axis=0
     )
     b1_b64_diffs = int(np.sum(c_b1_rows.view(np.uint32) != c_b64_np.view(np.uint32)))
     h_gemm = fnv_f32_seq(c_b64_np.ravel())
-    # Native TPU MXU matmul drift (B=1 vs B=64 + vs Dot2)
-    mxu_def_64 = np.asarray(
+    # Native matrix comparison (B=1 vs B=64 + vs Dot2)
+    matmul_def_64 = np.asarray(
         lax.dot(a4_j, b4_j, precision=lax.Precision.DEFAULT).astype(jnp.float32)
     )
-    mxu_def_1 = np.stack(
+    matmul_def_1 = np.stack(
         [
             np.asarray(
                 lax.dot(a4_j[i : i + 1], b4_j, precision=lax.Precision.DEFAULT).astype(
@@ -1096,10 +1106,10 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         ],
         axis=0,
     )
-    mxu_hi_64 = np.asarray(
+    matmul_hi_64 = np.asarray(
         lax.dot(a4_j, b4_j, precision=lax.Precision.HIGHEST).astype(jnp.float32)
     )
-    mxu_hi_1 = np.stack(
+    matmul_hi_1 = np.stack(
         [
             np.asarray(
                 lax.dot(a4_j[i : i + 1], b4_j, precision=lax.Precision.HIGHEST).astype(
@@ -1110,21 +1120,49 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
         ],
         axis=0,
     )
-    mxu_def_b1_b64 = int(
-        np.sum(mxu_def_1.view(np.uint32) != mxu_def_64.view(np.uint32))
+    matmul_def_b1_b64 = int(
+        np.sum(matmul_def_1.view(np.uint32) != matmul_def_64.view(np.uint32))
     )
-    mxu_hi_b1_b64 = int(np.sum(mxu_hi_1.view(np.uint32) != mxu_hi_64.view(np.uint32)))
-    mxu_hi_vs_dot2 = int(np.sum(mxu_hi_64.view(np.uint32) != c_b64_np.view(np.uint32)))
+    matmul_hi_b1_b64 = int(
+        np.sum(matmul_hi_1.view(np.uint32) != matmul_hi_64.view(np.uint32))
+    )
+    matmul_hi_vs_dot2 = int(
+        np.sum(matmul_hi_64.view(np.uint32) != c_b64_np.view(np.uint32))
+    )
 
+    comparison = None
+    if reference is not None:
+        comparison = compare_words(
+            reference,
+            {
+                "real": re_np,
+                "imag": im_np,
+                "psd": psd_np,
+                "L": l_np,
+                "x": x_np,
+                "Q": q3_j,
+                "K": k3_j,
+                "V": v3_j,
+                "dO": do3_j,
+                "P": p_j,
+                "O": o_np,
+                "dS": ds_j,
+                "dQ": dq_np,
+                "dK": dk_np,
+                "dV": dv_np,
+                "D": d_j,
+                "C": c_b64_np,
+            },
+        )
     got = {
         "fft1024": h_fft,
         "psd1024": h_psd,
         "chol64_L": h_l,
         "chol64_x": h_x,
-        "flash64_O": h_o,
-        "flash64_dQ": h_dq,
-        "flash64_dK": h_dk,
-        "flash64_dV": h_dv,
+        "attention64_O": h_o,
+        "attention64_dQ": h_dq,
+        "attention64_dK": h_dk,
+        "attention64_dV": h_dv,
         "gemm64_C": h_gemm,
     }
     mismatches = {
@@ -1137,26 +1175,24 @@ def run_jax_tpu_scilin(json_out: str | None) -> dict:
     report = {
         "backend": backend,
         "devices": [str(d) for d in devs],
-        "all_9_hashes_match_4silicon": all_pass,
+        "jax_version": jax.__version__,
+        "jax_x64": bool(jax.config.x64_enabled),
+        "arithmetic": "integer" if integer else "split",
+        "reference": comparison,
+        "all_checks_pass": all_pass,
         "mismatches": mismatches,
         "hashes": {k: f"{v:016x}" for k, v in got.items()},
         "dot2_gemm_b1_vs_b64_diffs": b1_b64_diffs,
-        "timing_us": {
-            "fft1024_psd": round(fft_us, 2),
-            "cholesky64_trsm": round(chol_us, 2),
-            "flash_attn2_fwd_bwd64": round(flash_us, 2),
-            "dot2_gemm64": round(gemm_us, 2),
-        },
-        "native_tpu_drift": {
+        "native_comparison": {
             "fft1024_diffs": fft_naive_diffs,
             "psd1024_diffs": psd_naive_diffs,
             "chol64_L_diffs": chol_l_naive_diffs,
             "chol64_x_diffs": chol_x_naive_diffs,
-            "flash64_O_diffs": flash_o_naive_diffs,
-            "flash64_dQ_diffs": flash_dq_naive_diffs,
-            "mxu_default_b1_vs_b64_diffs": mxu_def_b1_b64,
-            "mxu_highest_b1_vs_b64_diffs": mxu_hi_b1_b64,
-            "mxu_highest_vs_dot2_diffs": mxu_hi_vs_dot2,
+            "attention64_O_diffs": attention_o_naive_diffs,
+            "attention64_dQ_diffs": attention_dq_naive_diffs,
+            "matmul_default_b1_vs_b64_diffs": matmul_def_b1_b64,
+            "matmul_highest_b1_vs_b64_diffs": matmul_hi_b1_b64,
+            "matmul_highest_vs_dot2_diffs": matmul_hi_vs_dot2,
         },
     }
     print(json.dumps(report, indent=2))
@@ -1171,11 +1207,23 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run-stdlib", action="store_true")
     ap.add_argument("--json", type=str, default=None)
+    ap.add_argument(
+        "--reference",
+        type=Path,
+        help="compare all 52352 words of build/scientific.words",
+    )
+    ap.add_argument(
+        "--integer",
+        action="store_true",
+        help="use uint32 operations for matrix arithmetic and the FFT",
+    )
     args = ap.parse_args()
+    if args.dry_run_stdlib and (args.integer or args.reference):
+        ap.error("--integer and --reference require the JAX workload")
     if args.dry_run_stdlib:
         run_stdlib_dry_run()
     else:
-        run_jax_tpu_scilin(args.json)
+        run_jax_tpu_scilin(args.json, integer=args.integer, reference=args.reference)
 
 
 if __name__ == "__main__":

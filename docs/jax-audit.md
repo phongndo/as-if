@@ -54,3 +54,48 @@ round identically. At signed zero the reciprocal root convention is
 1 divided by the signed square root. Transcendentals use the separate
 [adaptive interval reference](math-audit.md). NaNs compare by class,
 both zero signs are observable and flags are excluded.
+
+## What changed and what was tested
+
+The [word implementation](../kernels/tpu/binary32_jax.py) represents
+binary32 values as uint32 and does its arithmetic with 32-bit integers.
+In particular it can carry a subnormal through a computation on a CPU
+where JAX floating-point operations flush the same input.
+
+* The product uses 16-bit pieces. For FMA the exact product and addend
+  align at bit 62 in a pair of words. Any lost bits imply enough
+  exponent separation to rule out deep cancellation. The last shift
+  into the destination format accounts for gradual underflow.
+* Addition keeps seven low bits through alignment and cancellation.
+  Division uses a restoring quotient and the final remainder.
+* For reciprocal square root, normalize to an even exponent and an
+  integer significand m in [2²³,2²⁵). With a guard bit, the target is
+  √(2⁷³/m). The search tests k²m against 2⁷³ using the high word
+  of a three-word product. Equality requires both factors to be
+  powers of two. The only solution in range is m = 2²³, k = 2²⁵.
+
+The [JAX workload](../kernels/tpu/asif_scilin_tpu.py) defaults to
+split arithmetic for the fixed problem. With `--integer` its matrix
+and FFT arithmetic uses the word operations, fused product residuals
+and magnitude-ordered FastTwoSum with exact zero errors set to +0.
+Both modes use word division and reciprocal square root. Both still
+use split floating-point polynomials on reduced arguments. The
+exponential now guards conversion, handles the ends separately and
+scales using the sign of the low part at subnormal midpoints.
+The trigonometric reduction bypasses large integer casts, extracts
+integer parity directly and uses integer multiplication for tiny sine.
+
+On the CPU and corpus above, the six arithmetic operations in integer
+mode passed all 57,816 rows each, both eager and JIT. Both paths for
+exp₂, sinπ and cosπ passed the 2,021, 1,692 and 1,674 respective
+tests. These are differential checks. In particular the reduced
+polynomials have no all-input JAX proof here. The word path is a
+correctness control. Its performance and behavior on accelerators
+remain open.
+
+Both modes passed the [scientific reference](training-audit.md#independent-operation-level-replay)
+on the same CPU. The [regression](../tests/training/check-jax.sh)
+also flips one bit of the expected P[1,0]. The nine digest comparisons
+alone cannot see this error. Word comparison rejects it at P[64],
+observed `3ef57e2c`, modified expectation `3ef57e2d`.
+See the [replay commands](running.md#jax-word-audit).
