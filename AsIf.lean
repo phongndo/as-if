@@ -206,6 +206,11 @@ import AsIf.RISCV.EFT2SumRVV
 import AsIf.X86.EFT2Prod
 import AsIf.AArch64.EFT2ProdNEON
 import AsIf.RISCV.EFT2ProdRVV
+import AsIf.X86.EFTCompFMA
+import AsIf.AArch64.EFTCompFMANEON
+import AsIf.RISCV.EFTCompFMARVV
+import AsIf.Optimizations.EFTComposition
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare
 import AsIf.Optimizations.ExpIntCompare
+import AsIf.Optimizations.GaussianCompare

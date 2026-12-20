@@ -59,6 +59,9 @@ declare float @e1f(float) #0
 declare float @e1ef(float) #0
 declare float @eluf(float) #0
 declare float @seluf(float) #0
+declare float @invsoftplusf(float) #0
+declare float @exp_neg_sqf(float) #0
+declare float @logcoshf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1142,6 +1145,56 @@ define i1 @selu_gt_one(float %x) {
 ; RISCV:       sltu
   %v = call float @seluf(float %x)
   %r = fcmp ogt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; exp_neg_sqf(x) > 0.5f  -->  even fabs + single compare (zero exp_neg_sqf!)
+define i1 @exp_neg_sq_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp_neg_sq_gt_half
+; NVPTX-NOT:   exp_neg_sqf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: exp_neg_sq_gt_half:
+; AMDGCN-NOT:   exp_neg_sqf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: exp_neg_sq_gt_half:
+; AARCH64-NOT:   exp_neg_sqf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: exp_neg_sq_gt_half:
+; RISCV-NOT:   exp_neg_sqf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @exp_neg_sqf(float %x)
+  %r = fcmp ogt float %v, 5.000000e-01
+  ret i1 %r
+}
+
+; logcoshf(x) < 1.0f  -->  even fabs + single compare (zero logcoshf!)
+define i1 @logcosh_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logcosh_lt_one
+; NVPTX-NOT:   logcoshf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: logcosh_lt_one:
+; AMDGCN-NOT:   logcoshf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: logcosh_lt_one:
+; AARCH64-NOT:   logcoshf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: logcosh_lt_one:
+; RISCV-NOT:   logcoshf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @logcoshf(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
   ret i1 %r
 }
 

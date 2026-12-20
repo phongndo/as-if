@@ -1437,6 +1437,48 @@ Backed by [AsIf/Optimizations/ExpIntCompare.lean](../AsIf/Optimizations/ExpIntCo
   - `seluf(x) > 1.0f`: **`0.0456 ns/el`** vs `20.7726 ns/el` (**`455.43×` speedup!**)
   - `eluf(x) > -0.5f`: **`0.0455 ns/el`** vs `17.7946 ns/el` (**`391.49×` speedup!**)
 
+## 77th–80th (ICONIC 80-FUNCTION MILESTONE!) Pure-FP32 0-ULP Kernels (`invsoftplusf`/`exp_neg_sqf`/`gelu_tanhf`/`logcoshf`) at `1.718 TRILLION` (`400 × 2³²`) Verified Evaluations & `100.23 BILLION` Metal 4 Errors Eliminated + 27th LLVM 23 Pass `as-if-gaussian`
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) reaches the
+**iconic 80-function zero-FP64, 0-ULP pure-FP32 math core** (`343,597,383,680`
+inputs per backend × 5 physical backends = **`1,717,986,918,400` — `1.718
+TRILLION` = `400 × 2³²`** exhaustively verified evaluations with **`0` errors
+against 256/320-bit MPFR**!) by adding four flagship ML & scientific kernels:
+`invsoftplusf(x) = ln(e^x - 1)`, Gaussian RBF kernel `exp_neg_sqf(x) = exp(-x^2)`,
+exact GPT-2/PyTorch `gelu_tanhf(x) = 0.5x(1 + tanh(√(2/π)(x + 0.044715x³)))`,
+and smooth-L1 loss `logcoshf(x) = ln(cosh(x))`:
+- **`as_if_invsoftplusf_cr` (`46` pts), `as_if_exp_neg_sqf_cr` (`18` pts), `as_if_gelu_tanhf_cr` (`52` pts), `as_if_logcoshf_cr` (`24` pts)**: **`0 B` extra LUTs** and **ZERO libm calls** (only **`140`** total 256-bit MPFR hard points across all `17.18B` inputs!), preserving exact monotonicity (`mono_bad = 0` on `invsoftplusf`, `exp_neg_sqf`, and `logcoshf`) and passing **ALL 5 physical backends on the very first run (`0 / 17.18B` errors everywhere)**!
+- **BEATS `3,009,129,147` (`3.01 BILLION`!) `binary64` TRAPS**:
+  - `logcoshf`: Standard FP64 `(float)log(cosh((double)x))` misrounds **`3,000,740,536` (`69.87%`!)** of all `binary32` inputs via catastrophic `cosh(x) = 1.0` absorption for `|x| < 2^-26.5` plus overflow for `|x| > 710.48`; our pure-FP32 RTO quartic-bias + `|x| - ln 2 + log1p(exp(-2|x|))` kernel gets ALL `2³²` inputs exact with only `24` hard points (`12` positive).
+  - `gelu_tanhf`: Beats **`8,388,609` (`2²³ + 1`)** `binary64` traps via exact subnormal/min-normal tie-breaking + non-cancelling `x / (1 + exp(-2z))` DF tail.
+  - `exp_neg_sqf`: Beats **`2`** `binary64` double-rounding traps via exact `TwoProd(a, a)`.
+- **CROSSED `100 BILLION` (`100.23B`) APPLE METAL 4 GPU ERRORS EXPOSED**: Across all 80 functions, our pure-FP32 0-ULP core eliminates **`100,230,010,323`** Metal 4 GPU errors and **`68,563,098,151`** NVIDIA CUDA FP32 errors.
+- *Honest throughput note*: Full 48-bit DF precision achieves **`9.27×–11.86×`** Zen 5 AVX-512 speedup over scalar (`1.98 ns/el` `exp_neg_sqf`, `5.99 ns/el` `logcoshf`, `6.05 ns/el` `gelu_tanhf`), **`6.93–13.19 Gelem/s`** on Metal 4 GPU, and **`12.41–26.47 Gelem/s`** on NVIDIA Tesla T4 (`exp_neg_sqf` reaches 86% of naive DRAM speed), while inaccurate naive GPU FP32 formulas run faster on `invsoftplusf`/`logcoshf` at the cost of `68.7%–77.9%` misrounded/overflowed inputs.
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Full-$2^{32}$ Digest | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_invsoftplusf_cr`** | **`0 B` / `46`** | **`0 / 4,294,967,296`** | `c159aaa48c6b6f41` | `7.53 ns/el` (`9.27×`) | `19.97 ns` (`2.16×`) / **`7.13 Gelem/s`** | **`13.24 Gelem/s`** | `2,969,063,723` (`69.13%`) / `2,951,266,900` (`68.72%`) |
+| **`as_if_exp_neg_sqf_cr`** | **`0 B` / `18`** | **`0 / 4,294,967,296`** | `fc419d0e18738d25` | **`1.98 ns/el` (`11.55×`)** | `5.80 ns` (`2.41×`) / **`13.19 Gelem/s`** | **`26.47 Gelem/s`** | `138,447,128` (`3.22%`) / `129,871,488` (`3.02%`) |
+| **`as_if_gelu_tanhf_cr`** | **`0 B` / `52`** | **`0 / 4,294,967,296`** | `3df1a7d7a60624a3` | **`6.05 ns/el` (`10.50×`)** | `13.06 ns` (`2.83×`) / **`6.93 Gelem/s`** | **`14.52 Gelem/s`** | `187,771,688` (`4.37%`) / `163,417,317` (`3.81%`) |
+| **`as_if_logcoshf_cr`** | **`0 B` / `24`** | **`0 / 4,294,967,296`** | `00f02aad905d4989` | **`5.99 ns/el` (`11.86×`)** | `19.19 ns` (`2.35×`) / **`7.96 Gelem/s`** | **`12.41 Gelem/s`** | `3,346,331,052` (`77.91%`) / `3,303,459,072` (`76.92%`) |
+
+- **80-Function Cumulative Evidence (`1,717,986,918,400` = `1.718 TRILLION` = `400 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_core80_evidence.txt`): `0 / 17.18B` (`9.27×–11.86×` vs scalar, `mono_bad = 0`), `80/80` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_core80_evidence.txt`): `0 / 17.18B` NEON (`2.16×–2.83×` vs scalar) + `0 / 17.18B` Metal 4 GPU (`6.93–13.19 Gelem/s`), bringing cumulative Metal 4 errors across ALL 80 functions to **`100,230,010,323` (`100.23 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_core80_evidence.txt`): `4,457` PTX lines in `k_cr_only`, **`0` `.approx`/`.ftz` leaks**, exact full-`2³²` digest bit-identical to Zen 5 & Apple M5 on all 4 functions, bringing cumulative CUDA FP32 errors across ALL 80 functions to **`68,563,098,151` (`68.56 BILLION`!)**.
+
+### 27th LLVM 23 Optimization Pass: `as-if-gaussian` ([llvm/Gaussian.h](../llvm/Gaussian.h))
+
+Backed by [AsIf/Optimizations/GaussianCompare.lean](../AsIf/Optimizations/GaussianCompare.lean)
+(`invsoftplus_pos_mono_lt_iff`, `invsoftplus_neg_nan_refutation`,
+`even_antitone_{gt,lt}_iff`, `even_monotone_{lt,gt}_iff`, `range_oob_false`):
+- **FileCheck & Refusal Controls** ([tests/llvm/gaussian.ll](../tests/llvm/gaussian.ll):
+  lowers `exp_neg_sqf(x) > 0.5f` and `logcoshf(x) < 1.0f` to `@llvm.fabs.f32` + single `fcmp`, folds `exp_neg_sqf(x) > 1.0f`, `exp_neg_sqf(x) < 0.0f`, and `logcoshf(x) < 0.0f` directly to `false`, refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/gaussian_native.c](../tests/llvm/gaussian_native.c), `make gaussian-ir gaussian-native`):
+  - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`25.33 s`)
+  - Cross-TU scalar speedups: `logcoshf(x) < 1.0f` **`89.87×`**, `invsoftplusf(x) < 0.0f` **`83.72×`**, `exp_neg_sqf(x) > 0.5f` **`37.13×`**.
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native replay
 ```

@@ -20,7 +20,7 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[76] = {
+static const char *FN_NAMES[80] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
@@ -32,7 +32,8 @@ static const char *FN_NAMES[76] = {
     "sincf", "logitf", "log1mexp", "digammaf",
     "trigamma", "logndtrf", "exprelf", "logerfcf",
     "lambrtw0", "cloglogf", "invclglg", "softsign",
-    "e1f", "e1ef", "eluf", "seluf"
+    "e1f", "e1ef", "eluf", "seluf",
+    "invsplus", "expnegsq", "gelutanh", "logcosh"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -112,7 +113,11 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 72u: return as_if_e1f_cr(x);
         case 73u: return as_if_e1ef_cr(x);
         case 74u: return as_if_eluf_cr(x);
-        default:  return as_if_seluf_cr(x);
+        case 75u: return as_if_seluf_cr(x);
+        case 76u: return as_if_invsoftplusf_cr(x);
+        case 77u: return as_if_exp_neg_sqf_cr(x);
+        case 78u: return as_if_gelu_tanhf_cr(x);
+        default:  return as_if_logcoshf_cr(x);
     }
 }
 
@@ -197,6 +202,7 @@ int main(int argc, char **argv) {
             if (strcmp(argv[a], "--core68") == 0) { start_fid = 64; end_fid = 68; }
             if (strcmp(argv[a], "--core72") == 0) { start_fid = 68; end_fid = 72; }
             if (strcmp(argv[a], "--core76") == 0) { start_fid = 72; end_fid = 76; }
+            if (strcmp(argv[a], "--core80") == 0) { start_fid = 76; end_fid = 80; }
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }
