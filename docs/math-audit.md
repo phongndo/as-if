@@ -391,3 +391,7 @@ independent corpus after repair (input SHA-256
 `5e73744e0fc07676acc72545978c74efaf99cb450295cefd45237c47dfd74819`)
 passed all 181,576 pairs in AVX-512. The six regression vectors are
 also checked in scalar mode and against the directed enclosures.
+
+The [corrected logf ledger](../tests/oracle/evidence/full/logf.gz)
+at `c0cf3c0f` covers all 2³² input words under the same scalar protocol
+with zero differences, unresolved cases or signaling outputs.
