@@ -44,3 +44,29 @@ done
 Both pipelines pass the IR verifier. The second driver exits nonzero
 on this glibc. `./build/oracle expf 3f8f54eb` on the audited revision
 prints the interval and expected word.
+
+## Generated refusal matrix
+
+`python3 -B tests/llvm/adversarial/contracts.py --historical` runs
+[one positive and several perturbed fixtures](../tests/llvm/adversarial/contracts.py)
+for each of the 35 pipelines recognizing calls by name. Each pipeline
+runs separately, without an optimization pipeline erasing the evidence.
+With the inherited binary, all 35 positives changed. The number of pass
+families that changed the original predicate under each perturbation
+was as follows.
+
+| Perturbation | Families |
+|---|---:|
+| Missing numerical contract, or unknown version | 35 each |
+| Convergent | 35 |
+| No nounwind, or no willreturn | 31 each |
+| nobuiltin, strict caller, strict call, fpmath metadata, deopt bundle, or non-IEEE denormals | 25 each |
+| Shared result | 19 |
+| Read-only memory, or contract flag on the comparison | 6 each |
+| Unrestricted memory, or contract flag on the call | 0 each |
+
+These are **policy differences** relative to the conservative controls
+in this test. An altered comparison can leave the call in place. Some
+attributes allow refinement. The table alone does not demonstrate a
+miscompilation, and one named function per family cannot test every
+member, threshold, composition or control flow.
