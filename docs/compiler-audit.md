@@ -70,3 +70,18 @@ in this test. An altered comparison can leave the call in place. Some
 attributes allow refinement. The table alone does not demonstrate a
 miscompilation, and one named function per family cannot test every
 member, threshold, composition or control flow.
+
+## Changes on a refused threshold
+
+At the inherited revision, running the following on the
+[double-precision fixture](../tests/llvm/adversarial/hypot-noop.ll)
+inserts two dead freezes before rejecting the comparison against −1.
+
+```sh
+opt -load-pass-plugin=build/AsIf.so -passes=as-if-hypot -verify-each \
+  -S tests/llvm/adversarial/hypot-noop.ll -o -
+```
+
+The pass reports no change and preserves all analyses. This is a pass
+bookkeeping defect. The two dead instructions leave the returned value
+unchanged.
