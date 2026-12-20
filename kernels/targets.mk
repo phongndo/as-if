@@ -522,6 +522,14 @@ check: rsqrt-cr
 rsqrt-cr: build/test-rsqrt-cr
 	./build/test-rsqrt-cr
 
+build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
+
+.PHONY: llm-frontiers
+check: llm-frontiers
+llm-frontiers: build/test-llm-frontiers
+	./build/test-llm-frontiers
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
