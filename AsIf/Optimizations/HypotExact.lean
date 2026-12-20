@@ -752,40 +752,46 @@ theorem widen_cr_f32_core {S32 s r : Nat}
 
 /-! ### Exact Widened Binary64 Sterbenz Midpoint Comparison (`hypotf(x, y) < r`) -/
 
-/-- For any finite positive binary32 threshold `r` (`0 < r < Format.binary32.inf`),
-the squared rounding midpoint `((value32(r - 1) + value32(r)) / 2)^2` is an EXACT
-finite binary64 grid value (`m2 < Format.binary64.inf`, 50 mantissa bits ≤ 53). -/
-theorem widen_f32_midpoint_sq_exact {r : Nat} (hr0 : 0 < r) (hr : r < Format.binary32.inf) :
+/-- Adjacent mantissas share a power of two even at a binade boundary.
+The final pair includes the virtual finite point at the infinity code. -/
+theorem f32_midpoint_parts {i : Nat} (hi : i < Format.binary32.inf) :
+    ∃ M E, M < 2 ^ 24 ∧ E ≤ 253 ∧
+      value Format.binary32.n i + value Format.binary32.n (i+1) = (2 * M + 1) * 2 ^ E := by
+  let M := (if i / 2 ^ 23 = 0 then 0 else 2 ^ 23) + i % 2 ^ 23
+  let E := i / 2 ^ 23 - 1
+  have hdiv : i / 2 ^ 23 < 255 := by
+    change i < 255 * 2 ^ 23 at hi
+    exact (Nat.div_lt_iff_lt_mul (by decide)).mpr hi
+  have hmod : i % 2 ^ 23 < 2 ^ 23 := Nat.mod_lt i (by decide)
+  have hM : M < 2 ^ 24 := by dsimp only [M]; split <;> omega
+  have hsum : value Format.binary32.n i + value Format.binary32.n (i+1) = (2 * M + 1) * 2 ^ E := by
+    have hst : value Format.binary32.n (i+1) =
+        value Format.binary32.n i + spacing Format.binary32.n i := by
+      exact step Format.binary32.nt i
+    have hv1 : value Format.binary32.n i = M * 2 ^ E := rfl
+    have hsp1 : spacing Format.binary32.n i = 2 ^ E := rfl
+    rw [hst, hv1, hsp1]
+    rw [← Nat.add_assoc, ← Nat.add_mul, ← Nat.two_mul, ← Nat.succ_mul]
+  exact ⟨M, E, hM, by dsimp [E]; omega, hsum⟩
+
+/-- The square of every binary32 rounding midpoint fits in binary64,
+including the overflow threshold. It needs at most 50 significand bits. -/
+theorem midpoint_square {i : Nat} (hi : i < Format.binary32.inf) :
     ∃ m2 < Format.binary64.inf,
       4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
-        midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2 := by
-  have hr1 : r - 1 < Format.binary32.inf := Nat.lt_of_le_of_lt (Nat.sub_le r 1) hr
-  let M := (if (r - 1) / 2 ^ 23 = 0 then 0 else 2 ^ 23) + (r - 1) % 2 ^ 23
-  let E := (r - 1) / 2 ^ 23 - 1
-  have hdiv : (r - 1) / 2 ^ 23 < 255 := by
-    change r - 1 < 255 * 2 ^ 23 at hr1
-    exact (Nat.div_lt_iff_lt_mul (by decide)).mpr hr1
-  have hmod : (r - 1) % 2 ^ 23 < 2 ^ 23 := Nat.mod_lt (r - 1) (by decide)
-  have hM : M < 2 ^ 24 := by dsimp only [M]; split <;> omega
+        midpoint4 Format.binary32.n i * (2 ^ f32ToF64Shift) ^ 2 := by
+  obtain ⟨M, E, hM, hE', hsum⟩ := f32_midpoint_parts hi
   have hM2 : (2 * M + 1) ^ 2 < 2 ^ 53 := by
     have h1 : 2 * M + 1 < 2 ^ 25 := by omega
     have h2 : (2 * M + 1) ^ 2 < (2 ^ 25) ^ 2 := by
       simpa [Nat.pow_two] using Nat.mul_lt_mul_of_lt_of_lt h1 h1
     exact Nat.lt_trans h2 (by decide)
-  have hE : 2 * E + 774 ≤ 2045 := by dsimp only [E]; omega
+  have hE : 2 * E + 774 ≤ 2045 := by omega
   obtain ⟨m2, hm2, hvm2⟩ := exact_binary64 hM2 hE
   refine ⟨m2, hm2, ?_⟩
-  have hsum : value Format.binary32.n (r - 1) + value Format.binary32.n r = (2 * M + 1) * 2 ^ E := by
-    have hst : value Format.binary32.n r =
-        value Format.binary32.n (r - 1) + spacing Format.binary32.n (r - 1) := by
-      simpa [Nat.sub_add_cancel hr0] using step Format.binary32.nt (r - 1)
-    have hv1 : value Format.binary32.n (r - 1) = M * 2 ^ E := rfl
-    have hsp1 : spacing Format.binary32.n (r - 1) = 2 ^ E := rfl
-    rw [hst, hv1, hsp1]
-    rw [← Nat.add_assoc, ← Nat.add_mul, ← Nat.two_mul, ← Nat.succ_mul]
-  have hmid : midpoint4 Format.binary32.n (r - 1) = (2 * M + 1) ^ 2 * 2 ^ (2 * E) := by
+  have hmid : midpoint4 Format.binary32.n i = (2 * M + 1) ^ 2 * 2 ^ (2 * E) := by
     unfold midpoint4
-    rw [Nat.sub_add_cancel hr0, hsum, Nat.mul_pow, ← Nat.pow_mul, Nat.mul_comm E 2]
+    rw [hsum, Nat.mul_pow, ← Nat.pow_mul, Nat.mul_comm E 2]
   have hexp : 2 + (2 * E + 774) + Format.binary64.q = 2 * E + f32ToF64Shift * 2 := by
     have h1 : f32ToF64Shift = 925 := rfl
     have h2 : Format.binary64.q = 1074 := rfl
@@ -795,6 +801,15 @@ theorem widen_f32_midpoint_sq_exact {r : Nat} (hr0 : 0 < r) (hr : r < Format.bin
   rw [h4, Nat.mul_assoc ((2 * M + 1) ^ 2), Nat.mul_left_comm (2 ^ 2) ((2 * M + 1) ^ 2),
     Nat.mul_assoc ((2 * M + 1) ^ 2), ← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add,
     ← Nat.add_assoc, hexp]
+
+/-- For any finite positive binary32 threshold `r` (`0 < r < Format.binary32.inf`),
+the squared rounding midpoint `((value32(r - 1) + value32(r)) / 2)^2` is an EXACT
+finite binary64 grid value (`m2 < Format.binary64.inf`, 50 mantissa bits ≤ 53). -/
+theorem widen_f32_midpoint_sq_exact {r : Nat} (hr0 : 0 < r) (hr : r < Format.binary32.inf) :
+    ∃ m2 < Format.binary64.inf,
+      4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
+        midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2 := by
+  exact midpoint_square (Nat.lt_trans (Nat.sub_lt hr0 (by decide)) hr)
 
 /-- Whenever `a < r`, the widened binary64 square `pa` is strictly below the squared midpoint `m2`. -/
 theorem f32_widen_pa_lt_m2 {a r pa m2 : Nat}

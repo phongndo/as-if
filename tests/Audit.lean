@@ -494,6 +494,8 @@ run_cmd do
 #print axioms AsIf.MonotoneCompare.any_ordGt_single_fcmp
 #print axioms AsIf.MonotoneCompare.any_ordGe_single_fcmp
 #print axioms AsIf.MonotoneCompare.nonneg_ordLt_two_fcmp
+#print axioms AsIf.HypotExact.f32_midpoint_parts
+#print axioms AsIf.HypotExact.midpoint_square
 #print axioms AsIf.HypotExact.widen_f32_midpoint_sq_exact
 #print axioms AsIf.HypotExact.f32_widen_pa_lt_m2
 #print axioms AsIf.HypotExact.f32_widen_sterbenz_lt_exact
@@ -1384,3 +1386,14 @@ run_cmd do
 #print axioms AsIf.ScaleRNE.scalef_eq
 #print axioms AsIf.ScaleRNE.move_to_reciprocal
 #print axioms AsIf.ScaleRNE.unsafe_transfer
+#print axioms AsIf.HypotMidpoint.midpoint
+#print axioms AsIf.HypotMidpoint.root_mag
+#print axioms AsIf.HypotMidpoint.wide_mono
+#print axioms AsIf.HypotMidpoint.wide_exact
+#print axioms AsIf.HypotMidpoint.narrow_off_midpoints
+#print axioms AsIf.HypotMidpoint.narrow_unaligned
+#print axioms AsIf.HypotMidpoint.narrow_adjusted
+#print axioms AsIf.HypotMidpoint.residual_correct
+#print axioms AsIf.HypotMidpoint.repair_correct
+#print axioms AsIf.HypotMidpoint.algorithm_correct
+#print axioms AsIf.HypotMidpoint.result32_correct

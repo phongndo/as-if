@@ -67,3 +67,46 @@ cases. That version addresses more rounding modes and distinguishes
 signaling NaNs. [Borges](https://arxiv.org/abs/1904.09481) also studies
 residual corrections for hypot. This family is an independently
 constructed counterexample to the repository text. Priority is open.
+
+## Narrowing at representable boundaries
+
+The [new proof](../AsIf/Optimizations/HypotMidpoint.lean) gives a
+different criterion for the same binary32 result. Use nonnegative
+magnitude codes. Write A and B for the two exact binary64 squares,
+S = A + B for their real sum, s = RN64(S), r = RN64(√s). The proof
+uses integer units of the respective least subnormals throughout.
+
+* Every binary32 rounding midpoint m, including the one between the
+  maximum finite value and the virtual finite successor 2¹²⁸, has
+  at most 25 significant bits. Its binary64 encoding has the low
+  28 bits clear. Its square has at most 50 significant bits and also
+  fits in binary64. These are `midpoint` and
+  [`midpoint_square`](../AsIf/Optimizations/HypotExact.lean).
+* Rounding the sum and taking its rounded square root is a monotone
+  map taking m² to m. Consequently it cannot take S from one side of
+  a boundary to the other. If r is not a midpoint, RN32(r) already
+  agrees with RN32(√S). This is `narrow_off_midpoints`. In particular
+  the five-word guard in the older theorem is sufficient but wider
+  than necessary.
+* If r is aligned, compute p = RN64(r²), H = max(A,B), L = min(A,B).
+  Compare L with RN64(p − H). When r is a midpoint this determines
+  the exact side of m². For p < H the difference is negative. For
+  H ≤ p ≤ 2H subtraction is exact by Sterbenz. For p > 2H, p and
+  H are multiples of H's grid spacing, so p − H is at least H's
+  successor. Even a rounded difference exceeds L. The general lemma
+  `residual_correct` works on arbitrary nonnegative finite grid points
+  with no normality assumption.
+* Move r by one binary64 word toward the indicated side, leaving
+  equality alone. A different aligned word is at least 2²⁸ steps
+  from m. It cannot cross or land on m with a one-step move. Narrow
+  the result to nearest-even. This resembles the midpoint argument
+  behind [rounding to odd](https://guillaume.melquiond.fr/doc/05-imacs17_1-article.pdf).
+  It does not compute a fully correctly rounded odd binary64 norm.
+
+`algorithm_correct` composes both rounded squares, rounded addition,
+root, residual decision, adjustment and narrowing on every finite
+pair. `result32_correct` lifts this to two arbitrary 32-bit words,
+including either sign of zero. Infinity dominates all NaNs. Otherwise
+NaNs yield 0x7fc00000. FP status flags, trapping and NaN payloads
+are outside the observation. These are integer-grid operation proofs.
+They do not verify a C compiler, memory accesses or a new binary.

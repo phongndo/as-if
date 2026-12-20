@@ -7,6 +7,7 @@ import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
 import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
+import AsIf.Optimizations.HypotMidpoint
 import AsIf.Optimizations.CbrtCompare
 import AsIf.Optimizations.MonotoneCompare
 import AsIf.Optimizations.Quantize257
