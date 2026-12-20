@@ -65,6 +65,10 @@ declare float @logcoshf(float) #0
 declare float @rsqrt1pf(float) #0
 declare float @sqrt1pm1f(float) #0
 declare float @hypot1f(float) #0
+declare float @log1p_div_xf(float) #0
+declare float @tanh_over_xf(float) #0
+declare float @atan_over_xf(float) #0
+declare float @sinh_over_xf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1244,6 +1248,56 @@ define i1 @hypot1_lt_two(float %x) {
 ; RISCV:       fabs.s
 ; RISCV:       fle.s
   %v = call float @hypot1f(float %x)
+  %r = fcmp olt float %v, 2.000000e+00
+  ret i1 %r
+}
+
+; tanh_over_xf(x) > 0.5f  -->  even fabs + single compare (zero tanh_over_xf!)
+define i1 @tanh_over_x_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_over_x_gt_half
+; NVPTX-NOT:   tanh_over_xf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: tanh_over_x_gt_half:
+; AMDGCN-NOT:   tanh_over_xf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: tanh_over_x_gt_half:
+; AARCH64-NOT:   tanh_over_xf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: tanh_over_x_gt_half:
+; RISCV-NOT:   tanh_over_xf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @tanh_over_xf(float %x)
+  %r = fcmp ogt float %v, 5.000000e-01
+  ret i1 %r
+}
+
+; sinh_over_xf(x) < 2.0f  -->  even fabs + single compare (zero sinh_over_xf!)
+define i1 @sinh_over_x_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sinh_over_x_lt_two
+; NVPTX-NOT:   sinh_over_xf
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: sinh_over_x_lt_two:
+; AMDGCN-NOT:   sinh_over_xf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: sinh_over_x_lt_two:
+; AARCH64-NOT:   sinh_over_xf
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: sinh_over_x_lt_two:
+; RISCV-NOT:   sinh_over_xf
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @sinh_over_xf(float %x)
   %r = fcmp olt float %v, 2.000000e+00
   ret i1 %r
 }

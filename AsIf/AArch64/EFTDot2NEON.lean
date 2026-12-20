@@ -424,6 +424,16 @@ theorem fmsub32_eq_x86 (a b p : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (
     Bool.false_eq_true, ↓reduceIte]
   rfl
 
+theorem fmadd32_eq_x86 (a b c : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (hc : isFinite32 c) :
+    fma32 a b c = AsIf.X86.ISA.fma32Lane .fmadd231 c a b := by
+  rcases read_finite_is_finite a ha with ⟨va, za, hra⟩
+  rcases read_finite_is_finite b hb with ⟨vb, zb, hrb⟩
+  rcases read_finite_is_finite c hc with ⟨vc, zc, hrc⟩
+  simp only [fma32, AsIf.X86.ISA.fma32Lane, AsIf.X86.ISA.FloatOps.fmadd32,
+    AsIf.X86.ISA.FloatOps.fma, AsIf.Fused.fma, hra, hrb, hrc,
+    Bool.false_eq_true, ↓reduceIte]
+  rfl
+
 /-- **Cross-ISA Raw-Binary `Dot2` Step Equivalence**:
 For all finite non-overflowing binary32 inputs `(s, c, a, b)` (so every intermediate
 EFT value stays finite), one step of the decoded 88-byte ARM64 NEON binary

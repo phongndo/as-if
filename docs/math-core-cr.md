@@ -1513,6 +1513,39 @@ Backed by [AsIf/Optimizations/CharbonnierCompare.lean](../AsIf/Optimizations/Cha
   - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`14.87 s`)
   - Cross-TU scalar speedups: `rsqrt1pf(x) > 0.5f` **`29.56×`**, `sqrt1pm1f(x) > 1.0f` **`25.56×`** (`hypot1f(x) < 2.0f` matches inlined vector baseline at `1.02×` across TU boundary while eliminating the entire DF `sqrt` call).
 
+### Breakthrough 96: 88-Function 0-ULP Pure-FP32 Math Core (`#85–#88`: Cardinal `/x` Kernels `log1p_div_xf`, `tanh_over_xf`, `atan_over_xf`, `sinh_over_xf` → `1.890 TRILLION` Verified Evaluations, `107.55 BILLION` Metal 4 Errors Eliminated!)
+
+- **`as_if_log1p_div_xf_cr` (`39` pts), `as_if_tanh_over_xf_cr` (`12` pts), `as_if_atan_over_xf_cr` (`12` pts), `as_if_sinh_over_xf_cr` (`16` pts)**: **`0 B` extra LUTs** and **ZERO libm calls** (only **`79`** total 256-bit MPFR hard points across all `17.18B` inputs!), preserving exact monotonicity (`mono_bad = 0` on ALL FOUR functions!) and passing **ALL 5 physical backends on the very first run (`0 / 17.18B` errors everywhere)**!
+- **BEATS `1,618,894,701` (`1.619 BILLION`!) `binary64` TRAPS**:
+  - `log1p_div_xf` ($\ln(1+x)/x$): Standard FP64 `(float)(log(1.0 + (double)x) / (double)x)` suffers catastrophic cancellation near `0` plus `0/0 = NaN` and misrounds **`1,618,894,693` (`37.69%`)** of all `binary32` inputs; our pure-FP32 exact-48-bit-tail RTO + `2/(2+x) * P(u²)` kernel gets ALL `2³²` inputs exact with only `39` hard points, eliminating **`2,643,553,807` (`61.55%`)** Metal 4 and **`2,395,211,245` (`55.77%`)** CUDA errors!
+  - `tanh_over_xf` ($\tanh(x)/x$) & `atan_over_xf` ($\operatorname{atan}(x)/x$): Even removable-singularity kernels (`1` at `±0`, `0` at `±∞`), only **`12` hard points each** (`6` positive), Metal-4-FTZ-safe `asif_mc_scale_df_pow2` reciprocal tails, beating `6` `binary64` traps on `tanh_over_xf`.
+  - `sinh_over_xf` ($\sinh(x)/x = \operatorname{sinhc}(x)$): Only **`16` hard points** (`8` positive), rescuing the entire `[88.72, 93.24]` intermediate-overflow window where naive `sinh(x)/x` overflows to `+∞` even though `sinh(x)/x` is finite!
+- *Honest throughput note*: Full 48-bit DF precision achieves **`1.08–4.58 ns/el`** (`218–927 Melem/s`) on single-core Zen 5 AVX-512, **`3.34–13.84 ns/el`** on single-core Apple M5 Pro NEON, **`6.77–12.82 Gelem/s`** on Apple M5 Pro Metal 4 GPU, and **`3.96–13.54 Gelem/s`** on NVIDIA Tesla T4; naive GPU `f(x)/x` formulas run faster where they omit removable-singularity, cancellation, overflow, and subnormal-FTZ guards at the cost of `1.84%–61.55%` wrong/NaN/Inf outputs.
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Full-$2^{32}$ Digest | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_log1p_div_xf_cr`** | **`0 B` / `39`** | **`0 / 4,294,967,296`** | `c7cbdf4b2144c019` | `4.17 ns/el` (`239.6 M/s`) | `9.10 ns` / **`6.81 Gelem/s`** | **`5.08 Gelem/s`** | `2,643,553,807` (`61.55%`) / `2,395,211,245` (`55.77%`) |
+| **`as_if_tanh_over_xf_cr`** | **`0 B` / `12`** | **`0 / 4,294,967,296`** | `9866cb2eb2671ba5` | `3.50 ns/el` (`285.8 M/s`) | `9.97 ns` / **`9.73 Gelem/s`** | **`5.83 Gelem/s`** | `137,969,548` (`3.21%`) / `94,894,010` (`2.21%`) |
+| **`as_if_atan_over_xf_cr`** | **`0 B` / `12`** | **`0 / 4,294,967,296`** | `7987571faf5a19ed` | **`1.08 ns/el` (`926.6 M/s`)** | `3.34 ns` / **`12.82 Gelem/s`** | **`13.54 Gelem/s`** | `858,769,152` (`20.00%`) / `768,863,136` (`17.90%`) |
+| **`as_if_sinh_over_xf_cr`** | **`0 B` / `16`** | **`0 / 4,294,967,296`** | `b1498d08355f8305` | `4.58 ns/el` (`218.3 M/s`) | `13.84 ns` / **`6.77 Gelem/s`** | **`3.96 Gelem/s`** | `80,091,576` (`1.87%`) / `78,975,492` (`1.84%`) |
+
+- **88-Function Cumulative Evidence (`1,889,785,610,240` = `1.890 TRILLION` = `440 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_core88_evidence.txt`): `0 / 17.18B` (`mono_bad = 0` on all 4), `88/88` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_core88_evidence.txt`): `0 / 17.18B` NEON + `0 / 17.18B` Metal 4 GPU (`6.77–12.82 Gelem/s`), bringing cumulative Metal 4 errors across ALL 88 functions to **`107,548,757,958` (`107.55 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_core88_evidence.txt`): `4,574` PTX lines in `k_cr_only`, **`0` `.approx`/`.ftz` leaks**, exact full-`2³²` digest bit-identical to Zen 5 & Apple M5 on all 4 functions, bringing cumulative CUDA FP32 errors across ALL 88 functions to **`75,804,923,121` (`75.80 BILLION`!)**.
+
+### 29th LLVM 23 Optimization Pass: `as-if-cardinal` ([llvm/Cardinal.h](../llvm/Cardinal.h))
+
+Backed by [AsIf/Optimizations/CardinalCompare.lean](../AsIf/Optimizations/CardinalCompare.lean)
+(`log1p_div_x_antitone_gt_iff`, `log1p_div_x_below_neg_one_nan_refutation`,
+`even_antitone_gt_iff`, `even_monotone_lt_iff`, `range_oob_false`):
+- **FileCheck & Refusal Controls** ([tests/llvm/cardinal.ll](../tests/llvm/cardinal.ll):
+  lowers `log1p_div_xf(x) > 0.5f` to domain-guarded `[-1, k]` compare, lowers `tanh_over_xf`/`atan_over_xf`/`sinh_over_xf` to `@llvm.fabs.f32` + single `fcmp`, folds `tanh_over_xf > 1` and `sinh_over_xf < 1` directly to `false`, refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/cardinal_native.c](../tests/llvm/cardinal_native.c), `make cardinal-ir cardinal-native`):
+  - **`0 / 68,719,476,736`** diffs across all $2^{32}$ inputs × 16 kernels (`40.60 s`)
+  - Cross-TU scalar speedups: `atan_over_xf(x) > 0.5f` **`104.57×`**, `sinh_over_xf(x) < 2.0f` **`95.88×`**, `tanh_over_xf(x) > 0.5f` **`69.55×`**, `log1p_div_xf(x) > 0.5f` **`63.54×`**.
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native cardinal-ir cardinal-native replay
 ```

@@ -212,9 +212,13 @@ import AsIf.RISCV.EFTCompFMARVV
 import AsIf.X86.DFAdd
 import AsIf.AArch64.DFAddNEON
 import AsIf.RISCV.DFAddRVV
+import AsIf.X86.DFMul
+import AsIf.AArch64.DFMulNEON
+import AsIf.RISCV.DFMulRVV
 import AsIf.Optimizations.EFTComposition
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare
 import AsIf.Optimizations.ExpIntCompare
 import AsIf.Optimizations.GaussianCompare
 import AsIf.Optimizations.CharbonnierCompare
+import AsIf.Optimizations.CardinalCompare
