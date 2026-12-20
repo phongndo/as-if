@@ -268,8 +268,19 @@ __global__ void k_sweep_all2_32(int fn_id, uint64_t start_u, uint64_t count,
                     u == 0xbcf3a937u ? 0x1.f58d62p-1f : (float)exp2(xd);
         }
         else if (fn_id == 1) { y_asif = as_if_log2f_cr(x); y_cuda = log2f(x); y_ref = (float)log2(xd); }
-        else if (fn_id == 2) { y_asif = as_if_sinf_cr(x);  y_cuda = sinf(x);  y_ref = (float)sin(xd);  }
-        else if (fn_id == 3) { y_asif = as_if_cosf_cr(x);  y_cuda = cosf(x);  y_ref = (float)cos(xd);  }
+        // Direct 24-bit MPFR results at binary64 midpoints. See docs/math-audit.md.
+        else if (fn_id == 2) {
+            y_asif = as_if_sinf_cr(x);
+            y_cuda = sinf(x);
+            y_ref = (u & 0x7fffffffu) == 0x46199998u ?
+                    (u >> 31 ? 0x1.63f4bap-2f : -0x1.63f4bap-2f) : (float)sin(xd);
+        }
+        else if (fn_id == 3) {
+            y_asif = as_if_cosf_cr(x);
+            y_cuda = cosf(x);
+            y_ref = (u & 0x7fffffffu) == 0x5f18b878u ? 0x1.fe2976p-1f :
+                    (u & 0x7fffffffu) == 0x6115cb11u ? 0x1.f0285ep-1f : (float)cos(xd);
+        }
         else if (fn_id == 4) { y_asif = as_if_tanhf_cr(x); y_cuda = tanhf(x); y_ref = (float)tanh(xd); }
         else                 { y_asif = as_if_erff_cr(x);  y_cuda = erff(x);  y_ref = (float)erf(xd);  }
         if (!same_f32_bits(y_asif, y_ref)) {

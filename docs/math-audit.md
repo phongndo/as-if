@@ -381,3 +381,13 @@ system `cos` missed all four.
 [CORE-MATH cosf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/cos/cosf.c)
 returned all four direct results with the preceding compiler flags
 substituting `cos` and `cosf` in the builtin exclusions.
+
+The repair stores three results for positive arguments, preserving
+odd sine and even cosine by indexing on the input magnitude. Both
+filters per function are regenerated. The scalar and CUDA legacy
+checks use explicit MPFR exceptions for these two functions, as for
+exp2. They remain differential checks against library proxies. The
+independent corpus after repair (input SHA-256
+`5e73744e0fc07676acc72545978c74efaf99cb450295cefd45237c47dfd74819`)
+passed all 181,576 pairs in AVX-512. The six regression vectors are
+also checked in scalar mode and against the directed enclosures.

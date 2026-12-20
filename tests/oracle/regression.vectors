@@ -2,7 +2,13 @@ exp2f 3b429d37 3f804385
 exp2f bcf3a937 3f7ac6b1
 exp2f 3f000000 3fb504f3
 log2f 3f000000 bf800000
+sinf 46199998 beb1fa5d
+sinf c6199998 3eb1fa5d
 sinf 3f000000 3ef57744
+cosf 5f18b878 3f7f14bb
+cosf 6115cb11 3f78142f
+cosf df18b878 3f7f14bb
+cosf e115cb11 3f78142f
 cosf 3f000000 3f60a940
 tanhf 3f000000 3eec9a9f
 erff 3f000000 3f053f7b
@@ -162,4 +168,4 @@ log_cauchy_pdff 3f000000 bfaf167a
 laplace_cdff 3f000000 3f325d34
 gumbel_cdff 3f000000 3f0b94cc
 sechf 3f000000 3f630690
-end 164
+end 170

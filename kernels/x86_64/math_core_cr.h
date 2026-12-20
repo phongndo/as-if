@@ -381,13 +381,14 @@ static const uint32_t ASIF_COS64_LO[33] = {
     0x31d5d52cu, 0xb2254e02u, 0x326d59f0u, 0xb11bd41du, 0xb0e5967du, 0x31e8e614u, 0xb07592f5u, 0xb0ef227fu,
     0x80000000u
 };
-static const uint32_t ASIF_HARD_SIN[43][2] = {
+static const uint32_t ASIF_HARD_SIN[44][2] = {
     { 0x3a852018u, 0x3a852017u },
     { 0x3dcf5597u, 0x3dcefaf9u },
     { 0x3ef3830fu, 0x3eea6f45u },
     { 0x3fa0fa4eu, 0x3f738cb1u },
     { 0x42d44528u, 0xbf20c9a7u },
     { 0x4605b1c7u, 0xbf7343e3u },
+    { 0x46199998u, 0xbeb1fa5du },
     { 0x47b6f08fu, 0x3f7ea48fu },
     { 0x4967cb9bu, 0x3ec9df85u },
     { 0x4a987933u, 0xbf70f319u },
@@ -426,12 +427,12 @@ static const uint32_t ASIF_HARD_SIN[43][2] = {
     { 0x7f2a2ca7u, 0x3efdc03du },
     { 0x7f58cad9u, 0xbf315ecfu }
 };
-enum { ASIF_HARD_SIN_N = 43 };
-static const uint64_t ASIF_BLOOM1_SIN[4] = { 0x41000910c0a00200ULL, 0x0200488001224420ULL, 0x0080400930000c68ULL, 0xb000200000083080ULL };
-static const uint64_t ASIF_BLOOM2_SIN[4] = { 0x5100400003990208ULL, 0x00aa409000940000ULL, 0x0046140050204060ULL, 0x0001320840004000ULL };
+enum { ASIF_HARD_SIN_N = 44 };
+static const uint64_t ASIF_BLOOM1_SIN[4] = { 0x41000910c0a00200ULL, 0x0200488101224420ULL, 0x0080400930000c68ULL, 0xb000200000083080ULL };
+static const uint64_t ASIF_BLOOM2_SIN[4] = { 0x5100400003990208ULL, 0x00ea409000940000ULL, 0x0046140050204060ULL, 0x0001320840004000ULL };
 
 
-static const uint32_t ASIF_HARD_COS[44][2] = {
+static const uint32_t ASIF_HARD_COS[46][2] = {
     { 0x3a0f1bbdu, 0x3f7ffffdu },
     { 0x3a544395u, 0x3f7ffffbu },
     { 0x3b434e12u, 0x3f7fffb5u },
@@ -458,6 +459,8 @@ static const uint32_t ASIF_HARD_COS[44][2] = {
     { 0x5d173a7du, 0xbf7ff3bfu },
     { 0x5da7ab87u, 0xbf73e8cbu },
     { 0x5df96a14u, 0x3f37deefu },
+    { 0x5f18b878u, 0x3f7f14bbu },
+    { 0x6115cb11u, 0x3f78142fu },
     { 0x647a941fu, 0x3f60eed7u },
     { 0x64933b14u, 0x3d4bf754u },
     { 0x6598fdb5u, 0xbf3d75bdu },
@@ -477,9 +480,9 @@ static const uint32_t ASIF_HARD_COS[44][2] = {
     { 0x7dbeb31du, 0xbf4fbafdu },
     { 0x7e82fea4u, 0xbe0d7da7u }
 };
-enum { ASIF_HARD_COS_N = 44 };
-static const uint64_t ASIF_BLOOM1_COS[4] = { 0x1000a4505411d000ULL, 0x0013000020250002ULL, 0x0000192800023002ULL, 0x4a2002b000000060ULL };
-static const uint64_t ASIF_BLOOM2_COS[4] = { 0x01040000a8040482ULL, 0x11484a08c01a0800ULL, 0x0000000880001010ULL, 0x0600022142a80c00ULL };
+enum { ASIF_HARD_COS_N = 46 };
+static const uint64_t ASIF_BLOOM1_COS[4] = { 0x1000a4525411d000ULL, 0x0013000020250002ULL, 0x0000192800023802ULL, 0x4a2002b000000060ULL };
+static const uint64_t ASIF_BLOOM2_COS[4] = { 0x01040000a804048aULL, 0x11484a08c01a0800ULL, 0x0000000880001010ULL, 0x0600822142a80c00ULL };
 
 
 /* Pure-integer 192-bit Payne-Hanek reduction (valid for ALL |x| >= 2^-7, ZERO FP64!) */

@@ -2,7 +2,7 @@
 /* Differential checks against system binary64 functions with known
  * double-rounding exceptions and a separate exploratory timer. The --all
  * option covers every input for the first six functions. See tests/oracle
- * for independent enclosures and docs/exp2-rounding.md for the exceptions.
+ * for independent enclosures and docs/{exp2-rounding,math-audit}.md for the exceptions.
  */
 #include "../../kernels/x86_64/math_core_cr.h"
 #include <math.h>
@@ -39,6 +39,18 @@ static float exp2_proxy(uint32_t u, double x) {
     return (float)exp2(x);
 }
 
+static float sin_proxy(uint32_t u, double x) {
+    if ((u & 0x7fffffffu) == 0x46199998u)
+        return u >> 31 ? 0x1.63f4bap-2f : -0x1.63f4bap-2f;
+    return (float)sin(x);
+}
+
+static float cos_proxy(uint32_t u, double x) {
+    if ((u & 0x7fffffffu) == 0x5f18b878u) return 0x1.fe2976p-1f;
+    if ((u & 0x7fffffffu) == 0x6115cb11u) return 0x1.f0285ep-1f;
+    return (float)cos(x);
+}
+
 static void *sweep_worker(void *p) {
     SweepArg *A = (SweepArg *)p;
     uint64_t ec = 0, el = 0;
@@ -50,8 +62,8 @@ static void *sweep_worker(void *p) {
         switch (A->func_id) {
             case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = exp2_proxy(u, xd); break;
             case 1: cr = as_if_log2f_cr(x); lm = log2f(x); rf = (float)log2(xd); break;
-            case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = (float)sin(xd);  break;
-            case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = (float)cos(xd);  break;
+            case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = sin_proxy(u, xd);  break;
+            case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = cos_proxy(u, xd);  break;
             case 4: cr = as_if_tanhf_cr(x); lm = tanhf(x); rf = (float)tanh(xd); break;
             case 5: cr = as_if_erff_cr(x);  lm = erff(x);  rf = (float)erf(xd);  break;
         }
@@ -76,8 +88,8 @@ static int check_one(int fid, uint32_t u, uint64_t *errs_cr, uint64_t *errs_libm
     switch (fid) {
         case 0: cr = as_if_exp2f_cr(x); lm = exp2f(x); rf = exp2_proxy(u, xd); break;
         case 1: cr = as_if_log2f_cr(x); lm = log2f(x); rf = (float)log2(xd); break;
-        case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = (float)sin(xd);  break;
-        case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = (float)cos(xd);  break;
+        case 2: cr = as_if_sinf_cr(x);  lm = sinf(x);  rf = sin_proxy(u, xd);  break;
+        case 3: cr = as_if_cosf_cr(x);  lm = cosf(x);  rf = cos_proxy(u, xd);  break;
         case 4: cr = as_if_tanhf_cr(x); lm = tanhf(x); rf = (float)tanh(xd); break;
         case 5: cr = as_if_erff_cr(x);  lm = erff(x);  rf = (float)erf(xd);  break;
     }
