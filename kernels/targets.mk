@@ -492,6 +492,23 @@ llm-smol: build/test-llm-smol
 gpu-smol: $(AR_SPV) build/test-vulkan-llm-smol
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf
 
+# Cloud accelerator pre-validation (Hopper SM_90 NVPTX codegen + TPU stdlib dry-run + Colab notebooks)
+.PHONY: cuda-ptx-check tpu-dryrun colab-check
+check: cuda-ptx-check tpu-dryrun colab-check
+
+cuda-ptx-check: kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100_ptx_probe.c kernels/targets.mk | build
+	clang -Wall -Wextra -Werror -O3 -D__NVPTX__ -fno-fast-math -ffp-contract=off -S -emit-llvm kernels/cuda/asif_h100_ptx_probe.c -o build/asif_h100_sm90.ll
+	llc -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 -fp-contract=off build/asif_h100_sm90.ll -o build/asif_h100_sm90.ptx
+	grep -q "div.rn.f32" build/asif_h100_sm90.ptx
+	! grep -Eq "rcp\.approx|rsqrt\.approx|div\.approx|sqrt\.approx" build/asif_h100_sm90.ptx
+
+tpu-dryrun: kernels/tpu/asif_tpu_v6e.py
+	python3 kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib
+
+colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py
+	python3 -m py_compile kernels/tpu/asif_tpu_v6e.py tools/gen_colab_notebooks.py
+	python3 -c 'import json; [json.load(open(p)) for p in ("colab/nvidia_h100_suite.ipynb", "colab/tpu_v6e_suite.ipynb")]'
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
