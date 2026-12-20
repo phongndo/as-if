@@ -23,6 +23,10 @@ import AsIf.Optimizations.Gaussian
 import AsIf.Optimizations.GaussianTables
 import AsIf.Optimizations.ShiftedLog
 import AsIf.Optimizations.TailTables
+import AsIf.Optimizations.TailCorrection
+import AsIf.Optimizations.TailRounding
+import AsIf.Optimizations.TailInput
+import AsIf.Optimizations.TailFMA
 import AsIf.Optimizations.ActivationPlateau
 import AsIf.Optimizations.NaturalTables
 import AsIf.Optimizations.HypotMidpoint

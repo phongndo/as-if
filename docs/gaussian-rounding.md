@@ -109,3 +109,32 @@ include both log functions. The separate theorem
 `ShiftedLog.missed_tails` derives the corrected words for
 `cb000800` and `df800000` in log Φ and `4b000800` in log erfc.
 All three inputs exposed errors in the [old tail rules](math-tails.md).
+
+## Uniform large-tail proof
+
+For a ≥ 2²³ there is a cheaper way to obtain the same specification.
+[The two branch theorems](../AsIf/Optimizations/TailFMA.lean) start
+from finite binary32 magnitude words. [TailInput](../AsIf/Optimizations/TailInput.lean)
+decodes a as an integer, derives the [four divisibility windows](math-tails.md#one-fma-for-two-gaussian-log-tails)
+and proves exact halving by the modeled multiplication, including
+in the highest binade.
+
+[TailCorrection](../AsIf/Optimizations/TailCorrection.lean) uses a
+32-term enclosure and directed square roots to bound both normalizers
+between 3/2 and 8/3. One step of the continued fraction bounds T₀
+between 3/4 and 1 whenever its first numerator is at most 1/3.
+Thus the logarithm argument lies between 3·2²³/2 and 32u/9, with
+u the upper endpoint of a window. Directed exponential comparisons
+at these endpoints imply the strict bounds on twice the log correction
+throughout the window. All bounds hold for every sufficiently late
+rational approximant.
+
+[LogTail](../AsIf/Optimizations/LogTail.lean) excludes every possible
+rounding cut between the bounds by square residues. [TailRounding](../AsIf/Optimizations/TailRounding.lean)
+transfers this exclusion to the two sides of the rounding cell,
+handling a lower cut below the square term by truncating its
+displacement to zero. This gives a single proof for each branch with
+no list of exceptional words. The interpretation of the expansions as
+the classical real functions uses the identities above outside Lean.
+The proof covers result bits in the arithmetic model. It does not
+verify any compiler lowering or status flags.

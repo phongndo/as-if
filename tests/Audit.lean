@@ -1501,3 +1501,12 @@ run_cmd do
 #print axioms AsIf.ShiftedLog.missed_tails
 #print axioms AsIf.TailTables.logndtrf_correct
 #print axioms AsIf.TailTables.logerfcf_correct
+#print axioms AsIf.LogTail.separation
+#print axioms AsIf.TailCorrection.uniform
+#print axioms AsIf.TailCorrection.bound
+#print axioms AsIf.TailRounding.exp_order
+#print axioms AsIf.TailRounding.rounded
+#print axioms AsIf.TailInput.windows
+#print axioms AsIf.TailInput.half_mul
+#print axioms AsIf.TailFMA.log_cdf
+#print axioms AsIf.TailFMA.log_erfc

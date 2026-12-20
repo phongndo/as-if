@@ -52,6 +52,21 @@ theorem gap {a b s : Nat} (h : Window a b) (hs : s = a*a ∨ s = 2*(a*a))
   · have h256 : 256 ∣ a*a := Nat.mul_dvd_mul ha ha
     omega
 
+/-- Neither leading square can put a binary32 midpoint in the open
+correction interval, including at the transition to infinity. -/
+theorem separation {a b s : Nat} (ha : 2^23 ≤ a) (hw : Window a b)
+    (hs : s = a*a ∨ s = 2*(a*a)) (i : Nat) :
+    value Format.binary32.n i + value Format.binary32.n (i+1) ≤ (s+32)*2^149 ∨
+    (s+b)*2^149 ≤ value Format.binary32.n i + value Format.binary32.n (i+1) := by
+  have hp := Nat.mul_le_mul ha ha
+  have lower : 2^46 ≤ s := by omega
+  rcases midpoint i with hsmall | ⟨k,hk⟩
+  · exact .inl (Nat.le_trans hsmall (Nat.mul_le_mul_right _ (Nat.le_trans lower (Nat.le_add_right _ _))))
+  · rw [hk]
+    rcases gap hw hs k with hle | hge
+    · exact .inl (Nat.mul_le_mul_right _ hle)
+    · exact .inr (Nat.mul_le_mul_right _ hge)
+
 /-- For an exact rational magnitude z/d in least-subnormal units, replace
 the correction to the leading square by 17 before rounding once. No
 binary32 rounding of the square is permitted before this addition. -/
@@ -60,22 +75,12 @@ theorem round_eq {a b s d z : Nat} (ha : 2^23 ≤ a) (hw : Window a b)
     (lo : d * ((s+32)*2^149) < 2*z) (hi : 2*z < d * ((s+b)*2^149)) :
     round .binary32 d z = round .binary32 1 ((s+34)*2^148) := by
   have hb : 34 < b := by unfold Window at hw; omega
-  have hp := Nat.mul_le_mul ha ha
-  have lower : 2^46 ≤ s := by omega
   have ⟨ba, ca⟩ := round_correct .binary32 hd z
   have ⟨bb, cb⟩ := round_correct .binary32 (by decide : 0 < 1) ((s+34)*2^148)
   have same (i : Nat) (h : i < Format.binary32.inf) :
       i < round .binary32 d z ↔ i < round .binary32 1 ((s+34)*2^148) := by
     rw [ca i h, cb i h, Grid.Above, Grid.Above, ← Nat.left_distrib, Nat.one_mul, Nat.one_mul]
-    have sep : value Format.binary32.n i + value Format.binary32.n (i+1) ≤
-        (s+32)*2^149 ∨ (s+b)*2^149 ≤
-        value Format.binary32.n i + value Format.binary32.n (i+1) := by
-      rcases midpoint i with hsmall | ⟨k,hk⟩
-      · exact .inl (Nat.le_trans hsmall (Nat.mul_le_mul_right _ (Nat.le_trans lower (Nat.le_add_right _ _))))
-      · rw [hk]
-        rcases gap hw hs k with hle | hge
-        · exact .inl (Nat.mul_le_mul_right _ hle)
-        · exact .inr (Nat.mul_le_mul_right _ hge)
+    have sep := separation ha hw hs i
     rcases sep with hle | hge
     · have := Nat.mul_le_mul_left d hle
       omega

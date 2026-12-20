@@ -118,13 +118,18 @@ decision, including overflow. Dropping c altogether fails even for exact
 square midpoints. A single fused operation with addend −17 avoids both
 the original intermediate overflow and any logarithm evaluation.
 
-[LogTail.gap, round_eq and fma_eq](../AsIf/Optimizations/LogTail.lean)
-prove the modular exclusion, the rational binary32 rounding step and
-the connection to the modeled RNE fused instruction with word
-`0xc1880000`. The last theorem requires decoded finite factors whose
-exact product is −s/2. The real analysis, the connection from real to
-rational enclosures, factor preparation, compiler and hardware remain
-outside Lean. The integer check separately brackets the correction up
+[TailFMA.log_cdf and log_erfc](../AsIf/Optimizations/TailFMA.lean)
+prove these branch expressions for every magnitude word from
+`4b000000` through `7f7fffff`. For x = −a the expression is
+`fma(mul(-0.5,x),x,-17)`. For x = a it is `fma(-x,x,-17)`.
+The conclusion places the exact output word of the modeled RNE
+operations in the unique [ShiftedLog rounding cell](gaussian-rounding.md#uniform-large-tail-proof),
+including the overflow case. No factor or per-input estimate is a
+hypothesis. The analytic identities defining the specification, compiler
+translation, actual hardware, exception flags and behavior outside these
+branches remain separate questions.
+
+The independent integer check brackets the correction up
 to exponent 25. From exponent 26 the smallest nonzero gap in doubled
 units is at least 64 and then at least 256.
 
@@ -151,7 +156,7 @@ The corrected branch uses that predicate and keeps the original cutoff.
 On z the [new sweep](../tests/oracle/evidence/tails-corrected.txt)
 found no errors and no undecided cuts across the same 6,401,556,480
 function/word pairs. The inherited result was 16,403,370 wrong pairs.
-Both counts refer only to the ranges above. The 157-case
+Both counts refer only to the ranges above. The
 [regression file](../tests/oracle/regression.vectors) includes every
 mismatch from the initial independent sample, the failed experiment,
 five evaluation-order witnesses and one ordinary input per function.
