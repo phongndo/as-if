@@ -165,3 +165,7 @@ import AsIf.RISCV.CMulConjRVV
 import AsIf.X86.ResAddScale
 import AsIf.AArch64.ResAddScaleNEON
 import AsIf.RISCV.ResAddScaleRVV
+import AsIf.X86.RMSNormBwd
+import AsIf.AArch64.RMSNormBwdNEON
+import AsIf.RISCV.RMSNormBwdRVV
+import AsIf.Optimizations.LgammaCompare

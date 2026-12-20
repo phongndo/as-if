@@ -85,7 +85,10 @@ typedef enum {
     FN_RCBRT      = 44,
     FN_ERFCINV    = 45,
     FN_TGAMMA     = 46,
-    FN_COUNT      = 47
+    FN_LGAMMA     = 47,
+    FN_J0         = 48,
+    FN_J1         = 49,
+    FN_COUNT      = 50
 } FnId;
 
 static const char *FN_NAMES[FN_COUNT] = {
@@ -95,7 +98,7 @@ static const char *FN_NAMES[FN_COUNT] = {
     "acoshf", "tanf", "erfcf", "sinpif", "cospif", "tanpif", "cbrtf", "rsqrtf",
     "exp2m1f", "log2p1f", "exp10m1f", "log10p1f", "asinpif", "acospif", "atanpif",
     "softplusf", "logsigf", "mishf", "normcdff", "erfcxf", "erfinvf", "ndtrif",
-    "rcbrtf", "erfcinvf", "tgammaf"
+    "rcbrtf", "erfcinvf", "tgammaf", "lgammaf", "j0f", "j1f"
 };
 
 static inline float eval_scalar(FnId fn, float x) {
@@ -147,6 +150,9 @@ static inline float eval_scalar(FnId fn, float x) {
         case FN_RCBRT:      return as_if_rcbrtf_cr(x);
         case FN_ERFCINV:    return as_if_erfcinvf_cr(x);
         case FN_TGAMMA:     return as_if_tgammaf_cr(x);
+        case FN_LGAMMA:     return as_if_lgammaf_cr(x);
+        case FN_J0:         return as_if_j0f_cr(x);
+        case FN_J1:         return as_if_j1f_cr(x);
         default: return 0.0f;
     }
 }
@@ -211,6 +217,9 @@ static inline float eval_glibc(FnId fn, float x) {
             return copysignf(sqrtf(sqrtf(t * t - l * 6.80272109f) - t), z);
         }
         case FN_TGAMMA:     return tgammaf(x);
+        case FN_LGAMMA:     return lgammaf(x);
+        case FN_J0:         return j0f(x);
+        case FN_J1:         return j1f(x);
         default: return 0.0f;
     }
 }
@@ -265,6 +274,9 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
         case FN_RCBRT:      return as_if_rcbrtf_avx512(x);
         case FN_ERFCINV:    return as_if_erfcinvf_avx512(x);
         case FN_TGAMMA:     return as_if_tgammaf_avx512(x);
+        case FN_LGAMMA:     return as_if_lgammaf_avx512(x);
+        case FN_J0:         return as_if_j0f_avx512(x);
+        case FN_J1:         return as_if_j1f_avx512(x);
         default: return _mm512_setzero_ps();
     }
 }
@@ -424,6 +436,9 @@ static int run_quick_and_bench(void) {
                 else if (f == FN_ERFCX)      hp = ASIF_HARD_ERFCX[k % ASIF_HARD_ERFCX_N][0];
                 else if (f == FN_ERFINV)     hp = ASIF_HARD_ERFINV[k % ASIF_HARD_ERFINV_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 else if (f == FN_NDTRI)      hp = ASIF_HARD_NDTRI[k % ASIF_HARD_NDTRI_N][0];
+                else if (f == FN_LGAMMA)     hp = ASIF_HARD_LGAMMA[k % ASIF_HARD_LGAMMA_N][0];
+                else if (f == FN_J0)         hp = ASIF_HARD_J0[k % ASIF_HARD_J0_N][0] | ((k & 1u) ? 0x80000000u : 0u);
+                else if (f == FN_J1)         hp = ASIF_HARD_J1[k % ASIF_HARD_J1_N][0] | ((k & 1u) ? 0x80000000u : 0u);
                 in[i] = asif_mc_u2f(hp);
             } else {
                 in[i] = asif_mc_u2f(rng);
@@ -464,6 +479,8 @@ static int run_quick_and_bench(void) {
             else if (f == FN_RCBRT) in[i] = u * 16.0f - 8.0f;
             else if (f == FN_ERFCINV) in[i] = 0.01f + u * 1.98f;
             else if (f == FN_TGAMMA) in[i] = 2.0f + u * 0.999f;
+            else if (f == FN_LGAMMA) in[i] = 1.51f + u * 0.98f;
+            else if (f == FN_J0 || f == FN_J1) in[i] = -2.0f + u * 4.0f;
             else if (f == FN_SINH || f == FN_COSH || f == FN_ASINH || f == FN_EXPM1 || f == FN_EXP2M1 || f == FN_EXP10M1) in[i] = u * 20.0f - 10.0f;
             else if (f == FN_LOG1P || f == FN_LOG2P1 || f == FN_LOG10P1) in[i] = -0.95f + u * 20.0f;
             else                   in[i] = u * 6.0f - 3.0f;
@@ -536,6 +553,7 @@ int main(int argc, char **argv) {
     int do_ne  = (argc > 1 && strcmp(argv[1], "--normerfcx") == 0);
     int do_ei  = (argc > 1 && strcmp(argv[1], "--erfinv") == 0);
     int do_tr  = (argc > 1 && strcmp(argv[1], "--trillion") == 0);
+    int do_50  = (argc > 1 && strcmp(argv[1], "--fifty") == 0);
     int fail = run_quick_and_bench();
     if (do_all) fail |= run_exhaustive_all(0);
     else if (do_new) fail |= run_exhaustive_all(6);
@@ -555,6 +573,7 @@ int main(int argc, char **argv) {
     else if (do_ne)  fail |= run_exhaustive_all(40);
     else if (do_ei)  fail |= run_exhaustive_all(42);
     else if (do_tr)  fail |= run_exhaustive_all(44);
+    else if (do_50)  fail |= run_exhaustive_all(47);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

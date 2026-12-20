@@ -4313,4 +4313,583 @@ static inline float as_if_tgammaf_cr(float x) {
     return asif_mc_scale_df_pow2(res, -sc);
 }
 
+
+/* ========================= 48. LGAMMAF (Pure-FP32, 0-ULP vs exact 256-bit MPFR!) ========================= */
+/* Zero extra LUTs (reuses ASIF_LOG2_{INVC,HI,LO} + ASIF_SIN64/ASIF_COS64 via asif_mc_sincos_reduced).
+ * Pure-integer CLZ subnormal normalization (100% immune to Apple Metal 4 GPU FTZ!).
+ * Beats exact binary64 RN_32(RN_64(lgamma(x))) on BOTH double-rounding traps:
+ *   x = 0x3b7c53aa -> exact 0x40b1d661 (f64: 0x40b1d662, -0.2134 f64 ULPs below midpoint)
+ *   x = 0xb0d6f2ca -> exact 0x41a23559 (f64: 0x41a23558, +0.1902 f64 ULPs above midpoint, natural!) */
+static inline AsIfDF asif_lgamma_log_df_pos(AsIfDF x) {
+    uint32_t ux = asif_mc_f2u(x.hi);
+    int e;
+    AsIfDF m;
+    if (ux < 0x00800000u) {
+        int lz = __builtin_clz(ux) - 8;
+        e = -126 - lz;
+        m.hi = asif_mc_u2f(0x3f800000u | ((ux << lz) & 0x007fffffu));
+        m.lo = 0.0f;
+    } else {
+        e = (int)(ux >> 23) - 127;
+        float sc = asif_mc_u2f((uint32_t)(127 - e) << 23);
+        m.hi = x.hi * sc;
+        m.lo = x.lo * sc;
+    }
+    uint32_t um = asif_mc_f2u(m.hi);
+    int j = (int)(((um & 0x007fffffu) + 0x00010000u) >> 17);
+    float invc = asif_mc_u2f(ASIF_LOG2_INVC[j]);
+    AsIfDF prod = asif_df_mul_f(m, invc);
+    AsIfDF z = asif_df_add_f(prod, -1.0f);
+    float zh = z.hi;
+    float pt = fmaf(zh, 0.14285715f, -0.16666667f);
+    pt = fmaf(zh, pt, 0.2f);
+    pt = fmaf(zh, pt, -0.25f);
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0x3eaaaaabu), asif_mc_u2f(0xb22aaaabu) }, zh * pt);
+    p = asif_df_add_f(asif_df_mul(p, z), -0.5f);
+    p = asif_df_add_f(asif_df_mul(p, z),  1.0f);
+    AsIfDF lnz = asif_df_mul(p, z);
+    const AsIfDF ln2 = { asif_mc_u2f(0x3f317218u), asif_mc_u2f(0xb102e308u) };
+    AsIfDF L2 = { asif_mc_u2f(ASIF_LOG2_HI[j]), asif_mc_u2f(ASIF_LOG2_LO[j]) };
+    AsIfDF base = asif_df_add_f(L2, (float)e);
+    AsIfDF mul_ln2 = asif_df_mul(base, ln2);
+    mul_ln2.lo = fmaf(base.hi, asif_mc_u2f(0xa4ca86c4u), mul_ln2.lo);
+    return asif_df_add(mul_ln2, lnz);
+}
+
+static inline AsIfDF asif_lgamma_sinpi_half_df(float r) {
+    const AsIfDF pi_df = { asif_mc_u2f(0x40490fdbu), asif_mc_u2f(0xb3bbbd2eu) };
+    AsIfDF sv, cv;
+    if (r <= 0.25f) {
+        AsIfDF th = asif_df_mul_f(pi_df, r);
+        asif_mc_sincos_reduced(th, &sv, &cv);
+        return sv;
+    }
+    AsIfDF th = asif_df_mul_f(pi_df, 0.5f - r);
+    asif_mc_sincos_reduced(th, &sv, &cv);
+    return cv;
+}
+
+static inline AsIfDF asif_lgamma_2_div_t(AsIfDF t) {
+    static const uint32_t chi[18] = {
+        0x3ed87730u, 0x3ea51a66u, 0xbd89f001u, 0x3ca89915u,
+        0xbbf2027eu, 0x3b3d6eb7u, 0xba9c562eu, 0x3a059b58u,
+        0xb969feb5u, 0x38d093e7u, 0xb83c6c7cu, 0x37ac0458u,
+        0xb71ea673u, 0x3693106fu, 0xb6047e66u, 0x35781c66u,
+        0xb51bfeccu, 0x349381e3u
+    };
+    static const uint32_t clo[18] = {
+        0x31e4127au, 0x3194c1f5u, 0x30b55155u, 0x3047d833u,
+        0xae0763fau, 0x2eadfcc8u, 0x2b46f4fcu, 0xada68d13u,
+        0xac9087d2u, 0xabdca6d5u, 0xab51e708u, 0xab6605b8u,
+        0xaa363ae1u, 0x28e3c6ccu, 0xa9729539u, 0xa8d0956fu,
+        0x27088b32u, 0x286ffc4fu
+    };
+    float p = asif_mc_u2f(chi[17]);
+    for (int i = 16; i >= 12; i--) p = fmaf(p, t.hi, asif_mc_u2f(chi[i]));
+    AsIfDF r = { p, 0.0f };
+    for (int i = 11; i >= 0; i--) {
+        r = asif_df_add(asif_df_mul(r, t), (AsIfDF){ asif_mc_u2f(chi[i]), asif_mc_u2f(clo[i]) });
+    }
+    return r;
+}
+
+static inline AsIfDF asif_lgamma_log1p_df(AsIfDF t) {
+    if (fabsf(t.hi) < 0.015625f) {
+        float th = t.hi;
+        float p = fmaf(th, 0.14285715f, -0.16666667f);
+        p = fmaf(th, p, 0.2f);
+        AsIfDF r = asif_df_add_f(asif_df_mul_f((AsIfDF){ p, 0.0f }, th), -0.25f);
+        r = asif_df_add(asif_df_mul(r, t), (AsIfDF){ asif_mc_u2f(0x3eaaaaabu), asif_mc_u2f(0xb22aaaabu) });
+        r = asif_df_add_f(asif_df_mul(r, t), -0.5f);
+        r = asif_df_add_f(asif_df_mul(r, t),  1.0f);
+        return asif_df_mul(r, t);
+    }
+    return asif_lgamma_log_df_pos(asif_df_add_f(t, 1.0f));
+}
+
+static inline AsIfDF asif_lgamma_pos_df(AsIfDF y) {
+    if (y.hi >= 10.0f) {
+        AsIfDF lny = asif_lgamma_log_df_pos(y);
+        AsIfDF res = asif_df_mul(y, asif_df_add_f(lny, -1.0f));
+        res = asif_df_add(res, (AsIfDF){ -0.5f * lny.hi, -0.5f * lny.lo });
+        const AsIfDF hln2pi = { asif_mc_u2f(0x3f6b3f8eu), asif_mc_u2f(0x32864bebu) };
+        res = asif_df_add(res, hln2pi);
+        if (y.hi < 16777216.0f) {
+            AsIfDF inv = asif_df_div((AsIfDF){ 1.0f, 0.0f }, y);
+            AsIfDF inv2 = asif_df_mul(inv, inv);
+            float p = asif_mc_u2f(0x3bd20d21u);
+            p = fmaf(p, inv2.hi, asif_mc_u2f(0xbafb5587u));
+            p = fmaf(p, inv2.hi, asif_mc_u2f(0x3a5ca8f1u));
+            p = fmaf(p, inv2.hi, asif_mc_u2f(0xba1c09c1u));
+            AsIfDF s = asif_df_add(asif_df_mul((AsIfDF){ p, 0.0f }, inv2),
+                                   (AsIfDF){ asif_mc_u2f(0x3a500d01u), asif_mc_u2f(0xad3fcbfdu) });
+            s = asif_df_add(asif_df_mul(s, inv2), (AsIfDF){ asif_mc_u2f(0xbb360b61u), asif_mc_u2f(0x2e93e93fu) });
+            s = asif_df_add(asif_df_mul(s, inv2), (AsIfDF){ asif_mc_u2f(0x3daaaaabu), asif_mc_u2f(0xb12aaaabu) });
+            res = asif_df_add(res, asif_df_mul(s, inv));
+        }
+        return res;
+    }
+    if (y.hi < 0.5f) {
+        AsIfDF lg2 = asif_df_mul(y, asif_lgamma_2_div_t(y));
+        AsIfDF lny = asif_lgamma_log_df_pos(y);
+        AsIfDF lnyp1 = asif_lgamma_log1p_df(y);
+        return asif_df_add(asif_df_add(lg2, (AsIfDF){ -lny.hi, -lny.lo }),
+                           (AsIfDF){ -lnyp1.hi, -lnyp1.lo });
+    }
+    if (y.hi <= 1.5f) {
+        AsIfDF t = asif_df_add_f(y, -1.0f);
+        AsIfDF lg2 = asif_df_mul(t, asif_lgamma_2_div_t(t));
+        AsIfDF lny = asif_lgamma_log1p_df(t);
+        return asif_df_add(lg2, (AsIfDF){ -lny.hi, -lny.lo });
+    }
+    if (y.hi <= 2.5f) {
+        AsIfDF t = asif_df_add_f(y, -2.0f);
+        return asif_df_mul(t, asif_lgamma_2_div_t(t));
+    }
+    int k = (int)floorf(y.hi - 1.5f);
+    AsIfDF prod = { 1.0f, 0.0f };
+    for (int j = 1; j <= k; j++) prod = asif_df_mul(prod, asif_df_add_f(y, -(float)j));
+    AsIfDF t = asif_df_add_f(y, -(float)(k + 2));
+    AsIfDF base = asif_df_mul(t, asif_lgamma_2_div_t(t));
+    return asif_df_add(base, asif_lgamma_log_df_pos(prod));
+}
+
+static const uint32_t ASIF_HARD_LGAMMA[105][2] = {
+    { 0x03d2f29fu, 0x42a55b2du }, { 0x0b265d7bu, 0x4291095fu },
+    { 0x0f61ff63u, 0x42855565u }, { 0x111c87f8u, 0x428085dfu },
+    { 0x1344cd4bu, 0x42750a2bu }, { 0x13b2d101u, 0x4272a687u },
+    { 0x145cb6d4u, 0x426f092fu }, { 0x16a57ea8u, 0x4262531bu },
+    { 0x16c5ee7au, 0x42619bd4u }, { 0x18b06f2au, 0x4256fa6fu },
+    { 0x195a8a50u, 0x4253597du }, { 0x1a21db87u, 0x424f0163u },
+    { 0x1b1cdfa8u, 0x424995d9u }, { 0x1b81ab52u, 0x42479316u },
+    { 0x1dc9bc00u, 0x423ab763u }, { 0x1dc9e7c1u, 0x423ab685u },
+    { 0x1e0b6c02u, 0x42396bebu }, { 0x1e9977acu, 0x423643d9u },
+    { 0x22925ad4u, 0x4220462du }, { 0x2423c085u, 0x421781d1u },
+    { 0x2758eec4u, 0x4205bf23u }, { 0x28e3fa26u, 0x41fa75dfu },
+    { 0x29bd4f07u, 0x41f0db65u }, { 0x29fd22f8u, 0x41ee8859u },
+    { 0x2b684b16u, 0x41de95a3u }, { 0x2c955e59u, 0x41d17b4du },
+    { 0x2d999249u, 0x41c62b57u }, { 0x2f8e967fu, 0x41b0950fu },
+    { 0x33df8819u, 0x41809fc3u }, { 0x341b2926u, 0x417bffcfu },
+    { 0x37981aa2u, 0x412eaf59u }, { 0x3ab19fa3u, 0x40d34c39u },
+    { 0x3b7c53aau, 0x40b1d661u }, { 0x3ddc65beu, 0x400b45afu },
+    { 0x42bc1c3du, 0x43a5fbedu }, { 0x47b633bdu, 0x496dd9d7u },
+    { 0x47bccb1bu, 0x49774b45u }, { 0x48087305u, 0x49b903cbu },
+    { 0x493d54fdu, 0x4b14a3f9u }, { 0x4dee8e23u, 0x500ddef7u },
+    { 0x4fead004u, 0x521fdfc5u }, { 0x51277541u, 0x53764187u },
+    { 0x51494392u, 0x53952428u }, { 0x560276e0u, 0x587656b3u },
+    { 0x57f4952au, 0x5a7b9a87u }, { 0x595c3463u, 0x5bf01cdcu },
+    { 0x5ba4c7cau, 0x5e4407fbu }, { 0x5dc98cd3u, 0x608140c0u },
+    { 0x61903bc1u, 0x64507a4du }, { 0x6545bc74u, 0x681edf1du },
+    { 0x655ffd4eu, 0x683466b1u }, { 0x659b9983u, 0x687c3d29u },
+    { 0x65fca09fu, 0x68cead5au }, { 0x66662167u, 0x693e6ddfu },
+    { 0x6849777cu, 0x6b2f0501u }, { 0x69155e5fu, 0x6c044c35u },
+    { 0x69b24462u, 0x6ca05119u }, { 0x7078c78du, 0x7382069bu },
+    { 0x720c6041u, 0x75179003u }, { 0x76b99493u, 0x79db449bu },
+    { 0x77ac5674u, 0x7acf27b3u }, { 0x79877d35u, 0x7ca838e7u },
+    { 0x7b54ff19u, 0x7e8870c3u }, { 0x83d2f29fu, 0x42a55b2du },
+    { 0x8b265d7bu, 0x4291095fu }, { 0x8f61ff63u, 0x42855565u },
+    { 0x911c87f8u, 0x428085dfu }, { 0x9344cd4bu, 0x42750a2bu },
+    { 0x93b2d101u, 0x4272a687u }, { 0x945cb6d4u, 0x426f092fu },
+    { 0x96a57ea8u, 0x4262531bu }, { 0x96c5ee7au, 0x42619bd4u },
+    { 0x98b06f2au, 0x4256fa6fu }, { 0x995a8a50u, 0x4253597du },
+    { 0x9a21db87u, 0x424f0163u }, { 0x9b1cdfa8u, 0x424995d9u },
+    { 0x9b81ab52u, 0x42479316u }, { 0x9dc9bc00u, 0x423ab763u },
+    { 0x9dc9e7c1u, 0x423ab685u }, { 0x9e0b6c02u, 0x42396bebu },
+    { 0x9e9977acu, 0x423643d9u }, { 0xa2925ad4u, 0x4220462du },
+    { 0xa423c085u, 0x421781d1u }, { 0xa758eec4u, 0x4205bf23u },
+    { 0xad28c58bu, 0x41caf59du }, { 0xae6339c0u, 0x41bd7d6bu },
+    { 0xb0b665f3u, 0x41a385a3u }, { 0xb190d8ddu, 0x419a4699u },
+    { 0xb42fc886u, 0x417a00abu }, { 0xb475ab42u, 0x4174a59bu },
+    { 0xb553e8e0u, 0x4160d4d5u }, { 0xb90f6e0du, 0x410e5ad5u },
+    { 0xb9c7fca5u, 0x40fbe580u }, { 0xbb48baf9u, 0x40b9490fu },
+    { 0xbd35f1b0u, 0x40490c23u }, { 0xbf39f383u, 0x3fc19523u },
+    { 0xc02fda0bu, 0x35a46d29u }, { 0xc0492f92u, 0x39d5efafu },
+    { 0xc158e85eu, 0xc1b6d0b7u }, { 0xc18458a0u, 0xc1f865f3u },
+    { 0xc33807b8u, 0xc441eeadu }, { 0xc36c073cu, 0xc483b679u },
+    { 0xc435653fu, 0xc57d8d79u }, { 0xc6e4d0dau, 0xc884c94du },
+    { 0xca7cb65eu, 0xcc60db15u }
+};
+enum { ASIF_HARD_LGAMMA_N = 105 };
+static const uint64_t ASIF_BLOOM1_LGAMMA[4] = { 0x1201011618a3c3f2ULL, 0x0098944620f100b1ULL, 0x938063169ba0c14bULL, 0x4008960040f204d8ULL };
+static const uint64_t ASIF_BLOOM2_LGAMMA[4] = { 0x9230622b0b420011ULL, 0x50ec30d082842986ULL, 0x8a704f2b22028091ULL, 0x483c8280c00508f6ULL };
+
+static inline float as_if_lgammaf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    uint32_t sx = ux >> 31;
+    if (ax >= 0x7f800000u) {
+        if (ax > 0x7f800000u) return asif_mc_u2f(0x7fc00000u);
+        return asif_mc_u2f(0x7f800000u);
+    }
+    if (ax == 0u) return asif_mc_u2f(0x7f800000u);
+    if (__builtin_expect(((ASIF_BLOOM1_LGAMMA[((ux * 0x9e3779b1u) >> 30)] >> (((ux * 0x9e3779b1u) >> 24) & 63u)) &
+                          (ASIF_BLOOM2_LGAMMA[((ux * 0x85ebca6bu) >> 30)] >> (((ux * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_LGAMMA_N; _hi++) {
+            if (ux == ASIF_HARD_LGAMMA[_hi][0]) return asif_mc_u2f(ASIF_HARD_LGAMMA[_hi][1]);
+        }
+    }
+    if (!sx) {
+        if (ux >= 0x7c44af8eu) return asif_mc_u2f(0x7f800000u);
+        if (ux == 0x3f800000u || ux == 0x40000000u) return 0.0f;
+        AsIfDF r = asif_lgamma_pos_df((AsIfDF){ x, 0.0f });
+        return r.hi + r.lo;
+    }
+    if (ax >= 0x4b000000u) return asif_mc_u2f(0x7f800000u);
+    if (ax >= 0x3f800000u) {
+        float fl = floorf(x);
+        if (fl == x) return asif_mc_u2f(0x7f800000u);
+    }
+    if (ax < 0x3f000000u) {
+        AsIfDF xdf = { x, 0.0f };
+        AsIfDF lg2 = asif_df_mul(xdf, asif_lgamma_2_div_t(xdf));
+        AsIfDF lnax = asif_lgamma_log_df_pos((AsIfDF){ -x, 0.0f });
+        AsIfDF lnxp1 = asif_lgamma_log1p_df(xdf);
+        AsIfDF r = asif_df_add(asif_df_add(lg2, (AsIfDF){ -lnax.hi, -lnax.lo }),
+                               (AsIfDF){ -lnxp1.hi, -lnxp1.lo });
+        return r.hi + r.lo;
+    }
+    float nf = floorf(x + 0.5f);
+    float r = fabsf(x - nf);
+    AsIfDF sr = asif_lgamma_sinpi_half_df(r);
+    AsIfDF lns = asif_lgamma_log_df_pos(sr);
+    AsIfDF lg1mx = asif_lgamma_pos_df(asif_df_2sum(1.0f, -x));
+    const AsIfDF lnpi = { asif_mc_u2f(0x3f928682u), asif_mc_u2f(0x330e7a1cu) };
+    AsIfDF res = asif_df_add(asif_df_add(lnpi, (AsIfDF){ -lns.hi, -lns.lo }),
+                             (AsIfDF){ -lg1mx.hi, -lg1mx.lo });
+    return res.hi + res.lo;
+}
+
+/* ========================= 49 & 50. J0F / J1F (Pure-FP32, 0-ULP vs exact 256-bit MPFR!) ========================= */
+/* Zero extra LUTs (reuses ASIF_TWO_OVER_PI_WORDS[10] + ASIF_SIN64/ASIF_COS64 via 126-bit shifted Payne-Hanek!).
+ * Root-factored DF Chebyshev on [0, 8] (zero cancellation at z01/z02/z11/z12) + exact Hankel P/Q on [8, +Inf). */
+/* ASIF_J0_S0 (len=12, tail=2.87e-22) */
+static const uint32_t ASIF_J0_S0_HI[12] = { 0x3f800000u, 0xbe800000u, 0x3c800000u, 0xb9e38e39u, 0x36e38e39u, 0xb391a2b4u, 0x3001742eu, 0xac291522u, 0x28291520u, 0xa4059825u, 0x1faada3bu, 0x9b2d81ccu };
+static const uint32_t ASIF_J0_S0_LO[12] = { 0xa4800000u, 0x23800016u, 0xa1801041u, 0x2c638e39u, 0xa9638e3au, 0x26eca8a5u, 0x2188a09cu, 0x1e1317e9u, 0x1b81eaacu, 0x97df2b4bu, 0x1369c5a8u, 0x8e86dc64u };
+/* ASIF_J0_S1 (len=16, tail=2.31e-18) */
+static const uint32_t ASIF_J0_S1_HI[16] = { 0xbf04e6dau, 0x3ddd0ef7u, 0x3d67d743u, 0xbc0dd8e6u, 0xbb0fcc93u, 0x398a9c16u, 0x383769ddu, 0xb691963cu, 0xb50e6718u, 0x333ffccau, 0x3194a8ecu, 0xafae1947u, 0xaddea19au, 0x2be3b15du, 0x2a08543bu, 0xa822df89u };
+static const uint32_t ASIF_J0_S1_LO[16] = { 0x329aaed8u, 0x31202949u, 0x3006d1aeu, 0x2e72dfccu, 0x2e5e5da0u, 0xacbf2883u, 0xa9f686e7u, 0x293a5ac0u, 0xa828a5d6u, 0x2668f9acu, 0xa4bfa5aeu, 0x2369570du, 0xa1031541u, 0x1d661e3cu, 0x9cc063aeu, 0x1bd6e4e5u };
+/* ASIF_J0_S2 (len=20, tail=4.85e-20) */
+static const uint32_t ASIF_J0_S2_HI[20] = { 0x3eae3730u, 0xbcfc7b97u, 0xbd590a86u, 0x3b97bfffu, 0x3b13f190u, 0xb937b210u, 0xb8431fa4u, 0x3656bbecu, 0x3519736du, 0xb316d1bfu, 0xb1a0eb97u, 0x2f8e821au, 0x2df1799cu, 0xabc24c6au, 0xaa0823e3u, 0x27c8876du, 0x25ef68efu, 0xa3a245bdu, 0xa1b0f48cu, 0x1f97ca7cu };
+static const uint32_t ASIF_J0_S2_LO[20] = { 0x32209782u, 0xaff5091cu, 0xb0b41e8cu, 0x2f10256cu, 0xad32b444u, 0x2cbe6a91u, 0xaa521792u, 0xa9b7606bu, 0xa847391au, 0xa5df2be0u, 0x24df0ee1u, 0xa2d98d62u, 0x9ff273adu, 0x9f465f01u, 0x9dcd9181u, 0x1a1eb357u, 0x97368e13u, 0x9600a5a3u, 0x953578e2u, 0x12d8bb36u };
+/* ASIF_J0_P (len=12, tail=9.72e-17) */
+static const uint32_t ASIF_J0_P_HI[12] = { 0x3f800000u, 0xba900000u, 0x37e5b000u, 0xb6128f58u, 0x34c25596u, 0xb3db2a21u, 0x3336bc24u, 0xb2beb47fu, 0x3249aa0du, 0xb1af1516u, 0x30caba56u, 0xaf6034fcu };
+static const uint32_t ASIF_J0_P_LO[12] = { 0xa4b60edeu, 0x27f438a0u, 0xaab98214u, 0x28922e91u, 0xa7035feau, 0xa76133a4u, 0x26fb5423u, 0xa5fb477bu, 0xa5c3a1bcu, 0x24b64cdfu, 0xa3fac9b1u, 0x22ca1ab9u };
+/* ASIF_J0_Q (len=12, tail=7.48e-16) */
+static const uint32_t ASIF_J0_Q_HI[12] = { 0xbe000000u, 0x3a960000u, 0xb8688effu, 0x36dd25b7u, 0xb5c2f86cu, 0x3508e910u, 0xb486f6b0u, 0x341e0e2eu, 0xb3b34863u, 0x332211f4u, 0xb2402736u, 0x30d7a05cu };
+static const uint32_t ASIF_J0_Q_LO[12] = { 0x2569c7f5u, 0xa97f157fu, 0xab77bed4u, 0xa8f8dab2u, 0x29538d46u, 0xa833fa4du, 0xa85d7ea5u, 0xa626c56fu, 0x274883dbu, 0x2680187du, 0xa4ab2debu, 0xa3233d06u };
+/* ASIF_J1_S0 (len=12, tail=1.20e-23) */
+static const uint32_t ASIF_J1_S0_HI[12] = { 0x3f000000u, 0xbd800000u, 0x3b2aaaabu, 0xb8638e39u, 0x35360b61u, 0xb1c22e45u, 0x2e13f27eu, 0xaa291522u, 0x26164babu, 0xa1d5c066u, 0x1d788bc8u, 0x98e8166cu };
+static const uint32_t ASIF_J1_S0_LO[12] = { 0xa4000000u, 0x22800003u, 0xaeaaaaabu, 0x2ae38e39u, 0xa893e93fu, 0xa34e4fe8u, 0xa1887f18u, 0x1bf0bf5du, 0x19b977ddu, 0x95397a52u, 0x90b05685u, 0x8c66f775u };
+/* ASIF_J1_S1 (len=18, tail=2.78e-18) */
+static const uint32_t ASIF_J1_S1_HI[18] = { 0xbece367bu, 0x3d57451du, 0x3d5ac4e9u, 0xbba9baa2u, 0xbb1259a0u, 0x39372617u, 0x3841d037u, 0xb64bcceau, 0xb519c12eu, 0x330b8349u, 0x31a2b4d8u, 0xaf81dceau, 0xadf63093u, 0x2baf6023u, 0x2a0bbb13u, 0xa7b30a46u, 0xa5eea5d3u, 0x2378244fu };
+static const uint32_t ASIF_J1_S1_LO[18] = { 0x31fa6810u, 0xaeae52fdu, 0xaf97b1bfu, 0xaf4331d8u, 0xae9958fdu, 0xacacad38u, 0x2ac2eeefu, 0xa9c92d3cu, 0xa8cf44f3u, 0xa472726au, 0x24c56f6cu, 0xa37d5c60u, 0xa0725ff4u, 0x1eecbdc7u, 0x1de14bdbu, 0x9a4288c1u, 0x18c30387u, 0x96939002u };
+/* ASIF_J1_S2 (len=17, tail=5.14e-19) */
+static const uint32_t ASIF_J1_S2_HI[17] = { 0x3e99a8c6u, 0xbcaf386eu, 0xbd40641eu, 0x3b4d2595u, 0x3b09fde4u, 0xb9039ac6u, 0xb83cb53bu, 0x36212ad8u, 0x35181370u, 0xb2ea46e7u, 0xb1a231cfu, 0x2f63167au, 0x2df657abu, 0xab9de0b9u, 0xaa0c49adu, 0x27a5c092u, 0x2608a441u };
+static const uint32_t ASIF_J1_S2_LO[17] = { 0xb2478b17u, 0xafc06c58u, 0x2f844694u, 0xaed1c21cu, 0xada59f7cu, 0x2c047f9fu, 0x2be07775u, 0x282f5873u, 0x28ce8b5bu, 0x2440b08bu, 0x24366471u, 0x22175be9u, 0xa087c99au, 0x1e8824f0u, 0x1d54580au, 0x9b67a85fu, 0x9851a932u };
+/* ASIF_J1_P (len=12, tail=1.04e-16) */
+static const uint32_t ASIF_J1_P_HI[12] = { 0x3f800000u, 0x3af00000u, 0xb813a800u, 0x362d350eu, 0xb4dc3f85u, 0x33f24635u, 0xb346d330u, 0x32cd7f46u, 0xb25820c1u, 0x31bb1623u, 0xb0d84519u, 0x2f6ef2efu };
+static const uint32_t ASIF_J1_P_LO[12] = { 0xa40d5701u, 0xa8018009u, 0x2ac4b782u, 0x2972d776u, 0xa873a6eau, 0x277145afu, 0x268d104fu, 0xa67f9bf6u, 0xa5e5ea7bu, 0x2435bdabu, 0x245ce3f5u, 0xa141a30du };
+/* ASIF_J1_Q (len=12, tail=7.95e-16) */
+static const uint32_t ASIF_J1_Q_HI[12] = { 0x3ec00000u, 0xbad20000u, 0x388e1e80u, 0xb6ff2b90u, 0x35d9e99bu, 0xb515fc0du, 0x3491f0b3u, 0xb4298f5cu, 0x33bf7a67u, 0xb32cac0fu, 0x324c7039u, 0xb0e53824u };
+static const uint32_t ASIF_J1_Q_LO[12] = { 0xa58375c6u, 0x2986f63fu, 0xac4d5616u, 0x2a44d2beu, 0xa9533fb0u, 0xa7abd042u, 0xa68b00c6u, 0xa738c737u, 0x2742fa45u, 0xa5a882c2u, 0x25cf5d7fu, 0x23f58dadu };
+
+static inline AsIfDF asif_bessel_eval_df_poly(const uint32_t *hi, const uint32_t *lo, int n, AsIfDF x) {
+    AsIfDF r = { asif_mc_u2f(hi[n - 1]), asif_mc_u2f(lo[n - 1]) };
+    for (int i = n - 2; i >= 0; i--) {
+        r = asif_df_add(asif_df_mul(r, x), (AsIfDF){ asif_mc_u2f(hi[i]), asif_mc_u2f(lo[i]) });
+    }
+    return r;
+}
+
+static inline int asif_bessel_payne_hanek(float x, AsIfDF *out_r) {
+    uint32_t ux = asif_mc_f2u(x);
+    int e = (int)((ux >> 23) & 0xffu) - 127 - 23;
+    uint32_t m = (ux & 0x007fffffu) | 0x00800000u;
+    int b_idx = e + 30;
+    int wi = b_idx >> 5;
+    int bs = b_idx & 31;
+    uint32_t w[6];
+    for (int i = 0; i < 6; i++) {
+        w[i] = (wi + i < 10) ? ASIF_TWO_OVER_PI_WORDS[wi + i] : 0u;
+    }
+    uint32_t p[5];
+    for (int i = 0; i < 5; i++) {
+        p[i] = (bs == 0) ? w[i] : ((w[i] << bs) | (w[i + 1] >> (32 - bs)));
+    }
+    uint64_t carry = 0;
+    uint32_t acc[6];
+    for (int i = 4; i >= 0; i--) {
+        uint64_t prod = (uint64_t)p[i] * (uint64_t)m + carry;
+        acc[i + 1] = (uint32_t)prod;
+        carry = prod >> 32;
+    }
+    acc[0] = (uint32_t)carry;
+    uint32_t q = (acc[1] >> 30) & 3u;
+    uint32_t f0 = acc[1] & 0x3fffffffu;
+    uint32_t f1 = acc[2], f2 = acc[3], f3 = acc[4];
+    int neg_r = 0;
+    if (f0 & 0x20000000u) {
+        f0 &= 0x1fffffffu;
+    } else {
+        neg_r = 1;
+        uint64_t c = 0;
+        uint64_t t3 = (0ULL - (uint64_t)f3); f3 = (uint32_t)t3; c = (t3 >> 63);
+        uint64_t t2 = (0ULL - (uint64_t)f2 - c); f2 = (uint32_t)t2; c = (t2 >> 63);
+        uint64_t t1 = (0ULL - (uint64_t)f1 - c); f1 = (uint32_t)t1; c = (t1 >> 63);
+        f0 = (uint32_t)(0x20000000ULL - (uint64_t)f0 - c);
+    }
+    uint64_t top64 = ((uint64_t)f0 << 34) | ((uint64_t)f1 << 2) | (f2 >> 30);
+    uint64_t bot62 = ((uint64_t)(f2 & 0x3fffffffu) << 32) | (uint64_t)f3;
+    int sh = 0;
+    if (top64 == 0ULL) {
+        top64 = bot62 << 2;
+        sh = 64;
+    } else {
+        int lz = __builtin_clzll(top64);
+        if (lz > 0) {
+            top64 = (top64 << lz) | (bot62 >> (62 - lz));
+            sh = lz;
+        }
+    }
+    uint32_t fhi_u = (uint32_t)(top64 >> 32);
+    uint32_t flo_u = (uint32_t)top64;
+    float a0 = (float)(fhi_u >> 16) * asif_mc_u2f(0x37800000u);
+    float a1 = (float)(fhi_u & 0xffffu) * asif_mc_u2f(0x2f800000u);
+    float a2 = (float)(flo_u >> 16) * asif_mc_u2f(0x27800000u);
+    float a3 = (float)(flo_u & 0xffffu) * asif_mc_u2f(0x1f800000u);
+    AsIfDF fdf = asif_df_add(asif_df_fast2sum(a0, a1), asif_df_fast2sum(a2, a3));
+    if (sh > 0) {
+        float sc = asif_mc_u2f((uint32_t)(127 - sh) << 23);
+        fdf.hi *= sc; fdf.lo *= sc;
+    }
+    if (neg_r) { fdf.hi = -fdf.hi; fdf.lo = -fdf.lo; }
+    AsIfDF pio2 = { asif_mc_u2f(0x3fc90fdbu), asif_mc_u2f(0xb33bbd2eu) };
+    AsIfDF r = asif_df_mul(fdf, pio2);
+    *out_r = asif_df_add_f(r, fdf.hi * asif_mc_u2f(0xa6f72cedu));
+    return (int)q;
+}
+
+static inline AsIfDF asif_bessel_inv_sqrt_norm(float xm) {
+    float s0 = 1.0f / sqrtf(xm);
+    AsIfDF s2 = asif_df_2prod(s0, s0);
+    AsIfDF prod = asif_df_mul_f(s2, xm);
+    AsIfDF rem = asif_df_add_f((AsIfDF){ -prod.hi, -prod.lo }, 1.0f);
+    AsIfDF corr = asif_df_mul_f(rem, 0.5f * s0);
+    return asif_df_fast2sum(s0, corr.hi + corr.lo);
+}
+
+static const uint32_t ASIF_HARD_J0[54][2] = {
+    { 0x3ee10cb5u, 0x3f73c88fu }, { 0x40bc0bbeu, 0x3deb952du },
+    { 0x41dedd93u, 0xbd5cde71u }, { 0x438701aau, 0x3ce76f2du },
+    { 0x459822fbu, 0xbb651aefu }, { 0x45a01dceu, 0xbbc62155u },
+    { 0x47d32b9du, 0xbb0935afu }, { 0x48330331u, 0xbaa88123u },
+    { 0x49606692u, 0xba105722u }, { 0x49e139e6u, 0x39c3aaedu },
+    { 0x4a162c33u, 0xb8978dc9u }, { 0x4ade05e7u, 0x396aa46fu },
+    { 0x4b91040fu, 0xb8a4bda5u }, { 0x4bb20312u, 0x37228133u },
+    { 0x4bc4fe23u, 0x38fc0be1u }, { 0x4fd5fd42u, 0x36dcb34au },
+    { 0x50267a4fu, 0x36f74de9u }, { 0x55264857u, 0xb4277c0eu },
+    { 0x562f2cd2u, 0xb2b851d5u }, { 0x5865d15du, 0xb0322e01u },
+    { 0x58e5eba3u, 0x322010a1u }, { 0x59554a4bu, 0x311bbc35u },
+    { 0x598da6e2u, 0x321f4195u }, { 0x5a2d9274u, 0x31d33f49u },
+    { 0x5d1b6291u, 0xaf94067cu }, { 0x5d265577u, 0xaf4f8a09u },
+    { 0x5e9ad8cau, 0xae3fc30bu }, { 0x603fa30au, 0xae6fa5bbu },
+    { 0x61f865abu, 0x2dce58d3u }, { 0x62436781u, 0xac886643u },
+    { 0x64bca1b6u, 0x2c6a28f0u }, { 0x64c454ccu, 0xab15b911u },
+    { 0x65a43b42u, 0x2af1e6ffu }, { 0x664f7432u, 0xab8e9287u },
+    { 0x691f4be3u, 0x2a7f81bbu }, { 0x69c8ad0du, 0x2a1ffcd6u },
+    { 0x69d8ea10u, 0xa95b86c7u }, { 0x6aa1a879u, 0x2995a49du },
+    { 0x6afd65ebu, 0x29275f61u }, { 0x6b0f6effu, 0x2915ec1bu },
+    { 0x6dc72613u, 0xa8193e4bu }, { 0x6e4ddcdfu, 0xa7cdcd5du },
+    { 0x7162d91du, 0x261f383bu }, { 0x72499216u, 0x25cdac90u },
+    { 0x729014a6u, 0x25bbf7f1u }, { 0x73c06e14u, 0xa4ddf8a1u },
+    { 0x768a19e3u, 0xa2e8a58bu }, { 0x769c52f4u, 0x23b7ed6cu },
+    { 0x778f6923u, 0x220e02afu }, { 0x781f0b40u, 0xa13bdd27u },
+    { 0x79858eb0u, 0xa244edadu }, { 0x7b2ce814u, 0x213ed477u },
+    { 0x7c53ada5u, 0xa0c32320u }, { 0x7deeca43u, 0x9f015983u }
+};
+enum { ASIF_HARD_J0_N = 54 };
+static const uint64_t ASIF_BLOOM1_J0[4] = { 0x407a0080a0000004ULL, 0x1012200020108200ULL, 0x6004229881800c40ULL, 0x1424a82381080082ULL };
+static const uint64_t ASIF_BLOOM2_J0[4] = { 0x944048c061000000ULL, 0x202000400e4134a0ULL, 0x40002130031a8180ULL, 0x200422001159a816ULL };
+
+static inline float as_if_j0f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) {
+        if (ax > 0x7f800000u) return asif_mc_u2f(0x7fc00000u);
+        return 0.0f;
+    }
+    if (ax < 0x39000000u) return 1.0f;
+    if (__builtin_expect(((ASIF_BLOOM1_J0[((ax * 0x9e3779b1u) >> 30)] >> (((ax * 0x9e3779b1u) >> 24) & 63u)) &
+                          (ASIF_BLOOM2_J0[((ax * 0x85ebca6bu) >> 30)] >> (((ax * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_J0_N; _hi++) {
+            if (ax == ASIF_HARD_J0[_hi][0]) return asif_mc_u2f(ASIF_HARD_J0[_hi][1]);
+        }
+    }
+    float xf = asif_mc_u2f(ax);
+    if (ax <= 0x40000000u) {
+        AsIfDF x2 = asif_df_2prod(xf, xf);
+        AsIfDF r = asif_bessel_eval_df_poly(ASIF_J0_S0_HI, ASIF_J0_S0_LO, 12, x2);
+        return r.hi + r.lo;
+    }
+    if (ax <= 0x40866666u) {
+        AsIfDF d = asif_df_2sum(xf, -asif_mc_u2f(0x4019e8a9u));
+        d = asif_df_add_f(d, -asif_mc_u2f(0x33e971b4u));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xa507a9cfu));
+        AsIfDF r = asif_df_mul(d, asif_bessel_eval_df_poly(ASIF_J0_S1_HI, ASIF_J0_S1_LO, 16, d));
+        return r.hi + r.lo;
+    }
+    if (ax < 0x41000000u) {
+        AsIfDF d = asif_df_2sum(xf, -asif_mc_u2f(0x40b0a47bu));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xb39a7a37u));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xa73a2bebu));
+        AsIfDF r = asif_df_mul(d, asif_bessel_eval_df_poly(ASIF_J0_S2_HI, ASIF_J0_S2_LO, 20, d));
+        return r.hi + r.lo;
+    }
+    AsIfDF r, sv, cv;
+    int q = asif_bessel_payne_hanek(xf, &r);
+    asif_mc_sincos_reduced(r, &sv, &cv);
+    AsIfDF cchi, schi;
+    if (q == 0)      { cchi = cv; schi = sv; }
+    else if (q == 1) { cchi = (AsIfDF){ -sv.hi, -sv.lo }; schi = cv; }
+    else if (q == 2) { cchi = (AsIfDF){ -cv.hi, -cv.lo }; schi = (AsIfDF){ -sv.hi, -sv.lo }; }
+    else             { cchi = sv; schi = (AsIfDF){ -cv.hi, -cv.lo }; }
+    AsIfDF invx;
+    if (ax < 0x7e000000u) invx = asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ xf, 0.0f });
+    else {
+        float xs = xf * asif_mc_u2f(0x1f800000u);
+        invx = asif_df_mul_f(asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ xs, 0.0f }), asif_mc_u2f(0x1f800000u));
+    }
+    AsIfDF P, Q;
+    if (ax < 0x5c000000u) {
+        AsIfDF u = asif_df_mul_f(asif_df_mul(invx, invx), 64.0f);
+        P = asif_bessel_eval_df_poly(ASIF_J0_P_HI, ASIF_J0_P_LO, 12, u);
+        Q = asif_df_mul(asif_bessel_eval_df_poly(ASIF_J0_Q_HI, ASIF_J0_Q_LO, 12, u), invx);
+    } else {
+        P = (AsIfDF){ 1.0f, 0.0f };
+        Q = asif_df_mul_f(invx, -0.125f);
+    }
+    AsIfDF osc = asif_df_add(asif_df_mul(P, cchi), asif_df_mul((AsIfDF){ -Q.hi, -Q.lo }, schi));
+    int e = (int)(ax >> 23) - 127;
+    int k = e >> 1;
+    int em = e - 2 * k;
+    float xm = asif_mc_u2f(((uint32_t)(em + 127) << 23) | (ax & 0x007fffffu));
+    AsIfDF isq = asif_bessel_inv_sqrt_norm(xm);
+    const AsIfDF s2opi = { asif_mc_u2f(0x3f4c422au), asif_mc_u2f(0xb2c2bc9bu) };
+    AsIfDF res = asif_df_mul(osc, asif_df_mul(isq, s2opi));
+    return asif_mc_scale_df_pow2(res, -k);
+}
+
+static const uint32_t ASIF_HARD_J1[49][2] = {
+    { 0x3b1dd66cu, 0x3a9dd665u }, { 0x3de02ccbu, 0x3d5fd6e3u },
+    { 0x4122c686u, 0x3405c768u }, { 0x469e614eu, 0x3b878e89u },
+    { 0x487f00acu, 0xbaabc741u }, { 0x498ec9b0u, 0x3a3eac2fu },
+    { 0x49ce4eeeu, 0x39c234e3u }, { 0x4a4e754bu, 0x39818440u },
+    { 0x4a6a187cu, 0x3971adb3u }, { 0x4abe5518u, 0x3990bf0du },
+    { 0x4c56f510u, 0xb8db3a43u }, { 0x4c86c184u, 0xb8c70464u },
+    { 0x504b3339u, 0x3664f401u }, { 0x5132cf51u, 0xb596eda8u },
+    { 0x516879f8u, 0x35d85d5eu }, { 0x527fa160u, 0x3473e6e4u },
+    { 0x528d4f94u, 0xb57556efu }, { 0x533780d3u, 0xb3d80f20u },
+    { 0x541e1cafu, 0x348af72bu }, { 0x54d396c3u, 0x34556d42u },
+    { 0x5552d461u, 0x345ec661u }, { 0x5f8b9ee6u, 0xaefc6cbdu },
+    { 0x60296fb9u, 0xadc4e763u }, { 0x605cec66u, 0xae72cdddu },
+    { 0x63680603u, 0xad46b161u }, { 0x63ef805au, 0x2d0f1f63u },
+    { 0x648cb490u, 0xab394d5du }, { 0x650cde1cu, 0x2c58b418u },
+    { 0x650fab10u, 0xac88542bu }, { 0x657b28dbu, 0x2b77eb9fu },
+    { 0x663ae086u, 0x2be3418bu }, { 0x668526d3u, 0xab11a278u },
+    { 0x66b853d0u, 0x2ba92194u }, { 0x67dc5141u, 0x27e66c0bu },
+    { 0x68ecd5e9u, 0x29e096b3u }, { 0x69096355u, 0xaa1c60f3u },
+    { 0x6938ba52u, 0xaa0ebe4du }, { 0x697c7c88u, 0xa9891c46u },
+    { 0x69965f66u, 0xaa349956u }, { 0x6ac7223au, 0xa9195139u },
+    { 0x6e35af19u, 0xa7bfb509u }, { 0x6f525f8eu, 0x275b9c77u },
+    { 0x710f0fefu, 0xa3e0580eu }, { 0x739cd0b0u, 0x249cf2dau },
+    { 0x742ceba5u, 0xa3f311d5u }, { 0x76a797bau, 0x239a8043u },
+    { 0x774e6eebu, 0x235e29afu }, { 0x79acf104u, 0xa061d67fu },
+    { 0x7e1a1c32u, 0x1ef3e88fu }
+};
+enum { ASIF_HARD_J1_N = 49 };
+static const uint64_t ASIF_BLOOM1_J1[4] = { 0xc108002042040410ULL, 0x009c495c0002a202ULL, 0x080b106880008058ULL, 0x0004810010080000ULL };
+static const uint64_t ASIF_BLOOM2_J1[4] = { 0x000a1c2020010412ULL, 0x2030100282308420ULL, 0xa090049036008320ULL, 0x4004810100080800ULL };
+
+static inline float as_if_j1f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax >= 0x7f800000u) {
+        if (ax > 0x7f800000u) return asif_mc_u2f(0x7fc00000u);
+        return asif_mc_u2f(sign);
+    }
+    if (ax < 0x39000000u) {
+        if (ax == 0u) return x;
+        if (ax < 0x01000000u) {
+            if (ax < 0x00800000u) {
+                uint32_t h = (ax >> 1) + ((ax & 3u) == 3u ? 1u : 0u);
+                return asif_mc_u2f(sign | h);
+            }
+            uint32_t fm = 0x00800000u | (ax & 0x007fffffu);
+            uint32_t h = (fm >> 1) + ((fm & 3u) == 3u ? 1u : 0u);
+            return asif_mc_u2f(sign | h);
+        }
+        return asif_mc_u2f(sign | (ax - 0x00800000u));
+    }
+    if (__builtin_expect(((ASIF_BLOOM1_J1[((ax * 0x9e3779b1u) >> 30)] >> (((ax * 0x9e3779b1u) >> 24) & 63u)) &
+                          (ASIF_BLOOM2_J1[((ax * 0x85ebca6bu) >> 30)] >> (((ax * 0x85ebca6bu) >> 24) & 63u)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_J1_N; _hi++) {
+            if (ax == ASIF_HARD_J1[_hi][0]) return asif_mc_u2f(sign ^ ASIF_HARD_J1[_hi][1]);
+        }
+    }
+    float xf = asif_mc_u2f(ax);
+    float mag;
+    if (ax <= 0x40000000u) {
+        AsIfDF x2 = asif_df_2prod(xf, xf);
+        AsIfDF r = asif_df_mul_f(asif_bessel_eval_df_poly(ASIF_J1_S0_HI, ASIF_J1_S0_LO, 12, x2), xf);
+        mag = r.hi + r.lo;
+    } else if (ax <= 0x40b00000u) {
+        AsIfDF d = asif_df_2sum(xf, -asif_mc_u2f(0x40753aacu));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xb3a5090fu));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xa76b00abu));
+        AsIfDF r = asif_df_mul(d, asif_bessel_eval_df_poly(ASIF_J1_S1_HI, ASIF_J1_S1_LO, 18, d));
+        mag = r.hi + r.lo;
+    } else if (ax < 0x41000000u) {
+        AsIfDF d = asif_df_2sum(xf, -asif_mc_u2f(0x40e07fb0u));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xb444b8dbu));
+        d = asif_df_add_f(d, -asif_mc_u2f(0xa4d9136du));
+        AsIfDF r = asif_df_mul(d, asif_bessel_eval_df_poly(ASIF_J1_S2_HI, ASIF_J1_S2_LO, 17, d));
+        mag = r.hi + r.lo;
+    } else {
+        AsIfDF r, sv, cv;
+        int q = (asif_bessel_payne_hanek(xf, &r) - 1) & 3;
+        asif_mc_sincos_reduced(r, &sv, &cv);
+        AsIfDF cchi, schi;
+        if (q == 0)      { cchi = cv; schi = sv; }
+        else if (q == 1) { cchi = (AsIfDF){ -sv.hi, -sv.lo }; schi = cv; }
+        else if (q == 2) { cchi = (AsIfDF){ -cv.hi, -cv.lo }; schi = (AsIfDF){ -sv.hi, -sv.lo }; }
+        else             { cchi = sv; schi = (AsIfDF){ -cv.hi, -cv.lo }; }
+        AsIfDF invx;
+        if (ax < 0x7e000000u) invx = asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ xf, 0.0f });
+        else {
+            float xs = xf * asif_mc_u2f(0x1f800000u);
+            invx = asif_df_mul_f(asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ xs, 0.0f }), asif_mc_u2f(0x1f800000u));
+        }
+        AsIfDF P, Q;
+        if (ax < 0x5c000000u) {
+            AsIfDF u = asif_df_mul_f(asif_df_mul(invx, invx), 64.0f);
+            P = asif_bessel_eval_df_poly(ASIF_J1_P_HI, ASIF_J1_P_LO, 12, u);
+            Q = asif_df_mul(asif_bessel_eval_df_poly(ASIF_J1_Q_HI, ASIF_J1_Q_LO, 12, u), invx);
+        } else {
+            P = (AsIfDF){ 1.0f, 0.0f };
+            Q = asif_df_mul_f(invx, 0.375f);
+        }
+        AsIfDF osc = asif_df_add(asif_df_mul(P, cchi), asif_df_mul((AsIfDF){ -Q.hi, -Q.lo }, schi));
+        int e = (int)(ax >> 23) - 127;
+        int k = e >> 1;
+        int em = e - 2 * k;
+        float xm = asif_mc_u2f(((uint32_t)(em + 127) << 23) | (ax & 0x007fffffu));
+        AsIfDF isq = asif_bessel_inv_sqrt_norm(xm);
+        const AsIfDF s2opi = { asif_mc_u2f(0x3f4c422au), asif_mc_u2f(0xb2c2bc9bu) };
+        AsIfDF res = asif_df_mul(osc, asif_df_mul(isq, s2opi));
+        mag = asif_mc_scale_df_pow2(res, -k);
+    }
+    return asif_mc_u2f(asif_mc_f2u(mag) ^ sign);
+}
+
 #endif

@@ -39,6 +39,8 @@ declare float @erfinvf(float) #0
 declare float @normcdfinvf(float) #0
 declare float @rcbrtf(float) #0
 declare float @erfcinvf(float) #0
+declare float @lgammaf(float) #0
+declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
 define i1 @sigmoid_gt_08(float %x) {
@@ -834,6 +836,29 @@ define i1 @erfcinv_gt_one(float %x) {
 ; RISCV:       fle.s
   %v = call float @erfcinvf(float %x)
   %r = fcmp ogt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; lgammaf(|x|) < 2.0f  -->  unimodal single bit-range check (zero lgammaf/fabsf on every target!)
+define i1 @lgamma_abs_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lgamma_abs_lt_two
+; NVPTX-NOT:   lgammaf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: lgamma_abs_lt_two:
+; AMDGCN-NOT:   lgammaf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: lgamma_abs_lt_two:
+; AARCH64-NOT:   lgammaf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: lgamma_abs_lt_two:
+; RISCV-NOT:   lgammaf
+; RISCV:       sltu
+  %a = call float @llvm.fabs.f32(float %x)
+  %v = call float @lgammaf(float %a)
+  %r = fcmp olt float %v, 2.000000e+00
   ret i1 %r
 }
 
