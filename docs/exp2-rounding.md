@@ -154,3 +154,10 @@ excludes the adjacent magnitude below 25. Two strict certificates
 separate the adjacent inputs on either side of the overflow cut.
 These are proofs about the rounded mathematical values. They do not
 verify the approximation, memory operations or compiler rewrite.
+
+A [separate full rerun](../tests/oracle/evidence/full/exp2f.gz) at
+`4b93645a` on z verified the corrected scalar implementation under
+the same flags. All 2³² inputs agreed with the independent reference,
+including 562,998,112 cases requiring refinement. This is exhaustive
+empirical evidence for this program. The proof covers the hard inputs
+described above.
