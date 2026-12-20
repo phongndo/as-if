@@ -73,3 +73,17 @@ significand by four first gives 2²¹+1 after rounding. The remaining
 halving creates a spurious tie. That path is also present in JAX
 and generated CUDA code. These examples alone say nothing about
 whether a particular model prompt reaches these cases.
+
+## The NVPTX probe is a distinct implementation
+
+On the same baseline, compile [the probe-path witness](../tests/kernels/ptx_scale.c)
+with `clang -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off tests/kernels/ptx_scale.c -lm -o build/ptx_scale`
+and run `./build/ptx_scale`. This selects the Clang NVPTX source branch
+on the host. It returns `3f000000` instead of `00400000` for 1 scaled by
+2⁻¹²⁷. It also maps the least subnormal doubled to `00800001` instead
+of `00000002`. It discards the exponent offset in the underflow path
+and inserts the hidden bit on subnormal inputs. The nvcc device branch
+uses ldexpf. This experiment neither runs PTX nor tests nvcc.
+
+The same premature saturation at 254 also appears by inspection in
+both hand-written Vulkan MHA shaders, Metal, and CUDA wrappers.
