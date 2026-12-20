@@ -1,21 +1,9 @@
-import AsIf.X86.ISA.Semantics
+import AsIf.X86.PairKernel
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Hardware-FMA Two-Output Error-Free Multiplication (`TwoProd`)**
-(`AsIf.X86.EFT2Prod`, `kernels/x86_64/eft_twoprod.S`, 46 bytes,
-SHA-256 `294288e17366db4a...`), **33rd Complete 3-ISA Raw-ELF Equivalence Pillar**!
-
-Directly decodes all 46 raw ELF `.text` bytes of `as_if_eft_twoprod16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer memory frame preservation outside `[p_out, p_out + 64) ∪ [e_out, e_out + 64)`.
-3. Exact hardware-FMA per-lane `TwoProd` across all 16 lanes:
-   - `p[i] = mul32 a[i] b[i]`
-   - `e[i] = fma32Lane .fmsub231 p[i] a[i] b[i]` (`= fma(a[i], b[i], -p[i])`)
-4. **`twoprod_unfused_destroys_error`**: constructive IEEE-754 proof at
-   `a = b = 1 + 2^-23 (0x3f800001)` that exact FMA `TwoProd` recovers
-   `p = 1 + 2^-22 (0x3f800002)` and exact rounding residual `e = +2^-46 (0x28800000) ≠ 0`,
-   whereas unfused `(a * b) - p` collapses `e` identically to `+0.0f (0x00000000)`!
+TwoProd on AVX-512F. Decode 46 bytes and derive two rounded operations
+per lane. Whether the FMA stores an exact product error depends on the
+grid and magnitude of the input product.
 -/
 
 namespace AsIf.X86.EFT2Prod
@@ -77,24 +65,12 @@ private theorem evalAddr_addrOf (s : Machine) (r : Reg) : evalAddr s (addrOf r) 
   simp [evalAddr, addrOf]
 
 private theorem eval_ops_summary (s : Machine) :
-    let e := eval s ops
-    let vp : ZVal := fun i =>
-      twoProdPX86
-        (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-        (readD s.mem ((s.reg rcx).toNat + 4 * i.val))
-    let ve : ZVal := fun i =>
-      twoProdEX86
-        (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-        (readD s.mem ((s.reg rcx).toNat + 4 * i.val))
-    (∀ reg : Reg, e.reg reg = s.reg reg) ∧
-    e.mxcsr = s.mxcsr ∧
-    e.mem = writeZMM (writeZMM s.mem (s.reg rdi).toNat vp) (s.reg rsi).toNat ve := by
-  dsimp only
-  simp [ops, eval, ISA.step, evalAddr_addrOf, evalVecSrc, applyMask32, maskActive,
+    PairKernel.Evaluates s (eval s ops) twoProdPX86 twoProdEX86 := by
+  simp [PairKernel.Evaluates, ops, eval, ISA.step, evalAddr_addrOf, evalVecSrc, applyMask32, maskActive,
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     twoProdPX86, twoProdEX86, k0, z0, z1, z2, z3, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_eft_twoprod16_avx512` (46 B)**. -/
+/-- Modeled execution and output frame for the 46-byte function. -/
 theorem eft_twoprod16_avx512_correct {p : Permissions} {s : Machine}
     (hp_p   : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_e   : ∀ i : Fin 16, p.write ((s.reg rsi).toNat + 4 * i.val) 4)
@@ -107,58 +83,12 @@ theorem eft_twoprod16_avx512_correct {p : Permissions} {s : Machine}
               (s.reg rsp).toNat + 8 ≤ (s.reg rdi).toNat)
     (hd_esp : (s.reg rsi).toNat + 64 ≤ (s.reg rsp).toNat ∨
               (s.reg rsp).toNat + 8 ≤ (s.reg rsi).toNat) :
-    ∃ t, ISA.Run p bytesEFT2Prod16 0 s t ∧
-      Returns s.toCore t.toCore ∧
-      (∀ a,
-        ¬ ((s.reg rdi).toNat ≤ a ∧ a < (s.reg rdi).toNat + 64) →
-        ¬ ((s.reg rsi).toNat ≤ a ∧ a < (s.reg rsi).toNat + 64) →
-        t.mem a = s.mem a) ∧
-      (∀ i : Fin 16,
-        readD t.mem ((s.reg rdi).toNat + 4 * i.val) =
-          twoProdPX86
-            (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-            (readD s.mem ((s.reg rcx).toNat + 4 * i.val))) ∧
-      (∀ i : Fin 16,
-        readD t.mem ((s.reg rsi).toNat + 4 * i.val) =
-          twoProdEX86
-            (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-            (readD s.mem ((s.reg rcx).toNat + 4 * i.val))) := by
+    PairKernel.Executes p bytesEFT2Prod16 s twoProdPX86 twoProdEX86 := by
   have hsafe : Safe p s ops := by
     simp only [ops, Safe, Allowed, AllowedSrc, evalAddr_addrOf, ISA.step, maskActive,
       putZMM_reg, ↓reduceIte]
     exact ⟨fun i _ => hp_a i, fun i _ => hp_b i, trivial, trivial, trivial,
       fun i _ => hp_p i, fun i _ => hp_e i, trivial, trivial⟩
-  have ⟨hreg, hmxcsr, hmem⟩ := eval_ops_summary s
-  have hrsp : (eval s ops).reg rsp = s.reg rsp := hreg rsp
-  have hstk' : p.stack ((eval s ops).reg rsp).toNat := by rwa [hrsp]
-  refine ⟨{ eval s ops with toCore := (eval s ops).toCore.ret },
-    ISA.Run.ret decode_eft_twoprod16 hsafe hstk', ?_, ?_, ?_, ?_⟩
-  · have hmem_stk : readLE (eval s ops).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
-      rw [hmem, readLE_writeZMM_disjoint hd_esp, readLE_writeZMM_disjoint hd_psp]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15]
-  · intro a hna hnb
-    show (eval s ops).mem a = s.mem a
-    rw [hmem, writeZMM_ne (by omega), writeZMM_ne (by omega)]
-  · intro i
-    show readD (eval s ops).mem ((s.reg rdi).toNat + 4 * i.val) = _
-    have hi : i.val < 16 := i.isLt
-    rw [hmem]
-    have hdisj4 : (s.reg rsi).toNat + 64 ≤ (s.reg rdi).toNat + 4 * i.val ∨
-        (s.reg rdi).toNat + 4 * i.val + 4 ≤ (s.reg rsi).toNat := by omega
-    have hread : ∀ m v, readD (writeZMM m (s.reg rsi).toNat v) ((s.reg rdi).toNat + 4 * i.val) =
-        readD m ((s.reg rdi).toNat + 4 * i.val) := fun m v => by
-      simp only [readD, readLE_writeZMM_disjoint hdisj4]
-    rw [hread, readD_writeZMM]
-  · intro i
-    show readD (eval s ops).mem ((s.reg rsi).toNat + 4 * i.val) = _
-    rw [hmem, readD_writeZMM]
+  exact PairKernel.run decode_eft_twoprod16 hsafe (eval_ops_summary s) hpstk hd_pe hd_psp hd_esp
 
 end AsIf.X86.EFT2Prod

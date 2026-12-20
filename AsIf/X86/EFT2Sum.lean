@@ -1,4 +1,4 @@
-import AsIf.X86.ISA.Semantics
+import AsIf.X86.PairKernel
 
 /-!
 Knuth TwoSum on AVX-512, 16 independent lanes. This module relates the
@@ -80,20 +80,8 @@ private theorem evalAddr_addrOf (s : Machine) (r : Reg) : evalAddr s (addrOf r) 
   simp [evalAddr, addrOf]
 
 private theorem eval_ops_summary (s : Machine) :
-    let e := eval s ops
-    let vs : ZVal := fun i =>
-      twoSumSX86
-        (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-        (readD s.mem ((s.reg rcx).toNat + 4 * i.val))
-    let ve : ZVal := fun i =>
-      twoSumEX86
-        (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-        (readD s.mem ((s.reg rcx).toNat + 4 * i.val))
-    (∀ reg : Reg, e.reg reg = s.reg reg) ∧
-    e.mxcsr = s.mxcsr ∧
-    e.mem = writeZMM (writeZMM s.mem (s.reg rdi).toNat vs) (s.reg rsi).toNat ve := by
-  dsimp only
-  simp [ops, eval, ISA.step, evalAddr_addrOf, evalVecSrc, applyMask32, maskActive,
+    PairKernel.Evaluates s (eval s ops) twoSumSX86 twoSumEX86 := by
+  simp [PairKernel.Evaluates, ops, eval, ISA.step, evalAddr_addrOf, evalVecSrc, applyMask32, maskActive,
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     twoSumSX86, twoSumEX86, k0, z0, z1, z2, z3, z4, rdi, rsi, rdx, rcx]
 
@@ -110,58 +98,12 @@ theorem eft_twosum16_avx512_correct {p : Permissions} {s : Machine}
               (s.reg rsp).toNat + 8 ≤ (s.reg rdi).toNat)
     (hd_esp : (s.reg rsi).toNat + 64 ≤ (s.reg rsp).toNat ∨
               (s.reg rsp).toNat + 8 ≤ (s.reg rsi).toNat) :
-    ∃ t, ISA.Run p bytesEFT2Sum16 0 s t ∧
-      Returns s.toCore t.toCore ∧
-      (∀ a,
-        ¬ ((s.reg rdi).toNat ≤ a ∧ a < (s.reg rdi).toNat + 64) →
-        ¬ ((s.reg rsi).toNat ≤ a ∧ a < (s.reg rsi).toNat + 64) →
-        t.mem a = s.mem a) ∧
-      (∀ i : Fin 16,
-        readD t.mem ((s.reg rdi).toNat + 4 * i.val) =
-          twoSumSX86
-            (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-            (readD s.mem ((s.reg rcx).toNat + 4 * i.val))) ∧
-      (∀ i : Fin 16,
-        readD t.mem ((s.reg rsi).toNat + 4 * i.val) =
-          twoSumEX86
-            (readD s.mem ((s.reg rdx).toNat + 4 * i.val))
-            (readD s.mem ((s.reg rcx).toNat + 4 * i.val))) := by
+    PairKernel.Executes p bytesEFT2Sum16 s twoSumSX86 twoSumEX86 := by
   have hsafe : Safe p s ops := by
     simp only [ops, Safe, Allowed, AllowedSrc, evalAddr_addrOf, ISA.step, maskActive,
       putZMM_reg, ↓reduceIte]
     exact ⟨fun i _ => hp_a i, fun i _ => hp_b i, trivial, trivial, trivial, trivial, trivial,
       trivial, fun i _ => hp_s i, fun i _ => hp_e i, trivial, trivial⟩
-  have ⟨hreg, hmxcsr, hmem⟩ := eval_ops_summary s
-  have hrsp : (eval s ops).reg rsp = s.reg rsp := hreg rsp
-  have hstk' : p.stack ((eval s ops).reg rsp).toNat := by rwa [hrsp]
-  refine ⟨{ eval s ops with toCore := (eval s ops).toCore.ret },
-    ISA.Run.ret decode_eft_twosum16 hsafe hstk', ?_, ?_, ?_, ?_⟩
-  · have hmem_stk : readLE (eval s ops).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
-      rw [hmem, readLE_writeZMM_disjoint hd_esp, readLE_writeZMM_disjoint hd_ssp]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15]
-  · intro a hna hnb
-    show (eval s ops).mem a = s.mem a
-    rw [hmem, writeZMM_ne (by omega), writeZMM_ne (by omega)]
-  · intro i
-    show readD (eval s ops).mem ((s.reg rdi).toNat + 4 * i.val) = _
-    have hi : i.val < 16 := i.isLt
-    rw [hmem]
-    have hdisj4 : (s.reg rsi).toNat + 64 ≤ (s.reg rdi).toNat + 4 * i.val ∨
-        (s.reg rdi).toNat + 4 * i.val + 4 ≤ (s.reg rsi).toNat := by omega
-    have hread : ∀ m v, readD (writeZMM m (s.reg rsi).toNat v) ((s.reg rdi).toNat + 4 * i.val) =
-        readD m ((s.reg rdi).toNat + 4 * i.val) := fun m v => by
-      simp only [readD, readLE_writeZMM_disjoint hdisj4]
-    rw [hread, readD_writeZMM]
-  · intro i
-    show readD (eval s ops).mem ((s.reg rsi).toNat + 4 * i.val) = _
-    rw [hmem, readD_writeZMM]
+  exact PairKernel.run decode_eft_twosum16 hsafe (eval_ops_summary s) hpstk hd_se hd_ssp hd_esp
 
 end AsIf.X86.EFT2Sum
