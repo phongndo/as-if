@@ -830,3 +830,16 @@ run_cmd do
 #print axioms AsIf.Expm1Log1pCompare.log1p_unbounded_cut_unsound
 #print axioms AsIf.Expm1Log1pCompare.expm1_lower_plateau_refutation
 #print axioms AsIf.Expm1Log1pCompare.log1p_f64_double_rounding_traps
+#print axioms AsIf.X86.LayerNormAffine.decode_affine16
+#print axioms AsIf.X86.LayerNormAffine.ln_affine_fma_contraction_counterexample
+#print axioms AsIf.X86.LayerNormAffine.ln_affine16_avx512_correct
+#print axioms AsIf.AArch64.LayerNormAffineNEON.decode_entry
+#print axioms AsIf.AArch64.LayerNormAffineNEON.decode_prol
+#print axioms AsIf.AArch64.LayerNormAffineNEON.decode_loop
+#print axioms AsIf.AArch64.LayerNormAffineNEON.decode_done
+#print axioms AsIf.AArch64.LayerNormAffineNEON.ln_affine_neon_loop_correct
+#print axioms AsIf.AArch64.LayerNormAffineNEON.neon_ln_affine_eq_avx512
+#print axioms AsIf.RISCV.LayerNormAffineRVV.decode_ok
+#print axioms AsIf.RISCV.LayerNormAffineRVV.rvv_ln_affine_correct
+#print axioms AsIf.RISCV.LayerNormAffineRVV.rvv_ln_affine_eq_neon
+#print axioms AsIf.RISCV.LayerNormAffineRVV.three_isa_ln_affine_equiv

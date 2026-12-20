@@ -116,3 +116,6 @@ import AsIf.X86.FFTBfly
 import AsIf.AArch64.FFTBflyNEON
 import AsIf.RISCV.FFTBflyRVV
 import AsIf.Optimizations.Expm1Log1pCompare
+import AsIf.X86.LayerNormAffine
+import AsIf.AArch64.LayerNormAffineNEON
+import AsIf.RISCV.LayerNormAffineRVV
