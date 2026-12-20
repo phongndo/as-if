@@ -663,3 +663,6 @@ run_cmd do
 #print axioms AsIf.X86.PackedGemmVNNI.decode_done
 #print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_loop_correct
 #print axioms AsIf.X86.PackedGemmVNNI.vnni_gemm_2x2_batch_invariant
+#print axioms AsIf.AArch64.QuantDotSDOT.decode_ok
+#print axioms AsIf.AArch64.QuantDotSDOT.sdot_block32_exact_intDot
+#print axioms AsIf.AArch64.QuantDotSDOT.sdot_eq_vnni_block32

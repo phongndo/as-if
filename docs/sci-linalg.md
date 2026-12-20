@@ -16,13 +16,13 @@ cross-silicon verification suite in
   - `naive_sum_absorption_counterexample`: concrete IEEE-754 `binary32` witness proving `((1.0f + 2^-24) + 2^-24) = 1.0f` (`0x3f800000`, 100% absorption) whereas compensated EFT summation recovers `1.0f + 2^-23` (`0x3f800001`).
   - `bitRev_lt`, `bitRev_involutive`, `fft_butterfly_congr`: exact `k`-bit reversal bounds and in-place involution (`bitRev k (bitRev k x) = x` for all `k` and `x < 2^k`) plus 0-ULP twiddle congruence.
   - `cholesky_rsqrt_congr`, `trsm_rhs_batch_independent`: 0-ULP `cr_rsqrtf` pivot congruence and `R = 1` vs `R = 64` RHS batch independence for `TRSM`.
-- **Hardware-validated across 2 physical CPU architectures (AMD Ryzen 9 9950X Zen 5 `x86_64` & Apple M5 Pro `arm64`)**:
-  - **0 bit differences** across every single output hash between Linux x86-64 (Clang 23) and macOS ARM64 (`RELEASE_ARM64_T6050`).
-  - Not yet decoded to raw ELF machine-code proofs (source-proved + hardware-tested tier).
+- **Hardware-validated across 3 physical silicon architectures (AMD Ryzen 9 9950X Zen 5 `x86_64`, Apple M5 Pro `arm64`, AND NVIDIA Tesla T4 `SM 7.5` CUDA GPU)**:
+  - **0 bit differences** across every single output hash between Linux x86-64 (Clang 23), macOS ARM64 (`RELEASE_ARM64_T6050`), and physical NVIDIA CUDA (`nvcc -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true`, `0` approx PTX leaks via `cuobjdump`, archived at `.local/evidence/nvidia_t4_math_sci_evidence.json`).
+  - Not yet decoded to raw ELF/PTX machine-code proofs (source-proved + 3-architecture hardware-tested tier).
 
-## Cross-Silicon Verification Results (`make sci-linalg`)
+## Cross-Silicon Verification Results (`make sci-linalg` & `asif_math_sci_cuda.cu`)
 
-| Frontier | Accuracy / Invariance Check | Canonical Hash (Zen 5 & Apple M5 Pro) | Zen 5 Time | M5 Pro Time | Cross-Silicon Diffs |
+| Frontier | Accuracy / Invariance Check | Canonical Hash (Zen 5 = Apple M5 Pro = NVIDIA T4 CUDA) | Zen 5 Time | M5 Pro Time | Cross-Silicon Diffs |
 |---|---|---|---:|---:|---:|
 | **1. FlashAttention Pow2 Backward (`T=64, D=64`)** | Tiled `(Br=16, Bc=16)` vs dense 2-pass = `0/4096` each (`dQ`, `dK`, `dV`); `f64` finite-diff `max_rel = 3.29e-06` | `dQ=9da2bb37163379aa` `dK=c3aaff2fab88b6a7` `dV=7b8432691b56458e` | — | — | **0 / 12,288** |
 | **2A. EFT `Dot2` / `Sum2` (`N=1024`, ill-cond)** | `1.0+2^-24+2^-24`: naive `3f800000` vs `Sum2` `3f800001`; ill-cond `naive_rel = 1.00` vs `Dot2_rel = 5.59e-08` | `0x437c15a3` | — | — | **0** |

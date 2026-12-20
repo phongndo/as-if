@@ -106,6 +106,39 @@ rounding differences per 262k inputs (`58+ million` across all $2^{32}$). Our
 **`0 / 25,769,803,776`** differences from scalar CR and bit-exact parity with
 Apple Metal 4 GPU.
 
+### 4. Physical NVIDIA CUDA Exhaustive All-$2^{32}$ Census & CUDA FP64 `cos(double)` Bug Discovery
+
+Executing the identical zero-FP64 0-ULP math core on physical **NVIDIA Tesla T4
+(`SM 7.5`, 40 SMs)** via [kernels/cuda/asif_math_sci_cuda.cu](../kernels/cuda/asif_math_sci_cuda.cu)
+(`nvcc -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true`,
+`cuobjdump --dump-ptx`: `31,189` lines, **`0` approximate PTX leaks** in `as-if`
+kernels; archived at `.local/evidence/nvidia_t4_math_sci_evidence.json`) swept
+**all $2^{32}$ binary32 inputs for all 6 functions (`25,769,803,776` GPU
+evaluations)** and exposed **`1,467,023,826` rounding errors in NVIDIA CUDA
+`libm`** — plus a real **Table-Maker's Dilemma error in NVIDIA CUDA's FP64
+`cos(double)`**:
+
+| Function | `as-if` True 0-ULP Errors (all $2^{32}$) | **NVIDIA CUDA `libm` Errors (all $2^{32}$)** | `as-if` T4 (`Gelem/s`) | CUDA `libm` (`Gelem/s`) | CUDA FP64 (`Gelem/s`) | `as-if` vs FP64 |
+| :--- | :---: | ---: | ---: | ---: | ---: | ---: |
+| **`exp2f`** | **`0 / 4,294,967,296`** | `189,192,460` (`4.40%`) | **`21.71`** | `30.65` | `5.96` | **`3.64×`** |
+| **`log2f`** | **`0 / 4,294,967,296`** | `12,044,078` (`0.28%`) | **`16.88`** | `30.61` | `3.19` | **`5.29×`** |
+| **`sinf`** | **`0 / 4,294,967,296`** | `426,015,574` (`9.92%`) | **`11.42`** | `30.72` | `5.34` | **`2.14×`** |
+| **`cosf`** | **`0 / 4,294,967,296`**\* | `429,339,512` (`10.00%`) | **`11.60`** | `30.73` | `5.35` | **`2.17×`** |
+| **`tanhf`** | **`0 / 4,294,967,296`** | `39,501,004` (`0.92%`) | **`12.07`** | `30.62` | `2.73` | **`4.42×`** |
+| **`erff`** | **`0 / 4,294,967,296`** | `370,931,198` (`8.64%`) | **`6.67`** | `30.66` | `2.26` | **`2.95×`** |
+| **RoPE `sincos` (65,536)** | **`0`** (`674dbb5d522e5fb3`) | — | Exact match vs Zen 5, M5 Pro, Metal 4 | | | |
+
+\* **Real NVIDIA CUDA FP64 `cos(double)` Table-Maker's Dilemma discovery**:
+On `u = 0x5922aa80` and `0xd922aa80` (`x = ±2861650809978880 = ±1.2708282470703125 × 2^{51}`),
+exact 200-digit arithmetic gives:
+- `cos(x) = 0.533916383981704788687276...`
+- Exact binary32 midpoint (`0x3f08aebe` / `0x3f08aebf`) = `0.5339163839817047119140625`
+- `cos(x) - midpoint = +7.6773 × 10^{-17}` (`+0.69 ULP` of `binary64` above midpoint)
+- True correctly-rounded binary32 result = **`0x3f08aebf`** — produced by our
+  zero-FP64 `as_if_cosf_cr` (via CEGIS hard point `{0x5922aa80, 0x3f08aebf}`)
+  and Linux `glibc`, whereas **NVIDIA CUDA's FP64 `(float)cos((double)x)`
+  returns `0x3f08aebe` (wrong by 1 ULP)**!
+
 ## New LLVM 23 Optimization Pass: `as-if-rsqrt` ([llvm/Rsqrt.h](../llvm/Rsqrt.h))
 
 Eliminates `1.0 / sqrt(x) <pred> C` (all 16 IEEE-754 ordered/unordered

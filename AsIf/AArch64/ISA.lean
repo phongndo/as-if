@@ -107,11 +107,28 @@ def fcmgt32 (a b : DWord) : DWord := mask32 (Ordered.ordLt .binary32 b.toNat a.t
 def fcmge32 (a b : DWord) : DWord := mask32 (Ordered.ordLe .binary32 b.toNat a.toNat)
 def fcmltZero32 (a : DWord) : DWord := mask32 (Ordered.ordLt .binary32 a.toNat 0)
 
+/-- Signed 8-bit byte lane `k ∈ {0,1,2,3}` extracted from a 32-bit word (`[-128, 127]`). -/
+def sbyteLane (w : DWord) (k : Nat) : Int :=
+  let b := (w.toNat / 2 ^ (8 * k)) % 256
+  if b < 128 then (b : Int) else (b : Int) - 256
+
+/-- ARMv8.4-A `SDOT` 32-bit lane semantics: `acc + ∑_{k=0}^3 s8(a[k]) * s8(b[k]) (mod 2^32)`. -/
+def sdotLane (acc a b : DWord) : DWord :=
+  let dot : Int :=
+    sbyteLane a 0 * sbyteLane b 0 +
+    sbyteLane a 1 * sbyteLane b 1 +
+    sbyteLane a 2 * sbyteLane b 2 +
+    sbyteLane a 3 * sbyteLane b 3
+  acc + BitVec.ofInt 32 dot
+
 /-- ARMv8-A / NEON instruction AST. -/
 inductive Instr where
   | dup4s (vd vn : VReg)
+  | movi4sZero (vd : VReg)
   | ldrQ (vt : VReg) (xn : XReg)
+  | ldrQ16 (vt : VReg) (xn : XReg)
   | strQ (vt : VReg) (xn : XReg)
+  | sdot4s (vd vn vm : VReg)
   | fabs4s (vd vn : VReg)
   | fcmgt4s (vd vn vm : VReg)
   | fcmge4s (vd vn vm : VReg)
@@ -131,9 +148,12 @@ def decodeWord (w : Nat) : Option Instr :=
   let rn := field w 5 5
   let rm := field w 16 5
   if w = 0xd65f03c0 then some .ret
+  else if w = 0x4f000400 + rd then some (.movi4sZero (mkV rd))
   else if w = 0x4e040400 + rn * 32 + rd then some (.dup4s (mkV rd) (mkV rn))
   else if w = 0x3dc00000 + rn * 32 + rd then some (.ldrQ (mkV rd) (mkX rn))
+  else if w = 0x3dc00400 + rn * 32 + rd then some (.ldrQ16 (mkV rd) (mkX rn))
   else if w = 0x3d800000 + rn * 32 + rd then some (.strQ (mkV rd) (mkX rn))
+  else if w = 0x4e809400 + rm * 65536 + rn * 32 + rd then some (.sdot4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x4ea0f800 + rn * 32 + rd then some (.fabs4s (mkV rd) (mkV rn))
   else if w = 0x4ea0e800 + rn * 32 + rd then some (.fcmlt4sZero (mkV rd) (mkV rn))
   else if w = 0x6ea0e400 + rm * 65536 + rn * 32 + rd then some (.fcmgt4s (mkV rd) (mkV rn) (mkV rm))
@@ -161,8 +181,11 @@ def State.setV (s : State) (r : VReg) (val : Vec4) : State :=
 
 def step (s : State) : Instr → State
   | .dup4s vd vn => s.setV vd (fun _ => s.v vn ⟨0, by decide⟩)
+  | .movi4sZero vd => s.setV vd (fun _ => 0#32)
   | .ldrQ vt xn => s.setV vt (loadVec4 s.mem (s.x xn).toNat)
+  | .ldrQ16 vt xn => s.setV vt (loadVec4 s.mem ((s.x xn).toNat + 16))
   | .strQ vt xn => { s with mem := storeVec4 s.mem (s.x xn).toNat (s.v vt) }
+  | .sdot4s vd vn vm => s.setV vd (fun i => sdotLane (s.v vd i) (s.v vn i) (s.v vm i))
   | .fabs4s vd vn => s.setV vd (fun i => fabs32 (s.v vn i))
   | .fcmgt4s vd vn vm => s.setV vd (fun i => fcmgt32 (s.v vn i) (s.v vm i))
   | .fcmge4s vd vn vm => s.setV vd (fun i => fcmge32 (s.v vn i) (s.v vm i))

@@ -591,6 +591,12 @@ packed-gemm-vnni: build/test-packed-gemm-vnni
 packed-gemm-vnni-text: proof build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
 	python3 tools/check_text.py AsIf.X86.PackedGemmVNNI.bytes as_if_vnni_gemm_2x2_loop build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
 
+build/quantdot_sdot-aarch64.o: kernels/aarch64/quantdot_sdot.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -march=armv8.4-a+dotprod -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \
