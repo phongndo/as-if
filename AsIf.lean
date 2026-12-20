@@ -203,5 +203,9 @@ import AsIf.Optimizations.TrigammaCompare
 import AsIf.X86.EFT2Sum
 import AsIf.AArch64.EFT2SumNEON
 import AsIf.RISCV.EFT2SumRVV
+import AsIf.X86.EFT2Prod
+import AsIf.AArch64.EFT2ProdNEON
+import AsIf.RISCV.EFT2ProdRVV
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare
+import AsIf.Optimizations.ExpIntCompare

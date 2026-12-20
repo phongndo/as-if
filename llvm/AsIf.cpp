@@ -27,6 +27,7 @@
 #include "Logit.h"
 #include "Trigamma.h"
 #include "LambertW.h"
+#include "ExpInt.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
@@ -550,6 +551,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::TrigammaPass());
                   else if (Name == "as-if-lambertw")
                     FPM.addPass(asif::LambertWPass());
+                  else if (Name == "as-if-expint")
+                    FPM.addPass(asif::ExpIntPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

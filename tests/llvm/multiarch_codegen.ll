@@ -55,6 +55,10 @@ declare float @lambert_w0f(float) #0
 declare float @cloglogf(float) #0
 declare float @invcloglogf(float) #0
 declare float @softsignf(float) #0
+declare float @e1f(float) #0
+declare float @e1ef(float) #0
+declare float @eluf(float) #0
+declare float @seluf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1094,6 +1098,50 @@ define i1 @cloglog_lt_zero(float %x) {
 ; RISCV:       sltu
   %v = call float @cloglogf(float %x)
   %r = fcmp olt float %v, 0.000000e+00
+  ret i1 %r
+}
+
+; e1f(x) < 1.0f  -->  positive-domain antitone tail check (zero e1f!)
+define i1 @e1_lt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) e1_lt_one
+; NVPTX-NOT:   e1f
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: e1_lt_one:
+; AMDGCN-NOT:   e1f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: e1_lt_one:
+; AARCH64-NOT:   e1f
+; AARCH64:       cmp
+;
+; RISCV-LABEL: e1_lt_one:
+; RISCV-NOT:   e1f
+; RISCV:       sltu
+  %v = call float @e1f(float %x)
+  %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; seluf(x) > 1.0f  -->  global monotone preimage compare (zero seluf!)
+define i1 @selu_gt_one(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) selu_gt_one
+; NVPTX-NOT:   seluf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: selu_gt_one:
+; AMDGCN-NOT:   seluf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: selu_gt_one:
+; AARCH64-NOT:   seluf
+; AARCH64:       cmp
+;
+; RISCV-LABEL: selu_gt_one:
+; RISCV-NOT:   seluf
+; RISCV:       sltu
+  %v = call float @seluf(float %x)
+  %r = fcmp ogt float %v, 1.000000e+00
   ret i1 %r
 }
 
