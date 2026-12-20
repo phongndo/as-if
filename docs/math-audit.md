@@ -223,3 +223,24 @@ contrast the analytic bracket at `5b6588f7` resolves this case at 192
 bits to 0xf1001001. The direct correctly rounded binary64 result is
 −0x1.002001p+99, narrowing to 0xf1001000, another double rounding.
 This failed run is excluded from the coverage index.
+
+For a = −x ≥ 1024 the revised refinement retains the first Mills
+bracket and tightens its analytic width. Substituting t = a(u−a)
+in the tail integral gives
+
+```text
+a Φ(−a) / φ(a) = ∫₀^∞ exp(−t) exp(−t²/(2a²)) dt.
+```
+
+Taylor's formula for exp(−v) at zero bounds the second factor above
+by the even partial sum and below by the preceding odd sum for v ≥ 0.
+Integrating each term against exp(−t) uses the moment (2k)! and gives
+terms with ratio −(2k−1)/a². At refinement precisions 192 through
+3072 bits the even degrees are 4, 8, 16, 32 and 64. The logarithm
+is applied to the enclosure before adding log φ(a) − log a. This
+does not require convergence of an infinite asymptotic series. The
+direct expression remains in use at smaller magnitudes.
+
+Replaying `c4800000 c5000000` and `d8800000 d9000000` separately
+resolved all words with zero mismatches and respectively 39 and 848
+refinements. Neither partition alone is a full sweep.

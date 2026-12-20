@@ -188,17 +188,30 @@ inline Ball real(Function f, double d) {
   case F_logndtrf: {
     if (d > 0)
       return log1p(-cdf(-x));
-    // The Mills bracket has a nonzero width even at infinite precision.
-    // If its endpoints disagree, evaluate the function itself.
-    if (d > -1024 || precision > 96)
+    if (d > -1024)
       return log(cdf(x));
     // Integrating the normal tail by parts bounds Phi(-a) between
     // phi(a)/(a + 1/a) and phi(a)/a. Avoid exp(-a^2/2) here.
     Ball upper = -x * x / 2 - log(2 * pi()) / 2 - log(a);
-    Ball lower = upper - log1p(1 / (x * x));
+    Ball z = 1 / (x * x);
     Ball result;
-    arb_union(result.v, lower.v, upper.v, precision);
-    return result;
+    if (precision == 96) {
+      Ball lower = upper - log1p(z);
+      arb_union(result.v, lower.v, upper.v, precision);
+      return result;
+    }
+    // Refine the analytic width as well as the arithmetic. See
+    // docs/math-audit.md for the signed integral remainder. For even n
+    // the partial sums of degrees n-1 and n bracket a Phi(-a) / phi(a).
+    Ball sum(1), term(1);
+    const slong n = precision / 48;
+    for (slong k = 1; k <= n; ++k) {
+      term = term * (1 - 2*k) * z;
+      sum = sum + term;
+    }
+    Ball lower = sum - term;
+    arb_union(result.v, lower.v, sum.v, precision);
+    return upper + log(result);
   }
   case F_exprelf:
     return expm1(x) / x;
