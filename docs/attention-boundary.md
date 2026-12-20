@@ -116,3 +116,23 @@ with the default cases, this covers each of the 2²⁴ significands for
 each k from 1 to 25 using exponent 0 or 254 and a positive sign. k=25
 represents the saturating branch. This is a reduction by arithmetic
 case, not a Cartesian product of all inputs and shifts.
+
+## Moving the final softmax scale
+
+[Two inputs](../tests/kernels/softmax_range.c) disagree on AVX-512
+at `75a79f76` and again after correcting the single shift at `4da1c905`.
+Each row has 16 copies of x followed by 16 of y. Use
+`clang -std=c11 -O3 -march=x86-64-v4 -fno-fast-math -ffp-contract=off tests/kernels/softmax_range.c -lm -o build/range`
+and run `./build/range`. The comparison is against the specified scalar
+order, without claiming real softmax is correctly rounded.
+
+| x | y | gap | first factor p | reciprocal r | RN(RN(p/2^gap)·r) | RN(p·RN(r/2^gap)) |
+|---|---|---:|---|---|---|---|
+| c2a86f9e | 3ca3d70a | 122 | 3fb4e849 | 3d7aee4d | 00b1533e | 00b1533d |
+| c2aec7ae | 00000000 | 126 | 3f72acd1 | 3d800000 | 00079566 | 00079567 |
+
+The first case rounds the shifted reciprocal to `007d7726` even though
+the scalar result and shifted weight are normal. The second rounds the
+shifted weight to `00795668` and scales the reciprocal exactly. The
+baseline moves the scale without testing either precondition. Each
+example disagrees at all 16 low-score outputs.
