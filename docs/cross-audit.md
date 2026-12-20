@@ -74,3 +74,23 @@ gradual underflow and round-to-nearest ties-to-even. The RVV model has
 separate mask and value banks, total memory, unbounded lane functions,
 no fault transitions and no accrued exception state. A byte check plus
 an equality in this model cannot by itself discharge those obligations.
+
+## Transferring the proofs to a legal length
+
+[`VectorLength.lean`](../AsIf/RISCV/VectorLength.lean) treats length
+selection as one nondeterministic choice subject to the architectural
+bounds. The `capacity` theorem proves a simulation for any e32,m1
+`vsetvli` with a nonzero source register followed by instructions that
+never reconfigure VL. Evaluate the old program at capacity `k` and restore
+the original capacity afterwards. Every legal `k` is at most the request,
+and no subsequent instruction can observe the substituted capacity.
+The proof checks that property by cases over the instruction set and
+induction over the suffix. At `k = 0` the substituted zero is a logical
+device, never a hardware assumption.
+
+`dot2` transfers both stores and the frame. `hypot` proves that register
+a0 returns `k` and all first `k` mask answers with a clear ambiguity bit
+agree with the rounded predicate under the original guard bounds.
+`squares_difference` derives the two distinct fourth words of the 128-bit
+probe by applying the decoded RMSNorm theorem twice. This step advances
+the instruction-model argument only. The model limitations above remain.

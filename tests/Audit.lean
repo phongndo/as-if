@@ -481,6 +481,16 @@ run_cmd do
 #print axioms AsIf.AArch64.HypotBlock.block4_correct
 #print axioms AsIf.RISCV.HypotBlock.decoded
 #print axioms AsIf.RISCV.HypotBlock.block_rvv_correct
+#print axioms AsIf.RISCV.VectorLength.max_allowed
+#print axioms AsIf.RISCV.VectorLength.exact_on_fit
+#print axioms AsIf.RISCV.VectorLength.progress
+#print axioms AsIf.RISCV.VectorLength.nonunique
+#print axioms AsIf.RISCV.VectorLength.capacity
+#print axioms AsIf.RISCV.VectorLength.fitted
+#print axioms AsIf.RISCV.VectorLength.squares
+#print axioms AsIf.RISCV.VectorLength.squares_difference
+#print axioms AsIf.RISCV.VectorLength.dot2
+#print axioms AsIf.RISCV.VectorLength.hypot
 #print axioms AsIf.TPU.MXU.bf16_widen_exact
 #print axioms AsIf.TPU.MXU.mxu_batch_split_invariant
 #print axioms AsIf.TPU.MXU.mxu_column_tile_invariant

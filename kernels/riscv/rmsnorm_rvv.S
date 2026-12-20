@@ -32,9 +32,9 @@ as_if_rmsnorm_scale_rvv_step:
  * Signature (RISC-V LP64D ABI):
  *   void as_if_rmsnorm_sq_rvv_step(float *acc, const float *x, size_t n);
  *
- *   a0 = acc (float *, updated in-place for vl = min(n, vlmax))
+ *   a0 = acc (float *, updated in-place for the selected vl)
  *   a1 = x   (const float *, vl elements)
- *   a2 = n   (active element count)
+ *   a2 = n   (request <= VLMAX to process all n elements)
  *
  * 22 bytes total! Proved bit-identical to x86-64 AVX-512F (73 B) and ARM64 NEON (32 B)!
  */

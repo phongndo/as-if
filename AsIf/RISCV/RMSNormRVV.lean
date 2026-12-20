@@ -2,21 +2,9 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.RMSNormNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 RMSNorm Pass-2 Scale Verification**
-(`AsIf.RISCV.RMSNormRVV`) + **3rd Complete 3-ISA Raw-Binary Equivalence Pillar**:
-
-  **`x86-64 AVX-512F (93 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 (30 B)`**
-
-1. Decodes all 30 raw ELF `.text` bytes of `as_if_rmsnorm_scale_rvv_step`
-   (`kernels/riscv/rmsnorm_rvv.S`, SHA-256 `f308addbd469a2f0...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_rmsnorm_scale_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`: exact `out[i] = fmul32 (fmul32 x[i] inv_rms) w[i]`,
-   full memory frame isolation outside `[out, out + 4*vl)`, and LP64D ABI
-   callee-saved register preservation.
-3. Proves **`rvv_rmsnorm_eq_neon`** (`rfl` across all $2^{32}$ inputs including NaNs!)
-   and **`three_isa_rmsnorm_equiv`** equating all 3 raw ELF/Mach-O binaries!
+One RMSNorm scale or sum-of-squares step under the maximal VL policy.
+`AsIf.RISCV.VectorLength.squares` transfers the latter to any permitted VL.
+Lane expressions use round-to-nearest with canonical arithmetic NaNs.
 -/
 
 namespace AsIf.RISCV.RMSNormRVV

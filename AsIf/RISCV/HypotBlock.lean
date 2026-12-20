@@ -2,15 +2,9 @@ import AsIf.RISCV.ISA
 import AsIf.Optimizations.HypotCompare
 
 /-!
-End-to-end Vector-Length-Agnostic (VLA) ELF machine-code verification of
-`as_if_hypotf_lt_rvv` (`kernels/riscv64/hypot_lt.S`, 78 bytes, cross-assembled
-with Clang 23 `--target=riscv64-unknown-linux-gnu -march=rv64gcv`) in
-`AsIf.RISCV.ISA`.
-
-Proves that for **ANY hardware vector length `vlmax`** (VLEN = 128, 256, 512,
-1024, …), ANY requested count `n`, EVERY active lane `i < min n vlmax`, EVERY
-binary32 pair `(x_i, y_i)`, and ANY valid guard parameters `(r, cut, cap, dcap, eps)`:
-whenever `amb_bit[i] = false`, `lt_bit[i] = true ↔ hypot(x_i, y_i) < r`.
+Guarded norm comparison decoded from the 78 bytes of `as_if_hypotf_lt_rvv`.
+The model here takes the maximum legal VL. The theorem
+`AsIf.RISCV.VectorLength.hypot` covers other legal policies and the return register.
 -/
 
 namespace AsIf.RISCV.HypotBlock
@@ -92,7 +86,7 @@ private theorem fma32_eq_nat (a b c : DWord) :
   exact Fused.write_bound (by decide) .nearest _
 
 /-- End-to-end Vector-Length-Agnostic RISC-V RVV 1.0 ELF machine-code correctness
-theorem for `as_if_hypotf_lt_rvv`: holds simultaneously for ALL hardware vector
+theorem for `as_if_hypotf_lt_rvv`: holds for the maximal VL policy at all vector
 lengths `s.vlmax`, ALL requested element counts `s.x a0`, ALL active lanes
 `i < min (s.x a0).toNat s.vlmax`, and ALL binary32 inputs `(x_i, y_i)`. -/
 theorem block_rvv_correct (s : State)

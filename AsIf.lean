@@ -102,6 +102,7 @@ import AsIf.AArch64.LayerNormNEON
 import AsIf.AArch64.OnlineRescaleNEON
 import AsIf.RISCV.QuantDotRVV
 import AsIf.RISCV.EFTDot2RVV
+import AsIf.RISCV.VectorLength
 import AsIf.RISCV.RMSNormRVV
 import AsIf.RISCV.LayerNormRVV
 import AsIf.RISCV.OnlineRescaleRVV

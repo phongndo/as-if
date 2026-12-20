@@ -2,25 +2,12 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.EFTDot2NEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Hardware-FMA Compensated `Dot2` Verification**
-(`AsIf.RISCV.EFTDot2RVV`) + **3-ISA Floating-Point Raw-Binary Equivalence Theorem**:
-
-  **`x86-64 AVX-512F (132 B) == ARM64 NEON (88 B) == RISC-V RVV 1.0 (74 B)`**
-
-1. Decodes all 74 raw ELF `.text` bytes of `as_if_rvv_dot2_step`
-   (`kernels/riscv/eft_dot2_rvv.S`, SHA-256 `0d9942b1f9a4df80...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic (VLA) correctness (`rvv_dot2_step_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`: exact IEEE-754 hardware FMA `TwoProd`
-   (`vfmul.vv` + `vfneg.v` + `vfmacc.vv`) + Knuth `TwoSum` (`vfadd`/`vfsub`)
-   stored cleanly into disjoint `[a2, a2 + 4*vl)` and `[a3, a3 + 4*vl)` with full
-   memory frame preservation outside those two buffers!
-3. Proves **`rvv_dot2_eq_neon_dot2`** (unconditional bit-exact identity across
-   all $2^{32}$ bit patterns including NaNs!) and **`three_isa_dot2_equiv`**:
-   for all finite IEEE-754 `binary32` lanes, the raw decoded ELF/Mach-O binaries
-   on **x86-64 AVX-512F**, **ARM64 NEON**, and **RISC-V RVV 1.0** compute the
-   **exact same 32-bit IEEE-754 `(sNew, cNew)` bit patterns**!
+One compensated Dot2 step decoded from the 74 bytes of
+`as_if_rvv_dot2_step`. This evaluator uses the maximal legal length.
+See `AsIf.RISCV.VectorLength.dot2` for arbitrary legal selections.
+The ARM and RVV lane models share arithmetic definitions, including
+canonicalization of NaNs. Physical Arm NaN propagation can differ.
+The x86 equality requires the listed intermediate finiteness hypotheses.
 -/
 
 namespace AsIf.RISCV.EFTDot2RVV
@@ -144,21 +131,13 @@ theorem rvv_dot2_step_correct (s : State)
   · intro p hpS hpC
     rw [storeVec32_outside _ _ hpC, storeVec32_outside _ _ hpS]
 
-/-! ### 3-ISA Floating-Point Raw-Binary Equivalence: x86-64 == ARM64 == RISC-V -/
-
-/-- Exact bit-for-bit identity between RISC-V RVV 1.0 (74 B) and ARM64 NEON (88 B)
-across ALL $2^{32}$ inputs (including NaNs, since both share canonical qNaN `0x7fc00000`)! -/
+/-- The shared lane definitions agree even on NaNs in the model. -/
 theorem rvv_dot2_eq_neon_dot2 (s c a b : DWord) :
     dot2RvvStepLane s c a b = AsIf.AArch64.EFTDot2NEON.dot2NeonStepLane s c a b :=
   rfl
 
-/-- **3-ISA Raw-ELF Floating-Point `Dot2` Equivalence Theorem**:
-For all finite non-overflowing binary32 inputs `(s, c, a, b)`, the raw decoded
-ELF/Mach-O machine-code binaries across ALL THREE major CPU ISAs produce the
-**exact same 32-bit IEEE-754 `(sNew, cNew)` bit patterns**:
-  - **x86-64 AVX-512F** (`AsIf.X86.EFTDot2`, 132 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.EFTDot2NEON`, 88 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.EFTDot2RVV`, 74 B, VLA for all `VLEN ≥ 128`) -/
+/-- Equality of lane expressions under finite intermediate hypotheses.
+This gives no real-arithmetic guarantee if a product residual underflows. -/
 theorem three_isa_dot2_equiv (s c a b : DWord)
     (hs : AsIf.AArch64.EFTDot2NEON.isFinite32 s)
     (hc : AsIf.AArch64.EFTDot2NEON.isFinite32 c)
