@@ -686,6 +686,11 @@ run_cmd do
 #print axioms AsIf.AArch64.EFTDot2NEON.fmul32_eq_x86
 #print axioms AsIf.AArch64.EFTDot2NEON.fmsub32_eq_x86
 #print axioms AsIf.AArch64.EFTDot2NEON.neon_dot2_step_eq_avx512
+#print axioms AsIf.AArch64.RMSNormNEON.decode_entry
+#print axioms AsIf.AArch64.RMSNormNEON.decode_loop
+#print axioms AsIf.AArch64.RMSNormNEON.decode_done
+#print axioms AsIf.AArch64.RMSNormNEON.rmsnorm_scale_neon_loop_correct
+#print axioms AsIf.AArch64.RMSNormNEON.neon_rmsnorm_scale_eq_avx512
 #print axioms AsIf.RISCV.QuantDotRVV.decode_ok
 #print axioms AsIf.RISCV.QuantDotRVV.eval_a0
 #print axioms AsIf.RISCV.QuantDotRVV.rvv_block32_exact_intDot
@@ -694,6 +699,10 @@ run_cmd do
 #print axioms AsIf.RISCV.EFTDot2RVV.rvv_dot2_step_correct
 #print axioms AsIf.RISCV.EFTDot2RVV.rvv_dot2_eq_neon_dot2
 #print axioms AsIf.RISCV.EFTDot2RVV.three_isa_dot2_equiv
+#print axioms AsIf.RISCV.RMSNormRVV.decode_ok
+#print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_scale_correct
+#print axioms AsIf.RISCV.RMSNormRVV.rvv_rmsnorm_eq_neon
+#print axioms AsIf.RISCV.RMSNormRVV.three_isa_rmsnorm_equiv
 #print axioms AsIf.TanhErfCompare.ordToBits_lt_2_32
 #print axioms AsIf.TanhErfCompare.ordToBits_not_nan
 #print axioms AsIf.TanhErfCompare.ordToBits_injective
@@ -718,3 +727,7 @@ run_cmd do
 #print axioms AsIf.ActivationCR.minimal_subnormal_witnesses
 #print axioms AsIf.ActivationCR.subnormal_f64_bug_count
 #print axioms AsIf.ActivationCR.gelu_exponent_exact_square
+#print axioms AsIf.AtanCompare.atan_sat_finite
+#print axioms AsIf.AtanCompare.atan_finite_pi2_saturation_witness
+#print axioms AsIf.AtanCompare.atan_all_ordered_cuts
+#print axioms AsIf.AtanCompare.atan_odd_sign_flip_involution

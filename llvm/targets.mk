@@ -15,9 +15,10 @@ OPT_EXPLOG := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-explog -verify-each
 OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-each
 OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
 OPT_SIGMOID := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-sigmoid -verify-each
+OPT_ATAN := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-atan -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/TanhErf.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -185,4 +186,16 @@ sigmoid-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/sigmoid_native.c build/sigmoid_native.opt.o -lm -o build/test-sigmoid-llvm
 	./build/test-sigmoid-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native multiarch-codegen
+.PHONY: atan-ir atan-native
+atan-ir: $(PLUGIN)
+	$(OPT_ATAN) -S tests/llvm/atan.ll -o build/atan.after.ll
+	FileCheck tests/llvm/atan.ll --input-file=build/atan.after.ll
+
+atan-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/atan_native.c -o build/atan_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-atan),default<O3>" -verify-each build/atan_native.before.ll -o build/atan_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/atan_native.opt.bc -o build/atan_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/atan_native.c build/atan_native.opt.o -lm -o build/test-atan-llvm
+	./build/test-atan-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native multiarch-codegen

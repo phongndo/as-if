@@ -275,7 +275,34 @@ exhaustively verified binary32 inputs with `0` errors!)** by adding base-$e$
 | :--- | :--- | :---: | :---: | ---: | ---: | :--- |
 | **`as_if_expf_cr(x)`** | **0 B** (reuses `EXP2`) | **`29`** | **`0 / 4,294,967,296`** | `170,648` | `479` | `66236fd555f536ad` |
 | **`as_if_logf_cr(x)`** | **0 B** (reuses `LOG2`) | **`51`** | **`0 / 4,294,967,296`** | `416,909` | `4` | `70db3f3eae2c705a` |
-| **`as_if_atanf_cr(x)`** | `64 B` (8 DF `atan(k/8)`) | **`10`** (pos; odd sym.) | **`0 / 4,294,967,296`** | `2` | **`421,344` (`40.2%`!)** | `692d3525881577bd` |
+| **`as_if_atanf_cr(x)`** | `64 B` (8 DF `atan(k/8)`) | **`10`** (pos; odd sym.) | **`0 / 4,294,967,296`** | `2` | **`1,726,005,042` (`40.19%` all $2^{32}$!)** | `692d3525881577bd` |
+
+- **Discovery — Apple macOS `libSystem` `atanf` Misrounds 40.19% of All `binary32` Inputs**:
+  Exhaustive all-$2^{32}$ sweep on physical Apple M5 Pro (`12T`): our 64 B LUT
+  pure-FP32 `as_if_atanf_cr` achieves **`0 / 4,294,967,296`** errors, whereas
+  macOS `libSystem` `atanf` commits **`1,726,005,042 / 4,294,967,296` (`40.19%`)**
+  1-ULP rounding errors (first error `u = 0x39b89ba3`: libm `0x39b89ba3` vs true
+  `0x39b89ba2`)!
+
+## New LLVM 23 Optimization Pass: `as-if-atan` ([llvm/Atan.h](../llvm/Atan.h))
+
+Eliminates `atanf(x) <pred> C`, `@llvm.atan.f32(x) <pred> C`, and
+`as_if_atanf_cr(x) <pred> C` (all 16 IEEE-754 predicates, zero fast-math flags)
+into single direct FP comparisons using `as_if_atanf_cr` as a compile-time
+oracle — grounded in [AsIf/Optimizations/AtanCompare.lean](../AsIf/Optimizations/AtanCompare.lean)
+(`atan_all_ordered_cuts`, `atan_finite_pi2_saturation_witness`,
+`atan_odd_sign_flip_involution`). Handles exact finite `±π/2` saturation
+plateaus (`atanf(x) == 0x3fc90fdb` iff `x > 0x4c700517`), `±0.0`, `±Inf`, and `NaN`:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/atan.ll](../tests/llvm/atan.ll)):
+  Verifies `atanf < pi/4`, `@llvm.atan.f32 >= 1.0`, exact finite saturation
+  `atanf == +pi/2`, unreachable `atanf > 2.0`, direct `as_if_atanf_cr <= -0.5`,
+  and refuses `fast` flags, variable thresholds, and `errno`-observable calls.
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/atan_native.c](../tests/llvm/atan_native.c), `make atan-ir atan-native`):
+  - **`0 / 34,359,738,368`** diffs across all $2^{32}$ inputs × 8 kernels (`12.56 s`)
+  - `atanf(x) < 1.0f`: **`0.0246 ns/el`** vs `glibc` `3.804 ns/el` (**`154.6×` speedup**)
+  - `atanf(x) == +pi/2`: **`0.0246 ns/el`** vs `glibc` `3.807 ns/el` (**`155.0×` speedup**)
 
 ## New LLVM 23 Optimization Pass: `as-if-sigmoid` ([llvm/Sigmoid.h](../llvm/Sigmoid.h))
 
@@ -301,5 +328,5 @@ semantics of source IR!) and `as_if_sigmoidf_cr` for direct 0-ULP calls:
   - `1/(1+expf(-x)) >= 0.8f`: **`0.0246 ns/el`** vs Clang+glibc vectorized `1.189 ns/el` (**`48.3×` speedup**)
 
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native replay
 ```

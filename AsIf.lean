@@ -93,8 +93,11 @@ import AsIf.X86.EFTDot2
 import AsIf.AArch64.QuantDotSDOT
 import AsIf.AArch64.PackedGemmSDOT
 import AsIf.AArch64.EFTDot2NEON
+import AsIf.AArch64.RMSNormNEON
 import AsIf.RISCV.QuantDotRVV
 import AsIf.RISCV.EFTDot2RVV
+import AsIf.RISCV.RMSNormRVV
 import AsIf.Optimizations.TanhErfCompare
 import AsIf.Optimizations.SigmoidCompare
 import AsIf.Optimizations.ActivationCR
+import AsIf.Optimizations.AtanCompare

@@ -624,10 +624,14 @@ build/packed_gemm_sdot-aarch64.o: kernels/aarch64/packed_gemm_sdot.S kernels/tar
 build/eft_dot2_neon-aarch64.o: kernels/aarch64/eft_dot2_neon.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -c $< -o $@
 
-arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o
+build/rmsnorm_neon-aarch64.o: kernels/aarch64/rmsnorm_neon.S kernels/targets.mk | build
+	clang --target=aarch64-linux-gnu -c $< -o $@
+
+arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
+	python3 tools/check_text.py AsIf.AArch64.RMSNormNEON.bytes as_if_rmsnorm_scale_neon_loop build/rmsnorm_neon-aarch64.o
 
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
@@ -635,11 +639,15 @@ build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | 
 build/eft_dot2_rvv-riscv64.o: kernels/riscv/eft_dot2_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/rmsnorm_rvv-riscv64.o: kernels/riscv/rmsnorm_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o build/rmsnorm_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan

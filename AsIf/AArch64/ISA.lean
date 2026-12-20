@@ -157,6 +157,7 @@ inductive Instr where
   | fmul4s (vd vn vm : VReg)
   | fneg4s (vd vn : VReg)
   | ldrQPost16 (vt : VReg) (xn : XReg)
+  | strQPost16 (vt : VReg) (xn : XReg)
   | subsX1 (xd xn : XReg)
   | ret
   deriving DecidableEq, Repr
@@ -199,6 +200,7 @@ def decodeWord (w : Nat) : Option Instr :=
   else if w = 0x6e20dc00 + rm * 65536 + rn * 32 + rd then some (.fmul4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x6ea0f800 + rn * 32 + rd then some (.fneg4s (mkV rd) (mkV rn))
   else if w = 0x3cc10400 + rn * 32 + rd then some (.ldrQPost16 (mkV rd) (mkX rn))
+  else if w = 0x3c810400 + rn * 32 + rd then some (.strQPost16 (mkV rd) (mkX rn))
   else if w = 0xf1000400 + rn * 32 + rd then some (.subsX1 (mkX rd) (mkX rn))
   else none
 
@@ -283,6 +285,9 @@ def step (s : State) : Instr → State
   | .ldrQPost16 vt xn =>
     let val := loadVec4 s.mem (s.x xn).toNat
     (s.setV vt val).setX xn (s.x xn + BitVec.ofNat 64 16)
+  | .strQPost16 vt xn =>
+    { s.setX xn (s.x xn + BitVec.ofNat 64 16) with
+      mem := storeVec4 s.mem (s.x xn).toNat (s.v vt) }
   | .subsX1 xd xn =>
     let res := s.x xn - BitVec.ofNat 64 1
     { s.setX xd res with zf := (res == 0#64) }
