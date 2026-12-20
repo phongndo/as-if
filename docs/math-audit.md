@@ -359,3 +359,25 @@ returned both direct results with Clang 23.1.5 and
 `-O2 -std=c11 -fno-fast-math -ffp-contract=off -fno-builtin-sin -fno-builtin-sinf -mfma`.
 Agreement with a binary64 proxy can hide the error even if the
 library is perfectly rounded to binary64.
+
+## Two missed cosine midpoints
+
+**Refuted** under the same conditions, with
+[all four discrepant words](../tests/oracle/evidence/cosf-4b93645a.txt.gz)
+out of 2³² checked. No input was unresolved. Use `cosf` in the sine
+replay above. All four were also reproduced against the inherited
+header, in both SIMD paths, and on M5 Pro CPU and Metal.
+
+| Inputs | Binary64 rounding | Inherited and via binary64 | Direct binary32 |
+|---|---|---|---|
+| `5f18b878`, `df18b878` | `0x1.fe2977p-1` | `3f7f14bc` | `3f7f14bb` |
+| `6115cb11`, `e115cb11` | `0x1.f0285dp-1` | `3f78142e` | `3f78142f` |
+
+The first exact result lies below its midpoint, the second above.
+[MPFR at 24 and 53 bits](../tests/oracle/orders.c) independently
+confirms both signs in both rows. The system `cosf` on z agreed with
+the first inherited pair and the second direct pair. The narrowed
+system `cos` missed all four.
+[CORE-MATH cosf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/cos/cosf.c)
+returned all four direct results with the preceding compiler flags
+substituting `cos` and `cosf` in the builtin exclusions.

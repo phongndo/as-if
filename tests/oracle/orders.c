@@ -66,6 +66,11 @@ static int check_rounding(const char *name, unary_mpfr op, uint32_t u,
 }
 
 int main(void) {
+  if (check_rounding("cos", mpfr_cos, 0x5f18b878, 0x3f7f14bb, 0x3f7f14bc) ||
+      check_rounding("cos", mpfr_cos, 0xdf18b878, 0x3f7f14bb, 0x3f7f14bc) ||
+      check_rounding("cos", mpfr_cos, 0x6115cb11, 0x3f78142f, 0x3f78142e) ||
+      check_rounding("cos", mpfr_cos, 0xe115cb11, 0x3f78142f, 0x3f78142e))
+    return 1;
   if (check_rounding("sin", mpfr_sin, 0x46199998, 0xbeb1fa5d, 0xbeb1fa5e) ||
       check_rounding("sin", mpfr_sin, 0xc6199998, 0x3eb1fa5d, 0x3eb1fa5e))
     return 1;
