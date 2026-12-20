@@ -15,9 +15,9 @@ on the following family. The actual
 requires bounds on the widened root and exclusion of the five binary64
 words centered on each binary32 midpoint. The
 [decoded block](../AsIf/X86/HypotCRBlock.lean) specifies the result
-only in lanes with a clear slow bit. Its [array caller](../kernels/x86_64/hypot.h)
+only in lanes with a clear slow bit. The [array implementation](../kernels/x86_64/hypot.h)
 uses separate intrinsics and scalar repair. The proof about the decoded
-block does not cover that caller.
+block does not cover that implementation.
 
 | x bits | y bits | Exact RNE | Unguarded | Mask on 8 signed permutations |
 |---|---|---|---|---|

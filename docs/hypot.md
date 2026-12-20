@@ -1,20 +1,20 @@
-# Formally Verified Exact `hypot` Comparisons and Correctly-Rounded `hypot`
+# Distance comparisons and correctly rounded norms
 
-`hypot(x, y) = √(x² + y²)` and comparisons `hypot(x, y) < r` appear across
-spatial radius queries, DBSCAN/clustering, molecular dynamics neighbor lists,
-collision detection, complex norms, and geometry pipelines. Standard `libm`
-implementations are slow (~1.5–8 ns/element on Zen 5 due to scaling branches),
-glibc 2.44's AVX-512 `libmvec` (`_ZGVeN16vv_hypotf`, `_ZGVeN8vv_hypot`) is
-**not correctly rounded** (~14–15% 1-ULP error rate), and glibc 2.44's scalar
-`hypot(double, double)` itself fails correct rounding on near-boundary inputs
-(26–31 errors per 4,096 near-circle binary64 pairs).
+A radius test can often decide which side of a threshold a rounded
+norm occupies without computing the norm. Producing the rounded
+norm itself is a separate problem. For the original widening claim,
+see [the counterexamples and exact hypotheses](hypot-audit.md).
+Historical timings and library observations are specific to the
+[distance experiments](hypot-results.md).
 
 ## 1. Pure Integer-Grid Specification & Pythagorean Ties
 
 [AsIf/Float/Hypot.lean](../AsIf/Float/Hypot.lean) specifies IEEE-754-2019
 §9.2.1 `hypot(x, y)` and 3D `hypot3(x, y, z)` directly over `AsIf.Float.Grid`
-(completely ISA-independent), including the IEEE-754 edge rule
-`hypot(±∞, NaN) = +∞`, and proves:
+(completely ISA-independent), using the project convention that
+infinity dominates any NaN. This includes signaling NaNs. The model
+does not report invalid exceptions or specify the behavior of a system
+library. The development includes the following results.
 - `mag_correct`, `mag_optimal`, `mag_mono`, `mag_exact_sq`, `word_hypot`, `word_hypot3`.
 - **Kernel-checked Pythagorean exact halfway ties** (`tie_even_binary32`,
   `tie_odd_binary32`, `tie_even_binary64`, `tie_odd_binary64` via `decide +kernel`):
@@ -45,23 +45,26 @@ prove:
    for every finite positive binary32 threshold `r` (including subnormals and
    `FLT_MAX`) and all `|y| ≤ |x| < r`, `x²`, `y²`, and `m²` are **exact** in
    binary64, and whenever `2x² ≥ m²`, `m² - x²` is **exact** by Sterbenz's Lemma.
-4. **Widened binary64 correctly-rounded `hypotf`** (`HypotExact.widen_cr_f32_core`)
-   and same-precision binary64 `TwoProd` + Sterbenz residual selection
-   (`residual_selects_exact`, `hypot_sterbenz_exact`): because `x² + y²` is
-   exact in binary64 when `|x|, |y|` are binary32 within 26 binades, and
-   `RN_f32(RN_f64(√S))` cannot double-round (`53 ≥ 2·24 + 2` plus exact
-   halfway-midpoint separation), `vcvtpd2ps(vsqrtpd(vfmadd213pd(x, x, y*y)))`
-   is **provably correctly rounded** on every normal pair in range.
+4. **Guarded widening** (`HypotExact.widen_cr_f32_core`). For an
+   exact nonnegative grid sum S let s = RN64(S) be finite and
+   r = RN64(√s). If the positive binary64 encoding of r lies in
+   [0x3810000000000000, 0x47efffff00000000) and is at least three
+   binary64 steps from each binary32 halfway point in that range,
+   RN32(r) is the exact rounded norm. Widening the operands gives
+   exact individual squares. The addition can round. Omitting the
+   guard gives [wrong results on normal inputs](hypot-audit.md).
+   The related residual lemmas give conditional criteria for a
+   same-precision adjustment.
 
-## 3. End-to-End ELF Machine-Code Verification (4 Routines Pinned)
+## 3. Machine-code evidence
 
-Four assembled AVX-512 functions are proved directly from their ELF `.text`
-bytes in `AsIf/X86/{HypotBlock,HypotLoop,HypotCRBlock}.lean` and pinned across
-Lean, `.o`, linked binary, and live mapped memory via `make hypot-text`:
+`make hypot-text` compares the Lean byte lists with objects, linked
+code and live mappings. The following blocks have separate contracts.
+All use a handwritten ISA model under explicit memory and ABI hypotheses.
 
 - `as_if_hypotf_lt_block16` (**121 B**, SHA-256 `e14b4627af39023b8055c8a5e9a241e75c71f9878c6ef871f49b40d5922cdcf4`)
 - `as_if_hypotf_lt_row` (**456 B**, SHA-256 `5038c1b03425bd9a059b620990057f316822dc8bc887354aaf58380b965e5a12`):
-  **full 2×-unrolled production AVX-512 loop** proved in
+  2×-unrolled AVX-512 loop proved in
   [AsIf/X86/HypotLoop.lean](../AsIf/X86/HypotLoop.lean) (`row32_correct`) via
   loop induction over `ISA.Run` for arbitrary `n_blocks < 2⁴⁸`, covering bounds,
   permissions, memory frame preservation, `Core.Returns`, and the compact
@@ -69,21 +72,22 @@ Lean, `.o`, linked binary, and live mapped memory via `make hypot-text`:
 - `as_if_hypot_lt_block8` (**126 B**, SHA-256 `3a7821828ca81b132c3218493c6b29058a47024e7903a5d59acf1c1557a1f026`)
 - `as_if_hypotf_cr_block8` (**154 B**, SHA-256 `3533f1a389e9bb092880d27d5bfe03ca1301b36f336b8fa7a3ceff65db716258`):
   second structurally different AVX-512 kernel (widened binary64 `VCVTPS2PD` +
-  `VMULPD` + `VFMADD213PD` + `VSQRTPD` + `VCVTPD2PS` + exponent-band slow mask)
+  `VMULPD` + `VFMADD213PD` + `VSQRTPD` + `VCVTPD2PS` + midpoint and range mask)
   proved directly from ELF bytes in [AsIf/X86/HypotCRBlock.lean](../AsIf/X86/HypotCRBlock.lean)
-  (`cr_block8_correct`).
+  (`cr_block8_correct`). The output claim applies only to unflagged lanes.
 
-All proofs depend strictly on `[propext, Classical.choice, Quot.sound]`, pass
-`tests/Audit.lean` (`7,988` theorems) and `leanchecker --fresh --verbose AsIf`.
+## 4. LLVM comparison pass
 
-## 4. LLVM 23 Compiler Pass (`as-if-hypot`)
+[The matcher](../llvm/Hypot.h) requires an
+[explicit math contract](compiler-audit.md#opt-in-boundary-for-numerical-calls).
+It handles ordered and unordered comparisons using <, ≤, > and ≥.
+The two-dimensional binary32 case accepts a finite positive constant or
+a runtime threshold, with separate handling of special runtime values.
+For two-dimensional binary64 the constant exponent band is [−450,500].
+A runtime threshold outside that band takes the slow path. The 3D case
+requires a constant in the relevant exponent band, [−50,60] for
+binary32 and [−450,500] for binary64. The implementation includes
 
-[llvm/Hypot.h](../llvm/Hypot.h) (registered as `as-if-hypot` in
-[llvm/AsIf.cpp](../llvm/AsIf.cpp)) rewrites all 8 ordered/unordered predicates
-(`olt, ole, ogt, oge, ult, ule, ugt, uge`) on single-use `memory(none) nounwind
-willreturn` calls under IEEE denormal mode, non-StrictFP, and zero fast-math flags:
-- **Constant AND runtime (loop-invariant) thresholds `r`** across all $2^{32}$
-  binary32 and all $2^{64}$ binary64 bit patterns.
 - **Vectorizable binary32 loops**: branchless binary64 Sterbenz IR
   (auto-vectorizes to 512-bit AVX-512 with zero `hypotf` calls).
 - **Branch-conditioned scalar binary32 loops** (`if (hypotf(dx, dy) < r) { ... }`):
