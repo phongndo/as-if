@@ -395,3 +395,8 @@ also checked in scalar mode and against the directed enclosures.
 The [corrected logf ledger](../tests/oracle/evidence/full/logf.gz)
 at `c0cf3c0f` covers all 2³² input words under the same scalar protocol
 with zero differences, unresolved cases or signaling outputs.
+
+The post-repair Apple check used the same 181,576 directed pairs as
+the AVX-512 check. All passed on M5 Pro scalar, NEON and Metal.
+[SiLU](../tests/oracle/evidence/full/siluf.gz) also passed its separate
+full-domain scalar test on z at `c0cf3c0f`.
