@@ -564,6 +564,12 @@ math-core-cr: build/test-math-core-cr
 math-core-cr-all: build/test-math-core-cr
 	./build/test-math-core-cr --all
 
+build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h kernels/x86_64/math_core_cr.h kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/sci_linalg.c -lm -o $@
+
+sci-linalg: build/test-sci-linalg
+	./build/test-sci-linalg
+
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
 	VK_DRIVER_FILES=$(call ICD,radeon) MESA_SHADER_CACHE_DISABLE=true RADV_DEBUG=shaders \

@@ -33,4 +33,4 @@ kernel covers only part of a full model run.
 | Can a rejected guess affect later tokens? | [Greedy decoding](greedy.md), [inputs](greedy-data.md), [results](greedy-results.md), [retained state](retained.md) |
 | Which operations make up a transformer? | [Quantized dot products](quantdot.md), [online softmax](online-softmax.md), [RMSNorm](rmsnorm.md), [LayerNorm and GroupNorm](layernorm.md), [transformer block](transformer.md) |
 | What carries over to a full model? | [SmolLM2 on CPUs and GPUs](smol-4silicon.md), [sampling](sampling.md), [shared prefixes](paged-attention.md) |
-| What else depends on arithmetic order? | [Low precision, routing and training](frontiers.md) |
+| What else depends on arithmetic order? | [Low precision, routing and training](frontiers.md), [deterministic training and scientific linear algebra](sci-linalg.md) |

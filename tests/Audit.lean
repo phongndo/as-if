@@ -635,3 +635,15 @@ run_cmd do
 #print axioms AsIf.MathCoreCR.subnormal_double_round_counterexample
 #print axioms AsIf.MathCoreCR.applyHardTable_exact
 #print axioms AsIf.MathCoreCR.rope_sincos_congr
+#print axioms AsIf.SciLinAlg.flashBwd_dQ_row_independent
+#print axioms AsIf.SciLinAlg.flashBwd_dKV_chunk_append
+#print axioms AsIf.SciLinAlg.ozaki_intDot_append
+#print axioms AsIf.SciLinAlg.ozaki_intDot_comm
+#print axioms AsIf.SciLinAlg.ozaki_intDot_reverse
+#print axioms AsIf.SciLinAlg.ozaki_tiled_gemm_eq_rowwise
+#print axioms AsIf.SciLinAlg.naive_sum_absorption_counterexample
+#print axioms AsIf.SciLinAlg.bitRev_lt
+#print axioms AsIf.SciLinAlg.bitRev_involutive
+#print axioms AsIf.SciLinAlg.fft_butterfly_congr
+#print axioms AsIf.SciLinAlg.cholesky_rsqrt_congr
+#print axioms AsIf.SciLinAlg.trsm_rhs_batch_independent
