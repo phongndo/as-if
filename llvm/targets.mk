@@ -14,8 +14,9 @@ OPT_CBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-cbrt -verify-each
 OPT_EXPLOG := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-explog -verify-each
 OPT_ACTGATE := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-actgate -verify-each
 OPT_RSQRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rsqrt -verify-each
+OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/TanhErf.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -159,4 +160,16 @@ rsqrt-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/rsqrt_native.c build/rsqrt_native.opt.o -lm -o build/test-rsqrt-llvm
 	./build/test-rsqrt-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native multiarch-codegen
+.PHONY: tanherf-ir tanherf-native
+tanherf-ir: $(PLUGIN)
+	$(OPT_TANHERF) -S tests/llvm/tanherf.ll -o build/tanherf.after.ll
+	FileCheck tests/llvm/tanherf.ll --input-file=build/tanherf.after.ll
+
+tanherf-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/tanherf_native.c -o build/tanherf_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-tanh-erf),default<O3>" -verify-each build/tanherf_native.before.ll -o build/tanherf_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/tanherf_native.opt.bc -o build/tanherf_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/tanherf_native.c build/tanherf_native.opt.o -lm -o build/test-tanherf-llvm
+	./build/test-tanherf-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native multiarch-codegen

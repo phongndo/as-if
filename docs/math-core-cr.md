@@ -155,6 +155,29 @@ and zero `fdiv`**, strictly preserving signed-zero semantics (`1.0 / sqrt(-0.0)
   `as-if-rsqrt` vs stock `1.0f / sqrtf(x)` across **all $2^{32}$ binary32 inputs
   × 6 predicates = `0 / 25,769,803,776` diffs** + `0 / 14` `f64` edge diffs.
 
+## New LLVM 23 Optimization Pass: `as-if-tanh-erf` ([llvm/TanhErf.h](../llvm/TanhErf.h))
+
+Eliminates `tanhf(x) <pred> C`, `@llvm.tanh.f32(x) <pred> C`, and `erff(x) <pred> C`
+(all 16 IEEE-754 ordered/unordered predicates, zero fast-math flags) into single
+direct FP comparisons using our 0-ULP pure-FP32 `as_if_tanhf_cr` / `as_if_erff_cr`
+as a compile-time binary-search oracle — grounded in
+[AsIf/Optimizations/TanhErfCompare.lean](../AsIf/Optimizations/TanhErfCompare.lean)
+(`monotone_cut_{lt,le,gt,ge,eq}_iff`, `saturation_plateau_eq_iff`,
+`tanh_erf_finite_saturation_witness`). Automatically handles exact finite
+saturation plateaus (`tanhf(x) == 1.0f` ↔ `x > 0x41102cb3`, `erff(x) == 1.0f`
+↔ `x > 0x407ad444`), signed zeros, ±Inf, and NaN, unlocking LLVM 23 16-wide
+AVX-512 auto-vectorization:
+
+- **FileCheck & Refusal Controls** ([tests/llvm/tanherf.ll](../tests/llvm/tanherf.ll)):
+  Verifies `tanhf < 0.5`, `@llvm.tanh.f32 < 0.5`, `tanhf == 1.0`, `erff > 0.95`,
+  swapped `0.0 < erff`, unreachable `erff >= 2.0`, and explicitly refuses
+  `fast` flags, variable thresholds, and `errno`-observable calls.
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/tanherf_native.c](../tests/llvm/tanherf_native.c), `make tanherf-ir tanherf-native`):
+  - **0 / 34,359,738,368** diffs across all $2^{32}$ inputs × 8 kernels (`18.16 s`)
+  - `tanhf(x) < 0.5f`: **`0.0249 ns/el`** vs `glibc` `2.3998 ns/el` (**`96.19×` speedup**)
+  - `erff(x) > 0.95f`: **`0.0256 ns/el`** vs `glibc` `3.5774 ns/el` (**`139.97×` speedup**)
+
 ```sh
-direnv exec . make math-core-cr rsqrt-ir rsqrt-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native replay
 ```
