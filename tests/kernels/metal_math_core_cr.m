@@ -20,7 +20,7 @@
 
 #pragma STDC FP_CONTRACT OFF
 
-static const char *FN_NAMES[92] = {
+static const char *FN_NAMES[96] = {
     "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff",
     "sigmoidf", "siluf", "geluf", "expf", "logf", "atanf", "asinf", "acosf",
     "sinhf", "coshf", "asinhf", "atanhf", "expm1f", "log1pf", "exp10f", "log10f",
@@ -36,7 +36,8 @@ static const char *FN_NAMES[92] = {
     "invsplus", "expnegsq", "gelutanh", "logcosh",
     "dawsnf", "rsqrt1pf", "sqrt1pm1", "hypot1f",
     "log1p_x", "tanh_x", "atan_x", "sinh_x",
-    "sig_drv", "tanh_drv", "coshm1f", "lorentz"
+    "sig_drv", "tanh_drv", "coshm1f", "lorentz",
+    "normpdf", "lognpdf", "cauchyc", "cauchyp"
 };
 
 static inline float cpu_cr_eval(uint32_t fid, float x) {
@@ -132,7 +133,11 @@ static inline float cpu_cr_eval(uint32_t fid, float x) {
         case 88u: return as_if_sigmoid_derivf_cr(x);
         case 89u: return as_if_tanh_derivf_cr(x);
         case 90u: return as_if_coshm1f_cr(x);
-        default:  return as_if_lorentz_gammaf_cr(x);
+        case 91u: return as_if_lorentz_gammaf_cr(x);
+        case 92u: return as_if_norm_pdf_f_cr(x);
+        case 93u: return as_if_log_norm_pdf_f_cr(x);
+        case 94u: return as_if_cauchy_cdff_cr(x);
+        default:  return as_if_cauchy_pdff_cr(x);
     }
 }
 
@@ -221,6 +226,7 @@ int main(int argc, char **argv) {
             if (strcmp(argv[a], "--core84") == 0) { start_fid = 80; end_fid = 84; }
             if (strcmp(argv[a], "--core88") == 0) { start_fid = 84; end_fid = 88; }
             if (strcmp(argv[a], "--core92") == 0) { start_fid = 88; end_fid = 92; }
+            if (strcmp(argv[a], "--core96") == 0) { start_fid = 92; end_fid = 96; }
         }
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
         if (!dev) { fprintf(stderr, "No Metal device\n"); return 1; }

@@ -5761,5 +5761,163 @@ static inline __m512 as_if_lorentz_gammaf_avx512(__m512 x) {
     return out;
 }
 
+/* =========================================================================
+ * #93-#96: AVX-512 16-lane norm_pdf_f, log_norm_pdf_f, cauchy_cdff, cauchy_pdff
+ * ========================================================================= */
+
+static inline __m512 as_if_norm_pdf_f_avx512(__m512 x) {
+    __m512i ux = _mm512_castps_si512(x);
+    __m512i ax = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    __mmask16 m_rg = _mm512_cmpge_epu32_mask(ax, _mm512_set1_epi32(0x38800000))
+                   & _mm512_cmple_epu32_mask(ax, _mm512_set1_epi32(0x41400000));
+    __mmask16 m_hit = asif_vbloom256_u32(ux, ASIF_BLOOM1_NORM_PDF, ASIF_BLOOM2_NORM_PDF);
+    __mmask16 m_fast = m_rg & (~m_hit);
+    __mmask16 m_slow = ~m_fast;
+    __m512 out = _mm512_setzero_ps();
+    if (m_fast) {
+        __m512 af = _mm512_mask_blend_ps(m_fast, _mm512_set1_ps(1.0f), _mm512_castsi512_ps(ax));
+        AsIfVDF x2 = asif_vdf_2prod(af, af);
+        __m512 nh = _mm512_set1_ps(-0.5f);
+        AsIfVDF arg = { _mm512_mul_ps(nh, x2.hi), _mm512_mul_ps(nh, x2.lo) };
+        __m512i k;
+        AsIfVDF ea = asif_vexp_df_scaled(arg, &k);
+        AsIfVDF inv_s2p = { asif_v_u2f(0x3ecc422au), asif_v_u2f(0xb242bc9bu) };
+        AsIfVDF r = asif_vdf_mul(ea, inv_s2p);
+        __m512 sc = _mm512_castsi512_ps(_mm512_slli_epi32(_mm512_add_epi32(k, _mm512_set1_epi32(127)), 23));
+        out = _mm512_mask_blend_ps(m_fast, out, _mm512_mul_ps(_mm512_add_ps(r.hi, r.lo), sc));
+    }
+    if (m_slow) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x); _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_norm_pdf_f_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
+static inline __m512 as_if_log_norm_pdf_f_avx512(__m512 x) {
+    __m512i ux = _mm512_castps_si512(x);
+    __m512i ax = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    /* ZERO hard points! Pure 16-wide 3-limb EFT + RTO fast path on [2^-13, 256) */
+    __mmask16 m_fast = _mm512_cmpge_epu32_mask(ax, _mm512_set1_epi32(0x39000000))
+                     & _mm512_cmplt_epu32_mask(ax, _mm512_set1_epi32(0x43800000));
+    __mmask16 m_slow = ~m_fast;
+    __m512 out = _mm512_setzero_ps();
+    if (m_fast) {
+        __m512 af = _mm512_mask_blend_ps(m_fast, _mm512_set1_ps(1.0f), _mm512_castsi512_ps(ax));
+        AsIfVDF x2 = asif_vdf_2prod(af, af);
+        __m512 half = _mm512_set1_ps(0.5f);
+        __m512 h0 = _mm512_mul_ps(half, x2.hi), h1 = _mm512_mul_ps(half, x2.lo);
+        __m512 c0 = asif_v_u2f(0x3f6b3f8eu), c1 = asif_v_u2f(0x32864bebu), c2 = asif_v_u2f(0x2614d253u);
+        AsIfVDF s1 = asif_vdf_2sum(h0, c0);
+        AsIfVDF s2 = asif_vdf_2sum(h1, c1);
+        AsIfVDF t1 = asif_vdf_2sum(s1.lo, s2.hi);
+        __m512 y = asif_vmc_rto_add3(s1.hi, t1.hi, _mm512_add_ps(_mm512_add_ps(t1.lo, s2.lo), c2));
+        out = _mm512_mask_blend_ps(m_fast, out, _mm512_sub_ps(_mm512_setzero_ps(), y));
+    }
+    if (m_slow) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x); _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_log_norm_pdf_f_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
+static inline __m512 as_if_cauchy_cdff_avx512(__m512 x) {
+    __m512i ux = _mm512_castps_si512(x);
+    __m512i ax = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    /* Fast path: 2^-27 <= |x| < 0.0625 (k==0 exact DF atan polynomial, both signs) */
+    __mmask16 m_rg = _mm512_cmpge_epu32_mask(ax, _mm512_set1_epi32(0x32000000))
+                   & _mm512_cmplt_epu32_mask(ax, _mm512_set1_epi32(0x3d800000));
+    __mmask16 m_hit = asif_vbloom256_u32(ux, ASIF_BLOOM1_CAUCHY_CDF, ASIF_BLOOM2_CAUCHY_CDF);
+    __mmask16 m_fast = m_rg & (~m_hit);
+    __mmask16 m_slow = ~m_fast;
+    __m512 out = _mm512_setzero_ps();
+    if (m_fast) {
+        __m512 af = _mm512_mask_blend_ps(m_fast, _mm512_set1_ps(0.03125f), _mm512_castsi512_ps(ax));
+        __m512 z = _mm512_setzero_ps();
+        AsIfVDF u = { af, z };
+        AsIfVDF u2 = asif_vdf_mul(u, u);
+        __m512 u2h = u2.hi;
+        __m512 pt = _mm512_fmadd_ps(u2h, asif_v_u2f(0x3d9d89d9u), asif_v_u2f(0xbdba2e8cu));
+        pt = _mm512_fmadd_ps(u2h, pt, asif_v_u2f(0x3de38e39u));
+        AsIfVDF p = asif_vdf_add_f((AsIfVDF){ asif_v_u2f(0xbe124925u), asif_v_u2f(0x31db6db7u) }, _mm512_mul_ps(u2h, pt));
+        p = asif_vdf_add((AsIfVDF){ asif_v_u2f(0x3e4ccccdu), asif_v_u2f(0xb14ccccdu) }, asif_vdf_mul(p, u2));
+        p = asif_vdf_add((AsIfVDF){ asif_v_u2f(0xbeaaaaabu), asif_v_u2f(0x322aaaabu) }, asif_vdf_mul(p, u2));
+        AsIfVDF at = asif_vdf_add(u, asif_vdf_mul(asif_vdf_mul(u, u2), p));
+        AsIfVDF inv_pi = { asif_v_u2f(0x3ea2f983u), asif_v_u2f(0x325c9c88u) };
+        AsIfVDF q = asif_vdf_mul(at, inv_pi);
+        __m512 sgn = _mm512_castsi512_ps(_mm512_and_si512(ux, _mm512_set1_epi32((int)0x80000000u)));
+        AsIfVDF sq = { _mm512_xor_ps(q.hi, sgn), _mm512_xor_ps(q.lo, sgn) };
+        AsIfVDF r = asif_vdf_add_f(sq, _mm512_set1_ps(0.5f));
+        out = _mm512_mask_blend_ps(m_fast, out, _mm512_add_ps(r.hi, r.lo));
+    }
+    if (m_slow) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x); _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_cauchy_cdff_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
+static inline __m512 as_if_cauchy_pdff_avx512(__m512 x) {
+    __m512i ux = _mm512_castps_si512(x);
+    __m512i ax = _mm512_and_si512(ux, _mm512_set1_epi32(0x7fffffff));
+    /* ZERO hard points! Pure 16-wide 3-limb EFT division + RTO on [2^-13, 2^33) */
+    __mmask16 m_fast = _mm512_cmpge_epu32_mask(ax, _mm512_set1_epi32(0x39000000))
+                     & _mm512_cmplt_epu32_mask(ax, _mm512_set1_epi32(0x50000000));
+    __mmask16 m_slow = ~m_fast;
+    __m512 out = _mm512_setzero_ps();
+    if (m_fast) {
+        __m512 af = _mm512_mask_blend_ps(m_fast, _mm512_set1_ps(1.0f), _mm512_castsi512_ps(ax));
+        __m512 p0 = asif_v_u2f(0x3ea2f983u), p1 = asif_v_u2f(0x325c9c88u), p2 = asif_v_u2f(0x25294fe1u);
+        AsIfVDF x2 = asif_vdf_2prod(af, af);
+        AsIfVDF s0 = asif_vdf_2sum(x2.hi, _mm512_set1_ps(1.0f));
+        AsIfVDF s1d = asif_vdf_2sum(s0.lo, x2.lo);
+        __m512 d0 = s0.hi, d1 = s1d.hi, d2 = s1d.lo;
+        __m512 z = _mm512_setzero_ps();
+        __m512 q1 = _mm512_div_ps(p0, d0);
+        __m512 nq1 = _mm512_sub_ps(z, q1);
+        __m512 e0 = _mm512_fmadd_ps(nq1, d0, p0);
+        AsIfVDF m1 = asif_vdf_2prod(nq1, d1);
+        AsIfVDF s1 = asif_vdf_2sum(e0, p1);
+        AsIfVDF s2 = asif_vdf_2sum(s1.hi, m1.hi);
+        __m512 r1_lo = _mm512_sub_ps(_mm512_add_ps(_mm512_add_ps(_mm512_add_ps(s1.lo, s2.lo), m1.lo), p2), _mm512_mul_ps(q1, d2));
+        __m512 q2 = _mm512_div_ps(s2.hi, d0);
+        __m512 r2 = _mm512_sub_ps(_mm512_add_ps(_mm512_fmadd_ps(_mm512_sub_ps(z, q2), d0, s2.hi), r1_lo), _mm512_mul_ps(q2, d1));
+        __m512 q3 = _mm512_div_ps(r2, d0);
+        out = _mm512_mask_blend_ps(m_fast, out, asif_vmc_rto_add3(q1, q2, q3));
+    }
+    if (m_slow) {
+        float xin[16], yout[16];
+        _mm512_storeu_ps(xin, x); _mm512_storeu_ps(yout, out);
+        unsigned mask = (unsigned)m_slow;
+        while (mask) {
+            int lane = __builtin_ctz(mask);
+            yout[lane] = as_if_cauchy_pdff_cr(xin[lane]);
+            mask &= mask - 1u;
+        }
+        out = _mm512_loadu_ps(yout);
+    }
+    return out;
+}
+
 #endif /* __x86_64__ && __AVX512F__ */
 #endif /* AS_IF_MATH_CORE_AVX512_H */

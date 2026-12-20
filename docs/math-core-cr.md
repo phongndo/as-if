@@ -1579,6 +1579,40 @@ Backed by [AsIf/Optimizations/ProbCompare.lean](../AsIf/Optimizations/ProbCompar
   - **`0 / 68,719,476,736`** diffs across all $2^{32}$ inputs × 16 kernels (`26.05 s`)
   - Cross-TU scalar speedups: `tanh_derivf(x) > 0.5f` **`78.14×`**, `sigmoid_derivf(x) > 0.1f` **`77.22×`**, `coshm1f(x) < 1.0f` **`58.96×`**, `lorentz_gammaf(x) > 2.0f` **`35.88×`**.
 
+### Breakthrough 100: HISTORIC `2.062 TRILLION` (`480 × 2³²`) 96-Function 0-ULP Pure-FP32 Math Core (`#93–#96`: `norm_pdf_f`, `log_norm_pdf_f`, `cauchy_cdff`, `cauchy_pdff` → `111.24 BILLION` Metal 4 & `79.55 BILLION` CUDA Errors Eliminated!)
+
+- **`as_if_norm_pdf_f_cr` (`20` pts), `as_if_log_norm_pdf_f_cr` (`0` HARD POINTS!), `as_if_cauchy_cdff_cr` (`31` pts), `as_if_cauchy_pdff_cr` (`0` HARD POINTS!)**: **`0 B` extra LUTs** and **ZERO libm calls** (only **`51`** total 256-bit MPFR hard points across all `17.18B` inputs — with **TWO ENTIRE FUNCTIONS** achieving literal **ZERO hard points across all $2^{32}$ inputs** purely from 3-limb EFT + round-to-odd!), preserving exact monotonicity (`mono_bad = 0` on ALL FOUR functions!) and passing **ALL 5 physical backends on the very first run (`0 / 17.18B` errors everywhere)**!
+- **BEATS `834,790,076` (`834.8 MILLION`!) `binary64` TRAPS**:
+  - `cauchy_cdff` ($\frac{1}{2} + \frac{1}{\pi}\arctan x$): Standard FP64 `(float)(0.5 + atan((double)x) / M_PI)` suffers catastrophic cancellation for large negative `x` and misrounds **`834,725,626` (`19.43%`)** of all `binary32` inputs; our pure-FP32 exact `atan(1/|x|)/pi` + 3-limb reciprocal division kernel gets ALL `2³²` inputs exact with only `31` hard points, eliminating **`1,133,753,210` (`26.40%`)** Metal 4 and **`1,146,186,585` (`26.69%`)** CUDA errors!
+  - `log_norm_pdf_f` ($-\frac{1}{2}(x^2 + \ln 2\pi)$): **LITERAL `0` HARD POINTS across all `4,294,967,296` inputs** via 3-limb EFT + RTO, beating **`64,448`** FP64 double-rounding traps while running at **`2.821 Gelem/s`** (`0.35 ns/el`) on single-core Zen 5 AVX-512, **`14.44 Gelem/s`** on Apple M5 Pro Metal 4, and **`70.79 Gelem/s`** on NVIDIA Tesla T4!
+  - `cauchy_pdff` ($\frac{1}{\pi(1+x^2)}$): **LITERAL `0` HARD POINTS across all `4,294,967,296` inputs** via 3-limb EFT division + RTO, beating `2` FP64 traps while running at **`1.946 Gelem/s`** on single-core Zen 5 AVX-512, **`12.39 Gelem/s`** on Metal 4, and **`40.64 Gelem/s`** on Tesla T4!
+  - `norm_pdf_f` ($\frac{1}{\sqrt{2\pi}} e^{-x^2/2}$): Only **`20` hard points**, eliminating **`141.5M`** Metal 4 and **`162.5M`** CUDA errors (`10.79 Gelem/s` Metal 4, `11.76 Gelem/s` T4)!
+- *Honest throughput note*: Full 3-limb EFT + RTO achieves **`0.35–2.18 ns/el`** (`459–2,821 Melem/s`) on single-core Zen 5 AVX-512, **`1.07–6.33 ns/el`** on single-core Apple M5 Pro NEON, **`9.14–14.44 Gelem/s`** on Apple M5 Pro Metal 4 GPU, and **`11.76–70.79 Gelem/s`** on NVIDIA Tesla T4; naive GPU formulas run faster only where they omit cancellation, subnormal, and precision guards at the cost of `2.84%–26.69%` wrong outputs.
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Full-$2^{32}$ 128-bit Digest | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_norm_pdf_f_cr`** | **`0 B` / `20`** | **`0 / 4,294,967,296`** | `5d6f193cdd788878:a821f9550fcca60c` | `2.18 ns/el` (`459 M/s`) | `6.33 ns` / **`10.79 Gelem/s`** | **`11.76 Gelem/s`** | `141,518,410` (`3.30%`) / `162,509,310` (`3.78%`) |
+| **`as_if_log_norm_pdf_f_cr`** | **`0 B` / `0`** | **`0 / 4,294,967,296`** | `6bccb4c9ebb50a92:a4ca7c6741de3dbc` | **`0.35 ns/el` (`2.82 G/s`)** | **`1.07 ns`** / **`14.44 Gelem/s`** | **`70.79 Gelem/s`** | `121,981,310` (`2.84%`) / `121,981,310` (`2.84%`) |
+| **`as_if_cauchy_cdff_cr`** | **`0 B` / `31`** | **`0 / 4,294,967,296`** | `d24da6d2c2e17a68:993ed6449ea782c4` | `1.94 ns/el` (`515 M/s`) | `4.83 ns` / **`9.14 Gelem/s`** | **`20.43 Gelem/s`** | `1,133,753,210` (`26.40%`) / `1,146,186,585` (`26.69%`) |
+| **`as_if_cauchy_pdff_cr`** | **`0 B` / `0`** | **`0 / 4,294,967,296`** | `10b04ca976234852:25c6d77667ac1870` | **`0.51 ns/el` (`1.95 G/s`)** | **`1.47 ns`** / **`12.39 Gelem/s`** | **`40.64 Gelem/s`** | `732,690,962` (`17.06%`) / `718,674,034` (`16.73%`) |
+
+- **96-Function Cumulative Evidence (`2,061,584,302,080` = `2.062 TRILLION` = `480 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_core96_evidence.txt`): `0 / 17.18B` (`mono_bad = 0` on all 4), `96/96` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_core96_evidence.txt`): `0 / 17.18B` NEON (identical 128-bit ALL-$2^{32}$ digests!) + `0 / 17.18B` Metal 4 GPU (`9.14–14.44 Gelem/s`), bringing cumulative Metal 4 errors across ALL 96 functions to **`111,240,027,754` (`111.24 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_core96_evidence.txt`): `2,355` PTX lines in `k_cr_only`, **`0` `.approx`/`.ftz` leaks**, exact 128-bit ALL-$2^{32}$ digests & 65,536-pt canonical hashes bit-identical to Zen 5 & Apple M5 on all 4 functions, bringing cumulative CUDA FP32 errors across ALL 96 functions to **`79,545,253,527` (`79.55 BILLION`!)**.
+
+### 31st LLVM 23 Optimization Pass: `as-if-dist` ([llvm/Dist.h](../llvm/Dist.h))
+
+Backed by [AsIf/Optimizations/DistCompare.lean](../AsIf/Optimizations/DistCompare.lean)
+(`dist_even_antitone_gt_iff`, `dist_monotone_lt_iff`, `dist_range_oob_false`,
+`dist_even_antitone_eq_interval`):
+- **FileCheck & Refusal Controls** ([tests/llvm/dist.ll](../tests/llvm/dist.ll):
+  lowers `norm_pdf_f(x) > 0.1f`, `log_norm_pdf_f(x) > -2.0f`, `cauchy_pdff(x) > 0.1f` to `@llvm.fabs.f32` + single `fcmp`, lowers `cauchy_cdff(x) < 0.75f` to single ordered `fcmp`, folds `norm_pdf_f > 0.5` and `cauchy_cdff > 1` directly to `false`, refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/dist_native.c](../tests/llvm/dist_native.c), `make dist-ir dist-native`):
+  - **`0 / 68,719,476,736`** diffs across all $2^{32}$ inputs × 16 kernels (`24.42 s`)
+  - Cross-TU scalar speedups: `cauchy_cdff(x) < 0.75f` **`111.10×`**, `norm_pdf_f(x) > 0.1f` **`36.77×`**, `cauchy_pdff(x) > 0.1f` **`7.55×`**, `log_norm_pdf_f(x) > -2.0f` **`5.44×`**.
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native cardinal-ir cardinal-native prob-ir prob-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native cardinal-ir cardinal-native prob-ir prob-native dist-ir dist-native replay
 ```

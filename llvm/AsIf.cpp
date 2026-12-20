@@ -32,6 +32,7 @@
 #include "Charbonnier.h"
 #include "Cardinal.h"
 #include "Prob.h"
+#include "Dist.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
@@ -565,6 +566,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::CardinalPass());
                   else if (Name == "as-if-prob")
                     FPM.addPass(asif::ProbPass());
+                  else if (Name == "as-if-dist")
+                    FPM.addPass(asif::DistPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

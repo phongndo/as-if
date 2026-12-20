@@ -348,6 +348,9 @@ def isFinite32 (w : DWord) : Prop := w.toNat % 0x80000000 < 0x7f800000
 /-- A binary32 word is nonzero iff its unsigned magnitude is nonzero (`≠ ±0.0`). -/
 def isNonZero32 (w : DWord) : Prop := w.toNat % 0x80000000 ≠ 0
 
+/-- A binary32 word is non-negative finite iff `w.toNat < 0x7f800000` (`+0.0` or positive finite). -/
+def isNonNegFinite32 (w : DWord) : Prop := w.toNat < 0x7f800000
+
 private theorem read_finite_is_finite (w : DWord) (h : isFinite32 w) :
     ∃ v z, AsIf.Fused.read .binary32 w.toNat = .finite v z := by
   unfold AsIf.Fused.read Format.binary32 isFinite32 at *
@@ -462,6 +465,18 @@ theorem fdiv32_eq_x86 (a b : DWord) (ha : isFinite32 a) (hb : isFinite32 b) (hbz
     omega
   simp only [fdiv32, AsIf.X86.ISA.fpBin32, AsIf.X86.ISA.FloatOps.div32,
     AsIf.X86.ISA.FloatOps.fdiv, AsIf.Division.divide, hcond, ↓reduceIte]
+
+theorem fsqrt32_eq_x86 (a : DWord) (ha : isNonNegFinite32 a) :
+    fsqrt32 a = AsIf.X86.ISA.FloatOps.sqrt32 a := by
+  unfold isNonNegFinite32 at ha
+  have hnan : ¬ (Format.binary32.inf < a.toNat % Format.binary32.sign) := by
+    change ¬ (0x7f800000 < a.toNat % 0x80000000); omega
+  have hnanB : AsIf.X86.ISA.FloatOps.isNaN .binary32 a.toNat = false := by
+    unfold AsIf.X86.ISA.FloatOps.isNaN; simp [hnan]
+  have hneg : ¬ (Format.binary32.sign ≤ a.toNat) := by
+    change ¬ (0x80000000 ≤ a.toNat); omega
+  simp only [fsqrt32, AsIf.X86.ISA.FloatOps.sqrt32, AsIf.X86.ISA.FloatOps.fsqrt,
+    hnan, hnanB, hneg, Bool.false_eq_true, ↓reduceIte]
 
 /-- **Cross-ISA Raw-Binary `Dot2` Step Equivalence**:
 For all finite non-overflowing binary32 inputs `(s, c, a, b)` (so every intermediate

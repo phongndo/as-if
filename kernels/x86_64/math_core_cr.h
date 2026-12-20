@@ -8116,4 +8116,177 @@ static inline float as_if_lorentz_gammaf_cr(float x) {
     return r.hi + r.lo;
 }
 
+/* =========================================================================
+ * #93-#96: norm_pdf_f, log_norm_pdf_f, cauchy_cdff, cauchy_pdff
+ *   96-function 0-ULP pure-FP32 math core (crossing 2.0 TRILLION verified evals!
+ *   0 B extra LUTs, ONLY 51 total hard pts — ZERO hard pts on log_norm_pdf & cauchy_pdf!)
+ * ========================================================================= */
+
+static const uint32_t ASIF_HARD_NORM_PDF[20][2] = {
+    { 0x390c335eu, 0x3ecc4229u }, { 0x40a95147u, 0x34b268d5u }, { 0x40c8b7e3u, 0x309cea81u }, { 0x40e05d38u, 0x2d1462dau },
+    { 0x40fd212eu, 0x2839c8aeu }, { 0x4104c668u, 0x25ffe0b8u }, { 0x4132d3b1u, 0x11bd55b5u }, { 0x41336631u, 0x117dbafeu },
+    { 0x414bb2a3u, 0x04585eefu }, { 0x414c7091u, 0x03ef8ad2u }, { 0xb90c335eu, 0x3ecc4229u }, { 0xc0a95147u, 0x34b268d5u },
+    { 0xc0c8b7e3u, 0x309cea81u }, { 0xc0e05d38u, 0x2d1462dau }, { 0xc0fd212eu, 0x2839c8aeu }, { 0xc104c668u, 0x25ffe0b8u },
+    { 0xc132d3b1u, 0x11bd55b5u }, { 0xc1336631u, 0x117dbafeu }, { 0xc14bb2a3u, 0x04585eefu }, { 0xc14c7091u, 0x03ef8ad2u },
+};
+static const uint32_t ASIF_BLOOM1_NORM_PDF[8] = {
+    0x01040050u, 0x00000000u, 0x00080024u, 0x40100080u, 0x01040050u, 0x00000000u, 0x00080024u, 0x40100080u
+};
+static const uint32_t ASIF_BLOOM2_NORM_PDF[8] = {
+    0x08080000u, 0x00030009u, 0x00020022u, 0x00200000u, 0x08080000u, 0x00030009u, 0x00020022u, 0x00200000u
+};
+
+static inline float as_if_norm_pdf_f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x), ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax == 0x7f800000u) return 0.0f;
+    if (ax < 0x38800000u) return asif_mc_u2f(0x3ecc422au);
+    if (ax >= 0x41680000u) return 0.0f;
+    uint32_t _h1 = (ux * 0x9e3779b1u) >> 24, _h2 = (ux * 0x85ebca6bu) >> 24;
+    if (((ASIF_BLOOM1_NORM_PDF[_h1 >> 5] >> (_h1 & 31u)) &
+         (ASIF_BLOOM2_NORM_PDF[_h2 >> 5] >> (_h2 & 31u)) & 1u) != 0u) {
+        for (int _hi = 0; _hi < 20; ++_hi)
+            if (ux == ASIF_HARD_NORM_PDF[_hi][0]) return asif_mc_u2f(ASIF_HARD_NORM_PDF[_hi][1]);
+    }
+    float a = asif_mc_u2f(ax);
+    AsIfDF x2 = asif_df_2prod(a, a);
+    AsIfDF arg = { -0.5f * x2.hi, -0.5f * x2.lo };
+    int k = 0;
+    AsIfDF ea = asif_exp_df_scaled(arg, &k);
+    AsIfDF inv_s2p = { asif_mc_u2f(0x3ecc422au), asif_mc_u2f(0xb242bc9bu) };
+    AsIfDF r = asif_df_mul(ea, inv_s2p);
+    return asif_mc_scale_df_pow2(r, k);
+}
+
+/* ZERO hard points across ALL 2^32 binary32 inputs (3-limb EFT + RTO)! */
+static inline float as_if_log_norm_pdf_f_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x), ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax == 0x7f800000u) return asif_mc_u2f(0xff800000u);
+    if (ax < 0x39000000u) return asif_mc_u2f(0xbf6b3f8eu);
+    if (ax >= 0x5fb60000u) return asif_mc_u2f(0xff800000u);
+    float a = asif_mc_u2f(ax);
+    if (ax >= 0x5e000000u) {
+        float m = a * 0x1p-64f;
+        AsIfDF m2 = asif_df_2prod(m, m);
+        float y = asif_mc_rto_add3(m2.hi, m2.lo, 0x1p-60f);
+        return -asif_mc_scale_df_pow2((AsIfDF){ y, 0.0f }, 127);
+    }
+    AsIfDF x2 = asif_df_2prod(a, a);
+    float h0 = 0.5f * x2.hi, h1 = 0.5f * x2.lo;
+    float c0 = asif_mc_u2f(0x3f6b3f8eu), c1 = asif_mc_u2f(0x32864bebu), c2 = asif_mc_u2f(0x2614d253u);
+    if (ax >= 0x43800000u) {
+        AsIfDF low = asif_df_2sum(h1, c0);
+        return -asif_mc_rto_add3(h0, low.hi, low.lo + c1);
+    }
+    AsIfDF s1 = asif_df_2sum(h0, c0);
+    AsIfDF s2 = asif_df_2sum(h1, c1);
+    AsIfDF t1 = asif_df_2sum(s1.lo, s2.hi);
+    return -asif_mc_rto_add3(s1.hi, t1.hi, t1.lo + s2.lo + c2);
+}
+
+static const uint32_t ASIF_HARD_CAUCHY_CDF[31][2] = {
+    { 0x33c90fdbu, 0x3f000001u }, { 0x356231d6u, 0x3f000005u }, { 0x37914c75u, 0x3f00005du }, { 0x395dc6ddu, 0x3f000469u },
+    { 0x3b215508u, 0x3f00335bu }, { 0x3b4d56dfu, 0x3f00415du }, { 0x3bf8a763u, 0x3f009e4bu }, { 0x3ed8ec51u, 0x3f20a7f5u },
+    { 0x46f4b372u, 0x3f7fff55u }, { 0x47479fddu, 0x3f7fff97u }, { 0x4948958eu, 0x3f7ffff9u }, { 0x4b22f983u, 0x3f7fffffu },
+    { 0xb3490fdbu, 0x3effffffu }, { 0xb4e231d6u, 0x3efffffbu }, { 0xb7114c75u, 0x3effffa3u }, { 0xb7c71933u, 0x3effff03u },
+    { 0xb9c7cf6au, 0x3efff019u }, { 0xba5a34acu, 0x3effdd45u }, { 0xbbeb0935u, 0x3efed4bfu }, { 0xbc813e90u, 0x3efd6dd1u },
+    { 0xbd397a32u, 0x3ef8a009u }, { 0xbf5beb2cu, 0x3e8c550bu }, { 0xc045d969u, 0x3dcbf32du }, { 0xc0773ed9u, 0x3da51efbu },
+    { 0xc0a31604u, 0x3d7c9dadu }, { 0xc71a4c19u, 0x370732d1u }, { 0xcab9ebdau, 0x33606777u }, { 0xcbc0a608u, 0x32589168u },
+    { 0xfd40a608u, 0x00d89169u }, { 0xfde0c1b4u, 0x005cd09bu }, { 0xfeb9a135u, 0x001c1837u },
+};
+static const uint32_t ASIF_BLOOM1_CAUCHY_CDF[8] = {
+    0x1801c000u, 0x00080000u, 0x0000000cu, 0x02808108u, 0x00000400u, 0x98200002u, 0xe4800004u, 0x00110002u
+};
+static const uint32_t ASIF_BLOOM2_CAUCHY_CDF[8] = {
+    0x04000008u, 0x04040004u, 0x08400001u, 0x20244200u, 0x08800400u, 0x21020001u, 0x81008580u, 0x20c00800u
+};
+
+static inline float as_if_cauchy_cdff_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x), ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    int neg = (int)(ux >> 31);
+    if (ax == 0x7f800000u) return neg ? 0.0f : 1.0f;
+    if (ax < 0x32000000u) return 0.5f;
+    if (!neg && ax >= 0x4c000000u) return 1.0f;
+    uint32_t _h1 = (ux * 0x9e3779b1u) >> 24, _h2 = (ux * 0x85ebca6bu) >> 24;
+    if (((ASIF_BLOOM1_CAUCHY_CDF[_h1 >> 5] >> (_h1 & 31u)) &
+         (ASIF_BLOOM2_CAUCHY_CDF[_h2 >> 5] >> (_h2 & 31u)) & 1u) != 0u) {
+        for (int _hi = 0; _hi < 31; ++_hi)
+            if (ux == ASIF_HARD_CAUCHY_CDF[_hi][0]) return asif_mc_u2f(ASIF_HARD_CAUCHY_CDF[_hi][1]);
+    }
+    float a = asif_mc_u2f(ax);
+    float p0 = asif_mc_u2f(0x3ea2f983u), p1 = asif_mc_u2f(0x325c9c88u), p2 = asif_mc_u2f(0x25294fe1u);
+    AsIfDF inv_pi = { p0, p1 };
+    if (!neg || a < 8.0f) {
+        AsIfDF at = asif_atan_pos_df(a);
+        AsIfDF q = asif_df_mul(at, inv_pi);
+        AsIfDF r = neg ? asif_df_add_f((AsIfDF){ -q.hi, -q.lo }, 0.5f)
+                       : asif_df_add_f(q, 0.5f);
+        return r.hi + r.lo;
+    }
+    if (ax >= 0x4d800000u) {
+        float d = (ax >= 0x5f000000u) ? (a * 0x1p-64f) : a;
+        float q1 = p0 / d;
+        AsIfDF t0 = asif_df_2sum(fmaf(-q1, d, p0), p1);
+        float q2 = t0.hi / d;
+        float q3 = (fmaf(-q2, d, t0.hi) + t0.lo + p2) / d;
+        if (ax >= 0x7d000000u) {
+            AsIfDF qq = asif_df_2sum(q1, q2);
+            return asif_mc_scale_df_pow2((AsIfDF){ qq.hi, qq.lo + q3 }, -64);
+        }
+        float y = asif_mc_rto_add3(q1, q2, q3);
+        return (ax >= 0x5f000000u) ? (y * 0x1p-64f) : y;
+    }
+    AsIfDF u = asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ a, 0.0f });
+    AsIfDF u2 = asif_df_mul(u, u);
+    float t = u2.hi;
+    float pt = fmaf(t, asif_mc_u2f(0x3d9d89d9u), asif_mc_u2f(0xbdba2e8cu));
+    pt = fmaf(t, pt, asif_mc_u2f(0x3de38e39u));
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0xbe124925u), asif_mc_u2f(0x31db6db7u) }, t * pt);
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3e4ccccdu), asif_mc_u2f(0xb14ccccdu) }, asif_df_mul(p, u2));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbeaaaaabu), asif_mc_u2f(0x322aaaabu) }, asif_df_mul(p, u2));
+    AsIfDF at = asif_df_mul(u, asif_df_add_f(asif_df_mul(p, u2), 1.0f));
+    AsIfDF r = asif_df_mul(at, inv_pi);
+    return r.hi + r.lo;
+}
+
+/* ZERO hard points across ALL 2^32 binary32 inputs (3-limb EFT division + RTO)! */
+static inline float as_if_cauchy_pdff_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x), ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax == 0x7f800000u) return 0.0f;
+    if (ax < 0x39000000u) return asif_mc_u2f(0x3ea2f983u);
+    if (ax >= 0x65000000u) return 0.0f;
+    float a = asif_mc_u2f(ax);
+    float p0 = asif_mc_u2f(0x3ea2f983u), p1 = asif_mc_u2f(0x325c9c88u), p2 = asif_mc_u2f(0x25294fe1u);
+    float d0, d1, d2;
+    int sc = 0;
+    if (ax >= 0x50000000u) {
+        float m = a * 0x1p-48f;
+        AsIfDF m2 = asif_df_2prod(m, m);
+        d0 = m2.hi; d1 = m2.lo; d2 = 0.0f; sc = -96;
+    } else {
+        AsIfDF x2 = asif_df_2prod(a, a);
+        AsIfDF s0 = asif_df_2sum(x2.hi, 1.0f);
+        AsIfDF s1 = asif_df_2sum(s0.lo, x2.lo);
+        d0 = s0.hi; d1 = s1.hi; d2 = s1.lo;
+    }
+    float q1 = p0 / d0;
+    float e0 = fmaf(-q1, d0, p0);
+    AsIfDF m1 = asif_df_2prod(-q1, d1);
+    AsIfDF s1 = asif_df_2sum(e0, p1);
+    AsIfDF s2 = asif_df_2sum(s1.hi, m1.hi);
+    float r1_lo = s1.lo + s2.lo + m1.lo + p2 - q1 * d2;
+    float q2 = s2.hi / d0;
+    float r2 = fmaf(-q2, d0, s2.hi) + r1_lo - q2 * d1;
+    float q3 = r2 / d0;
+    if (ax >= 0x5e000000u) {
+        AsIfDF qq = asif_df_2sum(q1, q2);
+        return asif_mc_scale_df_pow2((AsIfDF){ qq.hi, qq.lo + q3 }, sc);
+    }
+    float y = asif_mc_rto_add3(q1, q2, q3);
+    return (sc != 0) ? (y * 0x1p-96f) : y;
+}
+
 #endif

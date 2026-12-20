@@ -73,6 +73,10 @@ declare float @sigmoid_derivf(float) #0
 declare float @tanh_derivf(float) #0
 declare float @coshm1f(float) #0
 declare float @lorentz_gammaf(float) #0
+declare float @norm_pdf_f(float) #0
+declare float @log_norm_pdf_f(float) #0
+declare float @cauchy_cdff(float) #0
+declare float @cauchy_pdff(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1403,6 +1407,103 @@ define i1 @lorentz_gamma_gt_two(float %x) {
 ; RISCV:       fle.s
   %v = call float @lorentz_gammaf(float %x)
   %r = fcmp ogt float %v, 2.000000e+00
+  ret i1 %r
+}
+
+; norm_pdf_f(x) > 0.1f  -->  even fabs + single compare (zero norm_pdf_f!)
+define i1 @norm_pdf_gt_01(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) norm_pdf_gt_01
+; NVPTX-NOT:   norm_pdf_f
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: norm_pdf_gt_01:
+; AMDGCN-NOT:   norm_pdf_f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: norm_pdf_gt_01:
+; AARCH64-NOT:   norm_pdf_f
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: norm_pdf_gt_01:
+; RISCV-NOT:   norm_pdf_f
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @norm_pdf_f(float %x)
+  %r = fcmp ogt float %v, 1.000000e-01
+  ret i1 %r
+}
+
+; log_norm_pdf_f(x) > -2.0f  -->  even fabs + single compare (zero log_norm_pdf_f!)
+define i1 @log_norm_pdf_gt_neg2(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log_norm_pdf_gt_neg2
+; NVPTX-NOT:   log_norm_pdf_f
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: log_norm_pdf_gt_neg2:
+; AMDGCN-NOT:   log_norm_pdf_f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: log_norm_pdf_gt_neg2:
+; AARCH64-NOT:   log_norm_pdf_f
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: log_norm_pdf_gt_neg2:
+; RISCV-NOT:   log_norm_pdf_f
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @log_norm_pdf_f(float %x)
+  %r = fcmp ogt float %v, -2.000000e+00
+  ret i1 %r
+}
+
+; cauchy_cdff(x) < 0.75f  -->  single ordered compare (zero cauchy_cdff!)
+define i1 @cauchy_cdf_lt_075(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cauchy_cdf_lt_075
+; NVPTX-NOT:   cauchy_cdff
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: cauchy_cdf_lt_075:
+; AMDGCN-NOT:   cauchy_cdff
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: cauchy_cdf_lt_075:
+; AARCH64-NOT:   cauchy_cdff
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: cauchy_cdf_lt_075:
+; RISCV-NOT:   cauchy_cdff
+; RISCV:       fle.s
+  %v = call float @cauchy_cdff(float %x)
+  %r = fcmp olt float %v, 7.500000e-01
+  ret i1 %r
+}
+
+; cauchy_pdff(x) > 0.1f  -->  even fabs + single compare (zero cauchy_pdff!)
+define i1 @cauchy_pdf_gt_01(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cauchy_pdf_gt_01
+; NVPTX-NOT:   cauchy_pdff
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: cauchy_pdf_gt_01:
+; AMDGCN-NOT:   cauchy_pdff
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: cauchy_pdf_gt_01:
+; AARCH64-NOT:   cauchy_pdff
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: cauchy_pdf_gt_01:
+; RISCV-NOT:   cauchy_pdff
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @cauchy_pdff(float %x)
+  %r = fcmp ogt float %v, 1.000000e-01
   ret i1 %r
 }
 

@@ -113,6 +113,17 @@ def fmul32 (a b : DWord) : DWord :=
 def fdiv32 (a b : DWord) : DWord :=
   BitVec.ofNat 32 (Division.divide .binary32 qnan32 a.toNat b.toNat)
 
+def fsqrt32 (a : DWord) : DWord :=
+  let f := Format.binary32
+  let m := a.toNat % f.sign
+  let neg := f.sign ≤ a.toNat
+  BitVec.ofNat 32 (
+    if f.inf < m then qnan32
+    else if m = 0 then a.toNat
+    else if neg then qnan32
+    else if m = f.inf then f.inf
+    else Grid.root f.n f.q m f.last)
+
 def fma32 (a b c : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
     (read .binary32 a.toNat) (read .binary32 b.toNat) (read .binary32 c.toNat))
@@ -159,6 +170,7 @@ inductive Instr where
   | fsub4s (vd vn vm : VReg)
   | fmul4s (vd vn vm : VReg)
   | fdiv4s (vd vn vm : VReg)
+  | fsqrt4s (vd vn : VReg)
   | fneg4s (vd vn : VReg)
   | ldrQPost16 (vt : VReg) (xn : XReg)
   | strQPost16 (vt : VReg) (xn : XReg)
@@ -203,6 +215,7 @@ def decodeWord (w : Nat) : Option Instr :=
   else if w = 0x4ea0d400 + rm * 65536 + rn * 32 + rd then some (.fsub4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x6e20dc00 + rm * 65536 + rn * 32 + rd then some (.fmul4s (mkV rd) (mkV rn) (mkV rm))
   else if w = 0x6e20fc00 + rm * 65536 + rn * 32 + rd then some (.fdiv4s (mkV rd) (mkV rn) (mkV rm))
+  else if w = 0x6ea1f800 + rn * 32 + rd then some (.fsqrt4s (mkV rd) (mkV rn))
   else if w = 0x6ea0f800 + rn * 32 + rd then some (.fneg4s (mkV rd) (mkV rn))
   else if w = 0x3cc10400 + rn * 32 + rd then some (.ldrQPost16 (mkV rd) (mkX rn))
   else if w = 0x3c810400 + rn * 32 + rd then some (.strQPost16 (mkV rd) (mkX rn))
@@ -287,6 +300,7 @@ def step (s : State) : Instr → State
   | .fsub4s vd vn vm => s.setV vd (fun i => fsub32 (s.v vn i) (s.v vm i))
   | .fmul4s vd vn vm => s.setV vd (fun i => fmul32 (s.v vn i) (s.v vm i))
   | .fdiv4s vd vn vm => s.setV vd (fun i => fdiv32 (s.v vn i) (s.v vm i))
+  | .fsqrt4s vd vn => s.setV vd (fun i => fsqrt32 (s.v vn i))
   | .fneg4s vd vn => s.setV vd (fun i => fneg32 (s.v vn i))
   | .ldrQPost16 vt xn =>
     let val := loadVec4 s.mem (s.x xn).toNat
