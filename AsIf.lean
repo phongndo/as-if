@@ -261,6 +261,7 @@ import AsIf.AArch64.DFRsqrtNEON
 import AsIf.RISCV.DFRsqrtRVV
 import AsIf.Optimizations.EFTComposition
 import AsIf.Optimizations.TwoSumExecution
+import AsIf.Optimizations.AbsTwoSum
 import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LambertWCompare
 import AsIf.Optimizations.ExpIntCompare

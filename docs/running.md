@@ -350,3 +350,8 @@ python3 tools/check_text.py AsIf.RISCV.EFT2SumRVV.bytes as_if_eft_twosum_rvv_ste
 
 Both [cross-CPU scripts](#cross-cpu-probes) also run the full exceptional
 family and print its size in hex for each operand order.
+
+For the [magnitude-ordered addition](addition-errors.md#a-shorter-avx-512dq-alternative)
+check on z, run `make eft-twosum-abs-text`. This requires AVX-512DQ.
+It also runs in `make check`. The two printed counts of `007ffffe`
+are in hexadecimal and refer to the same family in reversed input orders.

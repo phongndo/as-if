@@ -146,6 +146,24 @@ eft-twoprod-text: proof build/eft_twoprod-x86_64.o build/test-eft-twoprod-x86
 	python3 tools/check_text.py AsIf.X86.EFT2Prod.bytesEFT2Prod16 as_if_eft_twoprod16_avx512 build/eft_twoprod-x86_64.o build/test-eft-twoprod-x86
 	./build/test-eft-twoprod-x86
 
+.PHONY: eft-twosum-abs-text
+check: eft-twosum-abs-text
+
+build/eft_twosum_abs-x86_64.o: kernels/x86_64/eft_twosum_abs.S | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-eft-twosum-abs: tests/kernels/eft_twosum_abs.c tests/kernels/live.h build/eft_twosum_abs-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -mavx512dq $< build/eft_twosum_abs-x86_64.o -o $@
+
+build/test-eft-twosum-family: tests/cross/twosum.c tests/cross/report.h build/eft_twosum_abs-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -DASIF_ABS $< build/eft_twosum_abs-x86_64.o -o $@
+
+eft-twosum-abs-text: proof build/eft_twosum_abs-x86_64.o build/test-eft-twosum-abs build/test-eft-twosum-family
+	python3 tools/check_text.py AsIf.X86.AbsTwoSum.bytes as_if_eft_twosum_abs16_avx512 build/eft_twosum_abs-x86_64.o build/test-eft-twosum-abs
+	./build/test-eft-twosum-abs
+	./build/test-eft-twosum-family
+
 build/eft_twosum-x86_64.o: kernels/x86_64/eft_twosum.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis

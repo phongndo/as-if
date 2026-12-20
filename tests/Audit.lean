@@ -1531,3 +1531,9 @@ run_cmd do
 #print axioms AsIf.TwoSumExecution.avx512
 #print axioms AsIf.TwoSumExecution.neon
 #print axioms AsIf.TwoSumExecution.rvv
+#print axioms AsIf.X86.PairKernel.run
+#print axioms AsIf.X86.AbsTwoSum.decode
+#print axioms AsIf.X86.AbsTwoSum.execute
+#print axioms AsIf.TwoSumExecution.selected
+#print axioms AsIf.TwoSumExecution.magnitude_order
+#print axioms AsIf.TwoSumExecution.avx512dq

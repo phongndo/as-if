@@ -135,3 +135,44 @@ execution checks. The proof does not validate the hardware decoder,
 operating system, rounding mode setup or flags. The exceptional
 results also explain why the original per-lane equality theorem
 explicitly required a finite first subtraction.
+
+## A shorter AVX-512DQ alternative
+
+[This implementation](../kernels/x86_64/eft_twosum_abs.S) launches the
+sum and two magnitude comparisons independently. The sign comes from
+the selected operand. Intel's
+[SDM tables 5-21 to 5-23](https://cdrdv2-public.intel.com/835748/252046-sdm-change-document.pdf#page=1444)
+matter here. With equal magnitude and opposite signs, MAX_ABS gives the
+positive number, MIN_ABS the negative number, even for zero. Taking
+the sign of the first source, or using the same tie winner in both
+instructions, could turn cancellation into a sum of like signs.
+
+[The proof](../AsIf/Optimizations/AbsTwoSum.lean) derives a permutation
+and ordering from [the lane model](../AsIf/X86/ISA/FloatOps.lean).
+This lets the proof reuse the original sum and recover an exact error
+by subtracting twice. For every finite pair with finite nearest-even
+sum the two stored words add up to the exact input sum, including
+the entire overflow family above. This is a value identity. For
+example, adding 1 and −0 stores an error of −0. The [operational
+theorem](../AsIf/X86/AbsTwoSum.lean) specifies both words. The
+[common return argument](../AsIf/X86/PairKernel.lean) separates the
+two output blocks from one another and the return slot. It permits
+overlap with either original input.
+
+On the Ryzen 9 9950X with gradual underflow and masked exceptions,
+the object and mapped symbol matched the modeled 60 bytes (SHA-256
+`fecb8755db4d33d3c96b7996f03aa0eb8754044522ecd8bb4519a567a7e73c73`).
+The [family test](../tests/cross/twosum.c) recovered the exact
+nonzero residual for all 8,388,606 pairs in either order. A separate
+[test](../tests/kernels/eft_twosum_abs.c) checks VRANGEPS on signed
+ties and special values, then uses exact binary64 sums when the exponent
+gap allows it and a midpoint separation argument otherwise. Both
+output words matched for 1,040,503 in-domain lanes, including 63
+negative zero errors. This sample does not cover all binary32 pairs.
+
+This is an application of sorted FastTwoSum. [Panchekha](https://pavpanchekha.com/blog/fast-two-sum.html)
+already proposes an independent sum and branchless SIMD ordering.
+The comparison here uses two selected-sign instructions available on
+AVX-512DQ. It saves one vector arithmetic or comparison instruction
+versus the original six and four bytes in this leaf. These are static
+observations. They do not establish a throughput gain.
