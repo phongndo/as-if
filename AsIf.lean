@@ -31,6 +31,8 @@ import AsIf.Optimizations.RootWindow
 import AsIf.Optimizations.ExpExpr
 import AsIf.Optimizations.ActivationBoundary
 import AsIf.Optimizations.Gaussian
+import AsIf.Optimizations.TinySinPi
+import AsIf.Optimizations.SinPiWord
 import AsIf.Optimizations.GaussianTables
 import AsIf.Optimizations.ShiftedLog
 import AsIf.Optimizations.TailTables
