@@ -1407,3 +1407,10 @@ run_cmd do
 #print axioms AsIf.HypotMidpoint.repair_correct
 #print axioms AsIf.HypotMidpoint.algorithm_correct
 #print axioms AsIf.HypotMidpoint.result32_correct
+
+#print axioms AsIf.DyadicPower.below_sound
+#print axioms AsIf.DyadicPower.above_sound
+#print axioms AsIf.Exp2Boundary.rounded_spec
+#print axioms AsIf.Exp2Boundary.check_sound
+#print axioms AsIf.Exp2Boundary.certified
+#print axioms AsIf.Exp2Boundary.double_rounding

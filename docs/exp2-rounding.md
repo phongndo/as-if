@@ -85,3 +85,34 @@ The independent tests use the directed enclosures, plus the MPFR graph
 check. The updated scalar and AVX-512 regression corpus, including both
 cases, runs under `make oracle-regression`. The extra inputs also change
 the legacy stratified hash, which includes the correction table itself.
+
+The corrected regression run on z and on the Apple M5 Pro produced the
+expected row word `3efd5c74`. On the larger corpus (input SHA-256
+`51699b273d22e0cd62d964c7c8be8a176cd0afa5ab4c94c6dd66d93dd6e5cdfb`),
+AVX-512, Apple scalar, NEON and Metal each agreed on 181,528 cases.
+The M5 run used [the same script](../tests/oracle/check-apple.sh) and
+the vectors from z. This is differential evidence.
+
+## Independent proof of the two rounding errors
+
+[`double_rounding`](../AsIf/Optimizations/Exp2Boundary.lean) determines
+both rounded binary32 and binary64 results at each input and narrows the
+latter with `IEEE754.f64ToF32Mode .rn`. No floating-point library or
+polynomial constant occurs in the proof. The exact mathematical question
+is algebraic. For a finite binary32 input write x = ±m/2¹⁴⁹ using the
+integer grid. The output raised to 2¹⁴⁹ is 2ᵐ or its reciprocal. The
+positive power is strictly increasing, so raising each midpoint to
+the same integer power and clearing denominators gives the exact cuts.
+`rounded_spec` proves the bit-selection rule across the output grid,
+including ties to even at the boundaries.
+
+Direct evaluation of these integers would be impractical. The
+[certificate checker](../AsIf/Optimizations/DyadicPower.lean) starts
+with a rational midpoint or its reciprocal, separates its exponent and
+squares 149 times. At every step it divides integer significands with
+outward rounding. Induction bounds the true power by those estimates.
+A strict comparison of the final exponent and digits suffices here.
+The scale 2²⁵⁶ is a choice for these witnesses. If a test fails to
+separate the values, the checker proves nothing. All computations are
+kernel-checked. The result establishes exact rounding at these inputs,
+without verifying the implemented polynomial or the full compiler path.
