@@ -62,6 +62,9 @@ declare float @seluf(float) #0
 declare float @invsoftplusf(float) #0
 declare float @exp_neg_sqf(float) #0
 declare float @logcoshf(float) #0
+declare float @rsqrt1pf(float) #0
+declare float @sqrt1pm1f(float) #0
+declare float @hypot1f(float) #0
 declare float @llvm.fabs.f32(float) #0
 
 ; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
@@ -1195,6 +1198,53 @@ define i1 @logcosh_lt_one(float %x) {
 ; RISCV:       fle.s
   %v = call float @logcoshf(float %x)
   %r = fcmp olt float %v, 1.000000e+00
+  ret i1 %r
+}
+
+; rsqrt1pf(x) > 0.5f  -->  domain-guarded [-1, k] compare (zero rsqrt1pf!)
+define i1 @rsqrt1p_gt_half(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) rsqrt1p_gt_half
+; NVPTX-NOT:   rsqrt1pf
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: rsqrt1p_gt_half:
+; AMDGCN-NOT:   rsqrt1pf
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: rsqrt1p_gt_half:
+; AARCH64-NOT:   rsqrt1pf
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: rsqrt1p_gt_half:
+; RISCV-NOT:   rsqrt1pf
+; RISCV:       fle.s
+  %v = call float @rsqrt1pf(float %x)
+  %r = fcmp ogt float %v, 5.000000e-01
+  ret i1 %r
+}
+
+; hypot1f(x) < 2.0f  -->  even fabs + single compare (zero hypot1f!)
+define i1 @hypot1_lt_two(float %x) {
+; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) hypot1_lt_two
+; NVPTX-NOT:   hypot1f
+; NVPTX:       abs.f32
+; NVPTX:       setp.
+;
+; AMDGCN-LABEL: hypot1_lt_two:
+; AMDGCN-NOT:   hypot1f
+; AMDGCN:       v_cmp_
+;
+; AARCH64-LABEL: hypot1_lt_two:
+; AARCH64-NOT:   hypot1f
+; AARCH64:       fabs
+; AARCH64:       fcmp
+;
+; RISCV-LABEL: hypot1_lt_two:
+; RISCV-NOT:   hypot1f
+; RISCV:       fabs.s
+; RISCV:       fle.s
+  %v = call float @hypot1f(float %x)
+  %r = fcmp olt float %v, 2.000000e+00
   ret i1 %r
 }
 

@@ -29,6 +29,7 @@
 #include "LambertW.h"
 #include "ExpInt.h"
 #include "Gaussian.h"
+#include "Charbonnier.h"
 #include "Rsqrt.h"
 #include "Sigmoid.h"
 #include "SinhCosh.h"
@@ -556,6 +557,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::ExpIntPass());
                   else if (Name == "as-if-gaussian")
                     FPM.addPass(asif::GaussianPass());
+                  else if (Name == "as-if-charbonnier")
+                    FPM.addPass(asif::CharbonnierPass());
                   else if (Name == "as-if-exp10-log10")
                     FPM.addPass(asif::Exp10Log10Pass());
                   else if (Name == "as-if-acosh")

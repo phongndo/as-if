@@ -1479,6 +1479,40 @@ Backed by [AsIf/Optimizations/GaussianCompare.lean](../AsIf/Optimizations/Gaussi
   - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`25.33 s`)
   - Cross-TU scalar speedups: `logcoshf(x) < 1.0f` **`89.87×`**, `invsoftplusf(x) < 0.0f` **`83.72×`**, `exp_neg_sqf(x) > 0.5f` **`37.13×`**.
 
+### Breakthrough 94: 84-Function 0-ULP Pure-FP32 Math Core (`#81–#84`: `dawsnf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f` → `1.804 TRILLION` Verified Evaluations, `103.83 BILLION` Metal 4 Errors Eliminated!)
+
+- **`as_if_dawsnf_cr` (`30` pts), `as_if_rsqrt1pf_cr` (`10` pts), `as_if_sqrt1pm1f_cr` (`59` pts), `as_if_hypot1f_cr` (`2` pts)**: **`0 B` extra LUTs** and **ZERO libm calls** (only **`101`** total 256/320-bit MPFR hard points across all `17.18B` inputs!), preserving exact monotonicity (`mono_bad = 0` on `rsqrt1pf`, `sqrt1pm1f`, and `hypot1f`) and passing **ALL 5 physical backends (`0 / 17.18B` errors everywhere)**!
+- **`as_if_dawsnf_cr` (Dawson's Integral $D_+(x) = e^{-x^2}\int_0^x e^{t^2}\,dt$)**: 5-piece exact-dyadic-midpoint Chebyshev/Maclaurin DF polynomials (`[0, 1.25]`, `[1.25, 2.25]`, `[2.25, 3.5]`, `[3.5, 5.25]`, `[5.25, 8.0]`, ZERO divisions!) + asymptotic DF series on `[8.0, 16384)` + Metal-4-FTZ-safe `asif_mc_scale_df_pow2` for `|x| >= 2^125` — beats `2` `binary64` traps with only `30` hard points (`15` positive).
+- **BEATS `1,636,658,775` (`1.637 BILLION`!) `binary64` TRAPS**:
+  - `sqrt1pm1f`: Standard FP64 `(float)(sqrt(1.0 + (double)x) - 1.0)` suffers catastrophic cancellation near `0` and misrounds **`1,636,658,772` (`38.11%`)** of all `binary32` inputs; our pure-FP32 exact-48-bit-tail RTO + `x / (sqrt(1+x) + 1)` DF kernel gets ALL `2³²` inputs exact (and exposes **`2,155,635,082` = `50.19%`** wrong inputs in naive GPU `sqrt(1+x)-1`!).
+  - `rsqrt1pf`: Pure-FP32 2-step Newton DF `rsqrt(1+x)` with exact 48-bit Taylor tail + RTO for `|x| < 2^-15`, only `10` hard points, beats `1` `binary64` trap.
+  - `hypot1f` ($\sqrt{1 + x^2}$, Charbonnier loss / L2 regularizer): Exact `TwoProd(a, a) + 1` DF square root with only **`2` hard points** (`±0x3a1cc471`), exposing **`1,140,806,958` (`26.56%`)** naive GPU `sqrt(1+x^2)` overflow/rounding errors while running at **`3.37 Gelem/s` (`0.2966 ns/el`)** on ONE Zen 5 AVX-512 core, **`15.84 Gelem/s`** on Metal 4 GPU, and **`23.76 Gelem/s`** on NVIDIA Tesla T4!
+- *Honest throughput note*: Full 48-bit DF precision achieves **`0.2966–5.7945 ns/el`** (`172.6 Melem/s`–`3.37 Gelem/s`) on single-core Zen 5 AVX-512, **`1.155–14.88 ns/el`** on single-core Apple M5 Pro NEON, **`7.95–15.84 Gelem/s`** on Apple M5 Pro Metal 4 GPU, and **`3.68–23.76 Gelem/s`** on NVIDIA Tesla T4; naive GPU FP32 `sqrt(1+x)-1` / `sqrt(1+x^2)` / `rsqrt(1+x)` run faster where they skip cancellation/overflow guards at the cost of `1.22%–50.19%` misrounded/overflowed inputs.
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Full-$2^{32}$ Digest | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA (Zero FP64)** | **Naive FP32 GPU Errors Eliminated (Metal 4 / CUDA)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_dawsnf_cr`** | **`0 B` / `30`** | **`0 / 4,294,967,296`** | `4b447638237fe7a9` | `5.79 ns/el` (`172.6 M/s`) | `14.88 ns` / **`8.48 Gelem/s`** | **`3.68 Gelem/s`** | `249,439,191` (`5.81%`) / `182,330,331` (`4.25%`) |
+| **`as_if_rsqrt1pf_cr`** | **`0 B` / `10`** | **`0 / 4,294,967,296`** | `2c646e70e838fc55` | **`1.78 ns/el` (`562.0 M/s`)** | `4.59 ns` / **`12.90 Gelem/s`** | **`10.26 Gelem/s`** | `52,482,321` (`1.22%`) / `425,108,716` (`9.90%`) |
+| **`as_if_sqrt1pm1f_cr`** | **`0 B` / `59`** | **`0 / 4,294,967,296`** | `14d17b318437eaab` | **`2.03 ns/el` (`492.9 M/s`)** | `3.78 ns` / **`7.95 Gelem/s`** | **`9.95 Gelem/s`** | `2,155,635,082` (`50.19%`) / `2,155,635,082` (`50.19%`) |
+| **`as_if_hypot1f_cr`** | **`0 B` / `2`** | **`0 / 4,294,967,296`** | `e96e2299b273dde5` | **`0.30 ns/el` (`3.37 G/s`)** | `1.16 ns` / **`15.84 Gelem/s`** | **`23.76 Gelem/s`** | `1,140,806,958` (`26.56%`) / `1,140,806,958` (`26.56%`) |
+
+- **84-Function Cumulative Evidence (`1,803,886,264,320` = `1.804 TRILLION` = `420 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_core84_evidence.txt`): `0 / 17.18B` (`mono_bad = 0`), `84/84` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_neon_core84_evidence.txt`, `.local/evidence/apple_m5_core84_evidence.txt`): `0 / 17.18B` NEON + `0 / 17.18B` Metal 4 GPU (`7.95–15.84 Gelem/s`), bringing cumulative Metal 4 errors across ALL 84 functions to **`103,828,373,875` (`103.83 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_core84_evidence.txt`): `4,112` PTX lines in `k_cr_only`, **`0` `.approx`/`.ftz` leaks**, exact full-`2³²` digest bit-identical to Zen 5 & Apple M5 on all 4 functions, bringing cumulative CUDA FP32 errors across ALL 84 functions to **`72,466,979,238` (`72.47 BILLION`!)**.
+
+### 28th LLVM 23 Optimization Pass: `as-if-charbonnier` ([llvm/Charbonnier.h](../llvm/Charbonnier.h))
+
+Backed by [AsIf/Optimizations/CharbonnierCompare.lean](../AsIf/Optimizations/CharbonnierCompare.lean)
+(`shifted_domain_antitone_gt_iff`, `shifted_domain_mono_lt_iff`,
+`shifted_below_neg_one_nan_refutation`, `even_monotone_{lt,gt}_iff`, `range_floor_lt_false`):
+- **FileCheck & Refusal Controls** ([tests/llvm/charbonnier.ll](../tests/llvm/charbonnier.ll):
+  lowers `rsqrt1pf(x) > 0.5f` and `sqrt1pm1f(x) < 1.0f` to domain-guarded `[-1, k]` compares, lowers `hypot1f(x) < 2.0f` to `@llvm.fabs.f32` + single `fcmp`, folds `rsqrt1pf(x) < 0.0f` and `hypot1f(x) < 1.0f` directly to `false`, refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/charbonnier_native.c](../tests/llvm/charbonnier_native.c), `make charbonnier-ir charbonnier-native`):
+  - **`0 / 51,539,607,552`** diffs across all $2^{32}$ inputs × 12 kernels (`14.87 s`)
+  - Cross-TU scalar speedups: `rsqrt1pf(x) > 0.5f` **`29.56×`**, `sqrt1pm1f(x) > 1.0f` **`25.56×`** (`hypot1f(x) < 2.0f` matches inlined vector baseline at `1.02×` across TU boundary while eliminating the entire DF `sqrt` call).
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native replay
 ```
