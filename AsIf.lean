@@ -173,3 +173,7 @@ import AsIf.X86.FlashBwdDS
 import AsIf.AArch64.FlashBwdDSNEON
 import AsIf.RISCV.FlashBwdDSRVV
 import AsIf.Sampling.NucleusPhilox
+import AsIf.X86.LayerNormBwd
+import AsIf.AArch64.LayerNormBwdNEON
+import AsIf.RISCV.LayerNormBwdRVV
+import AsIf.Optimizations.BesselICompare

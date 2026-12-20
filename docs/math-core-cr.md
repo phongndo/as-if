@@ -1189,6 +1189,49 @@ on `[0x3fbb1432, 0x3fbb1954]`):
   - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_bessely_evidence.txt`): `0 / 8.59B` NEON (`137.05 s` + `134.54 s`) + `0 / 8.59B` Metal 4 GPU (`3.50` / `3.76 Gelem/s`), bringing cumulative Metal 4 errors across ALL 52 functions to **`61,089,342,832` (`61.09 BILLION`!)**.
   - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_bessely_evidence.txt`): `7,243` PTX lines, **`0` approx leaks**, exact 128-bit full-`2³²` digest bit-identical to Zen 5 (`y0f`: `0e2443e821d1c641`/`efc445adc6f76495`, `y1f`: `50e2ce41bfea7925`/`0b298d9848642891`), bringing cumulative CUDA FP32 errors across ALL 52 functions to **`33,854,941,993` (`33.85 BILLION`!)** and exposing **`17,982,530` (`17.98 MILLION`!)** real-silicon NVIDIA CUDA FP64 (`double`) errors across `normcdfinv`/`tgamma`/`lgamma`/`j0`/`j1`/`y0`/`y1`!
 
+## 53rd–56th Pure-FP32 0-ULP Kernels — Complete Modified Bessel Core (`i0f`/`i1f`/`i0ef`/`i1ef`) at `1.203 TRILLION` (`280 × 2³²`) Verified Evaluations + `16.78M` `binary64` Subnormal Double-Rounding Traps Beaten (`1.85×–2.91×` Faster Than CUDA FP64!) + LLVM 23 `as-if-bessel-i` Pass (`4,146×` Speedup!)
+
+[kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h) adds all **four**
+modified Bessel functions (`torch.special.i0`/`i1`/`i0e`/`i1e`, CUDA
+`cyl_bessel_i0f`/`i1f`, completely missing from Apple Metal 4 GPU and Linux
+glibc!), pushing the zero-extra-LUT pure-FP32 0-ULP math core to **56 functions
+(`240,518,168,576` binary32 inputs per backend × 5 physical backends =
+`1,202,590,842,880` — `1.203 TRILLION` = `280 × 2³²` verified evaluations with
+`0` errors against 256-bit MPFR!)**:
+- **`as_if_i0f_cr` (`11` pts), `as_if_i1f_cr` (`6` pts), `as_if_i0ef_cr` (`31` pts), `as_if_i1ef_cr` (`17` pts)**: **`0 B` extra LUTs** (only **`65`** total 256-bit MPFR hard points across all `17.18B` inputs, reusing `asif_exp_df_scaled`, `asif_bessel_inv_sqrt_norm`, and `asif_mc_scale_df_pow2` via the exact power-of-two identity $1/\sqrt{2\pi x} = \frac{1}{2}\sqrt{2/(\pi x)}$ plus exact 1-line periodic-mantissa fix `0xXXd36d77` for `x ≥ 2⁴⁶`).
+- **DISCOVERS & BEATS A `16,777,216`-INPUT (`2²⁴`!) SYSTEMATIC `binary64` DOUBLE-ROUNDING FAILURE ON PHYSICAL NVIDIA TESLA T4**:
+  - For every `|x| < 2⁻¹²⁵` (`ux < 0x01000000`), `I₁(x) = x/2 + x³/16 > x/2` and `I₁e(x) = x/2 - x²/2 < x/2`, yet `x³/16 < 2⁻³⁷⁹` and `x²/2 < 2⁻²⁵¹` vanish below IEEE-754 `binary64`'s 53-bit significand — so `RN_32(RN_64(I₁(x)))` and `RN_32(RN_64(I₁e(x)))` double-round to the WRONG subnormal on ALL **`8,388,608` (`i1f`) + `8,388,608` (`i1ef`) = `16,777,216`** half-of-odd subnormal/near-subnormal inputs (`u = 0x00002be1`: exact 256-bit `0x000015f1` vs CUDA `cyl_bessel_i1(double)` `0x000015f0`; `u = 0x00001683`: exact 256-bit `0x00000b41` vs CUDA FP64 `0x00000b42`)!
+  - Our pure-integer round-up (`(m+1)>>1`) vs round-down (`m>>1`) halving (proved in `AsIf.BesselICompare.i1_vs_i1e_subnormal_halving_dichotomy` and `i1_i1e_f64_subnormal_double_rounding_witness`) is BOTH **100% exact to infinite precision** AND **100% Apple Metal 4 GPU subnormal-FTZ safe**!
+  - **All 4 pure-FP32 kernels beat NVIDIA CUDA FP64 on physical Tesla T4 by `1.85×–2.91×`**: `i0f` **`11.26 Gelem/s` (`2.37×`)**, `i1f` **`8.95 Gelem/s` (`1.88×`)**, `i0ef` **`8.13 Gelem/s` (`2.91×`)**, `i1ef` **`4.89 Gelem/s` (`1.85×`)**!
+
+| Function | LUT / Hard Pts | All-$2^{32}$ 256-bit Errors (5 Backends) | Canonical Hash65k | **Zen 5 AVX-512** | **Apple M5 NEON / Metal 4 GPU (Zero FP64)** | **NVIDIA T4 CUDA vs FP64** | **Vendor Errors (Metal 4 Naive / CUDA FP32 / CUDA FP64)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`as_if_i0f_cr`** | **`0 B` / `11`** | **`0 / 4,294,967,296`** | `87e54107c6823282` | `7.144 ns/el` (**`12.44×`**) | `18.59 ns` (`3.08×`) / **`7.72 Gelem/s`** | **`11.26 Gelem/s` (`2.37×` vs FP64!)** | `97,695,740` (`2.28%`) / `55,995,060` (`1.30%`) / `0` |
+| **`as_if_i1f_cr`** | **`0 B` / `6`** | **`0 / 4,294,967,296`** | `0d08a5999e86ae1a` | `6.233 ns/el` (**`15.06×`**) | `18.20 ns` (`3.24×`) / **`8.72 Gelem/s`** | **`8.95 Gelem/s` (`1.88×` vs FP64!)** | `193,320,273` (`4.50%`) / `62,963,814` (`1.47%`) / **`8,388,608`!** |
+| **`as_if_i0ef_cr`** | **`0 B` / `31`** | **`0 / 4,294,967,296`** | `8e8075c7136d6c0c` | `23.390 ns/el` (`4.95×`) | `31.13 ns` (`2.40×`) / **`4.09 Gelem/s`** | **`8.13 Gelem/s` (`2.91×` vs FP64!)** | `2,352,702,756` (`54.78%`) / `2,309,447,626` (`53.77%`) / `1.99B` (naive `0·∞`) |
+| **`as_if_i1ef_cr`** | **`0 B` / `17`** | **`0 / 4,294,967,296`** | `8246d62e07d71e5e` | `11.738 ns/el` (**`10.04×`**) | `25.09 ns` (`3.04×`) / **`4.43 Gelem/s`** | **`4.89 Gelem/s` (`1.85×` vs FP64!)** | `2,362,996,676` (`55.02%`) / `2,278,939,274` (`53.06%`) / **`8,388,608`** + `1.99B` |
+
+- **56-Function Cumulative Evidence (`1,202,590,842,880` = `1.203 TRILLION` = `280 × 2³²` Verified Evaluations, `0` `as-if` Errors)**:
+  - **AMD Zen 5 AVX-512** (`.local/evidence/zen5_avx512_besseli_evidence.txt`): `0 / 17.18B` (`11.38s` + `11.61s` + `48.88s` + `80.51s`), `56/56` functions `0` diffs.
+  - **Apple M5 Pro ARM64 NEON + Metal 4 GPU** (`.local/evidence/apple_m5_besseli_evidence.txt`): `0 / 17.18B` NEON (`10.52s`–`64.88s`, `2.40×–3.24×` vs scalar) + `0 / 17.18B` Metal 4 GPU (`4.09–8.72 Gelem/s`), bringing cumulative Metal 4 errors across ALL 56 functions to **`66,096,058,277` (`66.10 BILLION`!)**.
+  - **NVIDIA Tesla T4 CUDA** (`.local/evidence/nvidia_t4_besseli_evidence.txt`): `8,325` PTX lines, **`0` approx leaks**, exact 128-bit full-`2³²` digest bit-identical to Zen 5 on all 4 functions, bringing cumulative CUDA FP32 errors across ALL 56 functions to **`38,562,287,767` (`38.56 BILLION`!)** and cumulative real-silicon CUDA FP64 errors to **`34,759,746` (`34.76 MILLION`!)**.
+
+### New LLVM 23 Optimization Pass: `as-if-bessel-i` ([llvm/BesselI.h](../llvm/BesselI.h))
+
+Backed by [AsIf/Optimizations/BesselICompare.lean](../AsIf/Optimizations/BesselICompare.lean)
+(`i0_even_mono_lt_iff`, `i0_even_below_one_false`, `i1_mono_lt_iff`,
+`i0e_even_antitone_lt_iff`, `i0e_even_above_one_false`,
+`i0e_naive_monotone_refutation`, `i1_vs_i1e_subnormal_halving_dichotomy`,
+`i1_i1e_f64_subnormal_double_rounding_witness`), with exact monotonicity
+(`mono_bad = 0`) verified across all `2.14B` non-negative binary32 floats:
+- **FileCheck & Refusal Controls** ([tests/llvm/besseli.ll](../tests/llvm/besseli.ll):
+  refuses fast-math and errno) + **4-Target Codegen** (`sm_90`, `gfx1100`, `aarch64`, `riscv64`).
+- **Exhaustive All-$2^{32}$ Zen 5 Hardware Differential Test & Benchmark**
+  ([tests/llvm/besseli_native.c](../tests/llvm/besseli_native.c), `make besseli-ir besseli-native`):
+  - **`0 / 42,949,672,960`** diffs across all $2^{32}$ inputs × 10 kernels (`45.48 s`)
+  - `cyl_bessel_i0f(x) < 2.0f`: **`0.0267 ns/el`** vs `cr_scalar` `89.4672 ns/el` (**`3,350.59×` speedup!**)
+  - `cyl_bessel_i0ef(x) < 0.5f`: **`0.0281 ns/el`** vs `cr_scalar` `116.3599 ns/el` (**`4,145.99×` speedup!**)
+
 ```sh
-direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native replay
+direnv exec . make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native replay
 ```

@@ -31,9 +31,10 @@ OPT_NORMCDF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-normcdf -verify-eac
 OPT_ERFINV := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-erfinv -verify-each
 OPT_RCBRT := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-rcbrt -verify-each
 OPT_LGAMMA := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-lgamma -verify-each
+OPT_BESSELI := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-bessel-i -verify-each
 OPT_TANHERF := opt -load-pass-plugin=$(PLUGIN) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/BesselI.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
@@ -131,7 +132,7 @@ cbrt-native: $(PLUGIN)
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
-	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh,as-if-expm1-log1p,as-if-exp10-log10,as-if-acosh,as-if-erfc,as-if-exp2m1-log2p1,as-if-exp10m1-log10p1,as-if-inv-trigpi,as-if-softplus,as-if-normcdf,as-if-erfinv,as-if-rcbrt,as-if-lgamma)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-hypot,as-if-cbrt,as-if-explog,as-if-actgate,as-if-atan,as-if-asin-acos,as-if-sinh-cosh,as-if-asinh-atanh,as-if-expm1-log1p,as-if-exp10-log10,as-if-acosh,as-if-erfc,as-if-exp2m1-log2p1,as-if-exp10m1-log10p1,as-if-inv-trigpi,as-if-softplus,as-if-normcdf,as-if-erfinv,as-if-rcbrt,as-if-lgamma,as-if-bessel-i)" -verify-each -S tests/llvm/multiarch_codegen.ll -o build/multiarch_codegen.after.ll
 	llc -O3 -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 build/multiarch_codegen.after.ll -o build/multiarch_nvptx.ptx
 	FileCheck --check-prefix=NVPTX tests/llvm/multiarch_codegen.ll --input-file=build/multiarch_nvptx.ptx
 	llc -O3 -mtriple=amdgcn-amd-amdhsa -mcpu=gfx1100 build/multiarch_codegen.after.ll -o build/multiarch_amdgcn.s
@@ -393,4 +394,16 @@ lgamma-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/lgamma_native.c build/lgamma_native.opt.o -lm -o build/test-lgamma-llvm
 	./build/test-lgamma-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native multiarch-codegen
+.PHONY: besseli-ir besseli-native
+besseli-ir: $(PLUGIN)
+	$(OPT_BESSELI) -S tests/llvm/besseli.ll -o build/besseli.after.ll
+	FileCheck tests/llvm/besseli.ll --input-file=build/besseli.after.ll
+
+besseli-native: $(PLUGIN)
+	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/besseli_native.c -o build/besseli_native.before.ll
+	opt -load-pass-plugin=$(PLUGIN) -passes="function(as-if-bessel-i),default<O3>" -verify-each build/besseli_native.before.ll -o build/besseli_native.opt.bc
+	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/besseli_native.opt.bc -o build/besseli_native.opt.o
+	$(ROW_CC) -fno-math-errno -pthread tests/llvm/besseli_native.c build/besseli_native.opt.o -lm -o build/test-besseli-llvm
+	./build/test-besseli-llvm
+
+check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native multiarch-codegen
