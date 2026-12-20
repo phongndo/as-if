@@ -1,0 +1,68 @@
+# When power-of-two attention changes an output
+
+Two independent issues affect CLM-015 and the scaling helpers also used
+in CLM-019 and CLM-023. These are [review](review.md) results for the
+unmodified kernels at `75a79f76`, reproduced with Clang 23.1.5 on z.
+Both tests use binary32, nearest-even and gradual underflow. Observable
+results are the output words, excluding exception flags. Replay with
+the two fixtures copied into the original tree.
+
+```sh
+for test in scale_down attention_boundary; do
+    clang -std=c11 -O2 -mfma -fno-fast-math -ffp-contract=off -fno-lto \
+      tests/kernels/$test.c -lm -o build/$test
+    ./build/$test
+done
+```
+
+## Exponent gap one
+
+[This example](../tests/kernels/attention_boundary.c) uses 32 keys,
+one value channel, and equal values `00800001` at **every** key.
+All scores in chunk one are `bf317218` (approximately −log 2), all in
+chunk two are +0. Multiplication by the stored log₂ e rounds to −1 and
+0 respectively. Both polynomials return 1 at argument zero. The exponent
+gap is one, the denominator is 24 and its reciprocal rounds to `3d2aaaab`.
+The scalar global kernel returns `00800001`, the scalar online kernel
+`00800002`. Both outputs are normal. Exact real attention would preserve
+the common value.
+
+Let n = 2²³ and use subnormal units 2⁻¹⁴⁹. Global weights 1/2 and 1
+give first-chunk products (n+1)/2, rounded to n/2 by ties to even.
+The first global sum is 8n. The online kernel first forms 16(n+1)
+and then halves that normal number exactly to 8n+8. Both add 16(n+1).
+The spacing here is 16, so the resulting numerators are 24n+16 and
+24n+32. The final multiplications produce the words above.
+
+This is **not a counterexample to the Lean theorem**. In
+[OnlineSoftmax.lean](../AsIf/Optimizations/OnlineSoftmax.lean),
+`twoPassRun` shifts already formed tile sums. It never rescales a
+leaf before multiplying it by a value. The two online summaries for
+the numerator and the two for the denominator satisfy `NormalSafe`
+(with exponents rebased to 0 and 1), including the final result.
+This does not imply that a different evaluation starting at the leaves
+does the same thing. A bound on the score spread alone cannot supply
+that missing hypothesis, even with normal value inputs and outputs.
+Varying the outer tile size in multiples of 16 with a fixed traversal
+still executes the very same sequence of chunks. Testing that property
+does not test arbitrary regrouping.
+
+## Two failures in a single scale operation
+
+[The scaling fixture](../tests/kernels/scale_down.c) exits nonzero on
+the baseline. Reference values use `scalbnf` and can be checked by hand.
+
+| x | Shift | Expected | llm_softmax.h | sci_linalg.h |
+|---|---:|---|---|---|
+| 7f7fffff | 254 | 00800000 | 00000000 | 00000000 |
+| ff7fffff | 277 | 80000001 | 80000000 | 80000000 |
+| 3e800005 | 127 | 00100001 | 00100001 | 00100000 |
+
+The first two saturate prematurely. The largest magnitude after
+shift 254 is exactly halfway between the largest subnormal and the
+smallest normal. After 277 it is still almost one subnormal unit.
+The third result needs one rounding of (2²³+5)/8. Dividing the
+significand by four first gives 2²¹+1 after rounding. The remaining
+halving creates a spurious tie. That path is also present in JAX
+and generated CUDA code. These examples alone say nothing about
+whether a particular model prompt reaches these cases.

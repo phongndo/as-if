@@ -34,3 +34,9 @@ with the flags from llvm/targets.mk matched the inherited plugin SHA-256
 the range of mathematical sech. No rounding, NaN or interposition is
 needed. The IR verifier accepts both results. This is a failure of the
 rewrite precondition, independent of the numerical quality of the kernel.
+
+## CLM-015. The reduction starts at tile summaries
+
+**Refuted** as a sufficient condition on the C leaf computation. The
+[gap-one witness and two scaling defects](attention-boundary.md)
+distinguish the Lean result from the claimed implementation bridge.
