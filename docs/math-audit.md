@@ -484,3 +484,9 @@ NEON and Metal. The z system `atanf` and
 agreed with the direct result on both words. Narrowed system `atan`
 missed both. Same compiler and flags as the sine comparison with
 `atan` and `atanf` as the builtin exclusions.
+
+The [sine](../tests/oracle/evidence/full/sinf.gz) and
+[cosine](../tests/oracle/evidence/full/cosf.gz) ledgers are from
+`6121154e` after the three new magnitude entries. The corrected
+scalar kernels passed the entire domain independently. These ledgers
+are separate from the targeted mixed-lane accelerator checks.
