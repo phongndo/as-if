@@ -211,6 +211,12 @@ The checks do not establish exception behavior, other rounding modes,
 payloads, compiler flags, SIMD, GPU code or proof of the real formulas.
 In particular the binary64 counterexamples concern different programs.
 
+The same exhaustive scalar comparison at `961119af` also passed for
+`exprelf`, `logerfcf`, `sigmoidf` and `exp2m1f`. The last function
+includes the two exact ties above. The [ledgers](../tests/oracle/evidence/full)
+record refinement counts, including over a billion inputs for `logerfcf`.
+Refinement is work done by the reference, not a candidate failure.
+
 `make oracle-coverage` reads the index and all ledgers, reconstructs
 the partition, checks counts, identities and checksums, and rejects
 missing or unindexed ledgers. This is a consistency check on archived
