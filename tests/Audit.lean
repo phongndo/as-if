@@ -1543,3 +1543,4 @@ run_cmd do
 #print axioms AsIf.EFT.Product.Closest.optimal
 #print axioms AsIf.EFT.Product.Closest.exact_iff
 #print axioms AsIf.EFT.Product.even
+#print axioms AsIf.PairExecution.lift

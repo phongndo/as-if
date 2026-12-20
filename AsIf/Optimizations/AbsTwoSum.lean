@@ -66,30 +66,9 @@ theorem magnitude_order (h : Domain a b) :
 
 /-- Both zero encodings have value zero. The stored words themselves
 are specified by AbsTwoSum.execute. -/
-theorem avx512dq {p : Permissions} {s : Machine}
-    (hp_s   : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
-    (hp_e   : ∀ i : Fin 16, p.write ((s.reg rsi).toNat + 4 * i.val) 4)
-    (hp_a   : ∀ i : Fin 16, p.read  ((s.reg rdx).toNat + 4 * i.val) 4)
-    (hp_b   : ∀ i : Fin 16, p.read  ((s.reg rcx).toNat + 4 * i.val) 4)
-    (hpstk  : p.stack (s.reg rsp).toNat)
-    (hd_se  : (s.reg rdi).toNat + 64 ≤ (s.reg rsi).toNat ∨
-              (s.reg rsi).toNat + 64 ≤ (s.reg rdi).toNat)
-    (hd_ssp : (s.reg rdi).toNat + 64 ≤ (s.reg rsp).toNat ∨
-              (s.reg rsp).toNat + 8 ≤ (s.reg rdi).toNat)
-    (hd_esp : (s.reg rsi).toNat + 64 ≤ (s.reg rsp).toNat ∨
-              (s.reg rsp).toNat + 8 ≤ (s.reg rsi).toNat) :
-    ∃ t, ISA.Run p AbsTwoSum.bytes 0 s t ∧
-      Returns s.toCore t.toCore ∧
-      (∀ a,
-        ¬ ((s.reg rdi).toNat ≤ a ∧ a < (s.reg rdi).toNat + 64) →
-        ¬ ((s.reg rsi).toNat ≤ a ∧ a < (s.reg rsi).toNat + 64) →
-        t.mem a = s.mem a) ∧
-      (∀ i : Fin 16,
-        let x := readD s.mem ((s.reg rdx).toNat + 4*i.val)
-        let y := readD s.mem ((s.reg rcx).toNat + 4*i.val)
-        Domain x y → Correct x y
-          (readD t.mem ((s.reg rdi).toNat + 4*i.val))
-          (readD t.mem ((s.reg rsi).toNat + 4*i.val))) := by
+theorem avx512dq : PairExecution.AVX512 AbsTwoSum.bytes
+    (fun x y s r => Domain x y → Correct x y s r) := by
+  intro p s hp_s hp_e hp_a hp_b hpstk hd_se hd_ssp hd_esp
   obtain ⟨t,run,ret,frame,high,low⟩ := AbsTwoSum.execute
     hp_s hp_e hp_a hp_b hpstk hd_se hd_ssp hd_esp
   refine ⟨t,run,ret,frame,fun i h => ?_⟩
