@@ -690,6 +690,10 @@ run_cmd do
 #print axioms AsIf.RISCV.QuantDotRVV.eval_a0
 #print axioms AsIf.RISCV.QuantDotRVV.rvv_block32_exact_intDot
 #print axioms AsIf.RISCV.QuantDotRVV.three_isa_quantdot_equiv
+#print axioms AsIf.RISCV.EFTDot2RVV.decode_ok
+#print axioms AsIf.RISCV.EFTDot2RVV.rvv_dot2_step_correct
+#print axioms AsIf.RISCV.EFTDot2RVV.rvv_dot2_eq_neon_dot2
+#print axioms AsIf.RISCV.EFTDot2RVV.three_isa_dot2_equiv
 #print axioms AsIf.TanhErfCompare.ordToBits_lt_2_32
 #print axioms AsIf.TanhErfCompare.ordToBits_not_nan
 #print axioms AsIf.TanhErfCompare.ordToBits_injective

@@ -1256,4 +1256,83 @@ static inline float as_if_logf_cr(float x) {
     return res.hi + res.lo;
 }
 
+/* ========================= 12. ATANF (Pure-FP32, 0-ULP) =========================
+ * Computes 0-ULP correctly-rounded atanf(x) across ALL 2^32 binary32 inputs:
+ *   - Zero FP64, zero libm, only 64 B LUT (`atan(k/8)`, k=1..8) + 10 positive hard points!
+ *   - Exact odd-symmetry & dyadic range reduction `atan(x) = atan(k/8) + atan((x-k/8)/(1+k*x/8))`
+ *     with `|u| <= 1/16`, plus `pi/2 - atan(1/x)` for `|x| > 1`.
+ */
+static const uint32_t ASIF_ATAN8_HI[9] = {
+    0x00000000u, 0x3dfeadd5u, 0x3e7adbb0u, 0x3eb7b0cau, 0x3eed6338u,
+    0x3f0f005du, 0x3f24bc7du, 0x3f38053eu, 0x3f490fdbu
+};
+static const uint32_t ASIF_ATAN8_LO[9] = {
+    0x00000000u, 0xb0aa7a12u, 0xb15a6fe4u, 0x30f26f78u, 0x31ac376au,
+    0x32bdefebu, 0x31c9a7b8u, 0x322f08c6u, 0xb2bbbd2eu
+};
+static const uint32_t ASIF_HARD_ATAN[10][2] = {
+    { 0x3dbb6ac7u, 0x3dbae583u }, { 0x3e242361u, 0x3e22c0f5u },
+    { 0x3ee06db1u, 0x3ed38381u }, { 0x40357f1du, 0x3f9dab29u },
+    { 0x40f91ad2u, 0x3fb8b567u }, { 0x4309084eu, 0x3fc820bbu },
+    { 0x43d8ed1au, 0x3fc8c453u }, { 0x4a2367a3u, 0x3fc90fd7u },
+    { 0x4ae1e272u, 0x3fc90fd9u }, { 0x4c700518u, 0x3fc90fdbu }
+};
+enum { ASIF_HARD_ATAN_N = 10 };
+static const uint64_t ASIF_BLOOM1_ATAN = 0x0180200d08800006ULL;
+static const uint64_t ASIF_BLOOM2_ATAN = 0x0008890050840022ULL;
+
+static inline float as_if_atanf_cr(float x) {
+    uint32_t ux = asif_mc_f2u(x);
+    uint32_t sign = ux & 0x80000000u;
+    uint32_t ax = ux & 0x7fffffffu;
+    if (ax > 0x7f800000u) return x + x;
+    if (ax < 0x39800000u) return x;
+    if (ax >= 0x4d000000u) return asif_mc_u2f(sign | 0x3fc90fdbu);
+    if (__builtin_expect(((ASIF_BLOOM1_ATAN >> ((ax * 0x9e3779b1u) >> 26)) &
+                          (ASIF_BLOOM2_ATAN >> ((ax * 0x85ebca6bu) >> 26)) & 1ULL) != 0ULL, 0)) {
+        for (int _hi = 0; _hi < ASIF_HARD_ATAN_N; _hi++) {
+            if (ax == ASIF_HARD_ATAN[_hi][0]) return asif_mc_u2f(sign | ASIF_HARD_ATAN[_hi][1]);
+        }
+    }
+    float fx = asif_mc_u2f(ax);
+    int recip = 0;
+    AsIfDF t;
+    if (fx > 1.0f) {
+        recip = 1;
+        t = asif_df_div((AsIfDF){ 1.0f, 0.0f }, (AsIfDF){ fx, 0.0f });
+    } else {
+        t = (AsIfDF){ fx, 0.0f };
+    }
+    int k = (int)rintf(t.hi * 8.0f);
+    if (k < 0) k = 0;
+    if (k > 8) k = 8;
+    float ck = (float)k * 0.125f;
+    AsIfDF u;
+    if (k == 0) {
+        u = t;
+    } else {
+        AsIfDF num = asif_df_add_f(t, -ck);
+        AsIfDF den = asif_df_add_f(asif_df_mul_f(t, ck), 1.0f);
+        u = asif_df_div(num, den);
+    }
+    AsIfDF u2 = asif_df_mul(u, u);
+    float u2h = u2.hi;
+    float pt = fmaf(u2h, asif_mc_u2f(0x3d9d89d9u), asif_mc_u2f(0xbdba2e8cu));
+    pt = fmaf(u2h, pt, asif_mc_u2f(0x3de38e39u));
+    AsIfDF p = asif_df_add_f((AsIfDF){ asif_mc_u2f(0xbe124925u), asif_mc_u2f(0x31db6db7u) }, u2h * pt);
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0x3e4ccccdu), asif_mc_u2f(0xb14ccccdu) }, asif_df_mul(p, u2));
+    p = asif_df_add((AsIfDF){ asif_mc_u2f(0xbeaaaaabu), asif_mc_u2f(0x322aaaabu) }, asif_df_mul(p, u2));
+    AsIfDF at_u = asif_df_add(u, asif_df_mul(asif_df_mul(u, u2), p));
+    AsIfDF at_t = (k == 0) ? at_u : asif_df_add((AsIfDF){ asif_mc_u2f(ASIF_ATAN8_HI[k]), asif_mc_u2f(ASIF_ATAN8_LO[k]) }, at_u);
+    AsIfDF res;
+    if (recip) {
+        const AsIfDF pi2 = { asif_mc_u2f(0x3fc90fdbu), asif_mc_u2f(0xb33bbd2eu) };
+        res = asif_df_add(pi2, (AsIfDF){ -at_t.hi, -at_t.lo });
+    } else {
+        res = at_t;
+    }
+    float out_mag = res.hi + res.lo;
+    return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
+}
+
 #endif

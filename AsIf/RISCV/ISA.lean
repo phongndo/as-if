@@ -34,6 +34,62 @@ def readD (m : Memory) (a : Nat) : DWord :=
     256 * ((m (a + 2)).toNat +
     256 * (m (a + 3)).toNat)))
 
+/-- Store `vl` 32-bit lanes (`4 * vl` bytes) starting at `base` (`vse32.v`). -/
+def storeVec32 (m : Memory) (base vl : Nat) (v : Nat → DWord) : Memory :=
+  fun p =>
+    if base ≤ p ∧ p < base + 4 * vl then
+      let idx := (p - base) / 4
+      let bo := (p - base) % 4
+      BitVec.ofNat 8 ((v idx).toNat / 2 ^ (8 * bo))
+    else m p
+
+theorem readD_storeVec32_same (m : Memory) (base vl : Nat) (v : Nat → DWord)
+    {i : Nat} (hi : i < vl) :
+    readD (storeVec32 m base vl v) (base + 4 * i) = v i := by
+  apply BitVec.eq_of_toNat_eq
+  have hv : (v i).toNat < 2 ^ 32 := (v i).isLt
+  have h0 : storeVec32 m base vl v (base + 4 * i) = BitVec.ofNat 8 (v i).toNat := by
+    unfold storeVec32
+    rw [ite_eq_left ⟨by omega, by omega⟩]
+    have hd : (base + 4 * i - base) / 4 = i := by omega
+    have hm : (base + 4 * i - base) % 4 = 0 := by omega
+    rw [hd, hm]; simp
+  have h1 : storeVec32 m base vl v (base + 4 * i + 1) = BitVec.ofNat 8 ((v i).toNat / 256) := by
+    unfold storeVec32
+    rw [ite_eq_left ⟨by omega, by omega⟩]
+    have hd : (base + 4 * i + 1 - base) / 4 = i := by omega
+    have hm : (base + 4 * i + 1 - base) % 4 = 1 := by omega
+    rw [hd, hm]
+  have h2 : storeVec32 m base vl v (base + 4 * i + 2) = BitVec.ofNat 8 ((v i).toNat / 65536) := by
+    unfold storeVec32
+    rw [ite_eq_left ⟨by omega, by omega⟩]
+    have hd : (base + 4 * i + 2 - base) / 4 = i := by omega
+    have hm : (base + 4 * i + 2 - base) % 4 = 2 := by omega
+    rw [hd, hm]
+  have h3 : storeVec32 m base vl v (base + 4 * i + 3) = BitVec.ofNat 8 ((v i).toNat / 16777216) := by
+    unfold storeVec32
+    rw [ite_eq_left ⟨by omega, by omega⟩]
+    have hd : (base + 4 * i + 3 - base) / 4 = i := by omega
+    have hm : (base + 4 * i + 3 - base) % 4 = 3 := by omega
+    rw [hd, hm]
+  simp only [readD, h0, h1, h2, h3, BitVec.toNat_ofNat]
+  omega
+
+theorem readD_storeVec32_disjoint (m : Memory) {a b vl : Nat} (v : Nat → DWord)
+    (h : a + 4 * vl ≤ b ∨ b + 4 ≤ a) :
+    readD (storeVec32 m a vl v) b = readD m b := by
+  have h0 : ¬ (a ≤ b ∧ b < a + 4 * vl) := by omega
+  have h1 : ¬ (a ≤ b + 1 ∧ b + 1 < a + 4 * vl) := by omega
+  have h2 : ¬ (a ≤ b + 2 ∧ b + 2 < a + 4 * vl) := by omega
+  have h3 : ¬ (a ≤ b + 3 ∧ b + 3 < a + 4 * vl) := by omega
+  simp [readD, storeVec32, h0, h1, h2, h3]
+
+theorem storeVec32_outside (m : Memory) {base vl p : Nat} (v : Nat → DWord)
+    (hp : p < base ∨ base + 4 * vl ≤ p) :
+    storeVec32 m base vl v p = m p := by
+  have h : ¬ (base ≤ p ∧ p < base + 4 * vl) := by omega
+  simp [storeVec32, h]
+
 /-- Pack `n` bits `f 0, …, f (n-1)` into a natural number `< 2^n`. -/
 def packBits (f : Nat → Bool) : Nat → Nat
   | 0 => 0
@@ -113,6 +169,19 @@ theorem readMaskBit_storeMask_disjoint (m : Memory) {a b vl : Nat} (mask : Nat �
 
 /-- Exact FP32 RVV lane helpers grounded in `AsIf.Float.IEEE754` / `AsIf.Fused` / `AsIf.Ordered`. -/
 def fabs32 (x : DWord) : DWord := x &&& BitVec.ofNat 32 0x7fffffff
+def fneg32 (x : DWord) : DWord := x ^^^ BitVec.ofNat 32 0x80000000
+
+def fadd32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    (((read .binary32 a.toNat).add .nearest (read .binary32 b.toNat)).scale Format.binary32.q))
+
+def fsub32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    (((read .binary32 a.toNat).add .nearest (read .binary32 (fneg32 b).toNat)).scale Format.binary32.q))
+
+def fmul32 (a b : DWord) : DWord :=
+  BitVec.ofNat 32 (Fused.write .binary32 .nearest qnan32
+    ((read .binary32 a.toNat).mul (read .binary32 b.toNat)))
 
 def fma32 (a b c : DWord) : DWord :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
@@ -146,11 +215,16 @@ inductive Instr where
   | vsetivliE32M1 (rd : Reg) (uimm : Nat)
   | vle8 (vd : VReg) (rs1 : Reg)
   | vle32 (vd : VReg) (rs1 : Reg)
+  | vse32 (vs3 : VReg) (rs1 : Reg)
   | vwmulVv (vd vs2 vs1 : VReg)
   | vmvVi (vd : VReg) (simm : Int)
   | vwredsumVs (vd vs2 vs1 : VReg)
   | vmvXS (rd : Reg) (vs2 : VReg)
   | vfabs (vd vs : VReg)
+  | vfneg (vd vs : VReg)
+  | vfaddVv (vd vs2 vs1 : VReg)
+  | vfsubVv (vd vs2 vs1 : VReg)
+  | vfmulVv (vd vs2 vs1 : VReg)
   | vmfltVf (vd vs2 : VReg) (fs1 : FReg)
   | vmfleVf (vd vs2 : VReg) (fs1 : FReg)
   | vmandMm (vd vs2 vs1 : VReg)
@@ -195,6 +269,9 @@ def decodeWord32 (w : Nat) : Option Instr :=
   -- vle32.v vd, (rs1) (unmasked unit-stride e32 load: op=0x07, f3=6, lumop=0, vm=1, mop=0, nf=0)
   else if op = 0x07 && f3 = 6 && rs2 = 0 && vm = 1 && f6 = 0 then
     some (.vle32 (mkV rd) (mkR rs1))
+  -- vse32.v vs3, (rs1) (unmasked unit-stride e32 store: op=0x27, f3=6, sumop=0, vm=1, mop=0, nf=0)
+  else if op = 0x27 && f3 = 6 && rs2 = 0 && vm = 1 && f6 = 0 then
+    some (.vse32 (mkV rd) (mkR rs1))
   -- vsm.v vs3, (rs1) (mask store: op=0x27, f3=0, sumop=0x0b, vm=1, mop=0, nf=0)
   else if op = 0x27 && f3 = 0 && rs2 = 0x0b && vm = 1 && f6 = 0 then
     some (.vsm (mkV rd) (mkR rs1))
@@ -208,9 +285,13 @@ def decodeWord32 (w : Nat) : Option Instr :=
   else if op = 0x57 && f3 = 3 && vm = 1 && f6 = 0x17 && rs2 = 0 then
     let simm5 : Int := if rs1 < 16 then (rs1 : Int) else (rs1 : Int) - 32
     some (.vmvVi (mkV rd) simm5)
-  -- OPFVV (op=0x57, f3=1, vm=1): vfsgnjx.vv (vfabs when vs1=vs2), vfmacc.vv
+  -- OPFVV (op=0x57, f3=1, vm=1): vfadd/vfsub/vfneg/vfabs/vfmul/vfmacc
   else if op = 0x57 && f3 = 1 && vm = 1 then
-    if f6 = 0x0a && rs1 = rs2 then some (.vfabs (mkV rd) (mkV rs2))
+    if f6 = 0x00 then some (.vfaddVv (mkV rd) (mkV rs2) (mkV rs1))
+    else if f6 = 0x02 then some (.vfsubVv (mkV rd) (mkV rs2) (mkV rs1))
+    else if f6 = 0x09 && rs1 = rs2 then some (.vfneg (mkV rd) (mkV rs2))
+    else if f6 = 0x0a && rs1 = rs2 then some (.vfabs (mkV rd) (mkV rs2))
+    else if f6 = 0x24 then some (.vfmulVv (mkV rd) (mkV rs2) (mkV rs1))
     else if f6 = 0x2c then some (.vfmaccVv (mkV rd) (mkV rs1) (mkV rs2))
     else none
   -- OPMVV (op=0x57, f3=2, vm=1): vmand.mm (f6=0x19), vwmul.vv (f6=0x3b), vmv.x.s (f6=0x10, rs1=0)
@@ -295,6 +376,8 @@ def step (s : State) : Instr → State
   | .vle32 vd rs1 =>
     let base := (s.readX rs1).toNat
     s.setV vd (fun i => readD s.mem (base + 4 * i))
+  | .vse32 vs3 rs1 =>
+    { s with mem := storeVec32 s.mem (s.readX rs1).toNat s.vl (s.v vs3) }
   | .vwmulVv vd vs2 vs1 =>
     s.setV vd (fun i =>
       let prod := s8OfWord (s.v vs2 i) * s8OfWord (s.v vs1 i)
@@ -307,6 +390,10 @@ def step (s : State) : Instr → State
   | .vmvXS rd vs2 =>
     s.setX rd (BitVec.ofInt 64 (s32OfWord (s.v vs2 0)))
   | .vfabs vd vs => s.setV vd (fun i => fabs32 (s.v vs i))
+  | .vfneg vd vs => s.setV vd (fun i => fneg32 (s.v vs i))
+  | .vfaddVv vd vs2 vs1 => s.setV vd (fun i => fadd32 (s.v vs2 i) (s.v vs1 i))
+  | .vfsubVv vd vs2 vs1 => s.setV vd (fun i => fsub32 (s.v vs2 i) (s.v vs1 i))
+  | .vfmulVv vd vs2 vs1 => s.setV vd (fun i => fmul32 (s.v vs2 i) (s.v vs1 i))
   | .vmfltVf vd vs2 fs1 =>
     s.setM vd (fun i => Ordered.ordLt .binary32 (s.v vs2 i).toNat (s.f fs1).toNat)
   | .vmfleVf vd vs2 fs1 =>

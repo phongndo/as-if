@@ -357,6 +357,37 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* 3f. Exact 0-ULP atanf (12th function, 10 positive hard points, 64 B LUT!) */
+    {
+        uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
+        for (uint32_t k = 0; k < 1048576u; k++) {
+            uint32_t u = (k << 12) | ((k * 2654435761u) & 0xfffu);
+            float x = u2f(u);
+            float cr = as_if_atanf_cr(x);
+            float lm = atanf(x);
+            float rf = (float)atan((double)x);
+            uint32_t uc = f2u(cr), ul = f2u(lm), ur = f2u(rf);
+            if ((ur & 0x7fffffffu) <= 0x7f800000u) {
+                h ^= (uint64_t)uc; h *= 1099511628211ULL;
+                if (uc != ur) ec++;
+                if (ul != ur) el++;
+            } else if ((uc & 0x7fffffffu) <= 0x7f800000u) {
+                ec++;
+            }
+        }
+        for (int i = 0; i < ASIF_HARD_ATAN_N; i++) {
+            uint32_t uc1 = f2u(as_if_atanf_cr(u2f(ASIF_HARD_ATAN[i][0])));
+            uint32_t uc2 = f2u(as_if_atanf_cr(u2f(ASIF_HARD_ATAN[i][0] | 0x80000000u)));
+            h ^= (uint64_t)uc1; h *= 1099511628211ULL;
+            h ^= (uint64_t)uc2; h *= 1099511628211ULL;
+            if (uc1 != ASIF_HARD_ATAN[i][1]) ec++;
+            if (uc2 != (ASIF_HARD_ATAN[i][1] | 0x80000000u)) ec++;
+        }
+        printf("  atanf    stratified+hard: cr_errs=%llu  libm_errs=%llu  hash=%016llx\n",
+               (unsigned long long)ec, (unsigned long long)el, (unsigned long long)h);
+        total_cr_errs += ec;
+    }
+
     /* 4. Optional Exhaustive All-2^32 Sweep (`--all`) */
     if (exhaustive) {
         enum { NT = 16 };

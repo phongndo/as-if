@@ -632,10 +632,14 @@ arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarc
 build/quantdot_rvv-riscv64.o: kernels/riscv/quantdot_rvv.S kernels/targets.mk | build
 	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
 
+build/eft_dot2_rvv-riscv64.o: kernels/riscv/eft_dot2_rvv.S kernels/targets.mk | build
+	clang --target=riscv64-linux-gnu -march=rv64gcv -c $< -o $@
+
 .PHONY: riscv-rvv-text
 check: riscv-rvv-text
-riscv-rvv-text: proof build/quantdot_rvv-riscv64.o
+riscv-rvv-text: proof build/quantdot_rvv-riscv64.o build/eft_dot2_rvv-riscv64.o
 	python3 tools/check_text.py AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
+	python3 tools/check_text.py AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
 
 # RADV prints the native compute program after the compiler's intermediate forms.
 gpu-isa: shader build/test-vulkan
