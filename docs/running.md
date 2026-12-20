@@ -283,3 +283,19 @@ dictionary data and the generated base-two proof obligations. After
 an intentional table change, regenerate with
 `python3 -B tests/oracle/certificates.py --write` and run
 `make oracle-filters proof`. See [the exact comparison](exp2-rounding.md).
+
+### Local JAX CPU comparison
+
+The [training audit](training-audit.md) used an isolated environment
+with CPython 3.14.6 on z. These commands intentionally select the CPU.
+
+```sh
+uv venv --no-project --python "$(command -v python3)" .local/jax
+uv pip install --only-binary :all: --python .local/jax/bin/python -r tests/training/requirements.txt
+JAX_PLATFORMS=cpu taskset -c 14,15 .local/jax/bin/python kernels/tpu/asif_scilin_tpu.py
+```
+
+For historical results use the script at `75a79f76` (SHA-256
+`266da53ae8288e636939518fe87df2ad2aac4a675b13966f94c83d34dc52de13`).
+CPU affinity in this command identifies the original environment.
+The timing fields were ignored. The stdlib mode does not invoke JAX.

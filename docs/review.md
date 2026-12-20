@@ -142,3 +142,5 @@ launch position of an eight-participant pool separately. It counts
 successful joins, then verifies serial fallback and range and stride
 coverage with 1 through 16 participants. It does not establish
 absence of data races or check a model's numerical contract.
+
+[Training and scientific kernel audit](training-audit.md) examines CLM-023.

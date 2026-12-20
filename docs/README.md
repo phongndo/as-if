@@ -1,6 +1,6 @@
 # Research guide
 
-[Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md)
+[Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [Training and scientific kernels](training-audit.md)
 
 [Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
 
