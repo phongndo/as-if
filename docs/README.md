@@ -23,7 +23,7 @@ kernel covers only part of a full model run.
 | --- | --- |
 | Replace expensive comparisons | [Square roots](root.md), [chains of operations](chains.md), [exponentials and logarithms](explog.md), [activation functions](actgate.md) |
 | Preserve a threshold decision | [Division](divide.md), [differences](difference.md), [quotient measurements](quotient-results.md), [audio levels](rms.md) |
-| Filter geometric candidates | [Distance queries](hypot.md), [distance measurements](hypot-results.md), [object detection](nms.md), [detection measurements](nms-results.md) |
+| Filter geometric candidates | [Distance queries](hypot.md), [widening counterexamples](hypot-audit.md), [distance measurements](hypot-results.md), [object detection](nms.md), [detection measurements](nms-results.md) |
 | Trace earlier work | [Image quantization](evidence.md) |
 
 ## Reproducible inference

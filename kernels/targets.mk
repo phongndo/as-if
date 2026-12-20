@@ -454,7 +454,14 @@ cbrt: build/test-cbrt
 cbrt-all: build/test-cbrt
 	./$< --all
 
-hypot: build/test-hypot
+build/hypot-widen: tests/kernels/hypot_widen.c kernels/x86_64/hypot.h build/hypot_cr-x86_64.o kernels/targets.mk | build
+	clang $(FLAGS) -march=x86-64-v4 $< build/hypot_cr-x86_64.o -lm -o $@
+
+.PHONY: hypot-widen
+hypot-widen: build/hypot-widen
+	./$<
+
+hypot: build/test-hypot hypot-widen
 	./$<
 
 hypot-text: proof build/hypot_lt-x86_64.o build/hypot_cr-x86_64.o build/test-hypot
