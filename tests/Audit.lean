@@ -1377,3 +1377,5 @@ run_cmd do
 #print axioms AsIf.IEEE754.fadd_nonneg_rn
 #print axioms AsIf.IEEE754.fmul_nonneg_rn
 #print axioms AsIf.IEEE754.fdiv_nonneg_rn
+#print axioms AsIf.OnlineSoftmax.uniformTree_normal
+#print axioms AsIf.OnlineSoftmax.Boundary.gap_one

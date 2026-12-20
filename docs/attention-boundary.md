@@ -47,6 +47,13 @@ Varying the outer tile size in multiples of 16 with a fixed traversal
 still executes the very same sequence of chunks. Testing that property
 does not test arbitrary regrouping.
 
+[Boundary.gap_one](../AsIf/Optimizations/AttentionBoundary.lean) proves
+both exact outputs and both safety predicates in the binary32 model.
+It starts after polynomial evaluation with weights one and one-half,
+uses four levels of rounded adds per constant chunk and rounds
+the reciprocal and final products. The bitwise checks above connect
+this mathematical example to the actual implementation empirically.
+
 ## Two failures in a single scale operation
 
 [The scaling fixture](../tests/kernels/scale_down.c) exits nonzero on

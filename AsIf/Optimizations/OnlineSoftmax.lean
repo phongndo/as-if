@@ -1,44 +1,13 @@
 import AsIf.Float.Nearest
 
 /-!
-ISA-independent IEEE-754 theory of **Scale-Invariant Online Softmax & FlashAttention**.
+Power-of-two scaling under normal-range and endpoint hypotheses.
 
-Core results (all proved directly on `AsIf.IEEE754` over any IEEE-754 binary format
-with even fraction width `f.n % 2 = 0`, including `binary16`, `bfloat16`, `binary32`,
-and `binary64`, across all 4 rounding modes `rn`, `rd`, `ru`, `rz`):
-
-1. **Exact power-of-two scaling (`value_add_mul_n`, `roundMag_scale_down`,
-   `scalef_neg_int_eq_scaleDown`)**:
-   When a normal finite value stays normal after scaling by `2^(-s)` (`s : Nat`),
-   IEEE-754 `scalef(a, -s)` shifts only the exponent (`ma - s * f.n`) with **0 ULP**
-   rounding error, and composes associatively (`scaleDown (scaleDown a s₁) s₂ =
-   scaleDown a (s₁ + s₂)`).
-
-2. **Bit-exact IEEE-754 distributivity (`fadd_scaleDown_distrib`,
-   `fmul_scaleDown_distrib`, `fma_scaleDown_distrib`)**:
-   Power-of-two scaling distributes **bit-for-bit exactly** over IEEE-754 rounded
-   addition, multiplication, and fused multiply-add:
-   - `scaleDown (fadd a b) s = fadd (scaleDown a s) (scaleDown b s)`
-   - `scaleDown (fmul a b) s = fmul (scaleDown a s) b`
-   - `scaleDown (fma a b c) s = fma (scaleDown a s) b (scaleDown c s)`
-
-3. **Negative result (`standard_flash_rescale_not_distributive`)**:
-   Standard FlashAttention online softmax rescales partial sums/outputs by a
-   non-power-of-two factor `α = fl(exp(m₁ - m₂))`. We prove a minimal IEEE-754
-   binary32 counterexample (`α = 0.75f`, `a = 1.0f`, `b = 1.0f + 2^(-23)`) where
-   `fmul α (fadd a b) = 0x3fc00000 ≠ 0x3fc00001 = fadd (fmul α a) (fmul α b)`.
-
-4. **1-Pass Power-of-Two Online Softmax & FlashAttention == 2-Pass Global Softmax
-   (`online_pow2_eq_twopass`)**:
-   By tracking the running maximum as an integer base-2 exponent `k = ⌊max(x · log₂ e)⌋`
-   and rescaling accumulators by `2^(k_old - k_new)` (`vscalefps` / `ldexp`, zero `exp`
-   calls on rescale), 1-pass tiled online softmax and online attention (`O = ∑ p_j V_j`)
-   produce the **exact same IEEE-754 bit pattern** as 2-pass global softmax/attention
-   for arbitrary tile streams — eliminating tile-boundary drift completely.
-
-5. **Batch-invariant canonical row evaluation (`batch_eval_invariant`)**:
-   Evaluating any row independently with a fixed canonical chunk reduction tree is
-   bit-for-bit invariant to batch size and sibling rows.
+The arithmetic lemmas concern the modeled IEEE operations. The online
+theorem compares two folds over the *same* tile summaries. It does not
+justify moving a rescale through a tree of rounded products without
+additional hypotheses on that tree (see AttentionBoundary.lean). The
+batch result assumes identical independent row operators.
 -/
 
 namespace AsIf.OnlineSoftmax
@@ -651,7 +620,7 @@ theorem fma_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
   rw [writeMode_mod_eq, neg_mul_pow2, Int.natAbs_mul, Int.natAbs_natCast] at hres_norm hres_fin
   exact writeMode_scale_exact f heven mode nan (va * vb + vc * (2 ^ f.q : Nat)) z s hres_norm hres_fin
 
-/-! ### 4. Negative Result: Standard FlashAttention Rescaling Is NOT Distributive! -/
+/-! ### 4. A non-distributive scale factor -/
 
 /-- Minimal binary32 counterexample proving that standard FlashAttention online softmax
 rescaling by a non-power-of-two factor `α = 0.75f` (`0x3f400000`) FAILS to distribute
@@ -772,7 +741,7 @@ theorem standard_flash_rescale_not_distributive :
   rw [h_add_ab, h_mul_lhs, h_mul_a, h_mul_b, h_add_rhs]
   decide
 
-/-! ### 5. Tile-Invariant 1-Pass Power-of-Two Online Softmax & FlashAttention -/
+/-! ### 5. Rescaling a fixed sequence of tile summaries -/
 
 /-- A single tile summary: `(local_exp, local_val)` where `local_val` is the tile's
 partial sum `∑_{j ∈ T} 2^(x_j - local_exp)` (or weighted value vector component
@@ -881,11 +850,9 @@ private theorem scaleDown_onlineRun_eq_twoPass (f : Format) (heven : f.n % 2 = 0
             h_sub_norm h_sub_fin hnext_bounds.2.1 hnext_bounds.2.2]
       rw [scaleDown_add f (Nat.lt_trans htf hlast_lt_inf), heq_sub]
 
-/-- **Main Theorem: 1-Pass Power-of-Two Online Softmax & FlashAttention == 2-Pass Global Softmax**!
-When the global integer exponent peak is `E = maxExp init.exp ts` and intermediates stay
-in the normal IEEE-754 range (`NormalSafe`), the final value of 1-pass tiled online
-accumulation (`onlineRun`) is **BIT-FOR-BIT IDENTICAL** to 2-pass global accumulation
-(`twoPassRun`), for ANY number of tiles and ANY exponent ordering! -/
+/-- Equal folds over a fixed stream of already formed summaries. The
+hypotheses include every prefix at the final scale, excluding zero,
+subnormal and last-finite magnitudes. -/
 theorem online_pow2_eq_twopass (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (nan : Nat) (init : Tile) (ts : List Tile)
     (hsafe : NormalSafe f mode nan (maxExp init.exp ts) init ts)

@@ -68,6 +68,7 @@ import AsIf.AArch64.HypotBlock
 import AsIf.RISCV.HypotBlock
 import AsIf.TPU.MXU
 import AsIf.Optimizations.OnlineSoftmax
+import AsIf.Optimizations.AttentionBoundary
 import AsIf.X86.OnlineRescale
 import AsIf.Optimizations.ActivationGate
 import AsIf.Optimizations.RMSNorm
