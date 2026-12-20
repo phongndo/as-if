@@ -1,6 +1,6 @@
 # Research guide
 
-[Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [TwoSum errors](addition-errors.md) · [Product errors](product-errors.md) · [Training and scientific kernels](training-audit.md) · [Rounding scaled pairs](pair-scaling.md)
+[Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [TwoSum errors](addition-errors.md) · [Product errors](product-errors.md) · [Training and scientific kernels](training-audit.md) · [JAX arithmetic](jax-audit.md) · [Rounding scaled pairs](pair-scaling.md)
 
 [Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
 

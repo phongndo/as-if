@@ -377,3 +377,25 @@ make eft-twoprod-text build/eft_twoprod_neon-aarch64.o build/eft_twoprod_rvv-ris
 python3 tools/check_text.py AsIf.AArch64.EFT2ProdNEON.bytes as_if_eft_twoprod_neon_loop build/eft_twoprod_neon-aarch64.o
 python3 tools/check_text.py AsIf.RISCV.EFT2ProdRVV.bytes as_if_eft_twoprod_rvv_step build/eft_twoprod_rvv-riscv64.o
 ```
+
+### JAX word audit
+
+In the [JAX environment](#cross-cpu-probes), run the following on z.
+`cross-reference` checks the integer oracle independently of JAX.
+
+```sh
+nix develop .#oracle --command make cross-reference build/oracle.vectors
+JAX_PLATFORMS=cpu taskset -c 14,15 .local/jax/bin/python -B tests/cross/jax_words.py
+```
+
+To reproduce the [inherited failures](jax-audit.md), use the version
+of the exposure harness from `e0651ddd`. The only arithmetic changes
+through that revision in this script were the two exp2 hard pairs.
+The command below removes them and the test should fail.
+
+```sh
+jj file show -r e0651ddd kernels/tpu/asif_scilin_tpu.py |
+    sed '/(0x3B429D37,/d; /(0xBCF3A937,/d' >build/inherited_jax.py
+jj file show -r e0651ddd tests/cross/jax_words.py >build/probe.py
+JAX_PLATFORMS=cpu PYTHONPATH=tests/cross taskset -c 14,15 .local/jax/bin/python -B build/probe.py --module build/inherited_jax.py
+```
