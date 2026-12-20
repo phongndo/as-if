@@ -147,3 +147,40 @@ declaration tags, explicit overrides, runtime thresholds, undefined
 inputs, poison, an existing freeze and cross-block uses. Each pipeline
 must still remove its positive call. These checks cover admission and
 IR structure. Numerical cut correctness is a separate question.
+
+## NaN thresholds and unconditional truth
+
+Four more **refutations** at `75a79f76` are independent of the
+callee and approximation error. Copy [nan.ll](../tests/llvm/adversarial/nan.ll)
+to the original tree and run with the original plugin.
+
+```sh
+for pipeline in 'default<O3>' 'function(as-if-trigamma,as-if-bessel-i,as-if-bessel-k,as-if-logit,as-if-century),default<O3>'; do
+  opt -load-pass-plugin=build/AsIf.so -passes="$pipeline" -verify-each \
+      -S tests/llvm/adversarial/nan.ll -o - | grep 'ret i1'
+done
+```
+
+The control gives false, true, true, true, true. The inherited
+pipeline gives true, false, false, false, true.
+
+* An ordered greater-than comparison with a NaN threshold must be
+  false. The trigamma pipeline guards the trigamma branch against NaN
+  but passes NaN into a monotone range search for log Φ, exprel and
+  log erfc. Both less-than and less-or-equal are false, which the
+  search interprets as greater-than.
+* Bessel I, Bessel K and logit use LLVM's `isUnordered` to fold a NaN
+  threshold. This excludes `fcmp true`. The result of that predicate
+  is true even with a NaN operand.
+* Inspecting `-passes=as-if-century` before O3 shows an extra unused
+  fabs for the last case. Its comparator constructs a magnitude and
+  then declines to translate `fcmp true`.
+
+The opt-in checks at `e3ca7ea7` do not fix these failures on explicitly
+tagged calls. The [native probe](../tests/llvm/adversarial/predicates.py)
+with that plugin and reference at `5b6588f7` found 36,890 failing
+16-bit masks out of 5,501,876 for the initial grid on z at O3. Each
+mask contains one bit per LLVM floating-point predicate, including
+both unconditional values. The failures are concentrated in the above
+NaN cases. Repeated input words at the same threshold do not constitute
+independent discoveries.
