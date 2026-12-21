@@ -572,8 +572,11 @@ iou-isa: proof build/iou-isa
 iou-all: build/iou-isa
 	./$< --all
 
-divide-isa: proof build/divide-isa build/residual-isa promote-isa
+.PHONY: divide-core-isa
+divide-core-isa: proof build/divide-isa
 	./build/divide-isa | lake env lean --run tests/isa/Division.lean
+
+divide-isa: divide-core-isa build/residual-isa promote-isa
 	./build/residual-isa | lake env lean --run tests/isa/Residual.lean
 
 build/difference-isa: tests/isa/difference.c tests/llvm/difference_cases.h \
@@ -1100,6 +1103,7 @@ build/df_sqrt_neon-aarch64.o: kernels/aarch64/df_sqrt_neon.S kernels/targets.mk 
 build/df_rsqrt_neon-aarch64.o: kernels/aarch64/df_rsqrt_neon.S kernels/targets.mk | build
 	clang --target=aarch64-linux-gnu -c $< -o $@
 
+.PHONY: arm64-sdot-text
 arm64-sdot-text: proof build/quantdot_sdot-aarch64.o build/packed_gemm_sdot-aarch64.o build/eft_dot2_neon-aarch64.o build/rmsnorm_neon-aarch64.o build/layernorm_neon-aarch64.o build/online_rescale_neon-aarch64.o build/rope_neon-aarch64.o build/fft_bfly_neon-aarch64.o build/layernorm_affine_neon-aarch64.o build/trsm_update_neon-aarch64.o build/comp_sgd_neon-aarch64.o build/adamw_moments_neon-aarch64.o build/attn_score_shift_neon-aarch64.o build/adamw_weight_update_neon-aarch64.o build/swiglu_res_neon-aarch64.o build/moe_top2_merge_neon-aarch64.o build/lora_merge_neon-aarch64.o build/flash_attn_vacc_neon-aarch64.o build/cfg_lerp_neon-aarch64.o build/cmul_conj_neon-aarch64.o build/res_add_scale_neon-aarch64.o build/rmsnorm_bwd_neon-aarch64.o build/flash_bwd_ds_neon-aarch64.o build/layernorm_bwd_neon-aarch64.o build/ce_bwd_neon-aarch64.o build/power_spec_neon-aarch64.o build/mse_sq_neon-aarch64.o build/momentum_sgd_neon-aarch64.o build/swiglu_bwd_neon-aarch64.o build/axpby_neon-aarch64.o build/eft_twosum_neon-aarch64.o build/eft_twoprod_neon-aarch64.o build/eft_comp_fma_neon-aarch64.o build/df_add_neon-aarch64.o build/df_mul_neon-aarch64.o build/df_div_neon-aarch64.o build/df_sqrt_neon-aarch64.o build/df_rsqrt_neon-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
 	python3 tools/check_text.py AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o

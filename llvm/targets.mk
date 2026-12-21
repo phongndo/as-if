@@ -560,7 +560,22 @@ century-native: $(PLUGIN)
 	$(ROW_CC) -fno-math-errno -pthread tests/llvm/century_native.c build/century_native.opt.o -lm -o build/test-century-llvm
 	./build/test-century-llvm
 
-check: root-ir root-proof chain-ir chain-proof odd-proof bfone-proof bfpack-proof divide-proof difference-proof hypot-ir hypot-native cbrt-ir cbrt-native explog-ir explog-native actgate-ir actgate-native rsqrt-ir rsqrt-native tanherf-ir tanherf-native sigmoid-ir sigmoid-native atan-ir atan-native asinacos-ir asinacos-native sinhcosh-ir sinhcosh-native asinhatanh-ir asinhatanh-native expm1log1p-ir expm1log1p-native exp10log10-ir exp10log10-native acosh-ir acosh-native erfc-ir erfc-native exp2m1log2p1-ir exp2m1log2p1-native exp10m1log10p1-ir exp10m1log10p1-native invtrigpi-ir invtrigpi-native softplus-ir softplus-native normcdf-ir normcdf-native erfinv-ir erfinv-native rcbrt-ir rcbrt-native lgamma-ir lgamma-native besseli-ir besseli-native besselk-ir besselk-native logit-ir logit-native trigamma-ir trigamma-native lambertw-ir lambertw-native expint-ir expint-native gaussian-ir gaussian-native charbonnier-ir charbonnier-native cardinal-ir cardinal-native prob-ir prob-native dist-ir dist-native century-ir century-native multiarch-codegen
+# The longer native drivers include full word sweeps and exploratory timings.
+LLVM_IR_CHECKS := root-ir chain-ir hypot-ir cbrt-ir explog-ir actgate-ir rsqrt-ir tanherf-ir \
+    sigmoid-ir atan-ir asinacos-ir sinhcosh-ir asinhatanh-ir expm1log1p-ir exp10log10-ir \
+    acosh-ir erfc-ir exp2m1log2p1-ir exp10m1log10p1-ir invtrigpi-ir softplus-ir normcdf-ir \
+    erfinv-ir rcbrt-ir lgamma-ir besseli-ir besselk-ir logit-ir trigamma-ir lambertw-ir \
+    expint-ir gaussian-ir charbonnier-ir cardinal-ir prob-ir dist-ir century-ir
+LLVM_PROOF_CHECKS := root-proof chain-proof odd-proof bfone-proof bfpack-proof divide-proof \
+    difference-proof
+LLVM_NATIVE_SAMPLES := hypot-native cbrt-native explog-native actgate-native
+LLVM_NATIVE_SWEEPS := rsqrt-native tanherf-native sigmoid-native atan-native asinacos-native \
+    sinhcosh-native asinhatanh-native expm1log1p-native exp10log10-native acosh-native \
+    erfc-native exp2m1log2p1-native exp10m1log10p1-native invtrigpi-native softplus-native \
+    normcdf-native erfinv-native rcbrt-native lgamma-native besseli-native besselk-native \
+    logit-native trigamma-native lambertw-native expint-native gaussian-native \
+    charbonnier-native cardinal-native prob-native dist-native century-native
+check: $(LLVM_IR_CHECKS) $(LLVM_PROOF_CHECKS) $(LLVM_NATIVE_SAMPLES) $(LLVM_NATIVE_SWEEPS) multiarch-codegen
 
 
 .PHONY: math-contracts

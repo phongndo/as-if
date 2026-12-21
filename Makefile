@@ -132,3 +132,4 @@ include tests/cross/targets.mk
 include benchmarks/staged.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk
+include tools/ci.mk
