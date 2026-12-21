@@ -88,6 +88,7 @@ import AsIf.Optimizations.HeadCertificate
 import AsIf.Optimizations.HeadAdaptive
 import AsIf.Optimizations.HeadTrace
 import AsIf.Optimizations.HeadAccess
+import AsIf.Optimizations.ReductionTraffic
 import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
