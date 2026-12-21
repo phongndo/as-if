@@ -7,6 +7,7 @@ import AsIf.Float.Reciprocal32
 import AsIf.Float.EFT
 import AsIf.Float.AddError
 import AsIf.Float.FastTwoSum
+import AsIf.Float.FixedGap
 import AsIf.Float.ProdError
 import AsIf.Float.TwoProd
 import AsIf.Float.ProdEven
@@ -132,6 +133,7 @@ import AsIf.Optimizations.DetTraining
 import AsIf.Optimizations.Sampling
 import AsIf.Optimizations.SamplingCDF
 import AsIf.Optimizations.SamplingPair
+import AsIf.Optimizations.SamplingShift
 import AsIf.Optimizations.LayerNorm
 import AsIf.X86.LayerNorm
 import AsIf.Optimizations.PagedAttention

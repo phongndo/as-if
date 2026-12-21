@@ -1646,3 +1646,16 @@ run_cmd do
 #print axioms AsIf.Sampling.Pair.opposite
 #print axioms AsIf.Sampling.Pair.shared
 #print axioms AsIf.Sampling.Pair.same_law
+#print axioms AsIf.FixedGap.difference_iff
+#print axioms AsIf.FixedGap.interval
+#print axioms AsIf.FixedGap.orient
+#print axioms AsIf.Sampling.Shift.translation
+#print axioms AsIf.Sampling.Shift.ideal_rounds_below
+#print axioms AsIf.Sampling.Shift.same_gap_again
+#print axioms AsIf.Sampling.Shift.leaves
+#print axioms AsIf.Sampling.Shift.normalization
+#print axioms AsIf.Sampling.Shift.decisions
+#print axioms AsIf.Sampling.Shift.counter
+#print axioms AsIf.Sampling.Shift.division_flip
+#print axioms AsIf.Sampling.Shift.dominant_codes
+#print axioms AsIf.Sampling.Shift.cover
