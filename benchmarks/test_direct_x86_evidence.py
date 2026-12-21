@@ -11,6 +11,35 @@ import record
 
 
 class DirectX86(unittest.TestCase):
+    def test_subnormal_density(self):
+        for seed, count in ((11, 3), (29, 3), (47, 2)):
+            for case, expected in (
+                ("hot", 0),
+                ("rare", count),
+                ("eighth", 512),
+                ("tiny", 4096),
+            ):
+                xs = list(evidence.inputs(case, 4096, seed))
+                self.assertEqual(len(xs), 4096)
+                self.assertTrue(all(0 < x < 0x7F800000 for x in xs))
+                tiny = [i for i, x in enumerate(xs) if x < 1 << 23]
+                self.assertEqual(len(tiny), expected)
+                if case == "eighth":
+                    self.assertEqual(tiny, list(range(0, 4096, 8)))
+
+    def test_substituted_workload(self):
+        plan = evidence.TRIALS["dx-lifts"]
+        files = record.load(evidence.ROOT / "dx-lifts.tar.gz")
+        m = json.loads(files["manifest.json"])
+        runs = m["runs"]
+        for key, stats in runs.items():
+            if "-eighth-" in key:
+                wrong = runs[key.replace("-eighth-", "-tiny-")]
+                for field in ("input_sha256", "output_sha256"):
+                    stats[field] = wrong[field]
+        with self.assertRaisesRegex(ValueError, "oracle input"):
+            evidence.study(plan, files | {"manifest.json": json.dumps(m).encode()})
+
     def test_rejected_session(self):
         path = Path(__file__).with_name("evidence") / "direct-x86.tar.gz"
         files = record.load(path)

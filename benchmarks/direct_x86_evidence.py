@@ -40,7 +40,29 @@ class Plan:
         )
 
 
+class LiftPlan(Plan):
+    revision = "0017692cd01f30f88e14ab35954dec508b8ecdad"
+
+    @property
+    def options(self):
+        return (
+            f"--lifts --cpu 14 --layout {self.name} --out .local/lead/fast/{self.name}"
+        )
+
+
 TRIALS = {
+    "dx-lifts": LiftPlan(
+        "dx-lifts",
+        "b1ff33f06ea867a26c375f6d325ca6129f6740b6c4e7892c37847c496d93fce0",
+        "75c1111cd4adfc5cea82f7c4d0ec87e337613e896e4641b21ca5625ee11cd2a1",
+        "783e4fcf70c6e3b5661e8fcc6edfd3edcd6e6265f6689407cfd1555b9e14df3c",
+    ),
+    "dx-lifts-alt": LiftPlan(
+        "dx-lifts-alt",
+        "068fe57d68e8d9bdf314642bffe92154f2fff12dc39c4a40851c3f78c8908ff5",
+        "d908d9cb60cac3440a50f79497e65245180014eedfc4a2613ad096c68cf17f6a",
+        "783e4fcf70c6e3b5661e8fcc6edfd3edcd6e6265f6689407cfd1555b9e14df3c",
+    ),
     "dx16-core": Plan(
         "dx16-core",
         "593f31805cd7711bf218490f92f377c3f10f9012cee359bbfda4f5fd54dc49e6",
@@ -98,7 +120,34 @@ DESIGN = {
 }
 
 
+def lift_schedule(layout):
+    for seed in (11, 29, 47):
+        for case in ("hot", "rare", "eighth", "tiny"):
+            pairs = [
+                "wrapped-vs-converted",
+                "wrapped-vs-subtracted",
+                "converted-vs-subtracted",
+                "serial-vs-wrapped",
+                "serial-vs-converted",
+                "serial-vs-subtracted",
+            ]
+            if case == "hot":
+                pairs[3:] = [
+                    "serial-vs-wrapped",
+                    "unscaled-vs-wrapped",
+                    "serial-vs-converted",
+                    "unscaled-vs-converted",
+                    "serial-vs-subtracted",
+                    "unscaled-vs-subtracted",
+                ]
+            for pair in pairs:
+                yield f"{layout}-{case}-{pair}-s{seed}", (case, 4096, seed)
+
+
 def schedule(plan):
+    if isinstance(plan, LiftPlan):
+        yield from lift_schedule(plan.name)
+        return
     for layout in plan.layouts:
         for seed in (11, 29, 47):
             for case, (n, _, pairs) in DESIGN.items():
@@ -122,7 +171,11 @@ def inputs(case, n, seed):
         s ^= (s << 17) & mask
         e = 25 + s % 230 if case == "wide" else 125 + s % 4
         w = s >> 41
-        if case == "tiny" or (case == "rare" and s >> 8 & 1023 == 0):
+        if (
+            case == "tiny"
+            or (case == "rare" and s >> 8 & 1023 == 0)
+            or (case == "eighth" and not i % 8)
+        ):
             yield max(w, 1)
             continue
         signed = case == "normalization" or (case == "particles" and i < 3 * n)
@@ -132,7 +185,7 @@ def inputs(case, n, seed):
 
 def regenerate(n, seed, case):
     source, result = hashlib.sha256(), hashlib.sha256()
-    size, op, _ = DESIGN[case]
+    size, op, _ = DESIGN["tiny" if case == "eighth" else case]
     require(n == size, "workload size")
     stream = inputs(case, n, seed)
     # Only the long map is chunked. Never restart a dependent workload.
