@@ -63,6 +63,38 @@ At a cut the absolute squared residual is
   on all 2,139,095,039 positive finite inputs. That run does not
   validate every combination of lanes, traps or caller state.
 
+### Overlap the wider operations
+
+A second identity under nearest-even gives another compiler pattern.
+Compute `y = RN64(RN64(√x) × RN64(1/x))` and narrow once. Both
+wide operations now consume the same input. The additional rounding
+matters to the proof. The generic bound on `|x y² − 1|` is
+`6291457 / 2^73`, too large at the closest cut.
+[WideParallel.bounds](../AsIf/Optimizations/WideParallel.lean)
+uses the actual rounded square root there and improves the numerator
+to 4309671, below 5034742. This calculation covers every exponent lift
+of the reduced input `403a18e3`. No runtime correction is required.
+
+[The 47-byte leaf](../kernels/x86_64/wide_parallel.S) leaves the
+widened input intact for the square root while computing the reciprocal
+in a second register. [WideParallelLeaf.run](../AsIf/Optimizations/WideParallelX86.lean)
+identifies the instruction bytes and proves the modeled lane results
+and return with stack permission. The body clobbers only RAX, ZMM0
+and ZMM1 in this model. It omits floating-point status updates.
+The [live-image test](../tests/kernels/wide_root.cpp) at `d44d75b4`
+checked both leaves on the same positive finite grid against integer
+cuts and against one another on the 9950X. Every positive finite word
+passed, including subnormals. Only the assembly leaves get this byte
+proof. The [timed vector kernels](../benchmarks/direct_x86.c) are
+separately compiled intrinsics.
+
+The product arrangement appears in
+[CORE-MATH rsqrtf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/rsqrt/rsqrtf.c).
+The proof above only addresses nearest-even on positive finite
+operands. It cannot justify dropping the library's corrections for
+other modes. The formula also gives a different result at zero,
+where the product has a zero and an infinite factor.
+
 ### How to check a minimum without trusting a search
 
 [MidpointStrip](../AsIf/Optimizations/MidpointStrip.lean) and
@@ -224,6 +256,107 @@ groupings. Assume DAZ and FTZ off. The
 [Intel instruction reference](https://cdrdv2-public.intel.com/782156/325383-sdm-vol-2abcd.pdf)
 distinguishes `VRSQRTPS`, which treats denormal inputs as zero, from
 `VRSQRT14PS`, which can accept them with DAZ disabled.
+
+### Skip exponent reduction on x86
+
+For AVX2 the same five rounded operations of the cubic prefix work
+on the input's original exponent. [UnscaledCubic.refined](../AsIf/Optimizations/UnscaledCubic.lean)
+gives a new estimate within `1.51 U` from any seed within `6144 U`.
+The proof bounds the exponents of the intermediates, including a
+product of a small residual and the estimate. Positive subnormal
+inputs still need lifting for `VRSQRTPS`. The control without that
+step fails even at the smallest input.
+
+For AVX-512 take the estimate g from `VRSQRT14PS` and form
+
+```
+s = RN(x g)      h = g/2
+d = RN(1/2 − h s)
+y = RN(g + g d)
+```
+
+Halving the seed is exact. Halving x instead can lose bits.
+[Plain14.update_bound](../AsIf/Optimizations/Plain14.lean) gives
+`1.594 U` from `1024 U`, including subnormal inputs. Its
+`positive_1857` theorem also admits `1857 U` by a weaker intermediate
+guarantee. Both widths use the same [six-operation correction](#can-we-remove-another-operation)
+after refinement. The AVX-512 path removes normalization, restoration
+and the shifted square trick. It executes one more floating-point
+instruction than the reduced kernel.
+
+On z at `308640a4` both widths passed all 2³² input words under
+Clang 23.1.5 and GCC 16.2 with gradual underflow. For positive finite
+inputs the [driver](../tests/kernels/rsqrt_cr.c) also checked the
+hardware estimates and refinements against
+[integer bounds](../tests/kernels/direct_seed.h). Those observations
+support the seed hypotheses on this CPU. Lean does not prove the
+implementation of either estimate instruction or the compiler's
+lowering of the intrinsics.
+
+### CPU performance across workloads
+
+The [trial plan](../benchmarks/direct-x86-plan.md) fixed the comparison
+against serial widening before timing. See the [evidence reader](../benchmarks/direct_x86_evidence.py)
+and [replay instructions](running.md#direct-x86-trials). The accepted
+repeats used `c8c93b07`, a pinned physical core of the Ryzen 9 9950X
+and Clang 23.1.5. All inputs and outputs were regenerated with
+[integer arithmetic](../benchmarks/direct_x86_reference.py), including
+the full acceleration recurrence. Clang emitted packed double square
+root and division for the plain source loop at both preferred widths.
+The explicit serial loop was the faster widening baseline on the
+AVX-512 hot map. Its median time across the six paired comparisons
+was 0.275 ns per element versus 0.062 for the unscaled kernel.
+
+The primary comparison used 4,096 ordinary inputs and width 16.
+Each cell is a median of 30 paired time ratios with a 95% paired
+bootstrap interval. Each layout was run once. Intervals measure
+within-session variation and do not cover machine-to-machine variation.
+
+| Seed | Forward link order | Reverse link order |
+| --- | --- | --- |
+| 11 | 4.428 [4.401, 4.472] | 4.490 [4.380, 4.544] |
+| 29 | 4.450 [4.407, 4.490] | 4.477 [4.394, 4.544] |
+| 47 | 4.452 [4.397, 4.488] | 4.450 [4.401, 4.496] |
+
+Here are ranges of the six medians, baseline time divided by
+unscaled time. Each baseline got its own paired measurements. A
+value below one favors the baseline. The reduced path uses its own
+width-specific algorithm from the preceding section.
+
+| Workload | Serial widening, 16 | Reduced, 16 | Serial widening, 8 | Reduced, 8 |
+| --- | --- | --- | --- | --- |
+| Hot map | 4.43–4.49 | 0.939–0.952 | 3.76–3.78 | 1.153–1.159 |
+| Streaming map | 1.267–1.273 | unmeasured | 2.35–2.42 | unmeasured |
+| 16 dependent channels | 1.399–1.400 | 1.070–1.072 | 1.278–1.283 | 1.172–1.175 |
+| Normalize triples | 2.04–2.10 | 1.036–1.044 | 2.16–2.18 | 1.151–1.157 |
+| 1,024 softened particles | 1.789–1.794 | 1.012–1.017 | 1.655–1.659 | 1.155–1.157 |
+
+The older reduced positive path remains faster on the 16-lane hot
+map. The unscaled path wins on the dependent workload and narrowly
+on the particles. Overlapping the two double operations helped the
+dependent baseline, yet the candidate still won by 1.278–1.280× at
+width 16. For the hot map, scalar CORE-MATH at `df4d068f` took about
+2.20 ns per element in the separate call loop. It supports a broader
+contract. The compiler opportunity here is to replace an eligible
+widening idiom after vectorization.
+
+The exceptional wrapper adds work. On ordinary inputs the ratio of
+unwrapped to wrapped time was 0.949–0.956 at width 16. With 3, 3
+and 2 subnormal lanes per 4,096 values, the wrapped kernel still
+won against serial widening at both widths. With **all** inputs
+subnormal the ratio of widening to wrapped time was 4.22–4.27 for
+width 16 and **0.610–0.680** for width 8. The latter still multiplied
+each subnormal by 2²⁴ before invoking `VRSQRTPS`.
+
+Two attempted sessions are excluded. The combined run failed
+[the stricter replay](../benchmarks/direct-x86-plan.md#rejection-and-repeat-protocol).
+In the per-layout repeat, the first 8-wide forward run also failed.
+CPU 30 recorded 2,468 ticks over 24.773 s. The entire layout was
+rerun. Both rejected records remain [negative tests](../benchmarks/test_direct_x86_evidence.py).
+The 80 ms consistency tolerance is an experimental policy. The Linux
+[accounting documentation](https://man7.org/linux/man-pages/man5/proc_stat.5.html)
+describes limitations of individual counters. The discrepancies have
+no established cause here.
 
 ### Why a common affine correction cannot work at the PTX bound
 

@@ -161,6 +161,39 @@ For the second compiler use `gcc` in place of `clang` on the
 `make -Bn direct8 direct16` compile lines with separate output names,
 then run each with and without `--full`.
 
+### Direct x86 trials
+
+Run `make unscaled8 unscaled16 direct-oracle` for the input and
+estimate controls on z, then `make unscaled-full`. The second
+compiler uses `gcc` on the same compile lines with
+`-Wno-unknown-pragmas`. Keep separate output names and run both
+sizes with `--full`. The mathematical experiment and the performance
+tests have [different scopes](direct-root.md#skip-exponent-reduction-on-x86).
+
+Run `make bench-direct` for output comparisons. To include the external
+[CORE-MATH scalar source](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/rsqrt/rsqrtf.c),
+set `CORE_RSQRT` to its local path. The build checks the pinned digest.
+The [four-layout protocol](../benchmarks/direct-x86-plan.md) used
+revision `c8c93b07`, x86-64-v3 and v4, and CPU 14 of the 32-thread z
+host. On a quiet host with matching topology use new empty output
+locations. Stop on any failure.
+
+```sh
+set -e
+make -B bench-direct CORE_RSQRT="$CORE_RSQRT"
+for layout in dx16-core dx16-core-alt dx8-core dx8-core-alt
+do
+    python3 -uBO benchmarks/direct_x86.py --core --cpu 14 --layout "$layout" --out "build/$layout-trial"
+done
+```
+
+Replay the retained observations offline with
+`python3 -BO benchmarks/direct_x86_evidence.py --show`. Use `--full`
+to also regenerate all streaming words. Both modes reconstruct the
+particle, normalization, feedback and smaller map fixtures.
+
+### Accelerator usage
+
 A fresh accelerator experiment incurs usage. Follow the private
 runtime and budget instructions in [the accelerator section](#accelerator-records)
 and prepare locally first. Use Bash and choose `direct` or `force`.

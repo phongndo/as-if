@@ -67,6 +67,9 @@ when the same identifier covers all of them.
 | CLM-051 | A fixed function meeting the PTX estimate bound can be qualified for the shorter ending by 511 tests and no fewer in this model | Independently verified in Lean. The broader 767-input set ran on T4 | [Necessary and sufficient conditions](direct-root.md#qualify-a-fixed-estimate-function) |
 | CLM-052 | Direct root substitution reduces the time of a tiled all-pairs force calculation | Reproduced on one T4 under stated assumptions. Streaming cases near parity. General performance unresolved | [Paired observations and limitations](direct-root.md#tiled-force-calculation) |
 | CLM-053 | The reduced AVX2 and AVX-512 algorithms at `bde267eb` compute the direct answer | Reproduced under stated assumptions on z. Conditional word proof for AVX2, partial support for the general AVX-512 derivation | [Proof scope and compiled sweeps](direct-root.md#improve-the-seed-before-the-short-ending) |
+| CLM-054 | Narrowing the product of separately rounded binary64 square root and reciprocal gives the direct binary32 answer for positive finite inputs under RN | Independently verified, including the modeled 47-byte leaf. Exhaustive lane observations on z | [Closest cut and byte proof](direct-root.md#overlap-the-wider-operations) |
+| CLM-055 | The unscaled x86 graphs round directly under their seed bounds | Independently verified in Lean for positive finite inputs, with AVX2 subnormals lifted. Exhaustive tests on z support seed accuracy | [Graphs and scope](direct-root.md#skip-exponent-reduction-on-x86) |
+| CLM-056 | Removing exponent reduction always improves x86 performance | Refuted on z. Hot AVX-512 loses to the reduced implementation. Both widths beat serial widening on ordinary inputs | [Repeat protocol and paired results](direct-root.md#cpu-performance-across-workloads) |
 
 ## Evidence Type Legend
 

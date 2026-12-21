@@ -62,9 +62,14 @@ and target. No entry establishes a global best implementation.
 * **Evidence.** The [T4 force study](direct-root.md#tiled-force-calculation)
   observed 1.244× over `__frsqrt_rn` on the primary case, or 1.300×
   for the qualified sequence. The widened baseline lost badly.
-  Streaming results were near parity. Compare against a specialized
-  implementation of the library method and measure CPU profitability
-  before selecting a transformation automatically.
+  Streaming results were near parity. On [Zen 5](direct-root.md#cpu-performance-across-workloads)
+  a hardware estimate, an FP32 refinement and the six-operation
+  correction beat explicit serial widening by 4.43–4.49× on the
+  16-lane hot map. The prior reduced FP32 kernel remained faster
+  there. Unscaled AVX2 gained 15–16% over reduced on that map,
+  but the all-subnormal wrapper lost to widening. Test the compiler
+  substitution on optimized vector IR with exceptional lanes,
+  multiple consumers and varying vector widths.
 
 ## 2. Eliminate divisions in decision code
 
