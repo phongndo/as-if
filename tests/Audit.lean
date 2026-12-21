@@ -544,6 +544,10 @@ run_cmd do
 #print axioms AsIf.RMSNorm.sumSq32_append
 #print axioms AsIf.RMSNorm.rmsnorm_batch_invariant
 #print axioms AsIf.RMSNorm.rmsnorm_batch_append
+#print axioms AsIf.Unary32.width_recip
+#print axioms AsIf.Unary32.split_root
+#print axioms AsIf.RMSNorm.radixScalar_correct
+#print axioms AsIf.RMSNorm.twoPass_correct
 #print axioms AsIf.RMSNorm.sum_sq_nonassoc_counterexample
 #print axioms AsIf.RMSNorm.scale_assoc_counterexample
 #print axioms AsIf.X86.RMSNorm.decode_sq_0
