@@ -199,6 +199,9 @@ import AsIf.Optimizations.OrderDistance
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
 import AsIf.Optimizations.ReciprocalGap
+import AsIf.Optimizations.ReciprocalPower
+import AsIf.Optimizations.ReciprocalUpper
+import AsIf.Optimizations.ReciprocalCycle
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
