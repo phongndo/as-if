@@ -104,7 +104,21 @@ bfone-row-proof: build/bfone-opt.ll $(BFONE_INPUTS) $(BFONE_IR) proof | prepare-
 	python3 -B tests/llvm/bfone.py --row
 	python3 -B tests/llvm/bfpack.py --row
 
-bfone-replay: bfone-row-proof bfone-proof bfpack-proof
+# The legacy odd-input.ll recipe emits code for the build host. Use
+# distinct IR names for the fixed Zen 5 target so subsequent native
+# tests cannot silently link a previous cross-compilation.
+.PHONY: bfone-cross-row bfone-cross-replay
+bfone-cross-row: $(PLUGIN) $(ODD_DIR)/rows.c $(BFONE_INPUTS) $(BFONE_IR) proof | prepare-CheckBFOneRow prepare-CheckBFPackRow
+	clang $(FLAGS) -march=znver5 -fno-math-errno -fPIC -S -emit-llvm $(ODD_DIR)/rows.c -o build/bfone-cross-input.ll
+	opt -passes='default<O3>' -verify-each -S build/bfone-cross-input.ll -o build/bfone-cross-stock.ll
+	opt -passes=instnamer -verify-each -S build/bfone-cross-stock.ll -o build/bfone-cross-before.ll
+	$(OPT_BFONE) -S build/bfone-cross-before.ll -o build/bfone-cross-opt.ll
+	python3 -BO tests/llvm/bfone.py --cross-row
+	python3 -BO tests/llvm/bfpack.py --row
+
+bfone-replay: bfone-row-proof
+bfone-cross-replay: bfone-cross-row
+bfone-replay bfone-cross-replay: bfone-proof bfpack-proof
 	for m in $(BFONE_CERTS); do test -s build/$$m.lean; test -s build/$$m.olean; done
 	bin="$$(lean --print-prefix)/bin"; \
 	lake_path="$$(lake env printenv LEAN_PATH)"; \

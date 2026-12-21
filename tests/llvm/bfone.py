@@ -492,11 +492,13 @@ def mutate(ir, src, dst):
     return head + sep + tail.replace(src, dst, 1)
 
 
-def row_proof():
-    reproduce("odd-stock", "bfone-before", "instnamer")
-    reproduce("bfone-before", "bfone-opt", "as-if-bfone")
-    before = Path("build/bfone-before.ll").read_text()
-    after = Path("build/bfone-opt.ll").read_text()
+def row_proof(cross=False):
+    prefix = "bfone-cross" if cross else "bfone"
+    stock = "bfone-cross-stock" if cross else "odd-stock"
+    reproduce(stock, f"{prefix}-before", "instnamer")
+    reproduce(f"{prefix}-before", f"{prefix}-opt", "as-if-bfone")
+    before = Path(f"build/{prefix}-before.ll").read_text()
+    after = Path(f"build/{prefix}-opt.ll").read_text()
     rows = check_row(before, after, [32, 4, 0])
     for src, dst in (
         ("store bfloat", "store i16"),
@@ -560,5 +562,8 @@ def row_proof():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--row", action="store_true")
-    row_proof() if parser.parse_args().row else fixtures()
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--row", action="store_true")
+    kind.add_argument("--cross-row", action="store_true")
+    args = parser.parse_args()
+    row_proof(args.cross_row) if args.row or args.cross_row else fixtures()
