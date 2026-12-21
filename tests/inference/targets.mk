@@ -241,6 +241,7 @@ inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/
 	python3 -BO tests/inference/inkling/test_project.py
 	python3 -BO tests/inference/inkling/test_observation.py
 	python3 -BO tests/inference/inkling/test_weights.py
+	python3 -BO tests/inference/inkling/test_experts.py
 
 # The first target compares the independent integer oracle, block
 # representation, precision bounds and rounding cuts without vector ISA.

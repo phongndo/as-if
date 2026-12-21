@@ -110,6 +110,7 @@ BY_TARGET = {
         "Inkling CPU projection replay rejected changed codes and split arithmetic",
         "Inkling observer, consumed routes, bit differences and walk controls passed",
         "Inkling synthetic weight controls rejected corrupt headers, layouts, scales and slices",
+        "Inkling expert controls checked inputs, routes, pair reduction and final scale",
     ),
     "page-order": (
         "paged basis pages=1..65 cases=8320 words=1064960 errors=0",

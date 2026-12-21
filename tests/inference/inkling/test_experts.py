@@ -1,0 +1,99 @@
+"""Negative controls for the expert replay. No model or backend involved."""
+
+import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import experts as e
+from layers import ROUTE
+from state import require
+from test_state import fixture, rejects
+
+
+def mismatch(d):
+    (d / "tokens.i32").write_bytes(e.TOKENS)
+    for name, n in (
+        ("reload.state", 16),
+        ("d0.state", 17),
+        ("d1.state", 18),
+        ("d0.f32", 0),
+        ("d1.f32", 0),
+    ):
+        data = fixture(n, 1) if n else bytes(200058 * 4)
+        (d / ("a-" + name)).write_bytes(data)
+        (d / ("b-" + name)).write_bytes(data)
+    e.agree(d, "a", d, "b")
+    # Same observed outputs do not excuse a different initial state.
+    (d / "b-reload.state").write_bytes(fixture(16, 2))
+    rejects(e.agree, d, "a", d, "b")
+    (d / "b-reload.state").write_bytes(fixture(16, 1))
+    (d / "tokens.i32").write_bytes(e.TOKENS[:-4])
+    rejects(e.agree, d, "a", d, "b")
+
+
+def capture(d):
+    def path(role):
+        return d / f"x-{role}.f32"
+
+    route = d / "x-route.i32"
+    expected = (73, 78, 17, 47, 60, 91, 10, 7)
+    prior = {ROUTE: struct.pack("<8i", *expected)}
+    route.write_bytes(prior[ROUTE])
+    path("norm").write_bytes(bytes(2304 * 4))
+    for role, n in (
+        ("ffn_moe_situ", 1152),
+        ("ffn_moe_gate_up", 2304),
+        ("ffn_moe_down", 2304),
+    ):
+        data = b"".join(struct.pack("<f", i + 1.0) * n for i in range(8))
+        prior[role] = data
+        path(role).write_bytes(data)
+    ids, projections = e.frame(d, "x", prior)
+    require(
+        ids == expected and projections["w2"][0] == struct.pack("<f", 4) * 1152,
+        "route index",
+    )
+    for bad in (
+        b"",
+        struct.pack("<8i", *reversed(expected)),
+        struct.pack("<8i", *range(8)),
+        struct.pack("<8i", *([47] * 8)),
+    ):
+        route.write_bytes(bad)
+        rejects(e.frame, d, "x", prior)
+    route.write_bytes(prior[ROUTE])
+    name = "ffn_moe_down"
+    # Check all lanes, including unselected experts and zero signs.
+    path(name).write_bytes(bytes([1]) + prior[name][1:])
+    rejects(e.frame, d, "x", prior)
+    path(name).write_bytes(prior[name])
+    path("norm").write_bytes(struct.pack("<f", float("nan")) + bytes(2303 * 4))
+    rejects(e.frame, d, "x", prior)
+
+
+def arithmetic():
+    require(
+        e.row([1 << 24, 1, -(1 << 24), 1], 0.5) == 2**-35, "pair reduction at midpoint"
+    )
+    rejects(e.decode, bytes(8), b"\x7f")
+    rejects(e.decode, bytes(7), b"\x38")
+    # Independent even and odd rows. Unit activation and weight scales.
+    x = struct.pack("<3f", 127, -127, 1) + bytes((2304 - 3) * 4)
+    a = b"\x81\x07" + bytes(1150)
+    b = b"\x39\x0f" + bytes(1150)
+    matrix = e.decode((a + b) * 1152, bytes([56]) * (144 * 2304))
+    y = e.apple(matrix, x, 0.5, True)
+    require(
+        y == struct.pack("<f", 34.75) * 1152 + struct.pack("<f", -130.0) * 1152,
+        "activation, row order and outer scale",
+    )
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as path:
+        mismatch(Path(path))
+        capture(Path(path))
+    arithmetic()
+    print(
+        "Inkling expert controls checked inputs, routes, pair reduction and final scale"
+    )
