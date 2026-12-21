@@ -1,7 +1,15 @@
 /* RN32(1/sqrt(x)), gradual underflow. Only value bits and the quiet
  * NaN class are observable. Integer checks use neither a square root
  * nor the implementation's normalization, estimate or expansion. */
+#if defined(DIRECT_ROOT) && DIRECT_ROOT != 8 && DIRECT_ROOT != 16
+#error "unsupported direct root width"
+#endif
+#ifdef DIRECT_ROOT
+#include "../../kernels/x86_64/direct_root.h"
+#include <string.h>
+#else
 #include "../../kernels/x86_64/rsqrt_cr.h"
+#endif
 #include <fenv.h>
 #include <float.h>
 #include <inttypes.h>
@@ -69,16 +77,105 @@ static void controls(void) {
 
 static float in[STEP], out[STEP];
 static uint64_t checked;
-#if defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
+#if defined(DIRECT_ROOT) && DIRECT_ROOT == 16
+#define DRIVER "direct16"
+#elif defined(DIRECT_ROOT) && DIRECT_ROOT == 8
+#define DRIVER "direct8"
+#elif defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
 #define DRIVER "avx512"
 #else
 #define DRIVER "scalar"
 #endif
 
+#ifdef DIRECT_ROOT
+// For x=A*2^-23, g=G*2^-25 the squared scaled seed is A*G*G/2^73.
+// Test the hardware's contract separately, even if the final value agrees.
+static void seeds(void) {
+    const uint32_t b = DIRECT_ROOT == 16 ? 1 : 6;
+    const __uint128_t low = (__uint128_t)(16384 - b) * (16384 - b) << 45;
+    const __uint128_t high = (__uint128_t)(16384 + b) * (16384 + b) << 45;
+    const __uint128_t one = (__uint128_t)1 << 73;
+    uint64_t count = 0, over = 0, under = 0;
+    for (uint32_t u = 0x3f800000u; u < 0x40800000u; u += DIRECT_ROOT) {
+        float args[DIRECT_ROOT], guess[DIRECT_ROOT];
+        for (unsigned j = 0; j < DIRECT_ROOT; ++j)
+            args[j] = from(u + j);
+#if DIRECT_ROOT == 16
+        __m512 x = _mm512_loadu_ps(args), g = _mm512_rsqrt14_ps(x);
+        _mm512_storeu_ps(guess, g);
+        float up[16];
+        _mm512_storeu_ps(up, asif_direct_up(x, g));
+#else
+        _mm256_storeu_ps(guess, _mm256_rsqrt_ps(_mm256_loadu_ps(args)));
+#endif
+        for (unsigned j = 0; j < DIRECT_ROOT; ++j) {
+            uint32_t v = bits(guess[j]);
+            if (v < 0x3e800000 || v >= 0x40000000)
+                abort();
+            uint32_t A = (M + (u + j) % M) << ((u + j) / M - 127);
+            uint32_t G = (M + v % M) << (v / M - 125);
+            __uint128_t p = (__uint128_t)A * G * G;
+            if (p < low || p > high) {
+                fprintf(stderr, "seed %s x=%08x g=%08x outside bound\n", DRIVER, u + j, v);
+                exit(1);
+            }
+            if (p > one && p - one > over)
+                over = (uint64_t)(p - one);
+            if (p < one && one - p > under)
+                under = (uint64_t)(one - p);
+#if DIRECT_ROOT == 16
+            if (!valid(u + j, bits(up[j]))) {
+                fprintf(stderr, "upward x=%08x got=%08x\n", u + j, bits(up[j]));
+                exit(1);
+            }
+#endif
+            ++count;
+        }
+    }
+    if (count != 2 * M || !over || !under)
+        exit(1);
+    printf("%s squared seed errors times 2^73 [-%" PRIu64 ",+%" PRIu64 "]\n", DRIVER, under, over);
+    printf("%s seeds=%" PRIu64 " bound=%u/16384 errors=0\n", DRIVER, count, b);
+}
+
+static void tails(const uint32_t *edges, size_t m) {
+    uint32_t checked_tails = 0;
+    for (size_t phase = 0; phase < m; ++phase) {
+        for (size_t n = 0; n <= 33; ++n) {
+            float a[35], z[35];
+            memset(a, 0, sizeof a);
+            memset(z, 0xa5, sizeof z);
+            for (size_t i = 0; i < n; ++i)
+                a[i + 1] = from(edges[(i + phase) % m]);
+#if DIRECT_ROOT == 16
+            asif_direct_avx512(z + 1, a + 1, n);
+#else
+            asif_direct_avx2(z + 1, a + 1, n);
+#endif
+            for (size_t i = 0; i < 35; ++i) {
+                if (i && i <= n) {
+                    if (!valid(bits(a[i]), bits(z[i])))
+                        abort();
+                    ++checked_tails;
+                } else if (bits(z[i]) != 0xa5a5a5a5u)
+                    abort();
+            }
+        }
+    }
+    if (checked_tails != 11220)
+        abort();
+    printf("%s tail words=%u guard errors=0\n", DRIVER, checked_tails);
+}
+#endif
+
 static void run(size_t n) {
     if (n < 1 || n > STEP) abort();
     memset(out, 0xa5, sizeof(float) * n); // Negative finite poison, invalid even on NaNs.
-#if defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
+#if defined(DIRECT_ROOT) && DIRECT_ROOT == 16
+    asif_direct_avx512(out, in, n);
+#elif defined(DIRECT_ROOT) && DIRECT_ROOT == 8
+    asif_direct_avx2(out, in, n);
+#elif defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
     as_if_rsqrtf_cr_avx512(out, in, n);
 #else
     for (size_t i = 0; i < n; ++i) out[i] = as_if_rsqrtf_cr_scalar(in[i]);
@@ -102,6 +199,12 @@ static void sweep(uint64_t start, uint64_t end) {
 
 int main(int argc, char **argv) {
     if (fegetround() != FE_TONEAREST) return 1;
+#ifdef DIRECT_ROOT
+    if (_mm_getcsr() & (0x6000 | 0x8040)) {
+        fputs("direct root requires RN, FTZ and DAZ off\n", stderr);
+        return 2;
+    }
+#endif
     controls();
     if (argc == 2 && !strcmp(argv[1], "--full-avx512") && strcmp(DRIVER, "avx512")) {
         fputs("rsqrt full vector sweep requires the AVX-512 driver\n", stderr);
@@ -116,7 +219,7 @@ int main(int argc, char **argv) {
     if (argc != 1) return 2;
 
     // All-normal rows force exponent restoration outside [1,4). A mixed
-    // vector would take the whole-row scalar fallback instead.
+    // vector in the older driver would take its whole-row scalar fallback.
     for (uint32_t e = 1; e <= 254; ++e) {
         for (uint32_t i = 0; i < 16; i++) in[i] = from(e * M + (M - 1u) * i / 15);
         run(16);
@@ -124,9 +227,13 @@ int main(int argc, char **argv) {
     static const uint32_t edges[] = {
         0x00000000u, 0x80000000u, 0x00000001u, 0x00000002u, 0x007fffffu,
         0x00800000u, 0x00800001u, 0x3f800000u, 0x3f800001u, 0x40000000u,
-        0x7f000000u, 0x7f7ffffeu, 0x7f7fffffu, 0x7f800000u, 0xbf800000u,
+        0x80000001u, 0x7f7ffffeu, 0x7f7fffffu, 0x7f800000u, 0xbf800000u,
         0xff800000u, 0x7fc00001u, 0x7f800001u, 0x00000003u, 0x40800000u
     };
+#ifdef DIRECT_ROOT
+    seeds();
+    tails(edges, sizeof edges / sizeof edges[0]);
+#endif
     memcpy(in, edges, sizeof edges);
     run(sizeof edges / sizeof edges[0]);
     sweep(0x3f800000u, 0x40800000u);

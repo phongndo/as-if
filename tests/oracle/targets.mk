@@ -231,3 +231,21 @@ build/rsqrt-split: $(ORACLE)/rsqrt_split.c $(ORACLE)/targets.mk Makefile | build
 check: rsqrt-split
 rsqrt-split: build/rsqrt-split
 	./$<
+
+DIRECT_INPUTS := tests/kernels/rsqrt_cr.c kernels/x86_64/direct_root.h $(ORACLE)/targets.mk Makefile
+build/direct8: $(DIRECT_INPUTS) | build
+	clang $(FLAGS) -march=x86-64-v3 -DDIRECT_ROOT=8 $< -lm -o $@
+build/direct16: $(DIRECT_INPUTS) | build
+	clang $(FLAGS) -march=x86-64-v4 -DDIRECT_ROOT=16 $< -lm -o $@
+
+.PHONY: direct8 direct16 direct-full
+ifeq ($(ARCH),x86_64)
+check: direct8 direct16
+endif
+direct8: build/direct8
+	./$<
+direct16: build/direct16
+	./$<
+direct-full: build/direct8 build/direct16
+	./build/direct8 --full
+	./build/direct16 --full

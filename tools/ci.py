@@ -110,6 +110,16 @@ BY_TARGET = {
     "rsqrt-split": (
         "midpoint squares=8388608 low=3190221 adjacent signs=16777216 wrong=0",
     ),
+    "direct8": (
+        "direct8 seeds=16777216 bound=6/16384 errors=0",
+        "direct8 tail words=11220 guard errors=0",
+        "rsqrt direct8 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
+    ),
+    "direct16": (
+        "direct16 seeds=16777216 bound=1/16384 errors=0",
+        "direct16 tail words=11220 guard errors=0",
+        "rsqrt direct16 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
+    ),
     "direct-mpfr": (
         "x=3fed3230 g=3f3c0050 y=3f3c0ec6 z=3f3c0ec8 q=3f3c0ec9",
         "MPFR inputs=16777216 min=5034742*2^-73 x=403a18e3 hard=51 seeds=380427 failures=1",
