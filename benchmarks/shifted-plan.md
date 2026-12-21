@@ -82,3 +82,32 @@ against `ordered`, and pair `permute` against `ordered`. A method beats
 the direct loop only at sizes where the evidence supports that specific
 comparison. Do not use exploratory thresholds chosen after seeing the
 results as evidence of dispatch performance.
+
+## Third CPU trial
+
+Test the strongest surviving implementation against alternative controls.
+Keep `ordered` including all preparation and the direct `offsets` arm.
+Use the first trial protocol, now compiling all arms both with Clang and
+with the pinned GCC. Append `-fno-trapping-math -fno-math-errno` under
+the unobservable flags contract, keep `-ffp-contract=off` and use only
+the explicit intrinsics for fused arithmetic. Use the same Clang timer
+object across the compilers and check the actual calls in each layout.
+Pin compiler versions and panel identities. Use both forward and
+reversed link layouts per compiler.
+
+* `packmask` combines eight 16-bit masks into two 64-bit popcounts.
+* `lanes` accumulates the two predicates separately with several
+  simultaneous query vectors, then sums their totals.
+* `twoheap` sorts only the 64 offsets, treating NaNs like positive
+  infinity. Query that single 64-word heap twice per lane with actual
+  RN32 subtraction before each comparison. This control gets search,
+  preparation reuse and register lookup without a change of variable.
+* `plain` is the ordinary source loop with auto-vectorization enabled.
+
+Pair each competitor and `offsets` directly against `ordered`. Also
+compare `offsets` to `packmask`. Use all second-trial distributions
+except the 512 and 1024 bridge sizes. Primary contrasts are `twoheap`
+versus `ordered` at N=256 and 262,144 for each compiler. Report separate
+estimates per seed and layout and the frequency of paired losses. Reject
+claims of universal superiority if even one competitor or distribution
+reverses them. No retiming a valid run on account of its results.
