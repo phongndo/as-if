@@ -720,6 +720,11 @@ PYTHON=$PWD/.local/jax/bin/python taskset -c 14,15 sh tests/inference/check-jax.
 
 ### Accelerator records
 
+Run `make -j1 scale-sources scale-cuda-host` for the generated science
+kernels, dependency mutations and host check. After a reviewed change
+to an embedded header run `python3 -B tools/gen_cuda_math_sci.py`,
+inspect the generated diff and rerun the checks.
+
 ```sh
 jj file show -r 75a79f76 docs/accelerators.md
 jj file show -r 75a79f76 kernels/cuda/asif_h100.cu | sed -n '195,210p;592,607p'

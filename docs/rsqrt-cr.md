@@ -187,3 +187,24 @@ word. These theorems allow testing a fixed scalar map on just [1,4)
 **if** the normalization, core and restoration implement those maps.
 They leave that connection to emitted instructions and lane selection
 open. The executable checks include these parts independently.
+
+## Generated CUDA copy
+
+The scalar [header](../kernels/x86_64/rsqrt_cr.h) is embedded by the
+[science generator](../tools/gen_cuda_math_sci.py). The generated
+copy passed `--check` at `7475988ec1ec`. The contract edits in
+`f2497ddf5c74` left stale comments there. `5f194c17` restored the
+copy. At `f2aa3087` versus `5f194c17`, host preprocessing matched.
+So did the PTX from Clang 23.1.5 and the 325,520-byte `sm_75` cubin
+from ptxas 13.0.88 (SHA-256
+`b638d882e8523030a0e1cbecdee529ba4b07ed9fb70a544b301b7eb8533244a3`).
+The device comparison used `-O3 -std=c++17 -fno-fast-math -ffp-contract=off`,
+the same input filename, CUDA 13.0 headers, CCCL 13.0.85 and
+cuRAND 10.4.5.76. Local nvcc 13.0.88 with GCC 15.2 and glibc 2.42
+rejected conflicting exception specifications for `rsqrt` and `rsqrtf`.
+There was no device execution for this comparison.
+
+The old text comparison also accepted an inserted carriage return.
+The [regression test](../tests/cross/science_source.py) checks exact
+UTF-8 bytes and the reported byte count, then mutates the output and
+each header dependency in isolation. See [reproduction](running.md#accelerator-records).
