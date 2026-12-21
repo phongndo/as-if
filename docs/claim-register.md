@@ -54,6 +54,8 @@ when the same identifier covers all of them.
 | CLM-043 | Two summation orders account for every T4 Qwen3-8B score at the tested shapes | Reproduced under stated assumptions, order identification unresolved | [CPU integer and native reconstruction](projection-order.md#results-on-the-original-model-scores) |
 | CLM-044 | Exactly ⌊(n−1)/2⌋ queries with ≤4 active labels suffice and are necessary to verify a proposed fixed binary reduction tree | Independently verified within the Lean model. Upper bound uses actual binary32 probe arithmetic. Lower bound assumes access via the pruned tree | [Sharp budgets, negative controls and prior art](projection-order.md#how-many-sparse-tests-does-a-fixed-tree-need) |
 | CLM-045 | Changing only the query count flips a unique greedy decision on a three-column synthetic example | Reproduced on one T4 with cuBLAS SGEMM. No quality conclusion | [Full score replay and limits](projection-order.md#predictions-on-fresh-synthetic-data) |
+| CLM-047 | The ordered Q4 × Q8 recurrence permits the guarded fused update | Independently verified in the IEEE model | [Hypotheses, reachable failures and missing runtime links](q4-columns.md#arithmetic-contract) |
+| CLM-047 | Guarded columns reduce steady-state single-thread prefill time versus the packed row runtime | Reproduced under stated assumptions | [Forward timings and weaker decode evidence](q4-columns.md#complete-forward-passes) |
 | CLM-007 | Positive AVX-512 and FMA features suffice to lower the inherited odd algorithm | Refuted | [Software FP compiler failure and correction](compiler-audit.md#software-floating-point-target-selection) |
 
 ## Evidence Type Legend

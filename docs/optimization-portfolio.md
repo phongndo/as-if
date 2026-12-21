@@ -64,7 +64,22 @@ and target. No entry establishes a global best implementation.
   and fresh application-level replication remain separate questions.
   Prefer power thresholds for automatic lowering trials.
 
-## 3. Reduce reads for a greedy output layer
+## 3. Interleave Q4 weights for 16 independent dot products
+
+* **Opportunity.** The packed SmolLM2 runtime can replace horizontal
+  shuffles with broadcasts and allow one fewer FP operation per block
+  when the rounded scale times the integer dot is already exact.
+* **Evidence.** [Guard, proof and paired trials](q4-columns.md).
+  On a single Zen 5 core the 41-token prefill was 1.339–1.343× faster
+  than the packed row kernel at equal weight payload. The gain on
+  eight-step decode was small and fusion hurt relative to using
+  the new layout alone.
+* **Adoption.** A runtime or graph compiler can check immutable weights
+  when packing and dispatch on the activation scales and tile size.
+  Generic FMA contraction is unsafe. Try smaller packed scales on
+  decode. Cold-start, thread scaling and other weights remain open.
+
+## 4. Reduce reads for a greedy output layer
 
 * **Opportunity.** Return the least-index exact BF16 dot maximizer and
   its exact score. [Bounds](exact-head.md) allow a runtime to discard
@@ -84,7 +99,7 @@ and target. No entry establishes a global best implementation.
   Test lower storage widths, activation outliers and stronger dense
   alternatives before treating either implementation as competitive.
 
-## 4. Make exact BF16 operations cheap enough for hot loops
+## 5. Make exact BF16 operations cheap enough for hot loops
 
 The [paired LLVM lowering](bfone-results.md) removes one directed FMA
 per element while sharing rearrangements across adjacent elements.

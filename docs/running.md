@@ -185,6 +185,35 @@ The [SmolLM2 demo](smol-4silicon.md) expects `.local/refs/smol-q4_0.gguf`. Follo
 | Paged attention | `make llm-paged-attn llm-smol-serve` |
 | Low precision, routing and training | `make llm-frontiers sci-linalg` |
 
+### Q4 column projections
+
+For the [column study](q4-columns.md), `make q4-limits` runs the
+quantizer boundary cases on a baseline CPU. On z with AVX-512 VNNI,
+`make q4-columns` adds the forced vector faults and packing, dispatch
+and slice checks. No weights are needed for either or for the archived
+timing reader.
+
+```sh
+python3 -BO benchmarks/columns_evidence.py --show
+make smol-columns
+make bench-columns
+```
+
+The last two commands need the pinned local Q4_0 file. They check
+complete traces, count separate and fused updates and reconstruct the
+timing fixtures. For [new measurements](../benchmarks/columns-plan.md),
+use a quiet z with a clean working change and fresh output paths.
+The recorded study ran at `3e281acd`. These commands run the current
+sources. The accounting checks assume CPU 14 on this host.
+
+```sh
+for mode in main reverse; do
+  dir=".local/columns-$mode"
+  taskset -c 14 python3 -BOu benchmarks/columns.py --cpu 14 --link "$mode" --out "$dir" || exit 1
+  python3 -BO benchmarks/record.py "$dir" --save "$dir.tar.gz" || exit 1
+done
+```
+
 ## Independent math reference
 
 On x86-64 with FMA, use the separate shell for [the audit](math-audit.md).
