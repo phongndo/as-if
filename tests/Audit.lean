@@ -8,14 +8,22 @@ open Lean
 run_cmd do
   let env ← getEnv
   let allowed := [`propext, `Classical.choice, `Quot.sound]
+  -- Lake establishes freshness. Check the local/imported module names
+  -- in both directions even when called directly on existing objects.
+  unless ← (System.FilePath.mk "AsIf.lean").pathExists do
+    throwError "missing root proof source AsIf.lean"
+  let mut sources : NameSet := {}
+  sources := sources.insert `AsIf
   for file in ← System.FilePath.walkDir "AsIf" do
     unless file.extension == some "lean" do continue
     let name := (file.withExtension "").components.foldl Name.str Name.anonymous
+    sources := sources.insert name
     unless env.header.moduleNames.contains name do
       throwError "proof file outside the AsIf import closure: {file}"
   let mut count := 0
   for name in env.header.moduleNames do
     unless (`AsIf).isPrefixOf name do continue
+    unless sources.contains name do throwError "imported proof without source: {name}"
     let some idx := env.getModuleIdx? name | throwError "missing module {name}"
     for decl in env.header.moduleData[idx.toNat]!.constants do
       if let .axiomInfo _ := decl then throwError "local axiom: {decl.name}"

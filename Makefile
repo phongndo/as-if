@@ -29,7 +29,11 @@ lint:
 
 proof:
 	lake build
-	lake env lean tests/Audit.lean
+	lake env lean -DwarningAsError=true tests/Audit.lean
+
+.PHONY: proof-coverage
+proof-coverage: proof | build
+	lake env python3 -BO tests/check_audit.py
 
 replay: proof
 	LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf

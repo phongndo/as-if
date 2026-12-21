@@ -126,3 +126,21 @@ The standalone command exited zero. It audited compiled declarations
 correctly but failed to notice there were no matching local sources.
 This example bypasses Lake's build step. It does not demonstrate a
 successful clean build after a deletion.
+
+Now [the audit](../tests/Audit.lean) requires the root file and
+compares local proof and imported module names in both directions.
+`make proof-coverage` checks the normal build and rejects three
+[mutated source trees](../tests/check_audit.py) with the same compiled
+objects. Warning-as-error applies to both Lake and the audit invocation.
+This check covers names. File freshness still depends on the build,
+followed by fresh kernel replay. It does not cover source outside
+the `AsIf` tree or independently evaluate theorem intent.
+
+For generated BF16 proofs, `make bfone-replay` includes
+[an environment audit](../tests/llvm/AuditBFOne.lean) of the four
+generated modules. It checks the expected named declarations before
+fresh replay. [The odd-precision reader](../tests/llvm/odd.py) binds
+the output argument order, signature, attributes and input freezes
+before elaborating the expressions. Its generated examples are
+checked during elaboration only. A full `AsIf` replay does not
+implicitly replay examples outside the import tree.
