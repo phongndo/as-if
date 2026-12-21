@@ -1,5 +1,6 @@
 // Optional physical pilot for ggml-org/Inkling-2-Mini-GGUF.
 // Compiled against llama.cpp 1.1.1 (1579b02). No server or account needed.
+#include "path.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -26,15 +27,19 @@ static void save(const std::string &path, const void *p, size_t n) {
     CHECK(n && std::fwrite(p, 1, n, f) == n);
     CHECK(!std::fclose(f));
 }
-static void state(llama_context *ctx, const std::string &name) {
+static Bytes serialize(llama_context *ctx) {
     size_t n = llama_state_seq_get_size(ctx, 0);
     CHECK(n > 0 && n < (512u << 20));
     Bytes a(n, 0x55), b(n, 0xaa);
     CHECK(llama_state_seq_get_data(ctx, a.data(), n, 0) == n);
     CHECK(llama_state_seq_get_data(ctx, b.data(), n, 0) == n);
     CHECK(a == b);
-    save(name + ".state", a.data(), n);
-    std::printf("state %s bytes=%zu\n", name.c_str(), n);
+    return a;
+}
+static void state(llama_context *ctx, const std::string &name) {
+    Bytes a = serialize(ctx);
+    save(name + ".state", a.data(), a.size());
+    std::printf("state %s bytes=%zu\n", name.c_str(), a.size());
 }
 
 static Tokens tokenize(const llama_vocab *voc, const std::string &s) {
@@ -62,7 +67,7 @@ static void decode(llama_context *ctx, const Tokens &ids, int start, int end, in
     llama_batch_ext_free(batch);
     CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == end - 1);
 }
-static void logits(llama_context *ctx, int n, int row, const std::string &name) {
+static int logits(llama_context *ctx, int n, int row, const std::string &name) {
     const float *out = llama_get_logits_ith(ctx, row);
     CHECK(out);
     int finite = 0;
@@ -75,6 +80,7 @@ static void logits(llama_context *ctx, int n, int row, const std::string &name) 
     std::printf("output %s count=%d finite=%d top=%td value=%a\n", name.c_str(), n, finite,
                 top - out, *top);
     save(name + ".f32", out, n * sizeof(float));
+    return int(top - out);
 }
 static void run(llama_model *model, llama_context_params cfg, const Tokens &ids, int n, int chunk,
                 bool all, const std::string &tag) {
@@ -114,22 +120,52 @@ static Bytes load_bytes(const std::string &file) {
     CHECK(!fclose(f));
     return bytes;
 }
-static void resume(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
-                   const std::string &path, const std::string &label, int done = 0) {
+static int continue_from(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
+                         const Bytes &data, const std::string &label, bool keep, bool greedy) {
     auto *ctx = llama_init_from_model(m, cfg);
     CHECK(ctx);
     const int len = ids.size() - 2;
-    Bytes data = load_bytes(path);
     CHECK(llama_state_seq_set_data(ctx, data.data(), data.size(), 0) == data.size());
-    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == len + done - 1);
-    state(ctx, label + "-reload");
-    CHECK(data == load_bytes(label + "-reload.state"));
-    for (int i = done; i < 2; i++) {
+    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == len - 1);
+    CHECK(data == serialize(ctx));
+    if (keep)
+        save(label + "-reload.state", data.data(), data.size());
+    int id = -1;
+    for (int i = 0; i < 2; i++) {
         decode(ctx, ids, len + i, len + i + 1, 1);
-        logits(ctx, n, -1, label + "-d" + std::to_string(i));
-        state(ctx, label + "-d" + std::to_string(i));
+        id = logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        if (greedy && i == 0)
+            CHECK(id == ids[len + 1]);
+        if (keep)
+            state(ctx, label + "-d" + std::to_string(i));
     }
     llama_free(ctx);
+    return id;
+}
+static void resume(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
+                   const std::string &path, const std::string &label) {
+    continue_from(m, cfg, ids, n, load_bytes(path), label, true, false);
+}
+// A synthetic intervention from the CPU prefix to that same prefix with
+// Metal V payloads. Teacher-force '/' then '7'. Verify that '7' would
+// also be chosen greedily. Re-evaluate the final pair in reverse order.
+static void walk(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
+                 const std::string &dir) {
+    Bytes a = load_bytes(dir + "/mix0.state"), b = load_bytes(dir + "/mix2.state");
+    inkling::Path path(a, b);
+    CHECK(path.at(0) == a && path.at(path.size()) == b);
+    int index = 0;
+    auto probe = [&](int64_t step, const std::string &label, bool keep) {
+        std::printf("step %s %lld of %lld\n", label.c_str(), (long long)step,
+                    (long long)path.size());
+        int id = continue_from(m, cfg, ids, n, path.at(step), label, keep, true);
+        CHECK(id == 198 || id == 68014);
+        return id == 198;
+    };
+    int64_t i = inkling::boundary(
+        path.size(), [&](int64_t s) { return probe(s, "probe" + std::to_string(index++), false); });
+    CHECK(!probe(i + 1, "right", true));
+    CHECK(probe(i, "left", true));
 }
 static const char *graph;
 static int rec;
@@ -299,6 +335,8 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
+    } else if (mode == "walk" && argc == 5) {
+        walk(m, cfg, ids, n, argv[4]);
     } else if (mode == "mix" && argc == 5) {
         for (int mask = 0; mask < 8; mask++) {
             auto label = "mix" + std::to_string(mask);
