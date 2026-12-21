@@ -106,8 +106,9 @@ def record(program, model, out):
             prefix[0],
             out / "controls" / "mix4.state",
         )
-        # The expert observer always takes the CPU intervention pair.
-        run(eng, 17 + j, "experts", directory("cpu", 10), prefix[0])
+        # The projection above uses the CPU pair on both engines. The
+        # expert observer must instead match each engine's layer observer.
+        run(eng, 17 + j, "experts", walk, prefix[0])
         control = out / ("donor-" + eng)
         control.mkdir()
         for name, src in (("left", "donor"), ("right", "right")):

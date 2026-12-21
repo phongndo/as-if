@@ -127,6 +127,7 @@ BY_TARGET = {
         "Inkling expert controls checked inputs, routes, pair reduction and final scale",
         "Inkling measurement controls checked logit bits, consumed IDs, bracket and capture pins",
         "Inkling carry controls split K, V, recurrent and retained edits across a stride change",
+        "Inkling recorder paired each expert observer with its own intervention and CPU donor",
     ),
     "page-order": (
         "paged basis pages=1..65 cases=8320 words=1064960 errors=0",
