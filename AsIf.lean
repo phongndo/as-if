@@ -135,6 +135,7 @@ import AsIf.Optimizations.RMSArithmetic
 import AsIf.X86.RMSNorm
 import AsIf.Optimizations.QuantDot
 import AsIf.Optimizations.QuantScale
+import AsIf.Optimizations.ScaledDot
 import AsIf.X86.QuantDot
 import AsIf.Optimizations.TransformerBlock
 import AsIf.Optimizations.SoftmaxArgmax

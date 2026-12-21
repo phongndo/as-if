@@ -1791,3 +1791,12 @@ run_cmd do
 #print axioms AsIf.ThreeSquares.sharp
 #print axioms AsIf.ThreeSquares.overflow_tie
 #print axioms AsIf.ThreeSquares.false_tie
+#print axioms AsIf.ScaledDot.round_shift
+#print axioms AsIf.ScaledDot.round_dyadic
+#print axioms AsIf.ScaledDot.guarded_fma
+#print axioms AsIf.ScaledDot.half_grid
+#print axioms AsIf.ScaledDot.half_fma
+#print axioms AsIf.ScaledDot.half_fma_wide
+#print axioms AsIf.ScaledDot.seam_witness
+#print axioms AsIf.ScaledDot.overflow_witness
+#print axioms AsIf.ScaledDot.power_witness
