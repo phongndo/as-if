@@ -21,6 +21,7 @@
 #include "NormCdf.h"
 #include "Odd.h"
 #include "Rcbrt.h"
+#include "ReciprocalCycle.h"
 #include "Lgamma.h"
 #include "BesselI.h"
 #include "BesselK.h"
@@ -507,6 +508,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(asif::BFOnePass(true));
                   else if (Name == "as-if-divide")
                     FPM.addPass(AsIfPass(Strategy::Divide));
+                  else if (Name == "as-if-reciprocal-cycle")
+                    FPM.addPass(asif::ReciprocalCyclePass());
                   else if (Name == "as-if-divide-fma")
                     FPM.addPass(AsIfPass(Strategy::DivideFMA));
                   else if (Name == "as-if-divide-bits")

@@ -47,7 +47,7 @@ OPT_DIST := $(MATH_OPT) -passes=as-if-dist -verify-each
 OPT_CENTURY := $(MATH_OPT) -passes=as-if-century -verify-each
 OPT_TANHERF := $(MATH_OPT) -passes=as-if-tanh-erf -verify-each
 
-$(PLUGIN): llvm/AsIf.cpp llvm/HardwareFP.h llvm/UpInverse.h llvm/MathContract.h llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/BesselI.h llvm/BesselK.h llvm/Logit.h llvm/Trigamma.h llvm/LambertW.h llvm/ExpInt.h llvm/Gaussian.h llvm/Charbonnier.h llvm/Cardinal.h llvm/Prob.h llvm/Dist.h llvm/Century.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
+$(PLUGIN): llvm/AsIf.cpp llvm/HardwareFP.h llvm/UpInverse.h llvm/MathContract.h llvm/Chain.h llvm/Odd.h llvm/BFOne.h llvm/Divide.h llvm/ReciprocalCycle.h llvm/Hypot.h llvm/Cbrt.h llvm/ExpLog.h llvm/ActGate.h llvm/Rsqrt.h llvm/Sigmoid.h llvm/Atan.h llvm/AsinAcos.h llvm/SinhCosh.h llvm/AsinhAtanh.h llvm/Expm1Log1p.h llvm/Exp10Log10.h llvm/Acosh.h llvm/Erfc.h llvm/Exp2m1Log2p1.h llvm/Exp10m1Log10p1.h llvm/InvTrigPi.h llvm/Softplus.h llvm/NormCdf.h llvm/ErfInv.h llvm/Rcbrt.h llvm/Lgamma.h llvm/BesselI.h llvm/BesselK.h llvm/Logit.h llvm/Trigamma.h llvm/LambertW.h llvm/ExpInt.h llvm/Gaussian.h llvm/Charbonnier.h llvm/Cardinal.h llvm/Prob.h llvm/Dist.h llvm/Century.h llvm/TanhErf.h kernels/x86_64/math_core_cr.h llvm/targets.mk | build
 	clang++ $$(llvm-config --cxxflags) $(PLUGIN_FLAGS) $< \
 		$$(llvm-config --ldflags --libs core support passes) -o $@
 
