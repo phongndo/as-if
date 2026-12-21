@@ -414,6 +414,77 @@ sh tests/oracle/check-apple.sh tests/oracle/regression.vectors
 Require 99,264 and 188 checked values respectively and zero wrong
 and signaling counts in each of the scalar, NEON and Metal runs.
 
+## Binary32 exponential
+
+[Study and contracts](vector-exp.md) · [Timing plan](../benchmarks/exp-plan.md)
+
+The first line replays the rational certificates and the archive
+without AVX. The second needs AVX2, FMA, AVX-512F and VL. It injects
+faults in a temporary copy of the kernels.
+
+```sh
+make expf-design expf-ledger
+make expf-panel
+```
+
+For fresh x86 results, use the pinned Linux build with glibc 2.44-57.
+Expect about 2.1 GiB of raw MPFR tiles. Increase `--jobs` only within
+the host budget. The scalar differential needs two simultaneous
+processes. The collector also builds a mixed-lane census of all
+words and checks all contraction masks. Do not run the sweep during
+a timing session.
+
+```sh
+make -j2 expf-binaries build/expf-oracle
+python3 -BO tests/kernels/expf/generate.py --jobs 2
+python3 -BO tests/kernels/expf/collect.py build/expf-run --jobs 2
+python3 -BO tests/kernels/expf/ledger.py --stage build/expf-run --output build/expf-review.gz
+python3 -BO tests/kernels/expf/ledger.py --objects
+```
+
+Both generation and collection accept `--resume` with the same paths.
+Keep failed intervals and their exact diagnostics. Use a fresh
+directory after changing sources or compilers. Staging a comparison
+rechecks counts, source identities, lane sums, error witnesses,
+pinned glibc selections and both compiler reports. A stage does not
+replace the reviewed ledger. Compression and filesystem paths can
+vary. Compare decompressed content and environment metadata before
+interpreting a difference.
+
+Replay measured pairs and print block statistics without a model.
+
+```sh
+python3 -BO benchmarks/exp_evidence.py --show
+```
+
+To rebuild the timed objects use `CORE` pointing to
+`src/binary32/exp/expf.c` in CORE-MATH revision
+`df4d068f2408344133a0963b08b80ef6b0752fd2`. The driver checks its
+SHA-256 and compiles that file locally. No separate CORE-MATH build
+is needed. `CAPTURE` names the private Inkling CPU capture directory
+containing `plain-d0.f32` and `plain-d1.f32`. The last command checks
+all arrays against the retained input and output identities.
+
+```sh
+python3 -BO benchmarks/exp_build.py --core "$CORE" --check build/expf-native --jobs 2
+python3 -BO benchmarks/exp_evidence.py --objects --full "$CAPTURE"
+```
+
+Fresh timings require a clean checkout and a quiet 9950X with the
+recorded topology and CPU 14 available. Run each layout once per
+session, serially. The recorded run used the default fixture path.
+`--show` gives bootstrap endpoints, exact median rank interval endpoints
+and loss and tie counts for each configuration. Archive replay leaves
+the hardware experiment separate.
+
+```sh
+for name in xp-clang xp-clang-alt xp-gcc xp-gcc-alt
+do
+  python3 -BOu benchmarks/exp_trial.py --fixture "$CAPTURE" --layout "$name" --out "build/trial-$name"
+  python3 -BO benchmarks/record.py "build/trial-$name" --show
+done
+```
+
 ## Attention arithmetic
 
 Run `make scale-down` for the small scaling and attention regressions and

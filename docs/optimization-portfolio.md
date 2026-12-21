@@ -122,6 +122,22 @@ the stores, and failures on ordinary logits. For automatic use the
 compiler would need a bound on the selected libm and a contract
 excluding observable side effects. Speed and hit rates remain open.
 
+### Vectorize exponential without changing the chosen answers
+
+For the pinned glibc FMA path the baseline is the real scalar call.
+For direct binary32 rounding, a stronger control than scalar CORE-MATH
+on this CPU is widening to glibc vector double `exp` and narrowing.
+The [eight-entry fit and host-compatible cubic](vector-exp.md)
+amortize range reduction and use register permutations. The fit removes
+a degree relative to four entries. Both kernels read and write one
+array word per element. Neither removes those memory transfers.
+[Measured pairs](vector-exp.md#measured-throughput) favor the eight-lane
+kernels on Zen 5, with regressions in some four-lane comparisons.
+An explicit math library binding could permit loop vectorization.
+The dispatch counterexamples exclude unconditional substitution at
+an arbitrary `expf` symbol. A stronger adoption test is the installed
+ggml log-softmax operation including the sum and output stores.
+
 ## 2. Eliminate divisions in decision code
 
 * **Opportunity.** When only a comparison is observable, a compiler can
