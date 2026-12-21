@@ -105,3 +105,17 @@ build/smol-seeds: tests/inference/seeds.c $(SMOL_HEADERS) tests/inference/target
 check: smol-seeds
 smol-seeds: build/smol-seeds
 	python3 -BO tests/inference/seeds.py
+
+build/smol-translation: tests/inference/translation.c $(SMOL_HEADERS) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< -lm -o $@
+
+build/smol-translation-ref: tests/inference/translation.c tests/inference/translation_ref.c $(SMOL_HEADERS) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread -DTRANSLATION_REF $< tests/inference/translation_ref.c $$(pkg-config --cflags --libs mpfr) -lm -o $@
+
+.PHONY: smol-translation translation-all translation-mpfr
+check: smol-translation
+smol-translation translation-all: build/smol-translation build/smol-law
+	python3 -BO tests/inference/translation.py $(if $(filter translation-all,$@),--full)
+
+translation-mpfr: build/smol-translation-ref build/smol-translation build/smol-law
+	python3 -BO tests/inference/translation.py --mpfr
