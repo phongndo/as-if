@@ -87,6 +87,8 @@ when the same identifier covers all of them.
 | CLM-070 | A binary32 magnitude sum can certify a parallel binary64 sum of binary32 terms for the serial binary32 return value | Independently verified in Lean for the guarded list model. Reproduced on two CPUs with the integer reference. | [Mixed guard](ordered-sums.md#putting-the-bound-into-code) |
 | CLM-071 | Knowing the exact factored error bound suffices to round the radius before testing narrowing endpoints | Refuted at overflow. The stronger representable bound justifies the split for these reductions. | [Overflow witness](ordered-sums.md#two-ways-a-guard-can-mislead) |
 | CLM-072 | Guard decisions on the signed panel agree across x86-64 and arm64 for each fixed contraction policy tested on both | Reproduced on Ryzen and Apple CPUs for split and fused endpoints. Switching policies changes individual decisions even with identical totals. | [CPU scope](ordered-sums.md#replication-and-limits) |
+| CLM-073 | x86-64 and `FLT_EVAL_METHOD=0` suffice for per-operation binary64 rounding in the tested loops | Refuted on Clang 23.1.5 with SSE2 disabled, including three-term rows. Both plugins now decline. | [Excess precision](ordered-llvm.md#excess-precision-with-sse2-disabled) |
+| CLM-074 | An LLVM guard preserves ordered signed sums and two dot products at a single binary32 narrowing | Reproduced under stated assumptions on the x86 panel with two contraction policies. General IR refinement and speed unresolved. | [Versioned loops](ordered-sums.md#automatic-versioning-in-llvm) |
 
 ## Evidence Type Legend
 

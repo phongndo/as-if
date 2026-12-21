@@ -86,6 +86,36 @@ on the same physical CPU. The replay includes an empty case, 1,151 fast
 paths, 68 size exclusions and 466 rejected speculations. Those counts
 describe the deliberately adversarial panel.
 
+## Excess precision with SSE2 disabled
+
+Both ordered reduction plugins at `77884aed` recognized loops with
+`-mno-sse2`. On the 9950X, Clang 23.1.5 reported `FLT_EVAL_METHOD=0`
+for this target but emitted x87 instructions. Consider the three
+summands `1, 2^−24, 2^−55`. The first addition with 1 is exact.
+The next rounds away the last term in binary64. The resulting midpoint
+narrows to 1. Extended precision can retain the third term and give
+`0x3f800001`. The same happens to a sum of squares with inputs
+`1, 2^−12, 2^−27`. Padding either row to 32 with zeros preserves the
+discrepancy. For the mean, division by 32 merely moves it down five
+binades.
+
+This is a counterexample to the *target assumption*. Stock code and
+both plugin orders gave the same excess-precision answers. The
+[regression](../tests/kernels/ordered_target.py) failed at `85690f5a`
+because the plugins still transformed all seven test loops. The shared
+[eligibility check](../llvm/OrderedTarget.h) now requires explicit
+`+sse,+sse2`, no contradictory settings and hardware floating point.
+The x87 output remains the responsibility of the original compiler.
+The test allows a future stock compiler to return the strict values.
+
+The [archive reader](../benchmarks/ordered_evidence.py) keeps the
+measured compiler in the frozen experiment. The new compiler has
+separate source and executable pins. With the new check, every timed
+object and both linked timers rebuilt byte for byte on z. The
+`normalize_rows` machine code alone had SHA-256
+`d62f30d51852620a76ea4b4f7748f78775bef166a5f717fccd423f5aa6676b2a`.
+There was no new timing run for this target restriction.
+
 ## A second use of the bound
 
 A runtime that observes only the normalization scale can go further.

@@ -106,9 +106,10 @@ shared rounded product instead of two hardware FMAs. Tests cover
 Ryzen and M5 Pro CPUs. Early Zen 5 measurements against an ordinary
 Clang loop favor wide captured rows and lose on a second pass.
 Performance relative to the best competing layout remains unresolved.
-Test an automatic transformation that recognizes a sole narrowing
-observer. Include transposed ordered lanes, scalar fallbacks and
-interactions with the existing RMSNorm transformation.
+The [automatic transformation](ordered-sums.md#automatic-versioning-in-llvm)
+recognizes a sole narrowing observer. Compare transposed ordered lanes,
+scalar fallbacks and both input product precisions. Both ordered passes
+now [exclude x87](ordered-llvm.md#excess-precision-with-sse2-disabled).
 
 ## 2. Eliminate divisions in decision code
 

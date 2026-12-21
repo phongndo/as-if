@@ -4,7 +4,7 @@ target triple = "x86_64-unknown-linux-gnu"
 
 declare double @llvm.fmuladd.f64(double, double, double)
 
-define float @test(ptr noundef %a, ptr noundef %b, i64 noundef %n) {
+define float @test(ptr noundef %a, ptr noundef %b, i64 noundef %n) "target-features"="+sse,+sse2" {
 entry:
   %zero = icmp eq i64 %n, 0
   br i1 %zero, label %empty, label %pre

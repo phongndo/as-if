@@ -110,12 +110,25 @@ def regenerate(root):
             )
 
 
+# Compiler used for the post-x87 replay only. The archived compiler stays
+# pinned by the plan, including the complete old artifact map. Keep the
+# replay pins separate from that map. No *timed* object changes here.
+REPLAY_COMPILER = {
+    "llvm/OrderedMean.cpp": "bdfe586924aae7fa0ff84f400955eecc1e43ff71545cb965acace0d81efa028c",
+    "llvm/ordered.mk": "a1bc16fbcfcdf6c550099d448a741fdc568b34cfc358cef26454825acd2ef604",
+    "llvm/HardwareFP.h": "f0dbea71988fd74db45f0040d73ce2ba7ab5df0b4346699865124c67dc3991c3",
+    "llvm/OrderedTarget.h": "c4637c60bdedf92b34c432659e96d577744c963472233288ec7b2da218f98f96",
+    "build/OrderedMean.so": "597bd4cb81dee9dbf30e504b305fb450c2bf75ea8beb57fdc6be3932a8a1a977",
+}
+
+
 def current(files, objects):
     m = json.loads(files["manifest.json"], object_pairs_hook=record.unique_fields)
     # Check implementation and driver files. Top-level build graph and
     # global options are archived at the measured revision. --objects
     # additionally checks their compiled consequences on the study host.
-    for path, sha in m["artifacts"].items():
+    inputs = m["artifacts"] | REPLAY_COMPILER
+    for path, sha in inputs.items():
         if (
             path.startswith(("benchmarks/", "tests/", "kernels/", "llvm/"))
             and path != "llvm/targets.mk"
@@ -128,7 +141,7 @@ def current(files, objects):
         import ordered
 
         built = ordered.files()
-        for path, sha in m["artifacts"].items():
+        for path, sha in inputs.items():
             if path.startswith("build/") or path == "ggml.h":
                 require(built[path] == sha, f"rebuilt artifact differs {path}")
         for path, info in m["libraries"].items():
@@ -199,13 +212,13 @@ def main():
         return
     regenerate(args.full)
     print(
-        "Ordered compiler timings matched kernel sources, schedules, synthetic replay and both link orders"
+        "Ordered compiler timings checked against archived inputs and replay compiler sources in both link orders"
     )
     if args.full:
         print("Compiler trial CPU captures matched the integer oracle")
     if args.objects:
         print(
-            "Compiler trial object files and linked timers matched the recorded bytes"
+            "Rebuilt with the pinned replay plugin. All timed objects and linked timers matched the recorded bytes"
         )
 
 

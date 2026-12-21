@@ -1,6 +1,6 @@
 // Stand-alone plugin. Loading it explicitly registers a pre-vectorizer
 // versioning pass. No run-time library, external symbols or target intrinsics.
-#include "llvm/ADT/FloatingPointMode.h"
+#include "OrderedTarget.h"
 #include "llvm/IR/Dominators.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/PatternMatch.h"
@@ -252,24 +252,8 @@ static void rewrite(BasicBlock &BB, Pattern P) {
 
 struct Ordered : OptionalPassInfoMixin<Ordered> {
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-    auto &DL = F.getDataLayout();
-    if (F.hasFnAttribute(Attribute::StrictFP) || F.hasOptSize() ||
-        F.hasFnAttribute(Attribute::NoImplicitFloat) ||
-        F.hasFnAttribute(Attribute::SanitizeAddress) ||
-        F.hasFnAttribute(Attribute::SanitizeMemory) ||
-        F.hasFnAttribute(Attribute::SanitizeThread) ||
-        !F.getParent()->getTargetTriple().isX86_64() ||
-        DL.getIndexSizeInBits(0) != 64 ||
-        DL.getTypeAllocSize(Type::getFloatTy(F.getContext())) != 4 ||
-        F.getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE() ||
-        F.getDenormalMode(APFloat::IEEEdouble()) != DenormalMode::getIEEE())
+    if (!asif::orderedTarget(F))
       return PreservedAnalyses::all();
-    for (StringRef Attr :
-         {"no-nans-fp-math", "no-infs-fp-math", "unsafe-fp-math",
-          "no-signed-zeros-fp-math", "use-soft-float"})
-      if (F.hasFnAttribute(Attr) &&
-          F.getFnAttribute(Attr).getValueAsString() == "true")
-        return PreservedAnalyses::all();
     auto &DT = AM.getResult<DominatorTreeAnalysis>(F);
     SmallVector<BasicBlock *> Work;
     for (auto &B : F)

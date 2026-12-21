@@ -2,6 +2,8 @@
 
 import json
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import mean_evidence
 import ordered_evidence as trial
@@ -37,6 +39,39 @@ class CompilerTrial(unittest.TestCase):
         del self.m["runs"][key]
         del self.files[key + ".csv"]
         self.reject("missing or extra comparisons")
+
+    def test_replay_compiler(self):
+        # The plugin changed to decline x87. Its two new local includes
+        # need independent coverage, even without the study toolchain.
+        self.assertEqual(
+            set(trial.REPLAY_COMPILER),
+            {
+                "llvm/ordered.mk",
+                "llvm/OrderedMean.cpp",
+                "llvm/HardwareFP.h",
+                "llvm/OrderedTarget.h",
+                "build/OrderedMean.so",
+            },
+        )
+        trial.current(self.files, False)
+        read = Path.read_bytes
+        for name in (
+            "llvm/ordered.mk",
+            "llvm/OrderedMean.cpp",
+            "llvm/HardwareFP.h",
+            "llvm/OrderedTarget.h",
+            "tests/llvm/ordered_mean.c",
+        ):
+
+            def mutate(path, name=name):
+                return read(path) + (b" " if str(path) == name else b"")
+
+            with (
+                self.subTest(name=name),
+                patch.object(Path, "read_bytes", mutate),
+                self.assertRaisesRegex(ValueError, name),
+            ):
+                trial.current(self.files, False)
 
     def test_shared_wrong_output(self):
         runs = self.m["runs"]

@@ -1132,6 +1132,23 @@ Compare both trace hashes with `SIGNED_SPLIT` and `SIGNED_FUSED`
 in [the CI driver](../tools/ci.py). For the numerical model use
 `make -j1 pin-decoded replay proof-coverage`.
 
+For the [signed compiler prototype](ordered-sums.md#automatic-versioning-in-llvm)
+use x86-64 Linux and the pinned LLVM. The first command includes both
+plugin orders, the x87 boundary and the forced-acceptance mutant.
+The second also executes x86-64-v3 and znver5 code.
+
+```sh
+make -j1 signed-llvm
+make -j1 signed-llvm-extended
+opt -load-pass-plugin=build/OrderedSum.so -passes=as-if-ordered-sum \
+  -verify-each -S tests/llvm/ordered_sum.ll -o build/signed-sum.ll
+clang -O3 -fpass-plugin=build/OrderedSum.so -S -emit-llvm \
+  tests/llvm/ordered_sum.c -o build/signed-loops.ll
+```
+
+To reproduce the missing target check in a checkout of `85690f5a`,
+build both plugins there and run `python3 -BO tests/kernels/ordered_target.py`.
+
 ### Ordered compiler trial
 
 See [the compiler contract and losses](ordered-llvm.md). The scale

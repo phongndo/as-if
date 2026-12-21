@@ -47,6 +47,23 @@ def change(ir, old, new):
     return ir.replace(old, new)
 
 
+FEATURES = '"target-features"="+sse,+sse2"'
+EXCLUDED = (
+    "",
+    "+sse",
+    "+sse2",
+    "+sse,-sse2",
+    "+sse,+sse2,-sse",
+    "-sse2,+sse,+sse2",
+    "+sse,+sse2,+soft-float",
+)
+
+
+def target_changes():
+    for features in EXCLUDED:
+        yield FEATURES, f'"target-features"="{features}"' if features else ""
+
+
 def controls():
     # Every module is verified before and after the pass. Grouping cases
     # also exercises invalidation and worklist lifetime across functions.
@@ -102,6 +119,7 @@ def controls():
         "sanitize_address",
         "sanitize_memory",
         "sanitize_thread",
+        "sanitize_hwaddress",
         "denormal_fpenv(dynamic)",
         "denormal_fpenv(preservesign)",
         "denormal_fpenv(ieee, float: preservesign)",
@@ -112,7 +130,8 @@ def controls():
         '"no-infs-fp-math"="true"',
         '"use-soft-float"="true"',
     ):
-        bad.append(("%other) {", f"%other) {attr} {{"))
+        bad.append((FEATURES, f"{attr} {FEATURES}"))
+    bad.extend(target_changes())
     prefix, body = IR.split("define float")
     body, suffix = body.split("!0 =")
     mod = (

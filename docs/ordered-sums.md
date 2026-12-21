@@ -207,6 +207,47 @@ Conversely, GCC lost throughput on oversized vectors. The current
 header uses different group sizes. Treat these as tuning observations
 pending a preregistered comparison including competing row layouts.
 
+## Automatic versioning in LLVM
+
+[OrderedSum.cpp](../llvm/OrderedSum.cpp) runs before the vectorizer
+when explicitly loaded at `-O3`. It looks for a rotated single-block
+loop with an index starting at zero, a sum starting at positive zero
+and a unique live result immediately narrowed to float. One or two
+ordinary contiguous input streams supply the terms. In the two-input
+case the multiplication may appear before or after widening. In the
+latter case [LLVM's fmuladd](https://llvm.org/docs/LangRef.html#llvm-fmuladd-intrinsic)
+also permits separate multiplication and addition. Each finite
+binary32 factor is an integer below `2^24` in magnitude times a power
+of two from `2^−149` to `2^104`. Its product with another such factor
+needs at most 48 significant bits. All nonzero products have magnitudes
+between `2^−298` and `2^256`, hence are exactly representable as doubles.
+The pass leaves required `llvm.fma` calls alone.
+
+The compiler emits a 32-lane sum and magnitude reduction, folding
+corresponding halves before a scalar tail. It uses the split radius
+and retains the original narrowing on the common exit. Failure at
+the length test jumps directly to the old loop. A failed certificate
+repeats the reads and the computation. The tests use initialized,
+stable arrays including aliases and the [same machine and environment
+conditions](ordered-llvm.md#conditions-where-the-argument-stops) as the
+square pass. Both passes now check [SSE2](ordered-llvm.md#excess-precision-with-sse2-disabled).
+An explicit freeze before branching prevents poison from directly
+controlling the speculative path. Full refinement on arbitrary IR,
+code motion by subsequent passes and memory behavior remain unproved.
+
+[Tests](../tests/kernels/signed_llvm.py) exercise Clang with contraction
+on and off, an instrumented `opt` version, and a mutant with the guard
+forced true. On the 9950X, x86-64, x86-64-v3 and znver5 builds matched
+the integer reference for both contraction policies on the input
+multiply-add. The endpoint operations remain split. The tests also
+isolate the length branch at and beyond the largest legal sizes without
+allocating or summing those rows. Negative controls include altered
+strides, an extra store with unchanged instruction count, extra uses,
+fast flags, operand bundles and conflicting target features. An
+independent check of the C objects looks for packed binary64 addition
+in each versioned function. These checks establish behavior on a
+finite panel. They do not prove the matcher or the LLVM backend.
+
 ## Relationship to earlier work
 
 [Rump, *Computable backward error bounds for basic algorithms in linear

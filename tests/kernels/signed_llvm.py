@@ -7,7 +7,7 @@ import struct
 import tempfile
 from pathlib import Path
 
-from ordered_llvm import HERE, change, require, run
+from ordered_llvm import FEATURES, HERE, change, require, run, target_changes
 from ordered_sum import cases
 from ordered_sum_ref import DNAN, QNAN, SUM, WIDE, guard, narrow, reductions
 from square_mean import verify
@@ -99,6 +99,7 @@ def controls():
         change(madd, "double %v, double %s)", "double %s, double %v)"),
         change(madd, "double %s)", 'double %s) [ "deopt"(i64 %i) ]'),
         change(madd, "double %s)", "double %s) convergent"),
+        change(madd, "double %s)", "double %s) strictfp"),
     ]
     for src, inst in (
         (single, "fpext"),
@@ -142,7 +143,8 @@ def controls():
         '"no-infs-fp-math"="true"',
         '"use-soft-float"="true"',
     ):
-        bad.append(change(wide, "%n) {", f"%n) {attr} {{"))
+        bad.append(change(wide, FEATURES, f"{attr} {FEATURES}"))
+    bad.extend(change(wide, old, new) for old, new in target_changes())
     prefix = wide[: wide.index("define float")]
     suffix = wide[wide.index("!0 =") :]
     batch = (

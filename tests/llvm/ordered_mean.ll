@@ -1,7 +1,7 @@
 ; The positive control. tests/kernels/ordered_llvm.py constructs near misses from this.
 target triple = "x86_64-unknown-linux-gnu"
 
-define float @test(ptr noundef %p, i64 noundef %n, i64 noundef %other) {
+define float @test(ptr noundef %p, i64 noundef %n, i64 noundef %other) "target-features"="+sse,+sse2" {
 entry:
   %zero = icmp eq i64 %n, 0
   br i1 %zero, label %empty, label %pre

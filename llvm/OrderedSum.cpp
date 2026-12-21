@@ -1,6 +1,6 @@
 // Optional LLVM 23 plugin for ordered sums observed through a narrowing.
 // It has no runtime dependency. Numerical contract in docs/ordered-sums.md.
-#include "llvm/ADT/FloatingPointMode.h"
+#include "OrderedTarget.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/Analysis/LoopInfo.h"
 #include "llvm/IR/IRBuilder.h"
@@ -91,7 +91,7 @@ class Matcher {
       auto *Call = dyn_cast<IntrinsicInst>(Step);
       if (!Call || Call->getIntrinsicID() != Intrinsic::fmuladd ||
           Call->hasOperandBundles() || Call->isConvergent() ||
-          Call->getArgOperand(2) != S)
+          Call->hasFnAttr(Attribute::StrictFP) || Call->getArgOperand(2) != S)
         return false;
       R.Wide = true;
       R.X = input(Call->getArgOperand(0), true);
@@ -310,25 +310,8 @@ static void version(Reduction R) {
 
 struct OrderedSum : OptionalPassInfoMixin<OrderedSum> {
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-    auto &DL = F.getDataLayout();
-    if (!F.getParent()->getTargetTriple().isX86_64() || F.hasOptSize() ||
-        DL.getIndexSizeInBits(0) != 64 ||
-        DL.getTypeAllocSize(Type::getFloatTy(F.getContext())) != 4 ||
-        F.getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE() ||
-        F.getDenormalMode(APFloat::IEEEdouble()) != DenormalMode::getIEEE())
+    if (!asif::orderedTarget(F))
       return PreservedAnalyses::all();
-    for (auto Attr : {Attribute::StrictFP, Attribute::NoImplicitFloat,
-                      Attribute::SanitizeAddress, Attribute::SanitizeMemory,
-                      Attribute::SanitizeThread, Attribute::SanitizeHWAddress})
-      if (F.hasFnAttribute(Attr))
-        return PreservedAnalyses::all();
-    for (StringRef Attr :
-         {"no-nans-fp-math", "no-infs-fp-math", "unsafe-fp-math",
-          "no-signed-zeros-fp-math", "use-soft-float"})
-      if (F.hasFnAttribute(Attr) &&
-          F.getFnAttribute(Attr).getValueAsString() == "true")
-        return PreservedAnalyses::all();
-
     SmallVector<Reduction, 2> Work;
     for (Loop *L : AM.getResult<LoopAnalysis>(F).getLoopsInPreorder()) {
       Reduction R{};
