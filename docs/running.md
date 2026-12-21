@@ -836,3 +836,60 @@ It rejects a changed trajectory so it cannot silently relabel a forced
 step as greedy. A different software stack can legitimately fail that
 check. The runtime, compiler and device records are in the compressed
 logs, readable with `gzip -dc`.
+
+### Exact head replay
+
+[Contract and evidence](exact-head.md). For the synthetic controls,
+Lean audit and replay without downloading weights run the following
+inside the shell on z.
+
+```sh
+make head-test check-dot16 qwen-ledger
+LEAN_NUM_THREADS=1 make proof
+LEAN_NUM_THREADS=1 lake env "$(lean --print-prefix)/bin/leanchecker" \
+    --fresh --verbose AsIf.Optimizations.HeadAccess
+llvm-objdump -d build/head-screen | grep -E 'vpmovsxbw|vpdpwssd|vpmovsxdq'
+```
+
+For the model run use the Qwen3 setup above, with the pinned 8B files,
+the same `q`, `out` and `base` variables and a fresh paths directory.
+Saving the states also saves per-token outputs. Keep both private.
+
+```sh
+taskset -c 15 python3 -B "$q/paths.py" --base "$base" --save "$out/paths"
+taskset -c 15 python3 -BO "$q/screen.py" --base "$base" \
+    --states "$out/paths" --frame "$out/head-16.bin" > "$out/screen.txt"
+cmp "$q/evidence/screen.txt" "$out/screen.txt"
+shard=model-00005-of-00005.safetensors
+file="$base/Qwen/Qwen3-8B/$shard"
+build/head-screen "$file" --bounds < "$out/head-16.bin" > "$out/head-zen5.bin"
+sha256sum "$file" "$out"/head-*.bin
+```
+
+For the Apple check, keep the relative paths of `kernels/head.h` and
+`tests/inference/qwen/screen.c`. Use the same frame and final shard.
+On the second host set `q`, `file` and `out` appropriately and verify
+the shard and frame before comparing the resulting files. Use the
+[manifest](../tests/inference/qwen/models.json) for the shard and the
+[recorded digests](exact-head.md#measured-pruning-on-saved-states)
+for the frame and result.
+
+```sh
+mkdir -p build
+clang -std=c11 -O3 -fno-fast-math -ffp-contract=off -mcpu=native \
+    "$q/screen.c" -o build/head-screen
+clang -std=c11 -O3 -fno-fast-math -ffp-contract=off -mcpu=native \
+    -DASIF_HEAD_PORTABLE -fno-vectorize -fno-slp-vectorize "$q/screen.c" -o build/head-scalar
+for variant in screen scalar; do
+    "build/head-$variant" "$file" --bounds < "$out/head-16.bin" > "$out/interval-$variant.bin" || exit 1
+done
+cmp "$out/interval-screen.bin" "$out/interval-scalar.bin"
+shasum -a 256 "$out/interval-screen.bin"
+```
+
+Compare the native interval file directly to `head-zen5.bin` on
+return. A failed process can have written a valid prefix. For the
+small trace check, build `trace3.c` with the same floating-point flags
+and `-fno-lto` and pass the binary path to `python3 -BO "$q/trace3.py"`
+from a checkout with the sibling Python modules. The test requires
+no model files.

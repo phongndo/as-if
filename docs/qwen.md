@@ -1,6 +1,6 @@
 # Where Qwen3 changes its mind
 
-[Run the study](running.md#qwen3-replay) · [Schedule evidence](../tests/inference/qwen/evidence/index.json) · [SmolLM2 single-key experiment](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision)
+[Run the study](running.md#qwen3-replay) · [Schedule evidence](../tests/inference/qwen/evidence/index.json) · [SmolLM2 single-key experiment](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision) · [Exact decision bounds](exact-head.md)
 
 ## A changed decision after the cache was built
 

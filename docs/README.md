@@ -30,6 +30,7 @@ kernel covers only part of a full model run.
 
 | Question | Studies |
 | --- | --- |
+| When can exact greedy decoding skip work? | [Residual bounds and the limits of rounded traces](exact-head.md) |
 | Can a cache move between CPU and CUDA? | [Qwen3 transfers, batching and exact decisions](qwen.md) |
 | Why does batching change output? | [llama.cpp setup](llama.md), [arithmetic order](matrix.md), [matrix measurements](tiles-results.md), [final scores](readout.md) |
 | What changes with parallel execution? | [Worker scheduling](team.md), [inputs](team-data.md), [results](team-results.md) |

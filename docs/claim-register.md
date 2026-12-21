@@ -32,6 +32,8 @@ when the same identifier covers all of them.
 | CLM-028 | Ordinary Qwen3 execution is invariant under batching and prompt splits | Refuted | [Schedules on three model sizes](qwen.md#comparing-shapes-within-one-execution-environment) |
 | CLM-029 | Fixing projection and attention geometry suffices for arbitrary chunking | Refuted | [Tested batch controls and a seven-token failure](qwen.md#pinning-attention-as-well) |
 | CLM-030 | Matching native decisions imply lossless interchange of BF16 prefix states | Refuted | [Crossed CPU and L4 continuations](qwen.md#crossing-the-cache-and-decoder) |
+| CLM-031 | The integer residual guard preserves the least-index exact BF16 dot winner under its domain and packing contract | Independently verified for the mathematical algorithm, reproduced under stated assumptions for C | [Proof, direct all-row comparison and CPU replication](exact-head.md#an-exact-decision-with-precomputed-weight-summaries) |
+| CLM-032 | With only sequential FP32 partial sums and no preprocessing, every weight past the first per row may be necessary for an exact decision | Independently verified | [Sharp adaptive query bound, positive BF16 inputs, at least three columns](exact-head.md#how-much-raw-weight-information-is-necessary) |
 
 ## Evidence Type Legend
 
