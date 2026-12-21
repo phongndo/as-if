@@ -119,3 +119,38 @@ class DotStudies(unittest.TestCase):
         self.load(evidence.SCALE[0])
         self.data["cpu_ticks_total_busy"]["cpu4"][0] -= 20
         self.check_bad("invalid CPU ticks")
+
+    def test_byte_order(self):
+        self.load(evidence.BYTE[0])
+        key = "nvb-up-hot-c_stock8-vs-c_auto8-s11"
+        other = self.rows["nvb-up-hot-c_stock4-vs-c_auto4-s11"]
+        row = self.rows[key]
+        self.assertEqual(row["input_sha256"], other["input_sha256"])
+        self.assertNotEqual(row["output_sha256"], other["output_sha256"])
+        self.files[key + ".csv"] = self.files[key + ".csv"].replace(
+            row["output_sha256"].encode(), other["output_sha256"].encode()
+        )
+        row["output_sha256"] = other["output_sha256"]
+        self.check_bad("oracle output")
+
+    def test_byte_equal_code_control(self):
+        self.load(evidence.BYTE[1])
+        key = "nvb-alt-up-hot-c_manual8-vs-c_auto8-s47"
+        del self.rows[key]
+        del self.files[key + ".csv"]
+        self.check_bad("missing or extra comparisons")
+
+    def test_byte_excluded(self):
+        evidence.byte_exclusions()
+        for name, check, message in (
+            ("nvb-alt", evidence.rejected_window, "missing window contention"),
+            ("nvh", evidence.rejected_ticks, "missing tick rejection"),
+        ):
+            files = record.load(evidence.ROOT / (name + ".rejected1.tar.gz"))
+            m = json.loads(files["manifest.json"])
+            m["status"] = "complete"
+            with self.assertRaisesRegex(ValueError, message):
+                check(m)
+        self.load(evidence.BYTE[0])
+        self.data["status"] = "excluded"
+        self.check_bad("unexpected status")

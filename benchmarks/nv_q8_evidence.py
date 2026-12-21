@@ -134,6 +134,70 @@ SCALE = (
 )
 
 
+class Byte(Plan):
+    driver = "benchmarks/nv_byte.py"
+    revision = "0a7d70dcb055d3110d15388f691b9a9f0752be2c"
+    artifacts = "e5b1c60ce2578400ffe090dda7b2d3ee604fab680d78804b3b2c184b58587cb2"
+
+
+BYTE = (
+    Byte(
+        "nvb",
+        "c9844cdfb875d2246dfdce33c6c78d775bc151809bd8fb1bad578c693da1a663",
+        "04559bc8b740f81622d4dd23bbcebd3bb5ed69a4da693d4c314ba3908ebe8d73",
+    ),
+    Byte(
+        "nvb-alt",
+        "af0346c0e81b1af17e243e534383109f07775ec4919330b150ad3c5dec38192c",
+        "10561c9b58135e3acaf33ecae8e2af8cfddba5fdf937470734eab86b58ac4d90",
+    ),
+)
+
+
+def byte_schedule(layout):
+    for seed in (11, 29, 47):
+        for projection in ("up", "down"):
+            for case, copies in (("hot", 1), ("stream", 64)):
+                for width, order in ((8, "amd"), (4, "apple")):
+                    pairs = ["c_stock#-vs-c_auto#", "g_stock#-vs-g_manual#"]
+                    if copies == 1:
+                        pairs += ["c_manual#-vs-c_auto#", "g_manual#-vs-c_auto#"]
+                    for template in pairs:
+                        pair = template.replace("#", str(width))
+                        yield (
+                            f"{layout}-{projection}-{case}-{pair}-s{seed}",
+                            ((projection, order), copies, seed),
+                        )
+
+
+def hint_schedule(layout):
+    pairs = (
+        "g_grouped-vs-g_stream",
+        "g_single-vs-g_stream",
+        "g_interleave-vs-g_stream",
+        "ggml-vs-g_stream",
+        "g_nop-vs-g_stream",
+        "g_here-vs-g_stream",
+        "g_auto-vs-g_stream",
+        "c_grouped-vs-c_stream",
+        "g_stream-vs-g_three",
+        "g_stream-vs-g_cover",
+        "g_stream-vs-c_auto8",
+    )
+    sparse = ("g_first-vs-g_stream",) + tuple(
+        f"g_d{d}-vs-g_stream" for d in (0, 16, 32, 48, 80, 96, 112, 127)
+    )
+    for seed in (11, 29, 47):
+        for projection in ("up", "down"):
+            for case, copies in (("hot", 1), ("stream", 64)):
+                tests = pairs + sparse if (projection, copies) == ("up", 64) else pairs
+                for pair in tests:
+                    yield (
+                        f"{layout}-{projection}-{case}-{pair}-s{seed}",
+                        ((projection, "amd"), copies, seed),
+                    )
+
+
 def scale_schedule(plan):
     # Reconstruct the preregistered comparisons independently of the driver.
     pairs = (
@@ -245,6 +309,8 @@ def edge_pins():
 def study(plan, files):
     if isinstance(plan, Edge):
         cases, ids = edge_schedule, edge_pins()
+    elif isinstance(plan, Byte):
+        cases, ids = lambda p: byte_schedule(p.name), pins()
     elif isinstance(plan, Scale):
         cases, ids = scale_schedule, pins()
     elif isinstance(plan, (Direct, Merge)):
@@ -267,7 +333,7 @@ def study(plan, files):
         cases,
         hashes,
         observed_cpus=[f"cpu{i}" for i in range(32)],
-        **({"gcc": "gcc (GCC) 16.2.0"} if isinstance(plan, Scale) else {}),
+        **({"gcc": "gcc (GCC) 16.2.0"} if isinstance(plan, (Scale, Byte)) else {}),
     )
     record.validate(files)
     return results
@@ -333,10 +399,81 @@ def scale_exclusion():
     raise ValueError("invalid tick count accepted")
 
 
+def rejected_window(m):
+    # trial.Session._window aborts before utc_end is available.
+    last = m["windows"][-1]
+    require(
+        m["status"] == "excluded"
+        and m["reason"] == f"measuring thread contention in window: {last}"
+        and last["wait_ns"] * 100 > last["elapsed_ns"],
+        "missing window contention",
+    )
+    try:
+        record.host({**m, "status": "complete"})
+    except ValueError as e:
+        require(str(e) == "rejected target CPU contention", "different CPU rejection")
+        return
+    raise ValueError("contended window accepted")
+
+
+def rejected_ticks(m):
+    require(
+        m["status"] == "excluded" and m["reason"] == "invalid CPU ticks",
+        "missing tick rejection",
+    )
+    try:
+        paired_evidence.counters(m)
+    except ValueError as e:
+        require(str(e) == m["reason"], "different tick rejection")
+        return
+    raise ValueError("invalid tick count accepted")
+
+
+def byte_exclusions():
+    # No accepted stream session at this revision. Check the reason
+    # and the original comparison list without using excluded estimates.
+    attempts = (
+        (
+            "nvb-alt.rejected1",
+            "b54a7973644b2f5318177e6238c3e3599101acc24e347910727220a9bfc73593",
+            rejected_window,
+        ),
+        (
+            "nvh.rejected1",
+            "a061b0fca991c2404e8ef8b5bbb9fe00e1e450e3e52c9e0322243e09e9a64689",
+            rejected_ticks,
+        ),
+        (
+            "nvh.rejected2",
+            "837e15a8c4bc7f94b506e3f5eab5620aaebf86ab305dd44004820a8fff41520e",
+            rejected_ticks,
+        ),
+        (
+            "nvh-alt.rejected1",
+            "03ea6754ace56652d23d7f0a22f4f558cf3e9d6636c5b9b5c6407d53ef302ccb",
+            rejected_ticks,
+        ),
+    )
+    for name, expected, replay in attempts:
+        path = ROOT / f"{name}.tar.gz"
+        require(digest(path.read_bytes()) == expected, "excluded run archive")
+        files = record.load(path)
+        m = json.loads(files["manifest.json"], object_pairs_hook=record.unique_fields)
+        layout = name.split(".")[0]
+        cases = byte_schedule if layout.startswith("nvb") else hint_schedule
+        require(
+            m["revision"] == Byte.revision
+            and list(m["runs"]) == [k for k, _ in cases(layout)]
+            and set(files) == {"manifest.json", *(f"{key}.csv" for key in m["runs"])},
+            "excluded comparison list",
+        )
+        replay(m)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--study", choices=("packed", "direct", "merge", "edges", "scale")
+        "--study", choices=("packed", "direct", "merge", "edges", "scale", "byte")
     )
     match = parser.add_mutually_exclusive_group()
     match.add_argument("--current", action="store_true")
@@ -350,6 +487,8 @@ def main():
         exclusion()
     if a.study in (None, "scale"):
         scale_exclusion()
+    if a.study in (None, "byte"):
+        byte_exclusions()
     if a.full:
         from nv_q8 import fixtures
 
@@ -368,7 +507,8 @@ def main():
         "merge": MERGE,
         "edges": EDGES,
         "scale": SCALE,
-        None: PLANS + DIRECT + MERGE + EDGES + SCALE,
+        "byte": BYTE,
+        None: PLANS + DIRECT + MERGE + EDGES + SCALE + BYTE,
     }
     for plan in plans[a.study]:
         path = ROOT / f"{plan.name}.tar.gz"
@@ -389,7 +529,7 @@ def main():
                 )
     print(
         "NVFP4 paired timings verified",
-        a.study or "packed, direct, merge, edges and scale",
+        a.study or "packed, direct, merge, edges, scale and byte",
     )
 
 
