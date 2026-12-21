@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
 #ifdef NV_DIRECT
         if (m == ASIF_NV_X86_8)
             checked = direct_check(raw + 1, len, v + 1, 17 * b, out + 1, n);
-        CHECK(checked == (unsigned)m * 56 * n);
+        CHECK(checked == (unsigned)m * 64 * n);
 #endif
 #else
         schedule(&matrix, &x, out + 1, (AsIfNVOrder)m);

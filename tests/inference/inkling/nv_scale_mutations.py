@@ -10,6 +10,7 @@ import test_fusion
 
 KERNEL = "kernels/x86_64/nv_q8_scale.h"
 CHECK = "tests/inference/nv_direct_check.h"
+STREAM = "kernels/x86_64/nv_q8_stream.h"
 GUARD = "kernels/nv_q8_guard.h"
 DRIVER = "tests/inference/nv_q8.c"
 PROBE = "tests/inference/nv_scale_probe.c"
@@ -77,11 +78,17 @@ MUTATIONS = {
         "if (h == 31744) expanded += direct_scale(h, half);",
         "expanded == 16 * hits",
     ),
+    "stream-code": (
+        STREAM,
+        "asif_nv_direct_finish(v[i])",
+        "2.0f * asif_nv_direct_finish(v[i])",
+        COMPARE,
+    ),
     "no-rows": (
         DRIVER,
         "if (m == ASIF_NV_X86_8)",
         "if (m == -1)",
-        "checked == (unsigned)m * 56 * n",
+        "checked == (unsigned)m * 64 * n",
     ),
 }
 GUARD_CHANGES = {
@@ -137,6 +144,7 @@ def main():
             PROBE,
             "tests/inference/nv_peak.c",
             KERNEL,
+            STREAM,
             DRIVER,
             GUARD,
             CHECK,
@@ -197,7 +205,7 @@ def main():
             arm, amd = answer[:4] * 16, answer[4:] * 16
             if not old:
                 require(
-                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 15,
+                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 17,
                     "baseline",
                 )
             else:
