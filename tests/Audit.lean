@@ -160,6 +160,14 @@ run_cmd do
 #print axioms AsIf.X86.PinDelayed.Related.normal
 #print axioms AsIf.X86.PinDelayed.scale_normal
 #print axioms AsIf.X86.PinDelayed.no_tiny_iff
+#print axioms AsIf.X86.ByteLookup.compress
+#print axioms AsIf.X86.ByteLookup.necessary
+#print axioms AsIf.X86.ByteLookup.sufficient
+#print axioms AsIf.X86.ByteLookup.unique
+#print axioms AsIf.X86.ByteLookup.exists_iff
+#print axioms AsIf.X86.ByteLookup.reuse_iff
+#print axioms AsIf.X86.ByteLookup.nibble_iff
+#print axioms AsIf.X86.ByteLookup.unmasked_iff
 #print axioms AsIf.X86.Dot.Direct.encode_eq
 #print axioms AsIf.X86.Dot.Direct.fast_eq
 #print axioms AsIf.X86.Dot.Direct.row_eq
