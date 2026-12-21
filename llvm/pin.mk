@@ -22,4 +22,8 @@ pin-mir: build/nvqd-row.o build/pin-row.o build/pin-merge.o $(PIN_PASS)
 
 ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: pin-mir
+.PHONY: pin-decoded
+check portable-proof: pin-decoded
+pin-decoded: proof build/pin-row.o build/pin-merge.o
+	python3 -BO tests/llvm/pin_bytes.py
 endif

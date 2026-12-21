@@ -97,6 +97,9 @@ BY_TARGET = {
         "Scalar driver rejected launch and join errors before totals",
         "LLVM reciprocal root driver rejected simulated success with zero workers",
     ),
+    "pin-decoded": (
+        "PinMerge Lean and ELF slices matched, mutation rejected for both programs",
+    ),
     "pin-mir": (
         "PinMerge MIR controls and two VEX source edits verified without SIMD execution",
     ),

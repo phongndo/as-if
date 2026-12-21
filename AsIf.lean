@@ -104,6 +104,7 @@ import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
 import AsIf.X86.BF16Row
+import AsIf.X86.Pins
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
 import AsIf.X86.DotMerge

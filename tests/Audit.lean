@@ -117,6 +117,9 @@ run_cmd do
 #print axioms AsIf.Grid.round_optimal
 #print axioms AsIf.Grid.round_mono
 #print axioms AsIf.Grid.direct_correct
+#print axioms AsIf.X86.Pins.equivalent
+#print axioms AsIf.X86.Pins.discarded_finite_iff
+#print axioms AsIf.X86.Pins.wrong_immediate
 #print axioms AsIf.X86.Dot.Direct.encode_eq
 #print axioms AsIf.X86.Dot.Direct.fast_eq
 #print axioms AsIf.X86.Dot.Direct.row_eq
