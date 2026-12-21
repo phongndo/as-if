@@ -1,0 +1,23 @@
+torch 2.16.0+cpu transformers 4.51.3 5fec83d47888e44a0f3e0ffb2b067ce08e4712d3
+embedding and output SHA256 f56b71b6939a944afce2902799810e2acfaefbf0dbcacd8cda1add4eb710f05d f56b71b6939a944afce2902799810e2acfaefbf0dbcacd8cda1add4eb710f05d
+model 1.7B parameters 1720574976 arrays 311 payload 4063479808 output duplicate
+checked all parameter words
+match sequence 0 [1, 26] eaf615800417375b2113aa8790fb289a615d6090aad4920a7807d31bbb74b088
+match sequence 1 [1, 1] a868c829b502e5d27bd1d91823f6b8949d4d86e613cbc356c556c239aa9166aa
+match code 0 [2, 22] 09606015875cd7d3b0ff0a7e6586bece0b146236e84e0e1cef77fbfcade4d196
+match code 1 [2, 1] 0a9d27cf752ce0b0c08223b4607d6e8460bbd3c28acf280c07644d494c32d56d
+torch 2.16.0+cpu transformers 4.51.3 5fec83d47888e44a0f3e0ffb2b067ce08e4712d3
+model 4B parameters 4022468096 arrays 398 payload 8044936192 output embedding only
+checked all parameter words
+match sequence 0 [1, 26] 44f5ade7483eef8cb05eb0e0e1d689dcc2f6714c8e38fc27b119895e1f21487e
+match sequence 1 [1, 1] a6cdb7846fa94fb80aa289bcd9b239787b961a6459f941e13ad784f51a34763c
+match code 0 [2, 22] a08e05e1512f051e16bc157e32a4f666be6b07c8b57cd0035c10afbd50258441
+match code 1 [2, 1] 2c50ff17a0aea00cc822c5ac0ec802e2ac30969edd021900b79e77ab8e20d85c
+torch 2.16.0+cpu transformers 4.51.3 5fec83d47888e44a0f3e0ffb2b067ce08e4712d3
+embedding and output SHA256 458b4af1d22ed8d7d12235ed5249a4606c7606e35e775e7ea2244ba623b0312e 6e46ee56769d64b9a338f350100bdfca5f26a91c3fb5bf479ffcb36c733f7939
+model 8B parameters 8190735360 arrays 399 payload 16381470720 output distinct
+checked all parameter words
+match sequence 0 [1, 26] 77d481a5bf9040ee0d9fb5bd53c43cdc1b950ce5cc25ae9dcc5963c0a818cb88
+match sequence 1 [1, 1] 453ff4aebf65cbdf9b28666285e20bd9aae0936ef9eae09a79dfb87223ece1b7
+match code 0 [2, 22] d2b32aee56edc12a888da99a9942f833dbdfa75363b59587a7e890738fdf546e
+match code 1 [2, 1] 8d3b373e9ae2270fd77d2d6b7441c844f75eb21a87445cfb783596cd5f1e8c29

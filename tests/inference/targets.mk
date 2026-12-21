@@ -55,3 +55,8 @@ build/bf16-readout: tests/inference/qwen/readout.c tests/inference/targets.mk | 
 check: check-dot16
 check-dot16: build/bf16-readout
 	python3 -BO tests/inference/qwen/check_dot.py
+
+.PHONY: qwen-ledger
+check: qwen-ledger
+qwen-ledger:
+	python3 -BO tests/inference/qwen/ledger.py

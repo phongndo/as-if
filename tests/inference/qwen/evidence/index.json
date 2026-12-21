@@ -1,0 +1,103 @@
+{
+  "zen5-17-bf": {
+    "revision": "8f338233b965619d9b20ea95fa618bde225e5b00",
+    "key": "1.7B",
+    "device": "cpu",
+    "hardware": "Ryzen 9 9950X",
+    "dtype": "bfloat16",
+    "prompts": [
+      "sequence"
+    ],
+    "sources": [],
+    "sha256": "f86d9243178970be8f08370de24e17edbd2738e4fb4508491c07c169f1bced7b"
+  },
+  "zen5-17-half": {
+    "revision": "8f338233b965619d9b20ea95fa618bde225e5b00",
+    "key": "1.7B",
+    "device": "cpu",
+    "hardware": "Ryzen 9 9950X",
+    "dtype": "float16",
+    "prompts": [
+      "sequence",
+      "code"
+    ],
+    "sources": [
+      "tests/inference/qwen/models.json",
+      "tests/inference/qwen/prompts.json",
+      "tests/inference/qwen/checkpoint.py",
+      "tests/inference/qwen/sequence.py",
+      "tests/inference/qwen/reports.py",
+      "tests/inference/qwen/study.py"
+    ],
+    "sha256": "ac430e2d006eead43768bb6c54a086b102b7baa03fdc5fee046dddaeb98b400b"
+  },
+  "zen5-4-bf": {
+    "revision": "8f338233b965619d9b20ea95fa618bde225e5b00",
+    "key": "4B",
+    "device": "cpu",
+    "hardware": "Ryzen 9 9950X",
+    "dtype": "bfloat16",
+    "prompts": [
+      "sequence",
+      "code"
+    ],
+    "sources": [],
+    "sha256": "511a9bc731c81311542100963cad12e8c1078d621f3fa8609ad521ae7d16f94a"
+  },
+  "zen5-8-bf": {
+    "revision": "8f338233b965619d9b20ea95fa618bde225e5b00",
+    "key": "8B",
+    "device": "cpu",
+    "hardware": "Ryzen 9 9950X",
+    "dtype": "bfloat16",
+    "prompts": [
+      "sequence",
+      "code"
+    ],
+    "sources": [],
+    "sha256": "b9925a445f29e7deaca2708e4f2ad4d46e445336a8d43560e8d1cc367293ba1f"
+  },
+  "t4-17-half": {
+    "revision": "8f338233b965619d9b20ea95fa618bde225e5b00",
+    "key": "1.7B",
+    "device": "cuda",
+    "hardware": "Tesla T4",
+    "dtype": "float16",
+    "prompts": [
+      "sequence",
+      "code"
+    ],
+    "sources": [
+      "tests/inference/qwen/models.json",
+      "tests/inference/qwen/prompts.json",
+      "tests/inference/qwen/checkpoint.py",
+      "tests/inference/qwen/sequence.py",
+      "tests/inference/qwen/reports.py",
+      "tests/inference/qwen/study.py"
+    ],
+    "sha256": "df018d9ab0706eacacec0970f2045e42227ae3b1321bf0f5e4439aab7a2207a8"
+  },
+  "t4-4-half": {
+    "revision": "98286f1e5d37b5383c1457beb4c08f7c7c1ba576",
+    "key": "4B",
+    "device": "cuda",
+    "hardware": "Tesla T4",
+    "dtype": "float16",
+    "prompts": [
+      "sequence",
+      "code",
+      "story"
+    ],
+    "sources": [
+      "tests/inference/qwen/models.json",
+      "tests/inference/qwen/prompts.json",
+      "tests/inference/qwen/checkpoint.py",
+      "tests/inference/qwen/sequence.py",
+      "tests/inference/qwen/reports.py",
+      "tests/inference/qwen/dot16.py",
+      "tests/inference/qwen/study.py"
+    ],
+    "sha256": "3b6b04acd793ae13785ff125685741a6052d5e6cff30404acb55d31d4d244514",
+    "fixed": true
+  }
+}
