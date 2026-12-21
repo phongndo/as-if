@@ -11,6 +11,11 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+if TYPE_CHECKING or __package__:
+    from tools.gguf_index import directory
+else:
+    from gguf_index import directory
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "benchmarks"))
 
@@ -373,51 +378,10 @@ def check_elf_activation(lib_path: Path):
     )
 
 
-def read_gguf_string(f):
-    (n,) = struct.unpack("<Q", f.read(8))
-    return f.read(n).decode("utf-8")
-
-
-def skip_gguf_value(f, vtype):
-    fixed = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
-    if vtype in fixed:
-        f.read(fixed[vtype])
-    elif vtype == 8:
-        read_gguf_string(f)
-    elif vtype == 9:
-        et, count = struct.unpack("<IQ", f.read(12))
-        for _ in range(count):
-            skip_gguf_value(f, et)
-    else:
-        raise ValueError(f"unknown GGUF metadata type {vtype}")
-
-
 def check_gguf_offsets(model_path: Path):
     data = model_path.read_bytes()
     require(hashlib.sha256(data).hexdigest() == WEIGHTS, "GGUF model SHA-256 mismatch")
-    from io import BytesIO
-
-    f = BytesIO(data)
-    require(f.read(4) == b"GGUF", "not a GGUF file")
-    version, n_tensors, n_kv = struct.unpack("<IQQ", f.read(20))
-    require(version == 3, f"unexpected GGUF version {version}")
-    alignment = 32
-    for _ in range(n_kv):
-        key = read_gguf_string(f)
-        (vtype,) = struct.unpack("<I", f.read(4))
-        if key == "general.alignment" and vtype == 4:
-            (alignment,) = struct.unpack("<I", f.read(4))
-        else:
-            skip_gguf_value(f, vtype)
-    tensors = {}
-    for _ in range(n_tensors):
-        name = read_gguf_string(f)
-        (ndims,) = struct.unpack("<I", f.read(4))
-        dims = struct.unpack(f"<{ndims}Q", f.read(8 * ndims))
-        dtype, rel_off = struct.unpack("<IQ", f.read(12))
-        tensors[name] = (dims, dtype, rel_off)
-    pos = f.tell()
-    data_offset = ((pos + alignment - 1) // alignment) * alignment
+    data_offset, tensors = directory(data)
 
     expected_bf16 = [
         ("blk.29.ffn_up.weight", (K[0], M[0]), OFFSETS[0]),
@@ -451,7 +415,7 @@ def check_gguf_offsets(model_path: Path):
         )
 
     print(
-        f"GGUF binding PASS: {model_path.name} (v{version}, {n_tensors} tensors, "
+        f"GGUF binding PASS: {model_path.name} (v3, {len(tensors)} tensors, "
         f"data_offset={data_offset}): all 6 readout tensor offsets & shapes verified"
     )
 
