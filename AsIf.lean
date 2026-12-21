@@ -205,6 +205,7 @@ import AsIf.Optimizations.Striped
 import AsIf.Optimizations.OrderedStripes
 import AsIf.Optimizations.SignedStripes
 import AsIf.Optimizations.SignedMixed
+import AsIf.Optimizations.SignedFinite
 import AsIf.Optimizations.MeanRank
 import AsIf.Optimizations.CastWindow
 import AsIf.Optimizations.ReciprocalGap
