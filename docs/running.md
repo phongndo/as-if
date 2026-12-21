@@ -444,3 +444,37 @@ make build/tiny-sine
 JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
     taskset -c 14,15 .local/jax/bin/python -B tests/cross/jax_tiny.py
 ```
+
+### Inference words
+
+Use the [JAX environment](#local-jax-cpu-comparison) and pinned Q4_0 model
+above for the [inference audit](inference-audit.md). These commands
+exercise CPU XLA on z. Replace the CPU list if necessary.
+
+```sh
+make build/smol-words
+python3 -B tests/inference/replay.py --write build/smol.words
+jax_cpu() {
+    JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+        XLA_FLAGS="--xla_cpu_enable_fast_math=false ${XLA_DUMP:-}" \
+        taskset -c 14,15 .local/jax/bin/python -Bu "$@"
+}
+jj file show -r 75a79f76 kernels/tpu/asif_tpu_v6e.py >build/inherited-v6e.py
+jj file show -r 75a79f76 kernels/tpu/asif_smol_tpu.py >build/inherited-smol.py
+XLA_DUMP="--xla_dump_to=$PWD/build/q4-xla" jax_cpu tests/cross/q4_jax.py \
+    --source build/inherited-v6e.py --explore
+llvm-objdump -d --no-show-raw-insn build/q4-xla/*projection_suite*.o
+jax_cpu build/inherited-v6e.py --json build/suite.json
+jax_cpu -O build/inherited-v6e.py --json build/suite-noassert.json
+python3 -B tests/inference/inherited.py --mode baseline
+jax_cpu build/instrumented-smol.py --gguf .local/refs/smol-q4_0.gguf --json build/old.json
+python3 -B tests/inference/replay.py --compare build/inherited-{seq,bat}.words
+```
+
+Run each command individually. The inherited projection, suite without
+`-O`, instrumented baseline and final comparison are expected to fail
+on the recorded CPU configuration. In a Git clone, `git show
+75a79f76:path/to/file` can supply the same sources. Repeat the last
+three commands with `--mode linear`, `rotate`, `both`, `post` or `all`
+to isolate the barrier interventions. The last variant should pass.
+The full traces remain in ignored `build/`.

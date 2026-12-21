@@ -1,0 +1,111 @@
+# What an inference match checks
+
+CLM-017, CLM-019 and the optimizer part of CLM-022. [Replay](running.md#inference-words).
+Inherited revision `75a79f767b7779d53a85dfc01bfbd352a951f669`. On z (Ryzen
+9 9950X, Linux x86-64), JAX and jaxlib 0.12.1, CPU, x64 enabled, highest
+matmul precision, `--xla_cpu_enable_fast_math=false`, two CPUs 14,15. These
+are correctness tests. None of the incidental timings are used.
+
+## A quantized projection can acquire a floating-point contraction
+
+**Refuted** for the inherited JAX expression on this CPU configuration.
+For a row of 128 blocks of 32 inputs, let `d` be the signed integer dot of
+Q4 nibbles biased by 8 and Q8 bytes. The low nibbles correspond to the
+first 16 activations. Even the bound `32 × 8 × 128` fits both int32 and
+the binary32 significand. The contract for each block, starting from +0,
+is binary32 nearest even at each R.
+
+```text
+s = R(weight_scale * activation_scale)
+a = R(a + R(s * d))
+```
+
+[The oracle](../tests/cross/q4_jax.py) separately regenerates all input
+bytes and scale words, including rounding the scale constants from decimal
+rationals, using [integer binary32 arithmetic](../tests/cross/binary32.py).
+It extracts the suite's JIT expression and inputs, then compares every
+output word to both this recurrence and `R(a + s*d)`. The four inherited
+arrays in argument order have concatenated SHA-256
+`d26e9aa819b02880ffb3ac60c6ba98dd9773d1a3f84d8fc1b27532a6f12990fc`.
+
+First divergence at row 0, zero-based block 2. The accumulator is
+`3e8679aa`, `s=3a66310d`, `d=4710`. Separate roundings give `408cc0ef`,
+a single rounding gives `408cc0ee`. After all blocks, 794 of 1,024 words
+differ between the two references.
+
+| Expression before adding to a | Differences from separate | Differences from fused | Word hash |
+|---|---:|---:|---|
+| Inherited `lax.mul` | 794 | 0 | `b40ef28f070a6264` |
+| binary64 product converted back to binary32 | 794 | 0 | `b40ef28f070a6264` |
+| Barrier around binary32 product | 0 | 794 | `88f781674f057025` |
+
+The emitted CPU objects for the first two forms contained `vfmadd213ps`.
+The third had separate `vmulps` and `vaddps`. Promotion alone failed even
+though a product of two finite binary32 numbers is exactly representable
+in binary64. JAX documents
+[optimization_barrier](https://docs.jax.dev/en/latest/_autosummary/jax.lax.optimization_barrier.html)
+as preventing fusion across it. A barrier does not implement gradual
+underflow or turn a binary64 multiply-add into a binary32 FMA.
+
+On this input the v6e driver normally exits at the projection check.
+`python -O` disables its numerical assertions. That invocation exited
+successfully with eight different entries among the 13 recorded hashes
+relative to the barrier version (Q4, transformer hidden/logits/all-B,
+autoregressive K/V/hidden, AdamW). The token checks still matched. This
+also prevents using the exit status alone to authenticate old reports.
+The TPU-named labels on CPU runs describe no hardware measurement on a TPU.
+
+## Same prompt and tokens, different logits and persistent state
+
+**Reproduced under stated assumptions** for B=1 vs B=41 on the pinned
+41-token prompt within the inherited JAX CPU configuration. **Refuted**
+for equality to the native CPU path in the same experiment. This is
+independent evidence about portability, without a new physical TPU run.
+
+The [C control](../tests/inference/trace.c) uses the project's own model
+and x86-64 normalization routine, Clang 23.1.5, native AVX-512, `-O3
+-fno-fast-math -ffp-contract=off -fno-lto`, nearest rounding. It is a
+differential reference for this operation order. The C and JAX paths
+share the numerical design and input weights. Neither establishes ideal
+real-valued inference or equivalence to other SmolLM2 implementations.
+
+The [reader](../tests/inference/replay.py) requires Q4_0 GGUF SHA-256
+`dd00ccd6925c4ef847a70857c4c6f1aa9d52bd0ab726dafa26876cc4a4aa3307`.
+Compare little-endian uint32 greedy IDs [24], binary32 logits [24,49152],
+K and V [30,3,65,64] in that order. The final generated token is predicted
+but never fed back. Each cache has 64 live positions and one zero position
+per head (5,760 padding words). The older 797,952-float comparison counts
+the last logit vector and both padded caches. Its mismatch counter combines
+K and V at equal offsets with OR.
+
+For each JAX prefill schedule, all 24 argmaxes matched native C.
+Nevertheless logit word 0 was `c02fa620` vs `c02f6560` in C, K[64] was
+`bee9e672` vs `bee9e674` and V[313984] was `3cc5ec00` vs `3c7ef800`
+(flat indices). The [instrumented baseline](../tests/inference/inherited.py)
+checks the original source digest and records the arrays outside the JIT.
+
+| Products with a barrier | Logit differences / 1,179,648 | K / 374,400 | V / 374,400 |
+|---|---:|---:|---:|
+| None | 1,179,627 | 90,593 | 21,886 |
+| Linear only | 1,179,627 | 90,593 | 21,886 |
+| Rotary only | 1,179,627 | 29,819 | 21,886 |
+| Linear and rotary | 1,179,627 | 29,819 | 21,886 |
+| From linear through end of script | 0 | 8,476 | 0 |
+| Every explicit `lax.mul` | 0 | 0 | 0 |
+
+The table compares sequential JAX to sequential C. The baseline and
+all-barrier results also held for batched JAX. In the penultimate row
+K[394] is `bd756900` vs `bd7568f0` even though every greedy logit agrees.
+These source-region interventions can change optimization elsewhere.
+They establish sufficiency for this example, without identifying a unique
+root cause at every changed word. Q4_0 half scales times a power-of-two
+activation scale, in particular, have a different significand distribution
+from the synthetic Q4 test.
+
+The 1,928,472-word C stream has SHA-256
+`e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197`.
+Both original JAX streams had
+`ae2b3a9c673df7adbb00f821f050308c7b6e37c9583fbb19c2de3920be39dc97`.
+Hashes identify runs. The comparisons above used all words, including
+signed zeros. They cannot establish equality on other prompts, shapes,
+backends or compiler versions.
