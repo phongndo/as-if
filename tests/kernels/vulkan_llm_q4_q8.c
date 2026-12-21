@@ -1,36 +1,16 @@
-/* Vulkan 1.1 host harness for Bit-Exact Q4_0 x Q8_0 Quantized LLM Linear Layer.
- * Runs kernels/vulkan/llm_q4_q8.spvasm on real AMD RDNA 2 GPU (or Lavapipe
- * software control) at BOTH B=1 and B=16 (M=1024, K=4096) and verifies
- * 0/16384 bit diffs against Zen 5 AVX-512 VNNI (hash 88f781674f057025). */
-#define _POSIX_C_SOURCE 200809L
+/* Vulkan 1.1 Q4_0 x Q8_0 projection. Check both executions at each
+ * batch size against host scalar dots computed before packing. */
+#include "vulkan_llm_check.h"
 #include "../../kernels/x86_64/llm_quantdot.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include "vulkan_llm.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
 } } while (0)
-
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static uint32_t f32_bits(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
-
-static uint64_t fnv1a_word32(const float *a, size_t n) {
-    uint64_t h = 14695981039346656037ULL;
-    for (size_t i = 0; i < n; i++) {
-        h ^= (uint64_t)f32_bits(a[i]);
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
 
 static uint32_t hash32(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
@@ -130,7 +110,17 @@ static uint32_t *load_spv(const char *path, size_t *out_bytes) {
 typedef struct { uint32_t M, NB, batch, pad; } Params;
 
 int main(int argc, char **argv) {
-    if (argc < 2) { fprintf(stderr, "Usage: %s <llm_q4_q8.spv>\n", argv[0]); return 2; }
+    int software = 0;
+    const char *path = NULL;
+    for (int i = 1; i < argc; i++) {
+        if (!software && strcmp(argv[i], "--software") == 0) software = 1;
+        else if (!path && argv[i][0] != '-') path = argv[i];
+        else { path = NULL; break; }
+    }
+    if (!path) {
+        fprintf(stderr, "Usage: %s <llm_q4_q8.spv> [--software]\n", argv[0]);
+        return 2;
+    }
     enum { M = 1024, K = 4096, NB = K / 32, BATCH = 16 };
 
     AsIfQ4Block *W = malloc(M * NB * sizeof(AsIfQ4Block));
@@ -140,12 +130,17 @@ int main(int argc, char **argv) {
 
     gen_q4_weights(W, M, NB);
     for (int t = 0; t < BATCH; t++) {
-        gen_q8_token(X + (size_t)t * NB, NB, (t == 0) ? 0xCAFEBABEu : (0xCAFEBABEu + (uint32_t)t * 97u));
-        as_if_q4_q8_gemv_fast(W, X + (size_t)t * NB, y_cpu + (size_t)t * M, M, NB);
+        gen_q8_token(X + (size_t)t * NB, NB, 0xCAFEBABEu + (uint32_t)t * 97u);
+        for (size_t m = 0; m < M; m++)
+            y_cpu[t * M + m] = as_if_q4_q8_dot_scalar(W + m * NB, X + t * NB, NB);
     }
-    uint64_t cpu_hash = fnv1a_word32(y_cpu, M);
+    if (fnv1a_word32(y_cpu, M) != 0x88f781674f057025ULL ||
+        fnv1a_word32(y_cpu, BATCH * M) != 0xec11f24217704240ULL) {
+        fprintf(stderr, "FAIL quantdot host fixture changed\n");
+        return 1;
+    }
 
-    asif_check_strict_module(argv[1], ASIF_LLM_SPV("q4_q8"));
+    asif_check_strict_module(path, ASIF_LLM_SPV("q4_q8"));
     VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
     VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app };
     VkInstance inst;
@@ -154,7 +149,7 @@ int main(int argc, char **argv) {
     uint32_t qfam;
     VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    VK_CHECK(asif_compute_queue(inst, ASIF_ANY, &pd, &props, &qfam));
+    VK_CHECK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_ANY, &pd, &props, &qfam));
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -170,7 +165,7 @@ int main(int argc, char **argv) {
     vkGetDeviceQueue(dev, qfam, 0, &queue);
 
     size_t spv_sz = 0;
-    uint32_t *spv = load_spv(argv[1], &spv_sz);
+    uint32_t *spv = load_spv(path, &spv_sz);
     VkShaderModuleCreateInfo smci = {
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .codeSize = spv_sz, .pCode = spv
@@ -272,12 +267,10 @@ int main(int argc, char **argv) {
     VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, &cmd));
 
     const uint32_t batches[2] = { 1, BATCH };
-    double b1_ms = 0.0, b16_ms = 0.0;
     for (int bi = 0; bi < 2; bi++) {
         uint32_t cur_b = batches[bi];
         Params p = { M, NB, cur_b, 0 };
         memcpy(b_par.mapped, &p, sizeof(p));
-        memset(b_y.mapped, 0, BATCH * M * sizeof(float));
 
         VkCommandBufferBeginInfo cbbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         VK_CHECK(vkBeginCommandBuffer(cmd, &cbbi));
@@ -290,33 +283,17 @@ int main(int argc, char **argv) {
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
             .commandBufferCount = 1, .pCommandBuffers = &cmd
         };
-        /* Warmup + timed run */
-        VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
-        VK_CHECK(vkQueueWaitIdle(queue));
-        uint64_t t0 = now_ns();
-        VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
-        VK_CHECK(vkQueueWaitIdle(queue));
-        double ms = (double)(now_ns() - t0) * 1e-6;
-        if (bi == 0) b1_ms = ms; else b16_ms = ms;
-
-        const float *gpu_out = (const float *)b_y.mapped;
-        size_t diffs = 0;
-        for (size_t i = 0; i < (size_t)cur_b * M; i++)
-            if (f32_bits(gpu_out[i]) != f32_bits(y_cpu[i])) diffs++;
-        uint64_t gpu_hash = fnv1a_word32(gpu_out, M);
-        printf("Vulkan Q4_0 x Q8_0 [%s] B=%-2u (M=%d, K=%d): hash=%016llx cpu=%016llx diffs=%zu/%u (%.3f ms)\n",
-               props.deviceName, cur_b, M, K,
-               (unsigned long long)gpu_hash, (unsigned long long)cpu_hash,
-               diffs, cur_b * M, ms);
-        if (diffs != 0 || gpu_hash != cpu_hash) {
-            fprintf(stderr, "FATAL: Vulkan Q4_0 x Q8_0 bit mismatch on %s (B=%u)!\n",
-                    props.deviceName, cur_b);
-            return 1;
+        for (int submit = 1; submit <= 2; submit++) {
+            memset(b_y.mapped, 0xff, b_y.size);
+            VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
+            VK_CHECK(vkQueueWaitIdle(queue));
+            check_llm_rows("quantdot", cur_b, submit, BATCH, M, b_y.mapped, y_cpu);
+            printf("Vulkan quantdot B=%u submit=%d checked=%u row0=%016" PRIx64
+                   " all=%016" PRIx64 "\n", cur_b, submit, cur_b * M,
+                   fnv1a_word32(b_y.mapped, M), fnv1a_word32(b_y.mapped, (size_t)cur_b * M));
         }
     }
-    double gmacs_b16 = ((double)BATCH * M * K * 1e-6) / b16_ms;
-    printf("PASS: Vulkan Q4_0 x Q8_0 [%s] bit-exact at B=1 (%.3f ms) & B=%d (%.3f ms, %.1f GMAC/s)!\n",
-           props.deviceName, b1_ms, BATCH, b16_ms, gmacs_b16);
+    printf("PASS Vulkan quantdot [%s] vs scalar Q4_0 x Q8_0 dots\n", props.deviceName);
 
     vkDestroyCommandPool(dev, cpool, NULL);
     vkDestroyDescriptorPool(dev, dpool, NULL);

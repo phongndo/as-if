@@ -1,12 +1,7 @@
-/* Vulkan 1.1 verifier & physical AMD RDNA 2 GPU runner for Scale-Invariant
- * Power-of-Two Online Softmax (AsIf.Optimizations.OnlineSoftmax).
- *
- * Verifies:
- *   1. BIT-FOR-BIT identity with AMD Zen 5 AVX-512, Apple M5 Pro ARM64 CPU, and
- *      Apple M5 Pro 20-Core Metal 4 GPU (exact canonical hash 5c53b4e5dc8cbbfc!).
- *   2. Exact batch-size invariance (B = 1 vs B = 64 -> 0 bit diffs!).
- *   3. Runs on both physical AMD RDNA 2 GPU (RADV) and Lavapipe (--software).
- */
+/* Vulkan 1.1 power-of-two online softmax. Compare the finite test rows
+ * with a host two-pass reduction using the same polynomial and tree. */
+#include "../../kernels/x86_64/llm_softmax.h"
+#include "vulkan_llm_check.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -26,12 +21,6 @@ static void require(int ok, const char *why) {
     if (!ok) { fprintf(stderr, "FAIL: %s\n", why); exit(1); }
 }
 
-static inline uint32_t f2u(float x) {
-    uint32_t u;
-    memcpy(&u, &x, 4);
-    return u;
-}
-
 static uint64_t xorshift64(uint64_t *s) {
     uint64_t x = *s;
     x ^= x << 13;
@@ -44,7 +33,7 @@ static uint64_t xorshift64(uint64_t *s) {
 static uint64_t fnv1a_u32(const float *p, size_t n) {
     uint64_t h = 1469598103934665603ULL;
     for (size_t i = 0; i < n; i++) {
-        uint32_t u = f2u(p[i]);
+        uint32_t u = llm_word(p + i);
         for (int b = 0; b < 4; b++) {
             h ^= (uint8_t)((u >> (8 * b)) & 0xffu);
             h *= 1099511628211ULL;
@@ -222,10 +211,17 @@ int main(int argc, char **argv) {
     VK(vkMapMemory(dev, bsrc.mem, 0, bsrc.size, 0, (void **)&src_p));
     VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, (void **)&dst_p));
     VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, (void **)&prm_p));
+    float *reference = malloc((size_t)B * N * sizeof(float));
+    require(reference != NULL, "allocate softmax reference");
     for (uint32_t b = 0; b < B; b++) {
-        uint64_t seed = (b == 0) ? 0x20261219a51f0001ULL : (0x20261219a51f0001ULL + b * 997ULL);
-        gen_scores(src_p + (size_t)b * N, N, seed);
+        size_t offset = (size_t)b * N;
+        gen_scores(src_p + offset, N, 0x20261219a51f0001ULL + b * 997ULL);
+        asif_softmax_twopass_scalar(src_p + offset, reference + offset, N);
     }
+    /* Pin the host fixture too, so a changed seed cannot silently change both paths. */
+    require(fnv1a_u32(reference, N) == kCanonicalHash &&
+            fnv1a_u32(reference, (size_t)B * N) == 0xbd715c6e904a2dcbULL,
+            "softmax host fixture changed");
 
     VkDescriptorBufferInfo bi[3] = {
         { bsrc.buf, 0, bsrc.size }, { bdst.buf, 0, bdst.size }, { bprm.buf, 0, bprm.size },
@@ -240,12 +236,11 @@ int main(int argc, char **argv) {
     }
     vkUpdateDescriptorSets(dev, 3, ws, 0, NULL);
 
-    uint64_t hashes[2] = { 0, 0 };
     const uint32_t batches[2] = { 1, B };
     for (int run = 0; run < 2; run++) {
         prm_p[0] = batches[run];
         prm_p[1] = N;
-        memset(dst_p, 0, (size_t)B * N * 4);
+        memset(dst_p, 0xff, bdst.size);
         VK(vkResetCommandBuffer(cmd, 0));
         VkCommandBufferBeginInfo bi_cmd = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -262,19 +257,14 @@ int main(int argc, char **argv) {
         };
         VK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
         VK(vkQueueWaitIdle(queue));
-        hashes[run] = fnv1a_u32(dst_p, N);
+        check_llm_rows("softmax", batches[run], 1, B, N, dst_p, reference);
+        printf("Vulkan softmax B=%u checked=%u row0=%016" PRIx64 " all=%016" PRIx64 "\n",
+               batches[run], batches[run] * N, fnv1a_u32(dst_p, N),
+               fnv1a_u32(dst_p, (size_t)batches[run] * N));
     }
+    printf("PASS Vulkan softmax [%s] vs two-pass host reference\n", props.deviceName);
 
-    printf("[PASS] Vulkan %s Power-of-Two Online Softmax (N=%u):\n"
-           "       B=1  row0 hash = %016llx\n"
-           "       B=64 row0 hash = %016llx\n"
-           "       Zen5+ARM64+Metal canonical hash = %016llx\n",
-           software ? "Lavapipe" : "AMD RDNA 2 GPU", N,
-           (unsigned long long)hashes[0], (unsigned long long)hashes[1],
-           (unsigned long long)kCanonicalHash);
-    require(hashes[0] == kCanonicalHash && hashes[1] == kCanonicalHash,
-            "Vulkan Softmax cross-silicon hash mismatch!");
-
+    free(reference);
     vkUnmapMemory(dev, bsrc.mem);
     vkUnmapMemory(dev, bdst.mem);
     vkUnmapMemory(dev, bprm.mem);

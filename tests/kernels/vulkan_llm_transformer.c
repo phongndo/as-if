@@ -1,43 +1,20 @@
-/* Vulkan 1.1 Host Harness for the Complete Bit-Exact Llama-3 Transformer Layer + LM Head.
- * Executes ALL 8 stages entirely on AMD RDNA 2 GPU (or Lavapipe software control) inside
- * ONE Vulkan command buffer:
- *   llm_rmsnorm_32.spv -> llm_e8m0_quant.spv -> llm_q4_q8.spv -> llm_mha_pow2.spv ->
- *   llm_e8m0_quant.spv -> llm_q4_q8.spv -> llm_vec_add.spv -> llm_rmsnorm_32.spv ->
- *   llm_e8m0_quant.spv -> llm_q4_q8.spv (Gate & Up) -> llm_swiglu.spv ->
- *   llm_e8m0_quant.spv -> llm_q4_q8.spv (Down) -> llm_vec_add.spv ->
- *   llm_e8m0_quant.spv -> llm_q4_q8.spv (LM Head) -> Greedy Argmax!
- *
- * Verifies 0 / 8,192 bit diffs against AMD Zen 5 AVX-512 VNNI, Apple M5 Pro ARM64 SDOT,
- * and Apple M5 Pro Metal 4 GPU (hidden=8c988058286cebd9, logits=85e17018a97439a4,
- * all_B_h=f1b188410e6452ba, greedy_tok=225)! */
-#define _POSIX_C_SOURCE 200809L
+/* Vulkan 1.1 synthetic transformer layer. Run all 17 dispatches in one
+ * command buffer and check hidden states and LM projections for every
+ * token against an independent host execution of the layer. */
+#include "../../kernels/x86_64/llm_transformer.h"
+#include "vulkan_llm_check.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include "vulkan_llm.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
 } } while (0)
 
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
-static uint32_t f2u(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
-
-static uint64_t fnv1a_word32(const float *a, size_t n) {
-    uint64_t h = 14695981039346656037ULL;
-    for (size_t i = 0; i < n; i++) {
-        h ^= (uint64_t)f2u(a[i]);
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
+enum { D = 512, N_HEADS = 8, T_KV = 256, D_FF = 1024, VOCAB = 256, BATCH = 16 };
+enum { NB_D = D / 32, NB_FF = D_FF / 32 };
 
 static uint32_t hash32(uint32_t x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
@@ -51,16 +28,13 @@ static void gen_f32(float *dst, size_t n, uint32_t seed, float lo, float hi) {
     }
 }
 
-static void gen_q4_soa(float *sc, uint8_t *qs, size_t rows, size_t nb, uint32_t seed) {
-    for (size_t r = 0; r < rows; r++) {
-        for (size_t b = 0; b < nb; b++) {
-            size_t idx = r * nb + b;
-            uint32_t s = hash32((uint32_t)(idx * 2246822519u + seed));
-            sc[idx] = 0.002f + ((float)(s & 0xFFFFu) / 65536.0f) * 0.012f;
-            for (int j = 0; j < 16; j++) {
-                uint32_t q = hash32((uint32_t)(idx * 37u + (uint32_t)j + seed * 17u));
-                qs[idx * 16 + (size_t)j] = (uint8_t)(q & 0xFFu);
-            }
+static void gen_q4(AsIfQ4Block *weights, size_t count, uint32_t seed) {
+    for (size_t i = 0; i < count; i++) {
+        uint32_t s = hash32((uint32_t)(i * 2246822519u + seed));
+        weights[i].scale = 0.002f + ((float)(s & 0xFFFFu) / 65536.0f) * 0.012f;
+        for (size_t j = 0; j < 16; j++) {
+            uint32_t q = hash32((uint32_t)(i * 37u + j + seed * 17u));
+            weights[i].qs[j] = (uint8_t)(q & 0xFFu);
         }
     }
 }
@@ -218,18 +192,61 @@ typedef struct { uint32_t M, NB, batch, pad; } QLinParams;
 typedef struct { uint32_t n_heads, t_kv, batch, pad; } AttnParams;
 typedef struct { uint32_t n; } ElemParams;
 
-typedef struct { Buf sc, qs; } Q4Buf;
+typedef struct { Buf sc, qs; AsIfQ4Block *cpu; } Q4Buf;
 static Q4Buf make_q4_buf(VkDevice dev, VkPhysicalDevice pd, size_t rows, size_t nb, uint32_t seed) {
     Q4Buf b;
-    b.sc = make_buf(dev, pd, rows * nb * 4);
-    b.qs = make_buf(dev, pd, rows * nb * 16);
-    gen_q4_soa((float *)b.sc.mapped, (uint8_t *)b.qs.mapped, rows, nb, seed);
+    size_t count = rows * nb;
+    b.cpu = malloc(count * sizeof(*b.cpu));
+    if (!b.cpu) { perror("allocate Q4 weights"); exit(1); }
+    gen_q4(b.cpu, count, seed);
+    b.sc = make_buf(dev, pd, count * 4);
+    b.qs = make_buf(dev, pd, count * 16);
+    for (size_t i = 0; i < count; i++) {
+        ((float *)b.sc.mapped)[i] = b.cpu[i].scale;
+        memcpy((uint8_t *)b.qs.mapped + 16 * i, b.cpu[i].qs, 16);
+    }
     return b;
 }
 
-int main(void) {
-    enum { D = 512, N_HEADS = 8, T_KV = 256, D_FF = 1024, VOCAB = 256, BATCH = 16 };
-    enum { NB_D = D / 32, NB_FF = D_FF / 32 };
+static void project(const AsIfQ4Block *w, const AsIfQ8Block *x, float *out,
+                    size_t rows, size_t blocks) {
+    for (size_t r = 0; r < rows; r++)
+        out[r] = as_if_q4_q8_dot_scalar(w + r * blocks, x, blocks);
+}
+
+/* Replay asif_llama_layer_token with scalar RMSNorm and dots. The ordinary
+ * x86 entry point uses external assembly that requires AVX-512. This path
+ * consumes no Vulkan activations, including for the final quantization. */
+static void reference_row(const AsIfLlamaLayer *l, const float *in, float *hidden, float *logits) {
+    float x[D], q[D], attn[D], o[D], mid[D], gate[D_FF], up[D_FF], ffn[D_FF], down[D];
+    AsIfQ8Block qd[NB_D], qff[NB_FF];
+    as_if_rmsnorm32_scalar_row(x, in, l->norm1_w, D, l->eps);
+    asif_e8m0_quantize_q8(x, qd, NB_D);
+    project(l->W_q, qd, q, D, NB_D);
+    asif_mha_pow2_online(q, l->K_cache, l->V_cache, attn, N_HEADS, T_KV);
+    asif_e8m0_quantize_q8(attn, qd, NB_D);
+    project(l->W_o, qd, o, D, NB_D);
+    asif_vec_add_f32(in, o, mid, D);
+
+    as_if_rmsnorm32_scalar_row(x, mid, l->norm2_w, D, l->eps);
+    asif_e8m0_quantize_q8(x, qd, NB_D);
+    project(l->W_gate, qd, gate, D_FF, NB_D);
+    project(l->W_up, qd, up, D_FF, NB_D);
+    asif_swiglu_f32(gate, up, ffn, D_FF);
+    asif_e8m0_quantize_q8(ffn, qff, NB_FF);
+    project(l->W_down, qff, down, D, NB_FF);
+    asif_vec_add_f32(mid, down, hidden, D);
+
+    asif_e8m0_quantize_q8(hidden, qd, NB_D);
+    project(l->W_lm, qd, logits, VOCAB, NB_D);
+}
+
+int main(int argc, char **argv) {
+    int software = argc == 2 && strcmp(argv[1], "--software") == 0;
+    if (argc != 1 && !software) {
+        fprintf(stderr, "Usage: %s [--software]\n", argv[0]);
+        return 2;
+    }
     const uint64_t kZen5Hidden = 0x8c988058286cebd9ULL;
     const uint64_t kZen5Logits = 0x85e17018a97439a4ULL;
     const uint64_t kZen5AllBH  = 0xf1b188410e6452baULL;
@@ -243,7 +260,7 @@ int main(void) {
     uint32_t qfam;
     VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    VK_CHECK(asif_compute_queue(inst, ASIF_ANY, &pd, &props, &qfam));
+    VK_CHECK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_ANY, &pd, &props, &qfam));
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -284,6 +301,30 @@ int main(void) {
     for (int t = 0; t < BATCH; t++)
         gen_f32((float *)b_hin.mapped + (size_t)t * D, D, 0x9009u + (uint32_t)t * 131u, -2.0f, 2.0f);
 
+    const AsIfLlamaLayer layer = {
+        .D = D, .n_heads = N_HEADS, .t_kv = T_KV, .D_ff = D_FF, .vocab = VOCAB, .eps = 1e-5f,
+        .norm1_w = b_n1.mapped, .norm2_w = b_n2.mapped,
+        .W_q = W_q.cpu, .W_o = W_o.cpu, .W_gate = W_gate.cpu, .W_up = W_up.cpu,
+        .W_down = W_down.cpu, .W_lm = W_lm.cpu,
+        .K_cache = b_K.mapped, .V_cache = b_V.mapped,
+    };
+    float ref_hidden[BATCH * D], ref_logits[BATCH * VOCAB];
+    uint32_t ref_tokens[BATCH];
+    for (size_t t = 0; t < BATCH; t++) {
+        reference_row(&layer, (const float *)b_hin.mapped + t * D,
+                      ref_hidden + t * D, ref_logits + t * VOCAB);
+        ref_tokens[t] = asif_greedy_argmax(ref_logits + t * VOCAB, VOCAB);
+    }
+    free(W_q.cpu); free(W_o.cpu); free(W_gate.cpu); free(W_up.cpu);
+    free(W_down.cpu); free(W_lm.cpu);
+    if (fnv1a_word32(ref_hidden, D) != kZen5Hidden || fnv1a_word32(ref_logits, VOCAB) != kZen5Logits ||
+        fnv1a_word32(ref_hidden, BATCH * D) != kZen5AllBH ||
+        fnv1a_word32(ref_logits, BATCH * VOCAB) != 0x128667f1eebdc7ceULL ||
+        ref_tokens[0] != kZen5Tok0) {
+        fprintf(stderr, "FAIL transformer host fixture changed\n");
+        return 1;
+    }
+
     /* Activations & scratch */
     Buf b_x1   = make_buf(dev, pd, BATCH * D * 4);
     Buf b_q    = make_buf(dev, pd, BATCH * D * 4);
@@ -299,6 +340,9 @@ int main(void) {
     Buf b_log  = make_buf(dev, pd, BATCH * VOCAB * 4);
     Buf b_qsc  = make_buf(dev, pd, BATCH * NB_FF * 4);
     Buf b_qqs  = make_buf(dev, pd, BATCH * D_FF);
+
+    Buf *scratch[] = { &b_x1, &b_q, &b_attn, &b_o, &b_hmid, &b_x2, &b_gate,
+                       &b_up, &b_ffn, &b_down, &b_qsc, &b_qqs };
 
     /* Param buffers */
     Buf bp_rms = make_buf(dev, pd, sizeof(RmsParams));
@@ -388,32 +432,31 @@ int main(void) {
         VK_CHECK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
 
         VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
-        VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
-        VK_CHECK(vkQueueWaitIdle(queue));
-        uint64_t t0 = now_ns();
-        VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
-        VK_CHECK(vkQueueWaitIdle(queue));
-        double ms = (double)(now_ns() - t0) * 1e-6;
+        for (int submit = 1; submit <= 2; submit++) {
+            for (size_t i = 0; i < sizeof(scratch) / sizeof(scratch[0]); i++)
+                memset(scratch[i]->mapped, 0, scratch[i]->size);
+            memset(b_hout.mapped, 0xff, b_hout.size);
+            memset(b_log.mapped, 0xff, b_log.size);
+            VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
+            VK_CHECK(vkQueueWaitIdle(queue));
 
-        const float *ho = (const float *)b_hout.mapped;
-        const float *lo = (const float *)b_log.mapped;
-        uint64_t hh = fnv1a_word32(ho, D);
-        uint64_t lh = fnv1a_word32(lo, VOCAB);
-        uint64_t bh = fnv1a_word32(ho, (size_t)B * D);
-        uint32_t tok = greedy_argmax(lo, VOCAB);
-        printf("Vulkan Transformer [%s] B=%-2u: hidden=%016llx logits=%016llx tok=%u (%.3f ms, %.0f tok/s)\n",
-               props.deviceName, B, (unsigned long long)hh, (unsigned long long)lh, tok,
-               ms, (1000.0 * B) / ms);
-        if (hh != kZen5Hidden || lh != kZen5Logits || tok != kZen5Tok0 || (B == BATCH && bh != kZen5AllBH)) {
-            fprintf(stderr, "FATAL: Vulkan Transformer Layer mismatch vs Zen 5!\n");
-            fprintf(stderr, "  expected hidden=%016llx logits=%016llx all_B=%016llx tok=%u\n",
-                    (unsigned long long)kZen5Hidden, (unsigned long long)kZen5Logits,
-                    (unsigned long long)kZen5AllBH, kZen5Tok0);
-            return 1;
+            const float *ho = b_hout.mapped, *lo = b_log.mapped;
+            check_llm_rows("hidden", B, submit, BATCH, D, ho, ref_hidden);
+            check_llm_rows("logits", B, submit, BATCH, VOCAB, lo, ref_logits);
+            for (size_t t = 0; t < B; t++) {
+                if (greedy_argmax(lo + t * VOCAB, VOCAB) != ref_tokens[t]) {
+                    fprintf(stderr, "FAIL greedy token B=%u submit=%d row=%zu\n", B, submit, t);
+                    return 1;
+                }
+            }
+            printf("Vulkan transformer B=%u submit=%d hidden=%u logits=%u tokens=%u"
+                   " row0=%016" PRIx64 "/%016" PRIx64 "/%u all=%016" PRIx64 "/%016" PRIx64 "\n",
+                   B, submit, B * D, B * VOCAB, B, fnv1a_word32(ho, D),
+                   fnv1a_word32(lo, VOCAB), ref_tokens[0],
+                   fnv1a_word32(ho, (size_t)B * D), fnv1a_word32(lo, (size_t)B * VOCAB));
         }
     }
-    printf("PASS: Vulkan Complete Llama-3 Transformer Layer [%s] BIT-EXACT vs Zen 5 & Apple M5 Pro (0/8192 diffs!)\n",
-           props.deviceName);
+    printf("PASS Vulkan transformer [%s] vs host layer and host greedy selection\n", props.deviceName);
 
     vkDestroyCommandPool(dev, cpool, NULL);
     vkDestroyDescriptorPool(dev, dpool, NULL);
