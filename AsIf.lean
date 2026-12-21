@@ -83,6 +83,7 @@ import AsIf.Optimizations.HeadSelect
 import AsIf.Optimizations.HeadWord
 import AsIf.Optimizations.HeadRange
 import AsIf.Optimizations.HeadTrace
+import AsIf.Optimizations.HeadAccess
 import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
