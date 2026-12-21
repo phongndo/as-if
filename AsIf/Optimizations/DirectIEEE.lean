@@ -195,7 +195,9 @@ def positiveLane (x g : Word) : Word :=
   let z := normalLane (lifted x) g
   z + (if x.toNat < N then 0x06000000 else 0)
 
-private theorem lifted_eq {x : Word} (pos : 0 < x.toNat) :
+/-- Multiplying a positive subnormal by 2²⁴ gives exactly the
+normalized word used by the reduction proof. -/
+theorem lifted_eq {x : Word} (pos : 0 < x.toNat) :
     (lifted x).toNat = normalize x.toNat := by
   unfold lifted normalize
   split
@@ -221,7 +223,9 @@ private theorem normalize_reduce {x : Nat} (pos : 0 < x) (fin : x < F.inf) :
     ite_eq_right (Nat.not_lt.mpr h)]
   omega
 
-private theorem direct_lift {x : Nat} (pos : 0 < x) (fin : x < F.inf) :
+/-- The correctly rounded reciprocal root of a positive subnormal
+is obtained from the lifted result by adding 12 exponent units. -/
+theorem direct_lift {x : Nat} (pos : 0 < x) (fin : x < F.inf) :
     direct x = direct (normalize x) + lift x * N := by
   obtain ⟨norm, nfin, _⟩ := normalize_spec pos fin
   have npos : 0 < normalize x := by omega
