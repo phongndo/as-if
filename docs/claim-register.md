@@ -70,6 +70,8 @@ when the same identifier covers all of them.
 | CLM-054 | Narrowing the product of separately rounded binary64 square root and reciprocal gives the direct binary32 answer for positive finite inputs under RN | Independently verified, including the modeled 47-byte leaf. Exhaustive lane observations on z | [Closest cut and byte proof](direct-root.md#overlap-the-wider-operations) |
 | CLM-055 | The unscaled x86 graphs round directly under their seed bounds | Independently verified in Lean for positive finite inputs, with AVX2 subnormals lifted. Exhaustive tests on z support seed accuracy | [Graphs and scope](direct-root.md#skip-exponent-reduction-on-x86) |
 | CLM-056 | Removing exponent reduction always improves x86 performance | Refuted on z. Hot AVX-512 loses to the reduced implementation. Both widths beat serial widening on ordinary inputs | [Repeat protocol and paired results](direct-root.md#cpu-performance-across-workloads) |
+| CLM-057 | Integer conversion and bias subtraction can lift positive subnormals exactly before AVX2 direct reciprocal root | Independently verified for positive lanes given the seed bound. Exhaustive word tests under Clang and GCC on z | [Proof and scope](direct-root.md#avoid-subnormal-arithmetic-on-avx2) |
+| CLM-057 | Both lifts beat the multiply wrapper on the all-subnormal map | Reproduced under stated assumptions on z. Ordinary maps show no consistent improvement | [Paired repeats](direct-root.md#avoid-subnormal-arithmetic-on-avx2) |
 
 ## Evidence Type Legend
 

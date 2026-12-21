@@ -66,10 +66,13 @@ and target. No entry establishes a global best implementation.
   a hardware estimate, an FP32 refinement and the six-operation
   correction beat explicit serial widening by 4.43–4.49× on the
   16-lane hot map. The prior reduced FP32 kernel remained faster
-  there. Unscaled AVX2 gained 15–16% over reduced on that map,
-  but the all-subnormal wrapper lost to widening. Test the compiler
-  substitution on optimized vector IR with exceptional lanes,
-  multiple consumers and varying vector widths.
+  there. Unscaled AVX2 gained 15–16% over reduced on that map.
+  The [conversion lift](direct-root.md#avoid-subnormal-arithmetic-on-avx2)
+  removes one subnormal multiply per mixed vector with no extra
+  array traffic. It reversed the all-subnormal AVX2 loss to widening
+  and gave 1–3% over the prior wrapper on sparse inputs. Test the
+  compiler substitution on optimized vector IR with exceptional
+  lanes, multiple consumers and varying vector widths.
 
 ## 2. Eliminate divisions in decision code
 

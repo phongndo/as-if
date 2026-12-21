@@ -192,6 +192,22 @@ Replay the retained observations offline with
 to also regenerate all streaming words. Both modes reconstruct the
 particle, normalization, feedback and smaller map fixtures.
 
+For the [AVX2 follow-up](direct-root.md#avoid-subnormal-arithmetic-on-avx2),
+use `make converted8 subtracted8 direct-oracle direct-lifts-full`.
+Apply the GCC procedure above to each new compile line. To reproduce
+the timings on the same host at `0017692c`, with the same checks, run
+
+```sh
+set -e
+make -B bench-direct-lifts
+for layout in dx-lifts dx-lifts-alt
+do
+    python3 -uBO benchmarks/direct_x86.py --lifts --cpu 14 --layout "$layout" --out "build/$layout-trial"
+done
+```
+
+The same offline reader covers both studies.
+
 ### Accelerator usage
 
 A fresh accelerator experiment incurs usage. Follow the private

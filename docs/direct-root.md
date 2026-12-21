@@ -358,6 +358,64 @@ The 80 ms consistency tolerance is an experimental policy. The Linux
 describes limitations of individual counters. The discrepancies have
 no established cause here.
 
+### Avoid subnormal arithmetic on AVX2
+
+For a positive subnormal with fraction u the real input is
+u × 2⁻¹⁴⁹. The result of the [multiplication](../kernels/x86_64/direct_root.h)
+by 2²⁴ is normal, yet one operand is subnormal. Two substitutions
+avoid presenting that operand to any arithmetic instruction.
+
+* **Conversion.** Double the integer word. Since 0 < 2u < 2²⁴,
+  a signed conversion to binary32 gives 2u exactly. That is x × 2¹⁵⁰.
+  Add 75 to the exponent of the rounded inverse root.
+* **Subtraction.** OR in the word for 2⁻¹⁰², then subtract 2⁻¹⁰².
+  The difference u × 2⁻¹²⁵ is normal and exact. The old exponent
+  correction of 12 still applies.
+
+[FastLift.positive and subtracted_positive](../AsIf/Optimizations/FastLift.lean)
+prove the selected positive lane through exponent restoration,
+assuming the estimate bound on the actual lifted operand. The same
+[integer conversion and bias techniques](https://fgiesen.wordpress.com/2012/03/28/half-to-float-done-quic/)
+are known in format conversion. The question here is whether they
+pay for themselves within a fully rounded kernel. At `c4d1b1b6`
+Clang 23.1.5 and GCC 16.2 on z each passed all 2³² input words for
+both wrappers, with independent seed and refinement checks on every
+positive finite input. NaNs are compared by quiet class. Discarded
+lanes can still affect flags. No change to the floating environment
+or the nontrapping, value-only contract is required.
+
+The [follow-up](../benchmarks/direct-x86-plan.md#follow-up-on-avx2-subnormal-operands)
+at `0017692c` used the same CPU, Clang, controls and paired protocol.
+The map disassembly contains `VCVTDQ2PS` or `VORPS` and `VADDPS`
+with a negative bias in place of the scaling multiply. Below are
+ratios of multiply-wrapper time to replacement time on 4,096 positive
+subnormals. Brackets give paired bootstrap 95% intervals. Each cell
+has 30 blocks. Both [forward](../benchmarks/evidence/dx-lifts.tar.gz)
+and [reverse](../benchmarks/evidence/dx-lifts-alt.tar.gz) link orders
+passed the CPU accounting checks.
+
+| Layout | Seed | Conversion | Subtraction |
+| --- | ---: | ---: | ---: |
+| Forward | 11 | 2.615 [2.608–2.638] | 2.292 [2.259–2.321] |
+| Forward | 29 | 2.590 [2.573–2.602] | 2.344 [2.329–2.358] |
+| Forward | 47 | 2.725 [2.687–2.767] | 2.514 [2.474–2.548] |
+| Reverse | 11 | 2.909 [2.869–2.951] | 2.649 [2.591–2.694] |
+| Reverse | 29 | 2.977 [2.958–3.012] | 2.719 [2.628–2.776] |
+| Reverse | 47 | 2.957 [2.913–2.984] | 2.665 [2.615–2.730] |
+
+Conversion cost about 0.286 ns per element and beat serial widening
+by 1.866–1.870×. The old multiply wrapper varied from 0.738 to 0.850 ns.
+The link-order sensitivity of this baseline limits the precision of
+the comparison. No assist counters were measured.
+
+One subnormal at the start of **each** eight-lane vector was enough
+to see 2.71–3.16× for conversion against multiply. With only 2–3
+such lanes in the whole array the ratio fell to 1.013–1.031.
+All-normal ratios ranged from 0.998 to 1.002. If the caller already
+guarantees positive normal inputs, omitting the wrapper is faster
+still. These hot maps give no estimate of subnormal prevalence or
+speedup in applications.
+
 ### Why a common affine correction cannot work at the PTX bound
 
 The [three-point obstruction](../AsIf/Optimizations/RootAffine.lean)
