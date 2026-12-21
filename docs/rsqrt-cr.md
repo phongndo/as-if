@@ -1,23 +1,96 @@
-# Zero-FP64, 0-ULP Correctly-Rounded `cr_rsqrtf` (CEGIS-Discovered & Lean-Proved)
+# Reciprocal square root and the cost of an intermediate rounding
 
-## Discovery Summary
+[Run the checks](running.md#accelerator-records) · [CUDA integer predicates](accelerators.md#replacement-root-checks)
 
-Using `tools/discover.py --task rsqrt_cr`, we discovered and formally grounded a **pure-FP32 (zero FP64, zero `sqrtf`, zero `fdiv`) 0-ULP correctly-rounded `rsqrtf`** (`cr_rsqrtf(x) = RN_f32(1/sqrt(x))`) that achieves **0 rounding errors across all $2^{32}$ IEEE-754 binary32 inputs** (verified exhaustively across all $2^{24}$ mantissa encodings in $[1, 4)$ + all subnormals/extremes/Inf/NaN, extended to all exponents by `AsIf.RsqrtCR.rsqrt_pow4_scale`):
+## What changes when square root is rounded first
 
-- **Why `1.0f / sqrtf(x)` fails**: Standard `1.0f / sqrtf(x)` suffers `4,362,792 / 16,777,216` (`26.00%`) double-rounding errors. Our Lean 4 theorem `AsIf.RsqrtCR.rsqrt_div_sqrt_double_rounding_counterexample` proves that even the first float above `1.0f` (`0x3f800001 = 1 + 2^-23`) fails: `fsqrt(0x3f800001) = 1.0f` → `1.0f / sqrtf(x) = 1.0f` (`0x3f800000`), whereas `(1 + 2^-23)(1 - 2^-25)^2 > 1` so true `cr_rsqrtf(0x3f800001) = 0x3f7fffff` (`1 - 2^-24`).
-- **Why GPUs need Zero-FP64**: Apple Silicon Metal 4 has **NO FP64 hardware**, and consumer AMD/NVIDIA GPUs run FP64 at 1/16–1/64 FP32 rate. Our Dekker/FMA TwoProd kernel uses **ONLY FP32 `fma`/`mul`/`add`/`sub` + integer shift + hardware `vrsqrt14ps`/`rsqrt`**.
+Let RN mean binary32 nearest-even with gradual underflow. For positive
+finite x, compare the direct answer `RN(1/√x)` with the staged expression
+`RN(1/RN(√x))`. The difference arises from rounding the operand of a
+second operation. This is distinct from converting the same real answer
+through binary64.
 
-## Real-Silicon Benchmarks & Exhaustive Error Counts
+**Independently reproduced.** Two integer enumerations and an all-input
+execution on a Tesla T4 give the same total. In the table, direction
+means staged relative to direct.
 
-| Hardware Target | Kernel | Exhaustive Errors (`2^24` mantissas = all `2^32`) | Speed | vs Baseline |
-|---|---|---:|---:|---:|
-| **AMD Zen 5 AVX-512** (`z`) | `as_if_rsqrtf_cr_avx512` (16-lane, 0 FP64) | **0 / 16,777,234 (0.00%)** | **0.535 ns/elem** | **2.41× faster** than `1/sqrtf` (26% wrong); **3.81× faster** than FP64 `1/sqrt` |
-| **Apple M5 Pro Metal 4 GPU** (`a`) | `rsqrt_cr_kernel` (0 FP64) | **0 / 16,777,216 (0.00%)** | **9.47 Gelem/s** (1.77 ms / 16.77M) | Only 0-ULP option on Metal (vs `precise::divide(1,precise::sqrt)`: 21.39 Gelem/s, 26.00% wrong) |
+| Inputs | Lower by one | Same | Higher by one |
+|---|---:|---:|---:|
+| [1,2) | 1,452,933 | 5,481,553 | 1,454,122 |
+| [2,4) | 726,905 | 6,932,871 | 728,832 |
+| Positive subnormals | 969,762 | 6,449,743 | 969,102 |
+| All positive finite | 277,809,188 | 1,583,081,591 | 278,204,260 |
 
-## Formal Foundations (`AsIf/Optimizations/RsqrtCR.lean`)
+The first two rows recur 127 times each among normal numbers.
+There are 556,013,448 mismatches. For example, at `3f800001` the
+square root rounds to 1, so the staged answer is 1. The direct
+answer is `3f7fffff`. At `00000003` the staged answer `645105eb`
+is one below `645105ec`. The selected IEEE extensions agree on ±0,
+infinities and negative inputs if quiet NaNs are compared by class.
+Flags and payloads are outside this comparison.
 
-- `rsqrt_pow4_scale`: exact power-of-4 reduction `(4^k * a) * y^2 = a * (2^k * y)^2`
-- `rsqrt_twoprod_residual`: exact Dekker/FMA TwoProd residual `a * y^2 - d = (q_hi - d) + (q_lo + a * s_lo)`
-- `rsqrt_midpoint_square_split`: exact 25-bit midpoint square split `(y + h)^2 = t_hi + (t_lo + s_lo + h^2)`
-- `rsqrt_div_sqrt_double_rounding_counterexample`: concrete IEEE-754 disproof of `1.0f / sqrtf(x)` at `0x3f800001`
-- `rsqrt_odd_no_midpoint_tie`: algebraic non-existence of exact midpoint ties for odd significands
+## Why the discrepancy is at most one step
+
+Here is an arithmetic argument. Set N = 2²³ and write
+`x = 4^k t/N` with N ≤ t < 4N. Put `z = √(t/N)` and q equal to
+the nearest integer to Nz. After removing the power of two, the
+rounded square root is q/N. Scaling introduces no further rounding
+because all square roots and their reciprocals stay well within the
+normal exponent range even for the extreme inputs. Nearest rounding
+commutes with these exponent shifts, including at powers of two.
+
+Both unrounded reciprocals are in [1/2,1], with grid spacing 1/(2N).
+Their separation is `|z − q/N| / (z q/N) < 1/(2N)`. The numerator
+is at most half a root step, and the denominator exceeds 1 unless
+z = 1, where the numerator is zero. Two numbers this close cannot
+round two steps apart. The argument works at other binary precisions
+whenever the exponent bounds and normalization hold.
+
+## Counting by input and by output
+
+[The census](../tests/cross/split_root.c) first rounds √(Nt), then
+rounds `2N²/q` to an integer. The direct calculation instead rounds
+`√(4N³/t)`. Both outputs use units of 1/(2N). Integer Newton iteration
+finds the lower endpoint, and an exact squared comparison selects
+the nearest integer. This pass handles subnormal words individually.
+
+A second enumeration avoids square roots altogether. Cross an output
+boundary n + 1/2, for N ≤ n < 2N. Put `h = 2n + 1` and `B = floor(4N²/h)`.
+The staged output exceeds n precisely when q ≤ B, and the direct
+output exceeds n precisely when `t h² < 16N³`. Thus the largest
+integer inputs on the two sides of the decision are
+
+* `r = floor((2B+1)² / (4N))` for the staged test
+* `c = floor(16N³ / h²)` for the direct test.
+
+There is no tie. An odd square cannot be divisible by 4 and h is an
+odd integer greater than 1 that cannot divide a power of two. The
+two real cuts differ by less than 2 because B + 1/2 and 4N²/h are
+both below 2N and less than 1/2 apart. Only integers strictly above
+the smaller floor and at most the larger floor contribute. Each
+mismatching word crosses one boundary by the preceding bound.
+
+Skip odd t ≥ 2N, since no such significand occurs in the upper
+binade. For each remaining t the multiplicity is 127 plus the number
+of positive j for which `4^j` divides t. Indeed a subnormal in
+units of 2⁻¹⁴⁹ must equal `t / 4^j` for some j ≥ 1, and every
+such integer lies in [1,N). The two counts agree separately by sign.
+
+## Which implementations were checked
+
+The [physical T4 record](accelerators.md#physical-t4-pilot) tests the
+CUDA code as compiled. [The scalar ledger](../tests/oracle/evidence/full/index.tsv)
+covers a separate implementation. Neither establishes an all-word
+claim for the AVX-512 or Metal kernel. At `75a79f76` the AVX-512
+test traversed [1,4) and used a scalar path for its extra examples.
+The Metal grid also covered [1,4). The original performance figures
+and test descriptions remain available at that revision. They are
+outside the present correctness comparison.
+
+[RsqrtCR.lean](../AsIf/Optimizations/RsqrtCR.lean) contains a
+natural-number scaling identity, conditional algebraic identities
+for error terms, and the concrete root/division counterexample at
+`3f800001`. It does not prove that device normalization preserves all
+inputs, that rounded residual sums are exact, or that a compiled
+program implements the algorithm. The old inference from a power
+identity to executable all-word correctness is **overstated**.

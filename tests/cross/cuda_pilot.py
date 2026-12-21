@@ -136,9 +136,22 @@ def main() -> int:
                 status |= 1
     suite = run(*compiler, "asif_h100.cu", "-o", "math")
     if not suite:
+        path = Path("result.json")
+        path.unlink(missing_ok=True)
         suite |= run("./math", "--all-2p32", "--json", "result.json", timeout=125)
-        if Path("result.json").exists():
-            print("RESULT", json.loads(Path("result.json").read_text()))
+        summary = json.loads(path.read_text())
+        print("RESULT", summary)
+        expected = {
+            "failures": 0,
+            "root_reference": "integer-midpoints-v1",
+            "cbrt_tested": 1 << 32,
+            "rsqrt_tested": 1 << 32,
+            "cbrt_err_asif": 0,
+            "rsqrt_err_asif": 0,
+            "rsqrt_err_divsqrt": 556013448,
+        }
+        if any(summary.get(k) != v for k, v in expected.items()):
+            suite |= 1
     print("STATUS", status, suite)
     return int(bool(status or suite))
 

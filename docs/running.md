@@ -666,3 +666,39 @@ For the [inverse-function midpoint checks](math-audit.md#a-tail-midpoint-in-inve
 run `nix develop .#oracle --command make oracle-inverse`. The table
 audit also invokes it. The standalone check reads the current scalar
 tables and requires MPFR, with no Arb inverse or kernel execution.
+
+### Offline and private accelerator pilots
+
+`make cuda-pilot-record` recompiles the separate integer census,
+checks its agreement with the [retained T4 record](accelerators.md#physical-t4-pilot),
+then runs corruption tests. No allocation is needed.
+From the repository root prepare only the explicitly listed sources.
+
+```sh
+mkdir -p build
+python3 -B tests/colab/bundle.py pilot >build/cuda-pilot.py
+python3 -B build/cuda-pilot.py host
+python3 -B tests/colab/bundle.py jax >build/jax-pilot.py
+jax_cpu build/jax-pilot.py cpu
+```
+
+For an optional private replay with an authenticated Colab CLI and
+authorized compute, check `colab usage` before and after. The following
+commands each request a fresh runtime and release it on exit. Capture
+stderr privately, keep it separate from the stdout records, and verify
+release with `colab sessions`. On z supply the existing CA bundle for
+the WebSocket client through `WEBSOCKET_CLIENT_CA_BUNDLE=/etc/ssl/certs/ca-bundle.crt`
+and `SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt` in the command environment.
+This preserves certificate verification.
+
+```sh
+colab run --gpu T4 --timeout 155 build/cuda-pilot.py >build/t4.txt
+python3 -B tests/colab/evidence.py build/t4.txt
+colab run --tpu V5E1 --timeout 150 build/jax-pilot.py >build/v5e.txt
+```
+
+The CUDA pilot at `68bde2d5` and JAX pilot at `539c0a81` are frozen
+examples. The historical source hashes and tool versions are part of
+each record. Rebuilding from a later checkout can change either.
+For JAX on NVIDIA, pass `gpu` after the script name. The JAX script
+requires the requested backend and checks result placement.

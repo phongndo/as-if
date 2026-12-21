@@ -21,3 +21,11 @@ root-probe: build/root-probe
 	$<
 root-mpfr: build/root-mpfr
 	$<
+
+build/split-root: tests/cross/split_root.c tests/cross/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) $< -o $@
+
+.PHONY: cuda-pilot-record
+check: cuda-pilot-record
+cuda-pilot-record: build/split-root
+	python3 -B tests/colab/evidence.py

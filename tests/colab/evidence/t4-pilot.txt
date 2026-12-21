@@ -1,0 +1,179 @@
+ASIF {"kernels/cuda/asif_smol_cuda.cu": "9194645c21ef33aa2d8155dbdb0e8b1726d8bb6079d80515e161494725bd4c01", "kernels/cuda/asif_h100.cu": "2e794f9a7c96d6177bd3aea32b21a4a4affbe691f08a3185748f5a3f61e329ca", "kernels/cuda/asif_cuda_math.h": "8df6506213ad11a047c83515a33315fe53b7f70d0782beac1d9a9fe39c03de6b", "kernels/cuda/root_check.h": "37c9a7060e44a75c15c0c637a073fdd9467d7cc71a2141712157edd286290a6a", "tests/cross/rms_cuda.cu": "7c6bf1376a28786bfcb3e2478f2084d43e3440b6d07884c51a8eae13037fc9cd", "tests/cross/rms_rows.py": "c03ca095abae95b8d9f0c5cbaa1ee523dd06038db8fc19ef55ffc46adcf04501", "tests/cross/binary32.py": "cfaf4dd31313781e1783dccfc11d74c356fa998a9868951d9fb08a50459dbe25", "tests/cross/cuda_pilot.py": "fe74c813de43773774e355e48dc1445eab2f7a989014c19f3d5644f0113c4784"}
+Linux x86_64 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+GPU Tesla T4, 7.5, 15360 MiB, 580.82.07
+RUN nvcc --version
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2025 NVIDIA Corporation
+Built on Wed_Aug_20_01:58:59_PM_PDT_2025
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+EXIT 0 elapsed_s 0.018
+RUN g++ --version
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+EXIT 0 elapsed_s 0.017
+RUN nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep rms_cuda.cu -lcublas -o rms
+EXIT 0 elapsed_s 4.533
+CUDA driver API=13000 runtime=13000
+d=32 errors=0/131072 sha256=bf7d8a1773725c7b0376cf184beb12f8fbac0f7b0e3a8704d6422877f93f36e9
+CUDA driver API=13000 runtime=13000
+d=96 errors=0/393216 sha256=d9f582b553fda70240a70998d1c5e7a7f70b6b48f592435202dec84afd5c308c
+CUDA driver API=13000 runtime=13000
+d=576 errors=0/2359296 sha256=5e8546c90a8ea492b87fe777741c8fe6c2912902ee231ada88abd1ddf9408ebf
+CUDA driver API=13000 runtime=13000
+d=64 320 mismatches 0 [] 59a2ae26a5fc66ad464d00fa05a4a96123567b52dba24e8925bd220ebbd3eb41
+selected ['40b4f7e2', '40b50333', '0000013c', '8000013c', '80000000', '049e1d27']
+ptx_sha256 rms_cuda.ptx 53abf802570995dac4b7867d730fb8d925cffe531f62b170cc26f6a4d611ab9d
+PTX fma.rn.f32 	%f15, %f14, %f14, %f67;
+PTX fma.rn.f32 	%f17, %f16, %f16, %f15;
+PTX fma.rn.f32 	%f19, %f18, %f18, %f17;
+PTX fma.rn.f32 	%f67, %f20, %f20, %f19;
+PTX fma.rn.f32 	%f67, %f21, %f21, %f67;
+PTX add.rn.f32 	%f24, %f22, %f23;
+PTX add.rn.f32 	%f27, %f25, %f26;
+PTX add.rn.f32 	%f30, %f28, %f29;
+PTX add.rn.f32 	%f33, %f31, %f32;
+PTX add.rn.f32 	%f36, %f34, %f35;
+PTX div.rn.f32 	%f39, %f38, %f37;
+PTX fma.rn.f32 	%f40, %f36, %f39, %f9;
+PTX sqrt.rn.f32 	%f41, %f40;
+PTX div.rn.f32 	%f42, %f38, %f41;
+PTX mul.rn.f32 	%f44, %f43, %f8;
+PTX mul.rn.f32 	%f46, %f44, %f45;
+PTX mul.rn.f32 	%f48, %f47, %f8;
+PTX mul.rn.f32 	%f50, %f48, %f49;
+PTX mul.rn.f32 	%f52, %f51, %f8;
+PTX mul.rn.f32 	%f54, %f52, %f53;
+PTX mul.rn.f32 	%f56, %f55, %f8;
+PTX mul.rn.f32 	%f58, %f56, %f57;
+PTX mul.rn.f32 	%f60, %f59, %f8;
+PTX mul.rn.f32 	%f62, %f60, %f61;
+sass_sha256 5fe2d9014dde9a632b08d445c099034edb2900d6b73196216828e2a3f46ae93e
+sass_counts Counter({'IMAD.MOV.U32': 38, 'BRA': 33, 'FFMA': 30, 'IADD3': 28, 'LOP3.LUT': 20, 'IMAD.WIDE.U32': 15, 'LDG.E.SYS': 15, 'ISETP.NE.AND': 11, 'FMUL': 10, 'MOV': 9, 'LDS.U': 9, 'LEA': 8, 'SHF.R.U32.HI': 6, 'IMAD.IADD': 6, 'ISETP.GT.U32.AND': 6, 'STS': 6, 'BAR.SYNC': 6, 'NOP': 6, 'LEA.HI.X': 5, 'BMOV.32.CLEAR': 5, 'BSSY': 5, 'FADD': 5, 'FMUL.FTZ': 5, 'BSYNC': 5, 'SHF.L.U64.HI': 5, 'STG.E.SYS': 5, 'FSETP.NEU.FTZ.AND': 5, 'ISETP.GE.U32.AND': 4, 'EXIT': 4, 'ULDC.64': 4, 'IMAD.SHL.U32': 4, 'FADD.FTZ': 4, 'PLOP3.LUT': 4, 'ISETP.GE.AND': 4, 'MUFU.RCP': 3, 'CALL.REL.NOINC': 3, 'MUFU.RSQ': 3, 'FSETP.GTU.FTZ.AND': 3, 'S2R': 2, 'IMAD': 2, 'FCHK': 2, 'SHF.L.U32': 2, 'RET.REL.NODEC': 2, 'SEL': 2, 'I2F.U32': 1, 'LDS.U.64': 1, 'FSETP.GEU.FTZ.AND': 1, 'ISETP.GT.U32.OR': 1, 'ISETP.GT.AND': 1, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1})
+/*0310*/                   FFMA R15, R10, R10, R15 ;                             /* 0x0000000a0a0f7223 */
+/*0320*/                   FFMA R15, R12, R12, R15 ;                             /* 0x0000000c0c0f7223 */
+/*0330*/                   FFMA R15, R4, R4, R15 ;                               /* 0x00000004040f7223 */
+/*0340*/                   FFMA R15, R6, R6, R15 ;                               /* 0x00000006060f7223 */
+/*0410*/                   FFMA R15, R4, R4, R15 ;                               /* 0x00000004040f7223 */
+/*0450*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*04b0*/              @!P0 FADD R5, R4, R5 ;                                     /* 0x0000000504058221 */
+/*04d0*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*0510*/              @!P1 FADD R7, R4, R7 ;                                     /* 0x0000000704079221 */
+/*0530*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*0570*/              @!P0 FADD R9, R4, R9 ;                                     /* 0x0000000904098221 */
+/*0590*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*05d0*/              @!P1 FADD R5, R4, R5 ;                                     /* 0x0000000504059221 */
+/*05f0*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*0640*/                   MUFU.RCP R6, R7 ;                                     /* 0x0000000700067308 */
+/*0650*/                   FCHK P0, R11, R7 ;                                    /* 0x000000070b007302 */
+/*0660*/                   FFMA R9, -R7, R6, 1 ;                                 /* 0x3f80000007097423 */
+/*0670*/                   FFMA R9, R6, R9, R6 ;                                 /* 0x0000000906097223 */
+/*0680*/                   FFMA R8, R9, 1, RZ ;                                  /* 0x3f80000009087823 */
+/*0690*/                   FADD R6, R4, R5 ;                                     /* 0x0000000504067221 */
+/*06a0*/                   FFMA R10, -R7, R8, 1 ;                                /* 0x3f800000070a7423 */
+/*06b0*/                   FFMA R9, R9, R10, R8 ;                                /* 0x0000000a09097223 */
+/*0700*/                   FFMA R5, R6, R9, c[0x0][0x180] ;                      /* 0x0000600006057623 */
+/*0740*/                   MUFU.RSQ R6, R5 ;                                     /* 0x0000000500067308 */
+/*07b0*/                   FMUL.FTZ R4, R5, R6 ;                                 /* 0x0000000605047220 */
+/*07c0*/                   FMUL.FTZ R6, R6, 0.5 ;                                /* 0x3f00000006067820 */
+/*07d0*/                   FFMA R5, -R4, R4, R5 ;                                /* 0x0000000404057223 */
+/*07e0*/                   FFMA R4, R5, R6, R4 ;                                 /* 0x0000000605047223 */
+/*0800*/                   MUFU.RCP R5, R4 ;                                     /* 0x0000000400057308 */
+/*0840*/                   FCHK P0, R11, R4 ;                                    /* 0x000000040b007302 */
+/*0850*/                   FFMA R6, R5, -R4, 1 ;                                 /* 0x3f80000005067423 */
+/*0860*/                   FFMA R6, R5, R6, R5 ;                                 /* 0x0000000605067223 */
+/*0870*/                   FFMA R5, R6, 1, RZ ;                                  /* 0x3f80000006057823 */
+/*0880*/                   FFMA R7, R5, -R4, 1 ;                                 /* 0x3f80000005077423 */
+/*0890*/                   FFMA R5, R6, R7, R5 ;                                 /* 0x0000000706057223 */
+/*0920*/                   BAR.SYNC 0x0 ;                                        /* 0x0000000000007b1d */
+/*0af0*/                   FMUL R7, R4, R7 ;                                     /* 0x0000000704077220 */
+/*0b00*/                   FMUL R7, R7, R8 ;                                     /* 0x0000000807077220 */
+/*0ba0*/                   FMUL R19, R4, R19 ;                                   /* 0x0000001304137220 */
+/*0bb0*/                   FMUL R19, R19, R10 ;                                  /* 0x0000000a13137220 */
+/*0c30*/                   FMUL R7, R4, R7 ;                                     /* 0x0000000704077220 */
+/*0c40*/                   FMUL R7, R7, R14 ;                                    /* 0x0000000e07077220 */
+/*0ce0*/                   FMUL R17, R4, R17 ;                                   /* 0x0000001104117220 */
+/*0cf0*/                   FMUL R17, R17, R10 ;                                  /* 0x0000000a11117220 */
+/*0e20*/                   FMUL R7, R4, R7 ;                                     /* 0x0000000704077220 */
+/*0e30*/                   FMUL R7, R7, R2 ;                                     /* 0x0000000207077220 */
+/*0ee0*/               @P0 FADD.FTZ R5, R4, 1 ;                                  /* 0x3f80000004050421 */
+/*0f10*/               @P0 FFMA R6, R4, 1.84467440737095516160e+19, RZ ;         /* 0x5f80000004060823 */
+/*0f20*/               @P0 MUFU.RSQ R5, R6 ;                                     /* 0x0000000600050308 */
+/*0f30*/               @P0 FMUL.FTZ R7, R6, R5 ;                                 /* 0x0000000506070220 */
+/*0f40*/               @P0 FMUL.FTZ R9, R5, 0.5 ;                                /* 0x3f00000005090820 */
+/*0f50*/               @P0 FADD.FTZ R8, -R7.reuse, -RZ ;                         /* 0x800000ff07080221 */
+/*0f70*/               @P0 FFMA R8, R7, R8, R6 ;                                 /* 0x0000000807080223 */
+/*0f80*/               @P0 FFMA R8, R8, R9, R7 ;                                 /* 0x0000000908080223 */
+/*0f90*/               @P0 FMUL.FTZ R5, R8, 2.3283064365386962891e-10 ;          /* 0x2f80000008050820 */
+/*11e0*/              @!P0 FFMA R5, R11, 1.84467440737095516160e+19, RZ ;        /* 0x5f8000000b058823 */
+/*1200*/              @!P1 FFMA R8, R8, 1.84467440737095516160e+19, RZ ;         /* 0x5f80000008089823 */
+/*1280*/                   FADD.FTZ R10, -R9, -RZ ;                              /* 0x800000ff090a7221 */
+/*1290*/                   MUFU.RCP R8, R9 ;                                     /* 0x0000000900087308 */
+/*12a0*/                   FFMA R11, R8, R10, 1 ;                                /* 0x3f800000080b7423 */
+/*12b0*/                   FFMA R14, R8, R11, R8 ;                               /* 0x0000000b080e7223 */
+/*12c0*/                   FFMA R8, R5, R14, RZ ;                                /* 0x0000000e05087223 */
+/*12d0*/                   FFMA R11, R10, R8, R5 ;                               /* 0x000000080a0b7223 */
+/*12e0*/                   FFMA R11, R14, R11, R8 ;                              /* 0x0000000b0e0b7223 */
+/*1300*/                   FFMA R10, R10, R11, R5 ;                              /* 0x0000000b0a0a7223 */
+/*1320*/                   FFMA R5, R14, R10, R11 ;                              /* 0x0000000a0e057223 */
+/*1400*/                   FFMA.RZ R4, R14.reuse, R10.reuse, R11.reuse ;         /* 0x0000000a0e047223 */
+/*1420*/                   FFMA.RM R7, R14, R10.reuse, R11.reuse ;               /* 0x0000000a0e077223 */
+/*1450*/                   FFMA.RP R4, R14, R10, R11 ;                           /* 0x0000000a0e047223 */
+/*1610*/                   MUFU.RSQ R5, -QNAN  ;                                 /* 0xffc0000000057908 */
+/*1630*/                   FADD.FTZ R5, R11, R8 ;                                /* 0x000000080b057221 */
+RUN nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=true --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off rms_cuda.cu -lcublas -o flushed
+EXIT 0 elapsed_s 3.631
+CUDA driver API=13000 runtime=13000
+FTZ control ['40b4f7e2', '40b50333', '00000000', '80000000', '80000000', '00000000']
+RUN nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off asif_h100.cu -o math
+EXIT 0 elapsed_s 4.985
+RUN ./math --all-2p32 --json result.json
+as-if NVIDIA CUDA Suite on Tesla T4 (SM 7.5, 40 SMs)
+  [1/9] BF16 RNE (incl 0x00010000->0x0001): PASS
+cbrt base=00000000 checked=268435456 wrong=0 native=32415371 divsqrt=0
+cbrt base=10000000 checked=268435456 wrong=0 native=32709400 divsqrt=0
+cbrt base=20000000 checked=268435456 wrong=0 native=32218685 divsqrt=0
+cbrt base=30000000 checked=268435456 wrong=0 native=32555125 divsqrt=0
+cbrt base=40000000 checked=268435456 wrong=0 native=32733010 divsqrt=0
+cbrt base=50000000 checked=268435456 wrong=0 native=32226538 divsqrt=0
+cbrt base=60000000 checked=268435456 wrong=0 native=32563914 divsqrt=0
+cbrt base=70000000 checked=268435456 wrong=0 native=31427823 divsqrt=0
+cbrt base=80000000 checked=268435456 wrong=0 native=32415371 divsqrt=0
+cbrt base=90000000 checked=268435456 wrong=0 native=32709400 divsqrt=0
+cbrt base=a0000000 checked=268435456 wrong=0 native=32218685 divsqrt=0
+cbrt base=b0000000 checked=268435456 wrong=0 native=32555125 divsqrt=0
+cbrt base=c0000000 checked=268435456 wrong=0 native=32733010 divsqrt=0
+cbrt base=d0000000 checked=268435456 wrong=0 native=32226538 divsqrt=0
+cbrt base=e0000000 checked=268435456 wrong=0 native=32563914 divsqrt=0
+cbrt base=f0000000 checked=268435456 wrong=0 native=31427823 divsqrt=0
+  [2/9] hypot_lt=PASS | cbrt mismatches: as-if=0/4294967296 vs cuda_cbrtf=517699732/4294967296: PASS
+rsqrt base=00000000 checked=268435456 wrong=0 native=58174989 divsqrt=70287799
+rsqrt base=10000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=20000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=30000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=40000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=50000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=60000000 checked=268435456 wrong=0 native=58146080 divsqrt=69804672
+rsqrt base=70000000 checked=268435456 wrong=0 native=56262635 divsqrt=66897617
+rsqrt base=80000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=90000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=a0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=b0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=c0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=d0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=e0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+rsqrt base=f0000000 checked=268435456 wrong=0 native=0 divsqrt=0
+  [3/9] rsqrt mismatches: as-if=0/4294967296 | cuda_rsqrtf=463314104 | 1/sqrtf=556013448: PASS
+  [4/9] OnlineSoftmax=5c53b4e5dc8cbbfc | RMSNorm32(4096)=46382772b7ce9e42: PASS
+  [5/9] Q4_0 x Q8_0 (1024x4096)=88f781674f057025 (exp 88f781674f057025): PASS
+  [6/9] TransformerLayer B=16: h=8c988058286cebd9 log=85e17018a97439a4 allB=f1b188410e6452ba tok=225: PASS
+  [7/9] 32-Step Autoreg RoPE+KV: tok=4050217ca0ebf835 K=6e41335a2ea4611c V=868c1ccd8f8dcd32 h=76f5bb48cd7f2ddd (5.81 ms): PASS
+  [8/9] Frontiers: MXFP4=ce3d2d8ef3081efc FP8=488d1106/488d1106 MoE=640378212d2f2641 DDP=0/619 AdamW=ae5ca3912830072f: PASS
+  [9/9] Suite summary: ALL PASS (0 failures)
+EXIT 0 elapsed_s 1.164
+RESULT {'gpu': 'Tesla T4', 'sm': '7.5', 'sms': 40, 'failures': 0, 'root_reference': 'integer-midpoints-v1', 'cbrt_tested': 4294967296, 'cbrt_err_asif': 0, 'cbrt_err_cuda': 517699732, 'rsqrt_tested': 4294967296, 'rsqrt_err_asif': 0, 'rsqrt_err_cuda': 463314104, 'rsqrt_err_divsqrt': 556013448, 'hashes': {'online_softmax_2048': '5c53b4e5dc8cbbfc', 'rmsnorm32_4096': '46382772b7ce9e42', 'q4_q8_1024x4096': '88f781674f057025', 'transformer_h': '8c988058286cebd9', 'transformer_logits': '85e17018a97439a4', 'transformer_all_b': 'f1b188410e6452ba', 'transformer_tok': 225, 'autoreg_tok': '4050217ca0ebf835', 'autoreg_k': '6e41335a2ea4611c', 'autoreg_v': '868c1ccd8f8dcd32', 'autoreg_h': '76f5bb48cd7f2ddd', 'mxfp4_1024x1024': 'ce3d2d8ef3081efc', 'fp8_e4m3_fwd': '488d1106', 'fp8_e4m3_rev': '488d1106', 'moe_topk8': '640378212d2f2641', 'ddp_asif_diffs': 0, 'ddp_fp32_diffs': 619, 'adamw_16step': 'ae5ca3912830072f'}, 'bench': {'rsqrt_asif_gelem_s': 0.0, 'rsqrt_divsqrt_gelem_s': 0.0, 'rsqrt_fp64_gelem_s': 0.0, 'cbrt_asif_gelem_s': 0.0, 'cbrt_cuda_gelem_s': 0.0, 'softmax_64x2048_us': 0.0, 'rmsnorm32_64x4096_us': 0.0, 'q4_q8_gmac_s': 0.0, 'transformer_b16_tok_s': 0.0, 'autoreg_32_ms': 5.81}}
+STATUS 0 0
+ASIF END cuda_pilot.py

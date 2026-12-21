@@ -28,8 +28,8 @@ No word-by-word comparison across those three devices is available here.
 The TPU model file contains the same **four** old digests as the native
 control. Its reported 797,952 floats omit earlier logit vectors and include
 padding. In particular, this report cannot be used to validate the new
-driver's entire trace. No H100, A100, L4, T4, v6e or v5e was rerun.
-Physical replay there is **blocked by unavailable resources**.
+driver's entire trace. See the separate [physical T4 pilot](#physical-t4-pilot)
+and the current JAX checks for new evidence.
 
 ### Scope of the archived arithmetic checks
 
@@ -152,3 +152,49 @@ with its launch interval, checks contiguous full-mode coverage, records
 the lowest failing input in each bad chunk and no longer skips NaNs.
 The changed comparison contract has JSON tag `integer-midpoints-v1`.
 Do not transfer the archived totals to this checker.
+
+## Physical T4 pilot
+
+**Reproduced under stated assumptions.** On 2026-12-21 UTC a private
+Colab CLI 0.8.1 session ran [the pilot](../tests/cross/cuda_pilot.py)
+at `68bde2d520168085105a8617d11168c7963b2abb`. The
+[stdout record](../tests/colab/evidence/t4-pilot.txt) includes file
+hashes, launch ranges, the result summary and selected PTX and SASS.
+The Tesla T4 reported 40 SMs, compute capability 7.5, 15,360 MiB,
+driver 580.82.07 and CUDA driver API and runtime 13000. Compilation
+used nvcc V13.0.88 with GCC 13.3.0 and the recorded sm_75 options.
+
+For each root, each of 16 launches uses 4096 blocks of 256 threads.
+The raw word comprises a 4-bit chunk, an 8-bit iteration, a 12-bit
+block and an 8-bit thread. This gives a bijection on the source index
+space. The per-chunk counters each reported 2²⁸. The project cube
+root and reciprocal square root passed the integer predicates at every
+input. The CUDA `cbrtf` and `rsqrtf` alternatives failed on 517,699,732
+and 463,314,104 words respectively. The explicitly staged reciprocal
+square root failed on 556,013,448 words. Its count in every range
+agrees with the [host integer reconstruction](rsqrt-cr.md), including
+the subnormal range. The leading interpretation is a numerical
+difference under the chosen specification. The alternatives are not
+required here to promise correctly rounded results.
+
+The actual SmolLM2 RMSNorm kernel matched an integer oracle for every
+word on the three 4,096-row sparse grids and five additional width-64
+rows. One of these has two nonzero inputs in the same lane in distinct
+blocks. It catches a reset of the accumulator at the block boundary.
+Enabling FTZ changed both signs of the tiny-input examples to signed
+zero. PTX requests rounded operations. SASS includes reciprocal and
+reciprocal-root instructions, FMA refinements and individual FTZ
+instructions even in the precise build. An isolated opcode does not
+specify the behavior of the entire sequence.
+
+The evidence depends on the runner, launch semantics, compiled
+predicate and transfer of counters. The disassembly is partial and
+does not attest instruction execution. Other suite entries are
+fixed workload checks with hashes or selected outputs. Timing lines
+in the log are incidental. The initial two attempts failed before
+script execution on a closed WebSocket. A third run returned success
+without child output. It was excluded. The retained run explicitly
+relayed stdout. A subsequent runner change requires fresh JSON and
+independently checks the staged total. The offline validator checks
+the original record and deliberately rejects corrupt intervals,
+truncated output, inconsistent aggregates and altered RMSNorm data.
