@@ -71,6 +71,7 @@ def denominators():
             (HI, 0x3FC100C1, 0x3F29C7A2, 0x3F29C7A1, 0x3F29C7A0),
         ]
     )
+    require((near, pairs) == (64, 197))
     print(f"denominators={near} seeds={pairs} endpoint_failures={len(bad)}")
 
 
@@ -86,7 +87,8 @@ def shared(t):
 
 
 def staged():
-    bad = []
+    bad, visible = [], []
+    strict = short_errors = 0
     pairs = rn1 = rn2 = 0
     inputs = sorted(set(critical()) | set(critical_inverse()))
     for t in inputs:
@@ -102,6 +104,19 @@ def staged():
             s = round24(x * r)
             require(r % 2 == 0)
             root = fma(r // 2, fma(-s, s, x), s)
+            # 2^-22.9 < 2.15u because 2*20^10 < (43/2)^10.
+            require(2 * 40**10 < 43**10)
+            v = (20 * M) ** 2 * r * r * x
+            if (20 * M - 43) ** 2 * Q**3 <= v <= (20 * M + 43) ** 2 * Q**3:
+                strict += 1
+                short_errors += root != y
+                wi = normalized_word(x)
+                wz = normalized_word(cubic(root, r))
+                if wz != normalized_word(ref):
+                    visible.append((wi, normalized_word(r), wz, normalized_word(ref)))
+                if wi & 0xFFFFFF == 0xFC114A:
+                    wz = (wz - 1) | 1
+                require(wz == normalized_word(ref))
             if y != root:
                 bad.append(tuple(map(normalized_word, (x, r, y, root))))
     require(
@@ -112,7 +127,12 @@ def staged():
             (0x406E9372, 0x3F049780, 0x3FF7226D, 0x3FF7226C),
         ]
     )
-    require(rn1 and rn2)
+    require((len(inputs), pairs, rn1, rn2) == (298, 926, 1, 4))
+    require((strict, short_errors) == (906, 2))
+    require(visible == [(0x3FFC114A, 0x3F366D09, 0x3F366D08, 0x3F366D07)])
+    print(
+        f"strict_pairs={strict} wrong_roots={short_errors} visible={len(visible)} corrected=0"
+    )
     print(
         f"inputs={len(inputs)} seeds={pairs} cubic=0 sqrt_failures={len(bad)} rn_first={rn1} rn_second={rn2}"
     )

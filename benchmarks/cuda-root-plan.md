@@ -43,3 +43,9 @@ The register tests exercise a many-thread kernel with memory traffic
 amortized across iterations. They do not measure isolated instruction
 latency. Values can converge to one. Inspect disassembly to check
 the loop, contractions, range checks and actual estimate instructions.
+
+Before device execution add a secondary arm for the final output
+alone, following the tighter `2.15u` grid. Only this arm uses the
+single input test and parity correction. Also compare a guarded
+standalone reciprocal and the explicit reciprocal instruction on one
+hot register workload. No additional primary comparison.

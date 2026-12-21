@@ -520,3 +520,23 @@ Checking these normalized input words before using the short form
 suffices. A particular GPU can also avoid all three bad estimates.
 This is a numerical argument with an integer check, separate from
 the Lean proof for the four-FMA algorithm and from measurements.
+
+### When a wrong root can be left alone
+
+For the tighter bound `|r√x−1| ≤ 2.15u`, the first bad pair is
+excluded. Of 906 remaining critical pairs, two give a wrong root
+and only one gives a wrong **final** word. The last row above
+returns `3f04977f` with either root. At normalized input `3ffc114a`
+the permitted seed words end in `07`, `08` and `09`. The results
+are `3f366d07`, `3f366d07` and `3f366d08`, respectively. The first
+is correct in all three cases. Thus at this one input we can preserve
+odd answers and decrement even ones. Keep the low 24 input bits to
+retain exponent parity. Scaling the answer by a power of two leaves
+the test on its last bit unchanged. [CUDA version](../kernels/cuda/cubic.cuh).
+It cannot supply a separately observable square root.
+
+The `2.15u` bound includes `2^-22.9` since `2·40^10 < 43^10`. The
+standalone reciprocal argument needs error against the **exact**
+value. A distance of at most one word from a rounded reference
+would allow the failing lower endpoint. Instruction accuracy is a
+precondition and must be checked independently when in doubt.
