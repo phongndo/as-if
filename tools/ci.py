@@ -84,6 +84,7 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    "Vulkan explog controls passed on llvmpipe",
     # Both pass engagement (below) and execution are required.
     re.escape(
         "LLVM as-if-hypot native differential test PASS (const/runtime r, selected predicates, branch 2-FMA, 3D hypot3, ties, specials)"

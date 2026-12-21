@@ -721,13 +721,16 @@ build/explog_gpu_%.spv: kernels/vulkan/explog_gpu_%.spvasm kernels/targets.mk | 
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-explog: tests/kernels/vulkan_explog.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-explog: tests/kernels/vulkan_explog.c tests/kernels/vulkan_sync.h tests/kernels/vulkan_queue.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
-.PHONY: gpu-explog-soft gpu-explog-bench
+.PHONY: gpu-explog-soft gpu-explog gpu-explog-bench
 check: gpu-explog-soft
 gpu-explog-soft: $(EXPLOG_SPVS) build/test-vulkan-explog
-	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-explog --software build
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/kernels/vulkan_explog_controls.py
+
+gpu-explog: $(EXPLOG_SPVS) build/test-vulkan-explog
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-explog build
 
 gpu-explog-bench: $(EXPLOG_SPVS) build/test-vulkan-explog
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-explog --bench build
