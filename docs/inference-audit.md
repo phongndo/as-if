@@ -587,3 +587,107 @@ of the referenced object has ended by then. The equality decision
 belongs before either free. This is a source-level defect. Successful
 execution with the tied file provides no evidence that indeterminate
 pointer values are safe to read.
+
+## An invisible rotary key can change a later decision
+
+CLM-026. **Refuted** for the implication from equal prefix scores to
+interchangeable caches in this Q4_0 runtime. This is an existence result.
+[Replay](running.md#rotary-key-intervention) with code at `98330995`
+and the pinned 135M file above. The model uses this project's attention,
+activation quantization and projection order. The example makes no claim
+about the original training model, typical prompts or answer quality.
+
+Start from token ID 49151. Greedy choices are 281 and 260, so the live
+cache represents IDs [49151, 281]. All 98,304 prefix score words agree,
+including signs of zeros. Both runs use nearest-even binary32 throughout.
+Override just layer 20, KV head 0, position 1, channel 30 (zero based).
+With unrotated pair `4007b9d8 3ed66800` and table entries `3f7fff54
+3b947d8d`, the three plausible evaluation orders for `xc − ys` give
+
+| Evaluation with R denoting one rounding | Cached word |
+|---|---|
+| R(R(xc) − R(ys)) | `40079a66` |
+| R(xc − R(ys)) | `40079a65` |
+| R(R(xc) − ys) | `40079a66` |
+
+The adjacent words differ in two bits. All other prefix K and V words
+agree. [Resume](../tests/inference/resume.c) in one strict decoder,
+copying all heads' K and V histories into a new stride and
+checking that the live prefix stays unchanged. The ordinary third input
+260 yields identical next scores and appended K/V. To search for a
+distinguishing continuation we tried integer IDs in ascending order.
+IDs 0 through 154 agreed. **155 was teacher forced.** It was selected
+using the Zen 5 contracted prefix below. A repeat with only one altered
+key on Apple silicon also first differed at 155. There was no random
+sampling in this search.
+
+| Quantity on consuming 155 | Strict | Single contraction |
+|---|---:|---:|
+| Layer 20 query head 0 dot with key at position 1 | `c034ecce` | `c034ecd2` |
+| After scaling by 1/8 and rounded log₂(e) | `bf028283` | `bf028286` |
+| Scaled polynomial weight | `3cb3cb1b` | `3cb3cb19` |
+| Denominator and reciprocal | `3f91c59b 3f60ca20` | `3f91c59b 3f60ca20` |
+| Attention output channel 40 | `be3c0000` | `be3bffff` |
+| After division by scale 1/128 | −23.5 | −23.499998092651367 |
+| Nearest integer, ties even | −24 | −23 |
+| Logit 248 | 26.571735 | 26.563293 |
+| Logit 250 | 26.493053 | 26.663536 |
+| Greedy choice | 248 | 250 |
+
+Of 576 attention words, 18 changed. Of 18 quantizer records, only
+one code byte changed, along with its derived block sum. The first
+different newly appended K and V words occur at layer 21. In those rows
+1,728 K words and 1,727 V words differ across the layers. All 49,152
+scores changed. Token 248 and 250 exchanged first and second place.
+At unit temperature, full-vocabulary softmax total variation distance
+was approximately 0.046051 (binary64 estimate). That is a distribution
+comparison for one selected context.
+
+[Interventions](../tests/inference/intervention.py) run in both
+directions. Restoring the original code and its sum restores the entire
+next score vector and newly appended rows. Altering only this code in
+the unmodified strict computation reproduces the alternate rows.
+Flipping just bit 0 of the strict key has no effect on those results.
+Flipping bit 1 alone gives the alternate rows (two ULPs). The
+[integer reconstruction](../tests/cross/attention_word.py) checks the
+rotation, all nine attention heads and all quantized blocks from the
+observed layer inputs. This verifies the specified finite arithmetic on
+that tile. It shares the target polynomial constants and does not prove
+the upstream projections, accuracy of softmax or the rest of the model.
+The regression rejects truncated tiles and corrupted Q8 data even under
+`python -O`. The strict intervention also passed on z with GCC 16.2,
+Clang targeting x86-64-v3, Clang full LTO with lld 23.1.5 and a separate
+Clang ASan/UBSan build. All used the same x86 normalization object.
+
+### Compiler-dependent mechanisms
+
+At `-O3 -fno-fast-math -ffp-contract=fast -fno-lto`, only the compiler's
+permission to contract changes relative to the strict native builds.
+Actual contraction choices differ. Clang 23.1.5 on the 9950X emitted
+`vmulps` and `vfmsub231ps` in the rotation, versus two `vmulps` and
+`vsubps` with contraction off. Comparing extracted `.text` sections
+confirmed the line-table builds matched their plain counterparts.
+
+| CPU and compiler | Changed prefix keys | Specified key | Strict decoder with this cache, input 155 | Entire contracted run |
+|---|---:|---:|---:|---:|
+| 9950X, Clang 23.1.5 | 733 | `40079a65` | 250 | 250 |
+| M5 Pro, Apple Clang 21.0.0 | 326 | `40079a66` | 248 | 250 |
+
+All prefix logits and V agree with strict on both CPUs. Both contracted
+runs yield the **same alternate logits** as the strict decoder with
+one modified key. Only the 9950X contracted cache produces those
+logits in the strict decoder. In that decoder, restoring just the
+specified key in the 733-word intervention restores the full strict
+result. The key is sufficient under the stated conditions. It is not
+necessary for a token change when downstream arithmetic also changes.
+
+In the 9950X contracted build, the [probe](../tests/inference/intervene.c)
+without intervention matched all ordinary output words. Attention
+channel 40 was `be3bfffd`. Restoring the key changed it to `be3bfffe`,
+still on the −23 side. On the M5 the probe itself perturbed two other
+K words (stride-three indices 11593 and 11597). Scores and V remained
+identical. Its recorded channel was `be3bfffe` with or without the key
+override. Restoring only the Q8 code and sum in each probed build
+restored the strict logits. The M5 probe therefore supplies evidence
+about an instrumented execution. We cannot infer the exact unobserved
+arithmetic from equality of its logits.

@@ -702,3 +702,32 @@ examples. The historical source hashes and tool versions are part of
 each record. Rebuilding from a later checkout can change either.
 For JAX on NVIDIA, pass `gpu` after the script name. The JAX script
 requires the requested backend and checks result placement.
+
+### Rotary key intervention
+
+With the [pinned GGUF](inference-audit.md#weights), run
+`make smol-intervention` for the explicit, single-component intervention.
+`make smol-contraction` additionally checks the observed native Zen 5
+Clang build and the search up to ID 155. The contracted test is specific
+to the observed code generation. [Interpret the controls](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision)
+before using a different build. On the Apple M5 Pro with Apple Clang
+21.0.0 and Python 3.15.3 the commands were equivalent to
+
+```sh
+mkdir -p build
+for pair in trace:words resume:resume intervene:intervene trace:fast intervene:ifast; do
+    flag=off
+    case "$pair" in *fast) flag=fast;; esac
+    clang -std=c11 -O3 -mcpu=native -Wall -Wextra -Werror -fno-fast-math \
+        -ffp-contract="$flag" -fno-lto -pthread "tests/inference/${pair%:*}.c" -lm \
+        -o "build/smol-${pair#*:}"
+done
+python3 -BO tests/inference/intervention.py --search --fast m5
+```
+
+For the Linux instruction check, append `-gline-tables-only` to the
+`build/smol-words` and `build/smol-fast` compile commands (use `make -nB`
+to see them), writing to new executables. For each original and debug
+executable use `llvm-objcopy --dump-section .text=FILE EXE` with distinct
+files, then `cmp` on each pair. Use `llvm-objdump -dl EXE` to inspect
+the lines from `asif_rope_apply_table`.

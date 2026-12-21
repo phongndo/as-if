@@ -1,13 +1,33 @@
-# Comprehensive Claim Register
+# Claim register
 
 [Research guide](README.md) · [Critical assessment](critical-assessment.md) · [Verification scope](../VERIFICATION.md) · [Run the checks](running.md)
 
-This register inventories every substantive research claim in `as-if` from the
-earliest image-quantization study through the 100-function math core and
-39-pillar multi-ISA raw-ELF suite. Each entry assigns a stable identifier,
-separates proof from empirical check and performance measurement, states
-explicit assumptions and trust boundaries, and gives self-contained
-reproduction commands.
+The original CLM-001 through CLM-025 entries below are historical
+hypotheses from `75a79f767b7779d53a85dfc01bfbd352a951f669`. Several
+aggregate independent properties or contain false conclusions. Use the
+review decisions first. An unreviewed statement remains **unresolved**.
+[Baseline and test environment](review.md).
+
+## Review decisions
+
+Each decision applies to the proposition in its row. The linked study
+records counterarguments, conditions, examples and replay limits.
+The numerical oracle, source, object and runtime can disagree even
+when the same identifier covers all of them.
+
+| ID | Proposition | Classification | Discriminating evidence |
+|---|---|---|---|
+| CLM-011 | The inherited comparison passes preserve ordinary accepted IR | Refuted | [Binding, progress, loop and libm counterexamples](compiler-audit.md). The replacements have a narrower caller contract. |
+| CLM-015 | The tile reduction theorem suffices for end-to-end attention | Refuted | [Scaling and leaf rounding](attention-boundary.md) |
+| CLM-017 | Spelling the Q4 recurrence with separate JAX primitives preserves its roundings | Refuted | [Independent integer reference, CPU objects and barriers](inference-audit.md) |
+| CLM-018 | A rounded square root followed by a rounded reciprocal equals one rounding | Refuted | [Input census, threshold analysis and scope of machine tests](rsqrt-cr.md) |
+| CLM-019 | Inherited CPU JAX and serial native C agree on the demonstration scores and cache | Refuted | [Full word comparisons](inference-audit.md#same-prompt-and-tokens-different-logits-and-persistent-state) |
+| CLM-019 | Corrected serial and batched schedules match on the tested CPU inputs | Reproduced under stated assumptions | [Schedule matrix and limits](inference-audit.md#prompts-continuations-and-compiler-settings) |
+| CLM-019, CLM-021 | The original CUDA and paging tests checked all choices | Refuted | [Corrupted logits and NULL outputs](inference-audit.md#two-tests-that-accepted-the-wrong-experiment) |
+| CLM-024 | The abstract equivalence establishes physical lanes across the stated ISA set | Overstated | [Vector-length and exceptional-case audit](cross-audit.md) |
+| CLM-025 | All inherited scalar outputs are correctly rounded over binary32 | Refuted | [Exact and interval counterexamples](math-audit.md) |
+| CLM-025 | Corrected scalar functions meet the revised numerical contracts | Partially supported | [Versioned, per-function ledgers](../tests/oracle/evidence/full/index.tsv) and [oracle boundaries](math-audit.md#full-scalar-sweeps-on-z). Each complete ledger is exhaustive for its recorded binary and comparison only. |
+| CLM-026 | Two Q4_0 prefixes with identical logits are interchangeable for all later continuations | Refuted | [Single-key counterexample, control on two CPUs and independent tile arithmetic](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision) |
 
 ## Evidence Type Legend
 
