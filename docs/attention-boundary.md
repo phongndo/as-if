@@ -222,3 +222,30 @@ little-endian signed-exponent stream is
 These observations are local to the scaling helper. They cannot
 establish that a trained model encounters a particular bad word.
 See the [replay commands](running.md#accelerator-scaling).
+
+### Repairs to the C-family and SPIR-V paths
+
+The [source synchronizer](../tools/scale_source.py) copies the CPU
+integer scale operation into the standalone Metal and CUDA sources.
+The generated scientific program takes the same body. The signed
+NVPTX probe also normalizes positive shifts of subnormals and bounds
+the signed exponent before negation or addition. CUDA host controls
+now pass every case above. Adding INT_MIN and INT_MAX to the repaired
+probe gives 5,165,287 checks with zero mismatches. The PTX compilation
+and opcode checks pass. No claim about nvcc execution follows.
+
+The two [SPIR-V](../kernels/vulkan/llm_mha_causal.spvasm) sources
+share a separately transcribed integer routine. For finite inputs
+and s > 0 with s below the exponent field, subtract s from that
+field. Otherwise let k = s − max(e−1,0). The discarded count can
+be clamped to 25, since even (2²⁴−1)/2²⁵ is below one-half.
+The tie bias is 2ᵏ⁻¹ − 1 plus the low bit of the retained quotient.
+The helper never shifts by a negative count or by 32.
+
+All 1,713,601 rows now agree on M5 Pro Metal, RADV and llvmpipe
+for both respective sources, including signs of zero. The 63
+canaries per Vulkan dispatch remained intact. The full Vulkan
+transformer and 32-step autoregression tests on z retained their
+expected digests. This is a differential test of the helper and
+a smoke test of those complete kernels. Other arithmetic surrounding
+the shift may still lose subnormals. The gap-one example is unchanged.

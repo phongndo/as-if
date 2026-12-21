@@ -22,8 +22,15 @@ SCALE_MODES := ASIF_MATH ASIF_SMOL ASIF_SCIENCE __NVPTX__
 SCALE_FILES := kernels/cuda/asif_cuda_math.h kernels/cuda/asif_smol_cuda.cu kernels/cuda/asif_math_sci_cuda.cu
 
 build/scale-cuda-%: tests/cross/scale_cuda.cpp tests/cross/scale_vectors.h tests/cross/scale.mk $(SCALE_FILES) | build
-	clang++ -std=c++17 $(ORACLE_FLAGS) -Wno-unused-function -D$* $< -lm -o $@
+	clang++ -std=c++17 $(ORACLE_FLAGS) -Wno-unused-function -DASIF_EXTREME_EXPONENT -D$* $< -lm -o $@
 
 .PHONY: scale-cuda-host
 scale-cuda-host: $(addprefix build/scale-cuda-,$(SCALE_MODES))
 	@status=0; for test in $^; do echo $$test; $$test || status=1; done; exit $$status
+
+.PHONY: scale-sources
+scale-sources:
+	python3 -B tools/scale_source.py
+	python3 -B tools/gen_cuda_math_sci.py --check
+
+check: scale-sources scale-cuda-host scale-vulkan-soft

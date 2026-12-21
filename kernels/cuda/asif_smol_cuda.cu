@@ -1,19 +1,5 @@
-/* Bit-Exact Real Open-Weights 30-Layer SmolLM2-135M-Instruct (GGUF Q4_0) on NVIDIA CUDA.
- *
- * Self-contained single-file CUDA/C++17 engine that loads EITHER:
- *   - Q4_0 GGUF (e.g. .local/refs/smol-q4_0.gguf), OR
- *   - BF16 GGUF (e.g. HuggingFaceTB/Alcoft SmolLM2-135M-Instruct_bf16.gguf,
- *     SHA-256 bef8c9b8...) and quantizes all 2D weight tensors in-memory to exact
- *     ggml Q4_0 (0 byte diffs against llama.cpp quantize_row_q4_0_ref!).
- *
- * Executes the exact 41-token prime-number prompt (BOTH B=1 sequential prefill AND
- * B=41 batched prefill) + 24-token greedy decode across all 30 Transformer layers
- * using strict round-to-nearest-even PTX intrinsics (__fadd_rn, __fsub_rn, __fmul_rn,
- * __fdiv_rn, __fsqrt_rn, __fmaf_rn) + exact int32 __dp4a Q4_0 x Q8_0 dot products:
- *   - ZERO approximate PTX instructions (verified via cuobjdump --dump-ptx)
- *   - ZERO bit differences between B=1 sequential and B=41 batched prefill
- *   - ZERO / 797,952 bit differences vs AMD Zen 5, AMD RDNA 2, Apple M5 Pro ARM64,
- *     Apple Metal 4, and Google Cloud TPU v5e!
+/* SmolLM2-135M Q4_0 CUDA experiment. See docs/smol-4silicon.md for
+ * the tested prompt, host fallback and scope of saved evidence.
  *
  * Build modes:
  *   Host pre-validation (no CUDA SDK needed):
@@ -39,6 +25,20 @@
 #define ASIF_HD static inline
 #define ASIF_DEV static inline
 #endif
+
+// Begin generated scale helper (tools/scale_source.py)
+ASIF_HD uint32_t asif_scale_down_bits(uint32_t u, int s) {
+    uint32_t e = (u >> 23) & 255u;
+    if (s <= 0 || e == 255u) return u;
+    if ((uint32_t)s < e) return u - ((uint32_t)s << 23);
+    uint32_t sign = u & 0x80000000u;
+    uint32_t k = (uint32_t)s - (e ? e - 1 : 0);
+    if (k > 24) return sign;
+    uint32_t m = (u & 0x007fffffu) | (e ? 0x00800000u : 0);
+    uint32_t bias = (1u << (k - 1)) - 1 + ((m >> k) & 1);
+    return sign | ((m + bias) >> k);
+}
+// End generated scale helper
 
 #if defined(__CUDA_ARCH__)
 ASIF_DEV uint32_t asif_f2u(float x) { return __float_as_uint(x); }
@@ -121,9 +121,7 @@ static inline uint16_t host_f32_to_f16(float f) {
 /* ================= Canonical Bit-Exact Device Math Primitives ================= */
 
 ASIF_HD float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    if (s >= 254) return ((asif_f2u(x) & 0x80000000u) != 0u) ? -0.0f : 0.0f;
-    return asif_ldexp(x, -s);
+    return asif_u2f(asif_scale_down_bits(asif_f2u(x), s));
 }
 
 ASIF_HD float asif_exp2_poly_f32(float f) {

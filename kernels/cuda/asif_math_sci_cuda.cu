@@ -950,6 +950,19 @@ ASIF_HD static inline float as_if_rsqrtf_cr_scalar(float x) {
 
 #endif
 
+// Begin generated scale helper (tools/scale_source.py)
+ASIF_HD static inline uint32_t asif_scale_down_bits(uint32_t u, int s) {
+    uint32_t e = (u >> 23) & 255u;
+    if (s <= 0 || e == 255u) return u;
+    if ((uint32_t)s < e) return u - ((uint32_t)s << 23);
+    uint32_t sign = u & 0x80000000u;
+    uint32_t k = (uint32_t)s - (e ? e - 1 : 0);
+    if (k > 24) return sign;
+    uint32_t m = (u & 0x007fffffu) | (e ? 0x00800000u : 0);
+    uint32_t bias = (1u << (k - 1)) - 1 + ((m >> k) & 1);
+    return sign | ((m + bias) >> k);
+}
+// End generated scale helper
 
 /* ============================================================================
  * Shared Helpers (Strictly IEEE-754 binary32, --fmad=false)
@@ -983,14 +996,7 @@ ASIF_HD static inline int same_f32_bits(float a, float b) {
 }
 
 ASIF_HD static inline float sla_scale_pow2_down(float x, int32_t s) {
-    if (s <= 0) return x;
-    if (s >= 254) return (asif_f2u(x) & 0x80000000u) ? -0.0f : 0.0f;
-    float y = x;
-    while (s > 126) {
-        y = y * asif_u2f((uint32_t)(127 - 126) << 23);
-        s -= 126;
-    }
-    return y * asif_u2f((uint32_t)(127 - s) << 23);
+    return asif_u2f(asif_scale_down_bits(asif_f2u(x), s));
 }
 
 ASIF_HD static inline float sla_exp2_poly(float f) {

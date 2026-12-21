@@ -1,6 +1,6 @@
-; Vulkan 1.1 / SPIR-V 1.3 compute shader: Causal Live-KV-Cache Multi-Head 1-Pass
-; Power-of-Two Online FlashAttention (d_head = 64, tile_size = 16, LocalSize 64).
-; Attends over exact prefix [0 .. cur_len - 1] inside stride `max_t` KV-cache.
+; Causal prefix attention (d_head = 64, chunk = 16).
+; The single-shift helper uses integer round-to-nearest-even.
+; See docs/attention-boundary.md for limits on changing evaluation order.
                OpCapability Shader
         %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
@@ -121,7 +121,6 @@
     %u_mask16 = OpConstant %u32 0xfffffff0
        %u264 = OpConstant %u32 264
          %s0 = OpConstant %s32 0
-       %s254 = OpConstant %s32 254
      %sm1000 = OpConstant %s32 -1000000
      %u_sign = OpConstant %u32 0x80000000
        %u_l2 = OpConstant %u32 0x3fb8aa3b
@@ -133,40 +132,70 @@
        %u_c2 = OpConstant %u32 0x3e75fdf0
        %u_c1 = OpConstant %u32 0x3f317218
          %f0 = OpConstant %f32 0.0
-        %fm0 = OpConstant %f32 -0.0
        %f0_5 = OpConstant %f32 0.5
        %f1_8 = OpConstant %f32 0.125
          %f1 = OpConstant %f32 1.0
 
+; Begin shared scale helper (tools/scale_source.py)
+; For s > 0 and e <= s, k = s - max(e-1,0) >= 1. Clamp k
+; to 25, where every 24-bit significand already rounds to zero.
+      %sd_23 = OpConstant %u32 23
+      %sd_25 = OpConstant %u32 25
+     %sd_255 = OpConstant %u32 255
+   %sd_fracs = OpConstant %u32 0x007fffff
+   %sd_lead  = OpConstant %u32 0x00800000
     %fn_s2d  = OpTypeFunction %f32 %f32 %s32
   %scale2d   = OpFunction %f32 None %fn_s2d
       %sx    = OpFunctionParameter %f32
       %ss    = OpFunctionParameter %s32
      %s_ent  = OpLabel
+     %sxu    = OpBitcast %u32 %sx
+    %sd_hi   = OpShiftRightLogical %u32 %sxu %sd_23
+     %sd_e   = OpBitwiseAnd %u32 %sd_hi %sd_255
+   %sd_exc   = OpIEqual %bool %sd_e %sd_255
      %s_le0  = OpSLessThanEqual %bool %ss %s0
+    %sd_ret  = OpLogicalOr %bool %sd_exc %s_le0
                OpSelectionMerge %s_m1 None
-               OpBranchConditional %s_le0 %s_retx %s_chk254
+               OpBranchConditional %sd_ret %s_retx %sd_chk
     %s_retx  = OpLabel
                OpReturnValue %sx
-   %s_chk254 = OpLabel
-     %s_ge   = OpSGreaterThanEqual %bool %ss %s254
+    %sd_chk  = OpLabel
+     %sd_s   = OpBitcast %u32 %ss
+   %sd_keep  = OpULessThan %bool %sd_s %sd_e
                OpSelectionMerge %s_m2 None
-               OpBranchConditional %s_ge %s_zero %s_ldexp
-    %s_zero  = OpLabel
-     %sxu    = OpBitcast %u32 %sx
-     %sbit   = OpBitwiseAnd %u32 %sxu %u_sign
-     %isneg  = OpINotEqual %bool %sbit %u0
-     %zval   = OpSelect %f32 %isneg %fm0 %f0
-               OpReturnValue %zval
-    %s_ldexp = OpLabel
-     %negs   = OpSNegate %s32 %ss
-     %ld     = OpExtInst %f32 %ext Ldexp %sx %negs
-               OpReturnValue %ld
+               OpBranchConditional %sd_keep %sd_normal %sd_small
+  %sd_normal = OpLabel
+    %sd_dec  = OpShiftLeftLogical %u32 %sd_s %sd_23
+   %sd_bits  = OpISub %u32 %sxu %sd_dec
+    %sd_out  = OpBitcast %f32 %sd_bits
+               OpReturnValue %sd_out
+  %sd_small  = OpLabel
+    %sd_sig  = OpBitwiseAnd %u32 %sxu %u_sign
+    %sd_has  = OpINotEqual %bool %sd_e %u0
+   %sd_rest  = OpISub %u32 %sd_s %sd_e
+  %sd_biased = OpIAdd %u32 %sd_rest %u1
+     %sd_k0  = OpSelect %u32 %sd_has %sd_biased %sd_s
+      %sd_k  = OpExtInst %u32 %ext UMin %sd_k0 %sd_25
+    %sd_top  = OpSelect %u32 %sd_has %sd_lead %u0
+   %sd_frac  = OpBitwiseAnd %u32 %sxu %sd_fracs
+      %sd_m  = OpBitwiseOr %u32 %sd_frac %sd_top
+      %sd_q  = OpShiftRightLogical %u32 %sd_m %sd_k
+    %sd_odd  = OpBitwiseAnd %u32 %sd_q %u1
+     %sd_k1  = OpISub %u32 %sd_k %u1
+   %sd_half  = OpShiftLeftLogical %u32 %u1 %sd_k1
+  %sd_below  = OpISub %u32 %sd_half %u1
+   %sd_bias  = OpIAdd %u32 %sd_below %sd_odd
+    %sd_sum  = OpIAdd %u32 %sd_m %sd_bias
+     %sd_rn  = OpShiftRightLogical %u32 %sd_sum %sd_k
+ %sd_signed  = OpBitwiseOr %u32 %sd_rn %sd_sig
+    %sd_tiny = OpBitcast %f32 %sd_signed
+               OpReturnValue %sd_tiny
       %s_m2  = OpLabel
                OpUnreachable
       %s_m1  = OpLabel
                OpUnreachable
                OpFunctionEnd
+; End shared scale helper
 
        %main = OpFunction %void None %fn
       %entry = OpLabel

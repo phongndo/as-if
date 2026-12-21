@@ -19,7 +19,10 @@ Covers:
 from __future__ import annotations
 
 import re
+from argparse import ArgumentParser
 from pathlib import Path
+
+from scale_source import scale_source
 
 
 def cudaify_header(src: str) -> str:
@@ -166,14 +169,7 @@ ASIF_HD static inline int same_f32_bits(float a, float b) {
 }
 
 ASIF_HD static inline float sla_scale_pow2_down(float x, int32_t s) {
-    if (s <= 0) return x;
-    if (s >= 254) return (asif_f2u(x) & 0x80000000u) ? -0.0f : 0.0f;
-    float y = x;
-    while (s > 126) {
-        y = y * asif_u2f((uint32_t)(127 - 126) << 23);
-        s -= 126;
-    }
-    return y * asif_u2f((uint32_t)(127 - s) << 23);
+    return asif_u2f(asif_scale_down_bits(asif_f2u(x), s));
 }
 
 ASIF_HD static inline float sla_exp2_poly(float f) {
@@ -907,6 +903,9 @@ int main(void) {
 
 
 def main() -> int:
+    parser = ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
     # Only the first six functions are used by this standalone suite.
     raw = Path("kernels/x86_64/math_core_cr.h").read_text()
     prefix, marker, _ = raw.partition("/* ========================= 7. SIGMOIDF")
@@ -914,8 +913,13 @@ def main() -> int:
         raise ValueError("unexpected scalar suite boundary")
     mc = cudaify_header(prefix.rstrip() + "\n\n#endif\n")
     rsq = cudaify_header(Path("kernels/x86_64/rsqrt_cr.h").read_text())
-    out = PREAMBLE + "\n" + mc + "\n" + rsq + "\n" + BODY
-    Path("kernels/cuda/asif_math_sci_cuda.cu").write_text(out)
+    out = "\n".join([PREAMBLE, mc, rsq, scale_source(standalone=True), BODY])
+    path = Path("kernels/cuda/asif_math_sci_cuda.cu")
+    if args.check:
+        if path.read_text() != out:
+            raise SystemExit("refresh with python3 tools/gen_cuda_math_sci.py")
+        return 0
+    path.write_text(out)
     print(f"Generated kernels/cuda/asif_math_sci_cuda.cu ({len(out)} bytes)")
     return 0
 

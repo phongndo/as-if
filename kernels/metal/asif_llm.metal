@@ -1,13 +1,6 @@
-/* Apple Silicon Metal 4 GPU Scale-Invariant Power-of-Two Online Softmax & FlashAttention.
- *
- * Implements the Lean-proved theorem `AsIf.OnlineSoftmax.online_pow2_eq_twopass`
- * (`AsIf/Optimizations/OnlineSoftmax.lean`) in pure binary32 (zero FP64!) under
- * MTLMathModeSafe + MTLMathFloatingPointFunctionsPrecise.
- *
- * Produces BIT-FOR-BIT IDENTICAL IEEE-754 outputs (exact same FNV-1a/SHA-256 hash!)
- * to Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, and Apple M5 Pro ARM64 CPU across all
- * tile sizes B_c in {16, 64, 256} and all batch sizes B in {1, 64, 256}!
- */
+/* Metal implementation for the fixed model tests. The scale helper
+ * implements a single rounded shift. See docs/attention-boundary.md
+ * for limits of the equivalence between global and online attention. */
 #include <metal_stdlib>
 using namespace metal;
 #pragma clang fp contract(off)
@@ -19,10 +12,22 @@ struct LlmParams {
     uint tile_bc; /* tile size B_c, multiple of 16 */
 };
 
+// Begin generated scale helper (tools/scale_source.py)
+static inline uint asif_scale_down_bits(uint u, int s) {
+    uint e = (u >> 23) & 255u;
+    if (s <= 0 || e == 255u) return u;
+    if ((uint)s < e) return u - ((uint)s << 23);
+    uint sign = u & 0x80000000u;
+    uint k = (uint)s - (e ? e - 1 : 0);
+    if (k > 24) return sign;
+    uint m = (u & 0x007fffffu) | (e ? 0x00800000u : 0);
+    uint bias = (1u << (k - 1)) - 1 + ((m >> k) & 1);
+    return sign | ((m + bias) >> k);
+}
+// End generated scale helper
+
 static inline float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    if (s >= 254) return ((as_type<uint>(x) & 0x80000000u) != 0u) ? -0.0f : 0.0f;
-    return ldexp(x, -s);
+    return as_type<float>(asif_scale_down_bits(as_type<uint>(x), s));
 }
 
 static inline float asif_exp2_poly(float f) {

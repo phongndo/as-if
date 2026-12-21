@@ -1,15 +1,6 @@
-/* Strict IEEE-754 Bit-Exact Device Math Core for NVIDIA H100 (SM_90 CUDA / NVPTX).
- *
- * Compiles identically under:
- *   1. NVIDIA nvcc (`-O3 -arch=sm_90 --fmad=false --prec-div=true --prec-sqrt=true`)
- *   2. LLVM 23 NVPTX pre-validator (`clang --target=nvptx64-nvidia-cuda -mcpu=sm_90
- *      -O3 -fno-fast-math -ffp-contract=off -S`)
- *   3. Host C11/C++17 compilers for CPU verification
- *
- * Uses explicit round-to-nearest-even intrinsics on CUDA (`__fadd_rn`, `__fsub_rn`,
- * `__fmul_rn`, `__fdiv_rn`, `__fsqrt_rn`, `__fmaf_rn`) so `ptxas` never contracts
- * mul+add into FFMA or lowers 1/sqrt(x) to approximate MUFU.RSQ!
- */
+/* Shared host, CUDA and Clang NVPTX probe functions. Their
+ * elementary operations and exception behavior can differ. The
+ * source comparisons in docs/attention-boundary.md test scaling. */
 #ifndef AS_IF_CUDA_MATH_H
 #define AS_IF_CUDA_MATH_H
 
@@ -22,6 +13,20 @@
 #define ASIF_HD static inline
 #define ASIF_DEV static inline
 #endif
+
+// Begin generated scale helper (tools/scale_source.py)
+ASIF_HD uint32_t asif_scale_down_bits(uint32_t u, int s) {
+    uint32_t e = (u >> 23) & 255u;
+    if (s <= 0 || e == 255u) return u;
+    if ((uint32_t)s < e) return u - ((uint32_t)s << 23);
+    uint32_t sign = u & 0x80000000u;
+    uint32_t k = (uint32_t)s - (e ? e - 1 : 0);
+    if (k > 24) return sign;
+    uint32_t m = (u & 0x007fffffu) | (e ? 0x00800000u : 0);
+    uint32_t bias = (1u << (k - 1)) - 1 + ((m >> k) & 1);
+    return sign | ((m + bias) >> k);
+}
+// End generated scale helper
 
 #if defined(__CUDA_ARCH__)
 ASIF_DEV uint32_t asif_f2u(float x) { return __float_as_uint(x); }
@@ -52,23 +57,23 @@ ASIF_HD float    asif_fma(float a, float b, float c) { return __builtin_fmaf(a, 
 ASIF_HD float    asif_floor(float x) { return __builtin_floorf(x); }
 ASIF_HD float    asif_rint(float x) { return __builtin_rintf(x); }
 ASIF_HD float    asif_ldexp(float x, int n) {
-    /* Pure bit-exact binary32 ldexpf(x, n) for normal & subnormal outputs */
+    /* The PTX probe does not link libdevice. Preserve nonfinite
+     * words and use nearest-even for finite inputs, without flags. */
     uint32_t u = asif_f2u(x);
+    if (n < 0)
+        return asif_u2f(asif_scale_down_bits(u, n <= -278 ? 278 : -n));
     uint32_t sign = u & 0x80000000u;
-    uint32_t ax = u & 0x7FFFFFFFu;
-    if (ax == 0u || ax >= 0x7F800000u || n == 0) return x;
-    int e = (int)(ax >> 23) + n;
-    if (e >= 255) return asif_u2f(sign | 0x7F800000u);
-    if (e > 0) return asif_u2f(sign | ((uint32_t)e << 23) | (ax & 0x007FFFFFu));
-    /* Subnormal / underflow via exact IEEE-754 multiply by 2^-126 then remaining shift */
-    float y = asif_u2f(sign | (127u << 23) | (ax & 0x007FFFFFu));
-    int rem = e - 1;
-    if (rem < -126) {
-        y = asif_mul(y, asif_u2f(1u << 23)); /* * 2^-126 */
-        rem += 126;
+    uint32_t a = u & 0x7fffffffu;
+    if (!a || a >= 0x7f800000u || !n) return x;
+    if (n >= 277) return asif_u2f(sign | 0x7f800000u);
+    if (a < 0x00800000u) {
+        int k = __builtin_clz(a) - 8;
+        if (n <= k) return asif_u2f(sign | (a << n));
+        a <<= k;
+        n -= k;
     }
-    if (rem <= -25) return asif_u2f(sign);
-    return asif_mul(y, asif_u2f((uint32_t)(127 + rem) << 23));
+    uint32_t e = (a >> 23) + (uint32_t)n;
+    return asif_u2f(sign | (e >= 255u ? 0x7f800000u : a + ((uint32_t)n << 23)));
 }
 #else
 ASIF_HD float    asif_sqrt(float x) { return sqrtf(x); }
@@ -166,11 +171,9 @@ ASIF_HD float asif_cbrtf_cr(float x) {
     return asif_u2f(out_u);
 }
 
-/* 4. Exact Power-of-Two Scale-Down matching AsIf.OnlineSoftmax.scaleDown */
+/* 4. Single rounded scale-down. */
 ASIF_HD float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    if (s >= 254) return ((asif_f2u(x) & 0x80000000u) != 0u) ? -0.0f : 0.0f;
-    return asif_ldexp(x, -s);
+    return asif_u2f(asif_scale_down_bits(asif_f2u(x), s));
 }
 
 /* 5. Shared 7th-order minimax exp2(f) on [-0.5, 0.5] (bit-exact across all silicons!) */

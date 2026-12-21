@@ -1,29 +1,26 @@
-/* Apple Silicon Metal 4 GPU Complete Bit-Exact Llama-3 Transformer Layer + LM Head
- * (AsIf/Optimizations/TransformerBlock.lean).
- *
- * Runs ALL 8 stages entirely on the Apple M5 Pro 20-Core Metal 4 GPU inside a single
- * command buffer with ZERO host readbacks between stages:
- *   1. Pre-Attn RMSNorm (32-lane canonical simd_shuffle_down)
- *   2. OCP E8M0 Power-of-Two Dynamic Q8_0 Quantization (zero fdiv!)
- *   3. Q4_0 x Q8_0 Q-Projection
- *   4. Multi-Head 1-Pass Scale-Invariant Power-of-Two Online FlashAttention
- *   5. Q4_0 x Q8_0 O-Projection + Residual Add
- *   6. Post-Attn RMSNorm + E8M0 Quantization
- *   7. SwiGLU FFN (Gate/Up Q4_0 x Q8_0, polynomial SiLU, Down Q4_0 x Q8_0) + Residual Add
- *   8. LM-Head Q4_0 x Q8_0 + Greedy Argmax Token Selection
- *
- * Produces BIT-FOR-BIT IDENTICAL hashes (hidden=8c988058286cebd9, logits=85e17018a97439a4,
- * all_B_h=f1b188410e6452ba, greedy_tok=225) to AMD Zen 5 AVX-512 VNNI, AMD RDNA 2 GPU,
- * and Apple M5 Pro ARM64 SDOT!
- */
+/* Metal implementation for the fixed model tests. The scale helper
+ * implements a single rounded shift. See docs/attention-boundary.md
+ * for limits of the equivalence between global and online attention. */
 #include <metal_stdlib>
 using namespace metal;
 #pragma clang fp contract(off)
 
+// Begin generated scale helper (tools/scale_source.py)
+static inline uint asif_scale_down_bits(uint u, int s) {
+    uint e = (u >> 23) & 255u;
+    if (s <= 0 || e == 255u) return u;
+    if ((uint)s < e) return u - ((uint)s << 23);
+    uint sign = u & 0x80000000u;
+    uint k = (uint)s - (e ? e - 1 : 0);
+    if (k > 24) return sign;
+    uint m = (u & 0x007fffffu) | (e ? 0x00800000u : 0);
+    uint bias = (1u << (k - 1)) - 1 + ((m >> k) & 1);
+    return sign | ((m + bias) >> k);
+}
+// End generated scale helper
+
 static inline float asif_scale_pow2_down(float x, int s) {
-    if (s <= 0) return x;
-    if (s >= 254) return ((as_type<uint>(x) & 0x80000000u) != 0u) ? -0.0f : 0.0f;
-    return ldexp(x, -s);
+    return as_type<float>(asif_scale_down_bits(as_type<uint>(x), s));
 }
 
 static inline float asif_exp2_poly(float f) {
