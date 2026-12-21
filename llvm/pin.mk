@@ -20,6 +20,7 @@ build/pin-%.o: build/pin-%.mir $(PIN_DEPS)
 pin-mir: build/nvqd-row.o build/pin-row.o build/pin-merge.o $(PIN_PASS)
 	python3 -BO tests/llvm/pin.py
 	python3 -BO tests/llvm/pin_corrupt.py
+	python3 -BO tests/llvm/pin_row_status.py
 
 ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: pin-mir

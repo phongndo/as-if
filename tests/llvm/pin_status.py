@@ -10,7 +10,7 @@ from pin import BUILD, require, run
 HERE = Path(__file__).parent
 
 
-def probe(work, program):
+def probe(work, program, driver="pin_status.c"):
     obj, exe = work / "probe.o", work / "probe"
     subprocess.run(
         [
@@ -29,7 +29,7 @@ def probe(work, program):
         text=True,
         check=True,
     )
-    subprocess.run(["clang", "-O2", HERE / "pin_status.c", obj, "-o", exe], check=True)
+    subprocess.run(["clang", "-O2", HERE / driver, obj, "-o", exe], check=True)
     return subprocess.check_output([exe], text=True)
 
 

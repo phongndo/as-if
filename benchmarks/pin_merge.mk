@@ -10,3 +10,4 @@ build/nvpm.so build/nvpm-alt.so: $(PIN_TIMED) benchmarks/pin_merge.mk
 pin-bench: build/nvpm.so build/nvpm-alt.so
 pin-native: pin-mir pin-bench
 	python3 -BO benchmarks/pin_merge.py --controls
+	python3 -BO tests/llvm/pin_row_status.py --native

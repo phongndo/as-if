@@ -102,6 +102,7 @@ BY_TARGET = {
     ),
     "pin-status": ("PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",),
     "pin-mir": (
+        "PinMerge preserved the Clang status observer on a finite seed",
         "PinMerge rejected shared constant drift with unchanged instructions",
         "PinMerge MIR controls and two VEX source edits verified without SIMD execution",
     ),
