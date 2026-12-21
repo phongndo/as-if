@@ -1,13 +1,12 @@
 /*
- * 16-Wide AVX-512 Pure-FP32 0-ULP Math Core Verification & Benchmark (`as-if`).
+ * Compare each 16-lane AVX-512 function with its scalar counterpart in
+ * math_core_cr.h, bit for bit apart from NaN payloads. This is not an
+ * independent check of the shared tables. tests/oracle checks the scalar
+ * functions against interval arithmetic.
  *
- * Verifies exact bit-for-bit identity (0 bit differences) between our 16-wide
- * AVX-512 register-resident LUT/Bloom kernels (`math_core_avx512.h`) and our
- * exhaustively-verified 0-ULP scalar kernels (`math_core_cr.h`):
- *   - Default mode: 1,048,576 adversarial+random+subnormal+hard-point inputs/fn
- *                   + paired-block Zen 5 throughput benchmark vs scalar & glibc
- *   - `--all` mode: EXHAUSTIVE ALL 2^32 (4,294,967,296) inputs for ALL 6 functions
- *                   (25,769,803,776 total inputs, multi-threaded across Zen 5 cores!)
+ *   default  2^18 random and boundary inputs per function, then timings
+ *   --all    all 2^32 inputs per function. Archive the result with
+ *            tests/oracle/vector_record.py after changing either header.
  */
 
 #define _POSIX_C_SOURCE 200809L

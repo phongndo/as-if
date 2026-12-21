@@ -1,0 +1,225 @@
+"""Plant known defects and require the named check to fail.
+
+Run from the repository root in the pinned shell after the listed targets
+pass on the unmodified tree. Each defect gets a private copy of the tracked
+files plus build products. The original checkout is never edited. Before
+planting anything, every distinct target must succeed in such a copy.
+
+python3 -B tests/mutations.py [--list] [NAME ...]
+"""
+
+import argparse
+import shutil
+import subprocess
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import NamedTuple
+
+
+class Defect(NamedTuple):
+    name: str
+    target: str
+    path: str
+    old: str
+    new: str
+
+
+DEFECTS = [
+    # Assembly, its proved bytes and its execution
+    Defect("bf16-tie", "x86-text", "kernels/x86_64/bf16.S", "$0x7fff,", "$0x8000,"),
+    Defect("bf16-tie-run", "cpu", "kernels/x86_64/bf16.S", "$0x7fff,", "$0x8000,"),
+    Defect(
+        "row-nan-run", "packed", "kernels/x86_64/row.S", "$0x7f800000,", "$0x7f800001,"
+    ),
+    Defect(
+        "row-nan", "row-text", "kernels/x86_64/row.S", "$0x7f800000,", "$0x7f800001,"
+    ),
+    # Compiler passes
+    Defect(
+        "root-cut", "root-proof", "llvm/AsIf.cpp", "Prev.next(/*nextDown=*/true);", ""
+    ),
+    Defect(
+        "divide-cut", "divide-proof", "llvm/Divide.h", "C.next(/*nextDown=*/true);", ""
+    ),
+    Defect("bfone-far", "bfone-proof", "llvm/BFOne.h", "0x08000000", "0x07800000"),
+    Defect(
+        "byte-table",
+        "byte-lookup-llvm",
+        "llvm/ByteLookup.cpp",
+        "J & 128 ? 0 :",
+        "J & 64 ? 0 :",
+    ),
+    Defect(
+        "mean-no-radius",
+        "ordered-llvm",
+        "llvm/OrderedMean.cpp",
+        "Radius = B.CreateSub(N, B.getInt64(1))",
+        "Radius = B.getInt64(0)",
+    ),
+    Defect(
+        "mean-half-radius",
+        "ordered-llvm",
+        "llvm/OrderedMean.cpp",
+        "Radius = B.CreateSub(N, B.getInt64(1))",
+        "Radius = B.CreateLShr(N, 1)",
+    ),
+    # Guards and reduction order in C
+    Defect(
+        "sum-half-radius",
+        "signed-portable",
+        "kernels/ordered_sum.h",
+        "0x1p-76;",
+        "0x1p-77;",
+    ),
+    Defect(
+        "sum-zero",
+        "signed-portable",
+        "kernels/ordered_sum.h",
+        "lo != hi || lo == 0",
+        "lo != hi",
+    ),
+    Defect(
+        "dot-tree",
+        "nvfp4-vnni",
+        "kernels/x86_64/nv_q8.h",
+        "a = _mm512_add_ps(sum[0], sum[1]);\n            b = _mm512_add_ps(sum[2], sum[3]);",
+        "a = _mm512_add_ps(sum[0], sum[2]);\n            b = _mm512_add_ps(sum[1], sum[3]);",
+    ),
+    # Numerical data. The vector core shares its hard-input table with the
+    # scalar core, so only a comparison with MPFR can catch a wrong entry.
+    Defect(
+        "hard-word",
+        "oracle-scalar-regression",
+        "kernels/x86_64/math_core_cr.h",
+        "0x3b429d37u, 0x3f804385u",
+        "0x3b429d37u, 0x3f804386u",
+    ),
+    Defect(
+        "vector-coefficient",
+        "math-core-avx512",
+        "kernels/x86_64/math_core_avx512.h",
+        "0x3d690c3du",
+        "0x3d691c3du",
+    ),
+    # Lowering faults found by fuzzing, and a directed rounding step
+    Defect(
+        "bf16-freeze",
+        "llvm-lowering",
+        "llvm/AsIf.cpp",
+        "X == Head || asif::bf16Freeze(X)",
+        "X == Head",
+    ),
+    Defect(
+        "zmm-width",
+        "llvm-lowering",
+        "llvm/Lowering.h",
+        "Attr(F, 512)",
+        "Attr(F, 256)",
+    ),
+    Defect(
+        "inverse-rounding",
+        "up-inverse-ir",
+        "llvm/UpInverse.h",
+        "{R, D, R, B.getInt32(10)}",
+        "{R, D, R, B.getInt32(8)}",
+    ),
+    # An archived measurement. An empty pattern flips one bit mid-file.
+    Defect(
+        "evidence-bit", "evidence-bf16", "benchmarks/evidence/bfone-hot.tar.gz", "", ""
+    ),
+]
+
+
+def plant(root, defect):
+    path = root / defect.path
+    if not defect.old:
+        data = bytearray(path.read_bytes())
+        data[len(data) // 2] ^= 1
+        path.write_bytes(data)
+        return
+    text = path.read_text()
+    if text.count(defect.old) != 1:
+        raise ValueError(f"{defect.name}: expected exactly one {defect.old!r}")
+    path.write_text(text.replace(defect.old, defect.new))
+
+
+def copy(parent, name):
+    root = Path(parent) / name
+    root.mkdir()
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
+    tops = sorted({f.split("/", 1)[0] for f in tracked if f} | {"build", ".lake"})
+    # Preserve timestamps so make rebuilds only what the defect touches.
+    subprocess.run(["cp", "-a", "--reflink=auto", *tops, str(root)], check=True)
+    return root
+
+
+def make(root, target):
+    done = subprocess.run(
+        ["make", target],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    lines = done.stdout.strip().splitlines()
+    return done.returncode, next(
+        (x for x in reversed(lines) if not x.startswith("make")), ""
+    )
+
+
+def trial(parent, name, target, defect=None):
+    root = copy(parent, name)
+    if defect:
+        plant(root, defect)
+    status, last = make(root, target)
+    shutil.rmtree(root)
+    return status, last[:140]
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("names", nargs="*", metavar="NAME")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("-j", type=int, default=4)
+    args = parser.parse_args()
+    if unknown := set(args.names) - {d.name for d in DEFECTS}:
+        parser.error(f"unknown defects {sorted(unknown)}")
+    chosen = [d for d in DEFECTS if not args.names or d.name in args.names]
+    if args.list:
+        for d in chosen:
+            print(f"{d.name}: {d.target} on {d.path}")
+        return
+    Path("build").mkdir(exist_ok=True)
+    survived = []
+    # Outside build, which is itself copied.
+    with (
+        tempfile.TemporaryDirectory(dir=".local") as tmp,
+        ThreadPoolExecutor(args.j) as pool,
+    ):
+        targets = sorted({d.target for d in chosen})
+        for target, (status, last) in zip(
+            targets, pool.map(lambda t: trial(tmp, f"control-{t}", t), targets)
+        ):
+            if status:
+                raise SystemExit(f"{target} fails without a defect: {last}")
+        for d, (status, last) in zip(
+            chosen, pool.map(lambda d: trial(tmp, d.name, d.target, d), chosen)
+        ):
+            print(
+                f"{'caught  ' if status else 'SURVIVED'} {d.name:18} {d.target:26} {last}",
+                flush=True,
+            )
+            if not status:
+                survived.append(d.name)
+    if survived:
+        raise SystemExit(f"{len(survived)} defects survived: {' '.join(survived)}")
+    print(f"All {len(chosen)} planted defects were caught.")
+
+
+if __name__ == "__main__":
+    main()

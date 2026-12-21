@@ -192,9 +192,22 @@ def observe(path):
     path.joinpath("force.ll").write_text(change(mutant, "@test(", "@force("))
 
 
+def inside(n):
+    """Raise the tree by about 3/4 of the guard's n-1 word radius.
+
+    A correct guard must still decline. Half the radius would accept.
+    """
+    row = sq.boundary(n)
+    x = (0.75 * (n - 1)) ** 0.5 * 2**-26
+    row[33] = struct.unpack("=I", struct.pack("=f", x))[0]
+    return row
+
+
 def jobs():
     for row, eps in sq.cases():
         yield [row], eps or 1
+    for n in sq.PANEL:
+        yield [inside(n)], EPS
     rng = random.Random(512)
     for n in (32, 48, 64, 65, 127, 128, 2304, 2305):
         values = [
