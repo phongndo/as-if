@@ -30,6 +30,7 @@ kernel covers only part of a full model run.
 
 | Question | Studies |
 | --- | --- |
+| Can a cache move between CPU and CUDA? | [Qwen3 transfers, batching and exact decisions](qwen.md) |
 | Why does batching change output? | [llama.cpp setup](llama.md), [arithmetic order](matrix.md), [matrix measurements](tiles-results.md), [final scores](readout.md) |
 | What changes with parallel execution? | [Worker scheduling](team.md), [inputs](team-data.md), [results](team-results.md) |
 | Can a rejected guess affect later tokens? | [Greedy decoding](greedy.md), [inputs](greedy-data.md), [results](greedy-results.md), [retained state](retained.md) |

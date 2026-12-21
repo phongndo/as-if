@@ -1,0 +1,18 @@
+environment {"python":"3.14.6","torch":"2.16.0+cpu","numpy":"2.5.5","platform":"x86_64","dtype":"torch.bfloat16","device":"cpu","threads":1}
+checked LICENSE 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e
+checked config.json f7c4eadfbbf522470667b797a3c89be2524832d2d599797248dc304fff447c30
+checked model-00001-of-00005.safetensors 31d6a825ae35f11fb85b195b4c42c146c051e446433125a215336abdf95cbf5f
+checked model-00002-of-00005.safetensors 5991236cea6fe21f3d43cab0f0e84448734fbbe0789816202989f2ddc9d18282
+checked model-00003-of-00005.safetensors c5185c4794be2d8a9784d5753c9922db38df478ce11f9ed0b415b7304d896836
+checked model-00004-of-00005.safetensors b5ee7de71fbf17db3d5704e0c8f2bc7d005ca9e1d7ca2aeb19827b0cfcaa917a
+checked model-00005-of-00005.safetensors 20c2d6366ab85c90786ccdd829cd2b9e7d30ef3b2ebbb998280e7e4014b542ff
+checked model.safetensors.index.json f9fdbcb91c23971c13ec5d5f2573d2349e8f61f2f049371ec699281748fdb1bc
+checked tokenizer.json aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4
+checked tokenizer_config.json d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101
+embedding and output SHA256 458b4af1d22ed8d7d12235ed5249a4606c7606e35e775e7ea2244ba623b0312e 6e46ee56769d64b9a338f350100bdfca5f26a91c3fb5bf479ffcb36c733f7939
+model 8B parameters 8190735360 arrays 399 payload 16381470720 output distinct
+loaded {"key":"8B","parameter_bytes":16381470720,"elapsed":8.521}
+resumed cpu cpu [525, 220, 17, 20] d3bedc60f93079de6f5bf7bb3604181ac6111bb7ad15ec2518904f7d0eede2d6
+resumed cpu cuda [525, 220, 17, 20] d7ae74487e7be2a113bdb11d04efb38a2853a58af63332f6089ed73ef261f12b
+exchange cpu 7814473 c05ce9de56d286b8ff239431fe7d87061e7e007b28177087d2490fa57ba8e01e
+complete {"key":"8B","elapsed":14.115,"peak":null}

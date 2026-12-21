@@ -731,3 +731,98 @@ to see them), writing to new executables. For each original and debug
 executable use `llvm-objcopy --dump-section .text=FILE EXE` with distinct
 files, then `cmp` on each pair. Use `llvm-objdump -dl EXE` to inspect
 the lines from `asif_rope_apply_table`.
+
+### Qwen3 replay
+
+[Scope, controls and results](qwen.md). For a fast offline check, run
+`make check-dot16 qwen-ledger`. With the historical revisions available
+locally, `python3 -BO tests/inference/qwen/ledger.py --sources` also
+checks embedded file hashes against the indicated commits. A valid log
+does not substitute for executing the probes.
+
+The physical runs used `8f338233` (1.7B), `98286f1e` (4B) and `e610c80a`
+(8B). Use `91c8455a` or later for the offline transfer analysis.
+The host used Linux on a 9950X, CPython 3.14.6, NumPy 2.5.5, PyTorch
+2.16.0+cpu, tokenizers 0.21.4 and Transformers 4.51.3. The latter
+two are needed for the official implementation check. Use an isolated
+environment with those packages. On this host one can run the following
+from the checkout with that environment's Python. Pinning a CPU is
+optional for functional checks. The selected core must be available.
+
+```sh
+q=tests/inference/qwen
+base=.local/refs
+out=.local/qwen-run
+umask 077
+mkdir "$out"
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+for scale in 1.7B 4B 8B; do
+    python3 -B "$q/checkpoint.py" "$scale" --base "$base" --fetch
+    taskset -c 15 python3 -B "$q/verify.py" "$scale" --base "$base"
+done
+taskset -c 15 python3 -B "$q/study.py" 4B cpu bf16 --base "$base" --prompts sequence code
+taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" --prompts sequence code
+taskset -c 15 python3 -B "$q/readout.py" --base "$base"
+taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" \
+    --export "$out/prefix.bin" --tile 32 --aligned --prompts sequence code repeat held \
+    --plans repeat batch reverse split sdpa >"$out/host.log"
+```
+
+The explicit `--fetch` downloads missing public files directly, independently
+of the Transformers offline setting. All three require about 29 GB of
+local storage. Omit it with cached files. The studies consume fixed IDs.
+For the 1.7B CPU BF16 run use only `sequence`. Its FP16 run uses
+`--prompts sequence code`. The schedule defaults are a same-input
+repeat, batch, reversed batch order, last-token split, one token at a
+time, SDPA and row-by-row linear operations.
+
+For authorized, private Colab jobs use the CA environment described
+[above](#offline-and-private-accelerator-pilots) where needed. Prepare and hash
+each bundle before allocation. Check usage, quota, price and reserve
+first. In CLI 0.8.1, `run` creates and terminates a runtime. Check
+termination even after a successful experiment and stop only your own
+session on failure. A timeout is not evidence of release.
+
+```sh
+python3 -B tests/colab/bundle.py qwen >"$out/gpu.py"
+colab usage
+colab run -s asif-small --gpu T4 --timeout 480 "$out/gpu.py" 1.7B cuda fp16 \
+    --fetch --prompts sequence code >"$out/t4-small.log"
+colab run -s asif-medium --gpu T4 --timeout 480 "$out/gpu.py" 4B cuda fp16 \
+    --fetch --tile 32 --prompts sequence code story >"$out/t4-medium.log"
+colab usage
+```
+
+The L4 experiment requires the local prefix. Use a fresh session name
+and an empty private output directory for each replication. The bundle
+checks the expected prefix digest before running. Keep a separate
+wall-clock limit for allocation and execution. Retrieve the report
+as soon as `exchange cuda` appears if the rest of the panel is still
+running. Run the CPU analysis after releasing the remote runtime.
+
+```sh
+python3 -B tests/colab/bundle.py exchange "$out/prefix.bin" >"$out/transfer.py"
+colab usage
+(
+    set -eu
+    name=asif-cross
+    colab new -s "$name" --gpu L4
+    trap 'colab stop -s "$name"' EXIT
+    colab upload -s "$name" "$out/prefix.bin" asif-origin.bin
+    timeout 825 colab exec -s "$name" --timeout 240 -f "$out/transfer.py" >"$out/gpu.log"
+    colab download -s "$name" asif-report.bin "$out/gpu.bin"
+)
+colab usage
+taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" \
+    --exchange-only --foreign "$out/gpu.bin" --export "$out/cpu.bin" >"$out/return.log"
+taskset -c 15 python3 -B "$q/exchange.py" "$out/prefix.bin" "$out/cpu.bin" "$out/gpu.bin" \
+    --logs "$out/host.log" "$out/return.log" "$out/gpu.log" --base "$base"
+```
+
+Frame creation is exclusive. Use a new path for a retry. The last step
+expects both native greedy paths to match the fixed continuation inputs.
+It rejects a changed trajectory so it cannot silently relabel a forced
+step as greedy. A different software stack can legitimately fail that
+check. The runtime, compiler and device records are in the compressed
+logs, readable with `gzip -dc`.

@@ -59,29 +59,50 @@ def decision(d, expected):
     require(expected is None or a[0] == expected, "wrong first choice")
 
 
-def assess(summary, arch, length, expected=None):
-    d, _, _, layers, _ = arch
+def assess(summary, arch, length, extended, expected=None):
+    d, hidden, q, layers, _ = arch
     for k in ("K", "V"):
         validate_error(summary[k], layers * length * 8 * 128)
     validate_error(summary["scores"], 151936)
     validate_error(summary["last_hidden"], d)
     decision(summary["decision"], expected)
     stages = summary["stages"]
-    for name in (
-        "norm",
-        "q_raw",
-        "k_raw",
-        "v",
-        "q_norm",
-        "k_norm",
-        "q",
-        "k",
-        "attention",
-        "projection",
-        "activated",
-        "hidden",
-    ):
+    block = {
+        "norm": [d],
+        "q_raw": [q, 128],
+        "k_raw": [8, 128],
+        "v": [8, 128],
+        "q_norm": [q, 128],
+        "k_norm": [8, 128],
+        "q": [q, 128],
+        "k": [8, 128],
+        "attention": [q * 128],
+        "projection": [d],
+        "residual": [d],
+        "post": [d],
+    }
+    if extended:
+        block.update(gate=[hidden], up=[hidden])
+    block.update(activated=[hidden], hidden=[d])
+    require(set(stages) == set(block) | {"embedding", "final"}, "observation set")
+    require(
+        stages["embedding"] == [0] and len(stages["final"]) == 1,
+        "embedding or final shape",
+    )
+    for name in block:
         require(len(stages[name]) == layers, "missing layer")
+    events = [
+        (f"{i:02d}." + name, [length, *shape], stages[name][i])
+        for i in range(layers)
+        for name, shape in block.items()
+    ]
+    events.append(("final", [length, d], stages["final"][0]))
+    for name, shape, changed in events:
+        require(
+            type(changed) is int and 0 <= changed <= math.prod(shape),
+            f"count outside {name}",
+        )
+    require(summary["last_hidden"][0] <= stages["final"][0], "final count")
     require(
         sum(stages["k"]) == summary["K"][0] and sum(stages["v"]) == summary["V"][0],
         "inconsistent cache",
@@ -92,10 +113,9 @@ def assess(summary, arch, length, expected=None):
     if first:
         name, shape, x = first
         validate_error(x, math.prod(shape))
-        parts = name.split(".")
         require(
-            stages[parts[-1]][int(parts[0]) if len(parts) > 1 else 0] == x[0] > 0,
-            "different count",
+            (name, shape, x[0]) == next(e for e in events if e[2]),
+            "wrong first observation",
         )
     return not (total or summary["scores"][0])
 
@@ -114,6 +134,7 @@ def parse(data, record, sources=False):
     names = record["prompts"]
     device = record["device"]
     arch = ck.ARCH[key]
+    extended = record.get("aligned", False)
     manifest = ck.load(ck.MANIFEST)[key]
     prompts = ck.load(ROOT / "prompts.json")
     expected = [
@@ -194,7 +215,7 @@ def parse(data, record, sources=False):
             if v["name"] != name:
                 continue
             u = v["summary"]
-            same = assess(u, arch, n, greedy[0])
+            same = assess(u, arch, n, extended, greedy[0])
             require(
                 len(v["hashes"]) == 3 and all(HEX.fullmatch(h) for h in v["hashes"]),
                 "bad hash",
@@ -214,6 +235,7 @@ def parse(data, record, sources=False):
                     validate_error(error, 151936)
                     decision(d, token)
                     require(not repeat or not error[0], "resume changed")
+    references = {a["name"]: a["hashes"] for a in anchors}
     for tag, modes in [
         ("fixed", ["base", "batch", "reverse", "split"]),
         ("aligned", ["base", "batch", "reverse", "split", "chunk7"]),
@@ -227,7 +249,16 @@ def parse(data, record, sources=False):
         )
         for r in panel:
             require(r["tile"] == 32, "tile width")
-            assess(r["summary"], arch, len(prompts[r["name"]]["ids"]))
+            name = r["name"]
+            same = assess(r["summary"], arch, len(prompts[name]["ids"]), extended)
+            hashes = r["hashes"]
+            require(
+                len(hashes) == 3 and all(HEX.fullmatch(h) for h in hashes),
+                "bad tile hash",
+            )
+            require(same == (hashes == references[name]), "tile fingerprints")
+            if r["plan"] == "base":
+                references[name] = hashes
     if record.get("fixed"):
         exact = events("exact")
         require(len(exact) == 4 * len(names), "missing exact checks")
@@ -246,7 +277,7 @@ def parse(data, record, sources=False):
         "permutation count",
     )
     for p in permutation:
-        assess(p["summary"], arch, len(prompts[p["name"]]["ids"]))
+        assess(p["summary"], arch, len(prompts[p["name"]]["ids"]), extended)
     return comparisons
 
 
@@ -268,6 +299,7 @@ def main():
             b"checked model-",
             b'"plan":"repeat"',
             b'"kv_shape":[',
+            b'"embedding":[0]',
             b"finished ",
             b"complete ",
         ):

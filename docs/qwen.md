@@ -1,0 +1,268 @@
+# Where Qwen3 changes its mind
+
+[Run the study](running.md#qwen3-replay) · [Schedule evidence](../tests/inference/qwen/evidence/index.json) · [SmolLM2 single-key experiment](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision)
+
+## A changed decision after the cache was built
+
+CLM-027. **Reproduced under stated assumptions.** A Qwen3-8B
+continuation on the Ryzen 9 9950X changes when only the prefill attention
+implementation changes. The first two greedy choices agree. The third
+choice differs even though both runs now use the same decoder. Exact sums
+of the final dot products separate a change in hidden state from a
+second change due to ties at the output precision.
+
+The [input](../tests/inference/qwen/prompts.json) named `sequence` is
+a 26-token arithmetic completion. In BF16 with PyTorch 2.16.0+cpu and
+one thread, compare explicit attention with PyTorch
+[scaled dot product attention](https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html)
+during prefill. We specify the API and mask. The dispatcher's choice of
+internal kernel is not part of this identification. Resume from both
+caches with explicit attention and identical next tokens. The first
+two IDs, 2619 and 525, decode to ` There are`. Both paths choose these
+greedily. The remaining comparisons in the log force the baseline choices
+once the paths diverge.
+
+| Decision | Explicit prefill | SDPA prefill | Top margin on each side | Full softmax TV |
+|---|---:|---:|---:|---:|
+| Last prompt position | 2619 | 2619 | 5.25 | 0.001036 |
+| After 2619 | 525 | 525 | 9.25 | 0.000000531 |
+| After 525 | 220 | 1124 | 0 | 0.069930 |
+
+All 151,936 logits enter the comparison, including output rows outside the
+tokenizer vocabulary. TV is half the sum of absolute probability differences,
+computed in binary64 at unit temperature. Each tie uses the lowest index.
+Different next tokens here say little about the probability of different
+final answers. We did not score answers.
+
+### Did final accumulation error cause the switch?
+
+Use the actual final 4,096 BF16 activations from each run and the same
+BF16 output matrix. The [readout check](../tests/inference/qwen/readout.py)
+sums every product exactly as an integer. For a finite BF16 word, let
+`e` be the stored exponent and `m` its signed mantissa including the
+implicit bit for normals. Its value is `m × 2^(max(e−1,0)−133)`. Each
+product contributes at shift 0 through 506 in units of 2⁻²⁶⁶. In
+[the C accumulator](../tests/inference/qwen/readout.c), split the shift
+at multiples of 32. The magnitude of any coefficient, even before
+cancellation, is at most `4096 × 255² × 2³¹ < 2⁵⁹`. Recombine the
+16 signed coefficients using arbitrary precision integers. The Python
+check uses a second decoding via `struct` and a direct sum on the leaders,
+selected exceptions and spread controls. See [the exact score record](../tests/inference/qwen/evidence/readout.txt).
+
+| Prefill | Exact top two, in order | Exact gap | Top after one BF16 rounding | Actual BF16 top |
+|---|---|---:|---|---|
+| Explicit | 220, 7436 | 0.0239823761 | 220 and 7436 tie | 220 and 7436 tie |
+| SDPA | 7436, 1124 | 0.1313547442 | 1124 and 7436 tie | 1124 and 7436 tie |
+
+Both exact winners are unique and **different**. On these states the
+switch survives removing all accumulation error in the head. Rounding
+the two SDPA leaders to BF16 reverses their order under the index rule.
+The computed BF16 scores differ from once-rounded exact scores at 18 and
+36 indices respectively. The discrepancies do not explain the winning
+ties. This oracle judges only the readout from the two observed hidden
+vectors. It does not evaluate exact real-valued transformer layers.
+
+One SDPA row, index 38632, also shows genuine double rounding. Its exact
+dot is `10435428085 × 2^-31`. This lies `267 × 2^-31` below `311/64`,
+the midpoint between BF16 `409b` and `409c`. Half a binary32 step here
+is `512 × 2^-31`. Rounding first to binary32 gives `409b8000` and then
+to BF16 gives the even `409c`. Direct rounding gives `409b`. The measured
+output is `409c`. Other accumulation errors could produce that word too.
+No conclusion about the library's internal arithmetic follows from this
+one match.
+
+## What the model and schedule controls establish
+
+We use the Apache-2.0 [1.7B](https://huggingface.co/Qwen/Qwen3-1.7B),
+[4B](https://huggingface.co/Qwen/Qwen3-4B) and
+[8B](https://huggingface.co/Qwen/Qwen3-8B) dense checkpoints described by
+the [Qwen3 report](https://arxiv.org/abs/2505.09388).
+[The manifest](../tests/inference/qwen/models.json) pins repository
+revisions, byte lengths and SHA-256 digests, including tokenizer and
+license. [Inspection](../tests/inference/qwen/checkpoint.py) checks tensor
+sets, types, shapes, offsets, shard boundaries and index totals.
+
+| Scale | Parameters excluding tied copies | Width | Q heads × 128 | Layers | Output |
+|---|---:|---:|---:|---:|---|
+| 1.7B | 1,720,574,976 | 2,048 | 16 | 28 | Two byte-identical copies |
+| 4B | 4,022,468,096 | 2,560 | 32 | 36 | Only the embedding is stored |
+| 8B | 8,190,735,360 | 4,096 | 32 | 36 | Distinct output and embedding |
+
+The [probe](../tests/inference/qwen/sequence.py) uses eight KV heads,
+128-wide Q and K normalization, half-split rotary pairs, base one million,
+no position scaling, RMS epsilon 10⁻⁶, and a SiLU-gated MLP.
+Inputs are raw completions without chat formatting or extra BOS.
+The CPU verifies tokenization in both directions with `tokenizers`
+0.21.4. All experiments consume the fixed IDs. There is no claim that
+the prompts exercise a chat template, reasoning mode or benchmark task.
+
+[The differential control](../tests/inference/qwen/verify.py) compares all
+BF16 weights and inverse frequencies with the official
+[Transformers 4.51.3 implementation](https://github.com/huggingface/transformers/blob/v4.51.3/src/transformers/models/qwen3/modeling_qwen3.py).
+On all three CPU models, explicit attention matched on a 26-token single
+prefill, a two-request 22-token code prefill with reversed-ID companion
+and one cached step after each. Checks include all K/V, all vocabulary
+scores at every position, and selected module outputs on the first
+request at each layer. The [record](../tests/inference/qwen/evidence/transformers.txt)
+retains the implementation identity and score digests. Both implementations
+use PyTorch. The shared linear algebra and normalization primitives limit
+independence. This control projects every position, whereas the schedule
+study projects just the last position of each call. Those matrix shapes
+can affect results.
+
+### Comparing shapes within one execution environment
+
+CLM-028. **Refuted** for general equality under ordinary batching and
+chunking. Each entry below compares against the same model, precision,
+device, driver and library in a single-request prefill. The second
+request contains the same IDs in reverse order. The split feeds all
+but the last token first. The table uses `sequence`. Each cell gives
+the number of changed score words and the number of changed cache words
+(K plus V). A score row contains 151,936 words. The caches contain
+1,490,944 words at 1.7B or 1,916,928 at 4B and 8B.
+
+| Execution | Add request | Split last token |
+|---|---:|---:|
+| 1.7B Zen 5 BF16 | 27 / 0 | 149,045 / 40,235 |
+| 1.7B Zen 5 FP16 | 0 / 0 | 0 / 0 |
+| 1.7B T4 FP16 | 150,397 / 1,237,390 | 149,996 / 49,339 |
+| 4B Zen 5 BF16 | 75 / 0 | 150,679 / 59,032 |
+| 4B T4 FP16 | 148,461 / 1,569,792 | 143,796 / 61,645 |
+| 8B Zen 5 BF16 | 68 / 0 | 143,041 / 60,197 |
+
+All first greedy IDs in this table agree within each comparison.
+The 1.7B BF16 CPU batch effect was confined to the readout. Repeating
+the **same** final hidden vector in a projection of 2, 3, 4, 8, 16
+or 32 rows reproduced the two-request logits at every index. On the
+T4, the first different recorded tensor for both 1.7B and 4B batching
+was the layer-zero K projection. Unrecorded internal operations may
+already have differed. The experiment compares schedules. Differences
+across rows cannot be attributed solely to hardware. T4 used PyTorch
+2.14.1+cu130 and FP16 casts of BF16 weights. The BF16 CPU runs retained
+the checkpoint precision.
+
+### Fixing projection dimensions alone
+
+CLM-029. **Partially supported** as a batch control. On the T4 4B run,
+we changed every projection to process groups of 32 rows with zero
+padding, using groups of two for the readout. Repacking may move the
+target to a different offset and even split its rows across two calls.
+Compare with this algorithm's own single-request result. On `sequence`,
+`code` and `story`, adding the companion in either order changed no
+observed activation, logit or K/V word. Switching from ordinary single
+prefill to the fixed version itself changed many words. The first recorded
+changes in those original probes were after SiLU and gating, without
+separate observations of gate and up projections.
+
+The same approach failed for last-token splits in all three cases.
+On `code`, the first recorded discrepancy was a single layer-zero
+attention output at flat index 86500 of 90112, `a30c` versus `a30d`.
+After 36 layers 130,771 logits differed. A record of the first
+discrepancy is weaker than a one-variable causal intervention. In
+particular, the split also changes later attention calls directly.
+No throughput advantage or universal invariance follows.
+
+### Pinning attention as well
+
+The L4 BF16 comparison uses the 8B model and PyTorch 2.14.1+cu130.
+The ordinary prefill changes 151,243 logits and 1,534,165 cache
+words for `sequence` in either batch order. Splitting off the last token
+changes 150,587 logits and 61,531 cache words. Repeating the unsplit
+single request changes no observed words. The first two greedy choices
+match. The third is 220 alone, 1124 in either batch, and 7436 after
+splitting, using the same one-request decoder for all continuations.
+The first two alternatives have tied leaders.
+
+With fixed linear dimensions the last-token split still changes the
+layer 11 attention output on `sequence`. The first change is one ULP,
+`37ae` to `37ad`, at flat index 104410. The final scores and K/V
+all agree. In contrast, on `code` the split first changes one word of
+layer 3 attention and ends with 143,993 different logits.
+
+We then anchored each block of 32 query positions to an absolute
+multiple of 32, masked out future keys, and padded both matrix products
+to the same dimensions within a block. This can duplicate work.
+For `sequence`, `code`, `repeat` and `held` the observed activations,
+cache and last logits of this algorithm agreed on the L4 with both
+batch orders and with a last-token split, relative to its own unsplit
+single-request result. The same comparisons passed on the CPU
+relative to its own result.
+
+**Refuted** for arbitrary chunking. With chunks of seven, the first
+different observation on the L4 was the output of the input RMSNorm in
+layer 22 for `sequence` and layer 14 for `repeat`. All indices are zero
+based. The respective previous hidden tensors were equal, 49 and 20
+normalization words changed, and 136,734 and 52,721 final score words
+changed. The first changed `sequence` word is `bec2` versus `bec1` at
+flat index 73803. Both schedules chose the same first ID. Neither
+`code` nor `held` showed this effect. Seven-token chunks passed the
+same within-device comparisons on the CPU. This locates a boundary of
+the control. It does not identify the internal reduction instructions.
+
+## Crossing the cache and decoder
+
+CLM-030. **Refuted** for the implication from matching native decisions
+to interchangeable caches. In this 8B BF16 test both systems start
+from the same token IDs, checkpoint and explicit attention algorithm.
+The CPU and L4 each choose 2619, 525, 220 in their native execution.
+After prefill, 144,217 logits and 1,561,569 of 1,916,928 K/V words
+differ. Exchange the entire prefix state before consuming 2619.
+All four continuations agree on 525. Here is the next decision, using
+smallest vocabulary index to break ties.
+
+| Decoder | Prefix | Actual leaders at maximum | Exact winner | Exact margin over runner-up | BF16 scores different from once-rounded exact |
+|---|---|---|---:|---:|---:|
+| CPU | CPU | 220, 7436 | 220 | 0.02398238 | 18 |
+| CPU | L4 | 220 | 220 | 0.15399102 | 34 |
+| L4 | CPU | 7436 | 7436 | 0.03320465 | 27 |
+| L4 | L4 | 220, 1124, 7436 | 220 | 0.02997313 | 24 |
+
+Each exact evaluation uses the corresponding recorded final BF16
+hidden vector. In every row, rounding the exact sums once to BF16
+gives the same set of maxima as the actual output. Changing cache
+origin changes 147,914 logits on the CPU and 150,367 on the L4.
+Only on the L4 does it change the winner. The effect survives
+removing rounding in the readout. Both the decoder stack and the cache
+origin matter for this observation. Hardware, PyTorch versions and
+selected kernels are confounded across stacks.
+
+The [exchange](../tests/inference/qwen/exchange.py) stores little-endian
+BF16 words in layer, K after RoPE then V, position, KV head and channel
+order. There are no uninitialized or inactive slots. RoPE position is
+the number of live rows. It checks the typed frame and byte digest,
+transposes back on each device, and checks both the original prefix
+and the imported cache for changes. Repacking the native cache gave
+identical hidden vectors, scores and new cache words on all four steps.
+The fixed input series is 2619, 525, 220, 17. After the changed decision
+the remaining steps are teacher-forced diagnostics.
+
+The frames use detached records of the actual source cache in each
+continuation. We joined both returned files to these records, the CPU
+origin and the native runs, checking all four native score rows per
+device against their digests. The [comparison](../tests/inference/qwen/evidence/exchange.txt)
+contains all six pairings and exact readout checks. The [return log](../tests/inference/qwen/evidence/reverse.txt)
+records the CPU import. The GPU import is in `l4-8-bf.gz`.
+The raw model states remain private. The logs support consistency checks.
+Reproducing the computations requires the weights and execution stacks.
+
+## Interpretation and prior work
+
+This is a targeted counterexample search. The arithmetic prompt already
+had a small decision margin on the CPU. It cannot estimate a failure
+rate or a change in task performance. Cloud elapsed times include weight
+retrieval and instrumentation. They do not measure serving throughput.
+
+[Thinking Machines](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)
+describes batch-dependent reductions, including RMSNorm and attention.
+[BlockLock](https://arxiv.org/html/2611.06977v1) explores enforcing
+geometry for a protected request. [Vosti](https://arxiv.org/html/2609.38981v1)
+gives a stronger systems result under a fixed deployment, including
+a Verus proof about prefix sharing and scheduling. [LLM-42](https://arxiv.org/html/2601.17768v1)
+investigates deterministic inference through verified speculation.
+[Same Request, Different Answer](https://arxiv.org/html/2609.04748v1)
+studies cache reuse and amplification by quantization. Cache-sensitive
+decisions and fixed-shape controls are known phenomena. The empirical
+contribution here is the specific crossed transfer, combined with
+an exact audit of all vocabulary rows. Priority for this combination
+is unresolved. Neither the experiments nor the cited fixed-deployment
+guarantees establish general interoperability across devices.

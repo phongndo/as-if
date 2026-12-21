@@ -99,5 +99,64 @@
     ],
     "sha256": "3b6b04acd793ae13785ff125685741a6052d5e6cff30404acb55d31d4d244514",
     "fixed": true
+  },
+  "l4-8-bf": {
+    "revision": "e610c80a17f9a49912cc62c029c05e17994f2d6f",
+    "key": "8B",
+    "device": "cuda",
+    "hardware": "NVIDIA L4",
+    "dtype": "bfloat16",
+    "prompts": [
+      "sequence",
+      "code",
+      "repeat",
+      "held"
+    ],
+    "sources": [
+      "tests/inference/qwen/models.json",
+      "tests/inference/qwen/prompts.json",
+      "tests/inference/qwen/checkpoint.py",
+      "tests/inference/qwen/sequence.py",
+      "tests/inference/qwen/reports.py",
+      "tests/inference/qwen/dot16.py",
+      "tests/inference/qwen/exchange.py",
+      "tests/inference/qwen/study.py"
+    ],
+    "sha256": "39c440f8fcbd5dcfea51df5f5bdaea791620a65855fd47ffca89727bc682a4a4",
+    "fixed": true,
+    "aligned": true
+  },
+  "zen5-8-fixed": {
+    "revision": "e610c80a17f9a49912cc62c029c05e17994f2d6f",
+    "key": "8B",
+    "device": "cpu",
+    "hardware": "Ryzen 9 9950X",
+    "dtype": "bfloat16",
+    "prompts": [
+      "sequence",
+      "code",
+      "repeat",
+      "held"
+    ],
+    "sources": [
+      "tests/inference/qwen/models.json",
+      "tests/inference/qwen/prompts.json",
+      "tests/inference/qwen/checkpoint.py",
+      "tests/inference/qwen/sequence.py",
+      "tests/inference/qwen/reports.py",
+      "tests/inference/qwen/dot16.py",
+      "tests/inference/qwen/exchange.py",
+      "tests/inference/qwen/study.py"
+    ],
+    "sha256": "76158b8f4102515491523b2bc3267f6db8108ac96b1ebbced4a9a3e86143fa71",
+    "fixed": true,
+    "aligned": true,
+    "plans": [
+      "repeat",
+      "batch",
+      "reverse",
+      "split",
+      "sdpa"
+    ]
   }
 }

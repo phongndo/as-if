@@ -28,6 +28,10 @@ when the same identifier covers all of them.
 | CLM-025 | All inherited scalar outputs are correctly rounded over binary32 | Refuted | [Exact and interval counterexamples](math-audit.md) |
 | CLM-025 | Corrected scalar functions meet the revised numerical contracts | Partially supported | [Versioned, per-function ledgers](../tests/oracle/evidence/full/index.tsv) and [oracle boundaries](math-audit.md#full-scalar-sweeps-on-z). Each complete ledger is exhaustive for its recorded binary and comparison only. |
 | CLM-026 | Two Q4_0 prefixes with identical logits are interchangeable for all later continuations | Refuted | [Single-key counterexample, control on two CPUs and independent tile arithmetic](inference-audit.md#an-invisible-rotary-key-can-change-a-later-decision) |
+| CLM-027 | Changing only Qwen3-8B prefill attention can change a later CPU choice even with exact readout | Reproduced under stated assumptions | [CPU paths and all vocabulary rows](qwen.md#a-changed-decision-after-the-cache-was-built) |
+| CLM-028 | Ordinary Qwen3 execution is invariant under batching and prompt splits | Refuted | [Schedules on three model sizes](qwen.md#comparing-shapes-within-one-execution-environment) |
+| CLM-029 | Fixing projection and attention geometry suffices for arbitrary chunking | Refuted | [Tested batch controls and a seven-token failure](qwen.md#pinning-attention-as-well) |
+| CLM-030 | Matching native decisions imply lossless interchange of BF16 prefix states | Refuted | [Crossed CPU and L4 continuations](qwen.md#crossing-the-cache-and-decoder) |
 
 ## Evidence Type Legend
 
