@@ -975,6 +975,14 @@ run_cmd do
 #print axioms AsIf.NVRound.checked_2304
 #print axioms AsIf.NVRound.normalized
 #print axioms AsIf.NVRound.split_readout
+#print axioms AsIf.Optimizations.NVScale.weight_exact
+#print axioms AsIf.Optimizations.NVScale.widen_exact
+#print axioms AsIf.Optimizations.NVScale.lift_exact
+#print axioms AsIf.Optimizations.NVScale.lift_max
+#print axioms AsIf.Optimizations.NVScale.product_word
+#print axioms AsIf.Optimizations.NVScale.exact_product
+#print axioms AsIf.Optimizations.NVScale.decoded
+#print axioms AsIf.Optimizations.NVScale.direct
 #print axioms AsIf.NVSplit.scaled32_exact
 #print axioms AsIf.NVSplit.high32_exact
 #print axioms AsIf.NVSplit.shift_counts
