@@ -142,6 +142,7 @@ BY_TARGET = {
         "Inkling carry controls split K, V, recurrent and retained edits across a stride change",
         "Inkling recorder paired each expert observer with its own intervention and CPU donor",
         "Inkling RMSNorm controls checked rounding gaps, aliases, frame coverage and shared rows",
+        "Inkling synthetic RMSNorm record matched two orders and three integer and MPFR references",
     ),
     "page-order": (
         "paged basis pages=1..65 cases=8320 words=1064960 errors=0",

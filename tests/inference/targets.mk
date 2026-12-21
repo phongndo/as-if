@@ -246,6 +246,8 @@ inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/
 	python3 -BO tests/inference/inkling/test_carry.py
 	python3 -BO tests/inference/inkling/test_record.py
 	python3 -BO tests/inference/inkling/test_rms.py
+	clang -std=c11 $(ORACLE_FLAGS) tests/inference/inkling/rms_probe_mpfr.c $$(pkg-config --cflags --libs mpfr) -o build/rms-probe-mpfr
+	python3 -BO tests/inference/inkling/rms_probe.py build/rms-probe-mpfr
 
 # The first target compares the independent integer oracle, block
 # representation, precision bounds and rounding cuts without vector ISA.
