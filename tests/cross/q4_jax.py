@@ -129,13 +129,13 @@ def suite(source):
     )
 
 
-def run():
+def run(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--explore", action="store_true", help="also lower experimental controls"
     )
     parser.add_argument("--source", type=Path, default=SOURCE)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     jax.config.update("jax_default_matmul_precision", "highest")
     jax.config.update("jax_enable_x64", True)
     print(jax.__version__, jax.devices(), jax.config.x64_enabled)

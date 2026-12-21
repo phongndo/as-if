@@ -16,7 +16,15 @@ CUDA = [
     "tests/cross/binary32.py",
     "tests/cross/cuda_pilot.py",
 ]
-BATCHES = {"pilot": CUDA}
+JAX = [
+    "kernels/tpu/binary32_jax.py",
+    "kernels/tpu/asif_tpu_v6e.py",
+    "tests/cross/binary32.py",
+    "tests/cross/float_cases.py",
+    "tests/cross/q4_jax.py",
+    "tests/cross/jax_pilot.py",
+]
+BATCHES = {"pilot": CUDA, "jax": JAX}
 PREAMBLE = """import base64, hashlib, json, os, subprocess, sys, tempfile, zlib
 with tempfile.TemporaryDirectory() as folder:
     for path, spec in payload.items():
