@@ -11,7 +11,7 @@ on nonnegative inputs. The returned value is a binary32 word.
 namespace AsIf.Optimizations.SignedStripes
 open Format IEEE754 SignedDistance
 
-private def signed : Striped.Reduction Nat where
+def signed : Striped.Reduction Nat where
   zero := 0
   add := fadd binary64 .rn 0
   valid := valid binary64

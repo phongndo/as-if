@@ -30,24 +30,26 @@ variable {a b u v d : Nat} {xs ys : List Nat}
 /-- Convert d to binary64 and multiply by exactly 2⁻⁵². -/
 def coefficient (d : Nat) := fmul D .rn 0 (count d) 0x3cb0000000000000
 
-private theorem coeff (hd : 0 < d) (limit : d ≤ D.n) :
-    coefficient d < D.inf ∧ value D.n (coefficient d) = d * unit := by
-  obtain ⟨_, hc, hv⟩ := OrderedMean.count_exact hd
-    (Nat.le_trans limit (by decide : D.n ≤ 2^53))
-  have small : d * unit ≤ value D.n (D.inf - 1) := by
-    have h := Nat.mul_le_mul_right unit limit
-    rw [← scale_eq] at h
-    exact Nat.le_trans h D.oneFinite
-  obtain ⟨w, hw, val⟩ := EFT.exists_code_of_mant D (m := d) (s := 1022)
-    (by have := D.nt; omega) small
-  change value D.n w = d * unit at val
-  have eq : coefficient d = w := by
-    rw [coefficient, fmul_nonneg_rn D 0 hc (by decide), hv,
-      show value D.n 0x3cb0000000000000 = unit by decide +kernel,
-      Nat.mul_comm d, Nat.mul_assoc, ← val]
+/-- Conversion followed by multiplication by a binary power is
+exact for the positive integer coefficients used by both guards. -/
+theorem times_power {t k s : Nat} (ht : 0 < t) (limit : t < 2^53)
+    (hk : k < D.inf) (power : value D.n k = 2^s) (small : t * 2^s ≤ 2^D.q) :
+    fmul D .rn 0 (count t) k < D.inf ∧
+      value D.n (fmul D .rn 0 (count t) k) = t * 2^s := by
+  obtain ⟨_, hc, hv⟩ := OrderedMean.count_exact ht (Nat.le_of_lt limit)
+  obtain ⟨w, hw, val⟩ := EFT.exists_code_of_mant D (m := t) (s := s)
+    limit (Nat.le_trans small D.oneFinite)
+  have eq : fmul D .rn 0 (count t) k = w := by
+    rw [fmul_nonneg_rn D 0 hc hk, hv, power, Nat.mul_comm t, Nat.mul_assoc, ← val]
     exact round_exact D positive (Nat.le_of_lt hw)
   rw [eq]
-  exact ⟨hw,val⟩
+  exact ⟨hw, val⟩
+
+private theorem coeff (hd : 0 < d) (limit : d ≤ D.n) :
+    coefficient d < D.inf ∧ value D.n (coefficient d) = d * unit :=
+  times_power (s := 1022) hd (Nat.lt_of_le_of_lt limit (by decide))
+    (by decide) (by decide +kernel)
+    (Nat.le_trans (Nat.mul_le_mul_right unit limit) (Nat.le_of_eq scale_eq.symm))
 
 private theorem cast_pack (s : Bool) (h : a ≤ D.inf) :
     f64ToF32Mode .rn (D.pack s a) = S.pack s (f64ToF32Mode .rn a) := by
@@ -136,38 +138,45 @@ private theorem interval {l z h : Int} {p q r : Bool}
       (show l.natAbs ≤ z.natAbs by omega))) (cast_order (by omega))
 
 /-- Binary64 FMA followed by a binary32 conversion. -/
-def endpoint (neg : Bool) (d u a : Nat) :=
-  f64ToF32Mode .rn (fma D .rn 0 (D.pack neg (coefficient d)) u a)
+def fused (neg : Bool) (c u a : Nat) :=
+  f64ToF32Mode .rn (fma D .rn 0 (D.pack neg c) u a)
 
-private theorem expand (neg : Bool) (ha : valid D a) (hu : u < D.inf)
-    (hd : 0 < d) (limit : d ≤ D.n) :
-    let e : Int := ↑(d * unit * value D.n u)
-    ∃ flag, endpoint neg d u a =
+def endpoint (neg : Bool) (d u a : Nat) := fused neg (coefficient d) u a
+
+private theorem expand {c : Nat} (neg : Bool) (ha : valid D a) (hu : u < D.inf)
+    (hc : c < D.inf) :
+    let e : Int := ↑(value D.n c * value D.n u)
+    ∃ flag, fused neg c u a =
       convert ((if neg then -e else e) + signedVal D a * ↑denom) flag := by
-  obtain ⟨hc, hv⟩ := coeff hd limit
   have read : Fused.read D u = .finite ↑(value D.n u) false := by
     have hs := Nat.lt_trans hu D.room
     simp [Fused.read, Nat.mod_eq_of_lt hs, Nat.not_lt.mpr (Nat.le_of_lt hu),
       Nat.ne_of_lt hu, Nat.not_le.mpr hs]
-  rw [endpoint, fma]
+  rw [fused, fma]
   simp only [Bool.false_eq_true, ↓reduceIte, Fused.read_pack neg (Nat.lt_trans hc D.room),
     Nat.not_lt.mpr (Nat.le_of_lt hc), Nat.ne_of_lt hc, read, read_finite_eq ha.1 ha.2,
-    Fused.Exact.mul, Fused.Exact.scale, addExact, hv, two_roundings]
+    Fused.Exact.mul, Fused.Exact.scale, addExact, two_roundings]
   cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, Int.neg_mul, Int.natCast_mul,
     denom] <;> exact ⟨_, rfl⟩
 
-private theorem scale_bound (h : D.n * (signedVal D a - signedVal D b).natAbs ≤
-    d * value D.n u) :
-    let e : Int := ↑(d * unit * value D.n u)
-    let s := signedVal D a * ↑denom
-    let t := signedVal D b * ↑denom
-    (-e) + s ≤ t ∧ t ≤ e + s := by
-  have ht := Nat.mul_le_mul_left unit h
-  rw [← Nat.mul_assoc, Nat.mul_comm unit, ← scale_eq, Nat.mul_left_comm unit,
-    ← Nat.mul_assoc, Nat.mul_comm denom] at ht
-  rw [← Int.natAbs_natCast (n := denom), ← Int.natAbs_mul, Int.sub_mul] at ht
-  dsimp only
-  omega
+/-- An upper bound supplied in factored form. The product need not
+be representable. Each endpoint uses one FMA with no intermediate
+rounding of the product. -/
+theorem guarded {c : Nat} (ha : valid D a) (hb : valid D b)
+    (hu : u < D.inf) (hc : c < D.inf)
+    (bound : 2^D.q * (signedVal D a - signedVal D b).natAbs ≤ value D.n c * value D.n u)
+    (eq : fused true c u a = fused false c u a) (nz : fused true c u a % S.sign ≠ 0) :
+    fused false c u a = f64ToF32Mode .rn b := by
+  change denom * _ ≤ _ at bound
+  rw [Nat.mul_comm denom, ← Int.natAbs_natCast (n := denom),
+    ← Int.natAbs_mul, Int.sub_mul] at bound
+  obtain ⟨p, low⟩ := expand true ha hu hc
+  obtain ⟨r, high⟩ := expand false ha hu hc
+  simp only [Bool.false_eq_true, ↓reduceIte] at low high
+  rw [low, high] at eq
+  rw [low] at nz
+  rw [high, ← fixed hb]
+  exact interval (by omega) (by omega) eq nz
 
 /-- The speculative sum and its magnitude companion feed two endpoint
 instructions. A zero, subnormal companion, unsafe count, near-overflow
@@ -201,15 +210,11 @@ theorem independent {zs : List Nat} {w : Nat} (input : ∀ x ∈ xs, valid D x) 
       (by rw [← perm.length_eq]; omega)
     rw [← perm.length_eq] at bound
     obtain ⟨ha, hb, diff⟩ := bound
-    obtain ⟨below, above⟩ := scale_bound diff
-    have safe : u < D.inf := by omega
-    obtain ⟨p, low⟩ := expand true ha safe positive small
-    obtain ⟨r, high⟩ := expand false ha safe positive small
-    simp only [Bool.false_eq_true, ↓reduceIte] at low high
-    rw [low, high] at eq
-    rw [low] at nz
-    rw [high, ← fixed hb]
-    exact interval below above eq nz
+    obtain ⟨hc, val⟩ := coeff positive small
+    refine guarded ha hb (by omega) hc ?_ eq nz
+    rw [val, show 2^D.q = D.n * unit from scale_eq, Nat.mul_comm D.n,
+      Nat.mul_comm _ unit, Nat.mul_assoc, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ diff
   · rfl
 
 /-- The special case where both speculative accumulators are updated

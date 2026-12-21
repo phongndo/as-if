@@ -256,6 +256,41 @@ theorem forward (A : Tree f xs a u) (C : OrderDistance.Sum f zs w)
   rw [Nat.mul_comm 2 f.n, Nat.mul_assoc]
   exact ⟨ha, Nat.le_trans (Nat.mul_le_mul_left _ ea) (rise_relative f.nt normal limit)⟩
 
+private theorem pair (A : Tree f xs a u) (B : Tree f ys b v) (p : xs.Perm ys)
+    (L : Budget f xs w) (R : Budget f ys w) (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ valid f b ∧ (signedVal f a - signedVal f b).natAbs ≤
+      rise f.n w (xs.length - 1) := by
+  obtain ⟨ha, ea⟩ := stepped A L safe
+  have e := stepped B R (by rwa [← p.length_eq])
+  rw [← p.length_eq, ← total_perm p] at e
+  exact ⟨ha, e.1, by have := e.2; omega⟩
+
+/-- Exact sum of absolute values in least-subnormal units. -/
+def mass (f : Format) (l : List Nat) :=
+  ((l.map (magnitude f)).map (value f.n)).sum
+
+private theorem mass_budget (bound : mass f xs ≤ value f.n w) : Budget f xs w := by
+  intro l sub
+  have le : mass f l ≤ mass f xs := by
+    clear bound
+    induction sub with
+    | slnil => exact Nat.le_refl _
+    | cons => simp [mass] at *; omega
+    | cons_cons => simp [mass] at *; omega
+  have h := Nat.le_trans (total_bound f l) (Nat.le_trans le bound)
+  omega
+
+/-- Allow a representable upper bound for the exact 1-norm, even if
+obtained from a different algorithm or precision. -/
+theorem upper (A : Tree f xs a u) (B : Tree f ys b v) (p : xs.Perm ys)
+    (bound : mass f xs ≤ value f.n w) (normal : f.n ≤ w) (limit : xs.length - 1 ≤ f.n)
+    (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ valid f b ∧
+      f.n * (signedVal f a - signedVal f b).natAbs ≤ (xs.length - 1) * value f.n w := by
+  have eq : mass f xs = mass f ys := ((p.map _).map _).sum_nat
+  obtain ⟨ha, hb, he⟩ := pair A B p (mass_budget bound) (mass_budget (eq ▸ bound)) safe
+  exact ⟨ha, hb, Nat.le_trans (Nat.mul_le_mul_left _ he) (rise_relative f.nt normal limit)⟩
+
 /-- Any two signed summations, certified by a third, independent
 summation of the magnitudes. -/
 theorem distance (A : Tree f xs a u) (B : Tree f ys b v)
@@ -263,10 +298,8 @@ theorem distance (A : Tree f xs a u) (B : Tree f ys b v)
     (safe : w + (xs.length - 1) < f.inf) :
     valid f a ∧ valid f b ∧ (signedVal f a - signedVal f b).natAbs ≤
       rise f.n w (xs.length - 1) := by
-  obtain ⟨ha, ea⟩ := enclosure A C q safe
-  have e := enclosure B C ((p.symm.map _).trans q) (by rwa [← p.length_eq])
-  rw [← p.length_eq, ← total_perm p] at e
-  exact ⟨ha, e.1, by have := e.2; omega⟩
+  exact pair A B p (budget C (by omega) q)
+    (budget C (by omega) ((p.symm.map _).trans q)) safe
 
 theorem relative (A : Tree f xs a u) (B : Tree f ys b v)
     (C : OrderDistance.Sum f zs w) (p : xs.Perm ys) (q : (xs.map (magnitude f)).Perm zs)

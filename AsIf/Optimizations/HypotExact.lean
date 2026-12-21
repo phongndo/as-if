@@ -191,7 +191,7 @@ theorem exact_binary64 {M E : Nat} (hM : M < 2 ^ 53) (hE : E ≤ 2045) :
     rw [hdiv, hmod, ite_eq_right he_ne, hkm, he1]
     exact hk_eq
 
-private theorem f32_value_decomp {a : Nat} (ha : a < Format.binary32.inf) :
+theorem f32_value_decomp {a : Nat} (ha : a < Format.binary32.inf) :
     ∃ M E, M < 2 ^ 24 ∧ E ≤ 253 ∧ value Format.binary32.n a = M * 2 ^ E := by
   let M := (if a / 2 ^ 23 = 0 then 0 else 2 ^ 23) + a % 2 ^ 23
   let E := a / 2 ^ 23 - 1
