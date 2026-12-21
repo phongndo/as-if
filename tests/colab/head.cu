@@ -341,6 +341,7 @@ struct Trial {
         };
         poison();
         launch(Direct, n);
+        GPU(cudaGetLastError());
         GPU(cudaDeviceSynchronize());
         auto start = Clock::now();
         auto dense = read_ids(n);
@@ -350,6 +351,7 @@ struct Trial {
         poison();
         visits.fill(0);
         launch(Bytes, n, visits.p);
+        GPU(cudaGetLastError());
         GPU(cudaDeviceSynchronize());
         start = Clock::now();
         lo.get(out.lo);
@@ -366,6 +368,7 @@ struct Trial {
         poison();
         visits.fill(0);
         launch(Gemm, n, visits.p);
+        GPU(cudaGetLastError());
         GPU(cudaDeviceSynchronize());
         vector<int> gemm(dp4.size());
         dots.get(gemm);
@@ -390,6 +393,7 @@ struct Trial {
 
         poison();
         launch(FP32, n);
+        GPU(cudaGetLastError());
         GPU(cudaDeviceSynchronize());
         vector<float> fp(n * rows);
         vector<Key> keys(n);
@@ -436,6 +440,7 @@ struct Trial {
         GPU(cudaEventRecord(begin));
         auto start = Clock::now();
         launch(op, n);
+        GPU(cudaGetLastError());
         double dispatch = elapsed(start);
         GPU(cudaEventRecord(end));
         GPU(cudaEventSynchronize(end));
