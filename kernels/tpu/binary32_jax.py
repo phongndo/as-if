@@ -227,20 +227,23 @@ def scale_pair(high, low, k):
     )
 
 
-def tiny_sinpi(a):
-    """Magnitude of sin(pi*a) for 0 <= a < 2^-40, in words.
+SINPI_LIMIT = 0x33FC1538
 
-    K = floor(pi * 2^62). The exact product is strictly above the
-    retained prefix, and cannot cross any other rounding midpoint.
-    See the separation bound in docs/jax-audit.md.
+
+def tiny_sinpi(a):
+    """Magnitude of sin(pi*x) for input magnitude words below SINPI_LIMIT.
+
+    The natural number model, including the guard bit, carry across a
+    binade, and bounds on uint32 intermediates, is in SinPiWord.lean.
+    A = 0x1921fb54442d = 2^13 * 0xc90fdaa2 + 1024 + 45.
     """
-    m, e = normalize(a)
-    hi, lo = product(m, u32(0xC90FDAA2))
-    extra, _ = product(m, u32(0x2168C234))
-    hi += ((lo + extra) < lo).astype(u32)
-    lo += extra
-    # floor(m*K / 2^32) has leading bit at position 54 or 55.
-    carry = hi >> u32(23)
-    shift = u32(23) + carry
-    leading = (hi << (u32(32) - shift)) | (lo >> shift)
-    return pack(leading, True, e + 1 + carry.astype(i32))
+    field = a >> u32(23)
+    m = (a & u32(HIDDEN - 1)) | where(field == 0, u32(0), u32(HIDDEN))
+    high, low = m >> u32(16), m & u32(65535)
+    extra = (m + ((m * u32(45)) >> u32(10))) >> u32(3)
+    bottom = low * u32(0xDAA2) + extra
+    middle = high * u32(0xDAA2) + low * u32(0xC90F) + (bottom >> u32(16))
+    twice = high * u32(8 * 0xC90F) + (middle >> u32(13))  # floor(m*A/2^42)
+    shift = (m >= 5340354).astype(u32) + (m >= 10680708).astype(u32)
+    base = (jnp.maximum(field, u32(1)) - u32(1) + shift) << u32(23)
+    return base + (((twice >> shift) + u32(1)) >> u32(1))

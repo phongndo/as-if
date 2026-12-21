@@ -677,7 +677,7 @@ def jax_primitives(*, integer=True):
         ux = f2u_j(x)
         sign = ux & jnp.uint32(0x80000000)
         ax = ux & jnp.uint32(0x7FFFFFFF)
-        tiny = ax < jnp.uint32(0x2B800000)
+        tiny = ax < jnp.uint32(words.SINPI_LIMIT)
         integral = ax >= jnp.uint32(0x4B000000)
         a = u2f_j(jnp.where(tiny | integral, jnp.uint32(0), ax))
         kf = jnp.rint(lax.mul(a, jnp.float32(2.0)))

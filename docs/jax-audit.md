@@ -83,7 +83,7 @@ use split floating-point polynomials on reduced arguments. The
 exponential now guards conversion, handles the ends separately and
 scales using the sign of the low part at subnormal midpoints.
 The trigonometric reduction bypasses large integer casts, extracts
-integer parity directly and uses integer multiplication for tiny sine.
+integer parity directly and uses [integer multiplication for tiny sine](tiny-sinpi.md).
 
 On the CPU and corpus above, the six arithmetic operations in integer
 mode passed all 57,816 rows each, both eager and JIT. Both paths for

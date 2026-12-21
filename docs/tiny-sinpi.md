@@ -126,3 +126,26 @@ nonlinear sine error, including for subnormal inputs. Linearization
 and rational separation are known techniques. The sharp initial
 interval, obstruction and coefficient-width result are potentially
 new theorems. Priority is unresolved.
+
+## Executable check
+
+The [JAX implementation](../kernels/tpu/binary32_jax.py) uses the
+integer rule strictly below the boundary. At equality it calls
+the regular reduced polynomial. On the Ryzen 9 9950X, JAX 0.12.1
+CPU, x64 disabled, the [JIT comparison](../tests/cross/jax_tiny.py)
+visited each magnitude from zero through `33fc1538`, **including**
+that endpoint, with both signs. All 1,744,317,042 inputs agreed per
+function. For sine the expected negative result is the sign reflection
+of the [scalar C result](../tests/cross/tiny.c) at positive magnitude,
+including −0. Cosine is +1 throughout. The little-endian stream of
+positive sine results has SHA-256
+`ea553d0471489de15cd003d0cb511e1403302f999fe5be14db8eb97998e52cc0`.
+
+The C test also checks an exact 128-bit product rounded once and
+a binary64 π multiply converted to float. They agree with each
+other at every magnitude tested. Both differ from the scalar
+sine at precisely the final magnitude. The scalar polynomial
+implementation has a [separate all-input interval replay](../tests/oracle/evidence/full/index.tsv)
+for `sinpif` and `cospif`. The JAX comparison reuses that scalar
+implementation. It does not itself run an interval oracle. See
+[replay commands](running.md#small-angle-sine).

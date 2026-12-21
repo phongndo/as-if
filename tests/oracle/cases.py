@@ -60,6 +60,19 @@ def corpus(samples):
         if name == "expm1f":
             neighbors("eluf", word)
     neighbors("acospif", 0x3F019994)
+    # Sine cut witnesses, significand shifts and proof intervals.
+    for x in (
+        0x003F054E,
+        0x00839C0D,
+        5340354,
+        10680708,
+        0x33000000,
+        0x33800000,
+        0x33A7D8C0,
+        0x33FC1538,
+    ):
+        neighbors("sinpif", x)
+        neighbors("cospif", x)
     for name in ("k0ef", "k1ef"):
         for base in (0x5798825D, 0x581BFFA4):
             for word in range(base, 0x7F800000, 1 << 24):

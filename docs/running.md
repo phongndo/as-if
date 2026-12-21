@@ -412,7 +412,7 @@ Run from the checkout root. The [scaling audit](attention-boundary.md#accelerato
 uses the following targets. The first checks host builds of CUDA
 sources, the next two select RADV and llvmpipe explicitly. The JAX
 environment is the [local CPU environment](#local-jax-cpu-comparison).
-Use the revision adding the tests for the original failures.
+Use `31033766` for the original failures.
 
 ```sh
 make scale-cuda-host
@@ -430,4 +430,17 @@ mkdir -p build
 clang -O2 -Wall -Wextra -Werror -ffp-contract=off -fno-fast-math -fobjc-arc \
     -framework Foundation -framework Metal tests/cross/scale_metal.m -o build/metal-scale
 build/metal-scale
+```
+
+### Small-angle sine
+
+`make proof` checks the [series and integer rounding results](tiny-sinpi.md)
+and audits dependencies. With the [JAX environment](#local-jax-cpu-comparison)
+the optional CPU check streams results in increasing magnitude order
+and includes the first excluded input. On z use the following.
+
+```sh
+make build/tiny-sine
+JAX_PLATFORMS=cpu OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+    taskset -c 14,15 .local/jax/bin/python -B tests/cross/jax_tiny.py
 ```
