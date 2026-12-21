@@ -353,17 +353,19 @@ struct Projection {
     }
 };
 static int continue_from(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
-                         const Bytes &data, const std::string &label, bool keep, bool greedy) {
+                         const Bytes &data, const std::string &label, bool keep, bool greedy,
+                         int first = 0) {
     auto *ctx = llama_init_from_model(m, cfg);
     CHECK(ctx);
+    CHECK(first == 0 || first == 1);
     const int len = ids.size() - 2;
     CHECK(llama_state_seq_set_data(ctx, data.data(), data.size(), 0) == data.size());
-    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == len - 1);
+    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == len + first - 1);
     CHECK(data == serialize(ctx));
     if (keep)
-        save(label + "-reload.state", data.data(), data.size());
+        save(label + (first ? "-d0.state" : "-reload.state"), data.data(), data.size());
     int id = -1;
-    for (int i = 0; i < 2; i++) {
+    for (int i = first; i < 2; i++) {
         auto *probe = cfg.cb_eval == LayerProbe::observe
                           ? static_cast<LayerProbe *>(cfg.cb_eval_user_data)
                           : nullptr;
@@ -634,6 +636,16 @@ int main(int argc, char **argv) {
             resume(m, cfg, ids, n, std::string(argv[4]) + "/" + side + "-reload.state", side);
     } else if (mode == "walk" && argc == 5) {
         walk(m, cfg, ids, n, argv[4]);
+    } else if (mode == "carry" && argc == 5) {
+        // Resume *after* the slash. Feed just the final 7. Re-evaluate
+        // both endpoints in reverse order in fresh contexts.
+        for (int i = 0; i < 18; ++i) {
+            int mask = i < 16 ? i : i == 16 ? 15 : 0;
+            auto base = "carry" + std::to_string(mask);
+            auto path = std::string(argv[4]) + "/" + base + ".state";
+            continue_from(m, cfg, ids, n, load_bytes(path), i < 16 ? base : base + "-repeat", true,
+                          false, 1);
+        }
     } else if (mode == "mix" && argc == 5) {
         for (int mask = 0; mask < 8; mask++) {
             auto label = "mix" + std::to_string(mask);
