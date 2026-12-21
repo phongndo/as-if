@@ -44,6 +44,7 @@ when the same identifier covers all of them.
 | CLM-037 | A fixed residual bias can preserve both roundings after a shared estimate | Reproduced under stated assumptions | [Numerical bounds, finite integer check and physical sweep](staged-root.md#can-one-estimate-replace-both-instructions) |
 | CLM-038 | Removing a division improves throughput on the specified Zen 5 vector workloads | Reproduced under stated assumptions on hot inputs, refuted as a general speed claim | [Two timing trials, including regressions](staged-root.md#timing-and-limits) |
 | CLM-039 | Late LLVM reciprocal lowering preserves the staged map on z and improves independent hot-loop throughput | Reproduced under stated assumptions | [All-word map, smaller application tests, compiler baselines and regressions](staged-root.md#late-llvm-lowering) |
+| CLM-040 | Scaling tiny inputs by exact conversion or subtraction preserves the rounded root and reciprocal, and can avoid a large throughput loss | Independently verified in the IEEE model for the two identities, reproduced under stated assumptions on Zen 5 | [Proof, exhaustive lane tests, paired measurements and limits](staged-root.md#removing-subnormal-inputs-to-square-root) |
 | CLM-007 | Positive AVX-512 and FMA features suffice to lower the inherited odd algorithm | Refuted | [Software FP compiler failure and correction](compiler-audit.md#software-floating-point-target-selection) |
 
 ## Evidence Type Legend

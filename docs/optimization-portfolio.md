@@ -31,6 +31,13 @@ and target. No entry establishes a global best implementation.
   reached 1.246–1.384× over Clang and 1.238–1.281× over GCC on hot
   inputs. Both subnormal and softened force cases regressed. Restrict
   automatic adoption until the cost model can separate them.
+* **Gradual underflow.** [Convert twice the fraction as an integer](staged-root.md#removing-subnormal-inputs-to-square-root)
+  and adjust the exponent or numerator. This avoids tiny FP inputs
+  without more array traffic. On entirely subnormal inputs this gave
+  2.419–2.423× over native square root alone, or 2.906–2.934× for
+  both operations with reciprocal refinement. Against the first fixup
+  on all-normal inputs the latter cost about 9% in time. Test realistic
+  distributions before adding a compiler rule.
 
 ## 2. Eliminate divisions in decision code
 

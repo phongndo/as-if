@@ -363,3 +363,60 @@ reverse the gain. The force experiment measures a contribution before
 reduction, excluding integration and spatial search. These tests do
 not justify a target-wide rewrite, an inference throughput claim or
 an assumption that dispatch to a wider vector is free.
+
+## Removing subnormal inputs to square root
+
+For a positive binary32 subnormal with raw word `w`, write
+`x = w·2^-149`. Converting the signed integer `2w` to binary32 is
+exact and gives `x·2^150`. Its rounded square root is the rounded
+root of `x` scaled by `2^75`. In a stand-alone square root, subtract
+75 from the exponent. When dividing one by that root, use numerator
+`2^75` instead of undoing the shift. There is also an exact lift by
+`2^126`. Set the exponent field to 127 and subtract one. This time
+the numerator becomes `2^63`. Both methods avoid *any* subnormal
+FP operand on these lanes.
+
+[Lean](../AsIf/Optimizations/LiftRoot.lean) proves scale transport by
+shifting the comparisons that define rounding. It proves both concrete
+identities including integer conversion or floating subtraction, square
+root and division under the project's binary32 nearest-even model.
+There is no assumption that the scaled root is normal. This follows
+in the proof. The [AVX-512 code](../kernels/x86_64/lift_root.h)
+uses an unsigned comparison of `w−1` with `0x007fffff`. Thus zero,
+negative values and NaNs bypass the lift. One arm combines conversion
+with the upward reciprocal and restores the power of two afterwards.
+The proof does not cover vector masks or that combination end to end.
+
+On z the [test](../tests/cross/lift_root.c) compared every binary32
+word after an affine permutation and every positive subnormal in all
+16 lane positions against the original instructions. All output words
+matched. The converted square-root loop used two packed integer adds,
+an unsigned compare, masked `VCVTDQ2PS`, `VSQRTPS` and an exponent
+adjustment. [Fourth trial](../benchmarks/staged-plan.md#fourth-x86-test-with-subnormal-inputs)
+at `d9628471`, [data](../benchmarks/evidence/staged-lift.tar.gz).
+Ratios have the same convention as above. The first result column
+returns only the rounded root. Each of the other two preserves both
+roundings and includes the reciprocal.
+
+| Input on 4,096 hot lanes | Native sqrt / converted | Native pair / converted pair | Native pair / combined |
+| --- | ---: | ---: | ---: |
+| Normal | 0.998–1.002 (0.996–1.005) | 0.880–0.997 (0.878–1.010) | 1.141–1.230 (1.132–1.282) |
+| 2 or 3 tiny | 1.183–1.551 (1.180–1.554) | 1.202–1.338 (1.201–1.459) | 1.554–1.688 (1.552–1.690) |
+| 256 tiny, clustered | 1.174–1.179 (1.172–1.182) | 1.101–1.185 (1.096–1.239) | 1.423–1.427 (1.420–1.430) |
+| 244–264 tiny, scattered | 2.399–2.422 (2.394–2.428) | 2.223–2.240 (2.216–2.452) | 2.879–2.889 (2.871–2.895) |
+| All tiny | 2.419–2.423 (2.412–2.428) | 2.249–2.275 (2.241–2.486) | 2.906–2.934 (2.901–2.941) |
+
+The clustered inputs affected 16 of 256 vectors, versus 161–173
+for scattered inputs. These are fixed arrays used repeatedly. They
+do not isolate a cost per affected vector. The sparse effect needs
+testing on changing data and longer streams. On all tiny lanes using
+subtraction gave 2.247–2.269× for the native pair. Simply multiplying
+by `2^126`, still operating on tiny FP inputs, gave 1.195–1.205×.
+The combined version cost throughput on normal data compared to
+fixup without conversion (0.913–0.917×).
+
+A separate change kept the reciprocal estimate for special inputs
+using masked updates. Compared to fixup this gave 1.048–1.054× on
+normal inputs and 1.046–1.052× on mixed zeros. The normalization
+loop still lost to native at 0.915–0.970×. All comparisons use
+gradual underflow, with status and traps outside the contract.

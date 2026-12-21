@@ -112,14 +112,15 @@ Timing replay works without the measured CPU.
 ```sh
 make staged-grid
 make staged-root staged-full soft-fp up-inverse-ir up-inverse-native up-inverse-full
-make bench-staged bench-inverse bench-late
+make lift-root lift-full
+make bench-staged bench-inverse bench-late bench-lift
 python3 -BO benchmarks/staged_evidence.py
 ```
 
 Follow the [plans](../benchmarks/staged-plan.md) on a quiet host with a
 clean revision. Use a new output directory for each session. For the
 first two trials omit `--late` or replace it with `--inverse`,
-respectively. Use the recorded revision to reproduce a particular
+respectively. Use `--lift` for the fourth trial. Use the recorded revision to reproduce a particular
 build. The timer and native objects evolved between experiments.
 
 ```sh
