@@ -72,3 +72,11 @@ build/head-scalar: $(HEAD_SRC) | build
 check: head-test
 head-test: build/head-screen build/head-scalar
 	python3 -BO tests/inference/qwen/screen.py
+
+build/head-trace: tests/inference/qwen/trace3.c tests/inference/targets.mk | build
+	$(ROW_CC) $< -lm -o $@
+
+.PHONY: trace-limit
+head-test: trace-limit
+trace-limit: build/head-trace
+	python3 -BO tests/inference/qwen/trace3.py $<
