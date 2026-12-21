@@ -152,6 +152,8 @@ import AsIf.Optimizations.MidpointStrip
 import AsIf.Optimizations.MidpointReplay
 import AsIf.Optimizations.MidpointTables
 import AsIf.Optimizations.FP8MXFP4
+import AsIf.Optimizations.NVBlock
+import AsIf.Optimizations.NVBound
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
 import AsIf.Optimizations.Sampling
