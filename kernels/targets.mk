@@ -722,7 +722,17 @@ build/llm_%.spv: kernels/vulkan/llm_%.spvasm $(LLM_SPIRV) | build
 	spirv-as --target-env vulkan1.1 $@.s -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/llm_%.strict.spv: kernels/vulkan/llm_%.spvasm $(LLM_SPIRV) | build
+	python3 -B tools/llm_spirv.py --strict $< >$@.s
+	spirv-as --target-env vulkan1.1 $@.s -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+LLM_STRICT := $(patsubst kernels/vulkan/%.spvasm,build/%.strict.spv,$(wildcard kernels/vulkan/llm_*.spvasm))
+.PHONY: llm-spirv-strict
+llm-spirv-strict: $(LLM_STRICT)
+check: llm-spirv-strict
+
+build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-llm-soft gpu-llm
@@ -748,7 +758,7 @@ rmsnorm-text: proof build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesSq32 as_if_rmsnorm_sq32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesScale32 as_if_rmsnorm_scale32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 
-build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/cross/rms_rows.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
+build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/cross/rms_rows.h tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_rmsnorm.c -lvulkan -lm -o $@
 
 .PHONY: gpu-rmsnorm-soft gpu-rmsnorm
@@ -776,7 +786,7 @@ llm-quantdot: build/test-llm-quantdot
 quantdot-text: proof build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 	python3 tools/check_text.py AsIf.X86.QuantDot.bytes as_if_vnni_dot64_loop build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 
-build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
+build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/vulkan_llm_q4_q8.c -lvulkan -lm -o $@
 
 .PHONY: gpu-quantdot-soft gpu-quantdot
@@ -797,7 +807,7 @@ llm-transformer: build/test-llm-transformer
 
 TF_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_mha_pow2.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_transformer.c -lvulkan -lm -o $@
 
 .PHONY: gpu-transformer-soft gpu-transformer
@@ -818,7 +828,7 @@ llm-autoreg: build/test-llm-autoreg
 
 AR_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_rope_kv.spv build/llm_mha_causal.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_autoreg.c -lvulkan -lm -o $@
 
 .PHONY: gpu-autoreg-soft gpu-autoreg
@@ -835,7 +845,7 @@ build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/
 build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol_serve.c build/rmsnorm-x86_64.o -lm -o $@
 
-build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c tests/inference/request.h tests/inference/words.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_paged_attn.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c tests/inference/request.h tests/inference/words.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_paged_attn.h tests/kernels/vulkan_llm.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -pthread tests/kernels/vulkan_llm_smol.c build/rmsnorm-x86_64.o -lvulkan -lm -o $@
 
 .PHONY: llm-smol llm-smol-serve gpu-smol

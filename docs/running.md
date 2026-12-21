@@ -634,3 +634,21 @@ for op in sqrt reciprocal; do
     sha256sum "$exe" "$shader"
 done
 ```
+
+### Strict Vulkan inference
+
+`make llm-spirv-strict` assembles and validates all the KHR variants,
+including in `make check`. On the AMD host `make gpu-llm-strict`
+executes the synthetic tests and `make inference-strict` compares the
+pinned model trace with the serial CPU. To exercise the full grid,
+use the same control directory from
+[the schedule test](#prompt-and-schedule-comparison) or omit
+`--control` to regenerate from `build/smol-words`.
+
+```sh
+make gpu-llm-strict inference-strict
+for pad in 0 17; do
+    AS_IF_VK_STRICT=1 VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" \
+        python3 -B tests/inference/device.py build/test-vulkan-llm-smol --padding "$pad"
+done
+```

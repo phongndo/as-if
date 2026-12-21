@@ -3,11 +3,23 @@ SMOL_OBJECT := $(if $(filter x86_64,$(ARCH)),build/rmsnorm-x86_64.o)
 build/smol-words: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
 	$(ROW_CC) -pthread $< $(SMOL_OBJECT) -lm -o $@
 
-.PHONY: inference-vulkan inference-soft
-inference-vulkan inference-soft: build/smol-words $(AR_SPV) build/test-vulkan-llm-smol
-	VK_DRIVER_FILES=$(call ICD,$(if $(filter inference-soft,$@),lvp,radeon)) \
+.PHONY: inference-vulkan inference-soft inference-strict gpu-llm-strict
+inference-vulkan inference-soft: $(AR_SPV)
+inference-strict: llm-spirv-strict
+inference-vulkan inference-soft inference-strict: build/smol-words build/test-vulkan-llm-smol
+	AS_IF_VK_STRICT=$(if $(filter inference-strict,$@),1,0) \
+	    VK_DRIVER_FILES=$(call ICD,$(if $(filter inference-soft,$@),lvp,radeon)) \
 	    build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf --trace build/$@.words
 	python3 -B tests/inference/replay.py --compare build/$@.words
+
+gpu-llm-strict: llm-spirv-strict $(addprefix build/test-vulkan-llm-,rmsnorm q4-q8 softmax transformer autoreg)
+	@set -eu; export AS_IF_VK_STRICT=1 VK_DRIVER_FILES=$(call ICD,radeon); \
+	    build/test-vulkan-llm-rmsnorm; \
+	    python3 -B tests/cross/rms_rows.py build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.strict.spv; \
+	    build/test-vulkan-llm-q4-q8 build/llm_q4_q8.strict.spv; \
+	    build/test-vulkan-llm-softmax; \
+	    build/test-vulkan-llm-transformer; \
+	    build/test-vulkan-llm-autoreg
 
 .PHONY: smol-alias
 check: smol-alias

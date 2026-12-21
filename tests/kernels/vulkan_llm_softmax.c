@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "vulkan_sync.h"
+#include "vulkan_llm.h"
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -157,12 +157,13 @@ static VkPhysicalDevice choose_dev(VkInstance inst, int software,
 
 int main(int argc, char **argv) {
     int software = 0;
-    const char *spv_path = "build/llm_softmax_pow2.spv";
+    const char *spv_path = ASIF_LLM_SPV("softmax_pow2");
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--software") == 0) software = 1;
         else spv_path = argv[i];
     }
 
+    asif_check_strict_module(spv_path, ASIF_LLM_SPV("softmax_pow2"));
     VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
     VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app };
     VkInstance inst;
@@ -181,7 +182,7 @@ int main(int argc, char **argv) {
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci,
     };
     VkDevice dev;
-    VK(vkCreateDevice(phys, &dci, NULL, &dev));
+    VK(asif_llm_device(phys, dci, &dev));
     VkQueue queue;
     vkGetDeviceQueue(dev, fam, 0, &queue);
 

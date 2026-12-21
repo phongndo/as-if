@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../inference/words.h"
-#include "vulkan_sync.h"
+#include "vulkan_llm.h"
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -262,17 +262,17 @@ int main(int argc, char **argv) {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .queueCreateInfoCount = 1, .pQueueCreateInfos = &dqci
     };
     VkDevice dev;
-    VK_CHECK(vkCreateDevice(pd, &dci, NULL, &dev));
+    VK_CHECK(asif_llm_device(pd, dci, &dev));
     VkQueue queue;
     vkGetDeviceQueue(dev, qfam, 0, &queue);
 
-    Pipe p_rms  = make_pipe(dev, "build/llm_rmsnorm_32.spv", 4);
-    Pipe p_qnt  = make_pipe(dev, "build/llm_e8m0_quant.spv", 4);
-    Pipe p_lin  = make_pipe(dev, "build/llm_q4_q8.spv",      6);
-    Pipe p_rope = make_pipe(dev, "build/llm_rope_kv.spv",    6);
-    Pipe p_attn = make_pipe(dev, "build/llm_mha_causal.spv", 5);
-    Pipe p_swig = make_pipe(dev, "build/llm_swiglu.spv",     4);
-    Pipe p_add  = make_pipe(dev, "build/llm_vec_add.spv",    4);
+    Pipe p_rms  = make_pipe(dev, ASIF_LLM_SPV("rmsnorm_32"), 4);
+    Pipe p_qnt  = make_pipe(dev, ASIF_LLM_SPV("e8m0_quant"), 4);
+    Pipe p_lin  = make_pipe(dev, ASIF_LLM_SPV("q4_q8"),      6);
+    Pipe p_rope = make_pipe(dev, ASIF_LLM_SPV("rope_kv"),    6);
+    Pipe p_attn = make_pipe(dev, ASIF_LLM_SPV("mha_causal"), 5);
+    Pipe p_swig = make_pipe(dev, ASIF_LLM_SPV("swiglu"),     4);
+    Pipe p_add  = make_pipe(dev, ASIF_LLM_SPV("vec_add"),    4);
 
     /* Pack all 30 layers' Q4_0 weights + tied LM head into ONE sc buffer + ONE qs buffer */
     size_t per_layer_blocks = (size_t)D * NB_D * 3u + (size_t)KV_DIM * NB_D * 2u

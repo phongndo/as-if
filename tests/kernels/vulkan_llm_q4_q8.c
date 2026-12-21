@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "vulkan_sync.h"
+#include "vulkan_llm.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
@@ -145,6 +145,7 @@ int main(int argc, char **argv) {
     }
     uint64_t cpu_hash = fnv1a_word32(y_cpu, M);
 
+    asif_check_strict_module(argv[1], ASIF_LLM_SPV("q4_q8"));
     VkApplicationInfo app = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
     VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app };
     VkInstance inst;
@@ -180,7 +181,7 @@ int main(int argc, char **argv) {
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci
     };
     VkDevice dev;
-    VK_CHECK(vkCreateDevice(pd, &dci, NULL, &dev));
+    VK_CHECK(asif_llm_device(pd, dci, &dev));
     VkQueue queue;
     vkGetDeviceQueue(dev, qfam, 0, &queue);
 

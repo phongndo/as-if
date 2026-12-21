@@ -451,3 +451,25 @@ This exhausts the two isolated invocations. Inlining with other code
 can affect compiler choices. The checks do not prove a driver, test
 all devices or cover all values of the composed kernels.
 [Replay](running.md#vulkan-unary-words).
+
+### Explicit FMA contract on the AMD host
+
+The portable build still uses GLSL.std.450 Fma. A second build uses
+`OpFmaKHR` and requests the 32-bit `DenormPreserve`,
+`SignedZeroInfNanPreserve` and `RoundingModeRTE` execution modes in
+each inference shader. [The test host](../tests/kernels/vulkan_llm.h)
+requires
+[shaderFmaFloat32](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceShaderFmaFeaturesKHR.html)
+and checks the [float controls](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceFloatControlsProperties.html)
+before creating the device. There is no payload guarantee or promise
+of exception flags. Enabling the modes does not constrain the error
+of a polynomial approximation.
+
+**Reproduced under stated assumptions.** On z with RADV 26.3.1
+this build passed the sparse RMSNorm checks, the synthetic shaders
+and the pinned 1,928,472-word model comparison. The validation layer
+1.4.363.0 with synchronization checks reported no errors on these
+tests. Token 9384 and the full 15-case grid at both strides matched
+the CPU directly. The strict RMSNorm test rejected llvmpipe 26.3.1
+for missing `VK_KHR_shader_fma`. Software testing there used the
+portable path. See the [run guide](running.md#strict-vulkan-inference).

@@ -16,7 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "vulkan_sync.h"
+#include "vulkan_llm.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
@@ -268,16 +268,16 @@ int main(void) {
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci
     };
     VkDevice dev;
-    VK_CHECK(vkCreateDevice(pd, &dci, NULL, &dev));
+    VK_CHECK(asif_llm_device(pd, dci, &dev));
     VkQueue queue;
     vkGetDeviceQueue(dev, qfam, 0, &queue);
 
-    Pipe p_rms  = make_pipe(dev, "build/llm_rmsnorm_32.spv", 4);
-    Pipe p_qnt  = make_pipe(dev, "build/llm_e8m0_quant.spv", 4);
-    Pipe p_lin  = make_pipe(dev, "build/llm_q4_q8.spv",      6);
-    Pipe p_attn = make_pipe(dev, "build/llm_mha_pow2.spv",   5);
-    Pipe p_add  = make_pipe(dev, "build/llm_vec_add.spv",    4);
-    Pipe p_swig = make_pipe(dev, "build/llm_swiglu.spv",     4);
+    Pipe p_rms  = make_pipe(dev, ASIF_LLM_SPV("rmsnorm_32"), 4);
+    Pipe p_qnt  = make_pipe(dev, ASIF_LLM_SPV("e8m0_quant"), 4);
+    Pipe p_lin  = make_pipe(dev, ASIF_LLM_SPV("q4_q8"),      6);
+    Pipe p_attn = make_pipe(dev, ASIF_LLM_SPV("mha_pow2"),   5);
+    Pipe p_add  = make_pipe(dev, ASIF_LLM_SPV("vec_add"),    4);
+    Pipe p_swig = make_pipe(dev, ASIF_LLM_SPV("swiglu"),     4);
 
     /* Weights & inputs */
     Buf b_n1 = make_buf(dev, pd, D * 4), b_n2 = make_buf(dev, pd, D * 4);

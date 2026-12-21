@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "vulkan_sync.h"
+#include "vulkan_llm.h"
 #include "../cross/rms_rows.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
@@ -101,7 +101,7 @@ typedef struct {
 } RmsParams;
 
 int main(int argc, char **argv) {
-    const char *spv_path = (argc > 1) ? argv[1] : "build/llm_rmsnorm_32.spv";
+    const char *spv_path = (argc > 1) ? argv[1] : ASIF_LLM_SPV("rmsnorm_32");
     int want_soft = (argc > 2 && strcmp(argv[2], "--soft") == 0);
     int sparse = rms_width(argc, argv);
 
@@ -114,6 +114,7 @@ int main(int argc, char **argv) {
     if (!spv || fread(spv, 1, (size_t)spv_len, fp) != (size_t)spv_len) return 1;
     fclose(fp);
 
+    asif_check_strict_module(spv_path, ASIF_LLM_SPV("rmsnorm_32"));
     VkApplicationInfo ai = { .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1 };
     VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai };
     VkInstance inst;
@@ -154,7 +155,7 @@ int main(int argc, char **argv) {
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &qci
     };
     VkDevice dev;
-    VK_CHECK(vkCreateDevice(pd, &dci, NULL, &dev));
+    VK_CHECK(asif_llm_device(pd, dci, &dev));
     VkQueue q;
     vkGetDeviceQueue(dev, qfi, 0, &q);
 
