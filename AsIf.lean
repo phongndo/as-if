@@ -193,6 +193,7 @@ import AsIf.Optimizations.AnchorTie
 import AsIf.Optimizations.AnchorFMA
 import AsIf.Optimizations.AnchorSquare
 import AsIf.Optimizations.AnchorScan
+import AsIf.Optimizations.AnchorPacked
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
