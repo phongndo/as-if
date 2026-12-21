@@ -266,3 +266,21 @@ contribution here is the specific crossed transfer, combined with
 an exact audit of all vocabulary rows. Priority for this combination
 is unresolved. Neither the experiments nor the cited fixed-deployment
 guarantees establish general interoperability across devices.
+
+### Two holes in the first audit
+
+Both reproduce at `38cc4a20`. With BF16 input `0001` and a two-row,
+one-column matrix `8001`, `0000`, the exact dots are −2⁻²⁶⁶ and zero.
+Nearest BF16 yields `8000` and `0000`. The readout report ranks
+the measured zeros numerically, yet lists just row 0 among the
+once-rounded maxima, because it compares their words. The maximum
+here is shared. The model examples above have positive maxima.
+
+The offline ledger checked the compressed schedule records but missed
+changes to the plain text all-row findings. Copy `tests/inference/qwen`
+into a temporary folder. In the copy of `evidence/exchange.txt`, replace
+`582082633601*2^-34` with `580082633601*2^-34` and run the copied
+`ledger.py --sources` from the repository root. This reversed the
+reported exact ordering of 7436 versus 220 on the L4 with the CPU
+cache while leaving the earlier audit green. Direct examination of
+the original two logits gives a positive gap of `570451475*2^-34`.
