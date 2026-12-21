@@ -97,3 +97,25 @@ class DotStudies(unittest.TestCase):
             "nvpe-alt-128-hot-row-vs-factor3-s47"
         ]["input_sha256"]
         self.check_bad("oracle input")
+
+    def test_scale_compiler(self):
+        self.load(evidence.SCALE[0])
+        self.data["gcc"] = self.data["clang"]
+        self.check_bad("unexpected gcc")
+        self.load(evidence.SCALE[1])
+        self.data["artifacts"]["gcc-cc1"] = self.data["artifacts"]["clang"]
+        self.check_bad("artifact hashes")
+
+    def test_scale_missing_loss(self):
+        self.load(evidence.SCALE[0])
+        key = "nvqs-up-hot-c_raw-vs-c_grouped-s47"
+        self.assertLess(self.rows[key]["median_speedup"], 1)
+        del self.rows[key]
+        del self.files[key + ".csv"]
+        self.check_bad("missing or extra comparisons")
+
+    def test_scale_counter(self):
+        evidence.scale_exclusion()
+        self.load(evidence.SCALE[0])
+        self.data["cpu_ticks_total_busy"]["cpu4"][0] -= 20
+        self.check_bad("invalid CPU ticks")

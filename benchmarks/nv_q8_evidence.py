@@ -114,6 +114,55 @@ EDGES = (
 )
 
 
+class Scale(Plan):
+    driver = "benchmarks/nv_q8_scale.py"
+    revision = "881e7a3e3848ffaf9e85881a13dab46dcbf4c7fe"
+    artifacts = "459ecac4ed02ad6f6a491bd7c39690ecf9825c77dcc256db461038778af32dce"
+
+
+SCALE = (
+    Scale(
+        "nvqs",
+        "01fe02a415d5eb2ce247c1a4574dfdff2c5a987935a440a5bae18bff18e1c402",
+        "830712a2417f67e1cfc2c7ed654357a27b75a0d70a4d372fc16f6bd7ece72478",
+    ),
+    Scale(
+        "nvqs-alt",
+        "4bcf26c17d63fc7574992b6d0afd7a42ca557c23364368bdbcbe1c849ef3bbf7",
+        "2767bc46d08ec6b9ba5ec282c453281e13c49b9cb78f7fe6177db9127e5629ad",
+    ),
+)
+
+
+def scale_schedule(plan):
+    # Reconstruct the preregistered comparisons independently of the driver.
+    pairs = (
+        "g_raw-vs-g_grouped",
+        "c_raw-vs-c_grouped",
+        "ggml-vs-g_grouped",
+        "g_plain-vs-g_interleave",
+        "merge-vs-c_interleave",
+        "ggml-vs-g_interleave",
+    )
+    hot = tuple(
+        f"{cc}_{old}-vs-{cc}_{new}"
+        for old, new in (
+            ("scaled", "grouped"),
+            ("split", "interleave"),
+            ("split", "late"),
+        )
+        for cc in ("g", "c")
+    )
+    for seed in (11, 29, 47):
+        for projection in ("up", "down"):
+            for case, copies, tests in (("hot", 1, pairs + hot), ("stream", 64, pairs)):
+                for pair in tests:
+                    yield (
+                        f"{plan.name}-{projection}-{case}-{pair}-s{seed}",
+                        ((projection, "amd"), copies, seed),
+                    )
+
+
 def edge_schedule(plan):
     for seed in (11, 29, 47):
         for width in (64, 128, 256, 512, 1024, 2304):
@@ -196,6 +245,8 @@ def edge_pins():
 def study(plan, files):
     if isinstance(plan, Edge):
         cases, ids = edge_schedule, edge_pins()
+    elif isinstance(plan, Scale):
+        cases, ids = scale_schedule, pins()
     elif isinstance(plan, (Direct, Merge)):
         cases, ids = direct_schedule, pins()
     else:
@@ -216,6 +267,7 @@ def study(plan, files):
         cases,
         hashes,
         observed_cpus=[f"cpu{i}" for i in range(32)],
+        **({"gcc": "gcc (GCC) 16.2.0"} if isinstance(plan, Scale) else {}),
     )
     record.validate(files)
     return results
@@ -256,9 +308,36 @@ def exclusion():
     raise ValueError("failed window accepted")
 
 
+def scale_exclusion():
+    path = ROOT / "nvqs.rejected1.tar.gz"
+    require(
+        digest(path.read_bytes())
+        == "c28f9f388d122f589a193fa250ecc3867fbdaf7c87a5196e22233dca7493ff7f",
+        "excluded scale run",
+    )
+    m = json.loads(
+        record.load(path)["manifest.json"], object_pairs_hook=record.unique_fields
+    )
+    require(
+        m["status"] == "excluded"
+        and m["reason"] == "invalid CPU ticks"
+        and m["cpu_ticks_total_busy"]["cpu4"][0] == 4767
+        and m["activity"]["elapsed_ns"] == 47_752_885_616,
+        "scale counter observation",
+    )
+    try:
+        paired_evidence.counters(m)
+    except ValueError as e:
+        require(str(e) == m["reason"], "different scale rejection")
+        return
+    raise ValueError("invalid tick count accepted")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--study", choices=("packed", "direct", "merge", "edges"))
+    parser.add_argument(
+        "--study", choices=("packed", "direct", "merge", "edges", "scale")
+    )
     match = parser.add_mutually_exclusive_group()
     match.add_argument("--current", action="store_true")
     match.add_argument("--current-kernels", action="store_true")
@@ -269,6 +348,8 @@ def main():
         parser.error("--current requires --study since the harnesses differ")
     if a.study in (None, "packed"):
         exclusion()
+    if a.study in (None, "scale"):
+        scale_exclusion()
     if a.full:
         from nv_q8 import fixtures
 
@@ -286,7 +367,8 @@ def main():
         "packed": PLANS,
         "merge": MERGE,
         "edges": EDGES,
-        None: PLANS + DIRECT + MERGE + EDGES,
+        "scale": SCALE,
+        None: PLANS + DIRECT + MERGE + EDGES + SCALE,
     }
     for plan in plans[a.study]:
         path = ROOT / f"{plan.name}.tar.gz"
@@ -305,7 +387,10 @@ def main():
                     *v["bootstrap_95"],
                     *losses[name],
                 )
-    print("NVFP4 paired timings verified", a.study or "packed, direct, merge and edges")
+    print(
+        "NVFP4 paired timings verified",
+        a.study or "packed, direct, merge, edges and scale",
+    )
 
 
 if __name__ == "__main__":
