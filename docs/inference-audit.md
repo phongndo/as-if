@@ -158,3 +158,35 @@ The older residual algorithms still rely on representability and the
 chosen device's arithmetic. In particular the binary64 fallback for FMA
 can double round. A hash match for these workloads does not remove the
 [arithmetic limitations](jax-audit.md). Recheck any new compilation.
+
+## Host visibility in the Vulkan tests
+
+**Overstated** for portable host observations in CLM-009/010 and
+CLM-015–019. An independent read of the inherited command buffers
+found a missing synchronization step. For example, at `75a79f76`
+`tests/kernels/vulkan_llm_smol.c` puts only shader reads and writes
+in the destination access mask at line 176. It submits, waits for queue
+idle, and reads the mapped logits at lines 479–480 and 494–495.
+There is no host-read dependency. The BF16 harness in `vulkan.c` and
+its capture path do include one.
+
+The [Vulkan queue wait](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueWaitIdle.html)
+has the effect of waiting on submission fences. The
+[fence rules](https://docs.vulkan.org/spec/latest/chapters/synchronization.html#synchronization-fences)
+separate execution completion from visibility to host accesses.
+Coherent mapping removes a cache maintenance requirement. A shader
+write still needs a dependency with the host read, as in the
+[Khronos readback example](https://docs.vulkan.org/guide/latest/synchronization_examples.html#cpu-read-back-of-data-written-by-a-compute-shader).
+The same omission occurs in the hypot, cbrt, explog, softmax, RMSNorm,
+Q4, transformer and autoregressive harnesses. The transfer paths in
+hypot and explog need separate consideration.
+
+In the pre-repair control on z, `make gpu-smol` produced the four
+expected digests with Mesa 26.3.1 RADV. The validation layer did not
+report the missing dependency. We have a missing API guarantee, no
+observed stale word. To inspect the original commands use
+
+```sh
+jj file show -r 75a79f76 tests/kernels/vulkan_llm_smol.c |
+    grep -nE 'dstAccessMask|vkEndCommandBuffer|vkQueueWaitIdle|b_log.mapped'
+```
