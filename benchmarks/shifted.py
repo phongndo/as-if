@@ -6,7 +6,7 @@ from array import array
 from bisect import bisect_right
 from pathlib import Path
 
-from trial import Buffer, Session, digest
+from trial import Buffer, Session, command, digest
 
 LIBS = (Path("build/bench-shift.so"), Path("build/bench-shift-alt.so"))
 SEEDS = (11, 29, 47)
@@ -20,6 +20,14 @@ SECOND_PAIRS = [("offsets", arm) for arm in SECOND_ARMS[1:]] + [
     ("network", "ordered"),
     ("permute", "ordered"),
 ]
+COMPILERS = tuple(
+    Path(f"build/bench-rank-{cc}{suffix}.so")
+    for cc in ("clang", "gcc")
+    for suffix in ("", "-alt")
+)
+THIRD_CASES = tuple((case, n) for case, n in SECOND_CASES if n not in (512, 1024))
+THIRD_ARMS = ("offsets", "lanes", "packmask", "twoheap", "plain", "ordered")
+THIRD_PAIRS = [(arm, "ordered") for arm in THIRD_ARMS[:-1]] + [("offsets", "packmask")]
 PARAMS = [ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_void_p]
 ARM = ct.CFUNCTYPE(None, *PARAMS)
 
@@ -145,6 +153,15 @@ def verify(lib, src, expected, offset=0):
 
 
 def extras(lib):
+    # A difference of 0 satisfies just the negative cutoff. A difference
+    # of +1 satisfies both. Spacing four keeps other offsets clear.
+    src = Buffer(4 * (64 + 129))
+    y = [4 * (i - 32) for i in range(64)]
+    x = [y[0] - 1] + [a + delta for a in y for delta in (0, 1)]
+    src.view[:] = array("f", y + x).tobytes()
+    ranks = array("I", [*range(1, 129, 2), *range(129)]).tobytes()
+    require(integer_counts(src.view) == ranks, "incorrect rank oracle")
+    verify(lib, src, ranks)
     # Construct little-endian words whose first query has count 72.
     # array("I", byte_view) would silently interpret one integer per byte.
     probe = fixture(lib, "raw", 128, 47)
@@ -183,13 +200,15 @@ def main():
     action.add_argument("--check", action="store_true")
     action.add_argument("--out", type=Path)
     parser.add_argument("--cpu", type=int, default=14)
-    parser.add_argument("--network", action="store_true")
+    variant = parser.add_mutually_exclusive_group()
+    variant.add_argument("--network", action="store_true")
+    variant.add_argument("--compilers", action="store_true")
     args = parser.parse_args()
-    libs, arms, cases, pairs = (
-        (NETWORK, SECOND_ARMS, SECOND_CASES, SECOND_PAIRS)
-        if args.network
-        else (LIBS, ARMS, CASES, PAIRS)
-    )
+    libs, arms, cases, pairs = LIBS, ARMS, CASES, PAIRS
+    if args.network:
+        libs, arms, cases, pairs = NETWORK, SECOND_ARMS, SECOND_CASES, SECOND_PAIRS
+    if args.compilers:
+        libs, arms, cases, pairs = COMPILERS, THIRD_ARMS, THIRD_CASES, THIRD_PAIRS
     libraries = {p: load(p, arms) for p in libs}
     fixtures = {}
     for label, lib in libraries.items():
@@ -207,11 +226,18 @@ def main():
     if args.check:
         return
     session = Session(args.out, args.cpu, libs, False)
+    if args.compilers:
+        session.metadata["gcc"] = command("gcc", "--version").splitlines()[0]
     session.metadata["artifacts"] = {
         str(p): digest(p.read_bytes())
         for p in (
             Path("benchmarks/shifted-plan.md"),
             Path("benchmarks/shifted.c"),
+            Path("benchmarks/shifted.py"),
+            Path("benchmarks/shifted_extra.h"),
+            Path("benchmarks/trial.py"),
+            Path("benchmarks/clock.h"),
+            Path("Makefile"),
             Path("benchmarks/shifted_timer.c"),
             Path("benchmarks/shifted.mk"),
             Path("kernels/x86_64/shifted_rank.h"),

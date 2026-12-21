@@ -3,7 +3,7 @@ SHIFT_ARMS := offsets queries keys search permute reuse
 SHIFT_OBJS := $(addprefix build/shift-bench-,$(addsuffix .o,$(SHIFT_ARMS)))
 SHIFT_DEPS := kernels/x86_64/shifted_sort.h kernels/x86_64/shifted_rank.h kernels/shifted_counts.h benchmarks/shifted.mk Makefile
 
-build/shift-bench-%.o: benchmarks/shifted.c $(SHIFT_DEPS) | build
+build/shift-bench-%.o: benchmarks/shifted.c benchmarks/shifted_extra.h $(SHIFT_DEPS) | build
 	clang $(SHIFT_FLAGS) -DARM=$* -D$$(echo $* | tr 'a-z' 'A-Z') -c $< -o $@
 
 build/shift-bench-timer.o: benchmarks/shifted_timer.c benchmarks/clock.h $(SHIFT_DEPS) | build
@@ -36,3 +36,25 @@ shifted-sort: build/shifted-sort
 
 bench-network: build/bench-network.so build/bench-network-alt.so shifted-sort
 	python3 -BO benchmarks/shifted.py --network --check
+
+SHIFT_COMPARE := offsets lanes packmask twoheap plain ordered
+SHIFT_CONTROL_FLAGS := $(SHIFT_FLAGS) -fno-trapping-math -fno-math-errno
+SHIFT_CONTROL_INPUTS := benchmarks/shifted.c benchmarks/shifted_extra.h $(SHIFT_DEPS)
+SHIFT_CC_LIBS := $(foreach compiler,clang gcc,build/bench-rank-$(compiler).so build/bench-rank-$(compiler)-alt.so)
+
+define SHIFT_COMPILER
+build/rank-$(1)-%.o: $$(SHIFT_CONTROL_INPUTS) | build
+	$(1) $$(SHIFT_CONTROL_FLAGS) -DARM=$$* -D$$$$(echo $$* | tr 'a-z' 'A-Z') -c $$< -o $$@
+
+build/bench-rank-$(1).so: build/shift-bench-timer.o $$(addprefix build/rank-$(1)-,$$(addsuffix .o,$$(SHIFT_COMPARE)))
+	$(1) -shared $$^ -lm -o $$@
+
+build/bench-rank-$(1)-alt.so: build/shift-bench-timer.o $$(addprefix build/rank-$(1)-,$$(addsuffix .o,$$(SHIFT_COMPARE)))
+	$(1) -shared build/rank-$(1)-{ordered,plain,twoheap,packmask,lanes,offsets}.o build/shift-bench-timer.o -lm -o $$@
+endef
+
+$(foreach compiler,clang gcc,$(eval $(call SHIFT_COMPILER,$(compiler))))
+
+.PHONY: bench-rank
+bench-rank: $(SHIFT_CC_LIBS) shifted-sort
+	python3 -BO benchmarks/shifted.py --compilers --check
