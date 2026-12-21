@@ -236,7 +236,12 @@ def main():
     p.add_argument("observed", type=Path)
     p.add_argument("donor", type=Path)
     p.add_argument("--slices", type=Path)
+    p.add_argument("--batch", type=Path, help="export CPU inputs for native probes")
     a = p.parse_args()
+    require(
+        not a.batch or a.device == "CPU",
+        "only CPU prompt activations in the probe fixture",
+    )
     require(bool(a.slices) == (a.device == "CPU"), "slices required only for CPU")
     result = collect(a.root, a.device, a.baseline, a.observed, a.donor)
     print(
@@ -244,6 +249,10 @@ def main():
     )
     if a.device == "CPU":
         replay(a.slices, result)
+        if a.batch:
+            from ggml_probe import write_inputs
+
+            write_inputs(a.batch, a.slices, result)
 
 
 if __name__ == "__main__":
