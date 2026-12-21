@@ -106,7 +106,8 @@ class Work(unittest.TestCase):
 
         for copies in (1, 4):
             for name, slot in (
-                *((name, 1) for name in q.SCALE_RAW),
+                *((name, 1) for name in (*q.SCALE_RAW, *q.STREAM_RAW)),
+                *((name, 2) for name in (*q.BYTE_ARM, *q.BYTE_X86)),
                 ("raw", 1),
                 ("row", 1),
                 ("merge", 1),
@@ -175,6 +176,17 @@ class Work(unittest.TestCase):
         x = bytes.fromhex("00 3c 01") + bytes(65)
         y = struct.pack("<f", 1.0) * q.ROWS
         self.assertEqual(q.q8_ref.reference(w, x), y * 2)
+
+        for raw in (*q.STREAM_RAW, *q.BYTE_X86):
+            for arm in q.BYTE_ARM:
+                with self.assertRaisesRegex(
+                    ValueError, "different accumulation orders"
+                ):
+                    q.order((raw, arm))
+        for name in (*q.STREAM_RAW, *q.BYTE_X86):
+            self.assertEqual(q.order(("ggml", name)), 1)
+        for name in q.BYTE_ARM:
+            self.assertEqual(q.order(("lift", name)), 0)
 
         def pack(src, dst, blocks):
             ct.memmove(dst, src, len(w))

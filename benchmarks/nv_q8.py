@@ -193,8 +193,34 @@ SCALE_RAW = (
     "g_scaled",
     "g_grouped",
 )
+# Keep layouts explicit. In particular, the byte-lookup pass affects
+# both reduction orders. An order change invalidates a paired comparison.
+STREAM_RAW = (
+    "g_auto",
+    "c_stream",
+    "g_stream",
+    "g_single",
+    "g_three",
+    "g_cover",
+    "g_first",
+    "g_here",
+    "g_nop",
+    "g_d0",
+    "g_d16",
+    "g_d32",
+    "g_d48",
+    "g_d80",
+    "g_d96",
+    "g_d112",
+    "g_d127",
+)
+BYTE_X86 = ("c_stock8", "c_auto8", "c_manual8", "g_stock8", "g_manual8")
+BYTE_ARM = ("c_stock4", "c_auto4", "c_manual4", "g_stock4", "g_manual4")
 ROLES = {
     **dict.fromkeys(SCALE_RAW, RAW_X86),
+    **dict.fromkeys(STREAM_RAW, RAW_X86),
+    **dict.fromkeys(BYTE_X86, PACKED_X86),
+    **dict.fromkeys(BYTE_ARM, PACKED_ARM),
     "ggml": RAW_X86,
     "row": RAW_X86,
     "merge": RAW_X86,

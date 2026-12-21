@@ -173,6 +173,9 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",
         "PinMerge slice cases=3112960 clean-status differences=16352 all signaling",
     ),
+    "nv-byte-objects": (
+        "NV Q8 byte and prefetch objects, both layouts and displacement faults checked",
+    ),
     "byte-lookup-llvm": (
         "ByteLookup 434 of 864 programs, 105 guards, three widths, Clang disassembly",
     ),
