@@ -692,8 +692,8 @@ instructions used to produce a result.
 ## Floating-point controls can miss the computation
 
 The first [shifted-scale endpoint test](../tests/inference/nv_scale_check.h)
-is a negative control for checking the emitted instructions. In the
-revision adding this section, run the following on z.
+is a negative control for checking the emitted instructions. To reproduce
+at `1c6a0dcc84bcb51320ef30aac06fd7fec7b4e1ff`, run the following on z.
 
 ```sh
 make -j1 build/nvq8-direct build/nvq8-direct-gcc
@@ -716,3 +716,26 @@ Even `noinline` on the enclosing test, `-fno-fast-math` and
 order. Discard the non-default-mode and exception observations from
 this test at this revision. The independently invoked full dot and
 scale-pair checks use the default environment.
+
+The corrected harness calls the three kernels and a mode-sensitive
+control through [separate external functions](../tests/inference/nv_scale_probe.c)
+without LTO. The control multiplies the least normal by one half and
+the resulting subnormal (supplied independently) by two. In these
+x86 configurations the first product tests FTZ and the second tests
+DAZ. Each combination of group, lane and signed zero or unit code
+must see all four modes. The caller also checks for unexpected invalid
+status. Other exception flags are outside the contract.
+
+`make nvfp4-scope` inspects the two optimized x86 executables without
+running them. [The reader](../tests/inference/inkling/scale_scope.py)
+requires the four calls in order between the control write and status
+read, checks the conversion, dot and FMA inventory, and rejects a
+missing call. This joined the Linux portable tier. It checks a pinned
+instruction pattern, leaving dataflow, branches in the callees and ABI
+correctness to separate tests. `make nvfp4-direct` also runs the two
+optimized binaries and a sanitizer build on the required CPU. A
+[mutation](../tests/inference/inkling/nv_scale_mutations.py) moves one
+calculation outside the interval. All its result bits still match but
+inspection rejects it. Repeating the default mode and changing the
+control product independently fail the runtime checks. The sanitizer
+build supplies runtime coverage only.

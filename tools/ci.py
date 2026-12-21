@@ -189,6 +189,9 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "grid-scale flags=8000 last=92",
         "grid-scale flags=8040 last=92",
     ),
+    "nvfp4-scope": (
+        "NV Q8 MXCSR scopes checked with missing-call controls (Clang and GCC, no execution)",
+    ),
     "nvfp4-portable": (
         "NV Q8 peak 41585 38fb180ae8fec44c402cdc365e90db5bcba6aa886b3d6d57696bd0e91c45602f",
         "NV Q8 fusion 1744 0 bb0c5e936fe06260f050fc90a557ccb83dfc622e83a45461ce13429875c90c30",

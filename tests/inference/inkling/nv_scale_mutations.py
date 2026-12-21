@@ -5,16 +5,29 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import scale_scope
 import test_fusion
 
 KERNEL = "kernels/x86_64/nv_q8_scale.h"
 CHECK = "tests/inference/nv_direct_check.h"
 GUARD = "kernels/nv_q8_guard.h"
 DRIVER = "tests/inference/nv_q8.c"
+PROBE = "tests/inference/nv_scale_probe.c"
+ENDPOINT = "tests/inference/nv_scale_check.h"
+SET = "    _mm_setcsr(0x1f80u | mode);"
+LATE = "    probe_late(w, x, y);"
 COMPARE = "!memcmp(out + 1, reference + first, 4 * n)"
 FMA_LO = "    sum = _mm256_fmadd_ps(_mm512_castps512_ps256(value), _mm512_castps512_ps256(scale), sum);"
 FMA_HI = "    return _mm256_fmadd_ps(_mm512_extractf32x8_ps(value, 1), _mm512_extractf32x8_ps(scale, 1), sum);"
 MUTATIONS = {
+    "wrong-scope": (ENDPOINT, SET + "\n" + LATE, LATE + "\n" + SET, ""),
+    "one-mode": (ENDPOINT, "modes[i]", "modes[0]", "seen == 15"),
+    "bad-control": (
+        PROBE,
+        "in[0] * 0.5f",
+        "in[0] * 0.25f",
+        "!memcmp(y + 3, control, sizeof control)",
+    ),
     "late": (KERNEL, "0x1p7f * sum", "0x1p6f * sum", COMPARE),
     "split": (KERNEL, "_mm_set1_ps(0x1p7f)", "_mm_set1_ps(0x1p8f)", COMPARE),
     "bias": (KERNEL, "_mm512_set1_epi8(12)", "_mm512_set1_epi8(11)", COMPARE),
@@ -96,7 +109,9 @@ def main():
             "kernels/nvfp4.h",
             "kernels/x86_64/nv_q8.h",
             "kernels/x86_64/nv_q8_direct.h",
-            "tests/inference/nv_scale_check.h",
+            ENDPOINT,
+            "tests/inference/nv_scale_probe.h",
+            PROBE,
             "tests/inference/nv_peak.c",
             KERNEL,
             DRIVER,
@@ -121,6 +136,7 @@ def main():
                     "-DNV_DIRECT",
                     "-D_GNU_SOURCE",
                     DRIVER,
+                    PROBE,
                     "-lm",
                     "-o",
                     "direct",
@@ -128,11 +144,30 @@ def main():
                 cwd=root,
                 check=True,
             )
+            if not old or name == "wrong-scope":
+                # Restoring before a call can still produce all right bits.
+                scale_scope.run(root / "direct")
+                if not old:
+                    scale_scope.check(root / "direct")
+                else:
+                    try:
+                        scale_scope.check(root / "direct")
+                    except ValueError as e:
+                        require(e.args[0][0] == "MXCSR scope", str(e))
+                    else:
+                        raise ValueError("accepted an out-of-scope late calculation")
+                    shutil.copyfile(file, root / file)
+                    print("rejected", name, flush=True)
+                    continue
             scale = name == "scale-omission"
+            endpoint = name in {"one-mode", "bad-control"}
+            args = ["./direct"]
+            if scale or endpoint:
+                args.append("shifted" if endpoint else "scales")
             p = subprocess.run(
-                ["./direct", "scales"] if scale else ["./direct"],
+                args,
                 cwd=root,
-                input=b"" if scale else data,
+                input=b"" if scale or endpoint else data,
                 capture_output=True,
                 check=False,
             )
@@ -149,7 +184,7 @@ def main():
                     and p.stderr.endswith(why.encode() + b"\n")
                     and (
                         p.stdout == b""
-                        if scale
+                        if scale or endpoint
                         else p.stdout in {arm + amd * k for k in range(11)}
                     ),
                     (name, p.returncode, p.stderr[:200]),

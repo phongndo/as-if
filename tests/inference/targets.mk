@@ -304,25 +304,27 @@ nvfp4-extended: nvfp4-mutations
 # Linux extended replay with VBMI. This uses a stronger ISA than the
 # ordinary VNNI test. Unsupported hosts must not claim this coverage.
 DIRECT_INPUTS := $(Q8_INPUTS) tests/inference/nv_direct_check.h kernels/x86_64/nv_q8.h kernels/x86_64/nv_q8_direct.h \
-	tests/inference/nv_scale_check.h kernels/x86_64/nv_q8_scale.h
+	tests/inference/nv_scale_check.h kernels/x86_64/nv_q8_scale.h \
+	tests/inference/nv_scale_probe.h tests/inference/nv_scale_probe.c
 DIRECT_OPTIONS := $(NV_OPTIONS) -mavx512vbmi -mf16c -D_GNU_SOURCE -DNV_DIRECT
 build/nvq8-direct: $(DIRECT_INPUTS) | build
-	clang $(DIRECT_OPTIONS) $< -lm -o $@
+	clang $(DIRECT_OPTIONS) $(filter %.c,$^) -lm -o $@
 build/nvq8-direct-gcc: $(DIRECT_INPUTS) | build
-	gcc $(DIRECT_OPTIONS) $< -lm -o $@
+	gcc $(DIRECT_OPTIONS) $(filter %.c,$^) -lm -o $@
 build/nvq8-direct-sanitize: $(DIRECT_INPUTS) | build
-	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -lm -o $@
-.PHONY: nvfp4-direct
-nvfp4-direct: build/nvq8-direct build/nvq8-direct-gcc build/nvq8-direct-sanitize
+	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $(filter %.c,$^) -lm -o $@
+.PHONY: nvfp4-direct nvfp4-scope
+check portable-kernels: nvfp4-scope
+nvfp4-scope: build/nvq8-direct build/nvq8-direct-gcc
+	python3 -BO tests/inference/inkling/scale_scope.py objects
+nvfp4-direct: nvfp4-scope build/nvq8-direct-sanitize
 	$(Q8_REPLAY) direct build/nvq8-direct
 	$(Q8_REPLAY) direct build/nvq8-direct-gcc
 	$(Q8_REPLAY) direct build/nvq8-direct-sanitize
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-gcc
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-sanitize
-	./build/nvq8-direct shifted
-	./build/nvq8-direct-gcc shifted
-	./build/nvq8-direct-sanitize shifted
+	python3 -BO tests/inference/inkling/scale_scope.py run
 	python3 -BO tests/inference/inkling/nv_scale_mutations.py
 
 .PHONY: grid-scale grid-scale-mx
