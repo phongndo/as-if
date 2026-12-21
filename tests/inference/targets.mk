@@ -241,3 +241,29 @@ inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/
 	python3 -BO tests/inference/inkling/test_project.py
 	python3 -BO tests/inference/inkling/test_observation.py
 	python3 -BO tests/inference/inkling/test_weights.py
+
+# The first target compares the independent integer oracle, block
+# representation, precision bounds and rounding cuts without vector ISA.
+.PHONY: nvfp4-portable nvfp4-vnni nvfp4-extended
+check portable-kernels: nvfp4-portable
+ifeq ($(ARCH),x86_64)
+check: nvfp4-vnni
+endif
+NV_INPUTS := tests/inference/nv_matrix.c kernels/nvfp4.h kernels/nvfp4_cert.h tests/inference/targets.mk Makefile
+NV_OPTIONS := $(FLAGS) -Ikernels -march=x86-64-v4 -mavx512vnni -DNV_NATIVE
+build/nv-portable: $(NV_INPUTS) | build
+	clang $(FLAGS) -Ikernels $< -o $@
+build/nv-vnni: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
+	clang $(NV_OPTIONS) $< -o $@
+build/nv-gcc: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
+	gcc $(NV_OPTIONS) $< -o $@
+build/nv-sanitize: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
+	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -o $@
+nvfp4-portable: build/nv-portable
+	python3 -BO tests/inference/nv_reference.py
+	python3 -BO tests/inference/test_nv_matrix.py portable $<
+nvfp4-vnni: build/nv-vnni
+	python3 -BO tests/inference/test_nv_matrix.py vnni $<
+nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize
+	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-gcc
+	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-sanitize
