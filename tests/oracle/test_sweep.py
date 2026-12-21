@@ -80,6 +80,23 @@ class Coverage(unittest.TestCase):
                     line(a | {"stdout": bad, "stdout_sha256": digest(bad.encode())}),
                 )
 
+    def test_cross_archive(self):
+        # A different output sum can satisfy every local structural check.
+        # Even with a fresh per-report checksum it must fail the ledger pin.
+        old = cross.PLAN.with_name("results.gz")
+        with gzip.open(old, "rb") as src:
+            record = json.loads(src.readline())
+            rest = src.read()
+        log = record["stdout"].split("sum=")[0] + "sum=0000000000000001\n"
+        self.assertNotEqual(log, record["stdout"])
+        record.update(stdout=log, stdout_sha256=digest(log.encode()))
+        cross.validate(next(cross.tasks()), line(record))
+        with tempfile.TemporaryDirectory() as temp:
+            changed = Path(temp) / "changed.gz"
+            changed.write_bytes(gzip.compress(line(record) + rest))
+            with self.assertRaisesRegex(ValueError, "unreviewed raw comparison"):
+                cross.archived(changed)
+
     def test_cross_execution(self):
         task = next(cross.tasks())
         argv = cross.arguments(task)

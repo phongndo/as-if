@@ -91,6 +91,7 @@ when the same identifier covers all of them.
 | CLM-074 | An LLVM guard preserves ordered signed sums and two dot products at a single binary32 narrowing | Reproduced under stated assumptions on the x86 panel with two contraction policies. General IR refinement and speed unresolved. | [Versioned loops](ordered-sums.md#automatic-versioning-in-llvm) |
 | CLM-075 | Moving a one-hot target together with its logit preserves the CPU cross-entropy result | Refuted in both directions with a unique maximum. MPFR and the pinned ggml CPU operator agree on the order dependence. | [Loss controls](ordered-loss.md) |
 | CLM-076 | An ordered double sum of 1 and at most 2²⁹ nonnegative binary32 terms with a common cap always narrows to 1 exactly under two inequalities | Independently verified in Lean in the IEEE model. The cap must hold for the actual terms. | [Necessary and sufficient conditions](ordered-loss.md#exactly-when-can-the-sum-be-replaced-by-one) |
+| CLM-077 | The one frozen scalar candidate reproduces every raw output word of each per-function ledger's candidate | Independently verified by exhaustive paired execution on z. One function is a self-control. This transfers the comparison contract only. | [Rebuild and raw differential](math-audit.md#do-the-results-transfer-to-one-candidate-build) |
 
 ## Evidence Type Legend
 

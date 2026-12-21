@@ -475,6 +475,10 @@ python3 -BO tests/oracle/crosscheck.py "$run/shards" "$run/comparison.gz" --jobs
 python3 -BO tests/oracle/crosscheck.py "$run/shards" "$run/verified.gz" --verify
 ```
 
+`python3 -BO tests/oracle/crosscheck.py --archived` checks the
+[retained result](../tests/oracle/evidence/revisions/results.gz).
+The original run used 14 concurrent processes. Reduce `--jobs` as needed.
+
 For a fresh execution use an empty shards directory. Reuse it to
 resume. Each command writes its named archive after checking all
 records. Keep the executable paths fixed. The archive includes

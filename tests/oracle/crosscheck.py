@@ -135,13 +135,35 @@ def collect(args):
     print(result)
 
 
+EXPECTED = "raw comparisons=429496729600 ledger=f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae"
+
+
+def archived(path):
+    with gzip.open(path, "rb") as stream:
+        result = inspect(stream)
+    if result != EXPECTED:
+        raise ValueError("unreviewed raw comparison results")
+    print(result)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("directory", type=Path)
-    p.add_argument("archive", type=Path)
+    p.add_argument("directory", type=Path, nargs="?")
+    p.add_argument("archive", type=Path, nargs="?")
     p.add_argument("--jobs", type=int, default=1)
     p.add_argument("--verify", action="store_true", help="read existing shards only")
-    collect(p.parse_args())
+    p.add_argument(
+        "--archived", action="store_true", help="check the reviewed archive only"
+    )
+    args = p.parse_args()
+    if args.archived:
+        if args.directory or args.archive or args.verify or args.jobs != 1:
+            p.error("--archived takes no paths or execution options")
+        archived(PLAN.with_name("results.gz"))
+        return
+    if not (args.directory and args.archive and args.jobs >= 1):
+        p.error("provide a shard directory, an archive and a positive job count")
+    collect(args)
 
 
 if __name__ == "__main__":

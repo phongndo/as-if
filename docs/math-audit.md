@@ -324,6 +324,40 @@ inputs with 12,761 refinements and zero unresolved points. Its
 the failed attempt above. It covers the scalar function with the
 large-negative-argument correction, under the stated x86 flags.
 
+### Do the results transfer to one candidate build?
+
+Yes for these scalar value comparisons, on z with the stated flags.
+Starting at `1f06429c`, the [rebuild](../tests/oracle/revisions.py)
+reproduced the exact bytes of all nine archived oracle programs and
+the combined build from `be97eb62`. The [build manifest](../tests/oracle/evidence/revisions/builds.json)
+identifies six distinct candidate objects. For each function, link
+the object used by its own ledger, after renaming its external entry
+point, beside the `be97eb62` candidate. The dispatch list was unchanged.
+Only `erfcinvf` already used the same object and is a self-comparison.
+The archived source differences include changes to a shared scaling
+helper, so source names alone would not suffice.
+
+The [driver](../tests/oracle/compare.c) calls both through separate
+translation units and compares the two returned words for each input.
+The x86-64 loop contains two calls, integer moves from the floating
+point registers, a compare and a conditional branch. On the 9950X
+all 100 × 2³² comparisons passed, including zero signs and NaN
+encodings. Each [record](../tests/oracle/evidence/revisions/results.gz)
+covers 2²⁶ consecutive words. The output sum is diagnostic only.
+A second read of the 6,400 shard files regenerated the archive.
+[Commands](running.md#compare-scalar-builds) cover both new execution
+and archived verification. Ordinary CI checks the partition, reviewed
+digests and source chain. Corrupting an output sum and resealing its
+local checksum still fails the complete archive check.
+
+This differential transfers the earlier comparisons, including their
+reference limitations. It cannot establish a stronger NaN specification
+or resolve a shared oracle error. It does not replay every historical
+reference algorithm with the current checker's code. The comparison
+assumes the same floating-point environment, ABI and linked functions
+between the oracle and comparator runs. It excludes flags and errno,
+other compilations and vector paths.
+
 ## Five missed natural-logarithm boundaries
 
 **Refuted** on the original `logf` implementation. The

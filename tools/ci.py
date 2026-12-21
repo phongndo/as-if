@@ -310,6 +310,7 @@ BY_TARGET = {
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
     "oracle-coverage": (
+        "raw comparisons=429496729600 ledger=f7170071aa25e668450da5e38a3c971e4ae2f2e4cd49a3aa1612867e407f47ae",
         "Matched reviewed source chain",
         "sweep unit coverage complete",
         "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",

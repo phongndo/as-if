@@ -100,6 +100,7 @@ oracle-coverage:
 	python3 -BO benchmarks/unit.py --suite sweep
 	python3 -B tests/oracle/ledgers.py
 	python3 -BO $(ORACLE)/revisions.py --sources-only
+	python3 -BO $(ORACLE)/crosscheck.py --archived
 
 ifeq ($(ARCH),x86_64)
 .PHONY: oracle-compare-control
