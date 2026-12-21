@@ -6,14 +6,17 @@
 /* Correctly rounded 1/x on [2^-126,2^126), binary32. Require nearest
  * even, gradual underflow and |x*r - 1| <= 2^-14 for the estimate.
  * Only the first update is rounded upward, with AVX-512 embedded
- * rounding, so the floating environment is never changed. No flags,
+ * rounding, so the rounding mode is never changed. No flags,
  * traps or errno observations. */
-static inline __m512 asif_inverse_positive(__m512 x) {
+static inline __m512 asif_inverse_update(__m512 x, __m512 r) {
     __m512 one = _mm512_set1_ps(1.0f);
-    __m512 r = _mm512_rcp14_ps(x);
     __m512 d = _mm512_fnmadd_ps(x, r, one);
     __m512 g = _mm512_fmadd_round_ps(r, d, r, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
     return _mm512_fmadd_ps(g, _mm512_fnmadd_ps(x, g, one), g);
+}
+
+static inline __m512 asif_inverse_positive(__m512 x) {
+    return asif_inverse_update(x, _mm512_rcp14_ps(x));
 }
 
 static inline __m512 asif_inverse(__m512 x) {

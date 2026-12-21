@@ -35,10 +35,15 @@ STAGED_TESTS := tests/cross/staged_root.c tests/cross/staged_baseline.c
 build/staged-root: $(STAGED_TESTS) $(STAGED_X86) tests/cross/targets.mk Makefile | build
 	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $(STAGED_TESTS) -lm -o $@
 
+build/up-inverse: tests/cross/up_inverse.c tests/cross/staged_baseline.c $(STAGED_X86) tests/cross/targets.mk Makefile | build
+	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $< tests/cross/staged_baseline.c -lm -o $@
+
 .PHONY: staged-grid staged-root staged-full
 staged-grid:
 	python3 -BO tests/cross/staged_grid.py
-staged-root: build/staged-root
+staged-root: build/staged-root build/up-inverse
 	$<
-staged-full: build/staged-root
+	build/up-inverse
+staged-full: build/staged-root build/up-inverse
 	$< --full
+	build/up-inverse --full
