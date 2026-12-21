@@ -89,6 +89,10 @@ bfone-proof: $(PLUGIN) proof
 bfpack-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/bfpack.py
 
+.PHONY: reciprocal-cycle
+reciprocal-cycle: $(PLUGIN)
+	python3 -BO tests/llvm/reciprocal_cycle.py
+
 .PHONY: divide-proof divide-native
 divide-proof: $(PLUGIN) proof
 	python3 -B tests/llvm/divide.py
@@ -561,7 +565,7 @@ century-native: $(PLUGIN)
 	./build/test-century-llvm
 
 # The longer native drivers include full word sweeps and exploratory timings.
-LLVM_IR_CHECKS := root-ir chain-ir hypot-ir cbrt-ir explog-ir actgate-ir rsqrt-ir tanherf-ir \
+LLVM_IR_CHECKS := root-ir chain-ir reciprocal-cycle hypot-ir cbrt-ir explog-ir actgate-ir rsqrt-ir tanherf-ir \
     sigmoid-ir atan-ir asinacos-ir sinhcosh-ir asinhatanh-ir expm1log1p-ir exp10log10-ir \
     acosh-ir erfc-ir exp2m1log2p1-ir exp10m1log10p1-ir invtrigpi-ir softplus-ir normcdf-ir \
     erfinv-ir rcbrt-ir lgamma-ir besseli-ir besselk-ir logit-ir trigamma-ir lambertw-ir \

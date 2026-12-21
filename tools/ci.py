@@ -98,6 +98,9 @@ ORDERED_SQ = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "reciprocal-cycle": (
+        "Reciprocal cycles checked half, float and double chains and rejected a changed cutoff",
+    ),
     "sq-portable": (
         f"Ordered squares portable {ORDERED_SQ}",
         "Ordered squares blocked the empty-row overread at the guard page",
