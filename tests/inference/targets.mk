@@ -260,11 +260,25 @@ build/nv-gcc: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
 	gcc $(NV_OPTIONS) $< -o $@
 build/nv-sanitize: $(NV_INPUTS) kernels/x86_64/nvfp4.h | build
 	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -o $@
-nvfp4-portable: build/nv-portable
+Q8_INPUTS := tests/inference/nv_q8.c kernels/nv_q8.h kernels/nvfp4.h tests/inference/targets.mk Makefile
+Q8_REPLAY := python3 -BO tests/inference/inkling/test_q8.py
+build/nvq8-portable: $(Q8_INPUTS) | build
+	clang $(FLAGS) -Ikernels $< -lm -o $@
+build/nvq8-vnni: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
+	clang $(NV_OPTIONS) $< -lm -o $@
+build/nvq8-gcc: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
+	gcc $(NV_OPTIONS) $< -lm -o $@
+build/nvq8-sanitize: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
+	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -lm -o $@
+nvfp4-portable: build/nv-portable build/nvq8-portable
 	python3 -BO tests/inference/nv_reference.py
 	python3 -BO tests/inference/test_nv_matrix.py portable $<
-nvfp4-vnni: build/nv-vnni
+	$(Q8_REPLAY) portable build/nvq8-portable
+nvfp4-vnni: build/nv-vnni build/nvq8-vnni
 	python3 -BO tests/inference/test_nv_matrix.py vnni $<
-nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize
+	$(Q8_REPLAY) vnni build/nvq8-vnni
+nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize build/nvq8-gcc build/nvq8-sanitize
 	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-gcc
 	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-sanitize
+	$(Q8_REPLAY) vnni build/nvq8-gcc
+	$(Q8_REPLAY) vnni build/nvq8-sanitize

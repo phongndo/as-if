@@ -52,7 +52,11 @@ static void scales(void) {
         }
     }
     CHECK(hits == 31744 * 127);
-    printf("NV Q8 scale pairs=%u\n", hits);
+#ifdef NV_NATIVE
+    printf("NV Q8 vnni scale pairs=%u\n", hits);
+#else
+    printf("NV Q8 portable scale pairs=%u\n", hits);
+#endif
 }
 
 #ifndef NV_NATIVE
