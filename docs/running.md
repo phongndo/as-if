@@ -459,6 +459,7 @@ jax_cpu() {
         XLA_FLAGS="--xla_cpu_enable_fast_math=false ${XLA_DUMP:-}" \
         taskset -c 14,15 .local/jax/bin/python -Bu "$@"
 }
+jax_cpu -O tests/inference/quantize.py
 jj file show -r 75a79f76 kernels/tpu/asif_tpu_v6e.py >build/inherited-v6e.py
 jj file show -r 75a79f76 kernels/tpu/asif_smol_tpu.py >build/inherited-smol.py
 XLA_DUMP="--xla_dump_to=$PWD/build/q4-xla" jax_cpu tests/cross/q4_jax.py \

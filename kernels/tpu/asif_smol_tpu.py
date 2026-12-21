@@ -30,6 +30,7 @@ import json
 import os
 import struct
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,6 +39,8 @@ SMOL_URL = (
     "bd2155e8c614fea6765fb5fc014d8ca99e4c746e/SmolLM2-135M-Instruct_bf16.gguf"
 )
 SMOL_BF16_SHA256 = "bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca"
+
+SMOL_Q4_SHA256 = "dd00ccd6925c4ef847a70857c4c6f1aa9d52bd0ab726dafa26876cc4a4aa3307"
 
 PROMPT_41 = [
     788,
@@ -105,8 +108,8 @@ def fnv1a_u32_seq(vals) -> int:
 def parse_gguf_header(path: str) -> tuple[dict, dict, int]:
     """Pure-stdlib GGUF v3 header parser returning (kv, tensors, data_off)."""
     with open(path, "rb") as f:
-        magic, _ver, n_tensors, n_kv = struct.unpack("<4sIQQ", f.read(24))
-        if magic != b"GGUF":
+        magic, ver, n_tensors, n_kv = struct.unpack("<4sIQQ", f.read(24))
+        if magic != b"GGUF" or ver != 3:
             raise ValueError(f"Not a GGUF file: {path}")
 
         def rstr() -> str:
@@ -149,7 +152,8 @@ def parse_gguf_header(path: str) -> tuple[dict, dict, int]:
                 (kv[key],) = struct.unpack("<f", f.read(4))
             elif key == "tokenizer.ggml.tokens" and vt == 9:
                 et, cnt = struct.unpack("<IQ", f.read(12))
-                assert et == 8
+                if et != 8:
+                    raise ValueError("expected string token array")
                 kv["vocab_tokens"] = [rstr() for _ in range(cnt)]
                 kv["llama.vocab_size"] = cnt
             else:
@@ -167,14 +171,19 @@ def parse_gguf_header(path: str) -> tuple[dict, dict, int]:
 
 
 def run_stdlib_dry_run() -> None:
-    assert len(PROMPT_41) == 41
+    if len(PROMPT_41) != 41:
+        raise ValueError("expected 41 prompt tokens")
     local_q4 = Path(".local/refs/smol-q4_0.gguf")
     if local_q4.exists():
+        check_gguf(local_q4, (SMOL_Q4_SHA256,))
         kv, tensors, _ = parse_gguf_header(str(local_q4))
-        assert kv["llama.block_count"] == 30
-        assert kv["llama.embedding_length"] == 576
-        assert kv["llama.feed_forward_length"] == 1536
-        assert len(tensors) == 272
+        if (
+            kv["llama.block_count"],
+            kv["llama.embedding_length"],
+            kv["llama.feed_forward_length"],
+            len(tensors),
+        ) != (30, 576, 1536, 272):
+            raise ValueError("unexpected Q4_0 architecture")
         print(
             f"[SmolLM2 TPU Dry-Run] GGUF header verified: 30L D=576 D_ff=1536 "
             f"tensors={len(tensors)} prompt={len(PROMPT_41)} tok"
@@ -186,62 +195,34 @@ def run_stdlib_dry_run() -> None:
         )
 
 
-def ensure_gguf(gguf_path: str) -> str:
-    if os.path.exists(gguf_path):
-        return gguf_path
-    print(f"Downloading verified SmolLM2-135M-Instruct BF16 GGUF -> {gguf_path}...")
-    subprocess.run(["curl", "-fsSL", "-o", gguf_path, SMOL_URL], check=True)
+def check_gguf(path: Path, accepted=(SMOL_BF16_SHA256, SMOL_Q4_SHA256)) -> str:
     h = hashlib.sha256()
-    with open(gguf_path, "rb") as f:
+    with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     digest = h.hexdigest()
-    if digest != SMOL_BF16_SHA256:
-        raise ValueError(f"GGUF SHA-256 mismatch: {digest} != {SMOL_BF16_SHA256}")
-    print(f"Verified GGUF SHA-256: {digest}")
-    return gguf_path
+    if digest not in accepted:
+        raise ValueError(f"unexpected GGUF SHA-256 {digest} for {path}")
+    return digest
 
 
-def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
-    import jax  # ty: ignore[import-not-found]
-    import jax.numpy as jnp  # ty: ignore[import-not-found]
+def ensure_gguf(gguf_path: str) -> str:
+    path = Path(gguf_path)
+    if path.exists():
+        return check_gguf(path)
+    # Keep incomplete or unexpected downloads out of the cache.
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        part = Path(temp) / "smol-bf16.gguf"
+        subprocess.run(["curl", "-fsSL", "-o", str(part), SMOL_URL], check=True)
+        digest = check_gguf(part, (SMOL_BF16_SHA256,))
+        os.link(part, path)
+        return digest
+
+
+def tensor_readers(tensors, data_off):
+    """Decode the two pinned little-endian GGUF layouts on the host."""
     import numpy as np  # ty: ignore[import-not-found]
-    from jax import lax  # ty: ignore[import-not-found]
 
-    if __package__:
-        from . import binary32_jax as words
-    else:
-        import binary32_jax as words
-
-    jax.config.update("jax_default_matmul_precision", "highest")
-    jax.config.update("jax_enable_x64", True)
-
-    devs = jax.devices()
-    backend = jax.default_backend()
-    f64_probe = bool((jnp.float64(1.0) + jnp.float64(1e-12) != jnp.float64(1.0)).item())
-    print(
-        f"as-if SmolLM2-135M TPU Suite: backend={backend} "
-        f"devices={[str(d) for d in devs]} f64={f64_probe}",
-        flush=True,
-    )
-
-    gguf_path = ensure_gguf(gguf_path)
-    kv, tensors, data_off = parse_gguf_header(gguf_path)
-    n_layers = int(kv["llama.block_count"])
-    D = int(kv["llama.embedding_length"])
-    D_ff = int(kv["llama.feed_forward_length"])
-    n_heads = int(kv["llama.attention.head_count"])
-    n_heads_kv = int(kv["llama.attention.head_count_kv"])
-    d_head = int(kv.get("llama.rope.dimension_count", 64))
-    vocab = int(kv["llama.vocab_size"])
-    eps = np.float32(kv.get("llama.attention.layer_norm_rms_epsilon", 1e-5))
-    rope_base = float(kv.get("llama.rope.freq_base", 100000.0))
-    rope_neg_step_u32 = 0xBF04E08B if rope_base == 100000.0 else 0xBED49A78
-    nb_d = D // 32
-    nb_ff = D_ff // 32
-    kv_dim = n_heads_kv * d_head
-
-    # ---- Exact IEEE-754 ggml Q4_0 loader (supports BOTH Q4_0 and BF16 GGUF) ----
     def ggml_f32_to_f16_np(f: np.ndarray) -> np.ndarray:
         f = f.astype(np.float32)
         scale_to_inf = np.frombuffer(struct.pack("<I", 0x77800000), dtype=np.float32)[0]
@@ -279,7 +260,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
             hi = (qs >> 4).astype(np.int8) - np.int8(8)
             w_i8 = np.concatenate([lo, hi], axis=1).reshape(M, nb, 32)
             return scales, w_i8
-        if tt == 30:  # BF16 -> exact ggml Q4_0
+        if tt == 30:  # BF16 -> Q4_0
             raw_bf = np.frombuffer(f.read(n_blocks * 32 * 2), dtype=np.uint16)
             x = (raw_bf.astype(np.uint32) << np.uint32(16)).view(np.float32)
             x = x.reshape(n_blocks, 32)
@@ -311,6 +292,49 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         f.seek(data_off + off)
         return np.frombuffer(f.read(n * 4), dtype=np.float32).copy()
 
+    return load_q4_matrix, load_f32
+
+
+def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
+    import jax  # ty: ignore[import-not-found]
+    import jax.numpy as jnp  # ty: ignore[import-not-found]
+    import numpy as np  # ty: ignore[import-not-found]
+    from jax import lax  # ty: ignore[import-not-found]
+
+    if __package__:
+        from . import binary32_jax as words
+    else:
+        import binary32_jax as words
+
+    jax.config.update("jax_default_matmul_precision", "highest")
+    jax.config.update("jax_enable_x64", True)
+
+    devs = jax.devices()
+    backend = jax.default_backend()
+    f64_probe = bool((jnp.float64(1.0) + jnp.float64(1e-12) != jnp.float64(1.0)).item())
+    print(
+        f"as-if SmolLM2-135M TPU Suite: backend={backend} "
+        f"devices={[str(d) for d in devs]} f64={f64_probe}",
+        flush=True,
+    )
+
+    weights_sha = ensure_gguf(gguf_path)
+    kv, tensors, data_off = parse_gguf_header(gguf_path)
+    n_layers = int(kv["llama.block_count"])
+    D = int(kv["llama.embedding_length"])
+    D_ff = int(kv["llama.feed_forward_length"])
+    n_heads = int(kv["llama.attention.head_count"])
+    n_heads_kv = int(kv["llama.attention.head_count_kv"])
+    d_head = int(kv.get("llama.rope.dimension_count", 64))
+    vocab = int(kv["llama.vocab_size"])
+    eps = np.float32(kv.get("llama.attention.layer_norm_rms_epsilon", 1e-5))
+    rope_base = float(kv.get("llama.rope.freq_base", 100000.0))
+    rope_neg_step_u32 = 0xBF04E08B if rope_base == 100000.0 else 0xBED49A78
+    nb_d = D // 32
+    nb_ff = D_ff // 32
+    kv_dim = n_heads_kv * d_head
+
+    load_q4_matrix, load_f32 = tensor_readers(tensors, data_off)
     t_load0 = time.perf_counter()
     with open(gguf_path, "rb") as f:
         output_norm = load_f32(f, "output_norm.weight", D)
@@ -951,6 +975,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
     print("TPU_SMOL_TOKENS:", " ".join(str(t) for t in gen_seq), flush=True)
 
     result = {
+        "gguf_sha256": weights_sha,
         "backend": backend,
         "devices": [str(d) for d in devs],
         "f64_probe": f64_probe,

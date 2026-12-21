@@ -109,3 +109,25 @@ Both original JAX streams had
 Hashes identify runs. The comparisons above used all words, including
 signed zeros. They cannot establish equality on other prompts, shapes,
 backends or compiler versions.
+
+## Weights
+
+**Refuted** for unconditional input authentication in the inherited JAX
+model driver. On the inherited source, `ensure_gguf("README.md")` returns
+`"README.md"`. The old download branch checked the BF16 digest, the
+existing-file branch skipped it. This observation concerns the check before
+parsing. It does not mean that a non-GGUF file can reach inference.
+
+**Reproduced under stated assumptions** for the pinned BF16 → Q4_0
+conversion and direct Q4_0 decoding. The repaired loader checks the existing
+or downloaded bytes first. BF16 SHA-256
+`bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca`.
+On z, NumPy 2.5.5, [the offline test](../tests/inference/quantize.py)
+repacked every decoded matrix to low/high nibbles and verified each scale
+as a lossless binary16 conversion, including the sign of zero. All 272
+tensor names and shapes agreed after dropping unit padding dimensions.
+Both paths matched the pinned Q4_0 payloads byte by byte, 4,202,496
+blocks of 18 bytes and 35,136 binary32 normalization coefficients
+(75,785,472 bytes). This excludes header data and alignment. The test uses
+the driver's own header parser. It checks equivalence on these weights,
+without proving a general quantization algorithm.
