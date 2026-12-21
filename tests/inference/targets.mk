@@ -47,3 +47,11 @@ smol-contraction: build/smol-words build/smol-resume build/smol-intervene build/
 
 build/smol-ifast: tests/inference/intervene.c tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
 	$(ROW_CC) -ffp-contract=fast -pthread $< $(SMOL_OBJECT) -lm -o $@
+
+build/bf16-readout: tests/inference/qwen/readout.c tests/inference/targets.mk | build
+	$(ROW_CC) $< -o $@
+
+.PHONY: check-dot16
+check: check-dot16
+check-dot16: build/bf16-readout
+	python3 -BO tests/inference/qwen/check_dot.py
