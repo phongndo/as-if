@@ -83,9 +83,17 @@ narrowed endpoints. Success needs no extra memory pass. Failure rereads
 the row. The paired Zen 5 results include real ggml calls, a fused
 serial Clang loop, and 8-row and 16-row transposes. The
 [short-row and midpoint losses](ordered-mean.md#paired-results) make
-a dispatcher worth testing. A runtime has direct access to lengths and
-aliasing. An LLVM loop transformation would also need to preserve memory
-and exceptional behavior and restrict uses of the intermediate sum.
+a dispatcher worth testing.
+
+An [opt-in LLVM transformation](ordered-llvm.md) removes the same
+dependency in unmodified C. On the first captured step, it matched
+the hand guard within about 1% and ran 5.71–6.21× as fast as stock
+Clang. With 16 ambiguous rows out of 128, the 8-row transposed loop
+won. A shared reciprocal plus a check after the final scale eliminates
+the two double divisions in the common per-row path. It only helped
+consistently on deliberately constructed inputs. Test collecting
+failed rows for an ordered tiled fallback. Keep the serial path for
+sparse failures and rows that cannot be delayed safely.
 
 ## 2. Eliminate divisions in decision code
 

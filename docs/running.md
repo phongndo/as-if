@@ -1093,6 +1093,49 @@ and outputs `.local/lead/mean/mean` and `.local/lead/mean/mean-alt`.
 The frozen evidence reader expects those recorded arguments. A new
 timing session has its own provenance.
 
+### Ordered compiler trial
+
+See [the compiler contract and losses](ordered-llvm.md). The scale
+test has a portable implementation. The pass tests require x86-64
+Linux and the pinned LLVM. The extended compiler command executes
+x86-64-v3 and znver5 code.
+
+```sh
+make -j1 scale-portable
+make -j1 ordered-llvm
+make -j1 scale-extended ordered-llvm-extended
+python3 -BO benchmarks/ordered_evidence.py --show
+clang -O3 -fno-math-errno -ffp-contract=off -fno-fast-math \
+  -fpass-plugin=build/OrderedMean.so -S -emit-llvm \
+  tests/llvm/ordered_mean.c -o build/ordered-loop.ll
+```
+
+The evidence reader verifies the archived artifacts and all paired
+blocks and regenerates the synthetic cases. By default it checks
+kernel, driver and local recipe sources. Global make settings and
+external libraries are pinned to the trial revision. For an archive
+alone use `--historical`. For a full check, use z and the private inputs
+and environment from [the RMSNorm run](#ordered-rmsnorm). `--objects`
+checks the compiled objects and linked timers. The following timing
+loop is for a quiet host with a clean checkout. Use new output
+directories. The [plan](../benchmarks/ordered-plan.md) specifies which
+comparisons to run and when to exclude a session.
+
+```sh
+export OMP_NUM_THREADS=1
+make -j1 ordered-bench GGML_INCLUDE="$INC"
+python3 -BO benchmarks/ordered.py --fixture "$capture" --check
+python3 -BO benchmarks/ordered_evidence.py --objects --full "$capture"
+for layout in ordered ordered-alt; do
+  python3 -uBO benchmarks/ordered.py --fixture "$capture" --cpu 14 \
+    --layout "$layout" --out ".local/repeat-$layout"
+  python3 -BO benchmarks/record.py ".local/repeat-$layout" --show
+done
+```
+
+The archived sessions used the default fixture and outputs
+`.local/lead/optmean/ordered` and `.local/lead/optmean/ordered-alt`.
+
 ### Qwen3 replay
 
 [Scope, controls and results](qwen.md). For a fast offline check, run

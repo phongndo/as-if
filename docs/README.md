@@ -32,7 +32,7 @@ kernel covers only part of a full model run.
 | Question | Studies |
 | --- | --- |
 | Can the same edited cache cell be silent or change a decision? | [Inkling 2 Mini on Apple CPU and Metal](inkling.md) |
-| Can a parallel RMSNorm preserve a serial result? | [Ordered CPU reduction and operator timings](ordered-mean.md), [Apple CPU and Metal rounding gaps](inkling-rms.md) |
+| Can a parallel RMSNorm preserve a serial result? | [Ordered CPU reduction](ordered-mean.md), [LLVM transformation and measurements](ordered-llvm.md), [Apple CPU and Metal rounding gaps](inkling-rms.md) |
 | When can exact greedy decoding skip work? | [Residual bounds and the limits of rounded traces](exact-head.md) |
 | Can a scaled integer dot use FMA without changing any score? | [Q4 column packing, guard and forward timings](q4-columns.md) |
 | Can a cache move between CPU and CUDA? | [Qwen3 transfers, batching and exact decisions](qwen.md) |

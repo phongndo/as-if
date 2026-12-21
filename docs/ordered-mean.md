@@ -166,8 +166,7 @@ left-to-right calculation, even when it differs from rounding the exact
 mathematical mean. The engineering result is supported on the stated
 host. Priority for the rank bound and its application is unresolved.
 
-A compiler could recognize a read-only ordered reduction whose only
-use is the narrowed mean. It would need to establish safe speculative
-loads, rounding, poison handling and unobserved status. A library can
-choose tiles for very short rows and retain an ordered path for batches
-with frequent rejected guards. Both decisions need separate measurement.
+An [opt-in compiler pass](ordered-llvm.md) now recognizes a restricted
+form of this loop. Its paired comparisons include both hand-written
+and compiler-generated baselines. Choosing between row tiling and a
+speculative reduction in a single kernel remains open.
