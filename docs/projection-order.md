@@ -68,3 +68,107 @@ The positions of nonzeros, query index and contents, memory alignment,
 version and number of rows can all matter. This experiment cannot
 rule out a tree specific to a row, a nonbinary reduction or a
 different implementation on dense data.
+
+## Results on the original model scores
+
+Both candidate orders predicted every captured binary32 word, including
+all losing scores. The check covers the same 151,936 vocabulary rows for
+one query and sixteen queries, 2,582,912 outputs in total. Compare against
+the separate `fp1` and `fp16` hashes in the [device log](../tests/colab/evidence/t4-projection.txt).
+The concatenated bytes also have SHA-256
+`fff76a71b11f831986ed6924e41650dcb6c93a30479afe1f7138e7ce91930c7e`.
+
+[Native and integer replays](../tests/inference/qwen/order.c) at
+`6c914444` matched on both a Ryzen 9950X and an Apple M5 Pro.
+The integer version rounds after each node on a lattice with unit
+`2^-96`. Input bounds exclude overflow and nonzero subnormal partial
+sums. The two CPU calculations share the parsing and intended orders.
+The original cuBLAS scores were computed separately. These orders
+suffice to explain the differences without invoking changes to the
+weights, data types or nonlinearities. The data do not uniquely
+determine a program.
+
+## How many sparse tests does a fixed tree need?
+
+Consider an unknown full rooted binary tree on a **known** set of `n`
+labels, each used once. The question is whether it equals a proposed
+tree up to swapping siblings. Allow at most four active labels per
+test. Charge per test even if many tests fit in one matrix operation.
+For `n≥2` the exact minimum on the proposed tree is
+
+* `floor((n−1)/2)` tests, and
+* `n−2 + 2 floor((n−1)/2)` active labels summed across tests.
+
+Both costs are attainable together. A single leaf needs no test.
+For 4,096 leaves the optimum is 2,047 tests and 8,188 nonzeros.
+This counts support, **not** the memory traffic of a dense SGEMM.
+
+1. Every internal edge must be witnessed. For `((A,B),C)` a query
+   needs leaves in all three subtrees. Otherwise a local rotation
+   preserves its entire ordered restriction. The [rotation proof](../AsIf/Optimizations/ReductionRotation.lean)
+   constructs a competing tree and checks that no sequence of sibling
+   swaps explains it.
+2. A query on `k` leaves witnesses at most `max(k−2,0)` edges.
+   There are `n−2` to cover. The [capacity proof](../AsIf/Optimizations/ReductionBudget.lean)
+   and [cost argument](../AsIf/Optimizations/ReductionTraffic.lean)
+   hold even for a perfect adaptive verifier receiving the entire
+   ordered tree after pruning inactive leaves and suppressing unary
+   nodes. On the true tree, any competitor agreeing along the observed
+   path induces the same subsequent questions.
+3. [Pair adjacent edges](../AsIf/Optimizations/ReductionCover.lean)
+   using the parity of subtree sizes. Each even subtree leaves its
+   incoming edge available. Pair two such child edges as a fork.
+   Pair a single available child edge with the incoming edge as a
+   comb. At the root a leftover edge takes one triple. A comb tests
+   both `ab|c` and `ac|d`, and a fork both `ab|c` and `cd|a`, where
+   `ab|c` means that `a,b` meet below their common ancestor with `c`.
+4. The [numerical monitor](../AsIf/Optimizations/ReductionMonitor.lean)
+   checks finite sets of states closed under binary32 nearest-even
+   addition. The probes multiply widened BF16 inputs by one and pad
+   with positive zeros. One bit per answer suffices. For nonnegative
+   probes use bit 1 of the binary32 word. For signed probes use
+   equality of its top 16 bits to a shape-specific constant. This
+   truncation is distinct from nearest-even narrowing to BF16.
+   [Recognition](../AsIf/Optimizations/ReductionVerify.lean)
+   and the [protocol theorems](../AsIf/Optimizations/ReductionProtocol.lean)
+   connect these answers to the tree test. They use the project's
+   floating-point model. The Python fixture generator visits the
+   same bundles in a different order and has no formal translation proof.
+
+The lower bound transfers to observations determined by the query
+and ordered restriction. Pruning is proved for the constructed
+probes. It needs justification for other numerical interfaces.
+For instance, adding positive zero to negative zero can change the
+raw word even though the added leaf was deemed inactive. Input-dependent
+schedules, multiway operations and repeated leaves are outside the
+theorem. The [executable controls](../tests/cross/trees.py) show
+two wrong trees passing together by switching between tests on five
+labels. Duplicating one leaf can also go undetected in a four-label test.
+
+[Steel's 1992 Theorem 3 and corollary](https://www.math.canterbury.ac.nz/~m.steel/Non_UC/files/research/complexity.pdf)
+already give the `n−2` size of minimal defining sets of rooted triples.
+[FPRev](https://www.usenix.org/system/files/atc25-xie.pdf) reconstructs
+unknown reduction orders via floating-point probes, including work
+on multiway operators. Here the proposed binary tree is supplied.
+The question is how cheaply its identity can be checked with up to
+four active leaves and highly restricted numerical observations.
+Priority for this combination remains unresolved.
+
+## Predictions on fresh synthetic data
+
+The [physical T4 experiment](../tests/colab/sparse.cu) at `bbcf04ef`
+used cuBLAS 130101, default math mode, with both shapes above.
+The [retained outputs](../benchmarks/evidence/cubic/) matched every
+one of the 7,748,736 predicted score words across three matrices.
+The minimal midpoint and off-midpoint examples both split as predicted.
+The final matrix changed the unique winner from row zero to row one
+in **all sixteen** repeated queries. This is a synthetic numerical
+decision, with no inference about model quality. The real weights and
+states above showed no such change in the greedy winner.
+
+A runtime might use these tests to rule out a proposed common reduction
+order before specializing a kernel. Passing the probes alone cannot
+license a batch-dependent substitution. Showing that every row uses
+the same read-once binary tree is an independent obligation. The
+[device replay](../benchmarks/cubic.py) checks even nonwinning scores,
+the two matrix offsets and the complete decision matrix.

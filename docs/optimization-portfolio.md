@@ -38,6 +38,14 @@ and target. No entry establishes a global best implementation.
   both operations with reciprocal refinement. Against the first fixup
   on all-normal inputs the latter cost about 9% in time. Test realistic
   distributions before adding a compiler rule.
+* **CUDA.** [Share one estimate and finish with three FMAs](staged-root.md#sharing-the-estimate-on-a-physical-t4).
+  On the measured T4 this removed a second estimate without changing
+  array traffic. Three guards cost more than they saved. Observing
+  only the final word allowed one parity repair and reached 1.202–1.206×
+  on four feedback chains over stock CUDA source. The all-word check
+  passed. Streaming and 3D normalization stayed near parity. Standalone
+  reciprocal regressed to 0.889–0.890×. Try a compute-heavy consumer
+  before proposing a compiler change.
 
 ## 2. Eliminate divisions in decision code
 

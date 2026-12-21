@@ -1013,3 +1013,62 @@ For the live intervention at `3af42a1a` tokenizer verification uses
 `tokenizers` 0.21.4. The separate seed sweeps and live checks use a
 frozen ledger. Replacing the ledger with a new capture would change
 the experiment.
+
+### Reduction probes and CUDA staged reciprocal
+
+For the [tree study](projection-order.md) and [cubic pilot](staged-root.md#sharing-the-estimate-on-a-physical-t4)
+the following needs neither model downloads nor GPU access.
+
+```sh
+make reduction-order staged-grid
+python3 -BO benchmarks/cubic.py --current
+python3 -BO -m unittest discover -s benchmarks -p test_cubic.py
+```
+
+With `file` and `out` from the 8B screen, check the predictions on
+the original inputs as follows. The two files should also match the
+concatenation of the captured `fp1.bin` and `fp16.bin` when available.
+
+```sh
+set -eu
+for m in native integer; do
+    build/head-orders "$file" "$m" <"$out/head-16.bin" >"$out/orders-$m.bin"
+    printf '%s  %s\n' fff76a71b11f831986ed6924e41650dcb6c93a30479afe1f7138e7ce91930c7e \
+        "$out/orders-$m.bin" | sha256sum -c -
+done
+cmp "$out/orders-native.bin" "$out/orders-integer.bin"
+```
+
+For a new private physical run, prepare both programs locally. Follow
+the usage, CA and private runtime instructions above. Use a fresh
+session name and directory. The following costs accelerator units.
+
+```sh
+set -eu
+umask 077
+d=$(mktemp -d build/cubic.XXXXXXXX)
+s="asif-$(basename "$d" | tr . -)"
+python3 -BO tests/cross/trees.py --write "$d/asif-cubic-probes.bin"
+python3 -BO tests/colab/bundle.py cubic >"$d/pilot.py"
+colab usage
+(
+    colab new -s "$s" --gpu T4
+    trap 'colab stop -s "$s"' EXIT
+    colab upload -s "$s" "$d/asif-cubic-probes.bin" asif-cubic-probes.bin
+    colab exec -s "$s" --timeout 360 -f "$d/pilot.py" >"$d/t4.txt"
+    awk '$1=="piece" {print $2}' "$d/t4.txt" >"$d/pieces"
+    while read -r name; do
+        [[ $name =~ ^asif-(scores|cubic-times|cubic-code)\.[0-9]{2}$ ]]
+        colab download -s "$s" "$name" "$d/$name"
+    done <"$d/pieces"
+)
+colab sessions
+colab usage
+python3 -BO tests/colab/transfer.py assemble "$d" "$d/t4.txt" --part cubic
+```
+
+Assembly verifies the transfer including its final marker. Then run
+`python3 -BO benchmarks/cubic.py --capture "$d"` to check the
+new observations against the same device and experiment specification.
+Review any differences in device identity, code and counts. This mode
+does not establish the provenance of a new transcript.

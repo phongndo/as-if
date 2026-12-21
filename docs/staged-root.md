@@ -540,3 +540,59 @@ standalone reciprocal argument needs error against the **exact**
 value. A distance of at most one word from a rounded reference
 would allow the failing lower endpoint. Instruction accuracy is a
 precondition and must be checked independently when in doubt.
+
+### Sharing the estimate on a physical T4
+
+The [preregistered pilot](../benchmarks/cuda-root-plan.md) used a Tesla
+T4, 40 SMs, driver 580.82.07 and CUDA 13.0.88. The [device program](../tests/colab/cubic.cu)
+at `bbcf04ef` assigned one thread per binary32 word in 256 contiguous
+launches. The 64-bit census counts 2³² threads, 1,929,379,840 inputs
+on the common path and 345 matching one of the three guards. There
+were zero reported seed failures. The binary64 test on `|xr²−1|`
+uses a strict cutoff of `4.29999u`. The first product is exact and
+the rounding uncertainty on the second product near one is at most
+`2^-53`, much smaller than the slack to `4.30u−(2.15u)²`.
+
+The variants matched the device's nearest-even square root followed
+by division of one for every input word, including off-range fallbacks.
+The short root agreed on every common input on this GPU. The standalone
+reciprocal variants agreed with device division too. These are
+**exhaustive comparisons to the same device and compiler**. They
+share intrinsics and exceptional paths and ignore FP status. Forced
+bad seeds reproduced the integer predictions. Keeping the device's
+rounded root and switching the two upward corrections to nearest
+produced 230 wrong words, starting at `0d7ffffe`.
+
+Ratios below divide CUDA event time for ordinary source by time for
+the candidate. Entries are the range of the three **separate** medians
+over 30 shuffled paired blocks for each seed. The [retained replay](../benchmarks/cubic.py)
+also reports the outer limits of their separate 95% bootstrap intervals.
+These shared-device observations do not measure run-to-run variation
+across allocations.
+
+| Work per thread or workload | Explicit intrinsic | Three guards | Short | Final output alone |
+| --- | ---: | ---: | ---: | ---: |
+| Four feedback chains | 0.9999–1.0005 | 0.9103–0.9118 | 1.3405–1.3419 | 1.2019–1.2064 |
+| One feedback chain | 0.9994–0.9999 | 0.9216–0.9234 | 1.3108–1.3145 | 1.1179–1.1199 |
+| Normal map | 0.9998–1.0010 | 0.9999–1.0001 | 0.9989–1.0006 | 0.9994–0.9999 |
+| Mixed map | 0.9992–1.0000 | 0.9994–0.9999 | 0.9986–1.0000 | 0.9993–0.9995 |
+| Normalize 3 components | 1.0001–1.0007 | 0.9993–1.0000 | 0.9984–1.0004 | 0.9989–1.0009 |
+
+The primary comparison **regressed**. The three-guard interval limits
+were 0.9086–0.9123. Dropping the guards entirely depends on the actual
+estimate table. The final-output rule needs just the error bound above.
+It improved the four-chain case (interval limits 1.2001–1.2104).
+Neither improved the memory-intensive cases. Standalone signed
+reciprocal reached 0.8891–0.8899 for the guarded cubic and
+0.9977–1.0017 for the intrinsic against ordinary division.
+
+In the [saved disassembly](../benchmarks/evidence/cubic/), the source
+and explicit four-chain instruction sequences coincide. Each normal
+iteration uses `MUFU.RSQ`, two `FMUL.FTZ` and two `FFMA` for the root,
+then a separate `MUFU.RCP`, two more `FFMA` and an `FADD.FTZ` with
+checks. The final-output fast path has just one estimate, two multiplies,
+two root FMAs, two `FFMA.RP`, one nearest FMA and integer checks and
+correction. The fallback still has both estimates. Neither instruction
+counts nor a register loop whose inputs can converge to one predict a
+whole-application win. A compiler would need a target-specific cost
+model and to establish that no other use observes the intermediate root.
