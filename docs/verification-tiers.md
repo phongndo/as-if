@@ -87,3 +87,31 @@ include syntactically valid replacements as well as malformed records.
 `--show` checks format on new reports without asserting a historical
 identity. No hash authenticates a measurement or extends a speed
 claim to a changed plugin.
+
+## More false positives at `13bf30fa`
+
+All three readers below were unchanged from `75a79f76`. The defects
+are in the checks. They do not establish a wrong result in a particular
+uncorrupted binary.
+
+* In `build/odd-fixture.after.ll` from `make odd-proof`, take the
+  `odd_f16_1` signature and exchange the names of its first and third
+  `half noundef` arguments. Leave the body unchanged. This is valid
+  under `opt -passes=verify`. Arguments (1,2,3) give 7 instead of 5.
+  The old `tests/llvm/odd.py` regex discarded the signature. The
+  reflected statement from `lanes`, `reflect` and `statement` was
+  byte-identical before and after the edit.
+* `lake env lean --run tests/isa/X86ISA.lean` exited successfully on
+  a blank line and reported zero kernels matched Zen 5. It also
+  accepted `probe 1 0000 c3 00 00 00 aa` on its own. This instruction
+  just returns, and `aa` is the initial output byte. Either case could
+  suppress coverage, as could repeating a single valid line. A fresh
+  `./build/x86-isa` capture on z had 206 records but only 134 distinct
+  byte sequences. The old claim of 206 kernels counts observations.
+* The ELF reader in `tools/check_readout_bindings.py` scans arbitrary
+  byte offsets for `62 ?? ?? ?? 18/19 05 disp32` and permits data in
+  any section. A review using a mocked section table accepted a
+  return followed by such patterns targeting writable data. It also
+  accepted swapping polynomial literals in the Lean source because
+  it searched for substrings, ignoring their roles. The old test cannot
+  justify the full binding claim in [the readout study](readout.md).
