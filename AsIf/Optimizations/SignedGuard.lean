@@ -1,0 +1,214 @@
+import AsIf.Optimizations.OrderedMean
+import AsIf.Optimizations.SignedDistance
+
+/-!
+Use a pair of binary64 fused multiply-adds and two conversions to
+certify a signed sum. Both endpoint operations use ordinary nearest-even
+rounding. An intermediate binary64 value is already a fixed point of
+rounding to binary64. Monotonicity therefore suffices for containment.
+-/
+
+namespace AsIf.Optimizations.SignedGuard
+open Format Grid IEEE754 EFT SignedDistance
+open OrderedMean (count)
+open Fused (negative)
+
+set_option exponentiation.threshold 2304
+
+private abbrev D := binary64
+private abbrev S := binary32
+private def denom := 2 ^ D.q
+private def unit := 2 ^ 1022
+
+private theorem scale_eq : denom = D.n * unit :=
+  (Nat.pow_add 2 52 1022)
+
+private theorem positive : 0 < denom := Nat.pow_pos (by decide)
+
+variable {a b u v d : Nat} {xs ys : List Nat}
+
+/-- Convert d to binary64 and multiply by exactly 2⁻⁵². -/
+def coefficient (d : Nat) := fmul D .rn 0 (count d) 0x3cb0000000000000
+
+private theorem coeff (hd : 0 < d) (limit : d ≤ D.n) :
+    coefficient d < D.inf ∧ value D.n (coefficient d) = d * unit := by
+  obtain ⟨_, hc, hv⟩ := OrderedMean.count_exact hd
+    (Nat.le_trans limit (by decide : D.n ≤ 2^53))
+  have small : d * unit ≤ value D.n (D.inf - 1) := by
+    have h := Nat.mul_le_mul_right unit limit
+    rw [← scale_eq] at h
+    exact Nat.le_trans h D.oneFinite
+  obtain ⟨w, hw, val⟩ := EFT.exists_code_of_mant D (m := d) (s := 1022)
+    (by have := D.nt; omega) small
+  change value D.n w = d * unit at val
+  have eq : coefficient d = w := by
+    rw [coefficient, fmul_nonneg_rn D 0 hc (by decide), hv,
+      show value D.n 0x3cb0000000000000 = unit by decide +kernel,
+      Nat.mul_comm d, Nat.mul_assoc, ← val]
+    exact round_exact D positive (Nat.le_of_lt hw)
+  rw [eq]
+  exact ⟨hw,val⟩
+
+private theorem cast_pack (s : Bool) (h : a ≤ D.inf) :
+    f64ToF32Mode .rn (D.pack s a) = S.pack s (f64ToF32Mode .rn a) := by
+  have ha := Nat.lt_of_le_of_lt h D.room
+  have ⟨hm, hs⟩ := Format.packed s ha
+  simp only [f64ToF32Mode, hm, hs, Nat.mod_eq_of_lt ha, decide_eq_false (Nat.not_le.mpr ha),
+    Nat.not_lt.mpr h, ↓reduceIte, roundMag]
+  split
+  · simp [Format.pack]
+  split <;> simp [Format.pack]
+
+private def cast (n : Nat) := f64ToF32Mode .rn (round D denom n)
+
+private theorem cast_bound (n : Nat) : cast n < S.sign :=
+  Nat.lt_of_le_of_lt (OrderedMean.narrow_order (Nat.le_refl _)
+    (round_correct D positive n).1).2 S.room
+
+private theorem cast_order (h : a ≤ b) : cast a ≤ cast b :=
+  (OrderedMean.narrow_order (round_mono D positive positive (Nat.mul_le_mul_left _ h))
+    (round_correct D positive b).1).1
+
+private theorem cast_zero : cast 0 = 0 := by
+  have h : round D denom 0 = 0 := by
+    simpa [value] using round_exact D positive (Nat.zero_le D.inf)
+  rw [cast, h]
+  simp [f64ToF32Mode, Nat.ne_of_lt D.pos, Nat.not_le.mpr (Nat.lt_trans D.pos D.room), Format.pack]
+
+/-- Input in squared binary64 subnormal units. Keep both zero signs. -/
+private def convert (z : Int) (flag : Bool) : Nat :=
+  S.pack (negative z flag) (cast z.natAbs)
+
+private theorem two_roundings (z : Int) (flag : Bool) :
+    f64ToF32Mode .rn (writeMode D .rn 0 (.finite z flag)) = convert z flag :=
+  cast_pack _ (round_correct D positive z.natAbs).1
+
+private theorem fixed (ha : valid D a) :
+    convert (signedVal D a * ↑denom) (decide (D.sign ≤ a)) = f64ToF32Mode .rn a := by
+  obtain ⟨s, m, hm, rfl⟩ := Format.words ha.1
+  have h : m < D.inf := by
+    have h := ha.2
+    rwa [SignedDistance.magnitude, (Format.packed _ hm).1] at h
+  rw [convert, signedVal_pack D s hm, (Format.packed _ hm).2, cast_pack s (Nat.le_of_lt h),
+    cast, Int.natAbs_mul, Int.natAbs_natCast]
+  have he : (if s then -(value D.n m : Int) else ↑(value D.n m)).natAbs = value D.n m := by
+    cases s <;> simp
+  rw [he, Nat.mul_comm, round_exact D positive (Nat.le_of_lt h)]
+  have hp : (0 : Int) < ↑denom := by exact_mod_cast positive
+  cases s
+  · have hn := Int.mul_nonneg (Int.natCast_nonneg (value D.n m)) (Int.le_of_lt hp)
+    simp [negative, Int.not_lt.mpr hn]
+  · have hn := Int.mul_nonneg (Int.natCast_nonneg (value D.n m)) (Int.le_of_lt hp)
+    simp [negative, Int.neg_mul]
+    congr 1
+    simp
+    omega
+
+/-- Agreeing nonzero endpoints avoid the signed-zero ambiguity. Only
+the sign and magnitude of the final words need to be compared. -/
+private theorem interval {l z h : Int} {p q r : Bool}
+    (lo : l ≤ z) (hi : z ≤ h) (eq : convert l p = convert h r)
+    (nz : convert l p % S.sign ≠ 0) :
+    convert h r = convert z q := by
+  obtain ⟨ml, sl⟩ := Format.packed (negative l p) (cast_bound l.natAbs)
+  obtain ⟨mh, sh⟩ := Format.packed (negative h r) (cast_bound h.natAbs)
+  unfold convert at *
+  rw [ml] at nz
+  rw [eq, mh] at ml
+  rw [eq, sh] at sl
+  have nonzero (x : Int) (ne : cast x.natAbs ≠ 0) : x ≠ 0 := by
+    rintro rfl
+    exact ne cast_zero
+  have nl := nonzero l nz
+  have nh := nonzero h (ml.symm ▸ nz)
+  simp only [negative, nl, nh, decide_false, Bool.false_and, Bool.or_false] at sl
+  have signs : h < 0 ↔ l < 0 := by
+    simpa using congrArg (fun b => b = true) sl
+  have negative_eq : negative h r = negative z q := by
+    have hn : h < 0 ↔ z < 0 := by omega
+    simp [negative, nh, show z ≠ 0 by omega, hn]
+  rw [negative_eq]
+  congr 1
+  by_cases s : h < 0
+  · exact Nat.le_antisymm (cast_order (by omega)) (Nat.le_trans (cast_order
+      (show z.natAbs ≤ l.natAbs by omega)) (Nat.le_of_eq ml.symm))
+  · exact Nat.le_antisymm (Nat.le_trans (Nat.le_of_eq ml) (cast_order
+      (show l.natAbs ≤ z.natAbs by omega))) (cast_order (by omega))
+
+/-- Binary64 FMA followed by a binary32 conversion. -/
+def endpoint (neg : Bool) (d u a : Nat) :=
+  f64ToF32Mode .rn (fma D .rn 0 (D.pack neg (coefficient d)) u a)
+
+private theorem expand (neg : Bool) (ha : valid D a) (hu : u < D.inf)
+    (hd : 0 < d) (limit : d ≤ D.n) :
+    let e : Int := ↑(d * unit * value D.n u)
+    ∃ flag, endpoint neg d u a =
+      convert ((if neg then -e else e) + signedVal D a * ↑denom) flag := by
+  obtain ⟨hc, hv⟩ := coeff hd limit
+  have read : Fused.read D u = .finite ↑(value D.n u) false := by
+    have hs := Nat.lt_trans hu D.room
+    simp [Fused.read, Nat.mod_eq_of_lt hs, Nat.not_lt.mpr (Nat.le_of_lt hu),
+      Nat.ne_of_lt hu, Nat.not_le.mpr hs]
+  rw [endpoint, fma]
+  simp only [Bool.false_eq_true, ↓reduceIte, Fused.read_pack neg (Nat.lt_trans hc D.room),
+    Nat.not_lt.mpr (Nat.le_of_lt hc), Nat.ne_of_lt hc, read, read_finite_eq ha.1 ha.2,
+    Fused.Exact.mul, Fused.Exact.scale, addExact, hv, two_roundings]
+  cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, Int.neg_mul, Int.natCast_mul,
+    denom] <;> exact ⟨_, rfl⟩
+
+private theorem scale_bound (h : D.n * (signedVal D a - signedVal D b).natAbs ≤
+    d * value D.n u) :
+    let e : Int := ↑(d * unit * value D.n u)
+    let s := signedVal D a * ↑denom
+    let t := signedVal D b * ↑denom
+    (-e) + s ≤ t ∧ t ≤ e + s := by
+  have ht := Nat.mul_le_mul_left unit h
+  rw [← Nat.mul_assoc, Nat.mul_comm unit, ← scale_eq, Nat.mul_left_comm unit,
+    ← Nat.mul_assoc, Nat.mul_comm denom] at ht
+  rw [← Int.natAbs_natCast (n := denom), ← Int.natAbs_mul, Int.sub_mul] at ht
+  dsimp only
+  omega
+
+/-- The speculative sum and its magnitude companion feed two endpoint
+instructions. A zero, subnormal companion, unsafe count, near-overflow
+sum or ambiguous pair selects the original ordered fold. -/
+def run (xs : List Nat) (a u : Nat) : Nat :=
+  let d := xs.length-1
+  let lo := endpoint true d u a
+  let hi := endpoint false d u a
+  if 32 ≤ xs.length ∧ xs.length < 2^32 ∧ D.n ≤ u ∧ u < D.inf - d ∧
+      lo = hi ∧ lo % S.sign ≠ 0 then hi
+  else f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0)
+
+/-- Preserve the final binary32 word of a left-to-right binary64
+sum of finite terms. The tree and the fold can have different orders.
+No requirement on sign, cancellation or intermediate exactness. -/
+theorem correct (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
+    (speculation : Tree D ys a u) :
+    run xs a u = f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0) := by
+  unfold run
+  dsimp only
+  split
+  · rename_i guard
+    obtain ⟨len, cap, normal, finite, eq, nz⟩ := guard
+    have positive : 0 < xs.length - 1 := by omega
+    have small : 2 * (xs.length - 1) ≤ D.n := by
+      change 2 * (xs.length - 1) ≤ 2^52
+      omega
+    have bound := SignedDistance.relative speculation (serial input) perm.symm normal
+      (by rwa [← perm.length_eq]) (by rw [← perm.length_eq]; omega)
+    rw [← perm.length_eq] at bound
+    obtain ⟨ha, hb, diff⟩ := bound
+    obtain ⟨below, above⟩ := scale_bound diff
+    have safe : u < D.inf := by omega
+    have le : xs.length - 1 ≤ D.n := by omega
+    obtain ⟨p, low⟩ := expand true ha safe positive le
+    obtain ⟨r, high⟩ := expand false ha safe positive le
+    simp only [Bool.false_eq_true, ↓reduceIte] at low high
+    rw [low, high] at eq
+    rw [low] at nz
+    rw [high, ← fixed hb]
+    exact interval below above eq nz
+  · rfl
+
+end AsIf.Optimizations.SignedGuard
