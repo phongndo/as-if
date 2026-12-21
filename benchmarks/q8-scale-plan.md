@@ -78,3 +78,58 @@ compare shifted scales against the original raw kernel, then compare
 the shifted kernel against variants processing four or eight rows at a
 time with the two-source permutation, a combined conversion of four
 rows' scale bytes, or both. Charge activation setup on every call.
+
+## Matched measurement after selection
+
+The second and third screens motivated this selection on the same
+host. Use the [preregistered raw inputs](nv-q8-plan.md), floating-point
+environment, warmup, timer, host exclusions and analysis, retaining
+the complete x86 eight-lane results. Seeds 29 and 47 and the stream
+were withheld from the screens' timing. The six inputs have been
+used in earlier studies and share a prompt. There is no claim of an
+unseen workload. Repeat each pair with 30 fresh randomized blocks
+per seed, width, case and link layout. Calibrate to at least 0.5 ms
+per arm, warm once, record per-matrix times and 10,000-resample
+percentile intervals. Retain activity exclusions separately.
+
+The primary question is whether `g_grouped` beats `g_raw` for the hot
+gate/up call on z. Require the 95% bootstrap lower ratio to exceed one
+for each seed in both layouts. The [driver](nv_q8_scale.py) fixes
+the complete schedule. The comparisons below include both widths,
+both link orders and all three seeds. All other results are descriptive.
+
+| Baseline | Candidate | Weight access and purpose |
+| --- | --- | --- |
+| `g_raw` | `g_grouped` | Four rows, original scales versus shifted scales converted together and two-source permutation |
+| `c_raw` | `c_grouped` | Same source comparison with Clang |
+| `ggml` | `g_grouped` | Cost relative to installed row dispatch, including the interface change |
+| `g_plain` | `g_interleave` | Same GCC row ABI including activation loads |
+| `merge` | `c_interleave` | Same Clang row ABI against the [post-allocation repair](pin-merge-plan.md) |
+| `ggml` | `g_interleave` | Installed and local row implementations through one call site |
+
+Use the table for both hot and 64-copy streams. On the hot matrices
+also pair `scaled` versus `grouped`, `split` versus `interleave` and
+`split` versus `late` within each compiler. Here `split` restores
+the power of two on the activation before accumulation. All paths
+keep fused arithmetic. Both Clang row permutation variants already
+emit the two-source operation, a control for remaining layout effects.
+
+Use [these build rules](nv_q8_scale.mk), Clang 23.1.5 (`c_`) or GCC
+16.2.0 (`g_`), the original `znver5` options and 64-byte function
+alignment on all new objects. Keep the old dispatcher and the aligned
+PinMerge objects intact. Reverse all objects together for the alternate
+link. The first clock encloses the indirect repetition loop. All row
+wrappers use the same ggml call site. Charge each matrix function for
+its per-activation preparation once per input matrix, with neither
+weight packing nor cached activation state. The two matrices in a
+pair start from identical GGUF bytes. Exclude Q8 encoding, routing,
+outer scales and all other model work.
+
+Require `nvfp4-direct`, the synthetic raw cases plus the twelve
+cancellations above on both linked layouts, full untimed replay and
+the original poison, rotation, substitution and input checks. Require
+both orders' independent integer answers to match their physical
+packets. Verify linked instruction counts including resolution of the
+two GCC matrix helper addresses. Keep pins for both compilers, inputs,
+programs and results. Report all admitted comparisons with uncertainty
+including slowdowns. Interpret the timing as single-thread dot work.

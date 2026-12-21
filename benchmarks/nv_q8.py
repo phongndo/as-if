@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from paired_evidence import counters
 from reference_import import references
-from trial import Buffer, Session, digest
+from trial import Buffer, Session, command, digest
 
 if TYPE_CHECKING:
     from tests.inference.inkling import ggml_probe, q8_ref, test_q8
@@ -178,7 +178,23 @@ def rotated(block, index):
 RAW_X86 = (2, 1)
 PACKED_X86 = (1, 1)
 PACKED_ARM = (1, 0)
+SCALE_RAW = (
+    "c_split",
+    "c_late",
+    "c_interleave",
+    "c_raw",
+    "c_scaled",
+    "c_grouped",
+    "g_plain",
+    "g_split",
+    "g_late",
+    "g_interleave",
+    "g_raw",
+    "g_scaled",
+    "g_grouped",
+)
 ROLES = {
+    **dict.fromkeys(SCALE_RAW, RAW_X86),
     "ggml": RAW_X86,
     "row": RAW_X86,
     "merge": RAW_X86,
@@ -365,6 +381,7 @@ def main(
     identify=artifacts,
     *,
     prepare=None,
+    gcc=False,
 ):
     parser = argparse.ArgumentParser(description=doc)
     parser.add_argument("--fixture", type=Path, default=Path(".local/lead/inkling"))
@@ -391,6 +408,8 @@ def main(
         return
     name = args.layout
     session = Session(args.out, args.cpu, [libraries[name]], False)
+    if gcc:
+        session.metadata["gcc"] = command("gcc", "--version").splitlines()[0]
     session.metadata["artifacts"] = provenance
     expected = invoke(libs[name], name, backend, truth, session, cases=cases)
     actual = {

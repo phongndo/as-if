@@ -154,6 +154,7 @@ include llvm/ordered.mk
 include llvm/ordered_sum.mk
 include benchmarks/ordered.mk
 include benchmarks/pin_merge.mk
+include benchmarks/nv_q8_scale.mk
 include benchmarks/shifted.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk

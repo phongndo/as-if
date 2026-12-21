@@ -106,6 +106,7 @@ class Work(unittest.TestCase):
 
         for copies in (1, 4):
             for name, slot in (
+                *((name, 1) for name in q.SCALE_RAW),
                 ("raw", 1),
                 ("row", 1),
                 ("merge", 1),

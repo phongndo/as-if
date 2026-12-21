@@ -43,7 +43,7 @@ def check(path):
         raise ValueError("missing in-scope late call accepted")
 
 
-def inspect(asm, path):
+def disassembled(asm):
     bodies, labels = {}, {}
     address = None
     for line in asm.splitlines():
@@ -56,6 +56,11 @@ def inspect(asm, path):
             match := re.fullmatch(r"\s*[0-9a-f]+:\s+(.+)", line)
         ):
             bodies[address].append(match[1])
+    return bodies, labels
+
+
+def inspect(asm, path):
+    bodies, labels = disassembled(asm)
     (body,) = [bodies[a] for a, k in labels.items() if k.split(".")[0] == "scale_one"]
 
     def target(inst):

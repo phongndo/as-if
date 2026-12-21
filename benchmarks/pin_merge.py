@@ -98,9 +98,7 @@ def linked(path, names, codes):
         jumps = targets
 
 
-def test():
-    """No model or ggml library. Check the actual timed functions."""
-    _, codes = pin.objects()
+def synthetic():
     tests = []
     h = hashlib.sha256()
     for tag, w, x in q.test_q8.synthetic():
@@ -110,32 +108,43 @@ def test():
         require(q.ROWS % m == 0, "fixture rows")
         tests.append((tag, w * (q.ROWS // m), x, answer[4 * m :] * (q.ROWS // m)))
     require(h.hexdigest() == q.test_q8.SHA, "synthetic coverage")
+    return tests
+
+
+def verify_raw(name, tests, entries):
+    for tag, w, x, expected in tests:
+        raw = ct.create_string_buffer(b"!" + w)
+        act = ct.create_string_buffer(b"!" + x)
+        for entry in entries:
+            guard = b"\x1f" * 4
+            poison = expected.translate(bytes(reversed(range(256))))
+            y = ct.create_string_buffer(guard + poison + guard)
+            rows = entry(
+                None,
+                ct.byref(raw, 1),
+                None,
+                ct.byref(act, 1),
+                ct.byref(y, 4),
+                len(x) // 17,
+                1,
+            )
+            require(
+                rows == q.ROWS
+                and y.raw == guard + expected + guard + b"\x00"
+                and raw.raw == b"!" + w + b"\x00"
+                and act.raw == b"!" + x + b"\x00",
+                (name, tag, entry.__name__),
+            )
+
+
+def test():
+    """No model or ggml library. Check the actual timed functions."""
+    _, codes = pin.objects()
+    tests = synthetic()
     for name, path in LIBRARIES.items():
         linked(path, ("row", "merge"), codes)
         lib = q.load(path, ARMS)
-        for tag, w, x, expected in tests:
-            raw = ct.create_string_buffer(b"!" + w)
-            act = ct.create_string_buffer(b"!" + x)
-            for entry in (lib.row, lib.merge):
-                guard = b"\x1f" * 4
-                poison = expected.translate(bytes(reversed(range(256))))
-                y = ct.create_string_buffer(guard + poison + guard)
-                rows = entry(
-                    None,
-                    ct.byref(raw, 1),
-                    None,
-                    ct.byref(act, 1),
-                    ct.byref(y, 4),
-                    len(x) // 17,
-                    1,
-                )
-                require(
-                    rows == q.ROWS
-                    and y.raw == guard + expected + guard + b"\x00"
-                    and raw.raw == b"!" + w + b"\x00"
-                    and act.raw == b"!" + x + b"\x00",
-                    (name, tag, entry.__name__),
-                )
+        verify_raw(name, tests, (lib.row, lib.merge))
         print(
             "PinMerge linked row results, guards, alignment and constants verified",
             name,
