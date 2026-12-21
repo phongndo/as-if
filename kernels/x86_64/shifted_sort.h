@@ -72,10 +72,27 @@ ASIF_SORT_INLINE __m512 asif_offset_values(__m512i k) {
                               _mm512_cmpge_epi32_mask(k, zero), zero, k));
 }
 
+/* Width w is the number of registers in the bottom level, 4 for
+ * 128 keys or 2 for 64. Every odd index is in this level, in order.
+ * Continue with the even keys at half width. The top register stores
+ * the minimum followed by four tree levels of widths 1, 2, 4 and 8. */
+ASIF_SORT_INLINE void asif_shuffle_levels(__m512i *v, unsigned w, void *table) {
+    const __m512i odds = _mm512_setr_epi32(1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31);
+    const __m512i evens = _mm512_setr_epi32(0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30);
+    const __m512i first = _mm512_setr_epi32(0, 16, 8, 24, 4, 12, 20, 28, 2, 6, 10, 14, 18, 22, 26, 30);
+    unsigned char *dst = table;
+    for (; w; w /= 2)
+        for (unsigned i = 0; i < w; ++i) {
+            __m512i a = v[2*i], b = v[2*i+1];
+            _mm512_storeu_si512(dst + 64*(w+i), _mm512_permutex2var_epi32(a, odds, b));
+            v[i] = _mm512_permutex2var_epi32(a, w == 1 ? first : evens, b);
+        }
+    _mm512_storeu_si512(dst, v[0]);
+}
+
 /* Sort before taking the two preimages when ordered is nonzero.
  * Both maps from offset to last-false key are nondecreasing. */
-ASIF_SORT_INLINE void asif_network_heap(const float *y, uint32_t *heap, int ordered) {
-    __m512i v[8];
+ASIF_SORT_INLINE void asif_rank_vectors(const float *y, __m512i *v, int ordered) {
     if (ordered) {
         for (unsigned i = 0; i < 4; ++i)
             v[i] = asif_offset_keys(_mm512_loadu_ps(y + 16 * i));
@@ -89,10 +106,24 @@ ASIF_SORT_INLINE void asif_network_heap(const float *y, uint32_t *heap, int orde
         asif_sort64(v + 4);
     }
     asif_merge16(v, 4);
+}
+
+ASIF_SORT_INLINE void asif_network_heap(const float *y, uint32_t *heap, int ordered) {
+    __m512i v[8];
+    asif_rank_vectors(y, v, ordered);
     uint32_t sorted[128];
     for (unsigned i = 0; i < 8; ++i)
         _mm512_storeu_si512(sorted + 16 * i, v[i]);
     asif_heap128(sorted, heap);
+}
+
+ASIF_SORT_INLINE void asif_shuffled_heap(const float *y, uint32_t *heap, int floating) {
+    __m512i v[8];
+    asif_rank_vectors(y, v, 1);
+    if (floating)
+        for (unsigned i = 0; i < 8; ++i)
+            v[i] = _mm512_castps_si512(asif_offset_values(v[i]));
+    asif_shuffle_levels(v, 4, heap);
 }
 
 #undef ASIF_SORT_INLINE

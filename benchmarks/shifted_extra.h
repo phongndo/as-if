@@ -12,7 +12,7 @@ static inline unsigned population(__m512 x, __m512 a, __m512 b) {
 }
 #endif
 
-#if defined(TWOHEAP)
+#if defined(TWOHEAP) || defined(DIRECT)
 /* Same input order as the transformed search. Directly evaluate
  * RN32(x - probe) > c at internal nodes with original float words. */
 static inline void direct_heap(const float *y, float *h) {
@@ -20,6 +20,11 @@ static inline void direct_heap(const float *y, float *h) {
     for (unsigned i = 0; i < 4; ++i)
         sorted[i] = asif_offset_keys(_mm512_loadu_ps(y + 16 * i));
     asif_sort64(sorted);
+#if defined(DIRECT)
+    for (unsigned i = 0; i < 4; ++i)
+        sorted[i] = _mm512_castps_si512(asif_offset_values(sorted[i]));
+    asif_shuffle_levels(sorted, 2, h);
+#else
     float ordered[64];
     for (unsigned i = 0; i < 4; ++i)
         _mm512_storeu_ps(ordered + 16 * i, asif_offset_values(sorted[i]));
@@ -27,6 +32,7 @@ static inline void direct_heap(const float *y, float *h) {
     for (unsigned width = 1; width < 64; width *= 2)
         for (unsigned lane = 0; lane < width; ++lane)
             h[width + lane] = ordered[(lane * 2 + 1) * (32 / width)];
+#endif
 }
 
 static inline __mmask16 passes(__m512 x, __m512 y, __m512 c) {

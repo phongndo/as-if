@@ -28,6 +28,17 @@ COMPILERS = tuple(
 THIRD_CASES = tuple((case, n) for case, n in SECOND_CASES if n not in (512, 1024))
 THIRD_ARMS = ("offsets", "lanes", "packmask", "twoheap", "plain", "ordered")
 THIRD_PAIRS = [(arm, "ordered") for arm in THIRD_ARMS[:-1]] + [("offsets", "packmask")]
+LEVELS = tuple(Path(str(p).replace("bench-rank", "bench-levels")) for p in COMPILERS)
+FOURTH_ARMS = ("ordered", "twoheap", "direct", "shuffled", "pivots", "upper")
+FOURTH_PAIRS = [
+    ("ordered", "shuffled"),
+    ("twoheap", "direct"),
+    ("direct", "shuffled"),
+    ("shuffled", "pivots"),
+    ("shuffled", "upper"),
+    ("direct", "pivots"),
+    ("direct", "upper"),
+]
 PARAMS = [ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_void_p]
 ARM = ct.CFUNCTYPE(None, *PARAMS)
 
@@ -203,12 +214,15 @@ def main():
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--network", action="store_true")
     variant.add_argument("--compilers", action="store_true")
+    variant.add_argument("--levels", action="store_true")
     args = parser.parse_args()
     libs, arms, cases, pairs = LIBS, ARMS, CASES, PAIRS
     if args.network:
         libs, arms, cases, pairs = NETWORK, SECOND_ARMS, SECOND_CASES, SECOND_PAIRS
     if args.compilers:
         libs, arms, cases, pairs = COMPILERS, THIRD_ARMS, THIRD_CASES, THIRD_PAIRS
+    if args.levels:
+        libs, arms, cases, pairs = LEVELS, FOURTH_ARMS, THIRD_CASES, FOURTH_PAIRS
     libraries = {p: load(p, arms) for p in libs}
     fixtures = {}
     for label, lib in libraries.items():
@@ -226,7 +240,7 @@ def main():
     if args.check:
         return
     session = Session(args.out, args.cpu, libs, False)
-    if args.compilers:
+    if args.compilers or args.levels:
         session.metadata["gcc"] = command("gcc", "--version").splitlines()[0]
     session.metadata["artifacts"] = {
         str(p): digest(p.read_bytes())

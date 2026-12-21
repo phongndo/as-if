@@ -69,7 +69,7 @@ void ARM(const float *restrict src, uint32_t *restrict dst, size_t n, const uint
             if (live[t])
                 _mm512_mask_storeu_epi32(dst + i + 16 * t, live[t], _mm512_add_epi32(e[t], l[t]));
     }
-#elif defined(TWOHEAP)
+#elif defined(TWOHEAP) || defined(DIRECT)
     float h[64];
     direct_heap(src, h);
     size_t i = 0;
@@ -154,6 +154,20 @@ void ARM(const float *restrict src, uint32_t *restrict dst, size_t n, const uint
     asif_network_heap(src, heap, 1);
 #endif
     asif_heap_count(src, heap, dst, n);
+#elif defined(SHUFFLED) || defined(PIVOTS) || defined(UPPER)
+    uint32_t heap[128];
+#ifdef PIVOTS
+    const int floating = 1;
+#else
+    const int floating = 0;
+#endif
+#ifdef UPPER
+    const int upper = 1;
+#else
+    const int upper = 0;
+#endif
+    asif_shuffled_heap(src, heap, floating);
+    asif_count_mode(src, heap, dst, n, floating, upper);
 #elif defined(REUSE)
     asif_heap_count(src, prepared, dst, n);
 #else
