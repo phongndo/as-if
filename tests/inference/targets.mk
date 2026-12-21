@@ -240,3 +240,4 @@ inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/
 	python3 -BO tests/inference/inkling/test_state.py
 	python3 -BO tests/inference/inkling/test_project.py
 	python3 -BO tests/inference/inkling/test_observation.py
+	python3 -BO tests/inference/inkling/test_weights.py
