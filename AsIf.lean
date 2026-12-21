@@ -196,6 +196,7 @@ import AsIf.Optimizations.AnchorScan
 import AsIf.Optimizations.AnchorPacked
 import AsIf.Optimizations.CappedGrid
 import AsIf.Optimizations.OrderDistance
+import AsIf.Optimizations.SignedDistance
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
 import AsIf.Optimizations.OrderedStripes
