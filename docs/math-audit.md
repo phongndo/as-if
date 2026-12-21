@@ -568,6 +568,14 @@ with the same generated reference file.
 The [coverage index](../tests/oracle/evidence/full/index.tsv) lists
 separately which revisions have a complete scalar replay.
 
+The corrected scalar build at `565d4ded` completed a [separate
+512-shard run](../tests/oracle/evidence/full/erfcinvf.gz) on z. It
+matched the oracle's value contract on all 2³² inputs. The binary
+SHA-256 starts with `81bd31a58703`. Both the raw shards and the
+retained ledger reproduced the summary in the index. This is an
+exhaustive comparison for that binary. Only the smaller corpus above
+ran on the other backends.
+
 ## Which failures the regression job actually exercises
 
 At `f2497ddf` replacing each of the 51
