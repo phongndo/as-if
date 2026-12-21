@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import ctypes as ct
+import json
 import os
 import struct
 import sys
@@ -167,6 +168,12 @@ def main():
         parser.error("--check always runs both link orders")
     fixtures = list(cases())
     require(len(fixtures) == 6, "incomplete fixture set")
+    pins = Path("benchmarks/columns-reference.json")
+    require(
+        {f"{w}-{s}": [digest(x), digest(y)] for s, w, x, y, _ in fixtures}
+        == json.loads(pins.read_bytes()),
+        "reconstructed traces differ from recorded fixtures",
+    )
     session = None
     libs = LIBS
     if args.out is not None:
@@ -179,6 +186,7 @@ def main():
                 str(p): digest(p.read_bytes())
                 for p in (
                     Path("Makefile"),
+                    pins,
                     *(
                         Path("benchmarks") / p
                         for p in (

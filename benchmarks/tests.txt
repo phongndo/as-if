@@ -10,6 +10,9 @@ test_ci.TierTests.test_deleted_reader
 test_ci.TierTests.test_invariant
 test_ci.TierTests.test_mixed
 test_ci.TierTests.test_receipts
+test_columns_evidence.ColumnTests.test_continuation
+test_columns_evidence.ColumnTests.test_model_and_payload
+test_columns_evidence.ColumnTests.test_timing_exclusions
 test_cubic.Pilot.test_code
 test_cubic.Pilot.test_eviction
 test_cubic.Pilot.test_hidden_row

@@ -20,4 +20,5 @@ build/bench-columns-alt.so: $(SMOL_OBJECT) build/q4-guarded.o build/q4-separate.
 
 .PHONY: bench-columns
 bench-columns: smol-columns build/smol-words build/bench-columns.so build/bench-columns-alt.so
+	python3 -BO tests/inference/columns_reference.py
 	python3 -BO benchmarks/columns.py --check
