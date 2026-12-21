@@ -35,41 +35,6 @@ FEATURES = {
     "avx512_vnni",
 }
 
-# Some of these have a portable counterpart. These are the actual target
-# names in the check graph that still need a separate native build.
-SPECIAL = {
-    "packed",
-    "packed-isa",
-    "fused-isa",
-    "divide-isa",
-    "iou-isa",
-    "difference-isa",
-    "dot-isa",
-    "tile-isa",
-    "dot",
-    "merge-isa",
-    "x86-isa",
-    "hypot",
-    "cbrt",
-    "llm-softmax",
-    "llm-rmsnorm",
-    "llm-quantdot",
-    "llm-transformer",
-    "llm-autoreg",
-    "llm-frontiers",
-    "llm-sampling",
-    "llm-layernorm",
-    "llm-paged-attn",
-    "eft-dot2",
-    "softmax-range",
-    "shifted-directed",
-    "q4-columns",
-    "fixed",
-    "fixed-isa",
-    "hypot-midpoint",
-    "oracle-regression",
-}
-
 PROOFS = {
     r"as-if: audited [1-9][0-9]* theorems",
     r"Lean vs ELF objects .+ single-bit control rejected \(no execution\)",
@@ -120,6 +85,38 @@ OPTIONAL_MODEL = (
     "SmolLM2-135M GGUF not found at ",
 )
 
+# Bind common output lines to their own target. A successful vector
+# comparison must never substitute for a missing scalar comparison.
+BY_TARGET = {
+    "proof-coverage": (
+        "proof coverage rejected a missing root, missing imports on disk and an orphan",
+    ),
+    "portable-objects": (
+        "ELF extraction, recipe coverage and negative controls passed",
+    ),
+    "bfone-cross-replay": (
+        "CheckBFOne: audited 5 certificates and 4 helpers",
+        "CheckBFOneRow: audited 2 certificates and 0 helpers",
+        "CheckBFPack: audited 6 certificates and 4 helpers",
+        "CheckBFPackRow: audited 4 certificates and 0 helpers",
+    ),
+    "bench-test": (
+        "python3 -BO benchmarks/unit.py",
+        "Benchmark unit coverage complete",
+    ),
+    "oracle-scalar-regression": (
+        "binary32 lanes=1",
+        "checked=181 wrong=0 signaling_outputs=0",
+        "exp2(+x)=3f804385 score=bcf3a937 exp2(score)=3f7ac6b1 denominator=3ffd6358 P[1,0]=O[1,0]=dV[0,0]=3efd5c74",
+    ),
+    "oracle-vector-regression": (
+        "binary32 lanes=16",
+        "checked=181 wrong=0 signaling_outputs=0",
+    ),
+    "oracle-coverage": ("sweep unit coverage complete",),
+    "smol-law": ("joint unit coverage complete",),
+}
+
 
 def missing_features(source: str) -> list[str]:
     cores = []
@@ -147,57 +144,78 @@ def summary(message):
             print(file=f)
 
 
-def graph(source):
-    def members(name):
-        [line] = [line for line in source.splitlines() if line.startswith(name + ": ")]
-        words = line.split()[1:]
-        if not words or len(set(words)) != len(words):
-            raise ValueError(f"missing or duplicate {name} prerequisite")
-        return set(words)
+# The four roots have independent coverage. A phony target can be
+# recipe-free and still require checks such as the two oracle drivers.
+ROOTS = ("check", "portable-kernels", "portable-proof", "evidence")
+PINS = Path(__file__).with_name("ci-targets.txt")
 
-    tiers = {
-        name: members(name)
-        for name in ("check", "portable-kernels", "portable-proof", "evidence")
-    }
-    # In particular protect gates outside 'check'. Dropping one from
-    # portable-* does not move it into the set of native-only targets.
-    expected = {"portable-proof": 20, "portable-kernels": 107, "evidence": 7}
-    for tier, size in expected.items():
-        if len(tiers[tier]) != size:
-            raise ValueError(
-                f"review changed {tier} coverage, expected {size} prerequisites"
-            )
-    phony = {
-        word
-        for line in source.splitlines()
-        if line.startswith(".PHONY:")
-        for word in line.split()[1:]
-    }
-    if missing := set.union(*tiers.values()) - phony:
-        raise ValueError(f"CI requires unconditional targets: {sorted(missing)}")
-    portable = (
-        tiers["portable-proof"]
-        | tiers["portable-kernels"]
-        | {"doctor", "proof", "bench-test"}
-    )
-    other = tiers["check"] - portable
-    objects = {x for x in other if x.endswith("-text")}
-    sweeps = {x for x in other if x.endswith("-native")}
-    ir = {x for x in tiers["portable-kernels"] if x.endswith("-ir")}
-    if (len(objects), len(sweeps), len(ir)) != (42, 31, 38) or (
-        other - objects - sweeps
-    ) != SPECIAL:
-        raise ValueError(
-            f"review changed CI partition: {sorted(other ^ (objects | sweeps | SPECIAL))}"
+
+def inspect_plan(source):
+    """Return per-tier execution sets and the raw recipe/dependency inventory.
+
+    Make's database contains unrelated environment values. Keep only
+    phony targets reachable from this study and never save the database.
+    """
+    before, sep, section = source.partition("\n# Files\n")
+    if (
+        not sep
+        or ".SHELLFLAGS := -eu -o pipefail -c" not in before.splitlines()
+        or "SHELL := bash" not in before.splitlines()
+    ):
+        raise ValueError("expected the pinned shell and Make database format")
+    if re.search(r"^\.IGNORE\s*:", section, re.MULTILINE):
+        raise ValueError("make may ignore errors")
+    [decl] = [l for l in section.splitlines() if l.startswith(".PHONY: ")]
+    phony = set(decl.split()[1:])
+    deps = {}
+    recipes = {}
+    for block in section.split("\n\n"):
+        lines = block.splitlines()
+        for i, line in enumerate(lines):
+            name, colon, inputs = line.partition(":")
+            if colon and name in phony:
+                if name in deps:
+                    raise ValueError(f"multiple declarations of {name} in database")
+                deps[name] = inputs.split()
+                recipes[name] = [l[1:] for l in lines[i + 1 :] if l.startswith("\t")]
+    active = set()
+    tiers = {}
+    for root in ROOTS:
+        todo = [root]
+        covered = set()
+        while todo:
+            name = todo.pop()
+            if name in covered:
+                continue
+            if name not in deps:
+                raise ValueError(f"missing phony target {name}")
+            covered.add(name)
+            todo.extend(p for p in deps[name] if p in phony)
+        tiers[root] = {t for t in covered if recipes[t]}
+        active.update(covered)
+
+    lines = []
+    for name in sorted(active):
+        commands = recipes[name]
+        # Separately pin dependencies so changes of membership and order
+        # can be distinguished from changes of the test body.
+        sha = (
+            hashlib.sha256("\n".join(commands).encode()).hexdigest()
+            if commands
+            else "-"
         )
-    # Attach the two children of the only recipe-free check prerequisite.
-    if members("oracle-regression") != {
-        "oracle-scalar-regression",
-        "oracle-vector-regression",
-    }:
-        raise ValueError("incomplete oracle drivers")
-    tiers["check"].remove("oracle-regression")
-    tiers["check"].update(members("oracle-regression"))
+        parents = hashlib.sha256(" ".join(deps[name]).encode()).hexdigest()
+        lines.append(f"{name} {parents} {sha}\n")
+    return tiers, "".join(lines)
+
+
+def graph(source):
+    tiers, actual = inspect_plan(source)
+    expected = PINS.read_text()
+    if expected != actual:
+        diff = set(actual.splitlines()) ^ set(expected.splitlines())
+        names = sorted({line.split(" ", 1)[0] for line in diff})
+        raise ValueError(f"review changed CI target, dependency or recipe: {names}")
     return tiers
 
 
@@ -242,6 +260,8 @@ def check_readers(lines, expected):
 
 
 def plan(suite, tiers, missing):
+    if suite == "unit":
+        return ["bench-test"], {"bench-test"}, set()
     if suite == "proofs":
         targets = ["doctor", "portable-proof"]
         required = tiers["portable-proof"] | {"doctor", "proof"}
@@ -293,13 +313,21 @@ def validate(lines, required, receipts):
     seen = Counter()
     found = Counter()
     unexpected = []
+    current = None
+    target_lines = Counter()
+    ignored = []
     for line in lines:
         sys.stdout.write(line)
         if evidence:
             records.append(line)
         line = line.strip()
         if match := TRACE.match(line):
-            seen[match[1]] += 1
+            current = match[1]
+            seen[current] += 1
+        elif line in BY_TARGET.get(current, ()):
+            target_lines[current, line] += 1
+        if re.search(r"^make(?:\[\d+\])?: .*\(ignored\)$", line):
+            ignored.append(line)
         for receipt in () if evidence else receipts:
             if re.fullmatch(receipt, line):
                 found[receipt] += 1
@@ -313,32 +341,46 @@ def validate(lines, required, receipts):
         receipts = set()
     targets = sorted(name for name in required if seen[name] != 1)
     absent = sorted(name for name in receipts if found[name] != 1)
-    if targets or absent or unexpected:
+    local = [
+        (target, text)
+        for target in sorted(required)
+        for text in BY_TARGET.get(target, ())
+        if target_lines[target, text] != 1
+    ]
+    if targets or absent or local or unexpected or ignored:
         raise ValueError(
-            f"incomplete CI targets={targets}, output={absent}, skipped={unexpected[:5]}"
+            f"incomplete CI targets={targets}, output={absent}, target output={local}, "
+            f"skipped={unexpected[:5]}, ignored failures={ignored[:5]}"
         )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["proofs", "kernels", "evidence"])
+    parser.add_argument(
+        "suite", choices=["unit", "proofs", "kernels", "evidence", "inventory"]
+    )
     suite = parser.parse_args().suite
     # Do not inherit -n, -i, -t or external makefiles from a parent make.
     env = os.environ.copy()
     for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES"):
         env.pop(key, None)
     env["LC_ALL"] = "C.UTF-8"
-    database = subprocess.run(
-        ["make", "-prRq", "check"],
-        check=False,
-        env=env,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    if database.returncode != 1:
-        raise ValueError("expected pending phony checks in the make database")
-    tiers = graph(database.stdout)
-    missing = missing_features(Path("/proc/cpuinfo").read_text())
+    tiers, missing = {}, []
+    if suite != "unit":
+        database = subprocess.run(
+            ["make", "-prRq", "check"],
+            check=False,
+            env=env,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        if database.returncode != 1:
+            raise ValueError("expected pending phony checks in the make database")
+        if suite == "inventory":
+            print(inspect_plan(database.stdout)[1], end="")
+            return
+        tiers = graph(database.stdout)
+        missing = missing_features(Path("/proc/cpuinfo").read_text())
     if suite == "proofs":
         summary(
             "Hosted coverage excludes physical GPUs, real model weights and controlled timings."

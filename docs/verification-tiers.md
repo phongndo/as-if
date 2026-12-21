@@ -480,3 +480,40 @@ without thread wait data cannot establish absence of scheduler contention.
 The original protocol also did not use the later 80 ms per-CPU time
 consistency check. Neither a plausibility test nor a reviewed digest
 authenticates a claimed measurement.
+
+## A target trace is insufficient
+
+At `4186d16b`, replacing `bench-test` with `@:` kept a zero status
+and the expected Make trace. Using `-false` did too, with an ignored
+error. Deleting just the second command of `oracle-scalar-regression`
+left the unrelated exp2 control running. The old receipts did not
+require the scalar comparison. Removing the proof coverage gate and
+substituting assembly preserved the old prerequisite count. Removing
+`test_damage` from `tests/inference/test_joint.py` still ran a passing
+suite. These are synthetic changes. They do not show that the original
+runs skipped the tests.
+
+The [runner](../tools/ci.py) now reads the GNU Make database and
+walks phony dependencies from each root, including order-only
+preparation and nested checks. The [reviewed list](../tools/ci-targets.txt)
+records each reachable phony target with the digest of its prerequisites
+and the digest of its unexpanded recipe, or a dash for no recipe.
+Changes require a review of the underlying Make edits, including
+replacement commands even when the target name stays the same.
+Inspect a proposed update on Linux x86-64 with the pinned tools.
+
+```sh
+python3 -BO tools/ci.py inventory | diff -u tools/ci-targets.txt -
+```
+
+A run needs one trace per required recipe, a successful process exit
+and no ignored Make error. Key driver outputs are checked under their
+own target, including both oracle drivers, the generated certificate
+audits and the [unit test gate](../benchmarks/unit.py). The unit job
+also runs on hosts without AVX-512. The sweep coverage and sampling
+ledger suites have explicit test identities. [Negative controls](../benchmarks/test_ci.py)
+exercise removed dependencies, inner commands, routine failure and
+misattributed output. Expanded variable values, the full graph of
+ordinary file targets and every internal branch of each test are
+outside the recipe checks. A pinned command can still execute a
+defective test.

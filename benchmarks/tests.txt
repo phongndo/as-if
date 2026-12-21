@@ -8,8 +8,10 @@ test_cbrt_evidence.CbrtStudy.test_reject_tampered_runs
 test_cbrt_evidence.CbrtStudy.test_valid
 test_ci.DiscoveryTests.test_fail_closed
 test_ci.TierTests.test_deleted_reader
+test_ci.TierTests.test_driver_completions
 test_ci.TierTests.test_invariant
 test_ci.TierTests.test_mixed
+test_ci.TierTests.test_phony_graph
 test_ci.TierTests.test_receipts
 test_columns_evidence.ColumnTests.test_continuation
 test_columns_evidence.ColumnTests.test_model_and_payload

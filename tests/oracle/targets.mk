@@ -83,7 +83,7 @@ oracle-filters:
 	python3 -B tests/oracle/certificates.py
 
 oracle-coverage:
-	python3 -B tests/oracle/test_sweep.py
+	python3 -BO benchmarks/unit.py --suite sweep
 	python3 -B tests/oracle/ledgers.py
 
 # Exact integer norms. Test native scalar and vector paths without a libm oracle.

@@ -1,5 +1,7 @@
 """Require every benchmark test module to load and every test to pass once."""
 
+import argparse
+import sys
 import unittest
 from pathlib import Path
 
@@ -9,6 +11,26 @@ HERE = Path(__file__).resolve().parent
 # module. Updates to the inventory should be reviewed with the tests.
 INVENTORY = HERE.joinpath("tests.txt").read_text().splitlines()
 MODULES = {name.split(".", 1)[0] for name in INVENTORY}
+
+STANDALONE = {
+    "sweep": (
+        "oracle",
+        [
+            "test_sweep.Coverage.test_complete",
+            "test_sweep.Coverage.test_damaged_results",
+            "test_sweep.Coverage.test_identity_and_bounds",
+            "test_sweep.Coverage.test_stale_cache",
+        ],
+    ),
+    "joint": (
+        "inference",
+        [
+            "test_joint.CheckLedger.test_damage",
+            "test_joint.CheckLedger.test_reference",
+            "test_joint.CheckLedger.test_small",
+        ],
+    ),
+}
 
 
 def cases(suite):
@@ -57,6 +79,20 @@ def verify(suite, modules, stream=None, *, inventory=None):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=sorted(STANDALONE))
+    name = parser.parse_args().suite
+    if name is not None:
+        folder, inventory = STANDALONE[name]
+        path = HERE.parent / "tests" / folder
+        sys.path.insert(0, str(path))
+        loader = unittest.TestLoader()
+        suite = loader.discover(str(path), pattern=f"test_{name}.py")
+        if loader.errors:
+            raise ValueError("\n".join(map(str, loader.errors)))
+        verify(suite, {f"test_{name}"}, inventory=inventory)
+        print(f"{name} unit coverage complete")
+        return
     files = {p.stem for p in HERE.glob("test*.py")}
     if files != MODULES:
         raise ValueError(f"review changed unit test files: {sorted(files ^ MODULES)}")

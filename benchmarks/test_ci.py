@@ -6,6 +6,7 @@ import io
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import unit
 
@@ -18,6 +19,86 @@ def cpu(n, flags):
 
 
 class TierTests(unittest.TestCase):
+    def test_phony_graph(self):
+        # Traces alone cannot distinguish a deleted inner command, an
+        # omitted nested target or an unchanged count after substitution.
+        src = """SHELL := bash
+.SHELLFLAGS := -eu -o pipefail -c
+
+# Files
+.PHONY: check portable-kernels portable-proof evidence unit control probe assembly
+
+check: unit
+
+portable-kernels: control
+
+portable-proof: probe
+
+evidence:
+\tpython3 -BO read.py
+
+unit:
+\tpython3 -BO unit.py
+
+control: | probe
+\t./build/a
+\t./build/b
+
+probe:
+\tcheck
+
+assembly:
+\tcompile-only
+"""
+        with patch.object(ci, "PINS") as pins:
+            pins.read_text.return_value = ci.inspect_plan(src)[1]
+            self.assertEqual(ci.graph(src)["portable-kernels"], {"control", "probe"})
+            for old, new in (
+                ("check: unit", "check:"),
+                ("portable-proof: probe", "portable-proof: assembly"),
+                ("control: | probe", "control:"),
+                ("./build/b", ""),
+                ("./build/a", "@:"),
+                ("./build/a", "-false"),
+                ("-eu -o pipefail", "-u"),
+                ("# Files\n", "# Files\n.IGNORE:\n\n"),
+            ):
+                with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                    ci.graph(src.replace(old, new))
+
+    def test_driver_completions(self):
+        unit = "Makefile:67: update target 'bench-test' due to: target is .PHONY\n"
+        cmd, done = ci.BY_TARGET["bench-test"]
+        other = unit.replace("bench-test", "different")
+        ignored = "make: [Makefile:67: bench-test] Error 1 (ignored)\n"
+        args, required, marks = ci.plan("unit", {}, [])
+        self.assertEqual(args, ["bench-test"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate([unit, cmd, done], required, marks)
+            for bad in (
+                [":"],
+                ["true"],
+                [cmd],
+                [done],
+                [cmd, other, done],
+                [cmd, done, done],
+                [cmd, done, ignored],
+            ):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    ci.validate([unit, *bad], required, marks)
+            # Count same-looking summaries under their own driver.
+            a, b = "oracle-scalar-regression", "oracle-vector-regression"
+            records = [
+                unit.replace("bench-test", a),
+                *ci.BY_TARGET[a],
+                unit.replace("bench-test", b),
+                *ci.BY_TARGET[b],
+            ]
+            ci.validate(records, {a, b}, set())
+            records.append(records.pop(2))
+            with self.assertRaises(ValueError):
+                ci.validate(records, {a, b}, set())
+
     def test_mixed(self):
         all_flags = cpu(0, ci.FEATURES)
         self.assertFalse(ci.missing_features(all_flags))
