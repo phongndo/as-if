@@ -288,3 +288,37 @@ pipelines and preserves the positive defined diamond cases. The
 dedicated fixture retains its one call through unrolling. These
 are regression checks on the named mathematical matches. They do
 not settle all compound operations or the unrelated arithmetic passes.
+
+## Software floating-point target selection
+
+Two pointer-based loops compile with LLVM 23.1.5 on z but fail after
+lowering. A positive `+avx512f,+fma` feature list can coexist with
+`+soft-float` or `"use-soft-float"="true"`. The backend then has no
+legal way to split the new target-specific vector operation.
+
+* [BF16 FMA](../tests/llvm/adversarial/odd_soft.ll) fails with
+  `as-if-odd`. The archived original plugin (SHA-256
+  `dffad4fbe233a9667bf1571550d25788609a1107ec4ec846c330a1d621bf24f4`)
+  and the plugin at `71ce5034` emitted identical failing IR.
+  `Odd.h` is unchanged from `75a79f76` at that point. Both
+  `as-if-bfone` and `as-if-bfpack` compiled the same input.
+* [Reciprocal](../tests/llvm/adversarial/up_soft.ll) fails with
+  `as-if-up-inverse` at `71ce5034`, including when either of the two
+  software FP options is supplied alone. This pass was added during
+  the review.
+
+Use the fixtures from this checkout with the indicated historical
+plugin. The first `llc` exits 0 for both examples. After the pass
+`opt -verify-each` succeeds and `llc` exits 134 with “Do not know
+how to split the result of this operator!” on this host.
+
+```sh
+for item in 'odd odd_soft' 'up-inverse up_soft'; do
+  read -r pass fixture <<<"$item"
+  ir=tests/llvm/adversarial/$fixture.ll
+  llc -filetype=null "$ir"
+  opt -load-pass-plugin=build/AsIf.so -passes="as-if-$pass" -verify-each \
+      "$ir" -o "build/$fixture.bc"
+  llc -filetype=null "build/$fixture.bc"
+done
+```
