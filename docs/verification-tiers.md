@@ -430,3 +430,22 @@ in the Smol manifest. Reproduce in memory by loading
 records. The [replacement reader](../benchmarks/evidence.py)
 pins the archived build maps, input and output digests and study plan.
 It cannot reconstruct live linkage from a recording.
+
+## Exp and log before the new comparison study
+
+At `c1695b51`, run `make gpu-explog-soft` with the llvmpipe ICD on z.
+Delete `OpStore %out %acc` from `explog_gpu_base.spvasm`, then reassemble
+and validate that module with the original Vulkan 1.1 commands.
+Rerunning the old executable changed the approximate error count
+from one to zero on 65,536 queries, using the previous shader's result.
+Replacing the same store's value with `%u0` also exited zero, despite
+65,532 discrepancies.
+
+This was also an invalid test of the approximation on negative
+arguments. For example, `x[0]−x[63]` in the smoke fixture is −3.875.
+The control evaluates GLSL Log before deciding whether its result
+passes an ordered comparison. The 262,144-query timing array gives
+8,401,804 negative and 340 zero differences. It has SHA-256
+`088552f831164055424a6e29159ae5b6387f5ed6cd045f1be23647eb87fdf9fa`
+as little-endian binary32. The historical timings used this different
+workload without reading back its outputs.
