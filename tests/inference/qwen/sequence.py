@@ -129,13 +129,15 @@ class Decoder:
         focus=0,
         attention="eager",
         rows=False,
+        tile=0,
         capture=True,
         all_scores=False,
     ):
         """Return all lanes' scores and KV, plus diagnostics for lane focus.
 
-        rows confines each linear invocation to one token. It has no effect
-        on attention, normalization, residuals or positional encoding.
+        rows confines each linear invocation to one token. A positive tile
+        fixes the row count instead, padding a final short tile with zeros.
+        Neither changes the definition of attention or normalization.
         """
         b, n = ids.shape
         if attention not in ("eager", "sdpa") or not n or not 0 <= focus < b:
@@ -152,6 +154,18 @@ class Decoder:
                 trace[name] = data[focus].clone()
 
         def linear(x, w):
+            if tile:
+                if rows or tile < 1:
+                    raise ValueError("ambiguous tile")
+                # Pad each independent GEMM to the same shape. The final
+                # projection only needs a small fixed request batch.
+                width = 2 if w is self.w["lm_head.weight"] else tile
+                flat = x.reshape(-1, x.shape[-1])
+                count = flat.shape[0]
+                rest = -count % width
+                padded = F.pad(flat, (0, 0, 0, rest)) if rest else flat.contiguous()
+                result = torch.cat([F.linear(t, w) for t in padded.split(width)])
+                return result[:count].view(*x.shape[:-1], -1)
             if not rows or b * n == 1:
                 return F.linear(x, w)
             flat = x.reshape(-1, x.shape[-1])

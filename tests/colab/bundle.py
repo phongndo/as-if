@@ -30,6 +30,7 @@ QWEN = [
     "tests/inference/qwen/checkpoint.py",
     "tests/inference/qwen/sequence.py",
     "tests/inference/qwen/reports.py",
+    "tests/inference/qwen/dot16.py",
     "tests/inference/qwen/study.py",
 ]
 BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN}

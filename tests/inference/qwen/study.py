@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import checkpoint
+import dot16
 import numpy as np  # ty: ignore[import-not-found]
 import reports as rep
 import sequence as seq
@@ -80,7 +81,7 @@ def make_ids(ids, plan, device):
     return x, 0
 
 
-def prefill(model, ids, plan):
+def prefill(model, ids, plan, tile=0):
     inputs, focus = make_ids(ids, plan, model.device)
     n = inputs.shape[1]
     if plan == "split":
@@ -98,6 +99,7 @@ def prefill(model, ids, plan):
             past,
             focus=focus,
             rows=plan == "rows",
+            tile=tile,
             attention="sdpa" if plan == "sdpa" else "eager",
         )
         results.append(item)
@@ -159,8 +161,82 @@ def readout(model, cap):
     return variants
 
 
+def exact_report(model, label, weight, x, y, z, cap=96):
+    """Probe changed components plus controls with exact integer dot sums."""
+    if y.shape != z.shape or len(y.shape) != 1 or len(y) != weight.shape[0]:
+        raise ValueError("projection dimensions")
+    different = np.flatnonzero(y != z)
+    # Include a small, deterministic control panel. Indices of the largest
+    # positive values are resolved by vocabulary order in case of ties.
+    bf = model.dtype == torch.bfloat16
+    top = np.argsort(-rep.floats(y, bf), kind="stable")[:8]
+    indices = np.unique(np.concatenate((different[:cap], top, np.arange(4))))
+    source = rep.words(
+        weight.index_select(0, torch.tensor(indices, device=model.device))
+    )
+    stats = [0] * 6
+    examples = []
+    for row, i in zip(source.tolist(), indices.tolist(), strict=True):
+        exact, via = dot16.dot(x.tolist(), row, bf)
+        a, b = int(y[i]), int(z[i])
+        for j, test in enumerate(
+            (a != b, exact != via, a != exact, b != exact, a != via, b != via)
+        ):
+            stats[j] += int(test)
+        if (a != b or exact != via or a != exact) and len(examples) < 6:
+            examples.append([i, *[f"{v:04x}" for v in (a, b, exact, via)]])
+    emit(
+        "exact",
+        label=label,
+        changed=len(different),
+        checked=len(indices),
+        checked_stats=stats,
+        examples=examples,
+    )
+
+
+def fixed(model, ids, name, base, projected, tile):
+    """Hold per-linear shapes fixed and still vary row position and attention."""
+    exact_report(
+        model,
+        name + ".readout",
+        model.w["lm_head.weight"],
+        base.trace["final"][-1],
+        projected[1],
+        projected[2],
+    )
+    fixed_base, _ = prefill(model, ids, "base", tile)
+    for plan in ("base", "batch", "reverse", "split"):
+        if plan == "base":
+            a, b = base, fixed_base
+        else:
+            a = fixed_base
+            b, _ = prefill(model, ids, plan, tile)
+        emit(
+            "fixed",
+            name=name,
+            tile=tile,
+            plan=plan,
+            summary=rep.compare(a, b),
+            hashes=b.fingerprint(),
+        )
+
+
+def initial_projections(model, name, base, batch):
+    if not np.array_equal(base.trace["00.norm"], batch.trace["00.norm"]):
+        emit("changed_norm", name=name)
+        return
+    for letter, stage in (("q", "q_raw"), ("k", "k_raw"), ("v", "v")):
+        weight = model.w[f"model.layers.0.self_attn.{letter}_proj.weight"]
+        x = base.trace["00.norm"]
+        a = base.trace["00." + stage].reshape(len(x), -1)
+        b = batch.trace["00." + stage].reshape(len(x), -1)
+        pos = int(np.argmax(np.count_nonzero(a != b, axis=1)))
+        exact_report(model, f"{name}.{letter}.{pos}", weight, x[pos], a[pos], b[pos])
+
+
 @torch.inference_mode()
-def study(model, name, steps, plans):
+def study(model, name, steps, plans, tile):
     ids = seq.prompts()[name]["ids"]
     base, history = prefill(model, ids, "base")
     choices, later = baseline(model, history, base, steps)
@@ -216,6 +292,10 @@ def study(model, name, steps, plans):
             ],
             common_inputs=follow,
         )
+    if tile:
+        if batch is not None:
+            initial_projections(model, name, base, batch)
+        fixed(model, ids, name, base, projected, tile)
     emit("finished", name=name)
 
 
@@ -231,6 +311,7 @@ def main():
         "--prompts", nargs="+", choices=seq.prompts(), default=["sequence"]
     )
     arg.add_argument("--plans", nargs="+", choices=PLANS, default=list(PLANS))
+    arg.add_argument("--tile", type=int, choices=(0, 8, 16, 32, 64), default=0)
     args = arg.parse_args()
     start = time.monotonic()
     dtype = torch.float16 if args.dtype == "fp16" else torch.bfloat16
@@ -252,7 +333,7 @@ def main():
         elapsed=round(time.monotonic() - start, 3),
     )
     for name in args.prompts:
-        study(model, name, args.steps, args.plans)
+        study(model, name, args.steps, args.plans, args.tile)
     emit(
         "complete",
         key=args.key,
