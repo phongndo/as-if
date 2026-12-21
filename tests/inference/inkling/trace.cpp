@@ -227,6 +227,88 @@ struct LayerProbe {
     }
 };
 
+// Stop on the producer of each activation. The two projections
+// consume the post-norm vector and the selected expert products.
+// Reading an input buffer after its last consumer risks stale data.
+struct ExpertProbe {
+    std::string label;
+    static constexpr int slots[] = {6, 24, 36};
+    ggml_tensor *input = nullptr, *route = nullptr;
+    int hits = 0;
+    void begin(const std::string &s) {
+        CHECK(label.empty());
+        label = s;
+        hits = 0;
+    }
+    void finish() {
+        CHECK(hits == 12 && !label.empty());
+        label.clear();
+    }
+    static bool observe(ggml_tensor *t, bool ask, void *opaque) {
+        auto &p = *static_cast<ExpertProbe *>(opaque);
+        if (p.label.empty())
+            return false;
+        bool input = t->op == GGML_OP_MUL && t->src[1] &&
+                     !std::strcmp(t->src[1]->name, "blk.6.ffn_norm.weight");
+        if (!input && std::strncmp(t->name, "ffn_moe_", 8))
+            return false;
+        int index = -1;
+        const char *roles[] = {"norm", "ffn_moe_gate_up", "ffn_moe_situ", "ffn_moe_down"};
+        const char *source = input && t->src[0] ? t->src[0]->name : t->name;
+        for (int i = 0; i < 12; ++i) {
+            if (std::string(roles[i % 4]) + "-" + std::to_string(slots[i / 4]) == source)
+                index = i;
+        }
+        CHECK(!input || (index >= 0 && index % 4 == 0));
+        if (ask || index < 0)
+            return index >= 0;
+        CHECK(index == p.hits++);
+        int slot = slots[index / 4], role = index % 4;
+        CHECK(t->type == GGML_TYPE_F32 && ggml_is_contiguous(t));
+        CHECK(t->ne[0] == (role == 2 ? 1152 : 2304) && t->ne[1] == (input ? 1 : 8));
+        CHECK(t->ne[2] == 1 && t->ne[3] == 1);
+        std::string name = p.label + "-" + std::to_string(slot) + "-";
+        if (role % 2 == 0) {
+            CHECK(t->op == GGML_OP_MUL);
+            p.input = t;
+        } else {
+            auto *w = t->src[0], *x = t->src[1], *ids = t->src[2];
+            CHECK(t->op == GGML_OP_MUL_MAT_ID && w && x && ids);
+            CHECK(w->type == GGML_TYPE_NVFP4 && w->ne[0] == (role == 1 ? 2304 : 1152));
+            CHECK(w->ne[1] == 2304 && w->ne[2] == 128 && w->ne[3] == 1);
+            CHECK(!std::strcmp(w->name, role == 1 ? "blk.6.ffn_gate_up_exps.weight"
+                                                  : "blk.6.ffn_down_exps.weight"));
+            CHECK(x->type == GGML_TYPE_F32 && ggml_is_contiguous(x));
+            CHECK(x->ne[0] == w->ne[0] && ggml_nelements(x) == ggml_nelements(p.input));
+            CHECK(x->data == p.input->data);
+            if (role == 1) {
+                CHECK(x->op == GGML_OP_RESHAPE && x->src[0] == p.input);
+                CHECK(ids->type == GGML_TYPE_I32 && ids->ne[0] == 8 && ids->nb[0] == 4 &&
+                      ggml_nelements(ids) == 8);
+                CHECK(ids->name == std::string("ffn_moe_topk-") + std::to_string(slot));
+                int32_t used[8];
+                ggml_backend_tensor_get(ids, used, 0, sizeof used);
+                for (int i = 0; i < 8; ++i) {
+                    CHECK(0 <= used[i] && used[i] < 128);
+                    CHECK(std::find(used, used + i, used[i]) == used + i);
+                }
+                save(name + "route.i32", used, sizeof used);
+                p.route = ids;
+            } else {
+                CHECK(x == p.input && ids == p.route);
+                p.route = nullptr;
+            }
+            p.input = nullptr;
+        }
+        Bytes raw(ggml_nbytes(t));
+        ggml_backend_tensor_get(t, raw.data(), 0, raw.size());
+        save(name + roles[role] + ".f32", raw.data(), raw.size());
+        std::printf("expert %s %d %s %s %zu\n", p.label.c_str(), slot, roles[role],
+                    ggml_backend_buffer_name(t->buffer), raw.size());
+        return true;
+    }
+};
+
 // Record both sides of one Q8_0 projection. The same matrix is
 // revisited, so match its exact input edge on the first visit to slot 10.
 struct Projection {
@@ -285,6 +367,11 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
         auto *probe = cfg.cb_eval == LayerProbe::observe
                           ? static_cast<LayerProbe *>(cfg.cb_eval_user_data)
                           : nullptr;
+        auto *expert = cfg.cb_eval == ExpertProbe::observe
+                           ? static_cast<ExpertProbe *>(cfg.cb_eval_user_data)
+                           : nullptr;
+        if (expert)
+            expert->begin(label + "-d" + std::to_string(i));
         auto *projection = cfg.cb_eval == Projection::observe
                                ? static_cast<Projection *>(cfg.cb_eval_user_data)
                                : nullptr;
@@ -294,6 +381,8 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
             probe->begin(label + "-d" + std::to_string(i));
         decode(ctx, ids, len + i, len + i + 1, 1);
         id = logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        if (expert)
+            expert->finish();
         if (projection)
             projection->finish();
         if (probe)
@@ -499,6 +588,13 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
+    } else if (mode == "experts" && argc == 6) {
+        ExpertProbe inspection;
+        cfg.cb_eval = ExpertProbe::observe;
+        cfg.cb_eval_user_data = &inspection;
+        for (const auto *side : {"left", "right"})
+            resume(m, cfg, ids, n, std::string(argv[4]) + "/" + side + "-reload.state", side);
+        resume(m, cfg, ids, n, argv[5], "donor");
     } else if (mode == "projection" && argc == 7) {
         Projection inspection;
         cfg.cb_eval = Projection::observe;
