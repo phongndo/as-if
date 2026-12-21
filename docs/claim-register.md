@@ -90,6 +90,7 @@ when the same identifier covers all of them.
 | CLM-073 | x86-64 and `FLT_EVAL_METHOD=0` suffice for per-operation binary64 rounding in the tested loops | Refuted on Clang 23.1.5 with SSE2 disabled, including three-term rows. Both plugins now decline. | [Excess precision](ordered-llvm.md#excess-precision-with-sse2-disabled) |
 | CLM-074 | An LLVM guard preserves ordered signed sums and two dot products at a single binary32 narrowing | Reproduced under stated assumptions on the x86 panel with two contraction policies. General IR refinement and speed unresolved. | [Versioned loops](ordered-sums.md#automatic-versioning-in-llvm) |
 | CLM-075 | Moving a one-hot target together with its logit preserves the CPU cross-entropy result | Refuted in both directions with a unique maximum. MPFR and the pinned ggml CPU operator agree on the order dependence. | [Loss controls](ordered-loss.md) |
+| CLM-076 | An ordered double sum of 1 and at most 2²⁹ nonnegative binary32 terms with a common cap always narrows to 1 exactly under two inequalities | Independently verified in Lean in the IEEE model. The cap must hold for the actual terms. | [Necessary and sufficient conditions](ordered-loss.md#exactly-when-can-the-sum-be-replaced-by-one) |
 
 ## Evidence Type Legend
 

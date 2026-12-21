@@ -69,3 +69,49 @@ Output agreement across these rows gives no general license to
 reorder `expf` sums. A fast path that omits them for a dominant
 class needs a bound that covers both placements and every interior
 position.
+
+## Exactly when can the sum be replaced by one?
+
+Given an integer 0 ≤ m ≤ 2²⁹ and a finite nonnegative binary32
+word u, take **any** m nonnegative binary32 terms bounded by u
+and insert one 1 anywhere. All zeros here are positive. Widen each
+term exactly and add from +0 in order using nearest-even binary64.
+Let a be the increase in binary64 word rank from adding u to 1 once.
+
+The final binary32 narrowing is 1 for **every** such input if and
+only if both conditions hold.
+
+1. m a ≤ 2²⁸.
+2. m u ≤ 2⁻²⁴ + 2⁻⁵³.
+
+[Lean proof](../AsIf/Optimizations/OnePlus.lean), `sharp` and `guard`.
+The second test uses an exact binary64 product. The first uses
+one binary64 addition, an encoding difference and an integer
+product. A rejection witnesses an unsafe *family*. The particular
+row might still narrow to 1.
+
+To see necessity, put m copies of u after the 1 for the first
+condition and before it for the second. After 1 the step in word
+rank repeats until the narrowing boundary is passed. A halfway
+addition gives an even increment, preserving even parity. Before
+1 each prefix k u is exact because its integer significand needs
+at most 24 + 29 bits. The extra 2⁻⁵³ is half a double step above
+the single-precision midpoint. Both ties belong to the lower value.
+
+For sufficiency, monotonicity reduces the question to equal terms.
+Suppose r terms follow 1. Reserve r a steps for those terms. The
+prefix of m − r terms plus 1 may then round as high as word rank
+2²⁸ − r a above 1. If rounding the increment increased it, the
+first condition suffices to bound the prefix. If rounding decreased
+it and r is positive, the second condition puts the prefix strictly
+below the upper midpoint of its allowance. With no suffix the
+midpoint is even. Each remaining addition uses at most the reserved
+step at the current upper endpoint. In the downward tie case a is
+even, so every one of those endpoints is even too.
+
+This proof uses the project's IEEE addition, multiplication,
+widening and narrowing operations. It assumes no particular `expf`
+implementation. An application needs a valid bound on its actual
+terms. The theorem does not state that the real sum rounds to 1,
+that the double result is 1 or that the same conditions suffice
+under reassociation.

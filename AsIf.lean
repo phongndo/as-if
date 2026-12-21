@@ -201,6 +201,7 @@ import AsIf.Optimizations.SignedDistance
 import AsIf.Optimizations.SignedGuard
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
+import AsIf.Optimizations.OnePlus
 import AsIf.Optimizations.Striped
 import AsIf.Optimizations.OrderedStripes
 import AsIf.Optimizations.SignedStripes
