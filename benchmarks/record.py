@@ -26,6 +26,37 @@ def require(ok, why):
         raise ValueError(why)
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    require(len(fields) == len(pairs), "duplicate manifest key")
+    return fields
+
+
+def sha256_ok(value):
+    return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
+
+
+def check_build(m):
+    """Check the recording format. Each study knows its expected paths and hashes."""
+    require(isinstance(m, dict), "invalid manifest")
+    libraries = m.get("libraries")
+    require(isinstance(libraries, dict) and libraries, "missing library records")
+    for path, entry in libraries.items():
+        # trial.image can retain an empty symbol listing after filtering.
+        require(
+            path.strip()
+            and isinstance(entry, dict)
+            and isinstance(entry.get("text"), str)
+            and sha256_ok(entry.get("sha256")),
+            f"invalid library record for {path!r}",
+        )
+    if "artifacts" in m:
+        artifacts = m["artifacts"]
+        require(isinstance(artifacts, dict) and artifacts, "missing artifact records")
+        for path, sha in artifacts.items():
+            require(path.strip() and sha256_ok(sha), f"invalid artifact for {path!r}")
+
+
 def name_ok(name):
     return name == "manifest.json" or re.fullmatch(r"[\w.-]+\.csv", name, re.ASCII)
 
@@ -127,10 +158,7 @@ def comparison(name, stats, rows):
         len(rows) == 30 and [int(r["block"]) for r in rows] == list(range(30)), name
     )
     require(
-        all(
-            re.fullmatch("[a-f0-9]{64}", stats[k + "_sha256"])
-            for k in ("input", "output")
-        ),
+        all(sha256_ok(stats[k + "_sha256"]) for k in ("input", "output")),
         f"{name}: SHA-256",
     )
     seed = stats["seed"]
@@ -161,7 +189,8 @@ def comparison(name, stats, rows):
 
 
 def validate(files):
-    m = json.loads(files["manifest.json"])
+    m = json.loads(files["manifest.json"], object_pairs_hook=unique_fields)
+    check_build(m)
     host(m)
     names = set(m["runs"])
     require(
