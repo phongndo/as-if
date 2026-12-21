@@ -206,8 +206,11 @@ typedef struct {
 
 int main(int argc, char **argv) {
     const char *model_path = (argc > 1) ? argv[1] : ".local/refs/smol-q4_0.gguf";
-    if (argc > 2 && (argc != 4 || strcmp(argv[2], "--trace"))) return 2;
-    const char *trace = argc == 4 ? argv[3] : NULL;
+    SmolRequest request = smol_demo;
+    int custom;
+    const char *trace = smol_gpu_arguments(argc, argv, 2, &request, &custom);
+    const uint32_t N_PROMPT = request.length, N_GEN = request.count, MAX_T = request.stride;
+    const uint32_t *prompt = request.tokens;
     AsIfSmolModel M;
     if (asif_smol_load_gguf(model_path, &M) != 0) {
         fprintf(stderr, "FATAL: failed to load GGUF model: %s\n", model_path);
@@ -219,12 +222,6 @@ int main(int argc, char **argv) {
         asif_smol_free(&M);
         return 2;
     }
-    static const uint32_t prompt[41] = {
-        788, 6530, 28, 253, 9552, 1230, 314, 253, 1782, 1230, 2852, 670, 216, 33,
-        338, 553, 787, 2731, 3044, 40520, 550, 670, 216, 33, 284, 2581, 30, 330,
-        1782, 1230, 2852, 670, 216, 33, 338, 314, 441, 9552, 314, 1217, 253
-    };
-    enum { N_PROMPT = 41, N_GEN = 24, MAX_T = 65 };
     /* Exact Zen 5 AVX-512 reference hashes for SmolLM2-135M (smol-q4_0.gguf) */
     const uint64_t kZen5TokH    = 0xe15766f19965d16cULL;
     const uint64_t kZen5LogitsH = 0xb223fa284b4b0fffULL;
@@ -460,7 +457,7 @@ int main(int argc, char **argv) {
     }
 
     const uint32_t nh_pack = M.n_heads | (M.n_heads_kv << 16);
-    uint32_t gen[N_GEN];
+    uint32_t gen[128];
     float *scores = trace ? smol_trace_start(N_GEN, M.vocab) : NULL;
 
     /* 1. Prompt prefill (41 tokens) */
@@ -510,14 +507,16 @@ int main(int argc, char **argv) {
 
     printf("Vulkan 30-Layer SmolLM2-135M [%s]:\n", props.deviceName);
     printf("  decoded English: \"");
-    for (int i = 0; i < N_GEN; i++) asif_print_gpt2_piece(M.vocab_tokens[gen[i]]);
+    for (uint32_t i = 0; i < N_GEN; i++) asif_print_gpt2_piece(M.vocab_tokens[gen[i]]);
     printf("\"\n");
     printf("  hashes: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
            (unsigned long long)h_tok, (unsigned long long)h_logits,
            (unsigned long long)hk, (unsigned long long)hv);
 
-    int fail = (h_tok != kZen5TokH || h_logits != kZen5LogitsH || hk != kZen5K30H || hv != kZen5V30H);
-    if (fail) {
+    int fail = !custom && (h_tok != kZen5TokH || h_logits != kZen5LogitsH || hk != kZen5K30H || hv != kZen5V30H);
+    if (custom) {
+        printf("custom prompt, compare trace separately\n");
+    } else if (fail) {
         fprintf(stderr, "Vulkan hash mismatch\n");
         fprintf(stderr, "  expected: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
                 (unsigned long long)kZen5TokH, (unsigned long long)kZen5LogitsH,

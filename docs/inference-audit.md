@@ -275,3 +275,65 @@ on z (one and two threads) and a (one and eight), comparing against
 the previous serial words. This addresses the three alias violations
 above. A warning-free compile does not prove absence of every alias or
 lifetime error.
+
+## Prompts, continuations and compiler settings
+
+The [test cases](../tests/inference/schedules.py) include a single
+maximum token ID, repeated zeros, alternating minimum and maximum IDs,
+repeated token 33, the demonstration prompt, and ten fixed generated
+sequences with lengths around 32, 64, 128 and 256. For each case the
+serial C control uses the smallest stride that fits the live cache.
+We check chunks up to 7 and 16, full prefill, and per-head padding of
+0, 1, 3 or 17 positions. Each padded word must be positive zero before
+it is removed. A final replay feeds the prompt and all previously
+generated tokens except the last as one prefill. Its final scores and
+entire cache must match. This tests prefix dependence on these
+examples, without quantifying over all lengths or schedules.
+
+**Reproduced under stated assumptions** for the tested CPU schedules
+after the [alias fix](#batched-residual-aliasing). Raw compact outputs
+matched between hosts. Manifest SHA-256
+`eb05697d7ec141e2a14d71da0978fe891ab4c6c4ded76e6aae04f3d1ee571265`
+includes both the serial request and compact result digests. On z,
+three threads also matched with Clang 23.1.5 native with full LTO
+(LLD 23.1.5), native without LTO and `-march=x86-64-v3` without LTO,
+and GCC 16.2.0 native and `-march=x86-64-v3` without LTO. The v3 builds still link the same
+handwritten AVX-512 normalization object. They test alternative C
+paths on the same machine. The initial LTO attempt failed because
+`ld.lld` was absent from the default shell's PATH. The explicit LLVM
+linker path resolved it.
+
+**Refuted** with contraction enabled. Keeping `-O3 -march=native
+-fno-fast-math` and changing only `-ffp-contract=off` to `fast`
+changed 733 (Clang) and 1,226 (GCC) K words in the first case even
+without batching. First difference K[66], `3d92d544` vs `3d92d548`.
+All 98,304 scores, both greedy tokens and all V words still matched.
+The programs were compiled separately. These counts are observations
+about their generated code, independent of any conclusion about whether
+a particular source pragma was honored.
+
+## Minimal Vulkan failure
+
+**Refuted** for extending the demonstration to arbitrary prompts under
+the inherited Vulkan arithmetic. After the scale, alias and visibility
+repairs on z, Mesa 26.3.1 RADV, one token **9384**, one prediction and
+cache stride 1 suffice. The token choice matches. In the 30-layer state,
+5,544/5,760 K and 5,538/5,760 V words differ. K[193] is `40fa4187`
+instead of `40fa4091` and V[192] is `bd27f880` instead of `bd26f480`.
+There are 49,149 different logits. The RADV stream has SHA-256
+`438bd2a37ac1518c10677e8ca845350d2db5094d5cd5531e1d2f1961f54c3bda`.
+
+On the 15-case grid, RADV differed at generated input lengths
+31, 32, 33, 63, 64, 127, 128, 129 and 257. The bad cases were the
+same with 17 extra cache positions per head. The 32-, 63- and
+257-token cases also had three different greedy choices each. First
+choices (CPU → RADV) were 198 → 216, 4725 → 371 and 340 → 198.
+Subsequent cache comparisons in these three cases include different
+tokens fed back. Apple Metal matched the CPU throughout, tight and
+padded. llvmpipe matched throughout with tight stride. All checks
+compared the arrays directly. We have no statistical estimate of
+failure probability on natural prompts.
+
+[Replay the probes](running.md#prompt-and-schedule-comparison).
+Changing only the prompt or stride exercises the same shader code.
+The former fixed-prompt tests did not expose these failures.

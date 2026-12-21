@@ -529,3 +529,44 @@ python3 -B tests/inference/replay.py --write build/arm.words --compare build/met
 For a direct cross-host comparison, supply the copied `arm.words` and
 `metal.words` as arguments to `--compare` on z. Use Python 3.11 or newer.
 Read [what ran on each device](inference-audit.md#physical-replay-of-the-fixed-prompt).
+
+### Prompt and schedule comparison
+
+On z with the pinned Q4_0 file, run these from the checkout root.
+
+```sh
+make smol-alias build/smol-words inference-vulkan
+python3 -B tests/inference/schedules.py --threads 2 --save build/serial >build/schedules.jsonl
+cmp tests/inference/schedules.jsonl build/schedules.jsonl
+VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" \
+    python3 -B tests/inference/device.py build/test-vulkan-llm-smol --token 9384
+for padding in 0 17; do
+    VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" \
+        python3 -B tests/inference/device.py build/test-vulkan-llm-smol \
+        --padding "$padding" --control build/serial
+done
+```
+
+Use `lvp` in place of `radeon` to test software Vulkan. For Metal use
+the [native build commands](#physical-model-traces), `--threads 8` in
+the schedule driver, and pass `build/metal-smol --metal
+kernels/metal/asif_transformer.metal` in place of
+`build/test-vulkan-llm-smol` to the Python driver. To compare directly
+against another CPU run add `--compare DIR` to `schedules.py` with
+its saved directory. GPU prompts use sequential prefill only.
+
+For a compiler control on z, after `make build/smol-words`, run
+
+```sh
+env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O3 -march=native \
+    -fno-fast-math -ffp-contract=off -fno-lto -pthread tests/inference/trace.c \
+    build/rmsnorm-x86_64.o -lm -o build/smol-alternate
+python3 -B tests/inference/schedules.py --threads 3 --binary build/smol-alternate \
+    --compare build/serial
+```
+
+Use `gcc` or `-march=x86-64-v3` for the non-LTO variants, and
+`-ffp-contract=fast` to reproduce the failed contract test. For Clang
+full LTO replace `-fno-lto` with `-flto --ld-path="$(command -v ld.lld)"`
+using the LLD 23 binary from the `cross` shell. See the
+[comparison limits](inference-audit.md#prompts-continuations-and-compiler-settings).

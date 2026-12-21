@@ -4,26 +4,19 @@
 // Output: generated tokens, logits at every choice, complete K and V.
 #include "../../kernels/x86_64/llm_smol.h"
 #include <fenv.h>
-
-static int get_words(uint32_t *p, size_t n) {
-    return fread(p, sizeof(*p), n, stdin) == n;
-}
+#include "request.h"
 
 static int emit(const void *p, size_t n) {
     return fwrite(p, sizeof(uint32_t), n, stdout) == n;
 }
 
 int main(int argc, char **argv) {
-    const uint32_t one = 1;
-    if (argc != 2 || *(const unsigned char *)&one != 1 || fegetround() != FE_TONEAREST)
-        return 2;
-    uint32_t args[5], tokens[512], generated[128];
-    if (!get_words(args, 5)) return 2;
-    unsigned p = args[0], g = args[1], stride = args[2], threads = args[3], chunk = args[4];
-    if (!p || p > 512 || !g || g > 128 || stride < p + g - 1 || stride > 1024 ||
-        !threads || threads > 16 || chunk > p || !get_words(tokens, p) ||
-        fgetc(stdin) != EOF || ferror(stdin))
-        return 2;
+    SmolRequest input;
+    if (argc != 2 || fegetround() != FE_TONEAREST || !smol_request(&input)) return 2;
+    const uint32_t *tokens = input.tokens;
+    uint32_t generated[128];
+    unsigned p = input.length, g = input.count, stride = input.stride;
+    unsigned threads = input.threads, chunk = input.chunk;
     AsIfSmolModel m;
     if (asif_smol_load_gguf(argv[1], &m)) return 2;
     int status = 2;
@@ -31,8 +24,6 @@ int main(int argc, char **argv) {
     float *k = NULL, *v = NULL, *logits = NULL;
     if (m.n_layers != 30 || m.D != 576 || m.D_ff != 1536 || m.vocab != 49152 ||
         m.n_heads != 9 || m.n_heads_kv != 3 || m.d_head != 64) goto done;
-    for (unsigned i = 0; i < p; ++i)
-        if (tokens[i] >= m.vocab) goto done;
     size_t kv = (size_t)m.n_layers * m.n_heads_kv * stride * m.d_head;
     size_t scores = (size_t)g * m.vocab;
     k = calloc(kv, sizeof(float));
