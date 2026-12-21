@@ -1,0 +1,36 @@
+--- |
+  target triple = "x86_64-unknown-linux-gnu"
+  define void @probe(i32 %seed, ptr %p, i32 %n, ptr %out) #0 {
+    ret void
+  }
+  attributes #0 = { nounwind "no-trapping-math"="true" "target-features"="+avx,+f16c" }
+...
+---
+name: probe
+tracksRegLiveness: true
+noVRegs: true
+body: |
+  bb.0:
+    successors: %bb.1
+    liveins: $edi, $rsi, $edx, $rcx
+
+    $xmm0 = VMOVDI2PDIrr $edi
+    $xmm2 = VPXORrr undef $xmm2, undef $xmm2
+
+  bb.1:
+    successors: %bb.1, %bb.2
+    liveins: $xmm0, $xmm2, $rsi, $edx, $rcx
+
+    $xmm1 = VPINSRWrmi undef renamable $xmm0, $rsi, 1, $noreg, 0, $noreg, 0
+    $xmm1 = VCVTPH2PSrr killed $xmm1, implicit $mxcsr
+    VMOVSSmr $rcx, 1, $noreg, 0, $noreg, killed $xmm1
+    $xmm0 = VPXORrr $xmm0, $xmm2
+    $edx = DEC32r killed $edx, implicit-def $eflags
+    JCC_1 %bb.1, 5, implicit killed $eflags
+
+  bb.2:
+    liveins: $rcx
+
+    VSTMXCSR $rcx, 1, $noreg, 4, $noreg, implicit $mxcsr
+    RET64
+...
