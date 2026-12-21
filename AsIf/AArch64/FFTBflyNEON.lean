@@ -2,18 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.FFTBfly
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Cooley-Tukey Radix-2 FFT Butterfly Loop Verification**
-(`AsIf.AArch64.FFTBflyNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Radix-2 FFT butterfly on split real and imaginary parts, a loop over four-lane
+vectors: the 96 bytes of `as_if_fft_bfly_neon_loop`
+(`kernels/aarch64/fft_bfly_neon.S`).
 
-1. Decodes all 96 raw ARM64 ELF/Mach-O `.text` bytes of `as_if_fft_bfly_neon_loop`
-   (`kernels/aarch64/fft_bfly_neon.S`, SHA-256 `720da6adb895489a...`) via
-   `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation (`x19..x30` AND `v8..v15` — using `v16` as scratch!), full memory
-   frame isolation outside `[ar..ar+16n) ∪ [ai..ai+16n) ∪ [br..br+16n) ∪ [bi..bi+16n)`,
-   and **`fft_bfly_neon_loop_correct`**.
-3. Proves **`neon_fft_bfly_eq_avx512`**: bit-for-bit identical 4-component complex
-   butterfly output to the 124-byte x86-64 AVX-512F binary (`AsIf.X86.FFTBfly.fftBflyX86`)!
+`fft_bfly_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_fft_bfly_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.FFTBflyNEON
@@ -80,7 +78,7 @@ theorem decode_entry : decodeAt bytes 0  = some ([],      .cbz x6 92 4) := by de
 theorem decode_loop  : decodeAt bytes 4  = some (opsLoop, .bne 4 92) := by decide +kernel
 theorem decode_done  : decodeAt bytes 92 = some ([],      .ret) := by decide +kernel
 
-/-- Strictly unfused ARM64 NEON Cooley-Tukey radix-2 butterfly lane. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def fftBflyNeon (ar ai br bi wr wi : DWord) : (DWord × DWord) × (DWord × DWord) :=
   let tr := fsub32 (fmul32 br wr) (fmul32 bi wi)
   let ti := fadd32 (fmul32 br wi) (fmul32 bi wr)
@@ -391,11 +389,8 @@ private theorem loop_run (src : Memory) :
           h0_eq, h1_eq, h2_eq, h3_eq, h4_eq, h5_eq]
       rfl
 
-/-- **End-to-End Raw-Binary ARM64 NEON Cooley-Tukey Radix-2 FFT Butterfly Theorem** (96 B):
-For any chunk count `n < 2^64` and disjoint buffers `Disj6`, executing all 96 decoded ARM64
-bytes updates `(ar, ai, br, bi)` in-place with exact non-contracted `fftBflyNeon`, preserves
-ALL AAPCS64 callee-saved GPRs (`x19..x30`) AND vector registers (`v8..v15`), and leaves every
-byte outside `[ar..ar+16n) ∪ [ai..ai+16n) ∪ [br..br+16n) ∪ [bi..bi+16n)` untouched. -/
+/-- Modeled execution of the 96 bytes of `as_if_fft_bfly_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem fft_bfly_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx6 : s.x x6 = BitVec.ofNat 64 n)
@@ -454,10 +449,8 @@ theorem fft_bfly_neon_loop_correct (s : State) (n : Nat)
       exact fftBflyMemNeon_outside s.mem (m + 1) (s.x x0).toNat (s.x x1).toNat (s.x x2).toNat
         (s.x x3).toNat (s.x x4).toNat (s.x x5).toNat s.mem p hp0 hp1 hp2 hp3
 
-/-- **Cross-ISA Raw-Binary FFT Butterfly Equivalence (`ARM64 NEON 96 B == x86-64 AVX-512F 124 B`)**:
-For all finite non-overflowing binary32 inputs `(ar, ai, br, bi, wr, wi)`, the raw 96-byte
-ARM64 NEON binary produces the exact same 4-word IEEE-754 output tuple as the raw 124-byte
-x86-64 AVX-512F binary (`AsIf.X86.FFTBfly.fftBflyX86`)! -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_fft_bfly_eq_avx512 (ar ai br bi wr wi : DWord)
     (har : EFTDot2NEON.isFinite32 ar) (hai : EFTDot2NEON.isFinite32 ai)
     (hbr : EFTDot2NEON.isFinite32 br) (hbi : EFTDot2NEON.isFinite32 bi)

@@ -3,20 +3,18 @@ import AsIf.AArch64.LayerNormNEON
 import AsIf.X86.RMSNorm
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON RMSNorm Pass-2 Scale Loop Verification**
-(`AsIf.AArch64.RMSNormNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+RMSNorm scale and sum-of-squares passes, a loop over four-lane vectors: the 40
+bytes of `as_if_rmsnorm_scale_neon_loop` and 32 bytes of
+`as_if_rmsnorm_sq_neon_loop` (`kernels/aarch64/rmsnorm_neon.S`).
 
-1. Decodes all 40 raw ARM64 ELF/Mach-O `.text` bytes of
-   `as_if_rmsnorm_scale_neon_loop` (`kernels/aarch64/rmsnorm_neon.S`,
-   SHA-256 `0af247dd9da7c89b...`) via `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation (`x19..x30`), full memory frame isolation outside
-   `[out, out + 16*n)`, and **`rmsnorm_scale_neon_loop_correct`**:
-   for every chunk `k < n` and lane `i : Fin 4`,
-   `out[4*k + i] = fmul32 (fmul32 x[4*k + i] inv_rms) w[4*k + i]`.
-3. Proves **`neon_rmsnorm_scale_eq_avx512`**: bit-for-bit identical lane output
-   to the 93-byte x86-64 AVX-512F binary (`AsIf.X86.RMSNorm.scaleVec16`) across
-   all finite binary32 inputs!
+`rmsnorm_scale_neon_loop_correct` and `rmsnorm_sq_neon_loop_correct` assume
+nonwrapping buffers and the listed aliasing conditions, and cover any vector
+count below 2^64: termination, preserved registers, memory outside the outputs
+and every stored lane.
+
+`neon_rmsnorm_scale_eq_avx512` and `neon_rmsnorm_sq_eq_avx512` equate the lane
+arithmetic with the x86 model when the listed inputs and intermediate results
+are finite.
 -/
 
 namespace AsIf.AArch64.RMSNormNEON
@@ -235,11 +233,8 @@ private theorem loop_run (src : Memory) (invRms : DWord) :
     · rw [hmem_ih, ho16, hx16, hw16, hmem, hx_eq, hw_eq]
       rfl
 
-/-- End-to-end **Raw-Binary ARM64 NEON RMSNorm Pass-2 Theorem**:
-For any chunk count `n < 2^64` and output buffer `[out, out + 16*n)` disjoint from
-`x` and `w`, executing the exact 40 decoded ARM64 machine-code bytes writes
-`out[4*k + i] = fmul32 (fmul32 x[4*k + i] inv_rms) w[4*k + i]` for every `k < n, i < 4`,
-preserves all callee-saved registers, and leaves every byte outside `[out, out + 16*n)` untouched. -/
+/-- Modeled execution of the 40 bytes of `as_if_rmsnorm_scale_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem rmsnorm_scale_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx3 : s.x x3 = BitVec.ofNat 64 n)
@@ -299,10 +294,8 @@ theorem rmsnorm_scale_neon_loop_correct (s : State) (n : Nat)
       rw [hmem_l, hsE_x, hsE_x, hsE_x, hsE_mem]
       exact scaleMemNeon_outside s.mem invRms (m + 1) (s.x x0).toNat (s.x x1).toNat (s.x x2).toNat s.mem p hp
 
-/-- **Cross-ISA Raw-Binary `RMSNorm` Scale Equivalence (`ARM64 NEON 40 B == x86-64 AVX-512F 93 B`)**:
-For all finite binary32 inputs `x, invRms, w` with finite `x * invRms`, the raw
-40-byte ARM64 NEON binary produces the exact same 32-bit IEEE-754 bit pattern as
-the raw 93-byte x86-64 AVX-512F binary (`AsIf.X86.RMSNorm.scaleVec16`). -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_rmsnorm_scale_eq_avx512 (invRms x w : DWord)
     (hinv : EFTDot2NEON.isFinite32 invRms)
     (hx : EFTDot2NEON.isFinite32 x)
@@ -317,7 +310,7 @@ theorem neon_rmsnorm_scale_eq_avx512 (invRms x w : DWord)
     EFTDot2NEON.fmul32_eq_x86 (fmul32 x invRms) w hxi hw
   rw [h2, h1]
 
-/-! ### Pass-1 Sum-of-Squares Raw-Binary Verification (`as_if_rmsnorm_sq_neon_loop`, 32 B) -/
+/-! ### Sum of squares (`as_if_rmsnorm_sq_neon_loop`, 32 bytes) -/
 
 /-- Exact 32-byte `.text` of `as_if_rmsnorm_sq_neon_loop` (`kernels/aarch64/rmsnorm_neon.S`,
 SHA-256 `6dc0f6a3de32d16482f66df1c8b53029c2c8e3ff6bb3285c5e31c2e6d0b91740`). -/
@@ -413,10 +406,8 @@ private theorem sq_loop_run (k : Nat) :
     · intro r hr1 hr2; rw [hreg_ih r hr1 hr2, he_reg r hr1 hr2]
     · rw [hmem_ih, he_x0, he_mem, hx1_16, he_v0]; rfl
 
-/-- End-to-end **Raw-Binary ARM64 NEON RMSNorm Pass-1 Sum-of-Squares Theorem** (32 B):
-For arbitrary `n < 2^64`, executing all 32 decoded ARM64 bytes updates `acc[0..3]`
-to `sqFold4Neon s.mem x n acc0`, preserves all callee-saved registers, and leaves
-every memory byte outside `[acc, acc + 16)` untouched. -/
+/-- Modeled execution of the 32 bytes of `as_if_rmsnorm_sq_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem rmsnorm_sq_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx2 : s.x x2 = BitVec.ofNat 64 n)
@@ -482,11 +473,8 @@ theorem rmsnorm_sq_neon_loop_correct (s : State) (n : Nat)
       rw [hmem_ih, he_x0, he_mem']
       exact storeVec4_outside s.mem (s.x x0).toNat p _ hp
 
-/-- **Cross-ISA Raw-Binary `RMSNorm` Pass-1 Sum-of-Squares Equivalence
-(`ARM64 NEON 32 B == x86-64 AVX-512F 73 B`)**:
-For all finite binary32 `acc` and `x`, ARM64 NEON `FMLA v0.4s, v1.4s, v1.4s`
-produces the exact same 32-bit IEEE-754 bit pattern as x86-64 AVX-512F
-`VFMADD231PS zmm0, zmm1, zmm1` (`AsIf.X86.RMSNorm.bytesSq32`). -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_rmsnorm_sq_eq_avx512 (acc x : DWord)
     (hacc : EFTDot2NEON.isFinite32 acc)
     (hx : EFTDot2NEON.isFinite32 x) :

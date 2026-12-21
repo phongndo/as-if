@@ -1,20 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Fused Pre-Norm Residual Add-and-Scale Verification**
-(`AsIf.X86.ResAddScale`, `kernels/x86_64/res_add_scale.S`, 46 bytes,
-SHA-256 `bba2e541c3c14099...`), **22nd Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Residual add followed by a scale, `r + x` and `(r + x) * s`, on 16 lanes: the
+46 bytes of `as_if_res_add_scale16_avx512` (`kernels/x86_64/res_add_scale.S`).
 
-Directly decodes all 46 raw ELF `.text` bytes of `as_if_res_add_scale16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[y, y+64) ∪ [r, r+64)`.
-3. Exact per-lane pre-norm residual stream update and scaled output across all 16 lanes:
-   - `r'[i] = add32 r[i] x[i]`
-   - `y[i]  = mul32 r'[i] s`
-4. **`res_add_scale_distributive_refutation`**: constructive IEEE-754 refutation proving
-   that distributive fusion `(r * s) + (x * s)` diverges from `(r + x) * s` even for an
-   exact integer scale `s = 3.0f` (`0x40c00001 ≠ 0x40c00000` at `r = 1.0f`, `x = 1 + 2^-23`).
+Under the access and disjointness hypotheses of
+`res_add_scale16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`res_add_scale_distributive_refutation` records one input where distributing
+the scale changes the result.
 -/
 
 namespace AsIf.X86.ResAddScale
@@ -50,16 +46,13 @@ private def ops : List Instr :=
 theorem decode_res_add_scale16 : decodeAt bytesResAddScale16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane Pre-Norm Residual Add-and-Scale on x86-64 AVX-512F:
-returns `(r', y) = (add32 r x, mul32 (add32 r x) s)`. -/
+/-- `(r + x, (r + x) * s)`, each operation rounded. -/
 def resAddScaleX86 (s r x : DWord) : DWord × DWord :=
   let r' := add32 r x
   (r', mul32 r' s)
 
-/-- Constructive IEEE-754 refutation of distributive scaling `(r * s) + (x * s)`:
-at `r = 1.0f (0x3f800000)`, `x = 1 + 2^-23 (0x3f800001)`, `s = 3.0f (0x40400000)`:
-- Canonical `(r + x) * s` rounds `r + x` to even `2.0f` and produces `6.0f (0x40c00000)`.
-- Distributed `(r * s) + (x * s)` produces `0x40c00001 ≠ 0x40c00000`! -/
+/-- With `r = 1`, `x = 1 + 2^-23` and `s = 3`, `(r + x) * s` is 6 and
+`r * s + x * s` is the next binary32 value. -/
 theorem res_add_scale_distributive_refutation :
     let r : DWord := BitVec.ofNat 32 0x3f800000
     let x : DWord := BitVec.ofNat 32 0x3f800001
@@ -94,7 +87,8 @@ private theorem readD_writeZMM_disjoint (m : Memory) {base a : Nat} (v : ZVal)
     readD (writeZMM m base v) a = readD m a :=
   congrArg (BitVec.ofNat 32) (readLE_writeZMM_disjoint h)
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_res_add_scale16_avx512` (46 B)**. -/
+/-- Modeled execution of the 46 bytes of `as_if_res_add_scale16_avx512`:
+return contract, memory frame and the value in every lane. -/
 theorem res_add_scale16_avx512_correct {p : Permissions} {s : Machine}
     (hp_y   : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_rr  : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

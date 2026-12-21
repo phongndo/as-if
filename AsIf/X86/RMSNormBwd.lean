@@ -1,21 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused RMSNorm Backward Gradient**
-(`AsIf.X86.RMSNormBwd`, `kernels/x86_64/rmsnorm_bwd.S`, 64 bytes,
-SHA-256 `3b838b0ebd4efe4d...`), **23rd Complete 3-ISA Raw-ELF Equivalence Pillar**!
+RMSNorm backward step `(dy * g - x * c) * inv_rms`, on 16 lanes: the 64 bytes
+of `as_if_rmsnorm_bwd16_avx512` (`kernels/x86_64/rmsnorm_bwd.S`).
 
-Directly decodes all 64 raw ELF `.text` bytes of `as_if_rmsnorm_bwd16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dx, dx + 64)`.
-3. Exact strictly-unfused per-lane RMSNorm backward gradient across all 16 lanes:
-   `dx[i] = mul32 (sub32 (mul32 dy[i] g[i]) (mul32 x[i] c)) inv_rms`.
-4. **`rmsnorm_bwd_fma_breaks_orthogonality`**: constructive IEEE-754 refutation proving
-   that compiler-contracted FMA (`fmaf(dy, g, -RN(x * c))`) violates RMSNorm radial
-   scale-invariance orthogonality on `dy = c = 1 + 3*2^-23`, `g = x = 1 + 2^-23`,
-   `inv_rms = 1.0f` (leaking nonzero radial gradient `0x29400000`), whereas our
-   strictly-unfused binary produces exact `+0.0f` (`0x00000000`)!
+Under the access and disjointness hypotheses of
+`rmsnorm_bwd16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`rmsnorm_bwd_fma_breaks_orthogonality` records one input where contracting to
+an FMA gives a nonzero gradient in place of zero.
 -/
 
 namespace AsIf.X86.RMSNormBwd
@@ -58,15 +53,12 @@ private def ops : List Instr :=
 theorem decode_rmsnorm_bwd16 : decodeAt bytesRMSNormBwd16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane RMSNorm backward gradient on x86-64 AVX-512F. -/
+/-- `(dy * g - x * c) * invRms`, each operation rounded. -/
 def rmsNormBwdX86 (c invRms dy g x : DWord) : DWord :=
   mul32 (sub32 (mul32 dy g) (mul32 x c)) invRms
 
-/-- Constructive IEEE-754 refutation: compiler-contracted FMA (`fmaf(dy, g, -RN(x*c))`) breaks
-RMSNorm radial scale-invariance orthogonality (`dx = 0` when `dy = c`, `g = x`):
-- At `x = g = 0x3f800001 (1 + 2^-23)`, `dy = c = 0x3f800003 (1 + 3*2^-23)`, `inv_rms = 1.0f`:
-  - Strictly unfused `rmsNormBwdX86` returns exact `+0.0f (0x00000000)`.
-  - FMA-contracted `mul32 (fmadd32 dy g (neg32 (mul32 x c))) inv_rms` leaks nonzero `0x29400000`! -/
+/-- With `dy = c` and `g = x` the gradient is zero. The fused form gives
+`0x29400000`. -/
 theorem rmsnorm_bwd_fma_breaks_orthogonality :
     let x   : DWord := BitVec.ofNat 32 0x3f800001
     let c   : DWord := BitVec.ofNat 32 0x3f800003
@@ -96,7 +88,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, rmsNormBwdX86,
     k0, z0, z1, z2, z4, z5, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_rmsnorm_bwd16_avx512` (64 B)**. -/
+/-- Modeled execution of the 64 bytes of `as_if_rmsnorm_bwd16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem rmsnorm_bwd16_avx512_correct {p : Permissions} {s : Machine}
     (hp_dx  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_dy  : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

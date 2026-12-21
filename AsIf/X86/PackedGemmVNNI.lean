@@ -1,18 +1,16 @@
 import AsIf.X86.QuantDot
 
 /-!
-End-to-end ELF machine-code verification of the Zen 5 AVX-512 VNNI register-tiled
-**2-row × 2-token batched quantized GEMM microkernel** `as_if_vnni_gemm_2x2_loop`
-(`kernels/x86_64/packed_gemm_vnni.S`, 118 bytes).
+The product of two weight rows and two activation vectors
+`as_if_vnni_gemm_2x2_loop` from `kernels/x86_64/packed_gemm_vnni.S`, decoded
+from its 118 bytes.
 
-Directly decodes the exact 118 ELF `.text` bytes via `AsIf.X86.ISA.decodeAt`,
-proves `ISA.Run` termination and System V AMD64 ABI `Returns` + memory frame
-preservation for arbitrary chunk count `n`, and proves **raw-binary batch
-invariance**: every one of the 4 register-tiled outputs `(c00, c01, c10, c11)`
-computed by sharing weight loads `zmm4 = W0`, `zmm5 = W1` across tokens `(X0, X1)`
-is bit-for-bit identical to calling `AsIf.X86.QuantDot.vnniAcc` independently
-(`B = 2` register-tiled GEMM == 4 isolated `B = 1` VNNI dots).
-Live mapped bytes are pinned by `tools/check_text.py`.
+`vnni_gemm_2x2_loop_correct` gives a terminating run that returns by the ABI for
+any number `n` of 64-byte chunks whose addresses do not wrap. It writes only the
+256 output bytes. Each of the four outputs is `QuantDot.vnniAcc` of its row and
+vector, the accumulator that `QuantDot.vnni_dot64_loop_correct` proves for the
+single-pair kernel. Lanes are 32-bit words, so sums are modulo `2^32`.
+`tools/check_text.py` compares the bytes with the object.
 -/
 
 namespace AsIf.X86.PackedGemmVNNI
@@ -57,7 +55,7 @@ private abbrev r8 : Reg := 8
 private abbrev r9 : Reg := 9
 private def addrOff (r : Reg) (d : Int) : Addr := ⟨some r, none, d⟩
 
-/-! ### Decoded basic blocks from raw ELF `.text` bytes -/
+/-! ### Decoded blocks -/
 
 private def opsEntry : List Instr :=
   [ .vint32 .bxor z0 k0 false z0 (.reg z0),
@@ -148,7 +146,7 @@ private theorem readD_writeZMM_disjoint {m : Memory} {base addr : Nat} {v : ZVal
   rw [writeZMM_ne (by omega), writeZMM_ne (by omega),
       writeZMM_ne (by omega), writeZMM_ne (by omega)]
 
-/-! ### Loop-body summary & induction over `k` remaining chunks -/
+/-! ### Loop -/
 
 private theorem loop_safe {p : Permissions} (s : Machine)
     (hp_w0 : ∀ i : Fin 16, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
@@ -518,13 +516,9 @@ private theorem run_loop (p : Permissions) :
           he_z0, he_z1, he_z2, he_z3] at hi
       exact hi
 
-/-! ### Top-level arbitrary-`n` ELF machine-code theorem -/
+/-! ### Kernel -/
 
-/-- **Main Raw-ELF Register-Tiled 2×2 VNNI GEMM Theorem (`vnni_gemm_2x2_loop_correct`)**:
-Directly decodes all 118 bytes of `as_if_vnni_gemm_2x2_loop`, proves finite `ISA.Run`
-execution, System V AMD64 ABI `Returns`, exact 256-byte memory frame outside `[out, out+256)`,
-and proves that ALL FOUR register-tiled output blocks match `AsIf.X86.QuantDot.vnniAcc`
-bit-for-bit (`B = 2` batched register-tiled VNNI == 4 isolated `B = 1` VNNI dots)! -/
+/-- The whole call for `n` chunks. The output must not overlap the return address. -/
 theorem vnni_gemm_2x2_loop_correct (p : Permissions) (s : Machine) (n : Nat)
     (hr9 : (s.reg r9).toNat = n)
     (hw0 : (s.reg rdi).toNat + 64 * n < 2 ^ 64)
@@ -616,11 +610,9 @@ theorem vnni_gemm_2x2_loop_correct (p : Permissions) (s : Machine) (n : Nat)
         he_z0, he_z1, he_z2, he_z3] at hi
     exact hi
 
-/-- **Raw-ELF Batch Invariance Corollary (`vnni_gemm_2x2_batch_invariant`)**:
-For any two machine states `s₁, s₂` sharing weight rows `(w0, w1)` and token 0 (`x0`)
-over `[0, 64*n)`, running the register-tiled 118-byte ELF binary `as_if_vnni_gemm_2x2_loop`
-with ANY co-scheduled second token `x1` yields **bit-for-bit identical** output lanes
-`c00` and `c10` for token 0! -/
+/-- The accumulator of a pair depends only on the bytes of that pair. This is
+congruence of `vnniAcc`. With the theorem above, the second vector does not
+affect the outputs of the first. -/
 theorem vnni_gemm_2x2_batch_invariant (m₁ m₂ : Memory) (w0 w1 x0 n : Nat)
     (hw0 : ∀ a, w0 ≤ a → a < w0 + 64 * n → m₁ a = m₂ a)
     (hw1 : ∀ a, w1 ≤ a → a < w1 + 64 * n → m₁ a = m₂ a)

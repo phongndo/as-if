@@ -2,25 +2,12 @@ import AsIf.RISCV.QuantDotRVV
 import AsIf.AArch64.PackedGemmSDOT
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 2×2 Register-Tiled Quantized GEMM Verification**
-(`AsIf.RISCV.PackedGemmRVV`) + **6th Complete 3-ISA Raw-Binary Equivalence Pillar**:
-
-  **`x86-64 AVX-512 VNNI (118 B) == ARM64 NEON SDOT (100 B) == RISC-V RVV 1.0 (126 B)`**
-
-1. Decodes all 126 raw ELF `.text` bytes of `as_if_rvv_gemm_2x2_block32`
-   (`kernels/riscv/packed_gemm_rvv.S`, SHA-256 `5325cd84e5247321...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness for **EVERY RVV 1.0 `VLEN ≥ 128`**
-   (`s.vlmax ≥ 4`):
-   - `rvv_gemm_2x2_batch_invariant`: each of the 4 stored `int32` output cells
-     `out[0..3]` equals the single-vector `QuantDotRVV` dot product (zero cross-row
-     or cross-token interference!).
-   - `rvv_gemm_2x2_exact_intDots`: all 4 cells equal exact mathematical
-     `AsIf.QuantDot.intDot` (`w0·x0`, `w0·x1`, `w1·x0`, `w1·x1`) with zero `int16`
-     or `int32` wraparound, and memory outside `[out, out + 16)` is untouched!
-   - **`three_isa_packed_gemm_2x2_equiv`**: proves all 4 matrix cells computed by
-     the decoded 126-byte **RISC-V RVV 1.0**, 100-byte **ARM64 `SDOT`**, and
-     118-byte **x86-64 AVX-512 VNNI** binaries are **IDENTICAL**!
+The product of two weight rows and two activation vectors of 32 bytes
+`as_if_rvv_gemm_2x2_block32` from `kernels/riscv/packed_gemm_rvv.S`, decoded from
+its 126 bytes. The theorems cover every `vlmax` of at least 4 words, that is
+VLEN of at least 128 bits. The four stored words are the integer dot products
+for 4-bit weights. The last theorem relates them to the NEON kernel and the
+accumulator of the x86 kernel.
 -/
 
 namespace AsIf.RISCV.PackedGemmRVV
@@ -98,7 +85,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Construct the single-vector `QuantDotRVV` state for one `(w, x)` pair. -/
+/-- The state with the two pointers of a single-pair call. -/
 def mkSingleState (s : State) (pw px : QWord) : State :=
   { s with x := fun r => if r = a0 then pw else if r = a1 then px else s.x r }
 
@@ -113,15 +100,6 @@ private theorem s8OfWord_ofByte (b : Byte) :
   have hb := b.isLt
   unfold s8OfWord
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32), Nat.mod_eq_of_lt hb]
-
-private theorem add_imm_toNat (a : QWord) (k : Nat) (h : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofInt 64 k).toNat = a.toNat + k := by
-  have hbi : BitVec.ofInt 64 (k : Int) = BitVec.ofNat 64 k := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofInt, BitVec.toNat_ofNat, Int.emod_eq_of_lt (by omega) (by omega)]
-    simp [Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
-  rw [hbi, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
-      Nat.mod_eq_of_lt h]
 
 private def opsPrep : List Instr :=
   [ .addi t0 r0 32,
@@ -315,10 +293,8 @@ private theorem eval_cells (s : State) (hvl : 4 ≤ s.vlmax)
     rw [storeVec32_outside _ _ (by omega), storeVec32_outside _ _ (by omega),
         storeVec32_outside _ _ (by omega), storeVec32_outside _ _ (by omega)]
 
-/-- **Raw-ELF RISC-V RVV 1.0 2×2 Batch-Invariance Theorem**:
-Every one of the 4 stored 32-bit cells `out[0..3]` sign-extended to 64 bits equals
-executing the single-vector `QuantDotRVV` kernel (`as_if_rvv_quantdot_block32`) on
-that cell's `(w_r, x_t)` pair alone — proving zero cross-row or cross-token drift! -/
+/-- Each stored word, sign-extended, equals the result of the single-pair kernel
+for the same row and vector. -/
 theorem rvv_gemm_2x2_batch_invariant (s : State) (hvl : 4 ≤ s.vlmax)
     (hout : (s.x a4).toNat + 16 < 2 ^ 64) :
     let final := eval s ops
@@ -344,10 +320,8 @@ theorem rvv_gemm_2x2_batch_invariant (s : State) (hvl : 4 ≤ s.vlmax)
   rw [hc00, hc01, hc10, hc11, h00, h01, h10, h11]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- **End-to-End VLA Raw-ELF RISC-V RVV 1.0 2×2 Exact `intDot` Theorem**:
-For EVERY RVV 1.0 processor (`VLEN ≥ 128`), executing all 126 decoded ELF bytes
-stores the 4 exact signed mathematical integer dot products in `out[0..3]` with
-zero `int16`/`int32` wraparound and full memory frame isolation outside `[out, out + 16)`. -/
+/-- The stored words are the four integer dot products, for weights in `[-8, 7]`
+and any signed bytes. Only the 16 output bytes change. -/
 theorem rvv_gemm_2x2_exact_intDots (s : State) (hvl : 4 ≤ s.vlmax)
     (hout : (s.x a4).toNat + 16 < 2 ^ 64)
     (qw0 qw1 : List Int) (hqw0_len : qw0.length = 32) (hqw1_len : qw1.length = 32)
@@ -400,12 +374,9 @@ theorem rvv_gemm_2x2_exact_intDots (s : State) (hvl : 4 ≤ s.vlmax)
   · rw [← hs32_to64, hbi.2.2.1]; exact h10
   · rw [← hs32_to64, hbi.2.2.2]; exact h11
 
-/-- **6th 3-ISA Raw-ELF Equivalence Theorem (`PackedGemm` 2×2 Quantized GEMM)**:
-For EVERY 2×2 `Q4_0 × Q8_0` block `(qw0, qw1, qx0, qx1)` and EVERY RVV `VLEN ≥ 128`:
-  - Decoded 126-byte **RISC-V RV64GCV RVV 1.0** ELF (`as_if_rvv_gemm_2x2_block32`),
-  - Decoded 100-byte **ARM64 NEON `SDOT`** Mach-O/ELF (`as_if_arm64_sdot_gemm_2x2_block32`), and
-  - Decoded 118-byte **x86-64 AVX-512 VNNI** ELF (`as_if_vnni_gemm_2x2_loop`)
-compute the **EXACT SAME 4-TILE MATRIX PRODUCT** `(c00, c01, c10, c11)`! -/
+/-- For the same weights and activations, the four products agree on all three. The
+x86 side is the accumulator `vnniAcc`, which
+`PackedGemmVNNI.vnni_gemm_2x2_loop_correct` connects to the code. -/
 theorem three_isa_packed_gemm_2x2_equiv
     (sRv : State) (hvl : 4 ≤ sRv.vlmax) (hout : (sRv.x a4).toNat + 16 < 2 ^ 64)
     (sArm : AsIf.AArch64.ISA.State)

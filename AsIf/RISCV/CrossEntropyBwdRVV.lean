@@ -2,11 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.CrossEntropyBwdNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Softmax-Cross-Entropy Backward Gradient**
-(`AsIf.RISCV.CrossEntropyBwdRVV`, `kernels/riscv/ce_bwd_rvv.S`, 30 bytes,
-SHA-256 `a9f3140a4013394e...`) + **26th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Softmax cross-entropy backward step `(p - y) * scale`, one e32,m1 step: the 30
+bytes of `as_if_ce_bwd_rvv_step` (`kernels/riscv/ce_bwd_rvv.S`).
 
-  **`x86-64 AVX-512F (40 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 VLA (30 B)`**
+`rvv_ce_bwd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_ce_bwd_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.CrossEntropyBwdRVV
@@ -84,12 +88,8 @@ theorem rvv_ce_bwd_correct (s : State) :
 theorem rvv_ce_bwd_eq_neon (scale p y : DWord) :
     ceBwdRvv scale p y = AsIf.AArch64.CrossEntropyBwdNEON.ceBwdNeon scale p y := rfl
 
-/-- **26th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_ce_bwd_rvv_step` (30 B RISC-V RVV 1.0 VLA) ==
-`as_if_ce_bwd_neon_loop` (40 B ARM64 NEON) ==
-`as_if_ce_bwd16_avx512` (40 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-Softmax-Cross-Entropy zero-loss gradient invariance (`+0.0f` vs FMA `+2^-46 = 0x28800000`)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_ce_bwd_equiv (scale p y : DWord)
     (hs : AsIf.AArch64.EFTDot2NEON.isFinite32 scale)
     (hp : AsIf.AArch64.EFTDot2NEON.isFinite32 p)

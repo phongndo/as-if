@@ -2,10 +2,17 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.AdamWWeightUpdate
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic AdamW Pass-2 Decoupled
-Weight-Decay + Parameter Update Loop** (`AsIf.AArch64.AdamWWeightUpdateNEON`,
-`kernels/aarch64/adamw_weight_update_neon.S`, 48 bytes, SHA-256 `2546c01d943de694...`) +
-**Cross-ISA Equivalence to Zen 5 AVX-512F**.
+AdamW parameter update with decoupled weight decay, `wd * w - lr * step`, a
+loop over four-lane vectors: the 48 bytes of
+`as_if_adamw_weight_update_neon_loop`
+(`kernels/aarch64/adamw_weight_update_neon.S`).
+
+`neon_adamw_weight_update_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_adamw_weight_update_eq_avx512` equates the lane arithmetic with the x86
+model when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.AdamWWeightUpdateNEON
@@ -46,7 +53,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 12 44)   := by d
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 44)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 44 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane AdamW Pass-2 weight update on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def adamwUpdateLaneNeon (wdScale lrHat w step : DWord) : DWord :=
   fsub32 (fmul32 wdScale w) (fmul32 lrHat step)
 
@@ -250,7 +257,9 @@ private theorem loop_run (wdScale lrHat : DWord) (src : Memory) :
     · intro r h0 h1 h2; rw [hrx' r h0 h1 h2, hrx r h0 h1 h2]
     · rw [hmem', hn0, hn1, hmem, hvw, hvst]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_adamw_weight_update_neon_loop` (48 B)**. -/
+/-- Modeled execution of the 48 bytes of
+`as_if_adamw_weight_update_neon_loop`: termination, preserved registers,
+memory frame and every stored lane. -/
 theorem neon_adamw_weight_update_correct (s : State) (n : Nat)
     (hn    : n < 2 ^ 64)
     (hx2   : s.x x2 = BitVec.ofNat 64 n)
@@ -338,7 +347,8 @@ theorem neon_adamw_weight_update_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact adamwUpdateMemNeon_read wdScale lrHat s.mem (m' + 2) _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact adamwUpdateMemNeon_outside wdScale lrHat s.mem (m' + 2) _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 48 B == x86-64 AVX-512F 52 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_adamw_weight_update_eq_avx512 (wdScale lrHat w step : DWord)
     (hwd : wdScale.toNat % 0x80000000 < 0x7f800000)
     (hlr : lrHat.toNat % 0x80000000 < 0x7f800000)

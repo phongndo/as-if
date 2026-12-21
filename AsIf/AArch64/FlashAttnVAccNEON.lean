@@ -2,10 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.FlashAttnVAcc
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic FlashAttention-2 Online
-Value-Accumulate Loop** (`AsIf.AArch64.FlashAttnVAccNEON`,
-`kernels/aarch64/flash_attn_vacc_neon.S`, 48 bytes, SHA-256 `b1c11ffd7c1f09be...`) +
-**Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Value accumulation `alpha * acc + prob * v` for online attention, a loop over
+four-lane vectors: the 48 bytes of `as_if_flash_attn_vacc_neon_loop`
+(`kernels/aarch64/flash_attn_vacc_neon.S`).
+
+`neon_flash_attn_vacc_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_flash_attn_vacc_eq_avx512` equates the lane arithmetic with the x86
+model when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.FlashAttnVAccNEON
@@ -46,7 +52,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 12 44)   := by d
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 44)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 44 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane FlashAttention-2 online value-accumulate on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def flashAttnVAccLaneNeon (alpha prob acc v : DWord) : DWord :=
   fadd32 (fmul32 alpha acc) (fmul32 prob v)
 
@@ -250,7 +256,8 @@ private theorem loop_run (alpha prob : DWord) (src : Memory) :
     · intro r h0 h1 h2; rw [hrx' r h0 h1 h2, hrx r h0 h1 h2]
     · rw [hmem', hn0, hn1, hmem, hva, hvv]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_flash_attn_vacc_neon_loop` (48 B)**. -/
+/-- Modeled execution of the 48 bytes of `as_if_flash_attn_vacc_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_flash_attn_vacc_correct (s : State) (n : Nat)
     (hn    : n < 2 ^ 64)
     (hx2   : s.x x2 = BitVec.ofNat 64 n)
@@ -338,7 +345,8 @@ theorem neon_flash_attn_vacc_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact flashAttnVAccMemNeon_read alpha prob s.mem (m' + 2) _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact flashAttnVAccMemNeon_outside alpha prob s.mem (m' + 2) _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 48 B == x86-64 AVX-512F 52 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_flash_attn_vacc_eq_avx512 (alpha prob acc v : DWord)
     (hal : alpha.toNat % 0x80000000 < 0x7f800000)
     (hpr : prob.toNat % 0x80000000 < 0x7f800000)

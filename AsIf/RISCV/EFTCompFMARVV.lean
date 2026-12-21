@@ -2,11 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.EFTCompFMANEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Ogita-Rump-Oishi `Dot2` Compensated Multiply-Accumulate**
-(`AsIf.RISCV.EFTCompFMARVV`, `kernels/riscv/eft_comp_fma_rvv.S`, 74 bytes,
-SHA-256 `2a2456d67249b285...`) + **34th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+One compensated dot-product step (Ogita, Rump and Oishi, Dot2), one e32,m1
+step: the 74 bytes of `as_if_eft_comp_fma_rvv_step`
+(`kernels/riscv/eft_comp_fma_rvv.S`).
 
-  **`x86-64 AVX-512F (106 B) == ARM64 NEON (84 B) == RISC-V RVV 1.0 VLA (74 B)`**
+`rvv_eft_comp_fma_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_eft_comp_fma_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.EFTCompFMARVV
@@ -126,11 +132,8 @@ theorem rvv_eft_comp_fma_correct (s : State)
   · intro p hps hpc
     rw [storeVec32_outside _ _ hpc, storeVec32_outside _ _ hps]
 
-/-- **34th Complete 3-ISA Raw-Binary Equivalence Theorem (`EFTCompFMA`)**:
-`as_if_eft_comp_fma_rvv_step` (74 B RISC-V RVV 1.0 VLA) ==
-`as_if_eft_comp_fma_neon_loop` (84 B ARM64 NEON) ==
-`as_if_eft_comp_fma16_avx512` (106 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(s_out, c_out)` Ogita-Rump-Oishi `Dot2` outputs across all finite binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_eft_comp_fma_equiv (s c a b : DWord)
     (hs   : AsIf.AArch64.EFTDot2NEON.isFinite32 s)
     (hc   : AsIf.AArch64.EFTDot2NEON.isFinite32 c)

@@ -4,26 +4,12 @@ import AsIf.Optimizations.OnlineSoftmax
 import AsIf.Optimizations.ActivationGate
 
 /-!
-End-to-end ISA-independent composition theorems for a complete bit-exact
-Llama-3 Transformer Layer (`RMSNorm → OCP E8M0 Dynamic Q8_0 Quantization →
-Q4_0×Q8_0 Q-Projection → Power-of-Two Online FlashAttention → Q4_0×Q8_0
-O-Projection + Residual → Post-Attn RMSNorm → E8M0 Quantization → SwiGLU FFN
-(Gate/Up/Down Q4_0×Q8_0) + Residual → LM-Head Q4_0×Q8_0 → Greedy Argmax`).
-
-Proves:
-1. `e8m0_quant_scale_exact`: OCP Microscaling `E8M0` power-of-two dynamic
-   activation scaling factors out of IEEE-754 `binary32` multiplication
-   bit-for-bit identically (`scaleDown` = zero rounding error).
-2. `transformerLayer_batch_invariant`: full Transformer layer hidden-state and
-   greedy next-token outputs are strictly invariant to serving batch size
-   (`B = 1` decode ≡ `B = k` prefill, zero bit divergence).
-3. `transformerLayer_batch_append`: continuous-batching concatenation invariance
-   (`evalBatch (xs ++ ys) = evalBatch xs ++ evalBatch ys`).
-4. `transformerLayer_attn_congr`: any bit-exact attention substitution preserves
-   every output bit of the entire Transformer layer and greedy token ID.
-5. `transformerLayer_pow2_online_eq_twopass`: replacing 2-pass global softmax
-   attention with 1-pass Power-of-Two Online FlashAttention inside the full
-   Transformer layer produces bit-for-bit identical hidden states and token IDs.
+One Llama-style layer as a pure function: RMSNorm, quantization, projections,
+residual additions, SwiGLU, output head and greedy argmax. Quantization, the
+exponential and attention are parameters. The batch theorems are indexing and
+append of `List.map`. The attention theorem substitutes
+`OnlineSoftmax.online_pow2_eq_twopass` and needs its `NormalSafe` hypothesis
+for the query vectors of the batch. No theorem covers a kernel.
 -/
 
 namespace AsIf.TransformerBlock
@@ -44,17 +30,14 @@ def flatten32 (blocks : List (Fin 32 → Nat)) : List Nat :=
 def vecAddBlocks32 (nan : Nat) (a b : List (Fin 32 → Nat)) : List (Fin 32 → Nat) :=
   List.zipWith (fun ba bb k => fadd .binary32 .rn nan (ba k) (bb k)) a b
 
-/-- Element-wise `binary32` SwiGLU gate: `(g * act(g)) * u` with strict non-contracted
-IEEE-754 rounding matching `NoContraction` / `FP_CONTRACT OFF`. -/
+/-- `(g * act g) * u` in each position, with every operation rounded. -/
 def swiGLU32 (nan : Nat) (act : Nat → Nat) (gate up : List Nat) : List Nat :=
   List.zipWith (fun g u =>
     let silu := fmul .binary32 .rn nan g (act g)
     fmul .binary32 .rn nan silu u) gate up
 
-/-- **OCP Microscaling `E8M0` Dynamic Activation Quantization Scale Exactness**:
-Multiplying any normal `binary32` activation `x` by a pure power-of-two `E8M0`
-scale factor `2^(-s)` (`scaleDown`) commutes with IEEE-754 `binary32` multiplication
-bit-for-bit identically (`0` rounding error). -/
+/-- Scaling a factor by `2^(-s)` scales the rounded product by `2^(-s)` while
+both stay normal. -/
 theorem e8m0_quant_scale_exact (nan : Nat) {q x s : Nat}
     (hq_norm : Format.binary32.n + s * Format.binary32.n ≤ q % Format.binary32.sign)
     (hq_fin : q % Format.binary32.sign < Format.binary32.inf)
@@ -83,8 +66,7 @@ def greedyArgmax (lt32 : Nat → Nat → Bool) : List Nat → Nat
   | [] => 0
   | w :: ws => greedyArgmaxAux lt32 ws 1 0 w
 
-/-- Weights and operator bundle for a single bit-exact Llama-3 Transformer Layer,
-parameterized by an attention kernel `attnFn`. -/
+/-- Weights, constants and the operations that the layer leaves abstract. -/
 structure LayerParams where
   nan      : Nat
   invD     : Nat
@@ -103,21 +85,21 @@ structure LayerParams where
   actSig   : Nat → Nat
   lt32     : Nat → Nat → Bool
 
-/-- Complete single-token Llama-3 Transformer Layer forward pass returning
-`(hidden_out_blocks, logits, greedy_token_id)`. -/
+/-- The query vector that the layer forms from a hidden state. -/
+def query (P : LayerParams) (hIn : List (Fin 32 → Nat)) : List Nat :=
+  let x1 := rmsNorm32Row .binary32 P.nan one32 P.invD P.eps hIn P.norm1W
+  let qx1 := P.quantize (flatten32 x1)
+  P.wQ.map (fun row => q4q8DotRow P.nan P.intToF32 row qx1)
+
+/-- One token through the layer: hidden state, logits and token index. -/
 def evalToken (P : LayerParams) (attnFn : List Nat → List Nat)
     (hIn : List (Fin 32 → Nat)) : List (Fin 32 → Nat) × List Nat × Nat :=
-  -- 1. Pre-attention 32-lane canonical RMSNorm
-  let x1 := rmsNorm32Row .binary32 P.nan one32 P.invD P.eps hIn P.norm1W
-  -- 2. OCP E8M0 dynamic Q8_0 quantization + Q4_0×Q8_0 Q-projection
-  let qx1 := P.quantize (flatten32 x1)
-  let q := P.wQ.map (fun row => q4q8DotRow P.nan P.intToF32 row qx1)
-  -- 3. Multi-head attention (KV-cache read-only)
-  let attn := attnFn q
+  -- 1. to 3. RMSNorm, quantization, query projection and attention
+  let attn := attnFn (query P hIn)
   -- 4. Q4_0×Q8_0 O-projection + residual add
   let o := P.wO.map (fun row => q4q8DotRow P.nan P.intToF32 row (P.quantize attn))
   let hMid := vecAddBlocks32 P.nan hIn (P.pack32 o)
-  -- 5. Post-attention 32-lane canonical RMSNorm
+  -- 5. RMSNorm
   let x2 := rmsNorm32Row .binary32 P.nan one32 P.invD P.eps hMid P.norm2W
   let qx2 := P.quantize (flatten32 x2)
   -- 6. SwiGLU FFN: Gate, Up, SiLU*Up, Down + residual add
@@ -131,66 +113,58 @@ def evalToken (P : LayerParams) (attnFn : List Nat → List Nat)
   let tok := greedyArgmax P.lt32 logits
   (hOut, logits, tok)
 
-/-- Batched evaluation of a Llama-3 Transformer Layer across `B` tokens. -/
+/-- The same evaluation applied to each token. -/
 def evalBatch (P : LayerParams) (attnFn : List Nat → List Nat)
     (batch : List (List (Fin 32 → Nat))) :
     List (List (Fin 32 → Nat) × List Nat × Nat) :=
   batch.map (evalToken P attnFn)
 
-/-- **End-to-End Batch-Size Invariance Theorem**:
-For ANY batch of tokens `batch` and ANY position `i < batch.length`, the hidden state,
-LM-head logits, and greedy next-token ID of token `i` computed inside a batched prefill
-of size `B` are **BIT-FOR-BIT IDENTICAL** to evaluating token `i` alone at `B = 1`! -/
+/-- Entry `i` of the batch is the evaluation of entry `i`. This is indexing into
+`List.map`. -/
 theorem transformerLayer_batch_invariant (P : LayerParams) (attnFn : List Nat → List Nat)
     (batch : List (List (Fin 32 → Nat))) (i : Nat) (hi : i < batch.length) :
     (evalBatch P attnFn batch)[i]'(by simp [evalBatch, hi]) =
       evalToken P attnFn (batch[i]'hi) := by
   simp [evalBatch]
 
-/-- **Continuous-Batching Concatenation Invariance**:
-Splitting or merging inference batches (`xs ++ ys`) produces the exact bit-for-bit
-concatenation of single-batch outputs. -/
+/-- The batch map distributes over append. -/
 theorem transformerLayer_batch_append (P : LayerParams) (attnFn : List Nat → List Nat)
     (xs ys : List (List (Fin 32 → Nat))) :
     evalBatch P attnFn (xs ++ ys) =
       evalBatch P attnFn xs ++ evalBatch P attnFn ys := by
   simp [evalBatch, List.map_append]
 
-/-- **End-to-End Attention Substitution Theorem**:
-If two attention implementations agree bit-for-bit on query vectors, then the ENTIRE
-Transformer layer — post-attention RMSNorm, SwiGLU FFN, residual stream, LM-head
-logits, and greedy argmax token ID — is **BIT-FOR-BIT IDENTICAL**! -/
+/-- Attention functions that agree on the queries of the batch give the same
+results. This is substitution of equals. -/
 theorem transformerLayer_attn_congr (P : LayerParams)
     (attnOnline attnTwoPass : List Nat → List Nat)
-    (hEq : ∀ q, attnOnline q = attnTwoPass q)
-    (batch : List (List (Fin 32 → Nat))) :
+    (batch : List (List (Fin 32 → Nat)))
+    (hEq : ∀ h ∈ batch, attnOnline (query P h) = attnTwoPass (query P h)) :
     evalBatch P attnOnline batch = evalBatch P attnTwoPass batch := by
   unfold evalBatch
   apply List.map_congr_left
-  intro h _
-  simp only [evalToken, hEq]
+  intro h hmem
+  simp only [evalToken, hEq h hmem]
 
-/-- **End-to-End Power-of-Two Online FlashAttention Substitution inside Full Layer**:
-Directly composes `AsIf.OnlineSoftmax.online_pow2_eq_twopass` into `evalBatch` to
-certify that replacing 2-pass global normalization with 1-pass tiled Power-of-Two
-Online FlashAttention preserves EVERY bit of the full Transformer Layer hidden state,
-LM-head logits, and greedy argmax next-token ID! -/
+/-- One-pass attention can replace two-pass attention if `NormalSafe` holds for
+the queries of the batch. `postAttn` receives the
+query and one accumulated word, not a vector of accumulators. -/
 theorem transformerLayer_pow2_online_eq_twopass (P : LayerParams)
     (initFn : List Nat → Tile)
     (tilesFn : List Nat → List Tile)
     (postAttn : List Nat → Nat → List Nat)
-    (hSafe : ∀ q,
-      let init := initFn q
-      let ts := tilesFn q
+    (batch : List (List (Fin 32 → Nat)))
+    (hSafe : ∀ h ∈ batch,
+      let init := initFn (query P h)
+      let ts := tilesFn (query P h)
       NormalSafe .binary32 .rn P.nan (maxExp init.exp ts) init ts ∧
-      (onlineRun .binary32 .rn P.nan init ts).val < 2 * Format.binary32.sign)
-    (batch : List (List (Fin 32 → Nat))) :
+      (onlineRun .binary32 .rn P.nan init ts).val < 2 * Format.binary32.sign) :
     evalBatch P (fun q => postAttn q (onlineRun .binary32 .rn P.nan (initFn q) (tilesFn q)).val) batch =
     evalBatch P (fun q => postAttn q (twoPassRun .binary32 .rn P.nan
       (maxExp (initFn q).exp (tilesFn q)) (initFn q) (tilesFn q))) batch := by
   apply transformerLayer_attn_congr
-  intro q
-  have ⟨hs, hfin⟩ := hSafe q
-  rw [online_pow2_eq_twopass .binary32 (by decide) .rn P.nan (initFn q) (tilesFn q) hs hfin]
+  intro h hmem
+  have ⟨hs, hfin⟩ := hSafe h hmem
+  rw [online_pow2_eq_twopass .binary32 (by decide) .rn P.nan _ _ hs hfin]
 
 end AsIf.TransformerBlock

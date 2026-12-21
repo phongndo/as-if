@@ -2,18 +2,14 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.HypotCompare
 
 /-!
-Formal numerical ISA model for NVIDIA PTX 8.x (`sm_90+`, 32-thread warps)
-importing `AsIf.Float.IEEE754` and `AsIf.Optimizations.HypotCompare` verbatim.
+The guarded norm comparison of `kernels/ptx/hypot_lt.ptx`, written as Lean
+functions over binary32 words. The PTX text is not parsed, so the match between
+the two is by reading. The theorems do not cover the native code that a driver
+generates.
 
-Covers:
-1. Strict IEEE-754 PTX FP32/FP64 instructions across all 4 rounding modes
-   (`rn`, `rm`/`rd`, `rp`/`ru`, `rz`) and warp-level `vote.sync.ballot.b32`.
-2. Formal proof of the NVIDIA `.ftz` (flush-to-zero) hazard: enabling `.ftz`
-   on `fma.rn.ftz.f32` breaks IEEE-754 `hypot(x, y) < r` on subnormals
-   (`ptx_ftz_unsound_for_hypot`).
-3. End-to-end soundness of the warp-level 2-FMA guarded `hypot < r` kernel
-   (`kernels/ptx/hypot_lt.ptx`) and the `vote.sync.ballot.b32 == 0` whole-warp
-   fallback skip (`ptx_hypot_warp_sound`, `ptx_warp_skip_fallback`).
+- `ptx_hypot_lane_sound`: a lane that is not flagged has the right answer.
+- `ptx_warp_skip_fallback`: a zero ballot means that no lane is flagged.
+- `ptx_ftz_unsound_for_hypot`: flushing subnormal inputs changes an answer.
 -/
 
 namespace AsIf.GPU.PTX
@@ -25,18 +21,17 @@ abbrev Word := BitVec 32
 abbrev DWord64 := BitVec 64
 abbrev Lane32 := Fin 32
 
-/-- NVIDIA PTX canonical quiet NaN for binary32 (`0x7fffffff` or `0x7fc00000`;
-all NaNs share rank 0 in `Ordered.word`). -/
+/-- Quiet NaN of the model. The comparisons do not depend on the payload. -/
 def qnan32 : Nat := 0x7fc00000
 
 /-- PTX `abs.f32`. -/
 def absF32 (x : Word) : Word := x &&& BitVec.ofNat 32 0x7fffffff
 
-/-- PTX `fma.{rn,rm,rp,rz}.f32` (strict IEEE-754, NO `.ftz`). -/
+/-- PTX `fma.{rn,rm,rp,rz}.f32` without `.ftz`. -/
 def fmaF32 (mode : RMode) (a b c : Word) : Word :=
   BitVec.ofNat 32 (IEEE754.fma .binary32 mode qnan32 a.toNat b.toNat c.toNat)
 
-/-- PTX `fma.rn.f32` equals `Fused.fma .binary32 .nearest`. -/
+/-- The nearest mode is `Fused.fma`. -/
 theorem fmaF32_rn_eq (a b c : Word) :
     (fmaF32 .rn a b c).toNat =
       Fused.fma .binary32 .nearest qnan32
@@ -56,17 +51,15 @@ theorem fmaF32_rn_eq (a b c : Word) :
 def setpLtF32 (a b : Word) : Bool := Ordered.ordLt .binary32 a.toNat b.toNat
 def setpLeF32 (a b : Word) : Bool := Ordered.ordLe .binary32 a.toNat b.toNat
 
-/-- PTX `.ftz` (flush-to-zero) modifier: replaces binary32 subnormals (`0 < |x| < 2^-126`) with `±0`. -/
+/-- Replace a subnormal by a zero of the same sign, as `.ftz` does. -/
 def ftzF32 (x : Word) : Word :=
   let m := x.toNat % Format.binary32.sign
   if 0 < m ∧ m < 0x00800000 then
     BitVec.ofNat 32 (if Format.binary32.sign ≤ x.toNat then Format.binary32.sign else 0)
   else x
 
-/-- Formal counterexample proving NVIDIA PTX `.ftz` is UNSOUND for IEEE-754
-`hypot(x, y) < r`: for `x = 2^-149` (smallest subnormal), `y = 0`, `r = 2^-149`,
-`hypot(x, y) = 2^-149` so `hypot(x, y) < r` is `false`, yet flushing `x` to `0`
-yields `hypot(ftz(x), ftz(y)) = 0 < r` (`true`). -/
+/-- For `x = r = 2^-149` and `y = 0` the norm is not below `r`. With `x` flushed to
+zero it is. -/
 theorem ptx_ftz_unsound_for_hypot :
     let x : Word := BitVec.ofNat 32 1
     let y : Word := BitVec.ofNat 32 0
@@ -103,10 +96,9 @@ theorem ptx_ftz_unsound_for_hypot :
       show (BitVec.ofNat 32 0).toNat = 0 by decide, h1, h0]
   decide
 
-/-! ### Warp-Level Execution of `as_if_hypotf_lt_ptx` Fast Path & `vote.sync.ballot.b32` -/
+/-! ### Fast path and ballot -/
 
-/-- PTX `vote.sync.ballot.b32` over a 32-thread warp (`membermask = 0xffffffff`):
-bit `l` of the returned `u32` is `1` iff predicate `p l = true`. -/
+/-- Bit `l` of the word is `p l`, for the 32 lanes of a full warp. -/
 def ballot32 (p : Lane32 → Bool) : Word :=
   BitVec.ofNat 32 ((List.finRange 32).foldl (fun acc l => if p l then acc + 2 ^ l.val else acc) 0)
 
@@ -169,7 +161,7 @@ theorem ballot32_eq_zero_iff (p : Lane32 → Bool) :
       | cons l rest ih => simp [hall l, ih]
     simp [ballot32, hz]
 
-/-- Per-lane fast-path evaluation of `as_if_hypotf_lt_ptx` (exact PTX instruction sequence). -/
+/-- The result and the flag of one lane. -/
 structure FastOut where
   ltFast : Bool
   amb : Bool
@@ -190,9 +182,8 @@ private theorem absF32_toNat (x : Word) :
   have h : (absF32 x).toNat = x.toNat &&& 0x7fffffff := by simp [absF32, BitVec.toNat_and]
   rw [h, show (0x7fffffff : Nat) = 2 ^ 31 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; rfl
 
-/-- Per-lane soundness of the NVIDIA PTX 8.x strict IEEE-754 2-FMA fast path:
-for EVERY binary32 `(x, y)` and ANY valid guard parameters `(r, cut, cap, dcap, eps)`,
-whenever `amb = false`, `ltFast = hypot(x, y) < r`. -/
+/-- For every pair of words and valid guard parameters, a lane that is not flagged
+has the right answer. -/
 theorem ptx_hypot_lane_sound
     {r cut cap dcap eps : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)
@@ -281,10 +272,7 @@ theorem ptx_hypot_lane_sound
       exact hin ⟨hx, hy⟩
     rw [hfalse]
 
-/-- Whole-warp `vote.sync.ballot.b32` soundness theorem:
-when `ballot32 (fun l => (ptxHypotFastLane ... (x l) (y l)).amb) = 0`,
-ALL 32 warp lanes legally skip the FP64 fallback (`@%p6 bra STORE`) and every
-lane's `ltFast` predicate is 100% mathematically exact for `hypot(x_l, y_l) < r`. -/
+/-- If the ballot of the flags is zero, the fast result of all 32 lanes is right. -/
 theorem ptx_warp_skip_fallback
     {r cut cap dcap eps : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)

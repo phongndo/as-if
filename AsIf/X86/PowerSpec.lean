@@ -1,22 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Complex Power Spectrum**
-(`AsIf.X86.PowerSpec`, `kernels/x86_64/power_spec.S`, 40 bytes,
-SHA-256 `bc421154b24781f1...`), **27th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Squared magnitude `re * re + im * im`, on 16 lanes: the 40 bytes of
+`as_if_power_spec16_avx512` (`kernels/x86_64/power_spec.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_power_spec16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[out, out + 64)`.
-3. Exact strictly-unfused per-lane magnitude-squared across all 16 lanes:
-   `out[i] = add32 (mul32 re[i] re[i]) (mul32 im[i] im[i])`.
-4. **`power_spec_fma_breaks_swap_symmetry`**: constructive IEEE-754 refutation proving
-   that compiler FMA contraction (`fmaf(re, re, im * im)`) breaks exact 90-degree
-   rotation / swap symmetry `|re + i*im|^2 == |im + i*re|^2` at
-   `re = 0x3f800b52 (1 + 2898*2^-23), im = 0x3f800000 (1.0f)`:
-   - Unfused `powerSpecX86` gives `0x40000b52` for BOTH `(re, im)` and `(im, re)`!
-   - FMA-contracted `fma(re, re, im*im)` gives `0x40000b53` while `fma(im, im, re*re)` gives `0x40000b52`!
+Under the access and disjointness hypotheses of `power_spec16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`power_spec_fma_breaks_swap_symmetry` records one input where contracting to
+an FMA makes the result depend on the operand order.
 -/
 
 namespace AsIf.X86.PowerSpec
@@ -50,15 +43,12 @@ private def ops : List Instr :=
 theorem decode_power_spec16 : decodeAt bytesPowerSpec16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane complex magnitude-squared on x86-64 AVX-512F. -/
+/-- `re * re + im * im`, each operation rounded. -/
 def powerSpecX86 (re im : DWord) : DWord :=
   add32 (mul32 re re) (mul32 im im)
 
-/-- Constructive IEEE-754 refutation: FMA contraction `fmaf(re, re, im * im)` breaks
-exact 90-degree rotation / swap symmetry (`|re + i*im|^2 == |im + i*re|^2`) at
-`re = 0x3f800b52 (1 + 2898*2^-23)`, `im = 0x3f800000 (1.0f)`:
-- Strictly unfused `powerSpecX86` yields `0x40000b52` for BOTH `(re, im)` and `(im, re)`.
-- FMA-contracted `fmaf(re, re, im * im)` yields `0x40000b53` while `fmaf(im, im, re * re)` yields `0x40000b52`! -/
+/-- The lane function gives the same result with `re` and `im` exchanged. With one
+product fused the two results differ here. -/
 theorem power_spec_fma_breaks_swap_symmetry :
     let re : DWord := BitVec.ofNat 32 0x3f800b52
     let im : DWord := BitVec.ofNat 32 0x3f800000
@@ -86,7 +76,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, powerSpecX86,
     k0, z0, z1, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_power_spec16_avx512` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_power_spec16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem power_spec16_avx512_correct {p : Permissions} {s : Machine}
     (hp_out : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_re  : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

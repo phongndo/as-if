@@ -1,23 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused LayerNorm Backward Gradient**
-(`AsIf.X86.LayerNormBwd`, `kernels/x86_64/layernorm_bwd.S`, 64 bytes,
-SHA-256 `4f49cbf8d81e4899...`), **25th Complete 3-ISA Raw-ELF Equivalence Pillar**
-(**QUARTER-CENTURY MILESTONE!**).
+LayerNorm backward step `((g - c1) - xhat * c2) * inv_std`, on 16 lanes: the
+64 bytes of `as_if_layernorm_bwd16_avx512` (`kernels/x86_64/layernorm_bwd.S`).
 
-Directly decodes all 64 raw ELF `.text` bytes of `as_if_layernorm_bwd16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dx, dx + 64)`.
-3. Exact strictly-unfused per-lane LayerNorm backward gradient across all 16 lanes:
-   `dx[i] = mul32 (sub32 (sub32 g[i] c1) (mul32 xhat[i] c2)) inv_std`.
-4. **`layernorm_bwd_fma_breaks_zero_grad`**: constructive IEEE-754 refutation proving
-   that compiler-contracted FMA (`fmaf(-xhat, c2, g - c1)`) breaks LayerNorm radial
-   zero-gradient invariance at `c1 = 0.0f`, `xhat = c2 = 0x3f800001 (1 + 2^-23)`,
-   `g = 0x3f800002 (RN(xhat * c2))`, `inv_std = 1.0f`:
-   - Strictly unfused `layerNormBwdX86` yields exact `+0.0f` (`0x00000000`).
-   - FMA-contracted `fmaf(-xhat, c2, g - c1)` leaks nonzero gradient `-2^-46 = 0xa8800000`!
+Under the access and disjointness hypotheses of
+`layernorm_bwd16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`layernorm_bwd_fma_breaks_zero_grad` records one input where contracting to an
+FMA gives a nonzero gradient in place of zero.
 -/
 
 namespace AsIf.X86.LayerNormBwd
@@ -61,16 +54,12 @@ private def ops : List Instr :=
 theorem decode_layernorm_bwd16 : decodeAt bytesLayerNormBwd16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane LayerNorm backward gradient on x86-64 AVX-512F. -/
+/-- `((g - c1) - xhat * c2) * invStd`, each operation rounded. -/
 def layerNormBwdX86 (c1 c2 invStd g xhat : DWord) : DWord :=
   mul32 (sub32 (sub32 g c1) (mul32 xhat c2)) invStd
 
-/-- Constructive IEEE-754 refutation: compiler-contracted FMA (`fmaf(-xhat, c2, g - c1)`) breaks
-LayerNorm zero-gradient invariance when `g - c1 = RN(xhat * c2)`:
-- At `c1 = +0.0f`, `xhat = c2 = 0x3f800001 (1 + 2^-23)`, `g = 0x3f800002`, `inv_std = 1.0f`:
-  - Strictly unfused `layerNormBwdX86` yields exact `+0.0f (0x00000000)`.
-  - FMA-contracted `mul32 (fmadd32 (xhat ^^^ 0x80000000) c2 (sub32 g c1)) inv_std`
-    leaks nonzero gradient `-2^-46 = 0xa8800000`! -/
+/-- If `g - c1` equals the rounded `xhat * c2`, the gradient is zero. The fused form
+gives `-2^-46` here. -/
 theorem layernorm_bwd_fma_breaks_zero_grad :
     let c1   : DWord := BitVec.ofNat 32 0x00000000
     let xhat : DWord := BitVec.ofNat 32 0x3f800001
@@ -102,7 +91,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, layerNormBwdX86,
     k0, z0, z1, z2, z3, z4, z5, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_layernorm_bwd16_avx512` (64 B)**. -/
+/-- Modeled execution of the 64 bytes of `as_if_layernorm_bwd16_avx512`:
+return contract, memory frame and the value in every lane. -/
 theorem layernorm_bwd16_avx512_correct {p : Permissions} {s : Machine}
     (hp_dx   : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_g    : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

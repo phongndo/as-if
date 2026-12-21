@@ -2,11 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.AXPBYNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused BLAS Level-1 `AXPBY`**
-(`AsIf.RISCV.AXPBYRVV`, `kernels/riscv/axpby_rvv.S`, 38 bytes,
-SHA-256 `6b854b8cb559a3bc...`) + **31st Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Linear combination `alpha * x + beta * y`, one e32,m1 step: the 38 bytes of
+`as_if_axpby_rvv_step` (`kernels/riscv/axpby_rvv.S`).
 
-  **`x86-64 AVX-512F (52 B) == ARM64 NEON (48 B) == RISC-V RVV 1.0 VLA (38 B)`**
+`rvv_axpby_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_axpby_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.AXPBYRVV
@@ -85,12 +89,8 @@ theorem rvv_axpby_correct (s : State) :
   · intro p hp
     rw [storeVec32_outside _ _ hp]
 
-/-- **31st Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_axpby_rvv_step` (38 B RISC-V RVV 1.0 VLA) ==
-`as_if_axpby_neon_loop` (48 B ARM64 NEON) ==
-`as_if_axpby16_avx512` (52 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-BLAS Level-1 cancellation (`+0.0f` vs FMA `+2^-46 = 0x28800000`)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_axpby_equiv (alpha beta x y : DWord)
     (ha : AsIf.AArch64.EFTDot2NEON.isFinite32 alpha)
     (hb : AsIf.AArch64.EFTDot2NEON.isFinite32 beta)

@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.PowerSpecNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Complex Power Spectrum**
-(`AsIf.RISCV.PowerSpecRVV`, `kernels/riscv/power_spec_rvv.S`, 30 bytes,
-SHA-256 `8113595e735bf71c...`) + **27th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Squared magnitude `re * re + im * im`, one e32,m1 step: the 30 bytes of
+`as_if_power_spec_rvv_step` (`kernels/riscv/power_spec_rvv.S`).
 
-  **`x86-64 AVX-512F (40 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 VLA (30 B)`**
+`rvv_power_spec_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_power_spec_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.PowerSpecRVV
@@ -81,12 +86,8 @@ theorem rvv_power_spec_correct (s : State) :
 theorem rvv_power_spec_eq_neon (re im : DWord) :
     powerSpecRvv re im = AsIf.AArch64.PowerSpecNEON.powerSpecNeon re im := rfl
 
-/-- **27th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_power_spec_rvv_step` (30 B RISC-V RVV 1.0 VLA) ==
-`as_if_power_spec_neon_loop` (40 B ARM64 NEON) ==
-`as_if_power_spec16_avx512` (40 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-90-degree rotation / swap symmetry (`0x40000b52` vs FMA `0x40000b53`!)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_power_spec_equiv (re im : DWord)
     (hre  : AsIf.AArch64.EFTDot2NEON.isFinite32 re)
     (him  : AsIf.AArch64.EFTDot2NEON.isFinite32 im)

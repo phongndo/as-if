@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.MSESq
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused MSE / L2 Squared-Error**
-(`AsIf.AArch64.MSESqNEON`, `kernels/aarch64/mse_sq_neon.S`, 36 bytes,
-SHA-256 `58ba2c5e377325ab...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Squared difference `(pred - target) * (pred - target)`, a loop over four-lane
+vectors: the 36 bytes of `as_if_mse_sq_neon_loop`
+(`kernels/aarch64/mse_sq_neon.S`).
+
+`neon_mse_sq_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_mse_sq_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.MSESqNEON

@@ -2,22 +2,16 @@ import AsIf.AArch64.ISA
 import AsIf.X86.EFTDot2
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Hardware-FMA Compensated `Dot2` Verification**
-(`AsIf.AArch64.EFTDot2NEON`) + **Cross-ISA Raw-Binary Equivalence to Zen 5 AVX-512F**.
+Compensated dot product (Ogita, Rump and Oishi, Dot2), a loop over four-lane
+vectors: the 88 bytes of `as_if_dot2_neon_loop`
+(`kernels/aarch64/eft_dot2_neon.S`).
 
-1. Decodes all 88 raw ARM64 ELF/Mach-O `.text` bytes of `as_if_dot2_neon_loop`
-   (`kernels/aarch64/eft_dot2_neon.S`, SHA-256 `fdf62849d157ad84...`) via
-   `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation (`x19..x30`), 32-byte output memory frame isolation (`[x2 .. x2+32)`),
-   and **`dot2_neon_loop_correct`**: every one of the 4 NEON lanes executes exact
-   IEEE-754 Ogita-Rump-Oishi `Dot2` (`fmul` + `fneg` + `fmla` `TwoProd`, Knuth
-   `TwoSum`, compensated error accumulation).
-3. Proves **`neon_dot2_step_eq_avx512`** and **`neon_dot2_lane_eq_avx512`**:
-   for all finite IEEE-754 `binary32` lanes (despite x86 vs ARMv8 having different
-   default QNaN encodings `0xffc00000` vs `0x7fc00000`), every lane computed by
-   the raw 88-byte ARM64 NEON binary is **bit-for-bit identical** to the raw
-   132-byte x86-64 AVX-512F binary (`AsIf.X86.EFTDot2`)!
+`dot2_neon_loop_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_dot2_step_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.EFTDot2NEON
@@ -81,7 +75,7 @@ theorem decode_entry : decodeAt bytes 0  = some (opsEntry, .cbz x3 76 12) := by 
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 76) := by decide +kernel
 theorem decode_done  : decodeAt bytes 76 = some (opsDone,  .ret) := by decide +kernel
 
-/-! ### Exact NEON `Dot2` lane specification -/
+/-! ### Lane specification -/
 
 def twoProdNeon (a b : DWord) : DWord × DWord :=
   let p := fmul32 a b
@@ -116,7 +110,7 @@ def dot2NeonRun (mem : Memory) : Nat → Nat → Nat → Vec4 → Vec4 → Vec4 
 def dot2NeonAcc (mem : Memory) (a b n : Nat) : Vec4 × Vec4 :=
   dot2NeonRun mem n a b (fun _ => 0#32) (fun _ => 0#32)
 
-/-- Per-lane scalar recursion proving zero cross-lane interference. -/
+/-- The recursion of one lane, which reads only that lane. -/
 def dot2NeonLaneRun (mem : Memory) : Nat → Nat → Nat → DWord → DWord → DWord × DWord
   | 0, _, _, s, c => (s, c)
   | n + 1, a, b, s, c =>
@@ -135,7 +129,7 @@ theorem dot2NeonRun_lane_eq (mem : Memory) :
       (fun j => (dot2NeonStepLane (s j) (c j) (readD mem (a + 4 * j.val)) (readD mem (b + 4 * j.val))).2) i
     simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using h
 
-/-! ### Loop-body symbolic execution & arbitrary-`n` induction -/
+/-! ### Loop -/
 
 private theorem loop_step_summary (s : State) :
     let e := eval s opsLoop
@@ -263,14 +257,8 @@ private theorem storeVec4_outside (m : Memory) (base p : Nat) (v : Vec4)
   rw [writeD_outside _ _ _ _ (by omega), writeD_outside _ _ _ _ (by omega),
       writeD_outside _ _ _ _ (by omega), writeD_outside _ _ _ _ (by omega)]
 
-/-- End-to-end **Raw-Binary ARM64 NEON `Dot2` Theorem**:
-For any chunk count `n < 2^64` and non-wrapping input pointers `x0, x1`,
-executing the exact 88 decoded ARM64 machine-code bytes of `as_if_dot2_neon_loop`:
-1. Terminates via `ISA.Run bytes 0 s sFinal`;
-2. Preserves all callee-saved registers (`x19..x30`) and `x2`;
-3. Writes exact `(s_hi[0..3], c_lo[0..3]) = dot2NeonAcc s.mem x0 x1 n` at
-   `[x2 .. x2+16)` and `[x2+16 .. x2+32)`;
-4. Leaves every byte outside `[x2 .. x2+32)` completely untouched. -/
+/-- Modeled execution of the 88 bytes of `as_if_dot2_neon_loop`: termination,
+preserved registers, memory frame and every stored lane. -/
 theorem dot2_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx3 : s.x x3 = BitVec.ofNat 64 n)
@@ -340,15 +328,15 @@ theorem dot2_neon_loop_correct (s : State) (n : Nat)
       rw [hmem_l, hsE_mem, hsE_x,
           storeVec4_outside _ _ _ _ (by omega), storeVec4_outside _ _ _ _ (by omega)]
 
-/-! ### Cross-ISA Raw-Binary Equivalence: ARM64 NEON (88 B) == x86-64 AVX-512F (132 B) -/
+/-! ### Lane equality with AVX-512 -/
 
-/-- A binary32 word is finite iff its unsigned magnitude is strictly below `+Inf` (`0x7f800000`). -/
+/-- The word is neither infinite nor NaN. -/
 def isFinite32 (w : DWord) : Prop := w.toNat % 0x80000000 < 0x7f800000
 
-/-- A binary32 word is nonzero iff its unsigned magnitude is nonzero (`≠ ±0.0`). -/
+/-- The word is not a zero. -/
 def isNonZero32 (w : DWord) : Prop := w.toNat % 0x80000000 ≠ 0
 
-/-- A binary32 word is non-negative finite iff `w.toNat < 0x7f800000` (`+0.0` or positive finite). -/
+/-- The word is `+0` or a positive finite value. -/
 def isNonNegFinite32 (w : DWord) : Prop := w.toNat < 0x7f800000
 
 private theorem read_finite_is_finite (w : DWord) (h : isFinite32 w) :
@@ -359,19 +347,6 @@ private theorem read_finite_is_finite (w : DWord) (h : isFinite32 w) :
   have h2 : ¬ (w.toNat % 0x80000000 = 0x7f800000) := by omega
   simp only [h1, h2, ↓reduceIte]
   exact ⟨_, _, rfl⟩
-
-private theorem exact_add_finite (v1 v2 : Int) (z1 z2 : Bool) :
-    ∃ v z, (AsIf.Fused.Exact.finite v1 z1).add .nearest (.finite v2 z2) = .finite v z :=
-  ⟨_, _, rfl⟩
-
-private theorem exact_mul_finite (v1 v2 : Int) (z1 z2 : Bool) :
-    ∃ v z, (AsIf.Fused.Exact.finite v1 z1).mul (.finite v2 z2) = .finite v z :=
-  ⟨_, _, rfl⟩
-
-private theorem write_indep_nan {f : Format} {mode : AsIf.Fused.Mode} {nan1 nan2 : Nat}
-    {v : Int} {z : Bool} :
-    AsIf.Fused.write f mode nan1 (.finite v z) = AsIf.Fused.write f mode nan2 (.finite v z) :=
-  rfl
 
 private theorem fneg32_toNat (w : DWord) :
     (fneg32 w).toNat = AsIf.X86.ISA.FloatOps.fneg .binary32 w.toNat := by
@@ -478,11 +453,8 @@ theorem fsqrt32_eq_x86 (a : DWord) (ha : isNonNegFinite32 a) :
   simp only [fsqrt32, AsIf.X86.ISA.FloatOps.sqrt32, AsIf.X86.ISA.FloatOps.fsqrt,
     hnan, hnanB, hneg, Bool.false_eq_true, ↓reduceIte]
 
-/-- **Cross-ISA Raw-Binary `Dot2` Step Equivalence**:
-For all finite non-overflowing binary32 inputs `(s, c, a, b)` (so every intermediate
-EFT value stays finite), one step of the decoded 88-byte ARM64 NEON binary
-(`AsIf.AArch64.EFTDot2NEON`) computes the **exact same 32-bit IEEE-754 bit patterns**
-as one step of the decoded 132-byte x86-64 AVX-512F binary (`AsIf.X86.EFTDot2`)! -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_dot2_step_eq_avx512 (s c a b : DWord)
     (hs : isFinite32 s) (hc : isFinite32 c) (ha : isFinite32 a) (hb : isFinite32 b)
     (hp : isFinite32 (fmul32 a b))

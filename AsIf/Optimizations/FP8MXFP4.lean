@@ -1,36 +1,15 @@
 import AsIf.Float.IEEE754
 
 /-!
-Formal Verification of **Exact, Tile-Invariant OCP MXFP4 (`E2M1` + `E8M0`) and
-OCP FP8 (`E4M3`) Dot Products** (`AsIf/Optimizations/FP8MXFP4.lean`).
-
-Main theorems (purely ISA-independent — reused across Zen 5 AVX-512 VNNI,
-Apple M5 Pro ARM64 SDOT / Metal 4, AMD RDNA 2/3, NVIDIA Hopper/Blackwell, and TPU):
-
-1. **OCP MXFP4 (`E2M1`) Exact Integer Lattice**:
-   Every 4-bit `E2M1` value `{±0, ±0.5, ±1, ±1.5, ±2, ±3, ±4, ±6}` multiplied by `2`
-   is an exact signed integer in `[-12, +12]` (`mxfp4_int2_bound`).
-   Therefore, any 32-element MXFP4 block dot product `∑_{i=0}^{31} (2*w_i)*(2*x_i)`
-   satisfies `|sum| ≤ 4608` (`mxfp4_block32_bound`) — exact in `INT16`/`INT32` and
-   exact in `binary32` with ZERO floating-point rounding or associativity drift!
-
-2. **AVX-512 VNNI Unsigned Bias Identity for MXFP4 (`mxfp4_vnni_bias_identity`)**:
-   Shifting `u_i = 2*w_i + 12 ∈ [0, 24]` (unsigned `uint8`) lets a single 512-bit
-   `VPDPBUSD` compute 64 MXFP4×MXFP4 MACs in 1 cycle with exact bias correction:
-   `∑ (2*w_i)*(2*x_i) = ∑ (2*w_i + 12)*(2*x_i) - 12 * ∑ (2*x_i)`.
-
-3. **OCP FP8 (`E4M3`) Exact Integer Lattice & Tile-Invariance**:
-   Every finite `E4M3` encoding (`exp < 15 ∨ mant < 7`) multiplied by `2^9 = 512`
-   is an exact signed integer in `[-229376, +229376]` (`e4m3_int512_bound`).
-   Its integer dot product is strictly commutative, associative, and invariant under
-   arbitrary tile/warp splitting (`intDot_append`, `intDot_comm`, `e4m3_block32_bound`).
+Integer dot products of MXFP4 and FP8 (E4M3) values after scaling by 2 and 512.
+The laws are over unbounded `Int`, and the block bounds show how many bits a
+sum of 32 products needs. The definitions decode the formats from their bit
+fields.
 -/
 
 namespace AsIf.FP8MXFP4
 
-/-- Exact `2 * value(code)` for OCP MXFP4 `E2M1` 4-bit encoding `code ∈ [0, 15]`.
-Bits: `[s : 1 | e : 2 | m : 1]`. Magnitude table (`e*2 + m`):
-`0 -> 0, 1 -> 0.5, 2 -> 1.0, 3 -> 1.5, 4 -> 2.0, 5 -> 3.0, 6 -> 4.0, 7 -> 6.0`. -/
+/-- Twice the value of a 4-bit E2M1 code with fields `s | e : 2 | m : 1`. -/
 def mxfp4Int2 (code : Nat) : Int :=
   let mag := match code % 8 with
     | 0 => (0 : Int)
@@ -43,20 +22,20 @@ def mxfp4Int2 (code : Nat) : Int :=
     | _ => 12
   if (code / 8) % 2 = 1 then -mag else mag
 
-/-- Unsigned VNNI-shifted MXFP4 integer `u = mxfp4Int2(code) + 12 ∈ [0, 24]`. -/
+/-- The scaled value plus 12. -/
 def mxfp4Unsigned (code : Nat) : Int := mxfp4Int2 code + 12
 
-/-- Exact integer dot product of two integer lists (exact, zero FP rounding). -/
+/-- Sum of products, up to the shorter length. -/
 def intDot : List Int → List Int → Int
   | w :: ws, x :: xs => w * x + intDot ws xs
   | _, _ => 0
 
-/-- Exact integer sum of a list. -/
+/-- Sum of a list. -/
 def intSum : List Int → Int
   | x :: xs => x + intSum xs
   | [] => 0
 
-/-- Every MXFP4 `E2M1` code maps to `[-12, 12]` when scaled by `2`. -/
+/-- The scaled value lies in `[-12, 12]`. -/
 theorem mxfp4_int2_bound (code : Nat) : -12 ≤ mxfp4Int2 code ∧ mxfp4Int2 code ≤ 12 := by
   unfold mxfp4Int2
   have hm : code % 8 < 8 := Nat.mod_lt _ (by decide)
@@ -67,14 +46,13 @@ theorem mxfp4_int2_bound (code : Nat) : -12 ≤ mxfp4Int2 code ∧ mxfp4Int2 cod
   | n + 8, _ => omega
   | _, m + 2 => omega
 
-/-- Every unsigned VNNI-shifted MXFP4 code lies in `[0, 24]` (fits in `uint8`). -/
+/-- The biased value lies in `[0, 24]`. -/
 theorem mxfp4_unsigned_range (code : Nat) : 0 ≤ mxfp4Unsigned code ∧ mxfp4Unsigned code ≤ 24 := by
   unfold mxfp4Unsigned
   have ⟨hlo, hhi⟩ := mxfp4_int2_bound code
   omega
 
-/-- Exact tile-splitting invariance for integer dot products: splitting at ANY boundary
-preserves the exact sum bit-for-bit! -/
+/-- The product splits at any position. -/
 theorem intDot_append (w1 w2 x1 x2 : List Int) (hlen : w1.length = x1.length) :
     intDot (w1 ++ w2) (x1 ++ x2) = intDot w1 x1 + intDot w2 x2 := by
   induction w1 generalizing x1 with
@@ -91,7 +69,7 @@ theorem intDot_append (w1 w2 x1 x2 : List Int) (hlen : w1.length = x1.length) :
       rw [ih xs hlen']
       omega
 
-/-- Exact commutativity of integer dot products (`dot(w, x) = dot(x, w)`). -/
+/-- The product is symmetric. -/
 theorem intDot_comm (w x : List Int) : intDot w x = intDot x w := by
   induction w generalizing x with
   | nil => cases x <;> rfl
@@ -101,8 +79,7 @@ theorem intDot_comm (w x : List Int) : intDot w x = intDot x w := by
     | cons b bs =>
       simp only [intDot, Int.mul_comm a b, ih bs]
 
-/-- **AVX-512 VNNI Unsigned Bias Identity for MXFP4**:
-`∑ (w_i + 12) * x_i - 12 * ∑ x_i = ∑ w_i * x_i` (exact in INT32, zero overflow!). -/
+/-- Adding 12 to each weight adds 12 times the activation sum. -/
 theorem mxfp4_vnni_bias_identity (ws xs : List Int) (hlen : ws.length = xs.length) :
     intDot (ws.map (· + 12)) xs - 12 * intSum xs = intDot ws xs := by
   induction ws generalizing xs with
@@ -121,8 +98,7 @@ theorem mxfp4_vnni_bias_identity (ws xs : List Int) (hlen : ws.length = xs.lengt
       have hdist : 12 * (x + intSum xt) = 12 * x + 12 * intSum xt := Int.mul_add 12 x (intSum xt)
       omega
 
-/-- Exact magnitude bound on an `n`-element bounded dot product:
-if `|w_i| ≤ B` and `|x_i| ≤ B`, then `|intDot ws xs| ≤ n * B^2`. -/
+/-- Factors bounded by `B` give at most `B * B` per element. -/
 theorem intDot_bound (B : Int) (hB : 0 ≤ B) (ws xs : List Int)
     (hw : ∀ w ∈ ws, -B ≤ w ∧ w ≤ B) (hx : ∀ x ∈ xs, -B ≤ x ∧ x ≤ B) :
     -(ws.length : Int) * (B * B) ≤ intDot ws xs ∧ intDot ws xs ≤ (ws.length : Int) * (B * B) := by
@@ -181,9 +157,7 @@ theorem intDot_bound (B : Int) (hB : 0 ≤ B) (ws xs : List Int)
         omega
       omega
 
-/-- **MXFP4 Block-32 Exactness Bound (`|sum| ≤ 4608`)**:
-Any 32-element MXFP4×MXFP4 integer dot product lies in `[-4608, +4608]` — fits with
-room to spare in `INT16`, `INT32`, AND exact `binary32` significand (`2^24`)! -/
+/-- The magnitude for 32 products is at most 4608. -/
 theorem mxfp4_block32_bound (wc xc : List Nat) (hlen : wc.length = 32) :
     -4608 ≤ intDot (wc.map mxfp4Int2) (xc.map mxfp4Int2) ∧
     intDot (wc.map mxfp4Int2) (xc.map mxfp4Int2) ≤ 4608 := by
@@ -194,9 +168,9 @@ theorem mxfp4_block32_bound (wc xc : List Nat) (hlen : wc.length = 32) :
   have ⟨h1, h2⟩ := hb
   exact ⟨by omega, by omega⟩
 
-/-- Exact `512 * value(byte)` (`2^9 * value`) for finite OCP FP8 `E4M3` encodings.
-Bits: `[s : 1 | e : 4 | m : 3]`, bias `7`, max finite = `448 = 1.75 * 2^8`,
-min subnormal = `2^-9` (`1 / 512`), NaN = `e=15, m=7` (mapped to `0` here). -/
+/-- 512 times the value of an E4M3 byte with fields `s | e : 4 | m : 3` and bias
+7. The largest value is 448 and the smallest positive one `2^-9`. NaN codes
+give 0 here. -/
 def e4m3Int512 (byte : Nat) : Int :=
   let s := (byte / 128) % 2
   let e := (byte / 8) % 16
@@ -207,7 +181,7 @@ def e4m3Int512 (byte : Nat) : Int :=
     else (8 + m) * 2 ^ (e - 1)
   if s = 1 then -(mag : Int) else (mag : Int)
 
-/-- Every finite OCP FP8 `E4M3` value scaled by `512` lies in `[-229376, +229376]`. -/
+/-- The scaled value lies in `[-229376, 229376]`. -/
 theorem e4m3_int512_bound (byte : Nat) :
     -229376 ≤ e4m3Int512 byte ∧ e4m3Int512 byte ≤ 229376 := by
   unfold e4m3Int512
@@ -237,9 +211,7 @@ theorem e4m3_int512_bound (byte : Nat) :
   dsimp only
   split <;> omega
 
-/-- **MXFP8 (`E4M3`) Block-32 Exact INT64 Bound (`|sum| ≤ 1,683,627,180,032 < 2^41`)**:
-Any 32-element `E4M3 × E4M3` integer dot product fits with 22 bits of headroom in
-signed `INT64`, guaranteeing 100% associative, tile-invariant single-rounding output! -/
+/-- The magnitude for 32 products is at most 1683627180032, below `2^41`. -/
 theorem e4m3_block32_bound (wb xb : List Nat) (hlen : wb.length = 32) :
     -1683627180032 ≤ intDot (wb.map e4m3Int512) (xb.map e4m3Int512) ∧
     intDot (wb.map e4m3Int512) (xb.map e4m3Int512) ≤ 1683627180032 := by

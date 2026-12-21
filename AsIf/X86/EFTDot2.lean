@@ -1,21 +1,14 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF AVX-512 FMA Compensated `Dot2` Machine-Code Verification**
-(`AsIf.X86.EFTDot2`).
+Compensated dot product (Ogita, Rump and Oishi, Dot2), over 16 lanes per
+vector and any vector count: the 132 bytes of `as_if_dot2_avx512_loop`
+(`kernels/x86_64/eft_dot2.S`).
 
-1. Decodes all 132 ELF `.text` bytes of `as_if_dot2_avx512_loop`
-   (`kernels/x86_64/eft_dot2.S`) via `AsIf.X86.ISA.decodeAt`.
-2. Proves `ISA.Run` termination, System V AMD64 ABI `Core.Returns` + 128-byte
-   memory frame preservation for arbitrary chunk count `n`.
-3. Proves **`dot2_avx512_loop_correct`**: every one of the 16 parallel ZMM
-   lanes executes exact IEEE-754 Ogita-Rump-Oishi (2005) Algorithm 5.3 (`Dot2`):
-   hardware FMA `TwoProd` (`vmulps` + `vfmsub231ps`) + Knuth `TwoSum`
-   (`vaddps` + 4×`vsubps` + `vaddps`), storing exact `(s_hi[0..15], c_lo[0..15])`
-   at `[rdx .. rdx + 128)`.
-4. Proves **`dot2_avx512_lane_independent`**: lane `i` depends solely on input
-   words at `a + 64*k + 4*i` and `b + 64*k + 4*i` (zero cross-lane interference).
-5. Live mapped ELF bytes are pinned on physical AMD Zen 5 via `tools/check_text.py`.
+Under the access and disjointness hypotheses of `dot2_avx512_loop_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane. `dot2Run_lane_eq`
+shows that a lane depends only on its own inputs.
 -/
 
 namespace AsIf.X86.EFTDot2
@@ -63,7 +56,7 @@ private abbrev z8 : ZReg := ⟨8, by decide⟩
 private abbrev k0 : KReg := ⟨0, by decide⟩
 private def addrOff (r : Reg) (d : Int) : Addr := ⟨some r, none, d⟩
 
-/-! ### Decoded basic blocks from raw ELF `.text` bytes -/
+/-! ### Decoded blocks -/
 
 private def opsEntry : List Instr :=
   [ .vint32 .bxor z0 k0 false z0 (.reg z0),
@@ -98,15 +91,15 @@ theorem decode_entry : decodeAt bytes 0   = some (opsEntry, .jcc .z  115 17) := 
 theorem decode_loop  : decodeAt bytes 17  = some (opsLoop,  .jcc .nz 17 115) := by decide +kernel
 theorem decode_done  : decodeAt bytes 115 = some (opsDone,  .ret) := by decide +kernel
 
-/-! ### Exact IEEE-754 EFT `TwoProd`, Knuth `TwoSum`, and `Dot2` lane specification -/
+/-! ### Lane specification -/
 
-/-- Exact IEEE-754 FMA `TwoProd(a, b) = (p, pi)` where `p = rn(a * b)` and `pi = fma(a, b, -p)`. -/
+/-- Rounded product and FMA residual. -/
 def twoProd32 (a b : DWord) : DWord × DWord :=
   let p := fpBin32 .mul a b
   let pi := fma32Lane .fmsub231 p a b
   (p, pi)
 
-/-- Exact IEEE-754 Knuth `TwoSum(a, b) = (s, e)`. -/
+/-- Rounded sum and Knuth residual. -/
 def twoSum32 (a b : DWord) : DWord × DWord :=
   let s := fpBin32 .add a b
   let v := fpBin32 .sub s a
@@ -114,19 +107,19 @@ def twoSum32 (a b : DWord) : DWord × DWord :=
   let e2 := fpBin32 .sub b v
   (s, fpBin32 .add e1 e2)
 
-/-- One Ogita-Rump-Oishi `Dot2` compensated accumulation step on a single binary32 lane. -/
+/-- One Dot2 step on a lane: new sum and new compensation. -/
 def dot2StepLane (s c a b : DWord) : DWord × DWord :=
   let (p, pi) := twoProd32 a b
   let (sNew, sigma) := twoSum32 s p
   let cNew := fpBin32 .add c (fpBin32 .add pi sigma)
   (sNew, cNew)
 
-/-- 16-lane AVX-512 `Dot2` step across all lanes `i : Fin 16`. -/
+/-- The step on 16 lanes. -/
 def dot2Step16 (s c a b : ZVal) : ZVal × ZVal :=
   (fun i => (dot2StepLane (s i) (c i) (a i) (b i)).1,
    fun i => (dot2StepLane (s i) (c i) (a i) (b i)).2)
 
-/-- Iterated `Dot2` compensated accumulator over `n` chunks of 16 binary32 elements. -/
+/-- `n` steps over consecutive vectors. -/
 def dot2Run (mem : Memory) : Nat → Nat → Nat → ZVal → ZVal → ZVal × ZVal
   | 0, _, _, s, c => (s, c)
   | n + 1, a, b, s, c =>
@@ -138,7 +131,7 @@ def dot2Run (mem : Memory) : Nat → Nat → Nat → ZVal → ZVal → ZVal × Z
 def dot2Acc (mem : Memory) (a b n : Nat) : ZVal × ZVal :=
   dot2Run mem n a b (fun _ => 0#32) (fun _ => 0#32)
 
-/-- Per-lane scalar `Dot2` recurrence proving zero cross-lane interference. -/
+/-- The recursion of one lane, which reads only that lane. -/
 def dot2LaneRun (mem : Memory) (i : Fin 16) : Nat → Nat → Nat → DWord → DWord → DWord × DWord
   | 0, _, _, s, c => (s, c)
   | n + 1, a, b, s, c =>
@@ -211,7 +204,7 @@ private theorem readD_writeZMM_disjoint {m : Memory} {base addr : Nat} {v : ZVal
   rw [writeZMM_ne (by omega), writeZMM_ne (by omega),
       writeZMM_ne (by omega), writeZMM_ne (by omega)]
 
-/-! ### Loop-body summary & induction over `k` remaining chunks -/
+/-! ### Loop -/
 
 private theorem loop_safe {p : Permissions} (s : Machine)
     (hp_a : ∀ i : Fin 16, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
@@ -477,11 +470,8 @@ private theorem run_from (p : Permissions) : ∀ (k : Nat) (s : Machine),
       rw [he_rdx, he_mem, he_rdi_nat, he_rsi_nat, he_z0, he_z1] at hi
       exact hi
 
-/-- **Main Raw-ELF AVX-512 FMA Compensated `Dot2` Theorem (`dot2_avx512_loop_correct`)**:
-Directly decodes all 132 ELF `.text` bytes of `as_if_dot2_avx512_loop`, proves finite
-`ISA.Run` execution, System V AMD64 ABI `Returns`, 128-byte memory frame preservation,
-and exact equality of all 16 stored `(s_hi, c_lo)` lanes to Ogita-Rump-Oishi `Dot2`
-(`dot2Acc`, hardware FMA `TwoProd` + Knuth `TwoSum`) for arbitrary chunk count `n`! -/
+/-- Modeled execution of the 132 bytes of `as_if_dot2_avx512_loop`: return
+contract, memory frame and the value in every lane. -/
 theorem dot2_avx512_loop_correct (p : Permissions) (s : Machine) (n : Nat)
     (h_n : (s.reg rcx).toNat = n)
     (h_a : (s.reg rdi).toNat + 64 * n < 2 ^ 64)

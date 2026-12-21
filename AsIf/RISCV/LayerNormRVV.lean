@@ -2,20 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.LayerNormNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 LayerNorm Pass-1 (Sum) & Pass-2 (Centered Variance)**
-Verification (`AsIf.RISCV.LayerNormRVV`) + **4th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+LayerNorm sum and centered-variance passes, one e32,m1 step: the 22 bytes of
+`as_if_layernorm_sum_rvv_step` and 30 bytes of `as_if_layernorm_var_rvv_step`
+(`kernels/riscv/layernorm_rvv.S`).
 
-  - Pass 1 (Sum):      **`x86-64 AVX-512F (61 B) == ARM64 NEON (32 B) == RISC-V RVV 1.0 (22 B)`**
-  - Pass 2 (Variance): **`x86-64 AVX-512F (91 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 (30 B)`**
+`rvv_layernorm_sum_correct` and `rvv_layernorm_var_correct` cover every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-1. Decodes all 22 raw ELF `.text` bytes of `as_if_layernorm_sum_rvv_step`
-   (SHA-256 `40067c6cedd44470...`) and all 30 raw bytes of `as_if_layernorm_var_rvv_step`
-   (SHA-256 `a76104abdc6395de...`) via `AsIf.RISCV.ISA.decodeBytes`.
-2. Proves Vector-Length-Agnostic correctness (`rvv_layernorm_sum_correct`,
-   `rvv_layernorm_var_correct`) for **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, …`)
-   with full memory frame isolation outside `[acc, acc + 4*vl)` and LP64D ABI preservation.
-3. Proves **`rvv_layernorm_sum_eq_neon`** (`rfl`), **`rvv_layernorm_var_eq_neon`** (`rfl`),
-   **`three_isa_layernorm_sum_equiv`**, and **`three_isa_layernorm_var_equiv`**!
+The RVV and NEON lane functions have the same definition.
+`three_isa_layernorm_sum_equiv` and `three_isa_layernorm_var_equiv` add the
+x86 lane function when the listed inputs and intermediate results are finite.
+They equate lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.LayerNormRVV
@@ -138,10 +135,8 @@ theorem rvv_layernorm_var_eq_neon (mu acc x : DWord) :
     varLaneRvv mu acc x = AsIf.AArch64.LayerNormNEON.varLaneNeon mu acc x :=
   rfl
 
-/-- **3-ISA Raw-ELF `LayerNorm` Pass-1 Sum Equivalence Theorem**:
-  - **x86-64 AVX-512F** (`AsIf.X86.LayerNorm.bytesSum32`, 61 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.LayerNormNEON.bytesSum`, 32 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.LayerNormRVV.bytesSum`, 22 B, VLA for all `VLEN ≥ 128`) -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_layernorm_sum_equiv (acc x : DWord)
     (hacc : AsIf.AArch64.EFTDot2NEON.isFinite32 acc)
     (hx : AsIf.AArch64.EFTDot2NEON.isFinite32 x) :
@@ -150,10 +145,8 @@ theorem three_isa_layernorm_sum_equiv (acc x : DWord)
       AsIf.X86.ISA.FloatOps.add32 acc x :=
   ⟨rfl, AsIf.AArch64.LayerNormNEON.neon_layernorm_sum_eq_avx512 acc x hacc hx⟩
 
-/-- **3-ISA Raw-ELF `LayerNorm` Pass-2 Centered-Variance Equivalence Theorem**:
-  - **x86-64 AVX-512F** (`AsIf.X86.LayerNorm.bytesVar32`, 91 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.LayerNormNEON.bytesVar`, 40 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.LayerNormRVV.bytesVar`, 30 B, VLA for all `VLEN ≥ 128`) -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_layernorm_var_equiv (mu acc x : DWord)
     (hmu : AsIf.AArch64.EFTDot2NEON.isFinite32 mu)
     (hacc : AsIf.AArch64.EFTDot2NEON.isFinite32 acc)

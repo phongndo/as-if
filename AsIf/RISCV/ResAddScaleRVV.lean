@@ -2,11 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.ResAddScaleNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Fused Pre-Norm Residual Add-and-Scale**
-(`AsIf.RISCV.ResAddScaleRVV`, `kernels/riscv/res_add_scale_rvv.S`, 34 bytes,
-SHA-256 `928b79cd3e4b1f6a...`) + **22nd Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Residual add followed by a scale, `r + x` and `(r + x) * s`, one e32,m1 step:
+the 34 bytes of `as_if_res_add_scale_rvv_step`
+(`kernels/riscv/res_add_scale_rvv.S`).
 
-  **`x86-64 AVX-512F (46 B) == ARM64 NEON (44 B) == RISC-V RVV 1.0 VLA (34 B)`**
+`rvv_res_add_scale_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_res_add_scale_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.ResAddScaleRVV
@@ -93,11 +99,8 @@ theorem rvv_res_add_scale_correct (s : State)
 theorem rvv_res_add_scale_eq_neon (sc r x : DWord) :
     resAddScaleRvv sc r x = AsIf.AArch64.ResAddScaleNEON.resAddScaleNeon sc r x := rfl
 
-/-- **22nd Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_res_add_scale_rvv_step` (34 B RISC-V RVV 1.0 VLA) ==
-`as_if_res_add_scale_neon_loop` (44 B ARM64 NEON) ==
-`as_if_res_add_scale16_avx512` (46 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_res_add_scale_equiv (sc r x : DWord)
     (hsc  : AsIf.AArch64.EFTDot2NEON.isFinite32 sc)
     (hr   : AsIf.AArch64.EFTDot2NEON.isFinite32 r)

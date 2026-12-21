@@ -2,24 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.LayerNormAffineNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 LayerNorm Pass-3 Exact Affine Verification**
-(`AsIf.RISCV.LayerNormAffineRVV`) + **10th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+LayerNorm affine pass `((x - mu) * inv_std) * gamma + beta`, one e32,m1 step:
+the 46 bytes of `as_if_ln_affine_rvv_step`
+(`kernels/riscv/layernorm_affine_rvv.S`).
 
-  **`x86-64 AVX-512F (64 B) == ARM64 NEON (56 B) == RISC-V RVV 1.0 (46 B)`**
+`rvv_ln_affine_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-Completes ALL THREE PASSES of `LayerNorm` (Pass 1 Sum, Pass 2 Centered Variance,
-Pass 3 Strictly-Unfused Affine Normalization) in decoded raw ELF machine code
-across all three ISAs!
-
-1. Decodes all 46 raw ELF `.text` bytes of `as_if_ln_affine_rvv_step`
-   (`kernels/riscv/layernorm_affine_rvv.S`, SHA-256 `3c40f36f261ad3fe...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_ln_affine_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`, with full memory frame isolation outside
-   `[out, out + 4*vl)` and LP64D ABI callee-saved register preservation.
-3. Proves **`rvv_ln_affine_eq_neon`** (`rfl` across all $2^{32}$ inputs!) and
-   **`three_isa_ln_affine_equiv`** equating all 3 raw ELF/Mach-O binaries!
+The RVV and NEON lane functions have the same definition.
+`three_isa_ln_affine_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.LayerNormAffineRVV
@@ -65,7 +58,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Strictly unfused RISC-V RVV 1.0 LayerNorm Pass-3 affine lane transform. -/
+/-- Lane function of the RVV leaf. Every operation is rounded separately. -/
 def lnAffineLaneRvv (mu invStd x g b : DWord) : DWord :=
   fadd32 (fmul32 (fmul32 (fsub32 x mu) invStd) g) b
 
@@ -112,11 +105,8 @@ theorem rvv_ln_affine_eq_neon (mu invStd x g b : DWord) :
     lnAffineLaneRvv mu invStd x g b =
       AsIf.AArch64.LayerNormAffineNEON.lnAffineLaneNeon mu invStd x g b := rfl
 
-/-- **10th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_ln_affine_rvv_step` (46 B RISC-V RVV 1.0 VLA) ==
-`as_if_ln_affine_neon_loop` (56 B ARM64 NEON) ==
-`as_if_ln_affine16_avx512` (64 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_ln_affine_equiv (mu invStd x g b : DWord)
     (hmu : mu.toNat % 0x80000000 < 0x7f800000)
     (hinv : invStd.toNat % 0x80000000 < 0x7f800000)

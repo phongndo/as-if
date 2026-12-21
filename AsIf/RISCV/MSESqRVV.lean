@@ -2,11 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.MSESqNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused MSE / L2 Squared-Error**
-(`AsIf.RISCV.MSESqRVV`, `kernels/riscv/mse_sq_rvv.S`, 26 bytes,
-SHA-256 `224fa3377c275ae8...`) + **28th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Squared difference `(pred - target) * (pred - target)`, one e32,m1 step: the
+26 bytes of `as_if_mse_sq_rvv_step` (`kernels/riscv/mse_sq_rvv.S`).
 
-  **`x86-64 AVX-512F (34 B) == ARM64 NEON (36 B) == RISC-V RVV 1.0 VLA (26 B)`**
+`rvv_mse_sq_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_mse_sq_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.MSESqRVV
@@ -81,12 +85,8 @@ theorem rvv_mse_sq_correct (s : State) :
 theorem rvv_mse_sq_eq_neon (pred target : DWord) :
     mseSqRvv pred target = AsIf.AArch64.MSESqNEON.mseSqNeon pred target := rfl
 
-/-- **28th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_mse_sq_rvv_step` (26 B RISC-V RVV 1.0 VLA) ==
-`as_if_mse_sq_neon_loop` (36 B ARM64 NEON) ==
-`as_if_mse_sq16_avx512` (34 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-zero-MSE-loss invariance (`+0.0f` vs algebraic FMA `+2^-46 = 0x28800000`!)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_mse_sq_equiv (pred target : DWord)
     (hp : AsIf.AArch64.EFTDot2NEON.isFinite32 pred)
     (ht : AsIf.AArch64.EFTDot2NEON.isFinite32 target)

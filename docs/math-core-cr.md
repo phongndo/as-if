@@ -123,10 +123,11 @@ polynomial, the table search or a compiler.
   supply that hypothesis. In [MathCoreCR](../AsIf/Optimizations/MathCoreCR.lean),
   `applyHardTable_exact` has the same form, and the Payne–Hanek alignment
   lemma is a bound on exponents. It mentions neither the π words nor `x`.
-- **Order templates and literal checks.** Most `*Compare` modules state facts
-  about an arbitrary monotone map on integers, or compare literals supplied in
-  the statement. They do not define the function they are named after.
-  [Verification tiers](verification-tiers.md) classifies them.
+- **Order templates.** [CompareTemplates](../AsIf/Optimizations/CompareTemplates.lean)
+  and most `*Compare` modules for these functions state facts about an arbitrary
+  monotone map on integers. They do not define the function they are named
+  after. The modules for sigmoid, softplus, the normal CDF, exp2m1 and log2p1
+  also prove how a few specific inputs round.
 
 The LLVM passes that rewrite comparisons of these functions are a separate
 subject with separate preconditions. See the [compiler audit](compiler-audit.md).

@@ -1,21 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Pure-FP32 48-Bit Double-Float Scaled Reciprocal Square Root
-(`DFRsqrt`)** (`AsIf.X86.DFRsqrt`, `kernels/x86_64/df_rsqrt.S`, 106 bytes,
-SHA-256 `0984a01d41b8d23a...`), **39th Complete 3-ISA Raw-ELF Equivalence Pillar**
-completing the **FULL 3-ISA Raw-ELF Algebraic + Normalization Double-Float Core
-`{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul, DFDiv, DFSqrt, DFRsqrt}`**!
+Double-word binary32 `scale / sqrt x`, on 16 lanes: the 106 bytes of
+`as_if_df_rsqrt16_avx512` (`kernels/x86_64/df_rsqrt.S`).
 
-Directly decodes all 106 raw ELF `.text` bytes of `as_if_df_rsqrt16_avx512` via
-`AsIf.X86.ISA.decodeAt` (ZERO approximate `vrsqrt14ps` instructions!) and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer in-place memory frame preservation outside
-   `[xh_io, xh_io + 64) ∪ [xl_io, xl_io + 64)`.
-3. Exact 11-FP-op hardware-FMA Karp-Markstein `scale / sqrt(xh, xl)` across all 16 lanes.
-4. **`dfrsqrt_recovers_48bit_inv_sqrt2`**: constructive IEEE-754 proof that
-   `1.0f / sqrt(2.0f, 0.0f)` recovers BOTH `rh = 0x3f3504f3` (`1/√2`) AND a nonzero
-   low tail `rl ≠ 0` (`48` full bits of `1/√2`), strictly beating plain FP32 `1/sqrt(2)`!
+Under the access and disjointness hypotheses of `df_rsqrt16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`dfrsqrt_recovers_48bit_inv_sqrt2` shows that the low word is nonzero for `1 /
+sqrt 2`.
 -/
 
 namespace AsIf.X86.DFRsqrt
@@ -69,7 +63,7 @@ private def ops : List Instr :=
 theorem decode_df_rsqrt16 : decodeAt bytesDFRsqrt16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- High-part output `rh` of pure-FP32 48-bit `scale / sqrt(xh, xl)` on x86-64 AVX-512F. -/
+/-- High word of `sc / sqrt (xh, xl)`. -/
 def dfRsqrtHiX86 (sc xh xl : DWord) : DWord :=
   let s0 := sqrt32 xh
   let r0 := fma32Lane .fnmadd231 xh s0 s0
@@ -82,7 +76,7 @@ def dfRsqrtHiX86 (sc xh xl : DWord) : DWord :=
   let q2 := div32 t1 s0
   add32 q1 q2
 
-/-- Low-part output `rl` of pure-FP32 48-bit `scale / sqrt(xh, xl)` on x86-64 AVX-512F. -/
+/-- Low word of `sc / sqrt (xh, xl)`. -/
 def dfRsqrtLoX86 (sc xh xl : DWord) : DWord :=
   let s0 := sqrt32 xh
   let r0 := fma32Lane .fnmadd231 xh s0 s0
@@ -96,9 +90,8 @@ def dfRsqrtLoX86 (sc xh xl : DWord) : DWord :=
   let rh := add32 q1 q2
   sub32 q2 (sub32 rh q1)
 
-/-- Constructive IEEE-754 proof that `DFRsqrt` recovers 48 bits of `1/sqrt(2)`:
-`1.0f / sqrt(2.0f, 0.0f)` produces `rh = 0x3f3504f3` AND a nonzero low tail `rl ≠ 0`,
-strictly beating plain FP32 `div32 1.0f (sqrt32 2.0f)`! -/
+/-- For `1 / sqrt 2` the high word is `0x3f3504f3` and the low word is not zero.
+The statement gives no error bound. -/
 theorem dfrsqrt_recovers_48bit_inv_sqrt2 :
     let one : DWord := BitVec.ofNat 32 0x3f800000
     let two : DWord := BitVec.ofNat 32 0x40000000
@@ -129,7 +122,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32,
     dfRsqrtHiX86, dfRsqrtLoX86, k0, z0, z1, z2, z3, z4, z5, rdi, rsi]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_df_rsqrt16_avx512` (106 B)**. -/
+/-- Modeled execution of the 106 bytes of `as_if_df_rsqrt16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem df_rsqrt16_avx512_correct {p : Permissions} {s : Machine}
     (hp_xhr : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_xhw : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

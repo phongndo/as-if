@@ -6,6 +6,13 @@ indices 0..31 name 512-bit vectors, each with 16 binary32 lanes. The
 decoder never uses a larger register or lane. Narrow destinations zero
 the rest of the vector. Memory accesses use `base + rax + disp` and
 require an explicit, nonwrapping read permission. There are no stores.
+
+The decoder accepts four kinds of floating-point instruction. VDPBF16PS ignores
+MXCSR. VADDPS, VADDPD and VCVTPD2PS carry embedded round-to-nearest with
+exceptions suppressed, and VCVTPS2PD carries exception suppression. The rounding
+control in MXCSR therefore has no effect. DAZ and FTZ still apply to the last
+four, so the theorems that use them assume both clear with a field named
+`gradual`. All four rounding controls are covered.
 -/
 
 namespace AsIf.X86.Dot

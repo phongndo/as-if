@@ -2,49 +2,30 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.OnlineSoftmax
 
 /-!
-ISA-independent Formal Verification of **Bit-Exact Quantized LLM Linear Layers**:
-1. **`Q4_0 × Q8_0` Group-32 Block-Quantized Dot Product** (used in `llama.cpp`,
-   `ggml`, `MLX`, `vLLM`):
-   - `int4_int8_block32_bound`: for any 32 signed 4-bit weights `q_w[i] ∈ [-8, 7]`
-     and signed 8-bit activations `q_x[i] ∈ [-128, 127]`, the exact integer block
-     dot product `D = ∑ q_w[i] * q_x[i]` satisfies `|D| ≤ 32,768 < 2^24`.
-   - `block32_int_exact_f32`: every integer magnitude `m ≤ 32,768` lies on the exact
-     IEEE-754 `binary32` grid (zero rounding error on `int32 → float` conversion).
-   - `vnni_unsigned_bias_identity`: proves the x86-64 AVX-512 VNNI (`VPDPBUSD`)
-     unsigned-weight shift identity:
-       `∑ (q_w[i] + 8) * q_x[i] - 8 * ∑ q_x[i] = ∑ q_w[i] * q_x[i]`
-     exactly in integer arithmetic (no overflow, bit-identical to ARM64 `SDOT`,
-     Vulkan RDNA 2 `Int32`, and Metal 4 `int`!).
-   - `block32_tree_eq_seq`: because integer addition is associative and commutative,
-     the 32-element block dot product is 100% invariant to SIMD width and reduction
-     order (1-wide scalar = 4-wide SDOT = 16-wide VNNI = 32-wide GPU warp!).
-   - `q4_q8_gemm_batch_invariant`: batch-size (`B = 1` decode vs `B = 64` prefill)
-     and cross-silicon invariance of quantized LLM linear projections.
-2. **OCP Microscaling (`MXINT4` / `MXFP4` `E8M0` Power-of-Two Block Scales)**:
-   - `mxfp4_e8m0_mul_factor_exact` & `mxfp4_e8m0_add_factor_exact`: proves that
-     power-of-two `E8M0` block scales factor out of binary32 dequant-dot products
-     **bit-for-bit exactly**, eliminating 32 dequant multiplies per block!
+Integer dot products of 4-bit weights and 8-bit activations, their exact
+conversion to binary32, and a list model of the quantized matrix product. The
+integer laws are over unbounded `Int`. `int4_int8_block32_bound` shows that a
+block of 32 fits in 32 bits and converts exactly. The batch and panel theorems
+at the end are `List.map` and `rfl` facts about the model. Kernels have their
+own theorems in the ISA directories.
 -/
 
 namespace AsIf.QuantDot
 
 open AsIf AsIf.Grid AsIf.Format AsIf.IEEE754 AsIf.OnlineSoftmax
 
-/-- Exact integer inner product of two equal-length lists of integers. -/
+/-- Sum of products, up to the shorter length. -/
 def intDot : List Int → List Int → Int
   | [], _ => 0
   | _, [] => 0
   | a :: as, b :: bs => a * b + intDot as bs
 
-/-- Exact sum of a list of integers. -/
+/-- Sum of a list. -/
 def intSum : List Int → Int
   | [] => 0
   | x :: xs => x + intSum xs
 
-/-- **AVX-512 VNNI (`VPDPBUSD`) Unsigned-Bias Exact Identity**:
-Shifting signed 4-bit weights `q_w ∈ [-8, 7]` by `+8` into unsigned `u_w = q_w + 8 ∈ [0, 15]`
-for x86-64 `VPDPBUSD` (`uint8 × int8 → int32`) and subtracting `8 * ∑ q_x` recovers the
-**exact** signed integer dot product `∑ q_w * q_x` with zero error for ANY length! -/
+/-- Adding 8 to each weight adds 8 times the activation sum. -/
 theorem vnni_unsigned_bias_identity (qw qx : List Int) (hlen : qw.length = qx.length) :
     intDot (qw.map (· + 8)) qx - 8 * intSum qx = intDot qw qx := by
   induction qw generalizing qx with
@@ -63,8 +44,7 @@ theorem vnni_unsigned_bias_identity (qw qx : List Int) (hlen : qw.length = qx.le
       have hdist : 8 * (x + intSum xs) = 8 * x + 8 * intSum xs := Int.mul_add 8 x (intSum xs)
       omega
 
-/-- Exact magnitude bound for any `k`-element `INT4 × INT8` dot product:
-if `|w_i| ≤ 8` and `|x_i| ≤ 128` for all elements, then `|intDot qw qx| ≤ 1024 * qw.length`. -/
+/-- The magnitude is at most 1024 per element. -/
 theorem int4_int8_dot_bound (qw qx : List Int) (hlen : qw.length = qx.length)
     (hw : ∀ w ∈ qw, -8 ≤ w ∧ w ≤ 8)
     (hx : ∀ x ∈ qx, -128 ≤ x ∧ x ≤ 128) :
@@ -93,8 +73,7 @@ theorem int4_int8_dot_bound (qw qx : List Int) (hlen : qw.length = qx.length)
       simp only [intDot, List.length_cons]
       omega
 
-/-- **Group-32 `Q4_0 × Q8_0` Exact Bound (`|D| ≤ 32,768 < 2^24`)**:
-A 32-element `INT4 × INT8` dot product NEVER overflows `INT32` AND NEVER exceeds `2^24`! -/
+/-- The magnitude for 32 elements is at most 32768. -/
 theorem int4_int8_block32_bound (qw qx : List Int)
     (hlw : qw.length = 32) (hlx : qx.length = 32)
     (hw : ∀ w ∈ qw, -8 ≤ w ∧ w ≤ 8)
@@ -104,8 +83,7 @@ theorem int4_int8_block32_bound (qw qx : List Int)
   rw [hlw] at hb
   exact hb
 
-/-- Exact integer-sum append law (proving split-block / SIMD-lane / tree reduction
-invariance for `INT4 × INT8` block dot products: scalar = SDOT = VNNI = GPU!). -/
+/-- The product splits at any position. -/
 theorem intDot_append (w₁ w₂ x₁ x₂ : List Int) (h1 : w₁.length = x₁.length) :
     intDot (w₁ ++ w₂) (x₁ ++ x₂) = intDot w₁ x₁ + intDot w₂ x₂ := by
   induction w₁ generalizing x₁ with
@@ -121,10 +99,7 @@ theorem intDot_append (w₁ w₂ x₁ x₂ : List Int) (h1 : w₁.length = x₁.
       simp only [List.cons_append, intDot, ih xs h1]
       omega
 
-/-- **Exact `binary32` Representability of Every Integer `m ≤ 2^24`** (in particular
-every `Q4_0 × Q8_0` block dot product `|D| ≤ 32,768`):
-there exists a `binary32` magnitude index `k < binary32.inf` whose exact grid value
-equals `m * 2^149` (i.e., `RN((float)m) == m` with **ZERO rounding error**!). -/
+/-- Every natural number up to `2^24` is a binary32 value. -/
 theorem nat_le_2_24_exact_binary32 (m : Nat) (hm : m ≤ 2 ^ 24) :
     ∃ k < Format.binary32.inf, Grid.value Format.binary32.n k = m * 2 ^ Format.binary32.q := by
   rcases Nat.eq_zero_or_pos m with rfl | hpos
@@ -182,10 +157,8 @@ theorem nat_le_2_24_exact_binary32 (m : Nat) (hm : m ≤ 2 ^ 24) :
       dsimp only [mant, expField, shift]
       rw [Nat.mul_assoc, ← Nat.pow_add, show 23 - e + (127 + e - 1) = 149 by omega]
 
-/-- **OCP Microscaling (`MXINT4` / `MXFP4` `E8M0`) Exact Scale-Factoring Theorem**:
-When a block scale is a pure power of two `2^(-s)` (`scaleDown`), factoring it out of
-every binary32 weight multiply and across block additions preserves **ALL 32 IEEE-754 BITS**
-(eliminating 32 dequant multiplies per block with zero rounding difference!). -/
+/-- Scaling a factor by `2^(-s)` scales the rounded product by `2^(-s)` while
+both stay normal. -/
 theorem mxfp4_e8m0_mul_factor_exact (f : Format) (heven : f.n % 2 = 0) (mode : RMode) (nan : Nat)
     {q x s : Nat}
     (hq_norm : f.n + s * f.n ≤ q % f.sign) (hq_fin : q % f.sign < f.inf)
@@ -196,11 +169,7 @@ theorem mxfp4_e8m0_mul_factor_exact (f : Format) (heven : f.n % 2 = 0) (mode : R
       scaleDown f (IEEE754.fmul f mode nan q x) s :=
   (fmul_scaleDown_distrib f heven mode nan hq_norm hq_fin hx_fin hp_norm hp_fin).symm
 
-/-- **Canonical `Q4_0 × Q8_0` Linear Projection (`q4q8DotRow`)**:
-Given `K / 32` weight blocks `(sw_b, qw_b)` and activation blocks `(sx_b, qx_b)`:
-each block computes the exact order-independent `INT32` dot product `D_b = intDot qw_b qx_b`,
-converts `D_b` losslessly to binary32, multiplies by `fmul(sw_b, sx_b)`, and accumulates
-across blocks in canonical fixed order. -/
+/-- A binary32 scale and its integers. -/
 structure QBlock where
   scale : Nat -- binary32 bit pattern of block scale
   quants : List Int
@@ -220,62 +189,43 @@ def q4q8LinearBatch (nan : Nat) (intToF32 : Int → Nat)
     (W : List (List QBlock)) (X : List (List QBlock)) : List (List Nat) :=
   X.map fun xRow => W.map fun wRow => q4q8DotRow nan intToF32 wRow xRow
 
-/-- **Batch-Size Invariance of Quantized LLM Linear Layers (`q4_q8_gemm_batch_invariant`)**:
-Evaluating any token `X[b]` inside a prefill batch of size `B` (`B = 64`) produces
-**BIT-FOR-BIT IDENTICAL** output logits across all output channels as decoding `X[b]`
-alone (`B = 1`)! -/
+/-- Entry `b` of the batch is the result for entry `b`. This is indexing into
+`List.map`. -/
 theorem q4_q8_gemm_batch_invariant (nan : Nat) (intToF32 : Int → Nat)
     (W : List (List QBlock)) (X : List (List QBlock)) (b : Nat) (hb : b < X.length) :
     (q4q8LinearBatch nan intToF32 W X)[b]'(by simp [q4q8LinearBatch, hb]) =
       W.map fun wRow => q4q8DotRow nan intToF32 wRow (X[b]'hb) := by
   simp [q4q8LinearBatch]
 
-/-- **4×4 Lane-Transpose Horizontal Sum Identity (`vnni_transpose4x4_sum`)**:
-In the Zen 5 AVX-512 VNNI packed 16-row microkernel (`asif_vnni_reduce16`), folding four
-32-bit partial sums `[a0, a1, a2, a3]` via `unpacklo/hi_epi32 + add` followed by
-`unpacklo/hi_epi64 + add` computes `(a0 + a2) + (a1 + a3)`, which equals the exact
-4-lane integer sum `a0 + a1 + a2 + a3` with zero rounding or overflow drift. -/
+/-- Pairing four integers as `(a0 + a2) + (a1 + a3)` keeps their sum. -/
 theorem vnni_transpose4x4_sum (a0 a1 a2 a3 : Int) :
     (a0 + a2) + (a1 + a3) = a0 + a1 + a2 + a3 := by
   omega
 
-/-- **16-Lane Transpose Permutation (`perm16`)**:
-Maps lane `i ∈ [0, 15]` of `asif_vnni_reduce16` to output row offset `(i % 4) * 4 + i / 4`
-inside a 16-row packed panel (`{0,4,8,12, 1,5,9,13, 2,6,10,14, 3,7,11,15}`). -/
+/-- Row that lane `i` holds after the transpose. -/
 def perm16 (i : Nat) : Nat := (i % 4) * 4 + i / 4
 
 theorem perm16_lt {i : Nat} (hi : i < 16) : perm16 i < 16 := by
   unfold perm16; omega
 
-/-- **`perm16` Is an Exact Involution (`perm16_involutive`)**:
-Applying the exact same `_mm512_permutexvar_ps` index table `perm16` once after the
-`nb`-block accumulation loop restores every row `0..15` to its exact canonical index. -/
+/-- Applying the permutation twice restores every row. -/
 theorem perm16_involutive {i : Nat} (hi : i < 16) : perm16 (perm16 i) = i := by
   unfold perm16; omega
 
-/-- **Packed Panel Step Function**:
-Updates `T` independent cell accumulators in parallel across a single block `b`
-(e.g. `16 rows × 8 tokens = 128 cells` in `asif_q4_panel16_t8`). -/
+/-- Add one block to one accumulator. -/
 def tiledStepCell (nan : Nat) (intToF32 : Int → Nat)
     (acc : Nat) (wb xb : QBlock) : Nat :=
   IEEE754.fadd .binary32 .rn nan acc (q4q8BlockContrib nan intToF32 wb xb)
 
-/-- **Packed-Panel Parallel-Accumulator Tile Equivalence (`q4q8_tiled_panel_eq_rowwise`)**:
-Advancing an arbitrary panel of `(wRow, xRow)` cell pairs in lockstep over blocks
-`b = 0, 1, ..., nb - 1` (reusing unpacked weights across `T` tokens and unpacked
-activations across `16` rows, and fusing QKV or Gate+Up dispatches) produces the
-**EXACT BIT-FOR-BIT IDENTICAL** output vector as evaluating `q4q8DotRow` independently
-on every cell! -/
+/-- Each cell of the panel is the row product, by definition. The model has no
+interleaving of cells. -/
 theorem q4q8_tiled_panel_eq_rowwise (nan : Nat) (intToF32 : Int → Nat)
     (cells : List (List QBlock × List QBlock)) :
     cells.map (fun c => (c.1.zip c.2).foldl (fun a p => tiledStepCell nan intToF32 a p.1 p.2) 0) =
       cells.map (fun c => q4q8DotRow nan intToF32 c.1 c.2) := by
   rfl
 
-/-- **Panel-Partitioned & Multi-Matrix Fused Dispatch Equivalence (`q4q8_multi_matrix_eq_concat`)**:
-Fusing `W_q, W_k, W_v` (or `W_gate, W_up`) into a single thread-pool row-panel dispatch
-over `W₁ ++ W₂` produces the exact concatenation of independent row-wise projections
-for every token in batch `X`! -/
+/-- Mapping over two stacked matrices is the append of the two maps. -/
 theorem q4q8_multi_matrix_eq_concat (nan : Nat) (intToF32 : Int → Nat)
     (W₁ W₂ : List (List QBlock)) (xRow : List QBlock) :
     (W₁ ++ W₂).map (fun wRow => q4q8DotRow nan intToF32 wRow xRow) =

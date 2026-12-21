@@ -13,6 +13,7 @@ structure Args (d : Layout) (s : State) : Prop where
   leftEnd : (s.reg rdi).toNat + 2*d.k*d.m < 2^64
   rightEnd : (s.reg rsi).toNat + 2*d.k*d.n < 2^64
   slotEnd : (s.reg rsp).toNat + 8 < 2^64
+  /-- DAZ and FTZ are clear. The rounding control may have any value. -/
   gradual : s.mxcsr &&& 0x8040 = 0
 
 def left (s : State) (d : Layout) (i : Nat) := source s.mem (baseA s (i%d.m))

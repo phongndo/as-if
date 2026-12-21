@@ -8,7 +8,7 @@ weights. For binary32 cutoff examples see SamplingCDF and SamplingShift.
 
 namespace AsIf.Sampling.NucleusPhilox
 
-/-! ### 1. Exact `Philox4x32-10` Counter-Based PRNG -/
+/-! ### Philox4x32-10 -/
 
 def M0 : UInt32 := 0xD2511F53
 def M1 : UInt32 := 0xCD9E8D57
@@ -27,12 +27,12 @@ structure Key2 where
   k1 : UInt32
   deriving DecidableEq, Repr
 
-/-- Exact 32×32 → (hi32, lo32) unsigned widening multiply. -/
+/-- High and low half of a 32-bit product. -/
 def mulHiLo32 (a b : UInt32) : UInt32 × UInt32 :=
   let p : UInt64 := a.toUInt64 * b.toUInt64
   ((p >>> 32).toUInt32, p.toUInt32)
 
-/-- Parametric single Philox4x32 Feistel-like SPN round. -/
+/-- One Philox4x32 round with the multipliers as parameters. -/
 def philoxRoundWith (m0 m1 : UInt32) (c : Ctr4) (k : Key2) : Ctr4 :=
   let (hi0, lo0) := mulHiLo32 m0 c.c0
   let (hi1, lo1) := mulHiLo32 m1 c.c2
@@ -41,30 +41,30 @@ def philoxRoundWith (m0 m1 : UInt32) (c : Ctr4) (k : Key2) : Ctr4 :=
     c2 := (hi0 ^^^ c.c3) ^^^ k.k1
     c3 := lo0 }
 
-/-- Single Philox4x32 Feistel-like SPN round. -/
+/-- One Philox4x32 round. -/
 def philoxRound (c : Ctr4) (k : Key2) : Ctr4 :=
   philoxRoundWith M0 M1 c k
 
-/-- Key Weyl schedule bump between rounds. -/
+/-- Key change between rounds. -/
 def bumpKey (k : Key2) : Key2 :=
   { k0 := k.k0 + W0, k1 := k.k1 + W1 }
 
-/-- `n`-round Philox4x32 generator (structurally recursive on `n` via `Nat.rec`). -/
+/-- `n` rounds. -/
 def philoxRounds : Nat → Ctr4 → Key2 → Ctr4
   | 0 => fun c _ => c
   | m + 1 => fun c k => philoxRounds m (philoxRound c k) (bumpKey k)
 
-/-- Production 10-round `Philox4x32-10` counter-based PRNG. -/
+/-- Philox4x32 with 10 rounds. -/
 def philox4x32_10 (c : Ctr4) (k : Key2) : Ctr4 :=
   philoxRounds 10 c k
 
-/-- Official Random123 KAT vector #1 (`ctr = 0`, `key = 0`). -/
+/-- Random123 known answer for a zero counter and key. -/
 theorem philox4x32_10_kat_zero :
     philox4x32_10 ⟨0, 0, 0, 0⟩ ⟨0, 0⟩ =
       ⟨0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8⟩ := by
   decide +kernel
 
-/-- Official Random123 KAT vector #2 (`ctr = 0xffffffff..`, `key = 0xffffffff..`). -/
+/-- Random123 known answer for all ones. -/
 theorem philox4x32_10_kat_ones :
     philox4x32_10 ⟨0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff⟩ ⟨0xffffffff, 0xffffffff⟩ =
       ⟨0x408f276d, 0x41c83b0e, 0xa20bc7c6, 0x6d5451fd⟩ := by
@@ -77,7 +77,7 @@ def M1_INV : UInt32 := 0x6D7CAE67
 theorem M0_inv_ok : M0 * M0_INV = 1 := by decide +kernel
 theorem M1_inv_ok : M1 * M1_INV = 1 := by decide +kernel
 
-/-- Parametric exact inverse of a single Philox4x32 round. -/
+/-- Inverse of a round with the multipliers as parameters. -/
 def philoxRoundInvWith (m0 m1 m0Inv m1Inv : UInt32) (y : Ctr4) (k : Key2) : Ctr4 :=
   let c0 := y.c3 * m0Inv
   let c2 := y.c1 * m1Inv
@@ -88,7 +88,7 @@ def philoxRoundInvWith (m0 m1 m0Inv m1Inv : UInt32) (y : Ctr4) (k : Key2) : Ctr4
     c2 := c2
     c3 := (y.c2 ^^^ k.k1) ^^^ hi0 }
 
-/-- Exact inverse of a single Philox4x32 round. -/
+/-- Inverse of a round. -/
 def philoxRoundInv (y : Ctr4) (k : Key2) : Ctr4 :=
   philoxRoundInvWith M0 M1 M0_INV M1_INV y k
 
@@ -109,7 +109,7 @@ private theorem xor_cancel_right (a b c : UInt32) : (((a ^^^ b) ^^^ c) ^^^ c) ^^
       BitVec.xor_comm a.toBitVec b.toBitVec,
       BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
-/-- Helper parametric round invertibility (avoids unfolding 32-bit constants during `rw`). -/
+/-- The parameters keep the constants folded during rewriting. -/
 private theorem philoxRound_left_inv_gen (m0 m1 m0Inv m1Inv : UInt32)
     (hm0 : m0 * m0Inv = 1) (hm1 : m1 * m1Inv = 1) (c : Ctr4) (k : Key2) :
     philoxRoundInvWith m0 m1 m0Inv m1Inv (philoxRoundWith m0 m1 c k) k = c := by
@@ -130,7 +130,7 @@ private theorem philoxRound_left_inv_gen (m0 m1 m0Inv m1Inv : UInt32)
       _ = c2 := UInt32.one_mul c2
   rw [hc0, hc2, xor_cancel_right, xor_cancel_right]
 
-/-- Every Philox4x32 round is strictly left-invertible (hence injective / bijective on `(UInt32)^4`). -/
+/-- The inverse undoes a round, so a round is injective in the counter. -/
 theorem philoxRound_left_inv (c : Ctr4) (k : Key2) :
     philoxRoundInv (philoxRound c k) k = c :=
   philoxRound_left_inv_gen M0 M1 M0_INV M1_INV M0_inv_ok M1_inv_ok c k
@@ -190,14 +190,14 @@ theorem u32_to_unit_f32_lt_one (u : UInt32) : (u >>> 8).toNat < 2 ^ 24 := by
   have hu : u.toNat < 2 ^ 32 := u.toBitVec.isLt
   omega
 
-/-! ### 2. Canonical Deterministic Candidate Ordering `(score_desc, token_id_asc)` -/
+/-! ### Order of candidates -/
 
 structure Candidate where
   score : Nat   -- monotone IEEE-754 ordinal of probability/logit
   id    : Nat   -- vocabulary token ID
   deriving DecidableEq, Repr
 
-/-- Strict canonical order: higher score first; ties broken by smaller token ID. -/
+/-- Higher score first, then the smaller token ID. -/
 def candLt (a b : Candidate) : Prop :=
   b.score < a.score ∨ (a.score = b.score ∧ a.id < b.id)
 
@@ -226,9 +226,9 @@ theorem candLt_trichotomy (a b : Candidate) : candLt a b ∨ a = b ∨ candLt b 
         · have hieq : ia = ib := by omega
           exact Or.inr (Or.inl (by subst hseq hieq; rfl))
 
-/-! ### 3. `Top-P` (Nucleus) Cutoff, `Min-P` Survival, & 1-ULP Drift Refutation -/
+/-! ### Top-p and min-p -/
 
-/-- Exact prefix sum of scaled integer/fixed-point probabilities `p : Nat → Nat` over `0..k`. -/
+/-- Sum of the weights `0` to `k`. -/
 def prefixSum (p : Nat → Nat) : Nat → Nat
   | 0 => p 0
   | k + 1 => prefixSum p k + p (k + 1)
@@ -241,11 +241,11 @@ theorem prefixSum_mono (p : Nat → Nat) : ∀ a b, a ≤ b → prefixSum p a �
     simp only [prefixSum]
     omega
 
-/-- Canonical `Top-P` nucleus cutoff `k*`: smallest index `k` with `prefixSum p k ≥ P`. -/
+/-- The smallest `k` whose prefix sum reaches `P`. -/
 def isTopPCutoff (p : Nat → Nat) (P k : Nat) : Prop :=
   P ≤ prefixSum p k ∧ ∀ j < k, prefixSum p j < P
 
-/-- Uniqueness of the canonical `Top-P` nucleus cutoff `k*`. -/
+/-- There is at most one cutoff. -/
 theorem top_p_cutoff_unique {p : Nat → Nat} {P k₁ k₂ : Nat}
     (h1 : isTopPCutoff p P k₁) (h2 : isTopPCutoff p P k₂) : k₁ = k₂ := by
   cases Nat.lt_or_ge k₁ k₂ with
@@ -261,7 +261,7 @@ theorem top_p_cutoff_unique {p : Nat → Nat} {P k₁ k₂ : Nat}
       omega
     | inr hge2 => omega
 
-/-- Existence of a unique canonical `Top-P` cutoff whenever `prefixSum p n ≥ P`. -/
+/-- If the first `n + 1` weights reach `P`, there is a cutoff. -/
 theorem top_p_cutoff_exists (p : Nat → Nat) (P : Nat) :
     ∀ n, P ≤ prefixSum p n → ∃ k ≤ n, isTopPCutoff p P k
   | 0, h => ⟨0, Nat.le_refl 0, h, fun j hj => by omega⟩
@@ -273,15 +273,12 @@ theorem top_p_cutoff_exists (p : Nat → Nat) (P : Nat) :
       have hm := prefixSum_mono p j n (by omega)
       omega
 
-/-- `Min-P` survival theorem: for threshold `minP ≤ scale` (i.e. `min_p ∈ [0, 1]`),
-the maximum-probability token `pMax` survives `minP * pMax ≤ scale * p_i`! -/
+/-- A maximum passes its own threshold when the ratio is at most 1. -/
 theorem min_p_preserves_argmax (pMax minP scale : Nat) (h : minP ≤ scale) :
     minP * pMax ≤ scale * pMax :=
   Nat.mul_le_mul_right pMax h
 
-/-- Inverse-CDF nucleus selection soundness: if `u < prefixSum p kStar` (renormalized over
-the nucleus `{0, ..., k*}`), then the smallest index `j` with `u < prefixSum p j` satisfies
-`j ≤ kStar`, i.e. sampled token is inside the prefix. -/
+/-- A draw below the prefix sum at `kStar` selects an index of at most `kStar`. -/
 theorem inverse_cdf_in_nucleus (p : Nat → Nat) (u kStar : Nat)
     (hu : u < prefixSum p kStar) :
     ∃ j ≤ kStar, u < prefixSum p j ∧ ∀ i < j, prefixSum p i ≤ u := by

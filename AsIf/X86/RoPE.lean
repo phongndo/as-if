@@ -2,20 +2,14 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.RoPE
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Non-Contracted RoPE Verification**
-(`AsIf.X86.RoPE`, `kernels/x86_64/rope.S`, 76 bytes, SHA-256 `2f012f0361cf2d63...`).
+Rotary embedding rotation of coordinate pairs, on 16 lanes: the 76 bytes of
+`as_if_rope16_avx512` (`kernels/x86_64/rope.S`).
 
-Directly decodes all 76 raw ELF `.text` bytes of `as_if_rope16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   callee-saved register and stack-return contract (`Core.Returns`).
-2. Exact memory frame preservation outside `[x0, x0+64) ∪ [x1, x1+64)`.
-3. Exact strictly-unfused per-lane complex rotation across all 16 lanes `i : Fin 16`:
-   - `x0'[i] = sub32 (mul32 x0[i] c[i]) (mul32 x1[i] s[i])`
-   - `x1'[i] = add32 (mul32 x0[i] s[i]) (mul32 x1[i] c[i])`
-   (NO FMA contraction, obeying `AsIf.RoPE.rope_fma_vs_mulsub_counterexample`!).
-4. Exact bridge to `AsIf.RoPE.ropePair .binary32 AsIf.RoPE.qnan32` for all finite
-   non-overflowing binary32 inputs.
+Under the access and disjointness hypotheses of `rope16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane. `ropePairX86_eq_spec`
+relates the lane function to `AsIf.RoPE.ropePair` when the listed inputs and
+intermediate results are finite.
 -/
 
 namespace AsIf.X86.RoPE
@@ -65,7 +59,7 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 76 bytes of `as_if_rope16_avx512`. -/
 theorem decode_rope16 : decodeAt bytesRope16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly unfused per-lane x86-64 AVX-512F RoPE complex rotation. -/
+/-- Lane function of the AVX-512F leaf. Every operation is rounded separately. -/
 def ropePairX86 (x0 x1 c s : DWord) : DWord × DWord :=
   (sub32 (mul32 x0 c) (mul32 x1 s),
    add32 (mul32 x0 s) (mul32 x1 c))
@@ -188,12 +182,8 @@ theorem ropePairX86_eq_spec (x0 x1 c s : DWord)
       mul32_toNat_eq_ieee hx0 hc, mul32_toNat_eq_ieee hx1 hs,
       mul32_toNat_eq_ieee hx0 hs, mul32_toNat_eq_ieee hx1 hc]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_rope16_avx512` (76 B ELF `.text`)**:
-Executing all 76 decoded Zen 5 AVX-512F ELF bytes on disjoint 64-byte `(x0, x1)` buffers
-and cosine/sine tables `(c, s)`:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY `[x0, x0+64)` and `[x1, x1+64)` (all other memory preserved).
-3. Updates every lane `i : Fin 16` in-place to the exact non-contracted `ropePairX86`. -/
+/-- Modeled execution of the 76 bytes of `as_if_rope16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem rope16_avx512_correct {p : Permissions} {s : Machine}
     (hpx0_r : ∀ i : Fin 16, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpx0_w : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

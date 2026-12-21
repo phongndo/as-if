@@ -1,20 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Non-Contracted Complex Conjugate Multiply Verification**
-(`AsIf.X86.CMulConj`, `kernels/x86_64/cmul_conj.S`, 76 bytes, SHA-256 `87092f1673b5befa...`).
+Complex multiplication by a conjugate, on 16 lanes: the 76 bytes of
+`as_if_cmul_conj16_avx512` (`kernels/x86_64/cmul_conj.S`).
 
-Directly decodes all 76 raw ELF `.text` bytes of `as_if_cmul_conj16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI (`Core.Returns`).
-2. Exact memory frame preservation outside `[ar, ar+64) ∪ [ai, ai+64)`.
-3. Exact strictly-unfused per-lane complex conjugate product across all 16 lanes `i : Fin 16`:
-   - `ar'[i] = add32 (mul32 ar[i] br[i]) (mul32 ai[i] bi[i])`
-   - `ai'[i] = sub32 (mul32 ai[i] br[i]) (mul32 ar[i] bi[i])`
-4. **`cmul_conj_fma_breaks_hermitian_zero`**: Constructive IEEE-754 refutation proving that
-   compiler-contracted FMA (`fmaf(b, a, -RN(a*b))`) breaks Hermitian self-product realness
-   `Im(z * conj(z)) = 0` on `z = (0x3f800001, 0x3f800003)` (leaking nonzero `0x29400000`),
-   whereas our strictly-unfused binary produces exact `+0.0f` (`0x00000000`)!
+Under the access and disjointness hypotheses of `cmul_conj16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`cmul_conj_fma_breaks_hermitian_zero` records one `z` where contracting to an
+FMA gives `z * conj z` a nonzero imaginary part.
 -/
 
 namespace AsIf.X86.CMulConj
@@ -63,15 +58,14 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 76 bytes of `as_if_cmul_conj16_avx512`. -/
 theorem decode_cmul_conj16 : decodeAt bytesCMulConj16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly unfused per-lane x86-64 AVX-512F complex conjugate multiply `(ar + i*ai) * conj(br + i*bi)`. -/
+/-- Real and imaginary part of `(ar + i*ai) * conj(br + i*bi)`, each operation
+rounded. -/
 def cmulConjX86 (ar ai br bi : DWord) : DWord × DWord :=
   (add32 (mul32 ar br) (mul32 ai bi),
    sub32 (mul32 ai br) (mul32 ar bi))
 
-/-- Constructive IEEE-754 refutation: compiler-contracted FMA (`fmaf(b, a, -RN(a*b))`) breaks
-Hermitian self-product realness `Im(z * conj(z)) = 0` on `z = (1 + 2^-23) + i*(1 + 3*2^-23)`:
-- Strictly unfused `cmulConjX86 a b a b` produces exact `Im = +0.0f` (`0x00000000`).
-- FMA-contracted `fma32 b a (neg32 (mul32 a b))` leaks nonzero `Im = +3*2^-46` (`0x29400000`). -/
+/-- For `z = (1 + 2^-23) + i*(1 + 3*2^-23)`, the imaginary part of `z * conj z` is
+zero. The fused form gives `3 * 2^-46`. -/
 theorem cmul_conj_fma_breaks_hermitian_zero :
     let a : DWord := 0x3f800001#32
     let b : DWord := 0x3f800003#32
@@ -104,10 +98,8 @@ private theorem readD_writeZMM_disjoint (m : Memory) {base a : Nat} (v : ZVal)
     readD (writeZMM m base v) a = readD m a :=
   congrArg (BitVec.ofNat 32) (readLE_writeZMM_disjoint h)
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_cmul_conj16_avx512` (76 B ELF `.text`)**:
-Executing all 76 decoded Zen 5 AVX-512F ELF bytes on disjoint 64-byte `(ar, ai)` buffers and
-`(br, bi)` filter buffers obeys System V AMD64 ABI (`Core.Returns`), preserves all bytes outside
-`[ar, ar+64) ∪ [ai, ai+64)`, and updates all 16 lanes in-place to exact `cmulConjX86`. -/
+/-- Modeled execution of the 76 bytes of `as_if_cmul_conj16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem cmul_conj16_avx512_correct {p : Permissions} {s : Machine}
     (hpAr_r : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpAr_w : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

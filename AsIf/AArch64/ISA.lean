@@ -2,11 +2,22 @@ import AsIf.Float.IEEE754
 import AsIf.X86.Core
 
 /-!
-Reusable ARMv8-A (AArch64) + Advanced SIMD (NEON) formal ISA model in Lean 4.
-Imports `AsIf.Float.IEEE754` and `AsIf.Ordered` verbatim — zero duplicated
-floating-point definitions. Models 31× 64-bit GPRs (`X0..X30` + `SP`),
-32× 128-bit NEON vector registers (`V0..V31`, viewed as 4×32-bit FP32 lanes),
-byte-addressed little-endian memory, and fixed-width 32-bit instruction decoding.
+The AArch64 and Advanced SIMD subset used by the NEON leaves: 32 integer
+registers, 32 vector registers viewed as four binary32 lanes, the Z flag,
+byte-addressed little-endian memory and a decoder for fixed 32-bit words.
+
+Arithmetic rounds to nearest even and keeps subnormals. FPCR is part of the
+state together with a proof that it selects that mode (`State.nearest`), so
+every theorem about a `State` applies only while FPCR.RMode, FZ, AH and FIZ
+are zero. No modeled instruction writes FPCR.
+
+Every arithmetic NaN result is the default NaN `0x7fc00000`. Hardware does
+that for NaN operands only when FPCR.DN is set. With DN clear it propagates
+an operand NaN, so the modeled bits then apply only to lanes where no
+arithmetic instruction receives a NaN.
+
+Not modeled: faults, alignment, SP (index 31 is an ordinary register),
+exception flags and traps.
 -/
 
 namespace AsIf.AArch64.ISA
@@ -267,7 +278,11 @@ def decodeBytes : List Byte → Option (List Instr)
     return op :: more
   | _ => none
 
+/-- Architectural state. FPCR must have FIZ (bit 0), AH (bit 1), RMode
+(bits 22 and 23) and FZ (bit 24) clear. -/
 structure State where
+  fpcr : QWord
+  nearest : fpcr &&& 0x1c00003 = 0
   x : XReg → QWord
   v : VReg → Vec4
   mem : Memory
@@ -329,5 +344,10 @@ inductive Run (bs : List Byte) : Nat → State → State → Prop where
       decodeAt bs off = some (ops, .bne t f) →
       Run bs (if !(eval s ops).zf then t else f) (eval s ops) sFinal →
       Run bs off s sFinal
+
+/-- A block holding only `ret` leaves the state unchanged. -/
+theorem Run.done {bs : List Byte} {off : Nat} {s : State}
+    (h : decodeAt bs off = some ([], .ret)) : Run bs off s s :=
+  .ret h
 
 end AsIf.AArch64.ISA

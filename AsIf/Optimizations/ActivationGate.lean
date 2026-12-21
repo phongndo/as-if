@@ -2,40 +2,32 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.MonotoneCompare
 
 /-!
-ISA-independent IEEE-754 Verification of **LLM Activation & Gating Preimage Elimination**:
-`sigmoid(x) = 1 / (1 + exp(-x))`, `tanh(x)`, `erf(x)`.
+The sigmoid `1 / (1 + exp(-x))` with three rounded operations is monotone when
+its exponential is. The exponential is a parameter that must be monotone,
+nonnegative and NaN on NaN. The theorems hold for every `Format`.
 
-Key theorem (`sigmoid_monoSpec`):
-For ANY IEEE-754 binary format `f` (`binary16`, `bfloat16`, `binary32`, `binary64`)
-and ANY monotone nonnegative exponential `expFn` (mapping `[-∞, +∞] → [+0, +∞]` and
-`NaN → NaN`), the **exact 3-rounding IEEE-754 composition**
-  `sigmoid(x) = fdiv(1, fadd(1, expFn(fneg(x))))`
-satisfies `AsIf.MonotoneCompare.MonoSpec f (sigmoid ...) 1` (total monotone non-decreasing
-on all of `[-∞, +∞]`, mapping `NaN → NaN`)!
-
-Consequently, by `AsIf.MonotoneCompare`, EVERY ordered or unordered IEEE-754 comparison
-against a constant threshold `p` — e.g. `(1.0f / (1.0f + expf(-x))) > 0.8f`, `tanhf(x) < 0.5f`,
-`erff(x) >= 0.0f` — collapses to **ONE SINGLE `fcmp` instruction** with **0 rounding errors**
-across all `2^32` / `2^64` IEEE-754 bit patterns (including `±0`, subnormals, `±∞`, `qNaN`, `sNaN`).
+With `MonotoneCompare`, a comparison of the result with a constant becomes one
+comparison of `x`. `silu_neg_inf_is_nan` shows why the same step fails for
+`x / (1 + exp(-x))` in one direction.
 -/
 
 namespace AsIf.ActivationGate
 
 open AsIf AsIf.Grid AsIf.Format AsIf.Fused AsIf.Ordered AsIf.IEEE754 AsIf.MonotoneCompare
 
-/-- Exact IEEE-754 sign-bit flip `fneg(x)` (preserves NaN, swaps `+0`/`-0` and `+∞`/`-∞`). -/
+/-- Flip the sign bit. -/
 def fneg (f : Format) (x : Nat) : Nat :=
   let s := decide (f.sign ≤ x)
   let m := x % f.sign
   f.pack (!s) m
 
-/-- Exact 3-rounding IEEE-754 logistic sigmoid `1 / (1 + exp(-x))`. -/
+/-- `1 / (1 + exp(-x))` with each operation rounded. -/
 def ieeeSigmoid (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat) (x : Nat) : Nat :=
   let e := expFn (fneg f x)
   let denom := IEEE754.fadd f .rn nan oneCode e
   IEEE754.fdiv f .rn nan oneCode denom
 
-/-! ### 1. Exact IEEE-754 sign-flip (`fneg`) rank reversal -/
+/-! ### Sign flip -/
 
 private theorem word_eq_signed (f : Format) {x : Nat} (hle : x % f.sign ≤ f.inf) :
     Ordered.word f x = signed f (decide (f.sign ≤ x)) (x % f.sign) := by
@@ -91,7 +83,7 @@ theorem word_fneg_antitone (f : Format) {x y : Nat}
   rw [hx_eq, hy_eq]
   omega
 
-/-! ### 2. Exact monotonicity of `u ↦ fadd(1, u)` on nonnegative IEEE-754 values -/
+/-! ### Adding one -/
 
 private theorem nonneg_word_fields (f : Format) {u : Nat} (hu : zero f ≤ Ordered.word f u) :
     u % f.sign ≤ f.inf ∧
@@ -232,7 +224,7 @@ theorem fadd_one_pos_and_mono (f : Format) (nan oneCode : Nat)
       · rw [heq]; exact Nat.le_refl _
       · exact Nat.le_of_lt (increasing f.nt hlt)
 
-/-! ### 3. Exact antitonicity of `d ↦ fdiv(1, d)` on strictly positive IEEE-754 values -/
+/-! ### Dividing one -/
 
 theorem fdiv_one_pos_and_antitone (f : Format) (nan oneCode : Nat)
     (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf) :
@@ -315,16 +307,10 @@ theorem fdiv_one_pos_and_antitone (f : Format) (nan oneCode : Nat)
       · rw [heq]; exact Nat.le_refl _
       · exact Nat.le_of_lt (increasing f.nt hlt)
 
-/-! ### 4. Main Theorem: Exact 3-Rounding IEEE-754 Sigmoid Is Total Monotone (`MonoSpec 1`)! -/
+/-! ### Sigmoid -/
 
-/-- **Main Theorem (`sigmoid_monoSpec`)**:
-For ANY IEEE-754 binary format `f` (`binary16`, `bfloat16`, `binary32`, `binary64`),
-any valid `1.0` encoding `oneCode` (`0 < oneCode < f.inf`), any NaN payload `nan`
-(`f.inf < nan % f.sign`), and ANY total monotone nonnegative exponential `expFn`:
-the exact 3-rounding IEEE-754 sigmoid `1 / (1 + exp(-x))` satisfies `MonoSpec f _ 1`!
-
-Therefore EVERY ordered/unordered comparison `(1 / (1 + exp(-x))) <cmp> p` collapses to
-**ONE SINGLE `fcmp`** (or constant boolean when `p ≥ 1.0` / `p < 0.0`) with ZERO errors! -/
+/-- The rounded sigmoid is nondecreasing on all words that are not NaN, and NaN
+on NaN. -/
 theorem sigmoid_monoSpec (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     (hnan : f.inf < nan % f.sign)
     (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf)
@@ -362,7 +348,7 @@ theorem sigmoid_monoSpec (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     have hsig_nn := hdiv_nn _ hden_pos
     unfold ieeeSigmoid; dsimp only
     omega
-  · -- Monotonicity on all of `[-∞, +∞]`!
+  · -- Monotonicity on all of `[-∞, +∞]`
     intro x y hx hxy
     have hy : 1 ≤ Ordered.word f y := Nat.le_trans hx hxy
     have ⟨_, hfx_pos⟩ := word_fneg_nonnan f hx
@@ -380,7 +366,7 @@ theorem sigmoid_monoSpec (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
       have := hadd_pos _ hey_nn; omega
     exact hdiv_anti _ _ hdeny_pos hden_le
 
-/-- **Single-`fcmp` Lowering Corollary for `sigmoid(x) > p`**! -/
+/-- `sigmoid x > p` is one comparison of `x` with a cut, if some input passes. -/
 theorem sigmoid_ordGt_single_fcmp (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     (hnan : f.inf < nan % f.sign)
     (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf)
@@ -393,17 +379,14 @@ theorem sigmoid_ordGt_single_fcmp (f : Format) (nan oneCode : Nat) (expFn : Nat 
   any_ordGt_single_fcmp (sigmoid_monoSpec f nan oneCode expFn hnan h1_pos h1_fin hexp hexp_nonneg)
     hp hhi x
 
-/-- Exact 3-rounding IEEE-754 `SiLU(x) = x / (1 + exp(-x))`. -/
+/-- `x / (1 + exp(-x))` with each operation rounded. -/
 def ieeeSiLU (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat) (x : Nat) : Nat :=
   let e := expFn (fneg f x)
   let d := IEEE754.fadd f .rn nan oneCode e
   IEEE754.fdiv f .rn nan x d
 
-/-- **Formal IEEE-754 Counterexample for `SiLU(-Inf) = NaN`**:
-When `exp(+Inf) = +Inf`, `ieeeSiLU(-Inf) = (-Inf) / (1 + Inf) = (-Inf) / (+Inf) = nan`!
-Therefore, ordered `SiLU(x) < c` (`olt`, `c > 0`) evaluates to `false` at `x = -Inf`
-(NOT `true` as `x < cut` would!), proving why `as-if-actgate` MUST refuse `olt`/`ole`
-on `SiLU` while upper-tail `ogt`/`oge`/`ule`/`ult` lower cleanly to ONE single `fcmp`! -/
+/-- At -∞ the quotient is -∞ over +∞, which is NaN. An ordered `silu x < c` is
+false there although -∞ is below every cut. -/
 theorem silu_neg_inf_is_nan (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf)
     (hexp_inf : expFn (fneg f (f.pack true f.inf)) = f.pack false f.inf) :

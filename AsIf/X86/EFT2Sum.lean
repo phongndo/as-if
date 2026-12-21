@@ -44,14 +44,14 @@ private def ops : List Instr :=
     .vmovStore32 (addrOf rsi) k0 z0,
     .vzeroupper ]
 
-/-- Kernel-checked decoding of all 64 bytes of `as_if_eft_twosum16_avx512`. -/
+/-- The 64 bytes decode to `ops` and a return. -/
 theorem decode_eft_twosum16 : decodeAt bytesEFT2Sum16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Rounded sum output `s = fl(a + b)` of Knuth's TwoSum on x86-64 AVX-512F. -/
+/-- Rounded sum. -/
 def twoSumSX86 (a b : DWord) : DWord := add32 a b
 
-/-- Exact rounding-error output `e = (a - (s - (s - a))) + (b - (s - a))` of Knuth's TwoSum. -/
+/-- Residual `(a - (s - (s - a))) + (b - (s - a))`, each operation rounded. -/
 def twoSumEX86 (a b : DWord) : DWord :=
   let s  := add32 a b
   let bb := sub32 s a
@@ -68,8 +68,8 @@ theorem twosum_reassoc_destroys_error :
     twoSumEX86 a b ≠ 0x00000000#32 := by
   decide +kernel
 
-/-- Branch-free magnitude independence witness: unlike `FastTwoSum` (which requires `|a| >= |b|`),
-Knuth's `TwoSum` recovers the exact same `(1.0f, +2^-24)` when inputs are swapped (`|a| < |b|`). -/
+/-- With the smaller operand first, `2^-24 + 1` still gives the sum 1 and the
+residual `2^-24`. FastTwoSum needs the larger operand first. -/
 theorem twosum_swap_witness :
     let a : DWord := BitVec.ofNat 32 0x33800000
     let b : DWord := BitVec.ofNat 32 0x3f800000

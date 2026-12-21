@@ -1,22 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Deterministic Diffusion CFG / Exact Lerp**
-(`AsIf.X86.CFGLerp`, `kernels/x86_64/cfg_lerp.S`, 46 bytes, SHA-256 `5c6774242cd3da9f...`),
-**20th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Interpolation `u + w * (c - u)`, as in classifier-free guidance, on 16 lanes:
+the 46 bytes of `as_if_cfg_lerp16_avx512` (`kernels/x86_64/cfg_lerp.S`).
 
-Directly decodes all 46 raw ELF `.text` bytes of `as_if_cfg_lerp16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dst, dst + 64)`.
-3. Exact strictly-unfused per-lane Classifier-Free Guidance / `lerp` across all 16 lanes:
-   `dst[i] = add32 u[i] (mul32 w (sub32 c[i] u[i]))`.
-4. **`cfg_lerp_fma_counterexample`**: constructive proof that FMA contraction
-   (`fma(w, c - u, u)`) yields `0x35000001` vs exact unfused `0x35000000` at
-   `u = -1.0f (0xbf800000)`, `c = 2^-22 (0x34800000)`, `w = 1 + 2^-22 (0x3f800002)`.
-5. **`cfg_lerp_naive_weighted_sum_refutation`**: constructive proof that naive weighted sum
-   `(1 - w)*a + w*a` violates endpoint exactness (`0x3f800000 ≠ 0x3f800001` at `w = 1/3`,
-   `a = 1 + 2^-23`), whereas `cfgLerpLaneX86 w a a = a` exactly!
+Under the access and disjointness hypotheses of `cfg_lerp16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`cfg_lerp_fma_counterexample` records one input where contracting to an FMA
+changes the result. `cfg_lerp_naive_weighted_sum_refutation` records one where
+`(1 - w) * a + w * a` differs from `a`.
 -/
 
 namespace AsIf.X86.CFGLerp
@@ -52,14 +46,12 @@ private def ops : List Instr :=
 theorem decode_cfg_lerp16 : decodeAt bytesCFGLerp16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane Diffusion CFG / exact `lerp` on x86-64 AVX-512F. -/
+/-- `u + w * (c - u)`, each operation rounded. -/
 def cfgLerpLaneX86 (w u c : DWord) : DWord :=
   add32 u (mul32 w (sub32 c u))
 
-/-- Constructive FMA-contraction counterexample for CFG / `lerp`:
-at `u = -1.0f (0xbf800000)`, `c = 2^-22 (0x34800000)`, `w = 1 + 2^-22 (0x3f800002)`,
-`diff = c - u = 0x3f800002`, strictly-unfused `u + w * diff = 0x35000000`, whereas
-FMA contraction `fma(w, diff, u) = 0x35000001`! -/
+/-- With `u = -1`, `c = 2^-22` and `w = 1 + 2^-22`, fusing the product with the
+addition changes the last bit. -/
 theorem cfg_lerp_fma_counterexample :
     let u : DWord := BitVec.ofNat 32 0xbf800000
     let c : DWord := BitVec.ofNat 32 0x34800000
@@ -71,9 +63,8 @@ theorem cfg_lerp_fma_counterexample :
     cfgLerpLaneX86 w u c ≠ fmadd32 w diff u := by
   decide +kernel
 
-/-- Constructive refutation of naive weighted-sum `(1 - w)*a + w*a`:
-at `w = 0x3eaaaaab (≈ 1/3)` and `a = 0x3f800001 (1 + 2^-23)`, naive `(1 - w)*a + w*a`
-loses 1 ULP (`0x3f800000 ≠ a`), whereas `cfgLerpLaneX86 w a a = a` exactly! -/
+/-- With `w` near 1/3 and `a = 1 + 2^-23`, the form `(1 - w)*a + w*a` gives 1.
+The lane function returns `a` for equal endpoints here. -/
 theorem cfg_lerp_naive_weighted_sum_refutation :
     let one : DWord := BitVec.ofNat 32 0x3f800000
     let w   : DWord := BitVec.ofNat 32 0x3eaaaaab
@@ -100,7 +91,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, cfgLerpLaneX86,
     k0, z0, z1, z2, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_cfg_lerp16_avx512` (46 B)**. -/
+/-- Modeled execution of the 46 bytes of `as_if_cfg_lerp16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem cfg_lerp16_avx512_correct {p : Permissions} {s : Machine}
     (hp_u   : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)
     (hp_c   : ∀ i : Fin 16, p.read  ((s.reg rdx).toNat + 4 * i.val) 4)

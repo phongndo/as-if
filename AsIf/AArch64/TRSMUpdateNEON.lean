@@ -2,8 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.TRSMUpdate
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused TRSM / Cholesky Row-Update Loop**
-(`AsIf.AArch64.TRSMUpdateNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Triangular-solve row update `y - l * x`, a loop over four-lane vectors: the 40
+bytes of `as_if_trsm_update_neon_loop` (`kernels/aarch64/trsm_update_neon.S`).
+
+`trsm_update_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_trsm_update_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.TRSMUpdateNEON
@@ -42,7 +49,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 8 36)    := by d
 theorem decode_loop  : decodeAt bytes 8  = some (opsLoop,  .bne 8 36)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 36 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly unfused ARM64 NEON TRSM / Cholesky lane update. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def trsmLaneNeon (scale a b : DWord) : DWord :=
   fsub32 a (fmul32 scale b)
 
@@ -248,7 +255,8 @@ private theorem loop_run (scale : DWord) (src : Memory) :
     · rw [hmem_ih, hn0, hn1, hmem, hlda, hldb]
       rfl
 
-/-- **End-to-end Raw-Binary ARM64 NEON TRSM / Cholesky Row-Update Theorem** (40 B). -/
+/-- Modeled execution of the 40 bytes of `as_if_trsm_update_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem trsm_update_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx2 : s.x x2 = BitVec.ofNat 64 n)
@@ -341,7 +349,8 @@ theorem trsm_update_neon_loop_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact trsmMemNeon_read sc s.mem (m' + 2) _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact trsmMemNeon_outside sc s.mem (m' + 2) _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 40 B == x86-64 AVX-512F 40 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_trsm_update_eq_avx512 (scale a b : DWord)
     (hs : scale.toNat % 0x80000000 < 0x7f800000)
     (ha : a.toNat % 0x80000000 < 0x7f800000)

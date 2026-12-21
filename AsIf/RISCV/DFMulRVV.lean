@@ -2,11 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.DFMulNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Pure-FP32 48-Bit Double-Float Multiplication (`DFMul`)**
-(`AsIf.RISCV.DFMulRVV`, `kernels/riscv/df_mul_rvv.S`, 62 bytes,
-SHA-256 `aa6aec186c316aa5...`) + **36th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Double-word binary32 multiplication, one e32,m1 step: the 62 bytes of
+`as_if_df_mul_rvv_step` (`kernels/riscv/df_mul_rvv.S`).
 
-  **`x86-64 AVX-512F (88 B) == ARM64 NEON (72 B) == RISC-V RVV 1.0 VLA (62 B)`**
+`rvv_df_mul_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_df_mul_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.DFMulRVV
@@ -123,11 +127,8 @@ theorem rvv_df_mul_correct (s : State)
   · intro p hp0 hp1
     rw [storeVec32_outside _ _ hp1, storeVec32_outside _ _ hp0]
 
-/-- **36th Complete 3-ISA Raw-Binary Equivalence Theorem (`DFMul`)**:
-`as_if_df_mul_rvv_step` (62 B RISC-V RVV 1.0 VLA) ==
-`as_if_df_mul_neon_loop` (72 B ARM64 NEON) ==
-`as_if_df_mul16_avx512` (88 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(ph, pl)` outputs of 48-bit double-float multiplication across all finite binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_df_mul_equiv (xh xl yh yl : DWord)
     (hxh : AsIf.AArch64.EFTDot2NEON.isFinite32 xh) (hxl : AsIf.AArch64.EFTDot2NEON.isFinite32 xl)
     (hyh : AsIf.AArch64.EFTDot2NEON.isFinite32 yh) (hyl : AsIf.AArch64.EFTDot2NEON.isFinite32 yl)

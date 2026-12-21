@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.DFRsqrtNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Pure-FP32 48-Bit Double-Float Scaled Reciprocal Square Root
-(`DFRsqrt`)** (`AsIf.RISCV.DFRsqrtRVV`, `kernels/riscv/df_rsqrt_rvv.S`, 82 bytes,
-SHA-256 `540df9d08c0e40cd...`) + **39th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Double-word binary32 `scale / sqrt x`, one e32,m1 step: the 82 bytes of
+`as_if_df_rsqrt_rvv_step` (`kernels/riscv/df_rsqrt_rvv.S`).
 
-  **`x86-64 AVX-512F (106 B) == ARM64 NEON (96 B) == RISC-V RVV 1.0 VLA (82 B)`**
+`rvv_df_rsqrt_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_df_rsqrt_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.DFRsqrtRVV
@@ -133,11 +138,8 @@ theorem rvv_df_rsqrt_correct (s : State)
   · intro p hp0 hp1
     rw [storeVec32_outside _ _ hp1, storeVec32_outside _ _ hp0]
 
-/-- **39th Complete 3-ISA Raw-Binary Equivalence Theorem (`DFRsqrt`)**:
-`as_if_df_rsqrt_rvv_step` (82 B RISC-V RVV 1.0 VLA) ==
-`as_if_df_rsqrt_neon_loop` (96 B ARM64 NEON) ==
-`as_if_df_rsqrt16_avx512` (106 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(rh, rl)` outputs of 48-bit `scale / sqrt(xh, xl)`! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_df_rsqrt_equiv (sc xh xl : DWord)
     (hsc  : AsIf.AArch64.EFTDot2NEON.isFinite32 sc)
     (hxhP : AsIf.AArch64.EFTDot2NEON.isNonNegFinite32 xh)

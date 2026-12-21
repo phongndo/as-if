@@ -2,20 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.RMSNorm
 
 /-!
-End-to-end ELF machine-code verification of BOTH hot AVX-512 loops of
-32-lane canonical LLM `RMSNorm` (`kernels/x86_64/rmsnorm.S`):
-1. `as_if_rmsnorm_sq32_loop` (73 bytes):
-   Arbitrary `n_blocks` loop computing the exact 32-lane canonical FMA
-   sum-of-squares accumulator `acc[k] = fma(x[32*t+k], x[32*t+k], acc[k])`.
-2. `as_if_rmsnorm_scale32_loop` (93 bytes):
-   Arbitrary `n_blocks` loop computing the exact 32-lane Pass-2 scaling
-   `out[32*t+k] = (x[32*t+k] * inv_rms) * w[32*t+k]`.
+RMSNorm scale and sum-of-squares passes, over 16 lanes per vector and any
+vector count: the 73 bytes of `as_if_rmsnorm_sq32_loop` and 93 bytes of
+`as_if_rmsnorm_scale32_loop` (`kernels/x86_64/rmsnorm.S`).
 
-Both proofs directly decode the exact ELF `.text` bytes via `AsIf.X86.ISA.decodeAt`,
-establish `ISA.Run` termination for arbitrary `n_blocks` by induction on `n_blocks`,
-verify System V AMD64 ABI return preservation (`Core.Returns`), prove exact memory
-frame preservation, and link every output lane to `AsIf.RMSNorm` (`IEEE754.fma`
-and `IEEE754.fmul`). Live mapped bytes are pinned by `tools/check_text.py`.
+Under the access and disjointness hypotheses of `sq32_loop_correct` and
+`scale32_loop_correct`, the decoded bytes return under the System V contract,
+change memory only in the output buffers and give the stated value in every
+lane. The lane lemmas at the end restate the vector steps with `AsIf.IEEE754`
+operations.
 -/
 
 namespace AsIf.X86.RMSNorm
@@ -367,13 +362,8 @@ private theorem sq_loop_ind {p : Permissions} :
       rw [he_rdi, he_mem, he_rsi_nat, he_z0, he_z1] at hi
       exact hi
 
-/-- **End-to-End Machine-Code Theorem for `as_if_rmsnorm_sq32_loop` (73 B ELF `.text`)**:
-For ARBITRARY `n_blocks` (`d = 32 * n_blocks`), executing the exact decoded Zen 5 AVX-512
-ELF bytes:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY the 128-byte `acc32` buffer (preserving all other memory).
-3. Computes the exact 32-lane canonical FMA sum-of-squares fold (`sqFold16` matching
-   `AsIf.RMSNorm.sumSq32` on lanes `0..15` and `16..31`). -/
+/-- Modeled execution of the 73 bytes of `as_if_rmsnorm_sq32_loop`: return
+contract, memory frame and the value in every lane. -/
 theorem sq32_loop_correct {p : Permissions} {s : Machine}
     (hsi_no : (s.reg rsi).toNat + 128 * (s.reg rdx).toNat < 2 ^ 64)
     (hdi_no : (s.reg rdi).toNat + 64 < 2 ^ 64)
@@ -877,12 +867,8 @@ private theorem sc_loop_ind {p : Permissions} (inv : DWord) :
         rw [hx1_eq, hx2_eq, hw1_eq, hw2_eq] at hi
         exact hi
 
-/-- **End-to-End Machine-Code Theorem for `as_if_rmsnorm_scale32_loop` (93 B ELF `.text`)**:
-For ARBITRARY `n_blocks` (`d = 32 * n_blocks`) and scalar `inv_rms` in `xmm0`:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY `out[0 .. 128 * n_blocks)` (exact frame preservation).
-3. Computes exact IEEE-754 `out[32*blk + k] = (x[32*blk + k] * inv_rms) * w[32*blk + k]`
-   on every block `blk < n_blocks` and all 32 lanes `k`, matching `AsIf.RMSNorm.scaleStep32`. -/
+/-- Modeled execution of the 93 bytes of `as_if_rmsnorm_scale32_loop`: return
+contract, memory frame and the value in every lane. -/
 theorem scale32_loop_correct {p : Permissions} {s : Machine}
     (hsi_no : (s.reg rsi).toNat + 128 * (s.reg rcx).toNat < 2 ^ 64)
     (hdx_no : (s.reg rdx).toNat + 128 * (s.reg rcx).toNat < 2 ^ 64)

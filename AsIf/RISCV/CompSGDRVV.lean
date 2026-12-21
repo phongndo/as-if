@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.CompSGDNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic Compensated SGD
-Parameter Update** (`AsIf.RISCV.CompSGDRVV`, `kernels/riscv/comp_sgd_rvv.S`, 62 bytes,
-SHA-256 `f8d55f3b0cf4919d...`) + **12th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+SGD step with a TwoSum compensation term, one e32,m1 step: the 62 bytes of
+`as_if_comp_sgd_rvv_step` (`kernels/riscv/comp_sgd_rvv.S`).
 
-  **`x86-64 AVX-512F (88 B) == ARM64 NEON (72 B) == RISC-V RVV 1.0 VLA (62 B)`**
+`rvv_comp_sgd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_comp_sgd_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.CompSGDRVV
@@ -127,11 +132,8 @@ theorem rvv_comp_sgd_correct (s : State)
 theorem rvv_comp_sgd_eq_neon (negLr w c g : DWord) :
     compSgdLaneRvv negLr w c g = AsIf.AArch64.CompSGDNEON.compSgdLaneNeon negLr w c g := rfl
 
-/-- **12th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_comp_sgd_rvv_step` (62 B RISC-V RVV 1.0 VLA) ==
-`as_if_comp_sgd_neon_loop` (72 B ARM64 NEON) ==
-`as_if_comp_sgd16_avx512` (88 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_comp_sgd_equiv (negLr w c g : DWord)
     (hnl : negLr.toNat % 0x80000000 < 0x7f800000)
     (hw  : w.toNat % 0x80000000 < 0x7f800000)

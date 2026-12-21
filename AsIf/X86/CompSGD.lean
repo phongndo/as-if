@@ -1,22 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Deterministic Compensated SGD
-Parameter Update** (`AsIf.X86.CompSGD`, `kernels/x86_64/comp_sgd.S`, 88 bytes,
-SHA-256 `f2e0c6f838603ba9...`), 12th Complete 3-ISA Raw-ELF Equivalence Pillar!
+SGD step with a TwoSum compensation term, on 16 lanes: the 88 bytes of
+`as_if_comp_sgd16_avx512` (`kernels/x86_64/comp_sgd.S`).
 
-Directly decodes all 88 raw ELF `.text` bytes of `as_if_comp_sgd16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[w, w + 64) ∪ [c, c + 64)`.
-3. Exact strictly-unfused Knuth `TwoSum` compensated SGD per lane `i : Fin 16`:
-   `delta = mul32 neg_lr g[i]`, `y = add32 delta c[i]`,
-   `(w'[i], c'[i]) = twoSum32 w[i] y`.
-4. **`comp_sgd_vanishing_gradient_counterexample`**: constructive proof that at
-   `w = 1.0f (0x3f800000)`, `c = 0.0f`, `g = 1.0f`, `neg_lr = -2^-26 (0xb2800000)`,
-   naive FP32 SGD (`add32 w (mul32 neg_lr g)`) stalls at `0x3f800000` (100% gradient
-   vanishing), whereas our decoded `compSgdLaneX86` returns `(0x3f800000, 0xb2800000)`
-   preserving 100% of the sub-ULP residual in `c'`!
+Under the access and disjointness hypotheses of `comp_sgd16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`comp_sgd_vanishing_gradient_counterexample` records one input where the plain
+update leaves the weight unchanged and this step keeps the lost part in `c`.
 -/
 
 namespace AsIf.X86.CompSGD
@@ -66,7 +59,7 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 88 bytes of `as_if_comp_sgd16_avx512`. -/
 theorem decode_comp_sgd16 : decodeAt bytesCompSgd16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly-unfused Knuth `TwoSum` compensated SGD lane update on x86-64 AVX-512F. -/
+/-- New weight and carry for one compensated step, using TwoSum. -/
 def compSgdLaneX86 (negLr w c g : DWord) : DWord × DWord :=
   let delta := mul32 negLr g
   let y     := add32 delta c
@@ -78,10 +71,7 @@ def compSgdLaneX86 (negLr w c g : DWord) : DWord × DWord :=
   let e     := add32 dw dy
   (wNew, e)
 
-/-- Constructive tiny-LR gradient-vanishing counterexample: at `w = 1.0f (0x3f800000)`,
-`c = 0.0f`, `g = 1.0f`, `neg_lr = -2^-26 (0xb2800000)`, naive FP32 SGD stalls at
-`w' = 1.0f` losing 100% of the gradient, whereas our decoded `compSgdLaneX86`
-preserves 100% of the exact sub-ULP residual `c' = -2^-26 (0xb2800000)`! -/
+/-- A step of `-2^-26` leaves the weight 1 unchanged. The carry keeps the step. -/
 theorem comp_sgd_vanishing_gradient_counterexample :
     let w     : DWord := BitVec.ofNat 32 0x3f800000
     let c     : DWord := BitVec.ofNat 32 0x00000000
@@ -117,7 +107,8 @@ private theorem readD_writeZMM_disjoint {m : Memory} {base p : Nat} {v : ZVal}
   unfold readD
   rw [readLE_writeZMM_disjoint (by omega)]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_comp_sgd16_avx512` (88 B ELF `.text`)**. -/
+/-- Modeled execution of the 88 bytes of `as_if_comp_sgd16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem comp_sgd16_avx512_correct {p : Permissions} {s : Machine}
     (hpw_r  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpw_w  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

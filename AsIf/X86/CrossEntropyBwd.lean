@@ -1,20 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Softmax-Cross-Entropy Backward
-Gradient** (`AsIf.X86.CrossEntropyBwd`, `kernels/x86_64/ce_bwd.S`, 40 bytes,
-SHA-256 `82d4f23511025e10...`), **26th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Softmax cross-entropy backward step `(p - y) * scale`, on 16 lanes: the 40
+bytes of `as_if_ce_bwd16_avx512` (`kernels/x86_64/ce_bwd.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_ce_bwd16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dx, dx + 64)`.
-3. Exact strictly-unfused per-lane gradient across all 16 lanes:
-   `dx[i] = mul32 (sub32 p[i] y[i]) scale`.
-4. **`ce_bwd_fma_breaks_zero_loss`**: constructive IEEE-754 refutation proving
-   that distributive FMA contraction (`fmaf(p, scale, -(y * scale))`) breaks exact
-   zero-loss gradient invariance (`p[i] = y[i] => dx[i] = +0.0f`) at
-   `p = y = scale = 0x3f800001 (1 + 2^-23)`, leaking nonzero gradient `+2^-46 = 0x28800000`!
+Under the access and disjointness hypotheses of `ce_bwd16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`ce_bwd_fma_breaks_zero_loss` records one input with `p = y` where
+distributing over an FMA gives a nonzero gradient.
 -/
 
 namespace AsIf.X86.CrossEntropyBwd
@@ -49,14 +44,12 @@ private def ops : List Instr :=
 theorem decode_ce_bwd16 : decodeAt bytesCEBwd16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane Softmax-CE backward gradient on x86-64 AVX-512F. -/
+/-- `(p - y) * scale`, each operation rounded. -/
 def ceBwdX86 (scale p y : DWord) : DWord :=
   mul32 (sub32 p y) scale
 
-/-- Constructive IEEE-754 refutation: distributive FMA (`fmaf(p, scale, -(y * scale))`)
-breaks exact zero-loss gradient invariance when `p = y = scale = 0x3f800001 (1 + 2^-23)`:
-- Strictly unfused `ceBwdX86` yields exact `+0.0f` (`0x00000000`).
-- Distributive FMA leaks nonzero gradient `+2^-46` (`0x28800000`)! -/
+/-- With `p = y = scale = 1 + 2^-23` the gradient is zero. The distributed fused
+form gives `2^-46`. -/
 theorem ce_bwd_fma_breaks_zero_loss :
     let v : DWord := BitVec.ofNat 32 0x3f800001
     let unfused := ceBwdX86 v v v
@@ -82,7 +75,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, ceBwdX86,
     k0, z0, z1, z2, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_ce_bwd16_avx512` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_ce_bwd16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem ce_bwd16_avx512_correct {p : Permissions} {s : Machine}
     (hp_dx : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_p  : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

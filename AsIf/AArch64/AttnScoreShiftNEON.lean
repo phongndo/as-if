@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.AttnScoreShift
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused FlashAttention / Softmax Score-Scale +
-Shift-Max Loop** (`AsIf.AArch64.AttnScoreShiftNEON`, `kernels/aarch64/attn_score_shift_neon.S`,
-40 bytes, SHA-256 `4e806bac1974b15b...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Score scaling and row-maximum subtraction, `inv_sqrt_d * qk - row_max`, a loop
+over four-lane vectors: the 40 bytes of `as_if_attn_score_shift_neon_loop`
+(`kernels/aarch64/attn_score_shift_neon.S`).
+
+`neon_attn_score_shift_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_attn_score_shift_eq_avx512` equates the lane arithmetic with the x86
+model when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.AttnScoreShiftNEON
@@ -43,7 +50,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 12 36)   := by d
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 36)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 36 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane FlashAttention score scale + shift-max on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def attnScoreLaneNeon (invSqrtD rowMax qk : DWord) : DWord :=
   fsub32 (fmul32 invSqrtD qk) rowMax
 
@@ -237,7 +244,8 @@ private theorem loop_run (invSqrtD rowMax : DWord) (src : Memory) :
     · intro r h0 h1 h2; rw [hrx' r h0 h1 h2, hrx r h0 h1 h2]
     · rw [hmem', hn0, hn1, hmem, hvqk]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_attn_score_shift_neon_loop` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_attn_score_shift_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_attn_score_shift_correct (s : State) (n : Nat)
     (hn    : n < 2 ^ 64)
     (hx2   : s.x x2 = BitVec.ofNat 64 n)
@@ -320,7 +328,8 @@ theorem neon_attn_score_shift_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact attnScoreMemNeon_read invSqrtD rowMax s.mem (m' + 2) _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact attnScoreMemNeon_outside invSqrtD rowMax s.mem (m' + 2) _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 40 B == x86-64 AVX-512F 40 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_attn_score_shift_eq_avx512 (invSqrtD rowMax qk : DWord)
     (hs  : invSqrtD.toNat % 0x80000000 < 0x7f800000)
     (hm  : rowMax.toNat % 0x80000000 < 0x7f800000)

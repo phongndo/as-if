@@ -2,28 +2,23 @@ import AsIf.Float.Ordered
 import AsIf.Float.Search
 
 /-!
-General Monotone Elementary Preimage Theorem (ISA- and function-independent).
+Replacing `F x < c` by a comparison of `x` for a monotone `F`, on any binary
+`Format`.
 
-Applies verbatim to ANY correctly-rounded monotone IEEE-754 function `F`
-on any binary format `f` (`binary16`, `bfloat16`, `binary32`, `binary64`),
-covering both:
-- Total monotone functions (`dMin = 1`, domain `[-∞, +∞]`):
-  `exp`, `exp2`, `expm1`, `cbrt`, `tanh`, `sinh`, `atan`, `erf`, `sigmoid`.
-- Restricted-domain monotone functions (`dMin = zero f`, domain `[+0, +∞]`,
-  returning NaN for negative inputs):
-  `log`, `log2`, `log10`, `sqrt`.
+`MonoSpec` is the assumption: `F` is monotone on the ranks from `dMin` up and
+gives NaN below. `dMin = 1` covers functions defined on the whole line, and
+`dMin = zero f` those that are NaN on negative inputs. The module does not show
+that any library function satisfies it.
 
-Proves that every ordered or unordered comparison `F(x) <cmp> c` against any
-non-NaN threshold `c` collapses to exact rank-cut comparisons on `x` with ZERO
-rounding ambiguity across the entire bit-pattern space (including `±0`,
-subnormals, `±∞`, `qNaN`, `sNaN`).
+The cuts are found by bisection over ranks. The theorems hold for every input
+word, including NaNs, infinities, zeros and subnormals.
 -/
 
 namespace AsIf.MonotoneCompare
 
 open AsIf AsIf.Format AsIf.Ordered
 
-/-- Convert an ordered rank `r ∈ [1, top f]` back to a canonical IEEE-754 word. -/
+/-- The word with ordered rank `r`, for `r` from 1 to `top f`. -/
 def ofRank (f : Format) (r : Nat) : Nat :=
   if r < zero f then f.pack true (zero f - r)
   else f.pack false (r - zero f)
@@ -47,12 +42,8 @@ theorem word_ofRank (f : Format) {r : Nat} (hr1 : 1 ≤ r) (hr2 : r ≤ top f) :
     simp only [Bool.false_eq_true, ↓reduceIte]
     omega
 
-/-- Specification of a monotone IEEE-754 function `fn : Nat → Nat` on format `f`
-with valid ordered domain `[dMin, top f]` (`1 ≤ dMin ≤ top f`).
-- Inputs with rank `< dMin` (including NaN at rank 0 and out-of-domain negatives
-  when `dMin = zero f`) map to NaN (`word = 0`).
-- Inputs with rank `∈ [dMin, top f]` map to non-NaN outputs (`0 < word`),
-  respecting `word` equality and monotonicity. -/
+/-- `fn` gives NaN on ranks below `dMin`. On ranks from `dMin` to `top f` it gives no
+NaN, depends only on the rank and is nondecreasing. -/
 structure MonoSpec (f : Format) (fn : Nat → Nat) (dMin : Nat) : Prop where
   dMin_lo : 1 ≤ dMin
   dMin_hi : dMin ≤ top f
@@ -61,7 +52,7 @@ structure MonoSpec (f : Format) (fn : Nat → Nat) (dMin : Nat) : Prop where
   mono : ∀ x y, dMin ≤ Ordered.word f x → Ordered.word f x ≤ Ordered.word f y →
     Ordered.word f (fn x) ≤ Ordered.word f (fn y)
 
-/-- Rank-level evaluation of `fn` on valid ranks `r ∈ [dMin, top f]`. -/
+/-- Rank of the result for input rank `r`. -/
 def fnRank (f : Format) (fn : Nat → Nat) (r : Nat) : Nat :=
   Ordered.word f (fn (ofRank f r))
 
@@ -83,11 +74,11 @@ theorem fnRank_mono {f : Format} {fn : Nat → Nat} {dMin : Nat}
   have h2 : Ordered.word f (ofRank f r₂) = r₂ := word_ofRank f (Nat.le_trans h.dMin_lo (Nat.le_trans hr₁ hle)) hr₂
   exact h.mono (ofRank f r₁) (ofRank f r₂) (by rw [h1]; exact hr₁) (by rw [h1, h2]; exact hle)
 
-/-- Exact rank cut for `fn(x) < c`: smallest rank in `[dMin, top f + 1]` where `fnRank ≥ cRank`. -/
+/-- The first input rank whose result is at least `cRank`, or `top f + 1`. -/
 def cutLt (f : Format) (fn : Nat → Nat) (dMin cRank : Nat) : Nat :=
   bisect (fun r => decide (fnRank f fn r < cRank)) dMin (top f + 1)
 
-/-- Exact rank cut for `fn(x) ≤ c`: smallest rank in `[dMin, top f + 1]` where `fnRank > cRank`. -/
+/-- The first input rank whose result is above `cRank`, or `top f + 1`. -/
 def cutLe (f : Format) (fn : Nat → Nat) (dMin cRank : Nat) : Nat :=
   bisect (fun r => decide (fnRank f fn r ≤ cRank)) dMin (top f + 1)
 
@@ -195,10 +186,10 @@ private theorem bisect_cutLe {f : Format} {fn : Nat → Nat} {dMin : Nat}
   have hr := h3 r hr1 (Nat.lt_succ_of_le hr2)
   simpa [p, show ¬ (r < dMin) by omega, hr2, cutLe] using hr
 
-/-! ### Exact Ordered Comparison Theorems for ANY Monotone Function `fn` -/
+/-! ### Ranks -/
 
-/-- **General `<` theorem**: for ANY monotone IEEE-754 function `fn` on domain `[dMin, top f]`
-and ANY threshold `c` (even NaN!), `fn(x) < c` holds iff `dMin ≤ word(x) < cutLt`. -/
+/-- `fn x < c` holds exactly on the ranks from `dMin` up to `cutLt`. A NaN `c` is
+allowed. -/
 theorem mono_ordLt_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) (c x : Nat) :
     Ordered.ordLt f (fn x) c = true ↔
@@ -215,7 +206,8 @@ theorem mono_ordLt_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     rw [hnan]
     exact ⟨fun ⟨h0, _⟩ => absurd h0 (Nat.lt_irrefl 0), fun ⟨hd, _⟩ => absurd hd hdom⟩
 
-/-- **General `≤` theorem**: `fn(x) ≤ c` holds iff `dMin ≤ word(x) < cutLe` (for any `c`). -/
+/-- `fn x ≤ c` holds exactly on the ranks from `dMin` up to `cutLe`. A NaN `c` is
+allowed. -/
 theorem mono_ordLe_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) (c x : Nat) :
     Ordered.ordLe f (fn x) c = true ↔
@@ -232,9 +224,8 @@ theorem mono_ordLe_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     rw [hnan]
     exact ⟨fun ⟨h0, _⟩ => absurd h0 (Nat.lt_irrefl 0), fun ⟨hd, _⟩ => absurd hd hdom⟩
 
-/-- **General `>` theorem**: `fn(x) > c` holds iff `cutLe ≤ word(x)`!
-Notice NO separate `dMin ≤ word(x)` check is EVER needed because `dMin ≤ cutLe`!!
-Thus even for `log`/`log2`/`sqrt`, `log(x) > c` collapses to ONE single `fcmp`! -/
+/-- `fn x > c` holds exactly on the ranks from `cutLe` up. No test of the domain is
+needed because `dMin ≤ cutLe`. -/
 theorem mono_ordGt_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) {c : Nat} (hc : 0 < Ordered.word f c) (x : Nat) :
     Ordered.ordGt f (fn x) c = true ↔ cutLe f fn dMin (Ordered.word f c) ≤ Ordered.word f x := by
@@ -254,9 +245,8 @@ theorem mono_ordGt_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     exact ⟨fun ⟨_, hlt⟩ => absurd hlt (Nat.not_lt_zero _),
            fun hge => absurd (Nat.le_trans hlo hge) hdom⟩
 
-/-- **General `≥` theorem**: `fn(x) ≥ c` holds iff `cutLt ≤ word(x)`!
-Again NO separate `dMin ≤ word(x)` check is needed because `dMin ≤ cutLt`!
-Thus `log(x) ≥ c`, `exp(x) ≥ c`, `cbrt(x) ≥ c`, `tanh(x) ≥ c` ALL collapse to ONE single `fcmp`! -/
+/-- `fn x ≥ c` holds exactly on the ranks from `cutLt` up. No test of the domain is
+needed because `dMin ≤ cutLt`. -/
 theorem mono_ordGe_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) {c : Nat} (hc : 0 < Ordered.word f c) (x : Nat) :
     Ordered.ordGe f (fn x) c = true ↔ cutLt f fn dMin (Ordered.word f c) ≤ Ordered.word f x := by
@@ -275,10 +265,10 @@ theorem mono_ordGe_iff {f : Format} {fn : Nat → Nat} {dMin : Nat}
     rw [hnan]
     exact ⟨fun ⟨_, hle⟩ => by omega, fun hge => absurd (Nat.le_trans hlo hge) hdom⟩
 
-/-! ### Direct Single-`fcmp` Lowering Corollaries -/
+/-! ### Comparisons -/
 
-/-- When `dMin = 1` (total monotone functions: `exp`, `exp2`, `cbrt`, `tanh`, `sinh`, `atan`, `erf`)
-and `1 < cutLt ≤ top f`: `fn(x) < c` is **ONE SINGLE `fcmp olt x, ofRank(cutLt)`**! -/
+/-- For a function on the whole line, `fn x < c` is one comparison if the cut is a
+word. -/
 theorem total_ordLt_single_fcmp {f : Format} {fn : Nat → Nat}
     (h : MonoSpec f fn 1) (c : Nat)
     (hlo : 1 ≤ cutLt f fn 1 (Ordered.word f c))
@@ -288,8 +278,7 @@ theorem total_ordLt_single_fcmp {f : Format} {fn : Nat → Nat}
   rw [mono_ordLt_iff h c x, Ordered.ordLt, decide_eq_true_eq, word_ofRank f hlo hhi]
   omega
 
-/-- For ANY monotone function (even `log`/`log2`/`sqrt` with `dMin = zero f`!),
-when `cutLe ≤ top f`: `fn(x) > c` is **ONE SINGLE `fcmp oge x, ofRank(cutLe)`**! -/
+/-- `fn x > c` is one comparison if the cut is a word. -/
 theorem any_ordGt_single_fcmp {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) {c : Nat} (hc : 0 < Ordered.word f c)
     (hhi : cutLe f fn dMin (Ordered.word f c) ≤ top f) (x : Nat) :
@@ -300,8 +289,7 @@ theorem any_ordGt_single_fcmp {f : Format} {fn : Nat → Nat} {dMin : Nat}
   rw [mono_ordGt_iff h hc x, Ordered.ordGe, Ordered.ordLe, decide_eq_true_eq, word_ofRank f h1 hhi]
   exact ⟨fun hge => ⟨by omega, hge⟩, fun ⟨_, hge⟩ => hge⟩
 
-/-- For ANY monotone function (even `log`/`log2`/`sqrt`!),
-when `cutLt ≤ top f`: `fn(x) ≥ c` is **ONE SINGLE `fcmp oge x, ofRank(cutLt)`**! -/
+/-- `fn x ≥ c` is one comparison if the cut is a word. -/
 theorem any_ordGe_single_fcmp {f : Format} {fn : Nat → Nat} {dMin : Nat}
     (h : MonoSpec f fn dMin) {c : Nat} (hc : 0 < Ordered.word f c)
     (hhi : cutLt f fn dMin (Ordered.word f c) ≤ top f) (x : Nat) :
@@ -312,8 +300,8 @@ theorem any_ordGe_single_fcmp {f : Format} {fn : Nat → Nat} {dMin : Nat}
   rw [mono_ordGe_iff h hc x, Ordered.ordGe, Ordered.ordLe, decide_eq_true_eq, word_ofRank f h1 hhi]
   exact ⟨fun hge => ⟨by omega, hge⟩, fun ⟨_, hge⟩ => hge⟩
 
-/-- For restricted-domain functions (`dMin = zero f`, e.g., `log`, `log2`, `sqrt`)
-with `cutLt ≤ top f`: `fn(x) < c` is `x ≥ +0.0 && x < ofRank(cutLt)`. -/
+/-- For a function that is NaN on negative inputs, `fn x < c` is `0 ≤ x` and one
+comparison with the cut. -/
 theorem nonneg_ordLt_two_fcmp {f : Format} {fn : Nat → Nat}
     (h : MonoSpec f fn (zero f)) (c : Nat)
     (hhi : cutLt f fn (zero f) (Ordered.word f c) ≤ top f) (x : Nat) :

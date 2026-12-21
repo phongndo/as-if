@@ -23,6 +23,7 @@ structure Args (d : Shape) (s : State) (r : Nat := 4) (c : Nat := 2) : Prop wher
   left : baseA s d.m ≤ d.dst ∨ limit d ≤ (s.reg rdi).toNat
   right : baseB s d.n ≤ d.dst ∨ limit d ≤ (s.reg rsi).toNat
   stack : (s.reg rsp).toNat + 8 ≤ d.dst ∨ limit d ≤ (s.reg rsp).toNat
+  /-- DAZ and FTZ are clear. The rounding control may have any value. -/
   gradual : s.mxcsr &&& 0x8040 = 0
 
 def enter (s : State) (d : Shape) (t : Tile) (m : Memory) : State :=

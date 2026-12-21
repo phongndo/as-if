@@ -1,26 +1,14 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Pure-FP32 48-Bit Double-Float Division (`DFDiv`)**
-(`AsIf.X86.DFDiv`, `kernels/x86_64/df_div.S`, 88 bytes,
-SHA-256 `9838d7f2ee191ea5...`), **37th Complete 3-ISA Raw-ELF Equivalence Pillar**
-completing the **FULL 3-ISA Raw-ELF Double-Float Field `{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul, DFDiv}`**!
+Double-word binary32 division, on 16 lanes: the 88 bytes of
+`as_if_df_div16_avx512` (`kernels/x86_64/df_div.S`).
 
-Directly decodes all 88 raw ELF `.text` bytes of `as_if_df_div16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer in-place memory frame preservation outside
-   `[xh_io, xh_io + 64) ∪ [xl_io, xl_io + 64)`.
-3. Exact 8-FP-op hardware-FMA Markstein double-float division across all 16 lanes:
-   - `q1 = div32 xh yh`
-   - `r0 = fnmadd231(xh, q1, yh)`
-   - `r1 = add32 r0 xl`
-   - `r2 = fnmadd231(r1, q1, yl)`
-   - `q2 = div32 r2 yh`
-   - `qh = add32 q1 q2`, `ql = sub32 q2 (sub32 qh q1)`
-4. **`dfdiv_recovers_48bit_third`**: constructive IEEE-754 proof that `(1, 0) / (3, 0)`
-   recovers BOTH `qh = 0x3eaaaaab` AND the exact `-1/3 * 2^-25` low quotient tail
-   `ql = 0xb22aaaab` (`≈ 48` bits of `1/3`), whereas plain FP32 `div32` loses `ql`!
+Under the access and disjointness hypotheses of `df_div16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`dfdiv_recovers_48bit_third` gives the output words for 1/3.
 -/
 
 namespace AsIf.X86.DFDiv
@@ -70,7 +58,7 @@ private def ops : List Instr :=
 theorem decode_df_div16 : decodeAt bytesDFDiv16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- High-part output `qh` of pure-FP32 48-bit double-float division on x86-64 AVX-512F. -/
+/-- High word of the quotient of two double-word values. -/
 def dfDivHiX86 (xh xl yh yl : DWord) : DWord :=
   let q1 := div32 xh yh
   let r0 := fma32Lane .fnmadd231 xh q1 yh
@@ -79,7 +67,7 @@ def dfDivHiX86 (xh xl yh yl : DWord) : DWord :=
   let q2 := div32 r2 yh
   add32 q1 q2
 
-/-- Low-part output `ql` of pure-FP32 48-bit double-float division on x86-64 AVX-512F. -/
+/-- Low word of the quotient of two double-word values. -/
 def dfDivLoX86 (xh xl yh yl : DWord) : DWord :=
   let q1 := div32 xh yh
   let r0 := fma32Lane .fnmadd231 xh q1 yh
@@ -89,9 +77,8 @@ def dfDivLoX86 (xh xl yh yl : DWord) : DWord :=
   let qh := add32 q1 q2
   sub32 q2 (sub32 qh q1)
 
-/-- Constructive IEEE-754 proof that `DFDiv` recovers 48 bits of `1/3`:
-`(1.0f, 0.0f) / (3.0f, 0.0f)` produces `qh = 0x3eaaaaab` AND `ql = 0xb22aaaab` (`-1/3 * 2^-25`),
-strictly beating plain FP32 `div32 1.0f 3.0f = 0x3eaaaaab`! -/
+/-- For 1/3 the high word is the binary32 quotient and the low word is
+`0xb22aaaab`. The statement gives no error bound. -/
 theorem dfdiv_recovers_48bit_third :
     let one   : DWord := BitVec.ofNat 32 0x3f800000
     let three : DWord := BitVec.ofNat 32 0x40400000
@@ -127,7 +114,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     dfDivHiX86, dfDivLoX86, k0, z0, z1, z2, z3, z4, z5, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_df_div16_avx512` (88 B)**. -/
+/-- Modeled execution of the 88 bytes of `as_if_df_div16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem df_div16_avx512_correct {p : Permissions} {s : Machine}
     (hp_xhr : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_xhw : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

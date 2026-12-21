@@ -16,7 +16,7 @@ open AsIf.Grid AsIf.Format AsIf.Fused AsIf.IEEE754 AsIf.OnlineSoftmax
 /-- Binary32 quiet NaN canonical bit pattern. -/
 abbrev qnan32 : Nat := 0x7fc00000
 
-/-- A single logical KV token entry (key vector + value vector as `binary32` bit words). -/
+/-- One key and value vector as binary32 words. -/
 structure KVEntry where
   k : List Nat
   v : List Nat
@@ -28,11 +28,11 @@ abbrev KVPool := Nat → Nat → KVEntry
 /-- Per-sequence logical-to-physical page table: `logicalBlockId ↦ physBlockId`. -/
 abbrev PageTable := Nat → Nat
 
-/-- Logical KV lookup through a page table for arbitrary `blockSize > 0`. -/
+/-- Entry at logical position `pos`. -/
 def pagedRead (pool : KVPool) (pt : PageTable) (blockSize pos : Nat) : KVEntry :=
   pool (pt (pos / blockSize)) (pos % blockSize)
 
-/-- Functional update of one token slot `(phys, off)` in the physical KV pool. -/
+/-- Replace one entry of the pool. -/
 def writeBlockSlot (pool : KVPool) (phys off : Nat) (entry : KVEntry) : KVPool :=
   fun p o => if p = phys ∧ o = off then entry else pool p o
 
@@ -45,9 +45,8 @@ theorem writeBlockSlot_ne_phys (pool : KVPool) {phys p : Nat} (off o : Nat)
     writeBlockSlot pool phys off entry p o = pool p o := by
   simp [writeBlockSlot, hne]
 
-/-- **Physical-Frame Isolation**: Writing to physical block `phys` leaves every
-logical position `pos < len` of sequence `pt` completely untouched whenever `phys`
-is not referenced by `pt` in `[0, len)`. -/
+/-- A write to a physical block that no position below `len` uses changes none of
+them. -/
 theorem pagedRead_write_disjoint (pool : KVPool) (pt : PageTable)
     (blockSize len phys off : Nat) (entry : KVEntry)
     (hdisj : ∀ pos < len, pt (pos / blockSize) ≠ phys) :
@@ -58,16 +57,13 @@ theorem pagedRead_write_disjoint (pool : KVPool) (pt : PageTable)
   unfold pagedRead
   exact writeBlockSlot_ne_phys pool off (pos % blockSize) entry (hdisj pos hpos)
 
-/-- Predicate stating that paged storage `(pool, pt, blockSize)` represents the exact
-same KV sequence as contiguous array `contig : Nat → KVEntry` on `[0, len)`. -/
+/-- The paged entries below `len` equal those of `contig`. -/
 def RepresentsContiguous (pool : KVPool) (pt : PageTable) (blockSize len : Nat)
     (contig : Nat → KVEntry) : Prop :=
   ∀ pos < len, pagedRead pool pt blockSize pos = contig pos
 
-/-- **Copy-on-Write Append Preservation**: Appending a new token `entry` at position
-`len` into a freshly allocated physical slot `(pt (len / B), len % B)` — where that
-physical block is not aliased to any earlier logical block `pos / B < len / B` —
-preserves all earlier tokens `[0, len)` and extends `RepresentsContiguous` to `len + 1`. -/
+/-- Writing entry `len` through the table extends the representation by one, if
+the physical block of `len` is not the block of an earlier logical block. -/
 theorem represents_cow_append {pool : KVPool} {pt : PageTable}
     {blockSize len : Nat} {contig : Nat → KVEntry}
     (hrep : RepresentsContiguous pool pt blockSize len contig)
@@ -98,11 +94,9 @@ theorem represents_cow_append {pool : KVPool} {pt : PageTable}
     simp only [hnot, ↓reduceIte]
     exact hrep pos hlt
 
-/-! ### 2. Canonical 16-Token Tile Gathering & Power-of-Two Online Attention -/
+/-! ### Tiles and attention -/
 
-/-- Gather a fixed-size `tileWidth`-token logical tile starting at `tileStart`
-from any KV accessor `readKV : Nat → KVEntry`, padding out-of-range positions
-`pos ≥ curLen` with `none` (exact causal mask). -/
+/-- The entries of one tile, with `none` at positions from `curLen` on. -/
 def gatherTile (readKV : Nat → KVEntry) (curLen tileStart tileWidth : Nat) :
     List (Option KVEntry) :=
   (List.range tileWidth).map fun k =>
@@ -119,9 +113,7 @@ theorem gatherTile_eq_of_eq {r₁ r₂ : Nat → KVEntry} {curLen tileStart tile
   · simp [hlt, h (tileStart + k) hlt]
   · simp [hlt]
 
-/-- **Fragmented Paged Tile Equivalence**: For ANY `blockSize > 0` and ANY valid page
-table `pt`, gathering a 16-token KV tile through `pagedRead` yields the exact same
-list of bit-level `KVEntry` records as contiguous storage. -/
+/-- Equal live entries give equal tiles. -/
 theorem gatherTile_paged_eq_contiguous {pool : KVPool} {pt : PageTable}
     {blockSize curLen tileStart tileWidth : Nat} {contig : Nat → KVEntry}
     (hrep : RepresentsContiguous pool pt blockSize curLen contig) :
@@ -129,11 +121,7 @@ theorem gatherTile_paged_eq_contiguous {pool : KVPool} {pt : PageTable}
     gatherTile contig curLen tileStart tileWidth :=
   gatherTile_eq_of_eq hrep
 
-/-- Canonical tile-level state for Power-of-Two Online FlashAttention over a query `q`:
-- `runExp`: running integer base-2 maximum exponent (`k = ⌊max(score · log₂ e)⌋`)
-- `denom`: scaled softmax denominator (`binary32` bits)
-- `acc`: scaled output vector across head dimension `hd` (`List Nat` of `binary32` bits)
--/
+/-- Running exponent, denominator and output accumulator. -/
 structure OnlineAttnState where
   initialized : Bool
   runExp : Int
@@ -141,9 +129,8 @@ structure OnlineAttnState where
   acc : List Nat
   deriving DecidableEq, Repr
 
-/-- Parameterized single-tile transition of canonical Power-of-Two Online FlashAttention.
-Abstracts the exact intra-tile score/exp2/tree16/V-accumulation step `tileEval q tile`
-while keeping the inter-tile integer-exponent power-of-two rescaling exact. -/
+/-- Merge one tile into the state, rescaling the side with the smaller exponent.
+The arithmetic is a parameter. -/
 def onlineTileMerge (scalePow2 : Nat → Nat → Nat) (fadd32 : Nat → Nat → Nat)
     (st : OnlineAttnState) (tileExp : Int) (tileDenom : Nat) (tileOut : List Nat) :
     OnlineAttnState :=
@@ -162,7 +149,7 @@ def onlineTileMerge (scalePow2 : Nat → Nat → Nat) (fadd32 : Nat → Nat → 
       denom := fadd32 st.denom (scalePow2 tileDenom sh),
       acc := (st.acc.zip tileOut).map fun p => fadd32 p.1 (scalePow2 p.2 sh) }
 
-/-- Canonical tile fold computing the final `(runExp, denom, acc)` state. -/
+/-- Fold the tiles in order. -/
 def canonicalCausalAttnState
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 : Nat → Nat → Nat)
@@ -175,8 +162,7 @@ def canonicalCausalAttnState
     let (ce, csum, tout) := tileEval q tile
     onlineTileMerge scalePow2 fadd32 st ce csum tout) init
 
-/-- Canonical causal attention over `numTiles` tiles of width `tileWidth` (e.g. `16`),
-reading KV entries through `readKV`. -/
+/-- Attention over tiles of `tileWidth` entries read through `readKV`. -/
 def canonicalCausalAttn
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
@@ -223,35 +209,33 @@ theorem pagedPow2Attn_eq_contiguous
   unfold canonicalCausalAttn
   rw [hst]
 
-/-! ### 3. Prefix-Cached KV-Block Sharing & Copy-on-Write Safety -/
+/-! ### Shared prefixes -/
 
-/-- Two sequences `pt₁` and `pt₂` share a cached prompt prefix of `prefixBlocks`
-physical blocks, with all suffix blocks disjoint from each other's prefix/suffix. -/
+/-- The two tables map the first `prefixBlocks` logical blocks to the same
+physical blocks. Nothing is assumed about later blocks. -/
 def SharesPrefix (pt₁ pt₂ : PageTable) (prefixBlocks : Nat) : Prop :=
   ∀ b < prefixBlocks, pt₁ b = pt₂ b
 
-/-- **Prefix-Sharing Equivalence (`prefixShare_eq_unshared`)**:
-If request `r₁` shares its first `prefixBlocks` physical KV blocks with other requests
-while mapping its own contiguous prompt+decode sequence `contig₁`, its PagedAttention
-output is bit-identical to unshared private contiguous attention. -/
-theorem prefixShare_eq_unshared
+/-- Two tables that share their first blocks give the same attention result for
+a live length inside those blocks. -/
+theorem prefixShare_same_output
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
     (q : List Nat) {pool : KVPool} {pt₁ pt₂ : PageTable}
     {blockSize prefixBlocks curLen tileWidth : Nat}
-    {contig₁ : Nat → KVEntry}
-    (_hshare : SharesPrefix pt₁ pt₂ prefixBlocks)
-    (hrep₁ : RepresentsContiguous pool pt₁ blockSize curLen contig₁) :
+    (hshare : SharesPrefix pt₁ pt₂ prefixBlocks)
+    (hlen : curLen ≤ blockSize * prefixBlocks) :
     canonicalCausalAttn tileEval scalePow2 fadd32 fmul32 fdiv32
       q (pagedRead pool pt₁ blockSize) curLen tileWidth =
     canonicalCausalAttn tileEval scalePow2 fadd32 fmul32 fdiv32
-      q contig₁ curLen tileWidth :=
-  pagedPow2Attn_eq_contiguous tileEval scalePow2 fadd32 fmul32 fdiv32 q hrep₁
+      q (pagedRead pool pt₂ blockSize) curLen tileWidth := by
+  apply pagedPow2Attn_eq_contiguous
+  intro pos hpos
+  unfold pagedRead
+  rw [hshare _ (Nat.div_lt_of_lt_mul (Nat.lt_of_lt_of_le hpos hlen))]
 
-/-- **Copy-on-Write Concurrent Mutation Safety (`prefixShare_after_cow_append`)**:
-When request `r₂` (which shares `P` prefix physical blocks with `r₁`) appends a new
-divergent token into a private physical page `phys₂` disjoint from all physical pages
-referenced by `r₁`, `r₁`'s PagedAttention output is **bit-for-bit unchanged**! -/
+/-- A write to a physical block that no live position of `pt₁` uses leaves its
+attention result unchanged. -/
 theorem prefixShare_after_cow_append
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
@@ -268,33 +252,15 @@ theorem prefixShare_after_cow_append
     pagedRead_write_disjoint pool pt₁ blockSize curLen phys₂ off₂ entry₂ hdisj
   exact pagedPow2Attn_eq_contiguous tileEval scalePow2 fadd32 fmul32 fdiv32 q hrep
 
-/-- **Exact Physical KV-Block Memory Conservation (`prefixCache_block_savings`)**:
-`R` concurrent requests sharing a cached prompt prefix of `P` blocks and diverging
-for `D` private decode blocks require `P + R * D` physical blocks instead of
-`R * (P + D)` — saving exactly `(R - 1) * P` blocks (strictly fewer whenever
-`R ≥ 2` and `P ≥ 1`) with **zero bit differences**. -/
-theorem prefixCache_block_savings (R P D : Nat) (hR : 2 ≤ R) (hP : 1 ≤ P) :
-    (P + R * D) + (R - 1) * P = R * (P + D) ∧ P + R * D < R * (P + D) := by
-  have h1 : (P + R * D) + (R - 1) * P = R * (P + D) := by
-    have hRP : P + (R - 1) * P = R * P := by
-      calc P + (R - 1) * P = 1 * P + (R - 1) * P := by rw [Nat.one_mul]
-        _ = (1 + (R - 1)) * P := by rw [← Nat.add_mul]
-        _ = R * P := by rw [show 1 + (R - 1) = R by omega]
-    calc (P + R * D) + (R - 1) * P = (P + (R - 1) * P) + R * D := by ac_rfl
-      _ = R * P + R * D := by rw [hRP]
-      _ = R * (P + D) := by rw [← Nat.mul_add]
-  have hpos : 0 < (R - 1) * P := Nat.mul_pos (by omega) (by omega)
-  exact ⟨h1, by omega⟩
+/-! ### Batches -/
 
-/-! ### 4. Concurrent Paged Batch Invariance -/
-
-/-- A single inference request in a continuous-batching scheduler. -/
+/-- A query, a page table and a length. -/
 structure PagedRequest where
   q : List Nat
   pt : PageTable
   curLen : Nat
 
-/-- Batch evaluation of concurrent paged requests sharing a single physical KV pool. -/
+/-- Each request evaluated on the same pool. -/
 def evalPagedBatch
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
@@ -324,7 +290,7 @@ theorem pagedBatch_reverse_eq
     (evalPagedBatch tileEval scalePow2 fadd32 fmul32 fdiv32 pool blockSize tileWidth reqs).reverse := by
   simp [evalPagedBatch, List.map_reverse]
 
-/-! ### 5. Negative Result: Non-Canonical Split-KV / FlashDecoding Drift Counterexample -/
+/-! ### Order of partial results -/
 
 /-- Reusing the LayerNorm addition witness. The three partials here are supplied.
 There is no derivation from an attention instance. -/

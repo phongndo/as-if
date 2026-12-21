@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.AdamWMoments
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic AdamW First & Second
-Moment EMA Loop** (`AsIf.AArch64.AdamWMomentsNEON`, `kernels/aarch64/adamw_moments_neon.S`,
-80 bytes, SHA-256 `d8e30e734c15a265...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+AdamW first and second moment update, a loop over four-lane vectors: the 80
+bytes of `as_if_adamw_moments_neon_loop`
+(`kernels/aarch64/adamw_moments_neon.S`).
+
+`adamw_moments_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_adamw_moments_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.AdamWMomentsNEON
@@ -59,7 +66,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 20 76)    := by 
 theorem decode_loop  : decodeAt bytes 20 = some (opsLoop,  .bne 20 76)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 76 = some ([],       .ret)          := by decide +kernel
 
-/-- Strictly-unfused per-lane AdamW 1st & 2nd moment update on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def adamwLaneNeon (b1 om1 b2 om2 m v g : DWord) : DWord × DWord :=
   let mNew := fadd32 (fmul32 b1 m) (fmul32 om1 g)
   let g2   := fmul32 g g
@@ -322,7 +329,8 @@ private theorem loop_run (b1 om1 b2 om2 : DWord) (src : Memory) :
     · intro r h0 h1 h2 h3; rw [hrx_ih r h0 h1 h2 h3, hrx r h0 h1 h2 h3]
     · rw [hmem_ih, hn0, hn1, hn2, hmem, hldm, hldv, hldg]; rfl
 
-/-- **End-to-end Raw-Binary ARM64 NEON AdamW Moments Theorem** (80 B). -/
+/-- Modeled execution of the 80 bytes of `as_if_adamw_moments_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem adamw_moments_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx3 : s.x x3 = BitVec.ofNat 64 n)
@@ -446,7 +454,8 @@ theorem adamw_moments_neon_loop_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact adamwMemNeon_read b1 om1 b2 om2 s.mem (m' + 2) _ _ _ s.mem hdmv k hk i
       · intro p hpm hpv; rw [hmem_full]; exact adamwMemNeon_outside b1 om1 b2 om2 s.mem (m' + 2) _ _ _ s.mem p hpm hpv
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 80 B == x86-64 AVX-512F 100 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_adamw_moments_eq_avx512 (b1 om1 b2 om2 m v g : DWord)
     (hb1  : b1.toNat % 0x80000000 < 0x7f800000)
     (hom1 : om1.toNat % 0x80000000 < 0x7f800000)

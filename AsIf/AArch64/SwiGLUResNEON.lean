@@ -2,9 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.SwiGLURes
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused SwiGLU Gated-MLP Residual Epilogue Loop**
-(`AsIf.AArch64.SwiGLUResNEON`, `kernels/aarch64/swiglu_res_neon.S`, 40 bytes,
-SHA-256 `e7e7dcfdf7fcc555...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Gated residual `res + gate * up`, a loop over four-lane vectors: the 40 bytes
+of `as_if_swiglu_res_neon_loop` (`kernels/aarch64/swiglu_res_neon.S`).
+
+`neon_swiglu_res_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_swiglu_res_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.SwiGLUResNEON
@@ -41,7 +47,7 @@ theorem decode_entry : decodeAt bytes 0  = some ([],      .cbz x3 36 4) := by de
 theorem decode_loop  : decodeAt bytes 4  = some (opsLoop, .bne 4 36)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 36 = some ([],      .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane SwiGLU gated-MLP residual epilogue on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def swigluResLaneNeon (res gate up : DWord) : DWord :=
   fadd32 res (fmul32 gate up)
 
@@ -258,7 +264,8 @@ private theorem loop_run (src : Memory) :
     · intro r h0 h1 h2 h3; rw [hrx' r h0 h1 h2 h3, hrx r h0 h1 h2 h3]
     · rw [hmem', hn0, hn1, hn2, hmem, hvr, hvg, hvu]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_swiglu_res_neon_loop` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_swiglu_res_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_swiglu_res_correct (s : State) (n : Nat)
     (hn   : n < 2 ^ 64)
     (hx3  : s.x x3 = BitVec.ofNat 64 n)
@@ -299,7 +306,8 @@ theorem neon_swiglu_res_correct (s : State) (n : Nat)
     · intro k hk i; rw [hmem]; exact swigluResMemNeon_read s.mem (m + 1) _ _ _ s.mem k hk i
     · intro p hp; rw [hmem]; exact swigluResMemNeon_outside s.mem (m + 1) _ _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 40 B == x86-64 AVX-512F 40 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_swiglu_res_eq_avx512 (res gate up : DWord)
     (hr : res.toNat % 0x80000000 < 0x7f800000)
     (hg : gate.toNat % 0x80000000 < 0x7f800000)

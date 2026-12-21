@@ -38,21 +38,20 @@ private def ops : List Instr :=
     .vmovStore32 (addrOf rsi) k0 z3,
     .vzeroupper ]
 
-/-- Kernel-checked decoding of all 46 bytes of `as_if_eft_twoprod16_avx512`. -/
+/-- The 46 bytes decode to `ops` and a return. -/
 theorem decode_eft_twoprod16 : decodeAt bytesEFT2Prod16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Rounded product output `p = fl(a * b)` of FMA `TwoProd` on x86-64 AVX-512F. -/
+/-- Rounded product. -/
 def twoProdPX86 (a b : DWord) : DWord := mul32 a b
 
-/-- Exact rounding-error output `e = fma(a, b, -fl(a * b))` of FMA `TwoProd` on x86-64 AVX-512F. -/
+/-- Residual `fma a b (-(a * b))`. It is the exact error only if that error is a
+binary32 value. -/
 def twoProdEX86 (a b : DWord) : DWord :=
   fma32Lane .fmsub231 (mul32 a b) a b
 
-/-- Constructive IEEE-754 proof that hardware FMA is essential for `TwoProd`:
-at `a = b = 1 + 2^-23` (`0x3f800001`), exact `(1 + 2^-23)^2 = 1 + 2^-22 + 2^-46`.
-`p = mul32 a b = 0x3f800002`, and exact hardware-FMA `e = fma(a, b, -p) = 0x28800000` (`+2^-46`),
-whereas unfused `sub32 (mul32 a b) p` collapses to `0x00000000`, losing the nonzero product error. -/
+/-- For `(1 + 2^-23)^2` the product rounds to `1 + 2^-22` and the FMA returns the
+remaining `2^-46`. Two separately rounded operations return zero. -/
 theorem twoprod_unfused_destroys_error :
     let a : DWord := BitVec.ofNat 32 0x3f800001
     twoProdPX86 a a = 0x3f800002#32 ∧

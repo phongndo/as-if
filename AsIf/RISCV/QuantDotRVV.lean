@@ -2,23 +2,11 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.QuantDotSDOT
 
 /-!
-End-to-end **Raw-ELF RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Machine-Code
-Verification & 3-ISA Cross-Architecture Equivalence** (`AsIf.RISCV.QuantDotRVV`).
-
-1. Decodes the exact 46-byte mixed RV64GCV + RVC ELF `.text` of
-   `as_if_rvv_quantdot_block32` (`kernels/riscv/quantdot_rvv.S`) via
-   `AsIf.RISCV.ISA.decodeBytes`.
-2. Proves **`rvv_block32_exact_intDot`** for **EVERY RVV 1.0 hardware VLEN ≥ 128**
-   (`s.vlmax ≥ 4`): executing the decoded 46 bytes computes exact `int16` products
-   (`vwmul.vv`, bounded in `[-1024, 1024]`, zero wraparound) and exact `int32`
-   widening reduction (`vwredsum.vs`, bounded in `[-32768, 32768]`, zero wraparound),
-   returning `a0 = BitVec.ofInt 64 (AsIf.QuantDot.intDot qw qx)`.
-3. Proves **`three_isa_quantdot_equiv`** (**3-ISA Raw-Binary Equivalence Theorem**):
-   For every 32-element `Q4_0 × Q8_0` block `(qw, qx)`:
-   - Decoded 46-byte **RISC-V RV64GCV RVV 1.0** ELF (`as_if_rvv_quantdot_block32`),
-   - Decoded 36-byte **ARM64 NEON `SDOT`** Mach-O/ELF (`as_if_arm64_sdot_block32`), and
-   - Decoded 47-byte **x86-64 AVX-512 VNNI `VPDPBUSD`** ELF (`AsIf.X86.QuantDot.bytes`)
-   compute the **EXACT SAME SIGNED INTEGER**!
+The signed byte dot product `as_if_rvv_quantdot_block32` from
+`kernels/riscv/quantdot_rvv.S`, decoded from its 46 bytes. For every `vlmax` of
+at least 4 words, that is VLEN of at least 128 bits, `a0` is the integer dot
+product of 32 weights in `[-8, 7]` and 32 signed bytes. The last theorem relates
+it to the NEON kernel and the accumulator of the x86 kernel.
 -/
 
 namespace AsIf.RISCV.QuantDotRVV
@@ -182,8 +170,7 @@ private theorem sumRange_eq_listSum (f : Nat → Int) :
     rw [ih]
     rfl
 
-/-- Exact symbolic output of return register `a0` after executing the 46-byte RVV 1.0 kernel
-on any RVV hardware with `vlmax ≥ 4` (every RVV 1.0 `VLEN ≥ 128`). -/
+/-- The value of `a0` as a wrapped sum of wrapped products. -/
 theorem eval_a0 (s : State) (hvl : 4 ≤ s.vlmax) :
     let final := eval s ops
     let w := (s.x a0).toNat
@@ -207,11 +194,8 @@ theorem eval_a0 (s : State) (hvl : 4 ≤ s.vlmax) :
   rw [s8OfWord_ofByte, s8OfWord_ofByte]
   rfl
 
-/-- **End-to-End Vector-Length-Agnostic Raw-ELF RISC-V RVV 1.0 `Q4_0 × Q8_0` Theorem**:
-For EVERY RVV 1.0 processor (`vlmax ≥ 4`, i.e., `VLEN ∈ {128, 256, 512, 1024, …}`),
-decoding and executing the exact 46 ELF `.text` bytes of `as_if_rvv_quantdot_block32`
-computes **EXACTLY `AsIf.QuantDot.intDot qw qx`** in `a0` with zero `int16` and zero `int32`
-wraparound! -/
+/-- `a0` is `intDot` for weights in `[-8, 7]` and any signed bytes. Neither the
+16-bit products nor the 32-bit sum wraps. -/
 theorem rvv_block32_exact_intDot (s : State) (hvl : 4 ≤ s.vlmax)
     (qw : List Int) (hqw_len : qw.length = 32)
     (hqw_range : ∀ v ∈ qw, -8 ≤ v ∧ v ≤ 7)
@@ -268,12 +252,9 @@ theorem rvv_block32_exact_intDot (s : State) (hvl : 4 ≤ s.vlmax)
     (fun k => memS8 s.mem (w + k.val))
     (fun k => memS8 s.mem (x + k.val))).symm
 
-/-- **3-ISA Raw-Binary Cross-Architecture Equivalence Theorem (`three_isa_quantdot_equiv`)**:
-For EVERY 32-element `Q4_0 × Q8_0` block `(qw, qx)` and EVERY RVV 1.0 `VLEN ≥ 128`:
-1. The decoded 46-byte **RISC-V RV64GCV RVV 1.0** ELF binary (`as_if_rvv_quantdot_block32`),
-2. The decoded 36-byte **ARM64 NEON `SDOT`** Mach-O/ELF binary (`as_if_arm64_sdot_block32`), and
-3. The decoded 47-byte **x86-64 AVX-512 VNNI `VPDPBUSD`** ELF binary (`AsIf.X86.QuantDot.bytes`)
-all compute the **EXACT SAME SIGNED INTEGER** (`intDot qw qx`)! -/
+/-- For the same weights and activations, the three results agree. The x86 side is
+the accumulator `vnniAcc`, which `QuantDot.vnni_dot64_loop_correct` connects to
+the code. -/
 theorem three_isa_quantdot_equiv
     (sRv : State) (hvl : 4 ≤ sRv.vlmax)
     (sArm : AsIf.AArch64.ISA.State)

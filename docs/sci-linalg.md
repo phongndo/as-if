@@ -19,8 +19,8 @@ None of them is about the C code.
 - Bit reversal: `bitRev_lt` bounds the result by `2^k`, and
   `bitRev_involutive` shows that reversing `k` bits twice restores `x < 2^k`.
 - `naive_sum_absorption_counterexample`: `(1 + 2⁻²⁴) + 2⁻²⁴` rounds to 1 in
-  binary32. The exact sum is written in as the literal `3f800001`. The
-  compensated algorithm is not evaluated in the theorem.
+  binary32. The theorem also evaluates a compensated sum of the three terms
+  and their exact sum. Both are `3f800001`.
 - List facts: `flashBwd_dQ_row_independent`, `trsm_rhs_batch_independent` and
   `ozaki_tiled_gemm_eq_rowwise` index a mapped function.
   `flashBwd_dKV_chunk_append` splits a left fold. The third name mentions

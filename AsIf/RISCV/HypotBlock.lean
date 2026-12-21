@@ -85,10 +85,8 @@ private theorem fma32_eq_nat (a b c : DWord) :
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
   exact Fused.write_bound (by decide) .nearest _
 
-/-- End-to-end Vector-Length-Agnostic RISC-V RVV 1.0 ELF machine-code correctness
-theorem for `as_if_hypotf_lt_rvv`: holds for the maximal VL policy at all vector
-lengths `s.vlmax`, ALL requested element counts `s.x a0`, ALL active lanes
-`i < min (s.x a0).toNat s.vlmax`, and ALL binary32 inputs `(x_i, y_i)`. -/
+/-- Every lane below `min (s.x a0).toNat s.vlmax`, for every pair of words and
+every `vlmax`. The guard parameters must be valid. -/
 theorem block_rvv_correct (s : State)
     {r cut cap dcap eps : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)

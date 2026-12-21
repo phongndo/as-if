@@ -2,9 +2,17 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.SwiGLUBwd
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Two-Output SwiGLU Bilinear Backward**
-(`AsIf.AArch64.SwiGLUBwdNEON`, `kernels/aarch64/swiglu_bwd_neon.S`, 44 bytes,
-SHA-256 `2f3e149c98d1ac74...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+SwiGLU backward step with two product outputs, a loop over four-lane vectors:
+the 44 bytes of `as_if_swiglu_bwd_neon_loop`
+(`kernels/aarch64/swiglu_bwd_neon.S`).
+
+`neon_swiglu_bwd_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_swiglu_dgate_eq_avx512` and `neon_swiglu_dup_eq_avx512` equate the lane
+arithmetic with the x86 model when the listed inputs and intermediate results
+are finite.
 -/
 
 namespace AsIf.AArch64.SwiGLUBwdNEON

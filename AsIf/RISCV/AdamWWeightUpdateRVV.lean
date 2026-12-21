@@ -2,16 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.AdamWWeightUpdateNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic AdamW Pass-2 Decoupled
-Weight-Decay + Parameter Update** (`AsIf.RISCV.AdamWWeightUpdateRVV`,
-`kernels/riscv/adamw_weight_update_rvv.S`, 38 bytes, SHA-256 `6fd216f5798142da...`) +
-**15th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+AdamW parameter update with decoupled weight decay, `wd * w - lr * step`, one
+e32,m1 step: the 38 bytes of `as_if_adamw_weight_update_rvv_step`
+(`kernels/riscv/adamw_weight_update_rvv.S`).
 
-  **`x86-64 AVX-512F (52 B) == ARM64 NEON (48 B) == RISC-V RVV 1.0 VLA (38 B)`**
+`rvv_adamw_weight_update_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-Together with `AdamWMoments` (Pillar #13), ALL of AdamW (Pass-1 EMA moments + Pass-2
-decoupled weight-decay parameter update) is now formally proved bit-identical across
-x86-64 AVX-512F, ARM64 NEON, and RISC-V RVV 1.0 VLA directly from raw ELF bytes!
+The RVV and NEON lane functions have the same definition.
+`three_isa_adamw_weight_update_equiv` adds the x86 lane function when the
+listed inputs and intermediate results are finite. It equates lane arithmetic,
+not whole calls.
 -/
 
 namespace AsIf.RISCV.AdamWWeightUpdateRVV
@@ -91,11 +92,8 @@ theorem rvv_adamw_weight_update_eq_neon (wdScale lrHat w step : DWord) :
     adamwUpdateLaneRvv wdScale lrHat w step =
       AsIf.AArch64.AdamWWeightUpdateNEON.adamwUpdateLaneNeon wdScale lrHat w step := rfl
 
-/-- **15th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_adamw_weight_update_rvv_step` (38 B RISC-V RVV 1.0 VLA) ==
-`as_if_adamw_weight_update_neon_loop` (48 B ARM64 NEON) ==
-`as_if_adamw_weight_update16_avx512` (52 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_adamw_weight_update_equiv (wdScale lrHat w step : DWord)
     (hwd : wdScale.toNat % 0x80000000 < 0x7f800000)
     (hlr : lrHat.toNat % 0x80000000 < 0x7f800000)

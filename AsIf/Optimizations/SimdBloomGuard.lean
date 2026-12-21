@@ -1,39 +1,22 @@
 import AsIf.Float.IEEE754
 
 /-!
-Formally verified **SIMD Masked Fast-Path, Register-Resident LUT, and Bloom-Filter
-Guard Semantics** (`AsIf.SimdBloomGuard`), backing the 16-wide AVX-512 pure-FP32
-0-ULP math library (`kernels/x86_64/math_core_avx512.h`):
-
-1. **`simdPatch_lane_eq`**: Proves that computing a 16-lane SIMD fast path and
-   selectively patching ONLY the lanes flagged by `slowMask` (edges, subnormals,
-   huge angles, or Bloom filter hits) with the exact scalar `spec` produces bit-for-bit
-   identical results to `spec` on EVERY lane (`i < 16`).
-2. **`bloom2_no_false_negatives`**: Proves that a 2-probe bitset Bloom filter
-   constructed over any finite set of CEGIS hard points `H` has **zero false
-   negatives** (`x ∈ H → bloomHit H x = true`), guaranteeing every hard point
-   is routed to exact table lookup.
-3. **`lut64_split32_eq`**: Proves that our 3-instruction 4-ZMM register-resident
-   64-entry LUT lookup (`VPERMT2PS` low 32 + `VPERMT2PS` high 32 + `bit 5` blend)
-   equals `tbl[j]` for ALL `j < 64`.
-4. **`bloom256_word_bit_eq`**: Proves that our single-cycle `VPERMD` + `VPSRLVD`
-   256-bit Bloom probe (`word = p / 32`, `bit = p % 32`) tests the exact bit `p`
-   for ALL `p < 256`.
+Models of three steps in `kernels/x86_64/math_core_avx512.h`: patching lanes, a
+two-hash filter and a table lookup split across registers. They are statements
+about natural numbers and lists, not about the intrinsics.
 -/
 
 namespace AsIf.SimdBloomGuard
 
-/-! ### 1. Masked SIMD Fast-Path + Scalar Patch Equivalence -/
+/-! ### Patched lanes -/
 
-/-- Models 16-lane AVX-512 execution: compute `fast` on all lanes, then patch
-any lane where `slowMask lane = true` using the exact scalar oracle `spec`. -/
+/-- Use `spec` in the lanes that `slowMask` selects and `fast` in the others. -/
 def simdMaskedEval (fast spec : Nat → Nat) (slowMask : Nat → Bool)
     (lanes : List Nat) : List Nat :=
   lanes.map fun x => if slowMask x then spec x else fast x
 
-/-- **Lane-Wise Exactness Theorem (`simdPatch_lane_eq`)**:
-If `fast x = spec x` whenever `slowMask x = false`, then `simdMaskedEval` equals
-`lanes.map spec` bit-for-bit across ALL lanes! -/
+/-- The patched result is `spec` in every lane, provided `fast` equals `spec` on
+every input the mask does not select. That hypothesis is not proved here. -/
 theorem simdPatch_lane_eq (fast spec : Nat → Nat) (slowMask : Nat → Bool)
     (hfast : ∀ x, slowMask x = false → fast x = spec x)
     (lanes : List Nat) :
@@ -48,9 +31,9 @@ theorem simdPatch_lane_eq (fast spec : Nat → Nat) (slowMask : Nat → Bool)
     | true => rfl
     | false => exact hfast x hm
 
-/-! ### 2. Two-Probe Bloom Filter Zero-False-Negative Soundness -/
+/-! ### Two-hash filter -/
 
-/-- Exact bitset construction for a hash function `h : Nat → Nat` over hard points `H`. -/
+/-- Set the bit `h x` for every `x` in `H`. -/
 def bloomBits (h : Nat → Nat) (H : List Nat) : Nat :=
   H.foldl (fun acc x => acc ||| (1 <<< h x)) 0
 
@@ -81,13 +64,11 @@ private theorem testBit_bloomBits_of_mem (h : Nat → Nat) (H : List Nat) (x : N
     (bloomBits h H).testBit (h x) = true :=
   testBit_bloomBits_gen h x H 0 hmem
 
-/-- Two-probe Bloom filter query `bloom2Hit`. -/
+/-- Both hash bits of `x` are set. -/
 def bloom2Hit (h1 h2 : Nat → Nat) (H : List Nat) (x : Nat) : Bool :=
   (bloomBits h1 H).testBit (h1 x) && (bloomBits h2 H).testBit (h2 x)
 
-/-- **Zero False Negatives (`bloom2_no_false_negatives`)**:
-Every CEGIS hard point `x ∈ H` triggers `bloom2Hit = true`, guaranteeing that no
-hard point can ever slip past the AVX-512 Bloom guard. -/
+/-- Every member of `H` hits, for any two hash functions. -/
 theorem bloom2_no_false_negatives (h1 h2 : Nat → Nat) (H : List Nat) (x : Nat)
     (hmem : x ∈ H) :
     bloom2Hit h1 h2 H x = true := by
@@ -95,10 +76,9 @@ theorem bloom2_no_false_negatives (h1 h2 : Nat → Nat) (H : List Nat) (x : Nat)
   rw [testBit_bloomBits_of_mem h1 H x hmem, testBit_bloomBits_of_mem h2 H x hmem]
   rfl
 
-/-! ### 3. 3-Instruction Register-Resident 64-Entry LUT (`VPERMT2PS` + `VBLENDMPS`) -/
+/-! ### Split table -/
 
-/-- Models `asif_vlut64_ps`: low 32-entry permute on `j % 32`, high 32-entry permute
-on `j % 32`, blended by testing bit 5 (`(j &&& 32) != 0`). -/
+/-- Pick entry `j % 32` of the low or the high half by bit 5 of `j`. -/
 def vlut64 (tbl : Nat → Nat) (j : Nat) : Nat :=
   let lo := tbl (j % 32)
   let hi := tbl (32 + (j % 32))
@@ -107,8 +87,7 @@ def vlut64 (tbl : Nat → Nat) (j : Nat) : Nat :=
 private theorem bit5_eq_ge32 : ∀ j : Fin 64, ((j.val &&& 32) != 0) = decide (32 ≤ j.val) := by
   decide
 
-/-- **64-Entry Register-LUT Exactness (`lut64_split32_eq`)**:
-For ALL `0 ≤ j < 64`, `vlut64 tbl j = tbl j`. -/
+/-- The split lookup returns entry `j` for `j < 64`. -/
 theorem lut64_split32_eq (tbl : Nat → Nat) (j : Nat) (hj : j < 64) :
     vlut64 tbl j = tbl j := by
   unfold vlut64
@@ -119,11 +98,9 @@ theorem lut64_split32_eq (tbl : Nat → Nat) (j : Nat) (hj : j < 64) :
   · simp only [h32, decide_false, Bool.false_eq_true, ↓reduceIte]
     congr 1; omega
 
-/-! ### 4. Single-Cycle `VPERMD` + `VPSRLVD` 256-Bit Bloom Indexing -/
+/-! ### Bit index -/
 
-/-- **256-Bit Bloom Word/Bit Decomposition (`bloom256_word_bit_eq`)**:
-Testing bit `p % 32` of word `p / 32` (`(mask / 2^(32 * (p / 32))) % 2^32`)
-equals `mask.testBit p` for ALL `mask` and ALL `p`. -/
+/-- Bit `p % 32` of word `p / 32` is bit `p` of the whole mask. -/
 theorem bloom256_word_bit_eq (mask p : Nat) :
     ((mask >>> (32 * (p / 32))) % 2 ^ 32).testBit (p % 32) = mask.testBit p := by
   have hlt : p % 32 < 32 := Nat.mod_lt p (by decide)

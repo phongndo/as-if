@@ -1,19 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Triangular Solve / Cholesky Row-Update**
-(`AsIf.X86.TRSMUpdate`, `kernels/x86_64/trsm_update.S`, 40 bytes,
-SHA-256 `f48457199272fd27...`), 11th Complete 3-ISA Raw-ELF Equivalence Pillar!
+Triangular-solve row update `y - l * x`, on 16 lanes: the 40 bytes of
+`as_if_trsm_update16_avx512` (`kernels/x86_64/trsm_update.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_trsm_update16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[a, a + 64)`.
-3. Exact strictly-unfused per-lane row update across all 16 lanes `i : Fin 16`:
-   `a'[i] = sub32 a[i] (mul32 scale b[i])` (NO `vfnmadd231ps` contraction!).
-4. **`trsm_fnmadd_contraction_counterexample`**: constructive proof that compiler FMA
-   contraction (`fma(-scale, b, a)`) yields `0xb5000001` vs exact unfused `0xb5000000`
-   at `a = 1.0`, `scale = b = 1 + 2^-22`.
+Under the access and disjointness hypotheses of
+`trsm_update16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`trsm_fnmadd_contraction_counterexample` records one input where contracting
+to an FMA changes the result.
 -/
 
 namespace AsIf.X86.TRSMUpdate
@@ -47,13 +44,12 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 40 bytes of `as_if_trsm_update16_avx512`. -/
 theorem decode_trsm16 : decodeAt bytesTrsm16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly unfused per-lane x86-64 AVX-512F TRSM / Cholesky row update. -/
+/-- `a - scale * b`, each operation rounded. -/
 def trsmLaneX86 (scale a b : DWord) : DWord :=
   sub32 a (mul32 scale b)
 
-/-- Constructive FMA-contraction counterexample: at `a = 1.0 (0x3f800000)`,
-`scale = b = 1 + 2^-22 (0x3f800002)`, unfused `a - scale * b` returns `0xb5000000`,
-whereas `fma(-scale, b, a)` (`vfnmadd231ps`) returns `0xb5000001`! -/
+/-- With `a = 1` and `scale = b = 1 + 2^-22`, fusing the product changes the last
+bit. -/
 theorem trsm_fnmadd_contraction_counterexample :
     let a : DWord := BitVec.ofNat 32 0x3f800000
     let s : DWord := BitVec.ofNat 32 0x3f800002
@@ -81,7 +77,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, trsmLaneX86,
     k0, z0, z1, z2, rdi, rsi]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_trsm_update16_avx512` (40 B ELF `.text`)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_trsm_update16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem trsm_update16_avx512_correct {p : Permissions} {s : Machine}
     (hpa_r  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpa_w  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

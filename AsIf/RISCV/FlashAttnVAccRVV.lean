@@ -2,15 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.FlashAttnVAccNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic FlashAttention-2 Online
-Value-Accumulate Step** (`AsIf.RISCV.FlashAttnVAccRVV`,
-`kernels/riscv/flash_attn_vacc_rvv.S`, 38 bytes, SHA-256 `6768e6ea9cab6771...`) +
-**19th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Value accumulation `alpha * acc + prob * v` for online attention, one e32,m1
+step: the 38 bytes of `as_if_flash_attn_vacc_rvv_step`
+(`kernels/riscv/flash_attn_vacc_rvv.S`).
 
-  **`x86-64 AVX-512F (52 B) == ARM64 NEON (48 B) == RISC-V RVV 1.0 VLA (38 B)`**
+`rvv_flash_attn_vacc_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-Completing the ENTIRE FlashAttention-2 streaming inner loop (together with `AttnScoreShift`
-Pillar #14 and `OnlineRescale` Pillar #5) across all 3 ISAs directly from raw ELF bytes!
+The RVV and NEON lane functions have the same definition.
+`three_isa_flash_attn_vacc_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.FlashAttnVAccRVV
@@ -90,11 +92,8 @@ theorem rvv_flash_attn_vacc_eq_neon (alpha prob acc v : DWord) :
     flashAttnVAccLaneRvv alpha prob acc v =
       AsIf.AArch64.FlashAttnVAccNEON.flashAttnVAccLaneNeon alpha prob acc v := rfl
 
-/-- **19th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_flash_attn_vacc_rvv_step` (38 B RISC-V RVV 1.0 VLA) ==
-`as_if_flash_attn_vacc_neon_loop` (48 B ARM64 NEON) ==
-`as_if_flash_attn_vacc16_avx512` (52 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_flash_attn_vacc_equiv (alpha prob acc v : DWord)
     (hal : alpha.toNat % 0x80000000 < 0x7f800000)
     (hpr : prob.toNat % 0x80000000 < 0x7f800000)

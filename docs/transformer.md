@@ -32,11 +32,11 @@ theorems hold for any choice of them and say nothing about the ones used.
 - `transformerLayer_batch_invariant` and `transformerLayer_batch_append` are
   facts about mapping one token function over a batch.
 - `transformerLayer_attn_congr` replaces one attention function with
-  another when they agree on **every** query vector.
+  another when they agree on the query vectors of the batch.
 - `transformerLayer_pow2_online_eq_twopass` applies the online softmax
-  theorem inside the layer. It assumes `NormalSafe` for every query vector,
-  not only those in the batch, and passes one scalar accumulator to a
-  supplied completion function.
+  theorem inside the layer. It assumes `NormalSafe` for the query vectors of
+  the batch and passes one scalar accumulator to a supplied completion
+  function.
 - `e8m0_quant_scale_exact` moves a power-of-two scale across one rounded
   product under normal-range hypotheses.
 

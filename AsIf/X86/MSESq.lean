@@ -1,22 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused MSE / L2 Squared-Error**
-(`AsIf.X86.MSESq`, `kernels/x86_64/mse_sq.S`, 34 bytes,
-SHA-256 `ffe44af2b990cfab...`), **28th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Squared difference `(pred - target) * (pred - target)`, on 16 lanes: the 34
+bytes of `as_if_mse_sq16_avx512` (`kernels/x86_64/mse_sq.S`).
 
-Directly decodes all 34 raw ELF `.text` bytes of `as_if_mse_sq16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[out, out + 64)`.
-3. Exact strictly-unfused per-lane squared residual across all 16 lanes:
-   `out[i] = mul32 (sub32 pred[i] target[i]) (sub32 pred[i] target[i])`.
-4. **`mse_sq_fma_breaks_zero_loss`**: constructive IEEE-754 refutation proving
-   that algebraic FMA expansion (`fma(p, p, fma(-2*p, t, t*t))`) breaks exact
-   zero-MSE-loss invariance (`pred = target => out = +0.0f`) at
-   `pred = target = 0x3f800001 (1 + 2^-23)`:
-   - Strictly unfused `mseSqX86` yields exact `+0.0f` (`0x00000000`)!
-   - Algebraic FMA expansion leaks nonzero loss `+2^-46 = 0x28800000`!
+Under the access and disjointness hypotheses of `mse_sq16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`mse_sq_fma_breaks_zero_loss` records one input with `pred = target` where the
+expanded FMA form is nonzero.
 -/
 
 namespace AsIf.X86.MSESq
@@ -48,16 +41,13 @@ private def ops : List Instr :=
 theorem decode_mse_sq16 : decodeAt bytesMSESq16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane MSE squared error on x86-64 AVX-512F. -/
+/-- `(pred - target)^2`, each operation rounded. -/
 def mseSqX86 (pred target : DWord) : DWord :=
   let d := sub32 pred target
   mul32 d d
 
-/-- Constructive IEEE-754 refutation: algebraic FMA expansion of `(p - t)^2`
-as `fma(p, p, fma(-2*p, t, t*t))` breaks exact zero-MSE-loss invariance at
-`p = t = 0x3f800001 (1 + 2^-23)`:
-- Strictly unfused `mseSqX86 p p` yields exact `+0.0f` (`0x00000000`).
-- Expanded FMA leaks nonzero loss `+2^-46 = 0x28800000`! -/
+/-- For equal arguments the error is zero. The expanded square with FMAs gives
+`2^-46` at `1 + 2^-23`. -/
 theorem mse_sq_fma_breaks_zero_loss :
     let v : DWord := BitVec.ofNat 32 0x3f800001
     let negTwo : DWord := BitVec.ofNat 32 0xc0000000
@@ -83,7 +73,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, mseSqX86,
     k0, z0, z1, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_mse_sq16_avx512` (34 B)**. -/
+/-- Modeled execution of the 34 bytes of `as_if_mse_sq16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem mse_sq16_avx512_correct {p : Permissions} {s : Machine}
     (hp_out : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_p   : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

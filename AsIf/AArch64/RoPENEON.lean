@@ -2,21 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.RoPE
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Non-Contracted RoPE Loop Verification**
-(`AsIf.AArch64.RoPENEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Rotary embedding rotation of coordinate pairs, a loop over four-lane vectors:
+the 64 bytes of `as_if_rope_neon_loop` (`kernels/aarch64/rope_neon.S`).
 
-1. Decodes all 64 raw ARM64 ELF/Mach-O `.text` bytes of
-   `as_if_rope_neon_loop` (`kernels/aarch64/rope_neon.S`,
-   SHA-256 `6d1f0c0a7dabd21a...`) via `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation (`x19..x30`), full memory frame isolation outside
-   `[x0, x0 + 16*n) ∪ [x1, x1 + 16*n)`, and **`rope_neon_loop_correct`**:
-   for every chunk `k < n` and lane `i : Fin 4`,
-   - `x0'[4*k + i] = fsub32 (fmul32 x0[4*k + i] c[4*k + i]) (fmul32 x1[4*k + i] s[4*k + i])`
-   - `x1'[4*k + i] = fadd32 (fmul32 x0[4*k + i] s[4*k + i]) (fmul32 x1[4*k + i] c[4*k + i])`
-3. Proves **`neon_rope_eq_avx512`**: bit-for-bit identical lane output to the
-   76-byte x86-64 AVX-512F binary (`AsIf.X86.RoPE.ropePairX86`) across all finite
-   non-overflowing binary32 inputs!
+`rope_neon_loop_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_rope_eq_avx512` equates the lane arithmetic with the x86 model when the
+listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.RoPENEON
@@ -67,7 +61,7 @@ theorem decode_entry : decodeAt bytes 0  = some ([],      .cbz x4 60 4) := by de
 theorem decode_loop  : decodeAt bytes 4  = some (opsLoop, .bne 4 60) := by decide +kernel
 theorem decode_done  : decodeAt bytes 60 = some ([],      .ret) := by decide +kernel
 
-/-- Strictly unfused ARM64 NEON RoPE lane pair. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def ropePairNeon (a0 a1 c s : DWord) : DWord × DWord :=
   (fsub32 (fmul32 a0 c) (fmul32 a1 s),
    fadd32 (fmul32 a0 s) (fmul32 a1 c))
@@ -234,7 +228,7 @@ private theorem loop_run (src : Memory) :
     refine ⟨eval s opsLoop, ?_, hreg, ?_⟩
     · apply Run.bne decode_loop
       simp only [hzf_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      exact Run.ret decode_done
+      exact Run.done decode_done
     · simp only [ropeMemNeon]
       rw [hmem, h0_eq, h1_eq, hc_eq, hs_eq]
   | k + 2, s, _, hlt, hx4, h0b, h1b, hcb, hsb, hm0, hm1, hmc, hms, hd01, hd0c, hd0s, hd1c, hd1s => by
@@ -301,11 +295,8 @@ private theorem loop_run (src : Memory) :
     · rw [hmem_ih, h0_16, h1_16, hc_16, hs_16, hmem, h0_eq, h1_eq, hc_eq, hs_eq]
       rfl
 
-/-- **End-to-End Raw-Binary ARM64 NEON RoPE Theorem** (64 B ELF/Mach-O):
-For any chunk count `n < 2^64` and pairwise disjoint buffers `(x0, x1)` (disjoint from
-`c` and `s`), executing all 64 decoded ARM64 bytes updates `(x0, x1)` in-place with
-exact non-contracted `ropePairNeon`, preserves all callee-saved registers, and leaves
-every byte outside `[x0, x0 + 16*n) ∪ [x1, x1 + 16*n)` untouched. -/
+/-- Modeled execution of the 64 bytes of `as_if_rope_neon_loop`: termination,
+preserved registers, memory frame and every stored lane. -/
 theorem rope_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx4 : s.x x4 = BitVec.ofNat 64 n)
@@ -339,7 +330,7 @@ theorem rope_neon_loop_correct (s : State) (n : Nat)
     · apply Run.cbz decode_entry
       have hcbz : (s.x x4 == 0#64) = true := by rw [hx4]; decide
       simp only [eval, List.foldl_nil, hcbz, ↓reduceIte]
-      exact Run.ret decode_done
+      exact Run.done decode_done
     · intro k hk; omega
   | succ m =>
     have hloop := loop_run s.mem (m + 1) s (by omega) hn hx4
@@ -364,10 +355,8 @@ theorem rope_neon_loop_correct (s : State) (n : Nat)
       exact ropeMemNeon_outside s.mem (m + 1) (s.x x0).toNat (s.x x1).toNat (s.x x2).toNat (s.x x3).toNat
         s.mem p hp0 hp1
 
-/-- **Cross-ISA Raw-Binary `RoPE` Equivalence (`ARM64 NEON 64 B == x86-64 AVX-512F 76 B`)**:
-For all finite non-overflowing binary32 inputs `(a0, a1, c, s)`, the raw 64-byte ARM64 NEON
-binary produces the exact same 32-bit IEEE-754 output pair as the raw 76-byte x86-64 AVX-512F
-binary (`AsIf.X86.RoPE.ropePairX86`)! -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_rope_eq_avx512 (a0 a1 c s : DWord)
     (h0 : EFTDot2NEON.isFinite32 a0)
     (h1 : EFTDot2NEON.isFinite32 a1)

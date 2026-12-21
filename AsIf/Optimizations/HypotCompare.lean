@@ -2,22 +2,17 @@ import AsIf.Float.Hypot
 import AsIf.Float.EFT
 
 /-!
-Exact elimination of `hypot(x, y)` and `hypot3(x, y, z)` in IEEE-754
-ordered comparisons (`<`, `<=`, `>`, `>=`) on any binary `Format`.
+Ordered comparisons of the rounded `hypot (x, y)` and `hypot3 (x, y, z)` with a
+constant, on any binary `Format`.
 
-1. **Bounding-box collapse**: for any finite positive `r`, `hypot(x, y) < r`
-   holds iff `|x| < r ∧ |y| < r ∧ ¬ AboveSq f.n (X² + Y²) (r - 1)`.
-   This simultaneously handles NaNs, ±Infs (including `hypot(±∞, NaN) = +∞`),
-   negative signs, signed zeros, and out-of-range inputs with zero extra branches.
-2. **2-FMA fast-path soundness**: for `|x| < r, |y| < r` in the non-overflowing
-   range, `t = FMA(x, x, -cut_h)` and `d = FMA(y, y, t)` satisfy a sharp integer
-   error bound against `4 * (X² + Y²) - midpoint4 f.n k`. Whenever `|d|` lies
-   outside the tiny error band, the sign of `d` is provably exact.
-3. **3D generalization**: exact bounding-box collapse and 3-FMA fast-path bound
-   for `hypot3(x, y, z) < r`.
-4. **Exact Sterbenz resolution for binary32 via binary64**: for any binary32
-   inputs `|y| ≤ |x| < r`, `x²`, `y²`, and `m²` are all exact in binary64, and
-   whenever `2 * x² ≥ m²`, `m² - x²` is exact in binary64 by Sterbenz's Lemma.
+- `hypot_lt_iff` and its variants replace the norm by componentwise tests and
+  one comparison of the exact sum of squares. They hold for every word,
+  including NaNs, infinities, zeros and subnormals.
+- `fma2_fast_path_decides` and `fma2_uniform_guard` decide the comparison from
+  two rounded FMAs when the residual lies outside an error band. Inside the band
+  they say nothing. `fma3_residual_error` bounds the error for three FMAs.
+- `sterbenz_split` gives the integer inequalities behind an exact subtraction in
+  a wider format.
 -/
 
 namespace AsIf.HypotCompare
@@ -34,10 +29,9 @@ theorem word_pos_finite (f : Format) {r : Nat} (hr : r < f.inf) :
   have := Ordered.word_pack f false (Nat.le_of_lt hr)
   simpa [Format.pack, Ordered.signed] using this
 
-/-! ### 1. Bounding-Box Collapse Theorems -/
+/-! ### Componentwise tests -/
 
-/-- Exact bounding-box collapse for `hypot(x, y) < r` with finite positive `r`.
-Covers ALL bit patterns `x, y` including ±∞, NaNs, signed zeros, and subnormals. -/
+/-- `hypot (x, y) < r` for a finite positive `r` and every pair of words. -/
 theorem hypot_lt_iff {f : Format} {nan r : Nat}
     (hn : f.inf < nan % f.sign) (hr0 : 0 < r) (hr : r < f.inf) (x y : Nat) :
     ordLt f (hypot f nan x y) r = true ↔
@@ -74,7 +68,7 @@ theorem hypot_lt_iff {f : Format} {nan r : Nat}
       have hm_lt : mag f (value f.n a ^ 2 + value f.n b ^ 2) < r := hlt_iff.mpr hna
       omega
 
-/-- Exact bounding-box collapse for `hypot(x, y) ≤ r` with finite nonnegative `r`. -/
+/-- `hypot (x, y) ≤ r` for a finite `r` that is not negative. -/
 theorem hypot_le_iff {f : Format} {nan r : Nat}
     (hn : f.inf < nan % f.sign) (hr : r < f.inf) (x y : Nat) :
     ordLe f (hypot f nan x y) r = true ↔
@@ -111,8 +105,8 @@ theorem hypot_le_iff {f : Format} {nan r : Nat}
       have hm_le : mag f (value f.n a ^ 2 + value f.n b ^ 2) ≤ r := hle_iff.mpr hna
       omega
 
-/-- Exact characterization of `hypot(x, y) > r` for finite nonnegative `r`.
-Note that `hypot(±∞, NaN) = +∞ > r` is TRUE, whereas `hypot(NaN, finite) > r` is FALSE. -/
+/-- `hypot (x, y) > r` for a finite `r` that is not negative. An infinite input
+gives true even if the other input is NaN. -/
 theorem hypot_gt_iff {f : Format} {nan r : Nat}
     (hn : f.inf < nan % f.sign) (hr : r < f.inf) (x y : Nat) :
     ordGt f (hypot f nan x y) r = true ↔
@@ -157,7 +151,7 @@ theorem hypot_gt_iff {f : Format} {nan r : Nat}
           · exact hgt_iff.mpr habove
         omega
 
-/-- Exact characterization of `hypot(x, y) ≥ r` for finite positive `r`. -/
+/-- `hypot (x, y) ≥ r` for a finite positive `r`. -/
 theorem hypot_ge_iff {f : Format} {nan r : Nat}
     (hn : f.inf < nan % f.sign) (hr0 : 0 < r) (hr : r < f.inf) (x y : Nat) :
     ordGe f (hypot f nan x y) r = true ↔
@@ -204,7 +198,7 @@ theorem hypot_ge_iff {f : Format} {nan r : Nat}
           · exact hge_iff.mpr habove
         omega
 
-/-- Exact 3D bounding-box collapse for `hypot3(x, y, z) < r`. -/
+/-- `hypot3 (x, y, z) < r` for a finite positive `r` and all words. -/
 theorem hypot3_lt_iff {f : Format} {nan r : Nat}
     (hn : f.inf < nan % f.sign) (hr0 : 0 < r) (hr : r < f.inf) (x y z : Nat) :
     ordLt f (hypot3 f nan x y z) r = true ↔
@@ -246,7 +240,7 @@ theorem hypot3_lt_iff {f : Format} {nan r : Nat}
       have hm_lt : mag f (value f.n a ^ 2 + value f.n b ^ 2 + value f.n c ^ 2) < r := hlt_iff.mpr hna
       omega
 
-/-! ### 2. 2-FMA Fast-Path Soundness Theorem -/
+/-! ### Two FMAs -/
 
 private theorem signedVal_sq (f : Format) (w : Nat) :
     signedVal f w * signedVal f w = ↑(value f.n (w % f.sign) ^ 2) := by
@@ -255,12 +249,10 @@ private theorem signedVal_sq (f : Format) (w : Nat) :
   · rw [Int.neg_mul_neg, ← Int.natCast_mul, Nat.pow_two]
   · rw [← Int.natCast_mul, Nat.pow_two]
 
-/-- Exact integer error bound of the 2-FMA residual:
-given finite `x, y`, a positive cut approximation `cut < f.inf` with
-`|4 * 2^q * value(cut) - midpoint4(k)| ≤ δ_c`, and finite FMA outputs
-`t = FMA(x, x, -cut)` and `d = FMA(y, y, t)`, the distance between
-`4 * 2^q * signedVal(d)` and `4 * (X² + Y²) - midpoint4(k)` is at most
-`δ_c + 2 * 2^q * (spacing(|t|) + spacing(|d|))`. -/
+/-- Error of the residual `d = fma y y (fma x x (-cut))`. If `cut` is within `δc`
+of the squared midpoint and both results are finite, `d` differs from the exact
+difference by at most `δc` plus a spacing of each result, in the units of the
+statement. -/
 theorem fma2_residual_error {f : Format} {nan x y cut k δc : Nat}
     (hn : nan < 2 * f.sign)
     (hx : x < 2 * f.sign) (hy : y < 2 * f.sign)
@@ -308,10 +300,7 @@ theorem fma2_residual_error {f : Format} {nan x y cut k δc : Nat}
   generalize (↑(4 * 2 ^ f.q * value f.n cut) : Int) - ↑(midpoint4 f.n k) = ec at hcut ⊢
   omega
 
-/-- Fast-path decision soundness for `hypot(x, y) < r` (and `≤ r`):
-whenever the 2-FMA output `d` lies outside the proved error band
-`4 * 2^q * |d| > δc + 2 * 2^q * (spacing(|t|) + spacing(|d|))`,
-its sign bit (`d ≥ f.sign`) EXACTLY determines `¬ AboveSq f.n (X² + Y²) k`. -/
+/-- If the residual exceeds that bound, its sign decides `AboveSq`. -/
 theorem fma2_fast_path_decides {f : Format} {nan x y cut k δc : Nat}
     (hn : nan < 2 * f.sign)
     (hx : x < 2 * f.sign) (hy : y < 2 * f.sign)
@@ -352,10 +341,9 @@ theorem fma2_fast_path_decides {f : Format} {nan x y cut k δc : Nat}
       omega
     exact ⟨fun hna => absurd (Or.inl hgt) hna, fun h => absurd h hneg⟩
 
-/-! ### 3. 3D 3-FMA Fast-Path Soundness Theorem -/
+/-! ### Three FMAs -/
 
-/-- Exact integer error bound of the 3-FMA residual for `hypot3(x, y, z) < r`:
-`t1 = FMA(x, x, -cut)`, `t2 = FMA(y, y, t1)`, `d = FMA(z, z, t2)`. -/
+/-- The same bound for three FMAs. -/
 theorem fma3_residual_error {f : Format} {nan x y z cut k δc : Nat}
     (hn : nan < 2 * f.sign)
     (hx : x < 2 * f.sign) (hy : y < 2 * f.sign) (hz : z < 2 * f.sign)
@@ -421,14 +409,11 @@ theorem fma3_residual_error {f : Format} {nan x y z cut k δc : Nat}
   generalize (↑(4 * 2 ^ f.q * value f.n cut) : Int) - ↑(midpoint4 f.n k) = ec at hcut ⊢
   omega
 
-/-! ### 4. Exact Binary64 Sterbenz Resolution for Binary32 -/
+/-! ### Condition for an exact subtraction -/
 
-/-- Exact resolution of `AboveSq` for binary32 inputs `b ≤ a < r` using ONLY
-exact binary64 squares and one Sterbenz subtraction `m² - x²`:
-- If `2 * X² < m²`, then `X² + Y² ≤ 2 * X² < m²`, so `¬ AboveSq`.
-- If `m² ≤ 2 * X²`, then since `X ≤ value(r - 1) < m`, we have `m² / 2 ≤ X² < m²`,
-  so `m² - X²` is exact in binary64 by Sterbenz's Lemma whenever `X²` and `m²`
-  are exact in binary64! -/
+/-- For `b ≤ a < r`, either `2X²` is below the squared midpoint and the comparison
+is decided, or `X²` and the midpoint are within a factor of two of each other,
+which is Sterbenz's condition. -/
 theorem sterbenz_split {n a b r : Nat} (hn : 0 < n) (hba : b ≤ a) (har : a < r) :
     let X := value n a
     let Y := value n b
@@ -463,7 +448,7 @@ theorem sterbenz_split {n a b r : Nat} (hn : 0 < n) (hba : b ≤ a) (har : a < r
   · intro hbig
     omega
 
-/-! ### 5. Uniform Single-Constant Guard & Automatic Finiteness -/
+/-! ### One guard for all inputs -/
 
 /-- Monotonicity of `value` with respect to `≤`. -/
 private theorem value_le {n i j : Nat} (hn : 0 < n) (h : i ≤ j) : value n i ≤ value n j := by
@@ -471,11 +456,9 @@ private theorem value_le {n i j : Nat} (hn : 0 < n) (h : i ≤ j) : value n i �
   · exact Nat.le_refl _
   · exact Nat.le_of_lt (increasing hn lt)
 
-/-- Automatic finiteness and uniform `x, y`-independent error band `eps` for
-the 2-FMA fast path, given any cut approximation `cut ≤ cap` whose distance to
-the exact squared midpoint is at most `2 * 2^q * spacing(cut)` (satisfied by
-both `cut = round(...)` and `cut = r²`). Every pair `(x, y)` inside `|x| < r ∧ |y| < r`
-yields finite `t, d` and an exact decision whenever `eps < |d|`. -/
+/-- One error bound `eps` for all `|x| < r` and `|y| < r`. Under the listed bounds on
+`cut`, `cap`, `dcap` and `eps`, both FMAs are finite and the comparison is
+decided whenever `eps < |d|`. -/
 theorem fma2_uniform_guard_of_bound {f : Format} {nan r cut cap dcap eps : Nat}
     (hn_nan : f.inf < nan % f.sign) (hn_lt : nan < 2 * f.sign)
     (hr0 : 0 < r) (hr : r < f.inf)
@@ -594,8 +577,7 @@ theorem fma2_uniform_guard_of_bound {f : Format} {nan r cut cap dcap eps : Nat}
   dsimp only at hdec
   exact ⟨fun ⟨_, _, hna⟩ => hdec.mp hna, fun hneg => ⟨hxr, hyr, hdec.mpr hneg⟩⟩
 
-/-- Specialization of `fma2_uniform_guard_of_bound` to the exact rounded cut
-`cut = round f (4 * 2^q) (midpoint4 f.n (r - 1))`. -/
+/-- The same guard with `cut` equal to the rounded squared midpoint. -/
 theorem fma2_uniform_guard {f : Format} {nan r cut cap dcap eps : Nat}
     (hn_nan : f.inf < nan % f.sign) (hn_lt : nan < 2 * f.sign)
     (hr0 : 0 < r) (hr : r < f.inf)

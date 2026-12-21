@@ -2,21 +2,14 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.HypotCompare
 
 /-!
-Formal numerical model of Google TPU systolic array (MXU, 128×128 BF16→FP32)
-and Vector Processing Unit (VPU, 128-lane FP32 SIMD), importing
-`AsIf.Float.IEEE754` and `AsIf.Optimizations.HypotCompare` verbatim.
+An assumed model of a systolic matrix multiply from bfloat16 to binary32 and of
+a 128-lane vector unit. Each product and each sum rounds to nearest in
+binary32, subnormals are kept and the reduction runs in index order. No device
+or vendor specification backs these assumptions.
 
-Proves three core theorems for ML/scientific TPU workloads:
-1. `bf16_widen_exact`: widening any finite `bfloat16` encoding to `binary32`
-   (16-bit left shift) preserves exact real values without rounding.
-2. `mxu_batch_split_invariant` & `mxu_column_tile_invariant`: in a systolic
-   MXU matrix multiply `Y[b, c] = Σ_{k=0}^{K-1} (bf16(A[b, k]) * bf16(W[k, c]))`
-   with fixed `k`-reduction order, arbitrary batch splitting/padding and column
-   tiling produce 100% bit-for-bit identical FP32 accumulators (providing the
-   exact formal condition for bit-deterministic TPU serving & XLA tiling).
-3. `vpu_hypot_lt_exact`: on a 128-lane TPU VPU (`Lane128 := Fin 128`), the
-   pure-FP32 2-FMA guarded `hypot < r` filter eliminates slow XLU/SFU `sqrt`
-   and `div` operations across all 128 lanes with zero rounding errors.
+In this model a matrix product splits along the batch, the output columns and
+the reduction. The first two follow from `List.map`, the third from `foldl`. The
+last theorem applies the guarded norm comparison to each lane.
 -/
 
 namespace AsIf.TPU.MXU
@@ -28,15 +21,13 @@ abbrev BF16 := BitVec 16
 abbrev F32 := BitVec 32
 abbrev Lane128 := Fin 128
 
-/-- Canonical TPU VPU/MXU quiet NaN (`0x7fc00000`). -/
+/-- Quiet NaN of the model. -/
 def qnan32 : Nat := 0x7fc00000
 
-/-- Zero-extension of `bfloat16` into the upper 16 bits of `binary32`. -/
+/-- Append 16 zero bits. -/
 def bf16ToF32 (x : BF16) : F32 := BitVec.ofNat 32 (x.toNat * 65536)
 
-/-- Exactness of `bfloat16 → binary32` widening: for every finite `bfloat16`
-magnitude `m < bfloat16.inf`, `value binary32 (m * 65536) = value bfloat16 m * 65536`
-(exact real equality since `binary32.q - bfloat16.q = 149 - 133 = 16`, `2^16 = 65536`). -/
+/-- Appending 16 zero bits keeps the value of a magnitude. -/
 theorem bf16_widen_exact (m : Nat) :
     value Format.binary32.n (m * 65536) = value Format.bfloat16.n m * 65536 := by
   have hdiv : m * 65536 / Format.binary32.n = m / Format.bfloat16.n := by
@@ -54,31 +45,25 @@ theorem bf16_widen_exact (m : Nat) :
   · simp only [hz, ↓reduceIte]
     rw [show (128 * 65536 : Nat) = 128 * 65536 from rfl, ← Nat.add_mul, Nat.mul_right_comm]
 
-/-- Single MXU MAC cell: widens BF16 activation `a` and BF16 weight `w` to FP32,
-multiplies in FP32 (`rn`), and adds to FP32 partial sum `acc` (`rn`). -/
+/-- Widen both factors, multiply and add, each rounded. -/
 def mxuMac (acc : F32) (a w : BF16) : F32 :=
   let prod := IEEE754.fmul .binary32 .rn qnan32 (bf16ToF32 a).toNat (bf16ToF32 w).toNat
   BitVec.ofNat 32 (IEEE754.fadd .binary32 .rn qnan32 acc.toNat prod)
 
-/-- One systolic dot-product chain along reduction dimension `k = 0..K-1`. -/
+/-- Accumulate one row against one column in index order. -/
 def mxuDot (acc0 : F32) (row : List BF16) (col : List BF16) : F32 :=
   (row.zip col).foldl (fun acc (a, w) => mxuMac acc a w) acc0
 
-/-- MXU matrix multiply `Y = A * W` where `A` is a list of batch rows (each of
-length `K`) and `W` is a list of output columns (each of length `K`). -/
+/-- All rows against all columns, each from `+0`. -/
 def mxuMatmul (A : List (List BF16)) (W : List (List BF16)) : List (List F32) :=
   A.map fun row => W.map fun col => mxuDot 0 row col
 
-/-- **Batch-splitting & padding invariance theorem for TPU MXU**:
-splitting or concatenating a serving batch `A₁ ++ A₂` along the batch dimension
-produces **100% bit-for-bit identical** FP32 outputs on every row and column. -/
+/-- The product of two stacked batches is the two products stacked. -/
 theorem mxu_batch_split_invariant (A₁ A₂ W : List (List BF16)) :
     mxuMatmul (A₁ ++ A₂) W = mxuMatmul A₁ W ++ mxuMatmul A₂ W := by
   simp [mxuMatmul, List.map_append]
 
-/-- **Output-column tiling invariance theorem for TPU MXU**:
-splitting weight columns across multiple 128-wide MXU tiles `W₁ ++ W₂` produces
-**100% bit-for-bit identical** FP32 outputs row-by-row. -/
+/-- The product with two groups of columns is the two products side by side. -/
 theorem mxu_column_tile_invariant (A W₁ W₂ : List (List BF16)) :
     mxuMatmul A (W₁ ++ W₂) =
       (mxuMatmul A W₁).zipWith (· ++ ·) (mxuMatmul A W₂) := by
@@ -88,17 +73,14 @@ theorem mxu_column_tile_invariant (A W₁ W₂ : List (List BF16)) :
     simp only [mxuMatmul, List.map_cons, List.zipWith_cons_cons]
     exact congr (congrArg List.cons (List.map_append ..)) ih
 
-/-- **K-dimension streaming accumulation theorem**:
-splitting a long reduction `K = K₁ + K₂` across consecutive 128-deep MXU passes
-preserving the FP32 partial-sum accumulator is **100% bit-for-bit identical**
-to a single unsplit systolic reduction. -/
+/-- A reduction can stop after `K₁` steps and continue from the accumulator. -/
 theorem mxu_k_tile_invariant (acc0 : F32) (r₁ r₂ c₁ c₂ : List BF16)
     (hlen : r₁.length = c₁.length) :
     mxuDot acc0 (r₁ ++ r₂) (c₁ ++ c₂) = mxuDot (mxuDot acc0 r₁ c₁) r₂ c₂ := by
   unfold mxuDot
   rw [List.zip_append hlen, List.foldl_append]
 
-/-! ### 128-Lane TPU VPU Vector Unit: Exact `hypot < r` Without XLU/SFU `sqrt` -/
+/-! ### Vector unit -/
 
 def vpuAbs32 (x : F32) : F32 := x &&& BitVec.ofNat 32 0x7fffffff
 
@@ -110,7 +92,7 @@ structure VpuOut where
   lt : Lane128 → Bool
   amb : Lane128 → Bool
 
-/-- 128-lane TPU VPU guarded 2-FMA `hypot < r` kernel (pure FP32 VALU, zero XLU/SFU ops). -/
+/-- The guarded norm comparison in each lane, without a square root. -/
 def vpuHypotLt (r negCut eps : F32) (x y : Lane128 → F32) : VpuOut :=
   { lt := fun l =>
       let inbox := Ordered.ordLt .binary32 (vpuAbs32 (x l)).toNat r.toNat &&
@@ -136,9 +118,8 @@ private theorem vpuFma32_toNat (a b c : F32) :
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
   exact Fused.write_bound (by decide) .nearest _
 
-/-- **128-lane TPU VPU soundness theorem**: for EVERY lane `l : Fin 128`, EVERY
-binary32 pair `(x l, y l)`, and ANY valid guard parameters `(r, cut, cap, dcap, eps)`:
-whenever `amb l = false`, `lt l = hypot(x l, y l) < r` (exact IEEE-754). -/
+/-- For every pair of words and valid guard parameters, a lane that is not flagged
+has the right answer. -/
 theorem vpu_hypot_lt_exact
     {r cut cap dcap eps : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)

@@ -2,16 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.CMulConj
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Non-Contracted Complex Conjugate Multiply Loop Verification**
-(`AsIf.AArch64.CMulConjNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Complex multiplication by a conjugate, a loop over four-lane vectors: the 64
+bytes of `as_if_cmul_conj_neon_loop` (`kernels/aarch64/cmul_conj_neon.S`).
 
-1. Decodes all 64 raw ARM64 ELF/Mach-O `.text` bytes of `as_if_cmul_conj_neon_loop`
-   (`kernels/aarch64/cmul_conj_neon.S`, SHA-256 `ad72f97ad35eb3c8...`) via `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register preservation,
-   full memory frame isolation outside `[ar, ar + 16*n) ∪ [ai, ai + 16*n)`, and
-   `cmul_conj_neon_loop_correct`.
-3. Proves **`neon_cmul_conj_eq_avx512`**: bit-for-bit identical output pair to the 76-byte
-   x86-64 AVX-512F binary (`AsIf.X86.CMulConj.cmulConjX86`)!
+`cmul_conj_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_cmul_conj_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.CMulConjNEON
@@ -62,7 +61,7 @@ theorem decode_entry : decodeAt bytes 0  = some ([],      .cbz x4 60 4) := by de
 theorem decode_loop  : decodeAt bytes 4  = some (opsLoop, .bne 4 60) := by decide +kernel
 theorem decode_done  : decodeAt bytes 60 = some ([],      .ret) := by decide +kernel
 
-/-- Strictly unfused ARM64 NEON complex conjugate multiply lane pair. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def cmulConjNeon (ar ai br bi : DWord) : DWord × DWord :=
   (fadd32 (fmul32 ar br) (fmul32 ai bi),
    fsub32 (fmul32 ai br) (fmul32 ar bi))
@@ -226,7 +225,7 @@ private theorem loop_run (src : Memory) :
     refine ⟨eval s opsLoop, ?_, hreg, ?_⟩
     · apply Run.bne decode_loop
       simp only [hzf_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      exact Run.ret decode_done
+      exact Run.done decode_done
     · simp only [cmulConjMemNeon]
       rw [hmem, h0_eq, h1_eq, h2_eq, h3_eq]
   | k + 2, s, _, hlt, hx4, h0b, h1b, h2b, h3b, hm0, hm1, hm2, hm3, hd01, hd02, hd03, hd12, hd13 => by
@@ -293,7 +292,8 @@ private theorem loop_run (src : Memory) :
     · rw [hmem_ih, h0_16, h1_16, h2_16, h3_16, hmem, h0_eq, h1_eq, h2_eq, h3_eq]
       rfl
 
-/-- **End-to-End Raw-Binary ARM64 NEON Complex Conjugate Multiply Theorem** (64 B ELF/Mach-O). -/
+/-- Modeled execution of the 64 bytes of `as_if_cmul_conj_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem cmul_conj_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx4 : s.x x4 = BitVec.ofNat 64 n)
@@ -327,7 +327,7 @@ theorem cmul_conj_neon_loop_correct (s : State) (n : Nat)
     · apply Run.cbz decode_entry
       have hcbz : (s.x x4 == 0#64) = true := by rw [hx4]; decide
       simp only [eval, List.foldl_nil, hcbz, ↓reduceIte]
-      exact Run.ret decode_done
+      exact Run.done decode_done
     · intro k hk; omega
   | succ m =>
     have hloop := loop_run s.mem (m + 1) s (by omega) hn hx4
@@ -352,7 +352,8 @@ theorem cmul_conj_neon_loop_correct (s : State) (n : Nat)
       exact cmulConjMemNeon_outside s.mem (m + 1) (s.x x0).toNat (s.x x1).toNat (s.x x2).toNat (s.x x3).toNat
         s.mem p hp0 hp1
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 64 B == x86-64 AVX-512F 76 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_cmul_conj_eq_avx512 (ar ai br bi : DWord)
     (har : EFTDot2NEON.isFinite32 ar) (hai : EFTDot2NEON.isFinite32 ai)
     (hbr : EFTDot2NEON.isFinite32 br) (hbi : EFTDot2NEON.isFinite32 bi)

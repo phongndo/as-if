@@ -1,23 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Pure-FP32 48-Bit Double-Float Addition (`DFAdd`)**
-(`AsIf.X86.DFAdd`, `kernels/x86_64/df_add.S`, 106 bytes,
-SHA-256 `ad973bbd58568de3...`), **35th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Double-word binary32 addition, on 16 lanes: the 106 bytes of
+`as_if_df_add16_avx512` (`kernels/x86_64/df_add.S`).
 
-Directly decodes all 106 raw ELF `.text` bytes of `as_if_df_add16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer in-place memory frame preservation outside
-   `[sh_io, sh_io + 64) ∪ [sl_io, sl_io + 64)`.
-3. Exact non-reassociated 11-FP-op pure-FP32 double-float addition across all 16 lanes:
-   - `(s, e) = TwoSum(xh, yh)`
-   - `t = e + (xl + yl)`
-   - `(sh, sl) = FastTwoSum(s, t)` (`sh = s + t`, `sl = t - (sh - s)`)
-4. **`dfadd_recovers_48bit_precision`**: constructive IEEE-754 proof at
-   `(1.0f, 2^-45) + (2^-24, 0.0f)` (`xh = 0x3f800000`, `xl = 0x29000000`, `yh = 0x33800000`, `yl = 0`)
-   that `DFAdd` preserves the exact 48-bit sum `(sh = 1.0f, sl = 2^-24 + 2^-45 = 0x33800004)` whereas
-   single-precision `add32 xh yh` collapses to `1.0f` and destroys BOTH `2^-24` and `2^-45`!
+Under the access and disjointness hypotheses of `df_add16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`dfadd_recovers_48bit_precision` records one input whose low word carries bits
+that a binary32 add drops.
 -/
 
 namespace AsIf.X86.DFAdd
@@ -72,7 +64,7 @@ private def ops : List Instr :=
 theorem decode_df_add16 : decodeAt bytesDFAdd16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- High-part output `sh` of pure-FP32 48-bit double-float addition on x86-64 AVX-512F. -/
+/-- High word of the sum of two double-word values. -/
 def dfAddHiX86 (xh xl yh yl : DWord) : DWord :=
   let s   := add32 xh yh
   let v   := sub32 s xh
@@ -81,7 +73,7 @@ def dfAddHiX86 (xh xl yh yl : DWord) : DWord :=
   let t   := add32 e (add32 xl yl)
   add32 s t
 
-/-- Low-part output `sl` of pure-FP32 48-bit double-float addition on x86-64 AVX-512F. -/
+/-- Low word of the sum of two double-word values. -/
 def dfAddLoX86 (xh xl yh yl : DWord) : DWord :=
   let s   := add32 xh yh
   let v   := sub32 s xh
@@ -91,12 +83,8 @@ def dfAddLoX86 (xh xl yh yl : DWord) : DWord :=
   let sh  := add32 s t
   sub32 t (sub32 sh s)
 
-/-- Constructive IEEE-754 proof that `DFAdd` preserves full 48-bit precision and exact
-tie-breaking lost by FP32: at `(1.0f, 2^-45) + (2^-24, 0.0f)` (`xh = 0x3f800000`,
-`xl = 0x29000000`, `yh = 0x33800000`, `yl = 0`), plain FP32 `add32 xh yh` ties-to-even at
-`1.0f (0x3f800000)` and discards BOTH `2^-24` and `2^-45`, whereas `DFAdd` sees
-`1 + 2^-24 + 2^-45 > 1 + 2^-24`, rounds `sh` UP to `1 + 2^-23 (0x3f800001)`, and produces
-the exact signed residual `sl = -2^-24 + 2^-45 (0xb37ffff8)`! -/
+/-- For `(1, 2^-45) + (2^-24, 0)` the high word is `1 + 2^-23` and the low word
+`-2^-24 + 2^-45`. The binary32 sum of the high words is 1. -/
 theorem dfadd_recovers_48bit_precision :
     let xh : DWord := BitVec.ofNat 32 0x3f800000
     let xl : DWord := BitVec.ofNat 32 0x29000000
@@ -133,7 +121,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     dfAddHiX86, dfAddLoX86, k0, z0, z1, z2, z3, z4, z5, z6, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_df_add16_avx512` (106 B)**. -/
+/-- Modeled execution of the 106 bytes of `as_if_df_add16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem df_add16_avx512_correct {p : Permissions} {s : Machine}
     (hp_hr  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_hw  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

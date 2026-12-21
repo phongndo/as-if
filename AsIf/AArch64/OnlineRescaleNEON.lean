@@ -2,25 +2,18 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.OnlineRescale
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Power-of-Two Online Softmax / FlashAttention
-Rescale-Add Verification** (`AsIf.AArch64.OnlineRescaleNEON`) + **Cross-ISA
-Equivalence to Zen 5 AVX-512F `VSCALEFPS` + `VADDPS`**.
+Rescale by a power of two and add, for online softmax, a loop over four-lane
+vectors: the 40 bytes of `as_if_online_rescale_neon_loop`
+(`kernels/aarch64/online_rescale_neon.S`).
 
-1. Decodes all 40 raw ARM64 ELF/Mach-O `.text` bytes of
-   `as_if_online_rescale_neon_loop` (`kernels/aarch64/online_rescale_neon.S`,
-   SHA-256 `2da86f9ff9edc8c8...`) via `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation, strict memory frame isolation outside `[acc, acc + 16*n)`, and
-   **`online_rescale_neon_loop_correct`**: every chunk `k < n`, lane `i : Fin 4`
-   satisfies `acc'[4*k+i] = fadd32 (fmul32 acc[4*k+i] scale) tile[4*k+i]`.
-3. Proves **`fmul32_pow2_eq_scaleDown`**: IEEE-754 `binary32` multiplication by
-   the exact power-of-two bit pattern `pow2Neg32 s = (127 - s) * 2^23` (`s ≤ 126`)
-   equals exact exponent shift `AsIf.OnlineSoftmax.scaleDown .binary32 a.toNat s`
-   with **0 ULP** error whenever `a` remains normal.
-4. Proves **`neon_online_rescale_eq_avx512`**: the 40-byte ARM64 NEON `FMUL+FADD`
-   binary produces the **exact same 32-bit IEEE-754 output** as the 40-byte x86-64
-   AVX-512F `VSCALEFPS+VADDPS` binary (`AsIf.X86.OnlineRescale`), and preserves
-   exact 2-pass global FlashAttention distributivity!
+`online_rescale_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`fmul32_pow2_eq_scaleDown` shows that multiplying by the word `(127 - s) *
+2^23`, `s ≤ 126`, is an exact exponent shift while the operand stays normal.
+`neon_online_rescale_eq_avx512` uses it to equate the lane arithmetic with the
+x86 `VSCALEFPS` form.
 -/
 
 namespace AsIf.AArch64.OnlineRescaleNEON
@@ -230,11 +223,8 @@ private theorem loop_run (src : Memory) (scale : DWord) :
     · rw [hmem_ih, ha16, ht16, hmem, ha_eq, ht_eq]
       rfl
 
-/-- End-to-end **Raw-Binary ARM64 NEON Online Softmax Rescale-Add Theorem** (40 B ELF/Mach-O):
-For arbitrary `n < 2^64` and disjoint `[acc, acc + 16*n)` and `[tile, tile + 16*n)`,
-executing the exact 40 decoded ARM64 bytes updates every lane in-place to
-`fadd32 (fmul32 acc[4*k+i] scale) tile[4*k+i]`, preserves all callee-saved registers,
-and leaves every byte outside `[acc, acc + 16*n)` untouched. -/
+/-- Modeled execution of the 40 bytes of `as_if_online_rescale_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem online_rescale_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx2 : s.x x2 = BitVec.ofNat 64 n)
@@ -350,10 +340,8 @@ private theorem pow2Neg32_read {s : Nat} (hs : s ≤ 126) :
              show (127 - s) * 2 ^ 23 ≠ 0x7f800000 by omega,
              decide_eq_false hlt_sign, Bool.false_eq_true, ↓reduceIte, hval]
 
-/-- **Exact Power-of-Two Multiply == Exponent Shift (`0 ULP`)**:
-Multiplying any normal `binary32` value `a` by `pow2Neg32 s` (`2^(-s)`, `s ≤ 126`)
-under IEEE-754 round-to-nearest-even equals `scaleDown .binary32 a.toNat s`
-bit-for-bit whenever `a` stays normal after shifting by `2^(-s)`. -/
+/-- Multiplying by the word for `2^(-s)`, `s ≤ 126`, lowers the exponent by `s`, if
+the operand is normal, finite and stays normal. -/
 theorem fmul32_pow2_eq_scaleDown (a : DWord) {s : Nat} (hs : s ≤ 126)
     (ha_norm : Format.binary32.n + s * Format.binary32.n ≤ a.toNat % Format.binary32.sign)
     (ha_fin : a.toNat % Format.binary32.sign < Format.binary32.inf) :
@@ -402,11 +390,8 @@ theorem fmul32_pow2_eq_scaleDown (a : DWord) {s : Nat} (hs : s ≤ 126)
       rw [decide_eq_false_iff_not]; omega
     simp only [hneg_f, hzero_f, Bool.false_and, Bool.false_or, hround]; rfl
 
-/-- **Cross-ISA Raw-Binary Online Softmax Rescale Equivalence
-(`ARM64 NEON FMUL+FADD 40 B == x86-64 AVX-512F VSCALEFPS+VADDPS 40 B`)**:
-Whenever `acc` stays normal under down-scaling by `2^(-s)` (`0 ≤ s ≤ 126`) and
-`tile` is finite, our 40-byte ARM64 NEON binary computes the **exact same 32-bit
-IEEE-754 bit pattern** as the 40-byte x86-64 AVX-512F `VSCALEFPS + VADDPS` binary! -/
+/-- The NEON and x86 lane functions agree while the scaled accumulator
+stays normal and the tile is finite. -/
 theorem neon_online_rescale_eq_avx512 (acc tile : DWord) {s : Nat} (hs : s ≤ 126)
     (ha_norm : Format.binary32.n + s * Format.binary32.n ≤ acc.toNat % Format.binary32.sign)
     (ha_fin : acc.toNat % Format.binary32.sign < Format.binary32.inf)

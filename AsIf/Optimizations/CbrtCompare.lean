@@ -1,26 +1,19 @@
 import AsIf.Float.Cbrt
 
 /-!
-Exact elimination of `cbrt(x)` in IEEE-754 ordered and unordered comparisons
-against any constant threshold `c` on any binary interchange `Format`.
+Replacing an ordered comparison of the rounded `cbrt x` with a constant by one
+comparison of `x`, on any binary `Format`. `cut f k` is found by bisection over
+the exact cubes.
 
-Because `cbrt` is odd, monotone, preserves `±0`, `±∞`, and NaN, and admits
-zero halfway ties (`Cbrt.no_tie`), every comparison `cbrt(x) <cmp> c` collapses
-with zero rounding ambiguity to a single IEEE-754 comparison of `x` against an
-exact preimage threshold `cut f k` (computed by bisecting `8 * cubeRadicand f a <
-midpoint8 f.n k` over `[0, f.inf]`).
-
-This holds uniformly for positive, zero, negative, subnormal, huge, and
-infinite thresholds, including the boundary case `cut f k = f.inf` (where
-no finite float reaches `k + 1`, so `cut f k` represents `+∞` or `-∞`).
+The theorems cover every input word, with positive, zero, negative and infinite
+constants. A cut can be the infinity code when no finite input reaches the
+constant. A NaN constant is not covered.
 -/
 
 namespace AsIf.CbrtCompare
 open Grid Format Cbrt Ordered
 
-/-- Exact preimage cut `cut f k ∈ [1, f.inf]`:
-for every finite nonnegative code `a < f.inf`,
-  `a < cut f k  ↔  8 * cubeRadicand f a < midpoint8 f.n k  ↔  mag f a ≤ k`. -/
+/-- The first magnitude whose rounded cube root exceeds `k`, or the infinity code. -/
 def cut (f : Format) (k : Nat) : Nat :=
   bisect (fun a => decide (8 * cubeRadicand f a < midpoint8 f.n k)) 0 f.inf
 
@@ -38,8 +31,7 @@ theorem cut_correct (f : Format) (k : Nat) :
   have ⟨_, b, edge⟩ := bisect_correct init 0 f.inf (Nat.zero_le _)
   exact ⟨b, fun a ha => (edge a (Nat.zero_le _) ha).trans decide_eq_true_iff⟩
 
-/-- Every cut is strictly positive (`1 ≤ cut f k`), because `0` has `cubeRadicand = 0`
-while every `midpoint8 f.n k ≥ 1`. -/
+/-- Zero is below every cut. -/
 theorem cut_pos (f : Format) (k : Nat) : 0 < cut f k := by
   rw [(cut_correct f k).2 0 f.pos]
   unfold cubeRadicand midpoint8
@@ -48,7 +40,7 @@ theorem cut_pos (f : Format) (k : Nat) : 0 < cut f k := by
   have hpos : 0 < (value f.n k + value f.n (k + 1)) ^ 3 := Nat.pow_pos (by omega)
   simp [hv0, hpos]
 
-/-- Exact characterization of `mag f a ≤ k` in terms of `cut f k`. -/
+/-- `mag f a ≤ k` as a comparison of `a`. -/
 theorem mag_le_iff_lt_cut (f : Format) {a k : Nat} (ha : a < f.inf) (hk : k < f.inf) :
     mag f a ≤ k ↔ a < cut f k := by
   have hnot := not_congr (mag_lt_iff f (x := a) hk)
@@ -56,19 +48,19 @@ theorem mag_le_iff_lt_cut (f : Format) {a k : Nat} (ha : a < f.inf) (hk : k < f.
   have hcut := (cut_correct f k).2 a ha
   omega
 
-/-- Exact characterization of `mag f a < r` for `0 < r < f.inf`. -/
+/-- `mag f a < r` as a comparison of `a`. -/
 theorem mag_lt_iff_lt_cut (f : Format) {a r : Nat} (ha : a < f.inf) (hr0 : 0 < r) (hr : r < f.inf) :
     mag f a < r ↔ a < cut f (r - 1) := by
   rw [show mag f a < r ↔ mag f a ≤ r - 1 by omega]
   exact mag_le_iff_lt_cut f ha (by omega)
 
-/-- Exact characterization of `r < mag f a` for `r < f.inf`. -/
+/-- `r < mag f a` as a comparison of `a`. -/
 theorem lt_mag_iff_cut_le (f : Format) {a r : Nat} (ha : a < f.inf) (hr : r < f.inf) :
     r < mag f a ↔ cut f r ≤ a := by
   have := mag_le_iff_lt_cut f ha hr
   omega
 
-/-- Exact characterization of `r ≤ mag f a` for `0 < r < f.inf`. -/
+/-- `r ≤ mag f a` as a comparison of `a`. -/
 theorem le_mag_iff_cut_le (f : Format) {a r : Nat} (ha : a < f.inf) (hr0 : 0 < r) (hr : r < f.inf) :
     r ≤ mag f a ↔ cut f (r - 1) ≤ a := by
   have := mag_lt_iff_lt_cut f ha hr0 hr
@@ -88,10 +80,7 @@ private theorem word_decomp (f : Format) {x : Nat} (hx : x < 2 * f.sign) :
   · simp [hnan, Ordered.word_nan (by rw [hmod]; exact hnan)]
   · simp [hnan, Ordered.word_pack f s (Nat.le_of_not_gt hnan)]
 
-/-! ### Exact Comparison Elimination Theorems (`<`, `<=`, `>`, `>=`)
-
-Every theorem below covers ALL IEEE-754 bit patterns `x < 2 * f.sign`, including
-`NaN`, `±∞`, `±0`, subnormals, and negative values. -/
+/-! ### Comparisons, for every word `x < 2 * f.sign` -/
 
 /-- `cbrt(x) < +r` (`0 < r < f.inf`) iff `x < +(cut f (r - 1))`. -/
 theorem cbrt_lt_pos {f : Format} {nan r x : Nat}
@@ -391,8 +380,7 @@ theorem cbrt_ge_neg {f : Format} {nan r x : Nat}
       have hiff := mag_le_iff_lt_cut f ha hr
       cases neg <;> simp [Ordered.signed, Ordered.zero] <;> omega
 
-/-- Infinite thresholds preserve order directly because `cbrt(x) = ±∞ ↔ x = ±∞`
-and `cbrt` never overflows on finite inputs (`mag_lt_inf`). -/
+/-- For an infinite constant the comparison of `x` is unchanged. -/
 theorem cbrt_ord_inf {f : Format} {nan x : Nat} (s : Bool)
     (hn : f.inf < nan % f.sign) (hx : x < 2 * f.sign) :
     Ordered.ordLt f (cbrt f nan x) (f.pack s f.inf) = Ordered.ordLt f x (f.pack s f.inf) ∧
@@ -416,8 +404,8 @@ theorem cbrt_ord_inf {f : Format} {nan x : Nat} (s : Bool)
         have hmag := mag_lt_inf f ha
         cases neg <;> cases s <;> simp [Ordered.signed, Ordered.zero] <;> omega
 
-/-- `cbrt(x)` is NaN iff `x` is NaN, so every unordered comparison (`!ordered`)
-is the exact negation of its complementary ordered comparison. -/
+/-- The result is NaN exactly for a NaN input, so an unordered comparison is the
+negation of the opposite ordered one. -/
 theorem cbrt_is_nan_iff {f : Format} {nan x : Nat}
     (hn : f.inf < nan % f.sign) (hx : x < 2 * f.sign) :
     Ordered.word f (cbrt f nan x) = 0 ↔ Ordered.word f x = 0 := by

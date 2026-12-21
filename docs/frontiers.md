@@ -9,7 +9,7 @@ output quality. No archived timing exists.
 |---|---|---|
 | MXFP4 dot (`E2M1` codes) | Accumulate integers. Shift one operand by 12 for the unsigned `VPDPBUSD` input and subtract the correction | The shift identity, and a bound of 4,608 on a block of 32 |
 | FP8 dot (`E4M3` codes) | Scale each code by 2⁹ and accumulate in 64-bit integers | A bound below 2⁴¹ on a block of 32 |
-| Top-K expert routing | Break equal scores by the lowest index | Swapping the first two experts with distinct indices keeps the result |
+| Top-K expert routing | Break equal scores by the lowest index | Any scan order gives the same selection when equal indices mean equal entries |
 | Sum of worker gradients | Convert to fixed point and add integers | Splitting the list of workers keeps the sum |
 
 The proofs are in [FP8MXFP4](../AsIf/Optimizations/FP8MXFP4.lean),

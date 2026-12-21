@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.RMSNormBwdNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused RMSNorm Backward Gradient**
-(`AsIf.RISCV.RMSNormBwdRVV`, `kernels/riscv/rmsnorm_bwd_rvv.S`, 46 bytes,
-SHA-256 `2d8309cf49151e76...`) + **23rd Complete 3-ISA Raw-Binary Equivalence Pillar**:
+RMSNorm backward step `(dy * g - x * c) * inv_rms`, one e32,m1 step: the 46
+bytes of `as_if_rmsnorm_bwd_rvv_step` (`kernels/riscv/rmsnorm_bwd_rvv.S`).
 
-  **`x86-64 AVX-512F (64 B) == ARM64 NEON (56 B) == RISC-V RVV 1.0 VLA (46 B)`**
+`rvv_rmsnorm_bwd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_rmsnorm_bwd_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.RMSNormBwdRVV
@@ -98,12 +103,8 @@ theorem rvv_rmsnorm_bwd_eq_neon (c invRms dy g x : DWord) :
     rmsNormBwdRvv c invRms dy g x =
       AsIf.AArch64.RMSNormBwdNEON.rmsNormBwdNeon c invRms dy g x := rfl
 
-/-- **23rd Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_rmsnorm_bwd_rvv_step` (46 B RISC-V RVV 1.0 VLA) ==
-`as_if_rmsnorm_bwd_neon_loop` (56 B ARM64 NEON) ==
-`as_if_rmsnorm_bwd16_avx512` (64 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-RMSNorm radial scale-invariance orthogonality (`dx = +0.0f` vs FMA `0x29400000`)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_rmsnorm_bwd_equiv (c invRms dy g x : DWord)
     (hc   : AsIf.AArch64.EFTDot2NEON.isFinite32 c)
     (hinv : AsIf.AArch64.EFTDot2NEON.isFinite32 invRms)

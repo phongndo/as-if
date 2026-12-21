@@ -194,7 +194,7 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
   let zSrc1 : ZReg := ⟨16 * (v' % 2) + vvvv, by omega⟩
   let zSrc2 : ZReg := mkZMM x b rmLow
   let isReg := modrm.toNat ≥ 192
-  -- EVEX embedded rounding ({er}): when isReg && bc, L'L encodes rounding mode for 512-bit ops!
+  -- EVEX embedded rounding ({er}): with a register operand and bc, L'L is the rounding mode
   -- Otherwise require 512-bit vector length (L'L = 2).
   let isER := isReg && bc
   let erMode : IEEE754.RMode :=
@@ -301,7 +301,7 @@ private def decodeEvex (p0 p1 p2 op modrm : Byte) (tail : Code) : Option (Instr 
           return (.vsqrt64 zDst aaa z src, u)
       else none
     else if op.toNat = 0xc2 then
-      -- VCMPPS (pp=0, w=0) / VCMPPD (pp=1, w=1) -> opmask k_dst!
+      -- VCMPPS (pp=0, w=0) / VCMPPD (pp=1, w=1) -> opmask k_dst
       guard (!z ∧ r = 0 ∧ r' = 0)
       let kDst := mkK regLow
       if pp = 0 ∧ w = 0 then

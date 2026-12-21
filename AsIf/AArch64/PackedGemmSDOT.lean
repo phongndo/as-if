@@ -2,25 +2,12 @@ import AsIf.AArch64.QuantDotSDOT
 import AsIf.X86.PackedGemmVNNI
 
 /-!
-End-to-end **Raw-Binary ARM64 `SDOT` 2×2 Register-Tiled GEMM Proof & Multi-ISA
-Cross-Binary Batch-Invariance Theorem** (`AsIf.AArch64.PackedGemmSDOT`).
-
-1. Decodes the exact 100-byte ARMv8.4-A NEON `SDOT` 2-row × 2-token register-tiled
-   GEMM microkernel `as_if_arm64_sdot_gemm_2x2_block32`
-   (`kernels/aarch64/packed_gemm_sdot.S`) via `AsIf.AArch64.ISA.decodeBytes`.
-2. Proves **`sdot_gemm_2x2_batch_invariant`** (Raw-Binary ARM64 `B=2` Batch-Invariance):
-   Every one of the 4 stored 16-byte output tiles `(c00, c01, c10, c11)` computed by
-   sharing weight loads `q4 = w0`, `q5 = w1` across tokens `q6 = x0`, `q7 = x1` is
-   **BIT-FOR-BIT IDENTICAL** (all 4×4 `int32` lanes!) to running the decoded 36-byte
-   `B=1` kernel `AsIf.AArch64.QuantDotSDOT.ops` independently on each `(row, token)` pair.
-3. Proves **`sdot_gemm_2x2_exact_intDots`**: Summing the 4 `int32` lanes of each
-   stored tile equals **EXACTLY `AsIf.QuantDot.intDot qw_r qx_t`** for all
-   `qw_r ∈ [-8, 7]^32` and `qx_t ∈ [-128, 127]^32` with zero `int32` wraparound.
-4. Proves **`sdot_gemm_2x2_eq_vnni_gemm_2x2`** (Multi-ISA Cross-Binary 2×2 GEMM
-   Equivalence): The decoded 100-byte **Apple M5 Pro ARM64 `SDOT` 2×2 GEMM** and
-   the decoded 118-byte **AMD Zen 5 x86-64 AVX-512 VNNI `VPDPBUSD` 2×2 GEMM**
-   (`AsIf.X86.PackedGemmVNNI`) compute the exact same 4-tile matrix product on every
-   2×2 `Q4_0 × Q8_0` block!
+The product of two weight rows and two activation vectors of 32 bytes
+`as_if_arm64_sdot_gemm_2x2_block32` from `kernels/aarch64/packed_gemm_sdot.S`,
+decoded from its 100 bytes. The four outputs equal those of the single-pair
+kernel in `QuantDotSDOT`, and their lane sums are the integer dot products for
+4-bit weights. The last theorem relates them to the accumulator of the x86
+kernel.
 -/
 
 namespace AsIf.AArch64.PackedGemmSDOT
@@ -99,7 +86,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Canonical 2-step `SDOT` lane expression for a single 32-element pair `(wAddr, xAddr)`. -/
+/-- Two `SDOT` steps over one pair of 32-byte vectors. -/
 def sdotPairVec (mem : Memory) (wAddr xAddr : Nat) : Vec4 :=
   fun j =>
     sdotLane
@@ -116,7 +103,7 @@ private theorem eval_mem_eq (s : State) :
   simp [ops, eval, step, State.setV, loadVec4, v0, v1, v2, v3, v4, v5, v6, v7]
   rfl
 
-/-- Exact symbolic output of all 4 stored 16-byte tiles `(c00, c01, c10, c11)`. -/
+/-- The four stored vectors. -/
 theorem eval_tiles (s : State) (i : Fin 4) :
     let final := eval s ops
     let out := (s.x x4).toNat
@@ -142,7 +129,7 @@ theorem eval_tiles (s : State) (i : Fin 4) :
   · change loadVec4 (storeVec4 (storeVec4 (storeVec4 (storeVec4 s.mem _ _) _ _) _ _) _ _) ((s.x x4).toNat + 48) i = _
     rw [loadVec4_storeVec4_same]
 
-/-- Helper constructing a `B=1` single-block state with `(x0 := w, x1 := x, x2 := out)`. -/
+/-- The state with the three pointers of a single-pair call. -/
 private def mkSingleState (s : State) (wPtr xPtr outPtr : QWord) : State :=
   { s with x := fun r =>
       if r = x0 then wPtr
@@ -150,10 +137,8 @@ private def mkSingleState (s : State) (wPtr xPtr outPtr : QWord) : State :=
       else if r = x2 then outPtr
       else s.x r }
 
-/-- **Raw-Binary ARM64 `B=2` Batch-Invariance Theorem**:
-Every lane `i : Fin 4` of every tile `(c00, c01, c10, c11)` stored by the decoded
-100-byte register-tiled 2×2 `SDOT` GEMM kernel is **BIT-FOR-BIT IDENTICAL** to
-calling the decoded 36-byte `B=1` `as_if_arm64_sdot_block32` kernel independently! -/
+/-- Each stored lane equals the lane that the single-pair kernel stores for the
+same row and vector. -/
 theorem sdot_gemm_2x2_batch_invariant (s : State) (i : Fin 4) :
     let final := eval s ops
     let out := (s.x x4).toNat
@@ -180,10 +165,8 @@ theorem sdot_gemm_2x2_batch_invariant (s : State) (i : Fin 4) :
 def tileSum (mem : Memory) (base : Nat) : Int :=
   ((List.finRange 4).map fun j => toInt32 (readD mem (base + 4 * j.val))).sum
 
-/-- **End-to-End Raw-Binary ARM64 `SDOT` 2×2 Exact `intDot` Theorem**:
-Summing each of the 4 stored 16-byte output tiles of `as_if_arm64_sdot_gemm_2x2_block32`
-equals **EXACTLY** the 4 mathematical integer dot products `(intDot qw_r qx_t)` with zero
-`int32` wraparound! -/
+/-- The lane sum of each output is the integer dot product of its row and vector,
+for weights in `[-8, 7]` and any signed bytes. -/
 theorem sdot_gemm_2x2_exact_intDots (s : State)
     (qw0 qw1 : List Int) (hqw0_len : qw0.length = 32) (hqw1_len : qw1.length = 32)
     (hqw0_rng : ∀ v ∈ qw0, -8 ≤ v ∧ v ≤ 7) (hqw1_rng : ∀ v ∈ qw1, -8 ≤ v ∧ v ≤ 7)
@@ -241,11 +224,9 @@ theorem sdot_gemm_2x2_exact_intDots (s : State)
       List.map_congr_left fun j _ => congrArg toInt32 (hbi j).2.2.2
     rw [hm]; exact h11
 
-/-- **Multi-ISA Cross-Binary 2×2 Tiled GEMM Equivalence Theorem**:
-The decoded 100-byte **Apple M5 Pro ARM64 `SDOT` 2×2 GEMM** (`AsIf.AArch64.PackedGemmSDOT.bytes`)
-and the decoded 118-byte **AMD Zen 5 x86-64 AVX-512 VNNI 2×2 GEMM** (`AsIf.X86.PackedGemmVNNI.bytes`,
-whose 4 stored ZMM tiles equal `vnniAcc` via `vnni_gemm_2x2_batch_invariant`) compute the
-**EXACT SAME 4-TILE MATRIX PRODUCT** `(c00, c01, c10, c11)` on EVERY 2×2 `Q4_0 × Q8_0` block! -/
+/-- For the same weights and activations, each output sum equals the one computed
+from `vnniAcc`. The x86 side is the accumulator, which
+`PackedGemmVNNI.vnni_gemm_2x2_loop_correct` connects to the code. -/
 theorem sdot_gemm_2x2_eq_vnni_gemm_2x2
     (sArm : State) (memX86 : AsIf.X86.Memory) (w0X w1X x0X x1X base : Nat)
     (hbase : base + 8 ≤ 16)

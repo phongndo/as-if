@@ -2,20 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.HypotExact
 
 /-!
-End-to-end machine-code verification of `as_if_hypotf_cr_block8` (154 bytes,
-AVX-512 widened binary64 correctly-rounded `hypotf` block from
-`kernels/x86_64/hypot_cr.S`).
+The correctly rounded binary32 norm `as_if_hypotf_cr_block8` from
+`kernels/x86_64/hypot_cr.S`, decoded from its 154 bytes. It computes in
+binary64 and flags lanes where the second rounding could differ.
 
-Directly decodes the exact 154-byte ELF `.text` sequence via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   return and callee-saved register contract (`Core.Returns`).
-2. Read/write/stack permission safety and exact 32-byte output memory frame.
-3. For EVERY lane `i : Fin 8` and EVERY arbitrary 32-bit IEEE-754 pair
-   `(x_i, y_i)` (including NaNs, ±∞, ±0, subnormals, `FLT_MAX`, and exact
-   Pythagorean halfway ties): whenever bit `i` of the returned slow-path mask
-   in `RAX` is `0`, the 32-bit word written to `out[i]` is BIT-FOR-BIT EQUAL
-   to exact IEEE-754-2019 `hypot .binary32 qnan32 x_i y_i`!
+`cr_block8_correct` gives a terminating run that returns by the ABI, touches
+only permitted memory and writes only the 32 output bytes. If a lane is not
+flagged in `RAX`, its output word is the correctly rounded `sqrt (x² + y²)`.
+Flagged lanes are left to the caller. How often lanes are flagged is not
+stated.
 -/
 
 namespace AsIf.X86.HypotCRBlock
@@ -78,13 +73,13 @@ def opsCR32 : List Instr :=
     .kmovWToGPR rax k1,
     .vzeroupper ]
 
-/-- Kernel-checked decoding of the exact 154-byte ELF `.text` of `as_if_hypotf_cr_block8`. -/
+/-- The 154 bytes decode to `opsCR32` and a return. -/
 theorem decodeCR32 : decodeAt bytesCR32 0 = some (opsCR32, .ret) := by decide +kernel
 
 private theorem evalAddr_addrOf (s : Machine) (r : Reg) : evalAddr s (addrOf r) = s.reg r := by
   simp [evalAddr, addrOf]
 
-/-! ### Bit-level IEEE-754 bridges for the widened binary64 pipeline -/
+/-! ### Widened arithmetic -/
 
 private theorem pow_f32ToF64Shift :
     2 ^ (Format.binary64.q - Format.binary32.q) = 2 ^ f32ToF64Shift :=
@@ -307,7 +302,7 @@ private theorem inf_propagates_to_r {u v : QWord}
     sqrt64_inf hs_inf
   rw [hr_inf]; decide
 
-/-- Helper 1: If `r < 0x47efffff00000000`, both binary32 inputs are strictly finite. -/
+/-- A result below the upper guard means that both inputs are finite. -/
 private theorem cr_inputs_finite (xi yi : DWord)
     (hr_hi : (sqrt64 (fmadd64 (f32ToF64 yi) (f32ToF64 yi) (mul64 (f32ToF64 xi) (f32ToF64 xi)))).toNat <
       0x47efffff00000000) :
@@ -355,7 +350,7 @@ private theorem cr_inputs_finite (xi yi : DWord)
       exact Nat.not_lt_of_le (inf_propagates_to_r hu_nn hv_nn (Or.inr hv_inf)) hr_hi
     · exact Nat.lt_of_le_of_ne hle heq
 
-/-- Helper 2: Exact squared widened binary64 representation for any finite binary32 word. -/
+/-- The square of a widened finite binary32 word is exact. -/
 private theorem cr_widened_sq_exact {a : DWord}
     (ha : a.toNat % Format.binary32.sign < Format.binary32.inf) :
     (Fused.read .binary64 (f32ToF64 a).toNat).mul (Fused.read .binary64 (f32ToF64 a).toNat) =
@@ -431,7 +426,7 @@ private theorem sqrt64_pos_fin (s64 : QWord)
     Nat.ne_of_gt hpos, Nat.not_le.mpr hs_lt_s, Nat.ne_of_lt hfin,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hroot_lt]
 
-/-- Helper 3: `fmadd64(v, v, mul64(u, u))` rounds `(X² + Y²) * (2^925)²` with a single binary64 rounding! -/
+/-- The FMA of the two squares rounds `X² + Y²` once. -/
 private theorem cr_fma_eq {xi yi : DWord}
     (hxi_fin : xi.toNat % Format.binary32.sign < Format.binary32.inf)
     (hyi_fin : yi.toNat % Format.binary32.sign < Format.binary32.inf) :
@@ -458,9 +453,8 @@ private theorem cr_fma_eq {xi yi : DWord}
     rw [hpVal_eq, Nat.mul_pow, Nat.mul_pow, Nat.add_comm, ← Nat.add_mul]
   exact fma64_nonneg_eq (f32ToF64 yi) (mul64 (f32ToF64 xi) (f32ToF64 xi)) hv2 hp_read hsum
 
-/-- Per-lane soundness lemma: if the three unsigned guard checks pass on
-`r = sqrt64(fmadd64(v, v, mul64(u, u)))`, then `f64ToF32 r` is bit-for-bit
-equal to IEEE-754 `hypot .binary32 qnan32 xi yi` for ALL 2⁶⁴ input pairs `(xi, yi)`! -/
+/-- If the three guards pass, narrowing the binary64 root gives the correctly
+rounded result. -/
 private theorem cr_lane_exact (xi yi : DWord)
     (hr_lo : 0x3810000000000000 ≤
       (sqrt64 (fmadd64 (f32ToF64 yi) (f32ToF64 yi) (mul64 (f32ToF64 xi) (f32ToF64 xi)))).toNat)
@@ -504,7 +498,7 @@ private theorem cr_lane_exact (xi yi : DWord)
       or_self, ↓reduceIte]
   rw [hout_eq, hhyp_eq, hcore]
 
-/-! ### Main Machine-Code Verification Theorem (`as_if_hypotf_cr_block8`) -/
+/-! ### Kernel -/
 
 private theorem eval_opsCR32_summary (s : Machine) :
     let e := eval s opsCR32
@@ -529,13 +523,9 @@ private theorem eval_opsCR32_summary (s : Machine) :
   intro reg hne
   simp [hne]
 
-/-- **End-to-End Machine-Code Verification of `as_if_hypotf_cr_block8` (154 B ELF `.text`)**:
-From the exact assembled AVX-512 ELF bytes, proves:
-1. Unique terminating decoded execution (`ISA.Run`) obeying System V AMD64 ABI (`Core.Returns`).
-2. Read/write/stack permission safety and exact 32-byte memory frame on `out[0..7]`.
-3. For EVERY lane `i < 8` and EVERY 32-bit float pair `(x_i, y_i)`:
-   if bit `i` of the returned slow-path mask `RAX` is `0`, then the 32-bit float stored at
-   `out + 4*i` is BIT-EXACT IEEE-754 `hypot .binary32 qnan32 x_i y_i`! -/
+/-- The eight-lane block, for every pair of words. A clear bit in `RAX` means that
+the output word is the correctly rounded norm. The output must not overlap the
+return address. -/
 theorem cr_block8_correct {p : Permissions} {s : Machine}
     (hpx : ∀ i : Fin 8, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpy : ∀ i : Fin 8, p.read ((s.reg rsi).toNat + 4 * i.val) 4)
@@ -580,7 +570,7 @@ theorem cr_block8_correct {p : Permissions} {s : Machine}
     have h1 : ∀ a : Nat, (a &&& 255) < 256 := fun a => by
       rw [show 255 = 2 ^ 8 - 1 by rfl, Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (by decide)
     exact Nat.lt_of_le_of_lt Nat.and_le_left (h1 _)
-  · -- Per-lane bit-exact IEEE-754 correctness!
+  · -- Result of each lane
     intro i hfast
     dsimp only [Core.ret, Core.write] at hfast ⊢
     rw [ite_eq_right (by decide : rax ≠ rsp), hrax] at hfast

@@ -2,16 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.QuantDot
 
 /-!
-End-to-end ELF machine-code verification of the Zen 5 AVX-512 VNNI
-64-byte quantized dot-product loop `as_if_vnni_dot64_loop`
-(`kernels/x86_64/quantdot_vnni.S`, 47 bytes).
+The unsigned-by-signed byte dot product `as_if_vnni_dot64_loop` from
+`kernels/x86_64/quantdot_vnni.S`, decoded from its 47 bytes.
 
-Directly decodes the exact ELF `.text` bytes (`VPDPBUSD`, EVEX `62 f2 75 48 50 06`)
-via `AsIf.X86.ISA.decodeAt`, proves `ISA.Run` termination and System V AMD64 ABI
-`Returns` + memory frame safety for arbitrary chunk count `n`, and bridges the live
-machine output through `AsIf.QuantDot.vnni_unsigned_bias_identity` to the exact
-signed `INT4 × INT8` block dot product `AsIf.QuantDot.intDot` with zero `INT32`
-wraparound. Live mapped bytes are pinned by `tools/check_text.py`.
+`vnni_dot64_loop_correct` gives a terminating run that returns by the ABI for
+any number `n` of 64-byte chunks whose addresses do not wrap. The output is the
+accumulator `vnniAcc`, whose lanes are modulo `2^32`.
+`vnni_block32_eq_signed_intDot` covers one chunk: with 4-bit weights stored plus
+8, eight lanes minus 8 times the activation sum give the integer dot product.
+`tools/check_text.py` compares the bytes with the object.
 -/
 
 namespace AsIf.X86.QuantDot
@@ -38,7 +37,7 @@ private abbrev z1 : ZReg := ⟨1, by decide⟩
 private abbrev k0 : KReg := ⟨0, by decide⟩
 private def addrOff (r : Reg) (d : Int) : Addr := ⟨some r, none, d⟩
 
-/-! ### Decoded basic blocks from raw ELF `.text` bytes -/
+/-! ### Decoded blocks -/
 
 private def opsEntry : List Instr :=
   [ .vint32 .bxor z0 k0 false z0 (.reg z0),
@@ -59,13 +58,13 @@ theorem decode_entry : decodeAt bytes 0  = some (opsEntry, .jcc .z 37 11) := by 
 theorem decode_loop  : decodeAt bytes 11 = some (opsLoop,  .jcc .nz 11 37) := by decide +kernel
 theorem decode_done  : decodeAt bytes 37 = some (opsDone,  .ret) := by decide +kernel
 
-/-! ### Pure 16-lane VNNI accumulator specification -/
+/-! ### Accumulator -/
 
-/-- One 64-byte `VPDPBUSD` step over 16 lanes of 4 bytes each. -/
+/-- One `VPDPBUSD` over 16 lanes of four bytes. -/
 def vnniStep16 (acc wu qx : ZVal) : ZVal :=
   fun i => dpbusdLane (acc i) (wu i) (qx i)
 
-/-- Multi-chunk 16-lane VNNI fold over `k` 64-byte chunks at `wu`, `qx`. -/
+/-- `k` steps over consecutive 64-byte chunks. -/
 def vnniFold16 (mem : Memory) (wu qx : Nat) : Nat → ZVal → ZVal
   | 0, acc => acc
   | k + 1, acc =>
@@ -73,7 +72,7 @@ def vnniFold16 (mem : Memory) (wu qx : Nat) : Nat → ZVal → ZVal
       let x : ZVal := fun i => readD mem (qx + 4 * i.val)
       vnniFold16 mem (wu + 64) (qx + 64) k (vnniStep16 acc u x)
 
-/-- Exact 16-lane `int32` VNNI output starting from zero after `n` 64-byte chunks. -/
+/-- `n` steps from zero. -/
 def vnniAcc (mem : Memory) (wu qx n : Nat) : ZVal :=
   vnniFold16 mem wu qx n (fun _ => 0#32)
 
@@ -122,7 +121,7 @@ private theorem vpxord_self_zero (v : ZVal) :
   funext i
   simp [intVec32]
 
-/-! ### Loop-body summary & induction over `k` remaining chunks -/
+/-! ### Loop -/
 
 private theorem loop_safe {p : Permissions} (s : Machine)
     (hp_wu : ∀ i : Fin 16, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
@@ -320,13 +319,10 @@ private theorem run_loop (p : Permissions) :
       rw [he_rdx, he_mem, he_rdi_nat, he_rsi_nat, he_z0] at hi
       exact hi
 
-/-! ### Top-level arbitrary-`n` ELF machine-code theorem -/
+/-! ### Kernel -/
 
-/-- **Main ELF theorem for `as_if_vnni_dot64_loop` (47 bytes, arbitrary `n`)**:
-Directly decodes `AsIf.X86.QuantDot.bytes`, proves finite `ISA.Run` execution,
-System V AMD64 ABI `Returns` (preserving all callee-saved registers, `mxcsr`,
-and return address), exact 16-lane AVX-512 VNNI output matching `vnniAcc`,
-and exact memory frame outside `[out16, out16 + 64)`. -/
+/-- The whole call for `n` chunks. Only the 64 output bytes change, and they must
+not overlap the return address. -/
 theorem vnni_dot64_loop_correct (p : Permissions) (s : Machine) (n : Nat)
     (hrcx : (s.reg rcx).toNat = n)
     (hwu : (s.reg rdi).toNat + 64 * n < 2 ^ 64)
@@ -394,7 +390,7 @@ theorem vnni_dot64_loop_correct (p : Permissions) (s : Machine) (n : Nat)
     rw [he_reg rdx, he_mem, he_reg rdi, he_reg rsi, he_z0] at hi
     exact hi
 
-/-! ### Semantic bridge from decoded `VPDPBUSD` bytes to `AsIf.QuantDot.intDot` -/
+/-! ### Integer dot product -/
 
 /-- Unsigned byte interpretation of a memory byte in `[0, 255]`. -/
 def memU8 (mem : Memory) (a : Nat) : Int := ((mem a).toNat : Nat)
@@ -439,8 +435,8 @@ private theorem readD_byte3 (mem : Memory) (a : Nat) :
   have h2 := (mem (a + 2)).isLt; have h3 := (mem (a + 3)).isLt
   rw [readD_toNat_eq]; omega
 
-/-- Each 32-bit lane of `VPDPBUSD` (`n = 1`) computes the exact 4-byte unsigned × signed
-dot product `intDot` of the 4 bytes at `wu + 4*i` and `qx + 4*i`, modulo `2^32`. -/
+/-- After one chunk, a lane is the dot product of its four byte pairs modulo
+`2^32`. -/
 theorem vnniAcc1_lane_eq_intDot4 (mem : Memory) (wu qx : Nat) (i : Fin 16) :
     vnniAcc mem wu qx 1 i =
       BitVec.ofInt 32 (intDot
@@ -506,12 +502,9 @@ private theorem mul_bound_u4_s8 {u x : Int} (hu0 : 0 ≤ u) (hu1 : u ≤ 15)
   have e4 : (15 - u) * 127 = 1905 - u * 127 := by omega
   omega
 
-/-- **End-to-End `Q4_0 × Q8_0` Block-32 Soundness Bridge**:
-Summing 8 consecutive `int32` output lanes (`base .. base + 7`, covering 32 weights
-and 32 activations — i.e., `base = 0` for block 0 or `base = 8` for block 1 of a
-64-byte `VPDPBUSD` chunk) and subtracting `8 * intSum qx32` yields **EXACTLY**
-`AsIf.QuantDot.intDot qw32 qx32` for every `Q4_0` weight `qw ∈ [-8, 7]` stored as
-`wu = qw + 8 ∈ [0, 15]` and every `Q8_0` activation `qx ∈ [-128, 127]`! -/
+/-- The eight lanes from `base` hold 32 products. Their sum minus 8 times the
+activation sum is `intDot`, for weights in `[-8, 7]` stored plus 8 and any
+signed bytes. Nothing wraps for one chunk. -/
 theorem vnni_block32_eq_signed_intDot (mem : Memory) (wu qx : Nat) (base : Nat)
     (hbase : base + 8 ≤ 16)
     (qw : List Int) (hqw_len : qw.length = 32)
@@ -606,7 +599,7 @@ theorem vnni_block32_eq_signed_intDot (mem : Memory) (wu qx : Nat) (base : Nat)
         (fun k => memU8 mem (wu + 4 * base + k.val))
         (fun k => memS8 mem (qx + 4 * base + k.val))
     rw [hmap, hrhs]
-    -- Now purely arithmetic equality of 8 groups of 4 vs 32 terms of `term`!
+    -- 8 groups of 4 terms against 32 terms
     have hchunk : ∀ (f : Nat → Int) (m : Nat),
         ((List.finRange m).map fun j =>
           f (4 * j.val) + f (4 * j.val + 1) + f (4 * j.val + 2) + f (4 * j.val + 3)).sum =

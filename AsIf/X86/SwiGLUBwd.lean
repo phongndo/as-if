@@ -1,21 +1,14 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Two-Output SwiGLU Bilinear Backward**
-(`AsIf.X86.SwiGLUBwd`, `kernels/x86_64/swiglu_bwd.S`, 46 bytes,
-SHA-256 `0aa668d21e959189...`), **MILESTONE 30th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+SwiGLU backward step with two product outputs, on 16 lanes: the 46 bytes of
+`as_if_swiglu_bwd16_avx512` (`kernels/x86_64/swiglu_bwd.S`).
 
-Directly decodes all 46 raw ELF `.text` bytes of `as_if_swiglu_bwd16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer memory frame preservation outside `[dgate, dgate + 64) ∪ [dup, dup + 64)`.
-3. Exact per-lane bilinear gate-up backward Jacobian across all 16 lanes:
-   - `dgate[i] = mul32 dy[i] up[i]`
-   - `dup[i]   = mul32 dy[i] gate[i]`
-4. **`swiglu_bwd_swap_duality`**: exact bit-for-bit gate/up swap duality across ALL
-   $2^{96}$ `(dy, gate, up)` triples (including NaNs, Infs, and signed zeros).
-5. **`swiglu_bwd_signed_zero_witness`**: constructive IEEE-754 proof that
-   `-fno-signed-zeros` breaks `-0.0f` gradient sign propagation at `dy = +0.0f, up = -1.0f`.
+Under the access and disjointness hypotheses of `swiglu_bwd16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`swiglu_bwd_signed_zero_witness` records a product whose zero is negative.
 -/
 
 namespace AsIf.X86.SwiGLUBwd
@@ -52,20 +45,18 @@ private def ops : List Instr :=
 theorem decode_swiglu_bwd16 : decodeAt bytesSwiGLUBwd16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane `dgate = dy * up` gradient on x86-64 AVX-512F. -/
+/-- `dy * up`. -/
 def swigluDGateX86 (dy up : DWord) : DWord := mul32 dy up
 
-/-- Strictly-unfused per-lane `dup = dy * gate` gradient on x86-64 AVX-512F. -/
+/-- `dy * gate`. -/
 def swigluDUpX86 (dy gate : DWord) : DWord := mul32 dy gate
 
-/-- Exact gate/up swap duality across ALL $2^{96}$ binary32 `(dy, gate, up)` triples. -/
+/-- Exchanging `gate` and `up` exchanges the outputs, by definition. -/
 theorem swiglu_bwd_swap_duality (dy gate up : DWord) :
     (swigluDGateX86 dy gate, swigluDUpX86 dy up) =
     (swigluDUpX86 dy gate, swigluDGateX86 dy up) := rfl
 
-/-- Constructive IEEE-754 signed-zero gradient witness: at `dy = +0.0f` and
-`up = -1.0f`, exact IEEE-754 multiplication produces `-0.0f` (`0x80000000`),
-refuting `-fno-signed-zeros` collapsing to `+0.0f` (`0x00000000`). -/
+/-- `0 * -1` is negative zero, so the sign of a zero result has to be kept. -/
 theorem swiglu_bwd_signed_zero_witness :
     let dy : DWord := BitVec.ofNat 32 0x00000000
     let up : DWord := BitVec.ofNat 32 0xbf800000
@@ -93,7 +84,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     swigluDGateX86, swigluDUpX86, k0, z0, z1, z2, rdi, rsi, rdx, rcx, r8]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_swiglu_bwd16_avx512` (46 B)**. -/
+/-- Modeled execution of the 46 bytes of `as_if_swiglu_bwd16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem swiglu_bwd16_avx512_correct {p : Permissions} {s : Machine}
     (hp_dg  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_du  : ∀ i : Fin 16, p.write ((s.reg rsi).toNat + 4 * i.val) 4)

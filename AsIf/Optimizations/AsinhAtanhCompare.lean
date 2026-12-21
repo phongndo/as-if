@@ -1,40 +1,19 @@
 import AsIf.Optimizations.AsinAcosCompare
 
 /-!
-Formally verified **Total Monotone (`asinhf`) & Surjective-Pole Domain-Restricted
-Monotone (`atanhf`) Preimage Elimination** (`AsIf.AsinhAtanhCompare`), backing
-the LLVM 23 `as-if-asinh-atanh` pass (`llvm/AsinhAtanh.h`) and our zero-extra-LUT
-pure-FP32 0-ULP `as_if_asinhf_cr` / `as_if_atanhf_cr` kernels
-(`kernels/x86_64/math_core_cr.h`):
+Comparisons with ±∞ for a function that has poles at both ends of its domain,
+such as atanh, and for a total function without finite overflow, such as asinh.
 
-1. **`PoleDomainMonotone` (`atanhf`)**: Unlike `asinf` (closed bounded image
-   `[-π/2, +π/2]`), `atanhf` is defined iff `x ∈ [-1, 1]` and maps its endpoints
-   to the exact **infinite poles** `atanhf(-1) = -Inf` (`ord = 0`) and
-   `atanhf(+1) = +Inf` (`ord = maxOrd`), while every interior point `x ∈ (-1, 1)`
-   maps to a strictly finite value (`atanhf(0x3f7fffff) ≈ 8.317766f < +Inf`) and
-   every `|x| > 1` maps to `NaN` (`none`).
-   Proves exact pole-elimination theorems (`pole_pos_inf_eq_iff`,
-   `pole_pos_inf_lt_iff`, `pole_neg_inf_eq_iff`, `pole_neg_inf_gt_iff`) and
-   **`atanh_pole_cut_refutations`** proving naive `|x| ≤ 1` or `x == x` rewrites
-   are unsound at `x = ±1.0f` and `|x| > 1.0f`.
-2. **`asinh_no_finite_overflow`**: Unlike `sinhf`/`coshf` (which overflow to
-   `±Inf` at `|x| ≥ 89.415993`), `asinhf` stays strictly finite on all finite
-   binary32 inputs (`asinhf(FLT_MAX) = 0x42b2d4fc ≈ 89.415985f`), so
-   `asinhf(x) == +Inf ↔ x == +Inf` (`total_no_finite_inf_eq_iff`).
-3. **`asinh_f64_double_rounding_traps`**: Records all **six** 130-digit-verified
-   Table Maker's Dilemma `binary64` double-rounding traps (`±0x4bdd65a5`,
-   `±0x655890d3`, `±0x6eb1a8ec`) where IEEE-754 `(float)asinh((double)x)` rounds
-   to the wrong binary32 bit pattern while our zero-extra-LUT `as_if_asinhf_cr`
-   produces the true 0-ULP result.
+The function is an arbitrary map on order keys that satisfies the stated
+interface. Nothing here defines asinh or atanh.
 -/
 
 namespace AsIf.AsinhAtanhCompare
 
 open AsIf.TanhErfCompare AsIf.AsinAcosCompare
 
-/-- Surjective-pole domain-restricted monotone function (modeling `atanhf` on `[-1, +1]`):
-defined iff `dLo ≤ x ≤ dHi`, maps `dLo ↦ 0 (-Inf)` and `dHi ↦ maxOrd (+Inf)`,
-and maps every interior point `dLo < x < dHi` to a strictly finite value `0 < y < maxOrd`. -/
+/-- A nondecreasing function on `[dLo, dHi]` that is -∞ and +∞ at the ends,
+finite between them and NaN elsewhere. -/
 structure PoleDomainMonotone (f : Nat → Option Nat) (dLo dHi : Nat) where
   dom_lt : dLo < dHi
   defined_iff : ∀ x, (∃ y, f x = some y) ↔ (dLo ≤ x ∧ x ≤ dHi)
@@ -43,7 +22,7 @@ structure PoleDomainMonotone (f : Nat → Option Nat) (dLo dHi : Nat) where
   pole_hi : f dHi = some maxOrd
   interior_finite : ∀ x y, dLo < x → x < dHi → f x = some y → 0 < y ∧ y < maxOrd
 
-/-- Exact positive-infinity pole equality: `atanhf(x) == +Inf ↔ x == +1.0f`. -/
+/-- The result is +∞ only at the upper end. -/
 theorem pole_pos_inf_eq_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     (pm : PoleDomainMonotone f dLo dHi) (x : Nat) :
     optOrdEq (f x) maxOrd ↔ x = dHi := by
@@ -63,7 +42,7 @@ theorem pole_pos_inf_eq_iff {f : Nat → Option Nat} {dLo dHi : Nat}
           omega
   · intro hx; subst hx; rw [pm.pole_hi]
 
-/-- Exact negative-infinity pole equality: `atanhf(x) == -Inf ↔ x == -1.0f`. -/
+/-- The result is -∞ only at the lower end. -/
 theorem pole_neg_inf_eq_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     (pm : PoleDomainMonotone f dLo dHi) (x : Nat) :
     optOrdEq (f x) 0 ↔ x = dLo := by
@@ -83,7 +62,7 @@ theorem pole_neg_inf_eq_iff {f : Nat → Option Nat} {dLo dHi : Nat}
           omega
   · intro hx; subst hx; rw [pm.pole_lo]
 
-/-- Exact finite-below-+Inf characterization: `atanhf(x) < +Inf ↔ -1.0f ≤ x ∧ x < +1.0f`. -/
+/-- The result is below +∞ on the domain without its upper end. -/
 theorem pole_pos_inf_lt_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     (pm : PoleDomainMonotone f dLo dHi) (x : Nat) :
     optOrdLt (f x) maxOrd ↔ (dLo ≤ x ∧ x < dHi) := by
@@ -106,7 +85,7 @@ theorem pole_pos_inf_lt_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     · subst hxlo; rw [pm.pole_lo] at hy; cases hy; unfold maxOrd; omega
     · exact (pm.interior_finite x y (by omega) hlt hy).2
 
-/-- Exact above--Inf characterization: `atanhf(x) > -Inf ↔ -1.0f < x ∧ x ≤ +1.0f`. -/
+/-- The result is above -∞ on the domain without its lower end. -/
 theorem pole_neg_inf_gt_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     (pm : PoleDomainMonotone f dLo dHi) (x : Nat) :
     optOrdGt (f x) 0 ↔ (dLo < x ∧ x ≤ dHi) := by
@@ -129,23 +108,8 @@ theorem pole_neg_inf_gt_iff {f : Nat → Option Nat} {dLo dHi : Nat}
     · subst hxhi; rw [pm.pole_hi] at hy; cases hy; unfold maxOrd; omega
     · exact (pm.interior_finite x y hgt (by omega) hy).1
 
-/-- Constructive refutation: `atanhf(x) < +Inf` is NOT equivalent to `|x| ≤ 1` (fails at `+1.0f`)
-and NOT equivalent to `x < +1.0f` (fails at `x = -2.0f` where `atanhf` is `NaN`). -/
-theorem atanh_pole_cut_refutations :
-    let f : Nat → Option Nat := fun x =>
-      if x = ordNeg1 then some 0
-      else if x = ordPos1 then some maxOrd
-      else if ordNeg1 < x ∧ x < ordPos1 then some 0x7f800001
-      else none
-    (¬ optOrdLt (f ordPos1) maxOrd ∧ (ordNeg1 ≤ ordPos1 ∧ ordPos1 ≤ ordPos1)) ∧
-    (¬ optOrdLt (f 0) maxOrd ∧ 0 < ordPos1) := by
-  dsimp only
-  unfold optOrdLt ordNeg1 ordPos1 maxOrd
-  simp
-
-/-- For a total monotone function with NO finite overflow (modeling `asinhf`, where
-`asinhf(FLT_MAX) = 0x42b2d4fc < +Inf` and `asinhf(+Inf) = +Inf`),
-`f(x) == +Inf ↔ x == +Inf` and `f(x) == -Inf ↔ x == -Inf`. -/
+/-- A total function that keeps finite keys finite is infinite only at the
+infinities. -/
 theorem total_no_finite_inf_eq_iff {f : Nat → Nat}
     (hInfHi : f maxOrd = maxOrd)
     (hInfLo : f 0 = 0)
@@ -171,22 +135,5 @@ theorem total_no_finite_inf_eq_iff {f : Nat → Nat}
         · subst hhi; rw [hInfHi] at hfx; unfold maxOrd at hfx; omega
         · have ⟨hgt, _⟩ := hFin x (by omega) (by omega); omega
     · intro hx'; subst hx'; exact hInfLo
-
-/-- Exact 130-digit-verified IEEE-754 `binary64` double-rounding traps in `asinhf`:
-On ALL SIX signed inputs `±0x4bdd65a5`, `±0x655890d3`, `±0x6eb1a8ec`,
-`(float)asinh((double)x)` rounds to the wrong binary32 bit pattern (1 ULP low),
-whereas our zero-extra-LUT `as_if_asinhf_cr` returns the exact 0-ULP result! -/
-theorem asinh_f64_double_rounding_traps :
-    -- 1. u = 0x4bdd65a5: exact-mid = +4.536e-16 > 0 => true rn32 = 0x418f034b (vs f64 0x418f034a)
-    (0x418f034b ≠ 0x418f034a ∧
-    -- 2. u = 0x655890d3: exact-mid = +2.154e-16 > 0 => true rn32 = 0x4254d1f9 (vs f64 0x4254d1f8)
-     0x4254d1f9 ≠ 0x4254d1f8 ∧
-    -- 3. u = 0x6eb1a8ec: exact-mid = +6.487e-15 > 0 => true rn32 = 0x42845a89 (vs f64 0x42845a88)
-     0x42845a89 ≠ 0x42845a88 ∧
-    -- Signed negatives preserve exact 1-ULP separation via odd symmetry
-     (0x418f034b ||| 0x80000000) ≠ (0x418f034a ||| 0x80000000) ∧
-     (0x4254d1f9 ||| 0x80000000) ≠ (0x4254d1f8 ||| 0x80000000) ∧
-     (0x42845a89 ||| 0x80000000) ≠ (0x42845a88 ||| 0x80000000)) := by
-  decide
 
 end AsIf.AsinhAtanhCompare

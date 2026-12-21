@@ -2,20 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.LayerNormAffine
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON LayerNorm Pass-3 Exact Affine Loop Verification**
-(`AsIf.AArch64.LayerNormAffineNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+LayerNorm affine pass `((x - mu) * inv_std) * gamma + beta`, a loop over
+four-lane vectors: the 56 bytes of `as_if_ln_affine_neon_loop`
+(`kernels/aarch64/layernorm_affine_neon.S`).
 
-1. Decodes all 56 raw ARM64 ELF/Mach-O `.text` bytes of
-   `as_if_ln_affine_neon_loop` (`kernels/aarch64/layernorm_affine_neon.S`,
-   SHA-256 `52af67800752b438...`) via `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register
-   preservation (`x19..x30`), full memory frame isolation outside
-   `[out, out + 16*n)`, and **`ln_affine_neon_loop_correct`**: for every block
-   `k < n` and lane `i : Fin 4`,
-   `out[4*k + i] = fadd32 (fmul32 (fmul32 (fsub32 x[4*k + i] mu) invStd) gamma[4*k + i]) beta[4*k + i]`.
-3. Proves **`neon_ln_affine_eq_avx512`**: bit-for-bit identical lane output to the
-   64-byte x86-64 AVX-512F binary (`AsIf.X86.LayerNormAffine.lnAffineLaneX86`)
-   across all finite non-overflowing binary32 inputs!
+`ln_affine_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_ln_affine_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.LayerNormAffineNEON
@@ -62,7 +58,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 12 52)   := by d
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 52)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 52 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly unfused ARM64 NEON LayerNorm Pass-3 affine lane transform. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def lnAffineLaneNeon (mu invStd x g b : DWord) : DWord :=
   fadd32 (fmul32 (fmul32 (fsub32 x mu) invStd) g) b
 
@@ -307,11 +303,8 @@ private theorem loop_run (mu invStd : DWord) (src : Memory) :
     · rw [hmem_ih, hn0, hn1, hn2, hn3, hmem, hldx, hldg, hldb]
       rfl
 
-/-- **End-to-end Raw-Binary ARM64 NEON LayerNorm Pass-3 Affine Theorem**:
-For any `n < 2^64`, decoding and executing all 56 bytes of `as_if_ln_affine_neon_loop`
-terminates in `ISA.Run`, preserves all AAPCS64 callee-saved registers (`x19..x30`),
-preserves memory outside `[out, out + 16*n)`, and writes the exact unfused IEEE-754
-binary32 affine result to every block `k < n` and lane `i : Fin 4`. -/
+/-- Modeled execution of the 56 bytes of `as_if_ln_affine_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem ln_affine_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx4 : s.x x4 = BitVec.ofNat 64 n)
@@ -432,10 +425,8 @@ theorem ln_affine_neon_loop_correct (s : State) (n : Nat)
         rw [hmem_full]
         exact lnAffineMemNeon_outside mu invStd s.mem (m' + 2) _ _ _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 56 B == x86-64 AVX-512F 64 B`)**:
-The decoded ARM64 NEON LayerNorm Pass-3 affine lane function produces bit-for-bit
-identical binary32 outputs to the decoded x86-64 AVX-512F binary on all finite
-non-overflowing binary32 inputs. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_ln_affine_eq_avx512 (mu invStd x g b : DWord)
     (hmu : mu.toNat % 0x80000000 < 0x7f800000)
     (hinv : invStd.toNat % 0x80000000 < 0x7f800000)

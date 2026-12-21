@@ -33,6 +33,7 @@ structure Args (s : State) (n : Nat) : Prop where
   leftDisjoint : left s + 2*count s ≤ spill s ∨ slot s ≤ left s
   rightDisjoint : right s + 2*count s ≤ spill s ∨ slot s ≤ right s
   dstDisjoint : dst s + 4 ≤ spill s ∨ slot s + 8 ≤ dst s
+  /-- Round to nearest, DAZ and FTZ clear, all exceptions masked. -/
   controls : s.mxcsr &&& 0xffffffc0 = 0x1f80
 
 def permissions (s : State) : Permissions where

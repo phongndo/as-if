@@ -2,12 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.LayerNormBwdNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused LayerNorm Backward Gradient**
-(`AsIf.RISCV.LayerNormBwdRVV`, `kernels/riscv/layernorm_bwd_rvv.S`, 46 bytes,
-SHA-256 `14baae938d904023...`) + **25th Complete 3-ISA Raw-Binary Equivalence Pillar
-(QUARTER-CENTURY MILESTONE!)**:
+LayerNorm backward step `((g - c1) - xhat * c2) * inv_std`, one e32,m1 step:
+the 46 bytes of `as_if_layernorm_bwd_rvv_step`
+(`kernels/riscv/layernorm_bwd_rvv.S`).
 
-  **`x86-64 AVX-512F (64 B) == ARM64 NEON (56 B) == RISC-V RVV 1.0 VLA (46 B)`**
+`rvv_layernorm_bwd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_layernorm_bwd_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.LayerNormBwdRVV
@@ -97,12 +102,8 @@ theorem rvv_layernorm_bwd_eq_neon (c1 c2 invStd g xhat : DWord) :
     layerNormBwdRvv c1 c2 invStd g xhat =
       AsIf.AArch64.LayerNormBwdNEON.layerNormBwdNeon c1 c2 invStd g xhat := rfl
 
-/-- **25th Complete 3-ISA Raw-Binary Equivalence Theorem (QUARTER-CENTURY MILESTONE!)**:
-`as_if_layernorm_bwd_rvv_step` (46 B RISC-V RVV 1.0 VLA) ==
-`as_if_layernorm_bwd_neon_loop` (56 B ARM64 NEON) ==
-`as_if_layernorm_bwd16_avx512` (64 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs, preserving exact
-LayerNorm radial zero-gradient invariance (`dx = +0.0f` vs FMA `-2^-46 = 0xa8800000`)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_layernorm_bwd_equiv (c1 c2 invStd g xhat : DWord)
     (hc1  : AsIf.AArch64.EFTDot2NEON.isFinite32 c1)
     (hc2  : AsIf.AArch64.EFTDot2NEON.isFinite32 c2)

@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.SwiGLUBwdNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Two-Output SwiGLU Bilinear Backward**
-(`AsIf.RISCV.SwiGLUBwdRVV`, `kernels/riscv/swiglu_bwd_rvv.S`, 34 bytes,
-SHA-256 `c441152b574d519c...`) + **MILESTONE 30th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+SwiGLU backward step with two product outputs, one e32,m1 step: the 34 bytes
+of `as_if_swiglu_bwd_rvv_step` (`kernels/riscv/swiglu_bwd_rvv.S`).
 
-  **`x86-64 AVX-512F (46 B) == ARM64 NEON (44 B) == RISC-V RVV 1.0 VLA (34 B)`**
+`rvv_swiglu_bwd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_swiglu_bwd_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.SwiGLUBwdRVV
@@ -99,12 +104,8 @@ theorem rvv_swiglu_bwd_correct (s : State)
   · intro p hpg hpu
     rw [storeVec32_outside _ _ hpu, storeVec32_outside _ _ hpg]
 
-/-- **MILESTONE 30th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_swiglu_bwd_rvv_step` (34 B RISC-V RVV 1.0 VLA) ==
-`as_if_swiglu_bwd_neon_loop` (44 B ARM64 NEON) ==
-`as_if_swiglu_bwd16_avx512` (46 B x86-64 AVX-512F)
-bit-for-bit on BOTH `dgate` and `dup` outputs across all finite binary32 inputs,
-preserving exact gate/up swap duality and IEEE-754 signed-zero gradient propagation! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_swiglu_bwd_equiv (dy gate up : DWord)
     (hdy : AsIf.AArch64.EFTDot2NEON.isFinite32 dy)
     (hg  : AsIf.AArch64.EFTDot2NEON.isFinite32 gate)

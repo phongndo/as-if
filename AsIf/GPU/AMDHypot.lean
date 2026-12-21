@@ -3,16 +3,14 @@ import AsIf.Optimizations.HypotCompare
 import AsIf.GPU.Dispatch
 
 /-!
-Formal decoding and end-to-end soundness proof of the native AMD RDNA 2
-(`gfx1036`, wave64) machine code emitted by Mesa RADV 26.3.1 for
-`kernels/vulkan/hypot_lt_core.spvasm`.
+The guarded test `hypot (x, y) < 1` in the RDNA 2 code (`gfx1036`, wave64) that
+Mesa RADV 26.3.1 emitted for `kernels/vulkan/hypot_lt_core.spvasm`.
 
-The 41-dword (164-byte) native GPU program evaluates the pure-FP32 2-FMA
-guarded `hypot(x, y) < 1.0f` filter (`0 = guaranteed false`, `1 = guaranteed
-true`, `2 = ambiguous`) with zero `sqrt`, zero `div`, zero FP64, and zero
-branches inside the compute body. All IEEE-754 arithmetic and mathematical
-bounds are imported verbatim from `AsIf.Float.IEEE754` and
-`AsIf.Optimizations.HypotCompare`.
+The model decodes the 41 dwords and executes the body for one active lane with
+given input words. `amd_hypot_core_exact` says that the stored tag is sound: 1
+means below, 0 means not below. Tag 2 leaves the lane undecided. Buffer
+addressing, descriptors, the EXEC mask and other lanes are not covered. The
+rounding of the GPU's FMA is an assumption of the model.
 -/
 
 namespace AsIf.GPU.AMDHypot
@@ -21,15 +19,15 @@ open AsIf AsIf.Grid AsIf.Format AsIf.Fused AsIf.Ordered AsIf.Hypot AsIf.HypotCom
 
 abbrev Word := BitVec 32
 
-/-- Canonical RDNA 2 quiet NaN for binary32 (`0x7fc00000`). -/
+/-- Quiet NaN of the model. -/
 def qnan32 : Nat := 0x7fc00000
 
-/-- Exact IEEE-754 binary32 RNE FMA `a * b + c` (delegates directly to `Fused.fma`). -/
+/-- Binary32 FMA, rounded to nearest with subnormals kept. -/
 def fma32 (a b c : Word) : Word :=
   BitVec.ofNat 32 (Fused.fma .binary32 .nearest qnan32
     (read .binary32 a.toNat) (read .binary32 b.toNat) (read .binary32 c.toNat))
 
-/-- Binary32 absolute value (`x & 0x7fffffff`). -/
+/-- Clear the sign bit. -/
 def fabs32 (x : Word) : Word := x &&& BitVec.ofNat 32 0x7fffffff
 
 /-- Ordered strict less-than (`a < b`) on IEEE-754 binary32 words. -/
@@ -74,14 +72,14 @@ structure Program where
 
 private def field (w start width : Nat) : Nat := w / 2 ^ start % 2 ^ width
 
-/-- Inline binary32 floating-point constants supported by RDNA 2 (`242 = +1.0`, `243 = -1.0`). -/
+/-- Inline constants 1 and -1. -/
 private def inlineF32 (code : Nat) : Option Word :=
   match code with
   | 242 => some (BitVec.ofNat 32 0x3f800000) -- +1.0f
   | 243 => some (BitVec.ofNat 32 0xbf800000) -- -1.0f
   | _ => none
 
-/-- Exact RDNA 2 (`gfx1036`, wave64) word-level instruction decoder. -/
+/-- Decode one instruction. -/
 def next : List Nat → Option (Op × List Nat)
   | [] => none
   | w :: tail => do
@@ -198,8 +196,7 @@ def decode (words : List Nat) : Option Program := do
   guard (words.all (· < 2 ^ 32))
   untilBranch words.length words
 
-/-- Exact 41-dword (164-byte) native RDNA 2 (`gfx1036`, wave64) binary emitted by
-Mesa RADV 26.3.1 for `kernels/vulkan/hypot_lt_core.spvasm`. -/
+/-- The 41 dwords emitted for `hypot_lt_core.spvasm`. -/
 def image : List Nat :=
   [0xbe800303, 0xb0038000, 0xf4080101, 0xfa000000, 0xd7460000, 0x04010c00,
    0xbf8cc07f, 0x90018206, 0x7da80001, 0xbf88001e, 0xf40c0201, 0xfa000010,
@@ -230,7 +227,7 @@ def program : Program :=
 
 theorem decoded : decode image = some program := by decide
 
-/-! ### Per-Lane RDNA 2 Execution Model (3 Storage Buffers: `srcX`, `srcY`, `dst`) -/
+/-! ### Execution of one lane -/
 
 structure LaneState where
   v : Nat → Word
@@ -295,7 +292,7 @@ def execBody (x y : Word) : List Op → LaneState → Option Word
     | some w => some w
     | none => execBody x y rest st'
 
-/-- Closed-form specification of the RDNA 2 `hypot_lt_core` output tag (`0`, `1`, or `2`). -/
+/-- The tag as a function of the two words. -/
 def tag32 (x y : Word) : Word :=
   let inbox := flt32 (fabs32 x) (BitVec.ofNat 32 0x3f800000) &&
                flt32 (fabs32 y) (BitVec.ofNat 32 0x3f800000)
@@ -306,13 +303,13 @@ def tag32 (x y : Word) : Word :=
   let res0 := BitVec.ofNat 32 (if gtg || !inbox then 0 else 2)
   if !(inbox && ltg) then res0 else BitVec.ofNat 32 1
 
-/-- Symbolic execution of the decoded RDNA 2 body produces `tag32 x y` verbatim. -/
+/-- Executing the decoded body stores `tag32 x y`. -/
 theorem execBody_program (x y : Word) (tid : Word) :
     execBody x y program.body
       ⟨fun i => if i = 0 then tid else 0, fun _ => false, false, []⟩ = some (tag32 x y) := by
   rfl
 
-/-! ### Mathematical Soundness of `tag32` via `AsIf.HypotCompare.fma2_uniform_guard_of_bound` -/
+/-! ### Soundness of the tag -/
 
 private theorem fabs32_toNat (x : Word) :
     (fabs32 x).toNat = x.toNat % Format.binary32.sign := by
@@ -411,11 +408,8 @@ private theorem fma32_eq_nat (a b c : Word) :
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
   exact Fused.write_bound (by decide) .nearest _
 
-/-- Core mathematical soundness theorem for the native RDNA 2 `hypot_lt_core` filter:
-for EVERY binary32 pair `(x, y)` (all 2^64 inputs, including subnormals, `FLT_MAX`,
-`±Inf`, `NaN`, and exact Pythagorean ties):
-- `tag32 x y = 1 → hypot(x, y) < 1.0f`
-- `tag32 x y = 0 → hypot(x, y) < 1.0f` is false. -/
+/-- For every pair of words, tag 1 means that the rounded norm is below 1 and tag 0
+that it is not. -/
 theorem tag32_sound (x y : Word) :
     (tag32 x y = BitVec.ofNat 32 1 →
       Ordered.ordLt .binary32 (Hypot.hypot .binary32 qnan32 x.toNat y.toNat) 0x3f800000 = true) ∧
@@ -493,10 +487,8 @@ theorem tag32_sound (x y : Word) :
     exact ⟨fun h1 => absurd (htag0.symm.trans h1) h10.symm,
            fun _ => hypot_lt_1_outside x y hin⟩
 
-/-- End-to-end native RDNA 2 machine-code theorem:
-decoding the exact 41-dword (164-byte) RADV `gfx1036` binary image and executing
-its body on any `(x, y)` stores a tag whose `1` and `0` outcomes are 100% sound
-with respect to exact IEEE-754 `hypot(x, y) < 1.0f`. -/
+/-- The image decodes, and its body stores a tag that is sound for every pair of
+words. -/
 theorem amd_hypot_core_exact (x y tid : Word) :
     ∃ p, decode image = some p ∧
       ∃ out, execBody x y p.body ⟨fun i => if i = 0 then tid else 0, fun _ => false, false, []⟩ = some out ∧

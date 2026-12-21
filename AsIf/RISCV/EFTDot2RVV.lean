@@ -66,7 +66,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Exact RVV 1.0 `Dot2` lane specification. -/
+/-- One Dot2 step on a lane: new sum and new compensation. -/
 def dot2RvvStepLane (s c a b : DWord) : DWord × DWord :=
   let p := fmul32 a b
   let pi := fma32 a b (fneg32 p)
@@ -78,13 +78,8 @@ def dot2RvvStepLane (s c a b : DWord) : DWord × DWord :=
   let cNew := fadd32 c (fadd32 pi sigma)
   (sNew, cNew)
 
-/-- End-to-end **Vector-Length-Agnostic Raw-ELF RISC-V RVV 1.0 `Dot2` Theorem**:
-For arbitrary hardware `vlmax`, active count `vl = min (s.x a4).toNat s.vlmax`,
-and disjoint output buffers `[a2, a2 + 4*vl)` and `[a3, a3 + 4*vl)`:
-1. Every active lane `i < vl` in `a2` receives exact `sNew = (dot2RvvStepLane s_i c_i a_i b_i).1`;
-2. Every active lane `i < vl` in `a3` receives exact `cNew = (dot2RvvStepLane s_i c_i a_i b_i).2`;
-3. Every byte outside `[a2, a2 + 4*vl) ∪ [a3, a3 + 4*vl)` is untouched;
-4. Every GPR except `t0` is preserved (LP64D ABI callee-saved compliance). -/
+/-- Modeled execution of the 74 bytes of `as_if_rvv_dot2_step` for every
+`vlmax`: preserved registers, memory frame and every active lane. -/
 theorem rvv_dot2_step_correct (s : State)
     (hdisj : (s.readX a2).toNat + 4 * min (s.readX a4).toNat s.vlmax ≤ (s.readX a3).toNat ∨
              (s.readX a3).toNat + 4 * min (s.readX a4).toNat s.vlmax ≤ (s.readX a2).toNat) :

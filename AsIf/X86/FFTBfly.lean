@@ -2,18 +2,12 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.SciLinAlg
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Cooley-Tukey Radix-2 FFT Butterfly Verification**
-(`AsIf.X86.FFTBfly`, `kernels/x86_64/fft_bfly.S`, 124 bytes, SHA-256 `8f03ef0552cc0d54...`).
+Radix-2 FFT butterfly on split real and imaginary parts, on 16 lanes: the 124
+bytes of `as_if_fft_bfly16_avx512` (`kernels/x86_64/fft_bfly.S`).
 
-Directly decodes all 124 raw ELF `.text` bytes of `as_if_fft_bfly16_avx512` (using all
-six System V AMD64 integer argument registers `rdi, rsi, rdx, rcx, r8, r9`) via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   callee-saved register and stack-return contract (`Core.Returns`).
-2. Exact memory frame preservation outside `[ar, ar+64) ∪ [ai, ai+64) ∪ [br, br+64) ∪ [bi, bi+64)`.
-3. Exact strictly-unfused per-lane Cooley-Tukey radix-2 butterfly across all 16 lanes `i : Fin 16`:
-   - `tr = (br * wr) - (bi * wi)`, `ti = (br * wi) + (bi * wr)`
-   - `ar' = ar + tr`, `ai' = ai + ti`, `br' = ar - tr`, `bi' = ai - ti`
+Under the access and disjointness hypotheses of `fft_bfly16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
 -/
 
 namespace AsIf.X86.FFTBfly
@@ -80,7 +74,7 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 124 bytes of `as_if_fft_bfly16_avx512`. -/
 theorem decode_bfly16 : decodeAt bytesBfly16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly unfused per-lane x86-64 AVX-512F Cooley-Tukey radix-2 butterfly `(ar', ai', br', bi')`. -/
+/-- Lane function of the AVX-512F leaf. Every operation is rounded separately. -/
 def fftBflyX86 (ar ai br bi wr wi : DWord) : (DWord × DWord) × (DWord × DWord) :=
   let tr := sub32 (mul32 br wr) (mul32 bi wi)
   let ti := add32 (mul32 br wi) (mul32 bi wr)
@@ -118,12 +112,8 @@ private theorem readD_writeZMM_disjoint (m : Memory) {base a : Nat} (v : ZVal)
     readD (writeZMM m base v) a = readD m a :=
   congrArg (BitVec.ofNat 32) (readLE_writeZMM_disjoint h)
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_fft_bfly16_avx512` (124 B ELF `.text`)**:
-Executing all 124 decoded Zen 5 AVX-512F ELF bytes on pairwise-disjoint 64-byte
-`(ar, ai, br, bi)` buffers and twiddle tables `(wr, wi)`:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY `[ar, ar+64) ∪ [ai, ai+64) ∪ [br, br+64) ∪ [bi, bi+64)`.
-3. Updates every lane `i : Fin 16` in-place to the exact non-contracted `fftBflyX86`. -/
+/-- Modeled execution of the 124 bytes of `as_if_fft_bfly16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem fft_bfly16_avx512_correct {p : Permissions} {s : Machine}
     (hpAr_r : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpAr_w : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

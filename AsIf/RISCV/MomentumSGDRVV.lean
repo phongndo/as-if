@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.MomentumSGDNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Heavy-Ball Momentum SGD**
-(`AsIf.RISCV.MomentumSGDRVV`, `kernels/riscv/momentum_sgd_rvv.S`, 50 bytes,
-SHA-256 `c5bc5c80effa3e56...`) + **29th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Heavy-ball momentum SGD step, one e32,m1 step: the 50 bytes of
+`as_if_momentum_sgd_rvv_step` (`kernels/riscv/momentum_sgd_rvv.S`).
 
-  **`x86-64 AVX-512F (70 B) == ARM64 NEON (60 B) == RISC-V RVV 1.0 VLA (50 B)`**
+`rvv_momentum_sgd_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_momentum_sgd_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.MomentumSGDRVV
@@ -117,13 +122,8 @@ theorem rvv_momentum_sgd_correct (s : State)
   · intro p hpw hpv
     rw [storeVec32_outside _ _ hpw, storeVec32_outside _ _ hpv]
 
-/-- **29th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_momentum_sgd_rvv_step` (50 B RISC-V RVV 1.0 VLA) ==
-`as_if_momentum_sgd_neon_loop` (60 B ARM64 NEON) ==
-`as_if_momentum_sgd16_avx512` (70 B x86-64 AVX-512F)
-bit-for-bit on BOTH velocity `v_out` and weight `w_out` across all finite
-non-overflowing binary32 inputs, preserving exact zero-step stationarity
-(refuting FMA +20% weight drift)! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_momentum_sgd_equiv (mu lr w v g : DWord)
     (hmu : AsIf.AArch64.EFTDot2NEON.isFinite32 mu)
     (hlr : AsIf.AArch64.EFTDot2NEON.isFinite32 lr)

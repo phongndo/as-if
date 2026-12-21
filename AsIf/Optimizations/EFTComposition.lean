@@ -8,26 +8,18 @@ import AsIf.RISCV.DFSqrtRVV
 import AsIf.RISCV.DFRsqrtRVV
 
 /-!
-End-to-end **3-ISA Raw-ELF Error-Free Transformation Composition**
-(`AsIf.Optimizations.EFTComposition`):
-
-Composes our three foundational EFT 3-ISA raw-ELF pillars across
-**x86-64 AVX-512F == ARM64 NEON == RISC-V RVV 1.0 VLA**:
-1. **`twoprod_twosum_three_isa_equiv`**: Composes Pillar #33 (`EFT2Prod`) directly into
-   Pillar #32 (`EFT2Sum`), proving bit-exact equality on BOTH `(h, sig)` outputs of
-   `TwoSum(s, TwoProd(a, b).1)` across all three ISAs!
-2. **`fused_compfma_eq_composed_pillars`**: Proves that the fused single-pass Pillar #34
-   (`EFTCompFMA`, `106==84==74 B`) produces the EXACT same `(s_out, c_out)` bit-for-bit as
-   running Pillar #33 (`EFT2Prod`), then Pillar #32 (`EFT2Sum`), then error accumulation —
-   validating kernel fusion of compensated `Dot2` GEMM with ZERO bit drift across all 3 ISAs!
+Compositions of the TwoSum, TwoProd and double-word lane functions. The
+theorems equate RVV and x86 lane functions, not calls or machine code. The
+names say three ISAs because the RVV and NEON lane functions have the same
+definitions. Apart from the fusion theorem, each needs the listed
+inputs and intermediate results to be finite. None bounds a rounding error.
 -/
 
 namespace AsIf.Optimizations.EFTComposition
 
 open AsIf AsIf.AArch64.EFTDot2NEON
 
-/-- End-to-end 3-ISA Raw-ELF composition: `EFT2Prod` (#33) → `EFT2Sum` (#32) is
-bit-identical on BOTH `(h, sig)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F. -/
+/-- TwoProd followed by TwoSum gives the same sum and error on both. -/
 theorem twoprod_twosum_three_isa_equiv (s a b : BitVec 32)
     (hs  : isFinite32 s)
     (ha  : isFinite32 a)
@@ -52,10 +44,10 @@ theorem twoprod_twosum_three_isa_equiv (s a b : BitVec 32)
     s (AsIf.RISCV.EFT2ProdRVV.twoProdPRvv a b) hs hp hh hv hs' hds hdp
   exact ⟨by rw [s1, s2, hpx], by rw [e1, e2, hpx]⟩
 
-/-- Exact kernel-fusion theorem: Fused Pillar #34 (`EFTCompFMA`) computes the exact same
-`(s_out, c_out)` bit-for-bit as unfused Pillar #33 (`EFT2Prod`) followed by Pillar #32
-(`EFT2Sum`) and error accumulation, on ALL THREE ISAs simultaneously! -/
-theorem fused_compfma_eq_composed_pillars (s c a b : BitVec 32) :
+/-- The combined compensated step is TwoProd, then TwoSum, then the two error
+additions, in the RVV and the x86 model. No finiteness is needed because the
+definitions match. -/
+theorem fused_compfma_eq_composition (s c a b : BitVec 32) :
     AsIf.RISCV.EFTCompFMARVV.compFmaSRvv s a b =
       AsIf.RISCV.EFT2SumRVV.twoSumSRvv s (AsIf.RISCV.EFT2ProdRVV.twoProdPRvv a b) ∧
     AsIf.RISCV.EFTCompFMARVV.compFmaCRvv s c a b =
@@ -72,10 +64,7 @@ theorem fused_compfma_eq_composed_pillars (s c a b : BitVec 32) :
           (AsIf.X86.EFT2Sum.twoSumEX86 s (AsIf.X86.EFT2Prod.twoProdPX86 a b))) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
-/-- End-to-end 3-ISA Raw-ELF composition: Pillar #33 (`EFT2Prod`, producing exact 48-bit
-`(p, e)`) directly feeds Pillar #35 (`DFAdd`, pure-FP32 48-bit double-float addition)
-to form an exact double-float FMA accumulator `(sh, sl) = (xh, xl) + TwoProd(a, b)`
-bit-identical across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+/-- Adding the TwoProd pair `a * b` to the pair `(xh, xl)`. -/
 theorem twoprod_dfadd_three_isa_equiv (xh xl a b : BitVec 32)
     (hxh : isFinite32 xh) (hxl : isFinite32 xl) (ha : isFinite32 a) (hb : isFinite32 b)
     (hp  : isFinite32 (AsIf.RISCV.EFT2ProdRVV.twoProdPRvv a b))
@@ -126,10 +115,7 @@ theorem twoprod_dfadd_three_isa_equiv (xh xl a b : BitVec 32)
     hxh hxl hp hpe hs hv hx' hdx hdy he hl ht hsh hd
   exact ⟨by rw [s1, s2, hpx, hex], by rw [l1, l2, hpx, hex]⟩
 
-/-- End-to-end **Complete 3-ISA Raw-ELF Double-Float Ring Composition**:
-Composes Pillar #36 (`DFMul`, `88==72==62 B`) directly into Pillar #35 (`DFAdd`, `106==84==74 B`)
-to form an exact 48-bit Double-Float Multiply-Accumulate `(ah, al) + (xh, xl) * (yh, yl)`
-bit-for-bit identical on BOTH `(sh, sl)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+/-- Double-word multiply, then add. -/
 theorem df_ring_fma_three_isa_equiv (ah al xh xl yh yl : BitVec 32)
     (hah : isFinite32 ah) (hal : isFinite32 al)
     (hxh : isFinite32 xh) (hxl : isFinite32 xl) (hyh : isFinite32 yh) (hyl : isFinite32 yl)
@@ -191,10 +177,7 @@ theorem df_ring_fma_three_isa_equiv (ah al xh xl yh yl : BitVec 32)
     hah hal hphR hpl hs hv ha' hda hdp he hl ht hsh hd
   exact ⟨by rw [s1, s2, hmx, hml], by rw [l1, l2, hmx, hml]⟩
 
-/-- End-to-end **Complete 3-ISA Raw-ELF Double-Float Field Composition**:
-Composes Pillar #37 (`DFDiv`, `88==76==66 B`) directly into Pillar #36 (`DFMul`, `88==72==62 B`)
-to form an exact 48-bit Double-Float Rational Scale `((xh, xl) / (yh, yl)) * (zh, zl)`
-bit-for-bit identical on BOTH `(ph, pl)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+/-- Double-word divide, then multiply. -/
 theorem df_field_div_mul_three_isa_equiv (xh xl yh yl zh zl : BitVec 32)
     (hxh : isFinite32 xh) (hxl : isFinite32 xl)
     (hyh : isFinite32 yh) (hyz : isNonZero32 yh) (hyl : isFinite32 yl)
@@ -245,10 +228,7 @@ theorem df_field_div_mul_three_isa_equiv (xh xl yh yl zh zl : BitVec 32)
     hqhR hql hzh hzl hp he0 he1 he2 hph hdm
   exact ⟨by rw [m1, m2, hqx, hqlx], by rw [ml1, ml2, hqx, hqlx]⟩
 
-/-- End-to-end **Complete 3-ISA Raw-ELF Algebraic Double-Float Core Composition**:
-Composes Pillar #38 (`DFSqrt`, `76==68==58 B`) directly into Pillar #36 (`DFMul`, `88==72==62 B`)
-to form exact 48-bit Double-Float `sqrt(xh, xl) * (zh, zl)` bit-for-bit identical on BOTH
-`(ph, pl)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+/-- Double-word square root, then multiply. -/
 theorem df_algebraic_sqrt_mul_three_isa_equiv (xh xl zh zl : BitVec 32)
     (hxhP : isNonNegFinite32 xh)
     (hxh  : isFinite32 xh) (hxl : isFinite32 xl)
@@ -298,11 +278,7 @@ theorem df_algebraic_sqrt_mul_three_isa_equiv (xh xl zh zl : BitVec 32)
     hshR hsl hzh hzl hp he0 he1 he2 hph hdm
   exact ⟨by rw [m1, m2, hsx, hslx], by rw [ml1, ml2, hsx, hslx]⟩
 
-/-- End-to-end **3-ISA Raw-ELF 48-Bit Double-Float Normalization Composition**:
-Composes Pillar #39 (`DFRsqrt`, `106==96==82 B`) directly into Pillar #36 (`DFMul`, `88==72==62 B`)
-to form exact 48-bit Double-Float Normalized Scaling `(scale / sqrt(xh, xl)) * (zh, zl)`
-(RMSNorm / LayerNorm / Attention scaling) bit-for-bit identical on BOTH `(ph, pl)` across
-RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F! -/
+/-- Double-word reciprocal square root with a scale, then multiply. -/
 theorem df_norm_rsqrt_mul_three_isa_equiv (sc xh xl zh zl : BitVec 32)
     (hsc  : isFinite32 sc)
     (hxhP : isNonNegFinite32 xh)

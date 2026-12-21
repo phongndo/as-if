@@ -438,7 +438,7 @@ def step (s : Machine) : Instr → Machine
     let a := s.reg dst
     let y := a + 1
     let of := !a.msb && y.msb
-    -- INC preserves CF!
+    -- INC preserves CF
     (s.putGPR dst y).putFlags s.cf (y == 0) y.msb of (parity8 y.toNat)
   | .cmpImm64 lhs imm =>
     let a := s.reg lhs

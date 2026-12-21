@@ -2,11 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.CFGLerpNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic Diffusion CFG / Exact Lerp**
-(`AsIf.RISCV.CFGLerpRVV`, `kernels/riscv/cfg_lerp_rvv.S`, 34 bytes,
-SHA-256 `370bee7886cbb3a2...`) + **20th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Interpolation `u + w * (c - u)`, as in classifier-free guidance, one e32,m1
+step: the 34 bytes of `as_if_cfg_lerp_rvv_step`
+(`kernels/riscv/cfg_lerp_rvv.S`).
 
-  **`x86-64 AVX-512F (46 B) == ARM64 NEON (44 B) == RISC-V RVV 1.0 VLA (34 B)`**
+`rvv_cfg_lerp_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_cfg_lerp_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.CFGLerpRVV
@@ -84,11 +90,8 @@ theorem rvv_cfg_lerp_eq_neon (w u c : DWord) :
     cfgLerpLaneRvv w u c =
       AsIf.AArch64.CFGLerpNEON.cfgLerpLaneNeon w u c := rfl
 
-/-- **20th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_cfg_lerp_rvv_step` (34 B RISC-V RVV 1.0 VLA) ==
-`as_if_cfg_lerp_neon_loop` (44 B ARM64 NEON) ==
-`as_if_cfg_lerp16_avx512` (46 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_cfg_lerp_equiv (w u c : DWord)
     (hw : w.toNat % 0x80000000 < 0x7f800000)
     (hu : u.toNat % 0x80000000 < 0x7f800000)

@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.ResAddScale
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Fused Pre-Norm Residual Add-and-Scale Loop**
-(`AsIf.AArch64.ResAddScaleNEON`, `kernels/aarch64/res_add_scale_neon.S`, 44 bytes,
-SHA-256 `7a0b39a7e9131421...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Residual add followed by a scale, `r + x` and `(r + x) * s`, a loop over
+four-lane vectors: the 44 bytes of `as_if_res_add_scale_neon_loop`
+(`kernels/aarch64/res_add_scale_neon.S`).
+
+`neon_res_add_scale_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_res_add_scale_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.ResAddScaleNEON
@@ -45,7 +52,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 8 40)    := by d
 theorem decode_loop  : decodeAt bytes 8  = some (opsLoop,  .bne 8 40)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 40 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane Pre-Norm Residual Add-and-Scale on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def resAddScaleNeon (sc r x : DWord) : DWord × DWord :=
   let r' := fadd32 r x
   (r', fmul32 r' sc)
@@ -242,7 +249,8 @@ private theorem loop_run (sc : DWord) (src : Memory) :
     · intro r h0 h1 h2 h3; rw [hrx' r h0 h1 h2 h3, hrx r h0 h1 h2 h3]
     · rw [hmem', hn0, hn1, hn2, hmem, hvr, hvx]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_res_add_scale_neon_loop` (44 B)**. -/
+/-- Modeled execution of the 44 bytes of `as_if_res_add_scale_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_res_add_scale_correct (s : State) (n : Nat)
     (hn   : n < 2 ^ 64)
     (hx3  : s.x x3 = BitVec.ofNat 64 n)
@@ -340,7 +348,8 @@ theorem neon_res_add_scale_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact resAddScaleMemNeon_read sc s.mem (m' + 2) _ _ _ s.mem hd01 k hk i
       · intro p hp0 hp1; rw [hmem_full]; exact resAddScaleMemNeon_outside sc s.mem (m' + 2) _ _ _ s.mem p hp0 hp1
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 44 B == x86-64 AVX-512F 46 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_res_add_scale_eq_avx512 (sc r x : DWord)
     (hsc : EFTDot2NEON.isFinite32 sc)
     (hr  : EFTDot2NEON.isFinite32 r)

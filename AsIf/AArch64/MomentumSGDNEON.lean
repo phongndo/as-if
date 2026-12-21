@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.MomentumSGD
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Heavy-Ball Momentum SGD**
-(`AsIf.AArch64.MomentumSGDNEON`, `kernels/aarch64/momentum_sgd_neon.S`, 60 bytes,
-SHA-256 `a41fdebdd41fc8b6...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Heavy-ball momentum SGD step, a loop over four-lane vectors: the 60 bytes of
+`as_if_momentum_sgd_neon_loop` (`kernels/aarch64/momentum_sgd_neon.S`).
+
+`neon_momentum_sgd_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_momentum_vel_eq_avx512` and `neon_momentum_weight_eq_avx512` equate the
+lane arithmetic with the x86 model when the listed inputs and intermediate
+results are finite.
 -/
 
 namespace AsIf.AArch64.MomentumSGDNEON

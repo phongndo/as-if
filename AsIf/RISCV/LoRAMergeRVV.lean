@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.LoRAMergeNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic LoRA Low-Rank Adapter
-Residual Merge** (`AsIf.RISCV.LoRAMergeRVV`, `kernels/riscv/lora_merge_rvv.S`, 30 bytes,
-SHA-256 `45a0bf4f57c78b16...`) + **18th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Residual merge `base + alpha * delta`, one e32,m1 step: the 30 bytes of
+`as_if_lora_merge_rvv_step` (`kernels/riscv/lora_merge_rvv.S`).
 
-  **`x86-64 AVX-512F (40 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 VLA (30 B)`**
+`rvv_lora_merge_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_lora_merge_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.LoRAMergeRVV
@@ -83,11 +88,8 @@ theorem rvv_lora_merge_eq_neon (alpha base delta : DWord) :
     loraMergeLaneRvv alpha base delta =
       AsIf.AArch64.LoRAMergeNEON.loraMergeLaneNeon alpha base delta := rfl
 
-/-- **18th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_lora_merge_rvv_step` (30 B RISC-V RVV 1.0 VLA) ==
-`as_if_lora_merge_neon_loop` (40 B ARM64 NEON) ==
-`as_if_lora_merge16_avx512` (40 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_lora_merge_equiv (alpha base delta : DWord)
     (ha : alpha.toNat % 0x80000000 < 0x7f800000)
     (hb : base.toNat % 0x80000000 < 0x7f800000)

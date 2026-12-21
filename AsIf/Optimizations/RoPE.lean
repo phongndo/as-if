@@ -2,28 +2,9 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.TransformerBlock
 
 /-!
-Formal IEEE-754 Verification of **Bit-Exact Rotary Position Embeddings (`RoPE`)**
-and **Multi-Step Autoregressive Decoding with Live KV-Cache Append**:
-
-1. **`rope_fma_vs_mulsub_counterexample`**:
-   Proves on `Format.binary32` that for `x0 = c = 1 + 2^-23` (`0x3f800001`),
-   `x1 = 1` (`0x3f800000`), `s = 1 + 2^-22` (`0x3f800002`):
-   - Unfused IEEE-754 `fsub(fmul(x0, c), fmul(x1, s))` evaluates to `+0.0f` (`0x00000000`),
-   - Fused `fma(x0, c, -fmul(x1, s))` evaluates to `2^-46` (`0x28800000`)!
-   This proves why `FP_CONTRACT OFF` / `NoContraction` is strictly required for
-   cross-silicon bit-exact `RoPE` across x86-64, ARM64, Vulkan SPIR-V, and Metal 4.
-
-2. **`ropePair_congr` & `ropeVec_append`**:
-   Canonical non-contracted 2D rotation `(x0 * c - x1 * s, x0 * s + x1 * c)` depends
-   only on the pair `(x0, x1)` and `(c, s)` and decomposes cleanly across head chunks.
-
-3. **`autoreg_decode_deterministic` & `autoreg_decode_add`**:
-   Proves exact multi-step autoregressive decoding determinism and checkpoint/resume
-   composition (`decodeSteps (k + m) st = decodeSteps m (decodeSteps k st)`),
-   ensuring that if two hardware engines agree bit-for-bit on a single layer step
-   (RMSNorm + E8M0 Quant + Q4_0×Q8_0 Q/K/V/O/FFN/LM + RoPE + Online FlashAttention),
-   they produce **bit-for-bit identical generated token sequences and live KV-caches**
-   across arbitrary generation lengths `N`!
+A counterexample to contracting the RoPE rotation, and a pure model of repeated
+decoding. The decoding results are induction and substitution over an arbitrary
+step function.
 -/
 
 namespace AsIf.RoPE
@@ -69,11 +50,8 @@ private theorem round_exact_binary32 {d k : Nat} (hd : 0 < d) (hk : k < Format.b
       exact Or.inl (by omega)
     omega
 
-/-- **Formal Counterexample: FMA Contraction Changes `RoPE` Output Bits**:
-For `x0 = c = 1 + 2^-23` (`0x3f800001`), `x1 = 1` (`0x3f800000`), `s = 1 + 2^-22` (`0x3f800002`):
-- Unfused IEEE-754 `fsub(fmul(x0, c), fmul(x1, s)) = 0x00000000` (`+0.0f`),
-- Fused `fma(x0, c, -fmul(x1, s)) = 0x28800000` (`2^-46`),
-proving that FMA contraction breaks cross-silicon `RoPE` bit-exactness! -/
+/-- With `x0 = c = 1 + 2^-23`, `x1 = 1` and `s = 1 + 2^-22`, the separately
+rounded `x0 * c - x1 * s` is zero and the fused form is `2^-46`. -/
 theorem rope_fma_vs_mulsub_counterexample :
     let x0 : Nat := 0x3f800001 -- 1 + 2^-23
     let c  : Nat := 0x3f800001 -- 1 + 2^-23
@@ -179,32 +157,28 @@ theorem rope_fma_vs_mulsub_counterexample :
   rw [hp1, hp2, hsub, hfma]
   exact ⟨rfl, rfl, by decide⟩
 
-/-! ### Multi-Step Autoregressive Decoding & Live KV-Cache Append Determinism -/
+/-! ### Repeated decoding -/
 
-/-- State of a live autoregressive decoder with growing KV-cache and generated token history. -/
+/-- Position, current token, cache and token history. -/
 structure DecodeState (KV : Type) where
   pos    : Nat
   curTok : Nat
   kv     : KV
   hist   : List Nat
 
-/-- Execute one autoregressive step using a deterministic layer step `stepFn`
-(embedding lookup → RMSNorm → Q/K/V → RoPE(pos) → KV-cache append → Online FlashAttention →
-SwiGLU FFN → LM-Head → Greedy Argmax). -/
+/-- Apply `stepFn` once and append the token to the history. -/
 def decodeStep {KV : Type} (stepFn : Nat → Nat → KV → Nat × KV)
     (st : DecodeState KV) : DecodeState KV :=
   let (nextTok, kv') := stepFn st.pos st.curTok st.kv
   { pos := st.pos + 1, curTok := nextTok, kv := kv', hist := st.hist ++ [nextTok] }
 
-/-- Execute `n` consecutive autoregressive decoding steps. -/
+/-- Apply `decodeStep` `n` times. -/
 def decodeSteps {KV : Type} (stepFn : Nat → Nat → KV → Nat × KV) :
     Nat → DecodeState KV → DecodeState KV
   | 0, st => st
   | n + 1, st => decodeSteps stepFn n (decodeStep stepFn st)
 
-/-- **Exact Checkpoint / Resume & Prefix-Cache Composition Law**:
-Running `k + m` autoregressive decoding steps equals running `k` steps, checkpointing
-the exact KV-cache state, and resuming for `m` more steps — bit-for-bit identically! -/
+/-- `k + m` steps equal `k` steps followed by `m` steps from the saved state. -/
 theorem autoreg_decode_add {KV : Type} (stepFn : Nat → Nat → KV → Nat × KV)
     (k m : Nat) (st : DecodeState KV) :
     decodeSteps stepFn (k + m) st = decodeSteps stepFn m (decodeSteps stepFn k st) := by
@@ -214,11 +188,8 @@ theorem autoreg_decode_add {KV : Type} (stepFn : Nat → Nat → KV → Nat × K
     rw [Nat.succ_add]
     exact ih (decodeStep stepFn st)
 
-/-- **Cross-Silicon Multi-Step Autoregressive Equivalence Theorem**:
-If two hardware backends (`stepA`, `stepB`, e.g., AMD Zen 5 AVX-512 vs Apple Metal 4 GPU
-or AMD RDNA 2 Vulkan GPU) agree bit-for-bit on every single decoder step (next token ID
-and updated KV-cache words), then for ANY generation length `n`, they produce the
-**EXACT SAME generated token sequence, final position, and live KV-cache state**! -/
+/-- Step functions that agree on every input give the same state after any number
+of steps. -/
 theorem autoreg_decode_congr {KV : Type}
     (stepA stepB : Nat → Nat → KV → Nat × KV)
     (hStep : ∀ pos tok kv, stepA pos tok kv = stepB pos tok kv)
@@ -230,7 +201,7 @@ theorem autoreg_decode_congr {KV : Type}
     simp only [decodeSteps, decodeStep, hStep]
     exact ih _
 
-/-- Generated token history grows by exactly `n` tokens over `n` autoregressive steps. -/
+/-- `n` steps append `n` tokens and advance the position by `n`. -/
 theorem autoreg_decode_hist_length {KV : Type} (stepFn : Nat → Nat → KV → Nat × KV)
     (n : Nat) (st : DecodeState KV) :
     (decodeSteps stepFn n st).hist.length = st.hist.length + n ∧

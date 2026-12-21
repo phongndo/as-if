@@ -20,6 +20,7 @@ structure Args (s : State) (n : Nat) : Prop where
   leftEnd : (s.reg rdi).toNat + 8*count s < 2^64
   rightEnd : (s.reg rsi).toNat + 4*count s < 2^64
   slotEnd : (s.reg rsp).toNat + 8 < 2^64
+  /-- DAZ and FTZ are clear. The rounding control may have any value. -/
   gradual : s.mxcsr &&& 0x8040 = 0
 
 def permissions (s : State) : Permissions where

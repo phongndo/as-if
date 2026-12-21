@@ -2,12 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.MoETop2MergeNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic Top-2 Mixture-of-Experts
-Weighted Dispatch Merge** (`AsIf.RISCV.MoETop2MergeRVV`,
-`kernels/riscv/moe_top2_merge_rvv.S`, 38 bytes, SHA-256 `86f9021e6e081fa1...`) +
-**17th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Two-term weighted sum `w0 * e0 + w1 * e1`, one e32,m1 step: the 38 bytes of
+`as_if_moe_top2_merge_rvv_step` (`kernels/riscv/moe_top2_merge_rvv.S`).
 
-  **`x86-64 AVX-512F (52 B) == ARM64 NEON (48 B) == RISC-V RVV 1.0 VLA (38 B)`**
+`rvv_moe_top2_merge_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_moe_top2_merge_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.MoETop2MergeRVV
@@ -90,11 +94,8 @@ theorem rvv_moe_top2_merge_eq_neon (w0 w1 e0 e1 : DWord) :
     moeTop2LaneRvv w0 w1 e0 e1 =
       AsIf.AArch64.MoETop2MergeNEON.moeTop2LaneNeon w0 w1 e0 e1 := rfl
 
-/-- **17th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_moe_top2_merge_rvv_step` (38 B RISC-V RVV 1.0 VLA) ==
-`as_if_moe_top2_merge_neon_loop` (48 B ARM64 NEON) ==
-`as_if_moe_top2_merge16_avx512` (52 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_moe_top2_merge_equiv (w0 w1 e0 e1 : DWord)
     (hw0 : w0.toNat % 0x80000000 < 0x7f800000)
     (hw1 : w1.toNat % 0x80000000 < 0x7f800000)

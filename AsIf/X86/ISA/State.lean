@@ -11,6 +11,8 @@ Intel SDM Vol. 1 & Vol. 2 (325383-093US):
   128-bit and 256-bit VEX/EVEX writes zero the upper lanes.
 - 8 opmask registers (`k0..k7`), 64 bits wide; `k0` as a writemask means
   unmasked (all lanes active).
+- MXCSR control bits. `Machine.nearest` requires round to nearest and gradual
+  underflow.
 -/
 
 namespace AsIf.X86.ISA
@@ -302,7 +304,9 @@ theorem writeZMMMasked32_k0 (m : Memory) (a : Nat) (km : KReg → KVal) (v : ZVa
 /-- Full architectural state of the unified x86-64 numerical ISA model.
 The arithmetic in `FloatOps` rounds to nearest and keeps subnormals, so a
 state exists only while MXCSR selects that mode: DAZ (bit 6), RC (bits
-13 and 14) and FTZ (bit 15) are clear. No modeled instruction writes MXCSR. -/
+13 and 14) and FTZ (bit 15) are clear. No modeled instruction writes MXCSR.
+Hardware sets the sticky exception bits 5:0, which the model does not track. The
+model also assumes that exceptions are masked. -/
 structure Machine extends Core where
   nearest : mxcsr &&& 0xe040 = 0
   zmm : ZReg → ZVal

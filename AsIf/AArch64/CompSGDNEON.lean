@@ -2,9 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.CompSGD
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic Compensated SGD
-Loop** (`AsIf.AArch64.CompSGDNEON`, `kernels/aarch64/comp_sgd_neon.S`, 72 bytes,
-SHA-256 `23554b16ceb7847e...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+SGD step with a TwoSum compensation term, a loop over four-lane vectors: the
+72 bytes of `as_if_comp_sgd_neon_loop` (`kernels/aarch64/comp_sgd_neon.S`).
+
+`comp_sgd_neon_loop_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_comp_sgd_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.CompSGDNEON
@@ -58,7 +64,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 8 68)    := by d
 theorem decode_loop  : decodeAt bytes 8  = some (opsLoop,  .bne 8 68)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 68 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused Knuth `TwoSum` compensated SGD lane update on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def compSgdLaneNeon (negLr w c g : DWord) : DWord × DWord :=
   let delta := fmul32 negLr g
   let y     := fadd32 delta c
@@ -326,7 +332,8 @@ private theorem loop_run (negLr : DWord) (src : Memory) :
     · rw [hmem_ih, hn0, hn1, hn2, hmem, hldw, hldc, hldg]
       rfl
 
-/-- **End-to-end Raw-Binary ARM64 NEON Compensated SGD Theorem** (72 B). -/
+/-- Modeled execution of the 72 bytes of `as_if_comp_sgd_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem comp_sgd_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx3 : s.x x3 = BitVec.ofNat 64 n)
@@ -449,7 +456,8 @@ theorem comp_sgd_neon_loop_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact compSgdMemNeon_read nl s.mem (m' + 2) _ _ _ s.mem hdwc k hk i
       · intro p hpw hpc; rw [hmem_full]; exact compSgdMemNeon_outside nl s.mem (m' + 2) _ _ _ s.mem p hpw hpc
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 72 B == x86-64 AVX-512F 88 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_comp_sgd_eq_avx512 (negLr w c g : DWord)
     (hnl : negLr.toNat % 0x80000000 < 0x7f800000)
     (hw  : w.toNat % 0x80000000 < 0x7f800000)

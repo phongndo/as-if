@@ -2,11 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.AttnScoreShiftNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused FlashAttention / Softmax Score-Scale +
-Shift-Max Update** (`AsIf.RISCV.AttnScoreShiftRVV`, `kernels/riscv/attn_score_shift_rvv.S`,
-30 bytes, SHA-256 `cf9a92c791f32cb5...`) + **14th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Score scaling and row-maximum subtraction, `inv_sqrt_d * qk - row_max`, one
+e32,m1 step: the 30 bytes of `as_if_attn_score_shift_rvv_step`
+(`kernels/riscv/attn_score_shift_rvv.S`).
 
-  **`x86-64 AVX-512F (40 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 VLA (30 B)`**
+`rvv_attn_score_shift_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_attn_score_shift_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.AttnScoreShiftRVV
@@ -81,11 +87,8 @@ theorem rvv_attn_score_shift_eq_neon (invSqrtD rowMax qk : DWord) :
     attnScoreLaneRvv invSqrtD rowMax qk =
       AsIf.AArch64.AttnScoreShiftNEON.attnScoreLaneNeon invSqrtD rowMax qk := rfl
 
-/-- **14th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_attn_score_shift_rvv_step` (30 B RISC-V RVV 1.0 VLA) ==
-`as_if_attn_score_shift_neon_loop` (40 B ARM64 NEON) ==
-`as_if_attn_score_shift16_avx512` (40 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_attn_score_shift_equiv (invSqrtD rowMax qk : DWord)
     (hs  : invSqrtD.toNat % 0x80000000 < 0x7f800000)
     (hm  : rowMax.toNat % 0x80000000 < 0x7f800000)

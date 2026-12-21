@@ -7,6 +7,9 @@ never names a higher register. PCs are offsets into a separate code
 region until a near RET. Data permissions are checked in `Safe` at the
 state *before* each instruction. Displacements are nonnegative; all
 active memory accesses must fit without address wrap.
+
+The only floating-point instruction is VCVTNE2PS2BF16. It neither reads nor
+writes MXCSR, so the theorems over this model hold for every MXCSR value.
 -/
 
 namespace AsIf.X86.Packed

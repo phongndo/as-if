@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.DFMul
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Pure-FP32 48-Bit Double-Float Multiplication (`DFMul`)**
-(`AsIf.AArch64.DFMulNEON`, `kernels/aarch64/df_mul_neon.S`, 72 bytes,
-SHA-256 `c0c5c32d8f220457...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Double-word binary32 multiplication, a loop over four-lane vectors: the 72
+bytes of `as_if_df_mul_neon_loop` (`kernels/aarch64/df_mul_neon.S`).
+
+`neon_df_mul_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_df_mul_hi_eq_avx512` and `neon_df_mul_lo_eq_avx512` equate the lane
+arithmetic with the x86 model when the listed inputs and intermediate results
+are finite.
 -/
 
 namespace AsIf.AArch64.DFMulNEON

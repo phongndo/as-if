@@ -19,8 +19,7 @@ structure TokenCand where
   idx : Nat
   deriving DecidableEq, Repr
 
-/-- Canonical tie-breaking comparator: higher score first; exact ties broken by
-lowest token ID (matching `AsIf.MoETopK.moeBetter`). -/
+/-- Higher score first, then the lower token ID. -/
 def candBetter (a b : TokenCand) : Bool :=
   (b.score < a.score) || (a.score == b.score && a.idx < b.idx)
 
@@ -141,7 +140,7 @@ theorem topP_1ulp_drift_flip_counterexample :
   · unfold topP3KeptCount; rw [hex]; decide
   · unfold topP3KeptCount; rw [hdr]; decide
 
-/-! ### `Top-P` Nucleus Cutoff & `Min-P` Monotonicity -/
+/-! ### Top-p and min-p -/
 
 /-- Cumulative-sum `Top-P` nucleus prefix on nonnegative weights: keeps elements
 until running sum reaches `threshold`, always keeping at least the first element. -/
@@ -191,7 +190,7 @@ theorem topPPrefix_mono (ps : List Nat) {thr₁ thr₂ : Nat} (hle : thr₁ ≤ 
     (topPPrefix ps thr₁).length ≤ (topPPrefix ps thr₂).length :=
   topPPrefixAux_mono ps 0 hle
 
-/-- `Min-P` filter: retains every candidate whose probability satisfies `p * den ≥ pMax * num`. -/
+/-- Keep every `p` with `p * den ≥ pMax * num`. -/
 def minPFilter (ps : List Nat) (pMax num den : Nat) : List Nat :=
   ps.filter fun p => decide (pMax * num ≤ p * den)
 
@@ -201,7 +200,7 @@ theorem minPFilter_keeps_head (pMax : Nat) (ps : List Nat) {num den : Nat} (hle 
   have h : pMax * num ≤ pMax * den := Nat.mul_le_mul_left pMax hle
   simp [h]
 
-/-! ### Counter-Based Philox-4x32-10 PRNG (Salmon et al., SC'11) -/
+/-! ### Philox-4x32-10 (Salmon et al., SC'11) -/
 
 -- Keep the original names for clients of this module.
 abbrev PhiloxState := NucleusPhilox.Ctr4
@@ -221,7 +220,7 @@ theorem philox4x32_10_zero_vector :
       ⟨0x6627E8D5, 0xE169C58D, 0xBC57AC4C, 0x9B00DBD8⟩ :=
   NucleusPhilox.philox4x32_10_kat_zero
 
-/-- Exact 24-bit uniform numerator extracted from Philox word 0: `(u32 >>> 8) < 2^24`. -/
+/-- The top 24 bits of the first Philox word. -/
 def philoxUniform24 (seed reqId step : UInt32) : Nat :=
   ((NucleusPhilox.requestSampleState seed 0 reqId step).c0 >>> 8).toNat
 
@@ -264,13 +263,13 @@ theorem sampleCDFAux_lt (ws : List Nat) (hne : ws ≠ []) (acc target idx : Nat)
         simp only [List.length_cons] at h ⊢
         omega
 
-/-- **`sampleCDF` Always Returns a Valid Token Inside the Nucleus Support**. -/
+/-- The selected index is inside a nonempty list. -/
 theorem sampleCDF_lt_length (ws : List Nat) (hne : ws ≠ []) (target : Nat) :
     sampleCDF ws target < ws.length := by
   have h := sampleCDFAux_lt ws hne 0 target 0
   simpa [sampleCDF] using h
 
-/-- Per-request deterministic non-greedy sampling step keyed by `(seed, reqId, step)`. -/
+/-- One draw for a request, keyed by `(seed, reqId, step)`. -/
 def sampleRequest (seed step : UInt32) (req : UInt32 × List Nat) : Nat :=
   sampleCDF req.2 (philoxUniform24 seed req.1 step)
 

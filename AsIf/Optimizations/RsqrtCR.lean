@@ -27,22 +27,19 @@ theorem rsqrt_pow4_scale (k a y : Nat) :
     simp only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm]
   exact h1
 
-/-- **Exact Rational Midpoint Criterion** (`<`):
-For positive integers `an, ad, mn, md`, comparing `mn / md` against `1 / sqrt(an / ad)`
-reduces exactly to comparing `an * mn^2` against `ad * md^2`. -/
+/-- Rewrite `x * x` as `x ^ 2` in the test that puts `mn / md` below
+`1 / sqrt(an / ad)`. -/
 theorem rsqrt_midpoint_lt_iff {an ad mn md : Nat} :
     an * (mn * mn) < ad * (md * md) ↔ an * mn ^ 2 < ad * md ^ 2 := by
   simp only [Nat.pow_two]
 
-/-- **Exact Rational Midpoint Criterion** (`>`): -/
+/-- The same rewrite for the opposite order. -/
 theorem rsqrt_midpoint_gt_iff {an ad mn md : Nat} :
     ad * (md * md) < an * (mn * mn) ↔ ad * md ^ 2 < an * mn ^ 2 := by
   simp only [Nat.pow_two]
 
-/-- **Exact Dekker/FMA TwoProd Residual Identity**:
-If `y * y = s_hi + s_lo` (TwoProd) and `a * s_hi = q_hi + q_lo` (TwoProd), then
-`a * (y * y) - d = (q_hi - d) + (q_lo + a * s_lo)` over exact integers (scaling
-every fixed-point value to common denominator `d`). Zero approximation! -/
+/-- If `y * y` and `a * s_hi` split exactly, the residual `a * y * y - d` is the
+sum of the parts. The statement is over integers and rounds nothing. -/
 theorem rsqrt_twoprod_residual (a y d s_hi s_lo q_hi q_lo : Int)
     (hs : y * y = s_hi + s_lo)
     (hq : a * s_hi = q_hi + q_lo) :
@@ -66,15 +63,10 @@ theorem rsqrt_midpoint_square_split (y h s_hi s_lo t_hi t_lo : Int)
   rw [hexp, hs]
   omega
 
-/-- **Exact `1 / sqrt(x)` Double-Rounding Counterexample at `x = 1 + 2^-23` (`0x3f800001`)**:
-1. On `Format.binary32`, `fsqrt(0x3f800001) = 0x3f800000` (`1.0f`), so
-   `fdiv(1.0f, fsqrt(0x3f800001)) = 0x3f800000` (`1.0f`).
-2. Yet `(1 + 2^-23) * (1 - 2^-25)^2 > 1` (verified in exact integer arithmetic:
-   `(2^23 + 1) * (2^25 - 1)^2 > 2^73`), proving `1 / sqrt(1 + 2^-23) < 1 - 2^-25` —
-   strictly below the binary32 midpoint between `0x3f7fffff` (`1 - 2^-24`) and
-   `0x3f800000` (`1.0f`)!
-3. Therefore, standard `1.0f / sqrtf(x)` rounds to `0x3f800000` while the true
-   correctly-rounded `cr_rsqrtf(0x3f800001)` is `0x3f7fffff` (a 1-ULP double-rounding error!). -/
+/-- At `x = 1 + 2^-23` the binary32 square root rounds to 1, so `1 / sqrt x`
+computed in two steps is 1. The two integer inequalities put the real value
+strictly between `1 - 2^-24` and the midpoint `1 - 2^-25`. It therefore rounds
+to `0x3f7fffff`. -/
 theorem rsqrt_div_sqrt_double_rounding_counterexample :
     let x : Nat := 0x3f800001 -- 1 + 2^-23
     let one : Nat := 0x3f800000 -- 1.0
@@ -215,10 +207,8 @@ theorem rsqrt_div_sqrt_double_rounding_counterexample :
   rw [hsqrt]
   exact hdiv
 
-/-- **No Exact Binary32 Midpoint Ties for Odd-Significand `a ∈ (1, 4)`**:
-For any binary32 midpoint `m = (2p + 1) / 2^k` and any odd-numerator significand
-`an = 2q + 1`, `an * (2p + 1)^2` is ALWAYS ODD, so it can NEVER equal any positive
-power of two `2^(n + 1)` — proving exact ties are impossible on normal odd inputs! -/
+/-- An odd significand times the square of an odd midpoint is odd, so it is not a
+positive power of two. This rules out ties for odd significands. -/
 theorem rsqrt_odd_no_midpoint_tie (q p n : Nat) :
     (2 * q + 1) * (2 * p + 1) ^ 2 ≠ 2 ^ (n + 1) := by
   intro h

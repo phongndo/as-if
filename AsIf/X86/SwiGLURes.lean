@@ -1,19 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused SwiGLU Gated-MLP Residual Epilogue**
-(`AsIf.X86.SwiGLURes`, `kernels/x86_64/swiglu_res.S`, 40 bytes, SHA-256 `cbb820b551274e31...`),
-16th Complete 3-ISA Raw-ELF Equivalence Pillar!
+Gated residual `res + gate * up`, on 16 lanes: the 40 bytes of
+`as_if_swiglu_res16_avx512` (`kernels/x86_64/swiglu_res.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_swiglu_res16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[res, res + 64)`.
-3. Exact strictly-unfused per-lane SwiGLU gated residual update across all 16 lanes:
-   `res'[i] = add32 res[i] (mul32 gate[i] up[i])`.
-4. **`swiglu_res_fma_counterexample`**: constructive proof that compiler FMA contraction
-   (`fma(gate, up, res)`) diverges from strictly-unfused `add32 res (mul32 gate up)` at
-   `gate = up = 1 + 2^-22 (0x3f800002)`, `res = -1.0f (0xbf800000)` (`0x35000001` vs `0x35000000`)!
+Under the access and disjointness hypotheses of `swiglu_res16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`swiglu_res_fma_counterexample` records one input where contracting to an FMA
+changes the result.
 -/
 
 namespace AsIf.X86.SwiGLURes
@@ -47,14 +43,12 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 40 bytes of `as_if_swiglu_res16_avx512`. -/
 theorem decode_swiglu_res16 : decodeAt bytesSwiGLURes16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly-unfused per-lane SwiGLU gated-MLP residual epilogue on x86-64 AVX-512F. -/
+/-- `res + gate * up`, each operation rounded. -/
 def swigluResLaneX86 (res gate up : DWord) : DWord :=
   add32 res (mul32 gate up)
 
-/-- Constructive FMA-contraction counterexample for SwiGLU gated residual epilogue:
-at `gate = up = 1 + 2^-22 (0x3f800002)`, `res = -1.0f (0xbf800000)`,
-strictly-unfused `res + (gate * up)` yields `0x35000000`, whereas FMA contraction
-`fma(gate, up, res)` yields `0x35000001`! -/
+/-- With `gate = up = 1 + 2^-22` and `res = -1`, fusing the product changes the last
+bit. -/
 theorem swiglu_res_fma_counterexample :
     let res  : DWord := BitVec.ofNat 32 0xbf800000
     let gate : DWord := BitVec.ofNat 32 0x3f800002
@@ -82,7 +76,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, swigluResLaneX86,
     k0, z0, z1, z2, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_swiglu_res16_avx512` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_swiglu_res16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem swiglu_res16_avx512_correct {p : Permissions} {s : Machine}
     (hpr_r  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpr_w  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

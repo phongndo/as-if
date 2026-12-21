@@ -1,26 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Pure-FP32 48-Bit Double-Float Multiplication (`DFMul`)**
-(`AsIf.X86.DFMul`, `kernels/x86_64/df_mul.S`, 88 bytes,
-SHA-256 `75c96c137de1bc6e...`), **36th Complete 3-ISA Raw-ELF Equivalence Pillar**
-completing the full 3-ISA raw-ELF double-float ring `{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul}`!
+Double-word binary32 multiplication, on 16 lanes: the 88 bytes of
+`as_if_df_mul16_avx512` (`kernels/x86_64/df_mul.S`).
 
-Directly decodes all 88 raw ELF `.text` bytes of `as_if_df_mul16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer in-place memory frame preservation outside
-   `[ph_io, ph_io + 64) ∪ [pl_io, pl_io + 64)`.
-3. Exact 7-FP-op hardware-FMA Dekker/Hida-Li-Bailey double-float multiplication across all 16 lanes:
-   - `p  = mul32 xh yh`
-   - `e0 = fmsub231(p, xh, yh)`
-   - `e1 = fmadd231(e0, xh, yl)`
-   - `e2 = fmadd231(e1, xl, yh)`
-   - `ph = add32 p e2`, `pl = sub32 e2 (sub32 ph p)`
-4. **`dfmul_recovers_48bit_product`**: constructive IEEE-754 proof at
-   `(1 + 2^-23, 2^-45) * (1 + 2^-23, 0)` that `DFMul` preserves BOTH the `TwoProd` tail
-   `2^-46` AND the `xl * yh` cross term `2^-45`, yielding `ph = 0x3f800002`, `pl = 0x29400000`
-   (`3 * 2^-46`), strictly beating BOTH plain FP32 `mul32` AND `EFT2Prod`!
+Under the access and disjointness hypotheses of `df_mul16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`dfmul_recovers_48bit_product` records one input whose low word carries bits
+that a binary32 multiply drops.
 -/
 
 namespace AsIf.X86.DFMul
@@ -70,7 +59,7 @@ private def ops : List Instr :=
 theorem decode_df_mul16 : decodeAt bytesDFMul16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- High-part output `ph` of pure-FP32 48-bit double-float multiplication on x86-64 AVX-512F. -/
+/-- High word of the product of two double-word values. -/
 def dfMulHiX86 (xh xl yh yl : DWord) : DWord :=
   let p  := mul32 xh yh
   let e0 := fma32Lane .fmsub231 p xh yh
@@ -78,7 +67,7 @@ def dfMulHiX86 (xh xl yh yl : DWord) : DWord :=
   let e2 := fma32Lane .fmadd231 e1 xl yh
   add32 p e2
 
-/-- Low-part output `pl` of pure-FP32 48-bit double-float multiplication on x86-64 AVX-512F. -/
+/-- Low word of the product of two double-word values. -/
 def dfMulLoX86 (xh xl yh yl : DWord) : DWord :=
   let p  := mul32 xh yh
   let e0 := fma32Lane .fmsub231 p xh yh
@@ -87,10 +76,8 @@ def dfMulLoX86 (xh xl yh yl : DWord) : DWord :=
   let ph := add32 p e2
   sub32 e2 (sub32 ph p)
 
-/-- Constructive IEEE-754 proof that `DFMul` preserves BOTH the `TwoProd` error `2^-46`
-AND the cross term `xl * yh = 2^-45`, yielding `ph = 1 + 2^-22 (0x3f800002)` and
-`pl = 3 * 2^-46 (0x29400000)` whereas `mul32` drops all `3 * 2^-46` and `TwoProd` only
-recovers `2^-46 (0x28800000)`! -/
+/-- For `(1 + 2^-23, 2^-45) * (1 + 2^-23, 0)` the low word is `0x29400001`. It
+holds the cross term `xl * yh`, which TwoProd of the high words omits. -/
 theorem dfmul_recovers_48bit_product :
     let a  : DWord := BitVec.ofNat 32 0x3f800001
     let xl : DWord := BitVec.ofNat 32 0x29000000
@@ -127,7 +114,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     dfMulHiX86, dfMulLoX86, k0, z0, z1, z2, z3, z4, z5, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_df_mul16_avx512` (88 B)**. -/
+/-- Modeled execution of the 88 bytes of `as_if_df_mul16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem df_mul16_avx512_correct {p : Permissions} {s : Machine}
     (hp_xhr : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_xhw : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

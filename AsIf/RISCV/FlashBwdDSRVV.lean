@@ -2,11 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.FlashBwdDSNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 FlashAttention-2 Backward dS Gradient Step**
-(`AsIf.RISCV.FlashBwdDSRVV`, `kernels/riscv/flash_bwd_ds_rvv.S`, 30 bytes,
-SHA-256 `816eb18d37b132cf...`) + **24th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Score gradient `p * (dp - di)` of the softmax backward pass, one e32,m1 step:
+the 30 bytes of `as_if_flash_bwd_ds_rvv_step`
+(`kernels/riscv/flash_bwd_ds_rvv.S`).
 
-  **`x86-64 AVX-512F (40 B) == ARM64 NEON (40 B) == RISC-V RVV 1.0 VLA (30 B)`**
+`rvv_flash_bwd_ds_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_flash_bwd_ds_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.FlashBwdDSRVV
@@ -82,11 +88,8 @@ theorem rvv_flash_bwd_ds_correct (s : State) :
 theorem rvv_flash_bwd_ds_eq_neon (di p dp : DWord) :
     flashBwdDSRvv di p dp = AsIf.AArch64.FlashBwdDSNEON.flashBwdDSNeon di p dp := rfl
 
-/-- **24th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_flash_bwd_ds_rvv_step` (30 B RISC-V RVV 1.0 VLA) ==
-`as_if_flash_bwd_ds_neon_loop` (40 B ARM64 NEON) ==
-`as_if_flash_bwd_ds16_avx512` (40 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_flash_bwd_ds_equiv (di p dp : DWord)
     (hdi   : AsIf.AArch64.EFTDot2NEON.isFinite32 di)
     (hp    : AsIf.AArch64.EFTDot2NEON.isFinite32 p)

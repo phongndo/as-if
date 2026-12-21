@@ -4,40 +4,23 @@ import AsIf.Optimizations.Sampling
 import AsIf.Optimizations.MathCoreCR
 
 /-!
-End-to-end **Multi-Layer Autoregressive LLM Composition Theorems**
-(`AsIf.TransformerCompose`), lifting our single-layer, paged-KV, math-core, and
-sampling theorems to arbitrary depth `L` (e.g. `L = 30` SmolLM2-135M, `L = 80`
-Llama-3-70B) and arbitrary autoregressive decode horizon `T`:
-
-1. **`stackEval_batch_independent`**: Evaluating an `L`-layer Transformer stack
-   over a concurrent batch `xs` produces the exact bit-for-bit hidden state for
-   every item `i < xs.length` as evaluating item `xs[i]` in isolation (`B = 1`).
-2. **`stackEval_batch_append` & `stackEval_batch_reverse`**: Continuous-batching
-   concatenation and request-permutation invariance across arbitrary depth `L`.
-3. **`stackEval_congr` (Cross-Silicon Congruence)**: If two hardware backends
-   (e.g., AMD Zen 5 AVX-512 vs Apple M5 Pro ARM64 vs NVIDIA L4 CUDA vs Google
-   TPU v5e) agree bit-for-bit on each layer's primitives (RMSNorm, Q4×Q8, RoPE
-   `sincosf_cr`, Paged Pow2 FlashAttention, SwiGLU), then the full `L`-layer
-   stack outputs match bit-for-bit!
-4. **`stackEval_paged_eq_contiguous`**: Replacing contiguous KV caches with
-   Copy-on-Write paged KV block tables across ALL `L` layers preserves every
-   final hidden-state bit identically.
-5. **`autoregDecode_congr` & `autoregDecode_prefix_invariant`**: Composing the
-   `L`-layer stack with final RMSNorm, LM-head projection, and deterministic
-   counter-based Top-K/Top-P/Philox sampling across `T` autoregressive steps
-   guarantees **0 token divergence and 0 KV-cache divergence** across arbitrary
-   horizons `T`, batch sizes `B`, and physical silicons!
+A model of a stack of layers and of repeated decoding. Layers, embedding,
+output head and sampler are arbitrary pure functions. The theorems are
+induction and substitution over that model. The batch results are indexing,
+append and reversal of `List.map`. The congruence results assume that the two
+implementations already agree on every layer. No theorem covers a kernel, a
+device or a scheduler.
 -/
 
 namespace AsIf.TransformerCompose
 
-/-! ### 1. Arbitrary-Depth `L`-Layer Transformer Stack -/
+/-! ### Layer stack -/
 
-/-- A single deterministic Transformer layer mapping `(hiddenState, layerKV) -> (nextHidden, nextLayerKV)`. -/
+/-- One layer: hidden state and cache to new hidden state and cache. -/
 abbrev LayerStep (H KV : Type) := H → KV → H × KV
 
-/-- Evaluate an `L`-layer Transformer stack on a single token `(h, kvs)` where
-`layers` has length `L` and `kvs` holds per-layer KV state. -/
+/-- Run the layers in order. If there are fewer caches than layers, the layers
+without a cache are skipped, so the model fits only equal lengths. -/
 def stackEvalSingle {H KV : Type} :
     List (LayerStep H KV) → H → List KV → H × List KV
   | [], h, kvs => (h, kvs)
@@ -48,43 +31,35 @@ def stackEvalSingle {H KV : Type} :
       let (hFinal, kvsFinal) := stackEvalSingle fs h' kvs
       (hFinal, kv' :: kvsFinal)
 
-/-- Batched evaluation of an `L`-layer Transformer stack across a concurrent batch
-of independent `(hidden, kvStack)` items (models prefill + continuous decode batching). -/
+/-- The same evaluation applied to each item. -/
 def stackEvalBatch {H KV : Type} (layers : List (LayerStep H KV))
     (batch : List (H × List KV)) : List (H × List KV) :=
   batch.map fun item => stackEvalSingle layers item.1 item.2
 
-/-- **Arbitrary-Depth `B = 1` vs `B = N` Batch Invariance (`stackEval_batch_independent`)**:
-For ANY depth `L` (e.g. `L = 30` SmolLM2-135M) and ANY batch size `N`, the final
-hidden state and updated `L`-layer KV cache of request `i` in a concurrent batch
-is bit-for-bit identical to running request `i` alone (`B = 1`). -/
+/-- Item `i` of the batch is the evaluation of item `i`. This is indexing into
+`List.map`. -/
 theorem stackEval_batch_independent {H KV : Type} (layers : List (LayerStep H KV))
     (batch : List (H × List KV)) (i : Nat) (hi : i < batch.length) :
     (stackEvalBatch layers batch)[i]'(by simp [stackEvalBatch, hi]) =
     stackEvalSingle layers (batch[i]'hi).1 (batch[i]'hi).2 := by
   simp [stackEvalBatch]
 
-/-- **Continuous-Batching Concatenation Invariance (`stackEval_batch_append`)**. -/
+/-- The batch map distributes over append. -/
 theorem stackEval_batch_append {H KV : Type} (layers : List (LayerStep H KV))
     (b1 b2 : List (H × List KV)) :
     stackEvalBatch layers (b1 ++ b2) =
     stackEvalBatch layers b1 ++ stackEvalBatch layers b2 := by
   simp [stackEvalBatch]
 
-/-- **Request-Order Reversal Invariance (`stackEval_batch_reverse`)**:
-Serving requests in reversed schedule order produces the exact reversed outputs
-with zero cross-request floating-point interference. -/
+/-- The batch map commutes with reversal. -/
 theorem stackEval_batch_reverse {H KV : Type} (layers : List (LayerStep H KV))
     (batch : List (H × List KV)) :
     stackEvalBatch layers batch.reverse = (stackEvalBatch layers batch).reverse := by
   simp [stackEvalBatch]
 
-/-! ### 2. Multi-Layer Cross-Silicon & Paged-KV Congruence -/
+/-! ### Congruence and simulation -/
 
-/-- **Cross-Silicon `L`-Layer Congruence (`stackEval_congr`)**:
-If two hardware implementations (`layers₁`, `layers₂`, e.g. AMD Zen 5 vs Apple M5 Pro
-vs NVIDIA L4 vs Google TPU v5e) agree bit-for-bit on every layer `l < L`, then the
-composed `L`-layer hidden state and all `L` updated KV caches are bit-for-bit identical. -/
+/-- Stacks whose layers agree at every position agree on every input. -/
 theorem stackEval_congr {H KV : Type}
     (layers₁ layers₂ : List (LayerStep H KV))
     (hlen : layers₁.length = layers₂.length)
@@ -123,11 +98,10 @@ inductive ListRel {A B : Type} (R : A → B → Prop) : List A → List B → Pr
   | nil : ListRel R [] []
   | cons {a b as bs} : R a b → ListRel R as bs → ListRel R (a :: as) (b :: bs)
 
-/-- **Multi-Layer Paged-KV vs Contiguous-KV Simulation (`stackEval_paged_eq_contiguous`)**:
-If each layer's paged implementation preserves a simulation relation `R : KV_p → KV_c → Prop`
-(such as `AsIf.PagedAttention.Represents` for physical block tables + CoW shared prefixes)
-and yields bit-identical hidden states, then the entire `L`-layer stack yields bit-identical
-hidden states and preserves `R` at every layer `0 ≤ l < L`! -/
+/-- If each pair of layers gives equal hidden states and preserves `R` between
+the two caches, so does the whole stack. The paged and contiguous caches of the
+name are one possible choice of `R`. The per-layer hypothesis is not proved
+here. -/
 theorem stackEval_paged_eq_contiguous {H KVp KVc : Type}
     (R : KVp → KVc → Prop)
     (layersP : List (LayerStep H KVp))
@@ -171,13 +145,9 @@ theorem stackEval_paged_eq_contiguous {H KVp KVc : Type}
           (fc h b).1 as bs htl
         exact ⟨hrec.1, ListRel.cons hstep.2 hrec.2⟩
 
-/-! ### 3. Multi-Step Autoregressive Decode (`L` Layers × `T` Steps + Deterministic Sampling) -/
+/-! ### Repeated decoding -/
 
-/-- Complete autoregressive model step:
-1. Embed token `tok`
-2. Run `L`-layer Transformer stack (`stackEvalSingle layers`)
-3. Project final hidden state to logits (`lmHead`)
-4. Sample next token deterministically at counter `(seed, step)` (`sample`, e.g. Top-P + Philox) -/
+/-- Embedding, layers, output head and a sampler indexed by step. -/
 structure AutoregModel (Tok H KV Logits : Type) where
   embed  : Tok → H
   layers : List (LayerStep H KV)
@@ -192,7 +162,7 @@ def decodeStep {Tok H KV Logits : Type} (M : AutoregModel Tok H KV Logits)
   let nextTok := M.sample stepIdx logits
   (nextTok, hOut, logits, kvsOut)
 
-/-- `T`-step autoregressive rollout returning the generated token list and final KV caches. -/
+/-- `T` steps: the tokens and the final caches. -/
 def autoregRollout {Tok H KV Logits : Type} (M : AutoregModel Tok H KV Logits) :
     Nat → Nat → Tok → List KV → List Tok × List KV
   | 0, _, _, kvs => ([], kvs)
@@ -201,10 +171,8 @@ def autoregRollout {Tok H KV Logits : Type} (M : AutoregModel Tok H KV Logits) :
       let (rest, kvsFinal) := autoregRollout M t (stepIdx + 1) nextTok kvs'
       (nextTok :: rest, kvsFinal)
 
-/-- **End-to-End `L`-Layer × `T`-Step Cross-Silicon Equivalence (`autoregRollout_congr`)**:
-Two hardware backends with bit-identical embeddings, layer steps, LM-head, and
-counter-based sampling produce the **exact same token trajectory and final `L`-layer
-KV cache** for EVERY decode horizon `T : Nat`! -/
+/-- Models with equal components give equal tokens and caches for every number
+of steps. -/
 theorem autoregRollout_congr {Tok H KV Logits : Type}
     (M₁ M₂ : AutoregModel Tok H KV Logits)
     (hemb : ∀ t, M₁.embed t = M₂.embed t)
@@ -226,10 +194,8 @@ theorem autoregRollout_congr {Tok H KV Logits : Type}
       hlm, hsmp]
     rw [ih (stepIdx + 1)]
 
-/-- **End-to-End `L`-Layer × `T`-Step Paged-KV Prefix-Cache Equivalence (`autoregRollout_paged_eq_contiguous`)**:
-Running `T` steps of autoregressive decoding with Copy-on-Write paged KV block
-tables produces the **exact same generated token stream** as unpaged contiguous
-attention across ALL `L` layers and ALL `T` tokens! -/
+/-- Under the same per-layer hypothesis, every number of steps gives equal
+tokens and caches related by `R`. -/
 theorem autoregRollout_paged_eq_contiguous {Tok H KVp KVc Logits : Type}
     (R : KVp → KVc → Prop)
     (Mp : AutoregModel Tok H KVp Logits)

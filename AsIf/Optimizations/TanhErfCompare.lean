@@ -1,23 +1,12 @@
 import AsIf.Float.IEEE754
 
 /-!
-Formally verified **Monotone Odd Saturation Preimage Elimination**
-(`AsIf.TanhErfCompare`), backing the LLVM 23 `as-if-tanh-erf` optimization pass
-(`llvm/TanhErf.h`):
+Order keys for binary32 and cut lemmas for monotone functions on them.
 
-1. **`ordToBits_injective` & `ordToBits_bounds`**: Proves the exact total-order
-   bijection between `[0, 0xff000000]` and non-NaN `binary32` values (merging
-   `-0.0` and `+0.0` at `0x7f800000`).
-2. **`monotone_cut_lt_iff` / `monotone_cut_le_iff` / `monotone_cut_gt_iff` /
-   `monotone_cut_ge_iff` / `monotone_cut_eq_iff`**: Proves exact equivalence of
-   ALL ordered predicates (`<`, `≤`, `>`, `≥`, `=`, `≠`) on ANY monotone
-   non-decreasing function `f : Nat → Nat` over `[0, M]` against its exact
-   strict/inclusive upper-bound cuts `(strictCut, inclCut)`.
-3. **`saturation_plateau_counterexample`**: Proves that for a saturating
-   monotone function (`f x = 1` for all `x ≥ satPoint` with `satPoint < +Inf`),
-   `f x = 1 ↔ x ≥ satPoint` (and NOT `x = +Inf`, witnessing finite saturation
-   points `0x41102cb4 < 0x7f800000` for `tanhf` and `0x407b3878 < 0x7f800000`
-   for `erff`).
+The keys `0` to `maxOrd` run from -∞ to +∞ and merge the two zeros. The cut
+lemmas hold for any `f` that meets `MonotoneCuts`, whose fields are the cuts
+themselves. Nothing here defines tanh or erf, so using a lemma for either one
+needs its cuts from elsewhere.
 -/
 
 namespace AsIf.TanhErfCompare
@@ -25,7 +14,7 @@ namespace AsIf.TanhErfCompare
 def zeroOrd : Nat := 0x7f800000
 def maxOrd  : Nat := 0xff000000
 
-/-- Order-key to IEEE-754 `binary32` bit pattern (`-Inf → 0`, `0.0 → 0x7f800000`, `+Inf → 0xff000000`). -/
+/-- Binary32 pattern of an order key: `0` is -∞, `zeroOrd` is +0 and `maxOrd` is +∞. -/
 def ordToBits (ord : Nat) : Nat :=
   if ord < zeroOrd then 0xff800000 - ord else ord - zeroOrd
 
@@ -44,10 +33,10 @@ theorem ordToBits_injective (a b : Nat) (ha : a ≤ maxOrd) (hb : b ≤ maxOrd)
   unfold ordToBits zeroOrd maxOrd at *
   split at heq <;> split at heq <;> omega
 
-/-! ### Exact Monotone Preimage Cut Theorems -/
+/-! ### Cuts -/
 
-/-- Exact strict/inclusive upper-bound preimage characterization for any monotone
-non-decreasing function `f : Nat → Nat` (representing total-order keys of `binary32`). -/
+/-- The largest key below `C` and the largest key at most `C`, if any. The
+fields assume the equivalences, which hold for a nondecreasing `f`. -/
 structure MonotoneCuts (f : Nat → Nat) (M C : Nat) where
   strictCut : Option Nat
   inclCut   : Option Nat
@@ -113,17 +102,10 @@ theorem monotone_cut_eq_iff {f : Nat → Nat} {M C : Nat} (mc : MonotoneCuts f M
     have h2' := hle.mpr h2
     omega
 
-/-! ### Saturation Plateau Exactness & Counterexample to Naive `f(x) == 1 ↔ x == +Inf` -/
+/-! ### Saturation -/
 
-/-- Exact binary32 saturation thresholds for `tanhf` (`0x41102cb4`) and `erff` (`0x407ad445`). -/
-def tanhSatBits : Nat := 0x41102cb4
-def erfSatBits  : Nat := 0x407ad445
-def posInfBits  : Nat := 0x7f800000
-
-/-- **Saturation Plateau Theorem (`saturation_plateau_eq_iff`)**:
-For any monotone function `f` that reaches its ceiling `C` at a finite saturation
-cut `sat ≤ M` (`strictCut = some (sat - 1)`, `inclCut = some M`), equality `f x = C`
-holds for ALL `sat ≤ x ≤ M` (a single `x > sat - 1` comparison) — NOT merely `x = M`! -/
+/-- If `f` reaches `C` at a key `sat < M` and stays there, `f x = C` selects
+`sat ≤ x`, not only the endpoint `M`. -/
 theorem saturation_plateau_eq_iff {f : Nat → Nat} {M C sat : Nat}
     (hsat : 0 < sat) (hsatM : sat < M)
     (mc : MonotoneCuts f M C)
@@ -135,11 +117,5 @@ theorem saturation_plateau_eq_iff {f : Nat → Nat} {M C sat : Nat}
     rw [monotone_cut_eq_iff mc x hx, hs, hi]
     omega
   exact ⟨hiff, (hiff sat (by omega)).mpr (Nat.le_refl sat), by omega⟩
-
-/-- Concrete IEEE-754 bit-level witness that both `tanhf` (`0x41102cb4`) and
-`erff` (`0x407b3878`) saturate strictly below `+Inf` (`0x7f800000`). -/
-theorem tanh_erf_finite_saturation_witness :
-    tanhSatBits < posInfBits ∧ erfSatBits < posInfBits := by
-  decide
 
 end AsIf.TanhErfCompare

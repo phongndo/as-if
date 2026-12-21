@@ -1,24 +1,17 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Ogita-Rump-Oishi `Dot2` Compensated Multiply-Accumulate**
-(`AsIf.X86.EFTCompFMA`, `kernels/x86_64/eft_comp_fma.S`, 106 bytes,
-SHA-256 `bf0713257542a19f...`), **34th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+One compensated dot-product step (Ogita, Rump and Oishi, Dot2), on 16 lanes:
+the 106 bytes of `as_if_eft_comp_fma16_avx512`
+(`kernels/x86_64/eft_comp_fma.S`).
 
-Directly decodes all 106 raw ELF `.text` bytes of `as_if_eft_comp_fma16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact two-buffer in-place memory frame preservation outside
-   `[s_io, s_io + 64) ∪ [c_io, c_io + 64)`.
-3. Exact per-lane Ogita-Rump-Oishi `Dot2` step across all 16 lanes:
-   - `(p, pi)  = TwoProd(a[i], b[i])` via hardware FMA (`vmulps` + `vfmsub231ps`)
-   - `(h, sig) = TwoSum(s[i], p)` via non-reassociated Knuth `TwoSum`
-   - `s_out[i] = h`, `c_out[i] = c[i] + (pi + sig)`
-4. **`compfma_standard_fma_loses_tail`**: constructive IEEE-754 proof at
-   `s = 1.0f (0x3f800000)`, `c = 0.0f`, `a = b = 1 + 2^-23 (0x3f800001)` that
-   standard `fma(a, b, s)` returns `2.0 + 2^-22 (0x40000001)` and discards the
-   exact `+2^-46` tail completely, whereas `EFTCompFMA` preserves BOTH
-   `s_out = 0x40000001` AND exact compensation `c_out = +2^-46 (0x28800000)`!
+Under the access and disjointness hypotheses of
+`eft_comp_fma16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`compfma_standard_fma_loses_tail` records one input where the compensation
+word holds a tail that a single FMA drops.
 -/
 
 namespace AsIf.X86.EFTCompFMA
@@ -73,12 +66,11 @@ private def ops : List Instr :=
 theorem decode_eft_comp_fma16 : decodeAt bytesEFTCompFMA16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Primary sum accumulator output `h = fl(s + fl(a * b))` on x86-64 AVX-512F. -/
+/-- `s + a * b`, each operation rounded. -/
 def compFmaSX86 (s a b : DWord) : DWord :=
   add32 s (mul32 a b)
 
-/-- Compensated error accumulator output `c_out = c + (TwoProd_err(a,b) + TwoSum_err(s, fl(a*b)))`
-on x86-64 AVX-512F. -/
+/-- `c` plus the errors of the product and the sum. -/
 def compFmaCX86 (s c a b : DWord) : DWord :=
   let p   := mul32 a b
   let pi  := fma32Lane .fmsub231 p a b
@@ -90,10 +82,8 @@ def compFmaCX86 (s c a b : DWord) : DWord :=
   let sig := add32 ds dp
   add32 c (add32 pi sig)
 
-/-- Constructive IEEE-754 proof that `EFTCompFMA` preserves exact 48-bit tails lost by standard FMA:
-at `s = 1.0f`, `c = 0.0f`, `a = b = 1 + 2^-23 (0x3f800001)`, exact `s + a*b = 2 + 2^-22 + 2^-46`.
-Standard `fma(a, b, s)` rounds to `0x40000001` (`2 + 2^-22`) and drops `+2^-46`, whereas
-`EFTCompFMA` produces `s_out = 0x40000001` AND exact residual `c_out = 0x28800000` (`+2^-46`)! -/
+/-- For `1 + (1 + 2^-23)^2` the sum is `2 + 2^-22`, as with an FMA. The second
+output keeps the remaining `2^-46`. -/
 theorem compfma_standard_fma_loses_tail :
     let one : DWord := BitVec.ofNat 32 0x3f800000
     let zero : DWord := BitVec.ofNat 32 0x00000000
@@ -128,7 +118,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM,
     compFmaSX86, compFmaCX86, k0, z0, z1, z2, z3, z4, z5, z6, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_eft_comp_fma16_avx512` (106 B)**. -/
+/-- Modeled execution of the 106 bytes of `as_if_eft_comp_fma16_avx512`:
+return contract, memory frame and the value in every lane. -/
 theorem eft_comp_fma16_avx512_correct {p : Permissions} {s : Machine}
     (hp_sr  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_sw  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

@@ -14,10 +14,9 @@ namespace AsIf.OnlineSoftmax
 
 open AsIf.Grid AsIf.Format AsIf.Fused AsIf.IEEE754
 
-/-! ### 1. Exact grid arithmetic under power-of-two exponent shifts -/
+/-! ### Exponent shifts on the grid -/
 
-/-- Shifting any normal grid index `i ≥ n` up by `s * n` multiplies its exact value
-by `2^s` with zero rounding error. -/
+/-- Raising a normal index by `s` exponents multiplies its value by `2^s`. -/
 theorem value_add_mul_n {n : Nat} (hn : 0 < n) {i : Nat} (hi : n ≤ i) (s : Nat) :
     value n (i + s * n) = value n i * 2 ^ s := by
   have hdiv : (i + s * n) / n = i / n + s := Nat.add_mul_div_right _ _ hn
@@ -28,8 +27,8 @@ theorem value_add_mul_n {n : Nat} (hn : 0 < n) {i : Nat} (hi : n ≤ i) (s : Nat
   simp only [value, spacing, hdiv, hmod, hne1, hne2, ↓reduceIte]
   rw [show i / n + s - 1 = (i / n - 1) + s by omega, Nat.pow_add, ← Nat.mul_assoc]
 
-/-- Shifting any normal grid index `i ≥ n + s * n` down by `s * n` divides its exact
-value by `2^s` (equivalently `value n (i - s * n) * 2^s = value n i`). -/
+/-- Lowering an index by `s` exponents divides its value by `2^s`, if it stays
+normal. -/
 theorem value_sub_mul_n {n : Nat} (hn : 0 < n) {i s : Nat} (hi : n + s * n ≤ i) :
     value n (i - s * n) * 2 ^ s = value n i := by
   have h1 : n ≤ i - s * n := by omega
@@ -49,8 +48,8 @@ private theorem two_pow_pred {s : Nat} (hs : 0 < s) : 2 ^ s = 2 * 2 ^ (s - 1) :=
     _ = 2 ^ (s - 1) * 2 := Nat.pow_succ ..
     _ = 2 * 2 ^ (s - 1) := Nat.mul_comm ..
 
-/-- Shifting the exact rational `z / d` down by `2^s` (replacing denominator `d` with
-`d * 2^s`) shifts `Grid.round` down by `s * f.n` whenever the result stays normal. -/
+/-- Dividing the rational `z / d` by `2^s` lowers its rounded index by `s`
+exponents, if the result stays normal. -/
 theorem round_scale_down (f : Format) (heven : f.n % 2 = 0)
     {d z s : Nat} (hd : 0 < d)
     (hnorm : f.n + s * f.n ≤ round f d z) (hfin : round f d z < f.inf) :
@@ -145,7 +144,7 @@ theorem round_scale_down (f : Format) (heven : f.n % 2 = 0)
         omega
   omega
 
-/-- Exact `downD` scaling down by `2^s` when result stays normal. -/
+/-- The same for rounding down. -/
 theorem downD_scale_down (f : Format) {d z s : Nat}
     (hnorm : f.n + s * f.n ≤ downD f d z) (hfin : downD f d z < f.last) :
     downD f (d * 2 ^ s) z = downD f d z - s * f.n := by
@@ -180,7 +179,7 @@ theorem downD_scale_down (f : Format) {d z s : Nat}
     omega
   omega
 
-/-- Exact `upD` scaling down by `2^s` when result stays normal. -/
+/-- The same for rounding up. -/
 theorem upD_scale_down (f : Format) {d z s : Nat} (hd : 0 < d)
     (hnorm : f.n + s * f.n ≤ upD f d z) (hfin : upD f d z < f.inf) :
     upD f (d * 2 ^ s) z = upD f d z - s * f.n := by
@@ -251,7 +250,7 @@ theorem upD_scale_down (f : Format) {d z s : Nat} (hd : 0 < d)
         omega
   omega
 
-/-- Exact `roundMag` scaling down by `2^s` across ALL 4 IEEE-754 rounding modes! -/
+/-- The same for each of the four rounding modes. -/
 theorem roundMag_scale_down (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (neg : Bool) {d z s : Nat} (hd : 0 < d)
     (hnorm : f.n + s * f.n ≤ roundMag f mode neg d z)
@@ -270,7 +269,7 @@ theorem roundMag_scale_down (f : Format) (heven : f.n % 2 = 0)
     · exact upD_scale_down f hd hnorm (Nat.lt_trans hfin hlast_lt_inf)
     · exact downD_scale_down f hnorm hfin
 
-/-- Multiplying both numerator and denominator by `2^s` cancels identically in `roundMag`! -/
+/-- A common factor `2^s` does not change the rounded quotient. -/
 theorem roundMag_mul_cancel (f : Format) (mode : RMode) (neg : Bool)
     {d z s : Nat} :
     roundMag f mode neg (d * 2 ^ s) (z * 2 ^ s) = roundMag f mode neg d z := by
@@ -314,16 +313,16 @@ theorem roundMag_mul_cancel (f : Format) (mode : RMode) (neg : Bool)
   | rd => cases neg <;> simp [roundMag, hdown, hup]
   | ru => cases neg <;> simp [roundMag, hdown, hup]
 
-/-! ### 2. Exact IEEE-754 Power-of-Two Down-Scaling (`scaleDown`) -/
+/-! ### Scaling a word -/
 
-/-- Exact exponent down-shift by `2^(-s)` on an IEEE-754 bit encoding: preserves sign
-and reduces magnitude index by `s * f.n` (equals `scalef(a, -s)` whenever normal). -/
+/-- Lower the exponent by `s` and keep the sign. This is multiplication by
+`2^(-s)` only while the result stays normal. -/
 def scaleDown (f : Format) (a s : Nat) : Nat :=
   let sa := decide (f.sign ≤ a)
   let ma := a % f.sign
   f.pack sa (ma - s * f.n)
 
-/-- `scaleDown` by `0` is the identity on any valid format encoding `a < 2 * f.sign`. -/
+/-- Shifting by zero changes nothing. -/
 theorem scaleDown_zero (f : Format) {a : Nat} (ha : a < 2 * f.sign) :
     scaleDown f a 0 = a := by
   unfold scaleDown Format.pack
@@ -336,7 +335,7 @@ theorem scaleDown_zero (f : Format) {a : Nat} (ha : a < 2 * f.sign) :
   · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte]
     exact Nat.mod_eq_of_lt (by omega)
 
-/-- `scaleDown` composes associatively (`2^(-s₁) · 2^(-s₂) = 2^(-(s₁ + s₂))`) with zero error. -/
+/-- Two shifts add. -/
 theorem scaleDown_add (f : Format) {a s₁ s₂ : Nat}
     (hfin : a % f.sign < f.inf) :
     scaleDown f (scaleDown f a s₁) s₂ = scaleDown f a (s₁ + s₂) := by
@@ -347,9 +346,7 @@ theorem scaleDown_add (f : Format) {a s₁ s₂ : Nat}
   dsimp only
   rw [hmod, hsign, Nat.sub_sub, ← Nat.add_mul]
 
-/-- Exact link between `scaleDown` and IEEE-754 `scalef(a, -s)` (AVX-512 `VSCALEF` / Metal `ldexp`):
-for any normal finite `a` whose shifted magnitude stays normal, `scalef` shifts only the
-exponent with zero rounding error! -/
+/-- `scalef a (-s)` is `scaleDown a s` for a finite `a` whose result stays normal. -/
 theorem scalef_neg_int_eq_scaleDown (f : Format) (mode : RMode) (nan : Nat)
     {a b s : Nat}
     (ha_norm : f.n + s * f.n ≤ a % f.sign) (ha_fin : a % f.sign < f.inf)
@@ -429,7 +426,7 @@ theorem scalef_neg_int_eq_scaleDown (f : Format) (mode : RMode) (nan : Nat)
     rw [hval_eq, Nat.mul_comm (value f.n (a % f.sign - s * f.n)) (2 ^ s)]
     exact hround_exact (2 ^ s) (a % f.sign - s * f.n) (decide (f.sign ≤ a)) h2pos (by omega)
 
-/-! ### 3. Bit-Exact IEEE-754 Distributivity of Power-of-Two Scaling -/
+/-! ### Scaling rounded results -/
 
 private theorem neg_mul_pow2 (v : Int) (z : Bool) (s : Nat) :
     negative (v * (2 ^ s : Nat)) z = negative v z := by
@@ -512,10 +509,8 @@ private theorem writeMode_scale_exact (f : Format) (heven : f.n % 2 = 0)
   rw [← roundMag_scale_down f heven mode (negative v z) hd_pos hnorm hfin]
   exact roundMag_mul_cancel f mode (negative v z)
 
-/-- **Core Distributivity Theorem (Addition)**:
-Power-of-two down-scaling distributes BIT-FOR-BIT EXACTLY over IEEE-754 rounded addition
-for any format with even `f.n` (`binary16`, `bfloat16`, `binary32`, `binary64`) and ALL 4
-rounding modes, whenever inputs and result stay normal! -/
+/-- Scaling a rounded sum equals rounding the sum of scaled terms, in every
+rounding mode, while the terms and the result stay normal. -/
 theorem fadd_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (nan : Nat) {a b s : Nat}
     (ha_norm : f.n + s * f.n ≤ a % f.sign) (ha_fin : a % f.sign < f.inf)
@@ -552,9 +547,7 @@ private theorem read_finite_of_lt_inf (f : Format) {b : Nat} (hb : b % f.sign < 
   · exact ⟨-(value f.n (b % f.sign) : Int), true, by simp [decide_eq_true hs]⟩
   · exact ⟨(value f.n (b % f.sign) : Int), false, by simp [decide_eq_false hs]⟩
 
-/-- **Core Distributivity Theorem (Multiplication)**:
-Power-of-two down-scaling distributes BIT-FOR-BIT EXACTLY over IEEE-754 rounded
-multiplication (`scaleDown (fmul a b) s = fmul (scaleDown a s) b`). -/
+/-- Scaling a rounded product equals rounding the product with one scaled factor. -/
 theorem fmul_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (nan : Nat) {a b s : Nat}
     (ha_norm : f.n + s * f.n ≤ a % f.sign) (ha_fin : a % f.sign < f.inf)
@@ -579,10 +572,8 @@ theorem fmul_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
   rw [writeMode_mod_eq, neg_mul_pow2, Int.natAbs_mul, Int.natAbs_natCast] at hres_norm hres_fin
   exact writeMode_scale_exact f heven mode nan (va * vb) z s hres_norm hres_fin
 
-/-- **Core Distributivity Theorem (FMA)**:
-Power-of-two down-scaling distributes BIT-FOR-BIT EXACTLY over IEEE-754 fused multiply-add:
-`scaleDown (fma a b c) s = fma (scaleDown a s) b (scaleDown c s)`.
-Certifies exact FlashAttention value accumulation `O ← 2^Δ · O + P · V`! -/
+/-- Scaling a fused result equals fusing with one scaled factor and a scaled
+addend. -/
 theorem fma_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (nan : Nat) {a b c s : Nat}
     (ha_norm : f.n + s * f.n ≤ a % f.sign) (ha_fin : a % f.sign < f.inf)
@@ -620,15 +611,11 @@ theorem fma_scaleDown_distrib (f : Format) (heven : f.n % 2 = 0)
   rw [writeMode_mod_eq, neg_mul_pow2, Int.natAbs_mul, Int.natAbs_natCast] at hres_norm hres_fin
   exact writeMode_scale_exact f heven mode nan (va * vb + vc * (2 ^ f.q : Nat)) z s hres_norm hres_fin
 
-/-! ### 4. A non-distributive scale factor -/
+/-! ### A factor that does not distribute -/
 
-/-- Minimal binary32 counterexample proving that standard FlashAttention online softmax
-rescaling by a non-power-of-two factor `α = 0.75f` (`0x3f400000`) FAILS to distribute
-over IEEE-754 addition:
-  - `fadd 1.0f (1.0f + 2^(-23)) = 2.0f` (`0x40000000`, tie-to-even), so `fmul 0.75f (fadd a b) = 1.5f` (`0x3fc00000`)
-  - `fmul 0.75f 1.0f = 0.75f`, `fmul 0.75f (1.0f + 2^(-23)) = 0.75f + 2^(-23)` (`0x3f400002`, tie-to-even),
-    so `fadd (fmul 0.75f a) (fmul 0.75f b) = 1.5f + 2^(-23)` (`0x3fc00001`).
-Hence `fmul α (fadd a b) ≠ fadd (fmul α a) (fmul α b)`! -/
+/-- The factor 0.75 does not distribute over binary32 addition. For 1 and
+`1 + 2^-23`, scaling the sum gives 1.5 and summing the scaled terms gives
+`1.5 + 2^-23`. -/
 theorem standard_flash_rescale_not_distributive :
     let f := Format.binary32
     let nan := 0x7fc00000
@@ -741,16 +728,15 @@ theorem standard_flash_rescale_not_distributive :
   rw [h_add_ab, h_mul_lhs, h_mul_a, h_mul_b, h_add_rhs]
   decide
 
-/-! ### 5. Rescaling a fixed sequence of tile summaries -/
+/-! ### One pass and two passes -/
 
-/-- A single tile summary: `(local_exp, local_val)` where `local_val` is the tile's
-partial sum `∑_{j ∈ T} 2^(x_j - local_exp)` (or weighted value vector component
-`∑_{j ∈ T} 2^(x_j - local_exp) · V_j`). -/
+/-- The largest exponent of a tile and its partial sum relative to that
+exponent. -/
 structure Tile where
   exp : Nat
   val : Nat
 
-/-- Online 1-pass state: `(running_exp, running_val)`. -/
+/-- Merge a tile, rescaling the side with the smaller exponent. -/
 def onlineStep (f : Format) (mode : RMode) (nan : Nat)
     (st : Tile) (t : Tile) : Tile :=
   if st.exp ≤ t.exp then
@@ -758,23 +744,22 @@ def onlineStep (f : Format) (mode : RMode) (nan : Nat)
   else
     ⟨st.exp, fadd f mode nan st.val (scaleDown f t.val (st.exp - t.exp))⟩
 
-/-- Run 1-pass power-of-two online accumulation across a stream of tiles. -/
+/-- Merge the tiles in order. -/
 def onlineRun (f : Format) (mode : RMode) (nan : Nat) (init : Tile) (ts : List Tile) : Tile :=
   ts.foldl (onlineStep f mode nan) init
 
-/-- Maximum integer exponent across a tile stream. -/
+/-- Largest exponent in the stream. -/
 def maxExp (init : Nat) (ts : List Tile) : Nat :=
   ts.foldl (fun m t => Nat.max m t.exp) init
 
-/-- 2-pass global accumulation: shift every tile directly to the global max exponent `E`,
-then combine with `fadd` left-to-right. -/
+/-- Shift every tile to exponent `E`, then add from the left. -/
 def twoPassRun (f : Format) (mode : RMode) (nan : Nat) (E : Nat)
     (init : Tile) (ts : List Tile) : Nat :=
   ts.foldl (fun acc t => fadd f mode nan acc (scaleDown f t.val (E - t.exp)))
     (scaleDown f init.val (E - init.exp))
 
-/-- Safety invariant for normal-range online accumulation relative to global peak `E`:
-no intermediate value underflows below normal or overflows to `last`/`inf`. -/
+/-- Every tile and every prefix sum stays normal at the final exponent `E` and
+below the last finite value. A tile or prefix equal to zero fails this. -/
 def NormalSafe (f : Format) (mode : RMode) (nan : Nat) (E : Nat) : Tile → List Tile → Prop
   | st, [] =>
       st.exp ≤ E ∧
@@ -850,9 +835,8 @@ private theorem scaleDown_onlineRun_eq_twoPass (f : Format) (heven : f.n % 2 = 0
             h_sub_norm h_sub_fin hnext_bounds.2.1 hnext_bounds.2.2]
       rw [scaleDown_add f (Nat.lt_trans htf hlast_lt_inf), heq_sub]
 
-/-- Equal folds over a fixed stream of already formed summaries. The
-hypotheses include every prefix at the final scale, excluding zero,
-subnormal and last-finite magnitudes. -/
+/-- One pass equals two passes over the same summaries, if every tile and every
+prefix sum satisfies `NormalSafe`. -/
 theorem online_pow2_eq_twopass (f : Format) (heven : f.n % 2 = 0)
     (mode : RMode) (nan : Nat) (init : Tile) (ts : List Tile)
     (hsafe : NormalSafe f mode nan (maxExp init.exp ts) init ts)
@@ -863,11 +847,8 @@ theorem online_pow2_eq_twopass (f : Format) (heven : f.n % 2 = 0)
   rw [onlineRun_exp, Nat.sub_self, scaleDown_zero f hfin_enc] at h
   exact h
 
-/-- **Batch-Invariant Row Evaluation Theorem**:
-If each row of a batch is reduced independently by a fixed canonical row operator `rowOp`
-(e.g., fixed chunk size `C = 16` + canonical binary tree + power-of-two online softmax),
-then row `i` produces the exact same IEEE-754 bit vector regardless of batch size `B`
-or sibling rows in the batch. -/
+/-- Equal rows give equal results at any batch size, because the batch is a
+`List.map`. -/
 theorem batch_eval_invariant {α β : Type} (rowOp : α → β)
     (batch₁ batch₂ : List α) (i : Nat)
     (hi₁ : i < batch₁.length) (hi₂ : i < batch₂.length)

@@ -2,20 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.HypotCompare
 
 /-!
-End-to-end machine-code verification of `as_if_hypotf_lt_block16` (121 bytes,
-AVX-512 FP32) and `as_if_hypot_lt_block8` (126 bytes, AVX-512 FP64) from
-`kernels/x86_64/hypot_lt.S`.
+The binary32 and binary64 guarded norm comparisons `as_if_hypotf_lt_block16`
+(121 bytes) and `as_if_hypot_lt_block8` (126 bytes) from
+`kernels/x86_64/hypot_lt.S`, decoded from their bytes.
 
-Both functions are decoded directly from their assembled ELF `.text` byte
-sequences by the unified x86-64 decoder (`AsIf.X86.ISA.decodeAt`) and proved
-against `AsIf.HypotCompare.fma2_uniform_guard`:
-- Unique terminating execution satisfying the System V AMD64 ABI return and
-  callee-saved contract (`Core.Returns`).
-- Explicit read/write/stack permission safety and memory frame preservation.
-- For EVERY lane `i` and EVERY bit pattern `(x_i, y_i)` (including NaNs, ±∞,
-  signed zeros, subnormals, and exact Pythagorean ties): whenever bit `i` of
-  the returned ambiguity mask is `0`, bit `i` of the result mask equals the
-  exact IEEE-754 predicate `RN(√(x_i² + y_i²)) < r`.
+Each theorem gives a terminating run that returns by the ABI, touches only
+permitted memory and writes only the two output masks. If a lane is not flagged
+as ambiguous, its result bit is the rounded `sqrt (x² + y²) < r`. Flagged lanes
+are left to the caller. The caller must supply parameters that satisfy
+`GuardParams`.
 -/
 
 namespace AsIf.X86.HypotBlock
@@ -113,10 +108,10 @@ def ops64 : List Instr :=
     .kmovWToGPR rax k2,
     .vzeroupper ]
 
-/-- Kernel-checked decoding of the exact 121-byte FP32 ELF `.text`. -/
+/-- The 121 bytes decode to `ops32` and a return. -/
 theorem decode32 : decodeAt bytes32 0 = some (ops32, .ret) := by decide +kernel
 
-/-- Kernel-checked decoding of the exact 126-byte FP64 ELF `.text`. -/
+/-- The 126 bytes decode to `ops64` and a return. -/
 theorem decode64 : decodeAt bytes64 0 = some (ops64, .ret) := by decide +kernel
 
 /-! ### Bit-level bridges between x86 lane ops and `AsIf.HypotCompare` -/
@@ -276,9 +271,10 @@ private theorem fmadd64_finite {a b c : QWord}
   simp only [fmadd64, fma, hnan, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
   exact Nat.mod_eq_of_lt (Fused.write_bound (f := .binary64) (by decide) .nearest _)
 
-/-! ### Main Machine-Code Verification Theorems -/
+/-! ### Guard and kernels -/
 
-/-- Valid uniform guard parameters for a threshold `r` in format `f`. -/
+/-- Conditions on the threshold `r`, the rounded cut and the error bound `eps` that
+make the guard sound. -/
 structure GuardParams (f : Format) (r cut cap dcap eps : Nat) : Prop where
   hr0 : 0 < r
   hr : r < f.inf
@@ -291,7 +287,8 @@ structure GuardParams (f : Format) (r cut cap dcap eps : Nat) : Prop where
   hd_bound : Grid.value f.n (r - 1) ^ 2 + 2 ^ f.q * Grid.value f.n cap ≤ 2 ^ f.q * Grid.value f.n dcap
   heps_bound : 2 * Grid.spacing f.n cap + Grid.spacing f.n dcap ≤ 2 * Grid.value f.n eps
 
-/-- Shared per-lane 2-FMA guard soundness for binary32 (`as_if_hypotf_lt_block16` and `as_if_hypotf_lt_row`). -/
+/-- A binary32 lane that is not flagged has the right answer, for every pair of
+words. -/
 theorem lane32_sound {r cut cap dcap eps : Nat}
     (gp : GuardParams .binary32 r cut cap dcap eps) (xi yi : DWord) :
     let m32 := BitVec.ofNat 32 0x7fffffff
@@ -381,14 +378,9 @@ private theorem eval_ops32_summary (s : Machine) :
   intro reg hne
   simp [hne]
 
-/-- **End-to-End Binary32 AVX-512 Verification Theorem (`as_if_hypotf_lt_block16`)**:
-From the exact 121-byte ELF `.text`, proves:
-1. Unique terminating decoded execution (`ISA.Run`).
-2. System V AMD64 ABI return contract (`Core.Returns`: RSP, RIP, MXCSR, callee-saved GPRs).
-3. Exact memory frame: only the 2-byte `*out_res` and 2-byte `*out_ambig` slots change.
-4. For EVERY lane `i < 16` and EVERY arbitrary 32-bit `(x_i, y_i)`:
-   if bit `i` of `*out_ambig` (equivalently bit `i` of `RAX`) is `0`,
-   then bit `i` of `*out_res` equals exact IEEE-754 `hypotf(x_i, y_i) < r`! -/
+/-- The 16-lane block. A clear bit in `*out_ambig` means that the same bit of
+`*out_res` is the rounded comparison. `RAX` holds the ambiguity mask too. The
+masks must not overlap each other or the return address. -/
 theorem block16_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Nat}
     (gp : GuardParams .binary32 r cut cap dcap eps)
     (hr_reg : s.zmm z0 ⟨0, by decide⟩ = BitVec.ofNat 32 r)
@@ -444,7 +436,7 @@ theorem block16_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Na
     simp only [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_setWidth]
     rw [Nat.and_two_pow_sub_one_eq_mod _ 16]
     omega
-  · -- Per-lane mathematical soundness!
+  · -- Result of each lane
     dsimp only
     intro i hamb
     have hmem_res : BitVec.ofNat 16 (readLE (eval s ops32).mem (s.reg rdx).toNat 2) =
@@ -489,8 +481,8 @@ private theorem eval_ops64_summary (s : Machine) :
   intro reg hne
   simp [hne]
 
-/-- Single-lane binary64 soundness: if lane `(xi, yi)` is not flagged ambiguous,
-its fast-path result equals exact IEEE-754 `hypot(xi, yi) < r`. -/
+/-- A binary64 lane that is not flagged has the right answer, for every pair of
+words. -/
 theorem lane64_sound {r cut cap dcap eps : Nat}
     (gp : GuardParams .binary64 r cut cap dcap eps)
     (xi yi : QWord) :
@@ -557,9 +549,7 @@ theorem lane64_sound {r cut cap dcap eps : Nat}
     have ⟨h1, h2, _⟩ := (hypot_lt_iff (by decide) gp.hr0 gp.hr xi.toNat yi.toNat).mp hlt
     exact hbox ⟨h1, h2⟩
 
-/-- **End-to-End Binary64 AVX-512 Verification Theorem (`as_if_hypot_lt_block8`)**:
-Exact counterpart of `block16_correct` for the 126-byte FP64 AVX-512 ELF `.text`,
-covering ALL 2¹²⁸ pairs of binary64 inputs per lane! -/
+/-- The same statement for the eight binary64 lanes. -/
 theorem block8_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Nat}
     (gp : GuardParams .binary64 r cut cap dcap eps)
     (hr_reg : (s.zmm z0).toQWord ⟨0, by decide⟩ = BitVec.ofNat 64 r)
@@ -639,7 +629,7 @@ theorem block8_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Nat
     simp only [BitVec.toNat_and, BitVec.toNat_ofNat, BitVec.toNat_setWidth]
     rw [Nat.and_two_pow_sub_one_eq_mod _ 16, Nat.mod_eq_of_lt (Nat.lt_trans (hbm8_lt _) (by decide)),
       Nat.mod_eq_of_lt (hbm8_lt _), Nat.mod_eq_of_lt (Nat.lt_trans (hbm8_lt _) (by decide))]
-  · -- Per-lane mathematical soundness!
+  · -- Result of each lane
     dsimp only
     intro i hamb
     have hmem_res : (eval s ops64).mem (s.reg rdx).toNat = ((eval s ops64).k k3).setWidth 8 := by

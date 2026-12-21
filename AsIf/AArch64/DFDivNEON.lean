@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.DFDiv
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Pure-FP32 48-Bit Double-Float Division (`DFDiv`)**
-(`AsIf.AArch64.DFDivNEON`, `kernels/aarch64/df_div_neon.S`, 76 bytes,
-SHA-256 `53fd31b3d62374ed...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Double-word binary32 division, a loop over four-lane vectors: the 76 bytes of
+`as_if_df_div_neon_loop` (`kernels/aarch64/df_div_neon.S`).
+
+`neon_df_div_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_df_div_hi_eq_avx512` and `neon_df_div_lo_eq_avx512` equate the lane
+arithmetic with the x86 model when the listed inputs and intermediate results
+are finite.
 -/
 
 namespace AsIf.AArch64.DFDivNEON

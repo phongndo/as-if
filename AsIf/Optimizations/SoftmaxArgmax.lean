@@ -3,47 +3,26 @@ import AsIf.Float.Grid
 import AsIf.Optimizations.ActivationGate
 
 /-!
-Formal IEEE-754 analysis of Softmax Argmax Equivalence & 2-Class Softmax /
-MoE Router Gates (`1 / (1 + exp(b - a)) > τ`):
+Three facts about replacing a comparison of softmax results by a comparison of
+inputs in binary32.
 
-1. **Counterexample to Folklore `argmax(softmax(z)) = argmax(z)`**:
-   `exp_near_zero_rounds_to_one_counterexample` proves that on `Format.binary32`,
-   for `z₀ = 0x3e7fffff` (`0.25 - 2^-26`) and `z₁ = 0x3e800000` (`0.25`):
-   - `z₀ < z₁` strictly (so `argmax(z) = 1`),
-   - yet `fsub(z₀, z₁) = -2^-26` (`0xb2800000`), and EVERY real value in
-     `[1 - 2^-26, 1]` (in particular `exp(-2^-26) = 0.9999999850988...`) rounds
-     to `1.0f` (`0x3f800000`) under IEEE-754 round-to-nearest-even — turning the
-     strict winner `z₁` into an exact `0.5f == 0.5f` tie where lowest-index-wins
-     `argmax(softmax(z)) = 0 ≠ 1`!
-
-2. **Exact Separation Sufficiency (`fdiv_strict_of_gap`)**:
-   Proves that if `0 ≤ a < b` satisfy `2^22 * (b - a) > b` (just 2 ULPs at `b = 1.0f`),
-   and `b / d` rounds to a normal finite `binary32` value, then
-   `round(d, a) < round(d, b)` **STRICTLY** for EVERY positive divisor `d > 0`.
-   Consequently, whenever every runner-up logit `z_j` satisfies
-   `exp(z_j - m) < 1 - 2^-22`, eliminating `softmax` in `argmax(softmax(z))` is
-   **100% formally sound**!
-
-3. **Exact 3-Rounding Antitone 2-Class Softmax / MoE Router Theorem**:
-   `invSigmoid_antitone` proves that `invSigmoid(z) = fdiv(1, fadd(1, exp(z)))`
-   (e.g., `z = b - a` in a 2-class softmax `softmax2(a, b)_0 = 1/(1+exp(b-a))`
-   or a 2-expert MoE router) is total antitone on `[-∞, +∞]` and maps `NaN → NaN`,
-   collapsing every comparison against a constant threshold `τ` to ONE SINGLE
-   `fcmp` with ZERO `exp`, `fadd`, or `fdiv`!
+- `exp_near_zero_rounds_to_one_counterexample`: two inputs differ, but the
+  exponential of their difference rounds to 1.
+- `fdiv_strict_of_gap`: a sufficient gap keeps two quotients apart.
+- `invSigmoid_antitone`: `1 / (1 + exp z)` is nonincreasing when the
+  exponential is monotone. The exponential is a parameter.
 -/
 
 namespace AsIf.SoftmaxArgmax
 
 open AsIf AsIf.Format AsIf.Grid AsIf.Ordered AsIf.IEEE754 AsIf.ActivationGate AsIf.MonotoneCompare
 
-/-! ### 1. Formal Counterexample to `argmax(softmax(z)) = argmax(z)` in `binary32` -/
+/-! ### Distinct inputs that tie -/
 
-/-- Exact `binary32` rounding of any real number in `[1 - 2^-26, 1]` yields `1.0f`
-(`0x3f800000`). In particular, `z₀ = 0x3e7fffff` (`0.25 - 2^-26`) and
-`z₁ = 0x3e800000` (`0.25`) satisfy `z₀ < z₁` (so `argmax(z) = 1`), yet
-`fsub(z₀, z₁) = -2^-26` (`0xb2800000`) and `exp(-2^-26) ∈ [1 - 2^-26, 1]`
-rounds to `1.0f = exp(0)`, producing an exact softmax tie (`0.5 == 0.5`) that
-flips lowest-index-wins `argmax(softmax(z))` to `0 ≠ 1`! -/
+/-- The difference of `z0 = 0.25 - 2^-26` and `z1 = 0.25` is exactly `-2^-26`,
+and every real number in `[1 - 2^-26, 1]` rounds to 1. That interval contains
+`exp(-2^-26)`, which the statement does not define. A softmax normalized by the
+larger input therefore ties the two. -/
 theorem exp_near_zero_rounds_to_one_counterexample :
     let z0 : Nat := 0x3e7fffff -- 0.25 - 2^-26
     let z1 : Nat := 0x3e800000 -- 0.25
@@ -112,10 +91,9 @@ theorem exp_near_zero_rounds_to_one_counterexample :
       omega
     omega
 
-/-! ### 2. Exact Separation Sufficiency Theorem for `binary32` Softmax Normalization -/
+/-! ### A sufficient gap -/
 
-/-- On `Format.binary32` (mantissa `n = 2^23`), the ULP spacing at any normal index
-`k ≥ 2^23` satisfies `2^23 * spacing(k) ≤ value(k)`. -/
+/-- At a normal index the grid spacing is at most the value over `2^23`. -/
 theorem binary32_spacing_le_val (k : Nat) (hnorm : Format.binary32.n ≤ k) :
     Format.binary32.n * Grid.spacing Format.binary32.n k ≤ Grid.value Format.binary32.n k := by
   have he : 1 ≤ k / Format.binary32.n := by
@@ -125,12 +103,8 @@ theorem binary32_spacing_le_val (k : Nat) (hnorm : Format.binary32.n ≤ k) :
   simp only [hne, ↓reduceIte]
   exact Nat.mul_le_mul_right _ (Nat.le_add_right ..)
 
-/-- **Strict Quotient Separation Theorem (`fdiv_strict_of_gap`)**:
-For ANY two positive rational quotients `a / d` and `b / d` (`d > 0`, `a < b`),
-if `b / d` rounds to a normal finite `binary32` index `k = round(d, b)`
-(`2^23 ≤ k < inf`) and the relative gap satisfies `2^22 * (b - a) > b`
-(`b - a > 2^-22 * b ≈ 2.38e-7 * b`, just 2 ULPs at `b = 1.0f`), then
-`round(d, a) < round(d, b)` **STRICTLY** for EVERY positive divisor `d > 0`! -/
+/-- If `b / d` rounds to a normal finite value and `b - a` exceeds `2^-22 * b`,
+then `a / d` rounds strictly below `b / d`. -/
 theorem fdiv_strict_of_gap {d a b : Nat} (hd : 0 < d)
     (hnorm : Format.binary32.n ≤ Grid.round .binary32 d b)
     (hfin : Grid.round .binary32 d b < Format.binary32.inf)
@@ -194,16 +168,15 @@ theorem fdiv_strict_of_gap {d a b : Nat} (hd : 0 < d)
   rw [← Nat.mul_add]
   omega
 
-/-! ### 3. Exact 3-Rounding Antitone 2-Class Softmax / MoE Router Gate Theorem -/
+/-! ### Two-class softmax -/
 
-/-- Exact 3-rounding IEEE-754 inverted sigmoid `1 / (1 + exp(z))` (directly matching
-2-class softmax `softmax2(a, b)_0 = 1 / (1 + exp(b - a))` and 2-expert MoE routers). -/
+/-- `1 / (1 + exp z)` with each operation rounded. -/
 def ieeeInvSigmoid (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat) (z : Nat) : Nat :=
   let e := expFn z
   let denom := IEEE754.fadd f .rn nan oneCode e
   IEEE754.fdiv f .rn nan oneCode denom
 
-/-- Exact sign-bit involution: `fneg (fneg z) = z` for every valid word `z < 2 * f.sign`. -/
+/-- Negating twice returns the word. -/
 theorem fneg_involutive (f : Format) {z : Nat} (hz : z < 2 * f.sign) :
     fneg f (fneg f z) = z := by
   have hm : z % f.sign < f.sign := Nat.mod_lt z (Nat.lt_trans f.pos f.room)
@@ -223,7 +196,7 @@ theorem fneg_involutive (f : Format) {z : Nat} (hz : z < 2 * f.sign) :
   · simp only [decide_eq_false hs, Bool.false_eq_true, ↓reduceIte]
     exact Nat.mod_eq_of_lt (by omega)
 
-/-- Exact sign-flip reduction: `ieeeInvSigmoid z = ieeeSigmoid (fneg z)`. -/
+/-- This is the sigmoid of the negated input. -/
 theorem invSigmoid_eq_sigmoid_fneg (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     {z : Nat} (hz : z < 2 * f.sign) :
     ieeeInvSigmoid f nan oneCode expFn z =
@@ -231,12 +204,8 @@ theorem invSigmoid_eq_sigmoid_fneg (f : Format) (nan oneCode : Nat) (expFn : Nat
   unfold ieeeInvSigmoid ieeeSigmoid
   rw [fneg_involutive f hz]
 
-/-- **Exact 3-Rounding IEEE-754 Antitonicity of `1 / (1 + exp(z))`**:
-For ANY monotone non-decreasing, nonnegative, NaN-preserving `expFn` on format `f`,
-`ieeeInvSigmoid(z) = 1 / (1 + exp(z))` (in particular 2-class softmax
-`1 / (1 + exp(b - a))`) maps `NaN → NaN`, stays in `[+0, +∞]`, and is total
-antitone on `[-∞, +∞]` — collapsing any constant-threshold gate comparison
-`1 / (1 + exp(b - a)) > τ` to ONE SINGLE `fcmp` on `b - a`! -/
+/-- For a monotone, nonnegative exponential that maps NaN to NaN, the result is
+NaN on NaN, nonnegative and nonincreasing. -/
 theorem invSigmoid_antitone (f : Format) (nan oneCode : Nat) (expFn : Nat → Nat)
     (hnan : f.inf < nan % f.sign)
     (h1_pos : 0 < oneCode) (h1_fin : oneCode < f.inf)

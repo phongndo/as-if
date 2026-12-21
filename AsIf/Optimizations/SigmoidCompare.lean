@@ -62,8 +62,6 @@ open Format ActivationBoundary
 
 def sigmoidSatBits : Nat := 0x418aa123
 
-theorem sigmoid_sat_finite : sigmoidSatBits < 0x7f800000 := by decide
-
 /-- The adjacent word still rounds below one. Every finite nonnegative
 input from the stated boundary onward rounds to one. -/
 theorem sigmoid_saturation_refutes_inf :

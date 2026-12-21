@@ -1,15 +1,25 @@
 import AsIf.Float.IEEE754
 
 /-!
-Reusable RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic (VLA) formal ISA model
-in Lean 4. Imports `AsIf.Float.IEEE754` and `AsIf.Ordered` verbatim.
+The RV64GCV (RVV 1.0) subset used by the RISC-V leaves: 32 integer registers
+with `x0` fixed at zero, 32 FP registers, 32 vector registers, mask values
+kept in a separate bank, byte-addressed little-endian memory, and a decoder
+for 32-bit words plus the compressed return.
 
-Models 32× 64-bit integer GPRs (`x0..x31`, `x0` hardwired to 0), 32× FP registers
-(`f0..f31`), 32 vector registers (`v0..v31`) parameterized by an arbitrary hardware
-`vlmax : Nat` and active vector length `vl : Nat` (so every proof holds
-simultaneously across all RVV VLEN implementations: 128, 256, 512, 1024, …),
-byte-addressed little-endian memory, and mixed 32-bit RV64GCV + 16-bit RVC
-instruction decoding.
+`vlmax` counts binary32 lanes at LMUL=1 and is an arbitrary natural number,
+so a theorem covers every VLEN its hypotheses allow. `vsetvli` takes the
+largest legal length, `min AVL VLMAX`. The specification also permits
+shorter lengths when `VLMAX < AVL < 2 * VLMAX`; `AsIf.RISCV.VectorLength`
+treats those for three leaves.
+
+Vector arithmetic uses the dynamic rounding mode. `frm` is part of the state
+together with a proof that it is RNE (`State.nearest`), and no modeled
+instruction writes it. Subnormals are kept and every arithmetic NaN result is
+the canonical NaN, as the architecture requires.
+
+Not modeled: faults, alignment, `vstart`, `vill`, tail and mask policy,
+register groups, NaN boxing and exception flags. Lanes at or beyond `vl` are
+total functions here and have no architectural meaning.
 -/
 
 namespace AsIf.RISCV.ISA
@@ -348,8 +358,10 @@ def decodeBytes : List Byte → Option (List Instr)
       | _ => none
   | _ => none
 
-/-- Vector-Length-Agnostic RV64GCV architectural state parameterized by `vlmax`. -/
+/-- Architectural state for any `vlmax`. `frm` must be RNE. -/
 structure State where
+  frm : BitVec 3
+  nearest : frm = 0
   vlmax : Nat
   vl : Nat
   x : Reg → QWord

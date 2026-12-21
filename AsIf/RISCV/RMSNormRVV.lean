@@ -79,10 +79,8 @@ theorem rvv_rmsnorm_eq_neon (invRms x w : DWord) :
     scaleLaneRvv invRms x w = AsIf.AArch64.RMSNormNEON.scaleLaneNeon invRms x w :=
   rfl
 
-/-- **3-ISA Raw-ELF `RMSNorm` Pass-2 Scale Equivalence Theorem**:
-  - **x86-64 AVX-512F** (`AsIf.X86.RMSNorm.bytesScale32`, 93 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.RMSNormNEON.bytes`, 40 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.RMSNormRVV.bytes`, 30 B, VLA for all `VLEN ≥ 128`) -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_rmsnorm_equiv (invRms x w : DWord)
     (hinv : AsIf.AArch64.EFTDot2NEON.isFinite32 invRms)
     (hx : AsIf.AArch64.EFTDot2NEON.isFinite32 x)
@@ -93,7 +91,7 @@ theorem three_isa_rmsnorm_equiv (invRms x w : DWord)
       AsIf.X86.ISA.FloatOps.mul32 (AsIf.X86.ISA.FloatOps.mul32 x invRms) w :=
   ⟨rfl, AsIf.AArch64.RMSNormNEON.neon_rmsnorm_scale_eq_avx512 invRms x w hinv hx hw hxi⟩
 
-/-! ### Pass-1 Sum-of-Squares Raw-ELF Verification (`as_if_rmsnorm_sq_rvv_step`, 22 B) -/
+/-! ### Sum of squares (`as_if_rmsnorm_sq_rvv_step`, 22 bytes) -/
 
 /-- Exact 22-byte `.text` of `as_if_rmsnorm_sq_rvv_step` (`build/rmsnorm_rvv-riscv64.o`,
 SHA-256 `e37a82456de7a4f5a38f82dccf94ef84ef8ba65d6fc85a91780dae8957ebdc09`). -/
@@ -147,10 +145,8 @@ theorem rvv_rmsnorm_sq_eq_neon (acc x : DWord) :
     sqLaneRvv acc x = AsIf.AArch64.RMSNormNEON.sqLaneNeon acc x :=
   rfl
 
-/-- **7th Complete 3-ISA Raw-ELF Equivalence Pillar (`RMSNorm` Pass-1 Sum-of-Squares)**:
-  - **x86-64 AVX-512F** (`AsIf.X86.RMSNorm.bytesSq32`, 73 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.RMSNormNEON.bytesSq`, 32 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.RMSNormRVV.bytesSq`, 22 B, VLA for all `VLEN ≥ 128`) -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_rmsnorm_sq_equiv (acc x : DWord)
     (hacc : AsIf.AArch64.EFTDot2NEON.isFinite32 acc)
     (hx : AsIf.AArch64.EFTDot2NEON.isFinite32 x) :

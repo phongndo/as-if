@@ -1,19 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Deterministic LoRA Low-Rank Adapter
-Residual Merge** (`AsIf.X86.LoRAMerge`, `kernels/x86_64/lora_merge.S`, 40 bytes,
-SHA-256 `373d1fcbe846fe4b...`), 18th Complete 3-ISA Raw-ELF Equivalence Pillar!
+Residual merge `base + alpha * delta`, on 16 lanes: the 40 bytes of
+`as_if_lora_merge16_avx512` (`kernels/x86_64/lora_merge.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_lora_merge16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dst, dst + 64)`.
-3. Exact strictly-unfused per-lane LoRA residual merge across all 16 lanes:
-   `dst[i] = add32 base[i] (mul32 alpha delta[i])`.
-4. **`lora_merge_fma_counterexample`**: constructive proof that FMA contraction
-   (`fma(alpha, delta, base)`) yields `0x35000001` vs exact unfused `0x35000000` at
-   `alpha = delta = 1 + 2^-22 (0x3f800002)`, `base = -1.0f (0xbf800000)`!
+Under the access and disjointness hypotheses of `lora_merge16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`lora_merge_fma_counterexample` records one input where contracting to an FMA
+changes the result.
 -/
 
 namespace AsIf.X86.LoRAMerge
@@ -48,14 +44,12 @@ private def ops : List Instr :=
 theorem decode_lora_merge16 : decodeAt bytesLoRAMerge16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane LoRA adapter residual merge on x86-64 AVX-512F. -/
+/-- `base + alpha * delta`, each operation rounded. -/
 def loraMergeLaneX86 (alpha base delta : DWord) : DWord :=
   add32 base (mul32 alpha delta)
 
-/-- Constructive FMA-contraction counterexample for LoRA residual merge:
-at `alpha = delta = 1 + 2^-22 (0x3f800002)`, `base = -1.0f (0xbf800000)`,
-strictly-unfused `base + (alpha * delta)` yields `0x35000000`, whereas
-FMA contraction `fma(alpha, delta, base)` yields `0x35000001`! -/
+/-- With `alpha = delta = 1 + 2^-22` and `base = -1`, fusing the product changes the
+last bit. -/
 theorem lora_merge_fma_counterexample :
     let alpha : DWord := BitVec.ofNat 32 0x3f800002
     let delta : DWord := BitVec.ofNat 32 0x3f800002
@@ -83,7 +77,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, loraMergeLaneX86,
     k0, z0, z1, z2, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_lora_merge16_avx512` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_lora_merge16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem lora_merge16_avx512_correct {p : Permissions} {s : Machine}
     (hp_base  : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)
     (hp_delta : ∀ i : Fin 16, p.read  ((s.reg rdx).toNat + 4 * i.val) 4)

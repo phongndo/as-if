@@ -1,21 +1,17 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Deterministic AdamW Pass-2 Decoupled
-Weight-Decay + Parameter Update** (`AsIf.X86.AdamWWeightUpdate`,
-`kernels/x86_64/adamw_weight_update.S`, 52 bytes, SHA-256 `1f2f688099c3498e...`),
-15th Complete 3-ISA Raw-ELF Equivalence Pillar — completing ALL of AdamW (Pass-1 Moments EMA
-+ Pass-2 Decoupled Weight-Decay Parameter Update) in raw decoded 3-ISA machine code!
+AdamW parameter update with decoupled weight decay, `wd * w - lr * step`, on
+16 lanes: the 52 bytes of `as_if_adamw_weight_update16_avx512`
+(`kernels/x86_64/adamw_weight_update.S`).
 
-Directly decodes all 52 raw ELF `.text` bytes of `as_if_adamw_weight_update16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[w, w + 64)`.
-3. Exact strictly-unfused per-lane decoupled weight-decay + parameter update across all 16 lanes:
-   `w'[i] = sub32 (mul32 wd_scale w[i]) (mul32 lr_hat step[i])`.
-4. **`adamw_weight_update_fma_counterexample`**: constructive proof that FMA contraction
-   (`fma(wd_scale, w, -(lr_hat * step))`) yields `0x35000001` vs exact unfused `0x35000000` at
-   `wd_scale = w = 1 + 2^-22 (0x3f800002)`, `lr_hat = 1.0f`, `step = 1.0f`!
+Under the access and disjointness hypotheses of
+`adamw_weight_update16_avx512_correct`, the decoded bytes return under the
+System V contract, change memory only in the output buffers and give the
+stated value in every lane.
+
+`adamw_weight_update_fma_counterexample` records one input where contracting
+to an FMA changes the result.
 -/
 
 namespace AsIf.X86.AdamWWeightUpdate
@@ -53,14 +49,12 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 52 bytes of `as_if_adamw_weight_update16_avx512`. -/
 theorem decode_adamw_update16 : decodeAt bytesAdamWUpdate16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly-unfused per-lane AdamW Pass-2 weight update on x86-64 AVX-512F. -/
+/-- `wdScale * w - lrHat * step`, each operation rounded. -/
 def adamwUpdateLaneX86 (wdScale lrHat w step : DWord) : DWord :=
   sub32 (mul32 wdScale w) (mul32 lrHat step)
 
-/-- Constructive FMA-contraction counterexample for AdamW Pass-2 weight update:
-at `wd_scale = w = 1 + 2^-22 (0x3f800002)`, `lr_hat = 1.0f`, `step = 1.0f`,
-strictly-unfused `wd_scale * w - lr_hat * step` yields `0x35000000`, whereas
-FMA contraction `fma(wd_scale, w, -(lr_hat * step))` yields `0x35000001`! -/
+/-- With `wdScale = w = 1 + 2^-22` and `lrHat = step = 1`, fusing `wdScale * w`
+changes the last bit. -/
 theorem adamw_weight_update_fma_counterexample :
     let wdScale : DWord := BitVec.ofNat 32 0x3f800002
     let w       : DWord := BitVec.ofNat 32 0x3f800002
@@ -91,7 +85,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, adamwUpdateLaneX86,
     k0, z0, z1, z2, z3, rdi, rsi]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_adamw_weight_update16_avx512` (52 B)**. -/
+/-- Modeled execution of the 52 bytes of `as_if_adamw_weight_update16_avx512`:
+return contract, memory frame and the value in every lane. -/
 theorem adamw_weight_update16_avx512_correct {p : Permissions} {s : Machine}
     (hpw_r  : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpw_w  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

@@ -2,12 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.DFDivNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Pure-FP32 48-Bit Double-Float Division (`DFDiv`)**
-(`AsIf.RISCV.DFDivRVV`, `kernels/riscv/df_div_rvv.S`, 66 bytes,
-SHA-256 `5d8bf30e34b8bcb3...`) + **37th Complete 3-ISA Raw-Binary Equivalence Pillar**,
-completing the **FULL 3-ISA Raw-ELF Double-Float Field `{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul, DFDiv}`**:
+Double-word binary32 division, one e32,m1 step: the 66 bytes of
+`as_if_df_div_rvv_step` (`kernels/riscv/df_div_rvv.S`).
 
-  **`x86-64 AVX-512F (88 B) == ARM64 NEON (76 B) == RISC-V RVV 1.0 VLA (66 B)`**
+`rvv_df_div_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_df_div_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.DFDivRVV
@@ -127,12 +130,8 @@ theorem rvv_df_div_correct (s : State)
   · intro p hp0 hp1
     rw [storeVec32_outside _ _ hp1, storeVec32_outside _ _ hp0]
 
-/-- **37th Complete 3-ISA Raw-Binary Equivalence Theorem (`DFDiv`)**:
-`as_if_df_div_rvv_step` (66 B RISC-V RVV 1.0 VLA) ==
-`as_if_df_div_neon_loop` (76 B ARM64 NEON) ==
-`as_if_df_div16_avx512` (88 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(qh, ql)` outputs of 48-bit double-float division across all finite
-nonzero-divisor binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_df_div_equiv (xh xl yh yl : DWord)
     (hxh : AsIf.AArch64.EFTDot2NEON.isFinite32 xh) (hxl : AsIf.AArch64.EFTDot2NEON.isFinite32 xl)
     (hyh : AsIf.AArch64.EFTDot2NEON.isFinite32 yh) (hyz : AsIf.AArch64.EFTDot2NEON.isNonZero32 yh)

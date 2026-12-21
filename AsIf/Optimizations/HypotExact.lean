@@ -2,25 +2,23 @@ import AsIf.Float.Hypot
 import AsIf.Float.EFT
 
 /-!
-Exactness theorems for correctly-rounded `hypot(x, y) = RN(√(x² + y²))`
-via same-precision residual verification.
+Conditions under which a candidate for `sqrt (x² + y²)` can be corrected or
+narrowed to the rounded result.
 
-Given any finite candidate `h` (such as `RN(√(RN(x² + y²)))`) within one
-ULP of `√(x² + y²)`, the exact residual `Δ = (X² + Y²) - H²` determines
-whether the true nearest-even result is `h - 1`, `h`, or `h + 1` by
-comparing `4 * Δ` against the exact midpoint offsets:
-- Upper midpoint `(h + (h+1))² - 4*h² = 4 * h * sp(h) + sp(h)²`
-- Lower midpoint `4*h² - ((h-1) + h)² = 4 * h * sp(h-1) - sp(h-1)²`
-
-When `|Δ|` is separated from those midpoint thresholds by more than the
-rounding error of the FMA residual computation, the branchless ±1 ULP
-update `h + (rem > thr) - (rem < -thr)` is provably bit-exact IEEE-754 RN.
+- `residual_selects_exact` chooses between `h - 1`, `h` and `h + 1` from an
+  approximate residual, if the residual is far enough from both midpoints. It
+  assumes a normal candidate that is not a power of two and lies within one
+  step.
+- `widen_cr_f32_core` narrows a binary64 root to binary32, if the root is away
+  from the binary32 midpoints and inside the normal range.
+- `f32_widen_sterbenz_lt_exact` compares the binary32 norm with a threshold
+  through exact binary64 squares, without a guard.
 -/
 
 namespace AsIf.HypotExact
 open Grid Format Fused Hypot EFT
 
-/-- Exact algebraic identity for the upper squared-midpoint offset above `h`. -/
+/-- Four times the squared midpoint above `h`. -/
 theorem upper_offset (f : Format) (h : Nat) :
     midpoint4 f.n h = 4 * value f.n h ^ 2 + 4 * value f.n h * spacing f.n h + spacing f.n h ^ 2 := by
   unfold midpoint4
@@ -29,7 +27,7 @@ theorem upper_offset (f : Format) (h : Nat) :
   have hc : spacing f.n h * value f.n h = value f.n h * spacing f.n h := Nat.mul_comm ..
   omega
 
-/-- Exact algebraic identity for the lower squared-midpoint offset below `h` (`h > 0`). -/
+/-- Four times the squared midpoint below `h`. -/
 theorem lower_offset (f : Format) {h : Nat} (hh : 0 < h) :
     midpoint4 f.n (h - 1) + 4 * value f.n h * spacing f.n (h - 1) =
       4 * value f.n h ^ 2 + spacing f.n (h - 1) ^ 2 := by
@@ -43,8 +41,7 @@ theorem lower_offset (f : Format) {h : Nat} (hh : 0 < h) :
     Nat.mul_comm ..
   omega
 
-/-- If `4 * S` lies strictly between `midpoint4(h - 1)` and `midpoint4(h)`,
-then `mag f S = h` exactly (independent of tie parity). -/
+/-- A sum strictly between the midpoints around `h` rounds to `h`. -/
 theorem mag_eq_of_strict_bracket (f : Format) {S h : Nat} (hh0 : 0 < h) (hh : h < f.inf)
     (hlo : midpoint4 f.n (h - 1) < 4 * S) (hhi : 4 * S < midpoint4 f.n h) :
     mag f S = h := by
@@ -56,15 +53,13 @@ theorem mag_eq_of_strict_bracket (f : Format) {S h : Nat} (hh0 : 0 < h) (hh : h 
     omega
   omega
 
-/-- If `4 * S` lies strictly between `midpoint4(h)` and `midpoint4(h + 1)`,
-then `mag f S = h + 1` exactly. -/
+/-- A sum strictly between the next two midpoints rounds to `h + 1`. -/
 theorem mag_eq_succ_of_strict_bracket (f : Format) {S h : Nat} (hh : h + 1 < f.inf)
     (hlo : midpoint4 f.n h < 4 * S) (hhi : 4 * S < midpoint4 f.n (h + 1)) :
     mag f S = h + 1 :=
   mag_eq_of_strict_bracket f (by omega) hh (by simpa using hlo) hhi
 
-/-- If `4 * S` lies strictly between `midpoint4(h - 2)` and `midpoint4(h - 1)`,
-then `mag f S = h - 1` exactly. -/
+/-- A sum strictly between the previous two midpoints rounds to `h - 1`. -/
 theorem mag_eq_pred_of_strict_bracket (f : Format) {S h : Nat} (hh2 : 2 ≤ h) (hh : h < f.inf)
     (hlo : midpoint4 f.n (h - 2) < 4 * S) (hhi : 4 * S < midpoint4 f.n (h - 1)) :
     mag f S = h - 1 := by
@@ -72,16 +67,10 @@ theorem mag_eq_pred_of_strict_bracket (f : Format) {S h : Nat} (hh2 : 2 ≤ h) (
     (by simpa [show h - 1 - 1 = h - 2 by omega] using hlo) hhi
   exact this
 
-/-- Branchless ±1 ULP adjustment soundness:
-Suppose `h` is a normal non-power-of-two candidate (`h > f.n`, `h + 1 < f.inf`,
-so `spacing(h - 1) = spacing(h) = sp`) bracketing `mag f S` within ±1 ULP
-(`midpoint4(h - 2) < 4 * S < midpoint4(h + 1)`), and let `rem : Int` be any
-computed approximation to the exact residual `4 * (S - H²)` with error
-`|rem - 4*(S - H²)| ≤ err` and `thr = 4 * H * sp`.
-Then whenever `| |rem| - thr | > err + sp²`:
-- `rem > thr  → mag f S = h + 1`
-- `rem < -thr → mag f S = h - 1`
-- `-thr < rem < thr → mag f S = h`. -/
+/-- Let `h` be normal, not a power of two and within one step of the result, and let
+`rem` approximate `4 * (S - H²)` within `err`. With `thr = 4 * H * sp`, if `|rem|`
+differs from `thr` by more than `err + sp²`, then `rem > thr` selects `h + 1`,
+`rem < -thr` selects `h - 1` and anything else selects `h`. -/
 theorem residual_selects_exact (f : Format) {S h : Nat} (hh2 : 2 ≤ h) (hh : h + 1 < f.inf)
     (hsp : spacing f.n (h - 1) = spacing f.n h)
     (hbr_lo : midpoint4 f.n (h - 2) < 4 * S) (hbr_hi : 4 * S < midpoint4 f.n (h + 1))
@@ -109,9 +98,7 @@ theorem residual_selects_exact (f : Format) {S h : Nat} (hh2 : 2 ≤ h) (hh : h 
       have hmid_hi : 4 * S < midpoint4 f.n h := by omega
       exact mag_eq_of_strict_bracket f (by omega) (by omega) hmid_lo hmid_hi
 
-/-- Sterbenz precondition for `hypot`: when `0 < ay ≤ ax` and `h` approximates
-`√(ax² + ay²)` with `ax² ≤ h² ≤ 2 * ax²`, Sterbenz's Lemma applies directly to
-`ax²` and `h²`, making `ax2 - h2` exact in floating point! -/
+/-- If `ax² ≤ h² ≤ 2 * ax²`, the difference of the two is on the grid. -/
 theorem hypot_sterbenz_exact (f : Format) {ax2 h2 : Nat}
     (ha : ax2 < f.inf) (hh : h2 < f.inf)
     (hle : value f.n ax2 ≤ value f.n h2) (h2x : value f.n h2 ≤ 2 * value f.n ax2) :
@@ -119,9 +106,9 @@ theorem hypot_sterbenz_exact (f : Format) {ax2 h2 : Nat}
   obtain ⟨d, hd, hv⟩ := EFT.sterbenz f hh ha (by omega) h2x
   exact ⟨d, hd, by unfold distance at hv; omega⟩
 
-/-! ### Widened Binary64 Correctly-Rounded `hypotf` (ISA-Independent) -/
+/-! ### Narrowing a binary64 root -/
 
-/-- Exact grid-unit exponent shift from binary32 (`q = 149`) to binary64 (`q = 1074`): `925`. -/
+/-- The exponent shift between the two grids, 925. -/
 def f32ToF64Shift : Nat := Format.binary64.q - Format.binary32.q
 
 private theorem pow2_le {a b : Nat} (h : a ≤ b) : 2 ^ a ≤ 2 ^ b :=
@@ -133,8 +120,7 @@ private theorem pow2_lt {a b : Nat} (h : a < b) : 2 ^ a < 2 ^ b :=
 private theorem pow2_split {a b c : Nat} (h : a = b + c) : 2 ^ a = 2 ^ b * 2 ^ c := by
   subst h; exact Nat.pow_add 2 b c
 
-/-- Any integer `V = M * 2^E` with `M < 2^53` and `E ≤ 2045` is an exact finite
-binary64 grid value (`u < Format.binary64.inf`). -/
+/-- `M * 2^E` with `M < 2^53` and `E ≤ 2045` is a finite binary64 value. -/
 theorem exact_binary64 {M E : Nat} (hM : M < 2 ^ 53) (hE : E ≤ 2045) :
     ∃ u < Format.binary64.inf, value Format.binary64.n u = M * 2 ^ E := by
   by_cases h0 : M = 0
@@ -202,7 +188,7 @@ theorem f32_value_decomp {a : Nat} (ha : a < Format.binary32.inf) :
   refine ⟨M, E, ?_, by omega, rfl⟩
   dsimp only [M]; split <;> omega
 
-/-- Every finite binary32 magnitude widens EXACTLY to a finite binary64 magnitude. -/
+/-- A finite binary32 magnitude is a binary64 value. -/
 theorem widen_f32_exact {a : Nat} (ha : a < Format.binary32.inf) :
     ∃ u < Format.binary64.inf,
       round .binary64 1 (value Format.binary32.n a * 2 ^ f32ToF64Shift) = u ∧
@@ -217,7 +203,7 @@ theorem widen_f32_exact {a : Nat} (ha : a < Format.binary32.inf) :
   rw [hveq, ← hvu]
   simpa using round_exact .binary64 (d := 1) (by decide) (Nat.le_of_lt hu)
 
-/-- The square of any finite binary32 magnitude is EXACT in binary64 (`vmulpd` has 0 rounding error!). -/
+/-- The square of a finite binary32 magnitude is a binary64 value. -/
 theorem widen_f32_sq_exact {a : Nat} (ha : a < Format.binary32.inf) :
     ∃ p < Format.binary64.inf,
       round .binary64 (2 ^ Format.binary64.q) ((value Format.binary32.n a * 2 ^ f32ToF64Shift) ^ 2) = p ∧
@@ -451,13 +437,9 @@ private theorem upper_gap_alg (R s : Nat) :
 
 private theorem two_mul_sq (A : Nat) : (2 * A) ^ 2 = 4 * A ^ 2 := Nat.mul_pow 2 A 2
 
-/-- **Widened Binary64 Correctly-Rounded `hypotf` Core Theorem (ISA-Independent)**:
-If `s = RN_64(S32 * 2^(2*925) / 2^1074)` (`vmulpd` exact + `vfmadd231pd`) and
-`r = √_64(s)` (`vsqrtpd`) satisfies the three cheap unsigned checks:
-- `0x3810000000000000 ≤ r` (`r ≥ 2^-126`, no binary32 subnormal),
-- `r < 0x47efffff00000000` (`r` safely below binary32 overflow),
-- `4 < (r - 0x0ffffffe) % 2^29` (`r` is ≥ 3 binary64 ULPs from every binary32 halfway point),
-then narrowing `r` to binary32 gives the EXACT IEEE-754 `Hypot.mag .binary32 S32`! -/
+/-- Let `s` be the rounded binary64 sum and `r` its rounded root. If
+`2^-126 ≤ r`, `r` is below the overflow limit and `r` is at least three binary64
+steps from every binary32 midpoint, narrowing `r` gives the rounded norm. -/
 theorem widen_cr_f32_core {S32 s r : Nat}
     (hs : s = round .binary64 (2 ^ Format.binary64.q) (S32 * (2 ^ f32ToF64Shift) ^ 2))
     (hs_fin : s < Format.binary64.inf)
@@ -552,7 +534,7 @@ theorem widen_cr_f32_core {S32 s r : Nat}
     · unfold value Format.binary64
       rw [ite_eq_right hsn]
       exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-  -- Step 5: `value(r - 2)^2 < S < value(r + 2)^2`!
+  -- Step 5: `value(r - 2)^2 < S < value(r + 2)^2`
   let R0 := value Format.binary64.n (r - 2)
   let R1 := value Format.binary64.n (r - 1)
   let R2 := value Format.binary64.n r
@@ -728,7 +710,7 @@ theorem widen_cr_f32_core {S32 s r : Nat}
       rw [← Nat.add_assoc] at h1
       exact Nat.lt_of_le_of_lt hle (Nat.lt_of_lt_of_le h1 hgap)
     exact Nat.lt_of_mul_lt_mul_left h4S
-  -- Step 6: Chain `mLo < r - 2`, `r + 2 < mHi`, divide out `(2^925)^2`, and apply `mag_eq_of_strict_bracket`!
+  -- Step 6: Chain `mLo < r - 2`, `r + 2 < mHi`, divide out `(2^925)^2`, and apply `mag_eq_of_strict_bracket`
   have hvmLo : value Format.binary64.n mLo < R0 := increasing Format.binary64.nt hmLo_lt'
   have hvmHi : R4 < value Format.binary64.n mHi := increasing Format.binary64.nt hmHi_gt
   have hlo32 : midpoint4 Format.binary32.n (h - 1) < 4 * S32 := by
@@ -750,7 +732,7 @@ theorem widen_cr_f32_core {S32 s r : Nat}
   exact (mag_eq_of_strict_bracket .binary32 (Nat.lt_of_lt_of_le (by decide) hh_lo)
     (Nat.lt_trans hh_hi (by decide)) hlo32 hhi32).symm
 
-/-! ### Exact Widened Binary64 Sterbenz Midpoint Comparison (`hypotf(x, y) < r`) -/
+/-! ### Comparing through binary64 -/
 
 /-- Adjacent mantissas share a power of two even at a binade boundary.
 The final pair includes the virtual finite point at the infinity code. -/
@@ -802,16 +784,14 @@ theorem midpoint_square {i : Nat} (hi : i < Format.binary32.inf) :
     Nat.mul_assoc ((2 * M + 1) ^ 2), ← Nat.pow_add, ← Nat.pow_add, ← Nat.pow_add,
     ← Nat.add_assoc, hexp]
 
-/-- For any finite positive binary32 threshold `r` (`0 < r < Format.binary32.inf`),
-the squared rounding midpoint `((value32(r - 1) + value32(r)) / 2)^2` is an EXACT
-finite binary64 grid value (`m2 < Format.binary64.inf`, 50 mantissa bits ≤ 53). -/
+/-- The squared midpoint below a finite positive `r` is a finite binary64 value. -/
 theorem widen_f32_midpoint_sq_exact {r : Nat} (hr0 : 0 < r) (hr : r < Format.binary32.inf) :
     ∃ m2 < Format.binary64.inf,
       4 * (value Format.binary64.n m2 * 2 ^ Format.binary64.q) =
         midpoint4 Format.binary32.n (r - 1) * (2 ^ f32ToF64Shift) ^ 2 := by
   exact midpoint_square (Nat.lt_trans (Nat.sub_lt hr0 (by decide)) hr)
 
-/-- Whenever `a < r`, the widened binary64 square `pa` is strictly below the squared midpoint `m2`. -/
+/-- If `a < r`, the square of `a` is below the squared midpoint. -/
 theorem f32_widen_pa_lt_m2 {a r pa m2 : Nat}
     (hr0 : 0 < r) (har : a < r)
     (hpa : value Format.binary64.n pa * 2 ^ Format.binary64.q = (value Format.binary32.n a * 2 ^ f32ToF64Shift) ^ 2)
@@ -838,15 +818,10 @@ theorem f32_widen_pa_lt_m2 {a r pa m2 : Nat}
     exact Nat.mul_lt_mul_of_pos_right hsq (Nat.pow_pos (Nat.pow_pos (by decide)))
   exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_mul_lt_mul_left hmul)
 
-/-- **Exact Widened Binary64 Sterbenz Comparison Theorem (ISA-Independent)**:
-For EVERY finite binary32 `(a, b, r)` with `0 < r < Format.binary32.inf` and
-`b ≤ a < r`, let `pa, pb` be the exact binary64 squares of `a, b` (`vmulpd`),
-`m2` be the exact binary64 squared midpoint `((r-1 + r)/2)^2`, and
-`diff = round .binary64 1 (value64 m2 - value64 pa)` (`vsubpd` / `vfmsub231pd`).
-Then:
-- When `r` has even bits (`(r - 1) % 2 = 1`): `mag .binary32 (a² + b²) < r ↔ pb < diff`
-- When `r` has odd bits (`(r - 1) % 2 = 0`): `mag .binary32 (a² + b²) < r ↔ pb ≤ diff`
-Zero `sqrt`, zero division, zero rounding error across ALL `2^96` binary32 triples! -/
+/-- Let `b ≤ a < r`, with exact binary64 squares `pa` and `pb` and exact squared
+midpoint `m2`. The norm is below `r` exactly when `pb < m2 - pa`, or
+`pb ≤ m2 - pa` for odd `r`. The subtraction is rounded and the statement still
+holds for every such triple. -/
 theorem f32_widen_sterbenz_lt_exact {a b r pa pb m2 : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)
     (hba : b ≤ a) (har : a < r)
@@ -920,7 +895,7 @@ theorem f32_widen_sterbenz_lt_exact {a b r pa pb m2 : Nat}
     exact Nat.le_of_not_lt fun hgt =>
       Nat.not_lt_of_le hvpb (increasing Format.binary64.nt hgt)
   by_cases hst : value Format.binary64.n m2 ≤ 2 * value Format.binary64.n pa
-  · -- Case 1 (Sterbenz): `m2 - pa` is EXACT in binary64!
+  · -- Case 1 (Sterbenz): `m2 - pa` is exact in binary64
     obtain ⟨d, hd, hvd⟩ := hypot_sterbenz_exact .binary64 hpa_fin hm2_fin (Nat.le_of_lt hpa_lt_m2) hst
     have hdiff_eq : diff = d := by
       dsimp only [diff]
@@ -959,7 +934,7 @@ theorem f32_widen_sterbenz_lt_exact {a b r pa pb m2 : Nat}
     · intro heven
       rw [hmag_iff, hpb_le_diff, ← hle_iff]
       unfold AboveSq; omega
-  · -- Case 2 (Far-inside): `2 * value64 pa < value64 m2` -> BOTH math and `pb < diff` are TRUE!
+  · -- Case 2 (Far-inside): `2 * value64 pa < value64 m2` -> both sides are true
     have hfar : 2 * value Format.binary64.n pa < value Format.binary64.n m2 := Nat.lt_of_not_ge hst
     have hvb_le_va : value Format.binary64.n pb ≤ value Format.binary64.n pa := by
       rcases Nat.eq_or_lt_of_le hpb_le_pa with heq | hlt
@@ -992,7 +967,7 @@ theorem f32_widen_sterbenz_lt_exact {a b r pa pb m2 : Nat}
           rw [hpa0, show value Format.binary64.n 0 = 0 from rfl, Nat.sub_zero]
           simpa using round_exact .binary64 (d := 1) (by decide) (Nat.le_of_lt hm2_fin)
         rw [hpa0, hdiff_m2]; exact hm2_pos
-      · -- `a > 0`: `2^(2*Ea + 774)` divides both `value64 pa` and `value64 m2`, giving a ≥ 4 ULP gap!
+      · -- `a > 0`: `2^(2*Ea + 774)` divides both `value64 pa` and `value64 m2`, so they differ by at least four units in the last place
         let Ma := (if a / 2 ^ 23 = 0 then 0 else 2 ^ 23) + a % 2 ^ 23
         let Ea := a / 2 ^ 23 - 1
         let Mr := (if (r - 1) / 2 ^ 23 = 0 then 0 else 2 ^ 23) + (r - 1) % 2 ^ 23

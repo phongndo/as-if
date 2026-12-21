@@ -2,21 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.FFTBflyNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Cooley-Tukey Radix-2 FFT Butterfly Verification**
-(`AsIf.RISCV.FFTBflyRVV`) + **9th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Radix-2 FFT butterfly on split real and imaginary parts, one e32,m1 step: the
+86 bytes of `as_if_fft_bfly_rvv_step` (`kernels/riscv/fft_bfly_rvv.S`).
 
-  **`x86-64 AVX-512F (124 B) == ARM64 NEON (96 B) == RISC-V RVV 1.0 (86 B)`**
+`rvv_fft_bfly_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-1. Decodes all 86 raw ELF `.text` bytes of `as_if_fft_bfly_rvv_step`
-   (`kernels/riscv/fft_bfly_rvv.S`, SHA-256 `6f49c898b5c7c622...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_fft_bfly_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`, with full memory frame isolation outside
-   `[ar..ar+4vl) ∪ [ai..ai+4vl) ∪ [br..br+4vl) ∪ [bi..bi+4vl)` and LP64D ABI
-   callee-saved register preservation.
-3. Proves **`rvv_fft_bfly_eq_neon`** (`rfl` across all $2^{32}$ inputs including NaNs!)
-   and **`three_isa_fft_bfly_equiv`** equating all 3 raw ELF/Mach-O binaries!
+The RVV and NEON lane functions have the same definition.
+`three_isa_fft_bfly_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.FFTBflyRVV
@@ -82,7 +77,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Strictly unfused RISC-V RVV 1.0 Cooley-Tukey radix-2 butterfly lane. -/
+/-- Lane function of the RVV leaf. Every operation is rounded separately. -/
 def fftBflyRvv (ar ai br bi wr wi : DWord) : (DWord × DWord) × (DWord × DWord) :=
   let tr := fsub32 (fmul32 br wr) (fmul32 bi wi)
   let ti := fadd32 (fmul32 br wi) (fmul32 bi wr)
@@ -179,12 +174,8 @@ theorem rvv_fft_bfly_eq_neon (ar ai br bi wr wi : DWord) :
     fftBflyRvv ar ai br bi wr wi = AsIf.AArch64.FFTBflyNEON.fftBflyNeon ar ai br bi wr wi :=
   rfl
 
-/-- **9th Complete 3-ISA Raw-ELF Equivalence Pillar (`Cooley-Tukey Radix-2 FFT Butterfly`)**:
-  - **x86-64 AVX-512F** (`AsIf.X86.FFTBfly.bytesBfly16`, 124 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.FFTBflyNEON.bytes`, 96 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.FFTBflyRVV.bytes`, 86 B, VLA for all `VLEN ≥ 128`)
-All 3 raw decoded binaries produce bit-for-bit identical 4-word IEEE-754 complex butterfly
-outputs across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_fft_bfly_equiv (ar ai br bi wr wi : DWord)
     (har : AsIf.AArch64.EFTDot2NEON.isFinite32 ar) (hai : AsIf.AArch64.EFTDot2NEON.isFinite32 ai)
     (hbr : AsIf.AArch64.EFTDot2NEON.isFinite32 br) (hbi : AsIf.AArch64.EFTDot2NEON.isFinite32 bi)

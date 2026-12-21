@@ -2,19 +2,18 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.LayerNorm
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON LayerNorm Pass-1 (Sum) & Pass-2 (Centered Variance)**
-Verification (`AsIf.AArch64.LayerNormNEON`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+LayerNorm sum and centered-variance passes, a loop over four-lane vectors: the
+32 bytes of `as_if_layernorm_sum_neon_loop` and 40 bytes of
+`as_if_layernorm_var_neon_loop` (`kernels/aarch64/layernorm_neon.S`).
 
-1. Decodes all 32 raw ARM64 ELF/Mach-O `.text` bytes of `as_if_layernorm_sum_neon_loop`
-   (`kernels/aarch64/layernorm_neon.S`, SHA-256 `f5856d10597fa4ed...`) and all 40 raw
-   bytes of `as_if_layernorm_var_neon_loop` (SHA-256 `f21a8f825aaa79b8...`) via
-   `AsIf.AArch64.ISA.decodeAt`.
-2. Proves arbitrary-`n` `ISA.Run` termination, AAPCS64 callee-saved register preservation,
-   full memory frame isolation outside `[acc, acc + 16)`, and exact lane-wise
-   `layernorm_sum_neon_loop_correct` and `layernorm_var_neon_loop_correct`.
-3. Proves **`neon_layernorm_sum_eq_avx512`** and **`neon_layernorm_var_eq_avx512`**:
-   bit-for-bit identical per-lane semantics to the 61-byte and 91-byte Zen 5 AVX-512F
-   binaries (`AsIf.X86.LayerNorm.{sumStep16, varStep16}`) across all finite binary32 inputs!
+`layernorm_sum_neon_loop_correct` and `layernorm_var_neon_loop_correct` assume
+nonwrapping buffers and the listed aliasing conditions, and cover any vector
+count below 2^64: termination, preserved registers, memory outside the outputs
+and every stored lane.
+
+`neon_layernorm_sum_eq_avx512` and `neon_layernorm_var_eq_avx512` equate the
+lane arithmetic with the x86 model when the listed inputs and intermediate
+results are finite.
 -/
 
 namespace AsIf.AArch64.LayerNormNEON
@@ -157,10 +156,8 @@ private theorem sum_loop_run :
     · intro r hr1 hr2; rw [hreg_ih r hr1 hr2, he_reg r hr1 hr2]
     · rw [hmem_ih, he_x0, he_mem, hx1_16, he_v0]; rfl
 
-/-- End-to-end **Raw-Binary ARM64 NEON LayerNorm Pass-1 Sum Theorem** (32 B ELF/Mach-O):
-For arbitrary `n < 2^64`, executing the exact 32 decoded ARM64 bytes updates
-`acc[0..3]` to `sumFold4Neon s.mem x n acc0`, preserves all callee-saved registers,
-and leaves every byte outside `[acc, acc + 16)` untouched. -/
+/-- Modeled execution of the 32 bytes of `as_if_layernorm_sum_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem layernorm_sum_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx2 : s.x x2 = BitVec.ofNat 64 n)
@@ -321,10 +318,8 @@ private theorem var_loop_run (mu : DWord) :
     · intro r hr1 hr2; rw [hreg_ih r hr1 hr2, he_reg r hr1 hr2]
     · rw [hmem_ih, he_x0, he_mem, hx1_16, he_v0]; rfl
 
-/-- End-to-end **Raw-Binary ARM64 NEON LayerNorm Pass-2 Centered-Variance Theorem** (40 B ELF/Mach-O):
-For arbitrary `n < 2^64` and `mu = v0[0]`, executing the exact 40 decoded ARM64 bytes updates
-`acc[0..3]` to `varFold4Neon mu s.mem x n acc0`, preserves all callee-saved registers,
-and leaves every byte outside `[acc, acc + 16)` untouched. -/
+/-- Modeled execution of the 40 bytes of `as_if_layernorm_var_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem layernorm_var_neon_loop_correct (s : State) (n : Nat)
     (hn : n < 2 ^ 64)
     (hx2 : s.x x2 = BitVec.ofNat 64 n)
@@ -397,7 +392,7 @@ theorem layernorm_var_neon_loop_correct (s : State) (n : Nat)
       rw [hmem_ih, he_x0, he_mem']
       exact storeVec4_outside s.mem (s.x x0).toNat p _ hp
 
-/-! ### 3. Cross-ISA Raw-Binary Equivalence (`ARM64 NEON == x86-64 AVX-512F`) -/
+/-! ### Lane equality with AVX-512 -/
 
 private theorem read_finite_is_finite (w : DWord) (h : EFTDot2NEON.isFinite32 w) :
     ∃ v z, AsIf.Fused.read .binary32 w.toNat = .finite v z := by
@@ -420,13 +415,15 @@ theorem fma32_eq_x86 (a b c : DWord)
     AsIf.Fused.fma, hra, hrb, hrc, Bool.false_eq_true, ↓reduceIte]
   rfl
 
-/-- **Cross-ISA Raw-Binary `LayerNorm` Pass-1 Sum Equivalence (`ARM64 NEON 32 B == x86-64 AVX-512F 61 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_layernorm_sum_eq_avx512 (acc x : DWord)
     (hacc : EFTDot2NEON.isFinite32 acc) (hx : EFTDot2NEON.isFinite32 x) :
     sumLaneNeon acc x = AsIf.X86.ISA.FloatOps.add32 acc x :=
   EFTDot2NEON.fadd32_eq_x86 acc x hacc hx
 
-/-- **Cross-ISA Raw-Binary `LayerNorm` Pass-2 Variance Equivalence (`ARM64 NEON 40 B == x86-64 AVX-512F 91 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_layernorm_var_eq_avx512 (mu acc x : DWord)
     (hmu : EFTDot2NEON.isFinite32 mu)
     (hacc : EFTDot2NEON.isFinite32 acc)

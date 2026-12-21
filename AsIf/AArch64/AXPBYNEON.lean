@@ -2,9 +2,15 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.AXPBY
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused BLAS Level-1 `AXPBY`**
-(`AsIf.AArch64.AXPBYNEON`, `kernels/aarch64/axpby_neon.S`, 48 bytes,
-SHA-256 `35280dba51eb51b2...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Linear combination `alpha * x + beta * y`, a loop over four-lane vectors: the
+48 bytes of `as_if_axpby_neon_loop` (`kernels/aarch64/axpby_neon.S`).
+
+`neon_axpby_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_axpby_eq_avx512` equates the lane arithmetic with the x86 model when the
+listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.AXPBYNEON

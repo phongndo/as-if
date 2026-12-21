@@ -2,20 +2,10 @@ import AsIf.AArch64.ISA
 import AsIf.X86.QuantDot
 
 /-!
-End-to-end **Raw-Binary ARM64 `SDOT` Machine-Code Verification & Cross-ISA
-Equivalence** (`AsIf.AArch64.QuantDotSDOT`).
-
-1. Decodes the exact 36-byte ARMv8.4-A NEON `SDOT` kernel `as_if_arm64_sdot_block32`
-   (`kernels/aarch64/quantdot_sdot.S`) via `AsIf.AArch64.ISA.decodeBytes`.
-2. Proves `sdot_block32_exact_intDot`: summing the 4 stored `int32` output lanes
-   at `[x2 .. x2 + 16)` equals **EXACTLY `AsIf.QuantDot.intDot qw qx`** for EVERY
-   32-element `Q4_0` weight vector `qw ∈ [-8, 7]` and `Q8_0` activation vector
-   `qx ∈ [-128, 127]` with zero `int32` wraparound.
-3. Proves **`sdot_eq_vnni_block32` (Cross-ISA Raw-Binary Equivalence Theorem)**:
-   The decoded 36-byte **ARM64 `SDOT`** kernel (Apple M5 Pro) and the decoded
-   47-byte **x86-64 AVX-512 VNNI `VPDPBUSD`** kernel (`AsIf.X86.QuantDot.bytes`,
-   AMD Zen 5) compute the **exact same signed integer dot product** for every
-   possible `Q4_0 × Q8_0` block!
+The signed byte dot product `as_if_arm64_sdot_block32` from
+`kernels/aarch64/quantdot_sdot.S`, decoded from its 36 bytes. The sum of the
+four stored lanes is the integer dot product of 32 weights in `[-8, 7]` and 32
+signed bytes. The last theorem relates it to the accumulator of the x86 kernel.
 -/
 
 namespace AsIf.AArch64.QuantDotSDOT
@@ -120,7 +110,7 @@ private theorem mul_bound_s4_s8 {w x : Int} (hw1 : -8 ≤ w) (hw2 : w ≤ 7)
     rw [Int.sub_mul, Int.mul_sub, Int.mul_sub]; omega
   omega
 
-/-- Exact symbolic output of each of the 4 stored `int32` lanes of `as_if_arm64_sdot_block32`. -/
+/-- The four stored lanes. -/
 theorem eval_lane (s : State) (i : Fin 4) :
     let final := eval s ops
     let w := (s.x x0).toNat
@@ -142,10 +132,8 @@ theorem eval_lane (s : State) (i : Fin 4) :
   rw [hmem]
   exact loadVec4_storeVec4_same s.mem (s.x x2).toNat _ i
 
-/-- **End-to-End Raw-Binary ARM64 `SDOT` `Q4_0 × Q8_0` Block-32 Theorem**:
-Decoding and executing the exact 36 bytes of `as_if_arm64_sdot_block32` and summing
-the 4 stored `int32` lanes at `[x2 .. x2 + 16)` produces **EXACTLY `AsIf.QuantDot.intDot qw qx`**
-with zero `int32` wraparound! -/
+/-- The sum of the stored lanes is `intDot`, for weights in `[-8, 7]` and any signed
+bytes. -/
 theorem sdot_block32_exact_intDot (s : State)
     (qw : List Int) (hqw_len : qw.length = 32)
     (hqw_range : ∀ v ∈ qw, -8 ≤ v ∧ v ≤ 7)
@@ -261,12 +249,9 @@ theorem sdot_block32_exact_intDot (s : State)
     (fun k => memS8 s.mem (w + k.val))
     (fun k => memS8 s.mem (x + k.val))).symm
 
-/-- **Cross-ISA Raw-Binary Equivalence Theorem (`sdot_eq_vnni_block32`)**:
-For EVERY 32-element `Q4_0 × Q8_0` block `(qw, qx)`:
-- The decoded 36-byte **ARM64 `SDOT`** kernel (`as_if_arm64_sdot_block32`, Apple M5 Pro)
-- And the decoded 47-byte **x86-64 AVX-512 VNNI `VPDPBUSD`** kernel
-  (`AsIf.X86.QuantDot.bytes`, AMD Zen 5)
-compute the **EXACT SAME SIGNED INTEGER**! -/
+/-- For the same weights and activations, the sum equals the one computed from
+`vnniAcc`. The x86 side is the accumulator, which
+`QuantDot.vnni_dot64_loop_correct` connects to the code. -/
 theorem sdot_eq_vnni_block32
     (sArm : State) (memX86 : AsIf.X86.Memory) (wuX86 qxX86 base : Nat)
     (hbase : base + 8 ≤ 16)

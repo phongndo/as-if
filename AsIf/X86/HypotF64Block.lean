@@ -3,21 +3,13 @@ import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
 
 /-!
-End-to-end machine-code verification of `as_if_hypotf_lt_f64_block8` (130 bytes,
-AVX-512 branchless widened binary64 Sterbenz 8-lane FP32 `hypotf(x, y) < r`
-kernel from `kernels/x86_64/hypot_lt.S`).
+The norm comparison `as_if_hypotf_lt_f64_block8` from
+`kernels/x86_64/hypot_lt.S`, decoded from its 130 bytes. It compares binary32
+inputs in binary64 and needs no fallback.
 
-Directly decodes the exact 130-byte ELF `.text` sequence via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   return and callee-saved register contract (`Core.Returns`).
-2. Read/stack permission safety and ZERO memory writes (`s'.mem = s.mem`).
-3. For EVERY lane `i : Fin 8`, EVERY arbitrary 32-bit IEEE-754 pair `(x_i, y_i)`
-   (including NaNs, ±∞, ±0, subnormals, `FLT_MAX`, and Pythagorean ties), and
-   EVERY positive finite binary32 threshold `r32` (both even AND odd bit parity):
-   bit `i` of the returned 8-bit mask in `RAX` equals exact IEEE-754-2019
-   `ordLt .binary32 (hypot .binary32 qnan32 x_i y_i) r32` with ZERO ambiguity
-   and ZERO fallback!
+`f64_block8_correct` gives a terminating run that returns by the ABI and writes
+no memory. Every result bit is the rounded `sqrt (x² + y²) < r32`. The caller
+must supply the exact squared midpoint as a finite binary64 value.
 -/
 
 namespace AsIf.X86.HypotF64Block
@@ -76,7 +68,7 @@ private def ops_odd : List Instr :=
     .kmovWToGPR rax k2,
     .vzeroupper ]
 
-/-- Kernel-checked decoding of all 3 basic blocks in `as_if_hypotf_lt_f64_block8`. -/
+/-- The three basic blocks decode. -/
 theorem decode_0   : decodeAt bytesF64Block8 0   = some (ops_0,    .jcc .nz 115 100) := by decide +kernel
 theorem decode_100 : decodeAt bytesF64Block8 100 = some (ops_even, .ret)             := by decide +kernel
 theorem decode_115 : decodeAt bytesF64Block8 115 = some (ops_odd,  .ret)             := by decide +kernel
@@ -84,7 +76,7 @@ theorem decode_115 : decodeAt bytesF64Block8 115 = some (ops_odd,  .ret)        
 private theorem evalAddr_addrOf (s : Machine) (r : Reg) : evalAddr s (addrOf r) = s.reg r := by
   simp [evalAddr, addrOf]
 
-/-! ### Bit-level IEEE-754 bridges -/
+/-! ### Widened arithmetic -/
 
 private theorem pow_f32ToF64Shift :
     2 ^ (Format.binary64.q - Format.binary32.q) = 2 ^ f32ToF64Shift :=
@@ -418,8 +410,8 @@ private theorem sub64_pos_finite {m2 pa : Nat} (hm2 : m2 < Format.binary64.inf) 
     hrm, hrp, hadd, hscale, hwrite,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hdiff_le hm64)]
 
-/-- Exact lane-level correctness of the widened binary64 Sterbenz pipeline for ALL
-`2^64` binary32 input pairs `(wx, wy)` and ALL positive finite `r32` (both parities!). -/
+/-- One lane, for every pair of words. An even threshold uses `<` in the last
+comparison and an odd one `≤`, because a tie rounds to the even word. -/
 theorem lane_f64_sterbenz_exact {r32 m2 : Nat}
     (hr0 : 0 < r32) (hr : r32 < Format.binary32.inf)
     (hm2_fin : m2 < Format.binary64.inf)
@@ -631,14 +623,6 @@ private theorem buildMask8_and_ffff (f : Fin 8 → Bool) :
   change (buildMask8 f).toNat &&& (2 ^ 16 - 1) = (buildMask8 f).toNat
   rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
 
-/-- **End-to-End Machine-Code Verification of `as_if_hypotf_lt_f64_block8` (130 bytes)**:
-For ANY initial machine state `s` with valid inputs `(x, y)` (32 bytes readable each),
-valid stack, `xmm0 = f32ToF64 r32`, `xmm1 = m2` (exact squared midpoint of `r32`),
-and `edx` matching `r32 % 2` parity:
-- Execution terminates uniquely (`Run bytesF64Block8 p s s'`) with `Core.Returns s s'`,
-- Memory is completely unmodified (`s'.mem = s.mem`),
-- For ALL 8 lanes `i : Fin 8` and ALL `2^64` IEEE-754 input pairs `(x[i], y[i])`:
-  bit `i` of `RAX` equals exact IEEE-754 `hypotf(x[i], y[i]) < r32`! -/
 private theorem eval_ops0_summary (s : Machine) :
     let s1 := eval s ops_0
     let r64 := (s.zmm z0).toQWord ⟨0, by decide⟩
@@ -663,6 +647,10 @@ private theorem eval_ops0_summary (s : Machine) :
   intro reg hne
   simp [hne]
 
+/-- The eight-lane block, for every pair of words and every finite positive
+threshold `r32`. `xmm0` holds the widened threshold, `xmm1` the squared midpoint
+below it and `edx` its parity. Every bit of `RAX` is the rounded comparison. No
+lane is flagged and memory is unchanged. -/
 theorem f64_block8_correct (s : Machine) (p : Permissions)
     {r32 m2 : Nat} (hr0 : 0 < r32) (hr : r32 < Format.binary32.inf)
     (hm2_fin : m2 < Format.binary64.inf)

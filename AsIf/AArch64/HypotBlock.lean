@@ -2,14 +2,11 @@ import AsIf.AArch64.ISA
 import AsIf.Optimizations.HypotCompare
 
 /-!
-End-to-end ELF machine-code verification of `as_if_hypotf_lt_block4`
-(`kernels/aarch64/hypot_lt.S`, 80 bytes, cross-assembled with Clang 23
-`--target=aarch64-unknown-linux-gnu`) in `AsIf.AArch64.ISA`.
-
-Proves that for ALL 4 NEON lanes `i : Fin 4`, ALL binary32 inputs `(x_i, y_i)`,
-and ANY valid guard parameters `(r, cut, cap, dcap, eps)` satisfying
-`AsIf.HypotCompare.fma2_uniform_guard_of_bound`:
-whenever `amb_out[i] = 0`, `lt_out[i] = 0xffffffff ↔ hypot(x_i, y_i) < r`.
+The guarded norm comparison `as_if_hypotf_lt_block4` from
+`kernels/aarch64/hypot_lt.S`, decoded from its 80 bytes. For each of the four
+lanes, if `amb_out[i]` is zero, `lt_out[i]` is all ones when the rounded
+`sqrt (x² + y²)` is below `r` and zero otherwise. Flagged lanes are left to the
+caller, who must supply valid guard parameters.
 -/
 
 namespace AsIf.AArch64.HypotBlock
@@ -85,11 +82,9 @@ private theorem fma32_eq_nat (a b c : DWord) :
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
   exact Fused.write_bound (by decide) .nearest _
 
-/-- End-to-end AArch64 NEON ELF machine-code correctness theorem for `as_if_hypotf_lt_block4`:
-decoding the exact 80-byte ELF `.text` image and running it on disjoint `lt_out`/`amb_out`
-buffers produces 4 lane masks such that for EVERY lane `i : Fin 4` and EVERY binary32
-pair `(x_i, y_i)`: whenever `amb_out[i] = 0`, `lt_out[i] = 0xffffffff ↔ hypot(x_i, y_i) < r`
-and `lt_out[i] = 0 ↔ hypot(x_i, y_i) < r` is false. -/
+/-- The four lanes for every pair of words. The hypotheses are those of
+`AsIf.HypotCompare.fma2_uniform_guard_of_bound`, and the output buffers must not
+overlap. -/
 theorem block4_correct (s : State)
     {r cut cap dcap eps : Nat}
     (hr0 : 0 < r) (hr : r < Format.binary32.inf)

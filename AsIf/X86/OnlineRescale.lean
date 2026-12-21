@@ -2,22 +2,17 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.OnlineSoftmax
 
 /-!
-End-to-end ELF machine-code verification of `as_if_online_rescale_add16`
-(`kernels/x86_64/online_rescale.S`, 40 bytes, AVX-512 `VSCALEFPS` + `VADDPS`).
+Rescale by a power of two and add, for online softmax: the 40 bytes of
+`as_if_online_rescale_add16` (`kernels/x86_64/online_rescale.S`), using
+`VSCALEFPS` and `VADDPS` on 16 lanes.
 
-Directly decodes the exact 40-byte ELF `.text` sequence via `AsIf.X86.ISA.decodeAt`
-and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   callee-saved register and stack-return contract (`Core.Returns`).
-2. Exact 64-byte memory frame preservation (ONLY `acc[0..15]` is written).
-3. Exact lane semantics across all 16 binary32 lanes `i : Fin 16`:
-   `acc'[i] = IEEE754.fadd .binary32 .rn nan (scaleDown .binary32 acc[i] s) tile[i]`
-   whenever `neg_delta` encodes the negative integer `-s` and `acc[i]` stays normal
-   under `2^(-s)`.
-4. **2-Pass Equivalence Corollary**:
-   Shifting the machine-code output of `as_if_online_rescale_add16` by any subsequent
-   power-of-two shift `2^(-d)` produces the **exact same 16-lane IEEE-754 bit vector**
-   as 2-pass global FlashAttention (`fadd (scaleDown acc (s + d)) (scaleDown tile d)`).
+Under the access and disjointness hypotheses, and when `xmm0` holds the
+negative integer `-s`, `rescale_add16_correct` shows that the decoded bytes
+return under the System V contract and write only the 64-byte accumulator. In
+a lane whose accumulator stays normal under `2^(-s)` the result is `fadd
+(scaleDown acc s) tile`. If the scaled operands and sum also stay normal under
+a further `2^(-d)`, scaling the result equals adding the operands after
+scaling.
 -/
 
 namespace AsIf.X86.OnlineRescale
@@ -121,16 +116,9 @@ private theorem eval_ops_summary (s : Machine) :
   simp [ops, eval, ISA.step, evalAddr_addrOf, evalVecSrc, applyMask32, maskActive,
     ZVal.broadcast32, fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, k0, z0, z1, z2, rdi, rsi]
 
-/-- **End-to-End Machine-Code Theorem for `as_if_online_rescale_add16` (40 B ELF `.text`)**:
-Executing the exact decoded Zen 5 AVX-512 ELF bytes on any valid read/write buffers
-`(acc, tile)` and negative integer exponent shift `neg_delta = -s` in `xmm0`:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY the 64-byte `acc` buffer (all other memory preserved).
-3. For EVERY lane `i : Fin 16` whose `acc[i]` stays normal under `2^(-s)`:
-   `acc'[i] = IEEE754.fadd .binary32 .rn nan (scaleDown .binary32 acc[i] s) tile[i]`,
-   and for any subsequent power-of-two shift `d` keeping intermediates normal,
-   `scaleDown acc'[i] d = fadd (scaleDown acc[i] (s + d)) (scaleDown tile[i] d)`
-   — **bit-for-bit identical to 2-pass global FlashAttention!** -/
+/-- Modeled execution of the 40 bytes of `as_if_online_rescale_add16`: return
+contract, memory frame and the value in every lane. The lane results need the
+stated normal-range conditions. -/
 theorem rescale_add16_correct {p : Permissions} {s : Machine}
     (sShift : Nat)
     (hpacc_r : ∀ i : Fin 16, p.read ((s.reg rdi).toNat + 4 * i.val) 4)
@@ -185,7 +173,7 @@ theorem rescale_add16_correct {p : Permissions} {s : Machine}
     intro a hna
     change (eval s ops).mem a = s.mem a
     rw [hmem, writeZMM_ne (by omega)]
-  · -- Per-lane exact IEEE-754 & 2-pass FlashAttention equivalence!
+  · -- Per-lane exact IEEE-754 & 2-pass FlashAttention equivalence
     intro i acc_i tile_i out_i ha_norm ha_fin
     have hout : out_i = add32 (scalef32 .rn acc_i (s.zmm z0 ⟨0, by decide⟩)) tile_i := by
       change readD (eval s ops).mem ((s.reg rdi).toNat + 4 * i.val) = _

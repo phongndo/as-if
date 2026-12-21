@@ -2,11 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.AdamWMomentsNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Strictly-Unfused Deterministic AdamW First & Second
-Moment EMA Update** (`AsIf.RISCV.AdamWMomentsRVV`, `kernels/riscv/adamw_moments_rvv.S`,
-70 bytes, SHA-256 `6253c4012bda8039...`) + **13th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+AdamW first and second moment update, one e32,m1 step: the 70 bytes of
+`as_if_adamw_moments_rvv_step` (`kernels/riscv/adamw_moments_rvv.S`).
 
-  **`x86-64 AVX-512F (100 B) == ARM64 NEON (80 B) == RISC-V RVV 1.0 VLA (70 B)`**
+`rvv_adamw_moments_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_adamw_moments_equiv` adds the x86 lane function when the listed
+inputs and intermediate results are finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.AdamWMomentsRVV
@@ -131,11 +136,8 @@ theorem rvv_adamw_moments_eq_neon (b1 om1 b2 om2 m v g : DWord) :
     adamwLaneRvv b1 om1 b2 om2 m v g =
       AsIf.AArch64.AdamWMomentsNEON.adamwLaneNeon b1 om1 b2 om2 m v g := rfl
 
-/-- **13th Complete 3-ISA Raw-Binary Equivalence Theorem**:
-`as_if_adamw_moments_rvv_step` (70 B RISC-V RVV 1.0 VLA) ==
-`as_if_adamw_moments_neon_loop` (80 B ARM64 NEON) ==
-`as_if_adamw_moments16_avx512` (100 B x86-64 AVX-512F)
-bit-for-bit across all finite non-overflowing binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_adamw_moments_equiv (b1 om1 b2 om2 m v g : DWord)
     (hb1  : b1.toNat % 0x80000000 < 0x7f800000)
     (hom1 : om1.toNat % 0x80000000 < 0x7f800000)

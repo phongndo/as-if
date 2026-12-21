@@ -1,20 +1,16 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F FlashAttention-2 Backward dS Gradient Kernel**
-(`AsIf.X86.FlashBwdDS`, `kernels/x86_64/flash_bwd_ds.S`, 40 bytes,
-SHA-256 `769d79384cbd9bea...`), **24th Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Score gradient `p * (dp - di)` of the softmax backward pass, on 16 lanes: the
+40 bytes of `as_if_flash_bwd_ds16_avx512` (`kernels/x86_64/flash_bwd_ds.S`).
 
-Directly decodes all 40 raw ELF `.text` bytes of `as_if_flash_bwd_ds16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[ds, ds+64)`.
-3. Exact per-lane FlashAttention-2 softmax-backward score gradient across all 16 lanes:
-   `ds[j] = mul32 p[j] (sub32 dp[j] di)`
-4. **`flash_bwd_ds_fma_breaks_zero_grad`**: constructive IEEE-754 refutation proving
-   that distributive FMA fusion `fmaf(p, dp, -(p * di))` breaks softmax shift-invariance
-   when `dp = di = 1 + 2^-23 (0x3f800001)` and `p = 1 + 2^-23`, leaking non-zero gradient
-   `0x28800000 (2^-46)` instead of exact `+0.0f (0x00000000)`!
+Under the access and disjointness hypotheses of
+`flash_bwd_ds16_avx512_correct`, the decoded bytes return under the System V
+contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`flash_bwd_ds_fma_breaks_zero_grad` records one input with `dp = di` where
+distributing over an FMA gives a nonzero gradient.
 -/
 
 namespace AsIf.X86.FlashBwdDS
@@ -49,16 +45,12 @@ private def ops : List Instr :=
 theorem decode_flash_bwd_ds16 : decodeAt bytesFlashBwdDS16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane FlashAttention-2 backward dS on x86-64 AVX-512F:
-`ds = mul32 p (sub32 dp di)`. -/
+/-- `p * (dp - di)`, each operation rounded. -/
 def flashBwdDSX86 (di p dp : DWord) : DWord :=
   mul32 p (sub32 dp di)
 
-/-- Constructive IEEE-754 refutation of distributive FMA `fmaf(p, dp, -(p * di))`:
-at `p = dp = di = 1 + 2^-23 (0x3f800001)` (constant upstream gradient `dP_ij == D_i`),
-softmax shift-invariance requires exact zero gradient `dS_ij = +0.0f`:
-- Canonical unfused `p * (dp - di)` computes exact `+0.0f (0x00000000)`.
-- Distributive FMA `fma32 p dp (neg32 (mul32 p di))` leaks `+2^-46 (0x28800000) ≠ 0x00000000`! -/
+/-- With `p = dp = di = 1 + 2^-23` the gradient is zero. The distributed fused form
+gives `2^-46`. -/
 theorem flash_bwd_ds_fma_breaks_zero_grad :
     let v : DWord := BitVec.ofNat 32 0x3f800001
     let canonical := flashBwdDSX86 v v v
@@ -87,7 +79,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, flashBwdDSX86,
     k0, z0, z1, z2, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_flash_bwd_ds16_avx512` (40 B)**. -/
+/-- Modeled execution of the 40 bytes of `as_if_flash_bwd_ds16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem flash_bwd_ds16_avx512_correct {p : Permissions} {s : Machine}
     (hp_ds  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_p   : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

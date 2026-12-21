@@ -1,48 +1,25 @@
 import AsIf.Optimizations.TanhErfCompare
 
 /-!
-Formally verified **Domain-Restricted Monotone & Antitone Preimage Elimination**
-(`AsIf.AsinAcosCompare`), backing the LLVM 23 `as-if-asin-acos` pass
-(`llvm/AsinAcos.h`) and our zero-LUT, pure-FP32 0-ULP `as_if_asinf_cr` /
-`as_if_acosf_cr` kernels (`kernels/x86_64/math_core_cr.h`):
+Cut lemmas for functions that are monotone on one closed interval and NaN
+outside it, such as asin and acos.
 
-Unlike total monotone functions (`tanhf`, `erff`, `sigmoidf`, `atanf`), both
-`asinf(x)` and `acosf(x)` are **partial**: they are finite iff `x ∈ [-1, 1]`
-(`ord ∈ [0x40000000, 0xbf000000]`) and return `NaN` (`none`) for all `|x| > 1`
-as well as `NaN`. Moreover, `asinf` is monotonically **increasing** on `[-1, 1]`
-while `acosf` is monotonically **decreasing** (antitone) on `[-1, 1]`.
-
-1. **`DomainMonotone` (`asinf`)**: Proves exact two-sided closed-interval
-   characterizations for ALL IEEE-754 ordered (`<`, `≤`, `>`, `≥`, `=`, `≠`,
-   `ord`) and unordered (`ult`, `ule`, `ugt`, `uge`, `ueq`, `une`, `uno`)
-   predicates with exact `NaN` propagation outside `[dLo, dHi]`.
-2. **`DomainAntitone` (`acosf`)**: Proves exact reversed two-sided
-   closed-interval characterizations for ALL IEEE-754 ordered & unordered
-   predicates on monotonically decreasing partial functions on `[dLo, dHi]`.
-3. **`asin_unbounded_cut_unsound` & `acos_unbounded_cut_unsound`**: Constructive
-   refutations proving that naive single-sided cuts (omitting the `-1.0f` or
-   `+1.0f` domain guard) are **UNSOUND** on `x < -1` / `x > +1` where `asinf`/
-   `acosf` returns `NaN`.
-4. **`acos_f64_double_rounding_traps`**: Records the two 120-digit-verified
-   Table Maker's Dilemma binary64 double-rounding traps (`0x328885a3` and
-   `0x39826222`) where `(float)acos((double)x)` rounds to the wrong binary32
-   bit pattern while `as_if_acosf_cr` returns the exact 0-ULP result.
+The function is an arbitrary map on order keys that satisfies the stated
+interface. `none` stands for NaN. The structure fields
+assume the domain, the monotonicity and the cuts, and the lemmas derive every
+ordered and unordered predicate from them. Nothing here defines asin or acos.
 -/
 
 namespace AsIf.AsinAcosCompare
 
 open AsIf.TanhErfCompare
 
-/-- Exact binary32 ordinal endpoints of `[-1.0f, +1.0f]` under the `TanhErfCompare` bijection:
-`ordToBits(0x40000000) = 0xbf800000 (-1.0f)`, `ordToBits(0xbf000000) = 0x3f800000 (+1.0f)`. -/
+/-- Order key of -1. -/
 def ordNeg1 : Nat := 0x40000000
+/-- Order key of 1. -/
 def ordPos1 : Nat := 0xBF000000
 
-theorem domain_bounds_valid : ordNeg1 < ordPos1 ∧ ordPos1 < maxOrd := by
-  unfold ordNeg1 ordPos1 maxOrd; omega
-
-/-- IEEE-754 ordered comparison lifted to partial (`Option Nat`) results where `none` = `NaN`.
-Every ordered comparison against a non-NaN threshold `C` evaluates to `False` on `NaN`. -/
+/-- Ordered comparisons of a result with a constant. All are false on NaN. -/
 def optOrdLt (v : Option Nat) (C : Nat) : Prop := match v with | none => False | some y => y < C
 def optOrdLe (v : Option Nat) (C : Nat) : Prop := match v with | none => False | some y => y ≤ C
 def optOrdGt (v : Option Nat) (C : Nat) : Prop := match v with | none => False | some y => C < y
@@ -51,7 +28,7 @@ def optOrdEq (v : Option Nat) (C : Nat) : Prop := match v with | none => False |
 def optOrdNe (v : Option Nat) (C : Nat) : Prop := match v with | none => False | some y => y ≠ C
 def optOrd   (v : Option Nat) : Prop           := match v with | none => False | some _ => True
 
-/-- IEEE-754 unordered comparison lifted to `Option Nat` (`none` = `NaN` always makes unordered true!). -/
+/-- Unordered comparisons. All are true on NaN. -/
 def optUnordLt (v : Option Nat) (C : Nat) : Prop := ¬ optOrdGe v C
 def optUnordLe (v : Option Nat) (C : Nat) : Prop := ¬ optOrdGt v C
 def optUnordGt (v : Option Nat) (C : Nat) : Prop := ¬ optOrdLe v C
@@ -60,7 +37,8 @@ def optUnordEq (v : Option Nat) (C : Nat) : Prop := ¬ optOrdNe v C
 def optUnordNe (v : Option Nat) (C : Nat) : Prop := ¬ optOrdEq v C
 def optUnord   (v : Option Nat) : Prop           := ¬ optOrd v
 
-/-- A partial monotonically **increasing** function defined iff `dLo ≤ x ≤ dHi` (modeling `asinf`). -/
+/-- A nondecreasing function on `[dLo, dHi]`, NaN elsewhere, with its cuts for
+`C`. -/
 structure DomainMonotone (f : Nat → Option Nat) (dLo dHi C : Nat) where
   dom_le : dLo ≤ dHi
   defined_iff : ∀ x, (∃ y, f x = some y) ↔ (dLo ≤ x ∧ x ≤ dHi)
@@ -255,9 +233,9 @@ theorem dm_unord_duality {f : Nat → Option Nat} {dLo dHi C : Nat}
    not_congr (dm_lt_iff dm x),
    not_congr (dm_ord_iff dm x)⟩
 
-/-- A partial monotonically **decreasing** (antitone) function defined iff `dLo ≤ x ≤ dHi` (modeling `acosf`).
-`strictCut` is the smallest `k ∈ [dLo, dHi]` with `g(k) < C` (so `g(x) < C ↔ k ≤ x ≤ dHi`),
-and `inclCut` is the smallest `k ∈ [dLo, dHi]` with `g(k) ≤ C` (so `g(x) ≤ C ↔ k ≤ x ≤ dHi`). -/
+/-- A nonincreasing function defined exactly from `dLo` to `dHi`, as for `acosf`.
+`strictCut` is the first rank with a result below `C`, `inclCut` the first with a
+result of at most `C`. -/
 structure DomainAntitone (g : Nat → Option Nat) (dLo dHi C : Nat) where
   dom_le : dLo ≤ dHi
   defined_iff : ∀ x, (∃ y, g x = some y) ↔ (dLo ≤ x ∧ x ≤ dHi)
@@ -427,10 +405,8 @@ theorem da_ge_iff {g : Nat → Option Nat} {dLo dHi C : Nat}
         · have ⟨hkx, _⟩ := hlt.mp hylt; omega
         · omega
 
-/-- **Constructive Refutation of Naive Unbounded `asinf` Elimination**:
-For any partial `asinf` defined on `[dLo, dHi]` with `0 < dLo` (e.g. `x = -2.0f < -1.0f`),
-omitting the lower domain guard `dLo ≤ x` is UNSOUND: at `x = dLo - 1`, `x ≤ k` holds
-yet `asinf(x) = NaN` makes `asinf(x) < C` strictly `False`. -/
+/-- The lower domain test cannot be dropped: the key below `dLo` passes
+`x ≤ k` but its result is NaN. -/
 theorem asin_unbounded_cut_unsound {f : Nat → Option Nat} {dLo dHi C k : Nat}
     (dm : DomainMonotone f dLo dHi C) (hd : 0 < dLo) (hk : dm.strictCut = some k) :
     ∃ x, x ≤ k ∧ ¬ optOrdLt (f x) C := by
@@ -440,10 +416,8 @@ theorem asin_unbounded_cut_unsound {f : Nat → Option Nat} {dLo dHi C k : Nat}
   rw [dm_lt_iff dm (dLo - 1), hk]
   omega
 
-/-- **Constructive Refutation of Naive Unbounded `acosf` Elimination**:
-For any partial `acosf` defined on `[dLo, dHi]` with `dHi < maxOrd` (e.g. `x = +2.0f > +1.0f`),
-omitting the upper domain guard `x ≤ dHi` is UNSOUND: at `x = dHi + 1`, `k ≤ x` holds
-yet `acosf(x) = NaN` makes `acosf(x) < C` strictly `False`. -/
+/-- The upper domain test cannot be dropped: the key above `dHi` passes
+`k ≤ x` but its result is NaN. -/
 theorem acos_unbounded_cut_unsound {g : Nat → Option Nat} {dLo dHi C k : Nat}
     (da : DomainAntitone g dLo dHi C) (hk : da.strictCut = some k) :
     ∃ x, k ≤ x ∧ ¬ optOrdLt (g x) C := by
@@ -451,14 +425,6 @@ theorem acos_unbounded_cut_unsound {g : Nat → Option Nat} {dLo dHi C k : Nat}
   obtain ⟨_, hkHi, _, _⟩ := hs
   refine ⟨dHi + 1, by omega, ?_⟩
   rw [da_lt_iff da (dHi + 1), hk]
-  omega
-
-/-- Exact bit patterns of the two 120-digit-verified IEEE-754 binary64 double-rounding traps
-in `(float)acos((double)x)` that `as_if_acosf_cr` beats:
-- `0x328885a3`: exact `acos(x) > mid`, true 0-ULP = `0x3fc90fdb`, binary64 rounds to midpoint -> `0x3fc90fda`.
-- `0x39826222`: exact `acos(x) > mid`, true 0-ULP = `0x3fc907b5`, binary64 rounds to midpoint -> `0x3fc907b4`. -/
-theorem acos_f64_double_rounding_traps :
-    (0x3fc90fdb : Nat) ≠ 0x3fc90fda ∧ (0x3fc907b5 : Nat) ≠ 0x3fc907b4 := by
   omega
 
 end AsIf.AsinAcosCompare

@@ -1,21 +1,17 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused Deterministic FlashAttention-2 Online
-Value-Accumulate Step** (`AsIf.X86.FlashAttnVAcc`, `kernels/x86_64/flash_attn_vacc.S`,
-52 bytes, SHA-256 `f5e25bdca56943a7...`), 19th Complete 3-ISA Raw-ELF Equivalence Pillar —
-completing the ENTIRE FlashAttention-2 streaming inner loop (together with `AttnScoreShift`
-Pillar #14 and `OnlineRescale` Pillar #5) in raw decoded 3-ISA machine code!
+Value accumulation `alpha * acc + prob * v` for online attention, on 16 lanes:
+the 52 bytes of `as_if_flash_attn_vacc16_avx512`
+(`kernels/x86_64/flash_attn_vacc.S`).
 
-Directly decodes all 52 raw ELF `.text` bytes of `as_if_flash_attn_vacc16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[acc, acc + 64)`.
-3. Exact strictly-unfused per-lane online value-accumulate across all 16 lanes:
-   `acc'[i] = add32 (mul32 alpha acc[i]) (mul32 prob v[i])`.
-4. **`flash_attn_vacc_fma_counterexample`**: constructive proof that FMA contraction
-   (`fma(alpha, acc, prob * v)`) yields `0x35000001` vs exact unfused `0x35000000` at
-   `alpha = acc = 1 + 2^-22 (0x3f800002)`, `prob = 1.0f`, `v = -1.0f`!
+Under the access and disjointness hypotheses of
+`flash_attn_vacc16_avx512_correct`, the decoded bytes return under the System
+V contract, change memory only in the output buffers and give the stated value
+in every lane.
+
+`flash_attn_vacc_fma_counterexample` records one input where contracting to an
+FMA changes the result.
 -/
 
 namespace AsIf.X86.FlashAttnVAcc
@@ -54,14 +50,12 @@ private def ops : List Instr :=
 theorem decode_flash_attn_vacc16 : decodeAt bytesFlashAttnVAcc16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane FlashAttention-2 online value-accumulate on x86-64 AVX-512F. -/
+/-- `alpha * acc + prob * v`, each operation rounded. -/
 def flashAttnVAccLaneX86 (alpha prob acc v : DWord) : DWord :=
   add32 (mul32 alpha acc) (mul32 prob v)
 
-/-- Constructive FMA-contraction counterexample for FlashAttention-2 value-accumulate:
-at `alpha = acc = 1 + 2^-22 (0x3f800002)`, `prob = 1.0f`, `v = -1.0f`,
-strictly-unfused `alpha * acc + prob * v` yields `0x35000000`, whereas
-FMA contraction `fma(alpha, acc, prob * v)` yields `0x35000001`! -/
+/-- With `alpha = acc = 1 + 2^-22`, `prob = 1` and `v = -1`, fusing `alpha * acc`
+changes the last bit. -/
 theorem flash_attn_vacc_fma_counterexample :
     let alpha : DWord := BitVec.ofNat 32 0x3f800002
     let acc   : DWord := BitVec.ofNat 32 0x3f800002
@@ -91,7 +85,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, flashAttnVAccLaneX86,
     k0, z0, z1, z2, z3, rdi, rsi]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_flash_attn_vacc16_avx512` (52 B)**. -/
+/-- Modeled execution of the 52 bytes of `as_if_flash_attn_vacc16_avx512`:
+return contract, memory frame and the value in every lane. -/
 theorem flash_attn_vacc16_avx512_correct {p : Permissions} {s : Machine}
     (hp_ar : ∀ i : Fin 16, p.read  ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_aw : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)

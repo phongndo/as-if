@@ -2,10 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.MoETop2Merge
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic Top-2 Mixture-of-Experts
-Weighted Dispatch Merge Loop** (`AsIf.AArch64.MoETop2MergeNEON`,
-`kernels/aarch64/moe_top2_merge_neon.S`, 48 bytes, SHA-256 `35280dba51eb51b2...`) +
-**Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Two-term weighted sum `w0 * e0 + w1 * e1`, a loop over four-lane vectors: the
+48 bytes of `as_if_moe_top2_merge_neon_loop`
+(`kernels/aarch64/moe_top2_merge_neon.S`).
+
+`neon_moe_top2_merge_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_moe_top2_merge_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.MoETop2MergeNEON
@@ -47,7 +53,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 12 44)   := by d
 theorem decode_loop  : decodeAt bytes 12 = some (opsLoop,  .bne 12 44)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 44 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane Top-2 MoE dispatch merge on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def moeTop2LaneNeon (w0 w1 e0 e1 : DWord) : DWord :=
   fadd32 (fmul32 w0 e0) (fmul32 w1 e1)
 
@@ -258,7 +264,8 @@ private theorem loop_run (w0 w1 : DWord) (src : Memory) :
     · intro r h0 h1 h2 h3; rw [hrx' r h0 h1 h2 h3, hrx r h0 h1 h2 h3]
     · rw [hmem', hn0, hn1, hn2, hmem, hve0, hve1]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_moe_top2_merge_neon_loop` (48 B)**. -/
+/-- Modeled execution of the 48 bytes of `as_if_moe_top2_merge_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_moe_top2_merge_correct (s : State) (n : Nat)
     (hn   : n < 2 ^ 64)
     (hx3  : s.x x3 = BitVec.ofNat 64 n)
@@ -350,7 +357,8 @@ theorem neon_moe_top2_merge_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact moeTop2MemNeon_read w0 w1 s.mem (m' + 2) _ _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact moeTop2MemNeon_outside w0 w1 s.mem (m' + 2) _ _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 48 B == x86-64 AVX-512F 52 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_moe_top2_merge_eq_avx512 (w0 w1 e0 e1 : DWord)
     (hw0 : w0.toNat % 0x80000000 < 0x7f800000)
     (hw1 : w1.toNat % 0x80000000 < 0x7f800000)

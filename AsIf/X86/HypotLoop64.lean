@@ -1,22 +1,16 @@
 import AsIf.X86.HypotBlock
 
 /-!
-End-to-end machine-code verification of the full 2×-unrolled AVX-512 row loop
-`as_if_hypot_lt_row` (456 bytes, `kernels/x86_64/hypot_lt.S`).
+The binary64 row loop `as_if_hypot_lt_row` from `kernels/x86_64/hypot_lt.S`, decoded from
+its 456 bytes. The loop handles two blocks of 8 lanes per iteration and one
+block at the end.
 
-Proved directly from raw ELF `.text` bytes in `AsIf.X86.ISA` using a loop
-invariant over `ISA.Run` and strong induction on `n_blocks - idx`:
-- Arbitrary `n_blocks < 2⁴⁸` (including `0`, odd/even counts, tail block).
-- Explicit read/write/stack permission safety across all `8 * n_blocks` lanes
-  and compact ambiguity log writes `amb_log[0 .. rax)`.
-- System V AMD64 ABI return contract (`Core.Returns`: RSP, RIP, MXCSR, and all
-  callee-saved GPRs preserved).
-- Exact memory frame: only `out_res[0 .. n_blocks)` and `amb_log[0 .. 8*rax)`
-  are modified.
-- Soundness of every block `b < n_blocks` and every lane `i < 8`: either
-  `amb_log` contains an entry `(b << 16) | mask` with bit `i` set (and every
-  log entry has `entry >> 16 < n_blocks`, with `rax ≤ n_blocks`), OR bit `i` of
-  `out_res[b]` equals exact IEEE-754 `RN(√(x² + y²)) < r`.
+For `n < 2^48` blocks, `row64_correct` gives a terminating run that returns by
+the ABI, touches only permitted memory and writes only the first `n` bytes
+of the result and the used part of the ambiguity log. Each lane is either
+recorded in the log or has the rounded `sqrt (x² + y²) < r` as its result bit.
+Logged lanes are left to the caller. The proof is by induction on the remaining
+blocks.
 -/
 
 namespace AsIf.X86.HypotLoop64
@@ -171,7 +165,7 @@ private def ops_431 : List Instr :=
     .store64 ⟨some rcx, some (rax, 8), 0⟩ r11, .inc64 rax, .vzeroupper ]
 private def ops_452 : List Instr := [ .vzeroupper ]
 
-/-- Kernel-checked decoding of every basic block in the 456-byte ELF `.text`. -/
+/-- Every basic block decodes. -/
 theorem decode_0   : decodeAt bytesRow64 0   = some (ops_0,   .jcc .z 452 51)  := by decide +kernel
 theorem decode_51  : decodeAt bytesRow64 51  = some (ops_51,  .jcc .a 329 77)  := by decide +kernel
 theorem decode_64  : decodeAt bytesRow64 64  = some (ops_64,  .jcc .a 329 77)  := by decide +kernel
@@ -186,7 +180,7 @@ theorem decode_334 : decodeAt bytesRow64 334 = some (ops_334, .jcc .z 452 431) :
 theorem decode_431 : decodeAt bytesRow64 431 = some (ops_431, .ret)           := by decide +kernel
 theorem decode_452 : decodeAt bytesRow64 452 = some (ops_452, .ret)           := by decide +kernel
 
-/-! ### Bit-level & Mask Helpers -/
+/-! ### Masks -/
 
 private theorem buildMask8_lt (f : Fin 8 → Bool) : (buildMask8 f).toNat < 256 := by
   have hfold : ∀ (l : List (Fin 8)) (acc : KVal), acc.toNat < 256 →
@@ -297,11 +291,9 @@ private theorem korb_zero_iff {a b : KVal} (ha : a.toNat < 256) (hb : b.toNat < 
   apply Bool.eq_iff_iff.mpr
   simp only [beq_iff_eq, decide_eq_true_eq, BitVec.toNat_or, Nat.or_eq_zero_iff]
 
-/-! ### Row Environment, Per-Block Soundness, and Loop Invariant -/
+/-! ### Environment and invariant -/
 
-/-- Exact specification of a completed block `b`: every lane `i < 8` is either
-recorded in `amb_log[0 .. logLen)` with block index `b` and bit `i` set, OR
-bit `i` of `out_res[b]` already equals exact IEEE-754 `hypot(x, y) < r`. -/
+/-- Every lane of block `b` is in the log or has the right result bit. -/
 def BlockSound (s0 : Machine) (m : Memory) (logLen r b : Nat) : Prop :=
   let resMask := m ((s0.reg rdx).toNat + b)
   ∀ i : Fin 8,
@@ -314,8 +306,7 @@ def BlockSound (s0 : Machine) (m : Memory) (logLen r b : Nat) : Prop :=
           (readQ s0.mem ((s0.reg rdi).toNat + 64 * b + 8 * i.val)).toNat
           (readQ s0.mem ((s0.reg rsi).toNat + 64 * b + 8 * i.val)).toNat) r
 
-/-- Fixed environment (guard parameters, permissions, non-aliasing, no wraparound)
-for a call to `as_if_hypot_lt_row`. -/
+/-- Guard parameters, permissions, disjoint buffers and addresses that do not wrap. -/
 structure RowEnv (p : Permissions) (s0 : Machine) (n r cut cap dcap eps : Nat) : Prop where
   gp : GuardParams .binary64 r cut cap dcap eps
   hn_lt : n < 2 ^ 48
@@ -387,7 +378,7 @@ def RowPost (s0 : Machine) (n r : Nat) (t : Machine) : Prop :=
   (∀ b < n, BlockSound s0 t.mem (t.reg rax).toNat r b) ∧
   (∀ k < (t.reg rax).toNat, (readQ t.mem ((s0.reg rcx).toNat + 8 * k)).toNat / 65536 < n)
 
-/-! ### Reusable Frame & Address Helpers -/
+/-! ### Memory frame -/
 
 private theorem readLE_eq_of_mem_eq {m1 m2 : Memory} {a len : Nat}
     (h : ∀ x, a ≤ x → x < a + len → m1 x = m2 x) :
@@ -555,7 +546,7 @@ private theorem blockSound_mono_writeQ {s0 : Machine} {m : Memory} {logLen r b :
     rw [writeQ, writeLE_ne (by omega)]
     exact hok
 
-/-! ### Address Arithmetic Helpers -/
+/-! ### Addresses -/
 
 private theorem addr_shl6 {base : QWord} {idx : Nat}
     (hidx : idx < 2 ^ 48) (hwrap : base.toNat + 64 * idx < 2 ^ 64) :
@@ -662,7 +653,7 @@ private theorem zreg_eq_iff (a b : ZReg) : a = b ↔ a.val = b.val := Fin.ext_if
 private theorem kreg_eq_iff (a b : KReg) : a = b ↔ a.val = b.val := Fin.ext_iff
 private theorem nat_beq_zero (a : Nat) : (a == 0) = decide (a = 0) := by cases a <;> rfl
 
-/-! ### Tail Execution (`pc = 329`) -/
+/-! ### Last block (`pc = 329`) -/
 
 private theorem eval_ops334_summary {p s0 n r cut cap dcap eps idx logLen s}
     {env : RowEnv p s0 n r cut cap dcap eps} (inv : LoopInv env idx logLen s)
@@ -890,7 +881,7 @@ private theorem tail_run {p s0 n r cut cap dcap eps idx logLen s}
             rw [htz]; exact ISA.Run.ret decode_431 hsafe431 hstk)),
         rowPost_of_ready rr⟩
 
-/-! ### 2×-Unrolled Loop Body (`pc = 77`) + Compact Slow-Path Logger (`274..309`) -/
+/-! ### Loop body (`pc = 77`) and log (`pc = 274` to `309`) -/
 
 private theorem eval_ops77_summary {p s0 n r cut cap dcap eps idx logLen s}
     {env : RowEnv p s0 n r cut cap dcap eps} (inv : LoopInv env idx logLen s)
@@ -1408,7 +1399,7 @@ private theorem body2_run {p s0 n r cut cap dcap eps idx logLen s}
         rw [htk]; exact ISA.Run.jcc decode_274 hsafe274 (by
           rw [hf2]; exact ISA.Run.jcc decode_283 hsafe283 hrun283)), hpost⟩
 
-/-! ### Strong Induction Over Arbitrary `n_blocks` (`pc = 64`) -/
+/-! ### Induction over the blocks (`pc = 64`) -/
 
 private theorem taken_a_cmp {idx n : Nat} (hn : n < 2 ^ 48) (hidx : idx ≤ n) :
     let a := BitVec.ofNat 64 (idx + 2)
@@ -1477,18 +1468,10 @@ private theorem loop_run {p s0 n r cut cap dcap eps}
         ih (n - (idx + 2)) (by omega) (idx + 2) logLen' s' rfl inv')
       exact ⟨t, ISA.Run.jcc decode_64 hsafe64 (by rw [htaken]; simp [hdone]; exact hrun77), hpost⟩
 
-/-! ### Top-Level End-to-End Machine-Code Theorem -/
+/-! ### Kernel -/
 
-/-- **End-to-End 2×-Unrolled AVX-512 Loop Verification Theorem (`as_if_hypot_lt_row`)**:
-From the exact 456-byte ELF `.text`, proves for ANY `n_blocks < 2⁴⁸` and ANY
-inputs `x[0..16*n)`, `y[0..16*n)` (including NaNs, ±∞, signed zeros, subnormals,
-and exact Pythagorean ties):
-1. Unique terminating decoded execution (`ISA.Run`) obeying all memory permissions.
-2. System V AMD64 ABI return contract (`Core.Returns`).
-3. Compact ambiguity log count `rax ≤ n_blocks` and every entry has `block_idx < n_blocks`.
-4. Exact memory frame: only `out_res[0..n_blocks)` and `amb_log[0..8*rax)` change.
-5. Per-lane mathematical soundness across all `8 * n_blocks` lanes: every lane
-   either appears in `amb_log` OR has `out_res[b][i] = (hypot(x, y) < r)`! -/
+/-- The whole call for `n < 2^48` blocks and every input word, under `RowEnv`. The
+log has at most `n` entries. -/
 theorem row64_correct {p : Permissions} {s0 : Machine} {n r cut cap dcap eps : Nat}
     (env : RowEnv p s0 n r cut cap dcap eps)
     (hr_reg : (s0.zmm z0).toQWord ⟨0, by decide⟩ = BitVec.ofNat 64 r)

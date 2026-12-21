@@ -2,20 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.CMulConjNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Non-Contracted Complex Conjugate Multiply Verification**
-(`AsIf.RISCV.CMulConjRVV`) + **21st Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Complex multiplication by a conjugate, one e32,m1 step: the 54 bytes of
+`as_if_cmul_conj_rvv_step` (`kernels/riscv/cmul_conj_rvv.S`).
 
-  **`x86-64 AVX-512F (76 B) == ARM64 NEON (64 B) == RISC-V RVV 1.0 (54 B)`**
+`rvv_cmul_conj_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-1. Decodes all 54 raw ELF `.text` bytes of `as_if_cmul_conj_rvv_step`
-   (`kernels/riscv/cmul_conj_rvv.S`, SHA-256 `8809c5842f9cbc3e...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_cmul_conj_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`, with full memory frame isolation outside
-   `[ar, ar + 4*vl) ∪ [ai, ai + 4*vl)` and LP64D ABI callee-saved register preservation.
-3. Proves **`rvv_cmul_conj_eq_neon`** (`rfl` across all $2^{32}$ inputs including NaNs!)
-   and **`three_isa_cmul_conj_equiv`** equating all 3 raw ELF/Mach-O binaries!
+The RVV and NEON lane functions have the same definition.
+`three_isa_cmul_conj_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.CMulConjRVV
@@ -65,7 +61,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Strictly unfused RISC-V RVV 1.0 complex conjugate multiply lane pair. -/
+/-- Lane function of the RVV leaf. Every operation is rounded separately. -/
 def cmulConjRvv (ar ai br bi : DWord) : DWord × DWord :=
   (fadd32 (fmul32 ar br) (fmul32 ai bi),
    fsub32 (fmul32 ai br) (fmul32 ar bi))
@@ -119,12 +115,8 @@ theorem rvv_cmul_conj_eq_neon (ar ai br bi : DWord) :
     cmulConjRvv ar ai br bi = AsIf.AArch64.CMulConjNEON.cmulConjNeon ar ai br bi :=
   rfl
 
-/-- **21st Complete 3-ISA Raw-ELF Equivalence Pillar (`Complex Conjugate Multiply` / Hermitian Spectral Filter)**:
-  - **x86-64 AVX-512F** (`AsIf.X86.CMulConj.bytesCMulConj16`, 76 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.CMulConjNEON.bytes`, 64 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.CMulConjRVV.bytes`, 54 B, VLA for all `VLEN ≥ 128`)
-All 3 raw decoded binaries produce bit-for-bit identical complex conjugate products and preserve
-exact Hermitian self-product realness `Im(z * conj(z)) = +0.0f`! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_cmul_conj_equiv (ar ai br bi : DWord)
     (har : AsIf.AArch64.EFTDot2NEON.isFinite32 ar) (hai : AsIf.AArch64.EFTDot2NEON.isFinite32 ai)
     (hbr : AsIf.AArch64.EFTDot2NEON.isFinite32 br) (hbi : AsIf.AArch64.EFTDot2NEON.isFinite32 bi)

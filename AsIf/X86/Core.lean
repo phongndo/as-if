@@ -54,8 +54,10 @@ def Core.ret (s : Core) : Core :=
   let a := s.reg rsp
   { s.write rsp (a + 8) with rip := BitVec.ofNat 64 (readLE s.mem a.toNat 8) }
 
-/-- System V integer register and return obligations. Includes the stronger
-property that MXCSR is entirely preserved. Memory effects are separate. -/
+/-- System V integer register and return obligations. Memory effects are
+separate. The MXCSR equality concerns the control bits 31:6. Hardware also sets
+the sticky exception bits 5:0, which the models do not track, and a callee may
+change them. The models assume that exceptions are masked. -/
 def Returns (s t : Core) : Prop :=
   t.reg rsp = s.reg rsp + 8 ∧
   t.rip = BitVec.ofNat 64 (readLE s.mem (s.reg rsp).toNat 8) ∧

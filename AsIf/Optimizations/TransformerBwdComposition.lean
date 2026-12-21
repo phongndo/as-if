@@ -5,28 +5,17 @@ import AsIf.RISCV.AXPBYRVV
 import AsIf.RISCV.EFT2SumRVV
 
 /-!
-End-to-end **3-ISA Raw-ELF Transformer Backward + Optimizer + Compensated EFT Composition**
-(`AsIf.Optimizations.TransformerBwdComposition`):
-
-Composes our raw-ELF 3-ISA equivalence pillars across **x86-64 AVX-512F == ARM64 NEON ==
-RISC-V RVV 1.0 VLA** into multi-stage training and compensated accumulation pipelines:
-1. **`ce_swiglu_bwd_three_isa_equiv`**: Composes Pillar #26 (`CrossEntropyBwd`) directly into
-   Pillar #30 (`SwiGLUBwd`), proving bit-exact equality on BOTH `(dgate, dup)` gradients across
-   all three ISAs!
-2. **`swiglu_momentum_sgd_three_isa_equiv`**: Composes Pillar #30 (`SwiGLUBwd`) directly into
-   Pillar #29 (`MomentumSGD`), proving bit-exact equality on BOTH updated velocity `v_out` and
-   updated weight `w_out` across all three ISAs!
-3. **`axpby_twosum_three_isa_equiv`**: Composes Pillar #31 (`AXPBY`) directly into Milestone
-   Pillar #32 (`EFT2Sum`, Knuth's exact `TwoSum`), proving bit-exact equality on BOTH the
-   rounded accumulator `s` and the exact compensated rounding residual `e` across all three ISAs!
+Compositions of lane functions from the backward pass and the optimizer. Each
+theorem equates RVV and x86 lane functions, not calls or machine code, when the
+listed inputs and intermediate results are finite. The names say three ISAs
+because the RVV and NEON lane functions have the same definitions.
 -/
 
 namespace AsIf.Optimizations.TransformerBwdComposition
 
 open AsIf AsIf.AArch64.EFTDot2NEON
 
-/-- End-to-end 3-ISA Raw-ELF composition: `CrossEntropyBwd` (#26) → `SwiGLUBwd` (#30)
-is bit-identical on BOTH `(dgate, dup)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F. -/
+/-- Cross-entropy gradient fed to both SwiGLU gradients. -/
 theorem ce_swiglu_bwd_three_isa_equiv (scale p y gate up : BitVec 32)
     (hs   : isFinite32 scale)
     (hp   : isFinite32 p)
@@ -50,8 +39,7 @@ theorem ce_swiglu_bwd_three_isa_equiv (scale p y gate up : BitVec 32)
     (AsIf.RISCV.CrossEntropyBwdRVV.ceBwdRvv scale p y) gate up hdy hg hu
   exact ⟨by rw [g1, g2, hcx], by rw [u1, u2, hcx]⟩
 
-/-- End-to-end 3-ISA Raw-ELF composition: `SwiGLUBwd` (#30) → `MomentumSGD` (#29)
-is bit-identical on BOTH `(v_out, w_out)` across RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F. -/
+/-- SwiGLU gate gradient fed to one momentum step: velocity and weight. -/
 theorem swiglu_momentum_sgd_three_isa_equiv (mu lr w v dy up : BitVec 32)
     (hmu  : isFinite32 mu)
     (hlr  : isFinite32 lr)
@@ -81,9 +69,7 @@ theorem swiglu_momentum_sgd_three_isa_equiv (mu lr w v dy up : BitVec 32)
     mu lr w v (AsIf.RISCV.SwiGLUBwdRVV.swigluDGateRvv dy up) hmu hlr hw hv hg hmv hv' hlv
   exact ⟨by rw [v1, v2, hgx], by rw [w1, w2, hgx]⟩
 
-/-- End-to-end 3-ISA Raw-ELF composition: `AXPBY` (#31) → Knuth `EFT2Sum` (#32)
-is bit-identical on BOTH `(s, e)` compensated outputs across
-RISC-V RVV 1.0 VLA == ARM64 NEON == x86-64 AVX-512F. -/
+/-- `alpha * x + beta * y` added to an accumulator with TwoSum: sum and error. -/
 theorem axpby_twosum_three_isa_equiv (acc alpha beta x y : BitVec 32)
     (hacc : isFinite32 acc)
     (ha   : isFinite32 alpha)

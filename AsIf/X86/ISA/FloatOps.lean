@@ -2,8 +2,8 @@ import AsIf.Float.IEEE754
 import AsIf.X86.Core
 
 /-!
-Exact IEEE-754 scalar lane semantics for x86-64 SSE/AVX/AVX-512 binary32
-and binary64 instructions, grounded directly in `AsIf.Float`.
+Scalar lane semantics for x86-64 SSE/AVX/AVX-512 binary32
+and binary64 instructions, defined with `AsIf.Float`.
 
 Intel SDM Vol. 1 §4.8.3 & Vol. 2 (325383-093US):
 - Default x86 QNaN indefinite: `0xffc00000` (binary32), `0xfff8000000000000` (binary64).
@@ -12,7 +12,7 @@ Intel SDM Vol. 1 §4.8.3 & Vol. 2 (325383-093US):
   indefinite on invalid operation (`∞ - ∞`, `0 * ∞`, `0 / 0`, `∞ / ∞`, `√(neg)`).
 - Ternary FMA NaN propagation: first NaN among `(a, b, c)` quieted, else indefinite.
 - `VMINPS/PD` and `VMAXPS/PD`: if either operand is NaN or both are ±0, return the
-  **second source** operand unchanged (exact x86 SDM behavior!).
+  **second source** operand unchanged.
 - `VCMPPS/PD imm8`: all 32 IEEE-754 comparison predicates (bits 4:0 of `imm8`).
 -/
 
@@ -74,7 +74,7 @@ def fsqrt (f : Format) (qbit indef a : Nat) : Nat :=
   else Grid.root f.n f.q m f.last
 
 /-- x86 `VMINPS/PD(a, b)`: if `a < b` (both ordered, nonzero-distinct) return `a`, else `b`.
-Matches Intel SDM exactly on NaNs and `-0.0` vs `+0.0`! -/
+The second operand is also returned for a NaN and for two zeros. -/
 def fmin (f : Format) (a b : Nat) : Nat :=
   let wa := Ordered.word f a
   let wb := Ordered.word f b
@@ -83,7 +83,7 @@ def fmin (f : Format) (a b : Nat) : Nat :=
   else b
 
 /-- x86 `VMAXPS/PD(a, b)`: if `b < a` (both ordered) return `a`, else `b`.
-Matches Intel SDM exactly on NaNs and `-0.0` vs `+0.0`! -/
+The second operand is also returned for a NaN and for two zeros. -/
 def fmax (f : Format) (a b : Nat) : Nat :=
   let wa := Ordered.word f a
   let wb := Ordered.word f b
@@ -108,9 +108,9 @@ def fcmp (f : Format) (imm : Nat) (a b : Nat) : Bool :=
   | 1  | 17 => lt                    -- LT_OS / LT_OQ
   | 2  | 18 => lt ∨ eq               -- LE_OS / LE_OQ
   | 3  | 19 => uno                   -- UNORD_Q / UNORD_S
-  | 4  | 20 => !eq                   -- NEQ_UQ / NEQ_US  (true on NaN!)
-  | 5  | 21 => !lt                   -- NLT_US / NLT_UQ  (true on NaN!)
-  | 6  | 22 => !(lt ∨ eq)            -- NLE_US / NLE_UQ  (true on NaN!)
+  | 4  | 20 => !eq                   -- NEQ_UQ / NEQ_US  (true on NaN)
+  | 5  | 21 => !lt                   -- NLT_US / NLT_UQ  (true on NaN)
+  | 6  | 22 => !(lt ∨ eq)            -- NLE_US / NLE_UQ  (true on NaN)
   | 7  | 23 => !uno                  -- ORD_Q / ORD_S
   | 8  | 24 => eq ∨ uno              -- EQ_UQ / EQ_US
   | 9  | 25 => !(gt ∨ eq)            -- NGE_US / NGE_UQ  (= lt ∨ uno)

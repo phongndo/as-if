@@ -2,13 +2,16 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.DFSqrtNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Pure-FP32 48-Bit Double-Float Square Root (`DFSqrt`)**
-(`AsIf.RISCV.DFSqrtRVV`, `kernels/riscv/df_sqrt_rvv.S`, 58 bytes,
-SHA-256 `a0abcbc2b1c68096...`) + **38th Complete 3-ISA Raw-Binary Equivalence Pillar**,
-completing the **FULL 3-ISA Raw-ELF Algebraic Double-Float Core
-`{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul, DFDiv, DFSqrt}`**:
+Double-word binary32 square root, one e32,m1 step: the 58 bytes of
+`as_if_df_sqrt_rvv_step` (`kernels/riscv/df_sqrt_rvv.S`).
 
-  **`x86-64 AVX-512F (76 B) == ARM64 NEON (68 B) == RISC-V RVV 1.0 VLA (58 B)`**
+`rvv_df_sqrt_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
+
+The RVV and NEON lane functions have the same definition.
+`three_isa_df_sqrt_equiv` adds the x86 lane function when the listed inputs
+and intermediate results are finite. It equates lane arithmetic, not whole
+calls.
 -/
 
 namespace AsIf.RISCV.DFSqrtRVV
@@ -114,12 +117,8 @@ theorem rvv_df_sqrt_correct (s : State)
   · intro p hp0 hp1
     rw [storeVec32_outside _ _ hp1, storeVec32_outside _ _ hp0]
 
-/-- **38th Complete 3-ISA Raw-Binary Equivalence Theorem (`DFSqrt`)**:
-`as_if_df_sqrt_rvv_step` (58 B RISC-V RVV 1.0 VLA) ==
-`as_if_df_sqrt_neon_loop` (68 B ARM64 NEON) ==
-`as_if_df_sqrt16_avx512` (76 B x86-64 AVX-512F)
-bit-for-bit on BOTH `(sh, sl)` outputs of 48-bit double-float square root across all
-positive finite binary32 inputs! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_df_sqrt_equiv (xh xl : DWord)
     (hxhP : AsIf.AArch64.EFTDot2NEON.isNonNegFinite32 xh)
     (hxh  : AsIf.AArch64.EFTDot2NEON.isFinite32 xh) (hxl : AsIf.AArch64.EFTDot2NEON.isFinite32 xl)

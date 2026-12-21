@@ -2,21 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.LayerNorm
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Non-Contracted LayerNorm Pass-3 Affine Verification**
-(`AsIf.X86.LayerNormAffine`, `kernels/x86_64/layernorm_affine.S`, 64 bytes,
-SHA-256 `d91eafd4df30e764...`), completing ALL 3 passes of LayerNorm in decoded raw ELF!
+LayerNorm affine pass `((x - mu) * inv_std) * gamma + beta`, on 16 lanes: the
+64 bytes of `as_if_ln_affine16_avx512` (`kernels/x86_64/layernorm_affine.S`).
 
-Directly decodes all 64 raw ELF `.text` bytes of `as_if_ln_affine16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying the System V AMD64 ABI
-   callee-saved register and stack-return contract (`Returns`).
-2. Exact memory frame preservation outside `[out, out + 64)`.
-3. Exact strictly-unfused per-lane affine normalization across all 16 lanes `i : Fin 16`:
-   `out[i] = add32 (mul32 (mul32 (sub32 x[i] mu) inv_std) gamma[i]) beta[i]`
-   with NO FMA contraction on `* gamma + beta`.
-4. **`ln_affine_fma_contraction_counterexample`**: constructive proof that stock
-   compiler FMA contraction (`fma(prod, gamma, beta)`) yields `0x35000001` vs exact
-   non-contracted `0x35000000` at `x = gamma = 1 + 2^-22`, `mu = 0`, `inv_std = 1`, `beta = -1`.
+Under the access and disjointness hypotheses of `ln_affine16_avx512_correct`,
+the decoded bytes return under the System V contract, change memory only in
+the output buffers and give the stated value in every lane.
+
+`ln_affine_fma_contraction_counterexample` records one input where contracting
+to an FMA changes the result.
 -/
 
 namespace AsIf.X86.LayerNormAffine
@@ -59,13 +53,12 @@ private def ops : List Instr :=
 /-- Kernel-checked decoding of all 64 bytes of `as_if_ln_affine16_avx512`. -/
 theorem decode_affine16 : decodeAt bytesAffine16 0 = some (ops, .ret) := by decide +kernel
 
-/-- Strictly unfused per-lane x86-64 AVX-512F LayerNorm Pass-3 affine transform. -/
+/-- `((x - mu) * invStd) * g + b`, each operation rounded. -/
 def lnAffineLaneX86 (mu invStd x g b : DWord) : DWord :=
   add32 (mul32 (mul32 (sub32 x mu) invStd) g) b
 
-/-- Constructive FMA-contraction counterexample: at `x = g = 1 + 2^-22 (0x3f800002)`,
-`mu = 0`, `invStd = 1`, `b = -1 (0xbf800000)`, unfused 3-ISA LayerNorm Pass-3 returns
-`0x35000000`, whereas FMA-contracted `fma(prod, g, b)` returns `0x35000001`! -/
+/-- With `x = g = 1 + 2^-22`, `mu = 0`, `invStd = 1` and `b = -1`, fusing the last
+product changes the last bit. -/
 theorem ln_affine_fma_contraction_counterexample :
     let x : DWord := BitVec.ofNat 32 0x3f800002
     let mu : DWord := BitVec.ofNat 32 0x00000000
@@ -97,12 +90,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, lnAffineLaneX86,
     k0, z0, z1, z2, z4, z5, rdi, rsi, rdx, rcx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_ln_affine16_avx512` (64 B ELF `.text`)**:
-Executing all 64 decoded Zen 5 AVX-512F ELF bytes on `(out, x, gamma, beta)` with
-scalar broadcasts `(mu = xmm0[0], inv_std = xmm1[0])`:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Returns`).
-2. Writes ONLY `[out, out + 64)` (all other memory preserved).
-3. Writes the exact strictly-unfused `lnAffineLaneX86` to every lane `i : Fin 16`. -/
+/-- Modeled execution of the 64 bytes of `as_if_ln_affine16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem ln_affine16_avx512_correct {p : Permissions} {s : Machine}
     (hpout  : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hpx    : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

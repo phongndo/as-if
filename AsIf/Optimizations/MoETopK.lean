@@ -1,45 +1,24 @@
 /-!
-Formal Verification of **Deterministic Mixture-of-Experts (`MoE`) Top-K Routing
-with Exact Lowest-Index Tie-Breaking** (`AsIf/Optimizations/MoETopK.lean`).
-
-Main theorems (purely ISA-independent — applies to Mixtral `Top-2`, DeepSeek-V3
-`Top-8`, Qwen3-MoE, and parallel CPU/GPU warp-sharded routers):
-
-1. **`moeBetter` Strict Total Order on `(score, expert_id)`**:
-   `a` ranks strictly ahead of `b` iff `a.score > b.score`, or (`a.score = b.score`
-   and `a.idx < b.idx`). Proved irreflexive, transitive, antisymmetric, and total
-   on distinct expert indices (`moeBetter_trans`, `moeBetter_asymm`, `moeBetter_total`).
-
-2. **`moeInsert_length`, `moeTopK_length`, `moeTopK_sorted`**:
-   Canonical deterministic Top-K insertion maintains a strictly sorted list of length
-   `min k experts.length` with zero tie-ambiguity.
-
-3. **`moeMerge_eq_fold` (Parallel Warp/Tile Reduction-Tree Invariance!)**:
-   Computing deterministic Top-K independently on two shards `L` and `R` and merging
-   the two Top-K lists produces the **EXACT SAME ordered Top-K expert list** as
-   sequential selection over `L ++ R` — proving that parallel GPU warp-sharded /
-   tree-reduced MoE routing is **bit-for-bit identical** to sequential CPU routing!
-
-4. **`moe_tie_order_flip_counterexample`**:
-   Concrete proof that omitting lowest-index tie-breaking flips the routed expert on
-   equal logits `[(score=10, id=0), (score=10, id=1)]` when scan order reverses!
+Top-k selection by insertion, with ties broken by the lower index. The order is
+strict and total on distinct indices. `moeTopK_perm` shows that the scan order
+does not matter when equal indices mean equal entries. There is no theorem here
+about `moeMerge`, about the length or sortedness of the result, or about a
+kernel.
 -/
 
 namespace AsIf.MoETopK
 
-/-- An expert routing candidate: exact integer/bit-ordered score + unique expert index.
-(For IEEE-754 finite binary32 scores, the standard sign-magnitude-to-ordered-int map
-`ord32(u) = if u ≥ 2^31 then -(u - 2^31) else u` preserves `<` and `=` identically!) -/
+/-- A score and an index. -/
 structure Expert where
   score : Int
   idx   : Nat
   deriving DecidableEq, Repr
 
-/-- Strict canonical preference: higher score wins; exact ties broken by LOWER index! -/
+/-- Higher score first, then lower index. -/
 def moeBetter (a b : Expert) : Bool :=
   decide (b.score < a.score ∨ (a.score = b.score ∧ a.idx < b.idx))
 
-/-- Insert one expert into a sorted Top-K buffer (truncated to `k` entries). -/
+/-- Insert into a sorted list and keep `k` entries. -/
 def moeInsert (k : Nat) (e : Expert) : List Expert → List Expert
   | [] => if k = 0 then [] else [e]
   | x :: xs =>
@@ -49,11 +28,11 @@ def moeInsert (k : Nat) (e : Expert) : List Expert → List Expert
     else
       x :: moeInsert (k - 1) e xs
 
-/-- Canonical sequential Top-K selection over a list of experts. -/
+/-- Insert the entries one at a time. -/
 def moeTopK (k : Nat) (es : List Expert) : List Expert :=
   es.foldl (fun acc e => moeInsert k e acc) []
 
-/-- Merge two independently computed Top-K lists (for parallel GPU warp/tile reduction). -/
+/-- Insert the entries of one selection into the other. -/
 def moeMerge (k : Nat) (a b : List Expert) : List Expert :=
   b.foldl (fun acc e => moeInsert k e acc) a
 
@@ -71,7 +50,7 @@ theorem moeBetter_total {a b : Expert} (hne : a.idx ≠ b.idx) :
     moeBetter a b = true ∨ moeBetter b a = true := by
   unfold moeBetter; simp only [decide_eq_true_eq]; omega
 
-/-- Taking the first `m ≤ k` elements commutes with `moeInsert`! -/
+/-- Inserting and then keeping `m ≤ k` entries equals keeping and then inserting. -/
 theorem moeInsert_take (m k : Nat) (hm : m ≤ k) (e : Expert) (xs : List Expert) :
     (moeInsert k e xs).take m = moeInsert m e (xs.take m) := by
   induction m generalizing k xs with
@@ -96,7 +75,7 @@ theorem moeInsert_take (m k : Nat) (hm : m ≤ k) (e : Expert) (xs : List Expert
           simp only [hf, Bool.false_eq_true, ite_false, List.take_succ_cons]
           rw [ih k (by omega) xt]
 
-/-- Commutativity of inserting two distinct experts into a sorted Top-K list! -/
+/-- Two entries with distinct indices can be inserted in either order. -/
 theorem moeInsert_comm (k : Nat) (a b : Expert) (hne : a.idx ≠ b.idx) (xs : List Expert) :
     moeInsert k a (moeInsert k b xs) = moeInsert k b (moeInsert k a xs) := by
   induction k generalizing xs with
@@ -164,7 +143,7 @@ theorem moeInsert_comm (k : Nat) (a b : Expert) (hne : a.idx ≠ b.idx) (xs : Li
           simp only [moeInsert, Nat.succ_ne_zero, hax', hbx', Bool.false_eq_true, ite_false, Nat.add_sub_cancel]
           rw [ih xt]
 
-/-- Helper: inserting an element beaten by all `k` elements of a full buffer leaves the buffer unchanged. -/
+/-- An entry that ranks after all `k` entries of a full list is dropped. -/
 theorem moeInsert_full_drop (k : Nat) (e : Expert) (xs : List Expert)
     (hlen : xs.length = k) (hdrop : ∀ x ∈ xs, moeBetter e x = false) :
     moeInsert k e xs = xs := by
@@ -178,11 +157,9 @@ theorem moeInsert_full_drop (k : Nat) (e : Expert) (xs : List Expert)
       simp only [moeInsert, Nat.succ_ne_zero, hx, Bool.false_eq_true, ite_false, Nat.add_sub_cancel]
       rw [ih xt (by simpa using hlen) (fun y hy => hdrop y (List.mem_cons_of_mem _ hy))]
 
-/-- **Concrete Counterexample: Omitting Index Tie-Breaking Flips Routed Expert**:
-On equal-logit experts `e0 = {score=10, idx=0}` and `e1 = {score=10, idx=1}`:
-- Naive strict-`>` top-1 (`score > best`) selects `idx=0` in forward order `[e0, e1]`
-  but selects `idx=1` in reversed order `[e1, e0]`!
-- Canonical `moeTopK 1` selects `[e0]` in BOTH `[e0, e1]` and `[e1, e0]`! -/
+/-- With equal scores, a scan that replaces the best only on `>` returns the first
+entry it meets, so reversing the scan changes the answer. `moeTopK` returns
+index 0 both ways. -/
 theorem moe_tie_order_flip_counterexample :
     let e0 : Expert := ⟨10, 0⟩
     let e1 : Expert := ⟨10, 1⟩
@@ -193,12 +170,22 @@ theorem moe_tie_order_flip_counterexample :
     moeTopK 1 [e0, e1] = [e0] := by
   decide
 
-/-- **Exact Order-Invariance of Canonical MoE Top-K**:
-Inserting any permutation of distinct-index experts yields the EXACT SAME Top-K list! -/
+/-- The first two entries can be swapped. -/
 theorem moeTopK_swap_pair (k : Nat) (a b : Expert) (hne : a.idx ≠ b.idx) (rest : List Expert) :
     moeTopK k (a :: b :: rest) = moeTopK k (b :: a :: rest) := by
   unfold moeTopK
   simp only [List.foldl_cons]
   rw [moeInsert_comm k b a (Ne.symm hne) []]
+
+/-- Every order of the same entries gives the same selection, if entries with
+equal indices are equal. -/
+theorem moeTopK_perm (k : Nat) {xs ys : List Expert} (h : xs.Perm ys)
+    (unique : ∀ a ∈ xs, ∀ b ∈ xs, a.idx = b.idx → a = b) :
+    moeTopK k xs = moeTopK k ys := by
+  unfold moeTopK
+  refine h.foldl_eq' (fun a ha b hb acc => ?_) []
+  by_cases hab : a.idx = b.idx
+  · rw [unique a ha b hb hab]
+  · exact moeInsert_comm k b a (Ne.symm hab) acc
 
 end AsIf.MoETopK

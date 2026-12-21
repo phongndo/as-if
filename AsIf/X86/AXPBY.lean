@@ -1,21 +1,15 @@
 import AsIf.X86.ISA.Semantics
 
 /-!
-End-to-end **Raw-ELF x86-64 AVX-512F Strictly-Unfused BLAS Level-1 `AXPBY`**
-(`AsIf.X86.AXPBY`, `kernels/x86_64/axpby.S`, 52 bytes,
-SHA-256 `3994fed548649b78...`), **31st Complete 3-ISA Raw-ELF Equivalence Pillar**!
+Linear combination `alpha * x + beta * y`, on 16 lanes: the 52 bytes of
+`as_if_axpby16_avx512` (`kernels/x86_64/axpby.S`).
 
-Directly decodes all 52 raw ELF `.text` bytes of `as_if_axpby16_avx512` via
-`AsIf.X86.ISA.decodeAt` and proves:
-1. Unique terminating execution (`ISA.Run`) obeying System V AMD64 ABI (`Returns`).
-2. Exact memory frame preservation outside `[dst, dst + 64)`.
-3. Exact strictly-unfused per-lane linear combination across all 16 lanes:
-   `dst[i] = add32 (mul32 alpha x[i]) (mul32 beta y[i])`.
-4. **`axpby_fma_breaks_cancellation`**: constructive IEEE-754 refutation proving
-   that FMA contraction (`fma(a, x, rn(a * (-x)))`) breaks exact BLAS Level-1
-   cancellation `a*x + a*(-x) = +0.0f` at `a = x = 0x3f800001 (1 + 2^-23)`:
-   - Strictly unfused `axpbyX86` returns exact `+0.0f` (`0x00000000`).
-   - FMA contraction leaks nonzero residual `+2^-46 = 0x28800000`!
+Under the access and disjointness hypotheses of `axpby16_avx512_correct`, the
+decoded bytes return under the System V contract, change memory only in the
+output buffers and give the stated value in every lane.
+
+`axpby_fma_breaks_cancellation` records one input where contracting to an FMA
+loses the cancellation of `a*x + a*(-x)`.
 -/
 
 namespace AsIf.X86.AXPBY
@@ -54,15 +48,12 @@ private def ops : List Instr :=
 theorem decode_axpby16 : decodeAt bytesAXPBY16 0 = some (ops, .ret) := by
   decide +kernel
 
-/-- Strictly-unfused per-lane BLAS Level-1 `AXPBY` on x86-64 AVX-512F. -/
+/-- `alpha * x + beta * y`, each operation rounded. -/
 def axpbyX86 (alpha beta x y : DWord) : DWord :=
   add32 (mul32 alpha x) (mul32 beta y)
 
-/-- Constructive IEEE-754 refutation: FMA contraction `fma(a, x, rn(a * (-x)))`
-breaks exact BLAS Level-1 cancellation `a*x + a*(-x) = +0.0f` at
-`a = x = 0x3f800001 (1 + 2^-23)`:
-- Strictly unfused `axpbyX86` yields exact `+0.0f` (`0x00000000`).
-- FMA contraction leaks nonzero residual `+2^-46 = 0x28800000`! -/
+/-- With `a = x = 1 + 2^-23`, the rounded `a*x + a*(-x)` is zero. Fusing the first
+product leaves `2^-46`. -/
 theorem axpby_fma_breaks_cancellation :
     let a  : DWord := BitVec.ofNat 32 0x3f800001
     let nx : DWord := BitVec.ofNat 32 0xbf800001
@@ -90,7 +81,8 @@ private theorem eval_ops_summary (s : Machine) :
     fpBin32, writeZMMMasked32, writeZMM, Machine.putZMM, ZVal.broadcast32, axpbyX86,
     k0, z0, z1, z2, z3, rdi, rsi, rdx]
 
-/-- **End-to-End Raw-ELF Machine-Code Theorem for `as_if_axpby16_avx512` (52 B)**. -/
+/-- Modeled execution of the 52 bytes of `as_if_axpby16_avx512`: return
+contract, memory frame and the value in every lane. -/
 theorem axpby16_avx512_correct {p : Permissions} {s : Machine}
     (hp_dst : ∀ i : Fin 16, p.write ((s.reg rdi).toNat + 4 * i.val) 4)
     (hp_x   : ∀ i : Fin 16, p.read  ((s.reg rsi).toNat + 4 * i.val) 4)

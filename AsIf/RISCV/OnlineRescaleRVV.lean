@@ -2,22 +2,17 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.OnlineRescaleNEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Power-of-Two Online Softmax / FlashAttention
-Rescale-Add Verification** (`AsIf.RISCV.OnlineRescaleRVV`) + **5th Complete 3-ISA
-Raw-Binary Equivalence Pillar**:
+Rescale by a power of two and add, for online softmax, one e32,m1 step: the 30
+bytes of `as_if_online_rescale_rvv_step`
+(`kernels/riscv/online_rescale_rvv.S`).
 
-  **`x86-64 AVX-512F VSCALEFPS+VADDPS (40 B) == ARM64 NEON FMUL+FADD (40 B) == RISC-V RVV 1.0 VFMUL+VFADD (30 B)`**
+`rvv_online_rescale_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-1. Decodes all 30 raw ELF `.text` bytes of `as_if_online_rescale_rvv_step`
-   (`kernels/riscv/online_rescale_rvv.S`, SHA-256 `8c9494d825f130d6...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_online_rescale_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, …`) with full memory
-   frame isolation outside `[acc, acc + 4*vl)` and LP64D ABI preservation.
-3. Proves **`rvv_online_rescale_eq_neon`** (`rfl` across all $2^{32}$ inputs
-   including NaNs!), **`three_isa_online_rescale_equiv`** equating all 3 raw
-   binaries, AND **`three_isa_online_rescale_eq_twopass`** linking all 3 raw
-   machine-code binaries directly to 2-pass global FlashAttention!
+The RVV and NEON lane functions have the same definition.
+`three_isa_online_rescale_equiv` adds the x86 lane function when the scaled
+accumulator stays normal and the tile is finite. It equates lane arithmetic, not
+whole calls.
 -/
 
 namespace AsIf.RISCV.OnlineRescaleRVV
@@ -90,10 +85,8 @@ theorem rvv_online_rescale_eq_neon (scale acc tile : DWord) :
     rescaleLaneRvv scale acc tile = AsIf.AArch64.OnlineRescaleNEON.rescaleLaneNeon scale acc tile :=
   rfl
 
-/-- **5th 3-ISA Raw-ELF Equivalence Theorem (`OnlineSoftmax` / Power-of-Two FlashAttention)**:
-  - **x86-64 AVX-512F** `VSCALEFPS + VADDPS` (`AsIf.X86.OnlineRescale.bytesRescale16`, 40 B, Zen 5)
-  - **ARM64 NEON** `FMUL + FADD` (`AsIf.AArch64.OnlineRescaleNEON.bytes`, 40 B, Apple M5 Pro)
-  - **RISC-V RVV 1.0** `VFMUL.VV + VFADD.VV` (`AsIf.RISCV.OnlineRescaleRVV.bytes`, 30 B, VLA) -/
+/-- The RVV, NEON and x86 lane functions agree while the scaled accumulator
+stays normal and the tile is finite. The first equality holds by definition. -/
 theorem three_isa_online_rescale_equiv (acc tile : DWord) {s : Nat} (hs : s ≤ 126)
     (ha_norm : Format.binary32.n + s * Format.binary32.n ≤ acc.toNat % Format.binary32.sign)
     (ha_fin : acc.toNat % Format.binary32.sign < Format.binary32.inf)

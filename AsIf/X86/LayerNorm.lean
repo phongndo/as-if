@@ -2,20 +2,15 @@ import AsIf.X86.ISA.Semantics
 import AsIf.Optimizations.LayerNorm
 
 /-!
-End-to-end ELF machine-code verification of BOTH hot AVX-512 loops of
-32-lane canonical two-pass `LayerNorm` / `GroupNorm` (`kernels/x86_64/layernorm.S`):
-1. `as_if_layernorm_sum32_loop` (61 bytes):
-   Arbitrary `n_blocks` Pass-1 loop computing the exact 32-lane canonical sum
-   accumulator `acc[k] = fadd(acc[k], x[32*t+k])`.
-2. `as_if_layernorm_var32_loop` (91 bytes):
-   Arbitrary `n_blocks` Pass-2 loop computing the exact 32-lane canonical
-   variance accumulator `acc[k] = fma(x[32*t+k] - mu, x[32*t+k] - mu, acc[k])`.
+LayerNorm sum and centered-variance passes, over 16 lanes per vector and any
+vector count: the 61 bytes of `as_if_layernorm_sum32_loop` and 91 bytes of
+`as_if_layernorm_var32_loop` (`kernels/x86_64/layernorm.S`).
 
-Both proofs directly decode the exact ELF `.text` bytes via `AsIf.X86.ISA.decodeAt`,
-establish `ISA.Run` termination for arbitrary `n_blocks` by induction on `n_blocks`,
-verify System V AMD64 ABI return preservation (`Core.Returns`), prove exact memory
-frame preservation, and link every output lane to `AsIf.LayerNorm` (`IEEE754.fadd`,
-`IEEE754.fsub`, `IEEE754.fma`). Live mapped bytes are pinned by `tools/check_text.py`.
+Under the access and disjointness hypotheses of `sum32_loop_correct` and
+`var32_loop_correct`, the decoded bytes return under the System V contract,
+change memory only in the output buffers and give the stated value in every
+lane. The lane lemmas at the end restate the vector steps with `AsIf.IEEE754`
+operations.
 -/
 
 namespace AsIf.X86.LayerNorm
@@ -383,11 +378,8 @@ private theorem sum_loop_ind {p : Permissions} :
       rw [he_rdi, he_mem, he_rsi_nat, he_z0, he_z1] at hi
       exact hi
 
-/-- **End-to-End Machine-Code Theorem for `as_if_layernorm_sum32_loop` (61 B ELF `.text`)**:
-For arbitrary `n_blocks` (`d = 32 * n_blocks`), executing the decoded Zen 5 AVX-512 ELF bytes:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY the 128-byte `acc32` buffer (preserving all other memory).
-3. Computes the exact 32-lane canonical sum fold (`sumFold16` matching `AsIf.LayerNorm.lnSum32`). -/
+/-- Modeled execution of the 61 bytes of `as_if_layernorm_sum32_loop`: return
+contract, memory frame and the value in every lane. -/
 theorem sum32_loop_correct {p : Permissions} {s : Machine}
     (hsi_no : (s.reg rsi).toNat + 128 * (s.reg rdx).toNat < 2 ^ 64)
     (hdi_no : (s.reg rdi).toNat + 64 < 2 ^ 64)
@@ -741,13 +733,8 @@ private theorem var_loop_ind {p : Permissions} (mu : DWord) :
       rw [he_rdi, he_mem, he_rsi_nat, he_z0, he_z1] at hi
       exact hi
 
-/-- **End-to-End Machine-Code Theorem for `as_if_layernorm_var32_loop` (91 B ELF `.text`)**:
-For arbitrary `n_blocks` (`d = 32 * n_blocks`) and mean `mu = xmm0[0]`, executing the
-decoded Zen 5 AVX-512 ELF bytes:
-1. Terminates cleanly obeying the System V AMD64 ABI (`Core.Returns`).
-2. Writes ONLY the 128-byte `acc32` buffer (preserving all other memory).
-3. Computes the exact 32-lane canonical centered-variance FMA fold (`varFold16` matching
-   `AsIf.LayerNorm.lnVar32`). -/
+/-- Modeled execution of the 91 bytes of `as_if_layernorm_var32_loop`: return
+contract, memory frame and the value in every lane. -/
 theorem var32_loop_correct {p : Permissions} {s : Machine}
     (hsi_no : (s.reg rsi).toNat + 128 * (s.reg rdx).toNat < 2 ^ 64)
     (hdi_no : (s.reg rdi).toNat + 64 < 2 ^ 64)

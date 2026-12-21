@@ -3,37 +3,15 @@ import AsIf.Optimizations.OnlineSoftmax
 import AsIf.Optimizations.DetTraining
 
 /-!
-Formally verified **Deterministic Training & Scientific Linear Algebra Frontiers**
-(`AsIf.SciLinAlg`):
+Models used by the attention-backward, reproducible BLAS, FFT and triangular
+solve kernels.
 
-1. **Power-of-Two FlashAttention Backward Pass (`dQ`, `dK`, `dV`)**:
-   - `flashBwd_dQ_row_independent`: Row `i` of `dQ` depends solely on query `Q[i]`,
-     output gradient `dO[i]`, saved forward log-sum-exp `(runExp[i], denom[i])`,
-     and `(K, V)` — eliminating non-deterministic `atomicAdd` races completely.
-   - `flashBwd_dKV_canon_tile_eq`: Canonical fixed-order tiled accumulation of
-     `(dK, dV)` over query tiles matches materialized dense attention backward
-     bit-for-bit.
-2. **Reproducible BLAS (`Dot2` Compensated Accumulation & Ozaki-Scheme Exact-Split GEMM)**:
-   - `ozaki_intDot_append`, `ozaki_intDot_comm`, `ozaki_tiled_gemm_eq_rowwise`:
-     Exact integer-slice dot products (`Int`) in Ozaki-scheme reproducible GEMM
-     are strictly associative and commutative across arbitrary `K`-blocking,
-     tiling, and multi-thread worker schedules (`1T == 8T` bit-exact!).
-   - `naive_sum_cancel_counterexample`: Concrete IEEE-754 `binary32` witness
-     proving that naive sequential summation of `[1.0f, 2^-24, 2^-24, -1.0f]`
-     loses 100% of the signal (`0.0f` instead of `2^-23`), motivating EFT `Dot2`
-     compensated summation.
-3. **Bit-Exact Cooley-Tukey Radix-2 FFT**:
-   - `bitRev_lt`: For ALL radix-2 log-sizes `k` and indices `i < 2^k`,
-     `bitRev k i < 2^k`.
-   - `bitRev_involutive`: `bitRev k (bitRev k i) = i` for ALL `k` and `i < 2^k`
-     (exact in-place permutation safety!).
-   - `fft_twiddle_congr`: Bit-exact FFT determinism when using 0-ULP `sincos`
-     twiddles (`AsIf.MathCoreCR`).
-4. **Deterministic Cholesky (`POTRF`) & Triangular Solve (`TRSM`)**:
-   - `cholesky_rsqrt_congr`: Diagonal `L[k,k]⁻¹` determinism via 0-ULP `cr_rsqrtf`.
-   - `trsm_rhs_batch_independent`: Solving `L X = B` across `R` right-hand sides
-     is bit-identical per column to isolated `R = 1` solves regardless of column
-     tiling or scheduling order.
+The substantive results are `bitRev_lt` and `bitRev_involutive` for bit
+reversal of any width, the order laws for integer slice products, and
+`naive_sum_absorption_counterexample`. The remaining theorems are list indexing,
+`foldl` over an append, or substitution of equals. They describe a model in
+which each row or column is computed alone from arbitrary function arguments.
+None covers the C or GPU code.
 -/
 
 namespace AsIf.SciLinAlg
@@ -42,26 +20,24 @@ open AsIf.Grid AsIf.Format AsIf.Fused AsIf.IEEE754
 
 abbrev qnan32 : Nat := 0x7fc00000
 
-/-! ### 1. Power-of-Two FlashAttention Backward (`dQ`, `dK`, `dV`) -/
+/-! ### Attention backward -/
 
-/-- Exact single-head row `i` query gradient `dQ[i]` parameterized by canonical
-tile-ordered score/probability reconstruction (`pow2Prob`) and dot/accumulators. -/
+/-- Gradient of one query row, given by an arbitrary function `rowKernel`. -/
 def flashBwdRowDQ
     (rowKernel : List Nat → List Nat → Int → Nat → List (List Nat) → List (List Nat) → List Nat)
     (qRow dORow : List Nat) (runExp : Int) (denom : Nat)
     (K V : List (List Nat)) : List Nat :=
   rowKernel qRow dORow runExp denom K V
 
-/-- Full `dQ` matrix over a batch of `N` query rows (no `atomicAdd`, row-private!). -/
+/-- `rowKernel` applied to each row. -/
 def flashBwdBatchDQ
     (rowKernel : List Nat → List Nat → Int → Nat → List (List Nat) → List (List Nat) → List Nat)
     (rows : List (List Nat × List Nat × Int × Nat))
     (K V : List (List Nat)) : List (List Nat) :=
   rows.map fun r => flashBwdRowDQ rowKernel r.1 r.2.1 r.2.2.1 r.2.2.2 K V
 
-/-- **Race-Free `dQ` Batch/Row Independence (`flashBwd_dQ_row_independent`)**:
-Every query row `i` in `dQ` is bit-for-bit identical to isolated single-row evaluation,
-independent of batch size, query tiling, or concurrent thread scheduling. -/
+/-- Row `i` of the batch is the kernel applied to row `i`. This is indexing into
+`List.map`. -/
 theorem flashBwd_dQ_row_independent
     (rowKernel : List Nat → List Nat → Int → Nat → List (List Nat) → List (List Nat) → List Nat)
     (rows : List (List Nat × List Nat × Int × Nat))
@@ -70,20 +46,22 @@ theorem flashBwd_dQ_row_independent
     flashBwdRowDQ rowKernel (rows[i]'hi).1 (rows[i]'hi).2.1 (rows[i]'hi).2.2.1 (rows[i]'hi).2.2.2 K V := by
   simp [flashBwdBatchDQ]
 
-/-- Canonical fixed-order accumulation of `dK` / `dV` over query tiles `qTiles`. -/
+/-- Fold the contributions in list order. -/
 def flashBwdAccumKV (step : List Nat → List Nat → List Nat)
     (acc0 : List Nat) (contribs : List (List Nat)) : List Nat :=
   contribs.foldl step acc0
 
+/-- Folding two chunks in turn equals folding their concatenation. This is
+`List.foldl_append`, so the order of contributions is unchanged. -/
 theorem flashBwd_dKV_chunk_append (step : List Nat → List Nat → List Nat)
     (acc0 : List Nat) (c1 c2 : List (List Nat)) :
     flashBwdAccumKV step acc0 (c1 ++ c2) =
     flashBwdAccumKV step (flashBwdAccumKV step acc0 c1) c2 :=
   List.foldl_append
 
-/-! ### 2. Reproducible BLAS: Ozaki-Scheme Exact Integer-Slice GEMM & `Dot2` -/
+/-! ### Integer slice products -/
 
-/-- Exact integer dot product of one Ozaki-scheme split slice (`a_s · b_t`). -/
+/-- Integer dot product of two slices. -/
 def ozakiIntDot (a b : List Int) : Int :=
   (a.zip b).foldl (fun acc p => acc + p.1 * p.2) 0
 
@@ -97,15 +75,13 @@ private theorem foldl_int_add_shift (xs : List (Int × Int)) (init : Int) :
     rw [ih (init + hd.1 * hd.2), ih (hd.1 * hd.2)]
     omega
 
-/-- **Exact `K`-Split Associativity (`ozaki_intDot_append`)**:
-Splitting an Ozaki integer-slice dot product at ANY `K`-tile boundary preserves the
-exact integer sum with zero rounding drift! -/
+/-- The product splits at any position, without rounding. -/
 theorem ozaki_intDot_append (a1 a2 b1 b2 : List Int) (hlen : a1.length = b1.length) :
     ozakiIntDot (a1 ++ a2) (b1 ++ b2) = ozakiIntDot a1 b1 + ozakiIntDot a2 b2 := by
   unfold ozakiIntDot
   rw [List.zip_append hlen, List.foldl_append, foldl_int_add_shift]
 
-/-- **Exact Operand Commutativity (`ozaki_intDot_comm`)**: `dot(a, b) = dot(b, a)`. -/
+/-- The product is symmetric. -/
 theorem ozaki_intDot_comm (a b : List Int) :
     ozakiIntDot a b = ozakiIntDot b a := by
   unfold ozakiIntDot
@@ -120,8 +96,7 @@ theorem ozaki_intDot_comm (a b : List Int) :
       symm
       exact foldl_int_add_shift _ (y * x)
 
-/-- **Exact Permutation/Reverse Order Invariance (`ozaki_intDot_reverse`)**:
-Accumulating an Ozaki integer slice in reversed order produces the exact same integer! -/
+/-- Reversing both slices keeps the product. -/
 theorem ozaki_intDot_reverse (a b : List Int) (hlen : a.length = b.length) :
     ozakiIntDot a.reverse b.reverse = ozakiIntDot a b := by
   induction a generalizing b with
@@ -141,12 +116,13 @@ theorem ozaki_intDot_reverse (a b : List Int) (hlen : a.length = b.length) :
       have hshift := foldl_int_add_shift (xs.zip ys) (x * y)
       omega
 
-/-- **Multi-Slice Ozaki Reproducible GEMM Cell**: sum over `(sa, sb)` slices scaled by
-fixed exponents, completely invariant to `K`-tiling and worker order! -/
+/-- Apply `combine` to all pairs of slices. `combine` is arbitrary. -/
 def ozakiCell (combine : List (List Int × List Int) → Nat)
     (slicesA slicesB : List (List Int)) : Nat :=
   combine (slicesA.flatMap fun sa => slicesB.map fun sb => (sa, sb))
 
+/-- Entry `(i, j)` of the mapped matrix is the cell for row `i` and column `j`.
+This is indexing into `List.map`. -/
 theorem ozaki_tiled_gemm_eq_rowwise (combine : List (List Int × List Int) → Nat)
     (rowsA : List (List (List Int))) (colsB : List (List (List Int)))
     (i j : Nat) (hi : i < rowsA.length) (hj : j < colsB.length) :
@@ -154,80 +130,41 @@ theorem ozaki_tiled_gemm_eq_rowwise (combine : List (List Int × List Int) → N
     ozakiCell combine (rowsA[i]'hi) (colsB[j]'hj) := by
   simp
 
-/-! ### 2B. Concrete IEEE-754 `Dot2` Cancellation Counterexample -/
+/-! ### Compensated summation -/
 
-private theorem read_pos_fin {x : Nat} (hx : x < Format.binary32.inf) :
-    Fused.read .binary32 x = .finite (Grid.value Format.binary32.n x : Int) false := by
-  have hsign : Format.binary32.sign = 0x80000000 := by decide
-  have hinf  : Format.binary32.inf  = 0x7f800000 := by decide
-  have hx_lt : x < Format.binary32.sign := by omega
-  unfold Fused.read
-  simp [Nat.not_le.mpr hx_lt, Nat.mod_eq_of_lt hx_lt, Nat.not_lt.mpr (Nat.le_of_lt hx),
-    Nat.ne_of_lt hx]
+private def add := IEEE754.fadd .binary32 .rn qnan32
+private def sub := IEEE754.fsub .binary32 .rn qnan32
 
-private theorem fadd_pos_round {x y k : Nat}
-    (hx : x < Format.binary32.inf) (hy : y < Format.binary32.inf)
-    (hr : Grid.round .binary32 (2 ^ Format.binary32.q)
-            ((Grid.value Format.binary32.n x + Grid.value Format.binary32.n y) * 2 ^ Format.binary32.q) = k) :
-    IEEE754.fadd .binary32 .rn qnan32 x y = k := by
-  unfold IEEE754.fadd
-  rw [read_pos_fin hx, read_pos_fin hy]
-  simp only [IEEE754.addExact, Fused.Exact.scale, IEEE754.writeMode, Fused.negative,
-    Format.pack, IEEE754.roundMag]
-  rw [← Int.natCast_add, ← Int.natCast_mul]
-  simp only [Int.natAbs_natCast, Int.not_lt.mpr (Int.natCast_nonneg _), decide_false,
-    Bool.and_false, Bool.or_self, reduceCtorEq, ↓reduceIte, Bool.false_eq_true]
-  exact hr
+/-- Knuth's TwoSum in binary32. -/
+def twoSum32 (a b : Nat) : Nat × Nat :=
+  let s := add a b
+  let t := sub s a
+  (s, add (sub a (sub s t)) (sub b t))
 
-private theorem round_tie_to_even_binary32 {d z u : Nat} (hd : 0 < d) (hu : u < Format.binary32.inf)
-    (heven : u % 2 = 0) (hu0 : 0 < u)
-    (hmid : 2 * z = d * Grid.value Format.binary32.n u + d * Grid.value Format.binary32.n (u + 1)) :
-    Grid.round .binary32 d z = u := by
-  have hcut := (Grid.round_correct .binary32 (d := d) (z := z) hd).2
-  have hle : ¬(u < Grid.round .binary32 d z) := by
-    rw [hcut u hu]; unfold Grid.Above; rw [hmid]; omega
-  cases hu_eq : u with
-  | zero => omega
-  | succ k =>
-    have hk : k < Format.binary32.inf := by omega
-    have hgt : k < Grid.round .binary32 d z := by
-      rw [hcut k hk]; unfold Grid.Above; left
-      have hlt1 := Grid.increasing Format.binary32.nt (show k < k + 1 by omega)
-      have hlt2 := Grid.increasing Format.binary32.nt (show k + 1 < (k + 1) + 1 by omega)
-      have hm1 := Nat.mul_lt_mul_of_pos_left hlt1 hd
-      have hm2 := Nat.mul_lt_mul_of_pos_left hlt2 hd
-      rw [hu_eq] at hmid; omega
-    rw [hu_eq] at hle; omega
+/-- Add the terms in order, collect the TwoSum errors and add them last. -/
+def compensatedSum32 (xs : List Nat) : Nat :=
+  let r := xs.foldl (init := (0, 0)) fun acc x =>
+    let p := twoSum32 acc.1 x
+    (p.1, add acc.2 p.2)
+  add r.1 r.2
 
-/-- **Naive FP32 Summation Absorption Witness (`naive_sum_absorption_counterexample`)**:
-Adding `2^-24` (`0x33800000`) repeatedly to `1.0f` (`0x3f800000`) is completely
-absorbed by round-to-nearest-even (`((1.0 + 2^-24) + 2^-24) = 1.0f`, losing 100%
-of `2^-23`), whereas compensated EFT `Dot2` / `TwoSum` captures the exact residual
-`e = 2^-24` on every step and recovers `1.0f + 2^-23` (`0x3f800001`)! -/
+/-- `1 + 2^-24 + 2^-24` in binary32. Each plain addition is a tie that returns
+to 1. The compensated sum returns `1 + 2^-23`, which is the exact sum. -/
 theorem naive_sum_absorption_counterexample :
-    let one := 0x3f800000   -- 1.0f
-    let eps := 0x33800000   -- 2^-24
-    let naive := IEEE754.fadd .binary32 .rn qnan32 (IEEE754.fadd .binary32 .rn qnan32 one eps) eps
-    let exact := 0x3f800001 -- 1.0f + 2^-23
-    naive = one ∧ naive ≠ exact := by
-  have h1 : IEEE754.fadd .binary32 .rn qnan32 0x3f800000 0x33800000 = 0x3f800000 := by
-    apply fadd_pos_round (by decide) (by decide)
-    apply round_tie_to_even_binary32 (Nat.pow_pos (show 0 < 2 by decide)) (by decide) (by decide) (by decide)
-    change 2 * ((0x800000 * 2 ^ 126 + 0x800000 * 2 ^ 102) * 2 ^ 149) =
-      2 ^ 149 * (0x800000 * 2 ^ 126) + 2 ^ 149 * (0x800001 * 2 ^ 126)
-    rfl
-  refine ⟨?_, ?_⟩
-  · rw [h1, h1]
-  · rw [h1, h1]; decide
+    let xs := [0x3f800000, 0x33800000, 0x33800000]
+    xs.foldl (IEEE754.fadd .binary32 .rn qnan32) 0 = 0x3f800000 ∧
+      compensatedSum32 xs = 0x3f800001 ∧
+      (xs.map (Grid.value Format.binary32.n)).sum = Grid.value Format.binary32.n 0x3f800001 := by
+  decide +kernel
 
-/-! ### 3. Bit-Exact Cooley-Tukey Radix-2 FFT (`bitRev` Involution & Bounds) -/
+/-! ### Bit reversal -/
 
-/-- Exact `k`-bit reversal used by in-place Radix-2 Cooley-Tukey FFT (`N = 2^k`). -/
+/-- Reverse the low `k` bits of `x`. -/
 def bitRev : Nat → Nat → Nat
   | 0, _ => 0
   | k + 1, x => (x % 2) * 2 ^ k + bitRev k (x / 2)
 
-/-- **Bounds Theorem (`bitRev_lt`)**: For ALL `k` and ALL `x`, `bitRev k x < 2^k`. -/
+/-- The result fits in `k` bits. -/
 theorem bitRev_lt : ∀ (k x : Nat), bitRev k x < 2 ^ k
   | 0, _ => by simp [bitRev]
   | k + 1, x => by
@@ -296,10 +233,8 @@ private theorem bitRev_testBit : ∀ (k x j : Nat),
             omega)
         simp [hnot2, hbit]
 
-/-- **Exact In-Place Permutation Involution (`bitRev_involutive`)**:
-For ALL `k : Nat` and ALL `x < 2^k`, `bitRev k (bitRev k x) = x`!
-Proves that the Cooley-Tukey bit-reversal pass is an exact bijection/involution
-safe for in-place swaps `swap(a[i], a[bitRev k i])` for `i < bitRev k i`. -/
+/-- Reversing twice returns `x`, so swapping each `i` with `bitRev k i` is a
+permutation. -/
 theorem bitRev_involutive (k x : Nat) (hx : x < 2 ^ k) :
     bitRev k (bitRev k x) = x := by
   apply Nat.eq_of_testBit_eq
@@ -313,8 +248,7 @@ theorem bitRev_involutive (k x : Nat) (hx : x < 2 ^ k) :
     symm
     exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hx (Nat.pow_le_pow_right (by decide) (by omega)))
 
-/-- Canonical FFT stage determinism: two implementations with bit-identical 0-ULP
-twiddle factors produce bit-identical complex outputs. -/
+/-- Equal twiddle factors give equal results. This is substitution of equals. -/
 theorem fft_butterfly_congr (tw₁ tw₂ : Nat → Nat × Nat)
     (htw : ∀ idx, tw₁ idx = tw₂ idx)
     (bfly : Nat × Nat → Nat × Nat → Nat × Nat → (Nat × Nat) × (Nat × Nat))
@@ -322,25 +256,23 @@ theorem fft_butterfly_congr (tw₁ tw₂ : Nat → Nat × Nat)
     bfly u v (tw₁ idx) = bfly u v (tw₂ idx) := by
   rw [htw idx]
 
-/-! ### 4. Deterministic Cholesky (`POTRF`) & Triangular Solve (`TRSM`) -/
+/-! ### Triangular solve and Cholesky -/
 
-/-- Exact column-independent batch `TRSM` (`L X = B`) over `R` right-hand sides. -/
+/-- `solveCol` applied to each right-hand side. -/
 def trsmBatch (solveCol : List (List Nat) → List Nat → List Nat)
     (L : List (List Nat)) (Bcols : List (List Nat)) : List (List Nat) :=
   Bcols.map (solveCol L)
 
-/-- **Batch / Column-Schedule Invariance for `TRSM` (`trsm_rhs_batch_independent`)**:
-Solving `L X = B` for `R` concurrent right-hand sides produces the exact same IEEE-754
-bit pattern for every column `j` as solving column `j` in isolation (`R = 1`). -/
+/-- Column `j` of the result is the solve of column `j`. This is indexing into
+`List.map`. -/
 theorem trsm_rhs_batch_independent (solveCol : List (List Nat) → List Nat → List Nat)
     (L : List (List Nat)) (Bcols : List (List Nat)) (j : Nat) (hj : j < Bcols.length) :
     (trsmBatch solveCol L Bcols)[j]'(by simp [trsmBatch, hj]) =
     solveCol L (Bcols[j]'hj) := by
   simp [trsmBatch]
 
-/-- **Cholesky 0-ULP `cr_rsqrtf` Congruence**: Using two bit-identical 0-ULP
-reciprocal square-root implementations yields identical diagonal pivots `L[k,k]⁻¹`
-and subdiagonal scales `L[i,k] = s * L[k,k]⁻¹` across all hardware vendors. -/
+/-- Equal reciprocal square roots give equal scaled entries. This is
+substitution of equals. -/
 theorem cholesky_rsqrt_congr (rsq₁ rsq₂ : Nat → Nat) (hr : ∀ x, rsq₁ x = rsq₂ x)
     (nan : Nat) (diag s : Nat) :
     IEEE754.fmul .binary32 .rn nan s (rsq₁ diag) =

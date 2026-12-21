@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.LayerNormBwd
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused LayerNorm Backward Gradient Loop**
-(`AsIf.AArch64.LayerNormBwdNEON`, `kernels/aarch64/layernorm_bwd_neon.S`, 56 bytes,
-SHA-256 `92173e20a1c98b2e...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+LayerNorm backward step `((g - c1) - xhat * c2) * inv_std`, a loop over
+four-lane vectors: the 56 bytes of `as_if_layernorm_bwd_neon_loop`
+(`kernels/aarch64/layernorm_bwd_neon.S`).
+
+`neon_layernorm_bwd_correct` assumes nonwrapping buffers and the listed
+aliasing conditions, and covers any vector count below 2^64: termination,
+preserved registers, memory outside the outputs and every stored lane.
+
+`neon_layernorm_bwd_eq_avx512` equates the lane arithmetic with the x86 model
+when the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.LayerNormBwdNEON
@@ -50,7 +57,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 16 52)   := by d
 theorem decode_loop  : decodeAt bytes 16 = some (opsLoop,  .bne 16 52)   := by decide +kernel
 theorem decode_done  : decodeAt bytes 52 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane LayerNorm backward gradient on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def layerNormBwdNeon (c1 c2 invStd g xhat : DWord) : DWord :=
   fmul32 (fsub32 (fsub32 g c1) (fmul32 xhat c2)) invStd
 
@@ -235,7 +242,8 @@ private theorem loop_run (c1 c2 invStd : DWord) (src : Memory) :
     · intro r a0 a1 a2 a3; rw [hrx' r a0 a1 a2 a3, hrx r a0 a1 a2 a3]
     · rw [hmem', hn0, hn1, hn2, hmem, h1, h2]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_layernorm_bwd_neon_loop` (56 B)**. -/
+/-- Modeled execution of the 56 bytes of `as_if_layernorm_bwd_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_layernorm_bwd_correct (s : State) (n : Nat)
     (hn   : n < 2 ^ 64)
     (hx3  : s.x x3 = BitVec.ofNat 64 n)
@@ -330,7 +338,8 @@ theorem neon_layernorm_bwd_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact layerNormBwdMemNeon_read c1 c2 invStd s.mem (m' + 2) _ _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact layerNormBwdMemNeon_outside c1 c2 invStd s.mem (m' + 2) _ _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 56 B == x86-64 AVX-512F 64 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_layernorm_bwd_eq_avx512 (c1 c2 invStd g xhat : DWord)
     (hc1  : EFTDot2NEON.isFinite32 c1)
     (hc2  : EFTDot2NEON.isFinite32 c2)

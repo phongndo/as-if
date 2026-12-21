@@ -88,10 +88,8 @@ theorem rmsnorm_batch_append (f : Format) (nan oneCode invD eps : Nat)
       rmsNorm32Batch f nan oneCode invD eps wBlocks b₂ := by
   simp [rmsNorm32Batch, List.map_append]
 
-/-- **Counterexample 1 — Why Reduction Topology Must Be Pinned**:
-In IEEE-754 binary32, left-folded accumulation `((1.0f + 2^-24) + 2^-24)` rounds
-to `1.0f` (`0x3f800000`), whereas pairwise reduction `1.0f + (2^-24 + 2^-24)`
-equals `1.0f + 2^-23` (`0x3f800001`). Changing the reduction order can change the bits. -/
+/-- `(1 + 2^-24) + 2^-24` rounds to 1 and `1 + (2^-24 + 2^-24)` is `1 + 2^-23`. The
+order of the sum has to be fixed. -/
 theorem sum_sq_nonassoc_counterexample :
     let qnan := 0x7fc00000
     let one := 0x3f800000   -- 1.0f
@@ -117,10 +115,9 @@ theorem sum_sq_nonassoc_counterexample :
   rw [h1, h1, h2, h3]
   exact ⟨rfl, rfl, by decide⟩
 
-/-- **Counterexample 2 — Why Pass-2 Multiply Parenthesization Must Be Pinned**:
-In IEEE-754 binary32, for `x = 1 + 2^-23` (`0x3f800001`), `inv_rms = 1 + 2^-23`,
-`w = 3.0` (`0x40400000`), `(x * inv_rms) * w = 0x40400003` while
-`x * (inv_rms * w) = 0x40400004`. -/
+/-- With `x` and the scale equal to `1 + 2^-23` and `w = 3`, `(x * s) * w` and
+`x * (s * w)` differ in the last bit. The order of the products has to be
+fixed. -/
 theorem scale_assoc_counterexample :
     let qnan := 0x7fc00000
     let x := 0x3f800001     -- 1.0f + 2^-23

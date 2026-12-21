@@ -2,22 +2,15 @@ import AsIf.RISCV.ISA
 import AsIf.AArch64.RoPENEON
 
 /-!
-End-to-end **Raw-ELF RISC-V RVV 1.0 Non-Contracted RoPE Verification**
-(`AsIf.RISCV.RoPERVV`) + **8th Complete 3-ISA Raw-Binary Equivalence Pillar**:
+Rotary embedding rotation of coordinate pairs, one e32,m1 step: the 54 bytes
+of `as_if_rope_rvv_step` (`kernels/riscv/rope_rvv.S`).
 
-  **`x86-64 AVX-512F (76 B) == ARM64 NEON (64 B) == RISC-V RVV 1.0 (54 B)`**
+`rvv_rope_correct` covers every `vlmax`,
+with the maximal legal vector length that the model takes.
 
-1. Decodes all 54 raw ELF `.text` bytes of `as_if_rope_rvv_step`
-   (`kernels/riscv/rope_rvv.S`, SHA-256 `ff579aed33321b78...`) via
-   `AsIf.RISCV.ISA.decodeBytes` (`decode_ok`).
-2. Proves Vector-Length-Agnostic correctness (`rvv_rope_correct`) for
-   **every RVV hardware `vlmax`** (`VLEN = 128, 256, 512, 1024, …`) and every
-   active lane `i < min n vlmax`, with full memory frame isolation outside
-   `[x0, x0 + 4*vl) ∪ [x1, x1 + 4*vl)` and LP64D ABI callee-saved register
-   preservation.
-3. Proves **`rvv_rope_eq_neon`** (`rfl` across all $2^{32}$ inputs including NaNs!)
-   and **`three_isa_rope_equiv`** equating all 3 raw ELF/Mach-O binaries — AND
-   connecting all 3 binaries directly to `AsIf.RoPE.ropePair`!
+The RVV and NEON lane functions have the same definition.
+`three_isa_rope_equiv` adds the x86 lane function when the listed inputs and
+intermediate results are finite. It equates lane arithmetic, not whole calls.
 -/
 
 namespace AsIf.RISCV.RoPERVV
@@ -67,7 +60,7 @@ def ops : List Instr :=
 
 theorem decode_ok : decodeBytes bytes = some ops := by decide +kernel
 
-/-- Strictly unfused RISC-V RVV 1.0 RoPE lane pair. -/
+/-- Lane function of the RVV leaf. Every operation is rounded separately. -/
 def ropePairRvv (x0 x1 c s : DWord) : DWord × DWord :=
   (fsub32 (fmul32 x0 c) (fmul32 x1 s),
    fadd32 (fmul32 x0 s) (fmul32 x1 c))
@@ -121,12 +114,8 @@ theorem rvv_rope_eq_neon (x0 x1 c s : DWord) :
     ropePairRvv x0 x1 c s = AsIf.AArch64.RoPENEON.ropePairNeon x0 x1 c s :=
   rfl
 
-/-- **8th Complete 3-ISA Raw-ELF Equivalence Pillar (`RoPE` Non-Contracted Complex Rotation)**:
-  - **x86-64 AVX-512F** (`AsIf.X86.RoPE.bytesRope16`, 76 B, live-pinned on AMD Zen 5)
-  - **ARM64 NEON** (`AsIf.AArch64.RoPENEON.bytes`, 64 B, live-pinned on Apple M5 Pro)
-  - **RISC-V RVV 1.0** (`AsIf.RISCV.RoPERVV.bytes`, 54 B, VLA for all `VLEN ≥ 128`)
-All 3 raw decoded binaries produce bit-for-bit identical 32-bit IEEE-754 pairs AND
-equal the abstract `AsIf.RoPE.ropePair .binary32 AsIf.RoPE.qnan32` specification! -/
+/-- The RVV, NEON and x86 lane functions agree under the listed finiteness
+hypotheses. The first equality holds by definition. -/
 theorem three_isa_rope_equiv (x0 x1 c s : DWord)
     (h0 : AsIf.AArch64.EFTDot2NEON.isFinite32 x0)
     (h1 : AsIf.AArch64.EFTDot2NEON.isFinite32 x1)

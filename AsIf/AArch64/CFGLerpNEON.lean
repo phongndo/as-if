@@ -2,9 +2,16 @@ import AsIf.AArch64.EFTDot2NEON
 import AsIf.X86.CFGLerp
 
 /-!
-End-to-end **Raw-Binary ARM64 NEON Strictly-Unfused Deterministic Diffusion CFG / Exact Lerp
-Loop** (`AsIf.AArch64.CFGLerpNEON`, `kernels/aarch64/cfg_lerp_neon.S`, 44 bytes,
-SHA-256 `1d29f7f66902aa9a...`) + **Cross-ISA Equivalence to Zen 5 AVX-512F**.
+Interpolation `u + w * (c - u)`, as in classifier-free guidance, a loop over
+four-lane vectors: the 44 bytes of `as_if_cfg_lerp_neon_loop`
+(`kernels/aarch64/cfg_lerp_neon.S`).
+
+`neon_cfg_lerp_correct` assumes nonwrapping buffers and the listed aliasing
+conditions, and covers any vector count below 2^64: termination, preserved
+registers, memory outside the outputs and every stored lane.
+
+`neon_cfg_lerp_eq_avx512` equates the lane arithmetic with the x86 model when
+the listed inputs and intermediate results are finite.
 -/
 
 namespace AsIf.AArch64.CFGLerpNEON
@@ -45,7 +52,7 @@ theorem decode_prol  : decodeAt bytes 4  = some (opsEntry, .bne 8 40)    := by d
 theorem decode_loop  : decodeAt bytes 8  = some (opsLoop,  .bne 8 40)    := by decide +kernel
 theorem decode_done  : decodeAt bytes 40 = some ([],       .ret)         := by decide +kernel
 
-/-- Strictly-unfused per-lane Diffusion CFG / exact `lerp` on ARM64 NEON. -/
+/-- Lane function of the NEON leaf. Every operation is rounded separately. -/
 def cfgLerpLaneNeon (w u c : DWord) : DWord :=
   fadd32 u (fmul32 w (fsub32 c u))
 
@@ -255,7 +262,8 @@ private theorem loop_run (w : DWord) (src : Memory) :
     · intro r h0 h1 h2 h3; rw [hrx' r h0 h1 h2 h3, hrx r h0 h1 h2 h3]
     · rw [hmem', hn0, hn1, hn2, hmem, hvu, hvc]; rfl
 
-/-- **End-to-End Raw-Binary Machine-Code Theorem for `as_if_cfg_lerp_neon_loop` (44 B)**. -/
+/-- Modeled execution of the 44 bytes of `as_if_cfg_lerp_neon_loop`:
+termination, preserved registers, memory frame and every stored lane. -/
 theorem neon_cfg_lerp_correct (s : State) (n : Nat)
     (hn   : n < 2 ^ 64)
     (hx3  : s.x x3 = BitVec.ofNat 64 n)
@@ -344,7 +352,8 @@ theorem neon_cfg_lerp_correct (s : State) (n : Nat)
       · intro k hk i; rw [hmem_full]; exact cfgLerpMemNeon_read w s.mem (m' + 2) _ _ _ s.mem k hk i
       · intro p hp; rw [hmem_full]; exact cfgLerpMemNeon_outside w s.mem (m' + 2) _ _ _ s.mem p hp
 
-/-- **Cross-ISA Raw-Binary Equivalence (`ARM64 NEON 44 B == x86-64 AVX-512F 46 B`)**. -/
+/-- The NEON and x86 lane functions agree under the listed finiteness
+hypotheses. -/
 theorem neon_cfg_lerp_eq_avx512 (w u c : DWord)
     (hw : w.toNat % 0x80000000 < 0x7f800000)
     (hu : u.toNat % 0x80000000 < 0x7f800000)

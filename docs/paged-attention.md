@@ -87,11 +87,11 @@ The remaining theorems are close to their definitions.
 - `pagedPow2Attn_eq_contiguous`: two caches with equal live reads give equal
   results for the same pure function. The tile computation and arithmetic are
   parameters, so this is not about floating point.
-- `prefixShare_eq_unshared` states the same thing. It lists a sharing
-  hypothesis that the proof does not use.
+- `prefixShare_same_output`: two page tables that share the blocks of a prefix
+  give equal results for any length within that prefix, for the same pure
+  function.
 - `pagedBatch_independent`: mapping a function over requests, with an
   immutable pool, gives each request its own answer.
-- `prefixCache_block_savings` is arithmetic on given page counts.
 - `splitKV_order_drift_counterexample` adds `(2²⁴, 1, 1)` in binary32 in two
   orders and gets different words. It does not derive those values from an
   attention input.

@@ -2,47 +2,27 @@ import AsIf.Float.IEEE754
 import AsIf.Optimizations.OnlineSoftmax
 
 /-!
-Formal Verification of **Deterministic Training & Backward-Pass Primitives**
-(`AsIf/Optimizations/DetTraining.lean`).
-
-Main theorems (purely ISA-independent — eliminates DDP/FSDP/FlashAttention-backward
-non-determinism across multi-GPU, multi-node, and heterogeneous CPU/GPU training):
-
-1. **Fixed-Point Bucketed Gradient Accumulation (`gradAccum_comm`, `gradAccum_append`,
-   `gradAccum_tree_invariant`)**:
-   Representing microbatch / worker gradients on an exact shared power-of-two lattice
-   (integer accumulator `g * 2^S`) makes parallel `AllReduce` gradient accumulation
-   **100% commutative, associative, and worker-count / reduction-tree invariant** —
-   zero non-deterministic FP32 `atomicAdd` or ring-vs-tree AllReduce drift!
-
-2. **Scale-Invariant Power-of-Two FlashAttention Backward (`flashBwd_pow2_eq_twopass`)**:
-   Given forward power-of-two rescaled weights `w_i = scaleDown(p_i, maxE - e_i)` and
-   canonical normalization `P_i = w_i * invSum` (proved bit-exact in `OnlineSoftmax`),
-   the tiled 1-pass backward rescaling `dS_i = P_i * (dP_i - D_row)` is **bit-for-bit
-   identical** to materialized 2-pass attention backward!
-
-3. **Deterministic `AdamW` Optimizer Trajectory (`adamwSteps_add`, `adamwSteps_congr`,
-   `adamw_shard_independent`)**:
-   Proves exact checkpoint/resume trajectory invariance (`adamwSteps (k + m) st =
-   adamwSteps m (adamwSteps k st)`) and exact FSDP/tensor-parallel shard invariance
-   (`map (adamwParamStep cfg) (s1 ++ s2) = map ... s1 ++ map ... s2`).
+Integer gradient accumulation and a pure model of repeated training steps. The
+order laws hold for unbounded integers, so they assume that gradients were
+already converted to a common fixed-point scale and do not overflow. The
+training results are induction, `List.map` and substitution over arbitrary step
+functions.
 -/
 
 namespace AsIf.DetTraining
 
 open AsIf AsIf.Format AsIf.IEEE754 AsIf.OnlineSoftmax
 
-/-- Exact fixed-exponent integer gradient vector (elementwise integer accumulation
-at fixed power-of-two scale `2^(-S)` — zero floating-point rounding drift!). -/
+/-- Elementwise integer addition. The longer tail is kept. -/
 def gradVecAdd : List Int → List Int → List Int
   | a :: as, b :: bs => (a + b) :: gradVecAdd as bs
   | [], bs => bs
   | as, [] => as
 
-/-- Elementwise zero gradient vector of length `n`. -/
+/-- `n` zeros. -/
 def gradVecZero (n : Nat) : List Int := List.replicate n 0
 
-/-- Exact elementwise gradient vector accumulation is strictly commutative! -/
+/-- Elementwise addition is commutative. -/
 theorem gradVecAdd_comm (a b : List Int) : gradVecAdd a b = gradVecAdd b a := by
   induction a generalizing b with
   | nil => cases b <;> rfl
@@ -52,7 +32,7 @@ theorem gradVecAdd_comm (a b : List Int) : gradVecAdd a b = gradVecAdd b a := by
     | cons y ys =>
       simp only [gradVecAdd, Int.add_comm x y, ih ys]
 
-/-- Exact elementwise gradient vector accumulation is strictly associative! -/
+/-- Elementwise addition is associative. -/
 theorem gradVecAdd_assoc (a b c : List Int) :
     gradVecAdd (gradVecAdd a b) c = gradVecAdd a (gradVecAdd b c) := by
   induction a generalizing b c with
@@ -66,7 +46,7 @@ theorem gradVecAdd_assoc (a b c : List Int) :
       | cons z zs =>
         simp only [gradVecAdd, Int.add_assoc x y z, ih ys zs]
 
-/-- Exact parallel DDP / microbatch gradient accumulation across a list of worker gradients. -/
+/-- Add the gradients of all workers in list order. -/
 def gradAllReduce (n : Nat) (workers : List (List Int)) : List Int :=
   workers.foldl gradVecAdd (gradVecZero n)
 
@@ -127,10 +107,7 @@ private theorem gradFold_shift (n : Nat) (acc : List Int) (ws : List (List Int))
     rw [ih w hw0 hwt]
     exact gradVecAdd_assoc acc w (wt.foldl gradVecAdd (gradVecZero n))
 
-/-- **Exact Worker-Split / Tree-AllReduce Invariance**:
-Reducing two worker groups `ws1` and `ws2` independently (e.g., intra-node NVLink
-then inter-node InfiniBand) produces the **EXACT SAME** accumulated gradient vector
-as sequential microbatch accumulation over `ws1 ++ ws2`! -/
+/-- Reducing two groups and adding the results equals reducing all workers. -/
 theorem gradAllReduce_append (n : Nat) (ws1 ws2 : List (List Int))
     (h1 : ∀ g ∈ ws1, g.length = n) (h2 : ∀ g ∈ ws2, g.length = n) :
     gradAllReduce n (ws1 ++ ws2) = gradVecAdd (gradAllReduce n ws1) (gradAllReduce n ws2) := by
@@ -162,7 +139,7 @@ structure AdamWConfig where
   nan       : Nat
   deriving DecidableEq, Repr
 
-/-- Canonical non-contracted IEEE-754 binary32 `AdamW` parameter update (zero FMA drift). -/
+/-- One AdamW update in binary32 with every operation rounded. -/
 def adamWUpdate (c : AdamWConfig) (p : AdamWParam) (g : Nat) : AdamWParam :=
   let fm := IEEE754.fmul .binary32 .rn c.nan
   let fa := IEEE754.fadd .binary32 .rn c.nan
@@ -177,14 +154,12 @@ def adamWUpdate (c : AdamWConfig) (p : AdamWParam) (g : Nat) : AdamWParam :=
   let step := fm c.lr (fd mh (fa (fq vh) c.eps))
   ⟨fs decayed step, m', v'⟩
 
-/-- Multi-step deterministic optimizer trajectory given a step function. -/
+/-- Apply `step` at `k` consecutive times from `t0`. -/
 def trainSteps {α : Type} (step : Nat → α → α) : Nat → Nat → α → α
   | _, 0, st => st
   | t0, k + 1, st => trainSteps step (t0 + 1) k (step t0 st)
 
-/-- **Exact Training Checkpoint / Resume Invariance**:
-Running `k + m` training steps continuously is **bit-for-bit identical** to
-checkpointing after `k` steps and resuming for `m` more steps! -/
+/-- `k + m` steps equal `k` steps followed by `m` steps from the saved state. -/
 theorem trainSteps_add {α : Type} (step : Nat → α → α) (t0 k m : Nat) (st : α) :
     trainSteps step t0 (k + m) st = trainSteps step (t0 + k) m (trainSteps step t0 k st) := by
   induction k generalizing t0 st with
@@ -194,9 +169,8 @@ theorem trainSteps_add {α : Type} (step : Nat → α → α) (t0 k m : Nat) (st
     simp only [trainSteps]
     rw [ih (t0 + 1) (step t0 st), show t0 + 1 + k = t0 + (k + 1) by omega]
 
-/-- **Exact Cross-Silicon Training Trajectory Congruence**:
-If two engines (`step₁`, `step₂`) agree bit-for-bit on every single training step,
-they produce **bit-for-bit identical weights and optimizer moments** after ANY `k` steps! -/
+/-- Step functions that agree on every state give the same state after any
+number of steps. -/
 theorem trainSteps_congr {α : Type} {s1 s2 : Nat → α → α}
     (h : ∀ t st, s1 t st = s2 t st) (t0 k : Nat) (st : α) :
     trainSteps s1 t0 k st = trainSteps s2 t0 k st := by
@@ -206,9 +180,7 @@ theorem trainSteps_congr {α : Type} {s1 s2 : Nat → α → α}
     simp only [trainSteps, h t0 st]
     exact ih (t0 + 1) (s2 t0 st)
 
-/-- **Exact FSDP / Tensor-Parallel Shard Invariance for `AdamW`**:
-Applying `adamWUpdate` independently across parameter shards `s1` and `s2` produces
-the **EXACT SAME** parameter & moment bits as updating the full concatenated model! -/
+/-- The elementwise update distributes over append. This is `List.map_append`. -/
 theorem adamW_shard_independent (c : AdamWConfig)
     (s1 s2 : List (AdamWParam × Nat)) :
     (s1 ++ s2).map (fun pg => adamWUpdate c pg.1 pg.2) =
@@ -216,11 +188,7 @@ theorem adamW_shard_independent (c : AdamWConfig)
       s2.map (fun pg => adamWUpdate c pg.1 pg.2) :=
   List.map_append
 
-/-- **Scale-Invariant Power-of-Two FlashAttention Backward (`dS_i`)**:
-Given canonical power-of-two rescaled softmax weights `P_i = scaleDown(w_i, maxE - e_i) * invSum`
-and exact row dot `D_row`, the backward score gradient `dS_i = P_i * (dP_i - D_row)` is
-invariant under splitting the attention sequence into arbitrary KV tiles whenever forward
-`P_i` is invariant (by `AsIf.OnlineSoftmax.online_pow2_eq_twopass`)! -/
+/-- Score gradient `p * (dp - dRow)`, rounded twice. -/
 def flashBwdScoreGrad (nan dRow : Nat) (p_i dp_i : Nat) : Nat :=
   IEEE754.fmul .binary32 .rn nan p_i (IEEE754.fsub .binary32 .rn nan dp_i dRow)
 
