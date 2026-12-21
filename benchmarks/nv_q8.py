@@ -161,7 +161,20 @@ def work_check(lib, matrix, arms, args, y, answer):
     # Each alternative encoding of the same matrix could accidentally
     # substitute for the other and produce every correct output. Supply
     # valid zero weights through the unused pointer in this preflight.
-    unused = {"ggml": 2, "row": 2, "merge": 2, "raw": 2, "x86": 1, "half": 1, "lift": 1}
+    unused = {
+        n: 2
+        for n in (
+            "ggml",
+            "row",
+            "merge",
+            "raw",
+            "first2",
+            "second2",
+            "factor3",
+            "zero13",
+        )
+    }
+    unused.update(x86=1, half=1, lift=1)
     decoy = Buffer(n * copies)
     for name in arms:
         probe = list(args)
@@ -199,7 +212,9 @@ def invoke(lib, layout, backend, truth, session=None, *, cases=None):
         w, q, answers = truth[seed, proj]
         blocks, tail = divmod(len(q), 17)
         require(
-            not tail and 0 < blocks <= 256 and not blocks % 4
+            not tail
+            and 0 < blocks <= 256
+            and not blocks % 4
             and len(w) == ROWS * blocks * 9,
             "activation and weight dimensions",
         )
@@ -208,7 +223,7 @@ def invoke(lib, layout, backend, truth, session=None, *, cases=None):
         if (
             matrix is None
             or (matrix.blocks, matrix.copies) != (blocks, copies)
-            or matrix.raw.view[:len(w)] != w
+            or matrix.raw.view[: len(w)] != w
         ):
             matrix = None
             matrix = Matrix(lib, w, blocks, copies)
@@ -295,7 +310,15 @@ def artifacts(objects=("timer", *ARMS), extra=()):
     }
 
 
-def main(doc=__doc__, libraries=LIBS, arms=ARMS, cases=schedule, identify=artifacts):
+def main(
+    doc=__doc__,
+    libraries=LIBS,
+    arms=ARMS,
+    cases=schedule,
+    identify=artifacts,
+    *,
+    prepare=None,
+):
     parser = argparse.ArgumentParser(description=doc)
     parser.add_argument("--fixture", type=Path, default=Path(".local/lead/inkling"))
     parser.add_argument("--cpu", type=int, default=14, choices=[14])
@@ -309,6 +332,8 @@ def main(doc=__doc__, libraries=LIBS, arms=ARMS, cases=schedule, identify=artifa
     os.sched_setaffinity(0, {args.cpu})
     backend = runtime()
     truth = fixtures(args.fixture)
+    if prepare:
+        truth = prepare(truth, backend)
     libs = {k: load(p, arms) for k, p in libraries.items()}
     provenance = identify()
     print("Both CPU orders independently verified", flush=True)

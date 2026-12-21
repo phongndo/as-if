@@ -142,6 +142,10 @@ def provenance():
     _, codes = pin.objects()
     for path in LIBRARIES.values():
         linked(path, ("row", "merge"), codes)
+    return build_info(("timer", "ggml", "pack"))
+
+
+def build_info(objects):
     tools = {
         name: digest(Path(shutil.which(name)).read_bytes())
         for name in ("llc", "llvm-objcopy")
@@ -150,7 +154,7 @@ def provenance():
         tools
         | compiler()
         | q.artifacts(
-            ("timer", "ggml", "pack"),
+            objects,
             (
                 "Makefile",
                 "llvm/PinMerge.cpp",

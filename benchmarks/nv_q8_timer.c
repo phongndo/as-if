@@ -5,8 +5,15 @@
 
 uint64_t measure(Kernel f, Dot dot, const uint8_t *w, uint8_t *tile, const uint8_t *x, float *y,
                  unsigned blocks, unsigned copies, size_t reps) {
-    if ((_mm_getcsr() & 0xffc0) != 0x1f80 || !(blocks == 144 || blocks == 72) ||
-        !(copies == 1 || copies == 64) || !reps || reps > (UINT64_C(1) << 36))
+#ifdef PIN_PREFIX
+    if (!(blocks == 4 || blocks == 8 || blocks == 16 || blocks == 32 || blocks == 64 ||
+          blocks == 144) || copies != 1)
+        abort();
+#else
+    if (!(blocks == 144 || blocks == 72) || !(copies == 1 || copies == 64))
+        abort();
+#endif
+    if ((_mm_getcsr() & 0xffc0) != 0x1f80 || !reps || reps > (UINT64_C(1) << 36))
         abort();
     size_t rows = 0;
     uint64_t start = ns();
