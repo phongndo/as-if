@@ -97,45 +97,86 @@ def x86_64 : NaNRule binary64 :=
 private abbrev D := binary64
 private abbrev S := binary32
 
+open SignedGuard (edge Certificate)
+
+structure Instructions where
+  contractLow : Bool
+  contractHigh : Bool
+  keepTree : Bool
+
+/-- C can return the upper endpoint. A compiler can instead keep a
+single conversion after the original and speculative paths merge. -/
+def observe (op : Instructions) (a c u original : Nat) :=
+  let lo := edge op.contractLow true c u a
+  let hi := edge op.contractHigh false c u a
+  if lo = hi ∧ lo % S.sign ≠ 0 then
+    if op.keepTree then f64ToF32Mode .rn a else hi
+  else original
+
+theorem observe_correct (op : Instructions) {c u : Nat} (h : Certificate a b c u) :
+    observe op a c u (f64ToF32Mode .rn b) = f64ToF32Mode .rn b := by
+  unfold observe
+  dsimp only
+  split
+  · rename_i pass
+    obtain ⟨endpoint, tree⟩ := h.agree pass.1 pass.2
+    split
+    · exact tree
+    · exact endpoint
+  · rfl
+
 /-- An unsuccessful finite check returns the original call. In
 particular its behavior for NaNs can be arbitrary. The speculative
 signed tree needs a specification only on the finite arm. -/
-def mixed (rule : NaNRule S) (ks km : Nat) (xs : List Nat) (original : Nat) :=
+def mixed (op : Instructions) (rule : NaNRule S) (ks km : Nat) (xs : List Nat) (original : Nat) :=
   let u := reduce rule km xs
-  if u < S.inf then
+  if 32 ≤ xs.length ∧ xs.length ≤ 2^26 ∧ S.n ≤ u ∧ u < S.inf then
     let a := Striped.tree SignedStripes.signed ks (xs.map f32ToF64Nat)
-    SignedMixed.check xs a u
+    observe op a (SignedMixed.coefficient (xs.length-1)) (f32ToF64Nat u) original
   else original
 
-theorem mixed_correct (rule : NaNRule S) (ks km : Nat) (words : ∀ x ∈ xs, x < 2 * S.sign)
+theorem mixed_correct (op : Instructions) (rule : NaNRule S) (ks km : Nat)
+    (words : ∀ x ∈ xs, x < 2 * S.sign)
     {original : Nat} (spec : (∀ x ∈ xs, valid S x) → original = SignedMixed.serial32 xs) :
-    mixed rule ks km xs original = original := by
+    mixed op rule ks km xs original = original := by
   unfold mixed
   dsimp only
   split
-  · obtain ⟨input, _, order, norm⟩ := certified rule km words ‹_›
+  · rename_i guard
+    obtain ⟨len, cap, normal, finite⟩ := guard
+    obtain ⟨input, _, order, norm⟩ := certified rule km words finite
     obtain ⟨_, perm, _, tree⟩ := Striped.tree_correct (f := SignedStripes.signed) ks
       (SignedMixed.widened input)
-    exact (SignedMixed.independent input perm tree order norm).trans (spec input).symm
+    have h := SignedMixed.prepare input perm tree order norm normal finite rfl (by omega) (by omega)
+    rw [spec input]
+    exact observe_correct op h
   · rfl
 
-def wide (rule : NaNRule D) (ks km : Nat) (xs : List Nat) (original : Nat) :=
+def wide (op : Instructions) (rule : NaNRule D) (ks km : Nat) (xs : List Nat) (original : Nat) :=
   let u := reduce rule km xs
-  if u < D.inf then
+  if 32 ≤ xs.length ∧ xs.length < 2^32 ∧ D.n ≤ u ∧ u < D.inf - (xs.length-1) then
     let a := Striped.tree SignedStripes.signed ks xs
-    SignedGuard.run xs a u
+    observe op a (SignedGuard.coefficient (xs.length-1)) u original
   else original
 
-theorem wide_correct (rule : NaNRule D) (ks km : Nat) (words : ∀ x ∈ xs, x < 2 * D.sign)
+theorem wide_correct (op : Instructions) (rule : NaNRule D) (ks km : Nat)
+    (words : ∀ x ∈ xs, x < 2 * D.sign)
     {original : Nat} (spec : (∀ x ∈ xs, valid D x) →
       original = f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0)) :
-    wide rule ks km xs original = original := by
+    wide op rule ks km xs original = original := by
   unfold wide
   dsimp only
   split
-  · obtain ⟨input, _, order, norm⟩ := certified rule km words ‹_›
+  · rename_i guard
+    obtain ⟨len, cap, normal, finite⟩ := guard
+    have lt : reduce rule km xs < D.inf := by omega
+    obtain ⟨input, _, order, norm⟩ := certified rule km words lt
     obtain ⟨_, perm, _, tree⟩ := Striped.tree_correct (f := SignedStripes.signed) ks input
-    exact (SignedGuard.independent input perm tree order norm).trans (spec input).symm
+    have small : xs.length-1 ≤ D.n := by change xs.length-1 ≤ 2^52; omega
+    have safe : reduce rule km xs + (xs.length-1) < D.inf := by omega
+    have h := SignedGuard.prepare input perm tree order norm normal (by omega) small safe
+    rw [spec input]
+    exact observe_correct op h
   · rfl
 
 /-- A model using a zero NaN payload word in the unconditional norm

@@ -280,6 +280,13 @@ private theorem mass_budget (bound : mass f xs ≤ value f.n w) : Budget f xs w 
   have h := Nat.le_trans (total_bound f l) (Nat.le_trans le bound)
   omega
 
+theorem upper_rise (A : Tree f xs a u) (B : Tree f ys b v) (p : xs.Perm ys)
+    (bound : mass f xs ≤ value f.n w) (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ valid f b ∧ (signedVal f a - signedVal f b).natAbs ≤
+      rise f.n w (xs.length - 1) := by
+  have eq : mass f xs = mass f ys := ((p.map _).map _).sum_nat
+  exact pair A B p (mass_budget bound) (mass_budget (eq ▸ bound)) safe
+
 /-- Allow a representable upper bound for the exact 1-norm, even if
 obtained from a different algorithm or precision. -/
 theorem upper (A : Tree f xs a u) (B : Tree f ys b v) (p : xs.Perm ys)
@@ -287,8 +294,7 @@ theorem upper (A : Tree f xs a u) (B : Tree f ys b v) (p : xs.Perm ys)
     (safe : w + (xs.length - 1) < f.inf) :
     valid f a ∧ valid f b ∧
       f.n * (signedVal f a - signedVal f b).natAbs ≤ (xs.length - 1) * value f.n w := by
-  have eq : mass f xs = mass f ys := ((p.map _).map _).sum_nat
-  obtain ⟨ha, hb, he⟩ := pair A B p (mass_budget bound) (mass_budget (eq ▸ bound)) safe
+  obtain ⟨ha, hb, he⟩ := upper_rise A B p bound safe
   exact ⟨ha, hb, Nat.le_trans (Nat.mul_le_mul_left _ he) (rise_relative f.nt normal limit)⟩
 
 /-- Any two signed summations, certified by a third, independent

@@ -159,6 +159,40 @@ private theorem expand {c : Nat} (neg : Bool) (ha : valid D a) (hu : u < D.inf)
   cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, Int.neg_mul, Int.natCast_mul,
     denom] <;> exact ⟨_, rfl⟩
 
+/-- An endpoint can use a separate multiplication instead of an FMA.
+The two endpoints need not use the same instruction sequence. -/
+def edge (contract neg : Bool) (c u a : Nat) :=
+  if contract then fused neg c u a else
+    f64ToF32Mode .rn (fadd D .rn 0 a (D.pack neg (fmul D .rn 0 c u)))
+
+private def Span (a b : Nat) (neg : Bool) (out : Nat) : Prop :=
+  ∃ e, denom * (signedVal D a - signedVal D b).natAbs ≤ e ∧
+    ∃ flag, out = convert ((if neg then -(e : Int) else e) + signedVal D a * ↑denom) flag
+
+private theorem endpoints {l h : Nat} (hb : valid D b)
+    (low : Span a b true l) (high : Span a b false h) (eq : l = h) (nz : l % S.sign ≠ 0) :
+    h = f64ToF32Mode .rn b := by
+  obtain ⟨x, bx, _, rfl⟩ := low
+  obtain ⟨y, by', _, rfl⟩ := high
+  rw [Nat.mul_comm denom, ← Int.natAbs_natCast (n := denom),
+    ← Int.natAbs_mul, Int.sub_mul] at bx by'
+  rw [← fixed hb]
+  simp only [Bool.false_eq_true, ↓reduceIte] at eq nz ⊢
+  exact interval (by omega) (by omega) eq nz
+
+private theorem separate {r : Nat} (neg : Bool) (ha : valid D a) (hr : r < D.inf)
+    (bound : (signedVal D a - signedVal D b).natAbs ≤ value D.n r) :
+    Span a b neg (f64ToF32Mode .rn (fadd D .rn 0 a (D.pack neg r))) := by
+  refine ⟨value D.n r * denom, ?_, ?_⟩
+  · rw [Nat.mul_comm]
+    exact Nat.mul_le_mul_right _ bound
+  rw [fadd]
+  simp only [Fused.read_pack neg (Nat.lt_trans hr D.room), Nat.not_lt.mpr (Nat.le_of_lt hr),
+    Nat.ne_of_lt hr, ↓reduceIte, read_finite_eq ha.1 ha.2, Fused.Exact.scale,
+    addExact, two_roundings, Int.add_mul, Int.natCast_mul, denom]
+  cases neg <;> simp only [Bool.false_eq_true, ↓reduceIte, Int.neg_mul] <;>
+    rw [Int.add_comm] <;> exact ⟨_, rfl⟩
+
 /-- An upper bound supplied in factored form. The product need not
 be representable. Each endpoint uses one FMA with no intermediate
 rounding of the product. -/
@@ -167,17 +201,101 @@ theorem guarded {c : Nat} (ha : valid D a) (hb : valid D b)
     (bound : 2^D.q * (signedVal D a - signedVal D b).natAbs ≤ value D.n c * value D.n u)
     (eq : fused true c u a = fused false c u a) (nz : fused true c u a % S.sign ≠ 0) :
     fused false c u a = f64ToF32Mode .rn b := by
-  change denom * _ ≤ _ at bound
-  rw [Nat.mul_comm denom, ← Int.natAbs_natCast (n := denom),
-    ← Int.natAbs_mul, Int.sub_mul] at bound
-  obtain ⟨p, low⟩ := expand true ha hu hc
-  obtain ⟨r, high⟩ := expand false ha hu hc
-  simp only [Bool.false_eq_true, ↓reduceIte] at low high
-  rw [low, high] at eq
-  rw [low] at nz
-  rw [high, ← fixed hb]
-  exact interval (by omega) (by omega) eq nz
+  exact endpoints hb ⟨_, bound, expand true ha hu hc⟩ ⟨_, bound, expand false ha hu hc⟩ eq nz
 
+/-- In addition to the bound on the exact product, we need a bound
+on the rounded product. The former alone would be insufficient. -/
+structure Certificate (a b c u : Nat) : Prop where
+  ha : valid D a
+  hb : valid D b
+  hc : c < D.inf
+  hu : u < D.inf
+  exact : 2^D.q * (signedVal D a - signedVal D b).natAbs ≤ value D.n c * value D.n u
+  finite : fmul D .rn 0 c u < D.inf
+  rounded : (signedVal D a - signedVal D b).natAbs ≤ value D.n (fmul D .rn 0 c u)
+
+variable {c w : Nat}
+
+/-- The mathematical radius is V(c) V(u) / 2^1074 = d V(w) / 2^52
+in binary64 subnormal units. A representable lower bound for this
+radius encloses the entire gap, even if the multiplication rounds down. -/
+theorem certify (ha : valid D a) (hb : valid D b) (hc : c < D.inf) (hu : u < D.inf)
+    (normal : D.n ≤ w) (limit : d ≤ D.n) (safe : w+d < D.inf)
+    (diff : (signedVal D a - signedVal D b).natAbs ≤ rise D.n w d)
+    (product : value D.n c * value D.n u = 2^1022 * (d * value D.n w)) :
+    Certificate a b c u := by
+  obtain ⟨k, hk, val⟩ := rise_exact D normal limit safe
+  have lower : denom * rise D.n w d ≤ value D.n c * value D.n u := by
+    rw [product, scale_eq, Nat.mul_comm D.n, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (rise_relative D.nt normal limit)
+  have upper : value D.n c * value D.n u ≤ denom * value D.n w := by
+    rw [product, scale_eq, Nat.mul_comm D.n, Nat.mul_assoc]
+    exact Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ limit)
+  refine ⟨ha, hb, hc, hu, Nat.le_trans (Nat.mul_le_mul_left _ diff) lower, ?_, ?_⟩
+  · have le := round_mono D positive positive (Nat.mul_le_mul_left denom upper)
+    rw [round_exact D positive (show w ≤ D.inf by omega)] at le
+    rw [fmul_nonneg_rn D 0 hc hu]
+    exact Nat.lt_of_le_of_lt le (by omega)
+  · rw [← val] at lower
+    have le := round_mono D positive positive (Nat.mul_le_mul_left denom lower)
+    rw [round_exact D positive (Nat.le_of_lt hk)] at le
+    rw [fmul_nonneg_rn D 0 hc hu]
+    exact Nat.le_trans (val.symm ▸ diff) (monotone D.nt le)
+
+private theorem Certificate.span (h : Certificate a b c u) (contract neg : Bool) :
+    Span a b neg (edge contract neg c u a) := by
+  cases contract
+  · exact separate neg h.ha h.finite h.rounded
+  · exact ⟨_, h.exact, expand neg h.ha h.hu h.hc⟩
+
+/-- Equality of the endpoints certifies both the returned word and
+the conversion of the speculative accumulator. The latter covers
+a compiler keeping the original narrowing instruction at loop exit. -/
+theorem Certificate.agree (h : Certificate a b c u) {l r : Bool}
+    (eq : edge l true c u a = edge r false c u a)
+    (nz : edge l true c u a % S.sign ≠ 0) :
+    edge r false c u a = f64ToF32Mode .rn b ∧
+    f64ToF32Mode .rn a = f64ToF32Mode .rn b := by
+  have same := endpoints h.hb (h.span l true) (h.span r false) eq nz
+  have refl : Certificate a a c u :=
+    ⟨h.ha, h.ha, h.hc, h.hu, by simp, h.finite, by simp⟩
+  exact ⟨same, (endpoints h.ha (refl.span l true) (refl.span r false) eq nz).symm.trans same⟩
+
+theorem Certificate.fma (h : Certificate a b c u)
+    (eq : fused true c u a = fused false c u a) (nz : fused true c u a % S.sign ≠ 0) :
+    fused false c u a = f64ToF32Mode .rn b :=
+  guarded h.ha h.hb h.hu h.hc h.exact eq nz
+
+/-- The low uncontracted endpoint is a binary64 subtraction of the
+single rounded product, with the sign bit flipped even for +0. -/
+theorem subtract {r : Nat} (hr : r < D.inf) :
+    fadd D .rn 0 a (D.pack true r) = fsub D .rn 0 a r := by
+  have h : r < 2^63 := Nat.lt_trans hr D.room
+  have hi := Nat.xor_div_two_pow (a := r) (b := 2^63) (n := 63)
+  have lo := Nat.xor_mod_two_pow (a := r) (b := 2^63) (n := 63)
+  rw [Nat.div_eq_of_lt h, Nat.div_self (by decide), Nat.zero_xor] at hi
+  rw [Nat.mod_self, Nat.xor_zero, Nat.mod_eq_of_lt h] at lo
+  have eq : D.pack true r = r ^^^ D.sign := by
+    change 2^63 + r = r ^^^ 2^63
+    omega
+  rw [eq]
+  rfl
+
+theorem prepare {zs : List Nat} {t : Nat}
+    (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
+    (speculation : Tree D ys a t) (order : (xs.map (magnitude D)).Perm zs)
+    (magnitudes : OrderDistance.Sum D zs u) (normal : D.n ≤ u)
+    (pos : 0 < xs.length-1) (limit : xs.length-1 ≤ D.n)
+    (safe : u + (xs.length-1) < D.inf) :
+    Certificate a (xs.foldl (fadd D .rn 0) 0) (coefficient (xs.length-1)) u := by
+  have bound := SignedDistance.distance speculation (serial input) magnitudes
+    perm.symm ((perm.symm.map _).trans order) (by rwa [← perm.length_eq])
+  rw [← perm.length_eq] at bound
+  obtain ⟨ha, hb, diff⟩ := bound
+  obtain ⟨hc, val⟩ := coeff pos limit
+  refine certify ha hb hc (by omega) normal limit safe diff ?_
+  rw [val, Nat.mul_comm _ unit, Nat.mul_assoc]
+  rfl
 /-- The speculative sum and its magnitude companion feed two endpoint
 instructions. A zero, subnormal companion, unsafe count, near-overflow
 sum or ambiguous pair selects the original ordered fold. -/
@@ -205,16 +323,9 @@ theorem independent {zs : List Nat} {w : Nat} (input : ∀ x ∈ xs, valid D x) 
     have small : xs.length - 1 ≤ D.n := by
       change xs.length - 1 ≤ 2^52
       omega
-    have bound := SignedDistance.relative speculation (serial input) magnitudes
-      perm.symm ((perm.symm.map _).trans order) normal (by rwa [← perm.length_eq])
-      (by rw [← perm.length_eq]; omega)
-    rw [← perm.length_eq] at bound
-    obtain ⟨ha, hb, diff⟩ := bound
-    obtain ⟨hc, val⟩ := coeff positive small
-    refine guarded ha hb (by omega) hc ?_ eq nz
-    rw [val, show 2^D.q = D.n * unit from scale_eq, Nat.mul_comm D.n,
-      Nat.mul_comm _ unit, Nat.mul_assoc, Nat.mul_assoc]
-    exact Nat.mul_le_mul_left _ diff
+    have h := prepare input perm speculation order magnitudes normal positive small (by omega)
+    unfold endpoint at eq nz ⊢
+    exact h.fma eq nz
   · rfl
 
 /-- The special case where both speculative accumulators are updated
@@ -223,5 +334,41 @@ theorem correct (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
     (speculation : Tree D ys a u) :
     run xs a u = f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0) :=
   independent input perm speculation (perm.map _) speculation.unsigned
+
+namespace Witness
+
+/-- This quadruple uses the actual 32-term coefficient. An exact
+radius equal to |a−b| does *not* on its own justify a split guard.
+The two split endpoints narrow to infinity but b is finite in binary32.
+The grid bound fails, so this cannot be a summation counterexample. -/
+theorem rounded_overflow :
+    let a := 0x4b37400000000018
+    let b := 0x47e8000000000000
+    let u := 0x4e28000000000018
+    let c := coefficient 31
+    let gap := (signedVal D a - signedVal D b).natAbs
+    c = 0x3cff000000000000 ∧
+    2^D.q * gap = value D.n c * value D.n u ∧
+    rise D.n u 31 < gap ∧
+    edge false true c u a = S.inf ∧ edge false false c u a = S.inf ∧
+    edge true true c u a = 0x7f400000 ∧ f64ToF32Mode .rn b = 0x7f400000 := by
+  decide +kernel
+
+/-- Two real guard decisions from the 32-term test rows. Both
+policies preserve the observable word, but can disagree in either
+direction on whether to replay. -/
+theorem decision :
+    let c := coefficient 31
+    let a := 0x3ff0000010000022
+    let u := 0x3ff14a5294a5294a
+    let b := 0x3ff0000030000023
+    let v := 0x3ff25294a5294a53
+    edge true true c u a = 0x3f800001 ∧ edge true false c u a = 0x3f800001 ∧
+    edge false true c u a = 0x3f800000 ∧ edge false false c u a = 0x3f800001 ∧
+    edge true true c v b = 0x3f800001 ∧ edge true false c v b = 0x3f800002 ∧
+    edge false true c v b = 0x3f800002 ∧ edge false false c v b = 0x3f800002 := by
+  decide +kernel
+
+end Witness
 
 end AsIf.Optimizations.SignedGuard

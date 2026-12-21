@@ -65,6 +65,20 @@ private theorem doubling (hm : 0 < m) (hw : m ≤ w) :
     rw [← Nat.pow_succ', Nat.succ_eq_add_one, Nat.sub_add_cancel hp]]
   exact Nat.mul_left_comm ..
 
+/-- Within one doubling the sum of the intervening spacings is
+exactly representable. It can serve as a lower bound even after a
+larger radius is rounded to nearest. -/
+theorem rise_exact (f : Format) (normal : f.n ≤ w) (limit : d ≤ f.n)
+    (safe : w+d < f.inf) : ∃ k < f.inf, value f.n k = rise f.n w d := by
+  have lo := monotone f.nt (Nat.le_add_right w d)
+  have hi := monotone f.nt (Nat.add_le_add_left limit w)
+  rw [doubling f.nt normal] at hi
+  obtain ⟨k, hk, val⟩ := EFT.sterbenz f safe (show w < f.inf by omega) (by omega) hi
+  refine ⟨k, hk, ?_⟩
+  unfold distance at val
+  unfold rise
+  omega
+
 /-- For a normal starting word the chord through the next doubling
 bounds all the intervening points. Equality at d=m makes this useful
 also at the upper size limit. -/

@@ -126,13 +126,16 @@ theorem coeff (pos : 0 < d) (limit : d < 2^26) :
   SignedGuard.times_power (s := 998) (Nat.mul_pos pos (by omega))
     (factor_limit limit) (by decide) (by decide +kernel)
     (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_of_lt (factor_limit limit))) (by decide))
-private theorem bound {w : Nat} (input : ∀ x ∈ xs, valid S x)
+
+/-- This certificate covers both the fused and the rounded product.
+Its proof uses the grid difference for the virtual inflated norm. -/
+theorem prepare {w : Nat} (input : ∀ x ∈ xs, valid S x)
     (perm : (xs.map f32ToF64Nat).Perm ys) (speculation : Tree D ys a w)
     (order : (xs.map (magnitude S)).Perm zs) (magnitudes : OrderDistance.Sum S zs u)
-    (normal : S.n ≤ u) (finite : u < S.inf) (hd : d = xs.length-1) (limit : d < 2^26) :
-    let b := (xs.map f32ToF64Nat).foldl (fadd D .rn 0) 0
-    valid D a ∧ valid D b ∧ D.n * (signedVal D a - signedVal D b).natAbs ≤
-      d * ((2^24+d) * value S.n u * 2^901) := by
+    (normal : S.n ≤ u) (finite : u < S.inf) (hd : d = xs.length-1)
+    (positive : 0 < d) (limit : d < 2^26) :
+    SignedGuard.Certificate a ((xs.map f32ToF64Nat).foldl (fadd D .rn 0) 0)
+      (coefficient d) (f32ToF64Nat u) := by
   obtain ⟨v, hv, safe, eq⟩ := virtual_norm normal finite limit
   have m : mass D (xs.map f32ToF64Nat) ≤ value D.n v := by
     have e := inflate order magnitudes normal finite
@@ -140,19 +143,14 @@ private theorem bound {w : Nat} (input : ∀ x ∈ xs, valid S x)
     rw [eq, widen_mass input, show 2^925 = 2^24 * 2^901 by decide +kernel,
       ← Nat.mul_assoc, Nat.mul_comm _ (2^24)]
     exact Nat.mul_le_mul_right _ e
-  have e := SignedDistance.upper (serial (widened input)) speculation perm m hv
-    (by rw [List.length_map, ← hd]; change d ≤ 2^52; omega)
+  have e := SignedDistance.upper_rise (serial (widened input)) speculation perm m
     (by rwa [List.length_map, ← hd])
-  rw [List.length_map, ← hd, eq, show ∀ x y : Int, (x-y).natAbs = (y-x).natAbs by intros; omega] at e
-  exact ⟨e.2.1, e.1, e.2.2⟩
-
-private theorem radius {z : Nat} (positive : 0 < d) (limit : d < 2^26) (finite : u < S.inf)
-    (diff : D.n * z ≤ d * ((2^24+d) * value S.n u * 2^901)) :
-    2^D.q * z ≤ value D.n (coefficient d) * value D.n (f32ToF64Nat u) := by
-  have e := Nat.mul_le_mul_left (2^1022) diff
-  rw [← Nat.mul_assoc] at e
-  rw [(coeff positive limit).2, (SquareMean.exact_widen finite).2]
-  refine Nat.le_trans e (Nat.le_of_eq ?_)
+  rw [List.length_map, ← hd, show ∀ x y : Int, (x-y).natAbs = (y-x).natAbs by intros; omega] at e
+  obtain ⟨hc, val⟩ := coeff positive limit
+  obtain ⟨hu, widen⟩ := SquareMean.exact_widen finite
+  refine SignedGuard.certify e.2.1 e.1 hc hu hv
+    (by change d ≤ 2^52; omega) safe e.2.2 ?_
+  rw [val, widen, eq]
   rw [factor, show 2^1022 = 2^998 * 2^24 by decide +kernel,
     show 2^HypotExact.f32ToF64Shift = 2^24 * 2^901 by decide +kernel]
   ac_rfl
@@ -179,9 +177,8 @@ theorem independent {w : Nat} (input : ∀ x ∈ xs, valid S x)
     obtain ⟨length, cap, normal, finite, eq, nz⟩ := guard
     have pos : 0 < xs.length-1 := by omega
     have limit : xs.length-1 < 2^26 := by omega
-    obtain ⟨ha, hb, diff⟩ := bound input perm speculation order magnitudes normal finite rfl limit
-    exact SignedGuard.guarded ha hb (SquareMean.exact_widen finite).1 (coeff pos limit).1
-      (radius pos limit finite diff) eq nz
+    have h := prepare input perm speculation order magnitudes normal finite rfl pos limit
+    exact h.fma eq nz
   · rfl
 
 def run (ks km : Nat) (xs : List Nat) :=
