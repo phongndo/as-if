@@ -1742,3 +1742,9 @@ run_cmd do
 #print axioms AsIf.ThresholdRanks.register_rank
 #print axioms AsIf.ThresholdRanks.mergeSort_rank
 #print axioms AsIf.ThresholdRanks.register_pair_counts
+#print axioms AsIf.ShiftedRank.query_key
+#print axioms AsIf.ShiftedRank.difference
+#print axioms AsIf.ShiftedRank.directed_keys
+#print axioms AsIf.ShiftedRank.two_tests
+#print axioms AsIf.ShiftedRank.register_count
+#print axioms AsIf.ShiftedRank.sorted_count

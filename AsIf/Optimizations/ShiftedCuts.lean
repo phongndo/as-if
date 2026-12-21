@@ -147,7 +147,7 @@ private theorem floor_bounds (z : Int) :
   have hu := (up_correct F.nt F.q F.last z.natAbs).1
   cases negative z false <;> simp [magnitude, signed, zero, top] <;> omega
 
-private theorem finiteCuts (v : Int) (s : Bool) :
+theorem finiteCuts (v : Int) (s : Bool) :
     let k := cuts (.finite v s)
     (1 ≤ k.1 ∧ k.1 < top F) ∧ (1 ≤ k.2 ∧ k.2 < top F) := by
   rw [evalCuts, ceiling]
