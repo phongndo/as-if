@@ -56,3 +56,29 @@ percentile intervals and time per output. Treat variants as diagnostic.
 Reject whole sessions on host activity, scheduler waits, pin loss, dirty
 revision, missing coverage, invalid times or incorrect output. Preserve
 raw blocks and both input and output SHA-256 identities.
+
+## Second CPU trial
+
+The first trial made setup the limiting cost for short arrays. Before
+timing any other sorting implementation, keep the first trial's compiler,
+schedule, machine, statistics, guards, layouts, fixtures and denominator.
+Add N=128, 512, 1024 and a pathological all-equal array of length 256
+(the first 64 samples replaced by repeated copies of the first offset,
+and every query set to the same value). Still include the unaligned raw
+fixture. Use both orders of the same object list. Compile two new methods.
+
+* `network` sorts 128 directed keys with fixed bitonic merges.
+* `ordered` sorts the 64 offsets by numeric value with NaNs last,
+  then merges two sorted runs of cutoff keys. Infinities and both
+  zeros must obey the original strict predicates. Both arms use the
+  existing register lookup, including the same tail path.
+
+Check complete heaps against the sorted oracle before timing, including
+duplicate runs, nonfinite words and random keys. Test the network's
+compare-exchange stages with independent binary cases. The primary ratio
+is `offsets` versus `ordered` at N=256 including all preprocessing.
+Also pair `offsets` against `network` and `permute`, pair `network`
+against `ordered`, and pair `permute` against `ordered`. A method beats
+the direct loop only at sizes where the evidence supports that specific
+comparison. Do not use exploratory thresholds chosen after seeing the
+results as evidence of dispatch performance.
