@@ -83,3 +83,25 @@ layouts, working sets and dependent workloads. Include comparisons
 against the fastest tested equivalent baseline before recommending
 a substitution. This is a single-host screen. It does not qualify
 other CPUs, compiler versions, performance counters or user workloads.
+
+## Rejection and repeat protocol
+
+The first [combined session](evidence/direct-x86.tar.gz) at
+`174c066b` ran all four layouts in one invocation. It passed the live
+`Session` checks and `record.py`. The stricter
+[paired reader](paired_evidence.py) rejected the CPU counters.
+The measured interval was 103,307,053,449 ns. CPUs 2 and 21 each
+accounted for 10,322 ticks at 100 Hz, short by 87,053,449 ns. The
+reader allows 80 ms either way. The measuring CPU recorded 10,329
+ticks. No cause for the discrepancy was established. Exclude the whole
+session from performance conclusions. Retain its original status field
+to [test the stronger check](test_direct_x86_evidence.py).
+
+For the repeat, preserve every comparison, input, arm, binary and
+counter tolerance. Give each layout its own session, in the original
+order, to reduce the interval over which discrepancies can accumulate.
+Use the stricter counter check before recording success, then replay it
+offline. If a session fails, retain the failure and repeat the entire
+layout. Do not select blocks or use the direction of a timing result
+as a filter. Treat the repeat as a follow-up with the initial performance
+observations known.
