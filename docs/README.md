@@ -1,6 +1,6 @@
 # Research guide
 
-[Optimization portfolio](optimization-portfolio.md) · [Verification tiers and reproduced false positives](verification-tiers.md)
+[Research handoff](research-handoff.md) · [Optimization portfolio](optimization-portfolio.md) · [Verification tiers and reproduced false positives](verification-tiers.md)
 [Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [TwoSum errors](addition-errors.md) · [Product errors](product-errors.md) · [Training and scientific kernels](training-audit.md) · [Quantized inference](inference-audit.md) · [JAX arithmetic](jax-audit.md) · [Small-angle sine](tiny-sinpi.md) · [Rounding scaled pairs](pair-scaling.md)
 
 [Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
@@ -22,6 +22,7 @@ kernel covers only part of a full model run.
 
 | Problem | Studies |
 | --- | --- |
+| Eliminate a byte mask or an accidental register dependency | [Byte lookup synthesis](byte-lookup.md), [VPINSRW and exception flags](inkling-dot.md#two-dead-inputs-that-slowed-the-loop) |
 | Replace expensive comparisons | [Square roots](root.md), [chains of operations](chains.md), [exponentials and logarithms](explog.md), [activation functions](actgate.md) |
 | Preserve a threshold decision | [Division](divide.md), [differences](difference.md), [quotient measurements](quotient-results.md), [audio levels](rms.md) |
 | Filter geometric candidates | [Distance queries](hypot.md), [widening counterexamples](hypot-audit.md), [distance measurements](hypot-results.md), [object detection](nms.md), [detection measurements](nms-results.md) |
@@ -31,6 +32,7 @@ kernel covers only part of a full model run.
 
 | Question | Studies |
 | --- | --- |
+| How fast can expert projections preserve the library's rounding order? | [Inkling NVFP4 by Q8_0 dots](inkling-dot.md), [byte lookups and prefetch](byte-lookup.md) |
 | Can the same edited cache cell be silent or change a decision? | [Inkling 2 Mini on Apple CPU and Metal](inkling.md) |
 | Can moving the winning class change the loss? | [Logarithm of an ordered sum](ordered-loss.md) |
 | When can a parallel sum or dot preserve a serial result? | [Signed reductions with a binary32 or binary64 check](ordered-sums.md) |

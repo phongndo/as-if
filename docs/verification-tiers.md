@@ -791,3 +791,33 @@ either function. The [unit tests](../benchmarks/test_nv_q8_work.py)
 include unknown names, missing packing writes, duplicate copies in the
 stream and mismatched orders. The [native omission controls](../benchmarks/nv_q8_omissions.py)
 also exercise the actual wrappers with and without injected changes.
+
+## Position coverage and paired byte timings
+
+The twelve synthetic cancellations in the [scale plan](../benchmarks/q8-scale-plan.md)
+varied the sign and sequence of two groups. All put the odd term
+in the same x86 accumulator. [The follow-up](../tests/inference/inkling/test_positions.py)
+now checks every accumulator and ordered pair of positions within a
+group. The expected residual comes from the known integer tie and its
+exponent. The decoder independently computes both trees. Each driver
+must return all row words, including both address placements for each
+of the ten direct variants. `nvfp4-portable` and `nvfp4-vnni` have
+separate required output lines so a missing invocation fails that
+tier. `nvfp4-direct` also tests Clang, GCC and the sanitizer build.
+
+The portable `byte-lookup-llvm` job checks the word mapping on generated
+IR and the kernel instruction counts. `nv-byte-objects` verifies linked
+objects without executing VBMI. `byte-lookup-native` and `nv-byte-native`
+require the target ISA. The [timing mutations](../benchmarks/test_nv_q8_evidence.py)
+substitute the other tree in both a manifest and CSV, remove an
+identical-code control, and relabel rejected sessions. The [reader](../benchmarks/nv_q8_evidence.py)
+checks both the excluded records and the successful schedule. A clean
+evidence run verifies the rejection decisions. It supplies no performance
+evidence for the [excluded raw stream](byte-lookup.md#a-separate-unresolved-prefetch-experiment).
+
+A failure can itself be a false positive. Adding the stream variants
+changed how many results preceded an omission. A stale expected length
+then rejected the intended negative control. The [mutation reader](../tests/inference/inkling/nv_scale_mutations.py)
+checks the exact output prefix for each fault along with the exit code
+and diagnostic. Omitting the last direct function must leave nine
+complete x86 results per placement before the coverage check fails.

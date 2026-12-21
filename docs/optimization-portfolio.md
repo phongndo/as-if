@@ -170,6 +170,24 @@ ggml log-softmax operation including the sum and output stores.
   Generic FMA contraction is unsafe. Try smaller packed scales on
   decode. Cold-start, thread scaling and other weights remain open.
 
+### Keep the selected NVFP4 reduction order
+
+* **Opportunity.** The [Inkling kernels](inkling-dot.md) use raw
+  weight bytes or interleave sixteen rows with the same payload.
+  Convert scales together and reuse activation work. The row-only
+  alternative keeps the ggml ABI. Two dead merge inputs can create
+  a loop dependence even though the returned lanes never use them.
+* **Evidence.** Against the installed ggml row loop on reused gate/up,
+  the GCC interleaved row won by 1.54×, grouped raw matrix by 2.40×
+  and the first packed Clang matrix by 3.62–3.68× on Zen 5. Packing
+  on every call lost. The [byte pass](byte-lookup.md) removed sixteen
+  masks per unrolled loop, with 1.038–1.052× over stock packed Clang
+  and parity with hand-written intrinsics in a separate study.
+* **Adoption.** Libraries could select a row or matrix entry by reuse
+  and CPU features. Test with routing and scratch costs included.
+  LLVM would need a target cost rule for the permute and a status
+  contract for the merge change. Raw stream prefetch is unresolved.
+
 ## 4. Reduce reads for a greedy output layer
 
 * **Opportunity.** Return the least-index exact BF16 dot maximizer and

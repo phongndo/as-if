@@ -1152,6 +1152,55 @@ The donor in both cases is the CPU prefix. A change in the preceding
 request is tested by the extra observation in phase 20. Treat a changed
 input as an invalid comparison.
 
+### Expert dots and byte lookups
+
+For [the rounding-order study](inkling-dot.md) and [the permute
+pass](byte-lookup.md), run the following from the pinned Linux shell.
+The first group requires no AVX-512 execution. The object inspections
+target the pinned x86 toolchain. The proof replay uses the normal
+audited imports.
+
+```sh
+make -j1 nvfp4-portable nvfp4-scope byte-lookup-llvm nv-byte-objects pin-mir
+LEAN_NUM_THREADS=1 make -j1 pin-decoded replay proof-coverage
+python3 -BO benchmarks/nv_q8_evidence.py
+python3 -BO benchmarks/nv_q8_evidence.py --study byte --show
+```
+
+On z with F16C, VNNI, VBMI and the pinned toolchain, add
+
+```sh
+make -j1 nvfp4-vnni nvfp4-direct byte-lookup-native nv-byte-native pin-status grid-scale-mx
+make -j1 nvfp4-peak-all
+```
+
+For physical replay use the batch above and the matching build of
+`llama-cli`. Run one CPU library per host. Set `backend=apple` and
+`so=libggml-cpu-apple_m4.so` on the Mac, `backend=amd` and
+`so=libggml-cpu-zen4.so` on z. Use fresh output filenames. Only use
+trusted binaries. The extended position check is a separate test.
+
+```sh
+f=tests/inference/inkling
+lib="$(dirname "$(realpath "$(command -v llama-cli)")")/$so"
+python3 -BO "$f"/ggml_probe.py "$lib" --batch "$root"/q8pilot.batch "$root"/q8pilot."$backend"
+python3 -BO "$f"/test_fusion.py --physical "$backend"
+python3 -BO "$f"/test_positions.py "$backend" "$lib"
+```
+
+Keep both result packets and the original batch together privately.
+With all three under `$root`, on z run
+
+```sh
+python3 -BO "$f"/test_q8.py direct build/nvq8-direct --physical "$root"/q8pilot.{batch,apple,amd}
+python3 -BO "$f"/guard_report.py build/nv-peak.so build/nvq8-split --physical "$root"/q8pilot.{batch,apple,amd}
+python3 -BO benchmarks/nv_q8_evidence.py --current-kernels --full "$root"
+OMP_NUM_THREADS=1 python3 -BO benchmarks/nv_byte.py --check --fixture "$root"
+```
+
+The last command exercises both link layouts. For new timings see
+[archived studies and exclusions](../benchmarks/README.md#inkling-expert-dots).
+
 ### Ordered RMSNorm
 
 The [portable checks](ordered-mean.md) need no model. The synthetic

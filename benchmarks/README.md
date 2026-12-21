@@ -119,6 +119,46 @@ save it with `--save benchmarks/evidence/NAME.tar.gz`. A successful replay
 of the statistics assumes the recorded inputs, binaries and observations
 are genuine. Rerunning the experiment requires the corresponding plan.
 
+## Inkling expert dots
+
+The [raw-output study](../docs/inkling-dot.md) and [compiler study](../docs/byte-lookup.md)
+use two CPU reduction orders, private physical reference packets
+and public synthetic controls. These are separate paired comparisons.
+Keep the interface, representation and whether packing is charged
+with every performance claim. The [offline reader](nv_q8_evidence.py)
+reconstructs the scheduled arms and oracle digests for each study,
+validates the environment and retained build identities, and recomputes
+the paired statistics. It does not require weights, network access
+or AVX-512. See [physical replay](../docs/running.md#expert-dots-and-byte-lookups)
+for independent checks of the input and reference digests.
+
+| Reader selection | Session names before the optional `-alt` suffix | Plan |
+|---|---|---|
+| `packed` | `nvq` | [Packing and reuse](nv-q8-plan.md) |
+| `direct` | `nvqd` | [Raw matrix and row](nv-q8-direct-plan.md) |
+| `merge` | `nvpm` | [Two VEX edits](pin-merge-plan.md) |
+| `edges` | `nvpe` | [Single edits and prefix widths](pin-edges-plan.md) |
+| `scale` | `nvqs` | [Raw scale and grouping](q8-scale-plan.md) |
+| `byte` | `nvb` | [Packed byte lookup](byte-plan.md) |
+
+Use `python3 -BO benchmarks/nv_q8_evidence.py --study byte --show`
+or select another row. The columns are name, baseline and candidate
+ns/matrix, median paired ratio, two percentile endpoints, and block
+loss and tie counts. A suffix `.rejectedN` marks a retained exclusion.
+The original `nvq` attempt had a short monitoring window. The first
+`nvqs` attempt failed the CPU tick check. The first `nvb-alt` attempt
+waited 6,640,433 ns in 557,157,694 ns on the measuring thread.
+
+The `byte` reader also checks the three **excluded** `nvh` attempts
+from the [same plan](byte-plan.md). The timing gate allows at most
+80 ms discrepancy between each CPU's accumulated ticks at 100 Hz
+and elapsed time. CPU 19 accumulated 10,339 ticks in 103.472234927 s,
+CPU 1 accumulated 10,334 in 103.448530384 s and CPU 21 accumulated
+10,345 in 103.545973868 s. Each was sufficient to fail its session.
+[Kernel accounting](https://docs.kernel.org/admin-guide/cpu-load.html)
+has limitations. The causes of these discrepancies are unresolved.
+There is no accepted prefetch timing or pooled estimate.
+
 ## First CPU study
 
 `make evidence` replays **34,110 paired blocks** in 1,137 comparisons
