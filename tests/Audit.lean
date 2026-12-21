@@ -1006,6 +1006,7 @@ run_cmd do
 #print axioms AsIf.Optimizations.NVMinimal.Term.exact
 #print axioms AsIf.Optimizations.NVMinimal.Term.read
 #print axioms AsIf.Optimizations.NVMinimal.Group.sum
+#print axioms AsIf.Optimizations.NVMinimal.Group.raw_bound
 #print axioms AsIf.Optimizations.NVMinimal.Group.bound
 #print axioms AsIf.Optimizations.NVMinimal.Group.step_word
 #print axioms AsIf.Optimizations.NVMinimal.Tree.sparse

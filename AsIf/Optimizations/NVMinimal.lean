@@ -193,7 +193,7 @@ theorem Group.sum (g : Group) : total g.terms = g.raw * ↑(productUnits g.s g.d
   | cons l ls ih => rw [List.map_cons, List.map_cons, List.sum_cons, ih,
       List.map_cons, List.sum_cons, Int.add_mul]; rfl
 
-theorem Group.bound (g : Group) : g.raw.natAbs ≤ 24384 := by
+theorem Group.raw_bound (g : Group) : g.raw.natAbs ≤ g.lanes.length * (12 * 127) := by
   have bound (ls : List Lane) : (ls.map Lane.raw).sum.natAbs ≤ ls.length * (12 * 127) := by
     induction ls with
     | nil => decide
@@ -203,7 +203,10 @@ theorem Group.bound (g : Group) : g.raw.natAbs ≤ 24384 := by
       apply Nat.le_trans (Int.natAbs_add_le ..)
       rw [Lane.raw, Int.natAbs_mul]
       exact Nat.add_le_add (Nat.mul_le_mul (by omega) l.valid) ih
-  exact Nat.le_trans (bound g.lanes) (Nat.mul_le_mul_right _ g.width)
+  exact bound g.lanes
+
+theorem Group.bound (g : Group) : g.raw.natAbs ≤ 24384 :=
+  Nat.le_trans g.raw_bound (Nat.mul_le_mul_right _ g.width)
 
 private theorem Group.read_integer (g : Group) :
     Fused.read F (word (g.raw * ↑D)) = .finite (g.raw * ↑D) (decide (g.raw * ↑D < 0)) := by
