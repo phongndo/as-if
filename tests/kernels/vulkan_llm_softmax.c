@@ -118,43 +118,6 @@ static void free_buf(VkDevice dev, Buf *b) {
     vkFreeMemory(dev, b->mem, NULL);
 }
 
-static VkPhysicalDevice choose_dev(VkInstance inst, int software,
-                                   uint32_t *family, float *ts_period) {
-    uint32_t cnt = 0;
-    VK(vkEnumeratePhysicalDevices(inst, &cnt, NULL));
-    require(cnt > 0, "no Vulkan devices");
-    VkPhysicalDevice *devs = calloc(cnt, sizeof(*devs));
-    VK(vkEnumeratePhysicalDevices(inst, &cnt, devs));
-    VkPhysicalDevice chosen = VK_NULL_HANDLE;
-    for (uint32_t i = 0; i < cnt; i++) {
-        VkPhysicalDeviceProperties p;
-        vkGetPhysicalDeviceProperties(devs[i], &p);
-        int is_gpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
-                     p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-        if (software ? p.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU : !is_gpu) continue;
-        uint32_t qn = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, NULL);
-        VkQueueFamilyProperties *qs = calloc(qn, sizeof(*qs));
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, qs);
-        for (uint32_t j = 0; j < qn; j++) {
-            if (qs[j].queueFlags & VK_QUEUE_COMPUTE_BIT) {
-                *family = j;
-                *ts_period = p.limits.timestampPeriod;
-                printf("%s: %s (PCI %04x:%04x, tsPeriod=%.2f ns)\n",
-                       software ? "Software" : "GPU", p.deviceName,
-                       p.vendorID, p.deviceID, (double)p.limits.timestampPeriod);
-                chosen = devs[i];
-                break;
-            }
-        }
-        free(qs);
-        if (chosen != VK_NULL_HANDLE) break;
-    }
-    free(devs);
-    require(chosen != VK_NULL_HANDLE, "no matching Vulkan compute device");
-    return chosen;
-}
-
 int main(int argc, char **argv) {
     int software = 0;
     const char *spv_path = ASIF_LLM_SPV("softmax_pow2");
@@ -169,9 +132,12 @@ int main(int argc, char **argv) {
     VkInstance inst;
     VK(vkCreateInstance(&ici, NULL, &inst));
 
-    uint32_t fam = 0;
-    float ts_period = 0.0f;
-    VkPhysicalDevice phys = choose_dev(inst, software, &fam, &ts_period);
+    uint32_t fam;
+    VkPhysicalDevice phys;
+    VkPhysicalDeviceProperties props;
+    VK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_HARDWARE, &phys, &props, &fam));
+    printf("%s: %s (PCI %04x:%04x)\n", software ? "Software" : "GPU", props.deviceName,
+           props.vendorID, props.deviceID);
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

@@ -2,6 +2,7 @@
 #define ASIF_VULKAN_LLM_H
 
 #include "vulkan_sync.h"
+#include "vulkan_queue.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

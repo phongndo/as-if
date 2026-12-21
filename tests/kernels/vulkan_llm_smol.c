@@ -236,23 +236,10 @@ int main(int argc, char **argv) {
     VkInstanceCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &ai };
     VkInstance inst;
     VK_CHECK(vkCreateInstance(&ici, NULL, &inst));
-    uint32_t ndev = 0;
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &ndev, NULL));
-    if (ndev == 0) { fprintf(stderr, "No Vulkan devices\n"); return 1; }
-    VkPhysicalDevice devs[8];
-    if (ndev > 8) ndev = 8;
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &ndev, devs));
-    VkPhysicalDevice pd = devs[0];
+    uint32_t qfam;
+    VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(pd, &props);
-
-    uint32_t nqf = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nqf, NULL);
-    VkQueueFamilyProperties qfp[16];
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nqf, qfp);
-    uint32_t qfam = 0;
-    for (uint32_t i = 0; i < nqf; i++)
-        if (qfp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) { qfam = i; break; }
+    VK_CHECK(asif_compute_queue(inst, ASIF_ANY, &pd, &props, &qfam));
     float prio = 1.0f;
     VkDeviceQueueCreateInfo dqci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

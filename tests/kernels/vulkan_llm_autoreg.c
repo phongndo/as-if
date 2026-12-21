@@ -226,24 +226,10 @@ int main(void) {
     VkInstance inst;
     VK_CHECK(vkCreateInstance(&ici, NULL, &inst));
 
-    uint32_t pcnt = 0;
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &pcnt, NULL));
-    VkPhysicalDevice *pds = malloc(pcnt * sizeof(*pds));
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &pcnt, pds));
-    VkPhysicalDevice pd = pds[0];
+    uint32_t qfam;
+    VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    vkGetPhysicalDeviceProperties(pd, &props);
-    free(pds);
-
-    uint32_t qcnt = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcnt, NULL);
-    VkQueueFamilyProperties *qprops = malloc(qcnt * sizeof(*qprops));
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcnt, qprops);
-    uint32_t qfam = UINT32_MAX;
-    for (uint32_t i = 0; i < qcnt; i++)
-        if (qprops[i].queueFlags & VK_QUEUE_COMPUTE_BIT) { qfam = i; break; }
-    free(qprops);
-
+    VK_CHECK(asif_compute_queue(inst, ASIF_ANY, &pd, &props, &qfam));
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

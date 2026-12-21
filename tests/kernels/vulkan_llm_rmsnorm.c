@@ -120,31 +120,11 @@ int main(int argc, char **argv) {
     VkInstance inst;
     VK_CHECK(vkCreateInstance(&ici, NULL, &inst));
 
-    uint32_t ndev = 0;
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &ndev, NULL));
-    VkPhysicalDevice *devs = malloc(ndev * sizeof(VkPhysicalDevice));
-    VK_CHECK(vkEnumeratePhysicalDevices(inst, &ndev, devs));
-
-    VkPhysicalDevice pd = VK_NULL_HANDLE;
-    VkPhysicalDeviceProperties props = {0};
-    for (uint32_t i = 0; i < ndev; i++) {
-        vkGetPhysicalDeviceProperties(devs[i], &props);
-        int is_cpu = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU);
-        if ((want_soft && is_cpu) || (!want_soft && !is_cpu)) { pd = devs[i]; break; }
-    }
-    if (pd == VK_NULL_HANDLE) {
-        fprintf(stderr, "no matching Vulkan RMSNorm device\n");
-        return 1;
-    }
+    uint32_t qfi;
+    VkPhysicalDevice pd;
+    VkPhysicalDeviceProperties props;
+    VK_CHECK(asif_compute_queue(inst, want_soft ? ASIF_SOFTWARE : ASIF_HARDWARE, &pd, &props, &qfi));
     fprintf(stderr, "Vulkan RMSNorm device: %s (type=%d)\n", props.deviceName, (int)props.deviceType);
-
-    uint32_t nqf = 0;
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nqf, NULL);
-    VkQueueFamilyProperties *qfp = malloc(nqf * sizeof(VkQueueFamilyProperties));
-    vkGetPhysicalDeviceQueueFamilyProperties(pd, &nqf, qfp);
-    uint32_t qfi = 0;
-    for (uint32_t i = 0; i < nqf; i++) if (qfp[i].queueFlags & VK_QUEUE_COMPUTE_BIT) { qfi = i; break; }
-
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -312,6 +292,6 @@ int main(int argc, char **argv) {
     vkDestroyShaderModule(dev, sm, NULL);
     vkDestroyDevice(dev, NULL);
     vkDestroyInstance(inst, NULL);
-    free(x_row); free(w_row); free(y_ref); free(devs); free(qfp); free(spv);
+    free(x_row); free(w_row); free(y_ref); free(spv);
     return 0;
 }
