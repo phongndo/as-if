@@ -1,7 +1,5 @@
-/* Vulkan 1.1 host harness for Bit-Exact 32-Lane Canonical LLM RMSNorm.
- * Runs kernels/vulkan/llm_rmsnorm_32.spvasm on real AMD RDNA 2 GPU (or Lavapipe
- * software control) at BOTH B=1 and B=64 and verifies 0/4096 bit diffs against
- * the Zen 5 / Apple Silicon canonical hash 46382772b7ce9e42. */
+/* Vulkan RMSNorm. Repeated rows compare directly with the C model.
+ * --sparse writes every output word to stdout for the integer oracle. */
 #define _POSIX_C_SOURCE 200809L
 #include "../../kernels/x86_64/llm_rmsnorm.h"
 #include <math.h>
@@ -11,6 +9,7 @@
 #include <string.h>
 #include <time.h>
 #include "vulkan_sync.h"
+#include "../cross/rms_rows.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
@@ -104,6 +103,7 @@ typedef struct {
 int main(int argc, char **argv) {
     const char *spv_path = (argc > 1) ? argv[1] : "build/llm_rmsnorm_32.spv";
     int want_soft = (argc > 2 && strcmp(argv[2], "--soft") == 0);
+    int sparse = rms_width(argc, argv);
 
     FILE *fp = fopen(spv_path, "rb");
     if (!fp) { perror(spv_path); return 1; }
@@ -131,8 +131,11 @@ int main(int argc, char **argv) {
         int is_cpu = (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU);
         if ((want_soft && is_cpu) || (!want_soft && !is_cpu)) { pd = devs[i]; break; }
     }
-    if (pd == VK_NULL_HANDLE) { pd = devs[0]; vkGetPhysicalDeviceProperties(pd, &props); }
-    printf("Vulkan RMSNorm device: %s (type=%d)\n", props.deviceName, (int)props.deviceType);
+    if (pd == VK_NULL_HANDLE) {
+        fprintf(stderr, "no matching Vulkan RMSNorm device\n");
+        return 1;
+    }
+    fprintf(stderr, "Vulkan RMSNorm device: %s (type=%d)\n", props.deviceName, (int)props.deviceType);
 
     uint32_t nqf = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(pd, &nqf, NULL);
@@ -192,22 +195,27 @@ int main(int argc, char **argv) {
     VkPipeline pipe;
     VK_CHECK(vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cpci, NULL, &pipe));
 
-    enum { D = 4096, MAX_B = 64 };
+    const int D = sparse ? sparse : 4096, MAX_B = sparse ? RMS_ROWS : 64;
     const float eps = 1e-5f;
     float *x_row = malloc(D * sizeof(float));
     float *w_row = malloc(D * sizeof(float));
     float *y_ref = malloc(D * sizeof(float));
-    gen_rmsnorm_data(x_row, w_row, D);
-    as_if_rmsnorm32_scalar_row(y_ref, x_row, w_row, D, eps);
-    uint64_t ref_hash = fnv1a_f32(y_ref, D);
+    uint64_t ref_hash = 0;
 
     Buf bx = make_buf(dev, pd, (VkDeviceSize)MAX_B * D * sizeof(float));
     Buf bw = make_buf(dev, pd, (VkDeviceSize)D * sizeof(float));
     Buf bo = make_buf(dev, pd, (VkDeviceSize)MAX_B * D * sizeof(float));
     Buf bp = make_buf(dev, pd, sizeof(RmsParams));
 
-    for (int b = 0; b < MAX_B; b++)
-        memcpy((float *)bx.mapped + (size_t)b * D, x_row, D * sizeof(float));
+    if (sparse) {
+        rms_inputs(bx.mapped, w_row, D);
+    } else {
+        gen_rmsnorm_data(x_row, w_row, D);
+        as_if_rmsnorm32_scalar_row(y_ref, x_row, w_row, D, eps);
+        ref_hash = fnv1a_f32(y_ref, D);
+        for (int b = 0; b < MAX_B; b++)
+            memcpy((float *)bx.mapped + (size_t)b * D, x_row, D * sizeof(float));
+    }
     memcpy(bw.mapped, w_row, D * sizeof(float));
 
     VkDescriptorPoolSize dps = { .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 4 };
@@ -252,12 +260,12 @@ int main(int argc, char **argv) {
     VkCommandBuffer cb;
     VK_CHECK(vkAllocateCommandBuffers(dev, &cbai, &cb));
 
-    uint32_t batches[2] = { 1, 64 };
-    for (int bi_idx = 0; bi_idx < 2; bi_idx++) {
+    uint32_t batches[2] = { 1, (uint32_t)MAX_B };
+    for (int bi_idx = sparse ? 1 : 0; bi_idx < 2; bi_idx++) {
         uint32_t B = batches[bi_idx];
         RmsParams prm = { D / 32, B, 1.0f / (float)D, eps };
         memcpy(bp.mapped, &prm, sizeof(prm));
-        memset(bo.mapped, 0, (size_t)B * D * sizeof(float));
+        memset(bo.mapped, 0xff, (size_t)B * D * sizeof(float));
 
         VkCommandBufferBeginInfo cbbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         VK_CHECK(vkBeginCommandBuffer(cb, &cbbi));
@@ -273,6 +281,10 @@ int main(int argc, char **argv) {
         uint64_t dt = now_ns() - t0;
 
         const float *out = (const float *)bo.mapped;
+        if (sparse) {
+            if (fwrite(out, 1, bo.size, stdout) != bo.size || fflush(stdout)) return 1;
+            continue;
+        }
         size_t diffs = 0;
         for (uint32_t b = 0; b < B; b++) {
             for (int i = 0; i < D; i++) {

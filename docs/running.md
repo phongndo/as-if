@@ -570,3 +570,30 @@ Use `gcc` or `-march=x86-64-v3` for the non-LTO variants, and
 full LTO replace `-fno-lto` with `-flto --ld-path="$(command -v ld.lld)"`
 using the LLD 23 binary from the `cross` shell. See the
 [comparison limits](inference-audit.md#prompts-continuations-and-compiler-settings).
+
+### Sparse RMSNorm
+
+The comparison below needs no weights. On the AMD host the inherited
+shader fails the integer reference. Use the current host harness to
+keep synchronization, buffer sentinels and validation fixed.
+
+```sh
+make build/test-vulkan-llm-rmsnorm
+git show 75a79f767b7779d53a85dfc01bfbd352a951f669:kernels/vulkan/llm_rmsnorm_32.spvasm >build/old-rms.spvasm
+spirv-as --target-env vulkan1.1 build/old-rms.spvasm -o build/old-rms.spv
+spirv-val --target-env vulkan1.1 build/old-rms.spv
+VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" python3 -B tests/cross/rms_rows.py build/test-vulkan-llm-rmsnorm build/old-rms.spv
+```
+
+On z, SPIRV-Tools v2026.4, the original binary hashes to
+`ebca6bc4c94808d5f8ab40b21b4479f049c9e6c6032287fa42127557dc119bbd`.
+Capture the compilation locally by setting `RADV_DEBUG=shaders` and
+`MESA_SHADER_CACHE_DISABLE=true` for that command and redirecting
+stderr to a file. To run the software control select
+`lvp_icd.x86_64.json` and append `--soft`. On macOS run
+
+```sh
+mkdir -p build
+clang -fobjc-arc -O3 -fno-fast-math -ffp-contract=off -framework Foundation -framework Metal tests/kernels/metal_llm.m -o build/test-metal-llm
+python3 -B tests/cross/rms_rows.py build/test-metal-llm kernels/metal/asif_llm.metal
+```

@@ -1,12 +1,5 @@
-/* Apple M5 Pro 20-Core Metal 4 GPU verification & benchmark harness for
- * Scale-Invariant Power-of-Two Online Softmax & FlashAttention.
- *
- * Verifies:
- *   1. EXACT bit-for-bit cross-silicon hash identity with Zen 5 AVX-512 & ARM64 CPU!
- *   2. Exact batch-size invariance (B = 1 vs B = 64 vs B = 256 -> 0 bit diffs!).
- *   3. Exact tile-size drift measurement for standard FlashAttention (`exp(m1-m2)`).
- *   4. Hardware GPU timestamp benchmarks (`GPUStartTime`/`GPUEndTime`, private buffers).
- */
+/* Apple Metal LLM samples. Historical digests are fixture checks.
+ * --sparse exports RMSNorm words for an independent numerical comparison. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
@@ -14,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../cross/rms_rows.h"
 
 typedef struct {
     uint32_t batch;
@@ -206,6 +200,7 @@ static double dispatch_rms(id<MTLCommandQueue> q, id<MTLComputePipelineState> ps
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
+    require(cb.status == MTLCommandBufferStatusCompleted, "GPU RMSNorm dispatch failed");
     return cb.GPUEndTime - cb.GPUStartTime;
 }
 
@@ -241,7 +236,7 @@ static id<MTLBuffer> to_private(id<MTLDevice> dev, id<MTLCommandQueue> q,
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        require(argc >= 2, "usage: test-metal-llm <asif_llm.metal> [--bench]");
+        require(argc >= 2, "usage: test-metal-llm <asif_llm.metal> [--bench | --sparse D]");
         int do_bench = (argc >= 3 && strcmp(argv[2], "--bench") == 0);
 
         id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
@@ -261,6 +256,20 @@ int main(int argc, char **argv) {
             return 1;
         }
         id<MTLCommandQueue> q = [dev newCommandQueue];
+        int d = rms_width(argc, argv);
+        if (d) {
+            id<MTLComputePipelineState> pso = make_pso(dev, lib, "rmsnorm_32_kernel");
+            size_t bytes = (size_t)d * RMS_ROWS * sizeof(float);
+            id<MTLBuffer> x = [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+            id<MTLBuffer> w = [dev newBufferWithLength:d * sizeof(float) options:MTLResourceStorageModeShared];
+            id<MTLBuffer> y = [dev newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+            require(x && w && y && q, "failed to allocate RMSNorm buffers or queue");
+            rms_inputs(x.contents, w.contents, d);
+            memset(y.contents, 0xff, bytes);
+            RmsNormParams p = { RMS_ROWS, (uint32_t)d / 32, 1.0f / (float)d, 1e-5f };
+            dispatch_rms(q, pso, @[x, w, y], &p, RMS_ROWS);
+            return fwrite(y.contents, 1, bytes, stdout) != bytes || fflush(stdout);
+        }
         id<MTLComputePipelineState> pso_sm_pow2 = make_pso(dev, lib, "softmax_pow2_online_kernel");
         id<MTLComputePipelineState> pso_sm_std  = make_pso(dev, lib, "softmax_flash_std_kernel");
         id<MTLComputePipelineState> pso_at_pow2 = make_pso(dev, lib, "attn_pow2_online_kernel");

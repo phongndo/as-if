@@ -337,3 +337,55 @@ failure probability on natural prompts.
 [Replay the probes](running.md#prompt-and-schedule-comparison).
 Changing only the prompt or stride exercises the same shader code.
 The former fixed-prompt tests did not expose these failures.
+
+## Three independent RMSNorm failures (CLM-016)
+
+**Refuted** as a general claim for the original Vulkan shader. No model
+or reduction-order disagreement is needed. At width 576 put `i/128` in
+column 0, fill all other inputs with positive zero, set every weight to
+one and use binary32 `1e-5`. The total is a single rounded square.
+[The reference](../tests/cross/rms_rows.py) rounds every step with
+integers, including the reciprocal of the width and the square root.
+The following hex words were observed on z, Mesa 26.3.1 RADV,
+`RAPHAEL_MENDOCINO`, with the unchanged shader from `75a79f76`.
+Each row isolates one operation. The last two columns are output 0.
+
+| i | Discriminating operation | Fused mean including epsilon | RN sqrt | RN reciprocal | Expected | Observed |
+|---:|---|---|---|---|---|---|
+| 11 | square root | 37bf710f | 3b9c8a0b | 435153e5 | 418fe9ad | 418fe9af |
+| 18 | reciprocal | 3839f16b | 3bda2d70 | 4316308d | 41a8f69f | 41a8f69e |
+| 41 | fused mean | 39454377 | 3c60b88a | 4291d104 | 41bad3cd | 41bad3cc |
+
+For `i=41`, rounding `3dd22000 * 3ae38e39` before adding `3727c5ac`
+gives `39454378`. The RADV shader dump shows `v_mul_f32` then
+`v_add_f32` there. The accumulator loop already used `v_fmac_f32`.
+Decorating the mean with `NoContraction` changed this compilation to
+`v_fma_f32`. Decorating just the accumulator left the discrepancy.
+This is compiler evidence, with no guarantee for other drivers.
+[The Vulkan precision tables](https://docs.vulkan.org/spec/latest/appendices/spirvenv.html)
+allow inherited multiply/add precision for GLSL.std.450 Fma, inherited
+reciprocal-of-inverse-square-root precision for Sqrt and 2.5 ULP for
+binary32 division on these denominators. Requiring a single rounding
+for FMA is the purpose of
+[VK_KHR_shader_fma](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_shader_fma.html).
+
+I varied the mean decoration (F), integer square root (S) and integer
+reciprocal (R) independently on the GPU. Each of the three examples
+above gave the expected word exactly when the corresponding change
+was present in the eight builds. Each other column stayed +0. Here
+are differing outputs over all `i=1..4096`, one dispatch per width.
+
+| Width | Original | R | S | SR | F | FR | FS | FSR |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 873 | 554 | 427 | 0 | 873 | 554 | 427 | 0 |
+| 96 | 928 | 676 | 602 | 267 | 776 | 490 | 391 | 0 |
+| 576 | 998 | 675 | 632 | 237 | 881 | 553 | 417 | 0 |
+
+Here F also marks the accumulator, which only adds a single square
+to zero in this test. Width 32 scales the total by an exact power of
+two in the measured range. llvmpipe and Apple M5 Pro Metal (safe
+math and precise functions) matched the integer oracle for every
+word with their original arithmetic. This grid exercises inexact
+roots, reciprocals and means. It leaves nontrivial summation and the
+full range of exponents to separate tests.
+[Replay](running.md#sparse-rmsnorm).

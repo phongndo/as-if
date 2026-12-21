@@ -749,7 +749,7 @@ build/llm_rmsnorm_32.spv: kernels/vulkan/llm_rmsnorm_32.spvasm kernels/targets.m
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
+build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/cross/rms_rows.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_rmsnorm.c -lvulkan -lm -o $@
 
 .PHONY: gpu-rmsnorm-soft gpu-rmsnorm
