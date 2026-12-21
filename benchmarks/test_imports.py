@@ -41,7 +41,7 @@ for name in ("record","test_record"):
         raise RuntimeError("shadowed "+name)
 if sys.path != before:
     raise RuntimeError("search path leaked")
-if {"state", "project", "pin", "schedules", "replay"} & sys.modules.keys():
+if {"state", "project", "pin", "schedules", "replay", "direct_finish", "direct_seeds", "midpoint_strips"} & sys.modules.keys():
     raise RuntimeError("reference cache leaked")
 print("ok")
 """,
@@ -68,6 +68,26 @@ except ImportError as exc:
     print("rejected")
 else:
     raise RuntimeError("accepted unrelated project module")
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "rejected\n")
+
+    def test_cached_force_reference(self):
+        result = isolated("""
+import sys, types
+before = sys.path.copy()
+fake = types.ModuleType("direct_finish")
+fake.__file__ = "other/direct_finish.py"
+fake.hard_pairs = lambda: []
+sys.modules["direct_finish"] = fake
+try:
+    import force_cuda
+except ImportError as exc:
+    if "direct_finish" not in str(exc) or sys.path != before:
+        raise
+    print("rejected")
+else:
+    raise RuntimeError("accepted unrelated hard-pair oracle")
 """)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "rejected\n")
