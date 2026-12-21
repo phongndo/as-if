@@ -1,6 +1,6 @@
 # Research guide
 
-[Optimization portfolio](optimization-portfolio.md)
+[Optimization portfolio](optimization-portfolio.md) · [Verification tiers and reproduced false positives](verification-tiers.md)
 [Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [TwoSum errors](addition-errors.md) · [Product errors](product-errors.md) · [Training and scientific kernels](training-audit.md) · [Quantized inference](inference-audit.md) · [JAX arithmetic](jax-audit.md) · [Small-angle sine](tiny-sinpi.md) · [Rounding scaled pairs](pair-scaling.md)
 
 [Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
