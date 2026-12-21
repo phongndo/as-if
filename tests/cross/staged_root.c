@@ -2,7 +2,7 @@
  * program. This checks the actual estimate, exceptional dispatch and
  * agreement with native hardware across all exponents and bit patterns.
  * Build this file and the reference as separate translation units. */
-#include "staged_root.h"
+#include "up_inverse.h"
 #include <fenv.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -12,9 +12,20 @@
 
 void staged_baseline(const float *, float *, size_t);
 
+void inverse_baseline(const float *, float *, size_t);
+
 static void fail(const char *test, uint32_t x, uint32_t got, uint32_t want) {
     fprintf(stderr, "%s %08x returned %08x expected %08x\n", test, x, got, want);
     exit(1);
+}
+
+static inline void match(const char *test, uint32_t p, __m512 v, __m512i expected) {
+    __m512i got = _mm512_castps_si512(v);
+    unsigned wrong = _mm512_cmpneq_epi32_mask(got, expected);
+    if (wrong) {
+        int k = __builtin_ctz(wrong);
+        fail(test, p + k, ((__v16si)got)[k], ((__v16si)expected)[k]);
+    }
 }
 
 enum { BLOCK = 4096 };
@@ -24,7 +35,8 @@ int main(int argc, char **argv) {
         return 2;
     if (fegetround() != FE_TONEAREST || (_mm_getcsr() & 0xe040))
         return 3;
-    float input[BLOCK], output[BLOCK];
+    float input[BLOCK], output[BLOCK], inverses[BLOCK];
+    uint64_t direct = 0, plain = 0;
     const __m512i lane = _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
     uint64_t words = 0, eligible = 0, bumped = 0, nofix = 0;
     unsigned examples = 0;
@@ -35,6 +47,7 @@ int main(int argc, char **argv) {
         for (int j = 0; j < BLOCK; j += 16)
             _mm512_storeu_si512(input + j, _mm512_add_epi32(_mm512_set1_epi32((int)(b + j)), lane));
         staged_baseline(input, output, BLOCK);
+        inverse_baseline(input, inverses, BLOCK);
         words += BLOCK;
         for (int j = 0; j < BLOCK; j += 16) {
             __m512 x = _mm512_loadu_ps(input + j);
@@ -44,6 +57,23 @@ int main(int argc, char **argv) {
             if (wrong) {
                 int k = __builtin_ctz(wrong);
                 fail("checked", (uint32_t)(b + j + k), ((__v16si)got)[k], ((__v16si)ref)[k]);
+            }
+            __m512i inv = _mm512_loadu_si512(inverses + j);
+            uint32_t p = (uint32_t)(b + j);
+            match("biased", p, asif_staged_bias(x), ref);
+            match("fixup", p, asif_staged_fixup(x), ref);
+            match("inverse", p, asif_inverse(x), inv);
+            if (p > 0 && p < 0x7f800000)
+                match("partial", p, asif_staged_partial(x), ref);
+            if (p >= 0x00800000 && p < 0x7e800000) {
+                match("positive inverse", p, asif_inverse_positive(x), inv);
+                __m512 r = _mm512_rcp14_ps(x);
+                const __m512 unit = _mm512_set1_ps(1.0f);
+                __m512 g = _mm512_fmadd_ps(r, _mm512_fnmadd_ps(x, r, unit), r);
+                __m512 z = _mm512_fmadd_ps(g, _mm512_fnmadd_ps(x, g, unit), g);
+                unsigned miss = _mm512_cmpneq_epi32_mask(_mm512_castps_si512(z), inv);
+                plain += __builtin_popcount(miss);
+                direct += 16;
             }
             int fast = (b >= 0x0c800000 && b < 0x7f800000);
             if (asif_staged_exception(x) != (fast ? 0 : 0xffff))
@@ -97,6 +127,10 @@ int main(int argc, char **argv) {
         if (memcmp(input, output, sizeof set))
             return 7;
     }
+    if (argc == 2 && direct != 0x7e000000u)
+        return 9;
+    printf("positive=%" PRIu64 " plain=%" PRIu64 " inverse biased fixup mismatches=0\n", direct,
+           plain);
     printf("words=%" PRIu64 " fast=%" PRIu64 " uncorrected=%" PRIu64 " bumps=%" PRIu64
            " mismatches=0\n",
            words, eligible, nofix, bumped);

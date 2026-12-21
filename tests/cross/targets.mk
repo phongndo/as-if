@@ -30,7 +30,7 @@ check: cuda-pilot-record
 cuda-pilot-record: build/split-root
 	python3 -B tests/colab/evidence.py
 
-STAGED_X86 := kernels/x86_64/staged_root.h
+STAGED_X86 := kernels/x86_64/staged_root.h kernels/x86_64/up_inverse.h
 STAGED_TESTS := tests/cross/staged_root.c tests/cross/staged_baseline.c
 build/staged-root: $(STAGED_TESTS) $(STAGED_X86) tests/cross/targets.mk Makefile | build
 	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $(STAGED_TESTS) -lm -o $@
