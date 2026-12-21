@@ -1,27 +1,32 @@
-/* Bit-Exact Packed & Tiled Q4_0 x Q8_0 GEMM Microkernels (`as-if`).
+/* Packed Q4_0 x Q8_0 projections. Each output accumulates blocks in order.
+ * QuantDot.lean models the integer dot and row recurrence. QuantScale.lean
+ * proves the guarded contraction for that recurrence. Packing, the cached
+ * byte sum, instructions and thread scheduling need separate checks.
  *
- * Formally grounded in `AsIf/Optimizations/QuantDot.lean`:
- *   - Lossless bijection between row-major `AsIfQ4Block[M * nb]` and 64-byte aligned
- *     packed panels (`AsIfQ4Panel16Blk` for Zen 5 AVX-512 VNNI, `AsIfQ4Panel4Blk`
- *     for Apple M5 Pro ARM64 SDOT).
- *   - Preserves the EXACT canonical sequential block accumulation order
- *       `acc[m, t] = acc[m, t] + ((w_scale[m, b] * x_scale[t, b]) * (float)d[m, t, b])`
- *     for every `(row m, token t)`, guaranteeing **0 / 797,952 bit differences**
- *     across 1T/8T, B=1/B=41, AMD Zen 5, AMD RDNA 2, Apple M5 Pro ARM64 & Metal 4,
- *     NVIDIA CUDA, and Google TPU!
- *
- * Performance architecture:
- *   - Zen 5 AVX-512 VNNI: 16-row x 8-token register-tiled microkernel (128 cells in
- *     8 ZMM accumulators, 16-row weights unpacked ONCE and reused 8x across tokens,
- *     4x4 transpose-sum eliminating all `_mm_hadd_epi32` & scalar scale gathers!).
- *   - Apple M5 Pro ARM64 SDOT: 4-row x 4-token register-tiled microkernel (16 cells
- *     in 4 NEON accumulators, 4-row weights unpacked ONCE and reused 4x across tokens!).
- */
+ * ASIF_Q4_LAYOUT selects the baseline (0), VNNI columns (1), or columns
+ * with checked FMA (2). Use one setting for all translation units. Build
+ * with -fno-fast-math -ffp-contract=off and run with binary32 nearest-even
+ * and gradual underflow. We compare score words, excluding FP flags. */
 #ifndef AS_IF_LLM_QUANTGEMM_H
 #define AS_IF_LLM_QUANTGEMM_H
 
 #include "llm_quantdot.h"
 #include <stdlib.h>
+
+#ifndef ASIF_Q4_LAYOUT
+#define ASIF_Q4_LAYOUT 0
+#endif
+_Static_assert(ASIF_Q4_LAYOUT == 0 || ASIF_Q4_LAYOUT == 1 || ASIF_Q4_LAYOUT == 2,
+               "ASIF_Q4_LAYOUT must be 0, 1 or 2");
+#if ASIF_Q4_LAYOUT
+#if !defined(__x86_64__) || !defined(__AVX512VNNI__) || !defined(__AVX512VL__) || !defined(__AVX512BW__)
+#error "Q4 column dispatch requires x86-64 AVX-512 VNNI, VL and BW"
+#endif
+#ifdef __FAST_MATH__
+#error "Q4 column dispatch requires -fno-fast-math -ffp-contract=off"
+#endif
+#include "q4_columns.h"
+#endif
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -32,7 +37,10 @@ typedef struct __attribute__((aligned(64))) {
 } AsIfQ4Panel16Blk;      /* 320 bytes = exact same footprint as 16 AsIfQ4Blocks! */
 
 typedef struct {
-    AsIfQ4Panel16Blk *panels16; /* [(M / 16) * nb], NULL if M < 16 or non-AVX512 */
+#if ASIF_Q4_LAYOUT
+    AsIfQ4Columns columns;      /* exclusive with panels16 */
+#endif
+    AsIfQ4Panel16Blk *panels16; /* [(M / 16) * nb] for the baseline VNNI layout */
     uint8_t *qs4;               /* [(M / 4) * nb * 64] for ARM64 SDOT 4-row panels */
     float   *sc4;               /* [(M / 4) * nb * 4]  for ARM64 SDOT 4-row panels */
     size_t   M;
@@ -41,17 +49,32 @@ typedef struct {
 
 static inline void asif_q4_packed_free(AsIfQ4Packed *P) {
     if (!P) return;
+#if ASIF_Q4_LAYOUT
+    asif_q4_columns_free(&P->columns);
+#endif
     free(P->panels16);
     free(P->qs4);
     free(P->sc4);
     memset(P, 0, sizeof(*P));
 }
 
+/* Pack into fresh or previously freed storage. Retain W for row tails. */
 static inline int asif_q4_pack(const AsIfQ4Block *W, size_t M, size_t nb, AsIfQ4Packed *out) {
+#if ASIF_Q4_LAYOUT
+    if (!out) return -1;
+#endif
     memset(out, 0, sizeof(*out));
+#if ASIF_Q4_LAYOUT
+    if (!W || !M || !nb || M > SIZE_MAX / sizeof(*W) / nb) return -1;
+#endif
     out->M = M;
     out->nb = nb;
 #if defined(__x86_64__) && defined(__AVX512VNNI__) && defined(__AVX512VL__)
+#if ASIF_Q4_LAYOUT
+    /* A failed allocation must reach the caller. Only an incomplete last
+     * panel selects the baseline representation and its row-major tail. */
+    if (!(M & 15u)) return asif_q4_columns_pack(W, M, nb, &out->columns);
+#endif
     size_t n_panels = M / 16u;
     if (n_panels > 0) {
         void *ptr = NULL;
@@ -227,7 +250,7 @@ static inline void asif_q4_panel16_t8(const AsIfQ4Panel16Blk *restrict panel,
 }
 
 /* 16-row x 16-token register-tiled microkernel (256 output cells in 16 ZMM accumulators,
- * unpacking 16-row weights ONCE and reusing 16x across tokens — 0 bit diffs vs t1/t8!). */
+ * unpacking 16-row weights once for 16 tokens). */
 static inline void asif_q4_panel16_t16(const AsIfQ4Panel16Blk *restrict panel,
                                        const AsIfQ8Block *restrict xbase, size_t nb,
                                        float *restrict ybase, size_t M) {
@@ -329,7 +352,7 @@ static inline void asif_q4_panel4_t4(const uint8_t *restrict qs4, const float *r
 }
 
 /* 4-row x 8-token ARM64 SDOT microkernel (32 cells in 8 NEON accumulators,
- * unpacking 4-row weights ONCE and reusing 8x across tokens — 0 bit diffs vs t1/t4!). */
+ * unpacking 4-row weights once for 8 tokens). */
 static inline void asif_q4_panel4_t8(const uint8_t *restrict qs4, const float *restrict sc4,
                                      const AsIfQ8Block *restrict xbase, size_t nb,
                                      float *restrict ybase, size_t M) {
@@ -413,13 +436,28 @@ static inline void asif_q4_panel4_t1(const uint8_t *restrict qs4, const float *r
 }
 #endif
 
-/* Bit-exact packed+tiled Q4_0 x Q8_0 GEMM on row range [r0, r1) across all B tokens! */
+/* W[M][nb], its immutable packing P (optional), X[B][nb] and Y[B][M]
+ * occupy disjoint storage. Each sum_q is the exact sum of 32 signed bytes.
+ * Concurrent calls may share the inputs and write disjoint ranges [r0,r1)
+ * of each token. The SmolLM scheduler partitions by 16-row panels. */
 static inline void asif_q4_packed_gemm_range(const AsIfQ4Block *restrict W,
                                              const AsIfQ4Packed *restrict P,
                                              const AsIfQ8Block *restrict X,
                                              float *restrict Y,
                                              size_t M, size_t nb, size_t B,
                                              size_t r0, size_t r1) {
+#if ASIF_Q4_LAYOUT
+    if (P && (P->M != M || P->nb != nb)) P = NULL;
+    if (P && P->columns.panels && P->columns.M == M && P->columns.nb == nb &&
+        asif_q4_columns_range(&P->columns, X, Y, B, r0, r1, ASIF_Q4_LAYOUT == 2) == 0)
+        return;
+
+    /* A partial panel can use the original rows. Invalid bounds or byte
+     * counts rejected by columns must never reach unchecked pointer math. */
+    if (!W || !X || !Y || !nb || !B || r0 >= r1 || r1 > M ||
+        M > SIZE_MAX / sizeof(*W) / nb || B > SIZE_MAX / sizeof(*X) / nb ||
+        B > SIZE_MAX / sizeof(*Y) / M) return;
+#endif
     size_t m = r0;
 #if defined(__x86_64__) && defined(__AVX512VNNI__) && defined(__AVX512VL__)
     if (P && P->panels16 && (r0 & 15u) == 0u) {
