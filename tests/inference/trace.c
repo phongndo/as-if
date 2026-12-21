@@ -2,6 +2,9 @@
 // Raw-word inference control for the pinned Q4_0 GGUF. No timers.
 // Input: five uint32 arguments followed by tokens, see replay.py.
 // Output: generated tokens, logits at every choice, complete K and V.
+#ifdef COUNT_COLUMNS
+#include "column_counts.h"
+#endif
 #include "../../kernels/x86_64/llm_smol.h"
 #include <fenv.h>
 #include "request.h"
@@ -17,6 +20,9 @@ int main(int argc, char **argv) {
     uint32_t generated[128];
     unsigned p = input.length, g = input.count, stride = input.stride;
     unsigned threads = input.threads, chunk = input.chunk;
+#ifdef COUNT_COLUMNS
+    if (threads != 1) return 2;
+#endif
     AsIfSmolModel m;
     if (asif_smol_load_gguf(argv[1], &m)) return 2;
     int status = 2;
@@ -55,6 +61,9 @@ int main(int argc, char **argv) {
         if (i/64 % stride >= p+g-1 && (asif_f32_to_u32(k[i]) || asif_f32_to_u32(v[i])))
             goto done;
     }
+#ifdef COUNT_COLUMNS
+    if (!column_counts(p, g, chunk)) goto done;
+#endif
     if (emit(generated,g) && emit(logits,scores) && emit(k,kv) && emit(v,kv) &&
         !fflush(stdout)) status = 0;
 done:

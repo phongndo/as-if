@@ -177,10 +177,18 @@ q4-columns: build/q4-columns build/q4-dispatch-1 build/q4-dispatch-2
 build/smol-columns-%: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) kernels/x86_64/q4_columns.h $(SMOL_OBJECT) tests/inference/targets.mk Makefile | build
 	$(ROW_CC) -DASIF_Q4_LAYOUT=$* -pthread $< $(SMOL_OBJECT) -lm -o $@
 
+build/smol-count-%: tests/inference/trace.c tests/inference/request.h tests/inference/column_counts.h $(SMOL_HEADERS) kernels/x86_64/q4_columns.h $(SMOL_OBJECT) tests/inference/targets.mk Makefile | build
+	$(ROW_CC) -DASIF_Q4_LAYOUT=$* -DCOUNT_COLUMNS -pthread $< $(SMOL_OBJECT) -lm -o $@
+
 .PHONY: smol-columns
-smol-columns: smol-weights build/smol-columns-1 build/smol-columns-2
-	python3 -BO tests/inference/replay.py --binary build/smol-columns-1
-	python3 -BO tests/inference/replay.py --binary build/smol-columns-2
+smol-columns: smol-weights build/smol-columns-1 build/smol-columns-2 build/smol-count-1 build/smol-count-2
+	@for mode in 1 2; do \
+	  python3 -BO tests/inference/replay.py --binary build/smol-count-$$mode; \
+	  python3 -BO tests/inference/replay.py --binary build/smol-count-$$mode --batch 41; \
+	  python3 -BO tests/inference/replay.py --binary build/smol-columns-$$mode; \
+	  python3 -BO tests/inference/replay.py --binary build/smol-columns-$$mode --batch 41 --threads 3; \
+	  python3 -BO tests/inference/replay.py --binary build/smol-columns-$$mode --batch 7 --threads 4; \
+	done
 
 # Needs the private local weights. Keep separate from portable CI.
 .PHONY: smol-device-controls
