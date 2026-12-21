@@ -772,3 +772,49 @@ The last row lost the greedy decision. An unchanged token cannot certify
 even that its score was computed. The trace excludes transient hidden
 states and does not establish general cache interoperability. See the
 [replay instructions](running.md#physical-model-traces).
+
+## Page selection after loop vectorization
+
+**Refuted for a compiled path of CLM-021.** The generic paged attention
+loop in `75a79f76` and `d7c4b97f` can read the wrong page for an active
+token on z. The [one-head reproducer](../tests/inference/page_tail.c)
+sets all scores to zero, makes just the last value nonzero and checks
+the expected mean. With one token per page and two live tokens the
+first output is zero instead of one. This needs neither a model nor
+a shared or shuffled page. A two-layer synthetic model with seven-token
+pages independently exposed the problem at position seven. It occurred
+with and without last-layer prefill pruning.
+
+The [standalone reduction](../tests/llvm/page_lookup.c) uses ordinary
+C pointers and integer arithmetic. The identity page table should give
+row j for every live j. With Clang 23.1.5, `-O3 -march=native` on the
+Ryzen 9 9950X, the second row again addresses row zero. In optimized
+LLVM IR the first eight-lane masked gather reads a vector of pointers
+built by inserting the table base into lane zero and shuffling with
+a zero mask. Position remainders vary across lanes. The page index
+therefore belongs to the first position in the group. This already
+fails before instruction selection. No as-if pass was loaded.
+
+In both revisions the one-head test lost the last row in 250 of the
+1,024 combinations of live length n and page size B from 1 through 32.
+For each combination the failure matched exactly
+
+```text
+floor((n−1)/B) ≠ floor((8 floor((n−1)/8))/B).
+```
+
+The same tests passed with `-fno-vectorize`, with GCC 16.2.0 on the
+native target and with Clang targeting baseline x86-64 or x86-64-v3.
+The [two-head basis test](../tests/inference/page_order.c) passed on
+the broken native build too. Its caller and optimization context differ.
+The inherited synthetic test, including B = 4, also passed. Neither
+those passes nor a proof about an abstract page lookup establish that
+the machine program selects the right page. Treat earlier results as
+specific to the exercised callers. The older comparison covered only
+its reported page sizes and sequence lengths.
+
+A separate x86-64-v4 build failed during compilation. The transformer
+header used AVX-512F intrinsics but inherited their declarations from
+an include conditional on AVX-512 VNNI. Adding `-include immintrin.h`
+allowed its 1,024 one-head cases to run and pass. That control changes
+the compilation environment. [Reproduction instructions](running.md#page-selection).

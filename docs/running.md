@@ -1139,3 +1139,35 @@ Assembly verifies the transfer including its final marker. Then run
 new observations against the same device and experiment specification.
 Review any differences in device identity, code and counts. This mode
 does not establish the provenance of a new transcript.
+
+### Page selection
+
+From this checkout in the pinned shell, extract just the old headers
+and compile the [one-head and standalone probes](inference-audit.md#page-selection-after-loop-vectorization).
+Use Bash. The one-head loop below reports all disagreements and returns
+failure if any output was incorrect.
+
+```bash
+set -eu
+mkdir -p build/pages-old
+for h in llm_paged_attn llm_transformer llm_rmsnorm llm_quantdot; do
+  jj file show -r 75a79f767b77 kernels/x86_64/$h.h >build/pages-old/$h.h
+done
+cc=(env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O3 -march=native
+    -fno-fast-math -ffp-contract=off -fno-lto -Ibuild/pages-old)
+"${cc[@]}" tests/llvm/page_lookup.c -S -emit-llvm -o build/page-original.ll
+"${cc[@]}" tests/llvm/page_lookup.c -o build/page-original
+"${cc[@]}" tests/inference/page_tail.c -lm -o build/page-tail-old
+rc=0
+build/page-original 1 2 || rc=1
+for b in {1..32}; do
+  for t in {1..32}; do
+    build/page-tail-old "$b" "$t" || rc=1
+  done
+done
+test "$rc" = 0
+```
+
+Repeat with `-fno-vectorize` added to the compiler flags for a control.
+The standalone source intentionally retains the original loop. Its
+result characterizes the compiler in use.
