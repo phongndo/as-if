@@ -553,6 +553,27 @@ trusts the disassembler and leaves pointer setup, byte decoding,
 outer control flow, scheduling and the instructions actually
 executed by the driver outside the proof.
 
+### Register mutations in the T4 readers
+
+At `52777be7` both arithmetic replays could treat a discarded write as a
+dependency. Rename `R7` in pointwise arm 2, or `R33` in force arm 2
+with tile 128 and unroll 4, consistently to `RZ`. The computed reciprocal
+root would be lost. On sm_75 this is the [zero register](https://www.pnfsoftware.com/blog/reversing-nvidia-cuda-sass-code/).
+In the latter body `R7` is another bad replacement. Its next increment
+would read a floating-point word instead of the loop counter. In each
+case the symbolic expression alone still matched. Replacing the loop
+predicate by `PT` likewise invalidates the branch test.
+
+The [chain](../benchmarks/test_direct.py) and
+[force](../benchmarks/test_force_cuda.py) controls at `66570af9` reproduce
+the failures with the archive digest deliberately bypassed. Both checkers
+now restrict modeled writes to ordinary registers of the right kind and
+width. The force body reserves its integer counter. Feedback in the
+chains starts with each input still in its assigned register and with
+no assumed predicate. The retained listings pass the stronger replay.
+These are corruptions of disassembly text. We did not assemble or run
+the mutations on the GPU.
+
 ## Prior work and open comparisons
 
 [Borges](https://arxiv.org/abs/2112.14321) analyzes a compensated

@@ -14,6 +14,27 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
+def destination(op, dst, *, force=False):
+    """Admit only ordinary writable names in these sm_75 bodies.
+
+    A symbolic store into RZ would invent a data dependency. Likewise PT
+    is a constant, and the force inner-loop counter R7 is modeled outside
+    its arithmetic environment. Check all words of vector destinations.
+    """
+    if op in ("FSETP.GEU.AND", "ISETP.NE.AND"):
+        check(re.fullmatch("P[0-6]", dst), ("predicate destination", op, dst))
+        return
+    if force and op == "UIADD3":
+        check(dst == "UR4", "shared pointer destination")
+        return
+    check(re.fullmatch("R(0|[1-9][0-9]{0,2})", dst), ("register destination", op, dst))
+    reg = int(dst[1:])
+    words = {"LDS.U.128": 4, "IMAD.WIDE.U32": 2}.get(op, 1)
+    check(reg + words <= 255 and reg % words == 0, ("register span", op, dst))
+    if force and op != "IADD3":
+        check(7 not in range(reg, reg + words), "clobbered force counter")
+
+
 def product(op, x, y, *rest):
     # Multiplication commutes for the finite numbers in this contract.
     negative = False
@@ -62,7 +83,8 @@ def loop_range(rows, lanes):
     check(len(br) == 1, "loop branch count")
     pc, branch = br[0]
     match = re.fullmatch(r"@P0 BRA (0x[0-9a-f]+)", branch)
-    check(match is not None, "back edge")
+    if match is None:
+        raise ValueError("back edge")
     target = int(match[1], 16)
     check(target % 16 == 0 and 0 < target // 16 < pc, "loop entry")
     return target // 16, pc
@@ -90,6 +112,10 @@ def trace(rows, arm, lanes, tiny):
     for pc, row in enumerate(rows):
         in_loop = lanes and first <= pc < last
         if lanes and pc == first:
+            check(len(initial) == lanes, "loop input count")
+            for i, reg in enumerate(initial):
+                check(env.get(reg) == ("input", i), "overwritten loop input")
+            predicates.clear()
             carried = dict(env)
         if lanes and pc == last:
             check(
@@ -105,7 +131,10 @@ def trace(rows, arm, lanes, tiny):
             )
             for reg, v in carried.items():
                 if reg in initial:
-                    check(env.get(reg) == expected(v, arm, tiny[v]), "feedback lane")
+                    lane = ("input", initial.index(reg))
+                    check(
+                        env.get(reg) == expected(lane, arm, tiny[lane]), "feedback lane"
+                    )
                 elif reg != exit_test:
                     check(env.get(reg) == v, "overwritten constant")
             continue
@@ -121,6 +150,8 @@ def trace(rows, arm, lanes, tiny):
             continue
         op, data = row.split(" ", 1)
         dst, *args = data.split(", ")
+        if op != "STG.E.SYS":
+            destination(op, dst)
         if op in {"IMAD", "S2R", "IMAD.WIDE.U32", "LEA", "LEA.HI.SX32", "LEA.HI.X"} or (
             op == "IADD3" and not in_loop
         ):

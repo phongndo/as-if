@@ -9,7 +9,7 @@ outer control flow, live machine bytes or scheduling.
 import re
 from collections import Counter
 
-from direct_graph import check, expected, parse, product
+from direct_graph import check, destination, expected, parse, product
 
 SOFT = "0.000244140625"
 BIAS = "4.4408920985006261617e-15"
@@ -69,8 +69,10 @@ def trace(rows, arm, tile, n):
     )
     stores = [r[1] for r in outputs]
     check(len(set(stores)) == len(stores) == 3, "three accumulator registers")
+    for dest in stores:
+        destination("FFMA", dest, force=True)
     totals = {dest: ("sum", i) for i, dest in enumerate(stores)}
-    env = {f"R{i + 4}": ("target", i) for i in range(3)}
+    env: dict[str, str | tuple] = {f"R{i + 4}": ("target", i) for i in range(3)}
     check("LDG.E.128.CONSTANT.SYS R4, [R4]" in rows[:before], "target")
     check(not totals.keys() & env.keys(), "input overlaps sum")
     env.update(totals)
@@ -103,12 +105,15 @@ def trace(rows, arm, tile, n):
                 and data.endswith(", 4096"),
                 "normal-only predication",
             )
+            destination("FMUL", data.split(" ", 1)[1].split(", ")[0], force=True)
             continue
         dst, *args = data.split(", ")
+        destination(op, dst, force=True)
         if op == "LDS.U.128":
             base = "UR4" if tile == 128 else "R7"
             address = re.fullmatch(r"\[" + base + r"(?:\+(-?0x[0-9a-f]+))?\]", args[0])
-            check(address is not None, "shared tile offset")
+            if address is None:
+                raise ValueError("shared tile offset")
             offset = point + int(address[1] or "0", 0)
             check(
                 0 <= offset < step and offset % 16 == 0 and offset not in offsets,
