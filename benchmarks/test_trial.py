@@ -31,7 +31,7 @@ class TrialTests(unittest.TestCase):
         s.cpu, s.sibling, s.team_cpus = 0, 1, None
         s.start_sched = (0, 0)
         s.before = {"cpu0": [0, 0], "cpu1": [0, 0]}
-        s.check_pin = s.monitor = lambda: None
+        s.check_pin = lambda: None
         # Just one tick after the last sample can move a quiet run past
         # the activity limit. Both the gate and the record need sample A.
         a = {"cpu0": [100, 99], "cpu1": [100, 5]}
@@ -43,8 +43,10 @@ class TrialTests(unittest.TestCase):
             s.out = Path(path)
             archive = s.out / "manifest.json"
             for failure in ("", "busy", "empty", "audit"):
+                s.previous, s.previous_sched = s.before, s.start_sched
                 s.metadata = {
                     "status": "incomplete",
+                    "windows": [],
                     "runs": {} if failure == "empty" else {"x": {}},
                 }
                 sample, other = (b, a) if failure == "busy" else (a, b)

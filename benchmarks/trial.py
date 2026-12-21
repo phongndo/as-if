@@ -218,7 +218,6 @@ class Session:
             team_activity(self.before, team_cpus, self.team_siblings)
         self.start_sched = self.previous_sched = scheduler()
         self.metadata["schedstat"] = "thread-self"
-        self.previous_at = time.monotonic()
         self.save()
 
     def save(self):
@@ -243,15 +242,18 @@ class Session:
     def monitor(self):
         # Sample outside the timed regions. /proc/stat has coarse tick
         # resolution; also check the cumulative counters on completion.
-        now = time.monotonic()
-        if now - self.previous_at < 0.5:
+        if time.monotonic_ns() - self.previous_sched[0] < 500_000_000:
             return
-        after = cpu_times()
+        self._window(cpu_times(), scheduler())
+
+    def _window(self, after, sched):
+        # Use the same two timestamps for admission and for the archive.
+        # Reading /proc/stat can take a different time on each call.
+        if sched[0] - self.previous_sched[0] < 500_000_000:
+            return
         load = self.load(difference(after, self.previous))
-        sched = scheduler()
         load.update(wait_time(sched, self.previous_sched))
-        self.previous_sched = sched
-        self.previous, self.previous_at = after, now
+        self.previous, self.previous_sched = after, sched
         self.metadata["windows"].append(load)
         if not wait_ok(load):
             self.reject(f"measuring thread contention in window: {load}")
@@ -260,11 +262,12 @@ class Session:
 
     def finish(self, *, verify=None):
         self.check_pin()
-        self.monitor()
-        counts = difference(cpu_times(), self.before)
+        after, sched = cpu_times(), scheduler()
+        counts = difference(after, self.before)
         load = self.load(counts)
-        load.update(wait_time(scheduler(), self.start_sched))
+        load.update(wait_time(sched, self.start_sched))
         self.metadata.update(activity=load, cpu_ticks_total_busy=counts)
+        self._window(after, sched)
         if not self.metadata["runs"]:
             self.reject("no completed comparisons")
         if not wait_ok(load):

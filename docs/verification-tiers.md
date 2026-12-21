@@ -466,6 +466,10 @@ reproduce both failures. The archive has SHA-256
 `821e1a16ed4d62f7ffaed01ed1394f958e1a18cc490c51ca4247c8e9a7d648b6`.
 It supplies no speed estimate.
 
+The sampler now admits windows by their recorded timestamps. The
+final scheduler and CPU readings also close the last full window.
+The minimum interval and activity thresholds are unchanged.
+
 ## When a timing cannot fit in the session
 
 At `b9477d08`, loading `benchmarks/evidence/smol.tar.gz` with

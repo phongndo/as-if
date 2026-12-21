@@ -133,5 +133,5 @@ test_trial.TrialTests.test_final_sample_at_boundary
 test_trial.TrialTests.test_finish_retains_the_checked_sample
 test_trial.TrialTests.test_load
 test_trial.TrialTests.test_pair_round_trip
-test_trial.TrialTests.test_recorded_window_boundary
 test_trial.TrialTests.test_pinned_cpu_contention
+test_trial.TrialTests.test_recorded_window_boundary
