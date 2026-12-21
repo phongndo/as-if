@@ -197,8 +197,19 @@ def invoke(lib, layout, backend, truth, session=None, *, cases=None):
         schedule() if cases is None else cases()
     ):
         w, q, answers = truth[seed, proj]
-        blocks = len(q) // 17
-        if not matrix or (matrix.blocks, matrix.copies) != (blocks, copies):
+        blocks, tail = divmod(len(q), 17)
+        require(
+            not tail and 0 < blocks <= 256 and not blocks % 4
+            and len(w) == ROWS * blocks * 9,
+            "activation and weight dimensions",
+        )
+        # Matching extents do not imply the same weights. Zero codes
+        # can even mask a wrong matrix throughout the output check.
+        if (
+            matrix is None
+            or (matrix.blocks, matrix.copies) != (blocks, copies)
+            or matrix.raw.view[:len(w)] != w
+        ):
             matrix = None
             matrix = Matrix(lib, w, blocks, copies)
         x, y = Buffer(len(q)), Buffer(copies * ROWS * 4)
