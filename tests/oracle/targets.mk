@@ -265,3 +265,4 @@ check portable-kernels: direct-oracle
 direct-oracle: tests/colab/test_root_oracle.cpp tests/colab/root_oracle.h | build
 	clang++ -std=c++17 $(ORACLE_FLAGS) $< -lmpfr -lgmp -o build/test-root-oracle
 	./build/test-root-oracle
+	python3 -BO tests/colab/test_direct.py

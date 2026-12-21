@@ -137,6 +137,7 @@ BY_TARGET = {
     ),
     "direct-oracle": (
         "Direct integer CUDA test oracle matched MPFR and rejected adjacent output mutations",
+        "Direct transfer rejected stale, ambiguous, corrupted and incomplete artifacts",
     ),
     "direct-seeds": (
         "midpoint cover checked 107 hits in 35854 rows",

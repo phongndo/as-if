@@ -2,6 +2,8 @@
 
 import base64
 import hashlib
+import inspect
+import json
 import sys
 import zlib
 from pathlib import Path
@@ -102,6 +104,44 @@ def bundle(job: str) -> str:
     return f"payload = {payload!r}\nscript = {Path(paths[-1]).name!r}\n{PREAMBLE}"
 
 
+# On Colab the notebook cwd and the CLI's file-transfer directory can
+# differ. Locate the latter with an uploaded, source-bound request and
+# check it before starting the compiler. Resolve aliases only once.
+def transfer_dir(locations, expected):
+    roots = {d.resolve() for d in locations if (d / "asif-direct.request").is_file()}
+    if len(roots) != 1:
+        raise ValueError("missing or ambiguous transfer directory")
+    root = roots.pop()
+    if (root / "asif-direct.request").read_bytes() != expected:
+        raise ValueError("direct request does not match the bundled sources")
+    for name in ("direct-times", "direct-check", "direct-code"):
+        if list(root.glob(f"asif-{name}.*")):
+            raise FileExistsError("stale direct output")
+    return root
+
+
+def direct_request():
+    files = {
+        name: hashlib.sha256(Path(name).read_bytes()).hexdigest()
+        for name in BATCHES["direct"]
+    }
+    return json.dumps(files, sort_keys=True) + "\n"
+
+
+def direct():
+    resolve = (
+        'dest = transfer_dir((Path.cwd(), Path("/content"), Path("/")), '
+        f"{direct_request().encode()!r})\n"
+    )
+    return (
+        "from pathlib import Path\n"
+        + inspect.getsource(transfer_dir)
+        + "\n"
+        + resolve
+        + bundle("direct").replace("*sys.argv[1:]", "str(dest)")
+    )
+
+
 EXCHANGE = """from pathlib import Path
 import hashlib
 locations = (Path.cwd(), Path("/content"), Path("/"))
@@ -146,9 +186,10 @@ if __name__ == "__main__":
         print(exchange(Path(sys.argv[2])), end="")
     elif sys.argv[1] == "staged":
         print(staged(*sys.argv[2:]), end="")
+    elif sys.argv[1] == "direct-request":
+        print(direct_request(), end="")
     elif sys.argv[1] == "direct":
-        # Export into the caller's directory, outside the temporary build.
-        print(bundle("direct").replace("*sys.argv[1:]", "os.getcwd()"), end="")
+        print(direct(), end="")
     elif sys.argv[1] == "cubic":
         print("""from pathlib import Path
 locations = (Path.cwd(), Path("/content"), Path("/"))
