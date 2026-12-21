@@ -264,14 +264,25 @@ direct-full: build/direct8 build/direct16
 	./build/direct8 --full
 	./build/direct16 --full
 
-.PHONY: unscaled8 unscaled16 unscaled-full
+.PHONY: unscaled8 unscaled16 unscaled-full converted8 subtracted8 direct-lifts-full
 ifeq ($(ARCH),x86_64)
-check: unscaled8 unscaled16
+check: unscaled8 unscaled16 converted8 subtracted8
 endif
 build/unscaled8: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
 	clang $(FLAGS) -march=x86-64-v3 -DUNSCALED -DDIRECT_ROOT=8 $< -lm -o $@
 build/unscaled16: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
 	clang $(FLAGS) -march=x86-64-v4 -DUNSCALED -DDIRECT_ROOT=16 $< -lm -o $@
+build/converted8: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
+	clang $(FLAGS) -march=x86-64-v3 -DUNSCALED -DDIRECT_ROOT=8 -DROOT8_CONVERT $< -lm -o $@
+build/subtracted8: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
+	clang $(FLAGS) -march=x86-64-v3 -DUNSCALED -DDIRECT_ROOT=8 -DROOT8_SUBTRACT $< -lm -o $@
+direct-lifts-full: build/converted8 build/subtracted8
+	./build/converted8 --full
+	./build/subtracted8 --full
+converted8: build/converted8
+	./$<
+subtracted8: build/subtracted8
+	./$<
 unscaled8: build/unscaled8
 	./$<
 unscaled16: build/unscaled16

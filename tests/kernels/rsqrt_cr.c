@@ -8,6 +8,11 @@
 #include "../../kernels/x86_64/direct_root.h"
 #ifdef UNSCALED
 #include "direct_seed.h"
+#if defined(ROOT8_CONVERT)
+#define LIFT_POWER 150
+#else
+#define LIFT_POWER 24
+#endif
 #endif
 #include <string.h>
 #else
@@ -80,9 +85,20 @@ static void controls(void) {
 
 static float in[STEP], out[STEP];
 static uint64_t checked;
+#if defined(ROOT8_CONVERT) || defined(ROOT8_SUBTRACT)
+#if DIRECT_ROOT != 8 || !defined(UNSCALED) || (defined(ROOT8_CONVERT) && defined(ROOT8_SUBTRACT))
+#error "select one lift for the unscaled AVX2 test"
+#endif
+#endif
 #if defined(UNSCALED) && DIRECT_ROOT == 16
 #define DRIVER "unscaled16"
 #define DIRECT_ARRAY asif_unscaled_avx512
+#elif defined(ROOT8_CONVERT)
+#define DRIVER "converted8"
+#define DIRECT_ARRAY asif_converted_avx2
+#elif defined(ROOT8_SUBTRACT)
+#define DRIVER "subtracted8"
+#define DIRECT_ARRAY asif_subtracted_avx2
 #elif defined(UNSCALED) && DIRECT_ROOT == 8
 #define DRIVER "unscaled8"
 #define DIRECT_ARRAY asif_unscaled_avx2
@@ -111,7 +127,11 @@ static void raw_probes(size_t n) {
             x[j] = w > 0 && w < INF ? from(w) : 1.0f;
 #if DIRECT_ROOT == 8
             if (w && w < M)
+#if defined(ROOT8_CONVERT)
+                x[j] = (float)(2 * w);
+#else
                 x[j] *= 0x1p24f;
+#endif
 #endif
         }
 #if DIRECT_ROOT == 16
@@ -129,7 +149,7 @@ static void raw_probes(size_t n) {
             uint32_t w = bits(in[i + j]), v = bits(seed[j]), y = bits(better[j]);
             if (!w || w >= INF)
                 continue;
-            int lift = DIRECT_ROOT == 8 && w < M;
+            int lift = DIRECT_ROOT == 8 && w < M ? LIFT_POWER : 0;
             if (!seed_within(w, v, start, 1, lift) || !seed_within(w, y, num, den, lift)) {
                 fprintf(stderr, "%s input=%08x lifted=%d g=%08x y=%08x failed bound\n",
                         DRIVER, w, lift, v, y);

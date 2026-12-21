@@ -30,10 +30,10 @@ int main() {
     // the AVX2 lift. Approximate the location only to choose test words.
     // Every following accept/reject decision is made with exact operations.
     unsigned cuts = 0;
-    auto edges = [&](unsigned w, unsigned n, unsigned d, bool lift) {
+    auto edges = [&](unsigned w, unsigned n, unsigned d, unsigned lift) {
         mpfr_set_flt(x, number(w), MPFR_RNDN);
         if (lift)
-            mpfr_mul_2ui(x, x, 24, MPFR_RNDN);
+            mpfr_mul_2ui(x, x, lift, MPFR_RNDN);
         mpfr_set_ui_2exp(y, d, 24, MPFR_RNDN);
         mpfr_sub_ui(lo, y, n, MPFR_RNDN);
         mpfr_add_ui(hi, y, n, MPFR_RNDN);
@@ -85,10 +85,14 @@ int main() {
                 insist(seed(w, candidate, b) == ok, w, candidate);
             }
         }
-        edges(w, 6144, 1, w < unit);
-        edges(w, 151, 100, w < unit);
-        edges(w, 1024, 1, false);
-        edges(w, 797, 500, false);
+        edges(w, 6144, 1, w < unit ? 24 : 0);
+        edges(w, 151, 100, w < unit ? 24 : 0);
+        if (w < unit) {
+            edges(w, 6144, 1, 150);
+            edges(w, 151, 100, 150);
+        }
+        edges(w, 1024, 1, 0);
+        edges(w, 797, 500, 0);
         ++count;
     };
     unsigned state = 1;
@@ -109,8 +113,11 @@ int main() {
         insist(!seed_within(bad, 0x3f800000u, 1024, 1, 0) &&
                    !seed_within(0x3f800000u, bad, 6144, 1, 0), bad, bad);
     }
-    insist(cuts == 79736, cuts, 0);
-    std::puts("Raw seed and refinement checks crossed 79736 MPFR boundaries");
+    // Exact roots under lifts that this checker must reject.
+    insist(!seed_within(2, 0x64000000u, 6144, 1, 2), 2, 2);
+    insist(!seed_within(0x3f800000u, 0x39800000u, 6144, 1, 24), 24, 1);
+    insist(cuts == 79980, cuts, 0);
+    std::puts("Raw seed and refinement checks crossed 79980 MPFR boundaries");
     insist(count == 9967, count, 0);
     mpfr_clears(x, exact, y, q, lo, hi, (mpfr_ptr)0);
     std::puts(

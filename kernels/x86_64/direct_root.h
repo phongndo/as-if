@@ -52,10 +52,15 @@ static inline __m256 asif_direct_normal8(__m256 x) {
     return _mm256_castsi256_ps(_mm256_sub_epi32(_mm256_castps_si256(z), _mm256_srai_epi32(b, 1)));
 }
 
-// Preserve ordinary lanes in mixed vectors. Lift positive subnormals by
-// 2^24. Exceptional values are selected by integer tests, including negative
-// subnormals which some estimate instructions treat as negative zero.
-static inline __m256 asif_direct8_impl(__m256 x, int unscaled) {
+enum asif_root8_path {
+    ASIF_ROOT8_REDUCED, ASIF_ROOT8_UNSCALED, ASIF_ROOT8_CONVERT, ASIF_ROOT8_SUBTRACT
+};
+
+// Preserve ordinary lanes in mixed vectors. Select exceptional values by
+// integer tests, including negative subnormals which some estimates treat
+// as negative zero. Each caller fixes path at compile time.
+static inline __m256 asif_direct8_impl(__m256 x, enum asif_root8_path path) {
+    int unscaled = path != ASIF_ROOT8_REDUCED;
     __m256i u = _mm256_castps_si256(x);
     const __m256i inf = _mm256_set1_epi32(0x7f800000), zero = _mm256_setzero_si256();
     __m256i finite = _mm256_cmpgt_epi32(inf, u);
@@ -65,11 +70,22 @@ static inline __m256 asif_direct8_impl(__m256 x, int unscaled) {
     __m256i keep = _mm256_and_si256(finite, _mm256_cmpgt_epi32(u, zero));
     __m256i tiny = _mm256_andnot_si256(normal, keep);
     __m256 a = _mm256_blendv_ps(_mm256_set1_ps(1.0f), x, _mm256_castsi256_ps(keep));
-    __m256 scaled =
-        _mm256_blendv_ps(a, _mm256_mul_ps(a, _mm256_set1_ps(0x1p24f)), _mm256_castsi256_ps(tiny));
+    // Positive subnormal u*2^-149. Only these lanes use lifted.
+    // See AsIf/Optimizations/FastLift.lean for the two exact identities.
+    __m256 lifted;
+    if (path == ASIF_ROOT8_CONVERT) {
+        lifted = _mm256_cvtepi32_ps(_mm256_add_epi32(u, u)); // 2u < 2^24
+    } else if (path == ASIF_ROOT8_SUBTRACT) {
+        __m256 bias = _mm256_set1_ps(0x1p-102f);
+        lifted = _mm256_sub_ps(_mm256_or_ps(a, bias), bias); // u*2^-125
+    } else {
+        lifted = _mm256_mul_ps(a, _mm256_set1_ps(0x1p24f));
+    }
+    __m256 scaled = _mm256_blendv_ps(a, lifted, _mm256_castsi256_ps(tiny));
     __m256i z =
         _mm256_castps_si256(unscaled ? asif_unscaled_normal8(scaled) : asif_direct_normal8(scaled));
-    z = _mm256_add_epi32(z, _mm256_and_si256(tiny, _mm256_set1_epi32(12 << 23)));
+    int adjust = path == ASIF_ROOT8_CONVERT ? 75 : 12;
+    z = _mm256_add_epi32(z, _mm256_and_si256(tiny, _mm256_set1_epi32(adjust << 23)));
     __m256i other = _mm256_andnot_si256(_mm256_cmpeq_epi32(u, inf), _mm256_set1_epi32(0x7fc00000));
     __m256i iszero = _mm256_cmpeq_epi32(_mm256_add_epi32(u, u), zero);
     other = _mm256_blendv_epi8(other, _mm256_or_si256(u, inf), iszero);
@@ -77,28 +93,40 @@ static inline __m256 asif_direct8_impl(__m256 x, int unscaled) {
 }
 
 static inline __m256 asif_direct8(__m256 x) {
-    return asif_direct8_impl(x, 0);
+    return asif_direct8_impl(x, ASIF_ROOT8_REDUCED);
 }
 static inline __m256 asif_unscaled8(__m256 x) {
-    return asif_direct8_impl(x, 1);
+    return asif_direct8_impl(x, ASIF_ROOT8_UNSCALED);
+}
+static inline __m256 asif_converted8(__m256 x) {
+    return asif_direct8_impl(x, ASIF_ROOT8_CONVERT);
+}
+static inline __m256 asif_subtracted8(__m256 x) {
+    return asif_direct8_impl(x, ASIF_ROOT8_SUBTRACT);
 }
 
 static inline void asif_direct_array8(float *restrict out, const float *restrict in, size_t n,
-                                      int unscaled) {
+                                      enum asif_root8_path path) {
     for (; n >= 8; n -= 8, in += 8, out += 8)
-        _mm256_storeu_ps(out, asif_direct8_impl(_mm256_loadu_ps(in), unscaled));
+        _mm256_storeu_ps(out, asif_direct8_impl(_mm256_loadu_ps(in), path));
     if (n) {
         __m256i m = _mm256_cmpgt_epi32(_mm256_set1_epi32((int)n),
                                        _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
-        _mm256_maskstore_ps(out, m, asif_direct8_impl(_mm256_maskload_ps(in, m), unscaled));
+        _mm256_maskstore_ps(out, m, asif_direct8_impl(_mm256_maskload_ps(in, m), path));
     }
 }
 
 static inline void asif_direct_avx2(float *restrict out, const float *restrict in, size_t n) {
-    asif_direct_array8(out, in, n, 0);
+    asif_direct_array8(out, in, n, ASIF_ROOT8_REDUCED);
 }
 static inline void asif_unscaled_avx2(float *restrict out, const float *restrict in, size_t n) {
-    asif_direct_array8(out, in, n, 1);
+    asif_direct_array8(out, in, n, ASIF_ROOT8_UNSCALED);
+}
+static inline void asif_converted_avx2(float *restrict out, const float *restrict in, size_t n) {
+    asif_direct_array8(out, in, n, ASIF_ROOT8_CONVERT);
+}
+static inline void asif_subtracted_avx2(float *restrict out, const float *restrict in, size_t n) {
+    asif_direct_array8(out, in, n, ASIF_ROOT8_SUBTRACT);
 }
 
 #ifdef __AVX512F__
