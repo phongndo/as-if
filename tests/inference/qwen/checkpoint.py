@@ -41,7 +41,12 @@ def check_file(path, size, digest):
             raise ValueError(f"checksum or size differs for {path.name}")
 
 
-def prepare(key, base, fetch=False):
+def prepare(key, base, fetch=False, *, only=None):
+    """With only set, return a folder with just that file checked.
+
+    The projection pilot can use the shard containing the output matrix
+    alone. Whole-model inspection always processes the complete manifest.
+    """
     spec = load(MANIFEST)[key]
     repo = f"Qwen/Qwen3-{key}"
     rev = spec["revision"]
@@ -52,7 +57,10 @@ def prepare(key, base, fetch=False):
     ):
         raise ValueError("unexpected model")
     folder = base / repo
-    for name, (size, digest) in spec["files"].items():
+    files = spec["files"]
+    if only is not None:
+        files = {only: files[only]}
+    for name, (size, digest) in files.items():
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name):
             raise ValueError("unexpected filename")
         path = folder / name
