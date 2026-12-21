@@ -43,3 +43,16 @@ up-inverse-native: build/test-up-inverse
 	$<
 up-inverse-full: build/test-up-inverse
 	$< --full
+
+UP_LINK := $(UP_OBJ) build/staged-native.o build/staged-timer.o
+build/bench-late.so: $(UP_LINK)
+	clang -shared $^ -lm -o $@
+build/bench-late-alt.so: $(UP_LINK)
+	clang -shared build/staged-{timer,native}.o build/up-{gcc,late,stock}.o -lm -o $@
+
+.PHONY: bench-late
+bench-late: build/bench-late.so build/bench-late-alt.so build/up-clang.o
+	llvm-objcopy --dump-section .text=build/up-stock.text build/up-stock.o /dev/null
+	llvm-objcopy --dump-section .text=build/up-clang.text build/up-clang.o /dev/null
+	cmp build/up-stock.text build/up-clang.text
+	python3 -B benchmarks/staged.py --late --check

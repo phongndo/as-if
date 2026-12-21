@@ -24,8 +24,13 @@ void inputs(float *x, size_t n, unsigned seed, int variant) {
         uint32_t w = (e << 23) | (uint32_t)(state >> 41);
         if ((variant == 2 && (state & 0x7f00) == 0) || (variant == 3 && !(i % 16)))
             w = 0;
-        if (variant == 4 && (state & 128))
+        if ((variant == 4 || (variant == 5 && i < 3 * (n / 4))) && (state & 128))
             w |= UINT32_C(1) << 31;
+        if (variant == 6) {
+            w &= 0x7fffff;
+            if (w == 0)
+                w = 1;
+        }
         memcpy(x + i, &w, 4);
     }
 }
