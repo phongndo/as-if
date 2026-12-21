@@ -53,6 +53,9 @@ def rehearsal(root):
             )
         elif mode == "layers":
             if int(suffix) == 20:
+                (cwd / "left-reload.state").write_bytes(
+                    (args[0] / "left-reload.state").read_bytes()
+                )
                 require(
                     (args[0] / "left-reload.state").read_text() == "cpu",
                     "donor observer",
@@ -65,6 +68,13 @@ def rehearsal(root):
             require(
                 (args[0] / "right-reload.state").read_text() == backend + "right",
                 "matched pair",
+            )
+        elif mode == "rms":
+            donor = {24: "cpu", 25: "metal"}[int(suffix)]
+            require(
+                args == [out / f"ink-{donor}20" / "left-reload.state"]
+                and args[0].read_text() == "cpu",
+                "norm donor",
             )
         elif mode == "swap":
             require(
@@ -79,7 +89,7 @@ def rehearsal(root):
     ):
         record.record(None, None, out)
     for name, suffixes in (("cpu", (17,)), ("metal", (14, 18))):
-        common = {5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 20, 21}
+        common = {5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 20, 21, 24, 25}
         require(
             {i for engine, i in seen if engine == name} == common.union(suffixes), name
         )
@@ -91,6 +101,11 @@ def rehearsal(root):
             seen[name, 16] == "projection" and seen[name, 21] == "carry",
             "projection and carry",
         )
+    require(
+        list(seen)[-4:] == [("metal", 24), ("cpu", 24), ("cpu", 25), ("metal", 25)],
+        "repeat order",
+    )
+    require(list(seen.values())[-4:] == ["rms"] * 4, "repeat modes")
 
 
 if __name__ == "__main__":

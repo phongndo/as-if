@@ -118,6 +118,10 @@ def record(program, model, out):
         folder = out / ("carry-" + eng)
         save_states(folder, "carry", carry.frames(walk), 16)
         run(eng, 21, "carry", folder)
+    # Same CPU prefix on both devices. Reverse engine order for the repeat.
+    for index, donor in ((24, "cpu"), (25, "metal")):
+        for eng in reversed(ENGINES) if index == 24 else ENGINES:
+            run(eng, index, "rms", directory(donor, 20) / "left-reload.state")
 
 
 def main():
@@ -133,7 +137,7 @@ def main():
     (out / "inputs.json").write_text(json.dumps(provenance, sort_keys=True) + "\n")
     record(program, model, out)
     require(digest(program) == provenance["program"], "changed program")
-    print("Captured Inkling traces. Verification requires study.py and experts.py.")
+    print("Captured Inkling traces. Verify with study.py, experts.py and rms.py.")
 
 
 if __name__ == "__main__":

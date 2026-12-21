@@ -352,6 +352,7 @@ struct Projection {
         return true;
     }
 };
+#include "rms.h"
 static int continue_from(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
                          const Bytes &data, const std::string &label, bool keep, bool greedy,
                          int first = 0) {
@@ -366,6 +367,11 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
         save(label + (first ? "-d0.state" : "-reload.state"), data.data(), data.size());
     int id = -1;
     for (int i = first; i < 2; i++) {
+        auto *norm = cfg.cb_eval == NormProbe::observe
+                         ? static_cast<NormProbe *>(cfg.cb_eval_user_data)
+                         : nullptr;
+        if (norm)
+            norm->begin(label + "-d" + std::to_string(i), i);
         auto *probe = cfg.cb_eval == LayerProbe::observe
                           ? static_cast<LayerProbe *>(cfg.cb_eval_user_data)
                           : nullptr;
@@ -383,6 +389,8 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
             probe->begin(label + "-d" + std::to_string(i));
         decode(ctx, ids, len + i, len + i + 1, 1);
         id = logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        if (norm)
+            norm->finish();
         if (expert)
             expert->finish();
         if (projection)
@@ -590,6 +598,14 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
+    } else if (mode == "rms" && argc == 5) {
+        resume(m, cfg, ids, n, argv[4], "plain");
+        NormProbe inspection;
+        cfg.cb_eval = NormProbe::observe;
+        cfg.cb_eval_user_data = &inspection;
+        resume(m, cfg, ids, n, argv[4], "plan");
+        inspection.replay = true;
+        resume(m, cfg, ids, n, argv[4], "tap");
     } else if (mode == "experts" && argc == 6) {
         ExpertProbe inspection;
         cfg.cb_eval = ExpertProbe::observe;
