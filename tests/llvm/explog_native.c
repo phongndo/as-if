@@ -1,8 +1,6 @@
-/* Zen 5 native differential & exhaustive test for the as-if-explog LLVM 23 pass.
- * Compiles comparison functions through `as-if-explog` (BUILD_KERNELS) and checks
- * them bit-for-bit against an independent 128-bit (`__float128` / `long double`)
- * correctly-rounded oracle across all cut boundaries, special IEEE-754 encodings,
- * and an exhaustive sweep across binary32! */
+/* Sample the generated explog comparisons on a grid of arguments
+ * and boundary neighborhoods. Elementary operations use MPFR. Composed
+ * expressions retain individual target-format additions and divisions. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -60,19 +58,7 @@ static uint32_t f32_u32(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static double u64_f64(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }
 static uint64_t f64_u64(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 
-/* Independent correctly-rounded binary32 oracle via 80-bit long double
- * (64-bit significand: well past the binary32 Table Maker's Dilemma). */
-static float cr_expf_ref(float x)  { return (float)expl((long double)x); }
-static float cr_exp2f_ref(float x) { return (float)exp2l((long double)x); }
-static float cr_logf_ref(float x)  { return (float)logl((long double)x); }
-static float cr_log2f_ref(float x) { return (float)log2l((long double)x); }
-
-/* Independent binary64 oracle via 80-bit long double (sufficient for all
- * non-TMD test points; exact on all boundaries tested below). */
-static double cr_exp_ref(double x)  { return (double)expl((long double)x); }
-static double cr_exp2_ref(double x) { return (double)exp2l((long double)x); }
-static double cr_log_ref(double x)  { return (double)logl((long double)x); }
-static double cr_log2_ref(double x) { return (double)log2l((long double)x); }
+#include "rounded.h"
 
 static uint64_t checked = 0;
 
@@ -95,10 +81,10 @@ static void check_f64(const char *name, int got, int want, double x) {
 }
 
 static void test_f32_point(float x) {
-    float ex = cr_expf_ref(x);
-    float e2 = cr_exp2f_ref(x);
-    float lx = cr_logf_ref(x);
-    float l2 = cr_log2f_ref(x);
+    float ex = (float)rounded(mpfr_exp, x, 1);
+    float e2 = (float)rounded(mpfr_exp2, x, 1);
+    float lx = (float)rounded(mpfr_log, x, 1);
+    float l2 = (float)rounded(mpfr_log2, x, 1);
     check_f32("expf<0.5",  opt_expf_lt_half(x),   ex < 0.5f, x);
     check_f32("expf<=0.5", opt_expf_le_half(x),   ex <= 0.5f, x);
     check_f32("expf>0.5",  opt_expf_gt_half(x),   ex > 0.5f, x);
@@ -116,11 +102,12 @@ static void test_f32_point(float x) {
 }
 
 static void test_f64_point(double x) {
-    double ex = cr_exp_ref(x);
-    double e2 = cr_exp2_ref(x);
-    double lx = cr_log_ref(x);
-    double l2 = cr_log2_ref(x);
+    double ex = rounded(mpfr_exp, x, 0);
+    double e2 = rounded(mpfr_exp2, x, 0);
+    double lx = rounded(mpfr_log, x, 0);
+    double l2 = rounded(mpfr_log2, x, 0);
     check_f64("exp>0.5",  opt_exp_gt_half(x),   ex > 0.5, x);
+    check_f64("exp<1 analytic cut", ex < 1.0, x < -0x1p-54, x);
     check_f64("exp<1",    opt_exp_lt_one(x),    ex < 1.0, x);
     check_f64("log<-1",   opt_log_lt_neg1(x),   lx < -1.0, x);
     check_f64("log>-1",   opt_log_gt_neg1(x),   lx > -1.0, x);
@@ -129,6 +116,7 @@ static void test_f64_point(double x) {
 }
 
 int main(void) {
+    check_rounding();
     /* Mandatory IEEE-754 edge encodings */
     uint32_t sp32[] = {
         0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u,
@@ -139,7 +127,7 @@ int main(void) {
     for (size_t i = 0; i < sizeof(sp32) / sizeof(sp32[0]); i++)
         test_f32_point(u32_f32(sp32[i]));
 
-    /* Dense +-5000 ULP sweep around every cut boundary in binary32 */
+    /* Offsets in encoding space, wrapping modulo 2^32. */
     float centers32[] = {
         -0.69314718f, -103.972077f, 88.722839f, 1.5849625f, 3.0f,
         0.36787944f, 1.0f, 8.0f, 0.0f, -0.0f
@@ -147,17 +135,18 @@ int main(void) {
     for (size_t k = 0; k < sizeof(centers32) / sizeof(centers32[0]); k++) {
         uint32_t base = f32_u32(centers32[k]);
         for (int d = -5000; d <= 5000; d++) {
-            uint32_t u = (uint32_t)((int32_t)base + d);
+            uint32_t u = base + (uint32_t)d;
             test_f32_point(u32_f32(u));
         }
     }
 
-    /* Strided sweep across ALL 2^32 binary32 bit patterns (every 2048th code = 2,097,152 values) */
+    /* One binary32 encoding in 2048. */
     for (uint64_t u = 0; u < (1ULL << 32); u += 2048u)
         test_f32_point(u32_f32((uint32_t)u));
 
-    /* Binary64 edge cases + dense +-2000 ULP sweep around every cut boundary */
+    /* Include the real decision boundary for RN64(exp(x)) < 1. */
     uint64_t sp64[] = {
+        0xbc8fffffffffffffULL, 0xbc90000000000000ULL, 0xbc90000000000001ULL,
         0x0000000000000000ULL, 0x8000000000000000ULL,
         0x0000000000000001ULL, 0x8000000000000001ULL,
         0x3ff0000000000000ULL, 0xbff0000000000000ULL,
@@ -178,7 +167,7 @@ int main(void) {
         }
     }
 
-    printf("explog-native: %llu comparisons matched certified oracle with 0 mismatches\n",
+    printf("explog-native: %llu comparisons matched the sampled reference\n",
            (unsigned long long)checked);
     return 0;
 }

@@ -10,6 +10,8 @@
   nasm,
   vorbis-tools,
   pkg-config,
+  mpfr,
+  gmp,
   python3,
   uv,
   curl,
@@ -46,6 +48,8 @@ mkShell {
     cmake
     ninja
     pkg-config
+    mpfr
+    gmp
     python3
     uv
     curl

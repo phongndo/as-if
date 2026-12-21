@@ -369,3 +369,23 @@ inherit these issues from `75a79f76`. They are separable from the
   Separately, `clang -std=c11 -march=x86-64 -fsyntax-only
   tests/llvm/hypot_native.c` fails because both scalar norm
   functions were inside `#ifdef __AVX512F__` in the header.
+
+### Corrected elementary references and a no-op control
+
+[The target-format driver](../tests/llvm/rounded.h) computes each
+elementary function with GNU MPFR at 24 or 53 significand bits,
+with the matching exponent range and the original ternary result
+passed to [`mpfr_subnormalize`](https://www.mpfr.org/mpfr-current/mpfr.html#Exception-Related-Functions).
+The activation tests still use the target CPU for the separate add
+and divide. This checks a staged expression. It does not round the
+real-valued composite in one operation. Boundary controls include
+underflow ties in both formats, saturation and the analytic cut above.
+NaN payloads and exception flags are outside these Boolean tests.
+
+As a negative control, compile `build/explog_native.before.ll` directly
+with `clang -march=x86-64 -O3 -fno-math-errno -ffp-contract=off -c`
+and link the resulting object in place of `explog_native.opt.o`.
+On z even this **untransformed** control passed all 30,928,625
+updated comparisons. The equivalent cube-root control failed at
+`403afffffffffffc` for `cbrt(x)<3`. Agreement on a sampled corpus
+cannot demonstrate that an optimizer eliminated the calls.

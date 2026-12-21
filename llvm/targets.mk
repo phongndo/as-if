@@ -164,7 +164,7 @@ explog-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/explog_native.c -o build/explog_native.before.ll
 	$(MATH_OPT) -passes="function(as-if-explog),default<O3>" -verify-each build/explog_native.before.ll -o build/explog_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/explog_native.opt.bc -o build/explog_native.opt.o
-	$(ROW_CC) -fno-math-errno tests/llvm/explog_native.c build/explog_native.opt.o -lm -o build/test-explog-llvm
+	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/explog_native.c build/explog_native.opt.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-explog-llvm
 	./build/test-explog-llvm
 
 .PHONY: actgate-ir actgate-native
@@ -176,7 +176,7 @@ actgate-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/actgate_native.c -o build/actgate_native.before.ll
 	$(MATH_OPT) -passes="function(as-if-actgate),default<O3>" -verify-each build/actgate_native.before.ll -o build/actgate_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/actgate_native.opt.bc -o build/actgate_native.opt.o
-	$(ROW_CC) -fno-math-errno tests/llvm/actgate_native.c build/actgate_native.opt.o -lm -o build/test-actgate-llvm
+	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/actgate_native.c build/actgate_native.opt.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-actgate-llvm
 	./build/test-actgate-llvm
 
 .PHONY: rsqrt-ir rsqrt-native

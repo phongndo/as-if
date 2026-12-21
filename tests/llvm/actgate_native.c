@@ -1,13 +1,6 @@
-/* Zen 5 native differential & exhaustive test for the as-if-actgate LLVM 23 pass
- * (exact 3-rounding IEEE-754 sigmoid, tanh, erf).
- *
- * Compiles unmodified C comparison functions through `as-if-actgate` (BUILD_KERNELS)
- * and verifies bit-for-bit against an independent 80-bit long-double correctly-rounded
- * oracle across:
- *   - All IEEE-754 special encodings (+-0, subnormals, +-1, +-FLT_MAX/DBL_MAX, +-Inf, NaNs)
- *   - Dense +-5000 ULP sweeps around every single cut boundary (including exact saturation!)
- *   - Strided sweep across ALL 2^32 binary32 bit patterns
- *   - Plus checks glibc 2.44 agreement and documents any libm ULP discrepancies honestly. */
+/* Sample the generated actgate comparisons on a grid of arguments
+ * and boundary neighborhoods. Elementary operations use MPFR. Composed
+ * expressions retain individual target-format additions and divisions. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -91,33 +84,7 @@ static uint32_t f32_u32(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static double u64_f64(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }
 static uint64_t f64_u64(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 
-/* Independent exact 3-rounding IEEE-754 sigmoid oracle (using 80-bit long double
- * for correctly-rounded expf/exp, then exact binary32/binary64 +1 and 1/d). */
-static float cr_sigf_ref(float x) {
-    float e = (float)expl((long double)(-x));
-    float d = 1.0f + e;
-    return 1.0f / d;
-}
-static float cr_siluf_ref(float x) {
-    float e = (float)expl((long double)(-x));
-    float d = 1.0f + e;
-    return x / d;
-}
-static float cr_tanhf_ref(float x) { return (float)tanhl((long double)x); }
-static float cr_erff_ref(float x)  { return (float)erfl((long double)x); }
-
-static double cr_sig_ref(double x) {
-    double e = (double)expl((long double)(-x));
-    double d = 1.0 + e;
-    return 1.0 / d;
-}
-static double cr_silu_ref(double x) {
-    double e = (double)expl((long double)(-x));
-    double d = 1.0 + e;
-    return x / d;
-}
-static double cr_tanh_ref(double x) { return (double)tanhl((long double)x); }
-static double cr_erf_ref(double x)  { return (double)erfl((long double)x); }
+#include "rounded.h"
 
 static uint64_t checked = 0;
 
@@ -140,11 +107,12 @@ static void check_f64(const char *name, int got, int want, double x) {
 }
 
 static void test_f32_point(float x) {
-    float sg = cr_sigf_ref(x);
-    float isg = cr_sigf_ref(-x);
-    float th = cr_tanhf_ref(x);
-    float ef = cr_erff_ref(x);
-    float sl = cr_siluf_ref(x);
+    float denom = 1.0f + (float)rounded(mpfr_exp, -x, 1);
+    float sg = 1.0f / denom;
+    float isg = 1.0f / (1.0f + (float)rounded(mpfr_exp, x, 1));
+    float th = (float)rounded(mpfr_tanh, x, 1);
+    float ef = (float)rounded(mpfr_erf, x, 1);
+    float sl = x / denom;
     check_f32("sigf>0.8",    opt_sigf_gt_08(x),     sg > 0.8f, x);
     check_f32("sigf>=0.8",   opt_sigf_ge_08(x),     sg >= 0.8f, x);
     check_f32("sigf<0.5",    opt_sigf_lt_05(x),     sg < 0.5f, x);
@@ -170,23 +138,23 @@ static void test_f32_point(float x) {
 }
 
 static void test_f64_point(double x) {
-    double sg = cr_sig_ref(x);
-    double isg = cr_sig_ref(-x);
-    double th = cr_tanh_ref(x);
-    double ef = cr_erf_ref(x);
+    double denom = 1.0 + rounded(mpfr_exp, -x, 0);
+    double sg = 1.0 / denom;
+    double isg = 1.0 / (1.0 + rounded(mpfr_exp, x, 0));
+    double th = rounded(mpfr_tanh, x, 0);
+    double ef = rounded(mpfr_erf, x, 0);
     check_f64("sig>0.8",   opt_sig_gt_08(x),    sg > 0.8, x);
     check_f64("sig>=1",    opt_sig_ge_1(x),     sg >= 1.0, x);
     check_f64("invsig>0.8",opt_invsig_gt_08(x), isg > 0.8, x);
     check_f64("tanh>0.5",  opt_tanh_gt_05(x), th > 0.5, x);
-    /* Exact 90-digit binary64 saturation cuts (long double double-rounds near 1 - 2^-54):
-     * tanh(x) < 1.0 iff x <= 0x40330fc1931f09c9; erf(x) < 1.0 iff x <= 0x4017afb48dc96626 */
-    check_f64("tanh<1",    opt_tanh_lt_1(x),  x <= u64_f64(0x40330fc1931f09c9ULL), x);
+    check_f64("tanh<1",    opt_tanh_lt_1(x),  th < 1.0, x);
     check_f64("erf>0.5",   opt_erf_gt_05(x),  ef > 0.5, x);
-    check_f64("erf<1",     opt_erf_lt_1(x),   x <= u64_f64(0x4017afb48dc96626ULL), x);
-    check_f64("silu>1",    opt_silu_gt_1(x),  cr_silu_ref(x) > 1.0, x);
+    check_f64("erf<1",     opt_erf_lt_1(x),   ef < 1.0, x);
+    check_f64("silu>1",    opt_silu_gt_1(x),  x / denom > 1.0, x);
 }
 
 int main(void) {
+    check_rounding();
     uint32_t sp32[] = {
         0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u,
         0x007fffffu, 0x00800000u, 0x3f800000u, 0xbf800000u,
@@ -196,7 +164,7 @@ int main(void) {
     for (size_t i = 0; i < sizeof(sp32) / sizeof(sp32[0]); i++)
         test_f32_point(u32_f32(sp32[i]));
 
-    /* Dense +-5000 ULP sweep around every cut boundary (including exact saturation!) */
+    /* Offsets in encoding space, wrapping modulo 2^32. */
     float centers32[] = {
         1.38629436f, -1.38629436f, 0.0f, 16.635532f, -88.722839f,
         0.54930614f, -0.25541281f, 9.010913f,
@@ -206,10 +174,10 @@ int main(void) {
     for (size_t k = 0; k < sizeof(centers32) / sizeof(centers32[0]); k++) {
         uint32_t base = f32_u32(centers32[k]);
         for (int d = -5000; d <= 5000; d++)
-            test_f32_point(u32_f32((uint32_t)((int32_t)base + d)));
+            test_f32_point(u32_f32(base + (uint32_t)d));
     }
 
-    /* Strided sweep across ALL 2^32 binary32 bit patterns */
+    /* One binary32 encoding in 2048. */
     for (uint64_t u = 0; u < (1ULL << 32); u += 2048u)
         test_f32_point(u32_f32((uint32_t)u));
 
@@ -235,7 +203,7 @@ int main(void) {
             test_f64_point(u64_f64(base + (uint64_t)d));
     }
 
-    /* Live Zen 5 hardware check of our Lean-proved SoftmaxArgmax counterexample:
+    /* Local library check of our Lean-proved SoftmaxArgmax counterexample:
      * z = [0x3e7fffff, 0x3e800000] has argmax(z) = 1, yet expf(z0 - z1) == 1.0f ->
      * softmax(z) = [0.5f, 0.5f] -> lowest-index argmax(softmax(z)) = 0 != 1! */
     {
@@ -254,7 +222,7 @@ int main(void) {
                am_z, am_sm);
     }
 
-    printf("actgate-native: %llu comparisons across 30 functions matched certified oracle with 0 mismatches\n",
+    printf("actgate-native: %llu comparisons matched the sampled reference\n",
            (unsigned long long)checked);
     return 0;
 }

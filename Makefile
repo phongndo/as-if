@@ -19,6 +19,7 @@ doctor:
 	@clang --version | grep -F "clang version $$(llvm-config --version)"
 	@opt --version | grep -F "LLVM version $$(llvm-config --version)"
 	@test -f "$$(llvm-config --cmakedir)/LLVMConfig.cmake"
+	@pkg-config --modversion mpfr
 	@python3 --version
 	@uv --version
 
