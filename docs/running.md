@@ -102,6 +102,31 @@ See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and 
 | Cube root lowering | `make cbrt-ir cbrt-native` |
 | Cube root benchmarks | `make bench-cbrt` |
 
+### Reciprocal of a rounded square root
+
+For the [staged study](staged-root.md), run the integer check on any
+supported host. The hardware and compiler examples target z. Inspect
+the `build/up-*.o.dis` files. The full tests compare every input word.
+Timing replay works without the measured CPU.
+
+```sh
+make staged-grid
+make staged-root staged-full soft-fp up-inverse-ir up-inverse-native up-inverse-full
+make bench-staged bench-inverse bench-late
+python3 -BO benchmarks/staged_evidence.py
+```
+
+Follow the [plans](../benchmarks/staged-plan.md) on a quiet host with a
+clean revision. Use a new output directory for each session. For the
+first two trials omit `--late` or replace it with `--inverse`,
+respectively. Use the recorded revision to reproduce a particular
+build. The timer and native objects evolved between experiments.
+
+```sh
+python3 -B benchmarks/staged.py --late --cpu 14 --out build/late-run
+python3 -BO benchmarks/record.py build/late-run --save build/late-run.tar.gz
+```
+
 ## Detection and audio
 
 The optional [detector](nms.md) and [audio](rms.md) experiments fetch external assets. Review their input requirements first.

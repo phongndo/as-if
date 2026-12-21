@@ -43,6 +43,8 @@ when the same identifier covers all of them.
 | CLM-036 | The normalized binary32 reciprocal with one upward update is correctly rounded below the sharp seed bound | Independently verified in the significand model | [Lean proof and failing boundary seed](staged-root.md#a-sharp-seed-condition) |
 | CLM-037 | A fixed residual bias can preserve both roundings after a shared estimate | Reproduced under stated assumptions | [Numerical bounds, finite integer check and physical sweep](staged-root.md#can-one-estimate-replace-both-instructions) |
 | CLM-038 | Removing a division improves throughput on the specified Zen 5 vector workloads | Reproduced under stated assumptions on hot inputs, refuted as a general speed claim | [Two timing trials, including regressions](staged-root.md#timing-and-limits) |
+| CLM-039 | Late LLVM reciprocal lowering preserves the staged map on z and improves independent hot-loop throughput | Reproduced under stated assumptions | [All-word map, smaller application tests, compiler baselines and regressions](staged-root.md#late-llvm-lowering) |
+| CLM-007 | Positive AVX-512 and FMA features suffice to lower the inherited odd algorithm | Refuted | [Software FP compiler failure and correction](compiler-audit.md#software-floating-point-target-selection) |
 
 ## Evidence Type Legend
 

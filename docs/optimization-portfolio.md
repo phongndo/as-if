@@ -27,8 +27,10 @@ and target. No entry establishes a global best implementation.
   The original shared increment regressed. Fixup ran at 0.655–0.656×
   in a dependent chain. Alternating native and guarded reciprocal on
   signed inputs reached 1.242–1.247× while all guarded ran at
-  0.761–0.763×. Test automatic lowering, unrolling, distribution
-  shifts and real users before generalizing.
+  0.761–0.763×. An [opt-in LLVM pass](staged-root.md#late-llvm-lowering)
+  reached 1.246–1.384× over Clang and 1.238–1.281× over GCC on hot
+  inputs. Both subnormal and softened force cases regressed. Restrict
+  automatic adoption until the cost model can separate them.
 
 ## 2. Eliminate divisions in decision code
 

@@ -305,3 +305,61 @@ FMA are known. The sharp initial-error bound for this schedule,
 the open bias interval for the two-rounding computation and the
 interaction of alternating schedules on Zen 5 are the specific
 findings to compare further. Priority remains unresolved.
+
+## Late LLVM lowering
+
+At `2e7ed29b` the experimental [pass](../llvm/UpInverse.h)
+`as-if-up-inverse` matches ordinary `fdiv` of a vector of ones by
+`llvm.sqrt.v16f32` after vectorization. It leaves the original root
+available for other uses and introduces one stable choice of the
+denominator before duplicating it. It requires x86-64, positive
+AVX-512F and FMA features, the ordinary binary32 denormal environment
+and a function permitting hardware FP. It declines fast flags,
+strict FP, constrained intrinsics, accuracy metadata, operand bundles
+on the root and calls to libm. See the [software FP
+failure](compiler-audit.md#software-floating-point-target-selection)
+found in review. Rewriting a library call could also change errno or
+binding behavior. No pass runs by default.
+
+The [IR checks](../tests/llvm/up_inverse.py) cover both selection and
+a concrete operation sequence with deliberately changed intermediates
+and immediates. The [executable check](../tests/llvm/up_inverse.c)
+compared the map from stock LLVM, GCC and the late lowering with
+separate native instructions on every binary32 word in a permuted
+layout. The outputs matched on z, including NaN words. This host
+observation exceeds what [LLVM's rules for floating-point
+operations](https://llvm.org/docs/LangRef.html#behavior-of-floating-point-operations)
+promise for NaNs in general. A mutated nearest first update missed at
+`407fffff`. Other kernels passed tests for 0–259 sites and varying
+pointer offsets. Instruction bytes, vector tails and these compiler
+interactions are outside the normalized Lean model.
+
+The [third trial](../benchmarks/staged-plan.md#third-x86-test-with-automatic-llvm-lowering)
+uses [ordinary source](../experiments/root/reciprocal.c), without
+forcing AVX-512 width or unrolling. Stock optimized IR lowered with
+`llc` had the same text bytes as direct Clang here. The 16-lane loop
+changed in map, normalization and force. The smaller epilogues and
+scalar dependence control retained native division. GCC 16.2.0 also
+emitted a 16-lane map. The [records](../benchmarks/evidence/staged-late.tar.gz)
+include the pass and object identities. Each cell gives the range of
+paired median ratios, then the outer span of individual 95% intervals.
+
+| Workload | Clang / late | GCC / late |
+| --- | ---: | ---: |
+| 4,096 hot | 1.246–1.384 (1.229–1.403) | 1.238–1.281 (1.230–1.337) |
+| Hot with one-float offset | 1.282–1.377 (1.242–1.400) | 1.244–1.324 (1.231–1.389) |
+| Short 16 | 0.889–0.999 (0.888–1.001) | 0.801–1.001 (0.800–1.002) |
+| Tail 259 | 1.183–1.304 (1.173–1.340) | 1.178–1.311 (1.173–1.345) |
+| Wide | 1.270–1.326 (1.240–1.389) | 1.228–1.316 (1.224–1.359) |
+| Positive subnormals | 0.840–0.851 (0.838–0.861) | 0.844–0.859 (0.836–0.864) |
+| Stream | 0.996–1.002 (0.986–1.008) | 0.994–0.999 (0.990–1.003) |
+| Scalar chain | 0.999–1.003 (0.996–1.004) | 0.999–1.001 (0.996–1.004) |
+| Normalization | 0.934–0.972 (0.867–1.015) | 1.019–1.023 (1.018–1.026) |
+| Softened pair force | 0.843–0.854 (0.832–0.899) | 0.838–0.846 (0.832–0.848) |
+
+The hot result also survived the unrolled native control at
+1.239–1.336×. The three-component workloads substantially weaken or
+reverse the gain. The force experiment measures a contribution before
+reduction, excluding integration and spatial search. These tests do
+not justify a target-wide rewrite, an inference throughput claim or
+an assumption that dispatch to a wider vector is free.
