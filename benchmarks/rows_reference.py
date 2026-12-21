@@ -69,6 +69,12 @@ def transcendental(op, w):
     # precision. Use both adjacent decimals as outward bounds. Each
     # input is an exact decimal conversion of a binary32 argument.
     x = Decimal.from_float(struct.unpack("<f", packed([w]))[0])
+    if op is Decimal.ln:
+        require(1 <= x <= 65536, "log-sum bound")
+        if x == 1:
+            return 0  # ln(1) = +0. Decimal neighbours have opposite signs.
+    else:
+        require(op is Decimal.exp and -128 <= x <= 0, "logit bound")
     for digits in (16, 32, 64, 128, 256):
         with localcontext() as ctx:
             ctx.prec = digits
