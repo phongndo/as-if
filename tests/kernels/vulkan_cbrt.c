@@ -1,30 +1,13 @@
-/* Vulkan 1.1 test & physical AMD RDNA 2 GPU exhaustive (all 2^32!) verifier for
- * pure-FP32 TwoProd + Halley correctly-rounded cbrtf vs standard GPU exp2(log2(|x|)/3).
- *
- * Modes:
- *   default (smoke) : tests 262,144 adversarial + edge inputs (Lavapipe or RDNA 2)
- *   --all           : EXHAUSTIVE sweep over ALL 4,294,967,296 binary32 bit patterns
- *                     on physical AMD RDNA 2 GPU silicon, verifying 0 rounding errors
- *                     against exact binary32 cbrtf and counting exact baseline errors!
- *   --bench         : device-local hardware timestamp benchmark on physical RDNA 2 GPU.
- */
-#ifdef __AVX512F__
-#include "../../kernels/x86_64/cbrt.h"
-#endif
-#include <math.h>
-#include <stdint.h>
+/* Vulkan 1.1 binary32 cube-root checks. Smoke uses a strided input buffer
+ * with edge cases. --all generates consecutive input words on the device.
+ * --bench runs the smoke check first, then times the two shaders. */
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../oracle/cube_midpoint.h"
+#include "vulkan_queue.h"
 #include "vulkan_sync.h"
-
-static void ref_cbrtf_row(const float *in, float *out, size_t n) {
-#ifdef __AVX512F__
-    as_if_cbrtf_row(in, out, n);
-#else
-    for (size_t i = 0; i < n; i++) out[i] = cbrtf(in[i]);
-#endif
-}
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -195,17 +178,56 @@ static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
     vkFreeCommandBuffers(dev, pool, 1, &cmd);
 }
 
-static int is_nan_u32(uint32_t u) { return (u & 0x7fffffffu) > 0x7f800000u; }
+enum { LOCAL_SIZE = 64, SMOKE = 1u << 18, FULL_CHUNK = 1u << 24, BN = 1u << 22 };
+
+static uint32_t dispatch_groups(const VkPhysicalDeviceLimits *limits, uint32_t n) {
+    require(n && n % LOCAL_SIZE == 0 &&
+            LOCAL_SIZE <= limits->maxComputeWorkGroupSize[0] &&
+            LOCAL_SIZE <= limits->maxComputeWorkGroupInvocations &&
+            n / LOCAL_SIZE <= limits->maxComputeWorkGroupCount[0],
+            "unsupported cube-root dispatch size");
+    require((VkDeviceSize)n * sizeof(uint32_t) <= limits->maxStorageBufferRange,
+            "cube-root buffer exceeds device range");
+    return n / LOCAL_SIZE;
+}
+
+static void check_outputs(const char *name, CubeCounts *counts, const uint32_t *inputs,
+                          Params prm, const uint32_t *outputs) {
+    require(prm.mode == (inputs != NULL) && prm.n &&
+            (uint64_t)prm.base + prm.n <= (UINT64_C(1) << 32),
+            "invalid cube-root input range");
+    uint32_t i = cube_check_words(counts, inputs, prm.base, outputs, prm.n);
+    if (i != prm.n) {
+        fprintf(stderr, "%s output sentinel at index %u x=0x%08x (unwritten or invalid)\n",
+                name, i, inputs ? inputs[i] : prm.base + i);
+        exit(1);
+    }
+}
+
+static void report(const char *name, const char *mode, CubeCounts counts, uint64_t expected) {
+    require(expected && counts.checked == expected, "incomplete cube-root coverage");
+    printf("%s %s: %" PRIu64 " / %" PRIu64 " mismatches (%.6f%%)",
+           name, mode, counts.mismatches, counts.checked,
+           100.0 * (double)counts.mismatches / (double)counts.checked);
+    if (counts.mismatches)
+        printf(" first x=0x%08x result=0x%08x", counts.first_x, counts.first_y);
+    putchar('\n');
+}
 
 int main(int argc, char **argv) {
     int software = 0, do_all = 0, do_bench = 0;
-    const char *dir = "build";
+    const char *dir = NULL;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--software")) software = 1;
-        else if (!strcmp(argv[i], "--all")) do_all = 1;
-        else if (!strcmp(argv[i], "--bench")) do_bench = 1;
-        else dir = argv[i];
+        if (!strcmp(argv[i], "--software") && !software) software = 1;
+        else if (!strcmp(argv[i], "--all") && !do_all && !do_bench) do_all = 1;
+        else if (!strcmp(argv[i], "--bench") && !do_all && !do_bench) do_bench = 1;
+        else if (!dir && argv[i][0] && argv[i][0] != '-') dir = argv[i];
+        else {
+            fprintf(stderr, "usage: test-vulkan-cbrt [--software] [--all | --bench] [dir]\n");
+            return 2;
+        }
     }
+    if (!dir) dir = "build";
 
     VkInstance inst;
     VkInstanceCreateInfo ici = {
@@ -216,37 +238,17 @@ int main(int argc, char **argv) {
     };
     VK(vkCreateInstance(&ici, NULL, &inst));
 
-    uint32_t dcount = 0;
-    VK(vkEnumeratePhysicalDevices(inst, &dcount, NULL));
-    VkPhysicalDevice *devs = calloc(dcount, sizeof(*devs));
-    VK(vkEnumeratePhysicalDevices(inst, &dcount, devs));
-    VkPhysicalDevice phys = VK_NULL_HANDLE;
-    uint32_t family = 0;
-    float ts_period = 1.0f;
-    for (uint32_t i = 0; i < dcount; i++) {
-        VkPhysicalDeviceProperties p;
-        vkGetPhysicalDeviceProperties(devs[i], &p);
-        int gpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
-                  p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-        if (software ? p.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU : !gpu) continue;
-        uint32_t qn = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, NULL);
-        VkQueueFamilyProperties *qs = calloc(qn, sizeof(*qs));
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, qs);
-        for (uint32_t j = 0; j < qn; j++) {
-            if (qs[j].queueFlags & VK_QUEUE_COMPUTE_BIT) {
-                phys = devs[i]; family = j; ts_period = p.limits.timestampPeriod;
-                printf("%s: %s (PCI %04x:%04x, tsPeriod=%.2f ns)\n",
-                       software ? "Software" : "GPU", p.deviceName,
-                       p.vendorID, p.deviceID, (double)ts_period);
-                break;
-            }
-        }
-        free(qs);
-        if (phys != VK_NULL_HANDLE) break;
-    }
-    free(devs);
-    require(phys != VK_NULL_HANDLE, "no matching compute device");
+    VkPhysicalDevice phys;
+    VkPhysicalDeviceProperties props;
+    uint32_t family;
+    VK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_HARDWARE, &phys, &props, &family));
+    float ts_period = props.limits.timestampPeriod;
+    printf("%s: %s (PCI %04x:%04x, tsPeriod=%.2f ns)\n",
+           software ? "Software" : "GPU", props.deviceName,
+           props.vendorID, props.deviceID, (double)ts_period);
+    const uint32_t CHUNK = do_all ? FULL_CHUNK : SMOKE;
+    const uint32_t groups = dispatch_groups(&props.limits, CHUNK);
+    const uint32_t bench_groups = do_bench ? dispatch_groups(&props.limits, BN) : 0;
 
     VkDevice dev;
     VkDeviceCreateInfo dci = {
@@ -268,6 +270,7 @@ int main(int argc, char **argv) {
     VK(vkCreateCommandPool(dev, &cpci, NULL, &pool));
 
     char p_cr[256], p_base[256];
+    require(strlen(dir) + sizeof("/cbrtf_base.spv") <= sizeof(p_base), "shader path too long");
     snprintf(p_cr, sizeof(p_cr), "%s/cbrtf_cr.spv", dir);
     snprintf(p_base, sizeof(p_base), "%s/cbrtf_base.spv", dir);
     Pipe pipe_cr = make_pipe(dev, p_cr);
@@ -284,7 +287,6 @@ int main(int argc, char **argv) {
     VkMemoryPropertyFlags host_vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-    const uint32_t CHUNK = do_all ? (16u * 1024u * 1024u) : 262144u;
     Buf bsrc = make_buf(dev, phys, CHUNK * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
     Buf bdst = make_buf(dev, phys, CHUNK * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
     Buf bprm = make_buf(dev, phys, sizeof(Params), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
@@ -308,113 +310,51 @@ int main(int argc, char **argv) {
     }
     vkUpdateDescriptorSets(dev, 3, w, 0, NULL);
 
-    uint32_t *hin = malloc(CHUNK * 4u);
-    uint32_t *href = malloc(CHUNK * 4u);
-    uint32_t *hgot = malloc(CHUNK * 4u);
-    require(hin && href && hgot, "oom");
-
+    uint32_t *hin = NULL;
     void *ptr;
-    if (do_all) {
-        /* EXHAUSTIVE ALL 2^32 = 4,294,967,296 binary32 inputs on GPU! */
-        uint64_t cr_errs = 0, base_errs = 0, total = 0;
-        const uint32_t n_chunks = 256u; /* 256 * 16M = 2^32 */
-        for (uint32_t c = 0; c < n_chunks; c++) {
-            uint32_t base = c * CHUNK;
-            for (uint32_t i = 0; i < CHUNK; i++) hin[i] = base + i;
-            ref_cbrtf_row((const float *)hin, (float *)href, CHUNK);
-
-            Params prm = { .n = CHUNK, .base = base, .mode = 0u };
-            VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
-            memcpy(ptr, &prm, sizeof(prm));
-            vkUnmapMemory(dev, bprm.mem);
-
-            run_cmd(dev, queue, pool, &pipe_cr, dset, CHUNK / 64u, VK_NULL_HANDLE, 1, NULL);
-            VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-            memcpy(hgot, ptr, CHUNK * 4u);
-            vkUnmapMemory(dev, bdst.mem);
-            for (uint32_t i = 0; i < CHUNK; i++) {
-                uint32_t w_ref = href[i], w_got = hgot[i];
-                if (is_nan_u32(hin[i])) {
-                    if (!is_nan_u32(w_got)) { cr_errs++; }
-                } else if (w_got != w_ref) {
-                    if (cr_errs < 5)
-                        fprintf(stderr, "CR MISMATCH x=0x%08x: gpu=0x%08x ref=0x%08x\n",
-                                hin[i], w_got, w_ref);
-                    cr_errs++;
-                }
-            }
-
-            run_cmd(dev, queue, pool, &pipe_base, dset, CHUNK / 64u, VK_NULL_HANDLE, 1, NULL);
-            VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-            memcpy(hgot, ptr, CHUNK * 4u);
-            vkUnmapMemory(dev, bdst.mem);
-            for (uint32_t i = 0; i < CHUNK; i++) {
-                if (is_nan_u32(hin[i])) {
-                    if (!is_nan_u32(hgot[i])) base_errs++;
-                } else if (hgot[i] != href[i]) {
-                    base_errs++;
-                }
-            }
-            total += CHUNK;
-        }
-        printf("EXHAUSTIVE ALL 2^32 (%llu binary32 inputs on real GPU silicon):\n",
-               (unsigned long long)total);
-        printf("  cbrtf_cr   (pure-FP32 TwoProd+Halley): %llu / %llu mismatches (%.6f%%)\n",
-               (unsigned long long)cr_errs, (unsigned long long)total,
-               100.0 * (double)cr_errs / (double)total);
-        printf("  cbrtf_base (exp2(log2(|x|)/3))       : %llu / %llu mismatches (%.2f%%)\n",
-               (unsigned long long)base_errs, (unsigned long long)total,
-               100.0 * (double)base_errs / (double)total);
-        require(cr_errs == 0, "cbrtf_cr had rounding errors on GPU!");
-    } else {
-        /* Smoke test: 262,144 strided + edge inputs */
-        for (uint32_t i = 0; i < CHUNK; i++) hin[i] = i * 16384u + (i & 15u);
+    if (!do_all) {
+        hin = malloc(SMOKE * sizeof(*hin));
+        require(hin != NULL, "oom");
+        for (uint32_t i = 0; i < SMOKE; i++) hin[i] = i * 16384u + (i & 15u);
         const uint32_t edges[] = {
             0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u, 0x007fffffu,
             0x00800000u, 0x3f800000u, 0xbf800000u, 0x41000000u, 0x41d80000u,
             0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u, 0x7fc00005u, 0x7f800007u
         };
         memcpy(hin, edges, sizeof(edges));
-        ref_cbrtf_row((const float *)hin, (float *)href, CHUNK);
-
         VK(vkMapMemory(dev, bsrc.mem, 0, bsrc.size, 0, &ptr));
-        memcpy(ptr, hin, CHUNK * 4u);
+        memcpy(ptr, hin, bsrc.size);
         vkUnmapMemory(dev, bsrc.mem);
-        Params prm = { .n = CHUNK, .base = 0u, .mode = 1u };
+    }
+
+    const uint64_t expected = do_all ? UINT64_C(1) << 32 : SMOKE;
+    const char *names[] = { "cbrtf_cr", "cbrtf_base" };
+    Pipe *pipes[] = { &pipe_cr, &pipe_base };
+    CubeCounts counts[2] = {0};
+    VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
+    uint32_t *outputs = ptr;
+    for (uint64_t start = 0; start < expected; start += CHUNK) {
+        Params prm = { .n = CHUNK, .base = (uint32_t)start, .mode = do_all ? 0u : 1u };
         VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
         memcpy(ptr, &prm, sizeof(prm));
         vkUnmapMemory(dev, bprm.mem);
 
-        run_cmd(dev, queue, pool, &pipe_cr, dset, CHUNK / 64u, VK_NULL_HANDLE, 1, NULL);
-        VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-        memcpy(hgot, ptr, CHUNK * 4u);
-        vkUnmapMemory(dev, bdst.mem);
-        uint32_t cr_errs = 0, base_errs = 0;
-        for (uint32_t i = 0; i < CHUNK; i++) {
-            if (is_nan_u32(hin[i])) { if (!is_nan_u32(hgot[i])) cr_errs++; }
-            else if (hgot[i] != href[i]) {
-                if (cr_errs < 5)
-                    fprintf(stderr, "SMOKE MISMATCH x=0x%08x: gpu=0x%08x ref=0x%08x\n",
-                            hin[i], hgot[i], href[i]);
-                cr_errs++;
-            }
+        for (unsigned k = 0; k < 2; ++k) {
+            require(counts[k].checked == prm.base, "noncontiguous cube-root coverage");
+            /* Queue submission publishes coherent host writes. run_cmd orders
+             * shader writes before host reads and waits for completion. */
+            for (uint32_t i = 0; i < CHUNK; ++i) outputs[i] = CUBE_SENTINEL;
+            run_cmd(dev, queue, pool, pipes[k], dset, groups, VK_NULL_HANDLE, 1, NULL);
+            check_outputs(names[k], &counts[k], hin, prm, outputs);
         }
-        run_cmd(dev, queue, pool, &pipe_base, dset, CHUNK / 64u, VK_NULL_HANDLE, 1, NULL);
-        VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-        memcpy(hgot, ptr, CHUNK * 4u);
-        vkUnmapMemory(dev, bdst.mem);
-        for (uint32_t i = 0; i < CHUNK; i++) {
-            if (is_nan_u32(hin[i])) { if (!is_nan_u32(hgot[i])) base_errs++; }
-            else if (hgot[i] != href[i]) base_errs++;
-        }
-        printf("cbrtf_cr   smoke: %u / %u mismatches\n", cr_errs, CHUNK);
-        printf("cbrtf_base smoke: %u / %u mismatches (%.2f%%)\n",
-               base_errs, CHUNK, 100.0 * (double)base_errs / (double)CHUNK);
-        require(cr_errs == 0, "cbrtf_cr smoke failed!");
     }
+    vkUnmapMemory(dev, bdst.mem);
+    free(hin);
+    for (unsigned k = 0; k < 2; ++k)
+        report(names[k], do_all ? "all" : "smoke", counts[k], expected);
+    require(!counts[0].mismatches, "cbrtf_cr failed the integer midpoint check");
 
     if (do_bench) {
-        const uint32_t BN = 4u * 1024u * 1024u;
         const uint32_t REPS = 8u;
         const int TRIALS = 15;
         VkQueryPool qp;
@@ -439,37 +379,34 @@ int main(int argc, char **argv) {
             };
         }
         vkUpdateDescriptorSets(dev, 3, bw, 0, NULL);
-        /* Normal inputs generated on-chip via base = 0x3f800000 (1.0f .. 4.0f) */
+        /* Generate binary32 inputs in [1, 1.5) on the device. */
         Params prm = { .n = BN, .base = 0x3f800000u, .mode = 0u };
         VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
         memcpy(ptr, &prm, sizeof(prm));
         vkUnmapMemory(dev, bprm.mem);
 
-        Pipe *ps2[2] = { &pipe_cr, &pipe_base };
-        const char *ns[2] = { "cbrtf_cr (0 err)", "cbrtf_base (exp2/log2)" };
         double med[2];
         printf("\nGPU Benchmark (N=%u, reps=%u, trials=%d, on-chip normal inputs -> device-local out):\n",
                BN, REPS, TRIALS);
         for (int k = 0; k < 2; k++) {
             double s[15];
             uint64_t ts[2];
-            run_cmd(dev, queue, pool, ps2[k], bdset, BN / 64u, qp, 2, ts);
+            run_cmd(dev, queue, pool, pipes[k], bdset, bench_groups, qp, 2, ts);
             for (int t = 0; t < TRIALS; t++) {
-                run_cmd(dev, queue, pool, ps2[k], bdset, BN / 64u, qp, REPS, ts);
+                run_cmd(dev, queue, pool, pipes[k], bdset, bench_groups, qp, REPS, ts);
                 s[t] = (double)(ts[1] - ts[0]) * (double)ts_period / ((double)BN * (double)REPS);
             }
             qsort(s, (size_t)TRIALS, sizeof(double), cmp_d);
             med[k] = s[TRIALS / 2];
             printf("  shader=%-24s median=%.4f ns/elem (p25=%.4f p75=%.4f)\n",
-                   ns[k], med[k], s[TRIALS / 4], s[3 * TRIALS / 4]);
+                   names[k], med[k], s[TRIALS / 4], s[3 * TRIALS / 4]);
         }
-        printf("  --> speedup cr vs exp2/log2: %.2fx (with 0 vs ~50%% rounding errors)\n",
+        printf("  --> speedup cr vs exp2/log2: %.2fx\n",
                med[1] / med[0]);
         vkDestroyQueryPool(dev, qp, NULL);
         free_buf(dev, &ddst);
     }
 
-    free(hin); free(href); free(hgot);
     free_buf(dev, &bsrc); free_buf(dev, &bdst); free_buf(dev, &bprm);
     vkDestroyDescriptorPool(dev, dpool, NULL);
     free_pipe(dev, &pipe_cr); free_pipe(dev, &pipe_base);
