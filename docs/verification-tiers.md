@@ -295,3 +295,29 @@ establish a quiet-NaN or payload-preserving result. Use the
 [shader mutations](../tests/oracle/cube_controls.py) for current checks.
 The predicate does not call a host cube root or the candidate shader.
 `make root-mpfr` checks its behavior on a separate set of inputs.
+
+## Incomplete Vulkan model batches
+
+At `279ab743` with the ordinary (non-strict) shaders on llvmpipe
+LLVM 21.1.8, `LP_NUM_THREADS=1`, I reproduced four successful checks
+with missing work. I used baseline x86-64 Clang and the normal
+Vulkan recipes on private copies. None of these modified runs is
+performance evidence.
+
+* In `build/llm_softmax_pow2.spv.s`, after the regular include
+  expansion, replace `OpULessThan %bool %row %batch` with
+  `OpULessThan %bool %row %u1`, reassemble and validate. Only the
+  first row runs. Both reported row-zero hashes are `5c53b4e5dc8cbbfc`
+  and the test reports success at B=64.
+* In `vulkan_llm_transformer.c` change the last `ds_wlm` dispatch
+  from `VOCAB / 32, B` to `VOCAB / 32, 1`. The host checks only
+  row-zero logits plus a separate digest of all hidden states. Its
+  success message survives omitting the remaining 15 logit rows.
+* In that same driver and, separately, `vulkan_llm_q4_q8.c`, remove
+  only the `vkQueueSubmit` between the two timestamp reads. Both
+  still report success and print rates. They check the warmup's
+  words after the empty timed interval.
+
+These omissions can pass even on a reliable, deterministic device.
+For previously reported numbers the actual presence of the omitted
+work needs fresh evidence. No failure was injected into the hardware.
