@@ -21,6 +21,7 @@ import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
 import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
+import AsIf.Optimizations.Residual3
 import AsIf.Optimizations.DyadicPower
 import AsIf.Optimizations.Exp2Boundary
 import AsIf.Optimizations.Log2Boundary
