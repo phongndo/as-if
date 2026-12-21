@@ -100,6 +100,7 @@ def head(base, frame, dest, host):
     target = folder / "projection.bin"
     head_cases.controls(folder, exe, path, fixture)
     head_cases.execute(exe, path, fixture, target, head_cases.CASES, [len(queries)])
+    head_cases.lanes(folder, exe)
     head_cases.large_tie(folder, exe)
     for attempt in range(2):
         try:
@@ -117,7 +118,7 @@ def head(base, frame, dest, host):
     )
     if not host:
         export(dest, "times", Path("projection.csv").read_bytes())
-        for n in (1, 8, 16):
+        for n in (1, 4, 8, 16):
             export(dest, "fp" + str(n), Path(f"sgemm-{n}.bin").read_bytes())
     export(dest, "values", target.read_bytes())
 

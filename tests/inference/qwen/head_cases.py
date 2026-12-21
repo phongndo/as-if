@@ -1,6 +1,7 @@
 """Fixed-width controls and a fail-closed approval gate for head.cu."""
 
 import hashlib
+import math
 import struct
 import subprocess
 import sys
@@ -152,6 +153,55 @@ def controls(folder, binary, path, frame):
     print("invalid input controls passed")
 
 
+def lanes(folder, binary):
+    # Small negative powers of two are represented exactly by the weight
+    # codes. Make every maximum negative, a single exact zero, a unique
+    # maximum on lane 31 and a tie that tests the butterfly order.
+    path, frame = folder / "lanes", folder / "basis"
+    columns: list[tuple[float, int, int, int]] = [
+        (-1, -1, -int(i == 31), -int(i in (32, 64))) for i in range(ROWS - 1)
+    ]
+    columns.append((-0.5, 0, 0, 0))
+    queries = (1, 2**-48, -1, -1)
+
+    def encoded(row):
+        return b"".join(struct.pack("<f", v)[2:] for v in row) + bytes(2 * (WIDTH - 4))
+
+    path.write_bytes(b"".join(encoded(row) for row in columns))
+    frame.write_bytes(
+        struct.pack("<QIII", 0, ROWS, WIDTH, 4)
+        + b"".join(
+            encoded([x if k == j else 0 for k in range(4)])
+            for j, x in enumerate(queries)
+        )
+    )
+    stream = bytearray()
+    records = []
+    for j, (winner, count) in enumerate([(131, 1), (131, 1), (31, 1), (32, 2)]):
+        data = bytearray()
+        for sign in (-1, 1, 0):
+            for row in columns:
+                norm2 = sum(int(x * 2**48) ** 2 for x in row)
+                norm = 1 + math.isqrt(norm2 - 1)
+                # The 1 and -1 query entries lose one quantum 2^-15.
+                # The smallest allowed positive value is exact.
+                residual = 0 if j == 1 else 1 << 33
+                exact = int(row[j] * queries[j] * 2**96)
+                center = exact if j == 1 else (exact // 32768) * 32767
+                value = center + sign * residual * norm if sign else exact
+                data.extend(value.to_bytes(16, "little", signed=True))
+        records.append(
+            f"record lane{j} {winner} {count} {hashlib.sha256(data).hexdigest()}\n"
+        )
+        stream.extend(data)
+    expected = folder / "lanes.txt"
+    expected.write_text("".join(records))
+    target = folder / "lanes.bin"
+    execute(binary, path, frame, target, expected, [4])
+    if target.read_bytes() != stream:
+        raise ValueError("lane output mismatch")
+
+
 def large_tie(folder, binary):
     # A stride-64 reduction places 65631 on the left before it meets
     # 65599 on the right. Both exceed UINT16_MAX. Both use bit 31 of
@@ -248,6 +298,7 @@ def offline(folder, write):
         else:
             raise ValueError("approved corrupted projection")
     print("byte planes, nonwinning rows, ties and approval controls passed")
+    lanes(folder, binary)
 
 
 if __name__ == "__main__":

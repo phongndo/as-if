@@ -12,6 +12,7 @@ EXPECTED = {
     "values": 116686848,
     "fp1": 151936 * 4,
     "fp16": 16 * 151936 * 4,
+    "fp4": 132 * 4 * 4,
     "fp8": 132 * 8 * 4,
     "times": None,
     "smol-code": None,
