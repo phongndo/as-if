@@ -1,6 +1,7 @@
 """Corrupt CI plans and execution records without requiring Lean or vector hardware."""
 
 import contextlib
+import hashlib
 import io
 import sys
 import unittest
@@ -45,6 +46,41 @@ class TierTests(unittest.TestCase):
                 self.assertEqual("check" in args, name == "proofs" and not missing)
                 self.assertEqual("packed-isa" in required, "check" in args)
         self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
+
+    def test_deleted_reader(self):
+        targets = [
+            f"Makefile:1: update target 'evidence-{i}' due to: target is .PHONY\n"
+            for i in range(2)
+        ]
+        commands = list(ci.readers())
+        reports = [f"reader {i} verified\n" for i in range(len(commands))]
+        marks = {
+            cmd: hashlib.sha256(out.encode()).hexdigest()
+            for cmd, out in zip(commands, reports, strict=True)
+        }
+        chunks = [[cmd + "\n", out] for cmd, out in zip(commands, reports, strict=True)]
+
+        def check(parts):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate(
+                    [*targets, *(line for chunk in parts for line in chunk)],
+                    {"evidence-0", "evidence-1"},
+                    marks,
+                )
+
+        check(chunks)
+        check(reversed(chunks))
+        for i in range(len(commands)):
+            for change in (
+                [],
+                [chunks[i][:1]],
+                [chunks[i], chunks[i]],
+                [[chunks[i][0], "reader failed\n"]],
+            ):
+                with self.assertRaises(ValueError):
+                    check(chunks[:i] + change + chunks[i + 1 :])
+        with self.assertRaises(ValueError):
+            check([chunk[:1] for chunk in chunks])
 
     def test_receipts(self):
         good = [
@@ -100,6 +136,14 @@ class DiscoveryTests(unittest.TestCase):
             )
 
         run(["test_ok"])
+        with self.assertRaisesRegex(ValueError, "unit identities changed"):
+            ok = Case("test_ok")
+            unit.verify(
+                unittest.TestSuite([ok]),
+                {__name__},
+                io.StringIO(),
+                inventory=sorted([ok.id(), __name__ + ".Vanished.test_needed"]),
+            )
         with self.assertRaises(ValueError):
             run(["test_ok"], {__name__, "missing"})
         for names in (

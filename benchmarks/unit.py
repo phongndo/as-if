@@ -5,37 +5,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 
-# Review changes to the suite explicitly. Discovery alone silently loses
-# coverage if a module disappears or all its tests stop being collected.
-MODULES = {
-    "test_" + name
-    for name in [
-        "bfone_evidence",
-        "cbrt_evidence",
-        "ci",
-        "cubic",
-        "discover",
-        "evidence",
-        "explog_evidence",
-        "greedy",
-        "greedy_evidence",
-        "hypot_evidence",
-        "inference_wait",
-        "nms_evidence",
-        "pairs",
-        "pass_integrity",
-        "projection",
-        "quotient_evidence",
-        "readout_evidence",
-        "record",
-        "retained",
-        "staged_evidence",
-        "team",
-        "team_evidence",
-        "tiles_evidence",
-        "trial",
-    ]
-}
+# Explicit names catch a removed class inside an otherwise healthy
+# module. Updates to the inventory should be reviewed with the tests.
+INVENTORY = HERE.joinpath("tests.txt").read_text().splitlines()
+MODULES = {name.split(".", 1)[0] for name in INVENTORY}
 
 
 def cases(suite):
@@ -56,10 +29,16 @@ class Complete(unittest.TextTestResult):
         super().addSuccess(test)
 
 
-def verify(suite, modules, stream=None):
+def verify(suite, modules, stream=None, *, inventory=None):
     ids = list(cases(suite))
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("no tests or duplicate test identity")
+    if inventory is None and modules == MODULES:
+        inventory = INVENTORY
+    if inventory is not None and sorted(ids) != inventory:
+        raise ValueError(
+            f"unit identities changed: {sorted(set(ids) ^ set(inventory))}"
+        )
     loaded = {name.split(".", 1)[0] for name in ids}
     if loaded != modules:
         raise ValueError(f"test module coverage changed: {sorted(loaded ^ modules)}")

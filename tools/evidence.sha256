@@ -1,0 +1,18 @@
+b2d1cb60115553d5ff98751b60133ac6b561e0571aa8899f3d7b0b5219e3b915  python3 -B benchmarks/bfone_evidence.py
+c095f372ca478d53442a5b4793ad476165886287d5b6b1c214576566eb6ac813  python3 -B benchmarks/cbrt_evidence.py
+35c8484aea539f7b26726657be1b8191571fc1abb2d408786f884995518f5633  python3 -B benchmarks/evidence.py
+ae1fc915c1d0e7d4e3a8f04f70e07d7f3a6be6aff0940c8cad3bff462f356b3b  python3 -B benchmarks/explog_evidence.py
+1ac76afff7ddfa41ec24d7f27e46b4e8d54906b33b1fd9f827e829133a7bdbba  python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
+d95dd788a59cb2d74af648e8cd38fbf980250873d3944d241d9f0e8912f7f622  python3 -B benchmarks/hypot_evidence.py
+d2a97bfef3bcd37fef47513eeb510a87c9d91a2ece55a6d15f073afe85ed507d  python3 -B benchmarks/nms_evidence.py
+a408cb872036d13fb4428be27e0225fdfe95419133bbbdf70db5f23705ddac64  python3 -B benchmarks/passes.py --retained hypot_cbrt
+5c9dae7953870aade1eb21e90f62d629bcce8b3359363768a35df25157162860  python3 -B benchmarks/passes.py --retained original
+e622e2cb9f441127d163bb5a710a13fbadfc6ac1da5a899ff4eaafba3ff88439  python3 -B benchmarks/quotient_evidence.py
+7bc9799154bedd72dcd5a0ac7052bbe6ec2d1d6b84c4bd985d4acfaf78e30b8b  python3 -B benchmarks/readout_evidence.py
+2a9d5d10120ab1657cfe5a15e5e1d46eeffe5c908e86eee6ee31b5093b892fff  python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
+e67c3e0debb3a5ebf0096205a19c58f31603a7c50697437789199eda32a492d4  python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
+130b68f8bf668f8068182632c46c4e3ecfc689e94711d6fe4a8e805f8b56682f  python3 -B benchmarks/tiles_evidence.py
+4e0860ef154b8b0db811e5b288eb3bc9ae26032bf32aa733782b9ea99d76671f  python3 -B tools/replay_radv.py --record-only
+7a778edbec01a161a70fd4cc2a52bcddf1e37e3f27b7da91511d8c4b59daa7fd  python3 -BO benchmarks/cubic.py --current
+e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO benchmarks/projection.py
+7f374b35d59c854b557fe500875275d14bc8f7449ad7030b7382b96f4a88921b  python3 -BO benchmarks/staged_evidence.py

@@ -1,6 +1,7 @@
 """Run one Linux x86-64 CI tier and reject incomplete or downgraded runs."""
 
 import argparse
+import hashlib
 import os
 import re
 import subprocess
@@ -83,6 +84,13 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    # Both pass engagement (below) and execution are required.
+    re.escape(
+        "LLVM as-if-hypot native differential test PASS (const/runtime r, selected predicates, branch 2-FMA, 3D hypot3, ties, specials)"
+    ),
+    "cbrt-native: 4903750 comparisons verified with 0 mismatches",
+    "explog-native: 30928625 comparisons matched the sampled reference",
+    "actgate-native: 49630148 comparisons matched the sampled reference",
     "Vulkan hypot controls passed on llvmpipe",
     "Vulkan autoreg controls passed on llvmpipe",
     "Vulkan model controls passed on llvmpipe",
@@ -183,6 +191,46 @@ def graph(source):
     return tiers
 
 
+def readers():
+    # Each reader prints deterministic observations from retained data.
+    # The command is its ID. Its *own* complete output is the receipt.
+    expected = {}
+    for line in Path(__file__).with_name("evidence.sha256").read_text().splitlines():
+        sha, _, name = line.partition("  ")
+        if not re.fullmatch("[0-9a-f]{64}", sha) or not name.startswith("python3 -B"):
+            raise ValueError(f"bad evidence inventory: {line}")
+        if name in expected:
+            raise ValueError(f"duplicate evidence reader: {name}")
+        expected[name] = sha
+    if len(expected) != 18:
+        raise ValueError("review changed evidence reader inventory")
+    return expected
+
+
+def check_readers(lines, expected):
+    # Make --output-sync=target keeps each recipe's output together.
+    # Independent targets are free to finish in either order.
+    seen = {}
+    current = None
+    for line in lines:
+        if TRACE.match(line):
+            current = None
+        elif line.startswith("python3 "):
+            current = line.rstrip("\n")
+            if current in seen or current not in expected:
+                raise ValueError(f"unexpected or duplicate evidence command: {current}")
+            seen[current] = hashlib.sha256()
+        elif current:
+            seen[current].update(line.encode())
+    bad = [
+        name
+        for name, sha in expected.items()
+        if name not in seen or sha != seen[name].hexdigest()
+    ]
+    if bad:
+        raise ValueError(f"missing or changed reader output: {bad}")
+
+
 def plan(suite, tiers, missing):
     if suite == "proofs":
         targets = ["doctor", "portable-proof"]
@@ -199,19 +247,27 @@ def plan(suite, tiers, missing):
         )
     if suite != "evidence":
         raise ValueError("unknown CI tier")
-    return ["-j2", "-k", "--output-sync=target", "evidence"], tiers["evidence"], set()
+    return (
+        ["-j2", "-k", "--output-sync=target", "evidence"],
+        tiers["evidence"],
+        readers(),
+    )
 
 
 def validate(lines, required, receipts):
+    evidence = isinstance(receipts, dict)
+    records = []
     seen = Counter()
     found = Counter()
     unexpected = []
     for line in lines:
         sys.stdout.write(line)
+        if evidence:
+            records.append(line)
         line = line.strip()
         if match := TRACE.match(line):
             seen[match[1]] += 1
-        for receipt in receipts:
+        for receipt in () if evidence else receipts:
             if re.fullmatch(receipt, line):
                 found[receipt] += 1
         if re.search(r"\bskip(?:ped|ping)\b", line, re.IGNORECASE):
@@ -219,6 +275,9 @@ def validate(lines, required, receipts):
                 summary(f"Optional model check omitted. {line}")
             else:
                 unexpected.append(line)
+    if evidence:
+        check_readers(records, receipts)
+        receipts = set()
     targets = sorted(name for name in required if seen[name] != 1)
     absent = sorted(name for name in receipts if found[name] != 1)
     if targets or absent or unexpected:
