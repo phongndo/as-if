@@ -1,48 +1,132 @@
 # Research guide
 
-[Research handoff](research-handoff.md) · [Optimization portfolio](optimization-portfolio.md) · [Verification tiers and reproduced false positives](verification-tiers.md)
-[Independent baseline review and counterexamples](review.md) · [Cross-CPU audit](cross-audit.md) · [TwoSum errors](addition-errors.md) · [Product errors](product-errors.md) · [Training and scientific kernels](training-audit.md) · [Quantized inference](inference-audit.md) · [JAX arithmetic](jax-audit.md) · [Small-angle sine](tiny-sinpi.md) · [Rounding scaled pairs](pair-scaling.md)
+Start with [one bit that a tensor runtime can lose](bf16.md). It shows a
+contract, a proof, the machine code and an exhaustive run on one small
+example. Then look up any result in the [claim register](claim-register.md),
+which gives its status, its limits and the command that checks it.
 
-[Run the checks](running.md) · [Benchmark protocol](../benchmarks/README.md) · [Verification scope](../VERIFICATION.md) · [Claim register](claim-register.md) · [Critical assessment](critical-assessment.md) · [Roadmap](../ROADMAP.md)
+Each study states its own assumptions. A result about one kernel does not
+extend to a whole model.
 
-Start with [a conversion that loses one bit](bf16.md). Then follow the
-[CPU](x86.md) or [GPU](gpu.md) study to see how the proof relates to the
-instructions. Each study describes its assumptions. A theorem about one
-kernel covers only part of a full model run.
+## Using this directory
 
-## Numerical computing
+| Page | Contents |
+|---|---|
+| [Claim register](claim-register.md) | Every claim with its status, limits and replay command; negative results; prior art |
+| [Counterexamples](review.md) | Small inputs and weak tests that refuted earlier claims |
+| [Verification scope](../VERIFICATION.md) | What a proof, a sweep and a hardware run each establish |
+| [Run the checks](running.md) | Commands by topic |
+| [Verification tiers](verification-tiers.md) | What a passing check proves, with reproduced false positives |
+| [Optimization portfolio](optimization-portfolio.md) | Candidate optimizations ranked by likely reach |
+| [Benchmark protocol](../benchmarks/README.md) | How timings are planned, recorded and replayed |
+| [Roadmap](../ROADMAP.md) | Open problems and next steps |
 
-| Question | Studies |
-| --- | --- |
-| When does rounding twice change the answer? | [Half precision and BF16](odd.md), [single rounding](bfone.md), [measurements](bfone-results.md) |
-| How do we compute elementary functions accurately? | [Vector exponential](vector-exp.md), [Cube root](cbrt.md), [preserving both roundings](staged-root.md), [direct reciprocal-root algorithms](direct-root.md), [reciprocal square root](rsqrt-cr.md), [math functions and algorithm discovery](math-core-cr.md), [independent rounding audit](math-audit.md), [tail bounds](math-tails.md), [exp2 and attention](exp2-rounding.md), [normal CDF certificates](gaussian-rounding.md) |
-| Which instructions does the proof cover? | [x86 instruction model](x86-isa.md), [multiple architectures](multi-arch.md), [Apple Silicon](apple-silicon.md), [accelerators](accelerators.md) |
+## Rounding narrow formats
 
-## Compiler optimizations
+| Study | Question |
+|---|---|
+| [BF16 conversion](bf16.md) | How is binary32 rounded to BF16 when the hardware instruction flushes subnormals? |
+| [Half and BF16 FMA](odd.md) | How does rounding to odd avoid a second rounding? |
+| [One-FMA BF16](bfone.md) | When does one binary32 FMA need a correction, and how often? |
+| [One-FMA measurements](bfone-results.md) | Is one FMA faster than two? |
 
-| Problem | Studies |
-| --- | --- |
-| Eliminate a byte mask or an accidental register dependency | [Byte lookup synthesis](byte-lookup.md), [VPINSRW and exception flags](inkling-dot.md#two-dead-inputs-that-slowed-the-loop) |
-| Replace expensive comparisons | [Square roots](root.md), [chains of operations](chains.md), [exponentials and logarithms](explog.md), [activation functions](actgate.md) |
-| Preserve a threshold decision | [Division](divide.md), [differences](difference.md), [quotient measurements](quotient-results.md), [audio levels](rms.md) |
-| Filter geometric candidates | [Distance queries](hypot.md), [widening counterexamples](hypot-audit.md), [distance measurements](hypot-results.md), [object detection](nms.md), [detection measurements](nms-results.md) |
-| Trace earlier work | [Image quantization](evidence.md) |
+## Comparisons without the operation
+
+| Study | Question |
+|---|---|
+| [Square roots](root.md) | How to decide `√x < y` without the root |
+| [Chains](chains.md) | How to pull a comparison through several rounded steps |
+| [Quotients](divide.md), [measurements](quotient-results.md) | How to decide `x/y > c` without dividing |
+| [Differences](difference.md) | How to fuse a subtraction and a division in a comparison |
+| [Audio levels](rms.md) | Root and division removed from a silence test |
+| [Distances](hypot.md), [widening audit](hypot-audit.md), [measurements](hypot-results.md) | Radius tests and rounded norms |
+| [Object detection](nms.md), [measurements](nms-results.md) | Exact non-maximum suppression, and why the detector does not get faster |
+| [Cube roots](cbrt.md) | Comparisons and values of `cbrt` |
+| [Exponentials and logarithms](explog.md) | Preimages of monotone functions |
+| [Activation gates](actgate.md) | Comparisons of sigmoid, tanh, erf and SiLU with a constant |
+| [LLVM pass audit](compiler-audit.md) | Where the passes or LLVM's lowering went wrong |
+| [Image quantization](evidence.md) | The earlier divisor-257 workload |
+
+## Roots, reciprocals and elementary functions
+
+| Study | Question |
+|---|---|
+| [Staged inverse root](staged-root.md) | How to keep both roundings in `1/√x` without a division |
+| [Direct inverse root](direct-root.md) | How to round `1/√x` once |
+| [Staged against direct](rsqrt-cr.md) | How often the two differ |
+| [Math functions](math-core-cr.md) | The 100 binary32 functions and their devices |
+| [Math audit](math-audit.md) | Whether those functions are correctly rounded |
+| [Tail bounds](math-tails.md) | Rounding seven special functions far from zero |
+| [Two exp2 inputs](exp2-rounding.md) | How a binary64 reference hid two errors |
+| [Normal CDF](gaussian-rounding.md) | Certificates from rational approximations |
+| [Vector exponential](vector-exp.md) | Matching glibc's scalar `expf` in a vector |
+| [Small-angle sinπ](tiny-sinpi.md) | How far one multiplication is enough |
+
+## Error-free pairs
+
+| Study | Question |
+|---|---|
+| [Addition errors](addition-errors.md) | When TwoSum loses a finite error |
+| [Product errors](product-errors.md) | When the error of a product underflows |
+| [Scaled pairs](pair-scaling.md) | How to round a scaled pair once |
+
+## Ordered sums and normalization
+
+| Study | Question |
+|---|---|
+| [Ordered mean](ordered-mean.md) | When can a parallel RMSNorm sum replace a serial one? |
+| [LLVM pass](ordered-llvm.md) | The same idea as a compiler transformation |
+| [Signed sums](ordered-sums.md) | Bounds when terms cancel |
+| [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |
+| [RMSNorm](rmsnorm.md), [LayerNorm](layernorm.md) | Normalization with a fixed order |
+| [CPU and Metal RMSNorm](inkling-rms.md) | Which single change could explain a mismatch |
+
+## Quantized dots and byte operations
+
+| Study | Question |
+|---|---|
+| [Q4 by Q8 dots](quantdot.md) | Integer block dots and their bounds |
+| [Q4 columns](q4-columns.md) | When a scaled block update may use an FMA |
+| [NVFP4 dots](inkling-dot.md) | Faster kernels that keep one library's order |
+| [Byte lookup](byte-lookup.md) | When a shuffle needs no mask |
+| [Low precision, routing and training sums](frontiers.md) | Order-independent rules on synthetic inputs |
 
 ## Reproducible inference
 
-| Question | Studies |
-| --- | --- |
-| How fast can expert projections preserve the library's rounding order? | [Inkling NVFP4 by Q8_0 dots](inkling-dot.md), [byte lookups and prefetch](byte-lookup.md) |
-| Can the same edited cache cell be silent or change a decision? | [Inkling 2 Mini on Apple CPU and Metal](inkling.md) |
-| Can moving the winning class change the loss? | [Logarithm of an ordered sum](ordered-loss.md) |
-| When can a parallel sum or dot preserve a serial result? | [Signed reductions with a binary32 or binary64 check](ordered-sums.md) |
-| Can a parallel RMSNorm preserve a serial result? | [Ordered CPU reduction](ordered-mean.md), [LLVM transformation and measurements](ordered-llvm.md), [Apple CPU and Metal rounding gaps](inkling-rms.md) |
-| When can exact greedy decoding skip work? | [Residual bounds and the limits of rounded traces](exact-head.md) |
-| Can a scaled integer dot use FMA without changing any score? | [Q4 column packing, guard and forward timings](q4-columns.md) |
-| Can a cache move between CPU and CUDA? | [Qwen3 transfers, batching and exact decisions](qwen.md) |
-| Why does batching change output? | [llama.cpp setup](llama.md), [arithmetic order](matrix.md), [matrix measurements](tiles-results.md), [final scores](readout.md), [verifying reduction order](projection-order.md) |
-| What changes with parallel execution? | [Worker scheduling](team.md), [inputs](team-data.md), [results](team-results.md) |
-| Can a rejected guess affect later tokens? | [Greedy decoding](greedy.md), [inputs](greedy-data.md), [results](greedy-results.md), [retained state](retained.md) |
-| Which operations make up a transformer? | [Quantized dot products](quantdot.md), [online softmax](online-softmax.md), [RMSNorm](rmsnorm.md), [LayerNorm and GroupNorm](layernorm.md), [transformer block](transformer.md) |
-| What carries over to a full model? | [SmolLM2 on CPUs and GPUs](smol-4silicon.md), [sampling](sampling.md), [seeds and string distributions](sampling-paths.md), [shared prefixes](paged-attention.md) |
-| What else depends on arithmetic order? | [Low precision, routing and training](frontiers.md), [deterministic training and scientific linear algebra](sci-linalg.md) |
+| Study | Question |
+|---|---|
+| [llama.cpp setup](llama.md) | The pinned build and models |
+| [Batched arithmetic](matrix.md), [tile measurements](tiles-results.md) | Why a batch changes the next token |
+| [Workers](team.md), [results](team-results.md), [inputs](team-data.md) | The same scores for one to eight workers |
+| [Readout selection](readout.md) | How asking for more rows changes a token |
+| [Retained state](retained.md) | How the cache changes a later token |
+| [Greedy verification](greedy.md), [results](greedy-results.md), [inputs](greedy-data.md) | Checking drafts without changing the result |
+| [Qwen3](qwen.md) | Batching, splits and cache transfer on larger models |
+| [Exact head](exact-head.md) | Which vocabulary rows an exact decision can skip |
+| [Reduction order](projection-order.md) | Which summation order explains GPU scores |
+| [Inkling 2 Mini](inkling.md) | Which cached values carry a changed decision |
+| [Sampling](sampling.md), [sampling paths](sampling-paths.md) | What sharing a seed does and does not fix |
+| [Online softmax](online-softmax.md), [where it breaks](attention-boundary.md) | Rescaling by powers of two |
+| [Paged attention](paged-attention.md) | Shared prefixes and page selection |
+| [Transformer layer](transformer.md) | The composed layer and what Lean covers |
+| [SmolLM2 on several backends](smol-4silicon.md) | One prompt, compared word for word |
+| [Inference audit](inference-audit.md) | Failures found in the inference tests |
+
+## Training and scientific kernels
+
+| Study | Question |
+|---|---|
+| [Training audit](training-audit.md) | What the training digests measure |
+| [Scientific kernels](sci-linalg.md) | FFT, Cholesky and matrix products with a fixed order |
+| [JAX arithmetic](jax-audit.md) | Which operations survive XLA lowering |
+
+## Machine code and hardware
+
+| Study | Question |
+|---|---|
+| [x86 proofs](x86.md), [instruction model](x86-isa.md) | From assembled bytes to a rounding theorem |
+| [GPU shader](gpu.md) | The same for SPIR-V and one RADV binary |
+| [Arm, RISC-V and others](multi-arch.md) | Which targets are modeled and run |
+| [Cross-CPU audit](cross-audit.md) | Where equivalence between CPUs stops |
+| [Apple Silicon](apple-silicon.md) | NEON and Metal drivers |
+| [Accelerators](accelerators.md) | CUDA and TPU runs and their limits |

@@ -9,6 +9,15 @@ build/bfone-census build/bfone-census-ubsan: tests/llvm/bfone_census.c tests/llv
 	llvm-objdump -dr $@ > $@.dis
 	grep -Eq 'vfm(add|sub)[0-9]+ss' $@.dis
 
+# A second count that shares no arithmetic with the first. About one minute on
+# 32 threads. Not part of CI.
+build/bfone-recount: tests/llvm/bfone_recount.c experiments/odd/targets.mk | build
+	gcc -std=gnu11 -O3 -Wall -Wextra -Werror -ffp-contract=off -march=x86-64-v4 -fopenmp $< -lm -o $@
+
+.PHONY: bfone-recount
+bfone-recount: build/bfone-recount
+	./build/bfone-recount
+
 .PHONY: bfone-census bfone-census-ubsan
 bfone-census: build/bfone-census
 	./$<

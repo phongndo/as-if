@@ -1,208 +1,108 @@
-# Independent review of the inherited results
+# Reproduced counterexamples
 
-The reference tree is `75a79f767b7779d53a85dfc01bfbd352a951f669`, the
-unchanged parent of the initially empty working change in the default jj
-workspace. No other jj workspaces were present. The historical claims in
-[the register](claim-register.md) refer to this tree. Each finding below
-distinguishes observations on that tree from later changes.
+[Claim register](claim-register.md) · [Research guide](README.md) · [What a passing check establishes](verification-tiers.md)
 
-Local tests use host z, AMD Ryzen 9 9950X, microcode 0xb404035, x86-64 Linux,
-the pinned shell (Clang and LLVM 23.1.5, Lean 4.37.0), default round to
-nearest, gradual underflow unless stated. The checkout already had build
-products, third-party inputs and ignored logs. An incremental test here
-does not demonstrate that a new clone will build or recover those inputs.
+Small inputs that refute a natural but false statement, and checks that once
+passed without doing their work. The original failures were found by reviewing
+revision `75a79f76`. Words are hexadecimal encodings.
 
-## CLM-011. A name does not establish function semantics
+## Arithmetic
 
-**Refuted** for arbitrary ordinary LLVM IR. The [minimal module](../tests/llvm/adversarial/shadow.ll)
-defines an internal pure, terminating, nonthrowing function named `sechf`
-returning 2. Its comparison with 1 is true. On the baseline, run the
-following with the fixture copied into place.
+All rows use nearest-even rounding with gradual underflow. Each was recomputed
+on 2026-12-21 from the definition of rounding, with exact integers and none
+of the repository's code.
 
-```sh
-make -B plugin
-for pipeline in 'default<O3>' 'function(as-if-century),default<O3>'; do
-    opt -load-pass-plugin=build/AsIf.so -passes="$pipeline" -verify-each \
-        -S tests/llvm/adversarial/shadow.ll -o - | grep 'ret i32'
-done
-```
+| False statement | Input | It gives | Correct |
+|---|---|---|---|
+| Rounding twice equals rounding once in a BF16 FMA ([study](odd.md)) | `3fc0 × 3f83 + 1780` | `3fc4` | `3fc5` |
+| `RN(√x) < y` equals `x < RN(y²)` ([study](root.md)) | `x = 40100001`, `y = 3fc00001` | true | false |
+| `RN(1/RN(√x))` equals `RN(1/√x)` ([study](rsqrt-cr.md)) | `x = 3f800001` | `3f800000` | `3f7fffff` |
+| Widening the squares to binary64 gives the rounded norm ([study](hypot-audit.md)) | `4b100bfd`, `454007fe` | `4b100bfe` | `4b100bfd` |
+| A reciprocal seed error of exactly `4097u − 4098u²` is small enough ([study](staged-root.md)) | denominator `3fffffff`, seed `3f000801` | `3f000000` | `3f000001` |
+| Two binary32 words hold every product error ([study](product-errors.md)) | `00000001 × 3f000000` | product 0, error 0 | 2⁻¹⁵⁰ |
+| A Q4 block update may always use an FMA ([study](q4-columns.md)) | prefix −2, scale 2047/1024, dot 8197 | `467ffffb` | `467ffffc` |
+| A rounded rescale distributes over a rounded sum ([study](online-softmax.md)) | `3f400000 × (3f800000 + 3f800001)` | `3fc00001` | `3fc00000` |
+| The order of a widened sum of squares does not change the narrowed mean ([study](ordered-mean.md)) | `3f800000`, `3a5b6186`, `323504f4`, first term moved last | `3eaaaab2` | `3eaaaab3` |
+| `E[x²] − E[x]²` is a safe variance ([study](layernorm.md)) | 4096 and 4097 | 0 | 1/4 |
+| Two libraries that agree on every quantized byte agree on the dot ([study](inkling-dot.md)) | products 341376, 2⁻¹⁰ and −341376 in lanes 0, 16 and 32 | Arm order `00000000` | x86 order `3a800000` |
 
-The first pipeline returns 1 and the second returns 0. A separate rebuild
-with the flags from llvm/targets.mk matched the inherited plugin SHA-256
-`dffad4fbe233a9667bf1571550d25788609a1107ec4ec846c330a1d621bf24f4`.
-`CenturyPass::classify` accepts the name and memory attribute, then uses
-the range of mathematical sech. No rounding, NaN or interposition is
-needed. The IR verifier accepts both results. This is a failure of the
-rewrite precondition, independent of the numerical quality of the kernel.
+In the FMA, sum and variance rows, "correct" means the serial or exact result
+that the program was asked to preserve. In the last row neither order is
+privileged.
 
-## CLM-015. The reduction starts at tile summaries
+Two more failures need a larger setting:
 
-**Refuted** as a sufficient condition on the C leaf computation. The
-[gap-one witness and two scaling defects](attention-boundary.md)
-distinguish the Lean result from the claimed implementation bridge.
+- An endpoint test for a parallel sum can accept a wrong answer when the
+  radius is rounded first and the result overflows
+  ([study](ordered-sums.md)). The binary64 values are the total
+  `4b37400000000018`, the magnitude sum `4e28000000000018` and the factor
+  `31 × 2⁻⁵²`.
+- The recount of staged against direct inverse roots over all positive finite
+  binary32 inputs found 556,013,448 differences, as the
+  [study](rsqrt-cr.md) reports.
 
-## CLM-025. The inherited tests were insufficient
+## Compilers and hardware
 
-**Refuted** for the full-domain claim. The original incremental
-`direnv exec . make check` on z exited successfully, including the native
-LLVM sweeps. These check selected predicates relative to implementations.
-They did not detect the [incorrect numerical words](math-audit.md) or
-the [name collision](#clm-011-a-name-does-not-establish-function-semantics).
-[Corrected tail results](math-tails.md) cover the seven listed ranges.
-
-The [compiler audit](compiler-audit.md) also reproduces loss of
-nontermination and a comparison that changes with a real libm binding.
-
-A [second full-domain failure](exp2-rounding.md) shows how a shared
-binary64 reference hid errors in exp2. It changes a causal attention
-result even with reproducible arithmetic across CPUs.
-
-## CLM-024. Finite operands and vector length
-
-**Overstated** for physical lanes. [Dot2 and vector length probes](cross-audit.md)
-distinguish agreement on normal inputs, overflow, NaN propagation and
-implementation-specific choices of active lanes. The observed discrepancies
-are consistent with the narrower statements about the Lean models.
+| False statement | Counterexample | Study |
+|---|---|---|
+| A function named `sechf` computes sech | An internal `sechf` that returns 2 changed the program's result | [Compiler audit](compiler-audit.md) |
+| Valid IR for a BF16 comparison gives the right answer after lowering | `sqrt(x) > 2⁻⁶⁵` for `x = 0009` loaded from memory | [Compiler audit](compiler-audit.md) |
+| A proved x86 leaf returns the proved word in any rounding mode | `3f800001` with MXCSR `5f80` | [x86 model](x86-isa.md) |
+| A direct binary64 reference settles a binary32 rounding | `exp2f` at `3b429d37` and `bcf3a937` | [exp2](exp2-rounding.md) |
+| A correctly rounded binary64 inverse settles it | `erfcinvf` at `34247c90` | [Math audit](math-audit.md) |
+| Finite operands make compensated dots agree across CPUs | `7f7fffff × 40000000` gives NaNs of different sign | [Cross-CPU audit](cross-audit.md) |
 
 ## Can a failed launch report a perfect sweep?
 
-**Refuted** for the inherited scalar driver's coverage implication.
-The [fault injection fixture](../tests/oracle/fail_threads.c) makes
-every thread launch return EAGAIN. It initializes the synthetic handles,
-makes joins return ESRCH and disables the clock. No worker executes.
-On z, testing the headers and `tests/kernels/math_core_cr.c` from
-`75a79f76` with Clang 23.1.5 gave exit status zero after 96 failed
-launches. Each of the six functions was reported with zero errors over
-4,294,967,296 inputs. The same failure occurred at `cda79d04`.
-The counters start at zero and both pthread return values were ignored.
-This invalidates the inference from the exit status to coverage.
-There is no evidence that any particular historical run lost a worker.
+It could. The original sweep drivers ignored the return values of
+`pthread_create` and `pthread_join`. Their error counters started at zero.
+With every launch forced to fail, the scalar driver at `75a79f76` reported
+zero errors over 4,294,967,296 inputs for each function and exited with zero.
+The LLVM native drivers, the vector sweeps and the Metal hosts used the same
+pattern.
 
-Replay on Linux with the fixture from this checkout and the other files
-from the indicated revision. Setting `TEST_FAILED_JOIN=1` switches to
-synthetic successful creation followed by failed join.
+This removes the inference from exit status to coverage. It is not evidence
+that any particular earlier run lost a worker.
 
-```sh
-env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O2 -fno-fast-math -ffp-contract=off \
-  -march=native -pthread tests/oracle/fail_threads.c tests/kernels/math_core_cr.c \
-  -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=clock_gettime -lm -o build/fail-threads
-build/fail-threads --all
-TEST_FAILED_JOIN=1 build/fail-threads --all
-```
-
-The same unchecked pattern occurs in LLVM native harnesses, the
-vector sweeps and the Metal host checkers. The NEON sweep has an
-additional counting issue. With 12 partitions it strides by four
-starting at multiples of floor(2³²/12), or 357,913,941. Each of the
-first 11 partitions reads three words also checked by its successor.
-The last partition has length 357,913,945 and wraps three words past
-the end back to zero. This covers every input but counts 36 twice.
-This observation concerns the loop in `math_core_neon.c`, independent
-of any historical zero-error claim.
-
-The [checked helpers](../tests/sweep_threads.h) terminate the driver
-on launch failure, join failure or worker cancellation. The NEON
-driver partitions 2³⁰ vector indices by consecutive integer endpoints,
-then multiplies both endpoints by four. `make oracle-thread-errors`
-on Linux x86-64 injects each failure into the scalar driver and checks
-for the expected diagnostic, nonzero status and absence of a completed
-sweep line. Both cases passed on z. This exercises the shared error
-handling, not the numerical comparisons in the workers.
+The [shared helpers](../tests/sweep_threads.h) now stop on a failed launch, a
+failed join or a cancelled worker. `make oracle-thread-errors` injects both
+failures on Linux and requires a nonzero exit without a completed total.
 
 ### Successful status with no work
 
-At `393c50f5` I linked [a synthetic thread backend](../tests/llvm/adversarial/skip_workers.c)
-to each of the 31 `tests/llvm/*_native.c` drivers using `sweep_start`.
-The backend returns success twice, writes a valid-looking thread ID
-and a null join value, and never calls the entry point. This deliberately
-violates POSIX. A conforming runtime can still deliver an early exit
-from the thread via `pthread_exit(NULL)`. Both look like success to
-a driver that only checks return codes and cancellation.
+Checking return values is not enough. A [synthetic backend](../tests/llvm/adversarial/skip_workers.c)
+that reports success for each launch and join, but never calls the worker,
+passed all 31 LLVM native drivers at `393c50f5`. Each printed zero
+differences, because the denominator was a literal.
 
-On z (Ryzen 9 9950X, Clang and opt 23.1.5) all 31 processes exited
-zero after 16 synthetic launches, 16 joins and zero worker invocations
-per process. I used each driver's `make -n NAME-native` compile and
-transform commands, adding the fixture and both linker wraps only
-to the final link. For `rsqrt` I repeated the experiment with the
-driver at `75a79f76` and the same recent plugin. Both printed
-`0/25769803776 diffs`. The denominator is a literal. Each partition
-contributes its initial zero mismatch count. The separate 14
-binary64 edge comparisons do execute.
+The helper now has each worker write a completion mark after it returns, and
+the joining thread checks it. With the same backend all 31 drivers exit with
+1 at the first join. [Thread controls](../tests/oracle/thread_control.c)
+cover mismatched, reused and forged marks.
 
-This refutes the claim that passing those drivers independently
-certifies coverage. It gives no estimate of missing work in
-historical executions or the accuracy of any transform. No timings
-from the fault experiment are usable.
+A completed worker still says nothing about which inputs it visited, or about
+the accuracy of the reference.
 
-The shared helper now starts a small wrapper. After a normal callback
-return of `NULL` the wrapper writes a completion bit and returns the
-address of its own slot. The joining thread checks both. With the same
-fault, all 31 rebuilt drivers on z exited 1 at the first join, without
-a total. [Real-thread controls](../tests/oracle/thread_control.c)
-also exercise mismatched slots, reuse, an early exit with a forged
-slot pointer, an error result and the cancellation sentinel. They
-passed on Linux with Clang 23 and on arm64 macOS with Apple Clang 21.
-The four updated Apple host sources passed syntax checks there.
-No Metal kernels ran in this test.
+## An incomplete worker pool
 
-`make oracle-thread-errors` exercises the scalar driver, the
-[real-thread cases](../tests/oracle/threads.py) and a link of the
-reciprocal-root driver to the empty backend on baseline x86-64.
-The last link uses untransformed predicates so it needs no plugin.
-Thread return alone still says nothing about traversal within each
-worker or the mathematical accuracy of a reference.
+If one of seven worker launches failed, the model runtime returned a pool
+that waited for seven completions from six workers. Dispatch then hung. The
+constructor now joins the workers it started and returns null, which selects
+the serial path. `make llm-pool` fails each launch position in turn and checks
+the fallback. It does not test for data races.
 
-## CLM-012–021. Incomplete runtime pool
+## Checks that accepted the wrong trace
 
-**Refuted** for unconditional progress of a threaded model dispatch.
-The [pool regression](../tests/kernels/llm_pool.c) injects EAGAIN on
-worker creation without changing any system limit. Build on z with
-`env -u NIX_ENFORCE_NO_NATIVE clang -std=c11 -O3 -ffp-contract=off -fno-fast-math -march=native -pthread tests/kernels/llm_pool.c -lm -o build/test-llm-pool`.
-The pool source at `c8fab186` was unchanged from the inherited
-revision. The first injected failure returned an eight-participant
-pool, with seven launch attempts, six successes and zero joins.
-An additional dispatch timed out after one second. The reason follows
-from the synchronization protocol. Each worker contributes once per
-generation. The caller waits for seven completions before advancing
-the generation, and only six workers can increment the counter.
-This finding does not invalidate an output from a successfully
-completed dispatch. A separate null-allocation path in the old constructor
-dereferenced an unchecked per-worker argument pointer.
+Three readers for the [Inkling traces](inkling.md) were too weak at
+`86b42752`:
 
-The constructor now reserves worker arguments in the pool, stops and
-joins the initialized prefix on a failed launch, and returns null.
-Dispatch on null is the existing serial path. All four experiments
-requesting eight participants now fail explicitly if the pool is
-unavailable. Shutdown reports a join error and does not release
-potentially live storage in that case. The API still requires a single
-owner and synchronous non-reentrant jobs.
+- Replacing an expert ID, or dropping every routing record, left the parsed
+  result unchanged.
+- A control for a cache edit accepted a pair that was not on the stated path.
+- A copy routine consumed its iterator while validating it and then copied
+  nothing.
 
-`make llm-pool` passed on the Ryzen 9950X. So did a Clang build with
-`-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all`
-and an M5 Pro build using `-std=c11 -O3 -mcpu=native -ffp-contract=off
--fno-fast-math -pthread -Wall -Wextra -Werror`. The test fails each
-launch position of an eight-participant pool separately. It counts
-successful joins, then verifies serial fallback and range and stride
-coverage with 1 through 16 participants. It does not establish
-absence of data races or check a model's numerical contract.
-
-[Training and scientific kernel audit](training-audit.md) examines CLM-023.
-
-## Inkling trace controls
-
-At `86b42752` the code for inspecting our own experiments allowed
-three false passes. The reader checked permutations and sorted scores,
-yet ignored the eight consumed expert IDs and the declared observation
-mask. Replacing the first-ranked ID with the ninth, or dropping all
-route records, gave the same parsed result. Comparing snapshots
-also hid swaps among tied experts below the first eight and counted
-a zero sign change as zero changed lanes.
-
-The synthetic intervention controls checked the location and direction
-of an adjacent binary16 edit. A pair at a later location could pass
-while a differing earlier V cell still held its starting word. Such
-a pair cannot lie on the specified path. Finally, `splice` consumed a
-one-shot iterator in validation and then copied no data. The recorded
-mix generator passes a list. The [portable controls](../tests/inference/inkling/test_observation.py)
-exercise all three issues. These were weaknesses in the tools we
-added during review. None establishes a discrepancy in a model run.
+The [portable controls](../tests/inference/inkling/test_observation.py)
+reject all three. None of these changed a reported model result.
+[Verification tiers](verification-tiers.md) and the
+[inference audit](inference-audit.md) record more cases of this kind.

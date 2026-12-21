@@ -1,25 +1,49 @@
-# Formally Verified Frontiers: MXFP4/FP8, MoE Top-K, and Deterministic Training
+# Low precision, routing and training sums
 
-## Summary
+Four small computations whose result usually depends on order or tiling, and
+a rule for each that removes the dependence. The inputs are synthetic and
+fit in one core's cache. Nothing here measures a model, a distributed run or
+output quality. No archived timing exists.
 
-We extended the `as-if` formal verification stack beyond inference into three frontier areas of modern AI systems, proving ISA-independent theorems in Lean 4 (all audited with strict `{propext, Classical.choice, Quot.sound}` and replayed with `leanchecker --fresh`) and validating bit-for-bit identity across **AMD Zen 5 AVX-512 VNNI** (`z`) and **Apple M5 Pro ARM64 `SDOT`** (`a`):
+| Computation | Rule | Lean covers |
+|---|---|---|
+| MXFP4 dot (`E2M1` codes) | Accumulate integers. Shift one operand by 12 for the unsigned `VPDPBUSD` input and subtract the correction | The shift identity, and a bound of 4,608 on a block of 32 |
+| FP8 dot (`E4M3` codes) | Scale each code by 2⁹ and accumulate in 64-bit integers | A bound below 2⁴¹ on a block of 32 |
+| Top-K expert routing | Break equal scores by the lowest index | Swapping the first two experts with distinct indices keeps the result |
+| Sum of worker gradients | Convert to fixed point and add integers | Splitting the list of workers keeps the sum |
 
-### Frontier 2: Exact Tile-Invariant OCP `MXFP4` (`E2M1`+`E8M0`) & `FP8` (`E4M3`)
-- **Lean 4 (`AsIf/Optimizations/FP8MXFP4.lean`)**:
-  - `mxfp4_int2_bound`, `mxfp4_unsigned_range`: every `E2M1` value scaled by `2` lies in `[-12, 12]` (and `+12` in `[0, 24]` for `uint8` VNNI).
-  - `mxfp4_vnni_bias_identity`: `∑(2w_i + 12)(2x_i) - 12∑(2x_i) = ∑(2w_i)(2x_i)` (exact in INT32, enabling 1-cycle `VPDPBUSD`).
-  - `mxfp4_block32_bound`: every 32-element MXFP4 block dot product satisfies `|sum| ≤ 4,608` (exact in INT16/INT32/binary32).
-  - `e4m3_int512_bound`, `e4m3_block32_bound`: every finite `E4M3` scaled by `2^9` lies in `[-229376, 229376]`, so any 32-element `E4M3` dot product satisfies `|sum| ≤ 1,683,627,180,032 < 2^41` (exact in INT64, associative and tile-invariant).
-- **Real-Silicon Results**:
-  - `MXFP4` 1024×1024 GEMV: hash `ce3d2d8ef3081efc` (**0/1024 diffs** across Zen 5 & Apple M5 Pro): **15.7 GMAC/s (4.60×)** on Zen 5 AVX-512 VNNI and **16.9 GMAC/s (8.94×)** on Apple M5 Pro ARM64 `SDOT`.
-  - `FP8 E4M3` 4096-element dot product: `fwd = rev = 0x488d1106` (**0 diffs** under reversal), whereas naive FP32 drifts (`0x488d1106` vs `0x488d110c`).
+The proofs are in [FP8MXFP4](../AsIf/Optimizations/FP8MXFP4.lean),
+[MoETopK](../AsIf/Optimizations/MoETopK.lean) and
+[DetTraining](../AsIf/Optimizations/DetTraining.lean). They are integer and
+list facts. No theorem covers the C kernels, the conversion of a gradient to
+fixed point, or saturation. The training file also states that a loop can
+stop and resume, and that independent parameters can be updated in any
+grouping. Both follow directly from how the loop is defined.
 
-### Frontier 3: Deterministic MoE Top-K Routing (`AsIf/Optimizations/MoETopK.lean`)
-- **Lean 4**: Proves `moeInsert_comm`, `moeInsert_take`, `moeInsert_full_drop`, `moeTopK_swap_pair`, and `moe_tie_order_flip_counterexample` (proving naive strict-`>` top-1 flips routed experts on ties when scan order changes, while canonical lowest-index tie-breaking is order- and shard-merge-invariant).
-- **Real-Silicon Results**: Top-8/256 with dense adversarial score ties produces identical routed experts `[9,27,34,45,51,56,67,75]` (`hash=640378212d2f2641`) between sequential scan and reverse-order 4-shard parallel merge on both Zen 5 and Apple M5 Pro.
+## Check
 
-### Frontier 4: Deterministic Training & Backward-Pass Primitives (`AsIf/Optimizations/DetTraining.lean`)
-- **Lean 4**: Proves `gradVecAdd_comm`, `gradVecAdd_assoc`, `gradAllReduce_append` (exact worker-group & tree-AllReduce invariance), `trainSteps_add` (checkpoint/resume invariance), `trainSteps_congr`, `adamW_shard_independent` (FSDP shard invariance), and `flashBwdScoreGrad_congr` (power-of-two FlashAttention backward invariance).
-- **Real-Silicon Results**:
-  - 8-worker DDP AllReduce (`P=1024`): fixed-point lattice accumulation has `0 / 1,024` order diffs vs `619 / 1,024` (`60.4%`) drifted gradients in standard FP32 reduction.
-  - 16-step `AdamW`: `hash=ae5ca3912830072f` (`0` bit diffs across Zen 5, Apple M5 Pro, and 8+8 checkpoint/resume).
+[`llm_frontiers.c`](../tests/kernels/llm_frontiers.c) fails if a rule does
+not hold on its fixed input. `make llm-frontiers` runs it. On a Ryzen 9 9950X
+on 2026-12-21:
+
+| Test | With the rule | Without it |
+|---|---|---|
+| MXFP4, 1,024 × 1,024, VNNI against scalar | 0 of 1,024 words differ | not tested |
+| FP8, 4,096 terms, forward against reversed | `488d1106` both ways | binary32 sum gives `488d1106` and `488d110c` |
+| Top 8 of 256 with many ties, one scan against four merged shards | same experts | not tested |
+| 1,024 gradients from 8 workers, forward against reversed | 0 differ | 619 differ in binary32 |
+| 16 AdamW steps against 8 + 8 with a saved state | same words | not tested |
+
+`moe_tie_order_flip_counterexample` in the routing file shows that a plain
+strict comparison picks a different expert when tied scores arrive in another
+order.
+
+## Limits
+
+- Fixed-point gradients must stay within the chosen range. The test uses
+  magnitudes below 0.33.
+- Order independence does not make a sum more accurate.
+- The two dot products fix a block layout. A different block scale changes
+  the result.
+- Earlier runs on Apple, NVIDIA and TPU hardware have no tracked log. See the
+  [accelerator notes](accelerators.md).
