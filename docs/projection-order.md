@@ -40,3 +40,31 @@ exact products, no overflow and an initially zero sum, the sole
 addition joining the two leaves is correctly rounded in either order.
 This last argument concerns numerical values including exact cancellation.
 It does not distinguish signs of zero in a different evaluation scheme.
+
+## Physical probe plan before observing the synthetic outputs
+
+Hold the leading dimensions, SGEMM operation, transpose flags and
+default math mode of the T4 experiment fixed. Widen BF16 values,
+use ones for every activation, write positive zeros elsewhere.
+Pack 2,047 distinct probe requests per proposed tree and style
+(signed and positive), then the two three-column rows above. Repeat
+this 8,190-row period, truncated to 151,936 rows. Start once at
+offset zero and once at 17. Compare all FP32 results for one query
+and for all sixteen columns. The fixture digest and two independent
+C calculations are checked by [the portable test](../tests/cross/trees.py).
+The single-query probes have 15 disagreements with the second tree
+per style. All 2,047 probes for the second tree disagree with the first.
+
+A third matrix asks only for the decision. Use `(1,2^-24,-1)` in
+row zero, just `2^-25` in row one and zeros everywhere else.
+Predict a unique maximum in row zero for one query and in row one
+for each of sixteen repeated queries. Compare every score first,
+including the zeros. Preserve any failed predictions. These are
+synthetic inputs in the shape of the Qwen3-8B output layer.
+
+A probe in one row constrains another row only under a shared
+fixed-tree assumption. The dimensions match one specific capture.
+The positions of nonzeros, query index and contents, memory alignment,
+version and number of rows can all matter. This experiment cannot
+rule out a tree specific to a row, a nonbinary reduction or a
+different implementation on dense data.

@@ -57,3 +57,11 @@ lift-root: build/lift-root
 	$<
 lift-full: build/lift-root
 	$< --full
+
+build/head-orders: tests/inference/qwen/order.c tests/cross/targets.mk Makefile | build
+	clang $(FLAGS) $< -lm -o $@
+
+.PHONY: reduction-order
+check: reduction-order
+reduction-order: build/head-orders
+	python3 -BO tests/cross/trees.py --driver $<
