@@ -74,7 +74,7 @@ typedef struct {
 
     float *output_norm;          /* [D] */
     AsIfQ4Block *token_embd;     /* [vocab, D/32] (tied LM-head when output.weight absent) */
-    AsIfQ4Block *output_weight;  /* NULL if tied to token_embd */
+    AsIfQ4Block *output_weight;  /* aliases token_embd when tied */
     AsIfQ4Packed P_output;       /* packed LM head */
     AsIfSmolLayer *layers;       /* [n_layers] */
     char **vocab_tokens;         /* [vocab] raw GPT-2 BPE strings (optional) */
@@ -137,8 +137,8 @@ typedef struct {
 static inline void asif_smol_free(AsIfSmolModel *M) {
     if (!M) return;
     free(M->output_norm);
+    if (M->output_weight != M->token_embd) free(M->output_weight);
     free(M->token_embd);
-    if (M->output_weight && M->output_weight != M->token_embd) free(M->output_weight);
     asif_q4_packed_free(&M->P_output);
     if (M->layers) {
         for (uint32_t l = 0; l < M->n_layers; l++) {
