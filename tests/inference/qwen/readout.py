@@ -71,7 +71,10 @@ def compare(spec, inputs, measured, binary):
             z = sum(u * units(v) for u, v in zip(integers, w, strict=True))
             if z != scores[i] or dot16.dot(x, w, True) != targets[i]:
                 raise ValueError(f"integer cross-check failed at {i}")
-    target = max(rounded, key=lambda w: dot16.decode(w, 7, 127))
+    # Maxima compare numerical values. Preserve the sign of each zero
+    # only for word-level discrepancies and the recorded digests.
+    values = [dot16.decode(w, 7, 127) for w in rounded]
+    target = max(values)
     rows_of_interest = sorted(set(ideal + actual + doubles))
     print(
         "mismatch",
@@ -88,7 +91,7 @@ def compare(spec, inputs, measured, binary):
         actual,
         ideal,
         "RN16 winners",
-        [i for i, w in enumerate(rounded) if w == target][:10],
+        [i for i, v in enumerate(values) if v == target],
     )
     print(
         "digests",

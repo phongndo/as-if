@@ -1,5 +1,7 @@
 """Offline oracle mutation tests. No model files or tensor packages needed."""
 
+import contextlib
+import io
 import math
 import random
 import struct
@@ -54,6 +56,17 @@ def matrix(binary):
     rows.extend([[sample() for _ in range(4096)] for _ in range(12)])
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "probes"
+        # One negative underflow and eleven positive zeros all tie at
+        # the output precision. Before rounding, row zero loses.
+        path.write_bytes(struct.pack("<12H", 0x8001, *([0] * 11)))
+        tiny = checkpoint.Tensor(path, 0, 24, (12, 1))
+        report = io.StringIO()
+        with contextlib.redirect_stdout(report):
+            sums = readout.compare(tiny, b"\x01\x00", b"\x00\x80" + bytes(22), binary)
+        if sums != [-1] + [0] * 11 or (
+            f"RN16 winners {list(range(12))}\n" not in report.getvalue()
+        ):
+            raise ValueError("incomplete signed-zero ties")
         path.write_bytes(b"offset" + b"".join(map(pack, rows)))
         spec = checkpoint.Tensor(path, 6, len(rows) * 8192, (len(rows), 4096))
         for x in [*rows[:3], rows[-1]]:
