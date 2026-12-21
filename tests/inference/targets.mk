@@ -61,7 +61,7 @@ check: qwen-ledger
 qwen-ledger:
 	python3 -BO tests/inference/qwen/ledger.py
 
-HEAD_SRC := tests/inference/qwen/screen.c kernels/head.h tests/inference/targets.mk
+HEAD_SRC := tests/inference/qwen/screen.c kernels/head.h kernels/head_first.h tests/inference/targets.mk
 build/head-screen: $(HEAD_SRC) | build
 	$(ROW_CC) $< -o $@
 
@@ -80,6 +80,7 @@ head-bytes: build/head-byte build/head-scalar build/bf16-readout
 check: head-test
 head-test: build/head-screen build/head-scalar
 	python3 -BO tests/inference/qwen/screen.py
+	python3 -BO tests/inference/qwen/adaptive.py
 
 build/head-trace: tests/inference/qwen/trace3.c tests/inference/targets.mk | build
 	$(ROW_CC) $< -lm -o $@

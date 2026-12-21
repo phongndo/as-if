@@ -5,12 +5,25 @@
 #include <string.h>
 #include <sys/types.h>
 
-#include "../../../kernels/head.h"
+#include "../../../kernels/head_first.h"
+
+static int search(const uint16_t *w, const int8_t *u, const HeadRow *info, size_t rows,
+                  size_t n, const HeadQuery *q, HeadScore *upper, size_t *order) {
+    HeadSearch result;
+    if (!head_first(w, u, info, rows, n, q, upper, order, &result)) return 0;
+    uint64_t ids[] = {result.floor, result.winner, result.visited, result.candidates};
+    if (fwrite(ids,8,4,stdout)!=4 || fwrite(&result.score,16,1,stdout)!=1) return 0;
+    for (size_t i = 0; i < result.visited; ++i) {
+        uint64_t id = order[result.candidates-1-i];
+        if (fwrite(&id,8,1,stdout)!=1) return 0;
+    }
+    return 1;
+}
 
 /* Offline driver. All integer fields, including int128, are little endian.
  * Input is offset:u64, rows/width/query count:u32, then BF16 query words.
  * With --bounds, output every interval for independent verification. */
-static int run(FILE *fp, int dump) {
+static int run(FILE *fp, int dump, int first) {
     uint64_t start;
     uint32_t rows, n, count;
     if (fread(&start, 8, 1, stdin) != 1 || fread(&rows, 4, 1, stdin) != 1 ||
@@ -22,8 +35,9 @@ static int run(FILE *fp, int dump) {
     HeadRow *info = malloc(rows * sizeof(*info));
     HeadScore *upper = malloc(rows * sizeof(*upper));
     HeadScore *lower = malloc(rows * sizeof(*lower));
+    size_t *order = first ? malloc(rows * sizeof(*order)) : NULL;
     int rc = 1;
-    if (!w || !u || !info || !upper || !lower) goto finish;
+    if (!w || !u || !info || !upper || !lower || (first && !order)) goto finish;
     if (fread(w, sizeof(*w), rows * n, fp) != rows * n) goto finish;
     for (size_t i = 0; i < rows; ++i) {
         if (!head_pack(w + i*n, n, u + i*n, info + i)) {
@@ -39,6 +53,10 @@ static int run(FILE *fp, int dump) {
             fprintf(stderr, "unsupported query %zu\n", h);
             goto finish;
         }
+        if (first) {
+            if (!search(w,u,info,rows,n,&q,upper,order)) goto finish;
+            continue;
+        }
         if (!head_choose(w, u, info, rows, n, &q, upper, &result)) goto finish;
         uint64_t ids[3] = {result.seed, result.winner, result.visited};
         if (fwrite(ids,8,3,stdout) != 3 || fwrite(&result.score,16,1,stdout) != 1)
@@ -53,6 +71,7 @@ static int run(FILE *fp, int dump) {
     if (fgetc(stdin) == EOF && !ferror(stdin) && !fflush(stdout)) rc = 0;
 finish:
     free(w); free(u); free(info); free(upper); free(lower);
+    free(order);
     return rc;
 }
 
@@ -79,11 +98,12 @@ static int components(void) {
 
 int main(int argc, char **argv) {
     uint16_t one = 1;
-    if ((argc != 2 && (argc != 3 || strcmp(argv[2],"--bounds"))) ||
+    int first = argc==3 && !strcmp(argv[2],"--first");
+    if ((!first && argc != 2 && (argc != 3 || strcmp(argv[2],"--bounds"))) ||
         *(uint8_t *)&one != 1 || sizeof(HeadScore) != 16) return 2;
     if (argc == 2 && !strcmp(argv[1],"--components")) return components();
     FILE *fp = fopen(argv[1], "rb");
     if (!fp) return 2;
-    int rc = run(fp, argc == 3);
+    int rc = run(fp, argc == 3 && !first, first);
     return fclose(fp) ? 2 : rc;
 }
