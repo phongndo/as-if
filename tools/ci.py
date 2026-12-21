@@ -97,6 +97,9 @@ BY_TARGET = {
         "Scalar driver rejected launch and join errors before totals",
         "LLVM reciprocal root driver rejected simulated success with zero workers",
     ),
+    "pin-mir": (
+        "PinMerge MIR controls and two VEX source edits verified without SIMD execution",
+    ),
     "nvfp4-portable": (
         "NVFP4 88 cases, 1711872 lanes, sha256 49d5adde5b2c8accce2dcf1349f03bb5d08a180db1bc923676ca6192ec4ffecd",
         "NVFP4 portable cases=88 rows=1664 narrow=34 selection=e36a3feed43d4b1951debc3e00d319ca9a8b6767754b2d18e9e92e65fcea4a40",
