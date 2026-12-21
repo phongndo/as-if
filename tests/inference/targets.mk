@@ -68,6 +68,14 @@ build/head-screen: $(HEAD_SRC) | build
 build/head-scalar: $(HEAD_SRC) | build
 	$(ROW_CC) -DASIF_HEAD_PORTABLE -fno-vectorize -fno-slp-vectorize $< -o $@
 
+build/head-byte: tests/colab/head.cu kernels/cuda/head.cuh kernels/head.h tests/inference/targets.mk | build
+	clang++ -x c++ -std=c++17 -Wall -Wextra -Werror -O3 -DASIF_HEAD_HOST -I kernels -I kernels/cuda $< -o $@
+
+.PHONY: head-bytes
+head-test: head-bytes
+head-bytes: build/head-byte build/head-scalar build/bf16-readout
+	python3 -BO tests/inference/qwen/head_cases.py
+
 .PHONY: head-test
 check: head-test
 head-test: build/head-screen build/head-scalar
