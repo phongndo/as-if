@@ -127,6 +127,7 @@ include tests/kernels/ordered_sq.mk
 include tests/kernels/square_mean.mk
 include tests/kernels/ordered_sum.mk
 include tests/kernels/expf/targets.mk
+include tests/kernels/expf/gates.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
 include experiments/root/inverse.mk

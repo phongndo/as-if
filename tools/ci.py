@@ -319,6 +319,14 @@ BY_TARGET = {
         "dropping the mass and step limits gave false accepts 516 405",
         "OnePlus boundaries checked 196810 records sha256=2268420a8f28a9f292f09be4a2796d1d1c157aec2e8d8354c1c6ae933bead3af",
     ),
+    "expf-ledger": (
+        "Exponential ledger 4294967296 words x 2 layouts x 2 compilers sha256=b3a48354b20ad2ac0599fd518b9994c83ff863814fa4e4cce020dcd585fd9c35",
+        "Rejected changed dispatch, mask, interval, method, rounded and host results",
+    ),
+    "expf-panel": (
+        "Exponential x86 panel 9744 inputs sha256=4692a64b882f245f0e01793d15f728fb1c2569019404d81fab319f23b8485f6d",
+        "Exponential panel rejected split residual, coefficient change and signaling NaN",
+    ),
     "expf-design": (
         "Exponential degree certificates 10 8 7 6 6 5 data=022ad83f58c8c2d150f148ff9b8672f40179134d6007b95faf872ca195c6c029",
         "MPFR confirmed 90 distinct exponential witnesses and all scales",
