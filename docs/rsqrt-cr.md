@@ -165,3 +165,25 @@ one unit low and the rest were exact. For each midpoint the rounded
 residual sign still selected the correct side on the two binary32
 inputs bracketing 1/m². This test does not enumerate distant inputs
 or establish that the intermediate root estimate selects that bracket.
+
+## Scope of the exponent and reference proofs
+
+[RootReduction](../AsIf/Optimizations/RootReduction.lean) defines the
+direct word by locating the exact product on the ordered binary32 grid.
+For every positive finite input `valid_iff` equates the compact integer
+predicate with equality to that word, even for a proposed answer in
+the wrong binade. It includes the asymmetry around powers of two and
+guards on the width of shifts. `lift_exact` covers the binary32
+multiplication of subnormals by 2²⁴. `direct_reduce` proves a word
+identity for the reference on the full positive finite domain.
+
+For an arbitrary core, `from_reduced_test` requires both strict midpoint
+tests to hold on the reduced domain. For positive normal words the
+bit-vector theorems `lane_transport` and `fast_transport` cover two
+ways to implement the exponent adjustment. In the latter, extract
+`b = (u - 0x3f800000) & 0xff000000`, use `u - b` as the reduced word,
+then subtract the arithmetic right shift of b by one from the returned
+word. These theorems allow testing a fixed scalar map on just [1,4)
+**if** the normalization, core and restoration implement those maps.
+They leave that connection to emitted instructions and lane selection
+open. The executable checks include these parts independently.

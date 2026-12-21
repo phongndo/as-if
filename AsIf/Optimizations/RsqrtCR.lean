@@ -1,36 +1,12 @@
 import AsIf.Float.IEEE754
 
 /-!
-Formal IEEE-754 Verification of **Zero-FP64 Correctly-Rounded Reciprocal Square Root
-(`cr_rsqrtf`)** via Power-of-4 Scale Reduction and Dekker/FMA TwoProd Residuals.
-
-Main results (purely ISA-independent — reused across Zen 5 AVX-512, AMD RDNA 2 GPU,
-Apple M5 Pro ARM64 & Metal 4 GPU, NVIDIA H100 CUDA, and Google TPU v6e):
-
-1. **`rsqrt_pow4_scale`**:
-   Exact algebraic power-of-4 reduction `(2^(2k) * a) * y^2 = a * (2^k * y)^2`,
-   proving that exponent scaling by `2^(-k)` is exact and exhaustive verification of
-   all `2^24` mantissa encodings in `[1, 4)` (even & odd exponent parities) + edge
-   cases implies exactness across all `2^32` binary32 inputs.
-
-2. **`rsqrt_midpoint_cmp_iff`**:
-   Exact algebraic sign characterization of `1/sqrt(a)` relative to any positive
-   rational midpoint `m = mn / md`: `mn/md < 1/sqrt(a) <-> a * mn^2 < md^2` (and
-   identically for `=` and `>`), enabling exact integer/TwoProd tie-breaking with
-   zero `sqrt` and zero `fdiv`.
-
-3. **`rsqrt_twoprod_residual` & `rsqrt_midpoint_square_split`**:
-   Exact error-free-transform (EFT) Dekker/FMA residual identity:
-   if `y^2 = s_hi + s_lo` and `a * s_hi = q_hi + q_lo`, then
-   `a * y^2 - 1 = (q_hi - 1) + (q_lo + a * s_lo)` — zero approximation!
-
-4. **`rsqrt_div_sqrt_double_rounding_counterexample`**:
-   Concrete formal disproof on `Format.binary32`: for the VERY FIRST float above `1.0f`
-   (`x = 0x3f800001 = 1 + 2^-23`):
-   - `sqrtf(x) = 1.0f` (`0x3f800000`), so `1.0f / sqrtf(x) = 1.0f` (`0x3f800000`),
-   - Yet `(1 + 2^-23) * (1 - 2^-25)^2 > 1`, proving `1/sqrt(x) < 1 - 2^-25` (strictly
-     below the binary32 midpoint between `0x3f7fffff` and `0x3f800000`), so the true
-     correctly-rounded `cr_rsqrtf(0x3f800001)` is `0x3f7fffff` (`1 - 2^-24`), NOT `0x3f800000`!
+Algebra for the direct reciprocal square root and a staged-rounding
+counterexample. The two midpoint rewrites expand a square. The residual
+identities assume exact integer splits and leave additions unevaluated.
+They give no accuracy bound for a stored binary32 low term. See
+`AsIf.Optimizations.RootReduction` for rounding, scale transport and the
+compact integer oracle, and `docs/rsqrt-cr.md` for the executed kernels.
 -/
 
 namespace AsIf.RsqrtCR
@@ -40,10 +16,8 @@ open AsIf AsIf.Format AsIf.Grid AsIf.IEEE754
 /-- Standard quiet NaN encoding for `binary32`. -/
 def qnan32 : Nat := 0x7fc00000
 
-/-- **Power-of-4 Scale Invariance**:
-For any scale shift `k : Nat`, `(4^k * a) * y^2 = a * (2^k * y)^2`.
-Thus reducing `x = 4^k * a` with `a ∈ [1, 4)` preserves exact reciprocal-square-root
-rounding up to an exact exponent shift by `-k`. -/
+/-- Moving an even power of two between the input and squared factor
+preserves the integer product. -/
 theorem rsqrt_pow4_scale (k a y : Nat) :
     (4 ^ k * a) * (y * y) = a * ((2 ^ k * y) * (2 ^ k * y)) := by
   have h4 : (4 : Nat) ^ k = 2 ^ k * 2 ^ k := by
@@ -76,10 +50,8 @@ theorem rsqrt_twoprod_residual (a y d s_hi s_lo q_hi q_lo : Int)
   rw [hs, Int.mul_add, hq]
   omega
 
-/-- **Exact 25-Bit Midpoint Square Splitting Identity**:
-For a binary32 candidate `y` and half-ULP offset `h` (`m = y + h`),
-if `y * y = s_hi + s_lo` and `s_hi + 2*y*h = t_hi + t_lo`, then
-`m * m = t_hi + (t_lo + s_lo + h * h)` exactly! -/
+/-- Reconstructing a midpoint square from two exact splits requires
+the full sum of the three low terms. -/
 theorem rsqrt_midpoint_square_split (y h s_hi s_lo t_hi t_lo : Int)
     (hs : y * y = s_hi + s_lo)
     (ht : s_hi + 2 * y * h = t_hi + t_lo) :

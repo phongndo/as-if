@@ -165,7 +165,8 @@ static inline void as_if_rsqrtf_cr_avx512(float *restrict dst, const float *rest
         __m512 hi_end = _mm512_mask_blend_ps(pos_r, yp, y);
         __m512 h      = _mm512_mul_ps(v_half, _mm512_sub_ps(hi_end, lo_end));
 
-        /* Exact TwoProd+TwoSum midpoint square: m^2 = (lo_end + h)^2 = t_hi + t_lo */
+        /* The low sum rounds. At lo_end=0x3f000800 the pair loses h*h.
+         * The observable is the sign after multiplying by a. */
         __m512 s_hi  = _mm512_mul_ps(lo_end, lo_end);
         __m512 s_lo  = _mm512_fmsub_ps(lo_end, lo_end, s_hi);
         __m512 c1    = _mm512_mul_ps(_mm512_mul_ps(v_two, lo_end), h);
@@ -186,7 +187,7 @@ static inline void as_if_rsqrtf_cr_avx512(float *restrict dst, const float *rest
         y = _mm512_mask_blend_ps(step_dn, y, yn);
         y = _mm512_mask_blend_ps(step_up, y, yp);
 
-        /* Exact exponent shift by -k (subtract k << 23 from exponent bits!) */
+        /* Restore the power of two by subtracting k from the exponent. */
         __m512i out_u = _mm512_sub_epi32(_mm512_castps_si512(y), _mm512_slli_epi32(k, 23));
         _mm512_storeu_ps(dst + i, _mm512_castsi512_ps(out_u));
     }

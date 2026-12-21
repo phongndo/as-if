@@ -603,6 +603,14 @@ run_cmd do
 #print axioms AsIf.RsqrtCR.rsqrt_midpoint_square_split
 #print axioms AsIf.RsqrtCR.rsqrt_div_sqrt_double_rounding_counterexample
 #print axioms AsIf.RsqrtCR.rsqrt_odd_no_midpoint_tie
+#print axioms AsIf.RootReduction.direct_correct
+#print axioms AsIf.RootReduction.lift_exact
+#print axioms AsIf.RootReduction.direct_reduce
+#print axioms AsIf.RootReduction.product_bounds
+#print axioms AsIf.RootReduction.valid_iff
+#print axioms AsIf.RootReduction.from_reduced_test
+#print axioms AsIf.RootReduction.lane_transport
+#print axioms AsIf.RootReduction.fast_transport
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append
