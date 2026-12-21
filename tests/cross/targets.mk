@@ -29,3 +29,16 @@ build/split-root: tests/cross/split_root.c tests/cross/targets.mk | build
 check: cuda-pilot-record
 cuda-pilot-record: build/split-root
 	python3 -B tests/colab/evidence.py
+
+STAGED_X86 := kernels/x86_64/staged_root.h
+STAGED_TESTS := tests/cross/staged_root.c tests/cross/staged_baseline.c
+build/staged-root: $(STAGED_TESTS) $(STAGED_X86) tests/cross/targets.mk Makefile | build
+	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $(STAGED_TESTS) -lm -o $@
+
+.PHONY: staged-grid staged-root staged-full
+staged-grid:
+	python3 -BO tests/cross/staged_grid.py
+staged-root: build/staged-root
+	$<
+staged-full: build/staged-root
+	$< --full
