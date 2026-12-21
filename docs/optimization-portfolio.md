@@ -14,18 +14,21 @@ and target. No entry establishes a global best implementation.
   also uses the result in multiple multiplies. Replacing this expression
   with a correctly rounded reciprocal square root [changes over 556
   million positive binary32 inputs](rsqrt-cr.md).
-* **Work.** [Share an estimate](../kernels/x86_64/staged_root.h) between
-  the two steps. Eliminate the vector square root and division on the
-  fast path. Spend three multiplies and eight FMAs plus the estimate,
-  range check and residual comparison. Input and output traffic stay
-  the same. A slow lane can send all sixteen lanes to hardware.
-* **Evidence.** The [sweep](../tests/cross/staged_root.c) on Zen 5
-  covers the binary32 word space for the test layout. The [integer
-  check](../tests/cross/staged_grid.py) addresses variation in estimate
-  quality. The fast path assumes RN-even and gradual underflow. A compiler
-  needs a target cost test and restrictions on floating-point effects.
-  The [timing plan](../benchmarks/staged-plan.md) includes unrolled
-  AVX-512 and compiler-generated baselines. Timings pending.
+* **Work.** [Keep hardware square root](staged-root.md) and use a
+  reciprocal estimate, four FMAs and one fixup. Alternatively share
+  an inverse square root estimate with a residual bias to remove
+  both operations. Same array traffic. For signed `1/x` alone, try
+  a guarded replacement on alternate independent vectors.
+* **Evidence.** The [sharp seed bound](staged-root.md#a-sharp-seed-condition)
+  is proved in Lean. The checked routines matched every binary32 word on
+  Zen 5 under RN-even and gradual underflow, ignoring FP status. In the
+  [paired trials](staged-root.md#timing-and-limits) on 4,096 hot inputs,
+  fixup reached 1.240–1.333× over native and shared bias 1.269–1.370×.
+  The original shared increment regressed. Fixup ran at 0.655–0.656×
+  in a dependent chain. Alternating native and guarded reciprocal on
+  signed inputs reached 1.242–1.247× while all guarded ran at
+  0.761–0.763×. Test automatic lowering, unrolling, distribution
+  shifts and real users before generalizing.
 
 ## 2. Eliminate divisions in decision code
 

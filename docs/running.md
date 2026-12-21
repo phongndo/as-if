@@ -91,6 +91,7 @@ See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and 
 | BF16 packing | `make bfloat-pack` |
 | BF16 loads | `make bfloat-load` |
 | Fused operations and rounding | `make fused-isa` |
+| [Rounded square root and reciprocal](staged-root.md) | `make staged-grid` for the integer check, `make staged-root staged-full` on AVX-512F and `python3 -BO benchmarks/staged_evidence.py` for timing replay |
 | Algorithm discovery and reciprocal square root | `make test-discover rsqrt-cr` |
 | Math functions and reciprocal square root lowering | `make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native century-ir century-native` |
 | Exponential and logarithmic comparisons | `make explog-ir explog-native` / `make bench-explog` |

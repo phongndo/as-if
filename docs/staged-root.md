@@ -1,0 +1,292 @@
+# A rounded square root followed by a reciprocal
+
+A compiler can remove a vector division while preserving both roundings
+in `1.0f/sqrtf(x)`. On one Zen 5 host this improved throughput on hot
+independent inputs. Long chains slowed down. A second way to remove
+the square root as well failed its first performance test.
+
+## Observable result
+
+The target is `RN(1/RN(√x))`, where RN rounds to binary32, nearest with
+ties to even. Replacing it by `RN(1/√x)` [changes the target](rsqrt-cr.md).
+The standalone reciprocal target is `RN(1/x)`. Use gradual underflow, no
+unmasked exceptions, no observability of status flags or errno and
+exactly the indicated fused operations. Existing code that needs a
+particular sequence of FP exceptions is outside this contract.
+
+On x86 the [first implementation](../kernels/x86_64/up_inverse.h)
+uses `VSQRTPS`, then `VRCP14PS` and four FMAs. Given a positive
+denominator `y` and a reciprocal estimate `r` it computes
+
+```text
+d = RN(1 − y r)
+g = RU(r + r d)
+D = RN(1 − y g)
+z = RN(g + g D)
+```
+
+Each line uses one fused multiply-add. RU rounds toward positive
+infinity using the EVEX per-instruction control. No change to the
+thread rounding mode is needed. Apply this directly to a positive
+finite square root, including the root of the smallest positive
+subnormal. `VFIXUPIMMPS` applied to the rounded root copies a quiet
+NaN, maps signed zeros to the corresponding infinities and positive
+infinity to positive zero. For a general reciprocal, use the absolute
+value on `[2^-126,2^126)` and restore the sign. Fall back to native
+division for a whole vector with a lane outside this interval. The
+lower bound avoids subnormal arguments to the estimate. The upper
+bound keeps both the exact result and first iterate on a normal grid.
+
+## A sharp seed condition
+
+Set `M = 2^24`, `u = 1/M`, `S = M²`. For this four-FMA schedule and
+binary32 seeds, the largest **open** uniform interval certified by the
+[Lean proof](../AsIf/Optimizations/UpInverse.lean) is
+
+```text
+|yr − 1| < 4097 u − 4098 u².
+```
+
+A relative error at most `2^-12` suffices. At equality, `y = 3fffffff`
+and `r = 3f000801` (hex words) give `3f000000` while the correctly
+rounded reciprocal is `3f000001`. This is a counterexample to a wider
+uniform guarantee. A particular estimate implementation may avoid it.
+The [Intel specification](https://cdrdv2-public.intel.com/782156/325383-sdm-vol-2abcd.pdf#page=2156)
+for VRCP14PS has a stronger accuracy target. The proof does not certify
+any particular processor's estimate circuitry.
+
+### What the proof checks
+
+Normalize away reciprocal powers of two. Write `y = 2m/M` with
+`M/2 ≤ m < M` and `r = t/(2M)`. A seed immediately below 1/2 is
+possible. From 1/2 up, `t` is even. Powers are factored out before
+applying the model. Near the large-denominator boundary even a
+subnormal seed has this form since its grid after normalization is
+a subset of the allowed grid. The nonzero product residuals are
+multiples of `1/S` and stay normal. The output binade is `[1/2,1]`
+at the normalized scale, including the carry.
+
+* `Seed` encodes the bit constraint and open bound. Write `e = mt−S`.
+  `round24` computes the first residual in units `1/S`, using the
+  bit length and an integer nearest-even division. The bound
+  `|Sd + e| ≤ |e|/M` follows from the cut rule for that rounding.
+* Put `a = |e|`. Multiplying the unrounded first update by `y` and
+  scaling the product error by `S²` gives
+  `−e² + (S+e)(Sd+e)`. This lies between `−a²−2Ma` and `S`, using
+  `−a²+2Ma ≤ M²`. At `m=M−1`, a sharper lower bound follows by
+  treating the last allowed seed below 1/2 (`3efff001`) with its actual
+  rounded residual. This is where the spacing of the seed matters.
+* Let `G = Mg` and `A = 2Gm`. `asymmetric` proves
+  `A−S ≤ 2m` and `S−A < M` or, away from `m=M−1`,
+  `S−A ≤ 5M/4`. `normalized` proves `M/2 < G ≤ M` for the upward
+  ceiling calculation. At a power of two the first residual is exact.
+* `second_exact` uses the parity and magnitude of `A−S`. Its absolute
+  value is even and below `2M`, so the second residual is representable.
+  `last_input` proves that the last FMA input lies in `(1/2,1]` and
+  that its significand before rounding is
+  `(S²−(A−S)²)/(2mS)`. Compare this with the ideal `S/(2m)`.
+* For any midpoint, let `B = (2i+1)m`. Equality `B=S` is impossible
+  because the odd factor of a power of two would have to be one and
+  `m<S`. The correction can only move the ideal value down. If `B<S`,
+  it suffices that `(A−S)² < (S−B)S`. This holds for `|A−S|<M`.
+  For an overshoot of at least `M`, `A−B` is an odd multiple of `m`
+  greater than `m`. Hence `S−B ≥ m ≥ 4`. On the low side with
+  `S−A ≥ M`, a gap `S−B=1` would force `B−A=m`, then `m=M−1`,
+  excluded here. A gap of two suffices since `(5/4)² < 2`.
+* `correct` equates the algorithm and the exact nearest-even
+  significand. `sharp` evaluates the first failing seed. Both are in
+  the [axiom audit](../tests/Audit.lean). Converting physical operands
+  into these normalized integers, IEEE instruction behavior, NaN
+  handling, emitted bytes, loads and stores are separate obligations.
+
+Rounding the first update to nearest instead fails even for
+`y=3fffffff` and `r=3f000000`. Its first result is exactly 1/2,
+so the final FMA lands on a midpoint and rounds down. The ideal
+reciprocal is just above it. Repeating that nearest update from the
+same rounded value cannot escape the tie.
+
+## Can one estimate replace both instructions?
+
+A [second kernel](../kernels/x86_64/staged_root.h) starts with a
+reciprocal square root estimate. Use `2^-102 ≤ x < +∞`, otherwise
+fall back to the two native operations for the vector. Assume
+`|r√x−1| ≤ 2^-14`. All operations below round once to nearest,
+including each parenthesized FMA.
+
+```text
+s = RN(x r)
+d = RN(1/2 − (r/2) s)
+t = RN(s + s d)
+g = RN(r + r d)
+y = RN(t + (g/2) RN(x − t t))
+D = RN(1 − g y)
+z = RN(g + g D)
+```
+
+Here `y` is the rounded root. The uncorrected `z` can be one unit
+low. In particular `x=407fffff, r=3f000000` yields `z=3f000000`
+instead of `3f000001`. Two alternatives work.
+
+1. Form `ρ = RN(1 − y z)`. For normalized `y∈[1,2)` increment
+   `z` one representable step if `ρ > y/(2M)`. Compute the threshold
+   by retaining the root fraction field and setting the exponent
+   to −25. Compare the signed bit patterns with a positive threshold.
+2. Replace the last line by `RN(g + g RN(D+B))`.
+   The **exact set of finite binary32 biases** that work for every
+   permitted seed and input is `u² < B < 1.5 u²`. The implementation
+   picks `1.25 u²`. This step costs one add and removes the second
+   residual, integer comparison and masked increment.
+
+The argument below is a numerical derivation with an integer case
+check. The Lean theorem for the other kernel cannot be transferred
+by changing the estimate. In particular `g` here estimates the inverse
+of the real root and shares a rounded intermediate with `t`.
+
+### Why the case check is finite
+
+Normalize `x=X·4^k` with `X∈[1,4)`, `−51 ≤ k ≤ 63`. Scale `s,t,y`
+like the root and `r,g` inversely. The fused residual `X−t²` needs
+care near underflow. For normalized `t≥1` the difference is a multiple
+of `2^-46`. After scaling this is a multiple of at least `2^-148`, so
+any subnormal residual is exact. For `t<1` its magnitude exceeds `u`.
+The other nonzero residuals and half scalings stay normal. A fused
+square followed by subtraction has no intermediate rounding or
+overflow of the square alone. Thus the normalized computation suffices.
+
+Write `q=√X`, `r=(1+e)/q`, `s=q(1+e)(1+a)`,
+`d=H(1+b)`, with `|a|,|b|≤u`, `|e|≤2^-14`. Direct expansion gives
+
+```text
+H = −e − e²/2 − a(1+e)²/2
+(1+e)(1+d)−1 = −e²(3+e)/2 − a(1+e)³/2 + (1+e)Hb .
+```
+
+Bounding terms separately gives less than `0.595u` in magnitude.
+Including final roundings gives `|j|<1.6u` for `j=gq−1` and
+`|p|<2.6u` for `p=t/q−1`. With `|f|≤u` the relative error of the
+root before rounding is
+
+```text
+−jp − (1+j)p²/2 − (1+j)(p+p²/2)f .
+```
+
+Its magnitude is below `11u²`, so the square differs from `X` by
+less than `89u²`. With the correctly rounded root, `h=gy−1` has
+magnitude below `2.61u`. The reciprocal pre-round product error is
+`−h²−h(1+h)f` for another `|f|≤u`. This is smaller than `10u²` in
+magnitude. Even allowing a bias up to `1.5u²` and another rounding of
+the residual gives less than `16u²` by the triangle inequality.
+
+For the first correction the positive error is at most
+`u²/(4(1−u))` by completing the square. Every nonzero distance from
+`y` times a reciprocal midpoint to one is at least `u²`. Consequently
+the uncorrected result cannot be high. It is in `[1/2,1]` and at most
+one step low. The exact residual has magnitude at most `u+10u²` and
+is a multiple of `2u²`, hence representable. Testing the next midpoint
+then gives exactly the increment rule above.
+
+For the biased method set `N=M/2`, `X=w/N`, `y=m/N`. The
+[integer checker](../tests/cross/staged_grid.py) uses the conservative
+cutoff 128 for both kinds of midpoint proximity.
+
+| Decision | Scaled distance to check | Enumeration |
+| --- | --- | --- |
+| Square root | `abs(4Nw − (2n+1)²)` | For every midpoint, check the nearest `w` and enforce the upper-binade spacing |
+| Reciprocal | `abs(m(2n+1) − S)` | For every root, invert both root midpoint inequalities to recover possible `w` |
+
+Outside these cuts the error bounds suffice. Inside, integer square
+roots bound the interval of seeds and binary32 spacing selects all
+admissible words. Rounding and FMA use integer arithmetic and check
+each rescaling for exactness. The checker found 51 root inputs and
+250 reciprocal inputs, with 298 in their union. Of 452,003 input
+and seed pairs, 3,932 fail without correction. Both corrections pass.
+For the bias, test the smallest and largest words strictly inside the
+interval. The result is monotone in the added bias for each fixed
+positive `g`. At `B=u²` the input and seed `407fffff, 3f000000`
+fail low. At `B=1.5u²` the pair `40118223, 3f29c4fa` fails high.
+Monotonicity excludes both closed outer regions. This necessity
+statement concerns all admissible seeds. A single hardware table
+can have a wider working interval.
+
+## Physical checks
+
+On a Ryzen 9 9950X, Clang 23.1.5, `-O3 -mavx512f -fno-fast-math
+-ffp-contract=off -fno-lto`, the [sweep](../tests/cross/staged_root.c)
+at `9b72d6ee` compared all 2³² words with [separately compiled
+hardware operations](../tests/cross/staged_baseline.c). No result
+bits differed for the checked reciprocal, square root with reciprocal
+and fixup, shared estimate with increment or shared estimate with bias.
+This includes NaN output words on this CPU. The ordinary nearest first
+update missed 252 positive reciprocal cases. The uncorrected shared
+estimate missed 230 cases over all exponents on its fast path.
+
+A [second sweep](../tests/cross/up_inverse.c) used an affine permutation
+with odd multiplier to mix signs and exponents in each vector. The
+checked reciprocal and fixup results again matched on all words. These
+two layouts leave other lane combinations untested. For the forced
+estimates at `3fffffff`, the smallest absolute product error causing
+failure among 12,288 consecutive seeds was exactly `0x1.000ffeffep-12`,
+at the word from `sharp`. This test interposes at the seed input,
+bypassing the hardware estimate.
+
+## Timing and limits
+
+See the [two plans](../benchmarks/staged-plan.md), [first
+record](../benchmarks/evidence/staged-root.tar.gz), [second
+record](../benchmarks/evidence/staged-inverse.tar.gz) and
+[replay](../benchmarks/staged_evidence.py). Same CPU, pinned logical
+CPU 14 with sibling 30, Clang 23.1.5, `-O3 -march=znver5
+-mprefer-vector-width=512 -fno-fast-math -ffp-contract=off
+-fno-math-errno -fno-lto`. The first run used `a1af1357` and the
+follow-up `3792a9d4`. The unit is a scalar input or one 3D vector.
+The columns give the range of six paired median speed ratios and
+the outer span of their individual bootstrap intervals. The span is
+descriptive. It carries no joint coverage guarantee.
+
+| Workload | Baseline → candidate | Speed ratio | 95% spans |
+| --- | --- | ---: | ---: |
+| Hot 4,096 | native → shared increment | 0.893–0.991 | 0.890–1.018 |
+| Hot 4,096 | native → shared bias | 1.269–1.370 | 1.266–1.438 |
+| Hot 4,096 | native → root with fixup | 1.240–1.333 | 1.235–1.387 |
+| Hot 4,096 | Clang source → root with fixup | 1.244–1.316 | 1.235–1.389 |
+| Short 16 | native → root with fixup | 0.999–1.001 | 0.999–1.003 |
+| Tail 259 | native → root with fixup | 1.175–1.313 | 1.170–1.335 |
+| Mixed zeros | native → root with fixup | 1.250–1.392 | 1.238–1.410 |
+| Dependent chain | native → root with fixup | 0.655–0.656 | 0.654–0.658 |
+| 3D normalization | native → root with fixup | 0.916–0.963 | 0.859–1.016 |
+| 3D normalization | native → alternate native and fixup | 1.053–1.097 | 1.049–1.101 |
+| Stream 2²⁴ | native → root with fixup | 0.990–0.998 | 0.983–1.004 |
+| Signed reciprocal | native → guarded estimate | 0.761–0.763 | 0.759–0.764 |
+| Signed reciprocal | native → alternate native and guarded | 1.242–1.247 | 1.230–1.251 |
+
+The follow-up primary comparison on hot inputs took 0.0659–0.0665
+ns per element versus 0.0818–0.0883 for native. The first shared
+estimate lost even without the range check. For signed reciprocal
+the guarded update alone took 0.0392–0.0395 ns versus 0.0299–0.0300
+for native. Alternating independent vectors brought it to 0.0243
+ns. This suggests a resource scheduling opportunity. The timings do
+not identify execution ports. The assembly contains `VSQRTPS`,
+`VRCP14PS`, a `{ru-sae}` FMA and `VFIXUPIMMPS` in the fixup path
+and both `VDIVPS` and estimate code in the alternating path.
+Loads and stores are unchanged. In the dependent chain the long
+sequence of FMAs is costly. The stream shows little benefit. Any
+automatic application needs to consider loop width, available
+parallelism, unrolling, memory traffic, other operations and CPU.
+
+## Prior work and scope of the contribution
+
+Fused residuals and Newton corrections are established techniques.
+See [Karp and Markstein](https://cr.yp.to/bib/1997/karp.pdf),
+[Harrison on formal division proofs](https://www.cl.cam.ac.uk/~jrh13/papers/hol00.pdf)
+and [Theorem 6 on reciprocal midpoints](https://perso.ens-lyon.fr/jean-michel.muller/ASAP2010-a.pdf).
+[Harrison's critical-case analysis](https://www.cl.cam.ac.uk/~jrh13/papers/arith16.html)
+also addresses the search near rounding boundaries.
+[Dutton et al.](https://arxiv.org/pdf/2404.00387) use residual
+comparisons to correct estimates, including reciprocals.
+[Borges](https://arxiv.org/abs/2112.14321) studies a Newton step
+for reciprocal square root, a different target from the two
+roundings here. The no-midpoint result and the use of Newton and
+FMA are known. The sharp initial-error bound for this schedule,
+the open bias interval for the two-rounding computation and the
+interaction of alternating schedules on Zen 5 are the specific
+findings to compare further. Priority remains unresolved.

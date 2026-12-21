@@ -40,6 +40,9 @@ when the same identifier covers all of them.
 | CLM-033 | Equal token frequencies on the 24-bit uniform grid can coexist with opposite decisions for every shared draw after a BF16 projection is reassociated | Independently verified in the arithmetic model, reproduced on two CPUs | [Constructive model, exact grid and native checks](sampling.md#equal-frequencies-opposite-decisions) |
 | CLM-034 | The one-prompt Qwen3-8B prefill experiment separates seeded disagreement from string TV at four choices | Reproduced under stated assumptions | [Whole tree, live controls and all seeds on two CPUs](sampling-paths.md) |
 | CLM-035 | Common exact translations preserve top-P membership in the CPU implementation, or direct division suffices | Refuted | [Two proved counterexamples and exhaustive fixed-gap test](sampling.md#a-common-shift-can-remove-a-token) |
+| CLM-036 | The normalized binary32 reciprocal with one upward update is correctly rounded below the sharp seed bound | Independently verified in the significand model | [Lean proof and failing boundary seed](staged-root.md#a-sharp-seed-condition) |
+| CLM-037 | A fixed residual bias can preserve both roundings after a shared estimate | Reproduced under stated assumptions | [Numerical bounds, finite integer check and physical sweep](staged-root.md#can-one-estimate-replace-both-instructions) |
+| CLM-038 | Removing a division improves throughput on the specified Zen 5 vector workloads | Reproduced under stated assumptions on hot inputs, refuted as a general speed claim | [Two timing trials, including regressions](staged-root.md#timing-and-limits) |
 
 ## Evidence Type Legend
 
