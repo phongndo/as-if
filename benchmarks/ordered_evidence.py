@@ -134,21 +134,13 @@ def current(files, objects):
             and path != "llvm/targets.mk"
         ):
             require(
-                digest(Path(path).read_bytes()) == sha,
+                digest(ref.measured_header(path, Path(path).read_bytes())) == sha,
                 f"historical source differs {path}",
             )
     if objects:
         import ordered
 
-        built = ordered.files()
-        for path, sha in inputs.items():
-            if path.startswith("build/") or path == "ggml.h":
-                require(built[path] == sha, f"rebuilt artifact differs {path}")
-        for path, info in m["libraries"].items():
-            require(
-                digest(Path(path).read_bytes()) == info["sha256"],
-                f"rebuilt library differs {path}",
-            )
+        ref.verify_objects(m | {"artifacts": inputs}, ordered.files())
 
 
 def study(plan, files):

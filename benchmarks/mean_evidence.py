@@ -101,6 +101,23 @@ def regenerate(root, ids):
             )
 
 
+def measured_header(path, data):
+    if path == "kernels/square_mean.h":
+        # This exact exclusion was added after both ordered studies.
+        # It cannot change the preprocessed kernel on the measured Zen 5.
+        check = b"""#if (defined(__x86_64__) || defined(__i386__)) && !defined(__SSE2_MATH__)
+#error "Ordered reductions on x86 require SSE2 arithmetic"
+#endif
+
+"""
+        require(
+            data.count(check + b"#if defined(__FAST_MATH__)") == 1,
+            "missing or changed x87 exclusion",
+        )
+        return data.replace(check, b"")
+    return data
+
+
 def measured_bytes(path, data):
     # The benchmark revision staged the checked header with cp. Recreate
     # exactly that line for the archive digest after the read-only fix.
@@ -111,10 +128,21 @@ def measured_bytes(path, data):
             b'\tcp "$(GGML_INCLUDE)/ggml.h" build/mean-abi/ggml.h\n',
             1,
         )
-    return data
+    return measured_header(path, data)
 
 
-def current(files):
+def verify_objects(manifest, rebuilt):
+    for path, sha in manifest["artifacts"].items():
+        if path.startswith("build/") or path == "ggml.h":
+            require(rebuilt[path] == sha, f"rebuilt artifact differs {path}")
+    for path, info in manifest["libraries"].items():
+        require(
+            digest(Path(path).read_bytes()) == info["sha256"],
+            f"rebuilt library differs {path}",
+        )
+
+
+def current(files, objects=False):
     m = json.loads(files["manifest.json"], object_pairs_hook=record.unique_fields)
     for p, sha in m["artifacts"].items():
         if p.startswith(("kernels/", "benchmarks/", "tests/")):
@@ -122,6 +150,11 @@ def current(files):
                 digest(measured_bytes(p, Path(p).read_bytes())) == sha,
                 f"historical source differs {p}",
             )
+
+    if objects:
+        import mean
+
+        verify_objects(m, mean.artifacts())
 
 
 def study(plan, files):
@@ -157,10 +190,13 @@ def main():
         metavar="CPU_CAPTURE",
         help="Also replay the two private tap files",
     )
+    p.add_argument(
+        "--objects", action="store_true", help="Compare rebuilt objects and timers"
+    )
     p.add_argument("--show", action="store_true")
     args = p.parse_args()
     require(
-        not (args.full and args.historical),
+        not ((args.full or args.objects) and args.historical),
         "regeneration requires the matching implementation",
     )
     for plan in PLANS:
@@ -168,7 +204,7 @@ def main():
         require(digest(path.read_bytes()) == plan.archive, "archive identity")
         files = record.load(path)
         if not args.historical:
-            current(files)
+            current(files, args.objects)
         stats, losses = study(plan, files)
         if args.show:
             for key, v in stats.items():
@@ -185,8 +221,10 @@ def main():
         return
     regenerate(args.full, pins())
     print(
-        "RMSNorm paired timings matched sources modulo header staging, schedules, synthetic replay and both link orders"
+        "RMSNorm timings matched sources modulo staging and the x87 exclusion, schedules, synthetic replay and both link orders"
     )
+    if args.objects:
+        print("RMSNorm rebuilt objects and linked timers matched the recorded bytes")
     if args.full:
         print("RMSNorm CPU capture inputs and output words matched the integer oracle")
 

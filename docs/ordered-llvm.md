@@ -108,6 +108,14 @@ because the plugins still transformed all seven test loops. The shared
 The x87 output remains the responsibility of the original compiler.
 The test allows a future stock compiler to return the strict values.
 
+At `a2f6486b` both C headers also allowed this target. The
+[adapters](../tests/kernels/ordered_target.py) and the same observer
+reproduced the five results with Clang. Both headers now require
+`__SSE2_MATH__` on x86. The regression checks each header separately
+under Clang and GCC. This build guard cannot detect changes to target
+features after inclusion or a translation unit compiled for SSE2 and
+subsequently retargeted.
+
 The [archive reader](../benchmarks/ordered_evidence.py) keeps the
 measured compiler in the frozen experiment. The new compiler has
 separate source and executable pins. With the new check, every timed

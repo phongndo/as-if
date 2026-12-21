@@ -1085,7 +1085,7 @@ timing. Each output directory must be new.
 export OMP_NUM_THREADS=1
 make -j1 mean-bench GGML_INCLUDE="$INC"
 python3 -BO benchmarks/mean.py --fixture "$capture" --check
-python3 -BO benchmarks/mean_evidence.py --full "$capture"
+python3 -BO benchmarks/mean_evidence.py --objects --full "$capture"
 for layout in mean mean-alt; do
   python3 -uBO benchmarks/mean.py --fixture "$capture" --cpu 14 \
     --layout "$layout" --out ".local/repeat-$layout"

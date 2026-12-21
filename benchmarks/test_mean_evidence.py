@@ -59,6 +59,28 @@ class OrderedMean(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "historical source differs"):
             mean_evidence.current(self.files)
 
+    def test_x87_exclusion(self):
+        path = "kernels/square_mean.h"
+        data = Path(path).read_bytes()
+        original = mean_evidence.measured_header(path, data)
+        sha = self.m["artifacts"][path]
+        self.assertEqual(record.digest(original), sha)
+        start = data.index(b"#if (defined(__x86_64__)")
+        moved = original + data[start : data.index(b"#if defined(__FAST_MATH__)")]
+        for src in (original, moved, data.replace(b"__SSE2_MATH__", b"__SSE__")):
+            with self.assertRaisesRegex(ValueError, "x87 exclusion"):
+                mean_evidence.measured_header(path, src)
+        wrong = data.replace(b"n >= 32", b"n >= 33")
+        self.assertNotEqual(
+            record.digest(mean_evidence.measured_header(path, wrong)), sha
+        )
+
+    def test_changed_object(self):
+        for name in ("build/mean-timer.o", "build/mean-guarded.o", "ggml.h"):
+            changed = self.m["artifacts"] | {name: "1" * 64}
+            with self.assertRaisesRegex(ValueError, name):
+                mean_evidence.verify_objects(self.m, changed)
+
     def test_recipe_drift(self):
         path = "benchmarks/mean.mk"
         data = Path(path).read_bytes()

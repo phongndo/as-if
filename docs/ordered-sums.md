@@ -207,6 +207,11 @@ Conversely, GCC lost throughput on oversized vectors. The current
 header uses different group sizes. Treat these as tuning observations
 pending a preregistered comparison including competing row layouts.
 
+After adding the [x87 exclusion](ordered-llvm.md#excess-precision-with-sse2-disabled)
+to the header, both traces matched again on the M5 Pro. The new
+`ordered_sum.h` SHA-256 was
+`0164dca1a2cbcaa51465d6b87b08cb50d36243d376081fb6fe0c7299704838f0`.
+
 ## Automatic versioning in LLVM
 
 [OrderedSum.cpp](../llvm/OrderedSum.cpp) runs before the vectorizer

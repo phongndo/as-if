@@ -8,7 +8,6 @@ from pathlib import Path
 from ordered_llvm import HERE, PLUGIN, require, run
 from signed_llvm import PLUGIN as SIGNED
 
-
 HEADERS = """
 #include "ordered_sum.h"
 #include "square_mean.h"
@@ -35,6 +34,7 @@ def headers(root, expected):
             result = subprocess.run(
                 [*args, "-mno-sse2", "-E", "-x", "c", "-"],
                 input=f'#include "{name}.h"\n'.encode(),
+                check=False,
                 capture_output=True,
                 timeout=15,
             )

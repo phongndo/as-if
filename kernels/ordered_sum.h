@@ -11,6 +11,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__SSE2_MATH__)
+#error "Ordered reductions on x86 require SSE2 arithmetic"
+#endif
+
 #if defined(__FAST_MATH__) || __FINITE_MATH_ONLY__ || FLT_EVAL_METHOD != 0
 #error "Ordered reductions require IEEE operation order and precision"
 #endif
