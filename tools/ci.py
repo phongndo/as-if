@@ -101,6 +101,7 @@ BY_TARGET = {
         "Inkling finite half steps and nonmonotone boundary controls passed",
         "Inkling state schema, transplant masks and malformed input controls passed",
         "Inkling CPU projection replay rejected changed codes and split arithmetic",
+        "Inkling observer, consumed routes, bit differences and walk controls passed",
     ),
     "page-order": (
         "paged basis pages=1..65 cases=8320 words=1064960 errors=0",

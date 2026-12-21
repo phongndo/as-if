@@ -4,7 +4,7 @@ import argparse
 import struct
 from pathlib import Path
 
-from state import layout, require
+from state import layout, mix, require
 
 
 def coordinate(data, offset):
@@ -37,12 +37,58 @@ def location(a, b):
     return i
 
 
+def rank(raw):
+    require(raw & 32767 < 0x7C00, "nonfinite binary16")
+    return 32768 + raw if raw < 32768 else 65535 - raw
+
+
+def walk(prefixes, pair):
+    """Certify an increasing edge on the CPU to Metal-V path.
+
+    Other cells may move either way. Earlier cells must already be at
+    their destination and later cells must still be at their source.
+    Return the byte offset, left step and total path length.
+    """
+    cpu, metal = prefixes
+    left, right = pair
+    offset = location(left, right)
+    end = mix(cpu, metal, 2)
+    require(len(cpu) == len(left), "incompatible state lengths")
+    require(left[:offset] == end[:offset], "unreplaced earlier cells")
+    require(left[offset + 2 :] == cpu[offset + 2 :], "prematurely replaced later cells")
+
+    def at(data):
+        return rank(struct.unpack_from("<H", data, offset)[0])
+
+    require(at(cpu) <= at(left) < at(right) <= at(end), "off-path step")
+    step, total = at(left) - at(cpu), 0
+    for (group, _), span in layout(cpu, 16).items():
+        if group == "V":
+            for i, ((a,), (b,)) in enumerate(
+                zip(
+                    struct.iter_unpack("<H", cpu[span]),
+                    struct.iter_unpack("<H", end[span]),
+                    strict=True,
+                )
+            ):
+                delta = abs(rank(a) - rank(b))
+                total += delta
+                if span.start + 2 * i < offset:
+                    step += delta
+    require(0 <= step < total, "path length")
+    return offset, step, total
+
+
 def controls(prefixes, pairs):
+    """Two distinct walk sites and the same rank increments on each donor."""
+    require(len(prefixes) == len(pairs) == 2, "two donors and two pairs")
+    offsets = [walk(prefixes, p)[0] for p in pairs]
+    require(len(set(offsets)) == 2, "repeated control site")
     for pair in pairs:
         yield from pair
     for data in prefixes:
-        for pair in pairs:
-            yield edit(data, location(*pair))
+        for i in offsets:
+            yield edit(data, i)
 
 
 def main():

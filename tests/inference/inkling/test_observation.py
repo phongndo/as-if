@@ -79,6 +79,7 @@ def check_layers(directory):
         rejects(read, rows[:3] + [f"route {LABEL} 0 {ids}"] + rows[4:])
     rejects(read, rows[:3] + rows[4:])
     rejects(read, rows[:4] + rows[3:])
+    rejects(read, rows[:1] + rows[5:9] + rows[1:5] + rows[9:])
     rejects(read, rows[1:])
     rejects(read, rows[:1] + rows)
     rejects(read, [rows[0].replace("read=1", "read=0")] + rows[1:])

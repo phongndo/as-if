@@ -81,7 +81,11 @@ def splice(cpu, metal, n, keys):
     a = layout(cpu, n)
     b = layout(metal, n)
     require(a == b, "incompatible layouts")
-    require(set(keys) <= a.keys(), "unknown slot")
+    keys = tuple(keys)
+    require(
+        set(keys) <= a.keys() and len(set(keys)) == len(keys),
+        "unknown or repeated slot",
+    )
     data = bytearray(cpu)
     for key in keys:
         data[a[key]] = metal[b[key]]
