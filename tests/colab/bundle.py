@@ -24,7 +24,15 @@ JAX = [
     "tests/cross/q4_jax.py",
     "tests/cross/jax_pilot.py",
 ]
-BATCHES = {"pilot": CUDA, "jax": JAX}
+QWEN = [
+    "tests/inference/qwen/models.json",
+    "tests/inference/qwen/prompts.json",
+    "tests/inference/qwen/checkpoint.py",
+    "tests/inference/qwen/sequence.py",
+    "tests/inference/qwen/reports.py",
+    "tests/inference/qwen/study.py",
+]
+BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN}
 PREAMBLE = """import base64, hashlib, json, os, subprocess, sys, tempfile, zlib
 with tempfile.TemporaryDirectory() as folder:
     for path, spec in payload.items():
