@@ -206,3 +206,13 @@ norm3-extended: build/norm3 build/norm3-avx512
 	echo '4c3029cc8b58a31660abaf58c6be27a94089a667c58dae419b6d9bde1803078c  build/norm3.large' | sha256sum -c -
 	./build/norm3 1149882 <build/norm3.large
 	./build/norm3-avx512 1149882 <build/norm3.large
+
+build/direct-root-integer: $(ORACLE)/direct_root.c $(ORACLE)/targets.mk Makefile | build
+	clang $(FLAGS) $< -o $@
+
+.PHONY: direct-correction
+check: direct-correction
+direct-correction: build/direct-root-integer
+	./$< >build/direct-correction.log
+	echo '8e49256cd7bb229f0fcaa0b40de6b07eeb79c0a32458dcd26240e5923a31edb4  build/direct-correction.log' | sha256sum -c -
+	tail -1 build/direct-correction.log

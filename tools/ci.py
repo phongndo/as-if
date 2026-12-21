@@ -102,6 +102,10 @@ BY_TARGET = {
     "norm3-vectors": ("build/norm3.vectors: OK",),
     "norm3-scalar": ("norm3 simd=0 triples=105402 decisions=25714090 wrong=0",),
     "norm3-avx512": ("norm3 simd=1 triples=105402 decisions=25714090 wrong=0",),
+    "direct-correction": (
+        "build/direct-correction.log: OK",
+        "direct correction inputs=16777216 errors[-2..2]=0,0,0,0,3",
+    ),
     "rsqrt-cr": (
         "rsqrt avx512 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
     ),
