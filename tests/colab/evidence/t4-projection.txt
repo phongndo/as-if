@@ -1,0 +1,197 @@
+ASIF {"kernels/cuda/asif_smol_cuda.cu": "d15e121471942514a397bc0a6cf2d9a971403ccc04142838d6ecf9b718dae47c", "kernels/cuda/head.cuh": "76fe9b75a6805cf64733fd7d56f252c24d08574b32bbb3a2f73ddd9dff927915", "kernels/head.h": "9a83742ac012b339c1c26c7f525b1e620557553366ae98f8f65c1cb24436641c", "tests/colab/head.cu": "5d74b66c640fe2eeda0257319f3e3266028c423e98f46509bf0ae8b88e96790d", "tests/inference/qwen/models.json": "7cfc20f679a3ccb024b5e81d2f072afb01a21046d1bf1b97fb87c2186d72ec99", "tests/inference/qwen/checkpoint.py": "356e6a98fa2da8c881735e08807feb794fbb6793ab22c5e0bf487aa076b066ca", "tests/inference/qwen/evidence/head-cases.txt": "2115e621538b99739093373b4bcba9ffe599f918bbbf4b3656dd4731c239c160", "tests/inference/qwen/evidence/head-records.txt": "4811395b884e393ff6bd72618b14e2b724079971ec6b60d823e149e697ef855e", "tests/inference/qwen/head_cases.py": "9f06fdb8bccb31feeaddffb86799717661a9bda4b52e0073c3597ae52d1f9a59", "tests/inference/qwen/projection.py": "f926ddacd68dc0ec71ad24846061e9a555df4a12719f553140acc2e43bab9646"}
+python 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0] mode all
+GPU Tesla T4, 7.5, 15360 MiB, 580.82.07
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2025 NVIDIA Corporation
+Built on Wed_Aug_20_01:58:59_PM_PDT_2025
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+weights dd00ccd6925c4ef847a70857c4c6f1aa9d52bd0ab726dafa26876cc4a4aa3307
+compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep asif_smol_cuda.cu -lcublas -o smol
+code smol 83313798feff830256e169202cadca5b80d5ffa175d5113fffbf52787a50fab0 53abf802570995dac4b7867d730fb8d925cffe531f62b170cc26f6a4d611ab9d 5fe2d9014dde9a632b08d445c099034edb2900d6b73196216828e2a3f46ae93e
+piece asif-smol-code.00 87004 d10689eacedd38c52255e0c9812e6d64cc9fddbb4e27983314c93883ecf26c58
+file smol-code 656792 a68b31e13595b1b57daaca2d9178a4983223012b03a75ddfe164370ecb89e79c
+sass _Z14k_smol_vec_addPKfS0_Pfj 16 {'IMAD': 1, 'IMAD.WIDE.U32': 3, 'FADD': 1}
+sass _Z13k_smol_swigluPKfS0_Pfj 176 {'IMAD.MOV.U32': 11, 'IMAD': 2, 'IMAD.WIDE.U32': 1, 'FMUL': 8, 'FADD': 3, 'FFMA': 20, 'IMAD.SHL.U32': 3, 'IMAD.U32': 1, 'MUFU.RCP': 2, 'IMAD.IADD': 3, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1, 'MUFU.RSQ': 1}
+sass _Z26k_smol_mha_pow2_causal_gqaPKfS0_S0_Pfjjjjj 1160 {'IMAD.MOV.U32': 82, 'IMAD.SHL.U32': 2, 'IMAD.WIDE.U32': 6, 'MUFU.RCP': 4, 'IMAD.MOV': 5, 'IMAD': 25, 'IMAD.HI.U32': 4, 'IMAD.IADD': 43, 'FMUL': 25, 'FADD': 50, 'FFMA': 27, 'IMAD.U32': 1, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'MUFU.RSQ': 1}
+sass _Z14k_smol_rope_kvPfS_PKfS_S_jjjjjj 160 {'IMAD': 4, 'MUFU.RCP': 1, 'FMUL': 26, 'FADD': 15, 'IMAD.HI.U32': 2, 'FFMA': 7, 'IMAD.WIDE.U32': 4}
+sass _Z17k_smol_q4_q8_gemmPKfPKjS0_PKiS4_Pfjjj 208 {'IMAD.MOV.U32': 8, 'IMAD': 4, 'IMAD.WIDE.U32': 3, 'IMAD.SHL.U32': 4, 'IMAD.X': 8, 'IDP.4A.S8.S8': 24, 'IMAD.IADD': 1, 'FMUL': 6, 'FADD': 3}
+sass _Z14k_smol_e8m0_q8PKfPfPiS2_j 344 {'IMAD.MOV.U32': 5, 'IMAD': 2, 'IMAD.WIDE.U32': 4, 'FMUL': 32, 'IMAD.IADD': 1}
+sass _Z16k_smol_rmsnorm32PfPKfS1_jjf 368 {'IMAD.MOV.U32': 38, 'IMAD.WIDE.U32': 15, 'IMAD.IADD': 6, 'FFMA': 30, 'IMAD': 2, 'FADD': 5, 'MUFU.RCP': 3, 'MUFU.RSQ': 3, 'FMUL.FTZ': 5, 'IMAD.SHL.U32': 4, 'FMUL': 10, 'FADD.FTZ': 4, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _Z12k_smol_embedPKfPKjS2_Pfjj 64 {'IMAD.MOV.U32': 4, 'IMAD': 5, 'MUFU.RCP': 1, 'IMAD.HI.U32': 2, 'IMAD.MOV': 2, 'IMAD.WIDE.U32': 3, 'IMAD.X': 2, 'FMUL': 1}
+DEVICE: Tesla T4 sm_75
+B1_VS_B41: tok=EXACT logit_diffs=0/1179648 K_diffs=0/374400 V_diffs=0/374400
+FNV: ids=e15766f19965d16c all_scores=fd61337f84bf423c last_scores=b223fa284b4b0fff K=8f4eefb3a9d1e2d8 V=3b92702d7be0bdad pinned=MATCH
+TOKENS: 15674 1230 30 198 198 788 260 1671 282 253 9552 1230 28 260 805 1636 2396 359 216 34 28 216 35 28
+CUBLAS_DRIFT_B1_VS_B41: 576x576=482/576(max=4.768e-06) 1536x576=1395/1536(max=1.550e-05) 576x1536=504/576(max=9.537e-06)
+piece asif-serial.00 6291456 970cae3cbe012f7619473cbcb163ee2a79a61bb9296b141700a7ed3c8fb1cde8
+piece asif-serial.01 436064 2481e8cc9539835e12098424d0d2a684103bbb15e0d8bfe40778c22118699887
+file serial 7713888 e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197
+piece asif-batched.00 6291456 970cae3cbe012f7619473cbcb163ee2a79a61bb9296b141700a7ed3c8fb1cde8
+piece asif-batched.01 436064 2481e8cc9539835e12098424d0d2a684103bbb15e0d8bfe40778c22118699887
+file batched 7713888 e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197
+smol_s 7.786409037000112
+frame 7d293fd0794aa39ef340e36c6468ac39dfd1c0b340cb45d009a4db7e2f7fcea9
+compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep head.cu -lcublas -o project
+code project 38d58d09bb7536d422e8e024448cd32eed4b0c556b67032f7fc26a6c5373c927 3e5aa870b022416210c98124aa2fedab82bddee429483b545ad3912cf617af42 69ec2c9a91184475e15e3953150e983df7c8826cfa4faa8cdb1f97db5eb6e433
+piece asif-project-code.00 132039 a175db738bc756dee130fe208d7f7ffa99b22da8e0fedeb9d5081ba23a63d149
+file project-code 1128557 3cd5222b50a031bf2b58edebe185f9665d892d07f49fa679ffd1056cacc3f7b2
+sass _ZN39_GLOBAL__N__6d766025_7_head_cu_8f9ef6ae9dense_maxEPKniPN9asif_head6ResultE 800 {'IMAD.MOV.U32': 54, 'IMAD': 3, 'IMAD.WIDE': 1, 'IMAD.SHL.U32': 1, 'IMAD.U32': 2, 'IMAD.IADD': 7, 'IMAD.WIDE.U32': 1}
+sass _ZN39_GLOBAL__N__6d766025_7_head_cu_8f9ef6ae6fp_topEPKfiPy 56 {'IMAD.MOV.U32': 6, 'IMAD': 2, 'IMAD.WIDE.U32': 1, 'SHFL.DOWN': 10, 'IMAD.WIDE': 1}
+sass _ZN39_GLOBAL__N__6d766025_7_head_cu_8f9ef6ae5widenEPKtPfi 16 {'IMAD': 1, 'IMAD.WIDE': 2}
+sass _ZN9asif_head6refineEPKtPK9HeadQueryiPKnPKNS_6ResultEPS7_Pj 1176 {'IMAD.MOV.U32': 90, 'IMAD': 3, 'IMAD.WIDE': 4, 'VOTE.ANY': 1, 'IMAD.IADD': 12, 'IMAD.WIDE.U32': 14, 'IMAD.X': 28, 'IMAD.SHL.U32': 2, 'IMAD.WIDE.U32.X': 4, 'SHFL.DOWN': 20}
+sass _ZN9asif_head6finishEPKNS_6ResultEiPS0_ 920 {'IMAD.MOV.U32': 77, 'IMAD': 1, 'IMAD.WIDE': 1, 'IMAD.X': 2, 'IMAD.IADD': 8, 'IMAD.SHL.U32': 1}
+sass _ZN9asif_head9intervalsEPKiPKNS_3RowEPK9HeadQueryiPnS8_PNS_6ResultE 920 {'IMAD.MOV.U32': 87, 'IMAD': 8, 'IMAD.WIDE': 7, 'IMAD.SHL.U32': 3, 'IMAD.WIDE.U32': 15, 'IMAD.X': 7, 'IMAD.WIDE.U32.X': 4, 'IMAD.IADD': 9, 'IMAD.U32': 2}
+sass _ZN9asif_head10all_scoresEPKtPK9HeadQueryiPn 256 {'IMAD.MOV.U32': 21, 'IMAD': 2, 'IMAD.SHL.U32': 1, 'IMAD.WIDE': 2, 'IMAD.WIDE.U32': 13, 'IMAD.X': 29, 'IMAD.WIDE.U32.X': 4, 'SHFL.DOWN': 20}
+sass _ZN9asif_head6packedEPKiS1_iPi 216 {'IMAD.WIDE': 5, 'IDP.4A.S8.S8': 64, 'SHFL.DOWN': 10, 'IMAD': 1}
+invalid input controls passed
+input 132 4096 8 ms=0.80519
+pack_w ms=7.16834
+pack_x ms=0.64143
+device Tesla T4 sm75 SMs 40 memory 15637086208 runtime 13000 driver 13000
+cublas 130101 allocated 4443392 upload_ms 0.74224
+widen_ms 0.23660
+choice 0 1 5
+choice 1 3 1
+choice 2 2 1
+choice 3 4 1
+choice 4 4 1
+choice 5 3 1
+choice 6 0 132
+choice 7 3 1
+byte sums 2112 differences 0 via_float 0
+checked row visits 1056 per method
+dense_and_dp4a_readback_ms 0.07648
+sgemm 0 winner 0 exact 1
+sgemm 1 winner 3 exact 3
+sgemm 2 winner 2 exact 2
+sgemm 3 winner 4 exact 4
+sgemm 4 winner 4 exact 4
+sgemm 5 winner 3 exact 3
+sgemm 6 winner 0 exact 0
+sgemm 7 winner 3 exact 3
+ready 132 8
+approved 132 8
+input 132 4096 4 ms=0.86101
+pack_w ms=7.27236
+pack_x ms=0.30877
+device Tesla T4 sm75 SMs 40 memory 15637086208 runtime 13000 driver 13000
+cublas 130101 allocated 4116160 upload_ms 0.65065
+widen_ms 0.23659
+choice 0 131 1
+choice 1 131 1
+choice 2 31 1
+choice 3 32 2
+byte sums 1056 differences 0 via_float 0
+checked row visits 528 per method
+dense_and_dp4a_readback_ms 0.07275
+sgemm 0 winner 131 exact 131
+sgemm 1 winner 131 exact 131
+sgemm 2 winner 31 exact 31
+sgemm 3 winner 32 exact 32
+ready 132 4
+approved 132 4
+input 65636 4096 1 ms=499.75405
+pack_w ms=3196.81349
+pack_x ms=0.10866
+device Tesla T4 sm75 SMs 40 memory 15637086208 runtime 13000 driver 13000
+cublas 130101 allocated 1888044144 upload_ms 172.65782
+widen_ms 7.97479
+choice 0 65599 2
+byte sums 131272 differences 0 via_float 0
+checked row visits 65636 per method
+dense_and_dp4a_readback_ms 0.96528
+sgemm 0 winner 65599 exact 65599
+ready 65636 1
+approved 65636 1
+fetch model-00005-of-00005.safetensors 1244659840
+checked model-00005-of-00005.safetensors 20c2d6366ab85c90786ccdd829cd2b9e7d30ef3b2ebbb998280e7e4014b542ff
+input 151936 4096 16 ms=933.34057
+pack_w ms=8584.97505
+pack_x ms=2.03869
+device Tesla T4 sm75 SMs 40 memory 15637086208 runtime 13000 driver 13000
+cublas 130101 allocated 4508818432 upload_ms 407.45112
+widen_ms 19.90175
+choice 0 2619 2
+byte sums 303872 differences 0 via_float 0
+checked row visits 151936 per method
+dense_and_dp4a_readback_ms 2.18872
+sgemm 0 winner 2619 exact 2619
+ready 151936 1
+approved 151936 1
+measured 1 4173
+measured 1 28144
+measured 1 63019
+choice 0 2619 2
+choice 1 525 1
+choice 2 220 11
+choice 3 2619 2
+choice 4 525 1
+choice 5 7436 10
+choice 6 14283 27
+choice 7 518 14
+choice 8 432 2
+choice 9 13 6
+choice 10 14283 27
+choice 11 518 14
+choice 12 432 2
+choice 13 13 5
+choice 14 14283 27
+choice 15 518 13
+byte sums 4861952 differences 0 via_float 0
+checked row visits 2430976 per method
+dense_and_dp4a_readback_ms 28.21018
+sgemm 0 winner 2619 exact 2619
+sgemm 1 winner 525 exact 525
+sgemm 2 winner 220 exact 220
+sgemm 3 winner 2619 exact 2619
+sgemm 4 winner 525 exact 525
+sgemm 5 winner 7436 exact 7436
+sgemm 6 winner 14283 exact 14283
+sgemm 7 winner 518 exact 518
+sgemm 8 winner 432 exact 432
+sgemm 9 winner 13 exact 13
+sgemm 10 winner 14283 exact 14283
+sgemm 11 winner 518 exact 518
+sgemm 12 winner 432 exact 432
+sgemm 13 winner 13 exact 13
+sgemm 14 winner 14283 exact 14283
+sgemm 15 winner 518 exact 518
+ready 151936 16
+approved 151936 16
+measured 16 4173
+measured 16 28144
+measured 16 63019
+piece asif-times.00 18528 9438ad747bdd47ed91eba57ff81dbe6fcd9a4a2deae242a63998f56b4ce345e7
+file times 49313 130c7fe5dce7fe4128215adb558cedd3d7caad1e2793e55b9d58bb7bc5c01590
+piece asif-fp1.00 558807 3156c457cb6da60fb669672a0bb308469a798377bfcf709ff582856e2c17fdec
+file fp1 607744 eecf2a447bb047a6c72a14fb30e522c1a70d73fa71ebd25f88a14a626b8bd7be
+piece asif-fp4.00 53 327e810b28ca03f61c9cba0b8e1323e7772315f922079700bbed1a076844a64c
+file fp4 2112 0cf30579c23eb25d8a19399f454fe7089bc8ebc56988c180bfa5fff76934486a
+piece asif-fp8.00 2768 994de3f753717c92a4061fad8c55896a04e89714971b49c26aa5dd8ec0f1113b
+file fp8 4224 013f5051ab9ede72619f3ff2603347c06839c4b12b5f96e1d0d1ee4ae0c16fa6
+piece asif-fp16.00 6291456 2ab62bcd16affb1aac6d5f5aa6ca7f753d9aab5d99f7fbb7d2c3f2f8f92f0197
+piece asif-fp16.01 2589178 f7fb27861b5d0610b98720c456568b9feabc019d0c21ad05885fc01303b92470
+file fp16 9723904 0488b59e66583c2fde68864c4cafc92b04b241b6a3320f0c2c0db8a8e2ac5cdd
+piece asif-values.00 6291456 2904f7550d8752d923f125ab57fb38a6ee7cc409f7f965826b25c57cc6cbad2f
+piece asif-values.01 6291456 cc3084bdbf63695ccf279e3b5f2cc691addcc4d84f4cbdcc76a57c3253feb11b
+piece asif-values.02 6291456 d792d726b78a36159ddcc28306fc49cd1ae9dc15f753aa57d76470498ebdfc13
+piece asif-values.03 6291456 faa665e383f57789ae2152773990fc674dca74b6ca0afc3fd526c815e784e4fe
+piece asif-values.04 6291456 b2253d67337a7fed1e4569908ebfb0740c6598fe516bcea1011b5a711e76a33b
+piece asif-values.05 6291456 9286356ecc3a5b010535ed04bb6d915708916a4f651dba10e1f7ec4786ee4098
+piece asif-values.06 6291456 544cde924d3502bfda1bcfad5eaba57d47723b966d6f0cd71103775acdf253c1
+piece asif-values.07 6291456 07e00f2b6879bd40961b27de6bede2543179e9b06c447a3274644cb0dd87fd41
+piece asif-values.08 6291456 35c4e231fdb5d88fb51424a7f8eaee64191fcee36569ddb8d6f693813599f952
+piece asif-values.09 6291456 b7e642e84768ab70ff3e95b54a7d25823febbb3d7b9ef2c98ffd1d39a10bba87
+piece asif-values.10 6291456 87c9e7079cb86f314307ce652348f63e02ec24a9c328d6ae523c66411ecf63ba
+piece asif-values.11 6291456 8fb8ee3134a35c442ec4aa0c00abb5ec9e236f969fff8391bfe01fd117a340eb
+piece asif-values.12 6291456 edcb7cf901d17c487c02b07a65265ce24d6b1116158324f6ee32d23a29808a02
+piece asif-values.13 1574224 8383298bbcb2b33589b68623377754c4c5781884e4df3f7544b015670a28f61b
+file values 116686848 9500f00da1255c7eb79431573f2afd12aee02a10df4029f5ecb119bb28754666
+projection_s 73.80183756799988
+ASIF END projection.py
