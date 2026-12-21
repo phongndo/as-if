@@ -1,24 +1,12 @@
 import AsIf.Float.IEEE754
 import AsIf.Optimizations.QuantDot
+import AsIf.Sampling.NucleusPhilox
 
 /-!
-ISA-independent Formal Verification of **Deterministic Non-Greedy LLM Sampling**:
-1. **Canonical Token Candidate Order (`candBetter`)**:
-   Strict total order `(score descending, token_id ascending)` eliminates all sort
-   and tie-breaking ambiguity across CPU/GPU/TPU backends.
-2. **Concrete IEEE-754 `binary32` 1-ULP Softmax Drift → `Top-P` Nucleus Flip**:
-   `topP_1ulp_drift_flip_counterexample` proves directly in `IEEE754.fadd .binary32 .rn`
-   that a single 1-ULP perturbation to `p₁` (`0x3eccccce` → `0x3ecccccd`) drops
-   `0.5f + p₁` from `0x3f666667` (`≥ P`) to `0x3f666666` (`< P`), flipping the
-   `Top-P` nucleus support from 2 tokens `{0, 1}` to 3 tokens `{0, 1, 2}`!
-3. **`Top-P` Nucleus Cutoff & `Min-P` Filtering Properties**:
-   Non-emptiness (`topPPrefix_nonempty`), length bound, monotonicity in `P`
-   (`topPPrefix_mono`), and `Min-P` head preservation (`minPFilter_keeps_head`).
-4. **Counter-Based Philox-4x32-10 PRNG (`philox4x32_10`)**:
-   Exact Salmon et al. (SC'11) 10-round bijection formalized in `UInt32`/`UInt64`,
-   reference vector theorem (`philox4x32_10_zero_vector`), exact 24-bit dyadic
-   `binary32` uniform representability (`philox_uniform24_exact_f32`), and
-   concurrent-batch / request-order independence (`sampleBatch_independent`).
+Order and prefix bounds for mathematical weights, an IEEE addition
+example and a request-indexed list model. SamplingCDF treats the
+rounded draw product. SamplingPair and SamplingShift connect selected
+scores to actual token choices in the arithmetic model.
 -/
 
 namespace AsIf.Sampling
@@ -59,11 +47,8 @@ theorem candBetter_total_of_ne_idx {a b : TokenCand} (hne : a.idx ≠ b.idx) :
     beq_iff_eq]
   omega
 
-/-! ### 1-ULP Softmax Drift Flips the `Top-P` Nucleus Support -/
-
-/-- Exact IEEE-754 `binary32` cumulative-sum `Top-P` nucleus check on 3 nonnegative
-probabilities `(p0, p1, p2)` at threshold `P` (using unsigned bit-order comparison,
-which coincides with numerical `≤` on nonnegative finite `binary32`). -/
+/-- Prefix count for two given nonnegative finite probability words,
+with a third entry available on fallthrough. No sorting or normalization. -/
 def topP3KeptCount (nan p0 p1 P : Nat) : Nat :=
   if P ≤ p0 then 1
   else
@@ -123,12 +108,9 @@ private theorem fadd_pos_exact {x y k : Nat}
     Bool.and_false, Bool.or_self, reduceCtorEq, ↓reduceIte, Bool.false_eq_true]
   exact round_exact_binary32 (Nat.pow_pos (show 0 < 2 by decide)) hk
 
-/-- **Concrete 1-ULP `Top-P` Nucleus Flip Counterexample**:
-At threshold `P = 0x3f666667` (`≈ 0.9f`) with `p0 = 0x3ec00000` (`0.375f`):
-- Exact `p1 = 0x3f066667` (`≈ 0.525f`) gives `RN(p0 + p1) = 0x3f666667 ≥ P`
-  → nucleus keeps **2 tokens** `{0, 1}`!
-- **1-ULP downward softmax drift** `p1' = 0x3f066666` drops `RN(p0 + p1') = 0x3f666666 < P`
-  → nucleus **FLIPS** to **3 tokens** `{0, 1, 2}`, admitting token 2 into the support! -/
+/-- Supplied binary32 inputs move a two-term sum across the given
+threshold (one word above 0.9f). The operands are in increasing order.
+A third token and its positive selection mass are not derived. -/
 theorem topP_1ulp_drift_flip_counterexample :
     let qnan := 0x7fc00000
     let p0 := 0x3ec00000
@@ -221,75 +203,39 @@ theorem minPFilter_keeps_head (pMax : Nat) (ps : List Nat) {num den : Nat} (hle 
 
 /-! ### Counter-Based Philox-4x32-10 PRNG (Salmon et al., SC'11) -/
 
-def philoxM0 : UInt64 := 0xD2511F53
-def philoxM1 : UInt64 := 0xCD9E8D57
-def philoxW0 : UInt32 := 0x9E3779B9
-def philoxW1 : UInt32 := 0xBB67AE85
+-- Keep the original names for clients of this module.
+abbrev PhiloxState := NucleusPhilox.Ctr4
+abbrev PhiloxKey := NucleusPhilox.Key2
+abbrev philoxM0 := NucleusPhilox.M0.toUInt64
+abbrev philoxM1 := NucleusPhilox.M1.toUInt64
+abbrev philoxW0 := NucleusPhilox.W0
+abbrev philoxW1 := NucleusPhilox.W1
+abbrev philoxRound := NucleusPhilox.philoxRound
+abbrev philoxBumpKey := NucleusPhilox.bumpKey
+abbrev philoxRounds := NucleusPhilox.philoxRounds
+abbrev philox4x32_10 := NucleusPhilox.philox4x32_10
 
-structure PhiloxState where
-  c0 : UInt32
-  c1 : UInt32
-  c2 : UInt32
-  c3 : UInt32
-  deriving DecidableEq, Repr
-
-structure PhiloxKey where
-  k0 : UInt32
-  k1 : UInt32
-  deriving DecidableEq, Repr
-
-def philoxRound (s : PhiloxState) (k : PhiloxKey) : PhiloxState :=
-  let p0 : UInt64 := philoxM0 * s.c0.toUInt64
-  let p1 : UInt64 := philoxM1 * s.c2.toUInt64
-  let lo0 : UInt32 := p0.toUInt32
-  let hi0 : UInt32 := (p0 >>> 32).toUInt32
-  let lo1 : UInt32 := p1.toUInt32
-  let hi1 : UInt32 := (p1 >>> 32).toUInt32
-  { c0 := hi1 ^^^ s.c1 ^^^ k.k0
-    c1 := lo1
-    c2 := hi0 ^^^ s.c3 ^^^ k.k1
-    c3 := lo0 }
-
-def philoxBumpKey (k : PhiloxKey) : PhiloxKey :=
-  { k0 := k.k0 + philoxW0, k1 := k.k1 + philoxW1 }
-
-def philoxRounds : Nat → PhiloxState → PhiloxKey → PhiloxState
-  | 0, s, _ => s
-  | n + 1, s, k => philoxRounds n (philoxRound s k) (philoxBumpKey k)
-
-def philox4x32_10 (ctr : PhiloxState) (key : PhiloxKey) : PhiloxState :=
-  philoxRounds 10 ctr key
-
-/-- **Official Random123 Philox-4x32-10 Reference Test Vector** (`ctr = 0`, `key = 0`):
-Verified in Lean's kernel by `rfl` (matches Salmon et al. SC'11 / CUDA curand / PyTorch / JAX!). -/
+/-- Compatibility statement of the shared zero vector. -/
 theorem philox4x32_10_zero_vector :
     philox4x32_10 ⟨0, 0, 0, 0⟩ ⟨0, 0⟩ =
-      ⟨0x6627E8D5, 0xE169C58D, 0xBC57AC4C, 0x9B00DBD8⟩ := by
-  rfl
+      ⟨0x6627E8D5, 0xE169C58D, 0xBC57AC4C, 0x9B00DBD8⟩ :=
+  NucleusPhilox.philox4x32_10_kat_zero
 
 /-- Exact 24-bit uniform numerator extracted from Philox word 0: `(u32 >>> 8) < 2^24`. -/
 def philoxUniform24 (seed reqId step : UInt32) : Nat :=
-  ((philox4x32_10 ⟨step, reqId, 0, 0⟩ ⟨seed, 0⟩).c0 >>> 8).toNat
+  ((NucleusPhilox.requestSampleState seed 0 reqId step).c0 >>> 8).toNat
 
 theorem philoxUniform24_lt (seed reqId step : UInt32) :
-    philoxUniform24 seed reqId step < 2 ^ 24 := by
-  unfold philoxUniform24
-  have h1 : (philox4x32_10 ⟨step, reqId, 0, 0⟩ ⟨seed, 0⟩).c0.toNat < 2 ^ 32 :=
-    UInt32.toNat_lt _
-  simp only [UInt32.toNat_shiftRight]
-  have h2 : (8 : UInt32).toNat % 32 = 8 := by decide
-  rw [h2]
-  omega
+    philoxUniform24 seed reqId step < 2 ^ 24 :=
+  NucleusPhilox.u32_to_unit_f32_lt_one _
 
-/-- **Exact `binary32` Representability of Philox 24-Bit Uniform Draws**:
-Every numerator `philoxUniform24 seed reqId step` lies strictly below `2^24`, hence
-converts to IEEE-754 `binary32` with **ZERO rounding error** on every CPU/GPU/TPU! -/
+/-- The integer numerator has a finite exact binary32 encoding. -/
 theorem philox_uniform24_exact_f32 (seed reqId step : UInt32) :
     ∃ k < Format.binary32.inf,
       Grid.value Format.binary32.n k = philoxUniform24 seed reqId step * 2 ^ Format.binary32.q :=
   nat_le_2_24_exact_binary32 _ (Nat.le_of_lt (philoxUniform24_lt seed reqId step))
 
-/-! ### Exact CDF Sampling & Concurrent Batch Independence -/
+/-! ### Integer CDF indexing in a pure request list -/
 
 /-- Selects the first index in `ws` whose cumulative sum strictly exceeds `target`,
 falling back to the last valid index `ws.length - 1` (safe against FP rounding at `1.0`). -/
@@ -331,9 +277,7 @@ def sampleRequest (seed step : UInt32) (req : UInt32 × List Nat) : Nat :=
 def sampleBatch (seed step : UInt32) (reqs : List (UInt32 × List Nat)) : List Nat :=
   reqs.map (sampleRequest seed step)
 
-/-- **Concurrent Batch & Request-Order Independence (`sampleBatch_independent`)**:
-Sampling a request `(reqId, weights)` inside an arbitrary concurrent serving batch
-`reqs` produces the **EXACT SAME TOKEN ID** as serving that request alone (`B = 1`)! -/
+/-- Indexing after a pure map. This does not model thread execution. -/
 theorem sampleBatch_independent (seed step : UInt32)
     (reqs : List (UInt32 × List Nat)) (i : Nat) (hi : i < reqs.length) :
     (sampleBatch seed step reqs)[i]'(by simp [sampleBatch, hi]) =
