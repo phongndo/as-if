@@ -92,6 +92,10 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "page-order": (
+        "paged basis pages=1..65 cases=8320 words=1064960 errors=0",
+        "paged single head pages=1..32 live=1..32 cases=1024 errors=0",
+    ),
     "attention-isa": ("Attention headers compiled for AVX-512F without DQ or VNNI",),
     "residual3": (
         "Split norm correction rejected unsorted residual shortcuts and false ties",

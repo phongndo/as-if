@@ -217,3 +217,17 @@ attention-isa: tests/inference/attention_isa.c | build
 	@test -s build/attention-transformer-f.o && test -s build/attention-softmax-f.o
 	@echo 'Attention headers compiled for AVX-512F without DQ or VNNI'
 endif
+
+.PHONY: page-order page-compiler-repro
+check portable-kernels: page-order
+page-order: tests/inference/page_order.c tests/inference/page_tail.c | build
+	$(ROW_CC) -Ikernels/x86_64 tests/inference/page_order.c -lm -o build/page-order
+	$(ROW_CC) -Ikernels/x86_64 tests/inference/page_tail.c -lm -o build/page-tail
+	./build/page-order
+	python3 -BO tests/inference/page_tail.py build/page-tail
+
+# Compiler diagnostic. The standalone original loop fails on native Clang 23 on z.
+page-compiler-repro: tests/llvm/page_lookup.c | build
+	$(ROW_CC) $< -o build/page-compiler-repro
+	$(ROW_CC) -S -emit-llvm $< -o build/page-compiler-repro.ll
+	./build/page-compiler-repro 1 2

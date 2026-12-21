@@ -184,6 +184,7 @@ The [SmolLM2 demo](smol-4silicon.md) expects `.local/refs/smol-q4_0.gguf`. Follo
 | Autoregressive decoding | `make llm-autoreg` / `make gpu-autoreg-soft gpu-autoreg` |
 | SmolLM2 on CPU and Vulkan | `make llm-smol` / `make gpu-smol` |
 | Sampling | `make llm-sampling` |
+| [Runtime page lookup](inference-audit.md#page-selection-after-loop-vectorization) and cross-compilation | `make page-order attention-isa` on x86-64, `make page-order` on Arm |
 | Paged attention | `make llm-paged-attn llm-smol-serve` |
 | Low precision, routing and training | `make llm-frontiers sci-linalg` |
 
@@ -1169,5 +1170,5 @@ test "$rc" = 0
 ```
 
 Repeat with `-fno-vectorize` added to the compiler flags for a control.
-The standalone source intentionally retains the original loop. Its
+Run `make page-compiler-repro` to isolate the compiler from the application. It exits nonzero on an incorrect result. The standalone source retains the original loop. Its
 result characterizes the compiler in use.

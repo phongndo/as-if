@@ -24,6 +24,7 @@ int main(int argc, char **argv) {
         asif_paged_write_kv_layer(&p, &s, 0, t, key, val);
         s.cur_len++;
     }
+    memset(out, 0xff, sizeof out);
     /* All logits are zero. The last value must contribute exactly once. */
     asif_mha_pow2_paged_gqa(q, &p, &s, 0, out, 1, 1, live);
     float expected = (float)live * (1.0f / (float)live);

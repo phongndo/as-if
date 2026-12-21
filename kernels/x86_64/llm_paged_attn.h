@@ -203,9 +203,9 @@ static inline void asif_paged_write_kv_layer(AsIfPagedKVPool *P,
     }
 }
 
-/* Bit-Exact Paged Power-of-Two Online FlashAttention (GQA).
- * Matches `asif_mha_pow2_causal_gqa` bit-for-bit across all page sizes B > 0 and
- * arbitrarily fragmented physical page tables (`AsIf.PagedAttention.pagedPow2Attn_eq_contiguous`). */
+/* Keep the contiguous tree order with a separate physical page table.
+ * Require B > 0, an initialized live prefix and the same number and
+ * grouping of heads as in the contiguous attention calculation. */
 static inline void asif_mha_pow2_paged_gqa(const float *restrict q,
                                            const AsIfPagedKVPool *P,
                                            const AsIfPagedSeq *S,
@@ -230,6 +230,7 @@ static inline void asif_mha_pow2_paged_gqa(const float *restrict q,
         float acc[64];
         memset(acc, 0, sizeof(acc));
 
+        size_t logical = 0, offset = 0;
         for (size_t c = 0; c < t_tiles; c += 16u) {
             const float *k_ptrs[16];
             const float *v_ptrs[16];
@@ -238,7 +239,7 @@ static inline void asif_mha_pow2_paged_gqa(const float *restrict q,
             int ce = -1000000;
 
             if (B == 16u) {
-                /* Zero-indirection fast path: 16-token attention tile == 1 physical KV page! */
+                /* One lookup per full or partial tile. */
                 int32_t phys = S->page_table[c >> 4];
                 const float *kb = asif_paged_slot_ptr(P->K_blocks, P, phys, layer, kvh, 0u);
                 const float *vb = asif_paged_slot_ptr(P->V_blocks, P, phys, layer, kvh, 0u);
@@ -247,17 +248,31 @@ static inline void asif_mha_pow2_paged_gqa(const float *restrict q,
                     v_ptrs[k] = vb + (size_t)k * 64u;
                 }
             } else {
-                for (int k = 0; k < 16; k++) {
-                    size_t pos = c + (size_t)k;
-                    if (pos < cur_len) {
-                        int32_t phys = S->page_table[pos / B];
-                        size_t off = pos % B;
-                        k_ptrs[k] = asif_paged_slot_ptr(P->K_blocks, P, phys, layer, kvh, off);
-                        v_ptrs[k] = asif_paged_slot_ptr(P->V_blocks, P, phys, layer, kvh, off);
-                    } else {
-                        k_ptrs[k] = NULL;
-                        v_ptrs[k] = NULL;
+                /* At every run start, logical * B + offset = c + k and
+                 * offset < B. Resolve the page once, then advance only
+                 * within its live run. This removes lane-dependent div/rem
+                 * and avoids the masked lookup in tests/llvm/page_lookup.c. */
+                size_t live = cur_len - c < 16 ? cur_len - c : 16;
+                size_t k = 0;
+                while (k < live) {
+                    size_t span = B - offset < live - k ? B - offset : live - k;
+                    int32_t phys = S->page_table[logical];
+                    const float *kb = asif_paged_slot_ptr(P->K_blocks, P, phys, layer, kvh, offset);
+                    const float *vb = asif_paged_slot_ptr(P->V_blocks, P, phys, layer, kvh, offset);
+                    for (size_t i = 0; i < span; ++i) {
+                        k_ptrs[k+i] = kb + i * 64u;
+                        v_ptrs[k+i] = vb + i * 64u;
                     }
+                    k += span;
+                    offset += span;
+                    if (offset == B) {
+                        offset = 0;
+                        ++logical;
+                    }
+                }
+                for (; k < 16; ++k) {
+                    k_ptrs[k] = NULL;
+                    v_ptrs[k] = NULL;
                 }
             }
 

@@ -32,6 +32,7 @@ when the same identifier covers all of them.
 | CLM-019, CLM-021 | The original CUDA and paging tests checked all choices | Refuted | [Corrupted logits and NULL outputs](inference-audit.md#two-tests-that-accepted-the-wrong-experiment) |
 | CLM-020 | The original Philox list identity certifies concurrent inference and the natural-number example demonstrates vendor softmax drift | Overstated | [Statements and replacement checks](sampling.md#what-the-inherited-checks-establish) |
 | CLM-021 | Generic paged attention selects the correct row for every positive page size | Refuted on z with native Clang | [Two-token witness and optimized IR](inference-audit.md#page-selection-after-loop-vectorization) |
+| CLM-021 | The corrected page walk produces the expected decision and cache data on the exercised callers | Reproduced under stated assumptions | [Runtime-size probes on x86 and Arm and full model on z](inference-audit.md#walk-a-contiguous-run-within-one-page) |
 | CLM-021 | The tested corrected paged paths preserve every decision score and live child cache word | Reproduced under stated assumptions | [Contiguous and paged runs on two CPUs](paged-attention.md#observed-behavior). The Lean pool model is abstract. |
 | CLM-021 | The original allocated memory and speed gains follow from live page counts and the two timing loops | Refuted | [Occupancy and unequal work](paged-attention.md#what-failed) |
 | CLM-024 | The abstract equivalence establishes physical lanes across the stated ISA set | Overstated | [Vector-length and exceptional-case audit](cross-audit.md) |

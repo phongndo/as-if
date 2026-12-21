@@ -828,3 +828,40 @@ unchanged and introduce no floating-point conversion. The compile-only
 [probe](../tests/inference/attention_isa.c) instantiates both paths
 and the quantizer, including in the baseline-ISA CI suite. No AVX-512
 execution is required there.
+
+### Walk a contiguous run within one page
+
+For a tile starting at c and slot k, maintain
+`logical * B + offset = c + k` and `offset < B`. Take the shorter
+of the remaining live tile and the remainder of this page. Each
+pointer then advances by a constant head stride. When the run finishes
+the page, advance the page and reset the offset to zero. Both run
+lengths are positive, so progress is strict. The invariant carries
+across tiles and restarts at each head. No active lookup needs a
+division or a remainder. The 16-token path keeps its separate fast
+case. The order of every reduction stays fixed.
+
+On z, the attention function in the two-head probe went from two
+`udiv` and two `urem` sites in optimized LLVM IR to none. This is
+a code inspection result. The new loop has branches whose cost
+depends on page size. The native and baseline x86-64 builds passed
+the [one-head matrix](../tests/inference/page_tail.py) and 8,320
+basis cases at page sizes 1 through 65. Each value row in the basis
+test is a different coordinate vector. Two queries give uniform
+weights and weights proportional to 1,2,1,2,… respectively, so the
+expected outputs use neither the production page walk nor its
+exponential implementation. The test detects a missing, repeated
+or wrongly weighted row. A simultaneous permutation of keys and
+values may be invisible to these sums.
+
+The SmolLM2 Q4_0 tests on z also passed with the new page walk. The
+greedy test compared all 64 choices, 3,538,944 scores and 2,442,240
+live words in each cache plane. The serving test compared 3,145,728
+logits and 1,244,160 live words per plane, separately for page sizes
+7 and 16. Prior successful runs in these calling contexts cannot
+rule out the smaller failing case above.
+
+On the M5 Pro, Apple Clang 21.0.0 with the same C and floating-point
+flags and its default Arm target passed both page matrices. The
+standalone compiler probe also passed at (B,n) = (1,2) and (7,8)
+there. Those two calls do not characterize the full compiler range.
