@@ -126,11 +126,13 @@ hypot-ir: $(PLUGIN)
 
 hypot-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/hypot_native.c -o build/hypot_native.before.ll
-	$(MATH_OPT) -passes="function(as-if-hypot),default<O3>" -verify-each build/hypot_native.before.ll -o build/hypot_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-hypot)" -verify-each -S build/hypot_native.before.ll -o build/hypot_native.pass.ll
+	python3 -BO tests/llvm/native_check.py hypot
+	opt -passes="default<O3>" -verify-each build/hypot_native.pass.ll -o build/hypot_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/hypot_native.opt.bc -o build/hypot_native.opt.o
 	llvm-objcopy --redefine-sym hypot=ref_hypot --redefine-sym hypot3f=ref_hypot3f build/hypot_native.opt.o build/hypot_native.bound.o
 	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/hypot_native.c tests/oracle/hypot_ref.c build/hypot_native.bound.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-hypot-llvm
-	./build/test-hypot-llvm
+	python3 -BO tests/llvm/native_check.py hypot --execute
 
 .PHONY: cbrt-ir cbrt-native
 cbrt-ir: $(PLUGIN)
@@ -139,10 +141,12 @@ cbrt-ir: $(PLUGIN)
 
 cbrt-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/cbrt_native.c -o build/cbrt_native.before.ll
-	$(MATH_OPT) -passes="function(as-if-cbrt),default<O3>" -verify-each build/cbrt_native.before.ll -o build/cbrt_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-cbrt)" -verify-each -S build/cbrt_native.before.ll -o build/cbrt_native.pass.ll
+	python3 -BO tests/llvm/native_check.py cbrt
+	opt -passes="default<O3>" -verify-each build/cbrt_native.pass.ll -o build/cbrt_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/cbrt_native.opt.bc -o build/cbrt_native.opt.o
 	$(ROW_CC) -fno-math-errno tests/llvm/cbrt_native.c build/cbrt_native.opt.o -lm -o build/test-cbrt-llvm
-	./build/test-cbrt-llvm
+	python3 -BO tests/llvm/native_check.py cbrt --execute
 
 .PHONY: multiarch-codegen
 multiarch-codegen: $(PLUGIN)
@@ -163,10 +167,12 @@ explog-ir: $(PLUGIN)
 
 explog-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/explog_native.c -o build/explog_native.before.ll
-	$(MATH_OPT) -passes="function(as-if-explog),default<O3>" -verify-each build/explog_native.before.ll -o build/explog_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-explog)" -verify-each -S build/explog_native.before.ll -o build/explog_native.pass.ll
+	python3 -BO tests/llvm/native_check.py explog
+	opt -passes="default<O3>" -verify-each build/explog_native.pass.ll -o build/explog_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/explog_native.opt.bc -o build/explog_native.opt.o
 	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/explog_native.c build/explog_native.opt.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-explog-llvm
-	./build/test-explog-llvm
+	python3 -BO tests/llvm/native_check.py explog --execute
 
 .PHONY: actgate-ir actgate-native
 actgate-ir: $(PLUGIN)
@@ -175,10 +181,12 @@ actgate-ir: $(PLUGIN)
 
 actgate-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/actgate_native.c -o build/actgate_native.before.ll
-	$(MATH_OPT) -passes="function(as-if-actgate),default<O3>" -verify-each build/actgate_native.before.ll -o build/actgate_native.opt.bc
+	$(MATH_OPT) -passes="function(as-if-actgate)" -verify-each -S build/actgate_native.before.ll -o build/actgate_native.pass.ll
+	python3 -BO tests/llvm/native_check.py actgate
+	opt -passes="default<O3>" -verify-each build/actgate_native.pass.ll -o build/actgate_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/actgate_native.opt.bc -o build/actgate_native.opt.o
 	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/actgate_native.c build/actgate_native.opt.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-actgate-llvm
-	./build/test-actgate-llvm
+	python3 -BO tests/llvm/native_check.py actgate --execute
 
 .PHONY: rsqrt-ir rsqrt-native
 rsqrt-ir: $(PLUGIN)

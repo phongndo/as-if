@@ -144,3 +144,18 @@ the output argument order, signature, attributes and input freezes
 before elaborating the expressions. Its generated examples are
 checked during elaboration only. A full `AsIf` replay does not
 implicitly replay examples outside the import tree.
+
+### Verifying that a compiler pass ran
+
+For the native 2D/3D norm, cube root, exponential/logarithm and
+activation samples, [the reader](../tests/llvm/native_check.py)
+compares the C fixture's actual input and output IR before the normal
+O3 pipeline. It checks the input call inventory, elimination per
+function, guarded fallbacks where expected, and a driver completion
+record. It submits empty and unchanged IR as controls. Replacing the
+first guard by a constant initially escaped the check because the
+binary32 branch form inlined its fallback. Mutations now cover both
+inline guards and those retaining a call. These structural checks
+cannot prove general equivalence. The separate grid tests check
+numerical answers. The longer inherited native sweeps do not have
+this per-function check.
