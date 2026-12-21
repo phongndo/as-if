@@ -105,3 +105,29 @@ offline. If a session fails, retain the failure and repeat the entire
 layout. Do not select blocks or use the direction of a timing result
 as a filter. Treat the repeat as a follow-up with the initial performance
 observations known.
+
+## Follow-up on AVX2 subnormal operands
+
+The all-subnormal input led to a testable hypothesis. Using a
+subnormal in a floating multiply might explain the large slow path
+cost. Repeat the map with the same scalar source and serial,
+wrapped and unscaled functions as controls. Compare two exact
+substitutions and isolate the contribution of the input conversion.
+
+* **Integer conversion.** A positive subnormal has value u × 2⁻¹⁴⁹.
+  Convert the signed integer 2u to binary32 and restore 75 exponent
+  steps on the reciprocal root.
+* **Subtraction.** Insert exponent 25 using an OR then subtract
+  2⁻¹⁰², obtaining u × 2⁻¹²⁵. This gives the old stage exactly.
+  Restore 12 steps in the output.
+
+Keep the fast path, final arithmetic, lane selection and exceptional
+results the same. Use identical compiler options, checks, seeds,
+machine and layout protocol as the first study. Compare both against
+the multiply and each other in each layout. Require a win over the
+multiply in both layouts on the primary 4,096 all-subnormal case.
+Include ordinary and sparsely mixed arrays to measure the impact on
+more common workloads. Add an array with one subnormal per eight
+values. Verify each result against an integer oracle and test all
+2³² input words before attributing a speedup. Treat microarchitectural
+causes as hypotheses unless established separately.
