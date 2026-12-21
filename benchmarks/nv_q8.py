@@ -146,8 +146,6 @@ def rotated(block, index):
 def work_check(lib, matrix, arms, args, y, answer):
     """Untimed preflight before either a check or a timed pair."""
     copies = matrix.copies
-    if copies == 1 and "pack" not in arms:
-        return
     require(ROWS % 16 == 0 and copies <= ROWS // 16, "rotation extent")
     n = ROWS * matrix.blocks * 9
     raw = bytes(matrix.raw.view[:n])
@@ -160,12 +158,21 @@ def work_check(lib, matrix, arms, args, y, answer):
         span = slice(j * n, (j + 1) * n)
         matrix.raw.view[span] = rotated(raw, j)
         matrix.packed.view[span] = rotated(tile, j)
+    # Each alternative encoding of the same matrix could accidentally
+    # substitute for the other and produce every correct output. Supply
+    # valid zero weights through the unused pointer in this preflight.
+    unused = {"ggml": 2, "row": 2, "raw": 2, "x86": 1, "half": 1, "lift": 1}
+    decoy = Buffer(n * copies)
     for name in arms:
+        probe = list(args)
+        if name in unused:
+            require(any(answer), "indistinguishable zero control")
+            probe[unused[name]] = decoy.ptr
         if name == "pack":
             require(copies == 1, "one packing call")
             matrix.packed.view[:] = tile.translate(complement)
         y.view[:] = expected.translate(complement)
-        count = getattr(lib, name)(*args)
+        count = getattr(lib, name)(*probe)
         require(
             count == ROWS * copies and y.view == expected,
             ("omitted work", name, copies),
