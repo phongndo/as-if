@@ -322,3 +322,9 @@ for item in 'odd odd_soft' 'up-inverse up_soft'; do
   llc -filetype=null "build/$fixture.bc"
 done
 ```
+
+The [common hardware guard](../llvm/HardwareFP.h) declines software
+FP in the four affected or related passes. It also declines functions
+marked noimplicitfloat. [The regression](../tests/llvm/soft_fp.py)
+tests each software FP spelling and their combination. It requires
+unchanged IR and successful code generation. Run `make soft-fp`.

@@ -3,6 +3,7 @@
 #ifndef AS_IF_ODD_H
 #define AS_IF_ODD_H
 
+#include "HardwareFP.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
@@ -36,6 +37,8 @@ struct OddPass : OptionalPassInfoMixin<OddPass> {
       return PreservedAnalyses::all();
     SmallVector<StringRef> Features;
     F.getFnAttribute("target-features").getValueAsString().split(Features, ',');
+    if (!hardwareFP(F, Features))
+      return PreservedAnalyses::all();
     auto has = [&](StringRef S) { return llvm::is_contained(Features, S); };
     // Require explicit Clang features. Leave native half FMA to the target.
     if (!has("+avx512f") || !has("+fma") || has("-avx512f") || has("-fma"))

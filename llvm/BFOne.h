@@ -22,6 +22,8 @@ struct BFOnePass : OptionalPassInfoMixin<BFOnePass> {
       return PreservedAnalyses::all();
     SmallVector<StringRef> Features;
     F.getFnAttribute("target-features").getValueAsString().split(Features, ',');
+    if (!hardwareFP(F, Features))
+      return PreservedAnalyses::all();
     if (!llvm::is_contained(Features, "+fma") || llvm::is_contained(Features, "-fma"))
       return PreservedAnalyses::all();
     bool Changed = false;

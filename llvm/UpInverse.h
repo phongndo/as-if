@@ -4,6 +4,7 @@
 #ifndef AS_IF_UP_INVERSE_PASS_H
 #define AS_IF_UP_INVERSE_PASS_H
 
+#include "HardwareFP.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -52,14 +53,16 @@ struct UpInversePass : OptionalPassInfoMixin<UpInversePass> {
 private:
   static bool eligible(Function &F) {
     if (F.getParent()->getTargetTriple().getArch() != Triple::x86_64 ||
-        F.hasFnAttribute(Attribute::StrictFP) || F.hasFnAttribute(Attribute::NoImplicitFloat) ||
+        F.hasFnAttribute(Attribute::StrictFP) ||
         !F.hasFnAttribute("target-features") ||
         F.getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE())
       return false;
     SmallVector<StringRef> Features;
     F.getFnAttribute("target-features").getValueAsString().split(Features, ',');
-    // Decline feature overrides rather than interpreting target-specific
-    // transitive dependencies or ordering conflicting feature strings.
+    if (!hardwareFP(F, Features))
+      return false;
+    // Decline feature overrides. They can change transitive
+    // dependencies or leave conflicting feature strings.
     return llvm::is_contained(Features, "+avx512f") && llvm::is_contained(Features, "+fma") &&
            llvm::all_of(Features, [](StringRef S) { return S.starts_with("+"); });
   }
