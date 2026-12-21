@@ -66,10 +66,10 @@ check: oracle-regression
 oracle-regression: oracle-scalar-regression $(if $(filter x86_64,$(ARCH)),oracle-vector-regression)
 oracle-scalar-regression: build/oracle-exp2-row build/oracle-scalar
 	./build/oracle-exp2-row
-	./build/oracle-scalar <$(ORACLE)/regression.vectors
+	python3 -BO $(ORACLE)/regression.py build/oracle-scalar --lanes 1
 
 oracle-vector-regression: build/oracle-avx512
-	./build/oracle-avx512 <$(ORACLE)/regression.vectors
+	python3 -BO $(ORACLE)/regression.py build/oracle-avx512 --lanes 16
 
 oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors

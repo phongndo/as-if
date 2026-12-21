@@ -567,3 +567,39 @@ passed AVX-512 on z and scalar, NEON and Metal on the M5 Pro,
 with the same generated reference file.
 The [coverage index](../tests/oracle/evidence/full/index.tsv) lists
 separately which revisions have a complete scalar replay.
+
+## Which failures the regression job actually exercises
+
+At `f2497ddf` replacing each of the 51
+[initial mismatches](../tests/oracle/evidence/75a79f76.txt) with its
+function's valid half-input record kept the same 181 rows and function
+sequence. Both x86 drivers printed zero mismatches and the CI reader
+accepted the summaries. Recomputing references **for the substituted
+inputs** cannot detect this loss. The file also omitted seven witnesses
+from [the tail experiment](../tests/oracle/evidence/tails-7804b6f1.txt).
+They cover `j1f`, `trigammaf`, `e1ef`, `logndtrf` and `logerfcf`.
+The interval oracle confirmed the missing answers independently.
+
+The [regression driver](../tests/oracle/regression.py) now compares the
+188 source rows to a fixed digest and reads the archived input/answer
+pairs. It requires all 74 distinct retained failures from those sources,
+including overlap. It also checks a panel file with a separate digest.
+For each original case this contains a uniform row and every rotation
+of that case among 15 half inputs, with and without a signaling and a
+quiet NaN in neighboring lanes. The driver requires zero mismatches
+and no signaling output for this corpus. Repeated rows and half inputs
+make the panel count a measure of lane exercise only.
+
+The scalar and AVX-512 drivers on z and the scalar, NEON and Metal drivers
+on an Apple M5 Pro matched all 188 base cases and 99,264 panel elements.
+[Reproduction](running.md#fixed-math-regressions) uses the same inputs
+across machines. This tests actual entry points, including any fallback
+they choose. Agreement does not show which internal path was taken.
+The general streaming harness retains its NaN-class contract.
+
+As a separate corruption check on z, flip the low bit of lane 15
+after every `exp2f` return in [simd.c](../tests/oracle/simd.c).
+The original 188-row invocation still reports zero errors. The expanded
+one fails, for example `3b429d37` returned `3f804384` instead of
+`3f804385`. The digest protects this particular placement. SIMD entry
+points may dispatch some lanes to the scalar algorithm.

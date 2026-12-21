@@ -32,6 +32,10 @@ static int run_vectors(evaluate run) {
           goto malformed;
         n++;
       } while (n < Block && !strcmp(name, names[i]));
+      // A complemented word cannot equal the expected result, even
+      // under NaN-class comparison. Reject a backend that omits a write.
+      for (unsigned j = 0; j < n; j++)
+        outputs[j] = ~expected[j];
       if (run(i, n))
         return 2;
       seen += n;

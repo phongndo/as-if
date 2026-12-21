@@ -24,6 +24,8 @@ static int run(unsigned id, unsigned n) {
   // Arrays are padded to Block. Ignore surplus lanes in the final vector.
   enum { width = sizeof(vector) / sizeof(float) };
   _Static_assert(Block % width == 0, "incomplete vector");
+  for (unsigned j = n; j % width; j++)
+    inputs[j] = 0x3f000000u;
   for (unsigned j = 0; j < n; j += width) {
     vector x;
     memcpy(&x, &inputs[j], sizeof(x));

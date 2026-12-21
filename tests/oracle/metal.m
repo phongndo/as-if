@@ -11,6 +11,7 @@ static id<MTLBuffer> source, result, scratch;
 static int run(unsigned fid, unsigned n) {
   @autoreleasepool {
     memcpy(source.contents, inputs, n * sizeof(uint32_t));
+    memcpy(result.contents, outputs, n * sizeof(uint32_t));
     id<MTLCommandBuffer> command = [queue commandBuffer];
     id<MTLComputeCommandEncoder> enc = [command computeCommandEncoder];
     if (!command || !enc)

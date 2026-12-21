@@ -265,6 +265,30 @@ clang -std=c11 -O2 -fno-fast-math -ffp-contract=off -fno-lto \
 ./build/apple-tails
 ```
 
+### Fixed math regressions
+
+Use `make oracle-scalar-regression` on a baseline CPU. On z run
+`make oracle-regression` for the scalar and AVX-512 drivers. Run
+`nix develop .#oracle --command make oracle-recheck` to recalculate
+the expected values from the independent reference. The
+[coverage check](math-audit.md#which-failures-the-regression-job-actually-exercises)
+also requires the named historical inputs and answers.
+
+For Apple silicon generate the following input at the same revision
+and verify its SHA-256 after transfer.
+
+```sh
+mkdir -p build
+python3 -BO tests/oracle/regression.py --emit >build/regression-panels.vectors
+shasum -a 256 build/regression-panels.vectors
+# bff5aeb50d6a33d34fe0ae866227cda865541c5b626796dc2327909cad5a7805
+sh tests/oracle/check-apple.sh build/regression-panels.vectors
+sh tests/oracle/check-apple.sh tests/oracle/regression.vectors
+```
+
+Require 99,264 and 188 checked values respectively and zero wrong
+and signaling counts in each of the scalar, NEON and Metal runs.
+
 ## Attention arithmetic
 
 Run `make scale-down` for the small scaling and attention regressions and

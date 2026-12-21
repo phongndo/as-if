@@ -119,12 +119,14 @@ BY_TARGET = {
     ),
     "oracle-scalar-regression": (
         "binary32 lanes=1",
-        "checked=181 wrong=0 signaling_outputs=0",
+        "checked=188 wrong=0 signaling_outputs=0",
+        "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
         "exp2(+x)=3f804385 score=bcf3a937 exp2(score)=3f7ac6b1 denominator=3ffd6358 P[1,0]=O[1,0]=dV[0,0]=3efd5c74",
     ),
     "oracle-vector-regression": (
         "binary32 lanes=16",
-        "checked=181 wrong=0 signaling_outputs=0",
+        "checked=188 wrong=0 signaling_outputs=0",
+        "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
     "oracle-coverage": ("sweep unit coverage complete",),
     "smol-law": ("joint unit coverage complete",),

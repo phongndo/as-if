@@ -1,6 +1,9 @@
 #!/bin/sh
 # From the checkout root on Apple silicon, using the reference file from z.
 set -eu
+test "$#" -le 1
+vectors=${1:-build/oracle.vectors}
+test -s "$vectors"
 mkdir -p build
 for variant in scalar neon metal; do
     case "$variant" in
@@ -18,7 +21,7 @@ for variant in scalar neon metal; do
 done
 status=0
 for variant in scalar neon metal; do
-    "build/oracle-$variant" <build/oracle.vectors >"build/$variant.log" || status=1
+    "build/oracle-$variant" <"$vectors" >"build/$variant.log" || status=1
     head -1 "build/$variant.log"
     tail -1 "build/$variant.log"
 done
