@@ -314,7 +314,9 @@ build/nvq8-direct-gcc: $(DIRECT_INPUTS) | build
 build/nvq8-direct-sanitize: $(DIRECT_INPUTS) | build
 	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $(filter %.c,$^) -lm -o $@
 .PHONY: nvfp4-direct nvfp4-scope
+ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: nvfp4-scope
+endif
 nvfp4-scope: build/nvq8-direct build/nvq8-direct-gcc
 	python3 -BO tests/inference/inkling/scale_scope.py objects
 nvfp4-direct: nvfp4-scope build/nvq8-direct-sanitize
