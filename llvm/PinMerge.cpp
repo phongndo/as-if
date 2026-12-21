@@ -65,7 +65,7 @@ Register invariant(const Block &B, const TargetInstrInfo &Info,
 
   for (auto It = P->rbegin(); It != P->rend(); ++It) {
     const Instr &Z = *It;
-    if (Info.getName(Z.getOpcode()) != "VPXORrr" ||
+    if (Info.getName(Z.getOpcode()) != "VPXORrr" || Z.getOperand(0).isDead() ||
         Z.getOperand(1).getReg() != Z.getOperand(2).getReg())
       continue;
     Register R = Z.getOperand(0).getReg();
@@ -112,12 +112,15 @@ public:
       Register Zero;
       for (auto It = B.begin(); It != B.end(); ++It) {
         Instr &I = *It;
-        if (Info.getName(I.getOpcode()) != "VPINSRWrmi")
+        // A duplicate implicit undef could be correlated with the
+        // explicit one. Match just the eight explicit operands.
+        if (Info.getName(I.getOpcode()) != "VPINSRWrmi" ||
+            I.getNumOperands() != 8)
           continue;
         auto &Merge = I.getOperand(1);
         if (!Merge.isReg() || !Merge.isUse() || !Merge.isUndef() ||
             !Merge.isRenamable() || Merge.isTied() || Merge.isImplicit() ||
-            Merge.isKill() || Merge.getSubReg())
+            Merge.isInternalRead() || Merge.isKill() || Merge.getSubReg())
           continue;
         Register R = Merge.getReg();
         auto Defines = [&](const Instr &J) {
