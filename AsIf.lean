@@ -83,6 +83,9 @@ import AsIf.Optimizations.HeadBound
 import AsIf.Optimizations.HeadSelect
 import AsIf.Optimizations.HeadWord
 import AsIf.Optimizations.HeadRange
+import AsIf.Optimizations.HeadPlanes
+import AsIf.Optimizations.HeadCertificate
+import AsIf.Optimizations.HeadAdaptive
 import AsIf.Optimizations.HeadTrace
 import AsIf.Optimizations.HeadAccess
 import AsIf.Optimizations.PackedWinner
