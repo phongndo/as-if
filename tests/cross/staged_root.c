@@ -63,8 +63,14 @@ int main(int argc, char **argv) {
             match("biased", p, asif_staged_bias(x), ref);
             match("fixup", p, asif_staged_fixup(x), ref);
             match("inverse", p, asif_inverse(x), inv);
-            if (p > 0 && p < 0x7f800000)
-                match("partial", p, asif_staged_partial(x), ref);
+            if (p < 0x7f800000) {
+                /* Keep the first fifteen nonzero subnormals in the
+                 * partial check. Replace just the out-of-domain lane. */
+                __mmask16 zero = p == 0 ? 1 : 0;
+                __m512 v = _mm512_mask_mov_ps(x, zero, _mm512_set1_ps(1));
+                __m512i want = _mm512_mask_mov_epi32(ref, zero, _mm512_set1_epi32(0x3f800000));
+                match("partial", p, asif_staged_partial(v), want);
+            }
             if (p >= 0x00800000 && p < 0x7e800000) {
                 match("positive inverse", p, asif_inverse_positive(x), inv);
                 __m512 r = _mm512_rcp14_ps(x);
