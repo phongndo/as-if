@@ -1748,6 +1748,15 @@ run_cmd do
 #print axioms AsIf.ShiftedRank.two_tests
 #print axioms AsIf.ShiftedRank.register_count
 #print axioms AsIf.ShiftedRank.sorted_count
+#print axioms AsIf.SplitNorm.distinct
+#print axioms AsIf.SplitNorm.correction_exact
+#print axioms AsIf.SplitNorm.pairError_exact
+#print axioms AsIf.SplitNorm.compare_exact
+#print axioms AsIf.SplitNorm.compare_three
+#print axioms AsIf.SplitNorm.midpoint_compare
+#print axioms AsIf.SplitNorm.cutoffCode_exact
+#print axioms AsIf.SplitNorm.mag_le_iff
+#print axioms AsIf.SplitNorm.hypot3_words
 #print axioms AsIf.Residual3.difference_exact
 #print axioms AsIf.Residual3.residual_compare
 #print axioms AsIf.Residual3.residual_boundary
