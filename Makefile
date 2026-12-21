@@ -125,6 +125,7 @@ include kernels/targets.mk
 include kernels/fixed.mk
 include tests/kernels/ordered_sq.mk
 include tests/kernels/square_mean.mk
+include tests/kernels/ordered_sum.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
 include experiments/root/inverse.mk

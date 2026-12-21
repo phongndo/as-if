@@ -94,6 +94,10 @@ ORDERED_SQ = (
     "cases=7864 accept=2893 reject=1717 trials=10983 "
     "sha256=cfc16c85a17ef90f307abb4fa760e5e282e3589875a177a332450e52f0f20e11"
 )
+ORDERED_SUMS = (
+    "rows=1542 terms=401328 probes=1700 hits=123,226,271 forced-errors=72,72,74 "
+    "sha256=388d447f56e121309fe919d9ea40995fb7331c7787d54b5cb1cd9073c3d93ffc"
+)
 SQUARE_MEAN = (
     "rows=1582 lanes=330270 guards=531 hits=1343 fallback=170 unguarded-errors=26 "
     "sha256=5097c993aba0239c35510cadf88c0dac03ddbc67adfa03c94a5004d410444abf"
@@ -114,6 +118,12 @@ BY_TARGET = {
         "Ordered LLVM x86-64 declined=94 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
         "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09",
     ),
+    "signed-portable": (
+        f"Ordered sums portable {ORDERED_SUMS}",
+        "Ordered sums rejected trace, forced result, decision, NaN and framing mutations",
+    ),
+    "signed-avx2": (f"Ordered sums avx2 {ORDERED_SUMS}",),
+    "signed-avx512": (f"Ordered sums avx512 {ORDERED_SUMS}",),
     "mean-portable": (
         f"Ordered mean portable {SQUARE_MEAN}",
         "Ordered mean rejected endpoint, tree, NaN, output and length mutations",
