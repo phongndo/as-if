@@ -187,3 +187,22 @@ coverage with 1 through 16 participants. It does not establish
 absence of data races or check a model's numerical contract.
 
 [Training and scientific kernel audit](training-audit.md) examines CLM-023.
+
+## Inkling trace controls
+
+At `86b42752` the code for inspecting our own experiments allowed
+three false passes. The reader checked permutations and sorted scores,
+yet ignored the eight consumed expert IDs and the declared observation
+mask. Replacing the first-ranked ID with the ninth, or dropping all
+route records, gave the same parsed result. Comparing snapshots
+also hid swaps among tied experts below the first eight and counted
+a zero sign change as zero changed lanes.
+
+The synthetic intervention controls checked the location and direction
+of an adjacent binary16 edit. A pair at a later location could pass
+while a differing earlier V cell still held its starting word. Such
+a pair cannot lie on the specified path. Finally, `splice` consumed a
+one-shot iterator in validation and then copied no data. The recorded
+mix generator passes a list. The [portable controls](../tests/inference/inkling/test_observation.py)
+exercise all three issues. These were weaknesses in the tools we
+added during review. None establishes a discrepancy in a model run.
