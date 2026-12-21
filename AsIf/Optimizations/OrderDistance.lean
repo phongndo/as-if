@@ -182,4 +182,46 @@ theorem distance (A : Sum f xs s) (B : Sum f ys t) (hp : xs.Perm ys) :
   rw [hp.length_eq]
   exact upper_distance B A hm.symm hp.length_eq.symm
 
+/-- Any sublist enjoys a bound involving only its own size and the
+original whole-tree result. Dropping leaves cannot increase a
+nonnegative reduction. -/
+theorem Sum.submass (tree : Sum f xs s) (hs : s < f.inf)
+    (sub : ys.Sublist xs) :
+    2 * (ys.map (value f.n)).sum ≤ 2 * value f.n s + (ys.length - 1) * spacing f.n s := by
+  induction tree generalizing ys with
+  | empty =>
+    have := sub.length_le
+    simp at this
+    simp [this]
+  | @leaf x hx =>
+    by_cases e : ys = []
+    · simp [e]
+    have h := List.length_pos_iff.mpr e
+    have q := sub.length_le
+    have eq := sub.eq_of_length (by simp at q ⊢; omega)
+    simp [eq]
+  | @join l r x y L R left right =>
+    obtain ⟨p, q, rfl, pl, qr⟩ := List.sublist_append_iff.mp sub
+    obtain ⟨_, ge, _, up⟩ := bracket L.bound R.bound
+    obtain ⟨hx, hy⟩ := Nat.max_le.mp ge
+    have lp := left (Nat.lt_of_le_of_lt hx hs) pl
+    have rp := right (Nat.lt_of_le_of_lt hy hs) qr
+    have ls := Nat.mul_le_mul_left (p.length-1) (EFT.spacing_mono (n := f.n) hx)
+    have rs := Nat.mul_le_mul_left (q.length-1) (EFT.spacing_mono (n := f.n) hy)
+    by_cases a : p = []
+    · rw [a, List.nil_append]
+      have := monotone f.nt hy
+      omega
+    by_cases b : q = []
+    · rw [b, List.append_nil]
+      have := monotone f.nt hx
+      omega
+    have len : p.length + q.length - 1 = p.length - 1 + (q.length-1) + 1 := by
+      have := List.length_pos_iff.mpr a
+      have := List.length_pos_iff.mpr b
+      omega
+    rw [List.map_append, List.sum_append, List.length_append, len, Nat.add_mul,
+      Nat.add_mul, Nat.one_mul]
+    have := up hs
+    omega
 end AsIf.Optimizations.OrderDistance

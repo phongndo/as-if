@@ -183,8 +183,9 @@ def run (xs : List Nat) (a u : Nat) : Nat :=
 /-- Preserve the final binary32 word of a left-to-right binary64
 sum of finite terms. The tree and the fold can have different orders.
 No requirement on sign, cancellation or intermediate exactness. -/
-theorem correct (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
-    (speculation : Tree D ys a u) :
+theorem independent {zs : List Nat} {w : Nat} (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
+    (speculation : Tree D ys a w) (order : (xs.map (magnitude D)).Perm zs)
+    (magnitudes : OrderDistance.Sum D zs u) :
     run xs a u = f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0) := by
   unfold run
   dsimp only
@@ -192,23 +193,30 @@ theorem correct (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
   · rename_i guard
     obtain ⟨len, cap, normal, finite, eq, nz⟩ := guard
     have positive : 0 < xs.length - 1 := by omega
-    have small : 2 * (xs.length - 1) ≤ D.n := by
-      change 2 * (xs.length - 1) ≤ 2^52
+    have small : xs.length - 1 ≤ D.n := by
+      change xs.length - 1 ≤ 2^52
       omega
-    have bound := SignedDistance.relative speculation (serial input) perm.symm normal
-      (by rwa [← perm.length_eq]) (by rw [← perm.length_eq]; omega)
+    have bound := SignedDistance.relative speculation (serial input) magnitudes
+      perm.symm ((perm.symm.map _).trans order) normal (by rwa [← perm.length_eq])
+      (by rw [← perm.length_eq]; omega)
     rw [← perm.length_eq] at bound
     obtain ⟨ha, hb, diff⟩ := bound
     obtain ⟨below, above⟩ := scale_bound diff
     have safe : u < D.inf := by omega
-    have le : xs.length - 1 ≤ D.n := by omega
-    obtain ⟨p, low⟩ := expand true ha safe positive le
-    obtain ⟨r, high⟩ := expand false ha safe positive le
+    obtain ⟨p, low⟩ := expand true ha safe positive small
+    obtain ⟨r, high⟩ := expand false ha safe positive small
     simp only [Bool.false_eq_true, ↓reduceIte] at low high
     rw [low, high] at eq
     rw [low] at nz
     rw [high, ← fixed hb]
     exact interval below above eq nz
   · rfl
+
+/-- The special case where both speculative accumulators are updated
+together and use the same shuffles. -/
+theorem correct (input : ∀ x ∈ xs, valid D x) (perm : xs.Perm ys)
+    (speculation : Tree D ys a u) :
+    run xs a u = f64ToF32Mode .rn (xs.foldl (fadd D .rn 0) 0) :=
+  independent input perm speculation (perm.map _) speculation.unsigned
 
 end AsIf.Optimizations.SignedGuard

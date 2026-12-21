@@ -196,12 +196,14 @@ import AsIf.Optimizations.AnchorScan
 import AsIf.Optimizations.AnchorPacked
 import AsIf.Optimizations.CappedGrid
 import AsIf.Optimizations.OrderDistance
+import AsIf.Float.GridRise
 import AsIf.Optimizations.SignedDistance
 import AsIf.Optimizations.SignedGuard
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
 import AsIf.Optimizations.Striped
 import AsIf.Optimizations.OrderedStripes
+import AsIf.Optimizations.SignedStripes
 import AsIf.Optimizations.MeanRank
 import AsIf.Optimizations.CastWindow
 import AsIf.Optimizations.ReciprocalGap

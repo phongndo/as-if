@@ -1,3 +1,4 @@
+import AsIf.Float.GridRise
 import AsIf.Optimizations.Add
 import AsIf.Optimizations.OrderDistance
 
@@ -89,17 +90,6 @@ theorem serial (h : ∀ x ∈ xs, valid f x) :
 
 def total (f : Format) (l : List Nat) : Int := (l.map (signedVal f)).sum
 
-private theorem grows (ha : a ≤ f.inf) (hb : b ≤ f.inf) :
-    max a b ≤ fadd f .rn 0 a b := by
-  rw [OrderDistance.add_eq ha hb]
-  have grow (i : Nat) (hi : i ≤ f.inf)
-      (hz : value f.n i ≤ value f.n a + value f.n b) :
-      i ≤ round f 1 (value f.n a + value f.n b) := by
-    have h := round_mono f (by decide : 0 < 1) (by decide : 0 < 1)
-      (a := 1 * value f.n i) (b := value f.n a + value f.n b) (by omega)
-    rwa [round_exact f (by decide) hi] at h
-  exact Nat.max_le.mpr ⟨grow a ha (by omega), grow b hb (by omega)⟩
-
 private theorem zero_tree (tree : Tree f [] a u) : a = 0 ∧ u = 0 := by
   generalize he : ([] : List Nat) = l at tree
   induction tree with
@@ -135,65 +125,105 @@ private theorem exact_pad (ha : valid f a) (hb : valid f b) (hz : a = 0 ∨ b = 
     rw [zero_val]
     omega
 
-theorem Tree.error (tree : Tree f xs a u) (hu : u < f.inf) :
-    valid f a ∧ magnitude f a ≤ u ∧
-    2 * (signedVal f a - total f xs).natAbs ≤ (xs.length - 1) * spacing f.n u := by
+private theorem total_bound (f : Format) (xs : List Nat) :
+    (total f xs).natAbs ≤ ((xs.map (magnitude f)).map (value f.n)).sum := by
+  induction xs with
+  | nil => simp [total]
+  | cons x xs ih =>
+    rw [show total f (x :: xs) = signedVal f x + total f xs by simp [total],
+      List.map_cons, List.map_cons, List.sum_cons, ← signed_magnitude]
+    omega
+
+/-- A bound on every sublist in terms of *one* observed sum of
+magnitudes, with no common ordering requirement. -/
+private def Budget (f : Format) (xs : List Nat) (w : Nat) : Prop :=
+  ∀ ys, ys.Sublist xs →
+    2 * (total f ys).natAbs ≤ 2 * value f.n w + (ys.length - 1) * spacing f.n w
+
+private theorem budget {zs : List Nat} {w : Nat}
+    (B : OrderDistance.Sum f zs w) (hw : w < f.inf)
+    (p : (xs.map (magnitude f)).Perm zs) : Budget f xs w := by
+  intro ys sub
+  obtain ⟨t, perm, inB⟩ := List.exists_perm_sublist (sub.map (magnitude f))
+    p
+  have h := B.submass hw inB
+  rw [(perm.map (value f.n)).sum_nat, perm.length_eq, List.length_map] at h
+  exact Nat.le_trans (Nat.mul_le_mul_left 2 (total_bound f ys)) h
+
+private theorem Budget.drop {w : Nat} (bound : Budget f xs w) (sub : ys.Sublist xs) :
+    Budget f ys w := fun l q => bound l (q.trans sub)
+
+private theorem pad_valid (ha : valid f a) (hb : valid f b) (hz : a = 0 ∨ b = 0) :
+    valid f (fadd f .rn 0 a b) := by
+  obtain ⟨hw, hm, _⟩ := local_error ha hb
+  refine ⟨hw, ?_⟩
+  rw [hm]
+  rcases hz with rfl | rfl
+  · rw [zero_val, Int.zero_add, round_abs hb]
+    exact hb.2
+  · rw [zero_val, Int.add_zero, round_abs ha]
+    exact ha.2
+
+/-- At a join with d nontrivial additions, the two children have
+used at most the first d−1 steps together. Their signed sum before
+rounding is therefore at most the value at the end of the dth step
+in absolute value. Charge just that last gap for the new rounding. -/
+private theorem stepped {w : Nat} (tree : Tree f xs a u)
+    (bound : Budget f xs w) (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ 2 * (signedVal f a - total f xs).natAbs ≤ rise f.n w (xs.length - 1) := by
   induction tree with
   | empty =>
     have := f.room
     simp [valid, magnitude, total, zero_val]
     omega
-  | leaf h =>
-    simp [h, total]
+  | leaf h => simp [h, total]
   | @join l r a b u v left right L R =>
-    have h := grows left.unsigned.bound right.unsigned.bound
-    obtain ⟨hl, hr⟩ := Nat.max_le.mp h
-    obtain ⟨ha, ma, ea⟩ := L (by omega)
-    obtain ⟨hb, mb, eb⟩ := R (by omega)
-    let z := signedVal f a + signedVal f b
-    let y := fadd f .rn 0 u v
-    obtain ⟨hw, hm, he⟩ := local_error ha hb
-    have hz : z.natAbs ≤ value f.n u + value f.n v := by
-      have x := monotone f.nt ma
-      have y := monotone f.nt mb
-      rw [← signed_magnitude] at x y
-      unfold z
-      omega
-    have hm' : round f 1 z.natAbs ≤ y := by
-      rw [show y = _ from OrderDistance.add_eq left.unsigned.bound right.unsigned.bound]
-      exact round_mono f (by decide) (by decide) (by omega)
-    have bound := Nat.le_trans (Nat.le_of_eq hm) hm'
-    refine ⟨⟨hw, Nat.lt_of_le_of_lt bound hu⟩, bound, ?_⟩
-    have el := Nat.le_trans ea
-      (Nat.mul_le_mul_left _ (EFT.spacing_mono (n := f.n) hl))
-    have er := Nat.le_trans eb
-      (Nat.mul_le_mul_left _ (EFT.spacing_mono (n := f.n) hr))
-    have hadd : total f (l ++ r) = total f l + total f r := by
-      simp [total, List.sum_append]
-    rw [hadd, List.length_append]
-    by_cases le : l = []
+    rw [List.length_append] at safe
+    obtain ⟨ha, ea⟩ := L (bound.drop (List.sublist_append_left ..)) (by omega)
+    obtain ⟨hb, eb⟩ := R (bound.drop (List.sublist_append_right ..)) (by omega)
+    by_cases el : l = []
     · subst l
-      rw [exact_pad ha hb (.inl (zero_tree left).1)]
-      simp only [List.length_nil, Nat.zero_add, Nat.zero_sub, Nat.zero_mul] at el ⊢
-      omega
-    by_cases re : r = []
+      have hx := (zero_tree left).1
+      refine ⟨pad_valid ha hb (.inl hx), ?_⟩
+      rw [exact_pad ha hb (.inl hx), hx, zero_val, Int.zero_add, List.nil_append]
+      exact eb
+    by_cases er : r = []
     · subst r
-      rw [exact_pad ha hb (.inr (zero_tree right).1)]
-      simp only [List.length_nil, Nat.add_zero, Nat.zero_sub, Nat.zero_mul] at er ⊢
+      have hx := (zero_tree right).1
+      refine ⟨pad_valid ha hb (.inr hx), ?_⟩
+      rw [exact_pad ha hb (.inr hx), hx, zero_val, Int.add_zero, List.append_nil]
+      exact ea
+    let d := (l.length-1)+(r.length-1)
+    have len : l.length + r.length - 1 = d + 1 := by
+      have := List.length_pos_iff.mpr el
+      have := List.length_pos_iff.mpr er
+      unfold d
       omega
-    have hrnd := round_error f (by decide : 0 < 1) z.natAbs
-      (Nat.lt_of_le_of_lt hm' hu)
-    simp only [Nat.one_mul] at hrnd
+    have inner : 2 * ((signedVal f a + signedVal f b) - total f (l ++ r)).natAbs ≤
+        rise f.n w d := by
+      have h := rise_join f.nt w (l.length-1) (r.length-1)
+      rw [show total f (l ++ r) = total f l + total f r by simp [total, List.sum_append]]
+      unfold d
+      omega
+    have near : (signedVal f a + signedVal f b).natAbs ≤ value f.n (w+d+1) := by
+      have h := bound (l ++ r) (List.Sublist.refl _)
+      rw [List.length_append, len] at h
+      have step := (rise_bounds f.nt w (d+1)).1
+      rw [rise, ← Nat.add_assoc] at step
+      have mono := monotone f.nt (Nat.le_add_right w d)
+      have next := monotone f.nt (show w+d ≤ w+d+1 by omega)
+      unfold rise at inner
+      omega
+    rw [len, ← Nat.add_assoc] at safe
+    obtain ⟨endpt, loc⟩ := Grid.local_error f near safe
+    obtain ⟨hw, hm, he⟩ := local_error ha hb
     rw [hm] at he
-    have loc := Nat.le_trans hrnd (EFT.spacing_mono hm')
     rw [← he] at loc
-    have len : l.length + r.length - 1 = (l.length - 1) + (r.length - 1) + 1 := by
-      have := List.length_pos_iff.mpr le
-      have := List.length_pos_iff.mpr re
+    refine ⟨⟨hw, ?_⟩, ?_⟩
+    · rw [hm]
+      exact Nat.lt_of_le_of_lt endpt safe
+    · rw [List.length_append, len, rise_succ f.nt]
       omega
-    rw [len, Nat.add_mul, Nat.add_mul, Nat.one_mul]
-    unfold y at loc
-    omega
 
 private theorem total_perm (hp : xs.Perm ys) : total f xs = total f ys := by
   induction hp with
@@ -202,84 +232,50 @@ private theorem total_perm (hp : xs.Perm ys) : total f xs = total f ys := by
   | swap => simp [total]; omega
   | trans _ _ h1 h2 => exact h1.trans h2
 
-/-- A single reduction of the magnitudes bounds any signed tree,
-provided the word margin stays below the overflow encoding. -/
-theorem enclosure {zs : List Nat} {w : Nat} (A : Tree f xs a u)
-    (B : OrderDistance.Sum f (zs.map (magnitude f)) w) (p : zs.Perm xs)
-    (safe : w + (zs.length - 1) < f.inf) :
-    valid f a ∧ 2 * (signedVal f a - total f zs).natAbs ≤
-      (zs.length - 1) * spacing f.n (w + (zs.length - 1)) := by
-  have h := (OrderDistance.distance B A.unsigned (p.map (magnitude f))).2
-  rw [List.length_map] at h
-  obtain ⟨ha, _, he⟩ := A.error (Nat.lt_of_le_of_lt h safe)
-  rw [← p.length_eq, ← total_perm p] at he
-  exact ⟨ha, Nat.le_trans he (Nat.mul_le_mul_left _ (EFT.spacing_mono h))⟩
+variable {zs : List Nat} {w : Nat}
 
-/-- The checked magnitude tree may have a completely different
-order from both signed trees. -/
-theorem distance {zs : List Nat} {w : Nat} (A : Tree f xs a u) (B : Tree f ys b v)
-    (C : OrderDistance.Sum f (zs.map (magnitude f)) w)
-    (p : zs.Perm xs) (q : zs.Perm ys) (safe : w + (zs.length - 1) < f.inf) :
-    valid f a ∧ valid f b ∧ (signedVal f a - signedVal f b).natAbs ≤
-      (zs.length - 1) * spacing f.n (w + (zs.length - 1)) := by
+/-- Twice the absolute forward error of any signed tree is at most
+the value difference across d successive grid steps starting from
+any rounded sum of the magnitudes. The only size restriction here
+is the overflow check. -/
+theorem enclosure (A : Tree f xs a u) (C : OrderDistance.Sum f zs w)
+    (p : (xs.map (magnitude f)).Perm zs) (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ 2 * (signedVal f a - total f xs).natAbs ≤ rise f.n w (xs.length - 1) :=
+  stepped A (budget C (by omega) p) safe
+
+/-- The signed tree and the magnitude reduction may have different
+orders. For p-bit precision, f.n = 2^(p-1), so this gives (length−1)
+times unit roundoff times the *computed* 1-norm. -/
+theorem forward (A : Tree f xs a u) (C : OrderDistance.Sum f zs w)
+    (p : (xs.map (magnitude f)).Perm zs)
+    (normal : f.n ≤ w) (limit : xs.length-1 ≤ f.n)
+    (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ 2 * f.n * (signedVal f a - total f xs).natAbs ≤
+      (xs.length-1) * value f.n w := by
   obtain ⟨ha, ea⟩ := enclosure A C p safe
-  obtain ⟨hb, eb⟩ := enclosure B C q safe
-  exact ⟨ha, hb, by omega⟩
+  rw [Nat.mul_comm 2 f.n, Nat.mul_assoc]
+  exact ⟨ha, Nat.le_trans (Nat.mul_le_mul_left _ ea) (rise_relative f.nt normal limit)⟩
 
-/-- Save half a spacing when the checked tree matches the speculative
-one and its interval crosses a spacing boundary. -/
-theorem paired (A : Tree f xs a u) (B : Tree f ys b v)
-    (p : xs.Perm ys) (safe : u + (xs.length - 1) < f.inf) :
-    valid f a ∧ valid f b ∧ 2 * (signedVal f a - signedVal f b).natAbs ≤
-      (xs.length - 1) * (spacing f.n u + spacing f.n (u + (xs.length - 1))) := by
-  obtain ⟨ha, _, ea⟩ := A.error (by omega)
-  obtain ⟨hb, eb⟩ := enclosure B A.unsigned p safe
-  rw [Nat.mul_add]
-  exact ⟨ha, hb, by omega⟩
+/-- Any two signed summations, certified by a third, independent
+summation of the magnitudes. -/
+theorem distance (A : Tree f xs a u) (B : Tree f ys b v)
+    (C : OrderDistance.Sum f zs w) (p : xs.Perm ys) (q : (xs.map (magnitude f)).Perm zs)
+    (safe : w + (xs.length - 1) < f.inf) :
+    valid f a ∧ valid f b ∧ (signedVal f a - signedVal f b).natAbs ≤
+      rise f.n w (xs.length - 1) := by
+  obtain ⟨ha, ea⟩ := enclosure A C q safe
+  have e := enclosure B C ((p.symm.map _).trans q) (by rwa [← p.length_eq])
+  rw [← p.length_eq, ← total_perm p] at e
+  exact ⟨ha, e.1, by have := e.2; omega⟩
 
-variable {m d : Nat}
-
-/-- After at most half a binade of steps, the *average* of the
-two endpoint spacings is at most one relative spacing of the lower
-endpoint. In the crossing case a factor 3/2 is absorbed by how high
-within the first binade the lower endpoint must already be. -/
-theorem spacing_pair (hm : 0 < m) (hu : m ≤ u) (hd : 2*d ≤ m) :
-    m * (spacing m u + spacing m (u+d)) ≤ 2 * value m u := by
-  have base := Nat.div_add_mod u m
-  have below := Nat.mod_lt u hm
-  have hp : 0 < u / m := (Nat.div_pos hu hm)
-  have low : u+d = m * (u/m) + (u%m + d) := by omega
-  have grid : value m u = (m + u % m) * spacing m u := by
-    simp [value, Nat.ne_of_gt hp]
-  rw [grid, ← Nat.mul_assoc]
-  by_cases h : u % m + d < m
-  · have eq : spacing m (u+d) = spacing m u := by
-      rw [spacing, low, Nat.mul_add_div hm, Nat.div_eq_of_lt h, Nat.add_zero, spacing]
-    rw [eq, ← Nat.two_mul, ← Nat.mul_assoc]
-    exact Nat.mul_le_mul_right _ (by omega)
-  · have hi : u+d = m * (u/m+1) + (u%m + d - m) := by
-      rw [Nat.mul_succ]
-      omega
-    have eq : spacing m (u+d) = 2 * spacing m u := by
-      rw [spacing, hi, Nat.mul_add_div hm, Nat.div_eq_of_lt (show u%m+d-m < m by omega),
-        Nat.add_zero, Nat.add_sub_cancel, spacing, ← Nat.pow_succ', Nat.succ_eq_add_one, Nat.sub_add_cancel hp]
-    rw [eq, show spacing m u + 2 * spacing m u = 3 * spacing m u by omega,
-      ← Nat.mul_assoc]
-    exact Nat.mul_le_mul_right _ (by omega)
-
-/-- Normal magnitude sums give a guard with a coefficient independent
-of the row's data. For binary64, d = length-1 and m = 2^52. -/
 theorem relative (A : Tree f xs a u) (B : Tree f ys b v)
-    (p : xs.Perm ys) (normal : f.n ≤ u)
-    (limit : 2 * (xs.length - 1) ≤ f.n) (safe : u + (xs.length - 1) < f.inf) :
+    (C : OrderDistance.Sum f zs w) (p : xs.Perm ys) (q : (xs.map (magnitude f)).Perm zs)
+    (normal : f.n ≤ w) (limit : xs.length - 1 ≤ f.n)
+    (safe : w + (xs.length - 1) < f.inf) :
     valid f a ∧ valid f b ∧
-      f.n * (signedVal f a - signedVal f b).natAbs ≤ (xs.length - 1) * value f.n u := by
-  obtain ⟨ha, hb, he⟩ := paired A B p safe
-  have left := Nat.mul_le_mul_left f.n he
-  have right := Nat.mul_le_mul_left (xs.length-1) (spacing_pair f.nt normal limit)
-  rw [Nat.mul_left_comm _ 2, Nat.mul_left_comm f.n (xs.length - 1)] at left
-  rw [Nat.mul_left_comm (xs.length - 1) 2] at right
-  exact ⟨ha, hb, by omega⟩
+      f.n * (signedVal f a - signedVal f b).natAbs ≤ (xs.length - 1) * value f.n w := by
+  obtain ⟨ha, hb, he⟩ := distance A B C p q safe
+  exact ⟨ha, hb, Nat.le_trans (Nat.mul_le_mul_left _ he) (rise_relative f.nt normal limit)⟩
 
 /-!
 Why the error bound uses the spacing after a word increment. This
@@ -339,6 +335,71 @@ theorem absorbed :
     exact .join (.leaf (x := 30) (by decide)) huge
   · rw [List.length_cons, List.length_replicate]
     decide
+
+/-- Rump (Computable backward error bounds, Lemma 2) gives this
+tie family. In binary64 it attains the coefficient in
+`forward` for every permitted length. Folding from one swallows
+each 2⁻⁵³. This witnesses sharpness for one forward error. The optimal
+two-tree coefficient is a separate question. -/
+theorem equality (d : Nat) (limit : d ≤ binary64.n) :
+    let one := 0x3ff0000000000000
+    let xs := one :: List.replicate d 0x3ca0000000000000
+    Tree binary64 xs one one ∧ binary64.n ≤ one ∧
+    one + (xs.length - 1) < binary64.inf ∧ xs.length - 1 ≤ binary64.n ∧
+    2 * binary64.n * (signedVal binary64 one - total binary64 xs).natAbs =
+      (xs.length - 1) * value binary64.n one := by
+  let f := binary64
+  let c := 0x3ff0000000000000
+  let h := 0x3ca0000000000000
+  have add : fadd f .rn 0 c h = c := by decide +kernel
+  have append (j : Nat) :
+      c :: List.replicate (j+1) h = (c :: List.replicate j h) ++ [h] := by
+    simp only [← List.replicate_append_replicate, List.replicate_one, List.cons_append]
+  have both (j : Nat) :
+      Tree f (c :: List.replicate j h) c c ∧
+      total f (c :: List.replicate j h) = signedVal f c + ↑j * signedVal f h := by
+    induction j with
+    | zero =>
+      have t := Tree.leaf (show valid f c by unfold valid; decide +kernel)
+      rw [show magnitude f c = c by decide +kernel] at t
+      exact ⟨t, by simp [total]⟩
+    | succ j ih =>
+      rw [append j]
+      have t := ih.1.join (Tree.leaf (show valid f h by unfold valid; decide +kernel))
+      rw [show magnitude f h = h by decide +kernel, add] at t
+      refine ⟨t, ?_⟩
+      rw [show total f ((c :: List.replicate j h) ++ [h]) =
+          total f (c :: List.replicate j h) + signedVal f h by simp [total, List.sum_append, Int.add_assoc],
+        ih.2, Int.natCast_succ, Int.add_mul, Int.one_mul]
+      omega
+  dsimp only
+  refine ⟨(both d).1, by decide, ?_, ?_, ?_⟩
+  · rw [List.length_cons, List.length_replicate, Nat.add_sub_cancel]
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_left limit _)
+      (by decide)
+  · simpa using limit
+  · rw [(both d).2, List.length_cons, List.length_replicate, Nat.add_sub_cancel,
+      (show ∀ a b : Int, a - (a + b) = -b by intros; omega), Int.natAbs_neg, Int.natAbs_mul, Int.natAbs_natCast,
+      Nat.mul_left_comm]
+    exact congrArg (d * ·) (show 2 * binary64.n * (signedVal f h).natAbs =
+      value binary64.n c by decide +kernel)
+
+set_option exponentiation.threshold 4096 in
+/-- Rump, Computable backward error bounds, Lemma 1. With u=2⁻⁵³
+the inputs are 1−4u, four copies of u(1+8u)/2, and u(1+8u).
+Summing in reverse gives a norm just below one. Five copies
+of the gap there are too small for twice the forward error.
+The interval crossing one gives a valid upper bound. -/
+theorem crossing :
+    let f := binary64
+    let x := 0x3c90000000000004
+    let xs := [0x3feffffffffffffc, x, x, x, x, 0x3ca0000000000004]
+    let a := xs.foldl (fadd f .rn 0) 0
+    let w := (xs.reverse.map (magnitude f)).foldl (fadd f .rn 0) 0
+    let error := (signedVal f a - total f xs).natAbs
+    a = 0x3ff0000000000001 ∧ w = 0x3fefffffffffffff ∧
+    5 * spacing f.n w < 2 * error ∧ 2 * error ≤ rise f.n w 5 := by
+  decide +kernel
 
 end Witness
 
