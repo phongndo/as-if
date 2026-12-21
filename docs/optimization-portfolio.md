@@ -111,6 +111,17 @@ recognizes a sole narrowing observer. Compare transposed ordered lanes,
 scalar fallbacks and both input product precisions. Both ordered passes
 now [exclude x87](ordered-llvm.md#excess-precision-with-sse2-disabled).
 
+### Omit an unobservable log-sum
+
+The [two sharp bounds](ordered-loss.md#exactly-when-can-the-sum-be-replaced-by-one)
+test whether one unit and bounded tails always narrow to one. A
+log-softmax helper could keep the shifted logits and return +0
+without computing the exponentials or logarithm. Compare against
+the pinned ggml CPU helper, including the cost of testing the gap,
+the stores, and failures on ordinary logits. For automatic use the
+compiler would need a bound on the selected libm and a contract
+excluding observable side effects. Speed and hit rates remain open.
+
 ## 2. Eliminate divisions in decision code
 
 * **Opportunity.** When only a comparison is observable, a compiler can

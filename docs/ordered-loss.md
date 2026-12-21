@@ -115,3 +115,30 @@ implementation. An application needs a valid bound on its actual
 terms. The theorem does not state that the real sum rounds to 1,
 that the double result is 1 or that the same conditions suffice
 under reassociation.
+
+### Executable boundary checks
+
+The [C guard](../kernels/one_plus.h) converts the two inputs to
+binary64, checks the mass first and then uses the difference of
+two positive encodings. When m is positive a passing mass check
+implies u ≤ 2⁻²⁴. Thus the integer product fits in 57 bits. The
+[boundary generator](../tests/kernels/one_plus.py) inverts each
+inequality by integer division, including parity of its last allowed
+increment, and rounds the tighter cutoff down to binary32.
+
+Clang 23.1.5 and GCC on z agreed with that generator immediately
+below, at and above the cutoff for every m from 1 through 65,535.
+The [native fold](../tests/kernels/one_plus.c) also tested every
+position through m = 256. In an extended Clang run it tested both
+ends at all those widths through 65,535, plus both sides of the
+following equalities.
+
+* m = 177, u = 3033169 × 2⁻⁵³ meets the mass limit exactly.
+* m = 2²⁷, u = 3 × 2⁻⁵³ meets the step limit exactly.
+
+Incrementing m breaks the guarantee in each case. The corpus
+deliberately repeats some boundary cases. Counts of false accepts
+upon removing a test are diagnostics on those records, without
+interpretation as incidence rates. The C compilation and the
+connection to the Lean operations are tested, with no formal
+verification of the emitted instructions.

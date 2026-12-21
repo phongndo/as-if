@@ -44,3 +44,12 @@ loss-orders: | build
 	clang $(FLAGS) -fno-builtin-expf -fno-builtin-logf tests/kernels/loss.c \
 		-lmpfr -lgmp -lm -o build/rows-loss
 	python3 -BO benchmarks/rows_loss.py build/rows-loss
+
+.PHONY: one-plus one-plus-full
+check portable-kernels: one-plus
+build/one-plus: tests/kernels/one_plus.c kernels/one_plus.h tests/kernels/ordered_sum.mk Makefile | build
+	clang $(FLAGS) -Ikernels $< -lm -o $@
+one-plus: build/one-plus
+	python3 -BO tests/kernels/one_plus.py $<
+one-plus-full: build/one-plus
+	python3 -BO tests/kernels/one_plus.py $< --full

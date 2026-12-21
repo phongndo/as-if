@@ -20,7 +20,7 @@ float square_mean(const float *x, unsigned n) { return as_if_square_mean(x, n); 
 
 def headers(root, expected):
     # Keep each negative control independent. An error in the first
-    # header should not hide a missing check in the other.
+    # header should not hide a missing check in another.
     src = root / "ordered.c"
     src.write_text(HEADERS)
     obj = root / "headers.o"
@@ -30,7 +30,7 @@ def headers(root, expected):
         run(*args, "-c", src, "-o", obj)
         run(cc, "-march=x86-64", "-O2", HERE / "excess.c", obj, "-lm", "-o", exe)
         require(run(exe) == expected, (cc, "header arithmetic"))
-        for name in ("ordered_sum", "square_mean"):
+        for name in ("ordered_sum", "square_mean", "one_plus"):
             result = subprocess.run(
                 [*args, "-mno-sse2", "-E", "-x", "c", "-"],
                 input=f'#include "{name}.h"\n'.encode(),

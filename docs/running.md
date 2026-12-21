@@ -455,6 +455,11 @@ integer and Decimal reference. Use `python3 -BO benchmarks/rows_loss.py
 build/rows-loss --host` to require the same scalar libm results as
 on z. Other libm versions can legitimately differ.
 
+Use `make one-plus` for the boundary inversion and short ordered
+sums. `make one-plus-full` additionally executes both orders at
+every length through 65,536 classes and the long equality witnesses.
+The second command exercises billions of individual additions.
+
 ### Compare scalar builds
 
 Use z and the pinned x86-64 shell. Start with `make oracle-coverage

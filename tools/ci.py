@@ -314,6 +314,10 @@ BY_TARGET = {
         "sweep unit coverage complete",
         "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",
     ),
+    "one-plus": (
+        "dropping the mass and step limits gave false accepts 516 405",
+        "OnePlus boundaries checked 196810 records sha256=2268420a8f28a9f292f09be4a2796d1d1c157aec2e8d8354c1c6ae933bead3af",
+    ),
     "loss-orders": (
         "Loss controls matched MPFR real intervals and both rounded operation orders",
     ),
