@@ -2,12 +2,12 @@
 
 import ctypes as ct
 import hashlib
-import shutil
 import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import nv_q8 as q
 from nv_q8 import require
@@ -15,8 +15,11 @@ from nv_q8_direct import compiler
 from reference_import import references
 from trial import digest
 
-with references("llvm", "pin"):
-    import pin
+if TYPE_CHECKING:
+    from tests.llvm import pin
+else:
+    with references("llvm", "pin"):
+        import pin
 
 ARMS = ("ggml", "pack", "row", "merge")
 LIBRARIES = {n: Path(f"build/{n}.so") for n in ("nvpm", "nvpm-alt")}
@@ -148,7 +151,7 @@ def provenance():
 
 def build_info(objects):
     tools = {
-        name: digest(Path(shutil.which(name)).read_bytes())
+        name: digest(q.executable(name).read_bytes())
         for name in ("llc", "llvm-objcopy")
     }
     return (

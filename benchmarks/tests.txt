@@ -101,6 +101,7 @@ test_nv_q8_evidence.DotStudies.test_wrong_plugin
 test_nv_q8_evidence.DotStudies.test_wrong_prefix
 test_nv_q8_evidence.DotStudies.test_wrong_source
 test_nv_q8_evidence.DotStudies.test_wrong_tree
+test_nv_q8_work.Work.test_missing_tool_or_entry
 test_nv_q8_work.Work.test_pack_poison
 test_nv_q8_work.Work.test_same_shape_different_weights
 test_nv_q8_work.Work.test_stream_strides

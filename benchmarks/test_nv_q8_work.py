@@ -2,7 +2,9 @@
 
 import struct
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import nv_q8 as q
 
@@ -21,6 +23,25 @@ class Work(unittest.TestCase):
         return SimpleNamespace(raw=src, packed=tile, copies=copies, blocks=4), q.Buffer(
             copies * len(self.expected)
         )
+
+    def test_missing_tool_or_entry(self):
+        with (
+            patch.object(q.shutil, "which", return_value=None),
+            self.assertRaisesRegex(FileNotFoundError, "llama-cli"),
+        ):
+            q.runtime()
+        # With just one arm, sorting addresses does not catch a null.
+        lib = SimpleNamespace(
+            measure=SimpleNamespace(),
+            pack_matrix=SimpleNamespace(),
+            ggml=SimpleNamespace(),
+        )
+        with (
+            patch.object(q.ct, "CDLL", return_value=lib),
+            patch.object(q.ct, "cast", return_value=q.PTR()),
+            self.assertRaisesRegex(ValueError, "null function address: ggml"),
+        ):
+            q.load(Path("unused.so"), ("ggml",))
 
     def test_pack_poison(self):
 

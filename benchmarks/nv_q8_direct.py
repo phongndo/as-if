@@ -1,6 +1,5 @@
 """Time matching x86 dot paths on the original and prepacked GGUF data."""
 
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -21,7 +20,7 @@ def schedule():
 
 
 def compiler():
-    wrapper = Path(shutil.which("clang"))
+    wrapper = q.executable("clang")
     binary = Path(
         subprocess.check_output(["clang", "-print-prog-name=clang"], text=True).strip()
     ).resolve(strict=True)

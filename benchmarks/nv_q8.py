@@ -6,25 +6,30 @@ import hashlib
 import os
 import shutil
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from paired_evidence import counters
 from reference_import import references
 from trial import Buffer, Session, digest
 
-with references(
-    "inference/inkling",
-    "ggml_probe",
-    "q8_ref",
-    "project",
-    "state",
-    "test_state",
-    "controls",
-    "test_q8",
-):
-    import ggml_probe
-    import q8_ref
-    import test_q8
-    from state import require
+if TYPE_CHECKING:
+    from tests.inference.inkling import ggml_probe, q8_ref, test_q8
+    from tests.inference.inkling.state import require
+else:
+    with references(
+        "inference/inkling",
+        "ggml_probe",
+        "q8_ref",
+        "project",
+        "state",
+        "test_state",
+        "controls",
+        "test_q8",
+    ):
+        import ggml_probe
+        import q8_ref
+        import test_q8
+        from state import require
 
 SEEDS = {11: 12, 29: 14, 47: 17}
 ROWS = 2304
@@ -102,8 +107,15 @@ def fixtures(root):
     return truth
 
 
+def executable(name: str) -> Path:
+    path = shutil.which(name)
+    if not path:
+        raise FileNotFoundError(f"required program unavailable: {name}")
+    return Path(path)
+
+
 def runtime():
-    d = Path(shutil.which("llama-cli")).resolve().parent
+    d = executable("llama-cli").resolve().parent
     cpu = d / "libggml-cpu-zen4.so"
     base = d.parent / "lib" / "libggml-base.so"
     require(
@@ -125,7 +137,10 @@ def load(p, arms=ARMS):
         f = getattr(lib, name)
         f.argtypes = SIGNATURE
         f.restype = ct.c_size_t
-        addrs.append(ct.cast(f, PTR).value)
+        address = ct.cast(f, PTR).value
+        if not address:
+            raise ValueError(f"null function address: {name}")
+        addrs.append(address)
     require(
         len(set(addrs)) == len(arms)
         and addrs == sorted(addrs, reverse=p.stem.endswith("-alt")),
