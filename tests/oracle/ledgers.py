@@ -9,8 +9,7 @@ from sweep import DOMAIN, digest, inspect
 HERE = Path(__file__).parent / "evidence/full"
 # Review this binding when adding or replacing coverage. It covers all
 # source/binary/ledger triples, including their association to functions.
-INDEX = "01bbdaff459b11df7ebea34b7b14bf8944871221aa7a23f70a4b79c16d79cf0b"
-PENDING = {"k1ef"}
+INDEX = "1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef"
 
 
 def verify():
@@ -34,8 +33,7 @@ def verify():
         print(name, revision[:8], f"checked={DOMAIN}", *facts.split()[:2])
     if (
         len(set(FUNCTIONS)) != len(FUNCTIONS)
-        or seen & PENDING
-        or seen | PENDING != set(FUNCTIONS)
+        or seen != set(FUNCTIONS)
         or seen != {path.stem for path in HERE.glob("*.gz")}
     ):
         raise ValueError("coverage archive list mismatch")

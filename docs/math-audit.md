@@ -251,6 +251,14 @@ from `adaa2ebb` with Clang 23.1.5, FLINT 3.6.0 and MPFR 4.2.2.
 The target is the x86-64 C scalar kernel under strict arithmetic
 at `-O2 -mfma -ffp-contract=off -fno-fast-math -fno-lto`.
 
+All 100 names now have an individual full-domain record across nine
+source revisions. The final addition, `k1ef` at `958441d8`, used
+Arb's scaled K₁ directly on finite positive inputs. The reference
+assigns +∞ to both zeros, +0 to +∞ and NaN to negatives and NaNs.
+All 512 shards passed without refinement or signaling outputs.
+Rechecking the compressed ledger reproduced the live summary.
+The index alone cannot transfer any of these results between builds.
+
 **Independently verified by exhaustive comparison under that contract**
 for Softplus, LogSigmoid, Mish and the normal CDF. Each had zero
 mismatches, zero unresolved references, zero signaling outputs and no

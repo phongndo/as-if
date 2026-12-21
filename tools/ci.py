@@ -311,7 +311,7 @@ BY_TARGET = {
     ),
     "oracle-coverage": (
         "sweep unit coverage complete",
-        "individually complete ledgers for 99 of 100 functions, index=01bbdaff459b11df7ebea34b7b14bf8944871221aa7a23f70a4b79c16d79cf0b",
+        "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",
     ),
     "oracle-trace": (
         "Oracle trace checked 2402 integer powers by exact division",
