@@ -80,11 +80,17 @@ build/wide-root-x86_64.o: kernels/x86_64/wide_root.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-wide-root: tests/kernels/wide_root.cpp tests/colab/root_oracle.h tests/kernels/live.h build/wide-root-x86_64.o kernels/targets.mk | build
-	clang++ -std=c++17 $(filter-out -std=c11,$(FLAGS)) -mavx512f $< build/wide-root-x86_64.o -o $@
+build/wide-parallel-x86_64.o: kernels/x86_64/wide_parallel.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
 
-wide-root-text: proof build/wide-root-x86_64.o build/test-wide-root
+WIDE_LEAVES := build/wide-root-x86_64.o build/wide-parallel-x86_64.o
+build/test-wide-root: tests/kernels/wide_root.cpp tests/colab/root_oracle.h tests/kernels/live.h $(WIDE_LEAVES) kernels/targets.mk | build
+	clang++ -std=c++17 $(filter-out -std=c11,$(FLAGS)) -mavx512f $< $(WIDE_LEAVES) -o $@
+
+wide-root-text: proof $(WIDE_LEAVES) build/test-wide-root
 	python3 tools/check_text.py AsIf.X86.WideRootLeaf.bytes as_if_wide_root8 build/wide-root-x86_64.o build/test-wide-root
+	python3 tools/check_text.py AsIf.X86.WideParallelLeaf.bytes as_if_wide_parallel8 build/wide-parallel-x86_64.o build/test-wide-root
 	./build/test-wide-root
 wide-root-full: wide-root-text
 	./build/test-wide-root --full

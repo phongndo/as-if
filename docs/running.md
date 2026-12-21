@@ -156,7 +156,7 @@ takes longer. Each `--current` also checks source identities, trial
 coverage, the saved listing and the device transcript. None of
 these commands executes CUDA. Use `make direct8 direct16 direct-full
 wide-root-text wide-root-full` on z for AVX2/FMA, AVX-512 and the
-eight-lane widening leaf. The full sweeps test contiguous words.
+serial and parallel eight-lane widening leaves. The full sweeps test contiguous words.
 For the second compiler use `gcc` in place of `clang` on the
 `make -Bn direct8 direct16` compile lines with separate output names,
 then run each with and without `--full`.

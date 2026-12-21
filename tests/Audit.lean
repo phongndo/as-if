@@ -741,9 +741,15 @@ run_cmd do
 #print axioms AsIf.WideIEEE.narrow_at
 #print axioms AsIf.WideParallel.bounds
 #print axioms AsIf.WideParallel.positive
+#print axioms AsIf.X86.WideRootLeaf.widen_eq
+#print axioms AsIf.X86.WideRootLeaf.sqrt_eq
+#print axioms AsIf.X86.WideRootLeaf.div_eq
 #print axioms AsIf.X86.WideRootLeaf.positive
 #print axioms AsIf.X86.WideRootLeaf.decode
 #print axioms AsIf.X86.WideRootLeaf.run
+#print axioms AsIf.X86.WideParallelLeaf.positive
+#print axioms AsIf.X86.WideParallelLeaf.decode
+#print axioms AsIf.X86.WideParallelLeaf.run
 #print axioms AsIf.DirectLate.seed_of_gap
 #print axioms AsIf.DirectLate.candidate
 #print axioms AsIf.DirectLate.scaled_range_of_gap

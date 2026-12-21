@@ -165,6 +165,7 @@ import AsIf.Optimizations.WideRoot
 import AsIf.Optimizations.WideIEEE
 import AsIf.Optimizations.WideParallel
 import AsIf.Optimizations.WideX86
+import AsIf.Optimizations.WideParallelX86
 import AsIf.Optimizations.RootCuts
 import AsIf.Optimizations.RootAffine
 import AsIf.Optimizations.LinearOrbit

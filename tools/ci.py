@@ -122,7 +122,8 @@ BY_TARGET = {
     ),
     "wide-root-text": (
         "as_if_wide_root8: 41 bytes, SHA-256 12a14d75333e5ba915f5cc850d90195d3b5d891d72d7ad8c5f5dc54b790ae4d6 (Lean, build/wide-root-x86_64.o, 1 linked + mapped)",
-        "wide root AVX-512 positive finite=25167855 integer failures=0",
+        "as_if_wide_parallel8: 47 bytes, SHA-256 ce3ca5e927eccb1aa829e57fd86d337509cd1718d08eead7ad23efb3f53d52f3 (Lean, build/wide-parallel-x86_64.o, 1 linked + mapped)",
+        "serial and parallel wide root AVX-512 positive finite=25167855 integer failures=0",
     ),
     "direct8": (
         "direct8 seeds=16777216 bound=6/16384 errors=0",
