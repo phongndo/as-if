@@ -30,6 +30,7 @@ class ShiftedStudy(unittest.TestCase):
         for name, n, example, losses in (
             ("shifted", 180, "bench-shift-full-queries-vs-permute-s47", 0),
             ("shifted-network", 270, "bench-network-full-network-vs-ordered-s11", 15),
+            ("shifted-levels", 588, "bench-levels-gcc-tiny-direct-vs-pivots-s11", 30),
             (
                 "shifted-compilers",
                 504,

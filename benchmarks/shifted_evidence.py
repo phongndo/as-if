@@ -95,6 +95,29 @@ TRIALS = {
             ("offsets", "packmask"),
         ),
     ),
+    "shifted-levels": Plan(
+        "d7f222a51a4335b19c45adbf47e0bdeab5e7dc48",
+        "6d3ca84e8ffdd55fbf74941a21260f6942b215c826fbc9cdc93ae9a3f2361c20",
+        "4fb87cb6a3738fc1d785ee12345962f265da1edd11ecbbaf6d9d42c604046c44",
+        "5711076f91b3e0c3f0a13561348e2a49c4182fddd80a7b6bf6014289cb1edb7f",
+        "--levels --cpu 14 --out .local/lead/shifted-z-4b",
+        (
+            "bench-levels-clang",
+            "bench-levels-clang-alt",
+            "bench-levels-gcc",
+            "bench-levels-gcc-alt",
+        ),
+        CONTROLS,
+        (
+            ("ordered", "shuffled"),
+            ("twoheap", "direct"),
+            ("direct", "shuffled"),
+            ("shuffled", "pivots"),
+            ("shuffled", "upper"),
+            ("direct", "pivots"),
+            ("direct", "upper"),
+        ),
+    ),
 }
 
 
@@ -358,7 +381,7 @@ def main():
                     *counts[name],
                     sep="\t",
                 )
-    require(comparisons == 954, "shifted comparison count")
+    require(comparisons == 1542, "shifted comparison count")
     print(
         f"Verified {comparisons * 30:,} paired blocks in {comparisons} comparisons "
         f"across {len(paths)} shifted archives"
