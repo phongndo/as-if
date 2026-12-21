@@ -1,13 +1,12 @@
 """Replay the quotient study using recorded data only, without executing LLVM."""
 
 import argparse
-import gzip
 import json
 from collections import defaultdict
 from pathlib import Path
 
 from evidence import interval
-from passes import show
+from passes import archive, show
 from quotient import LAYOUTS, SEEDS, SUITES, matrix
 from record import digest, load, require, validate
 
@@ -52,7 +51,7 @@ def compiler(m):
         m["study"] == "quotient" and checksum(m["inputs"]) == FIXTURES,
         "wrong pass or fixtures",
     )
-    show(m)
+    show(m, retained="quotient")
 
 
 def measurements(m, suite, data):
@@ -96,9 +95,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true")
     args = p.parse_args()
-    compiler(
-        json.loads(gzip.decompress((ROOT / "passes-quotient.json.gz").read_bytes()))
-    )
+    compiler(archive("quotient"))
     total, data = 0, {}
     for suite in SUITES:
         m = validate(load(ROOT / f"quotient-{suite}.tar.gz"))

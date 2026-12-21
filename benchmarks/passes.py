@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import json
+import math
 import os
 import random
 import re
@@ -74,6 +75,26 @@ STUDIES = {
     "quotient": QUOTIENT,
     "bfone": BFONE,
     "hypot_cbrt": HYPOT_CBRT,
+}
+# SHA-256 of json.dumps(manifest, sort_keys=True). This binds the host, revision,
+# LLVM, plugin, fixture bytes and every observation, independent of gzip metadata.
+RETAINED = {
+    "original": (
+        "passes.json.gz",
+        "b2d586586103c3f68ea2360e7f9178227c6f29782c50a1cee6ae36e6c0958b39",
+    ),
+    "hypot_cbrt": (
+        "passes-hypot.json.gz",
+        "12247526290cf4cbef4a62a0f4e541fe9e1bd4b19e035aa899964f9cbbfd0054",
+    ),
+    "quotient": (
+        "passes-quotient.json.gz",
+        "ca908cda09f5f831c54174740dd49be33d76bb0f350a4c88812958c886d65256",
+    ),
+    "bfone": (
+        "passes-bfone.json.gz",
+        "13d52b413655e8544ea6c75a96d120c83e61ac7c981a46ed9d86b487eb0a7be2",
+    ),
 }
 FUNCTION = re.compile(r"^define [^@\n]*@(\w+)\([^\n]*\{.*?^}", re.MULTILINE | re.DOTALL)
 ALLOWED_LIBCALLS = {"hypotf", "hypot", "hypot3f", "hypot3", "cbrtf", "cbrt"}
@@ -167,18 +188,37 @@ def prepare(stem, cases=CASES):
     }
 
 
-def wall(line):
-    values = re.findall(r"([0-9]+\.[0-9]+)\s+\(\s*[0-9.]+%\)", line)
-    require(values, f"unexpected -time-passes output: {line}")
-    return float(values[-1])
+# LLVM 23 prints user and/or system CPU time, combined CPU time and wall
+# time. A column contains seconds and a percentage of its corresponding total.
+COLUMN = re.compile(r"([0-9]+\.[0-9]{4}) +\( *([0-9]{1,3}\.[0-9])%\) +")
+
+
+def wall(line, target):
+    seconds = []
+    pos = 0
+    while column := COLUMN.match(line, pos):
+        value = float(column[1])
+        require(
+            math.isfinite(value) and float(column[2]) <= 100,
+            f"invalid timings for {target}: {line}",
+        )
+        seconds.append(value)
+        pos = column.end()
+    require(
+        len(seconds) in (3, 4) and line[pos:] == target,
+        f"invalid timings for {target}: {line}",
+    )
+    return seconds[-1]
 
 
 def pass_name(pipeline, control):
     if control:
         return "NoOpFunctionPass"
     if pipeline in ("as-if-bfone", "as-if-bfpack"):
-        return "BFOnePass"
-    return "OddPass" if pipeline == "as-if-odd" else "AsIfPass"
+        return "asif::BFOnePass"
+    if pipeline == "as-if-odd":
+        return "asif::OddPass"
+    return "(anonymous namespace)::AsIfPass"
 
 
 def timed(info, control):
@@ -189,7 +229,7 @@ def timed(info, control):
         s.strip() for s in result.stderr.splitlines() if s.rstrip().endswith(target)
     ]
     require(len(lines) == 1, f"missing or ambiguous {target}: {result.stderr[:800]}")
-    wall(lines[0])
+    wall(lines[0], target)
     return lines[0]
 
 
@@ -241,36 +281,73 @@ def measure(out, cpu, study):
     session.finish()
 
 
-def show(m):
+def read_manifest(path):
+    def unique(pairs):
+        fields = dict(pairs)
+        require(len(fields) == len(pairs), "duplicate pass manifest field")
+        return fields
+
+    data = path.read_bytes()
+    return json.loads(
+        gzip.decompress(data) if path.suffix == ".gz" else data,
+        object_pairs_hook=unique,
+    )
+
+
+def archive(study):
+    return read_manifest(Path(__file__).with_name("evidence") / RETAINED[study][0])
+
+
+def show(m, *, retained=None):
+    # The first study predates the study field.
+    study = m.get("study", "original")
+    require(study in STUDIES and retained in (None, study), "unexpected study")
     host(m)
-    cases = STUDIES[m.get("study", "original")]
+    require(
+        "LLVM version " in m["opt"]
+        and not m["runs"]
+        and set(m["libraries"]) == {str(PLUGIN)}
+        and re.fullmatch("[0-9a-f]{64}", m["libraries"][str(PLUGIN)]["sha256"]),
+        "unexpected compiler or plugin",
+    )
+    cases = STUDIES[study]
     require(set(m["inputs"]) == set(cases), "wrong pass fixtures")
-    if cases is BFONE:
-        matched(m["inputs"])
     rows = m["pass_observations"]
     require([(k, a) for k, a, _ in rows] == list(orders(cases)), "incomplete sequence")
+    summary = []
     for name, (pipeline, copies, functions, sites, _) in cases.items():
         info = m["inputs"][name]
         require(
             (info["pipeline"], info["copies"], info["functions"], info["sites"])
-            == (pipeline, copies, functions, sites),
-            "unexpected inputs",
+            == (pipeline, copies, functions, sites)
+            and info.get("file") == f"build/cost-{name}.bc"
+            and all(
+                re.fullmatch("[0-9a-f]{64}", info.get(key, ""))
+                for key in ("source", "bitcode", "transformed")
+            ),
+            f"unexpected pass fixtures for {name}",
         )
         values = {}
         for arm in ("pass", "noop"):
             target = pass_name(pipeline, arm == "noop")
             samples = [
-                wall(line)
-                for k, a, line in rows
-                if (k, a) == (name, arm) and line.endswith(target)
+                wall(line, target) for k, a, line in rows if (k, a) == (name, arm)
             ]
-            require(len(samples) == 30 and min(samples) >= 0, "invalid timings")
             values[arm] = statistics.median(samples)
         us = values["pass"] * 1e6 / copies
-        print(
+        summary.append(
             f"{name}: {copies} copies, median {1000 * values['pass']:.2f} ms "
             f"(noop {1000 * values['noop']:.2f} ms); {us:.1f} us/copy, {us / sites:.2f} us/site"
         )
+    if cases is BFONE:
+        matched(m["inputs"])
+    if retained is not None:
+        require(
+            digest(json.dumps(m, sort_keys=True, allow_nan=False).encode())
+            == RETAINED[retained][1],
+            f"{retained}: retained pass manifest changed",
+        )
+    print(*summary, sep="\n")
 
 
 def main():
@@ -279,9 +356,17 @@ def main():
     group.add_argument("--check", action="store_true")
     group.add_argument("--out", type=Path)
     group.add_argument("--show", type=Path)
+    group.add_argument(
+        "--retained", choices=RETAINED, help="verify the pinned study archive"
+    )
     p.add_argument("--cpu", type=int)
     p.add_argument("--study", choices=STUDIES)
     args = p.parse_args()
+    if args.retained:
+        if args.study or args.cpu is not None:
+            p.error("--retained takes only the study name")
+        show(archive(args.retained), retained=args.retained)
+        return
     study = args.study or "original"
     if args.check:
         inputs = {}
@@ -297,8 +382,7 @@ def main():
             p.error("--out needs --cpu")
         measure(args.out, args.cpu, study)
     path = args.show or args.out / "manifest.json"
-    data = path.read_bytes()
-    m = json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
+    m = read_manifest(path)
     require(
         not args.study or args.study == m.get("study", "original"), "unexpected study"
     )

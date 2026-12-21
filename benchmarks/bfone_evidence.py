@@ -1,13 +1,11 @@
 """Replay the BF16-only FMA study from its archives, without the compiler or ISA."""
 
 import argparse
-import gzip
-import json
 from collections import defaultdict
 from pathlib import Path
 
 import bfone
-from passes import show
+from passes import archive, show
 from record import load, require, validate
 
 ROOT = Path(__file__).with_name("evidence")
@@ -60,7 +58,7 @@ def compiler(m):
         and bfone.checksum(m["inputs"]) == FIXTURES,
         "compiler or fixtures",
     )
-    show(m)
+    show(m, retained="bfone")
 
 
 def measurements(m, suite, data):
@@ -120,7 +118,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true")
     args = p.parse_args()
-    compiler(json.loads(gzip.decompress((ROOT / "passes-bfone.json.gz").read_bytes())))
+    compiler(archive("bfone"))
     total, data = 0, {}
     for suite in bfone.SUITES:
         m = validate(load(ROOT / f"bfone-{suite}.tar.gz"))
