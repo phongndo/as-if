@@ -9,6 +9,7 @@ import json
 import struct
 from pathlib import Path
 
+import carry
 import controls
 import layers
 import project
@@ -331,12 +332,56 @@ def projections(runs):
                 finite(run.raw(f"{label}-{k}-{name}.f32"), n)
 
 
+def second_step(base, run):
+    """Factorial intervention at position 17 with fresh decoder contexts."""
+    for i, side in ((0, "left"), (15, "right")):
+        for label in (f"carry{i}", f"carry{i}-repeat"):
+            require(
+                run.data(label + "-d1") == base.data(side + "-d1"), ("restart", label)
+            )
+            for k in DECODE:
+                require(
+                    run.state(label + "-" + k) == base.state(side + "-" + k),
+                    ("restart", label, k),
+                )
+
+    x, y = (base.state(s + "-reload") for s in SIDES)
+    slot, lane, pos = controls.coordinate(x, controls.location(x, y))
+    info = {
+        "gaps": [],
+        "toggle_x_changed": [],
+        "toggle_x_state_only": [],
+        "distinct_inputs": 0,
+    }
+    inputs = set()
+    for i, frame in zip(range(16), carry.frames(base.directory), strict=True):
+        require(run.state(f"carry{i}-d0") == frame, ("wrong intervention", i))
+        inputs.add(frame)
+        info["gaps"].append(run.gap(f"carry{i}-d1"))
+        if i >= 8:
+            a, b = f"carry{i - 8}-d1", f"carry{i}-d1"
+            c = compare(run.data(a), run.data(b))
+            info["toggle_x_changed"].append(c["changed"])
+            before, after = run.state(a), run.state(b)
+            j = layout(before, 18)["V", slot].start + 2 * (18 * lane + pos)
+            old = struct.unpack_from("<H", before, j)[0]
+            expected = (
+                before[:j]
+                + struct.pack("<H", controls.successor(old))
+                + before[j + 2 :]
+            )
+            info["toggle_x_state_only"].append(after == expected)
+    info["distinct_inputs"] = len(inputs)
+    require(len(inputs) == 16, "degenerate factorial design")
+    return info
+
+
 def reconstruct(root):
     devices = {"cpu": "CPU", "metal": "MTL0"}
     archive = {
         eng: {
             i: Run(root / f"ink-{eng}{i:02}", dev)
-            for i in range(5, 17)
+            for i in (*range(5, 17), 21)
             if i != 14 or eng == "metal"
         }
         for eng, dev in devices.items()
@@ -355,6 +400,7 @@ def reconstruct(root):
             "walk": boundary(runs[10], prefixes, pairs[index], runs[6]),
             "swaps": swaps(runs, prefixes, interventions, index),
             "observer": observe(runs),
+            "carry": second_step(runs[10], runs[21]),
         }
         projections(runs)
     cpu, metal = archive.values()
