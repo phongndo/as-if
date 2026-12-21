@@ -40,3 +40,37 @@ The same distinction matters for live experiments. Replaying stored
 observations can test identities, completeness and arithmetic. It cannot
 establish that a named device executed the program or that the current
 source still produces the archived outputs.
+
+## Screening, proof and timing
+
+The [discovery driver](../tools/discover.py) builds scalar C using
+explicit `fmaf`, skips the old unpaired stopwatch and reports
+the three root candidates independently. Its ordinary root screen
+tests 65,536 evenly spaced significands in each of two binades plus
+12 boundary inputs. `--exhaustive-mantissa` visits every significand
+in those binades. Neither command covers all input words. The
+polynomial screen uses 4,097 points per polynomial, with references
+rounded from host double calculations. These observations cannot
+establish a uniform error bound or minimax optimality.
+
+The [regression suite](../benchmarks/test_discover.py) requires the
+planned records and sample sizes and counts GELU and SiLU separately.
+The screen uses the same libm functions for search and neighborhood
+comparisons. The independent check instead brackets the two adjacent
+binary32 inputs at thresholds 1/2, 1 and 2 with rational arithmetic.
+For positive `x<3` it brackets `exp(−x)` and the integral from 0
+to `x` of `exp(−t²/2)` with consecutive alternating-series partial
+sums. The late terms decrease because the ratio is at most `9/(2n)`
+at term `n`. It bounds π by Machin's identity and alternating
+arctangent sums. All signs needed for squaring are checked. Thus
+the six **real-function** decisions change across the claimed
+boundaries. This test makes no statement about a particular rounded
+library invocation or FP flags. An optimizer replacing comparison
+of a rounded result needs the rounding cut for that result too.
+
+The optional `--verify-lean AsIf.…` runs the project proof audit and
+replays only a named project module and its imports with the pinned
+checker. Failure propagates to the shell. A replay supplies no link
+from a discovered candidate to a theorem. The JSON fields for candidate
+proofs remain unverified. Use the [benchmark protocol](../benchmarks/README.md)
+separately for changes in speed.

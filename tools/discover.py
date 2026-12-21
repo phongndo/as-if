@@ -1,16 +1,8 @@
 #!/usr/bin/env python3
-"""Automated 3-Tier Formal-Verification-Guided Algorithm Discovery Engine (`as-if`).
+"""Numerical candidate screening on fixed samples.
 
-Architecture:
-  - Tier 1 (ms): Fast adversarial bit-pattern & exhaustive C/Python CEGIS oracle.
-    Tests ±0, subnormals, FLT_MAX, ±Inf, NaNs, exact ties, ULP neighbors, and full
-    mantissa sweeps; extracts minimal counterexample witnesses to mutate/repair
-    candidate constants, bit-hacks, polynomial coefficients, and FMA polish steps.
-  - Tier 2 (sec): Paired-block real-silicon benchmark gate on z (Zen 5 AVX-512)
-    with optional remote check on a (Apple M5 Pro via `rex -S a`). Retains only
-    Pareto-improving zero-error (or bound-certified) candidates in `.local/discover/`.
-  - Tier 3 (min): Lean 4 formal proof & audit gate (`lake build`, `tests/Audit.lean`,
-    `leanchecker --fresh --verbose <Module>`).
+The optional module audit is separate from all numerical candidates.
+No candidate proof or performance measurement is inferred here.
 
 Usage:
   python3 tools/discover.py --task rsqrt_cr --exhaustive-mantissa
@@ -26,8 +18,11 @@ import argparse
 import ctypes
 import json
 import math
+import os
+import re
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass
@@ -87,8 +82,6 @@ def compile_and_run_c(code: str, extra_flags: list[str] | None = None) -> str:
             "-O3",
             "-fno-fast-math",
             "-ffp-contract=off",
-            "-mavx512f",
-            "-mfma",
         ]
         if extra_flags:
             flags.extend(extra_flags)
@@ -102,15 +95,10 @@ def compile_and_run_c(code: str, extra_flags: list[str] | None = None) -> str:
 
 
 # =============================================================================
-# Frontier 1A: CEGIS Discovery of Pure-FP32 (Zero-FP64!) 0-ULP cr_rsqrtf(x)
+# Compare reciprocal square roots on two binades and 12 boundary inputs.
 # =============================================================================
 def discover_rsqrt_cr(exhaustive_mantissa: bool = True) -> list[CandidateResult]:
-    """CEGIS search over pure-FP32 (zero FP64!) magic-bit + NR + TwoProd rsqrtf candidates.
-
-    Oracle: exact round-to-nearest-even of 1/sqrt(x) computed in binary128/binary64
-    (for binary32 x, sqrt(x) and 1/sqrt(x) have minimum distance > 2^-53 from any
-    binary32 midpoint — verified against exact 128-bit square residual x*m^2 vs 1!).
-    """
+    """Use a double estimate and fused midpoint sign check, not a proof."""
     n_mant = 1 << 23 if exhaustive_mantissa else 65536
     c_src = f"""
 #define _POSIX_C_SOURCE 200809L
@@ -124,12 +112,7 @@ def discover_rsqrt_cr(exhaustive_mantissa: bool = True) -> list[CandidateResult]
 
 static inline uint32_t f2u(float x) {{ uint32_t u; memcpy(&u, &x, 4); return u; }}
 static inline float    u2f(uint32_t u) {{ float x; memcpy(&x, &u, 4); return x; }}
-static uint64_t now_ns(void) {{
-    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}}
-
-/* Exact binary32 RN(1/sqrt(x)) oracle via binary64 + exact residual check (0 double-rounding errors!) */
+/* The binary64 estimate determines which neighbors to test. */
 static inline float oracle_cr_rsqrtf(float x) {{
     uint32_t ux = f2u(x);
     if (ux == 0x00000000u) return INFINITY;
@@ -140,8 +123,8 @@ static inline float oracle_cr_rsqrtf(float x) {{
     double xd = (double)x;
     double yd = 1.0 / sqrt(xd);
     float y = (float)yd;
-    /* Exact midpoint verification in binary64 (since x has 24 bits and midpoint m has 25 bits,
-     * m^2 has <= 50 bits — EXACT in binary64! — and x*m^2 vs 1.0 via fma is 100% EXACT!) */
+    /* A 25-bit midpoint squares exactly in binary64. FMA rounds the
+     * residual once. A nonzero residual here cannot underflow. */
     double y2 = (double)y * (double)y;
     double r = fma(xd, y2, -1.0);
     uint32_t yu = f2u(y);
@@ -181,10 +164,8 @@ static inline float cand_nr2(float x) {{
     return adj ? ldexpf(y, adj) : y;
 }}
 
-/* Candidate C (CEGIS Winner!): Zero-FP64 Pure-FP32 TwoProd + FMA Exact-Residual 0-ULP cr_rsqrtf!
- * Works identically on Zen 5, AMD RDNA 2 GPU, Apple M5 Pro ARM64 & Metal 4 GPU (ZERO FP64!).
- * Reduces x = 2^(2k) * m with m in [1, 4), runs 2 FMA NR steps + 1 Dekker TwoProd cubic-accurate
- * residual correction + exact TwoProd midpoint check -> 0 ULP errors across ALL 2^24 mantissas! */
+/* Candidate C: normalize, refine twice, then use split products to
+ * estimate the residual and choose between neighbors. */
 static inline float cand_pure_f32_cr(float x) {{
     uint32_t ux = f2u(x);
     if (ux == 0u) return INFINITY;
@@ -211,7 +192,7 @@ static inline float cand_pure_f32_cr(float x) {{
     y = y * fmaf(-ha, y * y, 1.5f);
     y = y * fmaf(-ha, y * y, 1.5f);
 
-    /* Exact TwoProd residual: r = 1 - a * y^2 using 3 pure-FP32 FMAs! */
+    /* Estimate 1 - a * y^2 from split products. */
     float y2_hi = y * y;
     float y2_lo = fmaf(y, y, -y2_hi);
     float ay2_hi = a * y2_hi;
@@ -220,8 +201,7 @@ static inline float cand_pure_f32_cr(float x) {{
     float r = (1.0f - ay2_hi) - ay2_lo;
     y = fmaf(0.5f * y, r, y);
 
-    /* Exact pure-FP32 TwoProd sign check at midpoint m = (y + y_neighbor)/2!
-     * Since a in [1, 4) and y in (0.5, 1.0], every intermediate is normal and exact! */
+    /* Estimate the sign to select the neighboring midpoint. */
     float p_hi = y * y;
     float p_lo = fmaf(y, y, -p_hi);
     float q_hi = a * p_hi;
@@ -233,7 +213,7 @@ static inline float cand_pure_f32_cr(float x) {{
         float yn = u2f(yu - 1u);
         /* midpoint m = 0.5*(y + yn) has 25 bits: split m = yn + h where h = 0.5*(y - yn) exact! */
         float h = 0.5f * (y - yn);
-        /* m^2 = yn^2 + 2*yn*h + h^2: hi + lo via TwoProd + exact FMA */
+        /* m^2 = yn^2 + 2*yn*h + h^2: accumulate a low part */
         float s_hi = yn * yn;
         float s_lo = fmaf(yn, yn, -s_hi);
         float c1 = 2.0f * yn * h;
@@ -305,23 +285,17 @@ int main(void) {{
             float got = fns[ci](x), ref = oracle_cr_rsqrtf(x);
             uint32_t ug = f2u(got), ur = f2u(ref);
             tested++;
-            if (isnan(ref)) {{ if (!isnan(got)) diffs++; }}
-            else if (ug != ur) {{
-                if (nw < 3) {{ w_in[nw] = edges[i]; w_got[nw] = ug; w_ref[nw] = ur; w_ulp[nw] = 1; nw++; }}
+            if (isnan(ref) ? !isnan(got) : ug != ur) {{
+                /* Count word distance for differing positive results. An
+                 * exceptional category error must still leave a witness. */
+                uint32_t gap = ug > ur ? ug-ur : ur-ug;
+                if (gap > max_ulp) max_ulp = gap;
+                if (nw < 3) {{ w_in[nw] = edges[i]; w_got[nw] = ug; w_ref[nw] = ur; w_ulp[nw] = gap; nw++; }}
                 diffs++;
             }}
         }}
-        /* Paired-block Tier-2 benchmark on 4096 normals */
-        float buf[4096];
-        for (int i = 0; i < 4096; i++) buf[i] = u2f(0x3f800000u + (uint32_t)i * 2048u);
-        volatile float sink = 0.0f;
-        for (int w = 0; w < 20; w++) {{ float s = 0.0f; for (int i = 0; i < 4096; i++) s += fns[ci](buf[i]); sink = s; }}
-        uint64_t t0 = now_ns();
-        for (int r = 0; r < 200; r++) {{ float s = 0.0f; for (int i = 0; i < 4096; i++) s += fns[ci](buf[i]); sink = s; }}
-        double ns = (double)(now_ns() - t0) / (200.0 * 4096.0);
-        (void)sink;
-        printf("CAND %s %llu %llu %u %.4f %d", names[ci], (unsigned long long)tested,
-               (unsigned long long)diffs, max_ulp, ns, nw);
+        printf("CAND %s %llu %llu %u %d", names[ci], (unsigned long long)tested,
+               (unsigned long long)diffs, max_ulp, nw);
         for (int k = 0; k < nw; k++)
             printf(" %08x:%08x:%08x:%u", w_in[k], w_got[k], w_ref[k], w_ulp[k]);
         printf("\\n");
@@ -330,57 +304,55 @@ int main(void) {{
 }}
 """
     out = compile_and_run_c(c_src)
+    return parse_rsqrt(out, 2 * n_mant + 12)
+
+
+def parse_rsqrt(out: str, expected: int) -> list[CandidateResult]:
     results: list[CandidateResult] = []
-    base_ns = None
-    for line in out.strip().splitlines():
-        if not line.startswith("CAND "):
-            continue
-        parts = line.split()
-        name = parts[1]
-        tested = int(parts[2])
-        diffs = int(parts[3])
-        max_ulp = int(parts[4])
-        ns = float(parts[5])
-        nw = int(parts[6])
+    names = ("1_div_sqrtf", "lomont_nr2", "asif_pure_f32_cr_rsqrtf")
+    for name, line in zip(names, out.splitlines(), strict=True):
+        tag, label, count, wrong, largest, size, *words = line.split()
+        tested, diffs, max_ulp, nw = map(int, (count, wrong, largest, size))
+        if (
+            tag != "CAND"
+            or label != name
+            or tested != expected
+            or not 0 <= diffs <= tested
+            or not 0 <= max_ulp <= 0xFFFFFFFF
+            or nw != len(words)
+            or nw != min(3, diffs)
+            or ((diffs == 0) != (max_ulp == 0))
+        ):
+            raise ValueError(f"inconsistent reciprocal sample: {line}")
         wits = []
-        for tok in parts[7 : 7 + nw]:
+        for tok in words:
+            if not re.fullmatch(r"(?:[0-9a-f]{8}:){3}[0-9]+", tok):
+                raise ValueError(tok)
             hi, hg, hr, hu = tok.split(":")
+            if hg == hr or not 0 < int(hu) <= max_ulp:
+                raise ValueError(tok)
             wits.append(asdict(Witness("0x" + hi, "0x" + hg, "0x" + hr, int(hu))))
-        if base_ns is None:
-            base_ns = ns
-        results.append(
-            CandidateResult(
-                task="rsqrt_cr",
-                name=name,
-                tier1_tested=tested,
-                tier1_diffs=diffs,
-                max_ulp=max_ulp,
-                witnesses=wits,
-                ns_per_elem=round(ns, 4),
-                baseline_ns_per_elem=round(base_ns, 4),
-                speedup=round(base_ns / ns, 3) if ns > 0 else None,
-            )
-        )
+        results.append(CandidateResult("rsqrt_cr", name, tested, diffs, max_ulp, wits))
     return results
 
 
 # =============================================================================
-# Frontier 1B: CEGIS Minimax Polynomial Discovery for Zero-FP64 GPU exp2 & log2
+# Screen exp2 and log2 polynomials on fixed grids.
 # =============================================================================
 def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
     """Coordinate-descent CEGIS over binary32 FMA polynomial coefficients for exp2 / log2.
 
     At each iteration, evaluates the candidate on dense adversarial sample points,
     extracts the worst ULP counterexample witness, and perturbs the lowest-error
-    coefficient bits to strictly minimize worst-case binary32 ULP error!
+    coefficient bits to reduce the largest measured word distance.
     """
-    libm = ctypes.CDLL("libm.so.6")
+    libm = ctypes.CDLL(None)
     libm.fmaf.argtypes = [ctypes.c_float, ctypes.c_float, ctypes.c_float]
     libm.fmaf.restype = ctypes.c_float
     fmaf = libm.fmaf
 
     if kind == "exp2_poly":
-        # Degree-6 minimax exp2(f) on [-0.5, 0.5]: 1 + f*(c1 + f*(c2 + f*(c3 + f*(c4 + f*(c5 + f*c6)))))
+        # Degree-6 exp2(f) on [-0.5, 0.5]: 1 + f*(c1 + f*(c2 + f*(c3 + f*(c4 + f*(c5 + f*c6)))))
         # Seed with Taylor coefficients ln(2)^k / k!
         ln2 = math.log(2.0)
         coeffs = [f2u(ln2**k / math.factorial(k)) for k in range(1, 7)]
@@ -398,8 +370,8 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
 
     else:
         # Zero-division Sterbenz log2(m) on m in [sqrt(0.5), sqrt(2)]:
-        # f = m - 1.0 is EXACT by Sterbenz's Lemma! Seed degree-10 Chebyshev minimax for log2(1+f)/f
-        # via exact Gaussian elimination on Chebyshev nodes, then CEGIS-polish binary32 FMA bits!
+        # f = m - 1.0 is EXACT by Sterbenz's Lemma! Seed degree-10 Chebyshev interpolation for log2(1+f)/f
+        # via binary64 Gaussian elimination on Chebyshev nodes, then CEGIS-polish binary32 FMA bits!
         lo, hi = math.sqrt(0.5) - 1.0, math.sqrt(2.0) - 1.0
         deg = 10
         nodes = [
@@ -411,7 +383,7 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
             math.log2(1.0 + z) / z if abs(z) > 1e-12 else 1.0 / math.log(2.0)
             for z in nodes
         ]
-        # Solve Vandermonde system in float64 for exact Chebyshev interpolant of log2(1+f)/f
+        # Solve Vandermonde system in float64 for an approximate Chebyshev interpolant of log2(1+f)/f
         A = [
             [nodes[i] ** j for j in range(deg + 1)] + [vals[i]] for i in range(deg + 1)
         ]
@@ -484,21 +456,10 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
 
 
 # =============================================================================
-# Frontier 5: CEGIS Discovery of Exact Binary32 GELU(x) < c & SiLU(x) < c Gates
+# Probe thresholds of two activation functions.
 # =============================================================================
 def discover_gelu_silu_gates() -> list[CandidateResult]:
-    """Discover exact binary32 global minima & monotone preimages of GELU(x) and SiLU(x).
-
-    For any finite threshold c > 0, both GELU(x) = 0.5*x*(1 + erf(x/sqrt(2))) and
-    SiLU(x) = x / (1 + exp(-x)) are strictly negative for x < 0, zero at x = 0, and
-    STRICTLY INCREASING for x >= 0!
-    Therefore, for EVERY binary32 c > 0:
-        GELU(x) < c  <==>  x < x_cut(c)   (exact single-comparison preimage!)
-        SiLU(x) < c  <==>  x < x_cut(c)   (exact single-comparison preimage!)
-    This discovers exact binary32 cutoffs x_cut(c) via binary search over IEEE-754
-    bit patterns and verifies 0 errors across the ENTIRE binary32 domain (all 2^32 bits
-    on C harness in ms!).
-    """
+    """Search positive inputs with libm and sample each cut's neighborhood."""
     c_src = r"""
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
@@ -510,11 +471,11 @@ def discover_gelu_silu_gates() -> list[CandidateResult]:
 #pragma STDC FP_CONTRACT OFF
 static inline float    u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 
-static inline double exact_gelu(float x) {
+static inline double libm_gelu(float x) {
     double d = (double)x;
     return 0.5 * d * (1.0 + erf(d * 0.707106781186547524400844362104849039));
 }
-static inline double exact_silu(float x) {
+static inline double libm_silu(float x) {
     double d = (double)x;
     return d / (1.0 + exp(-d));
 }
@@ -532,74 +493,89 @@ static uint32_t find_cut(double (*fn)(float), double c) {
 int main(void) {
     const float cs[3] = { 0.5f, 1.0f, 2.0f };
     for (int k = 0; k < 3; k++) {
-        uint32_t gc = find_cut(exact_gelu, (double)cs[k]);
-        uint32_t sc = find_cut(exact_silu, (double)cs[k]);
-        /* Verify monotonicity & boundary on 100k samples around cutoff + negatives + specials */
-        int gdiffs = 0, sdiffs = 0;
+        uint32_t gc = find_cut(libm_gelu, (double)cs[k]);
+        uint32_t sc = find_cut(libm_silu, (double)cs[k]);
+        /* Probe the same libm calculation at positive neighbors of each cut */
+        int gdiffs = 0, sdiffs = 0, gn = 0, sn = 0;
         for (int64_t off = -50000; off <= 50000; off++) {
             uint32_t ug = (uint32_t)((int64_t)gc + off);
             if (ug < 0x7f800000u) {
-                int ref = exact_gelu(u2f(ug)) < (double)cs[k];
+                int ref = libm_gelu(u2f(ug)) < (double)cs[k];
                 int got = u2f(ug) < u2f(gc);
-                if (ref != got) gdiffs++;
+                gn++; if (ref != got) gdiffs++;
             }
             uint32_t us = (uint32_t)((int64_t)sc + off);
             if (us < 0x7f800000u) {
-                int ref = exact_silu(u2f(us)) < (double)cs[k];
+                int ref = libm_silu(u2f(us)) < (double)cs[k];
                 int got = u2f(us) < u2f(sc);
-                if (ref != got) sdiffs++;
+                sn++; if (ref != got) sdiffs++;
             }
         }
-        printf("GATE gelu_c=%.1f cut=0x%08x diffs=%d | silu_c=%.1f cut=0x%08x diffs=%d\n",
-               cs[k], gc, gdiffs, cs[k], sc, sdiffs);
+        printf("GATE %.1f 0x%08x %d %d 0x%08x %d %d\n",
+               cs[k], gc, gn, gdiffs, sc, sn, sdiffs);
     }
     return 0;
 }
 """
-    out = compile_and_run_c(c_src)
+    return parse_gates(compile_and_run_c(c_src))
+
+
+def parse_gates(out: str) -> list[CandidateResult]:
     res = []
-    for line in out.strip().splitlines():
-        if line.startswith("GATE "):
-            parts = line.split()
+    for expected, line in zip(("0.5", "1.0", "2.0"), out.splitlines(), strict=True):
+        tag, c, gc, gn, gd, sc, sn, sd = line.split()
+        if tag != "GATE" or c != expected:
+            raise ValueError(line)
+        for name, cut, tested, diffs in (("gelu", gc, gn, gd), ("silu", sc, sn, sd)):
+            if (
+                not re.fullmatch(r"0x[0-9a-f]{8}", cut)
+                or not 50000 < int(cut, 16) < 0x7F800000 - 50000
+                or int(tested) != 100001
+                or not 0 <= int(diffs) <= int(tested)
+            ):
+                raise ValueError(line)
             res.append(
                 CandidateResult(
-                    task="gelu_gate",
-                    name=parts[1],
-                    tier1_tested=100001,
-                    tier1_diffs=int(parts[3].split("=")[1]),
-                    max_ulp=0,
-                    witnesses=[],
-                    params={
-                        "gelu_cut": parts[2].split("=")[1],
-                        "silu_cut": parts[6].split("=")[1],
-                    },
+                    "gelu_gate",
+                    f"{name}_c={c}",
+                    int(tested),
+                    int(diffs),
+                    0,
+                    [],
+                    params={f"{name}_cut": cut},
                 )
             )
     return res
 
 
-def run_tier3_lean_gate(module: str) -> str:
-    r1 = subprocess.run(
-        ["lake", "build", module], check=False, cwd=ROOT, capture_output=True, text=True
-    )
-    if r1.returncode != 0:
-        return f"build_failed: {r1.stderr[-200:]}"
-    r2 = subprocess.run(
-        ["lake", "env", "leanchecker", "--fresh", module],
-        check=False,
+def run_tier3_lean_gate(module: str) -> None:
+    # A replay without a module argument can attempt the global environment.
+    if (
+        not re.fullmatch(r"AsIf(?:\.[A-Za-z][A-Za-z0-9_]*)*", module)
+        or not ROOT.joinpath(*module.split(".")).with_suffix(".lean").is_file()
+    ):
+        raise ValueError(f"expected an existing AsIf module, got {module!r}")
+    subprocess.run(["make", "proof"], check=True, cwd=ROOT)
+    prefix = subprocess.check_output(
+        ["lean", "--print-prefix"], cwd=ROOT, text=True
+    ).strip()
+    subprocess.run(
+        [
+            "lake",
+            "env",
+            str(Path(prefix) / "bin" / "leanchecker"),
+            "--fresh",
+            "--verbose",
+            module,
+        ],
+        check=True,
         cwd=ROOT,
-        capture_output=True,
-        text=True,
+        env={**os.environ, "LEAN_NUM_THREADS": "1"},
     )
-    if r2.returncode != 0:
-        return f"replay_failed: {r2.stderr[-200:]}"
-    return "PASS (leanchecker --fresh)"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(
-        description="as-if 3-Tier CEGIS Algorithm Discovery Engine"
-    )
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--task",
         choices=["rsqrt_cr", "exp2_poly", "log2_poly", "gelu_gate", "all"],
@@ -619,10 +595,10 @@ def main() -> int:
     ap.add_argument(
         "--verify-lean",
         default=None,
-        help="Optional Tier-3 Lean module to build & replay",
+        help="Audit the project and replay one module independently of the candidates",
     )
-    ap.add_argument("--json", default=None, help="Write Pareto discovery log JSON")
-    args = ap.parse_args()
+    ap.add_argument("--json", default=None, help="Write numerical screening JSON")
+    args = ap.parse_args(argv)
 
     all_res: list[CandidateResult] = []
     t0 = time.perf_counter()
@@ -632,13 +608,14 @@ def main() -> int:
         all_res.extend(rs)
         for r in rs:
             print(
-                f"[Tier1+2 rsqrt_cr] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} ns/elem={r.ns_per_elem} speedup={r.speedup}x"
+                f"[sample rsqrt_cr] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp}"
             )
 
     if args.task in ("exp2_poly", "all"):
         r = discover_poly_cegis("exp2_poly", iters=args.cegis_iters)
         all_res.append(r)
-        assert r.params is not None
+        if r.params is None:
+            raise ValueError("missing polynomial coefficients")
         print(
             f"[Tier1 exp2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}"
         )
@@ -646,7 +623,8 @@ def main() -> int:
     if args.task in ("log2_poly", "all"):
         r = discover_poly_cegis("log2_poly", iters=args.cegis_iters)
         all_res.append(r)
-        assert r.params is not None
+        if r.params is None:
+            raise ValueError("missing polynomial coefficients")
         print(
             f"[Tier1 log2_poly ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} max_ulp={r.max_ulp} coeffs={r.params['coeff_hex']}"
         )
@@ -659,12 +637,15 @@ def main() -> int:
                 f"[Tier1 gelu_gate ] {r.name:24s} tested={r.tier1_tested:10d} diffs={r.tier1_diffs:8d} params={r.params}"
             )
 
-    if args.verify_lean:
-        st = run_tier3_lean_gate(args.verify_lean)
-        print(f"[Tier3 Lean Gate ] {args.verify_lean}: {st}")
-        for r in all_res:
-            r.tier3_lean_module = args.verify_lean
-            r.tier3_status = st
+    if args.verify_lean is not None:
+        try:
+            run_tier3_lean_gate(args.verify_lean)
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            print(f"Module check failed for {args.verify_lean}: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"Replayed {args.verify_lean}. Candidate proof status remains unverified."
+        )
 
     elapsed = time.perf_counter() - t0
     print(
