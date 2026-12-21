@@ -34,3 +34,29 @@ blocks per row. Retain failures. Rank by the smaller of the two
 median baseline/candidate ratios. The screen is for selection only.
 Require separate paired blocks, link layouts, additional seeds, and
 adversarial numerical tests before a performance claim.
+
+## Second screen
+
+At `3fd2275c`, repeat the hot pilot on seed 11 using library SHA-256
+`b1d57d4ba04aad5da4878103e232cf3a490c397de1a6f8fb1a026e44c66d5b9f`.
+Use the same two shapes, cores, flags, methods and sample size as above.
+Shuffle with seed 733 plus the count of 16-element blocks. Before
+timing require the six fixture checks and also twelve synthetic
+cancellation tests from `test_fusion.py`, using index pairs (0,0),
+(7,6), (29,14), both four-term positions and both orders. Require
+bitwise agreement with the x86 order even where Arm differs.
+
+For each compiler compare shifted scales with compensation on the
+activation or at the end against `merge` at the row interface.
+Include the original source compiled with both compilers, the original
+object and native ggml. Compare four-row shifted scales against `raw`.
+For prepacked weights use `x86` as the common comparator. Include a
+rebuild and two unroll factors (two and four blocks) with the original
+masked byte shuffle as a control. Test a repeated table and `vpermb`
+to avoid a mask. On top of that change, try adding an integer bias and
+subtracting a floating-point constant in place of signed conversion.
+Separately try splitting FMA for certified 16- or 32-element runs,
+checking eligibility once per activation. Include guard and bias setup
+in every matrix call. Select by the smaller median ratio across both
+shapes within each interface and compiler. These are exploratory
+comparisons, with no speed or portability claim from this screen.
