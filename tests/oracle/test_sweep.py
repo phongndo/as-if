@@ -1,11 +1,18 @@
 """Coverage accounting fixtures. No FLINT or candidate build required."""
 
+import contextlib
 import gzip
+import io
 import json
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+import ledgers
 from sweep import digest, inspect, line, ranges, shard
 
 GOOD = "checked=4 wrong=0 unresolved=0 refined=2 signaling_outputs=0\n"
@@ -22,6 +29,105 @@ def row(start, log=GOOD):
 
 
 class Coverage(unittest.TestCase):
+    def test_archive_census(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp, "full")
+            shutil.copytree(ledgers.HERE, dest)
+            index = dest / "index.tsv"
+            rows = index.read_text().splitlines(keepends=True)
+            name, rev, binary, _ = rows[1].split("\t")
+            with (
+                patch.object(ledgers, "HERE", dest),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                ledgers.verify()
+                for label, field in (("revision", rev), ("binary", binary)):
+                    index.write_text("".join(rows).replace(field, "0" * len(field), 1))
+                    with self.subTest(label=label), self.assertRaises(ValueError):
+                        ledgers.verify()
+                index.write_text(rows[0] + "".join(rows[2:]))
+                (dest / f"{name}.gz").unlink()
+                with self.subTest(label="omit"), self.assertRaises(ValueError):
+                    ledgers.verify()
+
+    def test_canonical_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp, "test.gz")
+            cache = Path(tmp, "test.json")
+            for mutation in (
+                line(row(0) | {"schema": True}),
+                line(row(0) | {"schema": 1.0}),
+                line(row(0)).replace(b"{", b'{"schema": 0, '),
+                line(row(0, GOOD.replace("refined=2", "refined=02"))),
+                line(row(0, GOOD.replace("wrong=0", "wrong=٠"))),
+                line(row(0, GOOD.rstrip())),
+                line(row(0)).rstrip(),
+            ):
+                packed.write_bytes(gzip.compress(mutation))
+                cache.write_bytes(mutation)
+                with self.subTest(packed=mutation), self.assertRaises(ValueError):
+                    inspect(packed, "softplusf", 0, 4, 2)
+                with self.subTest(cache=mutation), self.assertRaises(ValueError):
+                    shard(cache, row(0)["command"], "a" * 64, 4, True)
+
+    def test_program_identity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp, "test.gz")
+            binary = Path(tmp, "executable")
+            binary.write_bytes(b"same")
+            first = row(0) | {"sha256": digest(binary.read_bytes())}
+            packed.write_bytes(gzip.compress(line(first)))
+            cmd = [
+                sys.executable,
+                "-BO",
+                Path(__file__).with_name("sweep.py"),
+                "softplusf",
+                packed,
+                "--verify",
+                "--bits",
+                "2",
+                "--end",
+                "4",
+            ]
+            subprocess.run(cmd, capture_output=True, check=True)
+            subprocess.run([*cmd, "--binary", binary], capture_output=True, check=True)
+            binary.write_bytes(b"different")
+            res = subprocess.run(
+                [*cmd, "--binary", binary], capture_output=True, check=False
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertNotIn(b"checked=", res.stdout)
+
+    def test_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = Path(tmp, "test.gz")
+            packed.write_bytes(gzip.compress(line(row(0))))
+            with self.assertRaises(ValueError):
+                inspect(packed, "softplusf", 0, 0, 2)
+
+    def test_process_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, out, err in (
+                ("error", GOOD, "failed"),
+                ("crlf", GOOD.replace("\n", "\r\n"), ""),
+            ):
+                cmd = [
+                    sys.executable,
+                    "-c",
+                    f"import sys; sys.stdout.write({out!r}); sys.stderr.write({err!r})",
+                ]
+                cache = Path(tmp, label)
+                with self.subTest(case=label):
+                    with self.assertRaises(ValueError):
+                        shard(
+                            cache,
+                            cmd,
+                            digest(Path(sys.executable).read_bytes()),
+                            4,
+                            False,
+                        )
+                    self.assertFalse(cache.exists())
+
     def archive(self, rows):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "test.gz")

@@ -16,9 +16,14 @@ STANDALONE = {
     "sweep": (
         "oracle",
         [
+            "test_sweep.Coverage.test_archive_census",
+            "test_sweep.Coverage.test_boundaries",
+            "test_sweep.Coverage.test_canonical_records",
             "test_sweep.Coverage.test_complete",
             "test_sweep.Coverage.test_damaged_results",
             "test_sweep.Coverage.test_identity_and_bounds",
+            "test_sweep.Coverage.test_process_output",
+            "test_sweep.Coverage.test_program_identity",
             "test_sweep.Coverage.test_stale_cache",
         ],
     ),
