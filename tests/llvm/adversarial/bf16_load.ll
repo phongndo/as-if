@@ -1,7 +1,7 @@
 ; LLVM 23 lowers a frozen load of bfloat, or the integer form of a one-lane
 ; bfloat vector, through VCVTNEPS2BF16, which flushes subnormals. The stock
-; functions are right, so each pass must leave them alone. (One-lane FMA is
-; not here: stock LLVM already flushes it.)
+; functions are right, so each pass must leave them alone. One-lane FMA is in
+; bf16_fma_load.ll, since stock LLVM already flushes it.
 target triple = "x86_64-unknown-linux-gnu"
 
 declare bfloat @llvm.sqrt.bf16(bfloat)

@@ -22,7 +22,8 @@ using namespace llvm;
 inline bool ordinaryFMA(const IntrinsicInst &C) {
   if (C.getIntrinsicID() != Intrinsic::fma || C.getFastMathFlags().any() ||
       C.hasOperandBundles() || C.isMustTailCall() || C.hasFnAttr(Attribute::StrictFP) ||
-      C.getMetadata(LLVMContext::MD_fpmath) || isa<ScalableVectorType>(C.getType()))
+      C.getMetadata(LLVMContext::MD_fpmath) || isa<ScalableVectorType>(C.getType()) ||
+      oneLaneBF16Freeze(C))
     return false;
   auto *V = dyn_cast<FixedVectorType>(C.getType());
   unsigned N = V ? V->getNumElements() : 1;

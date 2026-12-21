@@ -3,10 +3,12 @@
 #ifndef AS_IF_LOWERING_H
 #define AS_IF_LOWERING_H
 
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/Attributes.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/InstrTypes.h"
 
 namespace asif {
 
@@ -20,6 +22,14 @@ inline bool bf16Freeze(const llvm::Value *X) {
 inline bool oneLaneBF16(const llvm::Type *T) {
   auto *V = llvm::dyn_cast<llvm::FixedVectorType>(T);
   return V && V->getNumElements() == 1 && V->getElementType()->isBFloatTy();
+}
+
+// An FMA pass freezes each operand that may be undefined. On one lane that
+// would add the flush above. Stock LLVM flushes there too, so this declines a
+// known fault and does not repair it.
+inline bool oneLaneBF16Freeze(const llvm::CallBase &C) {
+  return oneLaneBF16(C.getType()) &&
+         llvm::any_of(C.args(), [](const llvm::Use &V) { return bf16Freeze(V); });
 }
 
 // Tuning for 256-bit vectors makes 512-bit types illegal unless the

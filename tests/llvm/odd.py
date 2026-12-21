@@ -53,6 +53,11 @@ def fixture(t, n, defined):
     )
 
 
+def declined(t, n, defined):
+    """A freeze of one BF16 lane can flush it, see llvm/Lowering.h."""
+    return t == "bfloat" and n == 1 and not defined
+
+
 def count(ty):
     return int(m[1]) if (m := re.fullmatch(r"v(\d+)\w+", ty)) else 1
 
@@ -340,6 +345,7 @@ def refusals():
         base.replace("half", "float").replace("f16(", "f32("),
         fixture("half", 17, False)[1],
         fixture("bfloat", 128, True)[1],
+        fixture("bfloat", 1, False)[1],
         fixture("half", 4, False)[1]
         .replace("<4 x", "<vscale x 4 x")
         .replace("llvm.fma.v4f16", "llvm.fma.nxv4f16"),
@@ -357,6 +363,8 @@ def main():
     for t in TYPES:
         for n in (0, *range(1, 17), 32, 64):
             for defined in (False, True):
+                if declined(t, n, defined):
+                    continue
                 name, fn = fixture(t, n, defined)
                 specs[name] = t, n, defined
                 ir.append(fn)
@@ -388,7 +396,7 @@ def main():
                     raise
             else:
                 raise ValueError(f"undetected shuffle damage: {name}")
-    if len(funcs) != 76 or sorted(unique.values()) != [466, 466] or len(negatives) != 2:
+    if len(funcs) != 75 or sorted(unique.values()) != [465, 466] or len(negatives) != 2:
         raise ValueError("unexpected odd fixture coverage")
     for s, n in unique.items():
         lean.append(f"-- {n} identical lanes\n{s}")

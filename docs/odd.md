@@ -90,10 +90,10 @@ Two limits come from LLVM's code generation.
   changes. Without this, `llc` [aborted](compiler-audit.md#512-bit-vectors-that-the-target-splits)
   on targets tuned for 256-bit vectors. The performance cost there is
   unmeasured.
-* A one-lane `<1 x bfloat>` FMA on values loaded from memory is still wrong.
-  For `fma(3f80, x, 0000)`, LLVM without the pass flushes all 127 positive
-  subnormal `x`. The pass accepts the call and gives the same wrong words.
-  See the [reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
+* The pass declines a one-lane `<1 x bfloat>` FMA when an operand would need
+  a freeze, as a plain load does. LLVM without the pass still flushes
+  subnormals there, so the result stays wrong. See the
+  [reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
 
 The pass handles ordinary `llvm.fma` on scalar values or fixed vectors
 of 1–16, 32 or 64 elements. It freezes potentially undefined operands
@@ -101,20 +101,20 @@ before either FMA, zero-pads short vectors and splits wide ones. It
 skips fast-math flags, non-IEEE denormal modes, strict functions and
 calls, operand bundles, must-tail calls and accuracy metadata.
 The [translation test](../tests/llvm/odd.py) follows every output
-lane back through the actual shuffles and arithmetic of 76 functions
-with and without `noundef`. There are 932 lanes, reducing to two
+lane back through the actual shuffles and arithmetic of 75 functions
+with and without `noundef`. There are 931 lanes, reducing to two
 distinct Lean terms after renaming and sharing identical expressions.
 The kernel checks each by definitional equality and the lane theorems.
 Corrupting the rounding direction or the correction gives a checked
 counterexample; crossing input lanes in either format is rejected.
-The reader also tests 16 refusals. This checks the reflected **defined**
+The reader also tests 17 refusals. This checks the reflected **defined**
 lanes. The parser, lane mapping, broader LLVM refinement (including
 poison and NaN payload rules) and backend remain separate obligations.
 
 On the Ryzen 9 9950X (microcode `0xb404035`), Clang/LLVM 23.1.5:
 
-* `odd-shapes` compiled all 76 functions with independent memory-ABI
-  wrappers. All 954,368 lane observations passed.
+* `odd-shapes` compiled all 75 functions with independent memory-ABI
+  wrappers. All 953,344 lane observations passed.
 * `odd-native` compiles [two C loops](../experiments/odd/rows.c) with
   `-O3 -fno-fast-math -ffp-contract=off -fno-lto -march=native
   -fno-math-errno -fPIC`, `opt -passes='default<O3>'`, then optionally
@@ -233,8 +233,8 @@ SHA-256 for the pinned checks:
 945e939e68777009029f5ab7b561661922d3200af11bcb2ee3307eb3110cca6d  odd-opt.ll
 49f3b54ae4c94bd2f94240eb50f9a42eb0815b77d6f45607e4fa2f1b453fbdf9  odd-stock.o
 e2dbc4f820ff68f3abacd8f696076bde51e00958e5801bee0a667013213c8d0a  odd-opt.o
-ea06530b0cb12d65167b4176cbaf08d3ddb0fa66fc7dd6b0a0d551ea746dfa28  odd-fixture.after.ll
-a4e4142085b83cb5447670171a138b1ab6817af0ddba6bece92e6ddcaf4b6a1d  CheckOdd.lean
+5be6f6aa287cf11ec605ff02594c0b7b00a7f6bae1e4e9526184c37aa5efec29  odd-fixture.after.ll
+ebfc5a2117503cde9c41fcfc36bada3ff05a6efaa694e7da30830488f937a9fa  CheckOdd.lean
 f2f9e5820d64c680be6f51458e1b318be7a2211b2937543db20c85c3686a5ae1  bfloat-pack.o
 47684db384c14bd9ac93900fa738cfd7cfe522dd50bca9ad4a59eab4e24bee39  bfloat-pack-soft.o
 ```

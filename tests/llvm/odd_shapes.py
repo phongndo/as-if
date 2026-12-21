@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from odd import TYPES, fixture
+from odd import TYPES, declined, fixture
 
 
 def main():
@@ -16,6 +16,8 @@ def main():
         for n in (0, *range(1, 17), 32, 64):
             ty = f"<{n} x {t}>" if n else t
             for defined in (False, True):
+                if declined(t, n, defined):
+                    continue
                 name, _ = fixture(t, n, defined)
                 ir.append(f"""declare {ty} @{name}({ty}, {ty}, {ty})
 define void @call_{name}(ptr %a, ptr %b, ptr %c, ptr %d) {{

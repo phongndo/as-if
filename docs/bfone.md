@@ -342,9 +342,9 @@ freezes its integer representation once before widening. This avoids
 introducing the [problematic BF16 freeze](odd.md#a-failure-after-correct-ir)
 and permits a single choice of addend across uses.
 
-One case stays wrong. For a one-lane `<1 x bfloat>` FMA on values loaded from
-memory, LLVM without the pass flushes subnormal inputs. Both `as-if-bfone`
-and `as-if-bfpack` accept such a call and give the same wrong words. See the
+Both passes decline a one-lane `<1 x bfloat>` FMA when an operand would need
+that freeze, as a plain load does. LLVM without the pass still flushes
+subnormals there, so the result stays wrong. See the
 [reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
 
 The pass emits the final shift and truncation **without** the NaN select.
@@ -387,9 +387,9 @@ make check replay bfone-replay bfone-shapes
 make bfone-native bfone-ubsan bfone-isa
 ```
 
-The [reflection test](../tests/llvm/bfone.py) runs `opt` on 38 functions
-(466 lanes), with and without `noundef`, checks the same arithmetic
-under both feature sets, rejects 18 unsupported cases, and has four
+The [reflection test](../tests/llvm/bfone.py) runs `opt` on 37 functions
+(465 lanes), with and without `noundef`, checks the same arithmetic
+under both feature sets, rejects 19 unsupported cases, and has four
 kernel-checked counterexamples to altered constants or predicates. It
 also reproduces all 12 `opt` steps byte for byte from the existing input
 IR. For the direct substitutions it checks the surrounding function
@@ -462,9 +462,9 @@ substitution and after `instcombine`. This includes the latter's two
 `or disjoint` flags, `sub nsw`, reordered XOR and sign-bit flip. The
 same evidence limits apply as for the elementwise checks.
 
-* The fixture test again checks 38 functions, 466 lanes, 18 refusals
+* The fixture test again checks 37 functions, 465 lanes, 19 refusals
   and four kernel-checked counterexamples, this time including mutations
-  to the signed comparison and the addend-distance test. All 38
+  to the signed comparison and the addend-distance test. All 37
   functions are left unchanged under a big-endian layout.
 * On v3, `force` adds `-force-vector-width=16` to the stock `opt`
   command. It gives a 16-lane site and a scalar tail. `vec` runs the

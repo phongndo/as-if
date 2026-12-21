@@ -286,15 +286,18 @@ The rule is now in [Lowering.h](../llvm/Lowering.h):
   LLVM can prove it is neither undef nor poison. A `noundef` argument or
   load is accepted. This test applies on every target.
 * The quotient passes decline `<1 x bfloat>`.
-* `as-if-odd`, `as-if-bfone` and `as-if-bfpack` still accept a one-lane
-  `<1 x bfloat>` FMA loaded from memory. Stock LLVM already returns a wrong
-  word for `fma(0x3f80, x, 0)` at all 127 positive subnormal `x`. The passes
-  give the same wrong words. They do not repair this case.
+* `as-if-odd`, `as-if-bfone` and `as-if-bfpack` decline a `<1 x bfloat>` FMA
+  when an operand would need a freeze, as a plain load does. This repairs
+  nothing. Stock LLVM returns a wrong word for `fma(0x3f80, x, 0)` when `x` is
+  subnormal, and still does. A one-lane load marked `!noundef` needs no
+  freeze, so the passes accept it.
 
 `make llvm-lowering` runs the [regression](../tests/llvm/lowering.py) on
-[bf16_load.ll](../tests/llvm/adversarial/bf16_load.ll). It requires
-unchanged IR for the loads and a rewrite for defined controls. No report
-of the underlying defect to LLVM is recorded in this repository.
+[the comparisons](../tests/llvm/adversarial/bf16_load.ll) and
+[the FMA](../tests/llvm/adversarial/bf16_fma_load.ll). It requires unchanged IR
+for the loads and a rewrite for defined and two-lane controls. The FMA part
+failed for each of the three passes before the rule was added. No report of the
+underlying defect to LLVM is recorded in this repository.
 
 ## 512-bit vectors that the target splits
 

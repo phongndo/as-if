@@ -3,6 +3,7 @@
 See docs/compiler-audit.md. These checks need no AVX-512 host.
 """
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -64,6 +65,19 @@ def loads():
         expect(control, pipeline, True, "the BF16 control")
 
 
+def fma_loads():
+    source = (FOLDER / "bf16_fma_load.ll").read_text()
+    # No freeze is needed for a defined load. Two lanes keep a vector freeze.
+    defined = source.replace("align 2\n", "align 2, !noundef !0\n") + "\n!0 = !{}\n"
+    pair = source.replace("<1 x", "<2 x").replace("v1bf16", "v2bf16")
+    for pipeline in ("as-if-odd", "as-if-bfone", "as-if-bfpack"):
+        expect(defined, pipeline, True, "a defined one-lane BF16 load")
+        expect(pair, pipeline, True, "a two-lane BF16 load")
+        for name in ("fma", "addend"):
+            one = re.sub(rf"(?ms)^define [^\n]*@(?!{name}\()\w+\(.*?^}}\n", "", source)
+            expect(one, pipeline, False, f"the one-lane BF16 load in @{name}")
+
+
 def width():
     source = (FOLDER / "zmm_width.ll").read_text()
     for pipeline in ("as-if-up-inverse", "as-if-odd"):
@@ -73,6 +87,7 @@ def width():
 def main():
     soft()
     loads()
+    fma_loads()
     width()
     print("soft-float, BF16 load and vector-width fixtures lower correctly")
 

@@ -113,6 +113,13 @@ DEFECTS = [
         "X == Head",
     ),
     Defect(
+        "bf16-one-lane",
+        "llvm-lowering",
+        "llvm/Odd.h",
+        " ||\n      oneLaneBF16Freeze(C))",
+        ")",
+    ),
+    Defect(
         "zmm-width",
         "llvm-lowering",
         "llvm/Lowering.h",

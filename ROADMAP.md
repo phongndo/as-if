@@ -24,10 +24,9 @@ holds the current status of every result mentioned here.
    predicate and one type at a time. Record every timeout as unknown.
 
 4. LLVM's conversion of loaded BF16 values. LLVM 23.1.5 can flush a
-   subnormal while lowering a `freeze`. The comparison passes decline such
-   inputs. The passes `as-if-odd`, `as-if-bfone` and `as-if-bfpack` do not decline
-   one-lane loads.
-   *Next step:* decline them, then reduce the
+   subnormal while lowering a `freeze`. The passes decline such inputs. LLVM
+   alone still returns wrong words for some of them.
+   *Next step:* reduce the
    [two examples](docs/compiler-audit.md#bf16-loads-that-llvm-flushes) to an
    upstream report. Sending it needs the maintainer's approval.
 

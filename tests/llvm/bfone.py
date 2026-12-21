@@ -11,7 +11,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from odd import FEATURES, fixture
+from odd import FEATURES, declined, fixture
 from roots import PLUGIN
 
 TRIPLE = 'target triple = "x86_64-unknown-linux-gnu"\n'
@@ -380,6 +380,7 @@ def refusals(run=opt):
         base.replace("call bfloat", "musttail call bfloat"),
         fixture("bfloat", 17, False)[1],
         fixture("bfloat", 128, True)[1],
+        fixture("bfloat", 1, False)[1],
         fixture("bfloat", 4, False)[1]
         .replace("<4 x", "<vscale x 4 x")
         .replace("llvm.fma.v4bf16", "llvm.fma.nxv4bf16"),
@@ -429,6 +430,8 @@ def fixtures():
     fs, specs = [TRIPLE], {}
     for length in SHAPES:
         for defined in (False, True):
+            if declined("bfloat", length, defined):
+                continue
             name, s = fixture("bfloat", length, defined)
             specs[name] = length, defined
             fs.append(s)

@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 import bfone
-from odd import FEATURES, fixture
+from odd import FEATURES, declined, fixture
 
 WIDTHS = (8, 16, 32, 64)
 
@@ -219,6 +219,8 @@ def fixtures():
     specs, fs = {}, [bfone.TRIPLE]
     for length in bfone.SHAPES:
         for defined in (False, True):
+            if declined("bfloat", length, defined):
+                continue
             name, src = fixture("bfloat", length, defined)
             specs[name] = length, defined
             fs.append(src)
