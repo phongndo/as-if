@@ -110,6 +110,7 @@ include kernels/targets.mk
 include kernels/fixed.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
+include experiments/root/inverse.mk
 include experiments/odd/targets.mk
 include experiments/divide/targets.mk
 include benchmarks/llama.mk

@@ -26,6 +26,7 @@
 #include "BesselK.h"
 #include "Logit.h"
 #include "Trigamma.h"
+#include "UpInverse.h"
 #include "LambertW.h"
 #include "ExpInt.h"
 #include "Gaussian.h"
@@ -496,6 +497,8 @@ extern "C" LLVM_ATTRIBUTE_WEAK PassPluginLibraryInfo llvmGetPassPluginInfo() {
                     FPM.addPass(AsIfPass(Strategy::FMA));
                   else if (Name == "as-if-cuts")
                     FPM.addPass(AsIfPass(Strategy::Chain));
+                  else if (Name == "as-if-up-inverse")
+                    FPM.addPass(asif::UpInversePass());
                   else if (Name == "as-if-odd")
                     FPM.addPass(asif::OddPass());
                   else if (Name == "as-if-bfone")
