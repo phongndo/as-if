@@ -40,22 +40,32 @@ Benchmarks against stock llama.cpp use different activation scales. Report those
 ### Compare CPU and Vulkan bytes on the AMD host
 
 ```sh
-make gpu-smol
-python3 tools/compare-smol.py
+make inference-vulkan
 ```
 
-The stock Vulkan harness compares four reference hashes. The second command instruments temporary copies of both test programs, compares the raw output buffers after removing GPU alignment padding and deletes the dumps. It expects the test drivers from this revision, including their specific output layout.
+The compatibility command `python3 tools/compare-smol.py` runs this
+target too. The Vulkan harness compares four reference hashes and
+writes the full decision trace to `build/inference-vulkan.words`.
+The CPU oracle checks the model and reference digest, then compares
+each word with the GPU trace after removing layer alignment padding.
 
 | Compared item | 32-bit words |
 | --- | ---: |
 | Generated token IDs | 24 |
-| Final logits | 49,152 |
+| All 24 decision rows | 1,179,648 |
 | Keys, 30 layers | 374,400 |
 | Values, 30 layers | 374,400 |
 
-The 41-token prompt produces the first token, then 23 further forward passes produce the other tokens. Each cache reserves 65 positions and populates 64. Of the 797,952 floating-point slots compared, 11,520 are reserved zeros. The check covers the final buffers and generated token IDs, not all intermediate logits. The reference output occupies 3,191,904 bytes in total.
+The 41-token prompt produces the first token. Another 23 forward passes
+produce the remaining tokens. Each cache reserves 65 positions and
+populates 64, leaving 11,520 reserved zeros across K and V. The rerun
+on z following [a broken CLI](docs/inference-audit.md#broken-legacy-vulkan-comparison)
+matched all 1,928,472 words including the zeros on CPU and RADV
+RAPHAEL_MENDOCINO. The SHA-256 was
+`e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197`.
+This checks one workload and excludes hidden activations.
 
-## Reference run
+## Historical final-buffer run
 
 The computation at revision `8a15147d` on a Ryzen 9 9950X with RADV
 RAPHAEL_MENDOCINO produced the same 3,191,904 bytes on CPU and Vulkan.
