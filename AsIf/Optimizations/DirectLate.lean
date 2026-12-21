@@ -114,22 +114,31 @@ private theorem input_exact {A : Nat} (hi : A < 2^25) (space : 2^24 ≤ A → 2 
     rw [show 4*(2*a) = a*2^3 by omega]
     exact Round24.exact_point (j := a) (by omega) _
 
-theorem seed {A G : Nat}
-    (hlo : (2^25-5)^2*2^25 ≤ 4*A*G*G) (hhi : 4*A*G*G ≤ (2^25+5)^2*2^25) :
+/-- A common residual bound in reduced integer units. -/
+theorem seed_of_gap {A G : Nat} (gap : (2^75-((4*A*G*G : Nat) : Int)).natAbs ≤ 6*2^51) :
     let x := (A : Rat)/2^23
     let g := (G : Rat)/2^25
     0 < g ∧ Within (1-x*g*g) (6*U) := by
   have pos : G ≠ 0 := by
     intro zero
-    rw [zero, Nat.mul_zero] at hlo
+    rw [zero, Nat.mul_zero] at gap
     omega
   have hg := Rat.natCast_pos.mpr (Nat.pos_of_ne_zero pos)
-  have lo := Rat.natCast_le_natCast.mpr hlo
-  have hi := Rat.natCast_le_natCast.mpr hhi
-  rw [show 2^25-5 = 33554427 by decide] at lo
-  simp only [Rat.natCast_mul, Rat.natCast_add, Rat.natCast_pow, Rat.natCast_ofNat] at lo hi
+  have lo := Rat.intCast_le_intCast.mpr
+    (show -(6*2^51) ≤ 2^75-((4*A*G*G : Nat) : Int) by omega)
+  have hi := Rat.intCast_le_intCast.mpr
+    (show 2^75-((4*A*G*G : Nat) : Int) ≤ 6*2^51 by omega)
+  simp only [Rat.intCast_neg, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_pow,
+    Rat.intCast_ofNat, Rat.intCast_natCast, Rat.natCast_mul, Rat.natCast_ofNat] at lo hi
   unfold Within U
   grind
+
+theorem seed {A G : Nat}
+    (hlo : (2^25-5)^2*2^25 ≤ 4*A*G*G) (hhi : 4*A*G*G ≤ (2^25+5)^2*2^25) :
+    let x := (A : Rat)/2^23
+    let g := (G : Rat)/2^25
+    0 < g ∧ Within (1-x*g*g) (6*U) := by
+  exact seed_of_gap (by omega)
 
 private theorem graph {X G : Int} (hX : rn X = X) (hG : rn G = G)
     (hg : 0 < (G : Rat)/2^25)
@@ -334,6 +343,30 @@ private theorem passes {A j G : Nat} (hit : (j,2*A) ∈ hits600) (mem : G ∈ se
   simp only [Nat.mul_div_cancel_left _ (by decide : 0 < 2)] at h
   exact decide_eq_true_iff.mp (List.all_eq_true.mp h G mem)
 
+/-- An incorrect cut inside the output range is one of the retained
+midpoints and has a seed in its thirteen-point window. This argument
+only needs the error bounds on the seed and on the last exact FMA. -/
+theorem candidate {A G j : Nat} {v : Int}
+    (hA : 2^23 ≤ A) (hA' : A < 2^25) (hspace : 2^24 ≤ A → 2 ∣ A)
+    (hR : Within (1-(A : Rat)/2^23*((G : Rat)/2^25)*((G : Rat)/2^25)) (6*U))
+    (b : let p := (v : Rat)/2^180
+         let x := (A : Rat)/2^23
+         0 < p ∧ -(150*U^2) < x*p*p-1 ∧ x*p*p-1 < 150*U^2)
+    (hj : 2^23 ≤ j) (hj' : j < 2^24)
+    (bad : ¬ (↑(j*2^156 : Nat) < rn v ↔ A*(2*j+1)^2 < 2^73)) :
+    (j,2*A) ∈ hits600 ∧ G ∈ (List.range 13).map (fun d => 2*j+1-6+d) := by
+  have hx := (input_range hA hA').1
+  have hm : 0 ≤ ((2*j+1 : Nat) : Rat)/2^25 := by
+    have h : 0 ≤ ((2*j+1 : Nat) : Rat) := Rat.natCast_nonneg
+    grind
+  have gap := RootError.separating_midpoint (by grind : 0 ≤ (A : Rat)/2^23)
+    (Rat.le_of_lt b.1) hm b.2 (separated hj hj' bad)
+  constructor
+  · apply (MidpointReplay.Covers.binary32 150 cover600 A j).mpr
+    exact ⟨hj, hj', hA, hA', hspace, (RootError.midpoint_gap_iff A (2*j+1) 150).mp gap⟩
+  · have w := window hx hR gap
+    exact List.mem_map.mpr ⟨G-(2*j+1-6), List.mem_range.mpr (by omega), by omega⟩
+
 section Correct
 
 variable {A G : Nat} (hA : 2^23 ≤ A) (hA' : A < 2^25)
@@ -348,21 +381,9 @@ theorem midpoint {j : Nat} (hj : 2^23 ≤ j) (hj' : j < 2^24) :
     ↑(j*2^156 : Nat) < rn (prefinal A G) ↔ A*(2*j+1)^2 < 2^73 := by
   apply Classical.byContradiction
   intro bad
-  have hx := (input_range hA hA').1
-  have b := prefinal_bound hA' hspace hG hlo hhi
-  have hm : 0 ≤ ((2*j+1 : Nat) : Rat)/2^25 := by
-    have h : 0 ≤ ((2*j+1 : Nat) : Rat) := Rat.natCast_nonneg
-    grind
-  have gap := RootError.separating_midpoint (by grind : 0 ≤ (A : Rat)/2^23)
-    (Rat.le_of_lt b.1) hm b.2 (separated hj hj' bad)
-  have hit : (j,2*A) ∈ hits600 := by
-    apply (MidpointReplay.Covers.binary32 150 cover600 A j).mpr
-    exact ⟨hj, hj', hA, hA', hspace, (RootError.midpoint_gap_iff A (2*j+1) 150).mp gap⟩
-  have w := window hx (seed hlo hhi).2 gap
-  apply bad
-  apply passes hit
-  rw [seeds, List.mem_filter, List.mem_map]
-  exact ⟨⟨G-(2*j+1-6), List.mem_range.mpr (by omega), by omega⟩, decide_eq_true ⟨hG,hlo,hhi⟩⟩
+  obtain ⟨hit, mem⟩ := candidate hA hA' hspace (seed hlo hhi).2
+    (prefinal_bound hA' hspace hG hlo hhi) hj hj' bad
+  exact bad (passes hit (List.mem_filter.mpr ⟨mem, decide_eq_true ⟨hG,hlo,hhi⟩⟩))
 
 /-- Correct rounding of the reduced graph for x in [1,4) and every
 binary32 seed g with |g·√x−1| ≤ (5/2)·2⁻²⁴. The integer condition
@@ -588,6 +609,22 @@ private theorem safe_graph {X G q : Int} (low : -75 ≤ q) (high : q ≤ 63)
     in_range lu₀ hu₀ (by decide) (by decide), in_range hu.1 hu.2 (by decide) (by decide),
     in_range lp hp (by omega) (by omega), in_range lz (high_rn hp) (by omega) (by omega)⟩
 
+/-- The range checks on the shared prefix only need this coarse
+bound on the seed residual, in units of 2⁻⁷⁵. -/
+theorem scaled_range_of_gap {A G : Nat} {q : Int} (low : -75 ≤ q) (high : q ≤ 63)
+    (hA : 2^23 ≤ A) (hA' : A < 2^25)
+    (gap : (2^75-((4*A*G*G : Nat) : Int)).natAbs < 2^54) :
+    Safe 175 (↑(4*A : Nat)*2^(150+2*q).toNat) (↑G*2^(150-q).toNat) 0 := by
+  have hg : G < 2^26 := by
+    apply Nat.lt_of_not_ge
+    intro big
+    have := Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul_left 4 hA) big) big
+    omega
+  rw [Int.natCast_mul _ G, Int.natCast_mul _ G] at gap
+  rw [show 175 = 25+150 by decide, safe_scale _ _ _ _ _ (by omega),
+    show (↑(150 : Nat) : Int)-↑(150-q).toNat = q by omega]
+  exact safe_graph low high (by omega) (by omega) gap
+
 /-- Every nonzero intermediate is in the normal exponent range
 before and after rounding on the scaled path. This also covers q = −75
 where the product and its low part use units as small as 2⁻¹²⁵. -/
@@ -595,17 +632,7 @@ theorem scaled_range {A G : Nat} {q : Int} (low : -75 ≤ q) (high : q ≤ 63)
     (hA : 2^23 ≤ A) (hA' : A < 2^25)
     (hlo : (2^25-5)^2*2^25 ≤ 4*A*G*G) (hhi : 4*A*G*G ≤ (2^25+5)^2*2^25) :
     Safe 175 (↑(4*A : Nat)*2^(150+2*q).toNat) (↑G*2^(150-q).toNat) 0 := by
-  have hg : G < 2^26 := by
-    apply Nat.lt_of_not_ge
-    intro big
-    have := Nat.mul_le_mul (Nat.mul_le_mul (Nat.mul_le_mul_left 4 hA) big) big
-    omega
-  have diff : (2^75-((4*A : Nat) : Int)*G*G).natAbs < 2^54 := by
-    rw [← Int.natCast_mul, ← Int.natCast_mul]
-    omega
-  rw [show 175 = 25+150 by decide, safe_scale _ _ _ _ _ (by omega),
-    show (↑(150 : Nat) : Int)-↑(150-q).toNat = q by omega]
-  exact safe_graph low high (by omega) (by omega) diff
+  exact scaled_range_of_gap low high hA hA' (by omega)
 
 /-- The common input denominator 2¹⁷⁵ gives output units of 2⁻¹²³⁰.
 Thus k·2^(1206−q) represents the correctly scaled k·2^(−24−q). -/

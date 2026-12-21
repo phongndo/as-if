@@ -163,7 +163,7 @@ reduced magnitude would be below 1/4. Even with x just below 4 this
 would contradict the lower bound on x·g². -/
 private theorem seed_grid {A g a b : Nat} (limit : A < 2^25)
     (balance : a+2*b = 450)
-    (lower : (2^25-5)^2*2^475 ≤ (4*A*2^a)*(V g*2^26)*(V g*2^26)) :
+    (lower : 2^524 ≤ (4*A*2^a)*(V g*2^26)*(V g*2^26)) :
     ∃ G : Nat, V g*2^26 = G*2^b ∧ rn ↑G = ↑G := by
   let m := (if g/N = 0 then 0 else N) + g%N
   let k := g/N-1+26
@@ -196,6 +196,39 @@ private theorem nonneg {w : Word} {X : Nat} (fin : w.toNat < F.inf)
     change (↑(V w.toNat) : Int) * 2^175 = _
     omega
 
+/-- Convert the supplied words to the common dyadic coordinates.
+For x·g² ≥ 1/2 the seed belongs to the reduced grid, and the
+squared product in units of 2⁻⁴⁴⁷ is exactly 2³⁷² times its reduced
+integer numerator. This equality transports arbitrary seed bounds. -/
+theorem coordinates {x g : Word} (pos : 0 < x.toNat) (fin : x.toNat < F.inf)
+    (good : g.toNat < F.inf) (lower : 2^446 ≤ V x.toNat * V g.toNat * V g.toNat) :
+    let q := scale x.toNat
+    let A := coefficient (reduce x.toNat)
+    ∃ G : Nat,
+      Represents x (↑(4*A : Nat)*2^(150+2*q).toNat) 175 ∧
+      Represents g (↑G*2^(150-q).toNat) 175 ∧ rn ↑G = ↑G ∧
+      V x.toNat * V g.toNat * V g.toNat = 4*A*G*G * 2^372 := by
+  intro q A
+  obtain ⟨min, max⟩ := scale_bounds pos fin
+  have balance : (150+2*q).toNat + 2*(150-q).toNat = 450 := by unfold q; omega
+  have red := reduce_bounds x.toNat
+  have limit : A < 2^25 := (DirectGrid.coefficient_valid red.1 red.2).2.1
+  have xv : V x.toNat * 2^26 = 4*A*2^(150+2*q).toNat := input_value pos fin
+  have l := Nat.mul_le_mul_right (2^78) lower
+  have eq := rescale (V x.toNat) (V g.toNat) 26 26
+  rw [show 26+2*26 = 78 by decide, xv] at eq
+  rw [← eq] at l
+  obtain ⟨G, gv, exactG⟩ := seed_grid limit balance l
+  rw [gv, rescale, balance] at eq
+  refine ⟨G, ?_, ?_, exactG, ?_⟩
+  · have h := nonneg fin xv
+    rw [Int.natCast_mul _ (2^_), Int.natCast_pow] at h
+    exact h
+  · have h := nonneg good gv
+    rw [Int.natCast_mul, Int.natCast_pow] at h
+    exact h
+  · omega
+
 /-- Convert both supplied words to DirectLate.scaled coordinates.
 The single accuracy condition on the original lane implies the
 integer lower and upper bounds required by the reduced arithmetic. -/
@@ -207,29 +240,9 @@ theorem Seed.coordinates {x g : Word} (seed : Seed x g)
       Represents x (↑(4*A : Nat)*2^(150+2*q).toNat) 175 ∧
       Represents g (↑G*2^(150-q).toNat) 175 ∧ rn ↑G = ↑G ∧
       (2^25-5)^2*2^25 ≤ 4*A*G*G ∧ 4*A*G*G ≤ (2^25+5)^2*2^25 := by
-  intro q A
   obtain ⟨_, good, lower, upper⟩ := (seed_iff ..).mp seed
-  obtain ⟨min, max⟩ := scale_bounds pos fin
-  have balance : (150+2*q).toNat + 2*(150-q).toNat = 450 := by unfold q; omega
-  have red := reduce_bounds x.toNat
-  have limit : A < 2^25 := (DirectGrid.coefficient_valid red.1 red.2).2.1
-  have xv : V x.toNat * 2^26 = 4*A*2^(150+2*q).toNat := input_value pos fin
-  have l := Nat.mul_le_mul_right (2^78) lower
-  have h := Nat.mul_le_mul_right (2^78) upper
-  have eq := rescale (V x.toNat) (V g.toNat) 26 26
-  rw [show 26+2*26 = 78 by decide, xv] at eq
-  rw [← eq] at l h
-  obtain ⟨G, gv, exactG⟩ := seed_grid limit balance l
-  rw [gv, rescale, balance] at l h
-  refine ⟨G, ?_, ?_, exactG, ?_, ?_⟩
-  · have h := nonneg fin xv
-    rw [Int.natCast_mul _ (2^_), Int.natCast_pow] at h
-    exact h
-  · have h := nonneg good gv
-    rw [Int.natCast_mul, Int.natCast_pow] at h
-    exact h
-  · exact Nat.le_of_mul_le_mul_right l (by decide : 0 < 2^450)
-  · exact Nat.le_of_mul_le_mul_right h (by decide : 0 < 2^450)
+  obtain ⟨G, hx, hg, exactG, eq⟩ := LateIEEE.coordinates pos fin good (by omega)
+  refine ⟨G, hx, hg, exactG, ?_, ?_⟩ <;> omega
 
 /-- Exponent restoration preserves the reduced significand, including
 the endpoint 1, whose hidden bit has already moved up one binade. -/
