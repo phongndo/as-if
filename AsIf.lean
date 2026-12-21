@@ -164,6 +164,12 @@ import AsIf.Optimizations.LinearIEEE
 import AsIf.Optimizations.WideRoot
 import AsIf.Optimizations.WideIEEE
 import AsIf.Optimizations.WideX86
+import AsIf.Optimizations.RootCuts
+import AsIf.Optimizations.RootAffine
+import AsIf.Optimizations.LinearOrbit
+import AsIf.Optimizations.LinearProbe
+import AsIf.Optimizations.DirectHalley
+import AsIf.Optimizations.HalleyIEEE
 import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.NVBlock
 import AsIf.Optimizations.NVBound
