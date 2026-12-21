@@ -135,6 +135,9 @@ BY_TARGET = {
         "build/direct-correction.log: OK",
         "direct correction inputs=16777216 errors[-2..2]=0,0,0,0,3",
     ),
+    "direct-oracle": (
+        "Direct integer CUDA test oracle matched MPFR and rejected adjacent output mutations",
+    ),
     "direct-seeds": (
         "midpoint cover checked 107 hits in 35854 rows",
         "rejected 107 false empty strips and 6 malformed covers",

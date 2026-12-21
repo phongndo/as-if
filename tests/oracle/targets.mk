@@ -259,3 +259,9 @@ direct16: build/direct16
 direct-full: build/direct8 build/direct16
 	./build/direct8 --full
 	./build/direct16 --full
+
+.PHONY: direct-oracle
+check portable-kernels: direct-oracle
+direct-oracle: tests/colab/test_root_oracle.cpp tests/colab/root_oracle.h | build
+	clang++ -std=c++17 $(ORACLE_FLAGS) $< -lmpfr -lgmp -o build/test-root-oracle
+	./build/test-root-oracle
