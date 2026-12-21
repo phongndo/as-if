@@ -94,7 +94,9 @@ def main : IO Unit := do
       cf := false, zf := false, mem := initMem, rip := 0, mxcsr := BitVec.ofNat 32 0x1f80
     }
     let initState : Machine := {
-      toCore := initCore, zmm := fun _ => ZVal.zero, k := fun _ => 0,
+      toCore := initCore
+      nearest := (by decide : BitVec.ofNat 32 0x1f80 &&& 0xe040 = 0)
+      zmm := fun _ => ZVal.zero, k := fun _ => 0,
       sf := false, of := false, pf := false
     }
     let finalState := eval initState ops

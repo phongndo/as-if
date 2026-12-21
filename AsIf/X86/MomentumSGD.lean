@@ -153,19 +153,11 @@ theorem momentum_sgd16_avx512_correct {p : Permissions} {s : Machine}
   have ⟨hreg, hmxcsr, hmem⟩ := eval_ops_summary s
   have hrsp : (eval s ops).reg rsp = s.reg rsp := hreg rsp
   have hstk' : p.stack ((eval s ops).reg rsp).toNat := by rwa [hrsp]
-  refine ⟨{ eval s ops with toCore := (eval s ops).toCore.ret },
+  refine ⟨(eval s ops).ret,
     ISA.Run.ret decode_momentum_sgd16 hsafe hstk', ?_, ?_, ?_, ?_⟩
   · have hmem_stk : readLE (eval s ops).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
       rw [hmem, readLE_writeZMM_disjoint hd_wsp, readLE_writeZMM_disjoint hd_vsp]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15]
+    exact returns_of_eval (fun r _ => hreg r) hmxcsr hmem_stk
   · intro a hna hnb
     show (eval s ops).mem a = s.mem a
     rw [hmem, writeZMM_ne (by omega), writeZMM_ne (by omega)]

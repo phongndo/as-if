@@ -432,15 +432,7 @@ theorem block16_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Na
   · -- System V AMD64 ABI return contract (`Core.Returns`)
     have hmem_stk : readLE (eval s ops32).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
       rw [hmem, writeU16, writeU16, readLE_writeLE_disjoint hdisj_as, readLE_writeLE_disjoint hdisj_rs]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx (by decide)]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp (by decide)]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12 (by decide)]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13 (by decide)]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14 (by decide)]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15 (by decide)]
+    exact returns_of_eval hreg hmxcsr hmem_stk
   · -- Memory frame preservation
     intro a hnr hna
     change (eval s ops32).mem a = s.mem a
@@ -609,15 +601,7 @@ theorem block8_correct {p : Permissions} {s : Machine} {r cut cap dcap eps : Nat
   · -- System V AMD64 ABI return contract
     have hmem_stk : readLE (eval s ops64).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
       rw [hmem, readLE_writeByte_ne (by omega), readLE_writeByte_ne (by omega)]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx (by decide)]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp (by decide)]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12 (by decide)]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13 (by decide)]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14 (by decide)]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15 (by decide)]
+    exact returns_of_eval hreg hmxcsr hmem_stk
   · -- Memory frame preservation
     intro a hnr hna
     change (eval s ops64).mem a = s.mem a

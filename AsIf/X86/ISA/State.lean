@@ -299,13 +299,21 @@ theorem writeZMMMasked32_k0 (m : Memory) (a : Nat) (km : KReg → KVal) (v : ZVa
   unfold writeZMMMasked32 writeZMM
   simp [maskActive]
 
-/-- Full architectural state of the unified x86-64 numerical ISA model. -/
+/-- Full architectural state of the unified x86-64 numerical ISA model.
+The arithmetic in `FloatOps` rounds to nearest and keeps subnormals, so a
+state exists only while MXCSR selects that mode: DAZ (bit 6), RC (bits
+13 and 14) and FTZ (bit 15) are clear. No modeled instruction writes MXCSR. -/
 structure Machine extends Core where
+  nearest : mxcsr &&& 0xe040 = 0
   zmm : ZReg → ZVal
   k : KReg → KVal
   sf : Bool
   of : Bool
   pf : Bool
+
+/-- Pop the return address into RIP. -/
+def Machine.ret (s : Machine) : Machine :=
+  { s with toCore := s.toCore.ret }
 
 def Machine.putGPR (s : Machine) (r : Reg) (v : QWord) : Machine :=
   { s with toCore := s.toCore.write r v }

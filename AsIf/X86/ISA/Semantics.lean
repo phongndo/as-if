@@ -564,7 +564,22 @@ inductive Run (p : Permissions) (bytes : Code) : Nat → Machine → Machine →
     decodeAt bytes pc = some (ops, .ret) →
     Safe p s ops →
     p.stack ((eval s ops).reg rsp).toNat →
-    Run p bytes pc s { eval s ops with toCore := (eval s ops).toCore.ret }
+    Run p bytes pc s (eval s ops).ret
+
+/-- A block that keeps MXCSR, its return address and every integer
+register except possibly RAX meets the return contract. -/
+theorem returns_of_eval {s e : Machine} (reg : ∀ r, r ≠ rax → e.reg r = s.reg r)
+    (mxcsr : e.mxcsr = s.mxcsr)
+    (rip : readLE e.mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8) :
+    Returns s.toCore e.ret.toCore := by
+  have sp : e.reg rsp = s.reg rsp := reg rsp (by decide)
+  refine ⟨?_, ?_, mxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Machine.ret, Core.ret, Core.write, sp]
+  · simp [Machine.ret, Core.ret, Core.write, sp, rip]
+  all_goals
+    simp only [Machine.ret, Core.ret, Core.write]
+    rw [ite_eq_right (by decide)]
+    exact reg _ (by decide)
 
 /-- Determinism of decoded execution. -/
 theorem Run.unique {p bytes pc s t u}

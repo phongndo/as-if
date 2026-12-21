@@ -566,15 +566,7 @@ theorem cr_block8_correct {p : Permissions} {s : Machine}
   · -- System V AMD64 ABI return contract (`Core.Returns`)
     have hmem_stk : readLE (eval s opsCR32).mem (s.reg rsp).toNat 8 = readLE s.mem (s.reg rsp).toNat 8 := by
       rw [hmem, readLE_writeYMM_disjoint hdisj]
-    refine ⟨?_, ?_, hmxcsr, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · simp [Core.ret, Core.write, hrsp]
-    · simp [Core.ret, Core.write, hrsp, hmem_stk]
-    · simp [Core.ret, Core.write, show rbx ≠ rsp by decide, hreg rbx (by decide)]
-    · simp [Core.ret, Core.write, show rbp ≠ rsp by decide, hreg rbp (by decide)]
-    · simp [Core.ret, Core.write, show (12 : Reg) ≠ rsp by decide, hreg 12 (by decide)]
-    · simp [Core.ret, Core.write, show (13 : Reg) ≠ rsp by decide, hreg 13 (by decide)]
-    · simp [Core.ret, Core.write, show (14 : Reg) ≠ rsp by decide, hreg 14 (by decide)]
-    · simp [Core.ret, Core.write, show (15 : Reg) ≠ rsp by decide, hreg 15 (by decide)]
+    exact returns_of_eval hreg hmxcsr hmem_stk
   · -- Exact 32-byte memory frame preservation
     intro a hna
     change (eval s opsCR32).mem a = s.mem a
