@@ -701,6 +701,17 @@ run_cmd do
 #print axioms AsIf.DirectIEEE.normal
 #print axioms AsIf.DirectIEEE.positive
 #print axioms AsIf.DirectIEEE.Seed.coordinate
+#print axioms AsIf.UpBridge.directed
+#print axioms AsIf.UpBridge.mul_ru
+#print axioms AsIf.UpBridge.mul_rn
+#print axioms AsIf.UpBridge.fma_rn
+#print axioms AsIf.LateIEEE.seed_iff
+#print axioms AsIf.LateIEEE.seed_exists
+#print axioms AsIf.LateIEEE.Seed.coordinates
+#print axioms AsIf.LateIEEE.graph
+#print axioms AsIf.LateIEEE.positive
+#print axioms AsIf.LateIEEE.nearest_failure
+#print axioms AsIf.LateIEEE.seed_failure
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append
