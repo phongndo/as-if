@@ -1,6 +1,6 @@
 /* One translation unit per arm. Preserve each multiply and add in
  * the normalization workload. Explicit unrolling on both vector arms. */
-#include "up_inverse.h"
+#include "lift_root.h"
 #include <math.h>
 #include <stddef.h>
 
@@ -23,6 +23,18 @@ static inline __m512 hard(__m512 x) { return _mm512_div_ps(_mm512_set1_ps(1), _m
 #define calc asif_staged_root
 #elif defined(POSITIVE)
 #define calc asif_staged_positive
+#elif defined(LIFT)
+#define calc asif_staged_lift
+#elif defined(SUBTRACT)
+#define calc asif_staged_subtract
+#elif defined(SCALE)
+#define calc asif_staged_scale
+#elif defined(COMBINED)
+#define calc asif_staged_combined
+#elif defined(ADAPTIVE)
+#define calc asif_staged_adaptive
+#elif defined(MASKED)
+#define calc asif_staged_masked
 #elif !defined(SOURCE)
 #error "Select an arm"
 #endif
@@ -104,6 +116,22 @@ void FUNCTION(recip)(const float *restrict input, float *restrict output, size_t
 #endif
             _mm512_storeu_ps(output + i, r);
         }
+    }
+}
+#endif
+
+
+#if defined(NATIVE) || defined(LIFT)
+void FUNCTION(root)(const float *restrict in, float *restrict out, size_t n) {
+#pragma clang loop unroll_count(8)
+    for (size_t i = 0; i < n; i += 16) {
+        __m512 x = _mm512_loadu_ps(in + i);
+#ifdef NATIVE
+        __m512 y = _mm512_sqrt_ps(x);
+#else
+        __m512 y = asif_sqrt_lift(x);
+#endif
+        _mm512_storeu_ps(out + i, y);
     }
 }
 #endif

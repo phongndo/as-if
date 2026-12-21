@@ -62,6 +62,38 @@ def third(name):
         yield "native", "late"
 
 
+LIFT_LIBS = (Path("build/bench-lift.so"), Path("build/bench-lift-alt.so"))
+DENSITIES = (
+    ("hot", 0),
+    ("subnormals", 6),
+    ("rare", 7),
+    ("scattered", 8),
+    ("cluster", 9),
+)
+LIFT_CASES = (
+    tuple((name, 4096, variant, "map") for name, variant in DENSITIES)
+    + tuple(("sqrt" + name, 4096, variant, "root") for name, variant in DENSITIES)
+    + tuple(case for case in CASES if case[0] in ("mixed", "unit"))
+)
+
+
+def fourth(name):
+    if name.startswith("sqrt"):
+        yield "native", "lift"
+        return
+    for before in ("native", "fixup"):
+        if name not in ("unit", "mixed"):
+            for after in ("lift", "subtract", "scale", "combined", "adaptive"):
+                yield before, after
+        if name in ("hot", "unit", "mixed"):
+            yield before, "masked"
+
+
+def census(buf):
+    small = [0 < w < 0x00800000 for w in buf.view.cast("I")]
+    return [sum(small), sum(any(small[i : i + 16]) for i in range(0, len(small), 16))]
+
+
 def run(session, library, label, seed, case, pairs, reference_arm):
     name, n, variant, operation = case
     if n % 16 and operation != "map":
@@ -79,6 +111,14 @@ def run(session, library, label, seed, case, pairs, reference_arm):
     fill.restype = None
     fill(source.ptr, length, seed, variant)
     identity = digest(source.view)
+    if pairs is fourth:
+        counts = census(source)
+        if session is not None:
+            table = session.metadata.setdefault("tiny_lanes_vectors", {})
+            if table.setdefault(f"{name}-s{seed}", counts) != counts:
+                raise ValueError("different input distribution across layouts")
+        else:
+            print(label, name, seed, counts)
     timer = library.measure
     timer.argtypes = [ct.c_void_p] * 3 + [ct.c_size_t] * 2
     timer.restype = ct.c_uint64
@@ -124,6 +164,7 @@ def main():
     trial = parser.add_mutually_exclusive_group()
     trial.add_argument("--inverse", action="store_true")
     trial.add_argument("--late", action="store_true")
+    trial.add_argument("--lift", action="store_true")
     args = parser.parse_args()
     libs, cases, pairs = (
         (INVERSE_LIBS, INVERSE_CASES, second)
@@ -134,6 +175,8 @@ def main():
     if args.late:
         libs, cases, pairs = LATE_LIBS, LATE_CASES, third
         reference = "stock"
+    if args.lift:
+        libs, cases, pairs = LIFT_LIBS, LIFT_CASES, fourth
     if args.out and args.cpu is None:
         parser.error("supply --cpu")
     session = Session(args.out, args.cpu, libs, False) if args.out else None
