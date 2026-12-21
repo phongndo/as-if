@@ -111,3 +111,34 @@ versus `ordered` at N=256 and 262,144 for each compiler. Report separate
 estimates per seed and layout and the frequency of paired losses. Reject
 claims of universal superiority if even one competitor or distribution
 reverses them. No retiming a valid run on account of its results.
+
+## Fourth CPU trial
+
+Can faster heap preparation move the crossover on short arrays? Keep
+all third-trial cases, seeds, compiler flags, target, reversed layouts,
+validation, timer object and pairing protocol. Repeat `ordered` and
+`twoheap` from that trial with full preparation. Include preparation
+in all new arms. Precommit these changes and contrasts before timing.
+
+1. Replace scatter to heap order by splitting consecutive vectors into
+   odds and evens using register shuffles. Keep the odds as the last
+   level and recurse on evens. Test both `shuffled` for the merged
+   128 cutoffs and `direct` for sorted subtraction on 64 offsets.
+2. In `pivots` invert the key encoding on the 128 cutoffs once, so
+   each query uses ordered floating comparisons without encoding the
+   input. Keep the shuffles above. Retain any regression.
+3. In `fork` compare the three upper pivots in parallel to reduce
+   dependent lookups at the cost of an extra comparison. Keep the
+   shuffled integer table and the same lower levels.
+
+Pair `ordered` with `shuffled`, `twoheap` with `direct`, `direct` with
+`shuffled`, `shuffled` with `pivots`, `shuffled` with `fork`, `direct`
+with `pivots` and `direct` with `fork`. Primary comparisons are
+`direct` versus `shuffled` at 64 and 256 queries and `shuffled` versus
+`pivots` at 262,144, separately per compiler. Include loss counts,
+the original controls, and changes of direction between compilers.
+Only interpret speed differences between directly paired arms. Each
+process uses multiple dependent samples from one run. Do not use
+the within-session intervals to infer uncertainty across machines.
+Reject incomplete or misordered measurements. Keep the entire
+session even when the original implementation wins.
