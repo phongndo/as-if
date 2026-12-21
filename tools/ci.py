@@ -395,7 +395,7 @@ def readers():
         if name in expected:
             raise ValueError(f"duplicate evidence reader: {name}")
         expected[name] = sha
-    if len(expected) != 25:
+    if len(expected) != 26:
         raise ValueError("review changed evidence reader inventory")
     return expected
 
