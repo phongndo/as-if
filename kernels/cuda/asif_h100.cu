@@ -1,26 +1,10 @@
-/* NVIDIA H100 (SM_90) Complete Bit-Exact Verification & Benchmark Suite (`as-if`).
- *
- * Build on Google Colab (T4 / L4 / A100 / H100):
- *   nvcc -O3 -arch=sm_90 --fmad=false --prec-div=true --prec-sqrt=true \
- *        kernels/cuda/asif_h100.cu -o asif_h100
- *
- * Flags:
- *   --all-2p32   Run exhaustive all-2^32 GPU sweeps for cbrtf_cr & cr_rsqrtf (fast on H100!)
- *   --bench      Run paired-block GPU throughput benchmarks
- *   --json PATH  Write structured JSON evidence to PATH
- *
- * Verifies 0 BIT DIFFERENCES against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU,
- * Apple M5 Pro ARM64 SDOT, Apple M5 Pro Metal 4 GPU, and Google TPU v6e across:
- *   1. FP32 -> BF16 RNE (subnormal 0x00010000 -> 0x0001, NaNs, ties)
- *   2. Exact binary32 hypot(x, y) < r + Pure-FP32 TwoProd+Halley 0-ULP cbrtf
- *   3. Pure-FP32 (zero FP64/sqrt/div) 0-ULP cr_rsqrtf (all 2^24 mantissas + edges)
- *   4. Power-of-Two Online Softmax (5c53b4e5dc8cbbfc) & 32-Lane RMSNorm (46382772b7ce9e42)
- *   5. Q4_0 x Q8_0 Linear Projection (88f781674f057025)
- *   6. Complete 8-Stage Llama-3 Transformer Layer (8c988058286cebd9 / 85e17018a97439a4)
- *   7. 32-Step Autoregressive RoPE + Live KV-Cache Decode (4050217ca0ebf835)
- *   8. Frontiers: OCP MXFP4 (ce3d2d8ef3081efc), FP8 E4M3 (488d1106), MoE Top-8 (640378212d2f2641),
- *      DDP Fixed-Point AllReduce (0/1024 vs FP32 drift) & 16-Step AdamW (ae5ca3912830072f)
- */
+/* CUDA sample and optional all-encoding root checks.
+ * nvcc -O3 -arch=sm_90 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true \
+ *      kernels/cuda/asif_h100.cu -o asif_h100
+ * --all-2p32 visits each binary32 input for cbrt and reciprocal sqrt.
+ * --bench enables exploratory timings. --json PATH writes local results.
+ * Other workloads compare fixed hashes or selected values, see docs/accelerators.md. */
+#include "root_check.h"
 #include "asif_cuda_math.h"
 #include <cuda_runtime.h>
 #include <math.h>
@@ -137,77 +121,79 @@ __global__ void k_cbrtf_cuda_libm(const float *x, float *out, uint32_t n) {
     if (i < n) out[i] = cbrtf(x[i]);
 }
 
-/* On-GPU exhaustive checker for cr_rsqrtf over [base, base + count) vs binary64 exact oracle */
-__device__ __forceinline__ uint32_t oracle_rsqrt_u32(uint32_t ux) {
-    if (ux == 0x00000000u) return 0x7F800000u;
-    if (ux == 0x80000000u) return 0xFF800000u;
-    if ((ux & 0x7FFFFFFFu) > 0x7F800000u) return ux | 0x00400000u;
-    if (ux & 0x80000000u) return 0x7FC00000u;
-    if (ux == 0x7F800000u) return 0x00000000u;
-    double xd = (double)asif_u2f(ux);
-    float y = (float)(1.0 / sqrt(xd));
-    double r = fma(xd, (double)y * (double)y, -1.0);
-    uint32_t yu = asif_f2u(y);
-    if (r > 0.0) {
-        float yn = asif_u2f(yu - 1u);
-        double m = 0.5 * ((double)y + (double)yn);
-        double rm = fma(xd, m * m, -1.0);
-        if (rm > 0.0 || (rm == 0.0 && (yu & 1u))) y = yn;
-    } else if (r < 0.0) {
-        float yp = asif_u2f(yu + 1u);
-        double m = 0.5 * ((double)y + (double)yp);
-        double rm = fma(xd, m * m, -1.0);
-        if (rm < 0.0 || (rm == 0.0 && (yu & 1u))) y = yp;
-    }
-    return asif_f2u(y);
-}
+// Each launch visits a disjoint half-open interval of at most 2^28 words.
+// Maintain the number checked on device, including the NaN class.
+struct RootStats {
+    unsigned seen, ours, native, divsqrt, first;
+};
 
-__global__ void k_check_rsqrt_range(uint32_t base, uint32_t count,
-                                    unsigned long long *err_asif,
-                                    unsigned long long *err_cuda_rsqrt,
-                                    unsigned long long *err_divsqrt) {
+template<bool Reciprocal>
+__global__ void k_check_root_range(uint32_t base, uint32_t count, RootStats *stats) {
     uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
     uint32_t stride = gridDim.x * blockDim.x;
-    unsigned long long e_a = 0, e_c = 0, e_d = 0;
+    unsigned seen = 0, ours = 0, native = 0, divsqrt = 0;
+    uint32_t first = 0xffffffffu;
     for (uint32_t i = idx; i < count; i += stride) {
-        uint32_t ux = base + i;
-        float x = asif_u2f(ux);
-        uint32_t ref = oracle_rsqrt_u32(ux);
-        int ref_nan = ((ref & 0x7FFFFFFFu) > 0x7F800000u);
-        uint32_t ga = asif_f2u(asif_rsqrtf_cr(x));
-        uint32_t gc = asif_f2u(rsqrtf(x));
-        uint32_t gd = asif_f2u(asif_div(1.0f, asif_sqrt(x)));
-        if (ref_nan) {
-            if ((ga & 0x7FFFFFFFu) <= 0x7F800000u) e_a++;
-            if ((gc & 0x7FFFFFFFu) <= 0x7F800000u) e_c++;
-            if ((gd & 0x7FFFFFFFu) <= 0x7F800000u) e_d++;
+        uint32_t u = base + i;
+        float x = asif_u2f(u);
+        int ok;
+        if (Reciprocal) {
+            ok = asif_accept_rsqrt(u, asif_f2u(asif_rsqrtf_cr(x)));
+            native += !asif_accept_rsqrt(u, asif_f2u(rsqrtf(x)));
+            divsqrt += !asif_accept_rsqrt(u, asif_f2u(asif_div(1.0f, asif_sqrt(x))));
         } else {
-            if (ga != ref) e_a++;
-            if (gc != ref) e_c++;
-            if (gd != ref) e_d++;
+            ok = asif_accept_cbrt(u, asif_f2u(asif_cbrtf_cr(x)));
+            native += !asif_accept_cbrt(u, asif_f2u(cbrtf(x)));
         }
+        if (!ok) {
+            if (!ours) first = u;
+            ++ours;
+        }
+        ++seen;
     }
-    if (e_a) atomicAdd(err_asif, e_a);
-    if (e_c) atomicAdd(err_cuda_rsqrt, e_c);
-    if (e_d) atomicAdd(err_divsqrt, e_d);
+    if (seen) atomicAdd(&stats->seen, seen);
+    if (ours) {
+        atomicAdd(&stats->ours, ours);
+        atomicMin(&stats->first, first);
+    }
+    if (native) atomicAdd(&stats->native, native);
+    if (divsqrt) atomicAdd(&stats->divsqrt, divsqrt);
 }
 
-__global__ void k_check_cbrt_range(uint32_t base, uint32_t count,
-                                   unsigned long long *err_asif,
-                                   unsigned long long *err_cuda_cbrt) {
-    uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
-    uint32_t stride = gridDim.x * blockDim.x;
-    unsigned long long e_a = 0, e_c = 0;
-    for (uint32_t i = idx; i < count; i += stride) {
-        uint32_t ux = base + i;
-        float x = asif_u2f(ux);
-        if ((ux & 0x7FFFFFFFu) > 0x7F800000u) continue;
-        uint32_t ref = asif_f2u((float)cbrt((double)x));
-        if (asif_f2u(asif_cbrtf_cr(x)) != ref) e_a++;
-        if (asif_f2u(cbrtf(x)) != ref) e_c++;
+template<bool Reciprocal>
+static void check_roots(bool full, unsigned long long &tested, unsigned long long &ours,
+                        unsigned long long &native, unsigned long long *divsqrt) {
+    struct Interval { uint32_t base, count; };
+    const Interval sample[] = {
+        {0x3f800000u, Reciprocal ? 1u << 24 : 1u << 22},
+        {0, 1u << 20}, {0x7f7f0000u, 1u << 17}
+    };
+    const unsigned chunks = full ? 16u : (Reciprocal ? 3u : 1u);
+    RootStats *device;
+    CUDA_CHECK(cudaMalloc(&device, sizeof(RootStats)));
+    for (unsigned ch = 0; ch < chunks; ++ch) {
+        const Interval range = full ? Interval{ch << 28, 1u << 28} : sample[ch];
+        RootStats h = {0, 0, 0, 0, 0xffffffffu};
+        CUDA_CHECK(cudaMemcpy(device, &h, sizeof(h), cudaMemcpyHostToDevice));
+        k_check_root_range<Reciprocal><<<4096, 256>>>(range.base, range.count, device);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaMemcpy(&h, device, sizeof(h), cudaMemcpyDeviceToHost));
+        if (h.seen != range.count || (full && tested != range.base)) {
+            fprintf(stderr, "incomplete root range %08x count=%u checked=%u\n",
+                    range.base, range.count, h.seen);
+            exit(1);
+        }
+        if (h.ours) fprintf(stderr, "%s first mismatch in range x=%08x\n",
+                            Reciprocal ? "rsqrt" : "cbrt", h.first);
+        printf("%s base=%08x checked=%u wrong=%u native=%u divsqrt=%u\n",
+               Reciprocal ? "rsqrt" : "cbrt", range.base, h.seen, h.ours, h.native, h.divsqrt);
+        tested += h.seen;
+        ours += h.ours;
+        native += h.native;
+        if (divsqrt) *divsqrt += h.divsqrt;
     }
-    if (e_a) atomicAdd(err_asif, e_a);
-    if (e_c) atomicAdd(err_cuda_cbrt, e_c);
+    if (full && tested != (1ULL << 32)) exit(1);
+    CUDA_CHECK(cudaFree(device));
 }
 
 __device__ __forceinline__ float tree16_sum(const float *v) {
@@ -587,55 +573,17 @@ int main(int argc, char **argv) {
         int ok_h = (memcmp(hout, hexp, 16) == 0);
         cudaFree(dx); cudaFree(dy); cudaFree(do_);
 
-        unsigned long long *dea, *dec;
-        CUDA_CHECK(cudaMalloc(&dea, 8)); CUDA_CHECK(cudaMalloc(&dec, 8));
-        CUDA_CHECK(cudaMemset(dea, 0, 8)); CUDA_CHECK(cudaMemset(dec, 0, 8));
-        if (do_all_2p32) {
-            /* Exhaustive sweep over ALL 2^32 binary32 encodings in 16 chunks of 2^28 */
-            for (uint32_t ch = 0; ch < 16u; ch++) {
-                k_check_cbrt_range<<<4096, 256>>>(ch << 28, 1u << 28, dea, dec);
-            }
-            cbrt_tested = 4294967296ULL;
-        } else {
-            k_check_cbrt_range<<<512, 256>>>(0x3F800000u, 1u << 22, dea, dec);
-            cbrt_tested = (1ULL << 22);
-        }
-        CUDA_CHECK(cudaDeviceSynchronize());
-        CUDA_CHECK(cudaMemcpy(&cbrt_err_asif, dea, 8, cudaMemcpyDeviceToHost));
-        CUDA_CHECK(cudaMemcpy(&cbrt_err_cuda, dec, 8, cudaMemcpyDeviceToHost));
-        cudaFree(dea); cudaFree(dec);
-
-        printf("  [2/9] hypot_lt=%s | cbrtf_cr 0-ULP: as-if=%llu/%llu vs cuda_cbrtf=%llu/%llu: %s\n",
+        check_roots<false>(do_all_2p32, cbrt_tested, cbrt_err_asif, cbrt_err_cuda, NULL);
+        printf("  [2/9] hypot_lt=%s | cbrt mismatches: as-if=%llu/%llu vs cuda_cbrtf=%llu/%llu: %s\n",
                ok_h ? "PASS" : "FAIL", cbrt_err_asif, cbrt_tested, cbrt_err_cuda, cbrt_tested,
                (ok_h && cbrt_err_asif == 0) ? "PASS" : "FAIL");
         if (!ok_h || cbrt_err_asif) failures++;
     }
 
-    /* 3. Pure-FP32 (Zero-FP64/sqrt/div) 0-ULP cr_rsqrtf (all 2^24 mantissas or ALL 2^32!) */
     {
-        unsigned long long *dea, *dec, *ded;
-        CUDA_CHECK(cudaMalloc(&dea, 8)); CUDA_CHECK(cudaMalloc(&dec, 8)); CUDA_CHECK(cudaMalloc(&ded, 8));
-        CUDA_CHECK(cudaMemset(dea, 0, 8)); CUDA_CHECK(cudaMemset(dec, 0, 8)); CUDA_CHECK(cudaMemset(ded, 0, 8));
-        if (do_all_2p32) {
-            for (uint32_t ch = 0; ch < 16u; ch++) {
-                k_check_rsqrt_range<<<4096, 256>>>(ch << 28, 1u << 28, dea, dec, ded);
-            }
-            rsqrt_tested = 4294967296ULL;
-        } else {
-            /* All 2^24 mantissas in [1, 4) (= exact full binary32 coverage by rsqrt_pow4_scale!) */
-            k_check_rsqrt_range<<<1024, 256>>>(0x3F800000u, 1u << 24, dea, dec, ded);
-            /* Plus subnormals [0, 2^23) and edge block [0x7F7F0000, 0x7F810000) */
-            k_check_rsqrt_range<<<512, 256>>>(0x00000000u, 1u << 20, dea, dec, ded);
-            k_check_rsqrt_range<<<64, 256>>>(0x7F7F0000u, 1u << 17, dea, dec, ded);
-            rsqrt_tested = (1ULL << 24) + (1ULL << 20) + (1ULL << 17);
-        }
-        CUDA_CHECK(cudaDeviceSynchronize());
-        CUDA_CHECK(cudaMemcpy(&rsqrt_err_asif, dea, 8, cudaMemcpyDeviceToHost));
-        CUDA_CHECK(cudaMemcpy(&rsqrt_err_cuda, dec, 8, cudaMemcpyDeviceToHost));
-        CUDA_CHECK(cudaMemcpy(&rsqrt_err_divsqrt, ded, 8, cudaMemcpyDeviceToHost));
-        cudaFree(dea); cudaFree(dec); cudaFree(ded);
-
-        printf("  [3/9] cr_rsqrtf 0-ULP: as-if=%llu/%llu | cuda_rsqrtf=%llu | 1/sqrtf=%llu: %s\n",
+        check_roots<true>(do_all_2p32, rsqrt_tested, rsqrt_err_asif, rsqrt_err_cuda,
+                          &rsqrt_err_divsqrt);
+        printf("  [3/9] rsqrt mismatches: as-if=%llu/%llu | cuda_rsqrtf=%llu | 1/sqrtf=%llu: %s\n",
                rsqrt_err_asif, rsqrt_tested, rsqrt_err_cuda, rsqrt_err_divsqrt,
                rsqrt_err_asif == 0 ? "PASS" : "FAIL");
         if (rsqrt_err_asif) failures++;
@@ -1053,6 +1001,7 @@ int main(int argc, char **argv) {
             fprintf(jf, "  \"sm\": \"%d.%d\",\n", prop.major, prop.minor);
             fprintf(jf, "  \"sms\": %d,\n", prop.multiProcessorCount);
             fprintf(jf, "  \"failures\": %d,\n", failures);
+            fprintf(jf, "  \"root_reference\": \"integer-midpoints-v1\",\n");
             fprintf(jf, "  \"cbrt_tested\": %llu, \"cbrt_err_asif\": %llu, \"cbrt_err_cuda\": %llu,\n",
                     cbrt_tested, cbrt_err_asif, cbrt_err_cuda);
             fprintf(jf, "  \"rsqrt_tested\": %llu, \"rsqrt_err_asif\": %llu, \"rsqrt_err_cuda\": %llu, \"rsqrt_err_divsqrt\": %llu,\n",

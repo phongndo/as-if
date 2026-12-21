@@ -63,13 +63,14 @@ def cuda() -> str:
             cell(
                 """# CUDA correctness probes
 
-Use an isolated working directory. The next cells write two source files
+Use an isolated working directory. The next cells write three source files
 and build for the GPU reported by the runtime. They check fixed samples and
 hashes and inspect generated code. A successful run covers this device and
 configuration. A PTX text search alone cannot establish numerical equivalence.
 """,
                 markdown=True,
             ),
+            embed("kernels/cuda/root_check.h"),
             embed("kernels/cuda/asif_cuda_math.h"),
             embed("kernels/cuda/asif_h100.cu"),
             cell(
@@ -119,6 +120,7 @@ Path("asif_h100.ptx").write_text(ptx)
 ops = ("rcp.approx", "rsqrt.approx", "div.approx", "sqrt.approx")
 hits = [line for line in ptx.splitlines() if any(op in line for op in ops)]
 files = [
+    "root_check.h",
     "asif_cuda_math.h",
     "asif_h100.cu",
     "asif_h100",

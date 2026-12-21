@@ -101,3 +101,54 @@ separates the actual operations, including the dense attention storage.
   kernel listings. Both templates require successful child processes.
   No credentials, uploads, paid jobs or cloud setup are needed to run
   these local checks.
+
+## Replacement root checks
+
+[The integer predicates](../kernels/cuda/root_check.h) check the supplied
+result, without seeding from a library approximation. The observables
+are binary32 round-to-nearest-even output words, signed zeros and
+infinities, and quiet NaN class (any sign and payload). Exception flags
+and errno are outside the test. Cube root is odd. For reciprocal square
+root, negative nonzero arguments including −∞ give quiet NaN, ±0 map
+to signed infinities and +∞ maps to +0.
+
+For a positive finite nonzero input x both results are normal. Indeed
+`2^-149 ≤ x < 2^128` gives cube roots between `2^-50` and `2^43` and
+reciprocal square roots between `2^-64` and `2^75`. Write x as `a·2^b`
+with a positive integer below `2^24` (no hidden bit on a subnormal)
+and a proposed magnitude y as `d·2^e` with `2^23 ≤ d < 2^24`.
+The upper midpoint is `(2d+1)·2^(e−1)`. The lower uses `2d−1` at the
+same scale except at a power of two above the smallest normal, where
+it is `(4d−1)·2^(e−2)`. The latter accounts for the halved spacing.
+The predicate rejects nonnormal candidates before this step.
+
+For each midpoint `m·2^k` compare the following integers with powers of two.
+
+| Operation | Left | Right |
+|---|---|---|
+| cube root | `m²·m` | `a·2^(b−3k)` |
+| reciprocal square root | `m²·a` | `2^(−b−2k)` |
+
+Monotonicity on positive arguments gives the rounding cell. The lower
+comparison must be ≤ and the upper ≥, excluding equality for an odd y.
+The largest product is below `2^75`. Split the square into two 32-bit
+limbs. The product of the lower limb and a factor below `2^25` fits
+in 57 bits. The upper limb times the factor plus carry fits in 44.
+A negative shift puts the right side strictly below the left, and
+shifts ≥75 put it above. This also avoids undefined shifts by 64.
+
+**Reproduced under stated assumptions** on z with Clang 23.1.5, native
+`-O3 -ffp-contract=off -fno-fast-math -fno-lto`. On 1,122,816 input rows
+per operation (overlap possible), the [host test](../tests/cross/roots.c)
+checked the CUDA header's C path and the predicates against MPFR 4.2.2
+at precision 24, with the explicit −0 convention. Finite nonzero roots
+need no extra rounding to fit the binary32 exponent range. It rejected
+both neighboring words of each finite nonzero MPFR answer and checked
+sign and NaN mutations. LLVM lowered both predicates to PTX. Neither
+test exercises the complete CUDA driver.
+
+The new device code counts evaluations per chunk, compares each count
+with its launch interval, checks contiguous full-mode coverage, records
+the lowest failing input in each bad chunk and no longer skips NaNs.
+The changed comparison contract has JSON tag `integer-midpoints-v1`.
+Do not transfer the archived totals to this checker.

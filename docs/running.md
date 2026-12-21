@@ -499,3 +499,10 @@ make cuda-ptx-check tpu-dryrun colab-check lint
 [Evidence limits](accelerators.md) apply even when the checks pass.
 After changing embedded sources, use `python3 -B tools/gen_colab_notebooks.py`
 to regenerate the templates locally.
+
+For the [root predicates](accelerators.md#replacement-root-checks), use
+`make root-probe` for the host smoke test and
+`nix develop .#oracle --command make root-mpfr` for the independent
+reference and neighboring-result mutations. Both executables also
+accept two hexadecimal range bounds, for example
+`build/root-probe 7f7fffff 80000001`. The upper bound is exclusive.

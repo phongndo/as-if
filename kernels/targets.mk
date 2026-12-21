@@ -879,9 +879,11 @@ gpu-smol: $(AR_SPV) build/test-vulkan-llm-smol
 .PHONY: cuda-ptx-check tpu-dryrun colab-check
 check: cuda-ptx-check tpu-dryrun colab-check
 
-cuda-ptx-check: kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100_ptx_probe.c kernels/targets.mk | build
+cuda-ptx-check: kernels/cuda/root_check.h kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100_ptx_probe.c kernels/targets.mk | build
 	clang -Wall -Wextra -Werror -O3 -D__NVPTX__ -fno-fast-math -ffp-contract=off -S -emit-llvm kernels/cuda/asif_h100_ptx_probe.c -o build/asif_h100_sm90.ll
 	llc -mtriple=nvptx64-nvidia-cuda -mcpu=sm_90 -fp-contract=off build/asif_h100_sm90.ll -o build/asif_h100_sm90.ptx
+	grep -Fq "ptx_check_rsqrt(" build/asif_h100_sm90.ptx
+	grep -Fq "ptx_check_cbrt(" build/asif_h100_sm90.ptx
 	grep -Eq "div\.rn\.f32|rcp\.rn\.f32" build/asif_h100_sm90.ptx
 	! grep -Eq "rcp\.approx|rsqrt\.approx|div\.approx|sqrt\.approx" build/asif_h100_sm90.ptx
 
@@ -893,7 +895,7 @@ tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py kernels/tpu
 	python3 kernels/tpu/asif_smol_tpu.py --dry-run-stdlib
 	python3 kernels/tpu/asif_scilin_tpu.py --dry-run-stdlib
 
-colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py kernels/tpu/binary32_jax.py
+colab-check: tools/gen_colab_notebooks.py kernels/cuda/root_check.h kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py kernels/tpu/binary32_jax.py
 	python3 -B tools/gen_colab_notebooks.py --check
 
 .PHONY: test-discover
