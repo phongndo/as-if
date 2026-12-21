@@ -767,3 +767,20 @@ bits even at the smallest scales. Reusing row zero's factor for all
 four rows passes a constant-row comparison and fails this test.
 The extended run checks 8,192 result words per build, including the
 four grouped outputs and the separate row interleave.
+
+## Raw dot comparisons need an explicit role
+
+At `b7c15a42` the [work check](../benchmarks/nv_q8.py) decided
+which pointer to replace with zero weights by matching the routine
+name. In [the substitution test](../benchmarks/test_nv_q8_work.py)
+give the stub `("newraw", 1)`. It reads the packed pointer instead
+of the raw one. The reader detected this with the name `raw` and
+accepted it with `newraw`, even with four different rotations.
+Unregistered names received both correct matrices.
+
+The same driver chose the reference accumulation order from the
+baseline alone. Comparing `raw` and `lift` on a single nonzero product
+per row is enough to hide that they implement different orders. The
+output bits agree in this case. The archived schedules used registered
+names and matched orders. These are holes in admitting *new*
+implementations and schedules.
