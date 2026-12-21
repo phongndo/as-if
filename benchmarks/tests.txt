@@ -7,6 +7,7 @@ test_cbrt_evidence.CbrtStudy.test_reject_tampered_metadata
 test_cbrt_evidence.CbrtStudy.test_reject_tampered_runs
 test_cbrt_evidence.CbrtStudy.test_valid
 test_ci.DiscoveryTests.test_fail_closed
+test_ci.TierTests.test_archive_receipt
 test_ci.TierTests.test_deleted_reader
 test_ci.TierTests.test_driver_completions
 test_ci.TierTests.test_invariant

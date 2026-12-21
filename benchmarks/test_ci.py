@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import archives
 import unit
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
@@ -140,6 +141,18 @@ assembly:
                 self.assertEqual("check" in args, name == "proofs" and not missing)
                 self.assertEqual("packed-isa" in required, "check" in args)
         self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
+
+    def test_archive_receipt(self):
+        # Cheap enough for the unit tier. A new measurement may pass its
+        # dedicated reader even though the whole-tree manifest is stale.
+        cmd = "python3 -BO benchmarks/archives.py"
+        receipt = {cmd: ci.readers()[cmd]}
+        with (
+            patch.object(sys, "argv", ["archives.py"]),
+            contextlib.redirect_stdout(io.StringIO()) as captured,
+        ):
+            archives.main()
+        ci.check_readers([cmd + "\n", *captured.getvalue().splitlines(True)], receipt)
 
     def test_deleted_reader(self):
         targets = [
