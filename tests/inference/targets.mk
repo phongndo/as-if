@@ -282,3 +282,8 @@ nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize build/n
 	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-sanitize
 	$(Q8_REPLAY) vnni build/nvq8-gcc
 	$(Q8_REPLAY) vnni build/nvq8-sanitize
+
+.PHONY: nvfp4-mutations
+nvfp4-mutations: | build
+	python3 -BO tests/inference/nv_mutations.py
+nvfp4-extended: nvfp4-mutations
