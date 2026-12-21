@@ -168,3 +168,8 @@ build/q4-columns: tests/kernels/q4_columns.c kernels/x86_64/q4_columns.h \
 
 q4-columns: build/q4-columns
 	$<
+
+# Needs the private local weights. Keep separate from portable CI.
+.PHONY: smol-device-controls
+smol-device-controls: smol-weights $(AR_SPV) build/smol-words build/test-vulkan-llm-smol
+	VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/inference/smol_device_controls.py

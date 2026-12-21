@@ -722,3 +722,53 @@ takes `MODEL --trace PATH`. This regression followed the introduction
 of full choice traces. The inherited final-buffer comparison and the
 new full trace have different sizes. Neither is evidence for all
 intermediate hidden states.
+
+### When a fresh trace was missing
+
+**Refuted at 45848cb4.** The new validation work itself introduced
+three ways to accept a wrong comparison. These files were absent from
+the inherited baseline. The [model-free regression](../tests/inference/test_smol_gate.py)
+uses a temporary directory, a CPU stub returning zero words, an all-tied
+distribution with greedy token zero, and a copy of the reader with the
+two test digests substituted. It runs the real Make recipe and comparison
+logic. To reproduce the individual defects at that revision, use its
+recipe or reader with these fixtures.
+
+* Prepopulate `build/inference-soft.words` with a valid trace, then
+  substitute a device executable that returns success without writing.
+  Make succeeded and compared the previous run. Removing the file made
+  it fail. An incorrect model also reached the device before rejection.
+* Change logit one from +0 to −0. The first token still wins.
+  `--compare wrong.words` failed. Adding `--compare good.words` made it
+  pass by replacing the first argument list.
+* Hard-link `alias.words` to `wrong.words` and add `--write alias.words`
+  to the failing invocation. Resolving paths missed the common inode.
+  The reader overwrote the fault with its reference before comparing it.
+
+Now the fixed-model targets check the weights first. Each device run
+uses a new private directory. The reader checks **all** requested files
+before atomically replacing an output and rejects input aliases. The
+last successful result may still be present after a failed invocation.
+Only use it with the corresponding successful run. These checks assume
+stable input files throughout a run.
+
+In `9de4a352` the [Vulkan driver](../tests/kernels/vulkan_llm_smol.c)
+also required the requested device type, poisoned every output choice
+and current K/V row, and rejected nonfinite entries before continuing.
+On z with Clang 23.1.5 and Mesa 26.3.1, the AMD integrated GPU
+(`1002:13c0`, driver `06803001`) in both ordinary and strict modes and
+llvmpipe (LLVM 21.1.8) in ordinary mode each agreed with the CPU on
+all 24 decisions, 1,179,648 scores and 374,400 words per final cache.
+Trace SHA-256 was `e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197`.
+Both reversed device requests failed with `VK_ERROR_FEATURE_NOT_PRESENT`.
+A one-token control with ID 9384 and 17 padding positions matched after
+checking and removing padding on both ordinary paths.
+
+The [optional device controls](../tests/inference/smol_device_controls.py)
+validate the modified SPIR-V before execution. Dropping the first K or V
+store at position zero, or omitting only vocabulary row 49,151 at the
+first choice, each caused llvmpipe to fail before emitting a trace.
+The last row lost the greedy decision. An unchanged token cannot certify
+even that its score was computed. The trace excludes transient hidden
+states and does not establish general cache interoperability. See the
+[replay instructions](running.md#physical-model-traces).

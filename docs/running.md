@@ -541,8 +541,15 @@ accept two hexadecimal range bounds, for example
 
 After [input preparation](#inference-words), run `make inference-vulkan`
 on z and `LP_NUM_THREADS=2 make inference-soft` for the software control.
-They compare all recorded words with the C driver. With the same pinned
-Q4_0 weights on Apple silicon, from the checkout root use
+They compare all recorded words with the C driver. A successful
+invocation replaces `build/inference-vulkan.words` or
+`build/inference-soft.words`. A failure can leave an earlier success
+on disk. Check the command status. Run `make smol-device-controls`
+with these weights to test missing stores on llvmpipe. The portable
+`make smol-trace-controls` uses synthetic traces and needs no weights.
+See the [false passes](inference-audit.md#when-a-fresh-trace-was-missing).
+
+With the same pinned Q4_0 weights on Apple silicon, from the checkout root use
 
 ```sh
 mkdir -p build
@@ -577,7 +584,9 @@ for padding in 0 17; do
 done
 ```
 
-Use `lvp` in place of `radeon` to test software Vulkan. For Metal use
+Use `lvp` in place of `radeon` and pass `--software` to `device.py`
+to test software Vulkan. Direct driver invocations expect `--software`
+as the last argument. For Metal use
 the [native build commands](#physical-model-traces), `--threads 8` in
 the schedule driver, and pass `build/metal-smol --metal
 kernels/metal/asif_transformer.metal` in place of
