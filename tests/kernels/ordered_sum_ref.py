@@ -86,7 +86,7 @@ def reductions(op, x, y):
     return reduce(add, terms, 0), tree(terms, add), u
 
 
-def guard(op, n, a, u):
+def guard(op, n, a, u, contract):
     d = n - 1
     if n < 32:
         return 0, POISON
@@ -102,6 +102,9 @@ def guard(op, n, a, u):
         raise ValueError("finite magnitude gate with a nonfinite signed result")
     center = wide_units(a & (DSIGN - 1)) * (-scale if a & DSIGN else scale)
     radius = wide_units(u) * factor
-    lo = narrow(dword(center - radius, scale))
-    hi = narrow(dword(center + radius, scale))
+    # Sharing a rounded product can change either guard decision.
+    # The split test uses a finite product, as guaranteed on real rows.
+    split = wide_units(dword(radius, scale)) * scale
+    lo = narrow(dword(center - (radius if contract & 1 else split), scale))
+    hi = narrow(dword(center + (radius if contract & 2 else split), scale))
     return (1, lo) if lo == hi and (lo & (SIGN - 1)) else (0, POISON)

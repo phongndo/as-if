@@ -32,6 +32,9 @@ ONE = 127 * N
 
 
 def probes():
+    # A deliberately unrealizable pair. A generic split-radius proof
+    # based only on the exact product fails at narrowing overflow.
+    yield WIDE, 32, 0x4B37400000000018, 0x4E28000000000018
     # On opposite sides of a tie in the binary64 *product*. Rounding
     # before adding changes both lower and upper endpoint decisions.
     for op in (SUM, FLOAT):
@@ -150,14 +153,15 @@ def cases():
                 yield op, [a, SIGN | a] + [ONE] * 31, [b] * 2 + [ONE] * 31
 
 
-def packet(isa):
+def packet(isa, contract):
     tests, rows = list(probes()), list(cases())
     stream = bytearray(struct.pack("=I", len(tests)))
     want = bytearray(isa.encode() + b"\n")
+    want.extend(struct.pack("=I", contract))
     corrupt = [(len(want), 1)]
     for op, n, a, u in tests:
         stream.extend(struct.pack("=IIQQ", op, n, a, u))
-        want.extend(struct.pack("=II", *guard(op, n, a, u)))
+        want.extend(struct.pack("=II", *guard(op, n, a, u, contract)))
     stream.extend(struct.pack("=I", len(rows)))
     nan32, nan64, bad = [], [], {}
     hits = [0] * 3
@@ -172,7 +176,7 @@ def packet(isa):
         if op != SUM and not alias:
             stream.extend(struct.pack(f"={n}I", *y))
         s, t, u = reductions(op, x, y)
-        hit, result = guard(op, n, t, u)
+        hit, result = guard(op, n, t, u, contract)
         truth = narrow(s)
         if hit and result != truth:
             raise ValueError(("unsafe oracle", op, n, x, y, s, t, u, truth, result))
@@ -191,7 +195,7 @@ def packet(isa):
     if not all(hits) or not all(wrong):
         raise ValueError(("missing accepted or unsafe forced result", hits, wrong))
     corrupt.extend(bad.values())
-    p = len(isa) + 1 + len(tests) * 8
+    p = len(isa) + 5 + len(tests) * 8
     corrupt.extend(
         ((p, 1), (p + 8, 1), (p + 16, 1), (nan32[0], 1 << 22), (nan64[0] + 4, 1 << 19))
     )
@@ -199,7 +203,7 @@ def packet(isa):
     digest = hashlib.sha256(stream)
     digest.update(want[len(isa) + 1 :])
     report = (
-        f"Ordered sums {isa} rows={len(rows)} terms={count} probes={len(tests)} "
+        f"Ordered sums {isa} fma={contract} rows={len(rows)} terms={count} probes={len(tests)} "
         f"hits={','.join(map(str, hits))} forced-errors={','.join(map(str, wrong))} "
         f"sha256={digest.hexdigest()}"
     )
@@ -237,8 +241,9 @@ def main():
     parser.add_argument("isa", choices=("portable", "avx2", "avx512"))
     parser.add_argument("exe", type=Path)
     parser.add_argument("--mutations", action="store_true")
+    parser.add_argument("--fma", type=int, choices=range(4), required=True)
     args = parser.parse_args()
-    run(args.exe, packet(args.isa), args.mutations)
+    run(args.exe, packet(args.isa, args.fma), args.mutations)
 
 
 if __name__ == "__main__":

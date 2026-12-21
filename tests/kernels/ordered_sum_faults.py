@@ -38,7 +38,7 @@ FAULTS = (
 
 def main():
     source = Path("kernels/ordered_sum.h").read_text()
-    data, expected, nan32, nan64, _, _ = packet("portable")
+    data, expected, nan32, nan64, _, _ = packet("portable", 3)
     with tempfile.TemporaryDirectory(dir="build") as tmp:
         exe = Path(tmp) / "probe"
 
@@ -54,6 +54,7 @@ def main():
                     "-Werror",
                     "-fno-fast-math",
                     "-ffp-contract=off",
+                    "-DAS_IF_SIGNED_FMA=3",
                     "-fno-math-errno",
                     "-fno-lto",
                     "-I" + tmp,

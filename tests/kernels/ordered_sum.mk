@@ -5,7 +5,7 @@ SIGNED_TEST := python3 -BO tests/kernels/ordered_sum.py
 SIGNED_AVX512 := -march=x86-64 -mavx512f -mfma -mprefer-vector-width=512
 
 build/signed-portable: $(SIGNED_SRC) | build
-	clang $(SIGNED_CC) $< -lm -o $@
+	clang $(SIGNED_CC) -DAS_IF_SIGNED_FMA=0 $< -lm -o $@
 build/signed-avx2: $(SIGNED_SRC) | build
 	clang $(SIGNED_CC) -march=x86-64 -mavx2 -mfma $< -lm -o $@
 build/signed-avx512: $(SIGNED_SRC) | build
@@ -13,8 +13,11 @@ build/signed-avx512: $(SIGNED_SRC) | build
 build/signed-gcc: $(SIGNED_SRC) | build
 	gcc $(SIGNED_CC) $(SIGNED_AVX512) $< -lm -o $@
 build/signed-sanitize: $(SIGNED_SRC) | build
-	clang $(SIGNED_CC) -O1 -g -fsanitize=address,undefined \
+	clang $(SIGNED_CC) -DAS_IF_SIGNED_FMA=0 -O1 -g -fsanitize=address,undefined \
 		-fno-sanitize-recover=all $< -lm -o $@
+
+build/signed-fma-%: $(SIGNED_SRC) | build
+	clang $(SIGNED_CC) -DAS_IF_SIGNED_FMA=$* $< -lm -o $@
 
 .PHONY: signed-faults signed-portable signed-avx2 signed-avx512 signed-extended
 check portable-kernels: signed-portable
@@ -22,13 +25,15 @@ ifeq ($(ARCH),x86_64)
 check: signed-avx2 signed-avx512
 endif
 signed-portable: build/signed-portable
-	$(SIGNED_TEST) portable $< --mutations
+	$(SIGNED_TEST) --fma 0 portable $< --mutations
 signed-avx2: build/signed-avx2
-	$(SIGNED_TEST) avx2 $<
+	$(SIGNED_TEST) --fma 3 avx2 $<
 signed-avx512: build/signed-avx512
-	$(SIGNED_TEST) avx512 $<
+	$(SIGNED_TEST) --fma 3 avx512 $<
 signed-faults: | build
 	python3 -BO tests/kernels/ordered_sum_faults.py
-signed-extended: signed-faults signed-portable signed-avx2 signed-avx512 build/signed-gcc build/signed-sanitize
-	$(SIGNED_TEST) avx512 build/signed-gcc
-	$(SIGNED_TEST) portable build/signed-sanitize
+signed-extended: signed-faults signed-portable signed-avx2 signed-avx512 build/signed-gcc build/signed-sanitize \
+		build/signed-fma-1 build/signed-fma-2 build/signed-fma-3
+	for mask in 1 2 3; do $(SIGNED_TEST) --fma $$mask portable build/signed-fma-$$mask; done
+	$(SIGNED_TEST) --fma 3 avx512 build/signed-gcc
+	$(SIGNED_TEST) --fma 0 portable build/signed-sanitize

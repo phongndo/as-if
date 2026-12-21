@@ -95,8 +95,15 @@ ORDERED_SQ = (
     "sha256=cfc16c85a17ef90f307abb4fa760e5e282e3589875a177a332450e52f0f20e11"
 )
 ORDERED_SUMS = (
-    "rows=1542 terms=401328 probes=1700 hits=123,226,271 forced-errors=72,72,74 "
-    "sha256=388d447f56e121309fe919d9ea40995fb7331c7787d54b5cb1cd9073c3d93ffc"
+    "rows=1542 terms=401328 probes=1701 hits=123,226,271 forced-errors=72,72,74"
+)
+SIGNED_SPLIT = (
+    f"fma=0 {ORDERED_SUMS} sha256="
+    "bd77ed48d6706324904a2f39980d80f13d05e3cbaea349df6dde6351fb769737"
+)
+SIGNED_FUSED = (
+    f"fma=3 {ORDERED_SUMS} sha256="
+    "708ed97c70db729521387b1f58dee3bba77464d9ece7d6149c66d7617f998cef"
 )
 SQUARE_MEAN = (
     "rows=1582 lanes=330270 guards=531 hits=1343 fallback=170 unguarded-errors=26 "
@@ -119,11 +126,11 @@ BY_TARGET = {
         "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09",
     ),
     "signed-portable": (
-        f"Ordered sums portable {ORDERED_SUMS}",
+        f"Ordered sums portable {SIGNED_SPLIT}",
         "Ordered sums rejected trace, forced result, decision, NaN and framing mutations",
     ),
-    "signed-avx2": (f"Ordered sums avx2 {ORDERED_SUMS}",),
-    "signed-avx512": (f"Ordered sums avx512 {ORDERED_SUMS}",),
+    "signed-avx2": (f"Ordered sums avx2 {SIGNED_FUSED}",),
+    "signed-avx512": (f"Ordered sums avx512 {SIGNED_FUSED}",),
     "mean-portable": (
         f"Ordered mean portable {SQUARE_MEAN}",
         "Ordered mean rejected endpoint, tree, NaN, output and length mutations",

@@ -17,6 +17,18 @@
 
 #define AS_IF_SIGNED_INLINE static inline __attribute__((always_inline))
 
+// Prefer two hardware FMAs when available. Otherwise share one rounded
+// product between subtraction and addition. SignedFinite.Instructions
+// permits either endpoint to contract. The mask allows exact path tests
+// with -ffp-contract=off, bit 0 selects the low endpoint and bit 1 high.
+#ifndef AS_IF_SIGNED_FMA
+#if defined(__FMA__) || defined(__ARM_FEATURE_FMA) || defined(FP_FAST_FMA)
+#define AS_IF_SIGNED_FMA 3
+#else
+#define AS_IF_SIGNED_FMA 0
+#endif
+#endif
+
 enum as_if_summand { AS_IF_INPUT, AS_IF_FLOAT_PRODUCT, AS_IF_WIDE_PRODUCT };
 
 AS_IF_SIGNED_INLINE double as_if_signed_term(enum as_if_summand op, const float *x,
@@ -98,8 +110,8 @@ AS_IF_SIGNED_INLINE int as_if_signed_guard(enum as_if_summand op,
         // d * (1 + d * 2^-24) * 2^-52. Integer product below 2^53.
         c = (double)(d * (UINT64_C(16777216) + d)) * 0x1p-76;
     }
-    float lo = (float)fma(-c, r.norm, r.sum);
-    float hi = (float)fma(c, r.norm, r.sum);
+    float lo = (float)(AS_IF_SIGNED_FMA & 1 ? fma(-c, r.norm, r.sum) : r.sum - c * r.norm);
+    float hi = (float)(AS_IF_SIGNED_FMA & 2 ? fma(c, r.norm, r.sum) : r.sum + c * r.norm);
     if (lo != hi || lo == 0) return 0;
     *out = hi;
     return 1;

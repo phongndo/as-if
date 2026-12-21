@@ -39,6 +39,7 @@ int main(void) {
 #else
     puts("portable");
 #endif
+    emit(&(uint32_t){AS_IF_SIGNED_FMA}, 4);
     uint32_t guards = read32();
     for (uint32_t i = 0; i < guards; ++i) {
         uint32_t op = read32(), n = read32();
