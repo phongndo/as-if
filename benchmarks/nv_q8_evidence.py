@@ -74,11 +74,36 @@ DIRECT = (
 )
 
 
+class Merge(Plan):
+    driver = "benchmarks/pin_merge.py"
+    revision = "dbc8ba51832bb3f1b7fefff48502a95fbebd64e1"
+    artifacts = "a3b069035010920a597ec93b9f3e951c1b980d61681296e42715f433f120eab3"
+
+
+MERGE = (
+    Merge(
+        "nvpm",
+        "b7a39fba22ed388ecb18e7feecde8215fc034269cce7ada0625b68243f497565",
+        "b4a3695917be7ca63ad4377150153d6083d197c29bad3c21c417f6fb6062efc4",
+    ),
+    Merge(
+        "nvpm-alt",
+        "91b2e55f9f4f2e12e268eeb7854cc7a0ce9708f089fbe1150fba831c7099a3eb",
+        "84b45d221b77897c67a43c1c12382eb2ff439938044034b26d1041e7563cc221",
+    ),
+)
+
+
 def direct_schedule(plan):
+    pairs = (
+        ("row-vs-merge", "ggml-vs-merge")
+        if isinstance(plan, Merge)
+        else ("ggml-vs-raw", "ggml-vs-row", "raw-vs-x86")
+    )
     for seed in (11, 29, 47):
         for projection in ("up", "down"):
             for copies, case in ((1, "hot"), (64, "stream")):
-                for pair in ("ggml-vs-raw", "ggml-vs-row", "raw-vs-x86"):
+                for pair in pairs:
                     yield (
                         f"{plan.name}-{projection}-{case}-{pair}-s{seed}",
                         ((projection, "amd"), copies, seed),
@@ -137,7 +162,7 @@ def study(plan, files):
         plan,
         files,
         plan.driver,
-        direct_schedule if isinstance(plan, Direct) else schedule,
+        direct_schedule if isinstance(plan, (Direct, Merge)) else schedule,
         hashes,
         observed_cpus=[f"cpu{i}" for i in range(32)],
     )
@@ -150,7 +175,7 @@ def current(files, kernels_only=False):
         "artifacts"
     ]
     for path, sha in source.items():
-        sources = path.startswith(("tests/", "benchmarks/")) or path == "Makefile"
+        sources = path.startswith(("tests/", "benchmarks/", "llvm/")) or path == "Makefile"
         if path.startswith("kernels/") or (sources and not kernels_only):
             require(
                 digest(Path(path).read_bytes()) == sha,
@@ -180,7 +205,7 @@ def exclusion():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--study", choices=("packed", "direct"))
+    parser.add_argument("--study", choices=("packed", "direct", "merge"))
     match = parser.add_mutually_exclusive_group()
     match.add_argument("--current", action="store_true")
     match.add_argument("--current-kernels", action="store_true")
@@ -189,11 +214,16 @@ def main():
     a = parser.parse_args()
     if a.current and not a.study:
         parser.error("--current requires --study since the harnesses differ")
-    if a.study != "direct":
+    if a.study in (None, "packed"):
         exclusion()
     if a.full:
         require(regenerate(a.full) == pins(), "regenerated inputs, orders and streams")
-    plans = {"direct": DIRECT, "packed": PLANS, None: PLANS + DIRECT}
+    plans = {
+        "direct": DIRECT,
+        "packed": PLANS,
+        "merge": MERGE,
+        None: PLANS + DIRECT + MERGE,
+    }
     for plan in plans[a.study]:
         path = ROOT / f"{plan.name}.tar.gz"
         require(digest(path.read_bytes()) == plan.archive, "timing archive digest")
@@ -211,7 +241,7 @@ def main():
                     *v["bootstrap_95"],
                     *losses[name],
                 )
-    print("NVFP4 paired timings verified", a.study or "packed and direct")
+    print("NVFP4 paired timings verified", a.study or "packed, direct and merge")
 
 
 if __name__ == "__main__":

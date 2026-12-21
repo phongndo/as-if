@@ -9,11 +9,14 @@ import record
 
 class DotStudies(unittest.TestCase):
     def setUp(self):
-        self.plan = evidence.PLANS[0]
-        self.files = record.load(evidence.ROOT / "nvq.tar.gz")
+        self.load(evidence.PLANS[0])
+        self.key = "nvq-up-hot-ggml-vs-x86-s11"
+
+    def load(self, plan):
+        self.plan = plan
+        self.files = record.load(evidence.ROOT / (plan.name + ".tar.gz"))
         self.data = json.loads(self.files["manifest.json"])
         self.rows = self.data["runs"]
-        self.key = "nvq-up-hot-ggml-vs-x86-s11"
 
     def check_bad(self, reason):
         self.files["manifest.json"] = json.dumps(self.data).encode()
@@ -56,3 +59,26 @@ class DotStudies(unittest.TestCase):
         evidence.exclusion()
         self.data["windows"][0]["elapsed_ns"] = 499_999_999
         self.check_bad("invalid activity counters")
+
+    def test_removed_stock(self):
+        self.load(evidence.MERGE[0])
+        for key in tuple(self.rows):
+            if "-row-vs-merge-" in key:
+                del self.rows[key]
+                del self.files[key + ".csv"]
+        self.check_bad("missing or extra comparisons")
+
+    def test_wrong_plugin(self):
+        self.load(evidence.MERGE[1])
+        self.assertIn("llvm/PinMerge.cpp", self.data["artifacts"])
+        self.data["artifacts"]["llvm/PinMerge.cpp"] = "0" * 64
+        self.check_bad("artifact hashes")
+        with self.assertRaisesRegex(ValueError, "historical source differs"):
+            evidence.current(self.files)
+
+    def test_substitute_binary(self):
+        self.load(evidence.MERGE[1])
+        self.data["libraries"] = json.loads(
+            record.load(evidence.ROOT / "nvpm.tar.gz")["manifest.json"]
+        )["libraries"]
+        self.check_bad("library hashes")
