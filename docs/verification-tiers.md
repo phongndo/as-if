@@ -666,3 +666,9 @@ These are failures of test sensitivity. The unmodified sources contain
 the calls. The experiment does not establish an omission in a historical
 binary. Neither a fixture hash nor matching packed results establish
 that an additional kernel executed.
+
+A second mutation against that same revision assigns the word
+`0x7fc00001` to `out[0]` when `out && w->rows != n` on entry to
+`asif_nv_q8_matvec`. The VNNI reader accepted the changed payload
+because the new word still passed `isnan`. These rejection tests
+require no writes, a stronger condition than preserving the class NaN.
