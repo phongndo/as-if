@@ -63,6 +63,7 @@ SPECIAL = {
     "eft-dot2",
     "softmax-range",
     "shifted-directed",
+    "q4-columns",
     "fixed",
     "fixed-isa",
     "hypot-midpoint",
@@ -239,6 +240,17 @@ def plan(suite, tiers, missing):
         if not missing:
             targets.append("check")
             required |= tiers["check"]
+            return (
+                targets,
+                required,
+                PROOFS
+                | {
+                    re.escape(
+                        "Q4 columns matched scalar and packed references across 237568 output words. Four unsafe FMA witnesses rejected."
+                    ),
+                    "directed stride=65536 centers=1048576 wrong_boundaries=0",
+                },
+            )
         return targets, required, PROOFS
     if suite == "kernels":
         return (

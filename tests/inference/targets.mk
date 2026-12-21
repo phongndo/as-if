@@ -146,3 +146,15 @@ smol-cuda-host: build/test-smol-cuda-host build/smol-cuda-trace build/smol-words
 	 python3 -BO tests/inference/replay.py --compare "$$d/serial" "$$d/batched"; \
 	 build/smol-cuda-trace "$$d/serial" >"build/smol-cuda-host.log" 2>&1; \
 	 grep -F 'first scores[0] serial=c02f6561 batched=c02f6560' build/smol-cuda-host.log
+
+.PHONY: q4-columns
+ifeq ($(ARCH),x86_64)
+check: q4-columns
+endif
+
+build/q4-columns: tests/kernels/q4_columns.c kernels/x86_64/q4_columns.h \
+    kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_quantdot.h tests/inference/targets.mk Makefile | build
+	clang $(FLAGS) -march=x86-64-v4 -mavx512vnni $< -lm -o $@
+
+q4-columns: build/q4-columns
+	$<
