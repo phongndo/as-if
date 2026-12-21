@@ -9,7 +9,7 @@ def check(argv, status, output, *, join=False):
     env.pop("TEST_FAILED_JOIN", None)
     if join:
         env["TEST_FAILED_JOIN"] = "1"
-    result = run(argv, env=env, capture_output=True, text=True, timeout=30)
+    result = run(argv, check=False, env=env, capture_output=True, text=True, timeout=30)
     transcript = result.stdout + result.stderr
     if (
         result.returncode != status
@@ -27,13 +27,18 @@ def main():
     for case in ("swap", "null", "stale", "error"):
         check([control, case], 1, [missing])
     check([control, "cancel"], 1, ["pthread_join returned 0, canceled=1"])
-    print("Thread completion, reuse, cross-wiring, early return and cancellation checked")
+    print(
+        "Thread completion, reuse, cross-wiring, early return and cancellation checked"
+    )
 
     for fault in ("create", "join"):
         check(
             ["build/fail-threads", "--all"],
             1,
-            [f"injected {fault} failure", f"Incomplete sweep (pthread_{fault} returned"],
+            [
+                f"injected {fault} failure",
+                f"Incomplete sweep (pthread_{fault} returned",
+            ],
             join=fault == "join",
         )
     print("Scalar driver rejected launch and join errors before totals")

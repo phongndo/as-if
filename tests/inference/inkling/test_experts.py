@@ -103,8 +103,9 @@ def rerank(d):
 
 def reordered(d):
     import hashlib
-    from ggml_probe import write_inputs
     from unittest.mock import patch
+
+    from ggml_probe import write_inputs
 
     labels = [
         f"{k}-d{s}-{l}"

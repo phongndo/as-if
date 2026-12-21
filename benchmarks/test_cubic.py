@@ -22,9 +22,11 @@ class Pilot(unittest.TestCase):
                 cubic.check(current=True)
             with self.assertRaisesRegex(ValueError, "source drift"):
                 cubic.check(capture=True)
-        with patch.object(cubic, "LOG_SHA", "0" * 64):
-            with self.assertRaisesRegex(ValueError, "unexpected transcript"):
-                cubic.check()
+        with (
+            patch.object(cubic, "LOG_SHA", "0" * 64),
+            self.assertRaisesRegex(ValueError, "unexpected transcript"),
+        ):
+            cubic.check()
 
     def test_eviction(self):
         for bad in (

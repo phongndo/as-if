@@ -14,13 +14,16 @@ SHADERS = [f"{kind}_{arm}" for kind in ("lt", "pair") for arm in ARMS] + ["lt_co
 def verify(directory, failure=None):
     result = subprocess.run(
         [BUILD / "test-vulkan-hypot", "--software", directory],
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
     )
     output = result.stdout + result.stderr
     if failure:
-        ok = result.returncode == 1 and failure in result.stderr and "PASS" not in output
+        ok = (
+            result.returncode == 1 and failure in result.stderr and "PASS" not in output
+        )
     else:
         records = [
             "PASS Vulkan hypot",
@@ -58,7 +61,9 @@ def reject(shaders, old, new, failure):
                 text=True,
                 check=True,
             )
-            subprocess.run(["spirv-val", "--target-env", "vulkan1.1", target], check=True)
+            subprocess.run(
+                ["spirv-val", "--target-env", "vulkan1.1", target], check=True
+            )
         verify(temp, f"FAIL hypot {failure}")
 
 
@@ -75,7 +80,9 @@ def main():
         kind, arm = name.split("_")
         label = ARMS.get(arm, "asif-core-f32")
         store = "OpStore %out %acc" if kind == "pair" else "OpStore %out %res"
-        reject([name], store, "", f"{kind} {label} r=0x3f800000 index=0 output sentinel")
+        reject(
+            [name], store, "", f"{kind} {label} r=0x3f800000 index=0 output sentinel"
+        )
 
     # Suppress just the last count or the stores at the second radius.
     reject(

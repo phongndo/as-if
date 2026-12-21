@@ -211,7 +211,8 @@ def probes(tmp):
             r"  br i1 (%\w+), label %signed.stripes, label %signed.slow\n", ir
         )
         decision = re.search(r"  br i1 %\w+, label %end, label %signed.slow\n", ir)
-        require(shape and decision, "changed branch structure")
+        if shape is None or decision is None:
+            raise ValueError("changed branch structure")
         head, body = ir.split("define float @test")
         body, tail = body.split("\n}", 1)
         limit = (

@@ -38,7 +38,8 @@ def manifest(directory):
     files = {}
     for line in (directory / "manifest").read_text().splitlines():
         match = re.fullmatch(r"([a-f0-9]{64})  ([a-zA-Z0-9_][a-zA-Z0-9_.-]*)", line)
-        require(match, "manifest entry")
+        if match is None:
+            raise ValueError("manifest entry")
         digest, name = match.groups()
         path = directory / name
         require(name not in files and not path.is_symlink(), ("manifest file", name))

@@ -20,7 +20,9 @@ def run(binary):
     for page, live in itertools.product(range(1, 33), repeat=2):
         cmd = [binary, str(page), str(live)]
         p = subprocess.run(cmd, check=False, stdout=subprocess.PIPE, text=True)
-        m = re.fullmatch(rf"block={page} live={live} actual=(\S+) expected=(\S+)\n", p.stdout)
+        m = re.fullmatch(
+            rf"block={page} live={live} actual=(\S+) expected=(\S+)\n", p.stdout
+        )
         if (
             p.returncode
             or not m

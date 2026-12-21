@@ -4,16 +4,26 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from nv_reference import cases
 from test_nv_matrix import packet
 
 TEST = Path(__file__).resolve().parent
-sys.path.insert(0, str(TEST / "inkling"))
-from q8_ref import reference
-from state import require
-from test_q8 import packet as q8_packet
-from test_q8 import synthetic
+if TYPE_CHECKING:
+    from tests.inference.inkling.q8_ref import reference
+    from tests.inference.inkling.state import require
+    from tests.inference.inkling.test_q8 import packet as q8_packet
+    from tests.inference.inkling.test_q8 import synthetic
+else:
+    sys.path.insert(0, str(TEST / "inkling"))
+    try:
+        from q8_ref import reference
+        from state import require
+        from test_q8 import packet as q8_packet
+        from test_q8 import synthetic
+    finally:
+        del sys.path[0]
 
 Q8 = "x86_64/nv_q8.h"
 NV = "x86_64/nvfp4.h"

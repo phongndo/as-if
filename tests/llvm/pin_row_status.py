@@ -19,7 +19,8 @@ def observed():
     header = header.replace(initial, "\n    __m256 v = _mm256_set1_ps(0x1.02p121f);")
     header = header.replace(
         final,
-        final + "\n    unsigned flags = _mm_getcsr(); memcpy(y+1, &flags, sizeof(flags));",
+        final
+        + "\n    unsigned flags = _mm_getcsr(); memcpy(y+1, &flags, sizeof(flags));",
     )
     src = Path("benchmarks/nv_q8_direct.c").read_text()
     program = src.replace('#include "x86_64/nv_q8_direct.h"', header)

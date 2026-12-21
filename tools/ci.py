@@ -117,7 +117,7 @@ OBSERVED_SCALE = (
 
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
-BY_TARGET = {
+BY_TARGET: dict[str, tuple[str, ...]] = {
     "scale-sources": (
         "CUDA science source rebuilt from three headers and rejected byte and dependency drift",
     ),
@@ -125,13 +125,17 @@ BY_TARGET = {
     "scale-avx2": (f"Observed RMS avx2 {OBSERVED_SCALE}",),
     "scale-avx512": (f"Observed RMS avx512 {OBSERVED_SCALE}",),
     "ordered-llvm": (
-        "Ordered LLVM x86-64 declined=102 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
-        "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09",
+        (
+            "Ordered LLVM x86-64 declined=102 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
+            "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09"
+        ),
     ),
     "signed-llvm": (
-        "Signed LLVM x86-64 declined=128 paths=[[1, 31, 123, 191], [2, 62, 226, 306], "
-        "[2, 62, 271, 265]] forced=[72, 72, 74] contraction=4 rows64=45 "
-        "sha256=7d9b813f9c3ee15848338ccce3113f122512570c181f04b1566d62bacb140f6e",
+        (
+            "Signed LLVM x86-64 declined=128 paths=[[1, 31, 123, 191], [2, 62, 226, 306], "
+            "[2, 62, 271, 265]] forced=[72, 72, 74] contraction=4 rows64=45 "
+            "sha256=7d9b813f9c3ee15848338ccce3113f122512570c181f04b1566d62bacb140f6e"
+        ),
         "Ordered headers verified SSE2 and rejected x87 with Clang and GCC",
         "Ordered targets checked both plugin orders and declined x87",
     ),

@@ -22,3 +22,9 @@ exclude = [".direnv", ".lake", ".local", ".venv", "build"]
 
 [tool.ty.src]
 exclude = [".direnv", ".lake", ".local", ".venv", "build"]
+
+# Standalone scripts add these utility directories at runtime. Keep the
+# individual studies out of this list. Several have unrelated namesakes
+# such as record.py, projection.py and study.py.
+[tool.ty.environment]
+extra-paths = ["tools", "tests/kernels"]
