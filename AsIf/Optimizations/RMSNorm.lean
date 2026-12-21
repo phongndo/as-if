@@ -1,36 +1,12 @@
 import AsIf.Float.Nearest
 
 /-!
-ISA-independent IEEE-754 Verification of **Batch-Invariant & Cross-Silicon
-Bit-Exact 32-Lane Canonical LLM `RMSNorm`**.
-
-Modern LLMs (Llama 3, Qwen, DeepSeek, Mistral, Gemma) execute `RMSNorm` twice
-per Transformer layer (~64–160 times per generated token):
-  `y[i] = (x[i] * (1 / sqrt(mean(x^2) + eps))) * w[i]`.
-
-In production inference engines, `RMSNorm` silently diverges across batch sizes
-(`B = 1` decode vs `B = 64` prefill) and across hardware (x86-64 AVX-512 vs
-ARM64 NEON vs AMD RDNA vs Apple Metal vs NVIDIA CUDA) for THREE independent
-IEEE-754 reasons, each proved below via explicit minimal counterexamples:
-1. Non-associative sum-of-squares reduction (`sum_sq_nonassoc_counterexample`).
-2. Non-associative scaling `(x * inv_rms) * w ≠ x * (inv_rms * w)`
-   (`scale_assoc_counterexample`).
-3. Approximate `rsqrt` (`vrsqrt14ps` / Metal `rsqrt` / SPIR-V `InverseSqrt`)
-   differing from IEEE-754 `fdiv(1, fsqrt(v))`.
-
-**Canonical 32-Lane Architecture (`rmsNorm32Row`)**:
-Using a fixed 32-lane strided IEEE-754 FMA accumulator (`acc[k] = fma(x[32*t+k],
-x[32*t+k], acc[k])`, `k : Fin 32`), followed by a fixed 5-stage binary reduction
-tree (`32 → 16 → 8 → 4 → 2 → 1`), exact IEEE-754 `inv_rms = fdiv(1, fsqrt(fma(sum,
-inv_d, eps)))`, and pinned Pass-2 scaling `fmul(fmul(x[k], inv_rms), w[k])`:
-- Matches the native hardware width of EVERY modern compute silicon engine:
-  - Zen 5 AVX-512: 2 × 16-lane ZMM dual-FMA pipes (32 floats/cycle)
-  - AMD RDNA 2/3/4: Wave32 (32 threads/wave)
-  - Apple M5 Pro Metal 4 GPU: simdgroup32 (`simdWidth = 32`)
-  - Apple M5 Pro ARM64 NEON: 8 × 4-lane FMA accumulators (32 floats)
-  - NVIDIA CUDA: Warp32 (32 threads/warp)
-- Guarantees bit-for-bit identical outputs across all batch sizes, batch
-  permutations, and hardware engines (`rmsnorm_batch_invariant`, `rmsnorm_chunk_split`).
+Ordered RMSNorm on lists of 32-element blocks. The batch and split
+properties below are laws of map and fold. They describe one fixed
+evaluation order. The two counterexamples distinguish operation orders
+on particular binary32 inputs. They do not model any approximate device
+instruction. See RMSArithmetic for width conversion and the two separately
+rounded operations, and docs/rmsnorm.md for hardware tests and assumptions.
 -/
 
 namespace AsIf.RMSNorm
@@ -81,7 +57,7 @@ def invRmsScalar (f : Format) (nan oneCode invD eps : Nat)
 def scaleStep32 (f : Format) (nan invRms : Nat) (x w : Fin 32 → Nat) : Fin 32 → Nat :=
   fun k => IEEE754.fmul f .rn nan (IEEE754.fmul f .rn nan (x k) invRms) (w k)
 
-/-- Complete bit-exact 32-lane canonical `RMSNorm` specification for one row. -/
+/-- Ordered row. Zip truncates to the shorter list. The caller supplies the denominator reciprocal. -/
 def rmsNorm32Row (f : Format) (nan oneCode invD eps : Nat)
     (xBlocks wBlocks : List (Fin 32 → Nat)) : List (Fin 32 → Nat) :=
   let zero32 : Fin 32 → Nat := fun _ => 0
@@ -95,9 +71,7 @@ def rmsNorm32Batch (f : Format) (nan oneCode invD eps : Nat)
     (batch : List (List (Fin 32 → Nat))) : List (List (Fin 32 → Nat)) :=
   batch.map (rmsNorm32Row f nan oneCode invD eps · wBlocks)
 
-/-- **Batch-Size & Request-Context Invariance Theorem (`rmsnorm_batch_invariant`)**:
-Evaluating any row `batch[b]` inside a batch of size `B` produces the **bit-for-bit
-identical** output as evaluating `batch[b]` alone (`B = 1`). -/
+/-- Evaluating a batch by map gives the same row at each valid index. -/
 theorem rmsnorm_batch_invariant (f : Format) (nan oneCode invD eps : Nat)
     (wBlocks : List (Fin 32 → Nat))
     (batch : List (List (Fin 32 → Nat))) (b : Nat) (hb : b < batch.length) :
@@ -105,9 +79,7 @@ theorem rmsnorm_batch_invariant (f : Format) (nan oneCode invD eps : Nat)
       rmsNorm32Row f nan oneCode invD eps (batch[b]'hb) wBlocks := by
   simp [rmsNorm32Batch]
 
-/-- **Batch Split / Prefill-Chunking Invariance (`rmsnorm_batch_append`)**:
-Splitting a batch `b₁ ++ b₂` across devices, threads, or prefill microbatches
-produces the exact same bit-for-bit outputs as processing the combined batch. -/
+/-- The same pure row function distributes over concatenation of batches. -/
 theorem rmsnorm_batch_append (f : Format) (nan oneCode invD eps : Nat)
     (wBlocks : List (Fin 32 → Nat))
     (b₁ b₂ : List (List (Fin 32 → Nat))) :
@@ -119,7 +91,7 @@ theorem rmsnorm_batch_append (f : Format) (nan oneCode invD eps : Nat)
 /-- **Counterexample 1 — Why Reduction Topology Must Be Pinned**:
 In IEEE-754 binary32, left-folded accumulation `((1.0f + 2^-24) + 2^-24)` rounds
 to `1.0f` (`0x3f800000`), whereas pairwise reduction `1.0f + (2^-24 + 2^-24)`
-equals `1.0f + 2^-23` (`0x3f800001`). Changing SIMD/warp width changes the bits. -/
+equals `1.0f + 2^-23` (`0x3f800001`). Changing the reduction order can change the bits. -/
 theorem sum_sq_nonassoc_counterexample :
     let qnan := 0x7fc00000
     let one := 0x3f800000   -- 1.0f

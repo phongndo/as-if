@@ -160,11 +160,11 @@ reproduction commands.
 - **Reproduction**: `make llm-softmax online-rescale-text gpu-llm-soft` (local); `make gpu-llm` (RDNA 2).
 
 ### CLM-016 — Canonical 32-Lane `RMSNorm` and Two-Pass `LayerNorm` / `GroupNorm`
-- **Evidence Types**: `[P]` `[S]` `[B-EX]` `[C]`
-- **Claim**: Minimal binary32 counterexamples prove non-associativity in `RMSNorm`, reassociation drift in `x*(s*w)`, and 100% variance annihilation in one-pass `LayerNorm` (`[4096.0f, 4097.0f] → 0.0f` vs `0.25f`); fixed 32-lane FMA + 5-stage binary reduction tree + 0-ULP `cr_rsqrtf` achieves batch invariance (`B=1` vs `B=64`), 3-ISA raw-ELF proofs for all hot loops (`RMSNorm`, `LayerNorm`, `LayerNormAffine`), and bit-exact cross-silicon hashes (`RMSNorm = 46382772b7ce9e42` across 7 silicons / 4 vendors; `LayerNorm = 82accd2dfd6577a6` across Zen 5 & Apple M5 Pro).
+- **Evidence types** include arithmetic proofs, conditional ISA models, direct comparisons and historical hashes.
+- **Claim under review.** Ordered 32-lane passes can be specified independently of chunking. Reassociation and one-pass variance can change binary32 results. A fixed row digest does not establish arbitrary device equivalence. The inherited Vulkan RMSNorm guarantee is [refuted on sparse rows](inference-audit.md#three-independent-rmsnorm-failures-clm-016).
 - **Implementation**: [kernels/x86_64/rmsnorm.S](../kernels/x86_64/rmsnorm.S), [kernels/x86_64/layernorm.S](../kernels/x86_64/layernorm.S), [kernels/x86_64/llm_rmsnorm.h](../kernels/x86_64/llm_rmsnorm.h), [kernels/x86_64/llm_layernorm.h](../kernels/x86_64/llm_layernorm.h)
 - **Lean Theorems**: [AsIf/Optimizations/RMSNorm.lean](../AsIf/Optimizations/RMSNorm.lean), [AsIf/Optimizations/LayerNorm.lean](../AsIf/Optimizations/LayerNorm.lean), [AsIf/X86/RMSNorm.lean](../AsIf/X86/RMSNorm.lean), [AsIf/X86/LayerNorm.lean](../AsIf/X86/LayerNorm.lean) (+ `AArch64` & `RISCV` counterparts)
-- **Assumptions & Gaps `[C]`**: Scalar 5-step tree reduction glue and `cr_rsqrtf` call in C headers are differentially tested, not ELF-decoded; RVV is cross-assembled only.
+- **Assumptions and gaps.** RMSNorm rounds sqrt and division separately. LayerNorm supplies a reciprocal-square-root function as a parameter in Lean. [The new RMSNorm scalar and streaming proof](../AsIf/Optimizations/RMSArithmetic.lean) is separate from the ISA loop models and requires full paired blocks. See the [active vector length review](cross-audit.md) for RISC-V.
 - **Test / Evidence**: [docs/rmsnorm.md](rmsnorm.md), [docs/layernorm.md](layernorm.md), `.local/evidence/{nvidia_l4,google_tpu_v5e}_evidence.json`
 - **Reproduction**: `make llm-rmsnorm rmsnorm-text llm-layernorm layernorm-text gpu-rmsnorm-soft` (local); `make gpu-rmsnorm` (RDNA 2).
 

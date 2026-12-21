@@ -1,8 +1,8 @@
-/* Bit-exact 32-lane canonical LLM RMSNorm (AsIf/Optimizations/RMSNorm.lean,
- * AsIf/X86/RMSNorm.lean).
- *
- * Canonical specification (identical across Zen 5 AVX-512, AMD RDNA 2 Vulkan,
- * Apple M5 Pro ARM64 NEON, and Apple M5 Pro Metal 4 GPU):
+/* RMSNorm with the operation order in AsIf/Optimizations/RMSNorm.lean.
+ * Require 0 < d <= 2^24 divisible by 32, arrays of at least d floats,
+ * output disjoint from both inputs, RN-even with gradual underflow,
+ * and no contraction except explicit FMA. NaN payloads and flags are
+ * outside the cross-device contract. See docs/rmsnorm.md.
  *   1. Pass 1: 32 parallel IEEE-754 FMA accumulators:
  *        acc[k] = fma(x[32*t + k], x[32*t + k], acc[k])  for k in 0..31
  *   2. Fixed 5-stage binary reduction tree (32 -> 16 -> 8 -> 4 -> 2 -> 1).
@@ -38,7 +38,7 @@ static inline float as_if_tree_reduce32(const float acc[32]) {
     return s2[0] + s2[1];
 }
 
-/* Portable strict-IEEE scalar reference matching AsIf.RMSNorm.rmsNorm32Row bit-for-bit. */
+/* Scalar implementation of the row order. */
 static inline void as_if_rmsnorm32_scalar_row(float *restrict out,
                                               const float *restrict x,
                                               const float *restrict w,
@@ -58,8 +58,7 @@ static inline void as_if_rmsnorm32_scalar_row(float *restrict out,
         out[i] = (x[i] * inv_rms) * w[i];
 }
 
-/* Hardware-accelerated canonical 32-lane RMSNorm (AVX-512 ELF-proved on x86-64,
- * 8x NEON FMA on Apple Silicon ARM64, scalar fallback elsewhere). */
+/* On x86 the proof covers the two external loops. Scalar glue is separate. */
 static inline void as_if_rmsnorm32_row(float *restrict out,
                                        const float *restrict x,
                                        const float *restrict w,

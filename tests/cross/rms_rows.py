@@ -5,7 +5,7 @@ import subprocess
 import sys
 from array import array
 
-from binary32 import ONE, UNIT, add, divide, encode, fma, mul, root
+from binary32 import ONE, UNIT, add, divide, encode, fma, mul, root, rsqrt
 
 EPS = encode(UNIT, 100000)
 BATCH = 4096
@@ -19,6 +19,16 @@ def stages(i: int, d: int) -> tuple[int, ...]:
     rms = root(mean)
     inv = divide(ONE, rms)
     return x, total, inv_d, separate, mean, rms, inv, mul(x, inv)
+
+
+def split_witness() -> None:
+    """Changing to a single RN reciprocal square root changes this row."""
+    x, _, _, _, mean, rms, inv, out = stages(3, 32)
+    direct = rsqrt(mean)
+    words = (mean, rms, inv, direct, out, mul(x, direct))
+    expected = (0x37E3E2D6, 0x3BAACA63, 0x433FDC57, 0x433FDC58, 0x408FE541, 0x408FE542)
+    if words != expected:
+        raise ValueError(f"unexpected split-rsqrt trace {words}")
 
 
 def outputs(program: list[str], d: int) -> memoryview:
@@ -45,6 +55,7 @@ def check(program: list[str], d: int) -> bool:
 
 
 def main() -> None:
+    split_witness()
     if len(sys.argv) < 3 or sys.byteorder != "little":
         raise SystemExit("usage on little-endian host: rms_rows.py BIN SHADER [--soft]")
     result = [check(sys.argv[1:], d) for d in (32, 96, 576)]

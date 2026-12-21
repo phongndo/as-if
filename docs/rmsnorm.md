@@ -1,61 +1,97 @@
-# Bit-Exact 32-Lane Canonical LLM `RMSNorm` Across 4 Physical Silicon Engines
+# RMSNorm with a fixed order of operations
 
-## Mathematical & Machine-Code Verification
+CLM-016 combines three different questions. Does an ordered stream
+of blocks define the same row as a single scan? Does a particular
+device evaluate that row? How long does the implementation take?
+The evidence differs for each.
 
-1. **Pure IEEE-754 Specification & Counterexamples (`AsIf/Optimizations/RMSNorm.lean`)**:
-   - `sumSq32_append`: compositional invariance of the 32-lane strided IEEE-754 FMA accumulator.
-   - `rmsnorm_batch_invariant` & `rmsnorm_batch_append`: batch-size (`B = 1` decode vs `B = 64` prefill) and batch-splitting invariance.
-   - `sum_sq_nonassoc_counterexample`: minimal binary32 proof that `((1 + 2^-24) + 2^-24) = 0x3f800000 ≠ 0x3f800001 = 1 + (2^-24 + 2^-24)`.
-   - `scale_assoc_counterexample`: minimal binary32 proof that for `x = s = 1 + 2^-23`, `w = 3.0`, `(x * s) * w = 0x40400003 ≠ 0x40400004 = x * (s * w)`.
-2. **End-to-End ELF Machine-Code Loop Proofs (`AsIf/X86/RMSNorm.lean`, `kernels/x86_64/rmsnorm.S`)**:
-   - `as_if_rmsnorm_sq32_loop` (**73 bytes**, SHA-256 `d1dd0dac4084236dc62c6724393569f7cb655fd88558b743a72fa3efd9793877`): arbitrary `n_blocks` loop induction over `ISA.Run`, `Core.Returns`, exact 128-byte frame preservation, and exact lane link to `IEEE754.fma`.
-   - `as_if_rmsnorm_scale32_loop` (**93 bytes**, SHA-256 `c44169ef9ef52a33b54ebb67295609013de54dbb0f2b1d46103eba70efdb4566`): arbitrary `n_blocks` loop induction over `ISA.Run`, `Core.Returns`, exact `128 * n_blocks`-byte frame preservation, and exact lane link to `IEEE754.fmul`.
-   - Both routines live-pinned across Lean, `.o`, linked binary, and live mapped Zen 5 memory via `make rmsnorm-text` (`tools/check_text.py`).
-3. **Complete BOTH-Pass 3-ISA Raw-ELF `RMSNorm` Equivalence (`x86-64 AVX-512F 73 B / 93 B == ARM64 NEON 32 B / 40 B == RISC-V RVV 1.0 22 B / 30 B`)**:
-   - **Pass 1 Sum-of-Squares**:
-     - **ARM64 NEON** (`as_if_rmsnorm_sq_neon_loop`, `32 B`, SHA-256 `6dc0f6a3de32d164...`, `AsIf/AArch64/RMSNormNEON.lean`): arbitrary-`n` `ISA.Run` loop proof (`rmsnorm_sq_neon_loop_correct`) + `neon_rmsnorm_sq_eq_avx512` + live-pinned on physical Apple M5 Pro (`tests/kernels/rmsnorm_neon.c`: `mapped_diffs=(0/32, 0/40)`, `bit_diffs=(0/24, 0/1192)`, `hash_sq=a7b67faf2147938b`, `0.3507 ns/el`).
-     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_sq_rvv_step`, `22 B`, SHA-256 `e37a82456de7a4f5...`, `AsIf/RISCV/RMSNormRVV.lean`): VLA proof for all `VLEN ≥ 128` + `three_isa_rmsnorm_sq_equiv`.
-   - **Pass 2 Scale**:
-     - **ARM64 NEON** (`as_if_rmsnorm_scale_neon_loop`, `40 B`, SHA-256 `0af247dd9da7c89b...`): arbitrary-`n` `ISA.Run` loop proof + live-pinned on physical Apple M5 Pro (`mapped_40B_diffs = 0/40`, `hash_scale=fd433dc2c1ad51a9`, `0.1016 ns/el`).
-     - **RISC-V RVV 1.0 VLA** (`as_if_rmsnorm_scale_rvv_step`, `30 B`, SHA-256 `f308addbd469a2f0...`): VLA proof for all `VLEN ≥ 128` + **`three_isa_rmsnorm_equiv`** (`make arm64-sdot-text riscv-rvv-text`).
+## Contract
 
-## Why Width 32 Is Universal Across Modern Hardware
+Use binary32, nearest-even, gradual underflow, explicit fused operations
+and no other contraction or reassociation. The [CPU row](../kernels/x86_64/llm_rmsnorm.h)
+requires positive width d divisible by 32, valid arrays of d floats,
+and output disjoint from both inputs. The C loops have no tail.
+The width conversion below is exact through 2²⁴. The observable is the
+array of output words. Ignore exception flags and errno. The arithmetic
+model uses a supplied NaN or, for the new scalar proof, `7fc00000`.
+There is no cross-device NaN payload claim.
 
-A fixed 32-lane strided IEEE-754 FMA accumulator (`acc[k] = fma(x[32*t+k], x[32*t+k], acc[k])`,
-`k ∈ 0..31`) followed by a fixed 5-stage binary reduction tree (`32 → 16 → 8 → 4 → 2 → 1`),
-exact IEEE-754 `inv_rms = 1.0f / sqrtf(fmaf(total, inv_d, eps))`, and pinned Pass-2 scaling
-`(x[i] * inv_rms) * w[i]` matches the natural execution width of every modern compute engine:
+1. Start 32 accumulators at +0. In lane k, update with
+   `fma(x[i],x[i],acc[k])` in order `i=k,k+32,…`.
+2. Add pairs at offsets 16, 8, 4, 2 and 1. Compute the mean plus
+   epsilon with `fma(total,RN(1/d),epsilon)`.
+3. Compute `s = RN(1/RN(sqrt(mean)))` and then
+   `RN(RN(x[i]*s)*w[i])`.
 
-- **AMD Zen 5 AVX-512**: 2 × 16-lane ZMM dual-FMA pipes (32 floats/cycle).
-- **AMD RDNA 2/3/4 GPU**: Wave32 (`LocalSize 32`, 1 workgroup per row).
-- **Apple M5 Pro Metal 4 GPU**: simdgroup32 (`simdWidth = 32`, 5 register-only `simd_shuffle_down` steps, zero shared memory, zero barriers).
-- **Apple M5 Pro ARM64 CPU**: 8 × `float32x4_t` NEON FMA lanes.
-- **NVIDIA CUDA GPU**: Warp32 (`__shfl_down_sync`).
+The two roundings in step 3 matter. As a model-free example, set
+d = 32, epsilon = `3727c5ac` (binary32 `1e-5`), every weight to one,
+`x[0] = 3/128` and all other inputs to +0. The mean including epsilon
+is `37e3e2d6`. The two operations give `433fdc57`, while rounding the
+mathematical reciprocal square root once gives `433fdc58`. The first
+output is `408fe541` versus `408fe542`. The
+[integer oracle](../tests/cross/rms_rows.py) computes both. The
+[LayerNorm C implementation](../kernels/x86_64/llm_layernorm.h) uses
+a different reciprocal-square-root routine.
 
-## 4-Silicon Cross-Device Verification & Performance (Llama-3 `d = 4096`, `eps = 1e-5`)
+## Proofs and limits
 
-All four physical silicon engines produce the **EXACT SAME 64-bit canonical FNV-1a hash
-`46382772b7ce9e42`** (`0 / 4,096` channel diffs, `0 / 262,144` batch diffs across `B = 1` vs `B = 64`):
+* **Independently verified in the arithmetic model.**
+  [`twoPass_correct`](../AsIf/Optimizations/RMSArithmetic.lean) takes
+  any partition of a nonempty sequence of paired 32-element input
+  and weight blocks, including empty chunks. The element count is at
+  most 2²⁴. Carry the count and 32 lanes between chunks, reduce once,
+  then use one shared scale on all chunks. The theorem equates the
+  output list to the row specification with `RN(1/d)`. It derives
+  the denominator from the count and uses the integer algorithms for
+  [square root and reciprocal](inference-audit.md#restoring-square-root-proof).
+  Independently reduced chunks do not satisfy this hypothesis.
+* [The earlier row specification](../AsIf/Optimizations/RMSNorm.lean)
+  takes `oneCode` and `invD` as parameters and zips blocks, truncating
+  to the shorter length. `sumSq32_append` preserves a left fold.
+  `rmsnorm_batch_invariant` and `rmsnorm_batch_append` are laws of
+  list mapping. The addition and scaling counterexamples concern
+  explicit operands. They establish neither minimality nor a failure
+  in every implementation that changes its parallelism.
+* [The x86 proofs](../AsIf/X86/RMSNorm.lean) decode two byte strings
+  and prove loop behavior under address, access, stack and separation
+  hypotheses. Their lane corollaries use instruction-specific NaN
+  rules. `make rmsnorm-text` compares bytes in the object, executable
+  and live process. The scalar reduction and scale computation are
+  outside those two instruction sequences.
+* [AArch64](../AsIf/AArch64/RMSNormNEON.lean) and
+  [RISC-V](../AsIf/RISCV/RMSNormRVV.lean) cover different execution
+  units. The RISC-V entry points here are single vector steps. The
+  three-ISA equalities concern lanes with finite operands, including
+  a finite first product for scaling. The RVV-to-NEON lane equality
+  uses the same definition. [Active length and caller obligations](cross-audit.md)
+  still matter. There is no physical RISC-V result.
 
-| Physical Silicon Engine | Implementation | `B=1` & `B=64` Hash | Bit Diffs | Performance |
-|---|---|---|---:|---|
-| **AMD Ryzen 9 9950X Zen 5** | Lean-proved ELF AVX-512 (`rmsnorm.S`) | `46382772b7ce9e42` | **0 / 262,144** | **`0.0395 ns/el`** (**18.44×** vs scalar `0.7293`, `0.97×` vs approx `vrsqrt14+1NR`) |
-| **AMD RDNA 2 GPU (`RADV RAPHAEL_MENDOCINO`)** | Vulkan 1.1 SPIR-V Wave32 (`llm_rmsnorm_32.spvasm`) | `46382772b7ce9e42` | **0 / 262,144** | `0.199 ms` (`B=64 × 4096`) |
-| **Lavapipe (CPU Vulkan control)** | Vulkan 1.1 SPIR-V (`make gpu-rmsnorm-soft`) | `46382772b7ce9e42` | **0 / 262,144** | `0.167 ms` (`B=64 × 4096`) |
-| **Apple M5 Pro ARM64 CPU** | 8× NEON `vfmaq_f32` (`llm_rmsnorm.h`) | `46382772b7ce9e42` | **0 / 262,144** | **`0.0694 ns/el`** (**11.25×** vs scalar `0.7811`) |
-| **Apple M5 Pro 20-Core Metal 4 GPU** | Metal 4 `simd_shuffle_down` (`rmsnorm_32_kernel`) | `46382772b7ce9e42` | **0 / 262,144** | **`0.03897 ns/el` (205.3 GB/s)** (`1.00×` vs naive `rsqrt+simd_sum` at `0.03901 ns/el`) |
+## Device evidence
 
-### Measured Divergence of Non-Canonical Baselines (`d = 4096`)
-- Sequential 1-accumulator FMA: **4,096 / 4,096** channels drifted (max **17 ULPs**).
-- Reassociated `x * (inv_rms * w)`: **1,485 / 4,096** channels drifted (max **2 ULPs**).
-- Zen 5 AVX-512 `vrsqrt14ss + 1 NR`: **3,397 / 4,096** channels drifted (max **3 ULPs**).
-- Apple M5 Pro Metal `rsqrt() + simd_sum()`: **3,325 / 4,096** channels drifted (max **3 ULPs**; Metal `rsqrt(ms) = 0x3eb91eed` vs IEEE `1/sqrt(ms) = 0x3eb91eee`).
+**Reproduced for a fixture, refuted as a general hardware guarantee.**
+The original 4096-wide fixture has digest `46382772b7ce9e42` on the
+reported Zen 5, M5 Pro, Metal, RADV and llvmpipe paths. The
+[CPU test](../tests/kernels/llm_rmsnorm.c) calls the same single-row
+routine on 64 copies of one input. The original GPU comparisons also
+repeat rows. On z, sequential accumulation changed 4096 outputs
+(maximum distance 17 steps), changing multiplication order changed
+1485 (2 steps), and the reciprocal-square-root estimate with one
+refinement changed 3397 (3 steps). The historical Metal comparison
+changed 3325 outputs but varied both reduction and reciprocal.
 
-## Honest Scope Notes
-- On x86-64, BOTH hot loops (`as_if_rmsnorm_sq32_loop` and `as_if_rmsnorm_scale32_loop`) are
-  machine-code proved from raw ELF `.text` bytes and live-pinned in mapped memory; the 5-step
-  scalar tree reduction and `1.0f / sqrtf(fmaf(...))` scalar glue in `llm_rmsnorm.h` are
-  verified against the Lean spec via differential testing (not yet x86 ELF-decoded).
-- Vulkan SPIR-V and Metal 4 GPU shaders are source-aligned to `AsIf.RMSNorm.rmsNorm32Row`
-  and hardware-validated bit-for-bit on physical RDNA 2 and Apple M5 Pro silicon (driver
-  machine ISA compilation is outside the Lean proof).
+The fixture passed on the original Vulkan shader despite [three
+distinct rounding errors](inference-audit.md#three-independent-rmsnorm-failures-clm-016)
+on other inputs. See the linked ablations, [physical model comparisons](inference-audit.md)
+and [replay commands](running.md#sparse-rmsnorm) for the repairs.
+The CPU and GPU experiments cannot establish that device code
+implements the mathematical row for every input.
+
+**Performance unresolved.** The original measurements are preserved
+in this file at `75a79f76`. Under the [benchmark protocol](../benchmarks/README.md),
+the reported 18.44× and 11.25× ratios use a serial one-accumulator
+baseline that changes all the outputs on the test row. The inherited
+harness uses a fixed execution order despite its alternating-block
+comment, and separately takes medians with different repetition
+counts. Metal device timestamps and Vulkan host wall times also have
+different boundaries. None of these ratios estimates the advantage
+over an optimized implementation of the same contract.
