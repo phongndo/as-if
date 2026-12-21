@@ -450,6 +450,22 @@ passes an ordered comparison. The 262,144-query timing array gives
 as little-endian binary32. The historical timings used this different
 workload without reading back its outputs.
 
+## Two clocks for the same monitoring window
+
+The [first NVFP4 comparison](../benchmarks/evidence/nvq.rejected1.tar.gz)
+at `2f87690f` was excluded. The fifth interval lasted 499,966,986 ns.
+The sampler checked for a half-second interval before reading CPU
+counters and recorded the scheduler timestamp after reading them. A
+slower previous read made the saved interval shorter than required.
+The final sample could cross the same threshold after the last
+window check and leave at least 500 ms unaccounted for by the
+disjoint intervals. The replay gate was right to reject the archive.
+
+The boundary cases in [test_trial.py](../benchmarks/test_trial.py)
+reproduce both failures. The archive has SHA-256
+`821e1a16ed4d62f7ffaed01ed1394f958e1a18cc490c51ca4247c8e9a7d648b6`.
+It supplies no speed estimate.
+
 ## When a timing cannot fit in the session
 
 At `b9477d08`, loading `benchmarks/evidence/smol.tar.gz` with

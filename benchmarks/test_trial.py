@@ -72,6 +72,57 @@ class TrialTests(unittest.TestCase):
                     if failure == "audit":
                         self.assertIn("injected inconsistency", saved["reason"])
 
+    def test_recorded_window_boundary(self):
+        s = Session.__new__(Session)
+        s.cpu, s.sibling, s.team_cpus = 0, 1, None
+        s.previous_at = 0.0
+        s.previous_sched = 100_000, 0
+        s.previous = {"cpu0": [0, 0], "cpu1": [0, 0]}
+        s.metadata = {"windows": []}
+        # A delayed first /proc/stat read. The starts are 0.5 seconds
+        # apart, the actual scheduler samples only 499,966,986 ns.
+        with (
+            patch("trial.time.monotonic", return_value=0.5),
+            patch("trial.time.monotonic_ns", return_value=500_000_000),
+            patch("trial.cpu_times", return_value={"cpu0": [50, 48], "cpu1": [50, 0]}),
+            patch("trial.scheduler", return_value=(500_066_986, 0)),
+        ):
+            s.monitor()
+        self.assertEqual(s.metadata["windows"], [])
+        self.assertEqual(s.previous_sched, (100_000, 0))
+        # Keep the half second cutoff inclusive.
+        with (
+            patch("trial.time.monotonic", return_value=0.5001),
+            patch("trial.time.monotonic_ns", return_value=500_100_000),
+            patch("trial.cpu_times", return_value={"cpu0": [50, 48], "cpu1": [50, 0]}),
+            patch("trial.scheduler", return_value=(500_100_000, 0)),
+        ):
+            s.monitor()
+        self.assertEqual(
+            [w["elapsed_ns"] for w in s.metadata["windows"]], [500_000_000]
+        )
+
+    def test_final_sample_at_boundary(self):
+        s = Session.__new__(Session)
+        s.cpu, s.sibling, s.team_cpus = 0, 1, None
+        s.start_sched = s.previous_sched = (0, 0)
+        s.previous_at = 0.0
+        s.before = s.previous = {"cpu0": [0, 0], "cpu1": [0, 0]}
+        s.metadata = {"windows": [], "runs": {"a": {}}}
+        s.save = s.check_pin = lambda: None
+        with (
+            patch("trial.time.monotonic", return_value=0.49999),
+            patch("trial.time.monotonic_ns", return_value=499_990_000),
+            patch(
+                "trial.cpu_times", return_value={"cpu0": [50, 49], "cpu1": [50, 0]}
+            ) as cpus,
+            patch("trial.scheduler", return_value=(500_000_001, 0)) as sched,
+        ):
+            s.finish()
+        self.assertEqual(s.metadata["windows"], [s.metadata["activity"]])
+        cpus.assert_called_once()
+        sched.assert_called_once()
+
     def test_pinned_cpu_contention(self):
         self.assertTrue(wait_ok(wait_time((201, 3), (1, 1))))
         self.assertFalse(wait_ok(wait_time((200, 3), (1, 1))))
