@@ -249,7 +249,7 @@ def plan(suite, tiers, missing):
                         "Q4 columns matched scalar and packed references across 237568 output words. Four unsafe FMA witnesses rejected."
                     ),
                     "directed stride=65536 centers=1048576 wrong_boundaries=0",
-                "Cutoff sorting passed all binary lanes, all sorted binary merges and random tables",
+                    "Cutoff sorting passed all binary lanes, all sorted binary merges and random tables",
                 },
             )
         return targets, required, PROOFS

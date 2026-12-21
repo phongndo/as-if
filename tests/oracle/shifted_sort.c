@@ -31,7 +31,27 @@ static void merges(unsigned w) {
         }
 }
 
+static void ranks(void) {
+    /* Cross bit 31 and test equality at every pivot in mixed lanes. */
+    uint32_t a[128], h[128], k[16], count[16];
+    const uint32_t origin = 0x7fffffc0u;
+    for (unsigned i = 0; i < 128; ++i)
+        a[i] = origin + i;
+    asif_heap128(a, h);
+    for (unsigned start = 0; start < 129; start += 16) {
+        for (unsigned j = 0; j < 16; ++j)
+            k[j] = origin + (start + j) % 129;
+        _mm512_storeu_si512(count, asif_heap_lookup(_mm512_loadu_si512(k), h));
+        for (unsigned j = 0; j < 16; ++j)
+            if (count[j] != k[j] - origin) {
+                fprintf(stderr, "lane %u expected rank %u actual %u\n", j, k[j] - origin, count[j]);
+                exit(1);
+            }
+    }
+}
+
 int main(void) {
+    ranks();
     for (unsigned i = 0; i <= 65535; i++) {
         const __m512i x =
             _mm512_mask_mov_epi32(_mm512_set1_epi32(-1), (__mmask16)i, _mm512_set1_epi32(1));
