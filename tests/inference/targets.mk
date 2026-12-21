@@ -97,3 +97,11 @@ check: smol-law
 smol-law: build/smol-law
 	python3 -BO tests/inference/law.py
 	python3 -BO tests/inference/test_joint.py
+
+build/smol-seeds: tests/inference/seeds.c $(SMOL_HEADERS) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< -lm -o $@
+
+.PHONY: smol-seeds
+check: smol-seeds
+smol-seeds: build/smol-seeds
+	python3 -BO tests/inference/seeds.py
