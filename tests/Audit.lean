@@ -1050,6 +1050,15 @@ run_cmd do
 #print axioms AsIf.Optimizations.NVCancel.universal
 #print axioms AsIf.Optimizations.NVCancel.terms
 #print axioms AsIf.Optimizations.NVCancel.fusion
+#print axioms AsIf.FP4Peak.le_peak
+#print axioms AsIf.FP4Peak.floor
+#print axioms AsIf.FP4Peak.factor
+#print axioms AsIf.FP4Peak.attained
+#print axioms AsIf.FP4Peak.all_fit_iff
+#print axioms AsIf.FP4Peak.both_needed
+#print axioms AsIf.Optimizations.NVGuard.safe_iff
+#print axioms AsIf.Optimizations.NVGuard.zero_scale
+#print axioms AsIf.Optimizations.NVGuard.zero_codes
 #print axioms AsIf.Optimizations.Anchor.step_ge
 #print axioms AsIf.Optimizations.Anchor.step_cut
 #print axioms AsIf.Optimizations.Anchor.step_of_parity

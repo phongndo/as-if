@@ -276,11 +276,17 @@ build/nvq8-gcc: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
 	gcc $(NV_OPTIONS) $< -lm -o $@
 build/nvq8-sanitize: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
 	clang $(NV_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -lm -o $@
-nvfp4-portable: build/nv-portable build/nvq8-portable
+build/nv-peak.so: tests/inference/nv_peak.c kernels/nv_q8_guard.h tests/inference/targets.mk Makefile | build
+	clang $(FLAGS) -Ikernels -shared -fPIC $< -o $@
+.PHONY: nvfp4-peak-all
+nvfp4-peak-all: build/nv-peak.so
+	python3 -BO tests/inference/inkling/test_peak.py $< --all-four
+nvfp4-portable: build/nv-portable build/nvq8-portable build/nv-peak.so
 	python3 -BO tests/inference/nv_reference.py
 	python3 -BO tests/inference/test_nv_matrix.py portable $<
 	$(Q8_REPLAY) portable build/nvq8-portable
 	python3 -BO tests/inference/inkling/test_fusion.py
+	python3 -BO tests/inference/inkling/test_peak.py build/nv-peak.so
 nvfp4-vnni: build/nv-vnni build/nvq8-vnni
 	python3 -BO tests/inference/test_nv_matrix.py vnni $<
 	$(Q8_REPLAY) vnni build/nvq8-vnni
