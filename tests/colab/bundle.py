@@ -26,7 +26,15 @@ with tempfile.TemporaryDirectory() as folder:
         with open(os.path.join(folder, os.path.basename(path)), "xb") as f:
             f.write(blob)
     print("ASIF", json.dumps({k:v[0] for k,v in payload.items()}), flush=True)
-    subprocess.run([sys.executable, "-u", script, *sys.argv[1:]], check=True, cwd=folder)
+    # Jupyter may discard a subprocess's inherited stdout and stderr.
+    args = [sys.executable, "-u", script, *sys.argv[1:]]
+    with subprocess.Popen(args, cwd=folder, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True) as job:
+        for line in job.stdout:
+            print(line, end="", flush=True)
+        if job.wait():
+            raise RuntimeError((script, job.returncode))
+    print("ASIF END", script, flush=True)
 """
 
 

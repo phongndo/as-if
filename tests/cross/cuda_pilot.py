@@ -95,9 +95,17 @@ def main() -> int:
         "--prec-sqrt=true",
         "-Xcompiler=-ffp-contract=off",
     ]
-    status = run(*compiler, "rms_cuda.cu", "-lcublas", "-o", "rms")
+    status = run(*compiler, "--keep", "rms_cuda.cu", "-lcublas", "-o", "rms")
     if not status:
         status |= words("./rms")
+        for path in Path.cwd().glob("*.ptx"):
+            ptx = path.read_bytes()
+            print("ptx_sha256", path.name, hashlib.sha256(ptx).hexdigest())
+            for section in ptx.decode().split(".entry "):
+                if "k_smol_rmsnorm32" in section.split("\n")[0]:
+                    for inst in section.split("}", 1)[0].splitlines():
+                        if re.search(r"(div|sqrt|fma|add|mul)\.[\w.]*f32\b", inst):
+                            print("PTX", inst.strip())
         dump = subprocess.check_output(["cuobjdump", "--dump-sass", "rms"], timeout=30)
         print("sass_sha256", hashlib.sha256(dump).hexdigest())
         (function,) = [
@@ -116,6 +124,16 @@ def main() -> int:
         for line in function.splitlines():
             if re.search(r"\b(MUFU|FCHK|FSET|FFMA|FMUL|FADD|BAR)\b", line):
                 print(line.strip())
+        ftz = ["--ftz=true" if a == "--ftz=false" else a for a in compiler]
+        status |= run(*ftz, "rms_cuda.cu", "-lcublas", "-o", "flushed")
+        if not status:
+            raw = subprocess.check_output(["./flushed", "--sparse", "64"], timeout=30)
+            probe = memoryview(raw).cast("I")
+            print(
+                "FTZ control", [f"{probe[i]:08x}" for i in (0, 32, 64, 128, 192, 256)]
+            )
+            if len(probe) != 320 or probe[64] != 0 or probe[128] != 0x80000000:
+                status |= 1
     suite = run(*compiler, "asif_h100.cu", "-o", "math")
     if not suite:
         suite |= run("./math", "--all-2p32", "--json", "result.json", timeout=125)
