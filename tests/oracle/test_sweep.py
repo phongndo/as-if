@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import crosscheck as cross
 import ledgers
 from sweep import digest, inspect, line, ranges, shard
 
@@ -29,6 +30,96 @@ def row(start, log=GOOD):
 
 
 class Coverage(unittest.TestCase):
+    def test_cross_shards(self):
+        first, second = list(cross.tasks())[:2]
+        name, rev, binary, lo, hi = first
+
+        def record(task):
+            start, end = task[-2:]
+            log = (
+                f"{name} [{start:x},{end:x}) equal={end - start} sum=0000000000000002\n"
+            )
+            return {
+                "command": cross.arguments(task),
+                "schema": 1,
+                "revision": rev,
+                "sha256": binary,
+                "stdout": log,
+                "stdout_sha256": digest(log.encode()),
+            }
+
+        a, b = record(first), record(second)
+        data = line(a) + line(b)
+        with patch.object(cross, "tasks", return_value=[first, second]):
+            self.assertEqual(
+                cross.inspect(io.BytesIO(data)),
+                f"raw comparisons={2 * (hi - lo)} ledger={digest(data)}",
+            )
+            for broken in (line(b), line(a), line(a) * 2, data + line(b), data + b"\n"):
+                with self.assertRaises(ValueError):
+                    cross.inspect(io.BytesIO(broken))
+        for field, value in (
+            ("schema", True),
+            ("sha256", "0" * 64),
+            ("revision", "0" * 40),
+            ("command", b["command"]),
+            ("stdout_sha256", "0" * 64),
+        ):
+            with self.assertRaises(ValueError):
+                cross.validate(first, line(a | {field: value}))
+        for bad in (
+            a["stdout"].replace("0000000000000002", "ffffffffffffffff"),
+            a["stdout"].replace(f"equal={hi - lo}", "equal=0"),
+            b["stdout"],
+            a["stdout"] * 2,
+            "",
+        ):
+            with self.assertRaises(ValueError):
+                cross.validate(
+                    first,
+                    line(a | {"stdout": bad, "stdout_sha256": digest(bad.encode())}),
+                )
+
+    def test_cross_execution(self):
+        task = next(cross.tasks())
+        argv = cross.arguments(task)
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cross, "check_binary") as check,
+            patch.object(cross.subprocess, "run") as execute,
+        ):
+            directory = Path(tmp)
+            with self.assertRaises(FileNotFoundError):
+                cross.run(directory, task, True)
+            execute.assert_not_called()
+            name, _, _, lo, hi = task
+            data = f"{name} [{lo:x},{hi:x}) equal={hi - lo} sum=0000000000000000\n".encode()
+            for code, out, err in (
+                (1, data, b""),
+                (0, b"", b""),
+                (0, data, b"warning"),
+            ):
+                execute.return_value = subprocess.CompletedProcess(argv, code, out, err)
+                with self.assertRaises(ValueError):
+                    cross.run(directory, task, False)
+                self.assertEqual(list(directory.iterdir()), [])
+            execute.return_value = subprocess.CompletedProcess(argv, 0, data, b"")
+            check.reset_mock()
+            check.side_effect = [None, ValueError("changed during run")]
+            with self.assertRaises(ValueError):
+                cross.run(directory, task, False)
+            check.side_effect = None
+            self.assertEqual(list(directory.iterdir()), [])
+            raw = cross.run(directory, task, False)
+            execute.reset_mock()
+            self.assertEqual(cross.run(directory, task, True), raw)
+            next(directory.iterdir()).write_bytes(
+                raw.replace(b'"schema": 1', b'"schema": 2')
+            )
+            with self.assertRaises(ValueError):
+                cross.run(directory, task, False)
+            execute.assert_not_called()
+
     def test_archive_census(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp, "full")

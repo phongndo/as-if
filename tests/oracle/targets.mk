@@ -89,7 +89,7 @@ oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors
 
 .PHONY: oracle-coverage
-check: oracle-coverage oracle-filters
+check portable-kernels: oracle-coverage oracle-filters
 
 .PHONY: oracle-filters
 oracle-filters:
@@ -99,6 +99,15 @@ oracle-filters:
 oracle-coverage:
 	python3 -BO benchmarks/unit.py --suite sweep
 	python3 -B tests/oracle/ledgers.py
+	python3 -BO $(ORACLE)/revisions.py --sources-only
+
+ifeq ($(ARCH),x86_64)
+.PHONY: oracle-compare-control
+check portable-kernels: oracle-compare-control
+oracle-compare-control: | build
+	clang -std=c11 $(ORACLE_FLAGS) $(ORACLE)/compare.c $(ORACLE)/compare_control.c -lm -o build/compare-control
+	python3 -BO $(ORACLE)/compare_control.py build/compare-control
+endif
 
 # Exact integer norms. Test native scalar and vector paths without a libm oracle.
 build/hypot-midpoint: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h kernels/x86_64/hypot.h $(ORACLE)/targets.mk | build

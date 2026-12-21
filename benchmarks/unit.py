@@ -20,6 +20,8 @@ STANDALONE = {
             "test_sweep.Coverage.test_boundaries",
             "test_sweep.Coverage.test_canonical_records",
             "test_sweep.Coverage.test_complete",
+            "test_sweep.Coverage.test_cross_execution",
+            "test_sweep.Coverage.test_cross_shards",
             "test_sweep.Coverage.test_damaged_results",
             "test_sweep.Coverage.test_identity_and_bounds",
             "test_sweep.Coverage.test_process_output",

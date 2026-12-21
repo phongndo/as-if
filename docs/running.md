@@ -447,6 +447,30 @@ files are never overwritten. `make oracle-coverage` checks damaged records,
 the function census and the reviewed index digest. The files alone do
 not establish execution provenance or mathematical correctness.
 
+### Compare scalar builds
+
+Use z and the pinned x86-64 shell. Start with `make oracle-coverage
+oracle-compare-control`. The source check applies the reverse patches
+in a temporary directory and compares seven input files at each step.
+It needs neither a Git repository nor FMA. The C negative control uses
+x86-64 SSE2. Rebuild the actual programs before a new full execution.
+
+```sh
+python3 -BO tests/oracle/revisions.py
+run=$(mktemp -d build/revisions.XXXXXXXX)
+python3 -BO tests/oracle/crosscheck.py "$run/shards" "$run/comparison.gz" --jobs 14
+python3 -BO tests/oracle/crosscheck.py "$run/shards" "$run/verified.gz" --verify
+```
+
+For a fresh execution use an empty shards directory. Reuse it to
+resume. Each command writes its named archive after checking all
+records. Keep the executable paths fixed. The archive includes
+the exact command, revision, program digest and output for each
+shard. `--verify` reads an existing directory without executing
+the compared programs. To regenerate the patches themselves from
+a local repository with all revisions use `revisions.py --from-git`.
+This rewrites the patch files and requires the recorded base sources.
+
 ### LLVM numerical contracts
 
 Run `make math-contracts` for the call eligibility tests and a linked

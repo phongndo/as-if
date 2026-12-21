@@ -310,8 +310,12 @@ BY_TARGET = {
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
     "oracle-coverage": (
+        "Matched reviewed source chain",
         "sweep unit coverage complete",
         "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",
+    ),
+    "oracle-compare-control": (
+        "Raw comparator rejected signed zero, ULP, NaN, last word and environment changes",
     ),
     "oracle-trace": (
         "Oracle trace checked 2402 integer powers by exact division",
