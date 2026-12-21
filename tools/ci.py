@@ -255,7 +255,10 @@ BY_TARGET = {
         "checked=188 wrong=0 signaling_outputs=0",
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
-    "oracle-coverage": ("sweep unit coverage complete",),
+    "oracle-coverage": (
+        "sweep unit coverage complete",
+        "individually complete ledgers for 99 of 100 functions, index=01bbdaff459b11df7ebea34b7b14bf8944871221aa7a23f70a4b79c16d79cf0b",
+    ),
     "oracle-trace": (
         "Oracle trace checked 2402 integer powers by exact division",
         "Oracle trace resolved five binary64 midpoints and five activation controls",

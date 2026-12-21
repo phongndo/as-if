@@ -16,7 +16,7 @@ from cases import FUNCTIONS
 
 DOMAIN = 1 << 32
 SUMMARY = re.compile(
-    r"checked=(\d+) wrong=(\d+) unresolved=(\d+) refined=(\d+) signaling_outputs=(\d+)"
+    r"checked=([0-9]+) wrong=([0-9]+) unresolved=([0-9]+) refined=([0-9]+) signaling_outputs=([0-9]+)\n"
 )
 
 
@@ -25,7 +25,9 @@ def digest(data):
 
 
 def validate(record, command, binary, count):
-    log = record["log"]
+    log = record.get("log")
+    if type(record.get("schema")) is not int or not isinstance(log, str):
+        raise ValueError("invalid oracle record types")
     if record != {
         "command": command,
         "sha256": binary,
@@ -34,8 +36,8 @@ def validate(record, command, binary, count):
         "log_sha256": digest(log.encode()),
     }:
         raise ValueError(f"stale or damaged shard: {command}")
-    match = SUMMARY.fullmatch(log.removesuffix("\n"))
-    if not match:
+    match = SUMMARY.fullmatch(log)
+    if not match or any(s != str(int(s)) for s in match.groups()):
         raise ValueError("missing or malformed oracle summary")
     n, wrong, unresolved, refined, signaling = map(int, match.groups())
     if n != count or refined > n or signaling > n or wrong + unresolved:
@@ -47,18 +49,31 @@ def line(record):
     return (json.dumps(record, sort_keys=True) + "\n").encode()
 
 
+def decode(raw):
+    record = json.loads(raw)
+    # The manifest commits to these exact bytes. Reject duplicate keys,
+    # alternate encodings and missing line endings before hashing.
+    if not isinstance(record, dict) or line(record) != raw:
+        raise ValueError("noncanonical oracle record")
+    return record
+
+
 def shard(path, command, binary, count, verify):
     if path.exists() or verify:
-        record = json.loads(path.read_bytes())
+        record = decode(path.read_bytes())
     else:
-        with tempfile.TemporaryFile(mode="w+") as output:
-            result = subprocess.run(command, stdout=output, check=False)
+        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+            result = subprocess.run(command, stdout=output, stderr=errors, check=False)
             output.seek(0)
-            if result.returncode:
+            errors.seek(0)
+            error = errors.read(1024)
+            if result.returncode or error:
+                if error:
+                    print(error.decode(errors="replace").rstrip())
                 for _, text in zip(range(10), output, strict=False):
-                    print(text.rstrip())
+                    print(text.decode(errors="replace").rstrip())
                 raise ValueError(f"failed shard: {command}")
-            log = output.read()
+            log = output.read().decode("ascii")
         if digest(Path(command[0]).read_bytes()) != binary:
             raise ValueError("binary changed during execution")
         record = {
@@ -76,6 +91,8 @@ def shard(path, command, binary, count, verify):
 
 
 def ranges(begin, end, bits):
+    if not (0 <= begin < end <= DOMAIN and 0 <= bits <= 32):
+        raise ValueError("empty or invalid oracle range")
     for start in range(begin, end, 1 << bits):
         yield start, min(end, start + (1 << bits))
 
@@ -95,16 +112,25 @@ def summarize(records):
 def inspect(path, function, begin, end, bits):
     # Never execute a binary or follow a path named by retained data.
     with gzip.open(path, "rb") as stream:
-        first = json.loads(stream.readline())
-        binary = first["sha256"]
-        program = first["command"][0]
-        if not re.fullmatch("[0-9a-f]{64}", binary) or not isinstance(program, str):
+        first = decode(stream.readline())
+        binary = first.get("sha256")
+        argv = first.get("command")
+        if (
+            not isinstance(binary, str)
+            or not re.fullmatch("[0-9a-f]{64}", binary)
+            or not isinstance(argv, list)
+            or len(argv) != 4
+            or not isinstance(argv[0], str)
+            or not argv[0]
+            or "\0" in argv[0]
+        ):
             raise ValueError("bad execution identity")
+        program = argv[0]
 
         def verified():
             for index, (start, stop) in enumerate(ranges(begin, end, bits)):
                 command = [program, function, f"{start:x}", f"{stop:x}"]
-                record = first if not index else json.loads(stream.readline())
+                record = first if not index else decode(stream.readline())
                 yield validate(record, command, binary, stop - start), record
             if stream.read(1):
                 raise ValueError("unexpected extra shard")
@@ -124,7 +150,11 @@ def run():
     parser.add_argument(
         "--jobs", type=int, default=1, help="concurrent reference processes"
     )
-    parser.add_argument("--binary", type=Path, default=Path("build/oracle"))
+    parser.add_argument(
+        "--binary",
+        type=Path,
+        help="program for new shards (default build/oracle), or required executable identity for a .gz ledger",
+    )
     parser.add_argument(
         "--archive", type=Path, help="write a compressed ledger after verification"
     )
@@ -145,9 +175,13 @@ def run():
         binary, summary = inspect(
             args.directory, args.function, args.begin, args.end, args.bits
         )
+        if args.binary is not None and digest(args.binary.read_bytes()) != binary:
+            parser.error("executable does not match the archived SHA-256")
         print(f"{desc} binary={binary} {summary}")
         return
 
+    if args.binary is None:
+        args.binary = Path("build/oracle")
     binary = digest(args.binary.read_bytes())
     if not args.verify:
         args.directory.mkdir(parents=True, exist_ok=True)

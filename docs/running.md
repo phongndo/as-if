@@ -427,21 +427,25 @@ output below are separate. Choose the process count to fit the host.
 
 ```sh
 nix develop .#oracle --command make build/oracle
-cp build/oracle build/oracle-frozen
-python3 -B tests/oracle/sweep.py softplusf .local/coverage \
-  --binary build/oracle-frozen --bits 23 --jobs 14 --archive .local/softplusf.gz
-python3 -B tests/oracle/sweep.py softplusf .local/coverage \
-  --binary build/oracle-frozen --bits 23 --verify
-python3 -B tests/oracle/sweep.py softplusf .local/softplusf.gz --bits 23 --verify
+run=$(mktemp -d build/softplus.XXXXXXXX)
+cp build/oracle "$run/oracle"
+python3 -B tests/oracle/sweep.py softplusf "$run/records" \
+  --binary "$run/oracle" --bits 23 --jobs 14 --archive "$run/softplusf.gz"
+python3 -B tests/oracle/sweep.py softplusf "$run/records" \
+  --binary "$run/oracle" --bits 23 --verify
+python3 -B tests/oracle/sweep.py softplusf "$run/softplusf.gz" --bits 23 --verify
 ```
 
 The second command using the directory compares records to the local
 binary. The final command checks the ledger independently of any local
 build. It reconstructs all ranges and validates the binary identity
 *within* the records, without executing commands from the archive.
-Existing ledger files are never overwritten. An archive can establish
-internal completeness, not the truth of an oracle or the provenance
-of an execution. `make oracle-coverage` checks damaged-record handling.
+Add `--binary "$run/oracle"` to the last command to require the same
+executable SHA-256. To resume an interrupted computation, reuse the same
+path and binary. The command and path enter the ledger. Existing ledger
+files are never overwritten. `make oracle-coverage` checks damaged records,
+the function census and the reviewed index digest. The files alone do
+not establish execution provenance or mathematical correctness.
 
 ### LLVM numerical contracts
 

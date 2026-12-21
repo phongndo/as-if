@@ -271,6 +271,16 @@ the partition, checks counts, identities and checksums, and rejects
 missing or unindexed ledgers. This is a consistency check on archived
 evidence. A new execution still requires the numerical oracle.
 
+At `a8f1ce5d`, the [negative controls](../tests/oracle/test_sweep.py)
+showed that removing both an archive and its index entry or substituting
+a fabricated source revision could pass. A binary path supplied during
+archive inspection was ignored. Ambiguous JSON could also map to the
+same interpreted values, including a duplicate schema key. The reader
+now checks the reviewed index digest and the function inventory, binds
+an explicitly supplied executable by its bytes and requires canonical
+uncompressed records. The driver rejects diagnostics on standard error
+even after a zero exit. Compression metadata is outside the identity.
+
 At `961119af` a full sweep found that changing unconditionally to
 the composite expression in the refinement step was insufficient.
 `build/oracle logndtrf d8800800` exits unresolved at 3,072 bits. In
