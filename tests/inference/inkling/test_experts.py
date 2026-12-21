@@ -71,6 +71,60 @@ def capture(d):
     rejects(e.frame, d, "x", prior)
 
 
+def rerank(d):
+    route = d / "donor-d1-36-route.i32"
+    ids = (73, 78, 17, 47, 60, 91, 10, 7)
+    route.write_bytes(e.IDS.pack(*ids))
+    prior = {ROUTE: route.read_bytes()}
+    roles = []
+    for role, n in e.ROLES.items():
+        path = d / f"donor-d1-36-{role}.f32"
+        if role == "norm":
+            path.write_bytes(bytes(4 * n))
+            continue
+        prior[role] = b"".join(struct.pack("<f", i) * (n // 8) for i in range(8))
+        path.write_bytes(prior[role])
+        roles.append((path, n // 2))
+    e.frame(d, "donor-d1-36", prior)
+    # Exchange rank 1 and 4 in both the IDs and associated tensors.
+    # All selected inputs, outputs and therefore the earlier batch digest survive.
+    for path, width in [(route, 4), *roles]:
+        raw = path.read_bytes()
+        path.write_bytes(
+            b"".join(raw[i * width : (i + 1) * width] for i in (3, 1, 2, 0, 4, 5, 6, 7))
+        )
+    rejects(e.frame, d, "donor-d1-36", prior)
+    rejects(e.frame, d, "donor-d1-36", None)
+
+
+def reordered(d):
+    from ggml_probe import write_inputs
+    from unittest.mock import patch
+
+    labels = [
+        f"{k}-d{s}-{l}"
+        for k in ("left", "right", "donor")
+        for s in range(2)
+        for l in (6, 24, 36)
+    ]
+    labels[-1], labels[-2] = labels[-2], labels[-1]
+    records = {
+        key: (
+            (73, 78, 17, 47, 60, 91, 10, 7),
+            {"w13": (bytes(2304 * 4), b""), "w2": (bytes(1152 * 4), b"")},
+        )
+        for key in labels
+    }
+    with (
+        patch.object(
+            e.weights, "plan", return_value={"gg-w13-47": None, "gg-w2-47": None}
+        ),
+        patch.object(e.weights, "region", return_value=b"w"),
+    ):
+        rejects(write_inputs, d / "batch", d, records)
+    require(not (d / "batch").exists(), "partial export")
+
+
 def arithmetic():
     require(
         e.row([1 << 24, 1, -(1 << 24), 1], 0.5) == 2**-35, "pair reduction at midpoint"
@@ -93,6 +147,8 @@ if __name__ == "__main__":
     with TemporaryDirectory() as path:
         mismatch(Path(path))
         capture(Path(path))
+        rerank(Path(path))
+        reordered(Path(path))
     arithmetic()
     print(
         "Inkling expert controls checked inputs, routes, pair reduction and final scale"
