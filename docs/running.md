@@ -893,3 +893,25 @@ small trace check, build `trace3.c` with the same floating-point flags
 and `-fno-lto` and pass the binary path to `python3 -BO "$q/trace3.py"`
 from a checkout with the sibling Python modules. The test requires
 no model files.
+
+### Smol paged replay
+
+Use the pinned [Q4_0 weights](../VERIFICATION.md). The synthetic tests
+can run without the model, so require a matching file before drawing a
+conclusion about inference.
+
+```sh
+model=.local/refs/smol-q4_0.gguf
+python3 -BO -c 'import sys; sys.path.insert(0,"tests/inference"); import replay; replay.check_weight(replay.MODEL)' || exit 1
+make llm-paged-attn build/test-llm-smol-serve
+build/test-llm-smol-serve "$model" --trace build/sampled.bin
+sha256sum build/sampled.bin
+```
+
+On the M5 Pro we built `tests/kernels/llm_paged_attn.c` and
+`tests/kernels/llm_smol_serve.c` directly with `clang -std=c11
+-Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
+-mcpu=native -pthread` and `-lm`. Use the same file and arguments,
+then compare the two traces with `cmp`. See [the study](paged-attention.md)
+for the distinction between a per-host schedule check and a cross-host
+comparison. Both CPU tests are correctness checks.

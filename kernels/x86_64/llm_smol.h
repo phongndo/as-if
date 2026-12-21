@@ -1,14 +1,7 @@
-/* Bit-Exact Real Open-Weights Multi-Layer Llama/SmolLM2 GGUF Q4_0 Runtime.
- *
- * Loads any standard GGUF v3 Q4_0 Llama-architecture model (tested on
- * HuggingFaceTB SmolLM2-135M-Instruct: 30 layers, D=576, D_ff=1536, 9Q/3KV GQA,
- * d_head=64, vocab=49,152, RoPE base=100000.0) and executes bit-exact inference
- * across AMD Zen 5 AVX-512 VNNI, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 SDOT,
- * and Apple M5 Pro Metal 4 GPU with ZERO bit differences across:
- *   - All 4 physical silicons (CPU + GPU, x86-64 + ARM64 + Vulkan + Metal)
- *   - B=1 sequential prefill vs B>1 batched prefill
- *   - 1-thread vs multi-thread row-partitioned execution
- */
+/* CPU inference experiments for the pinned SmolLM2 Q4_0 conversion.
+ * The fixed scratch buffers and model conventions below are specific to
+ * the supported shape. See docs/inference-audit.md for tested schedules,
+ * compiler requirements and limits of the device comparisons. */
 #ifndef AS_IF_LLM_SMOL_H
 #define AS_IF_LLM_SMOL_H
 

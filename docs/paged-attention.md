@@ -1,91 +1,105 @@
-# Formally Verified PagedAttention & Copy-on-Write Prefix Caching
+# Paged and shared-prefix inference
 
-Production LLM serving engines (vLLM, SGLang, TensorRT-LLM) store KV caches in
-non-contiguous fixed-size physical pages (`blockSize` tokens per page) and share
-common system/few-shot prompt prefixes across concurrent requests via
-Copy-on-Write (CoW) page tables. Without canonical tile-ordered reductions,
-page-boundary splits and parallel Split-KV / FlashDecoding merges introduce
-floating-point drift that breaks request-level determinism across batch sizes
-and cache hit/miss states.
+[Reproduce](running.md#smol-paged-replay) · [Failure controls](inference-audit.md#two-tests-that-accepted-the-wrong-experiment) · [Original claims](claim-register.md)
 
-## Formal Lean 4 Proofs ([AsIf/Optimizations/PagedAttention.lean](../AsIf/Optimizations/PagedAttention.lean))
+CLM-021. On the pinned SmolLM2-135M Q4_0 workload, the tested paged
+schedules reproduce the contiguous decision scores, tokens and live
+K/V words. This result holds on the tested CPUs. It says nothing about
+concurrent writes to a shared pool or a different attention reduction.
 
-- **Physical-Frame Isolation (`writeBlockSlot_ne_phys`, `pagedRead_write_disjoint`,
-  `represents_cow_append`)**: Appending a new token into a private or CoW-split
-  physical KV page never alters any logical position visible to sibling requests
-  sharing physical prefix blocks, and preserves `RepresentsContiguous` inductively.
-- **Arbitrary Page-Size Tile Equivalence (`gatherTile_paged_eq_contiguous`)**:
-  For **any** page size `blockSize > 0` (`4, 8, 16, 32, …`) and **any** valid
-  non-monotonic / fragmented physical page table `pt`, every gathered 16-token
-  logical KV tile is bit-for-bit identical to contiguous storage.
-- **Bit-Exact Paged Power-of-Two Online FlashAttention (`pagedPow2Attn_eq_contiguous`)**:
-  Executing canonical 16-token tiled Power-of-Two Online FlashAttention over paged
-  KV storage produces the **exact same IEEE-754 output bit vector** as unpaged
-  contiguous causal attention for arbitrary sequence length `curLen`.
-- **Prefix-Cached CoW Invariance & Memory Conservation (`prefixShare_eq_unshared`,
-  `prefixShare_after_cow_append`, `prefixCache_block_savings`)**: `R` concurrent
-  requests sharing `P` prefix pages and diverging for `D` private decode pages
-  consume `P + R · D` physical blocks instead of `R · (P + D)` — saving
-  `(R − 1) · P` blocks with **0 bit differences**, even under interleaved CoW
-  mutations.
-- **Concurrent Batch & Schedule Invariance (`pagedBatch_independent`,
-  `pagedBatch_reverse_eq`)**: Every request in a concurrent paged batch matches
-  isolated `B = 1` contiguous evaluation regardless of batch size or request order.
-- **Negative Result — Split-KV / FlashDecoding Drift Counterexample
-  (`splitKV_order_drift_counterexample`)**: Concrete IEEE-754 `binary32` witness
-  showing that reducing equal-exponent KV pages `[2²⁴, 1.0f, 1.0f]` in parallel
-  Split-KV tree order (`0x4b800001`) diverges from canonical logical-tile order
-  (`0x4b800000`), proving why logical-tile ordering is mandatory for bit-exactness.
+## What failed
 
-## Cross-Silicon Hardware Validation & Real 30-Layer SmolLM2-135M Serving
+The [inherited experiment](inference-audit.md#two-tests-that-accepted-the-wrong-experiment)
+checked a different workload. Only eight of 64 purported greedy choices
+were selected from scores. The old score hash `b493a82063dae7af` and
+the reported 2.22× and 2.67× speedups do not characterize greedy serving.
+The separate sampling test really did sample at all 64 steps, but it
+compared only the last rows and timed different thread counts together
+with caching. Its timing cannot isolate the benefit of sharing a prefix.
+Neither test measured time to first token.
 
-Executed via `direnv exec . make llm-paged-attn` on AMD Ryzen 9 9950X (`z`,
-AVX-512) and natively on Apple M5 Pro (`a`, ARM64 `SDOT` + NEON), using a
-Fisher-Yates scrambled physical page pool and reversed/interleaved request
-scheduling:
+There was also a [silent failed append](inference-audit.md#a-failed-append-can-look-like-token-zero).
+Since `1e7f3d55` the [append operation](../kernels/x86_64/llm_smol.h)
+takes the next position, returns status and optionally writes scores.
+Callers select tokens separately, only after success. A failed append
+does not advance the sequence. The tests include exhaustion while
+copying the last shared page and checks of the reference counts on
+release. Pool membership, coherent live metadata, matching model and
+exclusive mutation are caller responsibilities.
 
-| Workload | Canonical FNV-1a Hash | AMD Zen 5 (`z`) | Apple M5 Pro (`a`) | KV RAM Saved |
-| :--- | :--- | :---: | :---: | ---: |
-| Split-KV Order Witness (`[2²⁴, 1, 1]`) | `0x4b800000` vs `0x4b800001` | PASS | PASS | — |
-| Synthetic PagedAttention (`B ∈ {4,8,16,32}`, 7 lens) | `28ebe15d53a80025` | `0 / 16,128` diffs | `0 / 16,128` diffs | — |
-| Synthetic CoW Prefix-Cache (`R=8, P=4 blks, B=16`) | `c51842fcf90d6c3d` | `0 / 4,608` diffs | `0 / 4,608` diffs | `58.3%` (`20 vs 48`) |
-| **Real 30-Layer SmolLM2-135M `Q4_0` (`R=8, P=41, B=8`)** | **`b493a82063dae7af`** | **`0 / 393,216` logit diffs** | **`0 / 393,216` logit diffs** | **`62.5%` (`21 vs 56`)** |
+## Observed behavior
 
-### Real 30-Layer SmolLM2-135M Multi-Request Serving Speedup (`R=8`, `P=41` shared prefix + `4`-tok divergent suffix + `8`-tok greedy decode, `8T`)
+Runs at `1cbf3aad` and `ff67d3a7` used Clang 23.1.5 on the Ryzen 9
+9950X and Apple Clang 21 on the M5 Pro. We checked the Q4_0 file against
+the same [pinned SHA-256](../tests/inference/replay.py). Both schedules
+walk attention in logical order in 16-position tiles. Requests are
+interleaved sequentially. The eight participants parallelize computations
+within a request.
 
-| Silicon | Unshared Contiguous (`8` full runs) | Paged + CoW Prefix-Cached (`1` prefix + `8` forked) | Speedup | Logit / Token Diffs |
-| :--- | ---: | ---: | ---: | :---: |
-| **AMD Ryzen 9 9950X (Zen 5, 8T)** | `341.2 ms` | **`153.7 ms`** | **2.22×** | **`0 / 393,216`** (`0 / 64`) |
-| **Apple M5 Pro (ARM64 `SDOT`, 8T)** | `335.5 ms` | **`125.5 ms`** | **2.67×** | **`0 / 393,216`** (`0 / 64`) |
+| Test | Compared with contiguous on each CPU | Occupied pages |
+|---|---|---|
+| [Greedy](../tests/kernels/llm_paged_attn.c), 8 requests, 41 common + 4 private inputs, page size 8 | 64 tokens, 3,538,944 scores including one post-generation row per request, 2,442,240 live words per cache plane | 21 of 96 reserved, versus 56 private |
+| [Sampled](../tests/kernels/llm_smol_serve.c), 4 requests, 32 common + 7 private inputs, page size 16 | 64 tokens and nucleus sizes, 3,145,728 scores, 1,244,160 live words per plane, retained parent prefix | 10 of 10, versus 16 private |
+| Same, page size 7, order 3,1,0,2 | Same checks, with a partial last prefix page copied on append | 21 of 21, versus 32 private |
 
-### Unified CoW Prefix-Cached PagedAttention + Non-Greedy Philox Serving (`make llm-smol-serve`)
+All listed comparisons passed. Greedy uses eight participants on both
+paths and alternates request direction during decoding. The final
+generated token is consumed, leaving 53 live positions. Both hosts
+printed the same score checksum `ce6e75ea2d0f8abd`. This is weaker
+cross-host evidence than a direct word comparison. The [checker](../tests/inference/pages.h)
+also rejects a changed first score, an identical nonfinite value in
+both copies, a sign change of zero in live K and a one-bit V change.
+It ignores uncommitted capacity.
 
-[tests/kernels/llm_smol_serve.c](../tests/kernels/llm_smol_serve.c) pairs
-`asif_smol_forward_token_paged` (`kernels/x86_64/llm_smol.h`) with our full
-`Philox-4x32-10` non-greedy sampler (`T=0.8, Top-K=40, Min-P=0.05, Top-P=0.90`,
-`seed=0x20261220`) across `R = 4` concurrent SmolLM2-135M `Q4_0` requests
-sharing a `32`-token prefix (`+ 7` divergent suffix + `16` sampled tokens each),
-comparing unpaged `B=1` 1T vs scrambled CoW `block_size=16` (`[0,1,2,3]`) vs
-**non-aligned `block_size=7` forcing live CoW partial-page splits + permuted
-schedule `[3,1,0,2]`**:
+Sampling uses a single-thread contiguous control, eight participants
+for paged inference, `T=0.8`, `K=40`, Min-P 0.05, Top-P 0.90 and
+seed `0x20261220`. It consumes 15 of the 16 choices, leaving 54 live
+positions per request. After checking both schedules against that
+control on each CPU, we directly compared the two control traces.
+All 22,536,448 bytes agreed. The stream contains IDs, all scores and
+K then V for each request in order. SHA-256
+`2727d48756f102479e57755242ec56cb1f2f6d7ae73e589de670b06b14e348b2`.
+The sampler uses the same source on both hosts. Agreement cannot
+detect a shared error in the sampling distribution.
 
-- **Bit-Exactness (AMD Zen 5 == Apple M5 Pro)**: `0 / 196,608` final logit diffs
-  and `0 / 64` non-greedy sampled token diffs across all three schedules and
-  both CPUs (`tok=47aab58bf2f86dab`, `logits=209029ab8bb755ce`), saving
-  `6 / 16` (`37.5%`) physical KV pages (`1.83×` faster on Zen 5, **`4.13×`**
-  faster on Apple M5 Pro: `466.01 ms -> 112.73 ms`).
-- **Real SmolLM2-135M Logit-Drift Sensitivity (`req[2]`, 21-token nucleus, 1,000 Philox draws)**:
-  Injecting `eps = 1e-3` logit noise flips `11 / 1,000` (`1.1%/step`, `~51%`
-  divergence over 64 tokens) and `eps = 1e-2` flips `23 / 1,000` sampled tokens
-  on the exact same Philox seed.
+For request 2's first row, adding fixed pseudorandom signs times
+`10^-4`, `10^-3` or `10^-2` changed 0, 11 or 23 out of 1,000 coupled
+Philox decisions respectively. The sign pattern changes between
+magnitudes. These are different draws for one frozen row at each
+magnitude. The previous extrapolation to 51% divergence over 64 tokens
+assumed independent, identical per-step hazards. The experiment did not
+test that assumption or measure actual 64-token trajectories.
 
-## Evidence Scope & Reproduction
+### Which pages count?
 
-- **Source-proved + cross-silicon hardware-validated**: All PagedAttention, CoW
-  prefix-sharing, memory conservation, batch-invariance, and Split-KV drift
-  theorems are proved in Lean 4 and validated bit-for-bit on real 30-layer
-  SmolLM2-135M weights across AMD Zen 5 and Apple M5 Pro.
+Let `B` be the page size, `P` the common prefix length, `L > P` the
+final live length and `R` the number of diverging children. For these
+append-only schedules each child owns `ceil(L/B) − floor(P/B)`
+pages in addition to the shared full pages. With a retained parent,
+add `ceil(P/B)` pages once. With a released parent, add only
+`floor(P/B)`. At `B=7` the retained partial page costs one more than
+a full-page-only formula would predict. This counts live pages. Memory
+reserved for empty pages, metadata, weights and workspaces is separate.
 
-```sh
-direnv exec . make llm-paged-attn llm-smol-serve replay
-```
+## What the Lean model covers
+
+[The model](../AsIf/Optimizations/PagedAttention.lean) has total maps
+for the pool and page tables. It proves preservation of a contiguous
+representation under a write assuming no earlier logical block aliases
+the destination. Isolation assumes the write is disjoint from the
+sibling's active physical blocks. Neither premise proves the C allocator,
+reference counts, fresh-page copying or failure behavior.
+
+The tile and attention theorems transport equality of live reads through
+the same pure computation. `tileEval`, scaling, addition, division and
+multiplication are supplied functions. Batch independence follows
+from mapping that computation over an immutable pool. The page savings
+identity concerns given page counts. The split-order witness reuses a
+LayerNorm proof about adding `(2^24,1,1)` in binary32. It shows how a
+reassociation can matter. It does not derive those partials from a
+particular attention input or require every correct algorithm to follow
+one reduction tree.
+
+Prefix sharing and copy-on-write are established techniques in
+[PagedAttention](https://arxiv.org/abs/2309.06180). This study tests
+their interaction with a specific arithmetic order and quantized model.

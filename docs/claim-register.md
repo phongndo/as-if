@@ -24,6 +24,8 @@ when the same identifier covers all of them.
 | CLM-019 | Inherited CPU JAX and serial native C agree on the demonstration scores and cache | Refuted | [Full word comparisons](inference-audit.md#same-prompt-and-tokens-different-logits-and-persistent-state) |
 | CLM-019 | Corrected serial and batched schedules match on the tested CPU inputs | Reproduced under stated assumptions | [Schedule matrix and limits](inference-audit.md#prompts-continuations-and-compiler-settings) |
 | CLM-019, CLM-021 | The original CUDA and paging tests checked all choices | Refuted | [Corrupted logits and NULL outputs](inference-audit.md#two-tests-that-accepted-the-wrong-experiment) |
+| CLM-021 | The tested corrected paged paths preserve every decision score and live child cache word | Reproduced under stated assumptions | [Contiguous and paged runs on two CPUs](paged-attention.md#observed-behavior). The Lean pool model is abstract. |
+| CLM-021 | The original allocated memory and speed gains follow from live page counts and the two timing loops | Refuted | [Occupancy and unequal work](paged-attention.md#what-failed) |
 | CLM-024 | The abstract equivalence establishes physical lanes across the stated ISA set | Overstated | [Vector-length and exceptional-case audit](cross-audit.md) |
 | CLM-025 | All inherited scalar outputs are correctly rounded over binary32 | Refuted | [Exact and interval counterexamples](math-audit.md) |
 | CLM-025 | Corrected scalar functions meet the revised numerical contracts | Partially supported | [Versioned, per-function ledgers](../tests/oracle/evidence/full/index.tsv) and [oracle boundaries](math-audit.md#full-scalar-sweeps-on-z). Each complete ledger is exhaustive for its recorded binary and comparison only. |

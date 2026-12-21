@@ -3,42 +3,10 @@ import AsIf.Optimizations.OnlineSoftmax
 import AsIf.Optimizations.LayerNorm
 
 /-!
-Formally verified **PagedAttention & Prefix-Cached KV-Block Sharing** (`AsIf.PagedAttention`).
-
-In production LLM serving engines (vLLM, SGLang, TensorRT-LLM), KV-cache memory is
-allocated in fixed-size physical pages (`blockSize` tokens per page) mapped via
-per-sequence logical-to-physical page tables (`PageTable`), enabling:
-- Zero-fragmentation dynamic memory allocation under non-monotonic physical page IDs,
-- Copy-on-Write (CoW) **Prefix Caching** where `R` concurrent requests sharing a
-  common system/few-shot prompt of `P` blocks point to the same physical pages,
-- Concurrent continuous batching across arbitrary prompt lengths and arrival orders.
-
-We prove:
-1. **Physical-frame isolation (`writeBlockSlot_ne_phys`, `pagedRead_write_disjoint`)**:
-   Appending a KV token to request `r₂`'s private physical page never alters any
-   logical KV entry visible to another request `r₁`, even when `r₁` and `r₂` share
-   arbitrary physical prefix blocks.
-2. **Exact tile equivalence under arbitrary fragmentation (`gatherTile_eq_contiguous`)**:
-   For any `blockSize > 0` (including sub-tile `B = 4, 8`, tile-aligned `B = 16`, or
-   super-tile `B = 32, 64`) and any non-monotonic/shuffled page table, every gathered
-   16-token KV tile is bit-for-bit identical to contiguous storage.
-3. **Bit-exact Paged Power-of-Two Online FlashAttention (`pagedPow2Attn_eq_contiguous`)**:
-   Executing our canonical 16-token tiled Power-of-Two Online FlashAttention over
-   paged KV storage produces the **exact same IEEE-754 bit pattern** as contiguous
-   unpaged causal attention for arbitrary sequence length `curLen`.
-4. **Prefix-Cached CoW invariance (`prefixShare_eq_unshared`,
-   `prefixShare_after_cow_append`) & Memory Conservation (`prefixCache_block_savings`)**:
-   Sharing `P` prefix pages across `R` requests saves `(R - 1) * P` physical blocks
-   with **zero bit differences**, even as concurrent requests append divergent decode
-   tokens into private pages.
-5. **Concurrent batch invariance (`pagedBatch_independent`)**:
-   Batching arbitrary paged requests in any order yields bit-identical outputs per
-   request to isolated `B = 1` contiguous execution.
-6. **Split-KV / FlashDecoding non-determinism counterexample
-   (`splitKV_order_drift_counterexample`)**:
-   Concrete IEEE-754 `binary32` witness showing that reducing physical KV pages in
-   non-canonical worker order flips bits (`0x4b800000 ≠ 0x4b800001`), justifying
-   canonical logical-tile ordering.
+Logical page lookup, writes and transport of live input equality.
+The pool and page tables are immutable functions. The model has no free
+list or reference counts. Arithmetic is parameterized except in the final
+three-addend witness. See docs/paged-attention.md for the C tests.
 -/
 
 namespace AsIf.PagedAttention
@@ -218,12 +186,8 @@ def canonicalCausalAttn
   let invDenom := fdiv32 0x3f800000 finalSt.denom
   finalSt.acc.map fun a => fmul32 a invDenom
 
-/-- **PagedAttention == Contiguous Attention (Bit-for-Bit)**:
-For arbitrary sequence length `curLen`, arbitrary KV page size `blockSize`, arbitrary
-attention tile width `tileWidth` (e.g. 16), and ANY valid page table `pt` (even
-completely shuffled / reverse-ordered / fragmented across physical memory),
-PagedAttention produces the **exact same IEEE-754 output bit vector** as contiguous
-unpaged causal attention! -/
+/-- Replacing a contiguous lookup by one agreeing on the live prefix preserves
+the result under identical tile and arithmetic functions. -/
 theorem pagedPow2Attn_eq_contiguous
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
@@ -340,10 +304,7 @@ def evalPagedBatch
     canonicalCausalAttn tileEval scalePow2 fadd32 fmul32 fdiv32
       r.q (pagedRead pool r.pt blockSize) r.curLen tileWidth
 
-/-- **Batch & Schedule Invariance (`pagedBatch_independent`)**:
-Every request `i` in a concurrent paged batch produces the exact same bit vector as
-isolated `B = 1` execution, independent of batch size, sibling prompts, or prefix
-sharing among other requests. -/
+/-- Indexing the pure batch map selects the same evaluation on the same pool. -/
 theorem pagedBatch_independent
     (tileEval : List Nat → List (Option KVEntry) → Int × Nat × List Nat)
     (scalePow2 : Nat → Nat → Nat) (fadd32 fmul32 fdiv32 : Nat → Nat → Nat)
@@ -365,13 +326,8 @@ theorem pagedBatch_reverse_eq
 
 /-! ### 5. Negative Result: Non-Canonical Split-KV / FlashDecoding Drift Counterexample -/
 
-/-- **Split-KV / FlashDecoding Non-Canonical Merge Drift Counterexample**:
-When three equal-exponent KV pages contribute partial weighted outputs
-`[2^24, 1.0f, 1.0f]` (`[0x4b800000, 0x3f800000, 0x3f800000]`):
-- Canonical logical-tile order `((p₀ + p₁) + p₂)` yields `0x4b800000` (`2^24`),
-- Worker-parallel Split-KV tree order `(p₀ + (p₁ + p₂))` yields `0x4b800001` (`2^24 + 2`).
-Thus, bit-exact PagedAttention MUST reduce physical KV pages in canonical logical tile order
-rather than arbitrary worker completion order! -/
+/-- Reusing the LayerNorm addition witness. The three partials here are supplied.
+There is no derivation from an attention instance. -/
 theorem splitKV_order_drift_counterexample :
     let p0 := 0x4b800000 -- 2^24
     let p1 := 0x3f800000 -- 1.0f

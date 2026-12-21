@@ -2,10 +2,10 @@
 
 [Research guide](README.md) · [Claim register](claim-register.md) · [Verification scope](../VERIFICATION.md) · [Run the checks](running.md)
 
-This document evaluates the research in `as-if` from an adversarial perspective.
-Its purpose is to help an independent reviewer separate durable, falsifiable
-contributions from overclaimed metrics, incomplete proof bridges, questionable
-baselines, and unexecuted targets.
+This is the inherited assessment at `75a79f76`. Several conclusions below
+were refuted in replay. Consult the [current decisions](claim-register.md#review-decisions)
+first, including the [correction to the paging study](paged-attention.md).
+The historical rankings are hypotheses for review.
 
 ## 1. Ten Strongest Potential Contributions and the Strongest Case Against Each
 
