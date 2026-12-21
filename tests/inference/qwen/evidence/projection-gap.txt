@@ -1,0 +1,6 @@
+gap build/head-screen 2 2 (0, 1, 2) 1024 mandatory [1]
+gap build/head-screen 132 4096 (0, 131, 132) 1024 mandatory [131]
+gap build/head-screen 151936 2 (0, 151935, 151936) 1024 mandatory [151935]
+gap build/head-scalar 2 2 (0, 1, 2) 1024 mandatory [1]
+gap build/head-scalar 132 4096 (0, 131, 132) 1024 mandatory [131]
+gap build/head-scalar 151936 2 (0, 151935, 151936) 1024 mandatory [151935]
