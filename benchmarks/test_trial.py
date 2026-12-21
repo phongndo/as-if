@@ -77,24 +77,22 @@ class TrialTests(unittest.TestCase):
     def test_recorded_window_boundary(self):
         s = Session.__new__(Session)
         s.cpu, s.sibling, s.team_cpus = 0, 1, None
-        s.previous_at = 0.0
         s.previous_sched = 100_000, 0
         s.previous = {"cpu0": [0, 0], "cpu1": [0, 0]}
         s.metadata = {"windows": []}
-        # A delayed first /proc/stat read. The starts are 0.5 seconds
-        # apart, the actual scheduler samples only 499,966,986 ns.
+        # The admission clock alone is enough to avoid sampling.
         with (
-            patch("trial.time.monotonic", return_value=0.5),
             patch("trial.time.monotonic_ns", return_value=500_000_000),
-            patch("trial.cpu_times", return_value={"cpu0": [50, 48], "cpu1": [50, 0]}),
-            patch("trial.scheduler", return_value=(500_066_986, 0)),
+            patch("trial.cpu_times") as times,
+            patch("trial.scheduler") as sched,
         ):
             s.monitor()
+        times.assert_not_called()
+        sched.assert_not_called()
         self.assertEqual(s.metadata["windows"], [])
         self.assertEqual(s.previous_sched, (100_000, 0))
         # Keep the half second cutoff inclusive.
         with (
-            patch("trial.time.monotonic", return_value=0.5001),
             patch("trial.time.monotonic_ns", return_value=500_100_000),
             patch("trial.cpu_times", return_value={"cpu0": [50, 48], "cpu1": [50, 0]}),
             patch("trial.scheduler", return_value=(500_100_000, 0)),
@@ -107,23 +105,26 @@ class TrialTests(unittest.TestCase):
     def test_final_sample_at_boundary(self):
         s = Session.__new__(Session)
         s.cpu, s.sibling, s.team_cpus = 0, 1, None
-        s.start_sched = s.previous_sched = (0, 0)
-        s.previous_at = 0.0
-        s.before = s.previous = {"cpu0": [0, 0], "cpu1": [0, 0]}
-        s.metadata = {"windows": [], "runs": {"a": {}}}
+        s.start_sched = (0, 0)
+        s.before = {"cpu0": [0, 0], "cpu1": [0, 0]}
         s.save = s.check_pin = lambda: None
-        with (
-            patch("trial.time.monotonic", return_value=0.49999),
-            patch("trial.time.monotonic_ns", return_value=499_990_000),
-            patch(
-                "trial.cpu_times", return_value={"cpu0": [50, 49], "cpu1": [50, 0]}
-            ) as cpus,
-            patch("trial.scheduler", return_value=(500_000_001, 0)) as sched,
-        ):
-            s.finish()
-        self.assertEqual(s.metadata["windows"], [s.metadata["activity"]])
-        cpus.assert_called_once()
-        sched.assert_called_once()
+        # finish() goes directly to _window. Test its own cutoff too.
+        for elapsed in (499_966_986, 499_999_999, 500_000_000, 500_000_001):
+            s.previous, s.previous_sched = s.before, s.start_sched
+            s.metadata = {"windows": [], "runs": {"a": {}}}
+            with (
+                self.subTest(elapsed=elapsed),
+                patch(
+                    "trial.cpu_times", return_value={"cpu0": [50, 49], "cpu1": [50, 0]}
+                ) as cpus,
+                patch("trial.scheduler", return_value=(elapsed, 0)) as sched,
+            ):
+                s.finish()
+                self.assertEqual(s.metadata["activity"]["elapsed_ns"], elapsed)
+                windows = [] if elapsed < 500_000_000 else [s.metadata["activity"]]
+                self.assertEqual(s.metadata["windows"], windows)
+                cpus.assert_called_once()
+                sched.assert_called_once()
 
     def test_pinned_cpu_contention(self):
         self.assertTrue(wait_ok(wait_time((201, 3), (1, 1))))
