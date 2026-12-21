@@ -1,7 +1,7 @@
 ; Vulkan 1.1 compute shader: Pure-FP32 TwoProd + Halley correctly-rounded cbrtf(x).
 ; Zero FP64, zero exp2/log2/pow transcendental calls, zero memory lookup tables.
 ; Handles ALL 2^32 binary32 inputs (normals, subnormals via exact 2^24 scaling,
-; +-0, +-Inf, qNaN, sNaN). Matches CORE-MATH cr_cbrtf bit-for-bit across all 2^32!
+; +-0, +-Inf, qNaN, sNaN). The verifier checks quiet NaNs without pinning payloads.
                OpCapability Shader
          %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450

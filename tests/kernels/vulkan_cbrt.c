@@ -211,19 +211,23 @@ static void report(const char *name, const char *mode, CubeCounts counts, uint64
            100.0 * (double)counts.mismatches / (double)counts.checked);
     if (counts.mismatches)
         printf(" first x=0x%08x result=0x%08x", counts.first_x, counts.first_y);
+    if (counts.nans)
+        printf(" nans=%" PRIu64 " unchanged_signaling=%" PRIu64 " changed_sign_or_payload=%" PRIu64,
+               counts.nans, counts.unchanged_signaling, counts.changed_payload);
     putchar('\n');
 }
 
 int main(int argc, char **argv) {
-    int software = 0, do_all = 0, do_bench = 0;
+    int software = 0, do_all = 0, do_bench = 0, nonfinite = 0;
     const char *dir = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--software") && !software) software = 1;
-        else if (!strcmp(argv[i], "--all") && !do_all && !do_bench) do_all = 1;
-        else if (!strcmp(argv[i], "--bench") && !do_all && !do_bench) do_bench = 1;
+        else if (!strcmp(argv[i], "--all") && !do_all && !do_bench && !nonfinite) do_all = 1;
+        else if (!strcmp(argv[i], "--bench") && !do_all && !do_bench && !nonfinite) do_bench = 1;
+        else if (!strcmp(argv[i], "--nonfinite") && !do_all && !do_bench && !nonfinite) nonfinite = 1;
         else if (!dir && argv[i][0] && argv[i][0] != '-') dir = argv[i];
         else {
-            fprintf(stderr, "usage: test-vulkan-cbrt [--software] [--all | --bench] [dir]\n");
+            fprintf(stderr, "usage: test-vulkan-cbrt [--software] [--all | --bench | --nonfinite] [dir]\n");
             return 2;
         }
     }
@@ -312,7 +316,7 @@ int main(int argc, char **argv) {
 
     uint32_t *hin = NULL;
     void *ptr;
-    if (!do_all) {
+    if (!do_all && !nonfinite) {
         hin = malloc(SMOKE * sizeof(*hin));
         require(hin != NULL, "oom");
         for (uint32_t i = 0; i < SMOKE; i++) hin[i] = i * 16384u + (i & 15u);
@@ -327,20 +331,27 @@ int main(int argc, char **argv) {
         vkUnmapMemory(dev, bsrc.mem);
     }
 
-    const uint64_t expected = do_all ? UINT64_C(1) << 32 : SMOKE;
+    const uint64_t expected = do_all ? UINT64_C(1) << 32 : nonfinite ? 1u << 24 : SMOKE;
     const char *names[] = { "cbrtf_cr", "cbrtf_base" };
     Pipe *pipes[] = { &pipe_cr, &pipe_base };
     CubeCounts counts[2] = {0};
     VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
     uint32_t *outputs = ptr;
     for (uint64_t start = 0; start < expected; start += CHUNK) {
-        Params prm = { .n = CHUNK, .base = (uint32_t)start, .mode = do_all ? 0u : 1u };
+        uint32_t base = (uint32_t)start;
+        if (nonfinite) {
+            /* Two aligned runs of 2^23 words, infinity then every payload. */
+            base = 0x7f800000u | (base & 0x007fffffu) | ((base >> 23) << 31);
+        }
+        Params prm = { .n = CHUNK, .base = base, .mode = hin ? 1u : 0u };
         VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
         memcpy(ptr, &prm, sizeof(prm));
         vkUnmapMemory(dev, bprm.mem);
 
         for (unsigned k = 0; k < 2; ++k) {
-            require(counts[k].checked == prm.base, "noncontiguous cube-root coverage");
+            uint64_t offset = nonfinite ? (counts[k].checked < 0x800000u ? 0x7f800000u : 0xff000000u) : 0;
+            require(counts[k].checked + offset == prm.base && counts[k].checked + prm.n <= expected,
+                    "noncontiguous cube-root coverage");
             /* Queue submission publishes coherent host writes. run_cmd orders
              * shader writes before host reads and waits for completion. */
             for (uint32_t i = 0; i < CHUNK; ++i) outputs[i] = CUBE_SENTINEL;
@@ -350,8 +361,10 @@ int main(int argc, char **argv) {
     }
     vkUnmapMemory(dev, bdst.mem);
     free(hin);
-    for (unsigned k = 0; k < 2; ++k)
-        report(names[k], do_all ? "all" : "smoke", counts[k], expected);
+    for (unsigned k = 0; k < 2; ++k) {
+        if (do_all || nonfinite) require(counts[k].nans == 0xfffffeu, "incorrect NaN coverage");
+        report(names[k], do_all ? "all" : nonfinite ? "nonfinite" : "smoke", counts[k], expected);
+    }
     require(!counts[0].mismatches, "cbrtf_cr failed the integer midpoint check");
 
     if (do_bench) {

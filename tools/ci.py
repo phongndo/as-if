@@ -51,7 +51,6 @@ SPECIAL = {
     "hypot",
     "cbrt",
     "llm-softmax",
-    "gpu-cbrt-soft",
     "llm-rmsnorm",
     "llm-quantdot",
     "llm-transformer",
@@ -137,7 +136,7 @@ def graph(source):
     }
     # In particular protect gates outside 'check'. Dropping one from
     # portable-* does not move it into the set of native-only targets.
-    expected = {"portable-proof": 20, "portable-kernels": 102, "evidence": 7}
+    expected = {"portable-proof": 20, "portable-kernels": 103, "evidence": 7}
     for tier, size in expected.items():
         if len(tiers[tier]) != size:
             raise ValueError(

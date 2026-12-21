@@ -696,14 +696,15 @@ build/cbrtf_%.spv: kernels/vulkan/cbrtf_%.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-CBRT_VK_FLAGS := $(if $(filter x86_64,$(ARCH)),-mavx512f -mavx512vl -mavx512bw -mavx512dq)
-build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c tests/kernels/vulkan_sync.h kernels/x86_64/cbrt.h kernels/targets.mk | build
-	clang $(FLAGS) $(CBRT_VK_FLAGS) $< -lvulkan -lm -o $@
+build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c tests/kernels/vulkan_sync.h \
+        tests/kernels/vulkan_queue.h tests/oracle/cube_midpoint.h kernels/cuda/root_check.h kernels/targets.mk | build
+	clang $(FLAGS) $< -lvulkan -o $@
 
 .PHONY: gpu-cbrt-soft gpu-cbrt-all gpu-cbrt-bench
 check: gpu-cbrt-soft
 gpu-cbrt-soft: $(CBRT_SPVS) build/test-vulkan-cbrt
 	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-cbrt --software build
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/oracle/cube_controls.py
 
 gpu-cbrt-all: $(CBRT_SPVS) build/test-vulkan-cbrt
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-cbrt --all build

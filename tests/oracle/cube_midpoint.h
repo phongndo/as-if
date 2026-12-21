@@ -12,7 +12,7 @@
 #define CUBE_SENTINEL UINT32_C(1)
 
 typedef struct {
-    uint64_t checked, mismatches;
+    uint64_t checked, mismatches, nans, unchanged_signaling, changed_payload;
     uint32_t first_x, first_y;
 } CubeCounts;
 
@@ -24,6 +24,11 @@ static inline uint32_t cube_check_words(CubeCounts *counts, const uint32_t *inpu
         uint32_t x = inputs ? inputs[i] : base + i;
         uint32_t y = outputs[i];
         if (y == CUBE_SENTINEL) return i;
+        if ((x & 0x7fffffffu) > 0x7f800000u) {
+            ++counts->nans;
+            counts->unchanged_signaling += (x == y && !(x & 0x00400000u));
+            counts->changed_payload += ((x ^ y) & 0x803fffffu) != 0;
+        }
         if (!asif_accept_cbrt(x, y)) {
             if (!counts->mismatches) {
                 counts->first_x = x;
