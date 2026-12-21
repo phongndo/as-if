@@ -213,10 +213,11 @@ private theorem residual_term (e : Int) (h : e.natAbs ≤ 4097*M) :
     unfold err; rw [← sq]; grind
   omega
 
-/-- The seed t/(2M) must obey the spacing from 1/2 up, and
-|x r − 1| < 4097/M − 4098/M². This includes the closed bound 2^-12. -/
+/-- The seed t/(2M) must respect at least the spacing from 1/2 to 1
+when t ≥ M. The two bounds on the product error in units 1/M²
+include the closed relative error bound 2^-12. -/
 def Seed (m t : Nat) : Prop :=
-  (M ≤ t → t % 2 = 0) ∧ ((m:Int)*t-S).natAbs < 4097*M - 4098
+  (M ≤ t → t % 2 = 0) ∧ 4096-4097*U < (m:Int)*t-S ∧ (m:Int)*t-S < 4097*U-4098
 
 /-- The exceptional denominator 2−2/M has a special lower bound.
 The last permissible seed below 1/2 needs the actual rounded
@@ -450,13 +451,23 @@ theorem correct {m t : Nat} (h : 2^23 ≤ m) (hm : m < M) (seed : Seed m t) :
   rw [← biased_mul (k := 2*m) (by decide) (by omega), e.1,
     show M*M/2*(2*m) = m*(M*M) by omega]
 
-/-- At the exact boundary a representable seed fails one unit low.
-At exponent zero the words are 3fffffff and 3f000801. -/
+/-- The two failing seeds lie outside the domain of `normalized`.
+The upward input is above the actual predecessor of 1/2, whose
+distance is only half a step on the grid used by `up`. The second
+FMA lands exactly at the midpoint above 1/2. -/
+def FailsAt (t : Nat) (e : Int) : Prop :=
+  let m := M-1
+  let G := up m t
+  (m:Int)*t-S = e ∧
+    (U-1)*S < initial m t ∧ initial m t < U*S ∧ G = M/2 ∧
+    2*G*(S+residual (2*(G:Int)*m-S)).toNat = (M+1)*(M*M) ∧
+    algorithm m t = M/2 ∧ biased (M*M) m = M/2+1
+
+/-- Sharp on both sides at denominator 3fffffff. The two binary32
+seed words are 3efff000 and 3f000801 in that order. -/
 theorem sharp :
-    let t := M+4098
-    let m := M-1
-    t%2 = 0 ∧ ((m:Int)*t-S).natAbs = 4097*M-4098 ∧
-      algorithm m t = M/2 ∧ biased (M*M) m = M/2+1 := by
+    FailsAt (M-4096) (4096-4097*U) ∧ FailsAt (M+4098) (4097*U-4098) := by
+  unfold FailsAt
   decide
 
 end AsIf.UpInverse

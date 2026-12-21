@@ -40,14 +40,22 @@ bound keeps both the exact result and first iterate on a normal grid.
 ## A sharp seed condition
 
 Set `M = 2^24`, `u = 1/M`, `S = M²`. For this four-FMA schedule and
-binary32 seeds, the largest **open** uniform interval certified by the
+binary32 seeds, the largest **symmetric open** interval certified by the
 [Lean proof](../AsIf/Optimizations/UpInverse.lean) is
 
 ```text
 |yr − 1| < 4097 u − 4098 u².
 ```
 
-A relative error at most `2^-12` suffices. At equality, `y = 3fffffff`
+The exact two-sided interval for the signed product error is slightly
+larger on the negative side. Its endpoints are `−4097u+4096u²` and
+`4097u−4098u²`. The denominator `3fffffff` and seeds `3efff000` and
+`3f000801` fail at those respective endpoints. The proof checks that
+the first iterate lies between 1/2 and its actual predecessor, including
+the spacing change below 1/2, then rounds up to 1/2. The final FMA
+rounds its exact midpoint down in both cases.
+
+A relative error at most `2^-12` suffices. At the positive endpoint, `y = 3fffffff`
 and `r = 3f000801` (hex words) give `3f000000` while the correctly
 rounded reciprocal is `3f000001`. This is a counterexample to a wider
 uniform guarantee. A particular estimate implementation may avoid it.
@@ -94,7 +102,7 @@ at the normalized scale, including the carry.
   `S−A ≥ M`, a gap `S−B=1` would force `B−A=m`, then `m=M−1`,
   excluded here. A gap of two suffices since `(5/4)² < 2`.
 * `correct` equates the algorithm and the exact nearest-even
-  significand. `sharp` evaluates the first failing seed. Both are in
+  significand. `sharp` evaluates both failing seeds. Both are in
   the [axiom audit](../tests/Audit.lean). Converting physical operands
   into these normalized integers, IEEE instruction behavior, NaN
   handling, emitted bytes, loads and stores are separate obligations.
@@ -249,15 +257,22 @@ descriptive. It carries no joint coverage guarantee.
 | Hot 4,096 | native → shared bias | 1.269–1.370 | 1.266–1.438 |
 | Hot 4,096 | native → root with fixup | 1.240–1.333 | 1.235–1.387 |
 | Hot 4,096 | Clang source → root with fixup | 1.244–1.316 | 1.235–1.389 |
+| Hot 4,096 | native → omit fixup when legal | 1.306–1.423 | 1.300–1.483 |
 | Short 16 | native → root with fixup | 0.999–1.001 | 0.999–1.003 |
 | Tail 259 | native → root with fixup | 1.175–1.313 | 1.170–1.335 |
 | Mixed zeros | native → root with fixup | 1.250–1.392 | 1.238–1.410 |
 | Dependent chain | native → root with fixup | 0.655–0.656 | 0.654–0.658 |
 | 3D normalization | native → root with fixup | 0.916–0.963 | 0.859–1.016 |
+| 3D normalization | native → omit fixup when legal | 1.112–1.134 | 1.108–1.140 |
 | 3D normalization | native → alternate native and fixup | 1.053–1.097 | 1.049–1.101 |
 | Stream 2²⁴ | native → root with fixup | 0.990–0.998 | 0.983–1.004 |
 | Signed reciprocal | native → guarded estimate | 0.761–0.763 | 0.759–0.764 |
 | Signed reciprocal | native → alternate native and guarded | 1.242–1.247 | 1.230–1.251 |
+
+Omitting the fixup requires a finite strictly positive input. In
+normalization this includes the actual rounded squared length after
+all additions and products. Finite components alone cannot guarantee
+that range.
 
 The follow-up primary comparison on hot inputs took 0.0659–0.0665
 ns per element versus 0.0818–0.0883 for native. The first shared
