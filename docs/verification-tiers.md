@@ -190,3 +190,14 @@ On the linked executable, clearing `PF_X` on the code `PT_LOAD`
 also left extraction unchanged. These experiments never launched
 modified executables. They falsify the interpretation of the extracted
 bytes as verified executable code on their own.
+
+`make portable-objects` checks all literal kernel recipes against
+the ELF symbol size and bytes, the architecture, executable nonwritable
+`SHT_PROGBITS` and the corresponding Lean constant. It checks the
+inventory per target in [the reader](../tools/portable_bytes.py) and
+requires Lean to reject an altered byte. [The controls](../tools/test_text.py)
+mutate copies and never execute them. Linked tests also require a unique
+file-backed RX segment with matching virtual address and file offset.
+These are consistency checks with LLVM's ELF reader and the pinned
+toolchain. They do not model loading, dynamic dispatch or execution.
+The mapped-symbol checks and physical instruction tests are separate.

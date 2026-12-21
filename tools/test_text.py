@@ -1,0 +1,71 @@
+"""Mutate copies of the BF16 ELF64 fixtures. Never launch the mutated files."""
+
+import struct
+import tempfile
+from pathlib import Path
+
+from check_text import text
+from portable_bytes import bindings
+
+
+def mutate(data, offset, fmt, value):
+    result = bytearray(data)
+    struct.pack_into("<" + fmt, result, offset, value)
+    return result
+
+
+def reject(path, blob, reason, linked=False):
+    path.write_bytes(blob)
+    try:
+        text(path, "as_if_bf16", linked=linked)
+    except ValueError as exc:
+        if reason in str(exc):
+            return
+        raise
+    raise ValueError(f"accepted ELF control, expected {reason}")
+
+
+def headers(data, segments=False):
+    offset = struct.unpack_from("<Q", data, 32 if segments else 40)[0]
+    size, count = struct.unpack_from("<HH", data, 54 if segments else 58)
+    return [offset + size * i for i in range(count)]
+
+
+def main():
+    obj = Path("build/bf16-x86_64.o")
+    exe = Path("build/test-cpu")
+    if text(obj, "as_if_bf16") != text(exe, "as_if_bf16", linked=True):
+        raise ValueError("failed positive ELF control")
+    data = obj.read_bytes()
+    # This small object has a single executable section, the executable
+    # a single executable load segment. A changed fixture needs review.
+    [sec] = [h for h in headers(data) if struct.unpack_from("<Q", data, h + 8)[0] == 6]
+    with tempfile.TemporaryDirectory(dir="build") as tmp:
+        f = Path(tmp) / "test.o"
+        reject(f, mutate(data, sec + 4, "I", 8), "invalid .text symbol")
+        reject(f, mutate(data, sec + 8, "Q", 7), "invalid .text symbol")
+        reject(f, mutate(data, 16, "H", 2), "wrong ELF type")
+        data = exe.read_bytes()
+        [load] = [
+            h
+            for h in headers(data, True)
+            if struct.unpack_from("<II", data, h) == (1, 5)
+        ]
+        for field, fmt, value in [(4, "I", 4), (4, "I", 7), (8, "Q", 0), (32, "Q", 0)]:
+            reject(
+                f, mutate(data, load + field, fmt, value), "invalid load mapping", True
+            )
+
+    source = Path("kernels/targets.mk").read_text()
+    site = next(line for line in source.splitlines() if "tools/check_text.py" in line)
+    for replacement in ("", site + "\n" + site, site.replace("build/", "elsewhere/")):
+        try:
+            bindings(source.replace(site, replacement, 1))
+        except ValueError:
+            continue
+        raise ValueError(f"accepted changed binding {replacement!r}")
+    print("ELF extraction, recipe coverage and negative controls passed")
+
+
+if __name__ == "__main__":
+    main()

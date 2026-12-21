@@ -18,12 +18,14 @@ ARCH_ELF = {
 }
 
 
-def text(path, name, expected_format="elf64-x86-64"):
+def text(path, name, expected_format="elf64-x86-64", *, linked=False):
     [info] = json.loads(
         subprocess.check_output(
             [
                 "llvm-readobj",
                 "--elf-output-style=JSON",
+                "--file-header",
+                "--program-headers",
                 "--symbols",
                 "--sections",
                 "--relocations",
@@ -36,6 +38,11 @@ def text(path, name, expected_format="elf64-x86-64"):
         raise ValueError(
             f"{path}: expected {expected_format}, got {info['FileSummary']['Format']}"
         )
+    allowed = (
+        {"Executable (0x2)", "SharedObject (0x3)"} if linked else {"Relocatable (0x1)"}
+    )
+    if info["ElfHeader"]["Type"] not in allowed:
+        raise ValueError(f"{path}: wrong ELF type for {name}")
     [sym] = [
         s["Symbol"] for s in info["Symbols"] if s["Symbol"]["Name"]["Name"] == name
     ]
@@ -45,10 +52,29 @@ def text(path, name, expected_format="elf64-x86-64"):
     if not (
         sym["Type"]["Name"] == "Function"
         and section["Name"]["Name"] == ".text"
-        and section["Flags"]["Value"] & 6 == 6
+        and section["Type"]["Name"] == "SHT_PROGBITS"
+        and section["Flags"]["Value"] == 6
         and 0 <= start < end <= section["Size"]
     ):
         raise ValueError(f"{path}: invalid .text symbol {name}")
+    if linked:
+        # The loader maps segments. A section header can point to other
+        # file bytes, to an NX segment or to a zero-filled tail instead.
+        loads = []
+        for entry in info["ProgramHeaders"]:
+            segment = entry["ProgramHeader"]
+            if segment["Type"]["Name"] != "PT_LOAD":
+                continue
+            delta = sym["Value"] - segment["VirtualAddress"]
+            limit = delta + sym["Size"]
+            if delta < segment["MemSize"] and limit > 0:
+                loads.append(
+                    segment["Flags"]["Value"] == 5
+                    and 0 <= delta < limit <= segment["FileSize"] <= segment["MemSize"]
+                    and segment["Offset"] + delta == section["Offset"] + start
+                )
+        if loads != [True]:
+            raise ValueError(f"{path}: invalid load mapping for {name}")
     for group in info["Relocations"]:
         reloc_section = info["Sections"][group["SectionIndex"]]["Section"]
         # Reject relocations targeting this input section, or dynamic
@@ -83,7 +109,7 @@ def main():
     expected_fmt = ARCH_ELF[m.group(1)]
     data = text(args.object, args.symbol, expected_fmt)
     for exe in args.executables:
-        if text(exe, args.symbol, expected_fmt) != data:
+        if text(exe, args.symbol, expected_fmt, linked=True) != data:
             raise ValueError(f"{exe}: linked {args.symbol} differs from object")
         live = subprocess.check_output([exe.resolve(), "--text", args.symbol])
         if live != data:

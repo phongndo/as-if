@@ -97,7 +97,7 @@ def main():
     p.add_argument("library", type=Path)
     p.add_argument("executables", type=Path, nargs="+")
     args = p.parse_args()
-    data = text(args.library, SYMBOL)
+    data = text(args.library, SYMBOL, linked=True)
     if len(data) != 613 or sha256(data).hexdigest() != EXPECTED:
         raise ValueError(
             f"changed {SYMBOL}: {len(data)} bytes, SHA-256 {sha256(data).hexdigest()}"

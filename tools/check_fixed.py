@@ -27,7 +27,7 @@ def images(executables):
         code = text(BUILD / "fixed.o", name)
         for exe in executables:
             live = subprocess.check_output([exe.resolve(), "--text", name])
-            if text(exe, name) != code or live != code:
+            if text(exe, name, linked=True) != code or live != code:
                 raise ValueError(f"{exe}: linked or mapped {name} differs from object")
         result[d] = code
     h = hashlib.sha256(b"".join(result.values())).hexdigest()
