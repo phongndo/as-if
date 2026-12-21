@@ -470,6 +470,16 @@ at `0x1cc0`. Checking the original object code and fixing the detection
 gap are separate tasks. The primary reused-matrix comparison needs
 neither an in-loop packing call nor a second matrix.
 
+The follow-up preflight complements every packed byte before the
+packing control. It rotates whole tiles so that all 64 outputs must
+differ. It restores the original buffers for measurement. This check
+passed against **both original shared-object hashes** after the study
+and rejected all three omissions. Run the same mutation command
+without `--expect-gap`. It checks a single invocation separately from
+timing. It cannot authenticate repetition counts in an arbitrary
+binary. The [portable controls](../benchmarks/test_nv_q8_work.py)
+exercise this distinction with synthetic buffers.
+
 ## Two clocks for the same monitoring window
 
 The [first NVFP4 comparison](../benchmarks/evidence/nvq.rejected1.tar.gz)

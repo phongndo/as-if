@@ -1,0 +1,77 @@
+"""Can portable controls distinguish useful computation from repeated answers?"""
+
+import struct
+import unittest
+from types import SimpleNamespace
+
+import nv_q8 as q
+
+
+class Work(unittest.TestCase):
+    def setUp(self):
+        self.expected = struct.pack(f"<{q.ROWS}f", *range(q.ROWS))
+        self.original = b"".join(
+            struct.pack("<f", i) + bytes(32) for i in range(q.ROWS)
+        )
+
+    def setup_case(self, copies):
+        src = q.Buffer(len(self.original) * copies)
+        tile = q.Buffer(len(src.view))
+        src.view[:] = tile.view[:] = self.original * copies
+        return SimpleNamespace(raw=src, packed=tile, copies=copies, blocks=4), q.Buffer(
+            copies * len(self.expected)
+        )
+
+    def test_pack_poison(self):
+
+        def skip():
+            y.view[:] = self.expected
+            return q.ROWS
+
+        def pack():
+            matrix.packed.view[:] = self.original
+            return skip()
+
+        for fn in (skip, pack):
+            matrix, y = self.setup_case(1)
+
+            def check(fn=fn, matrix=matrix, y=y):
+                q.work_check(
+                    SimpleNamespace(pack=fn), matrix, ("pack",), (), y, self.expected
+                )
+
+            if fn == skip:
+                with self.assertRaisesRegex(ValueError, "omitted work"):
+                    check()
+            else:
+                check()
+
+    def test_stream_strides(self):
+        for name in ("raw", "packed"):
+            for repeat in (True, False):
+                matrix, y = self.setup_case(4)
+
+                def copy(matrix=matrix, y=y, name=name, repeat=repeat):
+                    x = getattr(matrix, name).view
+                    for r in range(q.ROWS * matrix.copies):
+                        j = r % q.ROWS if repeat else r
+                        y.view[4 * r : 4 * r + 4] = x[36 * j : 36 * j + 4]
+                    return q.ROWS * matrix.copies
+
+                def check(y=y, matrix=matrix, copy=copy):
+                    q.work_check(
+                        SimpleNamespace(probe=copy),
+                        matrix,
+                        ("probe",),
+                        (),
+                        y,
+                        self.expected,
+                    )
+
+                if repeat:
+                    with self.assertRaisesRegex(ValueError, "omitted work"):
+                        check()
+                else:
+                    check()
+                    for buf in (matrix.packed, matrix.raw):
+                        self.assertEqual(buf.view, self.original * matrix.copies)

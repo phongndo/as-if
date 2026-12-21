@@ -136,6 +136,53 @@ class Matrix:
         return digest(self.raw.view), digest(self.packed.view)
 
 
+def rotated(block, index):
+    # Input and output lanes stay paired. Every shift moves an integer
+    # number of 16-row tiles, so the same mapping applies after packing.
+    offset = (len(block) // ROWS) * 16 * index
+    return block[offset:] + block[:offset]
+
+
+def work_check(lib, matrix, arms, args, y, answer):
+    """Untimed preflight before either a check or a timed pair."""
+    copies = matrix.copies
+    if copies == 1 and "pack" not in arms:
+        return
+    require(ROWS % 16 == 0 and copies <= ROWS // 16, "rotation extent")
+    n = ROWS * matrix.blocks * 9
+    raw = bytes(matrix.raw.view[:n])
+    tile = bytes(matrix.packed.view[:n])
+    answers = [rotated(answer, i) for i in range(copies)]
+    require(len(set(answers)) == copies, "indistinguishable control outputs")
+    expected = b"".join(answers)
+    complement = bytes(reversed(range(256)))
+    for j in range(1, copies):
+        span = slice(j * n, (j + 1) * n)
+        matrix.raw.view[span] = rotated(raw, j)
+        matrix.packed.view[span] = rotated(tile, j)
+    for name in arms:
+        if name == "pack":
+            require(copies == 1, "one packing call")
+            matrix.packed.view[:] = tile.translate(complement)
+        y.view[:] = expected.translate(complement)
+        count = getattr(lib, name)(*args)
+        require(
+            count == ROWS * copies and y.view == expected,
+            ("omitted work", name, copies),
+        )
+        if name == "pack":
+            require(matrix.packed.view == tile, ("omitted work", name, "storage"))
+    for j in range(1, copies):
+        span = slice(j * n, (j + 1) * n)
+        require(
+            matrix.raw.view[span] == rotated(raw, j)
+            and matrix.packed.view[span] == rotated(tile, j),
+            "control input changed",
+        )
+        matrix.raw.view[span] = raw
+        matrix.packed.view[span] = tile
+
+
 def invoke(lib, layout, backend, truth, session=None):
     expected_runs = {}
     matrix = None
@@ -156,8 +203,14 @@ def invoke(lib, layout, backend, truth, session=None):
             blocks,
             copies,
         )
+        answer = answers[int(base == "ggml")]
+        work_check(lib, matrix, (base, candidate), args, y, answer)
+        require(
+            x.view == q and matrix.hashes() == matrix.identity,
+            ("preflight input", case),
+        )
         source = fingerprint(matrix.raw.view, x.view)
-        expected = answers[int(base == "ggml")] * copies
+        expected = answer * copies
         key = f"{proj}-{case}"
         if session:
 
