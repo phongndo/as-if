@@ -156,7 +156,8 @@ The corrected branch uses that predicate and keeps the original cutoff.
 On z the [new sweep](../tests/oracle/evidence/tails-corrected.txt)
 found no errors and no undecided cuts across the same 6,401,556,480
 function/word pairs. The inherited result was 16,403,370 wrong pairs.
-Both counts refer only to the ranges above. The
+Both counts refer only to the ranges above. Each function later passed a
+[full-domain sweep](math-audit.md#full-scalar-sweeps-on-z). The
 [regression file](../tests/oracle/regression.vectors) includes every
 mismatch from the initial independent sample, the failed experiment,
 five evaluation-order witnesses and one ordinary input per function.

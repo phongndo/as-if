@@ -123,9 +123,9 @@ uses a binary64 cubic for small inputs.
 use continued fractions to analyze correctly rounded multiplication
 by constants with FMA. Here the coefficient must also absorb the
 nonlinear sine error, including for subnormal inputs. Linearization
-and rational separation are known techniques. The sharp initial
-interval, obstruction and coefficient-width result are potentially
-new theorems. Priority is unresolved.
+and rational separation are known techniques. Whether the exact
+initial interval, the obstruction and the coefficient width appear
+in earlier work is unresolved. We claim no priority.
 
 ## Executable check
 

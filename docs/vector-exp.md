@@ -349,7 +349,8 @@ estimation under a uniform approximation norm.
 [Anderson and colleagues](https://arxiv.org/abs/2605.15547) describe
 correctly rounded SIMD libraries including single-precision exponential,
 with small tables and permutes among their techniques. Their work
-addresses additional rounding modes.
+addresses additional rounding modes. We did not time
+[SLEEF](https://sleef.org/) or any other vector library here.
 
 The research question here is the exact trade between one common
 polynomial and arbitrary positive factors for a particular discrete

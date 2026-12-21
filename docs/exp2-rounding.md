@@ -79,12 +79,12 @@ standalone CUDA suite is regenerated with the matching six-function
 prefix of the header. Its host-only check exercises RoPE. Neither a JAX
 source edit nor the host check establishes physical CUDA or TPU behavior.
 
-The legacy scalar and CUDA count comparisons now substitute the two direct
+The older scalar and CUDA count comparisons now substitute the two direct
 MPFR results when a binary64 proxy would fail. They remain proxy checks.
 The independent tests use the directed enclosures, plus the MPFR graph
 check. The updated scalar and AVX-512 regression corpus, including both
 cases, runs under `make oracle-regression`. The extra inputs also change
-the legacy stratified hash, which includes the correction table itself.
+the older stratified hash, which includes the correction table itself.
 
 The corrected regression run on z and on the Apple M5 Pro produced the
 expected row word `3efd5c74`. On the larger corpus (input SHA-256
@@ -158,8 +158,8 @@ verify the approximation, memory operations or compiler rewrite.
 A [separate full rerun](../tests/oracle/evidence/full/exp2f.gz) at
 `4b93645a` on z verified the corrected scalar implementation under
 the same flags. All 2³² inputs agreed with the independent reference,
-including 562,998,112 cases requiring refinement. This is exhaustive
-empirical evidence for this program. The proof covers the hard inputs
+including 562,998,112 cases requiring refinement. This is an exhaustive
+test of one compiled program. The proof covers the hard inputs
 described above.
 
 ## Certifying the stored base-two corrections
