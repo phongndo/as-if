@@ -95,6 +95,7 @@ evidence-inference:
 	python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
 
 evidence-math:
+	python3 -BO benchmarks/exp_evidence.py
 	python3 -BO benchmarks/cubic.py --current
 	python3 -BO benchmarks/direct.py --current
 	python3 -BO benchmarks/direct_x86_evidence.py
