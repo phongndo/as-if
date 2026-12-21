@@ -134,12 +134,33 @@ static void resume(llama_model *m, llama_context_params cfg, const Tokens &ids, 
 static const char *graph;
 static int rec;
 static bool capture;
-static bool wanted(ggml_tensor *t, int i) {
+static int captured;
+// Ordinals vary across schedulers. In the first CPU trace, ordinal 19
+// was a zero-length copy while Metal put a nonempty projection there.
+static bool wanted(const ggml_tensor *t) {
     if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t))
         return false;
-    if (i == 0 || (12 <= i && i <= 15) || i == 19 || (11155 <= i && i <= 11161))
-        return true;
-    return t->op == GGML_OP_MUL && t->src[1] && std::strstr(t->src[1]->name, ".ffn_norm.weight");
+    auto eq = [](const ggml_tensor *a, const char *name) {
+        return a && !std::strcmp(a->name, name);
+    };
+    switch (t->op) {
+    case GGML_OP_GET_ROWS:
+        return eq(t, "embd") || eq(t, "result_norm");
+    case GGML_OP_RMS_NORM:
+        return eq(t, "norm") ||
+               (eq(t, "norm-0") && t->src[0] && eq(t->src[0]->src[1], "token_embd_norm.weight"));
+    case GGML_OP_MUL:
+        return eq(t->src[1], "token_embd_norm.weight") || eq(t->src[1], "blk.0.attn_norm.weight") ||
+               eq(t->src[1], "output_norm.weight") ||
+               (t->src[1] && std::strstr(t->src[1]->name, ".ffn_norm.weight"));
+    case GGML_OP_MUL_MAT:
+        return eq(t->src[0], "blk.0.attn_k.weight") || eq(t->src[0], "output.weight");
+    case GGML_OP_SCALE:
+    case GGML_OP_UNARY:
+        return t->ne[0] == 201024;
+    default:
+        return false;
+    }
 }
 static bool record(ggml_tensor *t, bool ask, void *) {
     if (ask) {
@@ -150,9 +171,10 @@ static bool record(ggml_tensor *t, bool ask, void *) {
                         t->src[0] ? t->src[0]->name : ".", t->src[1] ? t->src[1]->name : ".",
                         t->buffer ? ggml_backend_buffer_name(t->buffer) : "null");
         }
-        return graph && capture && wanted(t, rec - 1);
+        return graph && capture && wanted(t);
     }
-    CHECK(graph && capture && wanted(t, rec - 1) && t->ne[2] == 1 && t->ne[3] == 1);
+    CHECK(graph && capture && wanted(t) && t->ne[2] == 1 && t->ne[3] == 1);
+    ++captured;
     // Save the full rows up to and including the router inputs. Save
     // only the final requested row of the 201024-wide output projection.
     size_t total = ggml_nbytes(t);
@@ -170,7 +192,9 @@ static void inspect(llama_model *m, llama_context_params cfg, const Tokens &ids,
     CHECK(ctx);
     graph = label;
     rec = 0;
+    captured = 0;
     decode(ctx, ids, 0, ids.size() - 2, all ? int(ids.size()) - 2 : 1);
+    CHECK(rec > 0 && rec < 30000 && captured == (capture ? 61 : 0));
     graph = nullptr;
     logits(ctx, n, -1, std::string(label) + "-p");
     state(ctx, std::string(label) + "-p");
