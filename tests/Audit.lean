@@ -133,6 +133,14 @@ run_cmd do
 #print axioms AsIf.X86.PinBound.prefix_bounded
 #print axioms AsIf.X86.PinBound.discarded
 #print axioms AsIf.X86.PinBound.discarded_finite
+#print axioms AsIf.X86.PinCap.barrier
+#print axioms AsIf.X86.PinCap.maxStep_value
+#print axioms AsIf.X86.PinCap.upper_step
+#print axioms AsIf.X86.PinCap.maximal_value
+#print axioms AsIf.X86.PinCap.upper
+#print axioms AsIf.X86.PinCap.attained
+#print axioms AsIf.X86.PinCap.sharp
+#print axioms AsIf.X86.PinCap.limits
 #print axioms AsIf.X86.Dot.Direct.encode_eq
 #print axioms AsIf.X86.Dot.Direct.fast_eq
 #print axioms AsIf.X86.Dot.Direct.row_eq
