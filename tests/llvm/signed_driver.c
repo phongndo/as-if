@@ -3,6 +3,7 @@
 #include "mean_io.h"
 
 #define DECL(prefix)                                                                               \
+    float prefix##extent_sum(const float *, const unsigned long long *);                           \
     float prefix##row_sum(const float *, unsigned);                                                \
     float prefix##dot32(const float *, const float *, size_t);                                     \
     float prefix##dot64(const float *, const float *, int);                                        \
@@ -39,6 +40,14 @@ static void trace(unsigned op, const float *x, const float *y, unsigned n) {
                     : op == 1 ? prefix##dot32(x, y, n)                                            \
                               : prefix##dot64(x, y, (int)n);                                      \
         emit(&out, 4);                                                                             \
+        if (op == 0) {                                                                             \
+            unsigned long long width = 0x8000000100000000ULL + n;                                  \
+            float live = prefix##extent_sum(x, &width);                                            \
+            width |= 0x80000000ULL;                                                                \
+            float skipped = prefix##extent_sum(NULL, &width);                                      \
+            emit(&live, 4);                                                                        \
+            emit(&skipped, 4);                                                                     \
+        }                                                                                          \
         if (op == 2 && n % 3 == 0) {                                                               \
             float v[3];                                                                            \
             prefix##rows64(x, y, v, 3, n / 3);                                                    \

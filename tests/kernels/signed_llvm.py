@@ -54,7 +54,7 @@ def controls():
     bad = [
         change(wide, old, new)
         for old, new in [
-            ("noundef %n", "%n"),
+            ("icmp eq i64 %next, %n", "icmp eq i64 %next, %i"),
             ("%i = phi i64 [ 0", "%i = phi i64 [ 1"),
             ("phi double [ 0.0", "phi double [ -0.0"),
             ("phi double [ 0.0", "phi double [ 1.0"),
@@ -164,8 +164,17 @@ def controls():
     ]
     for s in [batch, *others]:
         require(opt(s, PASS) == opt(s, "verify"), "transformed negative control")
+    # A GGML-like extent is loaded and then masked by the frontend.
+    # For an unannotated count verify a *single* frozen choice, shared
+    # by all new uses and by the original scalar exit on rejection.
+    loaded = change(wide, "i64 noundef %n", "ptr %size").replace(
+        "entry:\n",
+        "entry:\n  %raw = load i64, ptr %size\n  %n = and i64 %raw, 2147483647\n",
+    )
     for s in [
         *forms(),
+        loaded,
+        change(wide, "noundef %n", "%n"),
         change(wide, "double %s, %term", "double %term, %s"),
         change(wide, "ptr noundef %a", "ptr %a"),
         change(wide, "icmp eq i64 %next", "icmp ne i64 %next").replace(
@@ -174,6 +183,13 @@ def controls():
     ]:
         ir = opt(s, PASS)
         require(opt(s, PASS + "," + PASS) == ir, "versioned twice")
+        frozen = re.findall(r"  (%[.\w]+) = freeze i64 %n\n", ir)
+        require(
+            len(frozen) == 1
+            and len(re.findall(r"%n\b", ir.split("pre:")[1])) == 1
+            and f"i64 %next, {frozen[0]}\n" in ir,
+            "unfrozen or inconsistent count",
+        )
         inputs = 1 if s == single else 2
         require(
             ir.count("signed.stripes:") == 1
@@ -305,6 +321,9 @@ def packet():
             ]
         for _ in range(3):
             result(truth)
+            if op == SUM:
+                result(truth)
+                result(0)
             for w in extra:
                 result(w)
     want.extend(struct.pack("=I", len(rows)))
@@ -328,6 +347,7 @@ def build(tmp, cpu):
         "-llvm-verify-each",
     ]
     plugin = f"-fpass-plugin={PLUGIN}"
+    symbols = ("row_sum", "dot32", "dot64", "rows64", "extent_sum")
     link = []
     for which, mode in (
         ("stock", []),
@@ -340,15 +360,17 @@ def build(tmp, cpu):
             *flags,
             *mode,
             "-fno-discard-value-names",
-            *(f"-D{k}={which}_{k}" for k in ("row_sum", "dot32", "dot64", "rows64")),
+            *(f"-D{k}={which}_{k}" for k in symbols),
             C,
         ]
         ir = run(*args, "-S", "-emit-llvm", "-o", "-").decode()
-        require(ir.count("signed.stripes:") == 4 * enabled, (which, "versioning"))
+        require(
+            ir.count("signed.stripes:") == len(symbols) * enabled, (which, "versioning")
+        )
         obj = tmp / f"{which}.o"
         run(*args, "-c", "-o", obj)
         asm = run("llvm-objdump", "-d", obj).decode()
-        for symbol in ("row_sum", "dot32", "dot64", "rows64"):
+        for symbol in symbols:
             body = asm.split(f"<{which}_{symbol}>:")[1].split("\n\n")[0]
             require(
                 bool(re.search(r"\bv?addpd\b", body)) == enabled,

@@ -240,6 +240,22 @@ An explicit freeze before branching prevents poison from directly
 controlling the speculative path. Full refinement on arbitrary IR,
 code motion by subsequent passes and memory behavior remain unproved.
 
+The trip count may be any loop-invariant i64. An earlier check at
+`f2d44710` missed the actual sum of rows in llama.cpp
+[ops.cpp](https://github.com/ggml-org/llama.cpp/blob/1579b02/ggml/src/ggml-cpu/ops.cpp)
+because the frontend masked a loaded dimension with `2147483647`.
+After control has entered the preheader, take one
+[frozen value](https://llvm.org/docs/UndefinedBehavior.html#the-freeze-instruction)
+and use it for *all* exit comparisons, including the old loop.
+For a defined width this is the original count. For an indeterminate
+one this commits to the same choice on every comparison. A poison
+exit condition already makes the original branch undefined. If the
+length test succeeds the old loop, with this choice, addresses exactly
+the same indices `0,…,n−1`. There are no stores or synchronization in
+that loop. A zero count cannot enter speculation even for a hand-written
+do-while loop. The C regression places data immediately before a guard
+page and checks that negative truncated widths can skip a null base.
+
 [Tests](../tests/kernels/signed_llvm.py) exercise Clang with contraction
 on and off, an instrumented `opt` version, and a mutant with the guard
 forced true. On the 9950X, x86-64, x86-64-v3 and znver5 builds matched

@@ -26,3 +26,12 @@ void rows64(const float *x, const float *y, float *out, unsigned m, unsigned n) 
         out[j] = (float)s;
     }
 }
+
+// The width comes from a tensor descriptor. The frontend may mask
+// off the unused high bits after checking the signed loop bound.
+float extent_sum(const float *x, const unsigned long long *width) {
+    const int n = (int)*width;
+    double s = 0;
+    for (int i = 0; i < n; ++i) s += x[i];
+    return (float)s;
+}

@@ -131,7 +131,7 @@ BY_TARGET = {
     "signed-llvm": (
         "Signed LLVM x86-64 declined=128 paths=[[1, 31, 123, 191], [2, 62, 226, 306], "
         "[2, 62, 271, 265]] forced=[72, 72, 74] contraction=4 rows64=45 "
-        "sha256=4bc583bcadef3f07b0514cef3518f699f22a020fd6ab77fd5dd40380218807a9",
+        "sha256=7d9b813f9c3ee15848338ccce3113f122512570c181f04b1566d62bacb140f6e",
         "Ordered headers verified SSE2 and rejected x87 with Clang and GCC",
         "Ordered targets checked both plugin orders and declined x87",
     ),

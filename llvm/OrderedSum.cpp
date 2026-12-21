@@ -20,6 +20,7 @@ constexpr StringLiteral Visited("asif.sum.versioned");
 struct Reduction {
   BasicBlock *Pre;
   PHINode *Live;
+  ICmpInst *ExitTest;
   Value *N, *X, *Y;
   bool Wide;
 };
@@ -135,15 +136,9 @@ public:
         !match(Inc, m_Add(m_Specific(Index), m_One())) ||
         !match(Index->getIncomingValueForBlock(R.Pre), m_ZeroInt()))
       return false;
+    R.ExitTest = Cmp;
     R.N = Cmp->getOperand(1);
-    Value *Source = R.N;
-    if (auto *Z = dyn_cast<ZExtInst>(Source))
-      Source = Z->getOperand(0);
-    auto *Arg = dyn_cast<Argument>(Source);
     if (!L.isLoopInvariant(R.N))
-      return false;
-    if (!isa<ConstantInt>(Source) &&
-        !(Arg && Arg->hasAttribute(Attribute::NoUndef)))
       return false;
     auto *Step = dyn_cast<Instruction>(R.Live->getIncomingValue(0));
     if (!take(Step))
@@ -255,6 +250,11 @@ static void version(Reduction R) {
   auto *Guard = block("signed.guard");
   R.Pre->getTerminator()->eraseFromParent();
   IRBuilder<> B(R.Pre);
+  // One count even if a descriptor load is not noundef. The original
+  // body has a single comparison with this loop-invariant value. Fix
+  // the same choice there and in the version check, bounds and tail.
+  R.N = B.CreateFreeze(R.N);
+  R.ExitTest->setOperand(1, R.N);
   R.X = B.CreateFreeze(R.X);
   if (R.Y)
     R.Y = B.CreateFreeze(R.Y);

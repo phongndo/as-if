@@ -98,7 +98,7 @@ def main():
     for (arch, mode), (counts, data) in results.items():
         on = arch == "-msse2" and mode
         require(
-            counts == ([(3, 0), (0, 4)] if on else [(0, 0), (0, 0)]),
+            counts == ([(3, 0), (0, 5)] if on else [(0, 0), (0, 0)]),
             ("wrong loops", arch, mode, counts, data.hex()),
         )
         require(
