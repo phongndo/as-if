@@ -1779,3 +1779,15 @@ run_cmd do
 #print axioms AsIf.ShiftedOrder.first_two
 #print axioms AsIf.ShiftedOrder.decoded_count
 #print axioms AsIf.ShiftedOrder.ordered_decoded_count
+#print axioms AsIf.ThreeSquares.common_factor
+#print axioms AsIf.ThreeSquares.scaled_common_factor
+#print axioms AsIf.ThreeSquares.subtotal_bits
+#print axioms AsIf.ThreeSquares.no_unit_tie
+#print axioms AsIf.ThreeSquares.midpoint_shape
+#print axioms AsIf.ThreeSquares.midpoint_subtotal_exact
+#print axioms AsIf.ThreeSquares.additions_exact
+#print axioms AsIf.ThreeSquares.root_exact
+#print axioms AsIf.ThreeSquares.hypot3_tie
+#print axioms AsIf.ThreeSquares.sharp
+#print axioms AsIf.ThreeSquares.overflow_tie
+#print axioms AsIf.ThreeSquares.false_tie
