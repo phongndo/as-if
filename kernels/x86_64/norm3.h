@@ -88,14 +88,17 @@ static inline __mmask16 as_if_norm3_guard16(__m512d B, bool closed,
     __m512 d = _mm512_fmsub_ps(x, x, cut);
     d = _mm512_fmadd_ps(y, y, d);
     d = _mm512_fmadd_ps(z, z, d);
-    __m512 mag = _mm512_and_ps(d, _mm512_castsi512_ps(_mm512_set1_epi32(0x7fffffff)));
-    __mmask16 amb = _mm512_cmp_ps_mask(mag, bound, _CMP_LE_OQ);
-    __mmask16 answer = _mm512_cmp_ps_mask(d, _mm512_setzero_ps(), _CMP_LT_OQ);
+    // Two ordered tests, as in HybridNorm.guarded. Both comparisons
+    // fail on an unordered residual, so those lanes get the exact test.
+    __m512 negative = _mm512_xor_ps(bound, _mm512_set1_ps(-0.0f));
+    __mmask16 answer = _mm512_cmp_ps_mask(d, negative, _CMP_LT_OQ);
+    __mmask16 reject = _mm512_cmp_ps_mask(bound, d, _CMP_LT_OQ);
+    __mmask16 amb = (__mmask16)~(answer | reject);
     AS_IF_NORM3_NOTE(inside, amb);
     AS_IF_NORM3_NOTE(outside, (__mmask16)~amb);
     if (__builtin_expect(amb != 0, 0)) {
         __mmask16 exact = as_if_norm3_split16(B, closed, x, y, z);
-        answer = (answer & ~amb) | (exact & amb);
+        answer |= exact & amb;
     }
     return answer;
 }

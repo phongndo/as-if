@@ -1748,6 +1748,17 @@ run_cmd do
 #print axioms AsIf.ShiftedRank.two_tests
 #print axioms AsIf.ShiftedRank.register_count
 #print axioms AsIf.ShiftedRank.sorted_count
+#print axioms AsIf.NormGuard.fma_guard
+#print axioms AsIf.NormGuard.Guard.symmetric
+#print axioms AsIf.NormGuard.fma2_guard
+#print axioms AsIf.NormGuard.fma3_guard
+#print axioms AsIf.NormGuard.narrow_binary64
+#print axioms AsIf.NormGuard.fast_band
+#print axioms AsIf.NormGuard.bound_binary32
+#print axioms AsIf.NormGuard.hypot_guard
+#print axioms AsIf.NormGuard.hypot3_guard
+#print axioms AsIf.NormGuard.binary32_guard
+#print axioms AsIf.HybridNorm.guarded_iff
 #print axioms AsIf.SplitNorm.distinct
 #print axioms AsIf.SplitNorm.correction_exact
 #print axioms AsIf.SplitNorm.pairError_exact

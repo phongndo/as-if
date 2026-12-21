@@ -23,6 +23,8 @@ import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
 import AsIf.Optimizations.Residual3
 import AsIf.Optimizations.SplitNorm
+import AsIf.Optimizations.NormGuard
+import AsIf.Optimizations.HybridNorm
 import AsIf.Optimizations.ThreeSquares
 import AsIf.Optimizations.DyadicPower
 import AsIf.Optimizations.Exp2Boundary
