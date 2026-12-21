@@ -131,3 +131,37 @@ words per row of input storage, starting at zero. It exercises the
 scalar fallback on all special and subnormal vectors. Exhaustive
 value coverage in that one grouping does not cover every possible
 mixture of ordinary and exceptional lanes.
+
+At `882c958451f336c83ae66899ef232899c4fd2268`, both drivers passed
+all 4,294,967,296 words on the Ryzen 9 9950X on z in that grouping.
+Clang 23.1.5 used `-O3 -fno-fast-math -ffp-contract=off -fno-lto`
+and either `-march=native` or the default target with
+`-DRSQRT_TEST_SCALAR`. The native loop contains `vrsqrt14ps`,
+packed FMA instructions and a packed integer exponent adjustment.
+The native and scalar executable SHA-256 digests were respectively
+`537e76e2aa968a37cacec993c9eaa507b404f2af4f63d2a40b6e293167a28758`
+and `5ecfdee013d5aa8fe3ce9cccd3edb75f84e286af1ebb9e0d3a36c8804852cecc`.
+Replay the [extended sweep](running.md) for a new build. These results
+establish value agreement on this host, with no timing inference.
+
+## An inexact split that still gets the sign right
+
+The vector source at `75a79f76` describes the midpoint square
+`m² = t_hi + t_lo` as exact. Take the adjacent input words
+`407fe001` and `407fe002`. In the scalar path on z both choose
+`3f000800` as the lower endpoint. Thus m = 16781313 · 2⁻²⁵ with
+m² = 281612466003969 · 2⁻⁵⁰. The two stored words `3e801001` and
+`32801000` sum to **one unit of 2⁻⁵⁰ less**. The last addition
+of h² is halfway between binary32 values at the scale of the low
+component and rounds down to even. The final words `3f000801` and
+`3f000800` are nevertheless both correct.
+
+This refutes an intermediate property. The Lean splitting identity
+remains true. Its low part is an unevaluated sum of exact integers.
+Storing that sum in a single binary32 register is another rounding.
+In a separate Clang 23.1.5 [replay of the scalar equations](../tests/oracle/rsqrt_split.c) over all
+8,388,608 adjacent midpoints on [½, 1], 3,190,221 stored squares were
+one unit low and the rest were exact. For each midpoint the rounded
+residual sign still selected the correct side on the two binary32
+inputs bracketing 1/m². This test does not enumerate distant inputs
+or establish that the intermediate root estimate selects that bracket.

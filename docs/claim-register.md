@@ -24,6 +24,8 @@ when the same identifier covers all of them.
 | CLM-011 | The inherited comparison passes preserve ordinary accepted IR | Refuted | [Binding, progress, loop and libm counterexamples](compiler-audit.md). The replacements have a narrower caller contract. |
 | CLM-015 | The tile reduction theorem suffices for end-to-end attention | Refuted | [Scaling and leaf rounding](attention-boundary.md) |
 | CLM-017 | Spelling the Q4 recurrence with separate JAX primitives preserves its roundings | Refuted | [Independent integer reference, CPU objects and barriers](inference-audit.md) |
+| CLM-018 | The scalar and AVX-512 inverse-root results on z satisfy the direct contract in contiguous 65,536-word blocks | Reproduced under stated assumptions | [Exhaustive integer comparison and mutation](rsqrt-cr.md#exponent-restoration-outside-the-reduced-interval) |
+| CLM-018 | Each computed pair of binary32 terms represents the exact midpoint square | Refuted | [First loss, exhaustive split and adjacent sign checks](rsqrt-cr.md#an-inexact-split-that-still-gets-the-sign-right) |
 | CLM-018 | A rounded square root followed by a rounded reciprocal equals one rounding | Refuted | [Input census, threshold analysis and scope of machine tests](rsqrt-cr.md) |
 | CLM-019 | Inherited CPU JAX and serial native C agree on the demonstration scores and cache | Refuted | [Full word comparisons](inference-audit.md#same-prompt-and-tokens-different-logits-and-persistent-state) |
 | CLM-019 | Corrected serial and batched schedules match on the tested CPU inputs | Reproduced under stated assumptions | [Schedule matrix and limits](inference-audit.md#prompts-continuations-and-compiler-settings) |
@@ -226,18 +228,17 @@ when the same identifier covers all of them.
 - **Test / Evidence**: [docs/quantdot.md](quantdot.md), [docs/frontiers.md](frontiers.md), [docs/accelerators.md](accelerators.md)
 - **Reproduction**: `make llm-quantdot quantdot-text llm-frontiers gpu-quantdot-soft` (local); `make gpu-quantdot` (RDNA 2).
 
-### CLM-018 — Zero-FP64 Pure-FP32 0-ULP `cr_rsqrtf` & Cross-Vendor Hardware/Compiler Findings
-- **Evidence Types**: `[P]` `[E]` `[S]` `[B-EX]` `[C]`
-- **Claim**: Pure-FP32 (zero FP64, zero `sqrt`/`div`) `cr_rsqrtf` achieves `0 / 2^32` errors across AMD Zen 5, Apple M5 Pro, and NVIDIA L4 (`32.03 Gelem/s`, `2.29×` faster than FP64) and `0 / 65,536` on Google TPU v5e, while documenting four real hardware/compiler behaviors:
-  1. `1.0f / sqrtf(x)` fails on `0x3f800001` (`rsqrt_div_sqrt_double_rounding_counterexample`, `26.00%` double-rounding rate).
-  2. Apple Metal 4 native `bfloat(float)` flushes `16,711,678` subnormals under `MTLMathModeSafe`; Metal 4 `1.0f / sqrt(x)` has `26.9%` (`17,607 / 65,536`) error rate under `MTLMathModeSafe` and flips a SmolLM2 token at Layer 4.
-  3. Google Cloud TPU v5e XLA lowers `lax.div(1.0, lax.sqrt(x))` directly to approximate `rsqrt` (`28,779 / 65,536 = 43.9%` error; `lax.div` `23.5%`, `lax.sqrt` `13.4%`).
-  4. JAX/XLA NVPTX silently contracts unfused `mul+sub`/`mul+add` to FMA unless blocked by `lax.optimization_barrier` (which incurs `2.3×–69×` latency penalty).
-- **Implementation**: [kernels/x86_64/math_core_cr.h](../kernels/x86_64/math_core_cr.h), [kernels/cuda/asif_h100.cu](../kernels/cuda/asif_h100.cu), [kernels/tpu/asif_tpu_v6e.py](../kernels/tpu/asif_tpu_v6e.py), [kernels/tpu/asif_scilin_tpu.py](../kernels/tpu/asif_scilin_tpu.py), [tools/discover.py](../tools/discover.py)
-- **Lean Theorems**: [AsIf/Optimizations/RsqrtCR.lean](../AsIf/Optimizations/RsqrtCR.lean) (`rsqrt_pow4_scale`, `rsqrt_div_sqrt_double_rounding_counterexample`)
-- **Assumptions & Gaps `[C]`**: Correct rounding of `cr_rsqrtf` across all $2^{24}$ mantissas is established by exhaustive empirical enumeration (`make rsqrt-cr`, NVIDIA L4 all-$2^{32}$), extended across exponents by Lean `rsqrt_pow4_scale`. TPU v5e and Apple Metal 4 findings require those respective devices to re-run.
-- **Test / Evidence**: [docs/rsqrt-cr.md](rsqrt-cr.md), [docs/apple-silicon.md](apple-silicon.md), [docs/accelerators.md](accelerators.md), `.local/evidence/{nvidia_l4,google_tpu_v5e}_evidence.json`, `.local/evidence/jax_xla_t4_scilin_det_evidence.txt`
-- **Reproduction**: `make test-discover rsqrt-cr rsqrt-ir rsqrt-native tpu-dryrun` (local); NVIDIA/TPU/Apple runs require external hardware.
+### CLM-018 — Direct reciprocal square root and related device claims
+
+The [input census and split audit](rsqrt-cr.md) distinguish the direct
+and staged operations and the exact integer identities from the executed
+roundings. The original text at `75a79f76` conflated an all-encoding
+claim with a reduced grid, device samples and timings. Its universal
+inference and speed comparisons are withdrawn. Use the [separate device
+records](accelerators.md) for CUDA and XLA and the [Apple scope](apple-silicon.md)
+for Metal. Hardware and backend conclusions require their individual
+checks. The theorem about the first word above one does not verify
+device residual arithmetic.
 
 ### CLM-019 — 6-Silicon, 4-Vendor Bit-Exact 30-Layer SmolLM2-135M `Q4_0` Inference
 - **Evidence Types**: `[P]` (component models) `[S]` `[B-EX]` `[C]`

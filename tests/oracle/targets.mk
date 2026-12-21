@@ -224,3 +224,10 @@ build/direct-mpfr: $(ORACLE)/direct_mpfr.c $(ORACLE)/targets.mk Makefile | build
 check: direct-mpfr
 direct-mpfr: build/direct-mpfr
 	./$<
+
+build/rsqrt-split: $(ORACLE)/rsqrt_split.c $(ORACLE)/targets.mk Makefile | build
+	clang $(FLAGS) $< -lm -o $@
+.PHONY: rsqrt-split
+check: rsqrt-split
+rsqrt-split: build/rsqrt-split
+	./$<

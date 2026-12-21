@@ -94,7 +94,9 @@ See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and 
 | BF16 loads | `make bfloat-load` |
 | Fused operations and rounding | `make fused-isa` |
 | [Rounded square root and reciprocal](staged-root.md) | `make staged-grid` for the integer check, `make staged-root staged-full` on AVX-512F and `python3 -BO benchmarks/staged_evidence.py` for timing replay |
-| Algorithm discovery and reciprocal square root | `make test-discover rsqrt-cr` |
+| [Direct inverse-root contract](rsqrt-cr.md), scalar driver, old midpoint split and independent integer and MPFR checks | `make rsqrt-cr-scalar rsqrt-split direct-correction direct-mpfr` |
+| Discovery fixtures and reduced AVX-512 driver | `make test-discover rsqrt-cr` |
+| All input words in contiguous 65,536-word blocks on the scalar and AVX-512 paths | `make rsqrt-cr-full` |
 | Math functions and reciprocal square root lowering | `make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native century-ir century-native` |
 | Vulkan batch controls and host comparisons | `make gpu-model-controls gpu-llm-soft gpu-transformer-soft gpu-quantdot-soft` / `make gpu-llm gpu-transformer gpu-quantdot` |
 | Exponential and logarithmic comparisons | `make explog-ir explog-native` / `make bench-explog` |
