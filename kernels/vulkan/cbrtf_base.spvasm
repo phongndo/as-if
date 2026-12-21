@@ -45,6 +45,10 @@
        %usgn = OpConstant %u32 0x80000000
        %uabs = OpConstant %u32 0x7fffffff
        %uinf = OpConstant %u32 0x7f800000
+      %uqbit = OpConstant %u32 0x00400000
+      %umin  = OpConstant %u32 0x00800000
+         %f1 = OpConstant %f32 1
+       %f149 = OpConstant %f32 149
     %fthird  = OpConstant %f32 0.333333343
        %main = OpFunction %void None %fn
       %entry = OpLabel
@@ -76,17 +80,24 @@
         %is0 = OpIEqual %bool %mag %u0
        %isge = OpUGreaterThanEqual %bool %mag %uinf
        %spec = OpLogicalOr %bool %is0 %isge
-         %xf = OpBitcast %f32 %u
+; Feed Log2 a positive normal even if the device flushes subnormals.
+; For a subnormal x, log2(|x|) = log2(mantissa) - 149.
+      %issub = OpULessThan %bool %mag %umin
+       %mant = OpConvertUToF %f32 %mag
          %ax = OpBitcast %f32 %mag
-         %lg = OpExtInst %f32 %ext Log2 %ax
+        %arg = OpSelect %f32 %issub %mant %ax
+       %safe = OpSelect %f32 %spec %f1 %arg
+        %lg0 = OpExtInst %f32 %ext Log2 %safe
+      %lgsub = OpFSub %f32 %lg0 %f149
+         %lg = OpSelect %f32 %issub %lgsub %lg0
          %sc = OpFMul %f32 %lg %fthird
          %ex = OpExtInst %f32 %ext Exp2 %sc
         %exu = OpBitcast %u32 %ex
         %sgn = OpBitwiseAnd %u32 %u %usgn
        %norm = OpBitwiseOr %u32 %exu %sgn
-       %xadd = OpFAdd %f32 %xf %xf
-      %spval = OpSelect %f32 %is0 %xf %xadd
-      %spu   = OpBitcast %u32 %spval
+      %isnan = OpUGreaterThan %bool %mag %uinf
+      %qmask = OpSelect %u32 %isnan %uqbit %u0
+        %spu = OpBitwiseOr %u32 %u %qmask
       %final = OpSelect %u32 %spec %spu %norm
         %out = OpAccessChain %u32p %dst %u0 %i
                OpStore %out %final

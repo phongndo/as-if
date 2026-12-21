@@ -60,7 +60,7 @@ def main():
         "cbrtf_base smoke: 262143 / 262144 mismatches",
         "first x=0x80000000 result=0x00000000",
     )
-    special = "%ziout = OpBitcast %u32 %zires"
+    special = "%ziout = OpBitwiseOr %u32 %u %qmask"
     mutation(
         "cr",
         special,
@@ -73,7 +73,7 @@ def main():
     mutation(
         "cr",
         special,
-        "%orig = OpBitcast %u32 %zires\n"
+        "%orig = OpBitwiseOr %u32 %u %qmask\n"
         "%nan = OpUGreaterThan %bool %au %uffsh24\n"
         "%quiet = OpNot %u32 %u0\n"
         "%ziout = OpSelect %u32 %nan %quiet %orig",
@@ -84,7 +84,7 @@ def main():
     mutation(
         "cr",
         special,
-        "%orig = OpBitcast %u32 %zires\n%ziout = OpSelect %u32 %is0 %u0 %orig",
+        "%orig = OpBitwiseOr %u32 %u %qmask\n%ziout = OpSelect %u32 %is0 %u0 %orig",
         1,
         "cbrtf_cr smoke: 2 / 262144 mismatches",
         "first x=0x80000000 result=0x00000000",

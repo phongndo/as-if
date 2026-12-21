@@ -82,6 +82,8 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    r"cbrtf_cr nonfinite: 0 / 16777216 mismatches .+ nans=16777214 unchanged_signaling=0 .+",
+    "Vulkan cube-root controls passed for coverage, NaN class, signed zero and rounding",
     "CPU: 4294967296 encodings matched the BF16 oracle",
     r"4294967296 patterns, zero byte differences; sum=[0-9]+",
     *(

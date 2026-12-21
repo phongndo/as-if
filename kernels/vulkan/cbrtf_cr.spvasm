@@ -70,6 +70,7 @@
      %u1sh24 = OpConstant %u32 0x01000000
     %ufesh24 = OpConstant %u32 0xfe000000
     %uffsh24 = OpConstant %u32 0xff000000
+     %uqbit = OpConstant %u32 0x00400000
       %umant = OpConstant %u32 0x007fffff
        %uf1  = OpConstant %u32 0x3f800000
       %usgn  = OpConstant %u32 0x80000000
@@ -125,10 +126,10 @@
                OpSelectionMerge %specmerge None
                OpBranchConditional %iszero_or_inf %zeroinf %subnorm
     %zeroinf = OpLabel
-       %xf0  = OpBitcast %f32 %u
-       %xadd = OpFAdd %f32 %xf0 %xf0
-      %zires = OpSelect %f32 %is0 %xf0 %xadd
-      %ziout = OpBitcast %u32 %zires
+; Arithmetic quieting depends on backend FP mode. Keep sign and low payload.
+      %isnan = OpUGreaterThan %bool %au %uffsh24
+      %qmask = OpSelect %u32 %isnan %uqbit %u0
+      %ziout = OpBitwiseOr %u32 %u %qmask
                OpBranch %specmerge
     %subnorm = OpLabel
      %submag = OpBitwiseAnd %u32 %u %umant

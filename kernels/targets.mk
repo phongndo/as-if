@@ -700,11 +700,15 @@ build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c tests/kernels/vulkan_sync.h 
         tests/kernels/vulkan_queue.h tests/oracle/cube_midpoint.h kernels/cuda/root_check.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -o $@
 
-.PHONY: gpu-cbrt-soft gpu-cbrt-all gpu-cbrt-bench
+.PHONY: gpu-cbrt-soft gpu-cbrt-all gpu-cbrt-bench gpu-cbrt-special
 check: gpu-cbrt-soft
 gpu-cbrt-soft: $(CBRT_SPVS) build/test-vulkan-cbrt
 	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-cbrt --software build
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-cbrt --software --nonfinite build
 	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/oracle/cube_controls.py
+
+gpu-cbrt-special: $(CBRT_SPVS) build/test-vulkan-cbrt
+	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-cbrt --nonfinite build
 
 gpu-cbrt-all: $(CBRT_SPVS) build/test-vulkan-cbrt
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-cbrt --all build

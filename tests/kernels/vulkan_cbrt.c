@@ -366,6 +366,8 @@ int main(int argc, char **argv) {
         report(names[k], do_all ? "all" : nonfinite ? "nonfinite" : "smoke", counts[k], expected);
     }
     require(!counts[0].mismatches, "cbrtf_cr failed the integer midpoint check");
+    if (nonfinite)
+        require(!counts[1].mismatches, "cbrtf_base failed the special-value check");
 
     if (do_bench) {
         const uint32_t REPS = 8u;
