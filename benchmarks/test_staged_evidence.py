@@ -62,3 +62,9 @@ class StagedTest(unittest.TestCase):
         next(iter(s["inverse"]["runs"].values()))["units"] *= 2
         with self.assertRaises(ValueError):
             tables(s)
+
+    def test_plugin(self):
+        s = sessions()
+        del s["late"]["artifacts"]["AsIf.so"]
+        with self.assertRaises(ValueError):
+            tables(s)

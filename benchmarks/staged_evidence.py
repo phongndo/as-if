@@ -1,13 +1,24 @@
-"""Rebuild paired Zen 5 reciprocal results and cross-check both trials."""
+"""Rebuild paired Zen 5 reciprocal results and cross-check all trials."""
 
 import json
 from collections import defaultdict
 from pathlib import Path
 
 from record import digest, load, require, validate
-from staged import CASES, INVERSE_CASES, INVERSE_LIBS, LIBS, SEEDS, comparisons, second
+from staged import (
+    CASES,
+    INVERSE_CASES,
+    INVERSE_LIBS,
+    LATE_CASES,
+    LATE_LIBS,
+    LIBS,
+    SEEDS,
+    comparisons,
+    second,
+    third,
+)
 
-DATA = "7592f12c3eefe02e0f9a65b4b549d88df15ad132104a5d065341b1448db849ae"
+DATA = "fda882aac1d01482a020c591a188c0d06a4e1036a6bc5df7f598e53245c995dc"
 ROOT = Path(__file__).with_name("evidence")
 TRIALS = {
     "root": (
@@ -20,16 +31,28 @@ TRIALS = {
         "7e23e974e20de328c82ec7e73c82ec0d62800c6ad85cf3195b69e161e400ff00",
         "09c7edbb8358dab6b1c0e93dd57d8f743eee0edd49520077c1d135c3222146ee",
     ),
+    "late": (
+        "2e7ed29bbb5195ad95f9c5ae3992e3d4c7bc7b2c",
+        "ce2b21c977ef8cccdc3e27d317b63313f18febf1d436795a52819dc65c94f95f",
+        "c069c8eb863b4bea12c1e50d393f490eeadff3ce662e9dc82ef9aef5fc31676e",
+    ),
 }
 
 
 def trial(name, m, data):
     revision, lib, alt = TRIALS[name]
-    libraries, cases, pairs = (
-        (LIBS, CASES, comparisons)
-        if name == "root"
-        else (INVERSE_LIBS, INVERSE_CASES, second)
-    )
+    libraries, cases, pairs = {
+        "root": (LIBS, CASES, comparisons),
+        "inverse": (INVERSE_LIBS, INVERSE_CASES, second),
+        "late": (LATE_LIBS, LATE_CASES, third),
+    }[name]
+    if name == "late":
+        require(
+            m["gcc"] == "gcc (GCC) 16.2.0"
+            and digest(json.dumps(m["artifacts"], sort_keys=True).encode())
+            == "e5751da90f68df7ced99db5741246bc74b013d3f819a09ca38cb4be7de3ad8d2",
+            "late compiler or artifact mismatch",
+        )
     require(
         m["revision"] == revision
         and m["cpu"] == 14
@@ -43,7 +66,8 @@ def trial(name, m, data):
         f"{name} environment",
     )
     groups, expected = defaultdict(list), set()
-    for case, n, _, _ in cases:
+    for case, n, _, op in cases:
+        fixture = "scalar-chain" if op == "chain" else case
         for first, other in pairs(case):
             group = f"{case}-{first}-vs-{other}"
             for library in libraries:
@@ -59,7 +83,9 @@ def trial(name, m, data):
                         key,
                     )
                     values = [row["input_sha256"], row["output_sha256"]]
-                    require(data.setdefault(f"{case}-s{seed}", values) == values, key)
+                    require(
+                        data.setdefault(f"{fixture}-s{seed}", values) == values, key
+                    )
                     groups[group].append(row)
     require(expected == set(m["runs"]), f"{name} matrix")
     return groups
