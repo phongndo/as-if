@@ -28,3 +28,22 @@ smol-trace-controls:
 	python3 -BO tests/inference/corrupt.py
 smol-alias:
 	gcc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -Werror=restrict -fno-fast-math -ffp-contract=off -fsyntax-only tests/kernels/llm_smol.c
+
+build/smol-resume: tests/inference/resume.c $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< $(SMOL_OBJECT) -lm -o $@
+
+# Contraction is the experimental variable. Never use this binary as the reference.
+build/smol-fast: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
+	$(ROW_CC) -ffp-contract=fast -pthread $< $(SMOL_OBJECT) -lm -o $@
+
+build/smol-intervene: tests/inference/intervene.c tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< $(SMOL_OBJECT) -lm -o $@
+
+.PHONY: smol-intervention smol-contraction
+smol-intervention: build/smol-words build/smol-resume build/smol-intervene
+	python3 -BO tests/inference/intervention.py
+smol-contraction: build/smol-words build/smol-resume build/smol-intervene build/smol-fast build/smol-ifast
+	python3 -BO tests/inference/intervention.py --fast zen5 --search
+
+build/smol-ifast: tests/inference/intervene.c tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
+	$(ROW_CC) -ffp-contract=fast -pthread $< $(SMOL_OBJECT) -lm -o $@
