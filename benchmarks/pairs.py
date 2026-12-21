@@ -23,7 +23,13 @@ def summarize(rows, *, draws=10000):
         ratios[block] = before / after
     if len(ratios) < 2:
         raise ValueError("need at least two independent paired blocks")
-    sample = list(ratios.values())
+    return bootstrap(list(ratios.values()), draws=draws)
+
+
+def bootstrap(sample, *, draws=10000):
+    """Paired baseline/candidate ratios after workload-specific validation."""
+    if len(sample) < 2 or not all(math.isfinite(x) and x > 0 for x in sample):
+        raise ValueError("invalid ratio sample")
     rng = random.Random(257)
     medians = sorted(
         statistics.median(rng.choices(sample, k=len(sample))) for _ in range(draws)

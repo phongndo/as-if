@@ -81,6 +81,7 @@ evidence-bf16:
 	python3 -B benchmarks/bfone_evidence.py
 
 evidence-inference:
+	python3 -BO benchmarks/projection.py
 	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
 	python3 -B benchmarks/team_evidence.py --verify docs/team-data.md
 
