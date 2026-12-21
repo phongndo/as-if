@@ -8,3 +8,8 @@ inference-vulkan inference-soft: build/smol-words $(AR_SPV) build/test-vulkan-ll
 	VK_DRIVER_FILES=$(call ICD,$(if $(filter inference-soft,$@),lvp,radeon)) \
 	    build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf --trace build/$@.words
 	python3 -B tests/inference/replay.py --compare build/$@.words
+
+.PHONY: smol-alias
+check: smol-alias
+smol-alias:
+	gcc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -Werror=restrict -fno-fast-math -ffp-contract=off -fsyntax-only tests/kernels/llm_smol.c

@@ -794,11 +794,17 @@ static void asif_pf_mha_strided(void *p, size_t tid, size_t nt) {
         asif_e8m0_quantize_q8(C->Attn + b * D, C->Qd + b * nb_d, nb_d);
     }
 }
+/* H is read and written through one pointer. H and O belong to
+ * distinct scratch arrays, with disjoint rows assigned to each job. */
+static inline void asif_pf_residual(float *restrict h, const float *restrict o, size_t d) {
+    for (size_t i = 0; i < d; ++i) h[i] += o[i];
+}
+
 static void asif_pf_res_norm2(void *p, size_t b0, size_t b1) {
     AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
     size_t D = C->M->D, nb_d = D / 32u;
     for (size_t b = b0; b < b1; b++) {
-        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
+        asif_pf_residual(C->H + b * D, C->O + b * D, D);
         as_if_rmsnorm32_row(C->X1 + b * D, C->H + b * D, C->L->ffn_norm, D, C->M->eps);
         asif_e8m0_quantize_q8(C->X1 + b * D, C->Qd + b * nb_d, nb_d);
     }
@@ -815,21 +821,20 @@ static void asif_pf_res2(void *p, size_t b0, size_t b1) {
     AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
     size_t D = C->M->D;
     for (size_t b = b0; b < b1; b++)
-        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
+        asif_pf_residual(C->H + b * D, C->O + b * D, D);
 }
 static void asif_pf_res2_norm1(void *p, size_t b0, size_t b1) {
     AsIfPrefillCtx *C = (AsIfPrefillCtx *)p;
     size_t D = C->M->D, nb_d = D / 32u;
     for (size_t b = b0; b < b1; b++) {
-        asif_vec_add_f32(C->H + b * D, C->O + b * D, C->H + b * D, D);
+        asif_pf_residual(C->H + b * D, C->O + b * D, D);
         as_if_rmsnorm32_row(C->X1 + b * D, C->H + b * D, C->L->attn_norm, D, C->M->eps);
         asif_e8m0_quantize_q8(C->X1 + b * D, C->Qd + b * nb_d, nb_d);
     }
 }
 
-/* Batched prompt prefill of B tokens starting at pos0.
- * Computes the EXACT same canonical IEEE-754 operations per token as B=1 sequential prefill,
- * while reusing packed weight tiles in L1 cache across all B tokens (0 bit diffs vs B=1!). */
+/* Batched prompt prefill of B tokens (B > 0) starting at pos0.
+ * The schedule tests compare this path against per-token prefill. */
 static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
                                                uint32_t pos0,
                                                const uint32_t *toks,

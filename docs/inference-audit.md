@@ -266,3 +266,12 @@ passed on z and on Apple M5 Pro. The serial streams were compared
 directly across hosts, 15,570,498 words after removing checked zero
 padding. The serial executions avoid the alias violation. The batched
 runs here document the original symptom-free behavior only.
+
+The repaired batched path updates the row through a single pointer
+with a separate, disjoint addend. `make smol-alias` compiles the real
+inference consumer with GCC diagnostics promoted to errors.
+It passed, as did all 15 [schedule replays](../tests/inference/schedules.jsonl)
+on z (one and two threads) and a (one and eight), comparing against
+the previous serial words. This addresses the three alias violations
+above. A warning-free compile does not prove absence of every alias or
+lifetime error.
