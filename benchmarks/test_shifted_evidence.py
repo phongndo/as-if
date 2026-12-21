@@ -30,7 +30,12 @@ class ShiftedStudy(unittest.TestCase):
         for name, n, example, losses in (
             ("shifted", 180, "bench-shift-full-queries-vs-permute-s47", 0),
             ("shifted-network", 270, "bench-network-full-network-vs-ordered-s11", 15),
-            ("shifted-compilers", 504, "bench-rank-clang-tiny-twoheap-vs-ordered-s11", 30),
+            (
+                "shifted-compilers",
+                504,
+                "bench-rank-clang-tiny-twoheap-vs-ordered-s11",
+                30,
+            ),
         ):
             runs, counts = study(TRIALS[name], archive(name))
             self.assertEqual(len(runs), n)
@@ -60,7 +65,10 @@ class ShiftedStudy(unittest.TestCase):
                 m[group][key][field] = "a" * 64
             else:
                 m[group][key] = "a" * 64
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "artifact|library"):
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "artifact|library"),
+            ):
                 study(TRIALS["shifted-compilers"], replace_manifest(files, m))
 
     def test_counters(self):
@@ -85,13 +93,21 @@ class ShiftedStudy(unittest.TestCase):
                 study(self.plan, replace_manifest(self.files, self.m | bad))
         # Keep the cumulative wait consistent while exceeding a window limit.
         bad = self.m | {
-            "activity": self.m["activity"] | {"wait_ns": self.m["activity"]["wait_ns"] + 10_000_000},
-            "windows": [windows[0] | {"wait_ns": windows[0]["wait_ns"] + 10_000_000}, *windows[1:]],
+            "activity": self.m["activity"]
+            | {"wait_ns": self.m["activity"]["wait_ns"] + 10_000_000},
+            "windows": [
+                windows[0] | {"wait_ns": windows[0]["wait_ns"] + 10_000_000},
+                *windows[1:],
+            ],
         }
         with self.assertRaisesRegex(ValueError, "contention"):
             replay(self.plan, replace_manifest(self.files, bad))
         busy = self.m["cpu_ticks_total_busy"]["cpu30"]
-        for value, reason in ((False, "CPU ticks"), (-1, "CPU ticks"), (1, "cumulative")):
+        for value, reason in (
+            (False, "CPU ticks"),
+            (-1, "CPU ticks"),
+            (1, "cumulative"),
+        ):
             busy[1] = value
             with self.assertRaisesRegex(ValueError, reason):
                 study(self.plan, replace_manifest(self.files, self.m))
@@ -116,7 +132,10 @@ class ShiftedStudy(unittest.TestCase):
         for side in ("input", "output"):
             old = first[side + "_sha256"].encode()
             files = {k: data.replace(old, b"a" * 64) for k, data in self.files.items()}
-            with self.subTest(side=side), self.assertRaisesRegex(ValueError, "oracle " + side):
+            with (
+                self.subTest(side=side),
+                self.assertRaisesRegex(ValueError, "oracle " + side),
+            ):
                 study(self.plan, files)
 
     def test_numeric_fields(self):

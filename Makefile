@@ -93,6 +93,7 @@ evidence-inference:
 evidence-math:
 	python3 -BO benchmarks/cubic.py --current
 	python3 -BO benchmarks/staged_evidence.py
+	python3 -BO benchmarks/shifted_evidence.py
 	python3 -B benchmarks/hypot_evidence.py
 	python3 -B benchmarks/cbrt_evidence.py
 	python3 -B benchmarks/explog_evidence.py

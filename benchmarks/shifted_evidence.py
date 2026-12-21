@@ -168,9 +168,7 @@ def counters(m):
             and all(round(w[k] * w["ticks"]) / w["ticks"] == w[k] for k in ratios),
             "invalid activity counters",
         )
-    dt, dw = (
-        total[k] - sum(w[k] for w in windows) for k in ("elapsed_ns", "wait_ns")
-    )
+    dt, dw = (total[k] - sum(w[k] for w in windows) for k in ("elapsed_ns", "wait_ns"))
     require(0 <= dw <= dt < 500_000_000, "inconsistent scheduler windows")
     require(all(isinstance(m[k], str) for k in ("utc_start", "utc_end")), "UTC fields")
     start, end = (
@@ -207,7 +205,8 @@ def counters(m):
     # Foreign and sibling loads are additive. Different CPUs can account
     # for each peak, so their maxima only give bounds on the overall peak.
     foreign, sibling = (
-        ticks(total, k) - sum(ticks(w, k) for w in windows) for k in ("foreign", "sibling")
+        ticks(total, k) - sum(ticks(w, k) for w in windows)
+        for k in ("foreign", "sibling")
     )
     peaks = [ticks(w, "peak") for w in windows]
     require(
@@ -223,7 +222,10 @@ def schedule(plan):
         for case, n in plan.cases:
             for seed in SEEDS:
                 for before, after in plan.pairs:
-                    yield f"{layout}-{case}-{before}-vs-{after}-s{seed}", (case, n, seed)
+                    yield (
+                        f"{layout}-{case}-{before}-vs-{after}-s{seed}",
+                        (case, n, seed),
+                    )
 
 
 def check_run(name, stats, case, n, seed):
@@ -340,7 +342,9 @@ def main():
         )
     comparisons = 0
     for path, plan in paths.items():
-        require(digest(path.read_bytes()) == plan.archive, f"[{path.name}] archive digest")
+        require(
+            digest(path.read_bytes()) == plan.archive, f"[{path.name}] archive digest"
+        )
         runs, counts = replay(plan, load(path))
         comparisons += len(runs)
         if args.show:
