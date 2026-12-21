@@ -450,6 +450,26 @@ passes an ordered comparison. The 262,144-query timing array gives
 as little-endian binary32. The historical timings used this different
 workload without reading back its outputs.
 
+## When every matrix has the same values
+
+At `12c0c4c9` the NVFP4 work check filled every packed buffer
+before testing the pack-and-multiply arm. It also repeated identical
+weights across the 64 streaming matrices. On z the [C mutation
+reproducer](../benchmarks/nv_q8_omissions.py) passed the same
+unmeasured preflight separately with the pack call, the raw matrix
+advance or the packed matrix advance removed. To replay in the
+commit adding the reproducer, run `make nv-q8-bench` then
+`OMP_NUM_THREADS=1 python3 -BO benchmarks/nv_q8_omissions.py --expect-gap`.
+The synthetic fixture uses a 64-element input and 2304 rows.
+
+The two archived libraries still contain the pack call and matrix
+advances. For example, `build/nvq.so` (SHA-256 starting `2684d4fa22ef`)
+calls `pack_matrix` at offset `0x2048` inside the outer loop. The ggml
+wrapper advances its weight pointer at `0x137e` and the tiled x86 arm
+at `0x1cc0`. Checking the original object code and fixing the detection
+gap are separate tasks. The primary reused-matrix comparison needs
+neither an in-loop packing call nor a second matrix.
+
 ## Two clocks for the same monitoring window
 
 The [first NVFP4 comparison](../benchmarks/evidence/nvq.rejected1.tar.gz)
