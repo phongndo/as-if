@@ -93,6 +93,10 @@ static inline V root(V x) {
 #define root asif_unscaled_normal8
 #elif defined(WRAPPED)
 #define root asif_unscaled8
+#elif defined(CONVERTED)
+#define root asif_converted8
+#elif defined(SUBTRACTED)
+#define root asif_subtracted8
 #elif defined(OLDER)
 #define root asif_direct8
 #endif

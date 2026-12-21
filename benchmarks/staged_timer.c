@@ -27,7 +27,8 @@ void inputs(float *x, size_t n, unsigned seed, int variant) {
         if ((variant == 4 || (variant == 5 && i < 3 * (n / 4))) && (state & 128))
             w |= UINT32_C(1) << 31;
         if (variant == 6 || (variant == 7 && !(state & 0x3ff00)) ||
-            (variant == 8 && !(state & 0xf00)) || (variant == 9 && i < n / 16)) {
+            (variant == 8 && !(state & 0xf00)) || (variant == 9 && i < n / 16) ||
+            (variant == 10 && i % 8 == 0)) {
             w &= 0x7fffff;
             if (w == 0)
                 w = 1;

@@ -40,3 +40,12 @@ build/dx-check.so: benchmarks/direct_x86_control.cpp tests/colab/root_oracle.h b
 .PHONY: bench-direct
 bench-direct: $(DX_LIBS) build/dx-check.so
 	python3 -BO benchmarks/direct_x86.py --check $(if $(DX_SUFFIX),--core)
+
+DX_LIFTS := build/dx-lifts.so build/dx-lifts-alt.so
+DX_LIFT_ARMS := source serial unscaled wrapped converted subtracted
+$(DX_LIFTS): $(addprefix build/dx8-,$(addsuffix .o,timer $(DX_LIFT_ARMS)))
+	clang -shared -Wl,-z,defs $(if $(findstring -alt,$@),$(call dx_reverse,$^),$^) -lm -o $@
+
+.PHONY: bench-direct-lifts
+bench-direct-lifts: $(DX_LIFTS) build/dx-check.so
+	python3 -BO benchmarks/direct_x86.py --check --lifts
