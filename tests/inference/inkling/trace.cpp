@@ -120,6 +120,83 @@ static Bytes load_bytes(const std::string &file) {
     CHECK(!fclose(f));
     return bytes;
 }
+// Decode-only layer observations. Use semantic names, since the two
+// schedulers disagree on node ordinals. Check the complete Cartesian
+// product of roles and physical slots independently for every step.
+struct LayerProbe {
+    static constexpr const char *roles[] = {"Qcur",
+                                            "Kcur",
+                                            "Vcur",
+                                            "kq",
+                                            "kq_soft_max",
+                                            "kqv",
+                                            "ffn_inp",
+                                            "ffn_moe_logits",
+                                            "ffn_moe_probs_biased",
+                                            "ffn_moe_argsort",
+                                            "ffn_moe_gate_up",
+                                            "ffn_moe_situ",
+                                            "ffn_moe_down",
+                                            "ffn_out",
+                                            "l_out"};
+    static constexpr size_t count = sizeof roles / sizeof roles[0];
+    bool seen[count][48]{};
+    FILE *stream = nullptr;
+    std::string label;
+
+    void begin(const std::string &name) {
+        CHECK(!stream);
+        label = name;
+        stream = std::fopen((name + ".layers").c_str(), "wbx");
+        CHECK(stream);
+        std::memset(seen, 0, sizeof seen);
+    }
+    void finish() {
+        CHECK(stream && std::fclose(stream) == 0);
+        stream = nullptr;
+        for (size_t i = 0; i < count; ++i)
+            for (int j = 0; j < 48; ++j)
+                if (!seen[i][j]) {
+                    std::fprintf(stderr, "missing %s-%d\n", roles[i], j);
+                    CHECK(false);
+                }
+    }
+    static bool observe(ggml_tensor *t, bool ask, void *opaque) {
+        auto &p = *static_cast<LayerProbe *>(opaque);
+        if (!p.stream)
+            return false;
+        const char *dash = std::strrchr(t->name, '-');
+        if (!dash || !dash[1] || dash[1] < '0' || dash[1] > '9')
+            return false;
+        char *end;
+        long slot = std::strtol(dash + 1, &end, 10);
+        if (*end || slot < 0 || slot >= 48)
+            return false;
+        size_t i = 0;
+        size_t n = dash - t->name;
+        while (i < count && (std::strlen(roles[i]) != n || std::strncmp(roles[i], t->name, n)))
+            ++i;
+        if (i == count)
+            return false;
+        if (ask)
+            return true;
+        CHECK(!p.seen[i][slot] && ggml_is_contiguous(t));
+        CHECK(t->type ==
+              (!std::strcmp(roles[i], "ffn_moe_argsort") ? GGML_TYPE_I32 : GGML_TYPE_F32));
+        p.seen[i][slot] = true;
+        const size_t bytes = ggml_nbytes(t);
+        CHECK(bytes && bytes <= (1u << 20));
+        Bytes data(bytes);
+        ggml_backend_tensor_get(t, data.data(), 0, bytes);
+        CHECK(std::fwrite(data.data(), 1, bytes, p.stream) == bytes);
+        std::printf("layer %s %s %s %s %lld %lld %lld %lld %s\n", p.label.c_str(), t->name,
+                    ggml_op_desc(t), ggml_type_name(t->type), (long long)t->ne[0],
+                    (long long)t->ne[1], (long long)t->ne[2], (long long)t->ne[3],
+                    ggml_backend_buffer_name(t->buffer));
+        return true;
+    }
+};
+
 static int continue_from(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
                          const Bytes &data, const std::string &label, bool keep, bool greedy) {
     auto *ctx = llama_init_from_model(m, cfg);
@@ -132,8 +209,15 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
         save(label + "-reload.state", data.data(), data.size());
     int id = -1;
     for (int i = 0; i < 2; i++) {
+        auto *probe = cfg.cb_eval == LayerProbe::observe
+                          ? static_cast<LayerProbe *>(cfg.cb_eval_user_data)
+                          : nullptr;
+        if (probe)
+            probe->begin(label + "-d" + std::to_string(i));
         decode(ctx, ids, len + i, len + i + 1, 1);
         id = logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        if (probe)
+            probe->finish();
         if (greedy && i == 0)
             CHECK(id == ids[len + 1]);
         if (keep)
@@ -335,6 +419,12 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
+    } else if (mode == "layers" && argc == 5) {
+        LayerProbe probe;
+        cfg.cb_eval = LayerProbe::observe;
+        cfg.cb_eval_user_data = &probe;
+        for (const auto *side : {"left", "right"})
+            resume(m, cfg, ids, n, std::string(argv[4]) + "/" + side + "-reload.state", side);
     } else if (mode == "walk" && argc == 5) {
         walk(m, cfg, ids, n, argv[4]);
     } else if (mode == "mix" && argc == 5) {
