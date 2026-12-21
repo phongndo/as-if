@@ -8,20 +8,23 @@ import math
 import re
 import statistics
 import struct
-import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import direct
 import force_graph
 import force_reference as ref
 from cubic import ROOT, SEEDS, bundle, digest, exact, paired_trials, require, transfer
 from pairs import bootstrap
+from reference_import import references
 
-sys.path.insert(0, str(ROOT / "tests/oracle"))
-from direct_finish import hard_pairs
-from direct_seeds import P, cubic_finish
-
-del sys.path[0]
+if TYPE_CHECKING:
+    from tests.oracle.direct_finish import hard_pairs
+    from tests.oracle.direct_seeds import P, cubic_finish
+else:
+    with references("oracle", "direct_finish", "direct_seeds", "midpoint_strips"):
+        from direct_finish import hard_pairs
+        from direct_seeds import P, cubic_finish
 
 DIR = Path(__file__).with_name("evidence") / "force"
 LOG_SHA = "ac8664acf880c99274274fe75237dd3d5bb8aa9f68126f30f8463164fa95c15f"
