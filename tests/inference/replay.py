@@ -2,9 +2,11 @@
 
 import argparse
 import hashlib
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 MODEL = Path(".local/refs/smol-q4_0.gguf")
@@ -149,27 +151,39 @@ def main():
     arg.add_argument("--model", type=Path, default=MODEL)
     arg.add_argument("--binary", type=Path, default=Path("build/smol-words"))
     arg.add_argument("--write", type=Path)
-    arg.add_argument("--compare", type=Path, nargs="+")
+    arg.add_argument("--compare", type=Path, nargs="+", action="extend", default=[])
     arg.add_argument("--batch", type=int, default=0)
     arg.add_argument("--threads", type=int, default=1)
     args = arg.parse_args()
+    output = args.write.resolve() if args.write else None
+    if output:
+        # Resolve symlinks as ordinary writes do. Hard links can have unrelated
+        # names, so check the underlying file too, including a binary on PATH.
+        exists = output.exists()
+        if exists and not output.is_file():
+            raise ValueError(f"expected a regular output file: {output}")
+        binary = Path(shutil.which(str(args.binary)) or args.binary)
+        for source in (args.model, binary, *args.compare):
+            if output == source.resolve() or (exists and output.samefile(source)):
+                raise ValueError(f"output would overwrite an input: {source}")
     check_weight(args.model)
     data = run(args.model, request(threads=args.threads, chunk=args.batch), args.binary)
     digest = controls(data)
     print("reference", digest, len(data) // 4)
     if digest != TRACE_SHA256:
         raise ValueError("the C control changed, investigate before comparing")
-    if args.write and any(
-        args.write.resolve() == path.resolve() for path in args.compare or []
-    ):
-        raise ValueError("output would overwrite a comparison input")
-    if args.write:
-        args.write.write_bytes(data)
     failed = False
-    for path in args.compare or []:
+    for path in args.compare:
         buf = path.read_bytes()
         print(path, controls(buf))
         failed |= compare(data, buf) != 0
+    # Compare all inputs before writing. Replace only the requested output
+    # name, so a failed run or a second link cannot change other evidence.
+    if output and not failed:
+        with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+            fresh = Path(tmp) / "reference"
+            fresh.write_bytes(data)
+            fresh.replace(output)
     return int(failed)
 
 

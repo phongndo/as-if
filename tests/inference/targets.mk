@@ -3,14 +3,23 @@ SMOL_OBJECT := $(if $(filter x86_64,$(ARCH)),build/rmsnorm-x86_64.o)
 build/smol-words: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) $(SMOL_OBJECT) tests/inference/targets.mk | build
 	$(ROW_CC) -pthread $< $(SMOL_OBJECT) -lm -o $@
 
+.PHONY: smol-weights
+smol-weights:
+	python3 -BO -c 'import sys; sys.path.insert(0,"tests/inference"); import replay; replay.check_weight(replay.MODEL)'
+
 .PHONY: inference-vulkan inference-soft inference-strict gpu-llm-strict
 inference-vulkan inference-soft: $(AR_SPV)
 inference-strict: llm-spirv-strict
-inference-vulkan inference-soft inference-strict: build/smol-words build/test-vulkan-llm-smol
-	AS_IF_VK_STRICT=$(if $(filter inference-strict,$@),1,0) \
+# Only publish a trace after comparing this invocation's private output.
+inference-vulkan inference-soft inference-strict: smol-weights build/smol-words build/test-vulkan-llm-smol
+	@set -eu; d=$$(mktemp -d build/$@.XXXXXXXX); trap 'rm -f "$$d/trace"; rmdir "$$d"' EXIT; \
+	 $(if $(filter inference-soft,$@),LP_NUM_THREADS=$${LP_NUM_THREADS:-1}) \
+	    AS_IF_VK_STRICT=$(if $(filter inference-strict,$@),1,0) \
 	    VK_DRIVER_FILES=$(call ICD,$(if $(filter inference-soft,$@),lvp,radeon)) \
-	    build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf --trace build/$@.words
-	python3 -B tests/inference/replay.py --compare build/$@.words
+	    build/test-vulkan-llm-smol .local/refs/smol-q4_0.gguf --trace "$$d/trace" $(if $(filter inference-soft,$@),--software); \
+	 test -s "$$d/trace" || { echo "missing fresh SmolLM2 trace" >&2; exit 1; }; \
+	 python3 -BO tests/inference/replay.py --compare "$$d/trace"; \
+	 mv -T "$$d/trace" build/$@.words
 
 gpu-llm-strict: llm-spirv-strict $(addprefix build/test-vulkan-llm-,rmsnorm q4-q8 softmax transformer autoreg)
 	@set -eu; export AS_IF_VK_STRICT=1 VK_DRIVER_FILES=$(call ICD,radeon); \
@@ -24,8 +33,9 @@ gpu-llm-strict: llm-spirv-strict $(addprefix build/test-vulkan-llm-,rmsnorm q4-q
 .PHONY: smol-alias
 .PHONY: smol-trace-controls
 check: smol-alias smol-trace-controls
-smol-trace-controls:
+smol-trace-controls: | build
 	python3 -BO tests/inference/corrupt.py
+	python3 -BO tests/inference/test_smol_gate.py
 smol-alias:
 	gcc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -Werror=restrict -fno-fast-math -ffp-contract=off -fsyntax-only tests/kernels/llm_smol.c
 
