@@ -22,7 +22,15 @@ def probe(root, expect_gap):
     common = ["llc", "-O3", "-relocation-model=pic", "-verify-machineinstrs"]
     for name, opts in (
         ("row", ["-run-pass=none"]),
-        ("merge", ["-load", "build/PinMerge.so", "-run-pass=as-if-pin-merge"]),
+        (
+            "merge",
+            [
+                "-load",
+                "build/PinMerge.so",
+                "-as-if-pin-unobserved-status",
+                "-run-pass=as-if-pin-merge",
+            ],
+        ),
     ):
         prefix = f"build/pin-{name}"
         subprocess.run(

@@ -100,6 +100,7 @@ BY_TARGET = {
     "pin-decoded": (
         "PinMerge Lean and ELF slices matched, mutation rejected for both programs",
     ),
+    "pin-status": ("PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",),
     "pin-mir": (
         "PinMerge rejected shared constant drift with unchanged instructions",
         "PinMerge MIR controls and two VEX source edits verified without SIMD execution",

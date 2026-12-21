@@ -18,9 +18,14 @@ def require(ok, why):
         raise ValueError(why)
 
 
-def run(source, enable):
+def run(source, enable, *, unobserved=True):
     args = (
-        ["-load", "build/PinMerge.so", "-run-pass=as-if-pin-merge"]
+        [
+            "-load",
+            "build/PinMerge.so",
+            *(["-as-if-pin-unobserved-status"] if unobserved else []),
+            "-run-pass=as-if-pin-merge",
+        ]
         if enable
         else ["-run-pass=none"]
     )
@@ -166,6 +171,11 @@ def main():
         "unexpected MIR diff",
     )
     require(run(fixed, False) == run(fixed, True), "non-idempotent pass")
+    require(
+        run(base, True, unobserved=False) == run(base, False), "missing status opt-in"
+    )
+    status = Path(__file__).with_name("pin_status.mir").read_text()
+    require(run(status, True) == run(status, False), "direct status observer")
     controls(base)
     _, (a, b) = objects()
     for k in (0, *SITES, len(b) - 1):

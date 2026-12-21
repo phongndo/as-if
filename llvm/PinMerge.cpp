@@ -15,11 +15,18 @@
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/IR/Function.h"
 #include "llvm/Pass.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
 
 namespace {
+// Neither no-trapping-math nor an undef merge operand ensures that
+// callers ignore MXCSR. Require the enclosing experiment to say so.
+cl::opt<bool> UnobservedStatus(
+    "as-if-pin-unobserved-status", cl::init(false),
+    cl::desc("Assume FP status is unobserved by the program for PinMerge"));
+
 using Block = MachineBasicBlock;
 using Instr = MachineInstr;
 using TRI = TargetRegisterInfo;
@@ -79,7 +86,7 @@ public:
   PinMerge() : MachineFunctionPass(ID) {}
 
   bool runOnMachineFunction(MachineFunction &F) override {
-    if (!F.getTarget().getTargetTriple().isX86() ||
+    if (!UnobservedStatus || !F.getTarget().getTargetTriple().isX86() ||
         !F.getProperties().hasNoVRegs() ||
         !F.getProperties().hasTracksLiveness() ||
         F.getFunction().hasFnAttribute(Attribute::StrictFP) ||
@@ -90,6 +97,14 @@ public:
       return false;
     const auto &Info = *F.getSubtarget().getInstrInfo();
     const auto &Regs = *F.getSubtarget().getRegisterInfo();
+    // A direct observer anywhere in the function contradicts the opt-in.
+    // This cannot identify observers hidden in callees or other threads.
+    for (const Block &B : F)
+      for (const Instr &I : B.instrs()) {
+        StringRef Name = Info.getName(I.getOpcode());
+        if (I.isInlineAsm() || Name.contains("MXCSR") || Name.contains("XSAVE"))
+          return false;
+      }
     bool Changed = false;
     for (Block &B : F) {
       if (!B.isSuccessor(&B))

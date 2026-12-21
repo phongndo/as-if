@@ -12,7 +12,7 @@ build/pin-base.mir: benchmarks/nv_q8_direct.c $(NVQ_DEPS) $(PIN_DEPS) kernels/x8
 build/pin-row.mir: build/pin-base.mir $(PIN_DEPS)
 	llc $(PIN_FLAGS) -run-pass=none $< -o $@
 build/pin-merge.mir: build/pin-base.mir $(PIN_PASS) $(PIN_DEPS)
-	llc $(PIN_FLAGS) -load $(PIN_PASS) -run-pass=as-if-pin-merge $< -o $@
+	llc $(PIN_FLAGS) -load $(PIN_PASS) -as-if-pin-unobserved-status -run-pass=as-if-pin-merge $< -o $@
 build/pin-%.o: build/pin-%.mir $(PIN_DEPS)
 	llc $(PIN_FLAGS) -start-after=x86-compress-evex -filetype=obj $< -o $@
 
@@ -23,6 +23,10 @@ pin-mir: build/nvqd-row.o build/pin-row.o build/pin-merge.o $(PIN_PASS)
 
 ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: pin-mir
+.PHONY: pin-status
+check: pin-status
+pin-status: $(PIN_PASS)
+	python3 -BO tests/llvm/pin_status.py
 .PHONY: pin-decoded
 check portable-proof: pin-decoded
 pin-decoded: proof build/nvqd-row.o build/pin-row.o build/pin-merge.o
