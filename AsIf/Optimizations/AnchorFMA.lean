@@ -113,36 +113,45 @@ theorem summary_fits_iff (nan : Nat) (hx : ∀ x ∈ xs, x % f.sign < f.inf)
 
 /-! ### One probe when the scaled spacing is a square -/
 
-/-- Twice a square cannot be an odd multiple of a square power of two.
-Cancel factors of four until one side is even and the other is odd. -/
-private theorem twice_square_ne (k t m : Nat) :
-    2 * m ^ 2 ≠ (2 * t + 1) * (2 ^ k) ^ 2 := by
-  induction k generalizing m with
-  | zero => simp only [Nat.pow_zero, Nat.one_pow, Nat.mul_one]; omega
-  | succ k ih =>
-    intro h
-    rw [Nat.pow_succ' (n := k), Nat.mul_pow, Nat.mul_left_comm (2 * t + 1)] at h
-    have even : m ^ 2 % 2 = 0 := by omega
-    rw [Nat.pow_two, Nat.mul_mod] at even
-    have dvd : 2 ∣ m := by
-      by_cases odd : m % 2 = 1
-      · rw [odd] at even
-        contradiction
-      · omega
-    obtain ⟨u, rfl⟩ := dvd
-    rw [Nat.mul_pow, Nat.mul_left_comm 2] at h
-    exact ih u (Nat.mul_left_cancel (by decide : 0 < 2 ^ 2) h)
+private theorem square_mod_two (m : Nat) : m ^ 2 % 2 = m % 2 := by
+  rw [Nat.pow_two, Nat.mul_mod]
+  rcases Nat.mod_two_eq_zero_or_one m with h | h <;> rw [h] <;> decide
+
+/-- Removing every factor of two from twice a square leaves an odd
+square. The number of removed factors is odd. -/
+theorem odd_factor {n m k : Nat} (odd : n % 2 = 1) (h : 2 * m ^ 2 = n * 2 ^ k) :
+    k % 2 = 1 ∧ ∃ r : Nat, r % 2 = 1 ∧ n = r ^ 2 := by
+  induction k using Nat.strongRecOn generalizing m with
+  | ind k ih =>
+    match k with
+    | 0 =>
+      rw [Nat.pow_zero, Nat.mul_one] at h
+      omega
+    | 1 =>
+      rw [Nat.pow_one] at h
+      have eq : n = m ^ 2 := by omega
+      rw [eq, square_mod_two] at odd
+      exact ⟨rfl, m, odd, eq⟩
+    | k + 2 =>
+      rw [Nat.pow_add, ← Nat.mul_assoc] at h
+      have even : 2 ∣ m := by
+        apply Nat.dvd_of_mod_eq_zero
+        rw [← square_mod_two]
+        omega
+      obtain ⟨a, rfl⟩ := even
+      rw [Nat.mul_pow] at h
+      obtain ⟨hk, sq⟩ := @ih k (by omega) a (by omega)
+      exact ⟨by omega, sq⟩
 
 /-- A square never hits a translated cut in a binade with an even
 spacing exponent on the product grid. -/
 theorem no_halfway (even : (f.q + (e - 1)) % 2 = 0) (t x : Nat) :
     t * (2 ^ f.q * 2 ^ (e - 1)) + (t + 1) * (2 ^ f.q * 2 ^ (e - 1)) ≠
       2 * square f x := by
-  let k := (f.q + (e - 1)) / 2
-  have hs : 2 ^ f.q * 2 ^ (e - 1) = (2 ^ k) ^ 2 := by
-    rw [← Nat.pow_add, ← Nat.pow_mul, show f.q + (e - 1) = k * 2 by unfold k; omega]
-  rw [← Nat.add_mul, hs, show t + (t + 1) = 2 * t + 1 by omega]
-  exact (twice_square_ne k t _).symm
+  intro eq
+  rw [← Nat.add_mul, ← Nat.pow_add] at eq
+  have := (odd_factor (by omega) eq.symm).1
+  omega
 
 private theorem advance_eq_first (hf : f.n * e + f.n ≤ f.inf)
     (even : (f.q + (e - 1)) % 2 = 0)

@@ -14,40 +14,10 @@ open Anchor
 
 variable {m n k : Nat}
 
-private theorem square_mod_two (m : Nat) : m ^ 2 % 2 = m % 2 := by
-  rw [Nat.pow_two, Nat.mul_mod]
-  rcases Nat.mod_two_eq_zero_or_one m with h | h <;> rw [h] <;> decide
-
 theorem odd_square_mod_eight (odd : m % 2 = 1) : m ^ 2 % 8 = 1 := by
   rw [Nat.pow_two, Nat.mul_mod]
   have h : m % 8 = 1 ∨ m % 8 = 3 ∨ m % 8 = 5 ∨ m % 8 = 7 := by omega
   rcases h with h | h | h | h <;> rw [h] <;> decide
-
-/-- Removing every factor of two from twice a square leaves an odd
-square. The number of removed factors is odd. -/
-theorem odd_factor (odd : n % 2 = 1) (h : 2 * m ^ 2 = n * 2 ^ k) :
-    k % 2 = 1 ∧ ∃ r : Nat, r % 2 = 1 ∧ n = r ^ 2 := by
-  induction k using Nat.strongRecOn generalizing m with
-  | ind k ih =>
-    match k with
-    | 0 =>
-      rw [Nat.pow_zero, Nat.mul_one] at h
-      omega
-    | 1 =>
-      rw [Nat.pow_one] at h
-      have eq : n = m ^ 2 := by omega
-      rw [eq, square_mod_two] at odd
-      exact ⟨rfl, m, odd, eq⟩
-    | k + 2 =>
-      rw [Nat.pow_add, ← Nat.mul_assoc] at h
-      have even : 2 ∣ m := by
-        apply Nat.dvd_of_mod_eq_zero
-        rw [← square_mod_two]
-        omega
-      obtain ⟨a, rfl⟩ := even
-      rw [Nat.mul_pow] at h
-      obtain ⟨hk, sq⟩ := @ih k (by omega) a (by omega)
-      exact ⟨by omega, sq⟩
 
 /-- A square halfway between two multiples of a power of two has
 a lower quotient divisible by four. -/
@@ -57,7 +27,7 @@ theorem halfway_mod_four (tie : 2 * (m ^ 2 % 2 ^ k) = 2 ^ k) :
     have := Nat.div_add_mod' (m ^ 2) (2 ^ k)
     rw [Nat.add_mul, Nat.one_mul, Nat.mul_assoc]
     omega
-  obtain ⟨_, r, odd, eq⟩ := odd_factor (by omega) h
+  obtain ⟨_, r, odd, eq⟩ := AnchorFMA.odd_factor (by omega) h
   have := odd_square_mod_eight odd
   omega
 
