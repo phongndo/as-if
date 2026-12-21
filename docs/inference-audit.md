@@ -570,3 +570,20 @@ Repeated writes erase 23 rows, or 1,130,496 scores per layout, before
 the comparison. The last 49,152 words, tokens and cache agree. This
 reproducer uses no NVIDIA device. The device path also allocates a
 single host row per layout and overwrites it before the final check.
+
+### Cache validation and model cleanup
+
+At `a87c2d07` a single all-zero trial with one live position and stride
+two passes both `replay.controls` and `schedules.normalize` after
+overwriting K[0] with `7fc00000` or V[0] with `ff800000`. The
+[mutation test](../tests/inference/corrupt.py) reproduces this in
+optimized Python too. A comparison with a finite trusted stream
+would catch the difference. The C producer already checks finiteness.
+
+In the inherited C loader, a missing output matrix makes
+`output_weight` an alias of `token_embd`. The cleanup frees the latter
+then reads both pointers to decide whether they were equal. The lifetime
+of the referenced object has ended by then. The equality decision
+belongs before either free. This is a source-level defect. Successful
+execution with the tied file provides no evidence that indeterminate
+pointer values are safe to read.
