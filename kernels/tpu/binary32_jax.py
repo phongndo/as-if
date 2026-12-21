@@ -54,6 +54,16 @@ def pack(m, sticky, e):
     return where(e < -23, u32(0), where(e >= 255, u32(INF), bits))
 
 
+def scale(a, n):
+    """RN(a * 2^n) for int32 n. Preserve signed zero and nonfinite words."""
+    m, e = normalize(a)
+    # e in [-22,254]. Beyond this clip all finite nonzero results
+    # round to zero or infinity. Clip before adding even at INT_MIN.
+    shift = jnp.clip(jnp.asarray(n, dtype=i32), i32(-278), i32(278))
+    mag = pack(m << u32(8), False, e + shift)
+    return where((a & u32(MASK)) >= INF, a, (a & u32(SIGN)) | mag)
+
+
 def right_jam(hi, lo, shift):
     """Right shift a 64-bit magnitude and OR lost bits into its lowest bit."""
     n = shift.astype(u32)

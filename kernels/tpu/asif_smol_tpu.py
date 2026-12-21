@@ -208,6 +208,11 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
     import numpy as np  # ty: ignore[import-not-found]
     from jax import lax  # ty: ignore[import-not-found]
 
+    if __package__:
+        from . import binary32_jax as words
+    else:
+        import binary32_jax as words
+
     jax.config.update("jax_default_matmul_precision", "highest")
     jax.config.update("jax_enable_x64", True)
 
@@ -525,31 +530,11 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         out_u = f2u(s) + (k.astype(jnp.uint32) << jnp.uint32(23))
         return u2f(jnp.where(x_zero, ux, out_u))
 
-    def scale_pow2_down_jax(x, s):
-        x = x.astype(jnp.float32)
-        s = s.astype(jnp.int32)
-        sign_zero = jnp.where(
-            (f2u(x) & jnp.uint32(0x80000000)) != 0, jnp.float32(-0.0), jnp.float32(0.0)
-        )
-        sc = jnp.clip(s, 0, 254)
-        s1 = jnp.minimum(sc, 126)
-        s2 = jnp.minimum(sc - s1, 126)
-        s3 = sc - s1 - s2
-        p1 = u2f((jnp.int32(127) - s1).astype(jnp.uint32) << jnp.uint32(23))
-        p2 = u2f((jnp.int32(127) - s2).astype(jnp.uint32) << jnp.uint32(23))
-        p3 = u2f((jnp.int32(127) - s3).astype(jnp.uint32) << jnp.uint32(23))
-        y = lax.mul(lax.mul(lax.mul(x, p1), p2), p3)
-        return jnp.where(s <= 0, x, jnp.where(s >= 254, sign_zero, y))
-
     def ldexp_jax(x, n):
-        x = x.astype(jnp.float32)
-        n = n.astype(jnp.int32)
-        dn = scale_pow2_down_jax(x, -n)
-        p_up = u2f(
-            (jnp.int32(127) + jnp.clip(n, 0, 127)).astype(jnp.uint32) << jnp.uint32(23)
-        )
-        up = lax.mul(x, p_up)
-        return jnp.where(n < 0, dn, jnp.where(n > 0, up, x))
+        return u2f(words.scale(f2u(x), n))
+
+    def scale_pow2_down_jax(x, s):
+        return ldexp_jax(x, -jnp.maximum(s.astype(jnp.int32), jnp.int32(0)))
 
     def exp2_poly_jax(f):
         c7, c6, c5, c4, c3, c2, c1 = [

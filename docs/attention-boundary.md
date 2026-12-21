@@ -249,3 +249,21 @@ transformer and 32-step autoregression tests on z retained their
 expected digests. This is a differential test of the helper and
 a smoke test of those complete kernels. Other arithmetic surrounding
 the shift may still lose subnormals. The gap-one example is unchanged.
+
+### JAX scaling repair
+
+The two inference drivers now call [scale](../kernels/tpu/binary32_jax.py).
+It normalizes even the smallest nonzero subnormal to a 24-bit integer,
+adds the clamped int32 shift and rounds once using all discarded bits.
+The normalized biased exponent runs from −22 to 254, so clamping shifts to
+[−278,278] cannot change a finite answer. Zero has a separate sentinel
+exponent of −600. The input sign survives underflow and nonfinite words
+pass through unchanged, including signaling NaN bits. This is a word
+contract without IEEE exceptions.
+
+On JAX 0.12.1 CPU on z, both drivers in eager and JIT mode matched all
+3,439,444 signed-shift and 1,719,722 downscale rows apiece, plus six
+infinity and NaN words at five extreme or small shifts. Reference stream
+SHA-256 `b453baacfbd9f2af37750628bdc9541a56253489aef3704bea6ca3001ceab536`.
+Use `--source-dir` with [the probe](../tests/cross/scale_jax.py) to replay
+the old helpers copied from `75a79f76`. No TPU execution is inferred.
