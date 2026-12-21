@@ -17,7 +17,7 @@ portable-kernels: ir smoke objects cpu shader lowering artifacts cpu-all gpu-sof
     math-contracts soft-fp hypot-preimages hypot-midpoint-scalar residual3 norm3-scalar q4-limits shifted test-discover \
     gpu-hypot-soft gpu-cbrt-soft gpu-explog-soft llm-spirv-strict gpu-llm-soft gpu-rmsnorm-soft \
     gpu-quantdot-soft gpu-transformer-soft gpu-model-controls gpu-autoreg-soft vulkan-sync vulkan-queue \
-    cuda-ptx-check tpu-dryrun colab-check rsqrt-cr-scalar direct-correction direct-mpfr rsqrt-split math-core-cr scale-down llm-pool \
+    cuda-ptx-check tpu-dryrun colab-check rsqrt-cr-scalar direct-correction direct-mpfr direct-seeds rsqrt-split math-core-cr scale-down llm-pool \
     oracle-scalar-regression oracle-coverage oracle-filters oracle-thread-errors scale-df \
     scientific-cpu scientific-reject scientific-reference root-probe cuda-pilot-record \
     reduction-order scale-sources scale-cuda-host scale-vulkan-soft rn32-vulkan-soft \

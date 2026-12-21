@@ -128,6 +128,14 @@ BY_TARGET = {
         "build/direct-correction.log: OK",
         "direct correction inputs=16777216 errors[-2..2]=0,0,0,0,3",
     ),
+    "direct-seeds": (
+        "midpoint cover checked 107 hits in 35854 rows",
+        "rejected 107 false empty strips and 6 malformed covers",
+        "cubic neighbors=102 coeff=800001..bfffff",
+        "shifted radius=2^-14 pairs=77245 coeff=8290d3..92e9a2",
+        "shifted radius=max-open pairs=111497 coeff=927a52..92e9a2",
+        "directed pairs=380427 wrong=1 b=5043",
+    ),
     "rsqrt-cr": (
         "rsqrt avx512 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
     ),

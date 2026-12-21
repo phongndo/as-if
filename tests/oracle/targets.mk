@@ -225,6 +225,16 @@ check: direct-mpfr
 direct-mpfr: build/direct-mpfr
 	./$<
 
+.PHONY: direct-seeds direct-midpoint-scan
+check: direct-seeds
+direct-seeds:
+	python3 -BO $(ORACLE)/midpoint_lean.py --check AsIf/Optimizations/MidpointTables.lean
+	python3 -BO $(ORACLE)/direct_seeds.py
+
+direct-midpoint-scan:
+	python3 -BO $(ORACLE)/midpoint_strips.py --cutoff 600 --scan
+	python3 -BO $(ORACLE)/midpoint_strips.py --cutoff 300 --scan
+
 build/rsqrt-split: $(ORACLE)/rsqrt_split.c $(ORACLE)/targets.mk Makefile | build
 	clang $(FLAGS) $< -lm -o $@
 .PHONY: rsqrt-split
