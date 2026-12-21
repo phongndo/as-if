@@ -3695,9 +3695,9 @@ static inline float as_if_rcbrtf_cr(float x) {
 }
 
 /* =========================================================================
- * #46 as_if_erfcinvf_cr(x): ZERO extra LUTs, 31 hard points!
+ * #46 as_if_erfcinvf_cr(x) uses 32 stored corrections.
  * ========================================================================= */
-constant uint ASIF_HARD_ERFCINV[31][2] = {
+constant uint ASIF_HARD_ERFCINV[32][2] = {
     { 0x007bc784u, 0x4113244du }, { 0x01c0a915u, 0x41118d3du },
     { 0x01fc29b5u, 0x411150f5u }, { 0x03c4f7f5u, 0x410f1687u },
     { 0x0439f257u, 0x410e8597u }, { 0x0993a93eu, 0x4107c397u },
@@ -3711,13 +3711,13 @@ constant uint ASIF_HARD_ERFCINV[31][2] = {
     { 0x2b504980u, 0x40a247b7u }, { 0x2bb362d7u, 0x40a0966bu },
     { 0x2f88a505u, 0x408f2efdu }, { 0x2ffe22b3u, 0x408d0027u },
     { 0x302dcfedu, 0x408be2ddu }, { 0x341ef2e1u, 0x406dd04fu },
-    { 0x35fb327cu, 0x4057b8bdu }, { 0x3b579233u, 0x400504b3u },
-    { 0x3ccf1039u, 0x3fca7bebu }, { 0x3cd3c250u, 0x3fc9b29bu },
-    { 0x3deb865cu, 0x3f8ea707u }
+    { 0x34247c90u, 0x406d873fu }, { 0x35fb327cu, 0x4057b8bdu },
+    { 0x3b579233u, 0x400504b3u }, { 0x3ccf1039u, 0x3fca7bebu },
+    { 0x3cd3c250u, 0x3fc9b29bu }, { 0x3deb865cu, 0x3f8ea707u }
 };
-constant int ASIF_HARD_ERFCINV_N = 31;
+constant int ASIF_HARD_ERFCINV_N = 32;
 constant ulong ASIF_BLOOM1_ERFCINV = 0xafa52a28080e5e96UL;
-constant ulong ASIF_BLOOM2_ERFCINV = 0x17520046198cd6a9UL;
+constant ulong ASIF_BLOOM2_ERFCINV = 0x17528046198cd6a9UL;
 
 static inline float as_if_erfcinvf_cr(float x) {
     uint ux = asif_mc_f2u(x);

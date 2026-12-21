@@ -3883,7 +3883,7 @@ static inline __m512 as_if_rcbrtf_avx512(__m512 x) {
 }
 
 /* =========================================================================
- * #46 as_if_erfcinvf_cr_avx512(x): 16-wide AVX-512F, ZERO extra LUTs!
+ * #46 as_if_erfcinvf_avx512(x) uses the shared inverse erfc corrections.
  * ========================================================================= */
 static inline __m512 as_if_erfcinvf_avx512(__m512 x) {
     __m512i ux    = _mm512_castps_si512(x);

@@ -71,6 +71,7 @@ erfcxf 3f000000 3f1d9de2
 erfinvf 3f000000 3ef430fe
 normcdfinvf 3f000000 00000000
 rcbrtf 3f000000 3fa14518
+erfcinvf 34247c90 406d873f
 erfcinvf 3f000000 3ef430fe
 tgammaf 3f000000 3fe2dfc5
 lgammaf 3f000000 3f128682
@@ -178,4 +179,4 @@ log_cauchy_pdff 3f000000 bfaf167a
 laplace_cdff 3f000000 3f325d34
 gumbel_cdff 3f000000 3f0b94cc
 sechf 3f000000 3f630690
-end 180
+end 181
