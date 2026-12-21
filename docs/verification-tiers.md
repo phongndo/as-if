@@ -296,6 +296,39 @@ establish a quiet-NaN or payload-preserving result. Use the
 The predicate does not call a host cube root or the candidate shader.
 `make root-mpfr` checks its behavior on a separate set of inputs.
 
+### Corrected Vulkan cube root
+
+At `279ab74327a148124e3e1bd169bc8038dcc6d6e2` both shaders set
+the quiet bit with integer OR. The approximate control also keeps
+the argument of Log2 positive, decomposing subnormals into an integer
+mantissa and exponent. The control changed, so its old error count
+and timings do not apply. `make gpu-cbrt-soft gpu-cbrt-special`
+passed on z. Smoke mismatch counts were 0 and 239,651 on llvmpipe,
+0 and 240,391 on AMD. Both drivers passed both complete nonfinite runs.
+
+On the same physical AMD GPU and Mesa driver, `make gpu-cbrt-all`
+submitted 256 contiguous ranges per shader, 2²⁴ words each, with
+fresh output poison and host midpoint checks on every submission.
+The results on 2026-12-21 UTC were
+
+| Shader | Mismatches / 2³² | First mismatch | NaNs checked | Sign or low payload changes | Signaling outputs on NaN inputs |
+|---|---:|---|---:|---:|---:|
+| candidate | 0 | none | 16,777,214 | 0 | 0 |
+| control | 3,946,393,628 | `00000001 → 26a1450e` | 16,777,214 | 0 | 0 |
+
+The gate requires a quiet NaN. The two final columns are additional
+observations. SHA-256 of the Clang 23.1.5 verifier was
+`6f17378560403dc031a9516e783f448d9c20a44793db61d9cc0a03fb7c693211`.
+The candidate SPIR-V was
+`32857aad7c1e664f56a955ed156b87d57803ba6973338e7232042d76a1a1a5fc`
+and the control was
+`b11089f1219b167030bc88064192079d24037d4366e25ac6e353a6066efde498`.
+The verifier and modules were built at that revision and reused
+during unrelated model and CI work. This checks this compiled
+pipeline, including input generation and readback. It leaves the
+general rounding proof, other drivers, flags and controlled throughput
+open. The control has a weaker numerical contract.
+
 ## Incomplete Vulkan model batches
 
 At `279ab743` with the ordinary (non-strict) shaders on llvmpipe
@@ -321,3 +354,40 @@ performance evidence.
 These omissions can pass even on a reliable, deterministic device.
 For previously reported numbers the actual presence of the omitted
 work needs fresh evidence. No failure was injected into the hardware.
+
+At `01080fc9` I ran the [model controls](../tests/kernels/vulkan_llm_controls.py)
+and the three software tests with `LP_NUM_THREADS=1`. All eleven
+mutations failed for the expected reasons. The unmodified tests passed
+on llvmpipe, on RADV and on RADV with `AS_IF_VK_STRICT=1` and the
+`.strict.spv` modules. The hardware and driver configuration was the
+same as in the cube-root test. On each run I checked these word counts
+against the scalar routines before accepting the digest summaries.
+
+| Largest batch | Outputs checked | All-row digest |
+|---|---|---|
+| Softmax B=64 | 131,072 | `bd715c6e904a2dcb` |
+| Transformer B=16 | 8,192 hidden, 4,096 logits, 16 token selections | `f1b188410e6452ba` and `128667f1eebdc7ce` |
+| Quantized dot B=16 | 16,384 | `ec11f24217704240` |
+
+Each test also checks B=1. The transformer and dot drivers refresh
+the poison and compare the words after each of two submissions.
+Softmax checks a single submission per batch size. The references
+share model definitions, coefficients and arithmetic choices with
+the shaders. These tests target execution, indexing and implementation
+agreement. They do not certify the real-valued functions.
+
+### Autoregressive readback before correction
+
+At `01080fc9` I also tested the autoregressive driver on llvmpipe
+with clocks disabled. Each of these independent shader mutations
+passed all four retained digest checks.
+
+* Write `1.0f` into V[64] during step 0. This future value should
+  still be zero. The next step overwrites it.
+* Toggle the least significant bit of logit 255 on the vocabulary
+  projection. The first value changes from `c05ed0ba` to `c05ed0bb`.
+  Checking the selected index alone hides the corruption.
+
+The unchanged summaries were `4050217ca0ebf835` (token stream),
+`6e41335a2ea4611c` (keys), `868c1ccd8f8dcd32` (values) and
+`76f5bb48cd7f2ddd` (last hidden vector).

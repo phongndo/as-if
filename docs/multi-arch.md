@@ -59,16 +59,15 @@ Streaming 1-to-1 pass (4,194,304 pairs, 48 MiB device-local):
 - `near-50pct` (50% within ±5 ULPs): **0.6494 ns/elem** (**1.43×** vs `fp64-sqrt-base`)
 - `interior-100pct`: **0.1956 ns/elem** (**4.74×** vs `fp64-sqrt-base`)
 
-### 3. Exhaustive All-$2^{32}$ Correctly-Rounded GPU `cbrtf` (`make gpu-cbrt-all gpu-cbrt-bench`)
+### 3. Cube root on the integrated RDNA 2 GPU
 
-[kernels/vulkan/cbrtf_cr.spvasm](../kernels/vulkan/cbrtf_cr.spvasm) uses pure
-FP32 TwoProd + Halley refinement with integer `FindUMsb` subnormal normalization
-(zero FP64, zero SFU transcendentals, and immune to default GPU flush-to-zero):
-
-| Shader | Exhaustive All $2^{32}$ Errors on RDNA 2 | Error Rate | Throughput (`ns/elem`) |
-|---|---:|---:|---:|
-| `cbrtf_cr.spv` (pure-FP32 TwoProd + Halley + `FindUMsb`) | **0 / 4,294,967,296** | **0.000000%** | **0.1678** (5.96B/s) |
-| `cbrtf_base.spv` (standard GPU `exp2(log2(\|x\|)/3)`) | **3,946,689,352 / 4,294,967,296** | **91.89%** | 0.0647 |
+The [inherited shader and hardware discrepancy](verification-tiers.md#physical-result-for-clm-010)
+concerns every signaling NaN. The [repaired shader](../kernels/vulkan/cbrtf_cr.spvasm)
+uses TwoProd, Halley refinement, integer normalization and explicit
+NaN quieting. See the [exhaustive physical result](verification-tiers.md#corrected-vulkan-cube-root)
+for the verifier, both shader identities, contracts and limits.
+The historical 0.1678 and 0.0647 ns/element times predate both shader
+changes. Neither has been re-established in an equal-accuracy timing study.
 
 ### 4. Exact GPU `expf` & `logf` Preimage Elimination (`make gpu-explog-bench`)
 

@@ -64,7 +64,8 @@ For [Vulkan](gpu.md), software checks use lavapipe. AMD hardware checks use RADV
 | Pipeline capture and exhaustive runs | `make gpu-capture` / `make gpu-all` |
 | Offline GPU evidence | `make gpu-evidence` |
 | Distance comparisons | `make gpu-hypot-soft` / `make gpu-hypot-bench` / `make gpu-hypot-isa` |
-| Cube root | `make gpu-cbrt-soft` / `make gpu-cbrt-all` / `make gpu-cbrt-bench` |
+| Cube root with software controls, hardware nonfinite or hardware full domain | `make gpu-cbrt-soft` / `make gpu-cbrt-special` / `make gpu-cbrt-all` |
+| Vulkan batch controls and host comparisons | `make gpu-model-controls gpu-llm-soft gpu-transformer-soft gpu-quantdot-soft` / `make gpu-llm gpu-transformer gpu-quantdot` |
 | Exponential and logarithmic comparisons | `make gpu-explog-soft` / `make gpu-explog-bench` |
 | Local PTX, TPU dry run and notebook checks | `make cuda-ptx-check tpu-dryrun colab-check` |
 
@@ -95,6 +96,7 @@ See [square roots](root.md), [quotients](divide.md), [FMA rounding](odd.md) and 
 | [Rounded square root and reciprocal](staged-root.md) | `make staged-grid` for the integer check, `make staged-root staged-full` on AVX-512F and `python3 -BO benchmarks/staged_evidence.py` for timing replay |
 | Algorithm discovery and reciprocal square root | `make test-discover rsqrt-cr` |
 | Math functions and reciprocal square root lowering | `make math-core-cr math-core-avx512 rsqrt-ir rsqrt-native century-ir century-native` |
+| Vulkan batch controls and host comparisons | `make gpu-model-controls gpu-llm-soft gpu-transformer-soft gpu-quantdot-soft` / `make gpu-llm gpu-transformer gpu-quantdot` |
 | Exponential and logarithmic comparisons | `make explog-ir explog-native` / `make bench-explog` |
 | Distance kernels and bytes | `make hypot hypot-text` |
 | Distance lowering | `make hypot-ir hypot-native` |
