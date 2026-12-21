@@ -1707,6 +1707,9 @@ run_cmd do
 #print axioms AsIf.Reduction.Protocol.upper
 #print axioms AsIf.Reduction.Protocol.leaves_lower
 #print axioms AsIf.Reduction.Protocol.leaves_upper
+#print axioms AsIf.ShiftedCuts.floor_iff
+#print axioms AsIf.ShiftedCuts.ceiling_iff
+#print axioms AsIf.ShiftedCuts.shifted
 #print axioms AsIf.UpInverse.final_update
 #print axioms AsIf.UpInverse.lower_endpoint
 #print axioms AsIf.UpInverse.asymmetric

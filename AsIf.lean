@@ -38,6 +38,7 @@ import AsIf.Optimizations.TinySinPi
 import AsIf.Optimizations.SinPiWord
 import AsIf.Optimizations.GaussianTables
 import AsIf.Optimizations.ShiftedLog
+import AsIf.Optimizations.ShiftedCuts
 import AsIf.Optimizations.TailTables
 import AsIf.Optimizations.TailCorrection
 import AsIf.Optimizations.TailRounding
