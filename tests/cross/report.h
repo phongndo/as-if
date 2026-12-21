@@ -1,4 +1,4 @@
-/* Self-contained probes for native builds and freestanding RV64 Linux ELFs.
+/* Self-contained probes for native builds and freestanding RV64 and AArch64 Linux ELFs.
  * The emulated tests need no target libc or cross sysroot. */
 #pragma once
 #include <stddef.h>
@@ -6,12 +6,21 @@
 
 #ifdef ASIF_FREESTANDING
 static long sys(long nr, long fd, const char *p, long n) {
+#ifdef __aarch64__
+    register long x0 asm("x0") = fd;
+    register long x1 asm("x1") = (long)p;
+    register long x2 asm("x2") = n;
+    register long x8 asm("x8") = nr;
+    asm volatile("svc 0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x8) : "memory");
+    return x0;
+#else
     register long a0 asm("a0") = fd;
     register long a1 asm("a1") = (long)p;
     register long a2 asm("a2") = n;
     register long a7 asm("a7") = nr;
     asm volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a7) : "memory");
     return a0;
+#endif
 }
 static int run(void);
 __attribute__((noreturn)) void _start(void) {

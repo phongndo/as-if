@@ -37,10 +37,22 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
 
+  # Execute the RISC-V and AArch64 assembly in QEMU user mode.
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop .#cross --command bash tests/cross/run-rvv.sh
+      - run: nix develop .#cross --command python3 -B tests/cross/leaves.py
+
   # Preserve the existing check name for branch protection.
   check:
     if: always()
-    needs: [unit, validate]
+    needs: [unit, validate, cross]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -48,4 +60,5 @@ jobs:
         env:
           UNIT: ${{ needs.unit.result }}
           VALIDATION: ${{ needs.validate.result }}
-        run: test "$UNIT" = success && test "$VALIDATION" = success
+          CROSS: ${{ needs.cross.result }}
+        run: test "$UNIT" = success && test "$VALIDATION" = success && test "$CROSS" = success
