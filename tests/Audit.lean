@@ -818,6 +818,14 @@ run_cmd do
 #print axioms AsIf.UnscaledCubic.lifted
 #print axioms AsIf.UnscaledCubic.small_product
 #print axioms AsIf.UnscaledCubic.subnormal_failure
+#print axioms AsIf.FastLift.direct_scale
+#print axioms AsIf.FastLift.double_exact
+#print axioms AsIf.FastLift.conversion_exact
+#print axioms AsIf.FastLift.lifted_spec
+#print axioms AsIf.FastLift.restore_exact
+#print axioms AsIf.FastLift.positive
+#print axioms AsIf.FastLift.subtracted_eq
+#print axioms AsIf.FastLift.subtracted_positive
 #print axioms AsIf.Plain14.improve
 #print axioms AsIf.Plain14.update_bound
 #print axioms AsIf.Plain14.update_seed

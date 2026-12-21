@@ -172,6 +172,7 @@ import AsIf.Optimizations.LinearOrbit
 import AsIf.Optimizations.LinearProbe
 import AsIf.Optimizations.LinearPTX
 import AsIf.Optimizations.UnscaledCubic
+import AsIf.Optimizations.FastLift
 import AsIf.Optimizations.Plain14
 import AsIf.Optimizations.DirectHalley
 import AsIf.Optimizations.HalleyIEEE
