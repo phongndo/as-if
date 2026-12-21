@@ -22,6 +22,10 @@ test_cubic.Pilot.test_hidden_row
 test_cubic.Pilot.test_no_skips
 test_cubic.Pilot.test_source_change
 test_cubic.Pilot.test_speed
+test_direct.Archive.test_counts
+test_direct.Archive.test_manifest
+test_direct.Archive.test_rounding_and_feedback
+test_direct.Archive.test_trials
 test_discover.Discovery.test_gate_oracle
 test_discover.Discovery.test_gate_silu
 test_discover.Discovery.test_missing_work

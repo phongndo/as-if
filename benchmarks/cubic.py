@@ -171,7 +171,7 @@ def scores(data, lines):
     require(cursor == len(data), "score coverage")
 
 
-def read_times(data):
+def paired_trials(data, work, allowed):
     table = csv.reader(io.StringIO(data.decode("ascii")), strict=True)
     require(
         next(table, None) == ["task", "seed", "block", "slot", "arm", "items", "ms"],
@@ -179,10 +179,10 @@ def read_times(data):
     )
     obs = {}
     for seed in SEEDS:
-        for task, (_, items) in WORK.items():
+        for task, (_, items) in work.items():
             for block in range(-5, 30):
                 values = {}
-                for slot in range(len(arms(task))):
+                for slot in range(len(allowed(task))):
                     row = next(table, [])
                     require(
                         len(row) == 7
@@ -191,7 +191,7 @@ def read_times(data):
                     )
                     arm = row[4]
                     require(
-                        arm in arms(task)
+                        arm in allowed(task)
                         and arm not in values
                         and row[5] == str(items),
                         "work or arm",
@@ -203,6 +203,10 @@ def read_times(data):
                     obs.setdefault((task, seed), []).append(values)
     require(next(table, None) is None, "trailing trial")
     return obs
+
+
+def read_times(data):
+    return paired_trials(data, WORK, arms)
 
 
 def code(data, lines):
