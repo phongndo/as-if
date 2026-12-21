@@ -28,7 +28,7 @@ class TierTests(unittest.TestCase):
 .SHELLFLAGS := -eu -o pipefail -c
 
 # Files
-.PHONY: check portable-kernels portable-proof evidence unit control probe assembly
+.PHONY: check portable-kernels portable-proof evidence llvm-sweeps unit control probe assembly
 
 check: unit
 
@@ -38,6 +38,8 @@ portable-proof: probe
 
 evidence:
 \tpython3 -BO read.py
+
+llvm-sweeps: unit
 
 unit:
 \tpython3 -BO unit.py
@@ -142,6 +144,39 @@ assembly:
                 self.assertEqual("check" in args, name == "proofs" and not missing)
                 self.assertEqual("packed-isa" in required, "check" in args)
         self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
+
+    def test_sweeps(self):
+        names = {f"{c}-native" for c in "abcdefg"}
+        tiers = {"llvm-sweeps": names | {"proof"}}
+        parts = [
+            ci.plan("sweeps", tiers, [], f"{i}/3")[1] - {"doctor"} for i in (1, 2, 3)
+        ]
+        self.assertEqual(set().union(*parts), names)
+        self.assertEqual(sum(map(len, parts)), len(names))
+        for bad in ("0/3", "4/3", "1/8", "1", "a/b"):
+            with self.assertRaises(ValueError):
+                ci.plan("sweeps", tiers, [], bad)
+        trace = "llvm/targets.mk:1: update target 'a-native' due to: target is .PHONY\n"
+        good = (
+            "a-native: 0 / 42,949,672,960 diffs (10 kernels x all 2^32, 20.64 s) PASS\n"
+        )
+
+        def check(*lines):
+            with contextlib.redirect_stdout(io.StringIO()):
+                ci.validate([trace, *lines], {"a-native"}, set(), {"a-native"})
+
+        check(good)
+        check(
+            "as-if-acosh exhaustive 2^32 x 10 kernels (42.95B checks): errs=0 (13.93s)\n"
+        )
+        for bad in (
+            [],
+            [good, good],
+            [good.replace(" 0 /", " 1 /")],
+            [good.replace("PASS", "FAIL")],
+        ):
+            with self.assertRaises(ValueError):
+                check(*bad)
 
     def test_archive_receipt(self):
         # Cheap enough for the unit tier. A new measurement may pass its

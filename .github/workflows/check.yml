@@ -22,6 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -BOu tools/ci.py unit
+      - run: python3 -B tools/links.py
 
   validate:
     strategy:
@@ -36,6 +37,21 @@ jobs:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix develop --command bash tools/ci.sh "${{ matrix.suite }}"
+
+  # Every binary32 input through each math-library fold. Needs no AVX-512.
+  sweeps:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix develop --command bash tools/ci.sh sweeps --shard "${{ matrix.shard }}/6"
 
   # Execute the RISC-V and AArch64 assembly in QEMU user mode.
   cross:
@@ -52,7 +68,7 @@ jobs:
   # Preserve the existing check name for branch protection.
   check:
     if: always()
-    needs: [unit, validate, cross]
+    needs: [unit, validate, sweeps, cross]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -60,5 +76,10 @@ jobs:
         env:
           UNIT: ${{ needs.unit.result }}
           VALIDATION: ${{ needs.validate.result }}
+          SWEEPS: ${{ needs.sweeps.result }}
           CROSS: ${{ needs.cross.result }}
-        run: test "$UNIT" = success && test "$VALIDATION" = success && test "$CROSS" = success
+        run: |
+          test "$UNIT" = success
+          test "$VALIDATION" = success
+          test "$SWEEPS" = success
+          test "$CROSS" = success

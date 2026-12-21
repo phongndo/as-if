@@ -579,7 +579,11 @@ LLVM_NATIVE_SWEEPS := rsqrt-native tanherf-native sigmoid-native atan-native asi
     normcdf-native erfinv-native rcbrt-native lgamma-native besseli-native besselk-native \
     logit-native trigamma-native lambertw-native expint-native gaussian-native \
     charbonnier-native cardinal-native prob-native dist-native century-native
-check: $(LLVM_IR_CHECKS) $(LLVM_PROOF_CHECKS) $(LLVM_NATIVE_SAMPLES) $(LLVM_NATIVE_SWEEPS) multiarch-codegen
+check: $(LLVM_IR_CHECKS) $(LLVM_PROOF_CHECKS) $(LLVM_NATIVE_SAMPLES) multiarch-codegen
+
+# Every binary32 input for each math-library fold. CI runs these in shards.
+.PHONY: llvm-sweeps
+llvm-sweeps: $(LLVM_NATIVE_SWEEPS)
 
 
 .PHONY: math-contracts

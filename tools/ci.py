@@ -126,8 +126,8 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
     "scale-avx512": (f"Observed RMS avx512 {OBSERVED_SCALE}",),
     "ordered-llvm": (
         (
-            "Ordered LLVM x86-64 declined=102 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
-            "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09"
+            "Ordered LLVM x86-64 declined=102 empty=1 fast=1151 slow=68 replay=492 forced-errors=32 "
+            "sha256=57590dd2977258a256d1f7cb4eeac83111998ecdb5c49bb08dd6eda944ec6a68"
         ),
     ),
     "signed-llvm": (
@@ -343,6 +343,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "Matched reviewed source chain",
         "sweep unit coverage complete",
         "individually complete ledgers for 100 of 100 functions, index=1d0b4b6cd6f4dffd38a5c165456aebce47a01fefcdaf0ed45450ecf9daa392ef",
+        "AVX-512 sweep covers 100 functions at the current sources",
     ),
     "one-plus": (
         "dropping the mass and step limits gave false accepts 516 405",
@@ -376,6 +377,22 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
 }
 
 
+# The three result lines an exhaustive sweep can print for zero mismatches.
+SWEEP = re.compile(
+    r"\S.*: 0 / [0-9,]+ diffs \(.+\)(?: ->)? PASS"
+    r"|\S+ exhaustive 2\^32 x [0-9]+ kernels \(.+\): errs=0 \(.+\)"
+    r"|as-if-rsqrt LLVM 23 native check: .+ = 0/[0-9]+ diffs \| f64 edges = 0/14 diffs"
+)
+
+
+def shard(names, choice):
+    """Select every Nth sweep. The shards partition the whole inventory."""
+    match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", choice)
+    if not match or int(match[1]) > int(match[2]) or int(match[2]) > len(names):
+        raise ValueError(f"bad sweep shard {choice}")
+    return sorted(names)[int(match[1]) - 1 :: int(match[2])]
+
+
 def missing_features(source: str) -> list[str]:
     cores = []
     for block in re.split(r"\n\s*\n", source.strip()):
@@ -402,9 +419,9 @@ def summary(message):
             print(file=f)
 
 
-# The four roots have independent coverage. A phony target can be
+# The roots have independent coverage. A phony target can be
 # recipe-free and still require checks such as the two oracle drivers.
-ROOTS = ("check", "portable-kernels", "portable-proof", "evidence")
+ROOTS = ("check", "portable-kernels", "portable-proof", "evidence", "llvm-sweeps")
 PINS = Path(__file__).with_name("ci-targets.txt")
 
 
@@ -517,7 +534,10 @@ def check_readers(lines, expected):
         raise ValueError(f"missing or changed reader output: {bad}")
 
 
-def plan(suite, tiers, missing):
+def plan(suite, tiers, missing, part="1/1"):
+    if suite == "sweeps":
+        names = shard({n for n in tiers["llvm-sweeps"] if n.endswith("-native")}, part)
+        return ["doctor", *names], {"doctor", *names}, set()
     if suite == "unit":
         return ["bench-test"], {"bench-test"}, set()
     if suite == "proofs":
@@ -565,7 +585,7 @@ def plan(suite, tiers, missing):
     )
 
 
-def validate(lines, required, receipts):
+def validate(lines, required, receipts, swept=()):
     evidence = isinstance(receipts, dict)
     records = []
     seen = Counter()
@@ -573,6 +593,7 @@ def validate(lines, required, receipts):
     unexpected = []
     current = None
     target_lines = Counter()
+    sweeps = Counter()
     failures = []
     ignored = []
     for line in lines:
@@ -585,6 +606,8 @@ def validate(lines, required, receipts):
             seen[current] += 1
         elif line in BY_TARGET.get(current, ()):
             target_lines[current, line] += 1
+        elif SWEEP.fullmatch(line):
+            sweeps[current] += 1
         if re.match(r"^make(?:\[\d+\])?: \*\*\* ", line):
             failures.append(line)
         if re.search(r"^make(?:\[\d+\])?: .*\(ignored\)$", line):
@@ -612,9 +635,11 @@ def validate(lines, required, receipts):
         for text in BY_TARGET.get(target, ())
         if target_lines[target, text] != 1
     ]
-    if targets or absent or local or unexpected or ignored:
+    unswept = sorted(name for name in swept if sweeps[name] != 1)
+    if targets or absent or local or unswept or unexpected or ignored:
         raise ValueError(
             f"incomplete CI targets={targets}, output={absent}, target output={local}, "
+            f"sweeps={unswept}, "
             f"skipped={unexpected[:5]}, ignored failures={ignored[:5]}"
         )
 
@@ -622,9 +647,12 @@ def validate(lines, required, receipts):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "suite", choices=["unit", "proofs", "kernels", "evidence", "inventory"]
+        "suite",
+        choices=["unit", "proofs", "kernels", "evidence", "sweeps", "inventory"],
     )
-    suite = parser.parse_args().suite
+    parser.add_argument("--shard", default="1/1", help="one part of the sweeps, as I/N")
+    options = parser.parse_args()
+    suite = options.suite
     # Do not inherit -n, -i, -t or external makefiles from a parent make.
     env = os.environ.copy()
     for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEFILES"):
@@ -666,7 +694,7 @@ def main():
                     )
                 )
             )
-    args, required, marks = plan(suite, tiers, missing)
+    args, required, marks = plan(suite, tiers, missing, options.shard)
     with subprocess.Popen(
         ["make", "--trace", *args],
         env=env,
@@ -676,7 +704,12 @@ def main():
     ) as proc:
         if proc.stdout is None:
             raise ValueError("no CI output")
-        validate(proc.stdout, required, marks)
+        validate(
+            proc.stdout,
+            required,
+            marks,
+            required - {"doctor"} if suite == "sweeps" else (),
+        )
         if status := proc.wait():
             raise SystemExit(status)
     summary(f"Completed {suite} — verified target coverage and required output.")
