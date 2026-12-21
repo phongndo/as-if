@@ -6,6 +6,7 @@ This tests a translation boundary. It does not model machine instructions.
 
 import re
 import subprocess
+from pathlib import Path
 
 from roots import PLUGIN
 
@@ -105,7 +106,29 @@ def excluded():
     )
 
 
+def loop_checks():
+    stock, late = (Path(f"build/up-{arm}.ll").read_text() for arm in ("stock", "late"))
+    for name in ("map", "normalize", "force", "chain"):
+        before, after = (body(ir, "root_" + name) for ir in (stock, late))
+        if name == "chain":
+            # Parsing IR may reorder predecessor comments.
+            if re.sub(r";.*", "", before) != re.sub(r";.*", "", after):
+                raise ValueError("scalar control changed")
+            continue
+        wide = "fdiv " + TY
+        count = before.count(wide)
+        if (
+            not count
+            or wide in after
+            or after.count("@llvm.x86.avx512.mask.fixupimm.ps.512") != count
+            or after.count("@llvm.x86.avx512.rcp14.ps.512") != count
+            or after.count("fdiv ") + count != before.count("fdiv ")
+        ):
+            raise ValueError(f"incomplete or unintended transformation of {name}")
+
+
 def main():
+    loop_checks()
     ok = apply(HEADER + SOURCE)
     check(ok)
     check(apply(ok))
