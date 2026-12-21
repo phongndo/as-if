@@ -5,6 +5,7 @@
 #define AS_IF_UP_INVERSE_PASS_H
 
 #include "HardwareFP.h"
+#include "Lowering.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -47,7 +48,10 @@ struct UpInversePass : OptionalPassInfoMixin<UpInversePass> {
       I.eraseFromParent();
       Changed = true;
     }
-    return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+    if (!Changed)
+      return PreservedAnalyses::all();
+    requireZMM(F);
+    return PreservedAnalyses::none();
   }
 
 private:

@@ -4,6 +4,7 @@
 #ifndef AS_IF_DIVIDE_H
 #define AS_IF_DIVIDE_H
 
+#include "Lowering.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/IR/IRBuilder.h"
@@ -78,7 +79,7 @@ inline bool foldDivide(FCmpInst &Cmp, DivisionMethod Method) {
     return false;
   Type *T = Div->getType(), *Elt = T->getScalarType();
   bool UseFMA = Method != DivisionMethod::Widen;
-  if (UseFMA && !(Elt->isFloatTy() || Elt->isDoubleTy()))
+  if ((UseFMA && !(Elt->isFloatTy() || Elt->isDoubleTy())) || oneLaneBF16(T))
     return false;
   if (T->isVectorTy())
     Threshold = Threshold->getSplatValue();

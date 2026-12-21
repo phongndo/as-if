@@ -205,7 +205,9 @@ def main():
                     args = f"{token}, %s"
                     pred = PREDS[(p & 9) | ((p & 2) << 1) | ((p & 4) >> 1)]
                 specs[name] = f, y, p
-                ir.append(f"""define i1 @{name}({f.ty} %x) {{
+                # The pass declines BF16 values it would have to freeze.
+                defined = " noundef" if f.ty == "bfloat" else ""
+                ir.append(f"""define i1 @{name}({f.ty}{defined} %x) {{
   %s = call {f.ty} @llvm.sqrt.{f.suffix}({f.ty} %x)
   %b = fcmp {pred} {f.ty} {args}
   ret i1 %b
@@ -215,7 +217,7 @@ def main():
     out = transform(src)
     Path("build/roots.after.ll").write_text(out)
     functions = re.findall(
-        r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.MULTILINE
+        r"^define i1 @(\w+)\((\w+)(?: noundef)? %x\) \{([^}]*)}", out, re.MULTILINE
     )
     if len(functions) != len(specs) or {t[0] for t in functions} != set(specs):
         raise ValueError("wrong function set")

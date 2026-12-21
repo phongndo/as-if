@@ -191,7 +191,9 @@ def main():
             for p in range(16):
                 name = f"chain_{ident}_{p}"
                 specs[name] = f, y, p, ident
-                ir.append(f"define i1 @{name}({t} %x) {{")
+                # The pass declines BF16 values it would have to freeze.
+                defined = " noundef" if t == "bfloat" else ""
+                ir.append(f"define i1 @{name}({t}{defined} %x) {{")
                 ir.extend(body(f, ops, y, p, (j + p) % 2))
                 ir.append("}")
     src = "\n".join(ir) + "\n"
@@ -212,7 +214,7 @@ def main():
     )
     Path("build/chains.after.ll").write_text(out)
     functions = re.findall(
-        r"^define i1 @(\w+)\((\w+) %x\) \{([^}]*)}", out, re.MULTILINE
+        r"^define i1 @(\w+)\((\w+)(?: noundef)? %x\) \{([^}]*)}", out, re.MULTILINE
     )
     if len(functions) != len(specs) or {a[0] for a in functions} != set(specs):
         raise ValueError("wrong function set")

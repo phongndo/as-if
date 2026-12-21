@@ -236,7 +236,7 @@ static bool foldChain(FCmpInst &Cmp) {
     Inclusive = D.pull(*S, Inclusive);
     X = S->Input;
   }
-  if (X == Head)
+  if (X == Head || asif::bf16Freeze(X))
     return false;
   IRBuilder<> B(&Cmp);
   Value *Result = Y->isNaN()
@@ -448,6 +448,8 @@ static bool fold(FCmpInst &Cmp, Strategy Kind) {
   }
   IRBuilder<> B(&Cmp);
   Value *X = S->getArgOperand(0);
+  if (asif::bf16Freeze(X))
+    return false;
   Value *Result = nullptr;
   if (auto *Y = dyn_cast<ConstantFP>(Other))
     Result = Y->isNaN() ? truth(Cmp.getType(), (P & FCmpInst::FCMP_UNO) != 0)

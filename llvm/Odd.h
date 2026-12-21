@@ -4,6 +4,7 @@
 #define AS_IF_ODD_H
 
 #include "HardwareFP.h"
+#include "Lowering.h"
 #include "llvm/ADT/FloatingPointMode.h"
 #include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Analysis/VectorUtils.h"
@@ -66,7 +67,10 @@ struct OddPass : OptionalPassInfoMixin<OddPass> {
       C->eraseFromParent();
       Changed = true;
     }
-    return Changed ? PreservedAnalyses::none() : PreservedAnalyses::all();
+    if (!Changed)
+      return PreservedAnalyses::all();
+    requireZMM(F);
+    return PreservedAnalyses::none();
   }
 
 private:

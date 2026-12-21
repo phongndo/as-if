@@ -116,7 +116,7 @@ Timing replay works without the measured CPU.
 
 ```sh
 make staged-grid
-make staged-root staged-full soft-fp up-inverse-ir up-inverse-native up-inverse-full
+make staged-root staged-full llvm-lowering up-inverse-ir up-inverse-native up-inverse-full
 make lift-root lift-full
 make bench-staged bench-inverse bench-late bench-lift
 python3 -BO benchmarks/staged_evidence.py

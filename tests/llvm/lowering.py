@@ -1,0 +1,81 @@
+"""Regressions for valid IR that LLVM 23.1.5 then lowers incorrectly or rejects.
+
+See docs/compiler-audit.md. These checks need no AVX-512 host.
+"""
+
+import subprocess
+from pathlib import Path
+
+from roots import PLUGIN
+
+FOLDER = Path(__file__).with_name("adversarial")
+
+
+def compile_ir(src, pipeline):
+    ir = subprocess.check_output(
+        [
+            "opt",
+            f"-load-pass-plugin={PLUGIN}",
+            f"-passes={pipeline}",
+            "-verify-each",
+            "-S",
+        ],
+        text=True,
+        input=src,
+    )
+    subprocess.run(["llc", "-filetype=null"], text=True, input=ir, check=True)
+    return ir
+
+
+def expect(source, pipeline, changed, note):
+    after = compile_ir(source, pipeline)
+    if (after != compile_ir(source, "verify")) != changed:
+        verb = "ignored" if changed else "changed"
+        raise ValueError(f"{pipeline} {verb} {note}")
+
+
+def soft():
+    for fixture, passes in (
+        ("up_soft", ("as-if-up-inverse",)),
+        ("odd_soft", ("as-if-odd", "as-if-bfone", "as-if-bfpack")),
+    ):
+        source = (FOLDER / (fixture + ".ll")).read_text()
+        for tail in (
+            ',+soft-float"',
+            '" "use-soft-float"="true"',
+            ',+soft-float" "use-soft-float"="true"',
+        ):
+            for pipeline in passes:
+                expect(
+                    source.replace(',+soft-float"', tail),
+                    pipeline,
+                    False,
+                    f"{fixture} {tail}",
+                )
+
+
+def loads():
+    source = (FOLDER / "bf16_load.ll").read_text()
+    # Two lanes, or a value already known to be defined, are not affected.
+    control = source.replace("<1 x", "<2 x")
+    control = control.replace("align 2\n", "align 2, !noundef !0\n") + "\n!0 = !{}\n"
+    for pipeline in ("as-if", "as-if-cuts", "as-if-divide"):
+        expect(source, pipeline, False, "a BF16 load")
+        expect(control, pipeline, True, "the BF16 control")
+
+
+def width():
+    source = (FOLDER / "zmm_width.ll").read_text()
+    for pipeline in ("as-if-up-inverse", "as-if-odd"):
+        expect(source, pipeline, True, "the 512-bit fixture")
+
+
+def main():
+    soft()
+    loads()
+    width()
+    print("soft-float, BF16 load and vector-width fixtures lower correctly")
+
+
+if __name__ == "__main__":
+    main()
