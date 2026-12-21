@@ -134,4 +134,5 @@ include benchmarks/staged.mk
 include benchmarks/shifted.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk
+include benchmarks/columns.mk
 include tools/ci.mk
