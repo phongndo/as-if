@@ -28,3 +28,8 @@ build/expf-controls-clang.o build/expf-controls-gcc.o: build/expf-controls-%.o: 
 	$* $(EXP_CC) -DWIDTH=16 -march=x86-64-v4 -Wno-unknown-pragmas -c $< -o $@
 build/expf-compare-clang build/expf-compare-gcc: build/expf-compare-%: $(EXP_TEST)/compare.c build/expf-v3-%.o build/expf-v4-%.o build/expf-controls-%.o
 	$* $(EXP_CC) -march=x86-64 $^ -lmvec -lm -o $@
+
+build/expf-contractions: $(EXP_TEST)/contractions.c $(EXP_HEADERS) $(EXP_TEST)/targets.mk Makefile | build
+	clang $(EXP_CC) -march=x86-64-v4 $< -lm -o $@
+.PHONY: expf-binaries
+expf-binaries: build/expf-compare-clang build/expf-compare-gcc build/expf-lib build/expf-contractions
