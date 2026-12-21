@@ -114,3 +114,40 @@ the new source, no forced preferred width for Clang or GCC.
   selected late pass on known workloads. A default cost model will
   require further work, especially if unmodified control loops show
   substantial layout effects.
+
+## Fourth x86 test with subnormal inputs
+
+The third trial regressed on all-positive subnormal inputs. The
+[scale proof](../AsIf/Optimizations/LiftRoot.lean) suggests a different
+implementation. The primary test compares native `1.0f/sqrtf(x)`
+with masked conversion of twice the fraction word to binary32 on
+positive subnormals, using numerator `2^75` on those lanes. Both
+arms use native square root and division and the same unrolling.
+Primary workload is the positive subnormal map on 4,096 hot inputs.
+
+* Compare the two other exact lifts using exponent insertion followed
+  by subtraction, and ordinary multiplication by `2^126`. Restore with
+  numerator `2^63` in both cases. Add a combined arm doing the integer
+  lift followed by the upward reciprocal and fixup, correcting by
+  `2^75` only on affected lanes. Compare a whole-vector branch
+  between the integer lift with native instructions and the ordinary
+  upward reciprocal when no lane is tiny.
+* Use the first trial's unrolled native map and checked fixup as
+  baselines. Run five 4,096-word cases. Repeat the original hot and
+  subnormal distributions. From the hot inputs replace one in 1,024
+  lanes in expectation or one in 16 in expectation by a positive
+  subnormal. In a clustered case replace exactly the first 256 words.
+  Count changed inputs and affected vectors before timing. Compare
+  to the native square-root instruction alone in separate tests that
+  return only the root and undo the shift in its exponent.
+* Also test preserving the hardware reciprocal seed on exceptional
+  roots with masked updates in place of final fixup. Compare that
+  all-input version with fixup and native on normal, mixed-zero and
+  3D normalization cases. This arm uses no subnormal lift.
+* Keep the flags, verification, warmup, link orders, randomized
+  pairs, statistics and quiet-host criteria of the second test.
+  Require full-word native comparison for new map kernels and verify
+  the tiny inputs at every lane position. Include a test for inputs
+  at the two boundaries adjacent to the tiny interval. No FTZ or DAZ
+  in the timed runs. The positive-only range inferred in the inputs
+  is unavailable to any arm.
