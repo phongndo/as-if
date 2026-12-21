@@ -140,30 +140,41 @@ struct LayerProbe {
                                             "ffn_out",
                                             "l_out"};
     static constexpr size_t count = sizeof roles / sizeof roles[0];
+    static constexpr unsigned full = (1u << count) - 1;
+    unsigned mask = full;
+    bool read = true;
+    bool active = false;
     bool seen[count][48]{};
     FILE *stream = nullptr;
     std::string label;
 
     void begin(const std::string &name) {
-        CHECK(!stream);
+        CHECK(!active && !stream);
+        active = true;
         label = name;
-        stream = std::fopen((name + ".layers").c_str(), "wbx");
-        CHECK(stream);
+        std::printf("observe %s mask=%u read=%d\n", name.c_str(), mask, int(read));
+        if (read) {
+            stream = std::fopen((name + ".layers").c_str(), "wbx");
+            CHECK(stream);
+        }
         std::memset(seen, 0, sizeof seen);
     }
     void finish() {
-        CHECK(stream && std::fclose(stream) == 0);
+        CHECK(active);
+        if (read)
+            CHECK(stream && std::fclose(stream) == 0);
+        active = false;
         stream = nullptr;
         for (size_t i = 0; i < count; ++i)
             for (int j = 0; j < 48; ++j)
-                if (!seen[i][j]) {
-                    std::fprintf(stderr, "missing %s-%d\n", roles[i], j);
+                if (seen[i][j] != bool(mask & (1u << i))) {
+                    std::fprintf(stderr, "bad coverage for %s-%d\n", roles[i], j);
                     CHECK(false);
                 }
     }
     static bool observe(ggml_tensor *t, bool ask, void *opaque) {
         auto &p = *static_cast<LayerProbe *>(opaque);
-        if (!p.stream)
+        if (!p.active)
             return false;
         const char *dash = std::strrchr(t->name, '-');
         if (!dash || !dash[1] || dash[1] < '0' || dash[1] > '9')
@@ -176,7 +187,7 @@ struct LayerProbe {
         size_t n = dash - t->name;
         while (i < count && (std::strlen(roles[i]) != n || std::strncmp(roles[i], t->name, n)))
             ++i;
-        if (i == count)
+        if (i == count || !(p.mask & (1u << i)))
             return false;
         if (ask)
             return true;
@@ -184,6 +195,25 @@ struct LayerProbe {
         CHECK(t->type ==
               (!std::strcmp(roles[i], "ffn_moe_argsort") ? GGML_TYPE_I32 : GGML_TYPE_F32));
         p.seen[i][slot] = true;
+        if (!p.read)
+            return true;
+        // Stopping at ARGSORT can disable fused top-k on Metal. The
+        // consumed IDs are still live here for a second expert projection.
+        if (!std::strcmp(roles[i], "ffn_moe_gate_up")) {
+            auto *top = t->src[2];
+            CHECK(t->op == GGML_OP_MUL_MAT_ID && top && top->type == GGML_TYPE_I32);
+            CHECK(top->ne[0] == 8 && ggml_nelements(top) == 8 && top->nb[0] == 4);
+            CHECK(top->name == std::string("ffn_moe_topk-") + std::to_string(slot));
+            int32_t ids[8];
+            ggml_backend_tensor_get(top, ids, 0, sizeof ids);
+            std::printf("route %s %ld", p.label.c_str(), slot);
+            for (int j = 0; j < 8; ++j) {
+                CHECK(0 <= ids[j] && ids[j] < 128);
+                CHECK(std::find(ids, ids + j, ids[j]) == ids + j);
+                std::printf(" %d", ids[j]);
+            }
+            std::puts("");
+        }
         const size_t bytes = ggml_nbytes(t);
         CHECK(bytes && bytes <= (1u << 20));
         Bytes data(bytes);
@@ -419,8 +449,31 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
-    } else if (mode == "layers" && argc == 5) {
+    } else if (mode == "survey" && argc == 5) {
+        // Separately test an inert callback, every singleton class of
+        // graph cuts and all cuts together, without copying the tensors.
+        const std::string path = std::string(argv[4]) + "/left-reload.state";
+        resume(m, cfg, ids, n, path, "plain");
         LayerProbe probe;
+        probe.read = false;
+        cfg.cb_eval = LayerProbe::observe;
+        cfg.cb_eval_user_data = &probe;
+        probe.mask = 0;
+        resume(m, cfg, ids, n, path, "inert");
+        for (size_t i = 0; i < LayerProbe::count; ++i) {
+            probe.mask = 1u << i;
+            resume(m, cfg, ids, n, path, LayerProbe::roles[i]);
+        }
+        probe.mask = LayerProbe::full;
+        resume(m, cfg, ids, n, path, "cuts");
+    } else if (mode == "layers" && (argc == 5 || argc == 6)) {
+        LayerProbe probe;
+        if (argc == 6) {
+            char *end;
+            unsigned long mask = std::strtoul(argv[5], &end, 0);
+            CHECK(!*end && mask > 0 && mask <= LayerProbe::full);
+            probe.mask = unsigned(mask);
+        }
         cfg.cb_eval = LayerProbe::observe;
         cfg.cb_eval_user_data = &probe;
         for (const auto *side : {"left", "right"})
