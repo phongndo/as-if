@@ -13,7 +13,8 @@ class BufferTests(unittest.TestCase):
     def test_alignment_and_ownership(self):
         for offset in (0, 2, 4, 60):
             buf = Buffer(33, offset)
-            assert buf.ptr.value is not None
+            if buf.ptr.value is None:
+                self.fail("null buffer")
             self.assertEqual(buf.ptr.value % 64, offset)
             self.assertEqual(bytes(buf.view), bytes(33))
             buf.clear(0xA5)

@@ -1,0 +1,113 @@
+"""Corrupt CI plans and execution records without requiring Lean or vector hardware."""
+
+import contextlib
+import io
+import sys
+import unittest
+from pathlib import Path
+
+import unit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import ci
+
+
+def cpu(n, flags):
+    return f"processor : {n}\nflags : {' '.join(sorted(flags))}\n\n"
+
+
+class TierTests(unittest.TestCase):
+    def test_mixed(self):
+        all_flags = cpu(0, ci.FEATURES)
+        self.assertFalse(ci.missing_features(all_flags))
+        for feature in ci.FEATURES:
+            second = cpu(1, ci.FEATURES - {feature})
+            self.assertEqual(ci.missing_features(all_flags + second), [feature])
+        for missing in ("", "processor: 0\n", all_flags + "processor: 1", "flags: avx"):
+            self.assertTrue(ci.missing_features(missing))
+
+    def test_invariant(self):
+        tiers = {
+            "portable-proof": {"replay", "portable-objects"},
+            "portable-kernels": {"oracle-scalar-regression"},
+            "check": {"packed-isa"},
+            "evidence": {"evidence-core"},
+        }
+        for missing in ([], ["bmi2"]):
+            for name, target in (
+                ("proofs", "portable-proof"),
+                ("kernels", "portable-kernels"),
+                ("evidence", "evidence"),
+            ):
+                args, required, _ = ci.plan(name, tiers, missing)
+                self.assertIn(target, args)
+                self.assertLessEqual(tiers[target], required)
+                self.assertEqual("check" in args, name == "proofs" and not missing)
+                self.assertEqual("packed-isa" in required, "check" in args)
+        self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
+
+    def test_receipts(self):
+        good = [
+            "Makefile:1: update target 'proof' due to: target is .PHONY\n",
+            "as-if: audited 40 theorems\n",
+        ]
+        with contextlib.redirect_stdout(io.StringIO()):
+
+            def verify(lines):
+                ci.validate(lines, {"proof"}, {r"as-if: audited [1-9][0-9]* theorems"})
+
+            verify(good)
+            for bad in (
+                [],
+                good[1:],
+                good[:-1],
+                good * 2,
+                [good[0], "as-if: audited 0 theorems\n"],
+                good + ["fixed: skipped (requires AVX-512 F/DQ/BF16)"],
+                good + ["skipping hardware residuals (FMA unavailable)"],
+            ):
+                with self.assertRaises(ValueError):
+                    verify(bad)
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_fail_closed(self):
+        class Case(unittest.TestCase):
+            def test_ok(self):
+                self.assertTrue(True)
+
+            def test_skip(self):
+                self.skipTest("deliberate")
+
+            @unittest.expectedFailure
+            def test_known(self):
+                self.fail("deliberate")
+
+            def run(self, result=None):
+                result = super().run(result)
+                if result is not None and self.id().endswith(".test_stop"):
+                    result.stop()
+                return result
+
+            def test_stop(self):
+                self.assertTrue(True)
+
+        def run(names, modules=None):
+            unit.verify(
+                unittest.TestSuite(Case(name) for name in names),
+                {__name__} if modules is None else modules,
+                io.StringIO(),
+            )
+
+        run(["test_ok"])
+        with self.assertRaises(ValueError):
+            run(["test_ok"], {__name__, "missing"})
+        for names in (
+            [],
+            ["test_ok"] * 2,
+            ["test_skip"],
+            ["test_known"],
+            ["test_stop", "test_ok"],
+        ):
+            with self.assertRaises(ValueError):
+                run(names)

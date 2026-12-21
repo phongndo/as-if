@@ -9,7 +9,7 @@ portable-objects: proof build/bf16-x86_64.o build/test-cpu
 	python3 -BO tools/portable_bytes.py
 
 portable-proof: replay proof-coverage portable-objects x86-text row-text \
-    scalar-isa rms-isa promote-isa divide-core-isa x86-isa-record shader-check \
+    scalar-isa rms-isa promote-isa divide-core-isa x86-isa-record shader-image shader-check \
     $(LLVM_PROOF_CHECKS) bfone-cross-replay
 
 portable-kernels: ir smoke objects cpu shader lowering artifacts cpu-all gpu-soft exhaustive \

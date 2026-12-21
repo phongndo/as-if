@@ -742,6 +742,8 @@ build/llm_%.strict.spv: kernels/vulkan/llm_%.spvasm $(LLM_SPIRV) | build
 LLM_STRICT := $(patsubst kernels/vulkan/%.spvasm,build/%.strict.spv,$(wildcard kernels/vulkan/llm_*.spvasm))
 .PHONY: llm-spirv-strict
 llm-spirv-strict: $(LLM_STRICT)
+	test "$(words $^)" = 9
+	for module in $^; do spirv-val --target-env vulkan1.1 "$$module"; done
 check: llm-spirv-strict
 
 build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/targets.mk | build

@@ -64,7 +64,7 @@ asm: build/channel.ll
 	@echo "Inspect build/channel.s"
 
 bench-test: | build
-	python3 -B -m unittest discover -s benchmarks -v
+	python3 -BO benchmarks/unit.py
 
 EVIDENCE_CHECKS := evidence-core evidence-quotient evidence-vision evidence-bf16 evidence-inference evidence-math evidence-records
 .PHONY: evidence $(EVIDENCE_CHECKS)
