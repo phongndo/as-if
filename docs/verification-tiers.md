@@ -622,3 +622,47 @@ arithmetic operation with the same site counts. The
 this test. It assumes stable files between the check and the load.
 Standalone C invocations bypass the Make gate. Driver lowering and
 arithmetic on the device need separate evidence.
+
+## NVFP4 paths omitted from apparently complete runs
+
+On z at `96eae90a0fd182f02e2d51d3b8b1f71a627a1838` the
+[Q8 driver](../tests/inference/nv_q8.c) printed the same direct-mode
+success message and fixture hash after both direct calls were disabled.
+Only the packed results reached Python. The scale count belonged to
+the packed loop. The optional replay with the 82,944 captured pairs
+of output words also accepted the omission.
+
+The separate [NVFP4 matrix test](../tests/inference/nv_matrix.c)
+accepted a loop restricted to automatic dispatch, one that omitted
+the optional integer results, and a write through a rejected length.
+For the last control insert `if (out && w->rows != n && path ==
+ASIF_NV_AUTO) out[0] = 23.0f;` immediately before the argument checks
+in `asif_nv_matvec`. The next valid automatic call overwrote the evidence.
+All three controls retained the original selection hash. The old float
+sentinel −37 was absent from the fixtures but is a legal output.
+
+To reproduce the omissions at that revision on a Linux host with
+x86-64-v4, F16C, AVX-512 VNNI and VBMI, run in the pinned shell.
+
+```sh
+mkdir -p build
+flags=(-std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off
+       -fno-lto -Ikernels -Itests/inference -march=x86-64-v4 -mavx512vnni -DNV_NATIVE)
+sed -e 's/if (m == ASIF_NV_X86_8)/if (m == -1)/' \
+    -e 's/direct_scale(h, half);/if (h == 31744) direct_scale(h, half);/' \
+    tests/inference/nv_q8.c >build/omit-q8.c
+clang "${flags[@]}" -mavx512vbmi -mf16c -D_GNU_SOURCE -DNV_DIRECT \
+    build/omit-q8.c -lm -o build/omit-q8
+python3 -BO tests/inference/inkling/test_q8.py direct build/omit-q8
+for edit in 's/path <= ASIF_NV_WIDE + 1/path <= ASIF_NV_AUTO/' \
+            's/raw = 0; raw <= 1/raw = 0; raw <= 0/'; do
+    sed "$edit" tests/inference/nv_matrix.c >build/omit-path.c
+    clang "${flags[@]}" build/omit-path.c -o build/omit-path
+    python3 -BO tests/inference/test_nv_matrix.py vnni build/omit-path
+done
+```
+
+These are failures of test sensitivity. The unmodified sources contain
+the calls. The experiment does not establish an omission in a historical
+binary. Neither a fixture hash nor matching packed results establish
+that an additional kernel executed.
