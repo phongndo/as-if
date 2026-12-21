@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vulkan/vulkan.h>
+#include "vulkan_sync.h"
 
 static void ref_cbrtf_row(const float *in, float *out, size_t n) {
 #ifdef __AVX512F__
@@ -180,7 +180,7 @@ static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
         }
     }
     if (qp) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 1);
-    VK(vkEndCommandBuffer(cmd));
+    VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1, .pCommandBuffers = &cmd,

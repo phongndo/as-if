@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vulkan/vulkan.h>
+#include "vulkan_sync.h"
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -288,7 +288,7 @@ int main(int argc, char **argv) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, playout, 0, 1, &dset, 0, NULL);
         vkCmdDispatch(cmd, (batches[run] + 63u) / 64u, 1, 1);
-        VK(vkEndCommandBuffer(cmd));
+        VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
         VkSubmitInfo si = {
             .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
             .commandBufferCount = 1, .pCommandBuffers = &cmd,

@@ -190,3 +190,13 @@ observed stale word. To inspect the original commands use
 jj file show -r 75a79f76 tests/kernels/vulkan_llm_smol.c |
     grep -nE 'dstAccessMask|vkEndCommandBuffer|vkQueueWaitIdle|b_log.mapped'
 ```
+
+The nine harnesses now [finish each storage command buffer](../tests/kernels/vulkan_sync.h)
+with an explicit dependency from shader or transfer writes to host
+readback and later compute or copy operations. `make vulkan-sync`
+records the API arguments with stubs, checks both producer kinds and
+verifies error propagation. On z, the nine normal workloads returned
+success on RADV with Khronos validation 1.4.363.0 and
+`VK_LAYER_VALIDATE_SYNC=1`. The eight smoke targets through autoregressive
+decode also passed on llvmpipe. This tests the configured commands, with
+no inference about benchmark throughput or formal ISA semantics.

@@ -9,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <vulkan/vulkan.h>
+#include "vulkan_sync.h"
 
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
@@ -389,7 +389,7 @@ int main(void) {
     cmd_dispatch(cmd, &p_add,  ds_add2, D / 64);
     cmd_dispatch(cmd, &p_qnt,  ds_qo,   1);
     cmd_dispatch(cmd, &p_lin,  ds_wlm,  VOCAB / 32);
-    VK_CHECK(vkEndCommandBuffer(cmd));
+    VK_CHECK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
 
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd };
     uint32_t seq[STEPS], tok = 42u;

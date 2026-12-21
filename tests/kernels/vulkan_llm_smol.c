@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <vulkan/vulkan.h>
+#include "vulkan_sync.h"
 
 #pragma STDC FP_CONTRACT OFF
 
@@ -460,7 +460,7 @@ int main(int argc, char **argv) {
             cmd_dispatch(cmds[ci], &p_qnt, ds_qx1,  (NB_D + 31u) / 32u);
             cmd_dispatch(cmds[ci], &p_lin, ds_wlm,  M.vocab / 32u);
         }
-        VK_CHECK(vkEndCommandBuffer(cmds[ci]));
+        VK_CHECK(asif_end_storage_commands(cmds[ci], VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
     }
 
     const uint32_t nh_pack = M.n_heads | (M.n_heads_kv << 16);

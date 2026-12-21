@@ -662,7 +662,7 @@ build/hypot_%.spv: kernels/vulkan/hypot_%.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c kernels/targets.mk | build
+build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-hypot-soft gpu-hypot gpu-hypot-bench gpu-hypot-isa
@@ -685,7 +685,7 @@ build/cbrtf_%.spv: kernels/vulkan/cbrtf_%.spvasm kernels/targets.mk | build
 	spirv-val --target-env vulkan1.1 $@
 
 CBRT_VK_FLAGS := $(if $(filter x86_64,$(ARCH)),-mavx512f -mavx512vl -mavx512bw -mavx512dq)
-build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c kernels/x86_64/cbrt.h kernels/targets.mk | build
+build/test-vulkan-cbrt: tests/kernels/vulkan_cbrt.c tests/kernels/vulkan_sync.h kernels/x86_64/cbrt.h kernels/targets.mk | build
 	clang $(FLAGS) $(CBRT_VK_FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-cbrt-soft gpu-cbrt-all gpu-cbrt-bench
@@ -704,7 +704,7 @@ build/explog_gpu_%.spv: kernels/vulkan/explog_gpu_%.spvasm kernels/targets.mk | 
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-explog: tests/kernels/vulkan_explog.c kernels/targets.mk | build
+build/test-vulkan-explog: tests/kernels/vulkan_explog.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-explog-soft gpu-explog-bench
@@ -719,7 +719,7 @@ build/llm_softmax_pow2.spv: kernels/vulkan/llm_softmax_pow2.spvasm kernels/targe
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c kernels/targets.mk | build
+build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-llm-soft gpu-llm
@@ -749,7 +749,7 @@ build/llm_rmsnorm_32.spv: kernels/vulkan/llm_rmsnorm_32.spvasm kernels/targets.m
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
+build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_rmsnorm.c -lvulkan -lm -o $@
 
 .PHONY: gpu-rmsnorm-soft gpu-rmsnorm
@@ -779,7 +779,7 @@ build/llm_q4_q8.spv: kernels/vulkan/llm_q4_q8.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
+build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/vulkan_llm_q4_q8.c -lvulkan -lm -o $@
 
 .PHONY: gpu-quantdot-soft gpu-quantdot
@@ -816,7 +816,7 @@ build/llm_swiglu.spv: kernels/vulkan/llm_swiglu.spvasm kernels/targets.mk | buil
 
 TF_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_mha_pow2.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c kernels/targets.mk | build
+build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_transformer.c -lvulkan -lm -o $@
 
 .PHONY: gpu-transformer-soft gpu-transformer
@@ -845,7 +845,7 @@ build/llm_mha_causal.spv: kernels/vulkan/llm_mha_causal.spvasm kernels/targets.m
 
 AR_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_rope_kv.spv build/llm_mha_causal.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c kernels/targets.mk | build
+build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_autoreg.c -lvulkan -lm -o $@
 
 .PHONY: gpu-autoreg-soft gpu-autoreg
@@ -862,7 +862,7 @@ build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/
 build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol_serve.c build/rmsnorm-x86_64.o -lm -o $@
 
-build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -pthread tests/kernels/vulkan_llm_smol.c build/rmsnorm-x86_64.o -lvulkan -lm -o $@
 
 .PHONY: llm-smol llm-smol-serve gpu-smol
@@ -1385,3 +1385,12 @@ llm-pool: build/test-llm-pool
 build/test-llm-pool: tests/kernels/llm_pool.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
 	$(ROW_CC) -pthread $< -lm -o $@
 endif
+
+.PHONY: vulkan-sync
+check: vulkan-sync
+vulkan-sync: build/check-vulkan-sync
+	$<
+	! grep -nF 'vkEndCommandBuffer(' tests/kernels/vulkan_*.c
+
+build/check-vulkan-sync: tests/kernels/check_vulkan_sync.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+	clang $(FLAGS) $< -o $@

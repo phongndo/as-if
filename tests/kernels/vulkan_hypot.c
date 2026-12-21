@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vulkan/vulkan.h>
+#include "vulkan_sync.h"
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -298,7 +298,7 @@ static void run_dispatch(VkDevice dev, VkQueue q, VkCommandPool pool,
         }
     }
     if (qp) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 1);
-    VK(vkEndCommandBuffer(cmd));
+    VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1,
@@ -331,7 +331,7 @@ static void copy_buf(VkDevice dev, VkQueue q, VkCommandPool pool,
     VK(vkBeginCommandBuffer(cmd, &bi));
     VkBufferCopy c = { .srcOffset = 0, .dstOffset = 0, .size = size };
     vkCmdCopyBuffer(cmd, src, dst, 1, &c);
-    VK(vkEndCommandBuffer(cmd));
+    VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT));
     VkSubmitInfo si = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1,
