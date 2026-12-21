@@ -303,7 +303,8 @@ nvfp4-extended: nvfp4-mutations
 
 # Linux extended replay with VBMI. This uses a stronger ISA than the
 # ordinary VNNI test. Unsupported hosts must not claim this coverage.
-DIRECT_INPUTS := $(Q8_INPUTS) tests/inference/nv_direct_check.h kernels/x86_64/nv_q8.h kernels/x86_64/nv_q8_direct.h
+DIRECT_INPUTS := $(Q8_INPUTS) tests/inference/nv_direct_check.h kernels/x86_64/nv_q8.h kernels/x86_64/nv_q8_direct.h \
+	tests/inference/nv_scale_check.h kernels/x86_64/nv_q8_scale.h
 DIRECT_OPTIONS := $(NV_OPTIONS) -mavx512vbmi -mf16c -D_GNU_SOURCE -DNV_DIRECT
 build/nvq8-direct: $(DIRECT_INPUTS) | build
 	clang $(DIRECT_OPTIONS) $< -lm -o $@
@@ -319,6 +320,10 @@ nvfp4-direct: build/nvq8-direct build/nvq8-direct-gcc build/nvq8-direct-sanitize
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-gcc
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-sanitize
+	./build/nvq8-direct shifted
+	./build/nvq8-direct-gcc shifted
+	./build/nvq8-direct-sanitize shifted
+	python3 -BO tests/inference/inkling/nv_scale_mutations.py
 
 .PHONY: grid-scale grid-scale-mx
 check portable-kernels: grid-scale

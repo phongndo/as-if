@@ -1,0 +1,202 @@
+"""Fault injection for shifted-scale Q8 kernels, guards and test coverage."""
+
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import test_fusion
+
+KERNEL = "kernels/x86_64/nv_q8_scale.h"
+CHECK = "tests/inference/nv_direct_check.h"
+GUARD = "kernels/nv_q8_guard.h"
+DRIVER = "tests/inference/nv_q8.c"
+COMPARE = "!memcmp(out + 1, reference + first, 4 * n)"
+FMA_LO = "    sum = _mm256_fmadd_ps(_mm512_castps512_ps256(value), _mm512_castps512_ps256(scale), sum);"
+FMA_HI = "    return _mm256_fmadd_ps(_mm512_extractf32x8_ps(value, 1), _mm512_extractf32x8_ps(scale, 1), sum);"
+MUTATIONS = {
+    "late": (KERNEL, "0x1p7f * sum", "0x1p6f * sum", COMPARE),
+    "split": (KERNEL, "_mm_set1_ps(0x1p7f)", "_mm_set1_ps(0x1p8f)", COMPARE),
+    "bias": (KERNEL, "_mm512_set1_epi8(12)", "_mm512_set1_epi8(11)", COMPARE),
+    "shift": (KERNEL, "_mm_slli_epi16(h, 7)", "_mm_slli_epi16(h, 6)", COMPARE),
+    "pair": (KERNEL, "x + 34, 2", "x + 35, 2", COMPARE),
+    "defuse": (
+        KERNEL,
+        FMA_HI,
+        "    return _mm256_add_ps(_mm256_mul_ps(_mm512_extractf32x8_ps(value, 1), _mm512_extractf32x8_ps(scale, 1)), sum);",
+        COMPARE,
+    ),
+    "reverse": (
+        KERNEL,
+        FMA_LO + "\n" + FMA_HI,
+        FMA_HI.replace("return ", "sum = ")
+        + "\n"
+        + FMA_LO.replace("sum = ", "return "),
+        COMPARE,
+    ),
+    "omit": (CHECK, "k < 5; k++", "k < 4; k++", "verified[i] == 8 * rows"),
+    "scale-omission": (
+        DRIVER,
+        "expanded += direct_scale(h, half);",
+        "if (h == 31744) expanded += direct_scale(h, half);",
+        "expanded == 16 * hits",
+    ),
+    "no-rows": (
+        DRIVER,
+        "if (m == ASIF_NV_X86_8)",
+        "if (m == -1)",
+        "checked == (unsigned)m * 40 * n",
+    ),
+}
+GUARD_CHANGES = {
+    "odd-only": ("second < 128 ?", "second > 128 ?"),
+    "no-scale": ("odd * 15", "odd * 13"),
+    "no-strip": ("m / (m & -m)", "m"),
+}
+
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def replace(path, old, new):
+    s = path.read_text()
+    require(s.count(old) == 1, ("mutation target", path, old))
+    path.write_text(s.replace(old, new))
+
+
+def main():
+    fixtures = [
+        (w, x, y)
+        for case, _, w, x, y in test_fusion.cases()
+        if case == (7, 6, 0, False)
+    ]
+    require(len(fixtures) == 1, "cancellation case")
+    w, x, answer = fixtures[0]
+    data = b"\x10\x00\x00\x00\x04\x00\x00\x00" + w * 16 + x
+    flags = [
+        "clang",
+        "-O3",
+        "-fno-fast-math",
+        "-ffp-contract=off",
+        "-fno-lto",
+        "-std=c11",
+        "-Werror",
+        "-Wall",
+        "-Wextra",
+        "-Ikernels",
+    ]
+    with tempfile.TemporaryDirectory(dir="build") as tmp:
+        root = Path(tmp)
+        (root / "tests/inference").mkdir(parents=True)
+        (root / "kernels/x86_64").mkdir(parents=True)
+        for src in (
+            "kernels/nv_q8.h",
+            "kernels/nvfp4.h",
+            "kernels/x86_64/nv_q8.h",
+            "kernels/x86_64/nv_q8_direct.h",
+            "tests/inference/nv_scale_check.h",
+            "tests/inference/nv_peak.c",
+            KERNEL,
+            DRIVER,
+            GUARD,
+            CHECK,
+        ):
+            shutil.copyfile(src, root / src)
+        for name, (file, old, new, why) in {
+            "baseline": (KERNEL, "", "", ""),
+            **MUTATIONS,
+        }.items():
+            if old:
+                replace(root / file, old, new)
+            subprocess.run(
+                [
+                    *flags,
+                    "-march=x86-64-v4",
+                    "-mavx512vnni",
+                    "-mavx512vbmi",
+                    "-mf16c",
+                    "-DNV_NATIVE",
+                    "-DNV_DIRECT",
+                    "-D_GNU_SOURCE",
+                    DRIVER,
+                    "-lm",
+                    "-o",
+                    "direct",
+                ],
+                cwd=root,
+                check=True,
+            )
+            scale = name == "scale-omission"
+            p = subprocess.run(
+                ["./direct", "scales"] if scale else ["./direct"],
+                cwd=root,
+                input=b"" if scale else data,
+                capture_output=True,
+                check=False,
+            )
+            arm, amd = answer[:4] * 16, answer[4:] * 16
+            if not old:
+                require(
+                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 11,
+                    "baseline",
+                )
+            else:
+                require(
+                    p.returncode == 2
+                    and p.stderr.startswith(b"NV Q8 failed line ")
+                    and p.stderr.endswith(why.encode() + b"\n")
+                    and (
+                        p.stdout == b""
+                        if scale
+                        else p.stdout in {arm + amd * k for k in range(11)}
+                    ),
+                    (name, p.returncode, p.stderr[:200]),
+                )
+                shutil.copyfile(file, root / file)
+                print("rejected", name, flush=True)
+
+        for name, (old, new) in {"original": ("", ""), **GUARD_CHANGES}.items():
+            if old:
+                replace(root / GUARD, old, new)
+            subprocess.run(
+                [
+                    *flags,
+                    "-fPIC",
+                    "-shared",
+                    "tests/inference/nv_peak.c",
+                    "-o",
+                    "peak.so",
+                ],
+                cwd=root,
+                check=True,
+            )
+            p = subprocess.run(
+                [
+                    "python3",
+                    "-BO",
+                    "tests/inference/inkling/test_peak.py",
+                    str(root / "peak.so"),
+                ],
+                capture_output=True,
+                check=False,
+            )
+            if not old:
+                require(
+                    p.returncode == 0
+                    and not p.stderr
+                    and p.stdout.startswith(b"NV Q8 peak 41585 "),
+                    "guard baseline",
+                )
+            else:
+                require(
+                    p.returncode == 1 and b"ValueError: ('peak'," in p.stderr,
+                    (name, p.returncode, p.stderr[:200]),
+                )
+                shutil.copyfile(GUARD, root / GUARD)
+                print("rejected", name, flush=True)
+
+
+if __name__ == "__main__":
+    main()

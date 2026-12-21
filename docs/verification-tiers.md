@@ -688,3 +688,31 @@ the Clang sanitizer build, including the [matrix mutations](../tests/inference/n
 and a separate Clang replay of the captured Apple and AMD answers.
 These checks observe requests and results. They do not identify the
 instructions used to produce a result.
+
+## Floating-point controls can miss the computation
+
+The first [shifted-scale endpoint test](../tests/inference/nv_scale_check.h)
+is a negative control for checking the emitted instructions. In the
+revision adding this section, run the following on z.
+
+```sh
+make -j1 build/nvq8-direct build/nvq8-direct-gcc
+for binary in build/nvq8-direct build/nvq8-direct-gcc; do
+    "$binary" shifted
+    objdump -d -Mintel --no-show-raw-insn "$binary" |
+        sed -n '/^[[:xdigit:]]* <scale_one[^>]*>:/,/^$/p'
+done
+```
+
+Both binaries reported 3,072 passing results. The test set MXCSR,
+calculated three outputs, read MXCSR, restored the incoming value, and
+only then compared the results. On the emitted fall-through path Clang
+23.1.5 restored MXCSR at 0x4582 before either half conversion at
+0x4614 and 0x462f. GCC 16.2 called the matrix function at 0x60be
+inside the interval but restored MXCSR at 0x60d2 before both row
+computations. These addresses refer to the linked executables on z.
+Even `noinline` on the enclosing test, `-fno-fast-math` and
+`-ffp-contract=off` together did not establish the required execution
+order. Discard the non-default-mode and exception observations from
+this test at this revision. The independently invoked full dot and
+scale-pair checks use the default environment.

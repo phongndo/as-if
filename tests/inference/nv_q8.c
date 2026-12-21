@@ -18,6 +18,7 @@
 
 #ifdef NV_DIRECT
 #include "nv_direct_check.h"
+#include "nv_scale_check.h"
 #endif
 
 static float bits(uint32_t u) {
@@ -119,6 +120,13 @@ int main(int argc, char **argv) {
         scales();
         return 0;
     }
+#ifdef NV_DIRECT
+    if (argc == 2 && !strcmp(argv[1], "shifted")) {
+        scale_endpoints();
+        return 0;
+    }
+    unsigned checked = 0;
+#endif
     CHECK(argc == 1 && fread(&n, 4, 1, stdin) == 1 && fread(&b, 4, 1, stdin) == 1);
     size_t len = asif_nv_bytes(n, b);
     CHECK(len && n <= 4096 && !(b % 4));
@@ -149,7 +157,8 @@ int main(int argc, char **argv) {
         CHECK(asif_nv_q8_matvec(&matrix, &x, out + 1, n, (AsIfNVOrder)m));
 #ifdef NV_DIRECT
         if (m == ASIF_NV_X86_8)
-            direct_check(raw + 1, len, v + 1, 17 * b, out + 1, n);
+            checked = direct_check(raw + 1, len, v + 1, 17 * b, out + 1, n);
+        CHECK(checked == (unsigned)m * 40 * n);
 #endif
 #else
         schedule(&matrix, &x, out + 1, (AsIfNVOrder)m);

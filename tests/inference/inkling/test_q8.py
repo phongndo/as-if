@@ -84,7 +84,7 @@ def synthetic():
 # Direct mode sends each complete native result twice, first unaligned
 # and then adjacent to the protected page. The packed Arm result comes
 # first and the packed x86 result last.
-DIRECT_VARIANTS = 2
+DIRECT_VARIANTS = 5
 
 
 def output(expected, direct):

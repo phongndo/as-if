@@ -1,7 +1,7 @@
-/* Linux test harness only. Both direct paths read the same validated
+/* Linux test harness only. All direct paths read the same validated
  * records as the packed implementation. Check exact boundaries even in
  * optimized builds where a widened final load might overrun a row. */
-#include "x86_64/nv_q8_direct.h"
+#include "x86_64/nv_q8_scale.h"
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -23,53 +23,67 @@ static Guard immutable(const uint8_t *data, size_t n) {
     return (Guard){p, end, size};
 }
 
-static void direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size_t nx,
+static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size_t nx,
                          const float *reference, unsigned rows) {
     Guard gw = immutable(w, nw), gx = immutable(x, nx);
     float *out = malloc((rows + 2) * sizeof(float));
     CHECK(out && rows >= 8 && !(nw % rows));
     size_t stride = nw / rows;
     memset(out, 0xa5, (rows + 2) * sizeof(float));
-    CHECK(!asif_nv_q8_direct(w, nw - 1, x, nx, out + 1, rows));
-    CHECK(!asif_nv_q8_direct(w, nw, x, nx - 1, out + 1, rows));
-    CHECK(!asif_nv_q8_direct(w, nw, x, 0, out + 1, rows));
-    CHECK(!asif_nv_q8_direct(w, nw, x, nx, out + 1, 0));
-    CHECK(!asif_nv_q8_direct(w, 0, x, nx, out + 1, SIZE_MAX / stride + 1));
-    CHECK(!asif_nv_q8_direct(w, nw, x, nx, NULL, rows));
-    CHECK(!asif_nv_q8_direct(NULL, nw, x, nx, out + 1, rows));
-    CHECK(!asif_nv_q8_direct(w, nw, NULL, nx, out + 1, rows));
+    typedef int (*Matrix)(const uint8_t *, size_t, const uint8_t *, size_t, float *, size_t);
+    typedef void (*Row)(int, float *, size_t, const void *, size_t, const void *, size_t, int);
+    const Matrix matrix[] = {asif_nv_q8_direct, asif_nv_q8_scaled};
+    const Row row[] = {asif_nv_q8_vec_dot, asif_nv_q8_split, asif_nv_q8_late};
+    for (unsigned k = 0; k < 2; k++) {
+        Matrix f = matrix[k];
+        CHECK(!f(w, nw - 1, x, nx, out + 1, rows));
+        CHECK(!f(w, nw, x, nx - 1, out + 1, rows));
+        CHECK(!f(w, nw, x, 0, out + 1, rows));
+        CHECK(!f(w, nw, x, nx, out + 1, 0));
+        CHECK(!f(w, 0, x, nx, out + 1, SIZE_MAX / stride + 1));
+        CHECK(!f(w, nw, x, nx, NULL, rows));
+        CHECK(!f(NULL, nw, x, nx, out + 1, rows));
+        CHECK(!f(w, nw, NULL, nx, out + 1, rows));
+    }
     for (unsigned i = 0; i < 4 * (rows + 2); i++)
         CHECK(((uint8_t *)out)[i] == 0xa5);
 
+    unsigned verified[5] = {0};
     for (int guard = 0; guard < 2; guard++) {
         const uint8_t *a = guard ? gw.end - nw : w;
         const uint8_t *b = guard ? gx.end - nx : x;
         /* Include shapes that reach only the tail and every remainder
          * after a four-row loop. All end at the last accessible byte. */
-        const unsigned lengths[] = {1, 2, 3, rows - 3, rows - 2, rows - 1, rows, rows};
-        for (unsigned t = 0; t < sizeof lengths / sizeof *lengths; t++) {
-            unsigned n = lengths[t], first = rows - n;
-            memset(out, 0xa5, (n + 2) * sizeof(float));
-            for (unsigned i = 0; i < 4 * n; i++)
-                ((uint8_t *)(out + 1))[i] = ~((const uint8_t *)(reference + first))[i];
-            if (t == 7) {
-                for (unsigned i = 0; i < n; i++)
-                    asif_nv_q8_vec_dot((int)(nx / 68 * 64), out + i + 1, 0, a + i * stride, 0, b, 0,
-                                       1);
-            } else {
-                CHECK(asif_nv_q8_direct(a + first * stride, n * stride, b, nx, out + 1, n));
+        const unsigned lengths[] = {1, 2, 3, rows - 3, rows - 2, rows - 1, rows};
+        for (unsigned k = 0; k < 5; k++) {
+            for (unsigned t = 0; t < sizeof lengths / sizeof *lengths; t++) {
+                unsigned n = lengths[t], first = rows - n;
+                memset(out, 0xa5, (n + 2) * sizeof(float));
+                for (unsigned i = 0; i < 4 * n; i++)
+                    ((uint8_t *)(out + 1))[i] = ~((const uint8_t *)(reference + first))[i];
+                if (k >= 2) {
+                    for (unsigned i = 0; i < n; i++)
+                        row[k - 2]((int)(nx / 68 * 64), out + i + 1, 0, a + (first + i) * stride,
+                                   0, b, 0, 1);
+                } else {
+                    CHECK(matrix[k](a + first * stride, n * stride, b, nx, out + 1, n));
+                }
+                CHECK(!memcmp(out + 1, reference + first, 4 * n));
+                /* Send each complete result to the external oracle. */
+                if (n == rows)
+                    CHECK(fwrite(out + 1, 4, n, stdout) == n);
+                verified[k] += n;
+                for (unsigned i = 0; i < 4; i++)
+                    CHECK(((uint8_t *)out)[i] == 0xa5 && ((uint8_t *)(out + n + 1))[i] == 0xa5);
+                CHECK(!memcmp(w, gw.end - nw, nw) && !memcmp(x, gx.end - nx, nx));
             }
-            CHECK(!memcmp(out + 1, reference + first, 4 * n));
-            /* Send each complete result to the external oracle. */
-            if (n == rows)
-                CHECK(fwrite(out + 1, 4, n, stdout) == n);
-            for (unsigned i = 0; i < 4; i++)
-                CHECK(((uint8_t *)out)[i] == 0xa5 && ((uint8_t *)(out + n + 1))[i] == 0xa5);
-            CHECK(!memcmp(w, gw.end - nw, nw) && !memcmp(x, gx.end - nx, nx));
         }
     }
     free(out);
     CHECK(munmap(gw.base, gw.size) == 0 && munmap(gx.base, gx.size) == 0);
+    for (unsigned i = 0; i < 5; i++)
+        CHECK(verified[i] == 8 * rows);
+    return 40 * rows;
 }
 
 /* Exercise every position in the expanded 16-lane vector. Rotate the
@@ -79,15 +93,29 @@ static unsigned direct_scale(unsigned h, float half) {
     uint16_t bits = h;
     float lift = asif_nv_direct_lift((const uint8_t *)&bits);
     CHECK(lift == ldexpf(half, 112) && !signbit(lift));
+    uint16_t other = 31743 - h;
+    uint8_t x[68] = {[2] = 1, [3] = 0x7c}; /* discarded bytes would be an sNaN */
+    memcpy(x, &bits, 2);
+    memcpy(x + 34, &other, 2);
+    float right = ldexpf((float)((other & 1023) + (other >= 1024 ? 1024 : 0)),
+                        (other < 1024 ? 1 : (int)(other >> 10)) - 25);
+    __m128 split = asif_nv_scale_input(x, 0).d;
+    __m128 late = asif_nv_scale_input(x, 1).d;
     for (unsigned i = 0; i < 127; i++) {
-        uint8_t scales[] = {i, (i + 1) % 127, (i + 39) % 127, (i + 83) % 127};
-        float got[16];
+        uint8_t scales[] = {i, (i + 1) % 127, (i + 39) % 127, (i + 83) % 127, 249, 255, 1, 0};
+        float got[16], early[16], delayed[16];
+        _mm512_storeu_ps(early, asif_nv_scale_expand(scales, split));
+        _mm512_storeu_ps(delayed, asif_nv_scale_expand(scales, late));
         _mm512_storeu_ps(got, _mm512_mul_ps(asif_nv_direct_scale(scales), _mm512_set1_ps(lift)));
         for (unsigned j = 0; j < 4; j++) {
             unsigned s = scales[j];
             float w = ldexpf((float)((s & 7) + (s >= 8 ? 8 : 0)), (s < 8 ? 1 : (int)(s >> 3)) - 11);
+            float expect = w * (j < 2 ? half : right);
             for (unsigned k = 0; k < 4; k++) {
-                CHECK(got[j * 4 + k] == w * half && !signbit(got[j * 4 + k]));
+                unsigned p = j * 4 + k;
+                CHECK(got[p] == w * half && !signbit(got[p]));
+                CHECK(early[p] == expect && !signbit(early[p]));
+                CHECK(delayed[p] == expect * 0x1p-7f && !signbit(delayed[p]));
                 ++expanded;
             }
         }
