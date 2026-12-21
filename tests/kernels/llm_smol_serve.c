@@ -162,27 +162,13 @@ int main(int argc, char **argv) {
         asif_softmax_temp_pow2(logits_req2_step0, p_base, M.vocab, inv_t);
         asif_softmax_temp_pow2(noisy, p_pert, M.vocab, inv_t);
         AsIfSampleCand cb[256], cp[256];
-        size_t lb = 0, lp = 0;
-        for (size_t i = 0; i < M.vocab; i++) {
-            asif_topk_insert(cb, &lb, SP.top_k, (AsIfSampleCand){ p_base[i], (uint32_t)i });
-            asif_topk_insert(cp, &lp, SP.top_k, (AsIfSampleCand){ p_pert[i], (uint32_t)i });
-        }
+        float cumb, cump;
+        size_t nb = asif_sample_nucleus(p_base,M.vocab,SP,cb,&cumb);
+        size_t np = asif_sample_nucleus(p_pert,M.vocab,SP,cp,&cump);
         free(p_base); free(p_pert);
-        size_t nb = 1u, np = 1u;
-        float mb = SP.min_p * cb[0].prob, mp = SP.min_p * cp[0].prob;
-        for (size_t i = 1; i < lb; i++) if (cb[i].prob >= mb) cb[nb++] = cb[i];
-        for (size_t i = 1; i < lp; i++) if (cp[i].prob >= mp) cp[np++] = cp[i];
-        float cumb = 0.0f, cump = 0.0f;
-        size_t nucb = 0, nucp = 0;
-        for (size_t i = 0; i < nb; i++) { cumb += cb[i].prob; nucb = i + 1u; if (cumb >= SP.top_p) break; }
-        for (size_t i = 0; i < np; i++) { cump += cp[i].prob; nucp = i + 1u; if (cump >= SP.top_p) break; }
-        for (uint32_t step = 0; step < 1000u; step++) {
+        for (uint32_t step = 0; step < 1000; ++step) {
             float u = asif_philox_uniform_f32(SP.seed, 2u, step);
-            float tb = u * cumb, tp = u * cump, ab = 0.0f, ap = 0.0f;
-            uint32_t idb = cb[nucb - 1u].idx, idp = cp[nucp - 1u].idx;
-            for (size_t i = 0; i + 1u < nucb; i++) { ab += cb[i].prob; if (tb < ab) { idb = cb[i].idx; break; } }
-            for (size_t i = 0; i + 1u < nucp; i++) { ap += cp[i].prob; if (tp < ap) { idp = cp[i].idx; break; } }
-            if (idb != idp) flips[e]++;
+            if (asif_sample_draw(cb,nb,cumb,u) != asif_sample_draw(cp,np,cump,u)) flips[e]++;
         }
     }
     free(noisy);

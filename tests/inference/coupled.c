@@ -27,12 +27,13 @@ int main(void) {
         if (observe(x, w[i], &scores[0][i], &scores[1][i])) return 1;
 
     AsIfSampleParams params = {.temperature=1, .top_k=2, .top_p=1, .min_p=0, .seed=0x20261220};
+    AsIfSampleCand table[2][256];
     for (int i = 0; i < 2; ++i) {
         float *s = scores[i], *p = prob[i];
         if (asif_f32_to_u32(s[i]) != 0x3d770001 || asif_f32_to_u32(s[1-i]) != 0x3d770000)
             return 1;
         asif_softmax_temp_pow2(s,p,2,1);
-        total[i] = p[i] + p[1-i];
+        if (asif_sample_nucleus(p,2,params,table[i],&total[i]) != 2) return 1;
         printf("%s scores %08" PRIx32 " %08" PRIx32 " probabilities %08" PRIx32 " %08" PRIx32 "\n",
                i ? "right" : "left", asif_f32_to_u32(s[0]), asif_f32_to_u32(s[1]),
                asif_f32_to_u32(p[0]), asif_f32_to_u32(p[1]));
@@ -47,6 +48,8 @@ int main(void) {
         float u = (float)k * 0x1p-24f;
         unsigned a = u * total[0] < prob[0][0] ? 0 : 1;
         unsigned b = u * total[1] < prob[1][1] ? 1 : 0;
+        if (a != asif_sample_draw(table[0],2,total[0],u) ||
+            b != asif_sample_draw(table[1],2,total[1],u)) return 1;
         ones[0] += a;
         ones[1] += b;
         different += a != b;

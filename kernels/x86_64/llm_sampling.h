@@ -1,14 +1,7 @@
-/* Bit-Exact Deterministic Non-Greedy LLM Sampling (`as-if`).
- *
- * Formally grounded in `AsIf/Optimizations/Sampling.lean`:
- *   1. Exact Salmon et al. (SC'11) Philox-4x32-10 counter-based PRNG
- *      keyed by `(seed, req_id, step)` — 100% batch-size and schedule-invariant!
- *   2. Exact 24-bit dyadic uniform draw `u = (w0 >> 8) * 2^-24` (`philox_uniform24_exact_f32`:
- *      zero rounding error on every IEEE-754 binary32 CPU/GPU/TPU!).
- *   3. Temperature scaling -> Power-of-Two Scale-Invariant Softmax (zero vendor libm expf!)
- *      -> Canonical Top-K (score desc, token_id asc tie-breaking) -> Min-P -> Top-P Nucleus
- *      -> Exact CDF inversion (`sampleCDF_lt_length`).
- */
+/* Sampling for the pinned CPU inference experiments. Nonempty, finite
+ * FP32 vectors with representable power-of-two scaling indices only.
+ * The 24-bit dyadic draw is exact. Prefix sums and multiplication by
+ * the retained mass are rounded. See docs/sampling.md for scope. */
 #ifndef AS_IF_LLM_SAMPLING_H
 #define AS_IF_LLM_SAMPLING_H
 
@@ -23,7 +16,7 @@ typedef struct {
     uint32_t c0, c1, c2, c3;
 } AsIfPhilox4;
 
-/* Official Random123 Philox-4x32-10 matching AsIf.Sampling.philox4x32_10 bit-for-bit! */
+/* The C round function and the Lean model have separate test vectors. */
 static inline AsIfPhilox4 asif_philox4x32_10(uint32_t c0, uint32_t c1,
                                              uint32_t c2, uint32_t c3,
                                              uint32_t k0, uint32_t k1) {
@@ -46,7 +39,7 @@ static inline AsIfPhilox4 asif_philox4x32_10(uint32_t c0, uint32_t c1,
     return (AsIfPhilox4){ c0, c1, c2, c3 };
 }
 
-/* Exact 24-bit dyadic uniform float in [0, 1): zero rounding error across all hardware! */
+/* Convert the high 24 bits to an exact binary32 dyadic in [0, 1). */
 static inline float asif_philox_uniform_f32(uint32_t seed, uint32_t req_id, uint32_t step) {
     AsIfPhilox4 out = asif_philox4x32_10(step, req_id, 0u, 0u, seed, 0u);
     uint32_t num24 = out.c0 >> 8;
@@ -62,9 +55,7 @@ static inline int asif_cand_better(AsIfSampleCand a, AsIfSampleCand b) {
     return (a.prob > b.prob) || (a.prob == b.prob && a.idx < b.idx);
 }
 
-/* Exact binary32 Power-of-Two Online Softmax with Temperature scaling (zero vendor expf!).
- * Uses chunk size 16 and exact tree16 reduction so probabilities are bit-exact across
- * AMD Zen 5, AMD RDNA 2, Apple M5 Pro ARM64 & Metal 4, NVIDIA CUDA, and Google TPU! */
+/* Temperature scaling and the fixed 16-slot polynomial reduction. */
 static inline void asif_softmax_temp_pow2(const float *restrict logits, float *restrict probs,
                                           size_t vocab, float inv_temp) {
     const float log2e = asif_u32_to_f32(0x3fb8aa3bu);
@@ -133,35 +124,24 @@ static inline void asif_topk_insert(AsIfSampleCand *buf, size_t *len, size_t k, 
 
 typedef struct {
     float temperature; /* > 0.0f (<= 0.0f -> deterministic greedy argmax) */
-    uint32_t top_k;    /* >= 1, <= 256 (0 -> full top_k=64) */
+    uint32_t top_k;    /* 1..256, otherwise default to 64, clipped to vocab */
     float top_p;       /* in (0, 1] */
     float min_p;       /* in [0, 1] */
     uint32_t seed;
 } AsIfSampleParams;
 
-/* Complete Bit-Exact Non-Greedy Sampler:
- *   Temperature -> Power-of-Two Softmax -> Canonical Top-K -> Min-P -> Top-P Nucleus
- *   -> Renormalize -> Philox-4x32-10 Uniform(seed, req_id, step) -> Exact CDF Inversion! */
-static inline uint32_t asif_sample_token(const float *restrict logits, size_t vocab,
-                                         AsIfSampleParams P, uint32_t req_id, uint32_t step,
-                                         size_t *out_nucleus_size) {
-    if (P.temperature <= 0.0f) {
-        if (out_nucleus_size) *out_nucleus_size = 1u;
-        return asif_greedy_argmax(logits, vocab);
-    }
+/* Supply room for 256 candidates. The ordering affects how the same
+ * Philox draw is coupled across two different probability vectors. */
+static inline size_t asif_sample_nucleus(const float *probs, size_t vocab,
+                                         AsIfSampleParams P, AsIfSampleCand *topk,
+                                         float *total) {
     size_t K = (P.top_k == 0u || P.top_k > 256u) ? 64u : (size_t)P.top_k;
     if (K > vocab) K = vocab;
 
-    float *probs = (float *)malloc(vocab * sizeof(float));
-    float inv_temp = 1.0f / P.temperature;
-    asif_softmax_temp_pow2(logits, probs, vocab, inv_temp);
-
     /* 1. Canonical Top-K with exact lowest-index tie-breaking */
-    AsIfSampleCand topk[256];
     size_t len = 0;
     for (size_t i = 0; i < vocab; i++)
         asif_topk_insert(topk, &len, K, (AsIfSampleCand){ probs[i], (uint32_t)i });
-    free(probs);
 
     /* 2. Min-P filter: keep token iff prob >= min_p * topk[0].prob (always keeps topk[0]) */
     float min_cut = P.min_p * topk[0].prob;
@@ -178,10 +158,13 @@ static inline uint32_t asif_sample_token(const float *restrict logits, size_t vo
         n_nuc = i + 1u;
         if (cum >= P.top_p) break;
     }
-    if (out_nucleus_size) *out_nucleus_size = n_nuc;
+    *total = cum;
+    return n_nuc;
+}
 
-    /* 4. Exact Philox-4x32-10 uniform draw scaled to [0, cum) + exact CDF inversion */
-    float u = asif_philox_uniform_f32(P.seed, req_id, step);
+/* Compare in binary32 with strict '<', falling back to the last item. */
+static inline uint32_t asif_sample_draw(const AsIfSampleCand *topk, size_t n_nuc,
+                                        float cum, float u) {
     float target = u * cum;
     float acc = 0.0f;
     for (size_t i = 0; i + 1u < n_nuc; i++) {
@@ -189,6 +172,25 @@ static inline uint32_t asif_sample_token(const float *restrict logits, size_t vo
         if (target < acc) return topk[i].idx;
     }
     return topk[n_nuc - 1u].idx;
+}
+
+static inline uint32_t asif_sample_token(const float *restrict logits, size_t vocab,
+                                         AsIfSampleParams P, uint32_t req_id, uint32_t step,
+                                         size_t *out_nucleus_size) {
+    if (P.temperature <= 0.0f) {
+        if (out_nucleus_size) *out_nucleus_size = 1u;
+        return asif_greedy_argmax(logits, vocab);
+    }
+    float *probs = (float *)malloc(vocab * sizeof(float));
+    float inv_temp = 1.0f / P.temperature;
+    asif_softmax_temp_pow2(logits, probs, vocab, inv_temp);
+
+    AsIfSampleCand topk[256];
+    float cum;
+    size_t n = asif_sample_nucleus(probs, vocab, P, topk, &cum);
+    free(probs);
+    if (out_nucleus_size) *out_nucleus_size = n;
+    return asif_sample_draw(topk, n, cum, asif_philox_uniform_f32(P.seed, req_id, step));
 }
 
 #endif
