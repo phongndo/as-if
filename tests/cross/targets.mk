@@ -41,6 +41,7 @@ build/up-inverse: tests/cross/up_inverse.c tests/cross/staged_baseline.c $(STAGE
 .PHONY: staged-grid staged-root staged-full
 staged-grid:
 	python3 -BO tests/cross/staged_grid.py
+	python3 -BO tests/cross/cubic_grid.py
 staged-root: build/staged-root build/up-inverse
 	$<
 	build/up-inverse

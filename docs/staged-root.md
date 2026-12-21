@@ -420,3 +420,103 @@ using masked updates. Compared to fixup this gave 1.048–1.054× on
 normal inputs and 1.046–1.052× on mixed zeros. The normalization
 loop still lost to native at 0.915–0.970×. All comparisons use
 gradual underflow, with status and traps outside the contract.
+
+## A reciprocal with three FMAs
+
+With a sufficiently accurate estimate, two upward roundings let
+the final FMA do the only nearest rounding after the estimate.
+Keep the normalization, grids and observables above and compute
+
+```text
+d = RU(1 − y r)
+t = RU(d + d²)
+z = RN(r + r t)
+```
+
+This is a truncated geometric series. In exact arithmetic the
+product error `h = yr − 1` becomes `h³`. The question is whether a
+particular rounding schedule keeps that change on the right side
+of every binary32 midpoint. For this schedule the sharp open interval
+around zero covering all binary32 estimates is
+
+```text
+−37945922 / S < h < 37945924 / S.
+```
+
+Both endpoints fail high. At `y=3fc100c1`, estimates `3f29c79f`
+and `3f29c7a2` return `3f29c7a1` in place of `3f29c7a0`.
+[Integer check](../tests/cross/cubic_grid.py). This permits `2u`
+relative error. It can use a full-accuracy approximate reciprocal
+like the [PTX instruction](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-rcp),
+with its one-ULP specification, when the input and estimate stay
+on the normal grid. It cannot use the `2^-14` estimate guarantee
+in the first experiment.
+
+[Kahan's lecture notes](https://people.eecs.berkeley.edu/~wkahan/CS279/recip.pdf#page=1)
+already give the third-order iteration, a rearrangement using the
+residual and a historical machine comparison. The mathematical
+iteration is known. Priority for this directed rounding schedule,
+the sharp binary32 bound and its use after the rounded root is
+unresolved.
+
+### Finite test for the cubic update
+
+Write `d = −h+a` and `t = d+d²+b`. The relative error of the
+unrounded final FMA is
+
+```text
+h³ + (1+h) [a(1−2h+a)+b].
+```
+
+In both applications below `|h| < 3.21u`. Upward rounding on a normal
+binary32 grid has relative error at most `2u`. Thus `0 ≤ a ≤ 6.42u²`
+and `0 ≤ b < 6.43u²`. All nonzero residuals remain normal. In
+particular `h` is an integer multiple of `1/S`, and `d+d²` does not
+cancel severely. The displayed error is smaller than `13u²` in
+magnitude. For `y=m/N` a reciprocal midpoint is `(2n+1)/(2M)`.
+The product gap in units of `1/S` is `|m(2n+1)−S|`. An exact tie
+is impossible. A binade crossing at 1 is harmless because for `y=1`
+the error stays well inside both rounding cuts. Away from the two
+endpoints of the binade the uniform grid applies. At `m=M−1`
+the lower midpoint is still above 1/2.
+
+The checker takes both neighbors of the reference for each `m` and
+retains gaps up to 32. On those 64 denominators it enumerates all
+197 estimate pairs in the **closed** interval. It chooses the enclosing
+grid by integer ceiling and floor of `(S+hS)/m` at the endpoints,
+then filters for representable values. Only the two endpoint pairs
+fail. This establishes sharpness for a uniform estimate hypothesis,
+without assuming the hardware ever returns a failing estimate.
+
+### Can the square root share the estimate?
+
+For `2^-102 ≤ x < +∞` and the same scaling argument as before,
+take a binary32 `r` with `|r√x−1| ≤ 2.2u`. This includes the
+[PTX approximate reciprocal square root bound](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-rsqrt).
+For `y = RN(√x)` we have `|yr−1| < 3.21u`. The standalone interval
+alone is insufficient, but `r` and `y` now depend on the same `x`.
+The checker inverts the root midpoint comparisons, bounds the
+permitted `r` by squaring both endpoints, and checks each seed
+at every critical input. The cubic result with **correct** `y`
+passes all 926 pairs. Switching just the first upward FMA to nearest
+fails once. Changing just the second fails four times.
+
+A known short square-root correction, also described by
+[Juffa](https://forums.developer.nvidia.com/t/performance-tweak-for-single-precision-square-root/173274),
+uses `s=RN(xr)` followed by `RN(s+(r/2) RN(x−s²))` with two FMAs.
+In the root error formula above substitute `|j|≤2.2u` and
+`|p|<3.201u`. The relative error before rounding is below `15.5u²`
+and the normalized squared gap is below `125u²`. The original cutoff
+128 therefore suffices. There are exactly three failures for this
+seed bound, all one step low. Hex words below are normalized.
+
+| Input | Estimate | Correct root | Short correction |
+| --- | --- | --- | --- |
+| 3fa97bef | 3f5e797e | 3f9349ea | 3f9349e9 |
+| 3ffc114a | 3f366d09 | 3fb39fa6 | 3fb39fa5 |
+| 406e9372 | 3f049780 | 3ff7226d | 3ff7226c |
+
+Checking these normalized input words before using the short form
+suffices. A particular GPU can also avoid all three bad estimates.
+This is a numerical argument with an integer check, separate from
+the Lean proof for the four-FMA algorithm and from measurements.
