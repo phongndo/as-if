@@ -28,6 +28,29 @@ inline llvm::Value *stableInput(llvm::IRBuilder<> &B, llvm::Value *X) {
              : B.CreateFreeze(X, "asif.input");
 }
 
+// Freezing at the comparison binds one choice per dynamic comparison.
+// This is insufficient for an earlier call observed repeatedly in a loop.
+// Require the entire matched use chain (including e.g. the reciprocal)
+// in one block if any argument is potentially unstable. Stop at the
+// comparator: its own users consume a defined bit. Reject cycles.
+inline bool stableChoiceScope(const llvm::CallInst &Call) {
+  using namespace llvm;
+  if (llvm::all_of(Call.args(), [](const Use &Arg) {
+        return isGuaranteedNotToBeUndefOrPoison(Arg.get());
+      }))
+    return true;
+  const Instruction *It = &Call;
+  while (It->hasOneUse()) {
+    const auto *Next = dyn_cast<Instruction>(*It->user_begin());
+    if (!Next || Next->getParent() != Call.getParent() || isa<PHINode>(Next))
+      return false;
+    if (isa<FCmpInst>(Next))
+      return true;
+    It = Next;
+  }
+  return false;
+}
+
 // For scalar comparisons, the constant predicates and a NaN threshold
 // need no range search. LLVM isUnordered deliberately excludes FCMP_TRUE.
 // Call only after the call eligibility and single-use checks.
@@ -78,6 +101,15 @@ inline llvm::Function *mathFunction(const llvm::CallInst *Call) {
     if (Cmp->getFastMathFlags().any())
       return nullptr;
 
+  if (!stableChoiceScope(*Call))
+    return nullptr;
+  // This includes the search for comparisons of 1 / llvm.sqrt(x).
+  if (std::fegetround() != FE_TONEAREST)
+    return nullptr;
+#if defined(__SSE__)
+  if (_mm_getcsr() & 0xe040u) // rounding control, FTZ, DAZ
+    return nullptr;
+#endif
   if (Callee->getIntrinsicID() == Intrinsic::sqrt ||
       Callee->getIntrinsicID() == Intrinsic::fabs)
     return Callee;
@@ -85,14 +117,6 @@ inline llvm::Function *mathFunction(const llvm::CallInst *Call) {
   if (Binding.isValid() ? Binding.getValueAsString() != "rne-v1"
                         : !AssumeMathContract)
     return nullptr;
-
-  // Some preimage searches execute floating operations in the compiler.
-  if (std::fegetround() != FE_TONEAREST)
-    return nullptr;
-#if defined(__SSE__)
-  if (_mm_getcsr() & 0xe040u) // rounding control, FTZ, DAZ
-    return nullptr;
-#endif
   return Callee;
 }
 

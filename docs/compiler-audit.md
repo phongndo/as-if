@@ -277,3 +277,14 @@ a particular backend emits a program returning true. The generated
 test at that plugin revision also rewrites the related loop fixture
 for all 35 named math pipelines. That detects a missing precaution
 and does not independently establish a wrong answer for each function.
+
+The revised gate declines a named math rewrite when an operand can
+be unstable and the matched single-use chain up to the comparison
+crosses a basic-block boundary or a phi. For operands LLVM proves
+defined, the cross-block case remains eligible. The guard for host
+rounding and SSE flush modes also applies to the intrinsic sqrt search.
+On z `make math-contracts` rejects the unstable loop for all named
+pipelines and preserves the positive defined diamond cases. The
+dedicated fixture retains its one call through unrolling. These
+are regression checks on the named mathematical matches. They do
+not settle all compound operations or the unrelated arithmetic passes.
