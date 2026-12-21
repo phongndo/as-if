@@ -80,3 +80,11 @@ build/head-trace: tests/inference/qwen/trace3.c tests/inference/targets.mk | bui
 head-test: trace-limit
 trace-limit: build/head-trace
 	python3 -BO tests/inference/qwen/trace3.py $<
+
+build/smol-coupled: tests/inference/coupled.c $(SMOL_HEADERS) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< -lm -o $@
+
+.PHONY: smol-coupled
+check: smol-coupled
+smol-coupled: build/smol-coupled
+	python3 -BO tests/inference/coupled.py $<
