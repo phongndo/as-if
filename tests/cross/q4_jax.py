@@ -120,7 +120,8 @@ def suite(source):
         if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == "y_q4"
     )
     env = {"jax": jax, "jnp": jnp, "np": np, "lax": lax}
-    exec(compile(ast.Module(body[start:end], []), str(source), "exec"), env)  # noqa: S102
+    setup = [fn for fn in body if isinstance(fn, ast.FunctionDef) and fn.name == "sep"]
+    exec(compile(ast.Module([*setup, *body[start:end]], []), str(source), "exec"), env)  # noqa: S102
     return (
         kernel,
         env,

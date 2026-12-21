@@ -1,25 +1,10 @@
 #!/usr/bin/env python3
-"""Bit-Exact Real Open-Weights 30-Layer SmolLM2-135M-Instruct (GGUF Q4_0) on Google Cloud TPU.
+"""Compare sequential and batched JAX inference on pinned SmolLM2 weights.
 
-Downloads (or reads locally) the pinned HuggingFace SmolLM2-135M-Instruct BF16 GGUF
-(SHA-256 bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca) or Q4_0 GGUF,
-quantizes BF16 weights on-the-fly with exact IEEE-754 ggml Q4_0 (0 byte diffs vs
-llama.cpp quantize_row_q4_0_ref), and executes the full 30-layer Transformer + 41-token
-prime-number prompt (BOTH B=1 sequential AND B=41 batched prefill) + 24-token greedy
-decode on physical Google Cloud TPU v5e/v6e via JAX/XLA.
-
-Enforces 0-ULP strict IEEE-754 binary32 on TPU VPU/MXU:
-  - Pure-FP32 EFT fdiv_cr_jax / fsqrt_cr_jax / Boldo-Melquiond fma_f32 (zero VPU approx!)
-  - Exact INT8 -> INT32 MXU lax.dot_general per 32-element Q4_0 x Q8_0 block with canonical
-    sequential float32 block accumulation
-  - Verifies 0 / 797,952 bit differences vs AMD Zen 5, AMD RDNA 2, Apple M5 Pro ARM64,
-    Apple Metal 4, and NVIDIA CUDA!
-
-Usage:
-  On Google Cloud TPU (v5e / v6e):
-    python3 kernels/tpu/asif_smol_tpu.py --gguf /tmp/smol-bf16.gguf --json out.json
-  Local stdlib syntax & GGUF parser check:
-    python3 kernels/tpu/asif_smol_tpu.py --dry-run-stdlib
+Run with --gguf pointing at one of the two files in docs/inference-audit.md.
+If absent, download the pinned BF16 file. --trace-prefix writes all 24
+logit vectors and both caches per schedule. Hashes cover a fixed workload.
+Arithmetic and contraction behavior can depend on the selected JAX device.
 """
 
 from __future__ import annotations
@@ -31,7 +16,6 @@ import os
 import struct
 import subprocess
 import tempfile
-import time
 from pathlib import Path
 
 SMOL_URL = (
@@ -88,6 +72,8 @@ PROMPT_41 = [
 N_GEN = 24
 MAX_T = 65
 
+# Full native control in docs/inference-audit.md
+TRACE_SHA256 = "e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197"
 CANONICAL_SMOL = {
     "tok": 0xE15766F19965D16C,
     "logits": 0xB223FA284B4B0FFF,
@@ -295,7 +281,9 @@ def tensor_readers(tensors, data_off):
     return load_q4_matrix, load_f32
 
 
-def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
+def run_tpu_smol(
+    gguf_path: str, json_out: str | None, trace_prefix: str | None = None
+) -> dict:
     import jax  # ty: ignore[import-not-found]
     import jax.numpy as jnp  # ty: ignore[import-not-found]
     import numpy as np  # ty: ignore[import-not-found]
@@ -313,7 +301,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
     backend = jax.default_backend()
     f64_probe = bool((jnp.float64(1.0) + jnp.float64(1e-12) != jnp.float64(1.0)).item())
     print(
-        f"as-if SmolLM2-135M TPU Suite: backend={backend} "
+        f"as-if SmolLM2-135M JAX run: backend={backend} "
         f"devices={[str(d) for d in devs]} f64={f64_probe}",
         flush=True,
     )
@@ -335,7 +323,6 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
     kv_dim = n_heads_kv * d_head
 
     load_q4_matrix, load_f32 = tensor_readers(tensors, data_off)
-    t_load0 = time.perf_counter()
     with open(gguf_path, "rb") as f:
         output_norm = load_f32(f, "output_norm.weight", D)
         emb_sc, emb_q = load_q4_matrix(f, "token_embd.weight", vocab, nb_d)
@@ -395,12 +382,12 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
     out_sc_j = jnp.asarray(out_sc)
     out_q_j = jnp.asarray(out_q)
     out_norm_j = jnp.asarray(output_norm)
-    print(
-        f"Loaded & uploaded 30L Q4_0 weights to TPU HBM in {time.perf_counter() - t_load0:.2f}s",
-        flush=True,
-    )
 
-    # ---- Strict 0-ULP Pure-FP32 EFT Primitives (zero TPU VPU approx!) ----
+    # A distinct binary32 rounding is required at these products. Check
+    # lowered code on each backend. This does not change its FTZ mode.
+    def sep(a, b):
+        return lax.optimization_barrier(lax.mul(a, b))
+
     def u2f(u):
         return lax.bitcast_convert_type(jnp.asarray(u, dtype=jnp.uint32), jnp.float32)
 
@@ -409,24 +396,22 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
 
     def twoprod_f32(a, b):
         if f64_probe:
-            p = lax.mul(a, b)
+            p = sep(a, b)
             e = (
                 a.astype(jnp.float64) * b.astype(jnp.float64) - p.astype(jnp.float64)
             ).astype(jnp.float32)
             return p, e
-        p = lax.mul(a, b)
+        p = sep(a, b)
         c = jnp.float32(4097.0)
-        ca = lax.mul(c, a)
+        ca = sep(c, a)
         ah = lax.sub(ca, lax.sub(ca, a))
         al = lax.sub(a, ah)
-        cb = lax.mul(c, b)
+        cb = sep(c, b)
         bh = lax.sub(cb, lax.sub(cb, b))
         bl = lax.sub(b, bh)
         e = lax.add(
-            lax.add(
-                lax.add(lax.sub(lax.mul(ah, bh), p), lax.mul(ah, bl)), lax.mul(al, bh)
-            ),
-            lax.mul(al, bl),
+            lax.add(lax.add(lax.sub(sep(ah, bh), p), sep(ah, bl)), sep(al, bh)),
+            sep(al, bl),
         )
         return p, e
 
@@ -452,6 +437,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         return exact_sign3_f32(s1, s2, lax.add(e1, e2))
 
     def fma_f32(a, b, c):
+        # Binary64 intermediates can double round. See docs/jax-audit.md.
         if f64_probe:
             return (
                 a.astype(jnp.float64) * b.astype(jnp.float64) + c.astype(jnp.float64)
@@ -484,7 +470,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         for _ in range(3):
             p, e = twoprod_f32(b1, r)
             r = fma_f32(r, lax.sub(lax.sub(jnp.float32(1.0), p), e), r)
-        q = lax.mul(a1, r)
+        q = sep(a1, r)
         p, e = twoprod_f32(q, b1)
         q = fma_f32(lax.sub(lax.sub(a1, p), e), r, q)
         p, e = twoprod_f32(q, b1)
@@ -494,9 +480,9 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         neg_r, pos_r = res < jnp.float32(0.0), res > jnp.float32(0.0)
         lo_end = jnp.where(neg_r, qn, q)
         hi_end = jnp.where(neg_r, q, qp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        h = sep(jnp.float32(0.5), lax.sub(hi_end, lo_end))
         s_hi, s_lo = twoprod_f32(lo_end, b1)
-        rm = exact_sign3_f32(lax.sub(s_hi, a1), lax.mul(h, b1), s_lo)
+        rm = exact_sign3_f32(lax.sub(s_hi, a1), sep(h, b1), s_lo)
         q_odd = (qu & jnp.uint32(1)) != 0
         step_dn = neg_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
         step_up = pos_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
@@ -526,12 +512,12 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         )
         a = u2f(ua)
         y = u2f(jnp.uint32(0x5F375A86) - (ua >> jnp.uint32(1)))
-        ha = lax.mul(jnp.float32(0.5), a)
+        ha = sep(jnp.float32(0.5), a)
         for _ in range(3):
-            y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
-        s = lax.mul(a, y)
+            y = sep(y, fma_f32(-ha, sep(y, y), jnp.float32(1.5)))
+        s = sep(a, y)
         p, pe = twoprod_f32(s, s)
-        s = fma_f32(lax.mul(jnp.float32(0.5), y), lax.sub(lax.sub(a, p), pe), s)
+        s = fma_f32(sep(jnp.float32(0.5), y), lax.sub(lax.sub(a, p), pe), s)
         p, pe = twoprod_f32(s, s)
         res = exact_sign3_f32(lax.sub(p, a), pe, jnp.float32(0.0))
         su = f2u(s)
@@ -539,13 +525,13 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         pos_r, neg_r = res > jnp.float32(0.0), res < jnp.float32(0.0)
         lo_end = jnp.where(pos_r, sn, s)
         hi_end = jnp.where(pos_r, s, sp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        h = sep(jnp.float32(0.5), lax.sub(hi_end, lo_end))
         q_hi, q_lo = twoprod_f32(lo_end, lo_end)
         rm = exact_sign4_f32(
             lax.sub(q_hi, a),
-            lax.mul(lax.mul(jnp.float32(2.0), lo_end), h),
+            sep(sep(jnp.float32(2.0), lo_end), h),
             q_lo,
-            lax.mul(h, h),
+            sep(h, h),
         )
         s_odd = (su & jnp.uint32(1)) != 0
         step_dn = pos_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & s_odd))
@@ -573,7 +559,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
                 0x3F317218,
             )
         ]
-        f2 = lax.mul(f, f)
+        f2 = sep(f, f)
         p23 = fma_f32(c3, f, c2)
         p45 = fma_f32(c5, f, c4)
         p67 = fma_f32(c7, f, c6)
@@ -583,7 +569,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
 
     def sigmoid_poly_jax(x):
         log2e = u2f(0x3FB8AA3B)
-        y = lax.mul(-x, log2e)
+        y = sep(-x, log2e)
         nf = jnp.floor(lax.add(y, jnp.float32(0.5)))
         e = ldexp_jax(exp2_poly_jax(lax.sub(y, nf)), nf.astype(jnp.int32))
         val = fdiv_cr_jax(jnp.float32(1.0), lax.add(jnp.float32(1.0), e))
@@ -597,21 +583,19 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         inv_pio2, pio2_hi, pio2_lo = u2f(0x3F22F983), u2f(0x3FC90F80), u2f(0x37354443)
         s1, s2, s3 = u2f(0xBE2AAAAA), u2f(0x3C088889), u2f(0xB9500D01)
         c2, c3 = u2f(0x3D2AAAAB), u2f(0xBAB60B61)
-        kf = jnp.rint(lax.mul(theta, inv_pio2))
+        kf = jnp.rint(sep(theta, inv_pio2))
         k = kf.astype(jnp.int32)
-        r = lax.sub(lax.sub(theta, lax.mul(kf, pio2_hi)), lax.mul(kf, pio2_lo))
-        r2 = lax.mul(r, r)
+        r = lax.sub(lax.sub(theta, sep(kf, pio2_hi)), sep(kf, pio2_lo))
+        r2 = sep(r, r)
         sin_r = lax.add(
             r,
-            lax.mul(
-                r, lax.mul(r2, lax.add(s1, lax.mul(r2, lax.add(s2, lax.mul(r2, s3)))))
-            ),
+            sep(r, sep(r2, lax.add(s1, sep(r2, lax.add(s2, sep(r2, s3)))))),
         )
         cos_r = lax.add(
             jnp.float32(1.0),
-            lax.mul(
+            sep(
                 r2,
-                lax.add(jnp.float32(-0.5), lax.mul(r2, lax.add(c2, lax.mul(r2, c3)))),
+                lax.add(jnp.float32(-0.5), sep(r2, lax.add(c2, sep(r2, c3)))),
             ),
         )
         q = k & jnp.int32(3)
@@ -633,9 +617,9 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         s16 = lax.add(s32[..., :16], s32[..., 16:])
         return tree16_jax(s16)
 
-    # Precompute RoPE inverse frequencies (32 values) once on TPU
+    # Precompute RoPE inverse frequencies (32 values) once
     j_idx = jnp.arange(32, dtype=jnp.float32)
-    y_rf = lax.mul(j_idx, u2f(rope_neg_step_u32))
+    y_rf = sep(j_idx, u2f(rope_neg_step_u32))
     nf_rf = jnp.floor(lax.add(y_rf, jnp.float32(0.5)))
     ROPE_INV_FREQ = ldexp_jax(
         exp2_poly_jax(lax.sub(y_rf, nf_rf)), nf_rf.astype(jnp.int32)
@@ -661,7 +645,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         inv_rms = fdiv_cr_jax(
             jnp.float32(1.0), fsqrt_cr_jax(fma_f32(total, inv_d, jnp.float32(eps)))
         )
-        return lax.mul(lax.mul(x, inv_rms[:, None]), w[None, :])
+        return sep(sep(x, inv_rms[:, None]), w[None, :])
 
     def e8m0_quantize_batch(x, nb):
         # x: [B, nb*32] -> (scales [B, nb], q_i8 [B, nb, 32])
@@ -679,9 +663,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         s_exp = be - jnp.uint32(6)
         sc = jnp.where(zero_blk, jnp.float32(0.0), u2f(s_exp << jnp.uint32(23)))
         inv_sc = u2f((jnp.uint32(254) - s_exp) << jnp.uint32(23))
-        q = jnp.clip(
-            jnp.rint(lax.mul(xb, inv_sc[:, :, None])).astype(jnp.int32), -127, 127
-        )
+        q = jnp.clip(jnp.rint(sep(xb, inv_sc[:, :, None])).astype(jnp.int32), -127, 127)
         q = jnp.where(zero_blk[:, :, None], jnp.int32(0), q).astype(jnp.int8)
         return sc, q
 
@@ -691,15 +673,15 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         B_ = x_sc.shape[0]
 
         def blk_body(b, acc):
-            # Exact int8 x int8 -> int32 dot on TPU MXU!
+            # Exact int8 x int8 -> int32 dot for 32 bounded products
             dot_i32 = lax.dot_general(
                 x_q[:, b, :],
                 w_q[:, b, :],
                 (((1,), (1,)), ((), ())),
                 preferred_element_type=jnp.int32,
             )
-            s = lax.mul(x_sc[:, b][:, None], w_sc[:, b][None, :])
-            return lax.add(acc, lax.mul(s, dot_i32.astype(jnp.float32)))
+            s = sep(x_sc[:, b][:, None], w_sc[:, b][None, :])
+            return lax.add(acc, sep(s, dot_i32.astype(jnp.float32)))
 
         return lax.fori_loop(0, nb_, blk_body, jnp.zeros((B_, M_), dtype=jnp.float32))
 
@@ -707,14 +689,14 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         # vec: [B, n_h*64], positions: int32[B]
         B_ = vec.shape[0]
         v = vec.reshape(B_, n_h, 32, 2)
-        thetas = lax.mul(
+        thetas = sep(
             positions.astype(jnp.float32)[:, None], ROPE_INV_FREQ[None, :]
         )  # [B, 32]
         c, s = sincos_cw_jax(thetas)
         c, s = c[:, None, :], s[:, None, :]
         x0, x1 = v[..., 0], v[..., 1]
-        y0 = lax.sub(lax.mul(x0, c), lax.mul(x1, s))
-        y1 = lax.add(lax.mul(x0, s), lax.mul(x1, c))
+        y0 = lax.sub(sep(x0, c), sep(x1, s))
+        y1 = lax.add(sep(x0, s), sep(x1, c))
         return jnp.stack([y0, y1], axis=-1).reshape(B_, n_h * 64)
 
     def mha_pow2_single_tok(q_tok, Kl, Vl, cur_len):
@@ -738,9 +720,9 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
             z0 = jnp.int32(0)
             Kt = lax.dynamic_slice(Kh, (z0, c, z0), (n_heads, 16, 64))
             Vt = lax.dynamic_slice(Vh, (z0, c, z0), (n_heads, 16, 64))
-            dots = tree64_jax(lax.mul(q_tok[:, None, :], Kt))  # [9, 16]
-            sc = lax.mul(dots, inv_sqrt_d)
-            t = lax.mul(sc, log2e)
+            dots = tree64_jax(sep(q_tok[:, None, :], Kt))  # [9, 16]
+            sc = sep(dots, inv_sqrt_d)
+            t = sep(sc, log2e)
             nf = jnp.floor(lax.add(t, jnp.float32(0.5)))
             tn = jnp.where(valid[None, :], nf.astype(jnp.int32), jnp.int32(-1000000))
             tw_raw = jnp.where(
@@ -755,7 +737,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
             csum = tree16_jax(tw)  # [9]
             # tile_o[h, j] = tree16_k(tw[h, k] * Vt[h, k, j])
             prod_v = jnp.where(
-                valid[None, :, None], lax.mul(tw[:, :, None], Vt), jnp.float32(0.0)
+                valid[None, :, None], sep(tw[:, :, None], Vt), jnp.float32(0.0)
             )
             tile_o = tree16_jax(jnp.swapaxes(prod_v, 1, 2))  # [9, 64]
 
@@ -787,13 +769,13 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         )
         _, denom, acc = lax.fori_loop(0, n_tiles_max, tile_body, init_carry)
         inv_den = fdiv_cr_jax(jnp.float32(1.0), denom)
-        return lax.mul(acc, inv_den[:, None]).reshape(n_heads * 64)
+        return sep(acc, inv_den[:, None]).reshape(n_heads * 64)
 
     def embed_batch(toks):
         # toks: int32[B]
         sc = emb_sc_j[toks]  # [B, nb_d]
         q = emb_q_j[toks].astype(jnp.float32)  # [B, nb_d, 32]
-        return lax.mul(sc[:, :, None], q).reshape(toks.shape[0], D)
+        return sep(sc[:, :, None], q).reshape(toks.shape[0], D)
 
     def forward_layers(H, pos0, K_cache, V_cache):
         # H: [B, D], K_cache/V_cache: [30, 3, MAX_T, 64]
@@ -848,7 +830,7 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
             x2_sc, x2_q = e8m0_quantize_batch(x2, nb_d)
             Gate = q4_q8_linear_batch(wgs, wgq, x2_sc, x2_q)
             Up = q4_q8_linear_batch(wus, wuq, x2_sc, x2_q)
-            Ffn = lax.mul(lax.mul(Gate, sigmoid_poly_jax(Gate)), Up)
+            Ffn = sep(sep(Gate, sigmoid_poly_jax(Gate)), Up)
             f_sc, f_q = e8m0_quantize_batch(Ffn, nb_ff)
             Down = q4_q8_linear_batch(wds, wdq, f_sc, f_q)
             H_out = lax.add(H_mid, Down)
@@ -875,44 +857,29 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         _, K_cache, V_cache = forward_layers(H, pos0, K_cache, V_cache)
         return K_cache, V_cache
 
-    # Warmup JIT compilation
-    t_jit0 = time.perf_counter()
     K0 = jnp.zeros((n_layers, n_heads_kv, MAX_T, 64), dtype=jnp.float32)
     V0 = jnp.zeros((n_layers, n_heads_kv, MAX_T, 64), dtype=jnp.float32)
     p41 = jnp.asarray(PROMPT_41, dtype=jnp.int32)
-    nt_w, _lg_w, _Kw, _Vw = step_with_logits(p41, jnp.int32(0), K0, V0)
-    nt_w.block_until_ready()
-    _nt1, _lg1, _K1, _V1 = step_with_logits(p41[:1], jnp.int32(0), K0, V0)
-    _nt1.block_until_ready()
-    _Kn, _Vn = step_no_logits(p41[:1], jnp.int32(0), K0, V0)
-    _Kn.block_until_ready()
-    print(
-        f"JIT compiled 30L SmolLM2-135M TPU kernels in {time.perf_counter() - t_jit0:.2f}s",
-        flush=True,
-    )
 
     # 1. B=41 batched prefill + 24-token greedy decode
-    t0 = time.perf_counter()
     K_bat, V_bat = K0, V0
     next_tok, logits_bat, K_bat, V_bat = step_with_logits(
         p41, jnp.int32(0), K_bat, V_bat
     )
     next_tok.block_until_ready()
-    ms_prefill_bat = (time.perf_counter() - t0) * 1e3
 
     gen_bat = [int(next_tok.item())]
-    t0 = time.perf_counter()
+    scores_bat = [logits_bat]
     for g in range(1, N_GEN):
         tok_in = jnp.asarray([gen_bat[-1]], dtype=jnp.int32)
         next_tok, logits_bat, K_bat, V_bat = step_with_logits(
             tok_in, jnp.int32(len(PROMPT_41) + g - 1), K_bat, V_bat
         )
         gen_bat.append(int(next_tok.item()))
+        scores_bat.append(logits_bat)
     logits_bat.block_until_ready()
-    ms_decode = (time.perf_counter() - t0) * 1e3
 
-    # 2. B=1 sequential prefill + 24-token greedy decode (bit-exact batch-invariance proof!)
-    t0 = time.perf_counter()
+    # 2. B=1 sequential prefill + 24-token greedy decode
     K_seq, V_seq = K0, V0
     for p in range(len(PROMPT_41) - 1):
         K_seq, V_seq = step_no_logits(p41[p : p + 1], jnp.int32(p), K_seq, V_seq)
@@ -920,31 +887,34 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         p41[-1:], jnp.int32(len(PROMPT_41) - 1), K_seq, V_seq
     )
     next_tok.block_until_ready()
-    ms_prefill_seq = (time.perf_counter() - t0) * 1e3
 
     gen_seq = [int(next_tok.item())]
+    scores_seq = [logits_seq]
     for g in range(1, N_GEN):
         tok_in = jnp.asarray([gen_seq[-1]], dtype=jnp.int32)
         next_tok, logits_seq, K_seq, V_seq = step_with_logits(
             tok_in, jnp.int32(len(PROMPT_41) + g - 1), K_seq, V_seq
         )
         gen_seq.append(int(next_tok.item()))
+        scores_seq.append(logits_seq)
     logits_seq.block_until_ready()
 
-    # Pull results to host and compute exact 64-bit FNV-1a hashes
-    lg_seq_u = np.asarray(logits_seq, dtype=np.float32).view(np.uint32)
-    lg_bat_u = np.asarray(logits_bat, dtype=np.float32).view(np.uint32)
+    # Compare every choice. Keep the older hash of the last logit vector.
+    lg_seq_u = np.asarray(scores_seq, dtype=np.float32).view(np.uint32)
+    lg_bat_u = np.asarray(scores_bat, dtype=np.float32).view(np.uint32)
     k_seq_u = np.asarray(K_seq, dtype=np.float32).ravel().view(np.uint32)
     k_bat_u = np.asarray(K_bat, dtype=np.float32).ravel().view(np.uint32)
     v_seq_u = np.asarray(V_seq, dtype=np.float32).ravel().view(np.uint32)
     v_bat_u = np.asarray(V_bat, dtype=np.float32).ravel().view(np.uint32)
 
     diff_logits = int(np.sum(lg_seq_u != lg_bat_u))
-    diff_kv = int(np.sum((k_seq_u != k_bat_u) | (v_seq_u != v_bat_u)))
+    diff_k = int(np.count_nonzero(k_seq_u != k_bat_u))
+    diff_v = int(np.count_nonzero(v_seq_u != v_bat_u))
+    diff_kv = diff_k + diff_v
     tok_ok = gen_seq == gen_bat
 
     h_tok = fnv1a_u32_seq(gen_seq)
-    h_log = fnv1a_u32_seq(lg_seq_u.tolist())
+    h_log = fnv1a_u32_seq(lg_seq_u[-1].tolist())
     h_k30 = fnv1a_u32_seq(k_seq_u.tolist())
     h_v30 = fnv1a_u32_seq(v_seq_u.tolist())
 
@@ -955,26 +925,33 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
         and h_v30 == CANONICAL_SMOL["v30"]
     )
 
+    traces = {}
+    for label, tokens, scores, keys, values in (
+        ("seq", gen_seq, lg_seq_u, k_seq_u, v_seq_u),
+        ("bat", gen_bat, lg_bat_u, k_bat_u, v_bat_u),
+    ):
+        if scores.shape != (N_GEN, vocab) or any(
+            not np.all(np.isfinite(v.view(np.float32))) for v in (scores, keys, values)
+        ):
+            raise ValueError(f"invalid {label} output")
+        if not np.array_equal(np.argmax(scores.view(np.float32), axis=1), tokens):
+            raise ValueError(f"greedy choice mismatch for {label}")
+        data = b"".join(
+            np.asarray(v, dtype="<u4").tobytes() for v in (tokens, scores, keys, values)
+        )
+        traces[label] = hashlib.sha256(data).hexdigest()
+        if trace_prefix:
+            Path(f"{trace_prefix}-{label}.words").write_bytes(data)
     print(
-        f"TPU_SMOL_HASHES: tok={h_tok:016x} logits={h_log:016x} "
-        f"K30={h_k30:016x} V30={h_v30:016x} "
-        f"canonical={'EXACT_6SILICON_4VENDOR_MATCH' if canonical_ok else 'MISMATCH'}",
-        flush=True,
+        f"JAX {backend} legacy hashes match={canonical_ok}, same tokens={tok_ok}, "
+        f"word differences logits={diff_logits}, K={diff_k}, V={diff_v}"
     )
-    print(
-        f"TPU_SMOL_B1_VS_B41: tok={'EXACT' if tok_ok else 'DIFF'} "
-        f"logit_diffs={diff_logits}/{vocab} kv30_diffs={diff_kv}/{len(k_seq_u)}",
-        flush=True,
-    )
-    print(
-        f"TPU_SMOL_SPEED: prefill_seq={ms_prefill_seq:.2f} ms, "
-        f"prefill_B41={ms_prefill_bat:.2f} ms ({1000.0 * len(PROMPT_41) / ms_prefill_bat:.1f} tok/s), "
-        f"decode24={ms_decode:.2f} ms ({1000.0 * (N_GEN - 1) / ms_decode:.1f} tok/s)",
-        flush=True,
-    )
-    print("TPU_SMOL_TOKENS:", " ".join(str(t) for t in gen_seq), flush=True)
-
+    print("Trace SHA-256", traces)
     result = {
+        "schema": 2,
+        "jax": jax.__version__,
+        "trace_sha256": traces,
+        "trace_match": all(h == TRACE_SHA256 for h in traces.values()),
         "gguf_sha256": weights_sha,
         "backend": backend,
         "devices": [str(d) for d in devs],
@@ -990,20 +967,21 @@ def run_tpu_smol(gguf_path: str, json_out: str | None) -> dict:
             "tok_exact": tok_ok,
             "logit_diffs": diff_logits,
             "kv30_diffs": diff_kv,
-            "total_outputs": vocab + 2 * len(k_seq_u),
-        },
-        "speed": {
-            "prefill_seq_ms": round(ms_prefill_seq, 2),
-            "prefill_b41_ms": round(ms_prefill_bat, 2),
-            "prefill_b41_tok_s": round(1000.0 * len(PROMPT_41) / ms_prefill_bat, 1),
-            "decode24_ms": round(ms_decode, 2),
-            "decode24_tok_s": round(1000.0 * (N_GEN - 1) / ms_decode, 1),
+            "k_diffs": diff_k,
+            "v_diffs": diff_v,
+            "total_outputs": lg_seq_u.size + 2 * len(k_seq_u),
         },
         "tokens": gen_seq,
     }
     if json_out:
         Path(json_out).write_text(json.dumps(result, indent=2))
-    if not (canonical_ok and tok_ok and diff_logits == 0 and diff_kv == 0):
+    if not (
+        result["trace_match"]
+        and canonical_ok
+        and tok_ok
+        and diff_logits == 0
+        and diff_kv == 0
+    ):
         raise SystemExit(1)
     return result
 
@@ -1013,11 +991,12 @@ def main() -> None:
     p.add_argument("--dry-run-stdlib", action="store_true")
     p.add_argument("--gguf", default="/tmp/smol-bf16.gguf")
     p.add_argument("--json", default=None)
+    p.add_argument("--trace-prefix", help="write PREFIX-{seq,bat}.words")
     args = p.parse_args()
     if args.dry_run_stdlib:
         run_stdlib_dry_run()
     else:
-        run_tpu_smol(args.gguf, args.json)
+        run_tpu_smol(args.gguf, args.json, args.trace_prefix)
 
 
 if __name__ == "__main__":

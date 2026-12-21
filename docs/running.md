@@ -479,3 +479,11 @@ on the recorded CPU configuration. In a Git clone, `git show
 three commands with `--mode linear`, `rotate`, `both`, `post` or `all`
 to isolate the barrier interventions. The last variant should pass.
 The full traces remain in ignored `build/`.
+
+For the repaired scripts, C reference and mutation test, after preparing
+both model files, run
+
+```sh
+make build/smol-words
+PYTHON=$PWD/.local/jax/bin/python taskset -c 14,15 sh tests/inference/check-jax.sh
+```

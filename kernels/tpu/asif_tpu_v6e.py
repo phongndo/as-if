@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
-"""Google Cloud TPU v6e (Trillium) JAX/Pallas Bit-Exact Verification & Benchmark Suite (`as-if`).
+"""JAX probes for quantized inference, normalization and training.
 
-On Google Colab (TPU v6e / v5e):
-    python3 kernels/tpu/asif_tpu_v6e.py --json asif_tpu_v6e_evidence.json
-
-Local pre-validation on hosts without JAX/TPU (zero external dependencies):
-    python3 kernels/tpu/asif_tpu_v6e.py --dry-run-stdlib
-
-Enforces strict IEEE-754 binary32 semantics on TPU MXU/VPU:
-  - jax.config.update("jax_default_matmul_precision", "highest")
-  - Explicit binary32 lax.mul / lax.add / lax.div / lax.sqrt / lax.bitcast_convert_type
-  - Zero BF16 MXU truncation in canonical Q4_0 x Q8_0 / RMSNorm / Online Softmax / Transformer paths
-  - Verifies 0 BIT DIFFERENCES against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU,
-    Apple M5 Pro ARM64 SDOT, Apple M5 Pro Metal 4 GPU, and NVIDIA H100 SM_90!
+Use --dry-run-stdlib for a small CPU smoke test. Normal runs record the
+selected device, compare fixed hashes, and probe shape sensitivity of
+matmul. These checks do not imply IEEE behavior on other inputs or devices.
+See docs/inference-audit.md for operation-level tests and limitations.
 """
 
 from __future__ import annotations
@@ -24,7 +16,6 @@ import math
 import platform
 import struct
 import sys
-import time
 from pathlib import Path
 
 # Canonical 5-silicon reference hashes (AMD Zen 5, RDNA 2, Apple M5 Pro ARM64 & Metal 4, NVIDIA H100)
@@ -180,7 +171,8 @@ def run_stdlib_dry_run() -> dict:
             if ax > 0x7F800000
             else ((u + 0x7FFF + ((u >> 16) & 1)) >> 16) & 0xFFFF
         )
-        assert got == exp, f"BF16 mismatch for {u:#x}: got {got:#x} exp {exp:#x}"
+        if not (got == exp):
+            raise ValueError(f"BF16 mismatch for {u:#x}: got {got:#x} exp {exp:#x}")
 
     # 2. Exact hypot(x, y) < r (binary64 Sterbenz)
     def hypot_lt(x: float, y: float, r: float) -> bool:
@@ -200,9 +192,12 @@ def run_stdlib_dry_run() -> dict:
             return False
         return (r - a) * (r + a) - b * b > 0.0
 
-    assert not hypot_lt(3.0, 4.0, 5.0)
-    assert hypot_lt(1e-40, 1e-40, 5.0)
-    assert not hypot_lt(float("inf"), float("nan"), 5.0)
+    if hypot_lt(3.0, 4.0, 5.0):
+        raise ValueError("failed check: not hypot_lt(3.0, 4.0, 5.0)")
+    if not (hypot_lt(1e-40, 1e-40, 5.0)):
+        raise ValueError("failed check: hypot_lt(1e-40, 1e-40, 5.0)")
+    if hypot_lt(float("inf"), float("nan"), 5.0):
+        raise ValueError("failed check: not hypot_lt(float('inf'), float('nan'), 5.0)")
 
     # 3. Power-of-Two Online Softmax (2048 scores -> canonical hash 5c53b4e5dc8cbbfc)
     c7, c6, c5, c4, c3, c2, c1 = [
@@ -273,7 +268,8 @@ def run_stdlib_dry_run() -> dict:
             out[base + k] = f32(out[base + k] * inv_s)
 
     h_sm = fnv1a_bytes_f32_list(out)
-    assert h_sm == CANONICAL_HASHES["online_softmax_2048"], f"Softmax: {h_sm:016x}"
+    if not (h_sm == CANONICAL_HASHES["online_softmax_2048"]):
+        raise ValueError(f"Softmax: {h_sm:016x}")
 
     # 4. 32-lane canonical RMSNorm (D=4096 -> 46382772b7ce9e42)
     rx, rw = gen_rmsnorm_lists(4096)
@@ -291,7 +287,8 @@ def run_stdlib_dry_run() -> dict:
     inv_rms = f32(1.0 / f32(math.sqrt(f32(total * f32(1.0 / 4096.0) + f32(1e-5)))))
     ry = [f32(f32(rx[i] * inv_rms) * rw[i]) for i in range(4096)]
     h_rms = fnv1a_f32_list(ry)
-    assert h_rms == CANONICAL_HASHES["rmsnorm32_4096"], f"RMSNorm: {h_rms:016x}"
+    if not (h_rms == CANONICAL_HASHES["rmsnorm32_4096"]):
+        raise ValueError(f"RMSNorm: {h_rms:016x}")
 
     # 5. FP8 E4M3 exact INT64 dot (4096 -> 0x488d1106)
     def e4m3_to_int512(byte: int) -> int:
@@ -311,10 +308,11 @@ def run_stdlib_dry_run() -> dict:
             b2 |= 0x80
         acc64 += e4m3_to_int512(b1) * e4m3_to_int512(b2)
     fp8_u = f32_to_u32(f32(f32(float(acc64)) * u32_to_f32(0x36800000)))
-    assert fp8_u == CANONICAL_HASHES["fp8_e4m3_4096"], f"FP8: {fp8_u:08x}"
+    if not (fp8_u == CANONICAL_HASHES["fp8_e4m3_4096"]):
+        raise ValueError(f"FP8: {fp8_u:08x}")
 
     print(
-        f"[TPU Dry-Run stdlib] BF16=PASS | hypot_lt=PASS | OnlineSoftmax={h_sm:016x} | "
+        f"[CPU stdlib] BF16=PASS | hypot_lt=PASS | OnlineSoftmax={h_sm:016x} | "
         f"RMSNorm32={h_rms:016x} | FP8={fp8_u:08x} (EXACT match Zen 5 / RDNA 2 / M5 Pro / H100!)"
     )
     return {
@@ -329,7 +327,7 @@ def run_stdlib_dry_run() -> dict:
 
 
 # =============================================================================
-# 2. Google Cloud TPU v6e (JAX / XLA / Pallas) Full Bit-Exact Suite
+# 2. Fixed examples on the selected JAX device
 # =============================================================================
 def run_jax_tpu_suite(json_out: str | None) -> dict:
     import jax  # ty: ignore[import-not-found]
@@ -349,8 +347,13 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     backend = jax.default_backend()
     f64_probe = bool((jnp.float64(1.0) + jnp.float64(1e-12) != jnp.float64(1.0)).item())
     print(
-        f"as-if TPU JAX Suite: backend={backend}, devices={[str(d) for d in devs]}, f64={f64_probe}"
+        f"as-if JAX run: backend={backend}, devices={[str(d) for d in devs]}, f64={f64_probe}"
     )
+
+    # A distinct binary32 rounding is required at these products. Check
+    # lowered code on each backend. This does not change its FTZ mode.
+    def sep(a, b):
+        return lax.optimization_barrier(lax.mul(a, b))
 
     def u2f(u):
         return lax.bitcast_convert_type(jnp.asarray(u, dtype=jnp.uint32), jnp.float32)
@@ -358,27 +361,25 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     def f2u(x):
         return lax.bitcast_convert_type(x.astype(jnp.float32), jnp.uint32)
 
-    # Pure-FP32 Veltkamp/Dekker exact TwoProd (works even if TPU lacks hardware f64!)
+    # Restricted-domain residual. Splitting can overflow or underflow.
     def twoprod_f32(a, b):
         if f64_probe:
-            p = lax.mul(a, b)
+            p = sep(a, b)
             e = (
                 a.astype(jnp.float64) * b.astype(jnp.float64) - p.astype(jnp.float64)
             ).astype(jnp.float32)
             return p, e
-        p = lax.mul(a, b)
+        p = sep(a, b)
         c = jnp.float32(4097.0)
-        ca = lax.mul(c, a)
+        ca = sep(c, a)
         ah = lax.sub(ca, lax.sub(ca, a))
         al = lax.sub(a, ah)
-        cb = lax.mul(c, b)
+        cb = sep(c, b)
         bh = lax.sub(cb, lax.sub(cb, b))
         bl = lax.sub(b, bh)
         e = lax.add(
-            lax.add(
-                lax.add(lax.sub(lax.mul(ah, bh), p), lax.mul(ah, bl)), lax.mul(al, bh)
-            ),
-            lax.mul(al, bl),
+            lax.add(lax.add(lax.sub(sep(ah, bh), p), sep(ah, bl)), sep(al, bh)),
+            sep(al, bl),
         )
         return p, e
 
@@ -404,11 +405,12 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         return exact_sign3_f32(s1, s2, lax.add(e1, e2))
 
     def fma_f32(a, b, c):
+        # Binary64 intermediates can double round. See docs/jax-audit.md.
         if f64_probe:
             return (
                 a.astype(jnp.float64) * b.astype(jnp.float64) + c.astype(jnp.float64)
             ).astype(jnp.float32)
-        # Pure-FP32 Boldo-Melquiond exact RNE FMA (0 ULP, zero f64!)
+        # Compensated path requires representable residuals.
         p_hi, p_lo = twoprod_f32(a, b)
         s_hi, s_lo = twosum_f32(p_hi, c)
         t_hi, t_lo = twosum_f32(s_lo, p_lo)
@@ -440,7 +442,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         for _ in range(3):
             p, e = twoprod_f32(b1, r)
             r = fma_f32(r, lax.sub(lax.sub(jnp.float32(1.0), p), e), r)
-        q = lax.mul(a1, r)
+        q = sep(a1, r)
         p, e = twoprod_f32(q, b1)
         q = fma_f32(lax.sub(lax.sub(a1, p), e), r, q)
         p, e = twoprod_f32(q, b1)
@@ -452,9 +454,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         pos_r = res > jnp.float32(0.0)
         lo_end = jnp.where(neg_r, qn, q)
         hi_end = jnp.where(neg_r, q, qp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        h = sep(jnp.float32(0.5), lax.sub(hi_end, lo_end))
         s_hi, s_lo = twoprod_f32(lo_end, b1)
-        rm = exact_sign3_f32(lax.sub(s_hi, a1), lax.mul(h, b1), s_lo)
+        rm = exact_sign3_f32(lax.sub(s_hi, a1), sep(h, b1), s_lo)
         q_odd = (qu & jnp.uint32(1)) != 0
         step_dn = neg_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
         step_up = pos_r & ((rm < jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & q_odd))
@@ -485,12 +487,12 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         )
         a = u2f(ua)
         y = u2f(jnp.uint32(0x5F375A86) - (ua >> jnp.uint32(1)))
-        ha = lax.mul(jnp.float32(0.5), a)
+        ha = sep(jnp.float32(0.5), a)
         for _ in range(3):
-            y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
-        s = lax.mul(a, y)
+            y = sep(y, fma_f32(-ha, sep(y, y), jnp.float32(1.5)))
+        s = sep(a, y)
         p, pe = twoprod_f32(s, s)
-        s = fma_f32(lax.mul(jnp.float32(0.5), y), lax.sub(lax.sub(a, p), pe), s)
+        s = fma_f32(sep(jnp.float32(0.5), y), lax.sub(lax.sub(a, p), pe), s)
         p, pe = twoprod_f32(s, s)
         res = exact_sign3_f32(lax.sub(p, a), pe, jnp.float32(0.0))
         su = f2u(s)
@@ -500,13 +502,13 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         neg_r = res < jnp.float32(0.0)
         lo_end = jnp.where(pos_r, sn, s)
         hi_end = jnp.where(pos_r, s, sp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        h = sep(jnp.float32(0.5), lax.sub(hi_end, lo_end))
         q_hi, q_lo = twoprod_f32(lo_end, lo_end)
         rm = exact_sign4_f32(
             lax.sub(q_hi, a),
-            lax.mul(lax.mul(jnp.float32(2.0), lo_end), h),
+            sep(sep(jnp.float32(2.0), lo_end), h),
             q_lo,
-            lax.mul(h, h),
+            sep(h, h),
         )
         s_odd = (su & jnp.uint32(1)) != 0
         step_dn = pos_r & ((rm > jnp.float32(0.0)) | ((rm == jnp.float32(0.0)) & s_odd))
@@ -534,7 +536,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
                 0x3F317218,
             )
         ]
-        f2 = lax.mul(f, f)
+        f2 = sep(f, f)
         p23 = fma_f32(c3, f, c2)
         p45 = fma_f32(c5, f, c4)
         p67 = fma_f32(c7, f, c6)
@@ -544,7 +546,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
     def sigmoid_poly_jax(x):
         log2e = u2f(0x3FB8AA3B)
-        y = lax.mul(-x, log2e)
+        y = sep(-x, log2e)
         nf = jnp.floor(lax.add(y, jnp.float32(0.5)))
         e = ldexp_jax(exp2_poly_jax(lax.sub(y, nf)), nf.astype(jnp.int32))
         val = fdiv_cr_jax(jnp.float32(1.0), lax.add(jnp.float32(1.0), e))
@@ -560,25 +562,25 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         pio2_lo = u2f(0x37354443)
         s1, s2, s3 = u2f(0xBE2AAAAA), u2f(0x3C088889), u2f(0xB9500D01)
         c2, c3 = u2f(0x3D2AAAAB), u2f(0xBAB60B61)
-        kf = jnp.rint(lax.mul(theta, inv_pio2))
+        kf = jnp.rint(sep(theta, inv_pio2))
         k = kf.astype(jnp.int32)
-        r = lax.sub(lax.sub(theta, lax.mul(kf, pio2_hi)), lax.mul(kf, pio2_lo))
-        r2 = lax.mul(r, r)
+        r = lax.sub(lax.sub(theta, sep(kf, pio2_hi)), sep(kf, pio2_lo))
+        r2 = sep(r, r)
         sin_r = lax.add(
             r,
-            lax.mul(
+            sep(
                 r,
-                lax.mul(
+                sep(
                     r2,
-                    lax.add(s1, lax.mul(r2, lax.add(s2, lax.mul(r2, s3)))),
+                    lax.add(s1, sep(r2, lax.add(s2, sep(r2, s3)))),
                 ),
             ),
         )
         cos_r = lax.add(
             jnp.float32(1.0),
-            lax.mul(
+            sep(
                 r2,
-                lax.add(jnp.float32(-0.5), lax.mul(r2, lax.add(c2, lax.mul(r2, c3)))),
+                lax.add(jnp.float32(-0.5), sep(r2, lax.add(c2, sep(r2, c3)))),
             ),
         )
         q = k & jnp.int32(3)
@@ -628,14 +630,14 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         )
         a = u2f(ua)
         y = u2f(jnp.uint32(0x5F375A86) - (ua >> jnp.uint32(1)))
-        ha = lax.mul(jnp.float32(0.5), a)
-        y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
-        y = lax.mul(y, fma_f32(-ha, lax.mul(y, y), jnp.float32(1.5)))
+        ha = sep(jnp.float32(0.5), a)
+        y = sep(y, fma_f32(-ha, sep(y, y), jnp.float32(1.5)))
+        y = sep(y, fma_f32(-ha, sep(y, y), jnp.float32(1.5)))
         y2_hi, y2_lo = twoprod_f32(y, y)
         ay2_hi, ay2_lo = twoprod_f32(a, y2_hi)
         ay2_lo = fma_f32(a, y2_lo, ay2_lo)
         r = lax.sub(lax.sub(jnp.float32(1.0), ay2_hi), ay2_lo)
-        y = fma_f32(lax.mul(jnp.float32(0.5), y), r, y)
+        y = fma_f32(sep(jnp.float32(0.5), y), r, y)
         p_hi, p_lo = twoprod_f32(y, y)
         q_hi, q_lo = twoprod_f32(a, p_hi)
         q_lo = fma_f32(a, p_lo, q_lo)
@@ -647,11 +649,11 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         neg_r = res < jnp.float32(0.0)
         lo_end = jnp.where(pos_r, yn, y)
         hi_end = jnp.where(pos_r, y, yp)
-        h = lax.mul(jnp.float32(0.5), lax.sub(hi_end, lo_end))
+        h = sep(jnp.float32(0.5), lax.sub(hi_end, lo_end))
         s_hi, s_lo = twoprod_f32(lo_end, lo_end)
-        c1 = lax.mul(lax.mul(jnp.float32(2.0), lo_end), h)
+        c1 = sep(sep(jnp.float32(2.0), lo_end), h)
         t_hi = lax.add(s_hi, c1)
-        t_lo = lax.add(lax.add(lax.add(lax.sub(s_hi, t_hi), c1), s_lo), lax.mul(h, h))
+        t_lo = lax.add(lax.add(lax.add(lax.sub(s_hi, t_hi), c1), s_lo), sep(h, h))
         am_hi, am_lo = twoprod_f32(a, t_hi)
         am_lo = fma_f32(a, t_lo, am_lo)
         rm = lax.add(lax.sub(am_hi, jnp.float32(1.0)), am_lo)
@@ -670,7 +672,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
         def step(carry, chunk):
             run_e, run_sum, first = carry
-            t = lax.mul(chunk, log2e)
+            t = sep(chunk, log2e)
             nf = jnp.floor(lax.add(t, jnp.float32(0.5)))
             tn = nf.astype(jnp.int32)
             tw = exp2_poly_jax(lax.sub(t, nf))
@@ -688,7 +690,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         )
         inv = fdiv_cr_jax(jnp.float32(1.0), final_sum)
         inv_s = scale_pow2_down_jax(inv, final_e - all_ce)[:, None]
-        return lax.mul(all_tw, inv_s).reshape(n)
+        return sep(all_tw, inv_s).reshape(n)
 
     @jax.jit
     def rmsnorm32_batch_jax(x, w, eps=None):
@@ -711,7 +713,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         inv_rms = fdiv_cr_jax(
             jnp.float32(1.0), fsqrt_cr_jax(fma_f32(total, inv_d, eps_f))
         )
-        return lax.mul(lax.mul(x, inv_rms[:, None]), w[None, :])
+        return sep(sep(x, inv_rms[:, None]), w[None, :])
 
     @jax.jit
     def e8m0_quant_jax(x):
@@ -726,7 +728,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         x_sc = jnp.where(zero_mask, jnp.float32(0.0), u2f(s_exp << jnp.uint32(23)))
         inv_s = u2f((jnp.uint32(254) - s_exp) << jnp.uint32(23))
         q = jnp.clip(
-            jnp.rint(lax.mul(xb, inv_s[..., None])).astype(jnp.int32), -127, 127
+            jnp.rint(sep(xb, inv_s[..., None])).astype(jnp.int32), -127, 127
         ).astype(jnp.int8)
         q = jnp.where(zero_mask[..., None], jnp.int8(0), q)
         return x_sc, q
@@ -749,8 +751,8 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
         def step(acc, args):
             d_bm, ws_m, xs_b = args
-            sc = lax.mul(ws_m[None, :], xs_b[:, None])
-            return lax.add(acc, lax.mul(sc, d_bm)), None
+            sc = sep(ws_m[None, :], xs_b[:, None])
+            return lax.add(acc, sep(sc, d_bm)), None
 
         y, _ = lax.scan(
             step,
@@ -775,9 +777,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             safe_idx = jnp.minimum(idx, max_t - 1)
             kt = K[:, safe_idx, :]  # [NH, 16, 64]
             vt = V[:, safe_idx, :]  # [NH, 16, 64]
-            prod = lax.mul(Q[:, :, None, :], kt[None, :, :, :])  # [B, NH, 16, 64]
-            sc = lax.mul(tree64_jax(prod), inv_sqrt_d)  # [B, NH, 16]
-            t = lax.mul(sc, log2e)
+            prod = sep(Q[:, :, None, :], kt[None, :, :, :])  # [B, NH, 16, 64]
+            sc = sep(tree64_jax(prod), inv_sqrt_d)  # [B, NH, 16]
+            t = sep(sc, log2e)
             nf = jnp.floor(lax.add(t, jnp.float32(0.5)))
             tn = jnp.where(
                 valid[None, None, :], nf.astype(jnp.int32), jnp.int32(-1000000)
@@ -794,7 +796,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             csum = tree16_jax(tw)  # [B, NH]
             wv = jnp.where(
                 valid[None, None, :, None],
-                lax.mul(tw[..., None], vt[None, :, :, :]),
+                sep(tw[..., None], vt[None, :, :, :]),
                 jnp.float32(0.0),
             )
             tile_o = tree16_jax(wv.transpose(0, 1, 3, 2))  # [B, NH, 64]
@@ -820,17 +822,18 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             ),
             jnp.arange(n_tiles, dtype=jnp.int32),
         )
-        return lax.mul(acc, fdiv_cr_jax(jnp.float32(1.0), denom)[..., None])
+        return sep(acc, fdiv_cr_jax(jnp.float32(1.0), denom)[..., None])
 
     # ---- 1. BF16 RNE ----
     bf_in = jnp.array(
         [0x00010000, 0x3F808000, 0x3F818000, 0x7FC00001], dtype=jnp.uint32
     )
     bf_got = np.asarray(bf16_rne_jax(bf_in)).tolist()
-    assert bf_got == [0x0001, 0x3F80, 0x3F82, 0x7FC0], f"BF16 mismatch: {bf_got}"
-    print("  [1/8] TPU BF16 RNE (incl 0x00010000 -> 0x0001): PASS")
+    if not (bf_got == [1, 16256, 16258, 32704]):
+        raise ValueError(f"BF16 mismatch: {bf_got}")
+    print("  [1/8] BF16 RNE (incl 0x00010000 -> 0x0001): PASS")
 
-    # ---- 2. cr_rsqrtf + fdiv_cr + fsqrt_cr (pure-FP32 0-ULP vs TPU lax.rsqrt/div/sqrt!) ----
+    # ---- 2. cr_rsqrtf + fdiv_cr + fsqrt_cr vs lax.rsqrt/div/sqrt ----
     rsq_u = np.arange(0x3F800000, 0x3F800000 + 65536, dtype=np.uint32)
     rsq_x = jnp.asarray(rsq_u.view(np.float32))
     rsq_asif = np.asarray(cr_rsqrtf_jax(rsq_x).block_until_ready())
@@ -860,38 +863,32 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     rcp_err_lax = int(np.sum(rcp_lax.view(np.uint32) != rcp_ref.view(np.uint32)))
     sq_err_asif = int(np.sum(sq_asif.view(np.uint32) != sq_ref.view(np.uint32)))
     sq_err_lax = int(np.sum(sq_lax.view(np.uint32) != sq_ref.view(np.uint32)))
-    assert rsq_err_asif == 0, f"cr_rsqrtf errors on TPU: {rsq_err_asif}"
-    assert rcp_err_asif == 0, f"fdiv_cr errors on TPU: {rcp_err_asif}"
-    assert sq_err_asif == 0, f"fsqrt_cr errors on TPU: {sq_err_asif}"
+    if not (rsq_err_asif == 0):
+        raise ValueError(f"cr_rsqrtf errors: {rsq_err_asif}")
+    if not (rcp_err_asif == 0):
+        raise ValueError(f"fdiv_cr errors: {rcp_err_asif}")
+    if not (sq_err_asif == 0):
+        raise ValueError(f"fsqrt_cr errors: {sq_err_asif}")
     print(
-        f"  [2/8] TPU 0-ULP EFT (65536): rsqrt as-if={rsq_err_asif} vs lax.rsqrt={rsq_err_lax} & 1/sqrt={rsq_err_div} | "
+        f"  [2/8] binary32 probes (65536): rsqrt as-if={rsq_err_asif} vs lax.rsqrt={rsq_err_lax} & 1/sqrt={rsq_err_div} | "
         f"1/x as-if={rcp_err_asif} vs lax.div={rcp_err_lax} | sqrt as-if={sq_err_asif} vs lax.sqrt={sq_err_lax}: PASS"
     )
 
-    # ---- 3. Power-of-Two Online Softmax (5c53b4e5dc8cbbfc) + bench vs jax.nn.softmax ----
+    # ---- 3. Power-of-Two Online Softmax (5c53b4e5dc8cbbfc) vs jax.nn.softmax ----
     sc_np = np.asarray(gen_scores_list(2048, 0x20261219A51F0001), dtype=np.float32)
     sc_j = jnp.asarray(sc_np)
     out_j = online_softmax_pow2_jax(sc_j).block_until_ready()
     h_sm = fnv1a_bytes_f32_list(np.asarray(out_j))
-    assert h_sm == CANONICAL_HASHES["online_softmax_2048"], f"Softmax: {h_sm:016x}"
+    if not (h_sm == CANONICAL_HASHES["online_softmax_2048"]):
+        raise ValueError(f"Softmax: {h_sm:016x}")
     jax_sm = jax.jit(jax.nn.softmax)
     ref_jax = jax_sm(sc_j).block_until_ready()
     jax_diffs = int(
         np.sum(np.asarray(out_j).view(np.uint32) != np.asarray(ref_jax).view(np.uint32))
     )
-    for _ in range(5):
-        online_softmax_pow2_jax(sc_j).block_until_ready()
-        jax_sm(sc_j).block_until_ready()
-    t0 = time.perf_counter()
-    for _ in range(50):
-        online_softmax_pow2_jax(sc_j).block_until_ready()
-    us_asif = (time.perf_counter() - t0) * 1e6 / 50.0
-    t0 = time.perf_counter()
-    for _ in range(50):
-        jax_sm(sc_j).block_until_ready()
-    us_jax = (time.perf_counter() - t0) * 1e6 / 50.0
     print(
-        f"  [3/8] TPU OnlineSoftmax(2048)={h_sm:016x} (0/2048 diffs) | as-if={us_asif:.1f}us vs jax={us_jax:.1f}us (jax_diffs={jax_diffs}/2048): PASS"
+        f"  [3/8] OnlineSoftmax(2048) hash={h_sm:016x} "
+        f"word differences vs jax.nn.softmax={jax_diffs}/2048"
     )
 
     # ---- 4. 32-Lane Canonical RMSNorm (D=4096 -> 46382772b7ce9e42) ----
@@ -900,8 +897,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     rw_j = jnp.asarray(np.asarray(rw_l, dtype=np.float32))
     ry_j = rmsnorm32_batch_jax(rx_j, rw_j).block_until_ready()
     h_rms = fnv1a_f32_list(np.asarray(ry_j)[0])
-    assert h_rms == CANONICAL_HASHES["rmsnorm32_4096"], f"RMSNorm: {h_rms:016x}"
-    print(f"  [4/8] TPU RMSNorm32(4096)={h_rms:016x} (0/4096 diffs): PASS")
+    if not (h_rms == CANONICAL_HASHES["rmsnorm32_4096"]):
+        raise ValueError(f"RMSNorm: {h_rms:016x}")
+    print(f"  [4/8] RMSNorm32(4096)={h_rms:016x}: PASS")
 
     # ---- 5. Q4_0 x Q8_0 Linear (M=1024, K=4096 -> 88f781674f057025) ----
     m_q4, nb_q4 = 1024, 128
@@ -957,8 +955,9 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         jnp.asarray(x_qs_np),
     ).block_until_ready()
     h_q4 = fnv1a_f32_list(np.asarray(y_q4)[0])
-    assert h_q4 == CANONICAL_HASHES["q4_q8_1024x4096"], f"Q4xQ8: {h_q4:016x}"
-    print(f"  [5/8] TPU Q4_0 x Q8_0 (1024x4096)={h_q4:016x} (0/1024 diffs): PASS")
+    if not (h_q4 == CANONICAL_HASHES["q4_q8_1024x4096"]):
+        raise ValueError(f"Q4xQ8: {h_q4:016x}")
+    print(f"  [5/8] Q4_0 x Q8_0 (1024x4096)={h_q4:016x}: PASS")
 
     # ---- 6. Complete 8-Stage Llama-3 Transformer Layer (B=16) ----
     def mk_q4_np(rows, nb, seed):
@@ -1019,7 +1018,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         qsc, qqs = e8m0_quant_jax(x2)
         g = q4_q8_linear_jax(wg[0], wg[1], qsc, qqs)
         u = q4_q8_linear_jax(wu[0], wu[1], qsc, qqs)
-        ffn = lax.mul(lax.mul(g, sigmoid_poly_jax(g)), u)
+        ffn = sep(sep(g, sigmoid_poly_jax(g)), u)
         qsc, qqs = e8m0_quant_jax(ffn)
         o2 = q4_q8_linear_jax(wd[0], wd[1], qsc, qqs)
         h_out = lax.add(hm, o2)
@@ -1034,16 +1033,16 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     h_tf_log = fnv1a_f32_list(tf_log_np[0])
     h_tf_allb = fnv1a_f32_list(tf_h_np.ravel())
     tf_tok = int(np.argmax(tf_log_np[0]))
-    assert h_tf_h == CANONICAL_HASHES["transformer_hidden"], f"TF h: {h_tf_h:016x}"
-    assert h_tf_log == CANONICAL_HASHES["transformer_logits"], (
-        f"TF log: {h_tf_log:016x}"
-    )
-    assert h_tf_allb == CANONICAL_HASHES["transformer_all_b_h"], (
-        f"TF B: {h_tf_allb:016x}"
-    )
-    assert tf_tok == CANONICAL_HASHES["transformer_tok0"], f"TF tok: {tf_tok}"
+    if not (h_tf_h == CANONICAL_HASHES["transformer_hidden"]):
+        raise ValueError(f"TF h: {h_tf_h:016x}")
+    if not (h_tf_log == CANONICAL_HASHES["transformer_logits"]):
+        raise ValueError(f"TF log: {h_tf_log:016x}")
+    if not (h_tf_allb == CANONICAL_HASHES["transformer_all_b_h"]):
+        raise ValueError(f"TF B: {h_tf_allb:016x}")
+    if not (tf_tok == CANONICAL_HASHES["transformer_tok0"]):
+        raise ValueError(f"TF tok: {tf_tok}")
     print(
-        f"  [6/8] TPU TransformerLayer B=16: h={h_tf_h:016x} log={h_tf_log:016x} allB={h_tf_allb:016x} tok={tf_tok}: PASS"
+        f"  [6/8] TransformerLayer B=16: h={h_tf_h:016x} log={h_tf_log:016x} allB={h_tf_allb:016x} tok={tf_tok}: PASS"
     )
 
     # ---- 7. 32-Step Autoregressive RoPE + Live KV-Cache Decode ----
@@ -1052,7 +1051,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     wv = mk_q4_np(D, NBD, 0x1AA1)
     neg_step = u2f(0xBED49A78)
     j32 = jnp.arange(32, dtype=jnp.float32)
-    rope_y = lax.mul(j32, neg_step)
+    rope_y = sep(j32, neg_step)
     rope_nf = jnp.floor(lax.add(rope_y, jnp.float32(0.5)))
     inv_freqs = ldexp_jax(
         exp2_poly_jax(lax.sub(rope_y, rope_nf)), rope_nf.astype(jnp.int32)
@@ -1068,20 +1067,20 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             q = q4_q8_linear_jax(wq[0], wq[1], qsc, qqs).reshape(NH, 32, 2)
             k = q4_q8_linear_jax(wk[0], wk[1], qsc, qqs).reshape(NH, 32, 2)
             v = q4_q8_linear_jax(wv[0], wv[1], qsc, qqs).reshape(NH, 64)
-            c, s = sincos_cw_jax(lax.mul(pos.astype(jnp.float32), inv_freqs))
+            c, s = sincos_cw_jax(sep(pos.astype(jnp.float32), inv_freqs))
             q0, q1 = q[:, :, 0], q[:, :, 1]
             q_rot = jnp.stack(
                 [
-                    lax.sub(lax.mul(q0, c[None, :]), lax.mul(q1, s[None, :])),
-                    lax.add(lax.mul(q0, s[None, :]), lax.mul(q1, c[None, :])),
+                    lax.sub(sep(q0, c[None, :]), sep(q1, s[None, :])),
+                    lax.add(sep(q0, s[None, :]), sep(q1, c[None, :])),
                 ],
                 axis=-1,
             ).reshape(1, NH, 64)
             k0, k1 = k[:, :, 0], k[:, :, 1]
             k_rot = jnp.stack(
                 [
-                    lax.sub(lax.mul(k0, c[None, :]), lax.mul(k1, s[None, :])),
-                    lax.add(lax.mul(k0, s[None, :]), lax.mul(k1, c[None, :])),
+                    lax.sub(sep(k0, c[None, :]), sep(k1, s[None, :])),
+                    lax.add(sep(k0, s[None, :]), sep(k1, c[None, :])),
                 ],
                 axis=-1,
             ).reshape(NH, 64)
@@ -1095,7 +1094,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             qsc, qqs = e8m0_quant_jax(x2)
             g = q4_q8_linear_jax(wg[0], wg[1], qsc, qqs)
             u = q4_q8_linear_jax(wu[0], wu[1], qsc, qqs)
-            ffn = lax.mul(lax.mul(g, sigmoid_poly_jax(g)), u)
+            ffn = sep(sep(g, sigmoid_poly_jax(g)), u)
             qsc, qqs = e8m0_quant_jax(ffn)
             o2 = q4_q8_linear_jax(wd[0], wd[1], qsc, qqs)
             h_out = lax.add(hm, o2)
@@ -1120,15 +1119,19 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
     h_ar_k = fnv1a_f32_list(np.asarray(ar_k.block_until_ready()).ravel())
     h_ar_v = fnv1a_f32_list(np.asarray(ar_v.block_until_ready()).ravel())
     h_ar_h = fnv1a_f32_list(np.asarray(ar_h.block_until_ready()))
-    assert h_ar_tok == CANONICAL_HASHES["autoreg_tok"], f"AR tok: {h_ar_tok:016x}"
-    assert h_ar_k == CANONICAL_HASHES["autoreg_k_cache"], f"AR K: {h_ar_k:016x}"
-    assert h_ar_v == CANONICAL_HASHES["autoreg_v_cache"], f"AR V: {h_ar_v:016x}"
-    assert h_ar_h == CANONICAL_HASHES["autoreg_final_h"], f"AR h: {h_ar_h:016x}"
+    if not (h_ar_tok == CANONICAL_HASHES["autoreg_tok"]):
+        raise ValueError(f"AR tok: {h_ar_tok:016x}")
+    if not (h_ar_k == CANONICAL_HASHES["autoreg_k_cache"]):
+        raise ValueError(f"AR K: {h_ar_k:016x}")
+    if not (h_ar_v == CANONICAL_HASHES["autoreg_v_cache"]):
+        raise ValueError(f"AR V: {h_ar_v:016x}")
+    if not (h_ar_h == CANONICAL_HASHES["autoreg_final_h"]):
+        raise ValueError(f"AR h: {h_ar_h:016x}")
     print(
-        f"  [7/8] TPU 32-Step Autoreg RoPE+KV: tok={h_ar_tok:016x} K={h_ar_k:016x} V={h_ar_v:016x} h={h_ar_h:016x}: PASS"
+        f"  [7/8] 32-Step Autoreg RoPE+KV: tok={h_ar_tok:016x} K={h_ar_k:016x} V={h_ar_v:016x} h={h_ar_h:016x}: PASS"
     )
 
-    # ---- 8. Frontiers (MXFP4 + FP8 + TPU MXU B=1 vs B=64 Matmul Drift) ----
+    # ---- 8. Frontiers (MXFP4 + FP8 + matmul B=1 vs B=64 Matmul Drift) ----
     # MXFP4 1024x1024
     m_mx, nb_mx = 1024, 32
     ix_m = np.arange(m_mx * nb_mx, dtype=np.uint64)
@@ -1172,8 +1175,8 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
         def step(acc, args):
             dm, wsm, xsb = args
-            sc = lax.mul(lax.mul(wsm, xsb), jnp.float32(0.25))
-            return lax.add(acc, lax.mul(sc, dm)), None
+            sc = sep(sep(wsm, xsb), jnp.float32(0.25))
+            return lax.add(acc, sep(sc, dm)), None
 
         y, _ = lax.scan(step, jnp.zeros((m_mx,), dtype=jnp.float32), (d_t, w_sc, x_sc))
         return y
@@ -1182,7 +1185,8 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         jnp.asarray(we_np), jnp.asarray(wq_np), jnp.asarray(xe_np), jnp.asarray(xq_np)
     ).block_until_ready()
     h_mxfp4 = fnv1a_f32_list(np.asarray(y_mx))
-    assert h_mxfp4 == CANONICAL_HASHES["mxfp4_1024x1024"], f"MXFP4: {h_mxfp4:016x}"
+    if not (h_mxfp4 == CANONICAL_HASHES["mxfp4_1024x1024"]):
+        raise ValueError(f"MXFP4: {h_mxfp4:016x}")
 
     # 16-step Deterministic AdamW (ae5ca3912830072f) + DDP AllReduce
     p_tr, w_tr = 1024, 8
@@ -1206,7 +1210,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
     @jax.jit
     def adamw_16_jax(g_vec):
-        th0 = lax.mul(
+        th0 = sep(
             (jnp.arange(p_tr, dtype=jnp.int32) - jnp.int32(512)).astype(jnp.float32),
             jnp.float32(1e-3),
         )
@@ -1218,16 +1222,16 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
         def step(carry, _):
             th, m, v, b1p, b2p = carry
-            b1p = lax.mul(b1p, b1)
-            b2p = lax.mul(b2p, b2)
+            b1p = sep(b1p, b1)
+            b2p = sep(b2p, b2)
             ic1 = fdiv_cr_jax(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b1p))
             ic2 = fdiv_cr_jax(jnp.float32(1.0), lax.sub(jnp.float32(1.0), b2p))
-            m = lax.add(lax.mul(b1, m), lax.mul(o1, g_vec))
-            v = lax.add(lax.mul(b2, v), lax.mul(o2, lax.mul(g_vec, g_vec)))
-            mh, vh = lax.mul(m, ic1), lax.mul(v, ic2)
+            m = lax.add(sep(b1, m), sep(o1, g_vec))
+            v = lax.add(sep(b2, v), sep(o2, sep(g_vec, g_vec)))
+            mh, vh = sep(m, ic1), sep(v, ic2)
             th = lax.sub(
-                lax.mul(th, wd),
-                lax.mul(lr, fdiv_cr_jax(mh, lax.add(fsqrt_cr_jax(vh), eps))),
+                sep(th, wd),
+                sep(lr, fdiv_cr_jax(mh, lax.add(fsqrt_cr_jax(vh), eps))),
             )
             return (th, m, v, b1p, b2p), None
 
@@ -1241,10 +1245,12 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
     th_tpu = adamw_16_jax(jnp.asarray(g_fwd_np)).block_until_ready()
     h_adam = fnv1a_f32_list(np.asarray(th_tpu))
-    assert ddp_asif_diffs == 0
-    assert h_adam == CANONICAL_HASHES["adamw_16step"], f"AdamW: {h_adam:016x}"
+    if not (ddp_asif_diffs == 0):
+        raise ValueError("failed check: ddp_asif_diffs == 0")
+    if not (h_adam == CANONICAL_HASHES["adamw_16step"]):
+        raise ValueError(f"AdamW: {h_adam:016x}")
 
-    # TPU MXU B=1 vs B=64 matmul drift (DEFAULT BF16 MXU vs HIGHEST)
+    # matmul B=1 vs B=64 matmul drift (DEFAULT vs HIGHEST)
     W_mxu = jax.random.normal(jax.random.PRNGKey(42), (576, 576), dtype=jnp.float32)
     X_mxu = jax.random.normal(jax.random.PRNGKey(99), (64, 576), dtype=jnp.float32)
     y1_def = jnp.matmul(
@@ -1268,10 +1274,11 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
         np.sum(np.asarray(y1_hi).view(np.uint32) != np.asarray(y64_hi).view(np.uint32))
     )
     print(
-        f"  [8/8] TPU MXFP4={h_mxfp4:016x} | AdamW={h_adam:016x} | MXU B=1 vs B=64 diffs: DEFAULT={mxu_diffs_def}/576 HIGHEST={mxu_diffs_hi}/576: PASS"
+        f"  [8/8] MXFP4={h_mxfp4:016x} | AdamW={h_adam:016x} | matmul B=1 vs B=64 diffs: DEFAULT={mxu_diffs_def}/576 HIGHEST={mxu_diffs_hi}/576: PASS"
     )
 
     ev = {
+        "jax": jax.__version__,
         "backend": backend,
         "devices": [str(d) for d in devs],
         "f64_enabled": f64_probe,
@@ -1298,17 +1305,17 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
             "mxfp4_1024x1024": f"{h_mxfp4:016x}",
             "adamw_16step": f"{h_adam:016x}",
         },
-        "bench": {
-            "softmax_asif_us": round(us_asif, 2),
-            "softmax_jax_us": round(us_jax, 2),
+        "schema": 2,
+        "comparisons": {
+            "host_fixed_order_diffs": ddp_asif_diffs,
             "softmax_jax_bit_diffs": jax_diffs,
-            "mxu_b1_vs_b64_default_diffs": mxu_diffs_def,
-            "mxu_b1_vs_b64_highest_diffs": mxu_diffs_hi,
+            "matmul_b1_vs_b64_default_diffs": mxu_diffs_def,
+            "matmul_b1_vs_b64_highest_diffs": mxu_diffs_hi,
         },
     }
     if json_out:
         Path(json_out).write_text(json.dumps(ev, indent=2) + "\n")
-        print(f"Wrote TPU evidence JSON -> {json_out}")
+        print(f"Wrote JAX results JSON -> {json_out}")
     print("===BEGIN_TPU_JSON===")
     print(json.dumps(ev, indent=2))
     print("===END_TPU_JSON===")
@@ -1316,9 +1323,7 @@ def run_jax_tpu_suite(json_out: str | None) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description="as-if Google TPU v6e JAX/Pallas verification suite"
-    )
+    ap = argparse.ArgumentParser(description="as-if JAX workload probes")
     ap.add_argument(
         "--dry-run-stdlib",
         action="store_true",

@@ -9,6 +9,7 @@ from pathlib import Path
 
 MODEL = Path(".local/refs/smol-q4_0.gguf")
 WEIGHTS = "dd00ccd6925c4ef847a70857c4c6f1aa9d52bd0ab726dafa26876cc4a4aa3307"
+TRACE_SHA256 = "e447b7decba2ff96f8fd85bac0e45c30888e36745fb1ca50cb62159d3a479197"
 VOCAB = 49152
 PROMPT = [
     788,
@@ -144,7 +145,14 @@ def main():
     args = arg.parse_args()
     check_weight(args.model)
     data = run(args.model, request(threads=args.threads, chunk=args.batch), args.binary)
-    print("reference", controls(data), len(data) // 4)
+    digest = controls(data)
+    print("reference", digest, len(data) // 4)
+    if digest != TRACE_SHA256:
+        raise ValueError("the C control changed, investigate before comparing")
+    if args.write and any(
+        args.write.resolve() == path.resolve() for path in args.compare or []
+    ):
+        raise ValueError("output would overwrite a comparison input")
     if args.write:
         args.write.write_bytes(data)
     failed = False
