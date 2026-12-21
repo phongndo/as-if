@@ -83,6 +83,8 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    "Vulkan hypot controls passed on llvmpipe",
+    "Vulkan autoreg controls passed on llvmpipe",
     "Vulkan model controls passed on llvmpipe",
     r"integer cuts centers=118259 stream=3b6e5d93c03a71f1d3a26d0fac9c3b1c6f8dd7a987c811cfd6e6688655d6f726",
     r"cbrtf_cr nonfinite: 0 / 16777216 mismatches .+ nans=16777214 unchanged_signaling=0 .+",

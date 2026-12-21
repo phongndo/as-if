@@ -674,13 +674,13 @@ build/hypot_%.spv: kernels/vulkan/hypot_%.spvasm kernels/targets.mk | build
 	spirv-as --target-env vulkan1.1 $< -o $@
 	spirv-val --target-env vulkan1.1 $@
 
-build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-hypot: tests/kernels/vulkan_hypot.c tests/kernels/vulkan_sync.h tests/kernels/hypot_exact.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-hypot-soft gpu-hypot gpu-hypot-bench gpu-hypot-isa
 check: gpu-hypot-soft
 gpu-hypot-soft: $(HYPOT_SPVS) build/test-vulkan-hypot
-	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-hypot --software build
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/kernels/vulkan_hypot_controls.py
 
 gpu-hypot: $(HYPOT_SPVS) build/test-vulkan-hypot
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-hypot build
@@ -688,7 +688,7 @@ gpu-hypot: $(HYPOT_SPVS) build/test-vulkan-hypot
 gpu-hypot-bench: $(HYPOT_SPVS) build/test-vulkan-hypot
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-hypot --bench --pair build
 
-gpu-hypot-isa: proof build/hypot_lt_core.spv build/test-vulkan-hypot
+gpu-hypot-isa: proof $(HYPOT_SPVS) build/test-vulkan-hypot
 	python3 -B tools/check_radv_hypot.py
 
 CBRT_SPVS := build/cbrtf_cr.spv build/cbrtf_base.spv
@@ -856,13 +856,14 @@ llm-autoreg: build/test-llm-autoreg
 
 AR_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_rope_kv.spv build/llm_mha_causal.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-llm-autoreg: tests/kernels/vulkan_llm_autoreg.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h \
+        tests/kernels/vulkan_llm_check.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/scale_down.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_autoreg.c -lvulkan -lm -o $@
 
 .PHONY: gpu-autoreg-soft gpu-autoreg
 check: gpu-autoreg-soft
 gpu-autoreg-soft: $(AR_SPV) build/test-vulkan-llm-autoreg
-	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-autoreg
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/kernels/vulkan_autoreg_controls.py
 
 gpu-autoreg: $(AR_SPV) build/test-vulkan-llm-autoreg
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-autoreg

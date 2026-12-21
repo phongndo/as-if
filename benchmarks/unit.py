@@ -15,6 +15,7 @@ MODULES = {
         "ci",
         "cubic",
         "discover",
+        "evidence",
         "explog_evidence",
         "greedy",
         "greedy_evidence",
