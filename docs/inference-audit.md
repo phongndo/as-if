@@ -541,3 +541,32 @@ The [prefix division proof](../AsIf/Float/Radix.lean) derives the
 quotient and remainder after each appended zero byte. Word extraction,
 selects, bitwise packing, the SPIR-V module and the compiled instruction
 sequence remain distinct from this arithmetic proof.
+
+## Two tests that accepted the wrong experiment
+
+**Refuted** for the inherited CLM-021 greedy decode and **overstated**
+for CLM-019 logit coverage. The [history test](../tests/inference/history.sh)
+runs the drivers from `75a79f76`. On z, prefix length 41, suffix length
+4, eight requests and eight pool participants, the first decision of
+request 0 is 379 on both layouts. The remaining seven IDs are all zero.
+Both loops pass a null score buffer until the last feed and both
+`forward_token` implementations return 0 on that path. Across requests
+56 of the 64 IDs are thus constants. The reported hash `b493a82063dae7af`
+covers eight ninth rows after feeding the first choice and seven zeros.
+It does not describe greedy continuations. Whatever the wall times for
+that computation, they cannot establish greedy serving speed or TTFT.
+
+A control changes just those two pointer conditions to always request
+scores. Request 0 becomes `379 28 504 260 379 314 253 253`. All 56
+formerly hardwired IDs differ. The two layouts still agree on the IDs
+and the eight ninth rows (hash `ea0e5f9a2251f6e0`). This control can
+still miss intermediate score and cache differences. The separate
+four-request sampling test uses a different driver.
+
+For the original CUDA host branch, toggle the low bit of the first
+serial logit before the first argmax, from `c02f6560` to `c02f6561`.
+The old comparison still prints `EXACT_6SILICON_MATCH` and exits 0.
+Repeated writes erase 23 rows, or 1,130,496 scores per layout, before
+the comparison. The last 49,152 words, tokens and cache agree. This
+reproducer uses no NVIDIA device. The device path also allocates a
+single host row per layout and overwrites it before the final check.

@@ -652,3 +652,12 @@ for pad in 0 17; do
         python3 -B tests/inference/device.py build/test-vulkan-llm-smol --padding "$pad"
 done
 ```
+
+### Inherited inference failures
+
+On x86-64 with the pinned Q4_0 model and the original Git object
+available, `bash tests/inference/history.sh` extracts a private copy
+from `75a79f76` into a temporary build directory. It instruments the
+original paged test, repeats with scoring enabled, and injects a one-bit
+error into an early row of the CUDA host model. See the [observed
+failures](inference-audit.md#two-tests-that-accepted-the-wrong-experiment).
