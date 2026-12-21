@@ -849,17 +849,11 @@ ASIF_HD static inline float as_if_erff_cr(float x) {
 
 #endif
 
-/* Zero-FP64, 0-ULP Correctly-Rounded Reciprocal Square Root (`cr_rsqrtf`).
- *
- * Formally grounded in `AsIf/Optimizations/RsqrtCR.lean`:
- *   - Power-of-4 scale invariance (`rsqrt_pow4_scale`): x = 4^k * a with a in [1, 4)
- *   - Exact Dekker/FMA TwoProd residual (`rsqrt_twoprod_residual`): a*y^2 - 1 = (q_hi - 1) + (q_lo + a*s_lo)
- *   - Exact 25-bit midpoint square split (`rsqrt_midpoint_square_split`)
- *   - Zero FP64, zero `sqrtf`, zero `fdiv` on the normal fast path!
- *
- * Vectorized 16-lane Zen 5 AVX-512 path uses `_mm512_rsqrt14_ps` (14-bit initial estimate)
- * + 1 FMA Newton-Raphson step (~27-bit accuracy) + branchless TwoProd exact residual &
- * midpoint rounding -> 0 / 2^32 rounding errors across ALL binary32 inputs!
+/* Approximate a reciprocal square root, then test a nearby midpoint.
+ * Contract: RN32(1/sqrt(x)) with gradual underflow, masked traps,
+ * unobserved flags and quiet NaNs by class. See docs/rsqrt-cr.md.
+ * RsqrtCR.lean covers algebraic identities. Rounding of these residual
+ * sums and the instruction implementation are separate empirical checks.
  */
 #ifndef AS_IF_RSQRT_CR_H
 #define AS_IF_RSQRT_CR_H
@@ -873,7 +867,7 @@ ASIF_HD static inline float as_if_erff_cr(float x) {
 ASIF_HD static inline uint32_t asif_rsq_f2u(float x) { return asif_f2u(x); }
 ASIF_HD static inline float    asif_rsq_u2f(uint32_t u) { return asif_u2f(u); }
 
-/* Portable pure-FP32 (zero FP64, zero sqrt, zero fdiv) 0-ULP correctly-rounded rsqrtf! */
+/* Scalar estimate from the word, using binary32 arithmetic. */
 ASIF_HD static inline float as_if_rsqrtf_cr_scalar(float x) {
     uint32_t ux = asif_rsq_f2u(x);
     if (ux == 0x00000000u) return INFINITY;
@@ -898,7 +892,7 @@ ASIF_HD static inline float as_if_rsqrtf_cr_scalar(float x) {
     y = y * fmaf(-ha, y * y, 1.5f);
     y = y * fmaf(-ha, y * y, 1.5f);
 
-    /* Exact TwoProd FMA residual: r = 1 - a*y^2 */
+    /* TwoProd with a rounded estimate of 1 - a*y^2 */
     float y2_hi = y * y;
     float y2_lo = fmaf(y, y, -y2_hi);
     float ay2_hi = a * y2_hi;
@@ -907,7 +901,7 @@ ASIF_HD static inline float as_if_rsqrtf_cr_scalar(float x) {
     float r = (1.0f - ay2_hi) - ay2_lo;
     y = fmaf(0.5f * y, r, y);
 
-    /* Exact TwoProd midpoint tie-break */
+    /* Rounded midpoint test */
     float p_hi = y * y;
     float p_lo = fmaf(y, y, -p_hi);
     float q_hi = a * p_hi;
