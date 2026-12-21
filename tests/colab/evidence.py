@@ -26,7 +26,9 @@ RMS = [
 def census():
     output = subprocess.check_output(["build/split-root"], text=True)
     print(output, end="")
-    records = re.findall(r"^base=([a-f0-9]{8}) finite .* diff=(\d+)$", output, re.MULTILINE)
+    records = re.findall(
+        r"^base=([a-f0-9]{8}) finite .* diff=(\d+)$", output, re.MULTILINE
+    )
     if [int(k, 16) for k, _ in records] != [i << 28 for i in range(8)]:
         raise ValueError("incomplete host census")
     return [int(v) for _, v in records] + [0] * 8

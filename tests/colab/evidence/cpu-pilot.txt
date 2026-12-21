@@ -1,0 +1,122 @@
+ASIF {"kernels/tpu/binary32_jax.py": "ca1798e32a29bdd9675adb0204ddfc175b79bdc2303d3431973952b05c13abc0", "kernels/tpu/asif_tpu_v6e.py": "4f2a2df24b38f17985dd2186b5889e3ab1c868376e431c30eb114affc950ceef", "tests/cross/binary32.py": "cfaf4dd31313781e1783dccfc11d74c356fa998a9868951d9fb08a50459dbe25", "tests/cross/float_cases.py": "88a50ef9db28dd1868563068022d8d108c469b52a14b4fc466419afb1da1b308", "tests/cross/q4_jax.py": "ac6148cb0b1f9fcb3c1096a55127edb591b2c9d12630c99b2c78519fde316515", "tests/cross/jax_pilot.py": "20cd477c53fa587b8a1ed87c6ac3384aa27bfe9c461ce8966aeae1d576e49883"}
+Linux x86_64 3.14.6 (main, Jun 11 2026, 04:03:53) [Clang 22.1.3 ]
+jax 0.12.1
+jaxlib 0.12.1
+numpy 2.5.5
+device cpu cpu count 1
+driver/runtime cpu
+x64 False precision None
+memory {}
+BEGIN arithmetic
+triples 57816 9dd4074fe2b741b87e162abd84567c5e6d9a11ae8c46f279c1a105d014402606
+words negative-control 2 wrong 1 sha256 007c7470e3e270bc694a4c639c6bf12af43adebadadcb42a82b85b420107fc3d [(0, '00000000', '00000001')]
+identity devices ['cpu'] shape (57816,) setup_and_call_s 0.014
+identity stable c9831b371f4f391c1f9a95e7740fec3f5589f85c4b397f27e4cf1358b5c3f56c {}
+identity optimized d7dde97d373ca4b8f4954ee7acea815167f63301e21b602c3d7583244c294958 {}
+words identity 57816 wrong 0 sha256 0785dd257aae49447431978d303ff8d850489e6de2e127c54f4f2cb770a1ffbc []
+fma devices ['cpu'] shape (57816,) setup_and_call_s 0.074
+fma stable 999aa231ec032414a98f5631d8ea3455242842a39a7cddcdde6d262009e48d40 {'add': 15, 'multiply': 4}
+fma optimized a2e020b6a525c2dcf8d8022af025535dbc0a6cc7f85cfb51765491e546734baa {'add': 20, 'multiply': 4}
+words fma 57816 wrong 0 sha256 f301c1102c31be8a33e328b41823cdabc179608db16fcad99cd87a943609915b []
+split devices ['cpu'] shape (57816,) setup_and_call_s 0.055
+split stable 110d7646b595174bc1c4eba9218771d22e5f7dc1532b1e8ab965cf1ea6e8064a {'add': 17, 'multiply': 4}
+split optimized e774b7fc4f9e5b58305b3e9a78d5701507f7cb5cc996c2a3cd083dc5a59e85af {'add': 24, 'multiply': 4}
+words split 57816 wrong 0 sha256 57fdf1c2ef553d9d0dedd884f02977c51b73154c096970352fc692d48993822e []
+div devices ['cpu'] shape (57816,) setup_and_call_s 0.06
+div stable 37289dadefa84abf3c11a5f644da695c08ea0a4f4ae3e3c823451ace8c12e429 {'add': 6}
+div optimized 282bf1e5a3cb9fffb5478ba3d50ae21a46e5e8c7f9e29701fcea9a1358575e66 {'add': 11}
+words div 57816 wrong 0 sha256 15301c32fcb078e102f414e13f91dcf810a7df52ce1e6606f17d2512630d92b6 []
+rsqrt devices ['cpu'] shape (57816,) setup_and_call_s 0.063
+rsqrt stable 0860491cb1dd1984addede0818e59f61c7eecff9bbd7a781a700b63b5cea55fc {'add': 18, 'multiply': 12}
+rsqrt optimized ef633ef9ba5bc3399e895d5535734b198493b4fb200213852957cf8f3718ca5a {'add': 23, 'multiply': 11}
+words rsqrt 57816 wrong 0 sha256 4a9de813dda1775b3260c952ad64583e9640f81f9d059c03d6bef9884853820c []
+plain devices ['cpu'] shape (57816,) setup_and_call_s 0.017
+plain stable 65ab945427aa4197e5ef1daadf5118c4bd563ce99b8a5db7c6c8d6dddd96fa46 {'add': 1, 'multiply': 1}
+plain optimized 1ce484d3b72a2287267ba15c811cf652fed1fbbcbdbec46ed3780bf141164144 {'add': 1, 'multiply': 1}
+HLO plain %mul.0 = f32[57816]{0} multiply(%param_1.1, %param_2)
+HLO plain ROOT %add.0 = f32[57816]{0} add(%mul.0, %param_0.1)
+words plain-vs-fused 57816 wrong 2114 sha256 120856beaa269af0d7842697cd68e510b64ef3db9980ba2bd1421fd901e76027 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (297, '00000000', '80000000')]
+words plain-vs-split 57816 wrong 24787 sha256 120856beaa269af0d7842697cd68e510b64ef3db9980ba2bd1421fd901e76027 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (300, '00000000', '00000001')]
+barrier devices ['cpu'] shape (57816,) setup_and_call_s 0.026
+barrier stable e32efe262212249f5b6848f08bc470dbde0cbf8eda27b64d4878c32c81459f3f {'add': 1, 'multiply': 1, 'optimization_barrier': 1}
+barrier optimized af93d25c3e285f63cbf60efd9f160c9b429f9ef78ef58b33a0840a96b2888bba {'add': 1, 'multiply': 1}
+HLO barrier ROOT %mul.0 = f32[57816]{0} multiply(%param_0, %param_1)
+HLO barrier ROOT %add.0 = f32[57816]{0} add(%param_0.1, %param_1.1)
+words barrier-vs-fused 57816 wrong 25481 sha256 5a283a7ad3a503e5c7edd6ab1e17289145ce1e1079d5b1d5536a8db0baffa527 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (297, '00000000', '80000000')]
+words barrier-vs-split 57816 wrong 737 sha256 5a283a7ad3a503e5c7edd6ab1e17289145ce1e1079d5b1d5536a8db0baffa527 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (300, '00000000', '00000001')]
+BEGIN roots
+sqrt devices ['cpu'] shape (65536,) setup_and_call_s 0.012
+sqrt stable c1c8005db9ce207cc2243d9ff67a5646e31eed0a803004a7f8bf53f6ee094d85 {'sqrt': 1}
+sqrt optimized 8d22e49da56947643af9f3df4d6864ac468d7bedda5c0a0a112c73078ad1fb47 {'sqrt': 1}
+words native-sqrt 65536 wrong 0 sha256 c9c4b478d6bd0391b0ead7c863c2ca56eea304a8218f2077f2544422ac8834ca []
+reciprocal devices ['cpu'] shape (65536,) setup_and_call_s 0.012
+reciprocal stable f0d497ebc2f982d56c70499e77f5b38b805f7be12604fdb52df98146d3f1fd1f {'divide': 1}
+reciprocal optimized 43359e24924bd7c5611f0b581d5667f9f6fbf63519319009e3e3ae2cea9e542c {'divide': 1}
+words native-inv 65536 wrong 0 sha256 299b4a6948f555adde12d6517fb7cf19262a83f7478ae7694c6b07f17c3519e1 []
+native-rsqrt devices ['cpu'] shape (65536,) setup_and_call_s 0.015
+native-rsqrt stable 933469438bb4406d07bedd7cda1a2455b5162dc3bd54e6fc73b8108e4f718961 {'rsqrt': 1}
+native-rsqrt optimized 3aee7b888138f601b62cec4fbf8673a4f4cb57dbdb4de2ebe3dcb4f786eda467 {'rsqrt': 1}
+words native-rsqrt-vs-direct 65536 wrong 16724 sha256 f400f02ebfa99c0b8b9c3686d794d89e457d623fd70bb687cf3c6cc318ca2d76 [(3, '3f7ffffe', '3f7ffffd'), (5, '3f7ffffc', '3f7ffffb'), (7, '3f7ffffa', '3f7ffff9')]
+words native-rsqrt-vs-staged 65536 wrong 30654 sha256 f400f02ebfa99c0b8b9c3686d794d89e457d623fd70bb687cf3c6cc318ca2d76 [(1, '3f7fffff', '3f800000'), (2049, '3f7ff7ff', '3f7ff800'), (2050, '3f7ff7ff', '3f7ff7fe')]
+divroot devices ['cpu'] shape (65536,) setup_and_call_s 0.015
+divroot stable f1c506ac32a67387af7392a0d56c32e0478dda61e197eb60f1d548b184d38a2c {'divide': 1, 'sqrt': 1}
+divroot optimized f1bc0751eda9a625405946aa5d25f8f0c11f8296134430c61a7cc40e2931a8ec {'rsqrt': 1}
+HLO divroot ROOT %rsqrt.1 = f32[65536]{0} rsqrt(%param_0)
+words divroot-vs-direct 65536 wrong 16724 sha256 f400f02ebfa99c0b8b9c3686d794d89e457d623fd70bb687cf3c6cc318ca2d76 [(3, '3f7ffffe', '3f7ffffd'), (5, '3f7ffffc', '3f7ffffb'), (7, '3f7ffffa', '3f7ffff9')]
+words divroot-vs-staged 65536 wrong 30654 sha256 f400f02ebfa99c0b8b9c3686d794d89e457d623fd70bb687cf3c6cc318ca2d76 [(1, '3f7fffff', '3f800000'), (2049, '3f7ff7ff', '3f7ff800'), (2050, '3f7ff7ff', '3f7ff7fe')]
+guarded devices ['cpu'] shape (65536,) setup_and_call_s 0.018
+guarded stable a41e5da6c5f5067ae3e69d0ba0ca61ed067763bcca1e22f72f43ab8191bc857e {'divide': 1, 'optimization_barrier': 1, 'sqrt': 1}
+guarded optimized 9fe5211392da0cce08f6d34f13d2d8fa77252ce36875ea7980413bdbfc6c4a97 {'divide': 1, 'sqrt': 1}
+HLO guarded ROOT %div.0 = f32[65536]{0} divide(%div.1, %param_0.1)
+HLO guarded ROOT %sqrt.0 = f32[65536]{0} sqrt(%param_0.2)
+words guarded-vs-direct 65536 wrong 32645 sha256 d3fd174df3b2f7f467b5bef81a396d2e476af161b3511e976e912bd66149573e [(1, '3f800000', '3f7fffff'), (3, '3f7ffffe', '3f7ffffd'), (5, '3f7ffffc', '3f7ffffb')]
+words guarded-vs-staged 65536 wrong 0 sha256 d3fd174df3b2f7f467b5bef81a396d2e476af161b3511e976e912bd66149573e []
+native-rsqrt differences [0, 30654]
+software-rsqrt devices ['cpu'] shape (65536,) setup_and_call_s 0.08
+software-rsqrt stable 338236b05d0902f907ec99e27fbc7d22c2f8eb847c533a18becff73676c8ac1a {'add': 18, 'multiply': 12}
+software-rsqrt optimized fc814d534437ec05fcaa1f10864c1ce12699c1c29399a761bbdcc743085ce686 {'add': 23, 'multiply': 11}
+words software-rsqrt 65536 wrong 0 sha256 e125323335b2e74818f745f80b3f22e4ca550e94d5b9d108643a54cd7a6ca13b []
+BEGIN matmul
+input arrays c66daaa2248a79bd375c34a50b29374d11be99aad888d3ca5668981382e1b1d8
+default1 devices ['cpu'] shape (1, 576) setup_and_call_s 0.027
+default1 stable 29e4e77b6a73af7b258d7a862ad527713ade4c69af4b682a9870361ac7f3dfd9 {'dot_general': 1}
+default1 optimized d2e2602b0fdd6f922d2021585f7d6a43f2286a703a6b43705db78ad28bcfaf74 {'dot': 1}
+default41 devices ['cpu'] shape (41, 576) setup_and_call_s 0.005
+default41 stable 9497ee107c23779f8d5e3d628c81588b2b368377ef1528e816f1ff66223acb6b {'dot_general': 1}
+default41 optimized 024efc7be210818aa29646677855044314d34b53f762f070a9922a7373b630d3 {'dot': 1}
+default64 devices ['cpu'] shape (64, 576) setup_and_call_s 0.004
+default64 stable d65ef905d3e3f688d4a3db8a1442385a0b956bc9a237c45b36649bb760fa1dd7 {'dot_general': 1}
+default64 optimized cc7b571aa8e2c9c9c71966773211da5423004c775b200b9ea43e01f983b6b324 {'dot': 1}
+row0 default ['cf23af20f1cd41548b864bd71ce34c7ae704caaf9a5157252cc467df2f879892', 'e7eb87521b72ade03acc29da00014bbf2eec8a7c7ca2229b0b20b4ab0519ae53', 'e7eb87521b72ade03acc29da00014bbf2eec8a7c7ca2229b0b20b4ab0519ae53'] [479, 479]
+highest1 devices ['cpu'] shape (1, 576) setup_and_call_s 0.019
+highest1 stable add81871cfe6a0dac81588dff08692ed2c666db7346110be635c0fd929cd2eb5 {'dot_general': 1}
+highest1 optimized b5fe043c737f6c337bc1be7677313750e0d4b62c3e0a5e0927b7861b405808c5 {'dot': 1}
+highest41 devices ['cpu'] shape (41, 576) setup_and_call_s 0.004
+highest41 stable f35c7f07ef381e6db6723a212af1a875d0cfcc5897841b3b6d0b1f434bf266d6 {'dot_general': 1}
+highest41 optimized 835e9b16f4f9072192d4b09188592e9e973e6b0300598fd4616ca4fd06e1592b {'dot': 1}
+highest64 devices ['cpu'] shape (64, 576) setup_and_call_s 0.004
+highest64 stable 11e7a4dbc1ab45dab4515b1232dbafe32efba9ae9fcd067dcc1f154dda47ea6a {'dot_general': 1}
+highest64 optimized d3b19865df567a612df0711fb0e6f2d77dcbfb251d1fddf08fc135d6e322c916 {'dot': 1}
+row0 highest ['cf23af20f1cd41548b864bd71ce34c7ae704caaf9a5157252cc467df2f879892', 'e7eb87521b72ade03acc29da00014bbf2eec8a7c7ca2229b0b20b4ab0519ae53', 'e7eb87521b72ade03acc29da00014bbf2eec8a7c7ca2229b0b20b4ab0519ae53'] [479, 479]
+int81 devices ['cpu'] shape (1, 576) setup_and_call_s 0.012
+int81 stable 5f404902d2a5ae022546fdb5ecb490a2710d903a9585b6aed3772fbd4fd06d73 {'dot_general': 1}
+int81 optimized 445d214f411223f6e3f28e32e1ae28b3700f3c5af66bf7923919ded5edfbf81f {'dot': 1}
+int841 devices ['cpu'] shape (41, 576) setup_and_call_s 0.004
+int841 stable 3ba02292abfe5a3dd6b3249d6af15444c702b4676bdd5cd67bdd1d98c40afe48 {'dot_general': 1}
+int841 optimized 688a2d8257e04f2e9dc365de87abf7459a4e767c308d8a387fd1cb8dc7ea43dd {'dot': 1}
+int864 devices ['cpu'] shape (64, 576) setup_and_call_s 0.004
+int864 stable b461cf30b8ff4fdaed9e9179c877bdfb60df89f6cdd6d3f0584dafb291bd6f45 {'dot_general': 1}
+int864 optimized a8e9c118791c22fa6d744b1143534c371404802041af2c4cc193502fb96f9679 {'dot': 1}
+row0 int8 ['51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261', '51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261', '51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261'] [0, 0]
+int8 vs int64 wrong 0
+integer check errors 0
+0.12.1 [CpuDevice(id=0)] True
+arrays d26e9aa819b02880ffb3ac60c6ba98dd9773d1a3f84d8fc1b27532a6f12990fc
+first difference (0, 2, 979775757, 4710, 1049000362, 1082966255, 1082966254)
+exact separate 88f781674f057025 fused b40ef28f070a6264
+separate vs fused 794
+suite 88f781674f057025 vs separate 0 vs fused 794
+plain b40ef28f070a6264 vs separate 794 vs fused 0
+barrier 88f781674f057025 vs separate 0 vs fused 794
+wide b40ef28f070a6264 vs separate 794 vs fused 0
+ASIF END jax_pilot.py

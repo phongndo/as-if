@@ -198,3 +198,60 @@ relayed stdout. A subsequent runner change requires fresh JSON and
 independently checks the staged total. The offline validator checks
 the original record and deliberately rejects corrupt intervals,
 truncated output, inconsistent aggregates and altered RMSNorm data.
+
+## Physical v5e pilot
+
+**Reproduced under stated assumptions** for selected controls from
+CLM-010 and CLM-016. The private 2026-12-21 [TPU record](../tests/colab/evidence/v5e-pilot.txt)
+confirms one TPU v5 lite, TFRT, 16,909,336,064 bytes reported as the
+memory limit, JAX and jaxlib 0.11.2 and libtpu 0.0.50. The device
+interface did not expose a separate firmware version. A startup
+warning about transparent huge pages was removed from the retained
+output. No runtime settings were changed in response.
+The [local control](../tests/colab/evidence/cpu-pilot.txt) uses
+JAX and jaxlib 0.12.1 on the Zen 5, restricted to CPUs 14 and 15.
+Both runs used the [same source](../tests/cross/jax_pilot.py) at
+`539c0a81`. They report matching input hashes. Backend and JAX
+version both vary, so comparisons do not isolate the hardware.
+
+Each native root expression was separately compiled on 65,536 binary32
+inputs, words `3f800000` through `3f80ffff`. The host references use
+[integer comparisons](../tests/cross/binary32.py) to round both direct
+and staged expressions. JAX x64 was disabled for these tests.
+
+| Differences | CPU | TPU v5e |
+|---|---:|---:|
+| Native sqrt against RN sqrt | 0 | 8,778 |
+| Native reciprocal against RN reciprocal | 0 | 15,372 |
+| Native rsqrt against direct RN | 16,724 | 28,779 |
+| `1/sqrt` against native rsqrt | 0 | 0 |
+| `1/sqrt` against staged RN | 30,654 | 39,273 |
+| `1/barrier(sqrt)` against staged RN | 0 | 14,497 |
+| Integer rsqrt against direct RN | 0 | 0 |
+
+Optimized HLO shows the rewrite to `rsqrt` for `1/sqrt` on **both**
+backends. With the optimization barrier it shows separate sqrt and
+divide. Preserving these operations does not guarantee correctly
+rounded primitives. For instance, on the TPU input `3f8003bd` the
+staged reference is `3f7ffc44` and the barrier result `3f7ffc42`.
+The record contains HLO excerpts, not a TPU instruction listing.
+
+On the same 57,816 raw triples, JIT integer FMA, separate multiply
+and add, division and reciprocal root passed the host integer oracle
+on both backends. NaNs compare by class. With floating arithmetic the
+barrier expression still differed from the separate reference 737 times
+on CPU and 713 on TPU. The independent 1,024-row Q4 projection checks
+actual packed input arrays and all score words. This fixture enables
+JAX x64 and highest matmul precision. On CPU the plain expression
+matches the fused reference and differs from the separate one in
+794 rows. On TPU all variants match the separate result. There is no
+basis to transfer the CPU contraction to every TPU projection.
+
+For the same seeded 576-column inputs, batch 1 versus 41 and batch
+1 versus 64 each changed 479 of the first row's 576 words on CPU
+at both default and highest matmul precision. On TPU the counts
+were 576 and 484 respectively. A **different**, integer control
+rounds scaled inputs to int8 and requests int32 outputs. All rows
+at the three sizes matched the host int64 product. The absolute dot
+sum is bounded by `576 × 127²`. This does not establish fidelity
+to the floating-point matmul or general batch invariance.

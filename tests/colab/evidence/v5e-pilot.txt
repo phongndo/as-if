@@ -1,0 +1,125 @@
+ASIF {"kernels/tpu/binary32_jax.py": "ca1798e32a29bdd9675adb0204ddfc175b79bdc2303d3431973952b05c13abc0", "kernels/tpu/asif_tpu_v6e.py": "4f2a2df24b38f17985dd2186b5889e3ab1c868376e431c30eb114affc950ceef", "tests/cross/binary32.py": "cfaf4dd31313781e1783dccfc11d74c356fa998a9868951d9fb08a50459dbe25", "tests/cross/float_cases.py": "88a50ef9db28dd1868563068022d8d108c469b52a14b4fc466419afb1da1b308", "tests/cross/q4_jax.py": "ac6148cb0b1f9fcb3c1096a55127edb591b2c9d12630c99b2c78519fde316515", "tests/cross/jax_pilot.py": "20cd477c53fa587b8a1ed87c6ac3384aa27bfe9c461ce8966aeae1d576e49883"}
+[libtpu startup warning about transparent huge pages omitted]
+Linux x86_64 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+jax 0.11.2
+jaxlib 0.11.2
+libtpu 0.0.50
+numpy 2.4.6
+device tpu TPU v5 lite count 1
+driver/runtime TFRT TPU v5 lite
+Built on Oct 7 2026 00:47:01 (1791359221) cl/994787025
+x64 False precision None
+memory {'bytes_in_use': 26624, 'peak_bytes_in_use': 26624, 'bytes_limit': 16909336064}
+BEGIN arithmetic
+triples 57816 9dd4074fe2b741b87e162abd84567c5e6d9a11ae8c46f279c1a105d014402606
+words negative-control 2 wrong 1 sha256 007c7470e3e270bc694a4c639c6bf12af43adebadadcb42a82b85b420107fc3d [(0, '00000000', '00000001')]
+identity devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.289
+identity stable c9831b371f4f391c1f9a95e7740fec3f5589f85c4b397f27e4cf1358b5c3f56c {}
+identity optimized 16711fad2478288e045edc488e512ad99f0ef17ee6433f9a3fae10aa4ce698cb {}
+words identity 57816 wrong 0 sha256 0785dd257aae49447431978d303ff8d850489e6de2e127c54f4f2cb770a1ffbc []
+fma devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.403
+fma stable 999aa231ec032414a98f5631d8ea3455242842a39a7cddcdde6d262009e48d40 {'add': 15, 'multiply': 4}
+fma optimized ecda97928a878f1a008e6d8b63a25c031bf695ffa235f8854cb6f50876e93b27 {'add': 20, 'multiply': 4}
+words fma 57816 wrong 0 sha256 f301c1102c31be8a33e328b41823cdabc179608db16fcad99cd87a943609915b []
+split devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.334
+split stable 110d7646b595174bc1c4eba9218771d22e5f7dc1532b1e8ab965cf1ea6e8064a {'add': 17, 'multiply': 4}
+split optimized 559a4bbe8e1734fadc39e4b811399bf58f495c61b7b43426442520b9a10a08be {'add': 24, 'multiply': 4}
+words split 57816 wrong 0 sha256 57fdf1c2ef553d9d0dedd884f02977c51b73154c096970352fc692d48993822e []
+div devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.191
+div stable 37289dadefa84abf3c11a5f644da695c08ea0a4f4ae3e3c823451ace8c12e429 {'add': 6}
+div optimized c8cba92c4cc88673dbb9abbe38f9e7e08898c2b470c35989dd6ffff68a326915 {'add': 11}
+words div 57816 wrong 0 sha256 15301c32fcb078e102f414e13f91dcf810a7df52ce1e6606f17d2512630d92b6 []
+rsqrt devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.134
+rsqrt stable 0860491cb1dd1984addede0818e59f61c7eecff9bbd7a781a700b63b5cea55fc {'add': 18, 'multiply': 12}
+rsqrt optimized 5cce209fab5318e501a2cf5231b9f190c328fce2dd0172cabaabcf243e4ec88d {'add': 21, 'multiply': 11}
+words rsqrt 57816 wrong 0 sha256 4a9de813dda1775b3260c952ad64583e9640f81f9d059c03d6bef9884853820c []
+plain devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.029
+plain stable 65ab945427aa4197e5ef1daadf5118c4bd563ce99b8a5db7c6c8d6dddd96fa46 {'add': 1, 'multiply': 1}
+plain optimized e8451e136ecf343876153ecfb7daf69a506b1d6de09fea1bb50411f20ee403ad {'add': 1, 'multiply': 1}
+HLO plain %mul.0 = f32[57816]{0:T(1024)} multiply(%param_1.1, %param_2)
+HLO plain ROOT %add.0 = f32[57816]{0:T(1024)} add(%mul.0, %param_0.1)
+words plain-vs-fused 57816 wrong 25461 sha256 609a70e0413d55028ee78d073508814eab6ca52a11194becfcb138e1aa092f48 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (297, '00000000', '80000000')]
+words plain-vs-split 57816 wrong 713 sha256 609a70e0413d55028ee78d073508814eab6ca52a11194becfcb138e1aa092f48 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (300, '00000000', '00000001')]
+barrier devices ['TPU v5 lite'] shape (57816,) setup_and_call_s 0.025
+barrier stable e32efe262212249f5b6848f08bc470dbde0cbf8eda27b64d4878c32c81459f3f {'add': 1, 'multiply': 1, 'optimization_barrier': 1}
+barrier optimized 72ee5c388f9a7c5683efb61adfee3296e78a8ee18c0b218bbde8d85460b4922d {'add': 1, 'multiply': 1}
+HLO barrier %mul.1 = f32[57816]{0:T(1024)S(1)} multiply(%x.1, %y.1)
+HLO barrier ROOT %add.1 = f32[57816]{0:T(1024)} add(%mul.1, %copy-done)
+words barrier-vs-fused 57816 wrong 25461 sha256 609a70e0413d55028ee78d073508814eab6ca52a11194becfcb138e1aa092f48 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (297, '00000000', '80000000')]
+words barrier-vs-split 57816 wrong 713 sha256 609a70e0413d55028ee78d073508814eab6ca52a11194becfcb138e1aa092f48 [(294, '00000000', '00000001'), (295, '00000000', '00000001'), (300, '00000000', '00000001')]
+BEGIN roots
+sqrt devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.034
+sqrt stable c1c8005db9ce207cc2243d9ff67a5646e31eed0a803004a7f8bf53f6ee094d85 {'sqrt': 1}
+sqrt optimized 3b087ee3c87d676d071dab5babcab547092185a93bdcffb5b9d0e8ab01f44b59 {'sqrt': 1}
+words native-sqrt 65536 wrong 8778 sha256 94a02eeb15410429d0de4cb6fd2fe323ec91a3ea285fd147ee713e7eba9d8ffc [(957, '3f8001df', '3f8001de'), (959, '3f8001e0', '3f8001df'), (961, '3f8001e1', '3f8001e0')]
+reciprocal devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.037
+reciprocal stable f0d497ebc2f982d56c70499e77f5b38b805f7be12604fdb52df98146d3f1fd1f {'divide': 1}
+reciprocal optimized 57b9276e48b830c51f81cb601b89f50dd4fe5dfd5fa983cc137120387846c8f4 {'divide': 1}
+words native-inv 65536 wrong 15372 sha256 429e9b9718636feb760bb100081d9314af2d4efa642a71f4e44f6ab8261bd7bd [(1418, '3f7ff4ed', '3f7ff4ec'), (1419, '3f7ff4eb', '3f7ff4ea'), (1420, '3f7ff4e9', '3f7ff4e8')]
+native-rsqrt devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.031
+native-rsqrt stable 933469438bb4406d07bedd7cda1a2455b5162dc3bd54e6fc73b8108e4f718961 {'rsqrt': 1}
+native-rsqrt optimized ca8e425ab703116609c2dddc202534289d5eab2f1b3263bb6302694be1e9db76 {'rsqrt': 1}
+words native-rsqrt-vs-direct 65536 wrong 28779 sha256 b90e333876000a0070b1d168cc4f98d3d6d3b4e84c54e067f7dd907845adf616 [(956, '3f7ffc45', '3f7ffc44'), (957, '3f7ffc44', '3f7ffc43'), (958, '3f7ffc43', '3f7ffc42')]
+words native-rsqrt-vs-staged 65536 wrong 39273 sha256 b90e333876000a0070b1d168cc4f98d3d6d3b4e84c54e067f7dd907845adf616 [(1, '3f7fffff', '3f800000'), (3, '3f7ffffd', '3f7ffffe'), (5, '3f7ffffb', '3f7ffffc')]
+divroot devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.032
+divroot stable f1c506ac32a67387af7392a0d56c32e0478dda61e197eb60f1d548b184d38a2c {'divide': 1, 'sqrt': 1}
+divroot optimized 248bf065065ae0d0be4b21d67f53bd6741d9b39c828094e805086f51399585dc {'rsqrt': 1}
+HLO divroot ROOT %rsqrt = f32[65536]{0:T(1024)} rsqrt(%v.1)
+words divroot-vs-direct 65536 wrong 28779 sha256 b90e333876000a0070b1d168cc4f98d3d6d3b4e84c54e067f7dd907845adf616 [(956, '3f7ffc45', '3f7ffc44'), (957, '3f7ffc44', '3f7ffc43'), (958, '3f7ffc43', '3f7ffc42')]
+words divroot-vs-staged 65536 wrong 39273 sha256 b90e333876000a0070b1d168cc4f98d3d6d3b4e84c54e067f7dd907845adf616 [(1, '3f7fffff', '3f800000'), (3, '3f7ffffd', '3f7ffffe'), (5, '3f7ffffb', '3f7ffffc')]
+guarded devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.041
+guarded stable a41e5da6c5f5067ae3e69d0ba0ca61ed067763bcca1e22f72f43ab8191bc857e {'divide': 1, 'optimization_barrier': 1, 'sqrt': 1}
+guarded optimized 906faffb65b85212414fcc41739e667a17ae7657f01fe0a04e2241350bfbe180 {'divide': 1, 'sqrt': 1}
+HLO guarded ROOT %div.0 = f32[65536]{0:T(1024)} divide(%div.1, %param_0.1)
+HLO guarded %sqrt.1 = f32[65536]{0:T(1024)S(1)} sqrt(%v.1)
+words guarded-vs-direct 65536 wrong 34759 sha256 8dbeae6ae03e8af808a72b77d2e5c7bfc2e6560ef0a5eca951a5b386c888e82d [(1, '3f800000', '3f7fffff'), (3, '3f7ffffe', '3f7ffffd'), (5, '3f7ffffc', '3f7ffffb')]
+words guarded-vs-staged 65536 wrong 14497 sha256 8dbeae6ae03e8af808a72b77d2e5c7bfc2e6560ef0a5eca951a5b386c888e82d [(957, '3f7ffc42', '3f7ffc44'), (959, '3f7ffc40', '3f7ffc42'), (961, '3f7ffc3e', '3f7ffc40')]
+native-rsqrt differences [0, 46404]
+software-rsqrt devices ['TPU v5 lite'] shape (65536,) setup_and_call_s 0.165
+software-rsqrt stable 338236b05d0902f907ec99e27fbc7d22c2f8eb847c533a18becff73676c8ac1a {'add': 18, 'multiply': 12}
+software-rsqrt optimized a2ce713b3279fcfb5f12a21f224266dba2f269b348dcd6fe71e94ff56e051a89 {'add': 21, 'multiply': 11}
+words software-rsqrt 65536 wrong 0 sha256 e125323335b2e74818f745f80b3f22e4ca550e94d5b9d108643a54cd7a6ca13b []
+BEGIN matmul
+input arrays c66daaa2248a79bd375c34a50b29374d11be99aad888d3ca5668981382e1b1d8
+default1 devices ['TPU v5 lite'] shape (1, 576) setup_and_call_s 0.054
+default1 stable 29e4e77b6a73af7b258d7a862ad527713ade4c69af4b682a9870361ac7f3dfd9 {'dot_general': 1}
+default1 optimized 97169dc885c56726da947552c412cabf8501d0e142e689bb66b658cf6ca67212 {'add': 2, 'multiply': 1}
+default41 devices ['TPU v5 lite'] shape (41, 576) setup_and_call_s 0.049
+default41 stable 9497ee107c23779f8d5e3d628c81588b2b368377ef1528e816f1ff66223acb6b {'dot_general': 1}
+default41 optimized cea71c2f39fae29429aad1da106721d875fdc2e5ad34dd184f08b2a7b57f2331 {}
+default64 devices ['TPU v5 lite'] shape (64, 576) setup_and_call_s 0.053
+default64 stable d65ef905d3e3f688d4a3db8a1442385a0b956bc9a237c45b36649bb760fa1dd7 {'dot_general': 1}
+default64 optimized 1202fff7a42111be6b66ec41bf1546bc3f0547a340ef406978b0b000163e98d2 {}
+row0 default ['b8226808278fca0f9290704de35290b5af7fd7b987f5460a30b62c23b53affbc', 'aacab298cad4d888652ce429a530cf5878641ebbe62695e3aa6674238a039946', 'aacab298cad4d888652ce429a530cf5878641ebbe62695e3aa6674238a039946'] [576, 576]
+highest1 devices ['TPU v5 lite'] shape (1, 576) setup_and_call_s 0.053
+highest1 stable add81871cfe6a0dac81588dff08692ed2c666db7346110be635c0fd929cd2eb5 {'dot_general': 1}
+highest1 optimized 97169dc885c56726da947552c412cabf8501d0e142e689bb66b658cf6ca67212 {'add': 2, 'multiply': 1}
+highest41 devices ['TPU v5 lite'] shape (41, 576) setup_and_call_s 0.256
+highest41 stable f35c7f07ef381e6db6723a212af1a875d0cfcc5897841b3b6d0b1f434bf266d6 {'dot_general': 1}
+highest41 optimized 5ee21abb082065cf995f3b5399dbeea3811172eec1effc707c5624701285d07c {}
+highest64 devices ['TPU v5 lite'] shape (64, 576) setup_and_call_s 0.284
+highest64 stable 11e7a4dbc1ab45dab4515b1232dbafe32efba9ae9fcd067dcc1f154dda47ea6a {'dot_general': 1}
+highest64 optimized 81160d32cc1f46ec9bbad9722c64fca65ea609ab1548b1700396579ef77358e4 {}
+row0 highest ['b8226808278fca0f9290704de35290b5af7fd7b987f5460a30b62c23b53affbc', '7e9e2f330e47599edde22c573a601ef357bd6ec0ce2a2f487c56c960ee010cb4', '7e9e2f330e47599edde22c573a601ef357bd6ec0ce2a2f487c56c960ee010cb4'] [484, 484]
+int81 devices ['TPU v5 lite'] shape (1, 576) setup_and_call_s 0.063
+int81 stable 5f404902d2a5ae022546fdb5ecb490a2710d903a9585b6aed3772fbd4fd06d73 {'dot_general': 1}
+int81 optimized a1b2ce303de15af936cad0dbdd41e6e4c864071977bd94050086751e12d3c1b3 {'add': 2, 'multiply': 1}
+int841 devices ['TPU v5 lite'] shape (41, 576) setup_and_call_s 0.039
+int841 stable 3ba02292abfe5a3dd6b3249d6af15444c702b4676bdd5cd67bdd1d98c40afe48 {'dot_general': 1}
+int841 optimized e64843becfb4ff4efb3b21e2aa88f8cc2e5ca9f2deb7cb2ad78a2b2563c1d523 {}
+int864 devices ['TPU v5 lite'] shape (64, 576) setup_and_call_s 0.038
+int864 stable b461cf30b8ff4fdaed9e9179c877bdfb60df89f6cdd6d3f0584dafb291bd6f45 {'dot_general': 1}
+int864 optimized f8eae6dc14a6d93b8610870a409b58047a5478d0246789e4a038cb9504f18d87 {}
+row0 int8 ['51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261', '51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261', '51a9446cc5391f08f72e2b73995cc08f5a408103a3a52ca0db9eb5a7b6b04261'] [0, 0]
+int8 vs int64 wrong 0
+integer check errors 0
+0.11.2 [TpuDevice(id=0, process_index=0, coords=(0,0,0), core_on_chip=0)] True
+arrays d26e9aa819b02880ffb3ac60c6ba98dd9773d1a3f84d8fc1b27532a6f12990fc
+first difference (0, 2, 979775757, 4710, 1049000362, 1082966255, 1082966254)
+exact separate 88f781674f057025 fused b40ef28f070a6264
+separate vs fused 794
+suite 88f781674f057025 vs separate 0 vs fused 794
+plain 88f781674f057025 vs separate 0 vs fused 794
+barrier 88f781674f057025 vs separate 0 vs fused 794
+wide 88f781674f057025 vs separate 0 vs fused 794
+ASIF END jax_pilot.py
