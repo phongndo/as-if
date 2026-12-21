@@ -915,3 +915,74 @@ On the M5 Pro we built `tests/kernels/llm_paged_attn.c` and
 then compare the two traces with `cmp`. See [the study](paged-attention.md)
 for the distinction between a per-host schedule check and a cross-host
 comparison. Both CPU tests are correctness checks.
+
+### Finite draw replay
+
+[Arithmetic and proofs](sampling.md) · [Conditional paths](sampling-paths.md).
+Run from the checkout in the pinned shell. The first group uses no weights.
+Full sweeps count outcomes and are independent of timing conditions.
+
+```sh
+make smol-coupled smol-law smol-seeds smol-translation
+python3 -BO tests/inference/joint.py tests/inference/evidence/held.json.gz
+make translation-all
+nix develop .#oracle --command make translation-mpfr
+umask 077
+python3 -BO tests/inference/seeds.py --sweep build/seed-intervals
+python3 -BO tests/inference/seeds.py --sweep build/direct-intervals --plain
+cmp build/{seed-intervals,direct-intervals}/seeds.txt
+```
+
+The seed runner resumes completed 2²⁶-seed partitions with the same
+transition and executable digests. Use a new directory for independent
+replication. `smol-seeds` checks small direct ranges and the identity
+and coverage of the full retained report. `translation-all` enumerates
+the domain in C. `translation-mpfr` runs the second coordinate scan and
+checks the candidate on every pair. The M5 Pro runs used Clang 21 with
+`-std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off
+-fno-lto -mcpu=native -pthread` and `-lm`. Build `coupled.c`, `law.c`,
+`seeds.c` and `translation.c` in `tests/inference` as `build/smol-NAME`
+and use the Python drivers with the same paths. The Apple seed run used
+`--plain`. The MPFR run used the Ryzen.
+
+To regenerate conditional data, first follow [Qwen3 replay](#qwen3-replay)
+for the 8B weights and CPU packages. The Smol control additionally
+requires the [sampled trace](#smol-paged-replay). Keep raw output
+private. Use a fresh directory. In this example CPU 15 is available.
+
+```sh
+q=tests/inference/qwen
+base=.local/refs
+umask 077
+mkdir -p .local
+out=$(mktemp -d .local/finite.XXXXXXXX)
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+make build/bf16-readout build/smol-law build/smol-seeds
+taskset -c 15 python3 -B "$q/paths.py" --base "$base" --save "$out/paths"
+python3 -BO tests/inference/law.py --smol build/sampled.bin --all-rows \
+    --qwen "$out/paths" >"$out/draws.txt"
+cmp "$out/draws.txt" tests/inference/evidence/draws.txt
+taskset -c 15 python3 -B "$q/branch.py" --base "$base" --out "$out/first" --steps 2
+taskset -c 15 python3 -B "$q/branch.py" --base "$base" --out "$out/first" --steps 4
+taskset -c 15 python3 -B "$q/branch.py" --base "$base" --out "$out/second" --steps 4 --reverse
+diff -qr -x manifest.json "$out/first" "$out/second"
+python3 -BO tests/inference/joint.py "$out/tree.gz" --capture "$out/first" --steps 4 --certify-all
+python3 -BO tests/inference/joint.py "$out/other.gz" --capture "$out/second" --steps 4
+taskset -c 15 python3 -B "$q/seeded.py" --base "$base" >"$out/seed6.txt"
+taskset -c 15 python3 -B "$q/seeded.py" --base "$base" --reverse >"$out/reverse.txt"
+cmp "$out/seed6.txt" "$out/reverse.txt"
+cmp "$out/seed6.txt" "$q/evidence/seed6.txt"
+```
+
+The original captures at `344953f4` use Python 3.14.6, PyTorch
+2.16.0+cpu, NumPy 2.5.5 and one CPU thread. The pinned uncompressed
+JSON includes source and probe identities. Recompilation or a different
+Python version can change that identity. Compare `rows` directly when
+replaying from another build and record any manifest differences.
+`--certify-held` restricts the slow check to the four nodes of the
+selected seeded prefix. `--certify-all` also checks every other node.
+For the live intervention at `3af42a1a` tokenizer verification uses
+`tokenizers` 0.21.4. The separate seed sweeps and live checks use a
+frozen ledger. Replacing the ledger with a new capture would change
+the experiment.
