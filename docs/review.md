@@ -109,6 +109,31 @@ for the expected diagnostic, nonzero status and absence of a completed
 sweep line. Both cases passed on z. This exercises the shared error
 handling, not the numerical comparisons in the workers.
 
+### Successful status with no work
+
+At `393c50f5` I linked [a synthetic thread backend](../tests/llvm/adversarial/skip_workers.c)
+to each of the 31 `tests/llvm/*_native.c` drivers using `sweep_start`.
+The backend returns success twice, writes a valid-looking thread ID
+and a null join value, and never calls the entry point. This deliberately
+violates POSIX. A conforming runtime can still deliver an early exit
+from the thread via `pthread_exit(NULL)`. Both look like success to
+a driver that only checks return codes and cancellation.
+
+On z (Ryzen 9 9950X, Clang and opt 23.1.5) all 31 processes exited
+zero after 16 synthetic launches, 16 joins and zero worker invocations
+per process. I used each driver's `make -n NAME-native` compile and
+transform commands, adding the fixture and both linker wraps only
+to the final link. For `rsqrt` I repeated the experiment with the
+driver at `75a79f76` and the same recent plugin. Both printed
+`0/25769803776 diffs`. The denominator is a literal. Each partition
+contributes its initial zero mismatch count. The separate 14
+binary64 edge comparisons do execute.
+
+This refutes the claim that passing those drivers independently
+certifies coverage. It gives no estimate of missing work in
+historical executions or the accuracy of any transform. No timings
+from the fault experiment are usable.
+
 ## CLM-012–021. Incomplete runtime pool
 
 **Refuted** for unconditional progress of a threaded model dispatch.

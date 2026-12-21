@@ -402,6 +402,22 @@ binary32 predicate experiment. After that build a smaller rerun can use
 `python3 -B tests/llvm/adversarial/predicates.py --groups trigamma logit --level O0 O3`.
 The generator overwrites its scratch files in `build/preimages`.
 
+On Linux, reproduce [the missing worker](review.md#successful-status-with-no-work)
+with a `75a79f76` or `393c50f5` driver and the current fixture.
+Use the matching headers for the historical driver.
+
+```sh
+make plugin
+driver=tests/llvm/rsqrt_native.c
+clang -O1 -fno-math-errno -ffp-contract=off -DBUILD_KERNELS -S -emit-llvm "$driver" -o build/skip.ll
+opt -load-pass-plugin=build/AsIf.so -as-if-assume-math-contract \
+    -passes='function(as-if-rsqrt),default<O3>' -verify-each build/skip.ll -o build/skip.bc
+clang -O3 -fno-math-errno -ffp-contract=off -pthread "$driver" build/skip.bc \
+    tests/llvm/adversarial/skip_workers.c -Wl,--wrap=pthread_create,--wrap=pthread_join \
+    -lm -o build/skip
+build/skip
+```
+
 ### Widened binary32 norms
 
 Use `make hypot-widen` on x86-64-v4 Linux to reproduce the
