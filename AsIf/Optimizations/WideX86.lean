@@ -20,7 +20,7 @@ local notation "one64" => (0x3ff0000000000000 : Nat)
 def lane (x : DWord) : DWord :=
   f64ToF32 (div64 (BitVec.ofNat 64 one64) (sqrt64 (f32ToF64 x)))
 
-private theorem widen_eq {x : Nat} (pos : 0 < x) (fin : x < binary32.inf) :
+theorem widen_eq {x : Nat} (pos : 0 < x) (fin : x < binary32.inf) :
     f32ToF64Nat x = WideIEEE.widened x := by
   have sign := Nat.lt_trans fin binary32.room
   simp only [f32ToF64Nat, WideIEEE.widened, Odd.widen, Nat.mod_eq_of_lt sign,
@@ -28,13 +28,13 @@ private theorem widen_eq {x : Nat} (pos : 0 < x) (fin : x < binary32.inf) :
   rw [Nat.mul_comm]
   rfl
 
-private theorem sqrt_eq {w : Nat} (pos : 0 < w) (fin : w < binary64.inf) :
+theorem sqrt_eq {w : Nat} (pos : 0 < w) (fin : w < binary64.inf) :
     fsqrt binary64 qbit64 qnan64 w = IEEE754.fsqrt binary64 .rn 0x7ff8000000000000 w := by
   have sign := Nat.lt_trans fin binary64.room
   simp [fsqrt, isNaN, IEEE754.fsqrt, Nat.mod_eq_of_lt sign, Nat.not_lt.mpr (Nat.le_of_lt fin),
     Nat.not_le.mpr sign, Nat.ne_of_lt fin, Nat.ne_of_gt pos]
 
-private theorem div_eq {s : Nat} (pos : 0 < s) (fin : s < binary64.inf) :
+theorem div_eq {s : Nat} (pos : 0 < s) (fin : s < binary64.inf) :
     fdiv binary64 qbit64 qnan64 one64 s =
       IEEE754.fdiv binary64 .rn 0x7ff8000000000000 one64 s := by
   have sign := Nat.lt_trans fin binary64.room
