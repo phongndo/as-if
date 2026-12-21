@@ -18,7 +18,8 @@ static inline __m512 asif_nv_q8_scale(const uint8_t *tag, float lifted) {
 }
 
 static inline __attribute__((always_inline)) void
-asif_nv_q8_rows(const AsIfNVQ8Matrix *w, const AsIfNVQ8Vector *x, float *out, AsIfNVOrder order) {
+asif_nv_q8_rows(const AsIfNVQ8Matrix *w, const AsIfNVQ8Vector *x, float *out, AsIfNVOrder order,
+                __m512 (*scale)(const uint8_t *, float)) {
     const uint8_t *p = w->packed;
     for (size_t i = 0; i < w->rows; i += 16) {
         __m512 sum[8];
@@ -28,7 +29,7 @@ asif_nv_q8_rows(const AsIfNVQ8Matrix *w, const AsIfNVQ8Vector *x, float *out, As
 #pragma GCC unroll 4
             for (unsigned j = 0; j < 4; ++j, p += 144) {
                 const AsIfNVQ8Group *g = &x->group[b + j];
-                __m512 factor = asif_nv_q8_scale(p + 128, g->lifted);
+                __m512 factor = scale(p + 128, g->lifted);
                 __m512i lo = _mm512_loadu_si512(p);
                 __m512i hi = _mm512_loadu_si512(p + 64);
                 __m512i v[4] = {lo, hi, _mm512_srli_epi16(lo, 4), _mm512_srli_epi16(hi, 4)};
@@ -66,9 +67,9 @@ static inline int asif_nv_q8_matvec(const AsIfNVQ8Matrix *w, const AsIfNVQ8Vecto
     if (!out || !w->packed || !x->blocks || w->blocks != x->blocks || w->rows != n)
         return 0;
     if (order == ASIF_NV_ARM4)
-        asif_nv_q8_rows(w, x, out, ASIF_NV_ARM4);
+        asif_nv_q8_rows(w, x, out, ASIF_NV_ARM4, asif_nv_q8_scale);
     else if (order == ASIF_NV_X86_8)
-        asif_nv_q8_rows(w, x, out, ASIF_NV_X86_8);
+        asif_nv_q8_rows(w, x, out, ASIF_NV_X86_8, asif_nv_q8_scale);
     else
         return 0;
     return 1;

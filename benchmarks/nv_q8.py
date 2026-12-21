@@ -1,0 +1,258 @@
+"""Matched raw dot comparison on the six specified Inkling captures."""
+
+import argparse
+import ctypes as ct
+import hashlib
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from paired_evidence import counters
+from trial import Buffer, Session, digest
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1] / "tests" / "inference" / "inkling")
+)
+import ggml_probe
+import q8_ref
+import test_q8
+from state import require
+
+SEEDS = {11: 12, 29: 14, 47: 17}
+ROWS = 2304
+LAYOUTS = ("nvq", "nvq-alt")
+ARMS = ("ggml", "x86", "pack", "half", "lift")
+BACKEND = "4d3ca8ed63e17340d8bd2364b5819a5e6598d50960b5c801dc86ef382a56e857"
+BASE = "458a43fdf8ce14b2a6c1665cc8d044ae7e2f0d08f495a8ac78d7d9367949a78e"
+DRIVER = "benchmarks/nv_q8.py"
+ORACLES = ("q8_ref.py", "test_q8.py", "ggml_probe.py", "project.py")
+LIBS = {name: Path(f"build/{name}.so") for name in LAYOUTS}
+PTR = ct.c_void_p
+SIZES = [ct.c_uint, ct.c_uint]
+SIGNATURE = [PTR] * 5 + SIZES
+
+
+def schedule():
+    for seed in SEEDS:
+        for projection in ("up", "down"):
+            for case, copies, src, dst in (
+                ("hot", 1, "ggml", "x86"),
+                ("pack", 1, "ggml", "pack"),
+                ("hot4", 1, "half", "lift"),
+                ("stream", 64, "ggml", "x86"),
+                ("stream4", 64, "half", "lift"),
+            ):
+                yield seed, projection, case, copies, src, dst
+
+
+def fingerprint(*items):
+    h = hashlib.sha256()
+    for item in items:
+        h.update(item)
+    return h.hexdigest()
+
+
+def fixtures(root):
+    data, apple, amd = (
+        (root / ("q8pilot." + ending)).read_bytes()
+        for ending in ("batch", "apple", "amd")
+    )
+    for raw, expected in zip(
+        (data, apple, amd), (test_q8.INPUT, *test_q8.LIBRARY), strict=True
+    ):
+        require(digest(raw) == expected, "unexpected physical packet")
+    truth = {}
+    off = 0
+    for proj, (w, xs) in zip(("up", "down"), ggml_probe.batches(data), strict=True):
+        n = len(xs[0]) * 34 // 128
+        for seed, i in SEEDS.items():
+            start = off + i * (n + 4 * ROWS)
+            q = q8_ref.encode(xs[i], False)
+            require(
+                q
+                == q8_ref.encode(xs[i], True)
+                == apple[start : start + n]
+                == amd[start : start + n],
+                "Q8 codes",
+            )
+            start += n
+            output = [buf[start : start + 4 * ROWS] for buf in (apple, amd)]
+            require(
+                q8_ref.reference(w, q) == b"".join(output), "independent integer replay"
+            )
+            truth[seed, proj] = w, q, output
+        off += len(xs) * (n + 4 * ROWS)
+    require(off == len(apple) == len(amd), "physical output length")
+    return truth
+
+
+def runtime():
+    d = Path(shutil.which("llama-cli")).resolve().parent
+    cpu = d / "libggml-cpu-zen4.so"
+    base = d.parent / "lib" / "libggml-base.so"
+    require(
+        digest(cpu.read_bytes()) == BACKEND and digest(base.read_bytes()) == BASE,
+        "pinned llama.cpp libraries",
+    )
+    backend = ggml_probe.Library(cpu)
+    return backend
+
+
+def load(p):
+    lib = ct.CDLL(str(p.resolve()))
+    lib.measure.argtypes = [PTR, *SIGNATURE, ct.c_size_t]
+    lib.measure.restype = ct.c_uint64
+    lib.pack_matrix.argtypes = [PTR, PTR, ct.c_uint]
+    lib.pack_matrix.restype = None
+    addrs = []
+    for name in ARMS:
+        f = getattr(lib, name)
+        f.argtypes = SIGNATURE
+        f.restype = ct.c_size_t
+        addrs.append(ct.cast(f, PTR).value)
+    require(
+        len(set(addrs)) == len(ARMS)
+        and addrs == sorted(addrs, reverse=p.stem.endswith("-alt")),
+        "object layout",
+    )
+    return lib
+
+
+class Matrix:
+    def __init__(self, lib, w, blocks, copies):
+        n = len(w)
+        require(n == ROWS * blocks * 9, "weight shape")
+        self.raw, self.packed = (Buffer(copies * n) for _ in range(2))
+        self.blocks, self.copies = blocks, copies
+        self.raw.view[:n] = w
+        lib.pack_matrix(self.raw.ptr, self.packed.ptr, blocks)
+        for i in range(1, copies):
+            for buf in (self.raw, self.packed):
+                buf.view[n * i : n * (i + 1)] = buf.view[:n]
+        self.identity = self.hashes()
+
+    def hashes(self):
+        return digest(self.raw.view), digest(self.packed.view)
+
+
+def invoke(lib, layout, backend, truth, session=None):
+    expected_runs = {}
+    matrix = None
+    for seed, proj, case, copies, base, candidate in schedule():
+        w, q, answers = truth[seed, proj]
+        blocks = len(q) // 17
+        if not matrix or (matrix.blocks, matrix.copies) != (blocks, copies):
+            matrix = None
+            matrix = Matrix(lib, w, blocks, copies)
+        x, y = Buffer(len(q)), Buffer(copies * ROWS * 4)
+        x.view[:] = q
+        args = (
+            backend.dot,
+            matrix.raw.ptr,
+            matrix.packed.ptr,
+            x.ptr,
+            y.ptr,
+            blocks,
+            copies,
+        )
+        source = fingerprint(matrix.raw.view, x.view)
+        expected = answers[int(base == "ggml")] * copies
+        key = f"{proj}-{case}"
+        if session:
+
+            def measure(name, reps, args=args):
+                return lib.measure(getattr(lib, name), *args, reps)
+
+            session.pair(
+                layout,
+                seed,
+                key,
+                source,
+                expected,
+                y,
+                base,
+                candidate,
+                measure,
+                units=copies,
+            )
+        else:
+            for name in (base, candidate):
+                y.view[:] = expected.translate(bytes(reversed(range(256))))
+                require(getattr(lib, name)(*args) == ROWS * copies, ("row count", name))
+                require(y.view == expected, (layout, seed, key, name))
+        require(
+            x.view == q and matrix.hashes() == matrix.identity, ("input modified", key)
+        )
+        expected_runs[f"{layout}-{key}-{base}-vs-{candidate}-s{seed}"] = (
+            source,
+            digest(expected),
+        )
+    return expected_runs
+
+
+def artifacts():
+    paths = [Path(f"build/nvq-{a}.o") for a in ("timer", *ARMS)]
+    paths.extend(Path("tests/inference/inkling") / p for p in ORACLES)
+    paths.extend(
+        map(
+            Path,
+            (
+                "benchmarks/nv_q8.c",
+                "benchmarks/nv_q8_timer.c",
+                "benchmarks/nv_q8_bench.h",
+                DRIVER,
+                "benchmarks/nv_q8.mk",
+                "benchmarks/trial.py",
+                "benchmarks/nv-q8-plan.md",
+                "kernels/nv_q8.h",
+                "kernels/nvfp4.h",
+                "kernels/x86_64/nv_q8.h",
+            ),
+        )
+    )
+    return {str(p): digest(p.read_bytes()) for p in paths} | {
+        "libggml-cpu-zen4.so": BACKEND,
+        "libggml-base.so": BASE,
+        "capture": test_q8.INPUT,
+        "apple": test_q8.LIBRARY[0],
+        "amd": test_q8.LIBRARY[1],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fixture", type=Path, default=Path(".local/lead/inkling"))
+    parser.add_argument("--cpu", type=int, default=14, choices=[14])
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--check", action="store_true")
+    action.add_argument("--layout", choices=LAYOUTS)
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    require(bool(args.layout) == bool(args.out), "layout and destination")
+    require(os.environ.get("OMP_NUM_THREADS") == "1", "set OMP_NUM_THREADS=1")
+    os.sched_setaffinity(0, {args.cpu})
+    backend = runtime()
+    truth = fixtures(args.fixture)
+    libs = {k: load(p) for k, p in LIBS.items()}
+    print("Both CPU orders independently verified", flush=True)
+    if args.check:
+        for name, lib in libs.items():
+            invoke(lib, name, backend, truth)
+            print("All raw dots and streams match", name)
+        return
+    name = args.layout
+    session = Session(args.out, args.cpu, [LIBS[name]], False)
+    session.metadata["artifacts"] = artifacts()
+    expected = invoke(libs[name], name, backend, truth, session)
+    actual = {
+        k: (v["input_sha256"], v["output_sha256"])
+        for k, v in session.metadata["runs"].items()
+    }
+    require(actual == expected, "timed observations")
+    require(session.metadata["artifacts"] == artifacts(), "artifact drift")
+    session.finish(verify=counters)
+
+
+if __name__ == "__main__":
+    main()

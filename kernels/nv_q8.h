@@ -82,7 +82,8 @@ static inline int asif_nv_q8_pack(AsIfNVQ8Matrix *out, uint8_t *storage, size_t 
 /* Add 12 to every decoded weight in the shuffle table. Precompute
  * the matching offset over 4 or 16 signed activations once, outside
  * the row loop. Intermediates have magnitude <= 36*16*127. */
-static inline int asif_nv_q8_prepare(AsIfNVQ8Vector *out, const uint8_t *in, size_t len) {
+static inline int asif_nv_q8_prepare_with(AsIfNVQ8Vector *out, const uint8_t *in, size_t len,
+                                          float (*decode)(unsigned)) {
     out->blocks = 0;
     if (!in || !len || len % 68 || len > 17 * ASIF_NV_MAX_BLOCKS)
         return 0;
@@ -93,7 +94,7 @@ static inline int asif_nv_q8_prepare(AsIfNVQ8Vector *out, const uint8_t *in, siz
         if (h >= 0x7c00)
             return 0;
         AsIfNVQ8Group *g = &out->group[b];
-        g->lifted = asif_nv_lift_half(h);
+        g->lifted = decode(h);
         g->total = 0;
         p += 2 + 16 * (b % 2);
         for (unsigned j = 0; j < 4; ++j) {
@@ -113,6 +114,10 @@ static inline int asif_nv_q8_prepare(AsIfNVQ8Vector *out, const uint8_t *in, siz
     }
     out->blocks = blocks;
     return 1;
+}
+
+static inline int asif_nv_q8_prepare(AsIfNVQ8Vector *out, const uint8_t *in, size_t len) {
+    return asif_nv_q8_prepare_with(out, in, len, asif_nv_lift_half);
 }
 
 #endif

@@ -24,8 +24,8 @@ one reused matrix. Load the actual GCC 16.2 Zen 4 CPU backend on z,
 check its hash and dispatch table, and call its row kernel directly
 from C. Compare to the Clang 23 VNNI implementation with 16 interleaved
 rows and separate groups of four signed-byte dots. Include per-vector
-preparation in every tiled call. Retain the state of the art here as
-the specific released ggml implementation, without assuming optimality.
+preparation in every tiled call. This comparison only measures the
+specified ggml implementation. Faster alternatives may exist.
 Time the down projection and these controls as secondary comparisons.
 
 - Repeat both widths over a sequence of 64 independently backed copies

@@ -137,6 +137,7 @@ include tests/training/targets.mk
 include tests/cross/targets.mk
 include benchmarks/staged.mk
 include benchmarks/direct_x86.mk
+include benchmarks/nv_q8.mk
 include benchmarks/shifted.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk
