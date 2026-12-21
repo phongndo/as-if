@@ -1,0 +1,141 @@
+ASIF {"kernels/cuda/cubic.cuh": "0d1de1dd37c808793c5f8eafacd9a49e059afa74a3b5e93189db22da4aa3a203", "tests/colab/pilot.cuh": "8fabfb1b44e1b3e3c84a83bf8e99de68070ff9a3119763f6642c78b421090d02", "tests/colab/cubic.cu": "f3d20e482a062397da38cee8cfb511e97767037a0d8096ec2b0e3b77712925ad", "tests/colab/sparse.cu": "b9ee3ab7f98b2033a302aa010acef62fc9d3284118810fa5356d65c53f131232", "tests/inference/qwen/t4.py": "c3077a7fed3c96b5c4389f2a63c61df3c63f26c1f05d43355b209119ba568621", "tests/colab/pilot.py": "5d8b3057e95cf936efd9af1fe2db67de2aa86b4bc80b788ec7c3cead970e3fea"}
+python 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+GPU Tesla T4, 7.5, 15360 MiB, 580.82.07
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2025 NVIDIA Corporation
+Built on Wed_Aug_20_01:58:59_PM_PDT_2025
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+input 3d884d0b38ad079a9a7a80066c833ce7360c0a97139920bd25d83a72df1c5cb6
+compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep sparse.cu -lcublas -o sparse
+host_binary c2264e87396f34509dd00b56c9f3a829fa4c1f36d376e10921de674b27a2b232
+pilot name=Tesla T4 arch=7.5 sm=40 memory=15637086208 warp=32 runtime=13000 driver_api=13000
+sgemm TN 151936 4096 cuBLAS=130101 mode=0
+sparse phase=0 q=1 words=151936 wrong=0
+sparse phase=0 q=16 words=2430976 wrong=0
+sparse phase=1 q=1 words=151936 wrong=0
+sparse phase=1 q=16 words=2430976 wrong=0
+winner q=1 col=0 row=0
+sparse phase=2 q=1 words=151936 wrong=0
+winner q=16 col=0 row=1
+winner q=16 col=1 row=1
+winner q=16 col=2 row=1
+winner q=16 col=3 row=1
+winner q=16 col=4 row=1
+winner q=16 col=5 row=1
+winner q=16 col=6 row=1
+winner q=16 col=7 row=1
+winner q=16 col=8 row=1
+winner q=16 col=9 row=1
+winner q=16 col=10 row=1
+winner q=16 col=11 row=1
+winner q=16 col=12 row=1
+winner q=16 col=13 row=1
+winner q=16 col=14 row=1
+winner q=16 col=15 row=1
+sparse phase=2 q=16 words=2430976 wrong=0
+piece asif-scores.00 211624 45197244e9500d41a0b16741814bb1cad290e09479f289729a978bde8cc70cbb
+file scores 30994944 2639072a38045e3768b4a80bc18dae9de3cfce0f588c39282c17e71c5bcdd974
+elapsed sparse 9.439014618999977
+compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep cubic.cu -lcublas -o cubic
+code cubic 7c5664064a1050780bcda12c51fc240644fcbdeda16698ff43e204ebc9fe8edc c24825ffa64873b763dc4a3ebc402dec7b1dbd468fec71323cdf0dea3485ba7e d19b31003b5ef99445ba5efe28f28b8bc488397e0aa9adc4da5b4e7d5905876f
+piece asif-cubic-code.00 211989 8bdc520c757a349207917731dc7fe77f942cda35080511161902ef6875186f34
+file cubic-code 1761707 621767ceb412f6f88342625fe2832a05b1ece583511ffdeb9b9d4128d42f163e
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE8EEEvPKfPf 168 {'IMAD.MOV.U32': 14, 'IMAD': 2, 'IMAD.WIDE.U32': 2, 'MUFU.RSQ': 3, 'FMUL.FTZ': 5, 'FFMA': 18, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE8EEEvPKfPfi 184 {'IMAD.MOV.U32': 11, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RSQ': 3, 'FMUL.FTZ': 5, 'FFMA': 18, 'MUFU.RCP': 2, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE8ELi1EEEvPKfPf 176 {'IMAD.MOV.U32': 18, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 3, 'FMUL.FTZ': 5, 'FFMA': 18, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE8ELi4EEEvPKfPf 288 {'IMAD.MOV.U32': 27, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 6, 'FMUL.FTZ': 11, 'FFMA': 40, 'MUFU.RCP': 5, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE7EEEvPKfPf 144 {'IMAD.MOV.U32': 10, 'IMAD': 2, 'IMAD.WIDE.U32': 1, 'MUFU.RCP': 3, 'FFMA.RP': 3, 'FFMA': 14, 'IMAD.U32': 1, 'IMAD.IADD': 3, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1, 'MUFU.RSQ': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE7EEEvPKfPfi 160 {'IMAD.MOV.U32': 9, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RCP': 3, 'FFMA.RP': 3, 'FFMA': 14, 'IMAD.U32': 1, 'IMAD.IADD': 3, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'MUFU.RSQ': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE7ELi1EEEvPKfPf 152 {'IMAD.MOV.U32': 12, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RCP': 3, 'FFMA.RP': 3, 'FFMA': 14, 'IMAD.U32': 1, 'IMAD.IADD': 3, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1, 'MUFU.RSQ': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE7ELi4EEEvPKfPf 248 {'IMAD.MOV.U32': 24, 'IMAD': 3, 'IMAD.WIDE': 1, 'MUFU.RCP': 9, 'FFMA.RP': 9, 'FFMA': 33, 'IMAD.IADD': 3, 'FADD.FTZ': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1, 'MUFU.RSQ': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE6EEEvPKfPf 88 {'IMAD.MOV.U32': 7, 'IMAD': 1, 'IMAD.WIDE.U32': 2, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE6EEEvPKfPfi 104 {'IMAD.MOV.U32': 5, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE6ELi1EEEvPKfPf 88 {'IMAD.MOV.U32': 8, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE6ELi4EEEvPKfPf 144 {'IMAD.MOV.U32': 15, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RCP': 8, 'FFMA': 13, 'FADD.FTZ': 6, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE5EEEvPKfPf 88 {'IMAD.MOV.U32': 7, 'IMAD': 1, 'IMAD.WIDE.U32': 2, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE5EEEvPKfPfi 104 {'IMAD.MOV.U32': 5, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE5ELi1EEEvPKfPf 88 {'IMAD.MOV.U32': 8, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RCP': 5, 'FFMA': 7, 'FADD.FTZ': 3, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE5ELi4EEEvPKfPf 144 {'IMAD.MOV.U32': 15, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RCP': 8, 'FFMA': 13, 'FADD.FTZ': 6, 'IMAD.SHL.U32': 3, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE4EEEvPKfPf 192 {'IMAD.MOV.U32': 15, 'IMAD': 2, 'IMAD.WIDE.U32': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE4EEEvPKfPfi 208 {'IMAD.MOV.U32': 16, 'IMAD': 2, 'IMAD.WIDE': 3, 'FMUL': 8, 'FADD': 2, 'MUFU.RSQ': 4, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE4ELi1EEEvPKfPf 192 {'IMAD.MOV.U32': 18, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE4ELi4EEEvPKfPf 368 {'IMAD.MOV.U32': 26, 'IMAD': 3, 'IMAD.WIDE': 1, 'MUFU.RSQ': 10, 'FMUL': 8, 'FFMA': 52, 'FFMA.RP': 9, 'FMUL.FTZ': 11, 'MUFU.RCP': 5, 'FADD.FTZ': 4, 'IMAD.IADD': 1, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE3EEEvPKfPf 184 {'IMAD.MOV.U32': 14, 'IMAD': 1, 'IMAD.WIDE.U32': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE3EEEvPKfPfi 208 {'IMAD.MOV.U32': 12, 'IMAD': 3, 'IMAD.WIDE': 3, 'FMUL': 8, 'FADD': 2, 'MUFU.RSQ': 4, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE3ELi1EEEvPKfPf 192 {'IMAD.MOV.U32': 15, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE3ELi4EEEvPKfPf 352 {'IMAD.MOV.U32': 19, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 10, 'FMUL': 8, 'FFMA': 52, 'FFMA.RP': 9, 'FMUL.FTZ': 11, 'MUFU.RCP': 5, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE2EEEvPKfPf 192 {'IMAD.MOV.U32': 16, 'IMAD': 2, 'IMAD.WIDE.U32': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE2EEEvPKfPfi 216 {'IMAD.MOV.U32': 16, 'IMAD': 2, 'IMAD.WIDE': 3, 'FMUL': 8, 'FADD': 2, 'MUFU.RSQ': 4, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'FADD.FTZ': 4, 'IMAD.IADD': 2, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE2ELi1EEEvPKfPf 200 {'IMAD.MOV.U32': 18, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 4, 'FMUL': 2, 'FFMA': 21, 'FFMA.RP': 3, 'FMUL.FTZ': 5, 'MUFU.RCP': 2, 'IMAD.U32': 1, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE2ELi4EEEvPKfPf 392 {'IMAD.MOV.U32': 27, 'IMAD': 2, 'IMAD.WIDE': 1, 'MUFU.RSQ': 10, 'FMUL': 8, 'FFMA': 52, 'FFMA.RP': 9, 'FMUL.FTZ': 11, 'MUFU.RCP': 5, 'FADD.FTZ': 4, 'IMAD.IADD': 3, 'FFMA.RZ': 1, 'FFMA.RM': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE1EEEvPKfPf 120 {'IMAD.MOV.U32': 10, 'IMAD': 1, 'IMAD.WIDE.U32': 2, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 2, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE1EEEvPKfPfi 144 {'IMAD.MOV.U32': 6, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE1ELi1EEEvPKfPf 128 {'IMAD.MOV.U32': 14, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE1ELi4EEEvPKfPf 232 {'IMAD.MOV.U32': 19, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RSQ': 5, 'FMUL.FTZ': 11, 'FFMA': 24, 'MUFU.RCP': 8, 'FADD.FTZ': 8, 'IMAD.SHL.U32': 2, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9pointwiseILNS_3ArmE0EEEvPKfPf 120 {'IMAD.MOV.U32': 10, 'IMAD': 1, 'IMAD.WIDE.U32': 2, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 2, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main9normalizeILNS_3ArmE0EEEvPKfPfi 144 {'IMAD.MOV.U32': 6, 'IMAD': 2, 'IMAD.WIDE': 6, 'FMUL': 6, 'FADD': 2, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 1}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE0ELi1EEEvPKfPf 128 {'IMAD.MOV.U32': 14, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RSQ': 2, 'FMUL.FTZ': 5, 'FFMA': 12, 'MUFU.RCP': 5, 'FADD.FTZ': 5, 'IMAD.SHL.U32': 1, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main5chainILNS_3ArmE0ELi4EEEvPKfPf 232 {'IMAD.MOV.U32': 19, 'IMAD': 1, 'IMAD.WIDE': 1, 'MUFU.RSQ': 5, 'FMUL.FTZ': 11, 'FFMA': 24, 'MUFU.RCP': 8, 'FADD.FTZ': 8, 'IMAD.SHL.U32': 2, 'FFMA.RM': 1, 'FFMA.RP': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main6forcedEPKNS_4PairEPj 80 {'IMAD.WIDE.U32': 2, 'MUFU.RSQ': 3, 'FMUL.FTZ': 5, 'FFMA': 14, 'FMUL': 2, 'FFMA.RP': 7, 'FADD.FTZ': 2}
+sass _ZN36_GLOBAL__N__85d8bd55_8_cubic_cu_main6censusEjPNS_8CountersE 760 {'IMAD.MOV.U32': 40, 'IMAD': 3, 'MUFU.RSQ': 7, 'FMUL.FTZ': 5, 'FFMA': 52, 'MUFU.RCP': 12, 'FMUL': 8, 'VOTE.ANY': 12, 'IMAD.WIDE.U32': 12, 'SHFL.BFLY': 60, 'FADD.FTZ': 10, 'FFMA.RP': 10, 'IMAD.SHL.U32': 3, 'FFMA.RM': 2, 'IMAD.MOV': 3, 'IMAD.IADD': 4, 'FFMA.RZ': 1}
+pilot name=Tesla T4 arch=7.5 sm=40 memory=15637086208 warp=32 runtime=13000 driver_api=13000
+forced 3fa97bef 3f5e797e 3f5e797f 3f9349ea 3f9349e9 3f5e797f 3f5e7981 3f5e797f 3f5e797f 3f420053
+forced 3ffc114a 3f366d09 3f366d08 3fb39fa6 3fb39fa5 3f366d07 3f366d08 3f366d07 3f366d07 3f0a8663
+forced 406e9372 3f049780 3f04977f 3ff7226d 3ff7226c 3f04977f 3f04977f 3f04977f 3f04977f 3ef816b1
+forced 3f9fb52d 3f652ecd 3f652ecb 3f8efa43 3f8efa43 3f652ecb 3f652ecb 3f652eca 3f652ecb 3f4d80e7
+forced 407fffff 3f000000 3f000000 3fffffff 3fffffff 3f000001 3f000001 3f000001 3f000000 3efffffe
+forced 3fc100c1 3f29c79f 3f507ab5 3f9d2d1f 3f958e17 3f4f2555 3f589a8e 3f4f2555 3f4f2555 3f29c7a1
+forced 3fc100c1 3f29c7a2 3f507ab5 3f9d2d1f 3f958e18 3f4f2556 3f589a8d 3f4f2556 3f4f2556 3f29c7a1
+progress 31 536870912
+progress 63 1073741824
+progress 95 1610612736
+progress 127 2147483648
+progress 159 2684354560
+progress 191 3221225472
+progress 223 3758096384
+progress 255 4294967296
+census count 4294967296 ffffffff
+census common 1929379840 ffffffff
+census guards 345 ffffffff
+census seed 0 ffffffff
+census root 0 ffffffff
+census short_root 0 ffffffff
+census source 0 ffffffff
+census explicit 0 ffffffff
+census guarded 0 ffffffff
+census short 0 ffffffff
+census final 0 ffffffff
+census divide 0 ffffffff
+census reciprocal 0 ffffffff
+census cubic 0 ffffffff
+census mutation 230 0d7ffffe
+short_eligible 1
+checked task=four seed=11 arms=5 outputs=1048576 work=67108864
+checked task=one seed=11 arms=5 outputs=262144 work=67108864
+checked task=map seed=11 arms=5 outputs=16777216 work=16777216
+checked task=mixed seed=11 arms=5 outputs=16777216 work=16777216
+checked task=unit seed=11 arms=5 outputs=6291456 work=2097152
+checked task=inv seed=11 arms=3 outputs=1048576 work=67108864
+checked task=four seed=29 arms=5 outputs=1048576 work=67108864
+checked task=one seed=29 arms=5 outputs=262144 work=67108864
+checked task=map seed=29 arms=5 outputs=16777216 work=16777216
+checked task=mixed seed=29 arms=5 outputs=16777216 work=16777216
+checked task=unit seed=29 arms=5 outputs=6291456 work=2097152
+checked task=inv seed=29 arms=3 outputs=1048576 work=67108864
+checked task=four seed=47 arms=5 outputs=1048576 work=67108864
+checked task=one seed=47 arms=5 outputs=262144 work=67108864
+checked task=map seed=47 arms=5 outputs=16777216 work=16777216
+checked task=mixed seed=47 arms=5 outputs=16777216 work=16777216
+checked task=unit seed=47 arms=5 outputs=6291456 work=2097152
+checked task=inv seed=47 arms=3 outputs=1048576 work=67108864
+cubic complete
+piece asif-cubic-times.00 25150 58f83d24099e3321a2b61275835026901fc056ce11486fb0045346b60aa80eea
+file cubic-times 118524 c57b0b6b81c76d74b020494a77d685dbe6e3a3ff5eb6afc70d9e3b65f0a6aa78
+elapsed cubic 9.478632827000013
+ASIF END pilot.py
