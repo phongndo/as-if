@@ -95,6 +95,21 @@ consistently on deliberately constructed inputs. Test collecting
 failed rows for an ordered tiled fallback. Keep the serial path for
 sparse failures and rows that cannot be delayed safely.
 
+### Preserve signed reductions through a narrowing conversion
+
+A [signed guard](ordered-sums.md) replaces the serial binary64
+dependency chain in plain sums and two dot-product contracts with
+32 independent lanes. It adds an absolute sum, two endpoints and a
+decision. Normal rows need no extra array reads. Binary32 terms allow
+half-width magnitude accumulators. The Lean certificate permits a
+shared rounded product instead of two hardware FMAs. Tests cover
+Ryzen and M5 Pro CPUs. Early Zen 5 measurements against an ordinary
+Clang loop favor wide captured rows and lose on a second pass.
+Performance relative to the best competing layout remains unresolved.
+Test an automatic transformation that recognizes a sole narrowing
+observer. Include transposed ordered lanes, scalar fallbacks and
+interactions with the existing RMSNorm transformation.
+
 ## 2. Eliminate divisions in decision code
 
 * **Opportunity.** When only a comparison is observable, a compiler can

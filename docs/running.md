@@ -1093,6 +1093,40 @@ and outputs `.local/lead/mean/mean` and `.local/lead/mean/mean-alt`.
 The frozen evidence reader expects those recorded arguments. A new
 timing session has its own provenance.
 
+### Ordered signed reductions
+
+The [signed sum and dot tests](ordered-sums.md) need no weights.
+`signed-portable` always exercises the split guard. The x86 targets
+require the selected ISA and FMA. `signed-extended` also uses GCC,
+sanitizers and all four contraction masks. `signed-faults` only needs
+Clang and compares deliberate source substitutions with a clean build.
+
+```sh
+make -j1 signed-portable signed-faults
+make -j1 signed-avx2 signed-avx512
+make -j1 signed-extended
+```
+
+To isolate a contraction policy on arm64 macOS or on a generic x86-64
+Linux target, run at the source root with Python 3.10 or newer.
+On macOS use the Xcode Clang selected by `xcrun`. Bit 0 requests a
+fused lower endpoint, bit 1 a fused upper endpoint.
+
+```sh
+mkdir -p build
+for mode in 0 3; do
+  clang -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off \
+    -fno-lto -fno-math-errno -Ikernels -DAS_IF_SIGNED_FMA="$mode" \
+    tests/kernels/ordered_sum.c -lm -o "build/signed-$mode" || exit 1
+  python3 -BO tests/kernels/ordered_sum.py portable "build/signed-$mode" \
+    --mutations --fma "$mode" || exit 1
+done
+```
+
+Compare both trace hashes with `SIGNED_SPLIT` and `SIGNED_FUSED`
+in [the CI driver](../tools/ci.py). For the numerical model use
+`make -j1 pin-decoded replay proof-coverage`.
+
 ### Ordered compiler trial
 
 See [the compiler contract and losses](ordered-llvm.md). The scale
