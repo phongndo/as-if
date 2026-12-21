@@ -29,12 +29,15 @@ static float bits(uint32_t u) {
 static void scales(void) {
     /* Arithmetically decode the source formats independently of the tags. */
     unsigned hits = 0;
+#ifdef NV_DIRECT
+    unsigned expanded = 0;
+#endif
     for (unsigned h = 0; h < 31744; ++h) {
         float half = ldexpf((float)((h & 1023) + (h >= 1024 ? 1024 : 0)),
                             (h < 1024 ? 1 : (int)(h >> 10)) - 25);
         float lift = asif_nv_lift_half(h);
 #ifdef NV_DIRECT
-        direct_scale(h, half);
+        expanded += direct_scale(h, half);
 #endif
         CHECK(isfinite(lift) && lift == ldexpf(half, 112));
         for (unsigned i = 0; i < 128; i += 16) {
@@ -60,7 +63,8 @@ static void scales(void) {
     }
     CHECK(hits == 31744 * 127);
 #ifdef NV_DIRECT
-    printf("NV Q8 direct scale pairs=%u\n", hits);
+    CHECK(expanded == 16 * hits);
+    printf("NV Q8 direct scale pairs=%u expanded=%u\n", hits, expanded);
 #elif defined(NV_NATIVE)
     printf("NV Q8 vnni scale pairs=%u\n", hits);
 #else
@@ -131,14 +135,17 @@ int main(int argc, char **argv) {
     CHECK(asif_nv_q8_pack(&matrix, packed + 1, len, raw + 1, len, n, b));
     CHECK(asif_nv_q8_prepare(&x, v + 1, 17 * b));
     CHECK(packed[0] == 0xa5 && packed[len + 1] == 0xa5);
+    const uint32_t poison = 0x7fc0a51fu;
     for (int m = 0; m < 2; m++) {
         for (unsigned i = 0; i < n + 2; i++)
-            out[i] = NAN;
+            memcpy(out + i, &poison, 4);
 #ifdef NV_NATIVE
         CHECK(!asif_nv_q8_matvec(&matrix, &x, out + 1, n - 1, (AsIfNVOrder)m));
+        for (unsigned i = 0; i < n + 2; i++)
+            CHECK(!memcmp(out + i, &poison, 4));
         CHECK(!asif_nv_q8_matvec(&matrix, &x, out + 1, n, (AsIfNVOrder)2));
         for (unsigned i = 0; i < n + 2; i++)
-            CHECK(isnan(out[i]));
+            CHECK(!memcmp(out + i, &poison, 4));
         CHECK(asif_nv_q8_matvec(&matrix, &x, out + 1, n, (AsIfNVOrder)m));
 #ifdef NV_DIRECT
         if (m == ASIF_NV_X86_8)
@@ -149,7 +156,7 @@ int main(int argc, char **argv) {
 #endif
         for (unsigned i = 1; i <= n; i++)
             CHECK(isfinite(out[i]));
-        CHECK(isnan(out[0]) && isnan(out[n + 1]));
+        CHECK(!memcmp(out, &poison, 4) && !memcmp(out + n + 1, &poison, 4));
         CHECK(fwrite(out + 1, 4, n, stdout) == n);
     }
     CHECK(!fflush(stdout));

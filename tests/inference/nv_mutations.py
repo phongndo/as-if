@@ -27,7 +27,24 @@ else:
 
 Q8 = "x86_64/nv_q8.h"
 NV = "x86_64/nvfp4.h"
+DRIVER = "nv_matrix.c"
 CHANGES = {
+    "q8-payload": (
+        Q8,
+        (
+            "    if (!out || !w->packed",
+            "    if (out && w->rows != n) { uint32_t bad = 0x7fc00001; memcpy(out, &bad, 4); }\n    if (!out || !w->packed",
+        ),
+    ),
+    "auto-only": (DRIVER, ("path <= ASIF_NV_WIDE + 1", "path <= ASIF_NV_AUTO")),
+    "no-counts": (DRIVER, ("raw <= 1", "raw <= 0")),
+    "rejected-write": (
+        NV,
+        (
+            "    if (!out || !w->packed",
+            "    if (out && w->rows != n && path == ASIF_NV_AUTO) out[0] = 23.0f;\n    if (!out || !w->packed",
+        ),
+    ),
     "scale": ("nv_q8.h", ("40, 48", "41, 48")),
     "bias": (Q8, ("24, 12, 11", "24, 13, 11")),
     "arm-tree": (
@@ -65,10 +82,18 @@ def run(exe, data):
     return subprocess.run([exe], input=data, capture_output=True, check=False)
 
 
-def test(exe, q8):
+def test(exe, q8, name_of_change):
     if q8:
         for name, w, x in synthetic():
             result = run(exe, q8_packet(w, x))
+            if name_of_change == "q8-payload":
+                require(
+                    result.returncode == 2
+                    and not result.stdout
+                    and b"!memcmp(out + i, &poison" in result.stderr,
+                    "wrong Q8 rejection",
+                )
+                return name
             expected = reference(w, x)
             require(
                 result.returncode == 0
@@ -89,6 +114,12 @@ def test(exe, q8):
                     and not r.stdout,
                     (name, r.returncode, r.stderr[:256]),
                 )
+                if name_of_change in ("auto-only", "no-counts"):
+                    require(b"paths == 0x3ff" in r.stderr, "wrong path rejection")
+                if name_of_change == "rejected-write":
+                    require(
+                        b"!memcmp(out + i, &poison" in r.stderr, "wrong write rejection"
+                    )
                 return name
             require(not r.stderr, name)
     return None
@@ -96,15 +127,16 @@ def test(exe, q8):
 
 def build(folder, name, filename, changes):
     q8 = "nv_q8" in filename
-    for path in ("nvfp4_cert.h", "nvfp4.h", NV, Q8, "nv_q8.h"):
-        contents = (Path("kernels") / path).read_text()
+    for path in ("nvfp4_cert.h", "nvfp4.h", NV, Q8, "nv_q8.h", DRIVER):
+        source = TEST if path == DRIVER else Path("kernels")
+        contents = (source / path).read_text()
         if path == filename:
             for a, b in changes:
                 require(contents.count(a) == 1, (name, a))
                 contents = contents.replace(a, b)
         (folder / path).write_text(contents)
     exe = folder / name
-    src = TEST / ("nv_q8.c" if q8 else "nv_matrix.c")
+    src = TEST / "nv_q8.c" if q8 else folder / DRIVER
     subprocess.run(
         [
             "clang",
@@ -128,7 +160,7 @@ def build(folder, name, filename, changes):
         ],
         check=True,
     )
-    return test(exe, q8)
+    return test(exe, q8, name)
 
 
 def main():

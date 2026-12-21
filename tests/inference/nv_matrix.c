@@ -154,22 +154,31 @@ static unsigned check_pack(const AsIfNVMatrix *m, const AsIfNVVector *v, const u
 }
 
 #ifdef NV_NATIVE
-static void check_result(const AsIfNVMatrix *m, const AsIfNVVector *v, const int64_t *counts,
+static unsigned check_result(const AsIfNVMatrix *m, const AsIfNVVector *v, const int64_t *counts,
                          const uint32_t *words, int use32) {
     size_t rows = m->rows;
     float *out = malloc((rows + 2) * 4);
     int64_t *got = malloc((rows + 2) * 8);
     CHECK(out && got && (_mm_getcsr() & 0xffc0) == 0x1f80);
+    unsigned paths = 0, writes = 0;
     for (int path = ASIF_NV_AUTO; path <= ASIF_NV_WIDE + 1; path++) {
         int expected = path <= ASIF_NV_WIDE && (path != ASIF_NV_NARROW || use32);
         for (int raw = 0; raw <= 1; raw++) {
             for (size_t i = 0; i < rows + 2; ++i) {
-                out[i] = -37.0f;
+                uint32_t poison = (i && i <= rows) ? ~words[i - 1] : 0xa5a5a5a5u;
+                memcpy(out + i, &poison, 4);
                 got[i] = INT64_MIN;
             }
             CHECK(!asif_nv_matvec(m, v, out + 1, got + 1, rows - 1, (AsIfNVPath)path));
+            /* A successful second call must not erase evidence of a
+             * write through the rejected length. */
+            for (size_t i = 0; i < rows + 2; ++i) {
+                uint32_t poison = (i && i <= rows) ? ~words[i - 1] : 0xa5a5a5a5u;
+                CHECK(!memcmp(out + i, &poison, 4) && got[i] == INT64_MIN);
+            }
             CHECK(asif_nv_matvec(m, v, out + 1, raw ? got + 1 : NULL, rows, (AsIfNVPath)path) ==
                   expected);
+            size_t checked = 0;
             for (size_t i = 0; i < rows + 2; i++) {
                 int active = expected && i && i <= rows;
                 if (active) {
@@ -179,14 +188,25 @@ static void check_result(const AsIfNVMatrix *m, const AsIfNVVector *v, const int
                         fprintf(stderr, "path=%d row=%zu bits=%08x expected=%08x\n", path, i - 1,
                                 bits, words[i - 1]);
                     CHECK(bits == words[i - 1]);
-                } else
-                    CHECK(out[i] == -37.0f);
+                    ++checked;
+                } else {
+                    uint32_t poison = (i && i <= rows) ? ~words[i - 1] : 0xa5a5a5a5u;
+                    CHECK(!memcmp(out + i, &poison, 4));
+                }
                 CHECK(got[i] == (active && raw ? counts[i - 1] : INT64_MIN));
             }
+            CHECK(checked == (expected ? rows : 0));
+            unsigned bit = 1u << (path * 2 + raw);
+            CHECK(!(paths & bit));
+            paths |= bit;
+            if (checked)
+                writes |= bit;
         }
     }
     free(got);
     free(out);
+    CHECK(paths == 0x3ff && writes == (use32 ? 0xffu : 0xf3u));
+    return (paths << 8) | writes;
 }
 #endif
 
@@ -214,7 +234,7 @@ int main(void) {
     CHECK(m.rows == rows && m.blocks == blocks && m.packed == storage + 1 && v.blocks == blocks);
     unsigned use32 = check_pack(&m, &v, w, x, counts);
 #ifdef NV_NATIVE
-    check_result(&m, &v, counts, words, (int)use32);
+    unsigned checked = check_result(&m, &v, counts, words, (int)use32);
 #endif
     for (size_t i = 0; i < rows; ++i) {
         CHECK(rounded(counts[i], words[i]));
@@ -236,7 +256,7 @@ int main(void) {
     free(w);
     free(storage);
 #ifdef NV_NATIVE
-    printf("vnni %zu %u %u\n", rows, blocks, use32);
+    printf("vnni %zu %u %u %x\n", rows, blocks, use32, checked);
 #else
     printf("portable %zu %u %u\n", rows, blocks, use32);
 #endif

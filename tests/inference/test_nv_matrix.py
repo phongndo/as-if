@@ -19,7 +19,11 @@ def packet(w, x):
 def invoke(driver, payload, mode, case):
     proc = subprocess.run([driver], input=payload, capture_output=True, check=False)
     rows, blocks = struct.unpack_from("<II", payload)
-    valid = [f"{mode} {rows} {blocks} {n}\n".encode() for n in (0, 1)]
+    # Two bits per path, with and without the integer output. All ten
+    # invocations must complete. The invalid mode never writes, and
+    # forced narrow must also reject when its range check fails.
+    suffix = (" 3fff3", " 3ffff") if mode == "vnni" else ("", "")
+    valid = [f"{mode} {rows} {blocks} {n}{suffix[n]}\n".encode() for n in (0, 1)]
     if proc.returncode or proc.stderr or proc.stdout not in valid:
         raise ValueError((case, proc.returncode, proc.stdout[:256], proc.stderr[:512]))
     return valid.index(proc.stdout)

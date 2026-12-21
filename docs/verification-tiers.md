@@ -672,3 +672,19 @@ A second mutation against that same revision assigns the word
 `asif_nv_q8_matvec`. The VNNI reader accepted the changed payload
 because the new word still passed `isnan`. These rejection tests
 require no writes, a stronger condition than preserving the class NaN.
+
+The corrected Q8 protocol sends each direct path's complete results
+for both address placements to [the external reader](../tests/inference/inkling/test_q8.py).
+It counts actual expanded positions inside the scale check. The reader
+rejects the old binary and truncated, repeated or changed output. The
+matrix driver records which path and integer-output combinations ran
+and produced checked results. It initializes each word to the bitwise
+complement of its answer. Both drivers compare bytes immediately after
+rejected calls. This detects changed storage, leaving writes of the same
+bits outside the claim.
+
+The corrected drivers passed on z with Clang 23.1.5, GCC 16.2 and
+the Clang sanitizer build, including the [matrix mutations](../tests/inference/nv_mutations.py)
+and a separate Clang replay of the captured Apple and AMD answers.
+These checks observe requests and results. They do not identify the
+instructions used to produce a result.

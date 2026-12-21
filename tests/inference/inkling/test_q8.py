@@ -81,13 +81,39 @@ def synthetic():
         yield f"maximum-{code}", w, x
 
 
-def driver(exe, w, x, expected, name):
+# Direct mode sends each complete native result twice, first unaligned
+# and then adjacent to the protected page. The packed Arm result comes
+# first and the packed x86 result last.
+DIRECT_VARIANTS = 2
+
+
+def output(expected, direct):
+    if not direct:
+        return expected
+    mid = len(expected) // 2
+    return expected[:mid] + expected[mid:] * (2 * DIRECT_VARIANTS + 1)
+
+
+def check_output(data, expected, name, direct):
+    require(data == output(expected, direct), ("wrong result or missing path", name))
+
+
+def check_scales(data, mode):
+    suffix = " expanded=64503808" if mode == "direct" else ""
+    require(
+        data == f"NV Q8 {mode} scale pairs=4031488{suffix}\n".encode(),
+        "mode or scale coverage",
+    )
+
+
+def driver(exe, w, x, expected, name, direct=False):
     r = subprocess.run([exe], input=packet(w, x), capture_output=True, check=False)
-    if r.returncode or r.stderr or r.stdout != expected:
-        raise ValueError(("wrong result", name, r.returncode, r.stderr[:200]))
+    if r.returncode or r.stderr:
+        raise ValueError(("driver failed", name, r.returncode, r.stderr[:200]))
+    check_output(r.stdout, expected, name, direct)
 
 
-def controls(exe):
+def controls(exe, direct):
     w, x = next(iter(quant_cases()))[1:]
     data = packet(w, x)
     for case, bad in (
@@ -110,7 +136,26 @@ def controls(exe):
     rejects(reference, w, t)
     reject(exe, "-128", packet(w, t))
     answer = reference(w, x)
-    rejects(driver, exe, w, x, answer[:-1] + bytes([answer[-1] ^ 1]), "wrong last byte")
+    # Run the wire checks even on portable hosts. Returning only the
+    # packed answers used to satisfy the direct-mode reader.
+    rejects(check_scales, b"NV Q8 direct scale pairs=4031488\n", "direct")
+    rejects(check_output, answer, answer, "packed only", True)
+    both = output(answer, True)
+    n = len(answer) // 2
+    rejects(check_output, both[:-n], answer, "one missing", True)
+    rejects(check_output, both + both[-n:], answer, "duplicate result", True)
+    for i in range(n, len(both) - n, n):
+        bad = both[:i] + bytes([both[i] ^ 1]) + both[i + 1 :]
+        rejects(check_output, bad, answer, "changed direct result", True)
+    rejects(
+        driver,
+        exe,
+        w,
+        x,
+        answer[:-1] + bytes([answer[-1] ^ 1]),
+        "wrong last byte",
+        direct,
+    )
 
 
 def reject(exe, case, payload):
@@ -121,7 +166,7 @@ def reject(exe, case, payload):
     )
 
 
-def physical(exe, paths):
+def physical(exe, paths, direct):
     inp, a, b = (f.read_bytes() for f in paths)
     for data, sha in zip((inp, a, b), (INPUT, *LIBRARY), strict=True):
         require(hashlib.sha256(data).hexdigest() == sha, "physical digest")
@@ -149,7 +194,7 @@ def physical(exe, paths):
                     )
                 )
             )
-            driver(exe, w, x, arm + amd, "physical")
+            driver(exe, w, x, arm + amd, "physical", direct)
         print("GGML physical raw differences", len(vectors[0]) // 4, counts)
     require(off == len(a) == len(b), "physical length")
 
@@ -161,19 +206,18 @@ def main():
     p.add_argument("--physical", nargs=3, type=Path, metavar=("BATCH", "APPLE", "AMD"))
     a = p.parse_args()
     r = subprocess.run([a.exe, "scales"], capture_output=True, check=True)
-    require(
-        not r.stderr and r.stdout == f"NV Q8 {a.mode} scale pairs=4031488\n".encode(),
-        "mode or scale coverage",
-    )
+    direct = a.mode == "direct"
+    require(not r.stderr, "scale driver diagnostics")
+    check_scales(r.stdout, a.mode)
     check = hashlib.sha256()
     for name, w, x in synthetic():
         expected = reference(w, x)
         check.update(name.encode() + packet(w, x) + expected)
-        driver(a.exe, w, x, expected, name)
-    controls(a.exe)
+        driver(a.exe, w, x, expected, name, direct)
+    controls(a.exe, direct)
     require(check.hexdigest() == SHA, ("coverage", check.hexdigest()))
     if a.physical:
-        physical(a.exe, a.physical)
+        physical(a.exe, a.physical, direct)
     print(f"NV Q8 {a.mode} exact trees and 4031488 scale pairs {SHA}")
 
 

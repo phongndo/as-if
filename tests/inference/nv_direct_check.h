@@ -60,6 +60,9 @@ static void direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size_t n
                 CHECK(asif_nv_q8_direct(a + first * stride, n * stride, b, nx, out + 1, n));
             }
             CHECK(!memcmp(out + 1, reference + first, 4 * n));
+            /* Send each complete result to the external oracle. */
+            if (n == rows)
+                CHECK(fwrite(out + 1, 4, n, stdout) == n);
             for (unsigned i = 0; i < 4; i++)
                 CHECK(((uint8_t *)out)[i] == 0xa5 && ((uint8_t *)(out + n + 1))[i] == 0xa5);
             CHECK(!memcmp(w, gw.end - nw, nw) && !memcmp(x, gx.end - nx, nx));
@@ -71,7 +74,8 @@ static void direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size_t n
 
 /* Exercise every position in the expanded 16-lane vector. Rotate the
  * other scales too, so a broadcast masquerading as a shuffle fails. */
-static void direct_scale(unsigned h, float half) {
+static unsigned direct_scale(unsigned h, float half) {
+    unsigned expanded = 0;
     uint16_t bits = h;
     float lift = asif_nv_direct_lift((const uint8_t *)&bits);
     CHECK(lift == ldexpf(half, 112) && !signbit(lift));
@@ -82,8 +86,11 @@ static void direct_scale(unsigned h, float half) {
         for (unsigned j = 0; j < 4; j++) {
             unsigned s = scales[j];
             float w = ldexpf((float)((s & 7) + (s >= 8 ? 8 : 0)), (s < 8 ? 1 : (int)(s >> 3)) - 11);
-            for (unsigned k = 0; k < 4; k++)
+            for (unsigned k = 0; k < 4; k++) {
                 CHECK(got[j * 4 + k] == w * half && !signbit(got[j * 4 + k]));
+                ++expanded;
+            }
         }
     }
+    return expanded;
 }
