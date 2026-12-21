@@ -185,18 +185,19 @@ def reflect(raw, length, defined, optimized=False):
 def statement(expr, optimized=False):
     result = f"(\n{expr}.toNat" if optimized else f"(\n{expr}).toNat"
     proof = "optimized_correct" if optimized else "ir_correct"
-    return f"""example (n : DWord) (a b c : Word) (hn : permitted a b c n) :
+    name = "optimized_lane" if optimized else "direct_lane"
+    return f"""theorem {name} (n : DWord) (a b c : Word) (hn : permitted a b c n) :
     allowed .bfloat16 a.toNat b.toNat c.toNat (n.toNat/65536) ∧
     {result} = fma .bfloat16 .nearest (n.toNat/65536) (read .bfloat16 a.toNat)
         (read .bfloat16 b.toNat) (read .bfloat16 c.toNat){")" if optimized else ""} :=
   {proof} hn"""
 
 
-def counterexample(raw, before, after, a, b, c):
+def counterexample(raw, name, before, after, a, b, c):
     if raw.count(before) != 1:
         raise ValueError((before, raw))
     mutated = reflect(raw.replace(before, after), 0, False)
-    return f"""example :
+    return f"""theorem {name} :
     let a : Word := {a}
     let b : Word := {b}
     let c : Word := {c}
@@ -392,13 +393,20 @@ def refusals(run=opt):
     return len(cases) + 1
 
 
-def check(file, expressions, negatives, final=()):
-    lean = [
-        "import AsIf.Optimizations.BFOne.Vector",
-        "open AsIf AsIf.BFOne AsIf.Fused AsIf.X86",
-        *[statement(expr) for expr in expressions],
-        *[statement(expr, True) for expr in final],
-        *negatives,
+def certify(module, declarations, *, packed=False):
+    # Lean discards anonymous examples after elaboration. Each certificate must
+    # survive in its own module so AuditBFOne can inspect it before replay.
+    file = Path(f"build/{module}.lean")
+    lean = ["import AsIf.Optimizations.BFOne.Vector"]
+    namespaces = "AsIf AsIf.BFOne"
+    if packed:
+        lean.append("import AsIf.Optimizations.BFOne.Packed")
+        namespaces += " AsIf.BFOne.Packed"
+    lean += [
+        f"namespace {module}",
+        f"open {namespaces} AsIf.Fused AsIf.X86",
+        *declarations,
+        f"end {module}",
     ]
     file.write_text("\n\n".join(lean) + "\n")
     subprocess.run(
@@ -448,19 +456,19 @@ def fixtures():
         expr = reflect(raw, length, defined)
         terms[expr] = terms.get(expr, 0) + (length or 1)
         if length == 0 and not defined:
-            negatives.extend(
-                [
-                    counterexample(
-                        raw, ", 134217728", ", 125829120", 0x3F81, 0x3FFF, 0x3880
-                    ),
-                    counterexample(raw, ", 32767", ", 32768", 0x3FC0, 0x3F83, 0),
-                    counterexample(raw, "icmp ne", "icmp ult", 0x42E8, 0x62D0, 0x010A),
-                    counterexample(raw, ", -2147483648", ", 0", 0x3FC0, 0x3F83, 1),
-                ]
+            cases = (
+                ("bad_gap", ", 134217728", ", 125829120", 0x3F81, 0x3FFF, 0x3880),
+                ("bad_bias", ", 32767", ", 32768", 0x3FC0, 0x3F83, 0),
+                ("bad_nonzero", "icmp ne", "icmp ult", 0x42E8, 0x62D0, 0x010A),
+                ("bad_sign", ", -2147483648", ", 0", 0x3FC0, 0x3F83, 1),
             )
+            negatives = [counterexample(raw, *case) for case in cases]
     if seen != set(specs) or len(terms) != 1 or out.count("\ndefine ") != len(seen):
         raise ValueError("missing function or unexpected expression")
-    check(Path("build/CheckBFOne.lean"), terms, negatives)
+    if len(negatives) != 4:
+        raise ValueError("missing bfone mutation witnesses")
+    (expr,) = terms
+    certify("CheckBFOne", [statement(expr), *negatives])
     print(
         f"bfone: {len(specs)} functions, {sum(terms.values())} lanes;"
         f" {len(terms)} kernel-checked expression, {len(negatives)} counterexamples,"
@@ -540,7 +548,9 @@ def row_proof():
     final = {e for _, e in vectors}
     if len(terms) != 1 or len(final) != 1:
         raise ValueError("different C row expressions")
-    check(Path("build/CheckBFOneRow.lean"), terms, [], final)
+    (expr,) = terms
+    (optimized,) = final
+    certify("CheckBFOneRow", [statement(expr), statement(optimized, True)])
     print(
         f"bfone: {len(rows)} direct C row sites, {len(vectors)} post-O3 sites,"
         f" {sum(n or 1 for n, _ in rows + vectors)} lanes, 2 kernel-checked expressions,"

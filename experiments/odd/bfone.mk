@@ -89,15 +89,29 @@ $(BFONE_IR:.ll=.o): build/bfone-%.o: build/bfone-%.ll
 	llvm-objcopy --localize-symbol=half_fma --redefine-sym bfloat_fma=$(subst -,_,$*)_bfloat_fma $@.raw $@
 	llvm-objdump -dr --disassemble-symbols=$(subst -,_,$*)_bfloat_fma $@ > $@.dis
 
+# Invalidate each output before its generator runs. An omitted module must
+# fail the audit even when a previous successful run populated build/.
+BFONE_CERTS := CheckBFOne CheckBFOneRow CheckBFPack CheckBFPackRow
+.PHONY: $(addprefix prepare-,$(BFONE_CERTS))
+$(addprefix prepare-,$(BFONE_CERTS)):
+	rm -f build/$(patsubst prepare-%,%,$@).{lean,olean,olean.server,olean.private}
+
+bfone-proof: | prepare-CheckBFOne
+bfpack-proof: | prepare-CheckBFPack
+
 .PHONY: bfone-row-proof bfone-code bfone-shapes bfone-replay
-bfone-row-proof: build/bfone-opt.ll $(BFONE_INPUTS) $(BFONE_IR) proof
+bfone-row-proof: build/bfone-opt.ll $(BFONE_INPUTS) $(BFONE_IR) proof | prepare-CheckBFOneRow prepare-CheckBFPackRow
 	python3 -B tests/llvm/bfone.py --row
 	python3 -B tests/llvm/bfpack.py --row
 
 bfone-replay: bfone-row-proof bfone-proof bfpack-proof
-	for m in CheckBFOne CheckBFOneRow CheckBFPack CheckBFPackRow; do \
-		LEAN_PATH=build LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" \
-			--fresh --verbose $$m; \
+	for m in $(BFONE_CERTS); do test -s build/$$m.lean; test -s build/$$m.olean; done
+	bin="$$(lean --print-prefix)/bin"; \
+	lake_path="$$(lake env printenv LEAN_PATH)"; \
+	export LEAN_PATH="$$PWD/build:$$lake_path" LEAN_NUM_THREADS=1; \
+	"$$bin/lean" -DwarningAsError=true tests/llvm/AuditBFOne.lean; \
+	for m in $(BFONE_CERTS); do \
+		"$$bin/leanchecker" --fresh --verbose "$$m"; \
 	done
 
 bfone-code: $(BFONE_ROWS)

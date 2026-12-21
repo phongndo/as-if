@@ -8,7 +8,6 @@ for arbitrary pairs, both lane indices and both FMA NaN choices.
 
 import argparse
 import re
-import subprocess
 from pathlib import Path
 
 import bfone
@@ -157,7 +156,8 @@ def packed(raw, length, defined, optimized=False):
 
 def pair_statement(expr, optimized):
     proof = "combined_correct" if optimized else "pair_correct"
-    return f"""example (n : Bool → DWord) (a b c : DWord) (t : Bool)
+    name = "optimized_pair" if optimized else "direct_pair"
+    return f"""theorem {name} (n : Bool → DWord) (a b c : DWord) (t : Bool)
     (hn : permitted (get t a) (get t b) (get t c) (n t)) :
     allowed .bfloat16 (get t a).toNat (get t b).toNat (get t c).toNat ((n t).toNat/65536) ∧
     (
@@ -168,35 +168,18 @@ def pair_statement(expr, optimized):
 
 
 def check(name, direct, optimized=(), negatives=()):
-    lean = [
-        "import AsIf.Optimizations.BFOne.Vector\nimport AsIf.Optimizations.BFOne.Packed",
-        "open AsIf AsIf.BFOne AsIf.BFOne.Packed AsIf.Fused AsIf.X86",
-    ]
+    declarations = []
     for post, rows in ((False, direct), (True, optimized)):
         if not rows:
             continue
         for interleave in (True, False):
             (expr,) = {e for n, e in rows if (n in WIDTHS) == interleave}
-            lean.append((pair_statement if interleave else bfone.statement)(expr, post))
-    file = Path(f"build/{name}.lean")
-    file.write_text("\n\n".join([*lean, *negatives]) + "\n")
-    subprocess.run(
-        [
-            "lake",
-            "env",
-            "lean",
-            "-j1",
-            "-DwarningAsError=true",
-            "--root=build",
-            "-o",
-            file.with_suffix(".olean"),
-            file,
-        ],
-        check=True,
-    )
+            statement = pair_statement if interleave else bfone.statement
+            declarations.append(statement(expr, post))
+    bfone.certify(name, [*declarations, *negatives], packed=True)
 
 
-def witness(raw, src, dst, a, b, c, odd):
+def witness(raw, name, src, dst, a, b, c, odd):
     if raw.count(src) != 1:
         raise ValueError(src)
     expr = packed(raw.replace(src, dst), 16, False)
@@ -205,7 +188,7 @@ def witness(raw, src, dst, a, b, c, odd):
     def arg(v):
         return (v << 16 | 0x3F80) if odd else (0x3F80 << 16 | v)
 
-    return f"""example :
+    return f"""theorem {name} :
     let n : Bool → DWord := fun _ => 0x7fc00000
     let t := {str(odd).lower()}
     let a : DWord := {arg(a)}
@@ -270,14 +253,17 @@ def fixtures():
             raise ValueError(name)
         rows.append((length, packed(raw, length, defined)))
         if length == 16 and not defined:
-            negatives = [
-                witness(raw, "(i16 2047)", "(i16 1919)", 0x3F81, 0x3FFF, 0x3880, False),
-                witness(raw, "(i16 -1)", "(i16 0)", 0x7F60, 0x3F92, 0x8001, True),
-                witness(raw, "icmp slt", "icmp sgt", 0x3F80, 0x3F80, 0, False),
-                witness(raw, "(i16 -32768)", "(i16 1)", 0x3F80, 0x3F80, 0, True),
-            ]
+            cases = (
+                ("bad_gap", "(i16 2047)", "(i16 1919)", 0x3F81, 0x3FFF, 0x3880, False),
+                ("bad_mask", "(i16 -1)", "(i16 0)", 0x7F60, 0x3F92, 0x8001, True),
+                ("bad_carry", "icmp slt", "icmp sgt", 0x3F80, 0x3F80, 0, False),
+                ("bad_bias", "(i16 -32768)", "(i16 1)", 0x3F80, 0x3F80, 0, True),
+            )
+            negatives = [witness(raw, *case) for case in cases]
     if specs or out.count("\ndefine ") != len(rows):
         raise ValueError("missing functions")
+    if len(negatives) != 4:
+        raise ValueError("missing bfpack mutation witnesses")
     check("CheckBFPack", rows, negatives=negatives)
     print(
         f"bfpack: {len(rows)} functions, {sum(n or 1 for n, _ in rows)} lanes, "
