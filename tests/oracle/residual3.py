@@ -145,6 +145,44 @@ def check_words():
                     raise ValueError(f"word mismatch at {i:08x} for {raw}")
 
 
+def correction_controls():
+    # Both raw residuals at equality need not agree. In this example
+    # T crosses a power of two relative to Y. Summing the two estimates
+    # or taking the first nonzero one reverses the exact comparison.
+    a = inputs(ONE, (0x39B50D86, 0x3F7FFFFF, 0x39B4FC60))
+    x, y, z = (-a[k] for k in "XYZ")
+    b = a["B"]
+    d, t = rn(b - z), rn(x + y)
+    c = rn(rn(b - d) - z)
+    f, g = rn(rn(t - x) - y), rn(rn(t - y) - x)
+    gap = sum(a.values())
+    if d != t or (c, f, g, gap) != tuple(
+        n << 232 for n in (-18688, 32768, 18295, -393)
+    ):
+        raise ValueError("lost the binade crossing at the two-sum correction")
+    if c + g != gap or not gap < 0 < min(c + f, c + f + g):
+        raise ValueError("unsorted correction must reverse the sign")
+
+    # A true tie, a tie at the overflow boundary, and the smallest
+    # possible nonzero increase of a squared sum in these units.
+    for i, xyz, delta in (
+        (0x017FFFFD, (0x00AAAAA9, 0x012AAAA9, 0x012AAAA9), 0),
+        (INF - 1, (0x7EB8807F, 0x7F0F47C8, 0x7F3F0A60), 0),
+        (ONE + 4, (0x3F4CCCD4, 0x3F19999F, 0), 0),
+        (ONE + 4, (0x3F4CCCD4, 0x3F19999F, 1), 4),
+    ):
+        for words in permutations(xyz):
+            v = inputs(i, words)
+            s = -sum(v[k] for k in "XYZ")
+            # All left-associated widened orders report an exact tie.
+            subtotal = rn(-v["X"] - v["Y"])
+            if s - v["B"] != delta or rn(subtotal - v["Z"]) != v["B"]:
+                raise ValueError(f"wrong tie geometry at {i:08x}")
+            if norm(s) != i + int(delta > 0 or i % 2 == 1):
+                raise ValueError(f"wrong midpoint parity at {i:08x}")
+    print("Split norm correction rejected unsorted residual shortcuts and false ties")
+
+
 def main():
     # The comparison witnesses alone need not distinguish nearby precisions.
     m = 1 << 53
@@ -160,6 +198,7 @@ def main():
         check_family(ONE - 1, STRICT, shift, candidates)
     for shift in range(-86, 128):
         check_family(ONE, INCLUSIVE, shift, candidates)
+    correction_controls()
     check_words()
     print(
         "Residual3: only the descending tree passes in each of six orders "

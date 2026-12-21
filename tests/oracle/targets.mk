@@ -90,10 +90,16 @@ oracle-coverage:
 build/hypot-midpoint: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h kernels/x86_64/hypot.h $(ORACLE)/targets.mk | build
 	clang $(FLAGS) $(if $(filter x86_64,$(ARCH)),-march=x86-64-v4 -DLEGACY,) $< -lm -o $@
 
-.PHONY: hypot-midpoint hypot-midpoint-full residual3
+build/hypot-midpoint-scalar: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h $(ORACLE)/targets.mk Makefile | build
+	clang $(FLAGS) $< -lm -o $@
+
+.PHONY: hypot-midpoint hypot-midpoint-scalar hypot-midpoint-full residual3
 check: hypot-midpoint residual3
 residual3:
 	python3 -BO tests/oracle/residual3.py
+
+hypot-midpoint-scalar: build/hypot-midpoint-scalar
+	python3 -BO tests/oracle/norms.py --samples 1024 | ./$<
 
 hypot-midpoint: build/hypot-midpoint
 	python3 -B tests/oracle/norms.py --samples 1024 >build/hypot-quick
@@ -176,3 +182,27 @@ shifted-directed: build/shifted-avx512
 
 shifted-full: shifted-directed
 	./build/shifted-avx512 --full
+
+NORM3_INPUTS := tests/kernels/norm3.c kernels/norm3.h $(ORACLE)/targets.mk Makefile
+build/norm3: $(NORM3_INPUTS) | build
+	clang $(FLAGS) $< -lm -o $@
+build/norm3-avx512: $(NORM3_INPUTS) kernels/x86_64/norm3.h kernels/x86_64/hypot.h | build
+	clang $(FLAGS) -DLEGACY -march=x86-64-v4 $< -lm -o $@
+
+.PHONY: norm3-vectors norm3-scalar norm3-avx512 norm3-extended
+check: norm3-scalar
+ifeq ($(shell uname -sm),Linux x86_64)
+check: norm3-avx512
+endif
+norm3-vectors: | build
+	python3 -BO tests/oracle/norm3.py >build/norm3.vectors
+	echo 'c93a80efd16d9a23397bc69e3f47907f7983f7b2a88602f69684a8f9d297243c  build/norm3.vectors' | sha256sum -c -
+norm3-scalar: build/norm3 norm3-vectors
+	./$< 105402 <build/norm3.vectors
+norm3-avx512: build/norm3-avx512 norm3-vectors
+	./$< 105402 <build/norm3.vectors
+norm3-extended: build/norm3 build/norm3-avx512
+	python3 -BO tests/oracle/norm3.py --samples 1048576 >build/norm3.large
+	echo '4c3029cc8b58a31660abaf58c6be27a94089a667c58dae419b6d9bde1803078c  build/norm3.large' | sha256sum -c -
+	./build/norm3 1149882 <build/norm3.large
+	./build/norm3-avx512 1149882 <build/norm3.large

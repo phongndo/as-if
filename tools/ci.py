@@ -92,6 +92,16 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "residual3": (
+        "Split norm correction rejected unsorted residual shortcuts and false ties",
+    ),
+    "hypot-midpoint-scalar": (
+        "pairs=92772 record_sha256=67a4b2941fb72a7d8b69f032ef818f1f4897b58e8ce7b6290d8b97b3c751ea22",
+        "midpoint checked=92772 wrong=0",
+    ),
+    "norm3-vectors": ("build/norm3.vectors: OK",),
+    "norm3-scalar": ("norm3 simd=0 triples=105402 decisions=25714090 wrong=0",),
+    "norm3-avx512": ("norm3 simd=1 triples=105402 decisions=25714090 wrong=0",),
     "rsqrt-cr": (
         "rsqrt avx512 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
     ),
