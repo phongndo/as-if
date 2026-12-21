@@ -118,6 +118,9 @@ OBSERVED_SCALE = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "scale-sources": (
+        "CUDA science source rebuilt from three headers and rejected byte and dependency drift",
+    ),
     "scale-portable": (f"Observed RMS portable {OBSERVED_SCALE}",),
     "scale-avx2": (f"Observed RMS avx2 {OBSERVED_SCALE}",),
     "scale-avx512": (f"Observed RMS avx512 {OBSERVED_SCALE}",),

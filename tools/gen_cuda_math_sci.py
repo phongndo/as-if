@@ -1,19 +1,10 @@
 #!/usr/bin/env python3
-"""Generate standalone NVIDIA CUDA verification & exhaustive-2^32 benchmark suite
-`kernels/cuda/asif_math_sci_cuda.cu` directly from the single-source-of-truth
-headers `kernels/x86_64/math_core_cr.h` and `kernels/x86_64/rsqrt_cr.h`.
+"""Generate the standalone CUDA math and scientific-kernel test program.
 
-Covers:
-  1. Exhaustive ALL 2^32 GPU sweep (25,769,803,776 inputs) of all 6 zero-FP64
-     math functions (exp2f, log2f, sinf, cosf, tanhf, erff) vs binary64
-     proxies with known exceptions, NVIDIA CUDA libm and GPU throughput.
-  2. Stratified 1,048,596 hashes + 65,536 RoPE sincos hash (674dbb5d522e5fb3)
-     matching AMD Zen 5, Apple M5 Pro ARM64, and Apple Metal 4 GPU.
-  3. Parallel CUDA Scientific Linear Algebra & Training (Milestone 7):
-     - Power-of-Two FlashAttention Backward (dQ, dK, dV)
-     - 5-Slice Ozaki-Scheme Exact GEMM (k_tile in {16, 64, 256} + rev_K)
-     - Bit-Exact Cooley-Tukey Radix-2 FFT (N=4096, 0-ULP sincosf_cr twiddles)
-     - Deterministic Cholesky POTRF + TRSM (N=128, R=1 vs R=64, 0-ULP cr_rsqrtf)
+Only the first six scalar functions from math_core_cr.h are included.
+The sweep uses binary64 proxies with exceptions. See docs/sci-linalg.md
+for the actual comparison domains and docs/rsqrt-cr.md for the distinction
+between the reciprocal-root implementation and its mathematical identities.
 """
 
 from __future__ import annotations
@@ -913,14 +904,14 @@ def main() -> int:
         raise ValueError("unexpected scalar suite boundary")
     mc = cudaify_header(prefix.rstrip() + "\n\n#endif\n")
     rsq = cudaify_header(Path("kernels/x86_64/rsqrt_cr.h").read_text())
-    out = "\n".join([PREAMBLE, mc, rsq, scale_source(standalone=True), BODY])
+    out = "\n".join([PREAMBLE, mc, rsq, scale_source(standalone=True), BODY]).encode()
     path = Path("kernels/cuda/asif_math_sci_cuda.cu")
     if args.check:
-        if path.read_text() != out:
+        if path.read_bytes() != out:
             raise SystemExit("refresh with python3 tools/gen_cuda_math_sci.py")
         return 0
-    path.write_text(out)
-    print(f"Generated kernels/cuda/asif_math_sci_cuda.cu ({len(out)} bytes)")
+    path.write_bytes(out)
+    print(f"Generated {path} ({len(out)} bytes)")
     return 0
 
 

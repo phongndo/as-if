@@ -29,9 +29,10 @@ scale-cuda-host: $(addprefix build/scale-cuda-,$(SCALE_MODES))
 	@status=0; for test in $^; do echo $$test; $$test || status=1; done; exit $$status
 
 .PHONY: scale-sources
-scale-sources:
+scale-sources: | build
 	python3 -B tools/scale_source.py
 	python3 -B tools/gen_cuda_math_sci.py --check
+	python3 -BO tests/cross/science_source.py
 
 check: scale-sources scale-cuda-host scale-vulkan-soft
 
