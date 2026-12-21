@@ -966,6 +966,15 @@ run_cmd do
 #print axioms AsIf.NVNibble.tile_exact
 #print axioms AsIf.NVNibble.tileShift_exact
 #print axioms AsIf.NVNibble.tile_word
+#print axioms AsIf.NVRound.read_scale
+#print axioms AsIf.NVRound.intRN_mul
+#print axioms AsIf.NVRound.intRN_mul_range
+#print axioms AsIf.NVRound.cvt32
+#print axioms AsIf.NVRound.finish64_direct
+#print axioms AsIf.NVRound.finish32_direct
+#print axioms AsIf.NVRound.checked_2304
+#print axioms AsIf.NVRound.normalized
+#print axioms AsIf.NVRound.split_readout
 #print axioms AsIf.NVSplit.scaled32_exact
 #print axioms AsIf.NVSplit.high32_exact
 #print axioms AsIf.NVSplit.shift_counts

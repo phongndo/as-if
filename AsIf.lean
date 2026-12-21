@@ -182,6 +182,7 @@ import AsIf.Optimizations.NVBound
 import AsIf.Optimizations.NVEven
 import AsIf.Optimizations.NVGrid
 import AsIf.Optimizations.NVNibble
+import AsIf.Optimizations.NVRound
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
