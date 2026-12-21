@@ -751,7 +751,8 @@ llm-spirv-strict: $(LLM_STRICT)
 	for module in $^; do spirv-val --target-env vulkan1.1 "$$module"; done
 check: llm-spirv-strict
 
-build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h \
+        tests/kernels/vulkan_llm_check.h kernels/x86_64/llm_softmax.h kernels/x86_64/scale_down.h kernels/targets.mk | build
 	clang $(FLAGS) $< -lvulkan -lm -o $@
 
 .PHONY: gpu-llm-soft gpu-llm
@@ -805,13 +806,14 @@ llm-quantdot: build/test-llm-quantdot
 quantdot-text: proof build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 	python3 tools/check_text.py AsIf.X86.QuantDot.bytes as_if_vnni_dot64_loop build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 
-build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
-	$(ROW_CC) tests/kernels/vulkan_llm_q4_q8.c -lvulkan -lm -o $@
+build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h \
+        tests/kernels/vulkan_llm_check.h kernels/targets.mk | build
+	clang $(FLAGS) tests/kernels/vulkan_llm_q4_q8.c -lvulkan -lm -o $@
 
 .PHONY: gpu-quantdot-soft gpu-quantdot
 check: gpu-quantdot-soft
 gpu-quantdot-soft: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
-	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-q4-q8 build/llm_q4_q8.spv
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-q4-q8 --software build/llm_q4_q8.spv
 
 gpu-quantdot: build/llm_q4_q8.spv build/test-vulkan-llm-q4-q8
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-q4-q8 build/llm_q4_q8.spv
@@ -826,13 +828,20 @@ llm-transformer: build/test-llm-transformer
 
 TF_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_mha_pow2.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
-build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/targets.mk | build
+build/test-vulkan-llm-transformer: tests/kernels/vulkan_llm_transformer.c tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h \
+        tests/kernels/vulkan_llm_check.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/scale_down.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_transformer.c -lvulkan -lm -o $@
 
 .PHONY: gpu-transformer-soft gpu-transformer
 check: gpu-transformer-soft
 gpu-transformer-soft: $(TF_SPV) build/test-vulkan-llm-transformer
-	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-transformer
+	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-transformer --software
+
+.PHONY: gpu-model-controls
+check: gpu-model-controls
+gpu-model-controls: $(TF_SPV) build/llm_softmax_pow2.spv \
+        $(addprefix build/test-vulkan-llm-,softmax transformer q4-q8)
+	LP_NUM_THREADS=1 VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/kernels/vulkan_llm_controls.py
 
 gpu-transformer: $(TF_SPV) build/test-vulkan-llm-transformer
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-transformer

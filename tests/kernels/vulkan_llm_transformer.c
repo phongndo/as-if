@@ -260,7 +260,7 @@ int main(int argc, char **argv) {
     uint32_t qfam;
     VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    VK_CHECK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_ANY, &pd, &props, &qfam));
+    VK_CHECK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_HARDWARE, &pd, &props, &qfam));
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
