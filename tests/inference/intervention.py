@@ -121,13 +121,21 @@ def decoder(model):
         require(proc.wait() == 0 and not extra, "resume framing")
 
 
-def attention(side, fields):
-    """Reconstruct the entire layer-20 tile, including unaltered heads."""
+def recorded(side, fields):
+    """Check the actual cache and quantizer, including contracted builds."""
     words = memoryview(side).cast("I")
     require(len(words) == 4 * 576 + 18 * 9, "layer trace size")
     q, k, v, out = (words[i : i + 576] for i in range(0, 4 * 576, 576))
     for name, observed in (("K", k), ("V", v)):
         require(observed == fields[name][20 * 576 : 21 * 576], f"wrong layer {name}")
+    blocks = ref.q8(out)
+    require(blocks == side[4 * 576 * 4 :], "Q8 mismatch")
+    return q, k, v, out, blocks
+
+
+def attention(side, fields):
+    """Reconstruct the entire strict layer-20 tile, including unaltered heads."""
+    q, k, v, out, blocks = recorded(side, fields)
     reconstructed = []
     details = []
     for head in range(9):
@@ -138,8 +146,7 @@ def attention(side, fields):
         reconstructed.extend(column)
         details.append(stages)
     require(list(out) == reconstructed, "attention mismatch")
-    blocks = ref.q8(reconstructed)
-    require(blocks == side[4 * 576 * 4 :], "Q8 mismatch")
+
     return q, k, v, out, blocks, details
 
 
@@ -183,6 +190,17 @@ def probe(model):
         require(struct.unpack_from("<I", tile[4], 36)[0] == 0x3C000000, "changed scale")
         require(struct.unpack_from("<b", tile[4], 48)[0] == -24 + i, "wrong Q8 code")
         dot, t, weight, den, inv = tile[5][0]
+        require(
+            (dot[1], t[1], weight[1], den, inv)
+            == (
+                0xC034ECCE + 4 * i,
+                0xBF028283 + 3 * i,
+                0x3CB3CB1B - 2 * i,
+                0x3F91C59B,
+                0x3F60CA20,
+            ),
+            "reconstructed stages changed",
+        )
         print(
             "head 0, middle key",
             *(f"{x:08x}" for x in (dot[1], t[1], weight[1], den, inv, tile[3][40])),
@@ -267,12 +285,21 @@ def contracted(model, target, step, base, rows, search):
     print("contracted probe effect", hook)
     require(
         not any(hook[n] for n in ("tokens", "V", "logits"))
-        and len(hook["K"]) == (2 if arm else 0),
+        and hook["K"] == ([11593, 11597] if arm else []),
         "changed measurement effect",
     )
+    q0, k0, v0, _, codes = recorded(before, baseline)
     for policy in (6, 5):
         altered, side = execute(model, ids, 1, fast=target, policy=policy)
-        require(side[4 * 576 * 4 + 48] == 233, "expected -23 before code replacement")
+        q, k, v, _, actual = recorded(side, altered)
+        require(
+            q0 == q and v0 == v and codes == actual and codes[48] == 233,
+            "fast inputs or Q8 codes",
+        )
+        require(
+            differences(k0, k) == ([94] if not arm and policy == 6 else []),
+            "fast tile key",
+        )
         x = memoryview(side).cast("I")[3 * 576 + 40]
         require(
             x == (0xBE3BFFFE if arm or policy == 6 else 0xBE3BFFFD), "fast attention"

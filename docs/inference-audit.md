@@ -634,6 +634,9 @@ sampling in this search.
 | Logit 250 | 26.493053 | 26.663536 |
 | Greedy choice | 248 | 250 |
 
+The dot, scaled dot, polynomial weight, denominator and reciprocal in the
+table are reconstructed from recorded inputs using integer arithmetic.
+The probe captures the resulting attention outputs and Q8 codes directly.
 Of 576 attention words, 18 changed. Of 18 quantizer records, only
 one code byte changed, along with its derived block sum. The first
 different newly appended K and V words occur at layer 21. In those rows
