@@ -1,5 +1,7 @@
 ; Vulkan 1.1 compute shader: 64-element expf(v) > 0.5f & logf(v) > -1.0f loop
-; using standard GLSL.std.450 Exp and Log transcendental instructions.
+; Diagnostic row sum using GLSL.std.450 Exp and Log. The ordered Log test
+; is false for nonpositive and unordered differences. Supply 1.0 to Log
+; on those lanes so the instruction itself stays in-domain.
                OpCapability Shader
          %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
@@ -47,6 +49,8 @@
          %u0 = OpConstant %u32 0
          %u1 = OpConstant %u32 1
         %c64 = OpConstant %u32 64
+      %fzero = OpConstant %f32 0.0
+       %fone = OpConstant %f32 1.0
       %fhalf = OpConstant %f32 0.5
      %fneg1  = OpConstant %f32 -1.0
        %main = OpFunction %void None %fn
@@ -73,9 +77,12 @@
           %y = OpLoad %f32 %py
           %v = OpFSub %f32 %x0 %y
          %ex = OpExtInst %f32 %ext Exp %v
-         %lg = OpExtInst %f32 %ext Log %v
+   %positive = OpFOrdGreaterThan %bool %v %fzero
+     %logarg = OpSelect %f32 %positive %v %fone
+         %lg = OpExtInst %f32 %ext Log %logarg
          %c1 = OpFOrdGreaterThan %bool %ex %fhalf
-         %c2 = OpFOrdGreaterThan %bool %lg %fneg1
+      %above = OpFOrdGreaterThan %bool %lg %fneg1
+         %c2 = OpLogicalAnd %bool %positive %above
         %i1  = OpSelect %u32 %c1 %u1 %u0
         %i2  = OpSelect %u32 %c2 %u1 %u0
         %inc = OpIAdd %u32 %i1 %i2

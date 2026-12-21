@@ -1,13 +1,22 @@
-/* Vulkan 1.1 verifier & physical AMD RDNA 2 GPU benchmark for As-If exact
- * monotone preimage elimination of expf(v) > 0.5f and logf(v) > -1.0f
- * (AsIf.MonotoneCompare) vs standard GLSL.std.450 Exp / Log SFU instructions.
- */
-#include <math.h>
+/* Each row returns the sum of two predicate counts over the first 64 inputs.
+ * Both workloads run untimed on Vulkan 1.1. --software selects a CPU device,
+ * --bench adds timestamps on the full workload on a physical GPU. */
+#include <fenv.h>
+#include <float.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vulkan_queue.h"
 #include "vulkan_sync.h"
+
+_Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
+               FLT_MAX_EXP == 128 && FLT_EVAL_METHOD == 0, "binary32 arithmetic required");
+
+enum Arm { ASIF, BASE, ARM_COUNT };
+static const char *names[ARM_COUNT] = { "asif", "base" };
+enum { SMOKE_ROWS = 65536, FULL_ROWS = 262144 };
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -128,9 +137,7 @@ static int cmp_d(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
-                    Pipe *pipe, VkDescriptorSet dset, uint32_t groups,
-                    VkQueryPool qp, uint32_t reps, uint64_t *ts) {
+static VkCommandBuffer begin_cmd(VkDevice dev, VkCommandPool pool) {
     VkCommandBuffer cmd;
     VkCommandBufferAllocateInfo ai = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -143,6 +150,33 @@ static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
     VK(vkBeginCommandBuffer(cmd, &bi));
+    return cmd;
+}
+
+static void submit_cmd(VkDevice dev, VkQueue q, VkCommandPool pool, VkCommandBuffer cmd,
+                       VkPipelineStageFlagBits producer) {
+    VK(asif_end_storage_commands(cmd, producer));
+    VkSubmitInfo si = {
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &cmd,
+    };
+    VK(vkQueueSubmit(q, 1, &si, VK_NULL_HANDLE));
+    VK(vkQueueWaitIdle(q));
+    vkFreeCommandBuffers(dev, pool, 1, &cmd);
+}
+
+static void copy_buf(VkDevice dev, VkQueue q, VkCommandPool pool, Buf src, Buf dst) {
+    require(src.size == dst.size, "transfer size mismatch");
+    VkCommandBuffer cmd = begin_cmd(dev, pool);
+    VkBufferCopy region = { .size = src.size };
+    vkCmdCopyBuffer(cmd, src.buf, dst.buf, 1, &region);
+    submit_cmd(dev, q, pool, cmd, VK_PIPELINE_STAGE_TRANSFER_BIT);
+}
+
+static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
+                    Pipe *pipe, VkDescriptorSet dset, uint32_t groups,
+                    VkQueryPool qp, uint32_t reps, uint64_t *ts) {
+    VkCommandBuffer cmd = begin_cmd(dev, pool);
     if (qp) vkCmdResetQueryPool(cmd, qp, 0, 2);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe->pipe);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipe->pl, 0, 1, &dset, 0, NULL);
@@ -161,19 +195,12 @@ static void run_cmd(VkDevice dev, VkQueue q, VkCommandPool pool,
         }
     }
     if (qp) vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, qp, 1);
-    VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT));
-    VkSubmitInfo si = {
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount = 1, .pCommandBuffers = &cmd,
-    };
-    VK(vkQueueSubmit(q, 1, &si, VK_NULL_HANDLE));
-    VK(vkQueueWaitIdle(q));
+    submit_cmd(dev, q, pool, cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
     if (qp && ts) {
         VK(vkGetQueryPoolResults(dev, qp, 0, 2, 2 * sizeof(uint64_t), ts,
                                  sizeof(uint64_t),
                                  VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
     }
-    vkFreeCommandBuffers(dev, pool, 1, &cmd);
 }
 
 static float u2f(uint32_t u) {
@@ -182,17 +209,84 @@ static float u2f(uint32_t u) {
     return f;
 }
 
-static uint32_t cpu_oracle(const float *src, uint32_t i) {
-    float x0 = src[i];
-    uint32_t acc = 0;
-    for (uint32_t j = 0; j < 64u; j++) {
-        float v = x0 - src[j];
-        float ex = (float)exp((double)v);
-        float lg = (v > 0.0f) ? (float)log((double)v) : ((v == 0.0f) ? -INFINITY : NAN);
-        if (ex > 0.5f) acc++;
-        if (lg > -1.0f) acc++;
+static uint32_t f2u(float f) {
+    uint32_t u;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+static void fill_dataset(float *src, uint32_t n) {
+    uint32_t i = 0, rng = 0x9e3779b9u;
+    if (n == SMOKE_ROWS) {
+        rng = 0x12345678u;
+        /* Signed zero offsets expose both exact endpoints and their neighbors. */
+        src[i++] = 0.0f;
+        src[i++] = -0.0f;
+        for (; i < 64; ++i) src[i] = ((float)i - 32.0f) * 0.125f;
+        for (int d = -64; d <= 64; ++d) {
+            src[i++] = u2f(0xbf317217u + d);
+            src[i++] = u2f(0x3ebc5ab2u + d);
+        }
+        const uint32_t edges[] = {
+            0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u, 0x3f800000u,
+            0xbf800000u, 0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u,
+            0x7fc00001u, 0x7f800005u
+        };
+        for (size_t k = 0; k < sizeof edges / sizeof edges[0]; ++k)
+            src[i++] = u2f(edges[k]);
     }
-    return acc;
+    while (i < n) {
+        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+        src[i++] = ((float)(rng & 0xffffu) / 65535.0f) * 8.0f - 4.0f;
+    }
+    uint64_t hash = 14695981039346656037ULL;
+    for (i = 0; i < n; ++i) hash = (hash ^ f2u(src[i])) * 1099511628211ULL;
+    require(hash == (n == SMOKE_ROWS ? 0x38b1c6595902d913ULL : 0xc6ddca2359e00a95ULL),
+            "explog host fixture changed");
+    printf("explog rows=%u input_word_hash=%016" PRIx64 "\n", n, hash);
+}
+
+/* tests/oracle/shifted.c checks the last false inputs and their successors
+ * independently with MPFR. Round the subtraction to binary32 before applying
+ * the ordered cuts. NaNs contribute zero. No shader or rank-table code here. */
+static void reference(const float *src, uint32_t n, uint32_t *counts) {
+    const float exp_cut = u2f(0xbf317217u), log_cut = u2f(0x3ebc5ab2u);
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t total = 0;
+        for (uint32_t j = 0; j < 64; ++j) {
+            float v = src[i] - src[j];
+            total += (v > exp_cut) + (v > log_cut);
+        }
+        counts[i] = total;
+    }
+}
+
+static void check_output(VkDevice dev, Buf staging, enum Arm arm, const float *src,
+                         const uint32_t *counts, uint32_t n) {
+    const char *kind = n == SMOKE_ROWS ? "smoke" : "full";
+    void *ptr;
+    VK(vkMapMemory(dev, staging.mem, 0, staging.size, 0, &ptr));
+    const uint32_t *got = ptr;
+    uint32_t errors = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (got[i] == counts[i]) continue;
+        /* On both pinned inputs these control rows have every difference
+         * more than 2^-12 from either cutoff. Other in-range GLSL Exp/Log
+         * disagreements are diagnostic, including the boundary probes. */
+        int control = i < 64 || i + 1 == n;
+        if (got[i] > 128 || arm != BASE || control) {
+            const char *why = got[i] == UINT32_MAX ? "output sentinel" :
+                              got[i] > 128 ? "invalid result" : "mismatch";
+            fprintf(stderr, "FAIL explog %s %s index=%u %s x=0x%08x got=%u expected=%u\n",
+                    kind, names[arm], i, why, f2u(src[i]), got[i], counts[i]);
+            exit(1);
+        }
+        if (errors++ == 0)
+            printf("diagnostic explog %s %s first=%u x=0x%08x got=%u expected=%u\n",
+                   kind, names[arm], i, f2u(src[i]), got[i], counts[i]);
+    }
+    vkUnmapMemory(dev, staging.mem);
+    printf("explog %s %s checked=%u mismatches=%u\n", kind, names[arm], n, errors);
 }
 
 int main(int argc, char **argv) {
@@ -204,6 +298,9 @@ int main(int argc, char **argv) {
         else dir = argv[i];
     }
 
+    require(!software || !do_bench, "--bench requires a physical GPU");
+    require(fegetround() == FE_TONEAREST, "expected round to nearest");
+
     VkInstance inst;
     VkInstanceCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
@@ -213,37 +310,13 @@ int main(int argc, char **argv) {
     };
     VK(vkCreateInstance(&ici, NULL, &inst));
 
-    uint32_t dcount = 0;
-    VK(vkEnumeratePhysicalDevices(inst, &dcount, NULL));
-    VkPhysicalDevice *devs = calloc(dcount, sizeof(*devs));
-    VK(vkEnumeratePhysicalDevices(inst, &dcount, devs));
-    VkPhysicalDevice phys = VK_NULL_HANDLE;
-    uint32_t family = 0;
-    float ts_period = 1.0f;
-    for (uint32_t i = 0; i < dcount; i++) {
-        VkPhysicalDeviceProperties p;
-        vkGetPhysicalDeviceProperties(devs[i], &p);
-        int gpu = p.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ||
-                  p.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-        if (software ? p.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU : !gpu) continue;
-        uint32_t qn = 0;
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, NULL);
-        VkQueueFamilyProperties *qs = calloc(qn, sizeof(*qs));
-        vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &qn, qs);
-        for (uint32_t j = 0; j < qn; j++) {
-            if (qs[j].queueFlags & VK_QUEUE_COMPUTE_BIT) {
-                phys = devs[i]; family = j; ts_period = p.limits.timestampPeriod;
-                printf("%s: %s (PCI %04x:%04x, tsPeriod=%.2f ns)\n",
-                       software ? "Software" : "GPU", p.deviceName,
-                       p.vendorID, p.deviceID, (double)ts_period);
-                break;
-            }
-        }
-        free(qs);
-        if (phys != VK_NULL_HANDLE) break;
-    }
-    free(devs);
-    require(phys != VK_NULL_HANDLE, "no matching compute device");
+    VkPhysicalDevice phys;
+    VkPhysicalDeviceProperties props;
+    uint32_t family;
+    VK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_HARDWARE, &phys, &props, &family));
+    float ts_period = props.limits.timestampPeriod;
+    printf("%s: %s (PCI %04x:%04x)\n", software ? "Software" : "GPU", props.deviceName,
+           props.vendorID, props.deviceID);
 
     VkDevice dev;
     VkDeviceCreateInfo dci = {
@@ -264,11 +337,13 @@ int main(int argc, char **argv) {
     };
     VK(vkCreateCommandPool(dev, &cpci, NULL, &pool));
 
-    char p_asif[256], p_base[256];
-    snprintf(p_asif, sizeof(p_asif), "%s/explog_gpu_asif.spv", dir);
-    snprintf(p_base, sizeof(p_base), "%s/explog_gpu_base.spv", dir);
-    Pipe pipe_asif = make_pipe(dev, p_asif);
-    Pipe pipe_base = make_pipe(dev, p_base);
+    Pipe pipes[ARM_COUNT];
+    for (int k = 0; k < ARM_COUNT; ++k) {
+        char path[512];
+        int len = snprintf(path, sizeof path, "%s/explog_gpu_%s.spv", dir, names[k]);
+        require(len > 0 && (size_t)len < sizeof path, "invalid shader path");
+        pipes[k] = make_pipe(dev, path);
+    }
 
     VkDescriptorPoolSize ps = { .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 16 };
     VkDescriptorPool dpool;
@@ -281,197 +356,106 @@ int main(int argc, char **argv) {
     VkMemoryPropertyFlags host_vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 
-    const uint32_t N = 65536u;
-    Buf bsrc = make_buf(dev, phys, N * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
-    Buf bdst = make_buf(dev, phys, N * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
-    Buf bprm = make_buf(dev, phys, 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
+    const uint32_t workloads[] = { SMOKE_ROWS, FULL_ROWS };
+    for (size_t run = 0; run < sizeof workloads / sizeof workloads[0]; ++run) {
+        const uint32_t n = workloads[run];
+        const VkDeviceSize bytes = n * sizeof(uint32_t);
+        float *hin = malloc(bytes);
+        uint32_t *counts = malloc(bytes);
+        require(hin && counts, "oom");
+        fill_dataset(hin, n);
+        reference(hin, n, counts);
 
-    VkDescriptorSet dset;
-    VkDescriptorSetAllocateInfo dsai = {
-        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = dpool, .descriptorSetCount = 1, .pSetLayouts = &pipe_asif.dsl,
-    };
-    VK(vkAllocateDescriptorSets(dev, &dsai, &dset));
-    VkDescriptorBufferInfo bi[3] = {
-        {bsrc.buf, 0, bsrc.size}, {bdst.buf, 0, bdst.size}, {bprm.buf, 0, bprm.size},
-    };
-    VkWriteDescriptorSet w[3] = {0};
-    for (uint32_t i = 0; i < 3; i++) {
-        w[i] = (VkWriteDescriptorSet){
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = dset, .dstBinding = i, .descriptorCount = 1,
-            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi[i],
-        };
-    }
-    vkUpdateDescriptorSets(dev, 3, w, 0, NULL);
-
-    float *hin = malloc(N * sizeof(float));
-    uint32_t *href = malloc(N * sizeof(uint32_t));
-    uint32_t *hgot = malloc(N * sizeof(uint32_t));
-    require(hin && href && hgot, "oom");
-
-    /* First 64 entries include 0.0f so x0 - 0.0f hits exact boundary ULPs cleanly! */
-    hin[0] = 0.0f;
-    hin[1] = -0.0f;
-    for (uint32_t i = 2; i < 64u; i++) {
-        hin[i] = ((float)i - 32.0f) * 0.125f;
-    }
-    uint32_t idx = 64u;
-    /* Adversarial boundary ULPs around expcut (0xbf317217) and logcut (0x3ebc5ab2) */
-    for (int d = -64; d <= 64; d++) {
-        hin[idx++] = u2f((uint32_t)(0xbf317217 + d));
-        hin[idx++] = u2f((uint32_t)(0x3ebc5ab2 + d));
-    }
-    /* Special values */
-    const uint32_t edges[] = {
-        0x00000000u, 0x80000000u, 0x00000001u, 0x80000001u, 0x3f800000u,
-        0xbf800000u, 0x7f7fffffu, 0xff7fffffu, 0x7f800000u, 0xff800000u,
-        0x7fc00001u, 0x7f800005u
-    };
-    for (size_t k = 0; k < sizeof(edges) / sizeof(edges[0]); k++)
-        hin[idx++] = u2f(edges[k]);
-    /* Deterministic pseudo-random distribution covering [-4, 4] */
-    uint32_t rng = 0x12345678u;
-    while (idx < N) {
-        rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-        hin[idx++] = ((float)(rng & 0xffffu) / 65535.0f) * 8.0f - 4.0f;
-    }
-
-    for (uint32_t i = 0; i < N; i++) href[i] = cpu_oracle(hin, i);
-
-    void *ptr;
-    VK(vkMapMemory(dev, bsrc.mem, 0, bsrc.size, 0, &ptr));
-    memcpy(ptr, hin, N * sizeof(float));
-    vkUnmapMemory(dev, bsrc.mem);
-    VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
-    memcpy(ptr, &N, sizeof(N));
-    vkUnmapMemory(dev, bprm.mem);
-
-    run_cmd(dev, queue, pool, &pipe_asif, dset, N / 64u, VK_NULL_HANDLE, 1, NULL);
-    VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-    memcpy(hgot, ptr, N * sizeof(uint32_t));
-    vkUnmapMemory(dev, bdst.mem);
-    uint32_t asif_errs = 0, base_errs = 0;
-    for (uint32_t i = 0; i < N; i++) {
-        if (hgot[i] != href[i]) {
-            if (asif_errs < 5)
-                fprintf(stderr, "ASIF MISMATCH i=%u x0=%g: gpu=%u ref=%u\n",
-                        i, (double)hin[i], hgot[i], href[i]);
-            asif_errs++;
-        }
-    }
-
-    run_cmd(dev, queue, pool, &pipe_base, dset, N / 64u, VK_NULL_HANDLE, 1, NULL);
-    VK(vkMapMemory(dev, bdst.mem, 0, bdst.size, 0, &ptr));
-    memcpy(hgot, ptr, N * sizeof(uint32_t));
-    vkUnmapMemory(dev, bdst.mem);
-    for (uint32_t i = 0; i < N; i++) {
-        if (hgot[i] != href[i]) base_errs++;
-    }
-    printf("explog_gpu_asif (single-fcmp preimage): %u / %u rows mismatched\n", asif_errs, N);
-    printf("explog_gpu_base (GLSL Exp/Log SFU)    : %u / %u rows mismatched\n", base_errs, N);
-    require(asif_errs == 0, "explog_gpu_asif had mismatches!");
-
-    if (do_bench) {
-        const uint32_t BN = 262144u; /* 262,144 * 64 = 16,777,216 (exp+log) pairs */
-        const uint32_t REPS = 4u;
-        const int TRIALS = 15;
-        VkQueryPool qp;
-        VkQueryPoolCreateInfo qpci = {
-            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-            .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2,
-        };
-        VK(vkCreateQueryPool(dev, &qpci, NULL, &qp));
-        Buf dsrc = make_buf(dev, phys, BN * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        Buf ddst = make_buf(dev, phys, BN * 4u, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        Buf stg = make_buf(dev, phys, BN * 4u, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_vis);
-        VK(vkMapMemory(dev, stg.mem, 0, stg.size, 0, &ptr));
-        float *sp = ptr;
-        uint32_t r2 = 0x9e3779b9u;
-        for (uint32_t i = 0; i < BN; i++) {
-            r2 ^= r2 << 13; r2 ^= r2 >> 17; r2 ^= r2 << 5;
-            sp[i] = ((float)(r2 & 0xffffu) / 65535.0f) * 8.0f - 4.0f;
-        }
-        vkUnmapMemory(dev, stg.mem);
-
-        /* Copy stg -> dsrc */
-        VkCommandBuffer cmd;
-        VkCommandBufferAllocateInfo cai = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-            .commandBufferCount = 1,
-        };
-        VK(vkAllocateCommandBuffers(dev, &cai, &cmd));
-        VkCommandBufferBeginInfo cbi = {
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-        };
-        VK(vkBeginCommandBuffer(cmd, &cbi));
-        VkBufferCopy cp = { 0, 0, BN * 4u };
-        vkCmdCopyBuffer(cmd, stg.buf, dsrc.buf, 1, &cp);
-        VK(asif_end_storage_commands(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT));
-        VkSubmitInfo csi = {
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .commandBufferCount = 1, .pCommandBuffers = &cmd,
-        };
-        VK(vkQueueSubmit(queue, 1, &csi, VK_NULL_HANDLE));
-        VK(vkQueueWaitIdle(queue));
-        vkFreeCommandBuffers(dev, pool, 1, &cmd);
-
-        VK(vkMapMemory(dev, bprm.mem, 0, bprm.size, 0, &ptr));
-        memcpy(ptr, &BN, sizeof(BN));
+        VkMemoryPropertyFlags local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        Buf bsrc = make_buf(dev, phys, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                            VK_BUFFER_USAGE_TRANSFER_DST_BIT, local);
+        Buf bdst = make_buf(dev, phys, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                            VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, local);
+        Buf bprm = make_buf(dev, phys, sizeof n, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
+        Buf staging = make_buf(dev, phys, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                               VK_BUFFER_USAGE_TRANSFER_DST_BIT, host_vis);
+        void *ptr;
+        VK(vkMapMemory(dev, staging.mem, 0, bytes, 0, &ptr));
+        memcpy(ptr, hin, bytes);
+        vkUnmapMemory(dev, staging.mem);
+        copy_buf(dev, queue, pool, staging, bsrc);
+        VK(vkMapMemory(dev, bprm.mem, 0, sizeof n, 0, &ptr));
+        memcpy(ptr, &n, sizeof n);
         vkUnmapMemory(dev, bprm.mem);
 
-        VkDescriptorSet bdset;
-        VK(vkAllocateDescriptorSets(dev, &dsai, &bdset));
-        VkDescriptorBufferInfo bbi[3] = {
-            {dsrc.buf, 0, dsrc.size}, {ddst.buf, 0, ddst.size}, {bprm.buf, 0, bprm.size},
+        VkDescriptorSet dset;
+        VkDescriptorSetAllocateInfo dsai = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = dpool, .descriptorSetCount = 1, .pSetLayouts = &pipes[ASIF].dsl,
         };
-        VkWriteDescriptorSet bw[3] = {0};
+        VK(vkAllocateDescriptorSets(dev, &dsai, &dset));
+        VkDescriptorBufferInfo bi[3] = {
+            {bsrc.buf, 0, bsrc.size}, {bdst.buf, 0, bdst.size}, {bprm.buf, 0, bprm.size},
+        };
+        VkWriteDescriptorSet w[3] = {0};
         for (uint32_t i = 0; i < 3; i++) {
-            bw[i] = (VkWriteDescriptorSet){
+            w[i] = (VkWriteDescriptorSet){
                 .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet = bdset, .dstBinding = i, .descriptorCount = 1,
-                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bbi[i],
+                .dstSet = dset, .dstBinding = i, .descriptorCount = 1,
+                .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &bi[i],
             };
         }
-        vkUpdateDescriptorSets(dev, 3, bw, 0, NULL);
+        vkUpdateDescriptorSets(dev, 3, w, 0, NULL);
 
-        Pipe *ps2[2] = { &pipe_asif, &pipe_base };
-        const char *ns[2] = { "explog_gpu_asif (fcmp)", "explog_gpu_base (Exp/Log)" };
-        double med[2];
-        double pairs = (double)BN * 64.0 * (double)REPS;
-        printf("\nGPU Benchmark (N=%u x 64 = %.2fM exp+log pairs, reps=%u, trials=%d, device-local):\n",
-               BN, (double)BN * 64.0 / 1e6, REPS, TRIALS);
-        for (int k = 0; k < 2; k++) {
-            double s[15];
-            uint64_t ts[2];
-            run_cmd(dev, queue, pool, ps2[k], bdset, BN / 64u, qp, 2, ts);
-            for (int t = 0; t < TRIALS; t++) {
-                run_cmd(dev, queue, pool, ps2[k], bdset, BN / 64u, qp, REPS, ts);
-                s[t] = (double)(ts[1] - ts[0]) * (double)ts_period / pairs;
-            }
-            qsort(s, (size_t)TRIALS, sizeof(double), cmp_d);
-            med[k] = s[TRIALS / 2];
-            printf("  shader=%-26s median=%.4f ns/pair (p25=%.4f p75=%.4f)\n",
-                   ns[k], med[k], s[TRIALS / 4], s[3 * TRIALS / 4]);
+        /* Poison the device destination and its readback before every arm.
+         * The full check uses the same buffers and descriptor set as --bench. */
+        for (int k = 0; k < ARM_COUNT; ++k) {
+            VK(vkMapMemory(dev, staging.mem, 0, bytes, 0, &ptr));
+            memset(ptr, 0xff, bytes);
+            vkUnmapMemory(dev, staging.mem);
+            copy_buf(dev, queue, pool, staging, bdst);
+            run_cmd(dev, queue, pool, &pipes[k], dset, n / 64u, VK_NULL_HANDLE, 1, NULL);
+            copy_buf(dev, queue, pool, bdst, staging);
+            check_output(dev, staging, k, hin, counts, n);
         }
-        printf("  --> speedup asif vs GPU hardware Exp/Log SFU: %.2fx (0 vs %u boundary-row errors)\n",
-               med[1] / med[0], base_errs);
 
-        vkDestroyQueryPool(dev, qp, NULL);
-        free_buf(dev, &dsrc); free_buf(dev, &ddst); free_buf(dev, &stg);
+        if (do_bench && n == FULL_ROWS) {
+            const uint32_t REPS = 4u;
+            const int TRIALS = 15;
+            VkQueryPool qp;
+            VkQueryPoolCreateInfo qpci = {
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2,
+            };
+            VK(vkCreateQueryPool(dev, &qpci, NULL, &qp));
+            double med[ARM_COUNT];
+            double pairs = (double)n * 64.0 * (double)REPS;
+            printf("\nGPU Benchmark (N=%u x 64 = %.2fM exp+log pairs, reps=%u, trials=%d, device-local):\n",
+                   n, (double)n * 64.0 / 1e6, REPS, TRIALS);
+            for (int k = 0; k < ARM_COUNT; k++) {
+                double s[15];
+                uint64_t ts[2];
+                run_cmd(dev, queue, pool, &pipes[k], dset, n / 64u, qp, 2, ts);
+                for (int t = 0; t < TRIALS; t++) {
+                    run_cmd(dev, queue, pool, &pipes[k], dset, n / 64u, qp, REPS, ts);
+                    s[t] = (double)(ts[1] - ts[0]) * (double)ts_period / pairs;
+                }
+                qsort(s, (size_t)TRIALS, sizeof(double), cmp_d);
+                med[k] = s[TRIALS / 2];
+                printf("  shader=%-26s median=%.4f ns/pair (p25=%.4f p75=%.4f)\n",
+                       names[k], med[k], s[TRIALS / 4], s[3 * TRIALS / 4]);
+            }
+            printf("  --> speedup asif vs guarded GLSL Exp/Log: %.2fx\n", med[BASE] / med[ASIF]);
+            vkDestroyQueryPool(dev, qp, NULL);
+        }
+        free(hin);
+        free(counts);
+        free_buf(dev, &staging);
+        free_buf(dev, &bsrc);
+        free_buf(dev, &bdst);
+        free_buf(dev, &bprm);
     }
 
-    free(hin); free(href); free(hgot);
-    free_buf(dev, &bsrc); free_buf(dev, &bdst); free_buf(dev, &bprm);
     vkDestroyDescriptorPool(dev, dpool, NULL);
-    free_pipe(dev, &pipe_asif); free_pipe(dev, &pipe_base);
+    for (int k = 0; k < ARM_COUNT; ++k) free_pipe(dev, &pipes[k]);
     vkDestroyCommandPool(dev, pool, NULL);
     vkDestroyDevice(dev, NULL);
     vkDestroyInstance(inst, NULL);
+    puts("PASS Vulkan explog");
     return 0;
 }
