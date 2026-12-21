@@ -60,3 +60,21 @@ checking eligibility once per activation. Include guard and bias setup
 in every matrix call. Select by the smaller median ratio across both
 shapes within each interface and compiler. These are exploratory
 comparisons, with no speed or portability claim from this screen.
+
+## Third screen
+
+At `3e7d9211` use the same pilot protocol, including the second
+screen's preflight and ranking, with seed 1947 plus the block count.
+Library SHA-256 is
+`21b92ca2b69534fd8432e01974a712c9502b28ed021817d8f5f7e982e6dd939c`.
+
+Both compilers now have their own row and matrix comparators.
+For rows, start with shifted scales and compensation on the activation.
+Test a two-source qword permutation to assemble low and high halves,
+a pair of integer multiply-adds to form the bias, and a byte dot with
+negated activations for that bias. Combine each bias change independently
+with the permutation. The input contract excludes −128. For matrices
+compare shifted scales against the original raw kernel, then compare
+the shifted kernel against variants processing four or eight rows at a
+time with the two-source permutation, a combined conversion of four
+rows' scale bytes, or both. Charge activation setup on every call.
