@@ -45,7 +45,7 @@ def stage(folder, query, model):
         (folder / f"asif-w{i:02d}").write_bytes(weights[offset : offset + CHUNK])
 
 
-def assemble(folder, log, part):
+def pieces(folder, lines, part):
     if part not in ("head", "smol", "host", "all", "cubic"):
         raise ValueError("unknown experiment")
     sizes = (
@@ -64,7 +64,6 @@ def assemble(folder, log, part):
         expected = smol
     if part == "host":
         expected = {"values"}
-    lines = log.read_text().splitlines()
     for line in lines:
         if not line.startswith(("piece ", "file ")):
             continue
@@ -84,6 +83,7 @@ def assemble(folder, log, part):
             if (
                 name not in expected
                 or name in files
+                or name not in shards
                 or not 0 < n <= 128 << 20
                 or sizes[name] not in (None, n)
             ):
@@ -94,7 +94,6 @@ def assemble(folder, log, part):
                 raise ValueError("incomplete or trailing data")
             validate(data, n, digest)
             files[name] = data
-            print(name, n, digest)
     if (
         shards
         or set(files) != expected
@@ -103,7 +102,13 @@ def assemble(folder, log, part):
         or any(line.startswith("failed ") for line in lines)
     ):
         raise ValueError("incomplete experiment")
+    return files
+
+
+def assemble(folder, log, part):
+    files = pieces(folder, log.read_text().splitlines(), part)
     for name, data in files.items():
+        print(name, len(data), hashlib.sha256(data).hexdigest())
         target = {"times": "projection.csv", "cubic-times": "cubic.csv"}.get(
             name, name + ".bin"
         )
