@@ -13,14 +13,20 @@ from roots import PLUGIN
 
 FEATURES = "+avx512f,+fma,+f16c,+avx512bw,+avx512vl,+avx512bf16"
 TYPES = {"half": "f16", "bfloat": "bf16"}
+TRIPLE = 'target triple = "x86_64-unknown-linux-gnu"'
+LAYOUT = (
+    'target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-'
+    'i64:64-i128:128-f80:128-n8:16:32:64-S128"'
+)
+ATTRIBUTES = f'attributes #0 = {{ "target-features"="{FEATURES}" }}'
 
 
-def opt(ir):
+def opt(ir, pipeline="as-if-odd"):
     return subprocess.check_output(
         [
             "opt",
             f"-load-pass-plugin={PLUGIN}",
-            "-passes=as-if-odd",
+            f"-passes={pipeline}",
             "-verify-each",
             "-S",
             "-o",
@@ -55,30 +61,43 @@ def element(ty):
     return re.sub(r"^v\d+", "", ty)
 
 
-def lanes(body, t, n):
+def lanes(body, t, n, defined):
     ty = f"v{n}{t}" if n else t
-    env = {f"%{v}": (ty, [("input", v, i) for i in range(n or 1)]) for v in "abc"}
+    inputs = {f"%{v}": (ty, [("input", v, i) for i in range(n or 1)]) for v in "abc"}
+    # A potentially undefined operand is available only through its single
+    # freeze. Both directed roundings must see the same choice.
+    env = inputs.copy() if defined else {}
+    pending = {} if defined else inputs.copy()
+    used = set()
 
     def get(k, v):
         if v in ("zeroinitializer", "poison"):
             return [(v,)] * count(k)
+        if v not in env:
+            raise ValueError(f"unknown or unfrozen operand {v}")
+        used.add(v)
         actual, values = env[v]
         if actual != k:
             raise ValueError((k, actual))
         return values
 
     def parse(op):
-        if m := re.fullmatch(r"freeze (\w+) (%\w+)", op):
-            return m[1], get(m[1], m[2])
+        if m := re.fullmatch(r"freeze (\w+) (%[abc])", op):
+            if m[1] != ty or m[2] not in pending:
+                raise ValueError(op)
+            return pending.pop(m[2])
         if m := re.fullmatch(
             r"shufflevector (\w+) (%\w+), \1 (\S+), v(\d+)i32 (.*)", op
         ):
             src = get(m[1], m[2]) + get(m[1], m[3])
-            idx = (
-                [0] * int(m[4])
-                if m[5] == "zeroinitializer"
-                else [int(x) for x in re.findall(r"i32 (\d+)", m[5])]
-            )
+            if m[5] == "zeroinitializer":
+                idx = [0] * int(m[4])
+            elif re.fullmatch(r"<i32 \d+(?:, i32 \d+)*>", m[5]):
+                idx = [int(x) for x in re.findall(r"i32 (\d+)", m[5])]
+            else:
+                raise ValueError(op)
+            if len(idx) != int(m[4]) or any(i >= len(src) for i in idx):
+                raise ValueError(op)
             return f"v{m[4]}{element(m[1])}", [src[i] for i in idx]
         if m := re.fullmatch(
             r"insertelement v16float zeroinitializer, float (%[\w.]+), i64 0", op
@@ -139,13 +158,71 @@ def lanes(body, t, n):
     for line in lines:
         var, op = line.strip().split(" = ")
         k, vals = parse(op)
-        if var in env or len(vals) != count(k):
+        if var in inputs or var in env or len(vals) != count(k):
             raise ValueError(line)
         env[var] = k, vals
     a, k, v = ret.split()
     if (a, k) != ("ret", ty):
         raise ValueError(ret)
-    return get(k, v)
+    result = get(k, v)
+    if pending or used != set(env):
+        raise ValueError("missing input freeze or dead instruction")
+    return result
+
+
+def parse_output(text, specs):
+    # The reader binds %a, %b and %c by name. The caller passes them by
+    # position, so the entire ordered signature is part of the check.
+    if re.findall(r"^target .*$", text, re.MULTILINE) != [LAYOUT, TRIPLE]:
+        raise ValueError("unexpected target layout or triple")
+    if re.findall(r"^attributes #0 = .*$", text, re.MULTILINE) != [ATTRIBUTES]:
+        raise ValueError("unexpected function attributes")
+    expected = {}
+    for name, (t, n, defined) in specs.items():
+        ty = f"<{n} x {t}>" if n else t
+        arg = ty + (" noundef" if defined else "")
+        params = ", ".join(f"{arg} %{v}" for v in "abc")
+        expected[f"define {ty} @{name}({params}) #0 {{"] = name
+    funcs = []
+    for header, body in re.findall(r"^(define .*)\n([^}]*)^}$", text, re.MULTILINE):
+        name = expected.pop(header, None)
+        if name is None:
+            raise ValueError(f"unexpected signature: {header}")
+        funcs.append((name, body, lanes(body, *specs[name])))
+    if expected or len(funcs) != len(re.findall(r"^define ", text, re.MULTILINE)):
+        raise ValueError("unexpected function set")
+    return funcs
+
+
+def check_mutations(text, specs):
+    # Changing only the first signature below changes (1, 2, 3) from
+    # 1 * 2 + 3 = 5 to 3 * 2 + 1 = 7. The reflected body was unchanged.
+    changes = [
+        (
+            "@odd_f16_1(half noundef %a, half noundef %b, half noundef %c)",
+            "@odd_f16_1(half noundef %c, half noundef %b, half noundef %a)",
+        ),
+        ("<16 x bfloat> noundef %a", "<16 x bfloat> %a"),
+        ("define half @odd_f16_0", "define fastcc half @odd_f16_0"),
+        ("half %c) #0 {", "half %c) #1 {"),
+        (TRIPLE, TRIPLE.replace("x86_64", "aarch64")),
+        (LAYOUT, LAYOUT.replace('"e-', '"E-')),
+        (FEATURES, FEATURES.replace("+avx512f", "-avx512f")),
+        (ATTRIBUTES, ATTRIBUTES.replace("{ ", "{ denormal_fpenv(preservesign) ")),
+        ("freeze half %c", "freeze half %a"),
+        ("fpext half %1 to float", "fpext half %a to float"),
+        ("<i32 0, i32 1,", "<i32 0, i32 poison,"),
+    ]
+    for before, after in changes:
+        bad = text.replace(before, after, 1)
+        if bad == text:
+            raise ValueError(f"missing mutation: {before}")
+        try:
+            parse_output(bad, specs)
+        except ValueError:
+            continue
+        raise ValueError(f"undetected mutation: {before} -> {after}")
+    return len(changes)
 
 
 def reflect(expr, lane):
@@ -238,7 +315,7 @@ def negative(t, raw):
     {inputs}
     let f := Format.{fmt}
     (
-{reflect(lanes(wrong, t, 0)[0], 0)}){suffix} ≠
+{reflect(lanes(wrong, t, 0, False)[0], 0)}){suffix} ≠
     fma f .nearest (f.inf + 1) (read f a.toNat) (read f b.toNat) (read f c.toNat)
     := by decide +kernel"""
 
@@ -267,17 +344,16 @@ def refusals():
         .replace("<4 x", "<vscale x 4 x")
         .replace("llvm.fma.v4f16", "llvm.fma.nxv4f16"),
     ]
-    for fn in cases:
-        ir = opt('target triple = "x86_64-unknown-linux-gnu"\n' + fn)
-        if " = call " not in ir or "x86.avx512" in ir or "freeze " in ir:
-            raise ValueError(fn)
-    if "x86.avx512" in opt('target triple = "aarch64-unknown-linux-gnu"\n' + base):
-        raise ValueError("wrong triple")
-    return len(cases) + 1
+    modules = [TRIPLE + "\n" + fn for fn in cases]
+    modules.append('target triple = "aarch64-unknown-linux-gnu"\n' + base)
+    for ir in modules:
+        if opt(ir) != opt(ir, "verify"):
+            raise ValueError(f"refused module changed: {ir}")
+    return len(modules)
 
 
 def main():
-    specs, ir = {}, ['target triple = "x86_64-unknown-linux-gnu"']
+    specs, ir = {}, [TRIPLE]
     for t in TYPES:
         for n in (0, *range(1, 17), 32, 64):
             for defined in (False, True):
@@ -288,19 +364,16 @@ def main():
     Path("build/odd-fixture.ll").write_text(src)
     out = opt(src)
     Path("build/odd-fixture.after.ll").write_text(out)
-    funcs = re.findall(r"^define .*?@(\w+)\([^)]*\) #\d+ \{([^}]*)}", out, re.MULTILINE)
-    if len(funcs) != len(specs) or set(specs) != {f[0] for f in funcs}:
-        raise ValueError("unexpected function set")
+    funcs = parse_output(out, specs)
+    rejected = check_mutations(out, specs)
     lean = [
         "import AsIf.Optimizations.OddBits",
         "open AsIf AsIf.Odd AsIf.Fused AsIf.X86",
     ]
     unique, total, negatives = {}, 0, []
-    for name, raw in funcs:
+    for name, raw, expressions in funcs:
         t, n, defined = specs[name]
-        if raw.count(" = freeze ") != (0 if defined else 3):
-            raise ValueError(f"operand sharing: {name}")
-        for i, e in enumerate(lanes(raw, t, n)):
+        for i, e in enumerate(expressions):
             s = statement(t, reflect(e, i))
             unique[s] = unique.get(s, 0) + 1
             total += 1
@@ -309,12 +382,14 @@ def main():
         if not defined and n == 32:
             wrong = raw.replace("<i32 16, i32 17,", "<i32 17, i32 16,", 1)
             try:
-                reflect(lanes(wrong, t, n)[16], 16)
+                reflect(lanes(wrong, t, n, defined)[16], 16)
             except ValueError as e:
                 if str(e) != "cross-lane input":
                     raise
             else:
                 raise ValueError(f"undetected shuffle damage: {name}")
+    if len(funcs) != 76 or sorted(unique.values()) != [466, 466] or len(negatives) != 2:
+        raise ValueError("unexpected odd fixture coverage")
     for s, n in unique.items():
         lean.append(f"-- {n} identical lanes\n{s}")
     lean.extend(negatives)
@@ -325,7 +400,8 @@ def main():
     )
     print(
         f"odd: {len(specs)} programs, {total} lanes, {len(unique)} kernel-checked expressions;"
-        f" 2 kernel counterexamples, 2 rejected shuffles, {refusals()} refusals"
+        f" 2 kernel counterexamples, 2 rejected shuffles, {rejected} parser mutations rejected,"
+        f" {refusals()} refusals"
     )
 
 
