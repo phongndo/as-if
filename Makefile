@@ -120,5 +120,6 @@ include benchmarks/explog.mk
 include tests/oracle/targets.mk
 include tests/training/targets.mk
 include tests/cross/targets.mk
+include benchmarks/staged.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk
