@@ -2,8 +2,8 @@
 
 With [the pinned SmolLM2 BF16 model, llama.cpp and CPU build](llama.md),
 the highest-scoring next token changed on a 41-token prefix. Computing
-all 41 positions in one batch picked **3711**. Computing the identical
-token IDs one at a time picked **2049**. This is a comparison of finite
+all 41 positions in one batch picked 3711. Computing the identical
+token IDs one at a time picked 2049. This is a comparison of finite
 logits with no sampling. Both orders use the same FP32-to-BF16 converter.
 The [multi-worker experiments](team.md) check complete score rows and
 serialized KV across one to eight workers.
@@ -127,8 +127,8 @@ with the linked row dot or batched SGEMM and checks every byte before
 returning to the graph. For each of modes 4–7 and A it checked 229,027,968
 intermediate binary32 words over the 36 all-position cases. Modes 8–9
 checked 225,957,888 each; they leave batches smaller than four to ggml.
-All checks passed. Each mode 4–9 and A also matched **all 55,001,088 logit
-words** of its corresponding reference, including the greedy witnesses.
+All checks passed. Each mode 4–9 and A also matched all 55,001,088 logit
+words of its corresponding reference, including the greedy witnesses.
 The separate 41-token final-output check is excluded from those counts.
 For 64 tokens and final-only output each of modes 5 and A replaced 9,719,808 dots in
 1,214,976 assembly calls. The 52,800 single-column row dots remained.
@@ -240,7 +240,7 @@ The distinction survives on entirely finite inputs:
 * The row routine cancels `2²⁴` and `−2²⁴` in the first tree, then
   adds 1. A single chain loses 1 in a tie before cancellation.
   [`Dot.short_difference`](../AsIf/X86/Dot.lean) checks the two words.
-* On z, stock returned `0x3f800000` at `C[0]` and the initial Q returned
+* On the 9950X, stock returned `0x3f800000` at `C[0]` and the initial Q returned
   `0x00000000`. Both 6×4 modes now require a multiple of 12. The graph
   regression checks that both decline and reproduce every stock word.
 
@@ -265,7 +265,7 @@ recomputation. These counts include deliberately exceptional inputs.
 `make matrix-sweep` compares 22 product modes on every all-position
 request, including the 15 new multi-column modes. Each matched all
 55,001,088 logit words for its reference. The trace checked the following
-counts of intermediate output words **per mode** before handing them to
+counts of intermediate output words per mode before handing them to
 the next operator. Declined shapes take the reference path.
 
 | New modes | Words checked in the 36 cases |
@@ -285,7 +285,7 @@ timing suites. The original study below predates these kernels.
 
 On one core of the Ryzen 9 9950X the decoded tile more than doubled
 prefill throughput relative to two ways of calling the same ggml row
-dot. **The choice of baseline matters.** Most of the gain was available
+dot. The choice of baseline matters. Most of the gain was available
 to a C intrinsics implementation keeping eight output dots in flight.
 That implementation was faster than the assembly even with its NaN
 check. Stock batched inference was faster still, with different logits.
@@ -304,15 +304,17 @@ comes from 30 randomly ordered pairs.
 
 | [Suite](../benchmarks/matrix-plan.md) | Baseline | Baseline ms | 4×2 ms | Paired speedup |
 |---|---|---:|---:|---:|
-| [repro](../benchmarks/evidence/matrix-repro.tar.gz), 64 | ggml fallback | 124.65–128.98 | 53.36–54.15 | **2.301–2.383×** |
+| [repro](../benchmarks/evidence/matrix-repro.tar.gz), 64 | ggml fallback | 124.65–128.98 | 53.36–54.15 | 2.301–2.383× |
 | [direct](../benchmarks/evidence/matrix-direct.tar.gz), 64 | same panels, linked dots | 111.48–112.93 | 53.00–54.48 | 2.060–2.113× |
-| [trees](../benchmarks/evidence/matrix-trees.tar.gz), 64 | intrinsics, separate trees | 52.13–52.72 | 53.18–54.38 | **0.969–0.982×** |
+| [trees](../benchmarks/evidence/matrix-trees.tar.gz), 64 | intrinsics, separate trees | 52.13–52.72 | 53.18–54.38 | 0.969–0.982× |
 | [odd](../benchmarks/evidence/matrix-odd.tar.gz), 41 | ggml fallback | 80.40–82.84 | 35.00–35.76 | 2.270–2.337× |
 | [decode](../benchmarks/evidence/matrix-decode.tar.gz), 16+4 | ggml fallback | 58.40–59.51 | 41.26–42.10 | 1.412–1.431× |
 | [serial](../benchmarks/evidence/matrix-serial.tar.gz), all 64 | 64 individual evaluations | 401.11–402.60 | 65.87–66.25 | 6.073–6.107× |
 
-For the primary comparison the paired medians and individual 95%
-bootstrap intervals were:
+For the primary comparison the paired medians and
+[per-cell bootstrap intervals](../benchmarks/README.md#statistics) were as follows. Most of
+the six intervals do not overlap, so seed and link order matter more than the interval
+width suggests.
 
 | Seed | First layout | Reversed layout |
 |---|---:|---:|
@@ -334,7 +336,7 @@ tokens and request only the last position.
 
 | Suite | Baseline | Baseline ms | 4×4 ms | Paired speedup |
 |---|---|---:|---:|---:|
-| [stock](../benchmarks/evidence/matrix-stock.tar.gz) | Original batched SGEMM | 46.15–46.44 | 38.92–39.49 | **1.176–1.186×** |
+| [stock](../benchmarks/evidence/matrix-stock.tar.gz) | Original batched SGEMM | 46.15–46.44 | 38.92–39.49 | 1.176–1.186× |
 | [batch](../benchmarks/evidence/matrix-batch.tar.gz) | Same panel loop, separate trees | 40.36–40.68 | 38.69–38.98 | 1.041–1.046× |
 
 The packed reductions helped in this one-chain control. The two-chain

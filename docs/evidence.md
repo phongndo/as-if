@@ -25,7 +25,7 @@ and tensor-kernel project starts with [the BF16 case](bf16.md).
 ## Earlier pilot
 
 The earlier image quantization study used a separate implementation and
-workload. Its timings are outside the scope of this repository's results.
+workload. This repository makes no claim from its timings.
 
 ## Source pins from the pilot
 

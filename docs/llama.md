@@ -55,7 +55,7 @@ type-table binding. A separate executable has no overrides. Counts refer
 to intercepted calls; direct internal calls or inlining may be invisible.
 The trace checks each CPU output word against an independent oracle.
 
-First test on z with the `pair64` [assembly schedule](../experiments/bf16/schedule.S),
+First test on the 9950X with the `pair64` [assembly schedule](../experiments/bf16/schedule.S),
 three input sequences per configuration (seeds 11, 29, 47). Counts per
 sequence were identical for stock and candidate and across the seeds.
 
@@ -93,7 +93,8 @@ row conversion saved about two tenths of a percent on 64-token prefill.
 The trace establishes frequent use, but each row is short relative to
 the work of multiplying the matrices. Both arms keep the same indirect
 call, stock matrix dispatch and attention. The times below are median
-ms per sequence. Brackets are 95% intervals for the paired speedup.
+ms per sequence. Brackets are [per-cell bootstrap intervals](../benchmarks/README.md#statistics)
+for the paired ratio. They assume independent blocks.
 
 | Tokens | Seed | Stock | Candidate | Stock / candidate |
 |---|---:|---:|---:|---:|
