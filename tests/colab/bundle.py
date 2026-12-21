@@ -44,9 +44,24 @@ PROJECTION = [
     "tests/inference/qwen/evidence/head-cases.txt",
     "tests/inference/qwen/evidence/head-records.txt",
     "tests/inference/qwen/head_cases.py",
+    "tests/inference/qwen/t4.py",
     "tests/inference/qwen/projection.py",
 ]
-BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN, "projection": PROJECTION}
+CUBIC = [
+    "kernels/cuda/cubic.cuh",
+    "tests/colab/pilot.cuh",
+    "tests/colab/cubic.cu",
+    "tests/colab/sparse.cu",
+    "tests/inference/qwen/t4.py",
+    "tests/colab/pilot.py",
+]
+BATCHES = {
+    "cubic": CUBIC,
+    "pilot": CUDA,
+    "jax": JAX,
+    "qwen": QWEN,
+    "projection": PROJECTION,
+}
 PREAMBLE = """import base64, hashlib, json, os, subprocess, sys, tempfile, zlib
 with tempfile.TemporaryDirectory() as folder:
     for path, spec in payload.items():
@@ -123,5 +138,10 @@ if __name__ == "__main__":
         print(exchange(Path(sys.argv[2])), end="")
     elif sys.argv[1] == "staged":
         print(staged(*sys.argv[2:]), end="")
+    elif sys.argv[1] == "cubic":
+        print("""from pathlib import Path
+locations = (Path.cwd(), Path("/content"), Path("/"))
+arguments=[str(next(d for d in locations if (d/"asif-cubic-probes.bin").is_file()))]""")
+        print(bundle("cubic").replace("*sys.argv[1:]", "*arguments"), end="")
     else:
         print(bundle(sys.argv[1]), end="")

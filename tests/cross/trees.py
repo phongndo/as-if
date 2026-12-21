@@ -242,7 +242,11 @@ def generate():
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--driver", type=Path)
+    p.add_argument("--write", type=Path)
     args = p.parse_args()
-    rows, _ = generate()
+    rows, data = generate()
+    if args.write:
+        with args.write.open("xb") as f:
+            f.write(data)
     if args.driver:
         verify_c(rows, args.driver)

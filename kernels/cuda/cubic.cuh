@@ -63,7 +63,8 @@ __device__ __forceinline__ float staged_only(float x) {
         return __fdiv_rn(1.0f, __fsqrt_rn(x));
     const float r = estimate(x);
     unsigned z = __float_as_uint(finish(short_root(x, r), r));
-    if ((w & 0xffffffu) == 0xfc114au) z = (z - 1) | 1u;
+    if ((w & 0xffffffu) == 0xfc114au)
+        z = (z - 1) | 1u;
     return __uint_as_float(z);
 }
 

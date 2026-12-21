@@ -46,9 +46,17 @@ def stage(folder, query, model):
 
 
 def assemble(folder, log, part):
+    if part not in ("head", "smol", "host", "all", "cubic"):
+        raise ValueError("unknown experiment")
+    sizes = (
+        EXPECTED
+        if part != "cubic"
+        else {"scores": 3 * 17 * 151936 * 4, "cubic-code": None, "cubic-times": None}
+    )
+    end = "ASIF END pilot.py" if part == "cubic" else "ASIF END projection.py"
     files = {}
     shards = {}
-    expected = set(EXPECTED)
+    expected = set(sizes)
     smol = {"serial", "batched", "smol-code"}
     if part == "head":
         expected -= smol
@@ -77,7 +85,7 @@ def assemble(folder, log, part):
                 name not in expected
                 or name in files
                 or not 0 < n <= 128 << 20
-                or EXPECTED[name] not in (None, n)
+                or sizes[name] not in (None, n)
             ):
                 raise ValueError("unexpected file")
             decoder = zlib.decompressobj()
@@ -90,14 +98,16 @@ def assemble(folder, log, part):
     if (
         shards
         or set(files) != expected
-        or lines[-1:] != ["ASIF END projection.py"]
+        or lines[-1:] != [end]
+        or lines.count(end) != 1
         or any(line.startswith("failed ") for line in lines)
     ):
         raise ValueError("incomplete experiment")
     for name, data in files.items():
-        with (folder / ("projection.csv" if name == "times" else name + ".bin")).open(
-            "xb"
-        ) as f:
+        target = {"times": "projection.csv", "cubic-times": "cubic.csv"}.get(
+            name, name + ".bin"
+        )
+        with (folder / target).open("xb") as f:
             f.write(data)
 
 
@@ -111,7 +121,9 @@ if __name__ == "__main__":
     b = sub.add_parser("assemble")
     b.add_argument("folder", type=Path)
     b.add_argument("log", type=Path)
-    b.add_argument("--part", choices=["all", "head", "smol", "host"], default="all")
+    b.add_argument(
+        "--part", choices=["all", "head", "smol", "host", "cubic"], default="all"
+    )
     args = parser.parse_args()
     if args.cmd == "stage":
         stage(args.folder, args.query, args.model)
