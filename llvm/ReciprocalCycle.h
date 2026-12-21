@@ -75,6 +75,11 @@ private:
       return false;
     SmallVector<BinaryOperator *, 4> Chain{&Outer};
     while (auto *D = division(Chain.back()->getOperand(1), C)) {
+      // Unreachable blocks may contain cycles without a phi. A cycle
+      // below Outer has a second use at its entry, so the use check
+      // stops us there. A return to Outer must be rejected explicitly.
+      if (D == &Outer)
+        return false;
       Chain.push_back(D);
       if (!D->hasOneUse())
         break;
