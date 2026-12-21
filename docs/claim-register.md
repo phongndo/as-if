@@ -72,6 +72,10 @@ when the same identifier covers all of them.
 | CLM-056 | Removing exponent reduction always improves x86 performance | Refuted on z. Hot AVX-512 loses to the reduced implementation. Both widths beat serial widening on ordinary inputs | [Repeat protocol and paired results](direct-root.md#cpu-performance-across-workloads) |
 | CLM-057 | Integer conversion and bias subtraction can lift positive subnormals exactly before AVX2 direct reciprocal root | Independently verified for positive lanes given the seed bound. Exhaustive word tests under Clang and GCC on z | [Proof and scope](direct-root.md#avoid-subnormal-arithmetic-on-avx2) |
 | CLM-057 | Both lifts beat the multiply wrapper on the all-subnormal map | Reproduced under stated assumptions on z. Ordinary maps show no consistent improvement | [Paired repeats](direct-root.md#avoid-subnormal-arithmetic-on-avx2) |
+| CLM-058 | For a fixed Inkling prefix, selecting more output rows preserves the final logit bits | Refuted on the M5 Pro Metal path. Reproduced under stated assumptions on its CPU path | [Output width and chunk controls](inkling.md#a-large-bit-count-can-have-a-small-probability-effect) |
+| CLM-059 | Exchanging only the prefill V records can change a greedy continuation on either backend | Reproduced under stated assumptions for one prompt, with distinct synthetic one-step boundaries | [Factorial intervention and half-word walk](inkling.md#which-state-carries-the-decision) |
+| CLM-060 | The edited cell must still affect the later CPU logits directly to explain the token flip | Refuted at this boundary. Earlier writes suffice. Behavior on reachable pairs remains unresolved | [Split the edit from first-step writes](inkling.md#how-the-effect-survives-a-round-of-decoding) |
+| CLM-061 | A tensor observer that requests a graph cut but copies no data is harmless | Refuted on Metal. Reproduced under stated assumptions on CPU. Retained logits and states are the controls | [Observer interventions](inkling.md#measuring-can-change-the-answer) |
 
 ## Evidence Type Legend
 

@@ -961,6 +961,70 @@ executable use `llvm-objcopy --dump-section .text=FILE EXE` with distinct
 files, then `cmp` on each pair. Use `llvm-objdump -dl EXE` to inspect
 the lines from `asif_rope_apply_table`.
 
+### Inkling 2 Mini
+
+For [CLM-058 through CLM-061](inkling.md), `make inkling-portable`
+runs synthetic corruption, arithmetic and recorder checks on CPU.
+It cannot establish the physical measurements. The commands below
+use an Apple M5 Pro and local, trusted model and library files. No
+transcript, weights or generated caches need to leave the machine.
+Allow 8 GiB of private scratch space in addition to the model and build.
+The verifier uses only the Python standard library (3.11 or newer).
+
+Set `MODEL` to the [pinned GGUF](https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/tree/0bdc580634ceac4c4d921f452777bf44228de9af)
+named `Inkling-2-Mini-NVFP4.gguf`. `record.py` checks the whole-file
+SHA-256 and extracts the slot-10 projection. Use `INC` and `LIB` for
+the headers and library directory of llama.cpp 1.1.1 build 12977
+(`1579b02`) with Metal. In the tested build `LIB` is the `lib` directory
+beside the `bin` containing `llama-cli`, with loadable CPU and Metal
+backends in `bin`. Check `llama-cli --version` and the actual offload
+in each `init.log`. From the repository root, use a **new** output
+directory for each run.
+
+```sh
+umask 077
+f=tests/inference/inkling
+root=.local/inkling/replay1
+mkdir -p .local/inkling
+clang++ -std=c++17 -Wall -Wextra -Werror -O2 -fno-fast-math -ffp-contract=off \
+  -isystem "$INC" "$f"/trace.cpp -L"$LIB" -Wl,-rpath,"$LIB" \
+  -lllama -lggml -lggml-base -o .local/inkling/trace
+python3 -BO "$f"/record.py .local/inkling/trace "$MODEL" "$root"
+python3 -BO "$f"/study.py "$root"
+```
+
+Each phase retains input tokens, logs, raw arrays and a manifest.
+The final command checks complete input and output files against
+`study.json`. `--measure` emits an untrusted measurement for comparing
+other builds. Never replace the expected receipt automatically.
+Startup logs have variable addresses and timings. Their manifest entries
+are checked in transport, with offload checked separately from the stable
+payload hashes. The initial runs through phase 16 used several driver
+versions. The original reader and measurements are available at
+`594756cc`. The current driver also records additional route and mask
+metadata. The mismatched expert observation at `a48ebd58`
+can be reproduced without a GPU with `test_record.py` from `78d24bb1`.
+
+For expert checks, `weights.py --plan` prints the input filenames, inclusive
+byte ranges, pinned URLs and SHA-256 values. Put those named byte strings
+in a private `SLICES` directory. Alternatively `weights.py --files DIR` can
+check the same ranges in the two complete model files. The expert arithmetic
+replay and native batch export use the slice directory.
+
+```sh
+python3 -BO "$f"/weights.py --plan
+python3 -BO "$f"/weights.py --slices "$SLICES"
+python3 -BO "$f"/experts.py MTL0 "$root"/ink-metal{18,10,15,06,20}
+python3 -BO "$f"/experts.py CPU "$root"/ink-cpu{17,10,15,06,20} \
+  --slices "$SLICES" --batch "$root"/q8pilot.batch
+```
+
+Use Bash or Zsh for brace expansion. Both projection observers use the
+CPU boundary, but each expert observer uses its **own** boundary.
+The donor in both cases is the CPU prefix. A change in the preceding
+request is tested by the extra observation in phase 20. Treat a changed
+input as an invalid comparison.
+
 ### Qwen3 replay
 
 [Scope, controls and results](qwen.md). For a fast offline check, run
