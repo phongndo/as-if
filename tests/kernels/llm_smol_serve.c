@@ -122,22 +122,22 @@ int main(int argc, char **argv) {
     asif_paged_seq_init(&preB);
     t0 = now_ns();
     for (uint32_t p = 0; p < N_PRE; p++)
-        asif_smol_forward_token_paged(&M, p, prefix[p], &poolB, &preB, NULL, pool8);
+        if (asif_smol_append_paged(&M, p, prefix[p], &poolB, &preB, NULL, pool8)) return 1;
     size_t blocks_after_prefix_B = poolB.allocated_blocks;
     for (int r = 0; r < N_REQ; r++)
-        asif_paged_fork_prefix(&poolB, &seqB[r], &preB, N_PRE);
+        if (asif_paged_fork_prefix(&poolB, &seqB[r], &preB, N_PRE)) return 1;
     size_t blocks_after_fork_B = poolB.allocated_blocks;
     for (uint32_t s = 0; s < N_SUF; s++) {
         for (int r = 0; r < N_REQ; r++)
-            asif_smol_forward_token_paged(&M, N_PRE + s, suffixes[r][s], &poolB, &seqB[r],
-                                          (s == N_SUF - 1u) ? logits_B[r] : NULL, pool8);
+            if (asif_smol_append_paged(&M, N_PRE + s, suffixes[r][s], &poolB, &seqB[r],
+                                          (s == N_SUF - 1u) ? logits_B[r] : NULL, pool8)) return 1;
     }
     for (int r = 0; r < N_REQ; r++)
         gen_B[r][0] = asif_sample_token(logits_B[r], M.vocab, SP, (uint32_t)r, 0u, NULL);
     for (uint32_t g = 1; g < N_GEN; g++) {
         for (int r = 0; r < N_REQ; r++) {
-            asif_smol_forward_token_paged(&M, N_PRE + N_SUF + g - 1u, gen_B[r][g - 1u],
-                                          &poolB, &seqB[r], logits_B[r], pool8);
+            if (asif_smol_append_paged(&M, N_PRE + N_SUF + g - 1u, gen_B[r][g - 1u],
+                                          &poolB, &seqB[r], logits_B[r], pool8)) return 1;
             gen_B[r][g] = asif_sample_token(logits_B[r], M.vocab, SP, (uint32_t)r, g, NULL);
         }
     }
@@ -155,16 +155,16 @@ int main(int argc, char **argv) {
     static const int perm[N_REQ] = { 3, 1, 0, 2 };
     t0 = now_ns();
     for (uint32_t p = 0; p < N_PRE; p++)
-        asif_smol_forward_token_paged(&M, p, prefix[p], &poolC, &preC, NULL, pool8);
+        if (asif_smol_append_paged(&M, p, prefix[p], &poolC, &preC, NULL, pool8)) return 1;
     for (int i = 0; i < N_REQ; i++) {
         int r = perm[i];
-        asif_paged_fork_prefix(&poolC, &seqC[r], &preC, N_PRE);
+        if (asif_paged_fork_prefix(&poolC, &seqC[r], &preC, N_PRE)) return 1;
     }
     for (uint32_t s = 0; s < N_SUF; s++) {
         for (int i = 0; i < N_REQ; i++) {
             int r = perm[i];
-            asif_smol_forward_token_paged(&M, N_PRE + s, suffixes[r][s], &poolC, &seqC[r],
-                                          (s == N_SUF - 1u) ? logits_C[r] : NULL, pool8);
+            if (asif_smol_append_paged(&M, N_PRE + s, suffixes[r][s], &poolC, &seqC[r],
+                                          (s == N_SUF - 1u) ? logits_C[r] : NULL, pool8)) return 1;
         }
     }
     for (int i = 0; i < N_REQ; i++) {
@@ -174,8 +174,8 @@ int main(int argc, char **argv) {
     for (uint32_t g = 1; g < N_GEN; g++) {
         for (int i = 0; i < N_REQ; i++) {
             int r = perm[i];
-            asif_smol_forward_token_paged(&M, N_PRE + N_SUF + g - 1u, gen_C[r][g - 1u],
-                                          &poolC, &seqC[r], logits_C[r], pool8);
+            if (asif_smol_append_paged(&M, N_PRE + N_SUF + g - 1u, gen_C[r][g - 1u],
+                                          &poolC, &seqC[r], logits_C[r], pool8)) return 1;
             gen_C[r][g] = asif_sample_token(logits_C[r], M.vocab, SP, (uint32_t)r, g, NULL);
         }
     }

@@ -51,7 +51,44 @@ static void gen_vec(float *dst, size_t n, uint32_t seed) {
 
 /* Uses unified `asif_smol_forward_token_paged` from `kernels/x86_64/llm_smol.h`. */
 
+/* A full page pool must not turn a failed append into the token with
+ * ID zero. No weights are needed because each error precedes embedding. */
+static int rejected_appends(void) {
+    AsIfSmolModel m = {.n_layers=1, .n_heads=1, .n_heads_kv=1, .d_head=64,
+                       .D=64, .D_ff=64, .vocab=2};
+    AsIfPagedKVPool p;
+    AsIfPagedSeq src, dst;
+    if (!asif_paged_pool_init(&p,1,1,0,1,0) ||
+        !asif_paged_pool_init(&p,1,1,SIZE_MAX,1,0) ||
+        asif_paged_pool_init(&p,1,1,2,1,0)) return 1;
+    asif_paged_seq_init(&src);
+    if (!asif_paged_ensure_writable_block(&p,&src,1) ||
+        asif_paged_ensure_writable_block(&p,&src,0)) return 1;
+    float key[64] = {1}, value[64] = {2}, stale[2] = {1,0};
+    asif_paged_write_kv_layer(&p,&src,0,0,key,value);
+    src.cur_len = 1;
+    if (!asif_paged_fork_prefix(&p,&src,&src,1) ||
+        !asif_paged_fork_prefix(&p,&dst,&src,2) ||
+        asif_paged_fork_prefix(&p,&dst,&src,1)) return 1;
+    if (asif_smol_append_paged(&m,1,0,&p,&dst,stale,NULL) != -1 ||
+        asif_smol_append_paged(&m,1,0,&p,&dst,NULL,NULL) != -1 ||
+        dst.cur_len != 1 || src.cur_len != 1 || dst.page_table[0] != 0 ||
+        p.allocated_blocks != 1 || p.refcount[0] != 2 ||
+        stale[0] != 1 || stale[1] != 0) return 1;
+    asif_paged_seq_release(&p,&src);
+    if (asif_smol_append_paged(&m,0,0,&p,&dst,stale,NULL) != -1 ||
+        asif_smol_append_paged(&m,2,0,&p,&dst,stale,NULL) != -1 ||
+        asif_smol_append_paged(&m,1,2,&p,&dst,stale,NULL) != -1 ||
+        dst.cur_len != 1 || p.refcount[0] != 1 ||
+        memcmp(p.K_blocks,key,sizeof key) || memcmp(p.V_blocks,value,sizeof value)) return 1;
+    asif_paged_seq_release(&p,&dst);
+    if (p.allocated_blocks) return 1;
+    asif_paged_pool_free(&p);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (rejected_appends()) { fputs("failed append affected state or status\n", stderr); return 1; }
     /* 1. Hardware witness of Split-KV / FlashDecoding non-canonical order drift */
     {
         volatile float p0 = 16777216.0f, p1 = 1.0f, p2 = 1.0f;
@@ -252,7 +289,7 @@ int main(int argc, char **argv) {
             }
             for (uint32_t g = 0; g < GEN_LEN; g++) {
                 gen_ref[r][g] = next_tok;
-                float *lo = (g + 1u == GEN_LEN) ? (logits_ref + (size_t)r * M.vocab) : NULL;
+                float *lo = logits_ref + (size_t)r * M.vocab;
                 next_tok = asif_smol_forward_token(&M, P_LEN + SUFFIX_LEN + g, next_tok, TOT_LEN, Kc, Vc, lo, tpool);
             }
         }
@@ -270,7 +307,7 @@ int main(int argc, char **argv) {
         uint64_t t_paged_0 = now_ns();
         /* Prefill 41-token shared prefix ONCE */
         for (uint32_t p = 0; p < P_LEN; p++)
-            asif_smol_forward_token_paged(&M, p, prefix_toks[p], &kv_pool, &pfx_seq, NULL, tpool);
+            if (asif_smol_append_paged(&M, p, prefix_toks[p], &kv_pool, &pfx_seq, NULL, tpool)) return 1;
         /* Fork R=8 concurrent requests via zero-copy CoW */
         for (int r = 0; r < R; r++) {
             if (asif_paged_fork_prefix(&kv_pool, &reqs[r], &pfx_seq, P_LEN) != 0) return 1;
@@ -282,17 +319,19 @@ int main(int argc, char **argv) {
             for (int r = 0; r < R; r++) {
                 int rr = (s & 1u) ? (R - 1 - r) : r;
                 float *lo = (s + 1u == SUFFIX_LEN) ? (logits_pg + (size_t)rr * M.vocab) : NULL;
-                cur_tok[rr] = asif_smol_forward_token_paged(
-                    &M, P_LEN + s, suffixes[rr][s], &kv_pool, &reqs[rr], lo, tpool);
+                if (asif_smol_append_paged(
+                    &M, P_LEN + s, suffixes[rr][s], &kv_pool, &reqs[rr], lo, tpool)) return 1;
+                cur_tok[rr] = lo ? asif_greedy_argmax(lo, M.vocab) : 0;
             }
         }
         for (uint32_t g = 0; g < GEN_LEN; g++) {
             for (int r = 0; r < R; r++) {
                 int rr = (g & 1u) ? (R - 1 - r) : r;
                 gen_pg[rr][g] = cur_tok[rr];
-                float *lo = (g + 1u == GEN_LEN) ? (logits_pg + (size_t)rr * M.vocab) : NULL;
-                cur_tok[rr] = asif_smol_forward_token_paged(
-                    &M, P_LEN + SUFFIX_LEN + g, cur_tok[rr], &kv_pool, &reqs[rr], lo, tpool);
+                float *lo = logits_pg + (size_t)rr * M.vocab;
+                if (asif_smol_append_paged(
+                    &M, P_LEN + SUFFIX_LEN + g, cur_tok[rr], &kv_pool, &reqs[rr], lo, tpool)) return 1;
+                cur_tok[rr] = lo ? asif_greedy_argmax(lo, M.vocab) : 0;
             }
         }
         double ms_paged = (double)(now_ns() - t_paged_0) / 1e6;

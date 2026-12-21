@@ -680,22 +680,23 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
     return asif_greedy_argmax(logits_out, M->vocab);
 }
 
-/* Single-token autoregressive forward step over a Paged CoW KV Pool (`AsIfPagedKVPool`).
- * Bit-for-bit identical to `asif_smol_forward_token` across all block sizes & CoW forks! */
-static inline uint32_t asif_smol_forward_token_paged(const AsIfSmolModel *M,
-                                                     uint32_t pos,
-                                                     uint32_t tok,
-                                                     AsIfPagedKVPool *P,
-                                                     AsIfPagedSeq *S,
-                                                     float *logits_out,
-                                                     AsIfPool *pool) {
+/* Append at precisely the next live position of a sequence in P.
+ * Requires a loaded model and a sequence built with that model.
+ * Success returns 0. With a nonnull output, choose the next token from
+ * the new logits separately. A failed append returns -1 without
+ * advancing the prefix or writing scores. */
+static inline int asif_smol_append_paged(const AsIfSmolModel *M,
+                                         uint32_t pos, uint32_t tok,
+                                         AsIfPagedKVPool *P, AsIfPagedSeq *S,
+                                         float *logits_out, AsIfPool *pool) {
+    if (S->cur_len != pos || tok >= M->vocab || !P->block_size || M->d_head != 64 ||
+        M->n_layers != P->n_layers || M->n_heads_kv != P->n_heads_kv) return -1;
     const size_t D = M->D, D_ff = M->D_ff;
     const size_t nb_d = D / 32u, nb_ff = D_ff / 32u;
     const size_t kv_dim = M->n_heads_kv * M->d_head;
 
     if (asif_paged_ensure_writable_block(P, S, (size_t)pos / P->block_size) != 0)
-        return 0u;
-    if ((size_t)pos + 1u > S->cur_len) S->cur_len = (size_t)pos + 1u;
+        return -1;
 
     float h[1024], x1[1024], q[1024], k[512], v[512], attn[1024], o[1024], h_mid[1024];
     float gate[2048], up[2048], ffn[2048], down[1024];
@@ -743,11 +744,12 @@ static inline uint32_t asif_smol_forward_token_paged(const AsIfSmolModel *M,
         asif_vec_add_f32(h_mid, down, h, D);
     }
 
-    if (!logits_out) return 0u;
+    S->cur_len++;
+    if (!logits_out) return 0;
     as_if_rmsnorm32_row(x1, h, M->output_norm, D, M->eps);
     asif_e8m0_quantize_q8(x1, qd, nb_d);
     asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, qd, logits_out, M->vocab, nb_d, 1);
-    return asif_greedy_argmax(logits_out, M->vocab);
+    return 0;
 }
 
 typedef struct {

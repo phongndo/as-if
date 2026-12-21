@@ -1,15 +1,8 @@
-/* Formally Verified Bit-Exact PagedAttention & Copy-on-Write Prefix Caching
- * (AsIf/Optimizations/PagedAttention.lean).
- *
- * Proves & implements zero-drift paged KV-cache management:
- *   - Fixed-size physical KV pages (block_size = 4, 8, 16, 32, ...) stored in a
- *     shared physical pool indexed by per-sequence page tables.
- *   - Reference-counted Copy-on-Write (CoW) prefix caching: R concurrent requests
- *     sharing a prompt prefix of P blocks point to the same physical pages, saving
- *     (R - 1) * P blocks with 0 bit differences.
- *   - Canonical 16-token tiled Power-of-Two Online FlashAttention over paged KV
- *     storage, bit-for-bit identical to contiguous `asif_mha_pow2_causal_gqa` for
- *     arbitrary page sizes and arbitrarily scrambled physical page IDs.
+/* Sequentially managed KV pages. A request has one owner during
+ * append, fork or release. Readers may use its initialized live prefix.
+ * The attention loop visits logical positions in contiguous order.
+ * AsIf/Optimizations/PagedAttention.lean models selected lookup and
+ * reduction properties. It does not verify these C allocations or copies.
  */
 #ifndef AS_IF_LLM_PAGED_ATTN_H
 #define AS_IF_LLM_PAGED_ATTN_H
@@ -50,6 +43,10 @@ static inline int asif_paged_pool_init(AsIfPagedKVPool *P,
                                        size_t max_blocks,
                                        int scramble_alloc) {
     memset(P, 0, sizeof(*P));
+    if (!n_layers || !n_heads_kv || !block_size || !max_blocks ||
+        max_blocks > INT32_MAX ||
+        n_layers > SIZE_MAX / sizeof(float) / 64 / n_heads_kv / block_size / max_blocks)
+        return -1;
     P->n_layers = n_layers;
     P->n_heads_kv = n_heads_kv;
     P->block_size = block_size;
@@ -59,6 +56,7 @@ static inline int asif_paged_pool_init(AsIfPagedKVPool *P,
     if (posix_memalign((void **)&P->K_blocks, 64, bytes) != 0 ||
         posix_memalign((void **)&P->V_blocks, 64, bytes) != 0) {
         free(P->K_blocks); free(P->V_blocks);
+        memset(P, 0, sizeof(*P));
         return -1;
     }
     memset(P->K_blocks, 0, bytes);
@@ -67,6 +65,7 @@ static inline int asif_paged_pool_init(AsIfPagedKVPool *P,
     P->free_order = (int32_t *)malloc(max_blocks * sizeof(int32_t));
     if (!P->refcount || !P->free_order) {
         free(P->K_blocks); free(P->V_blocks); free(P->refcount); free(P->free_order);
+        memset(P, 0, sizeof(*P));
         return -1;
     }
     for (size_t i = 0; i < max_blocks; i++) P->free_order[i] = (int32_t)i;
@@ -135,7 +134,7 @@ static inline float *asif_paged_slot_ptr(float *base, const AsIfPagedKVPool *P,
 /* Ensure logical block `lb` is allocated and privately writable (refcount == 1).
  * Performs Copy-on-Write split automatically if `refcount > 1`. */
 static inline int asif_paged_ensure_writable_block(AsIfPagedKVPool *P, AsIfPagedSeq *S, size_t lb) {
-    if (lb >= ASIF_PAGED_MAX_LOGICAL_BLOCKS) return -1;
+    if (lb > S->num_blocks || lb >= ASIF_PAGED_MAX_LOGICAL_BLOCKS) return -1;
     if (lb >= S->num_blocks || S->page_table[lb] < 0) {
         int32_t phys = asif_paged_alloc_block(P);
         if (phys < 0) return -1;
@@ -159,20 +158,24 @@ static inline int asif_paged_ensure_writable_block(AsIfPagedKVPool *P, AsIfPaged
     return 0;
 }
 
-/* Prefix-Cache Fork: zero-copy shares ALL physical blocks of `src` up to `prefix_len`
- * (incrementing refcount). Subsequent writes to `dst` at `pos >= prefix_len` trigger
- * automatic Copy-on-Write ONLY on a partial boundary block, keeping all full prefix
- * blocks permanently shared! */
+/* The destination must be fresh or released. Validate the whole live
+ * prefix before changing any reference counts. Retained slots after
+ * prefix_len in a partial page are not part of the child's live state. */
 static inline int asif_paged_fork_prefix(AsIfPagedKVPool *P,
                                          AsIfPagedSeq *dst,
                                          const AsIfPagedSeq *src,
                                          size_t prefix_len) {
-    asif_paged_seq_init(dst);
-    if (prefix_len > src->cur_len) return -1;
-    size_t n_blocks = (prefix_len + P->block_size - 1u) / P->block_size;
+    if (dst == src || prefix_len > src->cur_len || !P->block_size) return -1;
+    size_t n_blocks = prefix_len / P->block_size + (prefix_len % P->block_size != 0);
+    if (n_blocks > src->num_blocks || n_blocks > ASIF_PAGED_MAX_LOGICAL_BLOCKS) return -1;
     for (size_t b = 0; b < n_blocks; b++) {
         int32_t phys = src->page_table[b];
-        if (phys < 0) return -1;
+        if (phys < 0 || (size_t)phys >= P->max_blocks ||
+            P->refcount[phys] < 1 || P->refcount[phys] == INT32_MAX) return -1;
+    }
+    asif_paged_seq_init(dst);
+    for (size_t b = 0; b < n_blocks; b++) {
+        int32_t phys = src->page_table[b];
         dst->page_table[b] = phys;
         P->refcount[phys]++;
     }
