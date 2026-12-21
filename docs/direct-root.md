@@ -1,0 +1,386 @@
+# Rounding a reciprocal square root once
+
+The target is the binary32 word nearest to the real number `1/√x`
+for every positive finite binary32 x. This includes subnormal
+inputs. For example, the direct answer at `3f800001` is `3f7fffff`.
+Using a binary32 square root first would give `3f800000`. These
+[contracts differ at 556,013,448 inputs](rsqrt-cr.md).
+[Preserving that intermediate rounding](staged-root.md) requires
+a separate transformation.
+
+On a Tesla T4, a short sequence of FP32 operations improved a tiled
+particle calculation. A streaming map showed essentially no gain.
+The most consequential condition for using the faster sequence is
+what can be assumed about the hardware estimate. This study separates
+a proof for **any** estimate in an error band from a shorter sequence
+that needs evidence specific to the estimate function.
+
+Throughout, U is 2⁻²⁴. RN is nearest-even with gradual underflow.
+RU rounds toward positive infinity. Inside one rounding, a product
+plus an addend is fused. Every listed rounding matters. Only the
+result word is observable. Exclude trapping, status flags, errno,
+directed modes other than the indicated RU, and reassociation.
+For a seed radius b in units of U, require positive finite g with
+`|g√x − 1| ≤ bU`. The proofs use the equivalent two rational
+comparisons on `x g²` for `0 ≤ bU ≤ 1`. They do not assume that g is
+correctly rounded.
+
+## Where a wider calculation is safe
+
+A single binary32 rounding after **two** binary64 operations works
+on this entire domain. Specifically, widen x exactly, use binary64
+RN for square root and for division of 1 by its result, then narrow
+once. This gives a convenient source expression to recognize in
+compiler IR, and a useful independent reference. Simply counting
+significand bits would leave possible midpoint crossings unresolved.
+
+Write `x = 4^k A/2^23` and normalize the reciprocal square root to
+[1/2,1]. The midpoints within this interval are `m = (2j+1)/2^25`.
+At a cut the absolute squared residual is
+
+`|A (2j+1)² − 2^73| / 2^73`.
+
+* [WideRoot](../AsIf/Optimizations/WideRoot.lean) finds a unique
+  minimizing reduced pair, `A = 24392134`, `j = 9838750`. The
+  minimum is `5034742 / 2^73`. Uniqueness refers to reduced
+  coordinates. Scaling the input by powers of four can replicate
+  a cut. No midpoint is an exact answer.
+* [WideIEEE.bounds](../AsIf/Optimizations/WideIEEE.lean) proves
+  `|x y² − 1| < 4194305 / 2^73` for the actual rounded binary64
+  quotient y, including the rounding of its denominator. The
+  matching bounds on both adjacent cuts survive the original
+  exponent. Hence no answer crosses a cut or lands on one.
+* [The 41-byte leaf](../kernels/x86_64/wide_root.S) implements this
+  calculation for eight input lanes.
+  [WideRootLeaf.run](../AsIf/Optimizations/WideX86.lean) connects
+  the specified bytes through a local decoder and machine model
+  to each positive finite lane, with the stack permission assumed
+  by the return instruction. This includes the model's return
+  obligations, unchanged memory and cleared upper half. It trusts
+  the instruction model. [A separate test](../tests/kernels/wide_root.cpp)
+  checks linked and mapped text, calls the leaf and tests numerical
+  results. At `1a16cd49` on a Ryzen 9 9950X the full run agreed
+  on all 2,139,095,039 positive finite inputs. That run does not
+  validate every combination of lanes, traps or caller state.
+
+### How to check a minimum without trusting a search
+
+[MidpointStrip](../AsIf/Optimizations/MidpointStrip.lean) and
+[MidpointReplay](../AsIf/Optimizations/MidpointReplay.lean) let
+a generator propose compact rows covering integer intervals.
+Lean checks the coverage and arithmetic of each exclusion. The
+[table](../AsIf/Optimizations/MidpointTables.lean) contains 107
+pairs at a wider strict threshold of 150 U² in the squared
+residual. Tightening the bound to U² leaves the single hit above.
+The [independent integer check](../tests/oracle/midpoint_strips.py)
+and a full grid scan cross-check the table. The tests substitute
+empty strips for hits and damage boundaries. No table occurs in
+the arithmetic kernels.
+
+## Corrections for an estimate accurate to 2.5 U
+
+Start with the same four rounded operations.
+
+```
+s = RN(x g)
+e = RN(x g − s)
+t = RN(1 − s g)
+r = RN(t − e g)
+```
+
+The low product e is exact here. The two terms in r reconstruct
+the residual of the **original** product, with the indicated
+roundings. Using `x g` as the first product keeps a representable
+scale even when squaring g directly could overflow. For every x in
+the contract, either of these endings suffices.
+
+| Ending | Independent of r | Uses r | Final operation |
+| --- | --- | --- | --- |
+| [One upward product](../kernels/cuda/direct_root.cuh) | `v = RN(1/2 + (9/32)t)` | `u = RU(r v)` | `RN(g + g u)` |
+| [All nearest](../kernels/cuda/direct_nearest.cuh) | `v = RN(1/2 + (7/16)t)` | `u = RN(g r)` | `RN(g + v u)` |
+
+Both use seven arithmetic instructions after an estimate when each
+rounded operation lowers to one instruction. The correction factor
+can be computed at the same time as r. The last two operations have
+different dependencies in the two rows.
+[LateIEEE.positive](../AsIf/Optimizations/LateIEEE.lean) and
+[HalleyIEEE.positive](../AsIf/Optimizations/HalleyIEEE.lean) prove
+these binary32 word statements. The latter also handles a possibly
+tiny product in u. For the second row the exact uniform radius is
+**open**. It is the positive b for which
+`(1 + bU)² = 4 × 24392134 × 19677504² / 2^75`,
+between 2.557827240765626 and 2.557827240765627. At equality
+`x = 403a18e3`, `g = 3f1620a0` gives `3f16209f`, one step high.
+
+The coefficients come from a finite search plus a separate proof.
+At radius 2.5 the [integer search](../tests/oracle/direct_finish.py)
+checks the following intervals of coefficients c on **371 pairs
+near the hard cuts**. The endpoints are hexadecimal integers in
+units of 2⁻²⁵. Monotonicity for each fixed pair permits a binary
+search. Test the steps immediately outside the intervals as well.
+
+| Formula for v and ending | First | Last |
+| --- | --- | --- |
+| `RN(1/2+c t)` with upward product | `896c6e` | `9b5b96` |
+| `RN(1/2+c t)` with all-nearest products | `d3700c` | `e7f881` |
+| `RN(1/2+c r)` with all-nearest products | `c00001` | `e130ed` |
+
+The intervals describe those cases only. The proofs above certify
+the chosen constants globally. [MPFR checks](../tests/oracle/direct_mpfr.c)
+independently exercise the rounding boundaries. The usual series
+coefficient 3/8 fails with the second ending at `x = 407ffffe`,
+`g = 3effffff`. This does not refute schemes that start with a
+different estimate or evaluate a different polynomial.
+
+## Can we remove another operation?
+
+Try finishing the same residual with just
+
+```
+u = RN(r/2 + 5 × 2^-50)
+z = RN(g + g u)
+```
+
+This uses two fused operations and no data table. It has a sharp
+uniform guarantee for
+`(1 + bU)² < 4 × 12200505 × 27823130² / 2^75`, or roughly
+`b < 1.8089859328`. Use the exact inequality near the boundary.
+[LinearIEEE](../AsIf/Optimizations/LinearIEEE.lean) proves both
+directions. Equality fails at `3fba2a39` with seed `3f54460d`.
+Even when b increases to 2.5, the **complete** failure set consists
+of the [nine reduced pairs](../tests/oracle/linear_witness.h) and
+their representable exponent shifts. Each error is one step low.
+There are two distinct ways to exploit this.
+
+### Qualify a fixed estimate function
+
+For a deterministic function of the input word satisfying the error
+bound **everywhere**, one can check only the projected inputs. Either
+run the complete lane on them or query its estimate and reject the
+forbidden pairs. If the estimate can depend on thread, execution mode,
+backend, input history or call site, the condition must be justified
+for each context. Passing a short test never establishes a global
+error bound.
+
+| Uniform relative bound | Reduced failing pairs | Reduced inputs | Normal probes | Including subnormals |
+| --- | ---: | ---: | ---: | ---: |
+| 2.5 U | 9 | 6 | 762 | 767 |
+| 2.05 U through 2.20 U, inclusive | 6 | 4 | 508 | 511 |
+
+The [PTX instruction specification](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#floating-point-instructions-rsqrt)
+gives `2^(-22.9)`, or `2^1.1 U`, for `rsqrt.approx.f32`. Use the second
+row for that bound. For the `.ftz` instruction restrict the domain
+to normals. [LinearPTX](../AsIf/Optimizations/LinearPTX.lean)
+checks tenth-power inequalities to bracket the radius and supplies
+a contract via its rational upper cut. The retained representatives
+are `3fba2a39`, `3fdae942`, `3fed3230` and `407ffffe`. The three
+extra words are `000ed323`, `003b4c8c` and `007fffff`.
+
+Why test 127 exponent shifts of each representative? No scaling law
+for the estimate was assumed. [LinearProbe](../AsIf/Optimizations/LinearProbe.lean)
+proves a lower bound for passing lists of direct lane tests with
+these hypotheses. Every subset of the listed inputs can fail.
+A device that works everywhere else can change its seed on a single
+omitted input and still satisfy the bound. This is a worst-case
+statement over mathematical functions. A documented relation
+between estimates could reduce the minimum. An empirical match
+on the probes alone gives no such relation elsewhere.
+
+### Improve the seed before the short ending
+
+The [x86 implementations](../kernels/x86_64/direct_root.h) at
+`bde267eb` first reduce x to [1,4) by adjusting its exponent.
+The AVX2 path uses a seed with relative error at most 1.5 × 2⁻¹².
+It forms `s₀=RN(xg)`, `r₀=RN(1−s₀g)`, `p=RN(1/2+3r₀/8)`,
+`q=RN(g r₀)` and `y=RN(g+q p)`. It then runs the six operations
+above with y in place of g.
+[DirectIEEE.positive](../AsIf/Optimizations/DirectIEEE.lean)
+covers this graph, the lift of small inputs and exponent adjustment.
+The proof requires the seed bound **on the reduced value**.
+[DirectCubic](../AsIf/Optimizations/DirectCubic.lean) bounds the
+unrounded update, proves adjacency to each relevant cut, and checks
+a band of final biases. Omitting the bias invalidates the argument.
+
+The AVX-512 path here assumes relative error at most 2⁻¹⁴. With
+`h=x/2` it forms `a=RN(g²−9U/8)`, `d=RN((1/2−3U/2)−h a)`,
+`y=RN(g+g d)`. Its second stage uses the compensated square of y,
+`s=RN(y²)`, `e=RN(y²−s)`, `t=RN(1/2−h s)`, `r=RN(t−h e)` and
+`z=RN(y+y r)`. Changing the offsets can alter the last bit.
+[RootError.prefinal14](../AsIf/Optimizations/RootError.lean)
+bounds the prefinal squared residual assuming the specified errors.
+The [integer search](../tests/oracle/direct_seeds.py) checks the
+remaining hard cases and [MPFR](../tests/oracle/direct_mpfr.c)
+checks the endpoints. This proof and finite computation still need
+a complete link to the word graph. Treat this path separately from
+the AVX2 proof.
+
+Across the two drivers, [full sweeps](../tests/kernels/rsqrt_cr.c)
+on the Ryzen 9 9950X agreed for all 2³² words in contiguous blocks
+with Clang 23.1.5 and GCC 16.2 at `bde267eb`. The mixed-value wrapper
+selects signed infinities for zero, positive zero for +∞ and quiet
+NaNs by class for NaNs and negative nonzero inputs. The sweeps
+include these cases. They establish neither flags nor all possible
+groupings. Assume DAZ and FTZ off. The
+[Intel instruction reference](https://cdrdv2-public.intel.com/782156/325383-sdm-vol-2abcd.pdf)
+distinguishes `VRSQRTPS`, which treats denormal inputs as zero, from
+`VRSQRT14PS`, which can accept them with DAZ disabled.
+
+### Why a common affine correction cannot work at the PTX bound
+
+The [three-point obstruction](../AsIf/Optimizations/RootAffine.lean)
+targets `u=round(a r+b)` with a common pair of binary32 coefficients,
+then `RN(g+g u)`. The following seeds have relative error below 1.809 U.
+
+| Point | Input | Seed | Required result |
+| --- | --- | --- | --- |
+| A | `3fba2a39` | `3f54460d` | `3f54460c` |
+| B | `403a18e3` | `3f16209e` | `3f16209e` |
+| C | `3fba2a39` | `3f54460a` | `3f54460c` |
+
+For each point, pull the final rounding interval back through the
+rounded correction. For a fixed correction mode, A and C force the
+chord through their exact corrections above the upper cut at B.
+This excludes any concave pre-rounding function of r taking values
+on the binary32 product grid. For affine corrections the discrete
+slope restriction excludes even changing the correction mode
+between points. Rounding of s, t and r may vary independently.
+The low product e and final FMA use RN. Each two of the three
+points admit an affine solution. A and C use different seeds at
+one input, so this is an obstruction to a **uniform** correction,
+not a failure of any particular GPU. The result leaves open
+different residuals, extra arguments and other instruction sequences.
+
+## What ran on NVIDIA hardware
+
+Two private Colab runs used a Tesla T4, sm_75, 40 SMs, 15,360 MiB
+reported by the driver, driver 580.82.07, CUDA runtime and driver
+API 13.0, NVCC 13.0.88, and G++ 13.3. The
+[direct protocol](../benchmarks/direct-cuda-plan.md) and
+[force protocol](../benchmarks/force-cuda-plan.md) preceded their
+respective measurements. The baseline is CUDA
+[`__frsqrt_rn`](https://docs.nvidia.com/cuda/cuda-math-api/cuda_math_api/group__CUDA__MATH__INTRINSIC__SINGLE.html).
+Use ordinary precise settings with implicit contraction disabled.
+Explicit FMAs remain fused. The first direct attempt at `c768c756`
+lost the returned files because execution and transfer used different
+directories. Exclude that attempt. A request identifying the transfer
+directory fixed retrieval at `2a2990c0`.
+
+* **Direct, `2a2990c0`.** The
+  [retained run](../benchmarks/evidence/direct/t4.txt) agreed with
+  the [integer oracle](../tests/colab/root_oracle.h) at every positive
+  finite input for the intrinsic, the upward algorithm, the linear
+  shortcut on this GPU, and the widened calculation. The normal-only
+  upward variant agreed for all 2,130,706,432 normals. The general
+  estimate exceeded 1.75 U on 1,501,058 inputs. The sufficient uniform
+  argument at 1.75 U cannot by itself justify the linear result here.
+  Incorrect answers injected by flipping one bit were detected for
+  all 8,388,608 inputs in the control binade. The staged expression
+  disagreed exactly as in the [separate census](rsqrt-cr.md).
+* **Force, `601569a8`.** The
+  [retained run](../benchmarks/evidence/force/t4.txt) checked every
+  normal input for the upward, all-nearest and linear normal-only
+  kernels. It also passed the 767-input and 762-input qualification
+  checks. The observed estimates scaled exactly by powers of two
+  across those particular lifts. Deliberately substituting all 1,152
+  forbidden input/estimate combinations, including 1,143 normal
+  combinations, gave the expected one-step deficits.
+  Qualification medians were 6.656 and 8.432 µs. These event times
+  include the full lane, the bound check and writing seed words.
+  They exclude setup, transfers and the host comparison. This run
+  used the broader lists. The smaller PTX lists are a later deduction.
+
+### Tiled force calculation
+
+Each target sums all source particles in order. The squared distance
+uses three nested FMAs and positive softening 2⁻¹². With coordinates in
+[−1,1), the distance argument is always normal. Thus a compiler or a
+programmer can use the normal-only estimate without adding a dynamic
+guard. Keep the multiplications for the cube, mass, and the three
+acceleration updates in the [specified order](../benchmarks/force-cuda-plan.md).
+This is one all-pairs kernel with shared-memory reuse. No integration,
+tree construction or model inference is timed.
+
+All six admitted arms matched before timing. The CPU reference
+generated before the run and the 12 GPU frames agreed on all input
+and output digests, including the second tile geometry. The full
+[CPU recurrence](../tests/oracle/force_reference.cpp) uses binary64
+square root and division with the proven narrowing rule, and shares
+the input generator. A separate [integer replay](../benchmarks/force_reference.py)
+regenerates the inputs and checks all 144 retained acceleration
+triples, representing 3,145,728 interactions. Its root check uses
+integer square root and an exact midpoint comparison. The two
+checks have different coverage. Only digests and samples of the
+GPU arrays were retained. The 32-bit position mixer is
+[Chris Wellons's lowbias32](https://github.com/skeeto/hash-prospector/blob/master/README.md).
+
+At 40,960 particles, tile 128, unroll four, ratios divide intrinsic
+time by candidate time **within each shuffled block**. Event times
+are separate medians. The primary comparison was the normal-only
+upward variant. The intervals resample 90 blocks from three seeds
+within one allocation. They omit between-machine variation, serial
+correlation and selection effects among secondary contrasts.
+
+| Root implementation | Median ms | Median paired ratio | Bootstrap 95% |
+| --- | ---: | ---: | ---: |
+| CUDA intrinsic | 11.552 | 1 | reference |
+| General upward | 10.191 | 1.141 | 1.137–1.167 |
+| Normal upward | 9.488 | 1.244 | 1.216–1.297 |
+| Normal all nearest | 9.905 | 1.241 | 1.158–1.274 |
+| Normal linear, qualified here | 9.168 | 1.300 | 1.281–1.349 |
+| Widened operations | 234.280 | 0.050 | 0.047–0.054 |
+
+The raw estimate took 6.400 ms but changed 78,163 to 78,502 of
+122,880 acceleration words per seed. It is an accuracy control.
+At 4,096 particles the normal upward ratio was 2.195. At 20,480
+it was 1.287 with tile 128 and 1.284 with tile 256. Do not extend
+these shared cloud measurements to other workloads or devices.
+
+In the earlier direct experiment the primary four-chain test
+gave 1.472× [1.469, 1.475] for the general upward sequence. Repeated
+roots converge near one. The streaming map (1.000×), mixed map
+(1.000×) and three-component normalization (0.999×) showed little
+change. The wide path lost on every shape tested on this T4.
+
+### What explains the difference?
+
+[Disassembly replay for the chains](../benchmarks/direct_graph.py)
+and [for the force kernel](../benchmarks/force_graph.py) checks
+register dependencies and rounding modifiers. In an unrolled
+force update the normal upward variant and the CUDA intrinsic both
+use one `MUFU.RSQ` and eleven `FFMA` instructions per source,
+including the force arithmetic. The intrinsic also has exponent
+handling and control flow. Avoiding those instructions is a plausible
+cause of the gain. The result does **not** isolate the benefit of
+changing the polynomial. A domain-specialized version of the
+intrinsic's own method is an important further comparator.
+
+The force checker traces the candidate arithmetic inside one
+unrolled body assuming valid inputs and carried sums. It checks
+static signatures for the library baselines. The listing, PTX,
+source hashes and device results are separate evidence. This
+trusts the disassembler and leaves pointer setup, byte decoding,
+outer control flow, scheduling and the instructions actually
+executed by the driver outside the proof.
+
+## Prior work and open comparisons
+
+[Borges](https://arxiv.org/abs/2112.14321) analyzes a compensated
+Newton step and an extra Halley correction.
+[Borges, Jeannerod and Muller, ARITH 2022](https://inria.hal.science/hal-03728088)
+study correctly rounded algorithms, including a generic correction
+from a faithful approximation. Their binary32 analysis singles out
+`12196067 × 2^-22`, the same `403a18e3` input as above.
+A [public 2025 CUDA discussion](https://forums.developer.nvidia.com/t/frsqrt-rn-is-not-accurate-0-5ulp-i-found-a-number/354143)
+also records this input and conflicting reports. The T4 results
+here agree with `3f16209e`. There is no reproduced CUDA failure
+at that word in these runs.
+
+Exponent reduction, error-free products, Newton and Halley refinement
+and hard-case searches are established techniques. The questions
+remaining concern which correction sequences admit these precise
+seed guarantees, how cheaply a fixed seed can be qualified, and
+whether a compiler can exploit them without losing to an equally
+specialized alternative. Priority is unresolved. No speed comparison
+against all published algorithms is implied.
+
+[Replay instructions](running.md#direct-reciprocal-square-root)

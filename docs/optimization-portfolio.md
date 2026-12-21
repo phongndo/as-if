@@ -47,6 +47,25 @@ and target. No entry establishes a global best implementation.
   reciprocal regressed to 0.889–0.890×. Try a compute-heavy consumer
   before proposing a compiler change.
 
+### When only the direct answer is required
+
+* **Opportunity.** [Narrowing a binary64 square root and reciprocal](direct-root.md#where-a-wider-calculation-is-safe)
+  is a recognizable source idiom with a proof of the final bits.
+  A compiler must establish the input domain and that neither wider
+  intermediate nor FP side effects are observed. Libraries can also
+  specialize an explicitly requested correctly rounded direct root.
+* **Work.** Replace the wider operations, or the CUDA intrinsic,
+  with a single estimate and seven rounded FP32 operations. Remove
+  normalization on known normal data. The six-operation correction
+  needs a tighter seed or [device qualification](direct-root.md#qualify-a-fixed-estimate-function).
+  Array traffic stays the same. No correction table is fetched per lane.
+* **Evidence.** The [T4 force study](direct-root.md#tiled-force-calculation)
+  observed 1.244× over `__frsqrt_rn` on the primary case, or 1.300×
+  for the qualified sequence. The widened baseline lost badly.
+  Streaming results were near parity. Compare against a specialized
+  implementation of the library method and measure CPU profitability
+  before selecting a transformation automatically.
+
 ## 2. Eliminate divisions in decision code
 
 * **Opportunity.** When only a comparison is observable, a compiler can

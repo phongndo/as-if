@@ -61,6 +61,12 @@ when the same identifier covers all of them.
 | CLM-047 | The ordered Q4 × Q8 recurrence permits the guarded fused update | Independently verified in the IEEE model | [Hypotheses, reachable failures and missing runtime links](q4-columns.md#arithmetic-contract) |
 | CLM-047 | Guarded columns reduce steady-state single-thread prefill time versus the packed row runtime | Reproduced under stated assumptions | [Forward timings and weaker decode evidence](q4-columns.md#complete-forward-passes) |
 | CLM-007 | Positive AVX-512 and FMA features suffice to lower the inherited odd algorithm | Refuted | [Software FP compiler failure and correction](compiler-audit.md#software-floating-point-target-selection) |
+| CLM-048 | Binary64 square root then binary64 reciprocal, narrowed to binary32, gives the direct answer for positive finite binary32 | Independently verified by Lean through a modeled x86 leaf, reproduced on z and a T4 | [Midpoint separation and trust boundary](direct-root.md#where-a-wider-calculation-is-safe) |
+| CLM-049 | Two seven-operation binary32 corrections suffice after any estimate within 2.5 U | Independently verified by Lean with the stated rounding modes | [Correction graphs, limits and controls](direct-root.md#corrections-for-an-estimate-accurate-to-25-u) |
+| CLM-050 | Two affine finishing operations can replace three uniformly at the PTX radius | Refuted for the specified residual and final FMA | [Three-point obstruction](direct-root.md#why-a-common-affine-correction-cannot-work-at-the-ptx-bound) |
+| CLM-051 | A fixed function meeting the PTX estimate bound can be qualified for the shorter ending by 511 tests and no fewer in this model | Independently verified in Lean. The broader 767-input set ran on T4 | [Necessary and sufficient conditions](direct-root.md#qualify-a-fixed-estimate-function) |
+| CLM-052 | Direct root substitution reduces the time of a tiled all-pairs force calculation | Reproduced on one T4 under stated assumptions. Streaming cases near parity. General performance unresolved | [Paired observations and limitations](direct-root.md#tiled-force-calculation) |
+| CLM-053 | The reduced AVX2 and AVX-512 algorithms at `bde267eb` compute the direct answer | Reproduced under stated assumptions on z. Conditional word proof for AVX2, partial support for the general AVX-512 derivation | [Proof scope and compiled sweeps](direct-root.md#improve-the-seed-before-the-short-ending) |
 
 ## Evidence Type Legend
 

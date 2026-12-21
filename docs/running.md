@@ -133,6 +133,73 @@ python3 -B benchmarks/staged.py --late --cpu 14 --out build/late-run
 python3 -BO benchmarks/record.py build/late-run --save build/late-run.tar.gz
 ```
 
+### Direct reciprocal square root
+
+The [single-rounding study](direct-root.md) distinguishes portable
+arithmetic checks, compiled x86 sweeps and archived GPU execution.
+In the pinned shell, run the following without a GPU.
+
+```sh
+make direct-seeds direct-midpoint-scan direct-oracle direct-mpfr
+make force-sample
+python3 -BO benchmarks/direct.py --current
+python3 -BO benchmarks/force_cuda.py --current
+python3 -BO benchmarks/force_cuda.py --exact
+make force-full
+make replay proof-coverage
+```
+
+The force sample compares 16 triples per seed and size. The
+`--exact` check recomputes those triples with integer arithmetic.
+`force-full` compares complete CPU input and output digests and
+takes longer. Each `--current` also checks source identities, trial
+coverage, the saved listing and the device transcript. None of
+these commands executes CUDA. Use `make direct8 direct16 direct-full
+wide-root-text wide-root-full` on z for AVX2/FMA, AVX-512 and the
+eight-lane widening leaf. The full sweeps test contiguous words.
+For the second compiler use `gcc` in place of `clang` on the
+`make -Bn direct8 direct16` compile lines with separate output names,
+then run each with and without `--full`.
+
+A fresh accelerator experiment incurs usage. Follow the private
+runtime and budget instructions in [the accelerator section](#accelerator-records)
+and prepare locally first. Use Bash and choose `direct` or `force`.
+Each experiment has its own small request file. It anchors the
+directory used by `colab download`. Do not rely on the current
+working directory inside the runtime.
+
+```bash
+set -eu
+umask 077
+part=force
+d=$(mktemp -d "build/$part.XXXXXXXX")
+s="asif-$(basename "$d" | tr . -)"
+python3 -BO tests/colab/bundle.py "$part" >"$d/program.py"
+python3 -BO tests/colab/bundle.py "$part-request" >"$d/asif-$part.request"
+colab usage
+(
+    colab new -s "$s" --gpu T4
+    trap 'colab stop -s "$s"' EXIT
+    colab upload -s "$s" "$d/asif-$part.request" "asif-$part.request"
+    colab exec -s "$s" --timeout 360 -f "$d/program.py" >"$d/t4.txt"
+    awk '$1=="piece" {print $2}' "$d/t4.txt" >"$d/pieces"
+    while read -r name; do
+        [[ $name =~ ^asif-$part-(times|code|check|output)\.[0-9]{2}$ ]]
+        colab download -s "$s" "$name" "$d/$name"
+    done <"$d/pieces"
+)
+colab sessions
+colab usage
+python3 -BO tests/colab/transfer.py assemble "$d" "$d/t4.txt" --part "$part"
+reader=benchmarks/direct.py
+if [[ $part == force ]]; then reader=benchmarks/force_cuda.py; fi
+python3 -BO "$reader" --capture "$d"
+```
+
+The readers require the same device identity, compiler and supported
+instruction patterns. A difference requires inspection. The transfer
+and arithmetic checks cannot authenticate where a new log came from.
+
 ## Detection and audio
 
 The optional [detector](nms.md) and [audio](rms.md) experiments fetch external assets. Review their input requirements first.
