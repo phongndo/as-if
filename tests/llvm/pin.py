@@ -61,6 +61,19 @@ def controls(source):
     cases = {
         "defined": (source.replace(MERGE, "VPINSRWrmi renamable $xmm0"), 0),
         "one defined": (source.replace(MERGE, "VPINSRWrmi renamable $xmm0", 1), 1),
+        "internal": (
+            source.replace(MERGE, "VPINSRWrmi internal undef renamable $xmm0"),
+            0,
+        ),
+        "duplicated undef": (
+            source.replace(
+                "$noreg, 0 :: (load (s16)",
+                "$noreg, 0, implicit undef $xmm0 :: (load (s16)",
+            ),
+            0,
+        ),
+        "dead zero": (source.replace(ZERO, "dead " + ZERO), 0),
+        "killed": (source.replace(MERGE, "VPINSRWrmi killed undef renamable $xmm0"), 0),
         "fixed": (source.replace(MERGE, "VPINSRWrmi undef $xmm0"), 0),
         "invariant source": (
             source.replace(MERGE, "VPINSRWrmi undef renamable $xmm3"),
