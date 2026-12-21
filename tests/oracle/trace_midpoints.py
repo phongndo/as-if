@@ -43,6 +43,57 @@ def tie(z):
     return even
 
 
+def dyadic32(z):
+    """Direct nearest-even magnitude, including overflow, with integer division."""
+    m, d = abs(z.numerator), z.denominator
+    if d & (d - 1):
+        raise ValueError("non-dyadic test value")
+    if m == 0:
+        return "00000000"
+    power = max(-149, m.bit_length() - d.bit_length() - 23)
+    scale = d << max(power, 0)
+    q, r = divmod(m << max(-power, 0), scale)
+    q += 2 * r > scale or (2 * r == scale and q & 1)
+    w = min(0x7F800000, q + ((power + 149) << 23))
+    return f"{w | ((z < 0) << 31):08x}"
+
+
+def integers(exe):
+    for exact, expected_word in (
+        (Fraction(0), "00000000"),
+        (Fraction(2) ** -150, "00000000"),
+        (-(Fraction(2) ** -150), "80000000"),
+        (Fraction(2) ** 25 - 1, "4c000000"),
+        (Fraction(2) ** -25 - 1, "bf800000"),
+        (Fraction(2) ** 128 - 2**103, "7f800000"),
+    ):
+        if dyadic32(exact) != expected_word:
+            raise ValueError(f"failed exact division control {exact}")
+    inputs = []
+    expected = []
+    for name, base, lo, hi, offset in (
+        ("exp2f", 2, -1075, 1075, 0),
+        ("exp2m1f", 2, -96, 96, 1),
+        ("exp10f", 10, 0, 28, 0),
+        ("exp10m1f", 10, 0, 28, 1),
+    ):
+        for x in range(lo, hi + 1):
+            inputs.append(f"{name} {word(x)}")
+            expected.append(dyadic32(Fraction(base) ** x - offset))
+    result = subprocess.run(
+        [exe, "--vectors"],
+        input="\n".join(inputs) + "\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    lines = [f"{a} {b}" for a, b in zip(inputs, expected, strict=True)]
+    lines.append(f"end {len(inputs)}")
+    if result.stderr or result.stdout != "\n".join(lines) + "\n":
+        raise ValueError("incorrect or incomplete integer-power reference")
+    print(f"Oracle trace checked {len(inputs)} integer powers by exact division")
+
+
 def invoke(exe, name, arg, code=0, dump=False):
     command = [exe, "--dump"] if dump else [exe, name, arg]
     result = subprocess.run(
@@ -107,6 +158,7 @@ def check(exe, gap, wide):
             "Oracle trace preserved five FP32 verdicts across unresolved binary64 ties"
         )
     else:
+        integers(exe)
         print(
             "Oracle trace resolved five binary64 midpoints and five activation controls"
         )

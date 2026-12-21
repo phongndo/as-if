@@ -49,6 +49,23 @@ inline Ball real(Function f, double d) {
   auto atan = unary<arb_atan>;
   auto cdf = [&](const Ball &z) { return erfc(-z / sqrt(2)) / 2; };
   auto softplus = [&](const Ball &z) { return log1p(exp(z)); };
+#ifndef AS_IF_LOG_POWER_CONTROL
+  // At a midpoint exp(x log b) can straddle the tie indefinitely.
+  // These bounded integer powers are exact at the initial 96 bits:
+  // 2^n needs just one bit, 2^n - 1 needs |n|, and 10^28 < 2^94.
+  if ((f == F_exp2f || f == F_exp2m1f) &&
+      std::abs(d) <= (f == F_exp2f ? 1075 : 96) && d == std::trunc(d)) {
+    Ball p(1);
+    arb_mul_2exp_si(p.v, p.v, slong(d));
+    return f == F_exp2f ? p : p - 1;
+  }
+  if ((f == F_exp10f || f == F_exp10m1f) && d >= 0 && d <= 28 &&
+      d == std::trunc(d)) {
+    Ball p, ten(10);
+    arb_pow_ui(p.v, ten.v, ulong(d), precision);
+    return f == F_exp10f ? p : p - 1;
+  }
+#endif
   switch (f) {
   case F_exp2f:
     return exp(x * log(2));
@@ -111,10 +128,6 @@ inline Ball real(Function f, double d) {
   case F_rsqrtf:
     return 1 / sqrt(x);
   case F_exp2m1f:
-    // Exact in binary64 for these integer exponents. Includes both
-    // binary32 ties at ±25, where expm1(x log 2) straddles a midpoint.
-    if (d == std::trunc(d) && std::abs(d) <= 53)
-      return Ball(std::ldexp(1., int(d)) - 1.);
     return expm1(x * log(2));
   case F_log2p1f:
     return log1p(x) / log(2);

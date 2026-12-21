@@ -256,6 +256,11 @@ BY_TARGET = {
         "Historical witnesses=74 panel words=99264 wrong=0 signaling_outputs=0",
     ),
     "oracle-coverage": ("sweep unit coverage complete",),
+    "oracle-trace": (
+        "Oracle trace checked 2402 integer powers by exact division",
+        "Oracle trace resolved five binary64 midpoints and five activation controls",
+        "Oracle trace preserved five FP32 verdicts across unresolved binary64 ties",
+    ),
     "smol-law": ("joint unit coverage complete",),
 }
 

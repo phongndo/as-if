@@ -3,8 +3,22 @@ ORACLE_FLAGS := -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fno-
 build/oracle-candidate.o: $(ORACLE)/candidate.c $(ORACLE)/functions.inc kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
 	clang -std=c11 $(ORACLE_FLAGS) -mfma -c $< -o $@
 
-build/oracle: $(ORACLE)/check.cpp $(ORACLE)/functions.inc $(ORACLE)/domain.h $(ORACLE)/reference.h $(ORACLE)/ball.h $(ORACLE)/targets.mk build/oracle-candidate.o | build
+ORACLE_REF := $(ORACLE)/check.cpp $(ORACLE)/functions.inc $(ORACLE)/domain.h $(ORACLE)/reference.h $(ORACLE)/ball.h $(ORACLE)/targets.mk
+build/oracle: $(ORACLE_REF) build/oracle-candidate.o | build
 	clang++ -std=c++20 $(ORACLE_FLAGS) $< build/oracle-candidate.o $$(pkg-config --cflags --libs flint) -lm -o $@
+
+# No FMA ISA requirement on the portable diagnostic path.
+build/oracle-portable.o: $(ORACLE)/candidate.c $(ORACLE)/functions.inc kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) -c $< -o $@
+
+build/oracle-trace build/oracle-log-control: $(ORACLE_REF) build/oracle-portable.o | build
+	clang++ -std=c++20 $(ORACLE_FLAGS) $(if $(filter build/oracle-log-control,$@),-DAS_IF_LOG_POWER_CONTROL) $< build/oracle-portable.o $$(pkg-config --cflags --libs flint) -lm -o $@
+
+.PHONY: oracle-trace
+check portable-kernels: oracle-trace
+oracle-trace: build/oracle-trace build/oracle-log-control
+	python3 -BO $(ORACLE)/trace_midpoints.py build/oracle-trace
+	python3 -BO $(ORACLE)/trace_midpoints.py build/oracle-log-control --wide
 
 build/oracle-orders: $(ORACLE)/orders.c $(ORACLE)/targets.mk | build
 	clang -std=c11 $(ORACLE_FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@

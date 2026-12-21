@@ -183,7 +183,7 @@ endpoint, respectively 0x4c000000 and 0xbf800000. The candidate already
 returned those words. The reference needs an exact evaluation at these
 arguments.
 
-The reference now evaluates 2ˣ − 1 directly for integral |x| ≤ 53.
+The first repair evaluated 2ˣ − 1 directly for integral |x| ≤ 53.
 For x = ±n, n > 0, its magnitude has n consecutive ones in binary,
 so the subtraction is exact in binary64. The two original commands
 now return the expected words. Adding ±25 and their neighbors to the
@@ -191,6 +191,37 @@ default corpus gives 181,516 pairs with SHA-256
 `9ca1aa09f09888486b9ba80ca8a4757561f86bbe6477399f7fb44ca43853eb8e`
 and zero mismatches or unresolved cases on z. Use the earlier corpus
 at `adaa2ebb` to replay the original hashes.
+
+### A resolved word hidden by a diagnostic
+
+At `466f3c73`, the single-word trace incorrectly reported an unresolved
+FP32 result on each row below. In range mode the same binary settled
+the result at 96 bits. The trace also tried to settle the intermediate
+binary64 value for comparison. Each exact value is a binary64 midpoint,
+and the two adjacent doubles round to the same binary32 word.
+
+| Function | Input bits | Exact value | Direct and via binary64 |
+|---|---|---|---|
+| exp2m1f | 42580000 | 2⁵⁴ − 1 | 5a800000 |
+| exp2m1f | c2580000 | 2⁻⁵⁴ − 1 | bf800000 |
+| exp2f | c4866000 | 2⁻¹⁰⁷⁵ | 00000000 |
+| exp10f | 41b80000 | 10²³ | 65a96816 |
+| exp10m1f | 41800000 | 10¹⁶ − 1 | 5a0e1bca |
+
+The [trace](../tests/oracle/check.cpp) retains settled FP32 decisions
+even if refinement cannot decide the binary64 intermediate. Monotonicity
+also suffices for the composed rounding when both rounded endpoints
+agree after narrowing. The [reference](../tests/oracle/reference.h)
+uses exact powers for bounded integer inputs. The minus-one cases
+need at most 96 bits there. A control build deliberately uses logarithms
+to reproduce the straddling enclosures. It must report all five
+intermediates as unresolved while returning the correct FP32 words.
+The [independent checks](../tests/oracle/trace_midpoints.py) use rational
+arithmetic to verify midpoint, parity and rounding, and test both zeros
+from positive-zero inputs to the minus-one functions. The first version of
+the integer checker gave 0.25 at exact zero by deriving an exponent
+from a zero significand. Zero now has its own case and a regression.
+The diagnostic defect had no effect on the exhaustive range driver.
 
 ### A tail bound that does not refine
 

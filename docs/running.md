@@ -335,8 +335,14 @@ done
 
 ## Independent math reference
 
-On x86-64 with FMA, use the separate shell for [the audit](math-audit.md).
-The default shell needs no extra packages.
+Run `make oracle-trace` in the default shell for [the midpoint
+controls](math-audit.md#a-resolved-word-hidden-by-a-diagnostic).
+This builds two scalar references with FLINT and no FMA ISA requirement.
+At `466f3c73` on x86-64 with FMA, build the original with
+`nix develop .#oracle --command make build/oracle` and run
+`python3 -BO tests/oracle/trace_midpoints.py build/oracle --expect-gap`.
+
+For historical scalar sweeps on x86-64 with FMA, use the named shell.
 
 ```sh
 nix develop .#oracle --command make oracle-tables oracle-orders oracle-cases

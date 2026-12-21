@@ -10,6 +10,7 @@
   nasm,
   vorbis-tools,
   pkg-config,
+  flint,
   mpfr,
   gmp,
   python3,
@@ -48,6 +49,7 @@ mkShell {
     cmake
     ninja
     pkg-config
+    flint
     mpfr
     gmp
     python3
