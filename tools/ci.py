@@ -548,6 +548,7 @@ def validate(lines, required, receipts):
     unexpected = []
     current = None
     target_lines = Counter()
+    failures = []
     ignored = []
     for line in lines:
         sys.stdout.write(line)
@@ -559,6 +560,8 @@ def validate(lines, required, receipts):
             seen[current] += 1
         elif line in BY_TARGET.get(current, ()):
             target_lines[current, line] += 1
+        if re.match(r"^make(?:\[\d+\])?: \*\*\* ", line):
+            failures.append(line)
         if re.search(r"^make(?:\[\d+\])?: .*\(ignored\)$", line):
             ignored.append(line)
         for receipt in () if evidence else receipts:
@@ -569,6 +572,10 @@ def validate(lines, required, receipts):
                 summary(f"Optional model check omitted. {line}")
             else:
                 unexpected.append(line)
+    # Drain the full pipe first. Errors from make can follow an unrelated
+    # reader under -k, or be masked by a successful shell command.
+    if failures:
+        raise ValueError(f"failed make recipes: {failures[:5]}")
     if evidence:
         check_readers(records, receipts)
         receipts = set()

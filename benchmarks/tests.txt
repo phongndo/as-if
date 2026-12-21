@@ -15,6 +15,7 @@ test_ci.TierTests.test_invariant
 test_ci.TierTests.test_mixed
 test_ci.TierTests.test_phony_graph
 test_ci.TierTests.test_receipts
+test_ci.TierTests.test_recipe_failure
 test_columns_evidence.ColumnTests.test_continuation
 test_columns_evidence.ColumnTests.test_model_and_payload
 test_columns_evidence.ColumnTests.test_timing_exclusions

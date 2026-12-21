@@ -205,6 +205,19 @@ assembly:
         with self.assertRaises(ValueError):
             check([chunk[:1] for chunk in chunks])
 
+    def test_recipe_failure(self):
+        # A lost child status can leave every outer completion intact.
+        trace = "Makefile:1: update target 'test' due to: target is .PHONY\n"
+        for label in ("make", "make[1]"):
+            err = label + ": *** [Makefile:2: child] Error 1\n"
+            for marks in ({"complete"}, {"python3 -BO child": "0" * 64}):
+                with (
+                    self.subTest(label=label, marks=marks),
+                    contextlib.redirect_stdout(io.StringIO()),
+                    self.assertRaisesRegex(ValueError, "child.*Error 1"),
+                ):
+                    ci.validate([trace, err, "complete\n"], {"test"}, marks)
+
     def test_receipts(self):
         good = [
             "Makefile:1: update target 'proof' due to: target is .PHONY\n",
