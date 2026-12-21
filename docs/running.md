@@ -1035,6 +1035,64 @@ The donor in both cases is the CPU prefix. A change in the preceding
 request is tested by the extra observation in phase 20. Treat a changed
 input as an invalid comparison.
 
+### Ordered RMSNorm
+
+The [portable checks](ordered-mean.md) need no model. The synthetic
+[Apple repeat](inkling-rms.md) is retained as scale words. The second
+command adds x86 AVX2 and AVX-512, GCC and sanitizer tests on z.
+
+```sh
+make mean-portable inkling-portable
+make mean-extended
+python3 -BO tests/inference/inkling/rms_probe.py build/rms-probe-mpfr --show
+python3 -BO benchmarks/mean_evidence.py --show
+```
+
+The evidence reader requires matching source by default and regenerates
+the synthetic timing inputs. Use `--historical` only to check the frozen
+records in isolation. For the private model measurements, run the
+[Inkling recorder](#inkling-2-mini) through phases 24 and 25 first.
+The reader checks full binary payloads. `--export NEW_PATH` also writes
+the per-device input and output rows. To repeat only the synthetic
+measurement on the M5 Pro, the following compile and run need the
+same `INC` and `LIB` but no model. Run the MPFR reader on the host with
+the pinned verification shell using a copy of the private log.
+
+```sh
+python3 -BO "$f"/rms.py "$root"
+export VECLIB_MAXIMUM_THREADS=1 OMP_NUM_THREADS=1
+clang++ -std=c++17 -Wall -Wextra -Werror -O2 -fno-fast-math -ffp-contract=off \
+  -isystem "$INC" "$f"/rms_probe.cpp -L"$LIB" -Wl,-rpath,"$LIB" \
+  -lllama -lggml -lggml-base -o .local/inkling/norm
+.local/inkling/norm > "$root"/norm.log
+python3 -BO "$f"/rms_probe.py build/rms-probe-mpfr --log "$root"/norm.log --show
+```
+
+The [controlled CPU protocol](../benchmarks/mean-plan.md) uses z, core
+14, one thread and the Linux build of the same ggml release.
+Set `INC` to its header directory and `capture` to a private copy of
+`ink-cpu24`. The loaded Zen 4 dispatch library, base library and header
+must have the recorded hashes. The binaries are specific to this
+machine. Stop other heavy work and use a clean local revision before
+timing. Each output directory must be new.
+
+```sh
+export OMP_NUM_THREADS=1
+make -j1 mean-bench GGML_INCLUDE="$INC"
+python3 -BO benchmarks/mean.py --fixture "$capture" --check
+python3 -BO benchmarks/mean_evidence.py --full "$capture"
+for layout in mean mean-alt; do
+  python3 -uBO benchmarks/mean.py --fixture "$capture" --cpu 14 \
+    --layout "$layout" --out ".local/repeat-$layout"
+  python3 -BO benchmarks/record.py ".local/repeat-$layout" --show
+done
+```
+
+The two committed sessions used the driver's default capture directory
+and outputs `.local/lead/mean/mean` and `.local/lead/mean/mean-alt`.
+The frozen evidence reader expects those recorded arguments. A new
+timing session has its own provenance.
+
 ### Qwen3 replay
 
 [Scope, controls and results](qwen.md). For a fast offline check, run

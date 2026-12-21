@@ -74,6 +74,19 @@ and target. No entry establishes a global best implementation.
   compiler substitution on optimized vector IR with exceptional
   lanes, multiple consumers and varying vector widths.
 
+### Preserve an ordered mean while parallelizing a row
+
+The [RMSNorm experiment](ordered-mean.md) retains both roundings in the
+scale while removing most serial accumulation dependencies. Bound the
+distance between any two nonnegative binary64 sums and test just two
+narrowed endpoints. Success needs no extra memory pass. Failure rereads
+the row. The paired Zen 5 results include real ggml calls, a fused
+serial Clang loop, and 8-row and 16-row transposes. The
+[short-row and midpoint losses](ordered-mean.md#paired-results) make
+a dispatcher worth testing. A runtime has direct access to lengths and
+aliasing. An LLVM loop transformation would also need to preserve memory
+and exceptional behavior and restrict uses of the intermediate sum.
+
 ## 2. Eliminate divisions in decision code
 
 * **Opportunity.** When only a comparison is observable, a compiler can

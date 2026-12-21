@@ -76,6 +76,10 @@ when the same identifier covers all of them.
 | CLM-059 | Exchanging only the prefill V records can change a greedy continuation on either backend | Reproduced under stated assumptions for one prompt, with distinct synthetic one-step boundaries | [Factorial intervention and half-word walk](inkling.md#which-state-carries-the-decision) |
 | CLM-060 | The edited cell must still affect the later CPU logits directly to explain the token flip | Refuted at this boundary. Earlier writes suffice. Behavior on reachable pairs remains unresolved | [Split the edit from first-step writes](inkling.md#how-the-effect-survives-a-round-of-decoding) |
 | CLM-061 | A tensor observer that requests a graph cut but copies no data is harmless | Refuted on Metal. Reproduced under stated assumptions on CPU. Retained logits and states are the controls | [Observer interventions](inkling.md#measuring-can-change-the-answer) |
+| CLM-062 | Changing only the square-root approximation or the sum can reconcile CPU and Metal RMSNorm outputs | Refuted for 7/16 and two observed lanes by kernel-checked Lean proofs. Physical agreement between repeats on one M5 Pro | [Reciprocal exclusion and replay](inkling-rms.md) |
+| CLM-063 | Rounding a binary32 square before widening always makes the final binary32 mean independent of the binary64 summation order | Refuted by a minimal triple in Lean and families of compiled midpoint rows | [Order dependence](ordered-mean.md#why-the-guard-is-needed) |
+| CLM-064 | Two nonnegative equal-length reductions with equal grid mass differ by at most one representable word per internal addition | Independently verified in Lean for nearest-even sums. The narrowed-mean guard follows. Traversal and machine behavior have empirical checks | [Tree, endpoints and assumptions](ordered-mean.md#a-certificate-in-representable-steps) |
+| CLM-065 | Guarded RMSNorm beats the installed ggml CPU operator on the recorded decode sequence | Reproduced under stated assumptions on one Zen 5 core. Short rows and forced fallback lose to row tiling. End-to-end effect unresolved | [Paired measurements](ordered-mean.md#paired-results) |
 
 ## Evidence Type Legend
 
