@@ -250,3 +250,48 @@ elaboration is required first. The [ELF tests](../tools/check_readout_controls.p
 also change branches, mappings, symbols, relocations and literal
 words in memory. These checks require the pinned library, outside
 hosted coverage. See [the scoped claim](readout.md).
+
+### Physical result for CLM-010
+
+`4cda32421e2eb86d69bb6c2378e95d316a70cd12` contains the improved verifier
+and the inherited shader instructions. Only a comment in the candidate
+shader changed since `75a79f76`. On z with Clang 23.1.5 I ran
+`make gpu-cbrt-soft` and `build/test-vulkan-cbrt --nonfinite build`
+with the RADV ICD and then the same command with `--software` and
+the llvmpipe ICD. I also ran the unmodified smoke grid on hardware.
+The verifier executable SHA-256 was
+`770b20a61c6675a0a0790ce3dfe68991414137e6727b5dfdd2daba26a8f4848f`.
+SPIR-V SHA-256 was
+`1193ac4b72166625a5cc7cf6c96120e3556f5677a8f00ba77f430aad962d32f7`
+(candidate) and
+`1b5abc2168fe0336f97e0404dcecb4c795280fbd238799f72ee1aea7a05df6a7`
+(control).
+
+| Mesa 26.3.1, shader | Smoke mismatches / 262,144 | Nonfinite mismatches / 16,777,216 | Signaling inputs returned unchanged |
+|---|---:|---:|---:|
+| AMD RADV 1002:13c0, cbrtf_cr | 511 | 8,388,606 | 8,388,606 |
+| AMD RADV 1002:13c0, cbrtf_base | 240,926 | 8,388,606 | 8,388,606 |
+| llvmpipe LLVM 21.1.8, cbrtf_cr | 0 | 0 | 0 |
+| llvmpipe LLVM 21.1.8, cbrtf_base | 239,669 | 0 | 0 |
+
+Two aligned runs start at `0x7f800000` and `0xff800000`. Each contains
+one infinity and all 8,388,607 nonzero fractions. On AMD the first
+failure was `0x7f800001 → 0x7f800001`. Both signs and all nonzero
+signaling payloads failed. Neither backend changed the input sign
+or the low 22 payload bits on this experiment. The shader used
+`x+x` to quiet NaNs. With process-local `MESA_SHADER_CACHE_DISABLE=true`
+and `RADV_DEBUG=shaders`, the driver disassembly includes a multiply
+by two (`100402f4`, `v_mul_f32_e32 v2, 2.0, v1`) followed by a
+conditional select. The [RDNA 2 ISA manual](https://www.amd.com/content/dam/amd/en/documents/radeon-tech-docs/instruction-set-architectures/rdna2-shader-instruction-set-architecture.pdf)
+describes signaling-NaN behavior under the IEEE mode bit. I did
+not capture that mode register. These observations establish the
+returned words on this driver, not a rule for all AMD devices.
+
+The stronger contract requires quiet NaN, arbitrary sign and payload,
+exact signed zero and infinity, and nearest-even finite answers.
+The historical reader accepted any NaN. The old zero count cannot
+establish a quiet-NaN or payload-preserving result. Use the
+[integer predicate](../kernels/cuda/root_check.h) and
+[shader mutations](../tests/oracle/cube_controls.py) for current checks.
+The predicate does not call a host cube root or the candidate shader.
+`make root-mpfr` checks its behavior on a separate set of inputs.
