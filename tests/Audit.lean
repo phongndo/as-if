@@ -622,6 +622,9 @@ run_cmd do
 #print axioms AsIf.RootError.separating_midpoint
 #print axioms AsIf.RootError.seed_iff
 #print axioms AsIf.RootError.midpoint_gap_iff
+#print axioms AsIf.MidpointStrip.hard_iff
+#print axioms AsIf.MidpointStrip.sound
+#print axioms AsIf.MidpointStrip.hard_binary32_iff
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append
