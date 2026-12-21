@@ -1,28 +1,23 @@
 # Paged and shared-prefix inference
 
-[Reproduce](running.md#smol-paged-replay) · [Failure controls](inference-audit.md#two-tests-that-accepted-the-wrong-experiment) · [Original claims](claim-register.md)
+[Reproduce](running.md#smol-paged-replay) · [Failure controls](inference-audit.md#two-tests-that-accepted-the-wrong-experiment)
 
-CLM-021. On the pinned SmolLM2-135M Q4_0 workload, the tested paged
-schedules reproduce the contiguous decision scores, tokens and live
-K/V words. This result holds on the tested CPUs. It says nothing about
-concurrent writes to a shared pool or a different attention reduction.
+On the pinned SmolLM2-135M Q4_0 workload, the tested paged schedules
+reproduce the contiguous decision scores, tokens and live K/V words on two
+CPUs. The tests do not cover concurrent writes to a shared pool or another
+attention reduction. No archived timing exists.
 
 ## What failed
 
-The [inherited experiment](inference-audit.md#two-tests-that-accepted-the-wrong-experiment)
-checked a different workload. Only eight of 64 purported greedy choices
-were selected from scores. The old score hash `b493a82063dae7af` and
-the reported 2.22× and 2.67× speedups do not characterize greedy serving.
-The separate sampling test really did sample at all 64 steps, but it
-compared only the last rows and timed different thread counts together
-with caching. Its timing cannot isolate the benefit of sharing a prefix.
-Neither test measured time to first token.
+An earlier test [checked a different workload](inference-audit.md#two-tests-that-accepted-the-wrong-experiment).
+Only eight of its 64 greedy choices were selected from scores, and the
+sampling test compared only the last rows.
 
-There was also a [silent failed append](inference-audit.md#a-failed-append-can-look-like-token-zero).
-Since `1e7f3d55` the [append operation](../kernels/x86_64/llm_smol.h)
-takes the next position, returns status and optionally writes scores.
-Callers select tokens separately, only after success. A failed append
-does not advance the sequence. The tests include exhaustion while
+A failed append was also [silent](inference-audit.md#a-failed-append-can-look-like-token-zero).
+The [append operation](../kernels/x86_64/llm_smol.h) now takes the next
+position, returns a status and optionally writes scores. Callers select a
+token only after success. A failed append does not advance the sequence. The
+tests include exhaustion while
 copying the last shared page and checks of the reference counts on
 release. Pool membership, coherent live metadata, matching model and
 exclusive mutation are caller responsibilities.
@@ -30,8 +25,8 @@ exclusive mutation are caller responsibilities.
 ## Observed behavior
 
 Runs at `1cbf3aad` and `ff67d3a7` used Clang 23.1.5 on the Ryzen 9
-9950X and Apple Clang 21 on the M5 Pro. We checked the Q4_0 file against
-the same [pinned SHA-256](../tests/inference/replay.py). Both schedules
+9950X and Apple Clang 21 on the M5 Pro, with one
+[pinned Q4_0 file](../tests/inference/replay.py). Both schedules
 walk attention in logical order in 16-position tiles. Requests are
 interleaved sequentially. The eight participants parallelize computations
 within a request.
@@ -54,9 +49,8 @@ It ignores uncommitted capacity.
 Sampling uses a single-thread contiguous control, eight participants
 for paged inference, `T=0.8`, `K=40`, Min-P 0.05, Top-P 0.90 and
 seed `0x20261220`. It consumes 15 of the 16 choices, leaving 54 live
-positions per request. After checking both schedules against that
-control on each CPU, we directly compared the two control traces.
-All 22,536,448 bytes agreed. The stream contains IDs, all scores and
+positions per request. The control traces from the two CPUs were also
+compared directly, and all 22,536,448 bytes agreed. The stream contains IDs, all scores and
 K then V for each request in order. SHA-256
 `2727d48756f102479e57755242ec56cb1f2f6d7ae73e589de670b06b14e348b2`.
 The sampler uses the same source on both hosts. Agreement cannot
@@ -65,10 +59,8 @@ detect a shared error in the sampling distribution.
 For request 2's first row, adding fixed pseudorandom signs times
 `10^-4`, `10^-3` or `10^-2` changed 0, 11 or 23 out of 1,000 coupled
 Philox decisions respectively. The sign pattern changes between
-magnitudes. These are different draws for one frozen row at each
-magnitude. The previous extrapolation to 51% divergence over 64 tokens
-assumed independent, identical per-step hazards. The experiment did not
-test that assumption or measure actual 64-token trajectories.
+magnitudes. Each count is for one frozen row. It does not predict how often
+a 64-token trajectory would diverge.
 
 ### Which pages count?
 
@@ -90,15 +82,19 @@ the destination. Isolation assumes the write is disjoint from the
 sibling's active physical blocks. Neither premise proves the C allocator,
 reference counts, fresh-page copying or failure behavior.
 
-The tile and attention theorems transport equality of live reads through
-the same pure computation. `tileEval`, scaling, addition, division and
-multiplication are supplied functions. Batch independence follows
-from mapping that computation over an immutable pool. The page savings
-identity concerns given page counts. The split-order witness reuses a
-LayerNorm proof about adding `(2^24,1,1)` in binary32. It shows how a
-reassociation can matter. It does not derive those partials from a
-particular attention input or require every correct algorithm to follow
-one reduction tree.
+The remaining theorems are close to their definitions.
+
+- `pagedPow2Attn_eq_contiguous`: two caches with equal live reads give equal
+  results for the same pure function. The tile computation and arithmetic are
+  parameters, so this is not about floating point.
+- `prefixShare_eq_unshared` states the same thing. It lists a sharing
+  hypothesis that the proof does not use.
+- `pagedBatch_independent`: mapping a function over requests, with an
+  immutable pool, gives each request its own answer.
+- `prefixCache_block_savings` is arithmetic on given page counts.
+- `splitKV_order_drift_counterexample` adds `(2²⁴, 1, 1)` in binary32 in two
+  orders and gets different words. It does not derive those values from an
+  attention input.
 
 Prefix sharing and copy-on-write are established techniques in
 [PagedAttention](https://arxiv.org/abs/2309.06180). This study tests

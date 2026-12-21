@@ -1,106 +1,63 @@
 # Accelerator evidence and replay limits
 
-Read the [inference](inference-audit.md), [training](training-audit.md)
-and [math](math-audit.md) audits before using the archived results.
-The inherited [report at revision `75a79f76`](running.md#accelerator-records)
-is the record of the original tables and timings. This page separates
-observations about those records from fresh executions.
+Two physical runs are tracked in this repository: a
+[Tesla T4](#physical-t4-pilot) and a [TPU v5e](#physical-v5e-pilot). Older
+reports exist only as private files. This page says what each one supports.
+See also the [inference](inference-audit.md), [training](training-audit.md) and
+[math](math-audit.md) audits.
+
+No archived timing exists for any accelerator.
 
 ## What is in the local archive
 
-**Partially supported** for CLM-010 and CLM-016 through CLM-023.
-The following file names omit the prefix `.local/evidence/` and suffix
-`_evidence.json`. These private files are absent from a clean checkout.
-The hashes bind this inspection to particular reports, without authenticating
-the original device, executable, exact source revision or compiler flags.
+Four older reports are kept in the ignored `.local/evidence/` directory and are
+absent from a clean checkout. Their hashes identify the files. They do not
+authenticate the device, the program or its flags.
 
 | Report | SHA-256 |
 |---|---|
-| `nvidia_l4` | `2b4c5c37c38e854c70368c93adbbb3b82da2aae0d36fdeb3fef6ca3638fb3aee` |
-| `nvidia_t4` | `a14e59d3c7c240b45132d700085b981c25093cbef91de9f56e3011601ccd98cd` |
-| `google_tpu_v5e` | `79199ecab9d8946825f4bd73b76af486e0a4f7e7b37ea41a0b0c0d2a63bedd3e` |
-| `google_tpu_v5e_smol` | `85fa90429257b83f8a6d883e144b12a145b091088b72ed9fd53d2dca639fb996` |
+| `nvidia_l4_evidence.json` | `2b4c5c37c38e854c70368c93adbbb3b82da2aae0d36fdeb3fef6ca3638fb3aee` |
+| `nvidia_t4_evidence.json` | `a14e59d3c7c240b45132d700085b981c25093cbef91de9f56e3011601ccd98cd` |
+| `google_tpu_v5e_evidence.json` | `79199ecab9d8946825f4bd73b76af486e0a4f7e7b37ea41a0b0c0d2a63bedd3e` |
+| `google_tpu_v5e_smol_evidence.json` | `85fa90429257b83f8a6d883e144b12a145b091088b72ed9fd53d2dca639fb996` |
 
-The two NVIDIA reports have 18 entries under `hashes` including two
-difference counts. The first TPU report has 13. All 13 common entries
-match the repaired JAX CPU probe, including a single token ID.
-No word-by-word comparison across those three devices is available here.
-The TPU model file contains the same **four** old digests as the native
-control. Its reported 797,952 floats omit earlier logit vectors and include
-padding. In particular, this report cannot be used to validate the new
-driver's entire trace. See the separate [physical T4 pilot](#physical-t4-pilot)
-and the current JAX checks for new evidence.
+The reports support less than they appear to:
 
-### Scope of the archived arithmetic checks
+- **L4 cube root.** The checker skipped every NaN word but recorded 2³² tested
+  inputs. At most 4,278,190,082 were compared. The reference was the device's
+  own binary64 cube root narrowed to binary32, whose rounding was not
+  established.
+- **L4 reciprocal square root.** The checker depends on a close candidate and
+  a correctly rounded residual on the same device. No per-chunk coverage was
+  recorded.
+- **T4.** The counts are smaller by design: 4,194,304 cube-root and 17,956,864
+  reciprocal-root inputs. The tracked run below replaces them.
+- **TPU v5e arithmetic.** Three routines had no differences on 65,536 adjacent
+  positive words starting at 1. The references were NumPy binary64
+  expressions narrowed to binary32. This is not an all-input result.
+- **TPU v5e model.** The file holds four digests. Its count of 797,952 floats
+  omits earlier logit vectors and includes padding, so it does not validate a
+  whole trace.
 
-**Overstated** for the L4 exhaustive cube-root comparison. At `75a79f76`,
-`k_check_cbrt_range` skips both signs of every NaN word. `main` sets
-`cbrt_tested = 4294967296ULL` unconditionally in all-input mode.
-That leaves at most **4,278,190,082** comparisons, assuming successful
-coverage of all launches. It compares against `(float)cbrt((double)x)`
-on the same device without establishing the reference rounding. The
-NVIDIA library mismatch count 517,699,732 does not measure ULP distances.
-Reproduce the accounting error without any hardware by inspecting the
-two branches in the inherited [CUDA driver](../kernels/cuda/asif_h100.cu)
-and subtracting `2 × (2^23 − 1)` from `2^32`.
+The digests shared by the two GPU reports and the first TPU report agree. No
+word-by-word comparison between those devices is available.
 
-The L4 reciprocal-square-root sweep checks only NaN class for NaN
-answers. For finite positive inputs its checker uses a binary64 candidate
-and signed FMA residuals at the candidate and one adjacent midpoint.
-The square of a 25-bit midpoint fits exactly in binary64. The method
-also relies on having a sufficiently close candidate, correctly rounded
-residual sign, and the intended device lowering. No per-chunk coverage
-record or original binary accompanies these totals. The T4 counts are
-smaller by design (4,194,304 cube-root and 17,956,864 reciprocal-root
-inputs). The reported zero mismatch counts cannot establish the broader
-five- or seven-device assertion in the old matrix.
-
-The v5e record identifies a TPU backend, enables the driver's binary64
-probe, and reports zero discrepancies for three routines on **65,536
-adjacent positive words beginning at 1**. The references are NumPy
-binary64 expressions cast to binary32. Native alternatives have
-28,779 discrepancies each for rsqrt and 1/sqrt, 15,372 for reciprocal,
-8,778 for sqrt. Identical counts by themselves cannot identify a compiler
-rewrite. Neither an all-words claim nor a pure-binary32 claim follows.
-
-### Shape and speed
-
-The archived first-row differences for 576-column matmul at batch 1
-versus 64 are 482 (L4) and 509 (T4) with TF32 disabled. The v5e report
-has 576 (default) and 481 (highest precision). The old PyTorch notebook
-did not seed its inputs. The JAX suite uses its own generator. Neither
-the arrays nor the selected arithmetic schedules are established as
-identical across implementations. See the [CPU controls](inference-audit.md).
-
-**Unresolved** for published-style speed ratios in the old report.
-The v5e file has a roughly sixfold *slowdown* for the tiled softmax
-against `jax.nn.softmax`, with 1,999 different words out of 2,048.
-The inherited CUDA notebook called a separate PyTorch stopwatch a paired
-comparison. No paired samples, shared input arrays, uncertainty or common
-accuracy criterion were retained. The old attribution of a 20–70×
-difference to compiler controls compares implementations with different
-algorithms and intermediate arrays. A slowdown with barriers can be real
-without establishing that causal claim. The [scientific comparison](training-audit.md)
-separates the actual operations, including the dense attention storage.
+The first row of a 576-column product changed with batch size in all three
+reports. The inputs and schedules were not the same across them, so the
+counts cannot be compared. The [CPU controls](inference-audit.md) use shared
+inputs.
 
 ## Local checks
 
-- `make cuda-ptx-check` compiles a C probe to LLVM IR and lowers it to
-  sm_90 PTX with LLVM 23. It looks for selected instruction spellings.
-  This is a cross-compilation check. It never compiles the complete
-  notebook with nvcc or observes SASS executed on a device.
-- `make tpu-dryrun` runs host examples and a parser check. It does not
-  call JAX on a TPU. The [CPU XLA test](running.md#inference-words)
-  compiles and executes the actual inference code.
-- `make colab-check` previously parsed JSON and compiled two Python
-  sources. A stale notebook could pass. It now regenerates the two
-  documents offline and checks bytes including embedded sources and
-  stable cell IDs. This checks template consistency, without claiming
-  runtime success or validation against every notebook schema rule.
-  The CUDA template requests embedded PTX and SASS and rejects missing
-  kernel listings. Both templates require successful child processes.
-  No credentials, uploads, paid jobs or cloud setup are needed to run
-  these local checks.
+None of these needs a device, an account or network access.
+
+- `make cuda-ptx-check` compiles a C probe to sm_90 PTX with LLVM 23 and looks
+  for selected instructions. It does not compile the full notebook.
+- `make tpu-dryrun` runs host examples and a parser check. It does not call
+  JAX on a TPU. The [CPU XLA test](running.md#inference-words) compiles and
+  runs the actual inference code.
+- `make colab-check` regenerates the two notebooks and compares every byte,
+  including the embedded sources. It does not run them.
 
 ## Replacement root checks
 
@@ -137,29 +94,20 @@ in 57 bits. The upper limb times the factor plus carry fits in 44.
 A negative shift puts the right side strictly below the left, and
 shifts ≥75 put it above. This also avoids undefined shifts by 64.
 
-**Reproduced under stated assumptions** on z with Clang 23.1.5, native
-`-O3 -ffp-contract=off -fno-fast-math -fno-lto`. On 1,122,816 input rows
-per operation (overlap possible), the [host test](../tests/cross/roots.c)
-checked the CUDA header's C path and the predicates against MPFR 4.2.2
-at precision 24, with the explicit −0 convention. Finite nonzero roots
-need no extra rounding to fit the binary32 exponent range. It rejected
-both neighboring words of each finite nonzero MPFR answer and checked
-sign and NaN mutations. LLVM lowered both predicates to PTX. Neither
-test exercises the complete CUDA driver.
+The [host test](../tests/cross/roots.c) checked the C path of the CUDA header
+and the predicates against MPFR 4.2.2 on 1,122,816 input rows per operation.
+It rejected both neighbors of each finite nonzero answer, and sign and NaN
+mutations. It does not exercise the complete CUDA driver.
 
-The new device code counts evaluations per chunk, compares each count
-with its launch interval, checks contiguous full-mode coverage, records
-the lowest failing input in each bad chunk and no longer skips NaNs.
-The changed comparison contract has JSON tag `integer-midpoints-v1`.
-Do not transfer the archived totals to this checker.
+The device code counts evaluations in each chunk, checks that the chunks
+cover the full range, records the lowest failing input and does not skip
+NaNs. The totals in the older reports came from another checker.
 
 ## Physical T4 pilot
 
-**Reproduced under stated assumptions.** On 2026-12-21 UTC a private
-Colab CLI 0.8.1 session ran [the pilot](../tests/cross/cuda_pilot.py)
-at `68bde2d520168085105a8617d11168c7963b2abb`. The
-[stdout record](../tests/colab/evidence/t4-pilot.txt) includes file
-hashes, launch ranges, the result summary and selected PTX and SASS.
+[The pilot](../tests/cross/cuda_pilot.py) ran on 2026-12-21 at revision
+`68bde2d5`. The [output record](../tests/colab/evidence/t4-pilot.txt) includes
+file hashes, launch ranges, the result summary and selected PTX and SASS.
 The Tesla T4 reported 40 SMs, compute capability 7.5, 15,360 MiB,
 driver 580.82.07 and CUDA driver API and runtime 13000. Compilation
 used nvcc V13.0.88 with GCC 13.3.0 and the recorded sm_75 options.
@@ -190,24 +138,17 @@ specify the behavior of the entire sequence.
 The evidence depends on the runner, launch semantics, compiled
 predicate and transfer of counters. The disassembly is partial and
 does not attest instruction execution. Other suite entries are
-fixed workload checks with hashes or selected outputs. Timing lines
-in the log are incidental. The initial two attempts failed before
-script execution on a closed WebSocket. A third run returned success
-without child output. It was excluded. The retained run explicitly
-relayed stdout. A subsequent runner change requires fresh JSON and
-independently checks the staged total. The offline validator checks
-the original record and deliberately rejects corrupt intervals,
-truncated output, inconsistent aggregates and altered RMSNorm data.
+fixed workload checks with hashes or selected outputs. Timing lines in the
+log have no protocol behind them and support no claim. Three earlier attempts
+produced no output and were excluded. The offline validator rejects corrupt
+intervals, truncated output, inconsistent totals and altered RMSNorm data.
 
 ## Physical v5e pilot
 
-**Reproduced under stated assumptions** for selected controls from
-CLM-010 and CLM-016. The private 2026-12-21 [TPU record](../tests/colab/evidence/v5e-pilot.txt)
-confirms one TPU v5 lite, TFRT, 16,909,336,064 bytes reported as the
-memory limit, JAX and jaxlib 0.11.2 and libtpu 0.0.50. The device
-interface did not expose a separate firmware version. A startup
-warning about transparent huge pages was removed from the retained
-output. No runtime settings were changed in response.
+The 2026-12-21 [TPU record](../tests/colab/evidence/v5e-pilot.txt)
+reports one TPU v5 lite, TFRT, 16,909,336,064 bytes reported as the
+memory limit, JAX and jaxlib 0.11.2 and libtpu 0.0.50. A startup warning about
+huge pages was removed from the retained output.
 The [local control](../tests/colab/evidence/cpu-pilot.txt) uses
 JAX and jaxlib 0.12.1 on the Zen 5, restricted to CPUs 14 and 15.
 Both runs used the [same source](../tests/cross/jax_pilot.py) at
@@ -229,7 +170,7 @@ and staged expressions. JAX x64 was disabled for these tests.
 | `1/barrier(sqrt)` against staged RN | 0 | 14,497 |
 | Integer rsqrt against direct RN | 0 | 0 |
 
-Optimized HLO shows the rewrite to `rsqrt` for `1/sqrt` on **both**
+Optimized HLO shows the rewrite to `rsqrt` for `1/sqrt` on both
 backends. With the optimization barrier it shows separate sqrt and
 divide. Preserving these operations does not guarantee correctly
 rounded primitives. For instance, on the TPU input `3f8003bd` the
@@ -250,7 +191,7 @@ basis to transfer the CPU contraction to every TPU projection.
 For the same seeded 576-column inputs, batch 1 versus 41 and batch
 1 versus 64 each changed 479 of the first row's 576 words on CPU
 at both default and highest matmul precision. On TPU the counts
-were 576 and 484 respectively. A **different**, integer control
+were 576 and 484 respectively. A different, integer control
 rounds scaled inputs to int8 and requests int32 outputs. All rows
 at the three sizes matched the host int64 product. The absolute dot
 sum is bounded by `576 × 127²`. This does not establish fidelity

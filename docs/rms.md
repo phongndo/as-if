@@ -36,9 +36,8 @@ Taking the greatest admissible input code `k` leaves just `x ≤ k` for
 stop or `x > k` for start. This preserves the original two roundings.
 For example, in binary32 with `y = 0x3c23d70a` (0.01 rounded) and
 `d = 320`, `RN(RN(y·y)·d)` is `0x3d03126e`. The original accepts
-`x = 0x3d03126f` on the stop side. Even zero is interesting: with the
-same window and a zero threshold, the first 160 **positive** subnormal
-inputs round to zero on division.
+`x = 0x3d03126f` on the stop side. With the same window and a zero
+threshold, the first 160 positive subnormal inputs round to zero on division.
 
 * [`Preimage.run_iff`](../AsIf/Optimizations/Preimage.lean) handles
   arbitrary finite chains of square roots and positive rational scaling,
@@ -64,7 +63,7 @@ are excluded. The numerical theorem starts at the rolling sum. The C
 implementation, input conversion, window management and scheduling
 need their own evidence.
 
-## Numerical tests on z
+## Numerical tests
 
 `make rms-isa rms-all` builds the [integer C version](../experiments/rms/cut.h)
 and [hardware checks](../tests/isa/rms.c) using `clang -O3 -fno-fast-math
@@ -100,7 +99,7 @@ The [build](../benchmarks/ffmpeg.mk) needs no system FFmpeg. It uses two
 jobs, Clang 23.1.5, NASM 3.02, the CPU's native instruction set, no LTO,
 and `-ffp-contract=off`. Configure also appends `-fno-math-errno
 -fno-signed-zeros`; see `build/ffmpeg/ffbuild/config.mak`. The original
-functions on z contain scalar multiply/add/multiply/subtract/max, an
+functions contain scalar multiply/add/multiply/subtract/max, an
 integer conversion, a divide and a square root, in both widths.
 Configure reports LGPL 2.1 or later. The
 [fetcher](../tools/reference.py) checks the tarball digest and Git blob
@@ -127,7 +126,7 @@ runtime commands. The cutoff variants leave the rolling update intact.
 The generator checks the specialized loops for indirect calls, divides
 and square roots. It retains the generated C, compiler commands, objects
 and disassembly in `build/ffmpeg/variants/`. The code-size cost is
-substantial: `.text` on z is 16,315 bytes for the original, 43,803 for
+substantial: `.text` is 16,315 bytes for the original, 43,803 for
 `direct`, 44,155 for `cut`, 57,579 for `channels` and 57,627 for
 `combined`, plus 162 cold bytes each.
 
@@ -163,11 +162,11 @@ linked negative control with ordinary squaring emits both samples.
 The combined specialization more than doubled throughput on three
 mono clips. Most of the mono gain came from eliminating the per-sample
 indirect call and specializing the channel loop. Holding both of those
-changes fixed, the arithmetic rule improved mono throughput by **3–4%**
-and synthetic stereo by **23–26%**.
+changes fixed, the arithmetic rule improved mono throughput by 3–4%
+and synthetic stereo by 23–26%.
 
 These [planned measurements](../benchmarks/rms-plan.md) used revision
-`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`, one core on z and the clips
+`7e8bcbff6d511a3b3872ec98dbdbb2da2292bf7c`, one core of a Ryzen 9 9950X and the clips
 below. They include graph creation and destruction, 1,024-sample input
 frames, copies, filtering, output collection and EOF. Decoding, CLI
 startup, file I/O, checks and traces are excluded. Time columns are
@@ -176,7 +175,7 @@ three clips and both link orders.
 
 | Workload | Stock ms | Combined ms | Stock / combined |
 |---|---:|---:|---:|
-| [Mono, binary32, stop](../benchmarks/evidence/rms-mono.tar.gz) | 1.627–2.088 | 0.744–0.892 | **2.187–2.347×** |
+| [Mono, binary32, stop](../benchmarks/evidence/rms-mono.tar.gz) | 1.627–2.088 | 0.744–0.892 | 2.187–2.347× |
 | [Mono, binary64, start and stop](../benchmarks/evidence/rms-double.tar.gz) | 1.721–2.073 | 0.792–0.930 | 2.172–2.233× |
 | [Stereo, binary32, start and stop](../benchmarks/evidence/rms-stereo.tar.gz) | 2.022–2.509 | 0.814–0.948 | 2.491–2.667× |
 
@@ -191,7 +190,7 @@ the first layout and 2.344× [2.341, 2.345] in the second. The original
 code was sensitive to placement. Each [archive](../benchmarks/README.md#first-cpu-study)
 has all 30 comparisons with 30 pairs each, interval endpoints, compiler
 commands and output digests. All recorded calls matched the original-only
-graph. The larger `.text` above is a real cost. Stereo duplicates each
+graph. Stereo duplicates each
 mono recording with a 16-sample delay and wraparound on the second channel.
 
 ## Speech credits

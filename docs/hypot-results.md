@@ -1,145 +1,137 @@
-# Hypot & Spatial Radius-Query Confirmatory Results (Zen 5)
+# Distance comparison measurements on Zen 5
 
-Confirmatory measurements following the pre-registered plan
-[benchmarks/hypot-v2-plan.md](../benchmarks/hypot-v2-plan.md) at clean revision
-`ba4367d03b0f2a9b4211950b5bd20b4982a91d5a` on machine `z` (AMD Ryzen 9 9950X,
-Zen 5, CPU 11, SMT sibling 27, Linux `6.18.67`, microcode `0xb404035`,
-`amd-pstate-epp` `performance`, Clang/LLVM `23.1.5`, glibc `2.44`, CORE-MATH
-commit `df4d068f2408344133a0963b08b80ef6b0752fd2`).
-
-Replay all **174 comparisons (5,220 paired blocks)** across 4 archives
-(`benchmarks/evidence/hypot-{kernels,cr,llvm,spatial}.tar.gz`) and the
-compile-time pass overhead archive (`benchmarks/evidence/passes-hypot.json.gz`):
+These are timings for the [distance kernels and compiler pass](hypot.md).
+The archives hold 174 comparisons and 5,220 paired blocks. The
+[plan](../benchmarks/hypot-v2-plan.md) fixed the inputs and baselines first.
 
 ```sh
 python3 -B benchmarks/hypot_evidence.py --show
 python3 -B benchmarks/passes.py --show benchmarks/evidence/passes-hypot.json.gz
 ```
 
-Every paired comparison passed 100% SHA-256 bit-for-bit output equality, MXCSR
-invariance (`0x1f80`), off-CPU `/proc/stat` limits, and `/proc/thread-self/schedstat`
-wait limits (`< 1%`) across **both link layouts** (`bench-hypot.so`,
-`bench-hypot-alt.so`) and **3 seeds** `(11, 29, 47)`. Ranges below span all 6
-configurations (2 layouts × 3 seeds).
+Host: Ryzen 9 9950X, one pinned core, Linux 6.18.67, Clang 23.1.5, glibc 2.44
+and CORE-MATH commit `df4d068f`. Every timed pair produced identical output
+bytes. Each range spans two link layouts and three input seeds unless a table
+separates the layouts. Times are ns per element. `near` inputs put half of the
+points within five steps of the threshold.
 
-## 1. Verified AVX-512 Comparison Kernels (`hypot-kernels.tar.gz`)
+## AVX-512 comparison kernels
 
-Bitmask output (`uint16_t` for FP32 via ELF-proved 456-byte `as_if_hypotf_lt_row`,
-`uint8_t` for FP64 via `as_if_hypot_lt_block8`), 100% bit-exact vs exact
-IEEE-754 RN-even oracle:
+The baseline calls glibc `hypotf` or `hypot` once per element and packs the
+answers into bits. The candidate returns the same bits. Data:
+[`hypot-kernels.tar.gz`](../benchmarks/evidence/hypot-kernels.tar.gz).
 
-| Workload | Baseline (ns/elem) | Candidate (ns/elem) | Paired Speedup |
+| Workload | Layout | Baseline | Candidate | Ratio |
+|---|---|---:|---:|---:|
+| FP32, 4,096 | main | 1.98–2.10 | 0.0498–0.0565 | 35.1–41.4 |
+| | alternate | 7.67–8.05 | 0.0558–0.0561 | 137–143 |
+| FP32 `near`, 4,096 | main | 2.15–2.23 | 0.1295–0.1387 | 15.9–16.6 |
+| | alternate | 7.71–7.80 | 0.1379–0.1383 | 55.7–56.6 |
+| FP32, 65,536 | main | 6.77–6.81 | 0.0544–0.0562 | 120–125 |
+| | alternate | 7.85–7.92 | 0.0550–0.0553 | 142–144 |
+| FP32, 4,194,304 | both | 7.70–7.91 | 0.0806–0.0916 | 86.4–95.8 |
+| FP64, 4,096 | both | 2.84–2.85 | 0.1117–0.1134 | 25.1–25.5 |
+| FP64, 65,536 | both | 7.92–8.01 | 0.1118–0.1197 | 66.3–71.7 |
+| FP64, 2,097,152 | both | 9.21–9.25 | 0.1553–0.1774 | 52.1–59.3 |
+| FP32 in 3D, 4,096 | both | 0.258–0.262 | 0.0784–0.0799 | 3.26–3.31 |
+
+**Use 35–41 for the first workload.** The larger ratios measure a slow
+baseline. The alternate layout contains the same baseline instructions at
+another address and takes almost four times as long, while the candidate
+hardly changes. The baseline loop has one conditional branch per comparison.
+At 65,536 elements it is slow in both layouts, and the FP64 baseline also
+slows down there. The cause was not isolated.
+
+The compiler suite below has a baseline with byte output and no such branch.
+It takes 1.52–1.66 ns in both layouts and at both lengths. No session paired
+it with these kernels.
+
+The 3D baseline widens to binary64, takes a square root and narrows. It does
+not call a library.
+
+## Correctly rounded values
+
+These loops store the norm. The candidate matched CORE-MATH on the measured
+inputs. The baseline makes one scalar call per element. Data:
+[`hypot-cr.tar.gz`](../benchmarks/evidence/hypot-cr.tar.gz).
+
+| Workload, 4,096 elements | Baseline | Candidate | Ratio |
 |---|---:|---:|---:|
-| `f32-4096-unif` (L1) | 1.9776–8.0502 | **0.0498–0.0565** | **35.07×–143.49×** |
-| `f32-4096-near` (50% ±5 ULP, Sterbenz AVX-512) | 2.1476–7.8002 | **0.1295–0.1387** | **15.94×–56.55×** |
-| `f32-65536-unif` (L2) | 6.7720–7.9186 | **0.0544–0.0562** | **120.50×–143.91×** |
-| `f32-4194304-stream` (32 MiB) | 7.6992–7.9117 | **0.0806–0.0916** | **86.43×–95.83×** |
-| `f64-4096-unif` (L1) | 2.8415–2.8462 | **0.1117–0.1134** | **25.09×–25.45×** |
-| `f64-65536-unif` (L2) | 7.9232–8.0076 | **0.1118–0.1197** | **66.35×–71.65×** |
-| `f64-2097152-stream` (32 MiB) | 9.2122–9.2457 | **0.1553–0.1774** | **52.14×–59.30×** |
-| `f32-3d-4096` (3D `hypot3 < r`) | 0.2582–0.2616 | **0.0784–0.0799** | **3.26×–3.31×** |
+| FP32, CORE-MATH | 2.96–3.15 | 0.191–0.201 | 14.7–16.4 |
+| FP32 `near`, CORE-MATH | 2.96–3.15 | 0.189–0.199 | 14.9–16.6 |
+| FP32, glibc | 1.44–1.65 | 0.188–0.202 | 7.7–8.7 |
+| FP32 `near`, glibc | 1.54–1.65 | 0.184–0.197 | 8.0–8.8 |
+| FP64, CORE-MATH | 3.30–3.39 | 0.339–0.341 | 9.7–9.9 |
+| FP64 `near`, CORE-MATH | 3.30–3.38 | 0.340–0.341 | 9.7–9.9 |
 
-Adding the branchless AVX-512 binary64 Sterbenz fallback for high-ambiguity
-blocks crushed the adversarial `f32-4096-near` time from `0.81 ns/elem` down to
-**`0.1295–0.1387 ns/elem`** (**`15.94×–56.55×`**) with zero rounding errors.
+## Compiler pass
 
-## 2. Correctly-Rounded AVX-512 `hypotf` & `hypot` vs CORE-MATH (`hypot-cr.tar.gz`)
+Both arms compile the same C loop with byte output, `-O3 -march=native`,
+strict floating point and no `errno`. The candidate adds `as-if-hypot`, which
+assumes [correctly rounded calls](compiler-audit.md#opt-in-boundary-for-numerical-calls).
+Data: [`hypot-llvm.tar.gz`](../benchmarks/evidence/hypot-llvm.tar.gz).
 
-Value computation (`out[i] = RN(√(x[i]² + y[i]²))`, **0 rounding errors** on
-both FP32 and FP64 — bit-for-bit SHA-256 identical to CORE-MATH `cr_hypotf` /
-`cr_hypot`):
+| Workload | Layout | Baseline | With the pass | Ratio |
+|---|---|---:|---:|---:|
+| FP32, 4,096 | both | 1.65 | 0.150 | 11.0 |
+| FP32 `near`, 4,096 | both | 1.65–1.66 | 0.150 | 11.0–11.1 |
+| FP32, runtime threshold, 4,096 | both | 1.65–1.66 | 0.150–0.151 | 11.0 |
+| FP32, 65,536 | both | 1.52–1.65 | 0.150 | 10.2–11.1 |
+| FP32 in 3D, 4,096 | both | 3.01 | 0.462–0.467 | 6.4–6.5 |
+| FP64, 4,096 | main | 2.74 | 0.553–0.556 | 4.9–5.0 |
+| | alternate | 2.74–2.75 | 0.371–0.372 | 7.4 |
+| FP64, 65,536 | main | 7.84–7.89 | 0.552–0.553 | 14.2–14.3 |
+| | alternate | 7.87–7.90 | 0.370–0.371 | 21.2–21.3 |
 
-| Workload | Baseline (ns/elem) | `as-if` CR AVX-512 (ns/elem) | Paired Speedup |
-|---|---:|---:|---:|
-| `coremath-cr-f32-4096-unif` (CORE-MATH `cr_hypotf`) | 2.9573–3.1473 | **0.1911–0.2013** | **14.74×–16.38×** |
-| `coremath-cr-f32-4096-near` (CORE-MATH `cr_hypotf`) | 2.9627–3.1466 | **0.1888–0.1990** | **14.93×–16.65×** |
-| `cr-f32-4096-unif` (glibc 2.44 `hypotf`) | 1.4399–1.6469 | **0.1877–0.2017** | **7.72×–8.71×** |
-| `cr-f32-4096-near` (glibc 2.44 `hypotf`) | 1.5373–1.6468 | **0.1843–0.1974** | **7.99×–8.81×** |
-| `coremath-cr-f64-4096-unif` (CORE-MATH `cr_hypot`) | 3.3021–3.3863 | **0.3394–0.3405** | **9.72×–9.94×** |
-| `coremath-cr-f64-4096-near` (CORE-MATH `cr_hypot`) | 3.3000–3.3834 | **0.3401–0.3409** | **9.70×–9.94×** |
+The FP64 candidate depends on the link layout by a factor of 1.5. The FP64
+baseline has the same unexplained jump between the two lengths.
 
-## 3. Compiler-Only LLVM 23 `as-if-hypot` Pass (`hypot-llvm.tar.gz`)
+The pass took a median of 3.60 ms on a module with 128 copies of the test
+functions, or 28.1 µs per copy. An empty pass took 0.10 ms. See
+[the archive](../benchmarks/evidence/passes-hypot.json.gz).
 
-Identical portable C11 loops compiled with `-O3 -fno-fast-math -ffp-contract=off
--fno-math-errno -march=native` (zero manual SIMD; byte output `uint8_t[N]`):
+## Neighbor graphs
 
-| Workload | Stock Clang 23 (ns/elem) | `+ as-if-hypot` (ns/elem) | Paired Speedup |
-|---|---:|---:|---:|
-| `llvm-f32-4096-unif` | 1.6506–1.6540 | **0.1497–0.1502** | **11.01×–11.04×** |
-| `llvm-f32-4096-near` (50% ±5 ULP) | 1.6506–1.6558 | **0.1496–0.1500** | **11.01×–11.06×** |
-| `llvm-f32-65536-unif` | 1.5193–1.6542 | **0.1495–0.1499** | **10.16×–11.06×** |
-| `llvm-f32-4096-runtime` (runtime `r`) | 1.6487–1.6570 | **0.1497–0.1507** | **11.00×–11.05×** |
-| `llvm-f32-3d-4096` (3D `hypot3f`) | 3.0056–3.0082 | **0.4624–0.4666** | **6.45×–6.51×** |
-| `llvm-f64-4096-unif` | 2.7359–2.7459 | **0.3712–0.5557** | **4.94×–7.40×** |
-| `llvm-f64-65536-unif` | 7.8443–7.9007 | **0.3703–0.5533** | **14.20×–21.32×** |
+This workload builds a complete neighbor list for 16,384 clustered points:
+grid construction, counting sort, cell scan and output. The `pass` rows
+change only the compiler. The `AVX-512` rows use different source with
+compressed stores. Times are ns per point. Data:
+[`hypot-spatial.tar.gz`](../benchmarks/evidence/hypot-spatial.tar.gz).
 
-**Compile-time pass overhead (`passes-hypot.json.gz`, 30 randomized paired runs)**:
-`as-if-hypot` ran in **3.60 ms** median across 1,024 functions (128×8 copies,
-`NoOpFunctionPass` 0.10 ms) = **28.1 µs/copy** (**9.38 µs/site**).
+| Workload | Variant | Baseline | Candidate | Ratio |
+|---|---|---:|---:|---:|
+| 2D FP32 | pass | 4,780–4,838 | 2,462–2,527 | 1.91–1.95 |
+| | AVX-512 | 4,701–4,825 | 309–317 | 14.8–15.5 |
+| 2D FP64 | pass | 10,726–10,851 | 2,433–2,492 | 4.34–4.42 |
+| | AVX-512 | 10,726–10,852 | 393–400 | 27.1–27.5 |
+| 3D FP32 | pass | 11,797–11,866 | 4,358–4,430 | 2.67–2.72 |
+| | AVX-512 | 11,795–11,854 | 682–729 | 16.2–17.4 |
+| 3D FP64 | pass | 11,396–11,715 | 4,326–4,441 | 2.62–2.65 |
+| | AVX-512 | 11,394–11,712 | 829–853 | 13.6–13.9 |
 
-## 4. End-to-End 2D & 3D Spatial Radius-Query Neighbor Graphs (`hypot-spatial.tar.gz`)
+With the pass, 2D FP32 and FP64 take nearly the same time. Both still branch
+on every candidate to append a neighbor, and the AVX-512 variant does not.
+Branch mispredictions are a plausible limit, but no counters were recorded.
 
-Full end-to-end pipelines on $N = 16{,}384$ clustered points (grid build +
-counting sort + cell scan + complete CSR neighbor-list construction, SHA-256
-verified bit-for-bit across all 6.85M–8.15M output edges):
+## Vector library controls
 
-| Application Variant | Stock (ns/point) | Candidate (ns/point) | End-to-End Speedup |
-|---|---:|---:|---:|
-| `spatial-f32-16384-llvm` (2D, pass only, zero code change) | 4779.7–4837.8 | **2461.9–2526.8** | **1.91×–1.95×** |
-| `spatial-f32-16384-avx512` (2D, boxless 2-FMA + `vpcompressd`) | 4700.7–4825.4 | **308.6–317.2** | **14.82×–15.50×** |
-| `spatial-f64-16384-llvm` (2D, pass only, zero code change) | 10726.2–10850.6 | **2433.0–2492.1** | **4.34×–4.42×** |
-| `spatial-f64-16384-avx512` (2D, boxless 2-FMA + `vpcompressd`) | 10725.6–10851.8 | **393.2–399.6** | **27.06×–27.53×** |
-| `spatial-3d-f32-16384-llvm` (3D, pass only, zero code change) | 11797.3–11866.0 | **4358.4–4430.4** | **2.67×–2.72×** |
-| `spatial-3d-f32-16384-avx512` (3D, 3-FMA + `vpcompressd`) | 11795.0–11854.3 | **682.0–728.9** | **16.18×–17.38×** |
-| `spatial-3d-f64-16384-llvm` (3D, pass only, zero code change) | 11396.0–11714.9 | **4326.3–4441.4** | **2.62×–2.65×** |
-| `spatial-3d-f64-16384-avx512` (3D, 3-FMA + `vpcompressd`) | 11394.1–11712.3 | **829.4–852.8** | **13.57×–13.87×** |
+glibc also ships vector norms with a weaker accuracy contract. The archive
+manifests record one unpaired measurement per suite on 4,096 inputs, so these
+numbers give context and are not comparisons.
 
-### Honest Analysis of the Scalar 2D FP32 Ceiling (`1.91×–1.95×`)
+| Function | Wrong results of 4,096 | Time |
+|---|---:|---:|
+| `libmvec` `hypotf`, then `< r` | 606 | 0.112 |
+| `libmvec` `hypot`, then `< r` | 569 | 0.253–0.261 |
+| `libmvec` `hypotf` value | 606 | 0.105–0.114 |
+| `libmvec` `hypot` value | 569 | 0.253–0.302 |
+| Scalar glibc `hypot` value | 26 | 2.67–2.72 |
 
-Replacing the branchless Sterbenz lowering on branch-conditioned scalar FP32
-loops with the boxless 2-FMA fast path lifted `spatial-f32-16384-llvm` from
-`1.25×` (`3850 ns/pt`) to **`1.91×–1.95×`** (`2490 ns/pt`) and
-`spatial-f64-16384-llvm` from `3.20×` (`3400 ns/pt`) to **`4.34×–4.42×`**
-(`2460 ns/pt`). Both scalar 2D LLVM variants converge to the exact same
-**~2,460 ns/point branch-misprediction floor** of the unmodified C statement
-`if (hypot(dx, dy) < r) neighbors[edges++] = sidx[q];` (~600 candidates/point ×
-~35% unpredictable hit rate × ~15-cycle Zen 5 mispredict penalty). In 3D
-(`8×8×8` cells, lower sphere/cube hit rate and slower 3-arg `hypot3`), the
-unmodified compiler-only pass delivers **`2.67×–2.72×`** (FP32) and
-**`2.62×–2.65×`** (FP64). Eliminating the conditional branch via AVX-512
-`vpcompressd` breaks through the branch floor completely, delivering
-**`14.8×–15.5×` (2D FP32)**, **`27.1×–27.5×` (2D FP64)**, **`16.2×–17.4×`
-(3D FP32)**, and **`13.6×–13.9×` (3D FP64)**.
+Wrong means different from the correctly rounded norm. The first four rows
+use random inputs and count values, not comparisons. The last row counts
+errors on `near` inputs. The vector FP32 comparison takes about twice as long
+as the kernel above. Most of that kernel's advantage over scalar glibc
+therefore comes from vectorization.
 
-## 5. Non-Bit-Exact & External Real-World Controls (`glibc libmvec` & PyTorch 2.16.0+cpu)
-
-### glibc 2.44 `libmvec` & scalar FP64 (recorded in archive manifests, $N = 4096$)
-
-| Implementation | Exact RN Errors (of 4,096) | Reference Time (ns/elem) | Notes |
-|---|---:|---:|---|
-| glibc `libmvec` `_ZGVeN16vv_hypotf` + `< r` | **606 (14.8%)** | 0.112 | **2.0×–2.2× slower** than our bit-exact `0.050–0.056 ns` kernel |
-| glibc `libmvec` `_ZGVeN8vv_hypot` + `< r` | **569 (13.9%)** | 0.253–0.261 | **2.2×–2.3× slower** than our bit-exact `0.112 ns` kernel |
-| glibc `libmvec` `_ZGVeN16vv_hypotf` (value) | **606 (14.8%)** | 0.105–0.114 | Faster than CR (`0.19 ns`), but **14.8% wrong** |
-| glibc `libmvec` `_ZGVeN8vv_hypot` (value) | **569 (13.9%)** | 0.253–0.302 | Faster than CR (`0.34 ns`), but **13.9% wrong** |
-| glibc scalar `hypot(double, double)` | **26** (near-circle) | 2.665–2.715 | Not correctly rounded; **7.7× slower** than `as-if` CR (`0.34 ns`) |
-
-### PyTorch 2.16.0+cpu External Control (`benchmarks/external_baselines.py`, single-threaded CPU 11)
-
-`torch.hypot` (PyTorch 2.16.0+cpu ATen vectorized CPU kernel) passed all 4
-Pythagorean tie checks, `hypot(+∞, NaN) = +∞`, `FLT_MAX`, and had 0 errors on
-4,096 random inputs ($N = 65{,}536$, `OMP_NUM_THREADS=1`):
-
-| Operation | PyTorch 2.16.0+cpu | `as-if` AVX-512 | Speedup | Exactness Contract |
-|---|---:|---:|---:|---|
-| `hypot(x, y)` FP32 value | 0.5318 ns/elem | **0.1860 ns/elem** | **2.86×** | Both 0/4096 errors, ties exact |
-| `hypot(x, y)` FP64 value | 1.1539 ns/elem | **0.3457 ns/elem** | **3.34×** | Both 0/4096 errors, ties exact |
-| `hypot(x, y) < 1.0` FP32 | 0.7833 ns/elem | **0.0556 ns/elem** | **14.08×** | Both bit-exact |
-| `hypot(x, y) < 1.0` FP64 | 1.4025 ns/elem | **0.1198 ns/elem** | **11.71×** | Both bit-exact |
-| 2D Radius Query ($N = 4{,}096$, $r = 0.05$) | 39.94 ms (`torch.cdist`, $O(N^2)$) | **0.744 ms** (spatial grid, $O(N)$) | **53.7×** | `torch.cdist` missed 2/433,672 boundary edges (GEMM precision loss) |
-
-## 6. Negative Result Retained: Zen 5 Hardware FP Division
-
-Exploratory probes on Zen 5 measured hardware `vdivps` at `0.0286 ns/elem` and
-`vdivpd` at `0.0920 ns/elem` (already near L1 bandwidth). Guarded 3-op FMA
-Markstein division did not achieve a meaningful throughput win over Zen 5's
-hardware divider and was not pursued further.
+No archived timing exists for PyTorch or for hardware division.
+[The PyTorch script](../benchmarks/external_baselines.py) is kept.

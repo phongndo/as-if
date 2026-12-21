@@ -1,83 +1,78 @@
-# General Monotone Preimages and `as-if-explog`
+# Exponential and logarithm thresholds as comparisons of the input
 
-## General Monotone Preimage Theorem
+`expf(x) > 0.5f` asks for one bit. If the rounded function is monotone, the
+answer is a comparison of `x` with a stored word.
+[`as-if-explog`](../llvm/ExpLog.h) applies this to `exp`, `exp2`, `log` and
+`log2` in binary32 and binary64.
 
-[AsIf/Optimizations/MonotoneCompare.lean](../AsIf/Optimizations/MonotoneCompare.lean)
-proves a single, function- and ISA-independent theorem (`MonoSpec`) covering
-**any** correctly-rounded monotone IEEE-754 function on any binary format
-(`binary16`, `bfloat16`, `binary32`, `binary64`):
+The rewrite assumes correctly rounded library functions. A general system
+library does not promise that, so the pass requires the project's
+[math contract](compiler-audit.md) or an explicit experimental flag. The
+timings below assume the contract for glibc and check that outputs agree on
+the measured inputs only.
 
-- **Total monotone functions (`dMin = 1`, domain `[-∞, +∞]`)**: `exp`, `exp2`,
-  `expm1`, `cbrt`, `tanh`, `sinh`, `atan`, `erf`, `sigmoid`. Every ordered or
-  unordered comparison `F(x) <cmp> c` collapses to exact rank cuts on `x`
-  (`mono_ordLt_iff`, `mono_ordLe_iff`, `mono_ordGt_iff`, `mono_ordGe_iff`,
-  `total_ordLt_single_fcmp`).
-- **Nonnegative-domain monotone functions (`dMin = zero f`, domain `[+0, +∞]`,
-  returning NaN for `x < 0`)**: `log`, `log2`, `log10`, `sqrt`.
-  - `F(x) > c` and `F(x) >= c` collapse to **one single `fcmp`**
-    (`any_ordGt_single_fcmp`, `any_ordGe_single_fcmp`), because `x > cut ≥ 0`
-    automatically excludes negative `x` and NaN.
-  - `F(x) < c` and `F(x) <= c` collapse to **two `fcmp`s**
-    (`nonneg_ordLt_two_fcmp`: `x >= 0.0 && x <= cut`), preserving IEEE-754 NaN
-    semantics on negative inputs.
+## What Lean proves
 
-## LLVM 23 Pass (`as-if-explog`)
+[`MonotoneCompare.lean`](../AsIf/Optimizations/MonotoneCompare.lean) works
+with any function on encodings that satisfies `MonoSpec`: it returns NaN
+below a stated lowest rank and is monotone and not NaN from there up. The
+format is a parameter.
 
-[llvm/ExpLog.h](../llvm/ExpLog.h) implements `as-if-explog` for scalar
-`expf`/`exp`/`exp2f`/`exp2`/`logf`/`log`/`log2f`/`log2` (and matching LLVM
-intrinsics) under strict IEEE-754 (`-fno-fast-math -ffp-contract=off`):
+- `mono_ordLt_iff`, `mono_ordLe_iff`, `mono_ordGt_iff` and `mono_ordGe_iff`
+  turn each ordered comparison into a rank interval for `x`. The last two
+  need a threshold that is not NaN.
+- `total_ordLt_single_fcmp` gives one comparison for a function defined on
+  [-∞, +∞], such as `exp`.
+- `any_ordGt_single_fcmp` and `any_ordGe_single_fcmp` give one comparison for
+  `>` and `>=` even when negative inputs return NaN, as for `log`.
+- `nonneg_ordLt_two_fcmp` needs two comparisons for `log(x) < c`, because
+  negative inputs must stay false.
 
-- **Certified 106-bit double-double cut finder**: binary-searches the exact
-  IEEE-754 ordered rank using self-contained 106-bit range-reduced `ddExp`,
-  `ddExp2`, `ddLog`, `ddLog2` (plus a dedicated `expm1` near-`1.0` cancellation
-  path resolving the 109-bit binary64 boundary at `exp(-2^-54)`).
-- **Strict refusal on uncertainty**: refuses any threshold where a boundary
-  point lies within `2^-75` relative separation of an exact rounding midpoint,
-  plus standard LLVM refusal controls (`StrictFP`, `errno`, `nobuiltin`,
-  fast-math flags, non-IEEE denormals, multi-use, runtime thresholds, `!fpmath`,
-  scalable vectors — verified in [tests/llvm/explog.ll](../tests/llvm/explog.ll)).
+The single-comparison forms also assume that the cut lies in the ordered
+range. Lean does not prove that rounded `exp` or `log` satisfies `MonoSpec`.
 
-## Verification & Real-Silicon Results
+## How the pass finds a cut
 
-- **Native differential verification (`make explog-native`)**:
-  **30,904,586** native Zen 5 comparisons across `expf`, `exp2f`, `logf`,
-  `log2f`, `exp`, `exp2`, `log`, `log2` (including `±5,000` ULP sweeps around
-  every cut boundary, underflow to `0.0f`, overflow to `+Inf`, negative inputs
-  to `log`, `±0`, subnormals, `±Inf`, `qNaN`, `sNaN`, and a 2.1M-point stride
-  across binary32) matched the independent 80-bit `long double` oracle with
-  **0 mismatches**.
-- **Confirmatory Zen 5 paired-block archive (`benchmarks/evidence/explog.tar.gz`)**:
-  Pre-registered in [benchmarks/explog-plan.md](../benchmarks/explog-plan.md),
-  replayed by `python3 -B benchmarks/explog_evidence.py --show` (60 comparisons,
-  1,800 paired blocks, 2 link layouts × 3 seeds `11, 29, 47`, pinned CPU 11,
-  strict `-fno-fast-math -ffp-contract=off -fno-math-errno`, bit-for-bit
-  SHA-256 verified across every run):
+It searches the ordered encodings with double-double arithmetic and declines
+a threshold when a boundary point is within 2⁻⁷⁵ relative distance of a
+rounding midpoint. The error bounds are argued in the source, not proved. It
+also declines strict FP, fast-math flags, `nobuiltin`, flushed subnormals,
+multiple uses, variable thresholds and scalable vectors.
 
-| Workload (`N`) | Baseline | Baseline (`ns/el`) | `as-if-explog` (`ns/el`) | Speedup Range |
+`make explog-native` compares the compiled functions with MPFR on 30,928,625
+sampled comparisons and finds no mismatch. The sample covers boundary
+neighborhoods, special values and a stride through binary32. `make explog-ir`
+checks the emitted IR and [the refusals](../tests/llvm/explog.ll).
+
+## CPU timings
+
+Host: Ryzen 9 9950X, one pinned core, strict floating point, 60 comparisons
+and 1,800 paired blocks over two link layouts and three seeds. Each range
+spans those runs. The [plan](../benchmarks/explog-plan.md) fixed the
+protocol, and `python3 -B benchmarks/explog_evidence.py --show` prints the
+table from [the archive](../benchmarks/evidence/explog.tar.gz). Times are
+ns per element.
+
+| Loop and length | Baseline | Baseline time | Rewritten | Ratio |
 |---|---|---:|---:|---:|
-| `expf(x) > 0.5f` (`4,096`) | Stock Clang 23 | `1.2035–1.2066` | **`0.0155–0.0164`** | **`73.4×–77.9×`** |
-| `expf(x) > 0.5f` (`4,096`) | AVX-512 `libmvec` | `0.1396–0.1401` | **`0.0138–0.0166`** | **`8.4×–10.2×`** |
-| `logf(x) > -1.0f` (`4,096`, incl. `x ≤ 0`) | Stock Clang 23 | `1.3509–1.3608` | **`0.0161–0.0178`** | **`76.2×–84.5×`** |
-| `logf(x) > -1.0f` (`4,096`, incl. `x ≤ 0`) | AVX-512 `libmvec` | `0.7075–0.7149` | **`0.0161–0.0161`** | **`43.8×–44.6×`** |
-| `expf(x) > 0.5f` (`65,536`, L2) | Stock Clang 23 | `1.2028–1.2068` | **`0.0239–0.0258`** | **`46.7×–50.5×`** |
-| `exp(x) > 0.5` (`4,096`, FP64) | Stock Clang 23 | `2.0664–2.0689` | **`0.0258–0.0288`** | **`71.7×–80.1×`** |
-| `exp(x) > 0.5` (`4,096`, FP64) | AVX-512 `libmvec` | `0.8109–0.8121` | **`0.0251–0.0293`** | **`27.7×–32.4×`** |
-| `log(x) > -1.0` (`4,096`, FP64, incl. `x ≤ 0`) | Stock Clang 23 | `2.1459–2.1991` | **`0.0263–0.0290`** | **`75.4×–83.6×`** |
-| `log(x) > -1.0` (`4,096`, FP64, incl. `x ≤ 0`) | AVX-512 `libmvec` | `1.1520–1.2019` | **`0.0267–0.0291`** | **`39.5×–44.7×`** |
-| `exp(x) > 0.5` (`65,536`, FP64, L2) | Stock Clang 23 | `2.0656–2.0668` | **`0.0426–0.0433`** | **`47.7×–48.5×`** |
+| `expf(x) > 0.5f`, 4,096 | Clang 23 with scalar `expf` | 1.2035–1.2066 | 0.0155–0.0164 | 73.4–77.9 |
+| | AVX-512 `libmvec` | 0.1396–0.1401 | 0.0138–0.0166 | 8.4–10.2 |
+| `logf(x) > -1.0f`, 4,096 | Clang 23 with scalar `logf` | 1.3509–1.3608 | 0.0161–0.0178 | 76.2–84.5 |
+| | AVX-512 `libmvec` | 0.7075–0.7149 | 0.0161 | 43.8–44.6 |
+| `expf(x) > 0.5f`, 65,536 | Clang 23 with scalar `expf` | 1.2028–1.2068 | 0.0239–0.0258 | 46.7–50.5 |
+| `exp(x) > 0.5`, 4,096 | Clang 23 with scalar `exp` | 2.0664–2.0689 | 0.0258–0.0288 | 71.7–80.1 |
+| | AVX-512 `libmvec` | 0.8109–0.8121 | 0.0251–0.0293 | 27.7–32.4 |
+| `log(x) > -1.0`, 4,096 | Clang 23 with scalar `log` | 2.1459–2.1991 | 0.0263–0.0290 | 75.4–83.6 |
+| | AVX-512 `libmvec` | 1.1520–1.2019 | 0.0267–0.0291 | 39.5–44.7 |
+| `exp(x) > 0.5`, 65,536 | Clang 23 with scalar `exp` | 2.0656–2.0668 | 0.0426–0.0433 | 47.7–48.5 |
 
-Note: the `log` inputs intentionally span `[-0.25, 2.25]` (including negative
-inputs where `log` returns `NaN`), exposing `libmvec`'s slow lane handler
-(`0.71 ns/el` FP32, `1.18 ns/el` FP64) whereas `as-if-explog` resolves the
-entire domain with a single `vcmpps`/`vcmppd`. On purely positive `exp`/`expf`
-inputs (zero `libmvec` slow paths), `as-if-explog` still achieves `8.4×–10.2×`
-(FP32) and `27.7×–32.4×` (FP64) over AVX-512 `libmvec`.
+These loops do nothing except the comparison, so the ratios are an upper end
+for this rewrite. The baselines compute the whole function. The logarithm
+inputs span [-0.25, 2.25] and include negative values. Their effect on
+`libmvec` was not measured separately, so those rows do not represent
+positive inputs.
 
-- **Physical AMD RDNA 2 GPU benchmark (`make gpu-explog-bench`, `RADV RAPHAEL_MENDOCINO`,
-  PCI `1002:13c0`, 16.78M `expf+logf` pairs, device-local HW timestamps)**:
-  - `explog_gpu_asif.spv` (single-`fcmp` preimages): **`0.0197 ns/pair`**
-    (`p25=0.0197`, `p75=0.0197`), **0 / 65,536** rows mismatched.
-  - `explog_gpu_base.spv` (hardware GLSL `Exp`/`Log` SFU): **`0.0443 ns/pair`**
-    (`p25=0.0443`, `p75=0.0443`), **1 / 65,536** boundary row mismatched.
-  - Result: **`2.24×` faster than AMD hardware transcendental SFU instructions**,
-    while eliminating the SFU's boundary rounding error.
+No archived timing exists for the Vulkan version of these loops.
+[Its driver](../tests/kernels/vulkan_explog.c) checks output words and was
+[found to accept a shader that wrote nothing](verification-tiers.md#reproduced-false-positives)
+before its checks were strengthened.
