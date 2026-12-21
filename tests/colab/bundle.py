@@ -56,6 +56,14 @@ CUBIC = [
     "tests/colab/pilot.py",
 ]
 BATCHES = {
+    "direct": [
+        "kernels/cuda/direct_root.cuh",
+        "tests/colab/pilot.cuh",
+        "tests/colab/root_oracle.h",
+        "tests/colab/direct.cu",
+        "tests/inference/qwen/t4.py",
+        "tests/colab/direct.py",
+    ],
     "cubic": CUBIC,
     "pilot": CUDA,
     "jax": JAX,
@@ -138,6 +146,9 @@ if __name__ == "__main__":
         print(exchange(Path(sys.argv[2])), end="")
     elif sys.argv[1] == "staged":
         print(staged(*sys.argv[2:]), end="")
+    elif sys.argv[1] == "direct":
+        # Export into the caller's directory, outside the temporary build.
+        print(bundle("direct").replace("*sys.argv[1:]", "os.getcwd()"), end="")
     elif sys.argv[1] == "cubic":
         print("""from pathlib import Path
 locations = (Path.cwd(), Path("/content"), Path("/"))
