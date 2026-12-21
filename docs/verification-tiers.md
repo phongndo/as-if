@@ -201,3 +201,35 @@ file-backed RX segment with matching virtual address and file offset.
 These are consistency checks with LLVM's ELF reader and the pinned
 toolchain. They do not model loading, dynamic dispatch or execution.
 The mapped-symbol checks and physical instruction tests are separate.
+
+## A shader that never writes can appear exact
+
+At `cb2c7bfb` compile `tests/kernels/vulkan_cbrt.c` with `clang`, the
+root `FLAGS`, `-march=x86-64 -lvulkan -lm`. Run with `--software build`
+on llvmpipe (LLVM 21.1.8, 256 bits). On the 262,144-word smoke input
+the candidate differed from host `cbrtf` on zero words and the baseline
+on 239,669. In private copies of the two assembled shaders:
+
+* Delete the only `OpStore` in `cbrtf_base.spvasm`. Reassemble and
+  validate for Vulkan 1.1. Now **both** shaders report zero errors
+  and the program exits zero. The baseline inherits the first
+  shader's output because they share the buffer.
+* Restore the baseline and replace `%ziout = OpBitcast %u32 %zires`
+  in `cbrtf_cr.spvasm` by `%ziout = OpCopyObject %u32 %u`. This
+  forwards signaling NaNs including `0x7f800007`. Still zero candidate
+  errors, because the reader accepted any NaN.
+
+This is a failure of the measurement, independent of AVX-512 and
+independent of how closely `cbrtf` approximates a mathematical oracle.
+The smoke grid is not the benchmark workload. The benchmark prints
+a fixed error rate and does not read back its own generated normal
+inputs or the corresponding device-local results. The generated
+interval with `base=0x3f800000` and `N=2^22` is [1,1.5), despite the
+source comment. The CPU Vulkan device on z allows 65,535 groups in
+X, insufficient for the 65,536-group timed and 262,144-group full
+launches. The physical RADV device reports 4,294,967,295, sufficient
+for both. No out-of-limit dispatch was attempted. See the Vulkan
+[dispatch](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdDispatch.html)
+and [timestamp](https://docs.vulkan.org/refpages/latest/refpages/source/VkQueueFamilyProperties.html)
+requirements. Treat the inherited CLM-010 GPU error counts and
+rates as historical observations pending independent checks.
