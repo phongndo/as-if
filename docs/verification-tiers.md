@@ -39,18 +39,18 @@ got CPUs with every feature, started the fixtures and were cancelled at the
 They now have their own job, which needs no AVX-512. A cancelled job supplies no
 verdict.
 
-## Vector math is sampled
+## Vector math is checked by a record
 
-CI does not run the 16-lane AVX-512 functions on every input. When `make check`
-runs, it executes a 188-word regression corpus and its 99,264-word lane panels. A
-sample can miss an error confined to a few inputs near a rounding boundary.
-`make math-core-avx512` samples 2¹⁸ random and boundary inputs for 64 of the 100
-functions. It is a manual target.
+No CI job runs the 16-lane AVX-512 functions on every input. When `make check`
+runs, it executes a 188-word regression corpus and its 99,264-word lane panels.
+Such a sample can miss an error confined to a few inputs near a rounding
+boundary. Changing one coefficient of the vector `atanh` from `3d690c3d` to
+`3d6d0c3d` gives a wrong result on 4 of 2³² inputs, starting at `3e68ae50`.
 
 `make oracle-vector-sweep` compares all 100 functions with the scalar core on all
-2³² inputs. NaNs must be quiet and otherwise agree only by class. The scalar object
-is built with the interval ledgers' compiler flags. The sweep takes hours and runs
-in no CI job.
+2³² inputs and finds that error. NaNs must be quiet and otherwise agree only by
+class. The scalar object is built with the interval ledgers' compiler flags. The
+sweep takes about 12 minutes on 32 threads.
 
 [`make oracle-coverage`](../tests/oracle/targets.mk) runs in the `kernels` suite on
 every runner, and again in `make check`. It executes no AVX-512 math
@@ -58,11 +58,15 @@ function. Among other archives it checks:
 
 - The interval ledgers for the 100 *scalar* functions, each covering every
   binary32 input of one recorded binary.
-- The record of the vector sweep.
+- The [record of the vector sweep](../tests/oracle/evidence/avx512-full.json),
+  made on 2026-12-21 with no difference.
   [`vector_record.py`](../tests/oracle/vector_record.py) requires a zero-mismatch
   line for each function and source hashes equal to the current files. A change to
   a swept source therefore fails until a new sweep is archived. The check cannot
-  show that the sweep ran.
+  show that the sweep ran, and it does not notice a new compiler.
+
+`make math-core-avx512` samples 2¹⁸ inputs for 64 of the functions and times them.
+It is a manual target.
 
 ## Not covered by any hosted job
 

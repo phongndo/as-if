@@ -1,19 +1,15 @@
 /*
- * Compare each 16-lane AVX-512 function with its scalar counterpart in
- * math_core_cr.h, bit for bit apart from NaN payloads. This is not an
- * independent check of the shared tables. tests/oracle checks the scalar
- * functions against interval arithmetic.
- *
- *   default  2^18 random and boundary inputs per function, then timings
- *   --all    all 2^32 inputs per function. Archive the result with
- *            tests/oracle/vector_record.py after changing either header.
+ * Compare 64 of the 16-lane AVX-512 functions with their scalar counterparts
+ * in math_core_cr.h, bit for bit apart from NaN payloads, on 2^18 random and
+ * boundary inputs each. Then time both beside expressions built from libm,
+ * which are not correctly rounded. This is not an independent check of shared
+ * tables. `make oracle-vector-sweep` covers all 100 functions and all inputs.
  */
 
 #define _POSIX_C_SOURCE 200809L
 #define _GNU_SOURCE
 
 #include <math.h>
-#include "../sweep_threads.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -360,87 +356,6 @@ static inline __m512 eval_avx512(FnId fn, __m512 x) {
     }
 }
 
-typedef struct {
-    FnId fn;
-    uint64_t start;
-    uint64_t end;
-    uint64_t errs;
-    uint32_t first_bad_u;
-    uint32_t first_got_u;
-    uint32_t first_exp_u;
-} SweepJob;
-
-static void *sweep_worker(void *arg) {
-    SweepJob *job = (SweepJob *)arg;
-    FnId fn = job->fn;
-    uint64_t errs = 0;
-    uint32_t bad_u = 0, got_u = 0, exp_u = 0;
-    float in[16], out[16];
-    for (uint64_t u = job->start; u < job->end; u += 16) {
-        for (int k = 0; k < 16; ++k) in[k] = asif_mc_u2f((uint32_t)(u + (uint64_t)k));
-        __m512 vx = _mm512_loadu_ps(in);
-        __m512 vy = eval_avx512(fn, vx);
-        _mm512_storeu_ps(out, vy);
-        for (int k = 0; k < 16; ++k) {
-            float ref = eval_scalar(fn, in[k]);
-            if (!same_f32_bits(out[k], ref)) {
-                if (errs == 0) {
-                    bad_u = (uint32_t)(u + (uint64_t)k);
-                    got_u = asif_mc_f2u(out[k]);
-                    exp_u = asif_mc_f2u(ref);
-                }
-                ++errs;
-            }
-        }
-    }
-    job->errs = errs;
-    job->first_bad_u = bad_u;
-    job->first_got_u = got_u;
-    job->first_exp_u = exp_u;
-    return NULL;
-}
-
-static int run_exhaustive_all(int start_fn) {
-    const int nthreads = 16;
-    int fail = 0;
-    printf("=== Exhaustive All-2^32 AVX-512 vs 0-ULP Scalar Sweep (%d functions = %llu inputs) ===\n",
-           FN_COUNT - start_fn, (unsigned long long)(FN_COUNT - start_fn) * (1ULL << 32));
-    for (int f = start_fn; f < FN_COUNT; ++f) {
-        SweepThread th[16];
-        SweepJob jobs[16];
-        uint64_t chunk = (1ULL << 32) / (uint64_t)nthreads;
-        uint64_t t0 = now_ns();
-        for (int t = 0; t < nthreads; ++t) {
-            jobs[t].fn = (FnId)f;
-            jobs[t].start = (uint64_t)t * chunk;
-            jobs[t].end = (uint64_t)(t + 1) * chunk;
-            jobs[t].errs = 0;
-            sweep_start(&th[t], sweep_worker, &jobs[t]);
-        }
-        uint64_t total_errs = 0;
-        uint32_t bad_u = 0, got_u = 0, exp_u = 0;
-        for (int t = 0; t < nthreads; ++t) {
-            sweep_join(&th[t]);
-            if (jobs[t].errs && total_errs == 0) {
-                bad_u = jobs[t].first_bad_u;
-                got_u = jobs[t].first_got_u;
-                exp_u = jobs[t].first_exp_u;
-            }
-            total_errs += jobs[t].errs;
-        }
-        double sec = (double)(now_ns() - t0) * 1e-9;
-        printf("  %-6s: %llu / 4,294,967,296 diffs (%.2f s)",
-               FN_NAMES[f], (unsigned long long)total_errs, sec);
-        if (total_errs) {
-            printf("  FIRST_BAD u=%08x got=%08x exp=%08x FAIL\n", bad_u, got_u, exp_u);
-            fail = 1;
-        } else {
-            printf("  PASS\n");
-        }
-    }
-    return fail;
-}
-
 static int cmp_double(const void *a, const void *b) {
     double da = *(const double *)a, db = *(const double *)b;
     return (da > db) - (da < db);
@@ -622,59 +537,12 @@ static int run_quick_and_bench(void) {
 }
 #endif
 
-int main(int argc, char **argv) {
+int main(void) {
 #if !defined(__x86_64__) || !defined(__AVX512F__)
-    (void)argc; (void)argv;
     printf("math-core-avx512: SKIP (AVX-512F not enabled)\n");
     return 0;
 #else
-    int do_all = (argc > 1 && strcmp(argv[1], "--all") == 0);
-    int do_new = (argc > 1 && strcmp(argv[1], "--new") == 0);
-    int do_aa  = (argc > 1 && strcmp(argv[1], "--asinacos") == 0);
-    int do_sh  = (argc > 1 && strcmp(argv[1], "--sinhcosh") == 0);
-    int do_at  = (argc > 1 && strcmp(argv[1], "--asinhatanh") == 0);
-    int do_el  = (argc > 1 && strcmp(argv[1], "--expm1log1p") == 0);
-    int do_e10 = (argc > 1 && strcmp(argv[1], "--exp10log10") == 0);
-    int do_at2 = (argc > 1 && strcmp(argv[1], "--acoshtan") == 0);
-    int do_es  = (argc > 1 && strcmp(argv[1], "--erfcsinpi") == 0);
-    int do_ct  = (argc > 1 && strcmp(argv[1], "--cospitanpi") == 0);
-    int do_cr  = (argc > 1 && strcmp(argv[1], "--cbrtrsqrt") == 0);
-    int do_2m  = (argc > 1 && strcmp(argv[1], "--exp2m1log2p1") == 0);
-    int do_10m = (argc > 1 && strcmp(argv[1], "--exp10m1log10p1") == 0);
-    int do_itp = (argc > 1 && strcmp(argv[1], "--invtrigpi") == 0);
-    int do_dl4 = (argc > 1 && strcmp(argv[1], "--dl40") == 0);
-    int do_ne  = (argc > 1 && strcmp(argv[1], "--normerfcx") == 0);
-    int do_ei  = (argc > 1 && strcmp(argv[1], "--erfinv") == 0);
-    int do_tr  = (argc > 1 && strcmp(argv[1], "--trillion") == 0);
-    int do_50  = (argc > 1 && strcmp(argv[1], "--fifty") == 0);
-    int do_by  = (argc > 1 && strcmp(argv[1], "--bessely") == 0);
-    int do_bi  = (argc > 1 && strcmp(argv[1], "--besseli") == 0);
-    int do_bk  = (argc > 1 && strcmp(argv[1], "--besselk") == 0);
-    int do_64  = (argc > 1 && strcmp(argv[1], "--core64") == 0);
     int fail = run_quick_and_bench();
-    if (do_all) fail |= run_exhaustive_all(0);
-    else if (do_new) fail |= run_exhaustive_all(6);
-    else if (do_aa)  fail |= run_exhaustive_all(12);
-    else if (do_sh)  fail |= run_exhaustive_all(14);
-    else if (do_at)  fail |= run_exhaustive_all(16);
-    else if (do_el)  fail |= run_exhaustive_all(18);
-    else if (do_e10) fail |= run_exhaustive_all(20);
-    else if (do_at2) fail |= run_exhaustive_all(22);
-    else if (do_es)  fail |= run_exhaustive_all(24);
-    else if (do_ct)  fail |= run_exhaustive_all(26);
-    else if (do_cr)  fail |= run_exhaustive_all(28);
-    else if (do_2m)  fail |= run_exhaustive_all(30);
-    else if (do_10m) fail |= run_exhaustive_all(32);
-    else if (do_itp) fail |= run_exhaustive_all(34);
-    else if (do_dl4) fail |= run_exhaustive_all(37);
-    else if (do_ne)  fail |= run_exhaustive_all(40);
-    else if (do_ei)  fail |= run_exhaustive_all(42);
-    else if (do_tr)  fail |= run_exhaustive_all(44);
-    else if (do_50)  fail |= run_exhaustive_all(47);
-    else if (do_by)  fail |= run_exhaustive_all(50);
-    else if (do_bi)  fail |= run_exhaustive_all(52);
-    else if (do_bk)  fail |= run_exhaustive_all(56);
-    else if (do_64)  fail |= run_exhaustive_all(60);
     printf("math-core-avx512: %s\n", fail ? "FAIL" : "ALL PASS");
     return fail;
 #endif

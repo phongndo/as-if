@@ -76,8 +76,8 @@ archives. It does not repeat the sweeps.
 repository. The run on 2026-12-21 used CORE-MATH revision `df4d068f`, Clang
 23.1.5 and `-O3 -march=x86-64-v3 -ffp-contract=off -fno-fast-math`. It
 compares NaNs by class and requires ours to be quiet. A planted wrong result
-must be caught first. CORE-MATH is not included here, and the log of that run
-is not archived. To repeat it:
+must be caught first. The [log](../tests/oracle/evidence/core-math.txt) is
+archived. CORE-MATH is not included here. To repeat the run:
 
 ```sh
 python3 -B tests/oracle/core_math.py PATH_TO_CORE_MATH
@@ -95,7 +95,7 @@ Matching source does not carry a result from one port to another.
 
 | Port | Contents | What checks it |
 |---|---|---|
-| [AVX-512](../kernels/x86_64/math_core_avx512.h) | 100 functions, 16 lanes. Difficult lanes call the scalar code | `make oracle-regression`: the fixed rows and 99,264 panel elements. `make math-core-avx512`: at least 2¹⁸ inputs for each of 64 functions against the scalar code. Both need AVX-512, so hosted CI runs neither |
+| [AVX-512](../kernels/x86_64/math_core_avx512.h) | 100 functions, 16 lanes. Difficult lanes call the scalar code | [A full sweep](../tests/oracle/evidence/avx512-full.json): all 100 functions equal the scalar code on all 2³² inputs, for one Clang 23.1.5 build on Zen 5. CI rejects a source change without a new sweep. It runs the fixed rows and 99,264 panel elements when the runner has AVX-512 |
 | [NEON](../kernels/aarch64/math_core_neon.h) | 100 functions, 4 lanes | [Recorded runs](math-audit.md) of the reference corpus on an Apple M5 Pro. No CI job executes it |
 | [Metal](../kernels/metal/asif_math_core_cr.metal) | 100 functions | The same corpus on the M5 Pro GPU, safe math mode. No CI job executes it |
 | [CUDA](../kernels/cuda/asif_math_sci_cuda.cu) | exp2, log2, sin, cos, tanh, erf, sincos, rsqrt | CI regenerates the source, checks its stored pairs and runs its scaling helper on the host. The current source has no recorded run on a GPU |

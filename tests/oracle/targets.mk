@@ -63,7 +63,14 @@ build/oracle.vectors: build/oracle $(ORACLE)/cases.py $(ORACLE)/tables.py $(ORAC
 build/oracle-avx512: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
 	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 $< -lm -o $@
 
-.PHONY: oracle-avx512
+# About 12 minutes on 32 threads. Archive the log with vector_record.py.
+build/oracle-vector-sweep: $(ORACLE)/vector_sweep.c build/oracle-candidate.o $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h tests/sweep_threads.h $(ORACLE)/targets.mk
+	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 -pthread $< build/oracle-candidate.o -lm -o $@
+
+.PHONY: oracle-avx512 oracle-vector-sweep
+oracle-vector-sweep: build/oracle-vector-sweep
+	./build/oracle-vector-sweep $$(nproc)
+
 oracle-avx512: build/oracle-avx512 build/oracle.vectors
 	./build/oracle-avx512 <build/oracle.vectors
 
@@ -101,6 +108,7 @@ oracle-coverage:
 	python3 -B tests/oracle/ledgers.py
 	python3 -BO $(ORACLE)/revisions.py --sources-only
 	python3 -BO $(ORACLE)/crosscheck.py --archived
+	python3 -B $(ORACLE)/vector_record.py
 
 ifeq ($(ARCH),x86_64)
 .PHONY: oracle-compare-control

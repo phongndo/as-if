@@ -12,11 +12,10 @@ holds the current status of every result mentioned here.
    identity, and compare the two on the [fixed corpus](tests/oracle/cases.py)
    before attempting a full sweep.
 
-2. Vector functions on every input. CI samples the AVX-512 functions, and
-   the NEON, Metal and CUDA sweeps predate later corrections.
-   *Next step:* run `make math-core-avx512-all`, record it with
-   [`vector_record.py`](tests/oracle/vector_record.py), then repeat the sweep
-   on Arm.
+2. Vector functions on Arm and GPUs. The 100 AVX-512 functions match the
+   scalar core on [every input](tests/oracle/vector_sweep.c). The NEON, Metal
+   and CUDA sweeps predate later corrections and have no tracked log.
+   *Next step:* build the same sweep driver for NEON and archive its record.
 
 3. Poison and undef in the LLVM passes. The [passes](docs/compiler-audit.md)
    are tested and fuzzed. No tool has checked that each rewrite refines the

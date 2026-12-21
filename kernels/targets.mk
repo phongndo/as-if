@@ -99,7 +99,7 @@ build/df_rsqrt-x86_64.o: kernels/x86_64/df_rsqrt.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-df-rsqrt-x86: tests/kernels/df_rsqrt_x86.c build/df_rsqrt-x86_64.o kernels/targets.mk | build
+build/test-df-rsqrt-x86: tests/kernels/df_rsqrt_x86.c tests/kernels/live.h build/df_rsqrt-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/df_rsqrt-x86_64.o -lm -o $@
 
 df-rsqrt-text: proof build/df_rsqrt-x86_64.o build/test-df-rsqrt-x86
@@ -110,7 +110,7 @@ build/df_sqrt-x86_64.o: kernels/x86_64/df_sqrt.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-df-sqrt-x86: tests/kernels/df_sqrt_x86.c build/df_sqrt-x86_64.o kernels/targets.mk | build
+build/test-df-sqrt-x86: tests/kernels/df_sqrt_x86.c tests/kernels/live.h build/df_sqrt-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/df_sqrt-x86_64.o -lm -o $@
 
 df-sqrt-text: proof build/df_sqrt-x86_64.o build/test-df-sqrt-x86
@@ -121,7 +121,7 @@ build/df_div-x86_64.o: kernels/x86_64/df_div.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-df-div-x86: tests/kernels/df_div_x86.c build/df_div-x86_64.o kernels/targets.mk | build
+build/test-df-div-x86: tests/kernels/df_div_x86.c tests/kernels/live.h build/df_div-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/df_div-x86_64.o -lm -o $@
 
 df-div-text: proof build/df_div-x86_64.o build/test-df-div-x86
@@ -132,7 +132,7 @@ build/df_mul-x86_64.o: kernels/x86_64/df_mul.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-df-mul-x86: tests/kernels/df_mul_x86.c build/df_mul-x86_64.o kernels/targets.mk | build
+build/test-df-mul-x86: tests/kernels/df_mul_x86.c tests/kernels/live.h build/df_mul-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/df_mul-x86_64.o -lm -o $@
 
 df-mul-text: proof build/df_mul-x86_64.o build/test-df-mul-x86
@@ -143,7 +143,7 @@ build/df_add-x86_64.o: kernels/x86_64/df_add.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-df-add-x86: tests/kernels/df_add_x86.c build/df_add-x86_64.o kernels/targets.mk | build
+build/test-df-add-x86: tests/kernels/df_add_x86.c tests/kernels/live.h build/df_add-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/df_add-x86_64.o -lm -o $@
 
 df-add-text: proof build/df_add-x86_64.o build/test-df-add-x86
@@ -154,7 +154,7 @@ build/eft_comp_fma-x86_64.o: kernels/x86_64/eft_comp_fma.S kernels/targets.mk | 
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-eft-comp-fma-x86: tests/kernels/eft_comp_fma_x86.c build/eft_comp_fma-x86_64.o kernels/targets.mk | build
+build/test-eft-comp-fma-x86: tests/kernels/eft_comp_fma_x86.c tests/kernels/live.h build/eft_comp_fma-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/eft_comp_fma-x86_64.o -lm -o $@
 
 eft-comp-fma-text: proof build/eft_comp_fma-x86_64.o build/test-eft-comp-fma-x86
@@ -249,7 +249,7 @@ build/power_spec-x86_64.o: kernels/x86_64/power_spec.S kernels/targets.mk | buil
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-power-spec-x86: tests/kernels/power_spec_x86.c build/power_spec-x86_64.o kernels/targets.mk | build
+build/test-power-spec-x86: tests/kernels/power_spec_x86.c tests/kernels/live.h build/power_spec-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/power_spec-x86_64.o -lm -o $@
 
 power-spec-text: proof build/power_spec-x86_64.o build/test-power-spec-x86
@@ -458,7 +458,7 @@ build/rope-x86_64.o: kernels/x86_64/rope.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis
 
-build/test-rope-x86: tests/kernels/rope_x86.c build/rope-x86_64.o kernels/targets.mk | build
+build/test-rope-x86: tests/kernels/rope_x86.c tests/kernels/live.h build/rope-x86_64.o kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f $< build/rope-x86_64.o -lm -o $@
 
 rope-text: proof build/rope-x86_64.o build/test-rope-x86
@@ -954,15 +954,16 @@ rsqrt-cr-full: build/test-rsqrt-cr-scalar build/test-rsqrt-cr
 	./build/test-rsqrt-cr --full-avx512
 	./build/test-rsqrt-cr-scalar --full
 
-build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
 
 .PHONY: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn math-core-cr
+.PHONY: math-core-cr-all math-core-avx512 sci-linalg packed-gemm-vnni packed-gemm-vnni-text
 check: llm-frontiers llm-sampling llm-layernorm layernorm-text llm-paged-attn math-core-cr
 llm-frontiers: build/test-llm-frontiers
 	./build/test-llm-frontiers
 
-build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_sampling.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-sampling: tests/kernels/llm_sampling.c kernels/x86_64/llm_sampling.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_sampling.c build/rmsnorm-x86_64.o -lm -o $@
 
 llm-sampling: build/test-llm-sampling
@@ -981,7 +982,7 @@ layernorm-text: proof build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesSum32 as_if_layernorm_sum32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesVar32 as_if_layernorm_var32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 
-build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c tests/inference/pages.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c tests/inference/pages.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_paged_attn.c build/rmsnorm-x86_64.o -lm -o $@
 
 llm-paged-attn: build/test-llm-paged-attn
@@ -996,14 +997,11 @@ math-core-cr: build/test-math-core-cr
 math-core-cr-all: build/test-math-core-cr
 	./build/test-math-core-cr --all
 
-build/test-math-core-avx512: tests/kernels/math_core_avx512.c kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h tests/sweep_threads.h kernels/targets.mk | build
-	$(ROW_CC) -pthread tests/kernels/math_core_avx512.c -lm -o $@
+build/test-math-core-avx512: tests/kernels/math_core_avx512.c kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h kernels/targets.mk | build
+	$(ROW_CC) tests/kernels/math_core_avx512.c -lm -o $@
 
 math-core-avx512: build/test-math-core-avx512
 	./build/test-math-core-avx512
-
-math-core-avx512-all: build/test-math-core-avx512
-	./build/test-math-core-avx512 --all
 
 build/test-sci-linalg: tests/kernels/sci_linalg.c kernels/x86_64/sci_linalg.h kernels/x86_64/scale_down.h kernels/x86_64/math_core_cr.h kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/sci_linalg.c -lm -o $@

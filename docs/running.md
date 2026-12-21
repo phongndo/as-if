@@ -185,7 +185,7 @@ write a ledger. After an intentional table change run
 `python3 -B tests/oracle/certificates.py --write`, then `make oracle-filters proof`.
 
 After changing the scalar or AVX-512 math header, `make oracle-coverage` fails until
-the [vector sweep](verification-tiers.md#vector-math-is-sampled) is repeated and
+the [vector sweep](verification-tiers.md#vector-math-is-checked-by-a-record) is repeated and
 archived. The sweep compares all 100 AVX-512 functions with the scalar core on every
 input. It needs AVX-512 and takes hours on all cores.
 

@@ -11,9 +11,10 @@ where it was found.
 | Statement | Evidence |
 |---|---|
 | Each of the 100 scalar functions matches this audit's interval oracle on all 2³² inputs | One [ledger per function](../tests/oracle/evidence/full/index.tsv), each for a recorded binary. `make oracle-coverage` checks the ledgers and names any that a source change makes stale. |
-| 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch. The log is not archived. |
+| 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch ([log](../tests/oracle/evidence/core-math.txt)). |
 | The other 64 have been checked by a second implementation | Not done |
-| The AVX-512, NEON, Metal and CUDA versions are correctly rounded | Not established here. They are compared with the scalar functions on the inputs each section names. |
+| The AVX-512 versions are correctly rounded | They equal the scalar functions on [every input](../tests/oracle/evidence/avx512-full.json), for one build on Zen 5. |
+| The NEON, Metal and CUDA versions are correctly rounded | Not established here. They are compared with the scalar functions on the inputs each section names. |
 
 Both comparisons use round-to-nearest and accept any NaN for a NaN. Neither
 is a formal proof. To repeat the second, clone CORE-MATH and run
