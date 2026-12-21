@@ -1,3 +1,4 @@
+test_archives.InventoryTests.test_content_and_coverage
 test_bfone_evidence.BFOneStudy.test_compiler
 test_bfone_evidence.BFOneStudy.test_contract
 test_bfone_evidence.BFOneStudy.test_counts

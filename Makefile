@@ -100,6 +100,7 @@ evidence-math:
 	python3 -B benchmarks/explog_evidence.py
 
 evidence-records:
+	python3 -BO benchmarks/archives.py
 	python3 -B benchmarks/readout_evidence.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only

@@ -262,3 +262,21 @@ The [plan](hypot-plan.md) and [results](../docs/hypot-results.md) cover four
 114 comparisons and 3,420 paired blocks across both link layouts and three
 seeds, along with the non-bit-exact glibc `libmvec` and scalar FP64 rounding
 error controls. Add `--show` to print all range summaries.
+
+## Checking retained bytes
+
+`python3 -BO benchmarks/archives.py` checks every path and byte under
+`benchmarks/evidence/` against [the inventory](archives.sha256), including
+non-timing inputs to the readers. Small timing changes can leave all
+summary statistics intact. Keep the raw records alongside the reader
+checks. Changes to the inventory and to the independent CI receipt in
+`tools/evidence.sha256` require review with the study. To inspect a
+proposed change without modifying either pin, run
+
+```sh
+python3 -BO benchmarks/archives.py --list | diff -u benchmarks/archives.sha256 -
+```
+
+The pins identify local evidence at a revision. They provide no guarantee
+that an observation occurred and no performance guarantee for later sources.
+See [the single-cell failure](../docs/verification-tiers.md#when-a-timing-cannot-fit-in-the-session).
