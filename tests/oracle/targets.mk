@@ -133,3 +133,12 @@ oracle-pairs: build/test-pairs build/scale.pairs
 	./$< <build/scale.pairs
 
 check: scale-df
+
+build/oracle-inverse: $(ORACLE)/inverse.c $(ORACLE)/targets.mk | build
+	clang -std=c11 $(ORACLE_FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@
+
+.PHONY: oracle-inverse
+oracle-inverse: build/oracle-inverse
+	PYTHONPATH=tests/oracle python3 -B -c 'from cases import SOURCE, corrections; [print(f, hex(x), hex(y)) for f,x,y in corrections(SOURCE.read_text()) if f in ("erfinvf","erfcinvf","normcdfinvf")]' | ./build/oracle-inverse
+
+oracle-tables: oracle-inverse

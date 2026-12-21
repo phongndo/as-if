@@ -661,3 +661,8 @@ from `75a79f76` into a temporary build directory. It instruments the
 original paged test, repeats with scoring enabled, and injects a one-bit
 error into an early row of the CUDA host model. See the [observed
 failures](inference-audit.md#two-tests-that-accepted-the-wrong-experiment).
+
+For the [inverse-function midpoint checks](math-audit.md#a-tail-midpoint-in-inverse-erfc)
+run `nix develop .#oracle --command make oracle-inverse`. The table
+audit also invokes it. The standalone check reads the current scalar
+tables and requires MPFR, with no Arb inverse or kernel execution.

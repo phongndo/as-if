@@ -521,3 +521,38 @@ arctangent vectors are also in the scalar regression. The
 [asin](../tests/oracle/evidence/full/asinf.gz) and
 [acos](../tests/oracle/evidence/full/acosf.gz) archives are separate
 full-domain checks at `6121154e`.
+
+## A tail midpoint in inverse erfc
+
+**Refuted** for the inherited scalar all-input claim. At `34247c90` the
+`75a79f76` and `958441d8` scalar tails both return the expansion
+`406d873e + 34000000` (words interpreted as floats). Its exact sum
+`m = 0x1.db0e7dp+1` is halfway between `406d873e` and `406d873f`. The
+final addition correctly chooses the even lower word. The expansion has
+already lost the information needed to choose the upper word.
+
+At `958441d8` this was the only failure in the [512-shard
+scan](../tests/oracle/evidence/erfcinvf-958441d8.txt.gz) of all binary32
+encodings in the scalar build. The uncompressed log has SHA-256
+`9bcd46642b5a07c61838e70f4ce60d84894e07b35071fac6cb481bd437e7513b`,
+binary `9e375dc6fb0b69dc38d478c552b9efa9f964de70b843ad3f96ba1f3f77529b12`.
+Reproduce the failure with `build/oracle erfcinvf 34247c90` at that
+revision. The pre-repair AVX-512 test on z, Apple M5 Pro scalar,
+NEON and Metal trials each gave `406d873e` on the same word. These
+additional checks involve one counterexample, not full device sweeps.
+
+An independent [forward check](../tests/oracle/inverse.c) using MPFR
+at 160 bits establishes the strict inequalities
+`erfc(m) > x > erfc(m + 2^-52)` with outward rounding. Since erfc
+strictly decreases, the inverse lies between m and the next binary64
+midpoint. Thus **even a correctly rounded binary64 inverse** would
+choose m, and converting it to binary32 gives the wrong word.
+Arb independently encloses the inverse between
+`3.71137964725494385920985738` and `3.71137964725494385920985739`.
+
+The same test runs forward midpoint checks on every dictionary entry
+for inverse erf, inverse erfc and inverse normal CDF. At each candidate
+it also requires rejection of both adjacent answers. Its directed
+bounds must separate strictly. Insufficient precision fails the test.
+It neither needs an inverse implementation nor uses the candidate to
+determine which side of an input a boundary falls on.
