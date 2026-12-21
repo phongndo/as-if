@@ -1,7 +1,7 @@
-"""Isolate the exact SPIR-V scale2d source with a word-level caller."""
+"""Call the SPIR-V scale, square root and reciprocal helpers on raw words."""
 
+import argparse
 import re
-import sys
 from pathlib import Path
 
 HEADER = """OpCapability Shader
@@ -49,9 +49,7 @@ OpBranchConditional %valid %run %end
 %address = OpAccessChain %pw %src %zero %i
 %raw = OpLoad %u32 %address
 %x = OpBitcast %f32 %raw
-%k = OpUMod %u32 %i %shifts
-%shift = OpBitcast %s32 %k
-%y = OpFunctionCall %f32 %scale2d %x %shift
+@OPERATION@
 %res = OpBitcast %u32 %y
 %target = OpAccessChain %pw %out %zero %i
 OpStore %target %res
@@ -61,19 +59,41 @@ OpReturn
 OpFunctionEnd"""
 
 
-def extract(path):
+def extract(path: Path, operation: str) -> None:
+    print(HEADER)
+    if operation != "scale2d":
+        print(path.read_text())
+        print(
+            CALLER.replace(
+                "@OPERATION@", f"%y = OpFunctionCall %f32 %rn_{operation} %x"
+            )
+        )
+        return
+
     source = path.read_text()
     start = source.index("%fn_s2d")
     end = source.index("OpFunctionEnd", start) + len("OpFunctionEnd")
     body = source[start:end]
     used = set(re.findall(r"%\w+", body))
-    print(HEADER)
     for line in source[:start].splitlines():
         if "OpConstant " in line and line.split()[0] in used:
             print(line)
     print(body)
-    print(CALLER)
+    print(
+        CALLER.replace(
+            "@OPERATION@",
+            """%k = OpUMod %u32 %i %shifts
+%shift = OpBitcast %s32 %k
+%y = OpFunctionCall %f32 %scale2d %x %shift""",
+        )
+    )
 
 
 if __name__ == "__main__":
-    extract(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("path", type=Path)
+    parser.add_argument(
+        "--operation", choices=("scale2d", "sqrt", "reciprocal"), default="scale2d"
+    )
+    args = parser.parse_args()
+    extract(args.path, args.operation)

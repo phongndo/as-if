@@ -1,4 +1,4 @@
-/* Smoke test only. Keep the host-visible buffers out of performance claims. */
+/* Word comparison only. Keep the host-visible buffers out of performance claims. */
 #ifdef AS_IF_VECTOR_HEADER
 #include AS_IF_VECTOR_HEADER
 #else
@@ -11,6 +11,7 @@ static inline uint32_t expected_word(uint32_t i, uint32_t x) {
 #endif
 #endif
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <vulkan/vulkan.h>
@@ -32,6 +33,16 @@ static void require(int ok, const char *why) {
 
 #ifdef AS_IF_CAPTURE
 #include "vulkan_capture.h"
+#endif
+
+#ifdef AS_IF_WORD_INTERVAL
+static uint64_t endpoint(const char *s) {
+    char *end;
+    uint64_t n = strtoull(s, &end, 16);
+    require(*s && !*end && n <= (1ULL << 32) && n % vector_count == 0,
+            "hex endpoint outside [0,100000000] or unaligned to batch size");
+    return n;
+}
 #endif
 
 static VkShaderModule load_shader(VkDevice device, const char *path) {
@@ -95,10 +106,34 @@ int main(int argc, char **argv) {
     const uint32_t groups = ((all ? chunk : vector_count) + 63)/64 + 1;
     const uint32_t stride = groups * 64;
 #else
+    uint64_t lo = 0, hi = vector_count;
+    int contiguous = 0;
+#ifdef AS_IF_WORD_INTERVAL
+    volatile float smallest = 0x1p-126f;
+    float half = smallest * 0.5f;
+    uint32_t half_bits;
+    memcpy(&half_bits, &half, sizeof(half_bits));
+    require(fegetround() == FE_TONEAREST && half_bits == 0x00400000u &&
+            expected_word(0, 0x007fffffu) != expected_word(0, 0),
+            "expected RN-even with gradual underflow");
+    if (argc >= 5 && !strcmp(argv[argc-3], "--words")) {
+        lo = endpoint(argv[argc-2]);
+        hi = endpoint(argv[argc-1]);
+        require(lo < hi, "empty word interval");
+        contiguous = 1;
+        argc -= 3;
+    }
+#endif
     int software = argc == 3 && !strcmp(argv[2], "--software");
     require(argc == 2 || software, "usage: test-vulkan FILE.spv [--software]");
     const uint32_t api = VK_API_VERSION_1_1;
+#ifdef AS_IF_WORD_INTERVAL
+    enum { groups = (vector_count + 63) / 64 + 1, stride = groups * 64 };
+    const uint32_t sentinel = 0xffffffffu;  /* not an RN result (canonical NaN) */
+#else
     enum { groups = (vector_count + 63) / 64, stride = groups * 64 };
+    const uint32_t sentinel = 0xdeadbeefu;
+#endif
 #endif
     VkInstance instance;
     VkInstanceCreateInfo ic = {
@@ -143,7 +178,7 @@ int main(int argc, char **argv) {
     vkGetPhysicalDeviceMemoryProperties(physical, &mem);
     VkMemoryPropertyFlags flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-#ifdef AS_IF_CAPTURE
+#if defined(AS_IF_CAPTURE) || defined(AS_IF_WORD_INTERVAL)
     /* The exhaustive diagnostic reads back 32 GiB on the host per pipeline. */
     flags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
 #endif
@@ -188,10 +223,6 @@ int main(int argc, char **argv) {
     VK(vkCreateDescriptorSetLayout(device, &lc, NULL, &layout));
 #ifndef AS_IF_CAPTURE
     uint32_t *src = mapped, *dst = src + stride;
-    for (uint32_t i = 0; i < stride; i++) {
-        src[i] = i < vector_count ? vector_word(i) : 0;
-        dst[i] = 0xdeadbeef;
-    }
     VkDescriptorPool pool;
     VkDescriptorPoolCreateInfo pc = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
@@ -276,23 +307,36 @@ int main(int argc, char **argv) {
     VkSubmitInfo submit = {
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmd,
     };
-    VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
-    VK(vkQueueWaitIdle(queue));
-    unsigned wrong = 0;
-    for (uint32_t i = 0; i < stride; i++) {
-        uint32_t x = i < vector_count ? vector_word(i) : 0;
-        uint32_t want = i < vector_count ? expected_word(i, x) : 0xdeadbeef;
-        if (src[i] != x || dst[i] != want) {
-            if (wrong++ < 5)
-                fprintf(stderr, "lane=%u input=%08x source=%08x result=%08x expected=%08x\n",
-                    i, x, src[i], dst[i], want);
+    for (uint64_t base = lo; base < hi; base += vector_count) {
+        for (uint32_t i = 0; i < stride; ++i) {
+            src[i] = i >= vector_count ? 0 : contiguous ? (uint32_t)base + i : vector_word(i);
+            dst[i] = sentinel;
+        }
+        VK(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE));
+        VK(vkQueueWaitIdle(queue));
+        unsigned wrong = 0;
+        for (uint32_t i = 0; i < stride; i++) {
+            uint32_t x = i >= vector_count ? 0 : contiguous ? (uint32_t)base + i : vector_word(i);
+            uint32_t want = i < vector_count ? expected_word(i, x) : sentinel;
+            if (src[i] != x || dst[i] != want) {
+                if (wrong++ < 5)
+                    fprintf(stderr, "lane=%u input=%08x source=%08x result=%08x expected=%08x\n",
+                        i, x, src[i], dst[i], want);
+            }
+        }
+        if (wrong) {
+            fprintf(stderr, "wrong=%u of %d test lanes plus %u canaries\n",
+                    wrong, vector_count, stride - vector_count);
             failed = 1;
+            break;
         }
     }
-    if (failed) fprintf(stderr, "wrong=%u of %d test lanes plus %u canaries\n",
-                        wrong, vector_count, stride - vector_count);
-    if (!failed) printf("Vulkan: %d encodings matched; %d canaries intact\n",
-                        vector_count, stride - vector_count);
+    if (!failed && contiguous)
+        printf("Vulkan: [%08" PRIx64 ",%08" PRIx64 ") checked=%" PRIu64 "\n",
+               lo, hi, hi-lo);
+    if (!failed && !contiguous)
+        printf("Vulkan: %d encodings matched; %d canaries intact\n",
+               vector_count, stride - vector_count);
     vkDestroyDescriptorPool(device, pool, NULL);
 #endif
     vkDestroyCommandPool(device, commands, NULL);

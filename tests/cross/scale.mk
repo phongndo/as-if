@@ -34,3 +34,23 @@ scale-sources:
 	python3 -B tools/gen_cuda_math_sci.py --check
 
 check: scale-sources scale-cuda-host scale-vulkan-soft
+
+build/rn32-%.spv: kernels/vulkan/rn32.spvinc tests/cross/scale_spirv.py tests/cross/scale.mk | build
+	python3 -B tests/cross/scale_spirv.py $< --operation $* >$@.s
+	spirv-as --target-env vulkan1.1 $@.s -o $@
+	spirv-val --target-env vulkan1.1 $@
+
+build/test-rn32-%: tests/kernels/vulkan.c tests/cross/rn32_vectors.h tests/cross/scale.mk | build
+	clang $(FLAGS) -DAS_IF_VECTOR_HEADER='"../cross/rn32_vectors.h"' \
+	    -D$(if $(filter sqrt,$*),RN_SQRT,RN_RECIPROCAL) $< -lvulkan -lm -o $@
+
+RN32_OPS := sqrt reciprocal
+.PHONY: rn32-vulkan rn32-vulkan-soft
+rn32-vulkan rn32-vulkan-soft: $(foreach op,$(RN32_OPS),build/test-rn32-$(op) build/rn32-$(op).spv)
+	@set -eu; for op in $(RN32_OPS); do \
+	    echo $$op; \
+	    VK_DRIVER_FILES=$(call ICD,$(if $(filter rn32-vulkan-soft,$@),lvp,radeon)) \
+	        build/test-rn32-$$op build/rn32-$$op.spv $(if $(filter rn32-vulkan-soft,$@),--software); \
+	done
+
+check: rn32-vulkan-soft
