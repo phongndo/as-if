@@ -893,9 +893,8 @@ tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py kernels/tpu
 	python3 kernels/tpu/asif_smol_tpu.py --dry-run-stdlib
 	python3 kernels/tpu/asif_scilin_tpu.py --dry-run-stdlib
 
-colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py
-	python3 -m py_compile kernels/tpu/asif_tpu_v6e.py tools/gen_colab_notebooks.py
-	python3 -c 'import json; [json.load(open(p)) for p in ("colab/nvidia_h100_suite.ipynb", "colab/tpu_v6e_suite.ipynb")]'
+colab-check: tools/gen_colab_notebooks.py kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py kernels/tpu/binary32_jax.py
+	python3 -B tools/gen_colab_notebooks.py --check
 
 .PHONY: test-discover
 check: test-discover

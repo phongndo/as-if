@@ -487,3 +487,15 @@ both model files, run
 make build/smol-words
 PYTHON=$PWD/.local/jax/bin/python taskset -c 14,15 sh tests/inference/check-jax.sh
 ```
+
+### Accelerator records
+
+```sh
+jj file show -r 75a79f76 docs/accelerators.md
+jj file show -r 75a79f76 kernels/cuda/asif_h100.cu | sed -n '195,210p;592,607p'
+make cuda-ptx-check tpu-dryrun colab-check lint
+```
+
+[Evidence limits](accelerators.md) apply even when the checks pass.
+After changing embedded sources, use `python3 -B tools/gen_colab_notebooks.py`
+to regenerate the templates locally.
