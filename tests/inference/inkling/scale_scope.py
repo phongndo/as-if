@@ -5,8 +5,15 @@ import re
 import subprocess
 from pathlib import Path
 
-ENDPOINTS = b"NV Q8 shifted endpoints=3072\n"
-CALLS = ["probe_late", "probe_split", "probe_matrix", "probe_mode"]
+ENDPOINTS = b"NV Q8 shifted endpoints=8192\n"
+CALLS = [
+    "probe_late",
+    "probe_split",
+    "probe_matrix",
+    "probe_interleave",
+    "probe_grouped",
+    "probe_mode",
+]
 
 
 def require(ok, msg):
@@ -75,7 +82,7 @@ def inspect(asm, path):
         key = labels[address]
         chunk = bodies[address]
         # Local symbols from different objects can have identical names.
-        if key == "probe_matrix" and chunk[0].startswith("jmp"):
+        if key in {"probe_matrix", "probe_grouped"} and chunk[0].startswith("jmp"):
             addr = target(chunk[0])
             require(
                 labels[addr].startswith(
@@ -91,8 +98,11 @@ def inspect(asm, path):
         if key == "probe_mode":
             require(any(s.startswith("vmul") for s in chunk), "no mode control")
         else:
-            for op in ("vcvtph2ps", "vpdpbusd", "vfmadd"):
-                require(sum(s.startswith(op) for s in chunk) == 2, (path, key, op))
+            inventory = (2, 5, 8) if key == "probe_grouped" else (2, 2, 2)
+            for op, n in zip(
+                ("vcvtph2ps", "vpdpbusd", "vfmadd"), inventory, strict=True
+            ):
+                require(sum(s.startswith(op) for s in chunk) == n, (path, key, op))
 
 
 if __name__ == "__main__":

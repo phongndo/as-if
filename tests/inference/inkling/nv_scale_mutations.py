@@ -22,11 +22,17 @@ FMA_HI = "    return _mm256_fmadd_ps(_mm512_extractf32x8_ps(value, 1), _mm512_ex
 MUTATIONS = {
     "wrong-scope": (ENDPOINT, SET + "\n" + LATE, LATE + "\n" + SET, ""),
     "one-mode": (ENDPOINT, "modes[i]", "modes[0]", "seen == 15"),
+    "row-reuse": (
+        KERNEL,
+        "_mm512_set1_epi32(4 * k)",
+        "_mm512_set1_epi32(0 * k)",
+        "!memcmp(y + k + 4, &scaled, 4)",
+    ),
     "bad-control": (
         PROBE,
         "in[0] * 0.5f",
         "in[0] * 0.25f",
-        "!memcmp(y + 3, control, sizeof control)",
+        "!memcmp(y + 8, control, sizeof control)",
     ),
     "late": (KERNEL, "0x1p7f * sum", "0x1p6f * sum", COMPARE),
     "split": (KERNEL, "_mm_set1_ps(0x1p7f)", "_mm_set1_ps(0x1p8f)", COMPARE),
@@ -177,7 +183,7 @@ def main():
                     print("rejected", name, flush=True)
                     continue
             scale = name == "scale-omission"
-            endpoint = name in {"one-mode", "bad-control"}
+            endpoint = name in {"one-mode", "bad-control", "row-reuse"}
             args = ["./direct"]
             if scale or endpoint:
                 args.append("shifted" if endpoint else "scales")

@@ -7,5 +7,7 @@
 void probe_late(const uint8_t *w, const uint8_t *x, float *y);
 void probe_split(const uint8_t *w, const uint8_t *x, float *y);
 int probe_matrix(const uint8_t *w, const uint8_t *x, float *y);
+void probe_interleave(const uint8_t *w, const uint8_t *x, float *y);
+int probe_grouped(const uint8_t *w, const uint8_t *x, float *y);
 void probe_mode(const float *in, float *out);
 #endif

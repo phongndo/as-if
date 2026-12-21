@@ -717,7 +717,7 @@ order. Discard the non-default-mode and exception observations from
 this test at this revision. The independently invoked full dot and
 scale-pair checks use the default environment.
 
-The corrected harness calls the three kernels and a mode-sensitive
+The corrected harness calls the shifted kernels and a mode-sensitive
 control through [separate external functions](../tests/inference/nv_scale_probe.c)
 without LTO. The control multiplies the least normal by one half and
 the resulting subnormal (supplied independently) by two. In these
@@ -728,7 +728,7 @@ status. Other exception flags are outside the contract.
 
 `make nvfp4-scope` inspects the two optimized x86 executables without
 running them. [The reader](../tests/inference/inkling/scale_scope.py)
-requires the four calls in order between the control write and status
+requires the expected calls in order between the control write and status
 read, checks the conversion, dot and FMA inventory, and rejects a
 missing call. This joined the Linux portable tier. It checks a pinned
 instruction pattern, leaving dataflow, branches in the callees and ABI
@@ -744,7 +744,7 @@ GCC 16.2 preserved two local definitions named
 `asif_nv_scale_matrix.constprop.0` after linking the grouped variant.
 One comes from each translation unit. The initial inspection script
 keyed definitions by name and rejected this valid program. To reproduce
-with the grouped variant in the checkout, run
+with the grouped variant at `59d1f095`, run
 
 ```sh
 make -j1 build/nvq8-direct build/nvq8-direct-gcc
@@ -760,3 +760,10 @@ On z the addresses were 0x68c0 and 0x7040. The probe tail-called
 The corrected reader indexes disassembly by address and checks the
 label on every direct call or followed tail jump. It then checks the
 instruction inventory in the body selected by that address.
+
+The grouped call now receives four different scale codes at the
+selected position. For unit magnitudes its four answers have distinct
+bits even at the smallest scales. Reusing row zero's factor for all
+four rows passes a constant-row comparison and fails this test.
+The extended run checks 8,192 result words per build, including the
+four grouped outputs and the separate row interleave.
