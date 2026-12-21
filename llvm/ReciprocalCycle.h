@@ -57,12 +57,14 @@ private:
       return false;
     Type *T = Outer.getType();
     Type *E = T->getScalarType();
-    if (isa<ScalableVectorType>(T) || !(E->isFloatTy() || E->isDoubleTy() ||
-                                        E->isHalfTy() || E->isBFloatTy()))
+    // A new scalar bfloat freeze can introduce a flushing narrowing
+    // even before a shared first quotient (reciprocal_cycle_bf16.ll).
+    if (isa<ScalableVectorType>(T) ||
+        !(E->isFloatTy() || E->isDoubleTy() || E->isHalfTy()))
       return false;
     auto *F = Outer.getFunction();
     if (F->getDenormalMode(E->getFltSemantics()) != DenormalMode::getIEEE() ||
-        ((E->isHalfTy() || E->isBFloatTy()) &&
+        (E->isHalfTy() &&
          F->getDenormalMode(APFloat::IEEEsingle()) != DenormalMode::getIEEE()))
       return false;
     auto *A = dyn_cast_if_present<ConstantFP>(
