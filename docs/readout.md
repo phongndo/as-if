@@ -51,6 +51,12 @@ the unhooked `readout-plain` stream and `readout-sanitize` under ASan/UBSan):
 | Finite SwiGLU & RMSNorm integer models | [AsIf/X86/Activation.lean](../AsIf/X86/Activation.lean), [AsIf/X86/Mean.lean](../AsIf/X86/Mean.lean) | `make proof replay` |
 | All 74 distinct 49,152-word score rows (3,637,248 logit words) | Generated `build/CheckReadoutRows.lean` (`Packed.correct`, audited & freshly replayed by `leanchecker --fresh`) | `make readout-certs` |
 | 12 competing gate/down/final BF16 dot pairs (24 reductions) | Generated `build/CheckReadoutDots.lean` (`Direct.row_eq` / `Direct.single_eq`, freshly replayed by `leanchecker --fresh`) | `make readout-certs` |
-| ELF SwiGLU constants & GGUF tensor offsets | [tools/check_readout_bindings.py](../tools/check_readout_bindings.py): binds all 13 `.rodata` constants in `ggml_vec_swiglu_f32` (`libggml-cpu.so`) to `Activation.lean` and all 6 GGUF v3 tensor offsets/shapes to `smol-bf16.gguf` | `make readout-bindings` |
+| ELF SwiGLU constants and GGUF tensor offsets | [Pinned reader](../tools/check_readout_bindings.py) checks the 494-byte function image and its 13 register-specific prologue broadcasts against reflected Lean operand equations. It checks six GGUF readout offsets and shapes under a file digest. [Mutation coverage](verification-tiers.md) | `make readout-bindings` |
 | Lossless offline archive replay & mutation tests | [benchmarks/readout_evidence.py](../benchmarks/readout_evidence.py) (`readout.xz` + `readout-edits.xz`, 107,130,104 + 3,708,240 B, `TRACE_HASH` `04e569be…`, `PLAIN_HASH` `2fa085a8…`) + [test_readout_evidence.py](../benchmarks/test_readout_evidence.py) | `make evidence bench-test` |
 | Multi-worker / dual-layout / sanitizer controls | `build/team`, `build/team-alt` (1, 2, 4, 8 workers), `build/team-sanitize` (1, 4 workers): stock reproduces `28 ↔ 77` & `1764 ↔ 23`; verified row-order modes (`S/2/R/V/U`) match bit-for-bit across `mask=2`, `mask=3`, and all worker counts | `make readout-team` |
+
+The operand equations concern the activation model. The ELF tests
+pin a particular body and check its data references. Neither proves
+control flow, the instruction sequence, runtime relocation, the
+exceptional branch, the scalar tail or the selection of this function
+by the model runtime. A new library layout requires review.
