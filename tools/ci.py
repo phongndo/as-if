@@ -98,9 +98,12 @@ BY_TARGET = {
         "LLVM reciprocal root driver rejected simulated success with zero workers",
     ),
     "pin-decoded": (
-        "PinMerge Lean and ELF slices matched, mutation rejected for both programs",
+        "PinMerge Lean, row and flag probe slices matched, mutation rejected for both programs",
     ),
-    "pin-status": ("PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",),
+    "pin-status": (
+        "PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",
+        "PinMerge slice cases=3112960 clean-status differences=16352 all signaling",
+    ),
     "pin-mir": (
         "PinMerge preserved the Clang status observer on a finite seed",
         "PinMerge rejected shared constant drift with unchanged instructions",

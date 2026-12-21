@@ -26,10 +26,13 @@ ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: pin-mir
 .PHONY: pin-status
 check: pin-status
-pin-status: $(PIN_PASS)
+build/pin-flags: tests/llvm/pin_flags.c tests/llvm/pin_flags.S $(PIN_DEPS) | build
+	clang $(FLAGS) tests/llvm/pin_flags.c tests/llvm/pin_flags.S -o $@
+pin-status: $(PIN_PASS) build/pin-flags
 	python3 -BO tests/llvm/pin_status.py
+	./build/pin-flags
 .PHONY: pin-decoded
 check portable-proof: pin-decoded
-pin-decoded: proof build/nvqd-row.o build/pin-row.o build/pin-merge.o
+pin-decoded: proof build/pin-flags build/nvqd-row.o build/pin-row.o build/pin-merge.o
 	python3 -BO tests/llvm/pin_bytes.py
 endif
