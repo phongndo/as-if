@@ -1,6 +1,10 @@
 """Break the semantic checks independently of the outer archive pin."""
 
 import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
 import unittest
 
 import mean_evidence
@@ -54,6 +58,54 @@ class OrderedMean(unittest.TestCase):
         self.reject("artifact hashes")
         with self.assertRaisesRegex(ValueError, "historical source differs"):
             mean_evidence.current(self.files)
+
+    def test_readonly_header(self):
+        # Nix store files are read-only. Run the real staging recipe with
+        # a local substitute digest. Model the first, read-only copy too.
+        data = b"/* test header */\n"
+        mk = (
+            Path(__file__)
+            .with_name("mean.mk")
+            .read_text()
+            .replace(
+                "b9d78326a718c78caadb2d64663026853f3995587bbce6faf1a35baf1057cbc1",
+                record.digest(data),
+            )
+        )
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            src = root / "ggml.h"
+            dst = root / "build/mean-abi/ggml.h"
+            src.write_bytes(data)
+            src.chmod(0o444)
+            dst.parent.mkdir(parents=True)
+            dst.write_bytes(b"stale")
+            dst.chmod(0o444)
+
+            def stage():
+                return subprocess.run(
+                    ["make", "-f", "-", "mean-abi", "GGML_INCLUDE=."],
+                    cwd=d,
+                    input=mk,
+                    text=True,
+                    capture_output=True,
+                    env={
+                        k: v
+                        for k, v in os.environ.items()
+                        if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")
+                    },
+                    timeout=10,
+                )
+
+            for _ in range(2):
+                result = stage()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(dst.read_bytes(), data)
+                self.assertEqual(src.stat().st_mode & 0o777, 0o444)
+            src.unlink()
+            src.write_bytes(b"corrupt")
+            self.assertNotEqual(stage().returncode, 0)
+            self.assertEqual(dst.read_bytes(), data)
 
     def test_repeated_order(self):
         import mean
