@@ -173,6 +173,9 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "PinMerge MXCSR blocked 1.0 with invalid vs 1.0 without",
         "PinMerge slice cases=3112960 clean-status differences=16352 all signaling",
     ),
+    "byte-lookup-llvm": (
+        "ByteLookup 434 of 864 programs, 105 guards, three widths, Clang disassembly",
+    ),
     "pin-mir": (
         "PinMerge preserved the Clang status observer on a finite seed",
         "PinMerge rejected shared constant drift with unchanged instructions",

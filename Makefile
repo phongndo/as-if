@@ -150,6 +150,7 @@ include benchmarks/nv_q8.mk
 include benchmarks/nv_q8_direct.mk
 include benchmarks/mean.mk
 include llvm/pin.mk
+include llvm/byte_lookup.mk
 include llvm/ordered.mk
 include llvm/ordered_sum.mk
 include benchmarks/ordered.mk
