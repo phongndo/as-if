@@ -43,3 +43,24 @@ the saved multiplies.
   from 10,000 block resamples per cell. Report regressions and variation
   across layouts and prompts, without pooling shared observations.
   Do not use cloud or shared-runner timing as a gate.
+
+## Repetition with independent sessions per link order
+
+At `faf38048` both full sessions passed the prespecified activity and
+scheduler checks. An additional accounting check from the shared-offset
+study rejected them. Measured duration differed from the total recorded
+ticks on one **other** logical CPU by more than 80 ms. The cause is
+unresolved. These differences alone do not show interference on CPU 14.
+
+| Session | Elapsed ns | CPU | Total / busy ticks | Excluded archive SHA-256 |
+|---|---:|---:|---:|---|
+| 1 | 46,756,909,813 | 3 | 4667 / 12 | `e04fa2e4762c2dc4f55c96fba3ccc1d0902223254a7c3153cd9778b65bd3822f` |
+| 2 | 46,757,546,655 | 4 | 4667 / 19 | `d81b363c05201870266a3d0ae29d0193abba96dceb9f5d29c1c2cb297ea0d919` |
+
+Keep both excluded. To reduce the accounting interval, repeat with each
+link order in its own process, primary then reverse. Use the same binaries,
+workloads, seed order, sample counts and comparison labels. Before using
+an estimate require both sessions to pass all earlier checks, plus the
+same accounting check on every logical CPU and equality of all timed
+binary digests to the first run. Do not retry by choosing a faster run.
+Retain a failure even if a successful recording follows.
