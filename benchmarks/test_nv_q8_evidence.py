@@ -1,0 +1,58 @@
+"""Changing the comparison contract or the captured trace must fail independently of the archive pin."""
+
+import json
+import unittest
+
+import nv_q8_evidence as evidence
+import record
+
+
+class DotStudies(unittest.TestCase):
+    def setUp(self):
+        self.plan = evidence.PLANS[0]
+        self.files = record.load(evidence.ROOT / "nvq.tar.gz")
+        self.data = json.loads(self.files["manifest.json"])
+        self.rows = self.data["runs"]
+        self.key = "nvq-up-hot-ggml-vs-x86-s11"
+
+    def check_bad(self, reason):
+        self.files["manifest.json"] = json.dumps(self.data).encode()
+        with self.assertRaisesRegex(ValueError, reason):
+            evidence.study(self.plan, self.files)
+
+    def test_wrong_tree(self):
+        wrong = self.rows["nvq-up-hot4-half-vs-lift-s11"]
+        correct = self.rows[self.key]
+        self.assertEqual(wrong["input_sha256"], correct["input_sha256"])
+        self.assertNotEqual(wrong["output_sha256"], correct["output_sha256"])
+        # Change the manifest and both CSV outputs consistently.
+        path = self.key + ".csv"
+        self.files[path] = self.files[path].replace(
+            correct["output_sha256"].encode(), wrong["output_sha256"].encode()
+        )
+        correct["output_sha256"] = wrong["output_sha256"]
+        self.check_bad("oracle output")
+
+    def test_substitute_capture(self):
+        self.rows[self.key]["input_sha256"] = self.rows[self.key[:-2] + "47"][
+            "input_sha256"
+        ]
+        self.check_bad("oracle input")
+
+    def test_removed_pack(self):
+        for key in tuple(self.rows):
+            if "-pack-" in key:
+                del self.rows[key]
+                del self.files[key + ".csv"]
+        self.check_bad("missing or extra comparisons")
+
+    def test_wrong_source(self):
+        self.data["artifacts"]["kernels/x86_64/nv_q8.h"] = "0" * 64
+        self.check_bad("artifact hashes")
+        with self.assertRaisesRegex(ValueError, "historical source differs"):
+            evidence.current(self.files)
+
+    def test_short_window(self):
+        evidence.exclusion()
+        self.data["windows"][0]["elapsed_ns"] = 499_999_999
+        self.check_bad("invalid activity counters")
