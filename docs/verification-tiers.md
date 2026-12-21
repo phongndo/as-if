@@ -159,3 +159,14 @@ inline guards and those retaining a call. These structural checks
 cannot prove general equivalence. The separate grid tests check
 numerical answers. The longer inherited native sweeps do not have
 this per-function check.
+
+## Testing the portable CPU assumption
+
+At `63ec4e57` run `make build/scalar-isa` on z, then
+`qemu-x86_64 -cpu qemu64,-lahf_lm build/scalar-isa` with QEMU user
+11.1.2 from the pinned cross shell. This emitted zero rows and exited
+132 (illegal instruction). The test used `sahf` to set two flags
+before testing even the simplest scalar operations. That instruction
+is optional in long mode. The unmodified binary on the Ryzen 9950X
+emitted 1,024 rows, SHA-256
+`7511938be4120371a1848cea5219ebaac9c8847c161c06890f566fe966d0b74b`.
