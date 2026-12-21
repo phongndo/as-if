@@ -79,3 +79,38 @@ workload as the new primary comparison.
   new all-word sweep and the integer grid check before measuring.
   Label this follow-up separately since it responds to the first
   trial's outcome.
+
+## Third x86 test with automatic LLVM lowering
+
+The second trial used explicit intrinsics. Can the fixup gain survive
+in unannotated C? The primary comparison is ordinary Clang 23.1.5
+versus the [late pass](../llvm/UpInverse.h) on 4,096 hot inputs.
+Use the [same optimized IR](../experiments/root/inverse.mk) and
+`llc -O3` with and without the pass. Check the control text against
+direct Clang output. Also compare against ordinary GCC 16.2.0 on the
+same source for every case. Inspect the vector width and tails of
+all three arms. Include the first trial's unrolled native AVX-512
+control on hot, wide and streaming inputs. No vectorization hints on
+the new source, no forced preferred width for Clang or GCC.
+
+* Otherwise use the first protocol, with the same CPU, flags, order
+  randomization, 30 blocks, three seeds, monitor thresholds, checks
+  and two opposite link orders. Verify the compiled loops on every
+  binary32 word for the map before timing. Require rejection of a
+  mutation using nearest for the first update.
+* Map workloads use 16, 259, 4,096 hot (aligned and at a one-float
+  offset), 4,096 wide, 4,096 with random zero lanes, 4,096 with
+  every sixteenth input zero and 16,777,216 streaming inputs. Add
+  4,096 random positive subnormals. Use one scalar dependent chain
+  of 4,096 as a control for layout effects on unchanged loops.
+* Compare normalization of 4,096 separate-component 3D vectors
+  with the same input generator as before. Add a softened pair
+  force contribution on 4,096 such displacements with positive
+  masses, `d = ((x²+y²)+z²)+2^-16`, `r = 1/sqrt(d)`, followed by
+  `((mass*r)*r)*r` and three component multiplies. No reduction,
+  position update or complete simulation. In each case the unit is
+  one 3D vector. All comparisons require identical output bytes.
+* Compilation and setup are excluded. Test this as an explicitly
+  selected late pass on known workloads. A default cost model will
+  require further work, especially if unmodified control loops show
+  substantial layout effects.
