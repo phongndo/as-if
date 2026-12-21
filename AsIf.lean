@@ -189,6 +189,8 @@ import AsIf.Optimizations.NVRound
 import AsIf.Optimizations.NVScale
 import AsIf.Optimizations.NVMinimal
 import AsIf.Optimizations.Anchor
+import AsIf.Optimizations.AnchorTie
+import AsIf.Optimizations.AnchorFMA
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
