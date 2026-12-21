@@ -200,6 +200,7 @@ import AsIf.Optimizations.SignedDistance
 import AsIf.Optimizations.SignedGuard
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
+import AsIf.Optimizations.Striped
 import AsIf.Optimizations.OrderedStripes
 import AsIf.Optimizations.MeanRank
 import AsIf.Optimizations.CastWindow
