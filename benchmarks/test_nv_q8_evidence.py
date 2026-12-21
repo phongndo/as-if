@@ -82,3 +82,18 @@ class DotStudies(unittest.TestCase):
             record.load(evidence.ROOT / "nvpm.tar.gz")["manifest.json"]
         )["libraries"]
         self.check_bad("library hashes")
+
+    def test_skip_prefix(self):
+        self.load(evidence.EDGES[0])
+        for key in tuple(self.rows):
+            if "-64-hot-" in key:
+                del self.rows[key]
+                del self.files[key + ".csv"]
+        self.check_bad("missing or extra comparisons")
+
+    def test_wrong_prefix(self):
+        self.load(evidence.EDGES[1])
+        self.rows["nvpe-alt-64-hot-row-vs-factor3-s47"]["input_sha256"] = self.rows[
+            "nvpe-alt-128-hot-row-vs-factor3-s47"
+        ]["input_sha256"]
+        self.check_bad("oracle input")

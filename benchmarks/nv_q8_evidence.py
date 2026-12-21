@@ -94,6 +94,36 @@ MERGE = (
 )
 
 
+class Edge(Plan):
+    driver = "benchmarks/pin_edges.py"
+    revision = "0def5bfa00786bc7cbe0f06a2189c47d6de56c0e"
+    artifacts = "98222db1713d782aeb9e19ffc3d4f5b146467abc529bdb66ce554971e4049acb"
+
+
+EDGES = (
+    Edge(
+        "nvpe",
+        "ea7303212d0e5cce4ebc0bb2627e0ff6ff8040a300df4601eead03f216d8acbb",
+        "29796878d955c7039dedd02a77ffdfe7623ad94dce64307d1c983e22cba994f9",
+    ),
+    Edge(
+        "nvpe-alt",
+        "f4d648219ff4303b005acad77bdb82034e6c529ecee2ca4c94517e91afa42145",
+        "554ff1f66a37efe24647f4a65477fa5f57c54f8de46ef37fe737947af0e60349",
+    ),
+)
+
+
+def edge_schedule(plan):
+    for seed in (11, 29, 47):
+        for width in (64, 128, 256, 512, 1024, 2304):
+            for arm in ("first2", "second2", "merge", "factor3", "zero13"):
+                yield (
+                    f"{plan.name}-{width}-hot-row-vs-{arm}-s{seed}",
+                    (width, 1, seed),
+                )
+
+
 def direct_schedule(plan):
     pairs = (
         ("row-vs-merge", "ggml-vs-merge")
@@ -127,11 +157,9 @@ def schedule(plan):
                 )
 
 
-def regenerate(folder):
-    from nv_q8 import fixtures
-
+def regenerate(truth):
     result = {}
-    for (seed, proj), (w, q, answers) in fixtures(folder).items():
+    for (seed, proj), (w, q, answers) in truth.items():
         for n in (1, 64):
             h = hashlib.sha256()
             for _ in range(n):
@@ -150,10 +178,33 @@ def pins():
     return json.loads(raw, object_pairs_hook=record.unique_fields)
 
 
+def edge_pins():
+    raw = PINS.with_name("pin-edges-reference.json").read_bytes()
+    require(
+        digest(raw)
+        == "d065fa4eb3ce86c9318143c7e9722bc8d47d6a970db0cc7145563c768dd63e1a",
+        "prefix reference digest",
+    )
+    ids = json.loads(raw, object_pairs_hook=record.unique_fields)
+    original = pins()
+    for seed in (11, 29, 47):
+        w, _, b = original[f"{seed}-up-1"]
+        require(ids[f"{seed}-2304"] == [w, b], "full width binding")
+    return ids
+
+
 def study(plan, files):
-    ids = pins()
+    if isinstance(plan, Edge):
+        cases, ids = edge_schedule, edge_pins()
+    elif isinstance(plan, (Direct, Merge)):
+        cases, ids = direct_schedule, pins()
+    else:
+        cases, ids = schedule, pins()
 
     def hashes(n, seed, case):
+        if isinstance(plan, Edge):
+            require(n == 1, "one hot matrix")
+            return ids[f"{seed}-{case}"]
         projection, contract = case
         s, a, b = ids[f"{seed}-{projection}-{n}"]
         return s, a if contract == "apple" else b
@@ -162,7 +213,7 @@ def study(plan, files):
         plan,
         files,
         plan.driver,
-        direct_schedule if isinstance(plan, (Direct, Merge)) else schedule,
+        cases,
         hashes,
         observed_cpus=[f"cpu{i}" for i in range(32)],
     )
@@ -175,7 +226,9 @@ def current(files, kernels_only=False):
         "artifacts"
     ]
     for path, sha in source.items():
-        sources = path.startswith(("tests/", "benchmarks/", "llvm/")) or path == "Makefile"
+        sources = (
+            path.startswith(("tests/", "benchmarks/", "llvm/")) or path == "Makefile"
+        )
         if path.startswith("kernels/") or (sources and not kernels_only):
             require(
                 digest(Path(path).read_bytes()) == sha,
@@ -205,7 +258,7 @@ def exclusion():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--study", choices=("packed", "direct", "merge"))
+    parser.add_argument("--study", choices=("packed", "direct", "merge", "edges"))
     match = parser.add_mutually_exclusive_group()
     match.add_argument("--current", action="store_true")
     match.add_argument("--current-kernels", action="store_true")
@@ -217,12 +270,23 @@ def main():
     if a.study in (None, "packed"):
         exclusion()
     if a.full:
-        require(regenerate(a.full) == pins(), "regenerated inputs, orders and streams")
+        from nv_q8 import fixtures
+
+        truth = fixtures(a.full)
+        require(regenerate(truth) == pins(), "regenerated inputs, orders and streams")
+        if a.study in (None, "edges"):
+            import pin_edges
+
+            require(
+                pin_edges.hashes(pin_edges.prefixes(truth)) == edge_pins(),
+                "regenerated prefixes",
+            )
     plans = {
         "direct": DIRECT,
         "packed": PLANS,
         "merge": MERGE,
-        None: PLANS + DIRECT + MERGE,
+        "edges": EDGES,
+        None: PLANS + DIRECT + MERGE + EDGES,
     }
     for plan in plans[a.study]:
         path = ROOT / f"{plan.name}.tar.gz"
@@ -241,7 +305,7 @@ def main():
                     *v["bootstrap_95"],
                     *losses[name],
                 )
-    print("NVFP4 paired timings verified", a.study or "packed, direct and merge")
+    print("NVFP4 paired timings verified", a.study or "packed, direct, merge and edges")
 
 
 if __name__ == "__main__":

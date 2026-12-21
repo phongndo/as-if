@@ -16,7 +16,7 @@ e67c3e0debb3a5ebf0096205a19c58f31603a7c50697437789199eda32a492d4  python3 -B ben
 7a778edbec01a161a70fd4cc2a52bcddf1e37e3f27b7da91511d8c4b59daa7fd  python3 -BO benchmarks/cubic.py --current
 209558e6cda61f912ca58f0f5c2891778b73a97a9b467a1444a257bf4258d79d  python3 -BO benchmarks/direct.py --current
 0ead6eb247f7fe2bd86e13d79487f504d87c1bd39bfb7f0461e3b53e900dd316  python3 -BO benchmarks/direct_x86_evidence.py
-8bf26fa19d9a47555734ac4431d405edac4277f4e0c6531f5c726f09e2fcbb14  python3 -BO benchmarks/nv_q8_evidence.py
+713048bfdc1f277058af43120e1879ab86208958683030f326043e0b700e50f3  python3 -BO benchmarks/nv_q8_evidence.py
 58e432795563af2275f3383f3d043535b514453e42b6c87f241e28adc264e6b7  python3 -BO benchmarks/force_cuda.py --current
 e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO benchmarks/projection.py
 7f374b35d59c854b557fe500875275d14bc8f7449ad7030b7382b96f4a88921b  python3 -BO benchmarks/staged_evidence.py
