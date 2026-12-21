@@ -96,3 +96,4 @@ build/smol-law: tests/inference/law.c $(SMOL_HEADERS) tests/inference/targets.mk
 check: smol-law
 smol-law: build/smol-law
 	python3 -BO tests/inference/law.py
+	python3 -BO tests/inference/test_joint.py
