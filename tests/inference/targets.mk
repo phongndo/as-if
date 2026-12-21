@@ -287,12 +287,14 @@ nvfp4-portable: build/nv-portable build/nvq8-portable build/nv-peak.so build/nvq
 	python3 -BO tests/inference/nv_reference.py
 	python3 -BO tests/inference/test_nv_matrix.py portable $<
 	$(Q8_REPLAY) portable build/nvq8-portable
+	python3 -BO tests/inference/inkling/test_positions.py portable build/nvq8-portable
 	python3 -BO tests/inference/inkling/test_fusion.py
 	python3 -BO tests/inference/inkling/test_peak.py build/nv-peak.so
 	python3 -BO tests/inference/inkling/guard_report.py build/nv-peak.so build/nvq8-split
 nvfp4-vnni: build/nv-vnni build/nvq8-vnni
 	python3 -BO tests/inference/test_nv_matrix.py vnni $<
 	$(Q8_REPLAY) vnni build/nvq8-vnni
+	python3 -BO tests/inference/inkling/test_positions.py vnni build/nvq8-vnni
 nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize build/nvq8-gcc build/nvq8-sanitize
 	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-gcc
 	python3 -BO tests/inference/test_nv_matrix.py vnni build/nv-sanitize
@@ -327,8 +329,11 @@ nvfp4-direct: nvfp4-scope build/nvq8-direct-sanitize
 	$(Q8_REPLAY) direct build/nvq8-direct-gcc
 	$(Q8_REPLAY) direct build/nvq8-direct-sanitize
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct
+	python3 -BO tests/inference/inkling/test_positions.py direct build/nvq8-direct
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-gcc
+	python3 -BO tests/inference/inkling/test_positions.py direct build/nvq8-direct-gcc
 	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-sanitize
+	python3 -BO tests/inference/inkling/test_positions.py direct build/nvq8-direct-sanitize
 	python3 -BO tests/inference/inkling/scale_scope.py run
 	python3 -BO tests/inference/inkling/nv_scale_mutations.py
 	python3 -BO tests/inference/inkling/test_hints.py

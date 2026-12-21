@@ -199,6 +199,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "NV Q8 MXCSR scopes checked with missing-call controls (Clang and GCC, no execution)",
     ),
     "nvfp4-portable": (
+        "NV Q8 positions portable 576 a42acaaf9e35d3c5dc53bf727703bd1ebc499a3e9cfe407a6784a3621d1a80fd",
         "NV Q8 split controls 1744 872 29 c72f3ffeeec456c5ca365ea463ba7d7608518f6c24ab269b3d136bac2f5c4f83",
         "NV Q8 peak 41585 38fb180ae8fec44c402cdc365e90db5bcba6aa886b3d6d57696bd0e91c45602f",
         "NV Q8 fusion 1744 0 bb0c5e936fe06260f050fc90a557ccb83dfc622e83a45461ce13429875c90c30",
@@ -207,6 +208,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "NV Q8 portable exact trees and 4031488 scale pairs 529e78644a7741b58f60c50d67cc4a8295e0a8ab55e8b28a4dc6583b73c6d08f",
     ),
     "nvfp4-vnni": (
+        "NV Q8 positions vnni 576 a42acaaf9e35d3c5dc53bf727703bd1ebc499a3e9cfe407a6784a3621d1a80fd",
         "NVFP4 vnni cases=88 rows=1664 narrow=34 selection=e36a3feed43d4b1951debc3e00d319ca9a8b6767754b2d18e9e92e65fcea4a40",
         "NV Q8 vnni exact trees and 4031488 scale pairs 529e78644a7741b58f60c50d67cc4a8295e0a8ab55e8b28a4dc6583b73c6d08f",
     ),
