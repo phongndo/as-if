@@ -61,6 +61,7 @@ SPECIAL = {
     "llm-paged-attn",
     "eft-dot2",
     "softmax-range",
+    "shifted-directed",
     "fixed",
     "fixed-isa",
     "hypot-midpoint",
@@ -82,6 +83,7 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    r"integer cuts centers=118259 stream=3b6e5d93c03a71f1d3a26d0fac9c3b1c6f8dd7a987c811cfd6e6688655d6f726",
     r"cbrtf_cr nonfinite: 0 / 16777216 mismatches .+ nans=16777214 unchanged_signaling=0 .+",
     "Vulkan cube-root controls passed for coverage, NaN class, signed zero and rounding",
     "CPU: 4294967296 encodings matched the BF16 oracle",
@@ -138,7 +140,7 @@ def graph(source):
     }
     # In particular protect gates outside 'check'. Dropping one from
     # portable-* does not move it into the set of native-only targets.
-    expected = {"portable-proof": 20, "portable-kernels": 103, "evidence": 7}
+    expected = {"portable-proof": 20, "portable-kernels": 104, "evidence": 7}
     for tier, size in expected.items():
         if len(tiers[tier]) != size:
             raise ValueError(

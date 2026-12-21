@@ -147,3 +147,29 @@ oracle-inverse: build/oracle-inverse
 	PYTHONPATH=tests/oracle python3 -B -c 'from cases import SOURCE, corrections; [print(f, hex(x), hex(y)) for f,x,y in corrections(SOURCE.read_text()) if f in ("erfinvf","erfcinvf","normcdfinvf")]' | ./build/oracle-inverse
 
 oracle-tables: oracle-inverse
+
+SHIFTED_INPUTS := tests/oracle/shifted.c kernels/shifted_counts.h tests/oracle/targets.mk Makefile
+build/shifted: $(SHIFTED_INPUTS) | build
+	clang $(FLAGS) $< $$(pkg-config --cflags --libs mpfr) -lm -o $@
+
+build/shifted-avx512: $(SHIFTED_INPUTS) | build
+	clang $(FLAGS) -march=x86-64-v4 $< $$(pkg-config --cflags --libs mpfr) -lm -o $@
+
+.PHONY: shifted shifted-directed shifted-full
+check: shifted
+ifeq ($(shell uname -sm),Linux x86_64)
+check: shifted-directed
+endif
+shifted: build/shifted
+	$<
+	python3 -BO tests/oracle/shifted.py $<
+
+shifted-directed: build/shifted-avx512
+	$<
+	python3 -BO tests/oracle/shifted.py $<
+	llvm-objdump -d $< >$<.dis
+	grep -E 'vfmadd[0-9]+ps.*\{ru-sae\}' $<.dis >/dev/null
+	grep -E 'vfmadd[0-9]+ps.*\{rd-sae\}' $<.dis >/dev/null
+
+shifted-full: shifted-directed
+	./build/shifted-avx512 --full
