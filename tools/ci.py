@@ -94,10 +94,20 @@ ORDERED_SQ = (
     "cases=7864 accept=2893 reject=1717 trials=10983 "
     "sha256=cfc16c85a17ef90f307abb4fa760e5e282e3589875a177a332450e52f0f20e11"
 )
+SQUARE_MEAN = (
+    "rows=1582 lanes=330270 guards=531 hits=1343 fallback=170 unguarded-errors=26 "
+    "sha256=5097c993aba0239c35510cadf88c0dac03ddbc67adfa03c94a5004d410444abf"
+)
 
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "mean-portable": (
+        f"Ordered mean portable {SQUARE_MEAN}",
+        "Ordered mean rejected endpoint, tree, NaN, output and length mutations",
+    ),
+    "mean-avx2": (f"Ordered mean avx2 {SQUARE_MEAN}",),
+    "mean-avx512": (f"Ordered mean avx512 {SQUARE_MEAN}",),
     "reciprocal-cycle": (
         "Reciprocal cycles checked half, float and double chains and rejected a changed cutoff",
     ),
