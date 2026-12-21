@@ -68,6 +68,7 @@ import AsIf.Optimizations.DivideCheck
 import AsIf.Optimizations.Add
 import AsIf.Optimizations.DivideResidual
 import AsIf.Optimizations.UpInverse
+import AsIf.Optimizations.LiftRoot
 import AsIf.Optimizations.DivideGuard
 import AsIf.Optimizations.DividePromote
 import AsIf.Optimizations.NMS

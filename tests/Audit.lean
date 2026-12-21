@@ -1708,3 +1708,7 @@ run_cmd do
 #print axioms AsIf.UpInverse.last_input
 #print axioms AsIf.UpInverse.correct
 #print axioms AsIf.UpInverse.sharp
+#print axioms AsIf.LiftRoot.transport
+#print axioms AsIf.LiftRoot.staged
+#print axioms AsIf.LiftRoot.via_conversion
+#print axioms AsIf.LiftRoot.via_subtraction
