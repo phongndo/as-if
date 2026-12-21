@@ -9,7 +9,7 @@ import math
 
 N = 1 << 23
 M = 2 * N
-Q = 1 << 52
+Q = 1 << 80
 LIMIT = 128
 EST = 1 << 14
 
@@ -92,6 +92,16 @@ def estimates(t):
             yield j * (Q // (4 * N))
 
 
+# Bias is specified in absolute units at the inverse residual.
+MIN_BIAS = (Q >> 48) + (Q >> 71)
+MAX_BIAS = (Q >> 48) + (Q >> 49) - (Q >> 71)
+
+
+def shifted(g, y, bias):
+    d = fma(-g, y, Q)
+    return fma(g, round24(Q * (d + bias)), g)
+
+
 def check(t):
     x = t * (Q // N)
     s0 = root_sig(t)
@@ -114,6 +124,8 @@ def check(t):
         require(Q <= y < 2 * Q)
         bump = fma(-y, z, Q) > (y >> 25)
         require(z + bump * (Q // M) == target)
+        for bias in (MIN_BIAS, MAX_BIAS):
+            require(shifted(g, y, bias) == target)
         count += 1
         if z != target:
             errors += 1
@@ -126,7 +138,29 @@ def check(t):
     return count, errors
 
 
+def fixed(word):
+    return (N + word % N) * (Q >> (23 + 127 - word // N))
+
+
+def excluded(xw, rw, bias):
+    x = fixed(xw)
+    t = x * N // Q
+    r = fixed(rw)
+    require(r in estimates(t))
+    s = round24(x * r)
+    g = fma(r, fma(-r // 2, s, Q // 2), r)
+    y = root_sig(t)
+    z = shifted(g, y * (Q // N), bias)
+    target = nearest(2 * N * N, y) * (Q // M)
+    require(z < target if bias < MIN_BIAS else z > target)
+    print("excluded", *(f"{normalized_word(w):08x}" for w in (x, r, g, z, target)))
+
+
 def main():
+    # The adjacent rejected biases are EXACTLY u^2 and 1.5u^2.
+    # The final two operations are monotone in the bias since g > 0.
+    excluded(0x407FFFFF, 0x3F000000, Q >> 48)
+    excluded(0x40118223, 0x3F29C4FA, 3 * (Q >> 49))
     roots = set(critical())
     inverse = set(critical_inverse())
     selected = roots | inverse
