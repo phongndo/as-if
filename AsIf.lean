@@ -42,6 +42,7 @@ import AsIf.Optimizations.ShiftedLog
 import AsIf.Optimizations.ShiftedCuts
 import AsIf.Optimizations.ThresholdRanks
 import AsIf.Optimizations.ShiftedRank
+import AsIf.Optimizations.ShiftedOrder
 import AsIf.Optimizations.TailTables
 import AsIf.Optimizations.TailCorrection
 import AsIf.Optimizations.TailRounding
