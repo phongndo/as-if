@@ -98,8 +98,14 @@ static void schedule(const AsIfNVQ8Matrix *w, const AsIfNVQ8Vector *x, float *ou
                 }
                 whole += part;
                 unsigned r = (b % 2) * 4 + k;
-                if (order == ASIF_NV_X86_8)
+                if (order == ASIF_NV_X86_8) {
+#ifdef NV_NEGATIVE_SPLIT
+                    /* Intentional error control. Compile with contraction disabled. */
+                    z[r] += (float)(part + g->bias[k]) * f;
+#else
                     z[r] = fmaf((float)(part + g->bias[k]), f, z[r]);
+#endif
+                }
             }
             if (order == ASIF_NV_ARM4)
                 z[b % 4] = fmaf((float)whole, f, z[b % 4]);

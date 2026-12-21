@@ -270,6 +270,8 @@ Q8_INPUTS := tests/inference/nv_q8.c kernels/nv_q8.h kernels/nvfp4.h tests/infer
 Q8_REPLAY := python3 -BO tests/inference/inkling/test_q8.py
 build/nvq8-portable: $(Q8_INPUTS) | build
 	clang $(FLAGS) -Ikernels $< -lm -o $@
+build/nvq8-split: $(Q8_INPUTS) | build
+	clang $(FLAGS) -Ikernels -DNV_NEGATIVE_SPLIT $< -lm -o $@
 build/nvq8-vnni: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
 	clang $(NV_OPTIONS) $< -lm -o $@
 build/nvq8-gcc: $(Q8_INPUTS) kernels/x86_64/nv_q8.h | build
@@ -281,12 +283,13 @@ build/nv-peak.so: tests/inference/nv_peak.c kernels/nv_q8_guard.h tests/inferenc
 .PHONY: nvfp4-peak-all
 nvfp4-peak-all: build/nv-peak.so
 	python3 -BO tests/inference/inkling/test_peak.py $< --all-four
-nvfp4-portable: build/nv-portable build/nvq8-portable build/nv-peak.so
+nvfp4-portable: build/nv-portable build/nvq8-portable build/nv-peak.so build/nvq8-split
 	python3 -BO tests/inference/nv_reference.py
 	python3 -BO tests/inference/test_nv_matrix.py portable $<
 	$(Q8_REPLAY) portable build/nvq8-portable
 	python3 -BO tests/inference/inkling/test_fusion.py
 	python3 -BO tests/inference/inkling/test_peak.py build/nv-peak.so
+	python3 -BO tests/inference/inkling/guard_report.py build/nv-peak.so build/nvq8-split
 nvfp4-vnni: build/nv-vnni build/nvq8-vnni
 	python3 -BO tests/inference/test_nv_matrix.py vnni $<
 	$(Q8_REPLAY) vnni build/nvq8-vnni
