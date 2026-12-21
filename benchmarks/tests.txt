@@ -131,6 +131,8 @@ test_record.RecordTests.test_timing_coverage
 test_retained.Records.test_fields
 test_retained.Records.test_state_and_order
 test_retained.Records.test_unchanged_choice_different_score
+test_rows.Rows.test_log_one
+test_rows.Rows.test_mean_order
 test_shifted_evidence.ShiftedStudy.test_blocks
 test_shifted_evidence.ShiftedStudy.test_counters
 test_shifted_evidence.ShiftedStudy.test_environment
