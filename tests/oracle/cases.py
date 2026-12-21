@@ -77,6 +77,11 @@ def corpus(samples):
         for base in (0x5798825D, 0x581BFFA4):
             for word in range(base, 0x7F800000, 1 << 24):
                 neighbors(name, word)
+    # The scaled I functions have exceptional mantissas outside their
+    # dictionaries. Exercise both signs at every admitted exponent.
+    for name, base in (("i0ef", 0x56D36D77), ("i1ef", 0x58D36D77)):
+        for word in range(base, 0x7F800000, 1 << 24):
+            neighbors(name, word)
     for name, word in (
         ("exp2m1f", 0x41C80000),
         ("softplusf", 0x39EA41D0),

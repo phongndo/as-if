@@ -556,3 +556,14 @@ it also requires rejection of both adjacent answers. Its directed
 bounds must separate strictly. Insufficient precision fails the test.
 It neither needs an inverse implementation nor uses the candidate to
 determine which side of an input a boundary falls on.
+
+At `d97a7b08` the scalar and Metal dictionaries store 32 entries
+(256 bytes of pairs, plus 16 bytes of filter constants in each source).
+The scalar and AVX-512 regression checks passed on z. A subsequent
+corpus also includes both signs and adjacent words at all 41 scaled
+I₀ and 39 scaled I₁ exceptional magnitudes. All 182,140 pairs (input
+SHA-256 `f2f0998eb672fa03501a5bbacff0edaf2b9c8910f84c385523cfd5a26539440e`)
+passed AVX-512 on z and scalar, NEON and Metal on the M5 Pro,
+with the same generated reference file.
+The [coverage index](../tests/oracle/evidence/full/index.tsv) lists
+separately which revisions have a complete scalar replay.
