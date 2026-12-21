@@ -180,6 +180,9 @@ run_cmd do
 #print axioms AsIf.X86.StreamHint.two_not_full
 #print axioms AsIf.X86.StreamHint.extra_iff
 #print axioms AsIf.X86.StreamHint.three_full
+#print axioms AsIf.X86.StreamHint.valid
+#print axioms AsIf.X86.StreamHint.covered
+#print axioms AsIf.X86.StreamHint.once
 #print axioms AsIf.X86.Dot.Direct.encode_eq
 #print axioms AsIf.X86.Dot.Direct.fast_eq
 #print axioms AsIf.X86.Dot.Direct.row_eq

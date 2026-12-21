@@ -33,7 +33,7 @@ static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size
     typedef int (*Matrix)(const uint8_t *, size_t, const uint8_t *, size_t, float *, size_t);
     typedef void (*Row)(int, float *, size_t, const void *, size_t, const void *, size_t, int);
     const Matrix matrix[] = {asif_nv_q8_direct, asif_nv_q8_scaled, asif_nv_q8_grouped,
-                             asif_nv_q8_stream};
+                             asif_nv_q8_stream, asif_nv_q8_three, asif_nv_q8_cover};
     const Row row[] = {asif_nv_q8_vec_dot, asif_nv_q8_split, asif_nv_q8_late,
                        asif_nv_q8_interleave};
     enum { matrices = sizeof matrix / sizeof *matrix, variants = matrices + sizeof row / sizeof *row };

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import scale_scope
 import test_fusion
+from test_q8 import DIRECT_VARIANTS
 
 KERNEL = "kernels/x86_64/nv_q8_scale.h"
 CHECK = "tests/inference/nv_direct_check.h"
@@ -88,9 +89,27 @@ MUTATIONS = {
         DRIVER,
         "if (m == ASIF_NV_X86_8)",
         "if (m == -1)",
-        "checked == (unsigned)m * 64 * n",
+        "checked == (unsigned)m * 80 * n",
     ),
 }
+# Each failed value comparison should stop at a specific entry
+# in direct_check order. Omission reaches both sweeps and only
+# fails after writing all but the last entry in each.
+PREFIX = {
+    "late": 8,
+    "split": 1,
+    "bias": 1,
+    "shift": 1,
+    "pair": 1,
+    "defuse": 1,
+    "reverse": 1,
+    "duplicate-qword": 2,
+    "group-shift": 2,
+    "stream-code": 3,
+    "omit": 2 * (DIRECT_VARIANTS - 1),
+    "no-rows": 0,
+}
+
 GUARD_CHANGES = {
     "odd-only": ("second < 128 ?", "second > 128 ?"),
     "no-scale": ("odd * 15", "odd * 13"),
@@ -205,7 +224,9 @@ def main():
             arm, amd = answer[:4] * 16, answer[4:] * 16
             if not old:
                 require(
-                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 17,
+                    p.returncode == 0
+                    and not p.stderr
+                    and p.stdout == arm + amd * (2 * DIRECT_VARIANTS + 1),
                     "baseline",
                 )
             else:
@@ -216,9 +237,9 @@ def main():
                     and (
                         p.stdout == b""
                         if scale or endpoint
-                        else p.stdout in {arm + amd * k for k in range(15)}
+                        else p.stdout == arm + amd * PREFIX[name]
                     ),
-                    (name, p.returncode, p.stderr[:200]),
+                    (name, p.returncode, len(p.stdout), p.stderr[:200]),
                 )
                 shutil.copyfile(file, root / file)
                 print("rejected", name, flush=True)

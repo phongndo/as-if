@@ -11,13 +11,16 @@ SRC = Path("kernels/x86_64/nv_q8_stream.h")
 
 def main():
     source = SRC.read_text()
-    require(source.count("__builtin_prefetch(") == 2, "hint sites")
+    require(source.count("__builtin_prefetch(") == 4, "hint sites")
     with tempfile.TemporaryDirectory(dir="build") as tmp:
         d = Path(tmp)
         for compiler in ("clang", "gcc"):
             for old, new in [
                 ("", ""),
-                ("j + 64,", "j + 63,"),
+                ("p + 64,", "p + 63,"),
+                ("phase >= 48", "phase > 48"),
+                ("last && phase > 48", "last && phase >= 48"),
+                ("phase >= 48 || last", "phase >= 48"),
                 ("rows >= 12", "rows >= 13"),
                 ("8 * stride", "4 * stride"),
                 ("0, 3);", "0, 2);"),
@@ -59,7 +62,7 @@ def main():
                     require(
                         p.returncode == 0
                         and not p.stderr
-                        and p.stdout == b"NV Q8 hint addresses 407680\n",
+                        and p.stdout == b"NV Q8 hint addresses 407680 611520 464814\n",
                         (compiler, p.returncode, p.stdout, p.stderr),
                     )
                 else:
@@ -72,7 +75,7 @@ def main():
             print(
                 "NV Q8 stream hints",
                 compiler,
-                "407680 addresses, four mutations rejected",
+                "407680 611520 464814 addresses, seven mutations rejected",
             )
 
 
