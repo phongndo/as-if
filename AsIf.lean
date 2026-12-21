@@ -163,6 +163,7 @@ import AsIf.Optimizations.DirectLinear
 import AsIf.Optimizations.LinearIEEE
 import AsIf.Optimizations.WideRoot
 import AsIf.Optimizations.WideIEEE
+import AsIf.Optimizations.WideParallel
 import AsIf.Optimizations.WideX86
 import AsIf.Optimizations.RootCuts
 import AsIf.Optimizations.RootAffine

@@ -736,6 +736,11 @@ run_cmd do
 #print axioms AsIf.WideIEEE.bounds
 #print axioms AsIf.WideIEEE.narrow
 #print axioms AsIf.WideIEEE.positive
+#print axioms AsIf.WideRoot.bracket_at
+#print axioms AsIf.WideIEEE.round_stage
+#print axioms AsIf.WideIEEE.narrow_at
+#print axioms AsIf.WideParallel.bounds
+#print axioms AsIf.WideParallel.positive
 #print axioms AsIf.X86.WideRootLeaf.positive
 #print axioms AsIf.X86.WideRootLeaf.decode
 #print axioms AsIf.X86.WideRootLeaf.run
