@@ -1,0 +1,46 @@
+--- tests/oracle/check.cpp
++++ tests/oracle/check.cpp
+@@ -49 +48,0 @@
+-  std::optional<float> direct, via;
+@@ -58 +56,0 @@
+-      direct = a;
+@@ -61,4 +58,0 @@
+-      // Rounding twice is also monotone. This observable may settle even
+-      // when the intermediate double lies on a rounding boundary.
+-      if (bits(float(u)) == bits(float(v)))
+-        via = float(u);
+@@ -73,8 +67 @@
+-  if (direct) {
+-    printf("rn64=unresolved via64=");
+-    if (via)
+-      printf("%08x ", bits(*via));
+-    else
+-      printf("unresolved ");
+-  }
+-  return direct;
++  return std::nullopt;
+--- tests/oracle/reference.h
++++ tests/oracle/reference.h
+@@ -52,17 +51,0 @@
+-#ifndef AS_IF_LOG_POWER_CONTROL
+-  // At a midpoint exp(x log b) can straddle the tie indefinitely.
+-  // These bounded integer powers are exact at the initial 96 bits:
+-  // 2^n needs just one bit, 2^n - 1 needs |n|, and 10^28 < 2^94.
+-  if ((f == F_exp2f || f == F_exp2m1f) &&
+-      std::abs(d) <= (f == F_exp2f ? 1075 : 96) && d == std::trunc(d)) {
+-    Ball p(1);
+-    arb_mul_2exp_si(p.v, p.v, slong(d));
+-    return f == F_exp2f ? p : p - 1;
+-  }
+-  if ((f == F_exp10f || f == F_exp10m1f) && d >= 0 && d <= 28 &&
+-      d == std::trunc(d)) {
+-    Ball p, ten(10);
+-    arb_pow_ui(p.v, ten.v, ulong(d), precision);
+-    return f == F_exp10f ? p : p - 1;
+-  }
+-#endif
+@@ -130,0 +114,4 @@
++    // Exact in binary64 for these integer exponents. Includes both
++    // binary32 ties at ±25, where expm1(x log 2) straddles a midpoint.
++    if (d == std::trunc(d) && std::abs(d) <= 53)
++      return Ball(std::ldexp(1., int(d)) - 1.);

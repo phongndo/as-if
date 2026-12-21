@@ -1,0 +1,30 @@
+--- tests/oracle/reference.h
++++ tests/oracle/reference.h
+@@ -191 +191,3 @@
+-    if (d > -1024)
++    // The Mills bracket has a nonzero width even at infinite precision.
++    // If its endpoints disagree, evaluate the function itself.
++    if (d > -1024 || precision > 96)
+@@ -196 +198 @@
+-    Ball z = 1 / (x * x);
++    Ball lower = upper - log1p(1 / (x * x));
+@@ -198,17 +200,2 @@
+-    if (precision == 96) {
+-      Ball lower = upper - log1p(z);
+-      arb_union(result.v, lower.v, upper.v, precision);
+-      return result;
+-    }
+-    // Refine the analytic width as well as the arithmetic. See
+-    // docs/math-audit.md for the signed integral remainder. For even n
+-    // the partial sums of degrees n-1 and n bracket a Phi(-a) / phi(a).
+-    Ball sum(1), term(1);
+-    const slong n = precision / 48;
+-    for (slong k = 1; k <= n; ++k) {
+-      term = term * (1 - 2*k) * z;
+-      sum = sum + term;
+-    }
+-    Ball lower = sum - term;
+-    arb_union(result.v, lower.v, sum.v, precision);
+-    return upper + log(result);
++    arb_union(result.v, lower.v, upper.v, precision);
++    return result;

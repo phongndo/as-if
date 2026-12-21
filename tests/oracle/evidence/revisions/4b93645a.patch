@@ -1,0 +1,30 @@
+--- kernels/x86_64/math_core_cr.h
++++ kernels/x86_64/math_core_cr.h
+@@ -1167 +1167 @@
+-static const uint32_t ASIF_HARD_LOG[56][2] = {
++static const uint32_t ASIF_HARD_LOG[51][2] = {
+@@ -1177,4 +1177,3 @@
+-    { 0x3c413d3au, 0xc08e158fu }, { 0x3fa66c0bu, 0x3e8665f9u }, { 0x3fd364d7u, 0x3f006ef3u },
+-    { 0x4056ee45u, 0x3f9b103bu }, { 0x41178febu, 0x400fe5e7u }, { 0x41e3b2afu, 0x40564f1du },
+-    { 0x46067543u, 0x4110f651u }, { 0x464d5b2bu, 0x4117bcf1u }, { 0x4665a9a6u, 0x41198725u },
+-    { 0x46ca6c75u, 0x41229929u }, { 0x4c5d65a5u, 0x418f034bu }, { 0x4ca8a9eeu, 0x419261b3u },
++    { 0x3fa66c0bu, 0x3e8665f9u }, { 0x3fd364d7u, 0x3f006ef3u }, { 0x4056ee45u, 0x3f9b103bu },
++    { 0x41e3b2afu, 0x40564f1du }, { 0x46067543u, 0x4110f651u }, { 0x464d5b2bu, 0x4117bcf1u },
++    { 0x4665a9a6u, 0x41198725u }, { 0x46ca6c75u, 0x41229929u }, { 0x4ca8a9eeu, 0x419261b3u },
+@@ -1183,4 +1182,3 @@
+-    { 0x65d890d3u, 0x4254d1f9u }, { 0x69230aaau, 0x426717bfu }, { 0x6d1f23ebu, 0x427d2d35u },
+-    { 0x6e7054f2u, 0x42822f73u }, { 0x6f31a8ecu, 0x42845a89u }, { 0x710d528du, 0x428970f1u },
+-    { 0x7405dee8u, 0x4291a68du }, { 0x74661451u, 0x4292bbd3u }, { 0x74896a73u, 0x429316d3u },
+-    { 0x793d0b73u, 0x42a03429u }, { 0x7a708b30u, 0x42a3754bu }
++    { 0x69230aaau, 0x426717bfu }, { 0x6d1f23ebu, 0x427d2d35u }, { 0x6e7054f2u, 0x42822f73u },
++    { 0x710d528du, 0x428970f1u }, { 0x7405dee8u, 0x4291a68du }, { 0x74661451u, 0x4292bbd3u },
++    { 0x74896a73u, 0x429316d3u }, { 0x793d0b73u, 0x42a03429u }, { 0x7a708b30u, 0x42a3754bu }
+@@ -1188 +1186 @@
+-enum { ASIF_HARD_LOG_N = 56 };
++enum { ASIF_HARD_LOG_N = 51 };
+@@ -1190 +1188 @@
+-    0x11100066e2a48048ULL, 0x00848501c2601911ULL, 0x072009015888c002ULL, 0x0000980000900080ULL
++    0x11100066a0a48048ULL, 0x00808501c2600911ULL, 0x072009011888c002ULL, 0x0000980000900080ULL
+@@ -1193 +1191 @@
+-    0xd020b04c02004011ULL, 0x0028028080240880ULL, 0xa030c13922021001ULL, 0xc000480000111096ULL
++    0xd020b04c02004000ULL, 0x0028028080040880ULL, 0xa030c12922021001ULL, 0x4000480000111096ULL

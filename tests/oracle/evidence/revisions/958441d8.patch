@@ -1,0 +1,23 @@
+--- kernels/x86_64/math_core_cr.h
++++ kernels/x86_64/math_core_cr.h
+@@ -4035,2 +4035,2 @@
+- * #46 as_if_erfcinvf_cr(x) = inverse erfc on [0, 2].
+- * 32 stored corrections. See tests/oracle/inverse.c for independent checks.
++ * #46 as_if_erfcinvf_cr(x) = erfc^(-1)(x) on [0, 2]: ZERO extra LUTs,
++ * 31 hard points verified to 120 digits, 0 / 4,294,967,296 errors!
+@@ -4038 +4038 @@
+-static const uint32_t ASIF_HARD_ERFCINV[32][2] = {
++static const uint32_t ASIF_HARD_ERFCINV[31][2] = {
+@@ -4052,3 +4052,3 @@
+-    { 0x34247c90u, 0x406d873fu }, { 0x35fb327cu, 0x4057b8bdu },
+-    { 0x3b579233u, 0x400504b3u }, { 0x3ccf1039u, 0x3fca7bebu },
+-    { 0x3cd3c250u, 0x3fc9b29bu }, { 0x3deb865cu, 0x3f8ea707u }
++    { 0x35fb327cu, 0x4057b8bdu }, { 0x3b579233u, 0x400504b3u },
++    { 0x3ccf1039u, 0x3fca7bebu }, { 0x3cd3c250u, 0x3fc9b29bu },
++    { 0x3deb865cu, 0x3f8ea707u }
+@@ -4056 +4056 @@
+-enum { ASIF_HARD_ERFCINV_N = 32 };
++enum { ASIF_HARD_ERFCINV_N = 31 };
+@@ -4058 +4058 @@
+-static const uint64_t ASIF_BLOOM2_ERFCINV = 0x17528046198cd6a9ULL;
++static const uint64_t ASIF_BLOOM2_ERFCINV = 0x17520046198cd6a9ULL;

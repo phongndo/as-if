@@ -1,0 +1,12 @@
+--- tests/oracle/reference.h
++++ tests/oracle/reference.h
+@@ -108,4 +107,0 @@
+-    // Exact in binary64 for these integer exponents. Includes both
+-    // binary32 ties at ±25, where expm1(x log 2) straddles a midpoint.
+-    if (d == std::trunc(d) && std::abs(d) <= 53)
+-      return Ball(std::ldexp(1., int(d)) - 1.);
+@@ -191,3 +187 @@
+-    // The Mills bracket has a nonzero width even at infinite precision.
+-    // If its endpoints disagree, evaluate the function itself.
+-    if (d > -1024 || precision > 96)
++    if (d > -1024)

@@ -1,0 +1,23 @@
+--- tests/oracle/reference.h
++++ tests/oracle/reference.h
+@@ -22,13 +22,7 @@
+-  // A shard visits millions of arguments. Reuse only bounds computed
+-  // for the current refinement precision, including after a retry.
+-  static thread_local slong cached = 0;
+-  static thread_local Ball alpha, scale;
+-  if (cached != precision) {
+-    auto sqrt = unary<arb_sqrt>;
+-    auto exp = unary<arb_exp>;
+-    auto erfc = unary<arb_hypgeom_erfc>;
+-    Ball m = exp(0.5) * erfc(1 / sqrt(2));
+-    alpha = sqrt(2 / pi()) / (1 - m);
+-    scale = sqrt(2 / (1 + alpha * alpha * (exp(2) * erfc(sqrt(2)) - 2 * m + 1)));
+-    cached = precision;
+-  }
++  auto sqrt = unary<arb_sqrt>;
++  auto exp = unary<arb_exp>;
++  auto erfc = unary<arb_hypgeom_erfc>;
++  Ball m = exp(0.5) * erfc(1 / sqrt(2));
++  Ball alpha = sqrt(2 / pi()) / (1 - m);
++  Ball scale =
++      sqrt(2 / (1 + alpha * alpha * (exp(2) * erfc(sqrt(2)) - 2 * m + 1)));

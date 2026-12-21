@@ -1,0 +1,16 @@
+--- kernels/x86_64/math_core_cr.h
++++ kernels/x86_64/math_core_cr.h
+@@ -160 +160 @@
+-static const uint32_t ASIF_HARD_EXP2[14][2] = {
++static const uint32_t ASIF_HARD_EXP2[12][2] = {
+@@ -165 +164,0 @@
+-    { 0x3b429d37u, 0x3f804385u },
+@@ -173,2 +172 @@
+-    { 0xb8d3d026u, 0x3f7ffb69u },
+-    { 0xbcf3a937u, 0x3f7ac6b1u }
++    { 0xb8d3d026u, 0x3f7ffb69u }
+@@ -176,2 +174,2 @@
+-enum { ASIF_HARD_EXP2_N = 14 };
+-static const uint64_t ASIF_BLOOM1_EXP2 = 0x40040008300808d2ULL;
++enum { ASIF_HARD_EXP2_N = 12 };
++static const uint64_t ASIF_BLOOM1_EXP2 = 0x4004000830080052ULL;
