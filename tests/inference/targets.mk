@@ -88,3 +88,11 @@ build/smol-coupled: tests/inference/coupled.c $(SMOL_HEADERS) tests/inference/ta
 check: smol-coupled
 smol-coupled: build/smol-coupled
 	python3 -BO tests/inference/coupled.py $<
+
+build/smol-law: tests/inference/law.c $(SMOL_HEADERS) tests/inference/targets.mk | build
+	$(ROW_CC) -pthread $< -lm -o $@
+
+.PHONY: smol-law
+check: smol-law
+smol-law: build/smol-law
+	python3 -BO tests/inference/law.py
