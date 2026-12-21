@@ -261,15 +261,18 @@ def source_match(lines):
     }
 
 
-def check(folder=DIR, *, current=False):
+def check(folder=DIR, *, current=False, capture=False):
     raw = (folder / "t4.txt").read_bytes()
     lines = raw.decode().splitlines()
-    require(digest(raw) == LOG_SHA, "unexpected transcript")
+    if not capture:
+        require(digest(raw) == LOG_SHA, "unexpected transcript")
+    require(lines and lines[0].startswith("ASIF "), "missing source manifest")
     equal = source_match(lines)
-    if current:
+    if current or capture:
         require(equal, "source drift since recorded T4 run")
     print(
-        "bbcf04ef T4 pilot, allowlisted file identities",
+        "unarchived capture" if capture else "bbcf04ef T4 pilot",
+        "allowlisted file identities",
         "unchanged" if equal else "historical only",
     )
     exact(lines, "GPU ", ["GPU Tesla T4, 7.5, 15360 MiB, 580.82.07"])
@@ -314,8 +317,15 @@ def report(obs):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
+    inputs = p.add_mutually_exclusive_group()
+    inputs.add_argument(
+        "--capture", type=Path, help="check an unarchived rerun with the same sources"
+    )
+    inputs.add_argument(
         "--current", action="store_true", help="require unchanged device source set"
     )
     args = p.parse_args()
-    report(check(current=args.current))
+    if args.capture is not None:
+        report(check(args.capture, capture=True))
+    else:
+        report(check(current=args.current))
