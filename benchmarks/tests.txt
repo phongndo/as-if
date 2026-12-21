@@ -26,7 +26,11 @@ test_direct.Archive.test_counts
 test_direct.Archive.test_manifest
 test_direct.Archive.test_rounding_and_feedback
 test_direct.Archive.test_trials
+test_direct_x86_evidence.DirectX86.test_force_and_recurrence
+test_direct_x86_evidence.DirectX86.test_last_block
+test_direct_x86_evidence.DirectX86.test_layout_and_design
 test_direct_x86_evidence.DirectX86.test_rejected_session
+test_direct_x86_evidence.DirectX86.test_repeat_rejection
 test_discover.Discovery.test_gate_oracle
 test_discover.Discovery.test_gate_silu
 test_discover.Discovery.test_missing_work
