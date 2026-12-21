@@ -67,7 +67,11 @@ def main() -> None:
         "import AsIf\n" + equality(constant, symbol, bytes([data[0] ^ 1]) + data[1:])
     )
     run = subprocess.run(
-        [*lean, bad], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        [*lean, bad],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
     )
     if run.returncode != 1 or "decide" not in run.stdout or constant not in run.stdout:
         raise ValueError(f"expected rejection of corrupted {symbol}: {run.stdout}")
