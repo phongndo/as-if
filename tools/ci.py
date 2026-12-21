@@ -102,6 +102,10 @@ SQUARE_MEAN = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "ordered-llvm": (
+        "Ordered LLVM x86-64 declined=94 empty=1 fast=175 slow=1454 replay=56 forced-errors=24 "
+        "sha256=bb36d57886c923b51988d627580860bbc8fdf2874f1e321dde4910fe781f55d9",
+    ),
     "mean-portable": (
         f"Ordered mean portable {SQUARE_MEAN}",
         "Ordered mean rejected endpoint, tree, NaN, output and length mutations",
