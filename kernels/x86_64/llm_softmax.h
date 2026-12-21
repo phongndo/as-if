@@ -329,7 +329,8 @@ static inline __m512 asif_exp2_poly_avx512(__m512 f) {
 /* Exact AVX-512 canonical 16-lane binary reduction tree matching `asif_tree16_sum`. */
 static inline float asif_tree16_sum_avx512(__m512 v) {
     __m256 lo = _mm512_castps512_ps256(v);
-    __m256 hi = _mm512_extractf32x8_ps(v, 1);
+    /* High 256 bits without the AVX-512DQ float extraction. */
+    __m256 hi = _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(v), 1));
     __m256 a = _mm256_add_ps(lo, hi);           /* a[i] = v[i] + v[i+8] */
     __m128 alo = _mm256_castps256_ps128(a);
     __m128 ahi = _mm256_extractf128_ps(a, 1);

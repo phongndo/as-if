@@ -19,6 +19,9 @@
 
 #include "llm_rmsnorm.h"
 #include "llm_quantdot.h"
+#if defined(__x86_64__) && defined(__AVX512F__)
+#include <immintrin.h>
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -216,7 +219,7 @@ static inline void asif_e8m0_quantize_q8(const float *restrict x,
 #endif
 }
 
-/* Fixed 64-lane binary reduction tree for head_dim=64 Q*K dot product (0 diffs across 4 silicons!). */
+/* Fixed 64-lane binary reduction tree for the Q*K dot product. */
 static inline float asif_dot_tree64(const float *restrict a, const float *restrict b) {
 #if defined(__x86_64__) && defined(__AVX512F__)
     __m512 p0 = _mm512_mul_ps(_mm512_loadu_ps(a),      _mm512_loadu_ps(b));
@@ -224,7 +227,9 @@ static inline float asif_dot_tree64(const float *restrict a, const float *restri
     __m512 p2 = _mm512_mul_ps(_mm512_loadu_ps(a + 32), _mm512_loadu_ps(b + 32));
     __m512 p3 = _mm512_mul_ps(_mm512_loadu_ps(a + 48), _mm512_loadu_ps(b + 48));
     __m512 r16 = _mm512_add_ps(_mm512_add_ps(p0, p2), _mm512_add_ps(p1, p3));
-    __m256 r8  = _mm256_add_ps(_mm512_castps512_ps256(r16), _mm512_extractf32x8_ps(r16, 1));
+    /* High 256 bits without the AVX-512DQ float extraction. */
+    __m256 hi = _mm256_castpd_ps(_mm512_extractf64x4_pd(_mm512_castps_pd(r16), 1));
+    __m256 r8  = _mm256_add_ps(_mm512_castps512_ps256(r16), hi);
     __m128 r4  = _mm_add_ps(_mm256_castps256_ps128(r8), _mm256_extractf128_ps(r8, 1));
     __m128 r2  = _mm_add_ps(r4, _mm_movehl_ps(r4, r4));
     __m128 r1  = _mm_add_ss(r2, _mm_shuffle_ps(r2, r2, 1));

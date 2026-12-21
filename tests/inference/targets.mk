@@ -206,3 +206,14 @@ smol-columns: smol-weights build/smol-columns-1 build/smol-columns-2 build/smol-
 .PHONY: smol-device-controls
 smol-device-controls: smol-weights $(AR_SPV) build/smol-words build/test-vulkan-llm-smol
 	VK_DRIVER_FILES=$(call ICD,lvp) python3 -BO tests/inference/smol_device_controls.py
+
+ifeq ($(ARCH),x86_64)
+.PHONY: attention-isa
+check portable-kernels: attention-isa
+attention-isa: tests/inference/attention_isa.c | build
+	rm -f build/attention-transformer-f.o build/attention-softmax-f.o
+	clang $(FLAGS) -march=x86-64 -mavx512f -c $< -o build/attention-transformer-f.o
+	clang $(FLAGS) -march=x86-64 -mavx512f -DTEST_SOFTMAX -c $< -o build/attention-softmax-f.o
+	@test -s build/attention-transformer-f.o && test -s build/attention-softmax-f.o
+	@echo 'Attention headers compiled for AVX-512F without DQ or VNNI'
+endif

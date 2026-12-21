@@ -92,6 +92,7 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "attention-isa": ("Attention headers compiled for AVX-512F without DQ or VNNI",),
     "residual3": (
         "Split norm correction rejected unsorted residual shortcuts and false ties",
     ),

@@ -818,3 +818,13 @@ header used AVX-512F intrinsics but inherited their declarations from
 an include conditional on AVX-512 VNNI. Adding `-include immintrin.h`
 allowed its 1,024 one-head cases to run and pass. That control changes
 the compilation environment. [Reproduction instructions](running.md#page-selection).
+
+Both the softmax and transformer reduction trees also used
+`_mm512_extractf32x8_ps` under the AVX-512F condition. Clang rejected
+both with only AVX-512F enabled because this extraction requires DQ.
+The corrected headers take the high 256 bits as four 64-bit elements
+and reinterpret them as eight floats. The casts leave all bits
+unchanged and introduce no floating-point conversion. The compile-only
+[probe](../tests/inference/attention_isa.c) instantiates both paths
+and the quantizer, including in the baseline-ISA CI suite. No AVX-512
+execution is required there.
