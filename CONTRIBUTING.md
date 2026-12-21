@@ -1,16 +1,46 @@
 # Contributing to as-if
 
-Start with one small, reproducible change. A failing input with its expected and observed bits is useful even without a fix.
+A failing input with its expected and observed bits is useful even without a
+fix. For a change, start with one small, reproducible step.
 
-1. Describe the contract. Specify input bits, exceptional values, rounding, aliasing, bounds, scheduling and observable output wherever relevant.
-2. Identify the evidence. Name the Lean theorem and assumptions, link the byte check for any machine-code claim, and distinguish both from tests on hardware.
-3. Run `make doctor` and `make check` in the pinned shell. For proof changes run `make replay`. Import new proofs through AsIf.lean and extend tests/Audit.lean for new root namespaces. Report any skips or failures.
-4. Follow benchmarks/README.md for speed claims. Compare equivalent workloads and numerical contracts on a quiet host. Record revisions, exact flags, input hashes, raw measurements, uncertainty and regressions.
-5. State where the code, constants, data and generated artifacts came from. Preserve notices. Keep private traces, credentials and model files out of patches.
+1. **Contract.** State the input bits, exceptional values, rounding, aliasing,
+   bounds, scheduling and observable output that matter.
+2. **Evidence.** Name the theorem and its assumptions. Link the byte check for
+   a machine-code claim. Keep both separate from tests on hardware.
+3. **Checks.** Run the checks in [AGENTS.md](AGENTS.md#check-a-change). Report
+   skips, timeouts and failures. A new check must fail on a wrong
+   implementation.
+4. **Speed.** Follow the [benchmark protocol](benchmarks/README.md): the
+   strongest available baseline, the same numerical contract, absolute times,
+   raw data, and regressions beside gains.
+5. **Origin.** Say where code, constants, data and generated files came from,
+   and preserve notices. Leave private traces, credentials and model files out.
 
-## Human review and AI assistance
+## Review and AI assistance
 
-Disclose tools used, what they produced and what you checked yourself. Be ready to explain the implementation and debug it independently. A reviewer should check that the statement matches the intended computation, including the instruction model and any bridge to the running program. A passing proof can still describe the wrong operation.
+Disclose the tools you used, what they produced and what you checked yourself.
+Be ready to explain and debug the change without them. A reviewer should ask
+whether the statement describes the intended computation, including the
+instruction model and every bridge to the running program. A valid proof can
+still describe the wrong operation.
+
+## Continuous integration
+
+Each job starts from a clean checkout. The `check` job requires all of them.
+
+| Job | Command | What it covers |
+| --- | --- | --- |
+| Unit | `python3 -BOu tools/ci.py unit` | The benchmark and CI tools, with corrupted inputs, and links in the documentation |
+| Proofs | `bash tools/ci.sh proofs` | Lean build, axiom audit, fresh replay and byte checks. It adds `make check` when the runner has every required CPU feature and warns otherwise |
+| Kernels | `bash tools/ci.sh kernels` | Portable kernels, LLVM passes, cross-target code generation and software Vulkan |
+| Evidence | `bash tools/ci.sh evidence` | Archived measurements: hashes, schemas and recomputed statistics |
+| Sweeps | `bash tools/ci.sh sweeps --shard I/6` | Every binary32 input through each math-library fold |
+| Cross | `python3 -B tests/cross/leaves.py` in the `cross` shell | RISC-V and AArch64 assembly under QEMU |
+
+CI does not time anything and has no physical GPU, RISC-V board or model
+weights. For a hardware claim, attach results from that device at the reviewed
+revision. The [verification guide](VERIFICATION.md) and
+[tier notes](docs/verification-tiers.md) describe the limits.
 
 ## Rights and credit
 
@@ -20,25 +50,9 @@ By submitting original software, you agree to license it under both the
 Contributors retain their rights.
 
 For documentation and files with separate notices, follow the
-[licensing guide](LICENSING.md). Flag third-party material before review
-and preserve its original terms.
+[licensing guide](LICENSING.md). Flag third-party material before review and
+preserve its original terms.
 
-Upstream projects have separate rules. Check their current licensing and AI disclosure policies before preparing a patch. Ask all relevant rightsholders before offering different terms.
-
-## Continuous integration
-
-Pull requests and pushes to main run four jobs in parallel. To reproduce
-them, use a clean checkout in the pinned shell for each command.
-
-| Command | Coverage |
-| --- | --- |
-| `make bench-test` | Fast regression tests for the benchmark tools |
-| `bash tools/ci.sh proofs` | Lean build, axiom audit, fresh replay, machine-code and shader checks, plus the full `make check` on supported CPUs |
-| `bash tools/ci.sh kernels` | LLVM transformations, cross-target code generation, discovery tests, exhaustive scalar BF16 and image checks, software Vulkan |
-| `bash tools/ci.sh evidence` | Recheck the archived experiments and recorded GPU evidence |
-
-The aggregate `check` requires every job to succeed. Review the run summary
-for missing CPU features. For hardware claims, attach results from the target
-device at the reviewed revision, following [VERIFICATION.md](VERIFICATION.md).
-For speed claims, follow the [benchmark protocol](benchmarks/README.md).
-CI checks the archived measurements without retiming the workloads.
+Upstream projects have their own rules. Check their licensing and AI
+disclosure policies before preparing a patch. Ask all relevant rightsholders
+before offering different terms.

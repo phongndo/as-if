@@ -2,29 +2,57 @@
 
 **How much faster can a program run and still give exactly the same answer?**
 
-**as-if** is a research project on numerical optimization. We use formal
-proofs and experiments on real hardware to study when faster arithmetic
-preserves a program’s results.
+as-if studies fast floating-point code that keeps every bit a caller can
+observe. Each study pairs a faster algorithm with a stated contract, a
+Lean proof or an exhaustive test, a check of the compiled instructions, and
+measurements against the code it would replace.
 
-The name comes from the *as-if rule*. A program can change how it computes
-a result as long as it preserves the behavior that matters to the caller.
+The name comes from the *as-if rule*. A program can change how it computes a
+result as long as it preserves the behavior that matters to the caller.
 
-## Explore the research
+## Three places to start
 
-- [Why can batching change a model’s next token?](docs/matrix.md) See why
-  processing a prompt all at once can change what the model predicts.
-- [When can a compiler skip a square root?](docs/root.md) See how rounding
-  can change a decision that looks obvious on paper.
-- [How do you check the code that actually runs?](docs/x86.md) Trace a
-  correctness claim from a proof to an executable.
+- [When can a compiler skip a square root?](docs/root.md) Rounding can
+  change a comparison that looks obvious on paper.
+- [Why does batching change a model's next token?](docs/matrix.md) The order
+  of additions changes the last bits, and sometimes the decision.
+- [How do you check the code that actually runs?](docs/x86.md) Follow one
+  conversion from its specification to the bytes in an executable.
+
+## What is here
+
+| Directory | Contents |
+| --- | --- |
+| [`AsIf/`](AsIf) | Lean 4 definitions of floating-point formats and instructions, with proofs about algorithms and machine code |
+| [`kernels/`](kernels) | C, assembly and GPU kernels |
+| [`llvm/`](llvm) | LLVM passes that apply the proved rewrites |
+| [`benchmarks/`](benchmarks) | Timing harnesses, the measurement protocol and archived raw data |
+| [`tests/`](tests) | Exhaustive, differential and corruption tests |
+| [`docs/`](docs/README.md) | One page per study, with assumptions, results and counterexamples |
+
+## Status
+
+This is a research prototype, not a supported library. Its interfaces can
+change, and most CPU timings come from one machine. No proof covers a whole
+program or model. The [claim register](docs/claim-register.md) lists what is
+proved, tested, measured, corrected or withdrawn, with links to the evidence.
+The [verification guide](VERIFICATION.md) explains what each kind of check
+can and cannot show.
 
 ## Get started
 
-[Run the checks](docs/running.md) · [Browse the research](docs/README.md) · [How we benchmark](benchmarks/README.md)
+You need [Nix](https://nixos.org/download/) with flakes enabled.
 
-[Contribute](CONTRIBUTING.md) · [Cite this work](CITATION.cff) · [Licensing](LICENSING.md)
+```sh
+git clone https://github.com/phongndo/as-if && cd as-if
+nix develop --command make doctor proof
+```
 
-## Inspiration
+The [run guide](docs/running.md) covers the other checks and their hardware
+needs. To take part, read [how to contribute](CONTRIBUTING.md) and
+[how we benchmark](benchmarks/README.md).
 
-[Verified Garbage](https://verified-garbage.dev/) inspired this project’s
+[Cite this work](CITATION.cff) · [Licensing](LICENSING.md) · [Security](SECURITY.md) · [Governance](GOVERNANCE.md)
+
+[Verified Garbage](https://verified-garbage.dev/) inspired this project's
 approach to combining automated optimization with formal verification.

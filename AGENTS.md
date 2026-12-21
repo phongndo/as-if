@@ -1,114 +1,91 @@
 # Working on as-if
 
-The lead owns the integration workspace, scope and final claims. A worker
-owns only its assignment in its own workspace. A worker never delegates,
-changes bookmarks, pushes, or edits another checkout.
+These rules apply to every person and program that changes this repository.
 
-Work on numerical kernels, with [FP32 → BF16](docs/bf16.md) as the first
-compiler and model-runtime target. Leave other
-research checkouts and their jj workers intact. Keep builds self-contained.
+## Start
 
-## Where to document changes
+1. Check `jj status`, `jj workspace list` and `jj log -r @-`. Keep changes you
+   did not make. A fresh Git clone needs `jj git init --colocate` once.
+2. Run `direnv exec . make doctor` in an approved checkout, or
+   `nix develop --command make doctor` elsewhere. It verifies the versions
+   pinned by `flake.lock` and `lean-toolchain`. Do not change global tools.
+3. Keep scratch files in the ignored `.local/`, `build/` or `.lake/`. Keep
+   builds independent of other checkouts, and leave those checkouts alone.
 
-Keep the root README a short introduction for new readers. Change it when
-the project's purpose or main entry points change. Routine kernel, proof
-and benchmark work should leave it alone. Keep implementation details,
-specifications, command lists, progress updates and performance figures out.
+## Check a change
 
-- Put definitions and assumptions next to the code or theorem. Explain
-  the experiment, counterexamples and limits in the relevant topic under
-  `docs/`. Link a new study from [the research guide](docs/README.md).
-- Put setup and reusable replay commands in [the run guide](docs/running.md).
-  Keep benchmark protocols and supporting data under `benchmarks/`.
-- Link to the source of a claim instead of copying results into an index.
-  Keep private notes and agent logs in ignored `.local/`.
+Run the narrowest check that covers the change, then its CI tier. The
+[run guide](docs/running.md) has the rest.
 
-## Start here
+| Changed | Run |
+| --- | --- |
+| Lean | `make proof`, then `make replay` |
+| x86 assembly or its byte proof | `make x86-text row-text cpu packed`, or the matching targets in `kernels/targets.mk` |
+| Scalar math core | `make math-core-cr`, and `make oracle-coverage`, which names the ledgers to renew |
+| AVX-512 math core | `make oracle-vector-sweep`, then archive it with `tests/oracle/vector_record.py` |
+| RISC-V or AArch64 assembly | `nix develop .#cross --command python3 -B tests/cross/leaves.py` |
+| LLVM pass | its `-ir`, `-proof` and `-native` targets, and `make llvm-lowering` |
+| Evidence or benchmark tools | `make bench-test evidence` |
+| A test or checker | `python3 -B tests/mutations.py` |
+| A Make target used by CI | `python3 -BO tools/ci.py inventory > tools/ci-targets.txt`, after reviewing the difference |
+| Markdown | `python3 -B tools/links.py` |
 
-1. At the checkout root, check `hostname -s`, `jj status`, `jj workspace list`
-   and `jj log -r @-`. Preserve existing work. On a fresh Git clone run
-   `jj git init --colocate` once. Skip initialization when jj is already configured.
-2. Run `direnv exec . make doctor` in the approved main checkout. For a
-   new workspace use `nix develop --command make doctor`. Verify the pinned
-   versions after changing workspaces. No global toolchain changes.
-3. Run `make check` inside the shell. Run `make replay cpu-all artifacts`
-   for BF16 and `make gpu-isa` on the AMD host. `make gpu-soft` is a CPU
-   control. `make ir asm exhaustive` targets the earlier image experiment.
-   Record the exact revision, command, flags, hardware and failures.
-4. Keep scratch data in ignored `.local/`, `build/`, or `.lake/`. Include
-   small evidence, input hashes and replay commands with each conclusion.
-   Keep builds independent of other research and compiler checkouts.
+`bash tools/ci.sh TIER` runs a whole tier in a clean checkout. The tiers are
+`proofs`, `kernels`, `evidence` and `sweeps`. Full `make check` needs AVX-512
+with BF16 and VNNI.
 
-## What counts as evidence
+## Evidence
 
-- State which input bits, rounding modes, exceptional values and observable
-  outputs a theorem covers. Inspect its statement and dependencies. No
-  `sorry`, `admit`, `native_decide`, new axioms or unproved semantic bridges
-  in the accepted proof. Import every proof through `AsIf.lean` and extend
-  `tests/Audit.lean` for any new root namespace.
-- The axiom whitelist is `propext`, `Classical.choice`, `Quot.sound`.
-  Always specify `AsIf` or another exact module for `leanchecker`; this
-  version can attempt a global replay when given flags alone.
-- Check the numeric specification, instruction semantics, actual code bytes,
-  ABI, bounds and scheduling separately. A source theorem, a cross-assembled
-  object and a driver disassembly each provide different evidence. Publish
-  the scope of each claim in the local report. Retain minimal counterexamples.
-  A timeout is unknown. The pinned Lean's default `bv_decide` may introduce
-  native axioms; the audit must stay enabled.
-- Follow [the benchmark protocol](benchmarks/README.md). Time only on a
-  quiet host. Report regressions and failed hypotheses with the wins.
-- Do not publish, contact upstream, spend money on new services, change
-  credentials or alter machine settings. The lead can checkpoint locally
-  with jj. Remote pushes, releases and changes of visibility need explicit
-  authorization. Keep unpublished source and traces inside their approved
-  scope. Check provenance and licenses before reusing outside code.
+- State the inputs, rounding modes, exceptional values and outputs that a
+  theorem or test covers. Read the statement and its hypotheses, not its name.
+- Lean proofs may use only `propext`, `Classical.choice` and `Quot.sound`. No
+  `sorry`, `admit`, `native_decide`, new axioms or unproved bridges. Import
+  every module through `AsIf.lean` and add new root namespaces to
+  `tests/Audit.lean`. Pass `leanchecker` an exact module name. The pinned
+  `bv_decide` can add native axioms, so keep the audit on.
+- Treat the specification, instruction semantics, code bytes, ABI, bounds and
+  scheduling as separate claims with separate evidence.
+- A timeout is unknown, a skipped check is not a pass, and a sample is not
+  exhaustive. Report all three.
+- A new check must fail on a wrong implementation. Show that it does.
+- Keep minimal counterexamples, failed hypotheses and regressions.
+- Some sources are pinned by hash to archived measurements. When a pin breaks,
+  restore the source or renew the evidence. Never edit only the hash.
 
-## Optional parallel work
+Record the revision, command, flags, hardware and failures with each result.
+Follow the [benchmark protocol](benchmarks/README.md), and time only on a
+quiet host.
 
-When using OpenCode, use its native subagents for independent reviews when possible.
-`tools/worker.py` is a lead-only helper for isolated writers or CLI fallback.
-It creates sibling jj workspaces under `~/.local/share/as-if/kernel-workers/`
-and selects DeepSeek Flash Fast through OpenCode. Workspaces share
-jj history, so they isolate file edits, not permissions. Send workers only
-the assigned task and its allowed evidence. No broad permission overrides.
+## Documentation
 
-```sh
-make agents
-base=$(jj log -r @- --no-graph -T commit_id)
-python3 tools/worker.py prepare bf16-a --base "$base"
-python3 tools/worker.py run bf16-a --dry-run
-```
+- Put assumptions beside the code or theorem. Put the experiment, its limits
+  and its counterexamples in one page under `docs/`, linked from the
+  [research guide](docs/README.md).
+- Every number needs a link to a tracked archive, test or theorem. Update the
+  [claim register](docs/claim-register.md) when a claim changes status.
+- Keep the README free of results, commands beyond setup, and progress notes.
+- Leave session logs and private notes in `.local/`.
 
-Checkpoint the intended parent with `jj commit -m '…'` first if it has
-uncommitted edits. Prepare each workspace serially against the same frozen
-commit. Assign one owner per file. Keep run instructions and worker logs
-outside version control. Use the ignored `.local/` directory for local
-files. In Rex, give jobs explicit session and block targets and distinct
-log paths.
+## Needs the maintainer's explicit approval
 
-For an authorized run, write the task to `.local/workers/bf16-a.txt`
-and pass it on standard input:
+Pushing, releasing, publishing, changing visibility, contacting upstream
+projects, spending money, and changing credentials or machine settings. Local
+jj commits are fine. Keep unpublished source, traces and model weights in
+their approved scope. Check provenance and licenses before reusing outside
+code.
 
-```sh
-python3 tools/worker.py run bf16-a <.local/workers/bf16-a.txt \
-    >.local/workers/bf16-a.log 2>&1
-```
+## Parallel work
 
-Start one small task to confirm provider access. Then dispatch independent
-tasks concurrently in bounded waves. Use one thread per worker. Keep at most
-two compilation jobs active and one heavy build or replay. Check `free -h`,
-`df -h .` and load between waves. Stop new builds if available RAM falls
-below 8 GiB or swap grows persistently. Avoid duplicate dependency builds.
-If model access fails, record the exact blocker without credentials and
-continue locally. Do not silently switch providers.
+- One lead owns the integration workspace, the scope and the final claims.
+- Give each writer its own jj workspace or a disjoint list of files. A worker
+  does not delegate, move bookmarks, push or edit another checkout. Send it only
+  its task and the evidence it may see, without broad permission overrides.
+- Base workspaces on one frozen commit and create them one at a time. Before
+  removing one, account for its commits, logs and ignored files. Never remove
+  or rewrite a workspace you did not create.
+- Run at most two compilation jobs and one heavy build or replay at once.
+  Start no new build below 8 GiB of free memory.
+- The lead verifies a worker's result before relying on it.
 
-After a worker exits, snapshot with `jj -R "$(jj workspace root --name bf16-a)" status`,
-then inspect `jj diff -r bf16-a@` and the log. Verify useful work separately.
-For an accepted edit, run `jj commit -m '…'` in the worker workspace and
-record its new parent commit ID. In the clean lead workspace use
-`jj duplicate --insert-before @ REV` to put a copy directly under the
-lead's empty working change, or port selected changes deliberately. Inspect
-`jj log` and `jj status` for conflicts. Never rewrite a live worker's parent.
-Keep accepted revisions reachable, preserve useful logs and account for
-ignored files before `jj workspace remove bf16-a` (this deletes the
-workspace directory). Do not remove anyone else's workspace.
+`tools/worker.py` automates isolated jj workspaces for one CLI agent. Its
+`--help` describes it.
