@@ -32,7 +32,9 @@ def relativeUp (ideal rounded : Rat) : Prop :=
 /-- The Newton correction for an exact square. -/
 def residual (x y : Rat) : Rat := (1 - x*y*y) / 2
 
-private def Within (a A : Rat) : Prop := -A ≤ a ∧ a ≤ A
+/-- A symmetric inclusive error bound. Shared by the shifted, unshifted
+and cubic refinements. -/
+def Within (a A : Rat) : Prop := -A ≤ a ∧ a ≤ A
 
 namespace Within
 
@@ -40,23 +42,23 @@ variable {a b A B : Rat}
 
 private theorem nonneg (h : Within a A) : 0 ≤ A := by unfold Within at h; grind
 
-private theorem const (h : 0 ≤ a) : Within a a := by unfold Within; grind
+theorem const (h : 0 ≤ a) : Within a a := by unfold Within; grind
 
-private theorem relax (ha : Within a A) (h : A ≤ B) : Within a B :=
+theorem relax (ha : Within a A) (h : A ≤ B) : Within a B :=
   ⟨Rat.le_trans (Rat.neg_le_neg h) ha.1, Rat.le_trans ha.2 h⟩
 
-private theorem strict (ha : Within a A) (h : A < B) : -B < a ∧ a < B := by
+theorem strict (ha : Within a A) (h : A < B) : -B < a ∧ a < B := by
   unfold Within at ha
   grind
 
-private theorem neg (ha : Within a A) : Within (-a) A :=
+theorem neg (ha : Within a A) : Within (-a) A :=
   ⟨Rat.neg_le_neg ha.2, Rat.neg_le_iff.mpr ha.1⟩
 
-private theorem add (ha : Within a A) (hb : Within b B) : Within (a+b) (A+B) := by
+theorem add (ha : Within a A) (hb : Within b B) : Within (a+b) (A+B) := by
   unfold Within at *
   grind
 
-private theorem sub (ha : Within a A) (hb : Within b B) : Within (a-b) (A+B) := by
+theorem sub (ha : Within a A) (hb : Within b B) : Within (a-b) (A+B) := by
   rw [Rat.sub_eq_add_neg]
   exact ha.add hb.neg
 
@@ -65,32 +67,32 @@ private theorem scale (ha : Within a A) (hb : 0 ≤ b) : Within (a*b) (A*b) := b
   rw [← Rat.neg_mul]
   exact Rat.mul_le_mul_of_nonneg_right ha.1 hb
 
-private theorem mul (ha : Within a A) (hb : Within b B) : Within (a*b) (A*B) := by
+theorem mul (ha : Within a A) (hb : Within b B) : Within (a*b) (A*B) := by
   rcases Rat.nonneg_total b with pos | neg
   · exact (ha.scale pos).relax (Rat.mul_le_mul_of_nonneg_left hb.2 ha.nonneg)
   · have h := (ha.scale neg).relax (Rat.mul_le_mul_of_nonneg_left hb.neg.2 ha.nonneg)
     rw [Rat.mul_neg] at h
     simpa only [Rat.neg_neg] using h.neg
 
-private theorem round {y : Rat} (ha : Within a A) (hy : relative a y) : Within (y-a) (A*U) := by
+theorem round {y : Rat} (ha : Within a A) (hy : relative a y) : Within (y-a) (A*U) := by
   obtain ⟨δ, lo, hi, rfl⟩ := hy
   rw [show a * (1+δ) - a = a * δ by grind]
   exact ha.mul ⟨lo, hi⟩
 
 end Within
 
-private theorem one : Within 1 1 := Within.const (by decide)
-private theorem two : Within 2 2 := Within.const (by decide)
+theorem one : Within 1 1 := Within.const (by decide)
+theorem two : Within 2 2 := Within.const (by decide)
 private theorem three : Within 3 3 := Within.const (by decide)
-private theorem half : Within (1/2) (1/2) := Within.const (by decide +kernel)
+theorem half : Within (1/2) (1/2) := Within.const (by decide +kernel)
 private theorem unit : Within U U := Within.const (by decide +kernel)
 
 /-- Error envelope after one update with an additive perturbation to
 the Newton correction. The linear term in the residual cancels. -/
-private def envelope (R F : Rat) : Rat :=
+def envelope (R F : Rat) : Rat :=
   (3+2*R)*R*R + (1+2*R)*(2+2*R+F)*F
 
-private theorem step {x y f R F : Rat}
+theorem step {x y f R F : Rat}
     (hr : Within (residual x y) R) (hf : Within f F) :
     let p := y + y * (residual x y + f)
     Within (x*p*p-1) (envelope R F) := by
@@ -108,7 +110,7 @@ private theorem step {x y f R F : Rat}
 /-- Bound the weighted rounding error directly. Keeping x/2 attached
 to the square avoids a spurious factor of four from maximizing x and
 the squared seed independently. -/
-private theorem weighted {h a b A : Rat}
+theorem weighted {h a b A : Rat}
     (ha : Within (h*a) A) (hb : relative a b) : Within (h*(b-a)) (A*U) := by
   obtain ⟨δ, lo, hi, rfl⟩ := hb
   rw [show h * (a * (1+δ) - a) = h*a*δ by grind]
@@ -236,13 +238,13 @@ private theorem second {x y s t r R : Rat}
   rw [show residual x y + (r-residual x y) = r by grind] at h
   exact h
 
-private theorem update_pos {g d D : Rat} (hg : 0 < g) (hd : Within d D) (bound : D < 1) :
+theorem update_pos {g d D : Rat} (hg : 0 < g) (hd : Within d D) (bound : D < 1) :
     0 < g + g*d := by
   have := hd.strict bound
   rw [show g + g*d = g*(1+d) by grind]
   exact Rat.mul_pos hg (by grind)
 
-private theorem rounded_pos {a y : Rat} (ha : 0 < a) (hy : relative a y) : 0 < y := by
+theorem rounded_pos {a y : Rat} (ha : 0 < a) (hy : relative a y) : 0 < y := by
   obtain ⟨δ, lo, hi, rfl⟩ := hy
   have u : U < 1 := by decide +kernel
   exact Rat.mul_pos ha (by grind)
