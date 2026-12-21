@@ -72,19 +72,21 @@ class Work(unittest.TestCase):
             for repeat in (True, False):
                 matrix, y = self.setup_case(4)
 
-                def copy(matrix=matrix, y=y, name=name, repeat=repeat):
+                arm = "raw" if name == "raw" else "x86"
+
+                def copy(*_, matrix=matrix, y=y, name=name, repeat=repeat):
                     x = getattr(matrix, name).view
                     for r in range(q.ROWS * matrix.copies):
                         j = r % q.ROWS if repeat else r
                         y.view[4 * r : 4 * r + 4] = x[36 * j : 36 * j + 4]
                     return q.ROWS * matrix.copies
 
-                def check(y=y, matrix=matrix, copy=copy):
+                def check(y=y, matrix=matrix, copy=copy, arm=arm):
                     q.work_check(
-                        SimpleNamespace(probe=copy),
+                        SimpleNamespace(**{arm: copy}),
                         matrix,
-                        ("probe",),
-                        (),
+                        (arm,),
+                        (None, matrix.raw.ptr, matrix.packed.ptr),
                         y,
                         self.expected,
                     )
@@ -142,6 +144,52 @@ class Work(unittest.TestCase):
                                     q.rotated(self.expected, i) for i in range(copies)
                                 ),
                             )
+
+    def test_undeclared_layout(self):
+        import ctypes as ct
+
+        for copies in (1, 4):
+            matrix, y = self.setup_case(copies)
+            inputs = (None, matrix.raw.ptr, matrix.packed.ptr)
+
+            def uses_tile(dot, raw, tile, y=y, copies=copies):
+                for i in range(q.ROWS * copies):
+                    y.view[4 * i : 4 * i + 4] = ct.string_at(tile.value + 36 * i, 4)
+                return q.ROWS * copies
+
+            with self.assertRaisesRegex(ValueError, "undeclared layout"):
+                q.work_check(
+                    SimpleNamespace(newraw=uses_tile),
+                    matrix,
+                    ("newraw",),
+                    inputs,
+                    y,
+                    self.expected,
+                )
+
+    def test_mixed_orders(self):
+        import ctypes as ct
+
+        w = (bytes([56, 0, 0, 0, 2]) + bytes(31)) * q.ROWS
+        x = bytes.fromhex("00 3c 01") + bytes(65)
+        y = struct.pack("<f", 1.0) * q.ROWS
+        self.assertEqual(q.q8_ref.reference(w, x), y * 2)
+
+        def pack(src, dst, blocks):
+            ct.memmove(dst, src, len(w))
+
+        def correct(dot, src, tile, act, dst, blocks, copies):
+            ct.memmove(dst, y, len(y))
+            return q.ROWS
+
+        with self.assertRaisesRegex(ValueError, "different accumulation orders"):
+            q.invoke(
+                SimpleNamespace(pack_matrix=pack, raw=correct, lift=correct),
+                "probe",
+                SimpleNamespace(dot=None),
+                {(11, "up"): (w, x, (y, y))},
+                cases=lambda: [(11, "up", "hot", 1, "raw", "lift")],
+            )
 
     def test_same_shape_different_weights(self):
         import ctypes as ct

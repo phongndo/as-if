@@ -784,3 +784,10 @@ per row is enough to hide that they implement different orders. The
 output bits agree in this case. The archived schedules used registered
 names and matched orders. These are holes in admitting *new*
 implementations and schedules.
+
+Each arm now declares a matrix interface and oracle index. The driver
+requires both declarations to select the same oracle before calling
+either function. The [unit tests](../benchmarks/test_nv_q8_work.py)
+include unknown names, missing packing writes, duplicate copies in the
+stream and mismatched orders. The [native omission controls](../benchmarks/nv_q8_omissions.py)
+also exercise the actual wrappers with and without injected changes.

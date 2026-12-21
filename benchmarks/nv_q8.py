@@ -173,8 +173,37 @@ def rotated(block, index):
     return block[offset:] + block[:offset]
 
 
+# Unused argument to replace with a zero-weight control, then the
+# independent oracle index (0 for four lanes, 1 for eight lanes).
+RAW_X86 = (2, 1)
+PACKED_X86 = (1, 1)
+PACKED_ARM = (1, 0)
+ROLES = {
+    "ggml": RAW_X86,
+    "row": RAW_X86,
+    "merge": RAW_X86,
+    "raw": RAW_X86,
+    "first2": RAW_X86,
+    "second2": RAW_X86,
+    "factor3": RAW_X86,
+    "zero13": RAW_X86,
+    "x86": PACKED_X86,
+    "half": PACKED_ARM,
+    "lift": PACKED_ARM,
+    "pack": (None, 1),
+}
+
+
+def order(arms):
+    require(arms and all(k in ROLES for k in arms), ("undeclared layout", arms))
+    orders = {ROLES[k][1] for k in arms}
+    require(len(orders) == 1, ("different accumulation orders", arms))
+    return orders.pop()
+
+
 def work_check(lib, matrix, arms, args, y, answer):
     """Untimed preflight before either a check or a timed pair."""
+    order(arms)
     copies = matrix.copies
     require(ROWS % 16 == 0 and copies <= ROWS // 16, "rotation extent")
     n = ROWS * matrix.blocks * 9
@@ -191,26 +220,14 @@ def work_check(lib, matrix, arms, args, y, answer):
     # Each alternative encoding of the same matrix could accidentally
     # substitute for the other and produce every correct output. Supply
     # valid zero weights through the unused pointer in this preflight.
-    unused = {
-        n: 2
-        for n in (
-            "ggml",
-            "row",
-            "merge",
-            "raw",
-            "first2",
-            "second2",
-            "factor3",
-            "zero13",
-        )
-    }
-    unused.update(x86=1, half=1, lift=1)
     decoy = Buffer(n * copies)
     for name in arms:
         probe = list(args)
-        if name in unused:
+        unused, _ = ROLES[name]
+        if unused is not None:
             require(any(answer), "indistinguishable zero control")
-            probe[unused[name]] = decoy.ptr
+            decoy.clear(0)
+            probe[unused] = decoy.ptr
         if name == "pack":
             require(copies == 1, "one packing call")
             matrix.packed.view[:] = tile.translate(complement)
@@ -268,8 +285,7 @@ def invoke(lib, layout, backend, truth, session=None, *, cases=None):
             blocks,
             copies,
         )
-        require(base in ("ggml", "half", "raw", "row"), "unknown accumulation order")
-        answer = answers[int(base != "half")]
+        answer = answers[order((base, candidate))]
         work_check(lib, matrix, (base, candidate), args, y, answer)
         require(
             x.view == q and matrix.hashes() == matrix.identity,
