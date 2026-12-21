@@ -10,10 +10,12 @@ import hashlib
 import json
 import math
 import re
+import struct
 import subprocess
 from pathlib import Path
 
 import checkpoint as ck
+import score_records
 
 ROOT = Path(__file__).parent
 EVIDENCE = ROOT / "evidence"
@@ -26,7 +28,7 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def validate_error(x, n):
+def validate_error(x, n, bf):
     require(len(x) == (8 if x[0] else 2) and x[1] == n and 0 <= x[0] <= n, "error size")
     if x[0]:
         require(
@@ -39,9 +41,27 @@ def validate_error(x, n):
             all(re.fullmatch("[0-9a-f]{4}", v) for v in x[-2:]) and x[-2] != x[-1],
             "missing witness",
         )
+        a, u = witness(x[-2], bf)
+        b, v = witness(x[-1], bf)
+        denom = max(abs(a), abs(b))
+        require(
+            abs(a - b) <= x[2]
+            and (not denom or abs(a - b) / denom <= x[3])
+            and abs(u - v) <= x[4] <= 65534,
+            "witness outside extrema",
+        )
 
 
-def decision(d, expected):
+def witness(word, bf):
+    x = int(word, 16)
+    fmt = ">f" if bf else ">e"
+    data = (x << 16).to_bytes(4, "big") if bf else x.to_bytes(2, "big")
+    number = struct.unpack(fmt, data)[0]
+    require(math.isfinite(number), "nonfinite word")
+    return number, 32768 - x if x >= 32768 else x
+
+
+def decision(d, expected, error):
     a, b = d["a"], d["b"]
     for t in (a, b):
         require(
@@ -49,6 +69,9 @@ def decision(d, expected):
         )
     m, n = d["margin"]
     gap = d["linf"]
+    require((m or a[0] < a[1]) and (n or b[0] < b[1]), "tie order")
+    require(gap == (error[2] if error[0] else 0), "inconsistent distance")
+    require(gap or (a == b and m == n and not d["tv"]), "changed identical scores")
     require(
         min(m, n, gap) >= 0 and math.isfinite(m + n + gap) and 0 <= d["tv"] <= 1,
         "distribution",
@@ -59,13 +82,13 @@ def decision(d, expected):
     require(expected is None or a[0] == expected, "wrong first choice")
 
 
-def assess(summary, arch, length, extended, expected=None):
+def assess(summary, arch, length, extended, bf, expected=None):
     d, hidden, q, layers, _ = arch
     for k in ("K", "V"):
-        validate_error(summary[k], layers * length * 8 * 128)
-    validate_error(summary["scores"], 151936)
-    validate_error(summary["last_hidden"], d)
-    decision(summary["decision"], expected)
+        validate_error(summary[k], layers * length * 8 * 128, bf)
+    validate_error(summary["scores"], 151936, bf)
+    validate_error(summary["last_hidden"], d, bf)
+    decision(summary["decision"], expected, summary["scores"])
     stages = summary["stages"]
     block = {
         "norm": [d],
@@ -112,12 +135,29 @@ def assess(summary, arch, length, extended, expected=None):
     require((first is None) == (total == 0), "missing first difference")
     if first:
         name, shape, x = first
-        validate_error(x, math.prod(shape))
+        validate_error(x, math.prod(shape), bf)
         require(
             (name, shape, x[0]) == next(e for e in events if e[2]),
             "wrong first observation",
         )
     return not (total or summary["scores"][0])
+
+
+def hashes_match(base, compare, summary):
+    require(
+        len(base) == len(compare) == 3
+        and all(HEX.fullmatch(h) for h in base + compare),
+        "bad hash",
+    )
+    expected = [
+        not summary["scores"][0],
+        not (summary["K"][0] or summary["V"][0]),
+        not summary["first_recorded"],
+    ]
+    require(
+        [x == y for x, y in zip(base, compare, strict=True)] == expected,
+        "inconsistent fingerprints",
+    )
 
 
 def parse(data, record, sources=False):
@@ -134,6 +174,7 @@ def parse(data, record, sources=False):
     names = record["prompts"]
     device = record["device"]
     arch = ck.ARCH[key]
+    bf = record["dtype"] == "bfloat16"
     extended = record.get("aligned", False)
     manifest = ck.load(ck.MANIFEST)[key]
     prompts = ck.load(ROOT / "prompts.json")
@@ -194,6 +235,8 @@ def parse(data, record, sources=False):
         [v["rows"] for v in events("projection")] == [2, 3, 4, 8, 16, 32] * len(names),
         "readout panel",
     )
+    for projection in events("projection"):
+        validate_error(projection["error"], 151936, bf)
     comparisons = events("comparison")
     plans = record.get("plans", PLANS)
     cases = [(name, p) for name in names for p in plans]
@@ -215,13 +258,10 @@ def parse(data, record, sources=False):
             if v["name"] != name:
                 continue
             u = v["summary"]
-            same = assess(u, arch, n, extended, greedy[0])
+            same = assess(u, arch, n, extended, bf, greedy[0])
+            hashes_match(anchor["hashes"], v["hashes"], u)
             require(
-                len(v["hashes"]) == 3 and all(HEX.fullmatch(h) for h in v["hashes"]),
-                "bad hash",
-            )
-            require(
-                (anchor["hashes"] == v["hashes"]) == same, "inconsistent fingerprints"
+                (1 in v["shape_only"]) == (not u["scores"][0]), "projection control"
             )
             repeat = v["plan"] == "repeat"
             require(not repeat or same, "nondeterministic repeat")
@@ -232,8 +272,8 @@ def parse(data, record, sources=False):
             )
             if follow is not None:
                 for (error, d), token in zip(follow, greedy[1:], strict=True):
-                    validate_error(error, 151936)
-                    decision(d, token)
+                    validate_error(error, 151936, bf)
+                    decision(d, token, error)
                     require(not repeat or not error[0], "resume changed")
     references = {a["name"]: a["hashes"] for a in anchors}
     for tag, modes in [
@@ -250,13 +290,9 @@ def parse(data, record, sources=False):
         for r in panel:
             require(r["tile"] == 32, "tile width")
             name = r["name"]
-            same = assess(r["summary"], arch, len(prompts[name]["ids"]), extended)
+            assess(r["summary"], arch, len(prompts[name]["ids"]), extended, bf)
             hashes = r["hashes"]
-            require(
-                len(hashes) == 3 and all(HEX.fullmatch(h) for h in hashes),
-                "bad tile hash",
-            )
-            require(same == (hashes == references[name]), "tile fingerprints")
+            hashes_match(references[name], hashes, r["summary"])
             if r["plan"] == "base":
                 references[name] = hashes
     if record.get("fixed"):
@@ -277,8 +313,51 @@ def parse(data, record, sources=False):
         "permutation count",
     )
     for p in permutation:
-        assess(p["summary"], arch, len(prompts[p["name"]]["ids"]), extended)
+        name = p["name"]
+        assess(p["summary"], arch, len(prompts[name]["ids"]), extended, bf)
+        hashes = [
+            s["hashes"]
+            for s in comparisons
+            if s["name"] == name and s["plan"] in ("batch", "reverse")
+        ]
+        hashes_match(*hashes, p["summary"])
     return comparisons
+
+
+def schedule_corruption(data, record):
+    """Keep JSON valid and bypass the envelope hash to test semantic checks."""
+    lines = data.splitlines(keepends=True)
+    for field in ("repeat", "shape", "norm", "linf"):
+        tag = b"aligned " if field == "norm" else b"comparison "
+        for i, line in enumerate(lines):
+            if not line.startswith(tag):
+                continue
+            row = json.loads(line[len(tag) :])
+            s = row["summary"]
+            if field == "repeat" and row["plan"] == "repeat":
+                ids = row["common_inputs"][1][1]["b"]
+                ids[:2] = ids[:2][::-1]
+            elif field == "shape" and s["scores"][0]:
+                row["shape_only"] = [1]
+            elif field == "linf" and s["decision"]["linf"]:
+                s["decision"]["linf"] = 0
+            elif (
+                field == "norm"
+                and s["first_recorded"]
+                and s["first_recorded"][0] == "22.norm"
+            ):
+                s["first_recorded"][2][-1] = "7f80"
+            else:
+                continue
+            altered = lines.copy()
+            altered[i] = tag + json.dumps(row).encode() + b"\n"
+            try:
+                parse(b"".join(altered), record)
+            except ValueError:
+                break
+            raise ValueError(f"accepted contradiction in {field}")
+        else:
+            raise ValueError(f"missing {field} probe")
 
 
 def main():
@@ -309,7 +388,10 @@ def main():
             except (ValueError, KeyError):
                 continue
             raise ValueError(f"accepted mutation {key!r}")
+        if name == "l4-8-bf":
+            schedule_corruption(data, record)
         print(name, len(rows), "schedule reports and mutation controls passed")
+    score_records.verify(EVIDENCE, validate_error, decision)
 
 
 if __name__ == "__main__":
