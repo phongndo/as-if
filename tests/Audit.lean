@@ -1606,3 +1606,13 @@ run_cmd do
 #print axioms AsIf.Head.search_valid
 #print axioms AsIf.Head.norm_search
 #print axioms AsIf.Head.pack_limits
+#print axioms AsIf.Head.Trace.product
+#print axioms AsIf.Head.Trace.exact_first
+#print axioms AsIf.Head.Trace.monotone_report
+#print axioms AsIf.Head.Trace.two
+#print axioms AsIf.Head.Trace.three
+#print axioms AsIf.Head.Trace.indistinguishable
+#print axioms AsIf.Head.Trace.leader
+#print axioms AsIf.Head.Trace.exact_winner
+#print axioms AsIf.Head.Trace.legal_matrix
+#print axioms AsIf.Head.Trace.keep_all
