@@ -105,7 +105,21 @@ def inputs(folder):
     return tasks
 
 
-def replay(base, folder, export=None):
+def triplet(values, out):
+    # One record per query, three contiguous arrays of signed little-endian
+    # 128-bit scores. The offline bin sum must lie on the kernel's lattice.
+    _, _, lower, upper = out
+    if any(n % (1 << 170) for n in values):
+        raise ValueError("exact dot not on the expected lattice")
+    floor = max(lower)
+    data = bytearray()
+    for column in (lower, upper, (v >> 170 for v in values)):
+        for x in column:
+            data.extend(x.to_bytes(16, "little", signed=True))
+    return data, sum(y >= floor for y in upper)
+
+
+def replay(base, folder, export=None, triplets=None):
     _, _, tensors = checkpoint.inspect("8B", base)
     spec = tensors["lm_head.weight"]
     tasks = inputs(folder)
@@ -127,6 +141,10 @@ def replay(base, folder, export=None):
         if winner != expected:
             raise ValueError("different exact path")
         print("decision", name, seed, winner, visited, out[1], flush=True)
+        if triplets:
+            data, count = triplet(values, out)
+            triplets.write(data)
+            print("record", name, winner, count, hashlib.sha256(data).hexdigest())
 
 
 def restored(raw, bins):
@@ -308,10 +326,16 @@ if __name__ == "__main__":
     parser.add_argument(
         "--frame", type=Path, help="save the private query frame for other CPUs"
     )
+    parser.add_argument(
+        "--triplets", type=Path, help="export lower, upper and direct scores for CUDA"
+    )
     args = parser.parse_args()
-    if args.states:
+    if args.states and args.triplets:
+        with args.triplets.open("xb") as target:
+            replay(args.base, args.states, args.frame, target)
+    elif args.states:
         replay(args.base, args.states, args.frame)
-    elif args.frame:
-        parser.error("--frame needs --states")
+    elif args.frame or args.triplets:
+        parser.error("--frame and --triplets need --states")
     else:
         synthetic()
