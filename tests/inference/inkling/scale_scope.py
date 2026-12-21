@@ -37,16 +37,28 @@ def check(path):
 
 
 def inspect(asm, path):
-    bodies = {}
-    name = None
+    bodies, labels = {}, {}
+    address = None
     for line in asm.splitlines():
-        if match := re.fullmatch(r"[0-9a-f]+ <([^>]+)>:", line):
-            name = match[1]
-            require(name not in bodies, ("duplicate", name))
-            bodies[name] = []
-        elif name and (match := re.fullmatch(r"\s*[0-9a-f]+:\s+(.+)", line)):
-            bodies[name].append(match[1])
-    (body,) = [v for k, v in bodies.items() if k.split(".")[0] == "scale_one"]
+        if match := re.fullmatch(r"([0-9a-f]+) <([^>]+)>:", line):
+            address = int(match[1], 16)
+            require(address not in bodies, ("duplicate address", address))
+            bodies[address] = []
+            labels[address] = match[2]
+        elif address is not None and (
+            match := re.fullmatch(r"\s*[0-9a-f]+:\s+(.+)", line)
+        ):
+            bodies[address].append(match[1])
+    (body,) = [bodies[a] for a, k in labels.items() if k.split(".")[0] == "scale_one"]
+
+    def target(inst):
+        jump = re.fullmatch(r"(?:call|jmp)\s+([0-9a-f]+) <([^>]+)>", inst)
+        if not jump:
+            raise ValueError(("indirect call", inst))
+        addr = int(jump[1], 16)
+        require(labels.get(addr) == jump[2], ("target", path, inst))
+        return addr
+
     controls = [i for i, inst in enumerate(body) if "mxcsr" in inst]
     require(
         [body[i].split()[0] for i in controls]
@@ -57,15 +69,21 @@ def inspect(asm, path):
     for inst in body[controls[1] + 1 : controls[2]]:
         require(not inst.startswith(("j", "loop", "ret")), ("branch", path, inst))
         if inst.startswith("call"):
-            calls.append(inst.split()[-1])
-    require(calls == [f"<{k}>" for k in CALLS], ("MXCSR scope", path, calls))
-    for key in CALLS:
-        chunk = bodies[key]
-        # GCC may tail call the constant-propagated matrix implementation.
+            calls.append(target(inst))
+    require([labels[a] for a in calls] == CALLS, ("MXCSR scope", path, calls))
+    for address in calls:
+        key = labels[address]
+        chunk = bodies[address]
+        # Local symbols from different objects can have identical names.
         if key == "probe_matrix" and chunk[0].startswith("jmp"):
-            target = chunk[0].split()[-1].strip("<>")
-            require(target.startswith("asif_nv_q8_scaled."), ("target", target))
-            chunk = bodies[target]
+            addr = target(chunk[0])
+            require(
+                labels[addr].startswith(
+                    ("asif_nv_scale_matrix.", "asif_nv_q8_scaled.")
+                ),
+                ("target", labels[addr]),
+            )
+            chunk = bodies[addr]
         require(
             not any("mxcsr" in s or s.startswith(("call", "jmp")) for s in chunk),
             ("unexpected probe control", key),

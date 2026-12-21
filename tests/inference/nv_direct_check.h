@@ -24,7 +24,7 @@ static Guard immutable(const uint8_t *data, size_t n) {
 }
 
 static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size_t nx,
-                         const float *reference, unsigned rows) {
+                             const float *reference, unsigned rows) {
     Guard gw = immutable(w, nw), gx = immutable(x, nx);
     float *out = malloc((rows + 2) * sizeof(float));
     CHECK(out && rows >= 8 && !(nw % rows));
@@ -32,9 +32,11 @@ static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size
     memset(out, 0xa5, (rows + 2) * sizeof(float));
     typedef int (*Matrix)(const uint8_t *, size_t, const uint8_t *, size_t, float *, size_t);
     typedef void (*Row)(int, float *, size_t, const void *, size_t, const void *, size_t, int);
-    const Matrix matrix[] = {asif_nv_q8_direct, asif_nv_q8_scaled};
-    const Row row[] = {asif_nv_q8_vec_dot, asif_nv_q8_split, asif_nv_q8_late};
-    for (unsigned k = 0; k < 2; k++) {
+    const Matrix matrix[] = {asif_nv_q8_direct, asif_nv_q8_scaled, asif_nv_q8_grouped};
+    const Row row[] = {asif_nv_q8_vec_dot, asif_nv_q8_split, asif_nv_q8_late,
+                       asif_nv_q8_interleave};
+    enum { matrices = sizeof matrix / sizeof *matrix, variants = matrices + sizeof row / sizeof *row };
+    for (unsigned k = 0; k < matrices; k++) {
         Matrix f = matrix[k];
         CHECK(!f(w, nw - 1, x, nx, out + 1, rows));
         CHECK(!f(w, nw, x, nx - 1, out + 1, rows));
@@ -48,22 +50,22 @@ static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size
     for (unsigned i = 0; i < 4 * (rows + 2); i++)
         CHECK(((uint8_t *)out)[i] == 0xa5);
 
-    unsigned verified[5] = {0};
+    unsigned verified[variants] = {0};
     for (int guard = 0; guard < 2; guard++) {
         const uint8_t *a = guard ? gw.end - nw : w;
         const uint8_t *b = guard ? gx.end - nx : x;
         /* Include shapes that reach only the tail and every remainder
          * after a four-row loop. All end at the last accessible byte. */
         const unsigned lengths[] = {1, 2, 3, rows - 3, rows - 2, rows - 1, rows};
-        for (unsigned k = 0; k < 5; k++) {
+        for (unsigned k = 0; k < variants; k++) {
             for (unsigned t = 0; t < sizeof lengths / sizeof *lengths; t++) {
                 unsigned n = lengths[t], first = rows - n;
                 memset(out, 0xa5, (n + 2) * sizeof(float));
                 for (unsigned i = 0; i < 4 * n; i++)
                     ((uint8_t *)(out + 1))[i] = ~((const uint8_t *)(reference + first))[i];
-                if (k >= 2) {
+                if (k >= matrices) {
                     for (unsigned i = 0; i < n; i++)
-                        row[k - 2]((int)(nx / 68 * 64), out + i + 1, 0, a + (first + i) * stride,
+                        row[k - matrices]((int)(nx / 68 * 64), out + i + 1, 0, a + (first + i) * stride,
                                    0, b, 0, 1);
                 } else {
                     CHECK(matrix[k](a + first * stride, n * stride, b, nx, out + 1, n));
@@ -81,9 +83,9 @@ static unsigned direct_check(const uint8_t *w, size_t nw, const uint8_t *x, size
     }
     free(out);
     CHECK(munmap(gw.base, gw.size) == 0 && munmap(gx.base, gx.size) == 0);
-    for (unsigned i = 0; i < 5; i++)
+    for (unsigned i = 0; i < variants; i++)
         CHECK(verified[i] == 8 * rows);
-    return 40 * rows;
+    return 8 * variants * rows;
 }
 
 /* Exercise every position in the expanded 16-lane vector. Rotate the

@@ -47,7 +47,24 @@ MUTATIONS = {
         + FMA_LO.replace("sum = ", "return "),
         COMPARE,
     ),
-    "omit": (CHECK, "k < 5; k++", "k < 4; k++", "verified[i] == 8 * rows"),
+    "omit": (
+        CHECK,
+        "k < variants; k++",
+        "k + 1 < variants; k++",
+        "verified[i] == 8 * rows",
+    ),
+    "duplicate-qword": (
+        KERNEL,
+        "0, 8, 1, 9, 2, 10, 3, 11",
+        "1, 8, 1, 9, 2, 10, 3, 11",
+        COMPARE,
+    ),
+    "group-shift": (
+        KERNEL,
+        "_mm256_cvtepu8_epi16(raw), 7",
+        "_mm256_cvtepu8_epi16(raw), 6",
+        COMPARE,
+    ),
     "scale-omission": (
         DRIVER,
         "expanded += direct_scale(h, half);",
@@ -58,7 +75,7 @@ MUTATIONS = {
         DRIVER,
         "if (m == ASIF_NV_X86_8)",
         "if (m == -1)",
-        "checked == (unsigned)m * 40 * n",
+        "checked == (unsigned)m * 56 * n",
     ),
 }
 GUARD_CHANGES = {
@@ -174,7 +191,7 @@ def main():
             arm, amd = answer[:4] * 16, answer[4:] * 16
             if not old:
                 require(
-                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 11,
+                    p.returncode == 0 and not p.stderr and p.stdout == arm + amd * 15,
                     "baseline",
                 )
             else:
@@ -185,7 +202,7 @@ def main():
                     and (
                         p.stdout == b""
                         if scale or endpoint
-                        else p.stdout in {arm + amd * k for k in range(11)}
+                        else p.stdout in {arm + amd * k for k in range(15)}
                     ),
                     (name, p.returncode, p.stderr[:200]),
                 )

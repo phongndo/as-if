@@ -739,3 +739,24 @@ calculation outside the interval. All its result bits still match but
 inspection rejects it. Repeating the default mode and changing the
 control product independently fail the runtime checks. The sanitizer
 build supplies runtime coverage only.
+
+GCC 16.2 preserved two local definitions named
+`asif_nv_scale_matrix.constprop.0` after linking the grouped variant.
+One comes from each translation unit. The initial inspection script
+keyed definitions by name and rejected this valid program. To reproduce
+with the grouped variant in the checkout, run
+
+```sh
+make -j1 build/nvq8-direct build/nvq8-direct-gcc
+jj file show -r 3e7d9211 tests/inference/inkling/scale_scope.py >build/name-only.py
+python3 -BO build/name-only.py objects
+objdump -d -Mintel --no-show-raw-insn build/nvq8-direct-gcc |
+    grep -E '(<asif_nv_scale_matrix.constprop.0>:|jmp.*<asif_nv_scale_matrix.constprop.0>)'
+```
+
+On z the addresses were 0x68c0 and 0x7040. The probe tail-called
+0x7040. Picking the first match would inspect the other body.
+
+The corrected reader indexes disassembly by address and checks the
+label on every direct call or followed tail jump. It then checks the
+instruction inventory in the body selected by that address.
