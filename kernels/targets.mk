@@ -842,7 +842,7 @@ gpu-autoreg: $(AR_SPV) build/test-vulkan-llm-autoreg
 build/test-llm-smol: tests/kernels/llm_smol.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h kernels/x86_64/llm_paged_attn.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol.c build/rmsnorm-x86_64.o -lm -o $@
 
-build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-smol-serve: tests/kernels/llm_smol_serve.c tests/inference/pages.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_sampling.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_smol_serve.c build/rmsnorm-x86_64.o -lm -o $@
 
 build/test-vulkan-llm-smol: tests/kernels/vulkan_llm_smol.c tests/inference/request.h tests/inference/words.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_paged_attn.h tests/kernels/vulkan_llm.h tests/kernels/vulkan_queue.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h kernels/x86_64/llm_rmsnorm.h kernels/x86_64/llm_quantdot.h build/rmsnorm-x86_64.o kernels/targets.mk | build
@@ -921,7 +921,7 @@ layernorm-text: proof build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesSum32 as_if_layernorm_sum32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 	python3 tools/check_text.py AsIf.X86.LayerNorm.bytesVar32 as_if_layernorm_var32_loop build/layernorm-x86_64.o build/test-llm-layernorm
 
-build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
+build/test-llm-paged-attn: tests/kernels/llm_paged_attn.c tests/inference/pages.h kernels/x86_64/llm_paged_attn.h kernels/x86_64/llm_smol.h kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) -pthread tests/kernels/llm_paged_attn.c build/rmsnorm-x86_64.o -lm -o $@
 
 llm-paged-attn: build/test-llm-paged-attn

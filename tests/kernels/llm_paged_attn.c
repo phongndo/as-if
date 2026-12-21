@@ -1,33 +1,14 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for formally verified PagedAttention &
- * Copy-on-Write Prefix-Cached KV-Block Sharing (AsIf/Optimizations/PagedAttention.lean).
- *
- * Tests:
- *   1. Arbitrary page sizes B in {4, 8, 16, 32} with scrambled/non-monotonic physical
- *      page tables vs contiguous causal attention (0 bit diffs across all cur_len).
- *   2. Concurrent prefix-cached serving (R=8 requests sharing P=4 prefix blocks = 64 tok)
- *      with CoW divergent decode & reversed batch order (0 bit diffs + exact KV savings).
- *   3. Real 30-layer SmolLM2-135M (Q4_0) shared-prefix multi-request serving (8 requests
- *      sharing a 41-token prompt prefix, divergent 8-token continuations + 8-token decode):
- *      verifies 0 / 393,216 logit bit diffs vs unshared contiguous serving + measures
- *      real physical KV block savings and prefix-cache TTFT speedup!
- */
-#include "../../kernels/x86_64/llm_paged_attn.h"
-#include "../../kernels/x86_64/llm_smol.h"
+/* Functional checks for paged attention, page sharing and complete
+ * greedy decision traces. The actual model run needs the Q4_0 file. */
+#include "../inference/pages.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #pragma STDC FP_CONTRACT OFF
-
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
 
 static uint32_t f32_bits(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 
@@ -75,6 +56,21 @@ static int rejected_appends(void) {
         dst.cur_len != 1 || src.cur_len != 1 || dst.page_table[0] != 0 ||
         p.allocated_blocks != 1 || p.refcount[0] != 2 ||
         stale[0] != 1 || stale[1] != 0) return 1;
+    /* A one-bit change in either plane or the first score must fail.
+     * Garbage in the uncommitted second slot is immaterial. */
+    p.K_blocks[64] = NAN;
+    if (!page_cache(&p,&dst,key,value,1,1)) return 1;
+    p.K_blocks[63] = -0.0f;
+    if (page_cache(&p,&dst,key,value,1,1)) return 1;
+    p.K_blocks[63] = 0;
+    p.V_blocks[0] = 0x1.000002p+1f;
+    if (page_cache(&p,&dst,key,value,1,1)) return 1;
+    p.V_blocks[0] = value[0];
+    float ref[] = {1,0,1,0}, observed[] = {0x1.000002p0f,0,1,0};
+    if (page_equal(ref,observed,4) || !page_equal(ref,ref,4) ||
+        page_greedy(ref,4,2) || page_greedy(ref,4,1)) return 1;
+    ref[0] = observed[0] = NAN;
+    if (page_equal(ref,observed,4)) return 1;
     asif_paged_seq_release(&p,&src);
     if (asif_smol_append_paged(&m,0,0,&p,&dst,stale,NULL) != -1 ||
         asif_smol_append_paged(&m,2,0,&p,&dst,stale,NULL) != -1 ||
@@ -152,7 +148,7 @@ int main(int argc, char **argv) {
         free(Q); free(K); free(V); free(O_ref); free(O_pg);
     }
 
-    /* 3. Synthetic Concurrent CoW Prefix-Caching (R=8, P=4 blocks=64 tok, D=2 blocks=32 tok) */
+    /* 3. Synthetic Concurrent CoW Prefix-Caching (R=8, P=4 blocks=64 tok, D=24 tok across two blocks) */
     {
         enum { R = 8, NH = 9, NKV = 3, B = 16, P_TOK = 64, D_TOK = 24, TOT = P_TOK + D_TOK };
         AsIfPagedKVPool pool;
@@ -225,12 +221,18 @@ int main(int argc, char **argv) {
             batch_hash ^= fnv1a_f32(O_pg, NH * 64);
             batch_hash *= 1099511628211ULL;
         }
-        printf("CoW Prefix-Cache (R=%d, P=%zu blks, B=%d): %zu vs %zu phys blks (%.1f%% KV RAM saved) "
+        printf("CoW Prefix-Cache (R=%d, P=%zu blks, B=%d): %zu vs %zu phys blks (%.1f%% fewer live pages) "
                "0/%d diffs  hash=%016llx  PASS\n",
                R, pfx_blocks, B, total_blocks_shared, blocks_unshared,
                100.0 * (1.0 - (double)total_blocks_shared / (double)blocks_unshared),
                R * NH * 64, (unsigned long long)batch_hash);
 
+        for (int r = 0; r < R; ++r) {
+            if (!page_cache(&pool,&reqs[r],K_full[r],V_full[r],TOT,TOT)) return 1;
+            asif_paged_seq_release(&pool,&reqs[r]);
+        }
+        asif_paged_seq_release(&pool,&pfx_seq);
+        if (pool.allocated_blocks) return 1;
         for (int r = 0; r < R; r++) { free(K_full[r]); free(V_full[r]); free(Q_req[r]); }
         free(K_pfx); free(V_pfx);
         asif_paged_pool_free(&pool);
@@ -271,104 +273,84 @@ int main(int argc, char **argv) {
             { 3051, 28, 504, 260 }
         };
 
-        /* A. Unshared contiguous baseline: prefill + suffix + decode all R=8 requests from scratch */
-        size_t kv_floats = (size_t)M.n_layers * M.n_heads_kv * TOT_LEN * 64u;
-        float *Kc = (float *)malloc(kv_floats * sizeof(float));
-        float *Vc = (float *)malloc(kv_floats * sizeof(float));
-        float *logits_ref = (float *)malloc((size_t)R * M.vocab * sizeof(float));
-        uint32_t gen_ref[R][GEN_LEN];
+        /* Each request has eight chosen tokens and a ninth score row
+         * after appending the last token. All 53 positions are live. */
+        const size_t nv = M.vocab;
+        const size_t decisions = R * GEN_LEN;
+        const size_t scores = R * (GEN_LEN+1) * nv;
+        const size_t kv = (size_t)M.n_layers * M.n_heads_kv * TOT_LEN * 64;
+        float *k = page_record(R*kv), *v = page_record(R*kv);
+        float *ref = page_record(scores), *paged = page_record(scores);
+        uint32_t gen[R][GEN_LEN], id[R];
 
-        uint64_t t_unshared_0 = now_ns();
-        for (int r = 0; r < R; r++) {
-            for (uint32_t p = 0; p < P_LEN; p++)
-                asif_smol_forward_token(&M, p, prefix_toks[p], TOT_LEN, Kc, Vc, NULL, tpool);
-            uint32_t next_tok = 0;
-            for (uint32_t s = 0; s < SUFFIX_LEN; s++) {
-                float *lo = (s + 1u == SUFFIX_LEN) ? (logits_ref + (size_t)r * M.vocab) : NULL;
-                next_tok = asif_smol_forward_token(&M, P_LEN + s, suffixes[r][s], TOT_LEN, Kc, Vc, lo, tpool);
-            }
-            for (uint32_t g = 0; g < GEN_LEN; g++) {
-                gen_ref[r][g] = next_tok;
-                float *lo = logits_ref + (size_t)r * M.vocab;
-                next_tok = asif_smol_forward_token(&M, P_LEN + SUFFIX_LEN + g, next_tok, TOT_LEN, Kc, Vc, lo, tpool);
-            }
-        }
-        double ms_unshared = (double)(now_ns() - t_unshared_0) / 1e6;
-
-        /* B. Paged + CoW Prefix-Cached serving (B=8, scrambled physical pages, interleaved R=8) */
-        AsIfPagedKVPool kv_pool;
-        if (asif_paged_pool_init(&kv_pool, M.n_layers, M.n_heads_kv, B, 96, /*scramble=*/1) != 0) return 1;
-        AsIfPagedSeq pfx_seq, reqs[R];
-        asif_paged_seq_init(&pfx_seq);
-        float *logits_pg = (float *)malloc((size_t)R * M.vocab * sizeof(float));
-        uint32_t gen_pg[R][GEN_LEN];
-        uint32_t cur_tok[R];
-
-        uint64_t t_paged_0 = now_ns();
-        /* Prefill 41-token shared prefix ONCE */
-        for (uint32_t p = 0; p < P_LEN; p++)
-            if (asif_smol_append_paged(&M, p, prefix_toks[p], &kv_pool, &pfx_seq, NULL, tpool)) return 1;
-        /* Fork R=8 concurrent requests via zero-copy CoW */
-        for (int r = 0; r < R; r++) {
-            if (asif_paged_fork_prefix(&kv_pool, &reqs[r], &pfx_seq, P_LEN) != 0) return 1;
-        }
-        asif_paged_seq_release(&kv_pool, &pfx_seq);
-
-        /* Interleaved suffix prefill + 8-step autoregressive decode across R=8 (reversed parity!) */
-        for (uint32_t s = 0; s < SUFFIX_LEN; s++) {
-            for (int r = 0; r < R; r++) {
-                int rr = (s & 1u) ? (R - 1 - r) : r;
-                float *lo = (s + 1u == SUFFIX_LEN) ? (logits_pg + (size_t)rr * M.vocab) : NULL;
-                if (asif_smol_append_paged(
-                    &M, P_LEN + s, suffixes[rr][s], &kv_pool, &reqs[rr], lo, tpool)) return 1;
-                cur_tok[rr] = lo ? asif_greedy_argmax(lo, M.vocab) : 0;
+        for (int r = 0; r < R; ++r) {
+            float *kr = k + r*kv, *vr = v + r*kv;
+            float *row = ref + r*(GEN_LEN+1)*nv;
+            for (uint32_t p = 0; p < P_LEN; ++p)
+                asif_smol_forward_token(&M, p, prefix_toks[p], TOT_LEN, kr, vr, NULL, tpool);
+            uint32_t next = 0;
+            for (uint32_t s = 0; s < SUFFIX_LEN; ++s)
+                next = asif_smol_forward_token(&M, P_LEN+s, suffixes[r][s], TOT_LEN,
+                    kr, vr, s+1 == SUFFIX_LEN ? row : NULL, tpool);
+            for (uint32_t g = 0; g < GEN_LEN; ++g) {
+                if (!page_greedy(row+g*nv, nv, next)) return 1;
+                gen[r][g] = next;
+                next = asif_smol_forward_token(&M, P_LEN+SUFFIX_LEN+g, next, TOT_LEN,
+                                               kr, vr, row+(g+1)*nv, tpool);
             }
         }
-        for (uint32_t g = 0; g < GEN_LEN; g++) {
-            for (int r = 0; r < R; r++) {
-                int rr = (g & 1u) ? (R - 1 - r) : r;
-                gen_pg[rr][g] = cur_tok[rr];
-                float *lo = logits_pg + (size_t)rr * M.vocab;
-                if (asif_smol_append_paged(
-                    &M, P_LEN + SUFFIX_LEN + g, cur_tok[rr], &kv_pool, &reqs[rr], lo, tpool)) return 1;
-                cur_tok[rr] = lo ? asif_greedy_argmax(lo, M.vocab) : 0;
+
+        AsIfPagedKVPool pool;
+        AsIfPagedSeq prefix, seq[R];
+        if (asif_paged_pool_init(&pool, M.n_layers, M.n_heads_kv, B, 96, 1)) return 1;
+        asif_paged_seq_init(&prefix);
+        for (uint32_t p = 0; p < P_LEN; ++p)
+            if (asif_smol_append_paged(&M, p, prefix_toks[p], &pool, &prefix, NULL, tpool)) return 1;
+        for (int r = 0; r < R; ++r)
+            if (asif_paged_fork_prefix(&pool, &seq[r], &prefix, P_LEN)) return 1;
+        asif_paged_seq_release(&pool, &prefix);
+
+        /* Alternate direction after each suffix and decode column. */
+        for (uint32_t s = 0; s < SUFFIX_LEN; ++s) {
+            for (int t = 0; t < R; ++t) {
+                int r = (s & 1) ? R-1-t : t;
+                float *row = paged + r*(GEN_LEN+1)*nv;
+                if (asif_smol_append_paged(&M, P_LEN+s, suffixes[r][s], &pool, &seq[r],
+                                            s+1 == SUFFIX_LEN ? row : NULL, tpool)) return 1;
+                if (s+1 == SUFFIX_LEN) id[r] = asif_greedy_argmax(row, nv);
             }
         }
-        double ms_paged = (double)(now_ns() - t_paged_0) / 1e6;
-
-        /* Verify 0 bit diffs across ALL 8 requests' final 49,152-vocab logits & all 64 tokens */
-        size_t total_logit_diffs = 0;
-        size_t total_tok_diffs = 0;
-        for (int r = 0; r < R; r++) {
-            for (uint32_t g = 0; g < GEN_LEN; g++)
-                if (gen_ref[r][g] != gen_pg[r][g]) total_tok_diffs++;
-            const float *lr = logits_ref + (size_t)r * M.vocab;
-            const float *lp = logits_pg  + (size_t)r * M.vocab;
-            for (uint32_t v = 0; v < M.vocab; v++)
-                if (f32_bits(lr[v]) != f32_bits(lp[v])) total_logit_diffs++;
+        for (uint32_t g = 0; g < GEN_LEN; ++g) {
+            for (int t = 0; t < R; ++t) {
+                int r = (g & 1) ? R-1-t : t;
+                float *row = paged + (r*(GEN_LEN+1)+g)*nv;
+                if (id[r] != gen[r][g] || !page_greedy(row, nv, id[r])) return 1;
+                if (asif_smol_append_paged(&M, P_LEN+SUFFIX_LEN+g, id[r], &pool, &seq[r],
+                                            row+nv, tpool)) return 1;
+                if (g+1 < GEN_LEN) id[r] = asif_greedy_argmax(row+nv, nv);
+            }
         }
-        size_t unshared_blocks = R * ((TOT_LEN + B - 1u) / B);
-        size_t shared_blocks = kv_pool.allocated_blocks;
-        uint64_t smol_hash = fnv1a_f32(logits_pg, (size_t)R * M.vocab);
-
-        printf("SmolLM2-135M 30L Paged+PrefixCache (R=%d, P=%d, B=%d, scrambled pool):\n",
-               R, P_LEN, B);
-        printf("  logits: %zu/%zu bit diffs  tokens: %zu/%d diffs  hash=%016llx\n",
-               total_logit_diffs, (size_t)R * M.vocab, total_tok_diffs, R * GEN_LEN,
-               (unsigned long long)smol_hash);
-        printf("  KV blocks: %zu vs %zu (%.1f%% KV RAM saved)  "
-               "time: %.1f ms vs %.1f ms (%.2fx faster serving)\n",
-               shared_blocks, unshared_blocks,
-               100.0 * (1.0 - (double)shared_blocks / (double)unshared_blocks),
-               ms_paged, ms_unshared, ms_unshared / ms_paged);
-
-        if (total_logit_diffs != 0 || total_tok_diffs != 0) {
-            fprintf(stderr, "FATAL: SmolLM2-135M PagedAttention diverged!\n");
+        if (!page_equal(ref, paged, scores)) {
+            fputs("score mismatch in greedy serving\n", stderr);
             return 1;
         }
-        for (int r = 0; r < R; r++) asif_paged_seq_release(&kv_pool, &reqs[r]);
-        asif_paged_pool_free(&kv_pool);
-        free(Kc); free(Vc); free(logits_ref); free(logits_pg);
+        for (int r = 0; r < R; ++r)
+            if (!page_cache(&pool, &seq[r], k+r*kv, v+r*kv, TOT_LEN, TOT_LEN)) {
+                fprintf(stderr, "live cache mismatch in greedy request %d\n", r);
+                return 1;
+            }
+
+        const size_t unshared = R * ((TOT_LEN+B-1) / B);
+        if (pool.allocated_blocks != unshared - (R-1)*(P_LEN/B)) return 1;
+        printf("SmolLM2 greedy matched %zu IDs, %zu scores, %zu live K and V words each\n",
+               decisions, scores, R*kv);
+        printf("  score checksum %016llx  live pages %zu vs %zu unshared  capacity %zu\n",
+               (unsigned long long)fnv1a_f32(paged, scores), pool.allocated_blocks,
+               unshared, pool.max_blocks);
+        for (int r = 0; r < R; ++r) asif_paged_seq_release(&pool, &seq[r]);
+        if (pool.allocated_blocks) return 1;
+        asif_paged_pool_free(&pool);
+        free(k); free(v); free(ref); free(paged);
         if (asif_pool_destroy(tpool)) return 1;
         asif_smol_free(&M);
     } else {
