@@ -117,3 +117,34 @@ class Work(unittest.TestCase):
                                     q.rotated(self.expected, i) for i in range(copies)
                                 ),
                             )
+
+    def test_same_shape_different_weights(self):
+        import ctypes as ct
+
+        # Both low nibbles in lane 0 encode +1. The only difference
+        # multiplies zero in lane 1 and cannot be detected from outputs.
+        x = bytes.fromhex("00 3c 01") + bytes(65)
+        w = [(bytes([56, 0, 0, 0, 2, k]) + bytes(30)) * q.ROWS for k in (0, 1)]
+        answer = struct.pack("<f", 1.0) * q.ROWS
+        for a in w:
+            self.assertEqual(q.q8_ref.reference(a, x), answer * 2)
+
+        def pack(src, dst, blocks):
+            ct.memmove(dst, src, q.ROWS * blocks * 9)
+
+        def raw(dot, src, tile, act, dst, blocks, copies):
+            ct.memmove(dst, answer, len(answer))
+            return q.ROWS
+
+        truth = {(i, "up"): (a, x, (answer, answer)) for i, a in enumerate(w)}
+        results = q.invoke(
+            SimpleNamespace(pack_matrix=pack, row=raw, merge=raw),
+            "probe",
+            SimpleNamespace(dot=None),
+            truth,
+            cases=lambda: [(i, "up", "hot", 1, "row", "merge") for i in range(2)],
+        )
+        for i, a in enumerate(w):
+            self.assertEqual(
+                results[f"probe-up-hot-row-vs-merge-s{i}"][0], q.fingerprint(a, x)
+            )
