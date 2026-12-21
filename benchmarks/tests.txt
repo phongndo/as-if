@@ -25,6 +25,7 @@ test_cubic.Pilot.test_source_change
 test_cubic.Pilot.test_speed
 test_direct.Archive.test_counts
 test_direct.Archive.test_manifest
+test_direct.Archive.test_register_alias
 test_direct.Archive.test_rounding_and_feedback
 test_direct.Archive.test_trials
 test_direct_x86_evidence.DirectX86.test_force_and_recurrence
@@ -55,6 +56,7 @@ test_explog_evidence.ExpLogStudy.test_valid
 test_force_cuda.Force.test_census
 test_force_cuda.Force.test_frames
 test_force_cuda.Force.test_graph
+test_force_cuda.Force.test_register_alias
 test_force_cuda.Force.test_run
 test_force_cuda.Force.test_trials
 test_greedy.GreedyChecks.test_cache_structure

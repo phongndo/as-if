@@ -1,5 +1,6 @@
 """Attack the direct-root reader after bypassing the outer archive digest."""
 
+import re
 import struct
 import unittest
 from unittest.mock import patch
@@ -66,6 +67,25 @@ class Archive(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 direct.paired_trials(bad, direct.WORK, direct.arms)
+
+    def test_register_alias(self):
+        # Rename the reciprocal-root result and all its consumers in
+        # one function. The dependency tree alone cannot see the error.
+        blocks = self.sass.split("Function : ")
+        (index,) = [
+            i
+            for i, b in enumerate(blocks)
+            if "pointwiseILNS_3ArmE2E" in b.split("\n", 1)[0]
+        ]
+        code = blocks[index]
+        self.assertIn("MUFU.RSQ R7,", code)
+        changes = [("R7", x) for x in ("RZ", "R255", "URZ", "P0")]
+        for old, new in changes:
+            with self.subTest(old=old, new=new):
+                blocks[index] = re.sub(rf"\b{old}\b", new, code)
+                self.assertNotEqual(blocks[index], code)
+                with self.assertRaises(ValueError):
+                    direct.direct_graph.validate("Function : ".join(blocks))
 
     def test_rounding_and_feedback(self):
         direct.code(self.data["direct-code"], self.lines)
