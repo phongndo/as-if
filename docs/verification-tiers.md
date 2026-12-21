@@ -391,3 +391,42 @@ passed all four retained digest checks.
 The unchanged summaries were `4050217ca0ebf835` (token stream),
 `6e41335a2ea4611c` (keys), `868c1ccd8f8dcd32` (values) and
 `76f5bb48cd7f2ddd` (last hidden vector).
+
+## Missing measurements and reader executions
+
+At `c1695b51` the synthetic clock from
+[the trial unit tests](../benchmarks/test_trial.py) can report an
+arbitrary paired advantage for an incomplete implementation. Use
+seven output bytes `00 01 02 03 04 05 06`. Make both single-call
+preflight checks write them. Thereafter let the first arm always
+write all seven, and the second arm return immediately or write
+only the first six. Set the clocks to `100000 * reps` and `reps`.
+The harness accepts both experiments, reporting a factor of 100,000
+on all nine exploratory blocks. The first result remains in the
+buffer through calibration, warmup and random arm order. A similar
+omission of repetitions inside a call can survive even if that call
+writes the correct result once. The times here are invented inputs
+to a falsification test. The experiment identifies a weakness in
+the original verification, without establishing that any prior
+benchmark actually omitted work.
+
+At `01080fc9` take an in-memory copy of the Makefile with only
+the first command retained under each `evidence-*` target. The old
+`graph`, `plan` and `validate` in [tools/ci.py](../tools/ci.py)
+accept the output of `make -f - -n --trace -j2 -k
+--output-sync=target evidence` with the new Makefile on stdin.
+Seven of eighteen commands remain, and no reader ran. Removing only
+`tools/replay_radv.py --record-only` also passes. The normal driver
+clears inherited Make flags. That protects against accidental dry
+runs but leaves deletion of individual recipe lines undetected.
+Similarly, deleting the entire `TierTests` class before discovery
+leaves one `test_ci` test, enough to satisfy the old module check.
+
+The older first-study evidence reader accepted `libraries = {}`
+in the Smol manifest. Reproduce in memory by loading
+`benchmarks/evidence/smol.tar.gz`, changing that one field in
+`manifest.json` and calling `record.validate` then
+`evidence.check_suite` on the result. This drops all six library
+records. The [replacement reader](../benchmarks/evidence.py)
+pins the archived build maps, input and output digests and study plan.
+It cannot reconstruct live linkage from a recording.
