@@ -176,3 +176,17 @@ higher set bits reproduced that entire stream natively and under
 the same emulated profile. `make scalar-isa` checks disassembly for
 the original failure and verifies both the stream identity and
 the Lean predictions. The emulation is a compatibility test.
+
+## Object bytes versus loadable code
+
+At `2f6b01fe` build `build/bf16-x86_64.o` and `build/test-cpu`.
+With the ELF64 little-endian layout, change `.text`'s section type
+at offset 4 of its section header from 1 to 8 (`SHT_NOBITS`). Keep
+the bytes in the file. The function `tools/check_text.py:text` still
+returned the 39 original symbol bytes. The section now designates
+no file-backed code. Separately, changing its flags from 6 to 7,
+or the relocatable object's file type to 2, also passed extraction.
+On the linked executable, clearing `PF_X` on the code `PT_LOAD`
+also left extraction unchanged. These experiments never launched
+modified executables. They falsify the interpretation of the extracted
+bytes as verified executable code on their own.
