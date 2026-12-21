@@ -157,7 +157,8 @@ smol-cuda-host: build/test-smol-cuda-host build/smol-cuda-trace build/smol-words
 	 build/smol-cuda-trace "$$d/serial" >"build/smol-cuda-host.log" 2>&1; \
 	 grep -F 'first scores[0] serial=c02f6561 batched=c02f6560' build/smol-cuda-host.log
 
-.PHONY: q4-columns
+.PHONY: q4-columns q4-limits
+check: q4-limits
 ifeq ($(ARCH),x86_64)
 check: q4-columns
 endif
@@ -169,10 +170,21 @@ build/q4-columns: tests/kernels/q4_columns.c kernels/x86_64/q4_columns.h \
 build/q4-dispatch-%: tests/kernels/q4_dispatch.c $(SMOL_HEADERS) kernels/x86_64/q4_columns.h tests/inference/targets.mk Makefile | build
 	clang $(FLAGS) -march=x86-64-v4 -mavx512vnni -DASIF_Q4_LAYOUT=$* -pthread $< -lm -o $@
 
-q4-columns: build/q4-columns build/q4-dispatch-1 build/q4-dispatch-2
+LIMITS_DEPS := tests/kernels/q4_limits.c $(SMOL_HEADERS) kernels/x86_64/q4_columns.h tests/inference/targets.mk Makefile
+build/q4-limits: $(LIMITS_DEPS) | build
+	clang $(FLAGS) $(if $(filter x86_64,$(ARCH)),-march=x86-64) $< -lm -o $@
+
+build/q4-limits-vnni: $(LIMITS_DEPS) | build
+	clang $(FLAGS) -march=x86-64-v4 -mavx512vnni $< -lm -o $@
+
+q4-limits: build/q4-limits
+	$<
+
+q4-columns: build/q4-columns build/q4-dispatch-1 build/q4-dispatch-2 build/q4-limits-vnni
 	$<
 	build/q4-dispatch-1
 	build/q4-dispatch-2
+	build/q4-limits-vnni
 
 build/smol-columns-%: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) kernels/x86_64/q4_columns.h $(SMOL_OBJECT) tests/inference/targets.mk Makefile | build
 	$(ROW_CC) -DASIF_Q4_LAYOUT=$* -pthread $< $(SMOL_OBJECT) -lm -o $@

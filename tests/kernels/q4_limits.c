@@ -135,6 +135,10 @@ int main(void) {
     largest_odd_dot();
     overflow();
     underflow();
-    puts("Q4 limits matched exact words for twelve runtime-quantized rows.");
+#if defined(__x86_64__) && defined(__AVX512VNNI__)
+    puts("Q4 limits matched twelve runtime-quantized rows with VNNI and forced FMA.");
+#else
+    puts("Q4 limits matched twelve runtime-quantized rows in scalar code.");
+#endif
     return 0;
 }

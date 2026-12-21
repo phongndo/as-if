@@ -88,7 +88,9 @@ RESIDUAL3 = (
     "Residual3: only the descending tree passes in each of six orders "
     "for both predicates, even with arbitrary sign lookup"
 )
+Q4_LIMITS = re.escape("Q4 limits matched twelve runtime-quantized rows in scalar code.")
 KERNELS = {
+    Q4_LIMITS,
     RESIDUAL3,
     "SmolLM2 weight and trace controls passed",
     "Vulkan explog controls passed on llvmpipe",
@@ -159,7 +161,7 @@ def graph(source):
     }
     # In particular protect gates outside 'check'. Dropping one from
     # portable-* does not move it into the set of native-only targets.
-    expected = {"portable-proof": 20, "portable-kernels": 106, "evidence": 7}
+    expected = {"portable-proof": 20, "portable-kernels": 107, "evidence": 7}
     for tier, size in expected.items():
         if len(tiers[tier]) != size:
             raise ValueError(
@@ -252,6 +254,10 @@ def plan(suite, tiers, missing):
                 PROOFS
                 | {
                     RESIDUAL3,
+                    Q4_LIMITS,
+                    re.escape(
+                        "Q4 limits matched twelve runtime-quantized rows with VNNI and forced FMA."
+                    ),
                     *(
                         re.escape(
                             f"Q4 layout {layout} passed column dispatch, sliced outputs and fallbacks."

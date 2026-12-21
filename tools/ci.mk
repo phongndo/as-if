@@ -14,7 +14,7 @@ portable-proof: replay proof-coverage portable-objects x86-text row-text \
 
 portable-kernels: ir smoke objects cpu shader lowering artifacts cpu-all gpu-soft exhaustive \
     $(LLVM_IR_CHECKS) $(LLVM_NATIVE_SAMPLES) multiarch-codegen up-inverse-ir \
-    math-contracts soft-fp hypot-preimages residual3 shifted test-discover \
+    math-contracts soft-fp hypot-preimages residual3 q4-limits shifted test-discover \
     gpu-hypot-soft gpu-cbrt-soft gpu-explog-soft llm-spirv-strict gpu-llm-soft gpu-rmsnorm-soft \
     gpu-quantdot-soft gpu-transformer-soft gpu-model-controls gpu-autoreg-soft vulkan-sync vulkan-queue \
     cuda-ptx-check tpu-dryrun colab-check rsqrt-cr math-core-cr scale-down llm-pool \
