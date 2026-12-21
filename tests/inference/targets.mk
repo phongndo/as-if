@@ -231,3 +231,10 @@ page-compiler-repro: tests/llvm/page_lookup.c | build
 	$(ROW_CC) $< -o build/page-compiler-repro
 	$(ROW_CC) -S -emit-llvm $< -o build/page-compiler-repro.ll
 	./build/page-compiler-repro 1 2
+
+.PHONY: inkling-portable
+check portable-kernels: inkling-portable
+inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/path.h | build
+	clang++ -std=c++17 -Wall -Wextra -Werror -O2 $< -o build/inkling-path
+	build/inkling-path
+	python3 -BO tests/inference/inkling/test_state.py

@@ -92,6 +92,10 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "inkling-portable": (
+        "Inkling finite half steps and nonmonotone boundary controls passed",
+        "Inkling state schema, transplant masks and malformed input controls passed",
+    ),
     "page-order": (
         "paged basis pages=1..65 cases=8320 words=1064960 errors=0",
         "paged single head pages=1..32 live=1..32 cases=1024 errors=0",
