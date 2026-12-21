@@ -39,6 +39,7 @@ import AsIf.Optimizations.SinPiWord
 import AsIf.Optimizations.GaussianTables
 import AsIf.Optimizations.ShiftedLog
 import AsIf.Optimizations.ShiftedCuts
+import AsIf.Optimizations.ThresholdRanks
 import AsIf.Optimizations.TailTables
 import AsIf.Optimizations.TailCorrection
 import AsIf.Optimizations.TailRounding
@@ -129,6 +130,7 @@ import AsIf.Optimizations.RMSNorm
 import AsIf.Optimizations.RMSArithmetic
 import AsIf.X86.RMSNorm
 import AsIf.Optimizations.QuantDot
+import AsIf.Optimizations.QuantScale
 import AsIf.X86.QuantDot
 import AsIf.Optimizations.TransformerBlock
 import AsIf.Optimizations.SoftmaxArgmax
