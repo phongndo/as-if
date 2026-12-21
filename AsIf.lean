@@ -151,6 +151,8 @@ import AsIf.Optimizations.Round24
 import AsIf.Optimizations.MidpointStrip
 import AsIf.Optimizations.MidpointReplay
 import AsIf.Optimizations.MidpointTables
+import AsIf.Optimizations.DirectGrid
+import AsIf.Optimizations.DirectCubic
 import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.NVBlock
 import AsIf.Optimizations.NVBound
