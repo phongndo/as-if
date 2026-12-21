@@ -183,6 +183,7 @@ import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.NVBlock
 import AsIf.Optimizations.NVBound
 import AsIf.Optimizations.NVEven
+import AsIf.Optimizations.GridScale
 import AsIf.Optimizations.NVGrid
 import AsIf.Optimizations.NVNibble
 import AsIf.Optimizations.NVRound

@@ -1,4 +1,5 @@
 import AsIf.Optimizations.NVEven
+import AsIf.Optimizations.GridScale
 
 /-!
 An exact binary32 test for NVFP4 before the two global scales. Fix every
@@ -300,7 +301,7 @@ theorem maxOdd_exact {ls : List Lane} (nz : l1 (normalized ls) ≠ 0) :
 
 /-! ## Relating the integer model to the typed input and all its parts -/
 
-private theorem Attain.scale (cs : List Int) (k z : Int) :
+theorem Attain.scale (cs : List Int) (k z : Int) :
     Attain (cs.map (fun c => c * k)) z ↔ ∃ y, Attain cs y ∧ z = y * k := by
   induction cs generalizing z with
   | nil =>
@@ -488,25 +489,9 @@ the exponent or the row length. -/
 theorem On32.odd {z : Int} {d : Nat} (h : On32 (z * 2^d)) (odd : z % 2 = 1) :
     z.natAbs < 2^24 := by
   obtain ⟨k, _, eq⟩ := h
-  rw [Dyadic.fields, Int.natAbs_mul, Int.natAbs_pow, show (2 : Int).natAbs = 2 by rfl,
+  rw [Int.natAbs_mul, Int.natAbs_pow, show (2 : Int).natAbs = 2 by rfl,
     Nat.mul_assoc, ← Nat.pow_add] at eq
-  have m : Dyadic.mant binary32.n k < 2^24 := by
-    have := Nat.mod_lt k binary32.nt
-    change _ < 2 * binary32.n
-    unfold Dyadic.mant
-    split <;> omega
-  have le : Dyadic.shift binary32.n k ≤ d + (binary32.q - 20) := by
-    apply Nat.le_of_not_gt
-    intro high
-    have even : 2 ∣ z.natAbs := by
-      apply Nat.dvd_of_mul_dvd_mul_right (Nat.two_pow_pos (d + (binary32.q - 20)))
-      rw [← eq, ← Nat.pow_succ']
-      exact Nat.dvd_mul_left_of_dvd (Nat.pow_dvd_pow 2 high) _
-    omega
-  have lt := Nat.mul_lt_mul_of_pos_right m (Nat.two_pow_pos (Dyadic.shift binary32.n k))
-  rw [eq] at lt
-  exact Nat.lt_of_mul_lt_mul_right (Nat.lt_of_lt_of_le lt
-    (Nat.mul_le_mul_left _ (Nat.pow_le_pow_right (by decide) le)))
+  exact Grid.odd_mant_lt binary32 eq (by omega)
 
 /-- Test the fixed row once. Empty and all-zero rows have maximum zero. -/
 def check (row : List Fixed) : Bool :=

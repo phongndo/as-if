@@ -309,3 +309,15 @@ nvfp4-direct: build/nvq8-direct build/nvq8-direct-gcc build/nvq8-direct-sanitize
 	$(Q8_REPLAY) direct build/nvq8-direct
 	$(Q8_REPLAY) direct build/nvq8-direct-gcc
 	$(Q8_REPLAY) direct build/nvq8-direct-sanitize
+
+.PHONY: grid-scale grid-scale-mx
+check portable-kernels: grid-scale
+grid-scale: tests/inference/grid_scale.c | build
+	clang $(FLAGS) -frounding-math $< -lm -o build/grid-scale
+	./build/grid-scale
+ifeq ($(ARCH),x86_64)
+check: grid-scale-mx
+endif
+grid-scale-mx: tests/inference/grid_scale.c | build
+	clang $(FLAGS) -frounding-math -march=x86-64-v3 -DNV_MXCSR $< -lm -o build/grid-scale-mx
+	./build/grid-scale-mx

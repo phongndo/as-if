@@ -1,5 +1,6 @@
 import AsIf.Optimizations.NVMinimal
 import AsIf.X86.Pins
+import AsIf.Optimizations.GridScale
 
 /-!
 Binary32 accumulator bits in the discarded half lanes of the Pins slice.
@@ -35,30 +36,6 @@ theorem round_cap_iff (f : Format) {i : Nat} (hi : i < f.inf) (d : Nat) :
 private theorem round_point (f : Format) {i : Nat} (hi : i < f.inf) :
     round f 1 (value f.n i) = i := by
   simpa only [Nat.one_mul] using round_exact f (by decide : 0 < 1) (Nat.le_of_lt hi)
-
-/-- Rounding preserves a power-of-two lattice. Below the binade with
-spacing 2^e the value is exact. From there on every spacing is a multiple
-of 2^e. The condition on the binade ensures it exists in the format. -/
-theorem round_lattice (f : Format) {e z : Nat} (fits : f.n * (e + 1) < f.inf)
-    (h : 2^e ∣ z) : 2^e ∣ value f.n (round f 1 z) := by
-  have edge : value f.n (f.n * (e + 1)) = f.n * 2^e := by
-    simp [value, spacing, Nat.mul_div_cancel_left _ f.nt]
-  obtain ⟨m, rfl⟩ := h
-  rw [Nat.mul_comm (2^e)]
-  rcases Nat.lt_or_ge m f.n with lt | ge
-  · have hi := monotone f.nt (Nat.le_sub_one_of_lt fits)
-    rw [edge] at hi
-    obtain ⟨k, fin, hk⟩ := EFT.exists_code_of_mant f (m := m) (by omega)
-      (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_of_lt lt)) hi)
-    rw [← hk, round_point f fin, hk]
-    exact Nat.dvd_mul_left _ _
-  · have cmp := round_mono f (by decide : 0 < 1) (by decide : 0 < 1)
-      (Nat.mul_le_mul_left 1 (Nat.mul_le_mul_right (2^e) ge))
-    rw [← edge, round_point f fits] at cmp
-    have div := Nat.div_le_div_right (c := f.n) cmp
-    rw [Nat.mul_div_cancel_left _ f.nt] at div
-    rw [value, spacing]
-    exact Nat.dvd_trans (Nat.pow_dvd_pow _ (by omega)) (Nat.dvd_mul_left ..)
 
 private abbrev F := binary32
 
@@ -105,7 +82,7 @@ theorem Bounded.decoded {w : Nat} (h : Bounded w) :
   obtain ⟨v, rfl, grid, hi⟩ := h
   change (2 : Int)^115 ∣ rn v ∧ (rn v).natAbs ≤ 2^212
   rw [← Int.natAbs_dvd_natAbs, rn_abs]
-  exact ⟨round_lattice F (e := 115) (by decide) (Int.natAbs_dvd_natAbs.mpr grid),
+  exact ⟨round_lattice F (e := 115) (Nat.lt_of_le_of_lt (cap hi) (by decide)) (Int.natAbs_dvd_natAbs.mpr grid),
     monotone F.nt (cap hi)⟩
 
 theorem Bounded.step {w : Nat} (h : Bounded w) (nan : Nat) (g : Group) :

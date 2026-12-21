@@ -121,7 +121,11 @@ run_cmd do
 #print axioms AsIf.X86.Pins.discarded_finite_iff
 #print axioms AsIf.X86.Pins.wrong_immediate
 #print axioms AsIf.X86.PinBound.round_cap_iff
-#print axioms AsIf.X86.PinBound.round_lattice
+#print axioms AsIf.Grid.round_near_code
+#print axioms AsIf.Grid.rounded_div_pow_iff
+#print axioms AsIf.Grid.round_lattice
+#print axioms AsIf.Grid.rounded_mul_pow
+#print axioms AsIf.Grid.odd_mant_lt
 #print axioms AsIf.X86.PinBound.group_bounds
 #print axioms AsIf.X86.PinBound.Bounded.zero
 #print axioms AsIf.X86.PinBound.Bounded.decoded
@@ -936,6 +940,7 @@ run_cmd do
 #print axioms AsIf.NVGrid.Attain.odd_bound
 #print axioms AsIf.NVGrid.maxOdd_exact
 #print axioms AsIf.NVGrid.normalized_restore
+#print axioms AsIf.NVGrid.Attain.scale
 #print axioms AsIf.NVGrid.attainable
 #print axioms AsIf.NVGrid.part_attain
 #print axioms AsIf.NVGrid.realize

@@ -178,6 +178,17 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "PinMerge rejected shared constant drift with unchanged instructions",
         "PinMerge MIR controls and two VEX source edits verified without SIMD execution",
     ),
+    "grid-scale": (
+        "grid-scale restored=1679735 lost=1877515",
+        "grid-scale flags=0000 last=115",
+    ),
+    "grid-scale-mx": (
+        "grid-scale restored=1679735 lost=1877515",
+        "grid-scale flags=0000 last=115",
+        "grid-scale flags=0040 last=92",
+        "grid-scale flags=8000 last=92",
+        "grid-scale flags=8040 last=92",
+    ),
     "nvfp4-portable": (
         "NVFP4 88 cases, 1711872 lanes, sha256 49d5adde5b2c8accce2dcf1349f03bb5d08a180db1bc923676ca6192ec4ffecd",
         "NVFP4 portable cases=88 rows=1664 narrow=34 selection=e36a3feed43d4b1951debc3e00d319ca9a8b6767754b2d18e9e92e65fcea4a40",
