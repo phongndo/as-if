@@ -9,3 +9,8 @@ build/expf-table: $(EXP_TEST)/table.c $(EXP_TEST)/targets.mk Makefile | build
 
 build/expf-lib: $(EXP_TEST)/lib.c $(EXP_TEST)/targets.mk Makefile | build
 	clang $(EXP_OPTIONS) $< -lm -ldl -o $@
+
+.PHONY: expf-design
+check portable-kernels: expf-design
+expf-design: build/expf-table build/expf-oracle
+	python3 -BO $(EXP_TEST)/test_design.py

@@ -319,6 +319,11 @@ BY_TARGET = {
         "dropping the mass and step limits gave false accepts 516 405",
         "OnePlus boundaries checked 196810 records sha256=2268420a8f28a9f292f09be4a2796d1d1c157aec2e8d8354c1c6ae933bead3af",
     ),
+    "expf-design": (
+        "Exponential degree certificates 10 8 7 6 6 5 data=022ad83f58c8c2d150f148ff9b8672f40179134d6007b95faf872ca195c6c029",
+        "MPFR confirmed 90 distinct exponential witnesses and all scales",
+        "Rejected changed target, sign, weight, scale and incomplete exponential systems",
+    ),
     "loss-orders": (
         "Loss controls matched MPFR real intervals and both rounded operation orders",
     ),
