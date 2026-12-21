@@ -47,3 +47,35 @@ the length. Keep negative results. Evaluate both link orders separately.
   Reject entire sessions under the host activity or wait limits.
   Postpone timing while local sweeps or builds run. No outlier removal
   and no selecting the faster layout or seed.
+
+## Second x86 test
+
+The [first trial](evidence/staged-root.tar.gz) disproved the expected
+gain on the primary workload. Before any new timing, change the
+hypothesis. On this CPU, can the hardware square root overlap with an
+estimate and four FMAs for the reciprocal? Test the checked
+`VFIXUPIMMPS` version against native on the same hot 4,096-element
+workload as the new primary comparison.
+
+* Also test the shortened shared estimate using a fixed residual bias
+  against native on the hot workload. Compare the hardware square root
+  plus upward update with and without the result fixup. Add an arm
+  alternating two independent blocks of 16 between hardware and
+  explicit fixup to check if they can share resources. Use this
+  alternating strategy only for the hot and normalization tests.
+* Repeat the checked fixup comparison on short, tail, mixed, fallback,
+  wide, dependent, normalization and stream cases. Include Clang source
+  controls on hot and normalization. For normalization also test the
+  positive arm.
+* Separately measure `1.0f/x` on the original hot input and on signed
+  inputs with the same magnitude distribution. Compare a guarded
+  version with native division and with a 50/50 split between those
+  two. Include positive-only estimates on the hot input. Preserve
+  negative signs, subnormal outputs, exceptional values and both zeros
+  on the general path. No change to the status flag exclusion.
+* Use the same compilation options, timing and rejection procedure,
+  layouts, seed set and input generator. The additional libraries
+  reverse the object order together with the first arms. Run both the
+  new all-word sweep and the integer grid check before measuring.
+  Label this follow-up separately since it responds to the first
+  trial's outcome.
