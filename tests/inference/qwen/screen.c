@@ -56,10 +56,32 @@ finish:
     return rc;
 }
 
+/* Compare all decoded lattice integers and both rejected domains with a
+ * representation-independent checker. The external square probes are
+ * restricted to the same [0,2^124] interval as the implementation. */
+static int components(void) {
+    for (int part = 0; part < 2; ++part)
+        for (uint32_t i = 0; i <= UINT16_MAX; ++i) {
+            int64_t v;
+            if (!head_decode((uint16_t)i, part ? 0x4300 : 0x3f80, &v))
+                v = INT64_MIN;
+            if (fwrite(&v, 8, 1, stdout) != 1) return 1;
+        }
+    for (;;) {
+        HeadSquare x;
+        size_t n = fread(&x,1,16,stdin);
+        if (!n) return ferror(stdin) || fflush(stdout);
+        if (n != 16 || x > ((HeadSquare)1 << 124)) return 1;
+        uint64_t q = head_ceil_root(x);
+        if (fwrite(&q,8,1,stdout) != 1) return 1;
+    }
+}
+
 int main(int argc, char **argv) {
     uint16_t one = 1;
     if ((argc != 2 && (argc != 3 || strcmp(argv[2],"--bounds"))) ||
         *(uint8_t *)&one != 1 || sizeof(HeadScore) != 16) return 2;
+    if (argc == 2 && !strcmp(argv[1],"--components")) return components();
     FILE *fp = fopen(argv[1], "rb");
     if (!fp) return 2;
     int rc = run(fp, argc == 3);

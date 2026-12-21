@@ -129,6 +129,85 @@ def replay(base, folder, export=None):
         print("decision", name, seed, winner, visited, out[1], flush=True)
 
 
+def restored(raw, bins):
+    # Quantize independently using quotient and remainder. A positive
+    # midpoint rounds up. A negative midpoint rounds down.
+    x = [integer(q) >> 85 for q in raw]
+    step = max(1, -(-max(map(abs, x)) // bins))
+
+    def convert(a):
+        q, r = divmod(abs(a), step)
+        nearest = q + int(2 * r >= step)
+        signed = -nearest if a < 0 else nearest
+        lo = -bins if bins == 128 else 1 - bins
+        return max(lo, min(bins - 1, signed)) * step
+
+    y = list(map(convert, x))
+    return x, y, [a - b for a, b in zip(x, y, strict=True)]
+
+
+def dot(x, y):
+    return sum(a * b for a, b in zip(x, y, strict=True))
+
+
+def norm(x):
+    z = dot(x, x)
+    return math.isqrt(z - 1) + 1 if z else 0
+
+
+def bounds(rows, x, result):
+    orig, v, f = restored(x, 32768)
+    h = norm(orig)
+    residual = norm(f)
+    for row, lo, hi in zip(rows, result[2], result[3], strict=True):
+        _, u, e = restored(row, 128)
+        approx = dot(u, v)
+        r = norm(e) * h + norm(u) * residual
+        if (approx - r, approx + r) != (lo, hi):
+            raise ValueError("wrong center or radius")
+
+
+def tie_and_limit(path, binary):
+    # Row 0 must win a tie even if the approximate calculation picked 1.
+    # Its exact upper endpoint equals the initial incumbent.
+    path.write_bytes(encode([0x3F00, 0, 0x3F00, 0x3F80]))
+    spec = checkpoint.Tensor(path, 0, 8, (2, 2))
+    (result,) = infer(binary, spec, [encode([0x3F80, 0])])
+    bounds([[0x3F00, 0], [0x3F00, 0x3F80]], [0x3F80, 0], result)
+    if result[:2] != ((1, 0, 2), 1 << 95) or result[3][0] != 1 << 95:
+        raise ValueError("discarded earlier tied row")
+    path.write_bytes(encode([0, 0, 0x3F81, 0]))
+    invalid = subprocess.run(
+        [binary, path],
+        input=frame(spec, [encode([0, 0])]),
+        capture_output=True,
+        check=False,
+    )
+    if invalid.returncode != 1 or invalid.stdout:
+        raise ValueError("accepted out-of-range nonwinning row")
+
+
+def components(binary, rng):
+    probes = [0, 1, 2, 1 << 124]
+    for i in [*range(1, 64), *(rng.randrange(1, 1 << 62) for _ in range(1200))]:
+        probes.extend([i * i - 1, i * i, i * i + 1])
+    raw = subprocess.check_output(
+        [binary, "--components"],
+        input=b"".join(a.to_bytes(16, "little") for a in probes),
+    )
+    items = struct.iter_unpack("<q", raw)
+    for bound in (1, 128):
+        for w in range(65536):
+            v = struct.unpack("<f", struct.pack("<I", w << 16))[0] * 2**48
+            expected = (
+                int(v) if abs(v) <= bound * 2**48 and v.is_integer() else -(1 << 63)
+            )
+            if next(items) != (expected,):
+                raise ValueError(f"wrong lattice decode {w:04x} for bound {bound}")
+    if [n for (n,) in items] != [1 + math.isqrt(a - 1) if a else 0 for a in probes]:
+        raise ValueError("integer norm ceiling")
+
+
 def synthetic():
     rng = random.Random(7511)
 
@@ -138,7 +217,10 @@ def synthetic():
 
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "test"
-        rejections = flips = 0
+        for binary in (BIN, CONTROL):
+            tie_and_limit(path, binary)
+            components(binary, random.Random(8146))
+        flips = 0
         for n in [
             1,
             2,
@@ -185,6 +267,8 @@ def synthetic():
                 units = list(map(integer, x))
                 values = [direct(row, units) for row in rows]
                 seed, winner, _ = check(values, res)
+                if n <= 65 or x == queries[-1]:
+                    bounds(rows, x, res)
                 flips += int(seed != winner)
                 if n >= 2 and x == queries[-1] and (seed, winner) != (0, 1):
                     raise ValueError("lost hidden residual")
@@ -210,7 +294,6 @@ def synthetic():
                     )
                     if p.returncode != 1 or p.stdout:
                         raise ValueError(f"accepted {bad:04x}")
-                    rejections += 1
     if not flips:
         raise ValueError("no fallback correction tested")
     print(

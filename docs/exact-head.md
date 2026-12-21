@@ -25,3 +25,14 @@ Another surviving mutation replaces the `0x3f80` limit of `head_pack`
 by `0x4300`. With a zero activation and weight rows 0 and `3f81`, the
 invalid second weight can evade later checks because the scorer never
 needs its exact dot. Contract rejection belongs at packing time.
+
+The revised [checker](../tests/inference/qwen/screen.py) exercises both
+paths, decodes every BF16 word in both positions against exact binary64
+scaling of the embedded FP32 bits and compares the root operation with
+Python's integer square root around perfect squares. It reconstructs
+centers and radii with unbounded integers on the small synthetic cases
+and one query per larger width. In a repeat mutation run all three
+changes failed, as did setting both implementations' radii to a constant
+`2^117` which preserves containment but defeats pruning. An ASan and
+UBSan build on z passed the extended synthetic suite. None of those
+mutations is in the production path.
