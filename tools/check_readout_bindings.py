@@ -303,7 +303,9 @@ theorem poly (x : Nat) : Act.poly x = (
     let p := Act.ma b z8 z9
     let q := Act.ma b z10 z11
     let r := Act.ma b z13 z12
-    Act.scale (Act.ma u (Act.ma u p q) r) n) := rfl
+    Act.scale (Act.ma u (Act.ma u p q) r) n) := by
+  unfold Act.poly z2 z3 z8 z9 z10 z11 z12 z13
+  with_reducible rfl
 
 theorem swiglu (up gate : Nat) : Act.swiglu up gate = (do
     guard (up % z5 < 0x7f800000 ∧ up < 2^32 ∧ gate % z5 < 0x7f800000 ∧ gate < 2^32)

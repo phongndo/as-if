@@ -127,8 +127,8 @@ def lean_control(words):
     diagnostic = (changed.stdout + changed.stderr).lower()
     if (
         changed.returncode != 1
-        or "type mismatch" not in diagnostic
-        or "act.poly" not in diagnostic
+        or "tactic `rfl` failed" not in diagnostic
+        or "act.ma b 1026268951 1007099920" not in diagnostic
         or "timeout" in diagnostic
     ):
         raise ValueError(f"expected a failed polynomial equality, got {diagnostic}")

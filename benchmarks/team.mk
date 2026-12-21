@@ -90,7 +90,8 @@ readout-isa: fixed-replay library-text
 		--fresh --verbose CheckReadout
 
 readout-bindings: $(LLAMA_LIB)
-	python3 -B tools/check_readout_bindings.py
+	python3 -BO tools/check_readout_bindings.py
+	python3 -BO tools/check_readout_controls.py --lean
 
 readout-certs: proof
 	python3 -B tools/certify_readout.py

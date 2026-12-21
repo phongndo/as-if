@@ -233,3 +233,20 @@ for both. No out-of-limit dispatch was attempted. See the Vulkan
 and [timestamp](https://docs.vulkan.org/refpages/latest/refpages/source/VkQueueFamilyProperties.html)
 requirements. Treat the inherited CLM-010 GPU error counts and
 rates as historical observations pending independent checks.
+
+## Readout activation correspondence
+
+At `b864ed6b` the real pinned library and SmolLM2 BF16 header passed,
+but `python3 -BO tools/check_readout_controls.py --lean` correctly
+refused to count a negative test as successful. Swapping the zmm8
+and zmm9 operands made Lean try to reduce the full numerical
+implementation during `rfl`. The output included a deterministic
+timeout alongside a type error. This is inconclusive as a control.
+
+The equation now unfolds only the polynomial and its register
+literals before matching at reducible transparency. The same swap
+fails at the coefficient pair without a timeout. A clean positive
+elaboration is required first. The [ELF tests](../tools/check_readout_controls.py)
+also change branches, mappings, symbols, relocations and literal
+words in memory. These checks require the pinned library, outside
+hosted coverage. See [the scoped claim](readout.md).
