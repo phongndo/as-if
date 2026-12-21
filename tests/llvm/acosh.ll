@@ -20,7 +20,7 @@ define i1 @acosh_lt_2(float %x) {
   ret i1 %r
 }
 
-; 2. acoshf(x) == 0.0f -> x == 1.0f (exact single-point preimage!)
+; 2. acoshf(x) == 0.0f -> x == 1.0f (exact single-point preimage)
 ; CHECK-LABEL: define i1 @acosh_eq_zero(float %x)
 ; CHECK-NOT:   call float @acoshf
 ; CHECK:       %asif.eq = fcmp oeq float %asif.input, 1.000000e+00
@@ -31,7 +31,7 @@ define i1 @acosh_eq_zero(float %x) {
   ret i1 %r
 }
 
-; 3. acoshf(x) < 0.0f -> unconditionally false!
+; 3. acoshf(x) < 0.0f -> unconditionally false
 ; CHECK-LABEL: define i1 @acosh_lt_zero(float %x)
 ; CHECK-NOT:   call float @acoshf
 ; CHECK:       ret i1 false
@@ -41,7 +41,7 @@ define i1 @acosh_lt_zero(float %x) {
   ret i1 %r
 }
 
-; 4. acoshf(x) == +Inf -> x == +Inf (no finite overflow!)
+; 4. acoshf(x) == +Inf -> x == +Inf (no finite overflow)
 ; CHECK-LABEL: define i1 @acosh_eq_pinf(float %x)
 ; CHECK-NOT:   call float @acoshf
 ; CHECK:       %asif.eq = fcmp oeq float %asif.input, +inf
@@ -63,7 +63,7 @@ define i1 @acosh_intrinsic_gt_zero(float %x) {
   ret i1 %r
 }
 
-; 6. Direct `as_if_acoshf_cr(x) >= 0x4254d1f9` (150-digit binary64 trap threshold!)
+; 6. Direct `as_if_acoshf_cr(x) >= 0x4254d1f9` (150-digit binary64 trap threshold)
 ; CHECK-LABEL: define i1 @acosh_cr_trap(float %x)
 ; CHECK-NOT:   call float @as_if_acoshf_cr
 ; CHECK:       %asif.ge = fcmp oge float %asif.input,

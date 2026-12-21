@@ -1,4 +1,4 @@
-/* 16-wide AVX-512F Pure-FP32 Double-Float Addition (`as_if_df_add16_avx512`, Pillar #35!).
+/* 16-wide AVX-512F Double-Float Addition (`as_if_df_add16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_df_add16_avx512(float *sh_io, float *sl_io, const float *yh, const float *yl);
@@ -8,7 +8,8 @@
  *   rdx = yh    (16 floats, addend high part)
  *   rcx = yl    (16 floats, addend low part)
  *
- * Exact non-reassociated 10-FP-op IEEE-754 Double-Float Addition (48-bit precision, 0 FP64):
+ * Double-word addition, 10 binary32 operations in this order. Relative
+ * accuracy falls to that of RN(xl + yl) when xh and yh cancel.
  *   s   = xh + yh              [Knuth TwoSum(xh, yh) = (s, e)]
  *   v   = s - xh
  *   xh' = s - v
@@ -17,8 +18,8 @@
  *   sh  = s + t                [FastTwoSum(s, t) = (sh, sl)]
  *   sl  = t - (sh - s)
  *
- * Decoded from raw ELF bytes in `AsIf/X86/DFAdd.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/DFAddNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/DFAddRVV.lean`).
+ * Byte proof: AsIf/X86/DFAdd.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_df_add16_avx512

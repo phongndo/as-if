@@ -1,13 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-sigmoid` Pass (`llvm/Sigmoid.h`).
- *
- * Compiles 8 real C functions (covering composite `1.0f / (1.0f + expf(-x))`
- * across OGT, OGE, OLT, OLE, OEQ saturation plateau == 1.0f, OEQ underflow == 0.0f,
- * ONE, AND direct 0-ULP `sigmoidf_cr` calls!) through
- * `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-sigmoid),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs across all 8 kernels = 34,359,738,368 checks
- * (16 threads on AMD Zen 5), and benchmarks paired-block latency vs stock glibc!
+/* Compare 8 predicates compiled with the pass `as-if-sigmoid` (llvm/Sigmoid.h) on every
+ * binary32 input with their reference. This tests the pass, not the accuracy of the
+ * reference. Covers the composite `1.0f / (1.0f + expf(-x))` including both plateaus, and
+ * direct sigmoidf_cr calls. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -61,7 +55,7 @@ extern int k_sig_cr_ge_075(float x);
 extern int k_bench_sig_asif(const float *a, int n);
 extern int k_bench_sig08_asif(const float *a, int n);
 
-/* Provide symbol in case anything wasn't folded (pass must eliminate all calls!) */
+/* Provide symbol in case anything wasn't folded (pass must eliminate all calls) */
 float sigmoidf_cr(float x) { return as_if_sigmoidf_cr(x); }
 
 static uint64_t now_ns(void) {

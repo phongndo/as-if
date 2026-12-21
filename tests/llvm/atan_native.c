@@ -1,13 +1,6 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-atan` Pass (`llvm/Atan.h`).
- *
- * Compiles 8 real C functions (covering OLT, OLE, OGT, OGE, exact finite +pi/2
- * and -pi/2 saturation plateaus, ONE, and negative thresholds) through
- * `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-atan),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs x 8 kernels = 34,359,738,368 checks (16 threads
- * on AMD Zen 5) against our 0-ULP pure-FP32 `as_if_atanf_cr` oracle, and benchmarks
- * paired-block latency against stock glibc `atanf`!
+/* Compare 8 predicates compiled with the pass `as-if-atan` (llvm/Atan.h) on every binary32
+ * input with the scalar as_if_atanf_cr. This tests the pass, not the accuracy of the
+ * scalar reference. Includes the +-pi/2 plateaus and negative thresholds. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

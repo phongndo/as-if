@@ -1,12 +1,13 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-Silicon Verification & Benchmark for Deterministic Non-Greedy Sampling
- * (`AsIf/Optimizations/Sampling.lean` + `kernels/x86_64/llm_sampling.h`):
- *   1. Official Random123 Philox-4x32-10 zero vector matching Lean kernel `rfl`
- *   2. Live hardware reproduction of Lean's 1-ULP Top-P nucleus flip counterexample
- *   3. Adversarial dense-tie 49,152-vocab Top-K + Min-P + Top-P sampling:
- *      verifies 0 diffs between B=1 solo and B=16 reversed/shuffled concurrent batches
- *   4. Optional real 30-layer SmolLM2-135M non-greedy 24-token generation
- *      (`T=0.7, top_k=40, min_p=0.05, top_p=0.90`) if `.local/refs/smol-q4_0.gguf` is present! */
+/* Test and timing of the sampler in kernels/x86_64/llm_sampling.h
+ * (AsIf/Optimizations/Sampling.lean, docs/sampling.md):
+ *   1. A Random123 Philox4x32-10 known-answer vector that Lean also evaluates
+ *   2. The top-p case where a one-ULP change selects another token
+ *   3. Top-k, min-p and top-p over 49,152 tokens with many ties, B=1 against a reversed
+ *      and shuffled B=16 batch
+ *   4. 24 sampled SmolLM2-135M tokens (T=0.7, top_k=40, min_p=0.05, top_p=0.90) if
+ *      .local/refs/smol-q4_0.gguf exists
+ */
 #include "../../kernels/x86_64/llm_sampling.h"
 #include "../../kernels/x86_64/llm_smol.h"
 #include <stdio.h>
@@ -36,7 +37,7 @@ int main(int argc, char **argv) {
            z.c0, z.c1, z.c2, z.c3, ph_ok ? "PASS" : "FAIL");
     if (!ph_ok) fails++;
 
-    /* 2. Hardware reproduction of Lean's 1-ULP Top-P nucleus flip counterexample */
+    /* 2. Run the one-ULP top-p counterexample from Lean */
     {
         float p0 = asif_u32_to_f32(0x3ec00000u);       /* 0.375f */
         float p1_ex = asif_u32_to_f32(0x3f066667u);    /* exact ~0.525f */
@@ -61,7 +62,7 @@ int main(int argc, char **argv) {
         for (int b = 0; b < B; b++) {
             for (int v = 0; v < V; v++) {
                 uint32_t r = hash32((uint32_t)(b * 99991 + v * 17 + 0x5A11u));
-                /* Deliberately quantize to 0.25 increments to inject massive exact ties! */
+                /* Deliberately quantize to 0.25 increments to inject massive exact ties */
                 logits[(size_t)b * V + (size_t)v] = (float)((int32_t)(r % 48u) - 36) * 0.25f;
             }
         }
@@ -76,7 +77,7 @@ int main(int argc, char **argv) {
                 nuc_sum += ns;
             }
         }
-        /* Serve requests in reverse order (B-1 .. 0) simulating arbitrary scheduler batching! */
+        /* Serve requests in reverse order (B-1 .. 0) simulating arbitrary scheduler batching */
         for (int s = 0; s < STEPS; s++) {
             for (int b = B - 1; b >= 0; b--) {
                 batch_rev[b * STEPS + s] = asif_sample_token(logits + (size_t)b * V, V, sp,

@@ -1,8 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for Bit-Exact Q4_0 x Q8_0 Quantized
- * LLM Linear Layer (M=1024, K=4096 = 128 blocks/row).
- * Runs Zen 5 AVX-512 VNNI (`vpdpbusd`) on x86-64 and Apple M5 Pro ARM64 `sdot`
- * on aarch64, verifying 0 bit diffs vs scalar & across B=1 vs B=64. */
+/* Test and timing of the Q4_0 x Q8_0 projection (M=1024, K=4096, 128 blocks per row).
+ * Compares the VNNI (x86-64) or SDOT (aarch64) path with the scalar code, and B=1
+ * with B=64. See docs/quantdot.md for the evidence on each backend. */
 #include "../../kernels/x86_64/llm_quantdot.h"
 #include <math.h>
 #include <stdint.h>
@@ -67,7 +66,7 @@ static uint32_t hash32(uint32_t x) {
     return x;
 }
 
-/* Shared deterministic generator across Zen 5, RDNA 2 Vulkan, Apple ARM64 & Metal 4! */
+/* The Vulkan and Metal drivers use the same generator. */
 static void gen_q4_weights(AsIfQ4Block *W, size_t M, size_t NB) {
     for (size_t m = 0; m < M; m++) {
         for (size_t b = 0; b < NB; b++) {

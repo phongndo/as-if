@@ -1,13 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-tanh-erf` Pass (`llvm/TanhErf.h`).
- *
- * Compiles 8 real C functions (covering OLT, OLE, OGT, OGE, OEQ saturation
- * plateau, ONE, ULT, and negative thresholds across both `tanhf` and `erff`)
- * through `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-tanh-erf),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs across all 8 kernels = 34,359,738,368 checks
- * (16 threads on AMD Zen 5) against our 0-ULP pure-FP32 oracle, and benchmarks
- * paired-block latency against stock glibc `tanhf` / `erff`!
+/* Compare 8 predicates compiled with the pass `as-if-tanh-erf` (llvm/TanhErf.h) on every
+ * binary32 input with the scalar as_if_tanhf_cr and as_if_erff_cr. This tests the pass,
+ * not the accuracy of the scalar reference. Includes the plateaus at 1, an unordered
+ * predicate and negative thresholds. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

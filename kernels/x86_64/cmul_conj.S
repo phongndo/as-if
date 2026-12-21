@@ -8,10 +8,10 @@
  *   rdx = br (16 floats, filter real part)
  *   rcx = bi (16 floats, filter imaginary part)
  *
- * Computes (ar + i*ai) * conj(br + i*bi) strictly unfused (NO FMA contraction!),
+ * Computes (ar + i*ai) * conj(br + i*bi) without FMA contraction,
  * preserving exact Hermitian self-product realness Im(z * conj(z)) == +0.0f.
- * Decoded from raw ELF bytes in `AsIf/X86/CMulConj.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/CMulConjNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/CMulConjRVV.lean`).
+ * Byte proof: AsIf/X86/CMulConj.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_cmul_conj16_avx512

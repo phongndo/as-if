@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic AdamW First & Second Moment EMA Loop
- * (`as_if_adamw_moments_neon_loop`, 13th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Deterministic AdamW First & Second Moment EMA Loop
+ * (`as_if_adamw_moments_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_adamw_moments_neon_loop(float *m, float *v, const float *g,

@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_res_add_scale16_avx512`
- * (46-byte raw ELF `.text`, 22nd Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_res_add_scale16_avx512` (46 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -50,7 +49,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* CE: distributive fusion (r*s)+(x*s) diverges from (r+x)*s even for exact s=3.0f! */
+    /* CE: distributive fusion (r*s)+(x*s) diverges from (r+x)*s even for exact s=3.0f */
     float cy[16], cr[16], cx[16];
     float rv = u2f(0x3f800000u), xv = u2f(0x3f800001u), sv = u2f(0x40400000u);
     for (int i = 0; i < 16; ++i) { cr[i] = rv; cx[i] = xv; cy[i] = 0.0f; }

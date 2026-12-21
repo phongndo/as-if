@@ -48,7 +48,7 @@ int main(int argc, char **argv) {
         st ^= st << 13; st ^= st >> 17; st ^= st << 5; yh[i] = ((int32_t)st) * 0x1p-30f;
         st ^= st << 13; st ^= st >> 17; st ^= st << 5; yl[i] = ((int32_t)st) * 0x1p-54f;
     }
-    /* Adversarial 48-bit witness in lane 0: (1 + 2^-23, 2^-45) * (1 + 2^-23, 0) */
+    /* Adversarial 48-bit input in lane 0: (1 + 2^-23, 2^-45) * (1 + 2^-23, 0) */
     xh[0] = u2f(0x3f800001u); xl[0] = u2f(0x29000000u); yh[0] = u2f(0x3f800001u); yl[0] = 0.0f;
     memcpy(xh0, xh, sizeof(xh)); memcpy(xl0, xl, sizeof(xl));
 

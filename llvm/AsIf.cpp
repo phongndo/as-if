@@ -286,8 +286,8 @@ static bool foldActGate(FCmpInst &Cmp) {
   if (M->Kind == asif::ActGateKind::SiLU) {
     // SiLU(x) = x / (1 + exp(-x)) is strictly monotone on [0, +Inf], <= 0 on (-Inf, 0],
     // and NaN at x = -Inf (AsIf.ActivationGate.silu_neg_inf_is_nan).
-    // Thus for strictly positive finite c > 0, ONLY upper-tail predicates OGT/OGE/ULE/ULT
-    // preserve exact IEEE-754 semantics across ALL inputs (including x = -Inf & NaN)!
+    // Thus for strictly positive finite c > 0, only upper-tail predicates OGT/OGE/ULE/ULT
+    // preserve exact IEEE-754 semantics across all inputs (including x = -Inf & NaN)
     if (MaybeY->isNaN() || MaybeY->isInfinity() || MaybeY->isZero() ||
         MaybeY->isNegative())
       return false;

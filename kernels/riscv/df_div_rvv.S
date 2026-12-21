@@ -1,4 +1,4 @@
-/* as_if_df_div_rvv_step: VLA RISC-V RVV 1.0 48-bit double-float division
+/* as_if_df_div_rvv_step: VLA RISC-V RVV 1.0 double-float division
  * Signature (LP64D):
  *   void as_if_df_div_rvv_step(float *xh_io, float *xl_io, const float *yh, const float *yl, size_t n)
  */

@@ -61,7 +61,7 @@ define i1 @sig_cr_ge_075(float %x) {
   ret i1 %c
 }
 
-; 5. Out-of-range constant: 1/(1+expf(-x)) < 0.0 -> always false (no call!)
+; 5. Out-of-range constant: 1/(1+expf(-x)) < 0.0 -> always false (no call)
 ; CHECK-LABEL: define i1 @sig_lt_zero(float %x)
 ; CHECK-NOT: call float @expf
 ; CHECK: ret i1 false

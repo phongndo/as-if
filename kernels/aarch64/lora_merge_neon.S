@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic LoRA Low-Rank Adapter Residual Merge
- * (`as_if_lora_merge_neon_loop`, 18th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Deterministic LoRA Low-Rank Adapter Residual Merge
+ * (`as_if_lora_merge_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_lora_merge_neon_loop(float *dst, const float *base, const float *delta,

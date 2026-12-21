@@ -1,11 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-exp10-log10` Pass (`llvm/Exp10Log10.h`).
- *
- * Sweeps ALL 2^32 binary32 inputs x 10 compiled LLVM 23 kernels = 42,949,672,960
- * checks (including signed zeros ±0.0f -> -Inf, `log10f(x) == -Inf`, `log10f(x) > -Inf`,
- * `exp10f(x) == 0.0f` finite underflow plateau, and the 130-digit `binary64` trap
- * threshold `0xc1e99d23` at `x = 0x0efeee7a`) against `as_if_exp10f_cr`/`as_if_log10f_cr`.
+/* Compare 10 predicates compiled with the pass `as-if-exp10-log10` (llvm/Exp10Log10.h) on
+ * every binary32 input with the scalar as_if_exp10f_cr and as_if_log10f_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes log10f at both zeros, the
+ * exp10f underflow plateau and the threshold 0xc1e99d23 next to the double-rounding input
+ * 0x0efeee7a. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

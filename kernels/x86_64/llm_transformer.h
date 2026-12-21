@@ -1,18 +1,15 @@
-/* Bit-Exact End-to-End Llama-3 Transformer Layer (AsIf/Optimizations/TransformerBlock.lean).
+/* One decoder layer with a fixed operation order (docs/transformer.md):
+ *   1. RMSNorm with 32 lanes and a fixed reduction tree
+ *   2. Q8_0 activation quantization with power-of-two scales
+ *   3. Q4_0 x Q8_0 query projection (AVX-512 VNNI or SDOT)
+ *   4. Multi-head power-of-two online attention
+ *   5. Q4_0 x Q8_0 output projection and residual add
+ *   6. RMSNorm and activation quantization
+ *   7. SwiGLU with a polynomial SiLU, and residual add
+ *   8. LM head and greedy argmax
  *
- * Composes all formally verified primitives into a complete single-layer decoder:
- *   1. Pre-Attention 32-Lane Canonical RMSNorm (Zen 5 proved ELF / ARM64 NEON)
- *   2. OCP Microscaling E8M0 Power-of-Two Dynamic Q8_0 Quantization (zero fdiv!)
- *   3. Q4_0 x Q8_0 Q-Projection (Zen 5 AVX-512 VNNI / ARM64 SDOT)
- *   4. Multi-Head Scale-Invariant Power-of-Two Online FlashAttention (zero FP64!)
- *   5. Q4_0 x Q8_0 O-Projection + Canonical Residual Add
- *   6. Post-Attention 32-Lane Canonical RMSNorm + E8M0 Quantization
- *   7. SwiGLU FFN (Gate/Up Q4_0 x Q8_0, polynomial SiLU, Down Q4_0 x Q8_0) + Residual
- *   8. LM-Head Q4_0 x Q8_0 + Deterministic Greedy Argmax Token Selection
- *
- * Produces BIT-FOR-BIT IDENTICAL hidden states, logits, and greedy next-token IDs
- * across Zen 5 AVX-512 VNNI, AMD RDNA 2 Vulkan GPU, Apple M5 Pro ARM64 SDOT, and
- * Apple M5 Pro Metal 4 GPU — with 0 bit diffs between B=1 decode and B=16 prefill!
+ * The Vulkan and Metal drivers check the same digests on the synthetic fixture.
+ * Agreement there does not cover other inputs or devices (docs/inference-audit.md).
  */
 #ifndef AS_IF_LLM_TRANSFORMER_H
 #define AS_IF_LLM_TRANSFORMER_H
@@ -34,7 +31,7 @@ static inline float    asif_u32_to_f32(uint32_t u) { float x; memcpy(&x, &u, 4);
 
 #include "scale_down.h"
 
-/* Exact 7th-order minimax exp2(f) on [-0.5, 0.5] (shared bit-for-bit across all 4 silicons!). */
+/* Exact 7th-order minimax exp2(f) on [-0.5, 0.5] (same coefficients in the Vulkan and Metal versions). */
 static inline float asif_exp2_poly_f32(float f) {
     const float c7 = asif_u32_to_f32(0x377febc9u);
     const float c6 = asif_u32_to_f32(0x39218499u);
@@ -52,8 +49,7 @@ static inline float asif_exp2_poly_f32(float f) {
     return fmaf(fmaf(p27, f, c1), f, 1.0f);
 }
 
-/* Cross-silicon bit-exact sincos(theta) using pure IEEE-754 Cody-Waite reduction
- * + minimax polynomial (ZERO vendor sinf/cosf calls -> 0 bit diffs across all 4 silicons!). */
+/* sincos(theta) by Cody-Waite reduction and a minimax polynomial, with no libm call. */
 static inline void asif_sincos_f32(float theta, float *out_c, float *out_s) {
     const float inv_pio2 = asif_u32_to_f32(0x3f22f983u); /* 2 / pi */
     const float pio2_hi  = asif_u32_to_f32(0x3fc90f80u); /* exact 17-bit pi/2 */
@@ -77,7 +73,7 @@ static inline void asif_sincos_f32(float theta, float *out_c, float *out_s) {
     else              { *out_c =  sin_r; *out_s = -cos_r; }
 }
 
-/* Exact RoPE frequency theta = base^(-2j/64) via shared asif_exp2_poly_f32!
+/* Exact RoPE frequency theta = base^(-2j/64) from asif_exp2_poly_f32.
  * neg_step_bits = binary32(-log2(base) / 32):
  *   base =  10000.0 -> 0xbed49a78u
  *   base = 100000.0 -> 0xbf04e08bu (SmolLM2-135M) */
@@ -99,7 +95,7 @@ static inline void asif_rope_precompute_inv_freq(float inv_freq[32], uint32_t ne
         inv_freq[j] = asif_rope_inv_freq_base(j, neg_step_bits);
 }
 
-/* Precompute exact RoPE (cos, sin) table for a single position `pos` (reused across all layers & heads!). */
+/* Precompute exact RoPE (cos, sin) table for a single position `pos` (reused across all layers & heads). */
 static inline void asif_rope_precompute_pos(float cos32[32], float sin32[32],
                                             uint32_t pos, const float inv_freq[32]) {
     float p = (float)pos;
@@ -107,7 +103,7 @@ static inline void asif_rope_precompute_pos(float cos32[32], float sin32[32],
         asif_sincos_f32(p * inv_freq[j], &cos32[j], &sin32[j]);
 }
 
-/* Apply precomputed bit-exact non-contracted RoPE (cos32, sin32) across all n_heads (d_head = 64). */
+/* Apply precomputed, uncontracted RoPE (cos32, sin32) across all n_heads (d_head = 64). */
 static inline void asif_rope_apply_table(float *restrict vec, size_t n_heads,
                                          const float cos32[32], const float sin32[32]) {
     for (size_t h = 0; h < n_heads; h++) {
@@ -122,7 +118,7 @@ static inline void asif_rope_apply_table(float *restrict vec, size_t n_heads,
     }
 }
 
-/* Canonical non-contracted Bit-Exact RoPE rotation across all n_heads (d_head = 64). */
+/* Uncontracted RoPE rotation across all n_heads (d_head = 64). */
 static inline void asif_rope_apply_base(float *restrict vec, size_t n_heads,
                                         uint32_t pos, uint32_t neg_step_bits) {
     float inv_freq[32], cos32[32], sin32[32];
@@ -135,8 +131,7 @@ static inline void asif_rope_apply(float *restrict vec, size_t n_heads, uint32_t
     asif_rope_apply_base(vec, n_heads, pos, 0xbed49a78u);
 }
 
-/* Cross-silicon bit-exact sigmoid(x) = 1 / (1 + exp(-x)) using asif_exp2_poly_f32
- * (zero vendor libm expf() calls -> 0 bit diffs across glibc, macOS, RDNA 2, Metal 4!). */
+/* sigmoid(x) = 1 / (1 + exp(-x)) from asif_exp2_poly_f32, with no libm call. */
 static inline float asif_sigmoid_poly_f32(float x) {
     const float log2e = asif_u32_to_f32(0x3fb8aa3bu);
     float y = (-x) * log2e;
@@ -150,7 +145,7 @@ static inline float asif_sigmoid_poly_f32(float x) {
 }
 
 /* OCP Microscaling E8M0 Power-of-Two Dynamic Q8_0 Quantization (group size 32).
- * Zero FP32 division: scale = 2^(e - 6), inv_scale = 2^(6 - e) (exact exponent shift!). */
+ * Zero FP32 division: scale = 2^(e - 6), inv_scale = 2^(6 - e) (exact exponent shift). */
 static inline void asif_e8m0_quantize_q8(const float *restrict x,
                                          AsIfQ8Block *restrict out,
                                          size_t n_blocks) {
@@ -250,15 +245,16 @@ static inline float asif_tree16_sum(const float v[16]) {
     return (b0 + b2) + (b1 + b3);
 }
 
-/* Multi-Head 1-Pass Scale-Invariant Power-of-Two Online FlashAttention (d_head = 64, tile = 16).
- * Matches AsIf.OnlineSoftmax.online_pow2_eq_twopass bit-for-bit across all 4 silicons! */
+/* Multi-head one-pass power-of-two online attention (d_head = 64, tile = 16).
+ * AsIf.OnlineSoftmax.online_pow2_eq_twopass proves the scale identity under its range
+ * hypotheses. */
 static inline void asif_mha_pow2_online(const float *restrict q,
                                         const float *restrict K,
                                         const float *restrict V,
                                         float *restrict out,
                                         size_t n_heads,
                                         size_t t_kv) {
-    const float inv_sqrt_d = 0.125f; /* 1 / sqrt(64) = 2^-3, exact! */
+    const float inv_sqrt_d = 0.125f; /* 1 / sqrt(64) = 2^-3, exact */
     const float log2e = asif_u32_to_f32(0x3fb8aa3bu);
     for (size_t h = 0; h < n_heads; h++) {
         const float *qh = q + h * 64;
@@ -568,7 +564,7 @@ typedef struct {
     const float *V_cache;       /* [n_heads, t_kv, 64] */
 } AsIfLlamaLayer;
 
-/* Complete Bit-Exact Llama-3 Transformer Layer + LM Head (single token). */
+/* One decoder layer and LM head for a single token. */
 static inline uint32_t asif_llama_layer_token(const AsIfLlamaLayer *L,
                                               const float *restrict h_in,
                                               float *restrict h_out,

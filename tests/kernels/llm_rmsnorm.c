@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for bit-exact 32-lane canonical RMSNorm.
- * Compiles cleanly on both AMD Zen 5 (x86-64 AVX-512, calling Lean-proved ELF loops)
- * and Apple M5 Pro (ARM64 NEON). */
+/* Test and timing of the 32-lane RMSNorm (docs/rmsnorm.md). The x86-64 build calls the
+ * leaves in kernels/x86_64/rmsnorm.S. The aarch64 build uses NEON. */
 #include "../../kernels/x86_64/llm_rmsnorm.h"
 #include <math.h>
 #include <stdint.h>
@@ -36,12 +35,12 @@ static uint64_t fnv1a_f32(const float *a, size_t n) {
     return h;
 }
 
-/* Deterministic Llama-3 style hidden-state & weight generator (shared with Vulkan & Metal!) */
+/* Deterministic Llama-3 style hidden-state & weight generator (shared with Vulkan & Metal) */
 static void gen_rmsnorm_data(float *x, float *w, size_t d) {
     for (size_t i = 0; i < d; i++) {
         uint32_t s = (uint32_t)((i * 2654435761u) ^ 0x517cc1b7u);
         s ^= s >> 13; s *= 1274126177u; s ^= s >> 16;
-        /* Mix realistic activations in [-3, 3] plus occasional outlier channels (like LLM outliers!) */
+        /* Mix realistic activations in [-3, 3] plus occasional outlier channels (like LLM outliers) */
         float v = ((float)(s & 0xffffu) / 32768.0f - 1.0f) * 3.0f;
         if ((i & 127) == 7) v *= 12.0f;
         x[i] = v;
@@ -52,7 +51,7 @@ static void gen_rmsnorm_data(float *x, float *w, size_t d) {
     }
 }
 
-/* Standard non-canonical baselines to measure real bit drift! */
+/* Standard baselines to measure real bit drift */
 static void rmsnorm_seq1_baseline(float *out, const float *x, const float *w, size_t d, float eps) {
     float sum = 0.0f;
     for (size_t i = 0; i < d; i++) sum = fmaf(x[i], x[i], sum);
@@ -181,7 +180,7 @@ int main(int argc, char **argv) {
     }
     printf("  batch-invariance B=1..%d    0/%d bit diffs (EXACT)\n", BATCH, BATCH * D);
 
-    /* Divergence measurements vs standard non-canonical baselines */
+    /* Divergence measurements vs standard baselines */
     rmsnorm_seq1_baseline(y_alt, x, w, D, eps);
     diff_report("seq-1 accum baseline", y_sc, y_alt, D);
     rmsnorm_reassoc_baseline(y_alt, x, w, D, eps);

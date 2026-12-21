@@ -251,6 +251,7 @@ subnormals. Without its freeze it is correct. `bits` changes 380 of the
 65,536 words: 254 subnormals flush and 126 signaling NaNs become quiet.
 With `-mcpu=znver3` the call to `__truncsfbf2` still quiets the 126 NaNs.
 The related [vector case](odd.md#a-failure-after-correct-ir) needs two lanes.
+Moving or retyping the freeze [does not help](../tests/llvm/bfloat-extend.ll).
 
 `as-if` and `as-if-cuts` used to insert the first pattern. These two
 functions therefore became wrong end to end:

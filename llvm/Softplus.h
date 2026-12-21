@@ -1,9 +1,10 @@
-// Exact elimination of `softplusf(x) <pred> C`, `logsigmoidf(x) <pred> C`, and their
-// `as_if_*_cr` counterparts in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/SoftplusCompare.lean` and our zero-extra-LUT pure-FP32
-// 0-ULP `as_if_softplusf_cr` / `as_if_logsigmoidf_cr` kernels (`kernels/x86_64/math_core_cr.h`),
-// beating `binary64` on `softplus(0x39ea41d0)` and `logsigmoid(0xb9ea41d0)`!
+// Rewrite `softplusf(x) <pred> C` and `logsigmoidf(x) <pred> C` to comparisons of x. Also
+// matches `as_if_{softplus,logsigmoid}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{softplus,logsigmoid}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/SoftplusCompare.lean.
+// They take the function values as given.
 #ifndef AS_IF_LLVM_SOFTPLUS_H
 #define AS_IF_LLVM_SOFTPLUS_H
 

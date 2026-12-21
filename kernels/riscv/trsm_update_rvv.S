@@ -1,13 +1,12 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * Triangular Solve / Cholesky Row-Update (`as_if_trsm_update_rvv_step`,
- * 11th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * Triangular Solve / Cholesky Row-Update (`as_if_trsm_update_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_trsm_update_rvv_step(float *a, const float *b, size_t n, float scale);
  *
  *   a0 = a (in-place), a1 = b, a2 = n, fa0 = scale.
  *
- * For active vl = min(n, vlmax), computes strictly unfused:
+ * For the vl <= min(n, VLMAX) that vsetvli returns, computes without FMA contraction:
  *   a[i] = fsub32(a[i], fmul32(scale, b[i]))
  */
     .text

@@ -1,11 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-exp2m1-log2p1` Pass (`llvm/Exp2m1Log2p1.h`).
- *
- * Compiles 10 C kernels (including the genuine IEEE-754 binary64 double-rounding
- * trap threshold `0x41f48013` at `x = 0x4ebd09e3`!) through `as-if-exp2m1-log2p1`,
- * sweeps ALL 2^32 x 10 = 42,949,672,960 checks against 0-ULP `as_if_exp2m1f_cr`
- * and `as_if_log2p1f_cr`, and benchmarks latency vs stock glibc `exp2m1f`/`log2p1f`!
+/* Compare 10 predicates compiled with the pass `as-if-exp2m1-log2p1` (llvm/Exp2m1Log2p1.h)
+ * on every binary32 input with the scalar as_if_exp2m1f_cr and as_if_log2p1f_cr. This
+ * tests the pass, not the accuracy of the scalar reference. Includes the threshold
+ * 0x41f48013 next to the double-rounding input 0x4ebd09e3. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -26,7 +22,7 @@ __attribute__((noinline)) int k_exp2m1_ne_0(float x)     { return exp2m1f(x) != 
 __attribute__((noinline)) int k_log2p1_lt_2(float x)     { return log2p1f(x) <  2.0f; }
 __attribute__((noinline)) int k_log2p1_eq_ninf(float x)  { return log2p1f(x) == -INFINITY; }
 __attribute__((noinline)) int k_log2p1_eq_pinf(float x)  { return log2p1f(x) == INFINITY; }
-__attribute__((noinline)) int k_log2p1_le_trap(float x)  { return log2p1f(x) <= 30.562536239624023f; } /* 0x41f48013! */
+__attribute__((noinline)) int k_log2p1_le_trap(float x)  { return log2p1f(x) <= 30.562536239624023f; } /* 0x41f48013 */
 __attribute__((noinline)) int k_log2p1_not_le_1(float x) { return !(log2p1f(x) <= 1.0f); }
 
 __attribute__((noinline)) int k_bench_exp2m1_asif(const float *a, int n) {

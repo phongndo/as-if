@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Strictly-Unfused LayerNorm Backward Gradient (`as_if_layernorm_bwd_neon_loop`).
+/* 4-wide ARM64 NEON Unfused LayerNorm Backward Gradient (`as_if_layernorm_bwd_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_layernorm_bwd_neon_loop(float *dx, const float *g, const float *xhat,

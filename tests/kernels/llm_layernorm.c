@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for bit-exact 32-lane canonical LayerNorm & GroupNorm.
- * Compiles cleanly on both AMD Zen 5 (x86-64 AVX-512, calling Lean-proved ELF loops)
- * and Apple M5 Pro (ARM64 NEON). */
+/* Test and timing of the 32-lane LayerNorm and GroupNorm (docs/layernorm.md). The x86-64
+ * build calls the leaves in kernels/x86_64/layernorm.S. The aarch64 build uses NEON. */
 #include "../../kernels/x86_64/llm_layernorm.h"
 #include <math.h>
 #include <stdint.h>
@@ -147,7 +146,7 @@ int main(int argc, char **argv) {
     (void)argc; (void)argv;
 #endif
 
-    /* 1. Hardware witness of Lean-proved catastrophic cancellation & variance-order theorems */
+    /* 1. Run the cancellation and variance-order counterexamples from Lean */
     {
         volatile float x0 = 4096.0f, x1 = 4097.0f;
         float mu = 0.5f * (x0 + x1);
@@ -172,7 +171,7 @@ int main(int argc, char **argv) {
                (double)var_1pass, (double)var_2pass, f32_bits(fwd), f32_bits(rev));
     }
 
-    /* 2. Canonical 32-lane LayerNorm (D=4096, eps=1e-5) + Batch Invariance (B=1..64) */
+    /* 2. 32-lane LayerNorm (D=4096, eps=1e-5) + Batch Invariance (B=1..64) */
     enum { D = 4096, BATCH = 64 };
     const float eps = 1e-5f;
     float *x = NULL, *gamma = NULL, *beta = NULL;
@@ -211,7 +210,7 @@ int main(int argc, char **argv) {
     }
     printf("  batch-invariance B=1..%d    0/%d bit diffs (EXACT)\n", BATCH, BATCH * D);
 
-    /* Divergence vs non-canonical baselines (centered activations) */
+    /* Divergence vs baselines (centered activations) */
     layernorm_onepass_baseline(y_alt, x, gamma, beta, D, eps);
     diff_report("1-pass E[x^2]-E[x]^2", y_sc, y_alt, D);
     layernorm_seq2pass_baseline(y_alt, x, gamma, beta, D, eps);
@@ -240,7 +239,7 @@ int main(int argc, char **argv) {
         free(xs); free(ys_sc); free(ys_hw); free(ys_1p);
     }
 
-    /* 3. Canonical 32-lane GroupNorm (N=4, C=128, G=32, HW=64 -> 256 el/group) */
+    /* 3. 32-lane GroupNorm (N=4, C=128, G=32, HW=64 -> 256 el/group) */
     {
         enum { GN_N = 4, GN_C = 128, GN_G = 32, GN_HW = 64, GN_SAMPLE = GN_C * GN_HW };
         float *gx = NULL, *gg = NULL, *gb = NULL, *gy_sc = NULL, *gy_hw = NULL;

@@ -1,4 +1,4 @@
-/* 16-wide AVX-512F Strictly-Unfused Softmax-Cross-Entropy Backward Gradient (`as_if_ce_bwd16_avx512`).
+/* 16-wide AVX-512F Unfused Softmax-Cross-Entropy Backward Gradient (`as_if_ce_bwd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_ce_bwd16_avx512(float *dx, const float *p, const float *y, float scale);
@@ -6,8 +6,8 @@
  *   rdi = dx, rsi = p, rdx = y, xmm0 = scale
  *   dx[i] = (p[i] - y[i]) * scale
  *
- * Strictly unfused (`vsubps` + `vmulps`) so zero-loss gradient invariance (`p[i] = y[i] => dx[i] = +0.0f`)
- * is preserved bit-for-bit (whereas distributive FMA `fmaf(p, scale, -(y * scale))` leaks `+2^-46 = 0x28800000`!).
+ * No FMA contraction (`vsubps` + `vmulps`) so zero-loss gradient invariance (`p[i] = y[i] => dx[i] = +0.0f`)
+ * is preserved bit-for-bit (whereas distributive FMA `fmaf(p, scale, -(y * scale))` leaks `+2^-46 = 0x28800000`).
  */
     .text
     .globl as_if_ce_bwd16_avx512

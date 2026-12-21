@@ -4,7 +4,7 @@
 declare float @llvm.sqrt.f32(float)
 declare double @llvm.sqrt.f64(double)
 
-; 1. Positive f32 `1.0f / sqrtf(x) < 0.5f` -> zero sqrt, zero fdiv, preserves -0.0!
+; 1. Positive f32 `1.0f / sqrtf(x) < 0.5f` -> zero sqrt, zero fdiv, preserves -0.0
 ; CHECK-LABEL: define i1 @rsqrt_olt_f32(
 ; CHECK-NOT: @llvm.sqrt
 ; CHECK-NOT: fdiv
@@ -18,7 +18,7 @@ define i1 @rsqrt_olt_f32(float %x) {
   ret i1 %c
 }
 
-; 2. Swapped `0.5f < 1.0f / sqrtf(x)` (`ogt`) -> zero sqrt, zero fdiv, excludes -0.0!
+; 2. Swapped `0.5f < 1.0f / sqrtf(x)` (`ogt`) -> zero sqrt, zero fdiv, excludes -0.0
 ; CHECK-LABEL: define i1 @rsqrt_ogt_swapped_f32(
 ; CHECK-NOT: @llvm.sqrt
 ; CHECK-NOT: fdiv
@@ -32,7 +32,7 @@ define i1 @rsqrt_ogt_swapped_f32(float %x) {
   ret i1 %c
 }
 
-; 3. Exact equality `1.0f / sqrtf(x) == 0.3f` (binary32 double-rounding interval!)
+; 3. Exact equality `1.0f / sqrtf(x) == 0.3f` (binary32 double-rounding interval)
 ; CHECK-LABEL: define i1 @rsqrt_oeq_f32(
 ; CHECK-NOT: @llvm.sqrt
 ; CHECK-NOT: fdiv
@@ -46,7 +46,7 @@ define i1 @rsqrt_oeq_f32(float %x) {
   ret i1 %c
 }
 
-; 4. Binary64 `1.0 / sqrt(x) <= 0.1` -> zero sqrt, zero fdiv!
+; 4. Binary64 `1.0 / sqrt(x) <= 0.1` -> zero sqrt, zero fdiv
 ; CHECK-LABEL: define i1 @rsqrt_ole_f64(
 ; CHECK-NOT: @llvm.sqrt
 ; CHECK-NOT: fdiv
@@ -60,7 +60,7 @@ define i1 @rsqrt_ole_f64(double %x) {
   ret i1 %c
 }
 
-; 5. Refusal control: numerator != 1.0 (`2.0 / sqrt(x) < 0.5`) MUST NOT fold!
+; 5. Refusal control: numerator != 1.0 (`2.0 / sqrt(x) < 0.5`) must NOT fold
 ; CHECK-LABEL: define i1 @refuse_non_unit_num(
 ; CHECK: call float @llvm.sqrt.f32
 ; CHECK: fdiv float 2.000000e+00
@@ -71,7 +71,7 @@ define i1 @refuse_non_unit_num(float %x) {
   ret i1 %c
 }
 
-; 6. Refusal control: non-constant threshold MUST NOT fold!
+; 6. Refusal control: non-constant threshold must NOT fold
 ; CHECK-LABEL: define i1 @refuse_var_thresh(
 ; CHECK: call float @llvm.sqrt.f32
 ; CHECK: fdiv float 1.000000e+00
@@ -82,7 +82,7 @@ define i1 @refuse_var_thresh(float %x, float %t) {
   ret i1 %c
 }
 
-; 7. Refusal control: fast-math flag on fcmp MUST NOT fold!
+; 7. Refusal control: fast-math flag on fcmp must NOT fold
 ; CHECK-LABEL: define i1 @refuse_fast_flag(
 ; CHECK: call float @llvm.sqrt.f32
 ; CHECK: fdiv float 1.000000e+00
@@ -93,7 +93,7 @@ define i1 @refuse_fast_flag(float %x) {
   ret i1 %c
 }
 
-; 8. Refusal control: negative threshold `C = -1.0f` MUST NOT fold!
+; 8. Refusal control: negative threshold `C = -1.0f` must NOT fold
 ; CHECK-LABEL: define i1 @refuse_neg_thresh(
 ; CHECK: call float @llvm.sqrt.f32
 ; CHECK: fdiv float 1.000000e+00

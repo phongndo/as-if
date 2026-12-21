@@ -1,6 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic AdamW Pass-2 Decoupled Weight-Decay +
- * Parameter Update (`as_if_adamw_weight_update16_avx512`, 15th Complete 3-ISA Raw-ELF
- * Equivalence Pillar — Completing ALL of AdamW in Raw Decoded 3-ISA Machine Code!).
+/* 16-wide AVX-512F Unfused Deterministic AdamW Pass-2 Decoupled Weight-Decay +
+ * Parameter Update (`as_if_adamw_weight_update16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_adamw_weight_update16_avx512(float *w, const float *step,
@@ -9,7 +8,7 @@
  *   rdi = w (in-place weights), rsi = step (normalized Adam step m_hat/(sqrt(v_hat)+eps)),
  *   xmm0 = wd_scale (1 - lr * weight_decay), xmm1 = lr_hat (bias-corrected lr).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   w'[k] = fsub32(fmul32(wd_scale, w[k]), fmul32(lr_hat, step[k]))
  */
     .text

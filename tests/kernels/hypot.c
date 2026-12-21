@@ -24,8 +24,8 @@ static uint64_t xorshift64(void) {
     return x;
 }
 
-/* Verify that h is the EXACT IEEE-754 RN-even binary32 hypot(x, y) using ONLY
- * our independent integer/Sterbenz boundary oracle (zero libm trust). */
+/* Verify that h is the exact IEEE-754 RN-even binary32 hypot(x, y) by the
+ * integer and Sterbenz boundary test, without libm. */
 static void check_f32_cr(float x, float y, float h, const char *ctx) {
     uint32_t ax = as_if_f32_bits(x) & 0x7fffffffu;
     uint32_t ay = as_if_f32_bits(y) & 0x7fffffffu;
@@ -116,7 +116,7 @@ static void check_f64_cr(double x, double y, double h, const char *ctx) {
     }
 }
 
-/* 1. Test the 4 Lean-proved Pythagorean exact halfway tie witnesses + neighbors. */
+/* 1. Four Pythagorean halfway ties proved in Lean, and their neighbors. */
 static void test_pythagorean_ties(void) {
     /* Binary32 even & odd ties: (3k, 4k, 5k) with 5k = 2*M + 1 in [2^24, 2^25):
      * k = 3355447 => 3k = 10066341, 4k = 13421788, 5k = 16777235 = 2*8388617 + 1 (odd M -> rounds UP to even 8388618)
@@ -136,13 +136,13 @@ static void test_pythagorean_ties(void) {
         assert(as_if_f32_bits(h_cr) == as_if_f32_bits(exact_expected));
         check_f32_cr(x, y, h_cr, "tie32");
 
-        /* Check < r_up: true iff tie rounded DOWN to r_dn (i.e. M even, r_up odd)! */
+        /* Check < r_up: true iff tie rounded DOWN to r_dn (i.e. M even, r_up odd) */
         assert(as_if_hypotf_lt_exact(x, y, r_up) == ((M & 1u) == 0u));
         assert(as_if_hypotf_le_exact(x, y, r_dn) == ((M & 1u) == 0u));
         assert(as_if_hypotf_lt_exact(x, y, r_dn) == false);
         assert(as_if_hypotf_le_exact(x, y, r_up) == true);
 
-        /* Also test directly through as_if_hypotf_lt_block16 + as_if_hypotf_lt_array! */
+        /* Also test directly through as_if_hypotf_lt_block16 + as_if_hypotf_lt_array */
         float vx[16], vy[16];
         for (int i = 0; i < 16; i++) {
             vx[i] = as_if_bits_f32(as_if_f32_bits(x) + (uint32_t)(i - 8));
@@ -156,31 +156,31 @@ static void test_pythagorean_ties(void) {
             bool exp = as_if_hypotf_lt_exact(vx[i], vy[i], r_up);
             assert(got == exp);
         }
-        /* Check block16 never gives a wrong answer with amb == 0 on ties! */
+        /* Check block16 never gives a wrong answer with amb == 0 on ties */
         as_if_hypotf_plan plan = as_if_hypotf_make_plan(r_up);
         assert(plan.fast_ok);
         uint16_t b_res = 0, b_amb = 0;
         uint32_t ret = as_if_hypotf_lt_block16(vx, vy, &b_res, &b_amb, plan.r, plan.neg_cut, plan.eps);
         assert(ret == (uint32_t)b_amb);
-        assert((b_amb & (1u << 8)) != 0); /* exact tie lane 8 MUST be flagged ambiguous! */
+        assert((b_amb & (1u << 8)) != 0); /* exact tie lane 8 must be flagged ambiguous */
         for (int i = 0; i < 16; i++) {
             if (((b_amb >> i) & 1u) == 0) {
                 bool got = ((b_res >> i) & 1u) != 0;
                 assert(got == as_if_hypotf_lt_exact(vx[i], vy[i], r_up));
             }
         }
-        /* Check formally verified ELF block as_if_hypotf_cr_block8 on exact ties! */
+        /* Check formally verified ELF block as_if_hypotf_cr_block8 on exact ties */
         float cr_out[8] = {0};
         uint32_t cr_slow = as_if_hypotf_cr_block8(vx + 4, vy + 4, cr_out);
         assert(cr_slow < 256u);
-        assert((cr_slow & (1u << 4)) != 0); /* lane 4 (vx[8]) is exact tie -> MUST be flagged slow! */
+        assert((cr_slow & (1u << 4)) != 0); /* lane 4 (vx[8]) is exact tie -> must be flagged slow */
         for (int i = 0; i < 8; i++) {
             if (((cr_slow >> i) & 1u) == 0)
                 check_f32_cr(vx[4 + i], vy[4 + i], cr_out[i], "cr_block8_tie");
         }
     }
 
-    /* Binary64 even & odd ties (matching AsIf/Float/Hypot.lean!):
+    /* Binary64 even & odd ties (matching AsIf/Float/Hypot.lean):
      * k = 1801439850948199 => M = 4503599627370497 (odd -> rounds UP to 0x3ff0000000000002)
      * k = 1801439850948201 => M = 4503599627370502 (even -> rounds DOWN to 0x3ff0000000000006) */
     const uint64_t k64[2] = {1801439850948199ULL, 1801439850948201ULL};
@@ -221,7 +221,7 @@ static void test_pythagorean_ties(void) {
         uint8_t b_res = 0, b_amb = 0;
         uint32_t ret = as_if_hypot_lt_block8(vx, vy, &b_res, &b_amb, plan.r, plan.neg_cut, plan.eps);
         assert(ret == (uint32_t)b_amb);
-        assert((b_amb & (1u << 4)) != 0); /* exact tie lane 4 MUST be flagged ambiguous! */
+        assert((b_amb & (1u << 4)) != 0); /* exact tie lane 4 must be flagged ambiguous */
         for (int i = 0; i < 8; i++) {
             if (((b_amb >> i) & 1u) == 0) {
                 bool got = ((b_res >> i) & 1u) != 0;
@@ -240,7 +240,7 @@ static void test_guard_pages(void) {
     assert(buf != MAP_FAILED);
     assert(mprotect(buf + pg, (size_t)pg, PROT_NONE) == 0);
 
-    /* Place 64-byte input right against the PROT_NONE page boundary! */
+    /* Place 64-byte input right against the PROT_NONE page boundary */
     float *fx = (float *)(buf + pg - 64);
     uint8_t *buf2 = mmap(NULL, (size_t)(2 * pg), PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -248,7 +248,7 @@ static void test_guard_pages(void) {
     assert(mprotect(buf2 + pg, (size_t)pg, PROT_NONE) == 0);
     float *fy = (float *)(buf2 + pg - 64);
 
-    /* Place 2-byte output right against PROT_NONE page boundary! */
+    /* Place 2-byte output right against PROT_NONE page boundary */
     uint8_t *buf3 = mmap(NULL, (size_t)(2 * pg), PROT_READ | PROT_WRITE,
                          MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(buf3 != MAP_FAILED);
@@ -272,7 +272,7 @@ static void test_guard_pages(void) {
             assert((((*out_res16 >> i) & 1u) != 0) == as_if_hypotf_lt_exact(fx[i], fy[i], 1.0f));
     }
 
-    /* Now 64-bit block8 right against PROT_NONE page boundary (1-byte outputs)! */
+    /* Now 64-bit block8 right against PROT_NONE page boundary (1-byte outputs) */
     double *dx = (double *)(buf + pg - 64);
     double *dy = (double *)(buf2 + pg - 64);
     uint8_t *out_res8 = buf3 + pg - 1;
@@ -289,7 +289,7 @@ static void test_guard_pages(void) {
             assert((((*out_res8 >> i) & 1u) != 0) == as_if_hypot_lt_exact(dx[i], dy[i], 1.0));
     }
 
-    /* Guard-page test for 32-byte reads/write of as_if_hypotf_cr_block8! */
+    /* Guard-page test for 32-byte reads/write of as_if_hypotf_cr_block8 */
     float *cr_x = (float *)(buf + pg - 32);
     float *cr_y = (float *)(buf2 + pg - 32);
     float *cr_o = (float *)(buf3 + pg - 32);
@@ -347,11 +347,11 @@ static void test_special_values(void) {
             idx++;
         }
     }
-    /* Test CR hypotf on all special pairs (including hypot(+-Inf, NaN) = +Inf!). */
+    /* Test CR hypotf on all special pairs (including hypot(+-Inf, NaN) = +Inf). */
     as_if_hypotf_cr_array(xs32, ys32, hs32, n_pairs32);
     for (size_t i = 0; i < n_pairs32; i++)
         check_f32_cr(xs32[i], ys32[i], hs32[i], "special32");
-    /* Also test ELF as_if_hypotf_cr_block8 directly on all special pairs! */
+    /* Also test ELF as_if_hypotf_cr_block8 directly on all special pairs */
     for (size_t i = 0; i + 8 <= n_pairs32; i += 8) {
         float bo[8];
         uint32_t sm = as_if_hypotf_cr_block8(xs32 + i, ys32 + i, bo);
@@ -362,7 +362,7 @@ static void test_special_values(void) {
         }
     }
 
-    /* Test hypotf < r across all radii & array lengths! */
+    /* Test hypotf < r across all radii & array lengths */
     for (size_t ir = 0; ir < nr32; ir++) {
         float r = as_if_bits_f32(radii32[ir]);
         as_if_hypotf_lt_array(xs32, ys32, bits32, n_pairs32, r, amb32);
@@ -375,7 +375,7 @@ static void test_special_values(void) {
                         (int)got, (int)exp);
                 exit(1);
             }
-            /* Cross-check against exact CR hypotf! */
+            /* Cross-check against exact CR hypotf */
             if (!isnan(hs32[i]) && !isnan(r)) {
                 assert(exp == (hs32[i] < r));
             } else {
@@ -385,7 +385,7 @@ static void test_special_values(void) {
     }
     free(xs32); free(ys32); free(hs32); free(bits32); free(amb32);
 
-    /* Same for binary64! */
+    /* Same for binary64 */
     const uint64_t vals64[] = {
         0x0000000000000000ULL, 0x8000000000000000ULL,
         0x0000000000000001ULL, 0x8000000000000001ULL,
@@ -450,7 +450,7 @@ static void test_special_values(void) {
 }
 
 /* 4. Adversarial dense boundary sweeps (100k+ pairs right on the circle boundary)
- *    + arbitrary tail lengths & unaligned pointers + 3D hypot3 verification! */
+ *    + arbitrary tail lengths & unaligned pointers + 3D hypot3 verification */
 static void test_adversarial_sweeps(void) {
     const size_t N = 65536;
     float *x32 = aligned_alloc(64, (N + 16) * sizeof(float));
@@ -465,7 +465,7 @@ static void test_adversarial_sweeps(void) {
     for (size_t ir = 0; ir < sizeof(test_r32) / sizeof(test_r32[0]); ir++) {
         float r = test_r32[ir];
         for (size_t i = 0; i < N; i++) {
-            /* 50% adversarial points right on the circle x^2 + y^2 ~ r^2 +- few ULPs! */
+            /* 50% adversarial points right on the circle x^2 + y^2 ~ r^2 +- few ULPs */
             if (i & 1) {
                 double theta = (double)(xorshift64() & 0xffffffffu) * (1.5707963267948966 / 4294967296.0);
                 float cx = (float)((double)r * cos(theta));
@@ -488,7 +488,7 @@ static void test_adversarial_sweeps(void) {
                 z32[i] = (float)(w * (double)r);
             }
         }
-        /* Test full array + odd tail lengths + unaligned offset! */
+        /* Test full array + odd tail lengths + unaligned offset */
         const size_t lens[] = {0, 1, 15, 16, 17, 31, 32, 33, 63, N};
         for (size_t il = 0; il < sizeof(lens) / sizeof(lens[0]); il++) {
             size_t len = lens[il];
@@ -501,21 +501,21 @@ static void test_adversarial_sweeps(void) {
                 assert(got == exp);
             }
         }
-        /* Test 3D hypot3 < r! */
+        /* Test 3D hypot3 < r */
         as_if_hypotf3_lt_array(x32, y32, z32, b32, N, r);
         for (size_t i = 0; i < N; i++) {
             bool got = ((b32[i >> 4] >> (i & 15)) & 1u) != 0;
             bool exp = as_if_hypotf3_lt_exact(x32[i], y32[i], z32[i], r);
             assert(got == exp);
         }
-        /* Test correctly-rounded hypotf on all N adversarial pairs! */
+        /* Test correctly-rounded hypotf on all N adversarial pairs */
         as_if_hypotf_cr_array(x32, y32, h32, N);
         for (size_t i = 0; i < N; i++)
             check_f32_cr(x32[i], y32[i], h32[i], "sweep32");
     }
     free(x32); free(y32); free(z32); free(h32); free(b32);
 
-    /* Same for binary64! */
+    /* Same for binary64 */
     double *x64 = aligned_alloc(64, (N + 8) * sizeof(double));
     double *y64 = aligned_alloc(64, (N + 8) * sizeof(double));
     double *h64 = aligned_alloc(64, (N + 8) * sizeof(double));
@@ -570,7 +570,7 @@ static void test_adversarial_sweeps(void) {
     }
     free(x64); free(y64); free(h64); free(b64); free(amb);
     /* Direct test of formally verified branchless widened binary64 Sterbenz block
-     * as_if_hypotf_lt_f64_block8 across even & odd r, subnormals, FLT_MAX, Inf, NaN, ties! */
+     * as_if_hypotf_lt_f64_block8 across even & odd r, subnormals, FLT_MAX, Inf, NaN, ties */
     const uint32_t f64b8_rs[] = {
         0x00000001u, 0x00000002u, 0x007fffffu, 0x00800000u,
         0x3f7fffffu, 0x3f800000u, 0x3f800001u, 0x40490fdbu, 0x7f7ffffeu, 0x7f7fffffu

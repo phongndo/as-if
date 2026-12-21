@@ -1,4 +1,4 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused Complex Power Spectrum.
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused Complex Power Spectrum.
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_power_spec_rvv_step(float *out, const float *re, const float *im, size_t n);

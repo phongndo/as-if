@@ -1,4 +1,4 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused MSE Squared-Error.
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused MSE Squared-Error.
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_mse_sq_rvv_step(float *out, const float *pred, const float *target, size_t n);

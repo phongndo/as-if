@@ -239,7 +239,7 @@ static inline float cand_pure_f32_cr(float x) {{
         float rm = (am_hi - 1.0f) + am_lo;
         if (rm < 0.0f || (rm == 0.0f && (yu & 1u))) y = yp;
     }}
-    /* Exact exponent shift: y * 2^(-k) — zero rounding error since result is normal! */
+    /* Exact exponent shift: y * 2^(-k). The result is normal, so it is exact. */
     uint32_t out_u = f2u(y);
     int out_e = (int)(out_u >> 23) - k;
     return u2f(((uint32_t)out_e << 23) | (out_u & 0x007FFFFFu));
@@ -370,8 +370,8 @@ def discover_poly_cegis(kind: str, iters: int = 35) -> CandidateResult:
 
     else:
         # Zero-division Sterbenz log2(m) on m in [sqrt(0.5), sqrt(2)]:
-        # f = m - 1.0 is EXACT by Sterbenz's Lemma! Seed degree-10 Chebyshev interpolation for log2(1+f)/f
-        # via binary64 Gaussian elimination on Chebyshev nodes, then CEGIS-polish binary32 FMA bits!
+        # f = m - 1.0 is exact by Sterbenz's lemma. Seed degree-10 Chebyshev interpolation for log2(1+f)/f
+        # via binary64 Gaussian elimination on Chebyshev nodes, then adjust the binary32 coefficient bits.
         lo, hi = math.sqrt(0.5) - 1.0, math.sqrt(2.0) - 1.0
         deg = 10
         nodes = [

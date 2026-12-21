@@ -1,7 +1,8 @@
-/* Exhaustive all-2^32 native verification & benchmark for LLVM 23 `as-if-trigamma` pass!
- * Verifies 12 distinct kernels (trigammaf, logndtrf, exprelf, logerfcf — ordered, unordered,
- * swapped, constant-fold edges) across ALL 4,294,967,296 binary32 inputs
- * (51,539,607,552 total evaluations) = 0 diffs! */
+/* Compare 12 predicates compiled with the pass `as-if-trigamma` (llvm/Trigamma.h) on every
+ * binary32 input with the scalar as_if_{trigamma,logndtr,exprel,logerfc}f_cr. This tests
+ * the pass, not the accuracy of the scalar reference. Includes ordered, unordered and
+ * swapped predicates and constant folds. Then time them.
+ */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include "../sweep_threads.h"

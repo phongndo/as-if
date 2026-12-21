@@ -1,16 +1,13 @@
-// Exact elimination of `sinhf(x) <pred> C`, `@llvm.sinh.f32(x) <pred> C`,
-// `as_if_sinhf_cr(x) <pred> C`, `coshf(x) <pred> C`, `@llvm.cosh.f32(x) <pred> C`,
-// and `as_if_coshf_cr(x) <pred> C` comparisons in ordinary IEEE-754 binary32 LLVM IR
-// (no fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/SinhCoshCompare.lean`:
-//   - `sinhf`: total monotone on [-Inf, +Inf] with finite ±Inf overflow saturation
-//     at `|x| >= 0x42b2d4fd` (exact preimage via `tanherf_detail::emitCut`).
-//   - `coshf`: **Symmetric Even-Unimodal (`EvenMonotone`)** — `coshf(-x) = coshf(x)`
-//     monotonically increasing in `|x| in [0, +Inf]`, reducing EVERY ordered/unordered
-//     comparison to `llvm.fabs.f32(x)` vs exact cut(s), handling the 1.9B-float
-//     `coshf(x) == 1.0f` plateau (`|x| <= 0x39b504f3`), finite `+Inf` overflow
-//     plateau (`|x| >= 0x42b2d4fd`), signed zeros, ±Inf, and NaN!
+// Rewrite `sinhf(x) <pred> C` and `coshf(x) <pred> C` to comparisons of x. Also matches
+// the LLVM intrinsics and `as_if_{sinh,cosh}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{sinh,cosh}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/SinhCoshCompare.lean.
+// They take the function values as given.
+//   - `sinhf` increases on [-Inf, +Inf] and overflows for |x| >= 0x42b2d4fd.
+//   - `coshf` is even and increases in |x|, so its cuts compare `llvm.fabs.f32(x)`. It
+//     rounds to 1 for |x| <= 0x39b504f3 and overflows for |x| >= 0x42b2d4fd.
 #ifndef AS_IF_LLVM_SINHCOSH_H
 #define AS_IF_LLVM_SINHCOSH_H
 

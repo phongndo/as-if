@@ -1,8 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for raw-binary ARM64 NEON RoPE loop
- * (`kernels/aarch64/rope_neon.S`, `as_if_rope_neon_loop`, 64 B, SHA-256 6d1f0c0a...).
- * Uses the EXACT same input stream as `tests/kernels/rope_x86.c` so both physical
- * AMD Zen 5 and physical Apple M5 Pro produce the identical 64-bit FNV-1a hash!
+/* Byte check, differential test and timing of the rotary-embedding leaf
+ * kernels/aarch64/rope_neon.S (64 bytes). Uses the input stream of
+ * tests/kernels/rope_x86.c, so both tests expect the same FNV-1a hash.
  */
 #include <math.h>
 #include <stdint.h>

@@ -1,12 +1,11 @@
-/* Live-Byte-Pinned Verification & Benchmark for `as_if_layernorm_bwd16_avx512` (64 B).
+/* Byte check, differential test and timing of `as_if_layernorm_bwd16_avx512` (64 bytes).
  *
- * 25th Complete 3-ISA Raw-ELF Equivalence Pillar (QUARTER-CENTURY MILESTONE!).
  * Verifies:
- *   1. Exact 64/64 live mapped `.text` bytes match `AsIf.X86.LayerNormBwd.bytesLayerNormBwd16`.
- *   2. Constructive FMA zero-gradient refutation (`c1=0, xhat=c2=0x3f800001, g=0x3f800002`:
+ *   1. The 64 mapped bytes match `AsIf.X86.LayerNormBwd.bytesLayerNormBwd16`.
+ *   2. An input where FMA contraction breaks zero-gradient (`c1=0, xhat=c2=0x3f800001, g=0x3f800002`:
  *      unfused `0x00000000` vs FMA `0xa8800000`).
- *   3. Exact 0/2048 diffs + canonical FNV-1a hash (matches Apple M5 Pro NEON bit-for-bit!).
- *   4. Paired-block Zen 5 throughput (ns/element).
+ *   3. No differences on 2,048 lanes and the FNV-1a hash that the NEON test also expects.
+ *   4. Paired-block throughput (ns/element).
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -60,7 +59,7 @@ int main(int argc, char **argv) {
         for (size_t i = 0; i < 64; i++) if (live[i] != expected[i]) byte_diffs++;
     }
 
-    /* 1. FMA zero-gradient refutation witness */
+    /* 1. zero-gradient counterexample */
     float ce_g[16], ce_x[16], ce_dx[16];
     float xh = u2f(0x3f800001u), gv = u2f(0x3f800002u);
     for (int i = 0; i < 16; i++) { ce_g[i] = gv; ce_x[i] = xh; }
@@ -68,7 +67,7 @@ int main(int argc, char **argv) {
     float fma_leak = fmaf(-xh, xh, gv - 0.0f) * 1.0f;
     uint32_t u_unfused = f2u(ce_dx[0]), u_fma = f2u(fma_leak);
 
-    /* 2. Exact 2048-lane differential test + canonical hash */
+    /* 2. 2048-lane differential test and hash */
     enum { N = 2048 };
     float *g  = (float *)aligned_alloc(64, N * sizeof(float));
     float *x  = (float *)aligned_alloc(64, N * sizeof(float));

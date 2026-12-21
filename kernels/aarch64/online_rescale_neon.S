@@ -1,4 +1,4 @@
-/* Bit-exact ARM64 NEON Power-of-Two Online Softmax / FlashAttention Rescale-Add.
+/* ARM64 NEON Power-of-Two Online Softmax / FlashAttention Rescale-Add.
  *
  * void as_if_online_rescale_neon_loop(float *acc, const float *tile, size_t n_vec4, float scale_pow2)
  *   AAPCS64: x0 = acc (in-place, 4*n_vec4 floats), x1 = tile (4*n_vec4 floats),
@@ -7,11 +7,10 @@
  * Computes for each lane i in [0, 4*n_vec4):
  *   acc[i] = fadd32(fmul32(acc[i], scale_pow2), tile[i])
  *
- * Strictly UNFUSED fmul + fadd (never fmla!) so that for every normal power-of-two
- * scale_pow2 = 2^(-s) keeping acc[i] normal, every lane is bit-for-bit identical to
- * x86-64 AVX-512F VSCALEFPS + VADDPS (AsIf.X86.OnlineRescale), RISC-V RVV 1.0
- * VFMUL.VV + VFADD.VV (AsIf.RISCV.OnlineRescaleRVV), AND 2-pass global FlashAttention
- * (AsIf.OnlineSoftmax.online_pow2_eq_twopass)!
+ * Separate fmul + fadd, never fmla. When scale_pow2 = 2^(-s) and the scaled acc[i]
+ * is normal, AsIf/RISCV/OnlineRescaleRVV.lean relates the lane to AVX-512 VSCALEFPS +
+ * VADDPS and to RVV VFMUL.VV + VFADD.VV under its range hypotheses. For the two-pass
+ * form see AsIf.OnlineSoftmax.online_pow2_eq_twopass.
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

@@ -134,7 +134,7 @@ static inline float asif_mc_scale_df_pow2(AsIfDF v, int k) {
     return asif_mc_u2f(sign | q);
 }
 
-/* ========================= 1. EXP2F (Pure-FP32, 0-ULP) ========================= */
+/* ========================= 1. EXP2F ========================= */
 constant uint ASIF_EXP2_HI[64] = {
     0x3f800000u, 0x3f8164d2u, 0x3f82cd87u, 0x3f843a29u, 0x3f85aac3u, 0x3f871f62u, 0x3f88980fu, 0x3f8a14d5u,
     0x3f8b95c2u, 0x3f8d1adfu, 0x3f8ea43au, 0x3f9031dcu, 0x3f91c3d3u, 0x3f935a2bu, 0x3f94f4f0u, 0x3f96942du,
@@ -179,7 +179,7 @@ constant ulong ASIF_BLOOM2_EXP2 = 0x801000100022d610UL;
 static inline AsIfDF asif_exp2_df_core(float x, thread int *out_k) {
     float kf = rint(x * 64.0f);
     int ki = (int)kf;
-    float r = fma(kf, -0.015625f, x); /* exact! |r| <= 1/128 */
+    float r = fma(kf, -0.015625f, x); /* exact |r| <= 1/128 */
     int j = ki & 63;
     *out_k = (ki - j) >> 6;
 
@@ -214,7 +214,7 @@ static inline float as_if_exp2f_cr(float x) {
     return asif_mc_scale_df_pow2(v, k);
 }
 
-/* ========================= 2. LOG2F (Pure-FP32, 0-ULP) ========================= */
+/* ========================= 2. LOG2F ========================= */
 constant uint ASIF_LOG2_INVC[65] = {
     0x3f800000u, 0x3f7c0000u, 0x3f780000u, 0x3f750000u, 0x3f710000u, 0x3f6d0000u, 0x3f6a0000u, 0x3f670000u,
     0x3f640000u, 0x3f600000u, 0x3f5d0000u, 0x3f5a0000u, 0x3f580000u, 0x3f550000u, 0x3f520000u, 0x3f4f0000u,
@@ -317,7 +317,7 @@ static inline float as_if_log2f_cr(float x) {
     }
     int e = (int)(ux >> 23) - 127;
     if (ux < 0x00800000u) {
-        /* Pure-integer CLZ subnormal normalization: immune to GPU FTZ (Metal 4)! */
+        /* Pure-integer CLZ subnormal normalization: immune to GPU FTZ (Metal 4) */
         int lz = clz(ux) - 8; /* in 1..23 */
         ux = (127u << 23) | ((ux << lz) & 0x007fffffu);
         e = -126 - lz;
@@ -339,14 +339,14 @@ static inline float as_if_log2f_cr(float x) {
     p = asif_df_add(AsIfDF{ asif_mc_u2f(0x3fb8aa3bu), asif_mc_u2f(0x32a57060u) }, asif_df_mul(p, z));
     p = asif_df_mul(p, z);
 
-    /* Add L + p FIRST to preserve full 48-bit fractional precision before adding exact integer e! */
+    /* Add L + p first to preserve full 48-bit fractional precision before adding exact integer e */
     AsIfDF L = { asif_mc_u2f(ASIF_LOG2_HI[j]), asif_mc_u2f(ASIF_LOG2_LO[j]) };
     AsIfDF frac = asif_df_add(L, p);
     AsIfDF sum = asif_df_add_f(frac, (float)e);
     return sum.hi + sum.lo;
 }
 
-/* =================== 3 & 4. SINF / COSF (Pure-FP32, 0-ULP) =================== */
+/* =================== 3 & 4. SINF / COSF =================== */
 constant uint ASIF_TWO_OVER_PI_WORDS[10] = {
     0x00000000u, 0xa2f9836eu, 0x4e441529u, 0xfc2757d1u, 0xf534ddc0u,
     0xdb629599u, 0x3c439041u, 0xfe5163abu, 0xdebbc561u, 0xb7246e25u
@@ -483,7 +483,7 @@ constant ulong ASIF_BLOOM1_COS[4] = { 0x1000a4525411d000UL, 0x0013000020250002UL
 constant ulong ASIF_BLOOM2_COS[4] = { 0x01040000a804048aUL, 0x11484a08c01a0800UL, 0x0000000880001010UL, 0x0600822142a80c00UL };
 
 
-/* Pure-integer 192-bit Payne-Hanek reduction (valid for ALL |x| >= 2^-7, ZERO FP64!) */
+/* Pure-integer 192-bit Payne-Hanek reduction (valid for all |x| >= 2^-7) */
 static inline int asif_mc_payne_hanek(float x, thread AsIfDF *out_r) {
     uint ux = asif_mc_f2u(x);
     uint sign = ux >> 31;
@@ -625,7 +625,7 @@ static inline void as_if_sincosf_cr(float x, thread float *out_s, thread float *
     *out_c = as_if_cosf_cr(x);
 }
 
-/* ========================= 5. TANHF (Pure-FP32, 0-ULP) ========================= */
+/* ========================= 5. TANHF ========================= */
 constant uint ASIF_HARD_TANH[1][2] = {
     { 0x3ac37de2u, 0x3ac37dd9u }
 };
@@ -686,7 +686,7 @@ static inline float as_if_tanhf_cr(float x) {
     return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
 }
 
-/* ========================= 6. ERFF (Pure-FP32, 0-ULP) ========================= */
+/* ========================= 6. ERFF ========================= */
 constant uint ASIF_ERF0_HI[11] = {
     0x3f906ebbu, 0xbec093a3u, 0x3de71791u, 0xbcdc1672u, 0x3bab2de7u, 0xba6016dau, 0x38fcd193u, 0xb77a692eu, 0x35dcf365u, 0xb42fba17u, 0x327e62b9u
 };
@@ -742,7 +742,7 @@ static inline float as_if_erff_cr(float x) {
     float out_mag;
     if (ax < 0x3f000000u) {
         if (ax < 0x33000000u) {
-            /* Pure-integer CLZ subnormal/tiny normalization: immune to GPU FTZ (Metal 4)! */
+            /* Pure-integer CLZ subnormal/tiny normalization: immune to GPU FTZ (Metal 4) */
             int k_shift;
             float sx;
             if (ax < 0x00800000u) {
@@ -777,13 +777,10 @@ static inline float as_if_erff_cr(float x) {
     return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
 }
 
-/* ========================= 7. SIGMOIDF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded 1 / (1 + exp(-x)) across ALL 2^32 binary32 inputs:
- *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_EXP2_HI / ASIF_EXP2_LO!)
- *   - Uses Boldo-Melquiond round-to-odd addition in the small-|x| Taylor regime,
- *     beating even IEEE-754 binary64 `(float)(1.0 / (1.0 + exp(-(double)x)))` which
- *     commits 66 double-rounding errors across 2^32 (minimal witness: 0x34c00000)!
- *   - Eliminates 170,681,927 double-rounding errors of stock FP32 `1/(1+expf(-x))`.
+/* ========================= 7. SIGMOIDF =========================
+ * 1 / (1 + exp(-x)) from the exp2 tables. Small |x| uses a Taylor expansion with
+ * Boldo-Melquiond round-to-odd addition. Evaluation in binary64 double-rounds, for
+ * example at 0x34c00000.
  */
 constant uint ASIF_HARD_SIGMOID[12][2] = {
     { 0x3e8dffafu, 0x3f11a30fu },
@@ -881,16 +878,10 @@ static inline float as_if_sigmoidf_cr(float x) {
     }
 }
 
-/* ========================= 8. SILUF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded SiLU / Swish: x / (1 + exp(-x)) across ALL 2^32
- * binary32 inputs:
- *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_EXP2_HI / ASIF_EXP2_LO!)
- *   - Only 9 CEGIS hard points across 4,294,967,296 inputs!
- *   - Beats IEEE-754 binary64 `(float)((double)x / (1.0 + exp(-(double)x)))` on ALL
- *     8,388,608 (2^23) subnormal & min-normal inputs (e.g. 0x00000001 -> 0x00000001
- *     vs binary64 0x00000000)!
- *   - Eliminates 176,147,058 double-rounding errors of stock FP32 `x/(1+expf(-x))`
- *     and returns the exact mathematical limit `-0.0f` at `-Inf` (vs stock NaN).
+/* ========================= 8. SILUF =========================
+ * x / (1 + exp(-x)) from the exp2 tables. Evaluation in binary64 double-rounds on
+ * subnormal inputs, for example 0x00000001. Returns the limit -0.0f at -Inf, where the
+ * stock expression gives NaN.
  */
 constant uint ASIF_HARD_SILU[9][2] = {
     { 0x4126277fu, 0x4126262fu },
@@ -917,7 +908,7 @@ static inline float as_if_siluf_cr(float x) {
     if (x >= 17.5f) return x;
     if (x <= -111.0f) return asif_mc_u2f(0x80000000u);
 
-    /* Subnormals & min-normals (ax < 0x01000000): x/2 + x^2/4 > x/2 strictly! */
+    /* Subnormals & min-normals (ax < 0x01000000): x/2 + x^2/4 > x/2 strictly */
     if (ax < 0x01000000u) {
         uint half_bits = ax >> 1;
         if ((ax & 1u) != 0u && sign == 0u) half_bits += 1u;
@@ -981,15 +972,10 @@ static inline float as_if_siluf_cr(float x) {
     }
 }
 
-/* ========================= 9. GELUF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded exact GELU: 0.5 * x * (1 + erf(x / sqrt(2)))
- * across ALL 2^32 binary32 inputs:
- *   - Zero FP64, zero libm! Reuses ASIF_ERF0, ASIF_ERF_SEG, ASIF_EXP2 + 14-term erfcx tail!
- *   - Only 11 CEGIS hard points across 4,294,967,296 inputs!
- *   - Beats IEEE-754 binary64 on ALL 8,388,610 inputs (2^23 subnormal/min-normals PLUS
- *     two normal inputs 0x37b0a46f and 0xc13ced3a where binary64 double-rounds / loses
- *     exponent precision via `x * M_SQRT1_2` while our EFT uses exact `-0.5 * TwoProd(x,x)`!)
- *   - Eliminates 164,349,126 double-rounding & cancellation errors of stock FP32 GELU.
+/* ========================= 9. GELUF =========================
+ * 0.5 * x * (1 + erf(x / sqrt(2))) from the erf and exp2 tables and a 14-term erfcx
+ * tail. Binary64 evaluation through `x * M_SQRT1_2` misrounds the normal inputs
+ * 0x37b0a46f and 0xc13ced3a. This code uses `-0.5 * TwoProd(x,x)`.
  */
 constant uint ASIF_ZERFCX_HI[14] = {
     0x3f0aa879u, 0xbeb06c9bu, 0xbffee019u, 0xc0b72e59u, 0xc1093e30u, 0xbebd5b56u, 0x41a88dbcu,
@@ -1044,7 +1030,7 @@ static inline float as_if_geluf_cr(float x) {
     if (x >= 5.5f) return x;
     if (x <= -14.6f) return asif_mc_u2f(0x80000000u);
 
-    /* Subnormals & min-normals (ax < 0x01000000): x/2 + x^2/sqrt(2*pi) > x/2 strictly! */
+    /* Subnormals & min-normals (ax < 0x01000000): x/2 + x^2/sqrt(2*pi) > x/2 strictly */
     if (ax < 0x01000000u) {
         uint half_bits = ax >> 1;
         if ((ax & 1u) != 0u && sign == 0u) half_bits += 1u;
@@ -1111,11 +1097,8 @@ static inline float as_if_geluf_cr(float x) {
     return asif_mc_scale_df_pow2(signed_val, k);
 }
 
-/* ========================= 10. EXPF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded expf(x) across ALL 2^32 binary32 inputs:
- *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_EXP2_HI / ASIF_EXP2_LO!)
- *   - Only 29 CEGIS hard points across 4,294,967,296 inputs!
- *   - Eliminates 170,648 rounding errors of Linux glibc expf across 2^32.
+/* ========================= 10. EXPF =========================
+ * Reuses the exp2 tables.
  */
 constant uint ASIF_HARD_EXP[29][2] = {
     { 0x33800000u, 0x3f800001u }, { 0x383a3ef1u, 0x3f800175u }, { 0x39c6be5bu, 0x3f800c6du },
@@ -1159,11 +1142,8 @@ static inline float as_if_expf_cr(float x) {
     return asif_mc_scale_df_pow2(v, k);
 }
 
-/* ========================= 11. LOGF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded logf(x) across ALL 2^32 binary32 inputs:
- *   - Zero FP64, zero libm, ZERO extra LUTs (reuses ASIF_LOG2_INVC / HI / LO!)
- *   - Only 51 CEGIS hard points across 4,294,967,296 inputs!
- *   - Eliminates 416,909 rounding errors of Linux glibc logf across 2^32.
+/* ========================= 11. LOGF =========================
+ * Reuses the log2 tables.
  */
 constant uint ASIF_HARD_LOG[56][2] = {
     { 0x03d2f29fu, 0xc2a55b2du }, { 0x0b265d7bu, 0xc291095fu }, { 0x0f61ff63u, 0xc2855565u },
@@ -1251,11 +1231,9 @@ static inline float as_if_logf_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ========================= 12. ATANF (Pure-FP32, 0-ULP) =========================
- * Computes 0-ULP correctly-rounded atanf(x) across ALL 2^32 binary32 inputs:
- *   - Zero FP64, zero libm, only 64 B LUT (`atan(k/8)`, k=1..8) + 10 positive hard points!
- *   - Exact odd-symmetry & dyadic range reduction `atan(x) = atan(k/8) + atan((x-k/8)/(1+k*x/8))`
- *     with `|u| <= 1/16`, plus `pi/2 - atan(1/x)` for `|x| > 1`.
+/* ========================= 12. ATANF =========================
+ * Table of `atan(k/8)`, k=1..8. `atan(x) = atan(k/8) + atan((x-k/8)/(1+k*x/8))` with
+ * a reduced argument of at most 1/16, and `pi/2 - atan(1/x)` for `|x| > 1`.
  */
 constant uint ASIF_ATAN8_HI[9] = {
     0x00000000u, 0x3dfeadd5u, 0x3e7adbb0u, 0x3eb7b0cau, 0x3eed6338u,
@@ -1331,18 +1309,15 @@ static inline float as_if_atanf_cr(float x) {
     return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
 }
 
-/* ================= 13 & 14. ASINF / ACOSF (Pure-FP32, 0-ULP, ZERO LUTs) =================
+/* ================= 13 & 14. ASINF / ACOSF =================
  * Shared degree-12 Chebyshev polynomial P(t) ~= (asin(sqrt(t)) - sqrt(t)) / t^(3/2) on [0, 0.25]
- * (-53.5 bits relative accuracy, 0 bytes of lookup tables!):
+ * (-53.5 bits relative accuracy):
  *   - |x| <= 0.5:  asin(a) = a + a^3 * P(a^2),  acos(x) = pi/2 - asin(x)
  *   - 0.5 < |x| < 1: exact Sterbenz z = 0.5 * (1 - |x|), DF sqrt s = sqrt(z) via fma(-s, s, z)/(2*s),
  *                    2 * asin(s) = 2 * (s + s * z * P(z))
  *                    asin(a) = pi/2 - 2*asin(s), acos(a) = 2*asin(s), acos(-a) = pi - 2*asin(s)
- *   - as_if_asinf_cr: 5 positive hard points across ALL 2^32 binary32 inputs (0 / 4,294,967,296 errors!)
- *   - as_if_acosf_cr: 10 hard points across ALL 2^32 binary32 inputs (0 / 4,294,967,296 errors!),
- *     including BEATING IEEE-754 binary64 `(float)acos((double)x)` on BOTH binary64 double-rounding
- *     traps `0x328885a3 -> 0x3fc90fdb` (f64 wrongly rounds to `0x3fc90fda`) and
- *     `0x39826222 -> 0x3fc907b5` (f64 wrongly rounds to `0x3fc907b4`)!
+ *   - `(float)acos((double)x)` double-rounds at 0x328885a3 (0x3fc90fda, correct 0x3fc90fdb)
+ *     and 0x39826222 (0x3fc907b4, correct 0x3fc907b5).
  */
 static inline AsIfDF asif_asin_poly_df(AsIfDF t) {
     float th = t.hi;
@@ -1414,8 +1389,8 @@ static inline float as_if_asinf_cr(float x) {
 }
 
 constant uint ASIF_HARD_ACOS[10][2] = {
-    { 0x328885a3u, 0x3fc90fdbu }, /* Beats FP64 double-rounding trap (f64 -> 0x3fc90fda) */
-    { 0x39826222u, 0x3fc907b5u }, /* Beats FP64 double-rounding trap (f64 -> 0x3fc907b4) */
+    { 0x328885a3u, 0x3fc90fdbu }, /* binary64 double-rounds to 0x3fc90fda */
+    { 0x39826222u, 0x3fc907b5u }, /* binary64 double-rounds to 0x3fc907b4 */
     { 0x39827222u, 0x3fc907b3u },
     { 0x3a3b4910u, 0x3fc8f871u },
     { 0x3db6ec75u, 0x3fbd9d2bu },
@@ -1469,17 +1444,16 @@ static inline float as_if_acosf_cr(float x) {
     }
 }
 
-/* ============= 15 & 16. SINHF / COSHF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) =============
- * Reuses ASIF_EXP2_HI / ASIF_EXP2_LO (0 B extra LUTs!):
+/* ============= 15 & 16. SINHF / COSHF =============
+ * Reuses ASIF_EXP2_HI / ASIF_EXP2_LO:
  *   - |x| <= 0.5: exact degree-5 odd/even Taylor DF (zero cancellation near 0; Boldo-Melquiond RTO for cosh)
  *   - 0.5 < |x| < 18.0: single `asif_exp_df_scaled` + `asif_df_div((1,0), em)` + `asif_mc_scale_df_pow2(diff/sum, k-1)`
- *   - 18.0 <= |x| < 89.415993 (0x42b2d4fd): `asif_mc_scale_df_pow2(em, k-1)` (ZERO premature overflow on [88.72, 89.42]!)
- *   - as_if_sinhf_cr: 11 positive hard points (odd symmetry), 0 / 4,294,967,296 errors, BEATING IEEE-754 binary64
- *     `(float)sinh((double)x)` on BOTH `±0x3a1285ff` (exact rn32 = `±0x3a1285ff`, binary64 double-rounds to `±0x3a128600`!)
- *   - as_if_coshf_cr: 10 positive hard points (even symmetry), 0 / 4,294,967,296 errors!
+ *   - 18.0 <= |x| < 89.415993 (0x42b2d4fd): `asif_mc_scale_df_pow2(em, k-1)` (no premature overflow on [88.72, 89.42])
+ *   - `(float)sinh((double)x)` double-rounds at `±0x3a1285ff` to `±0x3a128600`. The correct
+ *     result is `±0x3a1285ff`.
  */
 constant uint ASIF_HARD_SINH[11][2] = {
-    { 0x3a1285ffu, 0x3a1285ffu }, /* Beats FP64 double-rounding trap (f64 -> 0x3a128600) */
+    { 0x3a1285ffu, 0x3a1285ffu }, /* binary64 double-rounds to 0x3a128600 */
     { 0x3b36aa1fu, 0x3b36aa2fu },
     { 0x3d09c4d8u, 0x3d09cb7fu },
     { 0x411a649fu, 0x45f26c32u },
@@ -1588,7 +1562,7 @@ static inline float as_if_coshf_cr(float x) {
     return asif_mc_scale_df_pow2(sum, k - 1);
 }
 
-/* ============= 17 & 18. ASINHF / ATANHF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 17 & 18. ASINHF / ATANHF ============= */
 static inline AsIfDF asif_log_df(AsIfDF y, int e_extra) {
     uint uy = asif_mc_f2u(y.hi);
     int e_y = (int)(uy >> 23) - 127;
@@ -2293,7 +2267,7 @@ static inline float as_if_sinpif_cr(float x) {
     return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
 }
 
-/* ============= 27. COSPIF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 27. COSPIF ============= */
 constant uint ASIF_HARD_COSPI[3][2] = {
     { 0x390d23e4u, 0x3f7fffffu },
     { 0x398721a7u, 0x3f7ffffbu },
@@ -2334,7 +2308,7 @@ static inline float as_if_cospif_cr(float x) {
     return sv.hi + sv.lo;
 }
 
-/* ============= 28. TANPIF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 28. TANPIF ============= */
 constant uint ASIF_HARD_TANPI[8][2] = {
     { 0x34145060u, 0x34e8f895u },
     { 0x344a79feu, 0x351f0652u },
@@ -2396,7 +2370,7 @@ static inline float as_if_tanpif_cr(float x) {
     return asif_mc_u2f(asif_mc_f2u(v) ^ sign);
 }
 
-/* ============= 29. CBRTF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs, 0 HARD PTS) ============= */
+/* ============= 29. CBRTF ============= */
 static inline float as_if_cbrtf_cr(float x) {
     uint ux = asif_mc_f2u(x);
     uint sign = ux & 0x80000000u;
@@ -2445,7 +2419,7 @@ static inline float as_if_cbrtf_cr(float x) {
     return asif_mc_u2f(out_u | sign);
 }
 
-/* ============= 30. RSQRTF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs, 0 HARD PTS) ============= */
+/* ============= 30. RSQRTF ============= */
 static inline float as_if_rsqrtf_cr(float x) {
     uint ux = asif_mc_f2u(x);
     if (ux == 0x00000000u) return asif_mc_u2f(0x7f800000u);
@@ -2517,7 +2491,7 @@ static inline float as_if_rsqrtf_cr(float x) {
     return asif_mc_u2f(((uint)out_e << 23) | (out_u & 0x007fffffu));
 }
 
-/* ============= 31. EXP2M1F (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 31. EXP2M1F ============= */
 constant uint ASIF_HARD_EXP2M1[27][2] = {
     { 0x284ff562u, 0x28102558u }, { 0x2c17c1a1u, 0x2bd26105u }, { 0x2c96a291u, 0x2c50d312u },
     { 0x2d031b50u, 0x2cb5c0a1u }, { 0x2d9b6e47u, 0x2d577909u }, { 0x2e3ee360u, 0x2e045049u },
@@ -2598,7 +2572,7 @@ static inline float as_if_exp2m1f_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ============= 32. LOG2P1F (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 32. LOG2P1F ============= */
 constant uint ASIF_HARD_LOG2P1[41][2] = {
     { 0x274fbecfu, 0x2795db49u }, { 0x29b63a53u, 0x2a037319u }, { 0x2d71ae4bu, 0x2dae55fbu },
     { 0x31a7676bu, 0x31f1834du }, { 0x332da1cdu, 0x337a7f81u }, { 0x3430cf39u, 0x347f1505u },
@@ -2701,7 +2675,7 @@ static inline float as_if_log2p1f_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ============= 33. EXP10M1F (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 33. EXP10M1F ============= */
 constant uint ASIF_HARD_EXP10M1[32][2] = {
     { 0x2c0d8e45u, 0x2ca2f8d9u }, { 0x2c688eb3u, 0x2d05deedu }, { 0x2f2fc918u, 0x2fca616du },
     { 0x308c5659u, 0x312191bdu }, { 0x320d362cu, 0x32a2936du }, { 0x32878b71u, 0x331c0d35u },
@@ -2787,7 +2761,7 @@ static inline float as_if_exp10m1f_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ============= 34. LOG10P1F (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 34. LOG10P1F ============= */
 constant uint ASIF_HARD_LOG10P1[48][2] = {
     { 0x289201deu, 0x27fda401u }, { 0x2b7fb367u, 0x2ade1951u }, { 0x2cb641fau, 0x2c1e4e9bu },
     { 0x316bfec2u, 0x30ccfb97u }, { 0x31bca4a3u, 0x3123da73u }, { 0x33350502u, 0x329d3b49u },
@@ -2866,7 +2840,7 @@ static inline float as_if_log10p1f_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ============= 35. ASINPIF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 35. ASINPIF ============= */
 constant uint ASIF_HARD_ASINPI[8][2] = {
     { 0x349ed35fu, 0x33ca391fu }, { 0x37c4c76fu, 0x36fa8bffu },
     { 0x3948d253u, 0x387fb1a9u }, { 0x39f9944du, 0x391ee31bu },
@@ -2926,7 +2900,7 @@ static inline float as_if_asinpif_cr(float x) {
     return asif_mc_u2f(sign | asif_mc_f2u(res.hi + res.lo));
 }
 
-/* ============= 36. ACOSPIF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs, 1 HARD PT!) ============= */
+/* ============= 36. ACOSPIF ============= */
 static inline float as_if_acospif_cr(float x) {
     uint ux = asif_mc_f2u(x);
     uint sign = ux & 0x80000000u;
@@ -2964,7 +2938,7 @@ static inline float as_if_acospif_cr(float x) {
     }
 }
 
-/* ============= 37. ATANPIF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 37. ATANPIF ============= */
 constant uint ASIF_HARD_ATANPI[7][2] = {
     { 0x332332e9u, 0x324fca8fu }, { 0x34b05187u, 0x33e07ee3u },
     { 0x35ed58d1u, 0x35171989u }, { 0x37ae3a62u, 0x36ddd585u },
@@ -3044,7 +3018,7 @@ static inline float as_if_atanpif_cr(float x) {
     return asif_mc_u2f(sign | asif_mc_f2u(out_mag));
 }
 
-/* ============= 38-40. SOFTPLUSF / LOGSIGMOIDF / MISHF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 38-40. SOFTPLUSF / LOGSIGMOIDF / MISHF ============= */
 constant uint ASIF_HARD_SOFTPLUS[10][2] = {
     { 0x36ea209eu, 0x3f317253u }, { 0x398b9622u, 0x3f317ad1u },
     { 0x39ea41d0u, 0x3f3180bdu }, { 0x3ad68ba7u, 0x3f31a7c1u },
@@ -3182,7 +3156,7 @@ static inline float as_if_mishf_cr(float x) {
     }
 }
 
-/* ============= 41 & 42. NORMCDFF / ERFCXF (Pure-FP32, 0-ULP, ZERO EXTRA LUTs) ============= */
+/* ============= 41 & 42. NORMCDFF / ERFCXF ============= */
 constant uint ASIF_HARD_NORMCDF[7][2] = {
     { 0xbfe180b1u, 0x3d1ff9d9u }, { 0xbfec349au, 0x3d051750u },
     { 0xc0c7557eu, 0x2f80e16bu }, { 0xc0cf95dcu, 0x2e407f08u },
@@ -3646,7 +3620,7 @@ static inline float as_if_normcdfinvf_cr(float p) {
 }
 
 /* =========================================================================
- * #45 as_if_rcbrtf_cr(x): ZERO LUTs, ZERO hard points, ZERO FDIV, ZERO FP64!
+ * #45 as_if_rcbrtf_cr(x)
  * ========================================================================= */
 static inline float as_if_rcbrtf_cr(float x) {
     uint ux = asif_mc_f2u(x);
@@ -3767,7 +3741,7 @@ static inline float as_if_erfcinvf_cr(float x) {
 }
 
 /* =========================================================================
- * #47 as_if_tgammaf_cr(x): ZERO extra LUTs, ZERO FP64, 32 hard points!
+ * #47 as_if_tgammaf_cr(x)
  * ========================================================================= */
 constant uint ASIF_TGAMMA_CHI[12] = {
     0x3faa27d3u, 0x3f6f4ac3u, 0x3f279127u, 0x3e81fb69u,
@@ -3900,9 +3874,9 @@ static inline float as_if_tgammaf_cr(float x) {
     }
     if (ax < 0x32800000u) {
         if (ax < 0x25000000u) {
-            /* Pure-integer CLZ subnormal/tiny normalization: immune to Metal 4 GPU FTZ!
+            /* Pure-integer CLZ subnormal/tiny normalization: immune to Metal 4 GPU FTZ
              * For |x| < 2^-53, |1/x - mid| >= 2^-48 * 2^(-ex) > 2^5 >> euler_gamma, so
-             * RN(Gamma(x)) == RN(1/mx) * 2^(-ex) identically with ZERO rounding error! */
+             * RN(Gamma(x)) == RN(1/mx) * 2^(-ex) identically with no rounding error */
             int ex;
             float mx;
             if (ax < 0x00800000u) {
@@ -3982,12 +3956,12 @@ static inline float asif_winitzki_erfinvf(float x) {
     return copysign(sqrt(sqrt(t * t - l * 6.80272109f) - t), x);
 }
 
-/* ========================= 48. LGAMMAF (Pure-FP32, 0-ULP vs exact 256-bit MPFR!) ========================= */
-/* Zero extra LUTs (reuses ASIF_LOG2_{INVC,HI,LO} + ASIF_SIN64/ASIF_COS64 via asif_mc_sincos_reduced).
- * Pure-integer CLZ subnormal normalization (100% immune to Apple Metal 4 GPU FTZ!).
- * Beats exact binary64 RN_32(RN_64(lgamma(x))) on BOTH double-rounding traps:
+/* ========================= 48. LGAMMAF ========================= */
+/* Reuses ASIF_LOG2_{INVC,HI,LO} and ASIF_SIN64/ASIF_COS64 via asif_mc_sincos_reduced.
+ * Normalizes subnormals with integer CLZ, because Metal can flush them.
+ * RN_32(RN_64(lgamma(x))) double-rounds at two inputs:
  *   x = 0x3b7c53aa -> exact 0x40b1d661 (f64: 0x40b1d662, -0.2134 f64 ULPs below midpoint)
- *   x = 0xb0d6f2ca -> exact 0x41a23559 (f64: 0x41a23558, +0.1902 f64 ULPs above midpoint, natural!) */
+ *   x = 0xb0d6f2ca -> exact 0x41a23559 (f64: 0x41a23558, +0.1902 f64 ULPs above midpoint) */
 static inline AsIfDF asif_lgamma_log_df_pos(AsIfDF x) {
     uint ux = asif_mc_f2u(x.hi);
     int e;
@@ -4227,8 +4201,8 @@ static inline float as_if_lgammaf_cr(float x) {
     return res.hi + res.lo;
 }
 
-/* ========================= 49 & 50. J0F / J1F (Pure-FP32, 0-ULP vs exact 256-bit MPFR!) ========================= */
-/* Zero extra LUTs (reuses ASIF_TWO_OVER_PI_WORDS[10] + ASIF_SIN64/ASIF_COS64 via 126-bit shifted Payne-Hanek!).
+/* ========================= 49 & 50. J0F / J1F ========================= */
+/* Reuses ASIF_TWO_OVER_PI_WORDS[10] + ASIF_SIN64/ASIF_COS64 via 126-bit shifted Payne-Hanek.
  * Root-factored DF Chebyshev on [0, 8] (zero cancellation at z01/z02/z11/z12) + exact Hankel P/Q on [8, +Inf). */
 /* ASIF_J0_S0 (len=12, tail=2.87e-22) */
 constant uint ASIF_J0_S0_HI[12] = { 0x3f800000u, 0xbe800000u, 0x3c800000u, 0xb9e38e39u, 0x36e38e39u, 0xb391a2b4u, 0x3001742eu, 0xac291522u, 0x28291520u, 0xa4059825u, 0x1faada3bu, 0x9b2d81ccu };
@@ -4569,9 +4543,9 @@ static inline float asif_naive_hankel_j1f(float x) {
 
 
 
-/* ========================= 51 & 52. Y0F / Y1F (Pure-FP32, 0-ULP vs exact 256-bit MPFR!) ========================= */
-/* Zero extra LUTs! Reuses 100% of ASIF_J0_P/Q, ASIF_J1_P/Q, ASIF_J0_S0, ASIF_J1_S0,
- * asif_bessel_payne_hanek, asif_bessel_inv_sqrt_norm, and asif_lgamma_log_df_pos! */
+/* ========================= 51 & 52. Y0F / Y1F ========================= */
+/* Reuses ASIF_J0_P/Q, ASIF_J1_P/Q, ASIF_J0_S0, ASIF_J1_S0,
+ * asif_bessel_payne_hanek, asif_bessel_inv_sqrt_norm, and asif_lgamma_log_df_pos */
 /* ASIF_Y0_S0 (len=10, tail=2.32e-24) */
 constant uint ASIF_Y0_S0_HI[10] = { 0xbd9726b5u, 0x3e35de5au, 0xbc83ad8eu, 0x3a0d3103u, 0xb71f4cbdu, 0x33de7253u, 0xb053773du, 0x2c91c9ebu, 0xa898831au, 0x2478a61bu };
 constant uint ASIF_Y0_S0_LO[10] = { 0x30c685fcu, 0x3001a143u, 0x2f817d93u, 0x2db7b974u, 0x2abdfc44u, 0x23535926u, 0x23959e32u, 0x203d947eu, 0x1c7c8675u, 0x9791e4edu };
@@ -4889,11 +4863,10 @@ static inline float asif_naive_hankel_y0f(float x) {
     return sqrt(precise::divide(0.6366197723675814f, x)) * sin(x - 0.7853981633974483f);
 }
 
-/* =================== 53-56. I0F / I1F / I0EF / I1EF (Pure-FP32, 0-ULP, 0 B LUT) ===================
+/* =================== 53-56. I0F / I1F / I0EF / I1EF ===================
  * Modified Bessel functions of the first kind I0(x), I1(x) and exponentially scaled
- * I0e(x) = exp(-|x|)*I0(x), I1e(x) = exp(-|x|)*I1(x) — 0 B extra LUTs, verified 0 / 2^32
- * against 256-bit MPFR across all 5 physical backends (56-function core = 1.203 TRILLION evals!).
- * Pure-integer subnormal/near-subnormal halving on |x| < 2^-125 is 100% Metal 4 GPU FTZ-safe!
+ * I0e(x) = exp(-|x|)*I0(x), I1e(x) = exp(-|x|)*I1(x).
+ * Halves |x| < 2^-125 in integers, because Metal can flush subnormals.
  */
 constant uint ASIF_I0_0_4_HI[13] = { 0x40881342u, 0x409944f2u, 0x3fedc325u, 0x3eb76754u, 0x3d27a4c9u, 0x3b49ba24u, 0x392b6c9au, 0x36d860b5u, 0x3452a6bfu, 0x31a2e274u, 0x2eccd2b8u, 0x2bd596ffu, 0x28bb7446u };
 constant uint ASIF_I0_0_4_LO[13] = { 0x339b4a51u, 0x32c307c7u, 0xb37a2d4fu, 0x31e4fc05u, 0x30c56fa2u, 0x2ea71e52u, 0xac9bbe01u, 0xa980eb54u, 0xa78d9f15u, 0xa4c19539u, 0x21dab435u, 0x9f6aecc3u, 0x1bbc33e1u };
@@ -5020,7 +4993,7 @@ static inline float as_if_i1f_cr(float x) {
     uint ax = ux & 0x7fffffffu;
     if (ax == 0u) return x;
     if (ax >= 0x7f800000u) return (ax > 0x7f800000u) ? (x + x) : x;
-    /* Pure-integer round-up halving on |x| < 2^-125 since I1(x) = x/2 + x^3/16 > x/2 (100% FTZ-safe!) */
+    /* Pure-integer round-up halving on |x| < 2^-125 since I1(x) = x/2 + x^3/16 > x/2 */
     if (ax < 0x01000000u) {
         if (ax < 0x00800000u) return asif_mc_u2f(sign | ((ax + 1u) >> 1));
         return asif_mc_u2f(sign | (((0x00800000u | (ax & 0x007fffffu)) + 1u) >> 1));
@@ -5129,7 +5102,7 @@ static inline float as_if_i1ef_cr(float x) {
     uint ax = ux & 0x7fffffffu;
     if (ax == 0u) return x;
     if (ax >= 0x7f800000u) return (ax > 0x7f800000u) ? (x + x) : asif_mc_u2f(sign);
-    /* Pure-integer round-down halving on |x| < 2^-125 since I1e(x) = x/2 - x^2/2 < x/2 (100% FTZ-safe!) */
+    /* Pure-integer round-down halving on |x| < 2^-125 since I1e(x) = x/2 - x^2/2 < x/2 */
     if (ax < 0x01000000u) {
         if (ax < 0x00800000u) return asif_mc_u2f(sign | (ax >> 1));
         return asif_mc_u2f(sign | ((0x00800000u | (ax & 0x007fffffu)) >> 1));
@@ -5215,7 +5188,7 @@ static inline float asif_naive_hankel_y1f(float x) {
 }
 
 
-/* ========================= 57-60. K0F / K1F / K0EF / K1EF (Pure-FP32, 0-ULP!) ========================= */
+/* ========================= 57-60. K0F / K1F / K0EF / K1EF ========================= */
 
 constant uint ASIF_K0_R0_HI[13] = {
     0xbe9b742fu, 0x3eae55aau, 0x3d92ffd3u, 0x3ba596eeu,
@@ -5703,7 +5676,7 @@ static inline float asif_naive_k1ef(float x) {
 
 
 
-/* ========================= 61-64. SINC / LOGIT / LOG1MEXP / DIGAMMA (64-FN MILESTONE!) ========================= */
+/* ========================= 61-64. SINC / LOGIT / LOG1MEXP / DIGAMMA ========================= */
 
 constant uint ASIF_DIG_1_2_HI[21] = {
     0x3f737866u, 0xbe58e5b2u, 0x3d7650c5u, 0xbc97f776u,
@@ -6134,11 +6107,7 @@ static inline float asif_naive_digammaf(float x) {
 }
 
 /* ============================================================================
- * 65. as_if_trigammaf_cr(x) — 0-ULP pure-FP32 Trigamma psi_1(x) = d^2/dx^2 ln Gamma(x)
- *
- * Zero extra LUTs, zero FP64! Only 61 hard points across all 2^32 binary32 inputs
- * (256-bit MPFR verified, beats 6 binary64 double-rounding traps, exact antitone
- * mono_bad = 0 on (0, +Inf)!).
+ * 65. as_if_trigammaf_cr(x). Trigamma psi_1(x) = d^2/dx^2 ln Gamma(x)
  * ============================================================================ */
 
 constant uint ASIF_HARD_TRIGAMMA[61][2] = {
@@ -6318,10 +6287,7 @@ static inline float as_if_trigammaf_cr(float x) {
 }
 
 /* ============================================================================
- * 66. as_if_logndtrf_cr(x) — 0-ULP pure-FP32 Gaussian Log-CDF ln(Phi(x))
- *
- * Zero extra LUTs, zero FP64! Only 32 hard points across all 2^32 binary32 inputs
- * (256-bit MPFR verified, beats 1 binary64 trap, strictly non-decreasing on [-Inf, +Inf]!).
+ * 66. as_if_logndtrf_cr(x). Gaussian log-CDF ln(Phi(x))
  * ============================================================================ */
 
 constant uint ASIF_HARD_LOGNDTR[32][2] = {
@@ -6410,11 +6376,7 @@ static inline float as_if_logndtrf_cr(float x) {
 }
 
 /* ============================================================================
- * 67. as_if_exprelf_cr(x) — 0-ULP pure-FP32 phi_1(x) = (exp(x) - 1) / x
- *
- * Zero extra LUTs, zero FP64! Only 38 hard points across all 2^32 binary32 inputs
- * (256-bit MPFR verified, strictly non-decreasing on [-Inf, +Inf], zero cancellation
- * near x = 0!).
+ * 67. as_if_exprelf_cr(x). phi_1(x) = (exp(x) - 1) / x
  * ============================================================================ */
 
 constant uint ASIF_HARD_EXPREL[38][2] = {
@@ -6488,10 +6450,7 @@ static inline float as_if_exprelf_cr(float x) {
 }
 
 /* ============================================================================
- * 68. as_if_logerfcf_cr(x) — 0-ULP pure-FP32 Tail Log-Probability ln(erfc(x))
- *
- * Zero extra LUTs, zero FP64! Only 45 hard points across all 2^32 binary32 inputs
- * (256-bit MPFR verified, beats 3 binary64 traps, strictly antitone on [-Inf, +Inf]!).
+ * 68. as_if_logerfcf_cr(x). Tail log-probability ln(erfc(x))
  * ============================================================================ */
 
 constant uint ASIF_HARD_LOGERFC[45][2] = {
@@ -6614,7 +6573,7 @@ static inline float asif_naive_logerfcf(float x) {
 }
 
 /* ============================================================================
- * 69-72. lambert_w0f / cloglogf / invcloglogf / softsignf (Pure-FP32, 0-ULP, 0 B LUT)
+ * 69-72. lambert_w0f / cloglogf / invcloglogf / softsignf
  * ============================================================================ */
 
 constant uint ASIF_HARD_LAMBERT_W0[34][2] = {
@@ -6832,7 +6791,7 @@ static inline float asif_naive_cloglogf(float x) { return log(-log(1.0f - x)); }
 static inline float asif_naive_invcloglogf(float x) { return 1.0f - exp(-exp(x)); }
 static inline float asif_naive_softsignf(float x) { return precise::divide(x, 1.0f + fabs(x)); }
 
-/* ============= 73-76. E1F / E1EF / ELUF / SELUF (Zero-FP64, 0-ULP, 0 B extra LUTs) ============= */
+/* ============= 73-76. E1F / E1EF / ELUF / SELUF ============= */
 static inline AsIfDF asif_e1_le_df(float x) {
     const AsIfDF neg_gamma = AsIfDF{ as_type<float>(0xbf13c468u), as_type<float>(0x31e4127au) };
     AsIfDF lx = asif_lgamma_log_df_pos(AsIfDF{ x, 0.0f });
@@ -7068,7 +7027,7 @@ static inline float asif_naive_e1ef(float x) {
 static inline float asif_naive_eluf(float x) { return (x >= 0.0f) ? x : (exp(x) - 1.0f); }
 static inline float asif_naive_seluf(float x) { return (x >= 0.0f) ? (1.05070099f * x) : (1.75809934f * (exp(x) - 1.0f)); }
 
-/* ============= 77-80. ICONIC 80-FUNCTION MILESTONE (Zero-FP64, 0-ULP, 0 B extra LUTs) ============= */
+/* ============= 77-80. INVSOFTPLUSF / EXP_NEG_SQF / GELU_TANHF / LOGCOSHF ============= */
 constant uint ASIF_HARD_INVSOFTPLUS[46][2] = {
     { 0x03d2f29fu, 0xc2a55b2du }, { 0x0b265d7bu, 0xc291095fu }, { 0x0f61ff63u, 0xc2855565u }, { 0x111c87f8u, 0xc28085dfu },
     { 0x1344cd4bu, 0xc2750a2bu }, { 0x13b2d101u, 0xc272a687u }, { 0x145cb6d4u, 0xc26f092fu }, { 0x16a57ea8u, 0xc262531bu },
@@ -7315,7 +7274,7 @@ static inline float asif_naive_gelu_tanhf(float x)   { return 0.5f * x * (1.0f +
 static inline float asif_naive_logcoshf(float x)     { return log(cosh(x)); }
 
 /* ============================================================================
- * #81-#84: dawsnf, rsqrt1pf, sqrt1pm1f, hypot1f (Zero-FP64 0-ULP Metal 4 Core)
+ * #81-#84: dawsnf, rsqrt1pf, sqrt1pm1f, hypot1f
  * ============================================================================ */
 
 static inline AsIfDF asif_rsqrt_df_pos(AsIfDF y) {

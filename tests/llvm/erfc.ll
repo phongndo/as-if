@@ -6,7 +6,7 @@ declare float @erfcf(float) #0
 declare float @as_if_erfcf_cr(float) #0
 declare float @erfcf_errno(float)
 
-; 1. Antitone p-value test: erfcf(x) < 0.05f -> x >= cut (direction FLIPPED!)
+; 1. Antitone p-value test: erfcf(x) < 0.05f -> x >= cut (direction FLIPPED)
 ; CHECK-LABEL: define i1 @erfc_lt_005(float %x)
 ; CHECK-NOT:   call float @erfcf
 ; CHECK:       %asif.ge = fcmp oge float %asif.input,
@@ -17,7 +17,7 @@ define i1 @erfc_lt_005(float %x) {
   ret i1 %r
 }
 
-; 2. Finite upper saturation plateau: erfcf(x) == 2.0f -> x <= cut (NOT x == -Inf!)
+; 2. Finite upper saturation plateau: erfcf(x) == 2.0f -> x <= cut (NOT x == -Inf)
 ; CHECK-LABEL: define i1 @erfc_eq_2(float %x)
 ; CHECK-NOT:   call float @erfcf
 ; CHECK:       %asif.le = fcmp ole float %asif.input,
@@ -28,7 +28,7 @@ define i1 @erfc_eq_2(float %x) {
   ret i1 %r
 }
 
-; 3. Finite lower underflow plateau: erfcf(x) == 0.0f -> x >= cut (NOT x == +Inf!)
+; 3. Finite lower underflow plateau: erfcf(x) == 0.0f -> x >= cut (NOT x == +Inf)
 ; CHECK-LABEL: define i1 @erfc_eq_0(float %x)
 ; CHECK-NOT:   call float @erfcf
 ; CHECK:       %asif.ge = fcmp oge float %asif.input,
@@ -39,7 +39,7 @@ define i1 @erfc_eq_0(float %x) {
   ret i1 %r
 }
 
-; 4. Out-of-range: erfcf(x) < 0.0f -> unconditionally false!
+; 4. Out-of-range: erfcf(x) < 0.0f -> unconditionally false
 ; CHECK-LABEL: define i1 @erfc_lt_0(float %x)
 ; CHECK-NOT:   call float @erfcf
 ; CHECK:       ret i1 false
@@ -49,7 +49,7 @@ define i1 @erfc_lt_0(float %x) {
   ret i1 %r
 }
 
-; 5. Out-of-range: erfcf(x) > 2.0f -> unconditionally false!
+; 5. Out-of-range: erfcf(x) > 2.0f -> unconditionally false
 ; CHECK-LABEL: define i1 @erfc_gt_2(float %x)
 ; CHECK-NOT:   call float @erfcf
 ; CHECK:       ret i1 false
@@ -59,7 +59,7 @@ define i1 @erfc_gt_2(float %x) {
   ret i1 %r
 }
 
-; 6. Direct `as_if_erfcf_cr(x) >= 1.0f` -> x < cut (includes ±0.0 and tiny positive x!)
+; 6. Direct `as_if_erfcf_cr(x) >= 1.0f` -> x < cut (includes ±0.0 and tiny positive x)
 ; CHECK-LABEL: define i1 @erfc_cr_ge_1(float %x)
 ; CHECK-NOT:   call float @as_if_erfcf_cr
 ; CHECK:       %asif.lt = fcmp olt float %asif.input,

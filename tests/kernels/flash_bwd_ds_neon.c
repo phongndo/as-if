@@ -1,4 +1,4 @@
-/* Live-Byte-Pinned Verification & Benchmark for `as_if_flash_bwd_ds_neon_loop` (40 B) on Apple M5 Pro. */
+/* Byte check, differential test and timing of `as_if_flash_bwd_ds_neon_loop` (40 bytes). */
 #define _POSIX_C_SOURCE 200809L
 
 #include <math.h>

@@ -222,7 +222,7 @@ static id<MTLBuffer> make_private_copy(id<MTLDevice> dev, id<MTLCommandQueue> qu
     return priv;
 }
 
-/* Multithreaded checker for GPU BF16 batch (all 2^32 binary32 inputs!) */
+/* Multithreaded checker for GPU BF16 batch (all 2^32 binary32 inputs) */
 static inline uint32_t exact_bf16_u32(uint32_t x) {
     uint32_t hi = x >> 16;
     uint32_t odd = hi & 1u;
@@ -422,7 +422,7 @@ int main(int argc, char **argv) {
                (unsigned long)pso_hypot_asif.maxTotalThreadsPerThreadgroup);
 
         /* ------------------------------------------------------------------
-         * 1. Verify hypotf(x, y) < r (ZERO FP64!) on even & odd r
+         * 1. Verify hypotf(x, y) < r (no FP64) on even & odd r
          * ------------------------------------------------------------------ */
         {
             const uint32_t N = 65536;
@@ -546,11 +546,11 @@ int main(int argc, char **argv) {
         }
 
         /* ------------------------------------------------------------------
-         * 3. Exhaustive ALL 2^32 binary32 BF16 & cbrtf sweeps on Metal 4 GPU!
+         * 3. Exhaustive all 2^32 binary32 BF16 & cbrtf sweeps on Metal 4 GPU
          * ------------------------------------------------------------------ */
         if (do_cbrt_all) {
             const uint32_t BATCH = 1u << 24; /* 16,777,216 elements = 64 MiB */
-            const uint32_t NBATCH = 256;     /* 256 * 16M = 2^32 = 4,294,967,296! */
+            const uint32_t NBATCH = 256;     /* 256 * 16M = 2^32 = 4,294,967,296 */
             id<MTLBuffer> dummy = [dev newBufferWithLength:16 options:MTLResourceStorageModeShared];
             id<MTLBuffer> bo = [dev newBufferWithLength:(size_t)BATCH * 4 options:MTLResourceStorageModeShared];
             uint32_t *out = (uint32_t *)bo.contents;
@@ -637,7 +637,7 @@ int main(int argc, char **argv) {
                         py[i] = (float)(2.4 * u2 - 1.2);
                     }
                 } else {
-                    /* Ring of points of radius 0.5000001 -> opposite-side pairs sit near distance 1.0! */
+                    /* Ring of points of radius 0.5000001 -> opposite-side pairs sit near distance 1.0 */
                     for (uint32_t i = 0; i < NP; i++) {
                         double ang = (double)(i & 1u) * 3.14159265358979323846 +
                                      ((double)(xorshift64(&rng) >> 11) * (1.0 / (double)(1ULL << 53)) - 0.5) * 1e-4;

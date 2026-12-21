@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * FlashAttention-2 Online Value-Accumulate (`as_if_flash_attn_vacc_rvv_step`,
- * 19th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * FlashAttention-2 Online Value-Accumulate (`as_if_flash_attn_vacc_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_flash_attn_vacc_rvv_step(float *acc, const float *v,

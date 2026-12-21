@@ -85,7 +85,7 @@ static int rejected_appends(void) {
 
 int main(int argc, char **argv) {
     if (rejected_appends()) { fputs("failed append affected state or status\n", stderr); return 1; }
-    /* 1. Hardware witness of Split-KV / FlashDecoding non-canonical order drift */
+    /* 1. A split-KV order that changes the result */
     {
         volatile float p0 = 16777216.0f, p1 = 1.0f, p2 = 1.0f;
         float canon = (p0 + p1) + p2;

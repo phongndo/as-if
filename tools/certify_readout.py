@@ -175,9 +175,9 @@ def certify_dots():
         m_stride = len(run.c[layer]) // 2
         return struct.unpack_from("<I", run.c[layer], m_stride + 4 * row_idx)[0]
 
-    # Verify both reductions on identical input where applicable, plus exact endpoint dots!
+    # Verify both reductions on identical input where applicable, plus exact endpoint dots.
     specs = [
-        # [xd gate 1326: same input u, row-order gives 0xc0af1db5, batch gives 0xc0af1db6!
+        # [xd gate 1326: same input u, row-order gives 0xc0af1db5, batch gives 0xc0af1db6.
         (
             "xd_gate_1326",
             1,
@@ -220,7 +220,7 @@ def certify_dots():
             last_c(runs[CASES[0][0], 3, 7, 0], 3, 77),
             last_c(a15, 3, 77),
         ),
-        # ."l gate 205 & 948: same input u, row vs batch!
+        # ."l gate 205 & 948: same input u, row vs batch.
         ("ql_gate_205", 1, 205, last_b(b0, 1), last_c(b0, 1, 205), last_c(b15, 1, 205)),
         ("ql_gate_948", 1, 948, last_b(b0, 1), last_c(b0, 1, 948), last_c(b15, 1, 948)),
         # ."l down 377 (from mode=0 hidden input: row vs batch down-reduction)

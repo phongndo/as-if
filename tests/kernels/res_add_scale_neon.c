@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_res_add_scale_neon_loop`
- * (44-byte raw `.text`, 22nd Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_res_add_scale_neon_loop` (44 bytes). */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

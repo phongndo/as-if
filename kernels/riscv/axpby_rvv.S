@@ -1,5 +1,5 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused BLAS Level-1 AXPBY
- * (`as_if_axpby_rvv_step`, 31st Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused BLAS Level-1 AXPBY
+ * (`as_if_axpby_rvv_step`).
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_axpby_rvv_step(float *dst, const float *x, const float *y,

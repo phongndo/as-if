@@ -53,7 +53,7 @@ static inline float evalFn(Kind K, uint32_t ord) {
   float x = asif_mc_u2f(tanherf_detail::ordToBits(ord));
   if (K == Kind::ExactCR)
     return as_if_sigmoidf_cr(x);
-  // Composite IEEE-754 `1.0f / (1.0f + expf(-x))` with exact 0-ULP `expf`
+  // Composite `1.0f / (1.0f + expf(-x))` with correctly rounded `expf`
   float e = roundScaledExpToF32(-static_cast<double>(x));
   volatile float denom = 1.0f + e;
   volatile float res = 1.0f / denom;

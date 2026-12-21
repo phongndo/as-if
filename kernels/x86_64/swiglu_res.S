@@ -1,12 +1,12 @@
-/* 16-wide AVX-512F Strictly-Unfused SwiGLU Gated-MLP Residual Epilogue
- * (`as_if_swiglu_res16_avx512`, 16th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused SwiGLU Gated-MLP Residual Epilogue
+ * (`as_if_swiglu_res16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_swiglu_res16_avx512(float *res, const float *gate, const float *up);
  *
  *   rdi = res (in-place residual stream), rsi = gate (SiLU(W_gate x)), rdx = up (W_up x).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   res'[k] = fadd32(res[k], fmul32(gate[k], up[k]))
  */
     .text

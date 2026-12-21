@@ -51,9 +51,9 @@ static inline float asif_exp2_poly_scalar(float f) {
     return fmaf(fmaf(p27, f, c1), f, 1.0f);
 }
 
-/* Canonical 16-lane deterministic binary reduction tree:
+/* 16-lane binary reduction tree:
  * (((v0+v8)+(v4+v12)) + ((v2+v10)+(v6+v14))) + (((v1+v9)+(v5+v13)) + ((v3+v11)+(v7+v15)))
- * Independent of SIMD width and identical across AVX-512, NEON, RDNA 2, Metal 4. */
+ * The NEON, Vulkan and Metal versions use the same order. */
 static inline float asif_tree16_sum(const float v[16]) {
     float a0 = v[0] + v[8], a1 = v[1] + v[9], a2 = v[2] + v[10], a3 = v[3] + v[11];
     float a4 = v[4] + v[12], a5 = v[5] + v[13], a6 = v[6] + v[14], a7 = v[7] + v[15];
@@ -145,7 +145,7 @@ static inline void asif_softmax_online_pow2_scalar(const float *x, float *out,
 
 /* --------------------------------------------------------------------------
  * Standard FlashAttention 1-Pass Online Softmax (non-power-of-two exp(m1-m2))
- * Used as the real-world baseline to measure tile-boundary bit divergence!
+ * Used as the real-world baseline to measure tile-boundary bit divergence
  * -------------------------------------------------------------------------- */
 static inline void flash_standard_online_softmax(const float *x, float *out,
                                                  size_t n, size_t tile_bc) {
@@ -174,8 +174,8 @@ static inline void flash_standard_online_softmax(const float *x, float *out,
 /* --------------------------------------------------------------------------
  * 1-Pass Tiled Online FlashAttention: O[0..d-1] = sum_j softmax(s)_j * V[j, 0..d-1]
  *   - `asif_attn_twopass_scalar`: 2-pass global reference
- *   - `asif_attn_online_pow2_scalar`: 1-pass power-of-two (0 bit diffs vs 2-pass!)
- *   - `flash_standard_online_attn`: standard exp(m1 - m2) FlashAttention (drifts!)
+ *   - `asif_attn_online_pow2_scalar`: 1-pass power-of-two (0 bit diffs vs 2-pass)
+ *   - `flash_standard_online_attn`: standard exp(m1 - m2) FlashAttention (drifts)
  * -------------------------------------------------------------------------- */
 static inline void asif_attn_twopass_scalar(const float *scores, const float *V,
                                             float *out, size_t n, size_t d) {
@@ -305,8 +305,8 @@ static inline void flash_standard_online_attn(const float *scores, const float *
 
 #ifdef __AVX512F__
 /* --------------------------------------------------------------------------
- * Zen 5 AVX-512 Vectorized Power-of-Two Online Softmax & FlashAttention!
- * Calls the Lean-proved 40-byte ELF kernel `as_if_online_rescale_add16`!
+ * AVX-512 power-of-two online softmax and tiled attention. The accumulator update
+ * calls the 40-byte leaf as_if_online_rescale_add16 (AsIf/X86/OnlineRescale.lean).
  * -------------------------------------------------------------------------- */
 static inline __m512 asif_exp2_poly_avx512(__m512 f) {
     const __m512 c7 = _mm512_set1_ps(asif_sm_u2f(0x377febc9u));
@@ -341,7 +341,7 @@ static inline float asif_tree16_sum_avx512(__m512 v) {
     return _mm_cvtss_f32(_mm_add_ss(c, c1));
 }
 
-/* Exact single-instruction AVX-512 scalar power-of-two down-scaling (zero libm call!). */
+/* Exact single-instruction AVX-512 scalar power-of-two down-scaling (zero libm call). */
 static inline float asif_scalef_ss_down(float x, int s) {
     if (s <= 0) return x;
     return _mm_cvtss_f32(_mm_scalef_ss(_mm_set_ss(x), _mm_set_ss(-(float)s)));
@@ -457,8 +457,7 @@ static void asif_softmax_online_pow2_avx512(const float *x, float *out, size_t n
     if (chunk_e != chunk_e_stack) free(chunk_e);
 }
 
-/* 1-Pass Tiled Online FlashAttention on Zen 5 AVX-512 using our Lean-proved
- * 40-byte ELF kernel `as_if_online_rescale_add16`!
+/* One-pass tiled attention on AVX-512, using as_if_online_rescale_add16.
  * Expects `d` divisible by 16 (e.g. head dim d = 64 or 128). */
 __attribute__((noinline))
 static void asif_attn_online_pow2_avx512(const float *scores, const float *V,
@@ -485,9 +484,9 @@ static void asif_attn_online_pow2_avx512(const float *scores, const float *V,
         float w_arr[16];
         _mm512_storeu_ps(w_arr, vw);
 
-        /* Canonical 16-lane tree accumulation across all d head channels in 16-wide ZMM tiles! */
+        /* Canonical 16-lane tree accumulation across all d head channels in 16-wide ZMM tiles */
         for (size_t h = 0; h < d; h += 16) {
-            /* Compute 16 rows x 16 channels via exact pairwise tree matching `asif_tree16_sum`! */
+            /* Compute 16 rows x 16 channels via exact pairwise tree matching `asif_tree16_sum` */
             __m512 a[8];
             for (size_t j = 0; j < 8; j++) {
                 __m512 p0 = _mm512_mul_ps(_mm512_set1_ps(w_arr[j]), _mm512_loadu_ps(V + (c + j) * d + h));
@@ -512,7 +511,7 @@ static void asif_attn_online_pow2_avx512(const float *scores, const float *V,
             int delta = ce - run_e;
             denom = asif_scalef_ss_down(denom, delta) + csum;
             float neg_delta = -(float)delta;
-            /* Call our Lean-proved 40-byte ELF AVX-512 kernel! */
+            /* Accumulator update leaf */
             for (size_t h = 0; h < d; h += 16) {
                 as_if_online_rescale_add16(out + h, tile_o + h, neg_delta);
             }

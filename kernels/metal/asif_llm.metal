@@ -47,7 +47,7 @@ static inline float asif_exp2_poly(float f) {
     return fma(fma(p27, f, c1), f, 1.0f);
 }
 
-/* Canonical 16-lane deterministic binary reduction tree matching Zen 5 & ARM64 bit-for-bit! */
+/* 16-lane binary reduction tree in the order of the CPU version */
 static inline float tree16_sum_tg(threadgroup float *v) {
     float a0 = v[0] + v[8], a1 = v[1] + v[9], a2 = v[2] + v[10], a3 = v[3] + v[11];
     float a4 = v[4] + v[12], a5 = v[5] + v[13], a6 = v[6] + v[14], a7 = v[7] + v[15];
@@ -57,7 +57,7 @@ static inline float tree16_sum_tg(threadgroup float *v) {
 }
 
 /* --------------------------------------------------------------------------
- * 1. Power-of-Two Online Softmax (1 threadgroup of 16 lanes per batch row!)
+ * 1. Power-of-Two Online Softmax (1 threadgroup of 16 lanes per batch row)
  * -------------------------------------------------------------------------- */
 kernel void softmax_pow2_online_kernel(
     device const float *scores [[buffer(0)]],
@@ -187,8 +187,8 @@ kernel void softmax_flash_std_kernel(
 }
 
 /* --------------------------------------------------------------------------
- * 2. 1-Pass Tiled Online FlashAttention (1 threadgroup of `d` threads per head!)
- *    Zero FP64, zero exp() on rescale, 0 bit diffs vs Zen 5 AVX-512 & 2-pass!
+ * 2. One-pass tiled online attention (1 threadgroup of `d` threads per head).
+ *    No exp() on rescale.
  * -------------------------------------------------------------------------- */
 kernel void attn_pow2_online_kernel(
     device const float *scores [[buffer(0)]],
@@ -238,7 +238,7 @@ kernel void attn_pow2_online_kernel(
         threadgroup_barrier(mem_flags::mem_threadgroup);
         float csum = tg_csum;
 
-        /* Each thread `lid` owns output channel `h = lid` and runs canonical 16-tree! */
+        /* Each thread `lid` owns output channel `h = lid` and runs canonical 16-tree */
         float a0 = tg_w[0] * row_V[(c + 0u) * p.d + lid] + tg_w[8]  * row_V[(c + 8u)  * p.d + lid];
         float a1 = tg_w[1] * row_V[(c + 1u) * p.d + lid] + tg_w[9]  * row_V[(c + 9u)  * p.d + lid];
         float a2 = tg_w[2] * row_V[(c + 2u) * p.d + lid] + tg_w[10] * row_V[(c + 10u) * p.d + lid];
@@ -334,11 +334,9 @@ kernel void attn_flash_std_kernel(
 }
 
 /* --------------------------------------------------------------------------
- * 3. Bit-Exact 32-Lane Canonical LLM RMSNorm (1 simdgroup = 32 threads per row!)
- *    Zero shared memory, zero threadgroup barriers: 5 register-only simd_shuffle_down
- *    steps implement the exact canonical binary tree `AsIf.RMSNorm.treeReduce32`!
- *    Produces BIT-FOR-BIT IDENTICAL hash 46382772b7ce9e42 to Zen 5 AVX-512,
- *    AMD RDNA 2 Vulkan GPU, and Apple M5 Pro ARM64 NEON!
+ * 3. 32-lane RMSNorm (1 simdgroup = 32 threads per row). Five simd_shuffle_down steps
+ *    follow the tree `AsIf.RMSNorm.treeReduce32`. The fixture digest is
+ *    46382772b7ce9e42. See docs/rmsnorm.md for its scope.
  * -------------------------------------------------------------------------- */
 struct RmsNormParams {
     uint batch;
@@ -365,7 +363,7 @@ kernel void rmsnorm_32_kernel(
         float v = rx[b * 32u + lid];
         acc = fma(v, v, acc);
     }
-    /* Exact 5-stage binary reduction tree (32 -> 16 -> 8 -> 4 -> 2 -> 1) in registers! */
+    /* Exact 5-stage binary reduction tree (32 -> 16 -> 8 -> 4 -> 2 -> 1) in registers */
     acc = acc + simd_shuffle_down(acc, 16u);
     acc = acc + simd_shuffle_down(acc, 8u);
     acc = acc + simd_shuffle_down(acc, 4u);
@@ -380,7 +378,7 @@ kernel void rmsnorm_32_kernel(
     }
 }
 
-/* Naive Metal rsqrt() baseline to measure real hardware rsqrt bit divergence! */
+/* Naive Metal rsqrt() baseline to measure real hardware rsqrt bit divergence */
 kernel void rmsnorm_rsqrt_naive_kernel(
     device const float *x [[buffer(0)]],
     device const float *w [[buffer(1)]],
@@ -408,10 +406,9 @@ kernel void rmsnorm_rsqrt_naive_kernel(
 }
 
 /* --------------------------------------------------------------------------
- * 4. Bit-Exact Q4_0 x Q8_0 Quantized LLM Linear Layer (AsIf.QuantDot.q4q8DotRow)
- *    1 thread per output element (row, tok), 32 threads/threadgroup (= 1 Apple SIMD group):
- *    all 32 threads broadcast identical X_qs / X_scales from L1 while streaming 32 W rows!
- *    Produces BIT-FOR-BIT IDENTICAL hash (88f781674f057025) to Zen 5 VNNI, RDNA 2, ARM64 SDOT!
+ * 4. Q4_0 x Q8_0 projection (AsIf.QuantDot.q4q8DotRow). One thread per output element
+ *    (row, tok) and 32 threads per threadgroup, which read the same X block and 32 W rows.
+ *    The fixture digest is 88f781674f057025 (docs/quantdot.md).
  * -------------------------------------------------------------------------- */
 struct QuantDotParams {
     uint M;
@@ -457,8 +454,8 @@ kernel void q4_q8_linear_kernel(
     y_out[tok * p.M + row] = acc;
 }
 
-/* 4-token register-reused Q4_0 x Q8_0 kernel: loads each Q4 weight block ONCE and
- * multiplies against 4 independent tokens in parallel (100% bit-exact to q4q8DotRow!). */
+/* 4-token register-reused Q4_0 x Q8_0 kernel: loads each Q4 weight block once
+ * and multiplies it with 4 tokens in the order of q4q8DotRow. */
 kernel void q4_q8_linear4_kernel(
     device const float *w_sc [[buffer(0)]],
     device const uint  *w_qs [[buffer(1)]],

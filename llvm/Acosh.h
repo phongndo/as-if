@@ -1,10 +1,10 @@
-// Exact elimination of `acoshf`/`@llvm.acosh.f32`/`as_if_acoshf_cr` comparisons
-// in ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/AcoshCompare.lean` (`LowerDomainMonotone`:
-// domain `[1.0f, +Inf]`, `acoshf(1.0f) == +0.0f`, `acoshf(+Inf) == +Inf`,
-// `acoshf(x < 1.0f) == NaN`, and BOTH 150-digit `binary64` double-rounding traps
-// `0x655890d3` and `0x6eb1a8ec`).
+// Rewrite `acoshf(x) <pred> C` and `as_if_acoshf_cr(x) <pred> C` to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_acoshf_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/AcoshCompare.lean.
+// They take the function values as given.
+// Domain [1, +Inf], acosh(1) = +0, acosh(+Inf) = +Inf, NaN below 1.
 #ifndef AS_IF_LLVM_ACOSH_H
 #define AS_IF_LLVM_ACOSH_H
 

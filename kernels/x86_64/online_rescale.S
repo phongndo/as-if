@@ -9,9 +9,9 @@
  * Computes for each lane i in 0..15:
  *   acc[i] = fadd(scalef(acc[i], neg_delta), tile[i])
  *
- * Uses hardware VSCALEFPS (0-ULP exact exponent shift when normal; zero exp() call).
- * Decoded and proved bit-exact against 2-pass global accumulation in
- * AsIf/X86/OnlineRescale.lean + AsIf/Optimizations/OnlineSoftmax.lean.
+ * VSCALEFPS shifts the exponent exactly while the result is normal. The byte proof is
+ * AsIf/X86/OnlineRescale.lean. AsIf/Optimizations/OnlineSoftmax.lean relates the
+ * operation to two-pass accumulation.
  */
     .text
     .p2align 4

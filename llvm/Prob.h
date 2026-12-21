@@ -1,15 +1,16 @@
 #pragma once
-// 30th LLVM 23 Optimization Pass: `as-if-prob`
+// Pass `as-if-prob`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for all four
+// Rewrites ordered and unordered comparisons with a constant for all four
 // even activation-derivative, hyperbolic, and relativistic physics kernels:
 //   - `as_if_sigmoid_derivf_cr(x)` = sigma(x)(1-sigma(x)) (even, antitone on [0, +Inf], range [0, 0.25])
 //   - `as_if_tanh_derivf_cr(x)`    = sech^2(x)            (even, antitone on [0, +Inf], range [0, 1])
 //   - `as_if_coshm1f_cr(x)`        = cosh(x) - 1          (even, monotone on [0, +Inf], range [0, +Inf])
 //   - `as_if_lorentz_gammaf_cr(x)` = 1/sqrt(1 - x^2)      (even, monotone on [0, 1], NaN on |x| > 1)
 //
-// Grounded in `AsIf/Optimizations/ProbCompare.lean`.
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"

@@ -7,11 +7,12 @@
  *   a0  = out     (float *, n elements)
  *   a1  = x       (const float *, n elements)
  *   a2  = w       (const float *, n elements)
- *   a3  = n       (active element count <= VLMAX; holds for ALL VLEN >= 128!)
+ *   a3  = n       (active element count <= VLMAX; any VLEN >= 128)
  *   fa0 = inv_rms (broadcast via vfmv.v.f)
  *
- * 30 bytes total! Decoded from raw ELF bytes and proved lane-for-lane bit-identical
- * to x86-64 AVX-512F (`AsIf.X86.RMSNorm`) and ARM64 NEON (`AsIf.AArch64.RMSNormNEON`)!
+ * Byte proof: AsIf/RISCV/RMSNormRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and
+ * intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_rmsnorm_scale_rvv_step
@@ -36,7 +37,7 @@ as_if_rmsnorm_scale_rvv_step:
  *   a1 = x   (const float *, vl elements)
  *   a2 = n   (request <= VLMAX to process all n elements)
  *
- * 22 bytes total! Proved bit-identical to x86-64 AVX-512F (73 B) and ARM64 NEON (32 B)!
+ * Byte proof: AsIf/RISCV/RMSNormRVV.lean, with the same finiteness hypotheses.
  */
     .globl as_if_rmsnorm_sq_rvv_step
     .type as_if_rmsnorm_sq_rvv_step, @function

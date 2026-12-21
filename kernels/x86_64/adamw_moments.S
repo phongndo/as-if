@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic AdamW First & Second Moment EMA Update
- * (`as_if_adamw_moments16_avx512`, 13th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Deterministic AdamW First & Second Moment EMA Update
+ * (`as_if_adamw_moments16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_adamw_moments16_avx512(float *m, float *v, const float *g,
@@ -8,7 +8,7 @@
  *   rdi = m (in-place 1st moment), rsi = v (in-place 2nd moment), rdx = g (gradient),
  *   xmm0 = b1 (beta1), xmm1 = om1 (1 - beta1), xmm2 = b2 (beta2), xmm3 = om2 (1 - beta2).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   m'[k] = fadd32(fmul32(b1, m[k]), fmul32(om1, g[k]))
  *   v'[k] = fadd32(fmul32(b2, v[k]), fmul32(om2, fmul32(g[k], g[k])))
  */

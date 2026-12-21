@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused FlashAttention / Softmax Score-Scale + Shift-Max
- * (`as_if_attn_score_shift_neon_loop`, 14th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused FlashAttention / Softmax Score-Scale + Shift-Max
+ * (`as_if_attn_score_shift_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_attn_score_shift_neon_loop(float *dst, const float *qk,

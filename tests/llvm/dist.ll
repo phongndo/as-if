@@ -62,7 +62,7 @@ define i1 @ccdf_gt_one_false(float %x) {
   ret i1 %c
 }
 
-; Refusal control 1: fast-math flags on fcmp MUST be refused
+; Refusal control 1: fast-math flags on fcmp must be refused
 ; CHECK-LABEL: define i1 @refuse_fast(
 ; CHECK: call float @as_if_norm_pdf_f_cr
 define i1 @refuse_fast(float %x) {
@@ -71,7 +71,7 @@ define i1 @refuse_fast(float %x) {
   ret i1 %c
 }
 
-; Refusal control 2: errno-observable call (no readnone) MUST be refused
+; Refusal control 2: errno-observable call (no readnone) must be refused
 declare float @norm_pdf_f(float)
 ; CHECK-LABEL: define i1 @refuse_errno(
 ; CHECK: call float @norm_pdf_f

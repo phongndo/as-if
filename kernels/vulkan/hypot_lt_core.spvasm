@@ -1,8 +1,8 @@
-; Vulkan 1.1 compute shader: As-If pure-FP32 2-FMA guarded hypot(x, y) < 1.0 core.
+; Vulkan 1.1 compute shader: binary32 2-FMA guarded hypot(x, y) < 1.0 core.
 ; Input binding 0: float x[], binding 1: float y[].
 ; Output binding 2: uint32_t tag[] (0 = guaranteed false, 1 = guaranteed true, 2 = ambiguous).
-; Straight-line VALU body (no sqrt, no div, no FP64, no inner branch) designed for
-; direct native RDNA 2 ISA decoding and formal verification in AsIf.GPU.AMDHypot.
+; Straight-line body with no sqrt, div, FP64 or inner branch, so that AsIf.GPU.AMDHypot
+; can decode the RDNA 2 code compiled from it.
                OpCapability Shader
          %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450

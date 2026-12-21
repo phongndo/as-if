@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     int bdiff = (fn_len != 40);
     for (size_t i = 0; i < 40 && i < fn_len; ++i) if (fn_start[i] != EXP_BYTES[i]) ++bdiff;
 
-    /* 1. FMA 90-degree rotation / swap symmetry refutation */
+    /* 1. FMA 90-degree rotation / swap symmetry counterexample */
     float re_w = u2f(0x3f800b52u), im_w = u2f(0x3f800000u);
     float re_a[16], im_a[16], out_a[16], out_b[16];
     for (int i = 0; i < 16; ++i) { re_a[i] = re_w; im_a[i] = im_w; }
@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
     int fma_ok = (f2u(out_a[0]) == 0x40000b52u && f2u(out_b[0]) == 0x40000b52u &&
                   f2u(fma1) == 0x40000b53u && f2u(fma2) == 0x40000b52u);
 
-    /* 2. Canonical 2048-element differential test + FNV-1a hash */
+    /* 2. 2048-element differential test + FNV-1a hash */
     enum { N = 2048 };
     float re[N], im[N], out[N];
     uint32_t rng = 0x27272727u;

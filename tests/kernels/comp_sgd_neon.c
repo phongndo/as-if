@@ -1,6 +1,5 @@
-/* Live-pinned Apple M5 Pro ARM64 NEON verification & benchmark for our 12th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused Deterministic Compensated SGD
- * Parameter Update (`as_if_comp_sgd_neon_loop`, 72 B, `AsIf/AArch64/CompSGDNEON.lean`).
+/* Byte check, differential test and timing of the compensated SGD update leaf
+ * kernels/aarch64/comp_sgd_neon.S (72 bytes). Byte proof: AsIf/AArch64/CompSGDNEON.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>

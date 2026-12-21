@@ -93,7 +93,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 32-token shared system prefix (exact 2 pages @ B=16; triggers CoW split @ B=7!) */
+    /* 32-token shared system prefix (exact 2 pages @ B=16; triggers CoW split @ B=7) */
     static const uint32_t prefix[32] = {
         788, 6530, 28, 253, 9552, 1230, 314, 253, 1782, 1230, 2852, 670, 216, 33,
         338, 553, 787, 2731, 3044, 40520, 550, 670, 216, 33, 284, 2581, 30, 330,
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
             float sgn = (rng & 1u) ? 1.0f : -1.0f;
             noisy[i] = logits_req2_step0[i] + sgn * eps_arr[e];
         }
-        /* Precompute base & perturbed probabilities once, then test 1000 Philox draws! */
+        /* Precompute base & perturbed probabilities once, then test 1000 Philox draws */
         float *p_base = page_record(M.vocab);
         float *p_pert = page_record(M.vocab);
         float inv_t = 1.0f / SP.temperature;

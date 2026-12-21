@@ -1,4 +1,4 @@
-/* 16-wide AVX-512F Strictly-Unfused RMSNorm Backward Gradient (`as_if_rmsnorm_bwd16_avx512`).
+/* 16-wide AVX-512F Unfused RMSNorm Backward Gradient (`as_if_rmsnorm_bwd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_rmsnorm_bwd16_avx512(float *dx, const float *dy, const float *g,
@@ -7,9 +7,9 @@
  *   rdi = dx, rsi = dy, rdx = g, rcx = x, xmm0 = c, xmm1 = inv_rms
  *   dx[i] = ((dy[i] * g[i]) - (x[i] * c)) * inv_rms
  *
- * Strictly unfused (`vmulps` + `vmulps` + `vsubps` + `vmulps`) so radial scale-invariance
+ * No FMA contraction (`vmulps` + `vmulps` + `vsubps` + `vmulps`) so radial scale-invariance
  * orthogonality `dy*g - x*c = +0.0f` is preserved bit-for-bit (whereas FMA contraction
- * leaks nonzero radial gradient `0x29400000`!).
+ * leaks nonzero radial gradient `0x29400000`).
  */
     .text
     .globl as_if_rmsnorm_bwd16_avx512

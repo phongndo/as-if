@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * Deterministic Compensated SGD Parameter Update (`as_if_comp_sgd_rvv_step`,
- * 12th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * Deterministic Compensated SGD Parameter Update (`as_if_comp_sgd_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_comp_sgd_rvv_step(float *w, float *c, const float *g,
@@ -8,7 +7,7 @@
  *
  *   a0 = w (in-place), a1 = c (in-place), a2 = g, a3 = n, fa0 = neg_lr.
  *
- * For active vl = min(n, vlmax), computes strictly unfused Knuth TwoSum SGD:
+ * For the vl <= min(n, VLMAX) that vsetvli returns, computes uncontracted Knuth TwoSum SGD:
  *   delta = fmul32(neg_lr, g[i]); y = fadd32(delta, c[i]);
  *   (w', e) = twoSum32(w[i], y); w[i] := w'; c[i] := e
  */

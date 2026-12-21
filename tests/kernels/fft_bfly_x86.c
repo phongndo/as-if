@@ -1,8 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for raw-ELF x86-64 AVX-512F Cooley-Tukey
- * Radix-2 FFT Butterfly (`kernels/x86_64/fft_bfly.S`, 124 B, SHA-256 8f03ef05...).
- * Proved in `AsIf/X86/FFTBfly.lean` & `AsIf/RISCV/FFTBflyRVV.lean` to match
- * ARM64 NEON (`AsIf.AArch64.FFTBflyNEON`) and RISC-V RVV 1.0 VLA bit-for-bit!
+/* Byte check, differential test and timing of the radix-2 FFT butterfly leaf
+ * kernels/x86_64/fft_bfly.S (124 bytes). Byte proof: AsIf/X86/FFTBfly.lean.
+ * The cross-ISA equalities assume finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>

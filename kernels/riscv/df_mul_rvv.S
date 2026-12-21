@@ -1,10 +1,10 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Pure-FP32 48-Bit Double-Float Multiplication.
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Double-Float Multiplication.
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_df_mul_rvv_step(float *ph_io, float *pl_io, const float *yh, const float *yl, size_t n);
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/DFMulRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/DFMul.lean`) and ARM64 NEON (`AsIf/AArch64/DFMulNEON.lean`).
+ * Byte proof: AsIf/RISCV/DFMulRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_df_mul_rvv_step

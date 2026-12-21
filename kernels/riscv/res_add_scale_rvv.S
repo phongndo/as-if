@@ -5,9 +5,8 @@
  *
  *   a0 = y, a1 = r, a2 = x, a3 = n, fa0 = s
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/ResAddScaleRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/ResAddScale.lean`) and ARM64 NEON (`AsIf/AArch64/ResAddScaleNEON.lean`)
- * for ALL VLEN >= 128!
+ * Byte proof: AsIf/RISCV/ResAddScaleRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_res_add_scale_rvv_step

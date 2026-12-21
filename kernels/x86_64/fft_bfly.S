@@ -1,6 +1,6 @@
 /* 16-wide AVX-512F Non-Contracted Cooley-Tukey Radix-2 FFT Butterfly (`as_if_fft_bfly16_avx512`).
  *
- * Signature (System V AMD64 ABI — uses ALL 6 integer argument registers):
+ * Signature (System V AMD64 ABI):
  *   void as_if_fft_bfly16_avx512(float *ar, float *ai, float *br, float *bi,
  *                                const float *wr, const float *wi);
  *
@@ -11,9 +11,9 @@
  *   r8  = wr (16 floats, twiddle cosine table)
  *   r9  = wi (16 floats, twiddle sine table)
  *
- *   where tr = (br * wr) - (bi * wi), ti = (br * wi) + (bi * wr), strictly unfused!
- * Decoded from raw ELF bytes in `AsIf/X86/FFTBfly.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/FFTBflyNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/FFTBflyRVV.lean`).
+ *   where tr = (br * wr) - (bi * wi), ti = (br * wi) + (bi * wr), without FMA contraction.
+ * Byte proof: AsIf/X86/FFTBfly.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_fft_bfly16_avx512

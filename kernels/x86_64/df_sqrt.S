@@ -1,9 +1,9 @@
-/* 16-wide AVX-512F Pure-FP32 48-Bit Double-Float Square Root (`as_if_df_sqrt16_avx512`).
+/* 16-wide AVX-512F Double-Float Square Root (`as_if_df_sqrt16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_df_sqrt16_avx512(float *xh_io, float *xl_io);
  *
- * Exact 7-FP-op hardware-FMA Karp-Markstein double-float square root (xh > 0):
+ * Karp-Markstein double-float square root (xh > 0):
  *   y0 = sqrt(xh)
  *   r0 = fnmadd(y0, y0, xh)   (= fma(-y0, y0, xh), exact residual xh - y0^2)
  *   r1 = r0 + xl
@@ -11,9 +11,6 @@
  *   y1 = r1 / d
  *   sh = y0 + y1
  *   sl = y1 - (sh - y0)
- *
- * Completes the FULL 3-ISA Raw-ELF Algebraic Double-Float Core
- * `{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul, DFDiv, DFSqrt}`!
  */
     .text
     .globl as_if_df_sqrt16_avx512

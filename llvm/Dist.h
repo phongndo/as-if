@@ -1,15 +1,16 @@
 #pragma once
-// 31st LLVM 23 Optimization Pass: `as-if-dist`
+// Pass `as-if-dist`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for all four
+// Rewrites ordered and unordered comparisons with a constant for all four
 // statistical distribution kernels:
 //   - `as_if_norm_pdf_f_cr(x)`     = exp(-x^2/2)/sqrt(2*pi) (even, antitone on [0, +Inf])
 //   - `as_if_log_norm_pdf_f_cr(x)` = -0.5*(x^2 + ln(2*pi))  (even, antitone on [0, +Inf])
 //   - `as_if_cauchy_cdff_cr(x)`    = 0.5 + atan(x)/pi       (monotone on [-Inf, +Inf])
 //   - `as_if_cauchy_pdff_cr(x)`    = 1/(pi*(1 + x^2))       (even, antitone on [0, +Inf])
 //
-// Grounded in `AsIf/Optimizations/DistCompare.lean`.
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"

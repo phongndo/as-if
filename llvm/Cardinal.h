@@ -1,15 +1,16 @@
 #pragma once
-// 29th LLVM 23 Optimization Pass: `as-if-cardinal`
+// Pass `as-if-cardinal`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for all four
+// Rewrites ordered and unordered comparisons with a constant for all four
 // removable-singularity "cardinal" `/x` kernels:
 //   - `as_if_log1p_div_xf_cr(x)` = log1p(x)/x (non-increasing on [-1, +Inf], NaN on x < -1)
 //   - `as_if_tanh_over_xf_cr(x)` = tanh(x)/x  (even, non-increasing on [0, +Inf], range [0, 1])
 //   - `as_if_atan_over_xf_cr(x)` = atan(x)/x  (even, non-increasing on [0, +Inf], range [0, 1])
 //   - `as_if_sinh_over_xf_cr(x)` = sinh(x)/x  (even, non-decreasing on [0, +Inf], range [1, +Inf])
 //
-// Grounded in `AsIf/Optimizations/CardinalCompare.lean`.
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"

@@ -1,11 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-lgamma` Pass (`llvm/Lgamma.h`).
- *
- * Compiles 10 C kernels covering unimodal `lgammaf(fabsf(x))` and `lgammaf(x*x)`
- * across every predicate class (OLT, OLE, OGT, OGE, OEQ, ONE, below-min constant fold,
- * pole `+Inf`, negative zero, unordered negation), sweeps ALL 2^32 x 10 =
- * 42,949,672,960 checks against 0-ULP pure-FP32 `as_if_lgammaf_cr`, and benchmarks latency!
+/* Compare 10 predicates compiled with the pass `as-if-lgamma` (llvm/Lgamma.h) on every
+ * binary32 input with the scalar as_if_lgammaf_cr. This tests the pass, not the accuracy
+ * of the scalar reference. Covers lgammaf(fabsf(x)) and lgammaf(x*x), a threshold below
+ * the minimum, the pole, negative zero and unordered predicates. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

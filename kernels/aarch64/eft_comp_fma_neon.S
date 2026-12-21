@@ -1,5 +1,5 @@
 /* 4-wide ARM64 NEON Ogita-Rump-Oishi Dot2 Compensated Multiply-Accumulate Loop
- * (`as_if_eft_comp_fma_neon_loop`, 34th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+ * (`as_if_eft_comp_fma_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_eft_comp_fma_neon_loop(float *s_io, float *c_io, const float *a, const float *b, size_t n_vec4);
@@ -11,8 +11,8 @@
  *   x4 = n_vec4 (number of 4-float NEON vectors)
  *
  * Uses only caller-saved v0..v6 (preserves AAPCS64 v8..v15 and x19..x29).
- * Decoded from raw bytes in `AsIf/AArch64/EFTCompFMANEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/EFTCompFMA.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFTCompFMARVV.lean`).
+ * Byte proof: AsIf/AArch64/EFTCompFMANEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

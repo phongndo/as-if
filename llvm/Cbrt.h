@@ -1,12 +1,12 @@
-// Exact elimination of cbrtf/cbrt in IEEE-754 comparisons against constant
-// thresholds (AsIf/Float/Cbrt.lean, AsIf/Optimizations/CbrtCompare.lean).
+// Rewrite comparisons of cbrtf/cbrt with a constant to comparisons of x
+// (AsIf/Float/Cbrt.lean, AsIf/Optimizations/CbrtCompare.lean).
 //
 // Because IEEE-754 cbrt is odd, strictly monotone across all finite values,
 // never overflows on finite inputs (Cbrt.mag_lt_inf), maps NaN <-> NaN and
-// +-Inf <-> +-Inf, and admits zero halfway ties (Cbrt.no_tie), every ordered
-// or unordered comparison `cbrt(x) <cmp> C` collapses with zero rounding
-// ambiguity to a direct IEEE-754 comparison on `x` against exact preimage
-// bounds computed in 256-bit exact integer arithmetic (APInt).
+// +-Inf <-> +-Inf, and has no halfway ties (Cbrt.no_tie), every ordered or
+// unordered comparison `cbrt(x) <cmp> C` equals a comparison of `x` with
+// preimage bounds computed in 256-bit integers (APInt). cbrt calls need the
+// as-if-math contract in MathContract.h.
 #ifndef AS_IF_LLVM_CBRT_H
 #define AS_IF_LLVM_CBRT_H
 

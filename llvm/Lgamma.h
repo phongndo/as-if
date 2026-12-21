@@ -1,19 +1,16 @@
-// Exact elimination of `lgammaf(fabsf(x)) <pred> C`, `as_if_lgammaf_cr(fabsf(x)) <pred> C`,
-// and `lgammaf(nonneg_x) <pred> C` in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/LgammaCompare.lean` (`lgamma_pos_unimodal_lt_iff`,
-// `lgamma_pos_unimodal_below_min_empty`, `lgamma_pos_unimodal_gt_iff`,
-// `lgamma_unconstrained_neg_branch_refutation`) and our 48th zero-extra-LUT pure-FP32 0-ULP
-// kernel `as_if_lgammaf_cr` (`kernels/x86_64/math_core_cr.h`):
-// - On `[+0.0f, +Inf]` (bit patterns `0x00000000..0x7f800000`, with `-0.0f` identical to `+0.0f`
-//   since `lgammaf(-0.0f) = lgammaf(+0.0f) = +Inf`), `lgammaf` is unimodal: non-increasing on
-//   `[0x00000000..0x3fbb1432]` and non-decreasing on `[0x3fbb1432..0x7f800000]` (unique global
-//   minimum `-0.121486291f = 0xbdf8cdce` on `[0x3fbb1432..0x3fbb1954]`).
-// - Therefore EVERY ordered predicate `lgammaf(|x|) <pred> C` collapses to at most 3 closed
-//   unsigned bit-ranges on `ax = bitcast(x) & 0x7fffffff` (and for `OLT`/`OLE`, at most ONE
-//   single closed bit-range `[LoB, HiB]` -> 1 mask + 1 sub + 1 icmp!).
-// - For unconstrained `float x` (which may be negative, where `lgammaf` has millions of poles
-//   and negative troughs), the pass strictly REFUSES to rewrite!
+// Rewrite `lgammaf(fabsf(x)) <pred> C` and `lgammaf(nonneg_x) <pred> C` to comparisons of
+// x. Also matches `as_if_lgammaf_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_lgammaf_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
+// - On [+0, +Inf] lgammaf is non-increasing up to 0x3fbb1432 and non-decreasing after it.
+//   Its minimum -0.121486291f = 0xbdf8cdce holds on [0x3fbb1432..0x3fbb1954], and
+//   lgammaf(-0) = lgammaf(+0) = +Inf.
+// - Every ordered predicate becomes at most 3 closed unsigned ranges of
+//   `ax = bitcast(x) & 0x7fffffff`. OLT and OLE need at most one.
+// - Declines a possibly negative x, where lgammaf has poles and troughs.
 #ifndef AS_IF_LLVM_LGAMMA_H
 #define AS_IF_LLVM_LGAMMA_H
 
@@ -111,7 +108,7 @@ static inline Value *emitLgammaOrdered(IRBuilder<> &B, Value *Src, bool StripSig
   // - If StripSign is true (`fabsf(x)`), `ax` is the exact bit pattern of `|x|`.
   // - If StripSign is false (`Src` is already proven non-negative, possibly `-0.0f` or `NaN`),
   //   stripping bit 31 maps `-0.0f` -> `+0.0f` (identical `lgamma = +Inf`), preserves all
-  //   positive values & `+Inf`, and maps every `NaN` to `ax > 0x7f800000` (outside `[0, +Inf]`)!
+  //   positive values & `+Inf`, and maps every `NaN` to `ax > 0x7f800000` (outside `[0, +Inf]`)
   (void)StripSign;
   Value *AX = B.CreateAnd(Bits, ConstantInt::get(I32, 0x7fffffffu), "asif.lgamma.abs");
   Value *Acc = nullptr;
@@ -177,7 +174,7 @@ static inline bool matchCall(Value *V, CallInst *&CI, CallInst *&FabsCI,
 
   Value *Arg = CI->getArgOperand(0);
   FabsCI = nullptr;
-  // Unwrap `fabsf(x)` / `llvm.fabs.f32(x)` directly so dead fabs is also eliminated!
+  // Unwrap `fabsf(x)` / `llvm.fabs.f32(x)` directly so dead fabs is also eliminated
   if (auto *Inner = dyn_cast<CallInst>(Arg)) {
     if (Inner->arg_size() == 1 && !Inner->getFastMathFlags().any() &&
         Inner->getArgOperand(0)->getType()->isFloatTy()) {

@@ -1,14 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
-/* Bit-Exact Real Open-Weights 30-Layer SmolLM2-135M-Instruct (GGUF Q4_0) Runner.
- *
- * Runs the 41-token English prime-number prompt + 24-token greedy decode through
- * our formally verified stack on real open weights (.local/refs/smol-q4_0.gguf):
- *   1. B=1 sequential prefill (1T) vs B=41 batched prefill (1T & 8T):
- *      verifies 0 bit diffs across all 30 layers' KV caches, all 49,152 logits,
- *      and all 24 generated English tokens!
- *   2. Prints real decoded English text, canonical 64-bit hashes (tok, logits,
- *      kv30_K, kv30_V), and wall-clock prefill/decode throughput.
- *   3. Works unmodified on both AMD Zen 5 AVX-512 VNNI and Apple M5 Pro ARM64 SDOT!
+/* Run SmolLM2-135M-Instruct (Q4_0, .local/refs/smol-q4_0.gguf) on a fixed 41-token prompt
+ * and decode 24 greedy tokens (docs/smol-4silicon.md):
+ *   1. Compare prefill one token at a time with batched prefill on 1 and 8 threads: all
+ *      caches, all 49,152 logits and all tokens.
+ *   2. Print the text, the digests and the elapsed times.
  */
 #include "../../kernels/x86_64/llm_smol.h"
 #include <stdio.h>

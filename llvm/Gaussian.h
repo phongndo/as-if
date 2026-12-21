@@ -1,15 +1,14 @@
 #pragma once
-// 27th LLVM 23 Optimization Pass: `as-if-gaussian`
+// Pass `as-if-gaussian`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for:
+// Rewrites ordered and unordered comparisons with a constant for:
 //   - `as_if_invsoftplusf_cr(x)` = ln(e^x - 1)   (non-decreasing on [0, +Inf], NaN on x < 0)
 //   - `as_if_exp_neg_sqf_cr(x)`  = exp(-x^2)     (even, non-increasing on [0, +Inf], range [0, 1])
 //   - `as_if_logcoshf_cr(x)`     = ln(cosh(x))   (even, non-decreasing on [0, +Inf], range [0, +Inf])
 //
-// Grounded in `AsIf/Optimizations/GaussianCompare.lean` (`invsoftplus_pos_mono_lt_iff`,
-// `invsoftplus_neg_nan_refutation`, `even_antitone_{gt,lt}_iff`, `even_monotone_{lt,gt}_iff`,
-// `range_oob_false`).
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"
@@ -172,7 +171,7 @@ struct GaussianPass : llvm::PassInfoMixin<GaussianPass> {
       bool isUnord = llvm::FCmpInst::isUnordered(Pred);
       auto OrdPred = isUnord ? llvm::FCmpInst::getInversePredicate(Pred) : Pred;
       // Handle ONE via !(OEQ) on ordered domain? Actually decompose cleanly:
-      // Compute ordered predicate result on valid domain!
+      // Compute ordered predicate result on valid domain
       auto buildOrdered = [&](llvm::CmpInst::Predicate P) -> llvm::Value * {
         bool isEven = (K == Kind::ExpNegSq || K == Kind::LogCosh);
         llvm::Value *V = X;

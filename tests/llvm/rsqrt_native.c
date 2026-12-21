@@ -1,8 +1,7 @@
-/* Zen 5 exhaustive all-2^32 native differential test for the `as-if-rsqrt` LLVM 23 pass!
- * Compiles ordinary C `1.0f / sqrtf(x) <pred> C` through `as-if-rsqrt` (BUILD_KERNELS)
- * and compares against strict unoptimized IEEE-754 `1.0f / sqrtf(x)` across EVERY SINGLE
- * ONE of all 4,294,967,296 binary32 bit patterns (including -0.0, +0.0, subnormals,
- * double-rounding boundaries, ±Inf, and all NaNs)! */
+/* Compile ordinary `1.0f / sqrtf(x) <pred> C` through `as-if-rsqrt` (BUILD_KERNELS) and
+ * compare it with a strict evaluation of the same two operations on every binary32
+ * input, including NaNs.
+ */
 #ifdef BUILD_KERNELS
 #include <math.h>
 int opt_rsqrt_olt_05(float x)  { return (1.0f / sqrtf(x)) <  0.5f; }
@@ -63,7 +62,7 @@ static void *sweep(void *p) {
 }
 
 int main(void) {
-    /* Exhaustive ALL 2^32 binary32 sweep across 6 predicates (25.77B checks!) */
+    /* Exhaustive all 2^32 binary32 sweep across 6 predicates (25.77B checks) */
     enum { NT = 16 };
     SweepThread th[NT];
     Arg args[NT];

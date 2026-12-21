@@ -1,11 +1,10 @@
-// Exact elimination of `exp10m1f(x) <pred> C`, `as_if_exp10m1f_cr(x) <pred> C`,
-// `log10p1f(x) <pred> C`, and `as_if_log10p1f_cr(x) <pred> C` comparisons in
-// ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/Exp10m1Log10p1Compare.lean` and our zero-extra-LUT
-// pure-FP32 0-ULP `as_if_exp10m1f_cr` / `as_if_log10p1f_cr` kernels (verified
-// 0 / 4,294,967,296 against C23 CORE-MATH, beating `binary64` on BOTH
-// `exp10m1(0x417d7f60)` and `log10p1(0xb051e173)`!).
+// Rewrite `exp10m1f(x) <pred> C` and `log10p1f(x) <pred> C` to comparisons of x. Also
+// matches `as_if_{exp10m1,log10p1}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{exp10m1,log10p1}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/CompareTemplates.lean.
+// They take the function values as given.
 #ifndef AS_IF_LLVM_EXP10M1LOG10P1_H
 #define AS_IF_LLVM_EXP10M1LOG10P1_H
 

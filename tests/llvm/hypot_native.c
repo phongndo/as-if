@@ -32,7 +32,7 @@ void hypot_loop_f32_ge_1(const float *restrict x, const float *restrict y,
         out[i] = (uint8_t)(hypotf(x[i], y[i]) >= 1.0f);
 }
 
-/* Branch-conditioned scalar FP32 (hits boxless 2-FMA + cold Sterbenz path!). */
+/* Branch-conditioned scalar FP32 (hits boxless 2-FMA + cold Sterbenz path). */
 size_t hypot_branch_f32_lt_1(const float *restrict x, const float *restrict y,
                              uint8_t *restrict out, size_t n) {
     size_t cnt = 0;
@@ -178,7 +178,7 @@ int main(void) {
     hypot3_loop_f32_lt_1(&x, &y, &z, &below, 1);
     assert(below == 1);
 
-    /* 1. Exact binary32 Pythagorean ties in both parities (const + runtime r!). */
+    /* 1. Exact binary32 Pythagorean ties in both parities (const + runtime r). */
     float tx1 = ldexpf((float)(3u * 3355447u), -24);
     float ty1 = ldexpf((float)(4u * 3355447u), -24);
     assert(hypot_f32_lt_tie_even_r(tx1, ty1) == false);
@@ -241,7 +241,7 @@ int main(void) {
     }
     assert(cnt_lt == exp_lt && cnt_gt == exp_gt);
 
-    /* Test runtime FP32 threshold across EVERY edge class! */
+    /* Test runtime FP32 threshold across every edge class */
     const uint32_t rt_radii32[] = {
         0xbf800000u, 0x80000000u, 0x00000000u, 0x00000001u, 0x007fffffu, 0x00800000u,
         0x3f7fffffu, 0x3f800000u, 0x3f80000au, 0x3f80000fu, 0x3fb504f3u, 0x7f7fffffu,
@@ -264,7 +264,7 @@ int main(void) {
         }
     }
 
-    /* Test 3D hypot3f < 1.0f! */
+    /* Test 3D hypot3f < 1.0f */
     hypot3_loop_f32_lt_1(x32, y32, z32, o_lt, N);
     for (size_t i = 0; i < N; i++) {
         bool exp3 = as_if_hypotf3_lt_exact(x32[i], y32[i], z32[i], 1.0f);

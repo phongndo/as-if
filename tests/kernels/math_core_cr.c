@@ -116,7 +116,7 @@ int main(int argc, char **argv) {
     puts("Reference: binary64 library proxies with explicit exceptions. See tests/oracle for interval checks.");
     int exhaustive = (argc > 1 && strcmp(argv[1], "--all") == 0);
 
-    /* 1. Hardware witness of Lean-proved subnormal double-rounding counterexample */
+    /* 1. Run the subnormal double-rounding counterexample from Lean */
     {
         volatile float hi = u2f(0x3f7ffffau), lo = u2f(0x33400000u), sc = u2f(0x00800000u);
         float dbl_rnd = (hi + lo) * sc;
@@ -131,7 +131,7 @@ int main(int argc, char **argv) {
                f2u(dbl_rnd), f2u(single_rnd));
     }
 
-    /* 1b. Hardware witness: pure-FP32 as_if_sigmoidf_cr beats IEEE-754 binary64 double-rounding! */
+    /* 1b. An input where binary64 sigmoid double-rounds */
     {
         volatile float xw = u2f(0x34c00000u); /* 3 * 2^-23: binary64 double-rounds to 0x3f000002 */
         float sig_f64 = (float)(1.0 / (1.0 + exp(-(double)xw)));
@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
                f2u(sig_f64), f2u(sig_cr));
     }
 
-    /* 1c. Hardware witnesses: pure-FP32 siluf_cr & geluf_cr beat IEEE-754 binary64! */
+    /* 1c. Inputs where binary64 SiLU and GELU double-round */
     {
         volatile float xs = u2f(0x00000001u); /* min positive subnormal 2^-149 */
         float silu_f64 = (float)((double)xs / (1.0 + exp(-(double)xs)));
@@ -172,7 +172,7 @@ int main(int argc, char **argv) {
 
     const char *names[6] = { "exp2f", "log2f", "sinf", "cosf", "tanhf", "erff" };
 
-    /* 2. Stratified + Hard-Point + RoPE Verification (canonical cross-silicon hashes!) */
+    /* 2. Sampled inputs, stored hard points and RoPE angles, with fixed digests */
     uint64_t total_cr_errs = 0;
     for (int f = 0; f < 6; f++) {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
@@ -265,7 +265,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3c. siluf (8th function, 9 hard points, zero extra LUTs!) */
+    /* 3c. siluf (8th function, 9 hard points, zero extra LUTs) */
     {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
         for (uint32_t k = 0; k < 1048576u; k++) {
@@ -296,7 +296,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3d. geluf (9th function, 11 hard points, exact -x^2/2 tail!) */
+    /* 3d. geluf (9th function, 11 hard points, exact -x^2/2 tail) */
     {
         const double inv_s2_d = 0.707106781186547524400844362104849039;
         const float inv_s2_f = 0.7071067811865475f;
@@ -330,7 +330,7 @@ int main(int argc, char **argv) {
         total_cr_errs += ec;
     }
 
-    /* 3e. expf & logf (10th & 11th functions, zero extra LUTs!) */
+    /* 3e. expf & logf (10th & 11th functions, zero extra LUTs) */
     {
         for (int which = 0; which < 2; which++) {
             uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
@@ -369,7 +369,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    /* 3f. atanf (12th function, 10 positive hard points, 64 B LUT!) */
+    /* 3f. atanf (12th function, 10 positive hard points, 64 B LUT) */
     {
         uint64_t ec = 0, el = 0, h = 14695981039346656037ULL;
         for (uint32_t k = 0; k < 1048576u; k++) {

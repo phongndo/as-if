@@ -1,23 +1,15 @@
-/* Apple Silicon Metal 4 compute kernels for As-If verified numerical operations.
+/* Metal compute kernels in binary32 and integer arithmetic. Apple GPUs have no binary64.
+ * Compile with MTLMathModeSafe and MTLMathFloatingPointFunctionsPrecise.
  *
- * All kernels are 100% pure binary32 + integer (ZERO FP64, since Apple Metal
- * GPUs do not implement binary64 hardware!) and are compiled with
- * MTLMathModeSafe + MTLMathFloatingPointFunctionsPrecise:
+ *   1. `cbrtf_cr_kernel` / `cbrtf_base_kernel`: cbrtf from TwoProd and one Halley step.
+ *      Normalizes subnormals with integer `clz`, because Metal can flush them.
+ *   2. `hypot_lt_asif_kernel` / `hypot_pair_asif_kernel`, against `length(float2)` and
+ *      `a * sqrt(1 + (b/a)^2)`: a 2-FMA guarded test, and an integer midpoint test when
+ *      `simd_any(amb)` holds.
+ *   3. `explog_asif_kernel` / `explog_base_kernel`: one comparison for `exp(v) > 0.5f`
+ *      and for `log(v) > -1.0f`, against the Metal `exp` and `log`.
  *
- *   1. `cbrtf_cr_kernel` / `cbrtf_base_kernel`:
- *      Pure-FP32 TwoProd + Halley correctly-rounded cbrtf(x) with integer `clz`
- *      subnormal normalization (immune to GPU FTZ). Tested across ALL 2^32
- *      binary32 bit patterns on Apple M5 Pro 20-core GPU!
- *
- *   2. `hypot_lt_asif_kernel` / `hypot_pair_asif_kernel` vs `length(float2)`
- *      and IEEE scaled FP32 `a * sqrt(1 + (b/a)^2)`:
- *      Pure-FP32 2-FMA guarded fast path + hardware `simd_any(amb)` skip +
- *      ZERO-FP64 exact 64-bit integer Sterbenz midpoint fallback. Covers ALL
- *      finite binary32 (x, y, r), even and odd r, subnormals, FLT_MAX, +-Inf, NaN.
- *
- *   3. `explog_asif_kernel` vs `explog_base_kernel`:
- *      Exact single-fcmp preimage elimination for `exp(v) > 0.5f` and
- *      `log(v) > -1.0f` vs Apple Metal hardware `exp`/`log` SFU.
+ * docs/apple-silicon.md describes the runs.
  */
 #include <metal_stdlib>
 using namespace metal;
@@ -45,8 +37,8 @@ struct ExpLogParams {
 };
 
 /* --------------------------------------------------------------------------
- * Bit-exact IEEE-754 RNE FP32 -> BF16 (AsIf.BF16.biasShift_eq_spec)
- * vs Apple Metal 3.1+/4 native `bfloat` hardware conversion across ALL 2^32!
+ * binary32 -> BF16 to nearest even (AsIf.BF16.biasShift_eq_spec), and the native
+ * `bfloat` conversion for comparison
  * -------------------------------------------------------------------------- */
 static inline uint bf16_asif_u32(uint x) {
     uint hi = x >> 16;
@@ -101,7 +93,7 @@ kernel void bf16_hw_kernel(
 }
 
 /* --------------------------------------------------------------------------
- * Pure-FP32 TwoProd + Halley correctly-rounded cbrtf core (zero FP64)
+ * binary32 cbrtf from TwoProd and one Halley step
  * -------------------------------------------------------------------------- */
 static inline uint cbrtf_normal_core(uint u, uint au) {
     uint e = au >> 24;
@@ -148,7 +140,7 @@ static inline uint cbrtf_cr_u32(uint u) {
             float xf = as_type<float>(u);
             return as_type<uint>(xf + xf); /* +-Inf, quietens sNaN */
         }
-        /* Subnormal: normalize purely in integer via clz (FTZ-proof!), scale = 2^24. */
+        /* Subnormal: normalize purely in integer via clz (FTZ-proof), scale = 2^24. */
         uint mag = u & 0x007fffffu;
         uint msb = 31u - clz(mag);
         uint sh = 23u - msb;
@@ -213,7 +205,7 @@ kernel void cbrtf_base_kernel(
 
 /* --------------------------------------------------------------------------
  * Zero-FP64 exact uint64_t Sterbenz midpoint oracle for hypotf(x, y) < r
- * Exact for ALL 2^96 binary32 (x, y, r), even/odd r, subnormals, FLT_MAX, Inf, NaN.
+ * Exact for all 2^96 binary32 (x, y, r), even/odd r, subnormals, FLT_MAX, Inf, NaN.
  * -------------------------------------------------------------------------- */
 static inline uint exact_hypotf_lt_u64(float x, float y, uint ru) {
     if ((ru & 0x80000000u) != 0u || ru == 0u || ru >= 0x7f800000u) return 0u;
@@ -334,7 +326,7 @@ kernel void hypot_lt_scaled_kernel(
     out[tid] = hypotf_lt_scaled_lane(xs[tid], ys[tid], p.r);
 }
 
-/* Compute-bound 64-neighbor pairwise radius-query kernels (zero FP64!). */
+/* Compute-bound 64-neighbor pairwise radius-query kernels (zero FP64). */
 kernel void hypot_pair_asif_kernel(
     device const float *px [[buffer(0)]],
     device const float *py [[buffer(1)]],

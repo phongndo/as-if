@@ -1,34 +1,24 @@
 /*
- * Correctly-rounded IEEE-754 binary32 cube root (cbrtf) on AVX-512.
- *
- * Pure 16-wide binary32 algorithm (zero binary64 widening, zero divisions,
- * zero memory table loads, zero halfway-tie correction branches):
- *   1. Check all 16 lanes for specials (subnormal, +-0, +-Inf, NaN) in one
- *      unsigned compare: ((u << 1) - (1 << 24)) >= (0xfe << 24).
- *   2. Split biased exponent e = (u << 1) >> 24 into e + 2 = 3*q + r via
- *      exact integer multiply-shift q = ((e + 2) * 43691) >> 17, forming
- *      exact X = 2^r * z in [1, 8) (exact binary32, r in {0, 1, 2}).
- *   3. Evaluate a degree-6 Chebyshev Estrin seed yz ~ z^(1/3) on [1, 2]
- *      (~21.9 bits) and multiply by in-register vpermps(r, {1, 2^(1/3), 2^(2/3)})
- *      to get y ~ cbrt(X) in [1, 2).
- *   4. Compute the exact residual res = y^3 - X to 47+ bits in pure binary32
- *      using TwoProd FMAs and Sterbenz cancellation (y3_hi - X is exact):
+ * binary32 cube root on AVX-512 with no binary64, division or table load:
+ *   1. Find special lanes (subnormal, zero, infinity, NaN) with one unsigned compare:
+ *      ((u << 1) - (1 << 24)) >= (0xfe << 24).
+ *   2. Split the biased exponent e = (u << 1) >> 24 as e + 2 = 3*q + r with
+ *      q = ((e + 2) * 43691) >> 17, and form X = 2^r * z in [1, 8) exactly.
+ *   3. Evaluate a degree-6 seed yz ~ z^(1/3) on [1, 2] and multiply it by
+ *      vpermps(r, {1, 2^(1/3), 2^(2/3)}) to get y ~ cbrt(X) in [1, 2).
+ *   4. Compute the residual y^3 - X from TwoProd products. y3_hi - X is exact by
+ *      Sterbenz:
  *        y2_hi = y*y, y2_lo = fms(y, y, y2_hi),
  *        y3_hi = y2_hi*y, y3_lo = fma(y2_lo, y, fms(y2_hi, y, y3_hi)),
  *        res = (y3_hi - X) + y3_lo.
- *   5. Refine y with one Halley cubic step using vrcp14ps + 1 NR step for
- *      inv ~ 1 / (3*y^2):
+ *   5. Apply one Halley step with inv ~ 1 / (3*y^2) from vrcp14ps and one Newton step:
  *        delta1 = res * inv,
  *        res_h  = fma((3*y) * delta1, delta1, res),
  *        yf     = fnma(res_h, inv, y).
- *   6. Restore sign and exact power-of-two exponent +-2^(q - 43) via integer
- *      add/OR (100% exact, zero rounding).
+ *   6. Restore the sign and the exponent 2^(q - 43) with integer operations.
  *
- * Verification scope:
- *   - Exhaustively verified with 0 rounding errors across all 2^32 binary32
- *     bit patterns against the exact integer midpoint oracle
- *     (AsIf/Float/Cbrt.lean) and CORE-MATH cr_cbrtf.
- *   - Pure C + AVX-512 intrinsics (not yet ELF-machine-code proved in Lean).
+ * tests/kernels/cbrt.c compares it with an integer midpoint oracle. See docs/cbrt.md
+ * for the exhaustive run. Correct rounding of this code is not proved in Lean.
  */
 #ifndef AS_IF_X86_64_CBRT_H
 #define AS_IF_X86_64_CBRT_H

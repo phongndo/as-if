@@ -55,7 +55,7 @@ define i1 @k1e_lt_one(float %x) {
   ret i1 %r
 }
 
-; 5. Refusal control #1: fast-math compare MUST be refused
+; 5. Refusal control #1: fast-math compare must be refused
 define i1 @refuse_fast_math(float %x) {
 ; CHECK-LABEL: define i1 @refuse_fast_math(
 ; CHECK:       call float @cyl_bessel_k0f
@@ -64,7 +64,7 @@ define i1 @refuse_fast_math(float %x) {
   ret i1 %r
 }
 
-; 6. Refusal control #2: errno-writing declaration (not readnone) MUST be refused
+; 6. Refusal control #2: errno-writing declaration (not readnone) must be refused
 define i1 @refuse_errno(float %x) {
 ; CHECK-LABEL: define i1 @refuse_errno(
 ; CHECK:       call float @cyl_bessel_k0f

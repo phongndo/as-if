@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
     as_if_swiglu_bwd16_avx512(dgz, duz, dyz, gz, uz);
     int sz_ok = (f2u(dgz[0]) == 0x80000000u && f2u(duz[0]) == 0x00000000u);
 
-    /* 2. Canonical 2048-element differential test + swap duality + FNV-1a hash */
+    /* 2. 2048-element differential test + swap duality + FNV-1a hash */
     enum { N = 2048 };
     float dy[N], gate[N], up[N], dgate[N], dup[N], dgate_sw[N], dup_sw[N];
     uint32_t rng = 0x30303030u;

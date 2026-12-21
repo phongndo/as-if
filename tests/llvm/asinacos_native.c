@@ -1,15 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-asin-acos` Pass (`llvm/AsinAcos.h`).
- *
- * Compiles 10 real C functions (covering `asinf` monotone & `acosf` antitone,
- * ordered OLT/OLE/OGT/OGE/OEQ/ONE, unordered `!(acosf(x) <= C)` / `asinf(x) != C`,
- * exact domain guards `|x| > 1 -> NaN`, signed zeros, AND both binary64 double-rounding
- * trap thresholds `0x3fc90fdb` and `0x3fc907b5`!) through
- * `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-asin-acos),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs x 10 kernels = 42,949,672,960 checks (16 threads
- * on AMD Zen 5) against our 0-ULP pure-FP32 `as_if_asinf_cr` / `as_if_acosf_cr`
- * oracles, and benchmarks paired-block latency against stock glibc `asinf`/`acosf`!
+/* Compare 10 predicates compiled with the pass `as-if-asin-acos` (llvm/AsinAcos.h) on
+ * every binary32 input with the scalar as_if_asinf_cr and as_if_acosf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes ordered and unordered
+ * predicates, NaN for |x| > 1, both zeros and the thresholds 0x3fc90fdb and 0x3fc907b5
+ * next to double-rounding inputs. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -23,12 +16,12 @@ __attribute__((noinline)) int k_asin_lt_1(float x)      { return asinf(x) <  1.0
 __attribute__((noinline)) int k_asin_le_0(float x)      { return asinf(x) <= 0.0f; }
 __attribute__((noinline)) int k_asin_ge_05(float x)     { return asinf(x) >= 0.5f; }
 __attribute__((noinline)) int k_asin_eq_pi2(float x)    { return asinf(x) == 1.57079637050628662109f; }
-__attribute__((noinline)) int k_asin_ne_0(float x)      { return asinf(x) != 0.0f; } /* unordered UNE! */
+__attribute__((noinline)) int k_asin_ne_0(float x)      { return asinf(x) != 0.0f; } /* unordered UNE */
 __attribute__((noinline)) int k_acos_lt_1(float x)      { return acosf(x) <  1.0f; }
 __attribute__((noinline)) int k_acos_ge_pi2(float x)    { return acosf(x) >= 1.57079637050628662109f; } /* trap #1 */
 __attribute__((noinline)) int k_acos_eq_trap2(float x)  { return acosf(x) == 1.570547700f; } /* 0x3fc907b5 trap #2 */
 __attribute__((noinline)) int k_acos_gt_2(float x)      { return acosf(x) >  2.0f; }
-__attribute__((noinline)) int k_acos_not_le_1(float x)  { return !(acosf(x) <= 1.0f); } /* unordered UGT! */
+__attribute__((noinline)) int k_acos_not_le_1(float x)  { return !(acosf(x) <= 1.0f); } /* unordered UGT */
 
 __attribute__((noinline)) int k_bench_asin_asif(const float *a, int n) {
     int c = 0;

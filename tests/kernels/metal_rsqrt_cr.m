@@ -1,5 +1,5 @@
-/* Apple M5 Pro Metal 4 GPU Exhaustive All-2^24-Mantissa (= All-2^32) Sweep &
- * Benchmark for Zero-FP64 0-ULP Correctly-Rounded rsqrtf (`cr_rsqrtf`). */
+/* Compare cr_rsqrtf in kernels/metal/asif_rsqrt_cr.metal with a CPU reference on all
+ * 2^24 mantissas of [1, 4), and time it. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <math.h>
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
         id<MTLComputePipelineState> p_cr = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"rsqrt_cr_kernel"] error:&err];
         id<MTLComputePipelineState> p_bs = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"rsqrt_precise_div_sqrt_kernel"] error:&err];
 
-        const uint32_t N = 1u << 24; /* ALL 16,777,216 mantissas in [1, 4) (even + odd)! */
+        const uint32_t N = 1u << 24; /* all 16,777,216 mantissas in [1, 4) (even + odd) */
         id<MTLBuffer> bi = [dev newBufferWithLength:(size_t)N * 4u options:MTLResourceStorageModeShared];
         id<MTLBuffer> bo = [dev newBufferWithLength:(size_t)N * 4u options:MTLResourceStorageModeShared];
         id<MTLBuffer> bb = [dev newBufferWithLength:(size_t)N * 4u options:MTLResourceStorageModeShared];

@@ -1,16 +1,16 @@
-// Exact elimination of `logitf(x)` (`ln(x/(1-x))`) and `log1mexpf(x)` (`ln(1 - e^-x)`)
-// comparisons in ordinary IEEE-754 binary32 LLVM IR (zero fast-math, zero libm calls!).
-//
-// Backed by `AsIf/Optimizations/LogitCompare.lean` (`logit_domain_mono_lt_iff`,
-// `logit_domain_mono_gt_iff`, `log1mexp_nonpos_gt_zero_false`,
-// `logit_gt_one_nan_refutation`, `logit_sterbenz_reflection_exact`) and our 62nd & 63rd
-// zero-extra-LUT pure-FP32 0-ULP kernels (`as_if_logitf_cr`, `as_if_log1mexpf_cr`).
+// Rewrite `logitf(x)` (ln(x/(1-x))) and `log1mexpf(x)` (ln(1 - e^-x)) comparisons with a
+// constant to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{logit,log1mexp}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 //
 // Domain:
-// - `logitf`: monotone non-decreasing on `[+0.0f, 1.0f]` (`0x00000000..0x3f800000`, with
-//   `-0.0f` canonicalized to `+0.0f`) from `-Inf` to `+Inf`; `NaN` outside `[0, 1]`.
-// - `log1mexpf`: monotone non-decreasing on `[+0.0f, +Inf]` (`0x00000000..0x7f800000`, with
-//   `-0.0f` canonicalized to `+0.0f`) from `-Inf` to `-0.0f`; `NaN` for `x < -0.0f`.
+// - `logitf` increases on [+0, 1] from -Inf to +Inf, treats -0 as +0 and returns NaN
+//   outside [0, 1].
+// - `log1mexpf` increases on [+0, +Inf] from -Inf to -0, treats -0 as +0 and returns NaN
+//   for x < 0.
 #ifndef AS_IF_LLVM_LOGIT_H
 #define AS_IF_LLVM_LOGIT_H
 
@@ -45,7 +45,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *Src, Kind K,
   Type *I32 = Type::getInt32Ty(B.getContext());
   Value *Bits = B.CreateBitCast(Src, I32, "asif.lg.bits");
   // Map `-0.0f` (0x80000000) -> `+0.0f` (0x00000000) while keeping all negative
-  // finite/Inf/NaN values strictly > 0x7f800000!
+  // finite/Inf/NaN values strictly > 0x7f800000
   Value *IsNegZero = B.CreateICmpEQ(Bits, ConstantInt::get(I32, 0x80000000u), "asif.lg.nz");
   Value *Canon = B.CreateSelect(IsNegZero, ConstantInt::get(I32, 0u), Bits, "asif.lg.canon");
   Value *Acc = nullptr;

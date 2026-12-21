@@ -6,10 +6,9 @@
  *
  *   a0 = ar, a1 = ai, a2 = br, a3 = bi, a4 = wr, a5 = wi, a6 = n
  *
- * Strictly unfused (`vfmul.vv` + `vfsub.vv` / `vfadd.vv`, NO FMA contraction)!
- * Decoded from raw ELF bytes in `AsIf/RISCV/FFTBflyRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/FFTBfly.lean`) and ARM64 NEON (`AsIf/AArch64/FFTBflyNEON.lean`)
- * for ALL VLEN >= 128!
+ * No FMA contraction (`vfmul.vv` + `vfsub.vv` / `vfadd.vv`).
+ * Byte proof: AsIf/RISCV/FFTBflyRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_fft_bfly_rvv_step

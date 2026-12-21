@@ -203,9 +203,9 @@ int main(void) {
             test_f64_point(u64_f64(base + (uint64_t)d));
     }
 
-    /* Local library check of our Lean-proved SoftmaxArgmax counterexample:
+    /* Check the SoftmaxArgmax counterexample from Lean with the local library:
      * z = [0x3e7fffff, 0x3e800000] has argmax(z) = 1, yet expf(z0 - z1) == 1.0f ->
-     * softmax(z) = [0.5f, 0.5f] -> lowest-index argmax(softmax(z)) = 0 != 1! */
+     * softmax(z) = [0.5f, 0.5f] -> lowest-index argmax(softmax(z)) = 0 != 1 */
     {
         float z0 = u32_f32(0x3e7fffffu), z1 = u32_f32(0x3e800000u);
         float m = (z1 > z0) ? z1 : z0;

@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_lora_merge_neon_loop`
- * (40-byte raw `.text`, 18th Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_lora_merge_neon_loop` (40 bytes). */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

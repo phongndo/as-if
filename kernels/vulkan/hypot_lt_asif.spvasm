@@ -1,8 +1,8 @@
-; Vulkan 1.1 compute shader: As-If full exact hypot(x, y) < r.
+; Vulkan 1.1 compute shader: RN(hypot(x, y)) < r.
 ; Fast path: pure-FP32 2-FMA guarded check (no sqrt, no div, no FP64).
 ; Wave-skipped fallback (only when |s| <= guard): exact widened FP64
-; Sterbenz difference b*b < fma(-a, a, r*r) — still zero sqrt and zero div!
-; Bit-exact for all finite binary32 (x, y) and r in [2^-50, 2^50], plus +-Inf and NaN.
+; Sterbenz difference b*b < fma(-a, a, r*r), also without sqrt or div.
+; Domain: every binary32 (x, y), including infinities and NaN, and r in [2^-50, 2^50].
                OpCapability Shader
                OpCapability Float64
          %ext = OpExtInstImport "GLSL.std.450"

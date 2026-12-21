@@ -43,7 +43,7 @@ int main(int argc, char **argv) {
     int bdiff = (fn_len != 70);
     for (size_t i = 0; i < 70 && i < fn_len; ++i) if (fn_start[i] != EXP_BYTES[i]) ++bdiff;
 
-    /* 1. FMA stationarity-breakdown refutation */
+    /* 1. stationarity-breakdown counterexample */
     float mu_w = u2f(0x3f666666u), lr_w = u2f(0x3f800000u);
     float wa[16], va[16], ga[16], wo[16], vo[16];
     for (int i = 0; i < 16; ++i) {
@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     int fma_ok = (f2u(vo[0]) == 0x00000000u && f2u(wo[0]) == 0x33800000u &&
                   f2u(v_fma) == 0xb24cccd0u && f2u(w_fma) == 0x3399999au);
 
-    /* 2. Canonical 2048-element differential test + FNV-1a hash */
+    /* 2. 2048-element differential test + FNV-1a hash */
     enum { N = 2048 };
     float w_in[N], v_in[N], g[N], w_out[N], v_out[N];
     float mu = 0.9f, lr = 0.01f;

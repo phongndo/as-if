@@ -1,10 +1,6 @@
-/* Apple Silicon Metal 4 GPU: Zero-FP64, Zero-sqrt, Zero-fdiv, 0-ULP cr_rsqrtf!
- *
- * Grounded in `AsIf/Optimizations/RsqrtCR.lean`.
- * Apple Metal 4 has NO FP64 hardware, and `1.0f / sqrt(x)` suffers 26.0%-26.9% rounding
- * errors (`4,362,792 / 16,777,216` double-rounding errors even with `precise::divide`).
- * This pure-FP32 TwoProd kernel uses hardware `rsqrt(a)` on [1, 4) + 1 FMA NR step +
- * Dekker TwoProd exact residual + branchless midpoint check -> 0 / 2^32 errors! */
+/* cr_rsqrtf in binary32: `rsqrt(a)` on [1, 4), one Newton step with FMA, the exact
+ * residual by TwoProd, and a midpoint check. `1.0f / sqrt(x)` rounds twice, so it is a
+ * different function. See docs/rsqrt-cr.md and AsIf/Optimizations/RsqrtCR.lean. */
 #include <metal_stdlib>
 using namespace metal;
 #pragma clang fp contract(off)

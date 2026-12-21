@@ -1,12 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Cross-silicon verification & benchmark for the Complete Bit-Exact Llama-3
- * Transformer Layer + LM Head (`AsIf/Optimizations/TransformerBlock.lean`):
- *   D=512, n_heads=8, d_head=64, T_kv=256, D_ff=1024, vocab=256, B=1 vs B=16.
- *
- * Compiles and runs identically to the last bit on:
- *   - AMD Zen 5 CPU (proved ELF RMSNorm loops + AVX-512 VNNI Q4_0 x Q8_0)
- *   - Apple M5 Pro ARM64 CPU (NEON RMSNorm + ARMv8.4 SDOT Q4_0 x Q8_0)
- * And matches bit-for-bit with AMD RDNA 2 Vulkan GPU & Apple Metal 4 GPU!
+/* Test and timing of one synthetic decoder layer with an LM head
+ * (AsIf/Optimizations/TransformerBlock.lean, docs/transformer.md):
+ * D=512, 8 heads of 64, T_kv=256, D_ff=1024, vocab=256, B=1 and B=16. Prints digests
+ * that the Vulkan and Metal drivers also check on the same fixture.
  */
 #include "../../kernels/x86_64/llm_transformer.h"
 #include <math.h>
@@ -38,7 +34,7 @@ static uint32_t hash32(uint32_t x) {
     return x;
 }
 
-/* Shared deterministic generators across Zen 5, RDNA 2 Vulkan, Apple ARM64 & Metal 4! */
+/* The Vulkan and Metal drivers use the same generators. */
 static void gen_f32(float *dst, size_t n, uint32_t seed, float lo, float hi) {
     for (size_t i = 0; i < n; i++) {
         uint32_t r = hash32((uint32_t)(i * 2654435761u + seed));
@@ -60,7 +56,7 @@ static void gen_q4(AsIfQ4Block *W, size_t rows, size_t nb, uint32_t seed) {
     }
 }
 
-/* Standard non-canonical baseline (seq1 RMSNorm + naive FP32 Q4 dequant + standard expf FlashAttn) */
+/* Standard baseline (seq1 RMSNorm + naive FP32 Q4 dequant + standard expf FlashAttn) */
 static void naive_rmsnorm(float *out, const float *x, const float *w, size_t d, float eps) {
     float s = 0.0f;
     for (size_t i = 0; i < d; i++) s = s + x[i] * x[i];
@@ -205,7 +201,7 @@ int main(void) {
     for (int i = 0; i < D; i++) if (asif_f32_to_u32(h_out1[i]) != asif_f32_to_u32(h_outB[i])) bdiffs_h++;
     for (int i = 0; i < VOCAB; i++) if (asif_f32_to_u32(log1[i]) != asif_f32_to_u32(logB[i])) bdiffs_l++;
 
-    /* 2. Compare against standard non-canonical baseline (Bc=16 vs Bc=256) */
+    /* 2. Compare against standard baseline (Bc=16 vs Bc=256) */
     uint32_t tok_nv16  = naive_llama_layer_token(&L, h_in, h_nv16, log_nv16, 16);
     uint32_t tok_nv256 = naive_llama_layer_token(&L, h_in, h_nv256, log_nv256, 256);
     size_t nv_vs_asif = 0, nv_tile_diffs = 0;

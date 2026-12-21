@@ -1,6 +1,5 @@
-/* Live-pinned AMD Zen 5 x86-64 AVX-512F verification & benchmark for our 11th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused TRSM / Cholesky Row-Update
- * (`as_if_trsm_update16_avx512`, 40 B, `AsIf/X86/TRSMUpdate.lean`).
+/* Byte check, differential test and timing of the TRSM and Cholesky row update leaf
+ * kernels/x86_64/trsm_update.S (40 bytes). Byte proof: AsIf/X86/TRSMUpdate.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
@@ -51,7 +50,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 40; ++i)
         if (mapped[i] != EXPECTED_BYTES[i]) ++byte_diffs;
 
-    /* 1. FNMADD contraction counterexample witness */
+    /* 1. FNMADD contraction counterexample */
     float ta[16], tb[16];
     const float sc_trap = u2f(0x3f800002u);
     for (int i = 0; i < 16; ++i) { ta[i] = 1.0f; tb[i] = u2f(0x3f800002u); }
@@ -63,7 +62,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-silicon bit-exact check */
+    /* 2. 2,048-element check */
     enum { N = 2048 };
     float a[N], a0[N], b[N];
     uint32_t seed = 0x71c92a5bu;

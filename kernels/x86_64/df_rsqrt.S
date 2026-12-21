@@ -1,12 +1,12 @@
-/* 16-wide AVX-512F Pure-FP32 48-Bit Double-Float Scaled Reciprocal Square Root
- * (`as_if_df_rsqrt16_avx512`, 39th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Double-Float Scaled Reciprocal Square Root
+ * (`as_if_df_rsqrt16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_df_rsqrt16_avx512(float *xh_io, float *xl_io, float scale);
  *
  *   rdi = xh_io (in/out), rsi = xl_io (in/out), xmm0 = scale (1.0f for 1/sqrt(x)).
  *
- * Exact 11-FP-op hardware-FMA Karp-Markstein `scale / sqrt(xh, xl)` (ZERO approx rsqrt!):
+ * Karp-Markstein `scale / sqrt(xh, xl)`, no reciprocal-root estimate, 11 operations:
  *   sc = broadcast(scale)
  *   s0 = sqrt(xh)
  *   r0 = fnmadd(s0, s0, xh);  r1 = r0 + xl;  s1 = r1 / (s0 + s0)

@@ -1,15 +1,14 @@
 #pragma once
-// 28th LLVM 23 Optimization Pass: `as-if-charbonnier`
+// Pass `as-if-charbonnier`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for:
+// Rewrites ordered and unordered comparisons with a constant for:
 //   - `as_if_rsqrt1pf_cr(x)`  = 1/sqrt(1+x)  (non-increasing on [-1, +Inf], NaN on x < -1)
 //   - `as_if_sqrt1pm1f_cr(x)` = sqrt(1+x)-1  (non-decreasing on [-1, +Inf], NaN on x < -1)
 //   - `as_if_hypot1f_cr(x)`   = sqrt(1+x^2)  (even, non-decreasing on [0, +Inf], range [1, +Inf])
 //
-// Grounded in `AsIf/Optimizations/CharbonnierCompare.lean` (`shifted_domain_antitone_gt_iff`,
-// `shifted_domain_mono_lt_iff`, `shifted_below_neg_one_nan_refutation`,
-// `even_monotone_{lt,gt}_iff`, `range_floor_lt_false`).
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"
@@ -57,7 +56,7 @@ struct CharbonnierPass : llvm::PassInfoMixin<CharbonnierPass> {
 
   // Ordered rank bijection for [-1.0f, +Inf]:
   //   r in [0, 0x3f800000)         -> u = 0xbf800000u - r   (negative in [-1.0f, -min_sub])
-  //   r == 0x3f800000              -> u = 0x00000000u       (+0.0f; -0.0f compares equal!)
+  //   r == 0x3f800000              -> u = 0x00000000u       (+0.0f; -0.0f compares equal)
   //   r in (0x3f800000, 0xbf000000]-> u = r - 0x3f800000u   (positive up to +Inf)
   static constexpr uint32_t SHIFT_RMAX = 0xbf000000u;
   static constexpr uint32_t POS_RMAX   = 0x7f800000u;

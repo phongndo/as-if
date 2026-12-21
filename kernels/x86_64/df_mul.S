@@ -1,4 +1,4 @@
-/* 16-wide AVX-512F Pure-FP32 48-Bit Double-Float Multiplication (`as_if_df_mul16_avx512`).
+/* 16-wide AVX-512F Double-Float Multiplication (`as_if_df_mul16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_df_mul16_avx512(float *ph_io, float *pl_io, const float *yh, const float *yl);
@@ -8,17 +8,15 @@
  *   rdx = yh    (16 floats)
  *   rcx = yl    (16 floats)
  *
- * Exact 7-FP-op hardware-FMA Dekker/Hida-Li-Bailey double-float multiplication:
+ * Double-word product with three fused operations, 7 operations in this order:
  *   p  = fl(xh * yh)
  *   e  = fma(xh, yh, -p)           [TwoProd exact rounding error]
  *   e  = fma(xh, yl, e)            [cross term xh * yl]
  *   e  = fma(xl, yh, e)            [cross term xl * yh]
  *   ph = fl(p + e)                 [FastTwoSum high]
  *   pl = fl(e - fl(ph - p))        [FastTwoSum low]
- *
- * Completes the 3-ISA raw-ELF double-float ring `{EFT2Sum, EFT2Prod, EFTCompFMA, DFAdd, DFMul}`!
- * Decoded from raw ELF bytes in `AsIf/X86/DFMul.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/DFMulNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/DFMulRVV.lean`).
+ * Byte proof: AsIf/X86/DFMul.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_df_mul16_avx512

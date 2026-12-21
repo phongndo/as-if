@@ -1,10 +1,10 @@
-/* 4-wide ARM64 NEON Pure-FP32 48-Bit Double-Float Multiplication (`as_if_df_mul_neon_loop`).
+/* 4-wide ARM64 NEON Double-Float Multiplication (`as_if_df_mul_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_df_mul_neon_loop(float *ph_io, float *pl_io, const float *yh, const float *yl, size_t n_vec4);
  *
- * Decoded from raw bytes in `AsIf/AArch64/DFMulNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/DFMul.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/DFMulRVV.lean`).
+ * Byte proof: AsIf/AArch64/DFMulNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

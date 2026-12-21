@@ -1,7 +1,7 @@
 .text
 
-/* Formally verified AVX-512 16-lane FP32 and 8-lane FP64 exact hypot(x, y) < r
-   fast-path + ambiguity-mask kernels.
+/* AVX-512 16-lane FP32 and 8-lane FP64 hypot(x, y) < r fast path with an
+   ambiguity mask.
 
    Every lane with out_ambig[i] == 0 is proved in AsIf/X86/HypotBlock.lean to
    match exact IEEE-754 RN(sqrt(x[i]^2 + y[i]^2)) < r for ALL bit patterns
@@ -15,7 +15,7 @@
      xmm0 = r       (positive finite radius)
      xmm1 = -cut_h  (-RN(m^2))
      xmm2 = eps     (uniform error bound > 0)
-   Returns: eax = ambig mask (0 iff all lanes are unconditionally exact). */
+   Returns: eax = ambig mask (0 iff every lane is resolved). */
 
 .globl as_if_hypotf_lt_block16
 .type as_if_hypotf_lt_block16, @function
@@ -87,7 +87,7 @@ as_if_hypot_lt_block8_end:
      rcx = uint64_t *amb_log     (compact log of (block_idx << 16) | amb_mask, cap >= n_blocks)
      r8  = uint64_t n_blocks     (number of 16-float blocks)
      xmm0 = r, xmm1 = -cut_h, xmm2 = eps
-   Returns: rax = number of entries appended to amb_log (0 => ZERO ambiguous lanes!). */
+   Returns: rax = number of entries appended to amb_log (0 => no ambiguous lanes). */
 .globl as_if_hypotf_lt_row
 .type as_if_hypotf_lt_row, @function
 .p2align 4
@@ -301,10 +301,9 @@ as_if_hypot_lt_row:
 .hidden as_if_hypot_lt_row_end
 as_if_hypot_lt_row_end:
 
-/* Formally verified branchless widened binary64 Sterbenz 8-lane FP32
-   hypotf(x, y) < r kernel (ZERO sqrt, ZERO division, ZERO fallback!).
-   Exact for ALL 2^64 bit patterns (x[i], y[i]) and ANY finite positive
-   binary32 threshold r (both even and odd bit parity).
+/* Branchless 8-lane FP32 hypotf(x, y) < r widened to binary64, without a
+   square root, division or fallback. Covers every pair of input words and
+   every finite positive binary32 threshold r (both even and odd bit parity).
 
    System V AMD64 ABI:
      rdi  = const float *x       (8 floats = 32 bytes)

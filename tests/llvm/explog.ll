@@ -41,7 +41,7 @@ define i1 @exp2f_le_eight(float %x) {
   ret i1 %r
 }
 
-; logf(x) > -1.0f collapses to ONE SINGLE fcmp ogt (x > cut excludes x < 0 and NaN!)
+; logf(x) > -1.0f collapses to ONE single fcmp ogt (x > cut excludes x < 0 and NaN)
 ; CHECK-LABEL: @logf_gt_neg1(
 ; CHECK-NOT:   call float @logf
 ; CHECK:       fcmp ogt float {{%asif\.x|%x}},
@@ -53,7 +53,7 @@ define i1 @logf_gt_neg1(float %x) {
   ret i1 %r
 }
 
-; logf(x) < -1.0f requires x >= 0.0 AND x <= cut (preserving NaN on negative x!)
+; logf(x) < -1.0f requires x >= 0.0 AND x <= cut (preserving NaN on negative x)
 ; CHECK-LABEL: @logf_lt_neg1(
 ; CHECK-NOT:   call float @logf
 ; CHECK:       fcmp ole float {{%asif\.x|%x}},
@@ -66,7 +66,7 @@ define i1 @logf_lt_neg1(float %x) {
   ret i1 %r
 }
 
-; log2f(x) >= 3.0f collapses to ONE SINGLE fcmp ogt
+; log2f(x) >= 3.0f collapses to ONE single fcmp ogt
 ; CHECK-LABEL: @log2f_ge_three(
 ; CHECK-NOT:   call float @log2f
 ; CHECK:       fcmp ogt float {{%asif\.x|%x}},

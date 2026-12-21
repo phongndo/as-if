@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live Hardware Verification, Byte-Pinning, & Benchmark Harness for the
- * Decoded 132-Byte Raw-ELF AVX-512 FMA Compensated Dot2 Kernel
- * (`kernels/x86_64/eft_dot2.S`, proved in `AsIf/X86/EFTDot2.lean`).
+/* Byte check, differential test and timing of the Dot2 leaf kernels/x86_64/eft_dot2.S
+ * (132 bytes). Byte proof: AsIf/X86/EFTDot2.lean.
  */
 #include <math.h>
 #include <stdint.h>
@@ -39,7 +38,7 @@ static void scalar_dot2_16(const float *a, const float *b, float out32[32], size
     memcpy(out32 + 16, c, 16 * sizeof(float));
 }
 
-/* Collapse 16 compensated (s_hi, c_lo) lanes via canonical Knuth TwoSum tree -> binary32 */
+/* Collapse 16 compensated (s_hi, c_lo) lanes via Knuth TwoSum tree -> binary32 */
 static float reduce_dot2_16(const float out32[32]) {
     float s[16], c[16];
     memcpy(s, out32, 16 * sizeof(float));
@@ -79,7 +78,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* 1. Exact bit-for-bit check across n = 0, 1, 2, 17, 256 chunks (all 32 outputs) */
+    /* 1. Differential check across n = 0, 1, 2, 17, 256 chunks (all 32 outputs) */
     uint64_t rng = 0x9E3779B97F4A7C15ULL;
     size_t ns[5] = { 0, 1, 2, 17, 256 };
     int diffs = 0;

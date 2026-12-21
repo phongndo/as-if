@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic Diffusion CFG / Exact Lerp
- * (`as_if_cfg_lerp_neon_loop`, 20th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Deterministic Diffusion CFG / Exact Lerp
+ * (`as_if_cfg_lerp_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_cfg_lerp_neon_loop(float *dst, const float *uncond, const float *cond,

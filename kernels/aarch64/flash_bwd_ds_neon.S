@@ -5,8 +5,8 @@
  *
  *   x0 = ds, x1 = p, x2 = dp, x3 = n_vec4, s0 = di
  *
- * Decoded from raw bytes in `AsIf/AArch64/FlashBwdDSNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/FlashBwdDS.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/FlashBwdDSRVV.lean`).
+ * Byte proof: AsIf/AArch64/FlashBwdDSNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

@@ -1,5 +1,5 @@
-/* 4-wide ARM64 NEON Strictly-Unfused Heavy-Ball Momentum SGD Step
- * (`as_if_momentum_sgd_neon_loop`, 29th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 4-wide ARM64 NEON Unfused Heavy-Ball Momentum SGD Step
+ * (`as_if_momentum_sgd_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_momentum_sgd_neon_loop(

@@ -1,10 +1,11 @@
-// Exact elimination of `erfcf`/`@llvm.erfc.f32`/`as_if_erfcf_cr` comparisons
-// in ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/ErfcCompare.lean` (`AntitoneTotal`:
-// antitone total function on `[-Inf, +Inf]` with finite upper plateau `2.0f`
-// for `x <= -3.96f`, finite lower underflow plateau `+0.0f` for `x >= 10.055f`,
-// and the 150-digit `binary64` double-rounding trap `0xb76c9f62 -> 0x3f800085`).
+// Rewrite `erfcf(x) <pred> C` to comparisons of x. Also matches `@llvm.erfc.f32` and
+// `as_if_erfcf_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_erfcf_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/ErfcCompare.lean.
+// They take the function values as given.
+// erfc decreases on [-Inf, +Inf]. It rounds to 2 for x <= -3.96 and to +0 for x >= 10.055.
 #ifndef AS_IF_LLVM_ERFC_H
 #define AS_IF_LLVM_ERFC_H
 
@@ -72,7 +73,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *X,
 
   // FirstLt = smallest ord with erfc(ord) < C   (so erfc(x) < C  <=> ord(x) >= FirstLt)
   // FirstLe = smallest ord with erfc(ord) <= C  (so erfc(x) <= C <=> ord(x) >= FirstLe)
-  // Notice FirstLe <= FirstLt whenever both exist!
+  // Notice FirstLe <= FirstLt whenever both exist
   auto FirstLt = searchFirstBelow(C, /*Strict=*/true);
   auto FirstLe = searchFirstBelow(C, /*Strict=*/false);
 

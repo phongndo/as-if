@@ -1,7 +1,7 @@
 .text
 
-/* Formally verified AVX-512 8-lane binary32 correctly-rounded hypotf(x, y)
-   core block (proved directly from ELF .text in AsIf/X86/HypotCRBlock.lean).
+/* AVX-512 8-lane binary32 hypotf(x, y) core block with a slow-path mask.
+   Byte proof: AsIf/X86/HypotCRBlock.lean.
 
    Computes exact binary64 widening: dx = (double)x, dy = (double)y,
    s = RN_64(dy^2 + dx^2), r = RN_64(sqrt(s)), h = RN_32(r), and sets bit i
@@ -9,14 +9,15 @@
    FLT_MAX / +-Inf / NaN), or r lies within 2 binary64 ULPs of a binary32
    halfway midpoint (((u - 0x0ffffffe) & 0x1fffffff) <= 4).
 
-   For every lane i with slow[i] == 0, out[i] is proved bit-for-bit equal to
-   exact IEEE-754-2019 RN-even hypot(x[i], y[i]) across all 2^64 input pairs!
+   For every lane i with slow[i] == 0, out[i] is the correctly rounded
+   (nearest-even) hypot(x[i], y[i]), with NaN results equal to the model's
+   quiet NaN word. The theorem covers every pair of input words.
 
    System V AMD64 ABI:
      rdi = const float *x    (8 floats = 32 bytes)
      rsi = const float *y    (8 floats = 32 bytes)
      rdx = float *out        (8 floats = 32 bytes)
-   Returns: eax = 8-bit slow mask (0 => all 8 lanes unconditionally exact). */
+   Returns: eax = 8-bit slow mask (0 => all 8 lanes resolved). */
 
 .globl as_if_hypotf_cr_block8
 .type as_if_hypotf_cr_block8, @function

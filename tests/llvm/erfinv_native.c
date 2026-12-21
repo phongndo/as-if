@@ -1,11 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-erfinv` Pass (`llvm/ErfInv.h`).
- *
- * Compiles 10 C kernels covering `erfinvf(x)` (domain [-1, 1], poles ±1 -> ±Inf)
- * and `normcdfinvf(p)` / `ndtrif(p)` (domain [0, 1], poles ±0 -> -Inf, 1 -> +Inf),
- * sweeps ALL 2^32 x 10 = 42,949,672,960 checks against 0-ULP pure-FP32
- * `as_if_erfinvf_cr` / `as_if_normcdfinvf_cr`, and benchmarks latency!
+/* Compare 10 predicates compiled with the pass `as-if-erfinv` (llvm/ErfInv.h) on every
+ * binary32 input with the scalar as_if_erfinvf_cr and as_if_normcdfinvf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Covers erfinvf on [-1, 1] and
+ * normcdfinvf / ndtrif on [0, 1] with their poles. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

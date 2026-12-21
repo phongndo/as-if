@@ -1,15 +1,14 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Power-of-Two Online
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Power-of-Two Online
  * Softmax / FlashAttention Rescale-Add single-strip kernel.
  *
  * void as_if_online_rescale_rvv_step(float *acc, const float *tile, size_t n, float scale_pow2)
  *   LP64D: a0 = acc (in-place), a1 = tile, a2 = n, fa0 = scale_pow2 (exact 2^(-s)).
  *
- * For active vl = min(n, vlmax), computes:
+ * For the vl <= min(n, VLMAX) that vsetvli returns, computes:
  *   acc[i] = fadd32(fmul32(acc[i], scale_pow2), tile[i])
  *
- * Strictly UNFUSED vfmul.vv + vfadd.vv so every lane is formally proved in
- * AsIf/RISCV/OnlineRescaleRVV.lean to match x86-64 VSCALEFPS+VADDPS (40 B),
- * ARM64 NEON FMUL+FADD (40 B), and 2-pass global FlashAttention bit-for-bit!
+ * Separate vfmul.vv + vfadd.vv. AsIf/RISCV/OnlineRescaleRVV.lean relates each lane
+ * to x86-64 VSCALEFPS + VADDPS and NEON FMUL + FADD under its range hypotheses.
  */
     .text
     .globl as_if_online_rescale_rvv_step

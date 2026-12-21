@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * Top-2 Mixture-of-Experts Weighted Dispatch Merge (`as_if_moe_top2_merge_rvv_step`,
- * 17th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * Top-2 Mixture-of-Experts Weighted Dispatch Merge (`as_if_moe_top2_merge_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_moe_top2_merge_rvv_step(float *dst, const float *e0, const float *e1,

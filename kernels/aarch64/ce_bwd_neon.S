@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Strictly-Unfused Softmax-Cross-Entropy Backward Gradient (`as_if_ce_bwd_neon_loop`).
+/* 4-wide ARM64 NEON Unfused Softmax-Cross-Entropy Backward Gradient (`as_if_ce_bwd_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_ce_bwd_neon_loop(float *dx, const float *p, const float *y, size_t n_vec4, float scale);

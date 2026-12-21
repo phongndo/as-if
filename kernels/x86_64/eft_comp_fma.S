@@ -1,5 +1,5 @@
 /* 16-wide AVX-512F Ogita-Rump-Oishi Dot2 Compensated Multiply-Accumulate Step
- * (`as_if_eft_comp_fma16_avx512`, 34th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+ * (`as_if_eft_comp_fma16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_eft_comp_fma16_avx512(float *s_io, float *c_io, const float *a, const float *b);
@@ -9,14 +9,14 @@
  *   rdx = a    (16 floats)
  *   rcx = b    (16 floats)
  *
- * Exact Ogita-Rump-Oishi compensated FMA step (10 FP ops, 0 FP64):
+ * Ogita-Rump-Oishi compensated step, 10 binary32 operations:
  *   (p, pi)  = TwoProd(a, b)      [hardware FMA: p = fl(a*b), pi = fma(a, b, -p)]
  *   (h, sig) = TwoSum(s, p)       [Knuth 6-op exact TwoSum, non-reassociated]
  *   c_out    = c + (pi + sig)
  *   s_out    = h
  *
- * Decoded from raw ELF bytes in `AsIf/X86/EFTCompFMA.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/EFTCompFMANEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/EFTCompFMARVV.lean`).
+ * Byte proof: AsIf/X86/EFTCompFMA.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_eft_comp_fma16_avx512

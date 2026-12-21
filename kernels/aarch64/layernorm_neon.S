@@ -1,4 +1,4 @@
-/* Bit-exact ARM64 NEON LayerNorm Pass-1 (Sum) & Pass-2 (Centered Variance) loops.
+/* ARM64 NEON LayerNorm Pass-1 (Sum) & Pass-2 (Centered Variance) loops.
  *
  * 1. void as_if_layernorm_sum_neon_loop(float acc[4], const float *x, size_t n_blocks)
  *    AAPCS64: x0 = acc (4 floats), x1 = x (4*n_blocks floats), x2 = n_blocks.
@@ -8,9 +8,9 @@
  *    AAPCS64: x0 = acc (4 floats), x1 = x (4*n_blocks floats), x2 = n_blocks, s0 = mu.
  *    Computes d = fsub32(x[4*t + i], mu); acc[i] = fma32(d, d, acc[i]) for t = 0..n_blocks-1.
  *
- * Every byte is formally decoded and proved in AsIf/AArch64/LayerNormNEON.lean
- * to match x86-64 AVX-512F (AsIf/X86/LayerNorm.lean) and RISC-V RVV 1.0
- * (AsIf/RISCV/LayerNormRVV.lean) bit-for-bit on all finite binary32 inputs.
+ * Byte proof: AsIf/AArch64/LayerNormNEON.lean. Lane equality with the AVX-512 and
+ * RVV kernels assumes finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

@@ -1,12 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
-/* Exhaustive All-2^32 (25,769,803,776 Inputs) Verification, Apple macOS libm
- * Error Census, & Throughput Benchmark for 4-Wide ARM64 NEON 0-ULP Math Core
- * (`kernels/aarch64/math_core_neon.h`).
- *
- * On physical Apple M5 Pro (`a`):
+/* Test and timing of kernels/aarch64/math_core_neon.h on an AArch64 host, and a count of
+ * the differences of the system libm from the same scalar reference:
  *   clang -std=c11 -Wall -Wextra -Werror -O3 -mcpu=native -fno-fast-math \
  *     -ffp-contract=off -pthread tests/kernels/math_core_neon.c -lm -o test_neon
  *   ./test_neon --all
+ * --all runs every binary32 input. This compares NEON with math_core_cr.h and does not
+ * test that reference. See docs/math-audit.md.
  */
 #include "../../kernels/aarch64/math_core_neon.h"
 #include <math.h>

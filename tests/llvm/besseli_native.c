@@ -1,13 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-bessel-i` Pass (`llvm/BesselI.h`).
- *
- * Compiles 10 C kernels covering:
- *   - Even monotone `cyl_bessel_i0f(x)` (OLT, OLE, below-1 constant fold, OGT, OEQ +Inf)
- *   - Odd monotone `cyl_bessel_i1f(x)` (OLT, OGT, negative threshold)
- *   - Even antitone `cyl_bessel_i0ef(x)` (OLT direction flip, OGT, above-1 constant fold)
- * Sweeps ALL 2^32 x 10 = 42,949,672,960 checks against 0-ULP pure-FP32
- * `as_if_{i0,i1,i0e}f_cr` and benchmarks latency on physical Zen 5!
+/* Compare 10 predicates compiled with the pass `as-if-bessel-i` (llvm/BesselI.h) on every
+ * binary32 input with the scalar as_if_{i0,i1,i0e}f_cr. This tests the pass, not the
+ * accuracy of the scalar reference. Covers cyl_bessel_i0f, cyl_bessel_i1f and
+ * cyl_bessel_i0ef, including constant folds outside the range. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

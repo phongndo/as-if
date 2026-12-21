@@ -1,12 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-inv-trigpi` Pass (`llvm/InvTrigPi.h`).
- *
- * Compiles 12 C kernels (including the genuine IEEE-754 binary64 double-rounding
- * trap threshold `0x3e70d331` at `x = ±0x3f693531` for `atanpif`!) through
- * `as-if-inv-trigpi`, sweeps ALL 2^32 x 12 = 51,539,607,552 checks against 0-ULP
- * `as_if_asinpif_cr`, `as_if_acospif_cr`, `as_if_atanpif_cr`, and benchmarks
- * latency vs stock glibc C23 `asinpif`/`acospif`/`atanpif`!
+/* Compare 12 predicates compiled with the pass `as-if-inv-trigpi` (llvm/InvTrigPi.h) on
+ * every binary32 input with the scalar as_if_{asin,acos,atan}pif_cr. This tests the pass,
+ * not the accuracy of the scalar reference. Includes the threshold 0x3e70d331 next to the
+ * double-rounding inputs +-0x3f693531 of atanpif. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -30,7 +25,7 @@ __attribute__((noinline)) int k_acospi_not_le_q(float x)  { return !(acospif(x) 
 __attribute__((noinline)) int k_atanpi_lt_q(float x)      { return atanpif(x) <  0.25f; }
 __attribute__((noinline)) int k_atanpi_eq_half(float x)   { return atanpif(x) == 0.5f; }
 __attribute__((noinline)) int k_atanpi_gt_half(float x)   { return atanpif(x) >  0.5f; }
-__attribute__((noinline)) int k_atanpi_le_trap(float x)   { return atanpif(x) <= 0x1.e1a662p-3f; } /* 0x3e70d331! */
+__attribute__((noinline)) int k_atanpi_le_trap(float x)   { return atanpif(x) <= 0x1.e1a662p-3f; } /* 0x3e70d331 */
 __attribute__((noinline)) int k_atanpi_ne_0(float x)      { return atanpif(x) != 0.0f; }
 
 __attribute__((noinline)) int k_bench_asinpi_asif(const float *a, int n) {

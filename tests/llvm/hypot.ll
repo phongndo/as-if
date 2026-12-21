@@ -7,7 +7,7 @@ declare double @_ZSt5hypotddd(double, double, double) nounwind willreturn memory
 
 ; --- Positive controls ---
 
-; Value-producing FP32 compare: stays 100% branchless Sterbenz (vectorizable!).
+; Value-producing FP32 compare: stays 100% branchless Sterbenz (vectorizable).
 ; CHECK-LABEL: define i1 @f32_lt(
 ; CHECK-NOT: call float @hypotf
 ; CHECK-NOT: asif.hypot.slow
@@ -51,7 +51,7 @@ define i1 @f32_uge(float %x, float %y) {
   ret i1 %c
 }
 
-; Branch-conditioned scalar FP32 compare: uses boxless 2-FMA fast path + cold Sterbenz (zero hypotf!).
+; Branch-conditioned scalar FP32 compare: uses boxless 2-FMA fast path + cold Sterbenz (zero hypotf).
 ; CHECK-LABEL: define i32 @f32_branch_2fma(
 ; CHECK-NOT: call float @hypotf
 ; CHECK: call float @llvm.fma.f32
@@ -71,7 +71,7 @@ miss:
   ret i32 0
 }
 
-; Runtime (non-constant) FP32 threshold r: branchless exact Sterbenz (LICM-hoistable!).
+; Runtime (non-constant) FP32 threshold r: branchless exact Sterbenz (LICM-hoistable).
 ; CHECK-LABEL: define i1 @f32_runtime_r(
 ; CHECK-NOT: call float @hypotf
 ; CHECK: bitcast float
@@ -144,7 +144,7 @@ define i1 @f64_3d_gt(double %x, double %y, double %z) {
 
 ; --- Negative refusal controls ---
 
-; Errno-writing hypot (missing memory(none)) MUST NOT be folded.
+; Errno-writing hypot (missing memory(none)) must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_errno(
 ; CHECK: call float @hypotf(
 ; CHECK: ret i1
@@ -154,7 +154,7 @@ define i1 @refuse_errno(float %x, float %y) {
   ret i1 %c
 }
 
-; nobuiltin MUST NOT be folded.
+; nobuiltin must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_nobuiltin(
 ; CHECK: call float @hypotf(
 ; CHECK: ret i1
@@ -164,7 +164,7 @@ define i1 @refuse_nobuiltin(float %x, float %y) {
   ret i1 %c
 }
 
-; Fast-math flag MUST NOT be folded.
+; Fast-math flag must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_fmf(
 ; CHECK: call float @hypotf(
 ; CHECK: ret i1
@@ -174,7 +174,7 @@ define i1 @refuse_fmf(float %x, float %y) {
   ret i1 %c
 }
 
-; StrictFP MUST NOT be folded.
+; StrictFP must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_strictfp(
 ; CHECK: call float @hypotf(
 ; CHECK: ret i1
@@ -184,7 +184,7 @@ define i1 @refuse_strictfp(float %x, float %y) strictfp {
   ret i1 %c
 }
 
-; Non-IEEE denormal mode MUST NOT be folded.
+; Non-IEEE denormal mode must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_ftz(
 ; CHECK: call float @hypotf(
 ; CHECK: ret i1
@@ -194,7 +194,7 @@ define i1 @refuse_ftz(float %x, float %y) denormal_fpenv(ieee, float: preservesi
   ret i1 %c
 }
 
-; Multi-use hypotf MUST NOT be folded.
+; Multi-use hypotf must NOT be folded.
 ; CHECK-LABEL: define float @refuse_multiuse(
 ; CHECK: call float @hypotf(
 define float @refuse_multiuse(float %x, float %y, ptr %out) {
@@ -204,7 +204,7 @@ define float @refuse_multiuse(float %x, float %y, ptr %out) {
   ret float %h
 }
 
-; Negative, zero, +Inf, and NaN constant thresholds MUST NOT be folded.
+; Negative, zero, +Inf, and NaN constant thresholds must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_neg_r(
 ; CHECK: call float @hypotf(
 define i1 @refuse_neg_r(float %x, float %y) {
@@ -229,7 +229,7 @@ define i1 @refuse_inf_r(float %x, float %y) {
   ret i1 %c
 }
 
-; Extreme FP64 exponent outside [-450, 500] MUST NOT be folded.
+; Extreme FP64 exponent outside [-450, 500] must NOT be folded.
 ; CHECK-LABEL: define i1 @refuse_f64_extreme(
 ; CHECK: call double @hypot(
 ; CHECK-NOT: asif.hypot.slow

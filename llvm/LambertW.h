@@ -1,11 +1,10 @@
-// Exact elimination of `lambert_w0f(x)`, `cloglogf(x)`, `invcloglogf(x)`, and
-// `softsignf(x)` comparisons in ordinary IEEE-754 binary32 LLVM IR (zero fast-math,
-// zero libm calls!).
-//
-// Backed by `AsIf/Optimizations/LambertWCompare.lean` (`lambertw_domain_mono_lt_iff`,
-// `range_floor_lt_false`, `range_ceil_gt_false`, `lambertw_below_branch_nan_refutation`,
-// `cloglog_unit_domain_lt_iff`, `cloglog_unit_domain_gt_iff`) and our 69th–72nd
-// zero-extra-LUT pure-FP32 0-ULP kernels (`as_if_{lambert_w0f,cloglogf,invcloglogf,softsignf}_cr`).
+// Rewrite `lambert_w0f`, `cloglogf`, `invcloglogf` and `softsignf` comparisons with a
+// constant to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{lambert_w0,cloglog,invcloglog,softsign}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 #ifndef AS_IF_LLVM_LAMBERTW_H
 #define AS_IF_LLVM_LAMBERTW_H
 

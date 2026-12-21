@@ -1,4 +1,4 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused Softmax-Cross-Entropy Backward Gradient.
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused Softmax-Cross-Entropy Backward Gradient.
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_ce_bwd_rvv_step(float *dx, const float *p, const float *y, size_t n, float scale);

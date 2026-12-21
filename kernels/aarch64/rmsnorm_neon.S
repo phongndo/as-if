@@ -10,9 +10,9 @@
  *   x3 = n_vec4  (number of 4-float NEON vectors)
  *   s0 = inv_rms (broadcast to v4.4s)
  *
- * 40 bytes total, zero FP64, zero stack, zero callee-saved registers touched.
- * Decoded from raw bytes and proved lane-for-lane bit-identical to x86-64 AVX-512F
- * (`AsIf.X86.RMSNorm`) and RISC-V RVV 1.0 (`AsIf.RISCV.RMSNormRVV`)!
+ * Uses no stack or callee-saved register. Byte proof: AsIf/AArch64/RMSNormNEON.lean.
+ * Lane equality with the AVX-512 and RVV kernels assumes finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .text
@@ -51,9 +51,9 @@ as_if_rmsnorm_scale_neon_loop:
  *   x1 = x        (const float *, 4*n_blocks elements)
  *   x2 = n_blocks (number of 4-float NEON vectors)
  *
- * 32 bytes total! Decoded from raw ELF/Mach-O bytes and proved lane-for-lane
- * bit-identical to x86-64 AVX-512F (`AsIf.X86.RMSNorm.bytesSq32`, 73 B) and
- * RISC-V RVV 1.0 VLA (`AsIf.RISCV.RMSNormRVV.bytesSq`, 22 B)!
+ * Byte proof: AsIf/AArch64/RMSNormNEON.lean. Lane equality with the AVX-512 and
+ * RVV kernels assumes finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .p2align 2

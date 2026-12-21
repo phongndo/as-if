@@ -1,6 +1,5 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused
- * Two-Output SwiGLU Bilinear Backward (`as_if_swiglu_bwd_rvv_step`,
- * 30th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused
+ * Two-Output SwiGLU Bilinear Backward (`as_if_swiglu_bwd_rvv_step`).
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_swiglu_bwd_rvv_step(

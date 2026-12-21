@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * LoRA Low-Rank Adapter Residual Merge (`as_if_lora_merge_rvv_step`,
- * 18th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * LoRA Low-Rank Adapter Residual Merge (`as_if_lora_merge_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_lora_merge_rvv_step(float *dst, const float *base, const float *delta,

@@ -1,6 +1,5 @@
-/* Live-pinned AMD Zen 5 x86-64 AVX-512F verification & benchmark for our 13th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused Deterministic AdamW First & Second
- * Moment EMA Update (`as_if_adamw_moments16_avx512`, 100 B, `AsIf/X86/AdamWMoments.lean`).
+/* Byte check, differential test and timing of the AdamW moment update leaf
+ * kernels/x86_64/adamw_moments.S (100 bytes). Byte proof: AsIf/X86/AdamWMoments.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
@@ -57,7 +56,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 100; ++i)
         if (mapped[i] != EXPECTED_BYTES[i]) ++byte_diffs;
 
-    /* 1. FMA-contraction counterexample witness */
+    /* 1. FMA-contraction counterexample */
     float tm[16], tv[16], tg[16];
     const float b1_t = u2f(0x3f800002u), om1_t = -1.0f;
     for (int i = 0; i < 16; ++i) { tm[i] = b1_t; tv[i] = b1_t; tg[i] = 1.0f; }
@@ -69,7 +68,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-silicon bit-exact check (both m & v!) */
+    /* 2. 2,048-element check (both m & v) */
     enum { N = 2048 };
     float m[N], m0[N], v[N], v0[N], g[N];
     uint32_t seed = 0x8a4d2c7bu;

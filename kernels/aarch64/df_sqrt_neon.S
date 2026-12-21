@@ -1,10 +1,10 @@
-/* 4-wide ARM64 NEON Pure-FP32 48-Bit Double-Float Square Root (`as_if_df_sqrt_neon_loop`).
+/* 4-wide ARM64 NEON Double-Float Square Root (`as_if_df_sqrt_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_df_sqrt_neon_loop(float *xh_io, float *xl_io, size_t n_vec4);
  *
- * Decoded from raw bytes in `AsIf/AArch64/DFSqrtNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/DFSqrt.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/DFSqrtRVV.lean`).
+ * Byte proof: AsIf/AArch64/DFSqrtNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

@@ -7,13 +7,12 @@
  *       const int8_t *x    // a1 (x11): 32 signed Q8 activations in [-128, 127]
  *   );
  *
- * Valid on EVERY RVV 1.0 processor (VLEN >= 128 => e8, m2 has VLMAX >= 32):
- *   - vwmul.vv computes exact 16-bit products in [-1024, 1024] (zero int16 overflow)
- *   - vwredsum.vs computes exact 32-bit widening sum in [-32768, 32768] (zero int32 overflow)
+ * Requires VLEN >= 128, where e8, m2 has VLMAX >= 32:
+ *   - vwmul.vv computes exact 16-bit products in [-1024, 1024], so int16 never overflows
+ *   - vwredsum.vs computes exact 32-bit widening sum in [-32768, 32768]
  *
- * Exact ELF .text bytes decoded and proved in AsIf/RISCV/QuantDotRVV.lean,
- * bridged directly to x86-64 AVX-512 VNNI (AsIf.X86.QuantDot) and ARM64 NEON SDOT
- * (AsIf.AArch64.QuantDotSDOT) via the 3-ISA equivalence theorem `three_isa_quantdot_equiv`!
+ * Byte proof: AsIf/RISCV/QuantDotRVV.lean. Its theorem `three_isa_quantdot_equiv`
+ * equates the integer result with the AVX-512 VNNI and NEON SDOT kernels.
  */
     .text
     .globl as_if_rvv_quantdot_block32

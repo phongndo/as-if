@@ -1,15 +1,16 @@
 #pragma once
-// 32nd LLVM 23 Optimization Pass: `as-if-century`
+// Pass `as-if-century`. Applies only under the as-if-math contract. See MathContract.h.
 //
-// Eliminates IEEE-754 ordered/unordered comparisons against constant thresholds for the
-// four final math-core kernels completing the 100-function pure-FP32 math core:
+// Rewrites ordered and unordered comparisons with a constant for the
+// four functions:
 //   - `as_if_log_cauchy_pdff_cr(x)` = -ln(pi*(1 + x^2)) (even, antitone on [0, +Inf])
 //   - `as_if_laplace_cdff_cr(x)`    = Laplace(0,1) CDF   (monotone on [-Inf, +Inf])
 //   - `as_if_gumbel_cdff_cr(x)`     = exp(-exp(-x))      (monotone on [-Inf, +Inf])
 //   - `as_if_sechf_cr(x)`           = 1/cosh(x)          (even, antitone on [0, +Inf])
 //
-// Grounded in `AsIf/Optimizations/CenturyCompare.lean`.
-// Strictly refuses fast-math flags and errno-observable calls.
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas. They don't
+// establish these cuts, which are searched with the scalar kernels at compile time.
+// Declines fast-math flags and errno-observable calls.
 
 #include "MathContract.h"
 #include "../kernels/x86_64/math_core_cr.h"

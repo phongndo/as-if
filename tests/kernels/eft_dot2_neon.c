@@ -1,8 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for the 88-byte raw-binary ARM64 NEON
- * Hardware-FMA Compensated Dot2 kernel (`kernels/aarch64/eft_dot2_neon.S`),
- * proved in `AsIf/AArch64/EFTDot2NEON.lean` to be lane-for-lane bit-identical
- * to the 132-byte x86-64 AVX-512F binary (`AsIf.X86.EFTDot2`).
+/* Byte check, differential test and timing of the Dot2 leaf
+ * kernels/aarch64/eft_dot2_neon.S (88 bytes). Byte proof: AsIf/AArch64/EFTDot2NEON.lean.
+ * The cross-ISA equalities assume finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>
@@ -54,14 +54,14 @@ static void scalar_dot2_4(const float *a, const float *b, float *out, size_t n_v
 }
 
 int main(void) {
-    /* 1. Live-pin mapped executable bytes against Lean-proved 88-byte sequence */
+    /* 1. Compare the 88 mapped bytes with Lean */
     const uint8_t *mapped = (const uint8_t *)(uintptr_t)&as_if_dot2_neon_loop;
     int byte_diffs = 0;
     for (int i = 0; i < 88; i++) {
         if (mapped[i] != PROVED_88B[i]) byte_diffs++;
     }
 
-    /* 2. Differential bit-exact check across n = 0, 1, 2, 7, 32, 256 */
+    /* 2. Differential check across n = 0, 1, 2, 7, 32, 256 */
     const size_t ns[6] = { 0, 1, 2, 7, 32, 256 };
     int bit_diffs = 0;
     uint64_t h = 14695981039346656037ULL;

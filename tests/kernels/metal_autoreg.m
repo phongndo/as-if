@@ -1,7 +1,5 @@
-/* Apple Silicon Metal 4 GPU 32-Step Autoregressive Llama-3 Token Generation
- * with Bit-Exact RoPE & Live KV-Cache Append (`AsIf/Optimizations/RoPE.lean`).
- * Verifies 0 bit diffs in ALL 32 generated tokens, entire K_cache (16,384 f32s),
- * entire V_cache (16,384 f32s), and final hidden state (512 f32s) vs AMD Zen 5! */
+/* Run the 32-step synthetic decode of tests/kernels/llm_autoreg.c on Metal and compare
+ * the tokens, both caches and the last hidden state with the constants from the CPU test. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdint.h>
@@ -194,7 +192,7 @@ int main(int argc, char **argv) {
             [enc setBuffer:W_v.sc offset:0 atIndex:0]; [enc setBuffer:W_v.qs offset:0 atIndex:1]; [enc setBuffer:b_v offset:0 atIndex:4];
             [enc dispatchThreadgroups:MTLSizeMake(D / 32, 1, 1) threadsPerThreadgroup:MTLSizeMake(32, 1, 1)];
 
-            /* 2. Bit-Exact RoPE(pos) + Live KV-Cache Append -> Causal Power-of-Two Online FlashAttention */
+            /* 2. RoPE(pos), KV-cache append and causal online attention */
             [enc setComputePipelineState:p_rope];
             [enc setBuffer:b_q offset:0 atIndex:0]; [enc setBuffer:b_k offset:0 atIndex:1];
             [enc setBuffer:b_v offset:0 atIndex:2]; [enc setBuffer:b_Kcache offset:0 atIndex:3];

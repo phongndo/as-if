@@ -60,7 +60,7 @@ define i1 @logerfc_lt_m2(float %x) {
   ret i1 %c
 }
 
-; Refusal control 1: trigammaf threshold C = 10.0 > 5*pi^2/6 (~8.22) where negative branches cross C!
+; Refusal control 1: trigammaf threshold C = 10.0 > 5*pi^2/6 (~8.22) where negative branches cross C
 ; CHECK-LABEL: define i1 @refuse_trigamma_high_c(
 ; CHECK: call float @trigammaf
 define i1 @refuse_trigamma_high_c(float %x) {

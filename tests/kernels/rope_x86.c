@@ -1,8 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for raw-ELF x86-64 AVX-512F RoPE
- * (`kernels/x86_64/rope.S`, `as_if_rope16_avx512`, 76 B, SHA-256 2f012f03...).
- * Proved in `AsIf/X86/RoPE.lean` & `AsIf/RISCV/RoPERVV.lean` to match
- * ARM64 NEON (`AsIf.AArch64.RoPENEON`) and RISC-V RVV 1.0 VLA bit-for-bit!
+/* Byte check, differential test and timing of the rotary-embedding leaf
+ * kernels/x86_64/rope.S (76 bytes). Byte proof: AsIf/X86/RoPE.lean.
+ * The cross-ISA equalities assume finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
         rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
         s[i] = ((float)(int32_t)rng) * (1.0f / 2147483648.0f);
     }
-    /* Inject the formally proved FMA-contraction counterexample at lane 0! */
+    /* Inject the formally proved FMA-contraction counterexample at lane 0 */
     x0_g[0] = u2f(0x3f800001u);
     x1_g[0] = u2f(0x3f800000u);
     c[0]    = u2f(0x3f800001u);

@@ -1,6 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic AdamW Pass-2 Decoupled Weight-Decay +
- * Parameter Update Loop (`as_if_adamw_weight_update_neon_loop`, 15th Complete 3-ISA Raw-ELF
- * Equivalence Pillar — Completing ALL of AdamW in Raw Decoded 3-ISA Machine Code!).
+/* ARM64 NEON Unfused Deterministic AdamW Pass-2 Decoupled Weight-Decay +
+ * Parameter Update Loop (`as_if_adamw_weight_update_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_adamw_weight_update_neon_loop(float *w, const float *step,

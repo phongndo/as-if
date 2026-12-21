@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic Compensated SGD Loop
- * (`as_if_comp_sgd_neon_loop`, 12th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Deterministic Compensated SGD Loop
+ * (`as_if_comp_sgd_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_comp_sgd_neon_loop(float *w, float *c, const float *g,

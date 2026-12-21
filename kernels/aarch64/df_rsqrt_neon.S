@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Pure-FP32 48-Bit Double-Float Scaled Reciprocal Square Root
+/* 4-wide ARM64 NEON Double-Float Scaled Reciprocal Square Root
  * (`as_if_df_rsqrt_neon_loop`).
  *
  * Signature (AAPCS64):

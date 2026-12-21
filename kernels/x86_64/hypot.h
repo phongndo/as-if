@@ -43,7 +43,7 @@ extern const unsigned char as_if_hypot_lt_row_end[];
 
 /* Formally verified branchless widened binary64 Sterbenz 8-lane FP32
  * hypotf(x, y) < r kernel (proved in AsIf/X86/HypotF64Block.lean).
- * ZERO sqrt, ZERO division, ZERO fallback across all 2^64 pairs and all
+ * no sqrt, no division, no fallback across all 2^64 pairs and all
  * finite positive binary32 r (both even and odd bit parity). */
 extern uint32_t as_if_hypotf_lt_f64_block8(
     const float *x, const float *y, uint32_t r_odd,
@@ -119,7 +119,7 @@ static inline bool as_if_hypotf_lt_exact(float x, float y, float r) {
     double b2 = b * b;                      /* exact in binary64 (<= 48 bits) */
     if (2.0 * a2 < m2)
         return true;
-    /* Here a2 < m2 <= 2*a2, so m2 - a2 is EXACT in binary64 by Sterbenz's Lemma. */
+    /* Here a2 < m2 <= 2*a2, so m2 - a2 is exact in binary64 by Sterbenz's Lemma. */
     double diff = m2 - a2;
     /* Tie-to-even: if r is even, tie rounds UP to r (so '< r' is false -> strict <).
      * If r is odd, tie rounds DOWN to r-1 (so '< r' is true -> non-strict <=). */
@@ -140,7 +140,7 @@ static inline bool as_if_hypotf_le_exact(float x, float y, float r) {
     uint32_t ax = as_if_f32_bits(x) & 0x7fffffffu;
     uint32_t ay = as_if_f32_bits(y) & 0x7fffffffu;
     if (rb == 0x7f800000u) {
-        /* hypot(+-Inf, NaN) = +Inf <= +Inf is true! */
+        /* hypot(+-Inf, NaN) = +Inf <= +Inf is true */
         return (ax == 0x7f800000u) || (ay == 0x7f800000u) ||
                (ax < 0x7f800000u && ay < 0x7f800000u);
     }
@@ -195,7 +195,7 @@ static inline int as_if_cmp_sq2_exact(
         return (M == 0ULL) ? 0 : -1;
     int sa = 2 * (ea - em);
     int sb = 2 * (eb - em);
-    /* Since a < m and M >= 1, sa <= 2 ALWAYS.
+    /* Since a < m and M >= 1, sa <= 2 always.
      * Normalize A so its top bit is near bit 52 for tight magnitude check. */
     if (sa < -112) {
         /* A^2 * 2^sa < 2^(106 - 112) = 2^-6 << 1 <= M^2. */
@@ -211,7 +211,7 @@ static inline int as_if_cmp_sq2_exact(
         /* Compare 2*A2 against M2 << (-sa). Since M >= 2^52 (for normal m) or
          * even for subnormal m with sa <= -12: ea <= em - 6, and for subnormal r,
          * em = -1075, ea = -1074 => sa = +2, so sa <= -12 only happens for normal m
-         * where M >= 2^53. Then M2 >= 2^106 > A2, and M2 << 12 >= 2^118 >> 2*A2! */
+         * where M >= 2^53. Then M2 >= 2^106 > A2, and M2 << 12 >= 2^118 >> 2*A2 */
         return -1;
     }
     /* Now -11 <= sa <= 2. Shift both M2 and A2 into common scale sh = max(0, -sa) <= 11.
@@ -421,11 +421,11 @@ static inline as_if_hypotf_plan as_if_hypotf_make_plan(float r) {
         return p;
     double prev_r = (double)as_if_bits_f32(rb - 1u);
     double m = 0.5 * ((double)r + prev_r);
-    double m2 = m * m; /* exact in binary64 => single rounding to binary32! */
+    double m2 = m * m; /* exact in binary64 => single rounding to binary32 */
     float cut = (float)m2;
     /* cap = 2^(2*re + 2), dcap = 2^(2*re + 3):
      * 2*spacing(cap) + spacing(dcap) = 4*2^(2*re + 2 - 23) = 2^(2*re - 19),
-     * so eps = 2^(2*re - 20) satisfies 2*spacing(cap) + spacing(dcap) <= 2*eps! */
+     * so eps = 2^(2*re - 20) satisfies 2*spacing(cap) + spacing(dcap) <= 2*eps */
     float eps = ldexpf(1.0f, 2 * re - 20);
     p.neg_cut = -cut;
     p.eps = eps;
@@ -490,7 +490,7 @@ static inline as_if_hypot_plan as_if_hypot_make_plan(double r) {
     double cut = as_if_round_m2_f64(M, em);
     /* cap = 2^(2*re + 2), dcap = 2^(2*re + 3):
      * 2*spacing(cap) + spacing(dcap) = 4*2^(2*re + 2 - 52) = 2^(2*re - 48),
-     * so eps = 2^(2*re - 49) satisfies GuardParams .binary64! */
+     * so eps = 2^(2*re - 49) satisfies GuardParams .binary64 */
     double eps = ldexp(1.0, 2 * re - 49);
     p.neg_cut = -cut;
     p.eps = eps;
@@ -499,15 +499,15 @@ static inline as_if_hypot_plan as_if_hypot_make_plan(double r) {
 }
 
 /* -------------------------------------------------------------------------
- * High-throughput 100% bit-exact array comparisons:
+ * Array comparisons:
  *   out_bits[i/16] bit (i%16)  = (hypot(x[i], y[i]) < r)  [FP32]
  *   out_bits[i/8]  bit (i%8)   = (hypot(x[i], y[i]) < r)  [FP64]
- * Uses our verified AVX-512 2-FMA row kernel + exact fallback on ambiguous lanes.
+ * Uses the AVX-512 2-FMA row kernel and an exact fallback on ambiguous lanes.
  * ------------------------------------------------------------------------- */
 #ifdef __AVX512F__
 /* Branchless 16-lane exact binary32 `hypotf(x, y) < r` via binary64 Sterbenz split.
  * Exact for every finite positive binary32 r (including subnormals and FLT_MAX)
- * and all 2^64 input pairs (NaNs, +-Inf, signed zeros, ties). Zero scalar loop! */
+ * and all 2^64 input pairs (NaNs, +-Inf, signed zeros, ties). No scalar loop. */
 static inline uint16_t as_if_hypotf_lt_sterbenz16(
     const float *x, const float *y,
     __m512 vr, __m512i absmask32, __m512d vm2, bool r_odd) {
@@ -526,7 +526,7 @@ static inline uint16_t as_if_hypotf_lt_sterbenz16(
     __m512d x2_0 = _mm512_mul_pd(dx0, dx0), y2_0 = _mm512_mul_pd(dy0, dy0);
     __m512d x2_1 = _mm512_mul_pd(dx1, dx1), y2_1 = _mm512_mul_pd(dy1, dy1);
     /* For finite x, y inside the box, x^2 and y^2 are finite nonnegative, so
-     * vmaxpd / vminpd select max(x^2, y^2) and min(x^2, y^2) in 2 ops instead of 6! */
+     * vmaxpd / vminpd select max(x^2, y^2) and min(x^2, y^2) in 2 ops instead of 6 */
     __m512d a2_0 = _mm512_max_pd(x2_0, y2_0);
     __m512d b2_0 = _mm512_min_pd(x2_0, y2_0);
     __m512d a2_1 = _mm512_max_pd(x2_1, y2_1);
@@ -544,9 +544,8 @@ static inline uint16_t as_if_hypotf_lt_sterbenz16(
     return (uint16_t)(res & (uint16_t)box);
 }
 
-/* Pure branchless AVX-512 binary64 Sterbenz array kernel (zero fast/slow split):
- * exact across all finite positive binary32 r and all 2^64 pairs, immune to
- * adversarial near-circle distributions (~0.10-0.12 ns/elem even at 100% on-circle). */
+/* Branchless AVX-512 binary64 array kernel for finite positive binary32 r. Its work
+ * does not depend on how many pairs lie near the circle. */
 static inline void as_if_hypotf_lt_sterbenz_array(
     const float *x, const float *y, uint16_t *out_bits, size_t n, float r) {
     uint32_t rb = as_if_f32_bits(r);
@@ -594,10 +593,9 @@ static inline void as_if_hypotf_lt_array(
     size_t n_blocks = n >> 4;
     if (plan.fast_ok && n_blocks > 0) {
 #ifdef __AVX512F__
-        /* Adaptive 2-block probe: if the first 2 blocks already hit the ambiguity
-         * band (adversarial boundary-heavy distribution), switch directly to the
-         * branchless binary64 Sterbenz AVX-512 kernel (< 0.12 ns/elem even at 50%+
-         * near-circle) instead of paying 2-FMA + fallback overhead on every block! */
+        /* If a probed block has an ambiguous lane, use the branchless binary64 kernel
+         * for the whole array. Its work does not depend on the number of ambiguous
+         * lanes. */
         size_t probe = (n_blocks >= 4) ? 2u : n_blocks;
         uint64_t p_amb = as_if_hypotf_lt_row(
             x, y, out_bits, scratch_amb, (uint64_t)probe,
@@ -754,7 +752,7 @@ static inline float as_if_hypotf_cr_scalar(float x, float y) {
     double dx = (double)as_if_bits_f32(ax);
     double dy = (double)as_if_bits_f32(ay);
     /* In binary64, dx^2 and dy^2 are exact (<= 48 bits).
-     * Compute double-precision sqrt, then check exact binary32 rounding boundary! */
+     * Compute double-precision sqrt, then check exact binary32 rounding boundary */
     double h = sqrt(fma(dx, dx, dy * dy));
     float f = (float)h;
     uint32_t fb = as_if_f32_bits(f);
@@ -877,7 +875,7 @@ static inline void as_if_hypot_cr_array(
         __m512d a2_0 = _mm512_mul_pd(a0, a0), b2_0 = _mm512_mul_pd(b0, b0);
         __m512d a2_1 = _mm512_mul_pd(a1, a1), b2_1 = _mm512_mul_pd(b1, b1);
         __m512d s0 = _mm512_add_pd(a2_0, b2_0), s1 = _mm512_add_pd(a2_1, b2_1);
-        /* Issue both vsqrtpd early to hide 14-cycle latency behind EFT ops! */
+        /* Issue both vsqrtpd early to hide 14-cycle latency behind EFT ops */
         __m512d r0 = _mm512_sqrt_pd(s0);
         __m512d r1 = _mm512_sqrt_pd(s1);
         __m512d ea0 = _mm512_fmsub_pd(a0, a0, a2_0), eb0 = _mm512_fmsub_pd(b0, b0, b2_0);
@@ -966,7 +964,7 @@ static inline void as_if_hypotf3_lt_array(
     const float *x, const float *y, const float *z,
     uint16_t *out_bits, size_t n, float r) {
     as_if_hypotf_plan plan = as_if_hypotf_make_plan(r);
-    /* 3-FMA error bound: 3*ulp(dcap) <= 4*eps from 2-FMA plan! */
+    /* 3-FMA error bound: 3*ulp(dcap) <= 4*eps from 2-FMA plan */
     float eps3 = 4.0f * plan.eps;
     size_t i = 0;
     if (plan.fast_ok) {

@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused BLAS Level-1 AXPBY
- * (`as_if_axpby16_avx512`, 31st Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused BLAS Level-1 AXPBY
+ * (`as_if_axpby16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_axpby16_avx512(float *dst, const float *x, const float *y,
@@ -7,11 +7,11 @@
  *
  *   rdi = dst, rsi = x, rdx = y, xmm0 = alpha, xmm1 = beta.
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   dst[k] = fadd32(fmul32(alpha, x[k]), fmul32(beta, y[k]))
  *
  * Preserves exact swap symmetry `(alpha,x) <-> (beta,y)` and exact cancellation
- * `a*x + a*(-x) = +0.0f` (whereas FMA `fma(a, x, rn(a*(-x)))` leaks `+2^-46 = 0x28800000`!).
+ * `a*x + a*(-x) = +0.0f` (whereas FMA `fma(a, x, rn(a*(-x)))` leaks `+2^-46 = 0x28800000`).
  */
     .text
     .globl as_if_axpby16_avx512

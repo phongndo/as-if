@@ -263,7 +263,7 @@ static inline int asif_smol_load_gguf(const char *path, AsIfSmolModel *M) {
         M->d_head != 64u || M->n_heads == 0 || M->n_heads_kv == 0) {
         fclose(f); asif_smol_free(M); return -1;
     }
-    /* Exact canonical neg_step bits for cross-silicon identical RoPE frequencies */
+    /* Exact canonical neg_step bits of the RoPE frequencies */
     if (M->rope_freq_base == 100000.0f)      M->rope_neg_step_bits = 0xbf04e08bu;
     else if (M->rope_freq_base == 10000.0f)  M->rope_neg_step_bits = 0xbed49a78u;
     else {
@@ -363,7 +363,7 @@ static inline int asif_smol_load_gguf(const char *path, AsIfSmolModel *M) {
     return 0;
 }
 
-/* Exact cross-silicon Q4_0 token embedding dequantization: one IEEE-754 fmul per lane. */
+/* Q4_0 token embedding dequantization: one IEEE-754 fmul per lane. */
 static inline void asif_smol_embed_token(const AsIfSmolModel *M, uint32_t tok, float *restrict out) {
     size_t nb = M->D / 32u;
     const AsIfQ4Block *row = M->token_embd + (size_t)tok * nb;
@@ -377,8 +377,8 @@ static inline void asif_smol_embed_token(const AsIfSmolModel *M, uint32_t tok, f
     }
 }
 
-/* Bit-exact row-partitioned persistent thread pool for packed Q4_0 x Q8_0 GEMV/GEMM
- * and independent per-token prefill stages (0 bit diffs vs 1T B=1!). */
+/* Persistent thread pool for packed Q4_0 x Q8_0 GEMV/GEMM and per-token prefill stages.
+ * Work is split by row or token, so the thread count does not change the operations. */
 static inline void asif_cpu_pause(void) {
 #if defined(__x86_64__)
     __asm__ volatile("pause" ::: "memory");

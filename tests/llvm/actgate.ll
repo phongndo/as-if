@@ -61,7 +61,7 @@ define i1 @sigmoidf_ge_one(float %x) {
   ret i1 %r
 }
 
-; 4. Out-of-range constant folding: sigmoid(x) > 1.0f -> false!
+; 4. Out-of-range constant folding: sigmoid(x) > 1.0f -> false
 ; CHECK-LABEL: @sigmoidf_gt_one(
 ; CHECK-NOT:   call float @expf
 ; CHECK-NOT:   fcmp
@@ -317,7 +317,7 @@ define <16 x i1> @silu_vec16_ule_2(<16 x float> %x) {
   ret <16 x i1> %r
 }
 
-; Refusal control: ordered olt MUST be refused because SiLU(-Inf) = NaN!
+; Refusal control: ordered olt must be refused because SiLU(-Inf) = NaN
 ; CHECK-LABEL: @refuse_siluf_olt(
 ; CHECK:       call float @expf
 ; CHECK:       fdiv float %x
@@ -330,7 +330,7 @@ define i1 @refuse_siluf_olt(float %x) {
   ret i1 %r
 }
 
-; Refusal control: non-positive threshold c <= 0 MUST be refused (non-monotone!)
+; Refusal control: non-positive threshold c <= 0 must be refused (non-monotone)
 ; CHECK-LABEL: @refuse_siluf_nonpos_thresh(
 ; CHECK:       call float @expf
 ; CHECK:       fdiv float %x

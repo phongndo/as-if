@@ -1,5 +1,5 @@
 // NVIDIA PTX 8.x warp-level exact hypotf(x, y) < r kernel (Hopper sm_90+).
-// Uses strict IEEE-754 fma.rn.f32 (NO .ftz!) on the 2-FMA fast path,
+// Uses strict IEEE-754 fma.rn.f32 (NO .ftz) on the 2-FMA fast path,
 // warp-wide vote.ballot.sync.any to skip the exact FP64 Sterbenz fallback
 // whenever all 32 warp lanes resolve on the pure-FP32 fast path.
 .version 8.0
@@ -58,7 +58,7 @@
     setp.lt.f32     %p5,  %f9, 0f00000000; // d < +0.0f
     and.pred        %p5,  %p5, %p2;        // lt_fast = inbox & (d < 0)
 
-    // Warp-wide ballot: skip FP64 fallback if all active lanes resolved!
+    // Warp-wide ballot: skip FP64 fallback if all active lanes resolved
     vote.sync.ballot.b32 %r6, %p4, 0xffffffff;
     setp.eq.u32     %p6,  %r6, 0;
     @%p6 bra        STORE;

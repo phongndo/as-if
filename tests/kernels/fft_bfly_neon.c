@@ -1,8 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for raw-binary ARM64 NEON Cooley-Tukey
- * Radix-2 FFT Butterfly (`kernels/aarch64/fft_bfly_neon.S`, 96 B, SHA-256 720da6ad...).
- * Uses the EXACT same input stream as `tests/kernels/fft_bfly_x86.c` so both physical
- * AMD Zen 5 and physical Apple M5 Pro produce the identical 64-bit FNV-1a hash!
+/* Byte check, differential test and timing of the radix-2 FFT butterfly leaf
+ * kernels/aarch64/fft_bfly_neon.S (96 bytes). Uses the input stream of
+ * tests/kernels/fft_bfly_x86.c, so both tests expect the same FNV-1a hash.
  */
 #include <math.h>
 #include <stdint.h>

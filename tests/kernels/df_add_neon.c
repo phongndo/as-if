@@ -1,4 +1,4 @@
-/* Live-pinned ARM64 NEON test & benchmark for Pillar #35 `as_if_df_add_neon_loop`. */
+/* Byte check, differential test and timing of `as_if_df_add_neon_loop`. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>

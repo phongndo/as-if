@@ -1,11 +1,11 @@
-// Exact elimination of `exp10f`/`pow10f`/`__exp10f`/`@llvm.exp10.f32`/`as_if_exp10f_cr`
-// and `log10f`/`@llvm.log10.f32`/`as_if_log10f_cr` comparisons in ordinary IEEE-754
-// binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/Exp10Log10Compare.lean` (`SignedZeroPoleMonotone`
-// handling BOTH `-0.0f` and `+0.0f` -> `-Inf` for `log10f`, `exp10f` finite underflow
-// plateau `x <= -45.154499f -> +0.0f`, and the 130-digit `log10f` binary64 trap
-// `0x0efeee7a -> 0xc1e99d23`) and our zero-extra-LUT pure-FP32 0-ULP kernels.
+// Rewrite `exp10f`/`pow10f`/`__exp10f` and `log10f` comparisons with a constant to
+// comparisons of x. Also matches the LLVM intrinsics and `as_if_{exp10,log10}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{exp10,log10}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/Exp10Log10Compare.lean.
+// They take the function values as given.
+// log10 maps both zeros to -Inf. exp10 underflows to +0 for x <= -45.154499.
 #ifndef AS_IF_LLVM_EXP10LOG10_H
 #define AS_IF_LLVM_EXP10LOG10_H
 

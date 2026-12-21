@@ -1,21 +1,10 @@
-/* 4-Wide ARM64 NEON Pure-FP32 (Zero-FP64, Zero-libm) 0-ULP Math Core (`as-if`).
+/* 4-wide ARM64 NEON binary32 versions of the scalar functions in
+ * kernels/x86_64/math_core_cr.h. The _cr suffix describes a target. See
+ * docs/math-audit.md and docs/math-core-cr.md for the checks and their scope.
  *
- * Vectorizes all 6 CEGIS-synthesized 0-ULP binary32 functions from math_core_cr.h:
- *   - as_if_exp2f_neon
- *   - as_if_log2f_neon
- *   - as_if_sinf_neon / as_if_cosf_neon
- *   - as_if_tanhf_neon
- *   - as_if_erff_neon
- *
- * Key Apple Silicon / ARMv8-A NEON architectural techniques:
- *   - Register-resident 256-bit Bloom filters via single-cycle `vqtbl2q_u8`
- *     (32 bytes in 2 NEON registers -> 0 memory loads for hard-point guarding!)
- *   - Single-instruction `vmaxvq_u32` horizontal fast-path check across 4 lanes
- *   - Exact IEEE-754 binary32 EFT double-float (FastTwoSum, TwoSum, `vfmaq_f32`
- *     TwoProd, exact `vdivq_f32`, `vrndnq_f32` round-to-nearest-even)
- *   - Verified exhaustively across ALL 2^32 x 6 = 25,769,803,776 binary32 inputs
- *     on physical Apple M5 Pro (`a`) with ZERO bit differences vs Zen 5 AVX-512,
- *     NVIDIA CUDA, and scalar `math_core_cr.h`!
+ * Hard inputs go to the scalar function. A 256-bit Bloom filter held in two registers
+ * and probed with `vqtbl2q_u8` finds them, and `vmaxvq_u32` tests the four lanes. The
+ * rest uses double-float arithmetic from FastTwoSum, TwoSum and `vfmaq_f32` TwoProd.
  */
 #ifndef AS_IF_MATH_CORE_NEON_H
 #define AS_IF_MATH_CORE_NEON_H
@@ -105,13 +94,13 @@ static inline uint32x4_t asif_nbloom64(uint32x4_t key, uint64_t b1, uint64_t b2)
     return vtstq_u32(vandq_u32(bit1, bit2), vdupq_n_u32(1u));
 }
 
-/* Single-cycle register-resident 256-bit Bloom filter probe via vqtbl2q_u8! */
+/* Single-cycle register-resident 256-bit Bloom filter probe via vqtbl2q_u8 */
 static inline uint32x4_t asif_nbloom256(uint32x4_t key, const uint64_t b1[4], const uint64_t b2[4]) {
     uint32x4_t p1 = vshrq_n_u32(vmulq_u32(key, vdupq_n_u32(0x9e3779b1u)), 24);
     uint32x4_t p2 = vshrq_n_u32(vmulq_u32(key, vdupq_n_u32(0x85ebca6bu)), 24);
     uint8x16x2_t t1 = {{ vld1q_u8((const uint8_t *)b1), vld1q_u8((const uint8_t *)b1 + 16) }};
     uint8x16x2_t t2 = {{ vld1q_u8((const uint8_t *)b2), vld1q_u8((const uint8_t *)b2 + 16) }};
-    /* Extract byte index (p >> 3) in each 32-bit lane's low byte; upper 3 bytes >= 32 -> 0! */
+    /* Extract byte index (p >> 3) in each 32-bit lane's low byte; upper 3 bytes >= 32 -> 0 */
     uint8x16_t idx1 = vreinterpretq_u8_u32(vorrq_u32(vshrq_n_u32(p1, 3), vdupq_n_u32(0x80808000u)));
     uint8x16_t idx2 = vreinterpretq_u8_u32(vorrq_u32(vshrq_n_u32(p2, 3), vdupq_n_u32(0x80808000u)));
     uint32x4_t byte1 = vreinterpretq_u32_u8(vqtbl2q_u8(t1, idx1));
@@ -130,7 +119,7 @@ static inline float32x4_t asif_nlut_f32(uint32x4_t idx, const uint32_t *tbl) {
     return vreinterpretq_f32_u32(vld1q_u32(v));
 }
 
-/* ==================== 1. NEON EXP2F (0-ULP, 4-wide) ==================== */
+/* ==================== 1. NEON EXP2F ==================== */
 static inline float32x4_t as_if_exp2f_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t ax = vandq_u32(ux, vdupq_n_u32(0x7fffffffu));
@@ -173,7 +162,7 @@ static inline float32x4_t as_if_exp2f_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 2. NEON LOG2F (0-ULP, 4-wide) ==================== */
+/* ==================== 2. NEON LOG2F ==================== */
 static inline float32x4_t as_if_log2f_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t m_lo   = vcltq_u32(ux, vdupq_n_u32(0x00800000u));
@@ -225,7 +214,7 @@ static inline float32x4_t as_if_log2f_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 3 & 4. NEON SINF / COSF (0-ULP, 4-wide) ==================== */
+/* ==================== 3 & 4. NEON SINF / COSF ==================== */
 static inline void asif_n_sincos_core(float32x4_t ax_f, uint32x4_t ax,
                                       AsIfNDF *out_s, AsIfNDF *out_c, uint32x4_t *out_q) {
     uint32x4_t m_small = vcltq_u32(ax, vdupq_n_u32(0x3f490fdbu));
@@ -334,7 +323,7 @@ static inline float32x4_t as_if_cosf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 5. NEON TANHF (0-ULP, 4-wide) ==================== */
+/* ==================== 5. NEON TANHF ==================== */
 static inline float32x4_t as_if_tanhf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -399,7 +388,7 @@ static inline float32x4_t as_if_tanhf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 6. NEON ERFF (0-ULP, 4-wide) ==================== */
+/* ==================== 6. NEON ERFF ==================== */
 static inline float32x4_t as_if_erff_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -509,7 +498,7 @@ static inline AsIfNDF asif_nexp_df_scaled(AsIfNDF arg, int32x4_t *out_k) {
     return asif_ndf_add(T, asif_ndf_mul(T, p));
 }
 
-/* ==================== 7. NEON SIGMOIDF (0-ULP, 4-wide) ==================== */
+/* ==================== 7. NEON SIGMOIDF ==================== */
 static inline float32x4_t as_if_sigmoidf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t ax = vandq_u32(ux, vdupq_n_u32(0x7fffffffu));
@@ -580,7 +569,7 @@ static inline float32x4_t as_if_sigmoidf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 8. NEON SILUF (0-ULP, 4-wide) ==================== */
+/* ==================== 8. NEON SILUF ==================== */
 static inline float32x4_t as_if_siluf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -663,7 +652,7 @@ static inline float32x4_t as_if_siluf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 9. NEON GELUF (0-ULP, 4-wide) ==================== */
+/* ==================== 9. NEON GELUF ==================== */
 static inline float32x4_t as_if_geluf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -777,7 +766,7 @@ static inline float32x4_t as_if_geluf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 10. NEON EXPF (0-ULP, 4-wide) ==================== */
+/* ==================== 10. NEON EXPF ==================== */
 static inline float32x4_t as_if_expf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t ax = vandq_u32(ux, vdupq_n_u32(0x7fffffffu));
@@ -806,7 +795,7 @@ static inline float32x4_t as_if_expf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 11. NEON LOGF (0-ULP, 4-wide) ==================== */
+/* ==================== 11. NEON LOGF ==================== */
 static inline float32x4_t as_if_logf_neon(float32x4_t x) {
     uint32x4_t ux = vreinterpretq_u32_f32(x);
     uint32x4_t m_lo   = vcltq_u32(ux, vdupq_n_u32(0x00800000u));
@@ -849,7 +838,7 @@ static inline float32x4_t as_if_logf_neon(float32x4_t x) {
     return out;
 }
 
-/* ==================== 12. NEON ATANF (0-ULP, 4-wide) ==================== */
+/* ==================== 12. NEON ATANF ==================== */
 static inline float32x4_t as_if_atanf_neon(float32x4_t x) {
     uint32x4_t ux  = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -916,7 +905,7 @@ static inline float32x4_t as_if_atanf_neon(float32x4_t x) {
     return out;
 }
 
-/* ============= 13 & 14. NEON ASINF / ACOSF (0-ULP, 4-wide, ZERO LUTs) ============= */
+/* ============= 13 & 14. NEON ASINF / ACOSF ============= */
 static inline AsIfNDF asif_nasin_poly_df(AsIfNDF t) {
     float32x4_t th = t.hi;
     float32x4_t pt = vfmaq_f32(asif_n_u2f(0xbc735554u), th, asif_n_u2f(0x3ceb9596u));
@@ -1062,7 +1051,7 @@ static inline float32x4_t as_if_acosf_neon(float32x4_t x) {
     return out;
 }
 
-/* ============= 15 & 16. NEON SINHF / COSHF (0-ULP, 4-wide, ZERO EXTRA LUTs) ============= */
+/* ============= 15 & 16. NEON SINHF / COSHF ============= */
 static inline float32x4_t as_if_sinhf_neon(float32x4_t x) {
     uint32x4_t ux  = vreinterpretq_u32_f32(x);
     uint32x4_t sgn = vandq_u32(ux, vdupq_n_u32(0x80000000u));
@@ -1196,7 +1185,7 @@ static inline float32x4_t as_if_coshf_neon(float32x4_t x) {
     return out;
 }
 
-/* ============= 17 & 18. NEON ASINHF / ATANHF (0-ULP, 4-wide, ZERO EXTRA LUTs) ============= */
+/* ============= 17 & 18. NEON ASINHF / ATANHF ============= */
 static inline AsIfNDF asif_nlog_df(AsIfNDF y, int32x4_t e_extra) {
     uint32x4_t uy = vreinterpretq_u32_f32(y.hi);
     int32x4_t e_y = vsubq_s32(vreinterpretq_s32_u32(vshrq_n_u32(uy, 23)), vdupq_n_s32(127));
@@ -1371,7 +1360,7 @@ static inline float32x4_t as_if_atanhf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 19. as_if_expm1f_neon — 4-wide ARM64 NEON 0-ULP expm1f (0 B extra LUTs)
+ * 19. as_if_expm1f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_expm1f_neon(float32x4_t x) {
@@ -1444,7 +1433,7 @@ static inline float32x4_t as_if_expm1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 20. as_if_log1pf_neon — 4-wide ARM64 NEON 0-ULP log1pf (0 B extra LUTs)
+ * 20. as_if_log1pf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_log1pf_neon(float32x4_t x) {
@@ -1517,7 +1506,7 @@ static inline float32x4_t as_if_log1pf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 21. as_if_exp10f_neon — 4-wide ARM64 NEON 0-ULP exp10f (0 B extra LUTs)
+ * 21. as_if_exp10f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_exp10f_neon(float32x4_t x) {
@@ -1561,7 +1550,7 @@ static inline float32x4_t as_if_exp10f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 22. as_if_log10f_neon — 4-wide ARM64 NEON 0-ULP log10f (0 B extra LUTs)
+ * 22. as_if_log10f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_log10f_neon(float32x4_t x) {
@@ -1605,7 +1594,7 @@ static inline float32x4_t as_if_log10f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 23. as_if_acoshf_neon — 4-wide ARM64 NEON 0-ULP acoshf (0 B extra LUTs)
+ * 23. as_if_acoshf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_acoshf_neon(float32x4_t x) {
@@ -1677,7 +1666,7 @@ static inline float32x4_t as_if_acoshf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 24. as_if_tanf_neon — 4-wide ARM64 NEON 0-ULP tanf (0 B extra LUTs)
+ * 24. as_if_tanf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_tanf_neon(float32x4_t x) {
@@ -1714,7 +1703,7 @@ static inline float32x4_t as_if_tanf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 25. as_if_erfcf_neon — 4-wide ARM64 NEON 0-ULP erfcf (0 B extra LUTs)
+ * 25. as_if_erfcf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_erfcf_neon(float32x4_t x) {
@@ -1831,7 +1820,7 @@ static inline float32x4_t as_if_erfcf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 26. as_if_sinpif_neon — 4-wide ARM64 NEON 0-ULP sinpif (0 B extra LUTs)
+ * 26. as_if_sinpif_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_sinpif_neon(float32x4_t x) {
@@ -1891,7 +1880,7 @@ static inline float32x4_t as_if_sinpif_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 27. as_if_cospif_neon — 4-wide ARM64 NEON 0-ULP cospif (0 B extra LUTs)
+ * 27. as_if_cospif_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_cospif_neon(float32x4_t x) {
@@ -1948,7 +1937,7 @@ static inline float32x4_t as_if_cospif_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 28. as_if_tanpif_neon — 4-wide ARM64 NEON 0-ULP tanpif (0 B extra LUTs)
+ * 28. as_if_tanpif_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_tanpif_neon(float32x4_t x) {
@@ -2010,7 +1999,7 @@ static inline float32x4_t as_if_tanpif_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 29. as_if_cbrtf_neon — 4-wide ARM64 NEON 0-ULP cbrtf (0 B extra LUTs)
+ * 29. as_if_cbrtf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_cbrtf_neon(float32x4_t x) {
@@ -2071,7 +2060,7 @@ static inline float32x4_t as_if_cbrtf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 30. as_if_rsqrtf_neon — 4-wide ARM64 NEON 0-ULP rsqrtf (0 B extra LUTs)
+ * 30. as_if_rsqrtf_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_rsqrtf_neon(float32x4_t x) {
@@ -2150,7 +2139,7 @@ static inline float32x4_t as_if_rsqrtf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 31. as_if_exp2m1f_neon — 4-wide ARM64 NEON 0-ULP exp2m1f (0 B extra LUTs)
+ * 31. as_if_exp2m1f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_exp2m1f_neon(float32x4_t x) {
@@ -2227,7 +2216,7 @@ static inline float32x4_t as_if_exp2m1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 32. as_if_log2p1f_neon — 4-wide ARM64 NEON 0-ULP log2p1f (0 B extra LUTs)
+ * 32. as_if_log2p1f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_log2p1f_neon(float32x4_t x) {
@@ -2323,7 +2312,7 @@ static inline float32x4_t as_if_log2p1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 33. as_if_exp10m1f_neon — 4-wide ARM64 NEON 0-ULP exp10m1f (0 B extra LUTs)
+ * 33. as_if_exp10m1f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_exp10m1f_neon(float32x4_t x) {
@@ -2406,7 +2395,7 @@ static inline float32x4_t as_if_exp10m1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 34. as_if_log10p1f_neon — 4-wide ARM64 NEON 0-ULP log10p1f (0 B extra LUTs)
+ * 34. as_if_log10p1f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_log10p1f_neon(float32x4_t x) {
@@ -2504,7 +2493,7 @@ static inline float32x4_t as_if_log10p1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 35-37. NEON ASINPIF / ACOSPIF / ATANPIF (0-ULP, 4-wide, ZERO EXTRA LUTs)
+ * 35-37. NEON ASINPIF / ACOSPIF / ATANPIF
  * ============================================================================ */
 
 static inline float32x4_t as_if_asinpif_neon(float32x4_t x) {
@@ -2695,7 +2684,7 @@ static inline float32x4_t as_if_atanpif_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 38-40. as_if_{softplus,logsigmoid,mish}f_neon — 4-wide ARM64 NEON 0-ULP
+ * 38-40. as_if_{softplus,logsigmoid,mish}f_neon
  * ============================================================================ */
 
 static inline AsIfNDF asif_nmc_log2_df(AsIfNDF y) {
@@ -2837,7 +2826,7 @@ static inline float32x4_t as_if_mishf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 41-42. as_if_{normcdf,erfcx}f_neon — 4-wide ARM64 NEON 0-ULP (0 B extra LUTs)
+ * 41-42. as_if_{normcdf,erfcx}f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_normcdff_neon(float32x4_t x) {
@@ -3362,7 +3351,7 @@ static inline float32x4_t as_if_normcdfinvf_neon(float32x4_t p) {
 }
 
 /* =========================================================================
- * #45 as_if_rcbrtf_cr_neon(x): 4-wide ARM64 NEON, ZERO LUTs, ZERO hard pts!
+ * #45 as_if_rcbrtf_cr_neon(x)
  * ========================================================================= */
 static inline float32x4_t as_if_rcbrtf_neon(float32x4_t x) {
     uint32x4_t ux   = vreinterpretq_u32_f32(x);
@@ -3419,7 +3408,7 @@ static inline float32x4_t as_if_rcbrtf_neon(float32x4_t x) {
 }
 
 /* =========================================================================
- * #46 as_if_erfcinvf_cr_neon(x): 4-wide ARM64 NEON, ZERO extra LUTs!
+ * #46 as_if_erfcinvf_cr_neon(x)
  * ========================================================================= */
 static inline float32x4_t as_if_erfcinvf_neon(float32x4_t x) {
     uint32x4_t ux    = vreinterpretq_u32_f32(x);
@@ -3480,7 +3469,7 @@ static inline float32x4_t as_if_erfcinvf_neon(float32x4_t x) {
 
 /* =========================================================================
  * #47 as_if_tgammaf_cr_neon(x): 4-wide ARM64 NEON for [2.0, 3.0) core +
- * exact bit-identical scalar dispatch for recurrence/reflection/edge lanes!
+ * exact bit-identical scalar dispatch for recurrence/reflection/edge lanes
  * ========================================================================= */
 static inline AsIfNDF asif_ntgamma_25_df(AsIfNDF t) {
     float32x4_t p = asif_n_u2f(0x345ae57du);
@@ -3532,7 +3521,7 @@ static inline float32x4_t as_if_tgammaf_neon(float32x4_t x) {
 
 
 /* ============================================================================
- * 48-50. as_if_{lgamma,j0,j1}f_neon — 4-wide ARM64 NEON 0-ULP (50-FUNCTION CORE!)
+ * 48-50. as_if_{lgamma,j0,j1}f_neon
  * ============================================================================ */
 
 static inline AsIfNDF asif_nlgamma_2_div_t(AsIfNDF t) {
@@ -3643,7 +3632,7 @@ static inline float32x4_t as_if_j1f_neon(float32x4_t x) {
 
 
 /* ============================================================================
- * 51-52. as_if_{y0,y1}f_neon — 4-wide ARM64 NEON 0-ULP (52-FUNCTION CORE!)
+ * 51-52. as_if_{y0,y1}f_neon
  * ============================================================================ */
 
 static inline float32x4_t as_if_y0f_neon(float32x4_t x) {
@@ -3693,7 +3682,7 @@ static inline float32x4_t as_if_y1f_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 53-56. as_if_{i0,i1,i0e,i1e}f_neon — 4-wide ARM64 NEON 0-ULP (56-FN CORE!)
+ * 53-56. as_if_{i0,i1,i0e,i1e}f_neon
  * ============================================================================ */
 
 static inline AsIfNDF asif_nibessel_eval_df(const uint32_t *hi, const uint32_t *lo, int deg, AsIfNDF u) {
@@ -3817,7 +3806,7 @@ static inline float32x4_t as_if_i1ef_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 57-60. as_if_{k0,k1,k0e,k1e}f_neon — 4-wide ARM64 NEON 0-ULP Modified Bessel K
+ * 57-60. as_if_{k0,k1,k0e,k1e}f_neon Modified Bessel K
  * ============================================================================ */
 
 static inline AsIfNDF asif_nbessel_inv_sqrt_norm(float32x4_t xm) {
@@ -3950,7 +3939,7 @@ static inline float32x4_t as_if_k1ef_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 61-64. as_if_{sinc,logit,log1mexp,digamma}f_neon — 64-FN POWER-OF-TWO MILESTONE!
+ * 61-64. as_if_{sinc,logit,log1mexp,digamma}f_neon
  * ============================================================================ */
 
 static inline uint32x4_t asif_nbloom256_u32(uint32x4_t key, const uint32_t b1[8], const uint32_t b2[8]) {
@@ -4374,7 +4363,7 @@ static inline float32x4_t as_if_softsignf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 73-76. e1f / e1ef / eluf / seluf (4-wide ARM64 NEON, 0 B extra LUTs)
+ * 73-76. e1f / e1ef / eluf / seluf
  * ============================================================================ */
 
 static inline float32x4_t as_if_e1f_neon(float32x4_t x) {
@@ -4500,8 +4489,7 @@ static inline float32x4_t as_if_seluf_neon(float32x4_t x) {
 }
 
 /* ============================================================================
- * 77-80. ICONIC 80-FUNCTION MILESTONE (4-wide ARM64 NEON, 0 B extra LUTs)
- *   invsoftplusf / exp_neg_sqf / gelu_tanhf / logcoshf
+ * 77-80. invsoftplusf / exp_neg_sqf / gelu_tanhf / logcoshf
  * ============================================================================ */
 
 static inline float32x4_t as_if_invsoftplusf_neon(float32x4_t x) {

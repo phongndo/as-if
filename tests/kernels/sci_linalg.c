@@ -1,22 +1,11 @@
-/*
- * Deterministic Training & Scientific Linear Algebra Verification & Benchmark Suite (`as-if`).
- *
- * Verifies all 4 frontiers backed by AsIf/Optimizations/SciLinAlg.lean:
- *   1. Power-of-Two FlashAttention Backward Pass (dQ, dK, dV):
- *      - Tiled (Br=16, Bc=16) vs Dense 2-Pass Backward: 0 bit differences
- *      - Exact binary64 finite-difference gradient check (< 5e-4 rel err)
- *      - Multi-head batch invariance (B=1 vs B=4)
- *   2. Reproducible BLAS (Dot2 EFT + Ozaki Exact-Slice GEMM):
- *      - Lean counterexample witness 1.0 + 2^-24 + 2^-24 (naive=1.0, Dot2/Sum2=1.0+2^-23)
- *      - Ill-conditioned Dot2 vs naive FP32 vs exact binary64
- *      - Ozaki-Scheme GEMM: K-tile ∈ {16, 64, 256} & reversed-K invariance: 0 bit diffs!
- *   3. Bit-Exact Cooley-Tukey Radix-2 FFT (N = 64, 256, 1024, 4096):
- *      - 0-ULP as_if_sincosf_cr twiddles (cross-silicon identical!)
- *      - Parseval energy conservation, IFFT(FFT(x)) roundtrip, exact O(N^2) f64 DFT check
- *   4. Deterministic Cholesky (POTRF) & Triangular Solve (TRSM) (N = 64, 128, 256):
- *      - 0-ULP pure-FP32 as_if_rsqrtf_cr_scalar diagonals + pairwise tree dots
- *      - ||L L^T - A||_F / ||A||_F < 1e-6, ||L X - B||_F / ||B||_F < 1e-6
- *      - TRSM R=1 vs R=64 RHS batch invariance: 0 bit diffs!
+/* Test and timing of kernels/x86_64/sci_linalg.h (docs/sci-linalg.md):
+ *   1. Attention backward pass: tiled against dense, a finite-difference check of the
+ *      gradients, and B=1 against B=4.
+ *   2. Dot2 and slice GEMM: the case 1 + 2^-24 + 2^-24 (naive 1, Dot2 1 + 2^-23), an
+ *      ill-conditioned dot, and invariance to K tiling and reversed K order.
+ *   3. Radix-2 FFT for N = 64, 256, 1024 and 4096: Parseval, round trip and a binary64 DFT.
+ *   4. Cholesky and triangular solve for N = 64, 128 and 256: relative residuals below
+ *      1e-6, and one right-hand side against 64.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -196,7 +185,7 @@ static int test_flash_backward(void) {
 }
 
 static int test_reproducible_blas(void) {
-    /* 2A. Lean counterexample witness: 1.0 + 2^-24 + 2^-24 */
+    /* 2A. Counterexample from Lean: 1.0 + 2^-24 + 2^-24 */
     float witness[3] = {1.0f, asif_sla_u2f(0x33800000u), asif_sla_u2f(0x33800000u)};
     float w_naive = (witness[0] + witness[1]) + witness[2];
     float w_sum2 = asif_sum2_f32(witness, 3);
@@ -225,7 +214,7 @@ static int test_reproducible_blas(void) {
     double err_dot2 = fabs((double)d_dot2 - d_f64) / fabs(d_f64);
 
     /* 2C. Ozaki-Scheme Exact-Slice GEMM (M=64, N=64, K=256):
-     *     Verify 0 bit diffs across k_tile ∈ {16, 64, 256} AND reversed-K! */
+     *     Verify 0 bit diffs across k_tile ∈ {16, 64, 256} AND reversed-K */
     const int M = 64, GN = 64, K = 256;
     float *A = (float *)malloc((size_t)M * K * sizeof(float));
     float *BT = (float *)malloc((size_t)GN * K * sizeof(float));
@@ -320,7 +309,7 @@ static int test_fft(void) {
     double dft_rel = sqrt(dft_err_num / dft_err_den);
     free(re_d); free(im_d); free(re0_d); free(im0_d);
 
-    /* 3B. Canonical N=4096 FFT + Parseval + IFFT roundtrip + timing */
+    /* 3B. N=4096 FFT + Parseval + IFFT roundtrip + timing */
     const int N = 4096;
     float *re = (float *)malloc((size_t)N * sizeof(float));
     float *im = (float *)malloc((size_t)N * sizeof(float));

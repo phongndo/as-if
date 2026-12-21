@@ -1,10 +1,9 @@
-// Exact elimination of `1.0 / sqrt(x) <pred> C` comparisons in ordinary
-// IEEE-754 LLVM IR (no fast-math flags required!).
+// Rewrite `1.0 / sqrt(x) <pred> C` to comparisons of x. This matches ordinary fdiv and
+// llvm.sqrt with their two roundings, so it needs no math contract. Fast-math declines.
 //
-// Grounded in `AsIf/Optimizations/RsqrtCR.lean` (exact 2-rounding semantics of
-// `RN(1.0 / RN(sqrt(x)))`, including double-rounding cutpoints and signed-zero
-// behavior: `1.0 / sqrt(+0.0) = +Inf`, `1.0 / sqrt(-0.0) = -Inf`,
-// `1.0 / sqrt(x < 0) = NaN`, `1.0 / sqrt(+Inf) = +0.0`).
+// AsIf/Optimizations/RsqrtCR.lean covers `RN(1.0 / RN(sqrt(x)))`. Special values:
+// `1.0 / sqrt(+0.0) = +Inf`, `1.0 / sqrt(-0.0) = -Inf`, `1.0 / sqrt(x < 0) = NaN`,
+// `1.0 / sqrt(+Inf) = +0.0`.
 #ifndef AS_IF_LLVM_RSQRT_H
 #define AS_IF_LLVM_RSQRT_H
 
@@ -30,8 +29,7 @@ namespace rsqrt_detail {
 
 // Exact IEEE-754 evaluation of RN(1.0 / RN(sqrt(x))) for positive finite/Inf
 // magnitude `mag` in binary32 or binary64.
-// Uses native IEEE-754 sqrt + div (exact per IEEE-754 §4.3 — both operations
-// are required correctly rounded in hardware!) verified against APFloat.
+// Uses host sqrt and division, which IEEE 754 requires to be correctly rounded.
 static inline double evalRsqrtPosF64(uint64_t mag) {
   double x = 0.0;
   std::memcpy(&x, &mag, 8);
@@ -51,7 +49,7 @@ static inline float evalRsqrtPosF32(uint32_t mag) {
 //   strict=true:  g(m) <  C
 // Since g(m) is monotone non-increasing on m in [1, infMag] with g(infMag) = 0.0,
 // and C > 0 finite, the set {m : g(m) <= C} (and {m : g(m) < C}) is always a
-// nonempty suffix [M, infMag]!
+// nonempty suffix [M, infMag]
 static inline uint64_t searchRsqrtCut(const fltSemantics &Sem, const APFloat &C,
                                       bool Strict) {
   bool IsF32 = (&Sem == &APFloat::IEEEsingle());
@@ -191,7 +189,7 @@ static inline bool foldRsqrt(FCmpInst &Cmp) {
     Res = B.getTrue();
     break;
   case FCmpInst::FCMP_ORD:
-    // g(x) is ordered iff x >= 0.0 (both +0.0 and -0.0 satisfy fcmp oge 0.0!).
+    // g(x) is ordered iff x >= 0.0 (both +0.0 and -0.0 satisfy fcmp oge 0.0).
     Res = B.CreateFCmpOGE(X, Zero, "asif.rsq.ord");
     break;
   case FCmpInst::FCMP_OLT:
@@ -230,7 +228,7 @@ static inline bool foldRsqrt(FCmpInst &Cmp) {
   }
   case FCmpInst::FCMP_ONE: {
     // g(x) != C iff (x >= 0.0) && !(XLo <= x < XHi)
-    // Both +0.0 (+Inf != C) and -0.0 (-Inf != C) are TRUE!
+    // Both +0.0 (+Inf != C) and -0.0 (-Inf != C) are TRUE
     Value *Ord = B.CreateFCmpOGE(X, Zero, "asif.rsq.ge0");
     if (MagLo >= MagHi) {
       Res = Ord;

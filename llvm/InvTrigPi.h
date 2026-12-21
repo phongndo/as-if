@@ -1,9 +1,10 @@
-// Exact elimination of `asinpif(x) <pred> C`, `acospif(x) <pred> C`, `atanpif(x) <pred> C`,
-// and their `as_if_*_cr` counterparts in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/InvTrigPiCompare.lean` and our zero-extra-LUT pure-FP32
-// 0-ULP `as_if_asinpif_cr` / `as_if_acospif_cr` / `as_if_atanpif_cr` kernels (verified
-// 0 / 12.88B against C23 CORE-MATH, beating `binary64` on `atanpi(±0x3f693531)`!).
+// Rewrite `asinpif`, `acospif` and `atanpif` comparisons with a constant to comparisons
+// of x. Also matches the `as_if_*_cr` names.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{asin,acos,atan}pif_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 #ifndef AS_IF_LLVM_INVTRIGPI_H
 #define AS_IF_LLVM_INVTRIGPI_H
 

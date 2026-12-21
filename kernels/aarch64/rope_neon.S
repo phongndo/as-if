@@ -9,9 +9,9 @@
  *   x3 = s      (4*n_vec4 floats, sine table)
  *   x4 = n_vec4 (number of 4-float NEON vectors)
  *
- * Strictly unfused (`fmul` + `fsub` / `fadd`, NO FMA contraction)!
- * Decoded from raw bytes in `AsIf/AArch64/RoPENEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/RoPE.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/RoPERVV.lean`).
+ * No FMA contraction (`fmul` + `fsub` / `fadd`).
+ * Byte proof: AsIf/AArch64/RoPENEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

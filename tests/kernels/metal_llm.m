@@ -280,12 +280,12 @@ int main(int argc, char **argv) {
         id<MTLComputePipelineState> pso_q4_q8_4 = make_pso(dev, lib, "q4_q8_linear4_kernel");
         id<MTLComputePipelineState> pso_q4_nv   = make_pso(dev, lib, "q4_q8_naive_f32_kernel");
 
-        /* Exact canonical hashes verified on Zen 5 AVX-512 + 2-Pass Global Reference! */
+        /* Digests recorded from the AVX-512 build */
         const uint64_t kZen5SoftmaxHash = 0x5c53b4e5dc8cbbfcULL;
         const uint64_t kZen5AttnHash    = 0xb3fbe944e7cd576dULL;
         const uint32_t N = 2048, D = 128, B = 64;
 
-        /* 1. Cross-silicon + Batch-invariance verification (B=1 vs B=64) */
+        /* 1. Compare with the recorded digests, and B=1 with B=64 */
         id<MTLBuffer> bs = [dev newBufferWithLength:(size_t)B * N * 4 options:MTLResourceStorageModeShared];
         id<MTLBuffer> bv = [dev newBufferWithLength:(size_t)B * N * D * 4 options:MTLResourceStorageModeShared];
         id<MTLBuffer> bo_sm = [dev newBufferWithLength:(size_t)B * N * 4 options:MTLResourceStorageModeShared];
@@ -295,7 +295,7 @@ int main(int argc, char **argv) {
         float *scores = (float *)bs.contents;
         float *V = (float *)bv.contents;
         for (uint32_t b = 0; b < B; b++) {
-            /* Row 0 uses the exact canonical Zen 5 seed! */
+            /* Row 0 uses the seed of the CPU test */
             uint64_t seed = (b == 0) ? 0x20261219a51f0001ULL : (0x20261219a51f0001ULL + b * 997ULL);
             gen_attention_data(scores + (size_t)b * N, V + (size_t)b * N * D, N, D, seed);
         }
@@ -380,7 +380,7 @@ int main(int argc, char **argv) {
                    map, mas, mas / map);
         }
 
-        /* 3. Bit-Exact 32-Lane Canonical RMSNorm (Llama-3 d=4096, B=1 & B=64, plus B=1024 bench!) */
+        /* 3. 32-lane RMSNorm (Llama-3 d=4096, B=1 & B=64, plus B=1024 bench) */
         {
             const uint32_t RD = 4096, RB = 64, RB_BENCH = 1024;
             const float eps = 1e-5f;
@@ -443,7 +443,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* 4. Bit-Exact Q4_0 x Q8_0 Quantized LLM Linear Layer (M=1024, K=4096, B=1 & B=16, bench B=64!) */
+        /* 4. Q4_0 x Q8_0 projection (M=1024, K=4096, B=1 & B=16, bench B=64) */
         {
             const uint32_t QM = 1024, QK = 4096, QNB = QK / 32, QB = 16, QB_BENCH = 64;
             id<MTLBuffer> bwsc = [dev newBufferWithLength:(size_t)QM * QNB * 4 options:MTLResourceStorageModeShared];

@@ -1,12 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-acosh` Pass (`llvm/Acosh.h`).
- *
- * Sweeps ALL 2^32 binary32 inputs x 10 compiled LLVM 23 kernels = 42,949,672,960
- * checks (including exact zero/inf preimages, non-negativity, unordered NaN
- * domain handling, BOTH 150-digit binary64 trap thresholds 0x4254d1f9/0x42845a89,
- * and the 3rd NVIDIA CUDA FP64 TMD bug threshold 0x422e4a21 at x = 0x5e68984e)
- * against our pure-FP32 0-ULP `as_if_acoshf_cr`.
+/* Compare 10 predicates compiled with the pass `as-if-acosh` (llvm/Acosh.h) on every
+ * binary32 input with the scalar as_if_acoshf_cr. This tests the pass, not the accuracy of
+ * the scalar reference. Includes the zero and infinity preimages, NaN below 1 and three
+ * thresholds next to double-rounding inputs: 0x4254d1f9, 0x42845a89 and 0x422e4a21 (x =
+ * 0x5e68984e). Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -23,9 +19,9 @@ __attribute__((noinline)) int k_acosh_eq_0(float x)      { return acoshf(x) == 0
 __attribute__((noinline)) int k_acosh_lt_0(float x)      { return acoshf(x) <  0.0f; }
 __attribute__((noinline)) int k_acosh_eq_inf(float x)    { return acoshf(x) == INFINITY; }
 __attribute__((noinline)) int k_acosh_not_le_2(float x)  { return !(acoshf(x) <= 2.0f); }
-__attribute__((noinline)) int k_acosh_ge_trap1(float x)  { return acoshf(x) >= 53.20505142211914f; } /* 0x4254d1f9! */
-__attribute__((noinline)) int k_acosh_ge_trap2(float x)  { return acoshf(x) >= 66.17682647705078f; } /* 0x42845a89! */
-__attribute__((noinline)) int k_acosh_le_tmd(float x)    { return acoshf(x) <= 43.572391510009766f; } /* 0x422e4a21! */
+__attribute__((noinline)) int k_acosh_ge_trap1(float x)  { return acoshf(x) >= 53.20505142211914f; } /* 0x4254d1f9 */
+__attribute__((noinline)) int k_acosh_ge_trap2(float x)  { return acoshf(x) >= 66.17682647705078f; } /* 0x42845a89 */
+__attribute__((noinline)) int k_acosh_le_tmd(float x)    { return acoshf(x) <= 43.572391510009766f; } /* 0x422e4a21 */
 
 __attribute__((noinline)) int k_bench_acosh_asif(const float *a, int n) {
     int c = 0;

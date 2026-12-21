@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_cmul_conj16_avx512`
- * (76-byte raw ELF `.text`, 21st Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_cmul_conj16_avx512` (76 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -56,7 +55,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* CE: FMA contraction breaks Hermitian self-product realness Im(z * conj(z)) = 0! */
+    /* CE: FMA contraction breaks Hermitian self-product realness Im(z * conj(z)) = 0 */
     float hr[16], hi[16], fr[16], fi[16];
     float a = u2f(0x3f800001u), b = u2f(0x3f800003u);
     for (int i = 0; i < 16; ++i) { hr[i] = a; hi[i] = b; fr[i] = a; fi[i] = b; }

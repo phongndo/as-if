@@ -1,10 +1,10 @@
-// Exact elimination of `exp2m1f(x) <pred> C`, `as_if_exp2m1f_cr(x) <pred> C`,
-// `log2p1f(x) <pred> C`, and `as_if_log2p1f_cr(x) <pred> C` comparisons in
-// ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/Exp2m1Log2p1Compare.lean` and our zero-extra-LUT
-// pure-FP32 0-ULP `as_if_exp2m1f_cr` / `as_if_log2p1f_cr` kernels (verified
-// 0 / 4,294,967,296 against C23 CORE-MATH, beating `binary64` on `0x4ebd09e3`).
+// Rewrite `exp2m1f(x) <pred> C` and `log2p1f(x) <pred> C` to comparisons of x. Also
+// matches `as_if_{exp2m1,log2p1}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{exp2m1,log2p1}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/Exp2m1Log2p1Compare.lean.
+// They take the function values as given.
 #ifndef AS_IF_LLVM_EXP2M1LOG2P1_H
 #define AS_IF_LLVM_EXP2M1LOG2P1_H
 

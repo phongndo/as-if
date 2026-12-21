@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic LayerNorm Pass-3
- * Exact Affine Normalization (`as_if_ln_affine_rvv_step`), completing all 3 passes
- * of LayerNorm in decoded raw ELF across 3 ISAs!
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic LayerNorm Pass-3
+ * Exact Affine Normalization (`as_if_ln_affine_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_ln_affine_rvv_step(float *out, const float *x, const float *gamma,
@@ -9,11 +8,11 @@
  *
  *   a0 = out, a1 = x, a2 = gamma, a3 = beta, a4 = n, fa0 = mu, fa1 = inv_std.
  *
- * For active vl = min(n, vlmax), computes strictly unfused:
+ * For the vl <= min(n, VLMAX) that vsetvli returns, computes without FMA contraction:
  *   out[i] = fadd32(fmul32(fmul32(fsub32(x[i], mu), inv_std), gamma[i]), beta[i])
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/LayerNormAffineRVV.lean` for arbitrary
- * VLEN >= 128 and proved bit-identical to x86-64 AVX-512F and ARM64 NEON.
+ * Byte proof: AsIf/RISCV/LayerNormAffineRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_ln_affine_rvv_step

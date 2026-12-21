@@ -50,7 +50,7 @@ int main(int argc, char **argv) {
     int witness_ok = (f2u(ws[0]) == 0x3f800000u && f2u(we[0]) == 0x33800000u &&
                       f2u(ws2[0]) == 0x3f800000u && f2u(we2[0]) == 0x33800000u);
 
-    /* 2. Canonical 2048-element differential test + exact double-precision sum check + FNV-1a hash */
+    /* 2. 2048-element differential test + exact double-precision sum check + FNV-1a hash */
     enum { N = 2048 };
     float a[N], b[N], s_out[N], e_out[N];
     uint32_t rng = 0x32323232u;

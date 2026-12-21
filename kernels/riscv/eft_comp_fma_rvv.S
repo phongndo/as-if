@@ -1,5 +1,5 @@
 /* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Ogita-Rump-Oishi Dot2
- * Compensated Multiply-Accumulate Step (`as_if_eft_comp_fma_rvv_step`, Pillar #34!).
+ * Compensated Multiply-Accumulate Step (`as_if_eft_comp_fma_rvv_step`).
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_eft_comp_fma_rvv_step(float *s_io, float *c_io, const float *a, const float *b, size_t n);
@@ -8,10 +8,10 @@
  *   a1 = c_io (in-place error accumulator c <- c + (pi + sig) for vl = min(n, vlmax))
  *   a2 = a
  *   a3 = b
- *   a4 = n    (active element count; holds for ALL VLEN >= 128!)
+ *   a4 = n    (active element count; any VLEN >= 128)
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/EFTCompFMARVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/EFTCompFMA.lean`) and ARM64 NEON (`AsIf/AArch64/EFTCompFMANEON.lean`).
+ * Byte proof: AsIf/RISCV/EFTCompFMARVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_eft_comp_fma_rvv_step

@@ -1,13 +1,12 @@
-// Exact elimination of `expm1f(x) <pred> C`, `as_if_expm1f_cr(x) <pred> C`,
-// `log1pf(x) <pred> C`, and `as_if_log1pf_cr(x) <pred> C` comparisons in
-// ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/Expm1Log1pCompare.lean` (total monotone with
-// finite lower saturation plateau `expm1f(x) == -1.0f` for `x <= -17.328680f`
-// and `ShiftedPoleMonotone` for `log1pf` on `[-1.0f, +Inf]` with `-1.0f -> -Inf`,
-// `+Inf -> +Inf`, `x < -1.0f -> NaN`, and all 9 `binary64` double-rounding traps
-// resolved at 130 decimal digits) and our zero-extra-LUT pure-FP32 0-ULP
-// `as_if_expm1f_cr` / `as_if_log1pf_cr`.
+// Rewrite `expm1f(x) <pred> C` and `log1pf(x) <pred> C` to comparisons of x. Also matches
+// `as_if_{expm1,log1p}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{expm1,log1p}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/Expm1Log1pCompare.lean.
+// They take the function values as given.
+// expm1 rounds to -1 for x <= -17.328680. log1p increases on [-1, +Inf] with
+// log1p(-1) = -Inf and returns NaN below -1.
 #ifndef AS_IF_LLVM_EXPM1LOG1P_H
 #define AS_IF_LLVM_EXPM1LOG1P_H
 

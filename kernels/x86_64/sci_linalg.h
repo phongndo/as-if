@@ -2,19 +2,13 @@
 #define AS_IF_SCI_LINALG_H
 
 /*
- * Deterministic Training & Scientific Linear Algebra Kernels (`as-if`).
- *
- * Strictly IEEE-754 binary32 canonical semantics with zero FP-contraction
- * variance and zero vendor libm drift:
- *   1. Power-of-Two FlashAttention Backward Pass (dQ, dK, dV)
- *      - Tiled (Br=16, Bc=16) bit-exact match to dense 2-pass backward
- *      - Matches AsIf/Optimizations/SciLinAlg.lean
- *   2. Reproducible BLAS:
- *      - Dot2 (Ogita-Rump-Oishi EFT compensated binary32 dot product)
- *      - Ozaki-Scheme Exact Integer-Slice GEMM (K-tile & thread invariant)
- *   3. Bit-Exact Cooley-Tukey Radix-2 FFT (using 0-ULP as_if_sincosf_cr twiddles)
- *   4. Deterministic Cholesky (POTRF) & Triangular Solve (TRSM)
- *      (canonical pairwise tree dots + 0-ULP pure-FP32 as_if_rsqrtf_cr_scalar)
+ * Training and linear algebra kernels in uncontracted binary32 with a fixed operation
+ * order and no libm call (docs/sci-linalg.md, docs/training-audit.md):
+ *   1. Attention backward pass (dQ, dK, dV), dense and tiled 16 x 16
+ *      (AsIf/Optimizations/SciLinAlg.lean)
+ *   2. Dot2 compensated dot product and integer-slice GEMM
+ *   3. Radix-2 FFT with as_if_sincosf_cr twiddles
+ *   4. Cholesky and triangular solve with pairwise dots and as_if_rsqrtf_cr_scalar
  */
 
 #include <math.h>
@@ -132,7 +126,7 @@ static inline float asif_sla_tree_dot(const float *a, const float *b, size_t n) 
  * Forward saves exact integer max exponent L_e[i] and scaled denominator L_d[i].
  * Backward recomputes P[i, j] identically in (Br=16, Bc=16) tiles vs dense,
  * reducing dQ along Bc=16 tiles and dK/dV along Br=16 tiles in canonical order
- * so tiled backward == dense 2-pass backward with 0 bit differences!
+ * so tiled backward == dense 2-pass backward with 0 bit differences
  */
 
 static inline void asif_flash_pow2_fwd_causal(
@@ -299,7 +293,7 @@ static inline void asif_flash_pow2_bwd_dense_causal(
     free(dS);
 }
 
-/* Tiled O(T) memory FlashAttention-2 style backward (Br=16, Bc=16), bit-exact == dense! */
+/* Tiled backward pass (Br=16, Bc=16) in the order of the dense version, O(T) memory */
 static inline void asif_flash_pow2_bwd_tiled_causal(
     const float *Q, const float *K, const float *V,
     const float *O, const float *dO,
@@ -321,10 +315,10 @@ static inline void asif_flash_pow2_bwd_tiled_causal(
     memset(dK, 0, (size_t)T * 64 * sizeof(float));
     memset(dV, 0, (size_t)T * 64 * sizeof(float));
 
-    /* Outer loop over K/V tile tj (Bc=16), inner loop over Q tile ti (Br=16) in ascending order!
-     * Notice: for each (i, d), tj visits 0, 1, ..., floor(i/16) in exact ascending order!
-     * And for each (j, d), ti visits floor(j/16), ..., n_tiles-1 in exact ascending order!
-     * Therefore BOTH dQ AND (dK, dV) see the EXACT SAME tile accumulation order as dense! */
+    /* Outer loop over K/V tile tj (Bc=16), inner loop over Q tile ti (Br=16) in ascending order
+     * Notice: for each (i, d), tj visits 0, 1, ..., floor(i/16) in exact ascending order
+     * And for each (j, d), ti visits floor(j/16), ..., n_tiles-1 in exact ascending order
+     * Therefore both dQ AND (dK, dV) see the exact SAME tile accumulation order as dense */
     for (int tj = 0; tj < n_tiles; ++tj) {
         int j0 = tj * 16;
         for (int ti = tj; ti < n_tiles; ++ti) {
@@ -437,13 +431,12 @@ static inline float asif_sum2_f32(const float *a, size_t n) {
 }
 
 /*
- * Ozaki-Scheme Exact Integer-Slice GEMM (C = A * B^T, A:[M,K], B:[N,K], C:[M,N]).
+ * Integer-slice GEMM after Ozaki (C = A * B^T, A:[M,K], B:[N,K], C:[M,N]).
  *
- * Splits every row of A and row of B into S=4 exact signed 7-bit integer slices
- * (4 * 7 = 28 >= 24 mantissa bits -> ZERO representation loss for every normal FP32
- * within dynamic range 2^21 of the row max!).
- * Inner slice products are accumulated in exact int64_t (or int32_t for K <= 4096),
- * making the result 100% INVARIANT to K-tiling, K-order reversal, and thread count!
+ * Splits each row of A and B into ASIF_OZAKI_SLICES signed slices in [-64, 64] with
+ * units 2^(emax - 5 - 6*s). The last unit is 2^(emax - 29), so an element with exponent
+ * at least emax - 6 is represented exactly and a smaller one is rounded to that unit.
+ * Integer slice sums do not depend on the K tiling or the K order.
  */
 #define ASIF_OZAKI_SLICES 5
 
@@ -499,8 +492,8 @@ static inline void asif_ozaki_free(asif_ozaki_mat_t *m) {
 }
 
 /*
- * Exact integer-slice GEMM with configurable k_tile and reverse_k flag to prove
- * 0-bit-diff invariance under arbitrary K-blocking & summation reversal.
+ * Integer-slice GEMM. k_tile and reverse_k let the tests change the blocking and the
+ * summation order.
  */
 static inline void asif_ozaki_gemm_f32(
     int M, int N, int K,
@@ -521,7 +514,7 @@ static inline void asif_ozaki_gemm_f32(
                 C[(size_t)i * (size_t)N + (size_t)j] = 0.0f;
                 continue;
             }
-            /* Combine the S*S = 16 exact int64 slice dots in canonical (sa, sb) order via Sum2! */
+            /* Combine the S*S integer slice dots in (sa, sb) order with Sum2 */
             float terms[ASIF_OZAKI_SLICES * ASIF_OZAKI_SLICES];
             int tidx = 0;
             for (int sa = 0; sa < ASIF_OZAKI_SLICES; ++sa) {
@@ -562,7 +555,7 @@ static inline void asif_ozaki_gemm_f32(
 }
 
 /* ============================================================================
- * 3. Bit-Exact Cooley-Tukey Radix-2 FFT (with 0-ULP pure-FP32 Twiddles!)
+ * 3. Radix-2 FFT
  * ============================================================================
  */
 
@@ -576,9 +569,8 @@ static inline uint32_t asif_fft_bitrev(uint32_t x, int log2n) {
 }
 
 /*
- * Canonical in-place Radix-2 Cooley-Tukey FFT/IFFT (inverse = 0 -> FFT, 1 -> IFFT).
- * Uses 0-ULP pure-FP32 as_if_sincosf_cr for twiddle factors so EVERY hardware
- * vendor (AMD, Apple, NVIDIA, Google) computes bit-for-bit identical twiddles!
+ * In-place radix-2 FFT/IFFT (inverse = 0 -> FFT, 1 -> IFFT). The twiddles come from
+ * as_if_sincosf_cr instead of a platform library.
  */
 static inline void asif_fft_radix2_f32(float *re, float *im, int N, int inverse) {
     int log2n = 0;
@@ -631,8 +623,7 @@ static inline void asif_fft_radix2_f32(float *re, float *im, int N, int inverse)
 /* ============================================================================
  * 4. Deterministic Cholesky (POTRF) & Triangular Solve (TRSM)
  * ============================================================================
- * Uses canonical pairwise tree dots + 0-ULP pure-FP32 as_if_rsqrtf_cr_scalar
- * (zero vendor sqrt/rsqrt/libm drift!).
+ * Uses pairwise dots and as_if_rsqrtf_cr_scalar.
  */
 
 /* Computes lower-triangular L (row-major N x N) such that L * L^T = A (SPD).
@@ -662,7 +653,7 @@ static inline int asif_cholesky_potrf_f32(
 }
 
 /* Solves L * X = B for R right-hand sides (column-major RHS: B[r * N + i], X[r * N + i]).
- * Each RHS column r is completely independent -> B=1 vs B=64 has 0 bit differences! */
+ * Each RHS column r is completely independent -> B=1 vs B=64 has 0 bit differences */
 static inline void asif_trsm_lower_f32(
     const float *L, const float *inv_diag,
     const float *B, float *X,

@@ -1,11 +1,10 @@
-// Exact elimination of `trigammaf(x)` (for C <= 8.0f), `logndtrf(x)`, `exprelf(x)`,
-// and `logerfcf(x)` comparisons in ordinary IEEE-754 binary32 LLVM IR (zero fast-math,
-// zero libm calls!).
-//
-// Backed by `AsIf/Optimizations/TrigammaCompare.lean` (`trigamma_low_threshold_lt_iff`,
-// `trigamma_high_threshold_neg_refutation`, `global_mono_lt_iff`, `global_antitone_lt_iff`,
-// `logndtr_gt_zero_false`, `exprel_lt_zero_false`) and our 65th–68th zero-extra-LUT
-// pure-FP32 0-ULP kernels (`as_if_{trigammaf,logndtrf,exprelf,logerfcf}_cr`).
+// Rewrite `trigammaf(x)` (for C <= 8.0f), `logndtrf(x)`, `exprelf(x)` and `logerfcf(x)`
+// comparisons with a constant to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{trigamma,logndtr,exprel,logerfc}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 #ifndef AS_IF_LLVM_TRIGAMMA_H
 #define AS_IF_LLVM_TRIGAMMA_H
 
@@ -58,7 +57,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *Src, Kind K,
         0x00000000u, 0x7f800000u, /*Increasing=*/false,
         [&](uint32_t u) { return as_if_trigammaf_cr(asif_mc_u2f(u)); }, P, C, Raw);
     // On [0x80000000, 0xff7fffff] (all finite negative x + -0.0f):
-    // trigammaf(x) > 5*pi^2/6 > 8.22467 > 8.0f >= C, so it is strictly > C everywhere!
+    // trigammaf(x) > 5*pi^2/6 > 8.22467 > 8.0f >= C, so it is strictly > C everywhere
     if (evalPred(P, 9.0f, C))
       Raw.push_back({0x80000000u, 0xff7fffffu});
     // At x = -Inf (0xff800000): trigammaf(-Inf) = NaN => ordered predicates are always false.

@@ -8,7 +8,7 @@
  *   a1 = b       (const float *, n elements)
  *   a2 = sum_io  (float *, n elements: in-place s -> sNew)
  *   a3 = err_io  (float *, n elements: in-place c -> cNew)
- *   a4 = n       (active element count <= VLMAX; holds for ALL VLEN >= 128!)
+ *   a4 = n       (active element count <= VLMAX; any VLEN >= 128)
  *
  * Hardware FMA TwoProd followed by TwoSum. A residual may underflow.
  * See AsIf/RISCV/VectorLength.lean for the active-lane and memory theorem,

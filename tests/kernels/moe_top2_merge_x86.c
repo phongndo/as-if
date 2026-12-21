@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_moe_top2_merge16_avx512`
- * (52-byte raw ELF `.text`, 17th Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_moe_top2_merge16_avx512` (52 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -71,7 +70,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-ISA verification + FNV-1a hash */
+    /* 2. 2,048-element check + FNV-1a hash */
     enum { N = 2048 };
     float dst[N], e0[N], e1[N], ref[N];
     float w0 = u2f(0x3f23d70au); /* 0.64 (top-1 router gate) */

@@ -1,13 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-erfc` Pass (`llvm/Erfc.h`).
- *
- * Sweeps ALL 2^32 binary32 inputs x 10 compiled LLVM 23 kernels = 42,949,672,960
- * checks (including antitone p-value test erfcf(x) < 0.05f, subnormal tail
- * erfcf(x) < 1e-40f, finite upper plateau == 2.0f, finite lower plateau == 0.0f,
- * out-of-range < 0.0f and > 2.0f, unordered NaN handling, and the 150-digit
- * binary64 double-rounding trap threshold 0x3f800085 at x = 0xb76c9f62)
- * against our pure-FP32 0-ULP `as_if_erfcf_cr`.
+/* Compare 10 predicates compiled with the pass `as-if-erfc` (llvm/Erfc.h) on every
+ * binary32 input with the scalar as_if_erfcf_cr. This tests the pass, not the accuracy of
+ * the scalar reference. Includes both plateaus, thresholds outside the range, a subnormal
+ * threshold, unordered predicates and the threshold 0x3f800085 next to the double-rounding
+ * input 0xb76c9f62. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -25,7 +20,7 @@ __attribute__((noinline)) int k_erfc_lt_0(float x)     { return erfcf(x) <  0.0f
 __attribute__((noinline)) int k_erfc_gt_2(float x)     { return erfcf(x) >  2.0f; }
 __attribute__((noinline)) int k_erfc_lt_sub(float x)   { return erfcf(x) <  1e-40f; }
 __attribute__((noinline)) int k_erfc_not_le_05(float x){ return !(erfcf(x) <= 0.5f); }
-__attribute__((noinline)) int k_erfc_le_trap(float x)  { return erfcf(x) <= 1.0000158548355103f; } /* 0x3f800085! */
+__attribute__((noinline)) int k_erfc_le_trap(float x)  { return erfcf(x) <= 1.0000158548355103f; } /* 0x3f800085 */
 __attribute__((noinline)) int k_erfc_ne_1(float x)     { return erfcf(x) != 1.0f; }
 
 __attribute__((noinline)) int k_bench_erfc_pval_asif(const float *a, int n) {

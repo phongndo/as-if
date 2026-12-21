@@ -26,7 +26,7 @@ typedef struct {
     float *K_blocks;        /* [max_blocks][n_layers][n_heads_kv][block_size][64] */
     float *V_blocks;        /* [max_blocks][n_layers][n_heads_kv][block_size][64] */
     int32_t *refcount;      /* [max_blocks]: 0 = free, 1 = private, >1 = shared CoW */
-    int32_t *free_order;    /* allocation order (can be scrambled to test fragmentation!) */
+    int32_t *free_order;    /* allocation order (can be scrambled to test fragmentation) */
     size_t free_cursor;
 } AsIfPagedKVPool;
 
@@ -186,7 +186,7 @@ static inline int asif_paged_fork_prefix(AsIfPagedKVPool *P,
 
 /* Write one token's K/V across all KV heads for layer `layer` at logical position `pos`.
  * Caller must call `asif_paged_ensure_writable_block(P, S, pos / P->block_size)` once
- * before writing layers 0..n_layers-1 for that token position! */
+ * before writing layers 0..n_layers-1 for that token position */
 static inline void asif_paged_write_kv_layer(AsIfPagedKVPool *P,
                                              const AsIfPagedSeq *S,
                                              size_t layer,

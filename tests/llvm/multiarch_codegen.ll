@@ -83,7 +83,7 @@ declare float @gumbel_cdff(float) #0
 declare float @sechf(float) #0
 declare float @llvm.fabs.f32(float) #0
 
-; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd!)
+; sigmoid(x) > 0.8f  -->  single exact ordered comparison (zero expf/fdiv/fadd)
 define i1 @sigmoid_gt_08(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sigmoid_gt_08
 ; NVPTX-NOT:   expf
@@ -108,7 +108,7 @@ define i1 @sigmoid_gt_08(float %x) {
   ret i1 %r
 }
 
-; tanhf(x) > 0.5f  -->  single exact ordered comparison (zero tanhf!)
+; tanhf(x) > 0.5f  -->  single exact ordered comparison (zero tanhf)
 define i1 @tanh_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_gt_half
 ; NVPTX-NOT:   tanhf
@@ -130,7 +130,7 @@ define i1 @tanh_gt_half(float %x) {
   ret i1 %r
 }
 
-; erff(x) > 0.5f  -->  single exact ordered comparison (zero erff!)
+; erff(x) > 0.5f  -->  single exact ordered comparison (zero erff)
 define i1 @erf_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erf_gt_half
 ; NVPTX-NOT:   erff
@@ -152,7 +152,7 @@ define i1 @erf_gt_half(float %x) {
   ret i1 %r
 }
 
-; expf(x) > 0.5f  -->  single exact ordered comparison (zero expf on every target!)
+; expf(x) > 0.5f  -->  single exact ordered comparison (zero expf on every target)
 define i1 @exp_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp_gt_half
 ; NVPTX-NOT:   expf
@@ -174,7 +174,7 @@ define i1 @exp_gt_half(float %x) {
   ret i1 %r
 }
 
-; logf(x) > -1.0f  -->  single exact ordered comparison (zero logf, auto-excludes x < 0!)
+; logf(x) > -1.0f  -->  single exact ordered comparison (zero logf, auto-excludes x < 0)
 define i1 @log_gt_neg1(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log_gt_neg1
 ; NVPTX-NOT:   logf
@@ -196,7 +196,7 @@ define i1 @log_gt_neg1(float %x) {
   ret i1 %r
 }
 
-; cbrtf(x) < 2.0f  -->  single exact ordered comparison (zero libm call on every target!)
+; cbrtf(x) < 2.0f  -->  single exact ordered comparison (zero libm call on every target)
 define i1 @cbrt_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cbrt_lt_two
 ; NVPTX-NOT:   cbrtf
@@ -218,7 +218,7 @@ define i1 @cbrt_lt_two(float %x) {
   ret i1 %r
 }
 
-; hypotf(x, y) < 1.0f  -->  branchless exact binary64 Sterbenz (zero hypotf, zero sqrt!)
+; hypotf(x, y) < 1.0f  -->  branchless exact binary64 Sterbenz (zero hypotf, zero sqrt)
 define i1 @hypot_lt_one(float %x, float %y) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) hypot_lt_one
 ; NVPTX-NOT:   hypotf
@@ -249,7 +249,7 @@ define i1 @hypot_lt_one(float %x, float %y) {
   ret i1 %r
 }
 
-; atanf(x) < 1.0f  -->  single exact ordered comparison (zero atanf on every target!)
+; atanf(x) < 1.0f  -->  single exact ordered comparison (zero atanf on every target)
 define i1 @atan_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atan_lt_one
 ; NVPTX-NOT:   atanf
@@ -271,7 +271,7 @@ define i1 @atan_lt_one(float %x) {
   ret i1 %r
 }
 
-; asinf(x) < 1.0f  -->  domain-guarded closed interval [-1.0, k] (zero asinf on every target!)
+; asinf(x) < 1.0f  -->  domain-guarded closed interval [-1.0, k] (zero asinf on every target)
 define i1 @asin_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asin_lt_one
 ; NVPTX-NOT:   asinf
@@ -294,7 +294,7 @@ define i1 @asin_lt_one(float %x) {
   ret i1 %r
 }
 
-; acosf(x) < 1.0f  -->  antitone domain-guarded closed interval [k, +1.0] (zero acosf on every target!)
+; acosf(x) < 1.0f  -->  antitone domain-guarded closed interval [k, +1.0] (zero acosf on every target)
 define i1 @acos_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acos_lt_one
 ; NVPTX-NOT:   acosf
@@ -317,7 +317,7 @@ define i1 @acos_lt_one(float %x) {
   ret i1 %r
 }
 
-; sinhf(x) < 2.0f  -->  single exact ordered comparison (zero sinhf on every target!)
+; sinhf(x) < 2.0f  -->  single exact ordered comparison (zero sinhf on every target)
 define i1 @sinh_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sinh_lt_two
 ; NVPTX-NOT:   sinhf
@@ -339,7 +339,7 @@ define i1 @sinh_lt_two(float %x) {
   ret i1 %r
 }
 
-; coshf(x) < 2.0f  -->  even-unimodal fabs + single compare (zero coshf on every target!)
+; coshf(x) < 2.0f  -->  even-unimodal fabs + single compare (zero coshf on every target)
 define i1 @cosh_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cosh_lt_two
 ; NVPTX-NOT:   coshf
@@ -364,7 +364,7 @@ define i1 @cosh_lt_two(float %x) {
   ret i1 %r
 }
 
-; asinhf(x) < 2.0f  -->  single exact ordered comparison (zero asinhf on every target!)
+; asinhf(x) < 2.0f  -->  single exact ordered comparison (zero asinhf on every target)
 define i1 @asinh_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asinh_lt_two
 ; NVPTX-NOT:   asinhf
@@ -386,7 +386,7 @@ define i1 @asinh_lt_two(float %x) {
   ret i1 %r
 }
 
-; atanhf(x) < 2.0f  -->  pole-domain closed interval [-1.0, k] (zero atanhf on every target!)
+; atanhf(x) < 2.0f  -->  pole-domain closed interval [-1.0, k] (zero atanhf on every target)
 define i1 @atanh_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atanh_lt_two
 ; NVPTX-NOT:   atanhf
@@ -409,7 +409,7 @@ define i1 @atanh_lt_two(float %x) {
   ret i1 %r
 }
 
-; expm1f(x) < 2.0f  -->  single exact ordered comparison (zero expm1f on every target!)
+; expm1f(x) < 2.0f  -->  single exact ordered comparison (zero expm1f on every target)
 define i1 @expm1_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) expm1_lt_two
 ; NVPTX-NOT:   expm1f
@@ -431,7 +431,7 @@ define i1 @expm1_lt_two(float %x) {
   ret i1 %r
 }
 
-; log1pf(x) < 2.0f  -->  shifted-pole closed interval [-1.0, k] (zero log1pf on every target!)
+; log1pf(x) < 2.0f  -->  shifted-pole closed interval [-1.0, k] (zero log1pf on every target)
 define i1 @log1p_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log1p_lt_two
 ; NVPTX-NOT:   log1pf
@@ -454,7 +454,7 @@ define i1 @log1p_lt_two(float %x) {
   ret i1 %r
 }
 
-; exp10f(x) < 100.0f  -->  single exact ordered comparison (zero exp10f on every target!)
+; exp10f(x) < 100.0f  -->  single exact ordered comparison (zero exp10f on every target)
 define i1 @exp10_lt_100(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp10_lt_100
 ; NVPTX-NOT:   exp10f
@@ -476,7 +476,7 @@ define i1 @exp10_lt_100(float %x) {
   ret i1 %r
 }
 
-; log10f(x) < 2.0f  -->  signed-zero-pole closed interval [0.0, k] (zero log10f on every target!)
+; log10f(x) < 2.0f  -->  signed-zero-pole closed interval [0.0, k] (zero log10f on every target)
 define i1 @log10_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log10_lt_two
 ; NVPTX-NOT:   log10f
@@ -499,7 +499,7 @@ define i1 @log10_lt_two(float %x) {
   ret i1 %r
 }
 
-; acoshf(x) < 2.0f  -->  lower-bounded closed interval [1.0, k] (zero acoshf on every target!)
+; acoshf(x) < 2.0f  -->  lower-bounded closed interval [1.0, k] (zero acoshf on every target)
 define i1 @acosh_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acosh_lt_two
 ; NVPTX-NOT:   acoshf
@@ -522,7 +522,7 @@ define i1 @acosh_lt_two(float %x) {
   ret i1 %r
 }
 
-; erfcf(x) < 0.05f  -->  antitone single comparison x >= cut (zero erfcf on every target!)
+; erfcf(x) < 0.05f  -->  antitone single comparison x >= cut (zero erfcf on every target)
 define i1 @erfc_lt_005(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfc_lt_005
 ; NVPTX-NOT:   erfcf
@@ -544,7 +544,7 @@ define i1 @erfc_lt_005(float %x) {
   ret i1 %r
 }
 
-; exp2m1f(x) < 2.0f  -->  single exact ordered comparison (zero exp2m1f on every target!)
+; exp2m1f(x) < 2.0f  -->  single exact ordered comparison (zero exp2m1f on every target)
 define i1 @exp2m1_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp2m1_lt_two
 ; NVPTX-NOT:   exp2m1f
@@ -566,7 +566,7 @@ define i1 @exp2m1_lt_two(float %x) {
   ret i1 %r
 }
 
-; log2p1f(x) < 2.0f  -->  shifted-pole interval [-1.0f, cut] (zero log2p1f on every target!)
+; log2p1f(x) < 2.0f  -->  shifted-pole interval [-1.0f, cut] (zero log2p1f on every target)
 define i1 @log2p1_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log2p1_lt_two
 ; NVPTX-NOT:   log2p1f
@@ -588,7 +588,7 @@ define i1 @log2p1_lt_two(float %x) {
   ret i1 %r
 }
 
-; exp10m1f(x) < 9.0f  -->  single exact ordered comparison (zero exp10m1f on every target!)
+; exp10m1f(x) < 9.0f  -->  single exact ordered comparison (zero exp10m1f on every target)
 define i1 @exp10m1_lt_nine(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp10m1_lt_nine
 ; NVPTX-NOT:   exp10m1f
@@ -610,7 +610,7 @@ define i1 @exp10m1_lt_nine(float %x) {
   ret i1 %r
 }
 
-; log10p1f(x) < 1.0f  -->  shifted-pole interval [-1.0f, cut] (zero log10p1f on every target!)
+; log10p1f(x) < 1.0f  -->  shifted-pole interval [-1.0f, cut] (zero log10p1f on every target)
 define i1 @log10p1_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log10p1_lt_one
 ; NVPTX-NOT:   log10p1f
@@ -633,7 +633,7 @@ define i1 @log10p1_lt_one(float %x) {
   ret i1 %r
 }
 
-; asinpif(x) < 0.25f  -->  closed domain interval [-1.0f, cut] (zero asinpif on every target!)
+; asinpif(x) < 0.25f  -->  closed domain interval [-1.0f, cut] (zero asinpif on every target)
 define i1 @asinpi_lt_quarter(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) asinpi_lt_quarter
 ; NVPTX-NOT:   asinpif
@@ -656,7 +656,7 @@ define i1 @asinpi_lt_quarter(float %x) {
   ret i1 %r
 }
 
-; acospif(x) < 0.25f  -->  antitone closed interval [cut, +1.0f] (zero acospif on every target!)
+; acospif(x) < 0.25f  -->  antitone closed interval [cut, +1.0f] (zero acospif on every target)
 define i1 @acospi_lt_quarter(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) acospi_lt_quarter
 ; NVPTX-NOT:   acospif
@@ -679,7 +679,7 @@ define i1 @acospi_lt_quarter(float %x) {
   ret i1 %r
 }
 
-; atanpif(x) < 0.25f  -->  single exact ordered comparison (zero atanpif on every target!)
+; atanpif(x) < 0.25f  -->  single exact ordered comparison (zero atanpif on every target)
 define i1 @atanpi_lt_quarter(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) atanpi_lt_quarter
 ; NVPTX-NOT:   atanpif
@@ -701,7 +701,7 @@ define i1 @atanpi_lt_quarter(float %x) {
   ret i1 %r
 }
 
-; softplusf(x) > 1.0f  -->  single exact ordered comparison (zero softplusf on every target!)
+; softplusf(x) > 1.0f  -->  single exact ordered comparison (zero softplusf on every target)
 define i1 @softplus_gt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) softplus_gt_one
 ; NVPTX-NOT:   softplusf
@@ -723,7 +723,7 @@ define i1 @softplus_gt_one(float %x) {
   ret i1 %r
 }
 
-; logsigmoidf(x) < -1.0f  -->  single exact ordered comparison (zero logsigmoidf on every target!)
+; logsigmoidf(x) < -1.0f  -->  single exact ordered comparison (zero logsigmoidf on every target)
 define i1 @logsig_lt_neg1(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logsig_lt_neg1
 ; NVPTX-NOT:   logsigmoidf
@@ -745,7 +745,7 @@ define i1 @logsig_lt_neg1(float %x) {
   ret i1 %r
 }
 
-; normcdff(x) > 0.95f  -->  single exact ordered comparison (zero normcdff on every target!)
+; normcdff(x) > 0.95f  -->  single exact ordered comparison (zero normcdff on every target)
 define i1 @normcdf_gt_095(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) normcdf_gt_095
 ; NVPTX-NOT:   normcdff
@@ -767,7 +767,7 @@ define i1 @normcdf_gt_095(float %x) {
   ret i1 %r
 }
 
-; erfcxf(x) < 0.5f  -->  antitone direction-reversed single compare (zero erfcxf on every target!)
+; erfcxf(x) < 0.5f  -->  antitone direction-reversed single compare (zero erfcxf on every target)
 define i1 @erfcx_lt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfcx_lt_half
 ; NVPTX-NOT:   erfcxf
@@ -789,7 +789,7 @@ define i1 @erfcx_lt_half(float %x) {
   ret i1 %r
 }
 
-; erfinvf(x) > 1.0f  -->  domain-guarded closed interval [k, +1.0] (zero erfinvf on every target!)
+; erfinvf(x) > 1.0f  -->  domain-guarded closed interval [k, +1.0] (zero erfinvf on every target)
 define i1 @erfinv_gt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfinv_gt_one
 ; NVPTX-NOT:   erfinvf
@@ -812,7 +812,7 @@ define i1 @erfinv_gt_one(float %x) {
   ret i1 %r
 }
 
-; normcdfinvf(p) < -2.0f  -->  domain-guarded closed interval [0.0, k] (zero normcdfinvf on every target!)
+; normcdfinvf(p) < -2.0f  -->  domain-guarded closed interval [0.0, k] (zero normcdfinvf on every target)
 define i1 @ndtri_lt_neg2(float %p) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) ndtri_lt_neg2
 ; NVPTX-NOT:   normcdfinvf
@@ -835,7 +835,7 @@ define i1 @ndtri_lt_neg2(float %p) {
   ret i1 %r
 }
 
-; rcbrtf(x) < 1.0f  -->  two-branch signed-zero-exact bit-range compare (zero rcbrtf on every target!)
+; rcbrtf(x) < 1.0f  -->  two-branch signed-zero-exact bit-range compare (zero rcbrtf on every target)
 define i1 @rcbrt_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) rcbrt_lt_one
 ; NVPTX-NOT:   rcbrtf
@@ -857,7 +857,7 @@ define i1 @rcbrt_lt_one(float %x) {
   ret i1 %r
 }
 
-; erfcinvf(x) > 1.0f  -->  domain-guarded closed interval [0.0, k] (zero erfcinvf on every target!)
+; erfcinvf(x) > 1.0f  -->  domain-guarded closed interval [0.0, k] (zero erfcinvf on every target)
 define i1 @erfcinv_gt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) erfcinv_gt_one
 ; NVPTX-NOT:   erfcinvf
@@ -880,7 +880,7 @@ define i1 @erfcinv_gt_one(float %x) {
   ret i1 %r
 }
 
-; lgammaf(|x|) < 2.0f  -->  unimodal single bit-range check (zero lgammaf/fabsf on every target!)
+; lgammaf(|x|) < 2.0f  -->  unimodal single bit-range check (zero lgammaf/fabsf on every target)
 define i1 @lgamma_abs_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lgamma_abs_lt_two
 ; NVPTX-NOT:   lgammaf
@@ -903,7 +903,7 @@ define i1 @lgamma_abs_lt_two(float %x) {
   ret i1 %r
 }
 
-; cyl_bessel_i0f(x) < 2.0f  -->  even monotone bit-range check (zero cyl_bessel_i0f on every target!)
+; cyl_bessel_i0f(x) < 2.0f  -->  even monotone bit-range check (zero cyl_bessel_i0f on every target)
 define i1 @besseli_i0_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besseli_i0_lt_two
 ; NVPTX-NOT:   cyl_bessel_i0f
@@ -925,7 +925,7 @@ define i1 @besseli_i0_lt_two(float %x) {
   ret i1 %r
 }
 
-; cyl_bessel_i0ef(x) < 0.5f  -->  even antitone bit-range check (zero cyl_bessel_i0ef on every target!)
+; cyl_bessel_i0ef(x) < 0.5f  -->  even antitone bit-range check (zero cyl_bessel_i0ef on every target)
 define i1 @besseli_i0e_lt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besseli_i0e_lt_half
 ; NVPTX-NOT:   cyl_bessel_i0ef
@@ -947,7 +947,7 @@ define i1 @besseli_i0e_lt_half(float %x) {
   ret i1 %r
 }
 
-; cyl_bessel_k0f(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k0f!)
+; cyl_bessel_k0f(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k0f)
 define i1 @besselk_k0_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besselk_k0_lt_one
 ; NVPTX-NOT:   cyl_bessel_k0f
@@ -969,7 +969,7 @@ define i1 @besselk_k0_lt_one(float %x) {
   ret i1 %r
 }
 
-; cyl_bessel_k1ef(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k1ef!)
+; cyl_bessel_k1ef(x) < 1.0f  -->  antitone positive-domain bit-range check (zero cyl_bessel_k1ef)
 define i1 @besselk_k1e_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) besselk_k1e_lt_one
 ; NVPTX-NOT:   cyl_bessel_k1ef
@@ -991,7 +991,7 @@ define i1 @besselk_k1e_lt_one(float %x) {
   ret i1 %r
 }
 
-; logitf(x) < 0.0f  -->  monotone [0, 1] domain bit-range check (zero logitf!)
+; logitf(x) < 0.0f  -->  monotone [0, 1] domain bit-range check (zero logitf)
 define i1 @logit_lt_zero(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logit_lt_zero
 ; NVPTX-NOT:   logitf
@@ -1013,7 +1013,7 @@ define i1 @logit_lt_zero(float %x) {
   ret i1 %r
 }
 
-; log1mexpf(x) < -1.0f  -->  monotone [0, +Inf] domain bit-range check (zero log1mexpf!)
+; log1mexpf(x) < -1.0f  -->  monotone [0, +Inf] domain bit-range check (zero log1mexpf)
 define i1 @log1mexp_lt_m1(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log1mexp_lt_m1
 ; NVPTX-NOT:   log1mexpf
@@ -1035,7 +1035,7 @@ define i1 @log1mexp_lt_m1(float %x) {
   ret i1 %r
 }
 
-; trigammaf(x) < 1.0f  -->  single positive-domain tail bit-range check (zero trigammaf!)
+; trigammaf(x) < 1.0f  -->  single positive-domain tail bit-range check (zero trigammaf)
 define i1 @trigamma_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) trigamma_lt_one
 ; NVPTX-NOT:   trigammaf
@@ -1057,7 +1057,7 @@ define i1 @trigamma_lt_one(float %x) {
   ret i1 %r
 }
 
-; logndtrf(x) < -1.0f  -->  global monotone bit-range check (zero logndtrf!)
+; logndtrf(x) < -1.0f  -->  global monotone bit-range check (zero logndtrf)
 define i1 @logndtr_lt_m1(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logndtr_lt_m1
 ; NVPTX-NOT:   logndtrf
@@ -1079,7 +1079,7 @@ define i1 @logndtr_lt_m1(float %x) {
   ret i1 %r
 }
 
-; lambert_w0f(x) < 1.0f  -->  domain-bounded bit-range check (zero lambert_w0f!)
+; lambert_w0f(x) < 1.0f  -->  domain-bounded bit-range check (zero lambert_w0f)
 define i1 @lambertw_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lambertw_lt_one
 ; NVPTX-NOT:   lambert_w0f
@@ -1101,7 +1101,7 @@ define i1 @lambertw_lt_one(float %x) {
   ret i1 %r
 }
 
-; cloglogf(x) < 0.0f  -->  unit-domain bit-range check (zero cloglogf!)
+; cloglogf(x) < 0.0f  -->  unit-domain bit-range check (zero cloglogf)
 define i1 @cloglog_lt_zero(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cloglog_lt_zero
 ; NVPTX-NOT:   cloglogf
@@ -1123,7 +1123,7 @@ define i1 @cloglog_lt_zero(float %x) {
   ret i1 %r
 }
 
-; e1f(x) < 1.0f  -->  positive-domain antitone tail check (zero e1f!)
+; e1f(x) < 1.0f  -->  positive-domain antitone tail check (zero e1f)
 define i1 @e1_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) e1_lt_one
 ; NVPTX-NOT:   e1f
@@ -1145,7 +1145,7 @@ define i1 @e1_lt_one(float %x) {
   ret i1 %r
 }
 
-; seluf(x) > 1.0f  -->  global monotone preimage compare (zero seluf!)
+; seluf(x) > 1.0f  -->  global monotone preimage compare (zero seluf)
 define i1 @selu_gt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) selu_gt_one
 ; NVPTX-NOT:   seluf
@@ -1167,7 +1167,7 @@ define i1 @selu_gt_one(float %x) {
   ret i1 %r
 }
 
-; exp_neg_sqf(x) > 0.5f  -->  even fabs + single compare (zero exp_neg_sqf!)
+; exp_neg_sqf(x) > 0.5f  -->  even fabs + single compare (zero exp_neg_sqf)
 define i1 @exp_neg_sq_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) exp_neg_sq_gt_half
 ; NVPTX-NOT:   exp_neg_sqf
@@ -1192,7 +1192,7 @@ define i1 @exp_neg_sq_gt_half(float %x) {
   ret i1 %r
 }
 
-; logcoshf(x) < 1.0f  -->  even fabs + single compare (zero logcoshf!)
+; logcoshf(x) < 1.0f  -->  even fabs + single compare (zero logcoshf)
 define i1 @logcosh_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) logcosh_lt_one
 ; NVPTX-NOT:   logcoshf
@@ -1217,7 +1217,7 @@ define i1 @logcosh_lt_one(float %x) {
   ret i1 %r
 }
 
-; rsqrt1pf(x) > 0.5f  -->  domain-guarded [-1, k] compare (zero rsqrt1pf!)
+; rsqrt1pf(x) > 0.5f  -->  domain-guarded [-1, k] compare (zero rsqrt1pf)
 define i1 @rsqrt1p_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) rsqrt1p_gt_half
 ; NVPTX-NOT:   rsqrt1pf
@@ -1239,7 +1239,7 @@ define i1 @rsqrt1p_gt_half(float %x) {
   ret i1 %r
 }
 
-; hypot1f(x) < 2.0f  -->  even fabs + single compare (zero hypot1f!)
+; hypot1f(x) < 2.0f  -->  even fabs + single compare (zero hypot1f)
 define i1 @hypot1_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) hypot1_lt_two
 ; NVPTX-NOT:   hypot1f
@@ -1264,7 +1264,7 @@ define i1 @hypot1_lt_two(float %x) {
   ret i1 %r
 }
 
-; tanh_over_xf(x) > 0.5f  -->  even fabs + single compare (zero tanh_over_xf!)
+; tanh_over_xf(x) > 0.5f  -->  even fabs + single compare (zero tanh_over_xf)
 define i1 @tanh_over_x_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_over_x_gt_half
 ; NVPTX-NOT:   tanh_over_xf
@@ -1289,7 +1289,7 @@ define i1 @tanh_over_x_gt_half(float %x) {
   ret i1 %r
 }
 
-; sinh_over_xf(x) < 2.0f  -->  even fabs + single compare (zero sinh_over_xf!)
+; sinh_over_xf(x) < 2.0f  -->  even fabs + single compare (zero sinh_over_xf)
 define i1 @sinh_over_x_lt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sinh_over_x_lt_two
 ; NVPTX-NOT:   sinh_over_xf
@@ -1314,7 +1314,7 @@ define i1 @sinh_over_x_lt_two(float %x) {
   ret i1 %r
 }
 
-; sigmoid_derivf(x) > 0.1f  -->  even fabs + single compare (zero sigmoid_derivf!)
+; sigmoid_derivf(x) > 0.1f  -->  even fabs + single compare (zero sigmoid_derivf)
 define i1 @sigmoid_deriv_gt_01(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sigmoid_deriv_gt_01
 ; NVPTX-NOT:   sigmoid_derivf
@@ -1339,7 +1339,7 @@ define i1 @sigmoid_deriv_gt_01(float %x) {
   ret i1 %r
 }
 
-; tanh_derivf(x) > 0.5f  -->  even fabs + single compare (zero tanh_derivf!)
+; tanh_derivf(x) > 0.5f  -->  even fabs + single compare (zero tanh_derivf)
 define i1 @tanh_deriv_gt_half(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) tanh_deriv_gt_half
 ; NVPTX-NOT:   tanh_derivf
@@ -1364,7 +1364,7 @@ define i1 @tanh_deriv_gt_half(float %x) {
   ret i1 %r
 }
 
-; coshm1f(x) < 1.0f  -->  even fabs + single compare (zero coshm1f!)
+; coshm1f(x) < 1.0f  -->  even fabs + single compare (zero coshm1f)
 define i1 @coshm1_lt_one(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) coshm1_lt_one
 ; NVPTX-NOT:   coshm1f
@@ -1389,7 +1389,7 @@ define i1 @coshm1_lt_one(float %x) {
   ret i1 %r
 }
 
-; lorentz_gammaf(x) > 2.0f  -->  domain-guarded even fabs interval (zero lorentz_gammaf!)
+; lorentz_gammaf(x) > 2.0f  -->  domain-guarded even fabs interval (zero lorentz_gammaf)
 define i1 @lorentz_gamma_gt_two(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) lorentz_gamma_gt_two
 ; NVPTX-NOT:   lorentz_gammaf
@@ -1414,7 +1414,7 @@ define i1 @lorentz_gamma_gt_two(float %x) {
   ret i1 %r
 }
 
-; norm_pdf_f(x) > 0.1f  -->  even fabs + single compare (zero norm_pdf_f!)
+; norm_pdf_f(x) > 0.1f  -->  even fabs + single compare (zero norm_pdf_f)
 define i1 @norm_pdf_gt_01(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) norm_pdf_gt_01
 ; NVPTX-NOT:   norm_pdf_f
@@ -1439,7 +1439,7 @@ define i1 @norm_pdf_gt_01(float %x) {
   ret i1 %r
 }
 
-; log_norm_pdf_f(x) > -2.0f  -->  even fabs + single compare (zero log_norm_pdf_f!)
+; log_norm_pdf_f(x) > -2.0f  -->  even fabs + single compare (zero log_norm_pdf_f)
 define i1 @log_norm_pdf_gt_neg2(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log_norm_pdf_gt_neg2
 ; NVPTX-NOT:   log_norm_pdf_f
@@ -1464,7 +1464,7 @@ define i1 @log_norm_pdf_gt_neg2(float %x) {
   ret i1 %r
 }
 
-; cauchy_cdff(x) < 0.75f  -->  single ordered compare (zero cauchy_cdff!)
+; cauchy_cdff(x) < 0.75f  -->  single ordered compare (zero cauchy_cdff)
 define i1 @cauchy_cdf_lt_075(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cauchy_cdf_lt_075
 ; NVPTX-NOT:   cauchy_cdff
@@ -1486,7 +1486,7 @@ define i1 @cauchy_cdf_lt_075(float %x) {
   ret i1 %r
 }
 
-; cauchy_pdff(x) > 0.1f  -->  even fabs + single compare (zero cauchy_pdff!)
+; cauchy_pdff(x) > 0.1f  -->  even fabs + single compare (zero cauchy_pdff)
 define i1 @cauchy_pdf_gt_01(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) cauchy_pdf_gt_01
 ; NVPTX-NOT:   cauchy_pdff
@@ -1511,7 +1511,7 @@ define i1 @cauchy_pdf_gt_01(float %x) {
   ret i1 %r
 }
 
-; log_cauchy_pdff(x) > -2.0f  -->  even fabs + single compare (zero log_cauchy_pdff!)
+; log_cauchy_pdff(x) > -2.0f  -->  even fabs + single compare (zero log_cauchy_pdff)
 define i1 @log_cauchy_pdf_gt_neg2(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) log_cauchy_pdf_gt_neg2
 ; NVPTX-NOT:   log_cauchy_pdff
@@ -1536,7 +1536,7 @@ define i1 @log_cauchy_pdf_gt_neg2(float %x) {
   ret i1 %r
 }
 
-; laplace_cdff(x) < 0.75f  -->  single ordered compare (zero laplace_cdff!)
+; laplace_cdff(x) < 0.75f  -->  single ordered compare (zero laplace_cdff)
 define i1 @laplace_cdf_lt_075(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) laplace_cdf_lt_075
 ; NVPTX-NOT:   laplace_cdff
@@ -1558,7 +1558,7 @@ define i1 @laplace_cdf_lt_075(float %x) {
   ret i1 %r
 }
 
-; gumbel_cdff(x) > 0.5f  -->  single ordered compare (zero gumbel_cdff!)
+; gumbel_cdff(x) > 0.5f  -->  single ordered compare (zero gumbel_cdff)
 define i1 @gumbel_cdf_gt_05(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) gumbel_cdf_gt_05
 ; NVPTX-NOT:   gumbel_cdff
@@ -1580,7 +1580,7 @@ define i1 @gumbel_cdf_gt_05(float %x) {
   ret i1 %r
 }
 
-; sechf(x) > 0.5f  -->  even fabs + single compare (zero sechf!)
+; sechf(x) > 0.5f  -->  even fabs + single compare (zero sechf)
 define i1 @sech_gt_05(float %x) {
 ; NVPTX-LABEL: .visible .func (.param .b32 func_retval0) sech_gt_05
 ; NVPTX-NOT:   sechf

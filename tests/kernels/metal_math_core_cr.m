@@ -1,10 +1,7 @@
-/* Apple M5 Pro 20-Core Metal 4 GPU Complete 14-Function Zero-FP64 0-ULP Math Core
- * Exhaustive All-2^32 GPU Verification, Apple Metal 4 Builtin Census & GPU-Timestamped Benchmark!
- *
- * Sweeps ALL 2^32 = 4,294,967,296 binary32 inputs per function on physical Metal 4 GPU
- * (which has ZERO FP64 hardware!) in 64M-element unified-memory chunks, checking every
- * single output bit-for-bit against CPU `as_if_*_cr` (12 threads) and counting every
- * single Apple Metal 4 native builtin / naive rounding error across all 2^32 inputs!
+/* Compare the Metal functions in kernels/metal/asif_math_core_cr.metal with the CPU
+ * functions in kernels/x86_64/math_core_cr.h on every binary32 input, count the
+ * differences of the Metal builtins from the same reference, and record GPU timestamps.
+ * This does not test the accuracy of the CPU reference. See docs/math-audit.md.
  */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
@@ -319,7 +316,7 @@ int main(int argc, char **argv) {
             fflush(stdout);
         }
 
-        /* 2. Canonical Cross-Silicon Hash Check for asin/acos (65,536 points in [-1.25, 1.25]) */
+        /* 2. asin and acos digests (65,536 points in [-1.25, 1.25]) */
         const uint32_t HN = 65536u;
         id<MTLBuffer> b_in = [dev newBufferWithLength:(size_t)HN * 4u options:MTLResourceStorageModeShared];
         uint32_t *pin = (uint32_t *)b_in.contents;
@@ -350,7 +347,7 @@ int main(int argc, char **argv) {
             printf("hash %-6s = %016llx\n", FN_NAMES[fid], (unsigned long long)h);
         }
 
-        /* 3. Hardware GPU-Timestamped Compute Benchmark for ALL 14 Functions (4M threads x 16 = 67.1M evals) */
+        /* 3. Hardware GPU-Timestamped Compute Benchmark for all 14 Functions (4M threads x 16 = 67.1M evals) */
         const uint32_t BN = 4u * 1024u * 1024u;
         id<MTLBuffer> b_sink = [dev newBufferWithLength:(size_t)BN * 4u options:MTLResourceStorageModeShared];
         printf("\n=== Physical Apple M5 Pro Metal 4 GPU Throughput (Zero FP64) ===\n");

@@ -11,10 +11,9 @@
  *       uint64_t       n     // %r9:  number of 64-byte chunks
  *   );
  *
- * Reuses each 64-byte weight load (zmm4 = W0, zmm5 = W1) across BOTH tokens
- * (X0, X1), halving weight memory traffic while preserving bit-for-bit identity
- * with 4 independent B=1 VNNI dot products (proved from decoded ELF bytes in
- * AsIf/X86/PackedGemmVNNI.lean and live-pinned via tools/check_text.py).
+ * Reuses each 64-byte weight load (zmm4 = W0, zmm5 = W1) across both tokens
+ * (X0, X1), so each weight is loaded once for two tokens. The integer results equal
+ * four separate VNNI dot products (byte proof: AsIf/X86/PackedGemmVNNI.lean).
  */
     .text
     .globl as_if_vnni_gemm_2x2_loop

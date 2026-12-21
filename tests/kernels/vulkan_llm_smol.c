@@ -408,9 +408,9 @@ int main(int argc, char **argv) {
         s_full(&b_qsc), s_full(&b_qqs), s_full(&b_log), s_full(&bp_llm)
     });
 
-    /* Record TWO reusable command buffers:
+    /* Record two reusable command buffers:
      *   cmd_layers: 30 Transformer layers only (for prompt tokens 0..39)
-     *   cmd_full:   30 Transformer layers + output_norm + tied 49,152-vocab LM head! */
+     *   cmd_full:   30 Transformer layers + output_norm + tied 49,152-vocab LM head */
     VkCommandPoolCreateInfo cplci = {
         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = qfam
     };

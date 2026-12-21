@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Two-Output SwiGLU Bilinear Backward
- * (`as_if_swiglu_bwd16_avx512`, 30th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Two-Output SwiGLU Bilinear Backward
+ * (`as_if_swiglu_bwd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_swiglu_bwd16_avx512(
@@ -8,7 +8,7 @@
  *
  *   rdi = dgate, rsi = dup, rdx = dy, rcx = gate, r8 = up.
  *
- * Computes strictly unfused per-lane bilinear gate-up Jacobian gradients:
+ * Computes the gate-up gradients without FMA contraction:
  *   dgate[k] = fmul32(dy[k], up[k])
  *   dup[k]   = fmul32(dy[k], gate[k])
  */

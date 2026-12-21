@@ -1,15 +1,12 @@
-// Exact elimination of `asinf(x) <pred> C`, `@llvm.asin.f32(x) <pred> C`,
-// `as_if_asinf_cr(x) <pred> C`, `acosf(x) <pred> C`, `@llvm.acos.f32(x) <pred> C`,
-// and `as_if_acosf_cr(x) <pred> C` comparisons in ordinary IEEE-754 binary32 LLVM IR
-// (no fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/AsinAcosCompare.lean` (`DomainMonotone` for `asinf`,
-// `DomainAntitone` for `acosf`) and our zero-LUT, pure-FP32 0-ULP `as_if_asinf_cr` /
-// `as_if_acosf_cr` kernels (`kernels/x86_64/math_core_cr.h`, exhaustively verified
-// 0 / 2^32, beating IEEE-754 binary64 on both `acosf` double-rounding traps).
-//
-// Preserves exact IEEE-754 `NaN` semantics for all `|x| > 1.0f`, `±Inf`, and `NaN`,
-// as well as signed zeros (`-0.0f` / `+0.0f`) across all 14 ordered & unordered predicates!
+// Rewrite `asinf(x) <pred> C` and `acosf(x) <pred> C` to comparisons of x. Also matches
+// the LLVM intrinsics and `as_if_{asin,acos}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{asin,acos}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/AsinAcosCompare.lean.
+// They take the function values as given.
+// asin increases and acos decreases on [-1, 1]. Both return NaN outside. Handles both
+// zeros and the ordered and unordered predicates.
 #ifndef AS_IF_LLVM_ASINACOS_H
 #define AS_IF_LLVM_ASINACOS_H
 

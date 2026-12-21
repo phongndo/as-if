@@ -79,10 +79,10 @@ static void run_fft1024(uint64_t *h_fft, uint64_t *h_psd, float *parseval_err) {
     /* 10 Radix-2 stages: exact cospif/sinpif twiddles + strictly-unfused butterfly */
     for (int len = 2; len <= N; len <<= 1) {
         int half = len >> 1;
-        float inv_half = 1.0f / (float)half; /* exact power-of-two! */
+        float inv_half = 1.0f / (float)half; /* exact power-of-two */
         for (int i = 0; i < N; i += len) {
             for (int k = 0; k < half; ++k) {
-                float ang_pi = -((float)k * inv_half); /* exact dyadic in (-1, 0]! */
+                float ang_pi = -((float)k * inv_half); /* exact dyadic in (-1, 0] */
                 float wr = as_if_cospif_cr(ang_pi);
                 float wi = as_if_sinpif_cr(ang_pi);
                 int u = i + k, v = i + k + half;
@@ -184,7 +184,7 @@ static void run_attention64(uint64_t *h_O, uint64_t *h_dQ, uint64_t *h_dK, uint6
             dO[i * D + k] = lcg_f32(&rng) * 0.5f;
         }
     }
-    const float scale = 0.125f; /* 1 / sqrt(64) exact! */
+    const float scale = 0.125f; /* 1 / sqrt(64) exact */
     const float scale_log2 = asif_mc_u2f(0x3e38aa3bu); /* 0.125 * log2(e) */
 
     /* Forward: causal power-of-two Softmax with exp2f + Dot2 */

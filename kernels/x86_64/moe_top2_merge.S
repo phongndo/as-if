@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Top-2 Mixture-of-Experts Weighted Dispatch Merge
- * (`as_if_moe_top2_merge16_avx512`, 17th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Top-2 Mixture-of-Experts Weighted Dispatch Merge
+ * (`as_if_moe_top2_merge16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_moe_top2_merge16_avx512(float *dst, const float *e0, const float *e1,
@@ -8,7 +8,7 @@
  *   rdi = dst, rsi = e0 (expert-0 output), rdx = e1 (expert-1 output),
  *   xmm0 = w0 (router gate weight 0), xmm1 = w1 (router gate weight 1).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   dst[k] = fadd32(fmul32(w0, e0[k]), fmul32(w1, e1[k]))
  */
     .text

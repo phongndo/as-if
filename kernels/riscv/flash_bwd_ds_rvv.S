@@ -5,9 +5,8 @@
  *
  *   a0 = ds, a1 = p, a2 = dp, a3 = n, fa0 = di
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/FlashBwdDSRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/FlashBwdDS.lean`) and ARM64 NEON (`AsIf/AArch64/FlashBwdDSNEON.lean`)
- * for ALL VLEN >= 128!
+ * Byte proof: AsIf/RISCV/FlashBwdDSRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_flash_bwd_ds_rvv_step

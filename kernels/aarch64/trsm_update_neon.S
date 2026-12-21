@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Triangular Solve / Cholesky Row-Update Loop
- * (`as_if_trsm_update_neon_loop`, 11th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Triangular Solve / Cholesky Row-Update Loop
+ * (`as_if_trsm_update_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_trsm_update_neon_loop(float *a, const float *b, size_t n_blocks, float scale);
@@ -7,7 +7,7 @@
  *   x0 = a (in-place, 4*n_blocks floats), x1 = b, x2 = n_blocks, s0 = scale.
  *   Uses only caller-saved v0..v2 (preserves all AAPCS64 v8..v15 and x19..x29).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   a[k] = fsub32(a[k], fmul32(scale, b[k]))
  */
 #if defined(__APPLE__)

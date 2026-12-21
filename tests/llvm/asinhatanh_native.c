@@ -1,15 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-asinh-atanh` Pass (`llvm/AsinhAtanh.h`).
- *
- * Compiles 10 real C functions (covering `asinhf` total monotone, the 130-digit
- * binary64 double-rounding trap threshold `0x418f034b`, `atanhf` surjective
- * `PoleDomainMonotone` poles `== +Inf` / `== -Inf` / `< +Inf`, ordered &
- * unordered predicates, and out-of-domain `|x| > 1` NaN propagation) through
- * `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-asinh-atanh),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs x 10 kernels = 42,949,672,960 checks (16 threads
- * on AMD Zen 5) against our 0-ULP pure-FP32 `as_if_asinhf_cr` / `as_if_atanhf_cr`
- * oracles, and benchmarks paired-block latency against stock glibc `asinhf`/`atanhf`!
+/* Compare 10 predicates compiled with the pass `as-if-asinh-atanh` (llvm/AsinhAtanh.h) on
+ * every binary32 input with the scalar as_if_asinhf_cr and as_if_atanhf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes the threshold 0x418f034b next
+ * to a double-rounding input, the poles of atanhf, unordered predicates and NaN for |x| >
+ * 1. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -20,7 +13,7 @@
 #ifdef BUILD_KERNELS
 
 __attribute__((noinline)) int k_asinh_lt_2(float x)      { return asinhf(x) <  2.0f; }
-__attribute__((noinline)) int k_asinh_ge_trap(float x)   { return asinhf(x) >= 17.87660789489746f; } /* 0x418f034b! */
+__attribute__((noinline)) int k_asinh_ge_trap(float x)   { return asinhf(x) >= 17.87660789489746f; } /* 0x418f034b */
 __attribute__((noinline)) int k_asinh_eq_inf(float x)    { return asinhf(x) == INFINITY; }
 __attribute__((noinline)) int k_asinh_ne_0(float x)      { return asinhf(x) != 0.0f; } /* unordered UNE */
 __attribute__((noinline)) int k_atanh_lt_2(float x)      { return atanhf(x) <  2.0f; }

@@ -1,16 +1,15 @@
-// Exact elimination of hypotf/hypot (2D and 3D) in IEEE-754 comparisons.
+// Replace hypotf/hypot calls (2D and 3D) in comparisons under the as-if-math
+// contract in MathContract.h.
 //
 // Binary32 2D (hypotf):
-//   - Vectorizable / value-producing compares (constant OR runtime threshold r):
+//   - Vectorizable / value-producing compares (constant or runtime threshold r):
 //     branchless exact binary64 Sterbenz split (AsIf/Optimizations/HypotCompare.lean:
 //     hypot_lt_iff, hypot_le_iff, sterbenz_split). Covers every binary32 threshold
-//     (including subnormals, FLT_MAX, +-0, +-Inf, NaN for runtime r) with zero
-//     branches and zero libm calls, enabling full AVX-512 auto-vectorization under
-//     strict -fno-fast-math -ffp-contract=off.
+//     (including subnormals, FLT_MAX, +-0, +-Inf, NaN for runtime r) without a
+//     branch or libm call, so loops can vectorize under -ffp-contract=off.
 //   - Scalar branch-conditioned compares (`if (hypotf(x, y) < r) { ... }`) with
 //     constant r in safe exponent range [-50, 60]:
-//     boxless 2-FMA guarded fast path (2 FP32 FMAs + 1 never-taken cold branch to
-//     exact binary64 Sterbenz, zero libm calls, zero bounding-box branch mispredicts).
+//     guarded fast path of 2 FP32 FMAs with a cold branch to the exact binary64 test.
 //
 // Binary64 2D (hypot) & 3D (hypot3f / hypot3 / std::hypot 3-arg):
 //   - Boxless 2-FMA / 3-FMA guarded fast path with cold fallback to the original
@@ -163,7 +162,7 @@ static inline Value *emitF32UpperBoundConst(IRBuilder<> &B, Value *X, Value *Y,
                             : std::ldexp(1.0, static_cast<int>(Re) - 127 - 23);
     M = static_cast<double>(RVal) + 0.5 * Ulp;
   }
-  double M2 = M * M; // Exact in binary64 (<= 50 bits)!
+  double M2 = M * M; // Exact in binary64 (<= 50 bits)
 
   Value *Ax = B.CreateUnaryIntrinsic(Intrinsic::fabs, X, nullptr, "asif.ax");
   Value *Ay = B.CreateUnaryIntrinsic(Intrinsic::fabs, Y, nullptr, "asif.ay");
@@ -195,7 +194,7 @@ static inline Value *emitF32UpperBoundConst(IRBuilder<> &B, Value *X, Value *Y,
 // Branchless exact binary32 `hypot(x, y) < r` (Inclusive=false) or `<= r`
 // (Inclusive=true) for ANY runtime binary32 threshold r (all 2^32 bit patterns,
 // including subnormals, FLT_MAX, +-0, negative, +-Inf, NaN). All r-only ops
-// are pure so LLVM LICM hoists them out of loops automatically!
+// are pure, so LICM can hoist them out of loops
 static inline Value *emitF32UpperBoundRuntime(IRBuilder<> &B, Value *X,
                                               Value *Y, Value *R,
                                               bool Inclusive) {
@@ -216,7 +215,7 @@ static inline Value *emitF32UpperBoundRuntime(IRBuilder<> &B, Value *X,
   Value *SafeR = B.CreateBitCast(SafeRb, F32);
   Value *DR = B.CreateFPExt(SafeR, F64, "asif.dr");
 
-  // FLT_MAX + 0.5*ulp(FLT_MAX) = (2^25 - 1) * 2^103; its square is exact in binary64!
+  // FLT_MAX + 0.5*ulp(FLT_MAX) = (2^25 - 1) * 2^103; its square is exact in binary64
   const double MOver = static_cast<double>(bitsToF32(0x7f7fffffu)) +
                        0.5 * std::ldexp(1.0, 127 - 23);
   Constant *M2OverC = ConstantFP::get(F64, APFloat(MOver * MOver));
@@ -229,7 +228,7 @@ static inline Value *emitF32UpperBoundRuntime(IRBuilder<> &B, Value *X,
     Value *M = B.CreateFMul(ConstantFP::get(F64, 0.5),
                             B.CreateFAdd(DR, PrevR), "asif.m");
     Value *M2Fin = B.CreateFMul(M, M, "asif.m2fin");
-    // For r == +Inf: hypot < +Inf iff both finite and x^2 + y^2 < MOver^2 (strict!).
+    // For r == +Inf: hypot < +Inf iff both finite and x^2 + y^2 < MOver^2 (strict).
     M2 = B.CreateSelect(RIsPosInf, M2OverC, M2Fin, "asif.m2");
     Value *ROdd = B.CreateICmpNE(B.CreateAnd(SafeRb, One32),
                                  ConstantInt::get(I32, 0u));
@@ -257,7 +256,7 @@ static inline Value *emitF32UpperBoundRuntime(IRBuilder<> &B, Value *X,
   Value *Ay = B.CreateUnaryIntrinsic(Intrinsic::fabs, Y, nullptr, "asif.ay");
   FCmpInst::Predicate BoxPred =
       Inclusive ? FCmpInst::FCMP_OLE : FCmpInst::FCMP_OLT;
-  // Note: when r < 0 or r is NaN, Ax < r / Ax <= r is ALWAYS false!
+  // Note: when r < 0 or r is NaN, Ax < r / Ax <= r is always false
   Value *InBox = B.CreateAnd(B.CreateFCmp(BoxPred, Ax, R, "asif.bx"),
                              B.CreateFCmp(BoxPred, Ay, R, "asif.by"),
                              "asif.box");
@@ -280,14 +279,13 @@ static inline Value *emitF32UpperBoundRuntime(IRBuilder<> &B, Value *X,
                               "asif.hypot.fin");
   if (!Inclusive)
     return ResFin;
-  // For `<= +Inf`: hypot(+-Inf, NaN) = +Inf <= +Inf is true!
+  // For `<= +Inf`: hypot(+-Inf, NaN) = +Inf <= +Inf is true
   return B.CreateSelect(RIsPosInf, emitHypotOrdered(B, X, Y), ResFin,
                         "asif.hypot");
 }
 
 // Fast scalar branch-conditioned binary32 `if (hypotf(x, y) < r) { ... }`:
-// Boxless 2-FMA fast path (2 FP32 FMAs + 1 never-taken cold guard -> exact
-// binary64 Sterbenz, zero libm calls, zero bounding-box branch mispredicts!).
+// fast path of 2 FP32 FMAs with a cold branch to the exact binary64 test.
 static inline bool foldHypotF32Scalar2FMA(FCmpInst &Cmp, CallInst *CI,
                                           FCmpInst::Predicate P, bool Invert,
                                           uint32_t Rb) {
@@ -306,7 +304,7 @@ static inline bool foldHypotF32Scalar2FMA(FCmpInst &Cmp, CallInst *CI,
     double Ulp = std::ldexp(1.0, Re - 23);
     M = static_cast<double>(RVal) + 0.5 * Ulp;
   }
-  float Cut = static_cast<float>(M * M); // Single rounding from exact binary64!
+  float Cut = static_cast<float>(M * M); // Single rounding from exact binary64
   float Eps = std::ldexp(1.0f, 2 * Re - 20);
 
   IRBuilder<> B(&Cmp);
@@ -318,12 +316,12 @@ static inline bool foldHypotF32Scalar2FMA(FCmpInst &Cmp, CallInst *CI,
   if (!isGuaranteedNotToBeUndefOrPoison(Y))
     Y = B.CreateFreeze(Y, "asif.y");
 
-  // Boxless 2-FMA: for |x|>=r or |y|>=r, d > -eps ALWAYS; for NaN/Inf, d is NaN/+Inf.
+  // Boxless 2-FMA: for |x|>=r or |y|>=r, d > -eps always; for NaN/Inf, d is NaN/+Inf.
   Value *T = B.CreateFMA(X, X, ConstantFP::get(F32, APFloat(-Cut)), {}, "asif.t");
   Value *D = B.CreateFMA(Y, Y, T, {}, "asif.d");
   Value *AD = B.CreateUnaryIntrinsic(Intrinsic::fabs, D, nullptr, "asif.ad");
   // For OLT/OLE: NaN stays on fast path (d < 0 is false = exact).
-  // For OGT/OGE: ULE sends NaN to cold Sterbenz so hypot(+-Inf, NaN) = +Inf is exact!
+  // For OGT/OGE: ULE sends NaN to cold Sterbenz so hypot(+-Inf, NaN) = +Inf is exact
   Value *Amb = B.CreateFCmp(Upper ? FCmpInst::FCMP_OLE : FCmpInst::FCMP_ULE, AD,
                             ConstantFP::get(F32, APFloat(Eps)), "asif.amb");
   Value *FastRes = Upper
@@ -379,7 +377,7 @@ static inline bool foldHypotF32(FCmpInst &Cmp, CallInst *CI,
 
     // Scalar branch-only compares (e.g. `if (hypotf(dx, dy) < r) { ... }` in
     // non-vectorizable spatial/collision loops): use boxless 2-FMA fast path
-    // with cold Sterbenz fallback (~3-5x faster than branchless Sterbenz!).
+    // with cold Sterbenz fallback.
     if (Cmp.hasOneUse() && isa<CondBrInst>(*Cmp.user_begin())) {
       if (foldHypotF32Scalar2FMA(Cmp, CI, P, Invert, Rb))
         return true;
@@ -413,7 +411,7 @@ static inline bool foldHypotF32(FCmpInst &Cmp, CallInst *CI,
     return true;
   }
 
-  // Runtime (possibly loop-invariant) binary32 threshold r!
+  // Runtime (possibly loop-invariant) binary32 threshold r
   IRBuilder<> B(&Cmp);
   Value *X = CI->getArgOperand(0);
   Value *Y = CI->getArgOperand(1);
@@ -531,7 +529,7 @@ static inline bool foldHypotF64(FCmpInst &Cmp, CallInst *CI,
   if (!isGuaranteedNotToBeUndefOrPoison(Y))
     Y = B.CreateFreeze(Y, "asif.y");
 
-  // Boxless 2-FMA fast path: zero fabs(x)/fabs(y), zero InBox branch!
+  // Boxless 2-FMA fast path: no fabs and no bounding-box branch
   Value *T = B.CreateFMA(X, X, NegCutV, {}, "asif.t");
   Value *D = B.CreateFMA(Y, Y, T, {}, "asif.d");
   Value *AD = B.CreateUnaryIntrinsic(Intrinsic::fabs, D, nullptr, "asif.ad");

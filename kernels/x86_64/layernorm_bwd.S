@@ -1,4 +1,4 @@
-/* 16-wide AVX-512F Strictly-Unfused LayerNorm Backward Gradient (`as_if_layernorm_bwd16_avx512`).
+/* 16-wide AVX-512F Unfused LayerNorm Backward Gradient (`as_if_layernorm_bwd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_layernorm_bwd16_avx512(float *dx, const float *g, const float *xhat,
@@ -7,9 +7,9 @@
  *   rdi = dx, rsi = g, rdx = xhat, xmm0 = c1, xmm1 = c2, xmm2 = inv_std
  *   dx[i] = ((g[i] - c1) - (xhat[i] * c2)) * inv_std
  *
- * Strictly unfused (`vsubps` + `vmulps` + `vsubps` + `vmulps`) so zero-mean & radial
+ * No FMA contraction (`vsubps` + `vmulps` + `vsubps` + `vmulps`) so zero-mean & radial
  * orthogonality `g - c1 - xhat*c2 = +0.0f` is preserved bit-for-bit (whereas FMA
- * contraction `fmaf(-xhat, c2, g - c1)` leaks nonzero gradient `-2^-46 = 0xa8800000`!).
+ * contraction `fmaf(-xhat, c2, g - c1)` leaks nonzero gradient `-2^-46 = 0xa8800000`).
  */
     .text
     .globl as_if_layernorm_bwd16_avx512

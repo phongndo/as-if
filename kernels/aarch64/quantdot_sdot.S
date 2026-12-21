@@ -8,10 +8,8 @@
  *       int32_t      *out4  // x2: 4 int32 partial sums (sum(out4) == intDot(w, x))
  *   );
  *
- * Exact 36 bytes decoded and proved in AsIf/AArch64/QuantDotSDOT.lean, bridged
- * directly to AsIf.X86.QuantDot (raw-ELF x86-64 AVX-512 VNNI) via cross-ISA
- * machine-code equivalence theorem `sdot_eq_vnni_block32`, and live-pinned on
- * physical Apple M5 Pro (`a`).
+ * Byte proof: AsIf/AArch64/QuantDotSDOT.lean. Its theorem `sdot_eq_vnni_block32`
+ * equates the integer result with AsIf.X86.QuantDot.
  */
     .text
     .globl as_if_arm64_sdot_block32

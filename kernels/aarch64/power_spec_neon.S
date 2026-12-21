@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Strictly-Unfused Complex Power Spectrum (`as_if_power_spec_neon_loop`).
+/* 4-wide ARM64 NEON Unfused Complex Power Spectrum (`as_if_power_spec_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_power_spec_neon_loop(float *out, const float *re, const float *im, size_t n_vec4);

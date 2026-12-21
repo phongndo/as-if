@@ -1,11 +1,11 @@
-/* Live-Byte-Pinned Verification & Benchmark for `as_if_flash_bwd_ds16_avx512` (40 B).
+/* Byte check, differential test and timing of `as_if_flash_bwd_ds16_avx512` (40 bytes).
  *
  * Verifies:
- *   1. Exact 40/40 live mapped `.text` bytes match `AsIf.X86.FlashBwdDS.bytesFlashBwdDS16`.
- *   2. Constructive FMA softmax-shift-invariance refutation (`p = dp = di = 0x3f800001`:
+ *   1. The 40 mapped bytes match `AsIf.X86.FlashBwdDS.bytesFlashBwdDS16`.
+ *   2. An input where FMA contraction breaks softmax-shift-invariance (`p = dp = di = 0x3f800001`:
  *      unfused `0x00000000` vs FMA `0x28800000`).
- *   3. Exact 0/2048 diffs + canonical FNV-1a hash (matches Apple M5 Pro NEON bit-for-bit!).
- *   4. Paired-block Zen 5 throughput (ns/element).
+ *   3. No differences on 2,048 lanes and the FNV-1a hash that the NEON test also expects.
+ *   4. Paired-block throughput (ns/element).
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
         for (size_t i = 0; i < 40; i++) if (live[i] != expected[i]) byte_diffs++;
     }
 
-    /* 1. FMA softmax-shift-invariance refutation witness */
+    /* 1. softmax-shift-invariance counterexample */
     float ce_p[16], ce_dp[16], ce_ds[16];
     float v = u2f(0x3f800001u);
     for (int i = 0; i < 16; i++) { ce_p[i] = v; ce_dp[i] = v; }
@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
     float fma_leak = fmaf(v, v, -(v * v));
     uint32_t u_unfused = f2u(ce_ds[0]), u_fma = f2u(fma_leak);
 
-    /* 2. Exact 2048-lane differential test + canonical hash */
+    /* 2. 2048-lane differential test and hash */
     enum { N = 2048 };
     float *p  = (float *)aligned_alloc(64, N * sizeof(float));
     float *dp = (float *)aligned_alloc(64, N * sizeof(float));

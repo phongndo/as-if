@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic Diffusion CFG / Exact Lerp
- * (`as_if_cfg_lerp16_avx512`, 20th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Deterministic Diffusion CFG / Exact Lerp
+ * (`as_if_cfg_lerp16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_cfg_lerp16_avx512(float *dst, const float *uncond, const float *cond,
@@ -7,7 +7,7 @@
  *
  *   rdi = dst, rsi = uncond (u), rdx = cond (c), xmm0 = guidance scale (w).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   dst[k] = fadd32(u[k], fmul32(w, fsub32(c[k], u[k])))
  *
  * Preserves exact endpoint identity (`c = u -> dst = u`, unlike `(1-w)*u + w*c`)

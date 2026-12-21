@@ -1,6 +1,5 @@
-/* Live-pinned Apple M5 Pro ARM64 NEON verification & benchmark for our 11th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused TRSM / Cholesky Row-Update
- * (`as_if_trsm_update_neon_loop`, 40 B, `AsIf/AArch64/TRSMUpdateNEON.lean`).
+/* Byte check, differential test and timing of the TRSM and Cholesky row update leaf
+ * kernels/aarch64/trsm_update_neon.S (40 bytes). Byte proof: AsIf/AArch64/TRSMUpdateNEON.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>

@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Deterministic FlashAttention-2 Online Value-Accumulate
- * (`as_if_flash_attn_vacc_neon_loop`, 19th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Deterministic FlashAttention-2 Online Value-Accumulate
+ * (`as_if_flash_attn_vacc_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_flash_attn_vacc_neon_loop(float *acc, const float *v,

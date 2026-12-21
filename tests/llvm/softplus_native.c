@@ -1,12 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-softplus` Pass (`llvm/Softplus.h`).
- *
- * Compiles 10 C kernels (including BOTH genuine IEEE-754 binary64 double-rounding
- * trap thresholds: `0x3f3180bc` at `softplus(0x39ea41d0)` and `0xbf3180bd` at
- * `logsigmoid(0xb9ea41d0)`!) through `as-if-softplus`, sweeps ALL 2^32 x 10 =
- * 42,949,672,960 checks against 0-ULP `as_if_softplusf_cr` / `as_if_logsigmoidf_cr`,
- * and benchmarks latency vs naive `log1pf(expf(...))`!
+/* Compare 10 predicates compiled with the pass `as-if-softplus` (llvm/Softplus.h) on every
+ * binary32 input with the scalar as_if_softplusf_cr and as_if_logsigmoidf_cr. This tests
+ * the pass, not the accuracy of the scalar reference. Includes the thresholds 0x3f3180bc
+ * (x = 0x39ea41d0) and 0xbf3180bd (x = 0xb9ea41d0) next to double-rounding inputs. Then
+ * time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -22,12 +18,12 @@ extern float logsigmoidf(float) __attribute__((const));
 __attribute__((noinline)) int k_sp_gt_1(float x)       { return softplusf(x) >  1.0f; }
 __attribute__((noinline)) int k_sp_eq_0(float x)       { return softplusf(x) == 0.0f; }
 __attribute__((noinline)) int k_sp_lt_0(float x)       { return softplusf(x) <  0.0f; }
-__attribute__((noinline)) int k_sp_gt_trap(float x)    { return softplusf(x) >  0x1.630178p-1f; } /* 0x3f3180bc! */
+__attribute__((noinline)) int k_sp_gt_trap(float x)    { return softplusf(x) >  0x1.630178p-1f; } /* 0x3f3180bc */
 __attribute__((noinline)) int k_sp_not_le_1(float x)   { return !(softplusf(x) <= 1.0f); }
 __attribute__((noinline)) int k_ls_lt_neg1(float x)    { return logsigmoidf(x) <  -1.0f; }
 __attribute__((noinline)) int k_ls_eq_0(float x)       { return logsigmoidf(x) == 0.0f; }
 __attribute__((noinline)) int k_ls_gt_0(float x)       { return logsigmoidf(x) >  0.0f; }
-__attribute__((noinline)) int k_ls_le_trap(float x)    { return logsigmoidf(x) <= -0x1.63017ap-1f; } /* 0xbf3180bd! */
+__attribute__((noinline)) int k_ls_le_trap(float x)    { return logsigmoidf(x) <= -0x1.63017ap-1f; } /* 0xbf3180bd */
 __attribute__((noinline)) int k_ls_not_ge_n1(float x)  { return !(logsigmoidf(x) >= -1.0f); }
 
 __attribute__((noinline)) int k_bench_sp_asif(const float *a, int n) {

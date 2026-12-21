@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_adamw_weight_update16_avx512`
- * (52-byte raw ELF `.text`, 15th Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_adamw_weight_update16_avx512` (52 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -71,7 +70,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-ISA verification + FNV-1a hash */
+    /* 2. 2,048-element check + FNV-1a hash */
     enum { N = 2048 };
     float w[N], w_init[N], step[N], ref[N];
     float wd_scale = u2f(0x3f7f5c29u); /* ~0.9975 (1 - lr*wd) */

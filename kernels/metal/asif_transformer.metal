@@ -59,7 +59,7 @@ static inline float tree16_sum_tg(threadgroup float *v) {
     return (b0 + b2) + (b1 + b3);
 }
 
-/* Kernel 1: Bit-Exact 32-Lane Canonical RMSNorm (1 threadgroup of 32 threads per token) */
+/* Kernel 1: 32-lane RMSNorm (1 threadgroup of 32 threads per token) */
 struct RmsParams { uint batch; uint n_blocks; float inv_d; float eps; };
 
 kernel void layer_rmsnorm32_kernel(
@@ -130,7 +130,7 @@ kernel void layer_e8m0_quant_kernel(
     }
 }
 
-/* Kernel 3: Bit-Exact Q4_0 x Q8_0 Linear Layer (1 thread per (row, tok)) */
+/* Kernel 3: Q4_0 x Q8_0 projection (1 thread per (row, tok)) */
 struct QLinearParams { uint M; uint NB; uint batch; uint pad; };
 
 kernel void layer_q4_q8_linear_kernel(
@@ -169,7 +169,7 @@ kernel void layer_q4_q8_linear_kernel(
 }
 
 /* Kernel 4: Multi-Head 1-Pass Scale-Invariant Power-of-Two Online FlashAttention
- * 1 threadgroup of 64 threads per (head, tok), d_head = 64, tile_size = 16! */
+ * 1 threadgroup of 64 threads per (head, tok), d_head = 64, tile_size = 16 */
 struct AttnParams { uint n_heads; uint t_kv; uint batch; uint pad; };
 
 kernel void layer_mha_pow2_kernel(
@@ -275,7 +275,7 @@ kernel void layer_mha_pow2_kernel(
     oh[lid] = acc * precise::divide(1.0f, denom);
 }
 
-/* Kernel 5: Canonical Residual Add & Kernel 6: Exact Polynomial SwiGLU */
+/* Kernel 5: residual add. Kernel 6: polynomial SwiGLU. */
 struct ElemParams { uint n; };
 
 kernel void layer_vec_add_kernel(
@@ -301,8 +301,8 @@ kernel void layer_swiglu_kernel(
     }
 }
 
-/* Kernel 7: Bit-Exact RoPE(pos) on Q and K + Live KV-Cache Append at slot `pos`!
- * Pure IEEE-754 Cody-Waite sincos (ZERO vendor sin/cos calls) + NoContraction!
+/* Kernel 7: RoPE(pos) on Q and K, then append to the KV cache at slot `pos`.
+ * Uncontracted Cody-Waite sincos with no sin/cos builtin.
  * 1 threadgroup of 32 pairs per head (8 threadgroups = 256 threads total). */
 struct RopeKvParams { uint n_heads; uint max_t; uint pos; uint pad; };
 

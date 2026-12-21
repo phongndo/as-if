@@ -60,7 +60,7 @@ define i1 @zero_lt_erf(float %x) {
   ret i1 %c
 }
 
-; 5. Out-of-range constant: erff(x) >= 2.0 -> always false (no call!)
+; 5. Out-of-range constant: erff(x) >= 2.0 -> always false (no call)
 ; CHECK-LABEL: define i1 @erf_ge_two(float %x)
 ; CHECK-NOT: call float @erff
 ; CHECK: ret i1 false

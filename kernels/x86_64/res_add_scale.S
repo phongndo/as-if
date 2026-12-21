@@ -8,10 +8,10 @@
  *   rdx  = x (16 floats, sublayer delta)
  *   xmm0 = s (scalar scale factor, e.g. inv_rms or residual gain)
  *
- * Strictly unfused (`vaddps` -> store `r'` -> `vmulps` -> store `y`), refuting distributive
- * `(r*s) + (x*s)` fusion. Decoded from raw ELF bytes in `AsIf/X86/ResAddScale.lean` and
- * proved bit-identical to ARM64 NEON (`AsIf/AArch64/ResAddScaleNEON.lean`) and RISC-V RVV 1.0
- * (`AsIf/RISCV/ResAddScaleRVV.lean`).
+ * No FMA contraction (`vaddps` -> store `r'` -> `vmulps` -> store `y`), refuting distributive
+ * `(r*s) + (x*s)` fusion.
+ * Byte proof: AsIf/X86/ResAddScale.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_res_add_scale16_avx512

@@ -96,10 +96,10 @@ readout-bindings: $(LLAMA_LIB)
 readout-certs: proof
 	python3 -B tools/certify_readout.py
 
-build/readout-plain: benchmarks/readout.c benchmarks/inference_wait.h $(LLAMA_LIB)
+build/readout-plain: benchmarks/readout.c benchmarks/inference_wait.h tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB)
 	$(ROW_CC) -Ibenchmarks -Itests/kernels $(LLAMA_INC) $< $(SMOL_LIBS) -o $@
 
-build/readout build/readout-sanitize: benchmarks/readout.c benchmarks/inference_wait.h $(LLAMA_LIB)
+build/readout build/readout-sanitize: benchmarks/readout.c benchmarks/inference_wait.h tests/kernels/live.h tests/kernels/ggml_text.h $(LLAMA_LIB)
 	$(ROW_CC) -Ibenchmarks -Itests/kernels $(MATRIX_FLAGS) -DINSPECT $(if $(filter %-sanitize,$@),$(TEAM_SAN)) \
 		$< $(SMOL_LIBS) -o $@
 

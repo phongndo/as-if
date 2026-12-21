@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * FlashAttention / Softmax Score-Scale + Shift-Max (`as_if_attn_score_shift_rvv_step`,
- * 14th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * FlashAttention / Softmax Score-Scale + Shift-Max (`as_if_attn_score_shift_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_attn_score_shift_rvv_step(float *dst, const float *qk,

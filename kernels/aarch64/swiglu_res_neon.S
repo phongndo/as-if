@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused SwiGLU Gated-MLP Residual Epilogue Loop
- * (`as_if_swiglu_res_neon_loop`, 16th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused SwiGLU Gated-MLP Residual Epilogue Loop
+ * (`as_if_swiglu_res_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_swiglu_res_neon_loop(float *res, const float *gate, const float *up,

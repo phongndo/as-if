@@ -1,15 +1,9 @@
-/*
- * Live Hardware Verification & Benchmark for the Raw-ELF Decoded
- * 2-Row x 2-Token AVX-512 VNNI Register-Tiled GEMM Microkernel (`as-if`).
- *
- * Linked directly against build/packed_gemm_vnni-x86_64.o (118 B, live-pinned
- * to AsIf.X86.PackedGemmVNNI.bytes by tools/check_text.py) and
- * build/quantdot_vnni-x86_64.o (47 B, live-pinned to AsIf.X86.QuantDot.bytes):
- *   1. Verifies 0 / 64 lane differences vs 4 independent calls to
- *      as_if_vnni_dot64_loop across n ∈ {0, 1, 2, 7, 16, 64, 128}
- *   2. Verifies B=2 batch invariance under adversarial x1 perturbation (0 diffs)
- *   3. Runs paired-block Zen 5 timing comparing 2x2 register-tiled VNNI vs
- *      4x independent B=1 VNNI dots (K = 4096 = 64 chunks, 256 rows)
+/* Test and timing of the 2-row x 2-token VNNI leaf kernels/x86_64/packed_gemm_vnni.S.
+ * tools/check_text.py compares its bytes, and those of quantdot_vnni.S, with Lean.
+ *   1. Compare its 64 lanes with four as_if_vnni_dot64_loop calls for
+ *      n in {0, 1, 2, 7, 16, 64, 128}.
+ *   2. Change token 1 and check that the token 0 lanes do not change.
+ *   3. Time it against the four separate dots in paired blocks.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -86,14 +80,14 @@ int main(int argc, char **argv) {
         for (int k = 0; k < 64; ++k) {
             if (tiled[k] != ref[k]) ++total_diffs;
         }
-        /* Token 0 outputs (c00 = [0..15], c10 = [32..47]) must be 100% invariant to x1! */
+        /* Token 0 outputs (c00 = [0..15], c10 = [32..47]) must not depend on x1 */
         for (int k = 0; k < 16; ++k) {
             if (tiled[k] != tiled_adv[k]) ++adv_diffs;
             if (tiled[32 + k] != tiled_adv[32 + k]) ++adv_diffs;
         }
     }
 
-    /* Paired-block throughput benchmark on Zen 5: M=512 rows, B=2 tokens, K=4096 (n=64 chunks) */
+    /* Paired-block timing: M=512 rows, B=2 tokens, K=4096 (n=64 chunks) */
     const int M = 512;
     const uint64_t n_chunks = 64;
     const size_t row_bytes = (size_t)n_chunks * 64;

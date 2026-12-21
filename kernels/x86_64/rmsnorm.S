@@ -1,5 +1,5 @@
 /* Zen 5 AVX-512 32-lane canonical RMSNorm loops (Pass 1 & Pass 2).
- * Both loops are proved end-to-end from raw ELF .text bytes in AsIf/X86/RMSNorm.lean.
+ * Byte proofs of both loops: AsIf/X86/RMSNorm.lean.
  *
  * Pass 1:
  *   void as_if_rmsnorm_sq32_loop(float *acc32, const float *x, size_t n_blocks)

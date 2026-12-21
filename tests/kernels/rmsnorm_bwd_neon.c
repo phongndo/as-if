@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_rmsnorm_bwd_neon_loop`
- * (56-byte raw `.text`, 23rd Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_rmsnorm_bwd_neon_loop` (56 bytes). */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

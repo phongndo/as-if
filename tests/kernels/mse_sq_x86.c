@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     int bdiff = (fn_len != 34);
     for (size_t i = 0; i < 34 && i < fn_len; ++i) if (fn_start[i] != EXP_BYTES[i]) ++bdiff;
 
-    /* 1. FMA zero-MSE-loss refutation */
+    /* 1. FMA zero-MSE-loss counterexample */
     float vw = u2f(0x3f800001u);
     float pa[16], oa[16];
     for (int i = 0; i < 16; ++i) pa[i] = vw;
@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     float fma_exp = fmaf(vw, vw, fmaf((-2.0f * vw), vw, vw * vw));
     int fma_ok = (f2u(oa[0]) == 0x00000000u && f2u(fma_exp) == 0x28800000u);
 
-    /* 2. Canonical 2048-element differential test + FNV-1a hash */
+    /* 2. 2048-element differential test + FNV-1a hash */
     enum { N = 2048 };
     float pred[N], targ[N], out[N];
     uint32_t rng = 0x28282828u;

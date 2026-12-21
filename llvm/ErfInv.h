@@ -1,11 +1,12 @@
-// Exact elimination of `erfinvf(x) <pred> C`, `normcdfinvf(p) <pred> C`, `ndtrif(p) <pred> C`,
-// and their `as_if_*_cr` counterparts in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/ErfInvCompare.lean` and our zero-extra-LUT pure-FP32 0-ULP
-// `as_if_erfinvf_cr` / `as_if_normcdfinvf_cr` kernels (`kernels/x86_64/math_core_cr.h`),
-// preserving exact domain NaN semantics (`|x| > 1` for `erfinvf`, `p < 0 || p > 1` for
-// `normcdfinvf`/`ndtrif`) and exact poles (`erfinvf(±1) = ±Inf`, `normcdfinvf(±0) = -Inf`,
-// `normcdfinvf(1) = +Inf`) across all 14 ordered & unordered IEEE-754 predicates!
+// Rewrite `erfinvf(x)`, `normcdfinvf(p)` and `ndtrif(p)` comparisons with a constant to
+// comparisons of the argument. Also matches the `as_if_*_cr` names.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{erfinv,normcdfinv}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/CompareTemplates.lean.
+// They take the function values as given.
+// erfinv is NaN for |x| > 1 with poles at +-1. The normal quantile is NaN outside [0, 1]
+// with normcdfinv(+-0) = -Inf and normcdfinv(1) = +Inf.
 #ifndef AS_IF_LLVM_ERFINV_H
 #define AS_IF_LLVM_ERFINV_H
 

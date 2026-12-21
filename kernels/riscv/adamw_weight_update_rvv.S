@@ -1,6 +1,6 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
  * Deterministic AdamW Pass-2 Decoupled Weight-Decay + Parameter Update
- * (`as_if_adamw_weight_update_rvv_step`, 15th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+ * (`as_if_adamw_weight_update_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_adamw_weight_update_rvv_step(float *w, const float *step,

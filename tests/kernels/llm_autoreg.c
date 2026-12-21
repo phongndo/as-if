@@ -1,14 +1,11 @@
 #define _POSIX_C_SOURCE 200809L
-/* Multi-Step Autoregressive Llama-3 Token Generation with Bit-Exact RoPE & Live KV-Cache Append.
- * Verifies AsIf/Optimizations/RoPE.lean across 32 consecutive autoregressive decode steps:
- *   Embedding(tok) -> RMSNorm -> E8M0 Quant -> Q/K/V Q4_0xQ8_0 -> Bit-Exact RoPE(pos) ->
- *   Live KV-Cache Append -> Causal Power-of-Two Online FlashAttention -> O + Resid ->
- *   Post-Attn RMSNorm -> SwiGLU FFN + Resid -> LM-Head -> Greedy Argmax -> next_tok.
- *
- * Verifies:
- *   1. Exact checkpoint/resume invariance (32 steps == 16 + 16 steps, 0 KV-cache bit diffs)
- *   2. Real multi-step token divergence in a standard non-canonical decoder vs 0 diffs in as-if
- *   3. Exact cross-silicon hashes matching AMD Zen 5, AMD RDNA 2 GPU, Apple M5 Pro ARM64 & Metal 4! */
+/* 32-step greedy decode of a synthetic one-layer model with rotary embeddings and a
+ * growing key/value cache:
+ *   1. 32 steps match 16 steps, a checkpoint and 16 more, including the cache.
+ *   2. A baseline with another reduction order and libm calls is run for comparison.
+ *   3. The digests match the constants that the GPU drivers also check. See
+ *      docs/inference-audit.md for the scope of that comparison.
+ */
 #include "../../kernels/x86_64/llm_transformer.h"
 #include <math.h>
 #include <stdint.h>
@@ -82,7 +79,7 @@ static uint32_t asif_decode_step(const AutoRegModel *M, uint32_t pos, uint32_t t
     as_if_q4_q8_gemv_fast(M->W_k, qd, k, M->D, M->D / 32);
     as_if_q4_q8_gemv_fast(M->W_v, qd, v, M->D, M->D / 32);
 
-    /* Bit-Exact RoPE(pos) on Q and K + live KV-cache append at slot `pos` */
+    /* RoPE(pos) on Q and K, then append to the KV cache at slot `pos` */
     asif_rope_apply(q, M->n_heads, pos);
     asif_rope_apply(k, M->n_heads, pos);
     for (size_t h = 0; h < M->n_heads; h++) {
@@ -109,7 +106,7 @@ static uint32_t asif_decode_step(const AutoRegModel *M, uint32_t pos, uint32_t t
     return asif_greedy_argmax(logits, M->vocab);
 }
 
-/* Standard non-canonical baseline (seq1 RMSNorm, libm sinf/cosf FMA RoPE, naive FP32 Q4, expf attn) */
+/* Standard baseline (seq1 RMSNorm, libm sinf/cosf FMA RoPE, naive FP32 Q4, expf attn) */
 static uint32_t naive_decode_step(const AutoRegModel *M, uint32_t pos, uint32_t tok,
                                   float *K_cache, float *V_cache, float *h_out) {
     float x1[512], q[512], k[512], v[512], attn[512], o[512], h_mid[512], x2[512];
@@ -234,7 +231,7 @@ int main(void) {
     }
     double ms_asif = (double)(now_ns() - t0) * 1e-6;
 
-    /* 2. Checkpoint at step 16 -> copy KV-cache -> resume 16 more steps (autoreg_decode_add!) */
+    /* 2. Checkpoint at step 16 -> copy KV-cache -> resume 16 more steps (autoreg_decode_add) */
     tok = 42u;
     for (uint32_t p = 0; p < 16; p++) {
         tok = asif_decode_step(&M, p, tok, K2, V2, h2);
@@ -250,7 +247,7 @@ int main(void) {
         seq_ckpt[p] = tok;
     }
 
-    /* 3. Standard non-canonical baseline (32 steps) */
+    /* 3. Standard baseline (32 steps) */
     tok = 42u;
     t0 = now_ns();
     for (uint32_t p = 0; p < STEPS; p++) {

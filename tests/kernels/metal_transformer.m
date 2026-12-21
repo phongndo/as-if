@@ -1,7 +1,5 @@
-/* Apple Silicon Metal 4 GPU End-to-End Bit-Exact Llama-3 Transformer Layer Harness.
- * Executes ALL 8 stages (RMSNorm -> E8M0 Quant -> Q4xQ8 Q -> Online FlashAttn ->
- * O + Resid -> RMSNorm -> E8M0 Quant -> SwiGLU FFN + Resid -> LM Head -> Greedy Argmax)
- * in a SINGLE Metal command buffer and verifies 0 bit diffs against AMD Zen 5 AVX-512! */
+/* Run one synthetic decoder layer (docs/transformer.md) in a single Metal command buffer
+ * and compare its digests with the constants from the CPU test. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <stdint.h>
@@ -160,7 +158,7 @@ int main(int argc, char **argv) {
         id<MTLBuffer> b_qsc  = [dev newBufferWithLength:BATCH * NB_FF * 4 options:MTLResourceStorageModeShared];
         id<MTLBuffer> b_qqs  = [dev newBufferWithLength:BATCH * D_FF options:MTLResourceStorageModeShared];
 
-        /* Dispatch entire 1-layer Transformer + LM Head in ONE Metal command buffer! */
+        /* Dispatch entire 1-layer Transformer + LM Head in ONE Metal command buffer */
         double (^run_layer)(uint32_t) = ^double(uint32_t B) {
             id<MTLCommandBuffer> cb = [q commandBuffer];
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];

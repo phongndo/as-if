@@ -1,6 +1,5 @@
 /* Zen 5 AVX-512 VNNI 64-byte unsigned-x-signed dot-product loop.
- * Decoded and proved end-to-end from raw ELF .text bytes in AsIf/X86/QuantDot.lean
- * and live-pinned in build/quantdot_vnni-x86_64.o & build/test-llm-quantdot.
+ * Byte proof: AsIf/X86/QuantDot.lean.
  *
  * System V AMD64 ABI:
  *   %rdi = const uint8_t *wu     (64 * n unsigned bytes u = q_w + 8)

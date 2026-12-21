@@ -1,5 +1,5 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Pure-FP32 Double-Float Addition
- * (`as_if_df_add_rvv_step`, Pillar #35!).
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Double-Float Addition
+ * (`as_if_df_add_rvv_step`).
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_df_add_rvv_step(float *sh_io, float *sl_io, const float *yh, const float *yl, size_t n);
@@ -8,10 +8,10 @@
  *   a1 = sl_io (in-place low part:  xl -> sl for vl = min(n, vlmax))
  *   a2 = yh
  *   a3 = yl
- *   a4 = n     (active element count; holds for ALL VLEN >= 128!)
+ *   a4 = n     (active element count; any VLEN >= 128)
  *
- * Decoded from raw ELF bytes in `AsIf/RISCV/DFAddRVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/DFAdd.lean`) and ARM64 NEON (`AsIf/AArch64/DFAddNEON.lean`).
+ * Byte proof: AsIf/RISCV/DFAddRVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_df_add_rvv_step

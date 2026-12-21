@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic FlashAttention-2 Online Value-Accumulate
- * (`as_if_flash_attn_vacc16_avx512`, 19th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Deterministic FlashAttention-2 Online Value-Accumulate
+ * (`as_if_flash_attn_vacc16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_flash_attn_vacc16_avx512(float *acc, const float *v,
@@ -9,7 +9,7 @@
  *   xmm0 = alpha (online softmax rescale exp(m_old - m_new)),
  *   xmm1 = prob  (attention weight exp(score - m_new)).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   acc[k] = fadd32(fmul32(alpha, acc[k]), fmul32(prob, v[k]))
  */
     .text

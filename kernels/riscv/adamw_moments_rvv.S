@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * Deterministic AdamW First & Second Moment EMA Update (`as_if_adamw_moments_rvv_step`,
- * 13th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * Deterministic AdamW First & Second Moment EMA Update (`as_if_adamw_moments_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_adamw_moments_rvv_step(float *m, float *v, const float *g,

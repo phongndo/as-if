@@ -1,4 +1,4 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused LayerNorm Backward Gradient.
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused LayerNorm Backward Gradient.
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_layernorm_bwd_rvv_step(float *dx, const float *g, const float *xhat,

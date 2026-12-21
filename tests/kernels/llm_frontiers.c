@@ -1,9 +1,10 @@
 #define _POSIX_C_SOURCE 200809L
-/* Real-Silicon Verification & Benchmark Suite for Frontiers 2, 3, and 4:
- *   - Frontier 2: Exact Tile-Invariant OCP MXFP4 (AVX-512 VNNI / ARM64 SDOT) & FP8 E4M3 INT64
- *   - Frontier 3: Deterministic MoE Top-8 Routing (64/256 experts, adversarial exact ties, 4-shard reverse merge)
- *   - Frontier 4: Order-Invariant Fixed-Point DDP AllReduce + 16-Step Deterministic AdamW (checkpoint 8+8 == 16)
- * Produces canonical 64-bit cross-silicon hashes verified identically on Zen 5 & Apple M5 Pro! */
+/* Tests and timings of kernels/x86_64/llm_frontiers.h (docs/frontiers.md):
+ *   - Tile invariance of MXFP4 with a power-of-two scale, and FP8 E4M3 with int64 sums
+ *   - MoE top-8 routing over 64 and 256 experts with exact ties and a reversed shard merge
+ *   - Fixed-point all-reduce under reordering, and 16 AdamW steps against 8 + 8 from a
+ *     checkpoint
+ */
 #include "../../kernels/x86_64/llm_frontiers.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,7 +78,7 @@ int main(void) {
         }
         float fwd = asif_e4m3_dot_exact(W, X, N);
         float rev = asif_e4m3_dot_exact(Wr, Xr, N);
-        /* Compare against naive FP32 forward vs reverse order! */
+        /* Compare against naive FP32 forward vs reverse order */
         float nf = 0.0f, nr = 0.0f;
         for (size_t i = 0; i < N; i++) {
             float fw = (float)asif_e4m3_to_int512(W[i]) * (1.0f / 512.0f);
@@ -95,12 +96,12 @@ int main(void) {
         if (!ok) fails++;
     }
 
-    /* ---- Frontier 3: Deterministic MoE Top-8 Routing (256 experts w/ adversarial ties!) ---- */
+    /* ---- Frontier 3: Deterministic MoE Top-8 Routing (256 experts w/ adversarial ties) ---- */
     {
         enum { E = 256, K = 8 };
         float scores[E];
         for (size_t i = 0; i < E; i++) {
-            /* Deliberately inject dense exact score ties! */
+            /* Deliberately inject dense exact score ties */
             scores[i] = (float)((int32_t)(hash32((uint32_t)i * 41u + 5u) % 12u) - 4);
         }
         AsIfExpert top_seq[K], top_sh4[K];

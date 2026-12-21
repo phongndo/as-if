@@ -1,13 +1,12 @@
-// Exact elimination of Modified Bessel comparisons in ordinary IEEE-754 binary32 LLVM IR
-// (zero fast-math, zero libm calls):
-//   - `cyl_bessel_i0f(x) <pred> C` / `as_if_i0f_cr(x) <pred> C`   (even, monotone on [0, +Inf])
-//   - `cyl_bessel_i1f(x) <pred> C` / `as_if_i1f_cr(x) <pred> C`   (odd, monotone on [-Inf, +Inf])
-//   - `cyl_bessel_i0ef(x) <pred> C` / `as_if_i0ef_cr(x) <pred> C` (even, antitone on [0, +Inf])
-//
-// Backed by `AsIf/Optimizations/BesselICompare.lean` (`i0_even_mono_lt_iff`,
-// `i0_even_below_one_false`, `i1_mono_lt_iff`, `i0e_even_antitone_lt_iff`,
-// `i0e_even_above_one_false`, `i0e_naive_monotone_refutation`) and our 53rd-55th
-// zero-extra-LUT pure-FP32 0-ULP kernels (`kernels/x86_64/math_core_cr.h`).
+// Rewrite comparisons of modified Bessel functions with a constant to comparisons of x:
+//   - `cyl_bessel_i0f` / `as_if_i0f_cr`   (even, increasing on [0, +Inf])
+//   - `cyl_bessel_i1f` / `as_if_i1f_cr`   (odd, increasing on [-Inf, +Inf])
+//   - `cyl_bessel_i0ef` / `as_if_i0ef_cr` (even, decreasing on [0, +Inf])
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// kernels (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 #ifndef AS_IF_LLVM_BESSELI_H
 #define AS_IF_LLVM_BESSELI_H
 
@@ -30,14 +29,10 @@ static inline float evalKind(Kind K, float x) {
   return 0.0f;
 }
 
-static inline uint32_t floatToOrd(uint32_t u) {
-  // Monotone order-preserving bijection from IEEE-754 non-NaN floats onto [0, 0xff000000]:
+static inline uint32_t ordToFloat(uint32_t o) {
+  // Inverse of the monotone map from non-NaN float words onto [0x007fffff, 0xff800000]:
   // -Inf (0xff800000) -> 0x007fffff, -0.0 (0x80000000) -> 0x7fffffff,
   // +0.0 (0x00000000) -> 0x80000000, +Inf (0x7f800000) -> 0xff800000.
-  return (u & 0x80000000u) ? ~u : (u ^ 0x80000000u);
-}
-
-static inline uint32_t ordToFloat(uint32_t o) {
   return (o & 0x80000000u) ? (o ^ 0x80000000u) : ~o;
 }
 
@@ -128,7 +123,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *Src, Kind K,
     return Acc;
   }
 
-  // Kind::I1: strictly monotone on total ordinal [0x007fffff (-Inf) .. 0xff800000 (+Inf)]!
+  // Kind::I1: strictly monotone on total ordinal [0x007fffff (-Inf) .. 0xff800000 (+Inf)]
   SmallVector<std::pair<uint32_t, uint32_t>, 4> Raw;
   collectMonoRanges(0x007fffffu, 0xff800000u, /*Increasing=*/true,
                     [&](uint32_t o) { return as_if_i1f_cr(asif_mc_u2f(ordToFloat(o))); },

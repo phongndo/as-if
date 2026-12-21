@@ -6,10 +6,10 @@
  *
  *   x0 = ar, x1 = ai, x2 = br, x3 = bi, x4 = n_vec4
  *
- * Strictly unfused (`fmul` + `fadd` / `fsub`, NO FMA contraction!), preserving exact
+ * No FMA contraction (`fmul` + `fadd` / `fsub`), which preserves
  * Hermitian self-product realness Im(z * conj(z)) == +0.0f.
- * Decoded from raw bytes in `AsIf/AArch64/CMulConjNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/CMulConj.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/CMulConjRVV.lean`).
+ * Byte proof: AsIf/AArch64/CMulConjNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

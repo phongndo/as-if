@@ -7,11 +7,11 @@
  *   a1 = x1 (updated in-place: y1 = (x0 * s) + (x1 * c) for vl = min(n, vlmax))
  *   a2 = c  (cosine table)
  *   a3 = s  (sine table)
- *   a4 = n  (active pair count; holds for ALL VLEN >= 128!)
+ *   a4 = n  (active pair count; any VLEN >= 128)
  *
- * Strictly unfused (`vfmul.vv` + `vfsub.vv` / `vfadd.vv`, NO FMA contraction)!
- * Decoded from raw ELF bytes in `AsIf/RISCV/RoPERVV.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/RoPE.lean`) and ARM64 NEON (`AsIf/AArch64/RoPENEON.lean`).
+ * No FMA contraction (`vfmul.vv` + `vfsub.vv` / `vfadd.vv`).
+ * Byte proof: AsIf/RISCV/RoPERVV.lean. Lane equality with the AVX-512 and NEON
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_rope_rvv_step

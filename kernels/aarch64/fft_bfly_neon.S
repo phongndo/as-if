@@ -6,9 +6,9 @@
  *
  *   x0 = ar, x1 = ai, x2 = br, x3 = bi, x4 = wr, x5 = wi, x6 = n_vec4
  *
- * Strictly unfused (`fmul` + `fsub` / `fadd`, NO FMA contraction)!
- * Decoded from raw bytes in `AsIf/AArch64/FFTBflyNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/FFTBfly.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/FFTBflyRVV.lean`).
+ * No FMA contraction (`fmul` + `fsub` / `fadd`).
+ * Byte proof: AsIf/AArch64/FFTBflyNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

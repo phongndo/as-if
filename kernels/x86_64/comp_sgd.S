@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic Compensated SGD Parameter Update
- * (`as_if_comp_sgd16_avx512`, 12th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Deterministic Compensated SGD Parameter Update
+ * (`as_if_comp_sgd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_comp_sgd16_avx512(float *w, float *c, const float *g, float neg_lr);
@@ -7,17 +7,16 @@
  *   rdi = w (16 floats, updated in-place), rsi = c (16 floats, compensation in-place),
  *   rdx = g (16 floats, gradient), xmm0 = neg_lr (-learning_rate).
  *
- * Computes strictly unfused Knuth TwoSum compensated SGD per lane:
+ * Computes uncontracted Knuth TwoSum compensated SGD per lane:
  *   delta = fmul32(neg_lr, g[k])
  *   y     = fadd32(delta, c[k])
  *   (w', e) = twoSum32(w[k], y)
  *   w[k] := w'; c[k] := e
  *
  * Prevents tiny-LR gradient vanishing (e.g., w = 1.0f, neg_lr * g = -2^-26 where
- * naive FP32 SGD stalls forever while compensated SGD preserves 100% of the residual).
- * Decoded from raw ELF bytes in `AsIf/X86/CompSGD.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/CompSGDNEON.lean`) and RISC-V RVV 1.0 VLA
- * (`AsIf/RISCV/CompSGDRVV.lean`).
+ * an uncompensated update never changes w and the compensated one keeps the residual).
+ * Byte proof: AsIf/X86/CompSGD.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_comp_sgd16_avx512

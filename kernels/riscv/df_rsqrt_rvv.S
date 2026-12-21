@@ -1,4 +1,4 @@
-/* as_if_df_rsqrt_rvv_step: VLA RISC-V RVV 1.0 48-bit double-float scaled rsqrt
+/* as_if_df_rsqrt_rvv_step: VLA RISC-V RVV 1.0 double-float scaled rsqrt
  * Signature (LP64D):
  *   void as_if_df_rsqrt_rvv_step(float *xh_io, float *xl_io, size_t n, float scale)
  */

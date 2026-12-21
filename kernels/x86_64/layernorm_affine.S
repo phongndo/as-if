@@ -1,5 +1,5 @@
 /* 16-wide AVX-512F Non-Contracted LayerNorm Pass-3 Exact Affine Normalization
- * (`as_if_ln_affine16_avx512`), completing all 3 passes of LayerNorm in decoded raw ELF!
+ * (`as_if_ln_affine16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_ln_affine16_avx512(float *out, const float *x, const float *gamma,
@@ -8,12 +8,11 @@
  *   rdi = out (16 floats), rsi = x, rdx = gamma, rcx = beta,
  *   xmm0 = mu, xmm1 = inv_std
  *
- * Computes strictly unfused (no FMA contraction on `* gamma + beta`):
+ * Computes without FMA contraction (separate `* gamma + beta`):
  *   out[k] = fadd32(fmul32(fmul32(fsub32(x[k], mu), inv_std), gamma[k]), beta[k])
  *
- * Decoded from raw ELF bytes in `AsIf/X86/LayerNormAffine.lean` and proved bit-identical
- * to ARM64 NEON (`AsIf/AArch64/LayerNormAffineNEON.lean`) and RISC-V RVV 1.0
- * (`AsIf/RISCV/LayerNormAffineRVV.lean`) across all finite binary32 inputs.
+ * Byte proof: AsIf/X86/LayerNormAffine.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_ln_affine16_avx512

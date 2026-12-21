@@ -1,6 +1,5 @@
-/* Live-pinned Apple M5 Pro ARM64 NEON verification & benchmark for our 13th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused Deterministic AdamW First & Second
- * Moment EMA Update (`as_if_adamw_moments_neon_loop`, 80 B, `AsIf/AArch64/AdamWMomentsNEON.lean`).
+/* Byte check, differential test and timing of the AdamW moment update leaf
+ * kernels/aarch64/adamw_moments_neon.S (80 bytes). Byte proof: AsIf/AArch64/AdamWMomentsNEON.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>

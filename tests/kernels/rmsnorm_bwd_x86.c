@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_rmsnorm_bwd16_avx512`
- * (64-byte raw ELF `.text`, 23rd Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_rmsnorm_bwd16_avx512` (64 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -53,7 +52,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* CE: FMA contraction breaks RMSNorm radial scale-invariance orthogonality! */
+    /* CE: FMA contraction breaks RMSNorm radial scale-invariance orthogonality */
     float cdx[16], cdy[16], cg[16], cx[16];
     float xv = u2f(0x3f800001u), cv = u2f(0x3f800003u), one = 1.0f;
     for (int i = 0; i < 16; ++i) { cdy[i] = cv; cg[i] = xv; cx[i] = xv; cdx[i] = 1.0f; }

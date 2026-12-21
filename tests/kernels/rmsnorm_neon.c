@@ -1,10 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for BOTH raw-binary ARM64 NEON RMSNorm
- * loops (`kernels/aarch64/rmsnorm_neon.S`):
- *   - Pass 1 Sum-of-Squares: `as_if_rmsnorm_sq_neon_loop` (32 B, SHA-256 6dc0f6a3...)
- *   - Pass 2 Scale:          `as_if_rmsnorm_scale_neon_loop` (40 B, SHA-256 0af247dd...)
- * Proved in `AsIf/AArch64/RMSNormNEON.lean` & `AsIf/RISCV/RMSNormRVV.lean` to match
- * x86-64 AVX-512F (`AsIf.X86.RMSNorm`) and RISC-V RVV 1.0 VLA bit-for-bit!
+/* Byte check, differential test and timing of the two RMSNorm loops in
+ * kernels/aarch64/rmsnorm_neon.S: sum of squares (32 bytes) and scale (40 bytes).
+ * Byte proof: AsIf/AArch64/RMSNormNEON.lean. The cross-ISA equalities assume finite
+ * operands and intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>

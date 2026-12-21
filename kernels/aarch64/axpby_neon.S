@@ -1,5 +1,5 @@
-/* 4-wide ARM64 NEON Strictly-Unfused BLAS Level-1 AXPBY
- * (`as_if_axpby_neon_loop`, 31st Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 4-wide ARM64 NEON Unfused BLAS Level-1 AXPBY
+ * (`as_if_axpby_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_axpby_neon_loop(float *dst, const float *x, const float *y,

@@ -8,10 +8,10 @@
  *   rdx = c  (16 floats, cosine table)
  *   rcx = s  (16 floats, sine table)
  *
- * Strictly unfused (`vmulps` + `vsubps` / `vaddps`, NO FMA contraction) per
- * `AsIf.RoPE.rope_fma_vs_mulsub_counterexample`!
- * Decoded from raw ELF bytes in `AsIf/X86/RoPE.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/RoPENEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/RoPERVV.lean`).
+ * No FMA contraction (`vmulps` + `vsubps` / `vaddps`). See
+ * `AsIf.RoPE.rope_fma_vs_mulsub_counterexample`.
+ * Byte proof: AsIf/X86/RoPE.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_rope16_avx512

@@ -9,10 +9,10 @@
  *   x2 = out_sum_err (float[8]: out[0..3] = s_hi[0..3], out[4..7] = c_lo[0..3])
  *   x3 = n_vec4      (number of 4-float NEON chunks; total elements = 4 * n_vec4)
  *
- * Uses strictly IEEE-754 binary32 hardware FMA TwoProd (`fmul` + `fneg` + `fmla`)
- * and Knuth TwoSum (`fadd`/`fsub`) — zero FP64, zero callee-saved registers,
- * zero stack, 76 bytes total. Proved lane-for-lane bit-identical to the 132B
- * x86-64 AVX-512F binary (`AsIf.X86.EFTDot2`) in `AsIf/AArch64/EFTDot2NEON.lean`!
+ * FMA TwoProd (`fmul` + `fneg` + `fmla`) and Knuth TwoSum (`fadd`/`fsub`). Uses
+ * no callee-saved register and no stack. AsIf/AArch64/EFTDot2NEON.lean has the byte
+ * proof. Its equality with AsIf.X86.EFTDot2 assumes finite operands and
+ * intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .text

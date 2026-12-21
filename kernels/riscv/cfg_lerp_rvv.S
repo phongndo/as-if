@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * Diffusion CFG / Exact Lerp (`as_if_cfg_lerp_rvv_step`,
- * 20th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * Diffusion CFG / Exact Lerp (`as_if_cfg_lerp_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_cfg_lerp_rvv_step(float *dst, const float *uncond, const float *cond,

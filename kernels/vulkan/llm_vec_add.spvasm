@@ -1,4 +1,4 @@
-; Vulkan 1.1 / SPIR-V 1.3 compute shader: Canonical IEEE-754 Residual Vector Add.
+; Vulkan 1.1 / SPIR-V 1.3 compute shader: residual vector add.
 ; out[i] = a[i] + b[i] (NoContraction), LocalSize 64.
                OpCapability Shader
                OpMemoryModel Logical GLSL450

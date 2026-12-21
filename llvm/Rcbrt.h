@@ -1,15 +1,15 @@
-// Exact elimination of `rcbrtf(x) <pred> C`, `erfcinvf(x) <pred> C`, and their
-// `as_if_*_cr` counterparts in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/RcbrtCompare.lean` and our zero-extra-LUT pure-FP32 0-ULP
-// `as_if_rcbrtf_cr` / `as_if_erfcinvf_cr` kernels (`kernels/x86_64/math_core_cr.h`):
-// - `rcbrtf(x)` has TWO antitone branches split across `±0.0f` (`rcbrtf(-0)=-Inf`,
-//   `rcbrtf(+0)=+Inf`, `rcbrtf(±Inf)=±0.0f`). Because `fcmp` treats `-0.0f == +0.0f`,
-//   the exact preimage of `rcbrtf(x) < C` at `C = 0` or `C > 0` MUST distinguish `-0.0f`
-//   from `+0.0f` using bitcast sign/ordinal comparison!
-// - `erfcinvf(x)` is antitone on `[0, 2]` with poles `erfcinvf(±0)=+Inf`, `erfcinvf(2)=-Inf`,
-//   and `NaN` outside `[0, 2]`. Note `-0.0f` maps to `+Inf` (same as `+0.0f`), so IEEE
-//   `0.0f <= x <= 2.0f` handles both `±0.0f` cleanly!
+// Rewrite `rcbrtf(x) <pred> C` and `erfcinvf(x) <pred> C` to comparisons of x. Also
+// matches `as_if_{rcbrt,erfcinv}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{rcbrt,erfcinv}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
+// - `rcbrtf` has two decreasing branches split at zero: rcbrtf(-0) = -Inf,
+//   rcbrtf(+0) = +Inf and rcbrtf(+-Inf) = +-0. fcmp treats -0 and +0 as equal, so a
+//   preimage that separates them needs an integer comparison of the bits.
+// - `erfcinvf` decreases on [0, 2] with erfcinvf(+-0) = +Inf and erfcinvf(2) = -Inf. It
+//   returns NaN outside [0, 2], so `0.0f <= x <= 2.0f` covers both zeros.
 #ifndef AS_IF_LLVM_RCBRT_H
 #define AS_IF_LLVM_RCBRT_H
 
@@ -21,11 +21,8 @@ using namespace llvm;
 
 namespace rcbrt_detail {
 
-// Ordinal encoding `ord(x)` for non-NaN floats (from `tanherf_detail::ordToBits`):
-//   ord = 0            : -Inf      (0xff800000)
-//   ord = 0x007fffff   : -FLT_MAX  (0xff7fffff) ... wait: let's match tanherf_detail::ordToBits!
-//   ord = 0x7f7fffff   : -0.0f     (0x80000000) -> wait: in tanherf_detail, ZERO_ORD = 0x7f800000 (+0.0f)!
-// Let's use raw bit-level signed-magnitude ordinals for `rcbrtf` (which distinguishes -0.0f from +0.0f!):
+// Signed-magnitude ordinals per branch, so that -0 and +0 stay distinct. The ordinals of
+// `tanherf_detail::ordToBits` identify them.
 //   posOrd(u) for u in [0x00000000..0x7f800000]: +0.0f .. +Inf  (strictly decreasing rcbrt: +Inf .. +0.0f)
 //   negOrd(u) for u in [0x80000000..0xff800000]: -0.0f .. -Inf  (strictly increasing rcbrt: -Inf .. -0.0f)
 static constexpr uint32_t POS_ZERO_BITS = 0x00000000u;
@@ -46,7 +43,7 @@ static inline bool evalPred(float v, FCmpInst::Predicate P, float C) {
   }
 }
 
-// Bitwise closed interval `[LoBits, HiBits]` in unsigned uint32 bit-pattern space (exact for ±0.0f!).
+// Bitwise closed interval `[LoBits, HiBits]` in unsigned uint32 bit-pattern space (exact for ±0.0f).
 static inline Value *emitBitRange(IRBuilder<> &B, Value *XB, uint32_t LoB, uint32_t HiB) {
   Type *I32 = Type::getInt32Ty(B.getContext());
   if (LoB == HiB)
@@ -60,7 +57,7 @@ static inline Value *emitBitRange(IRBuilder<> &B, Value *XB, uint32_t LoB, uint3
 // On the positive branch `u in [0x00000000, 0x7f800000]`, `rcbrtf(u)` is non-increasing (+Inf .. +0.0f).
 // On the negative branch `u in [0x80000000, 0xff800000]`, `rcbrtf(u)` is non-decreasing (-Inf .. -0.0f).
 // Every ordered predicate on a monotone branch produces either empty, a single closed bit-range `[Lo, Hi]`,
-// or (for `ONE`) up to two closed bit-ranges!
+// or (for `ONE`) up to two closed bit-ranges
 static inline void collectBranchRanges(uint32_t BLo, uint32_t BHi, bool Increasing,
                                        FCmpInst::Predicate P, float C,
                                        SmallVectorImpl<std::pair<uint32_t, uint32_t>> &Out) {
@@ -73,7 +70,7 @@ static inline void collectBranchRanges(uint32_t BLo, uint32_t BHi, bool Increasi
   // Better: map to monotone increasing index `t in [0, N]` where `u(t) = Increasing ? BLo + t : BHi - t`.
   uint32_t N = BHi - BLo;
   auto atT = [&](uint32_t t) -> float { return eval(Increasing ? (BLo + t) : (BHi - t)); };
-  // Now `atT(t)` is non-decreasing on `[0, N]`!
+  // Now `atT(t)` is non-decreasing on `[0, N]`
   auto searchUpper = [&](bool Strict) -> std::optional<uint32_t> {
     float f0 = atT(0);
     if (Strict ? !(f0 < C) : !(f0 <= C)) return std::nullopt;

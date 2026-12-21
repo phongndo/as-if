@@ -1,7 +1,8 @@
-/* Exhaustive all-2^32 native verification & benchmark for LLVM 23 `as-if-expint` pass!
- * Verifies 12 distinct kernels (e1f, e1ef, eluf, seluf — ordered, unordered, swapped,
- * range-saturation fold edges) across ALL 4,294,967,296 binary32 inputs
- * (51,539,607,552 total evaluations) = 0 diffs! */
+/* Compare 12 predicates compiled with the pass `as-if-expint` (llvm/ExpInt.h) on every
+ * binary32 input with the scalar as_if_{e1,e1e,elu,selu}f_cr. This tests the pass, not the
+ * accuracy of the scalar reference. Includes ordered, unordered and swapped predicates and
+ * thresholds at the edge of the range. Then time them.
+ */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include "../sweep_threads.h"

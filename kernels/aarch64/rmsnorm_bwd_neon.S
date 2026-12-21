@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Strictly-Unfused RMSNorm Backward Gradient Loop (`as_if_rmsnorm_bwd_neon_loop`).
+/* 4-wide ARM64 NEON Unfused RMSNorm Backward Gradient Loop (`as_if_rmsnorm_bwd_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_rmsnorm_bwd_neon_loop(float *dx, const float *dy, const float *g,

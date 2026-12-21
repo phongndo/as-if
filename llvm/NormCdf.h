@@ -1,9 +1,10 @@
-// Exact elimination of `normcdff(x) <pred> C`, `erfcxf(x) <pred> C`, and their
-// `as_if_*_cr` counterparts in ordinary IEEE-754 binary32 LLVM IR (zero fast-math!).
-//
-// Backed by `AsIf/Optimizations/NormCdfCompare.lean` and our zero-extra-LUT pure-FP32
-// 0-ULP `as_if_normcdff_cr` / `as_if_erfcxf_cr` kernels (`kernels/x86_64/math_core_cr.h`),
-// naturally beating `binary64` on BOTH `normcdff` traps (`0x33a06c99`, `0xb3206c99`)!
+// Rewrite `normcdff(x) <pred> C` and `erfcxf(x) <pred> C` to comparisons of x. Also
+// matches `as_if_{normcdf,erfcx}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{normcdf,erfcx}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/NormCdfCompare.lean.
+// They take the function values as given.
 #ifndef AS_IF_LLVM_NORMCDF_H
 #define AS_IF_LLVM_NORMCDF_H
 

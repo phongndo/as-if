@@ -1,11 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-normcdf` Pass (`llvm/NormCdf.h`).
- *
- * Compiles 10 C kernels (including BOTH genuine IEEE-754 binary64 double-rounding
- * trap thresholds at `0.5f` for `normcdff(0x33a06c99)` and `normcdff(0xb3206c99)`!)
- * through `as-if-normcdf`, sweeps ALL 2^32 x 10 = 42,949,672,960 checks against
- * 0-ULP `as_if_normcdff_cr` / `as_if_erfcxf_cr`, and benchmarks latency vs glibc!
+/* Compare 10 predicates compiled with the pass `as-if-normcdf` (llvm/NormCdf.h) on every
+ * binary32 input with the scalar as_if_normcdff_cr and as_if_erfcxf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes the threshold 0.5f next to the
+ * double-rounding inputs 0x33a06c99 and 0xb3206c99. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
         yh[i] = (fabsf(yv) < 0.25f) ? (yv < 0.0f ? -1.5f : 1.5f) : yv;
         st ^= st << 13; st ^= st >> 17; st ^= st << 5; yl[i] = ((int32_t)st) * 0x1p-54f;
     }
-    /* Adversarial 48-bit witness in lane 0: (1.0f, 0.0f) / (3.0f, 0.0f) */
+    /* Adversarial 48-bit input in lane 0: (1.0f, 0.0f) / (3.0f, 0.0f) */
     xh[0] = 1.0f; xl[0] = 0.0f; yh[0] = 3.0f; yl[0] = 0.0f;
     memcpy(xh0, xh, sizeof(xh)); memcpy(xl0, xl, sizeof(xl));
 

@@ -1,5 +1,5 @@
-// Exact elimination of expf/exp, exp2f/exp2, logf/log, log2f/log2 in IEEE-754
-// comparisons against constant thresholds (AsIf/Optimizations/MonotoneCompare.lean).
+// Rewrite comparisons of expf/exp, exp2f/exp2, logf/log and log2f/log2 with a
+// constant to comparisons of x under the as-if-math contract in MathContract.h.
 //
 // By MonotoneCompare.{mono_ordLt_iff, mono_ordLe_iff, mono_ordGt_iff,
 // mono_ordGe_iff}, any monotone IEEE-754 function on domain [dMin, +Inf]
@@ -9,7 +9,7 @@
 //
 // Cuts are found by exact binary search over the IEEE-754 ordered rank using
 // self-contained 106-bit double-double range-reduced exp/log with a strict
-// certified separation check (|F_dd(x) - midpoint| > 2^-75 * |midpoint|).
+// separation check (|F_dd(x) - midpoint| > 2^-75 * |midpoint|).
 // Any threshold whose boundary falls within the uncertainty band is refused.
 #ifndef AS_IF_LLVM_EXPLOG_H
 #define AS_IF_LLVM_EXPLOG_H
@@ -246,31 +246,6 @@ struct MidpointSpec {
   bool onlyNegInf = false; // true iff only F(x) == -Inf satisfies
 };
 
-static inline ScaledDD exactGridPoint(const fltSemantics &Sem, bool Neg,
-                                      uint64_t Mag) {
-  if (Mag == 0)
-    return {{0.0, 0.0}, 0, true};
-  bool IsF32 = (&Sem == &APFloat::IEEEsingle());
-  unsigned P = IsF32 ? 23u : 52u;
-  int64_t Bias = IsF32 ? 127 : 1023;
-  uint64_t ExpField = Mag >> P;
-  uint64_t Frac = Mag & ((1ULL << P) - 1ULL);
-  if (ExpField == 0) {
-    // Subnormal: Frac * 2^(1 - Bias - P)
-    int64_t e = 1 - Bias - static_cast<int64_t>(P);
-    double val = static_cast<double>(Frac);
-    if (Neg)
-      val = -val;
-    return normalizeDD({val, 0.0}, e);
-  }
-  int64_t e = static_cast<int64_t>(ExpField) - Bias;
-  // (1 + Frac * 2^-P) * 2^e
-  double mant = 1.0 + std::ldexp(static_cast<double>(Frac), -static_cast<int>(P));
-  if (Neg)
-    mant = -mant;
-  return normalizeDD({mant, 0.0}, e);
-}
-
 // Exact midpoint (g(Neg, Mag) + g(Neg, Mag+1)) / 2 for finite Mag < InfBits.
 // When Mag == InfBits - 1, this is the exact IEEE-754 overflow threshold
 // (2 - 2^-(P+1)) * 2^Bias.
@@ -283,7 +258,7 @@ static inline ScaledDD exactMidAbove(const fltSemantics &Sem, bool Neg,
   uint64_t Frac = Mag & ((1ULL << P) - 1ULL);
   if (ExpField == 0) {
     // Value is (Frac + 0.5) * 2^(1 - Bias - P) = (2*Frac + 1) * 2^(-Bias - P).
-    // 2*Frac + 1 has at most 53 bits (exact in double!).
+    // 2*Frac + 1 has at most 53 bits (exact in double).
     int64_t e = -Bias - static_cast<int64_t>(P);
     double val = static_cast<double>(2ULL * Frac + 1ULL);
     if (Neg)
@@ -292,7 +267,7 @@ static inline ScaledDD exactMidAbove(const fltSemantics &Sem, bool Neg,
   }
   int64_t e = static_cast<int64_t>(ExpField) - Bias;
   // Value is (1 + (Frac + 0.5) * 2^-P) * 2^e = (1 + Frac*2^-P + 2^-(P+1)) * 2^e.
-  // Exact in DD (54 bits <= 106 bits)!
+  // Exact in DD (54 bits <= 106 bits)
   double hi = 1.0 + std::ldexp(static_cast<double>(Frac), -static_cast<int>(P));
   double lo = std::ldexp(1.0, -static_cast<int>(P + 1));
   DD m = quickTwoSum(hi, lo);

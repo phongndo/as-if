@@ -8,7 +8,7 @@ declare float @as_if_asinf_cr(float) #0
 declare float @as_if_acosf_cr(float) #0
 declare float @asinf_errno(float)
 
-; 1. asinf(x) < 1.0 -> domain-guarded closed interval [-1.0, k] (ZERO asinf call!)
+; 1. asinf(x) < 1.0 -> domain-guarded closed interval [-1.0, k] (no asinf call)
 ; CHECK-LABEL: define i1 @asin_lt_one(float %x)
 ; CHECK-NOT: call float @asinf
 ; CHECK: fcmp oge float {{.*}}, -1.000000e+00
@@ -21,7 +21,7 @@ define i1 @asin_lt_one(float %x) {
   ret i1 %c
 }
 
-; 2. acosf(x) < 1.0 (antitone!) -> domain-guarded closed interval [k, +1.0] (ZERO acosf call!)
+; 2. acosf(x) < 1.0 (antitone) -> domain-guarded closed interval [k, +1.0] (no acosf call)
 ; CHECK-LABEL: define i1 @acos_lt_one(float %x)
 ; CHECK-NOT: call float @acosf
 ; CHECK: fcmp oge float
@@ -34,7 +34,7 @@ define i1 @acos_lt_one(float %x) {
   ret i1 %c
 }
 
-; 3. Unordered predicate: acosf(x) ugt 1.0 -> negated ordered interval (NaN & |x|>1 return true!)
+; 3. Unordered predicate: acosf(x) ugt 1.0 -> negated ordered interval (NaN & |x|>1 return true)
 ; CHECK-LABEL: define i1 @acos_ugt_one(float %x)
 ; CHECK-NOT: call float @acosf
 ; CHECK: fcmp oge float
@@ -59,7 +59,7 @@ define i1 @asin_intrinsic_ge_half(float %x) {
   ret i1 %c
 }
 
-; 5. LLVM 23 intrinsic @llvm.acos.f32(x) == 0.0 -> single point x == 1.0!
+; 5. LLVM 23 intrinsic @llvm.acos.f32(x) == 0.0 -> single point x == 1.0
 ; CHECK-LABEL: define i1 @acos_eq_zero(float %x)
 ; CHECK-NOT: call float @llvm.acos.f32
 ; CHECK: fcmp oeq float {{.*}}, 1.000000e+00
@@ -70,7 +70,7 @@ define i1 @acos_eq_zero(float %x) {
   ret i1 %c
 }
 
-; 6. Out-of-range constant: asinf(x) > 2.0 -> always false (no call!)
+; 6. Out-of-range constant: asinf(x) > 2.0 -> always false (no call)
 ; CHECK-LABEL: define i1 @asin_gt_two(float %x)
 ; CHECK-NOT: call float @asinf
 ; CHECK: ret i1 false
@@ -80,7 +80,7 @@ define i1 @asin_gt_two(float %x) {
   ret i1 %c
 }
 
-; 7. Direct 0-ULP call: as_if_acosf_cr(x) >= 1.57079637 (pi/2, hitting FP64 trap boundary 0x328885a3!)
+; 7. Direct call: as_if_acosf_cr(x) >= 1.57079637 (pi/2, a binary64 double-rounding input 0x328885a3)
 ; CHECK-LABEL: define i1 @acos_cr_ge_pi2(float %x)
 ; CHECK-NOT: call float @as_if_acosf_cr
 ; CHECK: fcmp oge float {{.*}}, -1.000000e+00

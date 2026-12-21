@@ -1,18 +1,18 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic 2x2 Register-Tiled
- * Q4_0 x Q8_0 Quantized GEMM Microkernel (32-element block, all VLEN >= 128).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic 2x2 Register-Tiled
+ * Q4_0 x Q8_0 Quantized GEMM Microkernel (32-element block, any VLEN >= 128).
  *
  * void as_if_rvv_gemm_2x2_block32(const int8_t *w0, const int8_t *w1,
  *                                 const int8_t *x0, const int8_t *x1,
  *                                 int32_t out[4]);
  *   LP64D: a0 = w0, a1 = w1, a2 = x0, a3 = x1, a4 = out[4].
  *
- * Loads each weight row (w0, w1) and activation token (x0, x1) ONCE into RVV
+ * Loads each weight row (w0, w1) and activation token (x0, x1) once into RVV
  * register groups (2x weight reuse, 2x activation reuse) and stores the 4 exact
  * signed 32-bit inner products:
  *   out[0] = w0 . x0,  out[1] = w0 . x1,  out[2] = w1 . x0,  out[3] = w1 . x1.
  *
- * Formally decoded and proved in AsIf/RISCV/PackedGemmRVV.lean to match both
- * x86-64 AVX-512 VNNI (118 B) and ARM64 NEON SDOT (100 B) bit-for-bit!
+ * AsIf/RISCV/PackedGemmRVV.lean has the byte proof and the equality of these integer
+ * results with the AVX-512 VNNI and NEON SDOT kernels.
  */
     .text
     .globl as_if_rvv_gemm_2x2_block32

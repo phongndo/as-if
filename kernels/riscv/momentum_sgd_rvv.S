@@ -1,6 +1,5 @@
-/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Strictly-Unfused
- * Heavy-Ball Momentum SGD Step (`as_if_momentum_sgd_rvv_step`,
- * 29th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RV64GCV (RVV 1.0) Vector-Length-Agnostic Unfused
+ * Heavy-Ball Momentum SGD Step (`as_if_momentum_sgd_rvv_step`).
  *
  * Signature (RISC-V LP64D ABI):
  *   void as_if_momentum_sgd_rvv_step(

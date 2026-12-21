@@ -1,5 +1,5 @@
 /*
- * Raw-ELF Verified 16-Lane AVX-512 FMA Compensated Dot2 Kernel (`as-if`).
+ * 16-lane AVX-512 FMA Compensated Dot2 Kernel (`as-if`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_dot2_avx512_loop(
@@ -13,8 +13,7 @@
  * AVX-512 lanes using exact hardware FMA TwoProd (`vmulps` + `vfmsub231ps`)
  * and exact Knuth TwoSum (`vaddps` + 4x `vsubps` + `vaddps`).
  *
- * Decoded byte-for-byte in AsIf/X86/EFTDot2.lean and live-pinned on physical
- * AMD Zen 5 via tools/check_text.py.
+ * Byte proof: AsIf/X86/EFTDot2.lean. `tools/check_text.py` checks the built object.
  */
     .text
     .globl as_if_dot2_avx512_loop

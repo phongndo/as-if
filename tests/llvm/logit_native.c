@@ -1,6 +1,8 @@
-/* Exhaustive all-2^32 native verification & benchmark for LLVM 23 `as-if-logit` pass!
- * Verifies 10 distinct kernels (logitf & log1mexpf, ordered & unordered, swapped, domain edges)
- * across ALL 4,294,967,296 binary32 inputs (42,949,672,960 total evaluations) = 0 diffs! */
+/* Compare 10 predicates compiled with the pass `as-if-logit` (llvm/Logit.h) on every
+ * binary32 input with the scalar as_if_logitf_cr and as_if_log1mexpf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes ordered, unordered and swapped
+ * predicates and the domain edges. Then time them.
+ */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include "../sweep_threads.h"

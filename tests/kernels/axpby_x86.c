@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
     int bdiff = (fn_len != 52);
     for (size_t i = 0; i < 52 && i < fn_len; ++i) if (fn_start[i] != EXP_BYTES[i]) ++bdiff;
 
-    /* 1. FMA cancellation-breakdown refutation */
+    /* 1. cancellation-breakdown counterexample */
     float aw = u2f(0x3f800001u);
     float xa[16], ya[16], oa[16];
     for (int i = 0; i < 16; ++i) { xa[i] = aw; ya[i] = -aw; }
@@ -47,7 +47,7 @@ int main(int argc, char **argv) {
     float fma_v = fmaf(aw, aw, aw * (-aw));
     int fma_ok = (f2u(oa[0]) == 0x00000000u && f2u(fma_v) == 0x28800000u);
 
-    /* 2. Canonical 2048-element differential test + swap symmetry + FNV-1a hash */
+    /* 2. 2048-element differential test + swap symmetry + FNV-1a hash */
     enum { N = 2048 };
     float x[N], y[N], out[N], out_sw[N];
     float alpha = 0.75f, beta = -0.375f;

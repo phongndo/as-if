@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Deterministic LoRA Low-Rank Adapter Residual Merge
- * (`as_if_lora_merge16_avx512`, 18th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Deterministic LoRA Low-Rank Adapter Residual Merge
+ * (`as_if_lora_merge16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_lora_merge16_avx512(float *dst, const float *base, const float *delta,
@@ -8,7 +8,7 @@
  *   rdi = dst, rsi = base (frozen backbone projection), rdx = delta (B·A·x adapter output),
  *   xmm0 = alpha (LoRA scale = lora_alpha / rank).
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   dst[k] = fadd32(base[k], fmul32(alpha, delta[k]))
  */
     .text

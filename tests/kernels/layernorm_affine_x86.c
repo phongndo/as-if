@@ -1,6 +1,5 @@
-/* Live-pinned AMD Zen 5 x86-64 AVX-512F verification & benchmark for our 10th
- * 3-ISA Raw-ELF Equivalence Pillar: LayerNorm Pass-3 Exact Affine Normalization
- * (`as_if_ln_affine16_avx512`, 64 B, `AsIf/X86/LayerNormAffine.lean`).
+/* Byte check, differential test and timing of the LayerNorm affine pass leaf
+ * kernels/x86_64/layernorm_affine.S (64 bytes). Byte proof: AsIf/X86/LayerNormAffine.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
@@ -54,7 +53,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 64; ++i)
         if (mapped[i] != EXPECTED_BYTES[i]) ++byte_diffs;
 
-    /* 1. FMA-contraction counterexample witness (AsIf.X86.LayerNormAffine) */
+    /* 1. FMA-contraction counterexample (AsIf.X86.LayerNormAffine) */
     float tx[16], tg[16], tb[16], to[16];
     for (int i = 0; i < 16; ++i) {
         tx[i] = u2f(0x3f800002u);
@@ -69,7 +68,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-silicon bit-exact check */
+    /* 2. 2,048-element check */
     enum { N = 2048 };
     float x[N], g[N], b[N], out[N], ref[N];
     uint32_t seed = 0x51a7c93du;

@@ -1,6 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-silicon binary pinning & verification of `as_if_cfg_lerp16_avx512`
- * (46-byte raw ELF `.text`, 20th Complete 3-ISA Raw-ELF Equivalence Pillar!). */
+/* Byte check and differential test of `as_if_cfg_lerp16_avx512` (46 bytes). */
 #include "live.h"
 #include <math.h>
 #include <stdint.h>
@@ -68,7 +67,7 @@ int main(int argc, char **argv) {
                 f2u(ce_dst[0]), f2u(fma_bad));
         return 1;
     }
-    /* CE 2: Endpoint exactness (beats naive (1-w)*a + w*a) */
+    /* CE 2: Endpoint exactness ((1-w)*a + w*a is not exact) */
     float ep_w = u2f(0x3eaaaaabu), ep_a = u2f(0x3f800001u);
     for (int i = 0; i < 16; ++i) { ce_u[i] = ep_a; ce_c[i] = ep_a; }
     as_if_cfg_lerp16_avx512(ce_dst, ce_u, ce_c, ep_w);

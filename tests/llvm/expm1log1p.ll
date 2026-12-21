@@ -17,7 +17,7 @@ define i1 @expm1_lt_two(float %x) {
   ret i1 %c
 }
 
-; 2. expm1f(x) == -1.0 -> finite lower saturation plateau (fcmp ole x, -17.328680, NOT x == -Inf!)
+; 2. expm1f(x) == -1.0 -> finite lower saturation plateau (fcmp ole x, -17.328680, NOT x == -Inf)
 ; CHECK-LABEL: define i1 @expm1_eq_neg1(float %x)
 ; CHECK-NOT: call float @expm1f
 ; CHECK: fcmp ole float %asif.input,
@@ -28,7 +28,7 @@ define i1 @expm1_eq_neg1(float %x) {
   ret i1 %c
 }
 
-; 3. expm1f(x) < -1.0 -> unconditionally false (even on -Inf and NaN!)
+; 3. expm1f(x) < -1.0 -> unconditionally false (even on -Inf and NaN)
 ; CHECK-LABEL: define i1 @expm1_lt_neg1(float %x)
 ; CHECK-NOT: call float @expm1f
 ; CHECK: ret i1 false
@@ -38,7 +38,7 @@ define i1 @expm1_lt_neg1(float %x) {
   ret i1 %c
 }
 
-; 4. ShiftedPoleMonotone: log1pf(x) == -Inf -> single fcmp oeq %x, -1.0!
+; 4. ShiftedPoleMonotone: log1pf(x) == -Inf -> single fcmp oeq %x, -1.0
 ; CHECK-LABEL: define i1 @log1p_eq_neg_inf(float %x)
 ; CHECK-NOT: call float @log1pf
 ; CHECK: fcmp oeq float %asif.input, -1.000000e+00
@@ -49,7 +49,7 @@ define i1 @log1p_eq_neg_inf(float %x) {
   ret i1 %c
 }
 
-; 5. ShiftedPoleMonotone: log1pf(x) == +Inf -> single fcmp oeq %x, +inf!
+; 5. ShiftedPoleMonotone: log1pf(x) == +Inf -> single fcmp oeq %x, +inf
 ; CHECK-LABEL: define i1 @log1p_eq_pos_inf(float %x)
 ; CHECK-NOT: call float @log1pf
 ; CHECK: fcmp oeq float %asif.input, +inf
@@ -60,7 +60,7 @@ define i1 @log1p_eq_pos_inf(float %x) {
   ret i1 %c
 }
 
-; 6. ShiftedPoleMonotone: log1pf(x) < 2.0 -> domain-guarded closed interval [-1.0, k]!
+; 6. ShiftedPoleMonotone: log1pf(x) < 2.0 -> domain-guarded closed interval [-1.0, k]
 ; CHECK-LABEL: define i1 @log1p_lt_two(float %x)
 ; CHECK-NOT: call float @log1pf
 ; CHECK: fcmp oge float %asif.input, -1.000000e+00
@@ -73,7 +73,7 @@ define i1 @log1p_lt_two(float %x) {
   ret i1 %c
 }
 
-; 7. ShiftedPoleMonotone: log1pf(x) > 0.0 -> single fcmp oge %x, next(0) (upper bound +Inf!)
+; 7. ShiftedPoleMonotone: log1pf(x) > 0.0 -> single fcmp oge %x, next(0) (upper bound +Inf)
 ; CHECK-LABEL: define i1 @log1p_gt_zero(float %x)
 ; CHECK-NOT: call float @log1pf
 ; CHECK: fcmp oge float %asif.input,
@@ -85,7 +85,7 @@ define i1 @log1p_gt_zero(float %x) {
   ret i1 %c
 }
 
-; 8. Unordered predicate: log1pf(x) ugt 1.0 -> negated closed interval [-1.0, cut]!
+; 8. Unordered predicate: log1pf(x) ugt 1.0 -> negated closed interval [-1.0, cut]
 ; CHECK-LABEL: define i1 @log1p_ugt_one(float %x)
 ; CHECK-NOT: call float @log1pf
 ; CHECK: fcmp oge float %asif.input, -1.000000e+00

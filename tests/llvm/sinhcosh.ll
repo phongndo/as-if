@@ -19,7 +19,7 @@ define i1 @sinh_lt_two(float %x) {
   ret i1 %c
 }
 
-; 2. Even-unimodal coshf(x) < 2.0 -> llvm.fabs.f32 + single fcmp ole! (ZERO coshf call!)
+; 2. Even-unimodal coshf(x) < 2.0 -> llvm.fabs.f32 + single fcmp ole (no coshf call)
 ; CHECK-LABEL: define i1 @cosh_lt_two(float %x)
 ; CHECK-NOT: call float @coshf
 ; CHECK: call float @llvm.fabs.f32
@@ -31,7 +31,7 @@ define i1 @cosh_lt_two(float %x) {
   ret i1 %c
 }
 
-; 3. Even-unimodal plateau: coshf(x) == 1.0 -> llvm.fabs.f32 <= 0x39b504f3 (NOT x == 0.0!)
+; 3. Even-unimodal plateau: coshf(x) == 1.0 -> llvm.fabs.f32 <= 0x39b504f3 (NOT x == 0.0)
 ; CHECK-LABEL: define i1 @cosh_eq_one(float %x)
 ; CHECK-NOT: call float @coshf
 ; CHECK: call float @llvm.fabs.f32
@@ -43,7 +43,7 @@ define i1 @cosh_eq_one(float %x) {
   ret i1 %c
 }
 
-; 4. Finite +Inf overflow plateau: coshf(x) == +Inf -> llvm.fabs.f32 > 0x42b2d4fc!
+; 4. Finite +Inf overflow plateau: coshf(x) == +Inf -> llvm.fabs.f32 > 0x42b2d4fc
 ; CHECK-LABEL: define i1 @cosh_eq_inf(float %x)
 ; CHECK-NOT: call float @coshf
 ; CHECK: call float @llvm.fabs.f32
@@ -55,7 +55,7 @@ define i1 @cosh_eq_inf(float %x) {
   ret i1 %c
 }
 
-; 5. Out-of-range constant: coshf(x) < 1.0 -> always false (no call!)
+; 5. Out-of-range constant: coshf(x) < 1.0 -> always false (no call)
 ; CHECK-LABEL: define i1 @cosh_lt_one(float %x)
 ; CHECK-NOT: call float @coshf
 ; CHECK: ret i1 false
@@ -65,7 +65,7 @@ define i1 @cosh_lt_one(float %x) {
   ret i1 %c
 }
 
-; 6. Unordered predicate: coshf(x) ugt 5.0 -> negated ordered fcmp ole on fabs!
+; 6. Unordered predicate: coshf(x) ugt 5.0 -> negated ordered fcmp ole on fabs
 ; CHECK-LABEL: define i1 @cosh_ugt_five(float %x)
 ; CHECK-NOT: call float @coshf
 ; CHECK: call float @llvm.fabs.f32

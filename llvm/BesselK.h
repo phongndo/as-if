@@ -1,14 +1,11 @@
-// Exact elimination of Modified Bessel Second-Kind comparisons (`k0f`, `k1f`, `k0ef`, `k1ef`)
-// in ordinary IEEE-754 binary32 LLVM IR (zero fast-math, zero libm calls!).
-//
-// Backed by `AsIf/Optimizations/BesselKCompare.lean` (`bessel_k_pos_antitone_lt_iff`,
-// `bessel_k_pos_antitone_gt_iff`, `bessel_k_nonpos_threshold_false`,
-// `bessel_k_neg_nan_refutation`) and our 57th-60th zero-extra-LUT pure-FP32 0-ULP kernels
-// (`as_if_k0f_cr`, `as_if_k1f_cr`, `as_if_k0ef_cr`, `as_if_k1ef_cr`).
-//
-// Domain: on `[+0.0f, +Inf]` (plus `-0.0f` which shares `f(±0) = +Inf`), all four functions
-// are strictly positive and antitone (monotone non-increasing) from `+Inf` down to `+0.0f`.
-// For every negative input `x < -0.0f` (`ux > 0x80000000`) and every `NaN`, all four return `NaN`!
+// Rewrite `k0f`, `k1f`, `k0ef` and `k1ef` comparisons with a constant to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{k0,k1,k0e,k1e}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
+// On [+0, +Inf] all four decrease from +Inf to +0, and f(-0) = +Inf. Negative x and NaN
+// return NaN.
 #ifndef AS_IF_LLVM_BESSELK_H
 #define AS_IF_LLVM_BESSELK_H
 
@@ -45,7 +42,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *Src, Kind K,
   Type *I32 = Type::getInt32Ty(B.getContext());
   Value *Bits = B.CreateBitCast(Src, I32, "asif.bk.bits");
   // Map `-0.0f` (0x80000000) -> `+0.0f` (0x00000000) while keeping all negative
-  // finite/Inf/NaN values strictly > 0x7f800000!
+  // finite/Inf/NaN values strictly > 0x7f800000
   Value *IsNegZero = B.CreateICmpEQ(Bits, ConstantInt::get(I32, 0x80000000u), "asif.bk.nz");
   Value *Canon = B.CreateSelect(IsNegZero, ConstantInt::get(I32, 0u), Bits, "asif.bk.canon");
   Value *Acc = nullptr;

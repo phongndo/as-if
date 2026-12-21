@@ -1,6 +1,5 @@
-/* Live-pinned Apple M5 Pro ARM64 NEON verification & benchmark for our 10th
- * 3-ISA Raw-ELF Equivalence Pillar: LayerNorm Pass-3 Exact Affine Normalization
- * (`as_if_ln_affine_neon_loop`, 56 B, `AsIf/AArch64/LayerNormAffineNEON.lean`).
+/* Byte check, differential test and timing of the LayerNorm affine pass leaf
+ * kernels/aarch64/layernorm_affine_neon.S (56 bytes). Byte proof: AsIf/AArch64/LayerNormAffineNEON.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>

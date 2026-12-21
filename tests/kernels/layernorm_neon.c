@@ -1,9 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for the raw-binary ARM64 NEON LayerNorm
- * Pass-1 Sum (32 B) & Pass-2 Centered Variance (40 B) kernels
- * (`kernels/aarch64/layernorm_neon.S`), proved in `AsIf/AArch64/LayerNormNEON.lean`
- * to match x86-64 AVX-512F (`AsIf.X86.LayerNorm`) and RISC-V RVV 1.0
- * (`AsIf.RISCV.LayerNormRVV`) bit-for-bit across all finite binary32 inputs.
+/* Byte check, differential test and timing of the two LayerNorm loops in
+ * kernels/aarch64/layernorm_neon.S: sum (32 bytes) and centered variance (40 bytes).
+ * Byte proof: AsIf/AArch64/LayerNormNEON.lean. The cross-ISA equalities assume finite
+ * operands and intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>

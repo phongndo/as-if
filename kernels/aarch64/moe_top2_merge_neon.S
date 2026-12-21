@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON Strictly-Unfused Top-2 Mixture-of-Experts Weighted Dispatch Merge
- * (`as_if_moe_top2_merge_neon_loop`, 17th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* ARM64 NEON Unfused Top-2 Mixture-of-Experts Weighted Dispatch Merge
+ * (`as_if_moe_top2_merge_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_moe_top2_merge_neon_loop(float *dst, const float *e0, const float *e1,

@@ -1,10 +1,9 @@
-// Exact elimination of `e1f(x)`, `e1ef(x)`, `eluf(x)`, and `seluf(x)` comparisons
-// in ordinary IEEE-754 binary32 LLVM IR (zero fast-math, zero libm calls!).
-//
-// Backed by `AsIf/Optimizations/ExpIntCompare.lean` (`expint_pos_antitone_lt_iff`,
-// `expint_pos_antitone_gt_iff`, `expint_neg_nan_refutation`, `elu_nonneg_id_lt_iff`,
-// `range_floor_lt_false`) and our 73rd–76th zero-extra-LUT pure-FP32 0-ULP kernels
-// (`as_if_{e1f,e1ef,eluf,seluf}_cr`).
+// Rewrite `e1f`, `e1ef`, `eluf` and `seluf` comparisons with a constant to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{e1,e1e,elu,selu}f_cr (kernels/x86_64/math_core_cr.h).
+// AsIf/Optimizations/CompareTemplates.lean has abstract order lemmas.
+// They don't establish these cuts.
 #ifndef AS_IF_LLVM_EXPINT_H
 #define AS_IF_LLVM_EXPINT_H
 

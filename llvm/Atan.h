@@ -1,13 +1,10 @@
-// Exact elimination of `atanf(x) <pred> C`, `@llvm.atan.f32(x) <pred> C`, and
-// `as_if_atanf_cr(x) <pred> C` comparisons in ordinary IEEE-754 binary32 LLVM IR
-// (no fast-math flags required!).
-//
-// Uses our CEGIS-synthesized 0-ULP pure-FP32 `as_if_atanf_cr` kernel
-// (`kernels/x86_64/math_core_cr.h`, exhaustively verified 0 / 2^32) as the
-// compile-time monotone oracle — zero host libm dependence, exact handling of
-// finite ±pi/2 saturation plateaus (`atanf(x) == +pi/2 (0x3fc90fdb)` iff
-// `x >= 0x4c700518`, `atanf(x) == -pi/2 (0xbfc90fdb)` iff `x <= 0xcc700518`),
-// signed zeros, ±Inf, and NaN!
+// Rewrite `atanf(x) <pred> C` to comparisons of x. Also matches `@llvm.atan.f32` and
+// `as_if_atanf_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_atanf_cr (kernels/x86_64/math_core_cr.h).
+// Handles the plateaus atan(x) = +pi/2 (0x3fc90fdb) for x >= 0x4c700518 and -pi/2
+// (0xbfc90fdb) for x <= 0xcc700518, both zeros, infinities and NaN.
 #ifndef AS_IF_LLVM_ATAN_H
 #define AS_IF_LLVM_ATAN_H
 

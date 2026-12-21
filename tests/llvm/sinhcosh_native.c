@@ -1,15 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-sinh-cosh` Pass (`llvm/SinhCosh.h`).
- *
- * Compiles 10 real C functions (covering `sinhf` total monotone & `coshf`
- * symmetric even-unimodal `EvenMonotone`, ordered & unordered predicates,
- * 1.9B-float `coshf(x) == 1.0f` plateau, finite `+Inf` overflow plateau
- * `|x| >= 0x42b2d4fd`, AND binary64 double-rounding trap threshold `0x3a1285ff`!)
- * through `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-sinh-cosh),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs x 10 kernels = 42,949,672,960 checks (16 threads
- * on AMD Zen 5) against our 0-ULP pure-FP32 `as_if_sinhf_cr` / `as_if_coshf_cr`
- * oracles, and benchmarks paired-block latency against stock glibc `sinhf`/`coshf`!
+/* Compare 10 predicates compiled with the pass `as-if-sinh-cosh` (llvm/SinhCosh.h) on
+ * every binary32 input with the scalar as_if_sinhf_cr and as_if_coshf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes the coshf plateau at 1,
+ * overflow for |x| >= 0x42b2d4fd, unordered predicates and the double-rounding threshold
+ * 0x3a1285ff. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -20,7 +13,7 @@
 #ifdef BUILD_KERNELS
 
 __attribute__((noinline)) int k_sinh_lt_2(float x)      { return sinhf(x) <  2.0f; }
-__attribute__((noinline)) int k_sinh_ge_trap(float x)   { return sinhf(x) >= 5.589424982e-4f; } /* 0x3a1285ff! */
+__attribute__((noinline)) int k_sinh_ge_trap(float x)   { return sinhf(x) >= 5.589424982e-4f; } /* 0x3a1285ff */
 __attribute__((noinline)) int k_sinh_eq_inf(float x)    { return sinhf(x) == INFINITY; }
 __attribute__((noinline)) int k_sinh_ne_0(float x)      { return sinhf(x) != 0.0f; } /* unordered UNE */
 __attribute__((noinline)) int k_cosh_lt_2(float x)      { return coshf(x) <  2.0f; }

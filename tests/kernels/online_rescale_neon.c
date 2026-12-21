@@ -1,10 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
-/* Live-pinned verification & benchmark for the raw-binary 40-byte ARM64 NEON
- * Power-of-Two Online Softmax / FlashAttention Rescale-Add kernel
- * (`kernels/aarch64/online_rescale_neon.S`), proved in
- * `AsIf/AArch64/OnlineRescaleNEON.lean` to match x86-64 AVX-512F
- * `VSCALEFPS + VADDPS` (`AsIf.X86.OnlineRescale`, 40 B) and RISC-V RVV 1.0
- * `VFMUL.VV + VFADD.VV` (`AsIf.RISCV.OnlineRescaleRVV`, 30 B) bit-for-bit!
+/* Byte check, differential test and timing of the online-softmax rescale-and-add leaf
+ * kernels/aarch64/online_rescale_neon.S (40 bytes). Byte proof:
+ * AsIf/AArch64/OnlineRescaleNEON.lean. The cross-ISA equalities assume finite operands
+ * and intermediates (docs/cross-audit.md).
  */
 #include <math.h>
 #include <stdint.h>
@@ -34,12 +32,12 @@ static const uint8_t PROVED_40B[40] = {
 };
 
 int main(void) {
-    /* 1. Live-pin mapped executable bytes against Lean-proved 40-byte sequence */
+    /* 1. Compare the 40 mapped bytes with Lean */
     const uint8_t *mapped = (const uint8_t *)(uintptr_t)&as_if_online_rescale_neon_loop;
     int byte_diffs = 0;
     for (int i = 0; i < 40; i++) if (mapped[i] != PROVED_40B[i]) byte_diffs++;
 
-    /* 2. Differential bit-exact check + 1-pass vs 2-pass FlashAttention tile invariance */
+    /* 2. Differential check + 1-pass vs 2-pass FlashAttention tile invariance */
     const size_t ns[6] = { 0, 1, 2, 7, 32, 256 };
     float init_acc[1024], tile1[1024], tile2[1024];
     uint32_t rng = 0x2468ACE1u;

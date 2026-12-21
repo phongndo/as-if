@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused Heavy-Ball Momentum SGD Step
- * (`as_if_momentum_sgd16_avx512`, 29th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused Heavy-Ball Momentum SGD Step
+ * (`as_if_momentum_sgd16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_momentum_sgd16_avx512(
@@ -10,7 +10,7 @@
  *   rdi = w_out, rsi = v_out, rdx = w_in, rcx = v_in, r8 = g,
  *   xmm0 = mu, xmm1 = lr.
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   v_out[k] = fadd32(fmul32(mu, v_in[k]), g[k])
  *   w_out[k] = fsub32(w_in[k], fmul32(lr, v_out[k]))
  */

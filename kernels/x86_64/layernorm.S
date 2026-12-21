@@ -1,5 +1,5 @@
 /* Zen 5 AVX-512 32-lane canonical LayerNorm loops (Pass 1 Sum & Pass 2 Centered Var).
- * Both loops are proved end-to-end from raw ELF .text bytes in AsIf/X86/LayerNorm.lean.
+ * Byte proofs of both loops: AsIf/X86/LayerNorm.lean.
  *
  * Pass 1:
  *   void as_if_layernorm_sum32_loop(float *acc32, const float *x, size_t n_blocks)

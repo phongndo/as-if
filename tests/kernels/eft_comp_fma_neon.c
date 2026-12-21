@@ -1,4 +1,4 @@
-/* Live-pinned ARM64 NEON test & benchmark for Pillar #34 `as_if_eft_comp_fma_neon_loop`. */
+/* Byte check, differential test and timing of `as_if_eft_comp_fma_neon_loop`. */
 #define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdint.h>

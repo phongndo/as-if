@@ -1,5 +1,5 @@
-/* 16-wide AVX-512F Strictly-Unfused FlashAttention / Softmax Score-Scale + Shift-Max
- * (`as_if_attn_score_shift16_avx512`, 14th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* 16-wide AVX-512F Unfused FlashAttention / Softmax Score-Scale + Shift-Max
+ * (`as_if_attn_score_shift16_avx512`).
  *
  * Signature (System V AMD64 ABI):
  *   void as_if_attn_score_shift16_avx512(float *dst, const float *qk,
@@ -7,13 +7,13 @@
  *
  *   rdi = dst, rsi = qk, xmm0 = inv_sqrt_d (1/sqrt(d_k)), xmm1 = row_max.
  *
- * Computes strictly unfused (NO FMA contraction):
+ * Computes without FMA contraction:
  *   dst[k] = fsub32(fmul32(inv_sqrt_d, qk[k]), row_max)
  *
- * Why strictly unfused? At inv_sqrt_d = qk = 1 + 2^-22 (0x3f800002),
+ * Without contraction, at inv_sqrt_d = qk = 1 + 2^-22 (0x3f800002),
  * row_max = fmul32(inv_sqrt_d, qk) = 1 + 2^-21 (0x3f800004):
- *   - Strictly unfused: dst[k] = 0.0f (0x00000000) -> preserves FlashAttention invariant s' <= 0!
- *   - Compiler FMA contraction: fma(inv_sqrt_d, qk, -row_max) = +2^-44 (0x29800000) > 0!
+ *   - Separate multiply and subtract: dst[k] = 0.0f (0x00000000), so s' <= 0
+ *   - Contracted to FMA: fma(inv_sqrt_d, qk, -row_max) = +2^-44 (0x29800000) > 0
  */
     .text
     .globl as_if_attn_score_shift16_avx512

@@ -1,17 +1,10 @@
-/* Native AArch64 NEON verification and benchmark harness for As-If numerical kernels.
- *
- * Tests & benchmarks on physical ARM64 silicon (Apple M5 Pro / Linux AArch64):
- *   1. Live executable memory byte-pinning of the Lean-proved 80-byte AArch64 NEON
- *      kernel `as_if_hypotf_lt_block4` (AsIf.AArch64.HypotBlock.bytes, SHA-256 747214d0...).
- *   2. Exact IEEE-754 `hypotf(x, y) < r`:
- *      - `as_if_hypotf_lt_block4` + widened FP64 fallback
- *      - branchless NEON widened FP64 Sterbenz (`as_if_hypotf_lt_f64_neon`)
- *      - zero-FP64 pure-uint64 exact Sterbenz oracle (the same algorithm used on Metal GPU)
- *      vs system `libm` `hypotf(x, y) < r`.
- *   3. Correctly-rounded pure-FP32 TwoProd + Halley NEON `cbrtf` (with `--cbrt-all`
- *      for an exhaustive sweep across all 2^32 binary32 inputs!) vs system `libm` `cbrtf`.
- *   4. Exact monotone preimage elimination for `expf(x) > 0.5f`, `logf(x) > -1.0f`,
- *      `exp(x) > 0.5`, and `log(x) > -1.0` vs system `libm`.
+/* AArch64 NEON tests and timings:
+ *   1. The mapped bytes of as_if_hypotf_lt_block4 match AsIf.AArch64.HypotBlock.bytes.
+ *   2. hypotf(x, y) < r by the block kernel with a binary64 fallback, by a branchless
+ *      binary64 test and by a uint64 test, compared with the system hypotf.
+ *   3. cbrtf by TwoProd and one Halley step. --cbrt-all runs every binary32 input.
+ *   4. Input cuts for expf(x) > 0.5f, logf(x) > -1.0f, exp(x) > 0.5 and log(x) > -1.0,
+ *      compared with the system functions.
  */
 #include <arm_neon.h>
 #include <math.h>
@@ -82,7 +75,7 @@ static void require(int ok, const char *why) {
 }
 
 /* --------------------------------------------------------------------------
- * 1. Live executable memory byte-pinning for AsIf.AArch64.HypotBlock.bytes
+ * 1. Compare the mapped bytes with AsIf.AArch64.HypotBlock.bytes
  * -------------------------------------------------------------------------- */
 static void verify_live_block4_bytes(void) {
     uintptr_t addr = (uintptr_t)&as_if_hypotf_lt_block4;
@@ -119,8 +112,7 @@ static inline uint8_t exact_hypotf_lt_f64(float x, float y, float r) {
     return (rb & 1u) ? (uint8_t)(b2 <= diff) : (uint8_t)(b2 < diff);
 }
 
-/* Pure-uint64 ZERO-FP64 exact oracle for ALL 2^96 binary32 (x, y, r) triples.
- * Identical algorithm to our Metal GPU fallback (no double, immune to FTZ). */
+/* hypotf(x, y) < r in uint64 arithmetic. The Metal fallback uses the same algorithm. */
 static inline uint8_t exact_hypotf_lt_u64(float x, float y, float r) {
     uint32_t ru = f32_bits(r);
     if ((ru & 0x80000000u) != 0u || ru == 0u || ru >= 0x7f800000u) return 0;
@@ -265,7 +257,7 @@ static void hypotf_lt_neon_fast_row(const float *x, const float *y, uint8_t *out
     for (; i < n; i++) out[i] = exact_hypotf_lt_f64(x[i], y[i], r);
 }
 
-/* Branchless 4-elem/iter widened FP64 NEON Sterbenz (ZERO fallback, 0.0% branches!). */
+/* Branchless 4-elem/iter widened FP64 NEON Sterbenz (no fallback, 0.0% branches). */
 __attribute__((noinline))
 static void hypotf_lt_neon_f64_row(const float *x, const float *y, uint8_t *out,
                                    size_t n, float r) {
@@ -732,7 +724,7 @@ static void verify_explog(void) {
 }
 
 /* --------------------------------------------------------------------------
- * Paired-trial benchmarks on Apple M5 Pro
+ * Paired-trial benchmarks
  * -------------------------------------------------------------------------- */
 static int cmp_double(const void *a, const void *b) {
     double da = *(const double *)a, db = *(const double *)b;
@@ -780,7 +772,7 @@ static void run_benchmarks(void) {
         y[i] = (float)(2.4 * u2 - 1.2);
         xd[i] = 4.0 * u1 - 2.0;
 
-        /* 50% adversarial within +-5 ULPs of the unit circle! */
+        /* 50% adversarial within +-5 ULPs of the unit circle */
         if (i & 1u) {
             double ang = u2 * 1.5707963267948966;
             int32_t d1 = (int32_t)(xorshift64(&rng) % 11u) - 5;

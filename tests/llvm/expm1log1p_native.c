@@ -1,16 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-expm1-log1p` Pass (`llvm/Expm1Log1p.h`).
- *
- * Compiles 10 real C functions (covering `expm1f` total monotone, finite lower
- * saturation plateau `expm1f(x) == -1.0f`, impossible `expm1f(x) < -1.0f`,
- * `log1pf` `ShiftedPoleMonotone` poles `== -Inf` / `== +Inf`, the 130-digit
- * `binary64` double-rounding trap threshold `0x3ecdeee1` at `x = 0x3efd81ad`,
- * ordered & unordered predicates, and out-of-domain `x < -1` NaN propagation)
- * through `opt -load-pass-plugin=build/AsIf.so -passes="function(as-if-expm1-log1p),default<O3>"`,
- * sweeps ALL 2^32 binary32 inputs x 10 kernels = 42,949,672,960 checks (16 threads
- * on AMD Zen 5) against our 0-ULP pure-FP32 `as_if_expm1f_cr` / `as_if_log1pf_cr`
- * oracles, and benchmarks paired-block latency against stock glibc `expm1f`/`log1pf`!
+/* Compare 10 predicates compiled with the pass `as-if-expm1-log1p` (llvm/Expm1Log1p.h) on
+ * every binary32 input with the scalar as_if_expm1f_cr and as_if_log1pf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes the expm1f plateau at -1, the
+ * poles of log1pf, NaN for x < -1, unordered predicates and the threshold 0x3ecdeee1 next
+ * to the double-rounding input 0x3efd81ad. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -28,7 +20,7 @@ __attribute__((noinline)) int k_expm1_ne_0(float x)     { return expm1f(x) != 0.
 __attribute__((noinline)) int k_log1p_lt_2(float x)     { return log1pf(x) <  2.0f; }
 __attribute__((noinline)) int k_log1p_eq_ninf(float x)  { return log1pf(x) == -INFINITY; }
 __attribute__((noinline)) int k_log1p_eq_pinf(float x)  { return log1pf(x) == INFINITY; }
-__attribute__((noinline)) int k_log1p_le_trap(float x)  { return log1pf(x) <= 0.40221312642097473f; } /* 0x3ecdeee1! */
+__attribute__((noinline)) int k_log1p_le_trap(float x)  { return log1pf(x) <= 0.40221312642097473f; } /* 0x3ecdeee1 */
 __attribute__((noinline)) int k_log1p_not_le_1(float x) { return !(log1pf(x) <= 1.0f); }
 
 __attribute__((noinline)) int k_bench_expm1_asif(const float *a, int n) {

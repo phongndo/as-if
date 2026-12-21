@@ -1,11 +1,9 @@
-// Exact elimination of `tanhf(x) <pred> C` and `erff(x) <pred> C` comparisons
-// in ordinary IEEE-754 binary32 LLVM IR (no fast-math flags required!).
-//
-// Uses our CEGIS-synthesized 0-ULP pure-FP32 `as_if_tanhf_cr` / `as_if_erff_cr`
-// kernels (`kernels/x86_64/math_core_cr.h`, exhaustively verified 0 / 2^32) as
-// the compile-time monotone oracle — zero host libm dependence, exact handling
-// of saturation plateaus (`tanhf(x) == 1.0f` iff `x >= 0x41102cb4`,
-// `erff(x) == 1.0f` iff `x >= 0x407b3878`), signed zeros, ±Inf, and NaN!
+// Rewrite `tanhf(x) <pred> C` and `erff(x) <pred> C` to comparisons of x.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{tanh,erf}f_cr (kernels/x86_64/math_core_cr.h).
+// Handles the plateaus tanh(x) = 1 for x >= 0x41102cb4 and erf(x) = 1 for
+// x >= 0x407b3878, both zeros, infinities and NaN.
 #ifndef AS_IF_LLVM_TANHERF_H
 #define AS_IF_LLVM_TANHERF_H
 

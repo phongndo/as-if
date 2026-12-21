@@ -1,6 +1,5 @@
-/* Bit-exact RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Strictly-Unfused
- * SwiGLU Gated-MLP Residual Epilogue (`as_if_swiglu_res_rvv_step`,
- * 16th Complete 3-ISA Raw-ELF Equivalence Pillar!).
+/* RISC-V RVV 1.0 (RV64GCV) Vector-Length-Agnostic Unfused
+ * SwiGLU Gated-MLP Residual Epilogue (`as_if_swiglu_res_rvv_step`).
  *
  * Signature (LP64D):
  *   void as_if_swiglu_res_rvv_step(float *res, const float *gate, const float *up,

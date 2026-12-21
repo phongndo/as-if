@@ -1,4 +1,4 @@
-/* Live-pinned x86-64 AVX-512F test & benchmark for Pillar #35 `as_if_df_add16_avx512`. */
+/* Byte check, differential test and timing of `as_if_df_add16_avx512`. */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
 #include <math.h>
@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
         st ^= st << 13; st ^= st >> 17; st ^= st << 5; yh[i] = ((int32_t)st) * 0x1p-30f;
         st ^= st << 13; st ^= st >> 17; st ^= st << 5; yl[i] = ((int32_t)st) * 0x1p-54f;
     }
-    /* Adversarial 48-bit witness in lane 0: (1.0f, 2^-45) + (2^-24, 0) */
+    /* Adversarial 48-bit input in lane 0: (1.0f, 2^-45) + (2^-24, 0) */
     xh[0] = u2f(0x3f800000u); xl[0] = u2f(0x29000000u); yh[0] = u2f(0x33800000u); yl[0] = 0.0f;
     memcpy(xh0, xh, sizeof(xh)); memcpy(xl0, xl, sizeof(xl));
 

@@ -1,9 +1,8 @@
-/* Verification & benchmark harness for Scale-Invariant Power-of-Two Online Softmax
- * and FlashAttention (AsIf.Optimizations.OnlineSoftmax + AsIf.X86.OnlineRescale).
- *
- * Runs identically on Zen 5 AVX-512 (Linux x86-64) and Apple M5 Pro (macOS ARM64),
- * producing BIT-FOR-BIT IDENTICAL output digests across all tile sizes B_c, all
- * batch sizes B, and across x86-64, ARM64, AMD RDNA 2 GPU, and Apple Metal 4 GPU!
+/* Test and timing of the power-of-two online softmax and tiled attention in
+ * kernels/x86_64/llm_softmax.h (AsIf/Optimizations/OnlineSoftmax.lean). Compares tile
+ * sizes and batch sizes, and prints digests that the Vulkan and Metal drivers also
+ * check. Agreement on these fixtures does not cover other inputs. See
+ * docs/inference-audit.md.
  */
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
@@ -55,8 +54,7 @@ static void require(int ok, const char *why) {
     }
 }
 
-/* Deterministic dataset generator IDENTICAL across CPU, RDNA 2 Vulkan, and Metal 4 GPU!
- * Generates realistic LLM attention logits in [-8, +8] with a late peak to exercise
+/* The Vulkan and Metal drivers use the same generator. Scores lie in [-8, +8] with a late peak to exercise
  * online rescaling across every tile boundary. */
 static void gen_attention_data(float *scores, float *V, size_t n, size_t d, uint64_t seed) {
     uint64_t rng = seed;
@@ -150,7 +148,7 @@ int main(int argc, char **argv) {
         if (strcmp(argv[i], "--bench") == 0) do_bench = 1;
     }
 
-    /* 1. Verify our canonical exp2 polynomial accuracy on [-0.5, 0.5] */
+    /* 1. Measure the exp2 polynomial error on [-0.5, 0.5] */
     {
         double max_ulp = 0.0;
         for (int i = -500000; i <= 500000; i++) {

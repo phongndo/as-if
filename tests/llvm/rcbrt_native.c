@@ -1,12 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-rcbrt` Pass (`llvm/Rcbrt.h`).
- *
- * Compiles 10 C kernels covering `rcbrtf(x)` (two antitone branches across ±0.0f,
- * exact signed-zero pole separation!) and `erfcinvf(x)` (antitone on [0, 2],
- * poles ±0 -> +Inf, 2 -> -Inf, NaN outside [0, 2]), sweeps ALL 2^32 x 10 =
- * 42,949,672,960 checks against 0-ULP pure-FP32 `as_if_rcbrtf_cr` /
- * `as_if_erfcinvf_cr`, and benchmarks latency!
+/* Compare 10 predicates compiled with the pass `as-if-rcbrt` (llvm/Rcbrt.h) on every
+ * binary32 input with the scalar as_if_rcbrtf_cr and as_if_erfcinvf_cr. This tests the
+ * pass, not the accuracy of the scalar reference. Includes the pole of rcbrtf at each
+ * zero, and erfcinvf on [0, 2] with NaN outside. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

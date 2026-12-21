@@ -38,7 +38,7 @@ define i1 @atan_eq_pi2(float %x) {
   ret i1 %c
 }
 
-; 4. Out-of-range constant: atanf(x) > 2.0 -> always false (no call!)
+; 4. Out-of-range constant: atanf(x) > 2.0 -> always false (no call)
 ; CHECK-LABEL: define i1 @atan_gt_two(float %x)
 ; CHECK-NOT: call float @atanf
 ; CHECK: ret i1 false
@@ -48,7 +48,7 @@ define i1 @atan_gt_two(float %x) {
   ret i1 %c
 }
 
-; 5. Direct 0-ULP call: as_if_atanf_cr(x) <= -0.5 -> single fcmp ole
+; 5. Direct call: as_if_atanf_cr(x) <= -0.5 -> single fcmp ole
 ; CHECK-LABEL: define i1 @atan_cr_le_mhalf(float %x)
 ; CHECK-NOT: call float @as_if_atanf_cr
 ; CHECK: fcmp ole float

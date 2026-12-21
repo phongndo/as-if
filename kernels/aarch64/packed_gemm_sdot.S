@@ -10,12 +10,9 @@
  *       int32_t      *out16  // x4: 4 x 4 int32 partial sums [c00, c01, c10, c11]
  *   );
  *
- * Exact 100 bytes decoded and proved in AsIf/AArch64/PackedGemmSDOT.lean:
- *   - Proves exact intDot for all 4 tiles (c00, c01, c10, c11) with zero overflow
- *   - Proves raw-binary B=2 batch invariance vs 4x as_if_arm64_sdot_block32
- *   - Proves cross-ISA equivalence to the decoded 118-byte x86-64 AVX-512 VNNI
- *     2x2 GEMM binary (AsIf.X86.PackedGemmVNNI)
- *   - Live-pinned on physical Apple M5 Pro (`a`)!
+ * AsIf/AArch64/PackedGemmSDOT.lean decodes the 100 bytes and proves the integer dot
+ * product of all 4 tiles without overflow, equality with four calls of
+ * as_if_arm64_sdot_block32 and equality with AsIf.X86.PackedGemmVNNI.
  */
     .text
     .globl as_if_arm64_sdot_gemm_2x2_block32

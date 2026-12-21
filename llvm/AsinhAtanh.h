@@ -1,11 +1,12 @@
-// Exact elimination of `asinhf(x) <pred> C`, `as_if_asinhf_cr(x) <pred> C`,
-// `atanhf(x) <pred> C`, and `as_if_atanhf_cr(x) <pred> C` comparisons in
-// ordinary IEEE-754 binary32 LLVM IR (zero fast-math flags required!).
-//
-// Backed by `AsIf/Optimizations/AsinhAtanhCompare.lean` (total monotone for
-// `asinhf` with no finite overflow, surjective `PoleDomainMonotone` for `atanhf`
-// on `[-1, +1]` with infinite poles `±1 -> ±Inf` and `NaN` outside `[-1, +1]`)
-// and our zero-extra-LUT pure-FP32 0-ULP `as_if_asinhf_cr` / `as_if_atanhf_cr`.
+// Rewrite `asinhf(x) <pred> C` and `atanhf(x) <pred> C` to comparisons of x. Also matches
+// `as_if_{asinh,atanh}f_cr`.
+// Applies only under the as-if-math contract. See MathContract.h.
+// Cuts are searched at compile time with the scalar
+// as_if_{asinh,atanh}f_cr (kernels/x86_64/math_core_cr.h).
+// Order lemmas: AsIf/Optimizations/AsinhAtanhCompare.lean.
+// They take the function values as given.
+// asinh increases on all of [-Inf, +Inf] without finite overflow. atanh increases on
+// [-1, 1] with poles at the ends and returns NaN outside.
 #ifndef AS_IF_LLVM_ASINHATANH_H
 #define AS_IF_LLVM_ASINHATANH_H
 
@@ -61,7 +62,7 @@ static inline Value *emitOrdered(IRBuilder<> &B, Value *X, Kind K,
     return ConstantInt::getTrue(B.getContext());
 
   if (K == Kind::Asinh) {
-    // Total monotone on [0, MAX_ORD] = [-Inf, +Inf] (exact match with TanhErf/Atan!).
+    // Total monotone on [0, MAX_ORD] = [-Inf, +Inf] (exact match with TanhErf/Atan).
     if (P == FCmpInst::FCMP_ORD)
       return B.CreateFCmpORD(X, X, "asif.ord");
     auto SC = searchUpper(Kind::Asinh, 0u, tanherf_detail::MAX_ORD, C, /*Strict=*/true);

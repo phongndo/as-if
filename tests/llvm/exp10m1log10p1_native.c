@@ -1,12 +1,8 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-exp10m1-log10p1` Pass (`llvm/Exp10m1Log10p1.h`).
- *
- * Compiles 10 C kernels (including BOTH genuine IEEE-754 binary64 double-rounding
- * trap thresholds: `0x59c64405` at `x = 0x417d7f60` for `exp10m1f` AND
- * `0xafb64ccf` at `x = 0xb051e173` for `log10p1f`!) through `as-if-exp10m1-log10p1`,
- * sweeps ALL 2^32 x 10 = 42,949,672,960 checks against 0-ULP `as_if_exp10m1f_cr`
- * and `as_if_log10p1f_cr`, and benchmarks latency vs stock glibc `exp10m1f`/`log10p1f`!
+/* Compare 10 predicates compiled with the pass `as-if-exp10m1-log10p1`
+ * (llvm/Exp10m1Log10p1.h) on every binary32 input with the scalar as_if_exp10m1f_cr and
+ * as_if_log10p1f_cr. This tests the pass, not the accuracy of the scalar reference.
+ * Includes the thresholds 0x59c64405 (x = 0x417d7f60) and 0xafb64ccf (x = 0xb051e173) next
+ * to double-rounding inputs. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L
@@ -22,12 +18,12 @@ extern float log10p1f(float) __attribute__((const));
 __attribute__((noinline)) int k_exp10m1_lt_9(float x)     { return exp10m1f(x) <  9.0f; }
 __attribute__((noinline)) int k_exp10m1_eq_m1(float x)    { return exp10m1f(x) == -1.0f; }
 __attribute__((noinline)) int k_exp10m1_lt_m1(float x)    { return exp10m1f(x) <  -1.0f; }
-__attribute__((noinline)) int k_exp10m1_le_trap(float x)  { return exp10m1f(x) <= 0x1.8c880ap+52f; } /* 0x59c64405! */
+__attribute__((noinline)) int k_exp10m1_le_trap(float x)  { return exp10m1f(x) <= 0x1.8c880ap+52f; } /* 0x59c64405 */
 __attribute__((noinline)) int k_exp10m1_eq_inf(float x)   { return exp10m1f(x) == INFINITY; }
 __attribute__((noinline)) int k_log10p1_lt_1(float x)     { return log10p1f(x) <  1.0f; }
 __attribute__((noinline)) int k_log10p1_eq_ninf(float x)  { return log10p1f(x) == -INFINITY; }
 __attribute__((noinline)) int k_log10p1_eq_pinf(float x)  { return log10p1f(x) == INFINITY; }
-__attribute__((noinline)) int k_log10p1_ge_trap(float x)  { return log10p1f(x) >= -0x1.6c999ep-32f; } /* 0xafb64ccf! */
+__attribute__((noinline)) int k_log10p1_ge_trap(float x)  { return log10p1f(x) >= -0x1.6c999ep-32f; } /* 0xafb64ccf */
 __attribute__((noinline)) int k_log10p1_not_le_1(float x) { return !(log10p1f(x) <= 1.0f); }
 
 __attribute__((noinline)) int k_bench_exp10m1_asif(const float *a, int n) {

@@ -17,7 +17,7 @@ define i1 @asinh_lt_two(float %x) {
   ret i1 %c
 }
 
-; 2. asinhf(x) == +Inf -> single fcmp oeq %x, +Inf (no finite overflow!)
+; 2. asinhf(x) == +Inf -> single fcmp oeq %x, +Inf (no finite overflow)
 ; CHECK-LABEL: define i1 @asinh_eq_inf(float %x)
 ; CHECK-NOT: call float @asinhf
 ; CHECK: fcmp oeq float %asif.input, +inf
@@ -28,7 +28,7 @@ define i1 @asinh_eq_inf(float %x) {
   ret i1 %c
 }
 
-; 3. Surjective PoleDomainMonotone: atanhf(x) == +Inf -> single fcmp oeq %x, 1.0!
+; 3. Surjective PoleDomainMonotone: atanhf(x) == +Inf -> single fcmp oeq %x, 1.0
 ; CHECK-LABEL: define i1 @atanh_eq_pos_inf(float %x)
 ; CHECK-NOT: call float @atanhf
 ; CHECK: fcmp oeq float %asif.input, 1.000000e+00
@@ -39,7 +39,7 @@ define i1 @atanh_eq_pos_inf(float %x) {
   ret i1 %c
 }
 
-; 4. Surjective PoleDomainMonotone: atanhf(x) == -Inf -> single fcmp oeq %x, -1.0!
+; 4. Surjective PoleDomainMonotone: atanhf(x) == -Inf -> single fcmp oeq %x, -1.0
 ; CHECK-LABEL: define i1 @atanh_eq_neg_inf(float %x)
 ; CHECK-NOT: call float @atanhf
 ; CHECK: fcmp oeq float %asif.input, -1.000000e+00
@@ -50,7 +50,7 @@ define i1 @atanh_eq_neg_inf(float %x) {
   ret i1 %c
 }
 
-; 5. PoleDomainMonotone: atanhf(x) < +Inf -> closed interval [-1.0, prev(1.0)] (excludes +1.0 and |x|>1!)
+; 5. PoleDomainMonotone: atanhf(x) < +Inf -> closed interval [-1.0, prev(1.0)] (excludes +1.0 and |x|>1)
 ; CHECK-LABEL: define i1 @atanh_lt_pos_inf(float %x)
 ; CHECK-NOT: call float @atanhf
 ; CHECK: fcmp oge float %asif.input, -1.000000e+00
@@ -63,7 +63,7 @@ define i1 @atanh_lt_pos_inf(float %x) {
   ret i1 %c
 }
 
-; 6. Unordered predicate: atanhf(x) ugt 1.0 -> negated closed interval [-1.0, cut]!
+; 6. Unordered predicate: atanhf(x) ugt 1.0 -> negated closed interval [-1.0, cut]
 ; CHECK-LABEL: define i1 @atanh_ugt_one(float %x)
 ; CHECK-NOT: call float @atanhf
 ; CHECK: fcmp oge float %asif.input, -1.000000e+00

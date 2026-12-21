@@ -1,4 +1,4 @@
-/* 4-wide ARM64 NEON Pure-FP32 Double-Float Addition (`as_if_df_add_neon_loop`, Pillar #35!).
+/* 4-wide ARM64 NEON Double-Float Addition (`as_if_df_add_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_df_add_neon_loop(float *sh_io, float *sl_io, const float *yh, const float *yl, size_t n_vec4);
@@ -10,8 +10,8 @@
  *   x4 = n_vec4 (number of 4-float NEON vectors)
  *
  * Uses only caller-saved v0..v6 (preserves AAPCS64 v8..v15 and x19..x29).
- * Decoded from raw bytes in `AsIf/AArch64/DFAddNEON.lean` and proved bit-identical to
- * x86-64 AVX-512F (`AsIf/X86/DFAdd.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/DFAddRVV.lean`).
+ * Byte proof: AsIf/AArch64/DFAddNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

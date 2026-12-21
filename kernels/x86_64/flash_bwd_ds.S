@@ -8,10 +8,10 @@
  *   rdx  = dp (16 floats, upstream value-dot gradient dP_ij = dO_i . V_j)
  *   xmm0 = di (scalar row dot product D_i = sum_k dO_ik * O_ik)
  *
- * Strictly unfused (`vsubps` -> `vmulps`), preserving exact softmax shift-invariance
+ * No FMA contraction (`vsubps` -> `vmulps`), preserving exact softmax shift-invariance
  * (`dp[j] == di => ds[j] == +0.0f`) and refuting distributive FMA `fmaf(p, dp, -(p*di))`.
- * Decoded from raw ELF bytes in `AsIf/X86/FlashBwdDS.lean` and proved bit-identical to
- * ARM64 NEON (`AsIf/AArch64/FlashBwdDSNEON.lean`) and RISC-V RVV 1.0 (`AsIf/RISCV/FlashBwdDSRVV.lean`).
+ * Byte proof: AsIf/X86/FlashBwdDS.lean. Lane equality with the NEON and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
     .text
     .globl as_if_flash_bwd_ds16_avx512

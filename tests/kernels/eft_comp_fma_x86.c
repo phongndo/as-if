@@ -1,4 +1,4 @@
-/* Live-pinned x86-64 AVX-512F test & benchmark for Pillar #34 `as_if_eft_comp_fma16_avx512`. */
+/* Byte check, differential test and timing of `as_if_eft_comp_fma16_avx512`. */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
 #include <math.h>
@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
         st ^= st << 13; st ^= st >> 17; st ^= st << 5;
         b[i] = ((int32_t)st) * 0x1p-30f;
     }
-    /* Adversarial exact-tail witness in lane 0: s=1, c=0, a=b=1+2^-23 */
+    /* Adversarial exact-tail input in lane 0: s=1, c=0, a=b=1+2^-23 */
     s[0] = 1.0f; c[0] = 0.0f; a[0] = u2f(0x3f800001u); b[0] = u2f(0x3f800001u);
     memcpy(sref, s, sizeof(s)); memcpy(cref, c, sizeof(c));
 

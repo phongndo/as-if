@@ -1,13 +1,9 @@
-/*
- * Live Hardware Verification & Byte-Pinning Harness for the Decoded
- * ARM64 NEON SDOT Block-32 (36 B) & 2x2 Register-Tiled GEMM (100 B) Kernels
- * (`kernels/aarch64/quantdot_sdot.S`, `kernels/aarch64/packed_gemm_sdot.S`).
- *
- * Executed on physical Apple M5 Pro (`a`) and cross-assembled on `z`:
- *   1. Verifies live mapped 36 B + 100 B machine-code bytes in process memory
- *      match `AsIf.AArch64.QuantDotSDOT.bytes` & `AsIf.AArch64.PackedGemmSDOT.bytes`
- *   2. Verifies 0 / 10,000 block-32 dot diffs & 0 / 10,000 2x2 GEMM diffs
- *      (including bit-exact 16-lane batch invariance vs 4x B=1 SDOT calls!)
+/* Test of the SDOT leaves kernels/aarch64/quantdot_sdot.S (36 bytes) and
+ * kernels/aarch64/packed_gemm_sdot.S (100 bytes):
+ *   1. The mapped bytes match AsIf.AArch64.QuantDotSDOT.bytes and
+ *      AsIf.AArch64.PackedGemmSDOT.bytes.
+ *   2. 10,000 random blocks and 10,000 random 2x2 tiles match scalar sums. Each tile
+ *      also matches four single-token calls.
  */
 
 #include <stdint.h>

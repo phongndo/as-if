@@ -1,4 +1,4 @@
-/* Live-Byte-Pinned Verification & Benchmark for `as_if_ce_bwd16_avx512` (40 B) — Pillar #26! */
+/* Byte check, differential test and timing of `as_if_ce_bwd16_avx512` (40 bytes) */
 #define _POSIX_C_SOURCE 200809L
 
 #include "live.h"

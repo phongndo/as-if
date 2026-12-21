@@ -1,17 +1,16 @@
-// Exact elimination of LLM/ML activation gates in IEEE-754 comparisons against
-// constant thresholds (AsIf/Optimizations/ActivationGate.lean, MonotoneCompare.lean):
-//   - sigmoid(x) = 1 / (1 + exp(-x))  (exact 3-rounding IEEE-754 composition!)
+// Rewrite activation-gate comparisons with a constant to comparisons of x
+// under the as-if-math contract (AsIf/Optimizations/ActivationGate.lean, MonotoneCompare.lean):
+//   - sigmoid(x) = 1 / (1 + exp(-x))  (exact 3-rounding IEEE-754 composition)
 //   - tanh(x)
 //   - erf(x)
 //
 // By ActivationGate.sigmoid_monoSpec and MonotoneCompare, all three activations
 // are total monotone non-decreasing on [-Inf, +Inf] and map NaN -> NaN across
 // binary32 and binary64. Every ordered/unordered comparison against a constant
-// threshold collapses to ONE SINGLE fcmp (or constant boolean when outside range).
+// threshold becomes one fcmp, or a constant outside the range.
 //
-// Note: 1.0f / (1.0f + expf(-x)) differs from RN(1 / (1 + exp(-x))) on
-// 170,681,862 binary32 inputs due to the 3 sequential IEEE-754 roundings.
-// Therefore sigmoid cuts are computed by simulating the exact 3-rounding chain
+// 1.0f / (1.0f + expf(-x)) rounds three times and can differ from
+// RN(1 / (1 + exp(-x))), so sigmoid cuts simulate the 3-rounding chain
 // (certified 106-bit RN(exp(-x)) -> APFloat fadd(1, e) -> APFloat fdiv(1, d)).
 #ifndef AS_IF_LLVM_ACTGATE_H
 #define AS_IF_LLVM_ACTGATE_H
@@ -146,7 +145,7 @@ evalSigmoidExact(const fltSemantics &Sem, uint64_t R) {
 // Certified exact 3-rounding IEEE-754 evaluation of SiLU(x) = x/(1+exp(-x))
 // at ordered rank R for positive thresholds c > 0 (clamps x <= 0 to 0.0 since
 // SiLU(x) <= 0 < c for all finite x <= 0 and SiLU(-Inf) = NaN is handled by
-// restricting predicates to upper-tail OGT/OGE/ULE/ULT!).
+// restricting predicates to upper-tail OGT/OGE/ULE/ULT).
 static inline std::optional<APFloat>
 evalSiLUExact(const fltSemantics &Sem, uint64_t R) {
   bool Neg = false;
@@ -272,7 +271,7 @@ static inline ScaledDD ddErf(double x) {
 }
 
 // Compute the tail 1 - tanh(|x|) = 2 / (exp(2*|x|) + 1) as ScaledDD with full
-// 100+ bits of relative precision for |x| >= 0.25 (avoids 1 - tail cancellation!).
+// 100+ bits of relative precision for |x| >= 0.25 (avoids 1 - tail cancellation).
 static inline ScaledDD ddTanhTail(double ax) {
   assert(ax >= 0.25);
   if (ax > 400.0)
@@ -342,7 +341,7 @@ static inline std::optional<bool> evalActAtRank(const fltSemantics &Sem,
 
   // Tail-direct comparison near +-1.0: avoids losing 54 bits to `1 - tail`
   // cancellation, certifying exact binary64 saturation cuts like tanh(x) < 1.0
-  // and erf(x) < 1.0!
+  // and erf(x) < 1.0
   double ax = std::fabs(x);
   bool tailEligible = (Kind == ActGateKind::Tanh && ax >= 0.25) ||
                       (Kind == ActGateKind::Erf && ax > 3.5);
@@ -506,7 +505,7 @@ static inline std::optional<ActGateMatch> matchActGate(Value *V) {
   }
 
   // 2. Check exact 3-rounding IEEE-754 sigmoid (1.0 / (1.0 + exp(-x))) or
-  //    SiLU (x / (1.0 + exp(-x)))!
+  //    SiLU (x / (1.0 + exp(-x)))
   auto *Div = dyn_cast<BinaryOperator>(V);
   if (!Div || Div->getOpcode() != Instruction::FDiv || !Div->hasOneUse() ||
       Div->getFastMathFlags().any() ||

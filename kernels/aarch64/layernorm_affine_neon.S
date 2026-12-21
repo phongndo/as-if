@@ -1,5 +1,5 @@
-/* Bit-exact ARM64 NEON LayerNorm Pass-3 Exact Affine Normalization Loop
- * (`as_if_ln_affine_neon_loop`), completing all 3 passes of LayerNorm in decoded raw ELF!
+/* ARM64 NEON LayerNorm Pass-3 Exact Affine Normalization Loop
+ * (`as_if_ln_affine_neon_loop`).
  *
  * Signature (AAPCS64):
  *   void as_if_ln_affine_neon_loop(float *out, const float *x, const float *gamma,
@@ -10,11 +10,11 @@
  *   s0 = mu, s1 = inv_std.
  *   Uses only caller-saved v0..v5 (preserves all AAPCS64 v8..v15 and x19..x29).
  *
- * Computes strictly unfused (no FMA contraction on `* gamma + beta`):
+ * Computes without FMA contraction (separate `* gamma + beta`):
  *   out[k] = fadd32(fmul32(fmul32(fsub32(x[k], mu), inv_std), gamma[k]), beta[k])
  *
- * Decoded from raw bytes in `AsIf/AArch64/LayerNormAffineNEON.lean` and proved
- * bit-identical to x86-64 AVX-512F and RISC-V RVV 1.0 VLA.
+ * Byte proof: AsIf/AArch64/LayerNormAffineNEON.lean. Lane equality with the AVX-512 and RVV
+ * kernels assumes finite operands and intermediates (docs/cross-audit.md).
  */
 #if defined(__APPLE__)
     .section __TEXT,__text,regular,pure_instructions

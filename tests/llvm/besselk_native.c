@@ -1,10 +1,7 @@
-/*
- * Exhaustive All-2^32 Hardware Differential Test & Paired-Block Benchmark
- * for the LLVM 23 `as-if-bessel-k` Pass (`llvm/BesselK.h`).
- *
- * Sweeps ALL 2^32 x 10 = 42,949,672,960 checks across K0, K1, K0e, K1e
- * (covering OLT, OLE, OGT, OGE, non-positive false fold, -0.0f=+Inf, x<0=NaN,
- * unordered negation) against 0-ULP pure-FP32 `as_if_{k0,k1,k0e,k1e}f_cr`!
+/* Compare 10 predicates compiled with the pass `as-if-bessel-k` (llvm/BesselK.h) on every
+ * binary32 input with the scalar as_if_{k0,k1,k0e,k1e}f_cr. This tests the pass, not the
+ * accuracy of the scalar reference. Includes a nonpositive threshold, f(-0) = +Inf, NaN
+ * for x < 0 and unordered predicates. Then time them.
  */
 
 #define _POSIX_C_SOURCE 200809L

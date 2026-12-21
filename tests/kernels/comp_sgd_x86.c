@@ -1,6 +1,5 @@
-/* Live-pinned AMD Zen 5 x86-64 AVX-512F verification & benchmark for our 12th
- * 3-ISA Raw-ELF Equivalence Pillar: Strictly-Unfused Deterministic Compensated SGD
- * Parameter Update (`as_if_comp_sgd16_avx512`, 88 B, `AsIf/X86/CompSGD.lean`).
+/* Byte check, differential test and timing of the compensated SGD update leaf
+ * kernels/x86_64/comp_sgd.S (88 bytes). Byte proof: AsIf/X86/CompSGD.lean.
  */
 #define _POSIX_C_SOURCE 200809L
 #include "live.h"
@@ -55,7 +54,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 88; ++i)
         if (mapped[i] != EXPECTED_BYTES[i]) ++byte_diffs;
 
-    /* 1. Tiny-LR gradient-vanishing counterexample witness */
+    /* 1. Tiny-LR gradient-vanishing counterexample */
     float tw[16], tc[16], tg[16];
     const float neg_lr_tiny = u2f(0xb2800000u); /* -2^-26 */
     for (int i = 0; i < 16; ++i) { tw[i] = 1.0f; tc[i] = 0.0f; tg[i] = 1.0f; }
@@ -67,7 +66,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Canonical 2,048-element cross-silicon bit-exact check (both w & c!) */
+    /* 2. 2,048-element check (both w & c) */
     enum { N = 2048 };
     float w[N], w0[N], c[N], c0[N], g[N];
     uint32_t seed = 0x5c3a1f9du;
