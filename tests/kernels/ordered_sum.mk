@@ -37,3 +37,10 @@ signed-extended: signed-faults signed-portable signed-avx2 signed-avx512 build/s
 	for mask in 1 2 3; do $(SIGNED_TEST) --fma $$mask portable build/signed-fma-$$mask; done
 	$(SIGNED_TEST) --fma 3 avx512 build/signed-gcc
 	$(SIGNED_TEST) --fma 0 portable build/signed-sanitize
+
+.PHONY: loss-orders
+check portable-kernels: loss-orders
+loss-orders: | build
+	clang $(FLAGS) -fno-builtin-expf -fno-builtin-logf tests/kernels/loss.c \
+		-lmpfr -lgmp -lm -o build/rows-loss
+	python3 -BO benchmarks/rows_loss.py build/rows-loss

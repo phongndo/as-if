@@ -32,6 +32,7 @@ kernel covers only part of a full model run.
 | Question | Studies |
 | --- | --- |
 | Can the same edited cache cell be silent or change a decision? | [Inkling 2 Mini on Apple CPU and Metal](inkling.md) |
+| Can moving the winning class change the loss? | [Logarithm of an ordered sum](ordered-loss.md) |
 | When can a parallel sum or dot preserve a serial result? | [Signed reductions with a binary32 or binary64 check](ordered-sums.md) |
 | Can a parallel RMSNorm preserve a serial result? | [Ordered CPU reduction](ordered-mean.md), [LLVM transformation and measurements](ordered-llvm.md), [Apple CPU and Metal rounding gaps](inkling-rms.md) |
 | When can exact greedy decoding skip work? | [Residual bounds and the limits of rounded traces](exact-head.md) |

@@ -447,6 +447,14 @@ files are never overwritten. `make oracle-coverage` checks damaged records,
 the function census and the reviewed index digest. The files alone do
 not establish execution provenance or mathematical correctness.
 
+### Loss rounding controls
+
+`make loss-orders` uses MPFR to check the real loss and both serial
+orders for the [recorded cases](ordered-loss.md). It also checks the
+integer and Decimal reference. Use `python3 -BO benchmarks/rows_loss.py
+build/rows-loss --host` to require the same scalar libm results as
+on z. Other libm versions can legitimately differ.
+
 ### Compare scalar builds
 
 Use z and the pinned x86-64 shell. Start with `make oracle-coverage
