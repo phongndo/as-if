@@ -67,8 +67,8 @@ evidence: $(EVIDENCE_CHECKS)
 
 evidence-core:
 	python3 -B benchmarks/evidence.py
-	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes.json.gz
-	python3 -B benchmarks/passes.py --show benchmarks/evidence/passes-hypot.json.gz
+	python3 -B benchmarks/passes.py --retained original
+	python3 -B benchmarks/passes.py --retained hypot_cbrt
 
 evidence-quotient:
 	python3 -B benchmarks/quotient_evidence.py

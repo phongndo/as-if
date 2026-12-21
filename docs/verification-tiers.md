@@ -74,3 +74,16 @@ checker. Failure propagates to the shell. A replay supplies no link
 from a discovered candidate to a theorem. The JSON fields for candidate
 proofs remain unverified. Use the [benchmark protocol](../benchmarks/README.md)
 separately for changes in speed.
+
+## Compiler cost archives
+
+The [pass reader](../benchmarks/passes.py) distinguishes a new report
+from a retained study. `--retained` requires the expected study, the
+planned fixture and arm sequence, strict LLVM 23 timing columns and
+labels, and a pinned digest of the entire canonical JSON object. This
+also binds library and fixture digests, tool versions, revision and
+observations. The [mutation tests](../benchmarks/test_pass_integrity.py)
+include syntactically valid replacements as well as malformed records.
+`--show` checks format on new reports without asserting a historical
+identity. No hash authenticates a measurement or extends a speed
+claim to a changed plugin.
