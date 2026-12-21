@@ -39,6 +39,11 @@ test_evidence.FirstStudyTests.test_record_format
 test_explog_evidence.ExpLogStudy.test_reject_tampered_metadata
 test_explog_evidence.ExpLogStudy.test_reject_tampered_runs
 test_explog_evidence.ExpLogStudy.test_valid
+test_force_cuda.Force.test_census
+test_force_cuda.Force.test_frames
+test_force_cuda.Force.test_graph
+test_force_cuda.Force.test_run
+test_force_cuda.Force.test_trials
 test_greedy.GreedyChecks.test_cache_structure
 test_greedy.GreedyChecks.test_cuts
 test_greedy.GreedyChecks.test_lookup

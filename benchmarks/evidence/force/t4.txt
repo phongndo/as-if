@@ -1,0 +1,66 @@
+ASIF {"kernels/cuda/direct_root.cuh": "1a98c89260a398dfa4dda49a4739ce1433d41dfd4dd09fd380ea9f8abe73bf9b", "kernels/cuda/direct_nearest.cuh": "f7b0553d5e3ec626ef9ecaa2880d6b7e55fda5e124c74255e0526d7b18eb56cb", "tests/colab/pilot.cuh": "8fabfb1b44e1b3e3c84a83bf8e99de68070ff9a3119763f6642c78b421090d02", "tests/colab/root_oracle.h": "bb72d07e42dcac3e319c2207ef33e2fb4d8626c0baf9152367bd4902b7f616d8", "tests/oracle/linear_witness.h": "3606998e9e0d0c7b26d0ff27084be05f27678701bd8735e86fa59f09cd158f47", "tests/colab/force_inputs.h": "72db9fd0edbf7e2b3e35b9043e82b1b283f28182c5f79be76f4b8acbe4011af5", "tests/colab/force.cu": "77ebabba3d21c0b7330035738cead676864f5556f48c2007225c50174acd422c", "tests/inference/qwen/t4.py": "c3077a7fed3c96b5c4389f2a63c61df3c63f26c1f05d43355b209119ba568621", "tests/colab/force.py": "4aa82036c2fb2f81c23dfd2ef6c8b747c78ef8a5229880850e9119b82381be25"}
+python 3.13.18 (main, Oct 26 2026, 15:28:15) [GCC 13.3.0]
+GPU Tesla T4, 7.5, 15360 MiB, 580.82.07
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2025 NVIDIA Corporation
+Built on Wed_Aug_20_01:58:59_PM_PDT_2025
+Cuda compilation tools, release 13.0, V13.0.88
+Build cuda_13.0.r13.0/compiler.36424714_0
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Copyright (C) 2023 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false --prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep force.cu -lcublas -o force
+code force 85760c9e59304f93ed962a762834d25dcb267fa56e4c1b2f5d1063b9fe2e335d 213571c13f8c62d7de8d7d71088cbf7dafb8c60ecc69b4992b06688afc1645d3 d5addbda70dc5676e88734e334cdddd577c040163e437c8ac85ee4c01ff02963
+piece asif-force-code.00 175970 6e4d068f8b2421e624819de2f4b1558f27c5322731261d55594290c8e1339ca9
+file force-code 1495208 95131d0f2e2a8ca43cb7e1c7c89c7d62e65d9414564fd4fd8dda1629d1758287
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE6ELi256ELi8EEEvPK6float4P6float3i 152 {'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 48, 'MUFU.RSQ': 8, 'FMUL': 24, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE5ELi256ELi8EEEvPK6float4P6float3i 584 {'IMAD.MOV.U32': 45, 'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 48, 'MUFU.RSQ64H': 9, 'MUFU.RCP64H': 10, 'FMUL': 24, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE4ELi256ELi8EEEvPK6float4P6float3i 200 {'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 88, 'MUFU.RSQ': 8, 'FMUL': 32, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE3ELi256ELi8EEEvPK6float4P6float3i 208 {'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 88, 'MUFU.RSQ': 8, 'FMUL': 40, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE2ELi256ELi8EEEvPK6float4P6float3i 208 {'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 88, 'MUFU.RSQ': 8, 'FMUL': 32, 'FMUL.RP': 8, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE1ELi256ELi8EEEvPK6float4P6float3i 240 {'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 88, 'FMUL': 48, 'MUFU.RSQ': 8, 'FMUL.RP': 8, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE0ELi256ELi8EEEvPK6float4P6float3i 328 {'IMAD.WIDE': 1, 'IMAD.WIDE.U32': 2, 'FADD': 24, 'FFMA': 88, 'FMUL': 48, 'MUFU.RSQ': 16, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE6ELi128ELi4EEEvPK6float4P6float3i 96 {'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 24, 'MUFU.RSQ': 4, 'FMUL': 12, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE5ELi128ELi4EEEvPK6float4P6float3i 376 {'IMAD.MOV.U32': 38, 'IMAD.IADD': 1, 'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 24, 'MUFU.RSQ64H': 5, 'MUFU.RCP64H': 6, 'FMUL': 12, 'IMAD': 1, 'IMAD.X': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE4ELi128ELi4EEEvPK6float4P6float3i 128 {'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 44, 'MUFU.RSQ': 4, 'FMUL': 16, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE3ELi128ELi4EEEvPK6float4P6float3i 128 {'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 44, 'MUFU.RSQ': 4, 'FMUL': 20, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE2ELi128ELi4EEEvPK6float4P6float3i 128 {'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 44, 'MUFU.RSQ': 4, 'FMUL': 16, 'FMUL.RP': 4, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE1ELi128ELi4EEEvPK6float4P6float3i 144 {'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 44, 'FMUL': 24, 'MUFU.RSQ': 4, 'FMUL.RP': 4, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main5forceILNS_3ArmE0ELi128ELi4EEEvPK6float4P6float3i 192 {'IMAD.WIDE': 1, 'IMAD.WIDE.U32': 2, 'FADD': 12, 'FFMA': 44, 'FMUL': 24, 'MUFU.RSQ': 8, 'IMAD': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb1ELi2EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'FMUL': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb1ELi1EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'FMUL': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb1ELi0EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'MUFU.RSQ': 1, 'FMUL': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb0ELi2EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'FMUL': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb0ELi1EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'FMUL': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7qualifyILb0ELi0EEEvPKN12force_inputs5ProbeEjPj 160 {'IMAD.MOV.U32': 19, 'IMAD': 3, 'IMAD.WIDE.U32': 5, 'FMUL': 3, 'MUFU.RSQ': 1, 'FFMA': 5, 'IMAD.SHL.U32': 2, 'IMAD.X': 1, 'IMAD.WIDE.U32.X': 1, 'IMAD.IADD': 1, 'IMAD.MOV': 2}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7inspectEjPK5uint4PNS_6CountsE 736 {'IMAD.MOV.U32': 77, 'IMAD': 19, 'IMAD.WIDE.U32': 37, 'IMAD.SHL.U32': 10, 'IMAD.X': 9, 'IMAD.WIDE.U32.X': 9, 'IMAD.IADD': 9, 'IMAD.MOV': 14}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main7collectEjP5uint4 24 {'IMAD': 1, 'MUFU.RSQ': 1, 'FMUL': 2, 'FFMA': 9, 'IMAD.WIDE.U32': 1, 'FMUL.RP': 1}
+sass _ZN36_GLOBAL__N__dd78706b_8_force_cu_main9syntheticEPKN12force_inputs5ProbeEjPj 368 {'IMAD.MOV.U32': 43, 'IMAD': 7, 'IMAD.WIDE.U32': 13, 'IMAD.SHL.U32': 4, 'IMAD.X': 4, 'IMAD.WIDE.U32.X': 3, 'IMAD.IADD': 8, 'IMAD.MOV': 6, 'FMUL': 4, 'FFMA': 14, 'FMUL.RP': 1, 'VOTEU.ANY': 1, 'VOTE.ANY': 1, 'SHFL.BFLY': 5}
+built 5.980538122000013
+pilot name=Tesla T4 arch=7.5 sm=40 memory=15637086208 warp=32 runtime=13000 driver_api=13000
+qualified normal=0 inputs=767 forced=1152 standard_failure=1
+qualified normal=1 inputs=762 forced=1143 standard_failure=1
+normal census 2130706432 controls 8388608
+checked n=4096 tile=128 unroll=4 seed=11 words=12288 exact=6 raw=1
+checked n=20480 tile=128 unroll=4 seed=11 words=61440 exact=6 raw=1
+checked n=40960 tile=128 unroll=4 seed=11 words=122880 exact=6 raw=1
+checked n=20480 tile=256 unroll=8 seed=11 words=61440 exact=6 raw=1
+checked n=4096 tile=128 unroll=4 seed=29 words=12288 exact=6 raw=1
+checked n=20480 tile=128 unroll=4 seed=29 words=61440 exact=6 raw=1
+checked n=40960 tile=128 unroll=4 seed=29 words=122880 exact=6 raw=1
+checked n=20480 tile=256 unroll=8 seed=29 words=61440 exact=6 raw=1
+checked n=4096 tile=128 unroll=4 seed=47 words=12288 exact=6 raw=1
+checked n=20480 tile=128 unroll=4 seed=47 words=61440 exact=6 raw=1
+checked n=40960 tile=128 unroll=4 seed=47 words=122880 exact=6 raw=1
+checked n=20480 tile=256 unroll=8 seed=47 words=61440 exact=6 raw=1
+force complete
+piece asif-force-output.00 3454 a39020d483e0d6308e32891730cb1e8e071a97f05b5ff71627c851aa3c0eb03a
+file force-output 10645 e94f0e19fff548d42791fe45b811667b868fe82879e4cd99d5c202f86252b10c
+piece asif-force-check.00 21426 3811adf29c65e37c58d3e14720484afd08e4a17aa62886ae61b5e73e79408d9f
+file force-check 88989 308bcbae40e5a6f0a57e7688f1a4eb15f0c7cf0d9313b5243925006a957cf251
+piece asif-force-times.00 30693 2e9758ca973d8c0677bac6f84b6683f240b703cb7b7050cbbb4690f7873ac04c
+file force-times 131306 ed3e4dc6b817779f7c5b39fb1e1ae94bf5223f3247d6c3969f36746d5942049f
+elapsed 54.78086742999997
+ASIF END force.py

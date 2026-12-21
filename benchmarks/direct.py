@@ -38,7 +38,7 @@ def source_match(lines):
     }
 
 
-def metadata(lines):
+def device(lines, name):
     exact(lines, "GPU ", ["GPU Tesla T4, 7.5, 15360 MiB, 580.82.07"])
     exact(
         lines,
@@ -54,10 +54,14 @@ def metadata(lines):
         [
             (
                 "compile nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --ftz=false "
-                "--prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep direct.cu -lcublas -o direct"
+                f"--prec-div=true --prec-sqrt=true -Xcompiler=-ffp-contract=off --keep {name}.cu -lcublas -o {name}"
             )
         ],
     )
+
+
+def metadata(lines):
+    device(lines, "direct")
     exact(lines, "forced ", ["forced 3f000001 3f000000 3f16209f 1"])
     exact(lines, "mutated ", ["mutated 8388608 rejected"])
     exact(lines, "exponent ", [f"exponent {i} complete" for i in range(0, 255, 32)])
@@ -104,7 +108,7 @@ def census(data, lines):
     return counts
 
 
-def code(data, lines):
+def listing(data, lines, name):
     require(len(data) > 8, "code header")
     size = struct.unpack_from("<Q", data)[0]
     ptx, sass = data[8 : 8 + size], data[8 + size :]
@@ -112,7 +116,7 @@ def code(data, lines):
     require(
         len(record) == 1
         and re.fullmatch(
-            f"code direct [0-9a-f]{{64}} {digest(ptx)} {digest(sass)}", record[0]
+            f"code {name} [0-9a-f]{{64}} {digest(ptx)} {digest(sass)}", record[0]
         ),
         "instruction archive",
     )
@@ -130,7 +134,11 @@ def code(data, lines):
         ),
         "PTX",
     )
-    assembly = sass.decode()
+    return sass.decode()
+
+
+def code(data, lines):
+    assembly = listing(data, lines, "direct")
     # Identify the actual native comparator, independently of the fast paths.
     native = [
         b

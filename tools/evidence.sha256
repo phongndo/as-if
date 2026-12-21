@@ -15,8 +15,9 @@ e67c3e0debb3a5ebf0096205a19c58f31603a7c50697437789199eda32a492d4  python3 -B ben
 4e0860ef154b8b0db811e5b288eb3bc9ae26032bf32aa733782b9ea99d76671f  python3 -B tools/replay_radv.py --record-only
 7a778edbec01a161a70fd4cc2a52bcddf1e37e3f27b7da91511d8c4b59daa7fd  python3 -BO benchmarks/cubic.py --current
 209558e6cda61f912ca58f0f5c2891778b73a97a9b467a1444a257bf4258d79d  python3 -BO benchmarks/direct.py --current
+58e432795563af2275f3383f3d043535b514453e42b6c87f241e28adc264e6b7  python3 -BO benchmarks/force_cuda.py --current
 e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO benchmarks/projection.py
 7f374b35d59c854b557fe500875275d14bc8f7449ad7030b7382b96f4a88921b  python3 -BO benchmarks/staged_evidence.py
 0e447c7322b162faba4641fd2c3c387e219fd899561edd7fc4f7c08c0badd238  python3 -BO benchmarks/shifted_evidence.py
 7f122039ccee79a887aa56cc02be27d88557bfbf0717766294870563b37b6352  python3 -BO benchmarks/columns_evidence.py
-8accd48fc08ac5473ff0ee4cba09060f03269b0d3247856895a35b642562740a  python3 -BO benchmarks/archives.py
+0daa110b08d14fd308a5ad3b0d110a48b1ee04499c59e1726b0fd789168af596  python3 -BO benchmarks/archives.py

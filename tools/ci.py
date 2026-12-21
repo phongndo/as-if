@@ -144,6 +144,7 @@ BY_TARGET = {
         "Linear probes rejected 1152 forbidden pairs from 767 inputs and 1143 from 762 normals",
         "Direct force CPU sample complete",
         "build/force-sample.vec: OK",
+        "T4 force CPU sample matches all 12 GPU frames",
     ),
     "direct-oracle": (
         "Direct integer CUDA test oracle matched MPFR and rejected adjacent output mutations",
@@ -315,7 +316,7 @@ def readers():
         if name in expected:
             raise ValueError(f"duplicate evidence reader: {name}")
         expected[name] = sha
-    if len(expected) != 22:
+    if len(expected) != 23:
         raise ValueError("review changed evidence reader inventory")
     return expected
 
