@@ -63,6 +63,12 @@ class StagedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             tables(s)
 
+    def test_clustering(self):
+        s = sessions()
+        s["lift"]["tiny_lanes_vectors"]["sqrtscattered-s11"][1] = 169
+        with self.assertRaises(ValueError):
+            tables(s)
+
     def test_plugin(self):
         s = sessions()
         del s["late"]["artifacts"]["AsIf.so"]

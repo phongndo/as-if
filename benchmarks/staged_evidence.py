@@ -12,13 +12,16 @@ from staged import (
     LATE_CASES,
     LATE_LIBS,
     LIBS,
+    LIFT_CASES,
+    LIFT_LIBS,
     SEEDS,
     comparisons,
+    fourth,
     second,
     third,
 )
 
-DATA = "fda882aac1d01482a020c591a188c0d06a4e1036a6bc5df7f598e53245c995dc"
+DATA = "c99be14096aafbcbee0a14e1ef420c7186dee6ae78f4cd33a34fd9b536e1fda2"
 ROOT = Path(__file__).with_name("evidence")
 TRIALS = {
     "root": (
@@ -30,6 +33,11 @@ TRIALS = {
         "3792a9d40bd6737867b99cde3cd862835d32964f",
         "7e23e974e20de328c82ec7e73c82ec0d62800c6ad85cf3195b69e161e400ff00",
         "09c7edbb8358dab6b1c0e93dd57d8f743eee0edd49520077c1d135c3222146ee",
+    ),
+    "lift": (
+        "d9628471925c6a9eb7b8c915bfc37b06228a826c",
+        "5c9bd96702d445cac4c5218031c4708883497b4cb0d3db35a80da423c5ec0663",
+        "954520747fb782b2df66fe2b23a35501910f5423b4f5d41c7b51872ac44bffc0",
     ),
     "late": (
         "2e7ed29bbb5195ad95f9c5ae3992e3d4c7bc7b2c",
@@ -44,8 +52,25 @@ def trial(name, m, data):
     libraries, cases, pairs = {
         "root": (LIBS, CASES, comparisons),
         "inverse": (INVERSE_LIBS, INVERSE_CASES, second),
+        "lift": (LIFT_LIBS, LIFT_CASES, fourth),
         "late": (LATE_LIBS, LATE_CASES, third),
     }[name]
+    if name == "lift":
+        tiny = {
+            "subnormals": [[4096, 256]] * 3,
+            "cluster": [[256, 16]] * 3,
+            "scattered": [[260, 170], [264, 173], [244, 161]],
+            "rare": [[3, 3], [3, 3], [2, 2]],
+        }
+        require(
+            m["tiny_lanes_vectors"]
+            == {
+                f"{case}-s{seed}": tiny.get(case.removeprefix("sqrt"), [[0, 0]] * 3)[i]
+                for case, *_ in cases
+                for i, seed in enumerate(SEEDS)
+            },
+            "distribution of tiny inputs",
+        )
     if name == "late":
         require(
             m["gcc"] == "gcc (GCC) 16.2.0"
