@@ -227,3 +227,42 @@ file, prompt and greedy trajectory. All four paths share some host
 code, e.g. embedding and argmax. This is stronger evidence for equality
 on these data than final hashes, with common-mode errors still possible.
 No claim about performance follows.
+
+## Batched residual aliasing
+
+**Refuted** for the inherited C source as a defined implementation of
+CLM-019 on the batched path. In `llm_smol.h` at `75a79f76`, lines
+784, 801 and 807 pass the same address in positions one and three of
+`asif_vec_add_f32(H, O, H, D)`, once per affected row. The helper reads
+through `const float *restrict a` and writes the same objects through
+a separate `float *restrict out`. That violates [C11 6.7.3.1
+paragraph 4](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf#page=142)
+for every nonempty call. The sequential path uses different buffers.
+
+On z, GCC 16.2 diagnoses all three calls with
+[`-Wrestrict`](https://gcc.gnu.org/onlinedocs/gcc/Warning-Options.html#index-Wrestrict).
+Clang 23.1.5 with inlining disabled emitted `noalias` parameters
+together with calls whose first and third SSA arguments were identical.
+Observed numerical agreement is compatible with undefined behavior.
+We have no demonstration of a wrong output caused by those assumptions.
+
+To reproduce against the original files, use the following in the
+pinned development environment.
+
+```sh
+mkdir -p build/original-alias
+git archive 75a79f76 kernels/x86_64 tests/kernels/llm_smol.c |
+    tar xf - -C build/original-alias
+src=build/original-alias/tests/kernels/llm_smol.c
+gcc -std=c11 -D_POSIX_C_SOURCE=200809L -Werror=restrict -O3 \
+    -fno-fast-math -ffp-contract=off -fsyntax-only "$src"
+clang -std=c11 -D_POSIX_C_SOURCE=200809L -O2 -ffp-contract=off \
+    -fno-fast-math -fno-inline -S -emit-llvm "$src" -o build/original-alias/smol.ll
+grep -E '(define|call).*@asif_vec_add_f32' build/original-alias/smol.ll
+```
+
+Before the repair the [schedule comparison](../tests/inference/schedules.py)
+passed on z and on Apple M5 Pro. The serial streams were compared
+directly across hosts, 15,570,498 words after removing checked zero
+padding. The serial executions avoid the alias violation. The batched
+runs here document the original symptom-free behavior only.
