@@ -1,18 +1,13 @@
-/* Vulkan 1.1 Host Harness: Real Open-Weights 30-Layer SmolLM2-135M-Instruct (GGUF Q4_0).
- *
- * Loads .local/refs/smol-q4_0.gguf once into 5 packed Vulkan storage buffers
- * (all 30 layers' Q4_0 scales, Q4_0 nibbles, F32 norms, K_cache[30], V_cache[30])
- * and executes the ENTIRE 41-token prompt + 24-token English generation on physical
- * AMD RDNA 2 GPU (or Lavapipe), verifying 0 BIT DIFFERENCES vs AMD Zen 5 AVX-512
- * and Apple M5 Pro ARM64 & Metal 4 across all 24 English tokens, all 49,152 vocab
- * logits, and all 30 layers' KV caches (374,400 floats each)! */
+/* Sequential SmolLM2 Q4_0 check. The host supplies token embeddings,
+ * handles greedy selection and checks the last logit and cache hashes.
+ * Append --trace PATH to keep every choice for tests/inference/replay.py. */
 #define _POSIX_C_SOURCE 200809L
 #include "../../kernels/x86_64/llm_smol.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include "../inference/words.h"
 #include "vulkan_sync.h"
 
 #pragma STDC FP_CONTRACT OFF
@@ -20,12 +15,6 @@
 #define VK_CHECK(x) do { VkResult _r = (x); if (_r != VK_SUCCESS) { \
     fprintf(stderr, "Vulkan error %d at %s:%d\n", (int)_r, __FILE__, __LINE__); exit(1); \
 } } while (0)
-
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
 
 static uint64_t fnv1a_f32(const float *a, size_t n) {
     uint64_t h = 14695981039346656037ULL;
@@ -217,12 +206,19 @@ typedef struct {
 
 int main(int argc, char **argv) {
     const char *model_path = (argc > 1) ? argv[1] : ".local/refs/smol-q4_0.gguf";
+    if (argc > 2 && (argc != 4 || strcmp(argv[2], "--trace"))) return 2;
+    const char *trace = argc == 4 ? argv[3] : NULL;
     AsIfSmolModel M;
     if (asif_smol_load_gguf(model_path, &M) != 0) {
         fprintf(stderr, "FATAL: failed to load GGUF model: %s\n", model_path);
         return 1;
     }
 
+    if (M.n_layers != 30 || M.D != 576 || M.D_ff != 1536 || M.vocab != 49152 ||
+        M.n_heads != 9 || M.n_heads_kv != 3 || M.d_head != 64) {
+        asif_smol_free(&M);
+        return 2;
+    }
     static const uint32_t prompt[41] = {
         788, 6530, 28, 253, 9552, 1230, 314, 253, 1782, 1230, 2852, 670, 216, 33,
         338, 553, 787, 2731, 3044, 40520, 550, 670, 216, 33, 284, 2581, 30, 330,
@@ -465,9 +461,9 @@ int main(int argc, char **argv) {
 
     const uint32_t nh_pack = M.n_heads | (M.n_heads_kv << 16);
     uint32_t gen[N_GEN];
+    float *scores = trace ? smol_trace_start(N_GEN, M.vocab) : NULL;
 
     /* 1. Prompt prefill (41 tokens) */
-    uint64_t t0 = now_ns();
     uint32_t next_tok = 0;
     for (uint32_t p = 0; p < N_PROMPT; p++) {
         asif_smol_embed_token(&M, prompt[p], (float *)b_h.mapped);
@@ -479,11 +475,10 @@ int main(int argc, char **argv) {
         VK_CHECK(vkQueueWaitIdle(queue));
         if (ci == 1) next_tok = asif_greedy_argmax((const float *)b_log.mapped, M.vocab);
     }
-    double ms_prefill = (double)(now_ns() - t0) * 1e-6;
 
     /* 2. Autoregressive decode (24 tokens) */
-    t0 = now_ns();
     gen[0] = next_tok;
+    if (scores) memcpy(scores, b_log.mapped, M.vocab * sizeof(float));
     for (uint32_t g = 1; g < N_GEN; g++) {
         uint32_t p = N_PROMPT + g - 1u;
         asif_smol_embed_token(&M, gen[g - 1u], (float *)b_h.mapped);
@@ -493,10 +488,13 @@ int main(int argc, char **argv) {
         VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
         VK_CHECK(vkQueueWaitIdle(queue));
         gen[g] = asif_greedy_argmax((const float *)b_log.mapped, M.vocab);
+        if (scores) memcpy(scores + (size_t)g*M.vocab, b_log.mapped, M.vocab * sizeof(float));
     }
-    double ms_decode = (double)(now_ns() - t0) * 1e-6;
 
     /* Hash full packed 30-layer KV caches (unpadded, matching CPU layout exactly) */
+    if (trace) smol_trace_save(trace, gen, scores, N_GEN, M.vocab,
+                               b_Kc.mapped, b_Vc.mapped, NL,
+                               kv_layer_bytes, kv_layer_stride);
     size_t kv_layer_elems = (size_t)M.n_heads_kv * MAX_T * 64u;
     uint64_t hk = 14695981039346656037ULL, hv = 14695981039346656037ULL;
     for (uint32_t l = 0; l < NL; l++) {
@@ -517,17 +515,15 @@ int main(int argc, char **argv) {
     printf("  hashes: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
            (unsigned long long)h_tok, (unsigned long long)h_logits,
            (unsigned long long)hk, (unsigned long long)hv);
-    printf("  speed: prefill41=%.2f ms (%.1f tok/s), decode24=%.2f ms (%.1f tok/s)\n",
-           ms_prefill, 1000.0 * N_PROMPT / ms_prefill, ms_decode, 1000.0 * (N_GEN - 1) / ms_decode);
 
     int fail = (h_tok != kZen5TokH || h_logits != kZen5LogitsH || hk != kZen5K30H || hv != kZen5V30H);
     if (fail) {
-        fprintf(stderr, "FATAL: Vulkan 30-layer SmolLM2-135M mismatch vs Zen 5!\n");
+        fprintf(stderr, "Vulkan hash mismatch\n");
         fprintf(stderr, "  expected: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
                 (unsigned long long)kZen5TokH, (unsigned long long)kZen5LogitsH,
                 (unsigned long long)kZen5K30H, (unsigned long long)kZen5V30H);
     } else {
-        printf("PASS: Vulkan 30-Layer SmolLM2-135M [%s] BIT-EXACT vs Zen 5 (0/797,952 float diffs, 24/24 English tokens!)\n",
+        printf("PASS: Vulkan 30-Layer SmolLM2-135M [%s] matched four reference hashes\n",
                props.deviceName);
     }
 

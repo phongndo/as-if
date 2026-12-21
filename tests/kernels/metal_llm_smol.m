@@ -1,12 +1,6 @@
-/* Apple Silicon Metal 4 GPU Host Harness: Real Open-Weights 30-Layer SmolLM2-135M (GGUF Q4_0).
- *
- * Loads .local/refs/smol-q4_0.gguf once into unified Metal buffers and runs the ENTIRE
- * 41-token prompt + 24-token English generation across all 30 Transformer layers +
- * tied 49,152-vocab LM head directly on the Apple M5 Pro 20-Core Metal 4 GPU!
- *
- * Verifies 0 BIT DIFFERENCES against AMD Zen 5 AVX-512, AMD RDNA 2 Vulkan GPU, and
- * Apple M5 Pro ARM64 SDOT across all 24 English tokens, all 49,152 final vocab logits,
- * and all 30 layers' live K/V caches (797,952 total floats)! */
+/* Sequential SmolLM2 Q4_0 check. The host supplies token embeddings,
+ * handles greedy selection and checks the last logit and cache hashes.
+ * Append --trace PATH to keep every choice for tests/inference/replay.py. */
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include "../../kernels/x86_64/llm_smol.h"
@@ -14,15 +8,9 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
-#include <time.h>
+#include "../inference/words.h"
 
 #pragma STDC FP_CONTRACT OFF
-
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
 
 static uint64_t fnv1a_f32(const float *a, size_t n) {
     uint64_t h = 14695981039346656037ULL;
@@ -86,12 +74,19 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         const char *model_path = (argc > 1) ? argv[1] : ".local/refs/smol-q4_0.gguf";
         const char *metal_path = (argc > 2) ? argv[2] : "kernels/metal/asif_transformer.metal";
+        if (argc > 3 && (argc != 5 || strcmp(argv[3], "--trace"))) return 2;
+        const char *trace = argc == 5 ? argv[4] : NULL;
         AsIfSmolModel M;
         if (asif_smol_load_gguf(model_path, &M) != 0) {
             fprintf(stderr, "FATAL: failed to load GGUF model: %s\n", model_path);
             return 1;
         }
 
+        if (M.n_layers != 30 || M.D != 576 || M.D_ff != 1536 || M.vocab != 49152 ||
+            M.n_heads != 9 || M.n_heads_kv != 3 || M.d_head != 64) {
+            asif_smol_free(&M);
+            return 2;
+        }
         static const uint32_t prompt[41] = {
             788, 6530, 28, 253, 9552, 1230, 314, 253, 1782, 1230, 2852, 670, 216, 33,
             338, 553, 787, 2731, 3044, 40520, 550, 670, 216, 33, 284, 2581, 30, 330,
@@ -378,22 +373,28 @@ int main(int argc, char **argv) {
             [enc endEncoding];
             [cb commit];
             [cb waitUntilCompleted];
+            if (cb.status != MTLCommandBufferStatusCompleted) {
+                fprintf(stderr, "Metal execution failed at position %u\n", pos);
+                exit(1);
+            }
         };
 
         uint32_t gen[N_GEN];
-        uint64_t t0 = now_ns();
+        float *scores = trace ? smol_trace_start(N_GEN, M.vocab) : NULL;
         for (uint32_t p = 0; p < N_PROMPT; p++)
             run_step(p, prompt[p], (p == N_PROMPT - 1u) ? 1 : 0);
-        double ms_prefill = (double)(now_ns() - t0) * 1e-6;
         gen[0] = asif_greedy_argmax((const float *)b_log.contents, M.vocab);
+        if (scores) memcpy(scores, b_log.contents, M.vocab * sizeof(float));
 
-        t0 = now_ns();
         for (uint32_t g = 1; g < N_GEN; g++) {
             run_step(N_PROMPT + g - 1u, gen[g - 1u], 1);
             gen[g] = asif_greedy_argmax((const float *)b_log.contents, M.vocab);
+            if (scores) memcpy(scores + (size_t)g*M.vocab, b_log.contents, M.vocab * sizeof(float));
         }
-        double ms_decode = (double)(now_ns() - t0) * 1e-6;
 
+        if (trace) smol_trace_save(trace, gen, scores, N_GEN, M.vocab,
+                                   b_Kc.contents, b_Vc.contents, NL,
+                                   kv_layer_bytes, kv_layer_stride);
         size_t kv_layer_elems = (size_t)M.n_heads_kv * MAX_T * 64u;
         uint64_t hk = 14695981039346656037ULL, hv = 14695981039346656037ULL;
         for (uint32_t l = 0; l < NL; l++) {
@@ -407,24 +408,22 @@ int main(int argc, char **argv) {
         uint64_t h_tok    = fnv1a_u32(gen, N_GEN);
         uint64_t h_logits = fnv1a_f32((const float *)b_log.contents, M.vocab);
 
-        printf("Metal 4 30-Layer SmolLM2-135M [%s]:\n", [dev.name UTF8String]);
+        printf("Metal 30-Layer SmolLM2-135M [%s]:\n", [dev.name UTF8String]);
         printf("  decoded English: \"");
         for (int i = 0; i < N_GEN; i++) asif_print_gpt2_piece(M.vocab_tokens[gen[i]]);
         printf("\"\n");
         printf("  hashes: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
                (unsigned long long)h_tok, (unsigned long long)h_logits,
                (unsigned long long)hk, (unsigned long long)hv);
-        printf("  speed: prefill41=%.2f ms (%.1f tok/s), decode24=%.2f ms (%.1f tok/s)\n",
-               ms_prefill, 1000.0 * N_PROMPT / ms_prefill, ms_decode, 1000.0 * (N_GEN - 1) / ms_decode);
 
         int fail = (h_tok != kZen5TokH || h_logits != kZen5LogitsH || hk != kZen5K30H || hv != kZen5V30H);
         if (fail) {
-            fprintf(stderr, "FATAL: Metal 4 30-layer SmolLM2-135M mismatch vs Zen 5 & RDNA 2!\n");
+            fprintf(stderr, "Metal hash mismatch\n");
             fprintf(stderr, "  expected: tok=%016llx logits=%016llx K30=%016llx V30=%016llx\n",
                     (unsigned long long)kZen5TokH, (unsigned long long)kZen5LogitsH,
                     (unsigned long long)kZen5K30H, (unsigned long long)kZen5V30H);
         } else {
-            printf("PASS: Metal 4 30-Layer SmolLM2-135M [%s] BIT-EXACT vs Zen 5 & RDNA 2 (0/797,952 float diffs, 24/24 English tokens!)\n",
+            printf("PASS: Metal 30-Layer SmolLM2-135M [%s] matched four reference hashes\n",
                    [dev.name UTF8String]);
         }
 

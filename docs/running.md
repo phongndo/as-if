@@ -506,3 +506,26 @@ For the [root predicates](accelerators.md#replacement-root-checks), use
 reference and neighboring-result mutations. Both executables also
 accept two hexadecimal range bounds, for example
 `build/root-probe 7f7fffff 80000001`. The upper bound is exclusive.
+
+### Physical model traces
+
+After [input preparation](#inference-words), run `make inference-vulkan`
+on z and `LP_NUM_THREADS=2 make inference-soft` for the software control.
+They compare all recorded words with the C driver. With the same pinned
+Q4_0 weights on Apple silicon, from the checkout root use
+
+```sh
+mkdir -p build
+clang -std=c11 -O3 -mcpu=native -Wall -Wextra -Werror -fno-fast-math \
+    -ffp-contract=off -fno-lto -pthread tests/inference/trace.c -lm -o build/smol-words
+clang -O3 -mcpu=native -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off \
+    -fno-lto -fobjc-arc -framework Foundation -framework Metal \
+    tests/kernels/metal_llm_smol.m -o build/metal-smol
+build/metal-smol .local/refs/smol-q4_0.gguf kernels/metal/asif_transformer.metal \
+    --trace build/metal.words
+python3 -B tests/inference/replay.py --write build/arm.words --compare build/metal.words
+```
+
+For a direct cross-host comparison, supply the copied `arm.words` and
+`metal.words` as arguments to `--compare` on z. Use Python 3.11 or newer.
+Read [what ran on each device](inference-audit.md#physical-replay-of-the-fixed-prompt).

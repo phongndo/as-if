@@ -200,3 +200,30 @@ success on RADV with Khronos validation 1.4.363.0 and
 `VK_LAYER_VALIDATE_SYNC=1`. The eight smoke targets through autoregressive
 decode also passed on llvmpipe. This tests the configured commands, with
 no inference about benchmark throughput or formal ISA semantics.
+
+## Physical replay of the fixed prompt
+
+**Reproduced under stated assumptions** after the scaling and host
+visibility repairs. The [Vulkan](../tests/kernels/vulkan_llm_smol.c)
+and [Metal](../tests/kernels/metal_llm_smol.m) drivers now copy the
+full logit vector after each choice, check completion, and export
+[the same words](../tests/inference/words.h) without gaps between cache
+layers. They do **sequential** prefill. Token lookup/dequantization and
+greedy argmax run on the host. A match says nothing about an all-GPU
+model or GPU batch invariance.
+
+All 1,928,472 words matched the x86-64 C stream above for each row.
+The macOS traces were copied back and compared directly on z.
+
+| Path | Configuration |
+|---|---|
+| ARM64 C | Apple M5 Pro, Apple Clang 21.0.0, `-O3 -mcpu=native -fno-fast-math -ffp-contract=off -fno-lto`, single thread |
+| Metal | Same host, same host FP flags, `MTLMathModeSafe`, shared storage, wait and check after each position |
+| Radeon Vulkan | z, RADV RAPHAEL_MENDOCINO, Mesa 26.3.1, Clang 23.1.5 host, coherent buffers |
+| Software Vulkan | z, llvmpipe LLVM 21.1.8, 256 bits, two workers |
+
+The [replay](running.md#physical-model-traces) covers a single weight
+file, prompt and greedy trajectory. All four paths share some host
+code, e.g. embedding and argmax. This is stronger evidence for equality
+on these data than final hashes, with common-mode errors still possible.
+No claim about performance follows.
