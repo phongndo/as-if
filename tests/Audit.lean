@@ -150,6 +150,8 @@ run_cmd do
 #print axioms AsIf.Radix.restore_width
 #print axioms AsIf.Unary32.normalize_spec
 #print axioms AsIf.Unary32.sqrt_correct
+#print axioms AsIf.Unary32.recip_no_tie
+#print axioms AsIf.Unary32.recip_correct
 #print axioms AsIf.RootCompare.binary32
 #print axioms AsIf.RootCompare.binary64
 #print axioms AsIf.RootCompare.sound

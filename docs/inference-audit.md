@@ -522,3 +522,22 @@ theorem. It models the arithmetic of the shader, including
 discarded register bits. It assumes no native evaluation and
 does not decode SPIR-V or the driver-generated program.
 Replay with `make proof` and `make replay`.
+
+### Reciprocal proof
+
+[`recip_correct`](../AsIf/Float/Reciprocal32.lean) proves the
+output word of the three-division model agrees with
+`IEEE754.fdiv binary32 .rn 0x7fc00000 0x3f800000` on every
+`BitVec 32`. Let D be the input magnitude in units of the smallest
+subnormal and j the output spacing exponent. The integer numerator
+C above satisfies `(D·2^j)·C = m·2^298`. The proof transfers the
+quotient cell and midpoint test along this equality. It covers
+the exact upper edge of a binade, the virtual overflow point, and
+a quotient on the subnormal grid without a second rounding.
+The odd factor argument rules out ties for these reciprocals.
+It does not exclude ties in division with a general numerator.
+
+The [prefix division proof](../AsIf/Float/Radix.lean) derives the
+quotient and remainder after each appended zero byte. Word extraction,
+selects, bitwise packing, the SPIR-V module and the compiled instruction
+sequence remain distinct from this arithmetic proof.
