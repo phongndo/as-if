@@ -100,7 +100,10 @@ def cpuinfo():
 def accounting():
     fields = Path("/proc/stat").read_text().splitlines()[0].split()[1:9]
     return dict(
-        zip("user nice system idle iowait irq softirq steal".split(), map(int, fields))
+        zip(
+            ["user", "nice", "system", "idle", "iowait", "irq", "softirq", "steal"],
+            map(int, fields),
+        )
     )
 
 

@@ -2,6 +2,12 @@
 
 Exploratory. Written before the first Intel run, on 2026-12-21.
 
+**Outcome: no measurement.** The one attempt, on 2026-12-21, was given an Intel Xeon
+at 2.20 GHz, family 6 model 79 (Broadwell), without AVX-512. It stopped before the
+upload, as the [procedure](#procedure) requires, and the runtime was released. No
+second machine was tried. The binaries passed their byte checks on z, but z was busy
+then, so its times are not reported.
+
 ## Question
 
 Nearly every ratio in this repository comes from one Zen 5 machine. Do the
