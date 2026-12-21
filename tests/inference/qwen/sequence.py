@@ -75,6 +75,38 @@ def rotate(x, co, si):
     return x * co + torch.cat((-second, first), dim=-1) * si
 
 
+def aligned_attention(q, k, v, past, tile):
+    """Anchor causal query tiles at absolute multiples of tile.
+
+    A fragment of the same query tile always sees the same matrix shapes
+    and row coordinates. Extra key slots to the right are masked in every
+    active query. Inactive query rows are discarded. This deliberately
+    duplicates work for split tiles and makes no claim about throughput.
+    """
+    if tile <= 0 or q.shape[2] + past != k.shape[2] or k.shape != v.shape:
+        raise ValueError("attention layout")
+    end = k.shape[2]
+    parts = []
+    for origin in range(past - past % tile, end, tile):
+        stop = origin + tile
+        lo = max(origin, past)
+        hi = min(stop, end)
+        active = q[:, :, lo - past : hi - past, :]
+        queries = F.pad(active, (0, 0, lo - origin, stop - hi)).contiguous()
+        keys = F.pad(k[:, :, :hi, :], (0, 0, 0, stop - hi)).contiguous()
+        vals = F.pad(v[:, :, :hi, :], (0, 0, 0, stop - hi)).contiguous()
+        scores = (queries @ keys.transpose(-2, -1)) * (128**-0.5)
+        blocked = torch.ones((tile, stop), device=q.device, dtype=torch.bool).triu(
+            1 + origin
+        )
+        probs = F.softmax(
+            scores.masked_fill(blocked, -torch.inf), dim=-1, dtype=torch.float32
+        ).to(q.dtype)
+        output = probs @ vals
+        parts.append(output[:, :, lo - origin : hi - origin, :])
+    return torch.cat(parts, dim=2)
+
+
 @dataclass
 class Result:
     scores: torch.Tensor
@@ -140,7 +172,7 @@ class Decoder:
         Neither changes the definition of attention or normalization.
         """
         b, n = ids.shape
-        if attention not in ("eager", "sdpa") or not n or not 0 <= focus < b:
+        if attention not in ("eager", "sdpa", "aligned") or not n or not 0 <= focus < b:
             raise ValueError("unsupported request")
         past = cache[0][0].shape[2] if cache is not None else 0
         if past + n > 40960 or (cache is not None and len(cache) != self.layers):
@@ -228,6 +260,8 @@ class Decoder:
                     q.dtype
                 )
                 y = probs @ v
+            elif attention == "aligned":
+                y = aligned_attention(q, k, v, past, tile)
             else:
                 y = F.scaled_dot_product_attention(
                     q, k, v, attn_mask=mask, dropout_p=0.0
@@ -242,6 +276,8 @@ class Decoder:
             watch(label + "post", x)
             gate = linear(x, w("mlp.gate_proj"))
             up = linear(x, w("mlp.up_proj"))
+            watch(label + "gate", gate)
+            watch(label + "up", up)
             mid = F.silu(gate) * up
             watch(label + "activated", mid)
             h = h + linear(mid, w("mlp.down_proj"))

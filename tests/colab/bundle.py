@@ -31,6 +31,7 @@ QWEN = [
     "tests/inference/qwen/sequence.py",
     "tests/inference/qwen/reports.py",
     "tests/inference/qwen/dot16.py",
+    "tests/inference/qwen/exchange.py",
     "tests/inference/qwen/study.py",
 ]
 BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN}
@@ -66,5 +67,29 @@ def bundle(job: str) -> str:
     return f"payload = {payload!r}\nscript = {Path(paths[-1]).name!r}\n{PREAMBLE}"
 
 
+EXCHANGE = """from pathlib import Path
+import hashlib
+locations = (Path.cwd(), Path("/content"), Path("/"))
+prefix = next((d/"asif-origin.bin" for d in locations if (d/"asif-origin.bin").is_file()),None)
+if prefix is None or hashlib.sha256(prefix.read_bytes()).hexdigest()!=EXPECTED:
+    raise ValueError("missing prefix or transfer mismatch")
+target = prefix.with_name("asif-report.bin")
+if target.exists():
+    raise FileExistsError("report already present")
+arguments = ["8B","cuda","bf16","--fetch","--tile","32","--aligned",
+             "--foreign",str(prefix),"--export",str(target),
+             "--prompts","sequence","code","repeat","held"]
+"""
+
+
+def exchange(prefix: Path):
+    digest = hashlib.sha256(prefix.read_bytes()).hexdigest()
+    driver = bundle("qwen").replace("*sys.argv[1:]", "*arguments")
+    return f"EXPECTED = {digest!r}\n" + EXCHANGE + driver
+
+
 if __name__ == "__main__":
-    print(bundle(sys.argv[1]), end="")
+    if sys.argv[1] == "exchange":
+        print(exchange(Path(sys.argv[2])), end="")
+    else:
+        print(bundle(sys.argv[1]), end="")

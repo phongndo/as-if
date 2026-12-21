@@ -81,11 +81,13 @@ def make_ids(ids, plan, device):
     return x, 0
 
 
-def prefill(model, ids, plan, tile=0):
+def prefill(model, ids, plan, tile=0, aligned=False):
     inputs, focus = make_ids(ids, plan, model.device)
     n = inputs.shape[1]
     if plan == "split":
         cuts = [n - 1, n]
+    elif plan == "chunk7":
+        cuts = list(range(7, n, 7)) + [n]
     elif plan == "serial":
         cuts = list(range(1, n + 1))
     else:
@@ -100,7 +102,7 @@ def prefill(model, ids, plan, tile=0):
             focus=focus,
             rows=plan == "rows",
             tile=tile,
-            attention="sdpa" if plan == "sdpa" else "eager",
+            attention="aligned" if aligned else "sdpa" if plan == "sdpa" else "eager",
         )
         results.append(item)
         past = item.cache
@@ -195,7 +197,7 @@ def exact_report(model, label, weight, x, y, z, cap=96):
     )
 
 
-def fixed(model, ids, name, base, projected, tile):
+def fixed(model, ids, name, base, projected, tile, aligned):
     """Hold per-linear shapes fixed and still vary row position and attention."""
     exact_report(
         model,
@@ -221,6 +223,23 @@ def fixed(model, ids, name, base, projected, tile):
             hashes=b.fingerprint(),
         )
 
+    if aligned:
+        reference, _ = prefill(model, ids, "base", tile, True)
+        for plan in ("base", "batch", "reverse", "split", "chunk7"):
+            if plan == "base":
+                a, b = fixed_base, reference
+            else:
+                a = reference
+                b, _ = prefill(model, ids, plan, tile, True)
+            emit(
+                "aligned",
+                name=name,
+                tile=tile,
+                plan=plan,
+                summary=rep.compare(a, b),
+                hashes=b.fingerprint(),
+            )
+
 
 def initial_projections(model, name, base, batch):
     if not np.array_equal(base.trace["00.norm"], batch.trace["00.norm"]):
@@ -236,7 +255,7 @@ def initial_projections(model, name, base, batch):
 
 
 @torch.inference_mode()
-def study(model, name, steps, plans, tile):
+def study(model, name, steps, plans, tile, aligned):
     ids = seq.prompts()[name]["ids"]
     base, history = prefill(model, ids, "base")
     choices, later = baseline(model, history, base, steps)
@@ -295,7 +314,7 @@ def study(model, name, steps, plans, tile):
     if tile:
         if batch is not None:
             initial_projections(model, name, base, batch)
-        fixed(model, ids, name, base, projected, tile)
+        fixed(model, ids, name, base, projected, tile, aligned)
     emit("finished", name=name)
 
 
@@ -312,7 +331,17 @@ def main():
     )
     arg.add_argument("--plans", nargs="+", choices=PLANS, default=list(PLANS))
     arg.add_argument("--tile", type=int, choices=(0, 8, 16, 32, 64), default=0)
+    arg.add_argument("--aligned", action="store_true")
+    arg.add_argument("--export", type=Path)
+    arg.add_argument("--foreign", type=Path)
+    arg.add_argument("--exchange-only", action="store_true")
     args = arg.parse_args()
+    if (args.foreign or args.export or args.exchange_only) and (
+        not args.export or args.key != "8B" or args.dtype != "bf16"
+    ):
+        arg.error("exchange requires an output and BF16 8B")
+    if args.aligned and not args.tile:
+        arg.error("--aligned requires a tile")
     start = time.monotonic()
     dtype = torch.float16 if args.dtype == "fp16" else torch.bfloat16
     initialize(args.device, dtype)
@@ -332,8 +361,12 @@ def main():
         parameter_bytes=bytes_needed,
         elapsed=round(time.monotonic() - start, 3),
     )
-    for name in args.prompts:
-        study(model, name, args.steps, args.plans, args.tile)
+    if args.export:
+        import exchange
+
+        exchange.exchange(model, args.export, args.foreign)
+    for name in [] if args.exchange_only else args.prompts:
+        study(model, name, args.steps, args.plans, args.tile, args.aligned)
     emit(
         "complete",
         key=args.key,
