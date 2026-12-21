@@ -83,7 +83,7 @@ private theorem relative (v : Int) (k : Nat) :
     RootError.relative (val v k) (val (rn v) k) :=
   Round24.relative v (Rat.pow_pos (by decide))
 
-private theorem product_spec (X G : Int) :
+theorem product_spec (X G : Int) :
     RootError.relative (val X 25 * val G 25) (val (product X G) 50) := by
   rw [show val X 25 * val G 25 = val (X*G) 50 by
     unfold val
@@ -91,7 +91,7 @@ private theorem product_spec (X G : Int) :
     grind]
   exact relative _ _
 
-private theorem residual_spec (X G : Int) :
+theorem residual_spec (X G : Int) :
     RootError.relative (1-val (product X G) 50 * val G 25) (val (residual X G) 75) := by
   rw [show 1-val (product X G) 50 * val G 25 = val (2^75 - product X G * G) 75 by
     simp only [val, Rat.intCast_sub, Rat.intCast_mul, Rat.intCast_pow, Rat.intCast_ofNat]
@@ -118,7 +118,7 @@ private theorem firstArg_spec (X G : Int) :
   simp only [val, firstArg, Rat.intCast_add, Rat.intCast_mul, Rat.intCast_pow, Rat.intCast_ofNat]
   grind
 
-private theorem correction_spec {X Y : Int} (hx : rn X = X) (hy : rn Y = Y) :
+theorem correction_spec {X Y : Int} (hx : rn X = X) (hy : rn Y = Y) :
     RootError.relative
       (val (residual X Y) 75 - (val X 25 * val Y 25 - val (product X Y) 50) * val Y 25)
       (val (correction X Y) 75) := by
@@ -129,7 +129,7 @@ private theorem correction_spec {X Y : Int} (hx : rn X = X) (hy : rn Y = Y) :
     grind]
   exact relative _ _
 
-private theorem biased_spec (X Y C : Int) :
+theorem biased_spec (X Y C : Int) :
     RootError.relative (1/2 * val (correction X Y) 75 + val C 71) (val (biased X Y C) 76) := by
   rw [show 1/2 * val (correction X Y) 75 + val C 71 =
       val (correction X Y + C * 2^5) 76 by
@@ -137,7 +137,7 @@ private theorem biased_spec (X Y C : Int) :
     grind]
   exact relative _ _
 
-private theorem lastArg_spec (X Y C : Int) :
+theorem lastArg_spec (X Y C : Int) :
     val (lastArg X Y C) 101 = val Y 25 + val Y 25 * val (biased X Y C) 76 := by
   simp only [val, lastArg, Rat.intCast_add, Rat.intCast_mul, Rat.intCast_pow, Rat.intCast_ofNat]
   grind
@@ -292,7 +292,7 @@ private theorem at_hit {A j : Nat} {Y C : Int}
       rw [ok.2.2.2] at right
       exact Int.le_antisymm right left
 
-private theorem input_exact {A : Nat} (h : DirectGrid.Valid A) :
+theorem input_exact {A : Nat} (h : DirectGrid.Valid A) :
     rn ↑(4*A) = ↑(4*A) := by
   obtain ⟨_, hi, even⟩ := h
   rcases Nat.lt_or_ge A (2^24) with lt | ge

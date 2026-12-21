@@ -247,7 +247,7 @@ private theorem restore_value {x k : Nat} (pos : 0 < x) (fin : x < F.inf)
       show restore x (0x3e800000+k)/N-1 = (125-scale x).toNat+1 by omega, Nat.pow_succ, eq]
     omega
 
-private theorem result {x k : Nat} {w : Word} (pos : 0 < x) (fin : x < F.inf)
+theorem result {x k : Nat} {w : Word} (pos : 0 < x) (fin : x < F.inf)
     (lo : 2^23 ≤ k) (hi : k ≤ 2^24)
     (rep : Represents w ↑(k*2^(1206-scale x).toNat : Nat) 1230) :
     w.toNat = restore x (0x3e800000+k) := by

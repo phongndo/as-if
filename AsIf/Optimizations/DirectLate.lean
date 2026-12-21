@@ -114,7 +114,7 @@ private theorem input_exact {A : Nat} (hi : A < 2^25) (space : 2^24 ≤ A → 2 
     rw [show 4*(2*a) = a*2^3 by omega]
     exact Round24.exact_point (j := a) (by omega) _
 
-private theorem seed {A G : Nat}
+theorem seed {A G : Nat}
     (hlo : (2^25-5)^2*2^25 ≤ 4*A*G*G) (hhi : 4*A*G*G ≤ (2^25+5)^2*2^25) :
     let x := (A : Rat)/2^23
     let g := (G : Rat)/2^25
@@ -206,7 +206,7 @@ theorem prefinal_bound :
 
 end Reduced
 
-private theorem input_range {A : Nat} (hA : 2^23 ≤ A) (hA' : A < 2^25) :
+theorem input_range {A : Nat} (hA : 2^23 ≤ A) (hA' : A < 2^25) :
     1 ≤ (A : Rat)/2^23 ∧ (A : Rat)/2^23 < 4 := by
   have lo := Rat.natCast_le_natCast.mpr hA
   have hi := Rat.natCast_lt_natCast.mpr hA'
@@ -223,7 +223,7 @@ private theorem lower_factor {x y : Rat} (hx : 1 ≤ x) (hy : 0 ≤ y)
 
 /-- The squared errors divide by x·(g+m), bounded away from zero.
 The strict rational bound and a discrete grid leave offsets −6 to 6. -/
-private theorem window {x : Rat} {G i : Nat} (hx : 1 ≤ x)
+theorem window {x : Rat} {G i : Nat} (hx : 1 ≤ x)
     (hR : let g := (G : Rat)/2^25
           Within (1-x*g*g) (6*U))
     (hgap : let m := (i : Rat)/2^25
@@ -249,7 +249,7 @@ private theorem window {x : Rat} {G i : Nat} (hx : 1 ≤ x)
 
 /-- Exclude the outward midpoints at both ends of [1/2,1].
 Their spacings differ by a factor of four. -/
-private theorem inside {x p : Rat} (hx : 1 ≤ x) (hx' : x < 4)
+theorem inside {x p : Rat} (hx : 1 ≤ x) (hx' : x < 4)
     (hp : 0 < p) (he : -(150*U^2) < x*p*p-1 ∧ x*p*p-1 < 150*U^2) :
     1/2-U/4 < p ∧ p < 1+U := by
   unfold U at he ⊢
@@ -267,7 +267,7 @@ private theorem inside {x p : Rat} (hx : 1 ≤ x) (hx' : x < 4)
       (Rat.le_of_lt hp)
     grind
 
-private theorem grid {v : Int}
+theorem grid {v : Int}
     (h : 1/2-U/4 < (v : Rat)/2^180 ∧ (v : Rat)/2^180 < 1+U) :
     ∃ k : Nat, rn v = ↑(k*2^156 : Nat) ∧ 2^23 ≤ k ∧ k ≤ 2^24 := by
   unfold U at h
@@ -297,7 +297,7 @@ private theorem grid {v : Int}
   · unfold k at eq ⊢
     omega
 
-private theorem separated {A j : Nat} {v : Int} (hj : 2^23 ≤ j) (hj' : j < 2^24)
+theorem separated {A j : Nat} {v : Int} (hj : 2^23 ≤ j) (hj' : j < 2^24)
     (bad : ¬ (↑(j*2^156 : Nat) < rn v ↔ A*(2*j+1)^2 < 2^73)) :
     let x := (A : Rat)/2^23
     let m := ((2*j+1 : Nat) : Rat)/2^25
@@ -443,7 +443,7 @@ exponent. Precision and sign are independent of this range check. -/
 def InRange (v e : Int) : Prop :=
   v = 0 ∨ (-126 ≤ e + v.natAbs.log2 ∧ e + v.natAbs.log2 < 128)
 
-private theorem in_range {v e : Int} {a b : Nat}
+theorem in_range {v e : Int} {a b : Nat}
     (lo : v = 0 ∨ 2^a ≤ v.natAbs) (hi : v.natAbs < 2^b)
     (low : -126 ≤ e+a) (high : e+b ≤ 128) : InRange v e := by
   by_cases z : v = 0
@@ -455,11 +455,11 @@ private theorem in_range {v e : Int} {a b : Nat}
 
 /-- For denominators through 2¹²⁶, a nonzero integer numerator
 already excludes underflow. -/
-private theorem small {v e : Int} {b : Nat} (hi : v.natAbs < 2^b)
+theorem small {v e : Int} {b : Nat} (hi : v.natAbs < 2^b)
     (low : -126 ≤ e) (high : e+b ≤ 128) : InRange v e :=
   in_range (a := 0) (by omega) hi (by omega) high
 
-private theorem in_range_scale (v e : Int) (k : Nat) :
+theorem in_range_scale (v e : Int) (k : Nat) :
     InRange (v*2^k) e ↔ InRange v (e+k) := by
   by_cases z : v = 0
   · simp [InRange, z]

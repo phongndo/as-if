@@ -16,7 +16,7 @@ namespace AsIf.RootError
 
 /-- In both stages, keep the product rounding error weighted by the
 second factor. The compensated stage needs just the first bound. -/
-private theorem product_residual {x y s t R : Rat}
+theorem product_residual {x y s t R : Rat}
     (hy : Within (1-x*y*y) R) (hs : relative (x*y) s) (ht : relative (1-s*y) t) :
     let E := (1+R)*U
     let T := (R+E)*U
