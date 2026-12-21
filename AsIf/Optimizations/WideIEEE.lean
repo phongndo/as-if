@@ -34,10 +34,10 @@ def quotient (x : Nat) : Nat :=
 then cast the rounded quotient to binary32. -/
 def lane (x : Nat) : Nat := f64ToF32Mode .rn (quotient x)
 
-/- Compare the exact square a to the square u of the stored
+/-- Compare the exact square a to the square u of the stored
 value. The half-spacing is bounded relative to the stored value,
 so the factors 1 ± 2⁻⁵³ multiply u after squaring. -/
-private def Fits (a u : Nat) : Prop :=
+def Fits (a u : Nat) : Prop :=
   (P-1)^2 * u ≤ P^2 * a ∧ P^2 * a ≤ (P+1)^2 * u
 
 private theorem spacing_le {i : Nat} (normal : N ≤ i) :
@@ -89,6 +89,23 @@ private theorem div_error {d z y : Nat} (hd : 0 < d) (normal : N < y)
   simp only [← Nat.mul_pow]
   exact ⟨Nat.pow_le_pow_left l 2, Nat.pow_le_pow_left r 2⟩
 
+/-- Exact bounds by normal grid points ensure that rounding a ratio
+stays in range and that its squared relative error is bounded. -/
+theorem round_stage {d z l h : Nat} (hd : 0 < d) (normal : N < l)
+    (fin : h < binary64.inf) (low : d * W l ≤ z) (high : z ≤ d * W h) :
+    let y := round binary64 d z
+    l ≤ y ∧ y ≤ h ∧ Fits (z^2) ((d*W y)^2) := by
+  have le : l ≤ h := Nat.le_of_not_gt fun lt =>
+    Nat.not_le.mpr (scaled_increasing binary64 hd lt) (Nat.le_trans low high)
+  have left : l ≤ round binary64 d z := by
+    rw [← round_exact binary64 hd (Nat.le_trans le (Nat.le_of_lt fin))]
+    exact round_mono binary64 hd hd (Nat.mul_le_mul_left _ low)
+  have right : round binary64 d z ≤ h := by
+    rw [← round_exact binary64 hd (Nat.le_of_lt fin)]
+    exact round_mono binary64 hd hd (Nat.mul_le_mul_left _ high)
+  exact ⟨left, right, div_error hd (Nat.lt_of_lt_of_le normal left)
+    (Nat.lt_of_le_of_lt right fin) rfl⟩
+
 /- The interval [2⁻¹²⁸,2¹²⁸] contains all square roots in this
 domain, has normal binary64 endpoints and is closed under reciprocation. -/
 local notation "L" => (0x37f0000000000000 : Nat)
@@ -110,7 +127,7 @@ theorem widened_exact {x : Nat} (pos : 0 < x) (fin : x < binary32.inf) :
   rw [e]
   exact ⟨wp, wide, v⟩
 
-private theorem root_stage {x w : Nat} (pos : 0 < x) (fin : x < binary32.inf)
+theorem root_stage {x w : Nat} (pos : 0 < x) (fin : x < binary32.inf)
     (wp : 0 < w) (wide : w < binary64.inf) (v : W w = V x * 2^925) (nan : Nat) :
     let s := fsqrt binary64 .rn nan w
     L ≤ s ∧ s ≤ H ∧ Fits (V x * 2^1999) ((W s)^2) := by
@@ -145,19 +162,12 @@ private theorem div_stage {s : Nat} (lo : L ≤ s) (hi : s ≤ H) (nan : Nat) :
     (Nat.mul_le_mul_right _ (monotone (by decide) hi)) (by decide +kernel)
   have high : 2^2148 ≤ W s * W H := Nat.le_trans (by decide +kernel)
     (Nat.mul_le_mul_right _ (monotone (by decide) lo))
-  have left : L ≤ round binary64 (W s) (2^2148) := by
-    rw [← round_exact binary64 d (by decide : L ≤ binary64.inf)]
-    exact round_mono binary64 d d (Nat.mul_le_mul_left _ low)
-  have right : round binary64 (W s) (2^2148) ≤ H := by
-    rw [← round_exact binary64 d (by decide : H ≤ binary64.inf)]
-    exact round_mono binary64 d d (Nat.mul_le_mul_left _ high)
   dsimp only
   rw [fdiv_nonneg_rn binary64 nan (by decide) fin (by decide) sp,
     show value binary64.n one64 * 2^binary64.q = 2^2148 by decide +kernel]
-  exact ⟨left, right, div_error d (Nat.lt_of_lt_of_le (by decide) left)
-    (Nat.lt_of_le_of_lt right (by decide)) rfl⟩
+  exact round_stage d (by decide) (by decide) low high
 
-private theorem Fits.mul {a u : Nat} (h : Fits a u) (k : Nat) :
+theorem Fits.mul {a u : Nat} (h : Fits a u) (k : Nat) :
     Fits (a*k) (u*k) := by
   unfold Fits
   simp only [← Nat.mul_assoc]
@@ -203,10 +213,12 @@ private theorem ordered {v a b : Nat} (h : v * a^2 < v * b^2) : a < b :=
   Nat.lt_of_not_ge fun wrong =>
     Nat.not_lt.mpr (Nat.mul_le_mul_left v (Nat.pow_le_pow_left wrong 2)) h
 
-/-- Any positive finite binary64 candidate inside the error bound
-rounds strictly between the two cuts of the direct binary32 result. -/
-theorem narrow {x y : Nat} (pos : 0 < x) (fin : x < binary32.inf)
-    (yp : 0 < y) (yf : y < binary64.inf) (h : Accurate x y) :
+/-- A strict squared-residual bound inside the available midpoint
+margin suffices for the final nearest-even conversion. -/
+theorem narrow_at {x y m : Nat} (pos : 0 < x) (fin : x < binary32.inf)
+    (yp : 0 < y) (yf : y < binary64.inf)
+    (small : m ≤ 2^25) (close : reduce x = 0x403a18e3 → m ≤ 5034742)
+    (h : (2^73-m)*2^2224 < V x * (W y)^2 ∧ V x * (W y)^2 < (2^73+m)*2^2224) :
     f64ToF32Mode .rn y = direct x := by
   have sign := Nat.lt_trans yf binary64.room
   have eval : f64ToF32Mode .rn y = round binary32 (2^925) (W y) := by
@@ -220,10 +232,9 @@ theorem narrow {x y : Nat} (pos : 0 < x) (fin : x < binary32.inf)
   have twice : V x * (2 * W y)^2 = 4 * (V x * (W y)^2) := by
     rw [Nat.mul_pow, Nat.mul_left_comm]
   have ref := direct_correct pos fin
-  obtain ⟨lo,hi⟩ := WideRoot.bracket pos fin
+  obtain ⟨lo,hi⟩ := WideRoot.bracket_at pos fin small close
   have prev : direct x - 1 + 1 = direct x := Nat.sub_add_cancel
     (Nat.le_trans (by decide) ref.1)
-  unfold Accurate at h
   rw [eval]
   apply round_eq_of_bracket binary32 (by decide) ref.2.1
   · right
@@ -240,6 +251,13 @@ theorem narrow {x y : Nat} (pos : 0 < x) (fin : x < binary32.inf)
       omega
     exact fun above => Nat.not_le.mpr lt
       (above.elim Nat.le_of_lt (fun t => Nat.le_of_eq t.1))
+
+/-- Any positive finite binary64 candidate inside the error bound
+rounds strictly between the two cuts of the direct binary32 result. -/
+theorem narrow {x y : Nat} (pos : 0 < x) (fin : x < binary32.inf)
+    (yp : 0 < y) (yf : y < binary64.inf) (h : Accurate x y) :
+    f64ToF32Mode .rn y = direct x :=
+  narrow_at (m := 4194305) pos fin yp yf (by decide) (fun _ => by decide) h
 
 /-- For every positive finite binary32 word, including subnormals,
 the rounded binary64 square root, binary64 reciprocal and binary32
