@@ -75,3 +75,44 @@ class Work(unittest.TestCase):
                     check()
                     for buf in (matrix.packed, matrix.raw):
                         self.assertEqual(buf.view, self.original * matrix.copies)
+
+    def test_substituted_layout(self):
+        # Raw and packed represent the same numbers. A mistaken dispatch
+        # to the other path satisfies the rotated-output checks too.
+        import ctypes as ct
+
+        for copies in (1, 4):
+            for name, slot in (
+                ("raw", 1),
+                ("row", 1),
+                ("ggml", 1),
+                ("x86", 2),
+                ("half", 2),
+                ("lift", 2),
+            ):
+                for wrong in (True, False):
+                    matrix, y = self.setup_case(copies)
+                    inputs = (None, matrix.raw.ptr, matrix.packed.ptr)
+
+                    def dot(*args, slot=slot, wrong=wrong, y=y, copies=copies):
+                        x = ct.string_at(
+                            args[3 - slot if wrong else slot], copies * q.ROWS * 36
+                        )
+                        for i in range(copies * q.ROWS):
+                            y.view[4 * i : 4 * i + 4] = x[36 * i : 36 * i + 4]
+                        return q.ROWS * copies
+
+                    with self.subTest(copies=copies, arm=name, wrong=wrong):
+                        lib = SimpleNamespace(**{name: dot})
+                        call = (lib, matrix, (name,), inputs, y, self.expected)
+                        if wrong:
+                            with self.assertRaisesRegex(ValueError, "omitted work"):
+                                q.work_check(*call)
+                        else:
+                            q.work_check(*call)
+                            self.assertEqual(
+                                y.view,
+                                b"".join(
+                                    q.rotated(self.expected, i) for i in range(copies)
+                                ),
+                            )
