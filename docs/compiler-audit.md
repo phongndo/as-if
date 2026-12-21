@@ -328,3 +328,44 @@ FP in the four affected or related passes. It also declines functions
 marked noimplicitfloat. [The regression](../tests/llvm/soft_fp.py)
 tests each software FP spelling and their combination. It requires
 unchanged IR and successful code generation. Run `make soft-fp`.
+
+## Three failures in native test references
+
+Reproduced on z before changing the fixtures, `660c3734`, Clang 23.1.5,
+`-fno-fast-math -ffp-contract=off -fno-math-errno`. The C test files
+inherit these issues from `75a79f76`. They are separable from the
+[integer and MPFR comparison above](#two--and-three-dimensional-norms).
+
+* The 3D C function labeled exact in `tests/llvm/hypot_native.c`
+  widens to binary64, sums three squares, takes square root and
+  narrows. Take binary32 words `3f7fffff 397fffff 338f1bbc`. The
+  exact sum of squares minus `(1−2^-25)²` is `−748767·2^-90`.
+  Thus the correctly rounded norm is `3f7fffff`. Even the **exact**
+  norm evaluated to nearest binary64 lands on the binary32 midpoint.
+  The narrowed answer is `3f800000`. With these inputs and `n=1`,
+  `hypot3_loop_f32_lt_1` returned false and the exact comparison
+  `as_if_hypotf3_lt_exact` returned true. The guarded transformation
+  can call the supplied function near the cut. This failure violates
+  the test's claimed binding to a correctly rounded function.
+  It does not by itself falsify the guarded transform under that
+  binding. The binary64 test also accepted either answer when host
+  `hypot` and the project's corrected norm disagreed.
+* The long-double reference for `opt_exp_lt_one` in
+  `tests/llvm/explog_native.c` gives `1.0` after narrowing `expl(x)`
+  at `x=−0x1.0000000000001p-54` (64 significand bits on z).
+  The optimized comparison correctly gives true. For `h=2^-54`,
+  `exp(−h)>1−h`. At the next more negative binary64 input,
+  `x=−h−2^-106`, the upper bound `1+x+x²/2` is strictly below
+  `1−h`. This proves the cut for `RN64(exp(x))<1` is `x<−h`.
+  The old grid centered on zero missed it. Its broad binary32 sweep
+  is strided by 2,048 and never constituted exhaustive verification.
+* At `centers32[k]=−0.0f` the same driver evaluated signed
+  `INT32_MIN + (−5000)`. After `make explog-native`, build the driver
+  with `clang -std=c11 -O1 -march=x86-64 -fsanitize=undefined
+  -fno-sanitize-recover=all -fno-wrapv tests/llvm/explog_native.c
+  build/explog_native.opt.o -lm -o build/explog-ub`. Running this
+  binary reports the overflow. Omitting `-fno-wrapv` hid the issue
+  in this shell because the Clang wrapper supplies `-fwrapv`.
+  Separately, `clang -std=c11 -march=x86-64 -fsyntax-only
+  tests/llvm/hypot_native.c` fails because both scalar norm
+  functions were inside `#ifdef __AVX512F__` in the header.
