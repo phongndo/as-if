@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "clock.h"
-#include "../kernels/x86_64/shifted_rank.h"
+#include "../kernels/x86_64/shifted_sort.h"
 
 typedef void (*Arm)(const float *, uint32_t *, size_t, const uint32_t *);
 
@@ -47,4 +47,24 @@ void inputs(float *src, size_t n, unsigned seed, int raw) {
             memcpy(src + i, &w, 4);
         } else src[i] = ((float)(s & 65535u) / 65535.0f) * 8.0f - 4.0f;
     }
+}
+
+int same_heap(const float *src) {
+    uint32_t sorted[128], ordered[128], both[128];
+    asif_count_prepare(src, sorted);
+    asif_network_heap(src, ordered, 1);
+    asif_network_heap(src, both, 0);
+    if (memcmp(ordered, both, sizeof both)) return 0;
+    if (ordered[0] != sorted[0]) return 0;
+    for (unsigned i = 1; i < 128; ++i) {
+        /* In-order index from the leading bit and remaining path. */
+        unsigned index = 64;
+        unsigned d = 31 - (unsigned)__builtin_clz(i);
+        for (unsigned j = 0; j < d; ++j) {
+            unsigned step = 32 >> j;
+            index = i & (1u << (d-j-1)) ? index + step : index - step;
+        }
+        if (ordered[i] != sorted[index]) return 0;
+    }
+    return 1;
 }

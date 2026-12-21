@@ -13,6 +13,13 @@ SEEDS = (11, 29, 47)
 CASES = (("full", 262144), ("tiny", 64), ("panel", 256), ("tile", 4096), ("raw", 259))
 ARMS = ("offsets", "queries", "keys", "search", "permute", "reuse")
 PAIRS = [("offsets", arm) for arm in ARMS[1:]] + [("queries", "permute")]
+NETWORK = (Path("build/bench-network.so"), Path("build/bench-network-alt.so"))
+SECOND_CASES = (*CASES, ("pair", 128), ("half", 512), ("chunk", 1024), ("same", 256))
+SECOND_ARMS = ("offsets", "permute", "network", "ordered")
+SECOND_PAIRS = [("offsets", arm) for arm in SECOND_ARMS[1:]] + [
+    ("network", "ordered"),
+    ("permute", "ordered"),
+]
 PARAMS = [ct.c_void_p, ct.c_void_p, ct.c_size_t, ct.c_void_p]
 ARM = ct.CFUNCTYPE(None, *PARAMS)
 
@@ -66,8 +73,15 @@ def integer_counts(source):
     ).tobytes()
 
 
-def load(path):
-    lib = ct.CDLL(str(path.resolve()))
+class Library(ct.CDLL):
+    arms: tuple[str, ...]
+
+
+def load(path, arms):
+    lib = Library(str(path.resolve()))
+    lib.arms = arms
+    lib.same_heap.argtypes = [ct.c_void_p]
+    lib.same_heap.restype = ct.c_int
     lib.environment.argtypes = []
     lib.environment.restype = ct.c_int
     require(lib.environment() == 1, "expected RN-even, gradual, masked exceptions")
@@ -77,7 +91,7 @@ def load(path):
     lib.inputs.restype = None
     lib.measure.argtypes = [ct.c_void_p, *PARAMS, ct.c_size_t]
     lib.measure.restype = ct.c_uint64
-    for name in (*ARMS, "reference"):
+    for name in (*lib.arms, "reference"):
         arm = getattr(lib, name)
         arm.argtypes = PARAMS
         arm.restype = None
@@ -99,6 +113,8 @@ def fixture(lib, name, n, seed):
     raw = name == "raw"
     source = Buffer(4 * n, 4 if raw else 0)
     lib.inputs(source.ptr, n, seed, int(raw))
+    if name == "same":
+        source.view[:] = bytes(source.view[:4]) * n
     if name == "full" and seed == 11:
         require(
             digest(source.view)
@@ -111,11 +127,12 @@ def fixture(lib, name, n, seed):
 def verify(lib, src, expected, offset=0):
     n = len(src.view) // 4
     require(len(expected) == 4 * n, "invalid reference length")
+    require(lib.same_heap(src.ptr) == 1, "unequal tables")
     heap = Buffer(512)
     lib.prepare(src.ptr, heap.ptr)
     frozen = (digest(src.view), digest(heap.view))
     dst = Buffer(len(expected) + 64, offset)
-    for method in (*ARMS, "reference"):
+    for method in (*lib.arms, "reference"):
         dst.clear(0xCC)
         getattr(lib, method)(src.ptr, dst.ptr, n, heap.ptr)
         if dst.view[: 4 * n] != expected:
@@ -166,12 +183,18 @@ def main():
     action.add_argument("--check", action="store_true")
     action.add_argument("--out", type=Path)
     parser.add_argument("--cpu", type=int, default=14)
+    parser.add_argument("--network", action="store_true")
     args = parser.parse_args()
-    libraries = {p: load(p) for p in LIBS}
+    libs, arms, cases, pairs = (
+        (NETWORK, SECOND_ARMS, SECOND_CASES, SECOND_PAIRS)
+        if args.network
+        else (LIBS, ARMS, CASES, PAIRS)
+    )
+    libraries = {p: load(p, arms) for p in libs}
     fixtures = {}
     for label, lib in libraries.items():
         extras(lib)
-        for name, n in CASES:
+        for name, n in cases:
             for seed in SEEDS:
                 src = fixture(lib, name, n, seed)
                 key = (name, seed)
@@ -183,7 +206,7 @@ def main():
         print(label, "matched integer, scalar, layout, tail and repetition controls")
     if args.check:
         return
-    session = Session(args.out, args.cpu, LIBS, False)
+    session = Session(args.out, args.cpu, libs, False)
     session.metadata["artifacts"] = {
         str(p): digest(p.read_bytes())
         for p in (
@@ -192,16 +215,17 @@ def main():
             Path("benchmarks/shifted_timer.c"),
             Path("benchmarks/shifted.mk"),
             Path("kernels/x86_64/shifted_rank.h"),
+            Path("kernels/x86_64/shifted_sort.h"),
             Path("kernels/shifted_counts.h"),
         )
     }
     for label, lib in libraries.items():
         for (name, seed), (source, expected) in fixtures.items():
-            run(session, lib, label.stem, name, seed, source, expected)
+            run(session, lib, label.stem, name, seed, source, expected, pairs)
     session.finish()
 
 
-def run(session, lib, label, name, seed, source, expected):
+def run(session, lib, label, name, seed, source, expected, pairs):
     n = len(expected) // 4
     dst = Buffer(4 * n, 4 if name == "raw" else 0)
     heap = Buffer(512)
@@ -211,7 +235,7 @@ def run(session, lib, label, name, seed, source, expected):
     def measure(arm, reps):
         return lib.measure(getattr(lib, arm), source.ptr, dst.ptr, n, heap.ptr, reps)
 
-    for before, after in PAIRS:
+    for before, after in pairs:
         session.pair(
             label, seed, name, data, expected, dst, before, after, measure, units=n
         )

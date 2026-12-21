@@ -1,6 +1,6 @@
 /* One translation unit per comparison method. For every arm, the first
  * 64 rows of src are the reference offsets. The output must not alias. */
-#include "../kernels/x86_64/shifted_rank.h"
+#include "../kernels/x86_64/shifted_sort.h"
 
 #if defined(OFFSETS)
 static inline unsigned hits(__m512 x, __m512 y) {
@@ -89,9 +89,15 @@ void ARM(const float *restrict src, uint32_t *restrict dst, size_t n, const uint
         __m512i k = asif_keys16(_mm512_maskz_loadu_ps(live, src+i));
         _mm512_mask_storeu_epi32(dst+i, live, gather_rank(k, cut));
     }
-#elif defined(PERMUTE)
+#elif defined(PERMUTE) || defined(NETWORK) || defined(ORDERED)
     uint32_t heap[128];
+#if defined(PERMUTE)
     asif_shifted_heap(src, heap);
+#elif defined(NETWORK)
+    asif_network_heap(src, heap, 0);
+#else
+    asif_network_heap(src, heap, 1);
+#endif
     asif_heap_count(src, heap, dst, n);
 #elif defined(REUSE)
     asif_heap_count(src, prepared, dst, n);
