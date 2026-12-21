@@ -60,3 +60,15 @@ check-dot16: build/bf16-readout
 check: qwen-ledger
 qwen-ledger:
 	python3 -BO tests/inference/qwen/ledger.py
+
+HEAD_SRC := tests/inference/qwen/screen.c kernels/head.h tests/inference/targets.mk
+build/head-screen: $(HEAD_SRC) | build
+	$(ROW_CC) $< -o $@
+
+build/head-scalar: $(HEAD_SRC) | build
+	$(ROW_CC) -DASIF_HEAD_PORTABLE -fno-vectorize -fno-slp-vectorize $< -o $@
+
+.PHONY: head-test
+check: head-test
+head-test: build/head-screen build/head-scalar
+	python3 -BO tests/inference/qwen/screen.py
