@@ -103,8 +103,8 @@ SQUARE_MEAN = (
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
     "ordered-llvm": (
-        "Ordered LLVM x86-64 declined=94 empty=1 fast=175 slow=1454 replay=56 forced-errors=24 "
-        "sha256=bb36d57886c923b51988d627580860bbc8fdf2874f1e321dde4910fe781f55d9",
+        "Ordered LLVM x86-64 declined=94 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
+        "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09",
     ),
     "mean-portable": (
         f"Ordered mean portable {SQUARE_MEAN}",

@@ -220,7 +220,7 @@ def packet():
             serial = mean(square_total(row), 1)
             path = 2 if n else 0
             candidate = y
-            if n >= 32 and n % 32 == 0:
+            if n >= 32:
                 candidate = mean(t, n)
                 path = 1 if t < DINF - (n - 1) and sq.guard(t, n)[0] else 3
             counts[path] += 1

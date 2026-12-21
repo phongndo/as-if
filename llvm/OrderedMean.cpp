@@ -165,6 +165,8 @@ static void rewrite(BasicBlock &BB, Pattern P) {
   auto *Slow = P.Pre->splitBasicBlock(P.Pre->getTerminator(), "ordered.slow");
   auto *Vec = BasicBlock::Create(C, "ordered.stripes", F, Slow);
   auto *Check = BasicBlock::Create(C, "ordered.check", F, Slow);
+  auto *Tail = BasicBlock::Create(C, "ordered.tail", F, Slow);
+  auto *Guard = BasicBlock::Create(C, "ordered.guard", F, Slow);
   P.Pre->getTerminator()->eraseFromParent();
   IRBuilder<> B(P.Pre);
   auto *N = P.Count;
@@ -179,8 +181,8 @@ static void rewrite(BasicBlock &BB, Pattern P) {
   Value *Base = B.CreateFreeze(P.Base);
   Value *Ok = B.CreateICmpULE(B.CreateSub(N, B.getInt64(32)),
                               B.getInt64(0xffffffff - 32));
-  Value *Full = B.CreateICmpEQ(B.CreateAnd(N, B.getInt64(31)), B.getInt64(0));
-  B.CreateCondBr(B.CreateAnd(Ok, Full), Vec, Slow);
+  Value *Limit = B.CreateAnd(N, B.getInt64(~uint64_t(31)));
+  B.CreateCondBr(Ok, Vec, Slow);
 
   B.SetInsertPoint(Vec);
   auto *I = B.CreatePHI(J, 2, "ordered.iv");
@@ -200,11 +202,31 @@ static void rewrite(BasicBlock &BB, Pattern P) {
   }
   auto *Next = B.CreateAdd(I, B.getInt64(32));
   I->addIncoming(Next, Vec);
-  B.CreateCondBr(B.CreateICmpEQ(Next, N), Check, Vec);
+  B.CreateCondBr(B.CreateICmpEQ(Next, Limit), Check, Vec);
 
   B.SetInsertPoint(Check);
-  auto *Tree = horizontal(B, B.CreateFAdd(B.CreateFAdd(Sum[0], Sum[2]),
+  auto *Main = horizontal(B, B.CreateFAdd(B.CreateFAdd(Sum[0], Sum[2]),
                                           B.CreateFAdd(Sum[1], Sum[3])));
+  B.CreateCondBr(B.CreateICmpEQ(Limit, N), Guard, Tail);
+
+  // One to 31 final elements. Never read a partial vector.
+  B.SetInsertPoint(Tail);
+  auto *Index = B.CreatePHI(J, 2);
+  auto *Partial = B.CreatePHI(D, 2);
+  Index->addIncoming(Limit, Check);
+  Partial->addIncoming(Main, Check);
+  auto *Addr = B.CreateGEP(T, Base, Index);
+  auto *X = B.CreateFreeze(B.CreateAlignedLoad(T, Addr, Align(1)));
+  auto *Acc = B.CreateFAdd(Partial, B.CreateFPExt(B.CreateFMul(X, X), D));
+  auto *After = B.CreateAdd(Index, B.getInt64(1));
+  Partial->addIncoming(Acc, Tail);
+  Index->addIncoming(After, Tail);
+  B.CreateCondBr(B.CreateICmpEQ(After, N), Guard, Tail);
+
+  B.SetInsertPoint(Guard);
+  auto *Tree = B.CreatePHI(D, 2);
+  Tree->addIncoming(Main, Check);
+  Tree->addIncoming(Acc, Tail);
   auto *U = B.CreateBitCast(Tree, J);
   auto *Radius = B.CreateSub(N, B.getInt64(1));
   auto *High = B.CreateAdd(U, Radius);
@@ -225,7 +247,7 @@ static void rewrite(BasicBlock &BB, Pattern P) {
   auto *Same = B.CreateFCmpOEQ(B.CreateExtractElement(Narrow, B.getInt32(0)),
                                B.CreateExtractElement(Narrow, B.getInt32(1)));
   B.CreateCondBr(B.CreateAnd(Finite, Same), End, Slow);
-  P.Exit->addIncoming(Tree, Check);
+  P.Exit->addIncoming(Tree, Guard);
 }
 
 struct Ordered : OptionalPassInfoMixin<Ordered> {
