@@ -34,7 +34,19 @@ QWEN = [
     "tests/inference/qwen/exchange.py",
     "tests/inference/qwen/study.py",
 ]
-BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN}
+PROJECTION = [
+    "kernels/cuda/asif_smol_cuda.cu",
+    "kernels/cuda/head.cuh",
+    "kernels/head.h",
+    "tests/colab/head.cu",
+    "tests/inference/qwen/models.json",
+    "tests/inference/qwen/checkpoint.py",
+    "tests/inference/qwen/evidence/head-cases.txt",
+    "tests/inference/qwen/evidence/head-records.txt",
+    "tests/inference/qwen/head_cases.py",
+    "tests/inference/qwen/projection.py",
+]
+BATCHES = {"pilot": CUDA, "jax": JAX, "qwen": QWEN, "projection": PROJECTION}
 PREAMBLE = """import base64, hashlib, json, os, subprocess, sys, tempfile, zlib
 with tempfile.TemporaryDirectory() as folder:
     for path, spec in payload.items():
@@ -88,8 +100,28 @@ def exchange(prefix: Path):
     return f"EXPECTED = {digest!r}\n" + EXCHANGE + driver
 
 
+STAGED = """from pathlib import Path
+locations = (Path.cwd(), Path("/content"), Path("/"))
+root = next(d for d in locations if (d/"asif-query.bin").is_file())
+arguments = [str(root), "--part", PART]
+if PART != "head":
+    with (root/"asif-model.gguf").open("xb") as f:
+        for i in range(13):
+            f.write((root/f"asif-w{i:02d}").read_bytes())
+"""
+
+
+def staged(part="all"):
+    if part not in ("all", "head", "smol"):
+        raise ValueError("unknown batch")
+    driver = bundle("projection").replace("*sys.argv[1:]", "*arguments")
+    return f"PART = {part!r}\n" + STAGED + driver
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "exchange":
         print(exchange(Path(sys.argv[2])), end="")
+    elif sys.argv[1] == "staged":
+        print(staged(*sys.argv[2:]), end="")
     else:
         print(bundle(sys.argv[1]), end="")
