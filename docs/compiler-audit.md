@@ -245,3 +245,35 @@ slow paths are present before lowering. On z the generated stream of
 matched at O0 and O3. This is a sampled comparison test under an
 explicit binding. It cannot validate the accuracy of libm or C++
 standard library overloads.
+
+## One call, two loop observations
+
+**Refuted for the first repair** at `68bde2d5`. The [two-iteration
+fixture](../tests/llvm/adversarial/loop-freeze.ll) passes an unstable
+selection of 0 or 2 to a single call returning a defined value. No
+`noundef` constraint applies to the argument. Both comparisons must
+observe the same result, so their XOR must be false. The pass inserts
+a freeze inside the loop, after deleting the call in the preheader.
+The [LLVM freeze rule](https://llvm.org/docs/LangRef.html#freeze-instruction)
+permits independent choices for the two resulting freezes after unrolling.
+Since sech(0) is above 0.5 and sech(2) is below it, true has become a
+possible result. No subnormal, rounding boundary or library discrepancy
+is involved.
+
+To see this, build the plugin at that revision and use the fixture
+from this checkout.
+
+```sh
+opt -load-pass-plugin=build/AsIf.so -verify-each -S \
+    -passes='as-if-century,loop-unroll<full-unroll-max=2>' \
+    tests/llvm/adversarial/loop-freeze.ll -o -
+```
+
+At LLVM 23.1.5 the source reduces to false under `default<O3>`.
+The unrolled transformed IR contains both `%asif.input` and
+`%asif.input.1`. O3 may still choose the same value for both.
+This is an IR refinement counterexample. It does not establish that
+a particular backend emits a program returning true. The generated
+test at that plugin revision also rewrites the related loop fixture
+for all 35 named math pipelines. That detects a missing precaution
+and does not independently establish a wrong answer for each function.

@@ -52,6 +52,7 @@ CASES = [
     "poison",
     "frozen",
     "diamond",
+    "loop",
     "unmarked",
     "readonly",
     "effect",
@@ -126,6 +127,25 @@ def fixture(p, mode):
 skip:
   ret i1 true
 use:"""
+    if mode == "loop":
+        # The call is executed once but its result is observed twice. If
+        # recomputed, an unstable input must not be frozen in the loop.
+        return f"""define i1 @loop(float %x, float noundef %z) {{
+entry:
+  {before}
+  %y = call noundef float @{PASSES[p]}({args}) {attr} {tag}
+  {after}
+  br label %body
+body:
+  %last = phi i1 [false, %entry], [%c, %body]
+  %done = phi i1 [false, %entry], [true, %body]
+  %c = fcmp olt float {lhs}, 5.000000e-01
+  br i1 %done, label %exit, label %body
+exit:
+  %changed = xor i1 %c, %last
+  ret i1 %changed
+}}
+"""
     threshold = "%z" if mode == "dynamic" else "5.000000e-01"
     defined = "" if mode in ("unstable", "frozen") else "noundef"
     return f"""define i1 @{mode}(float {defined} %x, float noundef %z, ptr %out, i1 %b) {caller} {{
@@ -192,6 +212,14 @@ def check(plugin, historical):
         return
     if failures:
         raise SystemExit("math call contract checks failed")
+    src = (HERE / "loop-freeze.ll").read_text()
+    for pipeline in ("as-if-century", "as-if-century,loop-unroll<full-unroll-max=2>"):
+        result = transform(plugin, pipeline, src)
+        if (
+            "call noundef float @as_if_sechf_cr" not in result
+            or "freeze float" in result
+        ):
+            raise SystemExit(f"changed the dynamic scope of an input under {pipeline}")
     for fixture_name in ["shadow", "progress"]:
         src = (HERE / f"{fixture_name}.ll").read_text()
         for assume in [False, True]:
