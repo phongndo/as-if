@@ -1,13 +1,17 @@
-/* Vulkan 1.1 test and GPU timestamp benchmark for As-If hypot(x, y) < r shaders.
- * Correctness mode runs on either physical AMD RDNA 2 GPU or Lavapipe (--software).
- * Benchmark mode (--bench) uses device-local buffers and vkCmdWriteTimestamp so
- * timings measure true GPU compute execution without host-PCIe transfer noise. */
+/* Vulkan 1.1 tests of rounded hypot(x, y) < r and 64-neighbor counts.
+ * Both run without timestamps on physical GPUs or Lavapipe (--software).
+ * --bench adds the scalar benchmark, --bench --pair adds both benchmarks. */
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "hypot_exact.h"
 #include "vulkan_sync.h"
+
+_Static_assert(sizeof(float) == 4 && FLT_RADIX == 2 && FLT_MANT_DIG == 24 &&
+               FLT_MAX_EXP == 128, "binary32 floats required");
 
 #define VK(call) do {                                                        \
     VkResult r_ = (call);                                                    \
@@ -34,26 +38,6 @@ static float bits_f32(uint32_t u) {
     float v;
     memcpy(&v, &u, 4);
     return v;
-}
-
-/* Exact IEEE-754 binary32 oracle for hypotf(x, y) < r (r finite > 0).
- * Uses exact binary64 squared midpoint m^2 = ((prev(r) + r)/2)^2 + Sterbenz
- * difference + tie-to-even parity (proved in AsIf.HypotExact.f32_widen_sterbenz_lt_exact). */
-static uint32_t exact_hypotf_lt(float x, float y, float r) {
-    if (!(r > 0.0f) || isinf(r)) return 0u;
-    if (isinf(x) || isinf(y)) return 0u;
-    if (isnan(x) || isnan(y)) return 0u;
-    float axf = fabsf(x), ayf = fabsf(y);
-    if (!(axf < r && ayf < r)) return 0u;
-    uint32_t rb = f32_bits(r);
-    double m = 0.5 * ((double)bits_f32(rb - 1u) + (double)r);
-    double m2 = m * m;
-    double ax = (double)axf, ay = (double)ayf;
-    double a = ax > ay ? ax : ay;
-    double b = ax > ay ? ay : ax;
-    double diff = m2 - a * a;
-    double b2 = b * b;
-    return (rb & 1u) ? ((b2 <= diff) ? 1u : 0u) : ((b2 < diff) ? 1u : 0u);
 }
 
 static uint64_t xorshift64(uint64_t *s) {
@@ -128,6 +112,71 @@ static Buf make_buf(VkDevice dev, VkPhysicalDevice phys, VkDeviceSize size,
 static void free_buf(VkDevice dev, Buf *b) {
     vkDestroyBuffer(dev, b->buf, NULL);
     vkFreeMemory(dev, b->mem, NULL);
+}
+
+static void poison_output(VkDevice dev, Buf output) {
+    void *ptr;
+    VK(vkMapMemory(dev, output.mem, 0, output.size, 0, &ptr));
+    memset(ptr, 0xff, output.size); /* UINT32_MAX is neither a tag nor a count */
+    vkUnmapMemory(dev, output.mem);
+}
+
+enum Arm { ASIF, SCALED, WIDENED, CORE };
+static const char *names[] = { "asif", "fp32-scaled-base", "fp64-sqrt-base", "asif-core-f32" };
+
+static void check_output(VkDevice dev, Buf output, enum Arm arm, const float *x, const float *y,
+                         uint32_t n, uint32_t radius, const uint32_t *counts) {
+    void *ptr;
+    VK(vkMapMemory(dev, output.mem, 0, output.size, 0, &ptr));
+    const uint32_t *got = ptr;
+    const char *kind = counts ? "pair" : "lt";
+    uint32_t limit = counts ? 64 : (arm == CORE ? 2 : 1);
+    uint32_t errors = 0, amb = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t want = counts ? counts[i] : hypot_lt_bits(f32_bits(x[i]), f32_bits(y[i]), radius);
+        /* Require even approximate arms to pass simple controls. The first
+         * two scalar inputs are (0,0) and (2,0). For the pinned first 64
+         * queries and the final one, every distance differs from 1 by > 2^-13. */
+        int control = counts ? (i < 64 || i + 1 == n) : i < 2;
+        if (arm == CORE && got[i] == 2 && !control) {
+            amb++;
+            continue;
+        }
+        if (got[i] == want) continue;
+        if (got[i] > limit || arm == ASIF || arm == CORE || control) {
+            const char *why = got[i] == UINT32_MAX ? "output sentinel" :
+                              got[i] > limit ? "invalid result" : "mismatch";
+            fprintf(stderr, "FAIL hypot %s %s r=0x%08x index=%u %s"
+                            " x=0x%08x y=0x%08x got=%u expected=%u\n",
+                    kind, names[arm], radius, i, why, f32_bits(x[i]), f32_bits(y[i]), got[i], want);
+            exit(1);
+        }
+        if (errors++ == 0)
+            printf("diagnostic %s %s r=0x%08x first=%u x=0x%08x y=0x%08x got=%u expected=%u\n",
+                   kind, names[arm], radius, i, f32_bits(x[i]), f32_bits(y[i]), got[i], want);
+    }
+    vkUnmapMemory(dev, output.mem);
+    printf("hypot %s %s r=0x%08x checked=%u mismatches=%u ambiguous=%u\n",
+           kind, names[arm], radius, n, errors, amb);
+}
+
+/* Each query sees the first 64 rows, including itself for i < 64.
+ * Match the two binary32 OpFSub operations before the integer comparison. */
+static void pair_reference(uint32_t *counts, const float *x, const float *y, uint32_t n) {
+    uint64_t hash = 14695981039346656037ULL;
+    for (uint32_t i = 0; i < n; i++) {
+        hash = (hash ^ f32_bits(x[i])) * 1099511628211ULL;
+        hash = (hash ^ f32_bits(y[i])) * 1099511628211ULL;
+    }
+    require(hash == 0x1312064a355a11caULL, "hypot pair host fixture changed");
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t count = 0;
+        for (uint32_t j = 0; j < 64; j++) {
+            float dx = x[i] - x[j], dy = y[i] - y[j];
+            count += hypot_lt_bits(f32_bits(dx), f32_bits(dy), 0x3f800000u);
+        }
+        counts[i] = count;
+    }
 }
 
 static VkPhysicalDevice choose_device(VkInstance inst, int software,
@@ -420,12 +469,11 @@ int main(int argc, char **argv) {
     };
     VK(vkCreateDescriptorPool(dev, &dpci, NULL, &dpool));
 
-    /* 1. Exhaustive edge-case + adversarial correctness test (65,536 pairs) */
+    /* 1. Sampled edge cases and near-boundary comparisons at two radii. */
     const uint32_t N = 65536u;
     float *hx = calloc(N, sizeof(float));
     float *hy = calloc(N, sizeof(float));
-    uint32_t *hout = calloc(N, sizeof(uint32_t));
-    require(hx && hy && hout, "oom");
+    require(hx && hy, "oom");
 
     const float r = 1.0f;
     fill_dataset(hx, hy, N, 1, r, 0x123456789abcdefULL);
@@ -433,6 +481,7 @@ int main(int argc, char **argv) {
     /* Inject mandatory IEEE-754 edge cases & exact Pythagorean ties */
     const uint32_t specials[][2] = {
         {0x00000000u, 0x00000000u}, /* (+0, +0) */
+        {0x40000000u, 0x00000000u}, /* (2, 0) */
         {0x80000000u, 0x80000000u}, /* (-0, -0) */
         {0x3f800000u, 0x00000000u}, /* (1.0, 0.0) -> exact boundary */
         {0x3f7fffffu, 0x00000001u}, /* (1-ulp, min subnormal) -> < 1 */
@@ -448,13 +497,16 @@ int main(int argc, char **argv) {
         {0x00000000u, 0x7f800007u}, /* (0, sNaN) -> false */
         {0x3f3504f3u, 0x3f3504f3u}, /* (sqrt(1/2) lo, sqrt(1/2) lo) */
         {0x3f3504f4u, 0x3f3504f4u}, /* (sqrt(1/2) hi, sqrt(1/2) hi) */
+        /* Widening loses the side of the midpoint for r=0x3f800001.
+         * See docs/hypot-audit.md. The fixed guard is tested only near 1. */
+        {0x3f7fffefu, 0x3abffffdu},
     };
-    for (size_t k = 0; k < sizeof(specials) / sizeof(specials[0]); k++) {
+    uint32_t idx = sizeof(specials) / sizeof(specials[0]);
+    for (uint32_t k = 0; k < idx; k++) {
         hx[k] = bits_f32(specials[k][0]);
         hy[k] = bits_f32(specials[k][1]);
     }
     /* Dense sweep around (0.6, 0.8) and (1/sqrt(2), 1/sqrt(2)) */
-    uint32_t idx = 16;
     for (int dx = -16; dx <= 16; dx++) {
         for (int dy = -16; dy <= 16; dy++) {
             hx[idx] = bits_f32((uint32_t)(0x3f19999au + dx));
@@ -480,10 +532,6 @@ int main(int argc, char **argv) {
     VK(vkMapMemory(dev, by.mem, 0, by.size, 0, &ptr));
     memcpy(ptr, hy, N * 4u);
     vkUnmapMemory(dev, by.mem);
-    Params prm = { .r = r, .neg_r2 = -(r * r), .guard = ldexpf(1.0f, -20), .n = N };
-    VK(vkMapMemory(dev, bp.mem, 0, bp.size, 0, &ptr));
-    memcpy(ptr, &prm, sizeof(prm));
-    vkUnmapMemory(dev, bp.mem);
 
     VkDescriptorSet dset4, dset3;
     VkDescriptorSetAllocateInfo dsai4 = {
@@ -527,12 +575,10 @@ int main(int argc, char **argv) {
     }
     vkUpdateDescriptorSets(dev, 3, w3, 0, NULL);
 
-    /* Verify oracle matches IEEE-754 hypotf(x, y) < r on the rounding boundary (0x3f3504f3, 0x3f3504f3, 1.0f)! */
-    require(exact_hypotf_lt(bits_f32(0x3f3504f3u), bits_f32(0x3f3504f3u), 1.0f) == 0u,
-            "oracle failed IEEE-754 hypotf rounding boundary (0x3f3504f3, 0x3f3504f3) < 1.0f!");
-    /* Test hypot_lt_asif, hypot_lt_base, hypot_lt_f64 at BOTH even r=1.0f and odd r=nextafterf(1.0f, 2.0f) */
+    require(hypot_lt_bits(0x3f3504f3u, 0x3f3504f3u, 0x3f800000u) == 0 &&
+            hypot_lt_bits(0x3f7fffefu, 0x3abffffdu, 0x3f800001u) == 0,
+            "hypot oracle failed rounding controls");
     Pipe *pipes[3] = { &pipe_asif, &pipe_base, &pipe_f64 };
-    const char *names[3] = { "asif", "fp32-scaled-base", "fp64-sqrt-base" };
     const float test_rs[2] = { 1.0f, bits_f32(0x3f800001u) };
     for (int ri = 0; ri < 2; ri++) {
         float tr = test_rs[ri];
@@ -541,35 +587,16 @@ int main(int argc, char **argv) {
         memcpy(ptr, &tprm, sizeof(tprm));
         vkUnmapMemory(dev, bp.mem);
         for (int k = 0; k < 3; k++) {
+            poison_output(dev, bo);
             run_dispatch(dev, queue, pool, pipes[k], dset4, (N + 63u) / 64u, VK_NULL_HANDLE, 1, NULL);
-            VK(vkMapMemory(dev, bo.mem, 0, bo.size, 0, &ptr));
-            memcpy(hout, ptr, N * 4u);
-            vkUnmapMemory(dev, bo.mem);
-            uint32_t errs = 0;
-            for (uint32_t i = 0; i < N; i++) {
-                uint32_t want = exact_hypotf_lt(hx[i], hy[i], tr);
-                if (hout[i] != want) errs++;
-            }
-            printf("correctness r=0x%08x %-18s: %u / %u mismatches\n",
-                   f32_bits(tr), names[k], errs, N);
-            if (k == 0 || k == 2) require(errs == 0, "exact shader had mismatches!");
+            check_output(dev, bo, k, hx, hy, N, f32_bits(tr), NULL);
         }
     }
 
-    /* Test hypot_lt_core (0 = false, 1 = true, 2 = ambiguous) */
+    /* The FP32 core returns 2 for ambiguous lanes, requiring fallback. */
+    poison_output(dev, bo);
     run_dispatch(dev, queue, pool, &pipe_core, dset3, (N + 63u) / 64u, VK_NULL_HANDLE, 1, NULL);
-    VK(vkMapMemory(dev, bo.mem, 0, bo.size, 0, &ptr));
-    memcpy(hout, ptr, N * 4u);
-    vkUnmapMemory(dev, bo.mem);
-    uint32_t core_errs = 0, core_amb = 0;
-    for (uint32_t i = 0; i < N; i++) {
-        uint32_t want = exact_hypotf_lt(hx[i], hy[i], 1.0f);
-        if (hout[i] == 2u) core_amb++;
-        else if (hout[i] != want) core_errs++;
-    }
-    printf("correctness %-18s: %u / %u mismatches (%u ambiguous)\n",
-           "asif-core-f32", core_errs, N, core_amb);
-    require(core_errs == 0, "asif-core-f32 had false positive/negative!");
+    check_output(dev, bo, CORE, hx, hy, N, 0x3f800000u, NULL);
 
     free_buf(dev, &bx);
     free_buf(dev, &by);
@@ -577,7 +604,6 @@ int main(int argc, char **argv) {
     free_buf(dev, &bp);
     free(hx);
     free(hy);
-    free(hout);
 
     /* 2. Device-local GPU timestamp benchmark (optional --bench) */
     if (bench) {
@@ -673,8 +699,8 @@ int main(int argc, char **argv) {
         free(by_h);
     }
 
-    /* 3. Compute-bound 64-neighbor pairwise radius-count GPU benchmark (--pair) */
-    if (pair_bench) {
+    /* 3. Ordinary 64-neighbor count checks, with optional benchmark. */
+    {
         char pa[256], pb[256], pf[256];
         snprintf(pa, sizeof(pa), "%s/hypot_pair_asif.spv", dir);
         snprintf(pb, sizeof(pb), "%s/hypot_pair_base.spv", dir);
@@ -689,30 +715,23 @@ int main(int argc, char **argv) {
         const int TRIALS = 15;
         float *px_h = calloc(PN, sizeof(float));
         float *py_h = calloc(PN, sizeof(float));
-        uint32_t *pout_a = calloc(PN, sizeof(uint32_t));
-        uint32_t *pout_f = calloc(PN, sizeof(uint32_t));
-        require(px_h && py_h && pout_a && pout_f, "oom pair");
-
+        uint32_t *counts = calloc(PN, sizeof(uint32_t));
+        require(px_h && py_h && counts, "oom pair");
         fill_dataset(px_h, py_h, PN, 0, 1.0f, 0xfeedfacecafebeefULL);
-
-        VkQueryPool qp;
-        VkQueryPoolCreateInfo qpci = {
-            .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-            .queryType = VK_QUERY_TYPE_TIMESTAMP,
-            .queryCount = 2,
-        };
-        VK(vkCreateQueryPool(dev, &qpci, NULL, &qp));
+        pair_reference(counts, px_h, py_h, PN);
 
         VkMemoryPropertyFlags dev_loc = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         Buf stg_x = make_buf(dev, phys, PN * 4u, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_vis);
         Buf stg_y = make_buf(dev, phys, PN * 4u, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_vis);
-        Buf stg_o = make_buf(dev, phys, PN * 4u, VK_BUFFER_USAGE_TRANSFER_DST_BIT, host_vis);
+        Buf stg_o = make_buf(dev, phys, PN * 4u,
+                             VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, host_vis);
         Buf dx = make_buf(dev, phys, PN * 4u,
                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, dev_loc);
         Buf dy = make_buf(dev, phys, PN * 4u,
                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, dev_loc);
         Buf dout = make_buf(dev, phys, PN * 4u,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, dev_loc);
+                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                            VK_BUFFER_USAGE_TRANSFER_DST_BIT, dev_loc);
         Buf dp = make_buf(dev, phys, sizeof(Params), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host_vis);
 
         VK(vkMapMemory(dev, stg_x.mem, 0, stg_x.size, 0, &ptr));
@@ -746,41 +765,43 @@ int main(int argc, char **argv) {
         }
         vkUpdateDescriptorSets(dev, 4, pw, 0, NULL);
 
-        /* Verify asif matches fp64-sqrt bit-for-bit across all 262,144 x 64 = 16.78M pairs */
-        run_dispatch(dev, queue, pool, &pp_asif, pdset, PN / 64u, VK_NULL_HANDLE, 1, NULL);
-        copy_buf(dev, queue, pool, dout.buf, stg_o.buf, PN * 4u);
-        VK(vkMapMemory(dev, stg_o.mem, 0, stg_o.size, 0, &ptr));
-        memcpy(pout_a, ptr, PN * 4u);
-        vkUnmapMemory(dev, stg_o.mem);
-
-        run_dispatch(dev, queue, pool, &pp_f64, pdset, PN / 64u, VK_NULL_HANDLE, 1, NULL);
-        copy_buf(dev, queue, pool, dout.buf, stg_o.buf, PN * 4u);
-        VK(vkMapMemory(dev, stg_o.mem, 0, stg_o.size, 0, &ptr));
-        memcpy(pout_f, ptr, PN * 4u);
-        vkUnmapMemory(dev, stg_o.mem);
-        require(memcmp(pout_a, pout_f, PN * 4u) == 0, "pairwise asif vs fp64 mismatch!");
-
-        printf("\nGPU Compute-Bound 64-Neighbor Pairwise Radius-Count (%u queries x 64 = %u pairs, bit-exact verified):\n",
-               PN, PN * 64u);
-        double pmed[3];
         for (int k = 0; k < 3; k++) {
-            double samples[15];
-            uint64_t ts[2];
-            run_dispatch(dev, queue, pool, ppipes[k], pdset, PN / 64u, qp, 1, ts);
-            for (int t = 0; t < TRIALS; t++) {
-                run_dispatch(dev, queue, pool, ppipes[k], pdset, PN / 64u, qp, REPS, ts);
-                double ns = (double)(ts[1] - ts[0]) * (double)ts_period;
-                samples[t] = ns / ((double)PN * 64.0 * (double)REPS);
-            }
-            qsort(samples, (size_t)TRIALS, sizeof(double), cmp_double);
-            pmed[k] = samples[TRIALS / 2];
-            printf("  pairwise shader=%-18s median=%.4f ns/pair (p25=%.4f p75=%.4f)\n",
-                   names[k], pmed[k], samples[TRIALS / 4], samples[3 * TRIALS / 4]);
+            poison_output(dev, stg_o);
+            copy_buf(dev, queue, pool, stg_o.buf, dout.buf, PN * 4u);
+            run_dispatch(dev, queue, pool, ppipes[k], pdset, PN / 64u, VK_NULL_HANDLE, 1, NULL);
+            copy_buf(dev, queue, pool, dout.buf, stg_o.buf, PN * 4u);
+            check_output(dev, stg_o, k, px_h, py_h, PN, 0x3f800000u, counts);
         }
-        printf("  --> GPU compute speedup: %.2fx vs fp32-scaled-base, %.2fx vs fp64-sqrt-base\n",
-               pmed[1] / pmed[0], pmed[2] / pmed[0]);
 
-        vkDestroyQueryPool(dev, qp, NULL);
+        if (bench && pair_bench) {
+            VkQueryPool qp;
+            VkQueryPoolCreateInfo qpci = {
+                .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                .queryType = VK_QUERY_TYPE_TIMESTAMP,
+                .queryCount = 2,
+            };
+            VK(vkCreateQueryPool(dev, &qpci, NULL, &qp));
+            printf("\nGPU Compute-Bound 64-Neighbor Pairwise Radius-Count (%u queries x 64):\n", PN);
+            double pmed[3];
+            for (int k = 0; k < 3; k++) {
+                double samples[15];
+                uint64_t ts[2];
+                run_dispatch(dev, queue, pool, ppipes[k], pdset, PN / 64u, qp, 1, ts);
+                for (int t = 0; t < TRIALS; t++) {
+                    run_dispatch(dev, queue, pool, ppipes[k], pdset, PN / 64u, qp, REPS, ts);
+                    double ns = (double)(ts[1] - ts[0]) * (double)ts_period;
+                    samples[t] = ns / ((double)PN * 64.0 * (double)REPS);
+                }
+                qsort(samples, (size_t)TRIALS, sizeof(double), cmp_double);
+                pmed[k] = samples[TRIALS / 2];
+                printf("  pairwise shader=%-18s median=%.4f ns/pair (p25=%.4f p75=%.4f)\n",
+                       names[k], pmed[k], samples[TRIALS / 4], samples[3 * TRIALS / 4]);
+            }
+            printf("  --> GPU compute speedup: %.2fx vs fp32-scaled-base, %.2fx vs fp64-sqrt-base\n",
+                   pmed[1] / pmed[0], pmed[2] / pmed[0]);
+
+            vkDestroyQueryPool(dev, qp, NULL);
+        }
         free_buf(dev, &stg_x);
         free_buf(dev, &stg_y);
         free_buf(dev, &stg_o);
@@ -793,8 +814,7 @@ int main(int argc, char **argv) {
         free_pipe(dev, &pp_f64);
         free(px_h);
         free(py_h);
-        free(pout_a);
-        free(pout_f);
+        free(counts);
     }
 
     vkDestroyDescriptorPool(dev, dpool, NULL);
@@ -805,5 +825,6 @@ int main(int argc, char **argv) {
     vkDestroyCommandPool(dev, pool, NULL);
     vkDestroyDevice(dev, NULL);
     vkDestroyInstance(inst, NULL);
+    puts("PASS Vulkan hypot");
     return 0;
 }
