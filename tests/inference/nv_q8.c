@@ -16,6 +16,10 @@
         }                                                                                          \
     } while (0)
 
+#ifdef NV_DIRECT
+#include "nv_direct_check.h"
+#endif
+
 static float bits(uint32_t u) {
     float x;
     memcpy(&x, &u, 4);
@@ -29,6 +33,9 @@ static void scales(void) {
         float half = ldexpf((float)((h & 1023) + (h >= 1024 ? 1024 : 0)),
                             (h < 1024 ? 1 : (int)(h >> 10)) - 25);
         float lift = asif_nv_lift_half(h);
+#ifdef NV_DIRECT
+        direct_scale(h, half);
+#endif
         CHECK(isfinite(lift) && lift == ldexpf(half, 112));
         for (unsigned i = 0; i < 128; i += 16) {
 #ifdef NV_NATIVE
@@ -52,7 +59,9 @@ static void scales(void) {
         }
     }
     CHECK(hits == 31744 * 127);
-#ifdef NV_NATIVE
+#ifdef NV_DIRECT
+    printf("NV Q8 direct scale pairs=%u\n", hits);
+#elif defined(NV_NATIVE)
     printf("NV Q8 vnni scale pairs=%u\n", hits);
 #else
     printf("NV Q8 portable scale pairs=%u\n", hits);
@@ -131,6 +140,10 @@ int main(int argc, char **argv) {
         for (unsigned i = 0; i < n + 2; i++)
             CHECK(isnan(out[i]));
         CHECK(asif_nv_q8_matvec(&matrix, &x, out + 1, n, (AsIfNVOrder)m));
+#ifdef NV_DIRECT
+        if (m == ASIF_NV_X86_8)
+            direct_check(raw + 1, len, v + 1, 17 * b, out + 1, n);
+#endif
 #else
         schedule(&matrix, &x, out + 1, (AsIfNVOrder)m);
 #endif

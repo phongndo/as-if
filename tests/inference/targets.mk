@@ -287,3 +287,19 @@ nvfp4-extended: nvfp4-portable nvfp4-vnni build/nv-gcc build/nv-sanitize build/n
 nvfp4-mutations: | build
 	python3 -BO tests/inference/nv_mutations.py
 nvfp4-extended: nvfp4-mutations
+
+# Linux extended replay with VBMI. This uses a stronger ISA than the
+# ordinary VNNI test. Unsupported hosts must not claim this coverage.
+DIRECT_INPUTS := $(Q8_INPUTS) tests/inference/nv_direct_check.h kernels/x86_64/nv_q8.h kernels/x86_64/nv_q8_direct.h
+DIRECT_OPTIONS := $(NV_OPTIONS) -mavx512vbmi -mf16c -D_GNU_SOURCE -DNV_DIRECT
+build/nvq8-direct: $(DIRECT_INPUTS) | build
+	clang $(DIRECT_OPTIONS) $< -lm -o $@
+build/nvq8-direct-gcc: $(DIRECT_INPUTS) | build
+	gcc $(DIRECT_OPTIONS) $< -lm -o $@
+build/nvq8-direct-sanitize: $(DIRECT_INPUTS) | build
+	clang $(DIRECT_OPTIONS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all $< -lm -o $@
+.PHONY: nvfp4-direct
+nvfp4-direct: build/nvq8-direct build/nvq8-direct-gcc build/nvq8-direct-sanitize
+	$(Q8_REPLAY) direct build/nvq8-direct
+	$(Q8_REPLAY) direct build/nvq8-direct-gcc
+	$(Q8_REPLAY) direct build/nvq8-direct-sanitize

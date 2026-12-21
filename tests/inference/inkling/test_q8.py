@@ -156,7 +156,7 @@ def physical(exe, paths):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("portable", "vnni"))
+    p.add_argument("mode", choices=("portable", "vnni", "direct"))
     p.add_argument("exe", type=Path)
     p.add_argument("--physical", nargs=3, type=Path, metavar=("BATCH", "APPLE", "AMD"))
     a = p.parse_args()
