@@ -227,6 +227,49 @@ struct LayerProbe {
     }
 };
 
+// Record both sides of one Q8_0 projection. The same matrix is
+// revisited, so match its exact input edge on the first visit to slot 10.
+struct Projection {
+    std::string label;
+    ggml_tensor *input = nullptr;
+    int hits = 0;
+    void begin(const std::string &s) {
+        label = s;
+        input = nullptr;
+        hits = 0;
+    }
+    void finish() {
+        CHECK(hits == 2);
+        label.clear();
+    }
+    static bool observe(ggml_tensor *t, bool ask, void *opaque) {
+        auto &p = *static_cast<Projection *>(opaque);
+        if (p.label.empty())
+            return false;
+        bool gate =
+            t->op == GGML_OP_MUL && t->src[0] && !std::strcmp(t->src[0]->name, "kqv_out-10");
+        bool product = t->op == GGML_OP_MUL_MAT && p.input && t->src[1] == p.input;
+        if (ask)
+            return gate || product;
+        CHECK(gate != product && p.hits == (gate ? 0 : 1));
+        CHECK(t->type == GGML_TYPE_F32 && ggml_is_contiguous(t));
+        CHECK(ggml_nelements(t) == (gate ? 3072 : 2304));
+        if (gate)
+            p.input = t;
+        else {
+            CHECK(t->src[0] && !std::strcmp(t->src[0]->name, "blk.10.attn_output.weight"));
+            CHECK(t->src[0]->type == GGML_TYPE_Q8_0);
+            std::printf("projection %s %s %s %s\n", p.label.c_str(), t->src[0]->name,
+                        ggml_type_name(t->src[0]->type),
+                        ggml_backend_buffer_name(t->src[0]->buffer));
+        }
+        Bytes raw(ggml_nbytes(t));
+        ggml_backend_tensor_get(t, raw.data(), 0, raw.size());
+        save(p.label + (gate ? "-gate.f32" : "-project.f32"), raw.data(), raw.size());
+        ++p.hits;
+        return true;
+    }
+};
 static int continue_from(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
                          const Bytes &data, const std::string &label, bool keep, bool greedy) {
     auto *ctx = llama_init_from_model(m, cfg);
@@ -242,10 +285,17 @@ static int continue_from(llama_model *m, llama_context_params cfg, const Tokens 
         auto *probe = cfg.cb_eval == LayerProbe::observe
                           ? static_cast<LayerProbe *>(cfg.cb_eval_user_data)
                           : nullptr;
+        auto *projection = cfg.cb_eval == Projection::observe
+                               ? static_cast<Projection *>(cfg.cb_eval_user_data)
+                               : nullptr;
+        if (projection)
+            projection->begin(label + "-d" + std::to_string(i));
         if (probe)
             probe->begin(label + "-d" + std::to_string(i));
         decode(ctx, ids, len + i, len + i + 1, 1);
         id = logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        if (projection)
+            projection->finish();
         if (probe)
             probe->finish();
         if (greedy && i == 0)
@@ -449,6 +499,14 @@ int main(int argc, char **argv) {
             state(ctx, label);
             llama_free(ctx);
         }
+    } else if (mode == "projection" && argc == 7) {
+        Projection inspection;
+        cfg.cb_eval = Projection::observe;
+        cfg.cb_eval_user_data = &inspection;
+        for (const auto *side : {"left", "right"})
+            resume(m, cfg, ids, n, std::string(argv[4]) + "/" + side + "-reload.state", side);
+        resume(m, cfg, ids, n, argv[5], "donor");
+        resume(m, cfg, ids, n, argv[6], "edit");
     } else if (mode == "survey" && argc == 5) {
         // Separately test an inert callback, every singleton class of
         // graph cuts and all cuts together, without copying the tensors.

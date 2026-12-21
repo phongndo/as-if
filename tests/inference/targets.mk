@@ -238,3 +238,4 @@ inkling-portable: tests/inference/inkling/path_test.cpp tests/inference/inkling/
 	clang++ -std=c++17 -Wall -Wextra -Werror -O2 $< -o build/inkling-path
 	build/inkling-path
 	python3 -BO tests/inference/inkling/test_state.py
+	python3 -BO tests/inference/inkling/test_project.py
