@@ -3,7 +3,7 @@
 import re
 import subprocess
 
-from pin import BUILD, amended, require, section
+from pin import objects, require
 
 # Offsets are relative to .text in both unlinked row objects. Only these
 # eight instructions are in Pins.lean. Read instruction lengths from the
@@ -46,9 +46,7 @@ def check(obj, text, lean):
 
 
 def main():
-    paths = [BUILD / f"pin-{name}.o" for name in ("row", "merge")]
-    code = list(map(section, paths))
-    amended(*code)
+    paths, code = objects()
     lean = subprocess.check_output(
         [
             "lake",

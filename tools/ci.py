@@ -101,6 +101,7 @@ BY_TARGET = {
         "PinMerge Lean and ELF slices matched, mutation rejected for both programs",
     ),
     "pin-mir": (
+        "PinMerge rejected shared constant drift with unchanged instructions",
         "PinMerge MIR controls and two VEX source edits verified without SIMD execution",
     ),
     "nvfp4-portable": (

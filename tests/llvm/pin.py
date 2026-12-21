@@ -123,14 +123,7 @@ def amended(before, after):
     require(after == expected, "unexpected edited bytes")
 
 
-def main():
-    base, fixed = ((BUILD / f"pin-{key}.mir").read_text() for key in ("row", "merge"))
-    require(
-        base.count(MERGE) == 2 and fixed == base.replace(MERGE, "VPINSRWrmi $xmm2"),
-        "unexpected MIR diff",
-    )
-    require(run(fixed, False) == run(fixed, True), "non-idempotent pass")
-    controls(base)
+def objects():
     left, right = (BUILD / f"pin-{key}.o" for key in ("row", "merge"))
     a, b = section(left), section(right)
     require(a == section(BUILD / "nvqd-row.o"), "MIR round trip changed stock text")
@@ -140,6 +133,41 @@ def main():
         and left.read_bytes().replace(a, b) == right.read_bytes(),
         "object differs outside text",
     )
+    # The Clang object also carries an address-significance table for
+    # link-time folding. LLC here omits it. No folding is requested.
+    # Keep the relocations, literal pool, flags and all other sections.
+    with tempfile.TemporaryDirectory(dir=BUILD) as td:
+        normalized = Path(td) / "stock.o"
+        subprocess.run(
+            [
+                "llvm-objcopy",
+                "--remove-section=.llvm_addrsig",
+                BUILD / "nvqd-row.o",
+                normalized,
+            ],
+            check=True,
+        )
+        require(
+            normalized.read_bytes() == left.read_bytes(),
+            "stock ELF differs outside text",
+        )
+    require(
+        hashlib.sha256(left.read_bytes()).hexdigest()
+        == "6011495d4982c02b13ecd6387b8b9622cbbee5cac13a48df11ada1d41bac2942",
+        "common object drift",
+    )
+    return (left, right), (a, b)
+
+
+def main():
+    base, fixed = ((BUILD / f"pin-{key}.mir").read_text() for key in ("row", "merge"))
+    require(
+        base.count(MERGE) == 2 and fixed == base.replace(MERGE, "VPINSRWrmi $xmm2"),
+        "unexpected MIR diff",
+    )
+    require(run(fixed, False) == run(fixed, True), "non-idempotent pass")
+    controls(base)
+    _, (a, b) = objects()
     for k in (0, *SITES, len(b) - 1):
         bad = bytearray(b)
         bad[k] ^= 1

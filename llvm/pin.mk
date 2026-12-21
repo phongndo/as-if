@@ -19,11 +19,12 @@ build/pin-%.o: build/pin-%.mir $(PIN_DEPS)
 .PHONY: pin-mir
 pin-mir: build/nvqd-row.o build/pin-row.o build/pin-merge.o $(PIN_PASS)
 	python3 -BO tests/llvm/pin.py
+	python3 -BO tests/llvm/pin_corrupt.py
 
 ifeq ($(ARCH)-$(shell uname -s),x86_64-Linux)
 check portable-kernels: pin-mir
 .PHONY: pin-decoded
 check portable-proof: pin-decoded
-pin-decoded: proof build/pin-row.o build/pin-merge.o
+pin-decoded: proof build/nvqd-row.o build/pin-row.o build/pin-merge.o
 	python3 -BO tests/llvm/pin_bytes.py
 endif
