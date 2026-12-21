@@ -11,6 +11,7 @@ from pathlib import Path
 
 import carry
 import controls
+import experts
 import layers
 import project
 from capture import CHOICES, VOCAB, Run, compare, finite
@@ -381,7 +382,7 @@ def reconstruct(root):
     archive = {
         eng: {
             i: Run(root / f"ink-{eng}{i:02}", dev)
-            for i in (*range(5, 17), 21)
+            for i in (*range(5, 17), 17 if eng == "cpu" else 18, 20, 21)
             if i != 14 or eng == "metal"
         }
         for eng, dev in devices.items()
@@ -403,6 +404,14 @@ def reconstruct(root):
             "carry": second_step(runs[10], runs[21]),
         }
         projections(runs)
+        experts.collect(
+            runs[17 + index].directory,
+            devices[eng],
+            runs[10].directory,
+            runs[15].directory,
+            runs[6].directory,
+            runs[20].directory,
+        )
     cpu, metal = archive.values()
     result["projection"] = project.replay(
         cpu[16].directory, (root / "wo10.bin").read_bytes()
@@ -443,7 +452,7 @@ def main():
             "capture or metric changed, inspect --measure before drawing conclusions",
         )
         print(
-            "M5 Pro Inkling archive matched both devices, width, walks, cache, observers and CPU projection"
+            "M5 Pro Inkling archive matched both devices, width, walks, cache, expert observers and CPU projection"
         )
 
 
