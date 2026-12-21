@@ -14,14 +14,14 @@ def words(x):
 
 
 def floats(x, bf):
+    mask = 0x7F80 if bf else 0x7C00
+    if np.any((x & mask) == mask):
+        raise ValueError("nonfinite observation")
     if bf:
         a = (x.astype("<u4") << 16).view("<f4")
     else:
         a = x.view("<f2")
-    y = a.astype(np.float64)
-    if not np.isfinite(y).all():
-        raise ValueError("nonfinite observation")
-    return y
+    return a.astype(np.float64)
 
 
 def sha(x):

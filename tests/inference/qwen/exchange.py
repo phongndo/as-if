@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 import checkpoint
@@ -179,12 +180,114 @@ def exchange(model, path, foreign):
     save(path, device, result)
 
 
-def analyze(prefix, cpu, cuda):
+def rejection(f, *args):
+    try:
+        f(*args)
+    except ValueError:
+        return
+    raise ValueError("accepted corrupted exchange")
+
+
+def mutations(path):
+    data = path.read_bytes()
+    start = len(header("cpu-prefix"))
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "corrupt"
+        bad = bytearray(data)
+        bad[start] ^= 1
+        for payload in [data[1:], data + b"x", bad]:
+            probe.write_bytes(payload)
+            rejection(read, probe, "cpu-prefix")
+        # Recompute checksums to go beyond detection of damaged bytes.
+        for body in [
+            data[:-32].replace(b"then V", b"then K"),
+            data[:start] + b"\x80\x7f" + data[start + 2 : -32],
+            data[:start] + b"\x81\xff" + data[start + 2 : -32],
+        ]:
+            probe.write_bytes(body + hashlib.sha256(body).digest())
+            rejection(read, probe, "cpu-prefix")
+    rejection(read, path, "cuda")
+
+
+def bind(kind, path, log, caches, result):
+    # Version 1 frames use a detached transcript for the imported cache.
+    # A valid frame alone cannot identify the producer of that cache.
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    expected = []
+    if kind != "cpu-prefix":
+        for origin in (kind, "cpu" if kind == "cuda" else "cuda"):
+            ids = rep.floats(result[origin + ".scores"], True).argmax(-1).tolist()
+            expected.append(f"resumed {kind} {origin} {ids} {rep.sha(caches[origin])}")
+    expected.append(f"exchange {kind} {len(data)} {digest}")
+    lines = log.splitlines()
+    if [s for s in lines if s.startswith(("resumed ", "exchange "))] != expected:
+        raise ValueError(f"wrong {kind} transfer or cache identity")
+    checked = checkpoint.load(checkpoint.MANIFEST)[KEY]["files"]
+    if [s for s in lines if s.startswith("checked ")] != [
+        f"checked {name} {spec[1]}" for name, spec in sorted(checked.items())
+    ]:
+        raise ValueError("different checkpoint")
+    ends = [json.loads(s[9:]) for s in lines if s.startswith("complete ")]
+    if len(ends) != 1 or ends[0]["key"] != KEY:
+        raise ValueError("incomplete transfer")
+    return expected
+
+
+def anchor(kind, log, result):
+    rows = [
+        json.loads(s[7:], object_pairs_hook=checkpoint.unique)
+        for s in log.splitlines()
+        if s.startswith("anchor ")
+    ]
+    matched = [r for r in rows if r["name"] == "sequence"]
+    if len(matched) != 1:
+        raise ValueError("missing or duplicate schedule")
+    a = matched[0]
+    choice = int(rep.floats(result["prefill"], True).argmax())
+    rest = rep.floats(result[kind + ".scores"], True).argmax(-1).tolist()
+    if (
+        a["ids"] != PREFIX
+        or a["kv_shape"] != list(CACHE)
+        or a["hashes"][:2] != [rep.sha(result[k]) for k in ("prefill", "cache")]
+        or a["greedy"] != [choice, *rest]
+        or a["greedy"][:-1] != INPUTS
+        or a["continuation"] != rep.sha(result[kind + ".scores"])
+    ):
+        raise ValueError("anchor disagrees with native exchange")
+
+
+def analyze(prefix, cpu, cuda, logs, base, binary):
     host = read(cpu, "cpu")
     gpu = read(cuda, "cuda")
     incoming = read(prefix, "cpu-prefix")
     if not np.array_equal(host["cache"], incoming["cache"]):
         raise ValueError("regenerated CPU source differs")
+    caches = {"cpu": host["cache"], "cuda": gpu["cache"]}
+    mutations(prefix)
+    prefix_log, host_log, gpu_log = [p.read_text() for p in logs]
+    for device, path, log, result in [
+        ("cpu-prefix", prefix, prefix_log, incoming),
+        ("cpu", cpu, host_log, host),
+        ("cuda", cuda, gpu_log, gpu),
+    ]:
+        for line in bind(device, path, log, caches, result):
+            print(line)
+        rejection(
+            bind, device, path, log.replace("exchange ", "lost ", 1), caches, result
+        )
+        if device != "cpu-prefix":
+            anchor_log = gpu_log if device == "cuda" else prefix_log
+            anchor(device, anchor_log, result)
+            rejection(
+                anchor,
+                device,
+                anchor_log.replace('"continuation":"', '"continuation":"x'),
+                result,
+            )
+            fake = {k: v.copy() for k, v in caches.items()}
+            fake["cpu" if device == "cuda" else "cuda"].flat[0] ^= 1
+            rejection(bind, device, path, log, fake, result)
     for name in ("cache", "prefill"):
         print(name, rep.error(host[name], gpu[name], True))
     pairs = {
@@ -196,6 +299,25 @@ def analyze(prefix, cpu, cuda):
     for label, (r, origin) in pairs.items():
         x = rep.floats(r[origin + ".scores"], True)
         print("greedy", label, x.argmax(-1).tolist())
+    if base is not None:
+        import readout
+
+        _, _, tensors = checkpoint.inspect(KEY, base)
+        spec = tensors["lm_head.weight"]
+        for label, (r, origin) in pairs.items():
+            print("readout", label, "after", INPUTS[:2])
+            values = readout.compare(
+                spec,
+                r[origin + ".hidden"][1].tobytes(),
+                r[origin + ".scores"][1].tobytes(),
+                binary,
+            )
+            i, j = sorted(range(len(values)), key=lambda k: -values[k])[:2]
+            gap = values[i] - values[j]
+            power = (gap & -gap).bit_length() - 1 if gap else 0
+            print(
+                "exact gap", i, j, f"{gap >> power}*2^{power - 266}", gap / (1 << 266)
+            )
     for i, (left, (a, o)) in enumerate(pairs.items()):
         for j, (right, (b, p)) in enumerate(pairs.items()):
             if j <= i:
@@ -219,5 +341,18 @@ if __name__ == "__main__":
     parser.add_argument("prefix", type=Path)
     parser.add_argument("cpu", type=Path)
     parser.add_argument("cuda", type=Path)
+    parser.add_argument(
+        "--logs",
+        type=Path,
+        nargs=3,
+        required=True,
+        metavar=("CPU_PREFIX_STUDY", "CPU_CONTINUATION", "CUDA_STUDY"),
+    )
+    parser.add_argument(
+        "--base",
+        type=Path,
+        help="verify all four third-choice heads against the pinned checkpoint",
+    )
+    parser.add_argument("--binary", type=Path, default=Path("build/bf16-readout"))
     args = parser.parse_args()
-    analyze(args.prefix, args.cpu, args.cuda)
+    analyze(args.prefix, args.cpu, args.cuda, args.logs, args.base, args.binary)
