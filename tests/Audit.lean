@@ -691,6 +691,16 @@ run_cmd do
 #print axioms AsIf.DirectLate.scaled_result
 #print axioms AsIf.DirectLate.scaled_range
 #print axioms AsIf.DirectLate.scaled_correct
+#print axioms AsIf.DyadicBridge.magnitude
+#print axioms AsIf.DyadicBridge.of_rounded
+#print axioms AsIf.DyadicBridge.mul_eq
+#print axioms AsIf.DyadicBridge.fma_eq
+#print axioms AsIf.DirectIEEE.seed_iff
+#print axioms AsIf.DirectIEEE.graph
+#print axioms AsIf.DirectIEEE.reduced
+#print axioms AsIf.DirectIEEE.normal
+#print axioms AsIf.DirectIEEE.positive
+#print axioms AsIf.DirectIEEE.Seed.coordinate
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append

@@ -155,6 +155,8 @@ import AsIf.Optimizations.DirectGrid
 import AsIf.Optimizations.DirectCubic
 import AsIf.Optimizations.RoundUp24
 import AsIf.Optimizations.DirectLate
+import AsIf.Optimizations.DyadicBridge
+import AsIf.Optimizations.DirectIEEE
 import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.NVBlock
 import AsIf.Optimizations.NVBound
