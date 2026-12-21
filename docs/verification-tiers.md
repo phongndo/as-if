@@ -531,3 +531,30 @@ and the latter reports `update target 'bench-test' due to: target is .PHONY`.
 The reader accepts both complete records. The same driver and completion
 checks apply to both. Both unit invocations passed locally after the
 change. This did not execute the hosted workflow.
+
+### Strict inference shader substitution
+
+At `242bea2d` remove `--strict` from the
+[shader pattern rule](../kernels/targets.mk) and force a rebuild with
+`make -B llm-spirv-strict`. The CI graph still matches, because the
+change is in a file recipe. Equivalently, copy each ordinary module
+over its `.strict.spv` sibling after building both. On z the old
+recipe accepted all nine valid ordinary binaries under strict names.
+The filenames and generic Vulkan validity did not establish the presence
+of strict rounding and denormal controls. This is a control failure.
+It does not show that earlier unmodified runs used the wrong files.
+
+Now [the portable test](../tests/inference/strict_modules.py) validates
+the exact path list and each assembled module. It checks three FP32
+modes on the compute entry, capabilities, extensions, fused operations
+and contraction decorations. It reverses only the allowed changes to
+ordinary code, then requires byte equality with an independently
+assembled copy of the current sources. Round-tripping disassembly must
+retain all bytes. This depends on the pinned SPIR-V tools, stable IDs
+and unoptimized binaries. Controls include valid ordinary shaders,
+removed modes, a lost decoration, an unfused site and a changed
+arithmetic operation with the same site counts. The
+[physical Make targets](../tests/inference/targets.mk) also require
+this test. It assumes stable files between the check and the load.
+Standalone C invocations bypass the Make gate. Driver lowering and
+arithmetic on the device need separate evidence.

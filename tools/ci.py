@@ -92,6 +92,9 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "llm-spirv-strict": (
+        "Strict SPIR-V verified 9 binaries, 37 fused sites and valid negative controls",
+    ),
     "proof-coverage": (
         "proof coverage rejected a missing root, missing imports on disk and an orphan",
     ),
