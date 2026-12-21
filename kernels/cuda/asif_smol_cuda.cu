@@ -3,7 +3,7 @@
  *
  * Build modes:
  *   Host pre-validation (no CUDA SDK needed):
- *     clang++ -std=c++17 -O3 -fno-fast-math -ffp-contract=off -DASIF_HOST_ONLY \
+ *     clang++ -x c++ -std=c++17 -O3 -fno-fast-math -ffp-contract=off -DASIF_HOST_ONLY \
  *       kernels/cuda/asif_smol_cuda.cu -lm -o build/test-smol-cuda-host
  *   NVIDIA GPU (T4 sm_75, L4 sm_89, H100 sm_90):
  *     nvcc -std=c++17 -O3 -arch=sm_75 --fmad=false --prec-div=true --prec-sqrt=true \
@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include <fenv.h>
 
 #if !defined(ASIF_HOST_ONLY)
 #include <cuda_runtime.h>
@@ -725,12 +725,6 @@ static uint32_t host_argmax(const float *logits, size_t vocab) {
     for (size_t i = 1; i < vocab; i++) if (logits[i] > bv) { bv = logits[i]; best = (uint32_t)i; }
     return best;
 }
-static uint64_t now_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
-}
-
 /* ================= Host-Only Reference Mirror (0-CU Pre-Validation) ================= */
 #if defined(ASIF_HOST_ONLY)
 
@@ -1080,12 +1074,19 @@ static void gpu_forward(const DevModel *M, DevScratch *S,
     }
 }
 
-/* Measure real cuBLAS FP32 B=1 vs B=41 batch drift on SmolLM2's exact layer shapes */
+static void checked_blas(cublasStatus_t status) {
+    if (status != CUBLAS_STATUS_SUCCESS) {
+        fprintf(stderr,"cuBLAS status %d\n",(int)status);
+        exit(1);
+    }
+}
+
 static void measure_cublas_smol_drift(int M, int K, int B, int *out_diffs, float *out_max_abs) {
     cublasHandle_t handle;
-    cublasCreate(&handle);
+    checked_blas(cublasCreate(&handle));
     float *hW = (float *)malloc((size_t)M * K * 4u);
     float *hX = (float *)malloc((size_t)B * K * 4u);
+    if (!hW || !hX) exit(1);
     uint64_t st = 0x9E3779B97F4A7C15ULL;
     auto next_f = [&]() {
         st ^= st >> 12; st ^= st << 25; st ^= st >> 27;
@@ -1103,17 +1104,19 @@ static void measure_cublas_smol_drift(int M, int K, int B, int *out_diffs, float
     CUDA_OK(cudaMemcpy(dX, hX, (size_t)B * K * 4u, cudaMemcpyHostToDevice));
 
     float alpha = 1.0f, beta = 0.0f;
-    cublasSgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, M, 1, K, &alpha, dW, K, dX, K, &beta, dY1, M);
-    cublasSgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, M, B, K, &alpha, dW, K, dX, K, &beta, dYB, M);
+    checked_blas(cublasSgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, M, 1, K, &alpha, dW, K, dX, K, &beta, dY1, M));
+    checked_blas(cublasSgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, M, B, K, &alpha, dW, K, dX, K, &beta, dYB, M));
     CUDA_OK(cudaDeviceSynchronize());
 
     float *y1 = (float *)malloc((size_t)M * 4u);
     float *yb = (float *)malloc((size_t)M * 4u);
+    if (!y1 || !yb) exit(1);
     CUDA_OK(cudaMemcpy(y1, dY1, (size_t)M * 4u, cudaMemcpyDeviceToHost));
     CUDA_OK(cudaMemcpy(yb, dYB, (size_t)M * 4u, cudaMemcpyDeviceToHost));
 
     int diffs = 0; float max_abs = 0.0f;
     for (int i = 0; i < M; i++) {
+        if (!isfinite(y1[i]) || !isfinite(yb[i])) exit(1);
         if (host_f2u(y1[i]) != host_f2u(yb[i])) {
             diffs++;
             float a = fabsf(y1[i] - yb[i]);
@@ -1123,65 +1126,96 @@ static void measure_cublas_smol_drift(int M, int K, int B, int *out_diffs, float
     *out_diffs = diffs; *out_max_abs = max_abs;
     cudaFree(dW); cudaFree(dX); cudaFree(dY1); cudaFree(dYB);
     free(hW); free(hX); free(y1); free(yb);
-    cublasDestroy(handle);
+    checked_blas(cublasDestroy(handle));
 }
 
 #endif
 
+/* The two layouts share one decode loop. Score row g is the input to
+ * argmax for choice g, including the prefill row at g=0. The final
+ * generated token is not fed. KV slot 64 stays positive zero. */
+enum { N_PROMPT = 41, N_GEN = 24, MAX_T = 65, VOCAB = 49152 };
+static const size_t kv_elems = 30u * 3u * MAX_T * 64u;
+static const size_t scores = N_GEN * VOCAB;
+
+struct Trace {
+    uint32_t ids[N_GEN];
+    float logits[scores], k[kv_elems], v[kv_elems];
+};
+
+static int valid_trace(const Trace *t) {
+    for (size_t i = 0; i < scores; ++i)
+        if (!isfinite(t->logits[i])) return 0;
+    for (size_t g = 0; g < N_GEN; ++g)
+        if (host_argmax(t->logits + g * VOCAB, VOCAB) != t->ids[g]) return 0;
+    for (size_t i = 0; i < kv_elems; ++i) {
+        if (!isfinite(t->k[i]) || !isfinite(t->v[i])) return 0;
+        if (i/64 % MAX_T == MAX_T-1 && (host_f2u(t->k[i]) || host_f2u(t->v[i]))) return 0;
+    }
+    return 1;
+}
+
+static size_t differences(const char *name, const float *a, const float *b, size_t n) {
+    size_t count = 0;
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t x = host_f2u(a[i]), y = host_f2u(b[i]);
+        if (x != y && count++ == 0)
+            fprintf(stderr,"first %s[%zu] serial=%08x batched=%08x\n",name,i,x,y);
+    }
+    return count;
+}
+
+static int compare_traces(const Trace *a, const Trace *b) {
+    if (!valid_trace(a) || !valid_trace(b)) {
+        fprintf(stderr,"invalid or incomplete trace\n");
+        return 1;
+    }
+    size_t diff_logits = differences("scores",a->logits,b->logits,scores);
+    size_t diff_k = differences("K",a->k,b->k,kv_elems);
+    size_t diff_v = differences("V",a->v,b->v,kv_elems);
+    int ids_equal = memcmp(a->ids,b->ids,sizeof(a->ids)) == 0;
+    printf("B1_VS_B41: tok=%s logit_diffs=%zu/%zu K_diffs=%zu/%zu V_diffs=%zu/%zu\n",
+           ids_equal ? "EXACT" : "DIFF",diff_logits,scores,diff_k,kv_elems,diff_v,kv_elems);
+    return !ids_equal || diff_logits || diff_k || diff_v;
+}
+
+/* Same little-endian wire order as tests/inference/trace.c. */
+static int write_trace(const char *path, const Trace *t) {
+    FILE *f = fopen(path,"wbx");
+    if (!f) { perror(path); return 1; }
+    int failed = fwrite(t->ids,4,N_GEN,f) != N_GEN ||
+                 fwrite(t->logits,4,scores,f) != scores ||
+                 fwrite(t->k,4,kv_elems,f) != kv_elems ||
+                 fwrite(t->v,4,kv_elems,f) != kv_elems;
+    if (fclose(f) || failed) { fprintf(stderr,"trace write failed: %s\n",path); return 1; }
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    const char *path = (argc > 1) ? argv[1] : ".local/refs/smol-q4_0.gguf";
+    const uint32_t one = 1;
+    if ((argc > 2 && (argc != 5 || strcmp(argv[2],"--traces"))) ||
+        *(const unsigned char *)&one!=1 || sizeof(float)!=4 || fegetround()!=FE_TONEAREST) return 2;
+    const char *path = argc > 1 ? argv[1] : ".local/refs/smol-q4_0.gguf";
     HostModel H;
-    if (load_host_model(path, &H) != 0) {
-        fprintf(stderr, "FATAL: failed to load %s\n", path);
+    if (load_host_model(path, &H) != 0 || H.vocab!=VOCAB || H.n_layers!=30 ||
+        H.D!=576 || H.D_ff!=1536 || H.n_heads!=9 || H.n_heads_kv!=3 || H.d_head!=64) {
+        fprintf(stderr, "failed to load the pinned model %s\n", path);
         return 1;
     }
 
-    static const uint32_t prompt[41] = {
+    static const uint32_t prompt[N_PROMPT] = {
         788, 6530, 28, 253, 9552, 1230, 314, 253, 1782, 1230, 2852, 670, 216, 33,
         338, 553, 787, 2731, 3044, 40520, 550, 670, 216, 33, 284, 2581, 30, 330,
         1782, 1230, 2852, 670, 216, 33, 338, 314, 441, 9552, 314, 1217, 253
     };
-    enum { N_PROMPT = 41, N_GEN = 24, MAX_T = 65 };
-    const size_t kv_elems = (size_t)H.n_layers * H.n_heads_kv * MAX_T * 64u;
-
-    float *K_seq = (float *)calloc(kv_elems, sizeof(float));
-    float *V_seq = (float *)calloc(kv_elems, sizeof(float));
-    float *K_bat = (float *)calloc(kv_elems, sizeof(float));
-    float *V_bat = (float *)calloc(kv_elems, sizeof(float));
-    float *logits_seq = (float *)malloc((size_t)H.vocab * sizeof(float));
-    float *logits_bat = (float *)malloc((size_t)H.vocab * sizeof(float));
-    uint32_t gen_seq[N_GEN], gen_bat[N_GEN];
-
-    double ms_prefill_seq = 0.0, ms_prefill_bat = 0.0, ms_decode = 0.0;
-    const char *dev_name = "HOST_PREVALIDATE";
-    int sm_maj = 0, sm_min = 0;
-
+    Trace *traces = (Trace *)calloc(2,sizeof(Trace));
+    if (!traces) return 1;
 #if defined(ASIF_HOST_ONLY)
-    uint64_t t0 = now_ns();
-    for (uint32_t p = 0; p < N_PROMPT; p++)
-        host_forward(&H, p, &prompt[p], 1, MAX_T, K_seq, V_seq, (p == N_PROMPT - 1u) ? logits_seq : NULL);
-    ms_prefill_seq = (double)(now_ns() - t0) * 1e-6;
-    gen_seq[0] = host_argmax(logits_seq, H.vocab);
-    t0 = now_ns();
-    for (uint32_t g = 1; g < N_GEN; g++) {
-        host_forward(&H, N_PROMPT + g - 1u, &gen_seq[g - 1u], 1, MAX_T, K_seq, V_seq, logits_seq);
-        gen_seq[g] = host_argmax(logits_seq, H.vocab);
-    }
-    ms_decode = (double)(now_ns() - t0) * 1e-6;
-
-    t0 = now_ns();
-    host_forward(&H, 0, prompt, N_PROMPT, MAX_T, K_bat, V_bat, logits_bat);
-    ms_prefill_bat = (double)(now_ns() - t0) * 1e-6;
-    gen_bat[0] = host_argmax(logits_bat, H.vocab);
-    for (uint32_t g = 1; g < N_GEN; g++) {
-        host_forward(&H, N_PROMPT + g - 1u, &gen_bat[g - 1u], 1, MAX_T, K_bat, V_bat, logits_bat);
-        gen_bat[g] = host_argmax(logits_bat, H.vocab);
-    }
+    printf("DEVICE: HOST_PREVALIDATE\n");
 #else
     cudaDeviceProp prop;
     CUDA_OK(cudaGetDeviceProperties(&prop, 0));
-    dev_name = prop.name; sm_maj = prop.major; sm_min = prop.minor;
-
+    printf("DEVICE: %s sm_%d%d\n", prop.name,prop.major,prop.minor);
     DevModel D;
     upload_model(&H, &D);
     DevScratch S;
@@ -1189,54 +1223,63 @@ int main(int argc, char **argv) {
     float *dK = NULL, *dV = NULL;
     CUDA_OK(cudaMalloc(&dK, kv_elems * sizeof(float)));
     CUDA_OK(cudaMalloc(&dV, kv_elems * sizeof(float)));
+#endif
 
-    /* Warmup once */
-    CUDA_OK(cudaMemset(dK, 0, kv_elems * sizeof(float)));
-    CUDA_OK(cudaMemset(dV, 0, kv_elems * sizeof(float)));
-    gpu_forward(&D, &S, 0, prompt, N_PROMPT, MAX_T, dK, dV, logits_bat);
-    CUDA_OK(cudaDeviceSynchronize());
-
-    /* 1. B=1 sequential prefill + 24-token greedy decode */
-    CUDA_OK(cudaMemset(dK, 0, kv_elems * sizeof(float)));
-    CUDA_OK(cudaMemset(dV, 0, kv_elems * sizeof(float)));
-    uint64_t t0 = now_ns();
-    for (uint32_t p = 0; p < N_PROMPT; p++)
-        gpu_forward(&D, &S, p, &prompt[p], 1, MAX_T, dK, dV, (p == N_PROMPT - 1u) ? logits_seq : NULL);
-    CUDA_OK(cudaDeviceSynchronize());
-    ms_prefill_seq = (double)(now_ns() - t0) * 1e-6;
-
-    gen_seq[0] = host_argmax(logits_seq, H.vocab);
-    t0 = now_ns();
-    for (uint32_t g = 1; g < N_GEN; g++) {
-        gpu_forward(&D, &S, N_PROMPT + g - 1u, &gen_seq[g - 1u], 1, MAX_T, dK, dV, logits_seq);
-        gen_seq[g] = host_argmax(logits_seq, H.vocab);
+    for (unsigned batched=0; batched<2; ++batched) {
+        Trace *out = traces+batched;
+        memset(out->logits,0xff,sizeof(out->logits));
+#if !defined(ASIF_HOST_ONLY)
+        CUDA_OK(cudaMemset(dK, 0, sizeof(out->k)));
+        CUDA_OK(cudaMemset(dV, 0, sizeof(out->v)));
+#endif
+        auto feed = [&](unsigned pos, const uint32_t *ids, unsigned count, float *logits) {
+#if defined(ASIF_HOST_ONLY)
+            host_forward(&H,pos,ids,count,MAX_T,out->k,out->v,logits);
+#else
+            gpu_forward(&D,&S,pos,ids,count,MAX_T,dK,dV,logits);
+            CUDA_OK(cudaGetLastError());
+#endif
+        };
+        for (unsigned g=0; g<N_GEN; ++g) {
+            float *row = out->logits + (size_t)g * VOCAB;
+            if (g) feed(N_PROMPT+g-1,&out->ids[g-1],1,row);
+            else if (batched) feed(0,prompt,N_PROMPT,row);
+            else for (unsigned p=0; p<N_PROMPT; ++p)
+                feed(p,&prompt[p],1,p+1==N_PROMPT ? row : NULL);
+            out->ids[g] = host_argmax(row,VOCAB);
+        }
+#if !defined(ASIF_HOST_ONLY)
+        CUDA_OK(cudaMemcpy(out->k,dK,sizeof(out->k),cudaMemcpyDeviceToHost));
+        CUDA_OK(cudaMemcpy(out->v,dV,sizeof(out->v),cudaMemcpyDeviceToHost));
+#endif
     }
-    CUDA_OK(cudaDeviceSynchronize());
-    ms_decode = (double)(now_ns() - t0) * 1e-6;
-    CUDA_OK(cudaMemcpy(K_seq, dK, kv_elems * sizeof(float), cudaMemcpyDeviceToHost));
-    CUDA_OK(cudaMemcpy(V_seq, dV, kv_elems * sizeof(float), cudaMemcpyDeviceToHost));
 
-    /* 2. B=41 batched prefill + 24-token greedy decode */
-    double best_bat = 1e9;
-    for (int rep = 0; rep < 3; rep++) {
-        CUDA_OK(cudaMemset(dK, 0, kv_elems * sizeof(float)));
-        CUDA_OK(cudaMemset(dV, 0, kv_elems * sizeof(float)));
-        CUDA_OK(cudaDeviceSynchronize());
-        t0 = now_ns();
-        gpu_forward(&D, &S, 0, prompt, N_PROMPT, MAX_T, dK, dV, logits_bat);
-        CUDA_OK(cudaDeviceSynchronize());
-        double ms = (double)(now_ns() - t0) * 1e-6;
-        if (ms < best_bat) best_bat = ms;
+    const Trace *a = traces;
+    int failed = compare_traces(a,traces+1);
+    uint64_t tokens = fnv1a_u32(a->ids,N_GEN);
+    uint64_t all = fnv1a_f32(a->logits,scores);
+    uint64_t last = fnv1a_f32(a->logits + scores-VOCAB,VOCAB);
+    uint64_t key = fnv1a_f32(a->k,kv_elems), value = fnv1a_f32(a->v,kv_elems);
+    bool historical = tokens==0xe15766f19965d16cULL && last==0xb223fa284b4b0fffULL &&
+                      key==0x8f4eefb3a9d1e2d8ULL && value==0x3b92702d7be0bdadULL;
+    /* A useful regression check, including when both layouts regress
+     * identically. Use --traces and replay.py for raw comparisons. */
+    bool pinned = historical && all==0xfd61337f84bf423cULL;
+    printf("FNV: ids=%016llx all_scores=%016llx last_scores=%016llx K=%016llx V=%016llx pinned=%s\n",
+           (unsigned long long)tokens,(unsigned long long)all,
+           (unsigned long long)last,(unsigned long long)key,(unsigned long long)value,
+           pinned ? "MATCH" : "DIFFER");
+    printf("TOKENS:");
+    for (unsigned i=0; i<N_GEN; ++i) printf(" %u",a->ids[i]);
+    printf("\n");
+    if (argc==5) {
+        failed |= write_trace(argv[3],a);
+        failed |= write_trace(argv[4],traces+1);
     }
-    ms_prefill_bat = best_bat;
-    gen_bat[0] = host_argmax(logits_bat, H.vocab);
-    for (uint32_t g = 1; g < N_GEN; g++) {
-        gpu_forward(&D, &S, N_PROMPT + g - 1u, &gen_bat[g - 1u], 1, MAX_T, dK, dV, logits_bat);
-        gen_bat[g] = host_argmax(logits_bat, H.vocab);
-    }
-    CUDA_OK(cudaMemcpy(K_bat, dK, kv_elems * sizeof(float), cudaMemcpyDeviceToHost));
-    CUDA_OK(cudaMemcpy(V_bat, dV, kv_elems * sizeof(float), cudaMemcpyDeviceToHost));
+    free(traces);
 
+#if !defined(ASIF_HOST_ONLY)
+    /* Separate synthetic FP32 control. No performance comparison to Q4. */
     int d576 = 0, d1536 = 0, ddown = 0;
     float m576 = 0.0f, m1536 = 0.0f, mdown = 0.0f;
     measure_cublas_smol_drift(576,  576,  41, &d576,  &m576);
@@ -1245,38 +1288,5 @@ int main(int argc, char **argv) {
     printf("CUBLAS_DRIFT_B1_VS_B41: 576x576=%d/576(max=%.3e) 1536x576=%d/1536(max=%.3e) 576x1536=%d/576(max=%.3e)\n",
            d576, m576, d1536, m1536, ddown, mdown);
 #endif
-
-    size_t diff_logits = 0, diff_kv = 0;
-    for (size_t i = 0; i < H.vocab; i++)
-        if (host_f2u(logits_seq[i]) != host_f2u(logits_bat[i])) diff_logits++;
-    for (size_t i = 0; i < kv_elems; i++)
-        if (host_f2u(K_seq[i]) != host_f2u(K_bat[i]) || host_f2u(V_seq[i]) != host_f2u(V_bat[i])) diff_kv++;
-    int tok_ok = (memcmp(gen_seq, gen_bat, sizeof(gen_seq)) == 0);
-
-    uint64_t h_tok = fnv1a_u32(gen_seq, N_GEN);
-    uint64_t h_log = fnv1a_f32(logits_seq, H.vocab);
-    uint64_t h_k30 = fnv1a_f32(K_seq, kv_elems);
-    uint64_t h_v30 = fnv1a_f32(V_seq, kv_elems);
-
-    int match_canonical = (h_tok == 0xe15766f19965d16cULL &&
-                           h_log == 0xb223fa284b4b0fffULL &&
-                           h_k30 == 0x8f4eefb3a9d1e2d8ULL &&
-                           h_v30 == 0x3b92702d7be0bdadULL);
-
-    printf("DEVICE: %s (sm_%d%d) model=%s\n", dev_name, sm_maj, sm_min, path);
-    printf("HASHES: tok=%016llx logits=%016llx K30=%016llx V30=%016llx canonical=%s\n",
-           (unsigned long long)h_tok, (unsigned long long)h_log,
-           (unsigned long long)h_k30, (unsigned long long)h_v30,
-           match_canonical ? "EXACT_6SILICON_MATCH" : "MISMATCH");
-    printf("B1_VS_B41: tok=%s logit_diffs=%zu/%u kv30_diffs=%zu/%zu\n",
-           tok_ok ? "EXACT" : "DIFF", diff_logits, H.vocab, diff_kv, kv_elems);
-    printf("SPEED: prefill_seq=%.2f ms, prefill_B41=%.2f ms (%.1f tok/s), decode24=%.2f ms (%.1f tok/s)\n",
-           ms_prefill_seq, ms_prefill_bat, 1000.0 * N_PROMPT / ms_prefill_bat,
-           ms_decode, 1000.0 * (N_GEN - 1) / ms_decode);
-    printf("TOKENS:");
-    for (int i = 0; i < N_GEN; i++) printf(" %u", gen_seq[i]);
-    printf("\n");
-
-    int fail = (!tok_ok || diff_logits || diff_kv || !match_canonical);
-    return fail ? 1 : 0;
+    return failed || !pinned || fflush(stdout);
 }

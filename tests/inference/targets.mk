@@ -119,3 +119,21 @@ smol-translation translation-all: build/smol-translation build/smol-law
 
 translation-mpfr: build/smol-translation-ref build/smol-translation build/smol-law
 	python3 -BO tests/inference/translation.py --mpfr
+
+build/smol-cuda-trace: tests/inference/cuda_trace.cpp kernels/cuda/asif_smol_cuda.cu tests/inference/targets.mk | build
+	clang++ -std=c++17 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off $< -lm -o $@
+
+.PHONY: smol-cuda-controls smol-cuda-host
+check: smol-cuda-controls
+smol-cuda-controls: build/smol-cuda-trace
+	$< >build/smol-cuda-controls.log 2>&1
+	grep -F 'first scores[0] serial=c02f6561 batched=c02f6560' build/smol-cuda-controls.log
+	grep -F 'CUDA trace mutation controls passed' build/smol-cuda-controls.log
+
+smol-cuda-host: build/test-smol-cuda-host build/smol-cuda-trace build/smol-words
+	@d=$$(mktemp -d build/smol-traces.XXXXXXXX); trap 'rm -f "$$d/serial" "$$d/batched"; rmdir "$$d"' EXIT; \
+	 python3 -BO -c 'import sys; sys.path.insert(0,"tests/inference"); import replay; replay.check_weight(replay.MODEL)'; \
+	 $< .local/refs/smol-q4_0.gguf --traces "$$d/serial" "$$d/batched"; \
+	 python3 -BO tests/inference/replay.py --compare "$$d/serial" "$$d/batched"; \
+	 build/smol-cuda-trace "$$d/serial" >"build/smol-cuda-host.log" 2>&1; \
+	 grep -F 'first scores[0] serial=c02f6561 batched=c02f6560' build/smol-cuda-host.log
