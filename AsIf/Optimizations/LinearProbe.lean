@@ -27,8 +27,10 @@ abbrev Device := Word → Word
 def Positive (n : Nat) := 0 < n ∧ n < F.inf
 def Normal (n : Nat) := N ≤ n ∧ n < F.inf
 
-def Accurate (domain : Nat → Prop) (d : Device) : Prop :=
-  ∀ x : Word, domain x.toNat → Seed x (d x)
+def AccurateFor (R : Word → Word → Prop) (domain : Nat → Prop) (d : Device) : Prop :=
+  ∀ x : Word, domain x.toNat → R x (d x)
+
+def Accurate (domain : Nat → Prop) (d : Device) := AccurateFor Seed domain d
 
 def Correct (domain : Nat → Prop) (d : Device) : Prop :=
   ∀ x : Word, domain x.toNat → (lane x (d x)).toNat = direct x.toNat
@@ -45,6 +47,86 @@ private theorem normal_positive {n : Nat} (h : Normal n) : Positive n :=
 private theorem fits {n : Nat} (h : Positive n) : (BitVec.ofNat 32 n).toNat = n :=
   Nat.mod_eq_of_lt (Nat.lt_trans h.2 (by decide))
 
+/-- Bounded seed contracts can narrow the nine exceptional pairs.
+Here the seed predicate can depend on both words. The only required
+agreement concerns the exceptional pairs. -/
+structure Contract (R : Word → Word → Prop) (bad : List (Nat × Nat)) : Prop where
+  accepts : ∀ {x g : Word}, Positive x.toNat → LateIEEE.SeedAt (7/4) x g → R x g
+  bounds : ∀ {x g : Word}, Positive x.toNat → R x g → Seed x g
+  subset : bad ⊆ exceptions
+  exact : ∀ {x g : Word}, Positive x.toNat → Seed x g → pair x g ∈ exceptions →
+    (R x g ↔ pair x g ∈ bad)
+
+/-- Raw inputs whose coefficient is the projection of a retained pair. -/
+def Covers (bad : List (Nat × Nat)) (domain : Nat → Prop) (tests : List Nat) : Prop :=
+  ∀ n, n ∈ tests ↔ domain n ∧ coefficient (reduce n) ∈ bad.map Prod.fst
+
+private theorem square {a b : Rat} (ha : 0 ≤ a) (le : a ≤ b) : a^2 ≤ b^2 := by
+  have left := Rat.mul_le_mul_of_nonneg_left le ha
+  have right := Rat.mul_le_mul_of_nonneg_right le (Rat.le_trans ha le)
+  grind
+
+theorem seed_mono {a b : Rat} (lo : 0 ≤ a) (le : a ≤ b) (hi : b ≤ 5/2)
+    {x g : Word} (seed : LateIEEE.SeedAt a x g) : LateIEEE.SeedAt b x g := by
+  obtain ⟨pos, fin, l, h⟩ := seed
+  exact ⟨pos, fin,
+    Rat.le_trans (square (by grind : 0 ≤ 1-b/2^24) (by grind : 1-b/2^24 ≤ 1-a/2^24)) l,
+    Rat.le_trans h (square (by grind) (by grind))⟩
+
+private theorem original : Contract Seed exceptions := by
+  refine ⟨fun _ s => seed_mono (by decide +kernel) (by decide +kernel) (by decide +kernel) s,
+    fun _ s => s, fun _ h => h, ?_⟩
+  exact fun _ s hit => iff_of_true s hit
+
+private theorem weight {a b c d : Nat} (x : Nat) (h : a*b ≤ c*d) :
+    a^2 * (x*b^2) ≤ c^2 * (x*d^2) := by
+  have sq := Nat.mul_le_mul_left x (Nat.pow_le_pow_left h 2)
+  rw [Nat.mul_pow, Nat.mul_pow, Nat.mul_left_comm x (a^2), Nat.mul_left_comm x (c^2)] at sq
+  exact sq
+
+/-- An explicit correct seed function, independent of the exception table.
+This is an existence witness for qualification, with no cost claim. -/
+def oracle (x : Word) : Word := BitVec.ofNat 32 (direct x.toNat)
+
+set_option exponentiation.threshold 512 in
+/-- Each midpoint is within half a local step. With radius 7/4 the
+cleared bounds use (2²⁶ ± 7)² and a common factor of 2^(447−52). -/
+theorem oracle_seed {x : Word} (pos : Positive x.toNat) :
+    LateIEEE.SeedAt (7/4) x (oracle x) := by
+  let y := direct x.toNat
+  obtain ⟨lo, hi, left, right⟩ := RootReduction.direct_correct pos.1 pos.2
+  have fy : Positive y := ⟨by omega, hi⟩
+  have large : N * Grid.spacing N y ≤ V y := by
+    unfold Grid.value
+    rw [ite_eq_right (show y/N ≠ 0 by omega)]
+    exact Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
+  have lower : (2^26-7)^2*2^395 ≤ V x.toNat * V y * V y := by
+    have cap : (2^26-7)*(V y+V (y+1)) ≤ 2^27*V y := by
+      rw [Grid.step (by decide)]
+      omega
+    have h := Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_of_lt right)) (weight (V x.toNat) cap)
+    rw [Nat.mul_comm ((2^27)^2), Nat.pow_two (V y), ← Nat.mul_assoc (V x.toNat)] at h
+    exact Nat.le_of_mul_le_mul_right h (by decide : 0 < 2^54)
+  have upper : V x.toNat * V y * V y ≤ (2^26+7)^2*2^395 := by
+    have cap : 2^27*V y ≤ (2^26+7)*(V (y-1)+V y) := by
+      have step := Grid.step (by decide : 0 < N) (y-1)
+      rw [Nat.sub_add_cancel (by omega)] at step
+      have := EFT.spacing_mono (n := N) (show y-1 ≤ y by omega)
+      omega
+    change V x.toNat * (V (y-1)+V (y-1+1))^2 < RootReduction.target at left
+    rw [Nat.sub_add_cancel (by omega)] at left
+    have h := Nat.le_trans (weight (V x.toNat) cap) (Nat.mul_le_mul_left _ (Nat.le_of_lt left))
+    rw [Nat.mul_comm ((2^27)^2), Nat.pow_two (V y), ← Nat.mul_assoc (V x.toNat)] at h
+    exact Nat.le_of_mul_le_mul_right h (by decide : 0 < 2^54)
+  have l := Rat.natCast_le_natCast.mpr lower
+  have h := Rat.natCast_le_natCast.mpr upper
+  unfold LateIEEE.SeedAt oracle
+  rw [fits fy]
+  refine ⟨fy.1, fy.2, ?_⟩
+  simp only [show 2^26-7 = 67108857 by decide, Rat.natCast_mul, Rat.natCast_pow,
+    Rat.natCast_add, Rat.natCast_ofNat] at l h
+  grind
+
 /-- Project the nine exceptional input/seed pairs onto the six distinct
 reduced input words. The coefficient map is injective on [1,4). -/
 theorem projected (x : Nat) :
@@ -55,26 +137,26 @@ theorem projected (x : Nat) :
   unfold coefficient
   split <;> omega
 
-private theorem away {x g : Word} (hx : Positive x.toNat) (seed : Seed x g)
-    (miss : reduce x.toNat ∉ representatives) : (lane x g).toNat = direct x.toNat := by
-  apply (LinearIEEE.correct_iff hx.1 hx.2 seed).mpr
-  intro hit
-  exact miss ((projected _).mp (List.mem_map.mpr ⟨pair x g, hit, rfl⟩))
+variable {R : Word → Word → Prop} {bad : List (Nat × Nat)}
 
 private theorem checked {tests : List Nat} {d : Device} (ok : check tests d)
     (x : Word) (mem : x.toNat ∈ tests) : (lane x (d x)).toNat = direct x.toNat := by
   have h := of_decide_eq_true (List.all_eq_true.mp ok _ mem)
   simpa using h
 
-private theorem qualify {domain : Nat → Prop} {tests : List Nat}
-    (sub : ∀ {n}, domain n → Positive n)
-    (cover : ∀ n, n ∈ tests ↔ domain n ∧ reduce n ∈ representatives)
-    {d : Device} (acc : Accurate domain d) : check tests d ↔ Correct domain d := by
+theorem Contract.qualification (rule : Contract R bad) {domain : Nat → Prop} {tests : List Nat}
+    (sub : ∀ {n}, domain n → Positive n) (cover : Covers bad domain tests)
+    {d : Device} (acc : AccurateFor R domain d) : check tests d ↔ Correct domain d := by
   constructor
   · intro ok x hx
-    by_cases hit : reduce x.toNat ∈ representatives
-    · exact checked ok x ((cover _).mpr ⟨hx, hit⟩)
-    · exact away (sub hx) (acc x hx) hit
+    have pos := sub hx
+    have seed := rule.bounds pos (acc x hx)
+    by_cases hit : pair x (d x) ∈ exceptions
+    · have retained := (rule.exact pos seed hit).mp (acc x hx)
+      have listed : (pair x (d x)).1 ∈ bad.map Prod.fst :=
+        List.mem_map.mpr ⟨pair x (d x), retained, rfl⟩
+      exact checked ok x ((cover _).mpr ⟨hx, listed⟩)
+    · exact (LinearIEEE.correct_iff pos.1 pos.2 seed).mpr hit
   · intro every
     apply List.all_eq_true.mpr
     intro n mem
@@ -84,35 +166,38 @@ private theorem qualify {domain : Nat → Prop} {tests : List Nat}
     rw [eq] at test
     exact decide_eq_true test
 
-private theorem all_cover (n : Nat) :
-    n ∈ probes ↔ Positive n ∧ reduce n ∈ representatives := by
-  rw [mem_probes, Positive, and_assoc]
+private theorem all_cover : Covers exceptions Positive probes := by
+  intro n
+  rw [mem_probes, Positive, and_assoc, projected]
 
-private theorem normal_cover (n : Nat) :
-    n ∈ normals ↔ Normal n ∧ reduce n ∈ representatives := by
-  rw [mem_normals, Normal, and_assoc]
+private theorem normal_cover : Covers exceptions Normal normals := by
+  intro n
+  rw [mem_normals, Normal, and_assoc, projected]
 
 /-- One test on the 767 words suffices for this fixed seed function. -/
 theorem qualification {d : Device} (acc : Accurate Positive d) :
     check probes d ↔ Correct Positive d :=
-  qualify (fun h => h) all_cover acc
+  original.qualification (fun h => h) all_cover acc
 
 /-- A normal-only contract uses just 762 probes. -/
 theorem normal_qualification {d : Device} (acc : Accurate Normal d) :
     check normals d ↔ Correct Normal d :=
-  qualify normal_positive normal_cover acc
+  original.qualification normal_positive normal_cover acc
 
-/-- The seed words alone can be checked against the nine excluded
-pairs, without evaluating the six operations or the oracle. -/
-def checkSeeds (tests : List Nat) (d : Device) : Bool :=
+/-- The seed words alone can be checked against the retained pairs,
+without evaluating the six operations or the oracle. -/
+def checkPairs (bad : List (Nat × Nat)) (tests : List Nat) (d : Device) : Bool :=
   tests.all fun n =>
     let x := BitVec.ofNat 32 n
-    decide (pair x (d x) ∉ exceptions)
+    decide (pair x (d x) ∉ bad)
 
-theorem checkSeeds_iff {domain : Nat → Prop} {tests : List Nat} {d : Device}
+def checkSeeds (tests : List Nat) (d : Device) : Bool := checkPairs exceptions tests d
+
+theorem Contract.checkPairs_iff (rule : Contract R bad)
+    {domain : Nat → Prop} {tests : List Nat} {d : Device}
     (sub : ∀ {n}, domain n → Positive n) (valid : ∀ n ∈ tests, domain n)
-    (acc : Accurate domain d) : checkSeeds tests d ↔ check tests d := by
-  unfold checkSeeds check
+    (acc : AccurateFor R domain d) : checkPairs bad tests d ↔ check tests d := by
+  unfold checkPairs check
   rw [List.all_eq_true, List.all_eq_true]
   apply forall_congr'
   intro n
@@ -122,19 +207,33 @@ theorem checkSeeds_iff {domain : Nat → Prop} {tests : List Nat} {d : Device}
   have eq : x.toNat = n := fits (sub (valid n mem))
   have dx : domain x.toNat := by rw [eq]; exact valid n mem
   have hx := sub dx
-  have iff := LinearIEEE.correct_iff hx.1 hx.2 (acc x dx)
-  rw [eq] at iff
+  have seed := rule.bounds hx (acc x dx)
+  have iff := LinearIEEE.correct_iff hx.1 hx.2 seed
+  have hit : pair x (d x) ∈ exceptions ↔ pair x (d x) ∈ bad :=
+    ⟨fun h => (rule.exact hx seed h).mp (acc x dx), fun h => rule.subset h⟩
+  rw [eq, hit] at iff
   simp only [decide_eq_true_eq]
   exact iff.symm
 
+theorem checkSeeds_iff {domain : Nat → Prop} {tests : List Nat} {d : Device}
+    (sub : ∀ {n}, domain n → Positive n) (valid : ∀ n ∈ tests, domain n)
+    (acc : Accurate domain d) : checkSeeds tests d ↔ check tests d :=
+  original.checkPairs_iff sub valid acc
+
+theorem Contract.seed_qualification (rule : Contract R bad)
+    {domain : Nat → Prop} {tests : List Nat} {d : Device}
+    (sub : ∀ {n}, domain n → Positive n) (cover : Covers bad domain tests)
+    (acc : AccurateFor R domain d) : checkPairs bad tests d ↔ Correct domain d :=
+  (rule.checkPairs_iff sub (fun n h => ((cover n).mp h).1) acc).trans
+    (rule.qualification sub cover acc)
+
 theorem seed_qualification {d : Device} (acc : Accurate Positive d) :
     checkSeeds probes d ↔ Correct Positive d :=
-  (checkSeeds_iff (fun h => h) (fun n h => ((all_cover n).mp h).1) acc).trans (qualification acc)
+  original.seed_qualification (fun h => h) all_cover acc
 
 theorem normal_seed_qualification {d : Device} (acc : Accurate Normal d) :
     checkSeeds normals d ↔ Correct Normal d :=
-  (checkSeeds_iff normal_positive (fun n h => ((normal_cover n).mp h).1) acc).trans
-    (normal_qualification acc)
+  original.seed_qualification normal_positive normal_cover acc
 
 /-! ### Realizing supplied seeds at every exponent -/
 
@@ -220,29 +319,15 @@ private theorem realize {x : Word} {G : Nat} (hx : Positive x.toNat)
     exact band
   · rw [pair, vg, Nat.mul_div_cancel _ (Nat.pow_pos (by decide))]
 
-/-- For a listed bad seed, take one step toward the exact reciprocal
-root. Below one half the spacing is one reduced unit instead of two. -/
-private def nearer (A G : Nat) : Nat :=
-  if G < 2^24 then G+1 else if 4*A*G*G < 2^75 then G+2 else G-2
-
-private theorem neighbors {A G : Nat} (hit : (A,G) ∈ exceptions) :
-    OnGrid G ∧ OnGrid (nearer A G) ∧ InBand A (nearer A G) ∧ (A, nearer A G) ∉ exceptions := by
-  have table : exceptions.all (fun p =>
-      let H := nearer p.1 p.2
-      decide (OnGrid p.2 ∧ OnGrid H ∧ InBand p.1 H ∧ (p.1,H) ∉ exceptions)) := by
-    decide +kernel
-  have test := of_decide_eq_true (List.all_eq_true.mp table (A,G) hit)
-  exact test
-
-/-- Each probe admits both a seed that misses by one and a seed that
-returns the exact word. All other input words can be held fixed. -/
-theorem alternatives {x : Word} (mem : x.toNat ∈ probes) :
-    (∃ g : Word, Seed x g ∧ (lane x g).toNat + 1 = direct x.toNat) ∧
-    (∃ g : Word, Seed x g ∧ (lane x g).toNat = direct x.toNat) := by
-  obtain ⟨hx, rep⟩ := (all_cover _).mp mem
-  obtain ⟨⟨A,G⟩, hit, eq⟩ := List.mem_map.mp ((projected _).mpr rep)
+/-- Every retained exceptional pair can be realized at each applicable
+input exponent. The reduced seed just below one half is included. -/
+theorem Contract.failure (rule : Contract R bad) {x : Word} (hx : Positive x.toNat)
+    (listed : coefficient (reduce x.toNat) ∈ bad.map Prod.fst) :
+    ∃ g : Word, R x g ∧ (lane x g).toNat + 1 = direct x.toNat := by
+  obtain ⟨⟨A,G⟩, retained, eq⟩ := List.mem_map.mp listed
   change A = coefficient (reduce x.toNat) at eq
   subst A
+  have hit := rule.subset retained
   obtain ⟨y, t, py, fy, s, ep, _⟩ := LinearIEEE.witnesses hit
   have prod := LinearIEEE.product py fy s
   rw [ep] at prod
@@ -251,38 +336,51 @@ theorem alternatives {x : Word} (mem : x.toNat ∈ probes) :
     dsimp only at prod ⊢
     rw [← prod]
     exact s.2.2
-  obtain ⟨grid, grid', band', clean⟩ := neighbors hit
+  have grid : OnGrid G := by
+    have table : exceptions.all (fun p => decide (OnGrid p.2)) := by decide +kernel
+    exact of_decide_eq_true (List.all_eq_true.mp table _ hit)
   obtain ⟨g, sg, pairg⟩ := realize hx grid band
-  obtain ⟨h, sh, pairh⟩ := realize hx grid' band'
-  refine ⟨⟨g, sg, ?_⟩, ⟨h, sh, ?_⟩⟩
-  · have miss := LinearIEEE.classify hx.1 hx.2 sg
-    rw [pairg, ite_eq_left hit] at miss
-    exact miss
-  · rw [LinearIEEE.correct_iff hx.1 hx.2 sh, pairh]
-    exact clean
+  have fail : pair x g ∈ exceptions := by rwa [pairg]
+  have miss := LinearIEEE.classify hx.1 hx.2 sg
+  rw [ite_eq_left fail] at miss
+  exact ⟨g, (rule.exact hx sg fail).mpr (by rwa [pairg]), miss⟩
 
-/-- Every subset of the 767 probes can be exactly the failure set of
-a deterministic function obeying the seed bound everywhere. In
-particular the empty subset yields a correct function. -/
-theorem patterns (fails : Word → Bool) (inside : ∀ x, fails x → x.toNat ∈ probes) :
-    ∃ d : Device, Accurate Positive d ∧ ∀ x : Word, Positive x.toNat →
+/-- Each probe admits both a seed that misses by one and a seed that
+returns the exact word. All other input words can be held fixed. -/
+theorem alternatives {x : Word} (mem : x.toNat ∈ probes) :
+    (∃ g : Word, Seed x g ∧ (lane x g).toNat + 1 = direct x.toNat) ∧
+    (∃ g : Word, Seed x g ∧ (lane x g).toNat = direct x.toNat) := by
+  obtain ⟨hx, listed⟩ := (all_cover _).mp mem
+  have seed := oracle_seed hx
+  exact ⟨original.failure hx listed,
+    ⟨oracle x, original.accepts hx seed, LinearIEEE.positive hx.1 hx.2 seed⟩⟩
+
+theorem Contract.patterns (rule : Contract R bad) {domain : Nat → Prop} {tests : List Nat}
+    (sub : ∀ {n}, domain n → Positive n) (cover : Covers bad domain tests)
+    (fails : Word → Bool) (inside : ∀ x, fails x → x.toNat ∈ tests) :
+    ∃ d : Device, AccurateFor R domain d ∧ ∀ x : Word, domain x.toNat →
       (lane x (d x)).toNat + (if fails x then 1 else 0) = direct x.toNat := by
-  have pick (x : Word) : ∃ g : Word, Positive x.toNat →
-      Seed x g ∧ (lane x g).toNat + (if fails x then 1 else 0) = direct x.toNat := by
-    by_cases pos : Positive x.toNat
-    · by_cases fail : fails x
-      · obtain ⟨g, seed, err⟩ := (alternatives (inside x fail)).1
-        exact ⟨g, fun _ => ⟨seed, by rwa [ite_eq_left fail]⟩⟩
-      simp only [ite_eq_right fail, Nat.add_zero]
-      by_cases hit : x.toNat ∈ probes
-      · obtain ⟨g, seed, ok⟩ := (alternatives hit).2
-        exact ⟨g, fun _ => ⟨seed, ok⟩⟩
-      obtain ⟨g, seed⟩ := LateIEEE.seed_exists pos.1 pos.2
-      exact ⟨g, fun _ => ⟨seed, away pos seed fun h => hit ((all_cover _).mpr ⟨pos, h⟩)⟩⟩
-    exact ⟨0, fun h => False.elim (pos h)⟩
+  have pick (x : Word) : ∃ g : Word, domain x.toNat →
+      R x g ∧ (lane x g).toNat + (if fails x then 1 else 0) = direct x.toNat := by
+    by_cases fail : fails x
+    · obtain ⟨hx, listed⟩ := (cover _).mp (inside x fail)
+      obtain ⟨g, seed, err⟩ := rule.failure (sub hx) listed
+      exact ⟨g, fun _ => ⟨seed, by rwa [ite_eq_left fail]⟩⟩
+    refine ⟨oracle x, fun h => ?_⟩
+    have hx := sub h
+    have seed := oracle_seed hx
+    rw [ite_eq_right fail, Nat.add_zero]
+    exact ⟨rule.accepts hx seed, LinearIEEE.positive hx.1 hx.2 seed⟩
   exact ⟨fun x => Classical.choose (pick x),
     fun x h => (Classical.choose_spec (pick x) h).1,
     fun x h => (Classical.choose_spec (pick x) h).2⟩
+
+/-- Every subset of the 767 probes can be exactly the failure set of
+a deterministic function obeying the seed bound everywhere. -/
+theorem patterns (fails : Word → Bool) (inside : ∀ x, fails x → x.toNat ∈ probes) :
+    ∃ d : Device, Accurate Positive d ∧ ∀ x : Word, Positive x.toNat →
+      (lane x (d x)).toNat + (if fails x then 1 else 0) = direct x.toNat :=
+  original.patterns (fun h => h) all_cover fails inside
 
 theorem nonvacuous : ∃ d : Device, Accurate Positive d ∧ Correct Positive d := by
   obtain ⟨d, acc, eq⟩ := patterns (fun _ => false) (by simp)
@@ -290,17 +388,24 @@ theorem nonvacuous : ∃ d : Device, Accurate Positive d ∧ Correct Positive d 
 
 /-- A single seed can cause an error at x while preserving *every*
 raw seed observation on other words, even outside the domain. -/
-theorem perturb {domain : Nat → Prop} {d : Device} {x : Word}
-    (acc : Accurate domain d) (hit : x.toNat ∈ probes) :
-    ∃ e : Device, Accurate domain e ∧ (∀ y, y ≠ x → e y = d y) ∧
+theorem Contract.perturb (rule : Contract R bad) {domain : Nat → Prop} {d : Device} {x : Word}
+    (acc : AccurateFor R domain d) (hx : Positive x.toNat)
+    (listed : coefficient (reduce x.toNat) ∈ bad.map Prod.fst) :
+    ∃ e : Device, AccurateFor R domain e ∧ (∀ y, y ≠ x → e y = d y) ∧
       (lane x (e x)).toNat + 1 = direct x.toNat := by
-  obtain ⟨g, seed, bad⟩ := (alternatives hit).1
+  obtain ⟨g, seed, bad⟩ := rule.failure hx listed
   let e : Device := fun y => if y = x then g else d y
   refine ⟨e, ?_, fun y ne => ite_eq_right ne, by simpa [e] using bad⟩
   intro y hy
   by_cases same : y = x
   · simpa [e, same] using seed
   · simpa [e, same] using acc y hy
+
+theorem perturb {domain : Nat → Prop} {d : Device} {x : Word}
+    (acc : Accurate domain d) (hit : x.toNat ∈ probes) :
+    ∃ e : Device, Accurate domain e ∧ (∀ y, y ≠ x → e y = d y) ∧
+      (lane x (e x)).toNat + 1 = direct x.toNat :=
+  original.perturb acc ((all_cover _).mp hit).1 ((all_cover _).mp hit).2
 
 /-- Dropping any one probe leaves a device that passes every other
 input in the domain yet fails on the omitted word alone. -/
@@ -317,51 +422,53 @@ theorem indispensable {x : Word} (hit : x.toNat ∈ probes) :
     exact ok y hy
 
 /-- A test list qualifies all deterministic devices on a stated domain. -/
-def Sufficient (domain : Nat → Prop) (tests : List Nat) : Prop :=
-  ∀ d : Device, Accurate domain d → check tests d → Correct domain d
+def SufficientFor (R : Word → Word → Prop) (domain : Nat → Prop) (tests : List Nat) : Prop :=
+  ∀ d : Device, AccurateFor R domain d → check tests d → Correct domain d
 
-private theorem minimal {domain : Nat → Prop} {suite tests : List Nat}
-    (sub : ∀ {n}, domain n → Positive n)
-    (cover : ∀ n, n ∈ suite ↔ domain n ∧ reduce n ∈ representatives)
-    (valid : ∀ n ∈ tests, domain n) : Sufficient domain tests ↔ suite ⊆ tests := by
+def Sufficient (domain : Nat → Prop) (tests : List Nat) := SufficientFor Seed domain tests
+
+theorem Contract.sufficient_iff (rule : Contract R bad) {domain : Nat → Prop}
+    {suite tests : List Nat} (sub : ∀ {n}, domain n → Positive n)
+    (cover : Covers bad domain suite) (valid : ∀ n ∈ tests, domain n) :
+    SufficientFor R domain tests ↔ suite ⊆ tests := by
   constructor
   · intro suff n mem
-    obtain ⟨hn, rep⟩ := (cover n).mp mem
+    obtain ⟨hn, _⟩ := (cover n).mp mem
     let x := BitVec.ofNat 32 n
     have xn : x.toNat = n := fits (sub hn)
     have dx : domain x.toNat := by rwa [xn]
-    have hit : x.toNat ∈ probes := by rw [xn, all_cover]; exact ⟨sub hn, rep⟩
-    obtain ⟨d, acc, eq⟩ := indispensable hit
+    obtain ⟨d, acc, eq⟩ := rule.patterns sub cover (fun y => decide (y = x)) (by
+      intro y same
+      rw [of_decide_eq_true same, xn]
+      exact mem)
     apply Classical.byContradiction
     intro absent
     have ok : check tests d := by
       apply List.all_eq_true.mpr
       intro m hm
       let y := BitVec.ofNat 32 m
-      have pos := sub (valid m hm)
-      have ym : y.toNat = m := fits pos
+      have ym : y.toNat = m := fits (sub (valid m hm))
       have ne : y ≠ x := by
         intro same
         rw [same, xn] at ym
         exact absent (ym ▸ hm)
-      have right := eq y (by rwa [ym])
-      rw [ite_eq_right ne, Nat.add_zero, ym] at right
+      have right := eq y (by rw [ym]; exact valid m hm)
+      simp only [decide_eq_true_eq, ite_eq_right ne, Nat.add_zero, ym] at right
       exact decide_eq_true right
-    have right := suff d (fun y hy => acc y (sub hy)) ok x dx
-    have wrong := eq x (sub dx)
-    rw [ite_eq_left rfl, right] at wrong
-    omega
+    have right := suff d acc ok x dx
+    have wrong := eq x dx
+    simp [right] at wrong
   · intro contains d acc ok
-    apply (qualify sub cover acc).mp
+    apply (rule.qualification sub cover acc).mp
     exact List.all_eq_true.mpr fun n hn => List.all_eq_true.mp ok n (contains hn)
 
 theorem sufficient_iff {tests : List Nat} (valid : ∀ n ∈ tests, Positive n) :
     Sufficient Positive tests ↔ probes ⊆ tests :=
-  minimal (fun h => h) all_cover valid
+  original.sufficient_iff (fun h => h) all_cover valid
 
 theorem normal_sufficient_iff {tests : List Nat} (valid : ∀ n ∈ tests, Normal n) :
     Sufficient Normal tests ↔ normals ⊆ tests :=
-  minimal normal_positive normal_cover valid
+  original.sufficient_iff normal_positive normal_cover valid
 
 theorem minimum {tests : List Nat} (valid : ∀ n ∈ tests, Positive n)
     (suff : Sufficient Positive tests) : 767 ≤ tests.length := by
