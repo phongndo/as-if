@@ -21,17 +21,21 @@ def stages(i: int, d: int) -> tuple[int, ...]:
     return x, total, inv_d, separate, mean, rms, inv, mul(x, inv)
 
 
-def check(program: list[str], d: int) -> bool:
+def outputs(program: list[str], d: int) -> memoryview:
     raw = subprocess.check_output([*program, "--sparse", str(d)])
     if len(raw) != d * BATCH * 4:
         raise ValueError(f"d={d} expected {d * BATCH} words, got {len(raw)} bytes")
-    got = memoryview(raw).cast("I")
+    return memoryview(raw).cast("I")
+
+
+def check(program: list[str], d: int) -> bool:
+    got = outputs(program, d)
     expected = array("I", [0]) * (d * BATCH)
     for b in range(BATCH):
         expected[b * d] = stages(b + 1, d)[-1]
     bad = [i for i, (a, b) in enumerate(zip(got, expected, strict=True)) if a != b]
     print(
-        f"d={d} errors={len(bad)}/{d * BATCH} sha256={hashlib.sha256(raw).hexdigest()}"
+        f"d={d} errors={len(bad)}/{d * BATCH} sha256={hashlib.sha256(got).hexdigest()}"
     )
     for idx in bad[:3]:
         i, j = divmod(idx, d)

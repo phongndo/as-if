@@ -715,8 +715,11 @@ gpu-explog-soft: $(EXPLOG_SPVS) build/test-vulkan-explog
 gpu-explog-bench: $(EXPLOG_SPVS) build/test-vulkan-explog
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-explog --bench build
 
-build/llm_softmax_pow2.spv: kernels/vulkan/llm_softmax_pow2.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
+LLM_SPIRV := tools/llm_spirv.py kernels/vulkan/rn32.spvinc kernels/targets.mk
+
+build/llm_%.spv: kernels/vulkan/llm_%.spvasm $(LLM_SPIRV) | build
+	python3 -B tools/llm_spirv.py $< >$@.s
+	spirv-as --target-env vulkan1.1 $@.s -o $@
 	spirv-val --target-env vulkan1.1 $@
 
 build/test-vulkan-llm-softmax: tests/kernels/vulkan_llm_softmax.c tests/kernels/vulkan_sync.h kernels/targets.mk | build
@@ -745,10 +748,6 @@ rmsnorm-text: proof build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesSq32 as_if_rmsnorm_sq32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 	python3 tools/check_text.py AsIf.X86.RMSNorm.bytesScale32 as_if_rmsnorm_scale32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
 
-build/llm_rmsnorm_32.spv: kernels/vulkan/llm_rmsnorm_32.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
-
 build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/cross/rms_rows.h tests/kernels/vulkan_sync.h kernels/x86_64/llm_rmsnorm.h kernels/targets.mk | build
 	clang $(FLAGS) tests/kernels/vulkan_llm_rmsnorm.c -lvulkan -lm -o $@
 
@@ -756,9 +755,11 @@ build/test-vulkan-llm-rmsnorm: tests/kernels/vulkan_llm_rmsnorm.c tests/cross/rm
 check: gpu-rmsnorm-soft
 gpu-rmsnorm-soft: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
 	VK_DRIVER_FILES=$(call ICD,lvp) ./build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv --soft
+	VK_DRIVER_FILES=$(call ICD,lvp) python3 -B tests/cross/rms_rows.py build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv --soft
 
 gpu-rmsnorm: build/llm_rmsnorm_32.spv build/test-vulkan-llm-rmsnorm
 	VK_DRIVER_FILES=$(call ICD,radeon) ./build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv
+	VK_DRIVER_FILES=$(call ICD,radeon) python3 -B tests/cross/rms_rows.py build/test-vulkan-llm-rmsnorm build/llm_rmsnorm_32.spv
 
 build/quantdot_vnni-x86_64.o: kernels/x86_64/quantdot_vnni.S kernels/targets.mk | build
 	clang -c $< -o $@
@@ -774,10 +775,6 @@ llm-quantdot: build/test-llm-quantdot
 
 quantdot-text: proof build/quantdot_vnni-x86_64.o build/test-llm-quantdot
 	python3 tools/check_text.py AsIf.X86.QuantDot.bytes as_if_vnni_dot64_loop build/quantdot_vnni-x86_64.o build/test-llm-quantdot
-
-build/llm_q4_q8.spv: kernels/vulkan/llm_q4_q8.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
 
 build/test-vulkan-llm-q4-q8: tests/kernels/vulkan_llm_q4_q8.c tests/kernels/vulkan_sync.h kernels/x86_64/llm_quantdot.h kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/vulkan_llm_q4_q8.c -lvulkan -lm -o $@
@@ -797,22 +794,6 @@ build/test-llm-transformer: tests/kernels/llm_transformer.c kernels/x86_64/llm_t
 check: llm-transformer
 llm-transformer: build/test-llm-transformer
 	./build/test-llm-transformer
-
-build/llm_e8m0_quant.spv: kernels/vulkan/llm_e8m0_quant.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
-
-build/llm_mha_pow2.spv: kernels/vulkan/llm_mha_pow2.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
-
-build/llm_vec_add.spv: kernels/vulkan/llm_vec_add.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
-
-build/llm_swiglu.spv: kernels/vulkan/llm_swiglu.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
 
 TF_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_mha_pow2.spv build/llm_vec_add.spv build/llm_swiglu.spv
 
@@ -834,14 +815,6 @@ build/test-llm-autoreg: tests/kernels/llm_autoreg.c kernels/x86_64/llm_transform
 check: llm-autoreg
 llm-autoreg: build/test-llm-autoreg
 	./build/test-llm-autoreg
-
-build/llm_rope_kv.spv: kernels/vulkan/llm_rope_kv.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
-
-build/llm_mha_causal.spv: kernels/vulkan/llm_mha_causal.spvasm kernels/targets.mk | build
-	spirv-as --target-env vulkan1.1 $< -o $@
-	spirv-val --target-env vulkan1.1 $@
 
 AR_SPV := build/llm_rmsnorm_32.spv build/llm_e8m0_quant.spv build/llm_q4_q8.spv build/llm_rope_kv.spv build/llm_mha_causal.spv build/llm_vec_add.spv build/llm_swiglu.spv
 

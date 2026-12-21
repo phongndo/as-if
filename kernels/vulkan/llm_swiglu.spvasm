@@ -1,6 +1,5 @@
-; Vulkan 1.1 / SPIR-V 1.3 compute shader: Bit-Exact Polynomial SwiGLU Gate.
-; out[i] = (gate[i] * asif_sigmoid_poly(gate[i])) * up[i] (NoContraction), LocalSize 64.
-; Matches Zen 5, Apple M5 Pro ARM64, and Apple Metal 4 GPU bit-for-bit (0 vendor exp() calls!).
+; (gate * sigmoid_poly(gate)) * up. One element per invocation.
+; Round the reciprocal of the polynomial denominator separately.
                OpCapability Shader
         %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
@@ -23,12 +22,18 @@
                OpDecorate %pvar DescriptorSet 0
                OpDecorate %pvar Binding 3
                OpDecorate %pvar NonWritable
+               OpDecorate %p23 NoContraction
+               OpDecorate %p45 NoContraction
+               OpDecorate %p67 NoContraction
+               OpDecorate %p47 NoContraction
+               OpDecorate %p27 NoContraction
+               OpDecorate %p17 NoContraction
+               OpDecorate %pv NoContraction
                OpDecorate %y NoContraction
                OpDecorate %yph NoContraction
                OpDecorate %r NoContraction
                OpDecorate %f2 NoContraction
                OpDecorate %e_p1 NoContraction
-               OpDecorate %sig_p NoContraction
                OpDecorate %silu NoContraction
                OpDecorate %res NoContraction
        %void = OpTypeVoid
@@ -66,6 +71,8 @@
          %f1 = OpConstant %f32 1.0
         %f88 = OpConstant %f32 88.0
       %fm25  = OpConstant %f32 -25.0
+
+; @include rn32.spvinc
 
        %main = OpFunction %void None %fn
       %entry = OpLabel
@@ -125,7 +132,7 @@
          %pv = OpExtInst %f32 %ext Fma %p17 %r %f1
          %ev = OpExtInst %f32 %ext Ldexp %pv %ni
        %e_p1 = OpFAdd %f32 %f1 %ev
-      %sig_p = OpFDiv %f32 %f1 %e_p1
+      %sig_p = OpFunctionCall %f32 %rn_reciprocal %e_p1
                OpStore %sig_v %sig_p
                OpBranch %sig_lo_done
 

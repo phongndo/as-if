@@ -1,6 +1,4 @@
-; Vulkan 1.1 / SPIR-V 1.3 compute shader: Bit-Exact RoPE(pos) + Live KV-Cache Append.
-; Pure IEEE-754 Cody-Waite sincos (ZERO vendor sin/cos calls) + NoContraction!
-; 1 workgroup of 32 threads (pairs j=0..31) per head (dispatch n_heads x 1 x 1).
+; RoPE and KV append. Polynomial sine and cosine, 32 pairs per head.
                OpCapability Shader
         %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
@@ -31,6 +29,13 @@
                OpDecorate %pvar DescriptorSet 0
                OpDecorate %pvar Binding 5
                OpDecorate %pvar NonWritable
+               OpDecorate %p23 NoContraction
+               OpDecorate %p45 NoContraction
+               OpDecorate %p67 NoContraction
+               OpDecorate %p47 NoContraction
+               OpDecorate %p27 NoContraction
+               OpDecorate %p17 NoContraction
+               OpDecorate %pv NoContraction
                OpDecorate %y_f NoContraction
                OpDecorate %yph NoContraction
                OpDecorate %rf NoContraction

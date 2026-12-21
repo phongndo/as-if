@@ -30,15 +30,35 @@
                OpDecorate %pvar DescriptorSet 0
                OpDecorate %pvar Binding 4
                OpDecorate %pvar NonWritable
+               OpDecorate %p23 NoContraction
+               OpDecorate %p45 NoContraction
+               OpDecorate %p67 NoContraction
+               OpDecorate %p47 NoContraction
+               OpDecorate %p27 NoContraction
+               OpDecorate %p17 NoContraction
+               OpDecorate %pv NoContraction
+               OpDecorate %sa0 NoContraction
+               OpDecorate %sa1 NoContraction
+               OpDecorate %sa2 NoContraction
+               OpDecorate %sa3 NoContraction
+               OpDecorate %sa4 NoContraction
+               OpDecorate %sa5 NoContraction
+               OpDecorate %sa6 NoContraction
+               OpDecorate %sa7 NoContraction
+               OpDecorate %sb0 NoContraction
+               OpDecorate %sb1 NoContraction
+               OpDecorate %sb2 NoContraction
+               OpDecorate %sb3 NoContraction
+               OpDecorate %sc0 NoContraction
+               OpDecorate %sc1 NoContraction
+               OpDecorate %cs_v NoContraction
                OpDecorate %dp NoContraction
                OpDecorate %rs NoContraction
-               OpDecorate %sc_raw NoContraction
                OpDecorate %sc NoContraction
                OpDecorate %t_sc NoContraction
                OpDecorate %tph NoContraction
                OpDecorate %rf NoContraction
                OpDecorate %f2 NoContraction
-               OpDecorate %inv_den NoContraction
                OpDecorate %out_v NoContraction
                OpDecorate %mv NoContraction
                OpDecorate %oa0 NoContraction
@@ -145,6 +165,7 @@
    %sd_fracs = OpConstant %u32 0x007fffff
    %sd_lead  = OpConstant %u32 0x00800000
     %fn_s2d  = OpTypeFunction %f32 %f32 %s32
+; @include rn32.spvinc
   %scale2d   = OpFunction %f32 None %fn_s2d
       %sx    = OpFunctionParameter %f32
       %ss    = OpFunctionParameter %s32
@@ -650,7 +671,7 @@
   %cloop_end = OpLabel
     %fin_den = OpLoad %f32 %den_v
     %fin_acc = OpLoad %f32 %acc_v
-    %inv_den = OpFDiv %f32 %f1 %fin_den
+    %inv_den = OpFunctionCall %f32 %rn_reciprocal %fin_den
       %out_v = OpFMul %f32 %fin_acc %inv_den
       %out_p = OpAccessChain %f32p %obuf %u0 %ql_idx
                OpStore %out_p %out_v

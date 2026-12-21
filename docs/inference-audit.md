@@ -389,3 +389,41 @@ word with their original arithmetic. This grid exercises inexact
 roots, reciprocals and means. It leaves nontrivial summation and the
 full range of exponents to separate tests.
 [Replay](running.md#sparse-rmsnorm).
+
+### Separate square root and reciprocal
+
+The current [shader library](../kernels/vulkan/rn32.spvinc) uses 32-bit
+integer operations on the input word. Let a positive finite x be
+`m·2^(E−182)`, with `2^23 ≤ m < 2^24`. E is the normalized biased
+exponent plus 32, including for subnormals. Reciprocal exchanges
+signed zeros and signed infinities, retaining sign. Square root
+preserves both zeros and +∞. Both return canonical quiet NaN on NaN
+or invalid inputs. Flags are unobserved.
+
+* Reciprocal. For E from 31 through 284, divide `2^47` by m and
+  round the quotient to nearest, then add `(284−E) << 23`. A carry
+  into exponent 255 produces infinity. E below 31 always overflows.
+  For E of 285 or 286, divide `2^46` or `2^45` by m to round once
+  in units of `2^-149`. There are no half ties. An odd multiple of
+  m cannot equal a power of two that large. Three divisions suffice
+  by appending two zero bytes after an initial 32-bit dividend.
+* Square root. Let `p = (E + 95) mod 2` and `N = m << (23 + p)`.
+  Restoring two bits at a time yields `q² + r = N`, `0 ≤ r ≤ 2q`.
+  For a next digit d in [0,3], compare `4r+d` to `4q+1` to decide
+  between `2q` and `2q+1`. Increment the final q exactly when
+  `r > q`, since `(q+1/2)² = q²+q+1/4`. Pack with biased exponent
+  `floor((E+95)/2)`. The smallest nonzero result is normal.
+
+[The assembler step](../tools/llm_spirv.py) shares these operations
+across RMSNorm, online attention, softmax and SwiGLU. It checks the
+rounding decorations, including the reductions in attention. The
+GLSL FMA behavior still needs driver-specific verification.
+
+**Reproduced under stated assumptions** after the repair on z.
+The assembled RMSNorm SHA-256 is
+`2fe2d3f98f868e5cc85bebf7ef26a9af0354a1ca0c22d945036d341de7cf3dd1`.
+The three sparse grids matched on RADV and llvmpipe. The RADV replay
+matched all prompt, token and stride cases above (15,570,498 compact
+output words per stride policy). This only demonstrates agreement
+for these cases and this implementation. It does not give a
+correct-rounding guarantee for the model or a throughput result.

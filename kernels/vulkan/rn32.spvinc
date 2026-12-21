@@ -1,0 +1,154 @@
+; Shared SPIR-V 1.3 functions for the inference shaders.
+; Returns RN-even words, canonical quiet NaN on NaN or invalid input.
+; Sign-preserving reciprocal and sqrt(-0). No floating-point flags.
+; Requires %ext (GLSL.std.450), %bool, %u32 and %f32.
+; Normalize to (significand, biased exponent + 32).
+%rn_unary = OpTypeFunction %f32 %f32
+%rn_pair = OpTypeStruct %u32 %u32
+%rn_norm_t = OpTypeFunction %rn_pair %u32
+%rn_0 = OpConstant %u32 0
+%rn_1 = OpConstant %u32 1
+%rn_2 = OpConstant %u32 2
+%rn_7 = OpConstant %u32 7
+%rn_8 = OpConstant %u32 8
+%rn_16 = OpConstant %u32 16
+%rn_23 = OpConstant %u32 23
+%rn_24 = OpConstant %u32 24
+%rn_30 = OpConstant %u32 30
+%rn_31 = OpConstant %u32 31
+%rn_32 = OpConstant %u32 32
+%rn_95 = OpConstant %u32 95
+%rn_284 = OpConstant %u32 284
+%rn_hidden = OpConstant %u32 8388608
+%rn_mask = OpConstant %u32 8388607
+%rn_abs = OpConstant %u32 2147483647
+%rn_sign = OpConstant %u32 2147483648
+%rn_inf = OpConstant %u32 2139095040
+%rn_nan = OpConstant %u32 2143289344
+
+%rn_normalize = OpFunction %rn_pair None %rn_norm_t
+%rn_mag = OpFunctionParameter %u32
+%rn_begin = OpLabel
+%rn_e0 = OpShiftRightLogical %u32 %rn_mag %rn_23
+%rn_frac = OpBitwiseAnd %u32 %rn_mag %rn_mask
+%rn_sub = OpIEqual %bool %rn_e0 %rn_0
+%rn_ft = OpBitwiseOr %u32 %rn_frac %rn_1
+%rn_msb = OpExtInst %u32 %ext FindUMsb %rn_ft
+%rn_diff = OpISub %u32 %rn_23 %rn_msb
+%rn_shift = OpSelect %u32 %rn_sub %rn_diff %rn_0
+%rn_m0 = OpShiftLeftLogical %u32 %rn_frac %rn_shift
+%rn_m = OpBitwiseOr %u32 %rn_m0 %rn_hidden
+%rn_e1 = OpSelect %u32 %rn_sub %rn_1 %rn_e0
+%rn_e2 = OpIAdd %u32 %rn_e1 %rn_32
+%rn_e = OpISub %u32 %rn_e2 %rn_shift
+%rn_me = OpCompositeConstruct %rn_pair %rn_m %rn_e
+OpReturnValue %rn_me
+OpFunctionEnd
+
+; Reciprocal. Divide 2^47 by m in three digits. Since r < m < 2^24,
+; the next input r << 8 fits. For biased exponents 253 and 254
+; reduce the dividend first to round directly on the subnormal grid.
+; A tie would require an odd multiple of m equal to a power of two.
+; m is at most 24 bits and the power is at least 46, ruling this out.
+%rn_reciprocal = OpFunction %f32 None %rn_unary
+%rc_x = OpFunctionParameter %f32
+%rc_begin = OpLabel
+%rc_u = OpBitcast %u32 %rc_x
+%rc_abs = OpBitwiseAnd %u32 %rc_u %rn_abs
+%rc_sign = OpBitwiseAnd %u32 %rc_u %rn_sign
+%rc_me = OpFunctionCall %rn_pair %rn_normalize %rc_abs
+%rc_m = OpCompositeExtract %u32 %rc_me 0
+%rc_e = OpCompositeExtract %u32 %rc_me 1
+%rc_large = OpExtInst %u32 %ext UMax %rc_e %rn_284
+%rc_scale = OpISub %u32 %rc_large %rn_284
+%rc_exp = OpISub %u32 %rc_large %rc_e
+%rc_n0 = OpShiftRightLogical %u32 %rn_sign %rc_scale
+%rc_q0 = OpUDiv %u32 %rc_n0 %rc_m
+%rc_t0 = OpIMul %u32 %rc_q0 %rc_m
+%rc_r0 = OpISub %u32 %rc_n0 %rc_t0
+%rc_n1 = OpShiftLeftLogical %u32 %rc_r0 %rn_8
+%rc_q1 = OpUDiv %u32 %rc_n1 %rc_m
+%rc_t1 = OpIMul %u32 %rc_q1 %rc_m
+%rc_r1 = OpISub %u32 %rc_n1 %rc_t1
+%rc_n2 = OpShiftLeftLogical %u32 %rc_r1 %rn_8
+%rc_q2 = OpUDiv %u32 %rc_n2 %rc_m
+%rc_t2 = OpIMul %u32 %rc_q2 %rc_m
+%rc_r2 = OpISub %u32 %rc_n2 %rc_t2
+%rc_hi = OpShiftLeftLogical %u32 %rc_q0 %rn_16
+%rc_mid = OpShiftLeftLogical %u32 %rc_q1 %rn_8
+%rc_top = OpBitwiseOr %u32 %rc_hi %rc_mid
+%rc_q = OpBitwiseOr %u32 %rc_top %rc_q2
+%rc_twice = OpShiftLeftLogical %u32 %rc_r2 %rn_1
+%rc_up = OpUGreaterThan %bool %rc_twice %rc_m
+%rc_inc = OpSelect %u32 %rc_up %rn_1 %rn_0
+%rc_result = OpIAdd %u32 %rc_q %rc_inc
+%rc_base = OpShiftLeftLogical %u32 %rc_exp %rn_23
+%rc_bits = OpIAdd %u32 %rc_base %rc_result
+%rc_over = OpULessThan %bool %rc_e %rn_31
+%rc_sat = OpSelect %u32 %rc_over %rn_inf %rc_bits
+%rc_inf = OpIEqual %bool %rc_abs %rn_inf
+%rc_finite = OpSelect %u32 %rc_inf %rn_0 %rc_sat
+%rc_signed = OpBitwiseOr %u32 %rc_sign %rc_finite
+%rc_nan = OpUGreaterThan %bool %rc_abs %rn_inf
+%rc_word = OpSelect %u32 %rc_nan %rn_nan %rc_signed
+%rc_value = OpBitcast %f32 %rc_word
+OpReturnValue %rc_value
+OpFunctionEnd
+; Sqrt. Shift in two bits per step from m << (23 + parity).
+; Prefix = q^2 + r, 0 <= r <= 2q. The next bit costs 4q + 1.
+; Since (q + 1/2)^2 = q^2 + q + 1/4, increment exactly for r > q.
+%rn_sqrt = OpFunction %f32 None %rn_unary
+%sq_x = OpFunctionParameter %f32
+%sq_begin = OpLabel
+%sq_u = OpBitcast %u32 %sq_x
+%sq_abs = OpBitwiseAnd %u32 %sq_u %rn_abs
+%sq_me = OpFunctionCall %rn_pair %rn_normalize %sq_abs
+%sq_m = OpCompositeExtract %u32 %sq_me 0
+%sq_e = OpCompositeExtract %u32 %sq_me 1
+%sq_plus = OpIAdd %u32 %sq_e %rn_95
+%sq_odd = OpBitwiseAnd %u32 %sq_plus %rn_1
+%sq_shift = OpIAdd %u32 %sq_odd %rn_7
+%sq_init = OpShiftLeftLogical %u32 %sq_m %sq_shift
+OpBranch %sq_loop
+%sq_loop = OpLabel
+%sq_i = OpPhi %u32 %rn_0 %sq_begin %sq_next %sq_step
+%sq_digits = OpPhi %u32 %sq_init %sq_begin %sq_digits2 %sq_step
+%sq_root = OpPhi %u32 %rn_0 %sq_begin %sq_root2 %sq_step
+%sq_rem = OpPhi %u32 %rn_0 %sq_begin %sq_rem2 %sq_step
+%sq_more = OpULessThan %bool %sq_i %rn_24
+OpLoopMerge %sq_end %sq_step None
+OpBranchConditional %sq_more %sq_body %sq_end
+%sq_body = OpLabel
+%sq_digit = OpShiftRightLogical %u32 %sq_digits %rn_30
+%sq_digits2 = OpShiftLeftLogical %u32 %sq_digits %rn_2
+%sq_r4 = OpShiftLeftLogical %u32 %sq_rem %rn_2
+%sq_n = OpBitwiseOr %u32 %sq_r4 %sq_digit
+%sq_q4 = OpShiftLeftLogical %u32 %sq_root %rn_2
+%sq_cost = OpBitwiseOr %u32 %sq_q4 %rn_1
+%sq_ok = OpUGreaterThanEqual %bool %sq_n %sq_cost
+%sq_used = OpSelect %u32 %sq_ok %sq_cost %rn_0
+%sq_rem2 = OpISub %u32 %sq_n %sq_used
+%sq_q2 = OpShiftLeftLogical %u32 %sq_root %rn_1
+%sq_one = OpSelect %u32 %sq_ok %rn_1 %rn_0
+%sq_root2 = OpBitwiseOr %u32 %sq_q2 %sq_one
+OpBranch %sq_step
+%sq_step = OpLabel
+%sq_next = OpIAdd %u32 %sq_i %rn_1
+OpBranch %sq_loop
+%sq_end = OpLabel
+%sq_hi = OpUGreaterThan %bool %sq_rem %sq_root
+%sq_inc = OpSelect %u32 %sq_hi %rn_1 %rn_0
+%sq_rounded = OpIAdd %u32 %sq_root %sq_inc
+%sq_exp = OpShiftRightLogical %u32 %sq_plus %rn_1
+%sq_bias = OpISub %u32 %sq_exp %rn_1
+%sq_base = OpShiftLeftLogical %u32 %sq_bias %rn_23
+%sq_bits = OpIAdd %u32 %sq_base %sq_rounded
+%sq_inf = OpIEqual %bool %sq_u %rn_inf
+%sq_sat = OpSelect %u32 %sq_inf %rn_inf %sq_bits
+%sq_bad = OpUGreaterThan %bool %sq_u %rn_inf
+%sq_value = OpSelect %u32 %sq_bad %rn_nan %sq_sat
+%sq_zero = OpIEqual %bool %sq_abs %rn_0
+%sq_word = OpSelect %u32 %sq_zero %sq_u %sq_value
+%sq_done = OpBitcast %f32 %sq_word
+OpReturnValue %sq_done
+OpFunctionEnd

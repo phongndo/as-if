@@ -597,3 +597,13 @@ mkdir -p build
 clang -fobjc-arc -O3 -fno-fast-math -ffp-contract=off -framework Foundation -framework Metal tests/kernels/metal_llm.m -o build/test-metal-llm
 python3 -B tests/cross/rms_rows.py build/test-metal-llm kernels/metal/asif_llm.metal
 ```
+
+After producing `build/old-rms.spvasm` above, replay all eight
+combinations on the AMD device and compare the current shader on both
+devices. The assembler helper expands `; @include rn32.spvinc` and
+leaves the standalone SPIR-V assembly at `build/llm_*.spv.s`.
+
+```sh
+VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" python3 -B tests/cross/rms_ablation.py
+make gpu-rmsnorm gpu-rmsnorm-soft
+```

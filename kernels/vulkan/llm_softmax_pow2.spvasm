@@ -1,8 +1,5 @@
-; Vulkan 1.1 compute shader: Scale-Invariant Power-of-Two Online Softmax.
-; Implements `AsIf.OnlineSoftmax.online_pow2_eq_twopass` with canonical C=16 tree
-; and exact IEEE-754 Estrin-Horner exp2f polynomial (NoContraction enforced).
-; Produces BIT-FOR-BIT IDENTICAL output (hash 5c53b4e5dc8cbbfc for N=2048) to
-; AMD Zen 5 AVX-512, Apple M5 Pro ARM64 CPU, and Apple M5 Pro 20-Core Metal 4 GPU!
+; Online softmax with polynomial exp2. The exactness of the reciprocal
+; does not imply correct rounding of the exponential or of the whole row.
                OpCapability Shader
          %ext = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
@@ -23,6 +20,13 @@
                OpDecorate %prm DescriptorSet 0
                OpDecorate %prm Binding 2
                OpDecorate %prm NonWritable
+               OpDecorate %p23 NoContraction
+               OpDecorate %p45 NoContraction
+               OpDecorate %p67 NoContraction
+               OpDecorate %p47 NoContraction
+               OpDecorate %p27 NoContraction
+               OpDecorate %p17 NoContraction
+               OpDecorate %pfv NoContraction
                OpDecorate %t NoContraction
                OpDecorate %tp5 NoContraction
                OpDecorate %f NoContraction
@@ -44,7 +48,6 @@
                OpDecorate %csum NoContraction
                OpDecorate %rsum_up NoContraction
                OpDecorate %rsum_dn NoContraction
-               OpDecorate %inv NoContraction
                OpDecorate %outv NoContraction
        %void = OpTypeVoid
          %fn = OpTypeFunction %void
@@ -105,6 +108,8 @@
         %uc3 = OpConstant %u32 0x3d635847
         %uc2 = OpConstant %u32 0x3e75fdf0
         %uc1 = OpConstant %u32 0x3f317218
+; @include rn32.spvinc
+
        %main = OpFunction %void None %fn
       %entry = OpLabel
       %warr  = OpVariable %pf16 Function
@@ -298,7 +303,7 @@
  %pass2_init = OpLabel
      %final_e = OpLoad %s32 %v_rune
      %final_s = OpLoad %f32 %v_rsum
-        %inv  = OpFDiv %f32 %f1 %final_s
+        %inv  = OpFunctionCall %f32 %rn_reciprocal %final_s
                OpStore %v_c %u0
                OpBranch %p2_head
     %p2_head = OpLabel
