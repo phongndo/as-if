@@ -38,6 +38,57 @@ class TrialTests(unittest.TestCase):
             {"ticks": 100, "foreign": 0.96, "peak": 0.95, "sibling": 0.01},
         )
 
+    def test_each_arm_must_write_every_call(self):
+        s = Session.__new__(Session)
+        s.cpu, s.exploratory, s.metadata = 0, True, {"runs": {}}
+        s.save = lambda: None
+        s.monitor = lambda: None
+        dst = Buffer(7)
+        expected = b"\0\x55\xaa\xffabc"
+
+        def attempt(fail_at, mode):
+            calls = 0
+
+            def clock(name, reps):
+                nonlocal calls
+                calls += 1
+                if calls != fail_at:
+                    dst.view[:] = expected
+                elif mode == "partial":
+                    dst.view[:-1] = expected[:-1]
+                elif mode == "invalid":
+                    dst.view[:] = expected
+                    return True
+                return 200000 * reps
+
+            s.pair(
+                "fake",
+                11,
+                "sim",
+                "input",
+                expected,
+                dst,
+                "base",
+                "candidate",
+                clock,
+                units=7,
+            )
+
+        # Preflight, calibration, warmup, first and last timed pair.
+        with patch("trial.os.sched_getaffinity", return_value={0}):
+            for when in (1, 2, 3, 4, 5, 6, 7, 8, 23, 24):
+                for mode, why in (
+                    ("empty", "at byte 0"),
+                    ("partial", "at byte 6"),
+                    ("invalid", "invalid time"),
+                ):
+                    with (
+                        self.subTest(when=when, mode=mode),
+                        self.assertRaisesRegex(ValueError, why),
+                    ):
+                        attempt(when, mode)
+            self.assertFalse(s.metadata["runs"])
+
     def test_pair_round_trip(self):
         # Synthetic clock; exercise the complete calibration, output check,
         # block numbering and serialization without actually timing anything.

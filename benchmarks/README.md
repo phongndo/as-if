@@ -44,6 +44,16 @@ it contains. For short jobs, batch enough iterations to dominate timer noise.
 Repeat with matched layout or relinking controls; record text size and the
 runtime of the optimization pass. Keep regressions and the raw timings.
 
+Starting after `c1695b51`, the [session driver](trial.py) poisons every
+output byte before each call, including calibration, warmup and timed
+blocks. Preparation, checking and hashing are outside the reported time.
+This touches the destination before both arms and can change cache
+residency relative to earlier studies. A complete write per call
+cannot establish the repetition count inside a call. Use separate
+translation units without LTO and check the loop in the linked timer.
+For a child-process timer, also validate the child's actual work.
+See the [omitted-work controls](../docs/verification-tiers.md#missing-measurements-and-reader-executions).
+
 **Analyze.** Supply one CSV per workload, layout, seed and machine. Include
 one row per block, with columns `block,baseline_ns,candidate_ns,baseline_hash,candidate_hash`.
 Use actual SHA-256 output digests. Store order, input ID and other metadata

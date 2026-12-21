@@ -294,28 +294,40 @@ class Session:
         if key in self.metadata["runs"]:
             raise ValueError(f"duplicate configuration {key}")
         names = [baseline, candidate]
+        # The other arm has the same expected output. A skipped call
+        # could inherit its entire result. Complement *every* byte,
+        # including zeros and padding, outside the measured region.
+        if not len(expected) or len(dst.view) != len(expected):
+            raise ValueError(f"{key} output extent")
+        expected = bytes(expected)
+        poison = expected.translate(bytes(reversed(range(256))))
         expected_hash = digest(expected)
-        for value, name in zip([0x55, 0xAA], names):
-            dst.clear(value)
-            measure(name, 1)
+
+        def checked(name, reps, phase):
+            dst.view[:] = poison
+            elapsed = measure(name, reps)
+            if type(elapsed) is not int or elapsed <= 0:
+                raise ValueError(f"{key} {name} invalid time in {phase}")
             if dst.view != expected:
-                i = next(
-                    i for i, (a, b) in enumerate(zip(dst.view, expected)) if a != b
-                )
+                i = next(i for i, b in enumerate(dst.view) if b != expected[i])
                 raise ValueError(
-                    f"{key} {name} at byte {i}: {dst.view[i]} != {expected[i]}"
+                    f"{key} {name} at byte {i}: {dst.view[i]} != {expected[i]} in {phase}"
                 )
+            return elapsed
+
+        for name in names:
+            checked(name, 1, "preflight")
         reps = 1
         goal = 150000 if self.exploratory else 500000
         while True:
-            fastest = min(measure(n, reps) for n in names)
+            fastest = min(checked(n, reps, "calibration") for n in names)
             if fastest >= goal:
                 break
             if fastest <= 0 or reps > (1 << 30):
                 raise ValueError("invalid calibration")
             reps *= min(64, max(2, int(goal * 1.2 / fastest)))
         for name in names:
-            measure(name, reps)
+            checked(name, reps, "warmup")
         rng = random.Random(f"{seed}:{key}")
         rows: list[dict[str, Any]] = []
         for block in range(9 if self.exploratory else 30):
@@ -325,7 +337,7 @@ class Session:
             rng.shuffle(order)
             times, hashes = [0, 0], ["", ""]
             for side in order:
-                times[side] = measure(names[side], reps)
+                times[side] = checked(names[side], reps, f"block {block}")
                 hashes[side] = digest(dst.view)
                 if hashes[side] != expected_hash:
                     raise ValueError(f"{key} output changed during block {block}")
