@@ -1,0 +1,32 @@
+{
+    "11/merged": [
+        36864,
+        "bff8d3f032f6eb289de4842a10f1430f2b75873fa3904b72757bbda70cead4f6",
+        "20fca3e1c0093f72861efabb48177fc2344ed93c311f4f3a5f5a3280f4d4414a"
+    ],
+    "11/mixed": [
+        294912,
+        "45cf047d5fc5481afcf13446d4d7defe657d07692651dfb8819f44c641ce3723",
+        "724b486242cbce6bb21c3ee57fae4818145195230fde464fd9eed2758bd23384"
+    ],
+    "29/merged": [
+        36864,
+        "5d773d8fd38a0fbe7c44022d091b9d08aeda6355eed569a42fd76f895c4c4374",
+        "47fc4f278ec734b09f09cb7475678721f887ca62cb39916669c250afeb8c7a48"
+    ],
+    "29/mixed": [
+        294912,
+        "e0f42a95130561d714535fa818f1d061faf5d603fe16fb38fd122720e33b4747",
+        "9400f9f6a647c1f221d3a3567b3f2855867d76afba68cde809b94e395feead2a"
+    ],
+    "47/merged": [
+        36864,
+        "87c74d48f8ce2acb35782c98c9b94eaffb50fccc3b2a0c46a3854888958150a9",
+        "1436b0f26d4e8e44a35cf814d7454194f89cc9e0e11dd81428dba488748f0fd3"
+    ],
+    "47/mixed": [
+        294912,
+        "a8a934011a92d1b71582cc77cbe041383eb18bed3f5acf8b2f7884a4ad9c12b7",
+        "c2e5549d2f9b2ea9e97f33f6fdd581f6d72403383d4e022cb772b51db692b94d"
+    ]
+}

@@ -88,6 +88,7 @@ evidence-bf16:
 evidence-inference:
 	python3 -BO benchmarks/nv_q8_evidence.py
 	python3 -BO benchmarks/mean_evidence.py
+	python3 -BO benchmarks/ordered_evidence.py
 	python3 -BO benchmarks/columns_evidence.py
 	python3 -BO benchmarks/projection.py
 	python3 -B benchmarks/greedy_evidence.py --verify docs/greedy-data.md
