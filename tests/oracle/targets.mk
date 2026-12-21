@@ -216,3 +216,11 @@ direct-correction: build/direct-root-integer
 	./$< >build/direct-correction.log
 	echo '8e49256cd7bb229f0fcaa0b40de6b07eeb79c0a32458dcd26240e5923a31edb4  build/direct-correction.log' | sha256sum -c -
 	tail -1 build/direct-correction.log
+
+build/direct-mpfr: $(ORACLE)/direct_mpfr.c $(ORACLE)/targets.mk Makefile | build
+	clang $(FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@
+
+.PHONY: direct-mpfr
+check: direct-mpfr
+direct-mpfr: build/direct-mpfr
+	./$<

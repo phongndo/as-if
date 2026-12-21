@@ -102,6 +102,10 @@ BY_TARGET = {
     "norm3-vectors": ("build/norm3.vectors: OK",),
     "norm3-scalar": ("norm3 simd=0 triples=105402 decisions=25714090 wrong=0",),
     "norm3-avx512": ("norm3 simd=1 triples=105402 decisions=25714090 wrong=0",),
+    "direct-mpfr": (
+        "x=3fed3230 g=3f3c0050 y=3f3c0ec6 z=3f3c0ec8 q=3f3c0ec9",
+        "MPFR inputs=16777216 min=5034742*2^-73 x=403a18e3 hard=51 seeds=380427 failures=1",
+    ),
     "direct-correction": (
         "build/direct-correction.log: OK",
         "direct correction inputs=16777216 errors[-2..2]=0,0,0,0,3",
