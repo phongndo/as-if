@@ -369,7 +369,13 @@ definitional equality. [BFOne.optimized_correct](../AsIf/Optimizations/BFOne/Vec
 also discharges the five unsigned no-wrap obligations in each optimized
 lane (three shifts, add and truncation), including when the wide result
 is a NaN. `bfone-replay` replays both generated modules with a fresh
-kernel. The parser, mapping to LLVM, poison and undef semantics, loop
+kernel. The inherited generators used anonymous examples. Those were
+checked only during elaboration and left both modules empty. The
+[reimport audit](../tests/llvm/AuditBFOne.lean) now requires the
+named direct and optimized statements, the mutation witnesses and
+their generated helpers in the right modules. It reruns the project
+axiom check for these declarations before replay. The parser, mapping
+to LLVM, poison and undef semantics, loop
 control, pointer arithmetic, aliasing, scheduling and backend remain
 outside these lane proofs.
 

@@ -9,9 +9,10 @@ open Lean
 -- The original generators emitted only examples. Lean checked them during
 -- elaboration, then discarded them, so all four modules replayed zero proofs.
 private def exactCertificates (env : Environment) (modName : Name)
-    (expected : List Name) (decls : Array ConstantInfo) : Bool :=
-  let some idx := env.getModuleIdx? modName | false
-  !expected.isEmpty && expected.length == decls.size &&
+    (expected : List Name) (decls : Array ConstantInfo) : Bool := Id.run do
+  let some idx := env.getModuleIdx? modName | return false
+  return !expected.isEmpty && expected.length == decls.size &&
+    (expected.all fun n => decls.any fun c => c.name == n) &&
     decls.all fun decl =>
       match decl with
       | .thmInfo thm => expected.contains thm.name && env.getModuleIdxFor? thm.name == some idx
@@ -29,7 +30,12 @@ run_cmd do
     (`CheckBFPackRow, [`CheckBFPackRow.direct_pair, `CheckBFPackRow.direct_lane,
       `CheckBFPackRow.optimized_pair, `CheckBFPackRow.optimized_lane])]
   let mut total := 0
-  for (modName, names) in modules do
+  for (modName, certs) in modules do
+    -- The pinned elaborator emits one helper for each mutation decided
+    -- in the kernel. Check its kind, owner and dependencies as well.
+    let helpers := certs.filterMap fun n =>
+      if n.toString.contains ".bad_" then some (n.str "_proof_1_1") else none
+    let names := certs ++ helpers
     let some idx := env.getModuleIdx? modName | throwError "missing module {modName}"
     let decls := env.header.moduleData[idx.toNat]!.constants
     unless exactCertificates env modName names decls do
@@ -45,6 +51,6 @@ run_cmd do
       for ax in ← collectAxioms decl.name do
         unless [`propext, `Classical.choice, `Quot.sound].contains ax do
           throwError "{decl.name} depends on {ax}"
-    total := total + decls.size
-    IO.println s!"{modName}: audited {decls.size} certificate theorems"
+    total := total + certs.length
+    IO.println s!"{modName}: audited {certs.length} certificates and {helpers.length} helpers"
   unless total == 17 do throwError "expected 17 BF16 certificates, got {total}"
