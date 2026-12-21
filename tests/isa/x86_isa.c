@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef void (*op_fn)(const void *a, const void *b, const void *c, void *out, uint64_t mask);
@@ -67,7 +68,11 @@ static void run_vec(const char *name, op_fn fn, const void *end,
     uint8_t out[64];
     memset(out, 0xaa, sizeof(out));
     fn(a, b, c, out, mask);
-    size_t code_len = (size_t)((const uint8_t *)end - (const uint8_t *)fn);
+    // Linked text symbols on ELF x86-64. Their C pointers do not refer
+    // to elements of the same array, so subtract their integer addresses.
+    uintptr_t start = (uintptr_t)fn, stop = (uintptr_t)end;
+    if (stop <= start || stop - start > 4096) exit(EXIT_FAILURE);
+    size_t code_len = (size_t)(stop - start);
     printf("%s %d %04llx ", name, out_bytes, (unsigned long long)mask);
     emit_hex((const uint8_t *)fn, code_len);
     putchar(' ');
@@ -402,5 +407,5 @@ int main(void) {
     run_vec("vpmulld", isa_vpmulld, isa_vpmulld_end,
             (const uint8_t *)s32_in, (const uint8_t *)f32_a, (const uint8_t *)f32_c, 0xffffu, 64);
 
-    return 0;
+    return fflush(stdout) != 0 || ferror(stdout);
 }

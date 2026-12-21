@@ -17,40 +17,46 @@ writing bespoke mini-decoders per kernel.
 
 ## Zen 5 Hardware Differential Validation
 
-`make x86-isa` builds [tests/isa/x86_isa.S](../tests/isa/x86_isa.S) and
-[tests/isa/x86_isa.c](../tests/isa/x86_isa.c), executes **206 assembled AVX-512
-micro-kernels** on physical Zen 5 hardware, and pipes the actual mapped code
-bytes and register outputs into [tests/isa/X86ISA.lean](../tests/isa/X86ISA.lean),
-which decodes every kernel with `AsIf.X86.ISA.decodeAt` and checks every output
-byte against `AsIf.X86.ISA.step`.
+[The retained capture](../tests/isa/zen5.vectors) came from a Ryzen 9
+9950X on z using the harness and assembly at `13bf30fa`, unchanged from
+`75a79f76`. A local rebuild with Clang 23.1.5 and the flags in
+[kernels/targets.mk](../kernels/targets.mk) reproduced every byte after
+the harness changed to subtract integer text addresses and check I/O.
+These are **206 observations across 134 distinct code sequences**.
+Four labels split into two pairs sharing one routine per pair. Most
+other repeats use two masks, including on unmasked instructions.
 
-Coverage across the 206 kernels (**9,364 output bytes, 206/206 bit-exact**):
-- FP32 & FP64 arithmetic (`vadd`, `vsub`, `vmul`, `vdiv`, `vsqrt`), all 4 FMA
-  forms (`213`/`231` `fmadd`, `fmsub`, `fnmadd`, `fnmsub`), `vmin`/`vmax`,
-  `vcvtps2pd`, `vcvtpd2ps`, and 256-bit `vmovups`.
-- EVEX embedded rounding (`{rn-sae}`, `{rd-sae}`, `{ru-sae}`, `{rz-sae}`) across
-  FP32 and FP64 `vadd`, `vsub`, `vmul`, `vdiv`, `vsqrt`, `vfmadd213`, and
-  narrowing `vcvtpd2ps`.
-- IEEE-754 rounding & conversion extensions: `vrndscaleps`/`vrndscalepd` (all 4
-  modes), `vcvtps2dq`/`vcvttps2dq`, `vcvtpd2dq`/`vcvttpd2dq`,
-  `vcvtdq2ps`/`vcvtdq2pd`, `vgetexpps`/`vgetexppd` (`logB`),
-  `vscalefps`/`vscalefpd` (`scaleB`), `vpermps`/`vpermpd`, and `vpmulld`.
-- 28 `vcmpps`/`vcmppd` predicates, merging & zeroing writemasks, scalar/GPR
-  broadcasts, INT32/INT64 SIMD (`vpadd`, `vpsub`, `vpand`, `vpor`, `vpxor`,
-  `vpsll`, `vpsrl`), and opmask ALU (`kand`, `kor`, `kxor`, `kandn`, `knot`,
-  `kmov`).
-- Adversarial lanes: `±0`, smallest/largest subnormals, `±Inf`, `qNaN`, `sNaN`,
-  signed NaN payloads, out-of-range int32 conversions (`0x80000000` sentinel),
-  extreme `scaleB` shifts, and exact Pythagorean halfway ties.
+* `make x86-isa-record` hashes the capture and compares every recorded
+  sequence with its linked ELF symbol through the associated end label.
+  It replays all observations on the model without executing AVX-512.
+  The [reader](../tests/isa/x86_capture.py) also submits malformed,
+  partial and corrupted streams and requires specific failures.
+* `make x86-isa` runs the [assembled code](../tests/isa/x86_isa.S)
+  through the [native harness](../tests/isa/x86_isa.c) again. Both
+  paths check all ordered input fields including actual code, mask and
+  widths against the fixed inventory. [Lean](../tests/isa/X86ISA.lean)
+  requires the first return to end the block and compares **9,364
+  output bytes** against execution of the decoded instructions before
+  return. The stored output is never used to predict the result.
 
-### Bug Caught by Hardware Validation
+Cases include FP32 and FP64 basic arithmetic, selected FMA variants,
+embedded rounding, conversions, comparisons, min/max, permutations,
+masked operations, shifts of the floating exponent, integer arithmetic
+and opmask logic. The exact inventory is in the capture. Earlier
+descriptions included integer SIMD shifts, integer bitwise operations,
+`kandn`, `knot` and GPR broadcasts absent from these instruction
+sequences. The inputs include infinities, subnormals, signed zeros,
+quiet and signaling NaNs. There is no exhaustive instruction, operand,
+fault, flag, address or scheduling coverage.
 
-Initial hardware testing immediately flagged a mismatch in `vsubps` on lane 12
-(`-Inf - +qNaN(0x7fc00009)`): Zen 5 hardware returned `0x7fc00009` while the
-initial Lean model returned `0xffc00009` because `fsub` had delegated to
-`fadd a (fneg b)`, flipping the NaN operand's sign bit. Fixing `fsub` and `fma`
-in [FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) to run `nan2`/`nan3` on the
-un-negated inputs brought all 144 kernels to 100% bit-exact agreement.
+### Subtraction and the NaN sign
+
+The inherited report describes an early implementation that negated
+the second operand before propagating NaNs in subtraction. The capture
+allows this case to be checked directly. In lane 12 of `vsubps`,
+`ff800000 − 7fc00009` produced `7fc00009` on the 9950X.
+[FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) agrees. Injecting the
+old wrong output `ffc00009` must produce a model mismatch.
 
 ## End-to-End ELF Machine-Code Proofs Built on `AsIf.X86.ISA`
 

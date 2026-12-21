@@ -22,7 +22,10 @@ private def parseHexBytes (s : String) : Option (List Byte) := do
   go cs
 
 private def loadBytes (base : Nat) (bs : List Byte) (m : Memory) : Memory :=
-  (List.zipIdx bs).foldl (fun mem (b, i) => writeByte mem (base + i) b) m
+  -- One lookup per buffer. Layering a closure per byte made each
+  -- simulated vector read traverse almost the entire fixture.
+  let a := bs.toArray
+  fun i => if h : base ≤ i ∧ i - base < a.size then a[i-base]'h.2 else m i
 
 private def dumpBytes (m : Memory) (base n : Nat) : List Byte :=
   (List.range n).map fun i => m (base + i)
@@ -38,11 +41,17 @@ def main : IO Unit := do
   let stdin ← IO.getStdin
   let mut count := 0
   let mut totalBytes := 0
-  repeat do
-    let line ← stdin.getLine
-    let line := line.trimAscii.toString
-    if line.isEmpty then break
+  -- The pinned fields select the cases, never the prediction. In
+  -- particular one repeated observation cannot stand in for a missing one.
+  let inventory ← IO.FS.lines "tests/isa/zen5.vectors"
+  unless inventory.size = 206 do throw <| IO.userError "wrong inventory size"
+  for record in inventory do
+    let raw ← stdin.getLine
+    unless raw.endsWith "\n" do throw <| IO.userError s!"short stream at {count}"
+    let line := (raw.dropEnd 1).toString
     let parts := line.splitOn " "
+    unless parts.take 7 = (record.splitOn " ").take 7 do
+      throw <| IO.userError s!"wrong instruction case at {count}"
     if parts.length ≠ 8 then
       throw <| IO.userError s!"malformed line ({parts.length} fields): {line}"
     let name := parts[0]!
@@ -54,6 +63,11 @@ def main : IO Unit := do
     let some inB := parseHexBytes parts[5]! | throw <| IO.userError s!"bad inB: {name}"
     let some inC := parseHexBytes parts[6]! | throw <| IO.userError s!"bad inC: {name}"
     let some expected := parseHexBytes parts[7]! | throw <| IO.userError s!"bad expected: {name}"
+    unless inA.length = 64 ∧ inB.length = 64 ∧ inC.length = 64 ∧
+        maskBytes.length = 2 ∧ outBytes ∈ [2,32,64] ∧ expected.length = outBytes do
+      throw <| IO.userError s!"wrong field width in {name}"
+    unless code.getLast? = some 0xc3 ∧ (decodeAt code.dropLast 0).isNone do
+      throw <| IO.userError s!"code must end at first ret for {name}"
     let some (ops, term) := decodeAt code 0
       | throw <| IO.userError s!"decodeAt failed for {name}: {parts[3]!}"
     if term ≠ .ret then
@@ -64,11 +78,10 @@ def main : IO Unit := do
     let baseOut := 0x40000
     let baseSp := 0x50000
     let initMem : Memory :=
-      let m0 : Memory := fun _ => BitVec.ofNat 8 0xaa
+      let m0 := writeQ (fun _ => BitVec.ofNat 8 0xaa) baseSp (BitVec.ofNat 64 0xdeadbeefcafebabe)
       let m1 := loadBytes baseA inA m0
       let m2 := loadBytes baseB inB m1
-      let m3 := loadBytes baseC inC m2
-      writeQ m3 baseSp (BitVec.ofNat 64 0xdeadbeefcafebabe)
+      loadBytes baseC inC m2
     let initCore : Core := {
       reg := fun r =>
         if r = rdi then BitVec.ofNat 64 baseA
@@ -91,4 +104,6 @@ def main : IO Unit := do
         s!"MISMATCH in {name} (mask={parts[2]!}):\n  hw  = {hexOfBytes expected}\n  isa = {hexOfBytes actual}"
     count := count + 1
     totalBytes := totalBytes + outBytes
-  IO.println s!"x86-isa: {count} decoded AVX-512 kernels ({totalBytes} output bytes) matched Zen 5 hardware bit-for-bit"
+  unless (← stdin.getLine).isEmpty do throw <| IO.userError "extra observations"
+  unless count = 206 ∧ totalBytes = 9364 do throw <| IO.userError "wrong coverage"
+  IO.println s!"x86-isa: {count} observations, {totalBytes} output bytes matched the model"

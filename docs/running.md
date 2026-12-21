@@ -45,6 +45,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | Packed conversion and fast paths | `make packed packed-all` |
 | Compiler lowering | `make lowering` |
 | Object and shader hashes | `make artifacts` |
+| Linked instruction bytes and archived Zen 5 outputs, no AVX-512 execution | `make x86-isa-record` |
 | Instruction model against hardware | `make x86-isa` |
 | Cross-assembly and compiler output | `make multiarch-text multiarch-codegen df-rsqrt-text arm64-sdot-text riscv-rvv-text` |
 | Replay recorded benchmark evidence | `make evidence` |

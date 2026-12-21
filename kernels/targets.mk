@@ -493,8 +493,12 @@ hypot-text: proof build/hypot_lt-x86_64.o build/hypot_cr-x86_64.o build/test-hyp
 build/x86-isa: tests/isa/x86_isa.c tests/isa/x86_isa.S kernels/targets.mk | build
 	clang $(FLAGS) -mavx512f -mavx512vl -mavx512bw -mavx512dq $< tests/isa/x86_isa.S -o $@
 
+.PHONY: x86-isa-record
+x86-isa-record: proof build/x86-isa
+	python3 -BO tests/isa/x86_capture.py build/x86-isa
+
 x86-isa: proof build/x86-isa
-	./build/x86-isa | lake env lean --run tests/isa/X86ISA.lean
+	python3 -BO tests/isa/x86_capture.py build/x86-isa --execute
 DOT_TILES := build/dot-x86_64.o build/dot-narrow.o
 DOT_HEADERS := kernels/x86_64/dot.h tests/kernels/live.h tests/kernels/dot_text.h
 DOT_DEPS := tests/kernels/dot.c tests/kernels/dot_reference.h $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
