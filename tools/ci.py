@@ -79,7 +79,11 @@ KERNELS = {
         for family in ("hypot", "cbrt", "explog", "actgate")
     ),
 }
-TRACE = re.compile(r"^\S+:\d+: update target '([^']+)'")
+# Ubuntu 24.04's system Make 4.3 describes a phony target with no
+# prerequisites differently from the pinned Make 4.4.1 in the Nix jobs.
+TRACE = re.compile(
+    r"^\S+:\d+: (?:update target '([^']+)' due to: .+|target '([^']+)' does not exist)$"
+)
 OPTIONAL_MODEL = (
     "[4/4] Real 30L SmolLM2 skipped (no ",
     "SmolLM2-135M GGUF not found at ",
@@ -322,7 +326,7 @@ def validate(lines, required, receipts):
             records.append(line)
         line = line.strip()
         if match := TRACE.match(line):
-            current = match[1]
+            current = match[1] or match[2]
             seen[current] += 1
         elif line in BY_TARGET.get(current, ()):
             target_lines[current, line] += 1

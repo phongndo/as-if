@@ -74,18 +74,31 @@ assembly:
         args, required, marks = ci.plan("unit", {}, [])
         self.assertEqual(args, ["bench-test"])
         with contextlib.redirect_stdout(io.StringIO()):
-            ci.validate([unit, cmd, done], required, marks)
-            for bad in (
-                [":"],
-                ["true"],
-                [cmd],
-                [done],
-                [cmd, other, done],
-                [cmd, done, done],
-                [cmd, done, ignored],
+            noble = "Makefile:67: target 'bench-test' does not exist\n"
+            for trace in (unit, noble):
+                ci.validate([trace, cmd, done], required, marks)
+                for bad in (
+                    [":"],
+                    ["true"],
+                    [cmd],
+                    [done],
+                    [cmd, other, done],
+                    [cmd, done, ignored],
+                    [cmd, done, noble],
+                    [cmd, done, done],
+                ):
+                    with (
+                        self.subTest(trace=trace, bad=bad),
+                        self.assertRaises(ValueError),
+                    ):
+                        ci.validate([trace, *bad], required, marks)
+            for malformed in (
+                noble.replace("does not exist", ""),
+                noble.replace("target", "update target"),
+                unit.replace("update ", ""),
             ):
-                with self.subTest(bad=bad), self.assertRaises(ValueError):
-                    ci.validate([unit, *bad], required, marks)
+                with self.assertRaises(ValueError):
+                    ci.validate([malformed, cmd, done], required, marks)
             # Count same-looking summaries under their own driver.
             a, b = "oracle-scalar-regression", "oracle-vector-regression"
             records = [

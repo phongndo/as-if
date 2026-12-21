@@ -517,3 +517,17 @@ misattributed output. Expanded variable values, the full graph of
 ordinary file targets and every internal branch of each test are
 outside the recipe checks. A pinned command can still execute a
 defective test.
+
+### System Make on the unit runner
+
+At `1fbd71b2`, `python3 -BOu tools/ci.py unit` ran every test but
+rejected the final trace on GNU Make 4.3. Reproduced on z using the
+Ubuntu 24.04 amd64 executable from `make 4.3-4.1build2`, package SHA-256
+`1fe6a815b56c7b6e9ce4086a363f09444bbd0a0d30e230c453d0b78e44b57a99`.
+The unit job uses the system Make. Compare `LC_ALL=C make --trace -n bench-test`
+under that version and the pinned 4.4.1. For this phony target without
+prerequisites the former reports `target 'bench-test' does not exist`
+and the latter reports `update target 'bench-test' due to: target is .PHONY`.
+The reader accepts both complete records. The same driver and completion
+checks apply to both. Both unit invocations passed locally after the
+change. This did not execute the hosted workflow.
