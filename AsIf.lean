@@ -198,6 +198,7 @@ import AsIf.Optimizations.CappedGrid
 import AsIf.Optimizations.OrderDistance
 import AsIf.Optimizations.OrderedMean
 import AsIf.Optimizations.SquareMean
+import AsIf.Optimizations.MeanRank
 import AsIf.Optimizations.ReciprocalGap
 import AsIf.Optimizations.ReciprocalPower
 import AsIf.Optimizations.ReciprocalUpper

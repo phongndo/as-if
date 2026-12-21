@@ -51,7 +51,7 @@ private theorem div_order (f : Format) {den a b : Nat}
       Nat.ne_of_gt hd, Format.pack]
   · exact fun hp hf => fdiv_nonneg_rn f 0 hf hd' hp hd
 
-private theorem narrow_order {a b : Nat} (hab : a ≤ b) (hb : b ≤ binary64.inf) :
+theorem narrow_order {a b : Nat} (hab : a ≤ b) (hb : b ≤ binary64.inf) :
     f64ToF32Mode .rn a ≤ f64ToF32Mode .rn b ∧ f64ToF32Mode .rn b ≤ binary32.inf := by
   apply scaled_order binary64 binary32 (f64ToF32Mode .rn) 1
     (Nat.pow_pos (n := binary64.q - binary32.q) (by decide : 0 < 2)) _ _ _ hab hb
