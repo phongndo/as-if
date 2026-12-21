@@ -226,7 +226,7 @@ other library implementations, or the separate hypot pipeline.
 
 The remaining named-call pipeline uses an independent
 [integer square-root oracle](../tests/oracle/norms.py) for the
-comparison and [MPFR](../tests/oracle/hypot_ir.c) to implement
+comparison and [MPFR](../tests/oracle/hypot_ref.c) to implement
 surviving library calls. After the plugin step the test renames
 retained calls to private reference symbols, then runs the default
 pipeline. The library computes the exact sum of up to three binary64
@@ -389,3 +389,22 @@ On z even this **untransformed** control passed all 30,928,625
 updated comparisons. The equivalent cube-root control failed at
 `403afffffffffffc` for `cbrt(x)<3`. Agreement on a sampled corpus
 cannot demonstrate that an optimizer eliminated the calls.
+
+### Repairing the norm binding
+
+The native test now links retained binary64 and 3D norm calls to
+[private MPFR symbols](../tests/oracle/hypot_ref.c). Its binary64
+test requires agreement with the corrected scalar word, with no
+exception for a conflicting host answer. The 3D counterexample must
+pass separately through MPFR, the integer predicate and the compiled
+loop. Moving the vector guard below the scalar code permits this check
+on baseline x86-64.
+
+The expanded `hypot-preimages` grid includes all six permutations
+of the triple. The generated stream of 407,970 comparison masks
+(SHA-256 `842c90b85cb629affe238c52324916e3a6b01e98fc5b7ddf8351c5f63d12d6e4`)
+passed at O0 and O3. Both builds rejected missing, truncated,
+overlong and bit-corrupted streams. The C and generated IR tests
+share the private fallback. The integer square-root oracle remains
+independent of it. A plain `hypot3f` symbol alone promises none of
+these rounding semantics.

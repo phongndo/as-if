@@ -741,9 +741,7 @@ static inline void as_if_hypot_lt_array(
  * + branchless +-1 ULP correction), with exact fallback on extreme exponents,
  * subnormals, Infs, NaNs, and exact halfway Pythagorean ties.
  * ------------------------------------------------------------------------- */
-#ifdef __AVX512F__
-
-/* Exact correctly-rounded scalar binary32 hypotf (zero libm, handles all edge cases). */
+/* Widen the initial estimate, then check binary32 rounding boundaries. */
 static inline float as_if_hypotf_cr_scalar(float x, float y) {
     uint32_t ax = as_if_f32_bits(x) & 0x7fffffffu;
     uint32_t ay = as_if_f32_bits(y) & 0x7fffffffu;
@@ -775,7 +773,7 @@ static inline float as_if_hypotf_cr_scalar(float x, float y) {
     return f;
 }
 
-/* Exact correctly-rounded scalar binary64 hypot (zero libm, fixes glibc scalar errors!). */
+/* Scale a binary64 estimate and correct it against the rounding boundaries. */
 static inline double as_if_hypot_cr_scalar(double x, double y) {
     uint64_t ax = as_if_f64_bits(x) & 0x7fffffffffffffffULL;
     uint64_t ay = as_if_f64_bits(y) & 0x7fffffffffffffffULL;
@@ -808,6 +806,7 @@ static inline double as_if_hypot_cr_scalar(double x, double y) {
     return as_if_bits_f64(hb);
 }
 
+#ifdef __AVX512F__
 /* Vectorized correctly-rounded FP32 hypotf(x, y) via widened binary64 FMA+sqrt
  * and 3-ULP halfway tie guard (2x-unrolled = 16 floats/iter).
  * Every finite binary32 x^2 and y^2 is exact in binary64, so sqrt(fma(y,y,x*x))

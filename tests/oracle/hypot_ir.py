@@ -33,6 +33,8 @@ def probes(f):
     yield (2, None, False)
     yield (2, one, False)
     if f == 23:
+        yield (3, one, False)
+    if f == 23:
         yield (2, one, True)
         yield (2, 1, False)
         yield (2, 0x7F7FFFFF, False)
@@ -143,6 +145,13 @@ def points(f, n, t):
     for x, y in itertools.product(axis, repeat=2):
         for z in [0, one, inf, inf + 1] if n == 3 else [0]:
             yield x, y, z
+    if n == 3 and f == 23 and t == one:
+        # The old widened sqrt narrowed to exactly 1. The correct
+        # binary32 result is one word below, independent of operand order.
+        triple = (0x3F7FFFFF, 0x397FFFFF, 0x338F1BBC)
+        if norm(*triple) != one - 1:
+            raise ValueError("3D double rounding reference")
+        yield from itertools.permutations(triple)
     if t is None and f == 23:
         for x, y in hard_pairs():
             yield x, y, 0
@@ -190,13 +199,18 @@ def generate(cases):
                     d.update(record)
                     count += 1
         out.write(f"4294967295 {count}\n".encode())
+    if count != 407970 or d.hexdigest() != (
+        "842c90b85cb629affe238c52324916e3a6b01e98fc5b7ddf8351c5f63d12d6e4"
+    ):
+        raise ValueError("changed preimage grid or oracle bits")
     print("masks", count, d.hexdigest(), flush=True)
+    return count
 
 
 def main():
     BUILD.mkdir(parents=True, exist_ok=True)
     cases = emit()
-    generate(cases)
+    count = generate(cases)
     libs = subprocess.check_output(
         ["pkg-config", "--cflags", "--libs", "mpfr"], text=True
     ).split()
@@ -240,6 +254,7 @@ def main():
                 "-fno-lto",
                 f"-I{BUILD}",
                 "tests/oracle/hypot_ir.c",
+                "tests/oracle/hypot_ref.c",
                 obj,
                 *libs,
                 "-lm",
@@ -248,8 +263,19 @@ def main():
             ],
             check=True,
         )
-        with (BUILD / "inputs").open() as stream:
-            subprocess.run([exe], stdin=stream, check=True)
+        data = (BUILD / "inputs").read_bytes()
+        result = subprocess.run([exe], input=data, check=True, stdout=subprocess.PIPE)
+        if result.stdout != f"checked {count} masks\n".encode():
+            raise ValueError("missing norm observations")
+        first = data.split(b"\n", 1)[0]
+        fields, word = first.rsplit(b" ", 1)
+        corrupt = fields + f" {int(word, 16) ^ 1:x}\n4294967295 1\n".encode()
+        for bad in (b"", first + b"\n", data + b"0", corrupt):
+            run = subprocess.run([exe], input=bad, check=False, capture_output=True)
+            if run.returncode not in (1, 2) or (
+                bad == corrupt and b"probe=0" not in run.stdout
+            ):
+                raise ValueError(f"unchecked input mutation at {level}")
         print(level, "passed", flush=True)
 
 

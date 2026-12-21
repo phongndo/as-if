@@ -128,7 +128,8 @@ hypot-native: $(PLUGIN)
 	$(ROW_CC) -O1 -fno-math-errno -DBUILD_KERNELS -S -emit-llvm tests/llvm/hypot_native.c -o build/hypot_native.before.ll
 	$(MATH_OPT) -passes="function(as-if-hypot),default<O3>" -verify-each build/hypot_native.before.ll -o build/hypot_native.opt.bc
 	$(ROW_CC) -Wno-unused-command-line-argument -fno-math-errno -c build/hypot_native.opt.bc -o build/hypot_native.opt.o
-	$(ROW_CC) -fno-math-errno tests/llvm/hypot_native.c build/hypot_native.opt.o -lm -o build/test-hypot-llvm
+	llvm-objcopy --redefine-sym hypot=ref_hypot --redefine-sym hypot3f=ref_hypot3f build/hypot_native.opt.o build/hypot_native.bound.o
+	$(ROW_CC) -fno-math-errno -fno-wrapv -fsanitize=undefined -fno-sanitize-recover=all tests/llvm/hypot_native.c tests/oracle/hypot_ref.c build/hypot_native.bound.o $$(pkg-config --cflags --libs mpfr) -lm -o build/test-hypot-llvm
 	./build/test-hypot-llvm
 
 .PHONY: cbrt-ir cbrt-native
