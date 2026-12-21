@@ -140,3 +140,38 @@ with `float-cast-overflow` added on z. The complete stream has SHA-256
 `f0ae6a3ae86cd1f8e6be6054038f1a48aae2dc2420a9979f8fc049f608dc354c`.
 This is sampled machine evidence even though the numerical theorem is
 universal. No timing inference follows from it.
+
+## Vulkan controls for CLM-009
+
+At `ddfffdfc` on z I inserted each row below first in `specials` in
+[the host](../tests/kernels/vulkan_hypot.c) and printed `hout[0]` before
+the old `exact shader` assertion. For the second run only, set the
+first test radius to 8, preserving the launcher's absolute `2^-20`
+guard. I compiled with Clang 23.1.5 using the root `FLAGS` and
+`-lvulkan -lm`. I ran the same `spirv-as --target-env vulkan1.1` images
+on physical AMD RAPHAEL_MENDOCINO (1002:13c0, Mesa 26.3.1 RADV)
+and llvmpipe (LLVM 21.1.8, 256 bits, one worker). Both returned
+the same incorrect strict comparisons below.
+
+| x, y and radius as binary32 words | Shader | Exact squared excess above the rounding midpoint squared | Wanted | Observed |
+|---|---|---|---|---|
+| `3f7fffef 3abffffd 3f800001` | `hypot_lt_f64` | 9 × 2⁻⁶⁶ | 0 | 1 |
+| `40b504f3 40b504f3 41000000` | `hypot_lt_asif` with the original guard | 28570951 × 2⁻⁴⁴ | 0 | 1 |
+
+The first radius is already in the experiment. The midpoint is
+1 + 2⁻²⁴. Even ideal RN64 addition loses the positive excess.
+Taking the root returns the exact midpoint, which rounds to 1 on
+narrowing. The guarded subtraction path returned 0 on both devices.
+The second radius was in the shader comment's claimed range but
+outside the host's actual test set. The fixed guard lets a negative
+residual just below −2⁻²⁰ through. This refutes extrapolating that
+guard across scales. It does not invalidate the old samples at 1.
+
+SHA-256 of the unmodified binaries was
+`5e44aa0a2a77578fc6fed5d016fc6da2898660c4284bb0a4eb1eccf115dd0dcb`
+for the sqrt comparison and
+`ea414b9b1b6693b23ace1ed4505d8c3eaa5518422c4f3dbca3bceb2f4761bdc3`
+for the guarded comparison. A numerical argument that assumes fused
+RN operations needs a separate backend check. The [Vulkan precision
+rules](https://docs.vulkan.org/spec/latest/appendices/spirvenv.html)
+give GLSL `Fma` the precision inherited from multiplication and addition.
