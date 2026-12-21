@@ -22,6 +22,9 @@ gpu-llm-strict: llm-spirv-strict $(addprefix build/test-vulkan-llm-,rmsnorm q4-q
 	    build/test-vulkan-llm-autoreg
 
 .PHONY: smol-alias
-check: smol-alias
+.PHONY: smol-trace-controls
+check: smol-alias smol-trace-controls
+smol-trace-controls:
+	python3 -BO tests/inference/corrupt.py
 smol-alias:
 	gcc -std=c11 -D_POSIX_C_SOURCE=200809L -O3 -Werror=restrict -fno-fast-math -ffp-contract=off -fsyntax-only tests/kernels/llm_smol.c

@@ -29,8 +29,8 @@ def cases():
 
 def normalize(data, count, live, stride):
     """Require zero padding per head and remove it to compare different strides."""
-    fields = replay.planes(data, count, stride)
-    if live > stride:
+    fields = replay.finite_cache(data, count, stride)
+    if not count <= live <= stride:
         raise ValueError("short cache stride")
     out = bytearray(fields["tokens"])
     out.extend(fields["logits"].cast("B"))

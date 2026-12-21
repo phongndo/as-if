@@ -61,6 +61,8 @@ STRIDE = 65
 def planes(stream, count=COUNT, stride=STRIDE):
     if sys.byteorder != "little":
         raise ValueError("requires little endian words")
+    if not 1 <= count <= 128 or not 1 <= stride <= 1024:
+        raise ValueError("invalid stream dimensions")
     words = memoryview(stream).cast("I")
     kv = 30 * 3 * stride * 64
     if len(words) != count * (VOCAB + 1) + kv * 2:
@@ -73,8 +75,16 @@ def planes(stream, count=COUNT, stride=STRIDE):
     }
 
 
-def controls(stream, count=COUNT, stride=STRIDE):
+def finite_cache(stream, count, stride):
     arrays = planes(stream, count, stride)
+    for key in ("K", "V"):
+        if any((w & 0x7FFFFFFF) >= 0x7F800000 for w in arrays[key]):
+            raise ValueError(f"nonfinite {key} word")
+    return arrays
+
+
+def controls(stream, count=COUNT, stride=STRIDE):
+    arrays = finite_cache(stream, count, stride)
     for i, t in enumerate(arrays["tokens"]):
         # Check argmax at every step. Order finite binary32 without
         # depending on the host floating-point environment.
