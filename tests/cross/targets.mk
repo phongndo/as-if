@@ -47,3 +47,12 @@ staged-root: build/staged-root build/up-inverse
 staged-full: build/staged-root build/up-inverse
 	$< --full
 	build/up-inverse --full
+
+build/lift-root: tests/cross/lift_root.c tests/cross/staged_baseline.c kernels/x86_64/lift_root.h $(STAGED_X86) tests/cross/targets.mk Makefile | build
+	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $< tests/cross/staged_baseline.c -lm -o $@
+
+.PHONY: lift-root lift-full
+lift-root: build/lift-root
+	$<
+lift-full: build/lift-root
+	$< --full
