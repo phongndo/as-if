@@ -107,6 +107,14 @@ same single output pass.
   and execution supply evidence for these binaries. The proof does not
   verify the compiler, the memory traversal or the machine instructions.
 
+The archived build copied a read-only Nix header. Running the recipe a
+second time could fail at that copy. The current recipe installs the same
+digest-checked header with owner write permission. The evidence reader
+reconstructs the original staging line before hashing the recipe. All
+operator objects rebuilt with their recorded digests. The regression
+also checks replacement of a stale read-only destination and rejection of
+a changed header.
+
 ## Paired results
 
 Ratios are baseline time divided by candidate time. Each range covers

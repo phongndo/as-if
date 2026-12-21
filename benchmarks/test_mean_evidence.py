@@ -4,8 +4,8 @@ import json
 import os
 import subprocess
 import tempfile
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 import mean_evidence
 import record
@@ -59,6 +59,20 @@ class OrderedMean(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "historical source differs"):
             mean_evidence.current(self.files)
 
+    def test_recipe_drift(self):
+        path = "benchmarks/mean.mk"
+        data = Path(path).read_bytes()
+        sha = self.m["artifacts"][path]
+        self.assertEqual(record.digest(mean_evidence.measured_bytes(path, data)), sha)
+        for src in (
+            data.replace(b"644", b"600"),
+            data.replace(b"-march=znver5", b"-march=x86-64"),
+            data + b"# extra\n",
+        ):
+            self.assertNotEqual(
+                record.digest(mean_evidence.measured_bytes(path, src)), sha
+            )
+
     def test_readonly_header(self):
         # Nix store files are read-only. Run the real staging recipe with
         # a local substitute digest. Model the first, read-only copy too.
@@ -86,6 +100,7 @@ class OrderedMean(unittest.TestCase):
                 return subprocess.run(
                     ["make", "-f", "-", "mean-abi", "GGML_INCLUDE=."],
                     cwd=d,
+                    check=False,
                     input=mk,
                     text=True,
                     capture_output=True,

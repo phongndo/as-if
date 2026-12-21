@@ -101,12 +101,26 @@ def regenerate(root, ids):
             )
 
 
+def measured_bytes(path, data):
+    # The benchmark revision staged the checked header with cp. Recreate
+    # exactly that line for the archive digest after the read-only fix.
+    # Offset no other changes, even to the compile or link recipes.
+    if path == "benchmarks/mean.mk":
+        return data.replace(
+            b'\tinstall -m 644 "$(GGML_INCLUDE)/ggml.h" build/mean-abi/ggml.h\n',
+            b'\tcp "$(GGML_INCLUDE)/ggml.h" build/mean-abi/ggml.h\n',
+            1,
+        )
+    return data
+
+
 def current(files):
     m = json.loads(files["manifest.json"], object_pairs_hook=record.unique_fields)
     for p, sha in m["artifacts"].items():
         if p.startswith(("kernels/", "benchmarks/", "tests/")):
             require(
-                digest(Path(p).read_bytes()) == sha, f"historical source differs {p}"
+                digest(measured_bytes(p, Path(p).read_bytes())) == sha,
+                f"historical source differs {p}",
             )
 
 
@@ -171,7 +185,7 @@ def main():
         return
     regenerate(args.full, pins())
     print(
-        "RMSNorm paired timings matched sources, schedules, synthetic replay and both link orders"
+        "RMSNorm paired timings matched sources modulo header staging, schedules, synthetic replay and both link orders"
     )
     if args.full:
         print("RMSNorm CPU capture inputs and output words matched the integer oracle")
