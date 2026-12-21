@@ -78,6 +78,9 @@ import AsIf.Optimizations.IoUScan
 import AsIf.Optimizations.NMSOrder
 import AsIf.Optimizations.Greedy
 import AsIf.Optimizations.Argmax
+import AsIf.Optimizations.HeadBound
+import AsIf.Optimizations.HeadSelect
+import AsIf.Optimizations.HeadWord
 import AsIf.Optimizations.PackedWinner
 import AsIf.Semantics.Cell
 import AsIf.Semantics.Rejected
