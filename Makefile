@@ -121,6 +121,7 @@ clean:
 
 include kernels/targets.mk
 include kernels/fixed.mk
+include tests/kernels/ordered_sq.mk
 include llvm/targets.mk
 include experiments/root/targets.mk
 include experiments/root/inverse.mk

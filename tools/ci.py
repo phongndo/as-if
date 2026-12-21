@@ -13,6 +13,7 @@ FEATURES = {
     "cx16",
     "lahf_lm",
     "popcnt",
+    "pclmulqdq",
     "pni",
     "ssse3",
     "sse4_1",
@@ -89,9 +90,21 @@ OPTIONAL_MODEL = (
     "SmolLM2-135M GGUF not found at ",
 )
 
+ORDERED_SQ = (
+    "cases=7864 accept=2893 reject=1717 trials=10983 "
+    "sha256=cfc16c85a17ef90f307abb4fa760e5e282e3589875a177a332450e52f0f20e11"
+)
+
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "sq-portable": (
+        f"Ordered squares portable {ORDERED_SQ}",
+        "Ordered squares blocked the empty-row overread at the guard page",
+        "Ordered squares rejected split wrap odd ties boundary bypass",
+    ),
+    "sq-avx2": (f"Ordered squares avx2 {ORDERED_SQ}",),
+    "sq-avx512": (f"Ordered squares avx512 {ORDERED_SQ}",),
     "oracle-thread-errors": (
         "Thread completion, reuse, cross-wiring, early return and cancellation checked",
         "Scalar driver rejected launch and join errors before totals",
