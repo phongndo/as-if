@@ -180,6 +180,7 @@ import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.NVBlock
 import AsIf.Optimizations.NVBound
 import AsIf.Optimizations.NVEven
+import AsIf.Optimizations.NVGrid
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
