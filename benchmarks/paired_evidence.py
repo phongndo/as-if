@@ -112,8 +112,8 @@ def counters(m):
             and plausible_ticks(pair[0], total["elapsed_ns"]),
             "invalid CPU ticks",
         )
-    # Session.save resamples after finish. In these archives the aggregate
-    # counters agree exactly, even though a future save could see more ticks.
+    # Older releases resampled at save time. Require exact agreement in
+    # these archives as well as in newer single-sample sessions.
     require(
         all(total[k] == v for k, v in activity(counts, 14, 30).items()),
         "inconsistent cumulative CPU activity",

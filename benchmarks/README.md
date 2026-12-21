@@ -93,6 +93,14 @@ It does not measure blocked time, child process wait counters or every
 source of interference. The first study and the original NMS plan used
 only the off-CPU counters above.
 
+Through `447e680f`, `Session.finish` checked one cumulative CPU sample
+then saved a new sample. A synthetic tick between them records 6/101
+busy ticks on the sibling for a session that accepted 5/100. The
+[regression](test_trial.py) checks both orders. New sessions keep the
+sample used by the gate. The separate [Q4 exclusions](columns-plan.md)
+involved a discrepancy with elapsed time even though the saved activity
+ratios agreed with the gate.
+
 ## Retained measurements
 
 Keep one `tar.gz` per accepted session under `benchmarks/evidence/`.

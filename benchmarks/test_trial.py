@@ -1,6 +1,7 @@
 import csv
 import ctypes as ct
 import gzip
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,52 @@ class BufferTests(unittest.TestCase):
 
 
 class TrialTests(unittest.TestCase):
+    def test_finish_retains_the_checked_sample(self):
+        s = Session.__new__(Session)
+        s.cpu, s.sibling, s.team_cpus = 0, 1, None
+        s.start_sched = (0, 0)
+        s.before = {"cpu0": [0, 0], "cpu1": [0, 0]}
+        s.check_pin = s.monitor = lambda: None
+        # Just one tick after the last sample can move a quiet run past
+        # the activity limit. Both the gate and the record need sample A.
+        a = {"cpu0": [100, 99], "cpu1": [100, 5]}
+        b = {"cpu0": [101, 99], "cpu1": [101, 6]}
+        with (
+            tempfile.TemporaryDirectory() as path,
+            patch("trial.scheduler", return_value=(10**9, 0)),
+        ):
+            s.out = Path(path)
+            archive = s.out / "manifest.json"
+            for failure in ("", "busy", "empty", "audit"):
+                s.metadata = {
+                    "status": "incomplete",
+                    "runs": {} if failure == "empty" else {"x": {}},
+                }
+                sample, other = (b, a) if failure == "busy" else (a, b)
+
+                def check(metadata, sample=sample, failure=failure):
+                    self.assertEqual(metadata["status"], "incomplete")
+                    self.assertEqual(metadata["cpu_ticks_total_busy"], sample)
+                    if failure == "audit":
+                        raise ValueError("injected inconsistency")
+
+                with (
+                    self.subTest(failure=failure),
+                    patch("trial.cpu_times", side_effect=[sample, other]),
+                ):
+                    if failure:
+                        with self.assertRaises(RuntimeError):
+                            s.finish(verify=check)
+                    else:
+                        s.finish(verify=check)
+                    saved = json.loads(archive.read_bytes())
+                    self.assertEqual(
+                        saved["status"], "excluded" if failure else "complete"
+                    )
+                    self.assertEqual(saved["cpu_ticks_total_busy"], sample)
+                    if failure == "audit":
+                        self.assertIn("injected inconsistency", saved["reason"])
+
     def test_pinned_cpu_contention(self):
         self.assertTrue(wait_ok(wait_time((201, 3), (1, 1))))
         self.assertFalse(wait_ok(wait_time((200, 3), (1, 1))))

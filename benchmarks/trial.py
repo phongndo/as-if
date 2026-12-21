@@ -221,7 +221,10 @@ class Session:
         self.save()
 
     def save(self):
-        self.metadata["cpu_ticks_total_busy"] = difference(cpu_times(), self.before)
+        # After the last sample keep the exact counters used by finish(),
+        # even for a rejected session.
+        if "activity" not in self.metadata:
+            self.metadata["cpu_ticks_total_busy"] = difference(cpu_times(), self.before)
         (self.out / "manifest.json").write_text(
             json.dumps(self.metadata, indent=2) + "\n", encoding="utf-8"
         )
@@ -254,20 +257,26 @@ class Session:
         if load["peak"] > 0.7 or load["foreign"] > 1.25 or load["sibling"] > 0.1:
             self.reject(f"competing CPU activity in window: {load}")
 
-    def finish(self):
+    def finish(self, *, verify=None):
         self.check_pin()
         self.monitor()
-        load = self.load(difference(cpu_times(), self.before))
+        counts = difference(cpu_times(), self.before)
+        load = self.load(counts)
         load.update(wait_time(scheduler(), self.start_sched))
-        self.metadata["activity"] = load
+        self.metadata.update(activity=load, cpu_ticks_total_busy=counts)
+        if not self.metadata["runs"]:
+            self.reject("no completed comparisons")
         if not wait_ok(load):
             self.reject(f"measuring thread contention over session: {load}")
         if load["foreign"] > 0.5 or load["sibling"] > 0.05:
             self.reject(f"competing CPU activity over session: {load}")
-        self.metadata.update(
-            status="complete",
-            utc_end=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        )
+        self.metadata["utc_end"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        if verify is not None:
+            try:
+                verify(self.metadata)
+            except ValueError as exc:
+                self.reject(str(exc))
+        self.metadata["status"] = "complete"
         self.save()
 
     def check_pin(self):

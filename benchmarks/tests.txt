@@ -105,6 +105,7 @@ test_tiles_evidence.TileStudies.test_protocol
 test_tiles_evidence.TileStudies.test_samples
 test_trial.BufferTests.test_alignment_and_ownership
 test_trial.TrialTests.test_each_arm_must_write_every_call
+test_trial.TrialTests.test_finish_retains_the_checked_sample
 test_trial.TrialTests.test_load
 test_trial.TrialTests.test_pair_round_trip
 test_trial.TrialTests.test_pinned_cpu_contention
