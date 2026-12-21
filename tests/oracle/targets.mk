@@ -261,9 +261,25 @@ direct-full: build/direct8 build/direct16
 	./build/direct8 --full
 	./build/direct16 --full
 
+.PHONY: unscaled8 unscaled16 unscaled-full
+ifeq ($(ARCH),x86_64)
+check: unscaled8 unscaled16
+endif
+build/unscaled8: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
+	clang $(FLAGS) -march=x86-64-v3 -DUNSCALED -DDIRECT_ROOT=8 $< -lm -o $@
+build/unscaled16: $(DIRECT_INPUTS) tests/kernels/direct_seed.h | build
+	clang $(FLAGS) -march=x86-64-v4 -DUNSCALED -DDIRECT_ROOT=16 $< -lm -o $@
+unscaled8: build/unscaled8
+	./$<
+unscaled16: build/unscaled16
+	./$<
+unscaled-full: build/unscaled8 build/unscaled16
+	./build/unscaled8 --full
+	./build/unscaled16 --full
+
 .PHONY: direct-oracle
 check portable-kernels: direct-oracle
-direct-oracle: tests/colab/test_root_oracle.cpp tests/colab/root_oracle.h tests/oracle/direct_count.cpp | build
+direct-oracle: tests/colab/test_root_oracle.cpp tests/kernels/direct_seed.h tests/colab/root_oracle.h tests/oracle/direct_count.cpp | build
 	clang++ -std=c++17 $(ORACLE_FLAGS) $< -lmpfr -lgmp -o build/test-root-oracle
 	./build/test-root-oracle
 	clang++ -std=c++17 $(ORACLE_FLAGS) tests/oracle/direct_count.cpp -o build/direct-count

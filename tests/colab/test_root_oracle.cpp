@@ -1,4 +1,5 @@
 #include "root_oracle.h"
+#include "../kernels/direct_seed.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +26,42 @@ int main() {
     mpfr_init2(q, 24);
     mpfr_inits2(128, x, exact, y, lo, hi, (mpfr_ptr)0);
     unsigned count = 0;
+    // Probe both sides of each estimate and refinement threshold, including
+    // the AVX2 lift. Approximate the location only to choose test words.
+    // Every following accept/reject decision is made with exact operations.
+    unsigned cuts = 0;
+    auto edges = [&](unsigned w, unsigned n, unsigned d, bool lift) {
+        mpfr_set_flt(x, number(w), MPFR_RNDN);
+        if (lift)
+            mpfr_mul_2ui(x, x, 24, MPFR_RNDN);
+        mpfr_set_ui_2exp(y, d, 24, MPFR_RNDN);
+        mpfr_sub_ui(lo, y, n, MPFR_RNDN);
+        mpfr_add_ui(hi, y, n, MPFR_RNDN);
+        insist(!mpfr_sqr(lo, lo, MPFR_RNDN) && !mpfr_sqr(hi, hi, MPFR_RNDN), w, n);
+        for (auto edge : {lo, hi}) {
+            mpfr_div(y, edge, x, MPFR_RNDN);
+            mpfr_sqrt(y, y, MPFR_RNDN);
+            mpfr_div_ui(y, y, d, MPFR_RNDN);
+            mpfr_div_2ui(y, y, 24, MPFR_RNDN);
+            float z = mpfr_get_flt(y, MPFR_RNDN);
+            unsigned middle;
+            std::memcpy(&middle, &z, 4);
+            unsigned hits = 0;
+            for (unsigned g = middle - 2; g <= middle + 2; ++g) {
+                mpfr_set_flt(y, number(g), MPFR_RNDN);
+                insist(!mpfr_sqr(exact, y, MPFR_RNDN) &&
+                           !mpfr_mul(exact, exact, x, MPFR_RNDN) &&
+                           !mpfr_mul_ui(exact, exact, d * d, MPFR_RNDN) &&
+                           !mpfr_mul_2ui(exact, exact, 48, MPFR_RNDN),
+                       w, g);
+                bool expected = mpfr_cmp(exact, lo) >= 0 && mpfr_cmp(exact, hi) <= 0;
+                insist(seed_within(w, g, n, d, lift) == expected, w, g);
+                hits += expected;
+            }
+            insist(hits > 0 && hits < 5, w, middle);
+            ++cuts;
+        }
+    };
     auto check = [&](unsigned w) {
         mpfr_set_flt(x, number(w), MPFR_RNDN);
         mpfr_rec_sqrt(q, x, MPFR_RNDN);
@@ -48,6 +85,10 @@ int main() {
                 insist(seed(w, candidate, b) == ok, w, candidate);
             }
         }
+        edges(w, 6144, 1, w < unit);
+        edges(w, 151, 100, w < unit);
+        edges(w, 1024, 1, false);
+        edges(w, 797, 500, false);
         ++count;
     };
     unsigned state = 1;
@@ -65,7 +106,11 @@ int main() {
     for (unsigned bad : {0u, inf, inf + 123, 0x80000000u, 0xffffffffu}) {
         insist(!valid(bad, 0x3f800000u) && !valid(0x3f800000u, bad), bad, bad);
         insist(!seed(bad, 0x3f800000u, 10) && !seed(0x3f800000u, bad, 10), bad, bad);
+        insist(!seed_within(bad, 0x3f800000u, 1024, 1, 0) &&
+                   !seed_within(0x3f800000u, bad, 6144, 1, 0), bad, bad);
     }
+    insist(cuts == 79736, cuts, 0);
+    std::puts("Raw seed and refinement checks crossed 79736 MPFR boundaries");
     insist(count == 9967, count, 0);
     mpfr_clears(x, exact, y, q, lo, hi, (mpfr_ptr)0);
     std::puts(

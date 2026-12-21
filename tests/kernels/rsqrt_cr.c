@@ -6,6 +6,9 @@
 #endif
 #ifdef DIRECT_ROOT
 #include "../../kernels/x86_64/direct_root.h"
+#ifdef UNSCALED
+#include "direct_seed.h"
+#endif
 #include <string.h>
 #else
 #include "../../kernels/x86_64/rsqrt_cr.h"
@@ -77,10 +80,18 @@ static void controls(void) {
 
 static float in[STEP], out[STEP];
 static uint64_t checked;
-#if defined(DIRECT_ROOT) && DIRECT_ROOT == 16
+#if defined(UNSCALED) && DIRECT_ROOT == 16
+#define DRIVER "unscaled16"
+#define DIRECT_ARRAY asif_unscaled_avx512
+#elif defined(UNSCALED) && DIRECT_ROOT == 8
+#define DRIVER "unscaled8"
+#define DIRECT_ARRAY asif_unscaled_avx2
+#elif defined(DIRECT_ROOT) && DIRECT_ROOT == 16
 #define DRIVER "direct16"
+#define DIRECT_ARRAY asif_direct_avx512
 #elif defined(DIRECT_ROOT) && DIRECT_ROOT == 8
 #define DRIVER "direct8"
+#define DIRECT_ARRAY asif_direct_avx2
 #elif defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
 #define DRIVER "avx512"
 #else
@@ -88,6 +99,68 @@ static uint64_t checked;
 #endif
 
 #ifdef DIRECT_ROOT
+#ifdef UNSCALED
+static uint64_t estimates, small;
+
+static void raw_probes(size_t n) {
+    for (size_t i = 0; i < n; i += DIRECT_ROOT) {
+        float x[DIRECT_ROOT], seed[DIRECT_ROOT], better[DIRECT_ROOT];
+        // Include all effective lanes, including a partial vector.
+        for (size_t j = 0; j < DIRECT_ROOT; ++j) {
+            uint32_t w = i + j < n ? bits(in[i + j]) : 0;
+            x[j] = w > 0 && w < INF ? from(w) : 1.0f;
+#if DIRECT_ROOT == 8
+            if (w && w < M)
+                x[j] *= 0x1p24f;
+#endif
+        }
+#if DIRECT_ROOT == 16
+        __m512 a = _mm512_loadu_ps(x), g = _mm512_rsqrt14_ps(a);
+        _mm512_storeu_ps(seed, g);
+        _mm512_storeu_ps(better, asif_refine14(a, g));
+        const unsigned start = 1024, num = 797, den = 500;
+#else
+        __m256 a = _mm256_loadu_ps(x), g = _mm256_rsqrt_ps(a);
+        _mm256_storeu_ps(seed, g);
+        _mm256_storeu_ps(better, asif_refine12(a, g));
+        const unsigned start = 6144, num = 151, den = 100;
+#endif
+        for (size_t j = 0; j < DIRECT_ROOT && i + j < n; ++j) {
+            uint32_t w = bits(in[i + j]), v = bits(seed[j]), y = bits(better[j]);
+            if (!w || w >= INF)
+                continue;
+            int lift = DIRECT_ROOT == 8 && w < M;
+            if (!seed_within(w, v, start, 1, lift) || !seed_within(w, y, num, den, lift)) {
+                fprintf(stderr, "%s input=%08x lifted=%d g=%08x y=%08x failed bound\n",
+                        DRIVER, w, lift, v, y);
+                exit(1);
+            }
+            ++estimates;
+            small += w < M;
+        }
+    }
+}
+
+static void checked_estimates(uint64_t count, uint64_t subnormals) {
+    if (estimates != count || small != subnormals)
+        abort();
+    printf("%s seeds and refinements=%" PRIu64 " subnormal=%" PRIu64 " errors=0\n",
+           DRIVER, estimates, small);
+}
+
+static void negative_control(void) {
+    volatile float tiny = from(1);
+    float values[8];
+    __m256 a = _mm256_set1_ps(tiny), g = _mm256_rsqrt_ps(a);
+    _mm256_storeu_ps(values, g);
+    if (bits(values[0]) != INF || seed_within(1, INF, 6144, 1, 0))
+        abort();
+    _mm256_storeu_ps(values, asif_direct_seed12(a, g));
+    if (valid(1, bits(values[0])))
+        abort();
+    printf("%s unlifted VRSQRTPS control rejected\n", DRIVER);
+}
+#else
 // For x=A*2^-23, g=G*2^-25 the squared scaled seed is A*G*G/2^73.
 // Test the hardware's contract separately, even if the final value agrees.
 static void seeds(void) {
@@ -138,6 +211,8 @@ static void seeds(void) {
     printf("%s seeds=%" PRIu64 " bound=%u/16384 errors=0\n", DRIVER, count, b);
 }
 
+#endif
+
 static void tails(const uint32_t *edges, size_t m) {
     uint32_t checked_tails = 0;
     for (size_t phase = 0; phase < m; ++phase) {
@@ -147,11 +222,7 @@ static void tails(const uint32_t *edges, size_t m) {
             memset(z, 0xa5, sizeof z);
             for (size_t i = 0; i < n; ++i)
                 a[i + 1] = from(edges[(i + phase) % m]);
-#if DIRECT_ROOT == 16
-            asif_direct_avx512(z + 1, a + 1, n);
-#else
-            asif_direct_avx2(z + 1, a + 1, n);
-#endif
+            DIRECT_ARRAY(z + 1, a + 1, n);
             for (size_t i = 0; i < 35; ++i) {
                 if (i && i <= n) {
                     if (!valid(bits(a[i]), bits(z[i])))
@@ -171,10 +242,11 @@ static void tails(const uint32_t *edges, size_t m) {
 static void run(size_t n) {
     if (n < 1 || n > STEP) abort();
     memset(out, 0xa5, sizeof(float) * n); // Negative finite poison, invalid even on NaNs.
-#if defined(DIRECT_ROOT) && DIRECT_ROOT == 16
-    asif_direct_avx512(out, in, n);
-#elif defined(DIRECT_ROOT) && DIRECT_ROOT == 8
-    asif_direct_avx2(out, in, n);
+#ifdef DIRECT_ROOT
+    DIRECT_ARRAY(out, in, n);
+#ifdef UNSCALED
+    raw_probes(n);
+#endif
 #elif defined(__x86_64__) && defined(__AVX512F__) && !defined(RSQRT_TEST_SCALAR)
     as_if_rsqrtf_cr_avx512(out, in, n);
 #else
@@ -200,12 +272,15 @@ static void sweep(uint64_t start, uint64_t end) {
 int main(int argc, char **argv) {
     if (fegetround() != FE_TONEAREST) return 1;
 #ifdef DIRECT_ROOT
-    if (_mm_getcsr() & (0x6000 | 0x8040)) {
-        fputs("direct root requires RN, FTZ and DAZ off\n", stderr);
+    if ((_mm_getcsr() & 0xffc0) != 0x1f80) {
+        fputs("direct root requires RN, traps masked, FTZ and DAZ off\n", stderr);
         return 2;
     }
 #endif
     controls();
+#ifdef UNSCALED
+    negative_control();
+#endif
     if (argc == 2 && !strcmp(argv[1], "--full-avx512") && strcmp(DRIVER, "avx512")) {
         fputs("rsqrt full vector sweep requires the AVX-512 driver\n", stderr);
         return 2;
@@ -213,6 +288,9 @@ int main(int argc, char **argv) {
     if (argc == 2 && (!strcmp(argv[1], "--full") || !strcmp(argv[1], "--full-avx512"))) {
         sweep(0, UINT64_C(1) << 32);
         if (checked != UINT64_C(1) << 32) return 1;
+#ifdef UNSCALED
+        checked_estimates(INF - 1, M - 1);
+#endif
         printf("rsqrt %s raw words=%" PRIu64 " integer failures=0\n", DRIVER, checked);
         return 0;
     }
@@ -231,13 +309,18 @@ int main(int argc, char **argv) {
         0xff800000u, 0x7fc00001u, 0x7f800001u, 0x00000003u, 0x40800000u
     };
 #ifdef DIRECT_ROOT
+#ifndef UNSCALED
     seeds();
+#endif
     tails(edges, sizeof edges / sizeof edges[0]);
 #endif
     memcpy(in, edges, sizeof edges);
     run(sizeof edges / sizeof edges[0]);
     sweep(0x3f800000u, 0x40800000u);
     if (checked != 16777216 + 4064 + 20) return 1;
+#ifdef UNSCALED
+    checked_estimates(16777216 + 4064 + 12, 4);
+#endif
     printf("rsqrt %s [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0\n", DRIVER);
     return 0;
 }

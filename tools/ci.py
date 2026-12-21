@@ -129,6 +129,18 @@ BY_TARGET = {
         "direct16 tail words=11220 guard errors=0",
         "rsqrt direct16 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
     ),
+    "unscaled8": (
+        "unscaled8 unlifted VRSQRTPS control rejected",
+        "unscaled8 tail words=11220 guard errors=0",
+        "unscaled8 seeds and refinements=16781292 subnormal=4 errors=0",
+        "rsqrt unscaled8 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
+    ),
+    "unscaled16": (
+        "unscaled16 unlifted VRSQRTPS control rejected",
+        "unscaled16 tail words=11220 guard errors=0",
+        "unscaled16 seeds and refinements=16781292 subnormal=4 errors=0",
+        "rsqrt unscaled16 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",
+    ),
     "direct-mpfr": (
         "x=3fed3230 g=3f3c0050 y=3f3c0ec6 z=3f3c0ec8 q=3f3c0ec9",
         "MPFR inputs=16777216 min=5034742*2^-73 x=403a18e3 hard=51 seeds=380427 failures=1",
@@ -147,6 +159,7 @@ BY_TARGET = {
         "T4 force CPU sample matches all 12 GPU frames",
     ),
     "direct-oracle": (
+        "Raw seed and refinement checks crossed 79736 MPFR boundaries",
         "Direct integer CUDA test oracle matched MPFR and rejected adjacent output mutations",
         "Direct census staged=556013448 minimum-gap=5034742 A=24392134 j=9838750",
         "Direct and force transfers rejected stale, ambiguous, corrupted and incomplete artifacts",
