@@ -1,0 +1,50 @@
+{
+  "comparisons": "f04975a5986956a2d154d3cca00440d6ed4f7a6923f75bda86e849ff16bad783",
+  "compilers": {
+    "clang": "clang version 23.1.5",
+    "gcc": "gcc (GCC) 16.2.0"
+  },
+  "core.c": "598f2e509a1296fa0e4a239e2499e7bb1753fee29a056ce92d7a930b96279e90",
+  "images": {
+    "build/xp-clang-16.o": "3ccb3b1d2f52e62ad1443c1e7aa595f123f4118e1038c3cae33b7abb24b78a87",
+    "build/xp-clang-4.o": "4febd1b716308069a83959ade93c863f6c262bd163c2dfeb37b0e6e7171b977b",
+    "build/xp-clang-8.o": "c031777fff1b82f8f848108f1b2a1c6ed85bf41a87679fe0ca8f02554707d773",
+    "build/xp-clang-alt.so": "54757baf4dd0edb0917b0f5ec76db07105db01bcd039abe78258c8a05dd9e230",
+    "build/xp-clang-check": "bfce2a73f171ff8148f794a496281a614529ded77fe2064d5c0afe628df501ec",
+    "build/xp-clang-controls.o": "de0a1eac2a007e5a66dfd5ec5afe4e7b88c301d97e1e0a3df2bf998e4100041d",
+    "build/xp-clang-core.o": "cb612a236a4c5e1338a79c1f749cd73902a4ab39f80ff76bc899c80123c3c016",
+    "build/xp-clang-timer.o": "9c986b3537f65c13fb379e3ef0192683105b1ba1587873e0007abd0475caa25a",
+    "build/xp-clang.so": "897bfbb2e99927366acda17c2142a6e5543dc7acf89659bc3f13a3601408cfae",
+    "build/xp-gcc-16.o": "07c7957a14fbaf3a2a89c1396359da4184ea2f4c66fd7d7dfa7c8a5382c671b1",
+    "build/xp-gcc-4.o": "4076079cacd17d795ad9cbc3c36c6cdfc5655d5e7db5f4c75e23173caf93342e",
+    "build/xp-gcc-8.o": "e4253e86a46fe33436082a77af1a9706c8148fd6b83a9b478e8dfccd6c51fb2a",
+    "build/xp-gcc-alt.so": "347e2480bc488a9f57675494be0de6ebaa025e33fc50b7ff6345e6679acf96b3",
+    "build/xp-gcc-check": "d7bdce8cbfadad9364e2b17edeb82621f5dc3413a0d57cdc431fd04183f6455a",
+    "build/xp-gcc-controls.o": "2c72d74ee4cc4175ad39b12eb9c751ceb4cddd5a2499e527e2eb542fc66275bd",
+    "build/xp-gcc-core.o": "d871b2e3d0144dde2c09d0863e1e5ce33a83483ed5f48591422cf807fca7c837",
+    "build/xp-gcc-timer.o": "bbf01cbb4acfeab31ec0436a5193b504c1f47a35ecb746183700a0bee7d775e6",
+    "build/xp-gcc.so": "fac4c941cc98f4905c1fb216929fdd93331df0d554a92e99110efb1fe09a7a3a"
+  },
+  "libraries": {
+    "libm.so.6": "d493e03fe52ce537a6a6524460ed599591a137df0e3153e71f3432059a963111",
+    "libmvec.so.1": "47c39f9324ce79c81a37b9105b367e192d5acdf084109421abfbf6b54f9dff3b"
+  },
+  "sources": {
+    "benchmarks/clock.h": "4af269ad7685420bc5da163c6417baffbf3ed05cc9ef2504ab64c776ccd23ea9",
+    "benchmarks/exp_build.py": "d2ed8cd3f6bcaf15ff5023de3f433c73c683553a4c8ad8d55d3c5a46a995173a",
+    "benchmarks/exp_controls.c": "04b0d6ef98ab5078172bef8770613e442ad1431cd46731d8ce9f1047cd4b145f",
+    "benchmarks/exp_methods.h": "4ff67cb8c37f226617701c49ce17b66844ae9868d6ffb999edd039b0aa2e6854",
+    "benchmarks/exp_timer.c": "a671ed389243a722c538d79e3f780bb741f773e88b9e0b1d9fa51142a4b35f05",
+    "kernels/x86_64/expf_fma.h": "f0b4d9fc4726be4da6dc6349282c768ed4d2e53e8c8ef19a3b4e57e48802e033",
+    "kernels/x86_64/expf_round.h": "ca9b7b2e2b86602e6456e0536c1e9a6bd16290c050fe147d108c74a3abe21fb8",
+    "kernels/x86_64/expf_round.inc": "022ad83f58c8c2d150f148ff9b8672f40179134d6007b95faf872ca195c6c029",
+    "kernels/x86_64/expf_x86.h": "1023dd4dda5db08d423503d8b7ff70d555863292633a6f7a619aae8db68bbc4e",
+    "kernels/x86_64/math_core_avx512.h": "bb0dd57909ca458a8aa9cf53030235864e8fa03357e51907e9922a1b4f8c3c6a",
+    "kernels/x86_64/math_core_cr.h": "3cae6cd2cd9eea84ef326b9473d1c1bae73915e61ea10dea990ec54ad7515544",
+    "tests/kernels/expf/compare.c": "5bfc6e08bbd8d834cf2f3135ec7e8f6fb114d0cd568e5068f2e333eab943416d",
+    "tests/kernels/expf/ledger.py": "772993d06602065ba233ca0251861843cdeeffa5fc710d64e24897c42f2dc3c9",
+    "tests/kernels/expf/methods.c": "78b9c07ed7b6e55d4dd0954426afb76537e3131a86450cc105c38346caeec94d",
+    "tests/kernels/expf/methods.h": "02007dd64006065d9cca579ce8916611fab4dfb5edf7f43b14cefd4c7074bf2a",
+    "tests/kernels/expf/mpfr.sha256": "f5fef330307b707a962ee0c08e3eff293bf04adcd70f24220a01d20bd69a3051"
+  }
+}
