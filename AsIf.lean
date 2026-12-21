@@ -168,6 +168,7 @@ import AsIf.Optimizations.RootCuts
 import AsIf.Optimizations.RootAffine
 import AsIf.Optimizations.LinearOrbit
 import AsIf.Optimizations.LinearProbe
+import AsIf.Optimizations.LinearPTX
 import AsIf.Optimizations.DirectHalley
 import AsIf.Optimizations.HalleyIEEE
 import AsIf.Optimizations.FP8MXFP4
