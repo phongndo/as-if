@@ -280,6 +280,7 @@ nvfp4-portable: build/nv-portable build/nvq8-portable
 	python3 -BO tests/inference/nv_reference.py
 	python3 -BO tests/inference/test_nv_matrix.py portable $<
 	$(Q8_REPLAY) portable build/nvq8-portable
+	python3 -BO tests/inference/inkling/test_fusion.py
 nvfp4-vnni: build/nv-vnni build/nvq8-vnni
 	python3 -BO tests/inference/test_nv_matrix.py vnni $<
 	$(Q8_REPLAY) vnni build/nvq8-vnni
@@ -309,6 +310,9 @@ nvfp4-direct: build/nvq8-direct build/nvq8-direct-gcc build/nvq8-direct-sanitize
 	$(Q8_REPLAY) direct build/nvq8-direct
 	$(Q8_REPLAY) direct build/nvq8-direct-gcc
 	$(Q8_REPLAY) direct build/nvq8-direct-sanitize
+	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct
+	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-gcc
+	python3 -BO tests/inference/inkling/test_fusion.py --driver build/nvq8-direct-sanitize
 
 .PHONY: grid-scale grid-scale-mx
 check portable-kernels: grid-scale

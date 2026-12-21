@@ -190,6 +190,7 @@ BY_TARGET: dict[str, tuple[str, ...]] = {
         "grid-scale flags=8040 last=92",
     ),
     "nvfp4-portable": (
+        "NV Q8 fusion 1744 0 bb0c5e936fe06260f050fc90a557ccb83dfc622e83a45461ce13429875c90c30",
         "NVFP4 88 cases, 1711872 lanes, sha256 49d5adde5b2c8accce2dcf1349f03bb5d08a180db1bc923676ca6192ec4ffecd",
         "NVFP4 portable cases=88 rows=1664 narrow=34 selection=e36a3feed43d4b1951debc3e00d319ca9a8b6767754b2d18e9e92e65fcea4a40",
         "NV Q8 portable exact trees and 4031488 scale pairs 529e78644a7741b58f60c50d67cc4a8295e0a8ab55e8b28a4dc6583b73c6d08f",

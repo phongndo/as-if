@@ -39,20 +39,6 @@ private theorem round_point (f : Format) {i : Nat} (hi : i < f.inf) :
 
 private abbrev F := binary32
 
-/-- The maximal raw dot, E4M3FN scale and binary16 scale already suffice
-for a strict bound of 2³⁹ in real units. -/
-theorem group_bounds (g : Group) :
-    (2 : Int)^115 ∣ total g.terms ∧ (total g.terms).natAbs < 2^188 := by
-  rw [g.sum, productUnits]
-  constructor
-  · rw [Int.natCast_mul, Int.natCast_pow]
-    exact Int.dvd_mul_of_dvd_right (Int.dvd_mul_left ..)
-  · rw [Int.natAbs_mul, Int.natAbs_natCast]
-    have hs := monotone (n := 8) (by decide) (show g.s.val ≤ 126 by omega)
-    have hd := monotone binary16.nt (Nat.le_sub_one_of_lt g.d.isLt)
-    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul g.bound
-      (Nat.mul_le_mul_right _ (Nat.mul_le_mul hs hd))) (by decide)
-
 /-- The positive endpoint 0x5f000000 encodes 2⁶³, with upward spacing
 2⁴⁰. A group cannot push the rounded magnitude past this endpoint. -/
 private theorem cap {z : Nat} (h : z ≤ 2^212 + 2^188) :
@@ -68,9 +54,6 @@ private theorem rn_abs (v : Int) :
 /-- Witness the accumulator by the exact sum just before its last rounding. -/
 def Bounded (w : Nat) : Prop :=
   ∃ v : Int, w = word v ∧ (2 : Int)^115 ∣ v ∧ v.natAbs ≤ 2^212 + 2^188
-
-private theorem word_zero : word 0 = 0 := by
-  simpa [word, pack, value, F] using round_point F (i := 0) (by decide)
 
 theorem Bounded.zero : Bounded 0 := ⟨0, word_zero.symm, by decide, by decide⟩
 
@@ -89,7 +72,7 @@ theorem Bounded.step {w : Nat} (h : Bounded w) (nan : Nat) (g : Group) :
     Bounded (g.step nan w) := by
   obtain ⟨grid, hi⟩ := h.decoded
   obtain ⟨v, rfl, _, hv⟩ := h
-  obtain ⟨ggrid, ghi⟩ := group_bounds g
+  obtain ⟨ggrid, ghi⟩ := g.grid
   refine ⟨total g.terms + rn v, g.step_word nan (Nat.le_trans hv (by decide)),
     Int.dvd_add ggrid grid, ?_⟩
   rw [Nat.add_comm (2^212)]
@@ -127,13 +110,6 @@ theorem Bounded.range {w : Nat} (h : Bounded w) :
     rw [word, (Format.packed _ hs).1]
     exact ⟨low, top⟩
 
-private theorem step_zero (g : Group) (nan : Nat) :
-    g.step nan 0 = word (total g.terms) := by
-  have eq := g.step_word nan (v := 0) (by decide)
-  have zero : rn 0 = 0 := by rw [rn, word_zero]; rfl
-  rw [word_zero, zero, Int.add_zero] at eq
-  exact eq
-
 /-- One half unit with the least nonzero scale codes, both subnormal. -/
 def leastGroup : Group := ⟨1, ⟨1, by decide⟩, [⟨1, 1, by decide⟩], by decide⟩
 
@@ -147,7 +123,7 @@ private theorem least_word : word ((2 : Int)^115) = 0x2e800000 := by
 /-- The lower endpoint is attained in a single update. -/
 theorem lower_endpoint (nan : Nat) : run nan [leastGroup] = 0x2e800000 := by
   have exactValue : total leastGroup.terms = (2 : Int)^115 := by decide
-  simp only [run, List.foldl_cons, List.foldl_nil, step_zero, exactValue, least_word]
+  simp only [run, List.foldl_cons, List.foldl_nil, Group.from_zero, exactValue, least_word]
 
 /-- Reinterpret the upper 16 bits, without a floating-point conversion. -/
 theorem high_word {v : Zmm} {i : Nat} (h : Bounded (v.dword i).toNat) :

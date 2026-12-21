@@ -189,6 +189,7 @@ import AsIf.Optimizations.NVNibble
 import AsIf.Optimizations.NVRound
 import AsIf.Optimizations.NVScale
 import AsIf.Optimizations.NVMinimal
+import AsIf.Optimizations.NVCancel
 import AsIf.Optimizations.Anchor
 import AsIf.Optimizations.AnchorTie
 import AsIf.Optimizations.AnchorFMA

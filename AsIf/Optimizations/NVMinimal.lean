@@ -92,12 +92,12 @@ def rn (v : Int) := EFT.signedVal binary32 (word v)
 private theorem mag_bound (v : Int) : round F 1 v.natAbs ≤ F.inf :=
   (round_correct F (by decide) _).1
 
-private theorem rn_eq (v : Int) : rn v =
+theorem rn_eq (v : Int) : rn v =
     if v < 0 then -↑(value F.n (round F 1 v.natAbs)) else ↑(value F.n (round F 1 v.natAbs)) := by
   rw [rn, word, EFT.signedVal_pack F _ (Nat.lt_of_le_of_lt (mag_bound v) F.room)]
   simp
 
-private theorem rn_exact {v : Int} (rep : ∃ k < F.inf, value F.n k = v.natAbs) :
+theorem rn_exact {v : Int} (rep : ∃ k < F.inf, value F.n k = v.natAbs) :
     rn v = v := by
   obtain ⟨k, fin, eq⟩ := rep
   have pt := round_exact F (by decide : 0 < 1) (Nat.le_of_lt fin)
@@ -122,7 +122,7 @@ private theorem rn_sign (v : Int) : decide (rn v < 0) = decide (v < 0) := by
     rw [ite_eq_left h, decide_eq_true h, decide_eq_true (by omega)]
   · simp [h]
 
-private theorem word_rn (v : Int) : word (rn v) = word v := by
+theorem word_rn (v : Int) : word (rn v) = word v := by
   have mag : (rn v).natAbs = value F.n (round F 1 v.natAbs) := by
     rw [rn_eq]
     split <;> simp
@@ -131,7 +131,7 @@ private theorem word_rn (v : Int) : word (rn v) = word v := by
   rw [word, rn_sign, mag, eq]
   rfl
 
-private theorem read_word {v : Int} (hi : v.natAbs ≤ value F.n F.last) :
+theorem read_word {v : Int} (hi : v.natAbs ≤ value F.n F.last) :
     Fused.read F (word v) = .finite (rn v) (decide (rn v < 0)) := by
   have le := round_mono F (by decide : 0 < 1) (by decide : 0 < 1) (Nat.mul_le_mul_left 1 hi)
   have pt := round_exact F (by decide : 0 < 1) (by decide : F.last ≤ F.inf)
@@ -148,7 +148,7 @@ theorem Term.read (t : Term) :
 
 /-! ## Binary32 addition and fused groups -/
 
-private theorem write_word (nan : Nat) (v : Int) (s : Bool) (zero : v = 0 → s = false) :
+theorem write_word (nan : Nat) (v : Int) (s : Bool) (zero : v = 0 → s = false) :
     writeMode F .rn nan (.finite (v * ↑D) s) = word v := by
   have dp : (0 : Int) < ↑D := by decide
   have neg : Fused.negative (v * ↑D) s = decide (v < 0) := by
@@ -164,7 +164,7 @@ private theorem write_word (nan : Nat) (v : Int) (s : Bool) (zero : v = 0 → s 
     · exact round_mono F (by decide) (Nat.two_pow_pos _) (by simp [Nat.mul_comm])
   simp only [writeMode, neg, Int.natAbs_mul, Int.natAbs_natCast, roundMag_rn, ratio, word]
 
-private theorem add_word (nan : Nat) {x y : Int}
+theorem add_word (nan : Nat) {x y : Int}
     (hx : x.natAbs ≤ value F.n F.last) (hy : y.natAbs ≤ value F.n F.last) :
     fadd F .rn nan (word x) (word y) = word (rn x + rn y) := by
   rw [fadd, read_word hx, read_word hy, addExact, Fused.Exact.scale]
@@ -208,7 +208,21 @@ theorem Group.raw_bound (g : Group) : g.raw.natAbs ≤ g.lanes.length * (12 * 12
 theorem Group.bound (g : Group) : g.raw.natAbs ≤ 24384 :=
   Nat.le_trans g.raw_bound (Nat.mul_le_mul_right _ g.width)
 
-private theorem Group.read_integer (g : Group) :
+/-- The maximal raw dot, E4M3FN scale and binary16 scale already suffice
+for a strict bound of 2³⁹ in real units. -/
+theorem Group.grid (g : Group) :
+    (2 : Int)^115 ∣ total g.terms ∧ (total g.terms).natAbs < 2^188 := by
+  rw [g.sum, productUnits]
+  constructor
+  · rw [Int.natCast_mul, Int.natCast_pow]
+    exact Int.dvd_mul_of_dvd_right (Int.dvd_mul_left ..)
+  · rw [Int.natAbs_mul, Int.natAbs_natCast]
+    have hs := monotone (n := 8) (by decide) (show g.s.val ≤ 126 by omega)
+    have hd := monotone binary16.nt (Nat.le_sub_one_of_lt g.d.isLt)
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul g.bound
+      (Nat.mul_le_mul_right _ (Nat.mul_le_mul hs hd))) (by decide)
+
+theorem Group.read_integer (g : Group) :
     Fused.read F (word (g.raw * ↑D)) = .finite (g.raw * ↑D) (decide (g.raw * ↑D < 0)) := by
   have hi : g.raw.natAbs * D ≤ value F.n F.last :=
     Nat.le_trans (Nat.mul_le_mul_right _ g.bound) (by decide)
@@ -226,14 +240,14 @@ def Group.step (g : Group) (nan acc : Nat) : Nat :=
   fma binary32 .rn nan (word (g.raw * ↑(2^binary32.q : Nat)))
     (product .rn .rn nan g.s g.d) acc
 
-/-- The FMA rounds the sum of the exact elementary products in this group
-plus the incoming accumulator once. This also holds for dense groups. -/
-theorem Group.step_word (g : Group) (nan : Nat) {v : Int}
-    (hv : v.natAbs ≤ value binary32.n binary32.last) :
-    g.step nan (word v) = word (total g.terms + rn v) := by
-  simp only [step, fma, Bool.false_eq_true, ↓reduceIte, g.read_integer,
-    (exact_product .rn .rn nan g.s g.d).read, read_word hv, Fused.Exact.mul,
-    Fused.Exact.scale, addExact, g.sum]
+/-- The factor can use any encoding path whose decoded value is known. -/
+theorem Group.step_factor (g : Group) (nan : Nat) {v : Int} {p u : Nat}
+    (hv : v.natAbs ≤ value binary32.n binary32.last)
+    (hp : Fused.read binary32 p = .finite (↑u) false) :
+    fma binary32 .rn nan (word (g.raw * ↑(2^binary32.q : Nat))) p (word v) =
+      word (g.raw * ↑u + rn v) := by
+  simp only [fma, Bool.false_eq_true, ↓reduceIte, g.read_integer,
+    hp, read_word hv, Fused.Exact.mul, Fused.Exact.scale, addExact]
   rw [Int.mul_right_comm g.raw, ← Int.add_mul]
   apply write_word
   intro h
@@ -243,6 +257,14 @@ theorem Group.step_word (g : Group) (nan : Nat) {v : Int}
   have nz : rn v * 2^binary32.q = 0 → rn v = 0 :=
     fun h => (Int.mul_eq_zero.mp h).resolve_right (by decide)
   omega
+
+/-- The FMA rounds the sum of the exact elementary products in this group
+plus the incoming accumulator once. This also holds for dense groups. -/
+theorem Group.step_word (g : Group) (nan : Nat) {v : Int}
+    (hv : v.natAbs ≤ value binary32.n binary32.last) :
+    g.step nan (word v) = word (total g.terms + rn v) := by
+  rw [step, g.sum]
+  exact g.step_factor nan hv (exact_product .rn .rn nan g.s g.d).read
 
 /-! ## Arbitrary additive reduction orders -/
 
@@ -320,9 +342,14 @@ def Tree.run (nan : Nat) : Tree → Nat
   | .step g t => g.step nan (t.run nan)
   | .add a b => fadd binary32 .rn nan (a.run nan) (b.run nan)
 
-private theorem word_zero : word 0 = 0 := by
+theorem word_zero : word 0 = 0 := by
   have pt := round_exact F (by decide : 0 < 1) (Nat.zero_le F.inf)
   simpa [word, pack, value, F] using pt
+
+theorem Group.from_zero (g : Group) (nan : Nat) :
+    g.step nan 0 = word (total g.terms) := by
+  have eq := g.step_word nan (v := 0) (by decide)
+  rwa [word_zero, rn_zero, Int.add_zero] at eq
 
 /-- Every such tree returns the single nearest-even rounding of the exact
 total. A sum of two products need not itself be exactly representable. -/
