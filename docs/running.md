@@ -740,8 +740,10 @@ locally, `python3 -BO tests/inference/qwen/ledger.py --sources` also
 checks embedded file hashes against the indicated commits. A valid log
 does not substitute for executing the probes.
 
-The physical runs used `8f338233` (1.7B), `98286f1e` (4B) and `e610c80a`
-(8B). Use `91c8455a` or later for the offline transfer analysis.
+The early CPU BF16 runs at all sizes are attributed to `8f338233`.
+They have no embedded source hashes, so `--sources` cannot check that
+attribution. The 1.7B FP16 CPU and T4 bundles use `8f338233`. The T4
+4B bundle uses `98286f1e`. The later CPU and L4 8B bundles use `e610c80a`. Use `91c8455a` or later for the offline transfer analysis.
 The host used Linux on a 9950X, CPython 3.14.6, NumPy 2.5.5, PyTorch
 2.16.0+cpu, tokenizers 0.21.4 and Transformers 4.51.3. The latter
 two are needed for the official implementation check. Use an isolated
@@ -754,6 +756,7 @@ q=tests/inference/qwen
 base=.local/refs
 out=.local/qwen-run
 umask 077
+mkdir -p .local
 mkdir "$out"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -764,6 +767,7 @@ done
 taskset -c 15 python3 -B "$q/study.py" 4B cpu bf16 --base "$base" --prompts sequence code
 taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" --prompts sequence code
 taskset -c 15 python3 -B "$q/readout.py" --base "$base"
+taskset -c 15 python3 -B "$q/paths.py" --base "$base"
 taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" \
     --export "$out/prefix.bin" --tile 32 --aligned --prompts sequence code repeat held \
     --plans repeat batch reverse split sdpa >"$out/host.log"
@@ -797,9 +801,11 @@ colab usage
 The L4 experiment requires the local prefix. Use a fresh session name
 and an empty private output directory for each replication. The bundle
 checks the expected prefix digest before running. Keep a separate
-wall-clock limit for allocation and execution. Retrieve the report
-as soon as `exchange cuda` appears if the rest of the panel is still
-running. Run the CPU analysis after releasing the remote runtime.
+wall-clock limit for allocation and execution. CLI `--timeout` limits time without output. The shell
+`timeout` sets an overall execution limit. For an early checkpoint,
+use the download command in a second terminal with a different
+destination after `exchange cuda` appears. A partial transfer without
+the final schedule records cannot pass the full check. Run the CPU analysis after releasing the remote runtime.
 
 ```sh
 python3 -B tests/colab/bundle.py exchange "$out/prefix.bin" >"$out/transfer.py"
@@ -810,8 +816,12 @@ colab usage
     colab new -s "$name" --gpu L4
     trap 'colab stop -s "$name"' EXIT
     colab upload -s "$name" "$out/prefix.bin" asif-origin.bin
-    timeout 825 colab exec -s "$name" --timeout 240 -f "$out/transfer.py" >"$out/gpu.log"
-    colab download -s "$name" asif-report.bin "$out/gpu.bin"
+    rc=0
+    timeout 825 colab exec -s "$name" --timeout 240 -f "$out/transfer.py" >"$out/gpu.log" || rc=$?
+    if grep -q '^exchange cuda ' "$out/gpu.log"; then
+        colab download -s "$name" asif-report.bin "$out/gpu.bin"
+    fi
+    exit "$rc"
 )
 colab usage
 taskset -c 15 python3 -B "$q/study.py" 8B cpu bf16 --base "$base" \

@@ -71,6 +71,33 @@ output is `409c`. Other accumulation errors could produce that word too.
 No conclusion about the library's internal arithmetic follows from this
 one match.
 
+### What if the exact head chooses all the inputs?
+
+[The follow-up](../tests/inference/qwen/paths.py) starts each CPU run
+from the prefill's last hidden vector and feeds back the greedy winner
+of the exact dot products, without rounding the output scores. Each
+new hidden vector still comes from the BF16 decoder. In
+[the record](../tests/inference/qwen/evidence/paths.txt), all five
+paths agree with the corresponding BF16 choices until the last position
+tested for each. Exact scoring preserves the first two common choices
+on `sequence`. The exact third choice changes from 220 to 7436 when
+prefill switches from explicit attention to SDPA.
+
+Two other decision changes **disappear** with exact readouts. They
+come from `held`, a 22-token prose completion, identified by inspecting
+the schedule logs. This is exploratory evidence. The label does not
+make these two comparisons independent validation data.
+
+| Prefill change | Common IDs | BF16 next IDs | Exact next IDs | Exact margin on changed path |
+|---|---|---|---|---:|
+| Last token split | 14283, 518, 432 | 13 → 11 | 13 → 13 | 0.02801118 |
+| SDPA | 14283 | 518 → 432 | 518 → 518 | 0.02077781 |
+
+On each changed path both candidate scores round to the same maximum in
+BF16. The lower index wins. Exact scoring can resolve these ties without
+undoing hidden-state changes. It cannot restore general invariance.
+No inference about the quality of the completions follows.
+
 ## What the model and schedule controls establish
 
 We use the Apache-2.0 [1.7B](https://huggingface.co/Qwen/Qwen3-1.7B),
@@ -143,7 +170,7 @@ the checkpoint precision.
 
 ### Fixing projection dimensions alone
 
-CLM-029. **Partially supported** as a batch control. On the T4 4B run,
+CLM-029. **Reproduced under stated assumptions** for the following batch control. On the T4 4B run,
 we changed every projection to process groups of 32 rows with zero
 padding, using groups of two for the readout. Repacking may move the
 target to a different offset and even split its rows across two calls.
@@ -284,3 +311,13 @@ into a temporary folder. In the copy of `evidence/exchange.txt`, replace
 reported exact ordering of 7436 versus 220 on the L4 with the CPU
 cache while leaving the earlier audit green. Direct examination of
 the original two logits gives a positive gap of `570451475*2^-34`.
+
+The signed-zero regression also checks more than ten tied rows. The
+[offline checks](../tests/inference/qwen/score_records.py) pin the plain
+logs, reconstruct exact rational gaps, search IEEE neighbours for direct
+and via-binary32 rounding, check leaders against the reported subset,
+and join the paired decisions and source hashes. Corruption tests bypass
+the outer digest and require rejection. The [schedule checks](../tests/inference/qwen/ledger.py)
+also inject contradictory ordered ties, nonfinite witnesses, incorrect
+distances and inconsistent projection matches. These checks do not
+re-evaluate the unpublished vectors or exclude unlisted larger scores.
