@@ -5,6 +5,7 @@ import ctypes as ct
 from pathlib import Path
 
 from direct_x86_reference import words
+from paired_evidence import counters
 from staged import SEEDS, run
 from trial import Buffer, Session, digest
 
@@ -54,9 +55,9 @@ def libraries(core):
     }
 
 
-def objects(core):
+def objects(core, widths):
     yield Path("build/dx-check.so")
-    for width in (16, 8):
+    for width in sorted(widths):
         names = ["timer", *ARMS]
         if width == 16:
             names.append("legacy")
@@ -126,10 +127,17 @@ def main():
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--cpu", type=int)
     parser.add_argument("--core", action="store_true")
+    parser.add_argument("--layout", help="library stem to time on the 32-thread host")
     args = parser.parse_args()
-    if args.out and args.cpu is None:
-        parser.error("supply --cpu")
     paths = libraries(args.core)
+    if args.out:
+        if args.cpu != 14:
+            parser.error("the retained host protocol requires --cpu 14")
+        paths = {p: w for p, w in paths.items() if p.stem == args.layout}
+        if len(paths) != 1:
+            parser.error("supply one --layout matching a library stem")
+    elif args.layout or args.cpu is not None:
+        parser.error("--check exercises every layout without a CPU pin")
     loaded = {p: ct.CDLL(str(p.resolve())) for p in paths}
     for path, lib in loaded.items():
         order = addresses(lib)
@@ -142,7 +150,8 @@ def main():
     session = Session(args.out, args.cpu, paths, False) if args.out else None
     if session:
         session.metadata["artifacts"] = {
-            p.name: digest(p.read_bytes()) for p in objects(args.core)
+            p.name: digest(p.read_bytes())
+            for p in objects(args.core, set(paths.values()))
         }
     for path, lib in loaded.items():
         pairs = schedule(paths[path], args.core)
@@ -153,7 +162,7 @@ def main():
             print(f"{path} all results agree with scalar source")
     if session:
         check_results(session.metadata["runs"], paths, args.core, truth)
-        session.finish()
+        session.finish(verify=counters)
 
 
 if __name__ == "__main__":
