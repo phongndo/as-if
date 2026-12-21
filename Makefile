@@ -141,6 +141,7 @@ include benchmarks/direct_x86.mk
 include benchmarks/nv_q8.mk
 include benchmarks/nv_q8_direct.mk
 include llvm/pin.mk
+include benchmarks/pin_merge.mk
 include benchmarks/shifted.mk
 include tests/cross/scale.mk
 include tests/inference/targets.mk

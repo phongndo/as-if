@@ -161,7 +161,7 @@ def work_check(lib, matrix, arms, args, y, answer):
     # Each alternative encoding of the same matrix could accidentally
     # substitute for the other and produce every correct output. Supply
     # valid zero weights through the unused pointer in this preflight.
-    unused = {"ggml": 2, "row": 2, "raw": 2, "x86": 1, "half": 1, "lift": 1}
+    unused = {"ggml": 2, "row": 2, "merge": 2, "raw": 2, "x86": 1, "half": 1, "lift": 1}
     decoy = Buffer(n * copies)
     for name in arms:
         probe = list(args)
@@ -212,7 +212,7 @@ def invoke(lib, layout, backend, truth, session=None, *, cases=None):
             blocks,
             copies,
         )
-        require(base in ("ggml", "half", "raw"), "unknown accumulation order")
+        require(base in ("ggml", "half", "raw", "row"), "unknown accumulation order")
         answer = answers[int(base != "half")]
         work_check(lib, matrix, (base, candidate), args, y, answer)
         require(

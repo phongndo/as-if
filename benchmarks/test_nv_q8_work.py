@@ -85,6 +85,7 @@ class Work(unittest.TestCase):
             for name, slot in (
                 ("raw", 1),
                 ("row", 1),
+                ("merge", 1),
                 ("ggml", 1),
                 ("x86", 2),
                 ("half", 2),
