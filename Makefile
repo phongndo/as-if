@@ -146,6 +146,7 @@ include benchmarks/nv_q8_direct.mk
 include benchmarks/mean.mk
 include llvm/pin.mk
 include llvm/ordered.mk
+include benchmarks/ordered.mk
 include benchmarks/pin_merge.mk
 include benchmarks/shifted.mk
 include tests/cross/scale.mk
