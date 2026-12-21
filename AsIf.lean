@@ -107,6 +107,7 @@ import AsIf.X86.BF16Row
 import AsIf.X86.Pins
 import AsIf.X86.PinBound
 import AsIf.X86.PinCap
+import AsIf.X86.PinDelayed
 import AsIf.X86.DotTile
 import AsIf.X86.LibraryRow
 import AsIf.X86.DotMerge

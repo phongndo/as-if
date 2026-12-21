@@ -239,4 +239,63 @@ theorem direct (liftMode mode refMode : RMode) (nan : Nat) (s : Scale) (d : Half
     · exact Nat.le_trans (Nat.mul_le_mul_right _ (weight_bound s)) (by decide)
   rw [product_word, combine refMode nan s d w (widen_exact nan d) rfl]
 
+
+/-! ### Use unmodified E4M3FN bytes and binary16 conversion
+
+Shifting the original byte by seven positions divides the exact weight
+scale by 256. The dot uses twice each E2M1 number. The residual factor
+128 can be applied to the activation or deferred to the output. -/
+
+def shifted (s : Scale) : Nat :=
+  (((BitVec.ofNat 8 s.val).zeroExtend 16) <<< 7).toNat
+
+theorem shifted_fields : ∀ s : Scale, shifted s < binary16.inf ∧
+    value binary16.n (shifted s) = value 8 s.val * 2^7 := by decide +kernel
+
+theorem shifted_exact (nan : Nat) (s : Scale) :
+    Encodes (Odd.widen Odd.half nan (shifted s)) (value 8 s.val * 2^132) := by
+  obtain ⟨fin, eq⟩ := shifted_fields s
+  have h := widen_exact nan ⟨shifted s, fin⟩
+  change Encodes _ (2^125 * value binary16.n (shifted s)) at h
+  rw [eq, Nat.mul_left_comm, ← Nat.pow_add] at h
+  exact h
+
+def paired (mode : RMode) (nan : Nat) (s : Scale) (d : Half) : Nat :=
+  fmul binary32 mode nan (Odd.widen Odd.half nan (shifted s))
+    (Odd.widen Odd.half nan d.val)
+
+/-- The direct multiplication with no rescaling is exact in every mode. -/
+theorem paired_exact (mode : RMode) (nan : Nat) (s : Scale) (d : Half) :
+    Encodes (paired mode nan s d) (value 8 s.val * value binary16.n d.val * 2^108) := by
+  have p : Encodes (round binary32 1 (value 8 s.val * value binary16.n d.val * 2^108))
+      (value 8 s.val * value binary16.n d.val * 2^108) := by
+    rw [Nat.mul_right_comm]
+    apply half_times d (m := mant s) (e := shift s + 108)
+    · rw [fields, Nat.mul_assoc, Nat.pow_add]
+    · exact mant_bound s
+    · omega
+    · exact Nat.le_trans (Nat.mul_le_mul_right _ (weight_bound s)) (by decide)
+  have eq := multiply mode nan (shifted_exact nan s) (widen_exact nan d) p (by
+    calc
+      _ = value 8 s.val * value binary16.n d.val * (2^132 * 2^125) := by ac_rfl
+      _ = _ := by rw [Nat.mul_comm (2^binary32.q), Nat.mul_assoc _ (2^108)]; rfl)
+  rw [paired, eq]
+  exact p
+
+/-- Compensating on the activation before multiplying already gives the
+original product. The weighting, compensation and final multiplication
+need not choose the same rounding mode. -/
+theorem compensate (liftMode mode prodMode : RMode) (nan : Nat) (s : Scale) (d : Half) :
+    fmul binary32 prodMode nan (Odd.widen Odd.half nan (shifted s))
+      (fmul binary32 liftMode nan (Odd.widen Odd.half nan d.val) 0x43000000) =
+    product mode mode nan s d := by
+  have factor : Encodes 0x43000000 (2^156) := ⟨by decide, .inr (by decide), by decide⟩
+  have p := half_times d (v := 2^132) (m := 1) (e := 132)
+    (Nat.one_mul _).symm (by decide) (by decide) (by decide)
+  have eq := multiply liftMode nan (widen_exact nan d) factor p (by
+    rw [Nat.mul_right_comm, ← Nat.mul_assoc]
+    rfl)
+  rw [eq, product_word]
+  exact combine prodMode nan s d (shifted_exact nan s) p rfl
+
 end AsIf.Optimizations.NVScale
