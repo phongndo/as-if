@@ -134,6 +134,7 @@ BY_TARGET = {
         "MPFR inputs=16777216 min=5034742*2^-73 x=403a18e3 hard=51 seeds=380427 failures=1",
         "MPFR cubic=463483 witnesses=1/1 shifted=77245 optimal=111503 edge=1/3 late=371 RNmiss=3",
         "MPFR boundary outside +1/1/1 -0/0/0",
+        "MPFR endpoints matched, six adjacent cuts failed, linear losses=9 parallel 3/8 losses=3",
     ),
     "direct-correction": (
         "build/direct-correction.log: OK",
@@ -151,6 +152,10 @@ BY_TARGET = {
         "shifted radius=2^-14 pairs=77245 coeff=8290d3..92e9a2",
         "shifted radius=max-open pairs=111497 coeff=927a52..92e9a2",
         "directed pairs=380427 wrong=1 b=5043",
+        "up pairs=371 coefficient=896c6e..9b5b96",
+        "parallel pairs=371 coefficient=d3700c..e7f881",
+        "serial pairs=371 coefficient=c00001..e130ed",
+        "affine obstruction verified for three pairs and four rounding modes",
     ),
     "rsqrt-cr": (
         "rsqrt avx512 [1,4)=16777216 normal probes=4064 mixed=20 integer failures=0",

@@ -1,9 +1,11 @@
 /* Independently replay the filtered direct inverse-root seed search.
- * Scan every reduced input instead of generating candidates. MPFR chooses the exact
- * target word and rounds each complete FMA. No reference to the integer
- * rounding emulator, candidate, hardware seed or fixed exception list.
+ * Scan every reduced input instead of generating candidates. MPFR chooses the
+ * exact target word and rounds each complete FMA. It does not use the integer
+ * rounding emulator, device code or hardware seed. Check the table of
+ * expected failures only after computing the answers.
  * Only normal results and exact zeros arise in this reduced graph.
  */
+#include "linear_witness.h"
 #include <inttypes.h>
 #include <mpfr.h>
 #include <stdio.h>
@@ -163,6 +165,83 @@ static uint32_t shifted_z(mpfr_srcptr x, mpfr_srcptr g, int coeff) {
     return shifted_path(x, g, coeff, NULL);
 }
 
+// Check all three coefficient intervals obtained by integer search.
+// Compute the high product, low product and both residuals with MPFR.
+// The search's two adjacent failures per interval are separate controls.
+enum Method { UP, PARALLEL, SERIAL, COUNT };
+static const unsigned ends[COUNT][2] = {
+    {0x896c6e, 0x9b5b96}, {0xd3700c, 0xe7f881}, {0xc00001, 0xe130ed}};
+static const unsigned edge_pair[COUNT][2][2] = {
+    {{0x3fdae942, 0x3f43c112}, {0x403a18e3, 0x3f16209e}},
+    {{0x4009f038, 0x3f2e6054}, {0x3f8a5c86, 0x3f763a60}},
+    {{0x407ffffe, 0x3effffff}, {0x403a18e3, 0x3f16209f}}};
+_Static_assert(sizeof linear_witness / sizeof *linear_witness == 9, "witness set");
+static unsigned edge_seen[COUNT][2], linear_losses, parallel_losses;
+
+static unsigned finish_z(mpfr_srcptr g, mpfr_srcptr t, mpfr_srcptr r, enum Method family,
+                         unsigned c) {
+    mpfr_t v, h, a, z;
+    mpfr_inits2(24, v, h, a, z, (mpfr_ptr)0);
+    require(mpfr_set_ui_2exp(v, c, -25, RN) == 0, "lossy coefficient");
+    mpfr_set_d(h, 0.5, RN);
+    mpfr_fma(v, v, family == SERIAL ? r : t, h, RN);
+    if (family == UP) {
+        mpfr_mul(a, r, v, MPFR_RNDU);
+        mpfr_fma(z, g, a, g, RN);
+    } else {
+        mpfr_mul(a, g, r, RN);
+        mpfr_fma(z, a, v, g, RN);
+    }
+    unsigned result = word(z);
+    mpfr_clears(v, h, a, z, (mpfr_ptr)0);
+    return result;
+}
+
+static void late_variants(mpfr_srcptr x, mpfr_srcptr g, unsigned q) {
+    mpfr_t s, e, t, r, h, u;
+    mpfr_inits2(24, s, e, t, r, h, u, (mpfr_ptr)0);
+    mpfr_mul(s, x, g, RN);
+    require(mpfr_fms(e, x, g, s, RN) == 0, "inexact low product");
+    mpfr_set_ui(t, 1, RN);
+    mpfr_fms(t, s, g, t, RN);
+    mpfr_fma(r, e, g, t, RN);
+    mpfr_neg(t, t, RN);
+    mpfr_neg(r, r, RN);
+    for (unsigned k = 0; k < COUNT; ++k) {
+        for (unsigned i = 0; i < 2; ++i) {
+            unsigned c = ends[k][i];
+            require(finish_z(g, t, r, k, c) == q, "bad coefficient endpoint");
+            unsigned z = finish_z(g, t, r, k, i ? c + 1 : c - 1);
+            if (z != q) {
+                require(z == (i ? q + 1 : q - 1) && word(x) == edge_pair[k][i][0] &&
+                            word(g) == edge_pair[k][i][1],
+                        "unexpected failure outside interval");
+                ++edge_seen[k][i];
+            }
+        }
+    }
+    require(finish_z(g, t, r, PARALLEL, 0xe00000) == q, "7/16 parallel");
+    unsigned standard = finish_z(g, t, r, PARALLEL, 0xc00000);
+    if (standard != q) {
+        require(standard + 1 == q && ((word(x) == 0x407ffffe && word(g) == 0x3effffff) ||
+                                      (word(x) == 0x4009f038 && word(g) == 0x3f2e6054) ||
+                                      (word(x) == 0x3fba2a39 && word(g) == 0x3f54460d)),
+                "unexpected 3/8 parallel failure");
+        ++parallel_losses;
+    }
+    mpfr_set_d(h, .5, RN);
+    mpfr_set_d(u, 0x1.4p-48, RN);
+    mpfr_fma(u, h, r, u, RN);
+    mpfr_fma(u, g, u, g, RN);
+    if (word(u) != q) {
+        require(linear_losses < 9, "excess affine failure");
+        const unsigned *w = linear_witness[linear_losses++];
+        require(word(x) == w[0] && word(g) == w[1] && q == w[2] && word(u) + 1 == q,
+                "unexpected affine failure");
+    }
+    mpfr_clears(s, e, t, r, h, u, (mpfr_ptr)0);
+}
+
 static void variants(mpfr_srcptr x, uint32_t X, uint32_t q, int narrow) {
     mpfr_t g;
     mpfr_init2(g, 24);
@@ -177,6 +256,7 @@ static void variants(mpfr_srcptr x, uint32_t X, uint32_t q, int narrow) {
         require(mpfr_set_flt(g, f, RN) == 0, "lossy seed");
         U prod = (U)X * G * G;
         if ((U)(P - 5) * (P - 5) * P <= prod && prod <= (U)(P + 5) * (P + 5) * P) {
+            late_variants(x, g, q);
             ++late;
             require(cubic_z(x, g, 0, 1) == q, "late correction");
             unsigned z = cubic_z(x, g, 0, 2);
@@ -287,13 +367,19 @@ int main(void) {
     printf("MPFR inputs=%u min=%" PRIu64 "*2^-73 x=%08x hard=%u seeds=%" PRIu64 " failures=%" PRIu64
            "\n",
            checked, (uint64_t)min, closest, hard, seeds, failures);
-    printf("MPFR cubic=%u witnesses=%u/%u shifted=%u optimal=%u edge=%u/%u late=%u RNmiss=%u\n",
+    printf("MPFR cubic=%u witnesses=%u/%u shifted=%u optimal=%u edge=%u/%u "
+           "late=%u RNmiss=%u\n",
            cubics, left_edge, right_edge, shifted, optimal, rare, edge_refutations, late,
            short_miss);
     printf("MPFR boundary outside +%u/%u/%u -%u/%u/%u\n", opt_fwd[0], opt_fwd[1], opt_fwd[2],
            opt_back[0], opt_back[1], opt_back[2]);
     for (unsigned k = 0; k < 3; ++k)
         require(opt_fwd[k] == 1 && opt_back[k] == 0, "shifted boundary coverage");
+    require(linear_losses == 9 && parallel_losses == 3, "shortcut miss count");
+    for (unsigned k = 0; k < COUNT; ++k)
+        require(edge_seen[k][0] == 1 && edge_seen[k][1] == 1, "unseen coefficient edge");
+    puts("MPFR endpoints matched, six adjacent cuts failed, linear losses=9 "
+         "parallel 3/8 losses=3");
     require(cubics == 463483 && left_edge == 1 && right_edge == 1 && shifted == 77245 &&
                 optimal == 111503 && rare == 1 && edge_refutations == 3 && late == 371 &&
                 short_miss == 3,

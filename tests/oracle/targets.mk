@@ -217,7 +217,7 @@ direct-correction: build/direct-root-integer
 	echo '8e49256cd7bb229f0fcaa0b40de6b07eeb79c0a32458dcd26240e5923a31edb4  build/direct-correction.log' | sha256sum -c -
 	tail -1 build/direct-correction.log
 
-build/direct-mpfr: $(ORACLE)/direct_mpfr.c $(ORACLE)/targets.mk Makefile | build
+build/direct-mpfr: $(ORACLE)/direct_mpfr.c $(ORACLE)/linear_witness.h $(ORACLE)/targets.mk Makefile | build
 	clang $(FLAGS) $< $$(pkg-config --cflags --libs mpfr) -o $@
 
 .PHONY: direct-mpfr
@@ -230,6 +230,7 @@ check: direct-seeds
 direct-seeds:
 	python3 -BO $(ORACLE)/midpoint_lean.py --check AsIf/Optimizations/MidpointTables.lean
 	python3 -BO $(ORACLE)/direct_seeds.py
+	python3 -BO $(ORACLE)/direct_finish.py
 
 direct-midpoint-scan:
 	python3 -BO $(ORACLE)/midpoint_strips.py --cutoff 600 --scan
