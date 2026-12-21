@@ -6,6 +6,7 @@ addresses differ between experiments. Input equality is checked first.
 """
 
 import argparse
+import hashlib
 import math
 import struct
 from pathlib import Path
@@ -25,6 +26,11 @@ ROLES = {
 }
 IDS = struct.Struct("<8i")
 EXPERT = 47
+LABELS = tuple(f"{k}-d{s}-{v}" for k in STARTS for s in range(2) for v in SLOTS)
+ROUTES = {
+    "CPU": "ae5b88cf689f3b0324186260dd88de3809d22c553d28295d7f56ba12139006cf",
+    "MTL0": "919a75202cc458fe8f6f57286bed3c8829f0837ecf87b7608004e6b88c1cb4d3",
+}
 TOKENS = struct.pack(
     "<18i",
     3977,
@@ -73,8 +79,23 @@ def agree(a, label, b, other):
             )
 
 
-def frame(root, key, prior=None):
+def pinned_routes(records, device):
+    """Bind frame position to all eight ordered IDs in the original run."""
+    require(tuple(records) == LABELS, "expert frame order")
+    h = hashlib.sha256()
+    for key, (ids, _) in records.items():
+        require(
+            len(ids) == 8 and len(set(ids)) == 8 and min(ids) >= 0 and max(ids) < 128,
+            "expert IDs",
+        )
+        require(EXPERT in ids, ("missing expert", key))
+        h.update(key.encode("ascii") + b"\0" + IDS.pack(*ids))
+    require(h.hexdigest() == ROUTES[device], ("expert route identity", device))
+
+
+def frame(root, key, prior):
     """Return the actual inputs and both output rows for one selected expert."""
+    require(prior is not None, ("no independent observer", key))
     route = (root / f"{key}-route.i32").read_bytes()
     require(len(route) == IDS.size, "route length")
     ids = IDS.unpack(route)
@@ -89,62 +110,77 @@ def frame(root, key, prior=None):
             (key, role),
         )
         if role != "norm":
-            if prior is not None:
-                require(raw == prior[role], ("observer", key, role))
+            require(raw == prior[role], ("observer", key, role))
             width = words // 8
             raw = raw[4 * width * index : 4 * width * (index + 1)]
         data[role] = raw
-    if prior is not None:
-        require(route == prior[layers.ROUTE], ("observer", key, "route"))
+    require(route == prior[layers.ROUTE], ("observer", key, "route"))
     return ids, {
         "w13": (data["norm"], data[layers.GATE]),
         "w2": (data["ffn_moe_situ"], data["ffn_moe_down"]),
     }
 
 
-def collect(root, device, baseline, observed, donor):
+def collect(root, device, baseline, observed, donor, donor_observed):
+    """The repeat uses left=donor and right=right of this backend.
+
+    Match all recorded expert rows against LayerProbe on both passes.
+    A repeat of the same right-hand intervention is a control for
+    changing the preceding request in the trace producer.
+    """
     require(device in ("CPU", "MTL0"), device)
-    for label in STARTS:
-        if label == "donor":
-            agree(root, label, donor, "mix0")
-        else:
-            agree(root, label, baseline, label)
-            agree(root, label, observed, label)
-    rows = (root / "trace.log").read_text().splitlines()
-    lines = (observed / "trace.log").read_text().splitlines()
-    check = []
-    result = {}
+    mask = 32767 if device == "CPU" else 31999
+    agree(root, "donor", donor, "mix0")
+    agree(root, "donor", donor_observed, "left")
+    agree(root, "right", donor_observed, "right")
+    for label in ("left", "right"):
+        agree(root, label, baseline, label)
+        agree(root, label, observed, label)
+    logs = {}
+    for path in (root, observed, donor_observed):
+        log = (path / "trace.log").read_text().splitlines()
+        require(
+            log[-1:] == ["pilot complete"] and log.count("pilot complete") == 1,
+            ("trailer", path),
+        )
+        logs[path] = log
+
+    check, result = [], {}
     for start in STARTS:
         for step in (0, 1):
             label = f"{start}-d{step}"
-            if start != "donor":
-                old = layers.read(
-                    observed, lines, label, device, 32767 if device == "CPU" else 31999
+            if start == "donor":
+                prior = layers.read(
+                    donor_observed, logs[donor_observed], f"left-d{step}", device, mask
                 )
+            else:
+                prior = layers.read(observed, logs[observed], label, device, mask)
+                if start == "right":
+                    same = layers.read(
+                        donor_observed, logs[donor_observed], label, device, mask
+                    )
+                    require(same == prior, ("right repeat changed", device, step))
             for slot in SLOTS:
                 key = f"{label}-{slot}"
                 for role, words in ROLES.items():
                     check.append(f"expert {label} {slot} {role} {device} {4 * words}")
-                prior = (
-                    None
-                    if start == "donor"
-                    else {
-                        r: old[slot, r]
+                result[key] = frame(
+                    root,
+                    key,
+                    {
+                        r: prior[slot, r]
                         for r in (
                             layers.ROUTE,
                             layers.GATE,
                             "ffn_moe_situ",
                             "ffn_moe_down",
                         )
-                    }
+                    },
                 )
-                result[key] = frame(root, key, prior)
-    require([r for r in rows if r.startswith("expert ")] == check, "expert coverage")
-    for log in (rows, lines):
-        require(
-            log[-1:] == ["pilot complete"] and log.count("pilot complete") == 1,
-            "trailer",
-        )
+    require(
+        [r for r in logs[root] if r.startswith("expert ")] == check, "expert coverage"
+    )
+    pinned_routes(result, device)
     return result
 
 
@@ -235,6 +271,9 @@ def main():
     p.add_argument("baseline", type=Path)
     p.add_argument("observed", type=Path)
     p.add_argument("donor", type=Path)
+    p.add_argument(
+        "donor_observed", type=Path, help="layers with donor as left, same right"
+    )
     p.add_argument("--slices", type=Path)
     p.add_argument("--batch", type=Path, help="export CPU inputs for native probes")
     a = p.parse_args()
@@ -243,7 +282,9 @@ def main():
         "only CPU prompt activations in the probe fixture",
     )
     require(bool(a.slices) == (a.device == "CPU"), "slices required only for CPU")
-    result = collect(a.root, a.device, a.baseline, a.observed, a.donor)
+    result = collect(
+        a.root, a.device, a.baseline, a.observed, a.donor, a.donor_observed
+    )
     print(
         f"Inkling {a.device} expert {EXPERT}: {len(result)} routed frames, paired states and logits"
     )

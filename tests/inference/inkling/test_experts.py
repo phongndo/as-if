@@ -66,7 +66,11 @@ def capture(d):
     # Check all lanes, including unselected experts and zero signs.
     path(name).write_bytes(bytes([1]) + prior[name][1:])
     rejects(e.frame, d, "x", prior)
+    prior[name] = bytes(4) + prior[name][4:]
+    path(name).write_bytes(struct.pack("<f", -0.0) + prior[name][4:])
+    rejects(e.frame, d, "x", prior)
     path(name).write_bytes(prior[name])
+    e.frame(d, "x", prior)
     path("norm").write_bytes(struct.pack("<f", float("nan")) + bytes(2303 * 4))
     rejects(e.frame, d, "x", prior)
 
@@ -98,6 +102,7 @@ def rerank(d):
 
 
 def reordered(d):
+    import hashlib
     from ggml_probe import write_inputs
     from unittest.mock import patch
 
@@ -123,6 +128,21 @@ def reordered(d):
     ):
         rejects(write_inputs, d / "batch", d, records)
     require(not (d / "batch").exists(), "partial export")
+
+    # Isolate the two guards with a known-good identity digest. Insertion
+    # order and the other seven IDs are invisible in the exported bytes.
+    labels[-1], labels[-2] = labels[-2], labels[-1]
+    original = {key: records[key] for key in labels}
+    raw = b"".join(
+        k.encode("ascii") + b"\x00" + struct.pack("<8i", *v[0])
+        for k, v in original.items()
+    )
+    with patch.dict(e.ROUTES, {"CPU": hashlib.sha256(raw).hexdigest()}):
+        e.pinned_routes(original, "CPU")
+        rejects(e.pinned_routes, records, "CPU")
+        ids, tensors = original[labels[-1]]
+        original[labels[-1]] = ((*ids[:-1], 99), tensors)
+        rejects(e.pinned_routes, original, "CPU")
 
 
 def arithmetic():

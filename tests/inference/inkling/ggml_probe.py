@@ -106,8 +106,9 @@ def cases():
 def write_inputs(path, slices, captures):
     """Write the verified GGUF rows and F32 activations, with no answers."""
     import weights
+    from experts import pinned_routes
 
-    require(len(captures) == 18, "frame count")
+    pinned_routes(captures, "CPU")
     items = weights.plan()
     with path.open("xb") as f:
         for key in ("w13", "w2"):
