@@ -1,0 +1,135 @@
+AsIf.AArch64.AXPBYNEON.bytes as_if_axpby_neon_loop build/axpby_neon-aarch64.o
+AsIf.AArch64.AdamWMomentsNEON.bytes as_if_adamw_moments_neon_loop build/adamw_moments_neon-aarch64.o
+AsIf.AArch64.AdamWWeightUpdateNEON.bytes as_if_adamw_weight_update_neon_loop build/adamw_weight_update_neon-aarch64.o
+AsIf.AArch64.AttnScoreShiftNEON.bytes as_if_attn_score_shift_neon_loop build/attn_score_shift_neon-aarch64.o
+AsIf.AArch64.CFGLerpNEON.bytes as_if_cfg_lerp_neon_loop build/cfg_lerp_neon-aarch64.o
+AsIf.AArch64.CMulConjNEON.bytes as_if_cmul_conj_neon_loop build/cmul_conj_neon-aarch64.o
+AsIf.AArch64.CompSGDNEON.bytes as_if_comp_sgd_neon_loop build/comp_sgd_neon-aarch64.o
+AsIf.AArch64.CrossEntropyBwdNEON.bytes as_if_ce_bwd_neon_loop build/ce_bwd_neon-aarch64.o
+AsIf.AArch64.DFAddNEON.bytes as_if_df_add_neon_loop build/df_add_neon-aarch64.o
+AsIf.AArch64.DFDivNEON.bytes as_if_df_div_neon_loop build/df_div_neon-aarch64.o
+AsIf.AArch64.DFMulNEON.bytes as_if_df_mul_neon_loop build/df_mul_neon-aarch64.o
+AsIf.AArch64.DFRsqrtNEON.bytes as_if_df_rsqrt_neon_loop build/df_rsqrt_neon-aarch64.o
+AsIf.AArch64.DFSqrtNEON.bytes as_if_df_sqrt_neon_loop build/df_sqrt_neon-aarch64.o
+AsIf.AArch64.EFT2ProdNEON.bytes as_if_eft_twoprod_neon_loop build/eft_twoprod_neon-aarch64.o
+AsIf.AArch64.EFT2SumNEON.bytes as_if_eft_twosum_neon_loop build/eft_twosum_neon-aarch64.o
+AsIf.AArch64.EFTCompFMANEON.bytes as_if_eft_comp_fma_neon_loop build/eft_comp_fma_neon-aarch64.o
+AsIf.AArch64.EFTDot2NEON.bytes as_if_dot2_neon_loop build/eft_dot2_neon-aarch64.o
+AsIf.AArch64.FFTBflyNEON.bytes as_if_fft_bfly_neon_loop build/fft_bfly_neon-aarch64.o
+AsIf.AArch64.FlashAttnVAccNEON.bytes as_if_flash_attn_vacc_neon_loop build/flash_attn_vacc_neon-aarch64.o
+AsIf.AArch64.FlashBwdDSNEON.bytes as_if_flash_bwd_ds_neon_loop build/flash_bwd_ds_neon-aarch64.o
+AsIf.AArch64.HypotBlock.bytes as_if_hypotf_lt_block4 build/hypot_lt-aarch64.o
+AsIf.AArch64.LayerNormAffineNEON.bytes as_if_ln_affine_neon_loop build/layernorm_affine_neon-aarch64.o
+AsIf.AArch64.LayerNormBwdNEON.bytes as_if_layernorm_bwd_neon_loop build/layernorm_bwd_neon-aarch64.o
+AsIf.AArch64.LayerNormNEON.bytesSum as_if_layernorm_sum_neon_loop build/layernorm_neon-aarch64.o
+AsIf.AArch64.LayerNormNEON.bytesVar as_if_layernorm_var_neon_loop build/layernorm_neon-aarch64.o
+AsIf.AArch64.LoRAMergeNEON.bytes as_if_lora_merge_neon_loop build/lora_merge_neon-aarch64.o
+AsIf.AArch64.MSESqNEON.bytes as_if_mse_sq_neon_loop build/mse_sq_neon-aarch64.o
+AsIf.AArch64.MoETop2MergeNEON.bytes as_if_moe_top2_merge_neon_loop build/moe_top2_merge_neon-aarch64.o
+AsIf.AArch64.MomentumSGDNEON.bytes as_if_momentum_sgd_neon_loop build/momentum_sgd_neon-aarch64.o
+AsIf.AArch64.OnlineRescaleNEON.bytes as_if_online_rescale_neon_loop build/online_rescale_neon-aarch64.o
+AsIf.AArch64.PackedGemmSDOT.bytes as_if_arm64_sdot_gemm_2x2_block32 build/packed_gemm_sdot-aarch64.o
+AsIf.AArch64.PowerSpecNEON.bytes as_if_power_spec_neon_loop build/power_spec_neon-aarch64.o
+AsIf.AArch64.QuantDotSDOT.bytes as_if_arm64_sdot_block32 build/quantdot_sdot-aarch64.o
+AsIf.AArch64.RMSNormBwdNEON.bytes as_if_rmsnorm_bwd_neon_loop build/rmsnorm_bwd_neon-aarch64.o
+AsIf.AArch64.RMSNormNEON.bytes as_if_rmsnorm_scale_neon_loop build/rmsnorm_neon-aarch64.o
+AsIf.AArch64.RMSNormNEON.bytesSq as_if_rmsnorm_sq_neon_loop build/rmsnorm_neon-aarch64.o
+AsIf.AArch64.ResAddScaleNEON.bytes as_if_res_add_scale_neon_loop build/res_add_scale_neon-aarch64.o
+AsIf.AArch64.RoPENEON.bytes as_if_rope_neon_loop build/rope_neon-aarch64.o
+AsIf.AArch64.SwiGLUBwdNEON.bytes as_if_swiglu_bwd_neon_loop build/swiglu_bwd_neon-aarch64.o
+AsIf.AArch64.SwiGLUResNEON.bytes as_if_swiglu_res_neon_loop build/swiglu_res_neon-aarch64.o
+AsIf.AArch64.TRSMUpdateNEON.bytes as_if_trsm_update_neon_loop build/trsm_update_neon-aarch64.o
+AsIf.RISCV.AXPBYRVV.bytes as_if_axpby_rvv_step build/axpby_rvv-riscv64.o
+AsIf.RISCV.AdamWMomentsRVV.bytes as_if_adamw_moments_rvv_step build/adamw_moments_rvv-riscv64.o
+AsIf.RISCV.AdamWWeightUpdateRVV.bytes as_if_adamw_weight_update_rvv_step build/adamw_weight_update_rvv-riscv64.o
+AsIf.RISCV.AttnScoreShiftRVV.bytes as_if_attn_score_shift_rvv_step build/attn_score_shift_rvv-riscv64.o
+AsIf.RISCV.CFGLerpRVV.bytes as_if_cfg_lerp_rvv_step build/cfg_lerp_rvv-riscv64.o
+AsIf.RISCV.CMulConjRVV.bytes as_if_cmul_conj_rvv_step build/cmul_conj_rvv-riscv64.o
+AsIf.RISCV.CompSGDRVV.bytes as_if_comp_sgd_rvv_step build/comp_sgd_rvv-riscv64.o
+AsIf.RISCV.CrossEntropyBwdRVV.bytes as_if_ce_bwd_rvv_step build/ce_bwd_rvv-riscv64.o
+AsIf.RISCV.DFAddRVV.bytes as_if_df_add_rvv_step build/df_add_rvv-riscv64.o
+AsIf.RISCV.DFDivRVV.bytes as_if_df_div_rvv_step build/df_div_rvv-riscv64.o
+AsIf.RISCV.DFMulRVV.bytes as_if_df_mul_rvv_step build/df_mul_rvv-riscv64.o
+AsIf.RISCV.DFRsqrtRVV.bytes as_if_df_rsqrt_rvv_step build/df_rsqrt_rvv-riscv64.o
+AsIf.RISCV.DFSqrtRVV.bytes as_if_df_sqrt_rvv_step build/df_sqrt_rvv-riscv64.o
+AsIf.RISCV.EFT2ProdRVV.bytes as_if_eft_twoprod_rvv_step build/eft_twoprod_rvv-riscv64.o
+AsIf.RISCV.EFT2SumRVV.bytes as_if_eft_twosum_rvv_step build/eft_twosum_rvv-riscv64.o
+AsIf.RISCV.EFTCompFMARVV.bytes as_if_eft_comp_fma_rvv_step build/eft_comp_fma_rvv-riscv64.o
+AsIf.RISCV.EFTDot2RVV.bytes as_if_rvv_dot2_step build/eft_dot2_rvv-riscv64.o
+AsIf.RISCV.FFTBflyRVV.bytes as_if_fft_bfly_rvv_step build/fft_bfly_rvv-riscv64.o
+AsIf.RISCV.FlashAttnVAccRVV.bytes as_if_flash_attn_vacc_rvv_step build/flash_attn_vacc_rvv-riscv64.o
+AsIf.RISCV.FlashBwdDSRVV.bytes as_if_flash_bwd_ds_rvv_step build/flash_bwd_ds_rvv-riscv64.o
+AsIf.RISCV.HypotBlock.bytes as_if_hypotf_lt_rvv build/hypot_lt-riscv64.o
+AsIf.RISCV.LayerNormAffineRVV.bytes as_if_ln_affine_rvv_step build/layernorm_affine_rvv-riscv64.o
+AsIf.RISCV.LayerNormBwdRVV.bytes as_if_layernorm_bwd_rvv_step build/layernorm_bwd_rvv-riscv64.o
+AsIf.RISCV.LayerNormRVV.bytesSum as_if_layernorm_sum_rvv_step build/layernorm_rvv-riscv64.o
+AsIf.RISCV.LayerNormRVV.bytesVar as_if_layernorm_var_rvv_step build/layernorm_rvv-riscv64.o
+AsIf.RISCV.LoRAMergeRVV.bytes as_if_lora_merge_rvv_step build/lora_merge_rvv-riscv64.o
+AsIf.RISCV.MSESqRVV.bytes as_if_mse_sq_rvv_step build/mse_sq_rvv-riscv64.o
+AsIf.RISCV.MoETop2MergeRVV.bytes as_if_moe_top2_merge_rvv_step build/moe_top2_merge_rvv-riscv64.o
+AsIf.RISCV.MomentumSGDRVV.bytes as_if_momentum_sgd_rvv_step build/momentum_sgd_rvv-riscv64.o
+AsIf.RISCV.OnlineRescaleRVV.bytes as_if_online_rescale_rvv_step build/online_rescale_rvv-riscv64.o
+AsIf.RISCV.PackedGemmRVV.bytes as_if_rvv_gemm_2x2_block32 build/packed_gemm_rvv-riscv64.o
+AsIf.RISCV.PowerSpecRVV.bytes as_if_power_spec_rvv_step build/power_spec_rvv-riscv64.o
+AsIf.RISCV.QuantDotRVV.bytes as_if_rvv_quantdot_block32 build/quantdot_rvv-riscv64.o
+AsIf.RISCV.RMSNormBwdRVV.bytes as_if_rmsnorm_bwd_rvv_step build/rmsnorm_bwd_rvv-riscv64.o
+AsIf.RISCV.RMSNormRVV.bytes as_if_rmsnorm_scale_rvv_step build/rmsnorm_rvv-riscv64.o
+AsIf.RISCV.RMSNormRVV.bytesSq as_if_rmsnorm_sq_rvv_step build/rmsnorm_rvv-riscv64.o
+AsIf.RISCV.ResAddScaleRVV.bytes as_if_res_add_scale_rvv_step build/res_add_scale_rvv-riscv64.o
+AsIf.RISCV.RoPERVV.bytes as_if_rope_rvv_step build/rope_rvv-riscv64.o
+AsIf.RISCV.SwiGLUBwdRVV.bytes as_if_swiglu_bwd_rvv_step build/swiglu_bwd_rvv-riscv64.o
+AsIf.RISCV.SwiGLUResRVV.bytes as_if_swiglu_res_rvv_step build/swiglu_res_rvv-riscv64.o
+AsIf.RISCV.TRSMUpdateRVV.bytes as_if_trsm_update_rvv_step build/trsm_update_rvv-riscv64.o
+AsIf.X86.AXPBY.bytesAXPBY16 as_if_axpby16_avx512 build/axpby-x86_64.o build/test-axpby-x86
+AsIf.X86.AbsTwoSum.bytes as_if_eft_twosum_abs16_avx512 build/eft_twosum_abs-x86_64.o build/test-eft-twosum-abs
+AsIf.X86.AdamWMoments.bytesAdamW16 as_if_adamw_moments16_avx512 build/adamw_moments-x86_64.o build/test-adamw-moments-x86
+AsIf.X86.AdamWWeightUpdate.bytesAdamWUpdate16 as_if_adamw_weight_update16_avx512 build/adamw_weight_update-x86_64.o build/test-adamw-weight-update-x86
+AsIf.X86.AttnScoreShift.bytesAttnScore16 as_if_attn_score_shift16_avx512 build/attn_score_shift-x86_64.o build/test-attn-score-shift-x86
+AsIf.X86.BF16Row.bytes as_if_bf16_row build/row-x86_64.o build/test-packed
+AsIf.X86.BF16Scalar.bytes as_if_bf16 build/bf16-x86_64.o $(X86_CPU)
+AsIf.X86.CFGLerp.bytesCFGLerp16 as_if_cfg_lerp16_avx512 build/cfg_lerp-x86_64.o build/test-cfg-lerp-x86
+AsIf.X86.CMulConj.bytesCMulConj16 as_if_cmul_conj16_avx512 build/cmul_conj-x86_64.o build/test-cmul-conj-x86
+AsIf.X86.CompSGD.bytesCompSgd16 as_if_comp_sgd16_avx512 build/comp_sgd-x86_64.o build/test-comp-sgd-x86
+AsIf.X86.CrossEntropyBwd.bytesCEBwd16 as_if_ce_bwd16_avx512 build/ce_bwd-x86_64.o build/test-ce-bwd-x86
+AsIf.X86.DFAdd.bytesDFAdd16 as_if_df_add16_avx512 build/df_add-x86_64.o build/test-df-add-x86
+AsIf.X86.DFDiv.bytesDFDiv16 as_if_df_div16_avx512 build/df_div-x86_64.o build/test-df-div-x86
+AsIf.X86.DFMul.bytesDFMul16 as_if_df_mul16_avx512 build/df_mul-x86_64.o build/test-df-mul-x86
+AsIf.X86.DFRsqrt.bytesDFRsqrt16 as_if_df_rsqrt16_avx512 build/df_rsqrt-x86_64.o build/test-df-rsqrt-x86
+AsIf.X86.DFSqrt.bytesDFSqrt16 as_if_df_sqrt16_avx512 build/df_sqrt-x86_64.o build/test-df-sqrt-x86
+AsIf.X86.Dot.Narrow.bytes as_if_bf16_4x2_narrow build/dot-narrow.o $(1)
+AsIf.X86.Dot.bytes as_if_bf16_4x2 build/dot-x86_64.o $(1)
+AsIf.X86.EFT2Prod.bytesEFT2Prod16 as_if_eft_twoprod16_avx512 build/eft_twoprod-x86_64.o build/test-eft-twoprod-x86
+AsIf.X86.EFT2Sum.bytesEFT2Sum16 as_if_eft_twosum16_avx512 build/eft_twosum-x86_64.o build/test-eft-twosum-x86
+AsIf.X86.EFTCompFMA.bytesEFTCompFMA16 as_if_eft_comp_fma16_avx512 build/eft_comp_fma-x86_64.o build/test-eft-comp-fma-x86
+AsIf.X86.EFTDot2.bytes as_if_dot2_avx512_loop build/eft_dot2-x86_64.o build/test-eft-dot2
+AsIf.X86.FFTBfly.bytesBfly16 as_if_fft_bfly16_avx512 build/fft_bfly-x86_64.o build/test-fft-bfly-x86
+AsIf.X86.FlashAttnVAcc.bytesFlashAttnVAcc16 as_if_flash_attn_vacc16_avx512 build/flash_attn_vacc-x86_64.o build/test-flash-attn-vacc-x86
+AsIf.X86.FlashBwdDS.bytesFlashBwdDS16 as_if_flash_bwd_ds16_avx512 build/flash_bwd_ds-x86_64.o build/test-flash-bwd-ds-x86
+AsIf.X86.HypotBlock.bytes32 as_if_hypotf_lt_block16 build/hypot_lt-x86_64.o build/test-hypot
+AsIf.X86.HypotBlock.bytes64 as_if_hypot_lt_block8 build/hypot_lt-x86_64.o build/test-hypot
+AsIf.X86.HypotCRBlock.bytesCR32 as_if_hypotf_cr_block8 build/hypot_cr-x86_64.o build/test-hypot
+AsIf.X86.HypotF64Block.bytesF64Block8 as_if_hypotf_lt_f64_block8 build/hypot_lt-x86_64.o build/test-hypot
+AsIf.X86.HypotLoop.bytesRow32 as_if_hypotf_lt_row build/hypot_lt-x86_64.o build/test-hypot
+AsIf.X86.HypotLoop64.bytesRow64 as_if_hypot_lt_row build/hypot_lt-x86_64.o build/test-hypot
+AsIf.X86.LayerNorm.bytesSum32 as_if_layernorm_sum32_loop build/layernorm-x86_64.o build/test-llm-layernorm
+AsIf.X86.LayerNorm.bytesVar32 as_if_layernorm_var32_loop build/layernorm-x86_64.o build/test-llm-layernorm
+AsIf.X86.LayerNormAffine.bytesAffine16 as_if_ln_affine16_avx512 build/layernorm_affine-x86_64.o build/test-ln-affine-x86
+AsIf.X86.LayerNormBwd.bytesLayerNormBwd16 as_if_layernorm_bwd16_avx512 build/layernorm_bwd-x86_64.o build/test-layernorm-bwd-x86
+AsIf.X86.LoRAMerge.bytesLoRAMerge16 as_if_lora_merge16_avx512 build/lora_merge-x86_64.o build/test-lora-merge-x86
+AsIf.X86.MSESq.bytesMSESq16 as_if_mse_sq16_avx512 build/mse_sq-x86_64.o build/test-mse-sq-x86
+AsIf.X86.MoETop2Merge.bytesMoETop2Merge16 as_if_moe_top2_merge16_avx512 build/moe_top2_merge-x86_64.o build/test-moe-top2-merge-x86
+AsIf.X86.MomentumSGD.bytesMomentumSGD16 as_if_momentum_sgd16_avx512 build/momentum_sgd-x86_64.o build/test-momentum-sgd-x86
+AsIf.X86.OnlineRescale.bytesRescale16 as_if_online_rescale_add16 build/online_rescale-x86_64.o build/test-llm-softmax
+AsIf.X86.PackedGemmVNNI.bytes as_if_vnni_gemm_2x2_loop build/packed_gemm_vnni-x86_64.o build/test-packed-gemm-vnni
+AsIf.X86.PowerSpec.bytesPowerSpec16 as_if_power_spec16_avx512 build/power_spec-x86_64.o build/test-power-spec-x86
+AsIf.X86.QuantDot.bytes as_if_vnni_dot64_loop build/quantdot_vnni-x86_64.o build/test-llm-quantdot
+AsIf.X86.RMSNorm.bytesScale32 as_if_rmsnorm_scale32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
+AsIf.X86.RMSNorm.bytesSq32 as_if_rmsnorm_sq32_loop build/rmsnorm-x86_64.o build/test-llm-rmsnorm
+AsIf.X86.RMSNormBwd.bytesRMSNormBwd16 as_if_rmsnorm_bwd16_avx512 build/rmsnorm_bwd-x86_64.o build/test-rmsnorm-bwd-x86
+AsIf.X86.ResAddScale.bytesResAddScale16 as_if_res_add_scale16_avx512 build/res_add_scale-x86_64.o build/test-res-add-scale-x86
+AsIf.X86.RoPE.bytesRope16 as_if_rope16_avx512 build/rope-x86_64.o build/test-rope-x86
+AsIf.X86.SwiGLUBwd.bytesSwiGLUBwd16 as_if_swiglu_bwd16_avx512 build/swiglu_bwd-x86_64.o build/test-swiglu-bwd-x86
+AsIf.X86.SwiGLURes.bytesSwiGLURes16 as_if_swiglu_res16_avx512 build/swiglu_res-x86_64.o build/test-swiglu-res-x86
+AsIf.X86.TRSMUpdate.bytesTrsm16 as_if_trsm_update16_avx512 build/trsm_update-x86_64.o build/test-trsm-update-x86
+AsIf.X86.WideParallelLeaf.bytes as_if_wide_parallel8 build/wide-parallel-x86_64.o build/test-wide-root
+AsIf.X86.WideRootLeaf.bytes as_if_wide_root8 build/wide-root-x86_64.o build/test-wide-root

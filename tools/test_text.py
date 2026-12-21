@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from check_text import text
-from portable_bytes import bindings
+from portable_bytes import bindings, receipts
 
 
 def mutate(data, offset, fmt, value):
@@ -57,13 +57,40 @@ def main():
             )
 
     source = Path("kernels/targets.mk").read_text()
-    site = next(line for line in source.splitlines() if "tools/check_text.py" in line)
-    for replacement in ("", site + "\n" + site, site.replace("build/", "elsewhere/")):
+    records = bindings(source)
+    sites = [line for line in source.splitlines() if "tools/check_text.py" in line]
+    if not sites or len(records) != len(sites):
+        raise ValueError("incomplete positive binding control")
+    for site in sites:
+        replacements = ["", site + "\n" + site, site.replace("build/", "build/other_")]
+        if len(site.split()) > 5:
+            replacements.append(site.rsplit(maxsplit=1)[0])
+        for replacement in replacements:
+            try:
+                bindings(source.replace(site, replacement, 1))
+            except ValueError:
+                continue
+            raise ValueError(f"accepted changed binding {site!r} -> {replacement!r}")
+
+    good = [f"'object_{s}' does not depend on any axioms\n" for _, _, s, _ in records]
+    receipts(records, "".join(good))
+    for bad in (
+        [],
+        good[1:],
+        good + good[:1],
+        good[1:] + good[1:2],
+        [
+            good[0].replace(
+                "does not depend on any axioms", "depends on axioms: [propext]"
+            ),
+            *good[1:],
+        ],
+    ):
         try:
-            bindings(source.replace(site, replacement, 1))
+            receipts(records, "".join(bad))
         except ValueError:
             continue
-        raise ValueError(f"accepted changed binding {replacement!r}")
+        raise ValueError("accepted incomplete or unexpected Lean output")
     print("ELF extraction, recipe coverage and negative controls passed")
 
 

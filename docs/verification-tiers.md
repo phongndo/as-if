@@ -194,13 +194,26 @@ bytes as verified executable code on their own.
 `make portable-objects` checks all literal kernel recipes against
 the ELF symbol size and bytes, the architecture, executable nonwritable
 `SHT_PROGBITS` and the corresponding Lean constant. It checks the
-inventory per target in [the reader](../tools/portable_bytes.py) and
+[literal argument lists](../tools/byte-bindings.txt) in
+[the reader](../tools/portable_bytes.py) and
 requires Lean to reject an altered byte. [The controls](../tools/test_text.py)
 mutate copies and never execute them. Linked tests also require a unique
 file-backed RX segment with matching virtual address and file offset.
 These are consistency checks with LLVM's ELF reader and the pinned
 toolchain. They do not model loading, dynamic dispatch or execution.
 The mapped-symbol checks and physical instruction tests are separate.
+
+At `d44d75b4` a second widening kernel brought the x86 count from 52
+to 53. The portable reader still required 52. At `f3ddf60a` a clean
+recipe list failed and deleting the first BF16 check restored the old
+count. Even with the count updated, omitting a linked check or exchanging
+two symbols passed the inventory step. The remaining equality or linked
+check could still reject a wrong result. We now check the full mapping
+even in the unit job. The proof job requires exactly one axiom-free Lean
+report per generated equality. Its controls delete each recipe, alter its
+object, duplicate the line, omit linked arguments where present and
+corrupt the Lean reports. Separately, the Make graph check covers the
+containing targets. A recipe template does not prove its invocation.
 
 ## A shader that never writes can appear exact
 
@@ -553,6 +566,7 @@ replacement commands even when the target name stays the same.
 Inspect a proposed update on Linux x86-64 with the pinned tools.
 
 ```sh
+python3 -BO tools/portable_bytes.py --list | diff -u tools/byte-bindings.txt -
 python3 -BO tools/ci.py inventory | diff -u tools/ci-targets.txt -
 ```
 

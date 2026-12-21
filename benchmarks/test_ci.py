@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import io
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ import archives
 import unit
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
-    from tools import ci
+    from tools import ci, portable_bytes
 
 
 def cpu(n, flags):
@@ -153,6 +154,21 @@ assembly:
         ):
             archives.main()
         ci.check_readers([cmd + "\n", *captured.getvalue().splitlines(True)], receipt)
+
+    def test_byte_bindings(self):
+        # A count can stay correct after exchanging two kernel names, or
+        # after adding a new check and losing a different one.
+        source = Path(__file__).resolve().parents[1] / "kernels/targets.mk"
+        recipes = source.read_text()
+        records = portable_bytes.bindings(recipes)
+        first, second = [s for arch, _, s, _ in records if arch == "X86"][:2]
+        swapped = re.sub(
+            rf"\b({first}|{second})\b",
+            lambda m: second if m[0] == first else first,
+            recipes,
+        )
+        with self.assertRaises(ValueError):
+            portable_bytes.bindings(swapped)
 
     def test_deleted_reader(self):
         targets = [
