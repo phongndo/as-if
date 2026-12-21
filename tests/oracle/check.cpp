@@ -46,6 +46,7 @@ static std::optional<float> expected(Function f, float x, bool trace) {
   if (auto result = special(f, x))
     return result;
   static Endpoints bounds;
+  std::optional<float> direct, via;
   for (precision = 96; precision <= 3072; precision *= 2) {
     if (!bounds.enclose(f, x))
       continue;
@@ -54,8 +55,13 @@ static std::optional<float> expected(Function f, float x, bool trace) {
     if (bits(a) != bits(b))
       continue;
     if (trace) {
+      direct = a;
       double u = mpfr_get_d(bounds.lo, MPFR_RNDN);
       double v = mpfr_get_d(bounds.hi, MPFR_RNDN);
+      // Rounding twice is also monotone. This observable may settle even
+      // when the intermediate double lies on a rounding boundary.
+      if (bits(float(u)) == bits(float(v)))
+        via = float(u);
       if (std::bit_cast<uint64_t>(u) != std::bit_cast<uint64_t>(v))
         continue;
       mpfr_printf("enclosure=[%.26RDe,%.26RUe] rn64=%a via64=%08x ", bounds.lo,
@@ -64,7 +70,14 @@ static std::optional<float> expected(Function f, float x, bool trace) {
     return a;
   }
   precision /= 2;
-  return std::nullopt;
+  if (direct) {
+    printf("rn64=unresolved via64=");
+    if (via)
+      printf("%08x ", bits(*via));
+    else
+      printf("unresolved ");
+  }
+  return direct;
 }
 
 static bool dump, vectors;

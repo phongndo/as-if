@@ -74,7 +74,7 @@ def trace(exe, name, arg, direct, via, even=None):
         raise ValueError(out)
 
 
-def check(exe, gap):
+def check(exe, gap, wide):
     for name, x, z in TIES:
         even = tie(z)
         arg, direct = word(x), word(even)
@@ -88,20 +88,35 @@ def check(exe, gap):
                 "checked=1 wrong=0 unresolved=1 refined=1 signaling_outputs=0\n"
             ):
                 raise ValueError(out)
+        elif wide:
+            out = invoke(exe, name, arg)
+            if out != (
+                f"rn64=unresolved via64={direct} "
+                f"{name} {arg} got={direct} want={direct} precision=3072 match\n"
+                "checked=1 wrong=0 unresolved=0 refined=1 signaling_outputs=0\n"
+            ):
+                raise ValueError(out)
         else:
             trace(exe, name, arg, direct, direct, even)
     for row in GRAPHS:
         trace(exe, *row)
-    print(
-        "Reproduced five single-word diagnostic failures"
-        if gap
-        else "Oracle trace resolved five binary64 midpoints and five activation controls"
-    )
+    if gap:
+        print("Reproduced five single-word diagnostic failures")
+    elif wide:
+        print(
+            "Oracle trace preserved five FP32 verdicts across unresolved binary64 ties"
+        )
+    else:
+        print(
+            "Oracle trace resolved five binary64 midpoints and five activation controls"
+        )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
-    parser.add_argument("--expect-gap", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--expect-gap", action="store_true")
+    modes.add_argument("--wide", action="store_true")
     args = parser.parse_args()
-    check(args.executable.resolve(), args.expect_gap)
+    check(args.executable.resolve(), args.expect_gap, args.wide)
