@@ -1,0 +1,289 @@
+// Optional physical pilot for ggml-org/Inkling-2-Mini-GGUF.
+// Compiled against llama.cpp 1.1.1 (1579b02). No server or account needed.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ggml-backend.h>
+#include <llama.h>
+#include <string>
+#include <vector>
+
+#define CHECK(x)                                                                                   \
+    do {                                                                                           \
+        if (!(x)) {                                                                                \
+            std::fprintf(stderr, "inkling check failed at line %d %s\n", __LINE__, #x);            \
+            std::exit(2);                                                                          \
+        }                                                                                          \
+    } while (0)
+using Bytes = std::vector<uint8_t>;
+using Tokens = std::vector<llama_token>;
+static void save(const std::string &path, const void *p, size_t n) {
+    FILE *f = std::fopen(path.c_str(), "wbx");
+    CHECK(f);
+    CHECK(n && std::fwrite(p, 1, n, f) == n);
+    CHECK(!std::fclose(f));
+}
+static void state(llama_context *ctx, const std::string &name) {
+    size_t n = llama_state_seq_get_size(ctx, 0);
+    CHECK(n > 0 && n < (512u << 20));
+    Bytes a(n, 0x55), b(n, 0xaa);
+    CHECK(llama_state_seq_get_data(ctx, a.data(), n, 0) == n);
+    CHECK(llama_state_seq_get_data(ctx, b.data(), n, 0) == n);
+    CHECK(a == b);
+    save(name + ".state", a.data(), n);
+    std::printf("state %s bytes=%zu\n", name.c_str(), n);
+}
+
+static Tokens tokenize(const llama_vocab *voc, const std::string &s) {
+    Tokens ids(128);
+    int count = llama_tokenize(voc, s.c_str(), s.size(), ids.data(), ids.size(), true, false);
+    CHECK(count > 1 && count <= 64);
+    ids.resize(count);
+    return ids;
+}
+// The last 'outputs' positions are observable. The remaining positions
+// must still affect the sequence state.
+static void decode(llama_context *ctx, const Tokens &ids, int start, int end, int outputs) {
+    auto *batch = llama_batch_ext_init(ctx);
+    CHECK(batch);
+    for (int i = start; i < end; i++) {
+        int j = llama_batch_ext_add_token(batch, 0, ids[i]);
+        CHECK(j == i - start);
+        llama_pos pos = i;
+        CHECK(llama_batch_ext_set_pos(batch, j, &pos));
+        CHECK(llama_batch_ext_set_output_logits(batch, j, i >= end - outputs));
+    }
+    int code = llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+    CHECK(code == 0);
+    llama_synchronize(ctx);
+    llama_batch_ext_free(batch);
+    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == end - 1);
+}
+static void logits(llama_context *ctx, int n, int row, const std::string &name) {
+    const float *out = llama_get_logits_ith(ctx, row);
+    CHECK(out);
+    int finite = 0;
+    for (int i = 0; i < n; i++) {
+        CHECK(std::isfinite(out[i]) || (std::isinf(out[i]) && out[i] < 0));
+        finite += std::isfinite(out[i]);
+    }
+    CHECK(finite >= 200058);
+    auto top = std::max_element(out, out + n);
+    std::printf("output %s count=%d finite=%d top=%td value=%a\n", name.c_str(), n, finite,
+                top - out, *top);
+    save(name + ".f32", out, n * sizeof(float));
+}
+static void run(llama_model *model, llama_context_params cfg, const Tokens &ids, int n, int chunk,
+                bool all, const std::string &tag) {
+    llama_context *ctx = llama_init_from_model(model, cfg);
+    CHECK(ctx);
+    std::printf("run %s context=%u batch=%u ubatch=%u threads=%d/%d\n", tag.c_str(),
+                llama_n_ctx(ctx), llama_n_batch(ctx), llama_n_ubatch(ctx), llama_n_threads(ctx),
+                llama_n_threads_batch(ctx));
+    const int len = ids.size() - 2;
+    for (int s = 0; s < len; s += chunk) {
+        int e = std::min(s + chunk, len);
+        decode(ctx, ids, s, e, all ? e - s : (e == len));
+        if (all) {
+            for (int i = s; i < e - 1; i++)
+                logits(ctx, n, i - s, tag + "-q" + std::to_string(i));
+        }
+    }
+    logits(ctx, n, -1, tag + "-p");
+    state(ctx, tag + "-p");
+    for (int i = 0; i < 2; i++) {
+        decode(ctx, ids, len + i, len + i + 1, 1);
+        logits(ctx, n, -1, tag + "-d" + std::to_string(i));
+    }
+    state(ctx, tag + "-d1");
+    llama_free(ctx);
+}
+
+static Bytes load_bytes(const std::string &file) {
+    auto *f = fopen(file.c_str(), "rb");
+    CHECK(f);
+    CHECK(fseek(f, 0, SEEK_END) == 0);
+    auto n = ftell(f);
+    CHECK(n > 0 && n < (512L << 20));
+    rewind(f);
+    Bytes bytes(n);
+    CHECK(fread(bytes.data(), 1, n, f) == size_t(n));
+    CHECK(!fclose(f));
+    return bytes;
+}
+static void resume(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
+                   const std::string &path, const std::string &label, int done = 0) {
+    auto *ctx = llama_init_from_model(m, cfg);
+    CHECK(ctx);
+    const int len = ids.size() - 2;
+    Bytes data = load_bytes(path);
+    CHECK(llama_state_seq_set_data(ctx, data.data(), data.size(), 0) == data.size());
+    CHECK(llama_memory_seq_pos_max(llama_get_memory(ctx), 0) == len + done - 1);
+    state(ctx, label + "-reload");
+    CHECK(data == load_bytes(label + "-reload.state"));
+    for (int i = done; i < 2; i++) {
+        decode(ctx, ids, len + i, len + i + 1, 1);
+        logits(ctx, n, -1, label + "-d" + std::to_string(i));
+        state(ctx, label + "-d" + std::to_string(i));
+    }
+    llama_free(ctx);
+}
+static const char *graph;
+static int rec;
+static bool capture;
+static bool wanted(ggml_tensor *t, int i) {
+    if (t->type != GGML_TYPE_F32 || !ggml_is_contiguous(t))
+        return false;
+    if (i == 0 || (12 <= i && i <= 15) || i == 19 || (11155 <= i && i <= 11161))
+        return true;
+    return t->op == GGML_OP_MUL && t->src[1] && std::strstr(t->src[1]->name, ".ffn_norm.weight");
+}
+static bool record(ggml_tensor *t, bool ask, void *) {
+    if (ask) {
+        if (graph && rec < 30000) {
+            std::printf("node %s %d %s %s %s %lld %lld %lld %lld %s %s %s\n", graph, rec++,
+                        ggml_op_desc(t), ggml_type_name(t->type), t->name, (long long)t->ne[0],
+                        (long long)t->ne[1], (long long)t->ne[2], (long long)t->ne[3],
+                        t->src[0] ? t->src[0]->name : ".", t->src[1] ? t->src[1]->name : ".",
+                        t->buffer ? ggml_backend_buffer_name(t->buffer) : "null");
+        }
+        return graph && capture && wanted(t, rec - 1);
+    }
+    CHECK(graph && capture && wanted(t, rec - 1) && t->ne[2] == 1 && t->ne[3] == 1);
+    // Save the full rows up to and including the router inputs. Save
+    // only the final requested row of the 201024-wide output projection.
+    size_t total = ggml_nbytes(t);
+    CHECK(total > 0 && total <= (32u << 20));
+    size_t size = t->ne[0] == 201024 ? 4 * t->ne[0] : total;
+    Bytes raw(size);
+    ggml_backend_tensor_get(t, raw.data(), total - size, size);
+    save(std::string(graph) + "-node" + std::to_string(rec - 1) + ".f32", raw.data(), size);
+    return true;
+}
+static void inspect(llama_model *m, llama_context_params cfg, const Tokens &ids, int n,
+                    const char *label, bool all) {
+    cfg.cb_eval = record;
+    auto *ctx = llama_init_from_model(m, cfg);
+    CHECK(ctx);
+    graph = label;
+    rec = 0;
+    decode(ctx, ids, 0, ids.size() - 2, all ? int(ids.size()) - 2 : 1);
+    graph = nullptr;
+    logits(ctx, n, -1, std::string(label) + "-p");
+    state(ctx, std::string(label) + "-p");
+    llama_free(ctx);
+}
+static void show(const llama_vocab *v, int id) {
+    char text[512] = {};
+    int len = llama_token_to_piece(v, id, text, sizeof text, 0, true);
+    CHECK(len > 0 && len < int(sizeof text));
+    std::printf("piece %d ", id);
+    for (int i = 0; i < len; i++)
+        std::printf("%02x", (unsigned char)text[i]);
+    std::puts("");
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc >= 4);
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+    static_assert(sizeof(float) == 4 && sizeof(llama_token) == 4);
+    bool gpu = !std::strcmp(argv[2], "metal");
+    CHECK(gpu || !std::strcmp(argv[2], "cpu"));
+    ggml_backend_load_all();
+    llama_backend_init();
+    for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
+        auto dev = ggml_backend_dev_get(i);
+        std::printf("device %s %s\n", ggml_backend_dev_name(dev),
+                    ggml_backend_dev_description(dev));
+    }
+    CHECK(!gpu || llama_supports_gpu_offload());
+    auto mp = llama_model_default_params();
+    mp.n_gpu_layers = gpu ? 99 : 0;
+    mp.check_tensors = true;
+    llama_model *m = llama_model_load_from_file(argv[1], mp);
+    CHECK(m);
+    const auto *v = llama_model_get_vocab(m);
+    CHECK(v);
+    int n = llama_vocab_n_tokens(v);
+    std::printf("model params=%llu size=%llu layers=%d dim=%d vocab=%d\n",
+                (unsigned long long)llama_model_n_params(m),
+                (unsigned long long)llama_model_size(m), llama_model_n_layer(m),
+                llama_model_n_embd(m), n);
+    for (auto k : {"general.architecture", "general.name", "inkling2_loop.block_count",
+                   "inkling2_loop.expert_count", "inkling2_loop.expert_used_count"}) {
+        char s[256] = {};
+        int len = llama_model_meta_val_str(m, k, s, sizeof s);
+        std::printf("meta %s len=%d val=%s\n", k, len, s);
+    }
+    CHECK(llama_model_n_embd(m) == 2304 && n >= 200058);
+    auto cfg = llama_context_default_params();
+    cfg.n_ctx = 512;
+    cfg.n_batch = 64;
+    cfg.n_ubatch = 64;
+    cfg.n_seq_max = 1;
+    cfg.n_threads = 1;
+    cfg.n_threads_batch = 1;
+    cfg.offload_kqv = gpu;
+    cfg.op_offload = gpu;
+    cfg.type_k = GGML_TYPE_F16;
+    cfg.type_v = GGML_TYPE_F16;
+    cfg.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    auto ids = tokenize(v, "Reduce 35/49 to its simplest form.\nAnswer: 5/7");
+    CHECK(ids.size() >= 6);
+    std::printf("ids");
+    for (auto i : ids)
+        std::printf(" %d", i);
+    std::puts("");
+    save("tokens.i32", ids.data(), 4 * ids.size());
+    for (int id : {14, 22, 198, 68014})
+        show(v, id);
+    CHECK(ids.size() == 18 && ids[16] == 14 && ids[17] == 22);
+    const std::string mode = argv[3];
+    if (mode == "base" && argc == 4) {
+        run(m, cfg, ids, n, 64, false, "last");
+        run(m, cfg, ids, n, 64, false, "repeat");
+        run(m, cfg, ids, n, 64, true, "all");
+        run(m, cfg, ids, n, 1, false, "serial");
+        run(m, cfg, ids, n, 3, false, "split");
+    } else if (mode == "swap" && argc == 5) {
+        run(m, cfg, ids, n, 64, true, "all");
+        run(m, cfg, ids, n, 64, false, "last");
+        inspect(m, cfg, ids, n, "listlast", false);
+        inspect(m, cfg, ids, n, "listall", true);
+        resume(m, cfg, ids, n, "last-p.state", "same");
+        resume(m, cfg, ids, n, argv[4], "other");
+        cfg.n_outputs_max_per_seq = 64;
+        run(m, cfg, ids, n, 64, false, "wide");
+        run(m, cfg, ids, n, 64, true, "wideall");
+    } else if (mode == "capture" && argc == 4) {
+        run(m, cfg, ids, n, 64, true, "all");
+        run(m, cfg, ids, n, 64, false, "last");
+        capture = true;
+        inspect(m, cfg, ids, n, "taplast", false);
+        inspect(m, cfg, ids, n, "tapall", true);
+    } else if (mode == "width" && argc == 4) {
+        cfg.n_outputs_max_per_seq = 64;
+        for (int outputs = 1; outputs <= 16; outputs++) {
+            auto *ctx = llama_init_from_model(m, cfg);
+            CHECK(ctx);
+            decode(ctx, ids, 0, 16, outputs);
+            auto label = "width" + std::to_string(outputs);
+            logits(ctx, n, -1, label);
+            state(ctx, label);
+            llama_free(ctx);
+        }
+    } else if (mode == "mix" && argc == 5) {
+        for (int mask = 0; mask < 8; mask++) {
+            auto label = "mix" + std::to_string(mask);
+            resume(m, cfg, ids, n, std::string(argv[4]) + "/" + label + ".state", label);
+        }
+    } else {
+        CHECK(false);
+    }
+    llama_model_free(m);
+    llama_backend_free();
+    std::puts("pilot complete");
+}
