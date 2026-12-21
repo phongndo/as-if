@@ -170,3 +170,9 @@ before testing even the simplest scalar operations. That instruction
 is optional in long mode. The unmodified binary on the Ryzen 9950X
 emitted 1,024 rows, SHA-256
 `7511938be4120371a1848cea5219ebaac9c8847c161c06890f566fe966d0b74b`.
+
+Using `shr` to set CF from bit zero and ZF from the absence of
+higher set bits reproduced that entire stream natively and under
+the same emulated profile. `make scalar-isa` checks disassembly for
+the original failure and verifies both the stream identity and
+the Lean predictions. The emulation is a compatibility test.

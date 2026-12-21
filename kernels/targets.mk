@@ -54,7 +54,12 @@ build/scalar-isa: tests/isa/scalar.c kernels/targets.mk | build
 	clang $(FLAGS) $< -o $@
 
 scalar-isa: build/scalar-isa proof
-	./$< | lake env lean --run tests/isa/Scalar.lean
+	llvm-objdump -d $< >$<.dis
+	grep -Fq '<main>:' $<.dis
+	! grep -E '[[:space:]](lahf|sahf)([[:space:]]|$$)' $<.dis
+	./$< >$<.out
+	echo '7511938be4120371a1848cea5219ebaac9c8847c161c06890f566fe966d0b74b  $<.out' | sha256sum -c -
+	lake env lean -DwarningAsError=true --run tests/isa/Scalar.lean <$<.out
 
 ifeq ($(shell uname -s),Linux)
 PACKED_ISA := -mavx512f -mavx512vl -mavx512bw -mavx512dq -mavx512bf16
