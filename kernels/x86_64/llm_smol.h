@@ -600,6 +600,36 @@ static inline void asif_pool_strided(AsIfPool *P, AsIfStrideFn sfn, void *ctx) {
     asif_pool_dispatch(P, J);
 }
 
+/* Only the last layer has no later layer reading its hidden states.
+ * With pruning enabled, keep all K/V cache writes but run its query and
+ * subsequent row operations only where the caller requests logits.
+ * Compare cache words, scores and decisions, excluding FP status flags.
+ * Keep the eager schedule for reference traces and intervention probes. */
+#ifndef ASIF_SMOL_PRUNE_LAST
+#define ASIF_SMOL_PRUNE_LAST 0
+#endif
+_Static_assert(ASIF_SMOL_PRUNE_LAST == 0 || ASIF_SMOL_PRUNE_LAST == 1,
+               "ASIF_SMOL_PRUNE_LAST must be 0 or 1");
+
+/* K and V cover [0,B). Q covers [first_q,B), possibly empty. */
+static inline void asif_smol_qkv(AsIfPool *pool, const AsIfSmolLayer *L,
+                                  const AsIfQ8Block *X, float *q, float *k, float *v,
+                                  size_t D, size_t kv_dim, size_t B, size_t first_q) {
+    const AsIfQ4Block *w[3]  = { L->W_q, L->W_k, L->W_v };
+    const AsIfQ4Packed *p[3] = { &L->P_q, &L->P_k, &L->P_v };
+    float *y[3]              = { q, k, v };
+    size_t m[3]              = { D, kv_dim, kv_dim };
+    size_t nb = D / 32u;
+    if (!first_q) {
+        asif_q4_q8_gemm_multi(pool, 3, w, p, y, m, X, nb, B);
+    } else {
+        asif_q4_q8_gemm_multi(pool, 2, w + 1, p + 1, y + 1, m + 1, X, nb, B);
+        if (first_q < B)
+            asif_q4_q8_gemm_pool(pool, L->W_q, &L->P_q, X + first_q * nb,
+                                  q + first_q * D, D, nb, B - first_q);
+    }
+}
+
 /* Single-token autoregressive forward step across all M->n_layers layers.
  * If logits_out != NULL, computes final norm + tied LM-head and returns greedy argmax. */
 static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
@@ -631,21 +661,17 @@ static inline uint32_t asif_smol_forward_token(const AsIfSmolModel *M,
 
         as_if_rmsnorm32_row(x1, h, L->attn_norm, D, M->eps);
         asif_e8m0_quantize_q8(x1, qd, nb_d);
-        {
-            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
-            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
-            float *y3[3]              = { q, k, v };
-            size_t m3[3]              = { D, kv_dim, kv_dim };
-            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
-        }
+        int cache_only = ASIF_SMOL_PRUNE_LAST && !logits_out && l + 1u == M->n_layers;
+        asif_smol_qkv(pool, L, qd, q, k, v, D, kv_dim, 1, cache_only);
 
-        asif_rope_apply_table(q, M->n_heads,    rope_cos, rope_sin);
+        if (!cache_only) asif_rope_apply_table(q, M->n_heads, rope_cos, rope_sin);
         asif_rope_apply_table(k, M->n_heads_kv, rope_cos, rope_sin);
         for (size_t kh = 0; kh < M->n_heads_kv; kh++) {
             memcpy(Kl + (kh * max_t + (size_t)pos) * 64u, k + kh * 64u, 64u * sizeof(float));
             memcpy(Vl + (kh * max_t + (size_t)pos) * 64u, v + kh * 64u, 64u * sizeof(float));
         }
 
+        if (cache_only) break;
         asif_mha_pow2_causal_gqa(q, Kl, Vl, attn, M->n_heads, M->n_heads_kv, max_t, (size_t)pos + 1u);
         asif_e8m0_quantize_q8(attn, qd, nb_d);
         asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, qd, o, D, nb_d, 1);
@@ -705,18 +731,14 @@ static inline int asif_smol_append_paged(const AsIfSmolModel *M,
 
         as_if_rmsnorm32_row(x1, h, L->attn_norm, D, M->eps);
         asif_e8m0_quantize_q8(x1, qd, nb_d);
-        {
-            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
-            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
-            float *y3[3]              = { q, k, v };
-            size_t m3[3]              = { D, kv_dim, kv_dim };
-            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, qd, nb_d, 1);
-        }
+        int cache_only = ASIF_SMOL_PRUNE_LAST && !logits_out && l + 1u == M->n_layers;
+        asif_smol_qkv(pool, L, qd, q, k, v, D, kv_dim, 1, cache_only);
 
-        asif_rope_apply_table(q, M->n_heads,    rope_cos, rope_sin);
+        if (!cache_only) asif_rope_apply_table(q, M->n_heads, rope_cos, rope_sin);
         asif_rope_apply_table(k, M->n_heads_kv, rope_cos, rope_sin);
         asif_paged_write_kv_layer(P, S, l, (size_t)pos, k, v);
 
+        if (cache_only) break;
         asif_mha_pow2_paged_gqa(q, P, S, l, attn, M->n_heads, M->n_heads_kv, (size_t)pos + 1u);
         asif_e8m0_quantize_q8(attn, qd, nb_d);
         asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, qd, o, D, nb_d, 1);
@@ -754,6 +776,7 @@ typedef struct {
     float *H, *X1, *Q, *K, *V, *Attn, *O, *Gate, *Up, *Ffn, *Kl, *Vl;
     float *RopeCos, *RopeSin;
     AsIfQ8Block *Qd, *Qff;
+    size_t first_q;
 } AsIfPrefillCtx;
 
 static void asif_pf_norm1(void *p, size_t b0, size_t b1) {
@@ -771,7 +794,8 @@ static void asif_pf_rope_kv(void *p, size_t b0, size_t b1) {
         uint32_t pos = C->pos0 + (uint32_t)b;
         const float *rc = C->RopeCos + b * 32u;
         const float *rs = C->RopeSin + b * 32u;
-        asif_rope_apply_table(C->Q + b * D,      C->M->n_heads,    rc, rs);
+        if (!ASIF_SMOL_PRUNE_LAST || b >= C->first_q)
+            asif_rope_apply_table(C->Q + b * D, C->M->n_heads, rc, rs);
         asif_rope_apply_table(C->K + b * kv_dim, C->M->n_heads_kv, rc, rs);
         for (size_t kh = 0; kh < C->M->n_heads_kv; kh++) {
             memcpy(C->Kl + (kh * C->max_t + (size_t)pos) * 64u, C->K + b * kv_dim + kh * 64u, 64u * sizeof(float));
@@ -829,7 +853,8 @@ static void asif_pf_res2_norm1(void *p, size_t b0, size_t b1) {
 }
 
 /* Batched prompt prefill of B tokens (B > 0) starting at pos0.
- * The schedule tests compare this path against per-token prefill. */
+ * A null last_logits_out requests only cache updates and returns zero.
+ * Otherwise return the greedy token for the final row. */
 static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
                                                uint32_t pos0,
                                                const uint32_t *toks,
@@ -866,7 +891,7 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
         asif_rope_precompute_pos(RopeCos + b * 32u, RopeSin + b * 32u, pos0 + (uint32_t)b, rope_inv);
     }
 
-    AsIfPrefillCtx ctx = { M, &M->layers[0], pos0, B, max_t, H, X1, Q, K, V, Attn, O, Gate, Up, Ffn, NULL, NULL, RopeCos, RopeSin, Qd, Qff };
+    AsIfPrefillCtx ctx = { M, &M->layers[0], pos0, B, max_t, H, X1, Q, K, V, Attn, O, Gate, Up, Ffn, NULL, NULL, RopeCos, RopeSin, Qd, Qff, 0 };
     asif_pool_for(pool, B, asif_pf_norm1, &ctx);
 
     for (uint32_t l = 0; l < M->n_layers; l++) {
@@ -875,39 +900,48 @@ static inline uint32_t asif_smol_prefill_batch(const AsIfSmolModel *M,
         ctx.Kl = K_cache + (size_t)l * kv_layer_stride;
         ctx.Vl = V_cache + (size_t)l * kv_layer_stride;
 
-        {
-            const AsIfQ4Block *w3[3]  = { L->W_q, L->W_k, L->W_v };
-            const AsIfQ4Packed *p3[3] = { &L->P_q, &L->P_k, &L->P_v };
-            float *y3[3]              = { Q, K, V };
-            size_t m3[3]              = { D, kv_dim, kv_dim };
-            asif_q4_q8_gemm_multi(pool, 3, w3, p3, y3, m3, Qd, nb_d, B);
-        }
-
+        size_t first_q = 0;
+        if (ASIF_SMOL_PRUNE_LAST && l + 1u == M->n_layers)
+            first_q = last_logits_out ? B - 1u : B;
+        ctx.first_q = first_q;
+        asif_smol_qkv(pool, L, Qd, Q, K, V, D, kv_dim, B, first_q);
         asif_pool_for(pool, B, asif_pf_rope_kv, &ctx);
+        if (first_q) {
+            if (!last_logits_out) break;
+            /* The KV stores have joined. Keep the original absolute query
+             * position and residual, and reuse row zero of all temporaries. */
+            ctx.pos0 += (uint32_t)first_q;
+            ctx.Q += first_q * D;
+            ctx.H += first_q * D;
+            ctx.B = 1;
+        }
         asif_pool_strided(pool, asif_pf_mha_strided, &ctx);
-        asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, Qd, O, D, nb_d, B);
-        asif_pool_for(pool, B, asif_pf_res_norm2, &ctx);
+        asif_q4_q8_gemm_pool(pool, L->W_o, &L->P_o, Qd, O, D, nb_d, ctx.B);
+        asif_pool_for(pool, ctx.B, asif_pf_res_norm2, &ctx);
         {
             const AsIfQ4Block *w2[2]  = { L->W_gate, L->W_up };
             const AsIfQ4Packed *p2[2] = { &L->P_gate, &L->P_up };
             float *y2[2]              = { Gate, Up };
             size_t m2[2]              = { D_ff, D_ff };
-            asif_q4_q8_gemm_multi(pool, 2, w2, p2, y2, m2, Qd, nb_d, B);
+            asif_q4_q8_gemm_multi(pool, 2, w2, p2, y2, m2, Qd, nb_d, ctx.B);
         }
-        asif_pool_for(pool, B, asif_pf_swiglu, &ctx);
-        asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, Qff, O, D, nb_ff, B);
+        asif_pool_for(pool, ctx.B, asif_pf_swiglu, &ctx);
+        asif_q4_q8_gemm_pool(pool, L->W_down, &L->P_down, Qff, O, D, nb_ff, ctx.B);
         if (l + 1u < M->n_layers) {
             ctx.L = &M->layers[l + 1u];
-            asif_pool_for(pool, B, asif_pf_res2_norm1, &ctx);
+            asif_pool_for(pool, ctx.B, asif_pf_res2_norm1, &ctx);
         } else {
-            asif_pool_for(pool, B, asif_pf_res2, &ctx);
+            asif_pool_for(pool, ctx.B, asif_pf_res2, &ctx);
         }
     }
 
-    as_if_rmsnorm32_row(X1, H + (B - 1u) * D, M->output_norm, D, M->eps);
-    asif_e8m0_quantize_q8(X1, Qd, nb_d);
-    asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, Qd, last_logits_out, M->vocab, nb_d, 1);
-    uint32_t next_tok = asif_greedy_argmax(last_logits_out, M->vocab);
+    uint32_t next_tok = 0;
+    if (last_logits_out) {
+        as_if_rmsnorm32_row(X1, H + (B - 1u) * D, M->output_norm, D, M->eps);
+        asif_e8m0_quantize_q8(X1, Qd, nb_d);
+        asif_q4_q8_gemm_pool(pool, M->output_weight, &M->P_output, Qd, last_logits_out, M->vocab, nb_d, 1);
+        next_tok = asif_greedy_argmax(last_logits_out, M->vocab);
+    }
 
     free(H); free(X1); free(Q); free(K); free(V); free(Attn); free(O);
     free(Gate); free(Up); free(Ffn); free(RopeCos); free(RopeSin); free(Qd); free(Qff);

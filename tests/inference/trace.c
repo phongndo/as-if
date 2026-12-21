@@ -46,7 +46,8 @@ int main(int argc, char **argv) {
     } else {
         for (unsigned i = 0; i < p; i += chunk) {
             unsigned b = p-i < chunk ? p-i : chunk;
-            generated[0] = asif_smol_prefill_batch(&m, i, tokens+i, b, stride, k, v, logits, pool);
+            float *out = ASIF_SMOL_PRUNE_LAST && i+b < p ? NULL : logits;
+            generated[0] = asif_smol_prefill_batch(&m, i, tokens+i, b, stride, k, v, out, pool);
         }
     }
     for (unsigned i = 1; i < g; ++i) {
@@ -62,7 +63,7 @@ int main(int argc, char **argv) {
             goto done;
     }
 #ifdef COUNT_COLUMNS
-    if (!column_counts(p, g, chunk)) goto done;
+    if (!column_counts(p, g, chunk, ASIF_SMOL_PRUNE_LAST)) goto done;
 #endif
     if (emit(generated,g) && emit(logits,scores) && emit(k,kv) && emit(v,kv) &&
         !fflush(stdout)) status = 0;
