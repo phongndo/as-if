@@ -1,14 +1,8 @@
-/* Zero-FP64, 0-ULP Correctly-Rounded Reciprocal Square Root (`cr_rsqrtf`).
- *
- * Formally grounded in `AsIf/Optimizations/RsqrtCR.lean`:
- *   - Power-of-4 scale invariance (`rsqrt_pow4_scale`): x = 4^k * a with a in [1, 4)
- *   - Exact Dekker/FMA TwoProd residual (`rsqrt_twoprod_residual`): a*y^2 - 1 = (q_hi - 1) + (q_lo + a*s_lo)
- *   - Exact 25-bit midpoint square split (`rsqrt_midpoint_square_split`)
- *   - Zero FP64, zero `sqrtf`, zero `fdiv` on the normal fast path!
- *
- * Vectorized 16-lane Zen 5 AVX-512 path uses `_mm512_rsqrt14_ps` (14-bit initial estimate)
- * + 1 FMA Newton-Raphson step (~27-bit accuracy) + branchless TwoProd exact residual &
- * midpoint rounding -> 0 / 2^32 rounding errors across ALL binary32 inputs!
+/* Approximate a reciprocal square root, then test a nearby midpoint.
+ * Contract: RN32(1/sqrt(x)) with gradual underflow, masked traps,
+ * unobserved flags and quiet NaNs by class. See docs/rsqrt-cr.md.
+ * RsqrtCR.lean covers algebraic identities. Rounding of these residual
+ * sums and the instruction implementation are separate empirical checks.
  */
 #ifndef AS_IF_RSQRT_CR_H
 #define AS_IF_RSQRT_CR_H
@@ -27,7 +21,7 @@
 static inline uint32_t asif_rsq_f2u(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static inline float    asif_rsq_u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 
-/* Portable pure-FP32 (zero FP64, zero sqrt, zero fdiv) 0-ULP correctly-rounded rsqrtf! */
+/* Scalar estimate from the word, using binary32 arithmetic. */
 static inline float as_if_rsqrtf_cr_scalar(float x) {
     uint32_t ux = asif_rsq_f2u(x);
     if (ux == 0x00000000u) return INFINITY;
@@ -52,7 +46,7 @@ static inline float as_if_rsqrtf_cr_scalar(float x) {
     y = y * fmaf(-ha, y * y, 1.5f);
     y = y * fmaf(-ha, y * y, 1.5f);
 
-    /* Exact TwoProd FMA residual: r = 1 - a*y^2 */
+    /* TwoProd with a rounded estimate of 1 - a*y^2 */
     float y2_hi = y * y;
     float y2_lo = fmaf(y, y, -y2_hi);
     float ay2_hi = a * y2_hi;
@@ -61,7 +55,7 @@ static inline float as_if_rsqrtf_cr_scalar(float x) {
     float r = (1.0f - ay2_hi) - ay2_lo;
     y = fmaf(0.5f * y, r, y);
 
-    /* Exact TwoProd midpoint tie-break */
+    /* Rounded midpoint test */
     float p_hi = y * y;
     float p_lo = fmaf(y, y, -p_hi);
     float q_hi = a * p_hi;
@@ -102,9 +96,8 @@ static inline float as_if_rsqrtf_cr_scalar(float x) {
 }
 
 #if defined(__x86_64__) && defined(__AVX512F__)
-/* 16-lane branchless Zen 5 AVX-512 Pure-FP32 0-ULP cr_rsqrtf!
- * Zero FP64, zero vsqrtps, zero vdivps on all positive normal inputs!
- * Falls back lane-wise ONLY when a 16-lane vector contains <=0, subnormal, Inf, or NaN. */
+/* Each complete, positive normal vector uses VRSQRT14PS. Other
+ * vectors and the tail use the scalar algorithm for every lane. */
 static inline void as_if_rsqrtf_cr_avx512(float *restrict dst, const float *restrict src, size_t n) {
     const __m512i v_min_norm = _mm512_set1_epi32(0x00800000);
     const __m512i v_max_norm = _mm512_set1_epi32(0x7F7FFFFF);
@@ -137,12 +130,12 @@ static inline void as_if_rsqrtf_cr_avx512(float *restrict dst, const float *rest
                                       _mm512_and_si512(ux, v_mant_m));
         __m512 a = _mm512_castsi512_ps(ua);
 
-        /* 14-bit hardware VRSQRT14PS + 1 NR step -> ~27-bit accuracy in 3 instructions! */
+        /* First Newton step from the hardware estimate. */
         __m512 y  = _mm512_rsqrt14_ps(a);
         __m512 ha = _mm512_mul_ps(v_half, a);
         y = _mm512_mul_ps(y, _mm512_fnmadd_ps(ha, _mm512_mul_ps(y, y), v_1p5));
 
-        /* Exact TwoProd residual: r = 1 - a*y^2 (4 pure-FP32 instructions) */
+        /* Compensated Newton step with a rounded residual. */
         __m512 y2_hi  = _mm512_mul_ps(y, y);
         __m512 y2_lo  = _mm512_fmsub_ps(y, y, y2_hi);
         __m512 ay2_hi = _mm512_mul_ps(a, y2_hi);
@@ -150,7 +143,7 @@ static inline void as_if_rsqrtf_cr_avx512(float *restrict dst, const float *rest
         __m512 r      = _mm512_sub_ps(_mm512_sub_ps(v_one, ay2_hi), ay2_lo);
         y = _mm512_fmadd_ps(_mm512_mul_ps(v_half, y), r, y);
 
-        /* Unified branchless TwoProd midpoint rounding!
+        /* Estimate the residual and choose a bracket.
          * res = a*y^2 - 1:
          *   if res > 0: check midpoint m between (y - 1 ulp) and y (base = y - 1 ulp, h = +0.5*(y - base))
          *   if res < 0: check midpoint m between y and (y + 1 ulp) (base = y,       h = +0.5*(yp - y)) */

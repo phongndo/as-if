@@ -94,3 +94,40 @@ for error terms, and the concrete root/division counterexample at
 inputs, that rounded residual sums are exact, or that a compiled
 program implements the algorithm. The old inference from a power
 identity to executable all-word correctness is **overstated**.
+
+## Exponent restoration outside the reduced interval
+
+At `75a79f76` change `_mm512_slli_epi32(k, 23)` to a shift by 22
+in [the vector implementation](../kernels/x86_64/rsqrt_cr.h) and
+run `make rsqrt-cr` on z. The changed program still reports zero
+errors. Pass a full vector of 4.0 to the same binary's algorithm.
+Every result is `3f400000` (0.75) instead of `3f000000` (0.5).
+The shift does nothing on [1,4), and the extra cases took either
+a whole-vector fallback or a scalar tail. The mutation demonstrates
+a coverage hole. The original shift was correct on that vector.
+
+The old test also printed AVX-512 throughput on the baseline scalar
+build. Its timed results were overwritten and freed without observation.
+The portable run at `1fbd71b2` on z printed 0.000 ns per output and a
+48,361.70× ratio. These numbers are invalid. The old harness timed
+different contracts, without paired blocks or a check on its timed
+outputs. Only evidence from separately validated benchmark protocols
+can support a performance claim.
+
+The [replacement](../tests/kernels/rsqrt_cr.c) checks both midpoints of
+the **reported** positive normal answer y using the input bits directly.
+For adjacent midpoint m, the sign of x·m² − 1 locates the exact result
+relative to m. The integer significands need at most 24 + 2·25 bits
+in the product. At a binade boundary the lower spacing can be half the
+upper one. Each midpoint has an odd part greater than one, so no positive
+dyadic x gives a tie. Special cases require the specified zero or infinity
+sign or a quiet NaN of either sign. Payload and exception flags are
+outside this test. An invalid finite fill catches unwritten outputs.
+
+The ordinary run adds an all-normal 16-lane row for every normal
+exponent and explicit mixed-vector and tail cases. It catches the
+mutation at `00800000`. The extended run uses 65,536 consecutive
+words per row of input storage, starting at zero. It exercises the
+scalar fallback on all special and subnormal vectors. Exhaustive
+value coverage in that one grouping does not cover every possible
+mixture of ordinary and exceptional lanes.

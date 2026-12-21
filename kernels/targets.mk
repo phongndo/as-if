@@ -917,13 +917,21 @@ check: test-discover
 test-discover: tools/discover.py benchmarks/test_discover.py
 	python3 benchmarks/test_discover.py
 
-build/test-rsqrt-cr: tests/kernels/rsqrt_cr.c kernels/x86_64/rsqrt_cr.h kernels/targets.mk | build
-	$(ROW_CC) tests/kernels/rsqrt_cr.c -lm -o $@
+RSQRT_CR_INPUTS := tests/kernels/rsqrt_cr.c kernels/x86_64/rsqrt_cr.h kernels/targets.mk Makefile
+build/test-rsqrt-cr: $(RSQRT_CR_INPUTS) | build
+	$(ROW_CC) $< -lm -o $@
+build/test-rsqrt-cr-scalar: $(RSQRT_CR_INPUTS) | build
+	clang $(FLAGS) -DRSQRT_TEST_SCALAR $< -lm -o $@
 
-.PHONY: rsqrt-cr
-check: rsqrt-cr
+.PHONY: rsqrt-cr rsqrt-cr-scalar rsqrt-cr-full
+check: rsqrt-cr rsqrt-cr-scalar
 rsqrt-cr: build/test-rsqrt-cr
 	./build/test-rsqrt-cr
+rsqrt-cr-scalar: build/test-rsqrt-cr-scalar
+	./build/test-rsqrt-cr-scalar
+rsqrt-cr-full: build/test-rsqrt-cr-scalar build/test-rsqrt-cr
+	./build/test-rsqrt-cr --full-avx512
+	./build/test-rsqrt-cr-scalar --full
 
 build/test-llm-frontiers: tests/kernels/llm_frontiers.c kernels/x86_64/llm_frontiers.h kernels/x86_64/llm_transformer.h kernels/x86_64/scale_down.h build/rmsnorm-x86_64.o kernels/targets.mk | build
 	$(ROW_CC) tests/kernels/llm_frontiers.c build/rmsnorm-x86_64.o -lm -o $@
