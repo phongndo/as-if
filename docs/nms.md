@@ -2,7 +2,10 @@
 
 On the three captured images, the [paired measurements](nms-results.md)
 show a 13.54–13.96× improvement for the six NMS calls in each image
-and less than 0.1% in median speedup for Faster R-CNN as a whole.
+and less than 0.1% in median speedup for Faster R-CNN as a whole. The
+torchvision operator is scalar. Scanning with vectors gives 6.74–7.27× of the
+gain and skipping the sort 1.57–1.70×. The new threshold arithmetic gives
+[1.33–1.35×](nms-results.md#what-accounts-for-the-speedup).
 
 An IoU threshold is a runtime double in torchvision. The CPU operator
 divides in the boxes' precision and only **then** promotes the result.

@@ -17,8 +17,8 @@ inputs give −∞, so equality must take the unnegated branch. Just using
 the sign of the residual fails even at `x = 1, y = 0`.
 
 In the [loop measurements](quotient-results.md#absorbing-a-rounded-subtraction)
-the change improved on vector division. The simpler rule that keeps the
-subtraction was often faster still.
+the change was faster than vector division, but not in general faster than
+the simpler rule that keeps the subtraction.
 
 ## Why this works
 
@@ -34,7 +34,7 @@ survive, with equality excluded for negative `x`. The difference in
 magnitudes cannot overflow there. For `m = 2` the difference crosses
 the threshold at `|x|`: when `|y| < 2|x|`, the gap is a positive
 multiple of the spacing at `|x|`, at least the gap to its predecessor.
-For `m = 3` we need the more delicate [tie argument](nms.md#a-fused-test-at-one-half)
+For `m = 3` the proof needs the [tie argument](nms.md#a-fused-test-at-one-half)
 at `2|x|` when `|y| ≥ 2|x|`; below that, monotonicity suffices. The
 exact FMA residual is an integer multiple of the subnormal unit and
 its strict sign survives rounding. Nonfinite cases are checked
@@ -116,9 +116,8 @@ comparison and optional complement against `verified` or `promoted`.
 The 65 unchanged controls include constrained FP, strict functions,
 denormal overrides, fast-math flags, `!fpmath`, other uses of the
 intermediates, wrong operand sharing, out-of-range thresholds, poison
-splats and scalable vectors. Lean distinguishes three mutations:
-using two in place of three, reversing the direction and negating the
-wrong input.
+splats and scalable vectors. Lean rejects three mutations: using two in
+place of three, reversing the direction and negating the wrong input.
 
 | Fixture | Functions | Lanes | Distinct proofs | Native pair/shape checks | `.text` bytes, before → after |
 |---|---:|---:|---:|---:|---:|

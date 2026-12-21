@@ -1,10 +1,16 @@
 # Can changes in summation order explain the T4 scores?
 
+On one Tesla T4, cuBLAS gave different binary32 scores for one query and for
+sixteen. Two fixed summation orders reproduce every captured score word. This
+shows that the orders suffice. It does not identify the cuBLAS code. A second
+result gives the least number of sparse probes that can check a proposed
+binary summation tree.
+
 ## Predictions before testing every score
 
 [Raw experiment](../tests/colab/evidence/t4-projection.txt) at `c833b210`.
-I selected the following hypotheses using only the first 256 rows of
-the first query to compare candidate schedules. Aggregate discrepancies
+The following hypotheses were selected using only the first 256 rows of
+the first query. Aggregate discrepancies
 against exact rounding and certain worst cases for all queries were
 already known. This is a check on the rest of a captured output, not
 a blind study. The candidates use exact BF16 products, binary32
@@ -145,14 +151,22 @@ theorem. The [executable controls](../tests/cross/trees.py) show
 two wrong trees passing together by switching between tests on five
 labels. Duplicating one leaf can also go undetected in a four-label test.
 
-[Steel's 1992 Theorem 3 and corollary](https://www.math.canterbury.ac.nz/~m.steel/Non_UC/files/research/complexity.pdf)
-already give the `n−2` size of minimal defining sets of rooted triples.
+**The lower bound on the number of tests is known.** [Böcker, Eq. 4](https://bio.informatik.uni-jena.de/wp-content/uploads/2025/07/Boecker_UnrootedSupertrees_CompBiolBookSeries_2004.pdf)
+states `|L(T)| − 3 ≤ Σ(|L(Tⱼ)| − 3)` for unrooted trees that uniquely define
+a binary tree `T`. Add the root as one more leaf. The target then needs
+`n − 2`, and a query of four labels contributes at most 2. That gives
+`⌈(n−2)/2⌉ = floor((n−1)/2)`. What this page adds is that queries of at most
+four labels attain the bound for every tree, the joint minimum for active
+labels, and the numerical probes with one-bit answers. None of these was
+found elsewhere. Priority is unresolved.
+
+[Steel (1992)](https://www.math.canterbury.ac.nz/~m.steel/Non_UC/files/research/complexity.pdf)
+is cited for the `n−2` size of minimal defining sets of rooted triples. The
+paper could not be retrieved for checking, so its Theorem 3 is unverified.
 [FPRev](https://www.usenix.org/system/files/atc25-xie.pdf) reconstructs
 unknown reduction orders via floating-point probes, including work
-on multiway operators. Here the proposed binary tree is supplied.
-The question is how cheaply its identity can be checked with up to
-four active leaves and highly restricted numerical observations.
-Priority for this combination remains unresolved.
+on multiway operators. Here the proposed binary tree is supplied and only
+its identity is checked.
 
 ## Predictions on fresh synthetic data
 

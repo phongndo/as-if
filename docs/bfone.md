@@ -23,8 +23,13 @@ Use unsigned 32-bit operations including the comparison. The sum testing
 `far` fits in 32 bits even at the largest addend. There is no test for a
 tie: changing `inc` affects the high word only when the low word is
 `0x8000`. Outside that case ordinary rounding and the corrected version
-agree. The [previous algorithm](odd.md) needs two directed FMAs and
+agree. The [round-to-odd algorithm](odd.md) needs two directed FMAs and
 applies to binary16 as well.
+
+The 261-bit precision bound below and the approach of repairing one binary32
+FMA at a midpoint were [published earlier](#prior-work). This page adds a
+repair rule that uses only the addend's exponent and sign, its Lean proof on
+all words, the proof that 261 bits is sharp, and exact error counts.
 
 [BFOne.lane_correct](../AsIf/Optimizations/BFOne/Bits.lean) proves this
 sequence for **every triple of 16-bit words**. It uses nearest-even and
@@ -34,7 +39,8 @@ finite bit. Given any NaN encoding produced by the wide FMA, it quiets
 the NaN and retains the sign and high payload, including when the low
 payload would disappear. The arithmetic specification allows arbitrary
 NaN encodings. Status flags, traps, alternate rounding modes and errno
-are outside the contract.
+are outside the contract. Correct rounding of the hardware FMA is an
+assumption.
 
 ## Why the addend suffices
 
@@ -179,6 +185,10 @@ is the same 65,280³ triples in every row.
 | 260 | 144,352 |
 | 261 and above | 0 |
 
+The figure of 261 bits is [prior work](#prior-work), stated there as a
+requirement with one counterexample. The theorem here proves that 261 bits
+suffice and that every smaller precision from 10 bits up fails.
+
 Zhao's [ARCH HDL, §4.3](https://arxiv.org/html/2607.23715v1#S4.SS3)
 explicitly describes the double rounding of a BF16 operation through a
 binary32 accumulator. Saiki et al., [*When Double Rounding is Correct*,
@@ -219,6 +229,26 @@ two cases establish a limitation of using one ordinary rounded binary128
 value as an oracle. They establish neither the provenance of the original
 answers nor a defect in the merged TwoSum method. No CUDA execution was
 involved.
+
+## Prior work
+
+* [LLVM #131531](https://github.com/llvm/llvm-project/issues/131531), opened
+  in March 2025, reports that promoting a BF16 FMA to binary32 rounds twice.
+  It derives the intermediate precision as `126 + 127 + 8 = 261` bits.
+* A [comment there of 28 October 2026](https://github.com/llvm/llvm-project/issues/131531#issuecomment-6464984194)
+  gives a complete algorithm. It computes one nearest binary32 FMA and tests
+  whether the low half is `0x8000`. If so, it finds the side of the midpoint
+  with a binary64 TwoSum and moves the result by one step.
+* [musl `fmaf`](https://git.musl-libc.org/cgit/musl/tree/src/math/fmaf.c)
+  detects a halfway pattern and adjusts by the sign of the residual.
+* [Graillat and Muller](https://doi.org/10.1007/s00211-025-01487-2) emulate
+  an FMA using only nearest rounding. The full text was not opened, so its
+  overlap with this page is unverified.
+
+Both LLVM sources predate this repository. The rule above differs from the
+comment's algorithm in the repair step. It uses no binary64 arithmetic and no
+explicit midpoint test. A search did not find that rule, a proof for either
+algorithm, or the error counts. Priority is unresolved.
 
 ## Replay and independent check
 
@@ -312,6 +342,11 @@ freezes its integer representation once before widening. This avoids
 introducing the [problematic BF16 freeze](odd.md#a-failure-after-correct-ir)
 and permits a single choice of addend across uses.
 
+One case stays wrong. For a one-lane `<1 x bfloat>` FMA on values loaded from
+memory, LLVM without the pass flushes subnormal inputs. Both `as-if-bfone`
+and `as-if-bfpack` accept such a call and give the same wrong words. See the
+[reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
+
 The pass emits the final shift and truncation **without** the NaN select.
 The [LLVM 23 rules](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L4222-L4271)
 allow a preferred NaN or an input NaN with its payload unchanged, with
@@ -369,9 +404,7 @@ definitional equality. [BFOne.optimized_correct](../AsIf/Optimizations/BFOne/Vec
 also discharges the five unsigned no-wrap obligations in each optimized
 lane (three shifts, add and truncation), including when the wide result
 is a NaN. `bfone-replay` replays both generated modules with a fresh
-kernel. The inherited generators used anonymous examples. Those were
-checked only during elaboration and left both modules empty. The
-[reimport audit](../tests/llvm/AuditBFOne.lean) now requires the
+kernel. The [reimport audit](../tests/llvm/AuditBFOne.lean) requires the
 named direct and optimized statements, the mutation witnesses and
 their generated helpers in the right modules. It reruns the project
 axiom check for these declarations before replay. The parser, mapping
@@ -502,16 +535,16 @@ Selected SHA-256 values on `z`, LLVM 23.1.5:
 036b02bbabdb2fbc9ad8f124c866f6fa27910fb4b846b1cd8f50fb384057bf6f  build/bfone-zen-init.ll
 154ca146c097cad8101c1e85a1c30d369bd90c7624f53b3458d345587012e635  build/bfone-v3-opt.ll
 262d5f2425ab28c3ab8909037d9309b8bba0a46e560932229394e83c35792feb  build/bfone-zen-opt.ll
-33ed0712106ddf53eeed6e24cdcdbdcb2836757876576ce1a706c878a0061104  build/CheckBFOne.lean
-8c382a3296079c0b2f9269a8127ad07a0a0ccc056a55e47cadbf06fc1d40143a  build/CheckBFOneRow.lean
+f514644697fcb7c67fac3b668de59095942473bd35ff28cec5245856756dd683  build/CheckBFOne.lean
+3ff7f8359300d9d84d8c1203f699808f78c337369bc93456ccd845925d87bbff  build/CheckBFOneRow.lean
 62a9ac8225df84a2119964a41eeb49763d737a3d13d335542cc78b9275b727ef  build/bfone-v3-packed.o
 dd725ed68b1340f6a14b026ebd8cca0da0d8e76a37ecb60a89098164514b584b  build/bfone-zen-packed.o
 d99e75021bbb4719b5771348d910fa97754879a2d9b337b9a084fd4f5ccc9580  build/bfone-v3-words.ll
 d674ca6507ada0e35ac00b8a893cceacf4422ffe00a21b08cbaa58cf5f40b3c2  build/bfone-v3-clean.ll
 7616e213362827901cbf392884dc9f0d26ee7d2febd326dbc2ebced2c7f600a0  build/bfone-zen-words.ll
 a38182108229ebb466e974e6057b17d5704702b820b67b5a3c9ebac65098d0ce  build/bfone-zen-clean.ll
-fe68a0bb3a4a83de0d20185a43d551fd7058bccdc1aa6727ba88e369285cf363  build/CheckBFPack.lean
-2ef1e0448ef4d4f088cc2c32d5bfa962f381b869ada7409321830b932ee17d24  build/CheckBFPackRow.lean
+089b917c022dc8c62fb57167ac5f6ecf138056aa4b43bbc414d571e56573629f  build/CheckBFPack.lean
+ee53c9649337b6a2588c258478b654813e634507759ef51631e63a04c9ba9472  build/CheckBFPackRow.lean
 329cfd20dc33a99438ac237f0bac7211b6f2c9bf4f6101ccf9c7228858ef73e4  tests/llvm/bfloat-load.ll
 6479de35fa18b807e5d1e858e7b3499bde2fdc56acd8a2362411b31b2c4a1ef0  ./build/test-bfone --emit
 ```

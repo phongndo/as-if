@@ -7,9 +7,12 @@ extreme possible ordered results narrow to the same word.
 
 On the [first Inkling capture](inkling-rms.md) the experimental Clang
 plugin cut time for 400 normalization calls from **478–484 µs to
-77–85 µs** on one Ryzen 9 9950X core. The hand-written guard did about
-as well. With all rows ambiguous the plugin lost to unmodified Clang,
-and a kernel that vectorized across rows took about a sixth of its time.
+77–85 µs** on one Ryzen 9 9950X core. Stock Clang keeps a serial chain of
+double additions here, so it is a weak baseline. Against the best exact
+alternative, eight rows added side by side, the ratio is 4.705–5.088. The
+handwritten guard matches the plugin. Matrices of 128 × 32 lose to the row
+tiles. With all rows ambiguous the plugin loses to Clang, and the tiles take
+about a sixth of its time.
 
 [Run the checks](running.md#ordered-compiler-trial) ·
 [Timing plan](../benchmarks/ordered-plan.md) ·
@@ -88,9 +91,8 @@ describe the deliberately adversarial panel.
 
 ## Excess precision with SSE2 disabled
 
-Both ordered reduction plugins at `77884aed` recognized loops with
-`-mno-sse2`. On the 9950X, Clang 23.1.5 reported `FLT_EVAL_METHOD=0`
-for this target but emitted x87 instructions. Consider the three
+With `-mno-sse2`, Clang 23.1.5 reports `FLT_EVAL_METHOD=0` but emits x87
+instructions. Consider the three
 summands `1, 2^−24, 2^−55`. The first addition with 1 is exact.
 The next rounds away the last term in binary64. The resulting midpoint
 narrows to 1. Extended precision can retain the third term and give
@@ -99,30 +101,18 @@ narrows to 1. Extended precision can retain the third term and give
 discrepancy. For the mean, division by 32 merely moves it down five
 binades.
 
-This is a counterexample to the *target assumption*. Stock code and
-both plugin orders gave the same excess-precision answers. The
-[regression](../tests/kernels/ordered_target.py) failed at `85690f5a`
-because the plugins still transformed all seven test loops. The shared
-[eligibility check](../llvm/OrderedTarget.h) now requires explicit
-`+sse,+sse2`, no contradictory settings and hardware floating point.
-The x87 output remains the responsibility of the original compiler.
-The test allows a future stock compiler to return the strict values.
+Stock code gives the same excess-precision answers. The passes would replace
+them with the strict ones, so their target assumption fails. The shared
+[eligibility check](../llvm/OrderedTarget.h) requires explicit `+sse,+sse2`,
+no contradictory settings and hardware floating point. Both C headers require
+`__SSE2_MATH__` on x86. The [regression](../tests/kernels/ordered_target.py)
+checks the passes under Clang and each header under Clang and GCC. The header
+guard cannot detect a translation unit compiled for SSE2 and retargeted later.
 
-At `a2f6486b` both C headers also allowed this target. The
-[adapters](../tests/kernels/ordered_target.py) and the same observer
-reproduced the five results with Clang. Both headers now require
-`__SSE2_MATH__` on x86. The regression checks each header separately
-under Clang and GCC. This build guard cannot detect changes to target
-features after inclusion or a translation unit compiled for SSE2 and
-subsequently retargeted.
-
-The [archive reader](../benchmarks/ordered_evidence.py) keeps the
-measured compiler in the frozen experiment. The new compiler has
-separate source and executable pins. With the new check, every timed
-object and both linked timers rebuilt byte for byte on z. The
-`normalize_rows` machine code alone had SHA-256
+This check was added after the timing. The [archive reader](../benchmarks/ordered_evidence.py)
+pins the measured compiler. With the check, every timed object and both linked
+timers rebuilt byte for byte. The `normalize_rows` machine code has SHA-256
 `d62f30d51852620a76ea4b4f7748f78775bef166a5f717fccd423f5aa6676b2a`.
-There was no new timing run for this target restriction.
 
 ## A second use of the bound
 
@@ -185,13 +175,12 @@ seeds for captured inputs vary trial order, leaving the data unchanged.
 | Reverse | 29 | 6.079 | 6.067–6.120 |
 | Reverse | 47 | 6.090 | 6.076–6.122 |
 
-The secondary comparisons show the range across the six medians and
-the outer endpoints of their individual intervals. No pooled interval
-or inference across machines is intended. Values below 1 favor the
-baseline. The [reader](../benchmarks/ordered_evidence.py) reports every
-comparison, including losses and ties.
+The secondary comparisons show the range across the six medians and the
+outer limits of their separate intervals. Those limits have no joint
+coverage. Values below 1 favor the baseline. The
+[reader](../benchmarks/ordered_evidence.py) reports every comparison.
 
-| Input | Baseline | Range | Interval extent |
+| Input | Baseline | Range | Range of per-cell intervals |
 |---|---|---:|---:|
 | First capture | GCC | 5.239–5.645 | 5.224–5.687 |
 | First capture | ggml | 5.508–5.961 | 5.499–5.972 |
@@ -214,14 +203,13 @@ On the special quarter-scaled ambiguous rows the scale-only kernel
 was 7.790–7.911× as fast as the plugin and 1.565–1.687× as fast as
 tiling. On the original ambiguous rows its ratio to the plugin was
 0.999–1.001×. On the primary capture it ranged from 0.988 to 1.007×.
-The artificial case demonstrates a mechanism. No general speed benefit
-from comparing scales was detected on the real inputs.
+On the real inputs comparing scales gave no detectable benefit.
 
 Two earlier forward trials were excluded by the 80 ms CPU accounting
 limit. See [rejected runs](../benchmarks/ordered-exclusions.md).
 No session or seed was selected by speed. The development captures
-also served as timing inputs. This measures resident operator
-throughput, with no model inference or scheduling in the timer.
+also served as timing inputs. This measures the operator alone, with no
+model inference or scheduling in the timer.
 
 ## Prior art and next questions
 
@@ -230,9 +218,9 @@ study accelerating division by a known divisor. Here the reciprocal
 product may be inexact even as an approximation to the **rounded**
 quotient. Its only role is to identify a small set of possible narrowed
 outputs. [Prior summation and refinement methods](ordered-mean.md#prior-work-and-open-questions)
-are relevant to the guard. The experiments support an engineering
-improvement on the stated workload. Priority for the arithmetic bounds
-and the specific compiler transformation is unresolved.
+are relevant to the guard. Within one binade the distance bound is a
+corollary of Rump's lemmas. The argument across binades and the compiler
+transformation were not found elsewhere. Their priority is unresolved.
 
 The mixed case suggests collecting rejected rows for an ordered tiled
 pass. Keeping their addresses costs storage and may delay writes.

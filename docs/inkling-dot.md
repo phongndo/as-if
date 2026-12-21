@@ -6,6 +6,11 @@ changes the available optimizations. This study measures the **raw row
 dot before the tensor-wide scale**. The [model study](inkling.md) treats
 later observations and expert selection separately.
 
+On one Zen 5 core, reused packed weights run 3.620–3.675× as fast as the ggml
+row function and unmodified weights 2.401–2.416×. Streams of matrices give
+3.230–3.256× and 1.195–1.200×. **The ggml baseline is weak on this CPU.** It uses
+256-bit vectors and [no VNNI instructions](#what-was-faster).
+
 ## What was compared
 
 The inputs are the gate/up and down weights of block 6, expert 47 of
@@ -169,10 +174,9 @@ Many local changes disappear by the final addition. Conversely, a
 low fraction of inexact products gives little protection across a long
 chain of updates. An independent integer replay reproduces the captured
 fused words and the deliberately split scalar C outputs at every row.
-On the [nine-pair screen](../benchmarks/q8-scale-plan.md#second-screen),
-all tested guarded loops lost to their controls (ratios 0.946–0.984).
-That screen justified keeping fused instructions for the timed work.
-The criterion could matter on a target with a different cost for FMA.
+All guarded loops lost to their controls in a [selection
+screen](../benchmarks/q8-scale-plan.md#second-screen) whose timings are not
+archived. The timed kernels therefore keep fused instructions.
 
 
 ## Replace scale decoding with a shift
@@ -277,7 +281,7 @@ NaN when read as half. The row returns `0x7d810000` with MXCSR
 [conversion semantics](https://cdrdv2-public.intel.com/789584/326018-sdm-vol-2c.pdf)
 matter even if the resulting lane is never returned.
 
-The pass now requires `-as-if-pin-unobserved-status` and declines
+The pass requires `-as-if-pin-unobserved-status` and declines
 direct observers. The caller must still exclude traps and indirect
 observers. For the measured zero start, [`PinBound.discarded`](../AsIf/X86/PinBound.lean)
 proves the two discarded inputs are +0 or normal if the source dword
@@ -303,7 +307,11 @@ zero. These times do not measure individual instruction latencies.
 Ryzen 9 9950X, Linux, one thread on CPU 14 with its SMT sibling
 monitored. Clang 23.1.5 and GCC 16.2.0 use `-O3 -march=znver5`,
 no fast math, no implicit contraction and no LTO. The installed
-ggml build has its own flags. These are single-token raw projection
+ggml build has its own flags. In the pinned library,
+`ggml_vec_dot_nvfp4_q8_0` uses 256-bit `vpmaddubsw` and `vpmaddwd` with
+`vpsignb`. It has no `vpdpbusd` and no ZMM register, while the packed kernel
+uses both. The ggml rows therefore mix instruction selection with the changes
+studied here. These are single-token raw projection
 times. They include preparing the activation for each matrix call
 after Q8 encoding. The supplied scratch, allocations, routing and
 later model work are outside timing. The Arm result, where timed,
@@ -313,12 +321,12 @@ Entries below are **reused gate/up**, eight-lane order, one matrix.
 For each pair the three selected captures and two link orders give
 six medians of 30 randomized paired blocks each. Times are marginal
 medians in µs. Ratios use within-pair observations. The last column
-spans the lowest and highest endpoints of six 10,000-draw paired
-bootstrap intervals. This is descriptive, with no simultaneous
-coverage guarantee. The [reader](../benchmarks/nv_q8_evidence.py)
-reports all cases individually, including losses.
+gives the outer limits of six separate 10,000-draw paired bootstrap
+intervals, which have no joint coverage. The
+[reader](../benchmarks/nv_q8_evidence.py) reports all cases individually,
+including losses.
 
-| Matched comparison | Baseline µs | Candidate µs | Ratio | 95% endpoints |
+| Matched comparison | Baseline µs | Candidate µs | Ratio | Range of per-cell intervals |
 |---|---:|---:|---:|---:|
 | [ggml to packed, 16 rows](../benchmarks/nv-q8-plan.md) | 175.9–176.3 | 48.0–48.6 | 3.620–3.675 | 3.612–3.690 |
 | ggml to pack and call once | 174.2–176.0 | 214.0–244.9 | 0.711–0.819 | 0.710–0.822 |
@@ -330,6 +338,16 @@ reports all cases individually, including losses.
 | Same source change with Clang | 90.7–91.1 | 92.6–93.2 | 0.975–0.980 | 0.974–0.983 |
 | ggml to GCC grouped | 176.7–177.4 | 73.2–73.8 | 2.401–2.416 | 2.397–2.420 |
 | ggml to GCC interleaved, one row | 177.0–177.3 | 114.2–114.8 | 1.543–1.549 | 1.541–1.552 |
+
+The gains shrink when each call reads a different copy of the matrix. These
+rows use 64 separately backed copies of gate/up.
+
+| Streamed comparison | Baseline µs per matrix | Candidate µs per matrix | Ratio |
+|---|---:|---:|---:|
+| ggml to packed, 16 rows | 180.0–180.9 | 55.3–55.9 | 3.230–3.256 |
+| ggml to raw, four rows | 178.5–185.0 | 170.1–173.3 | 1.047–1.079 |
+| ggml to GCC grouped | 179.1–179.5 | 149.7–150.2 | 1.195–1.200 |
+| ggml to GCC interleaved, one row | 180.6–181.1 | 121.0–121.4 | 1.488–1.493 |
 
 * Packing preserves the nine bytes per 16 weights but requires a
   second matrix buffer during conversion. Subtracting the reused
@@ -351,15 +369,13 @@ reports all cases individually, including losses.
 * Down also loses on first pack (0.773–0.899×), wins on reuse
   (3.662–3.715×) and shows the same split between GCC and Clang
   for grouping (1.145–1.149× and 0.972–0.975×).
-  Sixty-four separately backed copies invert one ranking on gate/up.
-  Grouped GCC takes about 150 µs, the GCC single-row call about
-  121 µs. This motivated [controlled stream experiments](byte-lookup.md).
+  The stream inverts one ranking on gate/up: the single-row GCC call beats
+  the grouped one. See the [prefetch experiment](byte-lookup.md#a-separate-unresolved-prefetch-experiment).
 
 The studies used one prompt and a selected projection. They share
 a machine, inputs and software. They cannot establish model speed,
 throughput with many threads, other CPU rankings or a general benefit
-from a particular instruction. The five studies above each passed
-their stated primary criterion. No ratios are chained.
+from a particular instruction. No ratios are chained.
 
 ### Evidence limits
 

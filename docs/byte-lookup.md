@@ -1,10 +1,16 @@
 # Replacing a masked byte shuffle with one permute
 
 A packed [Inkling expert dot](inkling-dot.md) decodes nibbles with
-a repeated table. On Zen 5, a compiler pass can remove each mask and
-replace its shuffle by a full-width byte permute. It saves a few
-percent on reused weights. The gains mostly disappear on larger streams.
-The pass is opt-in. Its profitability on other CPUs remains open.
+a repeated table. On Zen 5, an opt-in compiler pass can remove each mask and
+replace its shuffle by a full-width byte permute. The gain over stock Clang
+is about 1.02–1.04× on reused weights after warm-up and at most 1.007× on
+streams. It matches handwritten intrinsics. Other CPUs are untested.
+
+The replacement itself is known. A [Stack Overflow answer](https://stackoverflow.com/a/53823757)
+notes that VPERMB ignores the high bits of the selector while PSHUFB zeroes
+the byte if the high bit is set, so only PSHUFB needs the mask. It also says
+to repeat the table for wider vectors. This page adds an exact test for when
+one table suffices, with a Lean proof and a compiler pass.
 
 ## Which shuffles qualify?
 
@@ -55,17 +61,17 @@ shared controls, feature reversals, operand attributes, disjoint OR,
 metadata and bundles. On z the native test checked 8,257,536 output
 bytes in each build. These are lane tests. They do not enumerate
 arbitrary vectors or LLVM programs. Corruption tests change the
-selected input, output or lookup. Inspecting only opt output originally
-missed a discrepancy with Clang's inferred `mustprogress`. The checks
-now include a Clang compilation of the actual kernel, O2 and disabled
-VBMI controls, and inspection of both linked layouts.
+selected input, output or lookup. Clang can infer attributes such as
+`mustprogress` that `opt` output does not show. The checks therefore also
+compile the actual kernel with Clang, include O2 and disabled VBMI controls,
+and inspect both linked layouts.
 
-The [nibble idiom](https://stackoverflow.com/questions/53823756/how-to-convert-a-binary-integer-number-to-a-hex-string/53823757)
-and [relevance of the high bit](https://stackoverflow.com/questions/72978401/why-is-masking-needed-before-using-a-pshufb-shuffle-as-a-lookup-table-for-nibble)
-are known. [LLVM's x86 simplifier](https://www.llvm.org/docs/doxygen/X86InstCombineIntrinsic_8cpp_source.html)
-also reasons about demanded bits. This experiment synthesizes the
-literal for a restricted class and checks the compiled effect.
-Priority for the general test is unresolved.
+The [reason for the mask](https://stackoverflow.com/questions/72978401/why-is-masking-needed-before-using-a-pshufb-shuffle-as-a-lookup-table-for-nibble)
+is also known. From reading its source, LLVM 23.1.5
+[simplifies PSHUFB controls](https://www.llvm.org/docs/doxygen/X86InstCombineIntrinsic_8cpp_source.html)
+by demanded bits but keeps bit 7, so it retains the mask. No rewrite from a
+masked variable PSHUFB to VPERMB was found there. The 32-probe criterion is
+elementary. It was not found elsewhere, and its priority is unresolved.
 
 ## Paired measurement
 
@@ -85,11 +91,11 @@ relocations and constant sections. GCC uses explicit intrinsics
 as a separate comparison.
 
 For each row below the ratios are the range of six paired medians
-(baseline time over candidate time). The endpoints span six individual
-95% bootstrap intervals, three inputs and two link orders, each with
-30 blocks. Only the first row is primary.
+(baseline time over candidate time) over three inputs and two link orders,
+each with 30 blocks. The last column gives the outer limits of the six
+separate bootstrap intervals. Only the first row is primary.
 
-| Projection and order | Comparison | Ratio | 95% endpoints |
+| Projection and order | Comparison | Ratio | Range of per-cell intervals |
 |---|---|---:|---:|
 | Gate/up reused, eight | Clang to plugin | 1.0381–1.0519 | 1.0327–1.0639 |
 | Gate/up reused, eight | Manual Clang to plugin | 0.9976–1.0010 | 0.9939–1.0031 |
@@ -103,15 +109,17 @@ For each row below the ratios are the range of six paired medians
 | Down reused, four | Clang to plugin | 1.0129–1.0215 | 1.0101–1.0246 |
 
 The primary times were 38.29–40.03 µs versus 36.43–38.22 µs.
-The plugin itself took 32.28–32.83 µs in the separate identical-code
-control. Absolute times across comparisons can drift considerably.
+**Both arms were still speeding up.** Each fell from about 47 to 33 µs over
+the 30 blocks. The ratio was 1.045–1.062 in the first ten blocks and
+1.020–1.040 in the last ten. The later figure is the better estimate. The
+cause of the drift is unresolved. The plugin itself took 32.28–32.83 µs in
+the separate identical-code control.
 Four of 180 primary blocks lost. After calibration, 222 of the 360
 primary arm times and 430 of 8,640 overall were below the 0.5 ms target
 (minimum 386,868 ns overall). All are retained. The original reversed
 layout exceeded the 1% scheduler wait limit in its last window.
-Its complete replacement passed the same checks. The benefit relative
-to stock Clang cleared all six lower endpoints. There is no evidence
-here of a material advantage over hand-written intrinsics.
+Its complete replacement passed the same checks. There is no advantage over
+handwritten intrinsics.
 
 ## A separate unresolved prefetch experiment
 

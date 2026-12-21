@@ -1,9 +1,14 @@
 # A rounded square root followed by a reciprocal
 
 A compiler can remove a vector division while preserving both roundings
-in `1.0f/sqrtf(x)`. On one Zen 5 host this improved throughput on hot
-independent inputs. Long chains slowed down. A second way to remove
-the square root as well failed its first performance test.
+in `1.0f/sqrtf(x)`. On one Zen 5 host this was about 1.24× faster on hot
+independent inputs. Arrays streamed from memory gained nothing. Dependent
+chains, force kernels and subnormal inputs slowed down. Keeping the division
+and removing the square root as well lost its first performance test.
+
+Correcting a reciprocal estimate with fused multiply-adds is
+[established](#prior-work-and-open-questions). This page adds one schedule
+with an upward rounding, its sharp seed condition and an LLVM pass.
 
 ## Observable result
 
@@ -26,8 +31,9 @@ z = RN(g + g D)
 ```
 
 Each line uses one fused multiply-add. RU rounds toward positive
-infinity using the EVEX per-instruction control. No change to the
-thread rounding mode is needed. Apply this directly to a positive
+infinity using the EVEX per-instruction control. The other operations take
+their mode from MXCSR, which must select nearest rounding and gradual
+underflow. Apply this directly to a positive
 finite square root, including the root of the smallest positive
 subnormal. `VFIXUPIMMPS` applied to the rounded root copies a quiet
 NaN, maps signed zeros to the corresponding infinities and positive
@@ -239,7 +245,7 @@ bypassing the hardware estimate.
 
 ## Timing and limits
 
-See the [two plans](../benchmarks/staged-plan.md), [first
+See the [plans](../benchmarks/staged-plan.md), [first
 record](../benchmarks/evidence/staged-root.tar.gz), [second
 record](../benchmarks/evidence/staged-inverse.tar.gz) and
 [replay](../benchmarks/staged_evidence.py). Same CPU, pinned logical
@@ -247,11 +253,11 @@ CPU 14 with sibling 30, Clang 23.1.5, `-O3 -march=znver5
 -mprefer-vector-width=512 -fno-fast-math -ffp-contract=off
 -fno-math-errno -fno-lto`. The first run used `a1af1357` and the
 follow-up `3792a9d4`. The unit is a scalar input or one 3D vector.
-The columns give the range of six paired median speed ratios and
-the outer span of their individual bootstrap intervals. The span is
-descriptive. It carries no joint coverage guarantee.
+The columns give the range of six paired median speed ratios and the outer
+limits of their separate bootstrap intervals. Those limits have no joint
+coverage.
 
-| Workload | Baseline → candidate | Speed ratio | 95% spans |
+| Workload | Baseline → candidate | Speed ratio | Range of per-cell intervals |
 | --- | --- | ---: | ---: |
 | Hot 4,096 | native → shared increment | 0.893–0.991 | 0.890–1.018 |
 | Hot 4,096 | native → shared bias | 1.269–1.370 | 1.266–1.438 |
@@ -275,51 +281,63 @@ all additions and products. Finite components alone cannot guarantee
 that range.
 
 The follow-up primary comparison on hot inputs took 0.0659–0.0665
-ns per element versus 0.0818–0.0883 for native. The first shared
-estimate lost even without the range check. For signed reciprocal
+ns per element versus 0.0818–0.0883 for native. The candidate time is
+steady and the upper ratios come from slow baseline cells, so 1.24× is the
+safer figure. The first shared estimate lost even without the range check.
+For signed reciprocal
 the guarded update alone took 0.0392–0.0395 ns versus 0.0299–0.0300
 for native. Alternating independent vectors brought it to 0.0243
-ns. This suggests a resource scheduling opportunity. The timings do
-not identify execution ports. The assembly contains `VSQRTPS`,
+ns. The timings do not identify execution ports. The assembly contains `VSQRTPS`,
 `VRCP14PS`, a `{ru-sae}` FMA and `VFIXUPIMMPS` in the fixup path
 and both `VDIVPS` and estimate code in the alternating path.
 Loads and stores are unchanged. In the dependent chain the long
-sequence of FMAs is costly. The stream shows little benefit. Any
-automatic application needs to consider loop width, available
-parallelism, unrolling, memory traffic, other operations and CPU.
+sequence of FMAs is costly. An automatic rewrite needs a cost model for
+loop width, parallelism, memory traffic, neighboring operations and CPU.
 
-## Prior work and scope of the contribution
+## Prior work and open questions
 
-Fused residuals and Newton corrections are established techniques.
-See [Karp and Markstein](https://cr.yp.to/bib/1997/karp.pdf),
-[Harrison on formal division proofs](https://www.cl.cam.ac.uk/~jrh13/papers/hol00.pdf)
-and [Theorem 6 on reciprocal midpoints](https://perso.ens-lyon.fr/jean-michel.muller/ASAP2010-a.pdf).
-[Harrison's critical-case analysis](https://www.cl.cam.ac.uk/~jrh13/papers/arith16.html)
-also addresses the search near rounding boundaries.
-[Dutton et al.](https://arxiv.org/pdf/2404.00387) use residual
-comparisons to correct estimates, including reciprocals.
-[Borges](https://arxiv.org/abs/2112.14321) studies a Newton step
-for reciprocal square root, a different target from the two
-roundings here. The no-midpoint result and the use of Newton and
-FMA are known. The sharp initial-error bound for this schedule,
-the open bias interval for the two-rounding computation and the
-interaction of alternating schedules on Zen 5 are the specific
-findings to compare further. Priority remains unresolved.
+Fused residuals, Newton corrections and their critical cases are known.
+
+* [Harrison's account of Markstein's theorem](https://www.cl.cam.ac.uk/~jrh13/slides/sri-13jan00/slides.pdf)
+  starts from an estimate within one ulp. Two nearest FMAs then give the
+  correctly rounded reciprocal, except possibly when the significand of the
+  denominator is all ones. The denominator `3fffffff` above is that classic
+  exception. The same slides trade a looser error bound for a list of
+  special cases.
+* See also [Karp and Markstein](https://cr.yp.to/bib/1997/karp.pdf),
+  [Harrison on formal division proofs](https://www.cl.cam.ac.uk/~jrh13/papers/hol00.pdf),
+  [Theorem 6 on reciprocal midpoints](https://perso.ens-lyon.fr/jean-michel.muller/ASAP2010-a.pdf)
+  and [Harrison's critical-case analysis](https://www.cl.cam.ac.uk/~jrh13/papers/arith16.html).
+* [Dutton et al.](https://arxiv.org/pdf/2404.00387) use residual comparisons
+  to correct estimates, including reciprocals.
+* [Borges](https://arxiv.org/abs/2112.14321) studies a Newton step for the
+  reciprocal square root, a different target from the two roundings here.
+
+Once a correctly rounded reciprocal exists, preserving `RN(1/RN(√x))` is
+immediate. A search did not find the upward rounding as a repair for the
+exceptional denominator, the bound `4097u − 4098u²`, or the bias interval
+`(u², 1.5u²)`. The division algorithms of Cornea, Harrison and Tang and of
+Brisebarre and Muller were not opened. Priority is unresolved.
 
 ## Late LLVM lowering
 
-At `2e7ed29b` the experimental [pass](../llvm/UpInverse.h)
-`as-if-up-inverse` matches ordinary `fdiv` of a vector of ones by
+The experimental [pass](../llvm/UpInverse.h) `as-if-up-inverse` matches ordinary `fdiv` of a vector of ones by
 `llvm.sqrt.v16f32` after vectorization. It leaves the original root
 available for other uses and introduces one stable choice of the
 denominator before duplicating it. It requires x86-64, positive
 AVX-512F and FMA features, the ordinary binary32 denormal environment
 and a function permitting hardware FP. It declines fast flags,
 strict FP, constrained intrinsics, accuracy metadata, operand bundles
-on the root and calls to libm. See the [software FP
-failure](compiler-audit.md#software-floating-point-target-selection)
-found in review. Rewriting a library call could also change errno or
-binding behavior. No pass runs by default.
+on the root and calls to libm. Rewriting a library call could change errno
+or binding behavior. No pass runs by default.
+
+The pass raises `min-legal-vector-width` to 512 on a function it changes.
+Without this, `llc` [aborted](compiler-audit.md#512-bit-vectors-that-the-target-splits)
+for x86-64-v4 and four Intel targets that prefer 256-bit vectors. The
+rewrite is timed on Zen 5 only. Its effect on those targets, including any
+wider vectors elsewhere in the function, is unmeasured. A related
+[software FP failure](compiler-audit.md#software-floating-point-target-selection)
+is also fixed.
 
 The [IR checks](../tests/llvm/up_inverse.py) cover both selection and
 a concrete operation sequence with deliberately changed intermediates
@@ -335,14 +353,15 @@ pointer offsets. Instruction bytes, vector tails and these compiler
 interactions are outside the normalized Lean model.
 
 The [third trial](../benchmarks/staged-plan.md#third-x86-test-with-automatic-llvm-lowering)
-uses [ordinary source](../experiments/root/reciprocal.c), without
+at `2e7ed29b` uses [ordinary source](../experiments/root/reciprocal.c), without
 forcing AVX-512 width or unrolling. Stock optimized IR lowered with
 `llc` had the same text bytes as direct Clang here. The 16-lane loop
 changed in map, normalization and force. The smaller epilogues and
 scalar dependence control retained native division. GCC 16.2.0 also
 emitted a 16-lane map. The [records](../benchmarks/evidence/staged-late.tar.gz)
 include the pass and object identities. Each cell gives the range of
-paired median ratios, then the outer span of individual 95% intervals.
+paired median ratios, then the range of per-cell intervals. Hot times fell
+from 0.0849–0.0960 to 0.0667–0.0693 ns per element against Clang.
 
 | Workload | Clang / late | GCC / late |
 | --- | ---: | ---: |
@@ -357,12 +376,13 @@ paired median ratios, then the outer span of individual 95% intervals.
 | Normalization | 0.934–0.972 (0.867–1.015) | 1.019–1.023 (1.018–1.026) |
 | Softened pair force | 0.843–0.854 (0.832–0.899) | 0.838–0.846 (0.832–0.848) |
 
-The hot result also survived the unrolled native control at
-1.239–1.336×. The three-component workloads substantially weaken or
-reverse the gain. The force experiment measures a contribution before
-reduction, excluding integration and spatial search. These tests do
-not justify a target-wide rewrite, an inference throughput claim or
-an assumption that dispatch to a wider vector is free.
+Against an unrolled native control the hot ratio was 1.239–1.336×. Only hot
+arrays gain. The Clang normalization series is not stationary: its ratio
+climbs from 0.84–0.86 in the first ten blocks to 1.02–1.03 in the last ten,
+so its median depends on stopping at 30 blocks. The force experiment
+measures a contribution before reduction, without integration or spatial
+search. These tests do not justify a target-wide rewrite or an inference
+throughput claim.
 
 ## Removing subnormal inputs to square root
 
@@ -395,8 +415,8 @@ an unsigned compare, masked `VCVTDQ2PS`, `VSQRTPS` and an exponent
 adjustment. [Fourth trial](../benchmarks/staged-plan.md#fourth-x86-test-with-subnormal-inputs)
 at `d9628471`, [data](../benchmarks/evidence/staged-lift.tar.gz).
 Ratios have the same convention as above. The first result column
-returns only the rounded root. Each of the other two preserves both
-roundings and includes the reciprocal.
+returns only the rounded root. The other two preserve both roundings and
+include the reciprocal.
 
 | Input on 4,096 hot lanes | Native sqrt / converted | Native pair / converted pair | Native pair / combined |
 | --- | ---: | ---: | ---: |
@@ -578,11 +598,11 @@ across allocations.
 | Mixed map | 0.9992–1.0000 | 0.9994–0.9999 | 0.9986–1.0000 | 0.9993–0.9995 |
 | Normalize 3 components | 1.0001–1.0007 | 0.9993–1.0000 | 0.9984–1.0004 | 0.9989–1.0009 |
 
-The primary comparison **regressed**. The three-guard interval limits
+The primary comparison, with three guards, **regressed**. The three-guard interval limits
 were 0.9086–0.9123. Dropping the guards entirely depends on the actual
 estimate table. The final-output rule needs just the error bound above.
-It improved the four-chain case (interval limits 1.2001–1.2104).
-Neither improved the memory-intensive cases. Standalone signed
+It improved the four-chain case from 0.249–0.257 to 0.207–0.213 ms
+(interval limits 1.2001–1.2104). Neither improved the memory-intensive cases. Standalone signed
 reciprocal reached 0.8891–0.8899 for the guarded cubic and
 0.9977–1.0017 for the intrinsic against ordinary division.
 

@@ -2,15 +2,21 @@
 
 On three [Faster R-CNN inputs](nms.md#captured-calls), a **13.54–13.96×**
 speedup for the NMS operator had little effect on complete inference:
-the median paired speedups were **1.00007–1.00079×**. The two measurements
-use different reference builds. The timings below keep them separate.
+the median paired speedups were **1.00007–1.00079×**, and 69 of 180 blocks
+lost. The two measurements use different reference builds. The timings below
+keep them separate.
+
+The operator baseline is scalar code, so the headline mostly measures
+vectorization. With the same vector scan and sort shortcut in both arms, the
+threshold arithmetic alone gives **1.328–1.354×**.
 
 ## Operator timing
 
 The [plan](../benchmarks/nms-plan.md) named `sorted_forward_fma`
 before timing. For the six recorded calls per image the unmodified
 torchvision source took **533–672 µs**, versus **39–48 µs** with this
-operator on one 9950X core. `sorted_reverse_fma` was faster still.
+operator on one 9950X core. `sorted_reverse_fma` was faster still. The
+planned candidate runs at 0.752–0.784 of its speed.
 These times include dispatcher calls, tensor allocation, ordering,
 selection and copying counts and original indices. The input tensors
 were already in memory. Both layouts use the same stock operator.
@@ -43,7 +49,7 @@ The ranges below summarize the six medians over images and link orders.
 | Original arithmetic → FMA with guards, adjacent check in both | — | 1.328–1.354 | 1.321–1.388 |
 
 Changing the layout and vectorizing the greedy loop accounts for the
-largest part. The threshold proof also matters. On just the five
+largest part. On just the five
 proposal calls, with the sort shortcut in both arms, removing the
 conversion of the quotient to double gave **1.317–1.359×** forward
 and **1.249–1.333×** reverse. Replacing the remaining vector division
@@ -114,7 +120,8 @@ in the full model.
   used 1.820 and 1.294 cores, above the 1.25 limit. Four `main` detector
   sessions were discarded at windows 72, 90, 13 and 49 when the busiest
   other CPU reached 98.85%, 77.51%, 96.56% and 99.60% respectively.
-  The entire affected suite was repeated each time. These runs predate
+  The entire affected suite was repeated each time. The data of these six
+  sessions were not kept. These runs predate
   [measurement of runnable wait](../benchmarks/README.md#host-activity)
   on CPU 11. Short interruptions and competition on that CPU could
   escape detection.

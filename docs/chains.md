@@ -15,6 +15,10 @@ results and final comparison constant may be zeros of either sign,
 finite values, infinities or NaNs. All 16 LLVM comparison predicate
 masks are covered.
 
+Computing exact preimages of rounded monotone operations is
+[established](#prior-work). This page adds a Lean proof for chains of these
+steps on all words, and an experimental compiler use.
+
 ## Why three boundaries suffice
 
 Number the **ordered** inputs from 1 (−∞) through `2·inf+1` (+∞), where
@@ -83,6 +87,13 @@ denormal modes (including the binary32 mode for narrow inputs),
 fast-math flags and explicit accuracy hints. An input that may be
 undefined is frozen once before reuse.
 
+A possibly undefined `bfloat` input is declined. LLVM 23.1.5 can lower the
+new freeze through an instruction that flushes subnormals. Before this
+limit, `2*x > 0` on a loaded BF16 value was wrong for all 127 positive
+subnormals on an `avx512bf16` target. Unmodified LLVM is still wrong for 63
+of them, and a declined fold keeps that. See the
+[reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
+
 [Chain.h](../llvm/Chain.h) computes the three preimages using APFloat.
 For an affine operation, form the midpoint (including a virtual neighbor
 at overflow) and invert the exact formula in binary128 with rounding
@@ -107,8 +118,8 @@ the answer.
 
 The [translation test](../tests/llvm/chains.py) runs 18 common cases in
 each format, one additional half case and two additional BF16 cases
-for every predicate, alternating the operand order. It reads the
-resulting scalar IR into `Chain.Code` and supplies independent integer
+for every predicate, alternating the operand order. The BF16 arguments are
+`noundef`, so the pass accepts them. It reads the resulting scalar IR into `Chain.Code` and supplies independent integer
 midpoint witnesses for the source operations. The kernel accepted all
 1,200 instances. Six negative controls require rejection of a perturbed
 path, a zero guard that drops valid negative inputs, a wrong RMS bound,
@@ -117,8 +128,8 @@ The generated files in `build/` retain
 the inputs, output and kernel checks. SHA-256 on LLVM 23.1.5 / Lean 4.37.0:
 
 ```
-9cae503dbbaa032a1fa49b622ac23e9f4905b51e6aedef9830b5f00f3918014f  chains.ll
-ac4dfa50f3a9c69d43d6c8dd0bc8bc590c28072be5e3be08c2bb71d078d6f7eb  chains.after.ll
+dfd53671ffb29a794dfa3495c365efc7654518e1991539109439a755c0fcbc86  chains.ll
+db5cf9813ac381e6526003b16871cd9a1c2695978f8cbc8abcd96292d19b3dd2  chains.after.ll
 a68f737b3df592a4fef17cea8344964a616ef7767abdb48f9d6f3e6726336b42  CheckChains.lean
 ```
 
@@ -140,7 +151,8 @@ generated words and 103 probes around edges, infinities and signed zeros.
 MXCSR has nearest rounding, gradual underflow and masked exceptions.
 
 On the Ryzen 9 9950X, all 11,996,796 input/expression pairs agreed for
-`as-if-cuts`. Stock compilation agreed for half, binary32 and binary64.
+`as-if-cuts`. BF16 values were passed as arguments, never loaded by the
+tested function. Stock compilation agreed for half, binary32 and binary64.
 For BF16, there were **7,170** disagreements, including **two** that
 remained with `-mattr=-avx512bf16`. These counts refer to masks, so a
 change to several predicates at the same input counts once.
@@ -164,8 +176,7 @@ to `__truncsfbf2`. The driver independently evaluates a promotion model
 in binary32 with and without [conversion flushing](bf16.md). Both
 variants agree with the respective compiled source on the entire BF16
 suite. The model must account for elimination of `x + (-0)` before
-promotion: treating that identity as another flushing conversion made
-the first attempt at the model fail on `0x8001` in case 15.
+promotion. That identity is not another flushing conversion.
 
 LLVM 23.1.5 [specifies the fused operation](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.5/llvm/docs/LangRef.md#L17168-L17198)
 with an approximation exception for `afn`, absent here. The
@@ -174,11 +185,20 @@ has a special binary64 path for half. Related issues include
 [RISC-V half vector FMA](https://github.com/llvm/llvm-project/issues/236967)
 and [double rounding on integer to BF16 conversion](https://github.com/llvm/llvm-project/issues/234750).
 The observations concern this pinned toolchain and these specific forms.
-They show why timing a faster comparison against the compiled source
-requires checking whether the two actually agree on the workload.
+Before timing a faster comparison against the compiled source, check that
+the two agree on the workload.
 
 ```
 d745511ff2efd6ccfa983025bb4215d6a88e8faae79f05c2859c2a786f58a344  chain-stock.o
 a0ca3129eb7a47e6bd8d88fef7bd24715ba45159b3c99792bf2c536c6e0fea52  chain-cuts.o
 8b10d5fa3409ca28c60fa3070d2230ff26b23412ce5f64f2ba28a5d6ea204d7f  chain-soft.o
 ```
+
+## Prior work
+
+[Bagnara et al.](https://arxiv.org/abs/1903.06119) describe Michel's exact
+projections for monotone floating-point functions of one argument, for each
+rounding mode, and extend them to library functions. That is the preimage
+idea used here, applied there to constraint solving. A search found no
+earlier compiler pass or Lean proof for chains of rounded steps. That
+question is unresolved.

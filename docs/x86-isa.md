@@ -1,30 +1,55 @@
-# Unified x86-64 Numerical ISA Model in Lean
+# Shared x86-64 instruction model
 
-`AsIf/X86/ISA/` provides a reusable, single-state formal model of the x86-64
-numerical instruction set in Lean 4, designed to verify real assembled ELF
-machine code across scalar, AVX2, and AVX-512 numerical kernels without
-writing bespoke mini-decoders per kernel.
+`AsIf/X86/ISA/` models a subset of x86-64 used by the numerical kernels:
+scalar control flow, AVX2 and AVX-512. Proofs decode real machine bytes and run
+them on one machine state, so a new kernel does not need its own decoder.
+The [older proofs](x86.md) of the BF16 and ggml routines use separate, smaller
+models.
 
-## Architecture
+The decoder and the semantics are trusted. They are checked against one CPU
+model by [sampled tests](#zen-5-hardware-differential-validation).
+
+## Modules
 
 | Module | Contents |
 |---|---|
-| [State.lean](../AsIf/X86/ISA/State.lean) | 16 GPRs, 32 512-bit ZMMs (`ZVal` with `toQWord`/`ofQWord` roundtrip theorems), 8 64-bit opmasks (`k0..k7`), `RFLAGS` (`CF, ZF, SF, OF, PF`), `MXCSR`, byte-addressed memory (`readLE`/`writeLE`, `readD`/`writeD`, `readQ`/`writeQ`, `writeU16` + disjointness/frame lemmas), `Permissions`, `VZEROUPPER`. |
-| [FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) | Exact IEEE-754-2019 binary32 & binary64 arithmetic across all 4 rounding modes (`rn`, `rd`, `ru`, `rz`) backed by ISA-independent [AsIf/Float/IEEE754.lean](../AsIf/Float/IEEE754.lean): `add`, `sub`, `mul`, `div`, `sqrt`, `fmadd`, `fmsub`, `fnmadd`, `fnmsub`, `min`, `max`, `f32ToF64`, `f64ToF32` (with EVEX `{er}`), `rndscale`, `cvt*2dq`/`cvtdq2*`, `getexp`, `scalef`, and all 32 `VCMP` predicates with x86-64 NaN propagation and indefinite rules. |
-| [Syntax.lean](../AsIf/X86/ISA/Syntax.lean) | Unified AST covering Legacy/REX GPR & loop/control-flow ops (`store64`, `shlImm64`, `or64`, `inc64`, `test32`, multi-byte NOPs), VEX/EVEX AVX-512 FP32/FP64/INT32/INT64 arithmetic, EVEX embedded rounding (`{rn-sae, rd-sae, ru-sae, rz-sae}`), `VRNDSCALEPS/PD`, `VCVTPS2PD`, `VCVTPD2PS`, `VCVT*2DQ`, `VCVTDQ2*`, `VGETEXP`, `VSCALEF`, `VPERMPS/PD`, `VPMULLD`, 256/512-bit moves, broadcasts, merging/zeroing writemasks, and opmask ALU/transfers. |
-| [Decode.lean](../AsIf/X86/ISA/Decode.lean) | Byte-level decoder for Legacy, REX (including `movabsq`), 2-byte VEX (`0xC5`), 3-byte VEX (`0xC4`), and 4-byte EVEX (`0x62` with `R/X/B/R'/V'`, `aaa`, `z`, `b` broadcast / `{er}` rounding-control decode, compressed `disp8*N`, ModR/M + SIB). |
-| [Semantics.lean](../AsIf/X86/ISA/Semantics.lean) | Address evaluation, lane-masked vector evaluation, deterministic `step` / `eval`, permission safety (`Safe`), `Run` / `Run.unique`, and bit-level opmask helpers (`buildMask16_bit`, `buildMask8_bit`). |
+| [State.lean](../AsIf/X86/ISA/State.lean) | 16 general registers, 32 ZMM registers, 8 opmasks, five flags, MXCSR, byte-addressed memory with permissions |
+| [FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) | Binary32 and binary64 arithmetic, FMA, conversions, scaling and comparisons, with the x86 NaN rules. Built on the ISA-independent [IEEE754.lean](../AsIf/Float/IEEE754.lean) |
+| [Syntax.lean](../AsIf/X86/ISA/Syntax.lean) | Instruction forms, including masking and embedded rounding |
+| [Decode.lean](../AsIf/X86/ISA/Decode.lean) | Byte decoder for legacy, REX, VEX and EVEX encodings, with compressed displacements |
+| [Semantics.lean](../AsIf/X86/ISA/Semantics.lean) | Address and lane evaluation, deterministic `step`, memory safety (`Safe`), `Run` and `Run.unique` |
 
-## Zen 5 Hardware Differential Validation
+## MXCSR assumption
+
+Instructions without embedded rounding take their mode from MXCSR. The model
+always rounds these to nearest even and keeps subnormals. The state carries
+that condition as a field:
+
+```lean
+structure Machine extends Core where
+  nearest : mxcsr &&& 0xe040 = 0
+```
+
+Rounding control is nearest, and DAZ and FTZ are clear. Every theorem about an
+`ISA.Machine` has this assumption, even when its statement does not mention
+MXCSR. No modeled instruction writes MXCSR. Forms with embedded rounding use
+the mode in the instruction. Status flags are not modeled.
+
+The assumption is needed. On a Ryzen 9 9950X the bytes of two proved leaves
+give other results in other modes:
+
+| Input | MXCSR | Proved result | [41-byte root leaf](../kernels/x86_64/wide_root.S) | [47-byte parallel leaf](../kernels/x86_64/wide_parallel.S) |
+|---|---|---|---|---|
+| `3f800001` | `5f80`, round up | `3f7fffff` | `3f800000` | `3f800000` |
+| `00000001` | `1fc0`, DAZ set | `64b504f3` | `7f800000` | `ffc00000` |
+
+## Zen 5 hardware differential validation
 
 [The retained capture](../tests/isa/zen5.vectors) came from a Ryzen 9
-9950X on z using the harness and assembly at `13bf30fa`, unchanged from
-`75a79f76`. A local rebuild with Clang 23.1.5 and the flags in
-[kernels/targets.mk](../kernels/targets.mk) reproduced every byte after
-the harness changed to subtract integer text addresses and check I/O.
-These are **206 observations across 134 distinct code sequences**.
-Four labels split into two pairs sharing one routine per pair. Most
-other repeats use two masks, including on unmasked instructions.
+9950X on z using the harness and assembly at `13bf30fa`. It holds
+**206 observations across 134 distinct code sequences**. Four labels split into
+two pairs that share one routine per pair. Most other repeats use two masks,
+including on unmasked instructions.
 
 * `make x86-isa-record` hashes the capture and compares every recorded
   sequence with its linked ELF symbol through the associated end label.
@@ -41,34 +66,32 @@ other repeats use two masks, including on unmasked instructions.
 
 Cases include FP32 and FP64 basic arithmetic, selected FMA variants,
 embedded rounding, conversions, comparisons, min/max, permutations,
-masked operations, shifts of the floating exponent, integer arithmetic
-and opmask logic. The exact inventory is in the capture. Earlier
-descriptions included integer SIMD shifts, integer bitwise operations,
-`kandn`, `knot` and GPR broadcasts absent from these instruction
-sequences. The inputs include infinities, subnormals, signed zeros,
-quiet and signaling NaNs. There is no exhaustive instruction, operand,
-fault, flag, address or scheduling coverage.
+masked operations, scaling by powers of two, integer arithmetic
+and opmask logic. The inputs include infinities, subnormals, signed zeros,
+quiet and signaling NaNs. The exact inventory is in the capture.
+
+Not covered: integer SIMD shifts, integer bitwise operations, `kandn`, `knot`
+and broadcasts from general registers. This is a sample. It does not exhaust
+instructions, operands, faults, flags, addresses or scheduling, and it uses
+the default MXCSR.
 
 ### Subtraction and the NaN sign
 
-The inherited report describes an early implementation that negated
-the second operand before propagating NaNs in subtraction. The capture
-allows this case to be checked directly. In lane 12 of `vsubps`,
-`ff800000 − 7fc00009` produced `7fc00009` on the 9950X.
-[FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) agrees. Injecting the
-old wrong output `ffc00009` must produce a model mismatch.
+Subtraction must propagate a NaN operand before negating it. In lane 12 of
+`vsubps`, `ff800000 − 7fc00009` produced `7fc00009` on the 9950X, and
+[FloatOps.lean](../AsIf/X86/ISA/FloatOps.lean) agrees. The check injects
+`ffc00009`, the result of negating first, and requires a mismatch.
 
-## End-to-End ELF Machine-Code Proofs Built on `AsIf.X86.ISA`
+## Distance kernels proved on this model
 
-Four assembled AVX-512 functions are proved directly from their ELF `.text`
-bytes and pinned across Lean, `.o`, linked binary, and live mapped memory via
-`make hypot-text`:
+`make hypot-text` compares the bytes in each theorem with the object, the
+linked binary and the mapped memory.
 
-| Symbol | File | Bytes | Lean Proof | Scope |
+| Symbol | File | Bytes | Lean proof | Scope |
 |---|---|---:|---|---|
-| `as_if_hypotf_lt_block16` | `kernels/x86_64/hypot_lt.S` | 121 | `HypotBlock.block16_correct` | 16-lane FP32 2-FMA comparison block |
-| `as_if_hypotf_lt_row` | `kernels/x86_64/hypot_lt.S` | 456 | `HypotLoop.row32_correct` | Full 2×-unrolled AVX-512 loop over arbitrary `n_blocks < 2⁴⁸` + compact ambiguity log |
-| `as_if_hypot_lt_block8` | `kernels/x86_64/hypot_lt.S` | 126 | `HypotBlock.block8_correct` | 8-lane FP64 2-FMA comparison block |
-| `as_if_hypotf_cr_block8` | `kernels/x86_64/hypot_cr.S` | 154 | `HypotCRBlock.cr_block8_correct` | 8-lane widened binary64 correctly-rounded `hypotf` block (zero double rounding) |
+| `as_if_hypotf_lt_block16` | `kernels/x86_64/hypot_lt.S` | 121 | `HypotBlock.block16_correct` | 16-lane binary32 comparison with two FMAs |
+| `as_if_hypotf_lt_row` | `kernels/x86_64/hypot_lt.S` | 456 | `HypotLoop.row32_correct` | Unrolled loop for `n_blocks < 2⁴⁸`, with a log of ambiguous lanes |
+| `as_if_hypot_lt_block8` | `kernels/x86_64/hypot_lt.S` | 126 | `HypotBlock.block8_correct` | 8-lane binary64 comparison with two FMAs |
+| `as_if_hypotf_cr_block8` | `kernels/x86_64/hypot_cr.S` | 154 | `HypotCRBlock.cr_block8_correct` | 8-lane `hypotf` computed in binary64 and correctly rounded to binary32 |
 
-See [docs/hypot.md](hypot.md).
+See [distance comparisons](hypot.md) for the exact hypotheses.

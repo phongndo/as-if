@@ -3,9 +3,15 @@
 On a single Ryzen 9 9950X core the strongest result for ordinary
 same-precision data came from comparing `x/y` with **one**. A change
 of sign and a magnitude comparison replaced vector division. At 2,048
-pairs this was 2.26–2.29× as fast for binary32 and 2.38–2.42× for
-binary64. For a binary32 comparison with `0.3f`, a double-precision
-midpoint product took almost twice as long as division.
+pairs in cache this was 2.260–2.291× as fast for binary32 and 2.376–2.423×
+for binary64.
+
+The gain depends on length. For binary32 `x/y > 0.5` it is 1.922–1.950× at
+2,048 pairs, 1.025–1.181× at 257 and 1.041–1.104× at 65,539. At 7 pairs it is
+a loss, 0.784–0.786×, and a stream of 8,388,608 pairs gains nothing. The
+comparison with one was timed only at 2,048 pairs. For a binary32 comparison
+with `0.3f`, a double-precision midpoint product took almost twice as long as
+division.
 
 These are throughput measurements of complete comparison loops with
 one byte of output per pair. Each range spans six separate medians
@@ -32,7 +38,8 @@ the division by using the [power rule](divide.md).
 Each ratio column uses its own pairing. For example the 95% paired
 bootstrap intervals for double at 0.5 with seed 11 were [1.9996, 2.0184]
 in the main layout and [1.9228, 1.9580] in the alternate layout for
-stock / fused. Both methods consistently beat the stock loop. Absorbing
+stock / fused. They do not overlap, so a single interval understates the
+uncertainty. Both methods beat the stock loop in every cell. Absorbing
 the subtraction gave no consistent further benefit. In single precision
 the simpler power rule won every direct trial at 0.5 and 1. The sign of
 the FMA still needs to be selected using `x > y`. The [IoU application](nms.md)
@@ -64,6 +71,15 @@ work: when comparing with `0.3` in double the stock loop took
 .0590–.0592 ns/pair against `split` at .0344–.0357. Precision here
 refers to the comparison; the float quotient always rounds first.
 
+Two of these series have weaker timing.
+
+* **Float `split` had not settled.** Its ratio rises by 13–33% from the first
+  ten blocks to the last ten. For `0.3f` it goes from 0.91–0.92 to
+  1.04–1.07, so the sign of the result depends on stopping at 30 blocks. The
+  binary64 series are steady. The cause is unresolved.
+* **Float comparison with one has short samples.** In 136 of its 180 blocks
+  one arm ran below the planned 0.5 ms.
+
 ## One runtime threshold per row
 
 These [handwritten loops](../experiments/divide/runtime.cpp) include all
@@ -89,8 +105,8 @@ All ordinary divisors pass the per-group check. Even so, the
 [masked residual](../experiments/divide/simd.c) lost against the
 matched floored division in float and against division in double.
 For float at 0.3, floored division took .0338–.0352 ns/pair, the
-group method .0470–.0519. There is little incentive here to add a
-group branch once the threshold conversion is out of the loop.
+group method .0470–.0519. A group branch does not pay here once the
+threshold conversion is out of the loop.
 
 ## Stress controls
 

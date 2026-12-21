@@ -11,6 +11,10 @@ often certify what the serial loop would return. The certificate is
 specific to the conversion. A caller observing the double accumulator
 itself can distinguish the computations.
 
+The bound is proved in Lean and the kernels are tested on x86 and Apple
+silicon. **No timing is archived for these signed kernels.** The measured
+[RMSNorm kernel](ordered-mean.md) uses a different, nonnegative bound.
+
 ## Which loop?
 
 Start at binary64 positive zero and round after every addition, in
@@ -152,9 +156,7 @@ Take binary64 words `A = 4b37400000000018`, `U = 4e28000000000018`,
 is `2^128`. Both split endpoints narrow to infinity, although `B`
 narrows to `7f400000`. This tuple violates the stronger grid bound
 and cannot be the two reductions and their companion. See
-`SignedGuard.Witness.rounded_overflow`. The overflow issue was also
-identified independently by a Gemini Neon High review of the generic
-rounding question. The word-level witness here uses the kernel coefficient.
+`SignedGuard.Witness.rounded_overflow`, which uses the kernel coefficient.
 
 **A test that counts only successful checks.** Four 32-element rows
 have exact products and exact partial sums. For the first two, only
@@ -186,8 +188,8 @@ and a numerical mismatch for each fault.
   choices. ISA support is the caller's responsibility.
 * On an Apple M5 Pro CPU, Apple Clang 21.0.0
   (`clang-2100.5.3.3`, `arm64-apple-darwin27.2.0`) passed both
-  homogeneous policies from the same header, SHA-256
-  `65c1566193f26e7ab173b980ebd6469647ff39d893e8af31da1af93debc04b6b`.
+  homogeneous policies with the current header, SHA-256
+  `0164dca1a2cbcaa51465d6b87b08cb50d36243d376081fb6fe0c7299704838f0`.
   The split test binary contained `fsub` while the fused build
   included `fmadd` and `fmsub`. The two distinct expected trace
   hashes are pinned in [portable CI](../tools/ci.py) and matched the
@@ -197,20 +199,6 @@ and a numerical mismatch for each fault.
   the caller's floating-point environment, allocation, bounds, code
   generation, ABI and the executed machine bytes are outside that
   theorem. Passing a trace only establishes agreement on those tests.
-
-An exploratory single-seed experiment on the Ryzen put the three
-operations over pairs of captured 2,304-wide [Inkling](inkling.md)
-rows. These reductions are synthetic. Throughput improved on that
-panel and regressed on forced replay. Unrolling 32 scalar updates
-could leave Clang widening pairs of floats into 128-bit registers.
-Conversely, GCC lost throughput on oversized vectors. The current
-header uses different group sizes. Treat these as tuning observations
-pending a preregistered comparison including competing row layouts.
-
-After adding the [x87 exclusion](ordered-llvm.md#excess-precision-with-sse2-disabled)
-to the header, both traces matched again on the M5 Pro. The new
-`ordered_sum.h` SHA-256 was
-`0164dca1a2cbcaa51465d6b87b08cb50d36243d376081fb6fe0c7299704838f0`.
 
 ## Automatic versioning in LLVM
 
@@ -235,16 +223,15 @@ the length test jumps directly to the old loop. A failed certificate
 repeats the reads and the computation. The tests use initialized,
 stable arrays including aliases and the [same machine and environment
 conditions](ordered-llvm.md#conditions-where-the-argument-stops) as the
-square pass. Both passes now check [SSE2](ordered-llvm.md#excess-precision-with-sse2-disabled).
+square pass. Both passes check [SSE2](ordered-llvm.md#excess-precision-with-sse2-disabled).
 An explicit freeze before branching prevents poison from directly
 controlling the speculative path. Full refinement on arbitrary IR,
 code motion by subsequent passes and memory behavior remain unproved.
 
-The trip count may be any loop-invariant i64. An earlier check at
-`f2d44710` missed the actual sum of rows in llama.cpp
-[ops.cpp](https://github.com/ggml-org/llama.cpp/blob/1579b02/ggml/src/ggml-cpu/ops.cpp)
-because the frontend masked a loaded dimension with `2147483647`.
-After control has entered the preheader, take one
+The trip count may be any loop-invariant i64. This is needed for the sum
+of rows in llama.cpp
+[ops.cpp](https://github.com/ggml-org/llama.cpp/blob/1579b02/ggml/src/ggml-cpu/ops.cpp),
+where the frontend masks a loaded dimension with `2147483647`. After control has entered the preheader, take one
 [frozen value](https://llvm.org/docs/UndefinedBehavior.html#the-freeze-instruction)
 and use it for *all* exit comparisons, including the old loop.
 For a defined width this is the original count. For an indeterminate
@@ -284,7 +271,15 @@ are prior results reproduced in Lean.
 already use optimistic parallel evaluation and iterative repair for
 ordered accumulation. Here the observable narrowing allows a single
 decision for the entire row. Ambiguous rows run the original fold.
+
+[CertiSum](https://arxiv.org/abs/2611.21584) also computes a sum and an
+absolute-value bound with native arithmetic, checks the result at run time
+and repairs failures. It certifies that the sum is exact. The guard here
+certifies equality with the narrowed serial sum.
+
 [Neal's superaccumulators](https://www.cs.toronto.edu/~radford/ftp/xsum.pdf)
-target the correctly rounded exact sum. That result can differ from
-this serial contract. The novelty of the independent-tree bound and
-the mixed-precision certificate remains unresolved.
+target the correctly rounded exact sum, and
+[reproducible summation](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2015/EECS-2015-229.html)
+targets one result for every order. Either can differ from the serial
+result. The independent-tree bound and the mixed-precision certificate were
+not found in earlier work. Their priority is unresolved.

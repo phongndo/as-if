@@ -1,16 +1,21 @@
 # Exact BF16 FMA: row and compiler costs
 
 On a Ryzen 9 9950X the paired LLVM lowering took **0.0455–0.0462 ns
-per element** on warm rows of 4,096 ordinary triples. The earlier exact
-pass took 0.0725–0.0730 ns. The paired speedup was **1.5811–1.5905×**.
-This is throughput across lanes and independent elements. It does
-not measure dependent FMA latency or whole-model time.
+per element** on warm rows of 4,096 ordinary triples. This project's
+earlier exact pass took 0.0725–0.0730 ns, a paired ratio of
+**1.5811–1.5905×**.
 
-Pairing adjacent inputs was important. The elementwise one-FMA pass
-lost to the earlier two-FMA pass. The fastest unconditional code in
-these warm comparisons was handwritten and used **two** directed
-FMAs with the new pairing. The performance result depends on the
-integer work and vector layout as well as the number of FMAs.
+* The baseline is the project's own earlier pass. The best handwritten
+  control, `zen_dual`, took 0.0407–0.0411 ns. The new pass runs at
+  0.8832–0.8912 of its speed. `zen_dual` uses **two** directed FMAs per lane
+  with the same pairing of inputs.
+* The gain falls to 1.0614–1.0685× on 128 MiB streams. Rows of 3 and 17
+  elements lose.
+* The elementwise one-FMA pass lost to the two-FMA pass. The gain comes from
+  pairing adjacent inputs, not from using fewer FMAs.
+
+These are throughput figures for independent elements. They do not measure
+dependent FMA latency or whole-model time.
 
 ## Primary comparison
 
@@ -188,6 +193,9 @@ It cannot authenticate the original execution. During measurement,
 both complete `.text` mappings matched their linked ELF bytes and
 all 25 row entry points and four harness functions had the expected
 addresses in each layout.
+
+These hashes identify the measured build. The current source produces a
+different plugin.
 
 ```text
 80af387f20e97c69db554cd6513568fb076f9569c10f127768480f0e3f59fe64  build/bench-bfone-main.so

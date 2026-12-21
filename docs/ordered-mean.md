@@ -5,10 +5,12 @@ rows. When only the narrowed mean is needed, a different sum often
 gives enough information to recover exactly that mean. On one Zen 5
 core the [guarded kernel](../kernels/square_mean.h) took **77–83 µs**
 to replay the 400 RMSNorm calls in one Inkling 2 Mini decode step.
-The installed llama.cpp CPU operator took 458–460 µs. Short rows and
-ambiguous rounding expose substantial losses against other baselines.
+The installed llama.cpp CPU operator, which adds serially, took 458–460 µs.
+Against the best exact alternative, eight rows added side by side, the ratio
+is 4.760–5.112. Matrices of 128 × 32 and rows that need the serial replay
+lose.
 
-[Contract and Apple traces](inkling-rms.md) · [Preregistered protocol](../benchmarks/mean-plan.md) ·
+[Contract and Apple traces](inkling-rms.md) · [Protocol](../benchmarks/mean-plan.md) ·
 [Replay instructions](running.md#ordered-rmsnorm)
 
 ## Why the guard is needed
@@ -60,7 +62,10 @@ the increase at every join by `u/2` above the sum of the two capped
 operands, including the join that overflows. The second capped result
 is at most `(n−1)u/2` above the original exact total. Beyond `s` every
 capped step costs exactly `u`. Combining the inequalities gives the
-claimed distance. The [formal application](../AsIf/Optimizations/SquareMean.lean)
+claimed distance. Within one binade the bound already follows from
+[Rump, Lemmas 1–2](https://www.tuhh.de/ti3/paper/rump/Ru14c.pdf). The capped
+grid is what extends it across binades and to overflow. The
+[formal application](../AsIf/Optimizations/SquareMean.lean)
 uses individually rounded squares, exact widening and a permutation
 hypothesis on the speculative tree.
 
@@ -107,23 +112,14 @@ same single output pass.
   and execution supply evidence for these binaries. The proof does not
   verify the compiler, the memory traversal or the machine instructions.
 
-The archived build copied a read-only Nix header. Running the recipe a
-second time could fail at that copy. The current recipe installs the same
-digest-checked header with owner write permission. The evidence reader
-reconstructs the original staging line before hashing the recipe. All
-operator objects rebuilt with their recorded digests. The regression
-also checks replacement of a stale read-only destination and rejection of
-a changed header.
-
 ## Paired results
 
 Ratios are baseline time divided by candidate time. Each range covers
 the medians from three seeds and two link orders, without pooling
-blocks. The last column is the range from the smallest lower to the
-largest upper endpoint of the six separate 95% bootstrap intervals.
-It is descriptive and has no joint confidence interpretation.
+blocks. The last column gives the outer limits of the six separate
+bootstrap intervals. They have no joint coverage.
 
-| Workload | Baseline | Ratio | Interval endpoints |
+| Workload | Baseline | Ratio | Range of per-cell intervals |
 | --- | --- | ---: | ---: |
 | d0, 400 CPU calls | Installed ggml | 5.569–5.987 | 5.469–5.995 |
 | d0 | Clang serial | 5.683–6.179 | 5.638–6.233 |
@@ -148,25 +144,33 @@ comparisons, raw block pairs, activity windows and text sizes. At
 The primary ggml comparison took 457.61–460.49 µs per 400 calls against
 76.74–82.61 µs for the guard. Reversing object order increased the spread
 across seeds. The linked operator sizes were 798 bytes for serial and
-2423 bytes for guarded. These are throughput observations on repeated
-operator groups. No claim about token throughput, other CPUs or
-multithreaded execution follows.
+2423 bytes for guarded. These results cover repeated operator groups on one
+core. Token throughput, other CPUs and multithreaded execution were not
+measured.
 
 ## Prior work and open questions
 
-[Rump](https://www.tuhh.de/ti3/paper/rump/Ru11.pdf) bounds recursive
-summation error with the unit in the first place. [Lange and Rump](https://www.tuhh.de/ti3/paper/rump/LaRu2017a.pdf)
-analyze perturbations including arbitrary summation order. [Ahrens,
-Nguyen and Demmel](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2015/EECS-2015-229.html)
-study order-independent reproducible summation. [Ziv's refinement
-method](https://research.ibm.com/publications/fast-evaluation-of-elementary-mathematical-functions-with-correctly-rounded-last-bit)
-is a precedent for taking a quick answer when the final rounding is
-settled. Here the target is the narrowed result of a particular
-left-to-right calculation, even when it differs from rounding the exact
-mathematical mean. The engineering result is supported on the stated
-host. Priority for the rank bound and its application is unresolved.
+* **Distance between orders.** [Rump, Lemma 2](https://www.tuhh.de/ti3/paper/rump/Ru14c.pdf)
+  bounds a sum of nonnegative terms in any order by
+  `S ≤ Ŝ + (k−1)·u·ufp(Ŝ)`. With Lemma 1 this gives `n − 1` steps when both
+  results lie in one binade. The argument across binades was not found. See
+  also [Rump on recursive summation](https://www.tuhh.de/ti3/paper/rump/Ru11.pdf)
+  and [Lange and Rump](https://www.tuhh.de/ti3/paper/rump/LaRu2017a.pdf).
+* **Matching the serial answer.** [Kapre and DeHon](https://nachiket.github.io/publications/fp-accum_arith-2007.pdf)
+  already parallelize accumulation while obtaining the result of the
+  sequential specification.
+* **Checking at run time.** [CertiSum](https://arxiv.org/abs/2611.21584)
+  certifies native sums from an absolute-value bound and repairs failures.
+  It certifies exactness, not equality with a rounded serial sum.
+  [Ziv's method](https://research.ibm.com/publications/fast-evaluation-of-elementary-mathematical-functions-with-correctly-rounded-last-bit)
+  takes a quick answer when the final rounding is settled.
+* **Order-independent sums.** [Ahrens, Nguyen and Demmel](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2015/EECS-2015-229.html)
+  make every order give the same sum. That sum can differ from the serial one.
 
-An [opt-in compiler pass](ordered-llvm.md) now recognizes a restricted
-form of this loop. Its paired comparisons include both hand-written
-and compiler-generated baselines. Choosing between row tiling and a
-speculative reduction in a single kernel remains open.
+Here the target is the narrowed result of one left-to-right calculation, even
+where it differs from rounding the exact mean. That combination was not
+found. Its priority and that of the bound across binades are unresolved.
+
+An [opt-in compiler pass](ordered-llvm.md) recognizes a restricted form of
+this loop. Choosing between row tiling and a speculative reduction in one
+kernel is open.

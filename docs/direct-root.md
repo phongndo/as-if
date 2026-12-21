@@ -8,12 +8,16 @@ Using a binary32 square root first would give `3f800000`. These
 [Preserving that intermediate rounding](staged-root.md) requires
 a separate transformation.
 
-On a Tesla T4, a short sequence of FP32 operations improved a tiled
-particle calculation. A streaming map showed essentially no gain.
-The most consequential condition for using the faster sequence is
-what can be assumed about the hardware estimate. This study separates
-a proof for **any** estimate in an error band from a shorter sequence
-that needs evidence specific to the estimate function.
+There are two kinds of result. One is a proof that binary64 arithmetic followed
+by a single narrowing is correct for every input. The other is a set of short
+binary32 corrections. Some work for **any** estimate within an error bound.
+Others need a check of the particular estimate function.
+
+* On Zen 5 the 16-lane kernel is 4.428–4.490× as fast as widening on a hot map
+  and 1.267–1.273× on a stream. Widening is a weak baseline. An earlier kernel
+  of this project is faster on the hot map.
+* On a Tesla T4 a tiled particle calculation ran about 1.2× faster. A
+  streaming map gained nothing.
 
 Throughout, U is 2⁻²⁴. RN is nearest-even with gradual underflow.
 RU rounds toward positive infinity. Inside one rounding, a product
@@ -57,11 +61,26 @@ At a cut the absolute squared residual is
   to each positive finite lane, with the stack permission assumed
   by the return instruction. This includes the model's return
   obligations, unchanged memory and cleared upper half. It trusts
-  the instruction model. [A separate test](../tests/kernels/wide_root.cpp)
+  the instruction model and [assumes the usual MXCSR](#mxcsr-assumption).
+  [A separate test](../tests/kernels/wide_root.cpp)
   checks linked and mapped text, calls the leaf and tests numerical
   results. At `1a16cd49` on a Ryzen 9 9950X the full run agreed
   on all 2,139,095,039 positive finite inputs. That run does not
   validate every combination of lanes, traps or caller state.
+
+### MXCSR assumption
+
+Both leaves in this section take their rounding mode from the caller. Their
+theorems hold only when MXCSR selects nearest rounding with DAZ and FTZ clear.
+This is the field `nearest : mxcsr &&& 0xe040 = 0` of
+[`AsIf.X86.ISA.Machine`](../AsIf/X86/ISA/State.lean), so every such state has
+it. No modeled instruction writes MXCSR. On the 9950X the leaves give other
+answers in other modes:
+
+| Input | MXCSR | Correct | 41-byte leaf | 47-byte leaf |
+| --- | --- | --- | --- | --- |
+| `3f800001` | `5f80`, round up | `3f7fffff` | `3f800000` | `3f800000` |
+| `00000001` | `1fc0`, DAZ set | `64b504f3` | `7f800000` | `ffc00000` |
 
 ### Overlap the wider operations
 
@@ -79,16 +98,17 @@ of the reduced input `403a18e3`. No runtime correction is required.
 widened input intact for the square root while computing the reciprocal
 in a second register. [WideParallelLeaf.run](../AsIf/Optimizations/WideParallelX86.lean)
 identifies the instruction bytes and proves the modeled lane results
-and return with stack permission. The body clobbers only RAX, ZMM0
+and return with stack permission, under the same
+[MXCSR assumption](#mxcsr-assumption). The body clobbers only RAX, ZMM0
 and ZMM1 in this model. It omits floating-point status updates.
 The [live-image test](../tests/kernels/wide_root.cpp) at `d44d75b4`
 checked both leaves on the same positive finite grid against integer
 cuts and against one another on the 9950X. Every positive finite word
-passed, including subnormals. Only the assembly leaves get this byte
+passed, including subnormals. Only the two assembly leaves have a byte
 proof. The [timed vector kernels](../benchmarks/direct_x86.c) are
 separately compiled intrinsics.
 
-The product arrangement appears in
+The product arrangement is prior work. It appears in
 [CORE-MATH rsqrtf](https://gitlab.inria.fr/core-math/core-math/-/blob/df4d068f2408344133a0963b08b80ef6b0752fd2/src/binary32/rsqrt/rsqrtf.c).
 The proof above only addresses nearest-even on positive finite
 operands. It cannot justify dropping the library's corrections for
@@ -295,6 +315,10 @@ lowering of the intrinsics.
 
 ### CPU performance across workloads
 
+Serial widening uses a packed double square root and a divide, so it is a weak
+baseline. The reduced kernel of this project is the stronger one, and it wins
+the 16-lane hot map. No binary64 estimate with Newton refinement was timed.
+
 The [trial plan](../benchmarks/direct-x86-plan.md) fixed the comparison
 against serial widening before timing. See the [evidence reader](../benchmarks/direct_x86_evidence.py)
 and [replay instructions](running.md#direct-x86-trials). The accepted
@@ -337,8 +361,7 @@ on the particles. Overlapping the two double operations helped the
 dependent baseline, yet the candidate still won by 1.278–1.280× at
 width 16. For the hot map, scalar CORE-MATH at `df4d068f` took about
 2.20 ns per element in the separate call loop. It supports a broader
-contract. The compiler opportunity here is to replace an eligible
-widening idiom after vectorization.
+contract.
 
 The exceptional wrapper adds work. On ordinary inputs the ratio of
 unwrapped to wrapped time was 0.949–0.956 at width 16. With 3, 3
@@ -451,10 +474,8 @@ API 13.0, NVCC 13.0.88, and G++ 13.3. The
 respective measurements. The baseline is CUDA
 [`__frsqrt_rn`](https://docs.nvidia.com/cuda/cuda-math-api/cuda_math_api/group__CUDA__MATH__INTRINSIC__SINGLE.html).
 Use ordinary precise settings with implicit contraction disabled.
-Explicit FMAs remain fused. The first direct attempt at `c768c756`
-lost the returned files because execution and transfer used different
-directories. Exclude that attempt. A request identifying the transfer
-directory fixed retrieval at `2a2990c0`.
+Explicit FMAs remain fused. An earlier direct run is excluded because its
+output files were lost.
 
 * **Direct, `2a2990c0`.** The
   [retained run](../benchmarks/evidence/direct/t4.txt) agreed with
@@ -508,8 +529,8 @@ At 40,960 particles, tile 128, unroll four, ratios divide intrinsic
 time by candidate time **within each shuffled block**. Event times
 are separate medians. The primary comparison was the normal-only
 upward variant. The intervals resample 90 blocks from three seeds
-within one allocation. They omit between-machine variation, serial
-correlation and selection effects among secondary contrasts.
+within one allocation and one build. They omit between-machine variation,
+serial correlation and selection effects among secondary contrasts.
 
 | Root implementation | Median ms | Median paired ratio | Bootstrap 95% |
 | --- | ---: | ---: | ---: |
@@ -522,9 +543,12 @@ correlation and selection effects among secondary contrasts.
 
 The raw estimate took 6.400 ms but changed 78,163 to 78,502 of
 122,880 acceleration words per seed. It is an accuracy control.
-At 4,096 particles the normal upward ratio was 2.195. At 20,480
-it was 1.287 with tile 128 and 1.284 with tile 256. Do not extend
-these shared cloud measurements to other workloads or devices.
+The primary result is noisy. The ratio of the two medians is 1.218. The
+candidate lost 13 of 90 blocks, and the middle half of the block ratios runs
+from 1.08 to 1.44. The runs with 20,480 particles are cleaner: 2.876 → 2.246 ms
+with tile 128 and 2.700 → 2.109 ms with tile 256, paired ratios 1.287 and 1.284,
+with no losing block. At 4,096 particles the ratio was 2.195 (0.308 → 0.140 ms).
+These shared cloud measurements do not extend to other workloads or devices.
 
 In the earlier direct experiment the primary four-chain test
 gave 1.472× [1.469, 1.475] for the general upward sequence. Repeated
@@ -542,8 +566,8 @@ use one `MUFU.RSQ` and eleven `FFMA` instructions per source,
 including the force arithmetic. The intrinsic also has exponent
 handling and control flow. Avoiding those instructions is a plausible
 cause of the gain. The result does **not** isolate the benefit of
-changing the polynomial. A domain-specialized version of the
-intrinsic's own method is an important further comparator.
+changing the polynomial. A version of the intrinsic's own method limited to
+normal inputs was not timed.
 
 The force checker traces the candidate arithmetic inside one
 unrolled body assuming valid inputs and carried sums. It checks
@@ -555,44 +579,58 @@ executed by the driver outside the proof.
 
 ### Register mutations in the T4 readers
 
-At `52777be7` both arithmetic replays could treat a discarded write as a
-dependency. Rename `R7` in pointwise arm 2, or `R33` in force arm 2
-with tile 128 and unroll 4, consistently to `RZ`. The computed reciprocal
-root would be lost. On sm_75 this is the [zero register](https://www.pnfsoftware.com/blog/reversing-nvidia-cuda-sass-code/).
-In the latter body `R7` is another bad replacement. Its next increment
-would read a floating-point word instead of the loop counter. In each
-case the symbolic expression alone still matched. Replacing the loop
-predicate by `PT` likewise invalidates the branch test.
+A replay that follows only arithmetic can miss a discarded write. Rename `R7`
+in pointwise arm 2, or `R33` in force arm 2 with tile 128 and unroll 4,
+consistently to `RZ`. On sm_75 this is the
+[zero register](https://www.pnfsoftware.com/blog/reversing-nvidia-cuda-sass-code/),
+so the computed reciprocal root is lost, yet the symbolic expression still
+matches. Renaming `R33` to `R7` in the force body makes the next increment read
+a floating-point word instead of the loop counter. Replacing the loop predicate
+by `PT` invalidates the branch test.
 
 The [chain](../benchmarks/test_direct.py) and
-[force](../benchmarks/test_force_cuda.py) controls at `66570af9` reproduce
-the failures with the archive digest deliberately bypassed. Both checkers
-now restrict modeled writes to ordinary registers of the right kind and
-width. The force body reserves its integer counter. Feedback in the
-chains starts with each input still in its assigned register and with
-no assumed predicate. The retained listings pass the stronger replay.
-These are corruptions of disassembly text. We did not assemble or run
-the mutations on the GPU.
+[force](../benchmarks/test_force_cuda.py) controls apply these mutations with the
+archive digest bypassed. Both checkers reject them. They restrict modeled writes
+to ordinary registers of the right kind and width, reserve the integer counter,
+and require each chain to start with its input in the assigned register. The
+retained listings pass. The mutations change disassembly text. They were not
+assembled or run on the GPU.
 
 ## Prior work and open comparisons
 
-[Borges](https://arxiv.org/abs/2112.14321) analyzes a compensated
-Newton step and an extra Halley correction.
-[Borges, Jeannerod and Muller, ARITH 2022](https://inria.hal.science/hal-03728088)
-study correctly rounded algorithms, including a generic correction
-from a faithful approximation. Their binary32 analysis singles out
-`12196067 × 2^-22`, the same `403a18e3` input as above.
-A [public 2025 CUDA discussion](https://forums.developer.nvidia.com/t/frsqrt-rn-is-not-accurate-0-5ulp-i-found-a-number/354143)
-also records this input and conflicting reports. The T4 results
-here agree with `3f16209e`. There is no reproduced CUDA failure
-at that word in these runs.
+**Binary64 followed by one narrowing.** The result is mathematically expected,
+and close relatives are published.
 
-Exponent reduction, error-free products, Newton and Halley refinement
-and hard-case searches are established techniques. The questions
-remaining concern which correction sequences admit these precise
-seed guarantees, how cheaply a fixed seed can be qualified, and
-whether a compiler can exploit them without losing to an equally
-specialized alternative. Priority is unresolved. No speed comparison
-against all published algorithms is implied.
+* [Iordache and Matula](https://search.isc.ac/inventory/49/2780281.htm), in
+  their abstract, prove only a bound of order `3p` bits for the reciprocal
+  square root and report that about `2p` usually suffices in small tests. A
+  search of the midpoints for this format is therefore still needed.
+* [Reynolds](https://gist.github.com/Marc-B-Reynolds/9fb24a7a4ee915e6e973bf9f4d08c404)
+  gives `(float)sqrt(1.0/(double)x)` with the comment that promotion to double
+  is correctly rounded. It takes the reciprocal first and offers an optional
+  MPFR check, with no proof.
+* [Roux's theorem](https://jfr.unibo.it/article/view/4359) covers double
+  rounding of single operations, not this composition.
+* CORE-MATH uses the product arrangement above.
+
+A proof of either order of operations used here was not found. Priority is
+unresolved.
+
+**Corrections of an estimate.** Exponent reduction, error-free products, Newton
+and Halley refinement and hard-case searches are established techniques.
+
+* [Borges](https://arxiv.org/abs/2112.14321) analyzes a compensated Newton step
+  and an extra Halley correction.
+* [Borges, Jeannerod and Muller, ARITH 2022](https://inria.hal.science/hal-03728088)
+  study correctly rounded algorithms. An earlier reading recorded that they
+  single out `12196067 × 2^-22`, the input `403a18e3` above. The paper could not
+  be retrieved again, so this is unverified.
+* A [public 2025 CUDA discussion](https://forums.developer.nvidia.com/t/frsqrt-rn-is-not-accurate-0-5ulp-i-found-a-number/354143)
+  records the same input and conflicting reports. The T4 results here agree
+  with `3f16209e` and show no failure there.
+
+The sharp seed intervals and the short lists of qualifying inputs were not
+found elsewhere. Their priority is unresolved. Not all published algorithms
+were timed.
 
 [Replay instructions](running.md#direct-reciprocal-square-root)

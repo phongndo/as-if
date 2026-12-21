@@ -7,6 +7,11 @@ even one input unit from a decision boundary. This excludes programs
 that inspect floating-point status, require traps or observe `errno`.
 Inputs and outputs use gradual underflow.
 
+The arithmetic is [prior work](#prior-work). What is added here is the rule
+for each comparison separately, its proof on all words, and a pass that needs
+no fast-math flag. On LLVM 23.1.5 the pass
+[declines most BF16 inputs](#limits-of-the-pass).
+
 An example in binary32: `x = 0x40100001`, `y = 0x3fc00001`. The rounded
 square root equals `y`, so the test is false. The rounded square of `y`
 is `0x40100002`; comparing `x` with that value would return true. Neither
@@ -80,16 +85,20 @@ observable is a comparison. For the general no-midpoint result, see
 (2011), §2.1. [Kahan's 1996 test note](https://people.eecs.berkeley.edu/~wkahan/SQRTest.pdf)
 explains why random testing alone misses near-midpoint cases.
 
-[GCC `match.pd`](https://gnu.googlesource.com/gcc/+/5e9057c66637d0799fd249f0fce965febcac3128/gcc/match.pd#8991)
-already handles several constant square-root comparisons under
-`flag_unsafe_math_optimizations && !flag_errno_math`. Its general case
-starts from a rounded square and checks square roots at that value and
-possibly a neighbor. The LLVM experiment uses directed products and
-requires no fast-math flags. No claim of priority for the arithmetic
-criterion or the idea of optimizing these comparisons is intended.
-The related LLVM discussions include [#55918](https://github.com/llvm/llvm-project/issues/55918),
-[#91707](https://github.com/llvm/llvm-project/pull/91707) and the
-[zero-threshold case](https://github.com/llvm/llvm-project/pull/101626).
+Compilers already fold some of these comparisons.
+
+* [GCC `match.pd`](https://gnu.googlesource.com/gcc/+/5e9057c66637d0799fd249f0fce965febcac3128/gcc/match.pd#8991)
+  handles constant thresholds only under `flag_unsafe_math_optimizations
+  && !flag_errno_math`. Its general case starts from a rounded square and
+  checks square roots at that value and possibly a neighbor.
+* LLVM 23.1.5 folds only a [zero threshold](https://github.com/llvm/llvm-project/pull/101626),
+  without a fast-math flag. Related discussions are
+  [#55918](https://github.com/llvm/llvm-project/issues/55918) and
+  [#91707](https://github.com/llvm/llvm-project/pull/91707).
+
+A search of both compilers found no exact fold for general thresholds that
+works without a fast-math flag. The criterion and the idea of folding these
+comparisons are not new.
 
 ## Dynamic thresholds
 
@@ -175,9 +184,8 @@ checks IR shapes, and checks specific lowered expressions as follows:
    input word**. Each cut needs only two neighboring values. Boolean
    equality needs just the unordered case, rank zero, and one representative
    after each distinct comparison edge. `Filter.agrees_iff` proves sufficiency.
-   Ranks extend from −∞ to +∞ and identify ±0. A first checker attempted
-   equality beyond +∞ too, rejecting correct infinity rewrites. The
-   restriction to actual ranks is justified by `Format.rank_bound`.
+   Ranks extend from −∞ to +∞ and identify ±0. `Format.rank_bound`
+   justifies stopping at +∞.
 4. Negative controls perturb a cut, remove the nonnegative-input guard
    and replace the strict bound by the rounded square. All three must
    be rejected. These examples check the checker, including its failure path.
@@ -208,6 +216,17 @@ The kernel checks concrete disagreements at `(+0, −0)` and `(+0, +∞)`.
 As for the constant checker, this
 checks parsed operations and leaves the parser and LLVM outside the
 kernel. The vector test checks IR structure.
+
+### Limits of the pass
+
+LLVM 23.1.5 can lower a new `freeze bfloat` through an instruction that
+flushes subnormals. `sqrt(x) > 2^-65` on a BF16 value loaded from memory
+then gave 119 wrong answers in 65,536 on an `avx512bf16` target, although
+the emitted IR was correct. The passes now
+[decline a `bfloat` input](compiler-audit.md#bf16-loads-that-llvm-flushes)
+unless LLVM proves it is neither undef nor poison. In practice this leaves
+`noundef` arguments and loads. The BF16 functions in step 1 therefore take
+`noundef` arguments. Binary16, binary32 and binary64 are unaffected.
 
 ## Compiled loops and boundary sweeps
 
@@ -254,6 +273,7 @@ LLVM pass accelerated ordered `<` by **2.003–2.056×** in binary32 and
 **2.978–3.162×** in binary64. The large-array result for the same
 operation was close to parity, including a small binary32 regression.
 This is a loop producing one byte per input on one Ryzen 9 9950X core.
+At 17 elements binary32 breaks even or loses.
 
 [Plan](../benchmarks/root-plan.md), [replay](../benchmarks/README.md#first-cpu-study)
 and [dynamic data](../benchmarks/evidence/root-dynamic.tar.gz), revision
@@ -269,7 +289,7 @@ from seeds 11, 29 and 47 and two link orders. Times are ns/element.
 | binary64 `>` | 0.1760–0.1819 | 0.0619–0.0631 | 2.792–2.882 | 3.261–3.454 |
 
 For binary32 `<`, first layout, seed 11: 2.015× [1.990, 2.050].
-The 95% intervals straddle 2 for four of the six comparisons. Unordered
+The separate 95% intervals include 2 in four of the six cells. Unordered
 `ugt` was the weakest dynamic case, 0.988–1.009× for binary32 and
 1.636–1.787× for binary64. Across the 24 functions the ELF `.text`
 section grew from 4,544 to 9,148 bytes. The four directed controls

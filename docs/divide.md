@@ -9,9 +9,14 @@ signed zeros and infinities. The threshold must be positive, finite and
 normal. Each implementation has further format or exponent restrictions
 below. Here `p` denotes precision including the implicit leading bit.
 
-[Measured throughput and regressions](quotient-results.md) include
-comparisons against Clang's vector division, both comparison precisions
-and masked AVX-512 controls.
+The absence of ties is [prior work](#rules), and the rewrite follows from it
+directly. This page adds the rules for all input words, their Lean proofs
+and opt-in LLVM passes. A search found no fold of a variable `x/y > c` in
+LLVM or GCC. The passes [decline `<1 x bfloat>`](#where-this-applies).
+
+[Measured throughput and regressions](quotient-results.md) compare with
+Clang's vector division at both comparison precisions and with masked
+AVX-512 controls. Rows of 7 pairs lose, and streams from memory gain nothing.
 
 In binary32, take `x = 0x3eaaab47`, `y = 0x3f8e3965` and
 `c = 0x3e99999a` (`0.3f`). The rounded quotient equals `c`, so the test
@@ -78,8 +83,7 @@ rounding of the product. For the split, compare magnitude **words**;
 `t` can be any power of two from `min_normal · 2^k` through `1`.
 The range of unbiased exponents of `c` is [−102, 24] for binary32
 and [−969, 53] for binary64. For `0.3` in binary64, `k = 55`.
-Neither the setup nor the decision requires arithmetic wider than
-binary64. In `Residual.Layout` the parameter named `p` counts just
+Neither the setup nor the decision needs arithmetic wider than binary64. In `Residual.Layout` the parameter named `p` counts just
 the fraction bits, one less than the precision used here.
 
 For finite positive values compare the exact `u` with `(C+1)·v`.
@@ -303,7 +307,7 @@ traps remain outside the contract.
   functions (96 shapes, eight predicates each), including neighborhoods
   of the magnitude split and both counterexamples. A separate build
   with `-fsanitize=undefined -fno-sanitize-recover=all` on the C caller
-  passed. The first experiment's generated files kept their hashes.
+  passed.
   In this second set of standalone functions 768 `vdiv*` instructions
   became 768 `vfmadd*` instructions plus scaling and selection. There
   were no calls or precision conversions in the replacement. ELF `.text`
@@ -374,6 +378,15 @@ three thresholds outside the residual plan. SHA-256 of the stock IR:
 The [torchvision CPU NMS loop](https://github.com/pytorch/vision/blob/4174d08e42fb04453a373a1208bb086913347adf/torchvision/csrc/ops/cpu/nms_kernel.cpp#L84-L89)
 computes `inter / (iarea + areas[j] - inter)` and compares the result
 with a **runtime double** threshold. Its float specialization can promote
-the quotient before comparison. The current constant-only rule does not
-match that source in general. [LLVM D51942](https://reviews.llvm.org/D51942)
-is related work on a constant numerator compared with zero.
+the quotient before comparison. The constant-only rule does not match that source in general.
+
+The nearest existing LLVM fold is [D51942](https://reviews.llvm.org/D51942),
+which rewrites a constant divided by `x` and compared with zero. It needs
+`ninf`.
+
+The quotient passes decline a one-lane `<1 x bfloat>` division. The rewrite
+freezes the divisor through an integer vector, and LLVM 23.1.5 lowers that
+freeze through an instruction that flushes subnormals. Before this limit
+`0x0001 / 0x0001 >= 0x3f81` returned true. See the
+[reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes). Scalar and
+wider BF16 divisions still use the wide path.

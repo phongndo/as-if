@@ -14,7 +14,7 @@ The second case also fails through binary64. Both witnesses are
 [kernel reductions](../AsIf/Optimizations/OddBits.lean) of the same
 arithmetic definitions used for the general theorem.
 For BF16 alone, [the midpoint characterization](bfone.md) also gives
-an exact algorithm with one ordinary FMA and a census of double-rounding
+an exact algorithm with one ordinary FMA and a count of double-rounding
 errors over all finite triples. [One finite example](bfone.md#how-much-precision-suffices)
 fails at every intermediate precision from 10 through 260 bits.
 
@@ -83,6 +83,17 @@ opt -load-pass-plugin=build/AsIf.so -passes=as-if-odd -verify-each \
     -S build/odd-stock.ll -o build/odd-opt.ll
 make check replay odd-shapes odd-native odd-isa bfloat-pack
 ```
+
+Two limits come from LLVM's code generation.
+
+* The pass raises `min-legal-vector-width` to 512 on each function it
+  changes. Without this, `llc` [aborted](compiler-audit.md#512-bit-vectors-that-the-target-splits)
+  on targets tuned for 256-bit vectors. The performance cost there is
+  unmeasured.
+* A one-lane `<1 x bfloat>` FMA on values loaded from memory is still wrong.
+  For `fma(3f80, x, 0000)`, LLVM without the pass flushes all 127 positive
+  subnormal `x`. The pass accepts the call and gives the same wrong words.
+  See the [reproducer](compiler-audit.md#bf16-loads-that-llvm-flushes).
 
 The pass handles ordinary `llvm.fma` on scalar values or fixed vectors
 of 1–16, 32 or 64 elements. It freezes potentially undefined operands
@@ -186,19 +197,21 @@ the stock BF16 code was faster (0.651–0.656× stock / pass). Full
 tables for all 396 comparisons, with times and intervals, are retained.
 The [compiler measurement](../benchmarks/README.md#compiler-costs) gave
 about 28 µs per copy of the two-loop module in the pass itself.
-These results concern the specified loops and host. They do not measure
-a native half FMA, a contraction of two separate rounded operations,
-or the effect on an application.
+The pass loses to the hand-written pair in every row above except the BF16
+stream, where they are level. These results concern the
+specified loops and host. They do not measure a native half FMA, a
+contraction of two separate rounded operations, or an application.
 
 ## A failure after correct IR
 
-An early BF16 scalar tail inserted narrow operands into vectors.
-On `fma(0001,3f80,0000)` it returned zero. Widening the scalars first
-fixed that case, but running `default<O3>` **after** the pass introduced
-SLP packing of the other two operands. A length-three test with
-`fma(3f80,0001,0000)` at index two still failed. Testing the subnormal
-only in operand one would have missed this. The late pipeline above
-and a check for unexpected XMM BF16 conversions cover the frozen loops.
+Packing narrow BF16 values into a vector can flush them. A scalar tail that
+inserted narrow operands into vectors returned zero for
+`fma(0001,3f80,0000)`. The pass therefore widens scalars first. Running
+`default<O3>` **after** the pass brings the problem back: SLP packs the other
+two operands, and `fma(3f80,0001,0000)` at index two of a length-three row
+fails. A test with the subnormal only in operand one misses this. The late
+pipeline above and a check for unexpected XMM BF16 conversions cover the
+frozen loops.
 
 `make bfloat-pack` reproduces a smaller [load/insert/freeze/store
 example](../tests/llvm/bfloat-pack.ll) without any arithmetic. `llc
@@ -236,8 +249,10 @@ their Coq verification. Their result on real numbers leaves overflow
 to the implementation. The directed pair with the same zero-sign
 choice was proposed for **scalar RISC-V half** in
 [LLVM #242901](https://github.com/llvm/llvm-project/pull/242901)
-(closed without merge). We use it for x86 vector lanes and account for
-the BF16 converter's treatment of subnormals.
+(closed without merge). Here it is used for x86 vector lanes and accounts for
+the BF16 converter's treatment of subnormals. What this page adds is the
+proof that includes overflow, signed zeros and special values for both
+formats, and the x86 pass.
 
 LLVM [#98389](https://github.com/llvm/llvm-project/issues/98389) and
 [#171904](https://github.com/llvm/llvm-project/pull/171904) explain the
