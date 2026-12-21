@@ -9,6 +9,7 @@
 #include <cstring>
 #include <fstream>
 #include <random>
+#include <string>
 #include <vector>
 #ifndef ASIF_HEAD_HOST
 #include <cuda_runtime.h>
@@ -175,7 +176,7 @@ template <class T> struct Buffer {
     }
     Buffer(const Buffer &) = delete;
     ~Buffer() { GPU(cudaFree(p)); }
-    void fill() { GPU(cudaMemset(p, 0xa5, bytes)); }
+    void fill(int byte = 0xa5) { GPU(cudaMemset(p, byte, bytes)); }
     template <class U> void send(const vector<U> &v) {
         CHECK(bytes == v.size() * sizeof(U));
         GPU(cudaMemcpy(p, v.data(), bytes, cudaMemcpyHostToDevice));
@@ -224,6 +225,7 @@ enum Method { Direct, Bytes, Gemm, FP32 };
 const char *names[] = {"dense", "dp4a", "integer", "sgemm"};
 
 struct Trial {
+    const Inputs &input;
     const int rows, tiles, count;
     Buffer<uint16_t> w, x;
     Buffer<int> u, v, dots;
@@ -237,11 +239,11 @@ struct Trial {
     cudaEvent_t begin, end;
 
     explicit Trial(const Inputs &a)
-        : rows(a.rows), tiles((rows + threads - 1) / threads), count(a.count), w(a.raw.size()),
-          x(a.x.size()), u(a.u.size() / 4), v(a.v.size() / 4), dots(2 * rows * count), meta(rows),
-          q(count), lo(rows * count), hi(rows * count), exact(rows * count), parts(tiles * count),
-          floors(count), winner(count), fw(a.raw.size()), fx(a.x.size()), scores(rows * count),
-          top(count) {
+        : input(a), rows(a.rows), tiles((rows + threads - 1) / threads), count(a.count),
+          w(a.raw.size()), x(a.x.size()), u(a.u.size() / 4), v(a.v.size() / 4),
+          dots(2 * rows * count), meta(rows), q(count), lo(rows * count), hi(rows * count),
+          exact(rows * count), parts(tiles * count), floors(count), winner(count), fw(a.raw.size()),
+          fx(a.x.size()), scores(rows * count), top(count) {
         BLAS(cublasCreate(&handle));
         BLAS(cublasSetMathMode(handle, CUBLAS_DEFAULT_MATH));
         int version;
@@ -269,7 +271,7 @@ struct Trial {
         GPU(cudaEventDestroy(end));
     }
 
-    void launch(Method op, int n) {
+    void launch(Method op, int n, unsigned *visits = nullptr) {
         dim3 warps((rows + threads / 32 - 1) / (threads / 32), n), grid(tiles, n);
         if (op == Direct) {
             all_scores<<<warps, threads>>>(w.p, q.p, rows, exact.p);
@@ -293,7 +295,7 @@ struct Trial {
             }
             intervals<<<grid, threads>>>(dots.p, meta.p, q.p, rows, lo.p, hi.p, parts.p);
             finish<<<n, threads>>>(parts.p, tiles, floors.p);
-            refine<<<grid, threads>>>(w.p, q.p, rows, hi.p, floors.p, parts.p);
+            refine<<<grid, threads>>>(w.p, q.p, rows, hi.p, floors.p, parts.p, visits);
         }
         finish<<<n, threads>>>(parts.p, tiles, winner.p);
     }
@@ -303,9 +305,9 @@ struct Trial {
         lo.fill();
         hi.fill();
         exact.fill();
-        parts.fill();
-        floors.fill();
-        scores.fill();
+        parts.fill(0);
+        floors.fill(0);
+        scores.fill(0xff); // NaNs for any unwritten FP32 output
         top.fill();
         winner.fill();
     }
@@ -326,6 +328,17 @@ struct Trial {
     vector<Key> validate(int n, const char *path, vector<Result> &wanted) {
         Values out(rows * n);
         vector<HeadScore> tmp(rows * n);
+        Buffer<unsigned> visits(rows * n);
+        auto check_visits = [&]() {
+            vector<unsigned> actual(rows * n);
+            visits.get(actual);
+            for (int j = 0; j < n; ++j) {
+                auto first = out.lo.begin() + j * rows;
+                HeadScore floor = *std::max_element(first, first + rows);
+                for (int i = j * rows; i < (j + 1) * rows; ++i)
+                    CHECK(actual[i] == unsigned(out.hi[i] >= floor));
+            }
+        };
         poison();
         launch(Direct, n);
         GPU(cudaDeviceSynchronize());
@@ -335,24 +348,43 @@ struct Trial {
         double readback = elapsed(start);
 
         poison();
-        launch(Bytes, n);
+        visits.fill(0);
+        launch(Bytes, n, visits.p);
         GPU(cudaDeviceSynchronize());
         start = Clock::now();
         lo.get(out.lo);
         hi.get(out.hi);
         auto bytes = read_ids(n);
         readback += elapsed(start);
+        vector<int> dp4(2 * rows * n);
+        dots.get(dp4);
         wanted = out.verify(rows, n);
+        check_visits();
         verify_ids(dense, wanted, rows);
         verify_ids(bytes, wanted, 0);
 
         poison();
-        launch(Gemm, n);
+        visits.fill(0);
+        launch(Gemm, n, visits.p);
         GPU(cudaDeviceSynchronize());
+        vector<int> gemm(dp4.size());
+        dots.get(gemm);
+        int errors = 0, rounded = 0;
+        for (size_t i = 0; i < dp4.size(); ++i) {
+            if (dp4[i] == gemm[i]) continue;
+            if (++errors <= 8)
+                std::fprintf(stderr, "byte difference column=%zu row=%zu dp4a=%d gemm=%d\n",
+                             i / rows, i % rows, dp4[i], gemm[i]);
+            rounded += double(float(dp4[i])) == double(gemm[i]);
+        }
+        std::printf("byte sums %zu differences %d via_float %d\n", dp4.size(), errors, rounded);
+        CHECK(!errors);
         lo.get(tmp);
         CHECK(tmp == out.lo);
         hi.get(tmp);
         CHECK(tmp == out.hi);
+        check_visits();
+        std::printf("checked row visits %d per method\n", rows * n);
         verify_ids(read_ids(n), wanted, 0);
         std::printf("dense_and_dp4a_readback_ms %.5f\n", readback);
 
@@ -363,26 +395,43 @@ struct Trial {
         vector<Key> keys(n);
         scores.get(fp);
         top.get(keys);
+        if (rows == 132 && n == 8) {
+            CHECK(fp[0] == 1 && fp[1] == 1 && fp[rows + 3] == 522240 &&
+                  fp[2 * rows + 2] == 524288 && fp[3 * rows + 4] == 524288);
+        }
         for (int j = 0; j < n; ++j) {
             int start_index = j * rows;
             int id = 0;
             for (int i = 0; i < rows; ++i) {
                 CHECK(std::isfinite(fp[start_index + i]));
+                // Detect gross errors, including a zeroed GEMM. Products
+                // are exactly representable. A conventional binary32
+                // reduction has gamma_4096 = 1/4095; allow extra slack
+                // for this double-precision diagnostic. No claim that
+                // SGEMM implements a particular reduction order.
+                auto info = input.meta[i].info;
+                double bound = (double(info.reconstruction) + double(info.residual)) *
+                               double(input.queries[j].norm) / 4000;
+                double fp_units = std::ldexp(double(fp[start_index + i]), 96);
+                CHECK(std::abs(fp_units - double(out.exact[start_index + i])) <= bound);
                 if (fp[start_index + i] > fp[start_index + id]) id = i;
             }
             CHECK(unsigned(~keys[j]) == unsigned(id));
             std::printf("sgemm %d winner %d exact %d\n", j, id, wanted[j].id);
         }
+        std::ofstream saved("sgemm-" + std::to_string(n) + ".bin", std::ios::binary);
+        saved.write(reinterpret_cast<const char *>(fp.data()), fp.size() * sizeof(float));
+        saved.close();
+        CHECK(bool(saved));
         out.write(path, rows, n);
         return keys;
     }
 
     void time(int n, int seed, int block, int order, Method op, FILE *file,
               const vector<Result> &wanted, const vector<Key> &keys) {
-        // Invalidate answers between trials. Validation above additionally
-        // overwrites intermediates before each algorithm. Do not time this.
-        winner.fill();
-        top.fill();
+        // Both packed implementations leave identical dot arrays. Clear
+        // every intermediate to catch a skipped stage, outside the timer.
+        poison();
         GPU(cudaDeviceSynchronize());
         GPU(cudaEventRecord(begin));
         auto start = Clock::now();

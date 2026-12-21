@@ -152,6 +152,41 @@ def controls(folder, binary, path, frame):
     print("invalid input controls passed")
 
 
+def large_tie(folder, binary):
+    # A stride-64 reduction places 65631 on the left before it meets
+    # 65599 on the right. Both exceed UINT16_MAX. Both use bit 31 of
+    # their warp ballot. All-zero ties alone miss left bias.
+    path, frame = folder / "sparse", folder / "large"
+    first, second, rows = 65599, 65631, 65636
+    with path.open("wb") as f:
+        f.truncate(rows * WIDTH * 2)
+        for i in (first, second):
+            f.seek(i * WIDTH * 2)
+            f.write(struct.pack("<H", 0x3F80))
+    frame.write_bytes(
+        struct.pack("<QIIIH", 0, rows, WIDTH, 1, 0x3F80) + bytes(2 * WIDTH - 2)
+    )
+    # Both nonzero rows have a single exact product 1. Clipping both
+    # positive codes gives 127/128 and 32767/32768. Here the residual
+    # vectors are collinear, so the upper endpoint is the exact dot.
+    result = bytearray(rows * 48)
+    exact = 1 << 96
+    lower = 2 * (127 * 32767 << 74) - exact
+    for i in (first, second):
+        for plane, value in enumerate((lower, exact, exact)):
+            offset = (plane * rows + i) * 16
+            result[offset : offset + 16] = value.to_bytes(16, "little")
+    expected = folder / "large.txt"
+    expected.write_text(
+        f"record large {first} 2 {hashlib.sha256(result).hexdigest()}\n"
+    )
+    target = folder / "large.bin"
+    execute(binary, path, frame, target, expected, [1])
+    if target.read_bytes() != result:
+        raise ValueError("large tie output mismatch")
+    path.unlink()
+
+
 def offline(folder, write):
     import checkpoint
     import readout
@@ -218,3 +253,5 @@ def offline(folder, write):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         offline(Path(tmp), sys.argv[1:] == ["--record"])
+        if sys.argv[1:] == ["--high"]:
+            large_tie(Path(tmp), Path("build/head-byte"))

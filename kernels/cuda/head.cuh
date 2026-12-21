@@ -163,7 +163,7 @@ __global__ void finish(const Result *tiles, int count, Result *best) {
 // masks within each warp so the number of survivors need not be guessed.
 // Equality is retained even if the row only ties the floor.
 __global__ void refine(const uint16_t *w, const HeadQuery *q, int rows, const HeadScore *upper,
-                       const Result *floors, Result *tiles) {
+                       const Result *floors, Result *tiles, unsigned *visits) {
     int j = blockIdx.y;
     int i = blockIdx.x * threads + threadIdx.x;
     int lane = threadIdx.x % 32;
@@ -173,7 +173,10 @@ __global__ void refine(const uint16_t *w, const HeadQuery *q, int rows, const He
     while (mask) {
         int id = i - lane + __ffs(mask) - 1;
         HeadScore score = exact_dot(w + id * width, q[j]);
-        if (!lane) local = merge(local, Result{score, id, 1});
+        if (!lane) {
+            if (visits) atomicAdd(visits + j * rows + id, 1u);
+            local = merge(local, Result{score, id, 1});
+        }
         mask &= mask - 1;
     }
     Result best = reduce_block(local);
