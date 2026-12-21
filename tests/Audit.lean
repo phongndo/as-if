@@ -144,6 +144,12 @@ run_cmd do
 #print axioms AsIf.Grid.up_correct
 #print axioms AsIf.Fused.inspect_write
 #print axioms AsIf.Grid.root_optimal
+#print axioms AsIf.Grid.root_cell
+#print axioms AsIf.Radix.div16_width
+#print axioms AsIf.Radix.run_correct
+#print axioms AsIf.Radix.restore_width
+#print axioms AsIf.Unary32.normalize_spec
+#print axioms AsIf.Unary32.sqrt_correct
 #print axioms AsIf.RootCompare.binary32
 #print axioms AsIf.RootCompare.binary64
 #print axioms AsIf.RootCompare.sound

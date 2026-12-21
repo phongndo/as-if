@@ -500,3 +500,25 @@ and absent compute queues are rejected. The stub also passed
 suite and pinned model comparison still passed after the change.
 These tests exercise bounds and selection. They do not imply
 physical access to an installation with that many queues.
+
+### Restoring square root proof
+
+[`sqrt_correct`](../AsIf/Float/RestoringRoot.lean) quantifies over
+`BitVec 32` with no hypotheses. Its observable is the output
+magnitude and sign word from the integer model, equal to the
+project's `IEEE754.fsqrt` with RN and quiet NaN `7fc00000`. This
+covers negative inputs, both zeros, subnormals, infinities and
+all NaN words. [`normalize_spec`](../AsIf/Float/Unary32.lean)
+derives `value(x)·2^33 = m·2^E`, including the variable left
+shift for a positive subnormal.
+
+For the 32-bit shift register initialized to w, the loop
+[invariant](../AsIf/Float/Radix.lean) after i steps is
+`w·4^i = (q²+r)·2^32 + digits` with `digits < 2^32`,
+`r ≤ 2q` and `q < 2^i`. The proof bounds the intermediate
+values, obtains the neighboring grid points from the final
+root and reduces rounding to the existing squared midpoint
+theorem. It models the arithmetic of the shader, including
+discarded register bits. It assumes no native evaluation and
+does not decode SPIR-V or the driver-generated program.
+Replay with `make proof` and `make replay`.

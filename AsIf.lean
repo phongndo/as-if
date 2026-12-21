@@ -2,6 +2,7 @@ import AsIf.Semantics.Thresholds
 import AsIf.Float.Binary
 import AsIf.Float.IEEE754
 import AsIf.Float.Nearest
+import AsIf.Float.RestoringRoot
 import AsIf.Float.EFT
 import AsIf.Float.AddError
 import AsIf.Float.FastTwoSum
