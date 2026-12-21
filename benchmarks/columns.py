@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from paired_evidence import counters
 from trial import Buffer, Session, digest
 
 if TYPE_CHECKING:
@@ -158,14 +159,19 @@ def main():
     mode.add_argument("--out", type=Path)
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--cpu", type=int)
+    parser.add_argument("--link", choices=("main", "reverse"))
     args = parser.parse_args()
-    if args.out is not None and args.cpu is None:
-        parser.error("--out requires --cpu")
+    if args.out is not None and (args.cpu is None or args.link is None):
+        parser.error("--out requires --cpu and --link")
+    if args.check and args.link:
+        parser.error("--check always runs both link orders")
     fixtures = list(cases())
     require(len(fixtures) == 6, "incomplete fixture set")
     session = None
+    libs = LIBS
     if args.out is not None:
-        session = Session(args.out, args.cpu, LIBS, False)
+        libs = (LIBS[int(args.link == "reverse")],)
+        session = Session(args.out, args.cpu, libs, False)
         session.metadata.update(
             model=replay.WEIGHTS,
             projection_bytes={"raw": PROJECTION_BYTES, "packed": PROJECTION_BYTES},
@@ -173,7 +179,18 @@ def main():
                 str(p): digest(p.read_bytes())
                 for p in (
                     Path("Makefile"),
-                    *sorted(Path("benchmarks").glob("columns*")),
+                    *(
+                        Path("benchmarks") / p
+                        for p in (
+                            "columns-plan.md",
+                            "columns.py",
+                            "columns.c",
+                            "columns_timer.c",
+                            "columns.h",
+                            "columns.mk",
+                            "paired_evidence.py",
+                        )
+                    ),
                     Path("benchmarks/clock.h"),
                     Path("benchmarks/trial.py"),
                     Path("tests/inference/trace.c"),
@@ -188,12 +205,12 @@ def main():
                 )
             },
         )
-    for path in LIBS:
+    for path in libs:
         with prepare(path) as ready:
             for case in fixtures:
                 run(path, ready, case, session)
     if session:
-        session.finish()
+        session.finish(verify=counters)
 
 
 if __name__ == "__main__":
