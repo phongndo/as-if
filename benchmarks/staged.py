@@ -29,7 +29,23 @@ def comparisons(name):
         yield "source", "checked"
 
 
-def run(session, library, label, seed, case):
+INVERSE_LIBS = (Path("build/bench-inverse.so"), Path("build/bench-inverse-alt.so"))
+INVERSE_CASES = CASES + (("reciprocal", 4096, 0, "recip"), ("signed", 4096, 4, "recip"))
+
+
+def second(name):
+    yield "native", "fixup"
+    if name == "hot":
+        yield "native", "bias"
+    if name in ("hot", "unit", "reciprocal", "signed"):
+        yield "native", "dual"
+    if name in ("hot", "unit", "reciprocal"):
+        yield "native", "partial"
+    if name in ("hot", "unit"):
+        yield "source", "fixup"
+
+
+def run(session, library, label, seed, case, pairs):
     name, n, variant, operation = case
     if n % 16 and operation != "map":
         raise ValueError("incomplete vector")
@@ -46,12 +62,14 @@ def run(session, library, label, seed, case):
     timer.restype = ct.c_uint64
 
     def measure(arm, reps, out=dst):
+        if arm == "dual" and n % 32:
+            raise ValueError("incomplete vector pair")
         kernel = getattr(library, f"{arm}_{operation}")
         return timer(kernel, source.ptr, out.ptr, n, reps)
 
     reference.clear(0xAA)
     measure("native", 1, reference)
-    for before, after in comparisons(name):
+    for before, after in pairs(name):
         if session is None:
             for arm in (before, after):
                 dst.clear(0x55)
@@ -81,15 +99,21 @@ def main():
     mode.add_argument("--out", type=Path)
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--cpu", type=int)
+    parser.add_argument("--inverse", action="store_true")
     args = parser.parse_args()
+    libs, cases, pairs = (
+        (INVERSE_LIBS, INVERSE_CASES, second)
+        if args.inverse
+        else (LIBS, CASES, comparisons)
+    )
     if args.out and args.cpu is None:
         parser.error("supply --cpu")
-    session = Session(args.out, args.cpu, LIBS, False) if args.out else None
-    for path in LIBS:
+    session = Session(args.out, args.cpu, libs, False) if args.out else None
+    for path in libs:
         lib = ct.CDLL(str(path.resolve()))
         for seed in SEEDS:
-            for case in CASES:
-                run(session, lib, path.stem, seed, case)
+            for case in cases:
+                run(session, lib, path.stem, seed, case, pairs)
         if not session:
             print(f"{path} matched every case")
     if session:

@@ -16,3 +16,14 @@ build/bench-staged-alt.so: build/staged-timer.o $(STAGED_OBJS)
 .PHONY: bench-staged
 bench-staged: build/bench-staged.so build/bench-staged-alt.so
 	python3 -B benchmarks/staged.py --check
+
+INVERSE_OBJS := $(addprefix build/staged-,native.o source.o fixup.o partial.o bias.o dual.o)
+build/bench-inverse.so: build/staged-timer.o $(INVERSE_OBJS)
+	clang -shared $^ -lm -o $@
+
+build/bench-inverse-alt.so: build/staged-timer.o $(INVERSE_OBJS)
+	clang -shared build/staged-{dual,bias,partial,fixup,source,native,timer}.o -lm -o $@
+
+.PHONY: bench-inverse
+bench-inverse: build/bench-inverse.so build/bench-inverse-alt.so
+	python3 -B benchmarks/staged.py --inverse --check
