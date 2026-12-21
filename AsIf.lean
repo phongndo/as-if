@@ -197,6 +197,7 @@ import AsIf.Optimizations.AnchorPacked
 import AsIf.Optimizations.CappedGrid
 import AsIf.Optimizations.OrderDistance
 import AsIf.Optimizations.OrderedMean
+import AsIf.Optimizations.SquareMean
 import AsIf.Optimizations.NVSplit
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining

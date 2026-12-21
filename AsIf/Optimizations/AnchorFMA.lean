@@ -20,7 +20,7 @@ variable {f : Format} {x i e j : Nat} {xs : List Nat}
 /-- Exact numerator of the increment, in squared least-subnormal units. -/
 def square (f : Format) (x : Nat) : Nat := value f.n (x % f.sign) ^ 2
 
-private theorem read_square (hx : x % f.sign < f.inf) :
+theorem read_square (hx : x % f.sign < f.inf) :
     (Fused.read f x).mul (Fused.read f x) = .finite (square f x) false := by
   cases s : decide (f.sign ≤ x) <;>
     simp [Fused.read, Nat.not_lt.mpr (Nat.le_of_lt hx), Nat.ne_of_lt hx, s,
