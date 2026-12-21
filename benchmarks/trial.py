@@ -213,6 +213,7 @@ class Session:
                 raise ValueError("controller on a team core")
             self.metadata.update(team_cpus=team_cpus, team_siblings=self.team_siblings)
         self.before = self.previous = cpu_times()
+        self.metadata["observed_cpus"] = list(self.before)
         if team_cpus is not None:
             team_activity(self.before, team_cpus, self.team_siblings)
         self.start_sched = self.previous_sched = scheduler()

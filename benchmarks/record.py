@@ -15,6 +15,7 @@ import random
 import re
 import statistics
 import tarfile
+from datetime import datetime
 from pathlib import Path
 
 from pairs import summarize
@@ -122,7 +123,8 @@ def host(m):
         f"cpu{cpu}" in counts and (sibling is None or f"cpu{sibling}" in counts),
         "missing CPU observations",
     )
-    # save() samples again just after the final load check.
+    # Archives through 447e680f sampled again just after the final load
+    # check. Require both samples to pass their limits.
     if "team_cpus" in m:
         cores, others = m["team_cpus"], m["team_siblings"]
         require(
@@ -162,13 +164,19 @@ def comparison(name, stats, rows):
         f"{name}: SHA-256",
     )
     seed = stats["seed"]
-    require(seed in (11, 29, 47) and name.endswith(f"-s{seed}"), f"{name}: seed")
+    require(
+        type(seed) is int and seed in (11, 29, 47) and name.endswith(f"-s{seed}"),
+        f"{name}: seed",
+    )
     base, other = name.rsplit("-s", 1)[0].rsplit("-vs-", 1)
     arms = [base.rsplit("-", 1)[1], other]
     require(arms[0] and arms[1] and arms[0] != arms[1], f"{name}: arm names")
     rng = random.Random(f"{seed}:{name}")
     units, reps = stats["units"], stats["repetitions"]
-    require(units > 0 and reps > 0, f"{name}: units or repetitions")
+    require(
+        all(type(v) is int and v > 0 for v in (units, reps)),
+        f"{name}: units or repetitions",
+    )
     for r in rows:
         order = [0, 1]
         rng.shuffle(order)
@@ -188,19 +196,124 @@ def comparison(name, stats, rows):
         require(v == stats[k], f"{name}: {k}")
 
 
+HEADER = (
+    "block",
+    "baseline_ns",
+    "candidate_ns",
+    "baseline_hash",
+    "candidate_hash",
+    "first",
+    "repetitions",
+)
+
+
+def measurements(raw, name):
+    # DictReader silently overwrites a repeated field and permits extra cells.
+    source = csv.reader(io.StringIO(raw.decode("ascii"), newline=""), strict=True)
+    require(next(source, None) == list(HEADER), f"{name}: CSV header")
+    rows = []
+    for i, fields in enumerate(source):
+        require(
+            len(fields) == len(HEADER)
+            and fields[0] == str(i)
+            and all(re.fullmatch("[1-9][0-9]{0,19}", fields[k]) for k in (1, 2, 6)),
+            f"{name}: malformed block {i}",
+        )
+        rows.append(dict(zip(HEADER, fields, strict=True)))
+    require(len(rows) == 30, f"{name}: block count")
+    return rows
+
+
+def duration(m):
+    """Upper bound on the sum of sequential paired clocks in this session."""
+    counts = m["cpu_ticks_total_busy"]
+    # Historical sessions all used the full 32-logical-CPU host. New
+    # recordings retain the initial inventory, including nonconsecutive IDs.
+    expected = m.get("observed_cpus")
+    if expected is None:
+        require(
+            m["hardware"]["model name"] == "AMD Ryzen 9 9950X 16-Core Processor",
+            "missing CPU inventory",
+        )
+        expected = [f"cpu{i}" for i in range(32)]
+    require(
+        isinstance(expected, list)
+        and len(expected) == len(counts)
+        and all(
+            isinstance(k, str) and re.fullmatch(r"cpu(0|[1-9][0-9]*)", k)
+            for k in expected
+        )
+        and set(expected) == counts.keys()
+        and all(
+            type(t) is int and type(b) is int and 0 <= b <= t and t > 0
+            for t, b in counts.values()
+        ),
+        "incomplete CPU inventory or invalid ticks",
+    )
+    total, windows = m["activity"], m["windows"]
+    for sample in [total, *windows]:
+        require(
+            type(sample["ticks"]) is int
+            and all(
+                type(sample[k]) is float and math.isfinite(sample[k])
+                for k in ("sibling", "peak", "foreign")
+            )
+            and 0 <= sample["sibling"] <= sample["peak"] <= sample["foreign"],
+            "invalid activity ratios",
+        )
+    start, end = (
+        datetime.strptime(m[k], "%Y-%m-%dT%H:%M:%SZ") for k in ("utc_start", "utc_end")
+    )
+    # UTC is truncated to whole seconds. Even an archive that predates
+    # schedstat must fit within this bound.
+    budget = (int((end - start).total_seconds()) + 1) * 10**9
+    require(budget > 0, "reversed session")
+    if "schedstat" in m:
+        require(
+            all(
+                type(s[k]) is int
+                for s in [total, *windows]
+                for k in ("elapsed_ns", "wait_ns")
+            ),
+            "nonintegral scheduler counters",
+        )
+        gap, wait = (
+            total[k] - sum(w[k] for w in windows) for k in ("elapsed_ns", "wait_ns")
+        )
+        require(
+            0 <= wait <= gap < 500_000_000 and total["elapsed_ns"] < budget,
+            "incomplete scheduler windows or duration",
+        )
+        return total["elapsed_ns"]
+    # Earlier Linux trials recorded only USER_HZ=100. Windows are
+    # disjoint. finish() leaves at most half a second plus tick rounding
+    # from eight separately truncated CPU counters.
+    remainder = total["ticks"] - sum(w["ticks"] for w in windows)
+    require(
+        0 <= remainder <= 58
+        and abs(total["ticks"] * 10**7 - (budget - 10**9)) < 2 * 10**9,
+        "incomplete activity windows or duration",
+    )
+    return budget
+
+
 def validate(files):
     m = json.loads(files["manifest.json"], object_pairs_hook=unique_fields)
     check_build(m)
     host(m)
+    budget = duration(m)
     names = set(m["runs"])
     require(
         names and {name + ".csv" for name in names} | {"manifest.json"} == set(files),
         "recorded configurations do not match CSV files",
     )
     groups = {}
+    elapsed = 0
     for name, stats in m["runs"].items():
-        rows = csv.DictReader(io.StringIO(files[name + ".csv"].decode(), newline=""))
-        comparison(name, stats, list(rows))
+        rows = measurements(files[name + ".csv"], name)
+        elapsed += sum(int(r["baseline_ns"]) + int(r["candidate_ns"]) for r in rows)
+        require(elapsed < budget, "paired timings exceed session duration")
+        comparison(name, stats, rows)
         groups.setdefault(name.rsplit("-s", 1)[0], set()).add(stats["seed"])
     require(all(s == {11, 29, 47} for s in groups.values()), "missing seed")
     return m

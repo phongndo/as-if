@@ -1,14 +1,51 @@
 import io
+import json
 import random
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
-from record import comparison, encode, host, load
+from record import comparison, encode, host, load, validate
 
 
 class RecordTests(unittest.TestCase):
+    def test_impossible_time(self):
+        files = load(Path(__file__).with_name("evidence") / "smol.tar.gz")
+        name = "smol-prefill64-decode0-stock-vs-as_if_bf16_row-s11.csv"
+        raw = files[name]
+        # The original medians and bootstrap bounds survive this single
+        # outlier. It is still longer than the entire recording.
+        self.assertEqual(raw.count(b"48179088"), 1)
+        bad = raw.replace(b"48179088", b"48179088000")
+        with self.assertRaisesRegex(ValueError, "timings exceed"):
+            validate(files | {name: bad})
+
+    def test_timing_coverage(self):
+        files = load(Path(__file__).with_name("evidence") / "smol.tar.gz")
+        m = json.loads(files["manifest.json"])
+        counts = m["cpu_ticks_total_busy"]
+        for change, message in (
+            (
+                {"cpu_ticks_total_busy": {k: counts[k] for k in ("cpu11", "cpu27")}},
+                "CPU inventory",
+            ),
+            ({"windows": m["windows"][:1]}, "incomplete activity"),
+            ({"utc_end": m["utc_start"]}, "duration"),
+        ):
+            with (
+                self.subTest(reason=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                validate(files | {"manifest.json": json.dumps(m | change).encode()})
+        # The old dictionary parser discarded every negative observation.
+        name = "smol-prefill64-decode0-stock-vs-as_if_bf16_row-s11.csv"
+        rows = files[name].splitlines(True)
+        for header, value in ((b"candidate_ns,", b"-1,"), (b"", b", ")):
+            bad = header + rows[0] + b"".join(value + r for r in rows[1:])
+            with self.assertRaisesRegex(ValueError, "CSV header|malformed block"):
+                validate(files | {name: bad})
+
     def test_rejected_runs(self):
         window = {"ticks": 50, "sibling": 0, "foreign": 0.1, "peak": 0.1}
         m = {

@@ -449,3 +449,34 @@ passes an ordered comparison. The 262,144-query timing array gives
 `088552f831164055424a6e29159ae5b6387f5ed6cd045f1be23647eb87fdf9fa`
 as little-endian binary32. The historical timings used this different
 workload without reading back its outputs.
+
+## When a timing cannot fit in the session
+
+At `b9477d08`, loading `benchmarks/evidence/smol.tar.gz` with
+`record.load` and changing the unique `48179088` in block 25 of
+`smol-prefill64-decode0-stock-vs-as_if_bf16_row-s11.csv` to
+`48179088000` left the recorded median, bootstrap limits and data
+checks intact. The 48-second observation exceeds even the loose upper
+bound from the two UTC timestamps, 15:11:21 to 15:11:40 on December
+18. Another injected copy set each baseline to 1000 times its paired
+candidate. Recomputing its summaries yielded a passing 1000× median
+and 1,393.52944 seconds of baseline time. The stored median is 1.002×
+rounded. Neither mutation was present in the original archive.
+
+Other accepted mutations prepended a second `candidate_ns` column
+filled with −1, or kept just one activity window and the two counters
+for CPU 11 and its sibling. [Replay the regressions](../benchmarks/test_record.py)
+with `make bench-test`. The [reader](../benchmarks/record.py) now checks
+column identity and cardinality before constructing dictionaries, canonical
+positive times, actual CPU coverage, missing scheduler intervals and the
+sum of both clocks across every paired block. For old records without
+scheduler times, the UTC bound includes up to one second of timestamp
+truncation. They also have to account for the cumulative ticks in the
+disjoint windows and the sub-half-second tail. Historical trials used
+32 logical CPUs on z. New sessions record their own processor list.
+
+All 143 paired archives at that revision pass those checks. The 33
+without thread wait data cannot establish absence of scheduler contention.
+The original protocol also did not use the later 80 ms per-CPU time
+consistency check. Neither a plausibility test nor a reviewed digest
+authenticates a claimed measurement.
