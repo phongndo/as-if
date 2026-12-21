@@ -11,7 +11,7 @@ from pathlib import Path
 
 from check_text import ARCH_ELF, text
 
-EXPECTED = {"X86": 51, "AArch64": 41, "RISCV": 41}
+EXPECTED = {"X86": 52, "AArch64": 41, "RISCV": 41}
 
 
 def bindings(source: str) -> list[tuple[str, str, str, Path]]:

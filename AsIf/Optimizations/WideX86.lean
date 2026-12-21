@@ -9,7 +9,7 @@ nearest-even with gradual underflow and no traps. It leaves MXCSR
 unchanged and does not model hardware exception status updates.
 -/
 
-namespace AsIf.WideX86
+namespace AsIf.X86.WideRootLeaf
 
 open Format RootReduction X86 X86.ISA X86.ISA.FloatOps
 
@@ -109,4 +109,4 @@ theorem run {p : Permissions} {s : Machine} (stack : p.stack (s.reg rsp).toNat) 
     rw [execute, ite_eq_left hi]
     exact positive pos fin
 
-end AsIf.WideX86
+end AsIf.X86.WideRootLeaf

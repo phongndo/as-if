@@ -74,6 +74,21 @@ check: packed row-text packed-isa fused-isa rms-isa divide-isa iou-isa differenc
 .PHONY: dot-isa dot-text tile-isa dot merge-isa merge-all x86-isa hypot hypot-text cbrt cbrt-all llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text df-div-text df-sqrt-text df-rsqrt-text
 check: dot-isa dot-text tile-isa dot merge-isa x86-isa hypot hypot-text cbrt llm-softmax online-rescale-text rope-text fft-bfly-text ln-affine-text trsm-update-text comp-sgd-text adamw-moments-text attn-score-shift-text adamw-weight-update-text swiglu-res-text moe-top2-merge-text lora-merge-text flash-attn-vacc-text cfg-lerp-text cmul-conj-text res-add-scale-text rmsnorm-bwd-text flash-bwd-ds-text layernorm-bwd-text ce-bwd-text power-spec-text mse-sq-text momentum-sgd-text swiglu-bwd-text axpby-text eft-twosum-text eft-twoprod-text eft-comp-fma-text df-add-text df-mul-text df-div-text df-sqrt-text df-rsqrt-text
 
+.PHONY: wide-root-text wide-root-full
+check: wide-root-text
+build/wide-root-x86_64.o: kernels/x86_64/wide_root.S kernels/targets.mk | build
+	clang -c $< -o $@
+	llvm-objdump -dr $@ > $@.dis
+
+build/test-wide-root: tests/kernels/wide_root.cpp tests/colab/root_oracle.h tests/kernels/live.h build/wide-root-x86_64.o kernels/targets.mk | build
+	clang++ -std=c++17 $(filter-out -std=c11,$(FLAGS)) -mavx512f $< build/wide-root-x86_64.o -o $@
+
+wide-root-text: proof build/wide-root-x86_64.o build/test-wide-root
+	python3 tools/check_text.py AsIf.X86.WideRootLeaf.bytes as_if_wide_root8 build/wide-root-x86_64.o build/test-wide-root
+	./build/test-wide-root
+wide-root-full: wide-root-text
+	./build/test-wide-root --full
+
 build/df_rsqrt-x86_64.o: kernels/x86_64/df_rsqrt.S kernels/targets.mk | build
 	clang -c $< -o $@
 	llvm-objdump -dr $@ > $@.dis

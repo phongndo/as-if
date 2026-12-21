@@ -736,9 +736,9 @@ run_cmd do
 #print axioms AsIf.WideIEEE.bounds
 #print axioms AsIf.WideIEEE.narrow
 #print axioms AsIf.WideIEEE.positive
-#print axioms AsIf.WideX86.positive
-#print axioms AsIf.WideX86.decode
-#print axioms AsIf.WideX86.run
+#print axioms AsIf.X86.WideRootLeaf.positive
+#print axioms AsIf.X86.WideRootLeaf.decode
+#print axioms AsIf.X86.WideRootLeaf.run
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append

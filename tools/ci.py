@@ -115,6 +115,10 @@ BY_TARGET = {
     "rsqrt-split": (
         "midpoint squares=8388608 low=3190221 adjacent signs=16777216 wrong=0",
     ),
+    "wide-root-text": (
+        "as_if_wide_root8: 41 bytes, SHA-256 12a14d75333e5ba915f5cc850d90195d3b5d891d72d7ad8c5f5dc54b790ae4d6 (Lean, build/wide-root-x86_64.o, 1 linked + mapped)",
+        "wide root AVX-512 positive finite=25167855 integer failures=0",
+    ),
     "direct8": (
         "direct8 seeds=16777216 bound=6/16384 errors=0",
         "direct8 tail words=11220 guard errors=0",
