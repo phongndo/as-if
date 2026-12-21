@@ -473,3 +473,19 @@ tests. Token 9384 and the full 15-case grid at both strides matched
 the CPU directly. The strict RMSNorm test rejected llvmpipe 26.3.1
 for missing `VK_KHR_shader_fma`. Software testing there used the
 portable path. See the [run guide](running.md#strict-vulkan-inference).
+
+### Device and queue bounds
+
+**Refuted as general host code** by inspection at `81453ccb`. In
+`vulkan_llm_smol.c`, let the first family count query return 17.
+The second passes 17 again with storage for just 16
+`VkQueueFamilyProperties`. The
+[API](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPhysicalDeviceQueueFamilyProperties.html)
+treats the supplied count as the capacity. This is a missing host
+bound, independent of the previously reproduced arithmetic errors.
+The test system did not report 17 families. With nine devices the
+same runner only asks for eight and rejects `VK_INCOMPLETE`.
+The transformer and autoregressive runners read device 0 without a
+nonempty check. Several paths lack a check for missing compute
+queues. Empty inventories and unavailable queues must fail before
+use. No numerical result is inferred from a selection failure.
