@@ -84,7 +84,12 @@ PROOFS = {
         )
     ),
 }
+RESIDUAL3 = (
+    "Residual3: only the descending tree passes in each of six orders "
+    "for both predicates, even with arbitrary sign lookup"
+)
 KERNELS = {
+    RESIDUAL3,
     "SmolLM2 weight and trace controls passed",
     "Vulkan explog controls passed on llvmpipe",
     # Both pass engagement (below) and execution are required.
@@ -154,7 +159,7 @@ def graph(source):
     }
     # In particular protect gates outside 'check'. Dropping one from
     # portable-* does not move it into the set of native-only targets.
-    expected = {"portable-proof": 20, "portable-kernels": 105, "evidence": 7}
+    expected = {"portable-proof": 20, "portable-kernels": 106, "evidence": 7}
     for tier, size in expected.items():
         if len(tiers[tier]) != size:
             raise ValueError(
@@ -246,6 +251,7 @@ def plan(suite, tiers, missing):
                 required,
                 PROOFS
                 | {
+                    RESIDUAL3,
                     re.escape(
                         "Q4 columns matched scalar and packed references across 237568 output words. Four unsafe FMA witnesses rejected."
                     ),

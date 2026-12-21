@@ -90,8 +90,11 @@ oracle-coverage:
 build/hypot-midpoint: tests/kernels/hypot_midpoint.c kernels/hypot_midpoint.h kernels/x86_64/hypot.h $(ORACLE)/targets.mk | build
 	clang $(FLAGS) $(if $(filter x86_64,$(ARCH)),-march=x86-64-v4 -DLEGACY,) $< -lm -o $@
 
-.PHONY: hypot-midpoint hypot-midpoint-full
-check: hypot-midpoint
+.PHONY: hypot-midpoint hypot-midpoint-full residual3
+check: hypot-midpoint residual3
+residual3:
+	python3 -BO tests/oracle/residual3.py
+
 hypot-midpoint: build/hypot-midpoint
 	python3 -B tests/oracle/norms.py --samples 1024 >build/hypot-quick
 	./$< <build/hypot-quick
