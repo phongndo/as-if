@@ -78,10 +78,10 @@ static double now_s(void) {
 
 int main(void) {
     double t0 = now_s();
-    Job js[16]; pthread_t th[16];
+    Job js[16]; SweepThread th[16];
     for (int t = 0; t < 16; ++t) { js[t] = (Job){ t, 16, 0 }; sweep_start(&th[t], worker, &js[t]); }
     uint64_t tot = 0;
-    for (int t = 0; t < 16; ++t) { sweep_join(th[t]); tot += js[t].diffs; }
+    for (int t = 0; t < 16; ++t) { sweep_join(&th[t]); tot += js[t].diffs; }
     double dt = now_s() - t0;
     printf("gaussian-native: %llu / 51539607552 diffs (12 kernels x all 2^32, %.2f s) %s\n",
            (unsigned long long)tot, dt, tot ? "FAIL" : "PASS");

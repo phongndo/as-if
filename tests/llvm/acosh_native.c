@@ -134,7 +134,7 @@ int main(void) {
     }
 
     const int NT = 16;
-    pthread_t th[16];
+    SweepThread th[16];
     Job jobs[16];
     uint64_t t0 = now_ns();
     uint64_t chunk = (1ULL << 32) / (uint64_t)NT;
@@ -146,7 +146,7 @@ int main(void) {
     }
     uint64_t total_errs = 0;
     for (int i = 0; i < NT; ++i) {
-        sweep_join(th[i]);
+        sweep_join(&th[i]);
         if (jobs[i].errs) {
             fprintf(stderr, "FAIL thread %d: %llu errs, first u=0x%08x k=%d\n",
                     i, (unsigned long long)jobs[i].errs, jobs[i].first_u, jobs[i].first_k);

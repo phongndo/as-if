@@ -404,7 +404,9 @@ The generator overwrites its scratch files in `build/preimages`.
 
 On Linux, reproduce [the missing worker](review.md#successful-status-with-no-work)
 with a `75a79f76` or `393c50f5` driver and the current fixture.
-Use the matching headers for the historical driver.
+Use the matching headers for the historical driver. The corrected
+driver should exit 1 at the first join. Run `make oracle-thread-errors`
+for the automated Linux checks.
 
 ```sh
 make plugin

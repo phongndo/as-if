@@ -117,14 +117,17 @@ check: oracle-thread-errors
 build/fail-threads: tests/oracle/fail_threads.c tests/kernels/math_core_cr.c tests/sweep_threads.h kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build
 	$(ROW_CC) -pthread $< tests/kernels/math_core_cr.c -Wl,--wrap=pthread_create,--wrap=pthread_join,--wrap=clock_gettime -lm -o $@
 
-oracle-thread-errors: build/fail-threads
-	@set -eu; for stage in create join; do \
-	  log=build/fail-$$stage.log; \
-	  if [ "$$stage" = join ]; then export TEST_FAILED_JOIN=1; else unset TEST_FAILED_JOIN; fi; \
-	  if ./$< --all >"$$log" 2>&1; then cat "$$log"; exit 1; fi; \
-	  grep -F "Incomplete sweep (pthread_$$stage returned" "$$log"; \
-	  if grep -F 'ALL-2^32 ' "$$log"; then exit 1; fi; \
-	done
+build/thread-control: $(ORACLE)/thread_control.c tests/sweep_threads.h $(ORACLE)/targets.mk | build
+	clang $(FLAGS) -pthread $< -o $@
+
+# The same driver as rsqrt-native. The fault occurs before the first
+# comparison, so these kernels need no plugin or vector ISA.
+build/absent-workers: tests/llvm/rsqrt_native.c tests/llvm/adversarial/skip_workers.c tests/sweep_threads.h $(ORACLE)/targets.mk | build
+	clang $(FLAGS) -fno-math-errno -DBUILD_KERNELS -c $< -o $@.o
+	clang $(FLAGS) -fno-math-errno -pthread $< $@.o tests/llvm/adversarial/skip_workers.c -Wl,--wrap=pthread_create,--wrap=pthread_join -lm -o $@
+
+oracle-thread-errors: build/fail-threads build/thread-control build/absent-workers
+	python3 -BO $(ORACLE)/threads.py
 endif
 
 build/scale-df: $(ORACLE)/scale_df.c kernels/x86_64/math_core_cr.h $(ORACLE)/targets.mk | build

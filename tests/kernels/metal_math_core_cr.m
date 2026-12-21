@@ -284,7 +284,7 @@ int main(int argc, char **argv) {
                 [cb waitUntilCompleted];
                 gpu_ms += (cb.GPUEndTime - cb.GPUStartTime) * 1e3;
 
-                pthread_t th[12];
+                SweepThread th[12];
                 CheckJob jobs[12];
                 uint32_t slice = CHUNK / (uint32_t)NT;
                 for (int t = 0; t < NT; t++) {
@@ -299,7 +299,7 @@ int main(int argc, char **argv) {
                     sweep_start(&th[t], check_worker, &jobs[t]);
                 }
                 for (int t = 0; t < NT; t++) {
-                    sweep_join(th[t]);
+                    sweep_join(&th[t]);
                     if (jobs[t].errs_cr && f_cr == 0) {
                         first_u = jobs[t].first_bad_u;
                         first_g = jobs[t].first_bad_gpu;

@@ -560,7 +560,7 @@ static void *cbrt_sweep_worker(void *vp) {
 
 static void verify_cbrt_all(void) {
     enum { NTHR = 12 };
-    pthread_t th[NTHR];
+    SweepThread th[NTHR];
     CbrtSweepArg args[NTHR];
     uint64_t total = 1ULL << 32;
     uint64_t stride = total / NTHR;
@@ -576,7 +576,7 @@ static void verify_cbrt_all(void) {
     uint64_t nerr = 0, lerr = 0;
     uint32_t first_bad = 0;
     for (int t = 0; t < NTHR; t++) {
-        sweep_join(th[t]);
+        sweep_join(&th[t]);
         nerr += args[t].neon_errs;
         if (lerr == 0 && args[t].libm_errs > 0) first_bad = args[t].first_libm_bad;
         lerr += args[t].libm_errs;

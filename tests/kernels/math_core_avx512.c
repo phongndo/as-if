@@ -407,7 +407,7 @@ static int run_exhaustive_all(int start_fn) {
     printf("=== Exhaustive All-2^32 AVX-512 vs 0-ULP Scalar Sweep (%d functions = %llu inputs) ===\n",
            FN_COUNT - start_fn, (unsigned long long)(FN_COUNT - start_fn) * (1ULL << 32));
     for (int f = start_fn; f < FN_COUNT; ++f) {
-        pthread_t th[16];
+        SweepThread th[16];
         SweepJob jobs[16];
         uint64_t chunk = (1ULL << 32) / (uint64_t)nthreads;
         uint64_t t0 = now_ns();
@@ -421,7 +421,7 @@ static int run_exhaustive_all(int start_fn) {
         uint64_t total_errs = 0;
         uint32_t bad_u = 0, got_u = 0, exp_u = 0;
         for (int t = 0; t < nthreads; ++t) {
-            sweep_join(th[t]);
+            sweep_join(&th[t]);
             if (jobs[t].errs && total_errs == 0) {
                 bad_u = jobs[t].first_bad_u;
                 got_u = jobs[t].first_got_u;

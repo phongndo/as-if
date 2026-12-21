@@ -130,7 +130,7 @@ __attribute__((noinline)) static int bench_log10p1_base(const float *a, int n) {
 
 int main(void) {
     enum { NT = 16 };
-    pthread_t th[NT];
+    SweepThread th[NT];
     Job jobs[NT];
     uint64_t chunk = (1ULL << 32) / NT;
     uint64_t t0 = now_ns();
@@ -144,7 +144,7 @@ int main(void) {
     uint32_t first_u = 0;
     int first_k = -1;
     for (int i = 0; i < NT; ++i) {
-        sweep_join(th[i]);
+        sweep_join(&th[i]);
         if (jobs[i].errs && total_errs == 0) {
             first_u = jobs[i].first_u;
             first_k = jobs[i].first_k;

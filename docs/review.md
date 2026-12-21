@@ -134,6 +134,24 @@ certifies coverage. It gives no estimate of missing work in
 historical executions or the accuracy of any transform. No timings
 from the fault experiment are usable.
 
+The shared helper now starts a small wrapper. After a normal callback
+return of `NULL` the wrapper writes a completion bit and returns the
+address of its own slot. The joining thread checks both. With the same
+fault, all 31 rebuilt drivers on z exited 1 at the first join, without
+a total. [Real-thread controls](../tests/oracle/thread_control.c)
+also exercise mismatched slots, reuse, an early exit with a forged
+slot pointer, an error result and the cancellation sentinel. They
+passed on Linux with Clang 23 and on arm64 macOS with Apple Clang 21.
+The four updated Apple host sources passed syntax checks there.
+No Metal kernels ran in this test.
+
+`make oracle-thread-errors` exercises the scalar driver, the
+[real-thread cases](../tests/oracle/threads.py) and a link of the
+reciprocal-root driver to the empty backend on baseline x86-64.
+The last link uses untransformed predicates so it needs no plugin.
+Thread return alone still says nothing about traversal within each
+worker or the mathematical accuracy of a reference.
+
 ## CLM-012–021. Incomplete runtime pool
 
 **Refuted** for unconditional progress of a threaded model dispatch.

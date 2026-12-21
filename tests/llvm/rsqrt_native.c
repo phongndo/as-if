@@ -65,7 +65,7 @@ static void *sweep(void *p) {
 int main(void) {
     /* Exhaustive ALL 2^32 binary32 sweep across 6 predicates (25.77B checks!) */
     enum { NT = 16 };
-    pthread_t th[NT];
+    SweepThread th[NT];
     Arg args[NT];
     uint32_t chunk = (uint32_t)(1u << 28);
     for (int t = 0; t < NT; t++) {
@@ -78,7 +78,7 @@ int main(void) {
     uint64_t diffs = 0;
     uint32_t bad = 0;
     for (int t = 0; t < NT; t++) {
-        sweep_join(th[t]);
+        sweep_join(&th[t]);
         if (args[t].diffs && diffs == 0) bad = args[t].first_bad;
         diffs += args[t].diffs;
     }

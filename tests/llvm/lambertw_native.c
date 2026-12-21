@@ -107,7 +107,7 @@ static void *worker(void *vp) {
 
 int main(void) {
     const int NT = 16;
-    pthread_t th[16];
+    SweepThread th[16];
     Job jobs[16];
     uint64_t t0 = now_ns();
     for (int t = 0; t < NT; ++t) {
@@ -117,7 +117,7 @@ int main(void) {
         sweep_start(&th[t], worker, &jobs[t]);
     }
     uint64_t diffs = 0;
-    for (int t = 0; t < NT; ++t) { sweep_join(th[t]); diffs += jobs[t].diffs; }
+    for (int t = 0; t < NT; ++t) { sweep_join(&th[t]); diffs += jobs[t].diffs; }
     double sec = (double)(now_ns() - t0) * 1e-9;
     printf("lambertw-native: %llu / 51539607552 diffs (12 kernels x all 2^32, %.2f s) %s\n",
            (unsigned long long)diffs, sec, diffs == 0 ? "PASS" : "FAIL");

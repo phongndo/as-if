@@ -120,7 +120,7 @@ __attribute__((noinline)) static int k_bench_erf_stock(const float *a, int n) {
 
 int main(void) {
     enum { NT = 16 };
-    pthread_t th[NT];
+    SweepThread th[NT];
     Job jobs[NT];
     uint64_t chunk = (1ULL << 32) / NT;
     uint64_t t0 = now_ns();
@@ -132,7 +132,7 @@ int main(void) {
     }
     uint64_t total_errs = 0;
     for (int t = 0; t < NT; ++t) {
-        sweep_join(th[t]);
+        sweep_join(&th[t]);
         if (jobs[t].errs && total_errs == 0) {
             printf("FAIL first_u=0x%08x kernel=%d\n", jobs[t].first_u, jobs[t].first_k);
         }

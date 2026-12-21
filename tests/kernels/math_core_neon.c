@@ -558,7 +558,7 @@ int main(int argc, char **argv) {
         uint64_t total_libm_err = 0;
         for (int fn = start_fn; fn < 64; ++fn) {
             uint64_t t0 = now_ns();
-            pthread_t th[NT];
+            SweepThread th[NT];
             SweepArg args[NT];
             for (int t = 0; t < NT; ++t) {
                 memset(&args[t], 0, sizeof(args[t]));
@@ -570,7 +570,7 @@ int main(int argc, char **argv) {
             uint64_t nd = 0, ld = 0;
             uint32_t f_lu = 0, f_lg = 0, f_le = 0, f_nu = 0;
             for (int t = 0; t < NT; ++t) {
-                sweep_join(th[t]);
+                sweep_join(&th[t]);
                 if (nd == 0 && args[t].neon_diffs) f_nu = args[t].first_neon_u;
                 if (ld == 0 && args[t].libm_diffs) {
                     f_lu = args[t].first_libm_u;

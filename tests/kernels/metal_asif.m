@@ -278,7 +278,7 @@ static void check_bf16_batch_mt(const uint32_t *gpu_out, uint64_t base, size_t c
                                 uint64_t *nonnan, uint64_t *nan_pd, uint64_t *nan_bad,
                                 uint32_t *first_nn, uint32_t *first_nan) {
     enum { NTHR = 12 };
-    pthread_t th[NTHR];
+    SweepThread th[NTHR];
     CheckBf16Arg args[NTHR];
     size_t stride = count / NTHR;
     for (int t = 0; t < NTHR; t++) {
@@ -291,7 +291,7 @@ static void check_bf16_batch_mt(const uint32_t *gpu_out, uint64_t base, size_t c
         sweep_start(&th[t], check_bf16_batch_worker, &args[t]);
     }
     for (int t = 0; t < NTHR; t++) {
-        sweep_join(th[t]);
+        sweep_join(&th[t]);
         if (*nonnan == 0 && args[t].nonnan_errs > 0) *first_nn = args[t].first_nonnan;
         if (*nan_pd == 0 && args[t].nan_payload_diffs > 0) *first_nan = args[t].first_nan;
         *nonnan += args[t].nonnan_errs;
@@ -339,7 +339,7 @@ static void *check_cbrt_batch_worker(void *vp) {
 static uint64_t check_cbrt_batch_mt(const uint32_t *gpu_out, uint64_t base, size_t count,
                                     uint32_t *first_bad_out) {
     enum { NTHR = 12 };
-    pthread_t th[NTHR];
+    SweepThread th[NTHR];
     CheckBatchArg args[NTHR];
     size_t stride = count / NTHR;
     for (int t = 0; t < NTHR; t++) {
@@ -353,7 +353,7 @@ static uint64_t check_cbrt_batch_mt(const uint32_t *gpu_out, uint64_t base, size
     }
     uint64_t total = 0;
     for (int t = 0; t < NTHR; t++) {
-        sweep_join(th[t]);
+        sweep_join(&th[t]);
         if (total == 0 && args[t].errs > 0 && first_bad_out) *first_bad_out = args[t].first_bad;
         total += args[t].errs;
     }

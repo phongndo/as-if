@@ -405,7 +405,7 @@ int main(int argc, char **argv) {
         enum { NT = 16 };
         printf("=== Exhaustive All-2^32 Sweep (25,769,803,776 inputs) ===\n");
         for (int f = 0; f < 6; f++) {
-            pthread_t th[NT];
+            SweepThread th[NT];
             SweepArg args[NT];
             uint32_t chunk = (uint32_t)(1u << 28);
             for (int t = 0; t < NT; t++) {
@@ -418,7 +418,7 @@ int main(int argc, char **argv) {
             }
             uint64_t ec = 0, el = 0;
             for (int t = 0; t < NT; t++) {
-                sweep_join(th[t]);
+                sweep_join(&th[t]);
                 ec += args[t].errs_cr;
                 el += args[t].errs_libm;
             }

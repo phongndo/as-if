@@ -92,6 +92,11 @@ OPTIONAL_MODEL = (
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "oracle-thread-errors": (
+        "Thread completion, reuse, cross-wiring, early return and cancellation checked",
+        "Scalar driver rejected launch and join errors before totals",
+        "LLVM reciprocal root driver rejected simulated success with zero workers",
+    ),
     "inkling-portable": (
         "Inkling finite half steps and nonmonotone boundary controls passed",
         "Inkling state schema, transplant masks and malformed input controls passed",
