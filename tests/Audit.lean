@@ -611,6 +611,17 @@ run_cmd do
 #print axioms AsIf.RootReduction.from_reduced_test
 #print axioms AsIf.RootReduction.lane_transport
 #print axioms AsIf.RootReduction.fast_transport
+#print axioms AsIf.RootError.shifted_state
+#print axioms AsIf.RootError.prefinal
+#print axioms AsIf.RootError.prefinal_pos
+#print axioms AsIf.RootError.prefinal14
+#print axioms AsIf.RootError.unshifted_state
+#print axioms AsIf.RootError.unshifted_interval
+#print axioms AsIf.RootError.prefinal_up
+#print axioms AsIf.RootError.prefinal_up_pos
+#print axioms AsIf.RootError.separating_midpoint
+#print axioms AsIf.RootError.seed_iff
+#print axioms AsIf.RootError.midpoint_gap_iff
 #print axioms AsIf.FP8MXFP4.mxfp4_int2_bound
 #print axioms AsIf.FP8MXFP4.mxfp4_unsigned_range
 #print axioms AsIf.FP8MXFP4.intDot_append

@@ -145,6 +145,7 @@ import AsIf.Optimizations.SoftmaxArgmax
 import AsIf.Optimizations.RoPE
 import AsIf.Optimizations.RsqrtCR
 import AsIf.Optimizations.RootReduction
+import AsIf.Optimizations.RootError
 import AsIf.Optimizations.FP8MXFP4
 import AsIf.Optimizations.MoETopK
 import AsIf.Optimizations.DetTraining
