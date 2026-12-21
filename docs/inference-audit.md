@@ -694,3 +694,31 @@ override. Restoring only the Q8 code and sum in each probed build
 restored the strict logits. The M5 probe therefore supplies evidence
 about an instrumented execution. We cannot infer the exact unobserved
 arithmetic from equality of its logits.
+
+### A failed append can look like token zero
+
+At `1113b628`, the [paged driver](../kernels/x86_64/llm_smol.h)
+used zero for a failed copy-on-write allocation, successful prefill
+without scores and a valid greedy token. The sampler in
+`tests/kernels/llm_smol_serve.c` ignored this return value.
+A stale probability vector could therefore drive the next decision.
+
+Minimal control reproduced on z with Clang 23.1.5, `-O2 -march=native
+-fno-fast-math -ffp-contract=off -pthread`. Set up one physical page
+of size two with one layer, one KV head and one live position. Fork
+that prefix, leaving both references live. Give the child an output
+buffer `[1,0]` and append at position one. This fails before any
+model weights are read. The observed return was 0, equal to the argmax
+of the unchanged buffer. The pool stayed full with two references and
+the child's live length remained one. Even checking the token against
+those scores misses the failure.
+
+### Broken legacy Vulkan comparison
+
+At the same revision, `python3 tools/compare-smol.py` in the root
+shell produced the CPU dump but failed with Vulkan exit 2. The script
+injected writers and passed `MODEL PATH`. The revised Vulkan driver
+takes `MODEL --trace PATH`. This regression followed the introduction
+of full choice traces. The inherited final-buffer comparison and the
+new full trace have different sizes. Neither is evidence for all
+intermediate hidden states.
