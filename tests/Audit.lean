@@ -1699,3 +1699,12 @@ run_cmd do
 #print axioms AsIf.Reduction.Protocol.upper
 #print axioms AsIf.Reduction.Protocol.leaves_lower
 #print axioms AsIf.Reduction.Protocol.leaves_upper
+#print axioms AsIf.UpInverse.final_update
+#print axioms AsIf.UpInverse.lower_endpoint
+#print axioms AsIf.UpInverse.asymmetric
+#print axioms AsIf.UpInverse.reciprocal32
+#print axioms AsIf.UpInverse.normalized
+#print axioms AsIf.UpInverse.second_exact
+#print axioms AsIf.UpInverse.last_input
+#print axioms AsIf.UpInverse.correct
+#print axioms AsIf.UpInverse.sharp

@@ -52,7 +52,7 @@ theorem recipDigits_eq {p : Parts} (hm : H ≤ p.m) (he : p.e ≤ 286) :
     show 31-scale p.e+16 = 47-scale p.e by unfold scale; omega]
 
 /-- The odd factor of a power of two cannot decrease the other factor. -/
-private theorem odd_factor {a : Nat} (odd : a%2 = 1) (k b : Nat) (eq : a*b = 2^k) :
+theorem odd_factor {a : Nat} (odd : a%2 = 1) (k b : Nat) (eq : a*b = 2^k) :
     2^k ≤ b := by
   induction k generalizing b with
   | zero =>

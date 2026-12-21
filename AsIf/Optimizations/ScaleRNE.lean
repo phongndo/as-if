@@ -24,7 +24,7 @@ theorem flat (f : Format) {i : Nat} (hi : i ≤ f.n + 1) :
       Nat.mod_eq_of_lt (show i - f.n < f.n by omega), Nat.div_eq_of_lt (by omega)]
   simp
 
-private theorem cut (m b i : Nat) (hb : 0 < b) :
+theorem biased_cut (m b i : Nat) (hb : 0 < b) :
     i < biased m b ↔ Above (2*b*i) (2*b*(i+1)) i m := by
   have hp : 0 < 2*b := by omega
   unfold biased Above
@@ -47,18 +47,18 @@ theorem round_small (f : Format) (hf : f.n < f.inf)
   have le : biased m b ≤ f.n := by
     apply Nat.le_of_not_gt
     change ¬ f.n < biased m b
-    rw [cut _ _ _ hb, Above, Nat.mul_succ]
+    rw [biased_cut _ _ _ hb, Above, Nat.mul_succ]
     have l := Nat.mul_le_mul_right f.n (show 2 ≤ 2*b by omega)
     omega
   apply round_eq_of_bracket f hp (Nat.lt_of_le_of_lt le hf)
   · rw [flat f (i := biased m b - 1) (by omega), flat f (i := biased m b) (by omega)]
     by_cases h : biased m b = 0
     · exact Or.inl h
-    have hc := (cut m b (biased m b - 1) hb).mp (by omega)
+    have hc := (biased_cut m b (biased m b - 1) hb).mp (by omega)
     rw [Nat.sub_add_cancel (by omega)] at hc
     exact Or.inr hc
   · rw [flat f (i := biased m b) (by omega), flat f (i := biased m b + 1) (by omega),
-        ← cut _ _ _ hb]
+        ← biased_cut _ _ _ hb]
     omega
 
 /-- Magnitude calculation on the exponent E, precision p+1, and raw
