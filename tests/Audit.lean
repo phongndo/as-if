@@ -1593,3 +1593,16 @@ run_cmd do
 #print axioms AsIf.Head.query_range
 #print axioms AsIf.Head.scale_dot
 #print axioms AsIf.Head.winner
+#print axioms AsIf.Head.dot_bound
+#print axioms AsIf.Head.norm_bound
+#print axioms AsIf.Head.lane
+#print axioms AsIf.Head.Limits.prefix
+#print axioms AsIf.Head.Limits.codes
+#print axioms AsIf.Head.Limits.centered
+#print axioms AsIf.Head.Limits.score
+#print axioms AsIf.Head.Limits.error
+#print axioms AsIf.Head.Limits.endpoints
+#print axioms AsIf.Head.squared
+#print axioms AsIf.Head.search_valid
+#print axioms AsIf.Head.norm_search
+#print axioms AsIf.Head.pack_limits
