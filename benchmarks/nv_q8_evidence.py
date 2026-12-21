@@ -1,7 +1,8 @@
 """Check matched-order comparison coverage, exclusions, streams and statistics.
 
 Historical evidence remains bound to the recorded source. --current checks
-the local source files, --full regenerates the input and oracle digests
+the local source files of one study, --current-kernels compares the
+kernel headers alone, and --full regenerates the input and oracle digests
 using the private physical probe packets. Neither re-times the workload.
 """
 
@@ -19,7 +20,6 @@ ROOT = Path(__file__).with_name("evidence")
 PINS = Path(__file__).with_name("nv-q8-reference.json")
 PIN_SHA = "5e7c465183ee6cac1cec02cceb762927616d0572d3f38064e8e7deb551789c7b"
 REJECTED = "821e1a16ed4d62f7ffaed01ed1394f958e1a18cc490c51ca4247c8e9a7d648b6"
-DRIVER = "benchmarks/nv_q8.py"
 
 
 @dataclass(frozen=True)
@@ -27,6 +27,7 @@ class Plan:
     name: str
     archive: str
     libraries: str
+    driver = "benchmarks/nv_q8.py"
     revision = "12c0c4c9a291c8b052140c7b2ee7903a00fef866"
     artifacts = "4ee711af1f55b87416871293d4790085fc535323487b8b8b45e45ac6be11195d"
 
@@ -51,6 +52,37 @@ PLANS = (
         "cfb6c5e3765622e91a4b508c945a09049457ed3e816bd450b0de778d43ab7ff5",
     ),
 )
+
+
+class Direct(Plan):
+    driver = "benchmarks/nv_q8_direct.py"
+    revision = "63c7449878f3d93bddc2d99e2298a84895a2a5fd"
+    artifacts = "0573603620ebfa3d97b9f03607a44bf0d87bb2758ec07dec5435d208318513c5"
+
+
+DIRECT = (
+    Direct(
+        "nvqd",
+        "3b9aa09f9f117ea0c93801bb1bcd68895de7e5e4381d3c864de3c0ea41d5cbc8",
+        "7607a77c40a5a517cada5df08a99cd53dad23d8e461db29b8519a33c75800e18",
+    ),
+    Direct(
+        "nvqd-alt",
+        "10ccb641aa7fc6d4dd96c64b19c572bbf30d5f8f4d25555e1cbedcbaa4181a8c",
+        "f46def53ce9991e3d4b823faf5d5538214b6849488d5be1772e4d6aecbe77246",
+    ),
+)
+
+
+def direct_schedule(plan):
+    for seed in (11, 29, 47):
+        for projection in ("up", "down"):
+            for copies, case in ((1, "hot"), (64, "stream")):
+                for pair in ("ggml-vs-raw", "ggml-vs-row", "raw-vs-x86"):
+                    yield (
+                        f"{plan.name}-{projection}-{case}-{pair}-s{seed}",
+                        ((projection, "amd"), copies, seed),
+                    )
 
 
 def schedule(plan):
@@ -104,8 +136,8 @@ def study(plan, files):
     results = paired_evidence.study(
         plan,
         files,
-        DRIVER,
-        schedule,
+        plan.driver,
+        direct_schedule if isinstance(plan, Direct) else schedule,
         hashes,
         observed_cpus=[f"cpu{i}" for i in range(32)],
     )
@@ -113,12 +145,13 @@ def study(plan, files):
     return results
 
 
-def current(files):
+def current(files, kernels_only=False):
     source = json.loads(files["manifest.json"], object_pairs_hook=record.unique_fields)[
         "artifacts"
     ]
     for path, sha in source.items():
-        if path.startswith(("kernels/", "tests/", "benchmarks/")):
+        sources = path.startswith(("tests/", "benchmarks/")) or path == "Makefile"
+        if path.startswith("kernels/") or (sources and not kernels_only):
             require(
                 digest(Path(path).read_bytes()) == sha,
                 f"historical source differs: {path}",
@@ -147,20 +180,27 @@ def exclusion():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--current", action="store_true")
+    parser.add_argument("--study", choices=("packed", "direct"))
+    match = parser.add_mutually_exclusive_group()
+    match.add_argument("--current", action="store_true")
+    match.add_argument("--current-kernels", action="store_true")
     parser.add_argument("--show", action="store_true")
     parser.add_argument("--full", type=Path, metavar="FIXTURE_DIRECTORY")
     a = parser.parse_args()
-    exclusion()
+    if a.current and not a.study:
+        parser.error("--current requires --study since the harnesses differ")
+    if a.study != "direct":
+        exclusion()
     if a.full:
         require(regenerate(a.full) == pins(), "regenerated inputs, orders and streams")
-    for plan in PLANS:
+    plans = {"direct": DIRECT, "packed": PLANS, None: PLANS + DIRECT}
+    for plan in plans[a.study]:
         path = ROOT / f"{plan.name}.tar.gz"
         require(digest(path.read_bytes()) == plan.archive, "timing archive digest")
         files = record.load(path)
         runs, losses = study(plan, files)
-        if a.current:
-            current(files)
+        if a.current or a.current_kernels:
+            current(files, a.current_kernels)
         if a.show:
             for name, v in runs.items():
                 print(
@@ -171,9 +211,7 @@ def main():
                     *v["bootstrap_95"],
                     *losses[name],
                 )
-    print(
-        "NVFP4 paired timings verified for both CPU orders, reuse, first use and streaming"
-    )
+    print("NVFP4 paired timings verified", a.study or "packed and direct")
 
 
 if __name__ == "__main__":
