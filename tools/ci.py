@@ -85,6 +85,7 @@ PROOFS = {
     ),
 }
 KERNELS = {
+    "SmolLM2 weight and trace controls passed",
     "Vulkan explog controls passed on llvmpipe",
     # Both pass engagement (below) and execution are required.
     re.escape(

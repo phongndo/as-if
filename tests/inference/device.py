@@ -15,7 +15,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--model", type=Path, default=replay.MODEL)
-    parser.add_argument("--metal", type=Path, help="supply the Metal library source")
+    device = parser.add_mutually_exclusive_group()
+    device.add_argument("--metal", type=Path, help="supply the Metal library source")
+    device.add_argument("--software", action="store_true", help="require CPU Vulkan")
     parser.add_argument("--control", type=Path, help="use precomputed serial traces")
     parser.add_argument("--only", choices=[name for name, _, _ in schedules.cases()])
     parser.add_argument("--padding", type=int, choices=(0, 1, 17), default=0)
@@ -59,8 +61,11 @@ def main():
             ):
                 raise ValueError(f"changed serial reference for {name}")
             path.unlink(missing_ok=True)
+            command = [*program, "--trace", str(path), "--request"]
+            if args.software:
+                command.append("--software")
             subprocess.run(
-                [*program, "--trace", str(path), "--request"],
+                command,
                 input=replay.request(prompt, count, stride),
                 stdout=subprocess.DEVNULL,
                 check=True,

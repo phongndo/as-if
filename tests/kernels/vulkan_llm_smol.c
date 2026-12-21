@@ -1,6 +1,7 @@
 /* Sequential SmolLM2 Q4_0 check. The host supplies token embeddings,
  * handles greedy selection and checks the last logit and cache hashes.
- * Append --trace PATH to keep every choice for tests/inference/replay.py. */
+ * Append --trace PATH to keep every choice for tests/inference/replay.py.
+ * Only a trailing --software permits a CPU Vulkan device. */
 #define _POSIX_C_SOURCE 200809L
 #include "../../kernels/x86_64/llm_smol.h"
 #include <stdint.h>
@@ -204,7 +205,43 @@ typedef struct {
     Q4Slice wq, wk, wv, wo, wgate, wup, wdown;
 } LayerOff;
 
+/* The pinned workload and the custom prompt controls require finite
+ * scores and cache entries. Each step must replace its own NaN fill,
+ * even when the next winner or cache contents happen to repeat. Host
+ * access is between completed submissions on coherent mapped buffers. */
+static void finite_row(const float *x, size_t n, const char *what, uint32_t pos) {
+    for (size_t i = 0; i < n; ++i)
+        if ((asif_f32_to_u32(x[i]) & 0x7f800000u) == 0x7f800000u) {
+            fprintf(stderr, "missing or nonfinite %s[%zu] at position %u\n", what, i, pos);
+            exit(1);
+        }
+}
+
+static void step_buffers(const AsIfSmolModel *m, const Buf *key, const Buf *value,
+                         VkDeviceSize layer_stride, uint32_t stride, uint32_t pos,
+                         const Buf *logits, int check) {
+    if (logits) {
+        if (check) finite_row(logits->mapped, m->vocab, "logits", pos);
+        else memset(logits->mapped, 0xff, logits->size);
+    }
+    for (uint32_t l = 0; l < m->n_layers; ++l)
+        for (uint32_t h = 0; h < m->n_heads_kv; ++h) {
+            size_t offset = l * layer_stride + ((size_t)h * stride + pos) * m->d_head * sizeof(float);
+            void *k = (unsigned char *)key->mapped + offset;
+            void *v = (unsigned char *)value->mapped + offset;
+            if (check) {
+                finite_row(k, m->d_head, "K", pos);
+                finite_row(v, m->d_head, "V", pos);
+            } else {
+                memset(k, 0xff, m->d_head * sizeof(float));
+                memset(v, 0xff, m->d_head * sizeof(float));
+            }
+        }
+}
+
 int main(int argc, char **argv) {
+    int software = argc > 1 && strcmp(argv[argc - 1], "--software") == 0;
+    if (software) --argc;
     const char *model_path = (argc > 1) ? argv[1] : ".local/refs/smol-q4_0.gguf";
     SmolRequest request = smol_demo;
     int custom;
@@ -239,7 +276,10 @@ int main(int argc, char **argv) {
     uint32_t qfam;
     VkPhysicalDevice pd;
     VkPhysicalDeviceProperties props;
-    VK_CHECK(asif_compute_queue(inst, ASIF_ANY, &pd, &props, &qfam));
+    VK_CHECK(asif_compute_queue(inst, software ? ASIF_SOFTWARE : ASIF_HARDWARE, &pd, &props, &qfam));
+    printf("Selected %s Vulkan [%s] vendor=%04x device=%04x driver=%08x strict=%d\n",
+           software ? "software" : "GPU", props.deviceName, props.vendorID, props.deviceID,
+           props.driverVersion, asif_strict_shaders());
     float prio = 1.0f;
     VkDeviceQueueCreateInfo dqci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -454,9 +494,11 @@ int main(int argc, char **argv) {
         *(RopeKvParams *)bp_rope.mapped    = (RopeKvParams){ nh_pack, MAX_T, p, M.rope_neg_step_bits };
         *(CausalAttnParams *)bp_att.mapped = (CausalAttnParams){ M.n_heads, MAX_T, p + 1u, M.n_heads_kv };
         int ci = (p == N_PROMPT - 1u) ? 1 : 0;
+        step_buffers(&M, &b_Kc, &b_Vc, kv_layer_stride, MAX_T, p, ci ? &b_log : NULL, 0);
         VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmds[ci] };
         VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
         VK_CHECK(vkQueueWaitIdle(queue));
+        step_buffers(&M, &b_Kc, &b_Vc, kv_layer_stride, MAX_T, p, ci ? &b_log : NULL, 1);
         if (ci == 1) next_tok = asif_greedy_argmax((const float *)b_log.mapped, M.vocab);
     }
 
@@ -465,12 +507,14 @@ int main(int argc, char **argv) {
     if (scores) memcpy(scores, b_log.mapped, M.vocab * sizeof(float));
     for (uint32_t g = 1; g < N_GEN; g++) {
         uint32_t p = N_PROMPT + g - 1u;
+        step_buffers(&M, &b_Kc, &b_Vc, kv_layer_stride, MAX_T, p, &b_log, 0);
         asif_smol_embed_token(&M, gen[g - 1u], (float *)b_h.mapped);
         *(RopeKvParams *)bp_rope.mapped    = (RopeKvParams){ nh_pack, MAX_T, p, M.rope_neg_step_bits };
         *(CausalAttnParams *)bp_att.mapped = (CausalAttnParams){ M.n_heads, MAX_T, p + 1u, M.n_heads_kv };
         VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cmds[1] };
         VK_CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
         VK_CHECK(vkQueueWaitIdle(queue));
+        step_buffers(&M, &b_Kc, &b_Vc, kv_layer_stride, MAX_T, p, &b_log, 1);
         gen[g] = asif_greedy_argmax((const float *)b_log.mapped, M.vocab);
         if (scores) memcpy(scores + (size_t)g*M.vocab, b_log.mapped, M.vocab * sizeof(float));
     }
