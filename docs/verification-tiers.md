@@ -115,3 +115,14 @@ uncorrupted binary.
   accepted swapping polynomial literals in the Lean source because
   it searched for substrings, ignoring their roles. The old test cannot
   justify the full binding claim in [the readout study](readout.md).
+
+## What if a proof source disappears?
+
+At `b3a3dce7` the audit checked only the direction from a local source
+to an imported module. With already built objects, create an empty
+`build/empty/AsIf` directory and run
+`lake env bash -c 'cd build/empty && lean ../../tests/Audit.lean'`.
+The standalone command exited zero. It audited compiled declarations
+correctly but failed to notice there were no matching local sources.
+This example bypasses Lake's build step. It does not demonstrate a
+successful clean build after a deletion.
