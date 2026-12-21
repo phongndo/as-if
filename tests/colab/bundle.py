@@ -58,6 +58,17 @@ CUBIC = [
     "tests/colab/pilot.py",
 ]
 BATCHES = {
+    "force": [
+        "kernels/cuda/direct_root.cuh",
+        "kernels/cuda/direct_nearest.cuh",
+        "tests/colab/pilot.cuh",
+        "tests/colab/root_oracle.h",
+        "tests/oracle/linear_witness.h",
+        "tests/colab/force_inputs.h",
+        "tests/colab/force.cu",
+        "tests/inference/qwen/t4.py",
+        "tests/colab/force.py",
+    ],
     "direct": [
         "kernels/cuda/direct_root.cuh",
         "tests/colab/pilot.cuh",
@@ -107,38 +118,39 @@ def bundle(job: str) -> str:
 # On Colab the notebook cwd and the CLI's file-transfer directory can
 # differ. Locate the latter with an uploaded, source-bound request and
 # check it before starting the compiler. Resolve aliases only once.
-def transfer_dir(locations, expected):
-    roots = {d.resolve() for d in locations if (d / "asif-direct.request").is_file()}
+def transfer_dir(locations, expected, job):
+    if job not in ("direct", "force"):
+        raise ValueError("unknown requested transfer")
+    roots = {d.resolve() for d in locations if (d / f"asif-{job}.request").is_file()}
     if len(roots) != 1:
         raise ValueError("missing or ambiguous transfer directory")
     root = roots.pop()
-    if (root / "asif-direct.request").read_bytes() != expected:
-        raise ValueError("direct request does not match the bundled sources")
-    for name in ("direct-times", "direct-check", "direct-code"):
-        if list(root.glob(f"asif-{name}.*")):
-            raise FileExistsError("stale direct output")
+    if (root / f"asif-{job}.request").read_bytes() != expected:
+        raise ValueError("request does not match the bundled sources")
+    if list(root.glob(f"asif-{job}-*")):
+        raise FileExistsError("stale output")
     return root
 
 
-def direct_request():
+def request(job):
     files = {
         name: hashlib.sha256(Path(name).read_bytes()).hexdigest()
-        for name in BATCHES["direct"]
+        for name in BATCHES[job]
     }
     return json.dumps(files, sort_keys=True) + "\n"
 
 
-def direct():
+def requested(job):
     resolve = (
         'dest = transfer_dir((Path.cwd(), Path("/content"), Path("/")), '
-        f"{direct_request().encode()!r})\n"
+        f"{request(job).encode()!r}, {job!r})\n"
     )
     return (
         "from pathlib import Path\n"
         + inspect.getsource(transfer_dir)
         + "\n"
         + resolve
-        + bundle("direct").replace("*sys.argv[1:]", "str(dest)")
+        + bundle(job).replace("*sys.argv[1:]", "str(dest)")
     )
 
 
@@ -186,10 +198,10 @@ if __name__ == "__main__":
         print(exchange(Path(sys.argv[2])), end="")
     elif sys.argv[1] == "staged":
         print(staged(*sys.argv[2:]), end="")
-    elif sys.argv[1] == "direct-request":
-        print(direct_request(), end="")
-    elif sys.argv[1] == "direct":
-        print(direct(), end="")
+    elif sys.argv[1] in ("direct-request", "force-request"):
+        print(request(sys.argv[1].removesuffix("-request")), end="")
+    elif sys.argv[1] in ("direct", "force"):
+        print(requested(sys.argv[1]), end="")
     elif sys.argv[1] == "cubic":
         print("""from pathlib import Path
 locations = (Path.cwd(), Path("/content"), Path("/"))

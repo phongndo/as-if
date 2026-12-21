@@ -269,3 +269,20 @@ direct-oracle: tests/colab/test_root_oracle.cpp tests/colab/root_oracle.h tests/
 	clang++ -std=c++17 $(ORACLE_FLAGS) tests/oracle/direct_count.cpp -o build/direct-count
 	./build/direct-count
 	python3 -BO tests/colab/test_direct.py
+
+.PHONY: force-sample force-full
+check portable-kernels: force-sample
+
+build/force-cpu: tests/oracle/force_reference.cpp tests/colab/force_inputs.h tests/colab/root_oracle.h tests/oracle/linear_witness.h tests/oracle/targets.mk | build
+	clang++ -std=c++17 $(ORACLE_FLAGS) -fno-math-errno -Itests/oracle $< -o $@
+
+force-sample: build/force-cpu
+	./$< --sample build/force-sample.vec
+	printf '%s  %s\n' bc17fdad7e2ef361fecf500af7534f30d134d5a89d5cf52f9e5deda204924177 build/force-sample.vec | sha256sum -c -
+
+build/force-native: tests/oracle/force_reference.cpp tests/colab/force_inputs.h tests/colab/root_oracle.h tests/oracle/linear_witness.h tests/oracle/targets.mk | build
+	clang++ -std=c++17 $(ORACLE_FLAGS) -O3 -march=native -fno-math-errno -Itests/oracle $< -o $@
+
+force-full: build/force-native
+	./$< --full build/force-full.vec
+	printf '%s  %s\n' 0072a4b32e0fe3848fad4d2fa428e3b63e9aac20cd2116fa649b670fe9a8b01c build/force-full.vec | sha256sum -c -

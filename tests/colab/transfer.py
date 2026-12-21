@@ -46,7 +46,7 @@ def stage(folder, query, model):
 
 
 def pieces(folder, lines, part):
-    if part not in ("head", "smol", "host", "all", "cubic", "direct"):
+    if part not in ("head", "smol", "host", "all", "cubic", "direct", "force"):
         raise ValueError("unknown experiment")
     sizes = (
         EXPECTED
@@ -54,9 +54,11 @@ def pieces(folder, lines, part):
         else {"scores": 3 * 17 * 151936 * 4, "cubic-code": None, "cubic-times": None}
     )
     end = "ASIF END pilot.py" if part == "cubic" else "ASIF END projection.py"
-    if part == "direct":
-        sizes = {"direct-code": None, "direct-check": None, "direct-times": None}
-        end = "ASIF END direct.py"
+    if part in ("direct", "force"):
+        sizes = {f"{part}-{name}": None for name in ("code", "check", "times")}
+        if part == "force":
+            sizes["force-output"] = None
+        end = f"ASIF END {part}.py"
     files = {}
     shards = {}
     expected = set(sizes)
@@ -117,6 +119,9 @@ def assemble(folder, log, part):
             "cubic-times": "cubic.csv",
             "direct-times": "direct-times.csv",
             "direct-check": "direct-check.csv",
+            "force-times": "force-times.csv",
+            "force-check": "force-check.csv",
+            "force-output": "force-output.json",
         }.get(name, name + ".bin")
         with (folder / target).open("xb") as f:
             f.write(data)
@@ -134,7 +139,7 @@ if __name__ == "__main__":
     b.add_argument("log", type=Path)
     b.add_argument(
         "--part",
-        choices=["all", "head", "smol", "host", "cubic", "direct"],
+        choices=["all", "head", "smol", "host", "cubic", "direct", "force"],
         default="all",
     )
     args = parser.parse_args()

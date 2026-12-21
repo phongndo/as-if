@@ -140,10 +140,15 @@ BY_TARGET = {
         "build/direct-correction.log: OK",
         "direct correction inputs=16777216 errors[-2..2]=0,0,0,0,3",
     ),
+    "force-sample": (
+        "Linear probes rejected 1152 forbidden pairs from 767 inputs and 1143 from 762 normals",
+        "Direct force CPU sample complete",
+        "build/force-sample.vec: OK",
+    ),
     "direct-oracle": (
         "Direct integer CUDA test oracle matched MPFR and rejected adjacent output mutations",
         "Direct census staged=556013448 minimum-gap=5034742 A=24392134 j=9838750",
-        "Direct transfer rejected stale, ambiguous, corrupted and incomplete artifacts",
+        "Direct and force transfers rejected stale, ambiguous, corrupted and incomplete artifacts",
     ),
     "direct-seeds": (
         "midpoint cover checked 107 hits in 35854 rows",

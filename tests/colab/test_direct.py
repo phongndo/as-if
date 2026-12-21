@@ -29,25 +29,23 @@ def reject(test):
     raise ValueError("bad transfer accepted")
 
 
-def exercise(root):
-    script = bundle.direct()
-    compile(script, "direct-t4.py", "exec")
+def exercise(root, job):
+    script = bundle.requested(job)
+    compile(script, f"{job}-t4.py", "exec")
     require('"-u", script, str(dest)]' in script, "output directory not passed")
     find = bundle.transfer_dir
-    expected = bundle.direct_request().encode()
-    require(
-        set(json.loads(expected)) == set(bundle.BATCHES["direct"]), "request file set"
-    )
+    expected = bundle.request(job).encode()
+    require(set(json.loads(expected)) == set(bundle.BATCHES[job]), "request file set")
     cwd, files = root / "cwd", root / "files"
     cwd.mkdir()
     files.mkdir()
     locations = (cwd, files, files / ".")
 
     def locate():
-        return find(locations, expected)
+        return find(locations, expected, job)
 
     reject(locate)
-    request = files / "asif-direct.request"
+    request = files / f"asif-{job}.request"
     request.write_bytes(expected[:-1])
     reject(locate)
     request.write_bytes(expected)
@@ -57,33 +55,36 @@ def exercise(root):
     reject(locate)
     extra.unlink()
     payloads = {
-        name: b"content:" + name.encode()
-        for name in ("direct-code", "direct-check", "direct-times")
+        f"{job}-{kind}": b"content:" + kind.encode()
+        for kind in ("code", "check", "times")
     }
+    if job == "force":
+        payloads["force-output"] = b"records"
     stream = io.StringIO()
     with contextlib.redirect_stdout(stream):
         for label, data in payloads.items():
             t4.export(files, label, data)
-        print("ASIF END direct.py")
+        print(f"ASIF END {job}.py")
     reject(locate)
     lines = stream.getvalue().splitlines()
 
     def read(log):
-        return transfer.pieces(files, log, "direct")
+        return transfer.pieces(files, log, job)
 
     require(read(lines) == payloads, "transfer round trip")
     for i in range(len(lines)):
         reject(lambda i=i: read(lines[:i] + lines[i + 1 :]))
     reject(lambda: read([lines[0], *lines]))
-    part = files / "asif-direct-code.00"
+    part = files / f"asif-{job}-code.00"
     data = part.read_bytes()
     part.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
     reject(lambda: read(lines))
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as d:
-        exercise(Path(d))
+    for name in ("direct", "force"):
+        with tempfile.TemporaryDirectory() as d:
+            exercise(Path(d), name)
     print(
-        "Direct transfer rejected stale, ambiguous, corrupted and incomplete artifacts"
+        "Direct and force transfers rejected stale, ambiguous, corrupted and incomplete artifacts"
     )
