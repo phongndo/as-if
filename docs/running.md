@@ -607,3 +607,30 @@ leaves the standalone SPIR-V assembly at `build/llm_*.spv.s`.
 VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json" python3 -B tests/cross/rms_ablation.py
 make gpu-rmsnorm gpu-rmsnorm-soft
 ```
+
+### Vulkan unary words
+
+`make rn32-vulkan rn32-vulkan-soft` checks the isolated square root
+and reciprocal helpers on a stratified sample using the pinned C flags
+in the Makefile. For the full [RADV check](inference-audit.md#every-input-word-for-the-two-vulkan-helpers)
+use Bash on z. Each invocation accepts aligned half-open bounds in
+hexadecimal (multiple of `100000`). Resume by checking the missing
+ranges with the identical binaries and driver. A failed range
+invalidates the aggregate until it has passed in full.
+
+```bash
+set -euo pipefail
+export VK_DRIVER_FILES="$AS_IF_ICD_DIR/radeon_icd.x86_64.json"
+make rn32-vulkan
+for op in sqrt reciprocal; do
+    exe=build/test-rn32-$op
+    shader=build/rn32-$op.spv
+    sha256sum "$exe" "$shader"
+    for ((n=0; n<16; n++)); do
+        printf -v first '%08x' "$((n<<28))"
+        printf -v end '%08x' "$(((n+1)<<28))"
+        taskset -c 14 "$exe" "$shader" --words "$first" "$end"
+    done
+    sha256sum "$exe" "$shader"
+done
+```

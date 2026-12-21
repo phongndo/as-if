@@ -427,3 +427,27 @@ matched all prompt, token and stride cases above (15,570,498 compact
 output words per stride policy). This only demonstrates agreement
 for these cases and this implementation. It does not give a
 correct-rounding guarantee for the model or a throughput result.
+
+### Every input word for the two Vulkan helpers
+
+**Independently verified by exhaustive comparison for the isolated
+binaries** on the AMD iGPU on z. The
+[raw interval log](../tests/cross/rn32-radv.txt) gives the revision,
+compiler, assembler, Mesa driver, host binary and SPIR-V hashes. Each
+operation covered `[0,2^32)` in sixteen successive disjoint ranges of
+`2^28` words. Each range comprised 256 GPU dispatches with new inputs,
+an impossible output sentinel, source readback and 64 guard lanes.
+All 4,294,967,296 output words per operation matched the
+[host oracle](../tests/cross/rn32_vectors.h) including sign and the
+specified canonical quiet NaN (`7fc00000`). Host references use
+Clang binary32 division and `sqrtf` in RN with gradual underflow.
+Surface IEEE exception flags, traps and NaN payload propagation are
+outside the contract. The Vulkan launcher compares the arrays
+directly. Swapping in the reciprocal module for the square-root
+test rejected every lane of `[40000000,40100000)`. Software Vulkan
+only ran the 1,048,576-case sample per operation.
+
+This exhausts the two isolated invocations. Inlining with other code
+can affect compiler choices. The checks do not prove a driver, test
+all devices or cover all values of the composed kernels.
+[Replay](running.md#vulkan-unary-words).
