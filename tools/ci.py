@@ -99,9 +99,17 @@ SQUARE_MEAN = (
     "sha256=5097c993aba0239c35510cadf88c0dac03ddbc67adfa03c94a5004d410444abf"
 )
 
+OBSERVED_SCALE = (
+    "probes=3795 cases=1591 merged=49 rejected=467 "
+    "sha256=e2ecf8cb2d9d742118fa79990af80d43bc79784e3272429f9aa8f0c9cb640088"
+)
+
 # Bind common output lines to their own target. A successful vector
 # comparison must never substitute for a missing scalar comparison.
 BY_TARGET = {
+    "scale-portable": (f"Observed RMS portable {OBSERVED_SCALE}",),
+    "scale-avx2": (f"Observed RMS avx2 {OBSERVED_SCALE}",),
+    "scale-avx512": (f"Observed RMS avx512 {OBSERVED_SCALE}",),
     "ordered-llvm": (
         "Ordered LLVM x86-64 declined=94 empty=1 fast=1151 slow=68 replay=466 forced-errors=32 "
         "sha256=30284da02e618b4ace9e651e1d4e0eb2d80f926da6c1318eca06b8c7e9195b09",
