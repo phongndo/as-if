@@ -99,20 +99,20 @@ def runtime():
     return backend
 
 
-def load(p):
+def load(p, arms=ARMS):
     lib = ct.CDLL(str(p.resolve()))
     lib.measure.argtypes = [PTR, *SIGNATURE, ct.c_size_t]
     lib.measure.restype = ct.c_uint64
     lib.pack_matrix.argtypes = [PTR, PTR, ct.c_uint]
     lib.pack_matrix.restype = None
     addrs = []
-    for name in ARMS:
+    for name in arms:
         f = getattr(lib, name)
         f.argtypes = SIGNATURE
         f.restype = ct.c_size_t
         addrs.append(ct.cast(f, PTR).value)
     require(
-        len(set(addrs)) == len(ARMS)
+        len(set(addrs)) == len(arms)
         and addrs == sorted(addrs, reverse=p.stem.endswith("-alt")),
         "object layout",
     )
@@ -183,10 +183,12 @@ def work_check(lib, matrix, arms, args, y, answer):
         matrix.packed.view[span] = tile
 
 
-def invoke(lib, layout, backend, truth, session=None):
+def invoke(lib, layout, backend, truth, session=None, *, cases=None):
     expected_runs = {}
     matrix = None
-    for seed, proj, case, copies, base, candidate in schedule():
+    for seed, proj, case, copies, base, candidate in (
+        schedule() if cases is None else cases()
+    ):
         w, q, answers = truth[seed, proj]
         blocks = len(q) // 17
         if not matrix or (matrix.blocks, matrix.copies) != (blocks, copies):
@@ -203,7 +205,8 @@ def invoke(lib, layout, backend, truth, session=None):
             blocks,
             copies,
         )
-        answer = answers[int(base == "ggml")]
+        require(base in ("ggml", "half", "raw"), "unknown accumulation order")
+        answer = answers[int(base != "half")]
         work_check(lib, matrix, (base, candidate), args, y, answer)
         require(
             x.view == q and matrix.hashes() == matrix.identity,
@@ -244,8 +247,9 @@ def invoke(lib, layout, backend, truth, session=None):
     return expected_runs
 
 
-def artifacts():
-    paths = [Path(f"build/nvq-{a}.o") for a in ("timer", *ARMS)]
+def artifacts(objects=("timer", *ARMS), extra=()):
+    paths = [Path(f"build/nvq-{a}.o") for a in objects]
+    paths.extend(map(Path, extra))
     paths.extend(Path("tests/inference/inkling") / p for p in ORACLES)
     paths.extend(
         map(
@@ -273,13 +277,13 @@ def artifacts():
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(doc=__doc__, libraries=LIBS, arms=ARMS, cases=schedule, identify=artifacts):
+    parser = argparse.ArgumentParser(description=doc)
     parser.add_argument("--fixture", type=Path, default=Path(".local/lead/inkling"))
     parser.add_argument("--cpu", type=int, default=14, choices=[14])
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--check", action="store_true")
-    action.add_argument("--layout", choices=LAYOUTS)
+    action.add_argument("--layout", choices=libraries)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     require(bool(args.layout) == bool(args.out), "layout and destination")
@@ -287,23 +291,24 @@ def main():
     os.sched_setaffinity(0, {args.cpu})
     backend = runtime()
     truth = fixtures(args.fixture)
-    libs = {k: load(p) for k, p in LIBS.items()}
+    libs = {k: load(p, arms) for k, p in libraries.items()}
+    provenance = identify()
     print("Both CPU orders independently verified", flush=True)
     if args.check:
         for name, lib in libs.items():
-            invoke(lib, name, backend, truth)
+            invoke(lib, name, backend, truth, cases=cases)
             print("All raw dots and streams match", name)
         return
     name = args.layout
-    session = Session(args.out, args.cpu, [LIBS[name]], False)
-    session.metadata["artifacts"] = artifacts()
-    expected = invoke(libs[name], name, backend, truth, session)
+    session = Session(args.out, args.cpu, [libraries[name]], False)
+    session.metadata["artifacts"] = provenance
+    expected = invoke(libs[name], name, backend, truth, session, cases=cases)
     actual = {
         k: (v["input_sha256"], v["output_sha256"])
         for k, v in session.metadata["runs"].items()
     }
     require(actual == expected, "timed observations")
-    require(session.metadata["artifacts"] == artifacts(), "artifact drift")
+    require(session.metadata["artifacts"] == identify(), "artifact drift")
     session.finish(verify=counters)
 
 
