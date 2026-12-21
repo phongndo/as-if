@@ -166,8 +166,21 @@ build/q4-columns: tests/kernels/q4_columns.c kernels/x86_64/q4_columns.h \
     kernels/x86_64/llm_quantgemm.h kernels/x86_64/llm_quantdot.h tests/inference/targets.mk Makefile | build
 	clang $(FLAGS) -march=x86-64-v4 -mavx512vnni $< -lm -o $@
 
-q4-columns: build/q4-columns
+build/q4-dispatch-%: tests/kernels/q4_dispatch.c $(SMOL_HEADERS) kernels/x86_64/q4_columns.h tests/inference/targets.mk Makefile | build
+	clang $(FLAGS) -march=x86-64-v4 -mavx512vnni -DASIF_Q4_LAYOUT=$* -pthread $< -lm -o $@
+
+q4-columns: build/q4-columns build/q4-dispatch-1 build/q4-dispatch-2
 	$<
+	build/q4-dispatch-1
+	build/q4-dispatch-2
+
+build/smol-columns-%: tests/inference/trace.c tests/inference/request.h $(SMOL_HEADERS) kernels/x86_64/q4_columns.h $(SMOL_OBJECT) tests/inference/targets.mk Makefile | build
+	$(ROW_CC) -DASIF_Q4_LAYOUT=$* -pthread $< $(SMOL_OBJECT) -lm -o $@
+
+.PHONY: smol-columns
+smol-columns: smol-weights build/smol-columns-1 build/smol-columns-2
+	python3 -BO tests/inference/replay.py --binary build/smol-columns-1
+	python3 -BO tests/inference/replay.py --binary build/smol-columns-2
 
 # Needs the private local weights. Keep separate from portable CI.
 .PHONY: smol-device-controls

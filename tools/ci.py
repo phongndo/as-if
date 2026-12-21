@@ -252,6 +252,12 @@ def plan(suite, tiers, missing):
                 PROOFS
                 | {
                     RESIDUAL3,
+                    *(
+                        re.escape(
+                            f"Q4 layout {layout} passed column dispatch, sliced outputs and fallbacks."
+                        )
+                        for layout in (1, 2)
+                    ),
                     re.escape(
                         "Q4 columns matched scalar and packed references across 237568 output words. Four unsafe FMA witnesses rejected."
                     ),
