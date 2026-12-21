@@ -54,12 +54,70 @@ struct as_if_signed_pair {
 // could overflow, underflow or bias the norm downwards. Use double.
 AS_IF_SIGNED_INLINE struct as_if_signed_pair as_if_signed_tree(
     enum as_if_summand op, const float *x, const float *y, uint32_t n) {
-    double s[32] = {0}, w[32] = {0};
-    float m[32] = {0};
     const int wide = op == AS_IF_WIDE_PRODUCT;
     uint32_t i = 0;
+#if defined(__AVX2__)
+// The lanes have exactly the order in SignedStripes. Spelling out
+// the vectors avoids relying on loop unrolling and SLP to cooperate.
+// Clang can split 16 widened elements efficiently on AVX-512. With
+// GCC keep the widened vector at most 64 bytes.
+#if defined(__clang__) && defined(__AVX512F__)
+#define AS_IF_SIGNED_LANES 16
+#else
+#define AS_IF_SIGNED_LANES 8
+#endif
+    enum { width = AS_IF_SIGNED_LANES, groups = 32 / width };
+    typedef double doubles __attribute__((vector_size(8 * width)));
+    typedef float floats __attribute__((vector_size(4 * width)));
+    typedef uint64_t u64vec __attribute__((vector_size(8 * width)));
+    typedef uint32_t u32vec __attribute__((vector_size(4 * width)));
+    doubles s[groups] = {0}, w[groups] = {0};
+    floats m[groups] = {0};
     for (; n - i >= 32; i += 32) {
+#pragma GCC unroll 4
+        for (unsigned j = 0; j < groups; ++j) {
+            floats p, q;
+            memcpy(&p, x + i + width * j, sizeof p);
+            if (op != AS_IF_INPUT) memcpy(&q, y + i + width * j, sizeof q);
+            if (op == AS_IF_FLOAT_PRODUCT) p *= q;
+            doubles t = __builtin_convertvector(p, doubles);
+            if (wide) t *= __builtin_convertvector(q, doubles);
+            s[j] += t;
+            if (wide) w[j] += (doubles)((u64vec)t & UINT64_C(0x7fffffffffffffff));
+            else m[j] += (floats)((u32vec)p & UINT32_C(0x7fffffff));
+        }
+    }
+    // Combine corresponding halves until each vector has two lanes.
+#if AS_IF_SIGNED_LANES == 16
+#define AS_IF_SIGNED_FOLD8(x) (__builtin_shufflevector(x, x, 0, 1, 2, 3, 4, 5, 6, 7) + \
+                        __builtin_shufflevector(x, x, 8, 9, 10, 11, 12, 13, 14, 15))
+#define AS_IF_SIGNED_MERGE(x) AS_IF_SIGNED_FOLD8((x[0] + x[1]))
+#else
+#define AS_IF_SIGNED_MERGE(x) ((x[0] + x[2]) + (x[1] + x[3]))
+#endif
+#define AS_IF_SIGNED_FOLD4(x) (__builtin_shufflevector(x, x, 0, 1, 2, 3) + \
+                        __builtin_shufflevector(x, x, 4, 5, 6, 7))
+#define AS_IF_SIGNED_FOLD2(x) (__builtin_shufflevector(x, x, 0, 1) + __builtin_shufflevector(x, x, 2, 3))
+    double a8 __attribute__((vector_size(64))) = AS_IF_SIGNED_MERGE(s);
+    double u8 __attribute__((vector_size(64))) = AS_IF_SIGNED_MERGE(w);
+    float v8 __attribute__((vector_size(32))) = AS_IF_SIGNED_MERGE(m);
+    double a2 __attribute__((vector_size(16))) = AS_IF_SIGNED_FOLD2(AS_IF_SIGNED_FOLD4(a8));
+    double u2 __attribute__((vector_size(16))) = AS_IF_SIGNED_FOLD2(AS_IF_SIGNED_FOLD4(u8));
+    float v2 __attribute__((vector_size(8))) = AS_IF_SIGNED_FOLD2(AS_IF_SIGNED_FOLD4(v8));
+    double a = a2[0] + a2[1], u = u2[0] + u2[1];
+    float v = v2[0] + v2[1];
+#undef AS_IF_SIGNED_FOLD2
+#undef AS_IF_SIGNED_FOLD4
+#undef AS_IF_SIGNED_MERGE
+#undef AS_IF_SIGNED_FOLD8
+#undef AS_IF_SIGNED_LANES
+#else
+    double s[32] = {0}, w[32] = {0};
+    float m[32] = {0};
+    for (; n - i >= 32; i += 32) {
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 32
+#endif
         for (unsigned j = 0; j < 32; ++j) {
             double t = as_if_signed_term(op, x, y, i + j);
             s[j] += t;
@@ -67,9 +125,13 @@ AS_IF_SIGNED_INLINE struct as_if_signed_pair as_if_signed_tree(
             else m[j] += fabsf((float)t);
         }
     }
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 5
+#endif
     for (unsigned k = 16; k; k /= 2) {
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC unroll 16
+#endif
         for (unsigned j = 0; j < k; ++j) {
             s[j] += s[k + j];
             if (wide) w[j] += w[k + j];
@@ -78,6 +140,7 @@ AS_IF_SIGNED_INLINE struct as_if_signed_pair as_if_signed_tree(
     }
     double a = s[0], u = w[0];
     float v = m[0];
+#endif
     for (; i < n; ++i) {
         double t = as_if_signed_term(op, x, y, i);
         a += t;
