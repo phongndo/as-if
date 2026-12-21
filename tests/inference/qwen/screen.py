@@ -105,11 +105,14 @@ def inputs(folder):
     return tasks
 
 
-def replay(base, folder):
+def replay(base, folder, export=None):
     _, _, tensors = checkpoint.inspect("8B", base)
     spec = tensors["lm_head.weight"]
     tasks = inputs(folder)
     vectors = [raw for _, raw, _ in tasks]
+    if export is not None:
+        with export.open("xb") as f:
+            f.write(frame(spec, vectors))
 
     def all_results(binary):
         return list(infer(binary, spec, vectors))
@@ -219,8 +222,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", type=Path, default=Path(".local/refs"))
     parser.add_argument("--states", type=Path)
+    parser.add_argument(
+        "--frame", type=Path, help="save the private query frame for other CPUs"
+    )
     args = parser.parse_args()
     if args.states:
-        replay(args.base, args.states)
+        replay(args.base, args.states, args.frame)
+    elif args.frame:
+        parser.error("--frame needs --states")
     else:
         synthetic()

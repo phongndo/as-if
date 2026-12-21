@@ -208,6 +208,24 @@ def crossed(data, host, device, validate_error, decision):
     return heads(report)[0]
 
 
+def screening(text, report):
+    blocks = text.split("\npath ")[1:]
+    require(len(blocks) == 16, "missing oracle heads")
+    for block, line in zip(blocks, events(report, "decision"), strict=True):
+        label, seed, winner, count, score = line.split()
+        require(label == "-".join(block.split()[:3]), "different hidden row")
+        require(
+            0 <= int(seed) < 151936 and 1 <= int(count) <= 151936, "bad screening count"
+        )
+        top = events(block, "top")[0].split()
+        require(winner == top[4], "wrong screened winner")
+        (row,) = events(block, "score " + winner + " exact")
+        require(
+            Fraction(int(score), 1 << 96) == rational(row.split()[0]),
+            "wrong exact score",
+        )
+
+
 def verify(folder, validate_error, decision):
     hashes = {
         name: sha
@@ -215,7 +233,7 @@ def verify(folder, validate_error, decision):
             line.split() for line in (folder / "SHA256SUMS").read_text().splitlines()
         )
     }
-    labels = ["exchange", "reverse", "readout", "transformers", "paths"]
+    labels = ["exchange", "reverse", "readout", "transformers", "paths", "screen"]
     require(sorted(hashes) == sorted(s + ".txt" for s in labels), "missing record")
     data = {}
     for name in labels:
@@ -241,6 +259,7 @@ def verify(folder, validate_error, decision):
         "different CPU head",
     )
     paths(data["paths"], native, anchor)
+    screening(data["paths"], data["screen"])
     for name, src, dst in [
         ("exchange", "582082633601", "580082633601"),
         ("reverse", "resumed cpu cuda [525, 220", "resumed cpu cuda [525, 221"),
