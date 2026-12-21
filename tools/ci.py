@@ -123,6 +123,8 @@ BY_TARGET = {
     "direct-mpfr": (
         "x=3fed3230 g=3f3c0050 y=3f3c0ec6 z=3f3c0ec8 q=3f3c0ec9",
         "MPFR inputs=16777216 min=5034742*2^-73 x=403a18e3 hard=51 seeds=380427 failures=1",
+        "MPFR cubic=463483 witnesses=1/1 shifted=77245 optimal=111503 edge=1/3 late=371 RNmiss=3",
+        "MPFR boundary outside +1/1/1 -0/0/0",
     ),
     "direct-correction": (
         "build/direct-correction.log: OK",

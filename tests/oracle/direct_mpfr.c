@@ -72,6 +72,183 @@ static void search(mpfr_srcptr x, uint32_t X, uint32_t q) {
     mpfr_clears(g, h, half, a, d, y, s, e, t, r, u, z, (mpfr_ptr)0);
 }
 
+// A separate path for the cubic and the shifted and late-only candidates.
+// For a shifted witness at the optimal radius, decide which side of the
+// boundary we're on using *outward rounded* sqrt and products. Equality
+// at the limiting input is detected by coordinates.
+static unsigned cubics, left_edge, right_edge, shifted, optimal, late;
+static unsigned rare, opt_fwd[3], opt_back[3], edge_refutations, short_miss;
+static int outside(mpfr_srcptr x, mpfr_srcptr g) {
+    if (word(x) == 0x3fba2a39 && word(g) == 0x3f544ad5)
+        return 1;
+    mpfr_t a, b, c;
+    mpfr_inits2(192, a, b, c, (mpfr_ptr)0);
+    // 1 + 6656350344026340112 * 2^-75 is the exact squared witness.
+    mpfr_set_uj(c, UINT64_C(6656350344026340112), RN);
+    mpfr_div_2ui(c, c, 75, RN);
+    mpfr_add_ui(c, c, 1, RN);
+    mpfr_sqrt(c, c, MPFR_RNDU);
+    mpfr_sqrt(a, x, MPFR_RNDD);
+    mpfr_mul(a, a, g, MPFR_RNDD);
+    mpfr_sqrt(b, x, MPFR_RNDU);
+    mpfr_mul(b, b, g, MPFR_RNDU);
+    mpfr_ui_sub(b, 2, b, MPFR_RNDD);
+    int result = mpfr_greater_p(a, c) || mpfr_greater_p(b, c);
+    mpfr_clears(a, b, c, (mpfr_ptr)0);
+    return result;
+}
+
+static uint32_t cubic_z(mpfr_srcptr x, mpfr_srcptr g, int coeff, int late_only) {
+    mpfr_t a, s, e, t, y, r, p, z, m;
+    mpfr_inits2(24, a, s, e, t, y, r, p, z, m, (mpfr_ptr)0);
+    mpfr_set_d(p, .5, RN);
+    mpfr_set_si(m, -1, RN);
+    mpfr_set(y, g, RN);
+    if (!late_only) {
+        mpfr_mul(s, x, g, RN);
+        mpfr_neg(s, s, RN);
+        mpfr_fms(t, s, g, m, RN);
+        mpfr_set_d(a, .375, RN);
+        mpfr_fma(p, t, a, p, RN);
+        mpfr_mul(r, t, g, RN);
+        mpfr_fma(y, p, r, g, RN);
+    }
+    mpfr_mul(s, x, y, RN);
+    require(mpfr_fms(e, x, y, s, RN) == 0, "cubic lost low product");
+    mpfr_neg(s, s, RN);
+    mpfr_fms(t, s, y, m, RN);
+    mpfr_neg(e, e, RN);
+    mpfr_fma(r, e, y, t, RN);
+    if (late_only) {
+        mpfr_set_d(a, 0x1.2p-2, RN);
+        mpfr_fma(p, a, t, p, RN);
+        mpfr_mul(p, p, r, late_only == 1 ? MPFR_RNDU : RN);
+    } else {
+        mpfr_set_si(a, coeff, RN);
+        mpfr_div_2ui(a, a, 71, RN);
+        mpfr_div_2ui(r, r, 1, RN);
+        mpfr_add(p, r, a, RN);
+    }
+    mpfr_fma(z, p, y, y, RN);
+    uint32_t result = word(z);
+    mpfr_clears(a, s, e, t, y, r, p, z, m, (mpfr_ptr)0);
+    return result;
+}
+
+static uint32_t shifted_path(mpfr_srcptr x, mpfr_srcptr g, int coeff, uint32_t *mid) {
+    mpfr_t h, a, d, y, s, e, r;
+    mpfr_inits2(24, h, a, d, y, s, e, r, (mpfr_ptr)0);
+    mpfr_div_2ui(h, x, 1, RN);
+    mpfr_neg(h, h, RN);
+    mpfr_set_si(a, coeff, RN);
+    mpfr_div_2ui(a, a, 47, RN);
+    mpfr_fms(a, g, g, a, RN);
+    mpfr_set_d(d, 0x1.fffffap-2, RN);
+    mpfr_fma(d, h, a, d, RN);
+    mpfr_fma(y, g, d, g, RN);
+    if (mid)
+        *mid = word(y);
+    mpfr_sqr(s, y, RN);
+    require(mpfr_fms(e, y, y, s, RN) == 0, "shifted lost low product");
+    mpfr_set_d(r, .5, RN);
+    mpfr_fma(r, h, s, r, RN);
+    mpfr_fma(r, h, e, r, RN);
+    mpfr_fma(y, y, r, y, RN);
+    uint32_t result = word(y);
+    mpfr_clears(h, a, d, y, s, e, r, (mpfr_ptr)0);
+    return result;
+}
+
+static uint32_t shifted_z(mpfr_srcptr x, mpfr_srcptr g, int coeff) {
+    return shifted_path(x, g, coeff, NULL);
+}
+
+static void variants(mpfr_srcptr x, uint32_t X, uint32_t q, int narrow) {
+    mpfr_t g;
+    mpfr_init2(g, 24);
+    const unsigned b = narrow ? 6144 : 3;
+    unsigned xb = word(x);
+    for (unsigned i = q - 2 * b - 1; i <= q + 2 * b + 1; ++i) {
+        float f;
+        memcpy(&f, &i, sizeof f);
+        uint32_t G = (uint32_t)(P * f);
+        if (!within(X, G, b))
+            continue;
+        require(mpfr_set_flt(g, f, RN) == 0, "lossy seed");
+        U prod = (U)X * G * G;
+        if ((U)(P - 5) * (P - 5) * P <= prod && prod <= (U)(P + 5) * (P + 5) * P) {
+            ++late;
+            require(cubic_z(x, g, 0, 1) == q, "late correction");
+            unsigned z = cubic_z(x, g, 0, 2);
+            if (z != q) {
+                require(z == q - 1 && ((xb == 0x407ffffe && i == 0x3effffff) ||
+                                       (xb == 0x4009f038 && i == 0x3f2e6053) ||
+                                       (xb == 0x3fed3230 && i == 0x3f3c0ec7)),
+                        "unexpected nearest-only failure");
+                ++short_miss;
+            }
+        }
+        if (!narrow)
+            continue;
+        ++cubics;
+        require(cubic_z(x, g, 0x800001, 0) == q && cubic_z(x, g, 0xbfffff, 0) == q,
+                "cubic endpoints");
+        if (xb == 0x407ffffe && i == 0x3f000002) {
+            require(cubic_z(x, g, 0x800000, 0) < q, "cubic low witness");
+            ++left_edge;
+        }
+        if (xb == 0x403a18e3 && i == 0x3f16209e) {
+            require(cubic_z(x, g, 0xc00000, 0) > q, "cubic high witness");
+            ++right_edge;
+        }
+        if (!within(X, G, 1478))
+            continue;
+        if (within(X, G, 1024)) {
+            require(shifted_z(x, g, 0x8290d3) == q && shifted_z(x, g, 0x92e9a2) == q &&
+                        shifted_z(x, g, 0x900000) == q,
+                    "14-bit endpoints");
+            ++shifted;
+        }
+        const unsigned coeff[] = {0x927a52, 0x928000, 0x92e9a2};
+        int witness = xb == 0x3fba2a39 && i == 0x3f544ad5;
+        if (witness) {
+            require(prod == ((U)1 << 75) + UINT64_C(6656350344026340112), "bad radius");
+            ++rare;
+        }
+        for (unsigned k = 0; k < 3; k++) {
+            unsigned z = shifted_z(x, g, coeff[k]);
+            if (witness)
+                require(z < q, "extremal witness");
+            if (z != q) {
+                require(outside(x, g), "failure within claimed shifted radius");
+                if (prod > ((U)1 << 75))
+                    ++opt_fwd[k];
+                else
+                    ++opt_back[k];
+            }
+        }
+        if (xb == 0x3fba2a39 && i == 0x3f5442da) {
+            require(within(X, G, 1024) && shifted_z(x, g, 0x8290d2) < q, "14-bit lower");
+            ++edge_refutations;
+        }
+        if (xb == 0x4009f038 && i == 0x3f2e6092) {
+            // y too high for the correction, but exactly the right final word.
+            // The unmodified terminal stage sends this y DOWN by one.
+            uint32_t y = 0;
+            require(within(X, G, 1024) && shifted_path(x, g, 0x92e9a3, &y) == q - 1 && y == q &&
+                        q == 0x3f2e6055,
+                    "shared upper");
+            ++edge_refutations;
+        }
+        if (xb == 0x3fba2a39 && i == 0x3f544166) {
+            require(shifted_z(x, g, 0x927a51) < q, "optimal lower");
+            ++edge_refutations;
+        }
+        ++optimal;
+    }
+    mpfr_clear(g);
+}
+
 int main(void) {
     _Static_assert(sizeof(float) == 4, "binary32");
     mpfr_t x, target;
@@ -97,6 +274,8 @@ int main(void) {
             min = gap;
             closest = i;
         }
+        if (gap < (U)300 * M)
+            variants(x, 4 * A, word(target), gap < (U)150 * M);
         if (gap < (U)150 * M) {
             ++hard;
             search(x, 4 * A, word(target));
@@ -108,6 +287,17 @@ int main(void) {
     printf("MPFR inputs=%u min=%" PRIu64 "*2^-73 x=%08x hard=%u seeds=%" PRIu64 " failures=%" PRIu64
            "\n",
            checked, (uint64_t)min, closest, hard, seeds, failures);
-    return checked != M || hard != 51 || failures != 1 || seeds != 380427 ||
-           min != 5034742 || closest != 0x403a18e3;
+    printf("MPFR cubic=%u witnesses=%u/%u shifted=%u optimal=%u edge=%u/%u late=%u RNmiss=%u\n",
+           cubics, left_edge, right_edge, shifted, optimal, rare, edge_refutations, late,
+           short_miss);
+    printf("MPFR boundary outside +%u/%u/%u -%u/%u/%u\n", opt_fwd[0], opt_fwd[1], opt_fwd[2],
+           opt_back[0], opt_back[1], opt_back[2]);
+    for (unsigned k = 0; k < 3; ++k)
+        require(opt_fwd[k] == 1 && opt_back[k] == 0, "shifted boundary coverage");
+    require(cubics == 463483 && left_edge == 1 && right_edge == 1 && shifted == 77245 &&
+                optimal == 111503 && rare == 1 && edge_refutations == 3 && late == 371 &&
+                short_miss == 3,
+            "incomplete variant search");
+    return checked != M || hard != 51 || failures != 1 || seeds != 380427 || min != 5034742 ||
+           closest != 0x403a18e3;
 }
