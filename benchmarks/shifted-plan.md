@@ -127,13 +127,13 @@ in all new arms. Precommit these changes and contrasts before timing.
 2. In `pivots` invert the key encoding on the 128 cutoffs once, so
    each query uses ordered floating comparisons without encoding the
    input. Keep the shuffles above. Retain any regression.
-3. In `fork` compare the three upper pivots in parallel to reduce
+3. In `upper` compare the three upper pivots in parallel to reduce
    dependent lookups at the cost of an extra comparison. Keep the
    shuffled integer table and the same lower levels.
 
 Pair `ordered` with `shuffled`, `twoheap` with `direct`, `direct` with
-`shuffled`, `shuffled` with `pivots`, `shuffled` with `fork`, `direct`
-with `pivots` and `direct` with `fork`. Primary comparisons are
+`shuffled`, `shuffled` with `pivots`, `shuffled` with `upper`, `direct`
+with `pivots` and `direct` with `upper`. Primary comparisons are
 `direct` versus `shuffled` at 64 and 256 queries and `shuffled` versus
 `pivots` at 262,144, separately per compiler. Include loss counts,
 the original controls, and changes of direction between compilers.
