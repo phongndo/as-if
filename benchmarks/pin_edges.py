@@ -6,8 +6,8 @@ from pathlib import Path
 
 import nv_q8 as q
 import pin_merge
+from nv_q8 import require
 from pin_merge import pin
-from state import require
 from trial import digest
 
 SOURCES = {

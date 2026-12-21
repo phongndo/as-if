@@ -10,12 +10,13 @@ import tempfile
 from pathlib import Path
 
 import nv_q8 as q
+from nv_q8 import require
 from nv_q8_direct import compiler
-from state import require
+from reference_import import references
 from trial import digest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "llvm"))
-import pin
+with references("llvm", "pin"):
+    import pin
 
 ARMS = ("ggml", "pack", "row", "merge")
 LIBRARIES = {n: Path(f"build/{n}.so") for n in ("nvpm", "nvpm-alt")}

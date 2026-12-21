@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 import unit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tools import ci
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+    from tools import ci
 
 
 def cpu(n, flags):

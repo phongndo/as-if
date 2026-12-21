@@ -6,19 +6,19 @@ import ctypes as ct
 import json
 import os
 import struct
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from paired_evidence import counters
+from reference_import import references
 from trial import Buffer, Session, digest
 
 if TYPE_CHECKING:
     from tests.inference import replay, schedules
 else:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests/inference"))
-    import replay
-    import schedules
+    with references("inference", "replay", "schedules"):
+        import replay
+        import schedules
 
 LIBS = (Path("build/bench-columns.so"), Path("build/bench-columns-alt.so"))
 REFERENCE = Path("build/smol-words")
@@ -201,6 +201,7 @@ def main():
                     ),
                     Path("benchmarks/clock.h"),
                     Path("benchmarks/trial.py"),
+                    Path("benchmarks/reference_import.py"),
                     Path("tests/inference/trace.c"),
                     Path("tests/inference/replay.py"),
                     Path("tests/inference/schedules.py"),

@@ -13,9 +13,22 @@ from pathlib import Path
 from unittest.mock import patch
 
 import nv_q8 as q
-from state import require
+from nv_q8 import require
 
-OPTIONS = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", "-fno-fast-math", "-ffp-contract=off", "-fno-lto", "-Ikernels", "-Ibenchmarks", "-march=znver5", "-fPIC"]
+OPTIONS = [
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-O3",
+    "-fno-fast-math",
+    "-ffp-contract=off",
+    "-fno-lto",
+    "-Ikernels",
+    "-Ibenchmarks",
+    "-march=znver5",
+    "-fPIC",
+]
 REMOVE = {
     "pack": "pack_matrix(w, tile, blocks);",
     "raw": "w += length;",

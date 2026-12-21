@@ -41,6 +41,8 @@ for name in ("record","test_record"):
         raise RuntimeError("shadowed "+name)
 if sys.path != before:
     raise RuntimeError("search path leaked")
+if {"state", "project", "pin", "schedules", "replay"} & sys.modules.keys():
+    raise RuntimeError("reference cache leaked")
 print("ok")
 """,
                     name,
@@ -69,6 +71,25 @@ else:
 """)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "rejected\n")
+
+    def test_failed_import(self):
+        result = isolated("""
+import sys
+from reference_import import references
+before = sys.path.copy()
+try:
+    with references("inference/inkling", "project", "state"):
+        import project
+        raise RuntimeError("interrupt discovery")
+except RuntimeError as exc:
+    if str(exc) != "interrupt discovery":
+        raise
+if sys.path != before or {"state", "project"} & sys.modules.keys():
+    raise RuntimeError("failed import not rolled back")
+print("restored")
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "restored\n")
 
 
 if __name__ == "__main__":

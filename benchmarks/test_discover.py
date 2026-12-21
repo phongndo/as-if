@@ -19,8 +19,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-from tools import discover
+with patch.object(sys, "path", [str(ROOT), *sys.path]):
+    from tools import discover
 
 GATES = """GATE 0.5 0x3f2b1c00 100001 0 0x3f3d244b 100001 0
 GATE 1.0 0x3f927d5d 100001 0 0x3fa3a4ba 100001 0

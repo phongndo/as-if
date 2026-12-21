@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 import nv_q8 as q
-from state import require
+from nv_q8 import require
 from trial import digest
 
 ARMS = ("ggml", "x86", "pack", "row", "raw")

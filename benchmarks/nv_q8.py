@@ -5,19 +5,26 @@ import ctypes as ct
 import hashlib
 import os
 import shutil
-import sys
 from pathlib import Path
 
 from paired_evidence import counters
+from reference_import import references
 from trial import Buffer, Session, digest
 
-sys.path.insert(
-    0, str(Path(__file__).resolve().parents[1] / "tests" / "inference" / "inkling")
-)
-import ggml_probe
-import q8_ref
-import test_q8
-from state import require
+with references(
+    "inference/inkling",
+    "ggml_probe",
+    "q8_ref",
+    "project",
+    "state",
+    "test_state",
+    "controls",
+    "test_q8",
+):
+    import ggml_probe
+    import q8_ref
+    import test_q8
+    from state import require
 
 SEEDS = {11: 12, 29: 14, 47: 17}
 ROWS = 2304
@@ -26,7 +33,15 @@ ARMS = ("ggml", "x86", "pack", "half", "lift")
 BACKEND = "4d3ca8ed63e17340d8bd2364b5819a5e6598d50960b5c801dc86ef382a56e857"
 BASE = "458a43fdf8ce14b2a6c1665cc8d044ae7e2f0d08f495a8ac78d7d9367949a78e"
 DRIVER = "benchmarks/nv_q8.py"
-ORACLES = ("q8_ref.py", "test_q8.py", "ggml_probe.py", "project.py")
+ORACLES = (
+    "q8_ref.py",
+    "test_q8.py",
+    "ggml_probe.py",
+    "project.py",
+    "state.py",
+    "test_state.py",
+    "controls.py",
+)
 LIBS = {name: Path(f"build/{name}.so") for name in LAYOUTS}
 PTR = ct.c_void_p
 SIZES = [ct.c_uint, ct.c_uint]
@@ -293,6 +308,7 @@ def artifacts(objects=("timer", *ARMS), extra=()):
                 "benchmarks/nv_q8_bench.h",
                 DRIVER,
                 "benchmarks/nv_q8.mk",
+                "benchmarks/reference_import.py",
                 "benchmarks/trial.py",
                 "benchmarks/nv-q8-plan.md",
                 "kernels/nv_q8.h",
