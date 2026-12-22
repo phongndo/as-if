@@ -27,3 +27,7 @@ import AsIfReal.Sech
 import AsIfReal.Cauchy
 import AsIfReal.Atan
 import AsIfReal.Atanpi
+import AsIfReal.Acos
+import AsIfReal.Acospi
+import AsIfReal.Asinpi
+import AsIfReal.LogNormPdf

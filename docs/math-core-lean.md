@@ -2,13 +2,14 @@
 
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
-The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
-all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **26 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
-`lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`, `eluf`,
-`sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`, `tanpif`, `asinf`,
-`atanf` and `atanpif`.** All 100 have a Lean definition generated from the C
-source, which is what a proof is about.
+The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **30
+of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
+`lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
+`eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
+`tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif` and
+`log_norm_pdf_f`.** All 100 have a Lean definition generated from the C source,
+which is what a proof is about.
 
 ## From C to Lean
 
@@ -82,6 +83,10 @@ steps.
 | [`asinf`](../real/AsIfReal/Asin.lean) | `\|x\| ≤ 1` | `Rounds (arcsin (real x)) (as_if_asinf_cr x)`, or `x` for a zero |
 | [`atanf`](../real/AsIfReal/Atan.lean) | finite `x` | `Rounds (arctan (real x)) (as_if_atanf_cr x)`, or `x` for a zero |
 | [`atanpif`](../real/AsIfReal/Atanpi.lean) | finite `x` | `Rounds (arctan (real x)/π) (as_if_atanpif_cr x)`, or `x` for a zero |
+| [`acosf`](../real/AsIfReal/Acos.lean) | `\|x\| ≤ 1` | `Nearest (arccos (real x)) (as_if_acosf_cr x)`, or +0 at 1 |
+| [`acospif`](../real/AsIfReal/Acospi.lean) | `\|x\| ≤ 1` | `Nearest (arccos (real x)/π) (as_if_acospif_cr x)`, or +0 at 1 |
+| [`asinpif`](../real/AsIfReal/Asinpi.lean) | `\|x\| ≤ 1` | `Rounds (arcsin (real x)/π) (as_if_asinpif_cr x)`, or `x` for a zero |
+| [`log_norm_pdf_f`](../real/AsIfReal/LogNormPdf.lean) | finite `x` | `Rounds (log (exp (-(real x^2/2))/√(2*π))) (as_if_log_norm_pdf_f_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

@@ -95,6 +95,13 @@ import AsIf.MathCore.AtanpiReject
 import AsIf.MathCore.CauchyReject
 import AsIf.MathCore.SechReject
 import AsIf.MathCore.SechTable
+import AsIf.MathCore.AcosAll
+import AsIf.MathCore.AcosReject
+import AsIf.MathCore.AcospiAll
+import AsIf.MathCore.AcospiReject
+import AsIf.MathCore.AsinpiAll
+import AsIf.MathCore.AsinpiReject
+import AsIf.MathCore.LogNormPdfReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
