@@ -136,6 +136,8 @@ evidence-records:
 	python3 -B tools/replay_radv.py --record-only
 	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl
 	python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl
+	python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
+	python3 -B benchmarks/exact_reduce_evidence.py
 
 agents:
 	python3 tools/worker.py check

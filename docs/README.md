@@ -81,6 +81,7 @@ extend to a whole model.
 |---|---|
 | [Ordered mean](ordered-mean.md) | When can a parallel RMSNorm sum replace a serial one? |
 | [LLVM pass](ordered-llvm.md) | The same idea as a compiler transformation |
+| [Sums of integers](exact-reduce.md) | When is a floating-point sum exact, so that its order is free? |
 | [Signed sums](ordered-sums.md) | Bounds when terms cancel |
 | [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |
 | [RMSNorm](rmsnorm.md), [LayerNorm](layernorm.md) | Normalization with a fixed order |
