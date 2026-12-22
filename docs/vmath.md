@@ -18,15 +18,16 @@ These kernels return the one correct result, rounded to nearest, for tanh, softp
 erf and gelu. Each is a single binary64 evaluation and one conversion to binary32. There
 is no test for difficult cases, no branch, no gather and no second path.
 
-**Result.** *pending*. **glibc's
-libmvec is faster**: *pending*. It rounds *pending* of these results wrongly,
-SLEEF u10 *pending* and the kernels none. All 2^32 inputs were compared with this repository's
-scalar core, for every kernel.
+**Result.** On 4,096 normal values tanh runs 2.64–2.65 times as fast as SLEEF's 1.0 ulp
+function with AVX2 and 2.57–2.58 times with AVX-512. **glibc's libmvec is faster still**: against it
+tanh reaches 0.74–0.75 and 0.49–0.51 of the speed. On uniform inputs libmvec rounds 6% of the
+results of tanh wrongly with AVX2 and 33% with AVX-512, SLEEF 0.08% and these kernels none. All
+2^32 inputs were compared with this repository's scalar core, for every kernel.
 
 Nothing in the method is new. Only its use for erf, cbrt, softplus and gelu was not found
 elsewhere. This repository already had [correct vector
 versions](math-core-cr.md#other-ports) of all five for AVX-512, which call scalar code for
-difficult lanes. Those are *pending* times as slow as these.
+difficult lanes. Those are 15 to 31 times, and for cbrt 1.11 times as slow as these.
 
 ## Why no rounding test is needed
 
@@ -108,35 +109,47 @@ all twelve. The [plan](../benchmarks/vmath-plan.md) was fixed first, and
 
 | Function | | ns per value | SLEEF u10 | SLEEF u35 | **libmvec** | glibc scalar |
 |---|---|---:|---:|---:|---:|---:|
-| tanh, **primary** | AVX2 | *pending* | *pending* | *pending* | *pending* | *pending* |
-| | AVX-512 | *pending* | *pending* | *pending* | *pending* | *pending* |
-| softplus | AVX2 | *pending* | *pending* | | *pending* | *pending* |
-| | AVX-512 | *pending* | *pending* | | *pending* | *pending* |
-| cbrt | AVX2 | *pending* | *pending* | *pending* | *pending* | *pending* |
-| | AVX-512 | *pending* | *pending* | *pending* | *pending* | *pending* |
-| erf | AVX2 | *pending* | *pending* | | *pending* | *pending* |
-| | AVX-512 | *pending* | *pending* | | *pending* | *pending* |
-| gelu | AVX2 | *pending* | *pending* | | *pending* | *pending* |
-| | AVX-512 | *pending* | *pending* | | *pending* | *pending* |
+| tanh, **primary** | AVX2 | 0.531–0.546 | 2.64–2.65 | 0.82 | **0.74–0.75** | 4.26–4.28 |
+| | AVX-512 | 0.280–0.293 | 2.57–2.58 | 0.79 | **0.49–0.51** | 8.08–8.11 |
+| softplus | AVX2 | 0.905–0.924 | 1.73 | | **0.81** | 4.64–4.66 |
+| | AVX-512 | 0.501–0.517 | 1.52–1.53 | | **0.78–0.79** | 8.37–8.42 |
+| cbrt | AVX2 | 0.593–0.607 | 2.30 | 0.97–0.98 | **0.99** | 4.11–4.23 |
+| | AVX-512 | 0.227–0.239 | 3.03–3.04 | 2.45–2.46 | **0.50–0.54** | 10.71–11.02 |
+| erf | AVX2 | 0.961–0.990 | 1.13–1.15 | | **0.28–0.29** | 2.48–2.53 |
+| | AVX-512 | 0.340–0.354 | 1.68–1.72 | | **0.79** | 7.01–7.10 |
+| gelu | AVX2 | 1.343–1.381 | 0.78 | | **0.25** | 4.18–4.27 |
+| | AVX-512 | 0.526–0.548 | 0.98–1.01 | | **0.58** | 10.67–10.83 |
 
 What the other results are worth, on uniform inputs over the working range:
 
 | Function | SLEEF u10 misrounds | SLEEF u35 | libmvec | largest error, SLEEF u10 and libmvec |
 |---|---:|---:|---:|---:|
-| tanh | *pending* | *pending* | *pending* | *pending* |
-| softplus, composed | *pending* | | *pending* | *pending* |
-| cbrt | *pending* | *pending* | *pending* | *pending* |
-| erf | *pending* | | *pending* | *pending* |
-| gelu, composed | *pending* | | *pending* | *pending* |
+| tanh | 0.08% | 7.9% | 6.0% (AVX2), 33.1% (AVX-512) | 1 and 1 |
+| softplus, composed | 14.2% | | 29.1% | 1 and 3 |
+| cbrt | 0% | 18.7% | 63.0% (AVX2), 33.2% (AVX-512) | 0 and 3 |
+| erf | 3.0% | | 23.5% (AVX2), 59.9% (AVX-512) | 1 and 4 |
+| gelu, composed | 53.6% | | 54.8% (AVX2), 59.6% (AVX-512) | 645,219 and 2,487,883 |
 
 No library has softplus or gelu, so those rows compose its functions in binary32 and most
 of their error comes from that. `1 + erf` cancels for negative `x`. With `erfc` SLEEF's
-gelu still misrounds *pending*, but by at most *pending* steps, and the kernel is *pending* times as
+gelu still misrounds 47.5%, but by at most 19 steps, and the kernel is 2.32–2.33 (AVX2) and 3.01–3.02 (AVX-512) times as
 fast.
 
-**Losses.** *pending*
+**Losses.** A comparison is lost if any of its twelve medians is below 0.95. The plan names all of
+the 105 lost ones among 369:
 
-**Rejected sessions.** *pending*
+- 76 of 90 against libmvec, down to 0.25. The others are cbrt with AVX2,
+  tanh and softplus on `special` inputs, and softplus in rows of 16 with AVX-512.
+- 17 against SLEEF's 3.5 ulp functions: tanh, 0.76 to 0.85, and cbrt in rows of 16 with AVX2, 0.90.
+- 7 against SLEEF u10, all of them gelu with AVX2, 0.74 to 0.86, where `1 + erf` is the shorter
+  formula. gelu gains there only on wider inputs.
+- 4 against the older core, for `subnormal` and `special` inputs, down to 0.36.
+- 1 against scalar glibc, gelu with AVX2 on subnormal inputs, 0.86.
+
+In four comparisons, all on subnormal inputs, a library's own time moved by more than 1.25 times
+between cells.
+
+**Rejected sessions.** None. Both sessions were accepted at the first try, at revision `e0c19173`.
 
 ## What was dropped
 
@@ -154,8 +167,8 @@ fast.
 - One machine and one compiler version were timed. Nothing was timed on Intel or Arm.
 - The fit cannot be moved to binary64 functions, whose inputs cannot be listed.
 - A changed table counts as wrong until all inputs were compared again.
-- On long arrays of normal numbers the repository's [older cbrt](cbrt.md) for AVX-512 is
-  faster than this one. It computes subnormal and special lanes one at a time.
+- In an exploratory run the repository's [older cbrt](cbrt.md) for AVX-512 was faster than this
+  one on long arrays of normal numbers. It computes subnormal and special lanes one at a time.
 
 ## Prior work
 

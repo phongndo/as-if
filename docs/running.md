@@ -112,6 +112,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Sums of integers](exact-reduce.md) | `make exact-reduce exact-reduce-extended`, and `make bench-reduce bench-knn` to compare outputs |
 | [Vector `fmod`](fmod.md) | `make frem`, and `python3 -B benchmarks/frem.py loops --check` to compare outputs |
 | [Vector distances](array-tile.md) | `python3 -B tests/kernels/array_tile.py kernel SRC` with DuckDB's sources, and `defects` and `duck` |
+| [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |
 | [Cube root](cbrt.md) | `make cbrt cbrt-all cbrt-ir cbrt-native` |

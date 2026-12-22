@@ -140,6 +140,7 @@ evidence-records:
 	python3 -B benchmarks/exact_reduce_evidence.py
 	python3 -B benchmarks/frem_evidence.py
 	python3 -B benchmarks/array_tile_evidence.py
+	python3 -B benchmarks/vmath_evidence.py
 
 agents:
 	python3 tools/worker.py check

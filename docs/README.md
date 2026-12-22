@@ -65,6 +65,7 @@ extend to a whole model.
 | [Two exp2 inputs](exp2-rounding.md) | How a binary64 reference hid two errors |
 | [Normal CDF](gaussian-rounding.md) | Certificates from rational approximations |
 | [Vector exponential](vector-exp.md) | Matching glibc's scalar `expf` in a vector |
+| [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | Correct rounding of every input in vectors, without a rounding test |
 | [Small-angle sinπ](tiny-sinpi.md) | How far one multiplication is enough |
 
 ## Error-free pairs

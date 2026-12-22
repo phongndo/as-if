@@ -13,7 +13,7 @@ from vmath import FUNCTIONS, ISAS, SEEDS, WORKLOADS, baselines
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "SET BY THE LEAD"
+REVISION = "e0c19173"
 PRIMARY = [(f"tanhf-{isa}-normal-4096x1", "sleef_u10") for isa in ISAS]
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 
