@@ -171,6 +171,7 @@ include benchmarks/hypot.mk
 include benchmarks/cbrt.mk
 include benchmarks/explog.mk
 include tests/oracle/targets.mk
+include tests/kernels/vmath/targets.mk
 include tests/training/targets.mk
 include tests/cross/targets.mk
 include benchmarks/staged.mk
@@ -187,6 +188,7 @@ include llvm/frem.mk
 include benchmarks/ordered.mk
 include benchmarks/exact_reduce.mk
 include benchmarks/frem.mk
+include benchmarks/vmath.mk
 include benchmarks/pin_merge.mk
 include benchmarks/nv_q8_scale.mk
 include benchmarks/nv_byte.mk

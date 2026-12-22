@@ -1,0 +1,30 @@
+{
+ "date": "2026-12-22",
+ "compiler": "clang version 23.1.5",
+ "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+ "sources": {
+  "kernels/x86_64/vmath_avx2.h": "e7033bd85c62b19c73848c4c0ccc44b17c8dcd67f912b99f9f1696219cb98bc6",
+  "kernels/x86_64/vmath_avx2.inc": "1e079ebde6728dcc7fc496693190963399446f013252d70b8b6d64eb173fb6d5",
+  "kernels/x86_64/vmath_avx512.h": "1da4f1537375ee235904100a457e29e2ae6f91bc9e92bf577325d653ca6ae7be",
+  "kernels/x86_64/vmath_avx512.inc": "456fca616960311485c3071cf1786536d712318405cb280fb0962ad7ef81c2f4",
+  "kernels/x86_64/math_core_cr.h": "3cae6cd2cd9eea84ef326b9473d1c1bae73915e61ea10dea990ec54ad7515544",
+  "tests/kernels/vmath/check.c": "e3df2b9462107c009c0e18f1dc36f86c9ead05a3c5fca419821063e628cdc66a",
+  "tests/kernels/vmath/functions.h": "f9c95fed2b4fd77e741700309e61182290a2895fb9960d7deaa9e221164001f7",
+  "tests/kernels/vmath/kernels.h": "a41867c132e3ea3a6ba17c352c73d79e3b21b481378e1737446d0a5f32db53e7",
+  "tests/oracle/candidate.c": "de28e70b7be1bab0b5661e5e641480b1d4d970c88580ec44d83836e4156a82fe",
+  "tests/oracle/functions.inc": "729dbe1f5a148eb66b39c179c2ff1e7e3e71e0ae8e3f64f5f2d04943e58b4719",
+  "tests/sweep_threads.h": "0cb912af64119a9da40704dccfa647e929caeaf806253fa19817708576b50bc9"
+ },
+ "results": [
+  "tanhf avx2 inputs=4294967296 wrong=0",
+  "softplusf avx2 inputs=4294967296 wrong=0",
+  "cbrtf avx2 inputs=4294967296 wrong=0",
+  "erff avx2 inputs=4294967296 wrong=0",
+  "geluf avx2 inputs=4294967296 wrong=0",
+  "tanhf avx512 inputs=4294967296 wrong=0",
+  "softplusf avx512 inputs=4294967296 wrong=0",
+  "cbrtf avx512 inputs=4294967296 wrong=0",
+  "erff avx512 inputs=4294967296 wrong=0",
+  "geluf avx512 inputs=4294967296 wrong=0"
+ ]
+}
