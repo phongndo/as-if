@@ -4,7 +4,7 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **2 of 100 are proved: `cbrtf` and `exp2f`.** All 100 have a Lean definition
+how. **5 of 100 are proved: `cbrtf`, `exp2f`, `expf`, `exp10f` and `rsqrtf`.** All 100 have a Lean definition
 generated from the C source, which is what a proof is about.
 
 ## From C to Lean
@@ -50,24 +50,30 @@ steps.
 - **Hypotheses.** None. The theorem covers subnormals, zeros, infinities and
   NaNs.
 
-## What is proved for `exp2f`
+## What is proved for the other functions
 
-[`exp2f_correct`](../real/AsIfReal/Exp2.lean) states that for every finite word `x`
-
-```lean
-Nearest ((2:ℝ)^(real x)) (as_if_exp2f_cr x)
-```
+| Function | For every | Theorem |
+| --- | --- | --- |
+| [`exp2f`](../real/AsIfReal/Exp2.lean) | finite `x` | `Nearest ((2:ℝ)^(real x)) (as_if_exp2f_cr x)` |
+| [`expf`](../real/AsIfReal/Exp.lean) | finite `x` | `Nearest (exp (real x)) (as_if_expf_cr x)` |
+| [`exp10f`](../real/AsIfReal/Exp10.lean) | finite `x` | `Nearest ((10:ℝ)^(real x)) (as_if_exp10f_cr x)` |
+| [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
   ties to even, with subnormal results and overflow to infinity. `Nearest.unique`
   proves that there is only one such word, and `Nearest.closest` that no other
   finite word is closer to `v`.
-- **`2^x`** is Mathlib's real power, and `real x` is the exact value of the word.
-- **Hypotheses.** Only that `x` is finite. `exp2f_special` covers the rest:
-  infinities, and that a NaN gives a NaN.
+- **The real functions** are those of Mathlib, and `real x` is the exact value of the word.
+- **Other inputs.** A second theorem per function, such as `expf_special`, covers the
+  rest of the 2³² words: infinities, that a NaN gives a NaN, and for `rsqrtf` both zeros
+  and negative numbers.
 
-Mathlib is needed for the real function only. [`real/`](../real/lakefile.toml) is a
+More than 40 functions of the math core share one exponential, `asif_exp_df_scaled`.
+[`exp_core`](../real/AsIfReal/ExpCore.lean) bounds its relative error against Mathlib's
+exponential for a double-word argument of size up to 2^7, for use in later proofs.
+
+Mathlib is needed for the real functions only. [`real/`](../real/lakefile.toml) is a
 separate package, so the main library still has no dependency.
 
 ## What these proofs do not cover
@@ -92,27 +98,31 @@ midpoint. The proofs split that into an error bound and a separation.
    midpoint than that bound, except on a short list of inputs. It evaluates a
    polynomial in many packed lanes of one large integer, so one kernel step handles
    thousands of inputs. For `cbrtf`, [`CbrtGap`](../AsIf/Float/CbrtGap.lean) uses the
-   cubic that decides the side. For `exp2f`, [`Sweep`](../AsIf/Float/Sweep.lean) uses
-   a Taylor polynomial with rational coefficients of any degree.
+   cubic that decides the side. For the others, [`Sweep`](../AsIf/Float/Sweep.lean) uses
+   Taylor polynomials with rational coefficients of any degree.
 3. **Exceptions.** The kernel runs the whole program on the listed inputs: 414 for
-   `cbrtf` and [598 reduced arguments](../AsIf/MathCore/Exp2Grid.lean) for `exp2f`.
+   `cbrtf`, [598 reduced arguments](../AsIf/MathCore/Exp2Grid.lean) for `exp2f` and 69
+   for `rsqrtf`. `expf` and `exp10f` have thousands, which take most of their time.
    How a list was found does not matter: an input missing from it makes step 2
    fail.
 4. **Exponents.** The exponent scales the result. [`Cut`](../AsIf/MathCore/Cut.lean)
    carries the comparison from one binade to all of them, subnormal results
    included.
-5. **The real function.** For `exp2f`, Mathlib bounds the distance from the
-   polynomial to 2^x by 2^-80, which is far below the separation.
+5. **The real function.** For the exponentials, Mathlib bounds the distance from the
+   polynomial to the function, for `exp2f` by 2^-80, which is far below the separation.
 
 The C code of `exp2f` looks up 14 inputs in a table, because the arithmetic alone
 rounds them wrong. The proof confirms that: for one of them,
 [`hard_input_is_wrong`](../AsIf/MathCore/Exp2Reject.lean) shows the wrong side, and
-`selected_entry` proves all 14 table results.
+`selected_entry` proves all 14 table results. For `expf`, `hard_inputs_are_wrong` shows
+the same for every table entry. For `exp10f` one of the 27 entries,
+[`0xc2349e35`](../AsIf/MathCore/Exp10Reject.lean), is not needed: the arithmetic is
+right there.
 
 The kernel evaluates all of this. `native_decide` is not used, so the compiler
 of Lean is not trusted. The long computations are in
-[`CbrtCases`](../AsIf/Float/CbrtCases.lean), [`Exp2Cells`](../AsIf/MathCore/Exp2Cells.lean)
-and `Exp2Binades{Low,High}`, which take minutes on one thread. The kernel keeps every
+[`CbrtCases`](../AsIf/Float/CbrtCases.lean), [`Exp2Cells`](../AsIf/MathCore/Exp2Cells.lean),
+`Exp2Binades{Low,High}` and the modules named `Sweep`, which take minutes on one thread. The kernel keeps every
 number of a computation until its theorem is checked, so each theorem there covers a
 few runs only. Joined into one theorem per module, they needed 22 to 30 GiB and did not
 build on the 32 GB host.
@@ -127,8 +137,8 @@ make oracle-lean-source    # compares the generated definitions with the C sourc
 make oracle-lean-core      # runs them against the compiled C code
 ```
 
-[`CbrtReject`](../AsIf/Float/CbrtReject.lean) and
-[`Exp2Reject`](../AsIf/MathCore/Exp2Reject.lean) prove that the checks fail when an
+Each function has a module named `Reject`, such as
+[`Exp2Reject`](../AsIf/MathCore/Exp2Reject.lean). They prove that the checks fail when an
 exception is missing, when an error term is dropped, when a constant is wrong, or
 when a table result is one unit off. [`mutations.py`](../tests/mutations.py) edits the C function, a
 generated table and two operations.

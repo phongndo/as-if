@@ -56,6 +56,11 @@ import AsIf.MathCore.Exp2Agree
 import AsIf.MathCore.Exp2Right
 import AsIf.MathCore.Exp2Main
 import AsIf.MathCore.Exp2Reject
+import AsIf.MathCore.RsqrtMain
+import AsIf.MathCore.RsqrtReject
+import AsIf.MathCore.Exp10Reject
+import AsIf.MathCore.Exp10Table
+import AsIf.MathCore.ExpTableRuns
 import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
 import AsIf.Optimizations.Residual3
