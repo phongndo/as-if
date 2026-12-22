@@ -102,11 +102,12 @@ static const struct {
   const char *name;
   Totals (*run)(int, uint32_t);
 } table[] = {
+#define ENTRY(name) {#name, run<at_##name>},
 #ifdef ONLY // One function, for a control built from an altered header.
-#define NAMED(name) {#name, run<at_##name>},
-    NAMED(ONLY)
+#define EXPANDED(name) ENTRY(name)
+    EXPANDED(ONLY)
 #else
-#define FUNCTION(name) {#name, run<at_##name>},
+#define FUNCTION(name) ENTRY(name)
 #include "functions.inc"
 #undef FUNCTION
 #endif
