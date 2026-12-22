@@ -1,0 +1,103 @@
+diff --git a/extension/core_functions/include/core_functions/array_kernels.hpp b/extension/core_functions/include/core_functions/array_kernels.hpp
+--- a/extension/core_functions/include/core_functions/array_kernels.hpp
++++ b/extension/core_functions/include/core_functions/array_kernels.hpp
+@@ -8,23 +8,52 @@ namespace duckdb {
+ //-------------------------------------------------------------------------
+ // Folding Operations
+ //-------------------------------------------------------------------------
++// Sixteen partial sums, as in DuckDB pull request 28386. Results differ from the serial sum.
++static constexpr idx_t ARRAY_FOLD_LANES = 16;
++struct ProductTerm {
++	template <class TYPE>
++	static TYPE Term(const TYPE x, const TYPE y) {
++		return x * y;
++	}
++};
++struct SquaredDifferenceTerm {
++	template <class TYPE>
++	static TYPE Term(const TYPE x, const TYPE y) {
++		const auto diff = x - y;
++		return diff * diff;
++	}
++};
++template <class OP, class TYPE>
++static TYPE ArrayFoldSum(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
++	TYPE result = 0;
++	if (count < ARRAY_FOLD_LANES) {
++		for (idx_t i = 0; i < count; i++) {
++			result += OP::Term(lhs_data[i], rhs_data[i]);
++		}
++		return result;
++	}
++	TYPE lanes[ARRAY_FOLD_LANES] = {};
++	idx_t i = 0;
++	for (; i + ARRAY_FOLD_LANES <= count; i += ARRAY_FOLD_LANES) {
++		for (idx_t lane = 0; lane < ARRAY_FOLD_LANES; lane++) {
++			lanes[lane] += OP::Term(lhs_data[i + lane], rhs_data[i + lane]);
++		}
++	}
++	for (idx_t lane = 0; lane < ARRAY_FOLD_LANES; lane++) {
++		result += lanes[lane];
++	}
++	for (; i < count; i++) {
++		result += OP::Term(lhs_data[i], rhs_data[i]);
++	}
++	return result;
++}
++
+ struct InnerProductOp {
+ 	static constexpr bool ALLOW_EMPTY = true;
+ 
+ 	template <class TYPE>
+ 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
+-		TYPE result = 0;
+-
+-		auto lhs_ptr = lhs_data;
+-		auto rhs_ptr = rhs_data;
+-
+-		for (idx_t i = 0; i < count; i++) {
+-			const auto x = *lhs_ptr++;
+-			const auto y = *rhs_ptr++;
+-			result += x * y;
+-		}
+-
+-		return result;
++		return ArrayFoldSum<ProductTerm>(lhs_data, rhs_data, count);
+ 	}
+ };
+ 
+@@ -42,6 +71,13 @@ struct CosineSimilarityOp {
+ 
+ 	template <class TYPE>
+ 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
++		if (count >= ARRAY_FOLD_LANES) {
++			const TYPE product = ArrayFoldSum<ProductTerm>(lhs_data, rhs_data, count);
++			const TYPE lhs_norm = ArrayFoldSum<ProductTerm>(lhs_data, lhs_data, count);
++			const TYPE rhs_norm = ArrayFoldSum<ProductTerm>(rhs_data, rhs_data, count);
++			const auto cosine = product / std::sqrt(lhs_norm * rhs_norm);
++			return std::max(static_cast<TYPE>(-1.0), std::min(cosine, static_cast<TYPE>(1.0)));
++		}
+ 		TYPE distance = 0;
+ 		TYPE norm_l = 0;
+ 		TYPE norm_r = 0;
+@@ -76,19 +112,7 @@ struct DistanceSquaredOp {
+ 
+ 	template <class TYPE>
+ 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
+-		TYPE distance = 0;
+-
+-		auto l_ptr = lhs_data;
+-		auto r_ptr = rhs_data;
+-
+-		for (idx_t i = 0; i < count; i++) {
+-			const auto x = *l_ptr++;
+-			const auto y = *r_ptr++;
+-			const auto diff = x - y;
+-			distance += diff * diff;
+-		}
+-
+-		return distance;
++		return ArrayFoldSum<SquaredDifferenceTerm>(lhs_data, rhs_data, count);
+ 	}
+ };
+ 
