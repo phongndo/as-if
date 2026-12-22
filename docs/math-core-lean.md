@@ -4,8 +4,8 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **11 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `log2f`, `logf`,
-`log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
+how. **12 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `expm1f`, `log2f`,
+`logf`, `log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
 source, which is what a proof is about.
 
 ## From C to Lean
@@ -58,6 +58,7 @@ steps.
 | [`exp2f`](../real/AsIfReal/Exp2.lean) | finite `x` | `Nearest ((2:ℝ)^(real x)) (as_if_exp2f_cr x)` |
 | [`expf`](../real/AsIfReal/Exp.lean) | finite `x` | `Nearest (exp (real x)) (as_if_expf_cr x)` |
 | [`exp10f`](../real/AsIfReal/Exp10.lean) | finite `x` | `Nearest ((10:ℝ)^(real x)) (as_if_exp10f_cr x)` |
+| [`expm1f`](../real/AsIfReal/Expm1.lean) | finite `x` | `Rounds (exp (real x) - 1) (as_if_expm1f_cr x)`, or `x` for a zero |
 | [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
 | [`log2f`](../real/AsIfReal/Log2.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 2 (real x)) (as_if_log2f_cr x)` |
 | [`logf`](../real/AsIfReal/Logf.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (log (real x)) (as_if_logf_cr x)` |

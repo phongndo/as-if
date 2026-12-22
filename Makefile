@@ -51,7 +51,8 @@ proof-real: proof
 	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" AsIfReal.Nearest AsIfReal.Exp2 \
 		AsIfReal.ExpCore AsIfReal.Exp AsIfReal.Exp10 AsIfReal.Rsqrt \
 		AsIfReal.Pi AsIfReal.Sinpi AsIfReal.Cospi AsIfReal.Tanpi \
-		AsIfReal.LogTools AsIfReal.Log2 AsIfReal.Logf AsIfReal.Log10
+		AsIfReal.LogTools AsIfReal.Log2 AsIfReal.Logf AsIfReal.Log10 \
+		AsIfReal.Expm1
 
 build:
 	mkdir -p $@
