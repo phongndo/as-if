@@ -110,6 +110,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | The same for the other passes, with z3 or Bitwuzla | the same with `refine_passes.py`. `--solver bitwuzla` selects the second solver, and `--only REGEX` some queries |
 | [Lowering faults in LLVM](compiler-audit.md) | `make llvm-lowering math-contracts` |
 | [Sums of integers](exact-reduce.md) | `make exact-reduce exact-reduce-extended`, and `make bench-reduce bench-knn` to compare outputs |
+| [Vector `fmod`](fmod.md) | `make frem`, and `python3 -B benchmarks/frem.py loops --check` to compare outputs |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |
 | [Cube root](cbrt.md) | `make cbrt cbrt-all cbrt-ir cbrt-native` |
