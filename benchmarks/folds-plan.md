@@ -8,6 +8,12 @@ upload, as the [procedure](#procedure) requires, and the runtime was released. N
 second machine was tried. The binaries passed their byte checks on z, but z was busy
 then, so its times are not reported.
 
+**Second attempt, planned on 2026-12-21 before it ran.** The maintainer approved
+running the same four binaries on the host of a Colab GPU runtime that is up for
+another job, if that host is Intel with AVX-512F. The GPU stays idle meanwhile. The
+rest of this plan is unchanged: the first machine that qualifies gets one run, and
+that run is reported whatever it shows.
+
 ## Question
 
 Nearly every ratio in this repository comes from one Zen 5 machine. Do the

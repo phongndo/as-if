@@ -78,6 +78,12 @@ BATCHES = {
         "tests/colab/direct.py",
     ],
     "cubic": CUBIC,
+    "math-core": [
+        "kernels/x86_64/math_core_cr.h",
+        "tests/oracle/functions.inc",
+        "tests/colab/math_core.cu",
+        "tests/colab/math_core.py",
+    ],
     "pilot": CUDA,
     "jax": JAX,
     "qwen": QWEN,
