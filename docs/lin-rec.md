@@ -55,6 +55,12 @@ above. If that element is poison, the loop still keeps `s1` clean, but `poison *
 is poison. So the block freezes the loaded vector for such a state. The pass once
 missed this too. No test on real numbers can show it. Alive2 did, on a whole loop.
 
+A state may also forget the one before, as in `b[i] = x; s = a[i]`. Its matrix is zero, and
+the shift-and-add steps would carry poison from one lane to the next through a product with
+zero. The pass once took such loops. A review found it, and the pass now declines them.
+Our whole-loop queries had proved them, because the passes that flatten a loop for Alive2
+fold a product with zero first. Alive2 refutes the step alone.
+
 The proof covers the arithmetic and the addresses, not poison and not the C++ of the
 pass.
 
@@ -96,9 +102,9 @@ and stores carry no alias metadata, so later passes know less about them, never 
 | Check | Covers | Does not cover |
 |---|---|---|
 | [Lean](../AsIf/Optimizations/LinRec.lean) | Every matrix, width, block and input. Both forms of the overlap test | The C++ of the pass |
-| `make lin-rec` | 45 loops, 6,000 runs each with input and output anywhere in one buffer between unreadable pages, random loops, 23 shapes that must be declined, 12 loops that must keep their assembly | Other IR shapes. It is a sample |
-| Alive2, [86 queries](../tests/llvm/evidence/lin-rec-refine.jsonl) | The IR of whole loops of a few iterations on bytes and 16-bit words, four lanes, with poison and one undefined element. One block with any overlap is proved for all of them. 63 proved, 15 **unknown** at the time limit, 8 planted defects refuted | More than one block with overlap, wider words, several undefined elements |
-| [Planted defects](../tests/mutations.py) | Seven in the pass, three of which it once had, all caught | |
+| `make lin-rec` | 45 loops, 6,000 runs each with input and output anywhere in one buffer between unreadable pages, random loops, 25 shapes that must be declined, 12 loops that must keep their assembly | Other IR shapes. It is a sample |
+| Alive2, [86 queries](../tests/llvm/evidence/lin-rec-refine.jsonl) | The IR of whole loops of a few iterations on bytes and 16-bit words, four lanes, with poison and one undefined element. One block with any overlap is proved for all of them. 63 proved, 15 **unknown** at the time limit, 8 planted defects refuted | More than one block with overlap, wider words, several undefined elements. An error that LLVM's simplification removes: it runs before the query |
+| [Planted defects](../tests/mutations.py) | Eight in the pass, four of which it once had, all caught | |
 
 ## What the pass leaves on the table
 

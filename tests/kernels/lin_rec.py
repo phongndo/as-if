@@ -164,14 +164,14 @@ HEAD = "@f(ptr %a, ptr %b, i64 noundef %n, i32 %z) {"
 STORE = "  %q = getelementptr inbounds i32, ptr %b, i64 %i\n  store i32 {}, ptr %q, align 4\n  %next = add"
 
 
-def transformed(ir):
+def transformed(ir, name="as-if-lin-rec"):
     # The cost test needs a processor with vector multiplication.
-    return run("opt", f"-load-pass-plugin={PLUGIN}", "-passes=as-if-lin-rec", "-verify-each",
+    return run("opt", f"-load-pass-plugin={PLUGIN}", f"-passes={name}", "-verify-each",
                "-mtriple=x86_64-unknown-linux-gnu", "-mcpu=znver5", "-S", "-", data=ir)  # fmt: skip
 
 
-def changed(ir):
-    return "linrec.body:" in transformed(ir)
+def changed(ir, *name):
+    return "linrec.body:" in transformed(ir, *name)
 
 
 def controls():
@@ -239,11 +239,19 @@ def controls():
         "phi i32 [ %sum, %body ]\n  ret", "phi i32 [ %u, %body ]\n  ret"
     )
     require("freeze <" in transformed(late), "poison spreads to another state")
+    # A state that forgets the last one. A scan would carry poison to the next lane
+    # through a product with zero. The small pass ignores the price of a block.
+    small = "as-if-lin-rec-small"
+    require(changed(scan, small), "the small pass declined a scan")
+    forget = IR.replace("[ %sum, %body ]", "[ %x, %body ]")
+    for value in ("%x", "%s"):
+        ir = forget.replace("  %next = add", STORE.format(value))
+        require(not changed(ir, small), f"a forgotten state is scanned: {value}")
     space = IR.replace("ptr %a,", "ptr addrspace(1) %a,").replace(
         "ptr %p,", "ptr addrspace(1) %p,"
     )
     require(space != IR and not changed(space), "accepted another address space")
-    print(f"IR: {len(accept) + 2} accepted, {len(decline) + 3} declined")
+    print(f"IR: {len(accept) + 2} accepted, {len(decline) + 5} declined")
 
 
 # Stock LLVM vectorizes all of these, so the pass must not change one instruction.

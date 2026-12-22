@@ -153,6 +153,13 @@ DEFECTS = [
         "E = Wide;",
     ),
     Defect(
+        "linrec-forget",
+        "lin-rec",
+        "llvm/LinRec.cpp",
+        "P.A[0][0].isZero() || ",
+        "",
+    ),
+    Defect(
         "linrec-resume",
         "lin-rec",
         "llvm/LinRec.cpp",

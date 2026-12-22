@@ -321,7 +321,9 @@ std::optional<Plan> inspect(Loop &L, ScalarEvolution &SE) {
     // Other loads may see what the store wrote, but nothing uses them.
     Value *V = P.Store->getValueOperand();
     P.Exclusive = V == P.States[0];
-    if (P.States.size() != 1 || P.Loads.size() > 1 ||
+    // A state that forgets the last one is clean even if that was poison. The
+    // scan would multiply it by zero, and poison * 0 is poison.
+    if (P.States.size() != 1 || P.A[0][0].isZero() || P.Loads.size() > 1 ||
         (!P.Exclusive && V != P.States[0]->getIncomingValueForBlock(Body)) ||
         (!P.Loads.empty() &&
          DL.getTypeStoreSize(P.Loads[0]->getType()) != P.W / 8))

@@ -1,9 +1,9 @@
 """Ask Alive2 whether whole loops from LinRec refine their source.
 
 The pass runs with blocks of four elements. Trip counts are constants, so stock
-LLVM passes can flatten both loops before the query. Input and output may
-overlap in any way. Every planted defect must be refuted. A timeout is unknown,
-not a pass.
+LLVM passes can flatten both loops before the query. Those passes also simplify,
+so a query cannot see an error that they remove. Input and output may overlap in
+any way. Every planted defect must be refuted. A timeout is unknown, not a pass.
 
 Alive2 lets the function's memory hold poison but never undef. So some queries
 take the elements as arguments and store them in a local array first, so there
