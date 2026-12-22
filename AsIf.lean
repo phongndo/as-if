@@ -65,6 +65,10 @@ import AsIf.MathCore.Expm1Far
 import AsIf.MathCore.Expm1Reject
 import AsIf.MathCore.Expm1Table
 import AsIf.MathCore.EluReject
+import AsIf.MathCore.SinhFar
+import AsIf.MathCore.SinhReject
+import AsIf.MathCore.SinhTable
+import AsIf.MathCore.SinhTopPoints
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

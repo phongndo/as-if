@@ -14,3 +14,4 @@ import AsIfReal.Logf
 import AsIfReal.Log10
 import AsIfReal.Expm1
 import AsIfReal.Elu
+import AsIfReal.Sinh
