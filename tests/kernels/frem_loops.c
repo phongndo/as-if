@@ -1,4 +1,5 @@
-// Loops with fmod, built with and without the pass and without errno.
+// Loops with fmod, built with and without the pass.
+#include <errno.h>
 #include <math.h>
 #include <stddef.h>
 #ifndef REAL
@@ -33,4 +34,14 @@ __attribute__((minsize)) void F(keep_small)(ARGS) { EACH y[i] = FMOD(x[i], d[i])
 void F(keep_strict)(ARGS) {
 #pragma STDC FENV_ACCESS ON
     EACH y[i] = FMOD(x[i], d[i]);
+}
+
+// These may see errno during the loop, so they stay when fmod sets it.
+void F(errno_alias)(REAL *y, const REAL *x, const int *k, size_t n) {
+    EACH y[i] = FMOD(x[i], (REAL)k[i]);
+}
+int F(errno_read)(ARGS) {
+    int seen = 0;
+    EACH { y[i] = FMOD(x[i], d[i]); seen += errno == EDOM; }
+    return seen;
 }

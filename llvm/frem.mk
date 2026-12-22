@@ -13,6 +13,7 @@ frem-shapes: $(FREM_PASS)
 	python3 -BO tests/kernels/frem.py shapes
 # Runs code with FMA and AVX-512.
 frem: frem-shapes
+	python3 -BO tests/kernels/frem.py pairs x86-64
 	python3 -BO tests/kernels/frem.py pairs x86-64-v3
 	python3 -BO tests/kernels/frem.py pairs x86-64-v4
 	python3 -BO tests/kernels/frem.py half x86-64-v4

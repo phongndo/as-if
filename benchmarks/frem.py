@@ -17,14 +17,21 @@ BUILD = Path("build")
 FRESH = BUILD / "fresh-frem"
 SEEDS = (11, 29, 47)
 LOOP_LIBS = [BUILD / "bench-frem.so", BUILD / "bench-frem-alt.so"]
-LEVELS = {"avx2": 0, "znver5": 1}
+LEVELS = {"sse2": 0, "avx2": 1, "znver5": 2}
 ARMS = {"stock": 0, "pass": 1, "sleef": 2, "gcc": 3}
 TYPES = {"f32": 0, "f64": 1}
-KINDS = ("small", "below", "million", "huge", "mixed")
+KINDS = ("small", "below", "million", "large", "huge", "mixed", "invalid")
 LENGTHS = (3, 4, 8, 16, 31, 64, 1024, 65536)
 DUCK = BUILD / "duckdb"
 DUCK_ARMS = ("stock", "pass", "sleef", "gcc")
-DUCK_LIBS = [DUCK / f"duck-{a}{alt}.so" for alt in ("", "-alt") for a in DUCK_ARMS]
+# Plain x86-64, as released binaries are built, and x86-64-v3.
+DUCK_TARGETS = ("v1", "v3")
+DUCK_LIBS = [
+    DUCK / t / f"duck-{t}-{a}{alt}.so"
+    for t in DUCK_TARGETS
+    for alt in ("", "-alt")
+    for a in DUCK_ARMS
+]
 ROWS = 5_000_000
 
 
@@ -35,7 +42,8 @@ def loop_cells():
             for loop in ("take_two", "take_one", "take_wrap"):
                 for n in LENGTHS:
                     for kind in KINDS if loop == "take_two" else KINDS[:1]:
-                        for base in ("stock", "sleef"):
+                        # SLEEF returns NaNs of another sign.
+                        for base in ("stock", "sleef")[: 1 if kind == "invalid" else 2]:
                             yield loop, level, real, n, kind, base
             yield "take_two", level, real, 1024, "small", "gcc"
             for n in (16, 1024):
@@ -224,7 +232,7 @@ def duck_checks(copies):
     SLEEF's fmod has a limited range, so its differences are only counted.
     """
     want = None
-    for path in copies.values():
+    for path in copies:
         db = Duck(path)
         db.columns("SELECT setseed(0.25)")
         for statement in CHECKS.split(";"):
@@ -253,10 +261,10 @@ def duck_checks(copies):
     )
 
 
-def duck(session, copies, alt, seed, rows):
+def duck(session, copies, target, alt, seed, rows):
     arms = {}
     for arm in DUCK_ARMS:
-        db = arms[arm] = Duck(copies[f"duck-{arm}{alt}", seed])
+        db = arms[arm] = Duck(copies[f"duck-{target}-{arm}{alt}", seed])
         db.columns(f"SELECT setseed({seed / 100})")
         db.columns(TABLE.format(rows=rows))
     out = Buffer(8)
@@ -267,7 +275,7 @@ def duck(session, copies, alt, seed, rows):
                 session,
                 f"bench-duck{alt}",
                 seed,
-                name,
+                f"{target}-{name}",
                 digest(f"{query} {rows} {seed}".encode()),
                 want,
                 out,
@@ -324,10 +332,10 @@ def main():
     if a.out:
         session = Session(a.out, a.cpu, list(copies.values()), a.exploratory)
         session.metadata["artifacts"] = {
-            f.name: digest(f.read_bytes())
+            str(f.relative_to(BUILD)): digest(f.read_bytes())
             for f in [BUILD / "FRem.so", BUILD / "FRemSleef.so",
                       *sorted(BUILD.glob("frem-*.o") if a.suite == "loops"
-                              else DUCK.glob("ops-*.o"))]
+                              else DUCK.glob("*/ops-*.o"))]
         }  # fmt: skip
     if a.suite == "loops":
         for path in libs:
@@ -337,10 +345,13 @@ def main():
                     loop(session, lib, path.stem, seed, cell)
     else:
         if not session:
-            duck_checks({k: v for k, v in copies.items() if k[1] == SEEDS[0]})
-        for alt in ("", "-alt"):
-            for seed in SEEDS:
-                duck(session, copies, alt, seed, ROWS if session else 100_000)
+            duck_checks([v for k, v in copies.items() if k[1] == SEEDS[0]])
+        for target in DUCK_TARGETS:
+            for alt in ("", "-alt"):
+                for seed in SEEDS:
+                    duck(
+                        session, copies, target, alt, seed, ROWS if session else 100_000
+                    )
     if session:
         session.finish()
     else:

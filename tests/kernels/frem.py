@@ -1,10 +1,11 @@
 """Check the FRem pass: loops it takes or leaves, freezes, and every result.
 
-shapes  reads IR. A taken loop has fused steps, and a kept one equals stock IR.
+shapes  reads IR. A taken loop divides vectors, and a kept one equals stock IR.
         Each operand of a taken remainder is used only through freeze, so an
         undefined operand has one value in the whole step.
-pairs   compares binary32 and binary64 with libm on drawn pairs.
-half    compares every pair of binary16 words.
+pairs   compares binary32 and binary64 with libm on drawn pairs, with and
+        without errno.
+half    compares every pair of binary16 words, for either form of the step.
 """
 
 import argparse
@@ -16,7 +17,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PLUGIN = Path("build/FRem.so").resolve()
 WARN = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
-BUILD = ["clang", "-O3", "-fno-fast-math", "-fno-math-errno", "-fno-lto", *WARN]
+BUILD = ["clang", "-O3", "-fno-fast-math", "-fno-lto", *WARN]
+ERRNO = {"errno": "-fmath-errno", "pure": "-fno-math-errno"}
+FLUSH = "-fdenormal-fp-math=preserve-sign"
 TIDY = "function(instcombine<no-verify-fixpoint>,simplifycfg)"
 VECTOR = "function(loop-vectorize)"
 
@@ -46,8 +49,8 @@ def functions(ir):
     return found
 
 
-def loops(target, kind, plugin):
-    extra = [f"-fpass-plugin={PLUGIN}"] if plugin else []
+def loops(target, kind, mode, plugin, *extra):
+    extra = [ERRNO[mode], *extra, *([f"-fpass-plugin={PLUGIN}"] if plugin else [])]
     # clang warns that it ignores FENV_ACCESS on some targets.
     ir = run(*BUILD, f"-march={target}", f"-DREAL={kind}", *extra, "-S", "-emit-llvm",
              HERE / "frem_loops.c", "-o", "-")  # fmt: skip
@@ -81,50 +84,67 @@ def frozen(ir):
 
 
 def shapes():
+    taken = kept = 0
     for kind in ("float", "double"):
-        for target in ("x86-64-v3", "x86-64-v4"):
-            stock, ours = loops(target, kind, False), loops(target, kind, True)
-            require(set(stock) < set(ours), "functions")
-            for name, body in stock.items():
-                fused = len(re.findall(r"call <\d+ x \w+> @llvm\.fma\.", ours[name]))
-                if name.startswith("take"):
-                    require(fused >= 3, f"{target} {kind} {name}: not taken")
-                else:
-                    require(ours[name] == body, f"{target} {kind} {name}: changed")
-        # Without FMA the step would call fma for each element.
-        stock, ours = loops("x86-64", kind, False), loops("x86-64", kind, True)
-        require(stock == ours, "x86-64: changed")
+        for target in ("x86-64", "x86-64-v3", "x86-64-v4"):
+            for mode in ERRNO:
+                stock = loops(target, kind, mode, False)
+                ours = loops(target, kind, mode, True)
+                require(set(stock) < set(ours), "functions")
+                for name, body in stock.items():
+                    where = f"{target} {kind} {mode} {name}"
+                    if name == "errno_read" and mode == "pure":
+                        continue  # Either way is right.
+                    # LLVM's cost model leaves this one scalar.
+                    dear = (target, kind, mode) == ("x86-64", "double", "errno")
+                    if (
+                        name.startswith("take")
+                        and not (name == "take_some" and dear)
+                        or (name == "errno_alias" and mode == "pure")
+                    ):
+                        require("fdiv <" in ours[name], f"{where}: not taken")
+                        fused = "@llvm.fma." in ours[name]
+                        require(fused == (target != "x86-64"), f"{where}: other step")
+                        taken += 1
+                    else:
+                        require(ours[name] == body, f"{where}: changed")
+                        kept += 1
+        # The step would flush subnormal remainders that libm keeps.
+        stock, ours = (
+            loops("x86-64-v3", kind, "pure", p, FLUSH) for p in (False, True)
+        )
+        require(stock == ours, "changed a loop that flushes subnormals")
     ir = opt((HERE / "frem_half.ll").read_text(), f"as-if-frem-mark-half,{VECTOR}",
              "-force-vector-width=16", "-mcpu=x86-64-v4")  # fmt: skip
     calls = frozen(ir)
     require(calls >= 2, "no vector remainder to check")
-    print(
-        f"IR: 4 loops taken, 5 kept, 9 kept without FMA; {calls} calls freeze their operands"
-    )
+    print(f"IR: {taken} loops taken, {kept} kept; {calls} calls freeze their operands")
 
 
 def pairs(target, out):
     for single in ([], ["-DSINGLE"]):
-        real = f"-DREAL={'float' if single else 'double'}"
-        march = f"-march={target}"
-        run(*BUILD, march, real, f"-fpass-plugin={PLUGIN}", "-c",
-            HERE / "frem_loops.c", "-o", out / "loops.o")  # fmt: skip
-        # The reference must stay a call to libm.
-        run("clang", "-O2", "-fno-builtin", *WARN, *single, HERE / "frem_pairs.c",
-            out / "loops.o", "-lm", "-o", out / "pairs")  # fmt: skip
-        print(f"{target} {run(out / 'pairs').strip()}")
+        for mode, errno in ERRNO.items():
+            real = f"-DREAL={'float' if single else 'double'}"
+            run(*BUILD, errno, f"-march={target}", real, f"-fpass-plugin={PLUGIN}",
+                "-c", HERE / "frem_loops.c", "-o", out / "loops.o")  # fmt: skip
+            # The reference must stay a call to libm.
+            check = ["-DERRNO"] if mode == "errno" else []
+            run("clang", "-O2", "-fno-builtin", *WARN, *single, *check, HERE / "frem_pairs.c",
+                out / "loops.o", "-lm", "-o", out / "pairs")  # fmt: skip
+            print(f"{target} {mode} {run(out / 'pairs').strip()}")
 
 
 def half(target, out):
-    ir = opt((HERE / "frem_half.ll").read_text(),
-             f"as-if-frem-mark-half,{VECTOR},{TIDY},as-if-frem-lower,{TIDY}",
-             "-force-vector-width=16", f"-mcpu={target}")  # fmt: skip
-    (out / "half.ll").write_text(ir)
     march = f"-march={target}"
-    run("clang", "-O2", *WARN, march, "-c", out / "half.ll", "-o", out / "half.o")
-    run("clang", "-O2", *WARN, march, HERE / "frem_half.c", out / "half.o", "-lm",
-        "-lpthread", "-o", out / "half")  # fmt: skip
-    print(f"{target} {run(out / 'half').strip()}")
+    for lower in ("as-if-frem-lower", "as-if-frem-lower-split"):
+        ir = opt((HERE / "frem_half.ll").read_text(),
+                 f"as-if-frem-mark-half,{VECTOR},{TIDY},{lower},{TIDY}",
+                 "-force-vector-width=16", f"-mcpu={target}")  # fmt: skip
+        (out / "half.ll").write_text(ir)
+        run("clang", "-O2", *WARN, march, "-c", out / "half.ll", "-o", out / "half.o")
+        run("clang", "-O2", *WARN, march, HERE / "frem_half.c", out / "half.o", "-lm",
+            "-lpthread", "-o", out / "half")  # fmt: skip
+        print(f"{target} {lower} {run(out / 'half').strip()}")
 
 
 def main():
