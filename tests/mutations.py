@@ -398,7 +398,9 @@ def main():
         for d in chosen:
             print(f"{d.name}: {d.target} on {d.path}")
         return
-    Path("build").mkdir(exist_ok=True)
+    # A fresh clone has neither.
+    for folder in ("build", ".local"):
+        Path(folder).mkdir(exist_ok=True)
     survived = []
     # Outside build, which is itself copied.
     with (
