@@ -1,15 +1,18 @@
 """Time ExactReduce on reduction kernels and on whole sqlite-vec queries.
 
-See exact-reduce-v2-plan.md. --check compares every output without timing.
+See exact-reduce-v3-plan.md. --check compares every output without timing.
 """
 
 import argparse
 import ctypes as ct
+import os
+import shutil
 from pathlib import Path
 
 from trial import Buffer, Session, digest
 
 BUILD = Path("build")
+FRESH = BUILD / "fresh"
 SEEDS = (11, 29, 47)
 KERNEL_LIBS = [BUILD / "bench-reduce.so", BUILD / "bench-reduce-alt.so"]
 LEVELS = {"sse2": 0, "avx2": 1, "znver5": 2}
@@ -164,6 +167,27 @@ def run(session, label, seed, name, source, want, out, base, measure, units):
         )
 
 
+def fresh(paths):
+    """Copy each library once per seed.
+
+    The physical pages of a loaded file can cost an instruction-cache miss on
+    every call. They stay with the file, so one file repeats the accident in
+    every process. Returns {(stem, seed): path}.
+    """
+    shutil.rmtree(FRESH, ignore_errors=True)
+    FRESH.mkdir()
+    copies = {}
+    for path in paths:
+        for seed in SEEDS:
+            to = FRESH / f"{path.stem}-s{seed}.so"
+            with to.open("xb") as f:
+                f.write(path.read_bytes())
+                f.flush()
+                os.fsync(f.fileno())
+            copies[path.stem, seed] = to
+    return copies
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("suite", choices=("kernels", "knn"))
@@ -175,9 +199,10 @@ def main():
     if a.check == bool(a.out) or (a.out and a.cpu is None):
         p.error("use --check, or --out with --cpu")
     libs = KERNEL_LIBS if a.suite == "kernels" else KNN_LIBS
+    copies = fresh(libs)
     session = None
     if a.out:
-        session = Session(a.out, a.cpu, libs, a.exploratory)
+        session = Session(a.out, a.cpu, list(copies.values()), a.exploratory)
         session.metadata["artifacts"] = {
             f.name: digest(f.read_bytes())
             for f in [BUILD / "ExactReduce.so", *sorted(BUILD.glob(
@@ -185,18 +210,20 @@ def main():
         }  # fmt: skip
     if a.suite == "kernels":
         for path in libs:
-            lib = bind_kernels(path)
             for seed in SEEDS:
+                lib = bind_kernels(copies[path.stem, seed])
                 for cell in kernel_cells():
                     kernel(session, lib, path.stem, seed, cell)
     else:
         for alt in ("", "-alt"):
-            tables = {
-                (level, build): bind_query(BUILD / f"bench-knn-{build}-{level}{alt}.so")
-                for level in KNN_LEVELS
-                for build in KNN_BUILDS
-            }
             for seed in SEEDS:
+                tables = {
+                    (level, build): bind_query(
+                        copies[f"bench-knn-{build}-{level}{alt}", seed]
+                    )
+                    for level in KNN_LEVELS
+                    for build in KNN_BUILDS
+                }
                 for cell in KNN_CELLS:
                     query(session, tables, alt, seed, cell)
     if session:

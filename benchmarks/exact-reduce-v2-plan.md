@@ -1,6 +1,7 @@
 # Integer-valued reductions: second plan
 
-Written on 2026-12-21, before the runs. The [first plan](exact-reduce-plan.md) still
+Written on 2026-12-21, before the runs. The [third plan](exact-reduce-v3-plan.md)
+repeats these sessions with another driver. The [first plan](exact-reduce-plan.md) still
 describes the question, builds, queries and protocol. This page says what changed.
 
 **Why a second plan.** The first sessions met the primary criterion, and one loop broke
