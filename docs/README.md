@@ -46,7 +46,7 @@ extend to a whole model.
 | [Cube roots](cbrt.md) | Comparisons and values of `cbrt` |
 | [Exponentials and logarithms](explog.md) | Preimages of monotone functions |
 | [Activation gates](actgate.md) | Comparisons of sigmoid, tanh, erf and SiLU with a constant |
-| [Undefined values](refinement.md) | Whether the root and quotient folds refine LLVM IR for undef and poison |
+| [Undefined values](refinement.md) | Whether the passes refine LLVM IR for undef and poison |
 | [LLVM pass audit](compiler-audit.md) | Where the passes or LLVM's lowering went wrong |
 | [LLVM `freeze` report](upstream/llvm-bf16-freeze.md) | Why LLVM changes a frozen BF16 value, as a draft issue |
 | [Image quantization](evidence.md) | The earlier divisor-257 workload |

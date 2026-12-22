@@ -17,7 +17,7 @@ need jj.
 
 `nix develop .#cross` adds QEMU for the [cross-CPU probes](#cross-cpu-probes).
 `nix develop .#oracle` holds only the compilers, FLINT and MPFR.
-`nix develop .#alive` adds Alive2 for the [undefined-value check](refinement.md).
+`nix develop .#alive` adds Alive2 and Bitwuzla for the [undefined-value check](refinement.md).
 
 ## Quick checks
 
@@ -107,6 +107,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Single rounding](bfone.md) | `make bfone-census bfone-precision bfone-replay bfone-shapes bfone-native bfone-isa` |
 | BF16 packing and loads | `make bfloat-pack bfloat-load` |
 | [Undefined values](refinement.md), an hour on 14 cores | `make plugin`, then `nix develop .#alive --command python3 -B tests/llvm/refine.py --seconds 600` |
+| The same for the other passes, with z3 or Bitwuzla | the same with `refine_passes.py`. `--solver bitwuzla` selects the second solver, and `--only REGEX` some queries |
 | [Lowering faults in LLVM](compiler-audit.md) | `make llvm-lowering math-contracts` |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |

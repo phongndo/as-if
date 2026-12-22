@@ -10,7 +10,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from roots import FORMATS, PLUGIN, PREDS, recover_words
+from roots import FORMATS, PLUGIN, PREDS, frozen, recover_words
 
 WIDE = {
     "half": (FORMATS[2], "half"),
@@ -608,6 +608,7 @@ def check(stem):
             result != ty("i1", n)
             or params != f"{arg} %x, {arg} %y"
             or body.count(" = freeze ") != (1 + use_fma) * int(not defined)
+            or (use_fma and frozen(body) == defined)
         ):
             raise ValueError(name)
         e = parse(f, n, body, words)

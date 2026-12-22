@@ -9,7 +9,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from roots import FORMATS, PLUGIN, PREDS
+from roots import FORMATS, PLUGIN, PREDS, frozen
 
 
 def emit(f, body):
@@ -155,7 +155,8 @@ def main():
     corrupt = 0
     for name, ty, body in funcs:
         f, p, gt, inclusive, inv = specs[name]
-        if f.ty != ty:
+        # The names that end in 1 have noundef inputs.
+        if f.ty != ty or frozen(body) == name.endswith("_1"):
             raise ValueError(name)
         args = " ".join(str(x).lower() for x in (gt, inclusive, inv))
         lean.append(f"""-- {name}

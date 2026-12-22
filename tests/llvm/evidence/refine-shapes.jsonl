@@ -1,0 +1,24 @@
+{"query": "root half olt 2 vector strict", "verdict": "incorrect", "seconds": 29.9}
+{"query": "divide half ogt 1 vector inclusive", "verdict": "incorrect", "seconds": 44.4}
+{"query": "root half olt 2 both iterations strict", "verdict": "incorrect", "seconds": 5.4}
+{"query": "divide half ogt 1 both iterations inclusive", "verdict": "incorrect", "seconds": 23.0}
+{"query": "root half olt 2 shared strict", "verdict": "incorrect", "seconds": 5.0}
+{"query": "divide half ogt 1 shared inclusive", "verdict": "incorrect", "seconds": 3.1}
+{"query": "root float olt 2 vector strict", "verdict": "timeout", "seconds": 810.0}
+{"query": "divide float ogt 1 vector inclusive", "verdict": "incorrect", "seconds": 431.3}
+{"query": "root float olt 2 both iterations strict", "verdict": "incorrect", "seconds": 210.4}
+{"query": "divide float ogt 1 both iterations inclusive", "verdict": "incorrect", "seconds": 89.6}
+{"query": "root float olt 2 shared strict", "verdict": "incorrect", "seconds": 272.0}
+{"query": "divide float ogt 1 shared inclusive", "verdict": "incorrect", "seconds": 25.7}
+{"query": "root bfloat olt 2 noundef strict", "verdict": "incorrect", "seconds": 1.6}
+{"query": "divide bfloat ogt 1 scalar inclusive", "verdict": "incorrect", "seconds": 23.9}
+{"query": "root double olt 2 scalar strict", "verdict": "timeout", "seconds": 400.4}
+{"query": "divide double ogt 1 scalar inclusive", "verdict": "timeout", "seconds": 810.0}
+{"query": "root half olt 2 both iterations", "verdict": "correct", "seconds": 1.4}
+{"query": "root half oeq 2 both iterations", "verdict": "correct", "seconds": 1.6}
+{"query": "root half uge 2 both iterations", "verdict": "correct", "seconds": 1.5}
+{"query": "divide half ogt 1 both iterations", "verdict": "correct", "seconds": 362.2}
+{"query": "root float olt 2 both iterations", "verdict": "correct", "seconds": 60.0}
+{"query": "root float oeq 2 both iterations", "verdict": "correct", "seconds": 79.9}
+{"query": "root float uge 2 both iterations", "verdict": "correct", "seconds": 76.2}
+{"query": "divide float ogt 1 both iterations", "verdict": "timeout", "seconds": 410.3}

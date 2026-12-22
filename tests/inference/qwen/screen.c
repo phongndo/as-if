@@ -75,10 +75,34 @@ finish:
     return rc;
 }
 
+/* The kernels must refuse 0 and 4097 columns themselves. The bound is a literal here,
+ * because run() reads the same constant as they do. From 16384 columns on, the 32-bit
+ * lanes of head_inner overflow. */
+static int refuses_width(void) {
+    static uint16_t words[4097];
+    static int8_t codes[4097];
+    static HeadQuery q;
+    for (int over = 0; over < 2; ++over) {
+        size_t n = over ? 4097 : 0, order[1];
+        HeadRow row = {1, 0, 0};
+        HeadScore upper[1];
+        HeadChoice choice;
+        HeadSearch found;
+        if (head_pack(words, n, codes, &row) || head_query(words, n, &q) ||
+            head_choose(words, codes, &row, 1, n, &q, upper, &choice) ||
+            head_first(words, codes, &row, 1, n, &q, upper, order, &found)) return 0;
+    }
+    return 1;
+}
+
 /* Compare all decoded lattice integers and both rejected domains with a
  * representation-independent checker. The external square probes are
  * restricted to the same [0,2^124] interval as the implementation. */
 static int components(void) {
+    if (!refuses_width()) {
+        fprintf(stderr, "accepted 0 or 4097 columns\n");
+        return 1;
+    }
     for (int part = 0; part < 2; ++part)
         for (uint32_t i = 0; i <= UINT16_MAX; ++i) {
             int64_t v;

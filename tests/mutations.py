@@ -18,9 +18,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
-# A static assertion is a check. Any other complaint of the compiler is not.
+# A static assertion is a check. Any other complaint of the compiler is not. Lean reports
+# a false statement in the same format, and that is a check too, but bad syntax is not.
 REJECTED = re.compile(
-    r"^\S+:\d+:\d+: (?:fatal )?error: (?!static assertion)", re.MULTILINE
+    r"^(?!\S+\.lean:)\S+:\d+:\d+: (?:fatal )?error: (?!static assertion)"
+    r"|^(?:error: )?\S+\.lean:\d+:\d+: (?:error(?:\([^)]*\))?: )?"
+    r"(?:unexpected|expected|[Uu]nknown|[Ii]nvalid)",
+    re.MULTILINE,
 )
 
 
@@ -184,6 +188,14 @@ DEFECTS = [
         "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800001#32]",
         "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800000#32]",
     ),
+    # A proof about the generated definition must fail when one word of it is wrong.
+    Defect(
+        "exp2-lean-proof",
+        "proof",
+        "AsIf/MathCore/Source.lean",
+        "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800001#32]",
+        "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800000#32]",
+    ),
     Defect(
         "core-lean-round",
         "oracle-lean-core",
@@ -262,6 +274,44 @@ DEFECTS = [
         "kernels/x86_64/hypot.h",
         "strict_tie = ((rb & 1u) == 0u);",
         "strict_tie = true;",
+    ),
+    # The header promises exact scores up to 4096 columns and must refuse more.
+    Defect(
+        "head-width",
+        "head-test",
+        "kernels/head.h",
+        "HEAD_MAX_COLS = 4096",
+        "HEAD_MAX_COLS = 16384",
+    ),
+    # A NaN score may not pass as sorted.
+    Defect(
+        "nms-order",
+        "nms-guards",
+        "experiments/nms/order.h",
+        "_CMP_GE_OQ",
+        "_CMP_NLT_UQ",
+    ),
+    # Constants of the staged and lifted roots, and the answer for a zero input
+    Defect(
+        "staged-bias",
+        "staged-root",
+        "kernels/x86_64/up_inverse.h",
+        "0x1.4p-48f",
+        "0x1p-48f",
+    ),
+    Defect(
+        "lift-exponent",
+        "lift-root",
+        "kernels/x86_64/lift_root.h",
+        "75 << 23",
+        "74 << 23",
+    ),
+    Defect(
+        "late-zero",
+        "up-inverse-native",
+        "llvm/UpInverse.h",
+        "0x00800611",
+        "0x00800511",
     ),
     # The reproducer of an LLVM defect must notice when the defect is gone.
     Defect(

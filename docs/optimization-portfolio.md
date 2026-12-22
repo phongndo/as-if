@@ -25,7 +25,7 @@ blocks adoption. The [ranked table](#ranked-candidates) is at the end.
 * **Proved:** the [square-root rule](root.md) and the [quotient rules](divide.md)
   hold for every input word, including NaNs and both zeros. Generated IR
   expressions are checked in Lean. Alive2 proves [poison and undef](refinement.md)
-  safe for both folds up to binary32. Matching and code generation are not proved.
+  safe for the root fold, and for `x/y` against 1 and ½. Matching and code generation are not proved.
 * **Baseline:** the same loop IR, vectorized by LLVM.
 
 | Case | Baseline → candidate, ns per element | Ratio |

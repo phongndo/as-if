@@ -1,0 +1,494 @@
+{"query": "as-if-cuts half 0 div-root oeq scalar", "verdict": "correct", "seconds": 3.1}
+{"query": "as-if-cuts half 0 div-root olt scalar", "verdict": "correct", "seconds": 7.5}
+{"query": "as-if-cuts half 0 div-root one scalar", "verdict": "correct", "seconds": 4.7}
+{"query": "as-if-cuts half 0 div-root ule scalar", "verdict": "correct", "seconds": 6.2}
+{"query": "as-if-cuts half 1 div-root oeq scalar", "verdict": "correct", "seconds": 4.2}
+{"query": "as-if-cuts half 1 div-root olt scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts half 1 div-root one scalar", "verdict": "correct", "seconds": 4.1}
+{"query": "as-if-cuts half 1 div-root ule scalar", "verdict": "correct", "seconds": 4.6}
+{"query": "as-if-cuts half 2 mul-sub oeq scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts half 2 mul-sub olt scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 2 mul-sub one scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 2 mul-sub ule scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts half 3 fma oeq scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts half 3 fma olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts half 3 fma one scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts half 3 fma ule scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 4 add-root oeq scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts half 4 add-root olt scalar", "verdict": "correct", "seconds": 2.9}
+{"query": "as-if-cuts half 4 add-root one scalar", "verdict": "correct", "seconds": 2.1}
+{"query": "as-if-cuts half 4 add-root ule scalar", "verdict": "correct", "seconds": 5.0}
+{"query": "as-if-cuts half 5 add-mul-div-root oeq scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts half 5 add-mul-div-root olt scalar", "verdict": "correct", "seconds": 1.0}
+{"query": "as-if-cuts half 5 add-mul-div-root one scalar", "verdict": "correct", "seconds": 4.0}
+{"query": "as-if-cuts half 5 add-mul-div-root ule scalar", "verdict": "correct", "seconds": 4.3}
+{"query": "as-if-cuts half 6 sub oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 6 sub olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts half 6 sub one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 6 sub ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 7 fma oeq scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 7 fma olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts half 7 fma one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts half 7 fma ule scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts half 8 mul oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 8 mul olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 8 mul one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 8 mul ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 9 mul oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 9 mul olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 9 mul one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 9 mul ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 10 div oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 10 div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 10 div one scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 10 div ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 11 div oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts half 11 div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 11 div one scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 11 div ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 12 div oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 12 div olt scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 12 div one scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 12 div ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 13 sub-div-add oeq scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts half 13 sub-div-add olt scalar", "verdict": "correct", "seconds": 1.4}
+{"query": "as-if-cuts half 13 sub-div-add one scalar", "verdict": "correct", "seconds": 2.6}
+{"query": "as-if-cuts half 13 sub-div-add ule scalar", "verdict": "correct", "seconds": 1.2}
+{"query": "as-if-cuts half 14 root-mul-sub-root oeq scalar", "verdict": "correct", "seconds": 15.4}
+{"query": "as-if-cuts half 14 root-mul-sub-root olt scalar", "verdict": "correct", "seconds": 20.6}
+{"query": "as-if-cuts half 14 root-mul-sub-root one scalar", "verdict": "correct", "seconds": 31.5}
+{"query": "as-if-cuts half 14 root-mul-sub-root ule scalar", "verdict": "correct", "seconds": 26.0}
+{"query": "as-if-cuts half 15 add-root-fma oeq scalar", "verdict": "correct", "seconds": 1.8}
+{"query": "as-if-cuts half 15 add-root-fma olt scalar", "verdict": "correct", "seconds": 3.2}
+{"query": "as-if-cuts half 15 add-root-fma one scalar", "verdict": "correct", "seconds": 3.6}
+{"query": "as-if-cuts half 15 add-root-fma ule scalar", "verdict": "correct", "seconds": 1.3}
+{"query": "as-if-cuts half 16 mul-root oeq scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 16 mul-root olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 16 mul-root one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts half 16 mul-root ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts half 17 sub-div oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 17 sub-div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts half 17 sub-div one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts half 17 sub-div ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts half 18 fma oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts half 18 fma olt scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 18 fma one scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts half 18 fma ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 0 div-root oeq scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts bfloat 0 div-root olt scalar", "verdict": "correct", "seconds": 1.8}
+{"query": "as-if-cuts bfloat 0 div-root one scalar", "verdict": "correct", "seconds": 1.4}
+{"query": "as-if-cuts bfloat 0 div-root ule scalar", "verdict": "correct", "seconds": 1.6}
+{"query": "as-if-cuts bfloat 1 div-root oeq scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts bfloat 1 div-root olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 1 div-root one scalar", "verdict": "correct", "seconds": 1.1}
+{"query": "as-if-cuts bfloat 1 div-root ule scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts bfloat 2 mul-sub oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 2 mul-sub olt scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 2 mul-sub one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 2 mul-sub ule scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 3 fma oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 3 fma olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 3 fma one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 3 fma ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 4 add-root oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 4 add-root olt scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts bfloat 4 add-root one scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts bfloat 4 add-root ule scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts bfloat 5 add-mul-div-root oeq scalar", "verdict": "correct", "seconds": 1.0}
+{"query": "as-if-cuts bfloat 5 add-mul-div-root olt scalar", "verdict": "correct", "seconds": 1.0}
+{"query": "as-if-cuts bfloat 5 add-mul-div-root one scalar", "verdict": "correct", "seconds": 2.2}
+{"query": "as-if-cuts bfloat 5 add-mul-div-root ule scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts bfloat 6 sub oeq scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 6 sub olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 6 sub one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 6 sub ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 7 fma oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 7 fma olt scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 7 fma one scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 7 fma ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 8 mul oeq scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 8 mul olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 8 mul one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 8 mul ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 9 mul oeq scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 9 mul olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 9 mul one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 9 mul ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 10 div oeq scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 10 div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 10 div one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 10 div ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 11 div oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 11 div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 11 div one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 11 div ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 12 div oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 12 div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 12 div one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 12 div ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 13 sub-div-add oeq scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts bfloat 13 sub-div-add olt scalar", "verdict": "correct", "seconds": 1.4}
+{"query": "as-if-cuts bfloat 13 sub-div-add one scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts bfloat 13 sub-div-add ule scalar", "verdict": "correct", "seconds": 1.1}
+{"query": "as-if-cuts bfloat 14 root-mul-sub-root oeq scalar", "verdict": "correct", "seconds": 2.0}
+{"query": "as-if-cuts bfloat 14 root-mul-sub-root olt scalar", "verdict": "correct", "seconds": 5.7}
+{"query": "as-if-cuts bfloat 14 root-mul-sub-root one scalar", "verdict": "correct", "seconds": 6.5}
+{"query": "as-if-cuts bfloat 14 root-mul-sub-root ule scalar", "verdict": "correct", "seconds": 4.9}
+{"query": "as-if-cuts bfloat 15 add-root-fma oeq scalar", "verdict": "correct", "seconds": 0.9}
+{"query": "as-if-cuts bfloat 15 add-root-fma olt scalar", "verdict": "correct", "seconds": 0.9}
+{"query": "as-if-cuts bfloat 15 add-root-fma one scalar", "verdict": "correct", "seconds": 1.9}
+{"query": "as-if-cuts bfloat 15 add-root-fma ule scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts bfloat 16 mul-root oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 16 mul-root olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 16 mul-root one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 16 mul-root ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 17 sub-div oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts bfloat 17 sub-div olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 17 sub-div one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 17 sub-div ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts bfloat 18 fma oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 18 fma olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 18 fma one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 18 fma ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 19 fma oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts bfloat 19 fma olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 19 fma one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts bfloat 19 fma ule scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts float 0 div-root oeq scalar", "verdict": "correct", "seconds": 17.9}
+{"query": "as-if-cuts float 0 div-root olt scalar", "verdict": "timeout", "seconds": 60.1}
+{"query": "as-if-cuts float 0 div-root one scalar", "verdict": "correct", "seconds": 41.3}
+{"query": "as-if-cuts float 0 div-root ule scalar", "verdict": "timeout", "seconds": 60.1}
+{"query": "as-if-cuts float 1 div-root oeq scalar", "verdict": "correct", "seconds": 32.4}
+{"query": "as-if-cuts float 1 div-root olt scalar", "verdict": "correct", "seconds": 7.8}
+{"query": "as-if-cuts float 1 div-root one scalar", "verdict": "correct", "seconds": 29.9}
+{"query": "as-if-cuts float 1 div-root ule scalar", "verdict": "correct", "seconds": 40.3}
+{"query": "as-if-cuts float 2 mul-sub oeq scalar", "verdict": "correct", "seconds": 0.9}
+{"query": "as-if-cuts float 2 mul-sub olt scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 2 mul-sub one scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 2 mul-sub ule scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts float 3 fma oeq scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts float 3 fma olt scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts float 3 fma one scalar", "verdict": "correct", "seconds": 1.2}
+{"query": "as-if-cuts float 3 fma ule scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 4 add-root oeq scalar", "verdict": "correct", "seconds": 10.7}
+{"query": "as-if-cuts float 4 add-root olt scalar", "verdict": "correct", "seconds": 25.7}
+{"query": "as-if-cuts float 4 add-root one scalar", "verdict": "correct", "seconds": 17.1}
+{"query": "as-if-cuts float 4 add-root ule scalar", "verdict": "correct", "seconds": 40.5}
+{"query": "as-if-cuts float 5 add-mul-div-root oeq scalar", "verdict": "correct", "seconds": 21.1}
+{"query": "as-if-cuts float 5 add-mul-div-root olt scalar", "verdict": "correct", "seconds": 38.1}
+{"query": "as-if-cuts float 5 add-mul-div-root one scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts float 5 add-mul-div-root ule scalar", "verdict": "timeout", "seconds": 60.4}
+{"query": "as-if-cuts float 6 sub oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 6 sub olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts float 6 sub one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 6 sub ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 7 fma oeq scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 7 fma olt scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 7 fma one scalar", "verdict": "correct", "seconds": 0.9}
+{"query": "as-if-cuts float 7 fma ule scalar", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts float 8 mul oeq scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 8 mul olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 8 mul one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 8 mul ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 9 mul oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts float 9 mul olt scalar", "verdict": "correct", "seconds": 0.8}
+{"query": "as-if-cuts float 9 mul one scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts float 9 mul ule scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts float 10 div oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts float 10 div olt scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts float 10 div one scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts float 10 div ule scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts float 11 div oeq scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts float 11 div olt scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts float 11 div one scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts float 11 div ule scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts float 12 div oeq scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts float 12 div olt scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts float 12 div one scalar", "verdict": "correct", "seconds": 0.5}
+{"query": "as-if-cuts float 12 div ule scalar", "verdict": "correct", "seconds": 0.6}
+{"query": "as-if-cuts float 13 sub-div-add oeq scalar", "verdict": "correct", "seconds": 7.1}
+{"query": "as-if-cuts float 13 sub-div-add olt scalar", "verdict": "correct", "seconds": 5.5}
+{"query": "as-if-cuts float 13 sub-div-add one scalar", "verdict": "correct", "seconds": 12.4}
+{"query": "as-if-cuts float 13 sub-div-add ule scalar", "verdict": "correct", "seconds": 10.9}
+{"query": "as-if-cuts float 14 root-mul-sub-root oeq scalar", "verdict": "timeout", "seconds": 74.2}
+{"query": "as-if-cuts float 14 root-mul-sub-root olt scalar", "verdict": "timeout", "seconds": 74.3}
+{"query": "as-if-cuts float 14 root-mul-sub-root one scalar", "verdict": "timeout", "seconds": 73.9}
+{"query": "as-if-cuts float 14 root-mul-sub-root ule scalar", "verdict": "timeout", "seconds": 73.6}
+{"query": "as-if-cuts float 15 add-root-fma oeq scalar", "verdict": "timeout", "seconds": 61.4}
+{"query": "as-if-cuts float 15 add-root-fma olt scalar", "verdict": "correct", "seconds": 42.0}
+{"query": "as-if-cuts float 15 add-root-fma one scalar", "verdict": "correct", "seconds": 34.8}
+{"query": "as-if-cuts float 15 add-root-fma ule scalar", "verdict": "correct", "seconds": 6.7}
+{"query": "as-if-cuts float 16 mul-root oeq scalar", "verdict": "correct", "seconds": 3.0}
+{"query": "as-if-cuts float 16 mul-root olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 16 mul-root one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts float 16 mul-root ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts float 17 sub-div oeq scalar", "verdict": "correct", "seconds": 1.8}
+{"query": "as-if-cuts float 17 sub-div olt scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts float 17 sub-div one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts float 17 sub-div ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts double 0 div-root oeq scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 0 div-root olt scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 0 div-root one scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 0 div-root ule scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 1 div-root oeq scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 1 div-root olt scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 1 div-root one scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 1 div-root ule scalar", "verdict": "timeout", "seconds": 60.5}
+{"query": "as-if-cuts double 2 mul-sub oeq scalar", "verdict": "correct", "seconds": 2.8}
+{"query": "as-if-cuts double 2 mul-sub olt scalar", "verdict": "correct", "seconds": 3.4}
+{"query": "as-if-cuts double 2 mul-sub one scalar", "verdict": "correct", "seconds": 4.4}
+{"query": "as-if-cuts double 2 mul-sub ule scalar", "verdict": "correct", "seconds": 2.3}
+{"query": "as-if-cuts double 3 fma oeq scalar", "verdict": "correct", "seconds": 2.9}
+{"query": "as-if-cuts double 3 fma olt scalar", "verdict": "correct", "seconds": 1.7}
+{"query": "as-if-cuts double 3 fma one scalar", "verdict": "correct", "seconds": 4.7}
+{"query": "as-if-cuts double 3 fma ule scalar", "verdict": "correct", "seconds": 3.0}
+{"query": "as-if-cuts double 4 add-root oeq scalar", "verdict": "timeout", "seconds": 60.4}
+{"query": "as-if-cuts double 4 add-root olt scalar", "verdict": "timeout", "seconds": 60.2}
+{"query": "as-if-cuts double 4 add-root one scalar", "verdict": "timeout", "seconds": 60.3}
+{"query": "as-if-cuts double 4 add-root ule scalar", "verdict": "timeout", "seconds": 60.2}
+{"query": "as-if-cuts double 5 add-mul-div-root oeq scalar", "verdict": "timeout", "seconds": 61.7}
+{"query": "as-if-cuts double 5 add-mul-div-root olt scalar", "verdict": "timeout", "seconds": 61.8}
+{"query": "as-if-cuts double 5 add-mul-div-root one scalar", "verdict": "timeout", "seconds": 61.8}
+{"query": "as-if-cuts double 5 add-mul-div-root ule scalar", "verdict": "timeout", "seconds": 61.7}
+{"query": "as-if-cuts double 6 sub oeq scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts double 6 sub olt scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts double 6 sub one scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts double 6 sub ule scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts double 7 fma oeq scalar", "verdict": "correct", "seconds": 2.7}
+{"query": "as-if-cuts double 7 fma olt scalar", "verdict": "correct", "seconds": 2.2}
+{"query": "as-if-cuts double 7 fma one scalar", "verdict": "correct", "seconds": 2.5}
+{"query": "as-if-cuts double 7 fma ule scalar", "verdict": "correct", "seconds": 2.6}
+{"query": "as-if-cuts double 8 mul oeq scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts double 8 mul olt scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts double 8 mul one scalar", "verdict": "correct", "seconds": 0.4}
+{"query": "as-if-cuts double 8 mul ule scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts double 9 mul oeq scalar", "verdict": "correct", "seconds": 1.2}
+{"query": "as-if-cuts double 9 mul olt scalar", "verdict": "correct", "seconds": 3.1}
+{"query": "as-if-cuts double 9 mul one scalar", "verdict": "correct", "seconds": 3.1}
+{"query": "as-if-cuts double 9 mul ule scalar", "verdict": "correct", "seconds": 2.2}
+{"query": "as-if-cuts double 10 div oeq scalar", "verdict": "correct", "seconds": 1.1}
+{"query": "as-if-cuts double 10 div olt scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts double 10 div one scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts double 10 div ule scalar", "verdict": "correct", "seconds": 1.7}
+{"query": "as-if-cuts double 11 div oeq scalar", "verdict": "correct", "seconds": 2.8}
+{"query": "as-if-cuts double 11 div olt scalar", "verdict": "correct", "seconds": 1.5}
+{"query": "as-if-cuts double 11 div one scalar", "verdict": "correct", "seconds": 1.8}
+{"query": "as-if-cuts double 11 div ule scalar", "verdict": "correct", "seconds": 2.3}
+{"query": "as-if-cuts double 12 div oeq scalar", "verdict": "correct", "seconds": 1.3}
+{"query": "as-if-cuts double 12 div olt scalar", "verdict": "correct", "seconds": 3.8}
+{"query": "as-if-cuts double 12 div one scalar", "verdict": "correct", "seconds": 2.3}
+{"query": "as-if-cuts double 12 div ule scalar", "verdict": "correct", "seconds": 3.9}
+{"query": "as-if-cuts double 13 sub-div-add oeq scalar", "verdict": "correct", "seconds": 40.4}
+{"query": "as-if-cuts double 13 sub-div-add olt scalar", "verdict": "timeout", "seconds": 61.5}
+{"query": "as-if-cuts double 13 sub-div-add one scalar", "verdict": "timeout", "seconds": 61.5}
+{"query": "as-if-cuts double 13 sub-div-add ule scalar", "verdict": "correct", "seconds": 55.7}
+{"query": "as-if-cuts double 14 root-mul-sub-root oeq scalar", "verdict": "timeout", "seconds": 120.4}
+{"query": "as-if-cuts double 14 root-mul-sub-root olt scalar", "verdict": "timeout", "seconds": 120.4}
+{"query": "as-if-cuts double 14 root-mul-sub-root one scalar", "verdict": "timeout", "seconds": 120.4}
+{"query": "as-if-cuts double 14 root-mul-sub-root ule scalar", "verdict": "timeout", "seconds": 120.4}
+{"query": "as-if-cuts double 15 add-root-fma oeq scalar", "verdict": "timeout", "seconds": 77.5}
+{"query": "as-if-cuts double 15 add-root-fma olt scalar", "verdict": "timeout", "seconds": 78.0}
+{"query": "as-if-cuts double 15 add-root-fma one scalar", "verdict": "timeout", "seconds": 77.6}
+{"query": "as-if-cuts double 15 add-root-fma ule scalar", "verdict": "correct", "seconds": 72.0}
+{"query": "as-if-cuts double 16 mul-root oeq scalar", "verdict": "timeout", "seconds": 60.2}
+{"query": "as-if-cuts double 16 mul-root olt scalar", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-cuts double 16 mul-root one scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts double 16 mul-root ule scalar", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-cuts double 17 sub-div oeq scalar", "verdict": "timeout", "seconds": 60.1}
+{"query": "as-if-cuts double 17 sub-div olt scalar", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-cuts double 17 sub-div one scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts double 17 sub-div ule scalar", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-cuts float 0 div-root olt scalar strict", "verdict": "timeout", "seconds": 60.1}
+{"query": "as-if-cuts float div-root oeq wide scalar", "verdict": "correct", "seconds": 7.2}
+{"query": "as-if-cuts float div-root oeq wide scalar unfrozen", "verdict": "incorrect", "seconds": 29.7}
+{"query": "as-if-cuts half 0 div-root oeq both iterations", "verdict": "correct", "seconds": 4.8}
+{"query": "as-if-cuts half 0 div-root olt both iterations", "verdict": "correct", "seconds": 13.3}
+{"query": "as-if-cuts half 1 div-root oeq both iterations", "verdict": "correct", "seconds": 7.3}
+{"query": "as-if-cuts half 1 div-root olt both iterations", "verdict": "correct", "seconds": 0.7}
+{"query": "as-if-cuts half 2 mul-sub oeq both iterations", "verdict": "correct", "seconds": 1.1}
+{"query": "as-if-cuts half 2 mul-sub olt both iterations", "verdict": "correct", "seconds": 2.8}
+{"query": "as-if-cuts half 0 div-root olt both iterations strict", "verdict": "incorrect", "seconds": 73.2}
+{"query": "as-if-cuts float 0 div-root oeq both iterations", "verdict": "correct", "seconds": 54.3}
+{"query": "as-if-cuts float 0 div-root olt both iterations", "verdict": "correct", "seconds": 247.6}
+{"query": "as-if-cuts float 1 div-root oeq both iterations", "verdict": "correct", "seconds": 105.7}
+{"query": "as-if-cuts float 1 div-root olt both iterations", "verdict": "correct", "seconds": 14.3}
+{"query": "as-if-cuts float 2 mul-sub oeq both iterations", "verdict": "correct", "seconds": 2.1}
+{"query": "as-if-cuts float 2 mul-sub olt both iterations", "verdict": "correct", "seconds": 1.4}
+{"query": "as-if-cuts float 0 div-root olt both iterations strict", "verdict": "timeout", "seconds": 810.0}
+{"query": "as-if-divide-difference float 3f000000 ogt scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f000001 oge scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f000000 ule scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f000001 ult scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f800000 ogt scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-difference float 3f800001 oge scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f800000 ule scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference float 3f800001 ult scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-difference double 3fe0000000000000 ogt scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3fe0000000000001 oge scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3fe0000000000000 ule scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3fe0000000000001 ult scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3ff0000000000000 ogt scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3ff0000000000001 oge scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-difference double 3ff0000000000000 ule scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-difference double 3ff0000000000001 ult scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-difference float 3fe0000000000000 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3fe0000000000001 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3fe0000010000000 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3fe000001fffffff ogt extended", "verdict": "unknown: SMT Error: smt tactic failed to show goal to be sat/unsat memout", "seconds": 354.6}
+{"query": "as-if-divide-difference float 3ff0000000000000 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3ff0000000000001 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3ff0000010000000 ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3ff000001fffffff ogt extended", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-difference float 3f000000 ogt scalar coefficient", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-difference float 3f000000 ogt scalar reverse", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-fma float 0.3 ogt scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-fma float 0.3 oge scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-fma float 0.3 ult scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-divide-fma float 0.3 ule scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-fma float 2 ogt scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-fma float 2 oge scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-fma float 2 ult scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-fma float 2 ule scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-fma double 0.3 ogt scalar", "verdict": "timeout", "seconds": 600.6}
+{"query": "as-if-divide-fma double 0.3 oge scalar", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-fma double 0.3 ult scalar", "verdict": "timeout", "seconds": 600.6}
+{"query": "as-if-divide-fma double 0.3 ule scalar", "verdict": "timeout", "seconds": 600.6}
+{"query": "as-if-divide-fma double 2 ogt scalar", "verdict": "timeout", "seconds": 600.8}
+{"query": "as-if-divide-fma double 2 oge scalar", "verdict": "timeout", "seconds": 600.5}
+{"query": "as-if-divide-fma double 2 ult scalar", "verdict": "timeout", "seconds": 600.5}
+{"query": "as-if-divide-fma double 2 ule scalar", "verdict": "timeout", "seconds": 600.7}
+{"query": "as-if-divide-fma float 0.3 ogt scalar inclusive", "verdict": "incorrect", "seconds": 779.6}
+{"query": "as-if-divide-bits float 0.3 ogt scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 0.3 oge scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 0.3 ult scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 0.3 ule scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 2 ogt scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 2 oge scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 2 ult scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits float 2 ule scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits double 0.3 ogt scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 0.3 oge scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 0.3 ult scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-divide-bits double 0.3 ule scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 2 ogt scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 2 oge scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 2 ult scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits double 2 ule scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-divide-bits float 0.3 ogt scalar inclusive", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-fma float olt scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-fma float olt scalar negative", "verdict": "incorrect", "seconds": 882.4}
+{"query": "as-if-fma float ogt scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-fma float ole scalar", "verdict": "timeout", "seconds": 600.1}
+{"query": "as-if-fma float oge scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-fma float ult scalar", "verdict": "timeout", "seconds": 600.2}
+{"query": "as-if-fma float uge scalar", "verdict": "timeout", "seconds": 600.1}
+{"query": "as-if-fma double olt scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-fma double olt scalar negative", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-fma double ogt scalar", "verdict": "timeout", "seconds": 600.5}
+{"query": "as-if-fma double ole scalar", "verdict": "timeout", "seconds": 600.5}
+{"query": "as-if-fma double oge scalar", "verdict": "timeout", "seconds": 600.4}
+{"query": "as-if-fma double ult scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-fma double uge scalar", "verdict": "timeout", "seconds": 600.3}
+{"query": "as-if-bfone bfloat finite scalar", "verdict": "timeout", "seconds": 600.0}
+{"query": "as-if-bfone bfloat eight lanes poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-bfone bfloat eight lanes poison unfrozen", "verdict": "incorrect", "seconds": 0.3}
+{"query": "as-if-bfpack bfloat finite scalar", "verdict": "timeout", "seconds": 600.1}
+{"query": "as-if-bfpack bfloat eight lanes poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-bfpack bfloat eight lanes poison unfrozen", "verdict": "incorrect", "seconds": 0.3}
+{"query": "as-if-bfpack bfloat finite pair", "verdict": "timeout", "seconds": 600.1}
+{"query": "as-if-bfone bfloat finite scalar gap", "verdict": "timeout", "seconds": 600.0}
+{"query": "as-if-bfone bfloat finite scalar bias", "verdict": "incorrect", "seconds": 26.4}
+{"query": "as-if-bfpack bfloat finite pair gap", "verdict": "timeout", "seconds": 600.1}
+{"query": "as-if-divide-difference float 3f000000 ogt poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-difference float 3f000001 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-difference float 3f000000 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000001 ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f800000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f800001 oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f800000 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f800001 ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3fe0000000000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3fe0000000000001 oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3fe0000000000000 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3fe0000000000001 ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3ff0000000000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3ff0000000000001 oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3ff0000000000000 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference double 3ff0000000000001 ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3fe0000000000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3fe0000000000001 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3fe0000010000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3fe000001fffffff ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3ff0000000000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3ff0000000000001 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3ff0000010000000 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3ff000001fffffff ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-fma float 0.3 ogt poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 0.3 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 0.3 ult poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 0.3 ule poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 2 ogt poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 2 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 2 ult poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma float 2 ule poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-fma double 0.3 ogt poison", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-divide-fma double 0.3 oge poison", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-divide-fma double 0.3 ult poison", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-divide-fma double 0.3 ule poison", "verdict": "correct", "seconds": 0.2}
+{"query": "as-if-divide-fma double 2 ogt poison", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-divide-fma double 2 oge poison", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-divide-fma double 2 ult poison", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-divide-fma double 2 ule poison", "verdict": "correct", "seconds": 0.3}
+{"query": "as-if-divide-bits float 0.3 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 0.3 oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 0.3 ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 0.3 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 2 ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 2 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits float 2 ult poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits float 2 ule poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits double 0.3 ogt poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 0.3 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 0.3 ult poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 0.3 ule poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 2 ogt poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 2 oge poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 2 ult poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-divide-bits double 2 ule poison", "verdict": "correct", "seconds": 0.1}
+{"query": "as-if-fma float olt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float ole poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float uge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double olt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double ogt poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double ole poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double oge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double ult poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double uge poison", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt poison nnan", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt poison unfrozen", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-fma float 0.3 ogt poison nnan", "verdict": "incorrect", "seconds": 6.8}
+{"query": "as-if-divide-fma float 0.3 ogt poison unfrozen", "verdict": "incorrect", "seconds": 0.8}
+{"query": "as-if-divide-bits float 0.3 ogt poison nnan", "verdict": "incorrect", "seconds": 7.6}
+{"query": "as-if-divide-bits float 0.3 ogt poison unfrozen", "verdict": "incorrect", "seconds": 0.2}
+{"query": "as-if-fma float olt poison nnan", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-fma float olt poison unfrozen", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt x=40000000 y=40A00000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt x=40000000 y=40A00000 witness coefficient", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt x=3F800000 y=3F800000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-difference float 3f000000 ogt x=3F800000 y=3F800000 witness reverse", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-fma float 0.3 ogt x=00000000 y=00000000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-fma float 0.3 ogt x=00000000 y=00000000 witness inclusive", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-divide-bits float 0.3 ogt x=00000000 y=00000000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-divide-bits float 0.3 ogt x=00000000 y=00000000 witness inclusive", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-fma float olt x=BF800000 y=3F800000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma float olt x=BF800000 y=3F800000 witness negative", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-fma double olt x=BFF0000000000000 y=3FF0000000000000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-fma double olt x=BFF0000000000000 y=3FF0000000000000 witness negative", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-bfone bfloat finite a=3F81 b=3FFF c=3880 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-bfone bfloat finite a=3F81 b=3FFF c=3880 witness gap", "verdict": "incorrect", "seconds": 0.0}
+{"query": "as-if-bfpack bfloat finite a0=3F81 a1=0000 b0=3FFF b1=0000 c0=3880 c1=0000 witness", "verdict": "correct", "seconds": 0.0}
+{"query": "as-if-bfpack bfloat finite a0=3F81 a1=0000 b0=3FFF b1=0000 c0=3880 c1=0000 witness gap", "verdict": "incorrect", "seconds": 0.1}
+{"query": "as-if-up-inverse float one over the root of 4 intrinsic", "verdict": "unknown: Unknown libcall: @llvm.x86.avx512.mask.fixupimm.ps.512; Unknown libcall: @llvm.x86.avx512.rcp14.ps.512; Unknown libcall: @llvm.x86.avx512.vfmadd.ps.512", "seconds": 0.0}

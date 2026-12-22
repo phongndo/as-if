@@ -122,6 +122,31 @@ def transform(src):
     )
 
 
+def frozen(body):
+    """Whether x and y are each read once, by a freeze or by a cast that it reads.
+
+    An undefined input is then one defined choice. An unfrozen read must fail.
+    """
+
+    def once(body, v):
+        reads = [
+            line
+            for line in body.splitlines()
+            if re.search(re.escape(v) + r"(?![\w.])", line.split(" = ")[-1])
+        ]
+        if len(reads) == 1 and " = bitcast " in reads[0]:
+            return once(body, reads[0].split(" = ")[0].strip())
+        return len(reads) == 1 and " = freeze " in reads[0]
+
+    good = once(body, "%x") and once(body, "%y")
+    for v in ("x", "y") if good else ():
+        # Let the last read of the frozen value read the input itself.
+        head, read, tail = body.rpartition(f"%asif.{v}")
+        if not read or once(f"{head}%{v}{tail}", f"%{v}"):
+            raise ValueError(f"missed an unfrozen read of %{v}")
+    return good
+
+
 def recover_words(pairs):
     # Ask the IR reader to decode its own decimal and hex print forms.
     ir = []

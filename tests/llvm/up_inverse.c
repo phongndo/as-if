@@ -44,6 +44,12 @@ static void compare(const char *arm, kernel f, const float *x, const float *ref,
 }
 
 static void words(int full) {
+    /* Every class that the fixup table tells apart. The sample below has no zero of
+     * either sign and no infinity. */
+    static const uint32_t special[] = {0,          0x80000000, 0x7f800000, 0xff800000,
+                                       0x7fc12345, 0xffc12345, 0x7f800001, 0xff812345,
+                                       1,          0x007fffff, 0x80000001, 0x3f800000,
+                                       0xbf800000, 0x00800000, 0x7f7fffff, 0x40800000};
     _Alignas(64) float x[BLOCK], ref[BLOCK];
     uint64_t stop = UINT64_C(1) << (full ? 32 : 21);
     for (uint64_t base = 0; base < stop; base += BLOCK) {
@@ -51,6 +57,8 @@ static void words(int full) {
             uint32_t u = (uint32_t)(base + j) * 0x9e3779b1u + 0x407fffffu;
             memcpy(x + j, &u, sizeof u);
         }
+        if (!full && !base)
+            memcpy(x, special, sizeof special);
         staged_baseline(x, ref, BLOCK);
         compare("stock", stock_map, x, ref, BLOCK, BLOCK, 0);
         compare("gcc", gcc_map, x, ref, BLOCK, BLOCK, 0);

@@ -4,6 +4,9 @@ One query per predicate, type, threshold and shape. Inputs may be undef or
 poison unless marked noundef. A timeout is unknown. Every planted defect must
 be refuted with a counterexample. See docs/refinement.md. Run inside
 `nix develop .#alive` after building the plugin.
+
+With --solver bitwuzla, Alive2 only writes its proof obligations, and Bitwuzla
+decides each of them.
 """
 
 import argparse
@@ -45,6 +48,7 @@ WORDS = {
 }
 # Every predicate but false and true, which need no operand.
 PREDS = [p for p in ALL if p not in ("false", "true")]
+UNROLL = ("--src-unroll=2", "--tgt-unroll=2")
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,30 @@ def literal(ty, name):
     return f"f0x{WORDS[ty][name]:0{4 if ty in ('half', 'bfloat') else 8 if ty == 'float' else 16}X}"
 
 
+def loop(args, before, compare):
+    """One value outside, one comparison per iteration, and both bits as the result.
+
+    The pass puts its freeze inside the loop, so iterations can choose differently.
+    Their exclusive or would be false for every defined input, right or wrong.
+    """
+    return f"""define i2 @f({args}) {{
+entry:
+{before}
+  br label %loop
+loop:
+  %i = phi i1 [ false, %entry ], [ true, %loop ]
+  %s = phi i2 [ 0, %entry ], [ %n, %loop ]
+{compare}
+  %bit = zext i1 %r to i2
+  %old = shl i2 %s, 1
+  %n = or i2 %old, %bit
+  br i1 %i, label %exit, label %loop
+exit:
+  ret i2 %n
+}}
+"""
+
+
 def source(q):
     n = 2 if q.shape == "vector" else 0
     t = f"<{n} x {q.ty}>" if n else q.ty
@@ -88,23 +116,8 @@ def source(q):
     else:
         args, op = f"{param} %x", f"%q = call {t} @llvm.sqrt.{sfx}({t} %x)"
     declare = "" if q.fold == "divide" else f"declare {t} @llvm.sqrt.{sfx}({t})\n"
-    if q.shape == "loop":
-        # One value outside, one comparison per iteration. The pass puts its
-        # freeze inside the loop, so iterations can choose differently.
-        return f"""define i1 @f({args}) {{
-entry:
-  {op}
-  br label %loop
-loop:
-  %i = phi i1 [ false, %entry ], [ true, %loop ]
-  %s = phi i1 [ false, %entry ], [ %n, %loop ]
-  %r = fcmp {q.pred} {t} %q, {c}
-  %n = xor i1 %s, %r
-  br i1 %i, label %exit, label %loop
-exit:
-  ret i1 %n
-}}
-{declare}"""
+    if q.shape == "both iterations":
+        return loop(args, f"  {op}", f"  %r = fcmp {q.pred} {t} %q, {c}") + declare
     if q.shape == "shared":
         # The input has another use, which keeps the unfrozen value.
         return f"""define i1 @f({args}) {{
@@ -194,7 +207,7 @@ def plant(q, ir):
 
 
 def drop_freeze(ir):
-    found = re.search(r"  (%\S+) = freeze \S+ (%\S+)\n", ir)
+    found = re.search(r"  (%\S+) = freeze (?:<[^>]+>|\S+) (%\S+)\n", ir)
     if not found:
         raise ValueError("no freeze to drop\n" + ir)
     ir = ir.replace(found[0], "")
@@ -202,15 +215,107 @@ def drop_freeze(ir):
 
 
 def limit():
-    resource.setrlimit(resource.RLIMIT_AS, (6 << 30, 6 << 30))
+    # macOS has no such limit. Both solvers also keep one of their own.
+    if sys.platform != "darwin":
+        resource.setrlimit(resource.RLIMIT_AS, (6 << 30, 6 << 30))
 
 
-def ask(q, seconds, folder):
-    before = source(q)
-    after = subprocess.run(
-        ["opt", f"-load-pass-plugin={PLUGIN}", f"-passes={q.pipeline}", "-verify-each", "-S"],
-        input=before, text=True, capture_output=True, check=True,
+# What Alive2 asks. The first group must be satisfiable, or the refinement would be
+# vacuous. Each of the second group must have no solution. Alive2 simplifies some
+# obligations to false and does not write those.
+POSSIBLE = {"pre", "ub_src", "return_src", "return_tgt"}
+REFINES = {"ub", "retdom", "poison", "undef", "value", "memory"}
+
+
+def obligations(stem, command, seconds):
+    """Let Alive2 write the obligations and Bitwuzla decide them."""
+    folder = stem.with_suffix(".smt")
+    folder.mkdir()
+    try:
+        run = subprocess.run(
+            [*command, "--skip-smt", "--smt-stats", f"--smt-bench={folder}"],
+            check=False,
+            text=True,
+            capture_output=True,
+            timeout=max(120, seconds),
+            preexec_fn=limit,
+        )
+    except subprocess.TimeoutExpired:
+        return "timeout", {"unwritten": "timeout"}
+    text = run.stdout + run.stderr
+    said = set(re.findall(r"(?:ERROR|WARNING): (.*)", text)) - {"Skip"}
+    skipped = re.search(r"^Num skips: +(\d+)$", text, re.MULTILINE)
+    invalid = re.search(r"^Num invalid: +0$", text, re.MULTILINE)
+    # Alive2 declares each function that it does not model, such as an x86 intrinsic. It
+    # reports the approximation only after solving, which is skipped here.
+    said |= {
+        f"Unknown libcall: {f}"
+        for f in re.findall(r"^declare .*?(@[\w.]+)", text, re.MULTILINE)
+    }
+    if said or not skipped or not invalid:
+        return "unknown: " + ("; ".join(sorted(said)) or "no statistics"), {}
+    files = sorted(folder.glob("*.smt2"))
+    # Alive2 writes no file when it simplifies an obligation to true or to false. It
+    # counts the former as skipped and settles the latter. `pre` and `ub_src` may be
+    # true. Any other obligation that is true is a violation for every input.
+    known = {f.stem.rsplit("_", 1)[0] for f in files}
+    if int(skipped[1]) - len(files) > len({"pre", "ub_src"} - known):
+        return "incorrect", {"unwritten": "sat"}
+    found = {}
+    for file in files:
+        # The file name is the obligation, an underscore and a random word.
+        name = file.stem.rsplit("_", 1)[0]
+        if name in found or name not in POSSIBLE | REFINES:
+            raise ValueError(f"unexpected obligation {file.name}")
+        try:
+            done = subprocess.run(
+                ["bitwuzla", "--memory-limit", "5000", file],
+                check=False,
+                text=True,
+                capture_output=True,
+                timeout=seconds,
+                preexec_fn=limit,
+            )
+            answer = done.stdout.strip()
+            if answer not in ("sat", "unsat"):
+                answer = "memory" if "alloc" in done.stderr else "unknown"
+                # Alive2 may write fp.to_ieee_bv, which only z3 has.
+                if "[error]" in done.stdout + done.stderr:
+                    answer = "unread"
+        except subprocess.TimeoutExpired:
+            answer = "timeout"
+        found[name] = answer
+    return decide(found), found
+
+
+def decide(found):
+    """The verdict from the answers. Everything but a full proof is not `correct`."""
+    if any(found[n] == "unsat" for n in POSSIBLE & set(found)):
+        return "unknown: vacuous"
+    answers = {found[n] for n in REFINES & set(found)}
+    for bad, name in (
+        ("sat", "incorrect"),
+        ("timeout", "timeout"),
+        ("memory", "memory"),
+        ("unread", "unknown: unread"),
+    ):
+        if bad in answers:
+            return name
+    if answers - {"unsat"} or any(found[n] != "sat" for n in POSSIBLE & set(found)):
+        return "unknown: undecided"
+    return "correct"
+
+
+def transform(ir, pipeline):
+    return subprocess.run(
+        ["opt", f"-load-pass-plugin={PLUGIN}", f"-passes={pipeline}", "-verify-each", "-S"],
+        input=ir, text=True, capture_output=True, check=True,
     ).stdout  # fmt: skip
+
+
+def ask(q, seconds, folder, solver="z3"):
+    before = source(q)
+    after = transform(before, q.pipeline)
     if re.search(r"llvm\.sqrt\S*\(.*%x|fdiv", after.split("\ndeclare")[0]):
         return {"query": q.name, "verdict": "declined", "seconds": 0}
     if q.shape == "choice":
@@ -218,14 +323,27 @@ def ask(q, seconds, folder):
     else:
         before = loose(q) if q.shape == "poison" else before
         after = plant(q, after)
-    stem = folder / re.sub(r"\W+", "-", q.name)
+    options = UNROLL if q.shape == "both iterations" else ()
+    return settle(q.name, before, after, seconds, folder, solver, options)
+
+
+def settle(name, before, after, seconds, folder, solver, options=()):
+    """Ask one solver whether `after` refines `before`. Return a line of the record."""
+    stem = folder / re.sub(r"\W+", "-", name)
     a, b = stem.with_suffix(".src.ll"), stem.with_suffix(".tgt.ll")
     a.write_text(before)
     b.write_text(after)
-    command = ["alive-tv", f"--smt-to={seconds * 1000}"]
-    if q.shape == "loop":
-        command += ["--src-unroll=2", "--tgt-unroll=2"]
+    command = ["alive-tv", *options]
     start = time.monotonic()
+    if solver == "bitwuzla":
+        found, answers = obligations(stem, [*command, a, b], seconds)
+        return {
+            "query": name,
+            "verdict": found,
+            "seconds": round(time.monotonic() - start, 1),
+            "obligations": answers,
+        }
+    command += [f"--smt-to={seconds * 1000}"]
     try:
         # One function can need several queries, each with its own limit.
         run = subprocess.run(
@@ -241,7 +359,7 @@ def ask(q, seconds, folder):
         text = "wall-clock limit"
     stem.with_suffix(".log").write_text(text)
     return {
-        "query": q.name,
+        "query": name,
         "verdict": verdict(text),
         "seconds": round(time.monotonic() - start, 1),
     }
@@ -256,6 +374,10 @@ def verdict(text):
             re.MULTILINE,
         )
     }
+    # Alive2 replaces what it does not model, such as an x86 intrinsic, by an unknown call.
+    gaps = re.findall(r"^ - (.*)|^WARNING: (.*)", text, re.MULTILINE)
+    if gaps:
+        return "unknown: " + "; ".join(sorted({a or b for a, b in gaps}))
     if counts == {
         "correct": 1,
         "incorrect": 0,
@@ -292,7 +414,7 @@ def queries():
                 for p in ("ogt", "oge", "ult", "ule"):
                     yield Query("divide", ty, p, c, shape)
     for ty in ("half", "float"):
-        for shape in ("vector", "loop", "shared"):
+        for shape in ("vector", "both iterations", "shared"):
             for p in ("olt", "oeq", "uge"):
                 yield Query("root", ty, p, "2", shape)
             yield Query("divide", ty, "ogt", "1", shape)
@@ -310,6 +432,47 @@ def defects():
         yield Query("root", ty, "olt", "2", defect="negative")
         yield Query("divide", ty, "ogt", "1", defect="inclusive")
         yield Query("divide", ty, "ogt", "1", defect="unsigned")
+        for shape in ("vector", "both iterations", "shared"):
+            yield Query("root", ty, "olt", "2", shape, "strict")
+            yield Query("divide", ty, "ogt", "1", shape, "inclusive")
+    yield Query("root", "bfloat", "olt", "2", "noundef", "strict")
+    yield Query("divide", "bfloat", "ogt", "1", defect="inclusive")
+    yield Query("root", "double", "olt", "2", defect="strict")
+    yield Query("divide", "double", "ogt", "1", defect="inclusive")
+
+
+SETTLED = ("correct", "incorrect", "declined")
+# The loop once returned the exclusive or of its two comparisons. That is false for each
+# defined input, so a wrong comparison passed. "both iterations" replaces those queries.
+RETIRED = re.compile(r"(root|divide) (half|float) \w+ [12] loop")
+
+
+def merge(asked, records):
+    """One line per query from the records of several solvers.
+
+    A record may leave queries out, but together they must hold every planned one and
+    no other. Two verdicts that contradict each other are an error.
+    """
+    lines = {q.name: [] for q in asked}
+    for rows in records:
+        if len({r["query"] for r in rows}) != len(rows):
+            raise ValueError("a record holds one query twice")
+        for row in rows:
+            if RETIRED.fullmatch(row["query"]):
+                print(f"retired, not counted: {row['query']}")
+                continue
+            if row["query"] not in lines:
+                raise ValueError(f"not a planned query: {row['query']}")
+            lines[row["query"]].append(row)
+    rows = []
+    for name, found in lines.items():
+        if not found:
+            raise ValueError(f"no record of {name}")
+        settled = [r for r in found if r["verdict"] in SETTLED]
+        if len({r["verdict"] for r in settled}) > 1:
+            raise ValueError(f"the solvers disagree on {name}")
+        rows.append(max(settled or found, key=lambda r: r["seconds"]))
+    return rows
 
 
 def report(asked, rows):
@@ -317,6 +480,12 @@ def report(asked, rows):
     if [q.name for q in asked] != [r["query"] for r in rows]:
         raise ValueError("the record does not hold the planned queries")
     bad, tally = [], {}
+    # A defect that no solver finds must at least be refuted at one fixed input.
+    shown = {
+        (q.fold, q.ty, q.defect)
+        for q, row in zip(asked, rows)
+        if q.shape == "witness" and q.defect and row["verdict"] == "incorrect"
+    }
     for q, row in zip(asked, rows):
         what = f"planted defects, {q.shape}" if q.defect else f"{q.fold} {q.shape}"
         found = tally.setdefault((what, q.ty), {})
@@ -325,7 +494,11 @@ def report(asked, rows):
             print(f"{row['verdict']}: {q.name}")
         # A planted defect must be refuted, and no real fold may be.
         if (row["verdict"] == "incorrect") != bool(q.defect):
-            bad.append(q.name)
+            known = (q.fold, q.ty, q.defect) in shown and row["verdict"] != "correct"
+            if q.defect and known:
+                print("  refuted only at a fixed input")
+            else:
+                bad.append(q.name)
     for (what, ty), found in tally.items():
         text = ", ".join(f"{len(v)} {k}" for k, v in found.items())
         print(f"{what} {ty}: {text}, slowest {max(map(max, found.values()))} s")
@@ -333,27 +506,37 @@ def report(asked, rows):
         sys.exit("unexpected verdict: " + ", ".join(bad))
 
 
-def main():
+def main(planned, ask, doc):
     parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        description=doc, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
         "--seconds", type=int, default=20, help="limit for one solver query"
     )
+    parser.add_argument("--solver", choices=("z3", "bitwuzla"), default="z3")
     parser.add_argument("--jobs", type=int, default=min(16, os.cpu_count() or 1))
     parser.add_argument(
         "--only", default="", help="regular expression over query names"
     )
     parser.add_argument("--write", type=Path, help="write the verdicts as JSON lines")
-    parser.add_argument("--read", type=Path, help="check a record without Alive2")
+    parser.add_argument(
+        "--read", type=Path, nargs="+", help="check records together, without Alive2"
+    )
     args = parser.parse_args()
-    asked = [q for q in (*defects(), *queries()) if re.search(args.only, q.name)]
+    asked = [q for q in planned if re.search(args.only, q.name)]
+    if len({q.name for q in asked}) != len(asked):
+        raise ValueError("two queries share a name")
     if args.read:
-        report(asked, [json.loads(r) for r in args.read.read_text().splitlines()])
+        records = [
+            [json.loads(r) for r in path.read_text().splitlines()] for path in args.read
+        ]
+        report(asked, merge(asked, records))
         return
     folder = Path(tempfile.mkdtemp(prefix="refine-", dir="build"))
     with ThreadPoolExecutor(args.jobs) as pool:
-        rows = list(pool.map(lambda q: ask(q, args.seconds, folder), asked))
+        rows = list(
+            pool.map(lambda q: ask(q, args.seconds, folder, args.solver), asked)
+        )
     print(f"logs in {folder}")
     if args.write:
         args.write.write_text("".join(json.dumps(r) + "\n" for r in rows))
@@ -361,4 +544,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main([*defects(), *queries()], ask, __doc__)

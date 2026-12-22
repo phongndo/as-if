@@ -69,7 +69,9 @@ nms-build: build/nms-original.so $(NMS_BUILDS)
 build/nms-guards: tests/kernels/nms.cpp experiments/nms/order.h build/nms-scan.o $(NMS_HEADERS)
 	$(NMS_CXX) $< build/nms-scan.o -o $@
 
+# Needs neither PyTorch nor the network.
 .PHONY: nms-guards
+check: nms-guards
 nms-guards: build/nms-guards
 	./$<
 

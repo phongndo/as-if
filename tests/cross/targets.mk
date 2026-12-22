@@ -39,6 +39,7 @@ build/up-inverse: tests/cross/up_inverse.c tests/cross/staged_baseline.c $(STAGE
 	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $< tests/cross/staged_baseline.c -lm -o $@
 
 .PHONY: staged-grid staged-root staged-full
+check: staged-root
 staged-grid:
 	python3 -BO tests/cross/staged_grid.py
 	python3 -BO tests/cross/cubic_grid.py
@@ -53,6 +54,7 @@ build/lift-root: tests/cross/lift_root.c tests/cross/staged_baseline.c kernels/x
 	clang $(FLAGS) -mavx512f -Ikernels/x86_64 $< tests/cross/staged_baseline.c -lm -o $@
 
 .PHONY: lift-root lift-full
+check: lift-root
 lift-root: build/lift-root
 	$<
 lift-full: build/lift-root

@@ -1,0 +1,548 @@
+{"query": "root half oeq wide choice unfrozen", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "root half olt 2 poison nnan", "verdict": "incorrect", "seconds": 0.1, "obligations": {"poison": "sat", "value": "unsat"}}
+{"query": "divide half ogt 1 choice unsigned", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "divide half ogt 1 poison nnan", "verdict": "incorrect", "seconds": 0.1, "obligations": {"poison": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float oeq wide choice unfrozen", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "root float olt 2 poison nnan", "verdict": "incorrect", "seconds": 0.0, "obligations": {"poison": "sat", "value": "unsat"}}
+{"query": "divide float ogt 1 choice unsigned", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "divide float ogt 1 poison nnan", "verdict": "incorrect", "seconds": 0.1, "obligations": {"poison": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root double oeq wide choice unfrozen", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "root double olt 2 poison nnan", "verdict": "incorrect", "seconds": 0.0, "obligations": {"poison": "sat", "value": "unsat"}}
+{"query": "divide double ogt 1 choice unsigned", "verdict": "incorrect", "seconds": 0.0, "obligations": {"value": "sat"}}
+{"query": "divide double ogt 1 poison nnan", "verdict": "incorrect", "seconds": 0.1, "obligations": {"poison": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root half oeq wide scalar unfrozen", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root half olt 2 scalar strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "root half olt 2 scalar negative", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide half ogt 1 scalar inclusive", "verdict": "incorrect", "seconds": 0.7, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "divide half ogt 1 scalar unsigned", "verdict": "incorrect", "seconds": 0.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "root half olt 2 vector strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide half ogt 1 vector inclusive", "verdict": "incorrect", "seconds": 6.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root half olt 2 both iterations strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide half ogt 1 both iterations inclusive", "verdict": "incorrect", "seconds": 1.5, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root half olt 2 shared strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "divide half ogt 1 shared inclusive", "verdict": "incorrect", "seconds": 0.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "root float oeq wide scalar unfrozen", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root float olt 2 scalar strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "root float olt 2 scalar negative", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide float ogt 1 scalar inclusive", "verdict": "incorrect", "seconds": 0.2, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "divide float ogt 1 scalar unsigned", "verdict": "incorrect", "seconds": 0.6, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "root float olt 2 vector strict", "verdict": "incorrect", "seconds": 0.3, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide float ogt 1 vector inclusive", "verdict": "incorrect", "seconds": 14.6, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root float olt 2 both iterations strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide float ogt 1 both iterations inclusive", "verdict": "incorrect", "seconds": 7.0, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root float olt 2 shared strict", "verdict": "incorrect", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "divide float ogt 1 shared inclusive", "verdict": "incorrect", "seconds": 0.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "sat"}}
+{"query": "root bfloat olt 2 noundef strict", "verdict": "unknown: unread", "seconds": 0.0, "obligations": {"pre": "sat", "ub_src": "sat", "value": "unread"}}
+{"query": "divide bfloat ogt 1 scalar inclusive", "verdict": "unknown: unread", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unread", "value": "unread"}}
+{"query": "root double olt 2 scalar strict", "verdict": "incorrect", "seconds": 0.2, "obligations": {"pre": "sat", "value": "sat"}}
+{"query": "divide double ogt 1 scalar inclusive", "verdict": "incorrect", "seconds": 0.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "sat", "value": "sat"}}
+{"query": "root half oeq 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ogt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oge 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half olt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ole 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half one 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ord 2 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uno 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ueq 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ugt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uge 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ult 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ule 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half une 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oeq 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ogt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oge 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half olt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ole 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half one 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ord 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uno 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ueq 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ugt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uge 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ult 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ule 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half une 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oeq wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ogt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oge wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half olt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ole wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half one wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ord wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uno wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ueq wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ugt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uge wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ult wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half ule wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half une wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ogt 1 scalar", "verdict": "correct", "seconds": 0.6, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 1 scalar", "verdict": "correct", "seconds": 2.2, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 1 scalar", "verdict": "correct", "seconds": 3.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 1 scalar", "verdict": "correct", "seconds": 1.0, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ogt 0.5 scalar", "verdict": "correct", "seconds": 1.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 0.5 scalar", "verdict": "correct", "seconds": 2.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 0.5 scalar", "verdict": "correct", "seconds": 4.0, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 0.5 scalar", "verdict": "correct", "seconds": 1.5, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ogt 0.3 scalar", "verdict": "correct", "seconds": 1.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 0.3 scalar", "verdict": "correct", "seconds": 2.0, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 0.3 scalar", "verdict": "correct", "seconds": 6.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 0.3 scalar", "verdict": "correct", "seconds": 5.3, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float oeq 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ogt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oge 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float olt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ole 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float one 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ord 2 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uno 2 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ueq 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ugt 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uge 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ult 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ule 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float une 2 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oeq 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ogt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oge 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float olt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ole 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float one 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ord 0.3 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uno 0.3 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ueq 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ugt 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uge 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ult 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ule 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float une 0.3 scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oeq wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ogt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oge wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float olt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ole wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float one wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ord wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uno wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ueq wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ugt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uge wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ult wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float ule wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float une wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ogt 1 scalar", "verdict": "correct", "seconds": 5.0, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float oge 1 scalar", "verdict": "correct", "seconds": 43.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 1 scalar", "verdict": "correct", "seconds": 74.3, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ule 1 scalar", "verdict": "correct", "seconds": 7.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ogt 0.5 scalar", "verdict": "correct", "seconds": 3.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float oge 0.5 scalar", "verdict": "correct", "seconds": 19.2, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 0.5 scalar", "verdict": "correct", "seconds": 134.2, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ule 0.5 scalar", "verdict": "correct", "seconds": 5.8, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ogt 0.3 scalar", "verdict": "timeout", "seconds": 1800.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "timeout"}}
+{"query": "divide float oge 0.3 scalar", "verdict": "correct", "seconds": 1657.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 0.3 scalar", "verdict": "timeout", "seconds": 1801.8, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "timeout"}}
+{"query": "divide float ule 0.3 scalar", "verdict": "timeout", "seconds": 1801.7, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "timeout"}}
+{"query": "root double oeq 2 scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ogt 2 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double oge 2 scalar", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double olt 2 scalar", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ole 2 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double one 2 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ord 2 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uno 2 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ueq 2 scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ugt 2 scalar", "verdict": "correct", "seconds": 0.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uge 2 scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ult 2 scalar", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ule 2 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double une 2 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double oeq 0.3 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ogt 0.3 scalar", "verdict": "correct", "seconds": 1.9, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double oge 0.3 scalar", "verdict": "correct", "seconds": 0.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double olt 0.3 scalar", "verdict": "correct", "seconds": 1.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ole 0.3 scalar", "verdict": "correct", "seconds": 0.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double one 0.3 scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ord 0.3 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uno 0.3 scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ueq 0.3 scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ugt 0.3 scalar", "verdict": "correct", "seconds": 1.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uge 0.3 scalar", "verdict": "correct", "seconds": 0.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ult 0.3 scalar", "verdict": "correct", "seconds": 1.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ule 0.3 scalar", "verdict": "correct", "seconds": 1.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double une 0.3 scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double oeq wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ogt wide scalar", "verdict": "correct", "seconds": 0.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double oge wide scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double olt wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ole wide scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double one wide scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ord wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uno wide scalar", "verdict": "correct", "seconds": 0.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ueq wide scalar", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ugt wide scalar", "verdict": "correct", "seconds": 0.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double uge wide scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ult wide scalar", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double ule wide scalar", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root double une wide scalar", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide double ogt 1 scalar", "verdict": "correct", "seconds": 24.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double oge 1 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 1 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 1 scalar", "verdict": "correct", "seconds": 48.4, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double ogt 0.5 scalar", "verdict": "correct", "seconds": 27.9, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double oge 0.5 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.5 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.5 scalar", "verdict": "correct", "seconds": 43.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double ogt 0.3 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double oge 0.3 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.3 scalar", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.3 scalar", "verdict": "declined", "seconds": 0}
+{"query": "root half oeq 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ogt 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half oge 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half olt 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ole 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ord 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half uno 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ueq 2 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ugt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uge 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ult 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ule 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half une 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oeq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ogt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half olt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ole 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ord 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uno 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ueq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ugt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ult 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ule 0.3 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half une 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oeq wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ogt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oge wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half olt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ole wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ord wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uno wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ueq wide choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ugt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uge wide choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ult wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ule wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half une wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide half ogt 1 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "divide half oge 1 choice", "verdict": "correct", "seconds": 2.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ult 1 choice", "verdict": "correct", "seconds": 1.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ule 1 choice", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "divide half ogt 0.5 choice", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half oge 0.5 choice", "verdict": "correct", "seconds": 1.9, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ult 0.5 choice", "verdict": "correct", "seconds": 2.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ule 0.5 choice", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ogt 0.3 choice", "verdict": "correct", "seconds": 1.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half oge 0.3 choice", "verdict": "correct", "seconds": 1.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ult 0.3 choice", "verdict": "correct", "seconds": 1.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ule 0.3 choice", "verdict": "correct", "seconds": 1.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oeq 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ogt 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half oge 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half olt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ole 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ord 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uno 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ueq 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ugt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uge 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ult 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ule 2 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half une 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oeq 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ogt 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half oge 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half olt 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ole 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ord 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half uno 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ueq 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ugt 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half uge 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ult 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ule 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half une 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half oeq wide poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ogt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half oge wide poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half olt wide poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ole wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half one wide poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ord wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uno wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ueq wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ugt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half uge wide poison", "verdict": "correct", "seconds": 0.1, "obligations": {"value": "unsat"}}
+{"query": "root half ult wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half ule wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root half une wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide half ogt 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ogt 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ogt 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half oge 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ult 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ule 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float oeq 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oeq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oeq wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide float ogt 1 choice", "verdict": "correct", "seconds": 0.2, "obligations": {"value": "unsat"}}
+{"query": "divide float oge 1 choice", "verdict": "correct", "seconds": 61.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ult 1 choice", "verdict": "correct", "seconds": 77.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ule 1 choice", "verdict": "correct", "seconds": 0.2, "obligations": {"value": "unsat"}}
+{"query": "divide float ogt 0.5 choice", "verdict": "correct", "seconds": 0.5, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float oge 0.5 choice", "verdict": "correct", "seconds": 71.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ult 0.5 choice", "verdict": "correct", "seconds": 76.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ule 0.5 choice", "verdict": "correct", "seconds": 0.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ogt 0.3 choice", "verdict": "timeout", "seconds": 1800.0, "obligations": {"pre": "sat", "value": "timeout"}}
+{"query": "divide float oge 0.3 choice", "verdict": "correct", "seconds": 1030.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ult 0.3 choice", "verdict": "correct", "seconds": 1285.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ule 0.3 choice", "verdict": "timeout", "seconds": 1800.1, "obligations": {"pre": "sat", "value": "timeout"}}
+{"query": "root float oeq 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oeq 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oeq wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ogt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float oge wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float olt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ole wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float one wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ord wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uno wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ueq wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ugt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float uge wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ult wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float ule wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root float une wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide float ogt 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float oge 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ule 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ogt 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float oge 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ule 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ogt 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float oge 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ult 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ule 0.3 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root double oeq 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une 2 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oeq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une 0.3 choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oeq wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une wide choice", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide double ogt 1 choice", "verdict": "correct", "seconds": 0.6, "obligations": {"value": "unsat"}}
+{"query": "divide double oge 1 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 1 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 1 choice", "verdict": "correct", "seconds": 0.6, "obligations": {"value": "unsat"}}
+{"query": "divide double ogt 0.5 choice", "verdict": "correct", "seconds": 1.0, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide double oge 0.5 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.5 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.5 choice", "verdict": "correct", "seconds": 2.6, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide double ogt 0.3 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double oge 0.3 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.3 choice", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.3 choice", "verdict": "declined", "seconds": 0}
+{"query": "root double oeq 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une 2 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oeq 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une 0.3 poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oeq wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ogt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double oge wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double olt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ole wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double one wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ord wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uno wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ueq wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ugt wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double uge wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ult wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double ule wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "root double une wide poison", "verdict": "correct", "seconds": 0.0, "obligations": {"value": "unsat"}}
+{"query": "divide double ogt 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double oge 1 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 1 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 1 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double ogt 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double oge 0.5 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.5 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.5 poison", "verdict": "correct", "seconds": 0.1, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide double ogt 0.3 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double oge 0.3 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ult 0.3 poison", "verdict": "declined", "seconds": 0}
+{"query": "divide double ule 0.3 poison", "verdict": "declined", "seconds": 0}
+{"query": "root half olt 2 vector", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oeq 2 vector", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uge 2 vector", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ogt 1 vector", "verdict": "correct", "seconds": 24.3, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root half olt 2 both iterations", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half oeq 2 both iterations", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root half uge 2 both iterations", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide half ogt 1 both iterations", "verdict": "correct", "seconds": 4.7, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root half olt 2 shared", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root half oeq 2 shared", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root half uge 2 shared", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide half ogt 1 shared", "verdict": "correct", "seconds": 0.8, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float olt 2 vector", "verdict": "correct", "seconds": 0.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oeq 2 vector", "verdict": "correct", "seconds": 1.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uge 2 vector", "verdict": "correct", "seconds": 0.4, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ogt 1 vector", "verdict": "correct", "seconds": 356.8, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float olt 2 both iterations", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float oeq 2 both iterations", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "root float uge 2 both iterations", "verdict": "correct", "seconds": 0.3, "obligations": {"pre": "sat", "value": "unsat"}}
+{"query": "divide float ogt 1 both iterations", "verdict": "correct", "seconds": 19.8, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float olt 2 shared", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float oeq 2 shared", "verdict": "correct", "seconds": 0.2, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "root float uge 2 shared", "verdict": "correct", "seconds": 0.1, "obligations": {"pre": "sat", "undef": "unsat", "value": "unsat"}}
+{"query": "divide float ogt 1 shared", "verdict": "correct", "seconds": 2.7, "obligations": {"poison": "unsat", "pre": "sat", "undef": "unsat", "value": "unsat"}}

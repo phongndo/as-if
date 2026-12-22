@@ -18,12 +18,11 @@ holds the current status of every result mentioned here.
    runs none of them.
    *Next step:* repeat the NEON sweep on a core from another vendor.
 
-3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves the
-   scalar square-root fold and `x/y > 1` up to binary32. The binary64 queries and
-   the binary32 quotients that use a wider product timed out. The other passes
-   have not been checked.
-   *Next step:* split the binary32 `x/y >= 1` query by exponent, then ask the
-   same questions of `as-if-cuts`.
+3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves
+   `as-if`, `as-if-cuts` and the folds of `x/y` against 1 and ½ at the tested
+   constants. For the passes with a fused operation, only poison is proved.
+   *Next step:* formalize the argument that freezing each input once settles undef,
+   which those passes rest on.
 
 4. LLVM's conversion of loaded BF16 values. LLVM 23.1.5 can flush a
    subnormal while lowering a `freeze`. The passes decline such inputs. LLVM
