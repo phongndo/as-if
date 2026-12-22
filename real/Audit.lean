@@ -1,0 +1,36 @@
+import Lean
+import AsIfReal
+
+open Lean
+
+-- The same audit as `tests/Audit.lean`, for the modules that use Mathlib. Every declaration of
+-- `AsIfReal` may use only the three standard axioms, and every source file is imported.
+run_cmd do
+  let env ← getEnv
+  let allowed := [`propext, `Classical.choice, `Quot.sound]
+  unless ← (System.FilePath.mk "AsIfReal.lean").pathExists do
+    throwError "missing root proof source AsIfReal.lean"
+  let mut sources : NameSet := {}
+  sources := sources.insert `AsIfReal
+  for file in ← System.FilePath.walkDir "AsIfReal" do
+    unless file.extension == some "lean" do continue
+    let name := (file.withExtension "").components.foldl Name.str Name.anonymous
+    sources := sources.insert name
+    unless env.header.moduleNames.contains name do
+      throwError "proof file outside the AsIfReal import closure: {file}"
+  let mut count := 0
+  for name in env.header.moduleNames do
+    unless (`AsIfReal).isPrefixOf name do continue
+    unless sources.contains name do throwError "imported proof without source: {name}"
+    let some idx := env.getModuleIdx? name | throwError "missing module {name}"
+    for decl in env.header.moduleData[idx.toNat]!.constants do
+      if let .axiomInfo _ := decl then throwError "local axiom: {decl.name}"
+      for ax in ← collectAxioms decl.name do
+        unless allowed.contains ax do throwError "{decl.name} depends on {ax}"
+      if let .thmInfo _ := decl then count := count + 1
+  if count == 0 then throwError "no AsIfReal theorems were checked"
+  IO.println s!"as-if-real: audited {count} theorems"
+
+-- The statements that the documentation names.
+#print axioms AsIfReal.exp2f_correct
+#print axioms AsIfReal.exp2f_special

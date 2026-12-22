@@ -39,6 +39,17 @@ proof-coverage: proof | build
 replay: proof
 	LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf
 
+# The part that needs Mathlib: distances to real functions. The first run downloads the
+# compiled modules that it imports. The checker replays our modules on top of Mathlib's.
+.PHONY: proof-real
+proof-real: proof
+	cd real && lake exe cache get Mathlib.Analysis.SpecialFunctions.Log.Deriv \
+		Mathlib.Analysis.SpecialFunctions.Pow.Real
+	cd real && lake build
+	cd real && lake env lean -DwarningAsError=true Audit.lean
+	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
+	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" AsIfReal.Nearest AsIfReal.Exp2
+
 build:
 	mkdir -p $@
 

@@ -1,4 +1,5 @@
 import AsIf.Float.Model
+import AsIf.Float.LaneTwoSum
 
 /-!
 Error analysis of straight-line binary32 programs. Every register is a word. The
@@ -20,6 +21,8 @@ inductive Op
   | div (a b : Nat)
   /-- Two registers: a rounded product, and its error from a fused operation. -/
   | twoProd (a b : Nat)
+  /-- Two registers: a rounded sum, and its error from five more operations. -/
+  | twoSum (a b : Nat)
 
 abbrev get (l : List Word) (i : Nat) : Word := l.getD i 0
 
@@ -32,6 +35,7 @@ def exec (l : List Word) : Op → List Word
   | .fused a b c => [EFT.Lane.fused (get l a) (get l b) (get l c)]
   | .div a b => [Real32.div (get l a) (get l b)]
   | .twoProd a b => [EFT.Lane.mul (get l a) (get l b), prodError (get l a) (get l b)]
+  | .twoSum a b => [EFT.Lane.add (get l a) (get l b), residual (get l a) (get l b)]
 
 def run : List Op → List Word → List Word
   | [], l => l
@@ -56,6 +60,7 @@ def exact (l : List Word) : Op → Rat
   | .fused a b c => rv (get l a) * rv (get l b) + rv (get l c)
   | .div a b => rv (get l a) / rv (get l b)
   | .twoProd a b => rv (get l a) * rv (get l b)
+  | .twoSum a b => rv (get l a) + rv (get l b)
 
 abbrev at' (l : List Model) (i : Nat) : Model := l.getD i ⟨[], [], 0⟩
 
@@ -115,15 +120,20 @@ noncomputable def ideal (T : Nat) (l : List Model) : Op → Model
   | .fused a b c => ((at' l a).mul T (at' l b)).add (at' l c)
   | .div a b => quotient T (at' l a) (at' l b)
   | .twoProd a b => (at' l a).mul T (at' l b)
+  | .twoSum a b => (at' l a).add (at' l b)
 
 /-- `2^-40`, in units. -/
 def floor : Nat := 2^120
+
+/-- `2^98`, in units. Sums of two such numbers and their parts do not overflow. -/
+def ceiling : Nat := 2^258
 
 /-- What the analysis needs to know about the operands. -/
 noncomputable def sane (l : List Model) : Op → Bool
   | .const w => Nat.blt (w.toNat % F.sign) F.inf
   | .div a b => Nat.ble floor (least (at' l a)) && Nat.ble floor (least (at' l b))
   | .twoProd a b => Nat.ble floor (least (at' l a)) && Nat.ble floor (least (at' l b))
+  | .twoSum a b => Nat.ble (at' l a).size ceiling && Nat.ble (at' l b).size ceiling
   | _ => true
 
 /-- The largest rounding error of a result of size `s`. -/
@@ -134,6 +144,8 @@ noncomputable def next (M : Model) (n : Nat) : Op → List Model
   | .const _ => [M]
   | .neg _ => [M]
   | .twoProd _ _ => [⟨merge M.pos [(slack M.size, 64^n)], M.neg, M.rem⟩,
+      ⟨[], [(slack M.size, 64^n)], 0⟩]
+  | .twoSum _ _ => [⟨merge M.pos [(slack M.size, 64^n)], M.neg, M.rem⟩,
       ⟨[], [(slack M.size, 64^n)], 0⟩]
   | _ => [⟨merge M.pos [(slack M.size, 64^n)], M.neg, M.rem⟩]
 
@@ -182,6 +194,34 @@ theorem prodError_exact {a b : Word} (ha : finite a) (hb : finite b)
   refine ⟨r.low, ?_⟩
   have eq : ((val a * val b : Int) : Rat) = ((2^149 * (val (EFT.Lane.mul a b) +
     val (prodError a b)) : Int) : Rat) := congrArg _ eq
+  unfold rv
+  push_cast at eq
+  grind
+
+/-- A model of size at most `2^98` bounds its value. -/
+theorem small (h : Bounded ρ) {M : Model} {v : Rat} (m : Holds ρ M v)
+    (ok : M.size ≤ ceiling) : -2^98 ≤ v ∧ v ≤ 2^98 := by
+  have b := size_sound h m
+  have ok : ((M.size : Nat) : Rat) ≤ (ceiling : Nat) := Rat.natCast_le_natCast.mpr ok
+  rw [show ((ceiling : Nat) : Rat) = 2^98*unit by decide +kernel] at ok
+  have up := unit_pos
+  unfold Within at b
+  constructor <;> apply Rat.le_of_mul_le_mul_right _ up <;> grind
+
+/-- The error of a sum of such words is itself a word. -/
+theorem residual_exact {a b : Word} (ha : finite a) (hb : finite b)
+    (la : -2^98 ≤ rv a ∧ rv a ≤ 2^98) (lb : -2^98 ≤ rv b ∧ rv b ≤ 2^98) :
+    finite (residual a b) ∧ rv (residual a b) = rv a + rv b - rv (EFT.Lane.add a b) := by
+  have s := add_close (B := 2^99) ha hb (by decide +kernel) (by grind) (by grind)
+  have e : u*2^99 + tiny ≤ 2^76 := by decide +kernel
+  have near := s.2
+  unfold Close at near
+  have d := sub_close (B := 2^100) s.1 ha (by decide +kernel) (by grind) (by grind)
+  have safe : ¬excepted a b := fun bad => ((exceptional_iff ha hb).mpr bad).2 d.1
+  have c := (sum_error ha hb s.1 safe).2.2.2.2
+  refine ⟨c.error, ?_⟩
+  have eq : ((val (EFT.Lane.add a b) + val (residual a b) : Int) : Rat) =
+      ((val a + val b : Int) : Rat) := congrArg _ c.exact
   unfold rv
   push_cast at eq
   grind
@@ -256,6 +296,7 @@ theorem ideal_sound (h : Bounded ρ) (T : Nat) (f : Follows ρ ms ws) {o : Op}
     simp only [sane, Bool.and_eq_true, Nat.ble_eq] at ok
     exact quotient_sound h T (g a) (g b) (Nat.lt_of_lt_of_le (by decide) ok.2)
   | twoProd a b => exact mul_sound h T (g a) (g b)
+  | twoSum a b => exact add_sound (g a) (g b)
 
 theorem finite_iff (w : Word) : finite w ↔ Nat.blt (w.toNat % F.sign) F.inf = true := by
   unfold finite; simp
@@ -374,6 +415,7 @@ theorem step_close (h : Bounded ρ) (T : Nat) (f : Follows ρ ms ws) {o : Op}
     have z : (0:Rat) < 1/2^40 := by decide +kernel
     exact div_close (fin a) (fin b) (by grind) (by grind) room within.2
   | twoProd a b => exact mul_close (fin a) (fin b) room within.1 within.2
+  | twoSum a b => exact add_close (fin a) (fin b) room within.1 within.2
 
 /-- The words follow the new models when the new symbol is the rounding error. -/
 theorem step_follows (h : Bounded ρ) (T : Nat) (f : Follows ρ ms ws) {o : Op}
@@ -394,6 +436,11 @@ theorem step_follows (h : Bounded ρ) (T : Nat) (f : Follows ρ ms ws) {o : Op}
     simp only [sane, Bool.and_eq_true, Nat.ble_eq] at ok
     have low := prodError_exact (f.2 a).1 (f.2 b).1 fin (large h (g a) ok.1)
       (large h (g b) ok.2)
+    have := (f.append fin r.1).append low.1 (by rw [low.2]; exact r.2)
+    simpa [next, exec] using this
+  | twoSum a b =>
+    simp only [sane, Bool.and_eq_true, Nat.ble_eq] at ok
+    have low := residual_exact (f.2 a).1 (f.2 b).1 (small h (g a) ok.1) (small h (g b) ok.2)
     have := (f.append fin r.1).append low.1 (by rw [low.2]; exact r.2)
     simpa [next, exec] using this
   | _ => exact f.append fin r.1

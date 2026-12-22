@@ -44,4 +44,11 @@ theorem clz_eq (x : W) : (clz x).toNat = 31 - x.toNat.log2 := by
   rw [BitVec.toNat_ofNat]
   omega
 
+/-! `simp` proves `Bool.cond_true` by computation, and the kernel then evaluates the other
+conditions of a C function to compare them. These versions are cited as equations. -/
+
+theorem cond_t {α : Type} (a b : α) : cond true a b = a := id rfl
+theorem cond_f {α : Type} (a b : α) : cond false a b = b := id rfl
+theorem or_f (a : Bool) : (false || a) = a := by cases a <;> rfl
+
 end AsIf.MathCore

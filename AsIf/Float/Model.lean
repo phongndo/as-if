@@ -88,7 +88,7 @@ def monoFrom (ρ : Nat → Rat) : Nat → Nat → Nat → Rat
   | n+1, i, c => power (ρ i) (c%64) * monoFrom ρ n (i+1) (c/64)
 
 /-- The number of symbols. -/
-def symbols : Nat := 64
+def symbols : Nat := 128
 
 def mono (ρ : Nat → Rat) (c : Nat) : Rat := monoFrom ρ symbols 0 c
 
@@ -150,7 +150,7 @@ theorem monoFrom_add {n : Nat} (i a b : Nat) (ha : a &&& topsOf n = 0) (hb : b &
     grind
 
 /-- `topsOf symbols`, as a number. -/
-def tops : Nat := (64^64-1)/63*32
+def tops : Nat := (64^128-1)/63*32
 
 theorem mono_add {a b : Nat} (ha : a &&& tops = 0) (hb : b &&& tops = 0) :
     mono ρ (a+b) = mono ρ a * mono ρ b :=

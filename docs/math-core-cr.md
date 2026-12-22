@@ -7,7 +7,7 @@ functions with binary32 and integer arithmetic only. The target is correct
 rounding to nearest, ties to even. On one x86-64 build every function was
 compared with an interval reference on all 2³² inputs, and none differed.
 That is exhaustive testing of a compiled program, not a proof of the code.
-[One function, `cbrtf`, is also proved in Lean](math-core-lean.md).
+[Two functions, `cbrtf` and `exp2f`, are also proved in Lean](math-core-lean.md).
 
 ## Contract
 
@@ -66,7 +66,7 @@ contains.
 | [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The header has not changed since |
 | [CORE-MATH comparison](../tests/oracle/core_math.py) | 36 shared functions, 2³² inputs each, zero mismatches | Nearest rounding only. Not run by CI |
 | [Second reference](../tests/oracle/evidence/second-full.json) | The other 64 functions, 2³² inputs each, zero mismatches, zero undecided | Written in this project. Margins are measured, not proved |
-| [Lean proof](math-core-lean.md) | `cbrtf`, all 2³² inputs, for a transcription of the C source | One function. The compiler is not covered |
+| [Lean proof](math-core-lean.md) | `cbrtf` and `exp2f`, all 2³² inputs, for definitions generated from the C source | Two functions. The compiler is not covered |
 | [Fixed regressions](math-audit.md#which-failures-the-regression-job-actually-exercises) | 188 rows over all 100 functions, including each hard input found by a full sweep | A sample |
 
 **Ledgers.** The reference encloses each exact value with FLINT/Arb and
