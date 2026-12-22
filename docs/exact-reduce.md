@@ -89,11 +89,16 @@ returned wrong sums for wide binary64 terms. The test after a chunk always used 
 terms, and nothing checked that their sum fits 64 bits. With `s += (double)(a[i] >> 11)`
 over `uint64_t` and 8,192 elements equal to 2^63, each chunk of 4,096 terms of 2^52
 wraps to 0, passes the test, and the loop returned 0 instead of 2^65. Alive2 could not
-see it, because its queries use chunks of two. The chunk is now limited so that `2^p + K
-* M < 2^63`, `Witness.wraps` states the counterexample, and the loop `wide` and the
+see it, because its queries use chunks of two. The chunk is now limited so that
+`2^p + K * M < 2^63`, `Witness.wraps` states the counterexample, and the loop `wide` and the
 planted defect `reduce-wrap` guard it. Only a loop whose terms may reach about 2^51 gets
 a shorter chunk. The objects of the timed loops at three levels and of sqlite-vec at two
 are byte for byte the same with both versions, so the timings stand.
+
+Alive2 sees each loop only after stock LLVM passes have unrolled and simplified it
+(`FLATTEN` in [the driver](../tests/llvm/exact_refine.py)). So a proved query is about
+the pass followed by them, and an error that they remove, such as a product with zero
+that spreads poison, stays hidden.
 
 The Alive2 record was made at `f7dbed80`. The later change of the minimum length leaves
 the pass output for all 43 queries identical.
