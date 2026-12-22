@@ -2296,3 +2296,12 @@ run_cmd do
 #print axioms AsIf.CbrtUnit.right
 #print axioms AsIf.CbrtKernel.kernel_eq
 #print axioms AsIf.MathCore.cbrt_correct
+#print axioms AsIf.Optimizations.ExactReduce.exact
+#print axioms AsIf.Optimizations.ExactReduce.fused
+#print axioms AsIf.Optimizations.ExactReduce.before
+#print axioms AsIf.Optimizations.ExactReduce.after
+#print axioms AsIf.Optimizations.ExactReduce.resume
+#print axioms AsIf.Optimizations.ExactReduce.order
+#print axioms AsIf.Optimizations.ExactReduce.lanes
+#print axioms AsIf.Optimizations.ExactReduce.Witness.sharp
+#print axioms AsIf.Optimizations.ExactReduce.Witness.negative_start

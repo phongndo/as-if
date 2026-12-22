@@ -178,7 +178,9 @@ include llvm/pin.mk
 include llvm/byte_lookup.mk
 include llvm/ordered.mk
 include llvm/ordered_sum.mk
+include llvm/exact_reduce.mk
 include benchmarks/ordered.mk
+include benchmarks/exact_reduce.mk
 include benchmarks/pin_merge.mk
 include benchmarks/nv_q8_scale.mk
 include benchmarks/nv_byte.mk

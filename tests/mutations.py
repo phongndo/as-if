@@ -75,6 +75,41 @@ DEFECTS = [
         "Radius = B.CreateSub(N, B.getInt64(1))",
         "Radius = B.CreateLShr(N, 1)",
     ),
+    Defect(
+        "reduce-late",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "Sum, B.getInt64(uint64_t(1) << digits",
+        "Sum, B.getInt64(uint64_t(2) << digits",
+    ),
+    Defect(
+        "reduce-early",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "B.CreateAdd(S, B.getInt64(Limit))",
+        "B.CreateAdd(S, B.getInt64(0))",
+    ),
+    Defect(
+        "reduce-start",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "B.CreateAnd(Enter, B.CreateAnd(Same, Small))",
+        "B.CreateAnd(Enter, Small)",
+    ),
+    Defect(
+        "reduce-format",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "if (mag(E.Lo, E.Hi) > power(digits(T)))",
+        "if (mag(E.Lo, E.Hi) > power(digits(T) + 1))",
+    ),
+    Defect(
+        "reduce-lanes",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "bool Narrow = Wide(P.Chunk) * R.Reach < power(31);",
+        "bool Narrow = true;",
+    ),
     # Guards and reduction order in C
     Defect(
         "sum-half-radius",
