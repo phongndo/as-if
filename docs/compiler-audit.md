@@ -298,8 +298,12 @@ The rule is now in [Lowering.h](../llvm/Lowering.h):
 [the comparisons](../tests/llvm/adversarial/bf16_load.ll) and
 [the FMA](../tests/llvm/adversarial/bf16_fma_load.ll). It requires unchanged IR
 for the loads and a rewrite for defined and two-lane controls. The FMA part
-failed for each of the three passes before the rule was added. No report of the
-underlying defect to LLVM is recorded in this repository.
+failed for each of the three passes before the rule was added.
+
+No arithmetic or comparison is needed. A load, a `freeze` and a store of `bfloat`
+already change 380 words, and on five other targets that copy does not compile.
+[A draft report](upstream/llvm-bf16-freeze.md) has the reproducer, the cause and a
+suggested fix. `make bf16-freeze` checks it. It has not been sent to LLVM.
 
 ## 512-bit vectors that the target splits
 

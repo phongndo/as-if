@@ -604,3 +604,11 @@ hypot-preimages: $(PLUGIN)
 llvm-lowering: $(PLUGIN)
 	python3 -BO tests/llvm/lowering.py
 check: llvm-lowering
+
+# A known LLVM defect, reduced for an upstream report.
+.PHONY: bf16-freeze
+bf16-freeze: | build
+	python3 -B tests/llvm/upstream/bf16_freeze.py
+ifeq ($(shell uname -sm),Linux x86_64)
+check: bf16-freeze
+endif

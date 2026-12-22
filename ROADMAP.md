@@ -27,9 +27,8 @@ holds the current status of every result mentioned here.
 4. LLVM's conversion of loaded BF16 values. LLVM 23.1.5 can flush a
    subnormal while lowering a `freeze`. The passes decline such inputs. LLVM
    alone still returns wrong words for some of them.
-   *Next step:* reduce the
-   [two examples](docs/compiler-audit.md#bf16-loads-that-llvm-flushes) to an
-   upstream report. Sending it needs the maintainer's approval.
+   *Next step:* send the [draft report](docs/upstream/llvm-bf16-freeze.md). It needs
+   the maintainer's approval.
 
 5. Timings on a second CPU. Nearly every measured ratio comes from one
    Zen 5 machine.

@@ -133,6 +133,14 @@ DEFECTS = [
         "{R, D, R, B.getInt32(10)}",
         "{R, D, R, B.getInt32(8)}",
     ),
+    # The reproducer of an LLVM defect must notice when the defect is gone.
+    Defect(
+        "freeze-dropped",
+        "bf16-freeze",
+        "tests/llvm/upstream/bf16_freeze.ll",
+        "%y = freeze bfloat %x\n  store bfloat %y",
+        "%y = select i1 true, bfloat %x, bfloat %x\n  store bfloat %y",
+    ),
     # An archived measurement. An empty pattern flips one bit mid-file.
     Defect(
         "evidence-bit", "evidence-bf16", "benchmarks/evidence/bfone-hot.tar.gz", "", ""
