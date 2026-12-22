@@ -45,8 +45,10 @@ QUERIES = (
     ("dot", near("array_negative_inner_product"), ALL),
     (
         "range",
-        "SELECT count(*)::DOUBLE FROM t WHERE array_cosine_similarity(v, "
-        f"getvariable('tv')::FLOAT[{WIDTH}]) > 0.2",
+        (
+            "SELECT count(*)::DOUBLE FROM t WHERE array_cosine_similarity(v, "
+            f"getvariable('tv')::FLOAT[{WIDTH}]) > 0.2"
+        ),
         ("stock",),
     ),
     (
@@ -127,7 +129,9 @@ class Vectors(Duck):
             lib.duckdb_create_logical_type(5), lib.duckdb_create_array_type(real, width)
         )
         chunk, appender = ptr(lib.duckdb_create_data_chunk(types, 2)), ptr()
-        if lib.duckdb_appender_create(self.con, None, name.encode(), ct.byref(appender)):
+        if lib.duckdb_appender_create(
+            self.con, None, name.encode(), ct.byref(appender)
+        ):
             raise ValueError("duckdb_appender_create")
         view, step = memoryview(x).cast("B"), lib.duckdb_vector_size()
         total = len(x) // width
@@ -151,7 +155,10 @@ class Vectors(Duck):
 
 def libraries():
     return [
-        DUCK / t / f"duck-{t}-{a}{alt}.so" for t in TARGETS for alt in ALTS for a in ARMS
+        DUCK / t / f"duck-{t}-{a}{alt}.so"
+        for t in TARGETS
+        for alt in ALTS
+        for a in ARMS
     ]
 
 
@@ -174,7 +181,7 @@ def duck(session, copies, target, alt, seed, x, only):
             pair(
                 session, f"bench-array{alt}", seed, f"{target}-{name}",
                 digest(f"{query} {row} {source}".encode()), want, out, base, "tile",
-                lambda arm, reps, q=query: arms[arm].measure(q, out, reps),
+                lambda arm, reps, q=query, to=out: arms[arm].measure(q, to, reps),
                 len(x) // WIDTH,
             )  # fmt: skip
     for db in arms.values():
@@ -183,7 +190,9 @@ def duck(session, copies, target, alt, seed, x, only):
 
 def pair(session, label, seed, name, source, want, out, base, new, measure, units):
     if session:
-        session.pair(label, seed, name, source, want, out, base, new, measure, units=units)
+        session.pair(
+            label, seed, name, source, want, out, base, new, measure, units=units
+        )
         return
     for arm in (base, new):
         out.view[:] = bytes(255 - b for b in want)
@@ -198,7 +207,9 @@ def main():
     p.add_argument("--out", type=Path)
     p.add_argument("--cpu", type=int)
     p.add_argument("--exploratory", action="store_true")
-    p.add_argument("--only", nargs="*", help="names of queries, with --exploratory or --check")
+    p.add_argument(
+        "--only", nargs="*", help="names of queries, with --exploratory or --check"
+    )
     a = p.parse_args()
     if a.check == bool(a.out) or (a.out and a.cpu is None):
         p.error("use --check, or --out with --cpu")

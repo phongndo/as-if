@@ -422,7 +422,9 @@ def text_avx512(t):
         out += table("double", f"vm16_{name}", rows)
     shifts = [0, 0, 1, 2] * 4
     poly, scale = cbrt_start(16, 3, shifts)
-    out += table("float", "vm16_cbrt_poly", [list(map(single, r)) for r in transpose(poly)])
+    out += table(
+        "float", "vm16_cbrt_poly", [list(map(single, r)) for r in transpose(poly)]
+    )
     out += table("float", "vm16_cbrt_scale", list(map(single, scale)))
     out += table("float", "vm16_cbrt_power", [single(2**s) for s in shifts])
     return out + "// clang-format on\n"

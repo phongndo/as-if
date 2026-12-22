@@ -55,7 +55,11 @@ WIDTHS = (1, 2, 3, 4, 5, 8, 15, 16, 17, 31, 33, 64, 100, 576)
 
 
 def includes(src):
-    paths = ("src/include", "extension/core_functions/include", "third_party/fmt/include")
+    paths = (
+        "src/include",
+        "extension/core_functions/include",
+        "third_party/fmt/include",
+    )
     return [f"-I{Path(src) / p}" for p in paths]
 
 
@@ -72,7 +76,9 @@ def kernel(src, header, trials, builds=BUILDS):
             )  # fmt: skip
             p = subprocess.run(
                 [f"{t}/test", str(trials), *["any-nan"] * (compiler == "g++")],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             print(f"  {compiler} {' '.join(flags)}: {p.stdout.strip()}")
             passed &= p.returncode == 0
@@ -109,7 +115,13 @@ def statements(width, kind):
     yield "SET VARIABLE x = (SELECT a FROM s WHERE i = 1)"
     x = f"getvariable('x')::{cast}"
     for f in FUNCTIONS:
-        for left, right in (("a", "b"), ("a", x), (x, "b"), (x, x), (f"NULL::{cast}", "b")):
+        for left, right in (
+            ("a", "b"),
+            ("a", x),
+            (x, "b"),
+            (x, x),
+            (f"NULL::{cast}", "b"),
+        ):
             for where in ("", "WHERE i % 3 = 0", "WHERE i < 21"):
                 yield f"SELECT {f}({left}, {right}) FROM s {where}"
 
@@ -140,8 +152,12 @@ def duck(src, built, trees):
             found = answers(out / f"duck-{target}-tile{alt}.so", WIDTHS)
             bad = [a[0] for a, b in zip(want, found, strict=True) if a != b]
             if bad:
-                raise ValueError(f"{target}{alt}: {len(bad)} queries differ, first {bad[0]}")
-        print(f"{target}: {len(want)} queries, {sum(len(w[1]) for w in want):,} bytes equal")
+                raise ValueError(
+                    f"{target}{alt}: {len(bad)} queries differ, first {bad[0]}"
+                )
+        print(
+            f"{target}: {len(want)} queries, {sum(len(w[1]) for w in want):,} bytes equal"
+        )
     # The call site is not part of the header, so plant one defect there.
     src, tree = Path(src), trees / "v1/tree"
     with tempfile.TemporaryDirectory(dir=built) as t:
@@ -151,10 +167,16 @@ def duck(src, built, trees):
         text = cpp.read_text()
         if text.count(old) != 1:
             raise ValueError("call site")
-        cpp.write_text(text.replace(old, "targets[rows] = UnsafeNumericCast<sel_t>(rows);\n\t\t\trows++;"))
+        cpp.write_text(
+            text.replace(
+                old, "targets[rows] = UnsafeNumericCast<sel_t>(rows);\n\t\t\trows++;"
+            )
+        )
         array_arms.compile_unit(src, tree, files, "clang++", [], Path(t) / "unit.o")
         array_arms.link(tree, Path(t) / "unit.o", Path(t) / "defect.so")
-        if answers(Path(t) / "defect.so", (17,)) == answers(built / "v1/duck-v1-stock.so", (17,)):
+        if answers(Path(t) / "defect.so", (17,)) == answers(
+            built / "v1/duck-v1-stock.so", (17,)
+        ):
             raise ValueError("not caught: rows shifted by nulls")
     print("defect at the call site caught")
 

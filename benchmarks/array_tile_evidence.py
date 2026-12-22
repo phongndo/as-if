@@ -33,7 +33,9 @@ def span(rows, field):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
-    p.add_argument("archives", nargs="*", type=Path, help="other archives than the evidence")
+    p.add_argument(
+        "archives", nargs="*", type=Path, help="other archives than the evidence"
+    )
     a = p.parse_args()
     paths = a.archives or [ROOT / f"array-tile-{cpu}.tar.gz" for cpu in CPUS]
     outputs, seen, cells = {}, [], defaultdict(list)
@@ -47,7 +49,10 @@ def main():
             name = name.removeprefix("alt-")
             # Both sessions, all layouts and all builds return the same bytes.
             words = s["input_sha256"], s["output_sha256"]
-            require(outputs.setdefault((name, s["seed"]), words) == words, f"{name}: outputs")
+            require(
+                outputs.setdefault((name, s["seed"]), words) == words,
+                f"{name}: outputs",
+            )
             cells[name, base].append(s)
         seen.append((m["artifacts"], m["libraries"], m["vectors"]))
     require(seen[0] == seen[1], "sessions differ in build or data")

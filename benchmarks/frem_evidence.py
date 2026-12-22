@@ -68,7 +68,9 @@ def read(suite):
         for (_, name, base, seed), s in zip(runs, m["runs"].values(), strict=True):
             # Both sessions, all layouts and all builds return the same bytes.
             words = s["input_sha256"], s["output_sha256"]
-            require(outputs.setdefault((name, seed), words) == words, f"{name}: outputs")
+            require(
+                outputs.setdefault((name, seed), words) == words, f"{name}: outputs"
+            )
             cells[name, base].append(s)
         files = {path.rsplit("-s", 1)[0] for path in m["libraries"]}
         require(3 * len(files) == len(m["libraries"]), "one library copy per seed")
@@ -95,7 +97,9 @@ def main():
             if any(high > 1.25 * low for low, high in (old, new)):
                 moved.append((name, base))
             if a.show:
-                mark = "  BLOCKS" if (name, base) in blocked else "  loss" if loss else ""
+                mark = (
+                    "  BLOCKS" if (name, base) in blocked else "  loss" if loss else ""
+                )
                 print(
                     f"{name:36} {base:5} {old[0]:10.4f}-{old[1]:<10.4f}"
                     f"{new[0]:10.4f}-{new[1]:<10.4f}{gain[0]:7.3f}-{gain[1]:<7.3f}{mark}"
@@ -109,7 +113,9 @@ def main():
             for key in PRIMARY:
                 low = min(r["bootstrap_95"][0] for r in cells[key])
                 gain = span(cells[key], "median_speedup")
-                print(f"primary {key}: {gain[0]:.3f}-{gain[1]:.3f}, lowest 95% bound {low:.3f}")
+                print(
+                    f"primary {key}: {gain[0]:.3f}-{gain[1]:.3f}, lowest 95% bound {low:.3f}"
+                )
                 require(low > 1.15, f"primary comparison {key}: {low}")
         require(not blocked, f"blocking losses {blocked}")
     require(len(passes) == 1, "both suites time one pass")
