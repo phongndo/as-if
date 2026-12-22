@@ -8,3 +8,6 @@ import AsIfReal.Pi
 import AsIfReal.Sinpi
 import AsIfReal.Cospi
 import AsIfReal.Tanpi
+import AsIfReal.LogTools
+import AsIfReal.Log2
+import AsIfReal.Logf

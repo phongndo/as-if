@@ -7,7 +7,7 @@ functions with binary32 and integer arithmetic only. The target is correct
 rounding to nearest, ties to even. On one x86-64 build every function was
 compared with an interval reference on all 2³² inputs, and none differed.
 That is exhaustive testing of a compiled program, not a proof of the code.
-[Eight functions, such as `cbrtf` and `expf`, are also proved in Lean](math-core-lean.md).
+[Ten functions, such as `cbrtf` and `expf`, are also proved in Lean](math-core-lean.md).
 
 ## Contract
 
@@ -66,7 +66,7 @@ contains.
 | [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The header has not changed since |
 | [CORE-MATH comparison](../tests/oracle/core_math.py) | 36 shared functions, 2³² inputs each, zero mismatches | Nearest rounding only. Not run by CI |
 | [Second reference](../tests/oracle/evidence/second-full.json) | The other 64 functions, 2³² inputs each, zero mismatches, zero undecided | Written in this project. Margins are measured, not proved |
-| [Lean proof](math-core-lean.md) | `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `sinpif`, `cospif` and `tanpif`, all 2³² inputs, for definitions generated from the C source | Eight functions. The compiler is not covered |
+| [Lean proof](math-core-lean.md) | `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `log2f`, `logf`, `sinpif`, `cospif` and `tanpif`, all 2³² inputs, for definitions generated from the C source | Ten functions. The compiler is not covered |
 | [Fixed regressions](math-audit.md#which-failures-the-regression-job-actually-exercises) | 188 rows over all 100 functions, including each hard input found by a full sweep | A sample |
 
 **Ledgers.** The reference encloses each exact value with FLINT/Arb and

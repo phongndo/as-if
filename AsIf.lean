@@ -56,6 +56,8 @@ import AsIf.MathCore.Exp2Agree
 import AsIf.MathCore.Exp2Right
 import AsIf.MathCore.Exp2Main
 import AsIf.MathCore.Exp2Reject
+import AsIf.MathCore.Log2Reject
+import AsIf.MathCore.LogfReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
