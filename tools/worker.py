@@ -16,7 +16,7 @@ from typing import Any
 
 MODEL = "opencode-go/deepseek-v4.1-flash-fast"
 ROOT = Path(__file__).resolve().parents[1]
-WORK = Path.home() / ".local" / "share" / "as-if" / "kernel-workers"
+WORK = Path.home() / "code" / "worktrees"
 META_REL = Path(".local") / "worker-meta.json"
 
 # Shared registries and root manifests belong to the lead workspace only.

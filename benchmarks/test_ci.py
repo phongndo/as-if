@@ -28,13 +28,15 @@ class TierTests(unittest.TestCase):
 .SHELLFLAGS := -eu -o pipefail -c
 
 # Files
-.PHONY: check portable-kernels portable-proof evidence llvm-sweeps unit control probe assembly
+.PHONY: check portable-kernels portable-proof replay evidence llvm-sweeps unit control probe assembly
 
 check: unit
 
 portable-kernels: control
 
 portable-proof: probe
+
+replay: probe
 
 evidence:
 \tpython3 -BO read.py
@@ -60,6 +62,7 @@ assembly:
             for old, new in (
                 ("check: unit", "check:"),
                 ("portable-proof: probe", "portable-proof: assembly"),
+                ("replay: probe", "replay:"),
                 ("control: | probe", "control:"),
                 ("./build/b", ""),
                 ("./build/a", "@:"),
@@ -177,6 +180,30 @@ assembly:
         ):
             with self.assertRaises(ValueError):
                 check(*bad)
+
+    def test_replay(self):
+        tiers = {"replay": {"replay", "proof"}}
+        args, required, marks = ci.plan("replay", tiers, [], "2/6")
+        self.assertEqual(args, ["doctor", "REPLAY_SHARD=2/6", "replay"])
+        self.assertEqual(required, {"doctor", "replay", "proof"})
+        for bad in ("0/6", "7/6", "1", "a/b", "-1/6"):
+            with self.assertRaises(ValueError):
+                ci.plan("replay", tiers, [], bad)
+        traces = [
+            "Makefile:1: update target 'doctor' due to: target is .PHONY\n",
+            "Makefile:1: update target 'proof' due to: target is .PHONY\n",
+            "Makefile:1: update target 'replay' due to: target is .PHONY\n",
+        ]
+        good = "replayed 145/867 modules of AsIf (shard 2/6, 0 failed)\n"
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate([*traces, good], required, marks)
+            for bad_line in (
+                "replayed 145/867 modules of AsIf (shard 1/6, 0 failed)\n",
+                "replayed 145/867 modules of AsIf (shard 2/6, 1 failed)\n",
+                "replayed 0/867 modules of AsIf (shard 2/6, 0 failed)\n",
+            ):
+                with self.assertRaises(ValueError):
+                    ci.validate([*traces, bad_line], required, marks)
 
     def test_archive_receipt(self):
         # Cheap enough for the unit tier. A new measurement may pass its

@@ -6,8 +6,9 @@ SHELL := bash
 EX := experiments/quantize257
 FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
 export LEAN_NUM_THREADS ?= 4
+REPLAY_SHARD ?= 1/1
 
-.PHONY: check doctor lint proof replay ir asm smoke exhaustive bench-test agents colab-setup clean
+.PHONY: check doctor lint proof replay replay-fresh ir asm smoke exhaustive bench-test agents colab-setup clean
 
 check: doctor proof ir smoke bench-test
 
@@ -37,6 +38,9 @@ proof-coverage: proof | build
 	lake env python3 -BO tests/check_audit.py
 
 replay: proof
+	python3 -BO tools/replay_shards.py --shard $(REPLAY_SHARD)
+
+replay-fresh: proof
 	LEAN_NUM_THREADS=1 lake env "$$(lean --print-prefix)/bin/leanchecker" --fresh --verbose AsIf
 
 # The part that needs Mathlib: distances to real functions. The first run downloads the

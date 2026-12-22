@@ -42,7 +42,6 @@ PROOFS = {
     *(
         f"replaying {module} with --fresh"
         for module in (
-            "AsIf",
             "CheckBFOne",
             "CheckBFPack",
             "CheckBFOneRow",
@@ -421,7 +420,14 @@ def summary(message):
 
 # The roots have independent coverage. A phony target can be
 # recipe-free and still require checks such as the two oracle drivers.
-ROOTS = ("check", "portable-kernels", "portable-proof", "evidence", "llvm-sweeps")
+ROOTS = (
+    "check",
+    "portable-kernels",
+    "portable-proof",
+    "replay",
+    "evidence",
+    "llvm-sweeps",
+)
 PINS = Path(__file__).with_name("ci-targets.txt")
 
 
@@ -538,6 +544,17 @@ def plan(suite, tiers, missing, part="1/1"):
     if suite == "sweeps":
         names = shard({n for n in tiers["llvm-sweeps"] if n.endswith("-native")}, part)
         return ["doctor", *names], {"doctor", *names}, set()
+    if suite == "replay":
+        match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", part)
+        if not match or int(match[1]) > int(match[2]):
+            raise ValueError(f"bad replay shard {part}")
+        return (
+            ["doctor", f"REPLAY_SHARD={part}", "replay"],
+            tiers["replay"] | {"doctor"},
+            {
+                rf"replayed [1-9][0-9]*/[1-9][0-9]* modules of AsIf \(shard {re.escape(part)}, 0 failed\)"
+            },
+        )
     if suite == "unit":
         return ["bench-test"], {"bench-test"}, set()
     if suite == "proofs":
@@ -648,9 +665,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "suite",
-        choices=["unit", "proofs", "kernels", "evidence", "sweeps", "inventory"],
+        choices=[
+            "unit",
+            "proofs",
+            "replay",
+            "kernels",
+            "evidence",
+            "sweeps",
+            "inventory",
+        ],
     )
-    parser.add_argument("--shard", default="1/1", help="one part of the sweeps, as I/N")
+    parser.add_argument(
+        "--shard", default="1/1", help="one part of sweeps or replay, as I/N"
+    )
     options = parser.parse_args()
     suite = options.suite
     # Do not inherit -n, -i, -t or external makefiles from a parent make.

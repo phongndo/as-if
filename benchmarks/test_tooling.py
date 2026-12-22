@@ -1,4 +1,4 @@
-"""Unit tests for tools/zlock.py, tools/lean_build.py, and tools/worker.py."""
+"""Unit tests for tools/zlock.py, tools/lean_build.py, tools/replay_shards.py, and tools/worker.py."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from fresh import FreshLibraries, fresh_libraries
 from trial import digest
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
-    from tools import lean_build, worker, zlock
+    from tools import lean_build, replay_shards, worker, zlock
 
 
 def _close_all(fds: list[int]) -> None:
@@ -231,6 +231,37 @@ class FreshLibrariesTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "corrupted"),
             ):
                 fresh_libraries([a], (11,))
+
+
+class ReplayShardsTests(unittest.TestCase):
+    def test_discover_and_shard_partition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AsIf.lean").write_text("import AsIf.A\n", encoding="utf-8")
+            (root / "AsIf" / "Sub").mkdir(parents=True)
+            for rel in (
+                "AsIf/A.lean",
+                "AsIf/B.lean",
+                "AsIf/Sub/C.lean",
+                "AsIf/Sub/D.lean",
+            ):
+                (root / rel).write_text("", encoding="utf-8")
+            mods = replay_shards.discover_modules(root)
+            self.assertEqual(
+                mods,
+                ["AsIf", "AsIf.A", "AsIf.B", "AsIf.Sub.C", "AsIf.Sub.D"],
+            )
+            parts = [replay_shards.select_shard(mods, f"{i}/3") for i in (1, 2, 3)]
+            self.assertEqual(sorted(m for p in parts for m in p), mods)
+            self.assertEqual(sorted(len(p) for p in parts), [1, 2, 2])
+
+    def test_rejects_bad_shards(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+            replay_shards.discover_modules(Path(tmp))
+        mods = ["AsIf", "AsIf.A", "AsIf.B"]
+        for bad in ("0/3", "4/3", "1/4", "1", "a/b"):
+            with self.assertRaises(ValueError):
+                replay_shards.select_shard(mods, bad)
 
 
 if __name__ == "__main__":
