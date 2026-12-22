@@ -4,18 +4,18 @@ Listed by how much an answer would change what this project can claim. Each
 item names the first concrete step. The [claim register](docs/claim-register.md)
 holds the current status of every result mentioned here.
 
-1. A second reference for the elementary functions. All 100 scalar
-   functions match one interval oracle, and 36 of them also match
-   [CORE-MATH](docs/math-audit.md). An error shared by the kernel and the
-   oracle's formula for one of the other 64 would go unseen.
-   *Next step:* give each of the 64 a second formula from a different
-   identity, and compare the two on the [fixed corpus](tests/oracle/cases.py)
-   before attempting a full sweep.
+1. Proofs of the elementary functions. All 100 scalar functions match two references on
+   every input: [CORE-MATH](docs/math-audit.md) or a
+   [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
+   besides the interval oracle. Lean proves none of them.
+   *Next step:* prove one function from its real definition to the rounded word on all
+   inputs, with bounds that carry over to its family.
 
-2. Vector functions on Arm and GPUs. The 100 AVX-512 functions match the
-   scalar core on [every input](tests/oracle/vector_sweep.c). The NEON, Metal
-   and CUDA sweeps predate later corrections and have no tracked log.
-   *Next step:* build the same sweep driver for NEON and archive its record.
+2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
+   CUDA build return the scalar words on [every
+   input](tests/oracle/evidence/ports-full.json), for one device and build each. CI
+   runs none of them.
+   *Next step:* repeat the NEON sweep on a core from another vendor.
 
 3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves the
    scalar square-root fold and `x/y > 1` up to binary32. The binary64 queries and
@@ -31,10 +31,10 @@ holds the current status of every result mentioned here.
    the maintainer's approval.
 
 5. Timings on a second CPU. Nearly every measured ratio comes from one
-   Zen 5 machine.
-   *Next step:* find an Intel AVX-512 host and run the
-   [prepared comparison](benchmarks/folds-plan.md) of the root and quotient folds.
-   The first attempt got a CPU without AVX-512. Then plan the guarded RMSNorm.
+   Zen 5 machine. The root and quotient folds have [one exploratory
+   run](docs/folds-hosts.md) on a shared Intel host.
+   *Next step:* run the [Arm comparison](benchmarks/folds-arm-plan.md) on a quiet
+   machine. Then plan the guarded RMSNorm.
 
 6. When a rewrite should not fire. The staged inverse root is faster on
    hot arrays and slower on short ones, on subnormals and in a

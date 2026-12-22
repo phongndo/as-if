@@ -64,6 +64,7 @@ contains.
 | [Interval ledgers](../tests/oracle/evidence/full/index.tsv) | 100 functions, 2³² inputs each, zero wrong, zero unresolved | Clang 23.1.5, `-O2 -mfma -ffp-contract=off -fno-fast-math -fno-lto`, on z |
 | [Build transfer](math-audit.md#do-the-results-transfer-to-one-candidate-build) | Raw outputs of the ledgered objects equal those of the `be97eb62` build on all 100 × 2³² inputs | Same flags and host. The header has not changed since |
 | [CORE-MATH comparison](../tests/oracle/core_math.py) | 36 shared functions, 2³² inputs each, zero mismatches | Nearest rounding only. Not run by CI |
+| [Second reference](../tests/oracle/evidence/second-full.json) | The other 64 functions, 2³² inputs each, zero mismatches, zero undecided | Written in this project. Margins are measured, not proved |
 | [Fixed regressions](math-audit.md#which-failures-the-regression-job-actually-exercises) | 188 rows over all 100 functions, including each hard input found by a full sweep | A sample |
 
 **Ledgers.** The reference encloses each exact value with FLINT/Arb and
@@ -73,7 +74,7 @@ which is why the transfer check exists. `make oracle-coverage` checks the
 archives. It does not repeat the sweeps.
 
 **CORE-MATH.** This is the only check whose reference was written outside this
-repository. The run on 2026-12-21 used CORE-MATH revision `df4d068f`, Clang
+project. The run on 2026-12-21 used CORE-MATH revision `df4d068f`, Clang
 23.1.5 and `-O3 -march=x86-64-v3 -ffp-contract=off -fno-fast-math`. It
 compares NaNs by class and requires ours to be quiet. A planted wrong result
 must be caught first. The [log](../tests/oracle/evidence/core-math.txt) is
@@ -83,8 +84,9 @@ archived. CORE-MATH is not included here. To repeat the run:
 python3 -B tests/oracle/core_math.py PATH_TO_CORE_MATH
 ```
 
-The other 64 functions rest on this repository's own reference. An error in
-the reference shared by a ledger and the regression rows would go unseen there.
+**Second reference.** The other 64 functions have no CORE-MATH version. They were
+compared with [MPFR through other identities](math-audit.md#a-second-reference-for-the-other-64-functions)
+than the interval oracle uses. CI repeats the fixed corpus and the planted errors.
 
 `make math-core-cr` is a quicker test against the host's binary64 library with
 substitutions for known double-rounding cases. It is a proxy, not a reference.
@@ -96,14 +98,19 @@ Matching source does not carry a result from one port to another.
 | Port | Contents | What checks it |
 |---|---|---|
 | [AVX-512](../kernels/x86_64/math_core_avx512.h) | 100 functions, 16 lanes. Difficult lanes call the scalar code | [A full sweep](../tests/oracle/evidence/avx512-full.json): all 100 functions equal the scalar code on all 2³² inputs, for one Clang 23.1.5 build on Zen 5. CI rejects a source change without a new sweep. It runs the fixed rows and 99,264 panel elements when the runner has AVX-512 |
-| [NEON](../kernels/aarch64/math_core_neon.h) | 100 functions, 4 lanes | [Recorded runs](math-audit.md) of the reference corpus on an Apple M5 Pro. No CI job executes it |
-| [Metal](../kernels/metal/asif_math_core_cr.metal) | 100 functions | The same corpus on the M5 Pro GPU, safe math mode. No CI job executes it |
-| [CUDA](../kernels/cuda/asif_math_sci_cuda.cu) | exp2, log2, sin, cos, tanh, erf, sincos, rsqrt | CI regenerates the source, checks its stored pairs and runs its scaling helper on the host. The current source has no recorded run on a GPU |
+| [NEON](../kernels/aarch64/math_core_neon.h) | 100 functions, 4 lanes | [A full sweep](../tests/oracle/evidence/ports-full.json) on an Apple M4 Max: every lane equals the Arm scalar code, whose results have the digests of the x86-64 build |
+| [Metal](../kernels/metal/asif_math_core_cr.metal) | 100 functions | The same record: all 2³² results of each function have the x86-64 digest, on the M4 Max GPU in safe math mode |
+| Scalar header [compiled for CUDA](../tests/colab/math_core.cu) | 100 functions | The same record, on a T4 with `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true` |
+| [CUDA kernels](../kernels/cuda/asif_math_sci_cuda.cu) | exp2, log2, sin, cos, tanh, erf, sincos, rsqrt | CI regenerates the source, checks its stored pairs and runs its scaling helper on the host. The current source has no recorded run on a GPU |
 | [SPIR-V](../kernels/vulkan/cbrtf_cr.spvasm) | cbrt | `make gpu-cbrt-soft` on a software Vulkan driver |
 | [JAX](../kernels/tpu/binary32_jax.py) | A subset, with three hard-input tables | [Small-angle sine](tiny-sinpi.md#executable-check) on CPU |
 
-The device logs for the Apple runs are not tracked. The audit records their
-input hashes and outcomes.
+**Digests.** The interval ledgers cover the x86-64 build. Each sweep of another
+processor therefore sums a 64-bit mix of input and result over all 2³² inputs and
+compares the sum with that build. One wrong result always changes the sum. Several
+could cancel only by a coincidence of 64 bits. Every driver was first shown to catch a
+flipped result bit and a changed `atanhf` coefficient, which alters four results. CI
+runs none of these devices. `make oracle-coverage` fails when a swept source changes.
 
 ## What Lean proves
 
@@ -134,15 +141,15 @@ subject with separate preconditions. See the [compiler audit](compiler-audit.md)
 
 ## Functions
 
-All 100 have a complete interval ledger. Names are given without the
-`as_if_` prefix and `_cr` suffix.
+All 100 have a complete interval ledger and a full comparison with a second
+reference. Names are given without the `as_if_` prefix and `_cr` suffix.
 
 **Also compared with CORE-MATH (36).** acosf acoshf acospif asinf asinhf
 asinpif atanf atanhf atanpif cbrtf cosf coshf cospif erff erfcf expf exp10f
 exp10m1f exp2f exp2m1f expm1f lgammaf logf log10f log10p1f log1pf log2f
 log2p1f rsqrtf sinf sinhf sinpif tanf tanhf tanpif tgammaf
 
-**Interval ledger only (64).**
+**Also compared with MPFR through other identities (64).**
 
 - Activations: sigmoidf siluf geluf gelu_tanhf softplusf invsoftplusf
   logsigmoidf mishf softsignf eluf seluf sigmoid_derivf tanh_derivf

@@ -67,6 +67,33 @@ build/oracle-avx512: $(ORACLE)/simd.c $(ORACLE)/vectors.h $(ORACLE)/functions.in
 build/oracle-vector-sweep: $(ORACLE)/vector_sweep.c build/oracle-candidate.o $(ORACLE)/functions.inc kernels/x86_64/math_core_avx512.h kernels/x86_64/math_core_cr.h tests/sweep_threads.h $(ORACLE)/targets.mk
 	clang -std=c11 $(ORACLE_FLAGS) -march=x86-64-v4 -pthread $< build/oracle-candidate.o -lm -o $@
 
+# The other processors' runs. Archive the logs with ports_record.py. The Arm
+# build of this file sweeps NEON, and the x86-64 build prints the reference
+# digests only. docs/running.md has the Metal and CUDA commands.
+build/oracle-port-sweep: $(ORACLE)/neon_sweep.c build/oracle-candidate.o $(ORACLE)/functions.inc kernels/aarch64/math_core_neon.h kernels/x86_64/math_core_cr.h tests/sweep_threads.h $(ORACLE)/targets.mk
+	clang -std=c11 $(ORACLE_FLAGS) -pthread $< build/oracle-candidate.o -lm -o $@
+
+.PHONY: oracle-port-sweep
+oracle-port-sweep: build/oracle-port-sweep
+	./build/oracle-port-sweep $$(nproc)
+
+# A second reference, from MPFR and other identities, for the 64 functions that
+# CORE-MATH lacks. The first program runs anywhere, the second does the sweep.
+build/oracle-second: SECOND_ISA := -mfma
+build/oracle-second-v4: SECOND_ISA := -march=x86-64-v4
+build/oracle-second build/oracle-second-v4: $(ORACLE)/second.cpp $(ORACLE)/second.h build/oracle-candidate.o $(ORACLE)/functions.inc tests/sweep_threads.h $(ORACLE)/targets.mk
+	clang++ -std=c++20 $(ORACLE_FLAGS) -O3 $(SECOND_ISA) -pthread $< build/oracle-candidate.o $$(pkg-config --cflags --libs mpfr gmp) -lm -o $@
+
+.PHONY: oracle-second oracle-second-sweep
+ifeq ($(shell uname -sm),Linux x86_64)
+check portable-kernels: oracle-second
+endif
+oracle-second: build/oracle-second
+	python3 -B $(ORACLE)/second_record.py --quick
+# About half an hour on 32 threads.
+oracle-second-sweep: build/oracle-second-v4
+	python3 -B $(ORACLE)/second_record.py --sweep
+
 .PHONY: oracle-avx512 oracle-vector-sweep
 oracle-vector-sweep: build/oracle-vector-sweep
 	./build/oracle-vector-sweep $$(nproc)
@@ -109,6 +136,8 @@ oracle-coverage:
 	python3 -BO $(ORACLE)/revisions.py --sources-only
 	python3 -BO $(ORACLE)/crosscheck.py --archived
 	python3 -B $(ORACLE)/vector_record.py
+	python3 -B $(ORACLE)/ports_record.py
+	python3 -B $(ORACLE)/second_record.py
 
 ifeq ($(ARCH),x86_64)
 .PHONY: oracle-compare-control

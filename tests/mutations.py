@@ -3,18 +3,25 @@
 Run from the repository root in the pinned shell after the listed targets
 pass on the unmodified tree. Each defect gets a private copy of the tracked
 files plus build products. The original checkout is never edited. Before
-planting anything, every distinct target must succeed in such a copy.
+planting anything, every distinct target must succeed in such a copy. A defect
+that the C compiler rejects never reached the check, so it does not count.
 
 python3 -B tests/mutations.py [--list] [NAME ...]
 """
 
 import argparse
+import re
 import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
+
+# A static assertion is a check. Any other complaint of the compiler is not.
+REJECTED = re.compile(
+    r"^\S+:\d+:\d+: (?:fatal )?error: (?!static assertion)", re.MULTILINE
+)
 
 
 class Defect(NamedTuple):
@@ -133,6 +140,35 @@ DEFECTS = [
         "{R, D, R, B.getInt32(10)}",
         "{R, D, R, B.getInt32(8)}",
     ),
+    # Math functions on the second reference and on other processors
+    Defect(
+        "hard-sigmoid",
+        "oracle-second",
+        "kernels/x86_64/math_core_cr.h",
+        "{ 0xbf1964d0u, 0x3eb584b1u }",
+        "{ 0xbf1964d0u, 0x3eb584b2u }",
+    ),
+    Defect(
+        "second-accepts",
+        "oracle-second",
+        "tests/oracle/second.cpp",
+        "same[i] = (lo == got[i]) & (hi == got[i]);",
+        "same[i] = (lo == hi) | (hi == got[i]);",
+    ),
+    Defect(
+        "neon-coefficient",
+        "oracle-coverage",
+        "kernels/aarch64/math_core_neon.h",
+        "0x3d690c3du",
+        "0x3d6d0c3du",
+    ),
+    Defect(
+        "metal-coefficient",
+        "oracle-coverage",
+        "kernels/metal/asif_math_core_cr.metal",
+        "0x3d690c3du",
+        "0x3d6d0c3du",
+    ),
     # The reproducer of an LLVM defect must notice when the defect is gone.
     Defect(
         "freeze-dropped",
@@ -181,7 +217,9 @@ def make(root, target):
         errors="replace",
         check=False,
     )
-    lines = done.stdout.strip().splitlines()
+    if found := REJECTED.search(done.stdout):
+        return None, found[0] + done.stdout[found.end() :].split("\n", 1)[0]
+    lines = [x for x in done.stdout.splitlines() if x.strip()]
     return done.returncode, next(
         (x for x in reversed(lines) if not x.startswith("make")), ""
     )
@@ -222,19 +260,19 @@ def main():
         for target, (status, last) in zip(
             targets, pool.map(lambda t: trial(tmp, f"control-{t}", t), targets)
         ):
-            if status:
+            if status != 0:
                 raise SystemExit(f"{target} fails without a defect: {last}")
         for d, (status, last) in zip(
             chosen, pool.map(lambda d: trial(tmp, d.name, d.target, d), chosen)
         ):
-            print(
-                f"{'caught  ' if status else 'SURVIVED'} {d.name:18} {d.target:26} {last}",
-                flush=True,
-            )
+            verdict = {None: "REJECTED", 0: "SURVIVED"}.get(status, "caught  ")
+            print(f"{verdict} {d.name:18} {d.target:26} {last}", flush=True)
             if not status:
                 survived.append(d.name)
     if survived:
-        raise SystemExit(f"{len(survived)} defects survived: {' '.join(survived)}")
+        raise SystemExit(
+            f"{len(survived)} defects survived or did not compile: {' '.join(survived)}"
+        )
     print(f"All {len(chosen)} planted defects were caught.")
 
 

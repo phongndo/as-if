@@ -64,6 +64,9 @@ function. Among other archives it checks:
   line for each function and source hashes equal to the current files. A change to
   a swept source therefore fails until a new sweep is archived. The check cannot
   show that the sweep ran, and it does not notice a new compiler.
+- The records of the [NEON, Metal and CUDA runs](../tests/oracle/evidence/ports-full.json)
+  and of the [second reference](../tests/oracle/evidence/second-full.json), with the
+  same limits.
 
 `make math-core-avx512` samples 2¹⁸ inputs for 64 of the functions and times them.
 It is a manual target.

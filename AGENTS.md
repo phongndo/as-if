@@ -43,6 +43,7 @@ Run the narrowest check that covers the change, then its CI tier. The
 | x86 assembly or its byte proof | `make x86-text row-text cpu packed`, or the matching targets in `kernels/targets.mk` |
 | Scalar math core | `make math-core-cr`, and `make oracle-coverage`, which names the ledgers to renew |
 | AVX-512 math core | `make oracle-vector-sweep`, then archive it with `tests/oracle/vector_record.py` |
+| NEON or Metal math core | its [sweep](docs/running.md#independent-math-reference), then archive it with `tests/oracle/ports_record.py` |
 | RISC-V or AArch64 assembly | `nix develop .#cross --command python3 -B tests/cross/leaves.py` |
 | LLVM pass | its `-ir`, `-proof` and `-native` targets, and `make llvm-lowering` |
 | Evidence or benchmark tools | `make bench-test evidence` |

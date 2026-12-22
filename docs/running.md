@@ -167,6 +167,7 @@ the archived ledgers and does not rerun them.
 | Tables, serial orders, cases, tails and inverses | `make oracle-tables oracle-orders oracle-cases oracle-tails oracle-inverse` |
 | [Scaled pairs](pair-scaling.md) | `make scale-df oracle-pairs` |
 | Vector functions on the generated cases, x86-64-v4 | `make oracle-avx512` |
+| Second reference for 64 functions, corpus and planted errors | `make oracle-second` |
 | Failed and missing workers, Linux | `make oracle-thread-errors` |
 
 To rerun intervals for one function, copy the binary first so later builds cannot
@@ -195,6 +196,22 @@ input. It needs AVX-512 and takes hours on all cores.
 make -s oracle-vector-sweep > build/vector.log
 python3 -B tests/oracle/vector_record.py --write build/vector.log
 ```
+
+The [second reference](math-audit.md#a-second-reference-for-the-other-64-functions) and
+the [other processors](math-core-cr.md#other-ports) have records of their own, which
+also become stale. `make oracle-second-sweep` takes about half an hour on 32 threads
+and writes its record. For the processors, run each driver twice: over everything, and
+with planted errors as the reader's `--help` describes.
+
+| Processor | Command | Time |
+| --- | --- | --- |
+| x86-64, for the digests | `make -s oracle-port-sweep` | 8 minutes, 32 threads |
+| NEON, on Arm in `.#oracle` | build `candidate.c` and `neon_sweep.c` with the flags in [targets.mk](../tests/oracle/targets.mk) without `-mfma`, then `neon_sweep THREADS` | 20 minutes, M4 Max |
+| Metal | `clang -O2 -fobjc-arc -framework Foundation -framework Metal tests/oracle/metal_sweep.m -o build/metal-sweep`, then `build/metal-sweep` | 3 minutes, M4 Max |
+| CUDA | `python3 -BO tests/colab/bundle.py math-core > build/math-core.py`, then `colab exec -f build/math-core.py` in a [Colab session](#private-colab-runs) | 1 minute, T4 |
+
+`python3 -B tests/oracle/ports_record.py --write PORT LOG CONTROLS COMPILER DEVICE`
+archives a run. It refuses a digest that differs from the x86-64 one.
 
 ### Fixed math regressions
 

@@ -12,14 +12,38 @@ where it was found.
 |---|---|
 | Each of the 100 scalar functions matches this audit's interval oracle on all 2³² inputs | One [ledger per function](../tests/oracle/evidence/full/index.tsv), each for a recorded binary. `make oracle-coverage` checks the ledgers and names any that a source change makes stale. |
 | 36 of them also match CORE-MATH, a separate correctly rounded library, on all 2³² inputs | [The comparison](../tests/oracle/core_math.py), run on 2026-12-21 against commit `df4d068f` with no mismatch ([log](../tests/oracle/evidence/core-math.txt)). |
-| The other 64 have been checked by a second implementation | Not done |
+| The other 64 also match a second reference on all 2³² inputs | [A sweep](../tests/oracle/evidence/second-full.json) against MPFR through [other formulas](../tests/oracle/second.h), written in this project. See [below](#a-second-reference-for-the-other-64-functions). |
 | The AVX-512 versions are correctly rounded | They equal the scalar functions on [every input](../tests/oracle/evidence/avx512-full.json), for one build on Zen 5. |
-| The NEON, Metal and CUDA versions are correctly rounded | Not established here. They are compared with the scalar functions on the inputs each section names. |
+| The NEON and Metal versions, and the scalar header compiled for CUDA, are correctly rounded | They return the scalar words on [every input](../tests/oracle/evidence/ports-full.json), for one build each on an Apple M4 Max and a T4. Later sections describe older sampled runs. |
 
-Both comparisons use round-to-nearest and accept any NaN for a NaN. Neither
+All these comparisons use round-to-nearest and accept any NaN for a NaN. None
 is a formal proof. To repeat the second, clone CORE-MATH and run
 `python3 -B tests/oracle/core_math.py PATH`. The script first plants one wrong
 result and requires the comparison to report it.
+
+### A second reference for the other 64 functions
+
+An error in a formula of the interval oracle could hide the same error in a kernel.
+[`second.h`](../tests/oracle/second.h) therefore evaluates each function again with
+MPFR, and with GMP integers where the result is algebraic. It avoids the identity that
+the oracle uses for that function. The list is at the top of the file.
+
+- **Every input is decided.** A result is accepted when the value, widened by a margin
+  on both sides, rounds to the candidate's word. Otherwise the precision doubles, from
+  160 to at most 5,120 bits. Nothing stayed undecided.
+- **Most inputs use a polynomial** through MPFR values at 14 words of a block, checked
+  at four others. A block that fails the check is split. J and Y above 2²³ use the
+  asymptotic phase with an exact argument reduction.
+- **The margins are measured, not proved.** On 20,000 inputs per function the largest
+  observed error was 0.137 of the margin.
+- **It is not independent in every way.** One project wrote both references. They
+  share the [conventions](../tests/oracle/domain.h) for poles, infinities and signed
+  zeros, and both rely on MPFR's basic functions.
+
+`make oracle-second` runs the fixed corpus and then plants 1,521 errors, one at a time:
+one ULP or a wrong class at both zeros, the ends of the subnormals, infinities, NaNs,
+stored hard inputs and an exact midpoint of `hypot1f`. Each must be the only
+mismatch reported.
 
 ## CLM-025. Correct rounding on the inherited scalar implementation
 
