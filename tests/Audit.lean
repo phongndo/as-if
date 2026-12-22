@@ -2328,3 +2328,11 @@ run_cmd do
 #print axioms AsIf.Optimizations.Remainder.slow_correct
 #print axioms AsIf.Optimizations.Remainder.sharp
 #print axioms AsIf.Optimizations.Remainder.split_sharp
+#print axioms AsIf.Optimizations.RowTile.transpose2
+#print axioms AsIf.Optimizations.RowTile.transpose4
+#print axioms AsIf.Optimizations.RowTile.transpose8
+#print axioms AsIf.Optimizations.RowTile.swapped
+#print axioms AsIf.Optimizations.RowTile.fold_eq
+#print axioms AsIf.Optimizations.RowTile.tiles
+#print axioms AsIf.Optimizations.RowTile.cosine_eq
+#print axioms AsIf.Optimizations.RowTile.swap

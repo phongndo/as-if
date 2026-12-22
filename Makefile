@@ -139,6 +139,7 @@ evidence-records:
 	python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
 	python3 -B benchmarks/exact_reduce_evidence.py
 	python3 -B benchmarks/frem_evidence.py
+	python3 -B benchmarks/array_tile_evidence.py
 
 agents:
 	python3 tools/worker.py check

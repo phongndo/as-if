@@ -456,3 +456,4 @@ import AsIf.Optimizations.TransformerBwdComposition
 import AsIf.Optimizations.LogTail
 import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.Remainder
+import AsIf.Optimizations.RowTile

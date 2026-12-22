@@ -83,6 +83,7 @@ extend to a whole model.
 | [LLVM pass](ordered-llvm.md) | The same idea as a compiler transformation |
 | [Sums of integers](exact-reduce.md) | When is a floating-point sum exact, so that its order is free? |
 | [Vector `fmod`](fmod.md) | When does one division give the exact remainder, so that no library call is needed? |
+| [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [Signed sums](ordered-sums.md) | Bounds when terms cancel |
 | [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |
 | [RMSNorm](rmsnorm.md), [LayerNorm](layernorm.md) | Normalization with a fixed order |
