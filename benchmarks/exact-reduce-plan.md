@@ -1,6 +1,7 @@
 # Integer-valued reductions: plan
 
-Written on 2026-12-21, before the runs. Two earlier screens guided it. They ran
+Written on 2026-12-21, before the runs. The [second plan](exact-reduce-v2-plan.md)
+replaces its kernels and one decision. Two earlier screens guided this one. They ran
 without this protocol and are not evidence.
 
 **Question.** [`ExactReduce`](../llvm/ExactReduce.cpp) rewrites floating-point sums

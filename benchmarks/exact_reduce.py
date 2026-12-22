@@ -1,6 +1,6 @@
 """Time ExactReduce on reduction kernels and on whole sqlite-vec queries.
 
-See exact-reduce-plan.md. --check compares every output without timing.
+See exact-reduce-v2-plan.md. --check compares every output without timing.
 """
 
 import argparse
@@ -23,20 +23,28 @@ KNN_LIBS = [
     for b in KNN_BUILDS
 ]
 BYTES, SMALL = 0, 1
-MAIN = ("sum_d", "square_i", "dot_i", "cosine", "count_d", "power")
+MAIN = ("sum_d", "square_i", "dot_i", "cosine", "count_d", "power", "words", "moments")
+WIDTH = {"power": 2, "words": 4}
+TRIPS = (8, 16, 24, 25, 31, 32, 33, 47, 48, 64, 128, 768, 4096)
 
 
 def kernel_cells():
-    """(loop, level, row bytes, rows, input kind, start, baseline)."""
+    """(loop, level, iterations, rows, input kind, start, baseline)."""
+
+    def rows(loop, trips):
+        return max(1, 24576 // (trips * WIDTH.get(loop, 1)))
+
+    def kind(loop):
+        return SMALL if loop in ("square_i", "dot_i", "cosine") else BYTES
+
     for level in ("znver5", "sse2"):
         for loop in MAIN:
-            kind = BYTES if loop in ("sum_d", "count_d", "power") else SMALL
-            for n in (8, 16, 32, 64, 128, 768, 4096):
-                yield loop, level, n, max(1, 24576 // n), kind, 0.0, "stock"
-            yield loop, level, 768, 32, kind, 0.0, "gcc"
+            for n in TRIPS:
+                yield loop, level, n, rows(loop, n), kind(loop), 0.0, "stock"
+            yield loop, level, 768, rows(loop, 768), kind(loop), 0.0, "gcc"
     for loop in MAIN:
-        kind = BYTES if loop in ("sum_d", "count_d", "power") else SMALL
-        yield loop, "avx2", 768, 32, kind, 0.0, "stock"
+        for n in (24, 768):
+            yield loop, "avx2", n, rows(loop, n), kind(loop), 0.0, "stock"
     for loop in ("square_i", "dot_i"):
         yield loop, "znver5", 768, 32, SMALL, 0.0, "hand"
     # Refused or resumed work, and memory-bound rows
@@ -44,7 +52,6 @@ def kernel_cells():
         yield "square_f", level, 65536, 1, BYTES, 0.0, "stock"
         for n in (16, 64, 768):
             yield "from", level, n, 24576 // n, BYTES, 0.5, "stock"
-        yield "words", level, 128, 192, BYTES, 0.0, "stock"
         yield "sum_d", level, 768, 43690, BYTES, 0.0, "stock"
         yield "square_i", level, 768, 43690, SMALL, 0.0, "stock"
 
@@ -62,7 +69,8 @@ def bind_kernels(path):
 
 
 def kernel(session, lib, label, seed, cell):
-    loop, level, n, rows, kind, start, base = cell
+    loop, level, trips, rows, kind, start, base = cell
+    n = trips * WIDTH.get(loop, 1)
     a, b = Buffer(n * rows), Buffer(n * rows)
     lib.reduce_inputs(a.ptr, n * rows, kind, seed)
     lib.reduce_inputs(b.ptr, n * rows, kind, seed + 1)
@@ -82,13 +90,13 @@ def kernel(session, lib, label, seed, cell):
         session,
         label,
         seed,
-        f"{loop}-{level}-{n}x{rows}",
+        f"{loop}-{level}-{trips}x{rows}",
         digest(bytes(a.view) + bytes(b.view)),
         want.view,
         out,
         base,
         lambda arm, reps: call(LEVELS[level], ARMS[arm], out, reps),
-        n * rows,
+        trips * rows,
     )
 
 

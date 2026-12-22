@@ -41,14 +41,14 @@ using namespace llvm::PatternMatch;
 namespace {
 using Wide = __int128;
 constexpr StringLiteral Visited("asif.exact.versioned");
-// Shorter loops go straight to the original, and 64-bit lanes need more
-// iterations to pay. Longer chunks would only add work to a refused one. The small set lets Alive2 unroll every path.
+// Shorter loops go straight to the original. Longer chunks would only add work
+// to a refused one. The small set lets Alive2 unroll every path.
 struct Sizes {
-  uint64_t MinTrip, LongTrip, MaxChunk, PostChunk, MinChunk, Early;
+  uint64_t MinTrip, MaxChunk, PostChunk, MinChunk, Early;
   bool Half;
 };
-constexpr Sizes Usual{24, 64, 1 << 16, 4096, 64, 1024, false},
-    Small{2, 2, 2, 2, 1, 2, true};
+constexpr Sizes Usual{24, 1 << 16, 4096, 64, 1024, false},
+    Small{2, 2, 2, 1, 2, true};
 
 static bool target(const Function &F) {
   // Every admitted operation is exact, so denormal modes do not matter and
@@ -456,11 +456,7 @@ static bool version(Loop &L, Plan P, const Sizes &Z, ScalarEvolution &SE) {
   IRBuilder<> B(Pre);
   Last = B.CreateZExt(B.CreateFreeze(Last), I64);
   auto *N = B.CreateAdd(Last, B.getInt64(1));
-  bool Long = any_of(P.Sums, [&](const Reduction &R) {
-    return Wide(P.Chunk) * R.Reach >= power(31);
-  });
-  uint64_t Trip = Long ? Z.LongTrip : Z.MinTrip;
-  Value *Enter = B.CreateICmpULT(B.CreateSub(Last, B.getInt64(Trip - 1)),
+  Value *Enter = B.CreateICmpULT(B.CreateSub(Last, B.getInt64(Z.MinTrip - 1)),
                                  B.getInt64(uint64_t(1) << 62));
   for (auto &R : P.Sums) {
     auto *T = R.Phi->getType();
