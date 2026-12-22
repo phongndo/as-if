@@ -24,8 +24,8 @@ blocks adoption. The [ranked table](#ranked-candidates) is at the end.
 
 * **Proved:** the [square-root rule](root.md) and the [quotient rules](divide.md)
   hold for every input word, including NaNs and both zeros. Generated IR
-  expressions are checked in Lean. Matching, poison and code generation are not
-  proved.
+  expressions are checked in Lean. Alive2 proves [poison and undef](refinement.md)
+  safe for both folds up to binary32. Matching and code generation are not proved.
 * **Baseline:** the same loop IR, vectorized by LLVM.
 
 | Case | Baseline → candidate, ns per element | Ratio |
@@ -44,8 +44,9 @@ blocks adoption. The [ranked table](#ranked-candidates) is at the end.
 | `x/y > 0.3f` through binary64 | 0.0327–0.0332 → 0.0644–0.0654 | 0.506–0.508 |
 
 `x/y > 1` was timed only at 2,048 pairs. See the [square-root](root.md#filter-throughput)
-and [quotient](quotient-results.md) tables. **Open:** a poison refinement proof, a
-cost rule for short rows, and a safe lowering for
+and [quotient](quotient-results.md) tables. A [second session](retime.md)
+gave 3.000–3.009 for the literal and a loss of up to 2% when streamed. **Open:** the
+binary64 refinement, a cost rule for short rows, and a safe lowering for
 [possibly undefined BF16 inputs](compiler-audit.md#bf16-loads-that-llvm-flushes).
 
 ## Correct BF16 fused multiply-add
@@ -262,7 +263,7 @@ measurement.
 
 | | Technique | Transfer target | Proved | Gain against the best baseline | Blocker |
 |---:|---|---|---|---|---|
-| 1 | Fold `sqrt(x) < c`, `x/y > 1` | LLVM, GCC | All input words | 3.166–3.416×, 2.260–2.291× at 2,048 hot | Poison proof, BF16 freeze lowering, cost rule for quotients |
+| 1 | Fold `sqrt(x) < c`, `x/y > 1` | LLVM, GCC | All input words | 3.000–3.416× over two sessions, 2.260–2.291× at 2,048 hot | Binary64 refinement, BF16 freeze lowering, cost rule for quotients |
 | 2 | Correct BF16 FMA lowering | LLVM | All input triples | 0.883–0.891× of handwritten. The reason is correctness | An existing proposal, one-lane loads, other targets |
 | 3 | Parallel RMSNorm, serial result | llama.cpp, LLVM | Decision, without NaNs | 4.705–5.088× over 8-row tiles. Short rows lose | One CPU, one thread, replay rate |
 | 4 | NVFP4 packed and grouped dots | llama.cpp, SGLang | Scale arithmetic | 1.878–1.901× over a raw VNNI kernel | No VNNI baseline from ggml, packing cost |

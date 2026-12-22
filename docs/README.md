@@ -19,6 +19,7 @@ extend to a whole model.
 | [Verification tiers](verification-tiers.md) | What a passing check proves, with reproduced false positives |
 | [Optimization portfolio](optimization-portfolio.md) | Candidate optimizations ranked by likely reach |
 | [Benchmark protocol](../benchmarks/README.md) | How timings are planned, recorded and replayed |
+| [Repeated timings](retime.md) | Which x86 ratios held in a second session |
 | [Roadmap](../ROADMAP.md) | Open problems and next steps |
 
 ## Rounding narrow formats

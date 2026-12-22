@@ -376,6 +376,7 @@ from 0.0849–0.0960 to 0.0667–0.0693 ns per element against Clang.
 | Normalization | 0.934–0.972 (0.867–1.015) | 1.019–1.023 (1.018–1.026) |
 | Softened pair force | 0.843–0.854 (0.832–0.899) | 0.838–0.846 (0.832–0.848) |
 
+A [second session](retime.md) gave 1.232–1.307× against Clang on hot arrays.
 Against an unrolled native control the hot ratio was 1.239–1.336×. Only hot
 arrays gain. The Clang normalization series is not stationary: its ratio
 climbs from 0.84–0.86 in the first ten blocks to 1.02–1.03 in the last ten,

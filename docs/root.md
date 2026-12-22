@@ -315,6 +315,8 @@ For invariant `>` the hoisted control reached 4.403–4.437× and
 6.164–6.305× respectively at 2,048 elements. It includes setup,
 which makes short rows less attractive. Larger dynamic filters read
 two arrays. The data do not establish a memory bandwidth limit.
+A [second session](retime.md) repeated the dynamic ratios. The literal `<`,
+invariant and near-boundary ratios came out 5–12% lower with the same code.
 The first `size` session was excluded when another CPU reached 78%
 in an activity window. All 384 accepted comparisons, including every
 predicate and control, are in the six archives.

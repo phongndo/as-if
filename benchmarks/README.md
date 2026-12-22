@@ -71,6 +71,9 @@ percentile interval from 10,000 block resamples.
   call it a 95% interval. There is no multiple-testing adjustment.
 - A range of medians over seeds and layouts is a description of those
   configurations.
+- A second session can fall outside that range. With identical machine code,
+  [36 of 225 comparisons](../docs/retime.md) had disjoint ranges. Repeat a session
+  before relying on a small gain.
 - Archives span 33 revisions and three cores (CPUs 11, 14 and 15) of one Ryzen
   9 9950X. Compare within a study. Do not multiply or rank ratios from
   different studies.
@@ -163,6 +166,7 @@ and compares input, output and binary hashes across related trials.
 | [BF16 matrix](matrix-plan.md) | `matrix-{repro,direct,trees,odd,decode,serial,stock,batch}` | [Two logit contracts](../docs/matrix.md#whole-model-timing) |
 | [RMS](rms-plan.md) | `rms-{mono,double,stereo}` | [FFmpeg graphs](../docs/rms.md) |
 | [Roots](root-plan.md) | `root-{dynamic,literal,invariant,near,size,stream}` | [Filter throughput](../docs/root.md) |
+| [Repeats](retime-plan.md) | `retime-*` | [Second sessions](../docs/retime.md) |
 | [FMA](odd-plan.md) | `odd-{hot,mixed,tiny,size,stream}` | [Half and BF16](../docs/odd.md) |
 
 These ran on CPU 11 of the 9950X (SMT sibling 27), Linux 6.18.67, microcode

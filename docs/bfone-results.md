@@ -149,6 +149,9 @@ paired body. With 3 elements `v3_pack` versus `v3_clean` varied from
 `zen_clean` took 0.1664–0.1674 ns/element versus `odd` at
 0.1767–0.1779, and beat `zen_test` by 1.2243–1.2328×.
 
+In a [second session](retime.md) the 257-element row took 60% longer in one link
+order, and the streaming gain fell to 1.021–1.025×.
+
 ## Isolated pass cost
 
 LLVM `-time-passes` wall time, median of 30 runs with separate no-op

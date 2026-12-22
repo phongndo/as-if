@@ -109,6 +109,7 @@ evidence-math:
 evidence-records:
 	python3 -BO benchmarks/archives.py
 	python3 -B benchmarks/readout_evidence.py
+	python3 -B benchmarks/retime.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only
 	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl
