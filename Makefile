@@ -77,6 +77,7 @@ evidence-core:
 
 evidence-quotient:
 	python3 -B benchmarks/quotient_evidence.py
+	python3 -B tests/colab/folds.py show --detail
 
 evidence-vision:
 	python3 -B benchmarks/nms_evidence.py

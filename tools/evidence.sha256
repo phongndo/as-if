@@ -28,3 +28,4 @@ e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO be
 fc21e243b65ae2bdb25a4e341924dbc10ceef7d3732bfc791724875443960a5d  python3 -BO benchmarks/archives.py
 9e62d6c89de40fb7c94df7f4a76755a2329e03216c474a44acd1e3707d82ad7c  python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl
 82afa9f1c39231a153a68c4d5ab53b52735067ee84957f271e2611feeb6e4f69  python3 -B benchmarks/retime.py
+3d87dd18cc8743f1b8d4797bfa21523ed352dbf0eef9db7022c1133cc2a06bab  python3 -B tests/colab/folds.py show --detail

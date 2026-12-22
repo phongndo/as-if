@@ -38,6 +38,7 @@ extend to a whole model.
 | [Square roots](root.md) | How to decide `√x < y` without the root |
 | [Chains](chains.md) | How to pull a comparison through several rounded steps |
 | [Quotients](divide.md), [measurements](quotient-results.md) | How to decide `x/y > c` without dividing |
+| [Root and quotient folds on other CPUs](folds-hosts.md) | Whether both folds are still faster away from Zen 5 |
 | [Differences](difference.md) | How to fuse a subtraction and a division in a comparison |
 | [Audio levels](rms.md) | Root and division removed from a silence test |
 | [Distances](hypot.md), [widening audit](hypot-audit.md), [measurements](hypot-results.md) | Radius tests and rounded norms |
