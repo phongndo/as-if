@@ -62,6 +62,26 @@ noncomputable def pointOk (u : Run) (n : Nat) : Bool :=
 
 noncomputable def pointsOk (l : List Run) : Bool := l.all fun u => u.skip.all (pointOk u)
 
+/-! The kernel keeps every number of a computation until its theorem is checked, so a theorem
+covers a few runs only. -/
+
+/-- The `i`-th group of `n` runs. -/
+def part (l : List Run) (n i : Nat) : List Run := (l.drop (n*i)).take n
+
+theorem of_parts {l : List Run} {n c : Nat} (len : l.length ≤ n*c) {p : Run → Prop}
+    (h : ∀ i < c, ∀ u ∈ part l n i, p u) {u : Run} (hu : u ∈ l) : p u := by
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hu
+  have n0 : 0 < n := by
+    rcases Nat.eq_zero_or_pos n with z | z
+    · rw [z, Nat.zero_mul] at len; omega
+    · exact z
+  have d := Nat.div_add_mod k n
+  have m := Nat.mod_lt k n0
+  refine h (k/n) ((Nat.div_lt_iff_lt_mul n0).mpr (by rw [Nat.mul_comm]; omega)) _ ?_
+  unfold part
+  refine List.mem_of_getElem (i := k % n) (h := by simp; omega) ?_
+  simp [d]
+
 /-! Subnormal results have midpoints at other multiples of the grid than the odd ones, but
 their arguments are multiples of `2^-17`. Move the polynomial by half a unit, so that the
 sweep avoids every multiple. -/
@@ -71,8 +91,10 @@ def lowRun (j : Nat) (neg : Bool) : Run := ⟨j, neg, 17, 0, 9, if j == 0 then [
 def lowLine (j : Nat) (neg : Bool) : List Int :=
   Poly.add [((2^(336 - half (lowRun j neg)) : Nat) : Int)] (line j neg 17)
 
-noncomputable def lowClear : Bool :=
-  Sweep.forceMoments (Packed.moments 118 7) fun s => (List.range 64).all fun j =>
+/-- Eight cells at a time. -/
+noncomputable def lowClear (i : Nat) : Bool :=
+  Sweep.forceMoments (Packed.moments 118 7) fun s => (List.range 8).all fun k =>
+    Sweep.forceNat (8*i+k) fun j =>
     [false, true].all fun neg => Sweep.sweep s 118 7 (265 - half (lowRun j neg)) 71 (margin 17) 9
       (lowLine j neg) (lowRun j neg).skip
 

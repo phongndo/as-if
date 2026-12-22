@@ -112,7 +112,10 @@ rounds them wrong. The proof confirms that: for one of them,
 The kernel evaluates all of this. `native_decide` is not used, so the compiler
 of Lean is not trusted. The long computations are in
 [`CbrtCases`](../AsIf/Float/CbrtCases.lean), [`Exp2Cells`](../AsIf/MathCore/Exp2Cells.lean)
-and `Exp2Binades{Low,High}`, which take minutes on one thread.
+and `Exp2Binades{Low,High}`, which take minutes on one thread. The kernel keeps every
+number of a computation until its theorem is checked, so each theorem there covers a
+few runs only. Joined into one theorem per module, they needed 22 to 30 GiB and did not
+build on the 32 GB host.
 
 ## Check it
 

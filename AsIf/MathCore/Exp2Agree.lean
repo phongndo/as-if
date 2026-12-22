@@ -15,16 +15,25 @@ theorem signed_natAbs (neg : Bool) (n : Nat) : (signed neg n).natAbs = n := by
 
 theorem cells_run {u : Run} (h : u ∈ cells ++ binades) :
     u.clear (moments 118 15) = true ∧ u.skip.all (pointOk u) = true := by
-  have c := cells_clear
-  have a := binades_clear_low
-  have b := binades_clear_high
-  simp only [allClear, Sweep.forceMoments_eq] at a b c
+  have clear {l : List Run} (h : allClear l = true) : ∀ u ∈ l, u.clear (moments 118 15) = true := by
+    simp only [allClear, Sweep.forceMoments_eq] at h
+    exact List.all_eq_true.mp h
+  have points {l : List Run} (h : pointsOk l = true) : ∀ u ∈ l, u.skip.all (pointOk u) = true :=
+    List.all_eq_true.mp h
   rcases List.mem_append.mp h with h | h
-  · exact ⟨List.all_eq_true.mp c u h, List.all_eq_true.mp cells_points u h⟩
-  · rw [← List.take_append_drop 18 binades] at h
-    rcases List.mem_append.mp h with h | h
-    · exact ⟨List.all_eq_true.mp a u h, List.all_eq_true.mp binades_points_low u h⟩
-    · exact ⟨List.all_eq_true.mp b u h, List.all_eq_true.mp binades_points_high u h⟩
+  · exact ⟨of_parts (n := 2) (c := 63) (by decide +kernel) (fun i hi => clear (cells_clear i hi)) h,
+      of_parts (n := 7) (c := 18) (by decide +kernel) (fun i hi => points (cells_points i hi)) h⟩
+  · have split {f : List Run → Bool} (a : ∀ i < 18, f (part binades 1 i) = true)
+        (b : ∀ i < 18, f (part binades 1 (18+i)) = true) (i : Nat) (hi : i < 36) :
+        f (part binades 1 i) = true := by
+      by_cases l : i < 18
+      · exact a i l
+      · have := b (i-18) (by omega)
+        rwa [show 18+(i-18) = i by omega] at this
+    have c := split binades_clear_low binades_clear_high
+    have p := split binades_points_low binades_points_high
+    exact ⟨of_parts (n := 1) (c := 36) (by decide +kernel) (fun i hi => clear (c i hi)) h,
+      of_parts (n := 1) (c := 36) (by decide +kernel) (fun i hi => points (p i hi)) h⟩
 
 /-- The registers of the core for a reduced argument in cell `j`. -/
 abbrev regs (r : W) (j : Nat) : List W :=
@@ -78,10 +87,11 @@ theorem agree_low {j : Nat} (hj : j < 64) {neg : Bool} {m : Nat} (hm : m ≤ 2^1
     let V := total (regs r j) 17
     let H := ((2^(337 - half (lowRun j neg)) : Nat) : Int)
     (z*H < V ∧ z*H + (2^256 : Nat) < P) ∨ (V < z*H ∧ P + (2^256 : Nat) < z*H) := by
-  have all := low_clear
-  simp only [lowClear, Sweep.forceMoments_eq] at all
-  have one := List.all_eq_true.mp (List.all_eq_true.mp all j (List.mem_range.mpr hj)) neg
+  have all := low_clear (j/8) (by omega)
+  simp only [lowClear, Sweep.forceMoments_eq, Sweep.forceNat_eq] at all
+  have one := List.all_eq_true.mp (List.all_eq_true.mp all (j%8) (List.mem_range.mpr (by omega))) neg
     (by cases neg <;> decide)
+  rw [show 8*(j/8)+j%8 = j by omega] at one
   have hh : half (lowRun j neg) = 24 ∨ half (lowRun j neg) = 25 := by
     unfold half; split <;> simp
   have mem : m ∉ (lowRun j neg).skip := by
