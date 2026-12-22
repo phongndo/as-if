@@ -28,3 +28,12 @@ exclude = [".direnv", ".lake", ".local", ".venv", "build"]
 # such as record.py, projection.py and study.py.
 [tool.ty.environment]
 extra-paths = ["tools", "tests/kernels"]
+
+# Archived measurements hold the hash of these files, so they stay as they ran.
+[[tool.ty.overrides]]
+include = ["benchmarks/folds_arm.py", "tests/colab/folds.py", "tests/colab/math_core.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
+not-subscriptable = "ignore"
+not-iterable = "ignore"

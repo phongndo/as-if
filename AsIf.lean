@@ -30,6 +30,10 @@ import AsIf.Float.CbrtUnit
 import AsIf.Float.CbrtReject
 import AsIf.Float.CbrtCases
 import AsIf.Float.CbrtKernel
+import AsIf.MathCore.C
+import AsIf.MathCore.Word
+import AsIf.MathCore.Source
+import AsIf.MathCore.Cbrt
 import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
 import AsIf.Optimizations.Residual3

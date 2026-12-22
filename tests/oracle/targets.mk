@@ -125,10 +125,15 @@ oracle-recheck: build/oracle
 .PHONY: oracle-coverage
 check portable-kernels: oracle-coverage oracle-filters oracle-lean-source
 
-# The Lean proof of a function is about a definition written by hand.
-.PHONY: oracle-lean-source
+# The Lean proofs are about definitions generated from the C source.
+.PHONY: oracle-lean-source oracle-lean-core
 oracle-lean-source:
-	python3 -B $(ORACLE)/lean_source.py
+	python3 -B $(ORACLE)/lean_core.py
+
+check portable-proof: oracle-lean-core
+oracle-lean-core: proof
+	lake build core-run
+	python3 -B $(ORACLE)/lean_core_run.py
 
 .PHONY: oracle-filters
 oracle-filters:

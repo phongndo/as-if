@@ -5,5 +5,11 @@ defaultTargets = ["AsIf"]
 [leanOptions]
 warningAsError = true
 
+# Only the test program `core-run` is compiled. The tables take 41 s at -O3, 7 s at -O0.
 [[lean_lib]]
 name = "AsIf"
+moreLeancArgs = ["-O0", "-Wno-cpp"]
+
+[[lean_exe]]
+name = "core-run"
+root = "tests.oracle.CoreRun"

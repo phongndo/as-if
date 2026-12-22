@@ -2295,3 +2295,4 @@ run_cmd do
 #print axioms AsIf.CbrtGap.blocks_sound
 #print axioms AsIf.CbrtUnit.right
 #print axioms AsIf.CbrtKernel.kernel_eq
+#print axioms AsIf.MathCore.cbrt_correct

@@ -47,8 +47,8 @@ def sha(path):
 
 
 def digests(rows):
-    found = [ROW.fullmatch(row) for row in rows]
-    if not all(found) or [m[1] for m in found] != FUNCTIONS:
+    found = [m for row in rows if (m := ROW.fullmatch(row))]
+    if len(found) != len(rows) or [m[1] for m in found] != FUNCTIONS:
         raise ValueError("not one complete row for each function")
     if any(int(m[2] or 0) for m in found):
         raise ValueError("a run reports wrong results")
@@ -62,9 +62,10 @@ def verify(record):
     for port, run in record.items():
         if digests(run["results"]) != reference:
             raise ValueError(f"{port} differs from the x86-64 scalar core")
-        caught = [ROW.fullmatch(row) for row in run["controls"]]
-        if not caught or not all(
-            m and (int(m[2] or 0) or m[3] != reference[m[1]]) for m in caught
+        caught = [m for row in run["controls"] if (m := ROW.fullmatch(row))]
+        read = caught and len(caught) == len(run["controls"])
+        if not read or not all(
+            int(m[2] or 0) or m[3] != reference[m[1]] for m in caught
         ):
             raise ValueError(f"{port}: a planted error went unnoticed")
         if all(m[3] == reference[m[1]] for m in caught):

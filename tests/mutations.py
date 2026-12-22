@@ -169,7 +169,7 @@ DEFECTS = [
         "0x3d690c3du",
         "0x3d6d0c3du",
     ),
-    # The Lean proof holds for the C function only while the two agree
+    # The Lean proofs hold for the C functions only while the two agree
     Defect(
         "cbrt-lean-c",
         "oracle-lean-source",
@@ -178,11 +178,25 @@ DEFECTS = [
         "float res   = (y3_hi - X) - y3_lo;",
     ),
     Defect(
-        "cbrt-lean-steps",
+        "core-lean-table",
         "oracle-lean-source",
-        "AsIf/Float/CbrtKernel.lean",
-        "let res := add (sub y3_hi X) y3_lo",
-        "let res := sub y3_hi X",
+        "AsIf/MathCore/Source.lean",
+        "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800001#32]",
+        "def ASIF_HARD_EXP2 : List (List W) := [[0x33b8aa3b#32, 0x3f800000#32]",
+    ),
+    Defect(
+        "core-lean-round",
+        "oracle-lean-core",
+        "AsIf/MathCore/C.lean",
+        "if d < 2*r ∨ (2*r = d ∧ q % 2 = 1) then q+1 else q",
+        "if d < 2*r then q+1 else q",
+    ),
+    Defect(
+        "core-lean-compare",
+        "oracle-lean-core",
+        "AsIf/MathCore/C.lean",
+        "def flt (a b : W) : Bool := Ordered.ordLt F a.toNat b.toNat",
+        "def flt (a b : W) : Bool := Ordered.ordLe F a.toNat b.toNat",
     ),
     # Inference code that passed its own target when it was wrong
     Defect(
@@ -281,9 +295,14 @@ def copy(parent, name):
     root = Path(parent) / name
     root.mkdir()
     tracked = subprocess.check_output(["git", "ls-files", "-z"], text=True).split("\0")
-    tops = sorted({f.split("/", 1)[0] for f in tracked if f} | {"build", ".lake"})
+    # real/.lake holds all of Mathlib, and no target here builds that package.
+    real = [f for f in tracked if f.startswith("real/")]
+    tops = {f.split("/", 1)[0] for f in tracked if f} - {"real"} | {"build", ".lake"}
     # Preserve timestamps so make rebuilds only what the defect touches.
-    subprocess.run(["cp", "-a", "--reflink=auto", *tops, str(root)], check=True)
+    run = ["cp", "-a", "--reflink=auto"]
+    subprocess.run([*run, *sorted(tops), str(root)], check=True)
+    if real:
+        subprocess.run([*run, "--parents", *real, str(root)], check=True)
     return root
 
 
