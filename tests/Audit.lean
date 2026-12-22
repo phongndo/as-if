@@ -2305,6 +2305,17 @@ run_cmd do
 #print axioms AsIf.Optimizations.ExactReduce.lanes
 #print axioms AsIf.Optimizations.ExactReduce.Witness.sharp
 #print axioms AsIf.Optimizations.ExactReduce.Witness.negative_start
+#print axioms AsIf.Optimizations.LinRec.block
+#print axioms AsIf.Optimizations.LinRec.lanes
+#print axioms AsIf.Optimizations.LinRec.narrow
+#print axioms AsIf.Optimizations.LinRec.double
+#print axioms AsIf.Optimizations.LinRec.scan
+#print axioms AsIf.Optimizations.LinRec.next
+#print axioms AsIf.Optimizations.LinRec.disjoint
+#print axioms AsIf.Optimizations.LinRec.Witness.store_first
+#print axioms AsIf.Optimizations.LinRec.Witness.wraps
+#print axioms AsIf.Optimizations.LinRec.Witness.needs_start
+#print axioms AsIf.Optimizations.LinRec.Witness.fibonacci
 #print axioms AsIf.Optimizations.Remainder.step_correct
 #print axioms AsIf.Optimizations.Remainder.bounded
 #print axioms AsIf.Optimizations.Remainder.split_correct

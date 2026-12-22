@@ -1,0 +1,86 @@
+{"term": "horner", "trips": 4, "elements": "memory", "defect": "weight", "answer": "refuted", "why": "", "seconds": 0.1}
+{"term": "adler", "trips": 4, "elements": "memory", "defect": "start", "answer": "refuted", "why": "", "seconds": 0.1}
+{"term": "sum", "trips": 4, "elements": "memory", "defect": "window", "answer": "refuted", "why": "", "seconds": 2.6}
+{"term": "late", "trips": 4, "elements": "memory", "defect": "late-lane", "answer": "refuted", "why": "", "seconds": 8.9}
+{"term": "sum", "trips": 5, "elements": "memory", "defect": "overlap", "answer": "refuted", "why": "", "seconds": 0.6}
+{"term": "first", "trips": 4, "elements": "memory", "defect": "order", "answer": "refuted", "why": "", "seconds": 1.8}
+{"term": "bytes", "trips": 4, "elements": "memory", "defect": "wrap", "answer": "refuted", "why": "", "seconds": 4.4}
+{"term": "wal", "trips": 4, "elements": "memory", "defect": "poison", "answer": "refuted", "why": "", "seconds": 0.2}
+{"term": "horner", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 5, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 8, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "offset", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 5, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 8, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "adler", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "adler", "trips": 5, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "adler", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 130.1}
+{"term": "widen", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 5, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 8, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "wal", "trips": 2, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 3.9}
+{"term": "wal", "trips": 3, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 130.0}
+{"term": "wal", "trips": 4, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 130.1}
+{"term": "sum", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 8.3}
+{"term": "sum", "trips": 5, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 140.9}
+{"term": "sum", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 134.9}
+{"term": "power", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 27.3}
+{"term": "power", "trips": 5, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 138.6}
+{"term": "power", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 135.6}
+{"term": "late", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 8.3}
+{"term": "late", "trips": 5, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 140.6}
+{"term": "late", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 135.4}
+{"term": "first", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 14.2}
+{"term": "first", "trips": 5, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 140.2}
+{"term": "first", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 136.7}
+{"term": "bytes", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 88.8}
+{"term": "bytes", "trips": 5, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 234.7}
+{"term": "bytes", "trips": 8, "elements": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 224.5}
+{"term": "closed", "trips": 4, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "closed", "trips": 5, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "closed", "trips": 8, "elements": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "horner", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "offset", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "adler", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "adler", "trips": 8, "elements": "local", "defect": "", "answer": "unknown", "why": "time", "seconds": 130.0}
+{"term": "adler", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "adler", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.8}
+{"term": "adler", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "widen", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "wal", "trips": 3, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "wal", "trips": 4, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 31.4}
+{"term": "wal", "trips": 2, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 3.8}
+{"term": "wal", "trips": 2, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "wal", "trips": 2, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "sum", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 7.4}
+{"term": "sum", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "sum", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.5}
+{"term": "sum", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.4}
+{"term": "sum", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.2}
+{"term": "power", "trips": 5, "elements": "local", "defect": "", "answer": "unknown", "why": "time", "seconds": 130.3}
+{"term": "power", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "power", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 7.1}
+{"term": "power", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.7}
+{"term": "power", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.2}
+{"term": "late", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 6.7}
+{"term": "late", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "late", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 0.5}
+{"term": "late", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.2}
+{"term": "late", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "first", "trips": 5, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 8.5}
+{"term": "first", "trips": 8, "elements": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "first", "trips": 4, "elements": "undef 0", "defect": "", "answer": "proved", "why": "", "seconds": 2.1}
+{"term": "first", "trips": 4, "elements": "undef 1", "defect": "", "answer": "proved", "why": "", "seconds": 0.2}
+{"term": "first", "trips": 4, "elements": "undef 3", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}

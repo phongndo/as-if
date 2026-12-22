@@ -196,9 +196,11 @@ include llvm/byte_lookup.mk
 include llvm/ordered.mk
 include llvm/ordered_sum.mk
 include llvm/exact_reduce.mk
+include llvm/lin_rec.mk
 include llvm/frem.mk
 include benchmarks/ordered.mk
 include benchmarks/exact_reduce.mk
+include benchmarks/lin_rec.mk
 include benchmarks/frem.mk
 include benchmarks/vmath.mk
 include benchmarks/pin_merge.mk
