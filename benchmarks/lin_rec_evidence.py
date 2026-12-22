@@ -10,6 +10,14 @@ from record import load, require, validate
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
 REVISION = "pending"
+# The pass before it declined running sums in blocks of four words, and the losses that led
+# to the second plan. Those in one layout only are accidents.
+FIRST = "64a7631f"
+FIRST_LOSSES = {
+    "BLOCKS": {"sum32-sse2-32x128", "sum32-sse2-33x124"},
+    "accident": {f"sum64-avx2-{s}" for s in ("32x64", "33x62", "48x42", "64x32")},
+}
+LAYOUTS = 2 * len(SEEDS)
 PRIMARY = [
     (f"recover-4096-{t}", b) for t in ("avx2", "znver5") for b in ("stock", "gcc")
 ]
@@ -64,17 +72,30 @@ def verdict(name, base):
     return "expected" if n < 64 else "unexpected"
 
 
+def judge(name, base, rows):
+    """The verdict on a comparison, or nothing if no cell lost."""
+    lost = [r["median_speedup"] < 0.95 for r in rows]
+    if not any(lost):
+        return ""
+    mark = verdict(name, base)
+    if mark == "BLOCKS" and all(
+        sum(lost[i : i + LAYOUTS]) < 2 for i in range(0, len(lost), LAYOUTS)
+    ):
+        return "accident"
+    return mark
+
+
 def span(rows, field):
     values = [r[field] for r in rows]
     return min(values), max(values)
 
 
-def read(suite):
+def read(suite, cpus=CPUS, revision=REVISION, stem="lin-rec"):
     outputs, seen, cells = {}, [], defaultdict(list)
-    for cpu in CPUS:
-        m = validate(load(ROOT / f"lin-rec-{suite}-{cpu}.tar.gz"))
+    for cpu in cpus:
+        m = validate(load(ROOT / f"{stem}-{suite}-{cpu}.tar.gz"))
         require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
-        require(m["revision"].startswith(REVISION), "wrong revision")
+        require(m["revision"].startswith(revision), "wrong revision")
         require(m["schedstat"] == "thread-self", "scheduler counters")
         runs = [split(key) for key in m["runs"]]
         require(runs == list(schedule(suite)), "comparisons or their order")
@@ -90,9 +111,25 @@ def read(suite):
         files = {path.rsplit("-s", 1)[0] for path in m["libraries"]}
         require(3 * len(files) == len(m["libraries"]), "one library copy per seed")
         seen.append((m["artifacts"], m["libraries"]))
-    require(seen[0] == seen[1], f"{suite}: sessions differ in build")
-    require(all(len(rows) == 12 for rows in cells.values()), "cells per comparison")
+    require(all(s == seen[0] for s in seen), f"{suite}: sessions differ in build")
+    count = LAYOUTS * len(cpus)
+    require(all(len(rows) == count for rows in cells.values()), "cells per comparison")
     return seen[0][0]["LinRec.so"], cells
+
+
+def first():
+    """The session that blocked the first plan."""
+    built, cells = read("kernels", (11,), FIRST, "lin-rec-first")
+    found = defaultdict(set)
+    for (name, base), rows in cells.items():
+        found[judge(name, base, rows)].add(name)
+    require(all(found[k] == v for k, v in FIRST_LOSSES.items()), "first losses")
+    gains = {
+        name: span(cells[name, "stock"], "median_speedup")
+        for name in ("sum32-sse2-32x128", "sum32-sse2-1024x4", "sum64-avx2-1024x2")
+    }
+    shown = ", ".join(f"{k} {a:.3f}-{b:.3f}" for k, (a, b) in gains.items())
+    print(f"first plan, pass {built[:8]} at {FIRST}: blocked. {shown}")
 
 
 def main():
@@ -106,9 +143,8 @@ def main():
         lost, moved = defaultdict(list), []
         for (name, base), rows in cells.items():
             old, new, gain = (span(rows, f) for f in FIELDS)
-            mark = verdict(name, base) + " loss" if gain[0] < 0.95 else ""
-            if mark:
-                lost[verdict(name, base)].append((name, base))
+            if mark := judge(name, base, rows):
+                lost[mark].append((name, base))
             if any(high > 1.25 * low for low, high in (old, new)):
                 moved.append((name, base))
             if a.show:
@@ -119,7 +155,8 @@ def main():
         print(
             f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired blocks, "
             f"{len(cells)} comparisons, {len(lost['expected'])} expected losses, "
-            f"{len(lost['unexpected'])} unexpected, {len(lost['BLOCKS'])} blocking, "
+            f"{len(lost['unexpected'])} unexpected, {len(lost['accident'])} accidents, "
+            f"{len(lost['BLOCKS'])} blocking, "
             f"{len(moved)} with an arm that moved over 1.25x"
         )
         if suite == "wal":
@@ -130,10 +167,12 @@ def main():
                     f"primary {key}: {gain[0]:.3f}-{gain[1]:.3f}, lowest 95% bound {low:.3f}"
                 )
                 require(low > 1.15, f"primary comparison {key}: {low}")
-        if lost["unexpected"]:
-            print(f"unexpected losses {lost['unexpected']}")
+        for kind in ("unexpected", "accident"):
+            if lost[kind]:
+                print(f"{kind}: {lost[kind]}")
         require(not lost["BLOCKS"], f"blocking losses {lost['BLOCKS']}")
     require(len(passes) == 1, "both suites time one pass")
+    first()
 
 
 if __name__ == "__main__":

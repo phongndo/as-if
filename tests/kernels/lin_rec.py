@@ -11,14 +11,16 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = Path("build/LinRec.so").resolve()
 FLAGS = ["-O3", "-fno-lto", "-Wall", "-Wextra", "-Werror", "-Wno-unused-variable"]
 # Loops that the pass declines on a target. At x86-64 two 64-bit lanes are too few
-# for a block. The others cost too much, mostly for products of wide words.
+# for a block. Running sums need more than four words in one. The others cost too much,
+# mostly for products of wide words.
 COSTLY = {
     "x86-64": {
         "sum64", "horner64", "first64", "lcg64",
+        "sum32", "in_place", "delta",
         "minus", "late8", "late32", "first8", "first32", "horner", "lcg32", "pointers",
         "fletcher4", "cascade32", "cascade64", "wal", "rolling", "digits",
     },
-    "x86-64-v3": {"horner64", "first64", "lcg64", "cascade64"},
+    "x86-64-v3": {"sum64", "horner64", "first64", "lcg64", "cascade64"},
     "znver5": set(),
 }  # fmt: skip
 

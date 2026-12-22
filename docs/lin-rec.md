@@ -89,6 +89,11 @@ Without them a generator of 32-bit words ran at 0.45 times its speed on SSE2, wh
 lacks a 32-bit vector product. The price ignores that a serial product must wait for the
 one before, so the rule also declines some blocks that would gain.
 
+A stored running sum needs blocks of more than four words. The plain loop already ends one
+element a cycle, so four at a time save little. The pass once took them. Then 32-bit sums on
+SSE2 ran at 0.93 to 0.97 times their speed in rows of 32 elements, and 1.3 to 1.7 times in rows
+of 1,024. The new rule gives up that gain, and 1.3 to 1.4 times for 64-bit sums on AVX2.
+
 A row shorter than one block gains nothing and still pays for the trip count and the
 tests. No rule at compile time can avoid that when the length is unknown.
 

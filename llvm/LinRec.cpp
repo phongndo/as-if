@@ -528,6 +528,10 @@ bool version(Loop &L, const Plan &P, ScalarEvolution &SE,
   unsigned VF = Lanes / U;
   if (Lanes < 4 || Lanes % U || !isPowerOf2_32(VF) || (Rank == 2 && VF < 8))
     return false;
+  // A running sum already ends one element a cycle. Four at a time save so
+  // little that a row of 32 elements lost more in the tests on entry.
+  if (P.Store && P.A[0][0].isOne() && VF == 4 && !Small)
+    return false;
 
   // A block leaves only the states. If anything else of the last iteration is
   // used outside, L must run once more.

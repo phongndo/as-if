@@ -1,7 +1,9 @@
 # Linear recurrences: plan
 
-Fixed on 2026-12-22, before any official session. The exploratory screens that guided it,
-and that set the two thresholds of the cost rule, are not evidence.
+**Second version**, fixed on 2026-12-22 before any session of the changed pass. The
+[first version](#what-changed-after-the-first-sessions) ended in a blocking loss. The
+exploratory screens that guided both, and that set the two thresholds of the cost rule, are not
+evidence.
 
 **Question.** [`LinRec`](../llvm/LinRec.cpp) rewrites loops in which the next state is
 a constant matrix times the last one plus the input, with no source change. How much
@@ -91,8 +93,10 @@ each rejection is listed.
 - A comparison is a loss if the median of any cell is below 0.95. Every loss is listed
   in the study, whether it blocks or not.
 - **A loss against `stock` or `gcc` blocks graduation if the row has at least 32 elements and
-  at least one longest block of the pass on that target.** The changed pass then needs a new
-  plan and new sessions. A longest block has these elements:
+  at least one longest block of the pass on that target, and if at least two of the six layouts
+  of one session show it.** A layout is one link order with one seed, so one fresh copy of the
+  library. If only one layout shows it, the study lists it as an accident. After a blocking loss
+  the changed pass needs a new plan and new sessions. A longest block has these elements:
 
   | Loops | SSE2 | AVX2 | `znver5` |
   |---|---:|---:|---:|
@@ -111,3 +115,32 @@ each rejection is listed.
   named as unexpected.
 - One machine. The thresholds of the cost rule were chosen on it. Nothing here covers
   another CPU.
+
+## What changed after the first sessions
+
+The first version of this plan (`bc64fa70`) was run with the pass of `64a7631f`. Both sessions of
+the recovery were accepted. So was the session of the kernels on CPU 11, after five rejections for
+foreign load. It had blocking losses. The kernels on CPU 14 were then stopped, after two
+rejections. The [reader](lin_rec_evidence.py) replays the accepted session of the kernels.
+
+| Loss against `stock` | Layouts that show it | What follows |
+|---|---|---|
+| 32-bit running sums on SSE2, rows of 32 and 33 elements, down to 0.93 | 3 and 2 of 6 | The pass now declines stored running sums if a block has only four words. These cells are controls now, as are 64-bit sums on AVX2, which had gained up to 1.4 times in long rows |
+| 64-bit running sums on AVX2, rows of 32 to 64 elements, down to 0.45 | 1 of 6 | The rule for blocking now asks for two layouts |
+
+**The second change makes the rule weaker, and it was made after seeing the data.** In that one
+layout each row of up to 64 elements took about 5.8 ns longer, and longer rows lost less. The other
+five were normal. We looked for it again, with rows of 32 elements, all 20 loops and three targets:
+
+- 120 fresh processes with one library each: not found.
+- 200 fresh processes that load the six copies as the driver does, 72,000 cells for each arm: found
+  **once**, with the same loop, target, link order and seed, again 5.8 ns for each row and only for the
+  pass. Two more cells lost over 5 ns in one arm alone: 64-bit hashes on `znver5` for `stock` (9.0 ns)
+  and byte sums on `znver5` for the pass (6.6 ns). Foreign load slowed 114 cells in both arms.
+
+So it depends on where a library is loaded, is rare, and can hit either arm. We do not know the cause.
+These probes are exploratory. A session has 360 combinations of loop, target and layout, so one such
+accident could block any pass. The weaker rule still blocks the loss on SSE2.
+
+The recovery is timed again, so that all four sessions have one revision. The changed pass gives the
+same SQLite objects, byte for byte.
