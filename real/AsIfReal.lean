@@ -15,3 +15,10 @@ import AsIfReal.Log10
 import AsIfReal.Expm1
 import AsIfReal.Elu
 import AsIfReal.Sinh
+import AsIfReal.Softsign
+import AsIfReal.Hypot1
+import AsIfReal.Sqrt1pm1
+import AsIfReal.Rsqrt1p
+import AsIfReal.Lorentz
+import AsIfReal.Rcbrt
+import AsIfReal.Cosh

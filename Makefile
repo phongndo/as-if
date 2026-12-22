@@ -54,7 +54,9 @@ proof-real: proof
 		AsIfReal.LogTools AsIfReal.Log2 AsIfReal.Logf AsIfReal.Log10 \
 		AsIfReal.Expm1 \
 		AsIfReal.Elu \
-		AsIfReal.Sinh
+		AsIfReal.Sinh \
+		AsIfReal.Softsign AsIfReal.Hypot1 AsIfReal.Sqrt1pm1 AsIfReal.Rsqrt1p AsIfReal.Lorentz AsIfReal.Rcbrt \
+		AsIfReal.Cosh
 
 build:
 	mkdir -p $@

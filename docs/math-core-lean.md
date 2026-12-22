@@ -4,8 +4,9 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **14 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `expm1f`, `eluf`,
-`sinhf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
+how. **21 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
+`lorentz_gammaf`, `softsignf`, `exp2f`, `expf`, `exp10f`, `expm1f`, `eluf`, `sinhf`, `coshf`,
+`log2f`, `logf`, `log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
 source, which is what a proof is about.
 
 ## From C to Lean
@@ -61,7 +62,14 @@ steps.
 | [`expm1f`](../real/AsIfReal/Expm1.lean) | finite `x` | `Rounds (exp (real x) - 1) (as_if_expm1f_cr x)`, or `x` for a zero |
 | [`eluf`](../real/AsIfReal/Elu.lean) | finite `x` | `Rounds (if 0 < real x then real x else exp (real x) - 1) (as_if_eluf_cr x)`, or `x` for a zero |
 | [`sinhf`](../real/AsIfReal/Sinh.lean) | finite `x` | `Rounds (sinh (real x)) (as_if_sinhf_cr x)`, or `x` for a zero |
+| [`coshf`](../real/AsIfReal/Cosh.lean) | finite `x` | `Nearest (cosh (real x)) (as_if_coshf_cr x)` |
 | [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
+| [`rcbrtf`](../real/AsIfReal/Rcbrt.lean) | finite `x ≠ 0` | `Rounds (rcbrt (real x)) (as_if_rcbrtf_cr x)`, where `v * rcbrt v ^ 3 = 1` |
+| [`rsqrt1pf`](../real/AsIfReal/Rsqrt1p.lean) | finite `x > -1` | `Nearest (1/√(1+real x)) (as_if_rsqrt1pf_cr x)` |
+| [`sqrt1pm1f`](../real/AsIfReal/Sqrt1pm1.lean) | finite `x ≥ -1` | `Rounds (√(1+real x) - 1) (as_if_sqrt1pm1f_cr x)`, or `x` for a zero |
+| [`hypot1f`](../real/AsIfReal/Hypot1.lean) | finite `x` | `Nearest (√(1 + (real x)^2)) (as_if_hypot1f_cr x)` |
+| [`lorentz_gammaf`](../real/AsIfReal/Lorentz.lean) | `\|x\| < 1` | `Nearest (1/√(1-(real x)^2)) (as_if_lorentz_gammaf_cr x)` |
+| [`softsignf`](../real/AsIfReal/Softsign.lean) | finite `x` | `Rounds (real x/(1+\|real x\|)) (as_if_softsignf_cr x)`, or `x` for a zero |
 | [`log2f`](../real/AsIfReal/Log2.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 2 (real x)) (as_if_log2f_cr x)` |
 | [`logf`](../real/AsIfReal/Logf.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (log (real x)) (as_if_logf_cr x)` |
 | [`log10f`](../real/AsIfReal/Log10.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 10 (real x)) (as_if_log10f_cr x)` |
