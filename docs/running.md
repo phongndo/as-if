@@ -113,6 +113,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Cube root](cbrt.md) | `make cbrt cbrt-all cbrt-ir cbrt-native` |
 | [Exponentials, logarithms](explog.md) and [activations](actgate.md) | `make explog-ir explog-native actgate-ir actgate-native` |
 | [Math functions](math-core-cr.md), sampled | `make math-core-cr math-core-avx512` |
+| [Lean proofs](math-core-lean.md) of the functions against the C source | `make oracle-lean-source` |
 | Scalar functions, every input | `make math-core-cr-all` |
 
 ### Reciprocal of a rounded square root

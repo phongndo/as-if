@@ -169,6 +169,21 @@ DEFECTS = [
         "0x3d690c3du",
         "0x3d6d0c3du",
     ),
+    # The Lean proof holds for the C function only while the two agree
+    Defect(
+        "cbrt-lean-c",
+        "oracle-lean-source",
+        "kernels/x86_64/math_core_cr.h",
+        "float res   = (y3_hi - X) + y3_lo;",
+        "float res   = (y3_hi - X) - y3_lo;",
+    ),
+    Defect(
+        "cbrt-lean-steps",
+        "oracle-lean-source",
+        "AsIf/Float/CbrtKernel.lean",
+        "let res := add (sub y3_hi X) y3_lo",
+        "let res := sub y3_hi X",
+    ),
     # The reproducer of an LLVM defect must notice when the defect is gone.
     Defect(
         "freeze-dropped",

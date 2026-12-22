@@ -123,7 +123,12 @@ oracle-recheck: build/oracle
 	awk '$$1 != "end" {print $$1, $$2}' $(ORACLE)/regression.vectors | ./build/oracle --vectors | cmp - $(ORACLE)/regression.vectors
 
 .PHONY: oracle-coverage
-check portable-kernels: oracle-coverage oracle-filters
+check portable-kernels: oracle-coverage oracle-filters oracle-lean-source
+
+# The Lean proof of a function is about a definition written by hand.
+.PHONY: oracle-lean-source
+oracle-lean-source:
+	python3 -B $(ORACLE)/lean_source.py
 
 .PHONY: oracle-filters
 oracle-filters:

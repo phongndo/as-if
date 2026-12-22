@@ -7,9 +7,10 @@ holds the current status of every result mentioned here.
 1. Proofs of the elementary functions. All 100 scalar functions match two references on
    every input: [CORE-MATH](docs/math-audit.md) or a
    [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
-   besides the interval oracle. Lean proves none of them.
-   *Next step:* prove one function from its real definition to the rounded word on all
-   inputs, with bounds that carry over to its family.
+   besides the interval oracle. Lean proves [one of them](docs/math-core-lean.md),
+   `cbrtf`.
+   *Next step:* prove the other roots with the same checkers, then one exponential,
+   which needs a series for the true value.
 
 2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
    CUDA build return the scalar words on [every

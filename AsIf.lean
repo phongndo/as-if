@@ -19,6 +19,17 @@ import AsIf.Float.LaneTwoSum
 import AsIf.Float.LaneTwoProd
 import AsIf.Float.Hypot
 import AsIf.Float.Cbrt
+import AsIf.Float.Packed
+import AsIf.Float.Poly
+import AsIf.Float.Real32
+import AsIf.Float.Model
+import AsIf.Float.Program
+import AsIf.Float.CbrtGap
+import AsIf.Float.CbrtCore
+import AsIf.Float.CbrtUnit
+import AsIf.Float.CbrtReject
+import AsIf.Float.CbrtCases
+import AsIf.Float.CbrtKernel
 import AsIf.Optimizations.HypotCompare
 import AsIf.Optimizations.HypotExact
 import AsIf.Optimizations.Residual3

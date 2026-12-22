@@ -2291,3 +2291,7 @@ run_cmd do
 #print axioms AsIf.ScaledDot.seam_witness
 #print axioms AsIf.ScaledDot.overflow_witness
 #print axioms AsIf.ScaledDot.power_witness
+#print axioms AsIf.Program.check_sound
+#print axioms AsIf.CbrtGap.blocks_sound
+#print axioms AsIf.CbrtUnit.right
+#print axioms AsIf.CbrtKernel.kernel_eq
