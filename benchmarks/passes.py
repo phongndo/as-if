@@ -76,6 +76,12 @@ STUDIES = {
     "bfone": BFONE,
     "hypot_cbrt": HYPOT_CBRT,
 }
+# The passes now decline an undefined one-lane BF16 load. The archived study
+# had one more function in this fixture.
+CURRENT = STUDIES | {
+    "bfone": BFONE
+    | {f"{p}-fixture": (f"as-if-{p}", 80, 37, 37, BFMA) for p in ("bfone", "bfpack")}
+}
 # SHA-256 of json.dumps(manifest, sort_keys=True). This binds the host, revision,
 # LLVM, plugin, fixture bytes and every observation, independent of gzip metadata.
 RETAINED = {
@@ -260,7 +266,7 @@ def measure(out, cpu, study):
     session = Session(out, cpu, [PLUGIN], False)
     m = session.metadata
     m["study"] = study
-    cases = STUDIES[study]
+    cases = CURRENT[study]
     m["opt"] = command("opt", "--version")
     inputs = m["inputs"] = {}
     for name in cases:
@@ -310,7 +316,11 @@ def show(m, *, retained=None):
         and re.fullmatch("[0-9a-f]{64}", m["libraries"][str(PLUGIN)]["sha256"]),
         "unexpected compiler or plugin",
     )
-    cases = STUDIES[study]
+    cases, now = STUDIES[study], CURRENT[study]
+    if retained is None and all(
+        m["inputs"].get(name, {}).get("sites") == case[3] for name, case in now.items()
+    ):
+        cases = now
     require(set(m["inputs"]) == set(cases), "wrong pass fixtures")
     rows = m["pass_observations"]
     require([(k, a) for k, a, _ in rows] == list(orders(cases)), "incomplete sequence")
@@ -339,7 +349,7 @@ def show(m, *, retained=None):
             f"{name}: {copies} copies, median {1000 * values['pass']:.2f} ms "
             f"(noop {1000 * values['noop']:.2f} ms); {us:.1f} us/copy, {us / sites:.2f} us/site"
         )
-    if cases is BFONE:
+    if study == "bfone":
         matched(m["inputs"])
     if retained is not None:
         require(
@@ -370,8 +380,8 @@ def main():
     study = args.study or "original"
     if args.check:
         inputs = {}
-        for name in STUDIES[study]:
-            inputs[name] = prepare(name, STUDIES[study])
+        for name in CURRENT[study]:
+            inputs[name] = prepare(name, CURRENT[study])
             print(name, inputs[name])
         if study == "bfone":
             matched(inputs)

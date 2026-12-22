@@ -24,6 +24,19 @@ class PassIntegrity(unittest.TestCase):
                     {s.count("%") for _, _, s in m["pass_observations"]}, {3, 4}
                 )
 
+    def test_fixture_counts(self):
+        # The one-lane BF16 rule removed a function after the archived study.
+        m = passes.archive("bfone")
+        fixtures = [m["inputs"][p + "-fixture"] for p in ("bfone", "bfpack")]
+        fixtures[0].update(functions=37, sites=37)
+        with self.assertRaisesRegex(ValueError, "fixtures"):
+            passes.show(m)
+        fixtures[1].update(functions=37, sites=37)
+        with redirect_stdout(io.StringIO()):
+            passes.show(m)
+        with self.assertRaisesRegex(ValueError, "fixtures"):
+            passes.show(m, retained="bfone")
+
     def test_swapped_studies(self):
         m = passes.archive("original")
         with self.assertRaisesRegex(ValueError, "study"):
