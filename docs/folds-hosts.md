@@ -7,6 +7,14 @@ Most ratios in this repository come from one Zen 5 machine. Here the folds
 23.1.5 emits without them. The rewrites themselves are proved elsewhere. This page
 only asks whether they are faster.
 
+| Primary comparison, 2,048 binary32 elements | `sqrt(x) < c` | `x / y > 1` |
+|---|---:|---:|
+| [Intel Skylake-SP](#intel-skylake-sp-one-shared-virtual-machine), 256-bit vectors | 2.117–2.199 | 1.495–2.666 |
+| [Apple M4 Max](#apple-m4-max), NEON | 1.951–2.043 | 1.052–1.088 |
+
+Stock time over fold time. The root fold helped on both. The quotient fold did not
+clearly help on the M4, and in binary64 it made the loop slower there.
+
 ## Intel Skylake-SP, one shared virtual machine
 
 **Exploratory.** One run on 2026-12-21, on the host of a Colab T4 runtime: a Xeon at
@@ -53,3 +61,40 @@ Bold marks a range that reaches below 1.
 One session cannot support a claim of a small gain, by the
 [protocol](../benchmarks/README.md). The ratios here should not be averaged with the
 Zen 5 studies, which used other flags and binaries.
+
+## Apple M4 Max
+
+**Exploratory.** Two sessions ten minutes apart on 2026-12-21, two link orders each, on
+a laptop in use by its owner. The one-minute load was at most 2.91 around every run, on
+external power. Every number is recomputed from the
+[record](../benchmarks/evidence/folds-m4.json.gz) by
+`python3 -B benchmarks/folds_arm.py show benchmarks/evidence/folds-m4.json.gz`.
+
+Each range spans twelve medians of 30 paired blocks: three seeds, two link orders and
+both sessions.
+
+| Elements | `sqrt(x) < c`, binary32 | `sqrt(x) < c`, binary64 | `x / y > 1`, binary32 | `x / y > 1`, binary64 |
+|---|---:|---:|---:|---:|
+| 7 | 1.124–1.537 | **0.972–1.111** | **0.833–1.122** | **0.768–0.936** |
+| 17 | 1.302–1.426 | 1.709–1.795 | **0.840–0.845** | **0.786–0.879** |
+| 257 | 1.972–2.081 | 1.868–1.963 | 1.003–1.026 | **0.823–1.017** |
+| 2,048 (primary) | 1.951–2.043 | 1.864–1.981 | 1.052–1.088 | **0.793–0.804** |
+| 65,539 | 1.924–1.978 | 1.848–1.907 | 1.021–1.047 | **0.887–0.903** |
+| 8,388,608 | 1.928–1.996 | 1.861–1.936 | **0.983–1.041** | **0.869–0.886** |
+
+- **Root.** The fold is about twice as fast from 257 elements on, also on a stream that
+  does not fit in cache.
+- **Quotient, binary32.** At the primary size the gain is 5 to 9%. Both sessions agree,
+  but it is below the 15% that the [protocol](../benchmarks/README.md) asks for. At 17
+  elements the fold loses about 16%.
+- **Quotient, binary64.** The fold loses at every size but one, by about 20% at 2,048.
+  A cost model for this CPU should decline it.
+- **Drift.** At 257 binary64 pairs the stock loop took 0.126–0.129 ns per pair in the
+  first session and 0.150–0.155 in the second, with the same binary. The ratio moved
+  from 0.823–0.837 to 0.991–1.017. The cause is unknown.
+- **Noise.** Two copies of the stock loop differ by 0.991 to 1.006.
+
+macOS offers no core pinning, so the scheduler chose the core. The record does not show
+the energy mode, because this Mac names the setting differently from what the runner
+looked for. Read by hand after the run, it was automatic, not low power, and the
+settings files had last changed five days before.

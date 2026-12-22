@@ -97,7 +97,7 @@ def host():
         "load": ask("sysctl", "-n", "vm.loadavg"),
         "external_power": "'AC Power'" in ask("pmset", "-g", "batt"),
         "thermal": ask("pmset", "-g", "therm"),
-        "low_power": re.findall(r"lowpowermode\s+(\d)", ask("pmset", "-g")),
+        "low_power": re.findall(r"powermode\s+(\d)", ask("pmset", "-g")),
         # Shares only. Names would say what else its owner runs.
         "busy": ask("ps", "-Aceo", "pcpu", "-r").split()[1:6],
     }
@@ -138,14 +138,41 @@ def run(folder, out):
         f.write(json.dumps(record).encode())
 
 
+def show(path):
+    """Require the plan's sessions, checks and host limits, then print each cell."""
+    record = json.loads(gzip.decompress(path.read_bytes()))
+    runs = record["runs"]
+    if [(r["session"], r["layout"]) for r in runs] != [
+        (s, layout) for s in range(SESSIONS) for layout in LAYOUTS
+    ]:
+        raise ValueError("missing or repeated run")
+    print(record["cpu"], "macOS", record["macos"])
+    for r in runs:
+        load = [float(r[w]["load"].split()[1]) for w in ("before", "after")]
+        if load[0] > 3 or load[1] > 4:
+            raise ValueError("the host was not quiet")
+        if not all(r[w]["external_power"] for w in ("before", "after")):
+            raise ValueError("the host was on battery")
+        print(f"session {r['session']} {r['layout']}: load {load[0]} then {load[1]}")
+    table = folds.tabulate(
+        (r["session"], case, n, rows)
+        for r in runs
+        for (case, n, _), rows in folds.planned(r["csv"], f"session {r['session']}")
+    )
+    folds.lines("session", table)
+    print(f"{sum(map(len, table.values()))} cells of {folds.BLOCKS} blocks")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("build", "run"))
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("mode", choices=("build", "run", "show"))
+    parser.add_argument("folder", type=Path, help="for show, the record")
     parser.add_argument("out", type=Path, nargs="?")
     args = parser.parse_args()
     if args.mode == "build":
         build(args.folder)
+    elif args.mode == "show":
+        show(args.folder)
     else:
         run(args.folder, args.out)
 

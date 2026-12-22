@@ -159,39 +159,45 @@ def cells(record):
         record["binaries"]
     ) != NAMES:
         raise ValueError("missing or repeated binary")
-    planned = [
+    for r in record["runs"]:
+        _, width, layout = r["binary"].split("-")
+        for key, rows in planned(r["csv"], r["binary"]):
+            yield int(width), layout, *key, rows
+
+
+def planned(text, name):
+    """Yield ((case, n, seed), rows) for one timed run of the driver."""
+    cases = [
         (c, n, s)
         for s in SEEDS
         for c in (*CASES, "root32-same", "quot32-same")
         for n in SIZES
         if c in CASES or n == 2048
     ]
-    for r in record["runs"]:
-        _, width, layout = r["binary"].split("-")
-        groups = {}
-        for row in csv.DictReader(io.StringIO(r["csv"])):
-            groups.setdefault(
-                (row["case"], int(row["n"]), int(row["seed"])), []
-            ).append(row)
-        if list(groups) != planned:
-            raise ValueError(f"{r['binary']} does not hold the planned cells")
-        for key, rows in groups.items():
-            if [int(x["block"]) for x in rows] != list(range(BLOCKS)):
-                raise ValueError(f"{r['binary']} {key} blocks")
-            if len({x["reps"] for x in rows}) != 1 or any(
-                int(x[a]) <= 0 for x in rows for a in ("reps", "stock_ns", "fold_ns")
-            ):
-                raise ValueError(f"{r['binary']} {key} times")
-            yield int(width), layout, *key, rows
+    groups = {}
+    for row in csv.DictReader(io.StringIO(text)):
+        groups.setdefault((row["case"], int(row["n"]), int(row["seed"])), []).append(
+            row
+        )
+    if list(groups) != cases:
+        raise ValueError(f"{name} does not hold the planned cells")
+    for key, rows in groups.items():
+        if [int(x["block"]) for x in rows] != list(range(BLOCKS)):
+            raise ValueError(f"{name} {key} blocks")
+        if len({x["reps"] for x in rows}) != 1 or any(
+            int(x[a]) <= 0 for x in rows for a in ("reps", "stock_ns", "fold_ns")
+        ):
+            raise ValueError(f"{name} {key} times")
+        yield key, rows
 
 
-def show(path, detail):
+def tabulate(found):
+    """Group (label, case, n, rows) by the first three and reduce every cell."""
     sys.path.insert(0, str(HERE.parents[1] / "benchmarks"))
     from pairs import bootstrap
 
-    record = json.loads(gzip.decompress(path.read_bytes()))
     table = {}
-    for width, layout, case, n, seed, rows in cells(record):
+    for width, case, n, rows in found:
         per = n * int(rows[0]["reps"])
         ratios = [int(r["stock_ns"]) / int(r["fold_ns"]) for r in rows]
         stats = bootstrap(ratios, draws=2000)
@@ -202,6 +208,12 @@ def show(path, detail):
             *stats["bootstrap_95"],
             sum(x < 1 for x in ratios),
         ))  # fmt: skip
+    return table
+
+
+def show(path, detail):
+    record = json.loads(gzip.decompress(path.read_bytes()))
+    table = tabulate((w, case, n, rows) for w, _, case, n, _, rows in cells(record))
     print(record["cpu"]["model name"], "microcode", record["cpu"]["microcode"])
     for r in record["runs"]:
         print(
@@ -210,17 +222,21 @@ def show(path, detail):
             f"{r['seconds']} s, steal {r['ticks']['steal']} ticks",
         )
     if detail:
-        print(
-            "bits case n | stock ns/element | fold ns/element | median ratios | interval envelope | losing blocks"
-        )
-        for (width, case, n), rows in table.items():
-            stock, fold, ratio, low, high, lost = zip(*rows)
-            print(
-                f"{width} {case} {n} | {min(stock):.4f}-{max(stock):.4f} | "
-                f"{min(fold):.4f}-{max(fold):.4f} | {min(ratio):.3f}-{max(ratio):.3f} | "
-                f"{min(low):.3f}-{max(high):.3f} | {sum(lost)}/{BLOCKS * len(rows)}"
-            )
+        lines("bits", table)
     print(f"{sum(map(len, table.values()))} cells of {BLOCKS} blocks")
+
+
+def lines(label, table):
+    print(
+        f"{label} case n | stock ns/element | fold ns/element | median ratios | interval envelope | losing blocks"
+    )
+    for (width, case, n), rows in table.items():
+        stock, fold, ratio, low, high, lost = zip(*rows)
+        print(
+            f"{width} {case} {n} | {min(stock):.4f}-{max(stock):.4f} | "
+            f"{min(fold):.4f}-{max(fold):.4f} | {min(ratio):.3f}-{max(ratio):.3f} | "
+            f"{min(low):.3f}-{max(high):.3f} | {sum(lost)}/{BLOCKS * len(rows)}"
+        )
 
 
 def main():

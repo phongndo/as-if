@@ -31,10 +31,11 @@ holds the current status of every result mentioned here.
    the maintainer's approval.
 
 5. Timings on a second CPU. Nearly every measured ratio comes from one
-   Zen 5 machine. The root and quotient folds have [one exploratory
-   run](docs/folds-hosts.md) on a shared Intel host.
-   *Next step:* run the [Arm comparison](benchmarks/folds-arm-plan.md) on a quiet
-   machine. Then plan the guarded RMSNorm.
+   Zen 5 machine. The root and quotient folds also have [exploratory
+   runs](docs/folds-hosts.md) on a shared Intel host and an Apple M4 Max, where the
+   binary64 quotient fold is slower than the division.
+   *Next step:* let the pass decline that case on Apple CPUs. Then plan the guarded
+   RMSNorm.
 
 6. When a rewrite should not fire. The staged inverse root is faster on
    hot arrays and slower on short ones, on subnormals and in a

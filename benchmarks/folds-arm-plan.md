@@ -2,6 +2,9 @@
 
 Exploratory. Written before the first run, on 2026-12-21.
 
+**Outcome:** the first record met the conditions below. See the
+[results](../docs/folds-hosts.md#apple-m4-max).
+
 ## Question
 
 Do the literal folds `sqrt(x) < c` ([rule](../docs/root.md)) and `x / y > 1`
@@ -52,4 +55,5 @@ and do not combine the ratios with the x86 studies.
 ```sh
 python3 -B benchmarks/folds_arm.py build build/folds-arm          # Linux
 python3 -B benchmarks/folds_arm.py run build/folds-arm OUT.json.gz # Mac
+python3 -B benchmarks/folds_arm.py show OUT.json.gz
 ```
