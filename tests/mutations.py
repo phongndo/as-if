@@ -94,7 +94,7 @@ DEFECTS = [
         "exact-reduce",
         "llvm/ExactReduce.cpp",
         "B.CreateAnd(Enter, B.CreateAnd(Same, Small))",
-        "B.CreateAnd(Enter, Small)",
+        "B.CreateAnd(Enter, B.CreateOr(Same, Small))",
     ),
     Defect(
         "reduce-format",
@@ -108,7 +108,7 @@ DEFECTS = [
         "exact-reduce",
         "llvm/ExactReduce.cpp",
         "bool Narrow = Wide(P.Chunk) * R.Reach < power(31);",
-        "bool Narrow = true;",
+        "bool Narrow = Wide(P.Chunk) * R.Reach < power(63);",
     ),
     # Guards and reduction order in C
     Defect(
@@ -402,10 +402,13 @@ def make(root, target):
         check=False,
     )
     if found := REJECTED.search(done.stdout):
-        return None, found[0] + done.stdout[found.end() :].split("\n", 1)[0]
+        return None, found[0] + done.stdout[found.end() :].split("\n", 1)[0], True
     lines = [x for x in done.stdout.splitlines() if x.strip()]
-    return done.returncode, next(
-        (x for x in reversed(lines) if not x.startswith("make")), ""
+    last = next((x for x in reversed(lines) if not x.startswith("make")), "")
+    return (
+        done.returncode,
+        last,
+        re.search(r"^\d+ errors? generated", done.stdout, re.MULTILINE),
     )
 
 
@@ -413,8 +416,11 @@ def trial(parent, name, target, defect=None):
     root = copy(parent, name)
     if defect:
         plant(root, defect)
-    status, last = make(root, target)
+    status, last, broken = make(root, target)
     shutil.rmtree(root)
+    # A pass that does not compile was never tested.
+    if defect and status is not None and broken and defect.path.startswith("llvm/"):
+        status, last = 0, f"does not compile: {last}"
     return status, last[:140]
 
 
