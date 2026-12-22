@@ -2,6 +2,26 @@
 
 These rules apply to every person and program that changes this repository.
 
+## Scope and priorities
+
+- `as-if` is a research and verification lab, not a supported end-user library
+  or out-of-tree compiler plugin. Proven, high-impact wins are meant to be
+  upstreamed into tools people already use (such as LLVM, GCC,
+  `llama.cpp`/`ggml`, or standard math libraries) or shared as reusable Lean
+  proofs.
+- Prefer work with real end-to-end impact or real upstream bugs over small
+  micro-benchmark gains. Check [ROADMAP.md](ROADMAP.md) and
+  [docs/optimization-portfolio.md](docs/optimization-portfolio.md) before
+  starting new work.
+- Benchmark against the strongest realistic baseline (e.g., SLEEF, repacked
+  `llama.cpp` VNNI, or stock vectorized LLVM) and measure end-to-end impact
+  when claiming application or model speedups. Label weak baselines explicitly.
+- Do not trust a single-session speedup below ~15% without a second
+  independent session; identical code drifts between sessions
+  ([docs/retime.md](docs/retime.md)).
+- Do not build packaging, bindings, or distribution layers until a component
+  beats or matches its strongest real baseline and has clear user demand.
+
 ## Start
 
 1. Check `jj status`, `jj workspace list` and `jj log -r @-`. Keep changes you

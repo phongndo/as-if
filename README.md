@@ -32,8 +32,11 @@ result as long as it preserves the behavior that matters to the caller.
 
 ## Status
 
-This is a research prototype, not a supported library. Its interfaces can
-change, and most CPU timings come from one machine. No proof covers a whole
+This is a research and verification lab, not a supported end-user library or
+out-of-tree compiler plugin. Proven, high-impact findings are meant to be
+upstreamed into tools people already use—such as LLVM, GCC, `llama.cpp`/`ggml`,
+or standard math libraries—or shared as reusable Lean proofs. Its interfaces
+can change, and most CPU timings come from one machine. No proof covers a whole
 program or model. The [claim register](docs/claim-register.md) lists what is
 proved, tested, measured, corrected or withdrawn, with links to the evidence.
 The [verification guide](VERIFICATION.md) explains what each kind of check
