@@ -110,6 +110,48 @@ DEFECTS = [
         "bool Narrow = Wide(P.Chunk) * R.Reach < power(31);",
         "bool Narrow = Wide(P.Chunk) * R.Reach < power(63);",
     ),
+    Defect(
+        "frem-limit",
+        "frem",
+        "llvm/FRem.cpp",
+        "std::ldexp(1.0, P + 1)",
+        "std::ldexp(1.0, P + 2)",
+    ),
+    Defect(
+        "frem-correct",
+        "frem",
+        "llvm/FRem.cpp",
+        "B.CreateFCmpOLT(R, fp(0))",
+        "B.CreateFCmpOLT(R, fp(-1e300))",
+    ),
+    Defect(
+        "frem-shift",
+        "frem",
+        "llvm/FRem.cpp",
+        "ConstantInt::get(I, P - 1));",
+        "ConstantInt::get(I, P + 2));",
+    ),
+    Defect(
+        "frem-nan",
+        "frem",
+        "llvm/FRem.cpp",
+        "B.CreateFDiv(N0, N0)",
+        "B.CreateBinaryIntrinsic(Intrinsic::copysign, B.CreateFDiv(N0, N0), X)",
+    ),
+    Defect(
+        "frem-freeze",
+        "frem",
+        "llvm/FRem.cpp",
+        "B.CreateFreeze(CI->getArgOperand(1))",
+        "CI->getArgOperand(1)",
+    ),
+    Defect(
+        "frem-chain",
+        "frem",
+        "llvm/FRem.cpp",
+        "!feedsItself(&I, L)",
+        "(!feedsItself(&I, L) || Work.size() < 99)",
+    ),
     # Guards and reduction order in C
     Defect(
         "sum-half-radius",

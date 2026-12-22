@@ -2305,3 +2305,11 @@ run_cmd do
 #print axioms AsIf.Optimizations.ExactReduce.lanes
 #print axioms AsIf.Optimizations.ExactReduce.Witness.sharp
 #print axioms AsIf.Optimizations.ExactReduce.Witness.negative_start
+#print axioms AsIf.Optimizations.Remainder.step_correct
+#print axioms AsIf.Optimizations.Remainder.admitted
+#print axioms AsIf.Optimizations.Remainder.run_correct
+#print axioms AsIf.Optimizations.Remainder.encoded
+#print axioms AsIf.Optimizations.Remainder.fast_correct
+#print axioms AsIf.Optimizations.Remainder.slow_correct
+#print axioms AsIf.Optimizations.Remainder.test
+#print axioms AsIf.Optimizations.Remainder.sharp
