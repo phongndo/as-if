@@ -111,6 +111,7 @@ evidence-records:
 	python3 -B benchmarks/readout_evidence.py
 	python3 -B benchmarks/retained.py --stream benchmarks/evidence/retained.xz
 	python3 -B tools/replay_radv.py --record-only
+	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl
 
 agents:
 	python3 tools/worker.py check

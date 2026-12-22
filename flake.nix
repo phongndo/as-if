@@ -20,6 +20,9 @@
         oracle = with nixpkgs.legacyPackages.${system}; mkShell {
           packages = [ llvmPackages_23.clang gnumake python3 pkg-config flint mpfr gmp ];
         };
+        alive = with nixpkgs.legacyPackages.${system}; mkShell {
+          packages = [ llvmPackages_23.clang llvmPackages_23.llvm llvmPackages_23.llvm.dev gnumake python3 (callPackage ./nix/alive2.nix { }) ];
+        };
       });
       formatter = eachSystem (system: nixpkgs.legacyPackages.${system}.nixfmt);
     };

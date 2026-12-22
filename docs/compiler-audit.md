@@ -15,9 +15,10 @@ reproducer and the present limit. All runs use LLVM 23.1.5 on z.
 | [Software floating point](#software-floating-point-target-selection) | `llc` abort | Passes decline |
 | [Three test references](#three-failures-in-native-test-references) | Wrong oracle | Fixed |
 
-The passes have no proof of LLVM refinement. Lean checks reflected
-expressions on defined lanes. Matching, poison, optimization order and
-instruction selection are tested only.
+Lean checks reflected expressions on defined lanes. [Alive2](refinement.md) proves
+that the scalar root and quotient folds refine their source, undef and poison
+included, for some formats and thresholds. The other passes have no proof of LLVM
+refinement. Matching, optimization order and instruction selection are tested only.
 
 ## Calls recognized by name
 
@@ -220,7 +221,8 @@ or a phi. Operands that LLVM proves defined remain eligible. `make
 math-contracts` checks both directions for all named pipelines. The
 arithmetic passes [`as-if`](root.md) and [`as-if-cuts`](chains.md) can also
 move a freeze into a loop. An undef operand lets the arithmetic result
-differ at each use, so this should be a refinement there. It is unproved.
+differ at each use. [Alive2 proves](refinement.md#results) that `as-if` is a refinement
+there for two iterations in binary16 and binary32. `as-if-cuts` was not checked.
 
 ## BF16 loads that LLVM flushes
 

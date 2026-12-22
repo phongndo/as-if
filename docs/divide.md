@@ -239,9 +239,9 @@ make check replay divide-native
   the comparison and predicate orientation to the original `fcmp` mask.
   The kernel also rejects the intended equivalences by counterexample
   when a divisor sign is dropped or when the midpoint is replaced by
-  `widen(0.3f)`. Another 34 cases require unchanged IR. The parser,
-  `undef`/poison refinement and the link to the LLVM specification
-  remain outside the theorem.
+  `widen(0.3f)`. Another 34 cases require unchanged IR. The parser
+  and the link to the LLVM specification remain outside the theorem.
+  [Alive2](refinement.md) checks `undef` and poison for some thresholds.
 * `make divide-isa` checks [integer quotient and remainder rounding](../tests/llvm/divide_oracle.h)
   and multiplication against Lean on 16,384 pairs across all four
   formats, with an additional x86 hardware quotient on the 8,192

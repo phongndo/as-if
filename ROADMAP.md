@@ -17,11 +17,12 @@ holds the current status of every result mentioned here.
    and CUDA sweeps predate later corrections and have no tracked log.
    *Next step:* build the same sweep driver for NEON and archive its record.
 
-3. Poison and undef in the LLVM passes. The [passes](docs/compiler-audit.md)
-   are tested and fuzzed. No tool has checked that each rewrite refines the
-   original for undefined inputs.
-   *Next step:* run Alive2 on the square-root and quotient folds, one
-   predicate and one type at a time. Record every timeout as unknown.
+3. Poison and undef in the LLVM passes. [Alive2](docs/refinement.md) proves the
+   scalar square-root fold and `x/y > 1` up to binary32. The binary64 queries and
+   the binary32 quotients that use a wider product timed out. The other passes
+   have not been checked.
+   *Next step:* split the binary32 `x/y >= 1` query by exponent, then ask the
+   same questions of `as-if-cuts`.
 
 4. LLVM's conversion of loaded BF16 values. LLVM 23.1.5 can flush a
    subnormal while lowering a `freeze`. The passes decline such inputs. LLVM
@@ -32,9 +33,9 @@ holds the current status of every result mentioned here.
 
 5. Timings on a second CPU. Nearly every measured ratio comes from one
    Zen 5 machine.
-   *Next step:* repeat the square-root fold and the guarded RMSNorm on an
-   Intel AVX-512 host under the [benchmark protocol](benchmarks/README.md),
-   with the plan fixed before the first run.
+   *Next step:* find an Intel AVX-512 host and run the
+   [prepared comparison](benchmarks/folds-plan.md) of the root and quotient folds.
+   The first attempt got a CPU without AVX-512. Then plan the guarded RMSNorm.
 
 6. When a rewrite should not fire. The staged inverse root is faster on
    hot arrays and slower on short ones, on subnormals and in a

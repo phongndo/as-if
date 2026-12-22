@@ -26,3 +26,4 @@ e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO be
 0e447c7322b162faba4641fd2c3c387e219fd899561edd7fc4f7c08c0badd238  python3 -BO benchmarks/shifted_evidence.py
 7f122039ccee79a887aa56cc02be27d88557bfbf0717766294870563b37b6352  python3 -BO benchmarks/columns_evidence.py
 5bceee1fb37b1c9b8e6198874cc7f21595cf2b7ad96f3e0a6193d376ac2c27ea  python3 -BO benchmarks/archives.py
+9e62d6c89de40fb7c94df7f4a76755a2329e03216c474a44acd1e3707d82ad7c  python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl

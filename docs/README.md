@@ -44,6 +44,7 @@ extend to a whole model.
 | [Cube roots](cbrt.md) | Comparisons and values of `cbrt` |
 | [Exponentials and logarithms](explog.md) | Preimages of monotone functions |
 | [Activation gates](actgate.md) | Comparisons of sigmoid, tanh, erf and SiLU with a constant |
+| [Undefined values](refinement.md) | Whether the root and quotient folds refine LLVM IR for undef and poison |
 | [LLVM pass audit](compiler-audit.md) | Where the passes or LLVM's lowering went wrong |
 | [Image quantization](evidence.md) | The earlier divisor-257 workload |
 

@@ -197,8 +197,8 @@ through binary32. It rejects strict FP functions,
 approximate operations and explicit accuracy metadata. An operand which
 could be `undef` or poison is frozen before duplication. Tests cover
 some refusal cases and splat lowering. The rank model concerns **defined
-floating-point inputs**. The IR reader, the Python parser, handling
-of `undef` and poison, optimization pipeline and machine code generation
+floating-point inputs**. [Alive2](refinement.md) checks `undef` and poison
+separately. The IR reader, the Python parser, optimization pipeline and machine code generation
 are outside the proof. Kernel reduction covers the reflected scalar
 expressions. There is no blanket proof of the C++ plugin.
 
