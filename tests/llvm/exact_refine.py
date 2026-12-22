@@ -1,13 +1,19 @@
 """Ask Alive2 whether whole loops from ExactReduce refine their source.
 
-The pass runs with its small parameters, so unrolling covers the vector path,
-a refused chunk, the resumed loop and the start test. Loads may return poison.
-Every planted defect must be refuted. A timeout is unknown, not a pass.
+The pass runs with its small parameters: chunks of two and no minimum trip
+count. Trip counts and starting values are constants, so stock LLVM passes can
+flatten both loops before the query. Three iterations reach a full chunk, a
+short one, and a refusal of either. Every planted defect must be refuted. A
+timeout is unknown, not a pass.
+
+Alive2 lets the function's memory hold poison but never undef. So some queries
+take the elements as arguments, which may be undef, and store them first.
 Run inside `nix develop .#alive` after `make build/ExactReduce.so`.
 """
 
 import argparse
 import json
+import re
 import resource
 import subprocess
 import tempfile
@@ -18,13 +24,14 @@ from pathlib import Path
 PLUGIN = Path("build/ExactReduce.so").resolve()
 PASSES = "loop-simplify,lcssa,as-if-exact-reduce-small"
 
-LOOP = """define half @f(ptr %a, half {undef}%s0, i64 noundef %n) {{
+# The chunk loop has a constant trip count only once the loop inside it is gone.
+ROUND = "loop-simplify,lcssa,loop(loop-unroll-full),simplifycfg,sroa,"
+ROUND += "instcombine<no-verify-fixpoint>,simplifycfg,gvn,adce,simplifycfg"
+FLATTEN = f"function({ROUND},{ROUND},{ROUND})"
+
+LOOP = """define half @f({args}) {{
 entry:
-  %some = icmp ne i64 %n, 0
-  call void @llvm.assume(i1 %some)
-  %few = icmp ule i64 %n, {most}
-  call void @llvm.assume(i1 %few)
-  br label %body
+{stores}  br label %body
 body:
   %i = phi i64 [ 0, %entry ], [ %next, %body ]
   %s = phi half [ {start}, %entry ], [ %sum, %body ]
@@ -32,13 +39,12 @@ body:
   %w = load i16, ptr %p, align 2
 {term}
   %next = add nuw i64 %i, 1
-  %done = icmp eq i64 %next, %n
+  %done = icmp eq i64 %next, {trips}
   br i1 %done, label %exit, label %body
 exit:
   %r = phi half [ %sum, %body ]
   ret half %r
 }}
-declare void @llvm.assume(i1)
 declare half @llvm.fmuladd.f16(half, half, half)
 """
 
@@ -68,11 +74,17 @@ TERMS = {
   %sum = select i1 %c, half %t, half %s""",
 }
 
+# Integers, the largest start that still leaves room, a fraction and minus zero.
+STARTS = ("3.0", "-7.0", "2040.0", "0.5", "-0.0")
+# Term, start, trips and where the elements are. The other terms freeze each
+# element, so only the count, whose condition is not frozen, needs the freeze of
+# the chunk's sum. Its sum is tested before a chunk, so the fault needs a start
+# with room for one chunk and not for two.
 DEFECTS = {
-    "late-bound": "unsigned",
-    "early-bound": "signed",
-    "start-sign": "negated",
-    "freeze": "unsigned",
+    "late-bound": ("unsigned", "0.0", 3, "memory"),
+    "early-bound": ("signed", "2040.0", 3, "memory"),
+    "start-sign": ("negated", "-0.0", 3, "memory"),
+    "freeze": ("count", "2046.0", 3, "argument"),
 }
 
 
@@ -110,52 +122,113 @@ def edit(name, ir):
 
 
 def queries():
-    for undef in ("noundef ", ""):
+    def query(term, start, trips, where="memory", defect=""):
+        return {
+            "term": term,
+            "start": start,
+            "trips": trips,
+            "elements": where,
+            "defect": defect,
+        }
+
+    for name, planted in DEFECTS.items():
+        yield query(*planted, name)
+    for trips in (2, 3):
         for term in TERMS:
-            yield {
-                "term": term,
-                "start": "%s0",
-                "most": 2,
-                "undef": undef,
-                "defect": "",
-            }
-    for term in ("unsigned", "signed", "count"):
-        yield {
-            "term": term,
-            "start": "0.0",
-            "most": 4,
-            "undef": "noundef ",
-            "defect": "",
-        }
-    for name, term in DEFECTS.items():
-        yield {
-            "term": term,
-            "start": "%s0",
-            "most": 2,
-            "undef": "noundef ",
-            "defect": name,
-        }
+            yield query(term, "0.0", trips)
+    for start in STARTS:
+        for term in ("unsigned", "signed", "negated"):
+            yield query(term, start, 3)
+    for term in TERMS:
+        yield query(term, "0.0", 2, "argument")
+    for start, trips in (("0.0", 3), ("2046.0", 3), ("2046.0", 4)):
+        yield query("count", start, trips, "argument")
+
+
+def loop(q):
+    args, stores = "ptr %a", ""
+    if q["elements"] == "argument":
+        n = q["trips"]
+        args = ", ".join(f"i16 %x{i}" for i in range(n))
+        stores = f"  %a = alloca [{n} x i16], align 2\n"
+        for i in range(n):
+            stores += f"  %q{i} = getelementptr inbounds i16, ptr %a, i64 {i}\n"
+            stores += f"  store i16 %x{i}, ptr %q{i}, align 2\n"
+    return LOOP.format(
+        args=args,
+        stores=stores,
+        start=q["start"],
+        trips=q["trips"],
+        term=TERMS[q["term"]],
+    )
 
 
 def limit():
     resource.setrlimit(resource.RLIMIT_AS, (6 << 30, 6 << 30))
 
 
+def opt(ir, passes, *flags):
+    run = subprocess.run(
+        ["opt", *flags, f"-passes={passes}", "-S", "-"],
+        input=ir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return run.stdout
+
+
+def bounded(ir, trips):
+    """Is the only loop the original, entered at constants below `trips`?"""
+    phis = dict(re.findall(r"(%\S+) = phi i64 (.*)", ir))
+    test = re.search(r"%done = icmp eq i64 %next, (\d+)", ir)
+    step = re.search(r"%next = add nuw i64 %i, 1\n", ir)
+    start = re.fullmatch(
+        r"\[ %next, %body \], \[ (\S+), %\S+ \]", phis.get("%i", "").strip()
+    )
+    if not (test and step and start and int(test[1]) == trips):
+        return False
+    entry = re.findall(r"\[ (\S+), %\S+ \]", phis.get(start[1], ""))
+    return bool(entry) and all(v.isdigit() and int(v) < trips for v in entry)
+
+
+def flat(ir, trips):
+    """Straight-line code, or that and one loop of at most `trips` iterations.
+
+    The loop is the original one that a refused chunk resumes. Alive2 unrolls
+    `trips` + 1 times, so no iteration is left out.
+    """
+    ir = opt(ir, FLATTEN)
+    run = subprocess.run(
+        ["opt", "-passes=print<loops>", "-disable-output", "-"],
+        input=ir,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    loops = run.stderr.count("Loop at depth")
+    if loops > 1 or (loops and not bounded(ir, trips)):
+        raise SystemExit("an unbounded loop is left:\n" + ir)
+    return ir
+
+
+def pair(q):
+    """The flattened source and the flattened output of the pass."""
+    source = loop(q)
+    out = opt(source, PASSES, f"-load-pass-plugin={PLUGIN}")
+    if "exact.chunk:" not in out:
+        raise SystemExit(f"declined: {q}")
+    if q["defect"]:
+        out = edit(q["defect"], out)
+    return flat(source, q["trips"]), flat(out, q["trips"])
+
+
 def ask(q, seconds):
-    source = LOOP.format(**{**q, "term": TERMS[q["term"]]})
+    a, b = pair(q)
+    n = q["trips"] + 1
     with tempfile.TemporaryDirectory() as d:
-        a, b = Path(d, "a.ll"), Path(d, "b.ll")
-        a.write_text(source)
-        out = subprocess.run(
-            ["opt", f"-load-pass-plugin={PLUGIN}", f"-passes={PASSES}", "-S", a],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-        if "exact.chunk:" not in out:
-            raise SystemExit(f"declined: {q}")
-        b.write_text(edit(q["defect"], out) if q["defect"] else out)
-        n = q["most"] + 1
+        Path(d, "a.ll").write_text(a)
+        Path(d, "b.ll").write_text(b)
         begin = time.monotonic()
         run = subprocess.run(
             [
@@ -163,22 +236,37 @@ def ask(q, seconds):
                 f"--smt-to={seconds * 1000}",
                 f"--src-unroll={n}",
                 f"--tgt-unroll={n}",
-                a,
-                b,
+                "a.ll",
+                "b.ll",
             ],
+            cwd=d,
             capture_output=True,
             text=True,
             preexec_fn=limit,
             check=False,
         )
-    text = run.stdout + run.stderr
+    answer, why = classify(run.stdout + run.stderr)
+    if not answer:
+        raise SystemExit(f"no verdict: {q}\n{(run.stdout + run.stderr)[-2000:]}")
+    return {
+        **q,
+        "answer": answer,
+        "why": why,
+        "seconds": round(time.monotonic() - begin, 1),
+    }
+
+
+def classify(text):
+    """The answer, and which limit was reached if there is none."""
     if "Transformation seems to be correct" in text:
-        answer = "proved"
-    elif "Transformation doesn't verify" in text:
-        answer = "refuted"
-    else:
-        answer = "unknown"
-    return {**q, "answer": answer, "seconds": round(time.monotonic() - begin, 1)}
+        return "proved", ""
+    if "Transformation doesn't verify" in text:
+        return "refuted", ""
+    if "ERROR: Timeout" in text:
+        return "unknown", "time"
+    if "ERROR: SMT Error" in text and "memout" in text:
+        return "unknown", "memory"
+    return None, ""
 
 
 def verdict(rows):
@@ -202,17 +290,24 @@ def main():
     p.add_argument("--jobs", type=int, default=6)
     p.add_argument("--write", type=Path)
     p.add_argument("--read", type=Path)
+    p.add_argument("--list", action="store_true")
     a = p.parse_args()
+    if a.list:
+        for q in queries():
+            pair(q)
+            print(json.dumps(q))
+        return
     if a.read:
         rows = [json.loads(line) for line in a.read.read_text().splitlines()]
     else:
         with ThreadPoolExecutor(a.jobs) as pool:
             rows = []
+            out = a.write.open("w") if a.write else None
             for r in pool.map(lambda q: ask(q, a.seconds), queries()):
                 print(json.dumps(r), flush=True)
                 rows.append(r)
-        if a.write:
-            a.write.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                if out:
+                    print(json.dumps(r), file=out, flush=True)
     verdict(rows)
 
 
