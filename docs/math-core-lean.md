@@ -4,7 +4,8 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **5 of 100 are proved: `cbrtf`, `exp2f`, `expf`, `exp10f` and `rsqrtf`.** All 100 have a Lean definition
+how. **8 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `sinpif`, `cospif`
+and `tanpif`.** All 100 have a Lean definition
 generated from the C source, which is what a proof is about.
 
 ## From C to Lean
@@ -58,12 +59,20 @@ steps.
 | [`expf`](../real/AsIfReal/Exp.lean) | finite `x` | `Nearest (exp (real x)) (as_if_expf_cr x)` |
 | [`exp10f`](../real/AsIfReal/Exp10.lean) | finite `x` | `Nearest ((10:ℝ)^(real x)) (as_if_exp10f_cr x)` |
 | [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
+| [`sinpif`](../real/AsIfReal/Sinpi.lean) | finite `x` | `Rounds (sin (π*real x)) …`, or the zero below |
+| [`cospif`](../real/AsIfReal/Cospi.lean) | finite `x` | `Rounds (cos (π*real x)) …`, or the zero below |
+| [`tanpif`](../real/AsIfReal/Tanpi.lean) | finite `x` | `Rounds (tan (π*real x)) …`, or the zero or pole below |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
   ties to even, with subnormal results and overflow to infinity. `Nearest.unique`
   proves that there is only one such word, and `Nearest.closest` that no other
   finite word is closer to `v`.
+- **`Rounds v y`** is `Nearest` for a nonzero `v` of either sign.
+- **Zeros and poles** are part of the trigonometric statements. At an integer, `sinpif`
+  gives a zero with the sign of `x`, and `tanpif` the same with the sign flipped if the
+  integer is odd. `cospif` gives +0 where the cosine is 0. At `k + ½`, `tanpif` gives +∞
+  for even `k` and −∞ for odd `k`.
 - **The real functions** are those of Mathlib, and `real x` is the exact value of the word.
 - **Other inputs.** A second theorem per function, such as `expf_special`, covers the
   rest of the 2³² words: infinities, that a NaN gives a NaN, and for `rsqrtf` both zeros
@@ -72,6 +81,9 @@ steps.
 More than 40 functions of the math core share one exponential, `asif_exp_df_scaled`.
 [`exp_core`](../real/AsIfReal/ExpCore.lean) bounds its relative error against Mathlib's
 exponential for a double-word argument of size up to 2^7, for use in later proofs.
+[`sincos_reduced`](../AsIf/MathCore/SincosCore.lean) does the same for the shared sine and
+cosine, [`div_near`](../AsIf/MathCore/TanpiDiv.lean) for the double-word division, and
+[`pi_near`](../real/AsIfReal/Pi.lean) bounds π to 2^-100.
 
 Mathlib is needed for the real functions only. [`real/`](../real/lakefile.toml) is a
 separate package, so the main library still has no dependency.
@@ -102,7 +114,7 @@ midpoint. The proofs split that into an error bound and a separation.
    Taylor polynomials with rational coefficients of any degree.
 3. **Exceptions.** The kernel runs the whole program on the listed inputs: 414 for
    `cbrtf`, [598 reduced arguments](../AsIf/MathCore/Exp2Grid.lean) for `exp2f` and 69
-   for `rsqrtf`. `expf` and `exp10f` have thousands, which take most of their time.
+   for `rsqrtf`. `expf`, `exp10f` and `tanpif` have thousands, which take most of their time.
    How a list was found does not matter: an input missing from it makes step 2
    fail.
 4. **Exponents.** The exponent scales the result. [`Cut`](../AsIf/MathCore/Cut.lean)
@@ -122,7 +134,7 @@ right there.
 The kernel evaluates all of this. `native_decide` is not used, so the compiler
 of Lean is not trusted. The long computations are in
 [`CbrtCases`](../AsIf/Float/CbrtCases.lean), [`Exp2Cells`](../AsIf/MathCore/Exp2Cells.lean),
-`Exp2Binades{Low,High}` and the modules named `Sweep`, which take minutes on one thread. The kernel keeps every
+`Exp2Binades{Low,High}` and the modules named `Sweep` or `Points`, which take minutes on one thread. The kernel keeps every
 number of a computation until its theorem is checked, so each theorem there covers a
 few runs only. Joined into one theorem per module, they needed 22 to 30 GiB and did not
 build on the 32 GB host.

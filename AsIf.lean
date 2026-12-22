@@ -58,6 +58,9 @@ import AsIf.MathCore.Exp2Main
 import AsIf.MathCore.Exp2Reject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
+import AsIf.MathCore.SinpiReject
+import AsIf.MathCore.CospiReject
+import AsIf.MathCore.TanpiReject
 import AsIf.MathCore.Exp10Reject
 import AsIf.MathCore.Exp10Table
 import AsIf.MathCore.ExpTableRuns

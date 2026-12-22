@@ -4,3 +4,7 @@ import AsIfReal.ExpCore
 import AsIfReal.Exp
 import AsIfReal.Exp10
 import AsIfReal.Rsqrt
+import AsIfReal.Pi
+import AsIfReal.Sinpi
+import AsIfReal.Cospi
+import AsIfReal.Tanpi
