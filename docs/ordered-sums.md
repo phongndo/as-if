@@ -186,14 +186,14 @@ and a numerical mismatch for each fault.
   AVX-512, both asymmetric contractions and an ASan/UBSan build. GCC
   16.2.0 passed the AVX-512 driver. The AVX paths are compile-time
   choices. ISA support is the caller's responsibility.
-* On an Apple M5 Pro CPU, Apple Clang 21.0.0
+* On an Apple M4 Max CPU, Apple Clang 21.0.0
   (`clang-2100.5.3.3`, `arm64-apple-darwin27.2.0`) passed both
-  homogeneous policies with the current header, SHA-256
-  `0164dca1a2cbcaa51465d6b87b08cb50d36243d376081fb6fe0c7299704838f0`.
-  The split test binary contained `fsub` while the fused build
-  included `fmadd` and `fmsub`. The two distinct expected trace
-  hashes are pinned in [portable CI](../tools/ci.py) and matched the
-  respective x86 runs.
+  homogeneous policies with the current sources. The split binary has no
+  fused instruction and the fused one has four `fmadd` and four `fmsub`.
+  Both runs gave the trace hashes that [portable CI](../tools/ci.py) pins
+  for x86-64. The [log](../tests/kernels/signed_arm.txt) is tracked
+  and [checked](../tests/kernels/signed_record.py) with each
+  `make signed-portable`. An earlier run on an M5 Pro has no log.
 * These are physical CPU observations. The Lean proofs concern the
   numerical instruction model and lists of summands. C product formation,
   the caller's floating-point environment, allocation, bounds, code

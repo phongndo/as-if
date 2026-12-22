@@ -26,6 +26,7 @@ check: signed-avx2 signed-avx512
 endif
 signed-portable: build/signed-portable
 	$(SIGNED_TEST) --fma 0 portable $< --mutations
+	python3 -B tests/kernels/signed_record.py
 signed-avx2: build/signed-avx2
 	$(SIGNED_TEST) --fma 3 avx2 $<
 signed-avx512: build/signed-avx512

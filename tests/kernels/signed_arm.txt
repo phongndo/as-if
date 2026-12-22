@@ -1,0 +1,20 @@
+host Apple M4 Max 27.2.1 arm64
+Apple clang version 21.0.0 (clang-2100.5.3.3)
+Target: arm64-apple-darwin27.2.0
+Python 3.15.3
+flags -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto -fno-math-errno
+0164dca1a2cbcaa51465d6b87b08cb50d36243d376081fb6fe0c7299704838f0  kernels/ordered_sum.h
+547dbc950accfe8156e78d6a8f873e7ca6ee58dec7cbeaa67cbbe531b9de0e5a  kernels/square_mean.h
+6cef6d29cd6491ee8be0de828fa43a59657ba41ba8c5ec4a822db2e76d10e6bc  tests/kernels/ordered_sum.c
+5caeb938ac97542ad3ceb82aa37e0398af00f3a9af05f8a94e98a61650d324ff  tests/kernels/mean_io.h
+7f062b529158261587fcd63c0f8c986e3fd584b8c76ac3c266943accd83e82f3  tests/kernels/ordered_sum.py
+e27f57cf3fdc39bd76405f6765b60cf38002e84a76640a8032e1d7e1a8729c54  tests/kernels/ordered_sum_ref.py
+6cfdc369fe4e2641aa46409eacd370ab59efcc73497f01a58cd4c3a40539ccd1  tests/kernels/square_mean.py
+fma=0 fmadd=0 fmsub=0
+fma=3 fmadd=4 fmsub=4
+Ordered sums portable fma=0 rows=1542 terms=401328 probes=1701 hits=123,226,271 forced-errors=72,72,74 sha256=bd77ed48d6706324904a2f39980d80f13d05e3cbaea349df6dde6351fb769737
+Ordered sums rejected trace, forced result, decision, NaN and framing mutations
+rc=0
+Ordered sums portable fma=3 rows=1542 terms=401328 probes=1701 hits=123,226,271 forced-errors=72,72,74 sha256=708ed97c70db729521387b1f58dee3bba77464d9ece7d6149c66d7617f998cef
+Ordered sums rejected trace, forced result, decision, NaN and framing mutations
+rc=0
