@@ -65,6 +65,12 @@ DEFECTS = (
      replace(f"#define VM_GELU_TIE {(2.0**-172).hex()}", "#define VM_GELU_TIE 0.0")),
     ("avx2", "softplusf", "h", "NaN bits lost",
      replace("_mm256_max_ps(_mm256_setzero_ps(), x)", "_mm256_max_ps(x, _mm256_setzero_ps())")),
+    # A lane that takes the table entry of another one.
+    ("avx2", "cbrtf", "h", "lanes left in the wrong order",
+     replace("_mm256_castps_pd(p), 0xd8)", "_mm256_castps_pd(p), 0xe4)")),
+    ("avx512", "tanhf", "h", "one cell for two lanes",
+     replace("_mm512_castpd_si512(cell), _mm512_load_pd(t));",
+             "_mm512_castpd_si512(_mm512_movedup_pd(cell)), _mm512_load_pd(t));")),
     # One table entry changed by 2^-40 of its value.
     ("avx512", "tanhf", "inc", "tanh_poly", bump("vm16_tanh_poly", 0, double)),
     ("avx512", "softplusf", "inc", "softplus_poly", bump("vm16_softplus_poly", 0, double)),

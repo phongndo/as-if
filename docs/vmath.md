@@ -76,7 +76,7 @@ last fused operation decides it. Every other boundary is much further away.
 |---|---|---|
 | `make vmath-all`, [archived](../tests/oracle/evidence/vmath-full.json) | **All 4,294,967,296 inputs** of each of the ten kernels against the scalar core, NaN bits included. Zero differences | Other rounding modes, flags, other compilers |
 | `make vmath` | The listed inputs, special values, 21 inputs that earlier versions got wrong, and every 1,021st word | It is a sample |
-| `make vmath`, [planted defects](../tests/kernels/vmath/defects.py) | Fourteen: a table entry changed by 2^-40 of its value, a wrong constant, a lost NaN. Lists and full comparison both find all | |
+| `make vmath`, [planted defects](../tests/kernels/vmath/defects.py) | Sixteen: a table entry changed by 2^-40 of its value, a wrong constant, a lost NaN, a lane with another lane's cell. Lists and full comparison both find all | |
 | `make vmath-record` | The archive belongs to the current sources | |
 
 **There is no proof.** The comparison rests on the scalar core, and that rests on this:
