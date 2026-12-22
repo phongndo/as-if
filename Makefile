@@ -56,7 +56,8 @@ proof-real: proof
 		AsIfReal.Elu \
 		AsIfReal.Sinh \
 		AsIfReal.Softsign AsIfReal.Hypot1 AsIfReal.Sqrt1pm1 AsIfReal.Rsqrt1p AsIfReal.Lorentz AsIfReal.Rcbrt \
-		AsIfReal.Cosh
+		AsIfReal.Cosh \
+		AsIfReal.Asin AsIfReal.Sech AsIfReal.Cauchy AsIfReal.Atan AsIfReal.Atanpi
 
 build:
 	mkdir -p $@

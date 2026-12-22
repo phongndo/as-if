@@ -89,6 +89,12 @@ import AsIf.MathCore.Sqrt1pm1PosClear
 import AsIf.MathCore.Sqrt1pm1Reject
 import AsIf.MathCore.CoshReject
 import AsIf.MathCore.CoshTable
+import AsIf.MathCore.AsinReject
+import AsIf.MathCore.AtanReject
+import AsIf.MathCore.AtanpiReject
+import AsIf.MathCore.CauchyReject
+import AsIf.MathCore.SechReject
+import AsIf.MathCore.SechTable
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

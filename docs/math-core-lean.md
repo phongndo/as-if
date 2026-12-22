@@ -4,9 +4,10 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **21 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
-`lorentz_gammaf`, `softsignf`, `exp2f`, `expf`, `exp10f`, `expm1f`, `eluf`, `sinhf`, `coshf`,
-`log2f`, `logf`, `log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
+how. **26 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
+`lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`, `eluf`,
+`sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`, `tanpif`, `asinf`,
+`atanf` and `atanpif`.** All 100 have a Lean definition generated from the C
 source, which is what a proof is about.
 
 ## From C to Lean
@@ -63,6 +64,7 @@ steps.
 | [`eluf`](../real/AsIfReal/Elu.lean) | finite `x` | `Rounds (if 0 < real x then real x else exp (real x) - 1) (as_if_eluf_cr x)`, or `x` for a zero |
 | [`sinhf`](../real/AsIfReal/Sinh.lean) | finite `x` | `Rounds (sinh (real x)) (as_if_sinhf_cr x)`, or `x` for a zero |
 | [`coshf`](../real/AsIfReal/Cosh.lean) | finite `x` | `Nearest (cosh (real x)) (as_if_coshf_cr x)` |
+| [`sechf`](../real/AsIfReal/Sech.lean) | finite `x` | `Nearest (1/cosh (real x)) (as_if_sechf_cr x)` |
 | [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
 | [`rcbrtf`](../real/AsIfReal/Rcbrt.lean) | finite `x ≠ 0` | `Rounds (rcbrt (real x)) (as_if_rcbrtf_cr x)`, where `v * rcbrt v ^ 3 = 1` |
 | [`rsqrt1pf`](../real/AsIfReal/Rsqrt1p.lean) | finite `x > -1` | `Nearest (1/√(1+real x)) (as_if_rsqrt1pf_cr x)` |
@@ -70,12 +72,16 @@ steps.
 | [`hypot1f`](../real/AsIfReal/Hypot1.lean) | finite `x` | `Nearest (√(1 + (real x)^2)) (as_if_hypot1f_cr x)` |
 | [`lorentz_gammaf`](../real/AsIfReal/Lorentz.lean) | `\|x\| < 1` | `Nearest (1/√(1-(real x)^2)) (as_if_lorentz_gammaf_cr x)` |
 | [`softsignf`](../real/AsIfReal/Softsign.lean) | finite `x` | `Rounds (real x/(1+\|real x\|)) (as_if_softsignf_cr x)`, or `x` for a zero |
+| [`cauchy_pdff`](../real/AsIfReal/Cauchy.lean) | finite `x` | `Nearest (1/(π*(1 + real x^2))) (as_if_cauchy_pdff_cr x)` |
 | [`log2f`](../real/AsIfReal/Log2.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 2 (real x)) (as_if_log2f_cr x)` |
 | [`logf`](../real/AsIfReal/Logf.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (log (real x)) (as_if_logf_cr x)` |
 | [`log10f`](../real/AsIfReal/Log10.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 10 (real x)) (as_if_log10f_cr x)` |
 | [`sinpif`](../real/AsIfReal/Sinpi.lean) | finite `x` | `Rounds (sin (π*real x)) …`, or the zero below |
 | [`cospif`](../real/AsIfReal/Cospi.lean) | finite `x` | `Rounds (cos (π*real x)) …`, or the zero below |
 | [`tanpif`](../real/AsIfReal/Tanpi.lean) | finite `x` | `Rounds (tan (π*real x)) …`, or the zero or pole below |
+| [`asinf`](../real/AsIfReal/Asin.lean) | `\|x\| ≤ 1` | `Rounds (arcsin (real x)) (as_if_asinf_cr x)`, or `x` for a zero |
+| [`atanf`](../real/AsIfReal/Atan.lean) | finite `x` | `Rounds (arctan (real x)) (as_if_atanf_cr x)`, or `x` for a zero |
+| [`atanpif`](../real/AsIfReal/Atanpi.lean) | finite `x` | `Rounds (arctan (real x)/π) (as_if_atanpif_cr x)`, or `x` for a zero |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

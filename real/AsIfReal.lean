@@ -22,3 +22,8 @@ import AsIfReal.Rsqrt1p
 import AsIfReal.Lorentz
 import AsIfReal.Rcbrt
 import AsIfReal.Cosh
+import AsIfReal.Asin
+import AsIfReal.Sech
+import AsIfReal.Cauchy
+import AsIfReal.Atan
+import AsIfReal.Atanpi
