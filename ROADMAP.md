@@ -7,7 +7,7 @@ holds the current status of every result mentioned here.
 1. Proofs of the elementary functions. All 100 scalar functions match two references on
    every input: [CORE-MATH](docs/math-audit.md) or a
    [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
-   besides the interval oracle. Lean proves [ten of them](docs/math-core-lean.md),
+   besides the interval oracle. Lean proves [some of them](docs/math-core-lean.md),
    among them `expf`, whose core more than 40 of the functions share.
    *Next step:* prove the functions on that core and the other
    logarithms with the same checkers. `sinf`, `cosf` and `tanf` need another

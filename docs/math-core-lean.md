@@ -4,8 +4,8 @@
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on
 all 2³² inputs. This page tracks which of them are also proved in Lean 4, and
-how. **10 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `log2f`, `logf`,
-`sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
+how. **11 of 100 are proved: `cbrtf`, `rsqrtf`, `exp2f`, `expf`, `exp10f`, `log2f`, `logf`,
+`log10f`, `sinpif`, `cospif` and `tanpif`.** All 100 have a Lean definition generated from the C
 source, which is what a proof is about.
 
 ## From C to Lean
@@ -61,6 +61,7 @@ steps.
 | [`rsqrtf`](../real/AsIfReal/Rsqrt.lean) | finite `x > 0` | `Nearest (1 / √(real x)) (as_if_rsqrtf_cr x)` |
 | [`log2f`](../real/AsIfReal/Log2.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 2 (real x)) (as_if_log2f_cr x)` |
 | [`logf`](../real/AsIfReal/Logf.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (log (real x)) (as_if_logf_cr x)` |
+| [`log10f`](../real/AsIfReal/Log10.lean) | finite `x > 0`, `x ≠ 1` | `Rounds (logb 10 (real x)) (as_if_log10f_cr x)` |
 | [`sinpif`](../real/AsIfReal/Sinpi.lean) | finite `x` | `Rounds (sin (π*real x)) …`, or the zero below |
 | [`cospif`](../real/AsIfReal/Cospi.lean) | finite `x` | `Rounds (cos (π*real x)) …`, or the zero below |
 | [`tanpif`](../real/AsIfReal/Tanpi.lean) | finite `x` | `Rounds (tan (π*real x)) …`, or the zero or pole below |
@@ -78,7 +79,8 @@ steps.
 - **The real functions** are those of Mathlib, and `real x` is the exact value of the word.
 - **Other inputs.** A second theorem per function, such as `expf_special`, covers the
   rest of the 2³² words: infinities, that a NaN gives a NaN, and for `rsqrtf` and the
-  logarithms both zeros and negative numbers. `log2f_one` and `logf_one` prove +0 at 1.
+  logarithms both zeros and negative numbers. Theorems such as
+  `logf_one` prove +0 at 1.
 
 More than 40 functions of the math core share one exponential, `asif_exp_df_scaled`.
 [`exp_core`](../real/AsIfReal/ExpCore.lean) bounds its relative error against Mathlib's
@@ -113,7 +115,7 @@ midpoint. The proofs split that into an error bound and a separation.
    polynomial in many packed lanes of one large integer, so one kernel step handles
    thousands of inputs. For `cbrtf`, [`CbrtGap`](../AsIf/Float/CbrtGap.lean) uses the
    cubic that decides the side. For the others, [`Sweep`](../AsIf/Float/Sweep.lean) uses
-   Taylor polynomials with rational coefficients of any degree. For `logf`,
+   Taylor polynomials with rational coefficients of any degree. For `logf` and `log10f`,
    [`LogfCross`](../AsIf/MathCore/LogfCross.lean) walks over the midpoints of the results
    instead of the inputs, which are far more numerous.
 3. **Exceptions.** The kernel runs the whole program on the listed inputs: 414 for
