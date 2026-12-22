@@ -184,6 +184,71 @@ DEFECTS = [
         "let res := add (sub y3_hi X) y3_lo",
         "let res := sub y3_hi X",
     ),
+    # Inference code that passed its own target when it was wrong
+    Defect(
+        "page-copy",
+        "llm-paged-attn",
+        "kernels/x86_64/llm_paged_attn.h",
+        "P->V_blocks + (size_t)old_phys * P->block_floats,",
+        "P->V_blocks,",
+    ),
+    Defect(
+        "sample-cap",
+        "llm-sampling",
+        "kernels/x86_64/llm_sampling.h",
+        "P.top_k > 256u",
+        "P.top_k > 4096u",
+    ),
+    Defect(
+        "sample-top-p",
+        "llm-sampling",
+        "kernels/x86_64/llm_sampling.h",
+        "if (cum >= P.top_p) break;",
+        "if (cum > P.top_p) break;",
+    ),
+    Defect(
+        "sample-tie",
+        "llm-sampling",
+        "kernels/x86_64/llm_sampling.h",
+        "a.prob == b.prob && a.idx < b.idx",
+        "a.prob == b.prob && a.idx > b.idx",
+    ),
+    Defect(
+        "sample-min-p",
+        "llm-sampling",
+        "kernels/x86_64/llm_sampling.h",
+        "if (topk[i].prob >= min_cut)",
+        "if (topk[i].prob > min_cut)",
+    ),
+    Defect(
+        "order-query",
+        "reduction-order",
+        "tests/inference/qwen/order.c",
+        "const Term *x = queries[j ? j-1 : 0];",
+        "const Term *x = queries[0];",
+    ),
+    # Error margins, hidden while the test compared a kernel with its own fallback
+    Defect(
+        "hypot-margin",
+        "hypot",
+        "kernels/x86_64/hypot.h",
+        "ldexpf(1.0f, 2 * re - 20)",
+        "ldexpf(1.0f, 2 * re - 23)",
+    ),
+    Defect(
+        "hypot3-margin",
+        "hypot",
+        "kernels/x86_64/hypot.h",
+        "float eps3 = 4.0f * plan.eps;",
+        "float eps3 = 0.125f * plan.eps;",
+    ),
+    Defect(
+        "hypot3-tie",
+        "hypot",
+        "kernels/x86_64/hypot.h",
+        "strict_tie = ((rb & 1u) == 0u);",
+        "strict_tie = true;",
+    ),
     # The reproducer of an LLVM defect must notice when the defect is gone.
     Defect(
         "freeze-dropped",

@@ -15,13 +15,15 @@ binary32 round to nearest even.
 
 - `onepass_var_catastrophic_cancellation`: for inputs 4096 and 4097, the
   rounded mean of squares and the rounded square of the mean are the same
-  word, `4b800800`, so `E[x²] - E[x]²` returns zero. The exact variance is
-  0.25, by hand calculation. The theorem does not state that value.
+  word, `4b800800`, so `E[x²] - E[x]²` returns zero. The two-pass formula
+  returns `3e800000`, which is 0.25. That this is the exact variance is a
+  hand calculation, not part of the theorem.
 - `var_order_drift_counterexample`: `(2²⁴ + 1) + 1` rounds to `4b800000` and
   `2²⁴ + (1 + 1)` to `4b800001`.
 - `lnSum32_append` and `lnVar32_append` say that a left fold over two
   concatenated block lists is the fold over the second started from the
-  fold over the first. They do not permit reordering.
+  fold over the first. They do not permit reordering. No theorem states that
+  the whole normalized row is unchanged by a split.
 - `layerNormBatch_invariant` and `groupNorm_group_independent` are facts
   about mapping a fixed row function over a list. The reciprocal square root
   is a supplied function in these definitions.

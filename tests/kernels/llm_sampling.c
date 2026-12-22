@@ -2,7 +2,8 @@
 /* Test and timing of the sampler in kernels/x86_64/llm_sampling.h
  * (AsIf/Optimizations/Sampling.lean, docs/sampling.md):
  *   1. A Random123 Philox4x32-10 known-answer vector that Lean also evaluates
- *   2. The top-p case where a one-ULP change selects another token
+ *   2. The top-p case where a one-ULP change keeps another token, then ties and the
+ *      limit on K, all through asif_sample_nucleus
  *   3. Top-k, min-p and top-p over 49,152 tokens with many ties, B=1 against a reversed
  *      and shuffled B=16 batch
  *   4. 24 sampled SmolLM2-135M tokens (T=0.7, top_k=40, min_p=0.05, top_p=0.90) if
@@ -43,15 +44,38 @@ int main(int argc, char **argv) {
         float p1_ex = asif_u32_to_f32(0x3f066667u);    /* exact ~0.525f */
         float p1_dr = asif_u32_to_f32(0x3f066666u);    /* -1 ULP drifted */
         float P = asif_u32_to_f32(0x3f666667u);        /* ~0.9f threshold */
-        float s_ex = p0 + p1_ex;
-        float s_dr = p0 + p1_dr;
-        int kept_ex = (s_ex >= P) ? 2 : 3;
-        int kept_dr = (s_dr >= P) ? 2 : 3;
+        /* The third candidate is the smallest, so the first two sums decide. */
+        const float exact[3] = { p0, p1_ex, 0.0625f }, drift[3] = { p0, p1_dr, 0.0625f };
+        const AsIfSampleParams sp = { 1.0f, 3u, P, 0.0f, 0u };
+        AsIfSampleCand kept[512];
+        float s_ex, s_dr;
+        size_t kept_ex = asif_sample_nucleus(exact, 3, sp, kept, &s_ex);
+        size_t kept_dr = asif_sample_nucleus(drift, 3, sp, kept, &s_dr);
         int ok = (asif_f32_to_u32(s_ex) == 0x3f666667u &&
-                  asif_f32_to_u32(s_dr) == 0x3f666666u &&
+                  asif_f32_to_u32(p0 + p1_dr) == 0x3f666666u &&
+                  asif_f32_to_u32(s_dr) == asif_f32_to_u32((p0 + p1_dr) + 0.0625f) &&
                   kept_ex == 2 && kept_dr == 3);
-        printf("[2/4] 1-ULP Top-P nucleus flip: exact_sum=%08x(kept=%d) vs 1ulp_drift=%08x(kept=%d): %s\n",
-               asif_f32_to_u32(s_ex), kept_ex, asif_f32_to_u32(s_dr), kept_dr, ok ? "PASS" : "FAIL");
+        printf("[2/4] 1-ULP Top-P nucleus flip: exact_sum=%08x(kept=%zu) vs 1ulp_drift=%08x(kept=%zu): %s\n",
+               asif_f32_to_u32(s_ex), kept_ex, asif_f32_to_u32(p0 + p1_dr), kept_dr, ok ? "PASS" : "FAIL");
+        if (!ok) fails++;
+
+        /* Equal candidates: the lowest indices win, a cut at their own
+         * probability keeps them all, and K outside 1..256 means 64. Callers
+         * supply 256 slots, and this buffer has more so that a wrong cap fails
+         * the comparison instead of corrupting the stack. */
+        enum { N = 512 };
+        const uint32_t ask[4] = { 0u, 256u, 257u, N };
+        const size_t want[4] = { 64, 256, 64, 64 };
+        float flat[N];
+        for (int i = 0; i < N; i++) flat[i] = 1.0f / N;
+        ok = 1;
+        for (int t = 0; t < 4; t++) {
+            const AsIfSampleParams all = { 1.0f, ask[t], 1.0f, 1.0f, 0u };
+            size_t n = asif_sample_nucleus(flat, N, all, kept, &s_ex);
+            ok &= n == want[t] && s_ex == (float)want[t] / N;
+            for (size_t i = 0; i < n; i++) ok &= kept[i].idx == i;
+        }
+        printf("      equal candidates, K = 0, 256, 257 and %d: %s\n", N, ok ? "PASS" : "FAIL");
         if (!ok) fails++;
     }
 

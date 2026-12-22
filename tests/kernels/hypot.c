@@ -620,6 +620,116 @@ static void test_adversarial_sweeps(void) {
            glibc_scalar_f64_errors);
 }
 
+/* hypot(x, y, z) < r for normal r, decided in integers and apart from the
+ * kernel's own fallback. Each coordinate is 0 or at least 2^-20 r, so all are
+ * multiples of 2^(e-43), where 2^e <= r < 2^(e+1). */
+static bool below(float x, float y, float z, float r) {
+    const int scale = 43 - ilogbf(r);
+    const float v[3] = {x, y, z};
+    __uint128_t sum = 0;
+    for (int i = 0; i < 3; i++) {
+        double t = ldexp(fabs((double)v[i]), scale);
+        assert(t < 0x1p45 && t == floor(t));
+        sum += (__uint128_t)(uint64_t)t * (uint64_t)t;
+    }
+    /* A tie with the midpoint below r rounds to r exactly when r is even. */
+    double m = ldexp(0.5 * ((double)r + (double)nextafterf(r, 0.0f)), scale);
+    assert(m == floor(m));
+    __uint128_t cut = (__uint128_t)(uint64_t)m * (uint64_t)m;
+    return sum < cut || (sum == cut && (as_if_f32_bits(r) & 1u) != 0);
+}
+
+/* A coordinate within 5 ulp of v, of either sign, or 0 if it is tiny. */
+static float near(double v, float r) {
+    float a = (float)v;
+    if (a < ldexpf(r, -20))
+        return 0.0f;
+    a = as_if_bits_f32(as_if_f32_bits(a) + (uint32_t)(xorshift64() % 11) - 5u);
+    return (xorshift64() & 1) ? -a : a;
+}
+
+static void expect_below(bool got, bool want, float x, float y, float z, float r, const char *ctx) {
+    if (got == want)
+        return;
+    fprintf(stderr, "FAIL %s: x=%08x y=%08x z=%08x r=%08x got=%d want=%d\n", ctx,
+            as_if_f32_bits(x), as_if_f32_bits(y), as_if_f32_bits(z), as_if_f32_bits(r),
+            (int)got, (int)want);
+    exit(1);
+}
+
+/* 5. Error margins. Points lie within a few ulp of the circle or the sphere.
+ *    The array functions rarely show a margin that is too small, because they
+ *    recompute everything after an unclear block, so look at the row itself:
+ *    every lane it does not flag must be right. */
+static void test_margins(void) {
+    enum { N = 65536 };
+    static float x[N], y[N], z[N];
+    static uint16_t bits[N / 16], unclear[N / 16];
+    static uint64_t amb[N / 8];
+    const float radii[] = {1.0f, 0x1.fffffep-1f, 0x1.000002p0f, 1.5f, 1.7320508f, 1.9999f,
+                           0x1.fffffep0f, 3.1415927f, 0x1.8p-40f, 0x1.a8p40f};
+    const double quarter = 1.5707963267948966 / (double)(1ULL << 53);
+    size_t clear = 0;
+    for (size_t ir = 0; ir < sizeof(radii) / sizeof(radii[0]); ir++) {
+        const float r = radii[ir];
+        for (int sphere = 0; sphere < 2; sphere++) {
+            for (size_t i = 0; i < N; i++) {
+                double a = (double)(xorshift64() >> 11) * quarter;
+                double b = sphere ? (double)(xorshift64() >> 11) * quarter : 0.0;
+                x[i] = near((double)r * cos(b) * cos(a), r);
+                y[i] = near((double)r * cos(b) * sin(a), r);
+                z[i] = sphere ? near((double)r * sin(b), r) : 0.0f;
+            }
+            if (!sphere) {
+                as_if_hypotf_plan plan = as_if_hypotf_make_plan(r);
+                assert(plan.fast_ok);
+                memset(unclear, 0, sizeof(unclear));
+                uint64_t n_amb = as_if_hypotf_lt_row(x, y, bits, amb, N / 16, plan.r,
+                                                     plan.neg_cut, plan.eps);
+                for (uint64_t k = 0; k < n_amb; k++)
+                    unclear[amb[k] >> 16] = (uint16_t)(amb[k] & 0xffffu);
+                for (size_t i = 0; i < N; i++) {
+                    bool want = below(x[i], y[i], 0.0f, r);
+                    expect_below(as_if_hypotf_lt_exact(x[i], y[i], r), want, x[i], y[i], 0.0f, r,
+                                 "exact 2D");
+                    if ((unclear[i >> 4] >> (i & 15)) & 1u)
+                        continue;
+                    clear++;
+                    expect_below(((bits[i >> 4] >> (i & 15)) & 1u) != 0, want, x[i], y[i], 0.0f, r,
+                                 "unflagged lane");
+                }
+            }
+            as_if_hypotf3_lt_array(x, y, z, bits, N, r);
+            for (size_t i = 0; i < N; i++) {
+                bool want = below(x[i], y[i], z[i], r);
+                expect_below(((bits[i >> 4] >> (i & 15)) & 1u) != 0, want, x[i], y[i], z[i], r,
+                             "3D array");
+                expect_below(as_if_hypotf3_lt_exact(x[i], y[i], z[i], r), want, x[i], y[i], z[i], r,
+                             "exact 3D");
+            }
+        }
+    }
+    assert(clear > 0);
+
+    /* The two ties of part 1 in the third function, in every order */
+    const uint32_t ks[2] = {3355447u, 3355449u};
+    for (int t = 0; t < 2; t++) {
+        const float a = ldexpf((float)(3u * ks[t]), -24), b = ldexpf((float)(4u * ks[t]), -24);
+        const float r = as_if_bits_f32(((127u << 23) | ((5u * ks[t] - 1u) / 2u - (1u << 23))) + 1u);
+        const float p[4] = {a, b, 0.0f, a};
+        for (int i = 0; i < 2; i++) {
+            bool want = below(a, b, 0.0f, r);
+            assert(want == (t == 1));
+            expect_below(as_if_hypotf3_lt_exact(p[i], p[i + 1], p[i + 2], r), want, p[i], p[i + 1],
+                         p[i + 2], r, "3D tie");
+            expect_below(as_if_hypotf3_lt_exact(p[i + 1], p[i], p[i + 2], r), want, p[i + 1], p[i],
+                         p[i + 2], r, "3D tie");
+        }
+    }
+    printf("hypot margins PASS: %zu unflagged lanes near the circle and %zu points near the sphere\n",
+           clear, (size_t)N * (sizeof(radii) / sizeof(radii[0])));
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "--text") == 0) {
         if (strcmp(argv[2], "as_if_hypotf_lt_block16") == 0)
@@ -646,5 +756,6 @@ int main(int argc, char **argv) {
     test_guard_pages();
     test_special_values();
     test_adversarial_sweeps();
+    test_margins();
     return 0;
 }

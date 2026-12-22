@@ -83,8 +83,51 @@ static int rejected_appends(void) {
     return 0;
 }
 
+/* Fork in the middle of a page. The first write on either side must copy the
+ * shared page, keep its earlier rows and leave the other side alone. The forks
+ * in main end on a page boundary, where nothing is copied. */
+static int partial_page(void) {
+    enum { NKV = 3, B = 4, LEN = 6, TOT = LEN + 1, ROW = NKV * 64 };
+    AsIfPagedKVPool p;
+    AsIfPagedSeq seq[2];
+    static float k[2][NKV * TOT * 64], v[2][NKV * TOT * 64];
+    if (asif_paged_pool_init(&p, 1, NKV, B, 8, 0)) return 1;
+    asif_paged_seq_init(&seq[0]);
+    for (size_t pos = 0; pos <= LEN; ++pos) {
+        /* Both sides share the prefix, then append their own row. */
+        if (pos == LEN && asif_paged_fork_prefix(&p, &seq[1], &seq[0], LEN)) return 1;
+        for (size_t s = 0; s < 2; ++s) {
+            float kr[ROW], vr[ROW];
+            uint32_t own = pos == LEN ? (uint32_t)s : 0;
+            gen_vec(kr, ROW, 0x4444u + (uint32_t)pos * 64u + own);
+            gen_vec(vr, ROW, 0x5555u + (uint32_t)pos * 64u + own);
+            for (size_t h = 0; h < NKV; ++h) {
+                memcpy(k[s] + (h * TOT + pos) * 64, kr + h * 64, 64 * sizeof(float));
+                memcpy(v[s] + (h * TOT + pos) * 64, vr + h * 64, 64 * sizeof(float));
+            }
+            if (pos < LEN && s) continue;
+            if (asif_paged_ensure_writable_block(&p, &seq[s], pos / B)) return 1;
+            asif_paged_write_kv_layer(&p, &seq[s], 0, pos, kr, vr);
+            seq[s].cur_len = pos + 1;
+        }
+    }
+    /* Page 0 is shared and the partial page is not. */
+    if (p.allocated_blocks != 3 || seq[0].page_table[0] != seq[1].page_table[0] ||
+        seq[0].page_table[1] == seq[1].page_table[1] ||
+        p.refcount[seq[0].page_table[0]] != 2 || p.refcount[seq[0].page_table[1]] != 1 ||
+        p.refcount[seq[1].page_table[1]] != 1 ||
+        !memcmp(k[0], k[1], sizeof k[0]) || !memcmp(v[0], v[1], sizeof v[0])) return 1;
+    for (size_t s = 0; s < 2; ++s)
+        if (!page_cache(&p, &seq[s], k[s], v[s], TOT, TOT)) return 1;
+    for (size_t s = 0; s < 2; ++s) asif_paged_seq_release(&p, &seq[s]);
+    if (p.allocated_blocks) return 1;
+    asif_paged_pool_free(&p);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (rejected_appends()) { fputs("failed append affected state or status\n", stderr); return 1; }
+    if (partial_page()) { fputs("a fork inside a page changed a cache\n", stderr); return 1; }
     /* 1. A split-KV order that changes the result */
     {
         volatile float p0 = 16777216.0f, p1 = 1.0f, p2 = 1.0f;

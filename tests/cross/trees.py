@@ -200,9 +200,22 @@ def encode(cases):
     return bytes(data)
 
 
+def scaled(word, k):
+    """The binary32 word times 2^k, for zero or a normal result."""
+    e = (word >> 23) & 255
+    if not word & 0x7FFFFFFF:
+        return word
+    require(0 < e < 255 and 0 < e + k < 255, "scaled range")
+    return word + (k << 23)
+
+
 def verify_c(cases, driver):
-    # Feed only one period, before row replication on the GPU.
-    frame = struct.pack("<QIII", 0, len(cases), WIDTH, 16) + b"\x80\x3f" * (16 * WIDTH)
+    # Feed only one period, before row replication on the GPU. Query j is 2^(7-j)
+    # in every column, so a program that reuses one query for another is wrong.
+    powers = [7 - j for j in range(16)]
+    frame = struct.pack("<QIII", 0, len(cases), WIDTH, 16) + b"".join(
+        struct.pack("<H", 0x3F80 + (k << 7)) * WIDTH for k in powers
+    )
     with tempfile.NamedTemporaryFile() as w:
         for row in cases:
             buf = bytearray(2 * WIDTH)
@@ -218,11 +231,13 @@ def verify_c(cases, driver):
                 check=True,
                 timeout=60,
             )
-            one, batch = [
-                b"".join(struct.pack("<I", predict(r, n)) for r in cases)
-                for n in (1, 16)
-            ]
-            require(p.stdout == one + batch * 16, f"{mode} schedule")
+            one, batch = [[predict(r, n) for r in cases] for n in (1, 16)]
+            want = b"".join(
+                struct.pack("<I", scaled(word, k))
+                for words, k in [(one, powers[0]), *((batch, k) for k in powers)]
+                for word in words
+            )
+            require(p.stdout == want, f"{mode} schedule")
             print("verified", mode, len(cases) * 17)
 
 
