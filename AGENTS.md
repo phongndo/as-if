@@ -104,8 +104,11 @@ code.
   removing one, account for its commits, logs and ignored files. Never remove
   or rewrite a workspace you did not create.
 - Run at most two compilation jobs and one heavy build or replay at once.
-  Start no new build below 8 GiB of free memory.
+  Start no new build below 8 GiB of free memory. Use `tools/zlock.py`
+  (`--mode build|heavy|quiet`) to coordinate shared slots and quiet-host
+  benchmark leases across workspaces.
 - The lead verifies a worker's result before relying on it.
 
-`tools/worker.py` automates isolated jj workspaces for one CLI agent. Its
-`--help` describes it.
+`tools/worker.py` (`prepare`, `path`, `list`, `inspect`, `remove`, `run`)
+automates isolated jj workspaces and shared-file policy checks from any lead
+workspace. Its `--help` describes it.

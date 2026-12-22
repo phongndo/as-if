@@ -29,7 +29,7 @@ lint:
 	uv run ty check
 
 proof:
-	lake build
+	python3 -B tools/lean_build.py
 	lake env lean -DwarningAsError=true tests/Audit.lean
 
 .PHONY: proof-coverage

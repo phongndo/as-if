@@ -1,0 +1,237 @@
+"""Unit tests for tools/zlock.py, tools/lean_build.py, and tools/worker.py."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fresh import FreshLibraries, fresh_libraries
+from trial import digest
+
+with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+    from tools import lean_build, worker, zlock
+
+
+def _close_all(fds: list[int]) -> None:
+    for fd in fds:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+
+
+class ZLockTests(unittest.TestCase):
+    def test_build_slots_and_heavy_exclusivity(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(zlock, "available_gib", return_value=24.0),
+            patch.object(zlock, "load_1m", return_value=0.1),
+        ):
+            lock_dir = Path(tmp)
+            h1, name1 = zlock.acquire(lock_dir, "heavy", slots=2, wait=0)
+            self.assertTrue(h1)
+            self.assertEqual(name1, "slot-0")
+            try:
+                # Second heavy job is blocked, while one light build still fits.
+                h2, reason = zlock.acquire(lock_dir, "heavy", slots=2, wait=0)
+                self.assertFalse(h2)
+                self.assertIn("heavy", reason)
+
+                b1, bname = zlock.acquire(lock_dir, "build", slots=2, wait=0)
+                self.assertTrue(b1)
+                self.assertEqual(bname, "slot-1")
+                try:
+                    # Third job exceeds 2 slots.
+                    b2, breason = zlock.acquire(lock_dir, "build", slots=2, wait=0)
+                    self.assertFalse(b2)
+                    self.assertIn("busy", breason)
+
+                    status = zlock.probe_status(lock_dir, slots=2)
+                    self.assertEqual(set(status["held"]), {"heavy", "slot-0", "slot-1"})
+                finally:
+                    _close_all(b1)
+            finally:
+                _close_all(h1)
+            self.assertEqual(zlock.probe_status(lock_dir, slots=2)["held"], {})
+
+    def test_quiet_drains_and_blocks_new_arrivals(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(zlock, "available_gib", return_value=24.0),
+            patch.object(zlock, "load_1m", return_value=0.2),
+        ):
+            lock_dir = Path(tmp)
+            b1, _ = zlock.acquire(lock_dir, "build", slots=2, wait=0)
+            self.assertTrue(b1)
+            acquired = threading.Event()
+            done = threading.Event()
+            result: dict[str, object] = {}
+
+            def take_quiet():
+                fds, info = zlock.acquire(
+                    lock_dir, "quiet", slots=2, wait=5.0, poll=0.02
+                )
+                result["fds"] = fds
+                result["info"] = info
+                acquired.set()
+                done.wait(timeout=5.0)
+                _close_all(fds)
+
+            thread = threading.Thread(target=take_quiet)
+            thread.start()
+            try:
+                # Wait until quiet has claimed the admission gate while b1 holds slot-0.
+                deadline = time.monotonic() + 2.0
+                while "gate" not in zlock.probe_status(lock_dir, slots=2)["held"]:
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.01)
+                # New build arrival must be blocked at the gate instead of taking slot-1.
+                b2, reason = zlock.acquire(lock_dir, "build", slots=2, wait=0)
+                self.assertFalse(b2)
+                self.assertIn("gate", reason)
+                self.assertFalse(acquired.is_set())
+
+                # Releasing b1 lets quiet finish draining immediately.
+                _close_all(b1)
+                self.assertTrue(acquired.wait(timeout=2.0))
+                self.assertEqual(result["info"], "quiet")
+                self.assertTrue(result["fds"])
+            finally:
+                done.set()
+                thread.join(timeout=2.0)
+
+    def test_ram_and_load_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_dir = Path(tmp)
+            with (
+                patch.object(zlock, "available_gib", return_value=4.5),
+                patch.object(zlock, "load_1m", return_value=0.1),
+            ):
+                fds, reason = zlock.acquire(lock_dir, "build", min_free_gib=8.0, wait=0)
+                self.assertFalse(fds)
+                self.assertIn("4.5 GiB", reason)
+            with (
+                patch.object(zlock, "available_gib", return_value=24.0),
+                patch.object(zlock, "load_1m", return_value=2.5),
+            ):
+                fds, reason = zlock.acquire(lock_dir, "quiet", max_load=0.7, wait=0)
+                self.assertFalse(fds)
+                self.assertIn("load", reason)
+
+
+class LeanBuildTests(unittest.TestCase):
+    def test_choose_threads_respects_memory_and_overrides(self):
+        # 30 GiB host z: 2 when idle, 1 when memory is tight.
+        self.assertEqual(lean_build.choose_threads(30.0, 24.0, 32), 2)
+        self.assertEqual(lean_build.choose_threads(30.0, 12.0, 32), 1)
+        self.assertEqual(lean_build.choose_threads(30.0, 8.0, 32), 1)
+        # 16 GiB CI runner.
+        self.assertEqual(lean_build.choose_threads(16.0, 14.5, 4), 2)
+        self.assertEqual(lean_build.choose_threads(16.0, 9.5, 4), 1)
+        # Larger-RAM Mac (64 GiB).
+        self.assertEqual(lean_build.choose_threads(64.0, 48.0, 16), 4)
+        self.assertEqual(lean_build.choose_threads(64.0, 25.0, 16), 2)
+        # Lower requested LEAN_NUM_THREADS is preserved; higher is capped.
+        self.assertEqual(lean_build.choose_threads(30.0, 24.0, 32, requested=1), 1)
+        self.assertEqual(lean_build.choose_threads(30.0, 24.0, 32, requested=8), 2)
+        # Explicit LEAN_BUILD_THREADS override wins.
+        self.assertEqual(lean_build.choose_threads(30.0, 8.0, 32, override=3), 3)
+        with self.assertRaises(ValueError):
+            lean_build.choose_threads(30.0, 24.0, 32, override=0)
+
+
+class WorkerPolicyTests(unittest.TestCase):
+    def test_policy_blocks_shared_files_and_out_of_scope_edits(self):
+        self.assertEqual(
+            worker.check_policy(
+                ["AsIf/MathCore/Exp.lean", "tests/oracle/exp.py"],
+                allow=["AsIf/MathCore", "tests/oracle"],
+            ),
+            [],
+        )
+        for shared in (
+            "Makefile",
+            "AsIf.lean",
+            "docs/claim-register.md",
+            "tools/ci.py",
+            "tools/ci-targets.txt",
+            "benchmarks/tests.txt",
+        ):
+            violations = worker.check_policy([shared])
+            self.assertTrue(violations, f"expected violation for {shared}")
+        outside = worker.check_policy(
+            ["AsIf/MathCore/Exp.lean", "llvm/FRem.cpp"], allow=["AsIf/MathCore"]
+        )
+        self.assertEqual(len(outside), 1)
+        self.assertIn("llvm/FRem.cpp", outside[0])
+
+    def test_refuses_nesting_inside_worker_dir_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "workers"
+            lead = Path(tmp) / "as-if-discover"
+            nested = work / "sub-a"
+            lead.mkdir(parents=True)
+            nested.mkdir(parents=True)
+            worker.ensure_not_worker(lead, work)
+            with self.assertRaises(SystemExit):
+                worker.ensure_not_worker(nested, work)
+            with self.assertRaises(argparse.ArgumentTypeError):
+                worker.normalize_prefix("../escape")
+
+
+class FreshLibrariesTests(unittest.TestCase):
+    def test_stages_distinct_inodes_per_seed_and_cleans_up(self):
+        with tempfile.TemporaryDirectory(dir="build") as tmp:
+            root = Path(tmp)
+            a = root / "bench-a.so"
+            b = root / "bench-b.so"
+            a.write_bytes(b"\x7fELF-a-payload")
+            b.write_bytes(b"\x7fELF-b-payload")
+            with fresh_libraries([a, b], (11, 29, 47)) as staged:
+                self.assertIsInstance(staged, FreshLibraries)
+                self.assertEqual(len(staged.paths), 6)
+                inodes = {p.stat().st_ino for p in staged.paths}
+                self.assertEqual(len(inodes), 6)
+                self.assertNotIn(a.stat().st_ino, inodes)
+                self.assertEqual(staged.path(a, 11).read_bytes(), a.read_bytes())
+                self.assertEqual(
+                    staged.path("bench-b", 47).read_bytes(), b.read_bytes()
+                )
+                self.assertEqual(staged.digests["bench-a"], digest(a.read_bytes()))
+                stage_dir = staged.directory
+                self.assertTrue(stage_dir.is_dir())
+            self.assertFalse(stage_dir.exists())
+
+    def test_rejects_bad_inputs_and_corrupt_copy(self):
+        with tempfile.TemporaryDirectory(dir="build") as tmp:
+            root = Path(tmp)
+            a = root / "lib.so"
+            a.write_bytes(b"payload")
+            dup = root / "sub" / "lib.so"
+            dup.parent.mkdir()
+            dup.write_bytes(b"other")
+            for args in (
+                ([], (1,)),
+                ([a], ()),
+                ([a], (1, 1)),
+                ([root / "missing.so"], (1,)),
+                ([a, dup], (1,)),
+            ):
+                with self.assertRaises(ValueError):
+                    fresh_libraries(*args)
+            with (
+                patch("fresh.digest", side_effect=["good", "bad"]),
+                self.assertRaisesRegex(ValueError, "corrupted"),
+            ):
+                fresh_libraries([a], (11,))
+
+
+if __name__ == "__main__":
+    unittest.main()

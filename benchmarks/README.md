@@ -33,7 +33,10 @@ correctness test. Its running time says nothing about an encoder.
 6. Pairing. Alternate the two arms in random order within each block and
    save the seed. Plan at least 30 blocks, three seeds and two link orders per
    configuration. A block counts once however many iterations it contains.
-   Batch short jobs until each arm dominates timer noise.
+   Batch short jobs until each arm dominates timer noise. Stage one freshly
+   written copy of each shared library per seed with `fresh_libraries` in
+   [`fresh.py`](fresh.py) so a single file's cached physical pages cannot bake
+   an instruction-cache conflict into every process.
 7. Report. Give absolute times for both arms next to every ratio, with
    sizes, regressions, losing blocks and excluded sessions. Keep raw timings.
 

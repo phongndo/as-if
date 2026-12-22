@@ -78,7 +78,13 @@ mkShell {
   LLVM_DIR = "${llvm.llvm.dev}/lib/cmake/llvm";
   shellHook = ''
     export CC=clang CXX=clang++
-    export LEAN_NUM_THREADS="''${LEAN_NUM_THREADS:-4}"
+    if [ -z "''${LEAN_NUM_THREADS:-}" ]; then
+      if [ -r /proc/meminfo ] && [ "$(awk '/^MemTotal:/{print int($2/1048576)}' /proc/meminfo)" -le 36 ]; then
+        export LEAN_NUM_THREADS=2
+      else
+        export LEAN_NUM_THREADS=4
+      fi
+    fi
     export CMAKE_BUILD_PARALLEL_LEVEL="''${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
     if [ -d "$PWD/.venv/bin" ]; then
       export PATH="$PWD/.venv/bin:$PATH"
