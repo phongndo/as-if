@@ -111,6 +111,13 @@ DEFECTS = [
         "bool Narrow = Wide(P.Chunk) * R.Reach < power(63);",
     ),
     Defect(
+        "reduce-wrap",
+        "exact-reduce",
+        "llvm/ExactReduce.cpp",
+        "Chunk = floorPower((power(63) - 1 - power(Digits)) / R.Reach, Z.PostChunk);",
+        "Chunk = Z.PostChunk;",
+    ),
+    Defect(
         "frem-limit",
         "frem",
         "llvm/FRem.cpp",

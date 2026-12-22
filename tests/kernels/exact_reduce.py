@@ -48,6 +48,7 @@ def pair(source, target, out, contract):
             f"-march={target}",
             f"-ffp-contract={contract}",
             f"-DF(x)=x##_{name}",
+            "-DCHECK_ONLY",
             *extra,
             "-c",
             source,

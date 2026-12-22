@@ -44,6 +44,8 @@ its integers up to `2^p`, and instantiates binary32 and binary64:
 - `resume`: a refused chunk may continue the original loop from its first element.
 - `order`, `lanes`: the integers may be added in any order, and 32-bit lanes that
   wrap between steps still end at the right sum.
+- `total`: the total that the test after a chunk reads is the true one if
+  `2^p + K * M` fits the lane.
 
 The bound is sharp. In binary16, `2048 + 1 + 1` stays at 2048 (`Witness.sharp`).
 The accumulator must not start at `-0`: adding `-0` keeps it, while the integer sum
@@ -70,9 +72,9 @@ unknown trip count. Loops below 24 iterations go straight to the original at run
 | Check | Covers | Does not cover |
 |---|---|---|
 | [Lean](../AsIf/Optimizations/ExactReduce.lean) | Every list of terms, both tests, binary32 and binary64 | The C++ of the pass |
-| `make exact-reduce` | 23 loops, eight input patterns, 16 starting values, up to 262,144 elements ending at an unreadable page, both contraction modes, random loops, 19 shapes that must be declined | Other IR shapes. It is a sample |
+| `make exact-reduce` | 24 loops, eight input patterns, 16 starting values, up to 262,144 elements ending at an unreadable page, both contraction modes, random loops, 19 shapes that must be declined | Other IR shapes. It is a sample |
 | Alive2, [43 queries](../tests/llvm/evidence/exact-refine.jsonl) | The IR of whole loops of a few iterations in binary16, with poison and undefined elements. 28 proved, 11 **unknown** at the time or memory limit, 4 planted defects refuted | Longer loops, binary32 and binary64 |
-| [Planted defects](../tests/mutations.py) | Five in the pass, all caught | |
+| [Planted defects](../tests/mutations.py) | Six in the pass, all caught | |
 
 The unknown queries include undefined elements in the negated, squared and fused forms.
 
@@ -81,6 +83,17 @@ that climbs past `2^24` and returns within one chunk, a refusal in a later chunk
 products beyond `2^24` whose difference is small. Later, two planted defects turned out
 not to compile, so the runner had counted a failed build as a catch. Both were
 rewritten, and a pass defect now has to compile.
+
+**Correction, 2026-12-22.** The first version on `main` (`29d3c267` to `82a7fc4e`)
+returned wrong sums for wide binary64 terms. The test after a chunk always used 4,096
+terms, and nothing checked that their sum fits 64 bits. With `s += (double)(a[i] >> 11)`
+over `uint64_t` and 8,192 elements equal to 2^63, each chunk of 4,096 terms of 2^52
+wraps to 0, passes the test, and the loop returned 0 instead of 2^65. Alive2 could not
+see it, because its queries use chunks of two. The chunk is now limited so that
+`2^p + K * M < 2^63`, `Witness.wraps` states the counterexample, and the loop `wide`
+and the planted defect `reduce-wrap` guard it. Only a loop whose terms may reach about 2^51 gets a shorter
+chunk. The objects of the timed loops at three levels and of sqlite-vec at two are
+byte for byte the same with both versions, so the timings stand.
 
 The Alive2 record was made at `f7dbed80`. The later change of the minimum length leaves
 the pass output for all 43 queries identical.

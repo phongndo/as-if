@@ -323,7 +323,37 @@ theorem lanes {w : Nat} (xs : List Int) (lo : -(2 ^ w : Int) ≤ xs.sum) (hi : x
     exact Int.mul_comm ..
   apply Int.bmod_eq_of_le <;> rw [two] <;> omega
 
+/-- The total that the test after a chunk reads. It is the true total only if
+the chunk cannot leave the lane, so its length `K` must satisfy
+`2^p + K * M < 2^w`. -/
+theorem total {w B K M : Nat} {k : Int} {xs : List Int} (hx : ∀ x ∈ xs, x.natAbs ≤ M)
+    (hk : k.natAbs ≤ B) (len : xs.length ≤ K) (h : B + K * M < 2 ^ w) :
+    (BitVec.ofInt (w + 1) k +
+      xs.foldl (fun a x => a + BitVec.ofInt (w + 1) x) 0).toInt = k + xs.sum := by
+  have size : xs.sum.natAbs ≤ K * M := by
+    clear h
+    induction xs generalizing K with
+    | nil => simp
+    | cons x xs ih =>
+      obtain ⟨K, rfl⟩ : ∃ j, K = j + 1 := ⟨K - 1, by simp at len; omega⟩
+      have := ih (fun y hy => hx y (List.mem_cons_of_mem _ hy)) (K := K) (by simpa using len)
+      have := hx x (List.mem_cons_self ..)
+      rw [List.sum_cons, Nat.add_mul, Nat.one_mul]
+      omega
+  have cast : ((2 ^ w : Nat) : Int) = 2 ^ w := Int.natCast_pow 2 w
+  have h' : ((B + K * M : Nat) : Int) < 2 ^ w := cast ▸ Int.ofNat_lt.mpr h
+  have part := lanes (w := w) xs (by omega) (by omega)
+  rw [← BitVec.ofInt_toInt (x := xs.foldl _ 0), part, ← BitVec.ofInt_add, BitVec.toInt_ofInt]
+  have two : ((2 ^ (w + 1) : Nat) : Int) = 2 * 2 ^ w := by
+    rw [Nat.pow_succ, Int.natCast_mul, Int.natCast_pow]
+    exact Int.mul_comm ..
+  apply Int.bmod_eq_of_le <;> rw [two] <;> omega
+
 namespace Witness
+
+/-- Without that limit the test reads nonsense: 4096 terms of 2^52 wrap to 0
+in 64 bits, which is within the bound of binary64. -/
+theorem wraps : BitVec.ofInt 64 (4096 * 2^52) = 0 := by decide +kernel
 
 /-- One past the bound fails: 2048 + 1 + 1 stays at 2048 in binary16,
 where the integer sum is 2050. -/

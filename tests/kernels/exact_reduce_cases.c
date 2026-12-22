@@ -62,3 +62,9 @@ double F(twice)(ARGS) {
     EACH { s += I8(a)[i] * I8(b)[i]; s += I8(b)[i] * I8(a)[i]; }
     return s;
 }
+// Loops added after the benchmark sessions, so that the timed objects stay the same.
+#ifdef CHECK_ONLY
+typedef uint64_t __attribute__((aligned(1))) long1;
+// Terms up to 2^53 - 1. A chunk of 4,096 of them does not fit 64 bits.
+double F(wide)(ARGS) { double s = 0; n /= 8; EACH s += (double)(((const long1 *)(const void *)a)[i] >> 11); return s; }
+#endif

@@ -10,7 +10,7 @@ typedef double Loop(const uint8_t *, const uint8_t *, uint32_t, double);
 #define LOOPS(X) X(sum_d) X(sum_f) X(from) X(from_f) X(minus_zero) X(square_d) \
     X(square_f) X(square_i) X(power) X(words) X(dot_f) X(dot_i) X(less) X(count_d) \
     X(count_f) X(absolute) X(cosine) X(moments) X(rows) X(mixed) X(saturate) \
-    X(cancel) X(twice)
+    X(cancel) X(wide) X(twice)
 #define DECLARE(f) Loop f##_plain, f##_exact;
 LOOPS(DECLARE)
 #define ROW(f) {#f, f##_plain, f##_exact},

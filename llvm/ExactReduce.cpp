@@ -409,7 +409,9 @@ static std::optional<Plan> inspect(Loop &L, const Sizes &Z,
     if (Before >= Z.Early)
       Chunk = floorPower(Before, Z.MaxChunk);
     else if (!Found->Falls)
-      R.Post = true, Chunk = Z.PostChunk;
+      // The total after the chunk must fit 64 bits. A wrapped total could pass.
+      R.Post = true,
+      Chunk = floorPower((power(63) - 1 - power(Digits)) / R.Reach, Z.PostChunk);
     else if (Before >= Z.MinChunk)
       Chunk = floorPower(Before, Z.MaxChunk);
     else
