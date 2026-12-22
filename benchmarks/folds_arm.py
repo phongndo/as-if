@@ -95,10 +95,11 @@ def host():
     return {
         "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "load": ask("sysctl", "-n", "vm.loadavg"),
-        "power": ask("pmset", "-g", "batt"),
+        "external_power": "'AC Power'" in ask("pmset", "-g", "batt"),
         "thermal": ask("pmset", "-g", "therm"),
         "low_power": re.findall(r"lowpowermode\s+(\d)", ask("pmset", "-g")),
-        "busy": ask("ps", "-Aceo", "pcpu,comm", "-r").splitlines()[1:6],
+        # Shares only. Names would say what else its owner runs.
+        "busy": ask("ps", "-Aceo", "pcpu", "-r").split()[1:6],
     }
 
 

@@ -29,7 +29,8 @@ Clang build of the loops and no handwritten control is included.
 ## Sessions
 
 Two sessions, ten minutes apart, each with both link orders. Report both. The runner
-records the load average, power source, thermal state and busiest processes before
+records the load average, power source, thermal state and the CPU shares of the
+busiest processes (not their names) before
 and after each timed run. A run counts only if the Mac is on external power, low-power
 mode is off, and the one-minute load average is at most 3 before it and at most 4 after
 it. If a run fails that, the whole record is kept as excluded and a new one is made
