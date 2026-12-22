@@ -184,6 +184,7 @@ include llvm/exact_reduce.mk
 include llvm/frem.mk
 include benchmarks/ordered.mk
 include benchmarks/exact_reduce.mk
+include benchmarks/frem.mk
 include benchmarks/pin_merge.mk
 include benchmarks/nv_q8_scale.mk
 include benchmarks/nv_byte.mk
