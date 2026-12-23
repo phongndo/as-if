@@ -24,6 +24,7 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | `fmodf` | two binary32 | [`fmodf_correct`, `fmodf_special`](../real/AsIfReal/Math64/Fmodf.lean) |
 | `hypotf` | two binary32 | [`hypotf_correct`, `hypotf_special`](../real/AsIfReal/Math64/Hypotf.lean) |
 | `powf` | two binary32 | [`powf_correct`, `powf_negative`, `powf_special`](../real/AsIfReal/Math64/Powf.lean) |
+| `atan2f` | two binary32 | [`atan2f_correct`, `atan2f_pairs`, `atan2f_axis`, `atan2f_vertical`, `atan2f_diagonal`, `atan2f_nan`](../real/AsIfReal/Math64/Atan2f.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
 | `exp` | binary64 | [`exp_correct`, `exp_special`](../real/AsIfReal/Math64/Exp.lean) |
@@ -48,6 +49,12 @@ of that interval. If they differ, it first tests with integers whether `x^y` is 
 which happens (`tie_iff` proves the test right in both directions), and else compares logarithms of
 growing precision. `powf_correct` is about `x > 0`, `powf_negative` about `x < 0` with an integer `y`,
 and `powf_special` gives the result for every other pair.
+
+`atan2f` rounds the argument of the complex number `x + iy`. The fast path has a proved error in
+binary64. A tiny angle is just below the quotient `y/x`, and two 24-bit numbers cannot have a quotient
+close to a midpoint without being one, which decides these. The rest goes to `trig_side.h`.
+`atan2f_pairs` says that the cases of the other theorems cover all pairs. `y = -0` with `x < 0` gives
+the rounded `-π`, where the argument of the complex number is `+π`.
 
 `cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing

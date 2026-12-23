@@ -82,3 +82,8 @@ run_cmd do
 #print axioms AsIfReal.Math64.SineCore.core_spec
 #print axioms AsIfReal.Math64.SineRound.sine_round
 #print axioms AsIfReal.Math64.quarter_turns_real
+#print axioms AsIfReal.Math64.atan2f_correct
+#print axioms AsIfReal.Math64.atan2f_pairs
+#print axioms AsIfReal.Math64.atan2f_axis
+#print axioms AsIfReal.Math64.atan2f_vertical
+#print axioms AsIfReal.Math64.atan2f_diagonal
