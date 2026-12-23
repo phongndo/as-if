@@ -2494,3 +2494,5 @@ run_cmd do
 #print axioms AsIf.Math64.mid_spec
 #print axioms AsIf.Math64.as_if_cbrt_cr_special
 #print axioms AsIf.Math64.as_if_rsqrt_cr_special
+#print axioms AsIf.Math64.as_if_cbrt_cr_is_defined
+#print axioms AsIf.Math64.as_if_rsqrt_cr_is_defined

@@ -93,6 +93,10 @@ The functions are in [`kernels/math64`](../kernels/math64/base.h).
 construct that it does not know. The translation is trusted, and guarded as for the math core:
 
 - `make oracle-lean-source64` fails if a tracked module differs from its header.
+- `make oracle-lean-defined64` fails if the conditions in `AsIf/Math64/Defined`, under which C defines
+  every operation of a function, differ from those of its header.
+  [`lean_defined64.py`](../tests/oracle/lean_defined64.py) writes them. That its list of undefined
+  operations is complete is trusted.
 - `make oracle-lean-core64` compares 27 operations and every function with the compiled C code. This
   is a sample.
 - The Lean form of a counted loop binds the name `k`. The translator refuses a C variable of that
@@ -151,8 +155,9 @@ does not include, on 10⁹ random inputs each and on the hard inputs that CORE-M
 
 - The translation from C to Lean, the compiler and its flags are trusted.
 - The Lean operations give a value where C leaves the behavior undefined: signed overflow, a shift by
-  the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. No
-  theorem says that the functions never do this. The sanitizers find no case, on a sample.
+  the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. For
+  `cbrt` and `rsqrt` [`Definedness`](../AsIf/Math64/Definedness.lean) proves that this never happens.
+  For the other functions there is no such theorem. The sanitizers find no case, on a sample.
 - Rounding is to nearest even with gradual underflow, and the caller must not change this. Otherwise
   results are wrong, and some functions read outside a table. With `FE_UPWARD`, `sinpi` of
   `0x3ff54c44c79f1fe9` uses the index 343 of 257. If subnormal numbers are flushed to zero, `powf` of
