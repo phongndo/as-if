@@ -6,6 +6,7 @@ import AsIf.Math64.Source.Fmodf
 import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
+import AsIf.Math64.Source.LogCore
 import AsIf.Math64.Source.PowfNear
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt

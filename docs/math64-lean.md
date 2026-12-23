@@ -80,6 +80,8 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`Math64/RoundTest`](../real/AsIfReal/Math64/RoundTest.lean) | A binary32 result from a binary64 number with a relative error: if both ends of its interval convert to the same word, that is the result |
 | [`powf_near.h`](../kernels/math64/powf_near.h), [`Math64/PowfNear`](../real/AsIfReal/Math64/PowfNear.lean) | The slow path of `powf` between two neighbors, with an exact test for ties |
 | [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with a relative error below 17/2⁷⁴ |
+| [`log_core.h`](../kernels/math64/log_core.h), [`Math64/LogCore`](../real/AsIfReal/Math64/LogCore.lean) | `ln(x)` as a pair of doubles, with an error of at most 2⁻⁷² and of at most 2⁻⁶⁵ of the result |
+| [`Math64/Near`](../real/AsIfReal/Math64/Near.lean) | Error chains of plain binary64 operations: a word near a real number, through sums, products and FMA |
 | [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
 
 ## Tests
