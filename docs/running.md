@@ -115,6 +115,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Vector `fmod`](fmod.md) | `make frem`, and `python3 -B benchmarks/frem.py loops --check` to compare outputs |
 | [Rows side by side](row-nest.md) | `make row-nest row-nest-extended`, and `benchmarks/row_nest.py kernels --check` or `programs --check` to compare outputs |
 | [Exact `mean` and `stdev`](exact-moments.md) | `make exact-moments`. `benchmarks/cpython/build.sh SRC` builds CPython for the benchmark |
+| [Distances in R](r-dist.md) | `python3 -B tests/kernels/r_dist_bits.py`, in part without R. `benchmarks/r_dist/build.sh` builds R for the rest |
 | [Vector distances](array-tile.md) | `python3 -B tests/kernels/array_tile.py kernel SRC` with DuckDB's sources, and `defects` and `duck` |
 | [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |

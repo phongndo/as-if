@@ -86,6 +86,7 @@ extend to a whole model.
 | [Rows side by side](row-nest.md) | How can a compiler speed up strict sums in a loop nest without changing a bit? |
 | [Vector `fmod`](fmod.md) | When does one division give the exact remainder, so that no library call is needed? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
+| [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [Signed sums](ordered-sums.md) | Bounds when terms cancel |
 | [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |

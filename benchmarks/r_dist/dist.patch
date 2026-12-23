@@ -1,0 +1,233 @@
+Many pairs of rows at a time in dist(), for R 4.6.2: src/library/stats/src/distance.c
+
+This patch is derived from R and has R's license, the GNU General Public License, version 2
+or (at your option) any later version. It is not covered by the licenses of this repository.
+  Copyright (C) 1998-2026  The R Core Team
+  Copyright (C) 2002-2017  The R Foundation
+  Copyright (C) 1995, 1996 Robert Gentleman and Ross Ihaka
+  Changes: Copyright (C) 2026 the as-if contributors
+See ../../docs/r-dist.md. Apply it in R's source directory with patch -p1.
+
+--- a/src/library/stats/src/distance.c
++++ b/src/library/stats/src/distance.c
+@@ -24,8 +24,11 @@
+ #endif
+ 
+ #include <float.h>
++#include <stdint.h>
++#include <string.h>
+ 
+ #include <R.h>
++#include <Rinternals.h>
+ #include <Rmath.h>
+ #include "stats.h"
+ #ifdef _OPENMP
+@@ -195,6 +198,182 @@
+ enum { EUCLIDEAN=1, MAXIMUM, MANHATTAN, CANBERRA, BINARY, MINKOWSKI };
+ /* == 1,2,..., defined by order in the R function dist */
+ 
++/* Blocks of pairs.
++
++   The functions above take one pair of rows at a time, so every addition
++   waits for the one before.  Here BLOCK rows i meet BLOCK rows j, and the
++   loop over the columns is outside.  Each pair still adds its own terms in
++   the order of the columns, so its distance is the same to the last bit, but
++   the compiler can use vector registers, and x is read along its columns.
++
++   s[j][i] is the sum of a pair, n[j][i] the number of its columns that count.
++   A column that does not count adds +0, which changes no sum here: the terms
++   are not negative and the sums start at +0. */
++
++#define BLOCK 32
++#if defined(_OPENMP) && HAVE_OPENMP_SIMDRED
++# define SIMD_LOOP _Pragma("omp simd")
++#else
++# define SIMD_LOOP
++#endif
++/* on the diagonal only the rows i > j are needed */
++#define FIRST(j) (diagonal ? ((j) + 1) / 8 * 8 : 0)
++
++#define BLOCK_FUNCTION(NAME, TERM)					\
++static void NAME(const double *restrict a, const double *restrict b,	\
++		 R_xlen_t nr, int nc, int ni, int nj, bool diagonal,	\
++		 double (*restrict s)[BLOCK], double (*restrict n)[BLOCK]) \
++{									\
++    int k = 0;								\
++    for (; k + 4 <= nc; k += 4) {					\
++	const double *x0 = a + k * nr, *x1 = x0 + nr, *x2 = x1 + nr,	\
++	    *x3 = x2 + nr, *y = b + k * nr;				\
++	for (int j = 0; j < nj; j++) {					\
++	    const double y0 = y[j], y1 = y[j + nr],			\
++		y2 = y[j + 2 * nr], y3 = y[j + 3 * nr];			\
++	    SIMD_LOOP							\
++	    for (int i = FIRST(j); i < ni; i++) {			\
++		TERM(x0[i], y0) TERM(x1[i], y1)				\
++		TERM(x2[i], y2) TERM(x3[i], y3)				\
++	    }								\
++	}								\
++    }									\
++    for (; k < nc; k++) {						\
++	const double *x0 = a + k * nr, *y = b + k * nr;			\
++	for (int j = 0; j < nj; j++) {					\
++	    const double y0 = y[j];					\
++	    SIMD_LOOP							\
++	    for (int i = FIRST(j); i < ni; i++) TERM(x0[i], y0)		\
++	}								\
++    }									\
++}
++
++#define SQUARE(x, y) { double dev = x - y; s[j][i] += dev * dev; }
++#define ABSOLUTE(x, y) { s[j][i] += fabs(x - y); }
++/* a NaN is never larger */
++#define LARGEST(x, y) {							\
++	double dev = fabs(x - y);					\
++	s[j][i] = dev > s[j][i] ? dev : s[j][i]; }
++/* the same with columns that may not count */
++#define SQUARE_NA(x, y) {						\
++	double dev = fabs(x - y);					\
++	n[j][i] += dev >= 0. ? 1. : 0.; dev = dev > 0. ? dev : 0.;	\
++	s[j][i] += dev * dev; }
++#define ABSOLUTE_NA(x, y) {						\
++	double dev = fabs(x - y);					\
++	n[j][i] += dev >= 0. ? 1. : 0.; dev = dev > 0. ? dev : 0.;	\
++	s[j][i] += dev; }
++
++BLOCK_FUNCTION(euclidean_block, SQUARE)
++BLOCK_FUNCTION(manhattan_block, ABSOLUTE)
++BLOCK_FUNCTION(maximum_block, LARGEST)
++BLOCK_FUNCTION(euclidean_block_na, SQUARE_NA)
++BLOCK_FUNCTION(manhattan_block_na, ABSOLUTE_NA)
++
++static int bits(uint64_t v)
++{
++    v -= (v >> 1) & 0x5555555555555555u;
++    v = (v & 0x3333333333333333u) + ((v >> 2) & 0x3333333333333333u);
++    v = (v + (v >> 4)) & 0x0f0f0f0f0f0f0f0fu;
++    return (int) ((v * 0x0101010101010101u) >> 56);
++}
++
++/* x is finite: bit k of a row says that its column k is not zero */
++static void binary_blocks(const double *x, R_xlen_t nr, int nc, double *d)
++{
++    R_xlen_t words = (nc - 1) / 64 + 1;
++    uint64_t *b = (uint64_t *) R_alloc(nr * words, sizeof(uint64_t));
++    memset(b, 0, nr * words * sizeof(uint64_t));
++    for (int k = 0; k < nc; k++)
++	for (R_xlen_t i = 0; i < nr; i++)
++	    b[i * words + k / 64] |= (uint64_t) (x[i + k * nr] != 0.) << (k % 64);
++    for (R_xlen_t j = 0; j < nr; j++)
++	for (R_xlen_t i = j + 1; i < nr; i++) {
++	    const uint64_t *p = b + i * words, *q = b + j * words;
++	    int count = 0, dist = 0;
++	    for (R_xlen_t w = 0; w < words; w++) {
++		count += bits(p[w] | q[w]);
++		dist += bits(p[w] ^ q[w]);
++	    }
++	    *d++ = (count == 0) ? 0 : (double) dist / count;
++	}
++}
++
++/* Returns false, and has written nothing, if the pairs are to be done one by one */
++static bool distance_blocks(const double *x, R_xlen_t nr, int nc, double *d,
++			    int method)
++{
++    if (nr < 8 || nc < 1 || method == MINKOWSKI ||
++	method == CANBERRA) return false;
++    const void *vmax = vmaxget();
++    /* which blocks of rows hold a NaN or an infinity? */
++    R_xlen_t nb = (nr - 1) / BLOCK + 1;
++    bool *na = (bool *) R_alloc(nb, sizeof(bool)), any = false;
++    memset(na, 0, nb * sizeof(bool));
++    for (int k = 0; k < nc; k++)
++	for (R_xlen_t i0 = 0; i0 < nr; i0 += BLOCK) {
++	    const double *a = x + i0 + k * nr;
++	    int ni = (int) (nr - i0 < BLOCK ? nr - i0 : BLOCK);
++	    double zero = 0.;
++#if defined(_OPENMP) && HAVE_OPENMP_SIMDRED
++#pragma omp simd reduction(+:zero)
++#endif
++	    for (int i = 0; i < ni; i++) zero += a[i] * 0.;
++	    if (zero != 0.) na[i0 / BLOCK] = any = true;
++	}
++    if (method == BINARY) {
++	if (!any) binary_blocks(x, nr, nc, d); /* else with warnings */
++	vmaxset(vmax);
++	return !any;
++    }
++
++    double s[BLOCK][BLOCK], n[BLOCK][BLOCK];
++    for (R_xlen_t j0 = 0; j0 < nr; j0 += BLOCK)
++	for (R_xlen_t i0 = j0; i0 < nr; i0 += BLOCK) {
++	    const double *a = x + i0, *b = x + j0;
++	    int ni = (int) (nr - i0 < BLOCK ? nr - i0 : BLOCK);
++	    int nj = (int) (nr - j0 < BLOCK ? nr - j0 : BLOCK);
++	    bool diagonal = i0 == j0;
++	    bool count = method != MAXIMUM &&
++		(na[i0 / BLOCK] || na[j0 / BLOCK]);
++	    for (int j = 0; j < BLOCK; j++)
++		for (int i = 0; i < BLOCK; i++)
++		    s[j][i] = (method == MAXIMUM) ? -DBL_MAX : 0.;
++	    if (count) memset(n, 0, sizeof n);
++	    switch (method) {
++	    case EUCLIDEAN:
++		(count ? euclidean_block_na : euclidean_block)
++		    (a, b, nr, nc, ni, nj, diagonal, s, n);
++		break;
++	    case MANHATTAN:
++		(count ? manhattan_block_na : manhattan_block)
++		    (a, b, nr, nc, ni, nj, diagonal, s, n);
++		break;
++	    case MAXIMUM:
++		maximum_block(a, b, nr, nc, ni, nj, diagonal, s, n);
++		break;
++	    }
++	    for (int j = 0; j < nj; j++) {
++		R_xlen_t J = j0 + j, first = J * (nr - 1) - J * (J - 1) / 2;
++		double *dj = d + first; /* the pairs I > J, in order */
++		for (int i = diagonal ? j + 1 : 0; i < ni; i++) {
++		    double dist = s[j][i];
++		    if (count && n[j][i] == 0) dist = NA_REAL;
++		    else if (method == MAXIMUM) {
++			if (dist == -DBL_MAX) dist = NA_REAL;
++		    } else {
++			if (count && n[j][i] != nc)
++			    dist /= (n[j][i] / nc);
++			if (method == EUCLIDEAN) dist = sqrt(dist);
++		    }
++		    dj[i0 + i - J - 1] = dist;
++		}
++	    }
++	}
++    vmaxset(vmax);
++    return true;
++}
++
+ void R_distance(double *x, int *nr, int *nc, double *d, int *diag,
+ 		int *method, double *p)
+ {
+@@ -235,6 +414,8 @@
+ 	nthreads = R_num_math_threads;
+     else
+ 	nthreads = 1; /* for now */
++    if (nthreads == 1 && dc && distance_blocks(x, *nr, *nc, d, *method))
++	return;
+     if (nthreads == 1) {
+ 	/* do the nthreads == 1 case without any OMP overhead to see
+ 	   if it matters on some platforms */
+@@ -261,6 +442,7 @@
+ 		    R_minkowski(x, *nr, *nc, i, j, *p);
+ 	}
+ #else
++    if (dc && distance_blocks(x, *nr, *nc, d, *method)) return;
+     ij = 0;
+     for(j = 0 ; j <= *nr ; j++)
+ 	for(i = j+dc ; i < *nr ; i++)
+@@ -269,8 +451,6 @@
+ #endif
+ }
+ 
+-#include <Rinternals.h>
+-
+ SEXP Cdist(SEXP x, SEXP smethod, SEXP attrs, SEXP p)
+ {
+     SEXP ans;
