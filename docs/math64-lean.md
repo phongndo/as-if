@@ -156,8 +156,10 @@ does not include, on 10⁹ random inputs each and on the hard inputs that CORE-M
 - The translation from C to Lean, the compiler and its flags are trusted.
 - The Lean operations give a value where C leaves the behavior undefined: signed overflow, a shift by
   the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. For
-  `cbrt` and `rsqrt` [`Definedness`](../AsIf/Math64/Definedness.lean) proves that this never happens.
-  For the other functions there is no such theorem. The sanitizers find no case, on a sample.
+  `fmaf`, `fmodf`, `hypotf`, `cbrt` and `rsqrt` [`Definedness`](../AsIf/Math64/Definedness.lean)
+  proves that this never happens. For the other ten there is no such theorem, and the sanitizers find
+  no case on a sample. Annex F of C is assumed: a division by zero and a conversion to `float` out of
+  range give an infinity.
 - Rounding is to nearest even with gradual underflow, and the caller must not change this. Otherwise
   results are wrong, and some functions read outside a table. With `FE_UPWARD`, `sinpi` of
   `0x3ff54c44c79f1fe9` uses the index 343 of 257. If subnormal numbers are flushed to zero, `powf` of

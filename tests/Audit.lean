@@ -2496,3 +2496,6 @@ run_cmd do
 #print axioms AsIf.Math64.as_if_rsqrt_cr_special
 #print axioms AsIf.Math64.as_if_cbrt_cr_is_defined
 #print axioms AsIf.Math64.as_if_rsqrt_cr_is_defined
+#print axioms AsIf.Math64.as_if_fmaf_cr_is_defined
+#print axioms AsIf.Math64.as_if_fmodf_cr_is_defined
+#print axioms AsIf.Math64.as_if_hypotf_cr_is_defined

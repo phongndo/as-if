@@ -13,8 +13,13 @@ writes `f_defined`, which is true if on the path that `f` takes for its argument
 
 The values in between are the text of `lean_core64.py`. A condition that holds by the program text,
 such as a shift by a literal, is checked here and not written. A function without any condition is
-only named in the comment of its module. Everything else stops this program: conversions from
-floating point to integers or to `float`, arithmetic on sizes, limbs, and loops without a bound.
+named in the comment of its module, and `f_defined` is `true` for a public one. Everything else
+stops this program: conversions from floating point to integers, arithmetic on sizes, limbs, and
+loops without a bound.
+
+A `double` outside the range of `float` has no condition. C11 6.3.1.5 leaves that conversion
+undefined, but Annex F (IEC 60559) defines it as a rounding that can give an infinity. The same
+holds for a quotient by the floating-point number 0. So the compiler must follow Annex F here.
 
   python3 -B tests/oracle/lean_defined64.py [--write]
 """
@@ -32,7 +37,7 @@ from tests.oracle import lean_core64 as core64
 from tests.oracle.lean_core import Unsupported, ctype, fail, kids, strip
 
 OUTPUT = ROOT / "AsIf/Math64/Defined"
-STEMS = ["wide", "cbrt", "rsqrt"]
+STEMS = ["wide", "cbrt", "rsqrt", "fmaf", "hypotf", "fmodf"]
 OVERFLOW = {"+": "saddOverflow", "-": "ssubOverflow", "*": "smulOverflow"}
 NONZERO = {"__builtin_clz", "__builtin_clzll", "__builtin_ctzll"}
 COMPARE = ("==", "!=", "<", "<=", ">", ">=")
@@ -99,10 +104,10 @@ class Defined:
             c, a, b = kids(node)
             return [*self.needs(c), *self.when(c, self.needs(a), self.needs(b))]
         if kind in ("ImplicitCastExpr", "CStyleCastExpr"):
-            if node["castKind"] not in ("IntegralCast", "IntegralToFloating") and not (
-                node["castKind"] == "FloatingCast" and ctype(node) == "double"
-            ):
+            if node["castKind"] not in ("IntegralCast", "IntegralToFloating", "FloatingCast"):
                 self.refuse(node, f"cast {node['castKind']}")
+            if node["castKind"] == "FloatingCast" and ctype(node) == "float":
+                self.all.annex = True
             return inside()
         if kind == "UnaryOperator" and node["opcode"] in ("-", "~", "!"):
             a = kids(node)[0]
@@ -278,7 +283,7 @@ class All:
     """The conditions of all functions of one header, with those that they call."""
 
     def __init__(self, core, kind=Defined):
-        self.core, self.kind, self.known = core, kind, {}
+        self.core, self.kind, self.known, self.annex = core, kind, {}, False
 
     def lines(self, f):
         if f.name not in self.known:
@@ -295,7 +300,9 @@ class All:
             lines = self.lines(f)
             if not lines:
                 plain.append(f.name)
-                continue
+                if not f.name.startswith("as_if_"):
+                    continue
+                lines = ["true"]
             given = [f"({base.name(p['name'])} : {f.lean_type(p['type']['qualType'])})"
                      for p in f.params]  # fmt: skip
             functions += [f"def {f.name}_defined {' '.join(given)} : Bool :=",
@@ -309,6 +316,8 @@ class All:
             "/-! Written by `tests/oracle/lean_defined64.py` from "
             f"`kernels/math64/{header.stem}.h`. Do not edit.",
             *([""] + [line.strip() for line in note] if plain else []),
+            *(["", "A `double` outside the range of `float` rounds as in Annex F of C11."]
+              if self.annex else []),
             "-/",
             "",
             "set_option linter.unusedVariables false",

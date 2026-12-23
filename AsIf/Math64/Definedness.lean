@@ -1,12 +1,21 @@
 import AsIf.Math64.Wide
+import AsIf.Math64.Fmodf
 import AsIf.Math64.Defined.Cbrt
 import AsIf.Math64.Defined.Rsqrt
+import AsIf.Math64.Defined.Fmaf
+import AsIf.Math64.Defined.Hypotf
+import AsIf.Math64.Defined.Fmodf
 
 /-!
-C defines every operation that `as_if_cbrt_cr` and `as_if_rsqrt_cr` execute, for every argument.
+C defines every operation that `cbrt`, `rsqrt`, `fmaf`, `hypotf` and `fmodf` of `kernels/math64`
+execute, for every argument.
 `tests/oracle/lean_defined64.py` writes the conditions in `Defined`, from the same syntax tree as
 the definitions in `Source`, and says which operations it knows. That its list is complete is not a
 theorem. The program must round to nearest, as everywhere here.
+
+The compiler must follow Annex F of C11 (IEC 60559) for a `double` outside the range of `float` and
+for a quotient by the floating-point number 0. C11 leaves both undefined without that annex. `fmaf`
+and `hypotf` execute no other operation that needs a condition, so theirs is `true`.
 -/
 
 namespace AsIf.Math64
@@ -50,6 +59,26 @@ theorem positive {u : W64} (h : BitVec.ule 0x7fefffffffffffff#64 (u - 1#64) = fa
   have := mt (special_iff u).mpr (by rw [h]; decide)
   omega
 
+theorem shift_mod {m n : W64} {s : W} (hs : s.toNat < 64) (hn : n.toNat ≠ 0) :
+    asif_m64_shift_mod_defined m s n = true := by
+  unfold asif_m64_shift_mod_defined
+  rw [blt_iff.mpr hs, Bool.true_and, bne_iff_ne]
+  intro e
+  exact hn (by rw [e]; rfl)
+
+/-- The significand that `fmodf` divides by is 0 only for a zero. -/
+theorem significand {b : W} (h : b.toNat < 2^31) (h0 : b.toNat ≠ 0) :
+    ∃ n : W64, ∃ j : W,
+      (cond ((b >>> 23) != 0#32)
+        ((BitVec.setWidth 64 (b &&& 0x7fffff#32)) + 0x800000#64, (b >>> 23) - 1#32)
+        (BitVec.setWidth 64 (b &&& 0x7fffff#32), b >>> 23)) = (n, j) ∧ n.toNat ≠ 0 := by
+  obtain ⟨n, j, e, hn, -⟩ := Fmodf.parts h
+  refine ⟨n, j, e, ?_⟩
+  rw [hn]
+  unfold AsIf.Dyadic.mant
+  rw [show Widen.S.n = 2^23 from rfl]
+  split <;> omega
+
 end Definedness
 open Definedness
 
@@ -80,5 +109,38 @@ theorem as_if_rsqrt_cr_is_defined (x : W64) : as_if_rsqrt_cr_defined x = true :=
     rw [normalize (positive c), blt_iff.mpr (Nat.lt_trans r (by decide))]
     rfl
   · rfl
+
+/-- **`as_if_fmodf_cr` executes no undefined operation**, for every pair of words. -/
+theorem as_if_fmodf_cr_is_defined (x y : W) : as_if_fmodf_cr_defined x y = true := by
+  unfold as_if_fmodf_cr_defined
+  dsimp only
+  have lb : (y &&& 0x7fffffff#32).toNat < 2^31 := by
+    rw [Fmodf.and_low]
+    exact Nat.mod_lt _ (by decide)
+  generalize y &&& 0x7fffffff#32 = b at lb
+  generalize x &&& 0x7fffffff#32 = a
+  cases BitVec.ult a b && BitVec.ule b 0x7f800000#32
+  · cases c : (BitVec.ule 0x7f800000#32 a || BitVec.ult 0x7f800000#32 b) || b == 0#32
+    · have h0 : b.toNat ≠ 0 := by
+        intro e
+        rw [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at c
+        exact c.2 (BitVec.eq_of_toNat_eq e)
+      obtain ⟨n, j, e, hn⟩ := significand lb h0
+      rw [e]
+      generalize cond ((a >>> 23) != 0#32) _ _ = p
+      obtain ⟨m, i⟩ := p
+      have r : (urem (i - j) 40#32).toNat < 64 := by
+        rw [show (urem (i - j) 40#32).toNat = (i - j).toNat % 40 from BitVec.toNat_umod]
+        exact Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
+      simp only [Bool.cond_false, shift_mod r hn, shift_mod (s := 40#32) (by decide) hn,
+        List.all_eq_true, implies_true, Bool.and_true]
+    · rfl
+  · rfl
+
+/-- **`as_if_fmaf_cr` executes no undefined operation**, for all words, under Annex F. -/
+theorem as_if_fmaf_cr_is_defined (x y z : W) : as_if_fmaf_cr_defined x y z = true := rfl
+
+/-- **`as_if_hypotf_cr` executes no undefined operation**, for all words, under Annex F. -/
+theorem as_if_hypotf_cr_is_defined (x y : W) : as_if_hypotf_cr_defined x y = true := rfl
 
 end AsIf.Math64

@@ -12,8 +12,8 @@ holds the current status of every result mentioned here.
    functions](docs/math64-lean.md) with at least 2⁶⁴ inputs, which no run can cover: five of
    two or three binary32 arguments and ten of one binary64 argument.
    *Next step:* the translation from C to Lean, the compiler and the vector versions
-   are not part of these proofs. For the 15 functions no theorem excludes undefined
-   behavior in C or bounds the work of a slow path.
+   are not part of these proofs. For ten of the 15 functions no theorem excludes
+   undefined behavior in C, and none bounds the work of a slow path.
 
 2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
    CUDA build return the scalar words on [every

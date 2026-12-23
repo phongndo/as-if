@@ -20,14 +20,32 @@ from tests.oracle import lean_core as base
 from tests.oracle import lean_core64 as core64
 from tests.oracle import lean_defined64 as defined
 
-# The header, the change, the function and an argument that reaches the undefined operation.
+# The header, the function, the change and the arguments that reach the undefined operation.
 PLANTED = [
-    ("cbrt", "cbrt", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", 0),
-    ("cbrt", "cbrt", "n.e % 3", "n.e % 4", 0x000FFFFFFFFFFFFF),
-    ("wide", "cbrt", "__builtin_clzll(u) - 11", "__builtin_clzll(u) + 1", 1),
-    ("rsqrt", "rsqrt", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", 0),
-    ("rsqrt", "rsqrt", "n.e % 2;", "n.e;", 0x3FF0000000000000),
-]
+    ("cbrt", "cbrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
+    ("cbrt", "cbrtd", "n.e % 3", "n.e % 4", [0x000FFFFFFFFFFFFF]),
+    ("wide", "cbrtd", "__builtin_clzll(u) - 11", "__builtin_clzll(u) + 1", [1]),
+    ("rsqrt", "rsqrtd", "u - 1 >= 0x7fefffffffffffff", "u > 0x7fefffffffffffff", [0]),
+    ("rsqrt", "rsqrtd", "n.e % 2;", "n.e;", [0x3FF0000000000000]),
+    # 1 + 2^-60, and the triangle with the sides 3, 4 and 5
+    ("fmaf", "fmaf", "u = u + 1;", "u = u + (1ull << (u >> 52));",
+     [0x3F800000, 0x3F800000, 0x21800000]),
+    ("hypotf", "hypotf", "(u & 0xfffffff) == 0", "u % (u & 0xfffffff) == 0",
+     [0x40400000, 0x40800000]),
+    # 1 mod 0, and 2^100 mod 1 with two steps of the loop
+    ("fmodf", "fmodf", " || b == 0)", ")", [0x3F800000, 0]),
+    ("fmodf", "fmodf", "k % 40", "k", [0x71800000, 0x3F800000]),
+    ("fmodf", "fmodf", "m = asif_m64_shift_mod(m, 40, n)", "m = asif_m64_shift_mod(m, 64, n)",
+     [0x71800000, 0x3F800000]),
+]  # fmt: skip
+FUNCTIONS = sorted({f for _, f, _, _, _ in PLANTED})
+
+
+def applied(f, args):
+    """The predicate for `f` and its arguments: a `d` at the end marks the type `double`."""
+    width = 64 if f.endswith("d") else 32
+    given = " ".join(f"0x{x:x}#{width}" for x in args)
+    return f"as_if_{f.removesuffix('d')}_cr_defined {given}"
 
 
 def core(path):
@@ -147,10 +165,14 @@ class Conditions(unittest.TestCase):
             "(asif_m64_normalize_defined (x + 1#64))",
         )
 
+    def test_annex(self):
+        """Annex F defines these, so they have no condition."""
+        self.check("return asif_m64_f2u((float)asif_m64_u2d(x));")
+        self.check("return asif_m64_d2u(asif_m64_u2d(x) / 0.0);")
+
     def test_unknown(self):
         for reason, body in [
             ("cast FloatingToIntegral", "return (uint64_t)(int64_t)asif_m64_u2d(x);"),
-            ("cast FloatingCast", "return asif_m64_f2u((float)asif_m64_u2d(x));"),
             ("statement", "while (x > y) x = x - y; return x;"),
         ]:
             with self.subTest(reason), self.assertRaisesRegex(base.Unsupported, reason):
@@ -159,22 +181,23 @@ class Conditions(unittest.TestCase):
 
 class Planted(unittest.TestCase):
     def test_headers(self):
-        for stem in ("cbrt", "rsqrt"):
-            f = f"as_if_{stem}_cr_defined"
-            text = module(stem) + "".join(
-                f"example : {f} 0x{x:x}#64 = true := by decide +kernel\n"
-                for _, s, _, _, x in PLANTED
-                if s == stem
+        for f in FUNCTIONS:
+            text = module(f.removesuffix("d")) + "".join(
+                f"example : {applied(g, args)} = true := by decide +kernel\n"
+                for _, g, _, _, args in PLANTED
+                if g == f
             )
-            run = lean(text)
-            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            with self.subTest(f):
+                run = lean(text)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_planted(self):
-        for header, stem, old, new, x in PLANTED:
-            f = f"as_if_{stem}_cr_defined"
-            text = module(stem, (header, old, new)) + (
-                f"example : ¬ ∀ x, {f} x = true :=\n"
-                f"  fun h => absurd (h 0x{x:x}#64) (by decide +kernel)\n"
+        for header, f, old, new, args in PLANTED:
+            term, *given = applied(f, args).split(" ")
+            names = " ".join("xyz"[: len(args)])
+            text = module(f.removesuffix("d"), (header, old, new)) + (
+                f"example : ¬ ∀ {names}, {term} {names} = true :=\n"
+                f"  fun h => absurd (h {' '.join(given)}) (by decide +kernel)\n"
             )
             with self.subTest(f"{header}.h: {new}"):
                 run = lean(text)
