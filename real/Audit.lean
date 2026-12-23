@@ -51,3 +51,7 @@ run_cmd do
 #print axioms AsIfReal.Math64.fmaf_special
 #print axioms AsIfReal.Math64.fmaf_eq_fused
 #print axioms AsIfReal.Math64.to_fix_real
+#print axioms AsIfReal.Math64.fmodf_correct
+#print axioms AsIfReal.Math64.fmodf_special
+#print axioms AsIfReal.Math64.hypotf_correct
+#print axioms AsIfReal.Math64.hypotf_special

@@ -21,6 +21,8 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | Function | Inputs | Theorems |
 | --- | --- | --- |
 | `fmaf` | three binary32 | [`fmaf_correct`, `fmaf_zero`, `fmaf_special`, `fmaf_eq_fused`](../real/AsIfReal/Math64/Fmaf.lean) |
+| `fmodf` | two binary32 | [`fmodf_correct`, `fmodf_special`](../real/AsIfReal/Math64/Fmodf.lean) |
+| `hypotf` | two binary32 | [`hypotf_correct`, `hypotf_special`](../real/AsIfReal/Math64/Hypotf.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
 
@@ -31,6 +33,12 @@ which the other proofs of this project use for a hardware FMA.
 `fmaf` adds the exact binary64 product and `z` with TwoSum, moves an inexact sum to its odd neighbor,
 and rounds once to binary32. An odd neighbor is never a midpoint of binary32, so this last rounding is
 the rounding of the exact sum.
+
+`fmodf` is exact: the result is `x - y * trunc(x/y)` without any rounding, computed with integers.
+
+`hypotf` computes `sqrt(x*x + y*y)` in binary64. The squares are exact there, and the sum and the root
+keep the order of their arguments. So the root lies on the correct side of every midpoint of binary32
+or is that midpoint. Only then the exact sum decides.
 
 `cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing

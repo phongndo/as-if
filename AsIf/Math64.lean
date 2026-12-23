@@ -5,6 +5,7 @@ import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.Fmaf
 import AsIf.Math64.Fmodf
+import AsIf.Math64.Hypotf
 import AsIf.Math64.Limbs
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt

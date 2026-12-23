@@ -2,6 +2,7 @@ import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmodf
+import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
@@ -19,6 +20,7 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_cbrt_cr", "dd", fun n w => some ((as_if_cbrt_cr w[0]!))),
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
   ("as_if_fmodf_cr", "fff", fun n w => some ((as_if_fmodf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
+  ("as_if_hypotf_cr", "fff", fun n w => some ((as_if_hypotf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
   ("as_if_rsqrt_cr", "dd", fun n w => some ((as_if_rsqrt_cr w[0]!)))]
 
 end AsIf.Math64
