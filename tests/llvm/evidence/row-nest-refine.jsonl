@@ -1,0 +1,102 @@
+{"term": "least", "rows": 2, "cols": 2, "inputs": "memory", "defect": "overlap", "answer": "refuted", "why": "", "seconds": 1.4}
+{"term": "hash", "rows": 4, "cols": 2, "inputs": "memory", "defect": "one-row", "answer": "refuted", "why": "", "seconds": 79.3}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "memory", "defect": "transpose", "answer": "refuted", "why": "", "seconds": 2.7}
+{"term": "hash", "rows": 3, "cols": 2, "inputs": "memory", "defect": "early", "answer": "refuted", "why": "", "seconds": 0.6}
+{"term": "hash", "rows": 3, "cols": 2, "inputs": "memory", "defect": "lane", "answer": "refuted", "why": "", "seconds": 11.3}
+{"term": "hash", "rows": 2, "cols": 3, "inputs": "memory", "defect": "rest", "answer": "refuted", "why": "", "seconds": 2.1}
+{"term": "narrow", "rows": 2, "cols": 2, "inputs": "memory", "defect": "index", "answer": "refuted", "why": "", "seconds": 0.9}
+{"term": "guard", "rows": 2, "cols": 2, "inputs": "memory", "defect": "guard", "answer": "refuted", "why": "", "seconds": 0.3}
+{"term": "maybe", "rows": 2, "cols": 2, "inputs": "memory", "defect": "freeze", "answer": "refuted", "why": "", "seconds": 0.3}
+{"term": "two", "rows": 2, "cols": 2, "inputs": "memory", "defect": "late-freeze", "answer": "refuted", "why": "", "seconds": 30.1}
+{"term": "falling", "rows": 2, "cols": 2, "inputs": "undef a0", "defect": "twice", "answer": "refuted", "why": "", "seconds": 0.7}
+{"term": "least", "rows": 2, "cols": 2, "inputs": "memory", "defect": "short", "answer": "refuted", "why": "", "seconds": 0.2}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 2.5}
+{"term": "least", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.2}
+{"term": "neighbours", "rows": 2, "cols": 4, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.9}
+{"term": "one-by-one", "rows": 2, "cols": 4, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 0.7}
+{"term": "falling", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 0.6}
+{"term": "distance", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.3}
+{"term": "narrow", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.4}
+{"term": "start", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 0.6}
+{"term": "guard", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.1}
+{"term": "maybe", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 1.0}
+{"term": "two", "rows": 2, "cols": 2, "inputs": "memory", "defect": "swap", "answer": "refuted", "why": "", "seconds": 14.2}
+{"term": "sum", "rows": 2, "cols": 2, "inputs": "numbers", "defect": "swap", "answer": "refuted", "why": "", "seconds": 0.1}
+{"term": "fused", "rows": 2, "cols": 2, "inputs": "numbers", "defect": "swap", "answer": "refuted", "why": "", "seconds": 0.5}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 2.0}
+{"term": "hash", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 11.5}
+{"term": "hash", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 4.1}
+{"term": "hash", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 15.8}
+{"term": "least", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.9}
+{"term": "least", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 4.7}
+{"term": "least", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.2}
+{"term": "least", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 8.8}
+{"term": "neighbours", "rows": 2, "cols": 4, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 6.2}
+{"term": "neighbours", "rows": 3, "cols": 4, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 37.0}
+{"term": "neighbours", "rows": 2, "cols": 5, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 11.9}
+{"term": "neighbours", "rows": 3, "cols": 5, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 39.7}
+{"term": "one-by-one", "rows": 2, "cols": 4, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.6}
+{"term": "one-by-one", "rows": 3, "cols": 4, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 9.9}
+{"term": "one-by-one", "rows": 2, "cols": 5, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 2.0}
+{"term": "one-by-one", "rows": 3, "cols": 5, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 18.2}
+{"term": "falling", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.8}
+{"term": "falling", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 3.0}
+{"term": "falling", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.2}
+{"term": "falling", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 4.1}
+{"term": "distance", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 48.9}
+{"term": "distance", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.4}
+{"term": "distance", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.7}
+{"term": "distance", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 188.3}
+{"term": "narrow", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 6.0}
+{"term": "narrow", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 43.0}
+{"term": "narrow", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 11.1}
+{"term": "narrow", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 75.9}
+{"term": "start", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.5}
+{"term": "start", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 3.5}
+{"term": "start", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.3}
+{"term": "start", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 4.2}
+{"term": "guard", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 2.3}
+{"term": "guard", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 20.1}
+{"term": "guard", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 17.6}
+{"term": "guard", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 74.4}
+{"term": "maybe", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 0.7}
+{"term": "maybe", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 2.1}
+{"term": "maybe", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 1.5}
+{"term": "maybe", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 5.0}
+{"term": "two", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 7.8}
+{"term": "two", "rows": 3, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 60.5}
+{"term": "two", "rows": 2, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 15.7}
+{"term": "two", "rows": 3, "cols": 3, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 97.3}
+{"term": "sum", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.4}
+{"term": "fused", "rows": 2, "cols": 2, "inputs": "memory", "defect": "", "answer": "unknown", "why": "time", "seconds": 154.1}
+{"term": "hash", "rows": 4, "cols": 2, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 38.6}
+{"term": "hash", "rows": 4, "cols": 4, "inputs": "memory", "defect": "", "answer": "proved", "why": "", "seconds": 108.2}
+{"term": "hash", "rows": 3, "cols": 3, "inputs": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "undef a0", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "hash", "rows": 3, "cols": 2, "inputs": "undef a2", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "undef a1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "hash", "rows": 3, "cols": 2, "inputs": "undef a3", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "least", "rows": 3, "cols": 3, "inputs": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "least", "rows": 2, "cols": 2, "inputs": "undef a0", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "least", "rows": 3, "cols": 2, "inputs": "undef a2", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "least", "rows": 2, "cols": 2, "inputs": "undef a1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "least", "rows": 3, "cols": 2, "inputs": "undef a3", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "neighbours", "rows": 3, "cols": 5, "inputs": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "neighbours", "rows": 2, "cols": 4, "inputs": "undef a0", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "neighbours", "rows": 3, "cols": 4, "inputs": "undef a2", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.3}
+{"term": "neighbours", "rows": 2, "cols": 4, "inputs": "undef a1", "defect": "", "answer": "proved", "why": "", "seconds": 48.9}
+{"term": "neighbours", "rows": 3, "cols": 4, "inputs": "undef a3", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.3}
+{"term": "falling", "rows": 3, "cols": 3, "inputs": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "falling", "rows": 2, "cols": 2, "inputs": "undef a0", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "falling", "rows": 3, "cols": 2, "inputs": "undef a2", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "falling", "rows": 2, "cols": 2, "inputs": "undef a1", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "falling", "rows": 3, "cols": 2, "inputs": "undef a3", "defect": "", "answer": "proved", "why": "", "seconds": 0.2}
+{"term": "one-by-one", "rows": 3, "cols": 5, "inputs": "local", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "one-by-one", "rows": 2, "cols": 4, "inputs": "undef a0", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "one-by-one", "rows": 3, "cols": 4, "inputs": "undef a2", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "one-by-one", "rows": 2, "cols": 4, "inputs": "undef a1", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "one-by-one", "rows": 3, "cols": 4, "inputs": "undef a3", "defect": "", "answer": "proved", "why": "", "seconds": 0.1}
+{"term": "hash", "rows": 2, "cols": 2, "inputs": "undef x0", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.2}
+{"term": "hash", "rows": 2, "cols": 3, "inputs": "undef x2", "defect": "", "answer": "proved", "why": "", "seconds": 0.0}
+{"term": "neighbours", "rows": 2, "cols": 4, "inputs": "undef x0", "defect": "", "answer": "unknown", "why": "time", "seconds": 110.2}
+{"term": "neighbours", "rows": 2, "cols": 5, "inputs": "undef x2", "defect": "", "answer": "proved", "why": "", "seconds": 65.7}

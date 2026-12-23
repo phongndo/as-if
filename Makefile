@@ -148,6 +148,7 @@ evidence-records:
 	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl
 	python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl
 	python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
+	python3 -B tests/llvm/row_nest_refine.py --read tests/llvm/evidence/row-nest-refine.jsonl
 	python3 -B benchmarks/exact_reduce_evidence.py
 	python3 -B benchmarks/frem_evidence.py
 	python3 -B benchmarks/array_tile_evidence.py
@@ -198,10 +199,12 @@ include llvm/ordered_sum.mk
 include llvm/exact_reduce.mk
 include llvm/lin_rec.mk
 include llvm/frem.mk
+include llvm/row_nest.mk
 include benchmarks/ordered.mk
 include benchmarks/exact_reduce.mk
 include benchmarks/lin_rec.mk
 include benchmarks/frem.mk
+include benchmarks/row_nest.mk
 include benchmarks/vmath.mk
 include benchmarks/pin_merge.mk
 include benchmarks/nv_q8_scale.mk

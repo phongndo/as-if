@@ -507,4 +507,5 @@ import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.LinRec
 import AsIf.Optimizations.Remainder
 import AsIf.Optimizations.RowTile
+import AsIf.Optimizations.RowNest
 import AsIf.Optimizations.BatchOrder
