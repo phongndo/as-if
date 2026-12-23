@@ -50,6 +50,10 @@ PROOFS = {
         )
     ),
 }
+REAL = {
+    r"as-if: audited [1-9][0-9]* theorems",
+    r"as-if-real: audited [1-9][0-9]* theorems",
+}
 RESIDUAL3 = (
     "Residual3: only the descending tree passes in each of six orders "
     "for both predicates, even with arbitrary sign lookup"
@@ -559,6 +563,9 @@ def plan(suite, tiers, missing, part="1/1"):
         )
     if suite == "unit":
         return ["bench-test"], {"bench-test"}, set()
+    if suite == "real":
+        targets = {"doctor", "proof", "proof-real"}
+        return ["doctor", "proof-real"], targets, REAL
     if suite == "proofs":
         # The replay shards leave out the modules that only assemble theirs.
         targets = ["doctor", "portable-proof", "REPLAY_SHARD=rest", "replay"]
@@ -672,6 +679,7 @@ def main():
             "unit",
             "proofs",
             "replay",
+            "real",
             "kernels",
             "evidence",
             "sweeps",

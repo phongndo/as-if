@@ -205,6 +205,27 @@ assembly:
                 with self.assertRaises(ValueError):
                     ci.validate([*traces, bad_line], required, marks)
 
+    def test_real(self):
+        args, required, marks = ci.plan("real", {}, [])
+        self.assertEqual(args, ["doctor", "proof-real"])
+        lines = [
+            *(
+                f"Makefile:1: update target '{name}' due to: target is .PHONY\n"
+                for name in sorted(required)
+            ),
+            "as-if: audited 97961 theorems\n",
+            "as-if-real: audited 11890 theorems\n",
+        ]
+        with contextlib.redirect_stdout(io.StringIO()):
+            ci.validate(lines, required, marks)
+            for i in range(len(lines)):
+                with self.assertRaises(ValueError):
+                    ci.validate(lines[:i] + lines[i + 1 :], required, marks)
+            with self.assertRaises(ValueError):
+                ci.validate(
+                    [*lines[:-1], "as-if-real: audited 0 theorems\n"], required, marks
+                )
+
     def test_workflow_runs_every_part(self):
         root = Path(__file__).resolve().parents[1]
         text = (root / ".github/workflows/check.yml").read_text(encoding="utf-8")

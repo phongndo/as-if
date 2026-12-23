@@ -20,6 +20,7 @@ test_ci.TierTests.test_driver_completions
 test_ci.TierTests.test_invariant
 test_ci.TierTests.test_mixed
 test_ci.TierTests.test_phony_graph
+test_ci.TierTests.test_real
 test_ci.TierTests.test_receipts
 test_ci.TierTests.test_recipe_failure
 test_ci.TierTests.test_replay

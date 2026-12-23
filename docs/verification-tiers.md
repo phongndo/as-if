@@ -2,7 +2,7 @@
 
 The [hosted workflow](../.github/workflows/check.yml) runs on Ubuntu 24.04
 x86-64. Its `check` job passes only if `unit`, `validate` (two suites), `replay`, `proofs`,
-`sweeps` (six shards) and `cross` all succeed. The [runner](../tools/ci.py)
+`real`, `sweeps` (six shards) and `cross` all succeed. The [runner](../tools/ci.py)
 drives `make` and rejects missing, skipped, ignored or changed work.
 [The run guide](running.md#ci-tiers) gives the local equivalents.
 
@@ -13,16 +13,17 @@ drives `make` and rejects missing, skipped, ignored or changed work.
 | `unit` (5 min limit) | `tools/ci.py unit`, `tools/links.py` | Every named test in [the inventory](../benchmarks/tests.txt) ran and passed once under `python3 -O`. Relative links and headings resolve. | Anything about kernels or proofs. External links are not fetched. |
 | `replay` (20 parts, 120 min each) | [`tools/replay_shards.py`](../tools/replay_shards.py) | The modules of the part build without warnings, and the kernel replays them. | Anything about the modules of other parts, unless their jobs passed too. |
 | `proofs` (120 min, after `replay`) | `portable-proof`, `make replay` for the rest, and `check` when the CPU allows | With the modules that the parts hand over, all of `AsIf` builds without warnings and the [axiom audit](../tests/Audit.lean) passes. The kernel replays the modules that no part had and the generated BF16 certificates, and object bytes equal the Lean literals. | That a theorem says what its documentation claims, or that the instruction model matches a CPU beyond the recorded observations. |
+| `real` (180 min, after `replay`) | `make proof-real` | The modules under [`real/`](../real) build on top of Mathlib's downloaded modules, their [axiom audit](../real/Audit.lean) passes, and the kernel replays them. They hold the theorems that the math core rounds correctly. | That Mathlib's own modules were replayed, or that the Lean definitions match the C source. |
 | `validate`, `kernels` (60 min) | `portable-kernels` for baseline x86-64 | Portable C, compiler passes on fixtures and Vulkan shaders on llvmpipe agree with their references on the planned inputs. Scalar BF16 conversion covers all 2³² words. | Behavior of AVX-512 code, physical GPUs or other drivers. |
 | `validate`, `evidence` (60 min) | 43 readers | Archived bytes, schedules and recomputed statistics match [pinned digests](../tools/evidence.sha256). | That a measurement happened or is accurate, or that current sources reproduce it. |
 | `sweeps` (six shards, 45 min each) | `make llvm-sweeps` in parts | In 31 fixtures, code compiled with an as-if pass agrees with an unfolded scalar reference on every binary32 input. | Thresholds outside the fixtures, the accuracy of the reference, or arbitrary libm calls. |
 | `cross` (15 min) | [`run-rvv.sh`](../tests/cross/run-rvv.sh), [`leaves.py`](../tests/cross/leaves.py) | All 41 leaves match scalar C under QEMU, for RV64 at VLEN 128, 256 and 512 with two `vl` policies and for AArch64. The driver blames the right leaf for each of 180 and 183 single-instruction mutants. | Behavior on physical RISC-V or Arm hardware, inputs outside the driver, or timing. |
 
-A complete build of `AsIf` takes about 125 CPU minutes on a hosted runner. On
-[2026-12-22](https://github.com/phongndo/as-if/actions/runs/51154887821) the proofs job and
-six replay jobs, which each built everything, were cancelled at 60 minutes. So no job
-does that now. Neither do the jobs run the proofs under [`real/`](../real), which need
-Mathlib and are checked by `make proof-real`.
+No job builds all of `AsIf`. In a [run of 2026-12-22](https://github.com/phongndo/as-if/actions/runs/51269478060)
+with 52 of the 100 [math core proofs](math-core-lean.md), eight parts built 1,173 different
+modules in 310 thread minutes, each counted once, and seven parts were cancelled at 60
+minutes. Six of the eight had built one module at a time, so there are now 20 parts that
+build three at once. The job `real` was added after that run.
 
 `make portable-proof` checks x86 vector code without executing it: object and
 linked bytes, plus a replay of [recorded Zen 5 outputs](../tests/isa/zen5.vectors)
