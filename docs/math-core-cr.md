@@ -7,7 +7,8 @@ functions with binary32 and integer arithmetic only. The target is correct
 rounding to nearest, ties to even. On one x86-64 build every function was
 compared with an interval reference on all 2³² inputs, and none differed.
 That is exhaustive testing of a compiled program, not a proof of the code.
-[Some functions, such as `cbrtf` and `expf`, are also proved in Lean](math-core-lean.md).
+[Lean proves all 100 functions](math-core-lean.md), as definitions translated from the C
+source.
 
 ## Contract
 

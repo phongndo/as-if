@@ -7,11 +7,10 @@ holds the current status of every result mentioned here.
 1. Proofs of the elementary functions. All 100 scalar functions match two references on
    every input: [CORE-MATH](docs/math-audit.md) or a
    [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
-   besides the interval oracle. Lean proves [some of them](docs/math-core-lean.md),
-   among them `expf`, whose core more than 40 of the functions share.
-   *Next step:* prove the functions on that core and the other
-   logarithms with the same checkers. `sinf`, `cosf` and `tanf` need another
-   separation for large inputs.
+   besides the interval oracle. Lean proves [all of them](docs/math-core-lean.md) as
+   definitions translated from the C source.
+   *Next step:* the translation from C to Lean, the compiler and the vector versions
+   are not part of these proofs.
 
 2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
    CUDA build return the scalar words on [every

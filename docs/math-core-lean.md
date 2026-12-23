@@ -3,23 +3,9 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **100
-of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
-`lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
-`eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
-`tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
-`log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f`, `sinh_over_xf`, `erff`,
-`sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf`,
-`asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff`, `gumbel_cdff`,
-`i0f`, `i1f`, `lambert_w0f`, `exp2m1f`, `erfcf`, `softplusf`, `mishf`, `gelu_tanhf`,
-`exprelf`, `invcloglogf`, `logsigmoidf`, `i0ef`, `i1ef`, `normcdff`, `logcoshf`,
-`invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf`, `cloglogf`, `k0f`,
-`k0ef`, `k1f`, `k1ef`, `exp_neg_sqf`, `erfcxf`, `e1f`, `e1ef`, `erfcinvf`,
-`erfinvf`, `normcdfinvf`, `seluf`, `log1pf`, `log2p1f`, `norm_pdf_f`, `dawsnf`,
-`logerfcf`, `logndtrf`, `y1f`, `log1p_div_xf`, `log10p1f`, `y0f`, `j1f`, `tanf`,
-`digammaf`, `trigammaf`, `j0f`, `tgammaf`, `sinf`, `cosf`, `lgammaf` and `sincf`.**
-All 100 have a Lean definition generated from the C source, which is what a proof is
-about.
+2³² inputs. All 100 are also proved in Lean 4 to be correctly rounded. Each has
+a Lean definition generated from the C source, which is what its proof is about. The
+table [below](#what-is-proved-for-the-other-functions) has the statements.
 
 ## From C to Lean
 
@@ -186,7 +172,7 @@ steps.
 
 More than 40 functions of the math core share one exponential, `asif_exp_df_scaled`.
 [`exp_core`](../real/AsIfReal/ExpCore.lean) bounds its relative error against Mathlib's
-exponential for a double-word argument of size up to 2^7, for use in later proofs.
+exponential for a double-word argument of size up to 2^7.
 [`sincos_reduced`](../AsIf/MathCore/SincosCore.lean) does the same for the shared sine and
 cosine, [`div_near`](../AsIf/MathCore/TanpiDiv.lean) for the double-word division, and
 [`pi_near`](../real/AsIfReal/Pi.lean) bounds π to 2^-100.
@@ -241,11 +227,28 @@ right there.
 
 The kernel evaluates all of this. `native_decide` is not used, so the compiler
 of Lean is not trusted. The long computations are in
-the twelve parts of [`CbrtCases`](../AsIf/Float/CbrtCases.lean), [`Exp2Cells`](../AsIf/MathCore/Exp2Cells.lean),
-`Exp2Binades{Low,High}` and the modules named `Sweep` or `Points`, which take minutes on one thread. The kernel keeps every
-number of a computation until its theorem is checked, so each theorem there covers a
-few runs only. Joined into one theorem per module, they needed 22 to 30 GiB and did not
+numbered modules, whose names [`replay_shards.py`](../tools/replay_shards.py) lists. The
+kernel keeps every number of a computation until its theorem is checked, so each theorem
+there covers a few runs only. Joined into one theorem per module, they needed 22 to 30 GiB and did not
 build on the 32 GB host.
+
+## What the proofs found in the C code
+
+No result is wrong. These constants in
+[`math_core_cr.h`](../kernels/x86_64/math_core_cr.h) are less exact than intended, and the
+proofs cover the code as it is:
+
+| Function | Low word of | In the code | Nearest |
+| --- | --- | --- | --- |
+| `tgammaf`, 2^-53 ≤ \|x\| < 2^-26 | Euler's constant | `0x32127677` | `0xb1e4127a` |
+| `digammaf` | 1/120 | `0xaf888889` | `0xafeeeeef` |
+| `trigammaf`, tiny \|x\| | π²/6 | `0x322582c3` | `0x3214c1f5` |
+| `lambert_w0f`, first guess | e | `0x33a2bb56` | `0x33b14577` |
+
+Some entries of the exception tables are not needed, because the arithmetic is right
+there: `0xb76c9f62` for [`erfcf`](../AsIf/MathCore/ErfcfReject.lean), `0x80395b45` for
+[`seluf`](../AsIf/MathCore/SeluReject.lean), and two of 32 for
+[`tgammaf`](../AsIf/MathCore/TgammaReject.lean).
 
 ## Check it
 
