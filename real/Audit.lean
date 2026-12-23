@@ -50,3 +50,4 @@ run_cmd do
 #print axioms AsIfReal.Math64.fmaf_zero
 #print axioms AsIfReal.Math64.fmaf_special
 #print axioms AsIfReal.Math64.fmaf_eq_fused
+#print axioms AsIfReal.Math64.to_fix_real

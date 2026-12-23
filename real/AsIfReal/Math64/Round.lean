@@ -1,5 +1,5 @@
 import AsIf.Math64.Round
-import AsIfReal.Math64.Nearest
+import AsIfReal.Math64.Ops
 
 /-!
 The last step of the binary64 functions, over the reals. An interval around the result gives two
@@ -11,6 +11,7 @@ namespace AsIfReal.Math64
 open AsIf AsIf.Grid AsIf.Math64
 
 set_option exponentiation.threshold 2200
+set_option maxRecDepth 10000
 
 /-- The number `v*2^e` of the integer code. -/
 noncomputable def scaled (v : ℕ) (e : ℤ) : ℝ := (v:ℝ) * (2:ℝ)^e
@@ -202,5 +203,233 @@ theorem mid_real {c : W64} (hc : c.toNat < 0x7ff0000000000000) :
     zpow_natCast, zpow_natCast, zpow_natCast]
   field_simp
   linarith [val]
+
+/-! From a double-double to the integer. -/
+
+theorem trunc_real {z : ℤ} {u : ℕ} (u0 : 0 < u) (fs : |(z:ℝ)/u| < 2^63) :
+    |((BitVec.ofInt 64 (z.tdiv u)).toInt : ℝ) - (z:ℝ)/u| < 1 ∧
+      |((BitVec.ofInt 64 (z.tdiv u)).toInt : ℝ)| ≤ |(z:ℝ)/u| := by
+  have ur : (0:ℝ) < u := by exact_mod_cast u0
+  have split : z.tdiv u * u + z.tmod u = z := Int.tdiv_mul_add_tmod z u
+  have small : |z.tmod u| < u := by
+    have := Int.tmod_lt_of_pos z (b := u) (by exact_mod_cast u0)
+    have := Int.lt_tmod_of_pos z (b := u) (by exact_mod_cast u0)
+    rw [abs_lt]; constructor <;> omega
+  have less : |z.tdiv u| * u ≤ |z| := by
+    have h : (z.tdiv u).natAbs * u ≤ z.natAbs := by
+      rw [Int.natAbs_tdiv, Int.natAbs_natCast]
+      exact Nat.div_mul_le_self _ _
+    rw [Int.abs_eq_natAbs, Int.abs_eq_natAbs]
+    exact_mod_cast h
+  have lessr : |((z.tdiv u : ℤ) : ℝ)| ≤ |(z:ℝ)/u| := by
+    rw [abs_div, abs_of_pos ur, le_div_iff₀ ur, ← Int.cast_abs, ← Int.cast_abs]
+    exact_mod_cast less
+  have fit : |z.tdiv u| < 2^63 := by
+    have := lessr.trans_lt fs
+    rw [← Int.cast_abs] at this
+    exact_mod_cast this
+  have e : (BitVec.ofInt 64 (z.tdiv u)).toInt = z.tdiv u := by
+    rw [abs_lt] at fit
+    rw [BitVec.toInt_ofInt, Int.bmod_def]
+    omega
+  rw [e]
+  refine ⟨?_, lessr⟩
+  have : ((z.tdiv u : ℤ) : ℝ) - (z:ℝ)/u = -((z.tmod u : ℤ) : ℝ)/u := by
+    rw [eq_div_iff ur.ne', sub_mul, div_mul_cancel₀ _ ur.ne']
+    have := congrArg (Int.cast (R := ℝ)) split
+    push_cast at this
+    linarith
+  rw [this, abs_div, abs_neg, abs_of_pos ur, div_lt_one ur, ← Int.cast_abs]
+  exact_mod_cast small
+
+/-- The conversion to `int64_t` drops the fraction. -/
+theorem d2i64_real {s : W64} (fs : |real64 s| < 2^63) :
+    |((d2i64 s).toInt : ℝ) - real64 s| < 1 ∧ |((d2i64 s).toInt : ℝ)| ≤ |real64 s| := by
+  have r : real64 s = (Float64.val s : ℝ)/(2^1074 : ℕ) := by
+    unfold real64; rw [Nat.cast_pow, Nat.cast_ofNat]
+  have t : d2i64 s = BitVec.ofInt 64 ((Float64.val s).tdiv (2^1074 : ℕ)) := by
+    unfold d2i64; rw [Nat.cast_pow, Nat.cast_ofNat]
+  rw [r] at fs ⊢
+  rw [t]
+  exact trunc_real (Nat.pow_pos (by decide)) fs
+
+/-- A positive normal number, from the fields of its word. -/
+theorem real64_normal {w : W64} (h : w.toNat < 2^63) (hb : 1 ≤ w.toNat/2^52) :
+    real64 w = ((2^52 + w.toNat % 2^52 : ℕ) : ℝ) * 2^(((w.toNat/2^52 : ℕ) : ℤ) - 1075) := by
+  obtain ⟨q, hq⟩ : ∃ q : ℕ, q = Format.binary64.q := ⟨_, rfl⟩
+  have q' : q = 1074 := hq
+  have v : value (2^52) w.toNat = (2^52 + w.toNat % 2^52) * 2^(w.toNat/2^52 - 1) := by
+    unfold value spacing
+    rw [ite_eq_right (by omega)]
+  rw [real64_pos h]
+  unfold point
+  rw [show Format.binary64.n = 2^52 from rfl, v, ← hq,
+    show ((w.toNat/2^52 : ℕ) : ℤ) - 1075 = ((w.toNat/2^52 - 1 : ℕ) : ℤ) - q by omega,
+    zpow_sub₀ two_ne_zero, zpow_natCast, zpow_natCast]
+  push_cast
+  ring
+
+/-- The word of a power of two. -/
+theorem real64_power {w : W64} {b : ℕ} (t : w.toNat = b * 2^52) (h1 : 1 ≤ b) (h2 : b ≤ 2046) :
+    Float64.finite w ∧ real64 w = 2^((b : ℤ) - 1023) := by
+  have d : w.toNat/2^52 = b := by rw [t]; exact Nat.mul_div_cancel _ (Nat.pow_pos (by decide))
+  have r : w.toNat % 2^52 = 0 := by rw [t]; exact Nat.mul_mod_left _ _
+  constructor
+  · change w.toNat % 2^63 < 0x7ff0000000000000
+    omega
+  · have h := real64_normal (w := w) (by omega) (by omega)
+    rw [d, r, Nat.add_zero, Nat.cast_pow, Nat.cast_ofNat, ← zpow_natCast (2:ℝ) 52,
+      ← zpow_add₀ two_ne_zero, show ((52:ℕ):ℤ) + ((b:ℤ) - 1075) = (b:ℤ) - 1023 by omega] at h
+    exact h
+
+theorem real64_pow {j : W64} (h1 : 1 ≤ j.toNat) (h2 : j.toNat ≤ 2046) :
+    Float64.finite (j <<< 52) ∧ real64 (j <<< 52) = 2^((j.toNat : ℤ) - 1023) := by
+  refine real64_power ?_ h1 h2
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  exact Nat.mod_eq_of_lt (by omega)
+
+/-- The sum of a long positive integer and a short one of either sign. -/
+theorem sum_toNat {m t : W64} (m1 : 2^52 ≤ m.toNat) (m2 : m.toNat < 2^53) :
+    ((BitVec.setWidth 128 m <<< 61 + BitVec.signExtend 128 t).toNat : ℤ) =
+      m.toNat * 2^61 + t.toInt := by
+  have tl := t.toInt_lt
+  have tg := t.le_toInt
+  have a : (BitVec.setWidth 128 m <<< 61).toNat = m.toNat * 2^61 := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (show m.toNat < 2^128 by omega), Nat.mod_eq_of_lt (by omega)]
+  have e : (BitVec.signExtend 128 t).toInt = t.toInt := BitVec.toInt_signExtend_of_le (by decide)
+  have n : ((BitVec.signExtend 128 t).toNat : ℤ) = t.toInt ∨
+      ((BitVec.signExtend 128 t).toNat : ℤ) = t.toInt + 2^128 := by
+    rw [← e, BitVec.toInt_eq_toNat_cond]
+    split
+    · exact .inl rfl
+    · right; push_cast; ring
+  rw [BitVec.toNat_add, a]
+  omega
+
+/-- **From a double-double to an integer.** `asif_m64_to_fix(hi, lo)` is `hi + lo` with an error
+below one unit. -/
+theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite lo)
+    (big : (2:ℝ)^(-900:ℤ) ≤ real64 hi) (small : |real64 lo| ≤ real64 hi / 2^51) :
+    2^112 ≤ (asif_m64_to_fix hi lo).v.toNat ∧ (asif_m64_to_fix hi lo).v.toNat < 2^115 ∧
+      -1036 ≤ (asif_m64_to_fix hi lo).e.toInt ∧ (asif_m64_to_fix hi lo).e.toInt ≤ 910 ∧
+      |scaled (asif_m64_to_fix hi lo).v.toNat (asif_m64_to_fix hi lo).e.toInt -
+        (real64 hi + real64 lo)| < 2^(asif_m64_to_fix hi lo).e.toInt := by
+  have h0 : 0 < real64 hi := lt_of_lt_of_le (by positivity) big
+  have pos : hi.toNat < 2^63 := by
+    by_contra n
+    exact absurd ((real64_code hi).2.2 (not_lt.mp n)) (not_le.mpr h0)
+  have fin : hi.toNat < 0x7ff0000000000000 := by
+    have : hi.toNat % 2^63 < 0x7ff0000000000000 := fh
+    omega
+  have p900 : real64 (123#64 <<< 52) = (2:ℝ)^(-900:ℤ) := by
+    rw [(real64_pow (j := 123#64) (by decide) (by decide)).2, show (123#64).toNat = 123 from rfl]
+    norm_num
+  have exp : 123 ≤ hi.toNat/2^52 := by
+    by_contra n
+    have lt : hi.toNat < (123#64 <<< 52).toNat := by
+      rw [show (123#64 <<< 52).toNat = 123*2^52 from by decide]; omega
+    have := point_lt (f := .binary64) lt
+    rw [← real64_pos pos, ← real64_pos (by decide), p900] at this
+    linarith
+  have hv := real64_normal pos (by omega)
+  unfold asif_m64_to_fix
+  extract_lets u b m s v
+  have bn : b.toNat = hi.toNat/2^52 := by
+    simp only [b, u, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have mn : m.toNat = 2^52 + hi.toNat % 2^52 := by
+    have f : (u &&& 0xfffffffffffff#64).toNat = hi.toNat % 2^52 := by
+      rw [BitVec.toNat_and, show (0xfffffffffffff#64).toNat = 2^52-1 from rfl,
+        Nat.and_two_pow_sub_one_eq_mod]
+    simp only [m]
+    rw [BitVec.or_comm, BitVec.toNat_or, f, show (0x10000000000000#64).toNat = 2^52*1 from rfl,
+      ← Nat.two_pow_add_eq_or_of_lt (by omega), Nat.mul_one]
+  rw [← bn, ← mn] at hv
+  have b2 : b.toNat ≤ 2046 := by omega
+  have m1 : 2^52 ≤ m.toNat := by omega
+  have m2 : m.toNat < 2^53 := by omega
+  -- The factor of `lo`.
+  have jn : (0x86f#64 - b).toNat = 2159 - b.toNat := by
+    rw [BitVec.toNat_sub, show (0x86f#64).toNat = 2159 from rfl]
+    omega
+  obtain ⟨fc, hc⟩ := real64_pow (j := 0x86f#64 - b) (by omega) (by omega)
+  obtain ⟨k, hk⟩ : ∃ k : ℤ, k = 1136 - b.toNat := ⟨_, rfl⟩
+  have hc : real64 ((0x86f#64 - b) <<< 52) = 2^k := by
+    rw [hc, jn]; congr 1; omega
+  have ei : (BitVec.setWidth 32 b - 0x470#32).toInt = -k := by
+    have w : (BitVec.setWidth 32 b).toNat = b.toNat := by
+      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    have : (BitVec.setWidth 32 b).toInt = b.toNat := by
+      rw [BitVec.toInt_eq_toNat_of_lt (by omega), w]
+    rw [BitVec.toInt_sub, this, show (0x470#32).toInt = 1136 from rfl, Int.bmod_def]
+    omega
+  have two : (0:ℝ) < 2^k := by positivity
+  have hv' : real64 hi * 2^k = m.toNat * 2^61 := by
+    rw [hv, mul_assoc, ← zpow_add₀ two_ne_zero, show ((b.toNat:ℤ) - 1075 + k) = (61:ℕ) by omega,
+      zpow_natCast]
+  -- The scaled `lo` fits, and its truncation is off by less than one.
+  have fits : |real64 lo * 2^k| ≤ 2^63 - 2^10 := by
+    rw [abs_mul, abs_of_pos two]
+    have h : |real64 lo| * 2^k ≤ real64 hi * 2^k / 2^51 := by
+      rw [mul_div_right_comm]; gcongr
+    rw [hv'] at h
+    have : (m.toNat : ℝ) ≤ 2^53 - 1 := by
+      have : (m.toNat : ℝ) + 1 ≤ 2^53 := by exact_mod_cast m2
+      linarith
+    refine h.trans ?_
+    rw [div_le_iff₀ (by norm_num)]
+    linarith
+  have r : |real64 lo * 2^k| ≤ 2^1023 := fits.trans (by
+    have : (2:ℝ)^63 ≤ 2^1023 := pow_le_pow_right₀ (by norm_num) (by norm_num)
+    linarith)
+  have near : |((d2i64 s).toInt : ℝ) - real64 lo * 2^k| < 1 := by
+    by_cases n : (2:ℝ)^(-1022:ℤ) ≤ |real64 lo * 2^k| ∨ 0 ≤ k
+    · obtain ⟨-, e⟩ := dmul_pow fl fc hc r n
+      have e : real64 s = real64 lo * 2^k := e
+      rw [← e]
+      exact (d2i64_real (by rw [e]; linarith)).1
+    · rw [not_or, not_le] at n
+      obtain ⟨-, e⟩ := dmul_pow_error fl fc hc r
+      have e : |real64 s - real64 lo * 2^k| ≤ tiny := e
+      have t : tiny ≤ 1/4 := by
+        unfold tiny
+        have : (2:ℝ)^2 ≤ 2^1075 := pow_le_pow_right₀ (by norm_num) (by norm_num)
+        exact one_div_le_one_div_of_le (by norm_num) (by linarith)
+      have q : (2:ℝ)^(-1022:ℤ) ≤ 1/4 := by
+        have : (2:ℝ)^(-1022:ℤ) ≤ 2^(-2:ℤ) := zpow_le_zpow_right₀ (by norm_num) (by norm_num)
+        exact this.trans (by norm_num)
+      have l : |real64 lo * 2^k| < 1/4 := n.1.trans_le q
+      clear q n
+      generalize tiny = u at e t
+      have sl : |real64 s| < 1 := by
+        have := abs_sub_abs_le_abs_sub (real64 s) (real64 lo * 2^k)
+        linarith
+      have z := (d2i64_real (s := s) (by linarith)).2.trans_lt sl
+      have z : (d2i64 s).toInt = 0 := by
+        rw [← Int.cast_abs] at z
+        have : |(d2i64 s).toInt| < 1 := by exact_mod_cast z
+        exact Int.abs_lt_one_iff.mp this
+      rw [z, Int.cast_zero, zero_sub, abs_neg]
+      linarith
+  have vn : (v.toNat : ℤ) = m.toNat * 2^61 + (d2i64 s).toInt := sum_toNat m1 m2
+  have tl := (d2i64 s).toInt_lt
+  have tg := (d2i64 s).le_toInt
+  change 2^112 ≤ v.toNat ∧ v.toNat < 2^115 ∧ -1036 ≤ (BitVec.setWidth 32 b - 0x470#32).toInt ∧
+    (BitVec.setWidth 32 b - 0x470#32).toInt ≤ 910 ∧
+    |scaled v.toNat (BitVec.setWidth 32 b - 0x470#32).toInt - (real64 hi + real64 lo)| <
+      2^(BitVec.setWidth 32 b - 0x470#32).toInt
+  rw [ei]
+  refine ⟨by omega, by omega, by omega, by omega, ?_⟩
+  have vr : (v.toNat : ℝ) = m.toNat * 2^61 + ((d2i64 s).toInt : ℝ) := by exact_mod_cast vn
+  have inv : (2:ℝ)^(-k) * 2^k = 1 := by
+    rw [← zpow_add₀ two_ne_zero, neg_add_cancel, zpow_zero]
+  have e : scaled v.toNat (-k) - (real64 hi + real64 lo) =
+      (((d2i64 s).toInt : ℝ) - real64 lo * 2^k) * 2^(-k) := by
+    unfold scaled
+    rw [vr, ← hv']
+    linear_combination (real64 hi + real64 lo) * inv
+  have p : (0:ℝ) < 2^(-k) := by positivity
+  rw [e, abs_mul, abs_of_pos p]
+  exact mul_lt_of_lt_one_left p near
 
 end AsIfReal.Math64
