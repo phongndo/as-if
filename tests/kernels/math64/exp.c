@@ -9,6 +9,10 @@
 // defect power_round.h: p.lo + 0x1.5p-69 => p.lo + 0x1.5p-90
 // defect power_round.h: k >= -1021 => k >= -1022
 // defect power_round.h: e == 0 ? 1074 : 1075 - e => 1074 - e
+// undefined [outside the range of representable values of type 'int']: x > -746.0 && x <= 0x1.62e42fefa39efp+9 => x == x
+// undefined [out of bounds for type 'const double[128][2]']: (uint32_t)n & 127 => (uint32_t)n & 255
+// undefined power_round.h [left shift of negative value]: (uint64_t)(int64_t)k << 52 => (uint64_t)((int64_t)k << 52)
+// undefined round.h [signed integer overflow]: ((uint64_t)b << 53) => ((uint64_t)(b * 0x200000) << 32)
 /* exp: MPFR on edges, random words, inputs near a midpoint of the result, and both borders. */
 #include "tests/kernels/math64/near.h"
 #include "kernels/math64/exp.h"

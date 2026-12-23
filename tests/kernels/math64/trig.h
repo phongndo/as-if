@@ -57,10 +57,13 @@ static int accurate(asif_m64_dd p, unary f, double x, int k, double bits) {
 }
 
 /* Count a check of a part, and report a failure like a wrong result. */
-static void part(int ok, const char *name, double x) {
+static void (part)(int ok, const char *name, double x) {
     tested++;
     if (!ok && wrong++ < 10) printf("%s fails for %a\n", name, x);
 }
+
+static void at(const char *name, double x) { note(name, (uint64_t[]){D2U(x)}, 1); }
+#define part(ok, name, x) (at(name, x), (part)(ok, name, x))
 
 /* A number x whose f(x) is close to the midpoint after the code c. */
 static double before_midpoint(unary inverse, uint64_t c) {

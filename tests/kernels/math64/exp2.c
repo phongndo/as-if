@@ -1,3 +1,4 @@
+// defect round.h: s > 127 ? 0 : => s > 127 ? 2 :
 // defect: x > -1075.0 => x > -1074.5
 // defect: + r * 0x1.abc9e3b39803fp-56 => + 0.0
 // defect: 0x200000000000000, 1 => 0x200000000000000, 0
@@ -24,8 +25,34 @@ static void around(uint64_t x, uint64_t n) {
 /* An input in the range where the result is neither 0 nor infinite, evenly spread. */
 static uint64_t inside(void) { return D2U((double)(rng() >> 11) * 0x1p-53 * 2099.0 - 1075.0); }
 
+/* Parts that no argument of exp or exp2 needs, by themselves. The last rounding far below the least
+ * number: v is odd, so v * 2^e is no midpoint. The exact step for 2^y and e^y with a subnormal y,
+ * where the result is 1 even for a wrong exponent of y. So the second one only shows that this code
+ * is defined. */
+static void parts(void) {
+    unsigned __int128 v = ((unsigned __int128)rng() << 64 | rng() | 1) >> rng() % 64;
+    v |= (unsigned __int128)1 << 64 | 1;
+    int e = (int)(rng() % 2296) - 1400;
+    mpfr_t r;
+    mpfr_init2(r, 128);
+    mpfr_set_ui_2exp(r, (uint64_t)(v >> 64), 64, MPFR_RNDN);
+    mpfr_add_ui(r, r, (uint64_t)v, MPFR_RNDN);
+    mpfr_mul_2si(r, r, e, MPFR_RNDN);
+    compare64("nearest", asif_m64_nearest(v, e), D2U(exact_to_double(r)),
+              (uint64_t[]){(uint64_t)(v >> 64), (uint64_t)v, (uint32_t)e}, 3);
+    mpfr_clear(r);
+    double y = U2D(1 + (rng() >> 12 >> rng() % 52));
+    for (int b = 0; b < 2; b++) {
+        uint64_t in[] = {D2U(y), (uint64_t)b}, mb = b ? 0x200000000000000 : 0, one = D2U(1);
+        compare64("power_near", D2U(asif_m64_power_near(one, y, mb, b)), one, in, 2);
+        in[0] = D2U(-y);
+        compare64("power_near", D2U(asif_m64_power_near(one - 1, -y, mb, b)), one, in, 2);
+    }
+}
+
 int main(int argc, char **argv) {
     unsigned long long n = amount(argc, argv, 300000);
+    for (int i = 0; i < 20000; i++) parts();
     for (size_t i = 0; i < COUNT(EDGES64); i++) {
         around(EDGES64[i], 2);
         around(EDGES64[i] | 1ull << 63, 2);

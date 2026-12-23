@@ -5,6 +5,7 @@
 // defect: i = i - 1 => i = i - 0
 // defect: j + 874 => j + 873
 // defect: & 0x80000000 => & 0x00000000
+// undefined [division by zero]:  || b == 0) => )
 /* fmodf: the exact remainder of MPFR on edges, random words, multiples and their neighbors. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/fmodf.h"
@@ -49,7 +50,7 @@ int main(int argc, char **argv) {
         uint32_t near = (b & 0x7fffffff) + ((uint32_t)t & 0x05ffffff);
         one(near | sign, b);
         /* A multiple of y, and its neighbors. Both factors have few bits. */
-        int bits = 1 + (int)(t >> 32) % 23, e = (int)(t >> 40) % 240 - 149;
+        int bits = 1 + (int)((t >> 32) % 23), e = (int)(t >> 40) % 240 - 149;
         uint32_t f = 1 + (a >> 8) % (1u << bits), g = 1 + (b >> 8) % (1u << (24 - bits));
         uint32_t x = word(f * g, e), y = word(f, e), c = (uint32_t)(t >> 56) % 5;
         if (x + c >= 2) one((x + c - 2) | sign, y);

@@ -7,6 +7,8 @@
 // defect: (w & 0x8000000000000000) + => 
 // defect wide.h: + (low >> 64) => + (low >> 65)
 // defect wide.h: 52 - s => 51 - s
+// undefined [passing zero to __builtin_clz()]: if (u - 1 >= 0x7fefffffffffffff) => if (u > 0x7fefffffffffffff)
+// undefined [index 3 out of bounds for type 'const double[3]']: n.e % 3 => n.e % 4
 /* cbrt: MPFR on edges, random words, cubes, and numbers next to the cube of a midpoint. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/cbrt.h"

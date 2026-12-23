@@ -16,7 +16,7 @@
 
 enum { BITS = 700, LIMBS = 48 };
 
-static void expect(int ok, const char *what, const uint64_t *in, int n) {
+static void (expect)(int ok, const char *what, const uint64_t *in, int n) {
     tested++;
     if (ok) return;
     if (wrong++ < 10) {
@@ -25,6 +25,9 @@ static void expect(int ok, const char *what, const uint64_t *in, int n) {
         printf("\n");
     }
 }
+
+/* This notes the input before it evaluates `ok`. */
+#define expect(ok, ...) (note(__VA_ARGS__), (expect)(ok, __VA_ARGS__))
 
 /* The number in n limbs, in units of the first limb. */
 static void number(mpfr_t out, const uint64_t *a, asif_m64_size n) {
@@ -53,6 +56,7 @@ static void series(asif_m64_size n) {
     mpfr_t x, y;
     mpfr_inits2(64 * LIMBS + 200, x, y, (mpfr_ptr)0);
     uint64_t in[] = {n, 0, 0};
+    note("pi", in, 1);
     asif_m64_pi(r, n);
     mpfr_const_pi(x, MPFR_RNDN);
     expect(near(r, n, x, 6), "pi", in, 1);
@@ -66,6 +70,7 @@ static void series(asif_m64_size n) {
         in[2] = t[n - 2];
         number(x, t, n);
         mpfr_div_2ui(x, x, 64 * (n - 1), MPFR_RNDN);
+        note("the series", in, 3);
         asif_m64_cos_rest(r, t, n);
         mpfr_cos(y, x, MPFR_RNDN);
         mpfr_ui_sub(y, 1, y, MPFR_RNDN);
@@ -129,8 +134,9 @@ static void sinpi_one(uint64_t m, uint32_t k) {
         uint64_t in[] = {cosine, m, k, ym, yk, 0};
         expect(asif_m64_sinpi_above(cosine, m, k, ym, yk) == (uint32_t)above, "sinpi", in, 5);
         for (asif_m64_size n = 2; n < 6; n++) {
-            uint32_t side = asif_m64_sinpi_side(cosine, m, k, ym, yk, n);
             in[5] = n;
+            note("sinpi_side", in, 6);
+            uint32_t side = asif_m64_sinpi_side(cosine, m, k, ym, yk, n);
             expect(side == 0 || side == (above ? 1u : 2u), "sinpi_side", in, 6);
         }
     }
@@ -153,6 +159,7 @@ static void trig_one(uint64_t word) {
     /* The remainder, from the 1100 bits of x and pi, is within 5 units. */
     asif_m64_size n = 3;
     uint64_t *t = asif_m64_limbs(n);
+    note("quarter", &word, 1);
     uint32_t q = asif_m64_quarter(t, m, up, down, n);
     mpfr_t p, w;
     mpfr_inits2(2600, p, w, (mpfr_ptr)0);
@@ -178,11 +185,13 @@ static void trig_one(uint64_t word) {
         uint32_t yk;
         int above = close_to(v, some_bits(), some_step(), &ym, &yk);
         in[1] = cosine, in[2] = ym, in[3] = yk;
+        note("trig", in, 4);
         uint32_t got = asif_m64_trig_above(cosine, m, up, down, ym, yk);
         expect(got == (uint32_t)above, "trig", in, 4);
         for (n = 2; n < 6; n++) {
-            uint32_t side = asif_m64_trig_side(cosine, m, up, down, ym, yk, n);
             in[4] = n;
+            note("trig_side", in, 5);
+            uint32_t side = asif_m64_trig_side(cosine, m, up, down, ym, yk, n);
             expect(side == 0 || side == (above ? 1u : 2u), "trig_side", in, 5);
         }
     }
@@ -218,11 +227,13 @@ static void atan2_one(uint32_t b, uint32_t a) {
         int above = close_to(v, bits, step, &ym, &yk);
         if (ldexp((double)ym, -(int)yk) > 3.14159265) continue; /* y must be below pi. */
         uint64_t in[] = {b, a, left, ym, yk, 0};
+        note("atan2", in, 5);
         uint32_t got = asif_m64_atan2_above(mb, top - eb, ma, top - ea, left, ym, yk);
         expect(got == (uint32_t)above, "atan2", in, 5);
         for (asif_m64_size n = 2; n < 6; n++) {
-            uint32_t side = asif_m64_atan2_side(mb, top - eb, ma, top - ea, left, ym, yk, n);
             in[5] = n;
+            note("atan2_side", in, 6);
+            uint32_t side = asif_m64_atan2_side(mb, top - eb, ma, top - ea, left, ym, yk, n);
             expect(side == 0 || side == (above ? 1u : 2u), "atan2_side", in, 6);
         }
     }

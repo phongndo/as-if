@@ -137,6 +137,10 @@ stops when an allocation fails or before a size overflows.
 words and on inputs near a midpoint. `make oracle-math64-defects` plants the defects that each test
 file lists and fails if one survives.
 
+`make oracle-math64-sanitize` runs the same tests with the sanitizers of Clang, which stop at an
+operation that C leaves undefined and at a wrong use of memory. It also plants such operations and
+fails if one is not reported, and it lists the code that no test ran.
+
 [`core_math64.py`](../tests/oracle/core_math64.py) compares the functions with
 [CORE-MATH](https://core-math.gitlabpages.inria.fr/), a correctly rounded library that this repository
 does not include, on 10⁹ random inputs each and on the hard inputs that CORE-MATH lists. The
@@ -148,7 +152,7 @@ does not include, on 10⁹ random inputs each and on the hard inputs that CORE-M
 - The translation from C to Lean, the compiler and its flags are trusted.
 - The Lean operations give a value where C leaves the behavior undefined: signed overflow, a shift by
   the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. No
-  theorem says that the functions never do this.
+  theorem says that the functions never do this. The sanitizers find no case, on a sample.
 - Rounding is to nearest even with gradual underflow. Exception flags and `errno` are not covered.
 - A NaN result is one fixed word in the model. C may return another NaN.
 - A signaling NaN counts as a quiet one. So `hypotf` of it and an infinity is infinity, and

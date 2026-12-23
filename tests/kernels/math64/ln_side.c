@@ -8,6 +8,13 @@
 // defect: high |= pos[i] ^ same => high |= pos[i] ^ (same & 1)
 // defect: high == 0 ? 0 : 1 + below => high == 1 ? 0 : 1 + below
 // defect limbs.h: b == 0 ? low => b == 1 ? low
+// undefined limbs.h [shift exponent 64 is too large]: b == 0 ? low : low => low
+// undefined limbs.h [heap-buffer-overflow]: i + q + 1 < n => i + q + 1 <= n
+// undefined limbs.h [heap-buffer-overflow]: r[i + n] = carry => r[i + n + 1] = carry
+// undefined limbs.h [uninitialized]: uint64_t rest = 0; => uint64_t rest;
+// undefined base.h [differ]: calloc(n, sizeof *p) => malloc(n * sizeof *p)
+// undefined [heap-use-after-free]: asif_m64_shr(u, n, s); => asif_m64_free(u); asif_m64_shr(u, n, s);
+// undefined [arrays of limbs are not free]: asif_m64_free(w); => 
 /* The side of a power: the sign of y*ln(b) - ln(z) against MPFR with 700 bits more than y has.
  * The numbers are random or next to equality. The logarithms are also compared as fixed-point
  * numbers. */
@@ -61,10 +68,11 @@ static int side(const Case *c) {
 /* Every size that the loop can reach, and those between. */
 static void tries(Case c, int want) {
     for (size_t n = 7; n < 40; n += 1 + rng() % 9) {
+        uint64_t in[] = {c.minus, c.y, c.s, c.mb, (uint32_t)c.eb, c.mz, (uint32_t)c.ez, n};
+        note("ln_try", in, 8);
         uint64_t got = asif_m64_ln_try(c.minus, c.y, c.s, c.mb, c.eb, c.mz, c.ez, n);
         /* It must decide from two units of the margin. */
         int far = want && mpfr_get_exp(left) > 64 * (long)(n / 3) - 64 * (long)(n - 2) + 1;
-        uint64_t in[] = {c.minus, c.y, c.s, c.mb, (uint32_t)c.eb, c.mz, (uint32_t)c.ez, n};
         compare64("ln_try", got == 0 && !far ? (uint64_t)want : got, (uint64_t)want, in, 8);
     }
 }
@@ -74,6 +82,7 @@ static void one(Case c) {
     int want = side(&c);
     if (want == 0 || rng() % 64 == 0) tries(c, want);
     if (want == 0) return; /* The program does not end for equal numbers. */
+    note("ln_side", in, 7);
     /* The same loop with an end, so that a defect cannot stop the test. */
     asif_m64_size n = 7;
     while (n < 100 && !asif_m64_ln_try(c.minus, c.y, c.s, c.mb, c.eb, c.mz, c.ez, n)) n *= 2;
@@ -84,6 +93,7 @@ static void one(Case c) {
 /* 0 <= 2^(64(n-2)) * ln(m) - r <= 110n, and 1 unit for the table. */
 static void mantissa(uint64_t m, asif_m64_size n) {
     uint64_t *r = asif_m64_limbs(n);
+    note("ln_mantissa", (uint64_t[]){m, n}, 2);
     asif_m64_ln_mantissa(r, m, n);
     precision(64 * (long)n + 64);
     set_log(lnz, m, 0);

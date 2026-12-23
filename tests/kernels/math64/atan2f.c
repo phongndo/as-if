@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
         quotient(m, -1, e, f);
         quotient(m, (int)(b & 15) - 8, e - 60, f + 40);
         /* Subnormal results: midpoints, numbers of the format and the neighbors of both. */
-        int bits = 1 + (int)(t >> 32) % 23;
+        int bits = 1 + (int)((t >> 32) % 23);
         uint32_t g = 1 + (a >> 8) % (1u << bits), h = 1 + (b >> 8) % (1u << (24 - bits));
         e = (int)(t >> 56) % 100 - 149;
         uint32_t c = (uint32_t)(t >> 40) % 3 - 1;

@@ -137,7 +137,9 @@ oracle-lean-core: proof
 
 # The same for kernels/math64, and its tests against MPFR.
 .PHONY: oracle-lean-source64 oracle-lean-core64 oracle-math64 oracle-math64-defects
+.PHONY: oracle-math64-sanitize
 check portable-kernels: oracle-lean-source64 oracle-math64 oracle-math64-defects
+check portable-kernels: oracle-math64-sanitize
 oracle-lean-source64:
 	python3 -B $(ORACLE)/lean_core64.py
 
@@ -151,6 +153,11 @@ oracle-math64:
 
 oracle-math64-defects:
 	python3 -B tests/kernels/math64/run.py --defects
+
+# Undefined operations of C, which the Lean model does not see.
+oracle-math64-sanitize:
+	python3 -B tests/kernels/math64/run.py --sanitize
+	python3 -B tests/kernels/math64/run.py --sanitize --defects
 
 .PHONY: oracle-filters
 oracle-filters:

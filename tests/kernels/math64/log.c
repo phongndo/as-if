@@ -14,7 +14,16 @@
 #include "tests/kernels/math64/log_cases.h"
 #include "kernels/math64/log.h"
 
+/* The step for a rounding that the fast path cannot decide, also where it could. */
+static void exact(uint64_t u) {
+    asif_m64_scaled m = asif_m64_normalize(u);
+    asif_m64_dd y = asif_m64_ln(m);
+    compare64("the exact step", D2U(asif_m64_log_exact(y.hi, y.lo, m, 0, 0)),
+              D2U(as_if_log_cr(U2D(u))), &u, 1);
+}
+
 int main(int argc, char **argv) {
+    for (int i = 0; i < 100000; i++) exact(1 + rng() % 0x7fefffffffffffff);
     static const Target target = {"log", as_if_log_cr, mpfr_log};
     return run(&target, amount(argc, argv, 100000));
 }

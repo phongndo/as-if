@@ -8,6 +8,7 @@
 // defect: 2 * p.m + 1, p.e - 1 => 2 * p.m + 1, p.e
 // defect: y.e > 0 ? y.m << y.e : y.m => y.m
 // defect: return c + above => return c + 1 - above
+// undefined [passing zero to __builtin_ctz()]: __builtin_ctzll(y.m) => __builtin_ctzll(y.m >> 24)
 /* The slow path of powf against MPFR: x^y from the code of its value rounded toward zero. The pairs
  * are random, next to a midpoint, and every pair whose power is a midpoint or has few bits. */
 #include "tests/kernels/math64/check.h"
@@ -33,6 +34,7 @@ static void one(uint32_t x, uint32_t y) {
     if (!power(x, y, &inexact)) return;
     uint32_t c = F2U(mpfr_get_flt(bv, MPFR_RNDZ));
     uint32_t want = F2U(to_float(bv, inexact));
+    note32("powf_near", (uint32_t[]){x, y}, 2);
     /* A tie that the test for ties misses would run forever. */
     asif_m64_binary p = asif_m64_split32(c);
     asif_m64_binary z = {2 * p.m + 1, p.e - 1};

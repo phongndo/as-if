@@ -27,6 +27,7 @@ static void inside(double g) {
     if (!(g > 0 && g < 0.5)) return;
     uint64_t c = code_below(mpfr_cospi, g);
     part(asif_m64_sinpi_near(1, g, c) == D2U(reference(mpfr_cospi, g)), "the exact step", g);
+    at("the parts of cospi", g);
     asked++;
     unsure += asif_m64_sinpi_guess(1, g).sure == 0;
     double n = rint(g * 512), d = n / 512 - g;

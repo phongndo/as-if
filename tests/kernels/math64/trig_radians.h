@@ -20,6 +20,7 @@ static void one(uint64_t w) {
 /* The parts, for x >= 2^-26. */
 static void inside(double x, int exact) {
     uint64_t u = D2U(x);
+    at("the parts of " NAME, x);
     if (exact) {
         uint64_t c = code_below(MPFR, x);
         part(asif_m64_trig_near(COSINE, u, c) == D2U(fabs(reference(MPFR, x))), "the exact step", x);

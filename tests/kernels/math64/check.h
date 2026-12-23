@@ -10,7 +10,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* The arrays of limbs that a function allocated and did not free. The model in Lean does not see
+ * them, so `report` counts them. */
+static long arrays;
+static void *counted_calloc(size_t n, size_t size) {
+    void *p = calloc(n, size);
+    arrays += p != NULL;
+    return p;
+}
+static void counted_free(void *p) {
+    arrays -= p != NULL;
+    free(p);
+}
+#define calloc counted_calloc
+#define free counted_free
 #include "kernels/math64/base.h"
+#undef calloc
+#undef free
 
 #define COUNT(a) (sizeof(a) / sizeof *(a))
 #define D2U asif_m64_d2u
@@ -119,7 +136,44 @@ static const uint32_t EDGES32[] = {
 
 static unsigned long long tested, wrong;
 
-static void compare64(const char *name, uint64_t got, uint64_t want, const uint64_t *in, int n) {
+/* The input under test. With `run.py --sanitize` the first undefined operation stops the program,
+ * and this input is part of the report. */
+static const char *noted = "nothing";
+static uint64_t noted_words[8];
+static int noted_count;
+
+static void note(const char *name, const uint64_t *in, int n) {
+    noted = name;
+    noted_count = n;
+    for (int i = 0; i < n; i++) noted_words[i] = in[i];
+}
+
+static inline void note32(const char *name, const uint32_t *in, int n) {
+    noted = name;
+    noted_count = n;
+    for (int i = 0; i < n; i++) noted_words[i] = in[i];
+}
+
+#ifdef ASIF_SANITIZE
+#include <sanitizer/common_interface_defs.h>
+static void show_noted(void) {
+    printf("undefined at the input %s(", noted);
+    for (int i = 0; i < noted_count; i++)
+        printf(i ? ", %llx" : "%llx", (unsigned long long)noted_words[i]);
+    printf(")\n");
+    fflush(stdout);
+}
+__attribute__((constructor)) static void watch(void) { __sanitizer_set_death_callback(show_noted); }
+#endif
+
+/* Both note the input before they evaluate the result. The input is the array and its length. */
+#define compare64(name, got, want, ...) \
+    (note(name, __VA_ARGS__), (compare64)(name, got, want, __VA_ARGS__))
+#define compare32(name, got, want, ...) \
+    (note32(name, __VA_ARGS__), (compare32)(name, got, want, __VA_ARGS__))
+
+static inline void (compare64)(const char *name, uint64_t got, uint64_t want,
+                                const uint64_t *in, int n) {
     tested++;
     int nan = (got << 1) > 0xffe0000000000000ull && (want << 1) > 0xffe0000000000000ull;
     if (got == want || nan) return;
@@ -130,7 +184,8 @@ static void compare64(const char *name, uint64_t got, uint64_t want, const uint6
     }
 }
 
-static void compare32(const char *name, uint32_t got, uint32_t want, const uint32_t *in, int n) {
+static inline void (compare32)(const char *name, uint32_t got, uint32_t want,
+                                const uint32_t *in, int n) {
     tested++;
     int nan = (got << 1) > 0xff000000u && (want << 1) > 0xff000000u;
     if (got == want || nan) return;
@@ -147,7 +202,8 @@ static int report(const char *name, unsigned long long least) {
         return 1;
     }
     printf("%s: %llu of %llu inputs differ\n", name, wrong, tested);
-    return wrong != 0;
+    if (arrays) printf("%s: %ld arrays of limbs are not free\n", name, arrays);
+    return wrong != 0 || arrays != 0;
 }
 
 /* The number of random inputs, from the command line. */

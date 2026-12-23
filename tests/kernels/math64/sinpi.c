@@ -31,6 +31,7 @@ static void inside(double g) {
     if (!(g > 0 && g < 0.5)) return;
     uint64_t c = code_below(mpfr_sinpi, g);
     part(asif_m64_sinpi_near(0, g, c) == D2U(reference(mpfr_sinpi, g)), "the exact step", g);
+    at("the parts of sinpi", g);
     asif_m64_guess r = g < 0x1p-60 ? asif_m64_sinpi_tiny(g) : asif_m64_sinpi_guess(0, g);
     asked++;
     unsure += r.sure == 0;
