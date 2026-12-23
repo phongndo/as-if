@@ -21,6 +21,8 @@ import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
 import AsIfReal.Math64.PowerNear
 import AsIfReal.Math64.PowerRound
+import AsIfReal.Math64.Powf
+import AsIfReal.Math64.PowfFast
 import AsIfReal.Math64.PowfNear
 import AsIfReal.Math64.Program
 import AsIfReal.Math64.Round

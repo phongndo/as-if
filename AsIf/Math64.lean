@@ -13,6 +13,7 @@ import AsIf.Math64.Fmodf
 import AsIf.Math64.Hypotf
 import AsIf.Math64.Limbs
 import AsIf.Math64.LnSide
+import AsIf.Math64.Powf
 import AsIf.Math64.PowfNear
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt

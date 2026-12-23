@@ -12,6 +12,7 @@ import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
 import AsIf.Math64.Source.LogCore
 import AsIf.Math64.Source.PowerRound
+import AsIf.Math64.Source.Powf
 import AsIf.Math64.Source.PowfNear
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
@@ -40,6 +41,7 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
   ("as_if_fmodf_cr", "fff", fun n w => some ((as_if_fmodf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
   ("as_if_hypotf_cr", "fff", fun n w => some ((as_if_hypotf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
+  ("as_if_powf_cr", "fff", fun n w => (as_if_powf_cr n (w[0]!.setWidth 32) (w[1]!.setWidth 32)).map (·.setWidth 64)),
   ("as_if_rsqrt_cr", "dd", fun n w => some ((as_if_rsqrt_cr w[0]!))),
   ("as_if_sin_cr", "dd", fun n w => (as_if_sin_cr n w[0]!).map id),
   ("as_if_sinpi_cr", "dd", fun n w => (as_if_sinpi_cr n w[0]!).map id)]

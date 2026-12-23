@@ -23,6 +23,7 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | `fmaf` | three binary32 | [`fmaf_correct`, `fmaf_zero`, `fmaf_special`, `fmaf_eq_fused`](../real/AsIfReal/Math64/Fmaf.lean) |
 | `fmodf` | two binary32 | [`fmodf_correct`, `fmodf_special`](../real/AsIfReal/Math64/Fmodf.lean) |
 | `hypotf` | two binary32 | [`hypotf_correct`, `hypotf_special`](../real/AsIfReal/Math64/Hypotf.lean) |
+| `powf` | two binary32 | [`powf_correct`, `powf_negative`, `powf_special`](../real/AsIfReal/Math64/Powf.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
 | `exp` | binary64 | [`exp_correct`, `exp_special`](../real/AsIfReal/Math64/Exp.lean) |
@@ -41,6 +42,12 @@ the rounding of the exact sum.
 `hypotf` computes `sqrt(x*x + y*y)` in binary64. The squares are exact there, and the sum and the root
 keep the order of their arguments. So the root lies on the correct side of every midpoint of binary32
 or is that midpoint. Only then the exact sum decides.
+
+`powf` computes `e^(y ln|x|)` in binary64 with an error below 2⁻⁴² of the result, and rounds both ends
+of that interval. If they differ, it first tests with integers whether `x^y` is exactly the midpoint,
+which happens (`tie_iff` proves the test right in both directions), and else compares logarithms of
+growing precision. `powf_correct` is about `x > 0`, `powf_negative` about `x < 0` with an integer `y`,
+and `powf_special` gives the result for every other pair.
 
 `cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing
