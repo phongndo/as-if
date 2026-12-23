@@ -189,6 +189,17 @@ import AsIf.MathCore.NormcdfInvReject
 import AsIf.MathCore.SeluLine
 import AsIf.MathCore.SeluReject
 import AsIf.MathCore.SeluTable
+import AsIf.MathCore.DawsnFit
+import AsIf.MathCore.DawsnReject
+import AsIf.MathCore.Log1pAll
+import AsIf.MathCore.Log1pReject
+import AsIf.MathCore.Log2p1All
+import AsIf.MathCore.Log2p1Reject
+import AsIf.MathCore.Log2p1SmallNear
+import AsIf.MathCore.LogerfcAll
+import AsIf.MathCore.LogerfcReject
+import AsIf.MathCore.LogerfcReject2
+import AsIf.MathCore.NormPdfReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
