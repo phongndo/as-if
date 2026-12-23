@@ -29,8 +29,10 @@ construct that it does not know. The translation is trusted, and guarded as for 
 
 A loop without a fixed number of steps takes a number `fuel` in Lean, and its function returns an
 `Option`. The theorem about such a function names a number of steps that suffices for the input, so
-the C function terminates and returns that result. Memory is the exception: a slow path that cannot
-allocate it stops the program.
+the C function terminates and returns that result. Memory is the exception. A slow path doubles its
+precision until it can decide, and no useful bound on that precision is proved. The model has
+unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lean. In C it is
+`size_t`, and the program stops when an allocation fails or before a size overflows.
 
 ## Shared parts
 

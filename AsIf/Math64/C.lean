@@ -88,8 +88,28 @@ def urem {w : Nat} (x y : BitVec w) : BitVec w := x % y
 def get {α : Type} [Inhabited α] {m : Nat} (t : List α) (i : BitVec m) : α := t.getD i.toNat default
 def set {α : Type} {m : Nat} (t : List α) (i : BitVec m) (x : α) : List α := t.set i.toNat x
 
-/-- Fresh memory of `n` zero limbs. The C function stops the program if there is none. -/
-def limbs (n : W) : List W64 := List.replicate n.toNat 0#64
+/-! Sizes. A number of limbs or of steps is a natural number here and `size_t` in C, where the
+program stops before one overflows, as it does when it finds no memory. So this model describes a
+machine with unbounded memory. -/
+
+def nth {α : Type} [Inhabited α] (t : List α) (i : Nat) : α := t.getD i default
+def setNth {α : Type} (t : List α) (i : Nat) (x : α) : List α := t.set i x
+
+/-- Fresh memory of `n` zero limbs. -/
+def limbs (n : Nat) : List W64 := List.replicate n 0#64
+
+/-- The number that an array of limbs holds, least limb first. -/
+def big : List W64 → Nat
+  | [] => 0
+  | x::l => x.toNat + 2^64 * big l
+
+/-- The `n` low limbs of a number. -/
+def ofBig : Nat → Nat → List W64
+  | 0, _ => []
+  | n+1, v => BitVec.ofNat 64 v :: ofBig n (v / 2^64)
+
+/-- `asif_m64_div_size(r, n, d)`: divide the number in the `n` limbs of `r` by a size. -/
+def divSize (r : List W64) (n d : Nat) : List W64 := ofBig n (big (r.take n) / d) ++ r.drop n
 
 /-! Loops without a fixed number of steps. `none` means that `fuel` steps were not enough. The
 theorems about such a function name a number of steps that suffices, for every input. -/

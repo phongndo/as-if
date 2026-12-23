@@ -17,9 +17,19 @@ static inline double asif_m64_u2d(uint64_t u) { double x; memcpy(&x, &u, 8); ret
 static inline uint32_t asif_m64_f2u(float x) { uint32_t u; memcpy(&u, &x, 4); return u; }
 static inline float asif_m64_u2f(uint32_t u) { float x; memcpy(&x, &u, 4); return x; }
 
+/* A number of limbs or of steps. No size here exceeds 64 times the argument of asif_m64_more, so
+ * none overflows. */
+typedef size_t asif_m64_size;
+
+/* Twice the size. A program that asks for this much memory stops here. */
+static inline asif_m64_size asif_m64_more(asif_m64_size n) {
+    if (n > SIZE_MAX / 1024) abort();
+    return 2 * n;
+}
+
 /* Zeroed memory for n limbs. A program without memory stops here. */
-static inline uint64_t *asif_m64_limbs(int n) {
-    uint64_t *p = (uint64_t *)calloc((size_t)n, sizeof *p);
+static inline uint64_t *asif_m64_limbs(asif_m64_size n) {
+    uint64_t *p = (uint64_t *)calloc(n, sizeof *p);
     if (!p) abort();
     return p;
 }

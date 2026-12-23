@@ -13,6 +13,10 @@ Rules for the C code, which the translation checks:
   variable that no other argument of the call names. Other pointers without `const` only
   return a value.
 - `asif_m64_limbs(n)` returns `n` zero limbs, and `asif_m64_free` ends their use.
+- `asif_m64_size` counts limbs and steps. It is `size_t` in C and a natural number in Lean, so the
+  model has unbounded memory. `asif_m64_more(n)` is `2*n`, and stops the program in C before a size
+  can overflow. A difference of sizes is never negative. `asif_m64_div_size` divides limbs by a size.
+  Its C code is `asif_m64_div_limb`, and a theorem says that both agree for a size below 2^64.
 - `while` and `for (T s = a;; s = b)` have no bound. The function that holds one, and each that calls
   such a function, takes `fuel` and returns an `Option`. Such a call must be a whole right side,
   a whole initializer or a whole `return` value.
@@ -44,7 +48,8 @@ base.WIDTH |= base.UNSIGNED | base.SIGNED
 WIDTH, SIGNED = base.WIDTH, base.SIGNED
 SAME = {"asif_m64_d2u", "asif_m64_u2d", "asif_m64_f2u", "asif_m64_u2f"}
 MEMORY, FREE = "asif_m64_limbs", "asif_m64_free"
-PRIMITIVE = SAME | {MEMORY, FREE}
+SIZE, MORE, BY_SIZE = "asif_m64_size", "asif_m64_more", "asif_m64_div_size"
+PRIMITIVE = SAME | {MEMORY, FREE, MORE, BY_SIZE}
 LIBRARY = {
     "fma": "dfma", "sqrt": "dsqrt", "fabs": "dabs", "rint": "drint", "nearbyint": "drint",
     "floor": "dfloor", "trunc": "dtrunc", "fmaf": "fmaf", "sqrtf": "sqrtf", "fabsf": "fabsf",
@@ -61,6 +66,11 @@ def double_word(text):
 
 def plain(t):
     return re.sub(r"\b(const|restrict|struct)\b\s*", "", t).strip()
+
+
+def is_size(node):
+    """A literal has the type `int` before the cast that this looks through."""
+    return plain(node["type"]["qualType"]) == SIZE
 
 
 def is_limbs(t):
@@ -108,6 +118,8 @@ class Function(base.Function):
             return "W64"
         if c in WIDTH:
             return WORD[WIDTH[c]]
+        if c == SIZE:
+            return "Nat"
         if c in self.core.structs:
             return self.core.structs[c]
         found = re.fullmatch(r"(.*?) ?(?:\*|\[\d*\])", c)
@@ -121,7 +133,56 @@ class Function(base.Function):
 
     # Expressions
 
+    def size(self, node, pre):
+        """A natural number."""
+        while node["kind"] == "ParenExpr" or (
+            node["kind"] == "ImplicitCastExpr" and node["castKind"] in ("LValueToRValue", "NoOp")
+        ):
+            node = kids(node)[0]
+        kind = node["kind"]
+        if kind in ("ImplicitCastExpr", "CStyleCastExpr") and node["castKind"] == "IntegralCast":
+            inner = kids(node)[0]
+            if self.sized(inner):
+                return self.size(inner, pre)
+            if strip(inner)["kind"] == "IntegerLiteral":
+                return str(int(strip(inner)["value"]))
+            if ctype(inner) not in base.UNSIGNED:
+                fail(node, "signed number as a size")
+            return f"{self.expr(inner, pre)}.toNat"
+        if kind == "IntegerLiteral":
+            return str(int(node["value"]))
+        if kind == "DeclRefExpr" and is_size(node):
+            return name(node["referencedDecl"]["name"])
+        if kind == "CallExpr" and self.callee(node) == MORE:
+            return f"(2 * {self.size(kids(node)[1], pre)})"
+        if kind == "BinaryOperator" and node["opcode"] in ("+", "-", "*", "/", "%"):
+            a, b = (self.size(c, pre) for c in kids(node))
+            return f"({a} {node['opcode']} {b})"
+        fail(node, "size")
+
+    def sized(self, node):
+        """Whether an expression is a size: it reads one, outside of any index or argument."""
+        kind = node["kind"]
+        if kind == "DeclRefExpr":
+            return is_size(node)
+        if kind == "CallExpr":
+            return self.callee(node) == MORE
+        if kind == "CStyleCastExpr":
+            return is_size(node)
+        if kind in ("ParenExpr", "ImplicitCastExpr"):
+            return self.sized(kids(node)[0])
+        if kind == "BinaryOperator" and node["opcode"] in ("+", "-", "*", "/", "%"):
+            return any(self.sized(c) for c in kids(node))
+        return False
+
     def compare(self, op, a, b, pre):
+        if self.sized(a) or self.sized(b):
+            x, y = self.size(a, pre), self.size(b, pre)
+            if op in ("==", "!="):
+                return f"({x} {op} {y})"
+            if op in (">", ">="):
+                x, y, op = y, x, {">": "<", ">=": "<="}[op]
+            return f"(Nat.{'blt' if op == '<' else 'ble'} {x} {y})"
         t = ctype(a)
         if t == "double" and ctype(b) == "double":
             x, y = self.expr(a, pre), self.expr(b, pre)
@@ -136,7 +197,13 @@ class Function(base.Function):
         if fn in SAME:
             return self.expr(args[0], pre), []
         if fn == MEMORY:
-            return f"(limbs {self.expr(args[0], pre)})", []
+            return f"(limbs {self.size(args[0], pre)})", []
+        if fn == BY_SIZE:
+            r = strip(args[0])
+            if r["kind"] != "DeclRefExpr":
+                fail(r, "pointer argument")
+            v = name(r["referencedDecl"]["name"])
+            return f"(divSize {v} {self.size(args[1], pre)} {self.size(args[2], pre)})", [v]
         short = fn.removeprefix("__builtin_")
         if short in LIBRARY:
             return f"({LIBRARY[short]} {' '.join(self.expr(a, pre) for a in args)})", []
@@ -168,7 +235,7 @@ class Function(base.Function):
                         fail(a, "array argument")
                     if s["referencedDecl"]["name"] not in {q["name"] for q in self.core.tables}:
                         seen.append(("in", s["referencedDecl"]["name"]))
-                given.append(self.expr(a, pre))
+                given.append(self.size(a, pre) if plain(t) == SIZE else self.expr(a, pre))
         written = [v for v in seen if isinstance(v, str)]
         read = {v[1] for v in seen if not isinstance(v, str)}
         if len(set(written)) != len(written) or read & set(written):
@@ -182,8 +249,12 @@ class Function(base.Function):
             return f"0x{double_word(node['value']):016x}#64"
         if kind == "CallExpr" and self.is_partial(node):
             fail(node, "a call without a bound inside an expression")
+        if self.sized(node):
+            fail(node, "size among machine integers")
         if kind == "ArraySubscriptExpr":
             table, index = kids(node)
+            if self.sized(index):
+                return f"(nth {self.expr(table, pre)} {self.size(index, pre)})"
             return f"(get {self.expr(table, pre)} {self.expr(index, pre)})"
         if kind == "InitListExpr":
             t = plain(node["type"]["qualType"])
@@ -198,6 +269,8 @@ class Function(base.Function):
     def cast(self, node, pre):
         inner = kids(node)[0]
         to, of, kind = ctype(node), ctype(inner), node["castKind"]
+        if self.sized(node):
+            fail(node, "size as a machine integer")
         if kind == "IntegralCast" and strip(inner)["kind"] == "IntegerLiteral":
             # A literal is not negative, so any wider type keeps its value.
             v = int(strip(inner)["value"])
@@ -248,6 +321,8 @@ class Function(base.Function):
             table, index = map(strip, kids(target))
             if table["kind"] == "DeclRefExpr":
                 v, pre = name(table["referencedDecl"]["name"]), []
+                if self.sized(index):
+                    return f"let {v} := setNth {v} {self.size(index, pre)} {value}"
                 i = self.expr(index, pre)
                 if pre:
                     fail(node, "index")
@@ -259,8 +334,33 @@ class Function(base.Function):
         kind = node["kind"]
         if kind == "CallExpr" and self.callee(node) == FREE:
             return []
+        if kind == "CallExpr" and self.callee(node) == BY_SIZE:
+            pre = []
+            term, outs = self.call(node, pre)
+            return [*pre, f"let {outs[0]} := {term}"]
+        if kind == "DeclStmt" and any(is_size(d) for d in kids(node)):
+            if len(kids(node)) != 1 or not kids(kids(node)[0]):
+                fail(node, "declaration of a size")
+            d, pre = kids(node)[0], []
+            value = self.size(kids(d)[0], pre)
+            return [*pre, f"let {name(d['name'])} : Nat := {value}"]
+        if kind in ("BinaryOperator", "CompoundAssignOperator", "UnaryOperator") and (
+            node["opcode"].endswith("=") or node["opcode"] in ("++", "--")
+        ) and is_size(strip(kids(node)[0])):  # fmt: skip
+            v, pre = self.size(kids(node)[0], []), []
+            if node["opcode"] == "=":
+                return [*pre, f"let {v} := {self.size(kids(node)[1], pre)}"]
+            other = "1" if kind == "UnaryOperator" else self.size(kids(node)[1], pre)
+            return [*pre, f"let {v} := ({v} {node['opcode'][0]} {other})"]
         if self.binding(node):
             return None
+        if kind == "CallExpr" and self.callee(node) in self.core.functions:
+            if self.core.functions[self.callee(node)].result != "void":
+                pre = []
+                term, outs = self.call(node, pre)
+                if not outs:
+                    fail(node, "call without effect")
+                return [*pre, f"let {pack(['_', *outs])} := {term}"]
         if kind == "DeclStmt":
             lines = []
             for d in kids(node):
@@ -355,7 +455,7 @@ class Function(base.Function):
         v = name(var["name"])
         if self.writes(body):
             fail(node, "endless loop that writes")
-        first = self.expr(kids(var)[0], [])
+        first = (self.size if is_size(var) else self.expr)(kids(var)[0], [])
         moved = self.simple(step)
         self.loop_depth += 1
         lines = self.block(self.body(body), lambda: ["some none"])
@@ -370,10 +470,35 @@ class Function(base.Function):
         ]
 
     def repeat(self, node, tail, rest):
-        """A counted loop may count with any integer type of 32 bits."""
         if self.unbounded(kids(node)[-1]):
             fail(node, "unbounded loop inside a loop")
-        return super().repeat(node, tail, rest)
+        init = kids(node)[0]
+        if init["kind"] != "DeclStmt" or not is_size(kids(init)[0]):
+            return super().repeat(node, tail, rest)
+        # `for (asif_m64_size i = a; i < b; i++)`
+        _, test, step, body = kids(node)
+        var = kids(init)[0]
+        a, b = kids(test)
+        counts = (
+            test["opcode"] == "<" and is_size(strip(a)) and step.get("opcode") == "++"
+            and strip(a)["referencedDecl"]["name"] == var["name"]
+            and strip(kids(step)[0])["referencedDecl"]["name"] == var["name"]
+        )  # fmt: skip
+        changed = self.writes(body, [var["name"]])
+        if not counts or self.returns(body)[0] or var["name"] in self.writes(body):
+            fail(node, "loop")
+        read = set(re.findall(r"[\w«»]+", self.size(b, [])))
+        if read & set(changed):
+            fail(node, "loop with a moving end")
+        first, last = self.size(kids(var)[0], []), self.size(b, [])
+        i, end = name(var["name"]), lambda: [pack(changed)]
+        return [
+            f"let {pack(changed)} := loop (fun k {pack(changed)} =>",
+            *base.indent([f"let {i} : Nat := {'k' if first == '0' else f'({first} + k)'}",
+                          *self.block(self.body(body), end)], 2),
+            f"  ) {last if first == '0' else f'({last} - {first})'} {pack(changed)}",
+            *self.block(tail, rest),
+        ]  # fmt: skip
 
     def while_loop(self, node, tail, rest):
         if self.loop_depth:

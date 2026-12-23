@@ -1,5 +1,6 @@
 import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Fmaf
+import AsIf.Math64.Source.Limbs
 
 /-! Written by `tests/oracle/lean_core64.py`. Do not edit. -/
 
