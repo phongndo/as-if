@@ -4,6 +4,7 @@ import copy
 import itertools
 import re
 import unittest
+import zlib
 
 import xla_sorts_evidence as study
 
@@ -122,12 +123,12 @@ class Sessions(unittest.TestCase):
             )
 
     def test_another_version(self):
-        for name in study.SESSIONS:
+        for name, (_, card, _) in study.SESSIONS.items():
             for key, value in {
                 "jaxlib": "0.12.1",
                 "jax": "0.12.1",
                 "source": "0" * 64,
-                "device": "NVIDIA L4",
+                "device": study.DEVICE["t4" if card == "l4" else "l4"],
                 "platform": "cpu",
                 "XLA_FLAGS": "--xla_x=1",
             }.items():
@@ -142,7 +143,7 @@ class Sessions(unittest.TestCase):
             study.verify("release", "t4", "0.12.1", self.files["xla-sorts-release-t4"])
 
     def test_a_changed_expectation(self):
-        """Another expected word, or another word for inputs that both sessions had."""
+        """Another expected word, or another word for inputs that two sessions had."""
         for name in study.SESSIONS:
             for part, _, c in self.cases(name):
                 size = c["size"] if "size" in c else c["log2n"]
@@ -155,11 +156,12 @@ class Sessions(unittest.TestCase):
                     want[order] = "0" * 64
                 with self.assertRaisesRegex(study.Refused, "other words|verdict"):
                     study.judge(session, self.results[name])
-        one, two = (copy.deepcopy(s["expect"]) for s in self.opened.values())
-        self.assertLess(len(study.same_words([one, two])), len(one) + len(two))
-        two["lex2i/22"]["want"]["gpu"] = "0" * 64
-        with self.assertRaisesRegex(study.Refused, "another session"):
-            study.same_words([one, two])
+        for one, two in itertools.combinations(self.opened.values(), 2):
+            one, two = (copy.deepcopy(s["expect"]) for s in (one, two))
+            self.assertLess(len(study.same_words([one, two])), len(one) + len(two))
+            two["lex2i/22"]["want"]["gpu"] = "0" * 64
+            with self.assertRaisesRegex(study.Refused, "another session"):
+                study.same_words([one, two])
 
     def test_every_file_is_bound(self):
         """One other byte in any file that the result rests on."""
@@ -176,6 +178,42 @@ class Sessions(unittest.TestCase):
                     msg=member,
                 ):
                     self.verify(name, member, bytes(data))
+
+    def test_a_damaged_l4_archive(self):
+        """One other byte in the packed file, a short file, and files of the T4."""
+        name, other = "xla-sorts-main-l4", "xla-sorts-main-t4"
+        what = study.SESSIONS[name]
+        packed = (study.EVIDENCE / f"{name}.tar.gz").read_bytes()
+        study.verify(*what, study.unpack(packed))
+        broken = (OSError, EOFError, zlib.error, study.Refused)
+        for at in range(10, len(packed), len(packed) // 9):
+            data = bytearray(packed)
+            data[at] ^= 1
+            with self.assertRaises(broken, msg=str(at)):
+                study.verify(*what, study.unpack(bytes(data)))
+        with self.assertRaises(broken):
+            study.unpack(packed[:-9])
+        for member, data in self.files[other].items():
+            if data == self.files[name][member]:
+                continue  # both cards ran the same programs
+            with self.assertRaises((study.Refused, KeyError), msg=member):
+                self.verify(name, member, data)
+            files = {k: v for k, v in self.files[name].items() if k != member}
+            with self.assertRaisesRegex(study.Refused, "other files"):
+                study.verify(*what, files)
+        for card, files in (("t4", name), ("l4", other)):
+            with self.assertRaisesRegex(study.Refused, "another card"):
+                study.verify("main", card, what[2], self.files[files])
+
+    def test_a_transpose_by_hand_follows_the_table(self):
+        """On the L4 it sorts by radix exactly where the patch changes the shape."""
+        arms = self.opened["xla-sorts-main-l4"]["arms"]
+        paths = {(case, size, arm): path for _, case, size, arm, _, path in arms}
+        shapes = {at[:2] for at in paths if at[2] == "T"}
+        self.assertEqual(len(shapes), 19)
+        for at in shapes:
+            want = [1, 0] if (*at, "P") in paths else [0, 1]
+            self.assertEqual(paths[*at, "T"], want, at)
 
     def test_every_line_of_the_log_counts(self):
         for name, (kind, *_) in study.SESSIONS.items():
@@ -204,11 +242,12 @@ class Sessions(unittest.TestCase):
                 self.verify(name, "go.sh", b"cd /home/someone\n")
 
     def test_a_loss_is_named(self):
-        samples = copy.deepcopy(self.found["xla-sorts-main-t4"])
-        self.assertEqual(study.losses(samples), study.LOSSES)
-        at = "grad", "22", "P"
-        samples[at] = [5 * t for t in samples[at]]
-        self.assertEqual(study.losses(samples), study.LOSSES | {("grad", "22")})
+        for card, lost in study.LOSSES.items():
+            samples = copy.deepcopy(self.found[f"xla-sorts-main-{card}"])
+            self.assertEqual(study.losses(samples), lost)
+            at = "grad", "22", "P"
+            samples[at] = [5 * t for t in samples[at]]
+            self.assertEqual(study.losses(samples), lost | {("grad", "22")})
 
     def test_ratio(self):
         samples = {("c", "1", "M"): [6, 4, 5], ("c", "1", "P"): [2, 9, 2]}
@@ -219,7 +258,14 @@ class Sessions(unittest.TestCase):
         tables = study.tables(self.found)
         text = "\n\n".join(["# Title", *tables.values(), "It is 4.91 times faster."])
         study.check_document(text, self.found)
-        for old, new in (("| 4.91 |", "| 4.92 |"), ("4.91 times", "4.92 times")):
+        text += " Or 4.12 and 2.52 to 9.38 times."
+        study.check_document(text, self.found)
+        for old, new in (
+            ("| 4.91 |", "| 4.92 |"),
+            ("4.91 times", "4.92 times"),
+            ("Or 4.12", "Or 4.13"),
+            ("| 4.12 |", "| 4.13 |"),
+        ):
             self.assertIn(old, text)
             with self.assertRaises(study.Refused):
                 study.check_document(text.replace(old, new), self.found)
@@ -284,6 +330,12 @@ class Checks(unittest.TestCase):
             with self.assertRaises(study.Refused, msg=name):
                 study.judge_checks(self.record, self.sources)
             self.record[name] = old
+        for row in list(self.record["arms"]):
+            self.record["arms"].remove(row)
+            self.refused("an arm twice or missing")
+            self.record["arms"].append(self.record["arms"][0])
+            self.refused("other arms than planned")
+            self.record["arms"][-1] = row
         self.record["words"].pop()
         self.refused("two modes")
 

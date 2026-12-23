@@ -1,6 +1,6 @@
 """Check the changed passes of XLA over saved HLO, and write a record.
 
-usage: check.py OUT unpack            programs, plan and arms of the archived session
+usage: check.py OUT unpack            programs, plans and arms of the archived sessions
        check.py OUT run RECORD.json.gz
 OUT holds the programs of build.sh and the modules of inputs.py. The run needs NumPy
 and JAX, on the CPU. CUB's call is evaluated as what it stands for, a stable sort
@@ -8,7 +8,7 @@ by an integer key. The steps:
   driver    opt-main prints what the passes inside of the JAX nightly print
   words     every changed module gives NumPy's words, with the limits and without
   control   the unchanged modules do so too
-  arms      the arms of the archived session come out again
+  arms      the arms of the archived sessions come out again, on a T4 and an L4
   jax       the patch for JAX, see jax_check.py
   decline   a declined module keeps its text and its serialized bytes
   ordinary  so does a module without a sort and a scatter
@@ -28,7 +28,7 @@ HERE = Path(__file__).resolve().parent
 OUT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE
 LOG = OUT / "log"
 sys.path[:0] = [str(OUT / "session"), str(HERE), str(HERE.parent)]
-SESSION = "xla-sorts-main-t4"
+SESSIONS = {"session": "xla-sorts-main-t4", "session-l4": "xla-sorts-main-l4"}
 SMALL = {"12", "17", "9x8", "14x8", "11x64"}  # sizes for the defects
 LINE = r"^(\S+) changed=(\d) same_text=(\d) same_proto=(\d) verified=(\d)$"
 
@@ -36,12 +36,13 @@ LINE = r"^(\S+) changed=(\d) same_text=(\d) same_proto=(\d) verified=(\d)$"
 def unpack():
     import xla_sorts_evidence as study
 
-    for name, data in study.load(SESSION).items():
-        files = study.unpack(data) if name == "arms.tar.gz" else {name: data}
-        for path, content in files.items():
-            to = OUT / "session" / path
-            to.parent.mkdir(parents=True, exist_ok=True)
-            to.write_bytes(content)
+    for folder, session in SESSIONS.items():
+        for name, data in study.load(session).items():
+            files = study.unpack(data) if name == "arms.tar.gz" else {name: data}
+            for path, content in files.items():
+                to = OUT / folder / path
+                to.parent.mkdir(parents=True, exist_ok=True)
+                to.write_bytes(content)
 
 
 def run(program, card, mode, passes, files):
@@ -226,21 +227,28 @@ def driver():
 
 
 def arms(plan, folder):
-    """Rows of (case, size, arm, "equal", "declined" or "other"): the session's arms again.
+    """Rows of (card, case, size, arm, state): the arms of a session again.
 
-    The session came before the rule for few segments, so that one is declined now."""
+    itself    the passes write this arm with their own limits
+    by force  only without the limits
+    declined  they leave the module alone, the session came before that rule"""
     rows = []
     for c in plan["cases"]:
         source = folder / c["arms"]["M"]
         passes = passes_for(source)
-        for arm, mode in (("P", "auto"), ("F", "always")):
-            if arm in c["arms"]:
-                text = run("opt", plan["card"], mode, passes, [source])[1][source]
-                if text == (folder / c["arms"][arm]).read_text():
-                    state = "equal"
-                else:
-                    state = "declined" if text == source.read_text() else "other"
-                rows.append([c["case"], c["size"], arm, state])
+        for arm in sorted({"P", "F"} & set(c["arms"])):
+            want = (folder / c["arms"][arm]).read_text()
+            auto, always = (
+                run("opt", plan["card"], mode, passes, [source])[1][source]
+                for mode in ("auto", "always")
+            )
+            if auto == want:
+                state = "itself"
+            elif arm == "F" and always == want:
+                state = "by force"
+            else:
+                state = "declined" if auto == source.read_text() else "other"
+            rows.append([plan["card"], c["case"], c["size"], arm, state])
     return rows
 
 
@@ -343,10 +351,11 @@ def record():
     tell("control", [r for r in out["control"] if not r[-1]], out["control"])
     out["words"] = words("opt", files)
     tell("words", wrong_words(out["words"]), out["words"])
-    plan = json.loads((OUT / "session" / "plan.json").read_text())
-    out["arms"] = arms(plan, OUT / "session" / "arms")
-    tell("arms", [r for r in out["arms"] if r[-1] != "equal"], out["arms"])
-    out["memory"] = memory(plan, OUT / "session" / "arms")
+    plans = {f: json.loads((OUT / f / "plan.json").read_text()) for f in SESSIONS}
+    out["arms"] = [r for f in SESSIONS for r in arms(plans[f], OUT / f / "arms")]
+    bad = [r for r in out["arms"] if r[-1] not in ("itself", "by force")]
+    tell("arms", bad, out["arms"])
+    out["memory"] = memory(plans["session"], OUT / "session" / "arms")
     print("memory:", *out["memory"], flush=True)
     out["borders"] = borders()
     print("borders:", *out["borders"], flush=True)

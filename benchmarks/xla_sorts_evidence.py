@@ -19,6 +19,7 @@ xla_sorts/check.py. It names the SHA-256 of the patches and of the scripts.
 """
 
 import argparse
+import functools
 import getpass
 import gzip
 import hashlib
@@ -50,7 +51,7 @@ RELEASE = {
 RELEASE_SIZES = (17, 20, 22, 24)
 UNTIMED = {"D1m"}
 
-# Session 2, `main`: XLA main against the output of the changed passes. The plan
+# Sessions 2 and 3, `main`: XLA main against the output of the changed passes. The plan
 # in the archive lists the arms. Main sorts rows without stability, so its words
 # are its own order.
 FREE = {("rows", arm) for arm in "MJR"}
@@ -58,6 +59,7 @@ FREE = {("rows", arm) for arm in "MJR"}
 SESSIONS = {
     "xla-sorts-release-t4": ("release", "t4", "0.12.2"),
     "xla-sorts-main-t4": ("main", "t4", "0.12.3.dev20261222"),
+    "xla-sorts-main-l4": ("main", "l4", "0.12.3.dev20261222"),
 }
 MEMBERS = {
     "release": {"sorts.py", "expect.json"},
@@ -65,8 +67,8 @@ MEMBERS = {
 }
 RESULT = {"run.txt", "result.json.gz", "hlo.tar.gz"}
 COMMON = {"go.sh", "requirements.txt"}
-# The changed passes were slower than main here. They decline this shape since.
-LOSSES = {("major", "18x2")}
+# Where the changed passes were slower than main. They decline this shape since.
+LOSSES = {"t4": {("major", "18x2")}, "l4": set()}
 SOURCES = Path(__file__).resolve().parent / "xla_sorts"
 CHECKS = "xla-sorts-checks.json.gz"
 
@@ -287,11 +289,29 @@ def sessions():
     return {name: judge(session, session["result"]) for name, session in found.items()}
 
 
+@functools.cache
+def changed_arms():
+    """The arms of the changed passes in the archived plans, P as they are, F forced."""
+    found = set()
+    for card in LOSSES:
+        plan = json.loads(load(f"xla-sorts-main-{card}")["plan.json"])
+        for c in plan["cases"]:
+            found |= {(card, c["case"], c["size"], a) for a in c["arms"] if a in "PF"}
+    return found
+
+
 def recorded():
     """The record of the checks, and the SHA-256 of what is in the tree now."""
     record = json.loads(gzip.decompress((EVIDENCE / CHECKS).read_bytes()))
     files = [p for p in SOURCES.iterdir() if p.suffix in (".patch", ".py", ".cc")]
     return record, {p.name: digest(p.read_bytes()) for p in files}
+
+
+FORCED = {"itself", "by force"}  # below 2^17 the gradient needs no force
+
+
+def arm_states(record):
+    return {tuple(row[:4]): row[4] for row in record["arms"]}
 
 
 def judge_checks(record, sources):
@@ -313,12 +333,12 @@ def judge_checks(record, sources):
     for case, size, *_, verdict in words:
         want = "main's HLO" if case == "rowsD1" else "equal"
         require(verdict == want, f"{case} {size}: {verdict}")
-    arms = {tuple(row[:3]): row[3] for row in record["arms"]}
-    declined = {(*at, "P") for at in LOSSES}
-    require(declined <= set(arms), "the lost arm is not in the record")
-    for at, state in arms.items():
-        want = "declined" if at in declined else "equal"
-        require(state == want, f"{at}: {state}")
+    require(len(record["arms"]) == len(changed_arms()), "an arm twice or missing")
+    require(set(arm_states(record)) == changed_arms(), "other arms than planned")
+    for (card, *shape, arm), state in arm_states(record).items():
+        lost = tuple(shape) in LOSSES[card]
+        want = {"declined"} if lost else {"itself"} if arm == "P" else FORCED
+        require(state in want, f"{card} {shape} {arm}: {state}")
     require(record["ordinary"], "ordinary")
     for name, passes, *state in record["ordinary"]:
         require(state == [0, 1, 1, 1], f"{name} changed under {passes}")
@@ -394,6 +414,8 @@ def times_table(two):
     rows = []
     for name, *_, case in CASES:
         for size in ("17x8", "19x8") if case == "major" else ("20", "22"):
+            if (case, size, "P") not in two:
+                continue  # the L4 leaves 8 columns alone, columns_l4_table has them
             m, p = two[case, size, "M"], two[case, size, "P"]
             elements = "2^20" if size in ("20", "17x8") else "2^22"
             row = [name, elements, show_ms(m), middle_half(m), show_ms(p)]
@@ -407,30 +429,67 @@ def shape(size):
     return f"2^{n} x {columns}"
 
 
+def columns(samples, card):
+    """Each shape along `axis=0`: its names, its arm by radix, if the patch changes it."""
+    for case, size, arm in samples:
+        if case.startswith("major") and arm == "M":
+            patch = "P" if (case, size, "P") in samples else "F"
+            what = "`sort` i32" if case == "major" else "`argsort` f32"
+            acts = patch == "P" and (case, size) not in LOSSES[card]
+            yield case, size, what, patch, acts
+
+
 def columns_table(two):
     rows = []
-    for (case, size, arm), m in two.items():
-        if not case.startswith("major") or arm != "M":
-            continue
-        patch = "P" if (case, size, "P") in two else "F"
-        r = ratio(two, case, size, "M", patch)
-        assert r is not None
-        note = "declined" if patch == "F" or (case, size) in LOSSES else "changed"
-        what = "`sort` i32" if case == "major" else "`argsort` f32"
-        user = show_ms(two[case, size, "T"])
-        times = [show_ms(m), show_ms(two[case, size, patch]), user]
-        rows.append([what, shape(size), *times, factor(r), note])
+    for case, size, what, patch, acts in columns(two, "t4"):
+        times = [show_ms(two[case, size, arm]) for arm in ("M", patch, "T")]
+        r = cell(ratio(two, case, size, "M", patch))
+        rows.append([what, shape(size), *times, r, "changed" if acts else "declined"])
     head = ["`axis=0`", "shape", "main, ms", "radix, ms", "by hand, ms", "ratio"]
     return table([*head, "the patch now"], rows)
 
 
-def limit_table(two):
+def columns_l4_table(three):
+    """The changed shapes first, then those that XLA's table leaves on the network."""
+    rows = []
+    for case, size, what, patch, acts in columns(three, "l4"):
+        times = [show_ms(three[case, size, arm]) for arm in ("M", patch, "T")]
+        pairs = (("M", patch), ("M", "T"), ("T", patch))
+        ratios = [cell(ratio(three, case, size, a, b)) for a, b in pairs]
+        note = "changed" if acts else "left alone"
+        rows.append([what, shape(size), *times, *ratios, note])
+    rows.sort(key=lambda row: row[-1])
+    head = ["`axis=0`, L4", "shape", "main, ms", "radix, ms", "by hand, ms"]
+    return table(
+        [*head, "main / radix", "main / by hand", "by hand / radix", "the patch"], rows
+    )
+
+
+def l4_table(three):
+    sizes = ("17", "18", "20", "22", "24")
+    rows = [
+        [name, *(cell(ratio(three, case, s, "M", "P")) for s in sizes)]
+        for name, *_, case in CASES
+        if case != "major"
+    ]
+    return table(["L4, main to changed passes", *(f"2^{s}" for s in sizes)], rows)
+
+
+def limit_table(record, two, three):
+    """Small sizes. "By force": the patch leaves this size alone."""
+    states = arm_states(record)
     rows = []
     for name, *_, case in CASES:
-        if (case, "15", "F") in two:
-            pairs = (("15", "F"), ("16", "F"), ("17", "P"))
-            rows.append([name, *(cell(ratio(two, case, s, "M", a)) for s, a in pairs)])
-    return table(["radix by force below 2^17", "2^15", "2^16", "2^17"], rows)
+        for card, samples in (("t4", two), ("l4", three)):
+            row = [name, card.upper()]
+            for size in ("15", "16", "17", "18"):
+                arm = "P" if (case, size, "P") in samples else "F"
+                r = cell(ratio(samples, case, size, "M", arm))
+                forced = states.get((card, case, size, arm)) == "by force"
+                row.append(f"{r}, by force" if forced else r)
+            if (case, "15", "F") in samples:
+                rows.append(row)
+    return table(["network to radix", "card", "2^15", "2^16", "2^17", "2^18"], rows)
 
 
 USER = [
@@ -455,13 +514,15 @@ def user_table(one):
     return table(["case", "a user writes", *(f"2^{s}" for s in RELEASE_SIZES)], rows)
 
 
-def rows_table(one, two):
+def rows_table(one, two, three):
     pairs = [
         ("first: release to one number at a time", one, "D0", "D1"),
         ("first: release to rows", one, "D0", "D2"),
         ("first: one number at a time to rows", one, "D1", "D2"),
         ("second: main to changed passes", two, "M", "P"),
         ("second: the release's form to main, both by main", two, "R", "M"),
+        ("L4: main to changed passes", three, "M", "P"),
+        ("L4: the release's form to main, both by main", three, "R", "M"),
     ]
     rows = [
         [name, *(cell(ratio(samples, "rows", str(s), a, b)) for s in RELEASE_SIZES)]
@@ -475,6 +536,7 @@ def checks_table(record):
     free = sum(row[-1] != "equal" for row in words)
     jax, wrong = (record[k]["rows"] for k in ("jax", "jax, wrong order"))
     defects = len(record["defects"])
+    arms, lost = record["arms"], sum(map(len, LOSSES.values()))
     right = [
         (
             "the driver prints what the nightly's own passes print",
@@ -483,8 +545,8 @@ def checks_table(record):
         ("the unchanged modules give NumPy's words", len(record["control"])),
         ("the changed ones do, with the limits and without", len(words) - free),
         ("scatters of single numbers keep main's text", free),
-        ("the arms of the second session come out again", len(record["arms"]) - 1),
-        ("the arm that lost is declined now", len(LOSSES)),
+        ("the arms timed on the T4 and the L4 come out again", len(arms) - lost),
+        ("the arm that lost is declined now", lost),
         ("the decline rules, from both sides", len(record["decline"])),
         ("modules without sort and scatter stay the same", len(record["ordinary"])),
         ("the patch for JAX gives NumPy's words", len(jax)),
@@ -522,7 +584,9 @@ def borders_table(record):
 
 
 def tables(found):
-    one, two = found["xla-sorts-release-t4"], found["xla-sorts-main-t4"]
+    one, two, three = (
+        found[f"xla-sorts-{n}"] for n in ("release-t4", "main-t4", "main-l4")
+    )
     record, _ = recorded()
     return {
         "checks": checks_table(record),
@@ -531,9 +595,12 @@ def tables(found):
         "ratios": main_table(one, two),
         "times": times_table(two),
         "columns": columns_table(two),
-        "limit": limit_table(two),
+        "l4": l4_table(three),
+        "l4times": times_table(three),
+        "l4columns": columns_l4_table(three),
+        "limit": limit_table(record, two, three),
         "user": user_table(one),
-        "rows": rows_table(one, two),
+        "rows": rows_table(one, two, three),
     }
 
 
@@ -553,8 +620,10 @@ def check_document(text, found):
         require(text.count(t) == 1, f"the table {name} is not the computed one")
         text = text.replace(t, "")
         known |= set(re.findall(r"\d+\.\d+", t))
-    for number in re.findall(r"(\d+(?:\.\d+)?) times", text):
-        require(number in known, f"{number} times is in no table")
+    number = r"\d+(?:\.\d+)?"
+    for part in re.findall(rf"((?:{number}(?:, | and | to ))*{number}) times", text):
+        for n in re.findall(number, part):
+            require(n in known, f"{n} times is in no table")
 
 
 def save(name, programs, plan, result):
@@ -597,10 +666,12 @@ def main():
         print(
             f"{name}: {DEVICE[card]}, JAX {version}, {len(samples)} arms, {n:,} samples"
         )
-    lost = losses(found["xla-sorts-main-t4"])
-    require(lost == LOSSES, f"slower than main: {sorted(lost)}")
+    for card, want in LOSSES.items():
+        lost = losses(found[f"xla-sorts-main-{card}"])
+        require(lost == want, f"slower than main, {card}: {sorted(lost)}")
+        names = ", ".join(f"{c} {shape(s)}" for c, s in sorted(lost)) or "none"
+        print(f"slower than main on the {DEVICE[card]}: {names}")
     judge_checks(*recorded())
-    print("slower than main:", ", ".join(f"{c} {shape(s)}" for c, s in sorted(lost)))
     if args.show:
         for name, t in tables(found).items():
             print(f"\n{name}\n\n{t}")
