@@ -21,7 +21,7 @@ from trial import Buffer, Session, digest
 BUILD = Path("build/r-dist")
 HOME = BUILD / "R-4.6.2"
 SOURCE = Path(__file__).with_name("r_dist")
-SEEDS = (1, 2, 3)
+SEEDS = (11, 29, 47)
 TARGETS = ("v1", "v3")
 ALTS = ("", "-alt")
 

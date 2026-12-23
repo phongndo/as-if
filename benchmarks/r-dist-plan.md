@@ -61,6 +61,10 @@ without looking at a time. The archive counts the repeated parts.
 - **Expected losses**: none over 5%. For fewer than about 20 rows the call itself costs more than the
   sums, so the gain there is close to 1.
 - What blocks stays blocked until it is explained, with a new plan and new sessions.
+- **Repeated sessions, added 2026-12-23.** Two sessions at `9837c8a2` ran to their end on 2026-12-23 and cannot be archived: the driver
+  took the seeds 1, 2 and 3, and [record.py](record.py) accepts only 11, 29 and 47, so that nobody can choose seeds. Our unit
+  tests had replaced the function that checks this. They now call it. We had seen the ratios before we repeated the sessions. No
+  comparison was below 0.97, and no rule, case or limit has changed. If the new sessions block, they count, not the old ones.
 - Comparisons in which either arm differs by more than 1.25 times between its twelve cells
   are listed, whichever arm it favors.
 

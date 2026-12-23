@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import io
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest import mock
 
 import r_dist
 import r_dist_evidence as reader
+import record
 from r_dist import ALTS, CASES, DECLINED, PARTS, SEEDS, TARGETS, plan
 
 RUNS = len(TARGETS) * len(ALTS) * len(SEEDS) * len(CASES)
@@ -95,6 +97,42 @@ class Parts(unittest.TestCase):
         for part in (None, *range(PARTS)):
             want = [key for _, _, key in reader.schedule(part)]
             self.assertEqual(driven(part), want)
+
+    def test_the_archive_takes_the_names_and_seeds(self):
+        """The first sessions had seeds that record.py refuses, found only after the timing."""
+        for _, seed, key in reader.schedule(0):
+            arms = key.rsplit("-s", 1)[0].rsplit("-vs-", 1)
+            arms[0] = arms[0].rsplit("-", 1)[1]
+            rng, rows = random.Random(f"{seed}:{key}"), []
+            for block in range(30):
+                order = [0, 1]
+                rng.shuffle(order)
+                rows.append(
+                    {
+                        "block": str(block),
+                        "baseline_ns": str(400 + block),
+                        "candidate_ns": str(100 + block),
+                        "baseline_hash": "0" * 64,
+                        "candidate_hash": "0" * 64,
+                        "first": arms[order[0]],
+                        "repetitions": "1",
+                    }
+                )
+            stats = {
+                "input_sha256": "1" * 64,
+                "output_sha256": "0" * 64,
+                "baseline_ns_per_unit": 414.5,
+                "candidate_ns_per_unit": 114.5,
+                "units": 1,
+                "repetitions": 1,
+                "seed": seed,
+                **record.summarize(rows),
+            }
+            record.comparison(key, stats, rows)
+            with self.assertRaises(ValueError):
+                old = key.rsplit("-s", 1)[0] + "-s1"
+                record.comparison(old, stats | {"seed": 1}, rows)
+        self.assertEqual(set(SEEDS), {11, 29, 47})
 
     def test_reader_takes_whole_sessions_only(self):
         good = {cpu: session(cpu) for cpu in reader.CPUS}
