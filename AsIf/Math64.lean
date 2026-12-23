@@ -18,6 +18,7 @@ import AsIf.Math64.PowfNear
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt
 import AsIf.Math64.Trace
+import AsIf.Math64.TrigReduce
 import AsIf.Math64.TrigSide
 import AsIf.Math64.Wide
 import AsIf.Math64.Widen

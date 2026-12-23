@@ -33,6 +33,7 @@ import AsIfReal.Math64.Rsqrt
 import AsIfReal.Math64.SineCore
 import AsIfReal.Math64.SinePoly
 import AsIfReal.Math64.SineTable
+import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSeries
 import AsIfReal.Math64.TrigSide
 
