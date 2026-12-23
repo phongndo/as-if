@@ -7,6 +7,7 @@ import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
+import AsIf.Math64.Source.TrigSide
 import AsIf.Math64.Source.Wide
 
 /-! Written by `tests/oracle/lean_core64.py`. Do not edit. -/
