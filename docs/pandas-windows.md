@@ -1,0 +1,51 @@
+# Windows in each group in pandas
+
+`groupby(...).rolling` in pandas becomes faster by 1.2 times for a few long groups and by 17 times for many short ones, with the same bits. For the most common use, 500 stocks with five years of days, it is 1.7 times for a mean of 20 days
+and only 1.2 times for a window of `"30D"`. These numbers are from screens on one machine, not from official sessions. With 1 to 3 groups almost nothing is gained.
+
+[Functions](../benchmarks/pandas/grouped_windows.py) ·
+[Tests](../tests/pandas_windows.py) ·
+[Plan](../benchmarks/pandas-windows-plan.md)
+
+`df.groupby("store")["sales"].rolling(4).mean()` first finds out, for every row, where its window starts and ends. pandas 3.1.2 does that in a Python loop:
+for each group it creates an indexer object and about ten small arrays. With several columns it does all of it again for each. The loop over the windows, in Cython, then runs once per column over all
+groups. With many small groups most of the time goes into the bounds.
+
+But the windows of a group are those of one long column, moved by the start of the group and cut at its edges. So a few operations on whole arrays give the bounds of all groups:
+
+```python
+end = np.arange(1, rows + 1)
+start = np.maximum(end - window, np.repeat(starts, sizes))
+```
+
+**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/pandas-windows-plan.md) is fixed: one thread, one version of pandas.
+
+## What changes
+
+- **Windows of a number of rows, `expanding` and `ewm`**: no loop over groups.
+- **Windows of a time**, such as `"30D"`: pandas' own function still runs once for each group, but without an indexer and its arrays. These gain less. Much of their time goes into sorting the times for the index of the result.
+- **The test that times rise or fall in each group** compares neighbours in one pass.
+- **Several columns** share the bounds.
+
+The old function still runs for a user's own indexer, for a category without rows (it raises an `IndexError` there, which is kept), for missing times, and if times both rise and fall in one group. So all errors
+come from the old code.
+
+The compiled loops get the same bounds as before, so every word of the result is the same. In pandas this would be a change of two methods, `GroupByIndexer.get_window_bounds` and
+`RollingGroupBy._validate_datetimelike_monotonic`, without new Cython.
+
+## Tests
+
+`tests/pandas_windows.py` runs random calls with pandas as installed and with the new functions in one process, and compares everything a caller can see: bytes of the values, types, codes and levels of the index, names, columns, `attrs`,
+flags, warnings with their lines, and exceptions with their text and cause. The calls mix one and two keys, categories with and without rows, missing keys, `sort`, `dropna`, `observed`, `as_index`, levels,
+equal labels, windows of rows and times, `min_periods`, `center`, `closed`, `on`, time zones and units, missing and falling times, users' indexers, and 24 ways to end the call. One of these asks the same indexer twice, with
+another `min_periods`. `--defects` plants 24 errors, one at a time, and each must be found.
+
+These are samples, not a proof for all inputs.
+
+## Limits
+
+- With few large groups nearly all time goes into the loop over the windows, and nothing is gained.
+- Rows that are not in group order, for example sorted by date, gain less than the same rows in group order. The largest part of what remains there is the index of the result: pandas hashes and sorts the row labels to build it.
+  Numbering the groups and taking the rows into group order come next. `pandas_windows.py --today` prints the shares.
+- The new functions are put in place of two methods from outside. A patch of pandas would not need the counters that the tests use.
+- One machine and one version of pandas.

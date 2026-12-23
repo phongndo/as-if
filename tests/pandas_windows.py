@@ -1,0 +1,380 @@
+"""Compare groupby(...).rolling, expanding and ewm with and without
+benchmarks/pandas/grouped_windows.py on random calls.
+
+Run with build/pandas/venv/bin/python after benchmarks/pandas/build.sh. Every
+call runs twice in one process, with pandas as installed and with the new functions.
+Compared are the bytes of the values, types, the index with its codes, levels and names,
+columns, attrs, flags, every warning with its line, and every exception with its text and
+cause. --defects plants an error at a time in the new functions, and each must be found.
+"""
+
+import argparse
+import collections
+import importlib.util
+import random
+import subprocess
+import sys
+import tempfile
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from pandas.api.indexers import (
+    BaseIndexer,
+    FixedForwardWindowIndexer,
+    VariableOffsetWindowIndexer,
+)
+
+SOURCE = Path(__file__).resolve().parents[1] / "benchmarks/pandas/grouped_windows.py"
+
+
+class Mine(BaseIndexer):
+    """A user's indexer."""
+
+    def get_window_bounds(
+        self, num_values=0, min_periods=None, center=None, closed=None, step=None
+    ):
+        end = np.arange(1, num_values + 1, dtype=np.int64)
+        return np.maximum(end - self.window_size - (end % 2), 0), end
+
+
+def keys(g, r, n):
+    """A column to group by, with its order."""
+    count = r.choice([1, 2, 3, 5, 10, 40])
+    k = g.integers(0, count, n)
+    if r.random() < 0.4:
+        k = np.sort(k)
+    kind = r.choice(["int", "int", "str", "nan", "cat", "cat", "bool", "date", "big"])
+    names = [f"g{v}" for v in k]
+    if kind == "str":
+        return k, pd.Series(names, dtype=r.choice(["object", "str"]))
+    if kind == "nan":
+        return k, pd.Series(np.where(k == 0, np.nan, k.astype(float)))
+    if kind == "cat":  # some rows without a category, some categories without a row
+        some = [f"g{v}" for v in range(count + r.choice([0, 0, 2])) if v % 4 != 3]
+        names = [None if v % 4 == 3 else f"g{v}" for v in k]
+        return k, pd.Series(pd.Categorical(names, some, ordered=r.random() < 0.5))
+    if kind == "bool":
+        return k, pd.Series(k % 2 == 0)
+    if kind == "date":
+        return k, pd.Series(pd.Timestamp("2020-01-01") + pd.to_timedelta(k, unit="D"))
+    return k, pd.Series(k * 10**17 if kind == "big" else k)
+
+
+def numbers(g, r, n):
+    normal = g.normal(size=n)
+    kind = r.randrange(8)
+    if kind == 0:
+        return g.integers(-5, 5, n)
+    if kind == 1:
+        return normal * 10.0 ** g.integers(-9, 9, n)
+    if kind in (2, 3):
+        return np.where(g.random(n) < 0.2, (np.nan, np.inf)[kind - 2], normal)
+    if kind == 4:
+        return normal.astype("f4")
+    if kind == 5:
+        return pd.array([None if q < 0.2 else int(q * 9) for q in g.random(n)], "Int64")
+    return g.random(n) < 0.5 if kind == 6 else np.round(g.random(n), 1)
+
+
+def times(g, r, k):
+    """A column of times: rising in each group, or in a way that pandas has to refuse."""
+    n = len(k)
+    t = g.integers(0, 40, n) * r.choice([1, 21600, 86400])
+    how = r.choice(["within", "within", "within", "global", "random", "down", "nat"])
+    if how == "global":
+        t = np.sort(t)
+    elif how != "random":
+        for u in np.unique(k):
+            rows = np.flatnonzero(k == u)
+            falls = how == "down" or (how == "within" and r.random() < 0.1)
+            t[rows] = np.sort(t[rows])[:: -1 if falls else 1]
+    when = pd.Series(pd.Timestamp("2021-03-20") + pd.to_timedelta(t, unit="s"))
+    when = when.dt.as_unit(r.choice(["s", "ms", "us", "ns"]))
+    if how == "nat" and n:
+        when.iloc[r.randrange(n)] = pd.NaT
+    if r.random() < 0.2:
+        zone = r.choice(["Europe/Berlin", "US/Pacific", "UTC"])
+        return when.dt.tz_localize("UTC").dt.tz_convert(zone)
+    return when - pd.Timestamp("2021-01-01") if r.random() < 0.1 else when
+
+
+def table(g, r):
+    n = r.choice([0, 1, 2, 5, 12, 30, 30, 80])
+    k, key = keys(g, r, n)
+    when = times(g, r, k)
+    d = pd.DataFrame(
+        {
+            "k": key,
+            "j": g.integers(0, 2, n),
+            "t": when,
+            "x": numbers(g, r, n),
+            "y": numbers(g, r, n),
+        }
+    )
+    kind = r.choice(["range", "range", "time", "time", "same", "multi", "str", "named"])
+    if kind == "time":
+        d.index = pd.Index(when, name=r.choice([None, "w"]))
+    elif kind == "same":
+        d.index = pd.Index(g.integers(0, 3, n), name="d")
+    elif kind == "multi":
+        two = [g.integers(0, 3, n), np.arange(n)]
+        d.index = pd.MultiIndex.from_arrays(two, names=["p", "q"])
+    elif kind == "str":
+        d.index = [f"r{i}" for i in range(n)]
+    elif kind == "named":
+        d.index = pd.RangeIndex(5, 5 + n, name="k2")
+    if r.random() < 0.2:
+        d.attrs["a"] = 1
+    return d, kind
+
+
+def groups(g, r, d, kind):
+    if kind == "multi" and r.random() < 0.3:
+        options = {"level": r.choice([0, "p", [0, 1]])}
+    elif r.random() < 0.1:
+        options = {"by": g.integers(0, 3, len(d))}
+    elif r.random() < 0.03:
+        options = {"by": pd.Grouper(key="t", freq="3D")}
+    else:
+        options = {"by": r.choice(["k", "k", "k", "j", ["k", "j"], ["j", "k"], ["k"]])}
+    for name, share in (("sort", 0.7), ("dropna", 0.6), ("observed", 0.5)):
+        options[name] = r.random() < share
+    if r.random() < 0.15:
+        options["as_index"] = False
+    if r.random() < 0.1:
+        options["group_keys"] = False
+    return options
+
+
+def windows(r, d, kind):
+    """The method of the grouped object and its arguments."""
+    what = r.choice(["rolling"] * 6 + ["expanding", "ewm"])
+    if what == "expanding":
+        return what, {"min_periods": r.choice([0, 1, 2, 3])}
+    if what == "ewm":
+        halflife = {"halflife": "2D", "times": d["t"]}
+        steps = {"com": 1, "ignore_na": True, "min_periods": 2}
+        return what, r.choice(
+            [{"span": 3}, {"alpha": 0.3, "adjust": False}, steps, halflife]
+        )
+    days = VariableOffsetWindowIndexer(
+        index=pd.date_range("2020", periods=100), offset=pd.offsets.BDay(1)
+    )
+    ahead = FixedForwardWindowIndexer(window_size=r.choice([0, 1, 3]))
+    window = r.choice(
+        [
+            *(0, 1, 2, 3, 3, 7, 7, 50, 2**62),
+            *("3D", "3D", "7h", "1s", pd.Timedelta("36h"), pd.offsets.Day(2)),
+            *(ahead, Mine(window_size=2), days),
+            *(["2ME", -1] if r.random() < 0.1 else [3, "5D"]),
+        ]
+    )
+    periods = r.choice([None, None, 0, 1, 2, 3])
+    if isinstance(window, int) and periods and periods > window and r.random() < 0.95:
+        periods = min(window, 1)
+    options = {
+        "window": window,
+        "min_periods": periods,
+        "center": r.random() < 0.25,
+        "closed": r.choice([None, None, "right", "left", "both", "neither"]),
+    }
+    timed = isinstance(window, (str, pd.Timedelta, pd.offsets.BaseOffset))
+    if r.random() < (0.2 if not timed else 0.5 if kind == "time" else 0.95):
+        options["on"] = "t"
+    if r.random() < 0.02:
+        options["step"] = 2
+    return what, options
+
+
+def twice(o):
+    """The bounds that one indexer gives when it is asked twice, with other min_periods and
+    another num_values. pandas itself asks again only for the next column, with the same."""
+    indexer = o._get_window_indexer()
+    asked = [
+        indexer.get_window_bounds(count, periods, o.center, o.closed, o.step)
+        for count, periods in ((len(o.obj), 1), (0, 3))
+    ]
+    return [pd.Series(side) for bounds in asked for side in bounds]
+
+
+ANSWERS = {
+    "bounds": twice,
+    "quantile": lambda o: o.quantile(0.3),
+    "apply": lambda o: o.apply(lambda s: s.iloc[0] + len(s)),
+    "raw": lambda o: o.apply(lambda s: s[-1] * len(s), raw=True),
+    "agg": lambda o: o.agg(["sum", "max"]),
+    "iter": list,
+    "two": lambda o: [o.sum(), o.max()],
+}
+PLAIN = ["mean", "mean", "sum", "std", "var", "min", "max", "median", "count", "skew"]
+PLAIN += ["kurt", "sem", "rank", "first", "last", "nunique", "cov", "corr"]
+
+
+def a_call(seed):
+    """What to print about a random call, and the call."""
+    r, g = random.Random(seed), np.random.default_rng(seed)
+    d, kind = table(g, r)
+    by = groups(g, r, d, kind)
+    what, options = windows(r, d, kind)
+    columns = r.choice(["x", "x", ["x"], ["x", "y"], ["y", "x"], "y"])
+    if r.random() < 0.02:
+        columns = None
+    some = (
+        ["mean", "sum", "var", "std", "bounds"] if what == "ewm" else [*PLAIN, *ANSWERS]
+    )
+    answer = r.choice(some)
+    first = r.random() < (0.1 if {"on", "times"} & {*options} else 0.5)
+
+    def go():
+        o = d.groupby(**by)
+        if columns is not None and first:
+            o = o[columns]
+        o = getattr(o, what)(**options)
+        if columns is not None and not first:
+            o = o[columns]
+        return ANSWERS[answer](o) if answer in ANSWERS else getattr(o, answer)()
+
+    return (seed, by, columns, what, options, answer, first, kind, len(d)), go
+
+
+def error(e):
+    return None if e is None else (type(e).__name__, str(e), error(e.__cause__))
+
+
+def values(a):
+    a = np.asarray(getattr(a, "_data", a) if hasattr(a, "_mask") else a)
+    return str(a.dtype), a.shape, repr(list(a)) if a.dtype == object else a.tobytes()
+
+
+def labels(i):
+    if isinstance(i, pd.MultiIndex):
+        codes, levels = tuple(map(values, i.codes)), tuple(map(labels, i.levels))
+        return "levels", tuple(map(repr, i.names)), codes, levels
+    more = repr(getattr(i, "freq", None)), repr(getattr(i, "categories", None))
+    return type(i).__name__, str(i.dtype), repr(i.name), repr(list(i)), *more
+
+
+def shown(x):
+    """Everything that a caller can see of a result."""
+    if isinstance(x, list):
+        return [shown(y) for y in x]
+    if isinstance(x, pd.Series):
+        x, rest = x.to_frame(), ("series", repr(x.name), repr(x.attrs), repr(x.flags))
+    elif isinstance(x, pd.DataFrame):
+        rest = "frame", labels(x.columns), repr(x.attrs), repr(x.flags)
+    else:
+        return repr(x)
+    data = [(str(t), values(x.iloc[:, i].array)) for i, t in enumerate(x.dtypes)]
+    return *rest, labels(x.index), data
+
+
+def outcome(call):
+    answer = failure = None
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        try:
+            answer = call()
+        except Exception as e:  # noqa: BLE001 the exception is part of the result
+            failure = error(e)
+    # shown is not inside the try: a fault there has to stop the test.
+    said = [(w.category.__name__, str(w.message), w.filename, w.lineno) for w in seen]
+    if failure:
+        return "failed", failure, said
+    return "fine", shown(answer), said
+
+
+NOT_LOWER = "        return np.maximum(start, low, out=start), end\n"
+# name, old text, new text
+DEFECTS = (
+    ("left start", '    if closed in ["left", "both"]:\n        start -= 1\n', ""),
+    ("left end", '    if closed in ["left", "neither"]:\n        end -= 1\n', ""),
+    ("center", "(window - 1) // 2 if center", "window // 2 if center"),
+    ("no center", "if center or window == 0 else 0", "if window == 0 else 0"),
+    ("empty window", "if center or window == 0 else 0", "if center else 0"),
+    ("earlier groups", NOT_LOWER, NOT_LOWER.replace("low,", "0,")),
+    ("later groups", "if offset == 0 and window > 0:", "if window > 0:"),
+    ("lower edge", "np.clip(start, low, high)", "np.clip(start, 0, high)"),
+    ("upper edge", "np.clip(end, low, high)", "np.clip(end, low, stops[-1])"),
+    ("expanding start", "np.repeat(starts, sizes), np.arange(1,", "np.repeat(starts * 0, sizes), np.arange(1,"),
+    ("expanding end", "np.arange(1, stops[-1] + 1, dtype=np.int64)\n    elif", "np.arange(0, stops[-1], dtype=np.int64)\n    elif"),
+    ("ewm", "bounds = starts, stops\n", "bounds = starts * 0, stops\n"),
+    ("order of rows", "self.index_array.take(np.concatenate(list(groups)))", "self.index_array"),
+    ("sorted rows", "index = self.index_array.take(np.concatenate(list(groups)))", "index = self.index_array.take(np.sort(np.concatenate(list(groups))))"),
+    ("start of the group", "np.concatenate(side) + first for", "np.concatenate(side) for"),
+    ("closed times", "min_periods, center, closed, index[start:stop]", 'min_periods, center, "right", index[start:stop]'),
+    ("centered times", "min_periods, center, closed, index[start:stop]", "min_periods, False, closed, index[start:stop]"),
+    ("any group", "np.isin(falls, rises).any()", "np.isin(falls, rises).all()"),
+    ("no order", "            return old_validate(self)\n    return None", "            return None\n    return None"),
+    ("no rows", "        or len(sizes) == 0\n        or not sizes.all()\n", "        or sizes.sum() == 0\n"),
+    ("missing times", "self._on.hasnans or", ""),
+    ("own indexer", "        kind not in GROUPED\n        or self.indexer_kwargs\n", "        False\n"),
+    ("second column", "    self._kept = (center, closed, step), bounds\n", "    self._kept = (center, closed, step), bounds[::-1]\n"),
+    ("second call", "        return kept[1]\n", "        return kept[1] if num_values else kept[1][::-1]\n"),
+)  # fmt: skip
+
+
+def load(path):
+    spec = importlib.util.spec_from_file_location("grouped_windows", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def compare(module, seed, count, show=3):
+    differ, kinds = 0, collections.Counter()
+    for i in range(count):
+        what, call = a_call(seed * 10**7 + i)
+        module.off()
+        want = outcome(call)
+        module.on()
+        found = outcome(call)
+        module.off()
+        kinds[want[0]] += 1
+        kinds["warned"] += bool(want[2])
+        if want != found:
+            differ += 1
+            if differ <= show:
+                print("DIFFERENT", what, want, found, sep="\n  ")
+    return differ, dict(kinds)
+
+
+def defects(count):
+    """Each in a process of its own, because wrong bounds can end one."""
+    missed, text = 0, SOURCE.read_text()
+    with tempfile.TemporaryDirectory() as folder:
+        for i, (name, old, new) in enumerate(DEFECTS):
+            if text.count(old) != 1:
+                raise ValueError(f"{name}: {text.count(old)} times {old!r}")
+            path = Path(folder) / f"{i}.py"
+            path.write_text(text.replace(old, new))
+            code = subprocess.run(
+                [sys.executable, __file__, "--module", path, "--calls", str(count)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            ).returncode
+            word = {0: "MISSED", 1: "found"}.get(code, f"found, exit {code}")
+            missed += not code
+            print(f"{name}: {word}", flush=True)
+    return missed
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--defects", action="store_true")
+    p.add_argument("--seed", type=int, default=11)
+    p.add_argument("--calls", type=int, default=10000)
+    p.add_argument("--module", type=Path, default=SOURCE)
+    a = p.parse_args()
+    if a.defects:
+        sys.exit(defects(3000) > 0)
+    module = load(a.module)
+    differ, kinds = compare(module, a.seed, a.calls)
+    print(f"{a.calls} calls {kinds}, {differ} differ; paths {module.counts()}")
+    sys.exit(differ > 0)
+
+
+if __name__ == "__main__":
+    main()
