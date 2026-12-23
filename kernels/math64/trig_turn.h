@@ -42,7 +42,8 @@ static inline __attribute__((noinline)) asif_m64_guess asif_m64_sinpi_tiny(doubl
     return asif_m64_sine_hard((asif_m64_dd){p.hi, fma(t, ASIF_M64_PI_LO, p.lo)}, -1000);
 }
 
-/* sin(pi g) for 2^-60 <= g <= 1/2, or cos(pi g) for 0 <= g <= 1/2: the sine of pi/2 - pi g. */
+/* sin(pi g) for 2^-60 <= g <= 1/2, or cos(pi g) for 2^-29 <= g <= 1/2: the sine of
+ * pi/2 - pi g. */
 static inline asif_m64_guess asif_m64_sinpi_guess(uint32_t cosine, double g) {
     /* g = n/512 + d without error. */
     double n = rint(g * 512.0);

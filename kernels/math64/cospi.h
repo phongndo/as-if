@@ -11,6 +11,8 @@ static inline double as_if_cospi_cr(double x) {
     double g = fabs(t.f);
     /* Half of an odd integer gives +0: rint takes the even neighbor, so t.odd is 0. */
     uint64_t sign = t.odd << 63;
+    /* cos(pi g) > 1 - 2^-55 */
+    if (g < 0x1p-29) return asif_m64_u2d(sign | 0x3ff0000000000000);
     asif_m64_guess r = asif_m64_sinpi_guess(1, g);
     if (r.sure != 0) return asif_m64_u2d(sign | r.c);
     uint64_t c = asif_m64_sinpi_near(1, g, r.c);

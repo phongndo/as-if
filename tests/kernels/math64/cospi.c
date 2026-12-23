@@ -1,4 +1,5 @@
 // defect: t.odd << 63 => t.odd << 62
+// defect: g < 0x1p-29 => g < 0x1p-27
 // defect trig_turn.h: y >= 0x1p53 => y >= 0x1p52
 // defect trig_turn.h: cosine != 0 ? 256 - i : i => i
 // defect trig_turn.h: cosine != 0 ? -r : r => r

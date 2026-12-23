@@ -16,6 +16,9 @@ def as_if_cospi_cr (fuel : Nat) (x : W64) : Option (W64) :=
   let t : Sturn := (asif_m64_half_turns u)
   let g : W64 := (dabs t.f)
   let sign : W64 := (t.odd <<< 63)
+  cond (dlt g 0x3e20000000000000#64)
+      (some (sign ||| 0x3ff0000000000000#64))
+    <|
   let r : Sguess := (asif_m64_sinpi_guess 1#32 g)
   cond (r.sure != 0#32)
       (some (sign ||| r.c))
