@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import shutil
+import signal
 import statistics
 import tarfile
 import tempfile
@@ -59,8 +60,9 @@ class World:
     def __init__(self):
         self.now, self.busy = 1_800_000_000 * 10**9, [0] * 32
         self.waited, self.own, self.sessions = 0, 0, 0
-        self.asked, self.words = [], {}
+        self.asked, self.words, self.awake = [], {}, set()
         self.trouble, self.until, self.greed, self.slow = None, 0, 0.0, 1.0
+        self.burst = None
 
     def spend(self, ns, workers):
         extra, wait = {}, 0
@@ -71,6 +73,8 @@ class World:
             self.busy[cpu] += ns
         for cpu, share in extra.items():
             self.busy[cpu] += int(share * ns)
+        if len(self.asked) == self.burst:
+            self.busy[20] += ns // 2
         self.waited += int(wait * ns)
         self.own += int(self.greed * ns)
 
@@ -123,23 +127,35 @@ def invented(world):
             self.own = world.own
             self.save()
 
-    class Server:
+    class Server(driver.Server):
+        """Only the process is invented. The driver's own `ask` stops it, wakes it and checks the host."""
+
         def __init__(self, program, model, threads, env, session):
             self.arm = program.name
             self.model = next(m for m, f in driver.FILES.items() if f[0] == model.name)
-            self.threads, self.session = threads, session
+            self.threads, self.session, self.request = threads, session, ""
+            self.p = self.stdin = self
             want = driver.ARMS[self.arm]
             if env != want[1] or program.read_bytes() != want[0].encode():
                 raise ValueError("another program or environment")
 
-        def __enter__(self):
-            return self
-
         def __exit__(self, *_):
-            pass
+            world.awake.discard(self)
 
-        def ask(self, request):
-            cell = next(c for c, r in driver.CELLS.items() if r == request)
+        def send_signal(self, number):
+            change = {
+                signal.SIGCONT: world.awake.add,
+                signal.SIGSTOP: world.awake.discard,
+            }
+            change[number](self)
+
+        def write(self, text):
+            self.request = text.strip()
+
+        def line(self):
+            if world.awake != {self}:
+                raise ValueError("the other arm is not stopped")
+            cell = next(c for c, r in driver.CELLS.items() if r == self.request)
             n = len(world.asked)
             world.asked.append((f"{self.model}-{self.threads}", self.arm, cell))
             ns = SECONDS[cell] * SCALE.get(self.model, 0.2) * 1e9
@@ -147,11 +163,11 @@ def invented(world):
                 ns *= world.slow * (1 if cell == "decode" else 0.5)
             ns = int(ns * (1 + 0.001 * (n * 7 % 11)))
             world.spend((ns // 10**7 + 1) * 10**7, driver.PLACES[self.threads][0])
-            self.session.monitor()
             clean = driver.ARMS[self.arm][2]
             text = f"{self.model} {self.arm} {cell} {'' if clean else self.threads}"
             word = hashlib.sha256(text.encode()).hexdigest()[:16]
-            return ns, world.worker_wait(ns), world.words.get((self.arm, cell), word)
+            word = world.words.get((self.arm, cell), word)
+            return f"{ns} {world.worker_wait(ns)} {word}"
 
     gmtime = trial.time.gmtime
     clock = SimpleNamespace(
@@ -358,6 +374,17 @@ class Driver(Study):
                 self.assertTrue(
                     all(r["reason"].startswith(reason) for r in found), found
                 )
+
+    def test_one_short_burst_repeats_a_round(self):
+        # Half a second on a sibling, in a round of 30. Only the window of that request shows it.
+        self.world.burst = 9
+        self.assertEqual(self.run_driver("1", "1.5b-8"), ([], []))
+        (found,) = driver.rejected(self.root / "1")
+        self.assertIn("competing CPU activity in window", found["reason"])
+        path = self.root / "1/1.5b-8/rejected/stock-0.0-0/manifest.json"
+        windows = json.loads(path.read_text())["windows"]
+        self.assertGreater(len(windows), 3)
+        self.assertEqual([w["sibling"] > 0.1 for w in windows[-2:]], [False, True])
 
     def test_a_rehearsal_has_every_limit(self):
         for trouble in TROUBLES:
