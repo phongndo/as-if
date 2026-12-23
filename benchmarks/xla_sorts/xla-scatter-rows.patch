@@ -1,0 +1,242 @@
+diff --git a/xla/backends/gpu/hlo/transforms/scatter_determinism_expander.cc b/xla/backends/gpu/hlo/transforms/scatter_determinism_expander.cc
+index 88ed148..b9c3299 100644
+--- a/xla/backends/gpu/hlo/transforms/scatter_determinism_expander.cc
++++ b/xla/backends/gpu/hlo/transforms/scatter_determinism_expander.cc
+@@ -240,7 +240,7 @@ static std::vector<HloInstruction*> SortIndicesAndUpdates(
+     HloScatterInstruction* scatter, HloComputation* parent,
+     absl::Span<const int64_t> operand_dims,
+     absl::Span<const int64_t> scatter_dims_to_operand_dims,
+-    bool has_scalar_indices) {
++    bool has_scalar_indices, bool is_stable) {
+   const Shape& indices_shape = scatter_indices->shape();
+   const Shape& updates_shape = scatter_updates[0]->shape();
+   auto updates_dims = updates_shape.dimensions();
+@@ -284,9 +284,9 @@ static std::vector<HloInstruction*> SortIndicesAndUpdates(
+     sort_shapes.push_back(indices_permutation->shape());
+   }
+ 
+-  auto* sorting = parent->AddInstruction(HloInstruction::CreateSort(
+-      ShapeUtil::MakeTupleShape(sort_shapes), 0, sort_operands, comparison,
+-      /*is_stable=*/false));
++  auto* sorting = parent->AddInstruction(
++      HloInstruction::CreateSort(ShapeUtil::MakeTupleShape(sort_shapes), 0,
++                                 sort_operands, comparison, is_stable));
+   auto* sorted_scalar_indices =
+       parent->AddInstruction(HloInstruction::CreateGetTupleElement(
+           scalar_indices->shape(), sorting, 0));
+@@ -351,24 +351,27 @@ static absl::StatusOr<HloInstruction*> CreateScanWithIndices(
+ 
+   std::vector<int64_t> start_indices = {0};
+   std::vector<int64_t> strides = {1};
++  std::vector<int64_t> update_start_indices(updates_shape.dimensions().size(),
++                                            0);
++  std::vector<int64_t> update_strides(updates_shape.dimensions().size(), 1);
+ 
+   for (int64_t iteration = 0; iteration < log_n; ++iteration) {
+     int64_t offset = static_cast<int64_t>(1) << iteration;
+     std::vector<int64_t> end_indices = {num_updates - offset};
+ 
+-    auto shifted_updates_shape = ShapeUtil::MakeShape(
+-        updates_shape.element_type(), {num_updates - offset});
+-    auto padding_updates_shape =
+-        ShapeUtil::MakeShape(updates_shape.element_type(), {offset});
++    auto shifted_updates_shape = updates_shape;
++    shifted_updates_shape.set_dimensions(0, num_updates - offset);
++    auto padding_updates_shape = updates_shape;
++    padding_updates_shape.set_dimensions(0, offset);
+ 
+     auto shifted_indices_shape = ShapeUtil::MakeShape(
+         indices_shape.element_type(), {num_updates - offset});
+     auto padding_indices_shape =
+         ShapeUtil::MakeShape(indices_shape.element_type(), {offset});
+ 
+-    auto* shifted_updates = parent->AddInstruction(
+-        HloInstruction::CreateSlice(shifted_updates_shape, current_updates,
+-                                    start_indices, end_indices, strides));
++    auto* shifted_updates = parent->AddInstruction(HloInstruction::CreateSlice(
++        shifted_updates_shape, current_updates, update_start_indices,
++        shifted_updates_shape.dimensions(), update_strides));
+     auto* padding_updates =
+         parent->AddInstruction(HloInstruction::CreateBroadcast(
+             padding_updates_shape,
+@@ -399,6 +402,11 @@ static absl::StatusOr<HloInstruction*> CreateScanWithIndices(
+     auto* indices_mask = parent->AddInstruction(HloInstruction::CreateCompare(
+         ShapeUtil::MakeShape(PRED, {num_updates}), indices,
+         concatenated_indices, ComparisonDirection::kEq));
++    if (updates_shape.dimensions().size() > 1) {
++      indices_mask = parent->AddInstruction(HloInstruction::CreateBroadcast(
++          ShapeUtil::MakeShape(PRED, updates_shape.dimensions()), indices_mask,
++          {0}));
++    }
+     std::vector<HloInstruction*> map_operands = {current_updates,
+                                                  concatenated_updates};
+     ABSL_ASSIGN_OR_RETURN(HloInstruction * reduced_updates,
+@@ -685,6 +693,34 @@ std::vector<int64_t> ComputeFullIndexToOperandDims(
+   return full_index_to_operand_dims;
+ }
+ 
++// Returns whether any two updates of the scatter write to the same elements of
++// the operand or to disjoint ones. This holds when each update covers the whole
++// operand in every dimension that has no index, and one element in every
++// dimension that has one, as for the rows of an embedding table.
++static bool UpdatesAreEqualOrDisjoint(const HloScatterInstruction* scatter,
++                                      const Shape& update_shape) {
++  const ScatterDimensionNumbers& dim_numbers =
++      scatter->scatter_dimension_numbers();
++  if (dim_numbers.input_batching_dims_size() != 0 ||
++      dim_numbers.scatter_dims_to_operand_dims().empty()) {
++    return false;
++  }
++  const Shape& operand_shape = scatter->scatter_operands()[0]->shape();
++  int64_t update_dim = 0;
++  for (int64_t dim = 0; dim < operand_shape.dimensions().size(); ++dim) {
++    const int64_t window_size =
++        absl::c_linear_search(dim_numbers.inserted_window_dims(), dim)
++            ? 1
++            : update_shape.dimensions(update_dim++);
++    const bool has_index =
++        absl::c_linear_search(dim_numbers.scatter_dims_to_operand_dims(), dim);
++    if (window_size != (has_index ? 1 : operand_shape.dimensions(dim))) {
++      return false;
++    }
++  }
++  return true;
++}
++
+ absl::StatusOr<HloInstruction*> ScatterDeterminismExpander::ExpandInstruction(
+     HloInstruction* inst) {
+   auto* scatter = Cast<HloScatterInstruction>(inst);
+@@ -755,6 +791,10 @@ absl::StatusOr<HloInstruction*> ScatterDeterminismExpander::ExpandInstruction(
+   ScatterDimensionNumbers new_dim_numbers;
+   // Check if each update is a scalar based on update shape
+   bool non_scalar_update = scatter_updates[0]->shape().dimensions().size() > 1;
++  // Whole updates can be combined, without one index for each of their
++  // elements.
++  const bool keep_updates_whole =
++      non_scalar_update && UpdatesAreEqualOrDisjoint(scatter, update_shape);
+ 
+   std::vector<int64_t> full_index_to_operand_dims =
+       ComputeFullIndexToOperandDims(scatter_operands[0]->shape(), dim_numbers);
+@@ -764,7 +804,7 @@ absl::StatusOr<HloInstruction*> ScatterDeterminismExpander::ExpandInstruction(
+       CreateBoundTensor(parent, scatter_indices, scatter->shape().dimensions(),
+                         dim_numbers.scatter_dims_to_operand_dims()));
+ 
+-  if (non_scalar_update) {
++  if (non_scalar_update && !keep_updates_whole) {
+     // Extract operand dimensions
+     const Shape& operand_shape = scatter_operands[0]->shape();
+ 
+@@ -868,17 +908,27 @@ absl::StatusOr<HloInstruction*> ScatterDeterminismExpander::ExpandInstruction(
+           scatter_indices, out_of_bound_tensor));
+     }
+     new_dim_numbers = dim_numbers;
++    if (keep_updates_whole) {
++      // The canonical updates have the scatter dimension first.
++      new_dim_numbers.clear_update_window_dims();
++      for (int64_t dim = 1; dim < updates_shape.dimensions().size(); ++dim) {
++        new_dim_numbers.add_update_window_dims(dim);
++      }
++      // Sort a permutation, then gather the updates.
++      has_scalar_indices = false;
++    }
+   }
+ 
+   // `CanonicalizeScatterIndices` collapses index dimensions.
+   new_dim_numbers.set_index_vector_dim(1);
+ 
+   // Sort the scatter indices and updates together based on the scatter indices.
+-  int64_t num_indices = ShapeUtil::ElementsIn(scatter_updates[0]->shape());
++  int64_t num_indices = scatter_updates[0]->shape().dimensions(0);
+   std::vector<HloInstruction*> sorted_tensors = SortIndicesAndUpdates(
+       scatter_indices, scatter_updates, num_indices, scatter, parent,
+       scatter_operands[0]->shape().dimensions(),
+-      new_dim_numbers.scatter_dims_to_operand_dims(), has_scalar_indices);
++      new_dim_numbers.scatter_dims_to_operand_dims(), has_scalar_indices,
++      /*is_stable=*/keep_updates_whole);
+   HloInstruction* sorted_scalar_indices = sorted_tensors[0];
+   std::vector<HloInstruction*> sorted_updates(
+       sorted_tensors.begin() + 1,
+@@ -897,7 +947,7 @@ absl::StatusOr<HloInstruction*> ScatterDeterminismExpander::ExpandInstruction(
+       std::vector<HloInstruction*> prefix_scan_updates,
+       ComputePrefixScan(sorted_updates, sorted_scalar_indices, scatter, parent,
+                         scatter_operands[0]->shape().dimensions()));
+-  if (non_scalar_update) {
++  if (non_scalar_update && !keep_updates_whole) {
+     // As the indices are expanded, we need to recompute out-of-bound tensor
+     // with the same shape
+     ABSL_ASSIGN_OR_RETURN(
+diff --git a/xla/backends/gpu/hlo/transforms/scatter_determinism_expander_test.cc b/xla/backends/gpu/hlo/transforms/scatter_determinism_expander_test.cc
+index 4216e86..6cd6d7b 100644
+--- a/xla/backends/gpu/hlo/transforms/scatter_determinism_expander_test.cc
++++ b/xla/backends/gpu/hlo/transforms/scatter_determinism_expander_test.cc
+@@ -1415,10 +1415,10 @@ TEST_P(ScatterDeterminismExpanderTest,
+     }
+ 
+     ENTRY main {
+-      operand = f16[2,3] parameter(0)
++      operand = f16[2,4] parameter(0)
+       indices = $0[2,1] parameter(1)
+       updates = f16[2,3] parameter(2)
+-      ROOT scatter = f16[2,3] scatter(operand, indices, updates),
++      ROOT scatter = f16[2,4] scatter(operand, indices, updates),
+         update_window_dims={1},
+         inserted_window_dims={0},
+         scatter_dims_to_operand_dims={0},
+@@ -1445,10 +1445,10 @@ TEST_F(ScatterDeterminismExpanderTest,
+     }
+ 
+     ENTRY main {
+-      operand = f16[1,2] parameter(0)
++      operand = f16[1,3] parameter(0)
+       indices = s32[1073741825,1] parameter(1)
+       updates = f16[1073741825,2] parameter(2)
+-      ROOT scatter = f16[1,2] scatter(operand, indices, updates),
++      ROOT scatter = f16[1,3] scatter(operand, indices, updates),
+         update_window_dims={1},
+         inserted_window_dims={0},
+         scatter_dims_to_operand_dims={0},
+@@ -1461,6 +1461,44 @@ TEST_F(ScatterDeterminismExpanderTest,
+                             TwoOperandSortPattern("s32", "s64", 2147483650));
+ }
+ 
++// Updates that cover whole rows are sorted, gathered and combined as rows, and
++// updates of the same row keep their order.
++TEST_P(ScatterDeterminismExpanderTest, WholeRowsAreSortedByRow) {
++  constexpr absl::string_view kModuleTemplate = R"hlo(
++    HloModule whole_row_scatter
++
++    add {
++      lhs = f32[] parameter(0)
++      rhs = f32[] parameter(1)
++      ROOT sum = f32[] add(lhs, rhs)
++    }
++
++    ENTRY main {
++      operand = f32[7,3] parameter(0)
++      indices = $0[5,1] parameter(1)
++      updates = f32[5,3] parameter(2)
++      ROOT scatter = f32[7,3] scatter(operand, indices, updates),
++        update_window_dims={1},
++        inserted_window_dims={0},
++        scatter_dims_to_operand_dims={0},
++        index_vector_dim=1,
++        to_apply=add
++    }
++  )hlo";
++  constexpr absl::string_view kPattern = R"hlo(
++    CHECK: ENTRY %main
++    CHECK:   %[[SORT:.*]] = ($0[5]{0}, $0[5]{0}) sort(%{{.*}}, %{{.*}}), dimensions={0}, is_stable=true, to_apply=%sorting_computation
++    CHECK:   f32[5,3]{1,0} gather({{.*}}), offset_dims={1}, collapsed_slice_dims={0}, start_index_map={0}, index_vector_dim=1, slice_sizes={1,3}
++    CHECK-NOT: [15]
++    CHECK:   ROOT %{{.*}} = f32[7,3]{1,0} scatter({{.*}}), update_window_dims={1}, inserted_window_dims={0}, scatter_dims_to_operand_dims={0}, index_vector_dim=1, indices_are_sorted=true, unique_indices=true
++  )hlo";
++  const std::string index_type =
++      primitive_util::LowercasePrimitiveTypeName(GetParam());
++  RunAndFilecheckHloRewrite(absl::Substitute(kModuleTemplate, index_type),
++                            ScatterDeterminismExpander(),
++                            absl::Substitute(kPattern, index_type));
++}
++
+ INSTANTIATE_TEST_SUITE_P(ScatterDeterminismExpanderTestSuite,
+                          ScatterDeterminismExpanderTest,
+                          ::testing::Values(S32, S64));

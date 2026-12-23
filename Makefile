@@ -171,6 +171,7 @@ evidence-records:
 	python3 -B benchmarks/row_nest_evidence.py
 	python3 -B benchmarks/accumulate_evidence.py
 	python3 -B benchmarks/exact_moments_evidence.py
+	python3 -B benchmarks/xla_sorts_evidence.py --verify docs/xla-sorts.md
 
 agents:
 	python3 tools/worker.py check

@@ -1,0 +1,643 @@
+diff --git a/xla/backends/gpu/hlo/transforms/BUILD b/xla/backends/gpu/hlo/transforms/BUILD
+index 636c9dd..b856dd3 100644
+--- a/xla/backends/gpu/hlo/transforms/BUILD
++++ b/xla/backends/gpu/hlo/transforms/BUILD
+@@ -3507,6 +3507,7 @@ cc_library(
+     deps = [
+         "//xla:comparison_util",
+         "//xla:literal_util",
++        "//xla:permutation_util",
+         "//xla:shape_util",
+         "//xla:util",
+         "//xla:xla_data_proto_cc",
+@@ -3516,9 +3517,11 @@ cc_library(
+         "//xla/hlo/ir:hlo",
+         "//xla/hlo/pass:hlo_pass",
+         "//xla/hlo/utils:sort_utils",
++        "//xla/service:pattern_matcher",
+         "//xla/stream_executor:device_description",
+         "//xla/stream_executor/cuda:cuda_compute_capability",
+         "//xla/tsl/platform:logging",
++        "@com_google_absl//absl/container:flat_hash_map",
+         "@com_google_absl//absl/container:flat_hash_set",
+         "@com_google_absl//absl/log",
+         "@com_google_absl//absl/status",
+@@ -3550,6 +3553,7 @@ xla_test(
+         "//xla/stream_executor:gpu_device_info_for_tests",
+         "//xla/tests:hlo_interpreter_reference_mixin",
+         "//xla/tests:hlo_test_base",
++        "@com_google_absl//absl/algorithm:container",
+         "@com_google_absl//absl/base",
+         "@com_google_absl//absl/status:status_matchers",
+         "@com_google_absl//absl/strings",
+diff --git a/xla/backends/gpu/hlo/transforms/sort_rewriter.cc b/xla/backends/gpu/hlo/transforms/sort_rewriter.cc
+index d8cd509..5c94cf5 100644
+--- a/xla/backends/gpu/hlo/transforms/sort_rewriter.cc
++++ b/xla/backends/gpu/hlo/transforms/sort_rewriter.cc
+@@ -19,11 +19,13 @@ limitations under the License.
+ #include <cmath>
+ #include <cstdint>
+ #include <limits>
++#include <memory>
+ #include <optional>
+ #include <string>
+ #include <utility>
+ #include <vector>
+ 
++#include "absl/container/flat_hash_map.h"
+ #include "absl/container/flat_hash_set.h"
+ #include "absl/log/log.h"
+ #include "absl/status/status.h"
+@@ -44,7 +46,9 @@ limitations under the License.
+ #include "xla/hlo/ir/hlo_opcode.h"
+ #include "xla/hlo/utils/sort_utils.h"
+ #include "xla/literal_util.h"
++#include "xla/permutation_util.h"
+ #include "xla/primitive_util.h"
++#include "xla/service/pattern_matcher.h"
+ #include "xla/shape.h"
+ #include "xla/shape_util.h"
+ #include "xla/stream_executor/cuda/cuda_compute_capability.h"
+@@ -56,6 +60,26 @@ limitations under the License.
+ namespace xla::gpu {
+ namespace {
+ 
++namespace m = ::xla::match;
++
++// Rewrites that need additional memory are skipped from this size on.
++constexpr int64_t kMaxSortMemoryIncreaseBytes = 2LL * 1024 * 1024 * 1024;
++
++// A sort along a major dimension is transposed only if each segment has at
++// least this many elements.
++// TODO: measured on a Tesla T4 only.
++constexpr int64_t kMinSegmentSizeForTranspose = 1 << 14;
++
++// It is transposed only if there are at least this many segments. CUB sorts a
++// long segment in one thread block, so a few segments leave most of the device
++// idle, while the comparison sort is still fast with a short stride.
++// TODO: measured on a Tesla T4 only: 2 segments lose, 8 gain, 3 to 7 are open.
++constexpr int64_t kMinSegmentsForTranspose = 8;
++
++// A sort by several keys becomes one radix sort per key only from this size on.
++// TODO: measured on a Tesla T4 only, and not below 2^17.
++constexpr int64_t kMinSizeForSortPerKey = 1 << 17;
++
+ // Floating point numbers can be sorted in two ways:
+ // * Default order (aka total order):
+ //   -NaN < -Inf < -Finite < -0 < +0 < +Finite < +Inf < +NaN.
+@@ -142,7 +166,7 @@ bool IsNumpySortMemoryExpensive(const Shape& shape, PrimitiveType key_type,
+ 
+   // Threshold is 2GB.
+   // Note: We can consider making this configurable via a flag in the future.
+-  if (memory_increase_bytes >= 2LL * 1024 * 1024 * 1024) {
++  if (memory_increase_bytes >= kMaxSortMemoryIncreaseBytes) {
+     VLOG(2) << "Sort memory increase (" << memory_increase_bytes
+             << " bytes) exceeds the threshold for Numpy order argsort rewrite "
+                "(2GB).";
+@@ -178,12 +202,13 @@ std::optional<SortComputationAnalysis> AnalyzeSortOp(
+       return std::nullopt;
+     }
+     // Sorting a pair of input tensors is supported via key packing if the key
+-    // is F16, BF16 or F32 and the value is S16 or S32.
++    // is F16, BF16 or F32 and the value is a 16-bit or 32-bit integer.
+     if (sort_op.operand_count() == 2) {
+       // TODO: b/470413500 - add F8 types support.
+       if ((sort_key_type != F32 && sort_key_type != F16 &&
+            sort_key_type != BF16) ||
+-          (sort_value_type != S32 && sort_value_type != S16)) {
++          (sort_value_type != S32 && sort_value_type != S16 &&
++           sort_value_type != U32 && sort_value_type != U16)) {
+         return std::nullopt;
+       }
+       int total_bits = primitive_util::BitWidth(sort_key_type) +
+@@ -600,7 +625,8 @@ bool ShouldRewriteCompatibleSort(
+   }
+ 
+   const Shape& operand_shape = sort_op->operand(0)->shape();
+-  const int64_t num_elements = operand_shape.dimensions().back();
++  const int64_t num_elements =
++      operand_shape.dimensions(sort_op->sort_dimension());
+   if (num_elements == 0) {
+     return false;
+   }
+@@ -632,6 +658,44 @@ bool ShouldRewriteCompatibleSort(
+   return Product(operand_shape.dimensions()) > 16384;
+ }
+ 
++// Returns whether the sort dimension is the last logical dimension.
++bool IsSortDimensionMinor(const HloSortInstruction* sort_op) {
++  return sort_op->sort_dimension() ==
++         sort_op->operand(0)->shape().dimensions().size() - 1;
++}
++
++// Returns whether a sort along a major dimension should be transposed so that
++// CUB can sort it. The caller has checked that CUB is the better choice for the
++// transposed sort.
++bool ShouldTransposeSort(const HloSortInstruction* sort_op) {
++  const Shape& shape = sort_op->operand(0)->shape();
++  const int64_t segment_size = shape.dimensions(sort_op->sort_dimension());
++  if (Product(shape.dimensions()) == segment_size ||
++      SortRewriter::SortMode() == SortRewriter::Mode::kAlways) {
++    // With no other elements the transpose does not move data.
++    return true;
++  }
++  if (segment_size < kMinSegmentSizeForTranspose) {
++    VLOG(2) << "Segments are too small to transpose: " << segment_size;
++    return false;
++  }
++  if (Product(shape.dimensions()) / segment_size < kMinSegmentsForTranspose) {
++    VLOG(2) << "Too few segments to transpose";
++    return false;
++  }
++  // A transposed copy of the operands and one of the results.
++  int64_t memory_increase_bytes = 0;
++  for (const HloInstruction* operand : sort_op->operands()) {
++    memory_increase_bytes +=
++        2 * ShapeUtil::ByteSizeOfElements(operand->shape());
++  }
++  if (memory_increase_bytes >= kMaxSortMemoryIncreaseBytes) {
++    VLOG(2) << "Transposing needs too much memory: " << memory_increase_bytes;
++    return false;
++  }
++  return true;
++}
++
+ bool IsCubCompatibleSort(const se::DeviceDescription& device_description,
+                          const HloSortInstruction* sort_op) {
+   VLOG(1) << "Sort instruction: " << sort_op->name();
+@@ -648,12 +712,8 @@ bool IsCubCompatibleSort(const se::DeviceDescription& device_description,
+   }
+ 
+   const Shape& operand_shape = sort_op->operand(0)->shape();
+-  if (sort_op->sort_dimension() != operand_shape.dimensions().size() - 1) {
+-    VLOG(2) << "Sort dimension should be the minor one";
+-    return false;
+-  }
+-
+-  const int64_t segment_size = operand_shape.dimensions().back();
++  const int64_t segment_size =
++      operand_shape.dimensions(sort_op->sort_dimension());
+   const int64_t total_items = Product(operand_shape.dimensions());
+   if (total_items == 0 || segment_size <= 1) {
+     VLOG(2) << "Nothing to sort for empty or single-element shape: "
+@@ -670,6 +730,9 @@ bool IsCubCompatibleSort(const se::DeviceDescription& device_description,
+     VLOG(2) << "Tensor shape and type will not see an improvement.";
+     return false;
+   }
++  if (!IsSortDimensionMinor(sort_op) && !ShouldTransposeSort(sort_op)) {
++    return false;
++  }
+ 
+   auto sort_analysis = AnalyzeSortOp(*sort_op);
+   if (!sort_analysis.has_value()) {
+@@ -782,11 +845,276 @@ HloInstruction* FloatFromOrderedIntegral(HloSortInstruction* sort_op,
+       HloInstruction::CreateBitcastConvert(float_shape, restored));
+ }
+ 
++// Replaces a sort along a major dimension by transpose, sort along the minor
++// dimension, transpose. Every line along the sort dimension is sorted on its
++// own, so the result is the same. Returns the new sort.
++absl::StatusOr<HloSortInstruction*> MoveSortDimensionToMinor(
++    HloSortInstruction* sort_op) {
++  const int64_t rank = sort_op->operand(0)->shape().dimensions().size();
++  std::vector<int64_t> permutation;
++  for (int64_t i = 0; i < rank; ++i) {
++    if (i != sort_op->sort_dimension()) {
++      permutation.push_back(i);
++    }
++  }
++  permutation.push_back(sort_op->sort_dimension());
++  const std::vector<int64_t> inverse =
++      InversePermutation<std::vector<int64_t>>(permutation);
++
++  std::vector<HloInstruction*> operands;
++  std::vector<Shape> shapes;
++  for (HloInstruction* operand : sort_op->mutable_operands()) {
++    Shape shape = ShapeUtil::MakeShape(
++        operand->shape().element_type(),
++        Permute(operand->shape().dimensions(), permutation));
++    operands.push_back(sort_op->AddInstruction(
++        HloInstruction::CreateTranspose(shape, operand, permutation)));
++    shapes.push_back(std::move(shape));
++  }
++  const bool is_tuple = sort_op->shape().IsTuple();
++  auto* new_sort = Cast<HloSortInstruction>(
++      sort_op->AddInstruction(HloInstruction::CreateSort(
++          is_tuple ? ShapeUtil::MakeTupleShape(shapes) : shapes[0], rank - 1,
++          operands, sort_op->to_apply(), sort_op->is_stable())));
++
++  auto transpose_back = [&](HloInstruction* sorted, int64_t i) {
++    return sort_op->AddInstruction(HloInstruction::CreateTranspose(
++        sort_op->operand(i)->shape(), sorted, inverse));
++  };
++  HloInstruction* replacement;
++  if (is_tuple) {
++    std::vector<HloInstruction*> results;
++    for (int64_t i = 0; i < operands.size(); ++i) {
++      results.push_back(transpose_back(
++          sort_op->AddInstruction(
++              HloInstruction::CreateGetTupleElement(shapes[i], new_sort, i)),
++          i));
++    }
++    replacement = sort_op->AddInstruction(HloInstruction::CreateTuple(results));
++  } else {
++    replacement = transpose_back(new_sort, 0);
++  }
++  ABSL_RETURN_IF_ERROR(
++      sort_op->parent()->ReplaceInstruction(sort_op, replacement));
++  return new_sort;
++}
++
++// Matches the comparator of a lexicographic sort and returns the strict
++// comparisons of the keys, the most significant key first:
++//   or(lt(a0, b0), and(eq(a0, b0), <the same for the other keys>))
++// Returns an empty vector for any other comparator.
++std::vector<const HloCompareInstruction*> MatchLexicographicComparator(
++    const HloInstruction* root) {
++  std::vector<const HloCompareInstruction*> keys;
++  while (true) {
++    const HloInstruction* less = root;
++    const HloInstruction* equal = nullptr;
++    const HloInstruction* rest = nullptr;
++    if (root->opcode() == HloOpcode::kOr &&
++        !Match(root, m::OrAnyOrder(
++                         m::Op(&less).WithOpcode(HloOpcode::kCompare),
++                         m::AndAnyOrder(m::Op(&equal).WithComparisonDirection(
++                                            ComparisonDirection::kEq),
++                                        m::Op(&rest))))) {
++      return {};
++    }
++    // Only a strict comparison has its ties where the equality holds.
++    const auto* compare = DynCast<HloCompareInstruction>(less);
++    if (compare == nullptr ||
++        (compare->direction() != ComparisonDirection::kLt &&
++         compare->direction() != ComparisonDirection::kGt) ||
++        !AnalyzeCompareOp(compare).has_value()) {
++      return {};
++    }
++    // A partial order of floats has no place for NaNs.
++    if (primitive_util::IsFloatingPointType(
++            compare->operand(0)->shape().element_type()) &&
++        compare->order() == ComparisonOrder::kPartial) {
++      return {};
++    }
++    keys.push_back(compare);
++    if (rest == nullptr) {
++      return keys;
++    }
++    const auto* equality = Cast<HloCompareInstruction>(equal);
++    const bool same_operands = equality->operand(0) == compare->operand(0) &&
++                               equality->operand(1) == compare->operand(1);
++    const bool swapped_operands = equality->operand(0) == compare->operand(1) &&
++                                  equality->operand(1) == compare->operand(0);
++    if (equality->order() != compare->order() ||
++        (!same_operands && !swapped_operands)) {
++      return {};
++    }
++    root = rest;
++  }
++}
++
++// Returns a comparator for (key, permutation) pairs that makes the comparison
++// `compare` of the parameters 2 * key_operand and 2 * key_operand + 1.
++std::unique_ptr<HloComputation> CreateKeyComparator(
++    const HloCompareInstruction* compare, int64_t key_operand) {
++  HloComputation::Builder builder("compare_key");
++  absl::flat_hash_map<const HloInstruction*, HloInstruction*> clones;
++  // The comparison reads each parameter through a few selects, so the
++  // recursion is shallow.
++  auto clone = [&](auto& self, const HloInstruction* inst) -> HloInstruction* {
++    if (auto it = clones.find(inst); it != clones.end()) {
++      return it->second;
++    }
++    HloInstruction* result;
++    if (inst->opcode() == HloOpcode::kParameter) {
++      const int64_t number = inst->parameter_number() - 2 * key_operand;
++      result = builder.AddInstruction(HloInstruction::CreateParameter(
++          number, inst->shape(), number == 0 ? "lhs_key" : "rhs_key"));
++    } else {
++      std::vector<HloInstruction*> operands;
++      for (const HloInstruction* operand : inst->operands()) {
++        operands.push_back(self(self, operand));
++      }
++      result = builder.AddInstruction(
++          inst->CloneWithNewOperands(inst->shape(), operands));
++    }
++    clones[inst] = result;
++    return result;
++  };
++  HloInstruction* root = clone(clone, compare);
++  const Shape permutation_shape = ShapeUtil::MakeShape(S32, {});
++  builder.AddInstruction(
++      HloInstruction::CreateParameter(2, permutation_shape, "lhs_permutation"));
++  builder.AddInstruction(
++      HloInstruction::CreateParameter(3, permutation_shape, "rhs_permutation"));
++  return builder.Build(root);
++}
++
++// Returns operand[permutation] for rank 1.
++HloInstruction* GatherByPermutation(HloSortInstruction* sort_op,
++                                    HloInstruction* operand,
++                                    HloInstruction* permutation) {
++  const int64_t size = permutation->shape().dimensions(0);
++  HloInstruction* indices =
++      sort_op->AddInstruction(HloInstruction::CreateReshape(
++          ShapeUtil::MakeShape(S32, {size, 1}), permutation));
++  GatherDimensionNumbers dim_numbers;
++  dim_numbers.add_start_index_map(0);
++  dim_numbers.add_collapsed_slice_dims(0);
++  dim_numbers.set_index_vector_dim(1);
++  return sort_op->AddInstruction(HloInstruction::CreateGather(
++      operand->shape(), operand, indices, dim_numbers, /*slice_sizes=*/{1},
++      /*indices_are_sorted=*/false));
++}
++
++// Rewrites a stable sort by several keys, or with several values, as one stable
++// sort of (key, permutation) per key, the least significant key first, and
++// gathers. CUB can sort each of these. Returns whether the sort was replaced.
++absl::StatusOr<bool> ExpandToSortPerKey(
++    const se::DeviceDescription& device_description,
++    HloSortInstruction* sort_op, bool is_deviceless,
++    bool is_early_exit_with_layouts) {
++  // Without stability the order of equal elements would change.
++  if (!sort_op->is_stable() ||
++      sort_op->operand(0)->shape().dimensions().size() != 1) {
++    return false;
++  }
++  for (const HloInstruction* operand : sort_op->operands()) {
++    if (operand->shape().is_dynamic()) {
++      return false;
++    }
++  }
++  const int64_t size = sort_op->operand(0)->shape().dimensions(0);
++  if (size <= 1 || size > std::numeric_limits<int32_t>::max() ||
++      (SortRewriter::SortMode() == SortRewriter::Mode::kAuto &&
++       size < kMinSizeForSortPerKey)) {
++    return false;
++  }
++  const std::vector<const HloCompareInstruction*> keys =
++      MatchLexicographicComparator(sort_op->to_apply()->root_instruction());
++  if (keys.empty()) {
++    VLOG(2) << "Not a lexicographic comparator";
++    return false;
++  }
++  if (keys.size() == 1 && sort_op->operand_count() < 3) {
++    // Already in the form that CUB can sort.
++    return false;
++  }
++
++  // Two permutations, a gathered key, a sorted key, and as much again for the
++  // scratch buffer or the packed pairs of the Numpy order.
++  int64_t key_bytes = 0;
++  for (const HloCompareInstruction* key : keys) {
++    key_bytes = std::max<int64_t>(
++        key_bytes,
++        primitive_util::ByteWidth(key->operand(0)->shape().element_type()));
++  }
++  if (size * 4 * (key_bytes + 4) >= kMaxSortMemoryIncreaseBytes) {
++    VLOG(2) << "Sorting by each key needs too much memory";
++    return false;
++  }
++
++  // Look at every sort before the module changes, so that a declined sort
++  // leaves the module as it was.
++  const Shape permutation_shape = ShapeUtil::MakeShape(S32, {size});
++  std::vector<std::unique_ptr<HloComputation>> comparators;
++  for (const HloCompareInstruction* compare : keys) {
++    const int64_t key_operand = AnalyzeCompareOp(compare)->key_operand;
++    const Shape& key_shape = sort_op->operand(key_operand)->shape();
++    comparators.push_back(CreateKeyComparator(compare, key_operand));
++    std::unique_ptr<HloInstruction> key =
++        HloInstruction::CreateParameter(0, key_shape, "key");
++    std::unique_ptr<HloInstruction> permutation =
++        HloInstruction::CreateParameter(1, permutation_shape, "permutation");
++    std::unique_ptr<HloInstruction> sort = HloInstruction::CreateSort(
++        ShapeUtil::MakeTupleShape({key_shape, permutation_shape}),
++        /*dimension=*/0, {key.get(), permutation.get()},
++        comparators.back().get(), /*is_stable=*/true);
++    if (!ShouldRewriteSort(device_description,
++                           *Cast<HloSortInstruction>(sort.get()), is_deviceless,
++                           is_early_exit_with_layouts)) {
++      VLOG(2) << "CUB can't sort one of the keys";
++      return false;
++    }
++  }
++
++  HloInstruction* identity = sort_op->AddInstruction(
++      HloInstruction::CreateIota(permutation_shape, /*iota_dimension=*/0));
++  HloInstruction* permutation = identity;
++  for (int64_t i = keys.size() - 1; i >= 0; --i) {
++    HloInstruction* key =
++        sort_op->mutable_operand(AnalyzeCompareOp(keys[i])->key_operand);
++    if (permutation != identity) {
++      key = GatherByPermutation(sort_op, key, permutation);
++    }
++    HloInstruction* sort = sort_op->AddInstruction(HloInstruction::CreateSort(
++        ShapeUtil::MakeTupleShape({key->shape(), permutation_shape}),
++        /*dimension=*/0, {key, permutation},
++        sort_op->GetModule()->AddEmbeddedComputation(std::move(comparators[i])),
++        /*is_stable=*/true));
++    permutation = sort_op->AddInstruction(
++        HloInstruction::CreateGetTupleElement(permutation_shape, sort, 1));
++  }
++
++  std::vector<HloInstruction*> results;
++  for (HloInstruction* operand : sort_op->mutable_operands()) {
++    const bool is_identity =
++        operand->opcode() == HloOpcode::kIota &&
++        ShapeUtil::Equal(operand->shape(), permutation_shape);
++    results.push_back(is_identity
++                          ? permutation
++                          : GatherByPermutation(sort_op, operand, permutation));
++  }
++  ABSL_RETURN_IF_ERROR(sort_op->parent()->ReplaceInstruction(
++      sort_op, sort_op->AddInstruction(HloInstruction::CreateTuple(results))));
++  return true;
++}
++
+ }  // namespace
+ 
+ // Rewrites a single sort instruction with a custom call.
+ absl::StatusOr<bool> SortRewriter::RunOnInstruction(
+     HloSortInstruction* sort_op) {
++  if (!IsSortDimensionMinor(sort_op)) {
++    ABSL_ASSIGN_OR_RETURN(sort_op, MoveSortDimensionToMinor(sort_op));
++  }
++
+   // Get the sort tensor index and direction.
+   SortComputationAnalysis sort_analysis = AnalyzeSortOp(*sort_op).value();
+ 
+@@ -898,7 +1226,17 @@ absl::StatusOr<bool> SortRewriter::RunOnInstruction(
+ // Rewrites the sorts in the given computation into calls to CUB.
+ absl::StatusOr<bool> SortRewriter::RunOnComputation(
+     HloComputation* computation) {
++  bool changed = false;
+   std::vector<HloSortInstruction*> sort_ops;
++  for (auto* inst : computation->MakeInstructionPostOrder()) {
++    if (auto* sort = DynCast<HloSortInstruction>(inst)) {
++      ABSL_ASSIGN_OR_RETURN(
++          bool expanded,
++          ExpandToSortPerKey(device_description_, sort, is_deviceless_,
++                             is_early_exit_with_layouts_));
++      changed |= expanded;
++    }
++  }
+   for (auto* inst : computation->instructions()) {
+     HloSortInstruction* sort = DynCast<HloSortInstruction>(inst);
+     if (sort == nullptr) {
+@@ -910,7 +1248,6 @@ absl::StatusOr<bool> SortRewriter::RunOnComputation(
+     }
+   }
+ 
+-  bool changed = false;
+   for (auto* sort : sort_ops) {
+     ABSL_ASSIGN_OR_RETURN(bool result, RunOnInstruction(sort));
+     changed |= result;
+diff --git a/xla/backends/gpu/hlo/transforms/sort_rewriter_test.cc b/xla/backends/gpu/hlo/transforms/sort_rewriter_test.cc
+index 8445d64..b281506 100644
+--- a/xla/backends/gpu/hlo/transforms/sort_rewriter_test.cc
++++ b/xla/backends/gpu/hlo/transforms/sort_rewriter_test.cc
+@@ -26,6 +26,7 @@ limitations under the License.
+ #include <utility>
+ #include <vector>
+ 
++#include "absl/algorithm/container.h"
+ #include "absl/base/casts.h"
+ #include "absl/status/status_matchers.h"
+ #include "absl/strings/str_cat.h"
+@@ -517,8 +518,8 @@ ENTRY %main {
+   }
+ }
+ 
+-// Only 1D shapes are supported.
+-TEST_F(SortRewriterTest, NoRewriteNonMinorSortDimension) {
++// A sort along a major dimension is transposed first.
++TEST_F(SortRewriterTest, RewriteNonMinorSortDimension) {
+   constexpr char kHlo[] = R"(
+ HloModule TestModule
+ 
+@@ -534,9 +535,114 @@ ENTRY %main {
+ })";
+ 
+   ASSERT_OK_AND_ASSIGN(auto module, ParseAndReturnVerifiedModule(kHlo));
++  EXPECT_TRUE(RunModuleAndPass(module.get()));
++  EXPECT_THAT(
++      module->entry_computation()->root_instruction(),
++      GmockMatch(m::Transpose(m::GetTupleElement(
++          m::CustomCall({kCubDeviceRadixSortUnassignedScratchSizeTarget},
++                        m::Transpose(m::Parameter())),
++          0))));
++}
++
++// Three dimensions and a value: every line along dimension 1 keeps its values.
++TEST_F(SortRewriterTest, RewriteNonMinorSortDimensionPairs) {
++  constexpr char kHlo[] = R"(
++HloModule TestModule
++
++%compare {
++  %lhs = s32[] parameter(0)
++  %rhs = s32[] parameter(1)
++  %lhs_value = s32[] parameter(2)
++  %rhs_value = s32[] parameter(3)
++  ROOT %gt = pred[] compare(%lhs, %rhs), direction=GT
++}
++
++ENTRY %main {
++  %input = s32[3,1000,2] parameter(0)
++  %few = s32[] constant(7)
++  %broadcast = s32[3,1000,2] broadcast(%few), dimensions={}
++  %keys = s32[3,1000,2] remainder(%input, %broadcast)
++  %iota = s32[3,1000,2] iota(), iota_dimension=1
++  ROOT %sort = (s32[3,1000,2], s32[3,1000,2]) sort(%keys, %iota),
++      dimensions={1}, is_stable=true, to_apply=%compare
++})";
++
++  ASSERT_OK_AND_ASSIGN(auto module, ParseAndReturnVerifiedModule(kHlo));
++  EXPECT_TRUE(RunModuleAndPass(module.get()));
++}
++
++constexpr absl::string_view kTwoKeyHlo = R"(
++HloModule TestModule
++
++%compare {
++  %a_lhs = s32[] parameter(0)
++  %a_rhs = s32[] parameter(1)
++  %b_lhs = s32[] parameter(2)
++  %b_rhs = s32[] parameter(3)
++  %i_lhs = s32[] parameter(4)
++  %i_rhs = s32[] parameter(5)
++  %a_lt = pred[] compare(%a_lhs, %a_rhs), direction=LT
++  %a_eq = pred[] compare($0), direction=EQ
++  %b_lt = pred[] compare(%b_lhs, %b_rhs), direction=$1
++  %and = pred[] and(%a_eq, %b_lt)
++  ROOT %or = pred[] or(%a_lt, %and)
++}
++
++ENTRY %main {
++  %a = s32[1000] parameter(0)
++  %b = s32[1000] parameter(1)
++  %few = s32[] constant(7)
++  %broadcast = s32[1000] broadcast(%few), dimensions={}
++  %a_few = s32[1000] remainder(%a, %broadcast)
++  %b_few = s32[1000] remainder(%b, %broadcast)
++  %iota = s32[1000] iota(), iota_dimension=0
++  ROOT %sort = (s32[1000], s32[1000], s32[1000]) sort(%a_few, %b_few, %iota),
++      dimensions={0}$2, to_apply=%compare
++})";
++
++int64_t CountRadixSorts(const HloModule& module) {
++  return absl::c_count_if(module.entry_computation()->instructions(),
++                          [](const HloInstruction* inst) {
++                            return inst->IsCustomCall(
++                                kCubDeviceRadixSortUnassignedScratchSizeTarget);
++                          });
++}
++
++// A stable sort by two keys becomes two radix sorts, also with mixed
++// directions.
++TEST_F(SortRewriterTest, RewriteStableLexicographicSort) {
++  for (absl::string_view direction : {"LT", "GT"}) {
++    ASSERT_OK_AND_ASSIGN(
++        auto module,
++        ParseAndReturnVerifiedModule(absl::Substitute(
++            kTwoKeyHlo, "%a_lhs, %a_rhs", direction, ", is_stable=true")));
++    EXPECT_TRUE(RunModuleAndPass(module.get()));
++    EXPECT_EQ(CountRadixSorts(*module), 2);
++  }
++}
++
++// The order of equal elements is open in an unstable sort. Keep what it was.
++TEST_F(SortRewriterTest, NoRewriteUnstableLexicographicSort) {
++  ASSERT_OK_AND_ASSIGN(auto module,
++                       ParseAndReturnVerifiedModule(absl::Substitute(
++                           kTwoKeyHlo, "%a_lhs, %a_rhs", "LT", "")));
+   EXPECT_FALSE(RunModuleAndPass(module.get()));
+ }
+ 
++// The equality must test the same key, and the comparison must be strict.
++TEST_F(SortRewriterTest, NoRewriteOtherComparators) {
++  ASSERT_OK_AND_ASSIGN(
++      auto other_key,
++      ParseAndReturnVerifiedModule(absl::Substitute(
++          kTwoKeyHlo, "%b_lhs, %b_rhs", "LT", ", is_stable=true")));
++  EXPECT_FALSE(RunModuleAndPass(other_key.get()));
++  ASSERT_OK_AND_ASSIGN(
++      auto not_strict,
++      ParseAndReturnVerifiedModule(absl::Substitute(
++          kTwoKeyHlo, "%a_lhs, %a_rhs", "LE", ", is_stable=true")));
++  EXPECT_FALSE(RunModuleAndPass(not_strict.get()));
++}
++
+ TEST_F(SortRewriterTest, NoRewriteDynamicSize) {
+   constexpr char kHlo[] = R"(
+ HloModule TestModule
+@@ -1272,7 +1378,8 @@ ENTRY main {
+ INSTANTIATE_TEST_SUITE_P(
+     SortRewriterArgsort, SortRewriterArgsortTest,
+     ::testing::Combine(::testing::Values(F16, BF16, F32, F64),
+-                       ::testing::Bool(), ::testing::Values(S16, S32)),
++                       ::testing::Bool(),
++                       ::testing::Values(S16, S32, U16, U32)),
+     [](const ::testing::TestParamInfo<SortRewriterArgsortTest::ParamType>&
+            info) {
+       PrimitiveType key_type = std::get<0>(info.param);

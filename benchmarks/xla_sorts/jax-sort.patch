@@ -1,0 +1,71 @@
+diff --git a/jax/_src/lax/lax.py b/jax/_src/lax/lax.py
+index c00bbb7..af66d4d 100644
+--- a/jax/_src/lax/lax.py
++++ b/jax/_src/lax/lax.py
+@@ -11972,7 +11972,11 @@ def _operands_to_keys(*operands, num_keys=1):
+ 
+ def _sort_jvp(primals, tangents, *, dimension, is_stable, num_keys):
+   shape = primals[0].shape
+-  index_dtype = lax_utils.int_dtype_for_shape(shape, signed=False)
++  # XLA's GPU backend has no radix sort for floats with an unsigned value. Only
++  # a dimension that int32 cannot index needs uint32.
++  index_dtype = lax_utils.int_dtype_for_shape(shape, signed=True)
++  if index_dtype != np.dtype(np.int32):
++    index_dtype = lax_utils.int_dtype_for_shape(shape, signed=False)
+   sorted_primals_and_idx = sort_p.bind(
+       *primals,
+       core.pvary(broadcasted_iota(index_dtype, shape, dimension,
+diff --git a/jax/_src/numpy/sorting.py b/jax/_src/numpy/sorting.py
+index c1a4a65..9dc5a6e 100644
+--- a/jax/_src/numpy/sorting.py
++++ b/jax/_src/numpy/sorting.py
+@@ -388,7 +388,7 @@ def sort_complex(a: ArrayLike) -> Array:
+ @export
+ @api.jit(static_argnames=('axis', 'batch_size'))
+ def lexsort(keys: Array | np.ndarray | Sequence[ArrayLike], axis: int = -1, *,
+-            batch_size: int = 16) -> Array:
++            batch_size: int | None = None) -> Array:
+   """Sort a sequence of keys in lexicographic order.
+ 
+   JAX implementation of :func:`numpy.lexsort`.
+@@ -398,7 +398,9 @@ def lexsort(keys: Array | np.ndarray | Sequence[ArrayLike], axis: int = -1, *,
+       The last key in the sequence is used as the primary key.
+     axis: the axis along which to sort (default: -1).
+     batch_size: JAX-specific; the maximum number of keys compared in a single
+-      sort (default: 16). With more keys than this, the keys are sorted in
++      sort. The default is 1 for keys with 2**17 or more entries along ``axis``
++      and 16 for shorter ones: XLA's GPU backend has a radix sort for a single
++      key only. With more keys than ``batch_size``, the keys are sorted in
+       batches of ``batch_size``, from the least to the most significant batch,
+       which keeps compile time from growing with the number of keys. Batching
+       requires all keys to have the same dtype; otherwise all keys are sorted
+@@ -455,6 +457,8 @@ def lexsort(keys: Array | np.ndarray | Sequence[ArrayLike], axis: int = -1, *,
+     Array([[0, 1, 0, 1],
+            [1, 0, 1, 0]], dtype=int32)
+   """
++  if batch_size is None:
++    batch_size = _lexsort_default_batch_size(keys, axis)
+   batch_size = core.concrete_or_error(operator.index, batch_size,
+                                       "batch_size argument of jnp.lexsort()")
+   if batch_size < 1:
+@@ -465,6 +469,20 @@ def lexsort(keys: Array | np.ndarray | Sequence[ArrayLike], axis: int = -1, *,
+                         axis, batch_size)
+ 
+ 
++def _lexsort_default_batch_size(keys: Array | np.ndarray | Sequence[ArrayLike],
++                                axis: int) -> int:
++  # On GPU, one sort for each key overtakes one comparison sort by all keys for
++  # long arrays. The bound is the smallest size measured, on a Tesla T4.
++  if isinstance(keys, (np.ndarray, Array)):
++    shape = np.shape(keys)[1:]
++  else:
++    shape = np.shape(keys[0]) if len(keys) else ()
++  if not shape:
++    return 16
++  size = shape[canonicalize_axis(axis, len(shape))]
++  return 1 if core.is_constant_dim(size) and size >= 1 << 17 else 16
++
++
+ def _lexsort_array(keys: Array, axis: int, batch_size: int) -> Array:
+   """lexsort for keys stacked along the leading axis of a single array."""
+   if keys.ndim == 0 or keys.shape[0] == 0:

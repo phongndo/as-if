@@ -135,6 +135,7 @@ extend to a whole model.
 | [Training audit](training-audit.md) | What the training digests measure |
 | [Scientific kernels](sci-linalg.md) | FFT, Cholesky and matrix products with a fixed order |
 | [JAX arithmetic](jax-audit.md) | Which operations survive XLA lowering |
+| [Sorts on XLA's GPU backend](xla-sorts.md) | Which sorts can take the radix path and return the same words? |
 
 ## Machine code and hardware
 

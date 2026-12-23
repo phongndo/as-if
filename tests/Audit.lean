@@ -2448,3 +2448,16 @@ run_cmd do
 #print axioms AsIf.Optimizations.LaneSearch.levels_again
 #print axioms AsIf.Optimizations.LaneSearch.clamp_round
 #print axioms AsIf.Optimizations.LaneSearch.tie_matters
+#print axioms AsIf.Optimizations.SortChain.Preorder.lex
+#print axioms AsIf.Optimizations.SortChain.not_both_orders
+#print axioms AsIf.Optimizations.SortChain.StableSort.unique
+#print axioms AsIf.Optimizations.SortChain.pair_sublist_of_mem
+#print axioms AsIf.Optimizations.SortChain.pairwise_of_pairs
+#print axioms AsIf.Optimizations.SortChain.stableSort_mergeSort
+#print axioms AsIf.Optimizations.SortChain.StableSort.chain
+#print axioms AsIf.Optimizations.SortChain.preorder_lexAll
+#print axioms AsIf.Optimizations.SortChain.chain_eq_lexsort
+#print axioms AsIf.Optimizations.SortChain.preorder_key
+#print axioms AsIf.Optimizations.SortChain.lexsort_eq_chain
+#print axioms AsIf.Optimizations.SortChain.wrong_order_differs
+#print axioms AsIf.Optimizations.SortChain.sortFirst_eq
