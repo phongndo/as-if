@@ -20,11 +20,17 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 
 | Function | Inputs | Theorems |
 | --- | --- | --- |
+| `fmaf` | three binary32 | [`fmaf_correct`, `fmaf_zero`, `fmaf_special`, `fmaf_eq_fused`](../real/AsIfReal/Math64/Fmaf.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
 
-A theorem named `…_every` splits all words into cases and gives the result in each. `fmaf` has C code
-and tests, and no theorem yet.
+A theorem named `…_every` splits all words into cases and gives the result in each. The first three
+theorems about `fmaf` cover all triples, and `fmaf_eq_fused` says that it equals the exact operation
+which the other proofs of this project use for a hardware FMA.
+
+`fmaf` adds the exact binary64 product and `z` with TwoSum, moves an inexact sum to its odd neighbor,
+and rounds once to binary32. An odd neighbor is never a midpoint of binary32, so this last rounding is
+the rounding of the exact sum.
 
 `cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing

@@ -2,10 +2,12 @@ import AsIf.Float64.Lane
 import AsIf.Float64.Ops
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
+import AsIf.Math64.Fmaf
 import AsIf.Math64.Limbs
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt
 import AsIf.Math64.Wide
+import AsIf.Math64.Widen
 import AsIf.Math64.Source.Table
 
 /-! The functions in `kernels/math64` and what their proofs share. The statements about real
