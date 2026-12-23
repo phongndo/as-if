@@ -2305,6 +2305,10 @@ run_cmd do
 #print axioms AsIf.Optimizations.ExactReduce.lanes
 #print axioms AsIf.Optimizations.ExactReduce.Witness.sharp
 #print axioms AsIf.Optimizations.ExactReduce.Witness.negative_start
+#print axioms AsIf.Optimizations.SharedCorr.run_eq_columns
+#print axioms AsIf.Optimizations.SharedCorr.cross_blocks
+#print axioms AsIf.Optimizations.SharedCorr.runMasked_eq_run
+#print axioms AsIf.Optimizations.SharedCorr.lane_eq_runMasked
 #print axioms AsIf.Optimizations.LinRec.block
 #print axioms AsIf.Optimizations.LinRec.lanes
 #print axioms AsIf.Optimizations.LinRec.narrow
