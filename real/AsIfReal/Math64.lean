@@ -1,5 +1,6 @@
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Fmaf
+import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
