@@ -74,3 +74,5 @@ run_cmd do
 #print axioms AsIfReal.Math64.exp2_correct
 #print axioms AsIfReal.Math64.exp2_special
 #print axioms AsIfReal.Math64.analyze_real
+#print axioms AsIfReal.Math64.exp_correct
+#print axioms AsIfReal.Math64.exp_special

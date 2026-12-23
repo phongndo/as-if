@@ -25,6 +25,7 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | `hypotf` | two binary32 | [`hypotf_correct`, `hypotf_special`](../real/AsIfReal/Math64/Hypotf.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
+| `exp` | binary64 | [`exp_correct`, `exp_special`](../real/AsIfReal/Math64/Exp.lean) |
 | `exp2` | binary64 | [`exp2_correct`, `exp2_special`](../real/AsIfReal/Math64/Exp2.lean) |
 
 A theorem named `…_every` splits all words into cases and gives the result in each. The first three
@@ -45,10 +46,10 @@ or is that midpoint. Only then the exact sum decides.
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing
 about the guess, and a poor one costs only time.
 
-`exp2` computes `2^x` as a pair of doubles with a proved error and rounds both ends of the interval
-around it. If they differ, the result is one of two neighbors, and an exact comparison with the
-midpoint between them decides (`ln_side.h`). `2^x` is a midpoint only for `x = -1075`, which is taken
-out first, so this comparison ends for every other `x`.
+`exp` and `exp2` compute the result as a pair of doubles with a proved error and round both ends of
+the interval around it. If they differ, the result is one of two neighbors, and an exact comparison
+with the midpoint between them decides (`ln_side.h`). `e^x` is never a midpoint, and `2^x` only for
+`x = -1075`, which is taken out first. So this comparison ends for every other `x`.
 
 ## From C to Lean
 
