@@ -89,9 +89,14 @@ def timed(key, names, seed):
             }
         )
     stats = {
-        **{"input_sha256": "1" * 64, "output_sha256": "0" * 64, "seed": seed},
-        **{"baseline_ns_per_unit": 414.5, "candidate_ns_per_unit": 114.5},
-        **{"units": 1, "repetitions": 1, "median_speedup": 4},
+        "input_sha256": "1" * 64,
+        "output_sha256": "0" * 64,
+        "seed": seed,
+        "baseline_ns_per_unit": 414.5,
+        "candidate_ns_per_unit": 114.5,
+        "units": 1,
+        "repetitions": 1,
+        "median_speedup": 4,
     }
     return stats, rows
 

@@ -20,7 +20,7 @@ from record import require
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "f6c685e41efb4fd77033f2bd055688d1d7d19781"
 LAYOUTS = 2 * len(SEEDS)
 PRIMARY = ("corr-2520x100-first", "corr-2520x100-gaps1", "spearman-252x100-gaps1")
 # No new function runs in these tables. Both arms run the same function of the same file,

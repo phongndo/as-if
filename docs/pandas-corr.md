@@ -19,10 +19,9 @@ row early, and a compiler may not reorder the sums. But the pairs do not depend 
 other. The new functions run many pairs side by side. Each pair keeps its operations and
 the order of its rows, so every word of the result stays the same, NaN bits included.
 
-**Status: the plan is written, and no official session has run yet.** Screens on one machine, which are not
-evidence, had 100 or more columns and 1,000 or more rows. When most columns miss the same rows, `corr()`
-was 9 to 24 times faster. When every column has gaps of its own, it was 1.6 to 3.0 times faster, and Spearman was
-26 to 37 times faster.
+**Status: measured in two sessions.** `corr()` of 100 columns and 2,520 rows is 16 to 22 times as fast as in pandas 3.1.2 if all columns
+miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman of 100 columns and 252 rows with 1% missing is 35 to 42 times
+as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
 ## Three cases
 
@@ -47,7 +46,8 @@ exact, so any way to compute them gives the same words.
 **Where Pearson keeps the old loop.** Fewer than 16 columns, or below 65,536 rows times pairs. One comparison of sizes
 decides. The new functions are a module of their own, and pandas' module `algos` stays as it is, byte for byte. So small tables
 run the same machine code as before. In pandas this would be one new module, and `DataFrame.corr` and `cov` would call it.
-That matters because the speed of the old loop depends on where it lies in its module.
+In screens the speed of the old loop seemed to depend on where it lies in its module. The sessions time it in two places and
+do not show that: over 11 tables the second place has 1.00 to 1.02 times the speed of the first, and in no table do both sessions agree.
 [The plan](../benchmarks/pandas-corr-plan.md#what-the-screens-changed) tells how that was found.
 
 **Left on the table.** These gained in screens and are left out:
@@ -81,6 +81,62 @@ four values out of NaN, both infinities, 1 and 2 is compared as well. `--defects
 errors, one at a time, among them limits that are off by one, and each must be found. The benchmark driver compares every output again.
 
 These are samples, not a proof for all inputs.
+
+## Results
+
+Two sessions of the [plan](../benchmarks/pandas-corr-plan.md), which was fixed first, on CPU 11 and CPU 14 of a Ryzen 9 9950X at
+`f6c685e41efb4fd77033f2bd055688d1d7d19781`, one thread. The [reader](../benchmarks/pandas_corr_evidence.py) replays them from the archives, and `--show` prints every comparison.
+A range covers the medians of all twelve runs: three seeds, two places, two sessions. The host rejected 4 of the 64 parts that ran.
+
+| Primary comparison | pandas 3.1.2 | New | Times as fast | Lowest 95% bound |
+|---|---:|---:|---:|---:|
+| `corr`, 2,520 x 100, missing: first row | 23.78 ms | 1.30 ms | 16 to 22 | 15.92 |
+| `corr`, 2,520 x 100, missing: 1% | 23.39 ms | 11.91 ms | 1.95 to 1.98 | 1.95 |
+| `spearman`, 252 x 100, missing: 1% | 87.37 ms | 2.30 ms | 35 to 42 | 34.51 |
+
+The plan asked for a bound above 1.5.
+
+**`corr()`: times as fast as the wheel, by missing values.** Sizes that keep the old loop are controls and not shown.
+
+| Rows x columns | none | first row | every 20th column | five start dates | own start date | 1% | 20% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2,520 x 100 | 16 to 22 | 16 to 22 | 8.4 to 9.5 | 11 to 12 | 1.82 to 1.87 | 1.95 to 1.98 | 2.6 to 2.7 |
+| 10,000 x 100 |  | 16 to 22 |  |  | 1.81 to 1.84 | 1.94 to 1.98 |  |
+| 504 x 500 |  | 17 to 22 |  |  | 1.14 to 1.24 |  |  |
+| 100,000 x 20 | 9.6 to 11 | 9.4 to 11 |  |  | 1.48 to 1.52 | 1.60 to 1.63 |  |
+| 500 x 16 |  | 5.0 to 5.2 |  |  | 1.20 to 1.24 | 1.30 to 1.32 |  |
+| 300 x 30 | 8.9 to 10 | 7.5 to 8.4 | 4.6 to 4.9 | 2.3 to 3.1 | 1.56 to 1.61 | 1.68 to 1.70 | 2.3 to 2.4 |
+| 20 x 200 | 7.1 to 8.1 | 5.6 to 6.2 | 5.2 to 6.1 | 4.4 to 5.3 | 3.8 to 4.0 | 2.5 to 3.0 | 1.76 to 2.1 |
+
+`cov()` at 2,520 x 100: first row 16 to 21, own start date 1.80 to 1.86, 1% 1.94 to 1.97. Without missing values pandas calls `np.cov`, and nothing changes.
+
+**`corr(method="spearman")`: times as fast as the wheel, by missing values**
+
+| Rows x columns | none | first row | every 20th column | five start dates | own start date | 1% | 20% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 10,000 x 1 | 3.4 to 3.6 | 3.8 to 4.0 |  |  |  | 3.8 to 3.9 |  |
+| 10,000 x 2 | 3.5 to 3.6 | 3.3 to 3.4 |  |  |  | 6.9 to 7.2 |  |
+| 10,000 x 3 | 3.8 to 3.9 | 3.7 to 3.8 |  |  |  | 9.9 to 10 |  |
+| 10,000 x 4 | 3.9 to 4.0 | 3.8 to 4.0 |  |  |  | 12 to 13 |  |
+| 252 x 100 | 5.1 to 5.9 | 7.3 to 8.4 | 22 to 25 | 136 to 160 | 29 to 31 | 35 to 42 | 35 to 39 |
+| 3 x 3 | 1.76 to 1.81 | 1.60 to 1.66 | 2.9 to 3.0 | 1.77 to 1.83 | 1.76 to 1.84 | 2.9 to 3.0 | 2.9 to 3.0 |
+| 10 x 5 | 2.4 to 2.5 | 2.2 to 2.3 | 4.7 to 5.0 | 4.8 to 7.5 | 6.6 to 8.2 | 4.7 to 5.0 | 8.5 to 9.0 |
+| 30 x 5 | 2.3 to 2.4 | 2.1 to 2.2 | 4.6 to 4.8 | 6.3 to 6.7 | 7.7 to 8.4 | 4.5 to 8.5 | 8.1 to 8.5 |
+| 100 x 10 | 3.2 to 3.3 | 2.5 to 2.6 | 6.0 to 6.3 | 13 to 16 | 18 to 19 | 18 to 19 | 18 to 19 |
+| 300 x 30 | 4.0 to 4.1 | 4.4 to 4.6 | 12 | 38 to 42 | 20 to 23 | 25 to 30 | 25 to 27 |
+| 1,000 x 10 | 3.2 to 3.4 | 3.4 | 6.5 to 6.8 | 9.2 to 12 | 12 to 14 | 16 to 18 | 14 to 15 |
+| 20 x 200 | 7.4 to 8.3 | 8.2 to 8.9 | 18 to 39 | 678 to 818 | 773 to 829 | 221 to 282 | 163 to 182 |
+
+**The compiler is not the gain.** Against `again`, the same source built here: `corr-2520x100-first` 16 to 22; `spearman-252x100-first` 6.8 to 7.9; `corr-2520x100-gaps1` 1.96 to 1.98; `spearman-252x100-gaps1` 35 to 43.
+
+**The cost for small tables** is one comparison of sizes. Against `again`, 10 x 2 takes 7.9 us, and the median difference is +0.05 us (runs from +0.02 to +0.08), and 300 x 10 takes 31.3 us, and the median difference is +0.07 us (runs from -0.01 to +0.15).
+
+**Losses.** One of the 194 comparisons has a run below 0.95. None blocks.
+
+- **Controls, 1.** No new function runs there:
+  - `corr-1000x10-gaps20` against `stock`: 1 of 12 runs, lowest 0.947
+- The slowest run of a control against `again` has 0.988, `corr-10x2-none`: the same function of the same file, so this is the noise and one comparison of sizes.
+- The slowest run of a control against `stock` has 0.947, `corr-1000x10-gaps20`: this is the build.
 
 ## Limits
 
