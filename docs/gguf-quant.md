@@ -1,0 +1,142 @@
+# llama-quantize: the same file, sooner
+
+[Patch](../benchmarks/gguf_quant/lanes.patch) ·
+[Proof](../AsIf/Optimizations/LaneSearch.lean) ·
+[Tests](../tests/kernels/gguf_quant.py) ·
+[Plan](../benchmarks/gguf-quant-plan.md) ·
+[Evidence](../benchmarks/gguf_quant_evidence.py)
+
+```sh
+llama-quantize Qwen3-1.7B-BF16.gguf Qwen3-1.7B-Q4_K_M.gguf Q4_K_M
+```
+
+llama.cpp stores a K-quant matrix in groups of 16 or 32 weights, each with its own scale. To find the scale it
+tries 16 to 37 candidates per group and keeps the one with the smallest error. This search takes about nine tenths of
+the tool's CPU time (an exploratory profile). Each error is a sum in index order, and strict floating-point rules forbid any other order, so
+the vector units stay almost idle.
+
+The groups do not depend on each other. The patch searches eight groups at once, one per lane of a loop over eight
+floats. Each lane does the additions of the scalar search in the same order. So the output file is the **same, byte for
+byte**. The user changes nothing: no flag, no other CPU, no new file format.
+
+**Result.** ⟨On the full Qwen3-1.7B with 8 threads, the whole tool is A to B times as fast as the faster stock build
+for Q4_K_M, and C to D times with an importance matrix.⟩ The patch is plain C in one file, about 200 added lines, without intrinsics.
+
+**The method is not new.** Unsloth's `gguf_requant.py` computes all groups of a tensor at once in PyTorch, for Q4_K, Q5_K and Q6_K
+without an importance matrix, and is tested to give ggml's bytes. This patch brings the method into `llama-quantize` on a CPU,
+with an importance matrix and for Q2_K and Q3_K too.
+
+## What the patch does
+
+- `make_qkx_quants_lanes` replaces the calls of `make_qkx2_quants` and `make_qkx3_quants` for Q2_K, Q4_K and Q5_K.
+  `make_qx_quants_lanes` replaces the calls of `make_qx_quants` for Q6_K and for Q3_K with a matrix. The scalar
+  functions stay for the types that still use them.
+- A branch "this candidate is better" becomes a choice per lane. A tie keeps the earlier candidate, as before.
+- The scalar search stores the levels of the best candidate. The lanes store its scale and minimum and
+  compute the levels once at the end.
+- `nearest_int` wraps for values above 4,194,303. A check before each candidate sends all eight groups through the
+  original function if one of them has such values.
+- Left alone: Q3_K without a matrix (`make_q3_quants`), the small search over the scales of a block (`make_qp_quants`), and
+  all IQ types.
+
+## Correctness
+
+The contract is equality with stock built with **llama.cpp's own flags**. On x86-64 `ggml-quants.c` gets no flag for the CPU, so there
+is no fused multiply-add, and GCC and Clang agree. A user who builds with `CFLAGS=-march=native` already gets other bytes than the
+release, because compilers then fuse products. The patch makes no claim for such a build.
+
+**The claim is about files that `llama-quantize` writes.** The tool refuses a model with a NaN or an infinity, and an importance matrix
+with one. A test plants a NaN and an infinity in a BF16 matrix and in an F32 norm, and a NaN in the importance matrix. Every program
+stops with an error and leaves no usable file. Without the planted value the same command works.
+
+**Direct callers can get other bytes.** A program that calls `ggml_quantize_chunk` or `quantize_q6_K` itself can pass a NaN:
+
+- *A NaN whose payload bits are not zero*, such as `0x7fc12345`. In a class of such inputs, compared with stock from the same compiler, 2,551 of
+  16,800 block comparisons differ with GCC and 1,190 of 19,870 with Clang, all of them in Q6_K (`ggufq-48.log`, not archived). Of the Q6_K blocks with an importance matrix 1,211 of
+  1,680 differ with GCC. The two stock builds do not agree on these inputs either: 2,049 of 16,800 differ, and 709 of the 1,680. So the
+  patch adds differences of its own. With the AVX2 copies and Clang, blocks of Q2_K, Q4_K and Q5_K differ too. The reason, by reading only: `nearest_int`
+  turns the payload into a level, and which of two NaNs survives an addition depends on the order of the operands. The block test counts and
+  prints this class, and does not fail for it.
+- *A NaN with the only weight of its group that is not zero.* `make_qx_quants` returns the scale 0 there, and `make_qx_quants_lanes` returns NaN. For a NaN without a
+  payload the blocks are still equal in every sampled case. But `make_qx_quants_lanes` is no drop-in for other callers of `make_qx_quants`.
+
+[`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) proves the idea for any arithmetic, so also for rounded sums, infinities and NaN:
+
+| Theorem | Says |
+|---|---|
+| `lanes_eq` | Every lane ends with the state of the scalar search over its own group |
+| `same_candidate` | So it picks the same candidate |
+| `search_choose`, `none_better`, `first_wins` | Which one that is: no candidate has a smaller error, and of several with equal errors the first wins. A candidate without a solution is never taken. This is the search of `make_qkx2_quants` and `make_qkx3_quants`. `make_qx_quants` compares products of sums instead, so only the first two theorems speak about it |
+| `levels_again` | The levels may be computed again at the end |
+| `clamp_round` | The clamp may come before the rounding |
+| `tie_matters` | With `≤` in place of `<` another candidate wins |
+
+**Not proved**: the C. That covers the transpose, the check for large values, that `nearest_int` rounds as the theorem assumes, and that the
+compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang:
+
+| Check | Covers | Does not cover |
+|---|---|---|
+| `gguf_quant.py kernel`, `round` | **Every** binary32 number up to 4,194,303 of either sign, for all five ranges of levels | |
+| `gguf_quant.py kernel`, `search` | 12,800,000 groups per build against the scalar functions: ties, constants, subnormals, infinities, many kinds of weights | A sample |
+| `gguf_quant.py kernel`, `rows` | 447,400 comparisons of a block of 256 weights with GCC and 445,550 with Clang, for each patch: all five types against the stock file, 15 kinds of input, two of them with NaN and one with infinities, 6 kinds of matrix | A sample. NaN with a payload is counted apart |
+| `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only about one of 1.7 million searches (12 of 20,480,000), so that path has few samples |
+| `gguf_quant.py objects` | The machine code of the AVX2 copies holds no fused operation. The check fails for copies made for x86-64-v3, and for GCC with `-mfma`. Compilers for musl and MinGW get no copies | macOS, MSVC, Android, FreeBSD |
+| `gguf_quant.py files` | Whole files of a small model: nine file types, with and without a matrix, 1 and 16 threads, all programs. One SHA-256 per type. NaN and infinity are refused | One small model |
+| Timed sessions | The SHA-256 of every timed file of the full model | One model |
+
+## Speed
+
+⟨Two sessions, on DATE and DATE, at revision R. Rejected: LIST.⟩ Ryzen 9 9950X, whole runs, how many times as fast:
+
+| File type, threads | Stock from GCC, s | Patch | Stock from Clang | Patch and AVX2 clones |
+|---|---:|---:|---:|---:|
+| Q4_K_M, 8, **primary** | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
+| Q4_K_M with a matrix, 8, **primary** | ⟨⟩ | ⟨⟩ | | |
+| Q5_K_M, 8 | ⟨⟩ | ⟨⟩ | | |
+| Q6_K, 8 | ⟨⟩ | ⟨⟩ | | |
+| Every matrix Q3_K, 8 | ⟨⟩ | **⟨about 1.0⟩** | | |
+| Q4_K_M, 16 | ⟨numbers, or "not measured officially"⟩ | | | |
+
+Each number is the median of 30 pairs per session, spread over several quiet leases of a shared machine. In the primary cells half of the pairs
+run programs that were linked in another order. ⟨The medians of the two orders are A and B, and C and D with a matrix.⟩
+
+**Every matrix as Q3_K without an importance matrix gains nothing.** Its search is not in lanes, and the run never calls a function of the
+patch. A program that ends at such a call writes the whole file.
+
+Stock from Clang is slower than stock from GCC, so GCC's build is the baseline. With an importance matrix this rests on an
+exploratory run, 0.86 times.
+
+**More threads gain less.** The first screen had half of the layers and 16 threads. Q4_K_M ran 1.74 times as fast there, and 2.14 times with a matrix
+(exploratory). The search then takes a smaller share of the time, and reading, conversion and writing a larger one.
+
+**Files were in the page cache.** An exploratory run (Q4_K_M, 8 threads, three pairs, `ggufq-40.log`, not archived) evicted the model first and read it from an
+NVMe drive. Each run took about 0.8 s longer, and the patch was 1.96 times as fast, where it had 2.18 times in the same log with the model in memory. With the output
+forced to the disk too it was 1.93 times. On a slower disk reading can dominate, and then the patch saves little.
+
+**What is left.** ggml-base has no code for special CPUs. One attribute on the two functions, `target_clones("default", "avx2")`, gives
+⟨F⟩ times instead of ⟨A⟩, with the same bytes. It works on Linux with glibc only. Everywhere else the build gets the plain functions. An exploratory
+version of about 800 lines with intrinsics reached 3.41 times with AVX2 and 4.16 times with AVX-512, where plain C had 2.19 times
+(Q4_K_M, 8 threads, three runs each, `ggufq-26.log`, not archived).
+
+## Limits
+
+- One machine and one model. The gain shrinks where the search is a smaller part of the time: slow disks, many threads, and types with a cheap search.
+- One thread, Q3_K_M and Clang's build of the patch have exploratory times only.
+- No Arm measurement. On AArch64 compilers fuse products by default, so stock's bytes depend on the compiler there, and the contract above
+  does not apply as it stands.
+- The IQ types spend their time in other searches. For IQ3 it is a neighbour search with neither lanes nor a cache.
+
+## Prior work
+
+- Unsloth's [`gguf_requant.py`](https://github.com/unslothai/unsloth) (pull requests 22910 and 22929): the same method in PyTorch, with equal bytes.
+- llama.cpp [pull request 31201](https://github.com/ggml-org/llama.cpp/pull/31201) sums IQ4 candidates in lanes, in order, as plain C loops.
+  Candidates are independent there. In the K-quant search each depends on the best one so far, so lanes must be groups.
+- llama.cpp [31910](https://github.com/ggml-org/llama.cpp/pull/31910) caches the neighbour search of IQ2 with equal bytes. [31210](https://github.com/ggml-org/llama.cpp/pull/31210), closed,
+  and [33679](https://github.com/ggml-org/llama.cpp/pull/33679), open, are Arm code for row quantization.
+- ik_llama.cpp, candle and gguf-py have no faster K-quant search with equal bytes that a search of their code and pull requests found.
+  That does not show that there is none.
+
+## Path upstream
+
+One pull request with `lanes.patch`. It follows the style of 31201: plain C loops, no intrinsics, equal bytes. The test is a comparison of
+checksums that a reviewer can repeat. Nothing has been posted. Every step needs the maintainer's approval.

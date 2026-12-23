@@ -551,3 +551,4 @@ import AsIf.Optimizations.RowTile
 import AsIf.Optimizations.Twist
 import AsIf.Optimizations.RowNest
 import AsIf.Optimizations.BatchOrder
+import AsIf.Optimizations.LaneSearch

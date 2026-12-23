@@ -77,12 +77,12 @@ def run(out, count, tries, seconds, command):
     return True
 
 
-def save(out, count, path):
+def save(out, count, path, check=validate):
     """One archive with the files of each part, and the list of excluded ones."""
     files = {"rejected.json": json.dumps(rejected(out), indent=1).encode()}
     for part in range(count):
         found = load(out / str(part))
-        validate(found)
+        check(found)
         files |= {f"{part}/{name}": data for name, data in found.items()}
     with (
         path.open("xb") as raw,
@@ -95,7 +95,7 @@ def save(out, count, path):
             tar.addfile(item, io.BytesIO(files[name]))
 
 
-def load_parts(path):
+def load_parts(path, check=validate):
     """The validated manifests of all parts in order, and the excluded ones."""
     parts, excluded = {}, None
     with tarfile.open(path, mode="r:gz") as source:
@@ -120,7 +120,7 @@ def load_parts(path):
         and all(r["part"] in parts and r["reason"].startswith(HOST) for r in excluded),
         "invalid list of excluded parts",
     )
-    return [validate(parts[i]) for i in range(len(parts))], excluded
+    return [check(parts[i]) for i in range(len(parts))], excluded
 
 
 def main():

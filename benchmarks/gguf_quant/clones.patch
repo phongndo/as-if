@@ -1,0 +1,421 @@
+--- a/ggml/src/ggml-quants.c
++++ b/ggml/src/ggml-quants.c
+@@ -886,6 +886,18 @@
+     return scale;
+ }
+ 
++// Copies of the lane searches for SSE2 and AVX2, chosen at load time. The avx2 target has no fused multiply-add, so both give the same bits.
++// The choice needs ifunc, so other C libraries than glibc get the plain functions (Clang defines __gnu_linux__ for musl too).
++#if defined(__x86_64__) && defined(__GLIBC__) && !defined(__AVX2__)
++#define QK_CLONES __attribute__((target_clones("default", "avx2")))
++#else
++#define QK_CLONES
++#endif
++
++QK_CLONES static void make_qkx_quants_lanes(int n, int nmax, const float * GGML_RESTRICT xs, const float * GGML_RESTRICT weights,
++        uint8_t * GGML_RESTRICT L, float * GGML_RESTRICT scales, float * GGML_RESTRICT mins,
++        float rmin, float rdelta, int nstep, bool use_mad, bool guarded);
++
+ static inline void get_scale_min_k4(int j, const uint8_t * GGML_RESTRICT q, uint8_t * GGML_RESTRICT d, uint8_t * GGML_RESTRICT m) {
+     if (j < 4) {
+         *d = q[j] & 63; *m = q[j + 4] & 63;
+@@ -902,8 +914,7 @@
+     const int nb = k / QK_K;
+ 
+     uint8_t L[QK_K];
+-    uint8_t Laux[16];
+-    float   weights[16];
++    float   weights[128];
+     float mins[QK_K/16];
+     float scales[QK_K/16];
+ 
+@@ -913,8 +924,10 @@
+         float max_scale = 0; // as we are deducting the min, scales are always positive
+         float max_min = 0;
+         for (int j = 0; j < QK_K/16; ++j) {
+-            for (int l = 0; l < 16; ++l) weights[l] = fabsf(x[16*j + l]);
+-            scales[j] = make_qkx2_quants(16, 3, x + 16*j, weights, L + 16*j, &mins[j], Laux, -0.5f, 0.1f, 15, true);
++            if (j%8 == 0) {
++                for (int l = 0; l < 128; ++l) weights[l] = fabsf(x[16*j + l]);
++                make_qkx_quants_lanes(16, 3, x + 16*j, weights, L + 16*j, scales + j, mins + j, -0.5f, 0.1f, 15, true, false);
++            }
+             float scale = scales[j];
+             if (scale > max_scale) {
+                 max_scale = scale;
+@@ -1156,6 +1169,173 @@
+     return suml2 > 0.0f ? sumlx / suml2 : 0.0f;
+ }
+ 
++//
++// The scale searches for QK_LANES sub-blocks at once. The candidates of one sub-block depend on each other, sub-blocks do not.
++// Every lane does the operations of the scalar search in the same order, so the result has the same bits.
++//
++#define QK_LANES 8
++#define FOR_LANES for (int k = 0; k < QK_LANES; ++k)
++
++typedef float lanes_f[QK_LANES];
++
++static inline void qk_transpose(int n, const float * GGML_RESTRICT x, lanes_f * GGML_RESTRICT y) {
++    for (int i = 0; i < n; ++i) FOR_LANES y[i][k] = x[k*n + i];
++}
++
++static inline void qkx_error_lanes(int n, lanes_f * GGML_RESTRICT x, lanes_f * GGML_RESTRICT w, lanes_f * GGML_RESTRICT l,
++        const float * GGML_RESTRICT scale, const float * GGML_RESTRICT min, bool use_mad, float * GGML_RESTRICT error) {
++    lanes_f sum = { 0 };
++    for (int i = 0; i < n; ++i) {
++        FOR_LANES {
++            const float diff = scale[k]*l[i][k] + min[k] - x[i][k];
++            sum[k] += w[i][k]*(use_mad ? fabsf(diff) : diff*diff);
++        }
++    }
++    memcpy(error, sum, sizeof(sum));
++}
++
++// make_qkx2_quants, or make_qkx3_quants if guarded, for the sub-blocks x + k*n. nmax < 256
++QK_CLONES static void make_qkx_quants_lanes(int n, int nmax, const float * GGML_RESTRICT xs, const float * GGML_RESTRICT weights,
++        uint8_t * GGML_RESTRICT L, float * GGML_RESTRICT scales, float * GGML_RESTRICT mins,
++        float rmin, float rdelta, int nstep, bool use_mad, bool guarded) {
++    lanes_f x[32], w[32], l[32];
++    lanes_f xmin, min, max, sum_w, sum_x, iscale, scale, best, best_iscale, best_min;
++    int32_t flat[QK_LANES], first[QK_LANES];
++    qk_transpose(n, xs, x);
++    qk_transpose(n, weights, w);
++    FOR_LANES { min[k] = max[k] = xs[k*n]; sum_w[k] = weights[k*n]; sum_x[k] = sum_w[k]*xs[k*n]; }
++    for (int i = 1; i < n; ++i) {
++        FOR_LANES {
++            min[k] = x[i][k] < min[k] ? x[i][k] : min[k];
++            max[k] = x[i][k] > max[k] ? x[i][k] : max[k];
++            sum_w[k] += w[i][k];
++            sum_x[k] += w[i][k]*x[i][k];
++        }
++    }
++    FOR_LANES {
++        xmin[k] = min[k] = min[k] > 0 ? 0 : min[k];
++        flat[k] = guarded ? max[k] <= min[k] : max[k] == min[k];
++        best_iscale[k] = iscale[k] = nmax/(max[k] - min[k]);
++        best_min[k] = min[k];
++        scale[k] = 1/iscale[k];
++        first[k] = 1;
++    }
++    for (int is = -1; is <= nstep; ++is) { // -1 is the start
++        int out_of_range = 0;
++        if (is >= 0) {
++            FOR_LANES iscale[k] = (rmin + rdelta*is + nmax)/(max[k] - min[k]);
++            // nearest_int wraps for large values. make_qkx3_quants never passes them, and at the start they do not change the error
++            if (!guarded) FOR_LANES out_of_range += !flat[k] && !(fabsf(iscale[k]*(max[k] - min[k])) <= 4194303.f && fabsf(iscale[k]*(xmin[k] - min[k])) <= 4194303.f);
++        }
++        if (out_of_range) {
++            for (int i = 0; i < n; ++i) FOR_LANES l[i][k] = MAX(0, MIN(nmax, nearest_int(iscale[k]*(x[i][k] - min[k]))));
++        } else {
++            for (int i = 0; i < n; ++i) {
++                FOR_LANES {
++                    float v = iscale[k]*(x[i][k] - min[k]);
++                    v = v > 0 ? v : 0;
++                    v = v < nmax ? v : nmax;
++                    l[i][k] = (v + 12582912.f) - 12582912.f; // the value of nearest_int
++                }
++            }
++        }
++        if (is < 0) {
++            qkx_error_lanes(n, x, w, l, scale, min, use_mad, best);
++            continue;
++        }
++        lanes_f sum_l = { 0 }, sum_l2 = { 0 }, sum_xl = { 0 }, D, this_scale, this_min, error;
++        for (int i = 0; i < n; ++i) {
++            FOR_LANES {
++                const float wl = w[i][k]*l[i][k];
++                sum_l [k] += wl;
++                sum_l2[k] += wl*l[i][k];
++                sum_xl[k] += wl*x[i][k];
++            }
++        }
++        FOR_LANES {
++            D[k] = sum_w[k]*sum_l2[k] - sum_l[k]*sum_l[k];
++            const float s  = (sum_w [k]*sum_xl[k] - sum_x[k]*sum_l [k])/D[k];
++            const float m  = (sum_l2[k]*sum_x [k] - sum_l[k]*sum_xl[k])/D[k];
++            const float s0 = sum_xl[k]/sum_l2[k];
++            this_scale[k] = m > 0 ? s0 : s;
++            this_min[k]   = m > 0 ? 0  : m;
++        }
++        qkx_error_lanes(n, x, w, l, this_scale, this_min, use_mad, error);
++        FOR_LANES {
++            const int32_t better = (D[k] > 0) & (error[k] < best[k]);
++            best[k]        = better ? error[k]      : best[k];
++            scale[k]       = better ? this_scale[k] : scale[k];
++            best_iscale[k] = better ? iscale[k]     : best_iscale[k];
++            best_min[k]    = better ? min[k]        : best_min[k];
++            min[k]         = better ? this_min[k]   : min[k];
++            first[k]       = better ? 0             : first[k];
++        }
++    }
++    FOR_LANES { // the levels of the best candidate again
++        scales[k] = flat[k] ? 0 : scale[k];
++        mins[k]   = -min[k];
++        for (int i = 0; i < n; ++i) {
++            const float v = best_iscale[k]*(xs[k*n + i] - best_min[k]);
++            L[k*n + i] = flat[k] ? 0 : guarded && !first[k] ? (v > 0 ? nearest_int(MIN(v, nmax)) : 0) : MAX(0, MIN(nmax, nearest_int(v)));
++        }
++    }
++}
++
++// make_qx_quants with rmse_type 1 for the sub-blocks x + k*n
++QK_CLONES static void make_qx_quants_lanes(int n, int nmax, const float * GGML_RESTRICT xs, const float * GGML_RESTRICT weights, int8_t * GGML_RESTRICT L, float * GGML_RESTRICT scales) {
++    lanes_f x[16], w[16], wx[16], max = { 0 }, amax = { 0 }, scale, best, best_iscale;
++    qk_transpose(n, xs, x);
++    if (weights) qk_transpose(n, weights, w);
++    else for (int i = 0; i < n; ++i) FOR_LANES w[i][k] = x[i][k]*x[i][k];
++    for (int i = 0; i < n; ++i) {
++        FOR_LANES {
++            const float ax = fabsf(x[i][k]);
++            max[k]  = ax > amax[k] ? x[i][k] : max[k];
++            amax[k] = ax > amax[k] ? ax      : amax[k];
++            wx[i][k] = w[i][k]*x[i][k];
++        }
++    }
++    int infinite = 0;
++    FOR_LANES infinite += !(amax[k] <= FLT_MAX);
++    for (int is = -10; is <= 9; ++is) { // -10 is the start
++        if (is == 0) {
++            continue;
++        }
++        const float num = is == -10 ? -nmax : -(nmax + 0.1f*is);
++        lanes_f iscale, sumlx = { 0 }, suml2 = { 0 };
++        FOR_LANES iscale[k] = num/max[k];
++        for (int i = 0; i < n; ++i) {
++            lanes_f l;
++            if (infinite) {
++                FOR_LANES l[k] = MAX(-nmax, MIN(nmax - 1, nearest_int(iscale[k]*x[i][k])));
++            } else {
++                FOR_LANES {
++                    float v = iscale[k]*x[i][k];
++                    v = v > -nmax    ? v : -nmax;
++                    v = v < nmax - 1 ? v : nmax - 1;
++                    l[k] = (v + 12582912.f) - 12582912.f; // the value of nearest_int
++                }
++            }
++            FOR_LANES {
++                sumlx[k] += wx[i][k]*l[k];
++                suml2[k] += w[i][k]*l[k]*l[k];
++            }
++        }
++        FOR_LANES {
++            const float s = sumlx[k]/suml2[k];
++            const int32_t better = is == -10 ? 1 : (suml2[k] > 0) & (sumlx[k]*sumlx[k] > best[k]*suml2[k]);
++            scale[k]       = better ? (suml2[k] != 0 ? s : 0) : scale[k];
++            best[k]        = better ? scale[k]*sumlx[k]       : best[k];
++            best_iscale[k] = better ? iscale[k]               : best_iscale[k];
++        }
++    }
++    FOR_LANES {
++        const bool zero = amax[k] < GROUP_MAX_EPS;
++        scales[k] = zero ? 0 : scale[k];
++        for (int i = 0; i < n; ++i) L[k*n + i] = zero ? 0 : nmax + MAX(-nmax, MIN(nmax - 1, nearest_int(best_iscale[k]*xs[k*n + i])));
++    }
++}
++
+ static void quantize_row_q2_K_impl(const float * GGML_RESTRICT x, block_q2_K * GGML_RESTRICT y, int k, const float * GGML_RESTRICT quant_weights) {
+     GGML_ASSERT(quant_weights);
+     assert(k % QK_K == 0);
+@@ -1163,11 +1343,10 @@
+     const bool requantize = true;
+ 
+     uint8_t L[QK_K];
+-    uint8_t Laux[16];
+     float mins[QK_K/16];
+     float scales[QK_K/16];
+     float sw[QK_K/16];
+-    float weight[16];
++    float weight[QK_K];
+     uint8_t Ls[QK_K/16], Lm[QK_K/16];
+ 
+     for (int i = 0; i < nb; i++) {
+@@ -1177,9 +1356,11 @@
+         float sigma2 = sumx2/QK_K;
+         for (int j = 0; j < QK_K/16; ++j) {
+             const float * GGML_RESTRICT qw = quant_weights + QK_K * i + 16*j;
+-            for (int l = 0; l < 16; ++l) weight[l] = qw[l] * sqrtf(sigma2 + x[16*j + l]*x[16*j + l]);
+-            for (int l = 0; l < QK_K/16; ++l) sw[j] += weight[l];
+-            scales[j] = make_qkx3_quants(16, 3, x + 16*j, weight, L + 16*j, &mins[j], Laux, -0.9f, 0.05f, 36, false);
++            for (int l = 0; l < 16; ++l) weight[16*j + l] = qw[l] * sqrtf(sigma2 + x[16*j + l]*x[16*j + l]);
++            for (int l = 0; l < QK_K/16; ++l) sw[j] += weight[16*j + l];
++        }
++        for (int j = 0; j < QK_K/16; j += 8) {
++            make_qkx_quants_lanes(16, 3, x + 16*j, weight + 16*j, L + 16*j, scales + j, mins + j, -0.9f, 0.05f, 36, false, true);
+         }
+ 
+         float dm, mm;
+@@ -1368,7 +1549,7 @@
+ 
+     int8_t L[QK_K];
+     float scales[QK_K / 16];
+-    float weight[16];
++    float weight[QK_K];
+     float sw[QK_K / 16];
+     int8_t Ls[QK_K / 16];
+ 
+@@ -1381,17 +1562,15 @@
+         for (int j = 0; j < QK_K/16; ++j) {
+             if (quant_weights) {
+                 const float * qw = quant_weights + QK_K * i + 16*j;
+-                for (int l = 0; l < 16; ++l) weight[l] = qw[l] * sqrtf(sigma2 + x[16*j+l]*x[16*j+l]);
++                for (int l = 0; l < 16; ++l) weight[16*j+l] = qw[l] * sqrtf(sigma2 + x[16*j+l]*x[16*j+l]);
+             } else {
+-                for (int l = 0; l < 16; ++l) weight[l] = x[16*j+l]*x[16*j+l];
++                for (int l = 0; l < 16; ++l) weight[16*j+l] = x[16*j+l]*x[16*j+l];
+             }
+             float sumw = 0;
+-            for (int l = 0; l < 16; ++l) sumw += weight[l];
++            for (int l = 0; l < 16; ++l) sumw += weight[16*j+l];
+             sw[j] = sumw;
+-
+-            scales[j] = make_qx_quants(16, 4, x + 16*j, L + 16*j, 1, weight);
+-
+         }
++        for (int j = 0; j < QK_K/16; j += 8) make_qx_quants_lanes(16, 4, x + 16*j, weight + 16*j, L + 16*j, scales + j);
+ 
+         memset(y[i].scales, 0, 12);
+ 
+@@ -1469,8 +1648,7 @@
+     const int nb = k / QK_K;
+ 
+     uint8_t L[QK_K];
+-    uint8_t Laux[32];
+-    float   weights[32];
++    float   weights[QK_K];
+     float mins[QK_K/32];
+     float scales[QK_K/32];
+ 
+@@ -1482,8 +1660,10 @@
+             float sum_x2 = 0;
+             for (int l = 0; l < 32; ++l) sum_x2 += x[32*j + l] * x[32*j + l];
+             float av_x = sqrtf(sum_x2/32);
+-            for (int l = 0; l < 32; ++l) weights[l] = av_x + fabsf(x[32*j + l]);
+-            scales[j] = make_qkx2_quants(32, 15, x + 32*j, weights, L + 32*j, &mins[j], Laux, -1.f, 0.1f, 20, false);
++            for (int l = 0; l < 32; ++l) weights[32*j + l] = av_x + fabsf(x[32*j + l]);
++        }
++        make_qkx_quants_lanes(32, 15, x, weights, L, scales, mins, -1.f, 0.1f, 20, false, false);
++        for (int j = 0; j < QK_K/32; ++j) {
+             float scale = scales[j];
+             if (scale > max_scale) {
+                 max_scale = scale;
+@@ -1565,10 +1745,9 @@
+     const int64_t nb = n_per_row / QK_K;
+ 
+     uint8_t L[QK_K];
+-    uint8_t Laux[32];
+     uint8_t Ls[QK_K/32];
+     uint8_t Lm[QK_K/32];
+-    float   weights[32];
++    float   weights[QK_K];
+     float   sw[QK_K/32];
+     float   mins[QK_K/32];
+     float   scales[QK_K/32];
+@@ -1583,15 +1762,15 @@
+         for (int j = 0; j < QK_K/32; ++j) {
+             if (quant_weights) {
+                 const float * qw = quant_weights + QK_K*i + 32*j;
+-                for (int l = 0; l < 32; ++l) weights[l] = qw[l] * sqrtf(sigma2 + x[32*j + l]*x[32*j + l]);
++                for (int l = 0; l < 32; ++l) weights[32*j + l] = qw[l] * sqrtf(sigma2 + x[32*j + l]*x[32*j + l]);
+             } else {
+-                for (int l = 0; l < 32; ++l) weights[l] = av_x + fabsf(x[32*j + l]);
++                for (int l = 0; l < 32; ++l) weights[32*j + l] = av_x + fabsf(x[32*j + l]);
+             }
+             float sumw = 0;
+-            for (int l = 0; l < 32; ++l) sumw += weights[l];
++            for (int l = 0; l < 32; ++l) sumw += weights[32*j + l];
+             sw[j] = sumw;
+-            scales[j] = make_qkx3_quants(32, 15, x + 32*j, weights, L + 32*j, &mins[j], Laux, -0.9f, 0.05f, 36, false);
+         }
++        make_qkx_quants_lanes(32, 15, x, weights, L, scales, mins, -0.9f, 0.05f, 36, false, true);
+ 
+         float d_block = make_qp_quants(QK_K/32, 63, scales, Ls, sw);
+         float m_block = make_qp_quants(QK_K/32, 63, mins,   Lm, sw);
+@@ -1658,8 +1837,7 @@
+     uint8_t L[QK_K];
+     float mins[QK_K/32];
+     float scales[QK_K/32];
+-    float weights[32];
+-    uint8_t Laux[32];
++    float weights[QK_K];
+ 
+     for (int i = 0; i < nb; i++) {
+         float max_scale = 0; // as we are deducting the min, scales are always positive
+@@ -1669,8 +1847,10 @@
+             float sum_x2 = 0;
+             for (int l = 0; l < 32; ++l) sum_x2 += x[32*j + l] * x[32*j + l];
+             float av_x = sqrtf(sum_x2/32);
+-            for (int l = 0; l < 32; ++l) weights[l] = av_x + fabsf(x[32*j + l]);
+-            scales[j] = make_qkx2_quants(32, 31, x + 32*j, weights, L + 32*j, &mins[j], Laux, -0.5f, 0.1f, 15, false);
++            for (int l = 0; l < 32; ++l) weights[32*j + l] = av_x + fabsf(x[32*j + l]);
++        }
++        make_qkx_quants_lanes(32, 31, x, weights, L, scales, mins, -0.5f, 0.1f, 15, false, false);
++        for (int j = 0; j < QK_K/32; ++j) {
+             float scale = scales[j];
+             if (scale > max_scale) {
+                 max_scale = scale;
+@@ -1770,13 +1950,12 @@
+     const int64_t nb = n_per_row / QK_K;
+ 
+     uint8_t L[QK_K];
+-    uint8_t Laux[32];
+     uint8_t Ls[QK_K/32];
+     uint8_t Lm[QK_K/32];
+     float   mins[QK_K/32];
+     float   scales[QK_K/32];
+     float   sw[QK_K/32];
+-    float   weights[32];
++    float   weights[QK_K];
+ 
+     for (int i = 0; i < nb; i++) {
+ 
+@@ -1788,16 +1967,15 @@
+         for (int j = 0; j < QK_K/32; ++j) {
+             if (quant_weights) {
+                 const float * qw = quant_weights + QK_K*i + 32*j;
+-                for (int l = 0; l < 32; ++l) weights[l] = qw[l] * sqrtf(sigma2 + x[32*j + l]*x[32*j + l]);
++                for (int l = 0; l < 32; ++l) weights[32*j + l] = qw[l] * sqrtf(sigma2 + x[32*j + l]*x[32*j + l]);
+             } else {
+-                for (int l = 0; l < 32; ++l) weights[l] = av_x + fabsf(x[32*j + l]);
++                for (int l = 0; l < 32; ++l) weights[32*j + l] = av_x + fabsf(x[32*j + l]);
+             }
+             float sumw = 0;
+-            for (int l = 0; l < 32; ++l) sumw += weights[l];
++            for (int l = 0; l < 32; ++l) sumw += weights[32*j + l];
+             sw[j] = sumw;
+-
+-            scales[j] = make_qkx3_quants(32, 31, x + 32*j, weights, L + 32*j, &mins[j], Laux, -0.9f, 0.05f, 36, false);
+         }
++        make_qkx_quants_lanes(32, 31, x, weights, L, scales, mins, -0.9f, 0.05f, 36, false, true);
+ 
+         float d_block = make_qp_quants(QK_K/32, 63, scales, Ls, sw);
+         float m_block = make_qp_quants(QK_K/32, 63, mins,   Lm, sw);
+@@ -1890,8 +2068,8 @@
+ 
+         for (int ib = 0; ib < QK_K/16; ++ib) {
+ 
+-            const float scale = make_qx_quants(16, 32, x + 16*ib, L + 16*ib, 1, NULL);
+-            scales[ib] = scale;
++            if (ib%8 == 0) make_qx_quants_lanes(16, 32, x + 16*ib, NULL, L + 16*ib, scales + ib);
++            const float scale = scales[ib];
+ 
+             const float abs_scale = fabsf(scale);
+             if (abs_scale > max_abs_scale) {
+@@ -1996,16 +2174,8 @@
+ 
+         for (int ib = 0; ib < QK_K/16; ++ib) {
+ 
+-            float scale;
+-            if (quant_weights) {
+-                const float * qw = quant_weights + QK_K*i + 16*ib;
+-                //for (int j = 0; j < 16; ++j) weights[j] = qw[j] * sqrtf(sigma2 + x[16*ib + j]*x[16*ib + j]);
+-                //scale = make_qx_quants(16, 32, x + 16*ib, L + 16*ib, 1, weights);
+-                scale = make_qx_quants(16, 32, x + 16*ib, L + 16*ib, 1, qw);
+-            } else {
+-                scale = make_qx_quants(16, 32, x + 16*ib, L + 16*ib, 1, NULL);
+-            }
+-            scales[ib] = scale;
++            if (ib%8 == 0) make_qx_quants_lanes(16, 32, x + 16*ib, quant_weights ? quant_weights + QK_K*i + 16*ib : NULL, L + 16*ib, scales + ib);
++            const float scale = scales[ib];
+ 
+             const float abs_scale = fabsf(scale);
+             if (abs_scale > max_abs_scale) {

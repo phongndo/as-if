@@ -2438,3 +2438,13 @@ run_cmd do
 #print axioms AsIf.Optimizations.BatchOrder.add_zero
 #print axioms AsIf.Optimizations.BatchOrder.binary
 #print axioms AsIf.Optimizations.BatchOrder.reversed
+#print axioms AsIf.Optimizations.LaneSearch.lanes_eq
+#print axioms AsIf.Optimizations.LaneSearch.same_candidate
+#print axioms AsIf.Optimizations.LaneSearch.search_choose
+#print axioms AsIf.Optimizations.LaneSearch.choose_le
+#print axioms AsIf.Optimizations.LaneSearch.not_below
+#print axioms AsIf.Optimizations.LaneSearch.none_better
+#print axioms AsIf.Optimizations.LaneSearch.first_wins
+#print axioms AsIf.Optimizations.LaneSearch.levels_again
+#print axioms AsIf.Optimizations.LaneSearch.clamp_round
+#print axioms AsIf.Optimizations.LaneSearch.tie_matters
