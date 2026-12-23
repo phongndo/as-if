@@ -100,3 +100,10 @@ import AsIfReal.Exp10m1Value
 import AsIfReal.Exp10m1Line
 import AsIfReal.Exp10m1Cases
 import AsIfReal.Exp10m1
+import AsIfReal.Gelu1
+import AsIfReal.LogitWalk
+import AsIfReal.LogitLog
+import AsIfReal.Logit
+import AsIfReal.Log1mexp
+import AsIfReal.CloglogLog
+import AsIfReal.Cloglog

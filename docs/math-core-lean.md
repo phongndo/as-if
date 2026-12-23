@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **64
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **68
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -13,8 +13,8 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff`, `gumbel_cdff`,
 `i0f`, `i1f`, `lambert_w0f`, `exp2m1f`, `erfcf`, `softplusf`, `mishf`, `gelu_tanhf`,
 `exprelf`, `invcloglogf`, `logsigmoidf`, `i0ef`, `i1ef`, `normcdff`, `logcoshf`,
-`invsoftplusf` and `exp10m1f`.** All 100 have a Lean definition generated from the C
-source, which is what a proof is about.
+`invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf` and `cloglogf`.** All 100
+have a Lean definition generated from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -126,6 +126,10 @@ steps.
 | [`logcoshf`](../real/AsIfReal/Logcosh.lean) | finite `x` | `Nearest (log (cosh (real x))) (as_if_logcoshf_cr x)` |
 | [`invsoftplusf`](../real/AsIfReal/Invsoftplus.lean) | finite `x > 0` | `Rounds (log (exp (real x) - 1)) (as_if_invsoftplusf_cr x)` |
 | [`exp10m1f`](../real/AsIfReal/Exp10m1.lean) | finite `x` | `Rounds ((10:ℝ)^(real x) - 1) (as_if_exp10m1f_cr x)`, or `x` for a zero |
+| [`geluf`](../real/AsIfReal/Gelu1.lean) | finite `x` | `Rounds (gelu (real x)) (as_if_geluf_cr x)`, or `x` for a zero, where `gelu x` is `x*normcdf x` |
+| [`logitf`](../real/AsIfReal/Logit.lean) | `0 < x < 1` | `Rounds (log (real x/(1 - real x))) (as_if_logitf_cr x)`, or +0 at 1/2 |
+| [`log1mexpf`](../real/AsIfReal/Log1mexp.lean) | finite `x > 0` | `Rounds (log (1 - exp (-real x))) (as_if_log1mexpf_cr x)` |
+| [`cloglogf`](../real/AsIfReal/Cloglog.lean) | `0 < x < 1` | `Rounds (log (-log (1 - real x))) (as_if_cloglogf_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

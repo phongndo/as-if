@@ -160,6 +160,12 @@ import AsIf.MathCore.InvsoftplusReject
 import AsIf.MathCore.InvsoftplusSlope
 import AsIf.MathCore.LogcoshReject
 import AsIf.MathCore.NormcdfReject
+import AsIf.MathCore.CloglogLog
+import AsIf.MathCore.CloglogReject
+import AsIf.MathCore.Gelu1Reject
+import AsIf.MathCore.Log1mexpReject
+import AsIf.MathCore.Log1mexpSmall
+import AsIf.MathCore.LogitReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
