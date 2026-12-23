@@ -4,8 +4,11 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
+import resample
 from frem import DUCK_TARGETS, QUERIES, SEEDS, loop_cells
 from record import load, require, validate
+
+resample.use()
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)

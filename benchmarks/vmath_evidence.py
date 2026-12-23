@@ -8,8 +8,11 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+import resample
 from record import load, require, validate
 from vmath import FUNCTIONS, ISAS, SEEDS, WORKLOADS, baselines
+
+resample.use()
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)

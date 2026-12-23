@@ -1,7 +1,7 @@
 """The summary of pairs.py, value for value, with its intervals about 150 times as fast.
 
-pairs.py stays as it is, because archived studies pin it. New readers recompute many thousand
-intervals and use this module.
+pairs.py and record.py stay as they are, because archived studies pin them. Readers that recompute
+many thousand intervals call use().
 """
 
 import random
@@ -9,6 +9,7 @@ from collections import Counter
 from functools import lru_cache
 
 import pairs
+import record
 
 
 def summarize(rows, *, draws=10000):
@@ -17,6 +18,11 @@ def summarize(rows, *, draws=10000):
     ratios = [float(row["baseline_ns"]) / float(row["candidate_ns"]) for row in rows]
     ends = draws // 40, draws - 1 - draws // 40
     return checked | {"bootstrap_95": resampled_medians(ratios, draws, ends)}
+
+
+def use():
+    """Let the checks of record.py take their intervals from here."""
+    record.summarize = summarize
 
 
 @lru_cache(maxsize=16)

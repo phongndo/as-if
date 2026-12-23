@@ -8,8 +8,11 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
+import resample
 from exact_reduce import KNN_CELLS, KNN_LEVELS, SEEDS, WIDTH, kernel_cells
 from record import load, require, validate
+
+resample.use()
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)

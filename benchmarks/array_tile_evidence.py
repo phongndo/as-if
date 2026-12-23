@@ -4,9 +4,12 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
+import resample
 from array_tile import ALTS, QUERIES, TARGETS
 from frem import SEEDS
 from record import load, require, validate
+
+resample.use()
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
