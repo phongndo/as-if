@@ -1,0 +1,181 @@
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+index dc1a34978..ae6058912 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -5,6 +5,7 @@
+ #include "ggml-backend.h"
+ #include "traits.h"
+ #include "ggml-cpu-impl.h"
++#include "one-order/one_order.h"
+ #include "ggml-impl.h"
+ #include "quants.h"
+ #include "ggml-threading.h"
+@@ -3201,7 +3202,7 @@ struct ggml_cplan ggml_graph_plan(
+                         size_t n_chunks = n_tasks;
+                         size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
+ 
+-                        cur += MAX(prefill, decode);
++                        cur += MAX(MAX(prefill, decode), ggml_one_order_attention_work(node, n_tasks));
+                     } break;
+                 case GGML_OP_FLASH_ATTN_BACK:
+                     {
+diff --git a/ggml/src/ggml-cpu/llamafile/sgemm.cpp b/ggml/src/ggml-cpu/llamafile/sgemm.cpp
+index 256ffa451..c6d24a550 100644
+--- a/ggml/src/ggml-cpu/llamafile/sgemm.cpp
++++ b/ggml/src/ggml-cpu/llamafile/sgemm.cpp
+@@ -49,6 +49,7 @@
+ #endif
+ 
+ #include "sgemm.h"
++#include "../one-order/one_order.h"
+ #include "ggml-impl.h"
+ #include "ggml-cpu-impl.h"
+ #include "ggml-quants.h"
+@@ -689,6 +690,22 @@ class tinyBLAS {
+         const int64_t jj_BN = (NB_BN - (NB_BN * SIZE_BN - xtiles));
+         const int64_t nb_job = ytiles * NB_BN;
+ 
++        if (n == 1 && ggml_cpu_one_order()) {
++            // One column: a fixed split over the threads. Many threads wait for memory, and then
++            // one matrix row at a time is faster. Neither changes the words.
++            const int64_t first = m / RM * params->ith / params->nth * RM, last = m / RM * (params->ith + 1) / params->nth * RM;
++            if (params->nth >= 8) {
++                for (int64_t i = first; i < last; i++) {
++                    gemm_bloc<1, 1>(i, 0);
++                }
++            } else {
++                for (int64_t i = first; i < last; i += RM) {
++                    gemm_bloc<RM, 1>(i, 0);
++                }
++            }
++            return;
++        }
++
+         if (params->ith == 0) {
+             GGML_ASSERT( jj_BN * SIZE_BN + (NB_BN - jj_BN) * (SIZE_BN - 1) == xtiles);
+             // Every thread starts at ith, so the first unprocessed chunk is nth.  This save a bit of coordination right at the start.
+@@ -4360,7 +4377,8 @@ bool llamafile_sgemm(const struct ggml_compute_params * params, int64_t m, int64
+ 
+     // only enable sgemm for prompt processing
+ #if !defined(__MMA__)
+-    if (n < 2)
++    const bool one_order = ggml_cpu_one_order() && (Atype == GGML_TYPE_F32 || Atype == GGML_TYPE_F16 || Atype == GGML_TYPE_BF16);
++    if (n < 2 && !one_order)
+         return false;
+ #endif
+ 
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index eccb836ab..46f0b125f 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -8935,6 +8935,24 @@ void ggml_compute_forward_top_k(
+     }
+ }
+ 
++#include "one-order/attention.h"
++
++int ggml_cpu_one_order(void) {
++    static const bool on = [] {
++        const char * s = getenv("GGML_CPU_ONE_ORDER");
++        return s && atoi(s) != 0;
++    }();
++    return on;
++}
++
++size_t ggml_one_order_attention_work(const ggml_tensor * op, int threads) {
++    if (!ggml_cpu_one_order()) {
++        return 0;
++    }
++    const one_order::attention_plan p = one_order::plan_attention(op, threads);
++    return p.supported ? 64 + p.shared + threads * p.per_thread : 0;
++}
++
+ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+         const ggml_compute_params * params,
+         ggml_tensor * dst,
+@@ -9617,8 +9635,12 @@ static void ggml_compute_forward_flash_attn_ext_f16(
+     const int ith = params->ith;
+     const int nth = params->nth;
+ 
++    if (ggml_cpu_one_order() && one_order::forward_attention(params, dst)) {
++        return;
++    }
++
+     // When use_ref is set, force the vec-only reference implementation (no tiling, no KV-chunking)
+-    const bool use_ref = params->use_ref;
++    const bool use_ref = params->use_ref || ggml_cpu_one_order();
+ 
+     // with kv_rows the loops run over the mask columns, the split KV path does not support it
+     const ggml_tensor * kv_rows = dst->src[5];
+diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
+index 662439880..620a44951 100644
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -4926,7 +4926,12 @@ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PAR
+ 
+ }  // namespace ggml::cpu::repack
+ 
++#include "one-order/weights_repack.h"
++
+ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(const struct ggml_tensor * cur) {
++    if (ggml_cpu_one_order()) {
++        return ggml::cpu::repack::one_order_traits::find(cur);
++    }
+     // instance for Q1_0
+     static const ggml::cpu::repack::tensor_traits<block_q1_0, 4, 4, GGML_TYPE_Q8_0> q1_0_4x4_q8_0;
+     static const ggml::cpu::repack::tensor_traits<block_q1_0, 8, 4, GGML_TYPE_Q8_0> q1_0_4x8_q8_0;
+diff --git a/ggml/src/ggml-cpu/tiled/tiled.cpp b/ggml/src/ggml-cpu/tiled/tiled.cpp
+index 16465ac66..08706cf2e 100644
+--- a/ggml/src/ggml-cpu/tiled/tiled.cpp
++++ b/ggml/src/ggml-cpu/tiled/tiled.cpp
+@@ -1,3 +1,4 @@
++#include "../one-order/one_order.h"
+ #include "tiled.h"
+ #include "tiled-kernel.h"
+ 
+@@ -1214,7 +1215,7 @@ bool ggml_compute_forward_mul_mat_tiled(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
+     // --use-ref means bail out and go back to vec_dot reference impl
+-    if (params->use_ref) {
++    if (params->use_ref || ggml_cpu_one_order()) {
+         return false;
+     }
+     if (!ggml_tiled_supported(dst)) {
+@@ -1235,7 +1236,7 @@ bool ggml_compute_forward_mul_mat_id_tiled(
+         int64_t                            cne1,
+         const int32_t *                    expert_rows,
+         char *                             scratch) {
+-    if (params->use_ref) {
++    if (params->use_ref || ggml_cpu_one_order()) {
+         return false;
+     }
+     if (!ggml_tiled_supported(dst)) {
+diff --git a/src/llama-kv-cells.h b/src/llama-kv-cells.h
+index 488c6cbef..aafc33552 100644
+--- a/src/llama-kv-cells.h
++++ b/src/llama-kv-cells.h
+@@ -1,5 +1,8 @@
+ #pragma once
+ 
++#include <algorithm>
++#include <cstdlib>
++
+ #include "llama.h"
+ #include "llama-cparams.h"
+ 
+@@ -522,6 +525,14 @@ public:
+                 }
+             }
+ 
++            // One order for every batch (ggml-cpu/one-order): cells that were refilled keep no trace of the old order
++            static const bool one_order = [] {
++                const char * v = getenv("GGML_CPU_ONE_ORDER");
++                return v && atoi(v) != 0;
++            }();
++            if (one_order) {
++                std::stable_sort(data + s*n_per_seq, dst, [this](int32_t a, int32_t b) { return pos[a] < pos[b]; });
++            }
+             std::fill(dst, end, -1);
+         }
+     }

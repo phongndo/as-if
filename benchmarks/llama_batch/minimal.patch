@@ -1,0 +1,35 @@
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index eccb836ab..a823e7746 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -9618,7 +9618,8 @@ static void ggml_compute_forward_flash_attn_ext_f16(
+     const int nth = params->nth;
+ 
+     // When use_ref is set, force the vec-only reference implementation (no tiling, no KV-chunking)
+-    const bool use_ref = params->use_ref;
++    // Here it is always on: the tiled path and the split over cells give other words than one query alone.
++    const bool use_ref = true;
+ 
+     // with kv_rows the loops run over the mask columns, the split KV path does not support it
+     const ggml_tensor * kv_rows = dst->src[5];
+diff --git a/src/llama-kv-cells.h b/src/llama-kv-cells.h
+index 488c6cbef..aaf98e526 100644
+--- a/src/llama-kv-cells.h
++++ b/src/llama-kv-cells.h
+@@ -1,5 +1,7 @@
+ #pragma once
+ 
++#include <algorithm>
++
+ #include "llama.h"
+ #include "llama-cparams.h"
+ 
+@@ -522,6 +524,8 @@ public:
+                 }
+             }
+ 
++            // by position, so that refilled cells do not keep the order of the cache
++            std::stable_sort(data + s*n_per_seq, dst, [this](int32_t a, int32_t b) { return pos[a] < pos[b]; });
+             std::fill(dst, end, -1);
+         }
+     }

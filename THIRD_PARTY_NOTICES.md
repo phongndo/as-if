@@ -7,6 +7,8 @@ This inventory describes research dependencies. Keep the original license and no
 | LLVM and Clang | Compiler and plugin APIs. Review [LLVM licensing](https://llvm.org/docs/DeveloperPolicy.html) for reused source. |
 | Lean | Toolchain pinned by lean-toolchain. The Lake manifest lists no additional packages at the reference revision. |
 | llama.cpp | MIT, revision 9f7ebbcb92adac5dda02cd4ed6d92e3d796f4567. The optional benchmark build retains the upstream license. See [llama.cpp experiments](docs/llama.md). |
+| llama.cpp, ik_llama.cpp and pull request 31504 | MIT, at the revisions in [build.sh](benchmarks/llama_batch/build.sh). The patches there carry lines of llama.cpp. The sources are fetched, checked by SHA-256 and not included. See [equal logits in every batch](docs/llama-batch.md). |
+| Qwen3-8B and Qwen2.5-1.5B-Instruct | Apache-2.0 GGUF files, fetched and checked by SHA-256, not included. See [the plan](benchmarks/llama-batch-plan.md). |
 | SmolLM2-135M-Instruct | Alcoft BF16 GGUF revision bd2155e8c614fea6765fb5fc014d8ca99e4c746e. Weights and local Q4 conversions are separate inputs. See [model and source links](docs/llama.md). |
 | CORE-MATH | External numerical reference. Preserve applicable per-file authorship and MIT notices for any reused implementation. See [cube root](docs/cbrt.md). |
 | torchvision | BSD-3-Clause, revision 4174d08e42fb04453a373a1208bb086913347adf. Generated NMS code carries the upstream license. Keep detector inputs and development artifacts local. See [NMS](docs/nms.md). |
