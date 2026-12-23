@@ -3,7 +3,9 @@ import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
+import AsIfReal.Math64.Ops
 import AsIfReal.Math64.Round
+import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
 
 /-! Correct rounding of the functions in `kernels/math64`. -/

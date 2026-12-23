@@ -34,7 +34,7 @@ theorem value_odd {n : Nat} (hn : 0 < n) (i : Nat) :
 
 /-! Twice the code -/
 
-theorem clzll_eq (x : W64) : (clzll x).toNat = 63 - x.toNat.log2 := by
+theorem clz_code (x : W64) : (clzll x).toNat = 63 - x.toNat.log2 := by
   unfold clzll
   rw [BitVec.toNat_ofNat]
   omega
@@ -56,7 +56,7 @@ theorem bits_eq {v : W128} {l : Nat} (hl : 64 ≤ l) (lo : 2^l ≤ v.toNat) (hi 
       exact lo
     · rw [Nat.div_lt_iff_lt_mul (by decide), ← Nat.pow_add, show l-64+1+64 = l+1 by omega]
       exact hi
-  have c := clzll_eq (BitVec.setWidth 64 (v >>> 64))
+  have c := clz_code (BitVec.setWidth 64 (v >>> 64))
   rw [high, e] at c
   rw [BitVec.toNat_sub, c, show (128#32).toNat = 128 from rfl]
   omega
@@ -239,7 +239,7 @@ theorem mid_spec {c : W64} (hc : c.toNat < 0x7ff0000000000000) :
     omega
   have lt : m.toNat < 2^54 := by rw [mn]; unfold mant; split <;> omega
   have nz : m.toNat ≠ 0 := by omega
-  have zn : z.toNat = 63 - m.toNat.log2 := clzll_eq m
+  have zn : z.toNat = 63 - m.toNat.log2 := clz_code m
   have lo := Nat.log2_self_le nz
   have hi := Nat.lt_log2_self (n := m.toNat)
   have l53 : m.toNat.log2 < 54 :=

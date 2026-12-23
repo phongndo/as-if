@@ -109,7 +109,7 @@ theorem total_real (x y z : W) {q d : ℕ} (hq : q = 149) (hd : d = 2^q) :
   exact over_scale (two_pow_pos q) _ _ _
 
 /-- The result for finite operands: the code of the rounded sum, with its sign. -/
-theorem finite_code {x y z : W} (hx : finite x) (hy : finite y) (hz : finite z) {d : ℕ}
+theorem fmaf_finite {x y z : W} (hx : finite x) (hy : finite y) (hz : finite z) {d : ℕ}
     (hd : d = 2^149) :
     as_if_fmaf_cr x y z = BitVec.ofNat 32 (Format.binary32.pack (negative (Fmaf.total x y z)
       (negative (val x * val y) (x.msb ^^ y.msb) && z.msb))
@@ -125,7 +125,7 @@ theorem fmaf_correct {x y z : W} (hx : finite x) (hy : finite y) (hz : finite z)
   obtain ⟨q, hq⟩ : ∃ q : ℕ, q = 149 := ⟨_, rfl⟩
   obtain ⟨d, hd⟩ : ∃ d : ℕ, d = 2^q := ⟨_, rfl⟩
   have pos : 0 < d := by rw [hd]; positivity
-  rw [finite_code hx hy hz (hd.trans (by rw [hq]))]
+  rw [fmaf_finite hx hy hz (hd.trans (by rw [hq]))]
   rw [total_real x y z hq hd] at nz ⊢
   have n : Fmaf.total x y z ≠ 0 := by
     intro h
@@ -177,7 +177,7 @@ theorem fmaf_zero {x y z : W} (hx : finite x) (hy : finite y) (hz : finite z)
   have s := zero_signs (p := x.msb) (q := y.msb) (r := z.msb)
     (by rw [msb32]; exact Widen.negative_val x) (by rw [msb32]; exact Widen.negative_val y)
     (by rw [msb32]; exact Widen.negative_val z) (e.symm.trans t)
-  rw [finite_code hx hy hz (hd.trans (by rw [hq])), t, s, Int.natAbs_zero, round_nothing _ pos]
+  rw [fmaf_finite hx hy hz (hd.trans (by rw [hq])), t, s, Int.natAbs_zero, round_nothing _ pos]
   cases (x.msb ^^ y.msb) && z.msb <;> rfl
 
 /-! Infinities and NaNs -/

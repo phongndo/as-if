@@ -83,7 +83,7 @@ theorem cbrt_correct {x : W64} (fx : Float64.finite x) (nz : real64 x ≠ 0) :
     Rounds64 (cbrt (real64 x)) (as_if_cbrt_cr x) := by
   obtain ⟨p, t⟩ := magnitude_range fx nz
   obtain ⟨m, q, y, hv, m1, -, hq, below, above, lo, hi, hw⟩ := Cbrt.finite p t
-  have c := real64_code x
+  have c := real64_split x
   have v0 : 0 < value (2^52) (x.toNat % 2^63) := by
     have := Grid.increasing (n := 2^52) (by norm_num) p
     omega

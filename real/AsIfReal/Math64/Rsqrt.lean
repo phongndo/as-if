@@ -68,7 +68,7 @@ the result is the real number `1/sqrt x` rounded to nearest, ties to even. -/
 theorem rsqrt_correct {x : W64} (fx : Float64.finite x) (pos : 0 < real64 x) :
     Nearest64 (1 / √(real64 x)) (as_if_rsqrt_cr x) := by
   obtain ⟨p, t⟩ := magnitude_range fx pos.ne'
-  have c := real64_code x
+  have c := real64_split x
   have s : x.toNat < 2^63 := by
     by_contra n
     have : (0:ℝ) ≤ (value (2^52) (x.toNat % 2^63) : ℝ) / 2^1074 :=

@@ -82,7 +82,7 @@ theorem nearest_normal {s : ℝ} {k y : ℕ} (s0 : 2^52 ≤ s) (lo : 2^52 ≤ y)
     linarith
 
 /-- The value of a word is that of its magnitude, with its sign. -/
-theorem real64_code (x : BitVec 64) :
+theorem real64_split (x : BitVec 64) :
     (x.toNat < 2^63 → real64 x = (value (2^52) (x.toNat % 2^63) : ℝ) / 2^1074) ∧
     (2^63 ≤ x.toNat → real64 x = -((value (2^52) (x.toNat % 2^63) : ℝ) / 2^1074)) := by
   unfold real64 Float64.val EFT.signedVal
@@ -101,7 +101,7 @@ theorem scaled_value {u m e : ℕ} (h : u * 2^52 = m * 2^e) :
 theorem magnitude_range {x : BitVec 64} (fx : Float64.finite x) (nz : real64 x ≠ 0) :
     0 < x.toNat % 2^63 ∧ x.toNat % 2^63 < 0x7ff0000000000000 := by
   refine ⟨Nat.pos_of_ne_zero fun z => nz ?_, fx⟩
-  have c := real64_code x
+  have c := real64_split x
   rw [z, show value (2^52) 0 = 0 by simp [value]] at c
   rcases Nat.lt_or_ge x.toNat (2^63) with s | s
   · rw [c.1 s]; simp
@@ -115,7 +115,7 @@ theorem real64_sign {x : BitVec 64} (p : 0 < x.toNat % 2^63) :
     omega
   have v1 : (0:ℝ) < (value (2^52) (x.toNat % 2^63) : ℝ) / 2^1074 :=
     div_pos (Nat.cast_pos.mpr v0) (by positivity)
-  have c := real64_code x
+  have c := real64_split x
   exact ⟨fun s => by rw [c.1 s]; exact v1, fun s => by rw [c.2 s]; exact neg_lt_zero.mpr v1⟩
 
 end AsIfReal.Math64
