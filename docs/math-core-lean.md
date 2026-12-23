@@ -3,14 +3,14 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **34
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **39
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
 `tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
-`log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f` and `sinh_over_xf`.**
-All 100 have a Lean definition generated from the C source, which is what a proof is
-about.
+`log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f`, `sinh_over_xf`, `erff`,
+`sigmoid_derivf`, `tanh_derivf`, `sigmoidf` and `cauchy_cdff`.** All 100 have a Lean
+definition generated from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -92,6 +92,11 @@ steps.
 | [`laplace_cdff`](../real/AsIfReal/Laplace.lean) | finite `x` | `Nearest (if real x < 0 then exp (real x)/2 else 1 - exp (-real x)/2) (as_if_laplace_cdff_cr x)`. `cdf_integral` proves that this is the integral of `exp (-\|t\|)/2` |
 | [`coshm1f`](../real/AsIfReal/Coshm1.lean) | finite `x` | `Nearest (cosh (real x) - 1) (as_if_coshm1f_cr x)` |
 | [`sinh_over_xf`](../real/AsIfReal/SinhOver.lean) | finite `x` | `Nearest (sinhc (real x)) (as_if_sinh_over_xf_cr x)`, where `sinhc x` is `sinh x/x`, and 1 at 0 |
+| [`erff`](../real/AsIfReal/Erff.lean) | finite `x` | `Rounds (erf (real x)) (as_if_erff_cr x)`, or `x` for a zero, where `erf x` is `2/√π * ∫ t in 0..x, exp (-t^2)` |
+| [`sigmoid_derivf`](../real/AsIfReal/SigmoidDeriv.lean) | finite `x` | `Nearest (deriv sigmoid (real x)) (as_if_sigmoid_derivf_cr x)` |
+| [`tanh_derivf`](../real/AsIfReal/TanhDeriv.lean) | finite `x` | `Nearest (deriv tanh (real x)) (as_if_tanh_derivf_cr x)` |
+| [`sigmoidf`](../real/AsIfReal/Sigmoid1.lean) | finite `x` | `Nearest (1/(1 + exp (-real x))) (as_if_sigmoidf_cr x)` |
+| [`cauchy_cdff`](../real/AsIfReal/CauchyCdf.lean) | finite `x` | `Nearest (1/2 + arctan (real x)/π) (as_if_cauchy_cdff_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

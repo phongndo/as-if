@@ -64,7 +64,8 @@ proof-real: proof
 		AsIfReal.Cosh \
 		AsIfReal.Asin AsIfReal.Sech AsIfReal.Cauchy AsIfReal.Atan AsIfReal.Atanpi \
 		AsIfReal.Acos AsIfReal.Acospi AsIfReal.Asinpi AsIfReal.LogNormPdf \
-		AsIfReal.Laplace AsIfReal.AtOver AsIfReal.Coshm1 AsIfReal.SinhOver
+		AsIfReal.Laplace AsIfReal.AtOver AsIfReal.Coshm1 AsIfReal.SinhOver \
+		AsIfReal.ErfTools AsIfReal.Erff AsIfReal.SigmoidDeriv AsIfReal.TanhDeriv AsIfReal.Sigmoid1 AsIfReal.CauchyCdf
 
 build:
 	mkdir -p $@

@@ -35,3 +35,9 @@ import AsIfReal.Laplace
 import AsIfReal.AtOver
 import AsIfReal.Coshm1
 import AsIfReal.SinhOver
+import AsIfReal.ErfTools
+import AsIfReal.Erff
+import AsIfReal.SigmoidDeriv
+import AsIfReal.TanhDeriv
+import AsIfReal.Sigmoid1
+import AsIfReal.CauchyCdf

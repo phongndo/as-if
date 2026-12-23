@@ -110,6 +110,13 @@ import AsIf.MathCore.LaplaceReject
 import AsIf.MathCore.SinhOverFar
 import AsIf.MathCore.SinhOverReject
 import AsIf.MathCore.SinhOverTable
+import AsIf.MathCore.CauchyCdfReject
+import AsIf.MathCore.ErffReject
+import AsIf.MathCore.Sigmoid1Reject
+import AsIf.MathCore.SigmoidDerivReject
+import AsIf.MathCore.SigmoidDerivTable
+import AsIf.MathCore.TanhDerivReject
+import AsIf.MathCore.TanhDerivTable
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
