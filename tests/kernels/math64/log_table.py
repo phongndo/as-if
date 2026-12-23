@@ -1,11 +1,11 @@
-"""Write the constants of kernels/math64/log_core.h, or check them.
+"""Write the constants of kernels/math64/log_core.h and log2.h, or check them.
 
-  python3 -B tests/kernels/math64/log_table.py            compare with the header
+  python3 -B tests/kernels/math64/log_table.py            compare with the headers
   python3 -B tests/kernels/math64/log_table.py --write    replace them
 
-A cell is the set of m with the same top 7 bits of the fraction, for 11/16 <= m < 11/8. Its row holds
-c, a multiple of 2^-7 or 2^-8 near 1/m, and -ln(c) = hi + lo with hi a multiple of 2^-42. The choice
-of c makes c*m - 1 exact in binary64 and less than 2^-7. The two cells on each side of m = 1 have
+A cell is the set of m with the same top 7 bits of the fraction, for 11/16 <= m < 11/8. Its row
+holds c, a multiple of 2^-7 or 2^-8 near 1/m, and -ln(c) = hi + lo with hi a multiple of 2^-42. The
+choice of c makes c*m - 1 exact in binary64 and less than 2^-7. The two cells on each side of m = 1 have
 c = 1 where that is possible.
 """
 
@@ -68,11 +68,17 @@ def main():
     args = parser.parse_args()
     two = ln(Fraction(2))
     hi, lo = split(two, 42)
+    inverse = 1 / two
+    top = Fraction(float(inverse))
     want = {
         "log_core.h": [
             (r"(ASIF_M64_LN_CELLS\[128\]\[3\] = \{\n).*?(\n\};)", table()),
             (r"(#define ASIF_M64_LN2_HI ).*?(\n)", show(hi)),
             (r"(#define ASIF_M64_LN2_LO ).*?(\n)", show(lo)),
+        ],
+        "log2.h": [
+            (r"(#define ASIF_M64_INV_LN2_HI ).*?(\n)", show(top)),
+            (r"(#define ASIF_M64_INV_LN2_LO ).*?(\n)", show(Fraction(float(inverse - top)))),
         ],
     }
     for name, parts in want.items():
@@ -86,7 +92,7 @@ def main():
             path.write_text(new)
         elif new != old:
             sys.exit(f"log_table: the constants of {name} are not those of this script")
-    print("log_table: 128 cells and 2 constants")
+    print("log_table: 128 cells and 4 constants")
 
 
 if __name__ == "__main__":

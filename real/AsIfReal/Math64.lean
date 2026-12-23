@@ -19,7 +19,9 @@ import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.LnSide
+import AsIfReal.Math64.Log2
 import AsIfReal.Math64.LogCore
+import AsIfReal.Math64.LogRound
 import AsIfReal.Math64.LogSum
 import AsIfReal.Math64.LogTable
 import AsIfReal.Math64.Near
