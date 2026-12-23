@@ -88,6 +88,7 @@ extend to a whole model.
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
+| [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors and on several threads, number for number? |
 | [Signed sums](ordered-sums.md) | Bounds when terms cancel |
 | [Ordered loss](ordered-loss.md) | How the position of the target class changes a loss |
 | [RMSNorm](rmsnorm.md), [LayerNorm](layernorm.md) | Normalization with a fixed order |

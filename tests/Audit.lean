@@ -2364,6 +2364,12 @@ run_cmd do
 #print axioms AsIf.Optimizations.RowTile.tiles
 #print axioms AsIf.Optimizations.RowTile.cosine_eq
 #print axioms AsIf.Optimizations.RowTile.swap
+#print axioms AsIf.Optimizations.Twist.block
+#print axioms AsIf.Optimizations.Twist.twist_low
+#print axioms AsIf.Optimizations.Twist.twist_high
+#print axioms AsIf.Optimizations.Twist.sharp
+#print axioms AsIf.Optimizations.Twist.mod_correct
+#print axioms AsIf.Optimizations.Twist.jump
 #print axioms AsIf.Optimizations.RowNest.transposed
 #print axioms AsIf.Optimizations.RowNest.rowwise_eq
 #print axioms AsIf.Optimizations.RowNest.kernel

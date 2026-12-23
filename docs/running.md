@@ -117,6 +117,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Exact `mean` and `stdev`](exact-moments.md) | `make exact-moments`. `benchmarks/cpython/build.sh SRC` builds CPython for the benchmark |
 | [Distances in R](r-dist.md) | `python3 -B tests/kernels/r_dist_bits.py`, in part without R. `benchmarks/r_dist/build.sh` builds R for the rest |
 | [Vector distances](array-tile.md) | `python3 -B tests/kernels/array_tile.py kernel SRC` with DuckDB's sources, and `defects` and `duck` |
+| [PyTorch's random fills](torch-rng.md) | `benchmarks/pytorch/build-rng.sh`, then `tests/kernels/torch_rng.py` with `calls`, `inputs`, `forced` and `defects`, run by the Python of that build |
 | [Vector tanh, softplus, cbrt, erf, gelu](vmath.md) | `make vmath vmath-record`, `make vmath-all` for all 2^32 inputs, `make vmath-generate` to fit the tables again |
 | [Distances](hypot.md) | `make hypot hypot-text hypot-ir hypot-native` |
 | [Widened norms](hypot-audit.md) | `make hypot-widen hypot-midpoint hypot-midpoint-full hypot-preimages` |
