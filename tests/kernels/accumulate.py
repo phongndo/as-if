@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build/numpy"
 SOURCE = "numpy/_core/src/umath/ufunc_object.c"
 SEEDS = 8
+# In place of a seed: the one known difference, the output after an error. See docs/accumulate.md.
+EARLY = -2
 TYPES = "?bBhHiIlLqQefdgFDGmM"
 COMMON = ["add", "multiply", "maximum", "minimum", "fmax", "fmin"]
 COMMON += ["logical_or", "logical_and", "bitwise_xor"]
@@ -298,10 +300,25 @@ def visible(np):
     yield f"masked {np.cumsum(masked, axis=0).filled(-1).tolist()}"
 
 
+def early_return(np):
+    """The loop for timedelta64 returns at the first overflow. The last lane of `out` after the error."""
+    a = np.ones((3, 40), "m8[s]")
+    a[:2, 5] = np.iinfo(np.int64).max
+    out = np.zeros_like(a)
+    try:
+        np.add.accumulate(a, axis=0, out=out)
+    except OverflowError:
+        return " ".join(map(str, out.astype(np.int64)[:, 39]))
+    return "no error"
+
+
 def worker(seed, cases):
     import numpy as np
 
     print(np._core._multiarray_umath.__file__)
+    if seed == EARLY:
+        print(early_return(np))
+        return
     lines = (
         (f"{x} -" for x in visible(np)) if seed < 0 else random_calls(np, seed, cases)
     )
@@ -414,6 +431,11 @@ def main():
         if a.mode == "arms":
             arms = ("lanes", "register", "both")
             sites = [package(folder / x, BUILD / f"numpy-{x}.so") for x in arms]
+            for site in (stock, *sites):
+                [after] = answers(site, EARLY, 0)
+                print(f"{site.name}: a lane after a timedelta64 overflow: {after}")
+                if after != ("1 0 1" if site.name in ("lanes", "both") else "1 2 3"):
+                    raise SystemExit("not what docs/accumulate.md says")
             for name, found in compare([stock, *sites], a.cases, pool).items():
                 other, nans, crashed = found
                 print(

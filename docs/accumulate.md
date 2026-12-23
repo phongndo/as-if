@@ -175,6 +175,13 @@ that this is the place of the arrays in memory: main against itself gave 0.96 th
 
 ## Limits
 
+- **One known difference: `out` after an `OverflowError` of `timedelta64`.** That loop returns at the first overflow. By columns the other
+  lanes of `out` are complete then, by rows they are not: a lane of ones holds 1, 2, 3 with main and 1, 0, 1 with the patch. Error and message are the same.
+  The random test had no overflow of a `timedelta64`, so it missed this. A review of a later branch found it on 2026-12-23, by reading.
+  The test has the case now and expects the difference. A patch for NumPy should leave `timedelta64` on the old path; at 100 x 32 it gained 1.0 to 1.1, wider arrays of it were not in the sessions.
+- The same review found a division by zero for lanes whose strides are 0 in both arrays (strings of size 0). We could not reach it: no loop
+  of NumPy for strings is marked as reorderable, so they keep the old path. A type of a user could reach it. A patch for NumPy should allow only the built-in numeric types.
+- From reading only: on POWER the vector maximum of -0.0 and +0.0 gives +0.0 where the scalar code keeps the first operand.
 - The patch is for NumPy main at `5515fbb2`. The sessions, the planted errors and NumPy's own tests ran only on x86-64 with AVX-512.
   On Arm there is [a screen](#a-second-processor). The list of loops with a second form must be checked again on other processors.
 - One thread. NumPy's accumulate has no threads.
