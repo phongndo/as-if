@@ -200,6 +200,16 @@ import AsIf.MathCore.LogerfcAll
 import AsIf.MathCore.LogerfcReject
 import AsIf.MathCore.LogerfcReject2
 import AsIf.MathCore.NormPdfReject
+import AsIf.MathCore.LgammaLog
+import AsIf.MathCore.Log10p1All
+import AsIf.MathCore.Log10p1Reject
+import AsIf.MathCore.Log1pDivAll
+import AsIf.MathCore.Log1pDivReject
+import AsIf.MathCore.LogndtrAll
+import AsIf.MathCore.LogndtrReject
+import AsIf.MathCore.TgammaPoly
+import AsIf.MathCore.Y1All
+import AsIf.MathCore.Y1Reject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
