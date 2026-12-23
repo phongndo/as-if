@@ -53,6 +53,10 @@ inside one call. Use separate translation units without LTO and inspect the
 loop in the linked timer. See the
 [omitted-work controls](../docs/verification-tiers.md#missing-measurements-and-reader-executions).
 
+On a shared host a long session is rarely accepted whole. [`parts.py`](parts.py) runs a driver in
+short parts, each a complete record under the same limits. It repeats a part only if the driver
+excluded it for its host, never for another reason, and keeps the list of exclusions in the archive.
+
 ## Statistics
 
 Supply one CSV per workload, layout, seed and machine with one row per block

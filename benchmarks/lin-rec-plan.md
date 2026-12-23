@@ -83,8 +83,12 @@ These cells should lose or gain nothing:
 The [common rules](README.md): one pinned CPU, 30 randomized blocks, three seeds with
 fresh copies of each library, two link orders, every output byte compared, and the host
 limits. Suites `kernels` and `wal` each run in **two sessions**, on CPU 11 and then on
-CPU 14, at the same revision. A session is repeated only if the driver rejects it, and
-each rejection is listed.
+CPU 14, at the same revision.
+
+A session runs in [parts](parts.py), 18 for the kernels and 6 for the recovery. A part holds the
+three seeds of about 100 comparisons in one link order and takes about half a minute. All
+limits hold for each part by itself. A part is repeated only if the driver rejects it for its host,
+and the archive lists each such rejection.
 
 ## Decisions
 
@@ -141,6 +145,10 @@ five were normal. We looked for it again, with rows of 32 elements, all 20 loops
 So it depends on where a library is loaded, is rare, and can hit either arm. We do not know the cause.
 These probes are exploratory. A session has 360 combinations of loop, target and layout, so one such
 accident could block any pass. The weaker rule still blocks the loss on SSE2.
+
+**Parts** are new too. Other programs on this host now void about one session a minute, and a
+whole session of the kernels takes nine. Four tries under this second version were rejected for
+that reason before any was accepted. No limit changed.
 
 The recovery is timed again, so that all four sessions have one revision. The changed pass gives the
 same SQLite objects, byte for byte.

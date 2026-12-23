@@ -66,6 +66,20 @@ def kernel_cells():
         yield loop, "znver5", n, 1, "stock"
 
 
+PARTS = {"kernels": 18, "wal": 6}
+
+
+def plan(suite, part=None):
+    """Link orders with their cells: those of one part, or all."""
+    cells = list(kernel_cells()) if suite == "kernels" else list(WAL_CELLS)
+    if part is None:
+        return [("", cells), ("-alt", cells)]
+    each = PARTS[suite] // 2
+    alt, piece = divmod(part, each)
+    n = len(cells)
+    return [(("", "-alt")[alt], cells[n * piece // each : n * (piece + 1) // each])]
+
+
 def bind_kernels(path):
     lib = ct.CDLL(str(path.resolve()))
     size, ptr = ct.c_size_t, ct.c_void_p
@@ -196,10 +210,18 @@ def main():
     p.add_argument("--out", type=Path)
     p.add_argument("--cpu", type=int)
     p.add_argument("--exploratory", action="store_true")
+    p.add_argument("--part", type=int, help="see parts.py")
     a = p.parse_args()
     if a.check == bool(a.out) or (a.out and a.cpu is None):
         p.error("use --check, or --out with --cpu")
-    libs = KERNEL_LIBS if a.suite == "kernels" else WAL_LIBS
+    if a.part is not None and not 0 <= a.part < PARTS[a.suite]:
+        p.error("no such part")
+    todo = plan(a.suite, a.part)
+    libs = [
+        f
+        for f in (KERNEL_LIBS if a.suite == "kernels" else WAL_LIBS)
+        if any(f.stem.endswith("-alt") == bool(alt) for alt, _ in todo)
+    ]
     copies = fresh_libraries(libs, SEEDS, directory=FRESH)
     session = None
     if a.out:
@@ -209,23 +231,22 @@ def main():
             for f in [BUILD / "LinRec.so", *sorted(BUILD.glob(
                 "linrec-*.o" if a.suite == "kernels" else "wal-*.o"))]
         }  # fmt: skip
-    if a.suite == "kernels":
-        for path in libs:
-            for seed in SEEDS:
+    for alt, cells in todo:
+        for seed in SEEDS:
+            if a.suite == "kernels":
+                path = BUILD / f"bench-linrec{alt}.so"
                 lib = bind_kernels(copies.path(path, seed))
-                for cell in kernel_cells():
+                for cell in cells:
                     kernel(session, lib, path.stem, seed, cell)
-    else:
-        for alt in ("", "-alt"):
-            for seed in SEEDS:
+            else:
                 builds = {
                     (level, b): bind_wal(
-                        copies.path(f"bench-wal-{b}-{level}{alt}.so", seed)
+                        copies.path(BUILD / f"bench-wal-{b}-{level}{alt}.so", seed)
                     )
                     for level, names in WAL_BUILDS.items()
                     for b in names
                 }
-                for cell in WAL_CELLS:
+                for cell in cells:
                     recovery(session, builds, alt, seed, cell)
     if session:
         session.finish()

@@ -4,7 +4,8 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
-from lin_rec import SEEDS, STORES, WAL_BUILDS, WAL_CELLS, WIDTH, kernel_cells
+from lin_rec import PARTS, SEEDS, STORES, WAL_BUILDS, WIDTH, plan
+from parts import load_parts
 from record import load, require, validate
 
 ROOT = Path(__file__).with_name("evidence")
@@ -25,15 +26,15 @@ FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 REGISTER = {"sse2": 16, "avx2": 32, "znver5": 64}
 
 
-def schedule(suite):
-    """Every comparison of the plan, in the driver's order."""
-    for alt in ("", "-alt"):
+def schedule(suite, todo):
+    """The comparisons of a part, in the driver's order."""
+    for alt, cells in todo:
         for seed in SEEDS:
             if suite == "kernels":
-                for loop, level, n, rows, base in kernel_cells():
+                for loop, level, n, rows, base in cells:
                     yield f"bench-linrec{alt}", f"{loop}-{level}-{n}x{rows}", base, seed
             else:
-                for page, _, _ in WAL_CELLS:
+                for page, _, _ in cells:
                     for level, builds in WAL_BUILDS.items():
                         for base in builds:
                             if base != "pass":
@@ -90,36 +91,50 @@ def span(rows, field):
     return min(values), max(values)
 
 
-def read(suite, cpus=CPUS, revision=REVISION, stem="lin-rec"):
+def sessions(suite):
+    """The parts of both sessions, and how many were excluded for their host."""
+    for cpu in CPUS:
+        parts, excluded = load_parts(ROOT / f"lin-rec-{suite}-{cpu}.tar.gz")
+        require(len(parts) == PARTS[suite], f"{suite}: parts")
+        yield cpu, [(m, plan(suite, i)) for i, m in enumerate(parts)], len(excluded)
+
+
+def read(suite, found, revision):
     outputs, seen, cells = {}, [], defaultdict(list)
-    for cpu in cpus:
-        m = validate(load(ROOT / f"{stem}-{suite}-{cpu}.tar.gz"))
-        require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
-        require(m["revision"].startswith(revision), "wrong revision")
-        require(m["schedstat"] == "thread-self", "scheduler counters")
-        runs = [split(key) for key in m["runs"]]
-        require(runs == list(schedule(suite)), "comparisons or their order")
-        for (label, name, base, seed), s in zip(runs, m["runs"].values(), strict=True):
-            # All builds return the same bytes. A database is made anew for each
-            # layout and session, and its log has a random salt, so only the
-            # outputs of a recovery repeat.
-            words = s["output_sha256"], suite == "wal" or s["input_sha256"]
-            require(
-                outputs.setdefault((name, seed), words) == words, f"{name}: outputs"
-            )
-            cells[name, base].append(s)
-        files = {path.rsplit("-s", 1)[0] for path in m["libraries"]}
-        require(3 * len(files) == len(m["libraries"]), "one library copy per seed")
-        seen.append((m["artifacts"], m["libraries"]))
+    for cpu, parts, _ in found:
+        artifacts, libraries = [], {}
+        for m, todo in parts:
+            require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
+            require(m["revision"].startswith(revision), "wrong revision")
+            require(m["schedstat"] == "thread-self", "scheduler counters")
+            runs = [split(key) for key in m["runs"]]
+            require(runs == list(schedule(suite, todo)), "comparisons or their order")
+            for (_, name, base, seed), s in zip(runs, m["runs"].values(), strict=True):
+                # All builds return the same bytes. A database is made anew for each
+                # layout and session, and its log has a random salt, so only the
+                # outputs of a recovery repeat.
+                words = s["output_sha256"], suite == "wal" or s["input_sha256"]
+                require(
+                    outputs.setdefault((name, seed), words) == words, f"{name}: outputs"
+                )
+                cells[name, base].append(s)
+            artifacts.append(m["artifacts"])
+            for path, entry in m["libraries"].items():
+                require(libraries.setdefault(path, entry) == entry, f"{path} changed")
+        require(all(a == artifacts[0] for a in artifacts), "parts differ in build")
+        files = {path.rsplit("-s", 1)[0] for path in libraries}
+        require(3 * len(files) == len(libraries), "one library copy per seed")
+        seen.append((artifacts[0], libraries))
     require(all(s == seen[0] for s in seen), f"{suite}: sessions differ in build")
-    count = LAYOUTS * len(cpus)
+    count = LAYOUTS * len(found)
     require(all(len(rows) == count for rows in cells.values()), "cells per comparison")
     return seen[0][0]["LinRec.so"], cells
 
 
 def first():
     """The session that blocked the first plan."""
-    built, cells = read("kernels", (11,), FIRST, "lin-rec-first")
+    m = validate(load(ROOT / "lin-rec-first-kernels-11.tar.gz"))
+    built, cells = read("kernels", [(11, [(m, plan("kernels"))], 0)], FIRST)
     found = defaultdict(set)
     for (name, base), rows in cells.items():
         found[judge(name, base, rows)].add(name)
@@ -138,7 +153,8 @@ def main():
     a = p.parse_args()
     passes = set()
     for suite in ("wal", "kernels"):
-        built, cells = read(suite)
+        found = list(sessions(suite))
+        built, cells = read(suite, found, REVISION)
         passes.add(built)
         lost, moved = defaultdict(list), []
         for (name, base), rows in cells.items():
@@ -157,7 +173,8 @@ def main():
             f"{len(cells)} comparisons, {len(lost['expected'])} expected losses, "
             f"{len(lost['unexpected'])} unexpected, {len(lost['accident'])} accidents, "
             f"{len(lost['BLOCKS'])} blocking, "
-            f"{len(moved)} with an arm that moved over 1.25x"
+            f"{len(moved)} with an arm that moved over 1.25x, "
+            f"{sum(n for _, _, n in found)} parts repeated"
         )
         if suite == "wal":
             for key in PRIMARY:
