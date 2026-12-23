@@ -68,7 +68,8 @@ proof-real: proof
 		AsIfReal.ErfTools AsIfReal.Erff AsIfReal.SigmoidDeriv AsIfReal.TanhDeriv AsIfReal.Sigmoid1 AsIfReal.CauchyCdf \
 		AsIfReal.Silu AsIfReal.Tanhf AsIfReal.Asinh \
 		AsIfReal.TanhOver AsIfReal.Atanh AsIfReal.Acosh AsIfReal.LogCauchy AsIfReal.Gumbel \
-		AsIfReal.BesselI AsIfReal.BesselITools AsIfReal.BesselICells AsIfReal.BesselIFar AsIfReal.BesselINear AsIfReal.I0 AsIfReal.I1 AsIfReal.LambertWFun AsIfReal.LambertWDomain AsIfReal.LambertWTools AsIfReal.LambertWOps AsIfReal.LambertWPass AsIfReal.LambertWHalley AsIfReal.LambertWChain AsIfReal.LambertWGuess AsIfReal.LambertWStart AsIfReal.LambertWGrid AsIfReal.LambertWLibrary AsIfReal.LambertWLast AsIfReal.LambertW AsIfReal.Exp2m1Real AsIfReal.Exp2m1Value AsIfReal.Exp2m1Line AsIfReal.Exp2m1Cases AsIfReal.Exp2m1 AsIfReal.Erfcf
+		AsIfReal.BesselI AsIfReal.BesselITools AsIfReal.BesselICells AsIfReal.BesselIFar AsIfReal.BesselINear AsIfReal.I0 AsIfReal.I1 AsIfReal.LambertWFun AsIfReal.LambertWDomain AsIfReal.LambertWTools AsIfReal.LambertWOps AsIfReal.LambertWPass AsIfReal.LambertWHalley AsIfReal.LambertWChain AsIfReal.LambertWGuess AsIfReal.LambertWStart AsIfReal.LambertWGrid AsIfReal.LambertWLibrary AsIfReal.LambertWLast AsIfReal.LambertW AsIfReal.Exp2m1Real AsIfReal.Exp2m1Value AsIfReal.Exp2m1Line AsIfReal.Exp2m1Cases AsIfReal.Exp2m1 AsIfReal.Erfcf \
+		AsIfReal.SoftplusTools AsIfReal.Softplus AsIfReal.Mish AsIfReal.GeluTanh AsIfReal.Exprel AsIfReal.Invcloglog AsIfReal.Logsigmoid
 
 build:
 	mkdir -p $@

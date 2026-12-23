@@ -144,6 +144,12 @@ import AsIf.MathCore.Exp2m1Tiny
 import AsIf.MathCore.I0Reject
 import AsIf.MathCore.I1Reject
 import AsIf.MathCore.LambertWReject
+import AsIf.MathCore.ExprelReject
+import AsIf.MathCore.GeluTanhReject
+import AsIf.MathCore.InvcloglogReject
+import AsIf.MathCore.LogsigmoidReject
+import AsIf.MathCore.MishReject
+import AsIf.MathCore.SoftplusReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

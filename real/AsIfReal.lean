@@ -75,3 +75,10 @@ import AsIfReal.Exp2m1Line
 import AsIfReal.Exp2m1Cases
 import AsIfReal.Exp2m1
 import AsIfReal.Erfcf
+import AsIfReal.SoftplusTools
+import AsIfReal.Softplus
+import AsIfReal.Mish
+import AsIfReal.GeluTanh
+import AsIfReal.Exprel
+import AsIfReal.Invcloglog
+import AsIfReal.Logsigmoid
