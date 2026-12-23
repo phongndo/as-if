@@ -25,6 +25,7 @@ import AsIfReal.Math64.PowfNear
 import AsIfReal.Math64.Program
 import AsIfReal.Math64.Round
 import AsIfReal.Math64.Round32
+import AsIfReal.Math64.RoundTest
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
 import AsIfReal.Math64.SinePoly

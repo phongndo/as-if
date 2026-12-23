@@ -238,6 +238,46 @@ theorem ddiv_spec (ha : finite a) (hb : finite b) (nb : real64 b ≠ 0)
   have h := ddiv_rounded ha hb nb
   exact ⟨h.finite r, h.error (h.finite r)⟩
 
+/-- A square root of a finite number never underflows or overflows. -/
+theorem dsqrt_spec (ha : finite a) (h : 0 ≤ real64 a) : finite (dsqrt a) ∧
+    |real64 (dsqrt a) - √(real64 a)| ≤ √(real64 a)/2^53 := by
+  have r := dsqrt_rounded ha h
+  have top : |real64 a| ≤ (2^512)^2 := by
+    have := (rounded_self ha).finite_iff.mp ha
+    rw [← pow_mul, show 512*2 = 1024 from rfl]
+    have : (0:ℝ) < 2^970 := by positivity
+    linarith
+  have s0 := Real.sqrt_nonneg (real64 a)
+  have s1 : √(real64 a) ≤ 2^512 := by
+    rw [abs_of_nonneg h] at top
+    exact Real.sqrt_le_iff.mpr ⟨by positivity, top⟩
+  have f := r.finite (by
+    rw [abs_of_nonneg s0]
+    exact s1.trans (pow_le_pow_right₀ (by norm_num) (by norm_num)))
+  refine ⟨f, ?_⟩
+  rcases h.eq_or_lt with z | p
+  · rw [← z, Real.sqrt_zero] at r ⊢
+    have := (r.exact finite_zero real64_zero.symm).2
+    rw [this]
+    simp
+  · have least : (1/2^537)^2 ≤ real64 a := by
+      have v : 0 < Float64.val a := by
+        have : (0:ℝ) < Float64.val a := by
+          unfold real64 at p
+          exact (div_pos_iff_of_pos_right (by positivity)).mp p
+        exact_mod_cast this
+      have v : (1:ℝ) ≤ Float64.val a := by exact_mod_cast v
+      unfold real64
+      rw [div_pow, one_pow, ← pow_mul]
+      gcongr
+    have low : 1/2^537 ≤ √(real64 a) := Real.le_sqrt_of_sq_le least
+    have e := r.error_normal f (by
+      rw [abs_of_nonneg s0]
+      refine le_trans ?_ low
+      exact one_div_le_one_div_of_le (by positivity)
+        (pow_le_pow_right₀ (by norm_num) (by norm_num)))
+    rwa [abs_of_nonneg s0] at e
+
 /-! Sign operations, without a rounding. -/
 
 theorem finite_dneg : finite (dneg a) ↔ finite a :=
