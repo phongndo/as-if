@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **76
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **80
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -14,8 +14,9 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `i0f`, `i1f`, `lambert_w0f`, `exp2m1f`, `erfcf`, `softplusf`, `mishf`, `gelu_tanhf`,
 `exprelf`, `invcloglogf`, `logsigmoidf`, `i0ef`, `i1ef`, `normcdff`, `logcoshf`,
 `invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf`, `cloglogf`, `k0f`,
-`k0ef`, `k1f`, `k1ef`, `exp_neg_sqf`, `erfcxf`, `e1f` and `e1ef`.** All 100 have a
-Lean definition generated from the C source, which is what a proof is about.
+`k0ef`, `k1f`, `k1ef`, `exp_neg_sqf`, `erfcxf`, `e1f`, `e1ef`, `erfcinvf`,
+`erfinvf`, `normcdfinvf` and `seluf`.** All 100 have a Lean definition generated
+from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -139,6 +140,10 @@ steps.
 | [`erfcxf`](../real/AsIfReal/Erfcx.lean) | finite `x` | `Nearest (erfcx (real x)) (as_if_erfcxf_cr x)`, where `erfcx x` is `exp (x^2)*erfc x` |
 | [`e1f`](../real/AsIfReal/E1.lean) | finite `x > 0` | `Rounds (E1 (real x)) (as_if_e1f_cr x)`, where `E1 x` is `∫ t in Ioi x, exp (-t)/t` |
 | [`e1ef`](../real/AsIfReal/E1e.lean) | finite `x > 0` | `Rounds (exp (real x)*E1 (real x)) (as_if_e1ef_cr x)` |
+| [`erfcinvf`](../real/AsIfReal/ErfcInv.lean) | `0 < x < 2` | `Rounds (erfcInv (real x)) (as_if_erfcinvf_cr x)`, or +0 at 1, where `erfc (erfcInv x) = x` |
+| [`erfinvf`](../real/AsIfReal/ErfInv.lean) | `\|x\| < 1` | `Rounds (erfInv (real x)) (as_if_erfinvf_cr x)`, or `x` for a zero, where `erf (erfInv x) = x` |
+| [`normcdfinvf`](../real/AsIfReal/NormcdfInv.lean) | `0 < x < 1` | `Rounds (normcdfInv (real x)) (as_if_normcdfinvf_cr x)`, or +0 at 1/2, where `normcdf (normcdfInv x) = x` |
+| [`seluf`](../real/AsIfReal/Selu.lean) | finite `x` | `Rounds (if 0 < real x then λ*real x else λ*α*(exp (real x) - 1)) (as_if_seluf_cr x)`, or `x` for a zero, with [λ and α](../real/AsIfReal/SeluConst.lean) in the closed form of the SELU paper |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

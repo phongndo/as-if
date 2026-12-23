@@ -182,6 +182,13 @@ import AsIf.MathCore.TrigConst
 import AsIf.MathCore.E1Reject
 import AsIf.MathCore.E1eReject
 import AsIf.MathCore.ErfcxReject
+import AsIf.MathCore.ErfInvCells9
+import AsIf.MathCore.ErfInvReject
+import AsIf.MathCore.ErfcInvReject
+import AsIf.MathCore.NormcdfInvReject
+import AsIf.MathCore.SeluLine
+import AsIf.MathCore.SeluReject
+import AsIf.MathCore.SeluTable
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
