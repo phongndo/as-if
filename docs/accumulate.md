@@ -152,10 +152,31 @@ searched issues and pull requests and found no such proposal. That does not show
 [Pull request 33591](https://github.com/numpy/numpy/pull/33591) keeps the running value of one
 column in a register. It is a baseline here, and the two changes work together.
 
+## A second processor
+
+A screen on an Apple M5 Pro (macOS 27.2.1), not evidence. NumPy at the same commit was built there without and with the patch, by Apple's
+compiler. The 40,014 answers of the random test were equal in every bit, NaNs included.
+[`two_builds.py`](../benchmarks/two_builds.py) timed the cells of [`screen.py`](../benchmarks/numpy_accumulate/screen.py), 20 rounds, two runs:
+
+| Call | Main | Patch | Times as fast, both runs |
+|---|---:|---:|---:|
+| `cumsum(axis=0)`, 10 x 100 | 1.05 us | 0.48 us | 2.18, 2.13 |
+| 100 x 32 | 6.9 us | 0.91 us | 7.6, 7.2 |
+| 1,000 x 32 | 91 us | 6.4 us | 14.3, 14.3 |
+| 1,000 x 1,000 | 2.96 ms | 0.18 ms | 16.2, 16.1 |
+| 1,000 x 1,000, `float32` | 3.50 ms | 0.09 ms | 38.4, 38.4 |
+| 1,000 x 1,000, `int64` | 1.63 ms | 0.18 ms | 9.0, 8.7 |
+| `cumprod`, `maximum.accumulate`, 1,000 x 1,000 | 3.0, 2.8 ms | 0.18 ms | 15.1 to 16.2 |
+| `nancumsum`, 1,000 x 1,000 | 3.03 ms | 0.43 ms | 7.0, 7.0 |
+| Integral image, 512 x 512 | 1.86 ms | 0.64 ms | 2.9, 2.9 |
+
+Four of the five calls that keep the old path stayed at 1.00 to 1.01. The fifth, `cumsum(axis=1)` of 1,000 x 1,000, had 1.01 and 0.81. We think
+that this is the place of the arrays in memory: main against itself gave 0.96 there, and in an earlier run between 1.14 and 1.24.
+
 ## Limits
 
-- The patch is for NumPy main at `5515fbb2`. Only x86-64 with AVX-512 was tested. The list of
-  loops with a second form must be checked again on other processors.
+- The patch is for NumPy main at `5515fbb2`. The sessions, the planted errors and NumPy's own tests ran only on x86-64 with AVX-512.
+  On Arm there is [a screen](#a-second-processor). The list of loops with a second form must be checked again on other processors.
 - One thread. NumPy's accumulate has no threads.
 - The library functions were timed in processes that keep their memory. With glibc's defaults page faults
   can hide the gain, see above.
