@@ -31,6 +31,7 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | `exp2` | binary64 | [`exp2_correct`, `exp2_special`](../real/AsIfReal/Math64/Exp2.lean) |
 | `log` | binary64 | [`log_correct`, `log_every`](../real/AsIfReal/Math64/Log.lean) |
 | `log2` | binary64 | [`log2_correct`, `log2_every`](../real/AsIfReal/Math64/Log2.lean) |
+| `sin(πx)`, `cos(πx)` | binary64 | [`sinpi_correct`, `cospi_correct`, `sinpi_special`, `cospi_special`](../real/AsIfReal/Math64/Sinpi.lean) |
 
 A theorem named `…_every` splits all words into cases and gives the result in each. The first three
 theorems about `fmaf` cover all triples, and `fmaf_eq_fused` says that it equals the exact operation
@@ -69,6 +70,11 @@ with the midpoint between them decides (`ln_side.h`). `e^x` is never a midpoint,
 
 `log` and `log2` work the same way, from `ln(x)` as a pair of doubles that keeps its relative error
 next to `x = 1`. The powers of two are the only numbers with a rational `log2`, and give it exactly.
+
+`sinpi` and `cospi` split off the half turns exactly. The rest goes through the sine core, and an
+exact comparison decides what its rounding step leaves open. The only dyadic values of `sin(πx)` for
+a dyadic `x` are 0 and ±1 (`irrational_sin_pi_mul`), so this comparison ends. An integer `x` gives a
+zero with the sign of `x` in `sinpi`, and half of an odd integer gives `+0` in `cospi`.
 
 ## From C to Lean
 
@@ -109,7 +115,8 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with a relative error below 17/2⁷⁴ |
 | [`log_core.h`](../kernels/math64/log_core.h), [`Math64/LogCore`](../real/AsIfReal/Math64/LogCore.lean) | `ln(x)` as a pair of doubles, with an error of at most 2⁻⁷² and of at most 2⁻⁶⁵ of the result |
 | [`Float64/Program`](../AsIf/Float64/Program.lean), [`Example`](../AsIf/Float64/Example.lean), [`Math64/Program`](../real/AsIfReal/Math64/Program.lean) | A checker for straight-line binary64 code: the kernel computes a bound for the error of every result, also for double-doubles and for each row of a table. The example shows that it refuses a bound that is too small, a dropped error word and a wrong constant |
-| [`trig_core.h`](../kernels/math64/trig_core.h), [`Math64/SineCore`](../real/AsIfReal/Math64/SineCore.lean), [`SineRound`](../real/AsIfReal/Math64/SineRound.lean) | The sine of an angle in the first quarter turn as a pair of doubles, with a relative error below 2⁻⁶⁶, and its rounding |
+| [`trig_core.h`](../kernels/math64/trig_core.h), [`Math64/SineCore`](../real/AsIfReal/Math64/SineCore.lean), [`SineRound`](../real/AsIfReal/Math64/SineRound.lean), [`SineClose`](../real/AsIfReal/Math64/SineClose.lean) | The sine of an angle in the first quarter turn as a pair of doubles, with a relative error below 2⁻⁶⁶, and its rounding |
+| [`trig_turn.h`](../kernels/math64/trig_turn.h), [`Math64/Turn`](../real/AsIfReal/Math64/Turn.lean) | The exact split into half turns and the steps of `sinpi` and `cospi` |
 | [`trig_reduce.h`](../kernels/math64/trig_reduce.h), [`Math64/TrigReduce`](../real/AsIfReal/Math64/TrigReduce.lean) | A number of any size modulo a quarter turn, with an error below 2⁻⁷² of the angle. `separation` proves how close a binary64 number can come to a multiple of a quarter turn |
 | [`log_round.h`](../kernels/math64/log_round.h), [`Math64/LogRound`](../real/AsIfReal/Math64/LogRound.lean) | The last step of `log` and `log2` |
 | [`Math64/Near`](../real/AsIfReal/Math64/Near.lean) | Error chains of plain binary64 operations: a word near a real number, through sums, products and FMA |

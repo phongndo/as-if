@@ -17,6 +17,21 @@ open AsIf AsIf.Grid AsIf.Math64 AsIf.Float64 Real SineCore SineRound SineClose
 set_option exponentiation.threshold 2200
 set_option maxRecDepth 10000
 
+/-- `∞ - ∞` and every difference of a NaN with itself give the NaN of the model. -/
+theorem _root_.AsIfReal.Math64.dsub_self_special {x : W64} (h : ¬ finite x) :
+    dsub x x = 0x7ff8000000000000#64 := by
+  have f : ¬ x.toNat % 2^63 < 0x7ff0000000000000 := h
+  have l := x.isLt
+  have word {n : ℕ} (e : x.toNat = n) : x = BitVec.ofNat 64 n :=
+    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, ← e, Nat.mod_eq_of_lt l])
+  by_cases n : 0x7ff0000000000000 < x.toNat % 2^63
+  · unfold dsub Float64.sub Float64.add
+    rw [show Fused.read Float64.F x.toNat = .nan from ite_eq_left n]
+    rfl
+  · rcases (show x.toNat = 0x7ff0000000000000 ∨ x.toNat = 0xfff0000000000000 by omega) with e | e
+    · rw [word e]; decide +kernel
+    · rw [word e]; decide +kernel
+
 /-! The two parts of a number of half turns. -/
 
 theorem two53 : finite 0x4340000000000000#64 ∧ real64 0x4340000000000000#64 = 2^53 := by
@@ -196,7 +211,8 @@ theorem pair_spec {d : W64} (fd : finite d) (r : |real64 d| ≤ 2^1000)
   rw [abs_sub_comm] at hhi
   have down := size hhi (le_refl |real64 p.hi|)
   rw [v1] at down
-  refine ⟨⟨f1, f3⟩, ?_, up.trans (by norm_num; linarith), low.trans (by norm_num at down ⊢; linarith)⟩
+  refine ⟨⟨f1, f3⟩, ?_, up.trans (by norm_num; linarith),
+    low.trans (by norm_num at down ⊢; linarith)⟩
   have parts := pi_parts
   rw [abs_sub_comm] at parts
   have this := abs_sum e3' (mul_abs_le (le_refl |real64 d|) parts)
@@ -465,7 +481,8 @@ theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g <
   have s2 := mul_le_mul_of_nonneg_left s2 (two_pow_pos 1000).le
   rw [← mul_assoc, scale] at s2
   rw [scale] at s1
-  have back : (2:ℝ)^(-1000#32 : W).toInt * (2^(1000:ℕ) * sin (π * real64 g)) = sin (π * real64 g) := by
+  have back : (2:ℝ)^(-1000#32 : W).toInt * (2^(1000:ℕ) * sin (π * real64 g)) =
+      sin (π * real64 g) := by
     rw [k, ← mul_assoc, ← zpow_natCast, ← zpow_add₀ (by norm_num)]
     simp
   generalize hV : 2^(1000:ℕ) * sin (π * real64 g) = V at *
@@ -489,7 +506,8 @@ theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g <
     rw [abs_le]
     constructor <;> norm_num at a s1 s2 ⊢ <;> linarith [a.1, a.2]
   · refine (one_div_le_one_div_of_le (by positivity)
-      (pow_le_pow_right₀ (by norm_num) (by norm_num))).trans ((down.trans (le_of_eq et.symm)).trans V1)
+      (pow_le_pow_right₀ (by norm_num) (by norm_num))).trans
+        ((down.trans (le_of_eq et.symm)).trans V1)
   · rw [back]; exact sin_le_one _
 
 /-! The exact step. -/
@@ -535,7 +553,8 @@ theorem fields {g : W64} (h : g.toNat < 0x3ff0000000000000) :
     have s : (0x433#32 - e).toNat = D - (i/2^52 - 1) := by
       rw [BitVec.toNat_sub, en, show (0x433#32).toNat = 1075 from rfl]
       omega
-    rw [on, ite_eq_right z, s, div_eq_div_iff (by positivity) (by positivity), Nat.cast_mul, mul_assoc]
+    rw [on, ite_eq_right z, s, div_eq_div_iff (by positivity) (by positivity), Nat.cast_mul,
+      mul_assoc]
     congr 1
     rw [Nat.cast_pow, Nat.cast_ofNat, ← pow_add]
     congr 1

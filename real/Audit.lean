@@ -89,3 +89,7 @@ run_cmd do
 #print axioms AsIfReal.Math64.atan2f_diagonal
 #print axioms AsIfReal.Math64.log_every
 #print axioms AsIfReal.Math64.log2_every
+#print axioms AsIfReal.Math64.sinpi_correct
+#print axioms AsIfReal.Math64.sinpi_special
+#print axioms AsIfReal.Math64.cospi_correct
+#print axioms AsIfReal.Math64.cospi_special
