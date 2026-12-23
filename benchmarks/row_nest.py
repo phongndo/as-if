@@ -14,7 +14,7 @@ from pathlib import Path
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
-from fresh import fresh_libraries
+from fresh import fresh_libraries, up_to_date
 from trial import Buffer, Session, digest
 
 BUILD = Path("build")
@@ -313,7 +313,8 @@ def main():
         p.error("no such part")
     todo = plan(a.suite, a.part)
     seeds = SEEDS[:1] if a.check else SEEDS
-    copies = fresh_libraries(libraries(a.suite, todo), seeds, directory=FRESH)
+    libs = up_to_date(libraries(a.suite, todo))
+    copies = fresh_libraries(libs, seeds, directory=FRESH)
     session = None
     if a.out:
         session = Session(a.out, a.cpu, copies.paths, a.exploratory)

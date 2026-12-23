@@ -152,3 +152,19 @@ that reason before any was accepted. No limit changed.
 
 The recovery is timed again, so that all four sessions have one revision. The changed pass gives the
 same SQLite objects, byte for byte.
+
+## What changed after the second sessions
+
+Four sessions under the second version (`0e335e8e`) were accepted. **Both of the kernels are void:
+they timed the first pass again.** Its objects had been compiled anew, but the library had not been
+linked anew. The manifests show it. The hashes of the libraries are those of the first plan's session,
+`79a1216a` and `199c2604`, beside the new hashes of the objects. We looked because the same two cells
+of 32-bit sums on SSE2 blocked again, 3 to 7% slower on both CPUs, although the new pass leaves that loop
+as it is. Linked anew, it has the same instructions in both builds.
+
+- The drivers now have [make](fresh.py) bring every library up to date before each part, and the reader
+  requires libraries other than those of the first plan.
+- No rule, comparison or limit changed. The pass is the same.
+- All four sessions run again at one revision. The two void sessions repeat the losses of the first
+  pass and say nothing about this one. The two of the recovery were valid, with 1.35 to 1.48 times `stock` and
+  `gcc` for pages of 4,096 bytes. The study gives their range beside the final one.

@@ -128,13 +128,22 @@ def read(suite, found, revision):
     require(all(s == seen[0] for s in seen), f"{suite}: sessions differ in build")
     count = LAYOUTS * len(found)
     require(all(len(rows) == count for rows in cells.values()), "cells per comparison")
-    return seen[0][0]["LinRec.so"], cells
+    return *seen[0], cells
 
 
-def first():
-    """The session that blocked the first plan."""
+def hashes(libraries):
+    return {entry["sha256"] for entry in libraries.values()}
+
+
+def first(timed):
+    """The session that blocked the first plan. Its libraries must not return."""
     m = validate(load(ROOT / "lin-rec-first-kernels-11.tar.gz"))
-    built, cells = read("kernels", [(11, [(m, plan("kernels"))], 0)], FIRST)
+    artifacts, libraries, cells = read(
+        "kernels", [(11, [(m, plan("kernels"))], 0)], FIRST
+    )
+    # Two sessions of the second plan timed these libraries again by mistake.
+    require(not hashes(libraries) & timed, "libraries of the first pass")
+    built = artifacts["LinRec.so"]
     found = defaultdict(set)
     for (name, base), rows in cells.items():
         found[judge(name, base, rows)].add(name)
@@ -151,11 +160,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
     a = p.parse_args()
-    passes = set()
+    passes, timed = set(), set()
     for suite in ("wal", "kernels"):
         found = list(sessions(suite))
-        built, cells = read(suite, found, REVISION)
-        passes.add(built)
+        artifacts, libraries, cells = read(suite, found, REVISION)
+        passes.add(artifacts["LinRec.so"])
+        timed |= hashes(libraries)
         lost, moved = defaultdict(list), []
         for (name, base), rows in cells.items():
             old, new, gain = (span(rows, f) for f in FIELDS)
@@ -189,7 +199,7 @@ def main():
                 print(f"{kind}: {lost[kind]}")
         require(not lost["BLOCKS"], f"blocking losses {lost['BLOCKS']}")
     require(len(passes) == 1, "both suites time one pass")
-    first()
+    first(timed)
 
 
 if __name__ == "__main__":

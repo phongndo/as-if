@@ -7,7 +7,7 @@ import argparse
 import ctypes as ct
 from pathlib import Path
 
-from fresh import fresh_libraries
+from fresh import fresh_libraries, up_to_date
 from trial import Buffer, Session, digest
 
 BUILD = Path("build")
@@ -222,7 +222,7 @@ def main():
         for f in (KERNEL_LIBS if a.suite == "kernels" else WAL_LIBS)
         if any(f.stem.endswith("-alt") == bool(alt) for alt, _ in todo)
     ]
-    copies = fresh_libraries(libs, SEEDS, directory=FRESH)
+    copies = fresh_libraries(up_to_date(libs), SEEDS, directory=FRESH)
     session = None
     if a.out:
         session = Session(a.out, a.cpu, copies.paths, a.exploratory)

@@ -32,6 +32,7 @@ efd3fc20b6d14e962d038a5cd7b9e1af042a73f013fe824ecaf03051a700baf4  python3 -BO be
 3d87dd18cc8743f1b8d4797bfa21523ed352dbf0eef9db7022c1133cc2a06bab  python3 -B tests/colab/folds.py show --detail
 1d60a9a90fca1a0f0f47c31a76d0eadba86ad6f4be50de3819ecb3a54a3f6f40  python3 -B benchmarks/folds_arm.py show benchmarks/evidence/folds-m4.json.gz
 9f392e1bfcc132297b7e35fff0de8123d37c5cfa7c913533cd8a0703fba75f5b  python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
+b599f0c2747acfb2c372f5fc85156d69b114acb967e783c63b32bb4bc055bbe7  python3 -B tests/llvm/row_nest_refine.py --read tests/llvm/evidence/row-nest-refine.jsonl
 a350f036a18d7c47dbf22a44982b9354a2eabe4022ae0e4eadf508bbebf8b96a  python3 -B benchmarks/exact_reduce_evidence.py
 78a570116d1ca4f5ffd995f2371b9e9d69243b504d2454fd8c5f71d8828ecd71  python3 -B benchmarks/frem_evidence.py
 d3a0dc361dfe38dbbe23b347fba93712a85067f76f7adc17ed1ee15965dbd9b1  python3 -B benchmarks/array_tile_evidence.py

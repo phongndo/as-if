@@ -10,12 +10,25 @@ from __future__ import annotations
 import ctypes as ct
 import os
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Self
 
 from trial import digest
+
+
+def up_to_date(paths: Iterable[Path | str]) -> list[Path | str]:
+    """Have make link the libraries again if a source or an object is newer.
+
+    Two sessions once timed a library that was linked before the pass had changed. Their
+    record named the hashes of the new objects, which the library did not hold.
+    """
+    targets = list(paths)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("MAKE", "MFLAGS"))}
+    subprocess.run(["make", "--silent", *map(str, targets)], check=True, env=env)
+    return targets
 
 
 class FreshLibraries:
