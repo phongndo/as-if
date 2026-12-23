@@ -62,3 +62,6 @@ run_cmd do
 #print axioms AsIfReal.Math64.two_prod_exact
 #print axioms AsIfReal.Math64.d2f_code
 #print axioms AsIfReal.Math64.ExpCore.core_spec
+#print axioms AsIfReal.Math64.sinpi_above_ends
+#print axioms AsIfReal.Math64.trig_above_ends
+#print axioms AsIfReal.Math64.atan2_above_ends

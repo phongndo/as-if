@@ -14,5 +14,7 @@ import AsIfReal.Math64.Ops
 import AsIfReal.Math64.Round
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
+import AsIfReal.Math64.TrigSeries
+import AsIfReal.Math64.TrigSide
 
 /-! Correct rounding of the functions in `kernels/math64`. -/

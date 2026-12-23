@@ -7,7 +7,7 @@ of limbs. The number 1 in fixed point is `one n = 2^(64*(n-1))`. What these numb
 the sine and the cosine is in `real/AsIfReal/Math64/TrigSide.lean`.
 -/
 
-namespace AsIf.Math64
+namespace AsIf.Math64.TrigSide
 
 variable {n : Nat} {r a b : List W64}
 
@@ -532,20 +532,21 @@ theorem sinpi_side_spec (cosine : W) (m : W64) (s : W) (ym : W64) (yk : W) (hn :
 /-! The reduction by quarter turns -/
 
 /-- The number of limbs that `asif_m64_quarter` adds. -/
-def guard (up : W) : Nat := up.toNat/64 + 1
+def guardLimbs (up : W) : Nat := up.toNat/64 + 1
 
 /-- The remainder comes from a division of integers without error. -/
 theorem quarter_spec {t : List W64} (m : W64) (up down : W) (hn : 0 < n) (ht : t.length = n)
-    (start : m.toNat * one (n + guard up) / 2^(down + 53#32).toNat < piNat (n + guard up) / 2) :
-    ∃ q r, m.toNat * one (n + guard up) / 2^(down + 53#32).toNat * 2^up.toNat =
-        q * (piNat (n + guard up) / 2) + r ∧ r < piNat (n + guard up) / 2 ∧
+    (start : m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat <
+      piNat (n + guardLimbs up) / 2) :
+    ∃ q r, m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat * 2^up.toNat =
+        q * (piNat (n + guardLimbs up) / 2) + r ∧ r < piNat (n + guardLimbs up) / 2 ∧
       (asif_m64_quarter t m up down n).1.toNat = q % 4 ∧
       (asif_m64_quarter t m up down n).2.length = n ∧
-      big (asif_m64_quarter t m up down n).2 = r / 2^(64 * guard up) := by
+      big (asif_m64_quarter t m up down n).2 = r / 2^(64 * guardLimbs up) := by
   unfold asif_m64_quarter
   dsimp only
-  rw [show (udiv up 64#32).toNat + 1 = guard up by rw [udiv, BitVec.toNat_udiv]; rfl]
-  generalize hl : n + guard up = l at start ⊢
+  rw [show (udiv up 64#32).toNat + 1 = guardLimbs up by rw [udiv, BitVec.toNat_udiv]; rfl]
+  generalize hl : n + guardLimbs up = l at start ⊢
   have hl0 : 0 < l := by omega
   have top := one_top hl0
   have := one_pos l
@@ -585,10 +586,10 @@ theorem quarter_spec {t : List W64} (m : W64) (up down : W) (hn : 0 < n) (ht : t
         exact Nat.and_two_pow_sub_one_eq_mod _ 2
       rw [this, eq]
       omega
-    · refine ⟨(part_spec (guard up) ht).1, ?_⟩
-      rw [(part_spec (guard up) ht).2, Nat.mod_eq_of_lt]
+    · refine ⟨(part_spec (guardLimbs up) ht).1, ?_⟩
+      rw [(part_spec (guardLimbs up) ht).2, Nat.mod_eq_of_lt]
       refine Nat.div_lt_of_lt_mul ?_
-      rw [← Nat.pow_add, show 64*guard up + 64*n = 64*l by omega]
+      rw [← Nat.pow_add, show 64*guardLimbs up + 64*n = 64*l by omega]
       refine Nat.lt_trans lt ?_
       rw [top]
       omega
@@ -635,20 +636,21 @@ theorem other_spec (q cosine : W) :
 
 theorem trig_side_spec (cosine : W) (m : W64) (up down : W) (ym : W64) (yk : W) (hn : 0 < n)
     (hy : ym.toNat < 2^62)
-    (start : m.toNat * one (n + guard up) / 2^(down + 53#32).toNat < piNat (n + guard up) / 2)
-    (small : (piNat (n + guard up) / 2 / 2^(64 * guard up)) *
-      (piNat (n + guard up) / 2 / 2^(64 * guard up)) ≤ 10 * (one n * one n)) :
-    ∃ q r, m.toNat * one (n + guard up) / 2^(down + 53#32).toNat * 2^up.toNat =
-        q * (piNat (n + guard up) / 2) + r ∧ r < piNat (n + guard up) / 2 ∧
+    (start : m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat <
+      piNat (n + guardLimbs up) / 2)
+    (small : (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) *
+      (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) ≤ 10 * (one n * one n)) :
+    ∃ q r, m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat * 2^up.toNat =
+        q * (piNat (n + guardLimbs up) / 2) + r ∧ r < piNat (n + guardLimbs up) / 2 ∧
       asif_m64_trig_side cosine m up down ym yk n =
-        angleNat ((q % 2 == 1) != (cosine != 0#32)) n (r / 2^(64 * guard up))
+        angleNat ((q % 2 == 1) != (cosine != 0#32)) n (r / 2^(64 * guardLimbs up))
           (ym.toNat * one n / 2^yk.toNat) := by
   obtain ⟨q, r, e, lt, hq, lt', et⟩ :=
     quarter_spec (t := limbs n) m up down hn (limbs_length n) start
   refine ⟨q, r, e, lt, ?_⟩
   unfold asif_m64_trig_side
   dsimp only
-  have le : r / 2^(64 * guard up) ≤ piNat (n + guard up) / 2 / 2^(64 * guard up) :=
+  have le : r / 2^(64 * guardLimbs up) ≤ piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up) :=
     Nat.div_le_div_right (by omega)
   rw [angle_side_spec _ ym yk hn lt' hy (by
     rw [et]; exact Nat.le_trans (Nat.mul_le_mul le le) small), other_spec, et, hq,
@@ -794,4 +796,4 @@ theorem atan2_above_eq (fuel : Nat) (b : W64) (kb : W) (a : W64) (ka left : W) (
       doubling (asif_m64_atan2_side b kb a ka left ym yk) fuel (yk.toNat/64 + 5) := by
   rw [← start_eq]; rfl
 
-end AsIf.Math64
+end AsIf.Math64.TrigSide

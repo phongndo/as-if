@@ -55,7 +55,7 @@ static void series(asif_m64_size n) {
     uint64_t in[] = {n, 0, 0};
     asif_m64_pi(r, n);
     mpfr_const_pi(x, MPFR_RNDN);
-    expect(near(r, n, x, 9), "pi", in, 1);
+    expect(near(r, n, x, 6), "pi", in, 1);
     for (int i = 0; i < 40; i++) {
         for (asif_m64_size j = 0; j < n; j++) t[j] = rng();
         t[n - 1] = rng() & 3;
