@@ -155,7 +155,7 @@ def run(session, arms, candidate, seed, cell):
     out = Buffer(len(want))
 
     def measure(arm, reps):
-        use(arms[arm])
+        use(arms[arm.replace("_", "-")])
         begin = time.monotonic_ns()
         for _ in range(reps):
             answer = call(data)

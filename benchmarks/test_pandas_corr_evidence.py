@@ -2,6 +2,7 @@
 
 import contextlib
 import copy
+import random
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pandas_corr_evidence as reader
+import record
 from pandas_corr_cells import (
     NEAR,
     PARTS,
@@ -69,6 +71,31 @@ def session(cpu):
     return cpu, parts, 0
 
 
+def timed(key, names, seed):
+    """What the driver writes for a comparison of these arms: the statistics and the rows."""
+    rng, rows = random.Random(f"{seed}:{key}"), []
+    for block in range(30):
+        order = [0, 1]
+        rng.shuffle(order)
+        rows.append(
+            {
+                "block": str(block),
+                "baseline_ns": str(400 + block),
+                "candidate_ns": str(100 + block),
+                "baseline_hash": "0" * 64,
+                "candidate_hash": "0" * 64,
+                "first": names[order[0]],
+                "repetitions": "1",
+            }
+        )
+    stats = {
+        **{"input_sha256": "1" * 64, "output_sha256": "0" * 64, "seed": seed},
+        **{"baseline_ns_per_unit": 414.5, "candidate_ns_per_unit": 114.5},
+        **{"units": 1, "repetitions": 1, "median_speedup": 4},
+    }
+    return stats, rows
+
+
 def driven(part=None):
     """The run names of the driver's own loop, and the controls that it finds."""
     names = []
@@ -104,6 +131,21 @@ class Parts(unittest.TestCase):
             self.assertEqual(names, [key for key, _, _ in reader.schedule(plan(part))])
             shown = {title(c) for _, p in plan(part) for c in p}
             self.assertEqual(controls, sorted(shown.intersection(reader.CONTROLS)))
+
+    def test_the_archive_takes_every_name(self):
+        """record.py refused the first session for a hyphen in an arm, after its timing."""
+        old = "again-alt-vs-pass-alt"
+        # Its bootstrap is slow and does not look at names.
+        fixed = mock.patch.object(record, "summarize", lambda _: {"median_speedup": 4})
+        fixed.start()
+        self.addCleanup(fixed.stop)
+        for key, (name, _, _), seed in reader.schedule(plan()):
+            base, other = key[len(f"pandas-{name}-") : -len(f"-s{seed}")].split("-vs-")
+            record.comparison(key, *timed(key, (base, other), seed))
+            if "again_alt" in key:
+                key = key.replace("again_alt-vs-pass-alt", old)
+                rows = timed(key, old.split("-vs-"), seed)
+                self.assertRaises(ValueError, record.comparison, key, *rows)
 
     def test_reader_takes_whole_sessions_only(self):
         good = [session(11), session(14)]

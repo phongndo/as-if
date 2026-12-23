@@ -16,7 +16,8 @@ return the same words. How much time does that save in `DataFrame.corr` and `cov
 | `pass` | `corr-pass`: the new module, built in the same way. For small tables it calls `nancorr` of `algos-again` |
 | `again-alt`, `pass-alt` | The same, compiled with `-falign-functions=64`. `build.sh` checks that the functions start at another offset modulo 64 |
 
-`pass` is compared with `again`, and `pass-alt` with `again-alt`. All four are compared with `stock`.
+`pass` is compared with `again`, and `pass-alt` with `again-alt`. All four are compared with `stock`. As a baseline `again-alt` is
+called `again_alt` in the records, because [`record.py`](record.py) allows no hyphen in that name.
 
 `build.sh` ends with a stamp: SHA-256 of its sources, of the compiler's version and of the five modules. The driver
 refuses to run if any of these files is missing or differs, and each part records the list. The reader ties every timed copy to it, and
@@ -115,3 +116,7 @@ In the order in which it happened, all before any official session. None of this
    also need 16 columns now. This gives up as much as 4 times for 4 to 15 columns.
 10. **Single slow runs.** Now and then some or all blocks of a run take about twice as long in one arm. It hit the wheel's function as well as the
    new one, only in tables with start dates, and it can begin or end in the middle of a run. The cause is not known.
+11. **A first official session that no archive takes.** It ran on 2026-12-23 at 08:07 on CPU 11 at revision `350d12c3`, with all 30 parts. The records called the
+    baseline `again-alt`, and `record.py` refuses such a name. The order of the arms is drawn from the name, so the records cannot be
+    renamed. Both sessions run again with `again_alt`. Nothing else changed: no kernel, limit, table or rule. `test_the_archive_takes_every_name` now asks
+    `record.py` about every name before the runs.

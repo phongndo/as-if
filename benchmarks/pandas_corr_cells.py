@@ -74,8 +74,9 @@ def new_code(cell):
 
 
 def baseline(cell, arm):
-    """again has two places, and an arm is compared with the one of its own place."""
-    return cell[4] + "-alt" * (cell[4] == "again" and arm.endswith("-alt"))
+    """again has two places, and an arm is compared with the one of its own place.
+    record.py ends the name of a table at the last hyphen, so the arm's name has none."""
+    return cell[4] + "_alt" * (cell[4] == "again" and arm.endswith("-alt"))
 
 
 def modules(arm):
