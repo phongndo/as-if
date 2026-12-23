@@ -5,8 +5,8 @@ import AsIfReal.Math64.Normal
 import AsIf.Math64.Wide
 
 /-!
-**`asif_m64_ln` is the natural logarithm** of every positive finite number except 1, with an error of
-at most `2^-72`, and of at most `2^-65` of the result.
+**`asif_m64_ln` is the natural logarithm** of every positive finite number except 1, with an error
+of at most `2^-72`, and of at most `2^-65` of the result.
 -/
 
 namespace AsIfReal.Math64.LogCore
@@ -104,7 +104,8 @@ theorem row {i : ℕ} (hi : i < 128) : ∃ N H : ℤ, Row i N H := by
       exact ⟨by omega, a, b, c, d⟩
 
 /-- The words that `asif_m64_ln` takes from the table and from its argument. -/
-theorem parts {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53) (e1 : n.e.toNat ≤ 2097) :
+theorem parts {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
+    (e1 : n.e.toNat ≤ 2097) :
     ∃ i k m, i = (n.m.toNat - 2^52)/2^45 ∧ i < 128 ∧ finite k ∧
       real64 k = ((n.e.toNat + low i - 1074 : ℤ) : ℝ) ∧ finite m ∧
       real64 m = (n.m.toNat : ℝ)/2^(52 + low i) ∧
@@ -137,7 +138,8 @@ theorem parts {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53) (e
       rw [BitVec.toInt_eq_toNat_of_lt (by omega), a]; push_cast; rfl
     rw [BitVec.toInt_sub, b, show (0x432#64).toInt = 1074 from rfl]
     exact Int.bmod_eq_of_le (by omega) (by omega)
-  obtain ⟨k1, k2⟩ := i64d_exact (i := n.e + h - 0x432#64) (by rw [kn, abs_le]; constructor <;> omega)
+  obtain ⟨k1, k2⟩ := i64d_exact (i := n.e + h - 0x432#64) (by
+    rw [kn, abs_le]; constructor <;> omega)
   have r := real64_normal (w := m) (by omega) (by omega)
   refine ⟨k1, by rw [k2, kn], ?_, ?_, ?_⟩
   · change m.toNat % 2^63 < 0x7ff0000000000000
@@ -164,7 +166,8 @@ theorem ratio {i M : ℕ} {N H : ℤ} (R : Row i N H) {m : W64} (fm : finite m) 
   have N0 : (0:ℝ) < N := by exact_mod_cast (show 0 < N by have := R.size; omega)
   have P : (0:ℝ) < 2^(15 + low i) := by positivity
   -- the value between those at the ends of the cell
-  obtain ⟨t, ht, t1⟩ : ∃ t, M = 2^45*(128 + i) + t ∧ t ≤ 2^45 := ⟨M - 2^45*(128 + i), by omega, by omega⟩
+  obtain ⟨t, ht, t1⟩ : ∃ t, M = 2^45*(128 + i) + t ∧ t ≤ 2^45 := ⟨M - 2^45*(128 + i), by omega,
+      by omega⟩
   have hs : (N:ℝ)/2^8*real64 m = N * (128 + i)/2^(15 + low i) + N/2^(15 + low i)*(t/2^45) := by
     rw [hm, ht, show 52 + low i = 37 + (15 + low i) by ring, pow_add (2:ℝ) 37]
     push_cast
@@ -218,7 +221,8 @@ theorem two_hi : finite twoHi ∧ real64 twoHi = 3048493539143/2^42 := by
 theorem two_lo : finite twoLo ∧ |real64 twoHi + real64 twoLo - Real.log 2| ≤ 1/2^95 ∧
     |real64 twoLo| ≤ 1/2^44 := by
   have c := Near.const (w := twoLo) (ln2/2^120 - 3048493539143/2^42) (1/2^96) (by decide +kernel)
-    (q' := (ln2:ℝ)/2^120 - 3048493539143/2^42) (e' := 1/2^96) (by push_cast; rfl) (by push_cast; rfl)
+    (q' := (ln2:ℝ)/2^120 - 3048493539143/2^42) (e' := 1/2^96) (by push_cast; rfl)
+        (by push_cast; rfl)
   have d := Near.const (w := twoLo) 0 (1/2^44) (by decide +kernel) (q' := 0) (e' := 1/2^44)
     (by norm_num) (by push_cast; rfl)
   have l := ln2_near
@@ -244,7 +248,8 @@ theorem whole {i : ℕ} {N H z : ℤ} (R : Row i N H) {k : W64} (fk : finite k) 
       have := R.small
       rw [abs_le] at *
       constructor <;> omega
-    have eq : (z:ℝ)*real64 twoHi + real64 (cell i 1) = ((z*3048493539143 + H : ℤ) : ℝ)*2^(-42:ℤ) := by
+    have eq : (z:ℝ)*real64 twoHi + real64 (cell i 1) =
+        ((z*3048493539143 + H : ℤ) : ℝ)*2^(-42:ℤ) := by
       rw [two_hi.2, R.high, show (2:ℝ)^(-42:ℤ) = 1/2^42 by rw [zpow_neg]; norm_num]
       push_cast; ring
     refine h.exact_of eq small (by norm_num) (in_range ?_)
@@ -256,7 +261,8 @@ theorem whole {i : ℕ} {N H z : ℤ} (R : Row i N H) {k : W64} (fk : finite k) 
       refine (abs_add_le _ _).trans (add_le_add ?_ R.rest)
       rw [abs_mul]
       exact mul_le_mul zr two_lo.2.2 (abs_nonneg _) (by norm_num)
-    obtain ⟨f, e⟩ := dfma_spec fk two_lo.1 R.fin2 (by rw [hk]; exact in_range (m.trans (by norm_num)))
+    obtain ⟨f, e⟩ := dfma_spec fk two_lo.1 R.fin2 (by rw [hk]; exact in_range (m.trans
+        (by norm_num)))
     rw [hk] at e
     have t := tiny_small
     have a := abs_sum e m
@@ -304,7 +310,8 @@ theorem near_one {r D : ℝ} (r7 : |r| ≤ 1/2^7) (r60 : 1/2^60 ≤ |r|)
 
 /-- The errors elsewhere. -/
 theorem elsewhere {r D w v g : ℝ} (r7 : |r| ≤ 1/2^7) (hg : |w + v - g| ≤ 1/2^84)
-    (hd : |D - (w + v + (r - r^2/2 + r^3*tail r))| ≤ (7/3*|r|^3 + 8*2^10/2^53 + 4*(1/2^33))/2^53 + 10*tiny) :
+    (hd : |D - (w + v + (r - r^2/2 + r^3*tail r))| ≤
+        (7/3*|r|^3 + 8*2^10/2^53 + 4*(1/2^33))/2^53 + 10*tiny) :
     |D - (g + Real.log (1+r))| ≤ 5/8/2^72 := by
   have t := tiny_small
   have s := log_series r7
@@ -363,13 +370,15 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
     have : (0:ℝ) < n.m.toNat := by exact_mod_cast (by omega : 0 < n.m.toNat)
     positivity
   have hX' : X = 2^z * real64 m := by
-    rw [hX, hm, hz, show (n.e.toNat : ℤ) + low i - 1074 = (n.e.toNat - 1126 : ℤ) + (52 + low i : ℕ) by
+    rw [hX, hm, hz, show (n.e.toNat : ℤ) + low i - 1074 = (n.e.toNat - 1126 : ℤ) +
+        (52 + low i : ℕ) by
       push_cast; ring, zpow_add₀ two_ne_zero, zpow_natCast]
     field_simp
   have c0 : (0:ℝ) < N/2^8 := by
     have : (0:ℝ) < N := by exact_mod_cast (show 0 < N by have := R.size; omega)
     positivity
-  have ly : Real.log (real64 m) = Real.log (1 + ((N:ℝ)/2^8*real64 m - 1)) - Real.log ((N:ℝ)/2^8) := by
+  have ly : Real.log (real64 m) = Real.log (1 + ((N:ℝ)/2^8*real64 m - 1)) - Real.log
+      ((N:ℝ)/2^8) := by
     rw [show 1 + ((N:ℝ)/2^8*real64 m - 1) = N/2^8*real64 m by ring, log_mul c0.ne' y0.ne']; ring
   have lX : Real.log X = z*Real.log 2 + Real.log (real64 m) := by
     rw [hX', log_mul (by positivity) y0.ne', log_zpow]
@@ -405,7 +414,8 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
       (by rw [ew, er]; simp only [zero_add]; linarith)
     rw [ew, er, v3, zero_add, zero_add] at s
     refine ⟨s.1, s.2.1, ?_⟩
-    rw [lX, Int.cast_zero, zero_mul, zero_add, show ((256 : ℤ) : ℝ)/2^8 = 1 by norm_num, Real.log_one,
+    rw [lX, Int.cast_zero, zero_mul, zero_add, show ((256 : ℤ) : ℝ)/2^8 = 1 by norm_num,
+        Real.log_one,
       sub_zero]
     exact near_one r7 r60 s.2.2
   · -- the rest
@@ -487,19 +497,22 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
       (by norm_num) v1 (by rwa [er]) (by rw [er]; linarith) (by rw [er]; linarith)
     rw [er] at s
     have e := elsewhere r7 hg s.2.2
-    rw [show (z:ℝ)*Real.log 2 - Real.log ((N:ℝ)/2^8) + Real.log (1+r) = Real.log X by rw [lX]; ring] at e
+    rw [show (z:ℝ)*Real.log 2 - Real.log ((N:ℝ)/2^8) + Real.log
+        (1+r) = Real.log X by rw [lX]; ring] at e
     exact ⟨s.1, s.2.1, by linarith, by linarith⟩
 
 /-- What `asif_m64_normalize` gives for a positive finite word. -/
 theorem normalize_real {u : W64} (h0 : 0 < u.toNat) (h : u.toNat < 0x7ff0000000000000) :
-    real64 u = (asif_m64_normalize u).m.toNat * 2^(((asif_m64_normalize u).e.toNat : ℤ) - 1126) := by
+    real64 u = (asif_m64_normalize u).m.toNat * 2^(((asif_m64_normalize u).e.toNat : ℤ) - 1126)
+        := by
   obtain ⟨-, -, -, v⟩ := normalize_eq h0 h
   rw [(real64_split u).1 (by omega), show u.toNat % 2^63 = u.toNat by omega, scaled_value v,
     zpow_sub₀ two_ne_zero, zpow_natCast, mul_div_assoc]
   norm_cast
 
-/-- **`asif_m64_ln` of a positive finite word other than 1**: the sum of the two words is the natural
-logarithm up to `2^-72`, and up to `2^-65` of itself. The second word is at most `2^-53` of the sum. -/
+/-- **`asif_m64_ln` of a positive finite word other than 1**: the sum of the two words is the
+natural logarithm up to `2^-72`, and up to `2^-65` of itself. The second word is at most `2^-53` of
+the sum. -/
 theorem ln_correct {u : W64} (h0 : 0 < u.toNat) (h : u.toNat < 0x7ff0000000000000)
     (ne : real64 u ≠ 1) :
     finiteDD (asif_m64_ln (asif_m64_normalize u)) ∧

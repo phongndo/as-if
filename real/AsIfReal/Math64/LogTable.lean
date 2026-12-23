@@ -69,8 +69,9 @@ theorem ln2_near : |log 2 - (ln2 : ℝ)/2^120| ≤ 1/2^118 := by
 def twoHi : W64 := 0x3fe62e42fefa3800#64
 def twoLo : W64 := 0x3d2ef35793c76730#64
 
-/-- Rows: the words are finite, `c` is a multiple of `2^-8` or `2^-7`, `hi` is a multiple of `2^-42`,
-`hi + lo` is `-log c`, the ends of the cell give a small `r`, and `hi` is not less than `r`. -/
+/-- Rows: the words are finite, `c` is a multiple of `2^-8` or `2^-7`, `hi` is a multiple of
+`2^-42`, `hi + lo` is `-log c`, the ends of the cell give a small `r`, and `hi` is not less than
+`r`. -/
 theorem rows : ∀ i < 128, (finite (cell i 0) ∧ finite (cell i 1) ∧ finite (cell i 2)) ∧
     (val (cell i 0) * 256 = num i * 2^1074 ∧ (low i = 0 ∨ num i % 2 = 0)) ∧
     (val (cell i 1) % 2^1032 = 0 ∧ |val (cell i 1)| ≤ 2^1073 ∧ |val (cell i 2)| ≤ 2^1031) ∧
@@ -83,7 +84,8 @@ theorem rows : ∀ i < 128, (finite (cell i 0) ∧ finite (cell i 1) ∧ finite 
   unfold finite
   decide +kernel
 
-theorem logs : ∀ i < 128, |atanhSum (num i) 256 22 * 2^1074 + (val (cell i 1) + val (cell i 2) : ℤ)| ≤
+theorem logs : ∀ i < 128, |atanhSum (num i) 256 22 * 2^1074 + (val (cell i 1) + val
+    (cell i 2) : ℤ)| ≤
     2^977 := by
   decide +kernel
 
@@ -101,18 +103,22 @@ theorem row_log {i : ℕ} (hi : i < 128) :
   rw [e] at l
   unfold real64
   generalize (2:ℝ)^1074 = D at *
-  have l : |((atanhSum (num i) 256 22 : ℚ) : ℝ) + ((val (cell i 1) : ℝ)/D + (val (cell i 2) : ℝ)/D)| ≤
+  have l : |((atanhSum (num i) 256 22 : ℚ) : ℝ) + ((val (cell i 1) : ℝ)/D + (val
+      (cell i 2) : ℝ)/D)| ≤
       1/2^97 := by
-    rw [show ((atanhSum (num i) 256 22 : ℚ) : ℝ) + ((val (cell i 1) : ℝ)/D + (val (cell i 2) : ℝ)/D) =
+    rw [show ((atanhSum (num i) 256 22 : ℚ) : ℝ) + ((val (cell i 1) : ℝ)/D + (val
+        (cell i 2) : ℝ)/D) =
       (((atanhSum (num i) 256 22 : ℚ) : ℝ)*D + ((val (cell i 1) : ℝ) + (val (cell i 2) : ℝ)))/D by
         field_simp, abs_div, abs_of_pos p, div_le_iff₀ p]
     exact l
-  have t : 2*(|((num i : ℝ) - 256)/(num i + 256)|^(2*22+1)/(1 - (((num i : ℝ) - 256)/(num i + 256))^2)) ≤
+  have t : 2*(|((num i : ℝ) - 256)/(num i + 256)|^(2*22+1)/(1 -
+      (((num i : ℝ) - 256)/(num i + 256))^2)) ≤
       1/2^98 := by
     have n1 : (180:ℝ) ≤ num i := by exact_mod_cast n1
     have n2 : (num i : ℝ) ≤ 380 := by exact_mod_cast n2
     have hx : |((num i : ℝ) - 256)/(num i + 256)| ≤ 1/5 := by
-      rw [abs_div, abs_of_pos (show (0:ℝ) < num i + 256 by linarith), div_le_iff₀ (by linarith), abs_le]
+      rw [abs_div, abs_of_pos (show (0:ℝ) < num i + 256 by linarith), div_le_iff₀ (by linarith),
+          abs_le]
       constructor <;> linarith
     generalize ((num i : ℝ) - 256)/(num i + 256) = x at *
     have x2 : x^2 ≤ 1/25 := by

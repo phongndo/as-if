@@ -91,14 +91,17 @@ theorem tail_le {x : ℝ} (h : |x| ≤ 1/2^7) : |tail x| ≤ 0.336 := by
     rw [← sq_abs]; exact (pow_le_pow_left₀ (abs_nonneg x) h 2).trans (by norm_num)
   have a : |x^2*(1/5 - x/6 + x^2*(1/7 - x/8 + x^2*(1/9 - x/10)))| ≤ 1/2^14 := by
     have c : |1/9 - x/10| ≤ 1 := by rw [abs_le]; constructor <;> linarith
-    have c := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) c (abs_nonneg _) (by positivity)
+    have c := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) c (abs_nonneg _)
+        (by positivity)
     rw [← abs_mul, abs_le] at c
     have d : |1/7 - x/8 + x^2*(1/9 - x/10)| ≤ 1 := by rw [abs_le]; constructor <;> linarith
-    have d := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) d (abs_nonneg _) (by positivity)
+    have d := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) d (abs_nonneg _)
+        (by positivity)
     rw [← abs_mul, abs_le] at d
     have e : |1/5 - x/6 + x^2*(1/7 - x/8 + x^2*(1/9 - x/10))| ≤ 1 := by
       rw [abs_le]; constructor <;> linarith
-    have e := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) e (abs_nonneg _) (by positivity)
+    have e := mul_le_mul (show |x^2| ≤ 1/2^14 by rwa [abs_of_nonneg s0]) e (abs_nonneg _)
+        (by positivity)
     rw [← abs_mul] at e
     linarith
   rw [show tail x = 1/3 - x/4 + x^2*(1/5 - x/6 + x^2*(1/7 - x/8 + x^2*(1/9 - x/10))) by
@@ -106,7 +109,7 @@ theorem tail_le {x : ℝ} (h : |x| ≤ 1/2^7) : |tail x| ≤ 0.336 := by
   rw [abs_le] at a ⊢
   constructor <;> linarith
 
-/-- The third power times the polynomial. `P` is a square with an error, `g` its product with `x`. -/
+/-- The third power times the polynomial. `P` is the square of `x` and `g` is `x*P`, with errors. -/
 theorem cube_near {x P g q τ : ℝ} (x7 : |x| ≤ 1/2^7) (t0 : 0 ≤ τ)
     (hP : |P - x^2| ≤ x^2/2^53 + 3*τ) (hg : |g - x*P| ≤ |x*P|/2^53 + τ)
     (hq : |q - tail x| ≤ 5/4/2^53) :
@@ -230,7 +233,8 @@ theorem sum_near {w v r : W64} {A V : ℝ} (hw : finite w) (hv : finite v) (hr :
   rw [← s3, add_sub_cancel_right, s3] at sh
   have sl := abs_sum (le_refl |real64 s.hi|) s4
   rw [s3] at sl
-  obtain ⟨⟨t1, t2⟩, -, t4, t5⟩ := fast_two_sum s1 (finite_dneg.mpr h1) (big (by linarith) (by norm_num))
+  obtain ⟨⟨t1, t2⟩, -, t4, t5⟩ := fast_two_sum s1 (finite_dneg.mpr h1) (big (by linarith)
+      (by norm_num))
     (big (by rw [real64_dneg, abs_neg]; linarith) (by norm_num))
     (.inl (by rw [real64_dneg, abs_neg]; linarith))
   rw [real64_dneg] at t4 t5
@@ -293,9 +297,11 @@ theorem sum_near {w v r : W64} {A V : ℝ} (hw : finite w) (hv : finite v) (hr :
   rw [abs_le] at L2 d2 a2 b2 c1 l2 h2 p3
   rw [abs_le]
   constructor
-  · linarith only [L2.1, d2.1, a2.1, b2.1, c1.1, l2.2, h2.2, p3.2, s3, t4, gd, ab2, sθ, vl, sH, sh, hh,
+  · linarith only [L2.1, d2.1, a2.1, b2.1, c1.1, l2.2, h2.2, p3.2, s3, t4, gd, ab2, sθ, vl, sH,
+      sh, hh,
       sl, MA, r2', wA, w0, t3, c30, V0, t0]
-  · linarith only [L2.2, d2.2, a2.2, b2.2, c1.2, l2.1, h2.1, p3.1, s3, t4, gd, ab2, sθ, vl, sH, sh, hh,
+  · linarith only [L2.2, d2.2, a2.2, b2.2, c1.2, l2.1, h2.1, p3.1, s3, t4, gd, ab2, sθ, vl, sH,
+      sh, hh,
       sl, MA, r2', wA, w0, t3, c30, V0, t0]
 
 end AsIfReal.Math64.LogCore
