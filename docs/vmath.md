@@ -79,7 +79,10 @@ last fused operation decides it. Every other boundary is much further away.
 | `make vmath`, [planted defects](../tests/kernels/vmath/defects.py) | Sixteen: a table entry changed by 2^-40 of its value, a wrong constant, a lost NaN, a lane with another lane's cell. Lists and full comparison both find all | |
 | `make vmath-record` | The archive belongs to the current sources | |
 
-**There is no proof.** The comparison rests on the scalar core, and that rests on this:
+**The kernels have no proof.** The comparison rests on the scalar core, whose results are
+[proved correctly rounded in Lean](math-core-lean.md) for these five functions. That proof
+is about definitions translated from the C source, so the translation and the compiler are
+trusted. Before it, the scalar core was compared with this:
 
 | Function | Reference of the scalar core, on all 2^32 inputs |
 |---|---|
