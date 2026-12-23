@@ -30,7 +30,27 @@ bits by construction**, and the compiler can use vector registers. It is plain C
 `#pragma omp simd`, which R already uses for its matrix products. There are no intrinsics and no
 dispatch on the processor.
 
-**Result.** TODO after the two sessions: `dist` and `tree` on v1 and v3 with ranges, absolute times, losses.
+**Result.** `dist()` of 2,500 rows with 50 columns takes 21 ms instead of 108 in R 4.6.2 as it is usually built, **4.5 to 5.9 times as fast**.
+`hclust(dist(x))` on the same data goes from 184 to 97 ms, 1.8 to 2.0 times. Two sessions on one Ryzen 9 9950X, one thread, 624 runs, no blocking loss.
+Each range covers both sessions, three seeds and two link orders. The times are medians. The last column is for R compiled with `-march=x86-64-v3` in both arms.
+
+| Call | R 4.6.2 | Patch | Times as fast | With AVX2 |
+|---|---:|---:|---:|---:|
+| `dist`, 2,500 x 50 (primary) | 108 ms | 21 ms | 4.5 to 5.9 | 6.9 to 8.5 |
+| `hclust(dist(x))`, 2,500 x 50 (primary) | 184 ms | 97 ms | 1.8 to 2.0 | 2.1 to 2.2 |
+| `dist`, 2,000 x 10 | 15.4 ms | 5.1 ms | 2.9 to 3.1 | 3.3 to 3.7 |
+| `dist`, 2,000 x 100 | 138 ms | 24 ms | 5.2 to 6.3 | 10.1 to 10.5 |
+| `dist`, 256 x 1,024 | 38 ms | 3.8 ms | 9.9 to 10.6 | 18 to 21 |
+| `dist`, 100 x 20,000 | 115 ms | 13 ms | 8.7 to 9.0 | 14 |
+| the same with 1% missing values, 1,000 x 100 | 39 ms | 15 ms | 2.6 to 2.7 | 5.5 to 5.6 |
+| with 4 missing values in all, 1,000 x 100 | 31 ms | 8.0 ms | 3.8 to 4.2 | 8.2 to 8.7 |
+| `maximum`, 1,000 x 100 | 30 ms | 9.7 ms | 3.1 | 9.9 to 10.4 |
+| `manhattan`, 1,000 x 100 | 34 ms | 5.1 ms | 5.9 to 7.4 | 10.2 to 12.8 |
+| `binary`, 500 x 100, 50% and 5% ones | 85, 22 ms | 0.54 ms | 155 to 157, 39 to 40 | 459 to 470, 110 to 115 |
+
+**Where it does not help.** With few columns little is left to gain: 1,000 x 2 gives 1.4 to 1.5 and 50 x 4 gives 1.3. In whole calls that do other work the
+gain is small: `hclust` on the `iris` data 1.09, on `quakes` 1.12 to 1.14, `heatmap` of 500 x 50 and `cmdscale` of 300 x 20 1.03 to 1.05. For 10 rows of 5 columns
+the call costs 1 to 2% more in R's usual build. `canberra`, `minkowski`, and `binary` with missing values keep R's loop and its time, 0.99 to 1.02.
 
 ## What is not new
 

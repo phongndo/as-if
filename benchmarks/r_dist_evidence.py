@@ -10,7 +10,7 @@ from record import require
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"  # the lead writes the revision of the two sessions here
+REVISION = "20d8195763fc02cdc767be33377f6c2b5705941c"
 PRIMARY = {"v1-dist": 2.5, "v1-tree": 1.3}
 LAYOUTS = len(ALTS) * len(SEEDS)
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
