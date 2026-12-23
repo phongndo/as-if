@@ -14,7 +14,7 @@ set_option exponentiation.threshold 2200
 set_option maxRecDepth 10000
 
 /-- The number `v*2^e` of the integer code. -/
-noncomputable def scaled (v : ℕ) (e : ℤ) : ℝ := (v:ℝ) * (2:ℝ)^e
+noncomputable def fixed (v : ℕ) (e : ℤ) : ℝ := (v:ℝ) * (2:ℝ)^e
 
 /-- Numbers and midpoints of a format in one sequence. -/
 noncomputable def half (f : Format) (h : ℕ) : ℝ := (value (2*f.n) h : ℝ) / 2^(f.q+1)
@@ -106,16 +106,16 @@ variable {v w : W128} {e : W} {x : ℝ}
 theorem halves_real (hf : f = .binary64) (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
     (top : e.toInt + v.toNat.log2 < 1024) :
     (asif_m64_halves v e).toNat < 2^53*2047 ∧
-      half f (asif_m64_halves v e).toNat ≤ scaled v.toNat e.toInt ∧
-      scaled v.toNat e.toInt < half f ((asif_m64_halves v e).toNat + 1) := by
+      half f (asif_m64_halves v e).toNat ≤ fixed v.toNat e.toInt ∧
+      fixed v.toNat e.toInt < half f ((asif_m64_halves v e).toNat + 1) := by
   subst hf
   obtain ⟨B, S, units, lt, lo, hi⟩ := halves_spec hv he top
   obtain ⟨q, hq⟩ : ∃ q : ℕ, q = Format.binary64.q + 1 := ⟨_, rfl⟩
   have q' : q = 1075 := hq
   have n : 2^53 = 2*Format.binary64.n := rfl
   rw [n] at lo hi
-  have eq : scaled v.toNat e.toInt = (v.toNat:ℝ) * 2^B / 2^S / 2^q := by
-    unfold scaled
+  have eq : fixed v.toNat e.toInt = (v.toNat:ℝ) * 2^B / 2^S / 2^q := by
+    unfold fixed
     rw [show e.toInt = (B:ℤ) - S - q by omega, zpow_sub₀ two_ne_zero,
       zpow_sub₀ two_ne_zero, zpow_natCast, zpow_natCast, zpow_natCast]
     ring
@@ -131,8 +131,8 @@ theorem halves_real (hf : f = .binary64) (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤
 the same code, it is the rounding of `x`. If not, and the interval is narrow, the codes are
 neighbors `c` and `c+1`, and the side of `cut c` decides. -/
 theorem nearest_cases (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
-    (top : e.toInt + w.toNat.log2 < 1024) (lo : scaled v.toNat e.toInt < x)
-    (hi : x < scaled w.toNat e.toInt) :
+    (top : e.toInt + w.toNat.log2 < 1024) (lo : fixed v.toNat e.toInt < x)
+    (hi : x < fixed w.toNat e.toInt) :
     ((asif_m64_nearest v e).toNat = (asif_m64_nearest w e).toNat →
       Nearest64 x (asif_m64_nearest v e)) ∧
     ((asif_m64_nearest v e).toNat ≠ (asif_m64_nearest w e).toNat →
@@ -142,7 +142,7 @@ theorem nearest_cases (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
   have two : (0:ℝ) < (2:ℝ)^e.toInt := by positivity
   have vw : v.toNat < w.toNat := by
     have := lo.trans hi
-    unfold scaled at this
+    unfold fixed at this
     exact_mod_cast lt_of_mul_lt_mul_right this two.le
   have logs : v.toNat.log2 ≤ w.toNat.log2 := by
     rw [Nat.log2_eq_log_two, Nat.log2_eq_log_two]; exact Nat.log_mono_right vw.le
@@ -154,10 +154,10 @@ theorem nearest_cases (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
   have nw := nearest_eq bw
   have inf : f.inf = 0x7ff0000000000000 := by rw [hf]; rfl
   have small (narrow : (w.toNat - v.toNat) * 2^54 ≤ v.toNat) :
-      (scaled w.toNat e.toInt - scaled v.toNat e.toInt) * (4*f.n : ℕ) ≤
-        scaled v.toNat e.toInt := by
+      (fixed w.toNat e.toInt - fixed v.toNat e.toInt) * (4*f.n : ℕ) ≤
+        fixed v.toNat e.toInt := by
     rw [show 4*f.n = 2^54 by rw [hf]; rfl]
-    unfold scaled
+    unfold fixed
     have : ((w.toNat:ℝ) - v.toNat) * (2^54 : ℕ) ≤ v.toNat := by
       rw [← Nat.cast_sub vw.le]
       exact_mod_cast narrow
@@ -174,8 +174,8 @@ theorem nearest_cases (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
   generalize (asif_m64_nearest v e + 1#64).toNat = c' at *
   generalize (asif_m64_nearest v e).toNat = c at *
   generalize (asif_m64_nearest w e).toNat = d at *
-  generalize scaled v.toNat e.toInt = l at *
-  generalize scaled w.toNat e.toInt = h at *
+  generalize fixed v.toNat e.toInt = l at *
+  generalize fixed w.toNat e.toInt = h at *
   have hd : d ≤ f.inf := by omega
   have order : a < b + 1 := lt_of_half (v1.trans_lt ((lo.trans hi).trans w2))
   obtain ⟨same, next⟩ := nearest_of_half nv nw hd v1 lo hi w2
@@ -189,10 +189,10 @@ theorem nearest_cases (hv : 2^64 ≤ v.toNat) (he : -2^30 ≤ e.toInt)
 theorem mid_real {c : W64} (hc : c.toNat < 0x7ff0000000000000) :
     2^63 ≤ (asif_m64_mid c).m.toNat ∧ -1138 ≤ (asif_m64_mid c).e.toInt ∧
       (asif_m64_mid c).e.toInt ≤ 970 ∧
-      scaled (asif_m64_mid c).m.toNat (asif_m64_mid c).e.toInt = cut .binary64 c.toNat := by
+      fixed (asif_m64_mid c).m.toNat (asif_m64_mid c).e.toInt = cut .binary64 c.toNat := by
   obtain ⟨z, hz, lo, eq, val⟩ := mid_spec hc
   refine ⟨lo, by omega, by omega, ?_⟩
-  unfold scaled cut
+  unfold fixed cut
   have val : ((value (2^52) c.toNat + value (2^52) (c.toNat+1) : ℕ) : ℝ) * 2^z =
       (asif_m64_mid c).m.toNat * 2^(c.toNat/2^52 - 1) := by exact_mod_cast val
   have n : Format.binary64.n = 2^52 := rfl
@@ -313,7 +313,7 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
     (big : (2:ℝ)^(-900:ℤ) ≤ real64 hi) (small : |real64 lo| ≤ real64 hi / 2^51) :
     2^112 ≤ (asif_m64_to_fix hi lo).v.toNat ∧ (asif_m64_to_fix hi lo).v.toNat < 2^115 ∧
       -1036 ≤ (asif_m64_to_fix hi lo).e.toInt ∧ (asif_m64_to_fix hi lo).e.toInt ≤ 910 ∧
-      |scaled (asif_m64_to_fix hi lo).v.toNat (asif_m64_to_fix hi lo).e.toInt -
+      |fixed (asif_m64_to_fix hi lo).v.toNat (asif_m64_to_fix hi lo).e.toInt -
         (real64 hi + real64 lo)| < 2^(asif_m64_to_fix hi lo).e.toInt := by
   have h0 : 0 < real64 hi := lt_of_lt_of_le (by positivity) big
   have pos : hi.toNat < 2^63 := by
@@ -367,7 +367,7 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
   have hv' : real64 hi * 2^k = m.toNat * 2^61 := by
     rw [hv, mul_assoc, ← zpow_add₀ two_ne_zero, show ((b.toNat:ℤ) - 1075 + k) = (61:ℕ) by omega,
       zpow_natCast]
-  -- The scaled `lo` fits, and its truncation is off by less than one.
+  -- The fixed `lo` fits, and its truncation is off by less than one.
   have fits : |real64 lo * 2^k| ≤ 2^63 - 2^10 := by
     rw [abs_mul, abs_of_pos two]
     have h : |real64 lo| * 2^k ≤ real64 hi * 2^k / 2^51 := by
@@ -416,16 +416,16 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
   have tg := (d2i64 s).le_toInt
   change 2^112 ≤ v.toNat ∧ v.toNat < 2^115 ∧ -1036 ≤ (BitVec.setWidth 32 b - 0x470#32).toInt ∧
     (BitVec.setWidth 32 b - 0x470#32).toInt ≤ 910 ∧
-    |scaled v.toNat (BitVec.setWidth 32 b - 0x470#32).toInt - (real64 hi + real64 lo)| <
+    |fixed v.toNat (BitVec.setWidth 32 b - 0x470#32).toInt - (real64 hi + real64 lo)| <
       2^(BitVec.setWidth 32 b - 0x470#32).toInt
   rw [ei]
   refine ⟨by omega, by omega, by omega, by omega, ?_⟩
   have vr : (v.toNat : ℝ) = m.toNat * 2^61 + ((d2i64 s).toInt : ℝ) := by exact_mod_cast vn
   have inv : (2:ℝ)^(-k) * 2^k = 1 := by
     rw [← zpow_add₀ two_ne_zero, neg_add_cancel, zpow_zero]
-  have e : scaled v.toNat (-k) - (real64 hi + real64 lo) =
+  have e : fixed v.toNat (-k) - (real64 hi + real64 lo) =
       (((d2i64 s).toInt : ℝ) - real64 lo * 2^k) * 2^(-k) := by
-    unfold scaled
+    unfold fixed
     rw [vr, ← hv']
     linear_combination (real64 hi + real64 lo) * inv
   have p : (0:ℝ) < 2^(-k) := by positivity

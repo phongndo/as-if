@@ -460,9 +460,10 @@ theorem shr_spec (s : W) (hr : r.length = n) :
     rw [Nat.testBit_lt_two_pow this]
     simp
 
-/-- The product, exactly. -/
-theorem mul_spec (hr : r.length = 2*n) (ha : a.length = n) (hb : b.length = n) :
-    (asif_m64_mul r a b n).length = 2*n ∧ big (asif_m64_mul r a b n) = big a * big b := by
+/-- The product of the numbers in the first `n` limbs. -/
+theorem mul_on (hr : r.length = 2*n) (ha : n ≤ a.length) (hb : n ≤ b.length) :
+    (asif_m64_mul r a b n).length = 2*n ∧
+      big (asif_m64_mul r a b n) = big (a.take n) * big (b.take n) := by
   unfold asif_m64_mul
   dsimp only
   have zero : loop (fun k r => setNth r k 0#64) (2*n) r = limbs (2*n) := by
@@ -485,11 +486,11 @@ theorem mul_spec (hr : r.length = 2*n) (ha : a.length = n) (hb : b.length = n) :
           (r, carry)
         ) n (r, carry)
       let r := setNth r (i + n) carry
-      r) (fun k s => ∃ p, s = p ++ limbs (n-k) ∧ p.length = n+k ∧ big p = big (a.take k) * big b)
+      r) (fun k s => ∃ p, s = p ++ limbs (n-k) ∧ p.length = n+k ∧
+        big p = big (a.take k) * big (b.take n))
       ⟨limbs n, by simp [limbs, List.replicate_append_replicate, Nat.two_mul], by simp, by simp⟩ ?_
   · obtain ⟨p, e, l, h⟩ := key
     rw [Nat.sub_self, show limbs 0 = [] from rfl, List.append_nil] at e
-    rw [List.take_of_length_le (by omega)] at h
     exact ⟨by rw [e]; omega, by rw [e]; exact h⟩
   · rintro k hk _ ⟨p, rfl, l, e⟩
     dsimp only
@@ -514,7 +515,7 @@ theorem mul_spec (hr : r.length = 2*n) (ha : a.length = n) (hb : b.length = n) :
       rw [List.drop_eq_nil_of_le (by omega), List.nil_append, show n-k = (n-(k+1))+1 by omega,
         show limbs ((n-(k+1))+1) = 0#64 :: limbs (n-(k+1)) from rfl, this]
       refine ⟨_, rfl, by simp; omega, ?_⟩
-      rw [List.take_of_length_le (by simp; omega), List.take_of_length_le (by omega)] at h
+      rw [List.take_of_length_le (by simp; omega)] at h
       have split := big_drop p (by omega : k ≤ p.length)
       rw [big_append, big_append, big_one, lp, big_take_next a (by omega), List.length_take,
         Nat.min_eq_left (by omega), Nat.mul_add 64, Nat.pow_add]
@@ -535,5 +536,11 @@ theorem mul_spec (hr : r.length = 2*n) (ha : a.length = n) (hb : b.length = n) :
       rw [big_append, big_one, big_take_next (p.drop k) (by simp; omega),
         big_take_next b (by omega), at_p, Nat.mul_add 64, Nat.pow_add]
       grind
+
+/-- The product, exactly. -/
+theorem mul_spec (hr : r.length = 2*n) (ha : a.length = n) (hb : b.length = n) :
+    (asif_m64_mul r a b n).length = 2*n ∧ big (asif_m64_mul r a b n) = big a * big b := by
+  have := mul_on hr (by omega : n ≤ a.length) (by omega : n ≤ b.length)
+  rwa [List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at this
 
 end AsIf.Math64

@@ -3,6 +3,7 @@ import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
+import AsIfReal.Math64.LnSide
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
