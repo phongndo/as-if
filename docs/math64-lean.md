@@ -77,6 +77,8 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`Math64/DoubleDouble`](../real/AsIfReal/Math64/DoubleDouble.lean) | Sums and products of double-doubles, with absolute errors for all operands and relative errors where the high words do not cancel |
 | [`ln_side.h`](../kernels/math64/ln_side.h), [`Math64/LnSide`](../real/AsIfReal/Math64/LnSide.lean) | Whether `b^y` is above or below `z`, for `b` a dyadic number or `e`, with logarithms of growing precision. It is the slow path of `exp`, `log` and `pow` |
 | [`trig_side.h`](../kernels/math64/trig_side.h), [`Math64/TrigSide`](../real/AsIfReal/Math64/TrigSide.lean) | Whether a value of `sin`, `cos`, `sin(πx)`, `cos(πx)` or `atan2` is above or below a number, with series of growing precision. It is the slow path of these functions, for arguments of any size |
+| [`Math64/RoundTest`](../real/AsIfReal/Math64/RoundTest.lean) | A binary32 result from a binary64 number with a relative error: if both ends of its interval convert to the same word, that is the result |
+| [`powf_near.h`](../kernels/math64/powf_near.h), [`Math64/PowfNear`](../real/AsIfReal/Math64/PowfNear.lean) | The slow path of `powf` between two neighbors, with an exact test for ties |
 | [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with a relative error below 17/2⁷⁴ |
 | [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
 

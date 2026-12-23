@@ -14,6 +14,7 @@ import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
 import AsIfReal.Math64.PowfNear
 import AsIfReal.Math64.Round
+import AsIfReal.Math64.RoundTest
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
 import AsIfReal.Math64.TrigSeries
