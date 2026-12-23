@@ -10,9 +10,14 @@ the operations in AsIf/Math64/C.lean. A construct that is not listed here stops 
 Rules for the C code, which the translation checks:
 - Helpers start with `asif_m64_`, public functions with `as_if_`, tables with `ASIF_M64_`.
 - `uint64_t *` is an array of limbs. Without `const` it is read and written, and a call passes a
-  variable that no other argument of the call names. Other pointers without `const` only
-  return a value.
-- `asif_m64_limbs(n)` returns `n` zero limbs, and `asif_m64_free` ends their use.
+  variable that no other argument of the call names. There are no other pointers without `const`.
+- A declaration gives its variable a value, so nothing is read before it is written.
+- A call that writes limbs is a statement, or the whole right side of one. Inside of an expression C
+  leaves its order open, or skips it in `?:`, `&&` and `||`, which the Lean term would not show.
+- The body of a loop does not change its bounds.
+- The only conditional of the preprocessor is the guard of the header, because Clang shows one side.
+- `asif_m64_limbs(n)` returns `n` zero limbs. The function that asks for them frees them once, on its
+  only path from there, and does not name them afterwards.
 - `asif_m64_size` counts limbs and steps. It is `size_t` in C and a natural number in Lean, so the
   model has unbounded memory. `asif_m64_more(n)` is `2*n`, and stops the program in C before a size
   can overflow. A difference of sizes is never negative. `asif_m64_div_size` divides limbs by a size.
@@ -82,6 +87,10 @@ class Function(base.Function):
         super().__init__(node, core)
         self.loop_depth = 0
         self._partial = None
+        self.whole = None
+        for p in self.params:
+            if self.is_out(p) and not is_limbs(p["type"]["qualType"]):
+                fail(p, "pointer to something else than limbs")
 
     @property
     def partial(self):
@@ -89,6 +98,53 @@ class Function(base.Function):
             self._partial = False
             self._partial = self.unbounded(self.node)
         return self._partial
+
+    def new(self, stem):
+        """A name for Lean that no variable of the function has."""
+        used = {n["name"] for n in self.nodes(self.node) if n["kind"] in ("VarDecl", "ParmVarDecl")}
+        while (made := super().new(stem)) in used:
+            pass
+        return made
+
+    def nodes(self, node):
+        yield node
+        for c in kids(node):
+            yield from self.nodes(c)
+
+    def memory(self, code):
+        """Refuse limbs that are not freed exactly once, or that are used after that."""
+        held, freed = {}, set()
+        for statement in kids(code):
+            inside = list(self.nodes(statement))
+            for n in inside:
+                if n["kind"] == "DeclRefExpr" and n["referencedDecl"]["name"] in freed:
+                    fail(n, "limbs used after they are free")
+            if held and any(n["kind"] == "ReturnStmt" for n in inside):
+                fail(statement, "return with limbs that are not free")
+            calls = [n for n in inside if n["kind"] == "CallExpr"]
+            free = [n for n in calls if self.callee(n) == FREE]
+            made = [n for n in calls if self.callee(n) == MEMORY]
+            if free:
+                v = strip(kids(free[0])[1])
+                if statement is not free[0] or v["kind"] != "DeclRefExpr":
+                    fail(statement, "limbs that are not always free")
+                v = v["referencedDecl"]["name"]
+                if v not in held:
+                    fail(statement, "free of something else than limbs")
+                del held[v]
+                freed.add(v)
+            for d in kids(statement) if statement["kind"] == "DeclStmt" else []:
+                if made and kids(d) and strip(kids(d)[0]) is made[0]:
+                    held[d["name"]] = made.pop(0)
+            if made:
+                fail(statement, "limbs without a variable")
+        if held:
+            fail(next(iter(held.values())), "limbs that are not free at the end")
+
+    def right_side(self, node, pre):
+        """The term for a whole right side. Only here a call may also write."""
+        self.whole = strip(node)
+        return self.expr(node, pre)
 
     def unbounded(self, node):
         kind = node["kind"]
@@ -252,6 +308,9 @@ class Function(base.Function):
             return f"0x{double_word(node['value']):016x}#64"
         if kind == "CallExpr" and self.is_partial(node):
             fail(node, "a call without a bound inside an expression")
+        if kind == "CallExpr" and node is not self.whole and self.callee(node) in self.core.functions:
+            if self.core.functions[self.callee(node)].outs:
+                fail(node, "a call that writes inside an expression")
         if self.sized(node):
             fail(node, "size among machine integers")
         if kind == "ArraySubscriptExpr":
@@ -373,21 +432,24 @@ class Function(base.Function):
                 init, pre = kids(d), []
                 if d.get("storageClass") == "static":
                     fail(d, "static variable")
-                if init:
-                    value = self.expr(init[0], pre)
-                    size = base.sizes(t)
-                    if size and strip(init[0])["kind"] == "InitListExpr" and value.count(",") + 1 != size[0]:
-                        fail(d, "short initializer")
-                else:
-                    # Every path assigns the variable before it is read.
-                    size = base.sizes(t)
-                    value = f"List.replicate {size[0]} 0" if size else "default"
+                if not init:
+                    fail(d, "variable without a value")
+                value = self.right_side(init[0], pre)
+                size = base.sizes(t)
+                if size and strip(init[0])["kind"] == "InitListExpr" and value.count(",") + 1 != size[0]:
+                    fail(d, "short initializer")
                 lines += [*pre, f"let {name(d['name'])} : {self.lean_type(t)} := {value}"]
             return lines
         if kind == "UnaryOperator" and node["opcode"] in ("++", "--"):
             one = f"1#{WIDTH[ctype(kids(node)[0])]}"
             x = self.expr(kids(node)[0], [])
             return [self.assign(kids(node)[0], f"({x} {node['opcode'][0]} {one})", node)]
+        if kind == "BinaryOperator" and node["opcode"] == "=":
+            target, value = kids(node)
+            if strip(target)["kind"] == "DeclRefExpr":
+                pre = []
+                term = self.right_side(value, pre)
+                return [*pre, self.assign(target, term, node)]
         return super().simple(node)
 
     def binding(self, node):
@@ -477,6 +539,12 @@ class Function(base.Function):
             return node["referencedDecl"]["name"] == v
         return any(self.mentions(c, v) for c in kids(node))
 
+    def bounds(self, node):
+        found = super().bounds(node)
+        if any(self.mentions(kids(node)[1], v.strip("«»")) for v in self.writes(kids(node)[-1])):
+            fail(node, "loop with a moving end")
+        return found
+
     def repeat(self, node, tail, rest):
         if self.unbounded(kids(node)[-1]):
             fail(node, "unbounded loop inside a loop")
@@ -544,6 +612,7 @@ class Function(base.Function):
     def text(self):
         code = next(c for c in kids(self.node) if c["kind"] == "CompoundStmt")
         self.shadows(code, {p["name"] for p in self.params})
+        self.memory(code)
         given = ["(fuel : Nat)"] if self.partial else []
         start, types = [], []
         if self.result != "void":
@@ -579,6 +648,8 @@ class Header:
         self.uses = [
             i for i in re.findall(r'^#include "(\w+)\.h"', self.text_c, re.MULTILINE)
         ]
+        if len(re.findall(r"^\s*#\s*(?:if|elif|else)", self.text_c, re.MULTILINE)) > 1:
+            raise Unsupported("conditional of the preprocessor")
 
     def defines(self, text):
         return re.search(rf"^(?!\s|#|//|/\*).*\b{text}\b", self.text_c, re.MULTILINE)

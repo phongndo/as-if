@@ -142,6 +142,7 @@ check portable-kernels: oracle-lean-source64 oracle-math64 oracle-math64-defects
 check portable-kernels: oracle-math64-sanitize
 oracle-lean-source64:
 	python3 -B $(ORACLE)/lean_core64.py
+	python3 -B $(ORACLE)/test_lean_core64.py
 
 check portable-proof: oracle-lean-core64
 oracle-lean-core64: proof
