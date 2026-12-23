@@ -135,6 +135,15 @@ import AsIf.MathCore.TanhOverFar
 import AsIf.MathCore.TanhOverReject
 import AsIf.MathCore.TanhOverTable
 import AsIf.MathCore.TanhOverTop
+import AsIf.MathCore.ErfcfReject
+import AsIf.MathCore.ErfcfWalk
+import AsIf.MathCore.Exp2m1Far
+import AsIf.MathCore.Exp2m1Reject
+import AsIf.MathCore.Exp2m1Table
+import AsIf.MathCore.Exp2m1Tiny
+import AsIf.MathCore.I0Reject
+import AsIf.MathCore.I1Reject
+import AsIf.MathCore.LambertWReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

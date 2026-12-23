@@ -3,16 +3,16 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **47
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **52
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
 `tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
 `log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f`, `sinh_over_xf`, `erff`,
 `sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf`,
-`asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff` and `gumbel_cdff`.**
-All 100 have a Lean definition generated from the C source, which is what a proof is
-about.
+`asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff`, `gumbel_cdff`,
+`i0f`, `i1f`, `lambert_w0f`, `exp2m1f` and `erfcf`.** All 100 have a Lean definition
+generated from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -107,6 +107,11 @@ steps.
 | [`acoshf`](../real/AsIfReal/Acosh.lean) | finite `x ≥ 1` | `Nearest (arcosh (real x)) (as_if_acoshf_cr x)`, or +0 at 1 |
 | [`log_cauchy_pdff`](../real/AsIfReal/LogCauchy.lean) | finite `x` | `Rounds (log (1/(π*(1 + real x^2)))) (as_if_log_cauchy_pdff_cr x)` |
 | [`gumbel_cdff`](../real/AsIfReal/Gumbel.lean) | finite `x` | `Nearest (exp (-exp (-real x))) (as_if_gumbel_cdff_cr x)` |
+| [`i0f`](../real/AsIfReal/I0.lean) | finite `x` | `Nearest (besselI 0 (real x)) (as_if_i0f_cr x)`, where `besselI n x` is `∑' k, (x/2)^(2*k+n)/(k! * (k+n)!)` |
+| [`i1f`](../real/AsIfReal/I1.lean) | finite `x` | `Rounds (besselI 1 (real x)) (as_if_i1f_cr x)`, or `x` for a zero |
+| [`lambert_w0f`](../real/AsIfReal/LambertW.lean) | finite `x ≥ -1/e` | `Rounds (lambertW (real x)) (as_if_lambert_w0f_cr x)`, or `x` for a zero, where `lambertW x` is the `w ≥ -1` with `w*exp w = x` |
+| [`exp2m1f`](../real/AsIfReal/Exp2m1.lean) | finite `x` | `Rounds ((2:ℝ)^(real x) - 1) (as_if_exp2m1f_cr x)`, or `x` for a zero |
+| [`erfcf`](../real/AsIfReal/Erfcf.lean) | finite `x` | `Nearest (erfc (real x)) (as_if_erfcf_cr x)`, where `erfc x` is `1 - erf x` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
