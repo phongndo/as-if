@@ -131,8 +131,8 @@ file lists and fails if one survives.
 [`core_math64.py`](../tests/oracle/core_math64.py) compares the functions with
 [CORE-MATH](https://core-math.gitlabpages.inria.fr/), a correctly rounded library that this repository
 does not include, on 10⁹ random inputs each and on the hard inputs that CORE-MATH lists. The
-[log](../tests/oracle/evidence/core-math64.txt) names the functions compared so far, all without a
-mismatch. CORE-MATH has no `fmaf` and no `fmodf`.
+[log](../tests/oracle/evidence/core-math64.txt) has the run for all functions except `fmaf` and
+`fmodf`, which CORE-MATH does not have. There is no mismatch.
 
 ## Limits
 
