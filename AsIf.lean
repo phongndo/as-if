@@ -210,6 +210,16 @@ import AsIf.MathCore.LogndtrReject
 import AsIf.MathCore.TgammaPoly
 import AsIf.MathCore.Y1All
 import AsIf.MathCore.Y1Reject
+import AsIf.MathCore.J1All
+import AsIf.MathCore.J1Reject
+import AsIf.MathCore.J1RejectFar
+import AsIf.MathCore.J1RejectZone
+import AsIf.MathCore.TanfAll
+import AsIf.MathCore.TanfReject
+import AsIf.MathCore.TrigReduceReject
+import AsIf.MathCore.Y0All
+import AsIf.MathCore.Y0Dots
+import AsIf.MathCore.Y0Reject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
