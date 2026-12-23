@@ -29,7 +29,7 @@ def driven(suite, part=None):
         mock.patch.object(driver, "version", mock.MagicMock()),
         mock.patch.object(driver, "word", lambda _: bytes(40)),
         mock.patch.object(driver, "digest", lambda _: "0" * 64),
-        mock.patch.object(driver, "run", lambda *_: b""),
+        mock.patch.object(driver, "run", lambda *_, **__: (b"", 0)),
         mock.patch.object(driver.os, "link"),
     ):
         driver.drive(session, suite, plan(suite, part), mock.MagicMock(), Path(folder))
@@ -69,6 +69,8 @@ def session(suite, cpu=11):
             "libraries": copies,
             "runs": runs,
         }
+        if suite == "program":
+            m |= {"controller_cpu": 6, "waits": {name: [1000, 10] for name in runs}}
         parts.append((m, todo))
     return cpu, parts, 0
 
@@ -123,6 +125,47 @@ class Parts(unittest.TestCase):
                 spoil(bad[0][1])
                 with self.subTest(suite=suite, spoil=spoil.__name__):
                     self.assertRaises(ValueError, reader.read, suite, bad, "abc")
+
+    def test_waits(self):
+        def shared(m):
+            del m["controller_cpu"]
+            m["cpu"] = 6
+
+        def elsewhere(m):
+            m["controller_cpu"] = 7
+
+        def long(m):
+            m["waits"][next(iter(m["waits"]))][1] = 11
+
+        def unknown(m):
+            m["waits"].popitem()
+
+        def never(m):
+            m["waits"][next(iter(m["waits"]))] = [0, 0]
+
+        for spoil in (shared, elsewhere, long, unknown, never):
+            (_, parts, _) = session("program")
+            reader.waits("program", parts[0][0])
+            spoil(parts[0][0])
+            with self.subTest(spoil.__name__):
+                self.assertRaises(
+                    (KeyError, ValueError), reader.waits, "program", parts[0][0]
+                )
+        self.assertRaises(
+            ValueError, reader.waits, "calls", session("program")[1][0][0]
+        )
+
+    def test_program_reports_its_wait(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lines = Path(folder) / "lines"
+            lines.write_bytes(b"3\n4\n")
+            code = "import os, sys; print(sys.stdin.read().split(), os.sched_getaffinity(0))"
+            cpu = min(driver.os.sched_getaffinity(0))
+            answer, wait = driver.run({}, lines, cpu, code)
+            self.assertEqual(answer.decode(), f"['3', '4'] {{{cpu}}}\n")
+            self.assertGreaterEqual(wait, 0)
+            with self.assertRaisesRegex(ValueError, "SystemExit|bad input|Error"):
+                driver.run({}, code="raise ValueError('bad input')")
 
     def test_reader_refuses_another_build(self):
         # The same change in every part of both sessions, so that only the sources tell.

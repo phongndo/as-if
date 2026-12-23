@@ -60,6 +60,19 @@ archive lists each rejection.
 One object file has no link order. The second layout puts another object in front of it,
 which moves the code.
 
+**Programs** run on the measured CPU, and the script that starts them on CPU 6, in the other half of the
+chip. A program reads its numbers from a file under `build/`, which was written just before and is in the
+page cache. The kernel counts how long a program was ready to run without a CPU. A part is excluded if that
+is over 1% of the time of a comparison.
+
+## What changed
+
+The first form of `program` had the script on the measured CPU too. The library then counts its waiting for
+the program as contention. On CPU 11 at revision `64970ed9` all 60 tries of the first part were excluded, 57
+for this and 3 for other load on the host. No part was accepted. Only the reasons and the waiting times of
+these tries were read, no speed. The rehearsal had not shown it, because it ran with this check switched
+off. The `calls` suite runs in one process and did not change, so its sessions keep that revision.
+
 ## Decisions
 
 - **Primary**: `mean` and `stdev` of 10 and of 1,000 normal floats, `patch` against `stock`

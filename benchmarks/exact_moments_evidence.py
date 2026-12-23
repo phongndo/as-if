@@ -4,7 +4,18 @@ import argparse
 from collections import defaultdict
 from pathlib import Path
 
-from exact_moments import ARMS, DECLINED, LAYOUTS, PARTS, SEEDS, SOURCES, library, plan
+from exact_moments import (
+    ARMS,
+    CONTROLLER,
+    DECLINED,
+    LAYOUTS,
+    PARTS,
+    SEEDS,
+    SOURCES,
+    WAIT,
+    library,
+    plan,
+)
 from parts import load_parts
 from record import require
 from trial import digest
@@ -12,7 +23,8 @@ from trial import digest
 HERE = Path(__file__).parent
 ROOT = HERE / "evidence"
 CPUS = (11, 14)
-REVISION = "pending"
+# The suites have a revision each, see "What changed" in the plan.
+REVISIONS = {"calls": "pending", "program": "pending"}
 PRIMARY = [
     (f"{f}-floats-{n}", base)
     for f in ("mean", "stdev")
@@ -70,6 +82,17 @@ def built(m):
         require(stamp.get(name) == entry["sha256"], f"{path} is not from the build")
 
 
+def waits(suite, m):
+    """Programs ran without the script on their CPU, and hardly waited for it."""
+    if suite == "calls":
+        require("controller_cpu" not in m, "calls run in the script itself")
+        return
+    require(m["controller_cpu"] == CONTROLLER, "the script's CPU")
+    require(list(m["waits"]) == list(m["runs"]), "waits of all programs")
+    for spent, wait in m["waits"].values():
+        require(spent > 0 and 0 <= wait <= WAIT * spent, "a program waited")
+
+
 def sessions(suite):
     """The parts of both sessions, and how many were excluded for their host"""
     for cpu in CPUS:
@@ -89,6 +112,7 @@ def read(suite, found, revision):
             require(m["schedstat"] == "thread-self", "scheduler counters")
             require(m["artifacts"] == parts[0][0]["artifacts"], "parts differ in build")
             built(m)
+            waits(suite, m)
             names += m["runs"]
             require(
                 list(m["runs"]) == list(schedule(suite, todo)), "runs or their order"
@@ -121,7 +145,7 @@ def main():
     builds, blocks = [], []
     for suite in ("calls", "program"):
         found = list(sessions(suite))
-        files, cells = read(suite, found, REVISION)
+        files, cells = read(suite, found, REVISIONS[suite])
         builds.append(files)
         lost = defaultdict(list)
         for (name, base), rows in cells.items():
@@ -135,7 +159,7 @@ def main():
                     f"{new[0]:12.2f}-{new[1]:<12.2f}{gain[0]:8.2f}-{gain[1]:<8.2f} {mark}"
                 )
         print(
-            f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired "
+            f"{suite} at {REVISIONS[suite]}: {sum(map(len, cells.values()))} runs of 30 paired "
             f"blocks, {len(cells)} comparisons, {len(lost['accident'])} accidents, "
             f"{len(lost['BLOCKS'])} blocking, {sum(n for _, _, n in found)} parts repeated"
         )

@@ -76,6 +76,10 @@ TAKEN = (floats, prices, wide, ints, mixed)
 DECLINED = (late, decimals, queue)
 SCRIPT = Path(__file__).with_name("cpython") / "summary.py"
 LINES = (10, 1000, 100_000)
+# While a program is timed, this script sits on a CPU in the other half of the chip. On the
+# measured CPU it would wait for the program that it started.
+CONTROLLER = 6
+WAIT = 0.01  # the largest part of its time that a program may wait for its CPU
 
 
 def cells():
@@ -218,29 +222,35 @@ def compare(session, arms, label, seed, todo):
 
 def program(session, copies, alt, seed, folder, todo):
     """Whole processes. Each arm finds its two modules through PYTHONPATH."""
-    env = {}
+    env, cpu = {}, session.cpu if session else None
     for arm in ARMS:
         path = folder / f"{arm}{alt}-{seed}"
         path.mkdir()
         os.link(BUILD / arm / "statistics.py", path / "statistics.py")
         os.link(copies.path(library(arm, alt), seed), path / "_statistics.so")
         env[arm] = {"PYTHONPATH": str(path.resolve()), "PYTHONDONTWRITEBYTECODE": "1"}
-        run(env[arm], None, "import statistics")  # nothing of the tree is written
+        run(env[arm], code="import statistics")  # nothing of the tree is written
         code = "import statistics as s, _statistics as c; print(s.__file__, c.__file__)"
-        for found in run(env[arm], None, code).decode().split():
+        for found in run(env[arm], code=code)[0].decode().split():
             if Path(found).parent != path.resolve():
                 raise ValueError(f"{arm} runs {found}")
     for kind, n in todo:
         r = random.Random(f"{seed}-{kind.__name__}-{n}")
         text = "".join(f"{x}\n" for x in kind(r, n)).encode()
-        want = run(env["stock"], text)
+        lines = folder / "lines"
+        lines.write_bytes(text)
+        want, _ = run(env["stock"], lines)
         out = Buffer(len(want))
+        spent = [0, 0]  # the time of all programs, and how long they waited
 
-        def measure(arm, reps, text=text, out=out):
+        def measure(arm, reps, lines=lines, out=out, spent=spent):
+            waited = 0
             begin = time.monotonic_ns()
             for _ in range(reps):
-                answer = run(env[arm], text)
+                answer, wait = run(env[arm], lines, cpu)
+                waited += wait
             elapsed = time.monotonic_ns() - begin
+            spent[:] = spent[0] + elapsed, spent[1] + waited
             out.view[:] = answer
             return elapsed
 
@@ -254,16 +264,28 @@ def program(session, copies, alt, seed, folder, todo):
                 f"bench-moments{alt}", seed, key, digest(text), want, out,
                 "stock", "patch", measure, units=n,
             )  # fmt: skip
+            name = f"bench-moments{alt}-{key}-stock-vs-patch-s{seed}"
+            session.metadata.setdefault("waits", {})[name] = spent
+            if spent[1] > WAIT * spent[0]:
+                session.reject(f"{name}: waited {spent[1]} of {spent[0]} ns")
 
 
-def run(env, text, code=None):
+def run(env, lines=os.devnull, cpu=None, code=None):
+    """The output of a program, and how many ns it was ready to run but had no CPU."""
     args = ["-c", code] if code else [str(SCRIPT)]
-    p = subprocess.run(
-        [sys.executable, *args], input=text, env=env, capture_output=True, check=False
-    )
+    pin = partial(os.sched_setaffinity, 0, {cpu}) if cpu is not None else None
+    with Path(lines).open("rb") as source:
+        p = subprocess.Popen(
+            [sys.executable, *args], stdin=source, env=env, preexec_fn=pin,  # noqa: PLW1509 (one thread)
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )  # fmt: skip
+    # The counter is there until the process is reaped. The few bytes of output fit into the pipe.
+    os.waitid(os.P_PID, p.pid, os.WEXITED | os.WNOWAIT)
+    wait = int(Path(f"/proc/{p.pid}/schedstat").read_text().split()[1])
+    answer, error = p.communicate()
     if p.returncode:
-        raise ValueError(p.stderr.decode()[-1000:])
-    return p.stdout
+        raise ValueError(error.decode()[-1000:])
+    return answer, wait
 
 
 def drive(session, suite, todo, copies, folder):
@@ -298,8 +320,12 @@ def main():
         fresh_libraries(libraries, SEEDS, directory=FRESH) as copies,
         tempfile.TemporaryDirectory(dir="build") as folder,
     ):
-        session = Session(a.out, a.cpu, copies.paths, a.exploratory) if a.out else None
-        if session:
+        session = None
+        if a.out:
+            place = CONTROLLER if a.suite == "program" else None
+            session = Session(
+                a.out, a.cpu, copies.paths, a.exploratory, controller_cpu=place
+            )
             session.metadata.update(python=sys.version, artifacts=artifacts)
         drive(session, a.suite, todo, copies, Path(folder))
         if session:
