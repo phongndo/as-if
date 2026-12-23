@@ -1,6 +1,8 @@
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
 import AsIfReal.Math64.Exact
+import AsIfReal.Math64.ExpCore
+import AsIfReal.Math64.ExpTable
 import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf

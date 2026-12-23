@@ -594,7 +594,7 @@ class Core(base.Core):
             if kind == "RecordDecl" and text.startswith("asif_m64_"):
                 self.structs[text] = "S" + text.removeprefix("asif_m64_")
                 self.records[text] = node
-                if header.defines(text):
+                if f"struct {text} {{" in header.text_c:
                     self.order.append(node)
             elif kind == "VarDecl" and text.startswith("ASIF_M64"):
                 self.tables.append(node)

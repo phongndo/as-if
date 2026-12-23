@@ -1,5 +1,6 @@
 import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
+import AsIf.Math64.Source.ExpCore
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmodf
 import AsIf.Math64.Source.Hypotf
