@@ -79,3 +79,6 @@ run_cmd do
 #print axioms AsIfReal.Math64.powf_correct
 #print axioms AsIfReal.Math64.powf_negative
 #print axioms AsIfReal.Math64.powf_special
+#print axioms AsIfReal.Math64.SineCore.core_spec
+#print axioms AsIfReal.Math64.SineRound.sine_round
+#print axioms AsIfReal.Math64.quarter_turns_real
