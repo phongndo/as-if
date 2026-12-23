@@ -3,15 +3,16 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **42
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **47
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
 `tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
 `log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f`, `sinh_over_xf`, `erff`,
-`sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf` and
-`asinhf`.** All 100 have a Lean definition generated from the C source, which is
-what a proof is about.
+`sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf`,
+`asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff` and `gumbel_cdff`.**
+All 100 have a Lean definition generated from the C source, which is what a proof is
+about.
 
 ## From C to Lean
 
@@ -101,6 +102,11 @@ steps.
 | [`siluf`](../real/AsIfReal/Silu.lean) | finite `x` | `Rounds (real x/(1 + exp (-real x))) (as_if_siluf_cr x)`, or `x` for a zero |
 | [`tanhf`](../real/AsIfReal/Tanhf.lean) | finite `x` | `Rounds (tanh (real x)) (as_if_tanhf_cr x)`, or `x` for a zero |
 | [`asinhf`](../real/AsIfReal/Asinh.lean) | finite `x` | `Rounds (arsinh (real x)) (as_if_asinhf_cr x)`, or `x` for a zero |
+| [`tanh_over_xf`](../real/AsIfReal/TanhOver.lean) | finite `x` | `Nearest (tanhc (real x)) (as_if_tanh_over_xf_cr x)`, where `tanhc x` is `tanh x/x`, and 1 at 0 |
+| [`atanhf`](../real/AsIfReal/Atanh.lean) | `\|x\| < 1` | `Rounds (artanh (real x)) (as_if_atanhf_cr x)`, or `x` for a zero |
+| [`acoshf`](../real/AsIfReal/Acosh.lean) | finite `x ≥ 1` | `Nearest (arcosh (real x)) (as_if_acoshf_cr x)`, or +0 at 1 |
+| [`log_cauchy_pdff`](../real/AsIfReal/LogCauchy.lean) | finite `x` | `Rounds (log (1/(π*(1 + real x^2)))) (as_if_log_cauchy_pdff_cr x)` |
+| [`gumbel_cdff`](../real/AsIfReal/Gumbel.lean) | finite `x` | `Nearest (exp (-exp (-real x))) (as_if_gumbel_cdff_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

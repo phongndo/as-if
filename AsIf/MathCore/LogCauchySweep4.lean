@@ -1,0 +1,17 @@
+import AsIf.MathCore.LogCauchyRuns
+
+namespace AsIf.LogCauchy
+set_option maxRecDepth 100000
+set_option Elab.async false
+
+theorem clear141 : binadeClear 141 = true := by decide +kernel
+theorem clear142 : binadeClear 142 = true := by decide +kernel
+theorem clear143 : binadeClear 143 = true := by decide +kernel
+theorem clear144 : binadeClear 144 = true := by decide +kernel
+theorem clear145 : binadeClear 145 = true := by decide +kernel
+theorem clear146 : binadeClear 146 = true := by decide +kernel
+theorem clear147 : binadeClear 147 = true := by decide +kernel
+theorem clear148 : binadeClear 148 = true := by decide +kernel
+theorem clear149 : binadeClear 149 = true := by decide +kernel
+
+end AsIf.LogCauchy

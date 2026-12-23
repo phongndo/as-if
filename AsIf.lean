@@ -124,6 +124,17 @@ import AsIf.MathCore.TanhfFar
 import AsIf.MathCore.TanhfLink
 import AsIf.MathCore.TanhfReject
 import AsIf.MathCore.TanhfTable
+import AsIf.MathCore.AcoshAll
+import AsIf.MathCore.AcoshReject
+import AsIf.MathCore.AtanhAll
+import AsIf.MathCore.AtanhReject
+import AsIf.MathCore.GumbelReject
+import AsIf.MathCore.LogCauchyReject
+import AsIf.MathCore.LogCauchyTail
+import AsIf.MathCore.TanhOverFar
+import AsIf.MathCore.TanhOverReject
+import AsIf.MathCore.TanhOverTable
+import AsIf.MathCore.TanhOverTop
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

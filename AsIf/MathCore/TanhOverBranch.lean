@@ -1,0 +1,64 @@
+import AsIf.MathCore.TanhOverRuns
+import AsIf.MathCore.TanhOverMain
+import AsIf.MathCore.Expm1Branch
+
+/-! The table of `as_if_tanh_over_xf_cr`, and the ranges of its inputs. All inputs here are magnitudes. -/
+
+namespace AsIf.TanhOver
+open MathCore Real32 EFT EFT.Lane Grid Hyp AsIf.Quot
+open AsIf.Exp (wordOf)
+
+/-! The table. -/
+
+/-- `y` is the rounded value at the positive word `x`. -/
+noncomputable def hardOk (x y : W) : Bool :=
+  let g := 150 - x.toNat / 2^23
+  let s : Int := (2^23 + x.toNat % 2^23 : Nat)
+  decide (val x = s*2^(149-g)) && decide (17 ≤ g ∧ g ≤ 60) && tanhOver.right g s y.toNat
+
+theorem entries_ok : (hardMags.all fun x => hardOk x (as_if_tanh_over_xf_cr x) &&
+    (as_if_tanh_over_xf_cr (x + 0x80000000#32) == as_if_tanh_over_xf_cr x)) = true := by decide +kernel
+
+/-! The ranges. -/
+
+/-- The separation of the spans, from the error of the computation. -/
+def rate (g : Nat) : Nat := [158, 161, 150, 161, 182, 225, 311, 296].getD (g-19) 16
+
+/-- The parameters that the error bounds rely on. -/
+def patchFits (r : Quot.Patch) : Bool := r.r1 == rate r.g && r.p == 52 && decide (0 < r.lo) && decide (r.hi ≤ 2^24)
+def spanFits (r : Quot.Span) : Bool :=
+  r.r1 == rate r.g && r.p == (if r.g ≤ 20 then 46 else 52) && decide (0 < r.lo) && decide (r.hi ≤ 2^24)
+
+theorem patches_fit : patches.all patchFits = true := by decide +kernel
+theorem spans_fit : spans.all spanFits = true := by decide +kernel
+
+theorem patches_cover : ((List.range 11).all fun i =>
+    covers ((patches.filter fun r => r.g == 26+i).map fun r => (r.lo, r.hi)) (2^23) (2^24)) = true := by
+  decide +kernel
+
+/-- The end of the inputs for the scale `g`. From 20 on the result is `1/x`. -/
+def last (g : Nat) : Int := if g = 19 then 20*2^19 else 2^24
+
+theorem spans_cover : ((List.range 7).all fun i =>
+    covers ((spans.filter fun r => r.g == 19+i).map fun r => (r.lo, r.hi)) (2^23) (last (19+i))) = true := by
+  decide +kernel
+
+/-- The patch of an input with `2^-13 ≤ x < 1/4`. -/
+theorem find_patch {g : Nat} {s : Int} (g1 : 26 ≤ g) (g2 : g ≤ 36) (s1 : 2^23 ≤ s) (s2 : s < 2^24) :
+    ∃ r ∈ patches, r.g = g ∧ r.lo ≤ s ∧ s < r.hi := by
+  have c := List.all_eq_true.mp patches_cover (g-26) (List.mem_range.mpr (by omega))
+  rw [show 26 + (g-26) = g by omega] at c
+  obtain ⟨r, mem, a, b⟩ := covers_sound c s1 s2
+  obtain ⟨mem, e⟩ := List.mem_filter.mp mem
+  exact ⟨r, mem, by simpa using e, a, b⟩
+
+/-- The span of an input from `1/4` on. -/
+theorem find_span {g : Nat} {s : Int} (g1 : 19 ≤ g) (g2 : g ≤ 25) (s1 : 2^23 ≤ s) (s2 : s < last g) :
+    ∃ r ∈ spans, r.g = g ∧ r.lo ≤ s ∧ s < r.hi := by
+  have c := List.all_eq_true.mp spans_cover (g-19) (List.mem_range.mpr (by omega))
+  rw [show 19 + (g-19) = g by omega] at c
+  obtain ⟨r, mem, a, b⟩ := covers_sound c s1 s2
+  obtain ⟨mem, e⟩ := List.mem_filter.mp mem
+  exact ⟨r, mem, by simpa using e, a, b⟩
+
+end AsIf.TanhOver

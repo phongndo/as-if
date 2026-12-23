@@ -44,3 +44,8 @@ import AsIfReal.CauchyCdf
 import AsIfReal.Silu
 import AsIfReal.Tanhf
 import AsIfReal.Asinh
+import AsIfReal.TanhOver
+import AsIfReal.Atanh
+import AsIfReal.Acosh
+import AsIfReal.LogCauchy
+import AsIfReal.Gumbel
