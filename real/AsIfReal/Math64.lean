@@ -40,6 +40,7 @@ import AsIfReal.Math64.Round32
 import AsIfReal.Math64.RoundTest
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
+import AsIfReal.Math64.SineClose
 import AsIfReal.Math64.SineCore
 import AsIfReal.Math64.SinePoly
 import AsIfReal.Math64.SineRound
