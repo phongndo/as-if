@@ -1,7 +1,9 @@
 import AsIf.Math64.Source.Base
+import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.Round
+import AsIf.Math64.Source.Wide
 
 /-! Written by `tests/oracle/lean_core64.py`. Do not edit. -/
 
@@ -12,6 +14,7 @@ namespace AsIf.Math64
 /-- The name of each public function, its argument types and result type (`f` or `d`), and
 its value on words, with a number of steps for its loops. -/
 def table : List (String × String × (Nat → List W64 → Option W64)) := [
+  ("as_if_cbrt_cr", "dd", fun n w => some ((as_if_cbrt_cr w[0]!))),
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64))]
 
 end AsIf.Math64
