@@ -24,12 +24,36 @@ The digits of the square go to a second row of columns in the same way. No float
 operation is used. The columns become two Python integers, and the module's own code
 does the rest.
 
-<!-- TODO(lead): one paragraph of results from the archived sessions, with `mean` and `stdev` at 10 and
-1,000 floats against both baselines, and the program at 10, 1,000 and 100,000 lines. -->
+**Result.** `mean` is 3.9 to 5.1 times as fast as in CPython for 10 floats and 58 to 61 times for 1,000. `stdev` is 5.5 to 7.4
+and 44 to 47 times as fast. Against the best exact version we know in plain Python the factors are 2.2 and 6.6 to 7.3
+for `mean`, 3.6 to 4.1 and 20 to 22 for `stdev`. A whole program gains only when its lists are long: a tool that reads
+numbers and prints their median, `stdev` and `mean` is 1.5 times as fast with 100,000 lines, 1.01 to 1.03 times with 1,000,
+and gains nothing with 10.
 
-**Where it does not help.** A short program spends its time starting Python. In our screens a
-command-line tool that prints the median, `stdev` and `mean` of integers gained nothing at
-1,000 lines. So the numbers above are for calls and for programs whose lists are long.
+## Measurements
+
+Two sessions of each suite of the [plan](../benchmarks/exact-moments-plan.md), which was fixed first, on CPU 11 and CPU 14 of a
+Ryzen 9 9950X. Calls were timed at `64970ed9` and the program at `7e0af31d`. The
+[reader](../benchmarks/exact_moments_evidence.py) replays them from the archives, and `--show` prints every comparison. A range covers the
+medians of all twelve cells: three seeds, two link orders, two sessions. The host rejected 13 of the 37 parts that ran.
+
+Speed of the patch on lists of floats, against CPython (`stock`) and against [repeated `fsum`](../benchmarks/cpython/python_only.py) (`python`):
+
+| Numbers | `mean`, `stock` | `mean`, `python` | `stdev`, `stock` | `stdev`, `python` |
+|---:|---:|---:|---:|---:|
+| 2 | 2.4 to 2.6 | 1.5 to 2.1 | 3.9 to 4.0 | 2.9 to 3.8 |
+| 10 (primary) | 3.9 to 5.1 | 2.1 to 2.2 | 5.5 to 7.4 | 3.6 to 4.1 |
+| 100 | 15 to 17 | 2.0 to 3.0 | 16 to 17 | 6.4 to 7.3 |
+| 1,000 (primary) | 58 to 61 | 6.6 to 7.3 | 44 to 47 | 20 to 22 |
+| 100,000 | 113 to 130 | 13 | 81 to 86 | 36 to 42 |
+
+- **Other numbers, 1,000 of them, against `stock`:** integers 19 to 20 (`mean`) and 16 (`stdev`), prices 61 to 66 and 47 to 50, floats of very
+  different sizes 157 to 165 and 178 to 187. There the original code works with large fractions.
+- **Lists that the patch declines** (`Decimal`, a deque, a list whose last item is `True`): 0.98 to 1.00, so the test costs at most 2%.
+- **Losses:** none of the 75 comparisons has a cell below 0.95.
+
+**Where it does not help.** A short program spends its time starting Python and reading its input, as the result above shows. The large
+factors are for calls.
 
 ## What is proved
 
