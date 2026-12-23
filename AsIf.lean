@@ -544,6 +544,7 @@ import AsIf.Optimizations.LogTail
 import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.SharedCorr
 import AsIf.Optimizations.LinRec
+import AsIf.Optimizations.AccumulateLanes
 import AsIf.Optimizations.ExactMoments
 import AsIf.Optimizations.Remainder
 import AsIf.Optimizations.RowTile

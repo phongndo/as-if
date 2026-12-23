@@ -1,0 +1,180 @@
+"""Replay the sessions and the decisions of accumulate-plan.md. See docs/accumulate.md."""
+
+import argparse
+import re
+import statistics
+from collections import defaultdict
+from pathlib import Path
+
+from accumulate import (
+    ARMS,
+    FILES,
+    LAYOUTS,
+    PAIRS,
+    PARTS,
+    SEEDS,
+    SOURCES,
+    SUITES,
+    WORKER,
+    plan,
+)
+from parts import load_parts
+from record import require
+from trial import digest, wait_ok
+
+ROOT = Path(__file__).with_name("evidence")
+CPUS = (11, 14)
+REVISION = "TODO"  # set by the lead when both sessions are archived
+PRIMARY = [
+    "cumsum-1000x100",
+    "cumsum-1000x1000",
+    "cumsum-1500x2000",
+    "integral-512",
+    "integral-1080p",
+]
+CELLS = len(LAYOUTS) * len(SEEDS)  # of a comparison in one session
+FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
+KEY = re.compile(r"(bench-accumulate(?:-alt)?)-(.+)-(\w+)-vs-(\w+)-s(\d+)")
+
+
+def split(key):
+    """Invert the driver's run name: label, call, the two builds, seed."""
+    found = KEY.fullmatch(key)
+    require(found is not None, f"unknown run {key}")
+    label, name, base, new, seed = found.groups()
+    return label, name, (base, new), int(seed)
+
+
+def schedule(todo):
+    """The comparisons of a part, in the driver's order."""
+    for alt, calls in todo:
+        for seed in SEEDS:
+            for name in calls:
+                for pair in PAIRS:
+                    yield f"bench-accumulate{alt}", name, pair, seed
+
+
+def span(rows, field):
+    values = [r[field] for r in rows]
+    return min(values), max(values)
+
+
+def kept(name):
+    """Whether the patch leaves the call to the original loop, so that it can only lose."""
+    return name.startswith("kept-") or name == "frame-cumsum-narrow"
+
+
+def judge(name, rows):
+    """The plan's word for a comparison. Its cells come by session, layout and seed."""
+    gains = [r["median_speedup"] for r in rows]
+    lost = [g < 0.95 for g in gains]
+    if any(sum(lost[i : i + CELLS]) >= 2 for i in range(0, len(lost), CELLS)):
+        return "BLOCKS"
+    if kept(name) and statistics.median(gains) < 0.97:
+        return "BLOCKS"
+    return "accident" if any(lost) else ""
+
+
+def sessions(suite):
+    """The parts of both sessions, and how many were excluded for their host."""
+    for cpu in CPUS:
+        parts, excluded = load_parts(ROOT / f"accumulate-{suite}-{cpu}.tar.gz")
+        yield cpu, parts, len(excluded)
+
+
+def read(suite, found, revision):
+    """The build and the cells of each comparison."""
+    outputs, builds, cells = {}, [], defaultdict(list)
+    for cpu, parts, _ in found:
+        require(len(parts) == PARTS[suite], f"{suite}: parts")
+        libraries, others = {}, []
+        for part, m in enumerate(parts):
+            require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
+            require(m["revision"].startswith(revision), "wrong revision")
+            require(m["schedstat"] == "thread-self", "scheduler counters")
+            require(wait_ok(m["workers"]), "the workers waited for the CPU")
+            runs = [split(key) for key in m["runs"]]
+            require(runs == list(schedule(plan(suite, part))), "comparisons or order")
+            for (_, name, pair, seed), s in zip(runs, m["runs"].values(), strict=True):
+                words = s["input_sha256"], s["output_sha256"]
+                require(
+                    outputs.setdefault((name, seed), words) == words,
+                    f"{name}: outputs",
+                )
+                cells[name, pair].append(s)
+            # Each part has its own copies, one per seed
+            for path, entry in m["libraries"].items():
+                name = Path(path).name
+                require(libraries.setdefault(name, entry) == entry, f"{name} changed")
+            others.append((m["python"], m["artifacts"], m["build"]))
+        require(all(x == others[0] for x in others), "parts differ in build")
+        stamp = others[0][2]
+        copies = {
+            f"numpy-{a}{alt}-s{s}.so": stamp[f"numpy-{a}{alt}.so"]
+            for a in ARMS
+            for alt in LAYOUTS
+            for s in SEEDS
+        }
+        timed = {name: entry["sha256"] for name, entry in libraries.items()}
+        require(timed == copies, "the timed libraries are not those of the build")
+        builds.append((others[0], libraries))
+    require(all(b == builds[0] for b in builds), f"{suite}: sessions differ in build")
+    require(
+        sorted(cells) == sorted((n, p) for n in SUITES[suite] for p in PAIRS)
+        and all(len(rows) == CELLS * len(found) for rows in cells.values()),
+        f"{suite}: cells",
+    )
+    return builds[0], cells
+
+
+def committed(root, artifacts, stamp):
+    """Require that the committed sources made what was timed."""
+    want = {WORKER: artifacts[str(WORKER)]} | {FILES / f: stamp[f] for f in SOURCES}
+    for path, timed in want.items():
+        now = digest((root / path).read_bytes())
+        require(timed == now, f"{path} is not what was timed")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--show", action="store_true", help="print every comparison")
+    a = p.parse_args()
+    builds, results = [], {}
+    for suite in SUITES:
+        found = list(sessions(suite))
+        built, cells = read(suite, found, REVISION)
+        builds.append(built)
+        results |= cells
+        lost, accidents = [], []
+        for (name, (base, new)), rows in cells.items():
+            before, after, gain = (span(rows, f) for f in FIELDS)
+            mark = judge(name, rows)
+            if mark:
+                (lost if mark == "BLOCKS" else accidents).append((name, base))
+            if a.show:
+                print(
+                    f"{name:24} {base:8} {before[0]:10.3f}-{before[1]:<10.3f}"
+                    f"{new:6}{after[0]:10.3f}-{after[1]:<10.3f}"
+                    f"{gain[0]:8.2f}-{gain[1]:<8.2f}{mark}"
+                )
+        print(
+            f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired "
+            f"blocks, {len(cells)} comparisons, {len(lost)} blocking losses, "
+            f"accidents {accidents}, {sum(n for *_, n in found)} parts repeated"
+        )
+        require(not lost, f"blocking losses {lost}")
+    require(builds[0] == builds[1], "both suites time one build")
+    _, artifacts, stamp = builds[0][0]
+    committed(ROOT.parent.parent, artifacts, stamp)
+    for name in PRIMARY:
+        for pair in PAIRS:
+            rows = results[name, pair]
+            low = min(r["bootstrap_95"][0] for r in rows)
+            gain = span(rows, "median_speedup")
+            text = f"primary {name} against {pair[0]}: {gain[0]:.2f}-{gain[1]:.2f}"
+            print(f"{text}, lowest 95% bound {low:.2f}")
+            require(low > 1.5, text)
+
+
+if __name__ == "__main__":
+    main()

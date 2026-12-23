@@ -16,5 +16,6 @@ This inventory describes research dependencies. Keep the original license and no
 | FFmpeg and audio | Revision bd505dec27ddadfdee2ee870c7eec1660a6806ae. Preserve the source headers and applicable build-specific terms. External audio has separate attribution requirements. See [RMS](docs/rms.md). |
 | R | GPL-2.0-or-later, release 4.6.2. [`dist.patch`](benchmarks/r_dist/dist.patch) is derived from R's `distance.c` and keeps that license. It is not covered by the licenses of this repository. R's sources and binaries stay in the ignored `build/`. See [distances in R](docs/r-dist.md). |
 | Vendor ISA materials | Use locally obtained source manuals and XML under their own terms. Do not bundle downloaded reference material. |
+| NumPy | BSD-3-Clause, revision 5515fbb2f501cd4874fec539f539813f473d349f. The patch holds a few lines of its source as context. The source and pull request 33591 are separate inputs. See [running sums](docs/accumulate.md). |
 
 For reference, the pinned [ggml notice](notices/ggml.txt) and [torchvision notice](notices/torchvision.txt) are included with trailing whitespace normalized. These notices apply to their respective materials.

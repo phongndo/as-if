@@ -113,6 +113,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Lowering faults in LLVM](compiler-audit.md) | `make llvm-lowering math-contracts` |
 | [Sums of integers](exact-reduce.md) | `make exact-reduce exact-reduce-extended`, and `make bench-reduce bench-knn` to compare outputs |
 | [Vector `fmod`](fmod.md) | `make frem`, and `python3 -B benchmarks/frem.py loops --check` to compare outputs |
+| [Running sums over rows](accumulate.md) | `benchmarks/numpy_accumulate/build.sh SRC` builds NumPy. Then `make numpy-accumulate`, and `python3 -B benchmarks/accumulate.py calls --check` |
 | [Linear recurrences](lin-rec.md) | `make lin-rec lin-rec-extended`, and `make bench-linrec bench-wal` to compare outputs |
 | [Rows side by side](row-nest.md) | `make row-nest row-nest-extended`, and `benchmarks/row_nest.py kernels --check` or `programs --check` to compare outputs |
 | [Exact `mean` and `stdev`](exact-moments.md) | `make exact-moments`. `benchmarks/cpython/build.sh SRC` builds CPython for the benchmark |

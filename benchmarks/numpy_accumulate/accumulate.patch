@@ -1,0 +1,289 @@
+diff --git a/benchmarks/benchmarks/bench_reduce.py b/benchmarks/benchmarks/bench_reduce.py
+index afde51926..ebb5e288f 100644
+--- a/benchmarks/benchmarks/bench_reduce.py
++++ b/benchmarks/benchmarks/bench_reduce.py
+@@ -25,6 +25,19 @@ def time_reduce(self, axis, typename):
+         np.add.reduce(self.a, axis=axis)
+ 
+ 
++class AccumulateLanes(Benchmark):
++    params = [['add', 'multiply', 'maximum'], ['float32', 'float64'],
++              [(1000000, 3), (10000, 100), (1000, 1000), (365, 40000)]]
++    param_names = ['ufunc', 'dtype', 'shape']
++
++    def setup(self, ufunc, dtype, shape):
++        self.ufunc = getattr(np, ufunc)
++        self.a = np.ones(shape, dtype=dtype)
++
++    def time_accumulate_axis_0(self, ufunc, dtype, shape):
++        self.ufunc.accumulate(self.a, axis=0)
++
++
+ class AnyAll(Benchmark):
+     def setup(self):
+         # avoid np.zeros's lazy allocation that would
+diff --git a/doc/release/upcoming_changes/00000.performance.rst b/doc/release/upcoming_changes/00000.performance.rst
+new file mode 100644
+index 000000000..f534c2490
+--- /dev/null
++++ b/doc/release/upcoming_changes/00000.performance.rst
+@@ -0,0 +1,6 @@
++Faster ``ufunc.accumulate`` along an axis that is not the last one
++------------------------------------------------------------------
++`numpy.cumsum`, `numpy.cumprod`, ``numpy.maximum.accumulate`` and similar calls
++along an axis with a larger stride than the other axes now handle many lanes at
++once, row by row, instead of one strided lane after the other. The results do
++not change. The order of calls into Python does not change either.
+diff --git a/numpy/_core/src/umath/ufunc_object.c b/numpy/_core/src/umath/ufunc_object.c
+index 63038dac2..b60246c81 100644
+--- a/numpy/_core/src/umath/ufunc_object.c
++++ b/numpy/_core/src/umath/ufunc_object.c
+@@ -3172,6 +3172,92 @@ accumulate_along_axis(PyArrayMethod_Context *context, int nout,
+ }
+ 
+ 
++/*
++ * Fewer lanes than this are accumulated one at a time, because calling the
++ * loop for every row then costs more than it gains for some types.
++ */
++#ifndef ACCUMULATE_MIN_LANES
++#define ACCUMULATE_MIN_LANES 32
++#endif
++/* Bytes of a row that are handled at once, so that the row before is cached. */
++#ifndef ACCUMULATE_BLOCK_BYTES
++#define ACCUMULATE_BLOCK_BYTES 65536
++#endif
++
++/*
++ * Accumulate `nlanes` neighbouring lanes at once, for [out, arr] at `dataptr`:
++ *     out[0, :] = arr[0, :];  out[i, :] = op(out[i-1, :], arr[i, :])
++ * Every lane sees the operations of accumulate_along_axis in the same order.
++ * The strides are laid out as [acc, x, out], along the axis and across lanes.
++ */
++NPY_NOINLINE int
++accumulate_lanes(PyArrayMethod_Context *context,
++        PyArrayMethod_StridedLoop *strided_loop, NpyAuxData *auxdata,
++        char *const *dataptr, const npy_intp *axis_strides,
++        const npy_intp *lane_strides, npy_intp elsize,
++        npy_intp count, npy_intp nlanes)
++{
++    npy_intp width = Py_MAX(Py_ABS(lane_strides[0]), Py_ABS(lane_strides[1]));
++    npy_intp block = ACCUMULATE_BLOCK_BYTES / width;
++    if (block < ACCUMULATE_MIN_LANES) {
++        block = ACCUMULATE_MIN_LANES;
++    }
++
++    for (npy_intp start = 0, n; start < nlanes; start += n) {
++        /* The last block takes the rest, to never leave a thin one */
++        n = nlanes - start < 2 * block ? nlanes - start : block;
++        char *out = dataptr[0] + start * lane_strides[0];
++        char *in = dataptr[1] + start * lane_strides[1];
++
++        if (lane_strides[0] == elsize && lane_strides[1] == elsize) {
++            memmove(out, in, (size_t)(n * elsize));
++        }
++        else {
++            for (npy_intp j = 0; j < n; j++) {
++                memmove(out + j * lane_strides[0],
++                        in + j * lane_strides[1], (size_t)elsize);
++            }
++        }
++        for (npy_intp i = 1; i < count; i++) {
++            in += axis_strides[1];
++            char *args[3] = {out, in, out + axis_strides[0]};
++            out = args[2];
++            int res = strided_loop(context, args, &n, lane_strides, auxdata);
++            if (res != 0) {
++                return res;
++            }
++        }
++    }
++    return 0;
++}
++
++
++/*
++ * Overlapping operands, as in accumulate_along_axis, get the scalar form of a
++ * loop.  A few loops have a vector form with other results: power and arctan2
++ * (not reorderable) and complex multiply round differently, fmax and fmin
++ * treat signalling NaNs differently, and xor of booleans differs for bytes
++ * other than 0 and 1.
++ */
++static npy_bool
++lanes_keep_bits(PyUFuncObject *ufunc, PyArrayMethodObject *method, int type_num)
++{
++    if (!(method->flags & NPY_METH_IS_REORDERABLE)) {
++        return NPY_FALSE;
++    }
++    const char *name = ufunc_get_name_cstr(ufunc);
++    if (PyTypeNum_ISCOMPLEX(type_num)) {
++        return strcmp(name, "multiply") != 0;
++    }
++    if (PyTypeNum_ISBOOL(type_num)) {
++        return strcmp(name, "logical_xor") != 0
++                && strcmp(name, "bitwise_xor") != 0;
++    }
++    return !PyTypeNum_ISFLOAT(type_num)
++            || (strcmp(name, "fmax") != 0 && strcmp(name, "fmin") != 0);
++}
++
++
+ static PyObject *
+ PyUFunc_Accumulate(PyUFuncObject *ufunc, PyArrayObject *arr,
+                    PyArrayObject *out_arrays[],
+@@ -3389,6 +3475,42 @@ PyUFunc_Accumulate(PyUFuncObject *ufunc, PyArrayObject *arr,
+     }
+ 
+     int needs_api = (flags & NPY_METH_REQUIRES_PYAPI) != 0;
++
++    /*
++     * If neighbouring lanes are closer in memory than the elements of one
++     * lane, accumulate many lanes at once instead of one after the other.
++     * Not where the order is visible: for loops that may call Python, and for
++     * an output whose elements overlap each other.
++     */
++    npy_intp lane_strides[3];
++    npy_bool by_lanes = NPY_FALSE;
++    if (ndim > 1
++            && *NpyIter_GetInnerLoopSizePtr(iter) >= ACCUMULATE_MIN_LANES
++            && nout == 1 && !needs_api
++            && copy_info[0].func == NULL
++            && lanes_keep_bits(ufunc, context.method, descrs[0]->type_num)
++            && context.method->get_reduction_loop == NULL) {
++        NpyIter_GetInnerFixedStrideArray(iter, lane_strides);
++        lane_strides[2] = lane_strides[0];
++        by_lanes = Py_ABS(lane_strides[0]) + Py_ABS(lane_strides[1])
++                < Py_ABS(fixed_strides[0]) + Py_ABS(fixed_strides[1])
++                && solve_may_have_internal_overlap(op[0], 1) == 0;
++    }
++    if (by_lanes) {
++        NPY_AUXDATA_FREE(auxdata);
++        auxdata = NULL;
++        NPY_ARRAYMETHOD_FLAGS lane_flags = 0;
++        if (context.method->get_strided_loop(&context, 1, 0, lane_strides,
++                &strided_loop, &auxdata, &lane_flags) < 0) {
++            goto fail;
++        }
++        flags = PyArrayMethod_COMBINED_FLAGS(flags, lane_flags);
++        needs_api = (flags & NPY_METH_REQUIRES_PYAPI) != 0;
++        if (NpyIter_EnableExternalLoop(iter) != NPY_SUCCEED) {
++            goto fail;
++        }
++    }
++
+     if (!(flags & NPY_METH_NO_FLOATINGPOINT_ERRORS)) {
+         /* Start with the floating-point exception flags cleared */
+         npy_clear_floatstatus_barrier((char*)&iter);
+@@ -3426,7 +3548,15 @@ PyUFunc_Accumulate(PyUFuncObject *ufunc, PyArrayObject *arr,
+         }
+ 
+         /* A literal nout lets the compiler specialize one and two outputs */
+-        if (nout == 1) {
++        if (by_lanes) {
++            npy_intp nlanes = *NpyIter_GetInnerLoopSizePtr(iter);
++            do {
++                res = accumulate_lanes(&context, strided_loop, auxdata,
++                        dataptr, fixed_strides, lane_strides, elsizes[0],
++                        count, nlanes);
++            } while (res == 0 && iternext(iter));
++        }
++        else if (nout == 1) {
+             do {
+                 res = accumulate_along_axis(&context, 1, strided_loop, auxdata,
+                         copy_info, dataptr, fixed_strides, elsizes, count);
+diff --git a/numpy/_core/tests/test_ufunc.py b/numpy/_core/tests/test_ufunc.py
+index bf2274a78..4e5afc228 100644
+--- a/numpy/_core/tests/test_ufunc.py
++++ b/numpy/_core/tests/test_ufunc.py
+@@ -1638,6 +1638,91 @@ def test_object_array_accumulate_inplace(self):
+                            np.array([[2] * i for i in [1, 3, 6, 10]], dtype=object),
+                           )
+ 
++    @pytest.mark.parametrize("ufunc, dtype", [
++        (np.add, "d"), (np.add, "f"), (np.add, "e"), (np.add, "g"),
++        (np.add, "F"), (np.add, "q"), (np.add, "m8[s]"), (np.add, "O"),
++        (np.multiply, "d"), (np.multiply, "F"), (np.subtract, "d"),
++        (np.maximum, "d"), (np.fmin, "f"), (np.minimum, "h"),
++        (np.logical_or, "?"), (np.bitwise_xor, "B"), (np.hypot, "d")])
++    # 32 lanes and more are accumulated together
++    @pytest.mark.parametrize("shape, axis", [
++        ((7, 3), 0), ((7, 31), 0), ((7, 32), 0), ((7, 65), 0), ((1, 40), 0),
++        ((40, 5), 1), ((3, 6, 40), 1), ((5, 4, 9), 0), ((4, 0, 30), 1)])
++    def test_accumulate_lanes(self, ufunc, dtype, shape, axis):
++        # Many lanes at once must give exactly what one lane at a time gives.
++        rng = np.random.default_rng(12)
++        a = (rng.random(shape) * 5 - 1).astype(dtype)
++        if a.dtype.kind in "fc" and a.size:
++            special = [np.nan, np.inf, -np.inf, -0.0, 0.0]
++            a.flat[rng.integers(a.size, size=5)] = special
++
++        def reference(x):
++            res = np.empty_like(x)
++            for i in np.ndindex(*np.delete(x.shape, axis)):
++                lane = (*i[:axis], slice(None), *i[axis:])
++                res[lane] = ufunc.accumulate(x[lane])
++            return res
++
++        # The views have other strides and orders, `x` is unaligned
++        raw = np.zeros(a.nbytes + 1, np.uint8) if dtype != "O" else None
++        views = [a, a[..., ::-1], a[::-1], np.asfortranarray(a),
++                 np.repeat(a, 2, axis=-1)[..., ::2]]
++        if raw is not None:
++            x = raw[1:].view(a.dtype).reshape(shape)
++            x[...] = a
++            views.append(x)
++        with np.errstate(all="ignore"):
++            for x in views:
++                expected = reference(x)
++                res = ufunc.accumulate(x, axis=axis)
++                assert_array_equal(res, expected, strict=True)
++                if a.dtype.kind in "fc":
++                    assert_array_equal(np.signbit(res.real),
++                                       np.signbit(expected.real))
++                out = np.zeros_like(x)[..., ::-1]
++                ufunc.accumulate(x, axis=axis, out=out)
++                assert_array_equal(out, expected)
++                # in place, and with an output that is shifted by one row
++                y = x.copy()
++                ufunc.accumulate(y, axis=axis, out=y)
++                assert_array_equal(y, expected)
++                y = np.concatenate([x, x[:1]])
++                ufunc.accumulate(y[:-1], axis=axis, out=y[1:])
++                assert_array_equal(y[1:], expected)
++
++    @pytest.mark.parametrize("nlanes", [8191, 8192, 16383, 16384, 30001])
++    def test_accumulate_blocks_of_lanes(self, nlanes):
++        a = np.random.default_rng(13).random((3, nlanes))
++        expected = np.stack([a[0], a[0] + a[1], (a[0] + a[1]) + a[2]])
++        assert_array_equal(np.add.accumulate(a, axis=0), expected)
++        assert_array_equal(np.add.accumulate(a[:, ::-1], axis=0),
++                           expected[:, ::-1])
++
++    def test_accumulate_lanes_floating_point_errors(self):
++        a = np.zeros((4, 100))
++        a[1, 70] = np.inf
++        a[2, 70] = -np.inf
++        with pytest.warns(RuntimeWarning, match="invalid value") as record:
++            np.add.accumulate(a, axis=0)
++        assert len(record) == 1
++        with np.errstate(invalid="raise"):
++            with pytest.raises(FloatingPointError, match="invalid value"):
++                np.add.accumulate(a, axis=0)
++
++    def test_accumulate_object_call_order(self):
++        # Python calls see one lane after the other
++        calls = []
++
++        def add(x, y):
++            calls.append((x, y))
++            return x + y
++
++        a = np.arange(120).reshape(3, 40).astype(object)
++        np.frompyfunc(add, 2, 1).accumulate(a, axis=0)
++        expected = [c for j in range(40)
++                    for c in [(j, 40 + j), (40 + 2 * j, 80 + j)]]
++        assert calls == expected
++
+     def test_object_array_accumulate_failure(self):
+         # Typical accumulation on object works as expected:
+         res = np.add.accumulate(np.array([1, 0, 2], dtype=object))

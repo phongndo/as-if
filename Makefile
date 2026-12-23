@@ -212,6 +212,7 @@ include benchmarks/ordered.mk
 include benchmarks/exact_reduce.mk
 include benchmarks/lin_rec.mk
 include benchmarks/frem.mk
+include benchmarks/accumulate.mk
 include benchmarks/exact_moments.mk
 include benchmarks/row_nest.mk
 include benchmarks/vmath.mk
