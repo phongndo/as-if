@@ -623,6 +623,28 @@ DEFECTS = [
         "def flt (a b : W) : Bool := Ordered.ordLt F a.toNat b.toNat",
         "def flt (a b : W) : Bool := Ordered.ordLe F a.toNat b.toNat",
     ),
+    # The same for the functions of two arguments and of a binary64 argument
+    Defect(
+        "cbrt64-lean-c",
+        "oracle-lean-source64",
+        "kernels/math64/cbrt.h",
+        "fma(t, -0x1.9eb31f3076e9ap-1, 0x1.8ab91ba763fe7p+0)",
+        "fma(t, -0x1.9eb31f3076e9bp-1, 0x1.8ab91ba763fe7p+0)",
+    ),
+    Defect(
+        "core64-lean-ties",
+        "oracle-lean-core64",
+        "AsIf/Math64/C.lean",
+        "def drint (a : W64) : W64 := dintegral (nearestInt · (2^1074)) a",
+        "def drint (a : W64) : W64 := dintegral (fun n => (2*n + 2^1074) / 2^1075) a",
+    ),
+    Defect(
+        "core64-lean-cast",
+        "oracle-lean-core64",
+        "AsIf/Math64/C.lean",
+        "BitVec.ofInt 32 ((Float64.val a).tdiv (2^1074))",
+        "BitVec.ofInt 32 (Float64.val a / 2^1074)",
+    ),
     # Inference code that passed its own target when it was wrong
     Defect(
         "page-copy",
