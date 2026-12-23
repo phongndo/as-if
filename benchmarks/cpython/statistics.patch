@@ -1,0 +1,448 @@
+--- a/Lib/statistics.py
++++ b/Lib/statistics.py
+@@ -1449,6 +1449,11 @@
+ 
+ ## Private utilities #######################################################
+ 
++def _exact_sums(data, squares, /):
++    """Fast path for _sum() and _ss(), implemented in C if available."""
++    return None
++
++
+ def _sum(data):
+     """_sum(data) -> (type, sum, count)
+ 
+@@ -1482,6 +1487,10 @@
+     allowed.
+ 
+     """
++    if (sums := _exact_sums(data, False)) is not None:
++        T, count, sx, _, e = sums
++        return (T, Fraction(sx, 1 << e), count)
++
+     count = 0
+     types = set()
+     partials = {}
+@@ -1517,6 +1526,11 @@
+     if c is not None:
+         T, ssd, count = _sum((d := x - c) * d for x in data)
+         return (T, ssd, c, count)
++
++    if (sums := _exact_sums(data, True)) is not None:
++        T, count, sx, sxx, e = sums
++        ssd = Fraction(count * sxx - sx * sx, count << 2 * e)
++        return (T, ssd, Fraction(sx, count << e), count)
+ 
+     count = 0
+     types = set()
+@@ -1872,6 +1886,6 @@
+ 
+ # If available, use C implementation
+ try:
+-    from _statistics import _normal_dist_inv_cdf
++    from _statistics import _normal_dist_inv_cdf, _exact_sums
+ except ImportError:
+     pass
+--- a/Lib/test/test_statistics.py
++++ b/Lib/test/test_statistics.py
+@@ -188,7 +188,7 @@
+ 
+ 
+ class TestModules(unittest.TestCase):
+-    func_names = ['_normal_dist_inv_cdf']
++    func_names = ['_normal_dist_inv_cdf', '_exact_sums']
+ 
+     def test_py_functions(self):
+         for fname in self.func_names:
+@@ -1248,6 +1248,72 @@
+         self.assertIs(T, float)
+         self.assertEqual(count, 40000)
+         self.assertApproxEqual(float(num), 2.0e-96, rel=5e-16)
++
++
++@unittest.skipUnless(c_statistics, 'requires _statistics')
++class ExactSumsTest(unittest.TestCase):
++    # Test the C helper of _sum() and _ss() against sums of Fractions.
++
++    def check(self, data):
++        kind = float if float in map(type, data) else int
++        values = [Fraction(x) for x in data]
++        T, n, sx, sxx, e = c_statistics._exact_sums(data, True)
++        self.assertEqual((T, n), (kind, len(data)))
++        self.assertEqual(Fraction(sx, 2**e), sum(values))
++        self.assertEqual(Fraction(sxx, 4**e), sum(x * x for x in values))
++        T, n, sx, sxx, e = c_statistics._exact_sums(data, False)
++        self.assertEqual((T, n, sxx), (kind, len(data), 0))
++        self.assertEqual(Fraction(sx, 2**e), sum(values))
++        for name in 'mean', 'pvariance', 'pstdev':
++            self.assertEqual(self.outcome(c_statistics, name, data),
++                             self.outcome(py_statistics, name, data))
++
++    def outcome(self, module, name, data):
++        try:
++            x = getattr(module, name)(data)
++        except OverflowError as exc:
++            return str(exc)
++        return type(x), repr(x)
++
++    def test_edges(self):
++        big, normal, tiny = sys.float_info.max, sys.float_info.min, 5e-324
++        for x in (0.0, -0.0, 1.0, 0.1, big, normal, normal - tiny, tiny,
++                  0, 2**53 + 1, 2**63 - 1, -2**63):
++            for data in [x], [x, x], [x, -x], [x, 1], [x, 0.5, -3], (x, x, x):
++                if any(type(y) is int and y == 2**63 for y in data):
++                    continue
++                with self.subTest(data=data):
++                    self.check(data)
++
++    def test_low_digits(self):
++        # Low digits of the sum can carry or cancel while the squares keep theirs.
++        for k in range(-1074, 1024, 7):
++            x = math.ldexp(1.0, k)
++            for data in [x] * 2, [x] * 32, [x, -x], [x, x, -x]:
++                with self.subTest(k=k, data=len(data)):
++                    self.check(data)
++
++    def test_random(self):
++        rng = random.Random(8675309)
++        for _ in range(500):
++            low = rng.randrange(-1074, 960)
++            high = rng.randrange(low, 971)
++            data = [math.ldexp(rng.choice((-1, 1)) * rng.getrandbits(53),
++                               rng.randint(low, high))
++                    for _ in range(rng.randrange(1, 40))]
++            if rng.random() < 0.3:
++                data.append(rng.getrandbits(rng.randrange(1, 64)))
++            with self.subTest(data=data):
++                self.check(data)
++
++    def test_other_data(self):
++        class Float(float):
++            pass
++        for data in ([], (), [1.0, True], [Float(1)], [2**63], [-2**63 - 1],
++                     [1.0, math.inf], [math.nan], [Fraction(1)], [Decimal(1)],
++                     ['1'], iter([1.0]), {1.0}, collections.deque([1.0])):
++            with self.subTest(data=data):
++                self.assertIsNone(c_statistics._exact_sums(data, True))
+ 
+ 
+ class SumSpecialValues(NumericTestCase):
+--- a/Modules/_statisticsmodule.c
++++ b/Modules/_statisticsmodule.c
+@@ -1,12 +1,11 @@
+ /* statistics accelerator C extension: _statistics module. */
+ 
+-// Need limited C API version 3.13 for Py_mod_gil
+-#include "pyconfig.h"   // Py_GIL_DISABLED
+-#ifndef Py_GIL_DISABLED
+-#  define Py_LIMITED_API 0x030d0000
++#ifndef Py_BUILD_CORE_BUILTIN
++#  define Py_BUILD_CORE_MODULE 1
+ #endif
+ 
+ #include "Python.h"
++#include "pycore_critical_section.h"  // Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST()
+ #include "clinic/_statisticsmodule.c.h"
+ 
+ /*[clinic input]
+@@ -126,8 +125,186 @@
+ }
+ 
+ 
++/* Exact sums of x and x*x.
++
++   In units of 2**-1074 every finite float is an integer m * 2**k with
++   m < 2**53 and 0 <= k <= 2045, and an int is one with k == 1074.  With
++   k == 32*b + s, the number m * 2**s has three digits of 32 bits, which are
++   added to columns b to b+2.  The digits of its square, in units of 2**-2148,
++   are added to columns 2*b to 2*b+5.  A term adds less than 5 * 2**32 to a
++   column, so that the columns take 2**29 terms between carries. */
++
++#define SUM_COLUMNS     68      /* 2046 + 64 + 63 bits */
++#define SQUARE_COLUMNS  136     /* twice that */
++#define CARRY_INTERVAL  ((Py_ssize_t)1 << 29)
++
++#define LOW(p)   ((p) & 0xffffffff)
++#define HIGH(p)  ((p) >> 32)
++
++typedef struct {
++    int floats;                         /* true if there is a float */
++    uint64_t sum[2][SUM_COLUMNS];       /* positive and negative terms */
++    uint64_t squares[SQUARE_COLUMNS];
++} exact_sums;
++
++static void
++carry(uint64_t *columns, int n)
++{
++    for (int i = 0; i < n - 1; i++) {
++        columns[i + 1] += HIGH(columns[i]);
++        columns[i] = LOW(columns[i]);
++    }
++}
++
++static void
++carry_all(exact_sums *sums, int squares)
++{
++    carry(sums->sum[0], SUM_COLUMNS);
++    carry(sums->sum[1], SUM_COLUMNS);
++    if (squares) {
++        carry(sums->squares, SQUARE_COLUMNS);
++    }
++}
++
++/* Return 0 if an item is not a finite float or an int of 64 bits. */
++static int
++add_items(exact_sums *sums, PyObject **items, Py_ssize_t n, int squares)
++{
++    for (Py_ssize_t i = 0; i < n; i++) {
++        uint64_t m;
++        unsigned int k, negative;
++
++        if (PyFloat_CheckExact(items[i])) {
++            double x = PyFloat_AS_DOUBLE(items[i]);
++            memcpy(&m, &x, sizeof(m));
++            negative = (unsigned int)(m >> 63);
++            k = (unsigned int)(m >> 52) & 0x7ff;
++            m &= ((uint64_t)1 << 52) - 1;
++            if (k == 0x7ff) {
++                return 0;
++            }
++            if (k != 0) {
++                m |= (uint64_t)1 << 52;
++                k--;
++            }
++            sums->floats = 1;
++        }
++        else if (PyLong_CheckExact(items[i])) {
++            int overflow;
++            long long v = PyLong_AsLongLongAndOverflow(items[i], &overflow);
++            if (overflow) {
++                return 0;
++            }
++            negative = v < 0;
++            m = negative ? 0 - (uint64_t)v : (uint64_t)v;
++            k = 1074;
++        }
++        else {
++            return 0;
++        }
++
++        unsigned int b = k / 32, s = k % 32;
++        uint64_t low = LOW(m) << s;
++        uint64_t high = (HIGH(m) << s) + HIGH(low);
++        uint64_t d0 = LOW(low), d1 = LOW(high), d2 = HIGH(high);
++        uint64_t *c = &sums->sum[negative][b];
++        c[0] += d0;
++        c[1] += d1;
++        c[2] += d2;
++        if (squares) {
++            uint64_t p00 = d0 * d0, p01 = d0 * d1, p02 = d0 * d2;
++            uint64_t p11 = d1 * d1, p12 = d1 * d2, p22 = d2 * d2;
++            c = &sums->squares[2 * b];
++            c[0] += LOW(p00);
++            c[1] += HIGH(p00) + 2 * LOW(p01);
++            c[2] += 2 * HIGH(p01) + 2 * LOW(p02) + LOW(p11);
++            c[3] += 2 * HIGH(p02) + HIGH(p11) + 2 * LOW(p12);
++            c[4] += 2 * HIGH(p12) + LOW(p22);
++            c[5] += HIGH(p22);
++        }
++        if ((i + 1) % CARRY_INTERVAL == 0) {
++            carry_all(sums, squares);
++        }
++    }
++    carry_all(sums, squares);
++    return 1;
++}
++
++static PyObject *
++columns_as_int(const uint64_t *columns, int n)
++{
++    unsigned char bytes[4 * SQUARE_COLUMNS];
++
++    while (n > 1 && columns[n - 1] == 0) {
++        n--;
++    }
++    for (int i = 0; i < 4 * n; i++) {
++        bytes[i] = (unsigned char)(columns[i / 4] >> (8 * (i % 4)));
++    }
++    return PyLong_FromUnsignedNativeBytes(bytes, 4 * (size_t)n,
++                                          Py_ASNATIVEBYTES_LITTLE_ENDIAN);
++}
++
++/*[clinic input]
++_statistics._exact_sums
++   data: object
++   squares: bool
++   /
++
++Sum a list or tuple of finite floats and small ints without rounding.
++
++Return (type, count, sx, sxx, e), where sx / 2**e is the sum of the
++items, sxx / 4**e is the sum of their squares (zero if not asked for),
++and type is float if there is a float and int otherwise.  Return None
++if data is empty or is anything else.
++[clinic start generated code]*/
++
++static PyObject *
++_statistics__exact_sums_impl(PyObject *module, PyObject *data, int squares)
++/*[clinic end generated code: output=5c0abcc19eacc485 input=817dd6dca6026895]*/
++{
++    exact_sums sums = {0};
++    Py_ssize_t n;
++    int ok, z = 0;
++
++    if (!PyList_CheckExact(data) && !PyTuple_CheckExact(data)) {
++        Py_RETURN_NONE;
++    }
++    Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST(data);
++    n = PySequence_Fast_GET_SIZE(data);
++    ok = add_items(&sums, PySequence_Fast_ITEMS(data), n, squares);
++    Py_END_CRITICAL_SECTION_SEQUENCE_FAST();
++    if (!ok || n == 0) {
++        Py_RETURN_NONE;
++    }
++
++    /* Skip low columns that are zero, but keep e >= 0.  The squares can have
++       digits below those of the sum: 2**31 + 2**31 is 2**32. */
++    while (z < 33 && !sums.sum[0][z] && !sums.sum[1][z]
++           && !sums.squares[2*z] && !sums.squares[2*z + 1]) {
++        z++;
++    }
++    PyObject *sx = columns_as_int(sums.sum[0] + z, SUM_COLUMNS - z);
++    PyObject *negative = columns_as_int(sums.sum[1] + z, SUM_COLUMNS - z);
++    PyObject *sxx = columns_as_int(sums.squares + 2*z, SQUARE_COLUMNS - 2*z);
++    PyObject *result = NULL;
++    if (sx != NULL && negative != NULL && sxx != NULL) {
++        Py_SETREF(sx, PyNumber_Subtract(sx, negative));
++        if (sx != NULL) {
++            result = Py_BuildValue("OnOOi", sums.floats ? &PyFloat_Type : &PyLong_Type,
++                                   n, sx, sxx, 1074 - 32 * z);
++        }
++    }
++    Py_XDECREF(sx);
++    Py_XDECREF(negative);
++    Py_XDECREF(sxx);
++    return result;
++}
++
++
+ static PyMethodDef statistics_methods[] = {
+     _STATISTICS__NORMAL_DIST_INV_CDF_METHODDEF
++    _STATISTICS__EXACT_SUMS_METHODDEF
+     {NULL, NULL, 0, NULL}
+ };
+ 
+--- a/Modules/clinic/_statisticsmodule.c.h
++++ b/Modules/clinic/_statisticsmodule.c.h
+@@ -1,6 +1,8 @@
+ /*[clinic input]
+ preserve
+ [clinic start generated code]*/
++
++#include "pycore_modsupport.h"    // _PyArg_CheckPositional()
+ 
+ PyDoc_STRVAR(_statistics__normal_dist_inv_cdf__doc__,
+ "_normal_dist_inv_cdf($module, p, mu, sigma, /)\n"
+@@ -8,7 +10,7 @@
+ "\n");
+ 
+ #define _STATISTICS__NORMAL_DIST_INV_CDF_METHODDEF    \
+-    {"_normal_dist_inv_cdf", (PyCFunction)(void(*)(void))_statistics__normal_dist_inv_cdf, METH_FASTCALL, _statistics__normal_dist_inv_cdf__doc__},
++    {"_normal_dist_inv_cdf", _PyCFunction_CAST(_statistics__normal_dist_inv_cdf), METH_FASTCALL, _statistics__normal_dist_inv_cdf__doc__},
+ 
+ static double
+ _statistics__normal_dist_inv_cdf_impl(PyObject *module, double p, double mu,
+@@ -23,21 +25,38 @@
+     double sigma;
+     double _return_value;
+ 
+-    if (nargs != 3) {
+-        PyErr_Format(PyExc_TypeError, "_normal_dist_inv_cdf expected 3 arguments, got %zd", nargs);
++    if (!_PyArg_CheckPositional("_normal_dist_inv_cdf", nargs, 3, 3)) {
+         goto exit;
+     }
+-    p = PyFloat_AsDouble(args[0]);
+-    if (p == -1.0 && PyErr_Occurred()) {
+-        goto exit;
++    if (PyFloat_CheckExact(args[0])) {
++        p = PyFloat_AS_DOUBLE(args[0]);
+     }
+-    mu = PyFloat_AsDouble(args[1]);
+-    if (mu == -1.0 && PyErr_Occurred()) {
+-        goto exit;
++    else
++    {
++        p = PyFloat_AsDouble(args[0]);
++        if (p == -1.0 && PyErr_Occurred()) {
++            goto exit;
++        }
+     }
+-    sigma = PyFloat_AsDouble(args[2]);
+-    if (sigma == -1.0 && PyErr_Occurred()) {
+-        goto exit;
++    if (PyFloat_CheckExact(args[1])) {
++        mu = PyFloat_AS_DOUBLE(args[1]);
++    }
++    else
++    {
++        mu = PyFloat_AsDouble(args[1]);
++        if (mu == -1.0 && PyErr_Occurred()) {
++            goto exit;
++        }
++    }
++    if (PyFloat_CheckExact(args[2])) {
++        sigma = PyFloat_AS_DOUBLE(args[2]);
++    }
++    else
++    {
++        sigma = PyFloat_AsDouble(args[2]);
++        if (sigma == -1.0 && PyErr_Occurred()) {
++            goto exit;
++        }
+     }
+     _return_value = _statistics__normal_dist_inv_cdf_impl(module, p, mu, sigma);
+     if ((_return_value == -1.0) && PyErr_Occurred()) {
+@@ -48,4 +67,42 @@
+ exit:
+     return return_value;
+ }
+-/*[clinic end generated code: output=0f0c849d51f16f1b input=a9049054013a1b77]*/
++
++PyDoc_STRVAR(_statistics__exact_sums__doc__,
++"_exact_sums($module, data, squares, /)\n"
++"--\n"
++"\n"
++"Sum a list or tuple of finite floats and small ints without rounding.\n"
++"\n"
++"Return (type, count, sx, sxx, e), where sx / 2**e is the sum of the\n"
++"items, sxx / 4**e is the sum of their squares (zero if not asked for),\n"
++"and type is float if there is a float and int otherwise.  Return None\n"
++"if data is empty or is anything else.");
++
++#define _STATISTICS__EXACT_SUMS_METHODDEF    \
++    {"_exact_sums", _PyCFunction_CAST(_statistics__exact_sums), METH_FASTCALL, _statistics__exact_sums__doc__},
++
++static PyObject *
++_statistics__exact_sums_impl(PyObject *module, PyObject *data, int squares);
++
++static PyObject *
++_statistics__exact_sums(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
++{
++    PyObject *return_value = NULL;
++    PyObject *data;
++    int squares;
++
++    if (!_PyArg_CheckPositional("_exact_sums", nargs, 2, 2)) {
++        goto exit;
++    }
++    data = args[0];
++    squares = PyObject_IsTrue(args[1]);
++    if (squares < 0) {
++        goto exit;
++    }
++    return_value = _statistics__exact_sums_impl(module, data, squares);
++
++exit:
++    return return_value;
++}
++/*[clinic end generated code: output=c44df83db6ce277e input=a9049054013a1b77]*/
