@@ -1,0 +1,112 @@
+import AsIf.MathCore.SiluSweep1
+import AsIf.MathCore.SiluSweep2
+import AsIf.MathCore.SiluSweep3
+import AsIf.MathCore.SiluSweep4
+import AsIf.MathCore.SiluSweep5
+import AsIf.MathCore.SiluSweep6
+import AsIf.MathCore.SiluSweep7
+import AsIf.MathCore.SiluSweep8
+import AsIf.MathCore.SiluSweep9
+import AsIf.MathCore.SiluSweep10
+import AsIf.MathCore.SiluSweep11
+import AsIf.MathCore.SiluSweep12
+import AsIf.MathCore.SiluPoints1
+import AsIf.MathCore.SiluPoints2
+import AsIf.MathCore.SiluPoints3
+
+/-! All sweeps and points of `siluf`. -/
+
+namespace AsIf.Silu
+open Sigmoid1
+
+set_option maxRecDepth 100000
+
+/-- The arithmetic for an input of a span. -/
+noncomputable def runF (g : Nat) (neg : Bool) : MathCore.W → (Nat → Bool) → Bool :=
+  cond (Nat.ble 28 g) (smallF neg) (ordinaryF neg)
+
+theorem all_spans : ∀ r ∈ spans, r.part (siluAt (decide (r.lo < 0)) r.n r.n) 0 r.count = true ∧
+    r.points (siluAt (decide (r.lo < 0)) 1 12) (0xb3800000#32 :: hardWords) (runF r.g (decide (r.lo < 0))) 0 r.skip.length = true :=
+  List.forall_mem_cons.mpr ⟨⟨span0_clear, span0_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span1_clear, span1_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span2_clear, span2_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span3_clear, span3_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span4_clear, span4_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span5_clear, span5_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span6_clear, span6_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span7_clear, span7_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span8_clear, span8_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span9_clear, span9_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span10_clear, span10_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span11_clear, span11_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span12_clear, span12_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span13_clear, span13_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span14_clear, span14_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span15_clear, span15_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span16_clear, span16_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span17_clear, span17_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span18_clear, span18_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span19_clear, span19_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span20_clear, span20_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span21_clear, span21_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span22_clear, span22_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span23_clear, span23_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span24_clear, span24_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span25_clear, span25_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span26_clear, span26_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span27_clear, span27_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span28_clear, span28_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span29_clear, span29_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span30_clear, span30_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span31_clear, span31_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span32_clear, span32_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span33_clear, span33_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span34_clear, span34_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span35_clear, span35_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span36_clear, span36_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span37_clear, span37_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span38_clear, span38_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span39_clear, span39_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span40_clear, span40_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span41_clear, span41_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span42_clear, span42_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span43_clear, span43_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span44_clear, span44_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span45_clear, span45_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span46_clear, span46_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span47_clear, span47_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span48_clear, span48_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span49_clear, span49_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span50_clear, span50_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span51_clear, span51_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span52_clear, span52_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span53_clear, span53_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span54_clear, span54_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span55_clear, span55_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span56_clear, span56_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span57_clear, span57_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span58_clear, span58_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span59_clear, span59_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span60_clear, span60_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span61_clear, span61_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span62_clear, span62_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span63_clear, span63_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span64_clear, span64_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span65_clear, span65_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span66_clear, span66_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span67_clear, span67_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span68_clear, span68_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span69_clear, span69_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span70_clear, span70_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span71_clear, span71_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span72_clear, span72_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span73_clear, span73_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span74_clear, span74_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span75_clear, span75_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span76_clear, span76_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span77_clear, span77_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span78_clear, span78_points⟩,
+  List.forall_mem_cons.mpr ⟨⟨span79_clear, span79_points⟩,
+  fun _ h => absurd h List.not_mem_nil⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+
+end AsIf.Silu

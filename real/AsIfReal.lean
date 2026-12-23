@@ -41,3 +41,6 @@ import AsIfReal.SigmoidDeriv
 import AsIfReal.TanhDeriv
 import AsIfReal.Sigmoid1
 import AsIfReal.CauchyCdf
+import AsIfReal.Silu
+import AsIfReal.Tanhf
+import AsIfReal.Asinh

@@ -117,6 +117,13 @@ import AsIf.MathCore.SigmoidDerivReject
 import AsIf.MathCore.SigmoidDerivTable
 import AsIf.MathCore.TanhDerivReject
 import AsIf.MathCore.TanhDerivTable
+import AsIf.MathCore.AsinhAll
+import AsIf.MathCore.AsinhReject
+import AsIf.MathCore.SiluReject
+import AsIf.MathCore.TanhfFar
+import AsIf.MathCore.TanhfLink
+import AsIf.MathCore.TanhfReject
+import AsIf.MathCore.TanhfTable
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

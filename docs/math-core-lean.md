@@ -3,14 +3,15 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **39
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **42
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
 `tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
 `log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f`, `sinh_over_xf`, `erff`,
-`sigmoid_derivf`, `tanh_derivf`, `sigmoidf` and `cauchy_cdff`.** All 100 have a Lean
-definition generated from the C source, which is what a proof is about.
+`sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf` and
+`asinhf`.** All 100 have a Lean definition generated from the C source, which is
+what a proof is about.
 
 ## From C to Lean
 
@@ -97,6 +98,9 @@ steps.
 | [`tanh_derivf`](../real/AsIfReal/TanhDeriv.lean) | finite `x` | `Nearest (deriv tanh (real x)) (as_if_tanh_derivf_cr x)` |
 | [`sigmoidf`](../real/AsIfReal/Sigmoid1.lean) | finite `x` | `Nearest (1/(1 + exp (-real x))) (as_if_sigmoidf_cr x)` |
 | [`cauchy_cdff`](../real/AsIfReal/CauchyCdf.lean) | finite `x` | `Nearest (1/2 + arctan (real x)/π) (as_if_cauchy_cdff_cr x)` |
+| [`siluf`](../real/AsIfReal/Silu.lean) | finite `x` | `Rounds (real x/(1 + exp (-real x))) (as_if_siluf_cr x)`, or `x` for a zero |
+| [`tanhf`](../real/AsIfReal/Tanhf.lean) | finite `x` | `Rounds (tanh (real x)) (as_if_tanhf_cr x)`, or `x` for a zero |
+| [`asinhf`](../real/AsIfReal/Asinh.lean) | finite `x` | `Rounds (arsinh (real x)) (as_if_asinhf_cr x)`, or `x` for a zero |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
