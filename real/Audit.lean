@@ -70,3 +70,4 @@ run_cmd do
 #print axioms AsIfReal.Math64.PowfNear.near_spec
 #print axioms AsIfReal.Math64.rounds32_test
 #print axioms AsIfReal.Math64.LogCore.ln_correct
+#print axioms AsIfReal.Math64.round32_cases
