@@ -10,7 +10,7 @@ from row_nest import PARTS, SEEDS, STRICT, plan, title
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "a545ed18"
 # llama2.c with stories15M at two targets, each judged alone
 PRIMARY = ("stories15M-v3", "stories15M-v5")
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"

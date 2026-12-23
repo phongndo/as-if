@@ -25,7 +25,7 @@ e5a66f6b6f1addb369374b17d25e4a4424caf5e9f25f95175a290d753e17d812  python3 -BO be
 7f374b35d59c854b557fe500875275d14bc8f7449ad7030b7382b96f4a88921b  python3 -BO benchmarks/staged_evidence.py
 0e447c7322b162faba4641fd2c3c387e219fd899561edd7fc4f7c08c0badd238  python3 -BO benchmarks/shifted_evidence.py
 7f122039ccee79a887aa56cc02be27d88557bfbf0717766294870563b37b6352  python3 -BO benchmarks/columns_evidence.py
-efd3fc20b6d14e962d038a5cd7b9e1af042a73f013fe824ecaf03051a700baf4  python3 -BO benchmarks/archives.py
+84b787ce115ee5264efbb86b8ece4d2f48aceb57c39dd3e10637765ad6978b38  python3 -BO benchmarks/archives.py
 8756eb20d5feaf61d3891caa6d78cbe9eef152b3836019d60de9add30998420d  python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl
 8fc45fb4f9da51f9a179499fae4ede96c0f79864f31bae267f3cf0fe87d5e0db  python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl
 82afa9f1c39231a153a68c4d5ab53b52735067ee84957f271e2611feeb6e4f69  python3 -B benchmarks/retime.py
@@ -37,3 +37,4 @@ a350f036a18d7c47dbf22a44982b9354a2eabe4022ae0e4eadf508bbebf8b96a  python3 -B ben
 78a570116d1ca4f5ffd995f2371b9e9d69243b504d2454fd8c5f71d8828ecd71  python3 -B benchmarks/frem_evidence.py
 d3a0dc361dfe38dbbe23b347fba93712a85067f76f7adc17ed1ee15965dbd9b1  python3 -B benchmarks/array_tile_evidence.py
 80c63751f47e906bc284da8542f3c191c13c4ad770bebf18d471e7608cf473ad  python3 -B benchmarks/vmath_evidence.py
+4f5a4b4cdd0a2228bfef8becdf35d01d1345c2cf13a1332d4f7e19777e66f829  python3 -B benchmarks/row_nest_evidence.py
