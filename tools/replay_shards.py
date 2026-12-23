@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -41,8 +42,25 @@ def discover_modules(root: Path = ROOT) -> list[str]:
 
 # Only the balance of the shards depends on these. A heavy module costs as much as
 # forty light ones.
-HEAVY = re.compile(r"(?:Sweep|Points|Cases|Hits|Cells|Low)\d+$|(?:Cases|Cells|Low)$")
+SERIES = (
+    "Cases|Cells|Down|Edges|High|Hits|Lanes?|Low|Near|Parts|Points|Polar|Rights|Ring[NP]"
+    "|Runs|Sides|SinfB|Skips|Strips?|Sweep|Trig[BP]|Up|Walks"
+)
+HEAVY = re.compile(rf"(?:{SERIES})\d+[A-Z]?$|(?:Cases|Cells|Low)$")
 COST = 40
+
+
+def unknown_series(modules: list[str], least: int = 4) -> list[str]:
+    """Return the numbered series that `HEAVY` does not know.
+
+    Their modules would count as light. The parts would be unequal, and the last job
+    would replay every module that imports one of them.
+    """
+    parts = (re.fullmatch(r"(.*?)\d+[A-Z]?", m) for m in modules)
+    stems = Counter(p[1] for p in parts if p)
+    return sorted(
+        s for s, n in stems.items() if n >= least and not HEAVY.search(s + "1")
+    )
 
 
 def read_closures(modules: list[str], root: Path = ROOT) -> dict[str, set[str]]:

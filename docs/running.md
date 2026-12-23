@@ -44,7 +44,7 @@ in a separate clean checkout inside `nix develop`:
 ```sh
 python3 -BOu tools/ci.py unit
 bash tools/ci.sh proofs
-bash tools/ci.sh replay --shard 1/20
+bash tools/ci.sh replay --shard 1/30
 bash tools/ci.sh real
 bash tools/ci.sh kernels
 bash tools/ci.sh evidence

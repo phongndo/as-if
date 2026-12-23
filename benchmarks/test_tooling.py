@@ -273,6 +273,22 @@ class ReplayShardsTests(unittest.TestCase):
             part = replay_shards.select_shard(closures, f"{i}/3")
             self.assertEqual("AsIf.Sweep1" in part, "AsIf.Sweep2" in part)
 
+    def test_every_series_of_modules_is_known(self):
+        # A new name for generated modules must be entered in SERIES.
+        mods = [f"AsIf.FooSweep{i}" for i in range(9)] + [
+            f"AsIf.Log{i}" for i in (1, 2)
+        ]
+        self.assertEqual(replay_shards.unknown_series(mods), [])
+        mods += [f"AsIf.FooBlob{i}" for i in range(4)]
+        self.assertEqual(replay_shards.unknown_series(mods), ["AsIf.FooBlob"])
+        mods += [f"AsIf.FooBlot1{c}" for c in "ABCD"]
+        self.assertEqual(
+            replay_shards.unknown_series(mods), ["AsIf.FooBlob", "AsIf.FooBlot"]
+        )
+        mods = replay_shards.discover_modules()
+        self.assertGreater(len(mods), 1000)
+        self.assertEqual(replay_shards.unknown_series(mods), [])
+
     def test_import_lists_are_not_replayed(self):
         # leanchecker would take these names for everything below them.
         mods = ["AsIf", "AsIf.A", "AsIf.A.B", "AsIf.AB"]
