@@ -32,6 +32,8 @@ definition that the 100 functions of the math core use.
 | `log` | binary64 | [`log_correct`, `log_every`](../real/AsIfReal/Math64/Log.lean) |
 | `log2` | binary64 | [`log2_correct`, `log2_every`](../real/AsIfReal/Math64/Log2.lean) |
 | `sin(πx)`, `cos(πx)` | binary64 | [`sinpi_correct`, `cospi_correct`, `sinpi_special`, `cospi_special`](../real/AsIfReal/Math64/Sinpi.lean) |
+| `sin` | binary64 | [`sin_correct`, `sin_zeros`, `sin_special`](../real/AsIfReal/Math64/Sin.lean) |
+| `cos` | binary64 | [`cos_correct`, `cos_zeros`, `cos_special`](../real/AsIfReal/Math64/Cos.lean) |
 
 A theorem named `…_every` splits all words into cases and gives the result in each. The first three
 theorems about `fmaf` cover all triples, and `fmaf_eq_fused` says that it equals the exact operation
@@ -76,6 +78,12 @@ exactly.
 exact comparison decides what its rounding step leaves open. The only dyadic values of `sin(πx)` for
 a dyadic `x` are 0 and ±1 (`irrational_sin_pi_mul`), so this comparison ends. An integer `x` gives a
 zero with the sign of `x` in `sinpi`, and half of an odd integer gives `+0` in `cospi`.
+
+`sin` and `cos` do the same after a reduction by quarter turns with 192 bits of `2/π`, chosen by the
+exponent of `x`. `x` is never very close to a multiple of a quarter turn: for each of the 1,051
+exponents the kernel runs Euclid's algorithm to bound the distance (`separation`). So the reduced
+angle has a small relative error for every `x` from 2⁻²⁷ up to the largest one. `sin x` and `cos x`
+are irrational for `x ≠ 0`, so the exact comparison ends.
 
 ## From C to Lean
 

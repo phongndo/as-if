@@ -7,6 +7,7 @@ import AsIfReal.Math64.Atan2Tiny
 import AsIfReal.Math64.Atan2f
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
+import AsIfReal.Math64.Cos
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
 import AsIfReal.Math64.Exp
@@ -40,10 +41,13 @@ import AsIfReal.Math64.Round32
 import AsIfReal.Math64.RoundTest
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
+import AsIfReal.Math64.Sin
+import AsIfReal.Math64.SinCos
 import AsIfReal.Math64.SineClose
 import AsIfReal.Math64.SineCore
 import AsIfReal.Math64.SinePoly
 import AsIfReal.Math64.SineRound
+import AsIfReal.Math64.SineSign
 import AsIfReal.Math64.SineTable
 import AsIfReal.Math64.Sinpi
 import AsIfReal.Math64.TrigReduce

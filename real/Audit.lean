@@ -93,3 +93,9 @@ run_cmd do
 #print axioms AsIfReal.Math64.sinpi_special
 #print axioms AsIfReal.Math64.cospi_correct
 #print axioms AsIfReal.Math64.cospi_special
+#print axioms AsIfReal.Math64.sin_correct
+#print axioms AsIfReal.Math64.sin_zeros
+#print axioms AsIfReal.Math64.sin_special
+#print axioms AsIfReal.Math64.cos_correct
+#print axioms AsIfReal.Math64.cos_zeros
+#print axioms AsIfReal.Math64.cos_special

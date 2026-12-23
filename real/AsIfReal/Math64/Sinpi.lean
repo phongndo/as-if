@@ -1,5 +1,5 @@
+import AsIfReal.Math64.SineSign
 import AsIfReal.Math64.Turn
-import AsIf.Math64.Widen
 import AsIf.Math64.Source.Sinpi
 import AsIf.Math64.Source.Cospi
 
@@ -10,55 +10,17 @@ for the infinities and NaNs.
 -/
 
 namespace AsIfReal.Math64.Sinpi
-open AsIf AsIf.Grid AsIf.Math64 AsIf.Float64 Real SineRound Turn
+open AsIf AsIf.Grid AsIf.Math64 AsIf.Float64 Real SineRound SineSign Turn
 
 set_option exponentiation.threshold 2200
 set_option maxRecDepth 10000
 
 /-! Signs. -/
 
-/-- The sign bit of a word. -/
-def neg (w : W64) : Bool := decide (2^63 ≤ w.toNat)
-
-theorem neg_bit (w : W64) : neg w = w.toNat.testBit 63 := by
-  have := w.isLt
-  rw [neg, Nat.testBit_eq_decide_div_mod_eq]
-  exact decide_eq_decide.mpr (by omega)
-
-theorem sign_word (w : W64) :
-    w &&& 0x8000000000000000#64 = cond (neg w) 0x8000000000000000#64 0#64 := by
-  rw [show 0x8000000000000000#64 = BitVec.twoPow 64 63 by decide, BitVec.and_twoPow,
-    show w.getLsbD 63 = neg w from (neg_bit w).symm]
-  cases neg w <;> rfl
-
-theorem neg_xor (a b : W64) : neg (a ^^^ b) = (neg a ^^ neg b) := by
-  rw [neg_bit, neg_bit, neg_bit, BitVec.toNat_xor, Nat.testBit_xor]
-
-theorem neg_shift (o : W64) : neg (o <<< 63) = decide (o.toNat % 2 = 1) := by
+theorem neg_shift (o : W64) : isNeg (o <<< 63) = decide (o.toNat % 2 = 1) := by
   have := o.isLt
-  rw [neg, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+  rw [isNeg, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
   exact decide_eq_decide.mpr (by omega)
-
-theorem real_sign (w : W64) : real64 w = cond (neg w) (-|real64 w|) |real64 w| := by
-  obtain ⟨-, p, n⟩ := real64_code w
-  unfold neg
-  by_cases h : 2^63 ≤ w.toNat
-  · rw [decide_eq_true h, Bool.cond_true, abs_of_nonpos (n h), neg_neg]
-  · rw [decide_eq_false h, Bool.cond_false, abs_of_nonneg (p (not_le.mp h))]
-
-/-- A rounded magnitude with a sign bit. -/
-theorem signed {V : ℝ} {y : W64} (pos : 0 < V) (h : Nearest64 V y) (s : Bool) :
-    Rounds64 (cond s (-V) V) (cond s 0x8000000000000000#64 0#64 ||| y) := by
-  have l : y.toNat < 2^63 := lt_of_le_of_lt h.1 Format.binary64.room
-  cases s
-  · rw [Bool.cond_false, Bool.cond_false, BitVec.zero_or]; exact .inl ⟨pos, h⟩
-  · have e : (0x8000000000000000#64 ||| y).toNat = 2^63 + y.toNat := by
-      rw [BitVec.toNat_or, show (0x8000000000000000#64).toNat = 2^63*1 from rfl,
-        ← Nat.two_pow_add_eq_or_of_lt l, Nat.mul_one]
-    rw [Bool.cond_true, Bool.cond_true]
-    refine .inr ⟨by linarith, ?_, ?_⟩
-    · rw [e]; exact Nat.le_add_right _ _
-    · rw [e, neg_neg, show Format.binary64.sign = 2^63 from rfl, Nat.add_sub_cancel_left]; exact h
 
 /-- A whole number of half turns. -/
 theorem turns (k : ℕ) (x : ℝ) :
@@ -109,23 +71,6 @@ theorem finish {cosine : W} {g s : W64} {r : Sguess} {V : ℝ} (sg : g.toNat < 2
   · refine ⟨0, r.c, sure c, fun fuel _ => ?_⟩
     rw [bne_iff_ne.mpr c, Bool.cond_true]
 
-theorem dabs_toNat (a : W64) : (dabs a).toNat = a.toNat % 2^63 := Widen.dabs_toNat a
-
-theorem dabs_small (a : W64) : (dabs a).toNat < 2^63 := by
-  rw [dabs_toNat]; exact Nat.mod_lt _ (by decide)
-
-theorem finite_test {x : W64} (fx : finite x) :
-    BitVec.ule 0x7ff0000000000000#64 (dabs x) = false := by
-  have f : x.toNat % 2^63 < 0x7ff0000000000000 := fx
-  rw [Bool.eq_false_iff, Ne, BitVec.ule_iff_toNat_le, dabs_toNat]
-  exact not_le.mpr f
-
-theorem special_test {x : W64} (h : ¬ finite x) :
-    BitVec.ule 0x7ff0000000000000#64 (dabs x) = true := by
-  have f : ¬ x.toNat % 2^63 < 0x7ff0000000000000 := h
-  rw [BitVec.ule_iff_toNat_le, dabs_toNat]
-  exact not_lt.mp f
-
 /-- **`as_if_sinpi_cr` returns the rounding of `sin(π x)`** for every finite `x`, for every large
 enough number of steps. An integer `x` gives a zero with the sign of `x`. -/
 theorem _root_.AsIfReal.Math64.sinpi_correct {x : W64} (fx : finite x) :
@@ -137,11 +82,11 @@ theorem _root_.AsIfReal.Math64.sinpi_correct {x : W64} (fx : finite x) :
     (by rw [real64_dabs]; exact abs_nonneg _)
   have fin := finite_test fx
   -- The value.
-  have value : sin (π * real64 x) = cond (neg x) (-sin (π * real64 (dabs x)))
+  have value : sin (π * real64 x) = cond (isNeg x) (-sin (π * real64 (dabs x)))
       (sin (π * real64 (dabs x))) := by
     rw [real64_dabs]
     conv_lhs => rw [xs]
-    cases neg x
+    cases isNeg x
     · rfl
     · rw [Bool.cond_true, Bool.cond_true, mul_neg, sin_neg]
   rw [ek, (turns _ _).1] at value
@@ -153,7 +98,7 @@ theorem _root_.AsIfReal.Math64.sinpi_correct {x : W64} (fx : finite x) :
   by_cases z : real64 t.f = 0
   · refine ⟨0, x &&& 0x8000000000000000#64, fun _ => rfl, fun h => absurd ?_ h, fun fuel _ => ?_⟩
     · rw [value, z, mul_zero, sin_zero]
-      cases neg x <;> cases decide (k % 2 = 1) <;> simp
+      cases isNeg x <;> cases decide (k % 2 = 1) <;> simp
     · rw [zero.mpr z, Bool.cond_true]
   · rw [Bool.eq_false_iff.mpr (mt zero.mp z)]
     simp only [Bool.cond_false]
@@ -176,26 +121,26 @@ theorem _root_.AsIfReal.Math64.sinpi_correct {x : W64} (fx : finite x) :
         exact guess_spec fg (not_lt.mp c) g1 (fun h => absurd rfl h)
     obtain ⟨n, y, near, all⟩ := finish (cosine := 0#32) (dabs_small _) g0 g1 rfl guess
       (s := ((x ^^^ t.f) ^^^ (t.odd <<< 63)) &&& 0x8000000000000000#64)
-    have result := signed pos near (neg ((x ^^^ t.f) ^^^ (t.odd <<< 63)))
+    have result := signed pos near (isNeg ((x ^^^ t.f) ^^^ (t.odd <<< 63)))
     rw [← sign_word] at result
-    have bit : neg ((x ^^^ t.f) ^^^ (t.odd <<< 63)) =
-        ((neg x ^^ neg t.f) ^^ decide (k % 2 = 1)) := by
+    have bit : isNeg ((x ^^^ t.f) ^^^ (t.odd <<< 63)) =
+        ((isNeg x ^^ isNeg t.f) ^^ decide (k % 2 = 1)) := by
       rw [neg_xor, neg_xor, neg_shift, odd, Nat.mod_mod]
-    have inner : sin (π * real64 t.f) = cond (neg t.f) (-sin (π * real64 (dabs t.f)))
+    have inner : sin (π * real64 t.f) = cond (isNeg t.f) (-sin (π * real64 (dabs t.f)))
         (sin (π * real64 (dabs t.f))) := by
       rw [real64_dabs]
       conv_lhs => rw [real_sign t.f]
-      cases neg t.f
+      cases isNeg t.f
       · rfl
       · rw [Bool.cond_true, Bool.cond_true, mul_neg, sin_neg]
-    have total : sin (π * real64 x) = cond (neg ((x ^^^ t.f) ^^^ (t.odd <<< 63)))
+    have total : sin (π * real64 x) = cond (isNeg ((x ^^^ t.f) ^^^ (t.odd <<< 63)))
         (-sin (π * real64 (dabs t.f))) (sin (π * real64 (dabs t.f))) := by
       rw [value, inner, bit]
-      cases neg x <;> cases neg t.f <;> cases decide (k % 2 = 1) <;> simp
+      cases isNeg x <;> cases isNeg t.f <;> cases decide (k % 2 = 1) <;> simp
     rw [← total] at result
     refine ⟨n, _, fun h => absurd h ?_, fun _ => result, all⟩
     rw [total]
-    cases neg ((x ^^^ t.f) ^^^ (t.odd <<< 63))
+    cases isNeg ((x ^^^ t.f) ^^^ (t.odd <<< 63))
     · exact pos.ne'
     · exact (neg_lt_zero.mpr pos).ne
 
@@ -207,25 +152,6 @@ theorem _root_.AsIfReal.Math64.sinpi_special (fuel : ℕ) {x : W64} (h : ¬ fini
     dsub_self_special h]
 
 /-! `cospi` -/
-
-/-- Numbers next to 1. -/
-theorem one_near {V : ℝ} (lo : 1 - 1/2^55 ≤ V) (hi : V ≤ 1) :
-    Nearest64 V 0x3ff0000000000000#64 := by
-  have cut : cut .binary64 0x3fefffffffffffff = 1 - 1/2^54 := by
-    have e : value Format.binary64.n 0x3fefffffffffffff +
-        value Format.binary64.n (0x3fefffffffffffff+1) = (2^54-1) * 2^1021 := by decide +kernel
-    unfold AsIfReal.Math64.cut
-    rw [e, show Format.binary64.q + 1 = 54 + 1021 from rfl, Nat.cast_mul, Nat.cast_pow,
-      Nat.cast_ofNat, pow_add, mul_div_mul_right _ _ (by positivity)]
-    norm_num
-  have less : 1 - 1/2^54 < V := by norm_num at lo ⊢; linarith
-  obtain ⟨-, o⟩ := real64_power (w := 0x3ff0000000000000#64) (b := 1023) (by decide)
-    (by norm_num) (by norm_num)
-  rw [real64_pos (by decide),
-    show (0x3ff0000000000000#64).toNat = 0x3fefffffffffffff + 1 from rfl] at o
-  refine (nearest_of_side (f := .binary64) (by decide +kernel) ?_ ?_).1 (by rw [cut]; exact less)
-  · exact ((point_lt_cut _).trans (by rw [cut]; exact less)).le
-  · rw [o]; simpa using hi
 
 /-- The first guess for `cos(π/2)` is exact. -/
 theorem half_guess : asif_m64_sinpi_guess 1#32 0x3fe0000000000000#64 = ⟨0#64, 1#32⟩ := by
