@@ -1,6 +1,7 @@
 # One order for every batch in llama.cpp: plan
 
-Written on 2026-12-22, before the runs. Exploratory screens on the same machine guided it
+Written on 2026-12-22, before the runs. Changed on 2026-12-23, after six groups of the first session and before
+every other run, as [What changed](#what-changed) says. Exploratory screens on the same machine guided it
 and are not evidence. The [last section](#numbers-that-guided-this-plan) lists them.
 
 **Question.** In stock llama.cpp the logits of a text change with what else is in the batch,
@@ -64,14 +65,14 @@ one group of cores with a common cache. Their siblings 16 to 23 stay idle, and e
 workers each foreign process lands on a sibling or on a core in use, so nobody can make these groups reliable. An
 exploratory run showed it on 2026-12-22 at 16:03: with 16 threads 21 of 30 windows broke a limit, with 8 threads 3 of 30.
 
-The groups with 16 threads get at most three tries in each session. If one is not accepted in both, the study says
-"not measured officially" and gives no number.
+A round with 16 threads gets at most 20 tries in each session. When one has used them up, its group ends there.
+If a group is not complete in both sessions, the study says "not measured officially" and gives no number.
 
 ## Protocol
 
 - **Blocks.** A block runs every request once in each arm. The order of the requests and of the
-  arms is drawn from a fixed seed. Every 5 blocks, or fewer where a comparison has fewer, start fresh processes
-  from fresh copies of the programs.
+  arms is drawn from a fixed seed. Every 5 blocks, or fewer where a comparison has fewer or a round is split,
+  start fresh processes from fresh copies of the programs.
 - **One arm at a time.** Both models of a comparison stay loaded. The idle one is stopped with `SIGSTOP`.
 - **Words.** The program hashes the logits of every timed request. An arm must repeat its hash in
   every block. `one-order` and `minimal` must give the same hash with every number of threads
@@ -90,14 +91,15 @@ The groups with 16 threads get at most three tries in each session. If one is no
   one process of 60 ms on one of 16 siblings fills 10% of such a window. At 14:27 the driver went back to the
   [protocol](README.md#host-activity), which samples between blocks. All limits stayed as they were. A short burst
   inside a long request now counts for less.
-- **Two sessions**, on different days or after a restart, at one revision. No outlier is removed.
-- **Parts.** A session has three parts, each with its own quiet hold: the 8B model with 8 threads,
-  the other groups with 8 threads and one, and the groups with 16 threads. From the exploratory times each takes about
-  8 minutes, and none may take more than 13. A part holds whole groups. The parts of a
-  session may run in different holds of one day. Every comparison lies inside one group, so no ratio crosses a hold.
-  The reader compares the words across parts and sessions.
-- **Repeats.** A group is repeated only if the driver rejects it or the hold ends early. The same command then runs
-  the groups that are missing. The driver keeps each earlier attempt under another name, and all are listed.
+- **Two sessions**, on different days or after a restart, at one revision except for the six groups that were
+  accepted before the [change](#what-changed). No outlier is removed.
+- **Rounds.** The blocks that share their processes are one round. A round is a session of its own, with its own
+  manifest, all limits above and its raw rows. A group is complete with all its rounds, and the
+  [reader](llama_batch_evidence.py) joins their rows in the order of this plan before it computes a median or an interval.
+  Every ratio is taken inside one block. The reader compares the words of all rounds, groups and sessions.
+- **Repeats.** A round is repeated only if a limit of the host rejects it or the hold ends inside it. The driver prints
+  no time, so nobody can choose. Any other failure, such as a changed word, stops it until the cause is known.
+  Each rejected try is kept, and the reader counts them all.
 
 ```sh
 benchmarks/llama_batch/build.sh LLAMA IK
@@ -108,12 +110,65 @@ python3 -B tests/kernels/llama_batch.py grid --save $record --models .local/refs
 python3 -B tests/kernels/llama_batch.py grid --save $record --few --positions 400 --arms stock one-order minimal --models .local/refs/qwen2.5*.gguf
 python3 -B tests/kernels/llama_batch.py grid --save $record --few --positions 400 --models .local/refs/Qwen3*.gguf
 python3 -B benchmarks/llama_batch_time.py --check
-# Per session, each command in a quiet hold of its own
-python3 -B benchmarks/llama_batch_time.py --part 1 --out .local/results/llama-batch-1
-python3 -B benchmarks/llama_batch_time.py --part 2 --out .local/results/llama-batch-1
-python3 -B benchmarks/llama_batch_time.py --part 3 --out .local/results/llama-batch-1
+# One session. Repeat the command, each time in a quiet hold, while it ends with status 3.
+python3 -B benchmarks/llama_batch_time.py --out .local/results/llama-batch-1 --seconds 600
 python3 -B benchmarks/llama_batch_evidence.py --save --show --grid $record .local/results/llama-batch-{1,2}
 ```
+
+## What changed
+
+Changed on 2026-12-23. The models, the baselines, the requests, the number of blocks, the seeds, the order of the arms, the limits
+of the host, the primary cells and every decision below are those of 2026-12-22. New are the unit that the host accepts or
+rejects, and the tries of the groups with 16 threads.
+
+**Why.** The first plan accepted or rejected whole groups. Session 1 at `0e335e8e` accepted `8b-8`, `1.5b-1`, `q8_0-8`,
+`q4_0-8`, `bf16-8` and `f16-8`. It rejected 23 tries:
+
+| Groups | Rejected | Reason |
+|---|---:|---|
+| `1.5b-8` | 7 | Five windows with a busy sibling, two workers that waited for their CPU for 1.9% and 3.8% of a request |
+| `bf16-8`, `f16-8`, `q4_0-8`, each accepted later | 4 | A window with a busy sibling |
+| `8b-16`, `1.5b-16`, `q8_0-16`, `bf16-16` | 12, three each | A window with a busy sibling, and in one case also 1.39 foreign cores |
+
+The busy windows lasted 0.5 to 4.2 seconds. With 8 threads the host rejected a try after 64 seconds on average (11 in 704 s), and
+`1.5b-8` needs more than four minutes by estimate. With 16 threads it was 2.9 seconds (12 in 34 s).
+
+**What was known.** No rejected try had finished a comparison, so none has a ratio, a median or a row of times. Two reasons
+name the length of a single request, because the first driver wrote a wait as a part of it: a `decode` of `one-order` with
+654 ms and one of `stock` with 645 ms. They were read when these reasons were counted. The new driver writes such a wait in percent.
+The lengths of the windows were read too. A window can be one long request, but its record does not name the arm.
+The results of the six accepted groups are known. Only the length of their blocks was used here, to choose the size of a round.
+
+**Rounds.** One round has the blocks that shared their processes before, usually five. Three kinds are longer than about
+40 seconds and are split. The order of the arms depends on group, baseline and block only, so it does not change.
+
+| Rounds | Blocks in each | Seconds |
+|---|---|---|
+| 8B, all baselines | 1 | 31 and 21 with 8 threads |
+| 1.5B, one thread | 3, then 2 | 30 and 22 |
+| 1.5B, `single` | 2 | About 26 |
+| 1.5B, other baselines | 5 | About 21 to 35 |
+| 135M | 5 | 4 to 7 |
+
+The first, second and last row follow from the accepted groups, without the loading of the models. The others are estimates.
+
+**The warm-up.** In every round each new process answers one `p512` before the first block. It is not recorded,
+and its window counts for the limits. So a split round has a warm-up of its own, where five blocks shared one before.
+More blocks now start from fresh processes, which adds the differences between processes to an interval that hardly saw them.
+
+**Which form counts.** The six accepted groups of session 1 stay whole, at `0e335e8e`. `1.5b-8` of session 1, all of session 2 and
+all groups with 16 threads consist of rounds, at one later revision. The reader accepts no other mix.
+
+**16 threads.** These groups had used up the three tries of the first plan. As rounds they get 20 tries for each round,
+at least two seconds apart. They stay secondary.
+At 2.9 seconds between rejections a round of the 135M model passes about once in six tries, and one of the larger models of
+20 seconds or more about once in a thousand. So `8b-16` and `1.5b-16` will be measured only if the host is much quieter.
+
+**The driver's own load.** In one of the twelve tries with 16 threads the only busy sibling was CPU 31, on which the driver itself sleeps.
+What ran there is not recorded. A rehearsal with programs that only sleep shows less than 0.5% of a CPU for the driver.
+Now every window records the processor time of the driver. A limit that it breaks alone is a failure, and no repeat follows.
+The copies of the programs are written before a round starts. `--check` rehearses the first block of each baseline as a
+real round with every limit. The driver has no mode without them.
 
 ## Decisions
 

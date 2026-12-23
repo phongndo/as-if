@@ -1,21 +1,47 @@
-"""Replay the whole-model sessions, the grid of batch shapes and the decisions of llama-batch-plan.md."""
+"""Replay the whole-model sessions, the grid of batch shapes and the decisions of llama-batch-plan.md.
+
+A group is one session of its own, or complete in rounds that are sessions of their own. In both
+cases every median and interval is computed here, from the raw rows in the order of the plan.
+"""
 
 import argparse
 import csv
+import gzip
 import io
 import json
+import re
 import statistics
+import tarfile
+from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 
-from llama_batch_time import ARMS, FILES, GROUPS, NEW, PARTS, PLACES, WAIT, orders
+from llama_batch_time import (
+    FILES,
+    GROUPS,
+    HOST,
+    NEW,
+    PARTS,
+    PLACES,
+    WAIT,
+    agree,
+    orders,
+    rejected,
+    schedule,
+    timed,
+)
 from pairs import bootstrap
-from record import check_build, encode, load, require
+from record import check_build, duration, encode, load, name_ok, require
 from trial import digest, team_activity, wait_ok
 
 ROOT = Path(__file__).with_name("evidence")
 GRID = ROOT / "llama-batch-grid.json"
+REJECTED = ROOT / "llama-batch-rejected.json"
 SESSIONS = (1, 2)
-REVISION = ""  # set when the sessions are recorded
+# Groups of the first plan, each accepted as a whole. All others consist of rounds.
+WHOLE = {(1, g) for g in ("8b-8", "1.5b-1", "q8_0-8", "q4_0-8", "bf16-8", "f16-8")}
+# The revision of each form. The second is set when the sessions are recorded.
+REVISIONS = {"whole": "0e335e8e", "rounds": ""}
 LARGE = ("8b", "1.5b")
 LONG = ("p512", "p2048")
 PRIMARY = [
@@ -61,55 +87,171 @@ def host(m, threads):
     )
 
 
-def comparison(group, plan, cell, stats, rows):
-    base, cells, rounds, blocks = plan
-    turns = [f"{r}.{b}" for r in range(rounds) for b in range(blocks)]
-    require([r["block"] for r in rows] == turns, "blocks")
+def comparison(group, plan, cell, rows):
+    """The blocks and the order of the arms are those of the plan. Returns the statistics of the rows."""
+    base, cells, turns, blocks = plan
+    names = [f"{t}.{b}" for t in range(turns) for b in range(blocks)]
+    require([r["block"] for r in rows] == names, f"{group} {base} {cell}: blocks")
     for r in rows:
         first = next(
             new
             for unit, new in orders(f"{group}-{base}", r["block"], cells)
             if cell in unit
         )
-        require(r["first"] == (NEW if first else base), "order of the arms")
+        require(
+            r["first"] == (NEW if first else base),
+            f"{group} {base} {cell}: order of the arms",
+        )
+    before, after = (
+        [int(r[f"{s}_ns"]) for r in rows] for s in ("baseline", "candidate")
+    )
+    require(min(before + after) > 0, "an impossible time")
+    return bootstrap([b / a for b, a in zip(before, after, strict=True)]) | {
+        "baseline_ns": statistics.median(before),
+        "candidate_ns": statistics.median(after),
+    }
+
+
+def waited(rows):
+    """No worker waited too long, in a long request or in all requests of an arm. Returns their time."""
+    spent = 0
     for side in ("baseline", "candidate"):
         times, waits = ([int(r[f"{side}_{k}"]) for r in rows] for k in ("ns", "wait"))
         require(
-            min(times) > 0 and stats[f"{side}_ns"] == statistics.median(times), "median"
-        )
-        require(
-            all(
-                w <= WAIT * t
-                for t, w in zip(times, waits, strict=True)
-                if t >= 500_000_000
-            ),
+            all(w <= WAIT * t for t, w in zip(times, waits) if t >= 500_000_000)
+            and sum(waits) <= WAIT * sum(times),
             "a worker waited",
         )
-    again = bootstrap([int(r["baseline_ns"]) / int(r["candidate_ns"]) for r in rows])
-    require(all(stats[k] == v for k, v in again.items()), "summary")
+        spent += sum(times)
+    return spent
 
 
-def read(path, group):
-    files = load(path)
-    m = json.loads(files["manifest.json"])
-    model, threads = group.rsplit("-", 1)
-    check_build(m)
-    host(m, int(threads))
+def collect(path):
+    """The files of each round. A group that is one session has the empty name."""
+    if path.is_dir():
+        if (path / "manifest.json").exists():
+            return {"": load(path)}
+        return {d.name: load(d) for d in sorted(path.iterdir()) if d.name != "rejected"}
+    found = {}
+    if not path.exists():
+        return found
+    with tarfile.open(path, mode="r:gz") as source:
+        for item in source:
+            name, _, file = item.name.rpartition("/")
+            require(
+                item.isfile() and name_ok(file) and file not in found.get(name, {}),
+                f"{path}: unexpected {item.name}",
+            )
+            data = source.extractfile(item)
+            require(data is not None, f"{path}: cannot read {item.name}")
+            assert data is not None
+            found.setdefault(name, {})[file] = data.read()
+    return found
+
+
+def pack(rounds):
+    """One archive with a directory for each round"""
+    if set(rounds) == {""}:
+        return encode(rounds[""])
+    buf = io.BytesIO()
+    with tarfile.open(mode="w", fileobj=buf, format=tarfile.USTAR_FORMAT) as tar:
+        for name, files in sorted(rounds.items()):
+            for file, data in sorted(files.items()):
+                item = tarfile.TarInfo(f"{name}/{file}")
+                item.size = len(data)
+                tar.addfile(item, io.BytesIO(data))
+    return gzip.compress(buf.getvalue(), compresslevel=9, mtime=0)
+
+
+def read(rounds, group, session):
+    """The manifests and the statistics of a group, or nothing if a secondary group lacks a round."""
+    form = "whole" if set(rounds) == {""} else "rounds"
     require(
-        m["group"] == group and m["model_sha256"] == FILES[model][1], "another model"
+        (form == "whole") == ((session, group) in WHOLE), f"{group}: not in its form"
     )
-    require(m["plan"] == digest(repr(GROUPS[group]).encode()), "another plan")
-    require(REVISION and m["revision"].startswith(REVISION), "wrong revision")
-    names = [
-        (plan, cell, f"{group}-{cell}-{plan[0]}-vs-{NEW}")
-        for plan in GROUPS[group]
-        for cell in plan[1]
-    ]
-    require(set(m["runs"]) == {n for _, _, n in names}, "comparisons")
-    for plan, cell, name in names:
-        rows = list(csv.DictReader(io.StringIO(files[f"{name}.csv"].decode())))
-        comparison(group, plan, cell, m["runs"][name], rows)
-    return m
+    plans = [(plan, cell) for plan in GROUPS[group] for cell in plan[1]]
+    wanted = {r.name: r for r in schedule(group)} if form == "rounds" else {"": None}
+    require(set(rounds) <= set(wanted), f"{group}: a round that is not in the plan")
+    missing = [name for name in wanted if name not in rounds]
+    if missing and group in SECONDARY:
+        return None
+    require(not missing, f"{group}: rounds are missing: {' '.join(missing)}")
+    model, threads = group.rsplit("-", 1)
+    manifests, joined = [], {(plan[0], cell): [] for plan, cell in plans}
+    for name, item in wanted.items():
+        files = rounds[name]
+        where = f"{group} {name}".rstrip()
+        m = json.loads(files["manifest.json"])
+        check_build(m)
+        host(m, int(threads))
+        require(
+            m["group"] == group and m["model_sha256"] == FILES[model][1],
+            f"{where}: another model",
+        )
+        require(
+            m["plan"] == digest(repr(GROUPS[group]).encode()), f"{where}: another plan"
+        )
+        want = REVISIONS[form]
+        require(want and m["revision"].startswith(want), f"{where}: another revision")
+        here = plans
+        if item:
+            require(
+                m["round"] == name and m["blocks"] == list(item.blocks),
+                f"{where}: another round",
+            )
+            here = [(plan, cell) for plan, cell in plans if plan[0] == item.base]
+        runs = {f"{group}-{c}-{plan[0]}-vs-{NEW}": (plan[0], c) for plan, c in here}
+        require(
+            set(m["runs"]) == set(runs)
+            and set(files) == {"manifest.json", *(f"{n}.csv" for n in runs)},
+            f"{where}: comparisons",
+        )
+        arms = {(arm, c) for base, c in runs.values() for arm in (base, NEW)}
+        require(set(m["words"]) >= {f"{arm} {c}" for arm, c in arms}, f"{where}: words")
+        spent = {}
+        for run, key in runs.items():
+            rows = list(csv.DictReader(io.StringIO(files[f"{run}.csv"].decode())))
+            if item:
+                require(
+                    [r["block"] for r in rows] == list(item.blocks), f"{where}: blocks"
+                )
+            spent.setdefault(key[0], []).extend(rows)
+            joined[key] += rows
+        # A whole group checked the waits once for each baseline, and so does a round.
+        total = sum(waited(rows) for rows in spent.values())
+        require(total <= duration(m), f"{where}: more time than the session had")
+        manifests.append(m)
+    for m, after in pairwise(manifests):
+        require(m["utc_start"] < after["utc_start"], f"{group}: order of the rounds")
+    found = {
+        (plan[0], cell): comparison(group, plan, cell, joined[plan[0], cell])
+        for plan, cell in plans
+    }
+    if form == "whole":
+        for (base, cell), stats in found.items():
+            require(
+                manifests[0]["runs"][f"{group}-{cell}-{base}-vs-{NEW}"] == stats,
+                f"{group} {base} {cell}: summary",
+            )
+    return manifests, found
+
+
+def tries(found):
+    """Only a limit of the host, or the end of a hold, may lead to another try."""
+    old = re.compile(r"[\w. -]+: (a worker|workers) waited \d+ of \d+ ns")
+    count = Counter()
+    for r in found:
+        why = r["reason"]
+        require(
+            r["group"] in GROUPS
+            and (why == "cut off" or why.startswith(HOST) or old.fullmatch(why)),
+            f"a try was repeated for another reason: {r}",
+        )
+        count[r["session"], r["group"], "rounds" if r["round"] else "whole"] += 1
+    print(f"rejected: {sum(count.values())} tries")
+    for (s, group, form), n in sorted(count.items()):
+        kind = "of rounds" if form == "rounds" else "of the whole group"
+        print(f"  session {s} {group}: {n} {kind}")
 
 
 def shapes(path, programs):
@@ -171,33 +313,38 @@ def main():
     a = p.parse_args()
     if len(a.sessions) not in (0, 2) or (a.save and not a.sessions):
         p.error("give two directories")
-    found, words, builds, accepted = {}, {}, [], {}
+    found, words, manifests, accepted, archives = {}, {}, [], {}, {}
     for s in SESSIONS:
         for group in GROUPS:
             path = a.sessions[s - 1] / group if a.sessions else archive(group, s)
             if group in SECONDARY and not path.exists():
                 continue
+            files = collect(path)
+            if (result := read(files, group, s)) is None:
+                continue
             accepted.setdefault(group, []).append(s)
-            m = read(path, group)
-            builds.append(
-                {Path(k).parent.name: v["sha256"] for k, v in m["libraries"].items()}
-            )
-            for key, h in m["words"].items():
-                arm, cell = key.split()
-                # Clean arms: one set of words for all numbers of threads. The others: per number of threads.
-                where = group.rsplit("-", 1)[0] if ARMS[arm][2] else group
-                require(
-                    words.setdefault((where, arm, cell), h) == h,
-                    f"{group} {key}: other words",
-                )
-            for plan in GROUPS[group]:
-                for cell in plan[1]:
-                    found[group, cell, plan[0], s] = m["runs"][
-                        f"{group}-{cell}-{plan[0]}-vs-{NEW}"
-                    ]
+            archives[group, s] = files
+            manifests += result[0]
+            for m in result[0]:
+                for key, h in m["words"].items():
+                    agree(words, group, key, h)
+            for (base, cell), stats in result[1].items():
+                found[group, cell, base, s] = stats
+    builds = [timed(m) for m in manifests]
     require(
         all(b == builds[0] for b in builds), "the sessions differ in their programs"
     )
+    # A copy of a round under another name would have run at the same time.
+    manifests.sort(key=lambda m: m["utc_start"])
+    for m, after in pairwise(manifests):
+        require(m["utc_end"] <= after["utc_start"], "two sessions at the same time")
+    if a.sessions:
+        repeated = [
+            {"session": s} | r for s in SESSIONS for r in rejected(a.sessions[s - 1])
+        ]
+    else:
+        repeated = json.loads(REJECTED.read_text())
+    tries(repeated)
     shapes(a.grid, builds[0])
     for group in SECONDARY:
         n = len(accepted.get(group, []))
@@ -208,7 +355,8 @@ def main():
             )
     # The requests that stock answered with several numbers of threads, and how many got several answers
     stock = {}
-    for (group, arm, cell), h in words.items():
+    for (group, key), h in words.items():
+        arm, cell = key.split()
         if arm == "stock":
             stock.setdefault((group.rsplit("-", 1)[0], cell), []).append(h)
     several = [set(v) for v in stock.values() if len(v) > 1]
@@ -233,13 +381,12 @@ def main():
     require(not lost, f"slower than stock: {sorted(lost)}")
     require(found[low]["bootstrap_95"][0] > 0.95, "the primary claim fails")
     require(found[long]["bootstrap_95"][0] > 1.15, "the claim about long prompts fails")
-    if a.save and a.grid != GRID:
-        GRID.write_bytes(a.grid.read_bytes())
-    for s in SESSIONS if a.save else ():
-        for group, where in accepted.items():
-            if s in where:
-                files = load(a.sessions[s - 1] / group)
-                archive(group, s).write_bytes(encode(files))
+    if a.save:
+        if a.grid != GRID:
+            GRID.write_bytes(a.grid.read_bytes())
+        REJECTED.write_text(json.dumps(repeated, indent=1) + "\n")
+        for (group, s), files in archives.items():
+            archive(group, s).write_bytes(pack(files))
 
 
 if __name__ == "__main__":
