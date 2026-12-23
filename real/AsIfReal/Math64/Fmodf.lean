@@ -1,4 +1,5 @@
 import AsIf.Math64.Fmodf
+import AsIfReal.Math64.Convert
 import AsIfReal.Math64.Fmaf
 
 /-!
@@ -9,9 +10,6 @@ quotient that is rounded toward zero. It is a binary32 number, so the result is 
 namespace AsIfReal.Math64
 open AsIf AsIf.Grid AsIf.Math64 AsIf.EFT.Lane
 open AsIf.Math64.Widen (signed)
-
-/-- The integer between `0` and `r` that is nearest to `r`. -/
-noncomputable def truncate (r : ℝ) : ℤ := if 0 ≤ r then ⌊r⌋ else ⌈r⌉
 
 theorem truncate_neg (r : ℝ) : truncate (-r) = -truncate r := by
   unfold truncate

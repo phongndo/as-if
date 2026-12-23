@@ -1,5 +1,5 @@
 import AsIf.Math64.Round
-import AsIfReal.Math64.Ops
+import AsIfReal.Math64.Convert
 
 /-!
 The last step of the binary64 functions, over the reals. An interval around the result gives two
@@ -206,52 +206,23 @@ theorem mid_real {c : W64} (hc : c.toNat < 0x7ff0000000000000) :
 
 /-! From a double-double to the integer. -/
 
-theorem trunc_real {z : ℤ} {u : ℕ} (u0 : 0 < u) (fs : |(z:ℝ)/u| < 2^63) :
-    |((BitVec.ofInt 64 (z.tdiv u)).toInt : ℝ) - (z:ℝ)/u| < 1 ∧
-      |((BitVec.ofInt 64 (z.tdiv u)).toInt : ℝ)| ≤ |(z:ℝ)/u| := by
-  have ur : (0:ℝ) < u := by exact_mod_cast u0
-  have split : z.tdiv u * u + z.tmod u = z := Int.tdiv_mul_add_tmod z u
-  have small : |z.tmod u| < u := by
-    have := Int.tmod_lt_of_pos z (b := u) (by exact_mod_cast u0)
-    have := Int.lt_tmod_of_pos z (b := u) (by exact_mod_cast u0)
-    rw [abs_lt]; constructor <;> omega
-  have less : |z.tdiv u| * u ≤ |z| := by
-    have h : (z.tdiv u).natAbs * u ≤ z.natAbs := by
-      rw [Int.natAbs_tdiv, Int.natAbs_natCast]
-      exact Nat.div_mul_le_self _ _
-    rw [Int.abs_eq_natAbs, Int.abs_eq_natAbs]
-    exact_mod_cast h
-  have lessr : |((z.tdiv u : ℤ) : ℝ)| ≤ |(z:ℝ)/u| := by
-    rw [abs_div, abs_of_pos ur, le_div_iff₀ ur, ← Int.cast_abs, ← Int.cast_abs]
-    exact_mod_cast less
-  have fit : |z.tdiv u| < 2^63 := by
-    have := lessr.trans_lt fs
-    rw [← Int.cast_abs] at this
-    exact_mod_cast this
-  have e : (BitVec.ofInt 64 (z.tdiv u)).toInt = z.tdiv u := by
-    rw [abs_lt] at fit
-    rw [BitVec.toInt_ofInt, Int.bmod_def]
-    omega
-  rw [e]
-  refine ⟨?_, lessr⟩
-  have : ((z.tdiv u : ℤ) : ℝ) - (z:ℝ)/u = -((z.tmod u : ℤ) : ℝ)/u := by
-    rw [eq_div_iff ur.ne', sub_mul, div_mul_cancel₀ _ ur.ne']
-    have := congrArg (Int.cast (R := ℝ)) split
-    push_cast at this
-    linarith
-  rw [this, abs_div, abs_neg, abs_of_pos ur, div_lt_one ur, ← Int.cast_abs]
-  exact_mod_cast small
+theorem truncate_le (v : ℝ) : |((truncate v : ℤ) : ℝ)| ≤ |v| := by
+  unfold truncate
+  split_ifs with h
+  · have : (0:ℝ) ≤ (⌊v⌋ : ℤ) := by exact_mod_cast Int.floor_nonneg.mpr h
+    rw [abs_of_nonneg this, abs_of_nonneg h]
+    exact Int.floor_le v
+  · have h := (not_le.mp h).le
+    have : ((⌈v⌉ : ℤ) : ℝ) ≤ 0 := by exact_mod_cast Int.ceil_le.mpr (by simpa using h)
+    rw [abs_of_nonpos this, abs_of_nonpos h]
+    exact neg_le_neg (Int.le_ceil v)
 
 /-- The conversion to `int64_t` drops the fraction. -/
 theorem d2i64_real {s : W64} (fs : |real64 s| < 2^63) :
     |((d2i64 s).toInt : ℝ) - real64 s| < 1 ∧ |((d2i64 s).toInt : ℝ)| ≤ |real64 s| := by
-  have r : real64 s = (Float64.val s : ℝ)/(2^1074 : ℕ) := by
-    unfold real64; rw [Nat.cast_pow, Nat.cast_ofNat]
-  have t : d2i64 s = BitVec.ofInt 64 ((Float64.val s).tdiv (2^1074 : ℕ)) := by
-    unfold d2i64; rw [Nat.cast_pow, Nat.cast_ofNat]
-  rw [r] at fs ⊢
-  rw [t]
-  exact trunc_real (Nat.pow_pos (by decide)) fs
+  have t := abs_lt.mp ((truncate_le (real64 s)).trans_lt fs)
+  rw [d2i64_spec (by exact_mod_cast t.1.le) (by exact_mod_cast t.2)]
+  exact ⟨by rw [abs_sub_comm]; exact truncate_near _, truncate_le _⟩
 
 /-- A positive normal number, from the fields of its word. -/
 theorem real64_normal {w : W64} (h : w.toNat < 2^63) (hb : 1 ≤ w.toNat/2^52) :
