@@ -27,6 +27,16 @@ LAYOUTS = ("", "-alt")
 ARMS = ("stock", "lanes", "register", "both")
 PAIRS = (("stock", "lanes"), ("register", "both"))
 PARTS = {"calls": 6, "programs": 6}
+# glibc gives freed memory back to the kernel, and how often depends on the arrays that a process
+# had before. Then a call faults its pages in again, which can take as long as the call itself.
+# With these limits a worker takes all arrays from its heap and keeps them.
+MEMORY = {
+    "MALLOC_MMAP_THRESHOLD_": str(1 << 30),
+    "MALLOC_TRIM_THRESHOLD_": str(1 << 32),
+}
+# An arm may have more than FAULTS page faults in at most FEW of the 30 blocks of a comparison
+FAULTS, FEW = 64, 3
+NEW_PAGES = "cumsum-new-1500x2000"  # faults on purpose
 # The calls that worker.py defines
 WIDE = ["1000x32", "1000x1000", "1500x2000"]
 SUITES = {
@@ -99,6 +109,7 @@ def environment(site):
         "PYTHONDONTWRITEBYTECODE": "1",
         "OPENBLAS_NUM_THREADS": "1",
         "PATH": "/nonexistent",
+        **MEMORY,
     }
 
 
@@ -146,10 +157,23 @@ class Worker:
         elapsed, wait, size, words = line.split()
         return int(elapsed), int(wait), int(size), words.encode()
 
+    def faults(self):
+        """Page faults of the process until now."""
+        stat = Path(f"/proc/{self.process.pid}/stat").read_text()
+        fields = stat.rsplit(")", 1)[1].split()
+        return int(fields[7]) + int(fields[9])
+
     def close(self):
         self.process.stdin.close()
         if self.process.wait(timeout=60):
             raise ValueError("a worker failed")
+
+
+def settled(name, faults):
+    """Whether both arms kept their memory through the blocks of a comparison."""
+    return name == NEW_PAGES or all(
+        sum(n > FAULTS for n in blocks) <= FEW for blocks in faults.values()
+    )
 
 
 def compare(session, watch, calls, arms, label, seed):
@@ -158,17 +182,26 @@ def compare(session, watch, calls, arms, label, seed):
         *_, size, want = arms["stock"].call(name, seed)
         source = digest(f"{name} {seed}".encode() + WORKER.read_bytes())
         for base, new in PAIRS:
+            faults = {base: [], new: []}
 
-            def measure(arm, repeats, name=name):
+            def measure(arm, repeats, name=name, faults=faults):
+                before = arms[arm].faults()
                 elapsed, wait, _, out.view[:] = arms[arm].call(name, seed, repeats)
+                faults[arm].append(arms[arm].faults() - before)
                 if watch:
                     watch.sample(elapsed, wait)
                 return elapsed
 
             if session:
-                session.pair(
+                stats = session.pair(
                     label, seed, name, source, want, out, base, new, measure, units=size
                 )
+                # The blocks come last, after the calls that check and warm up
+                blocks = 9 if session.exploratory else 30
+                stats["faults"] = {arm: n[-blocks:] for arm, n in faults.items()}
+                session.save()
+                if not settled(name, stats["faults"]):
+                    raise ValueError(f"{label} {name} seed {seed}: {stats['faults']}")
                 continue
             for arm in (base, new):
                 measure(arm, 1)
@@ -232,6 +265,7 @@ def main():
             session.metadata.update(
                 python=python,
                 build=build,
+                memory=MEMORY,
                 artifacts={str(WORKER): digest(WORKER.read_bytes())},
             )
         drive(session, watch, todo, arms)

@@ -10,6 +10,7 @@ from accumulate import (
     ARMS,
     FILES,
     LAYOUTS,
+    MEMORY,
     PAIRS,
     PARTS,
     SEEDS,
@@ -17,6 +18,7 @@ from accumulate import (
     SUITES,
     WORKER,
     plan,
+    settled,
 )
 from parts import load_parts
 from record import require
@@ -24,7 +26,18 @@ from trial import digest, wait_ok
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "TODO"  # set by the lead when both sessions are archived
+# The suites have a revision each, see "What changed" in the plan
+REVISIONS = {"calls": "6e54154d65c857936548b138b904382d73900223", "programs": "pending"}
+# Sessions that blocked: suite, revision, and the comparisons with a blocking loss. They ran with
+# glibc's defaults and hold no page faults.
+BLOCKED = {
+    "first-programs": (
+        "programs",
+        "6e54154d65c857936548b138b904382d73900223",
+        [("sauvola-720p", ("stock", "lanes"))],
+    )
+}
+DEFAULTS = {"calls", *BLOCKED}  # sessions with glibc's own limits
 PRIMARY = [
     "cumsum-1000x100",
     "cumsum-1000x1000",
@@ -75,14 +88,30 @@ def judge(name, rows):
     return "accident" if any(lost) else ""
 
 
-def sessions(suite):
+def sessions(name):
     """The parts of both sessions, and how many were excluded for their host."""
     for cpu in CPUS:
-        parts, excluded = load_parts(ROOT / f"accumulate-{suite}-{cpu}.tar.gz")
+        parts, excluded = load_parts(ROOT / f"accumulate-{name}-{cpu}.tar.gz")
         yield cpu, parts, len(excluded)
 
 
-def read(suite, found, revision):
+def memory(m, defaults):
+    """The workers kept their memory, or ran with glibc's defaults before that was a rule."""
+    if defaults:
+        require("memory" not in m, "limits of the allocator")
+        return
+    require(m.get("memory") == MEMORY, "limits of the allocator")
+    for key, s in m["runs"].items():
+        _, name, pair, _ = split(key)
+        require(
+            list(s["faults"]) == list(pair)
+            and all(len(blocks) == 30 for blocks in s["faults"].values()),
+            f"{key}: page faults of each block",
+        )
+        require(settled(name, s["faults"]), f"{key}: too many page faults")
+
+
+def read(suite, found, revision, defaults=False):
     """The build and the cells of each comparison."""
     outputs, builds, cells = {}, [], defaultdict(list)
     for cpu, parts, _ in found:
@@ -93,6 +122,7 @@ def read(suite, found, revision):
             require(m["revision"].startswith(revision), "wrong revision")
             require(m["schedstat"] == "thread-self", "scheduler counters")
             require(wait_ok(m["workers"]), "the workers waited for the CPU")
+            memory(m, defaults)
             runs = [split(key) for key in m["runs"]]
             require(runs == list(schedule(plan(suite, part))), "comparisons or order")
             for (_, name, pair, seed), s in zip(runs, m["runs"].values(), strict=True):
@@ -135,6 +165,24 @@ def committed(root, artifacts, stamp):
         require(timed == now, f"{path} is not what was timed")
 
 
+def blocked(turn):
+    """Sessions that blocked their plan: the loss, and the gains with glibc's defaults."""
+    suite, revision, losses = BLOCKED[turn]
+    built, cells = read(suite, list(sessions(turn)), revision, defaults=True)
+    found = [key for key, rows in cells.items() if judge(key[0], rows) == "BLOCKS"]
+    require(found == losses, f"{turn}: blocking losses {found}")
+    print(f"{turn} at {revision[:8]}: blocked by {found}")
+    for name, pair in ((name, pair) for name, _ in losses for pair in PAIRS):
+        rows = cells[name, pair]
+        gains = [
+            f"seed {seed} {low:.2f}-{high:.2f}"
+            for seed in SEEDS
+            for low, high in [span([r for r in rows if r["seed"] == seed], FIELDS[2])]
+        ]
+        print(f"{name} against {pair[0]} with glibc's defaults: {', '.join(gains)}")
+    return built
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
@@ -142,7 +190,8 @@ def main():
     builds, results = [], {}
     for suite in SUITES:
         found = list(sessions(suite))
-        built, cells = read(suite, found, REVISION)
+        revision = REVISIONS[suite]
+        built, cells = read(suite, found, revision, suite in DEFAULTS)
         builds.append(built)
         results |= cells
         lost, accidents = [], []
@@ -158,12 +207,13 @@ def main():
                     f"{gain[0]:8.2f}-{gain[1]:<8.2f}{mark}"
                 )
         print(
-            f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired "
+            f"{suite} at {revision[:8]}: {sum(map(len, cells.values()))} runs of 30 paired "
             f"blocks, {len(cells)} comparisons, {len(lost)} blocking losses, "
             f"accidents {accidents}, {sum(n for *_, n in found)} parts repeated"
         )
         require(not lost, f"blocking losses {lost}")
-    require(builds[0] == builds[1], "both suites time one build")
+    builds += map(blocked, BLOCKED)
+    require(all(b == builds[0] for b in builds), "all sessions time one build")
     _, artifacts, stamp = builds[0][0]
     committed(ROOT.parent.parent, artifacts, stamp)
     for name in PRIMARY:

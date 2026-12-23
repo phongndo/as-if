@@ -1,6 +1,8 @@
 """The driver of the NumPy accumulate sessions, their parts, their reader and its loss rule."""
 
 import copy
+import mmap
+import os
 import shutil
 import tempfile
 import unittest
@@ -9,7 +11,18 @@ from unittest import mock
 
 import accumulate
 import accumulate_evidence as reader
-from accumulate import ARMS, LAYOUTS, PAIRS, PARTS, SEEDS, SUITES, plan
+from accumulate import (
+    ARMS,
+    FAULTS,
+    FEW,
+    LAYOUTS,
+    MEMORY,
+    PAIRS,
+    PARTS,
+    SEEDS,
+    SUITES,
+    plan,
+)
 from trial import digest
 
 
@@ -18,8 +31,14 @@ def driven(todo):
     names = []
 
     class Session:
+        exploratory = False
+
         def pair(self, label, seed, name, _in, _want, _out, base, new, _f, *, units):
             names.append(f"{label}-{name}-{base}-vs-{new}-s{seed}")
+            return {}
+
+        def save(self):
+            pass
 
     arm = mock.MagicMock()
     arm.call.return_value = 1, 0, 1, b"0" * 64
@@ -52,8 +71,13 @@ def session(suite, cpu=11):
                     for alt, _ in todo
                     for s in SEEDS
                 },
+                "memory": dict(MEMORY),
                 "runs": {
-                    name: {"output_sha256": "o", "input_sha256": "i"}
+                    name: {
+                        "output_sha256": "o",
+                        "input_sha256": "i",
+                        "faults": {arm: [0] * 30 for arm in reader.split(name)[2]},
+                    }
                     for name in driven(todo)
                 },
             }
@@ -107,6 +131,24 @@ class Accumulate(unittest.TestCase):
         def waited(parts):
             parts[1]["workers"]["wait_ns"] = 11
 
+        def defaults(parts):
+            del parts[0]["memory"]
+
+        def other_limits(parts):
+            parts[0]["memory"] = MEMORY | {"MALLOC_TRIM_THRESHOLD_": "131072"}
+
+        def first(parts):
+            return next(iter(parts[0]["runs"].values()))["faults"]
+
+        def uncounted(parts):
+            first(parts)["lanes"].pop()
+
+        def one_arm(parts):
+            del first(parts)["stock"]
+
+        def moving_heap(parts):
+            first(parts)["lanes"][::2] = [7596] * 15
+
         for suite, calls in SUITES.items():
             good = [session(suite), session(suite, 14)]
             _, cells = reader.read(suite, good, "abc")
@@ -122,6 +164,11 @@ class Accumulate(unittest.TestCase):
                 (stale, "not those of the build"),
                 (other_bits, "outputs"),
                 (waited, "waited"),
+                (defaults, "limits of the allocator"),
+                (other_limits, "limits of the allocator"),
+                (uncounted, "page faults of each block"),
+                (one_arm, "page faults of each block"),
+                (moving_heap, "too many page faults"),
             ):
                 bad = copy.deepcopy(good)
                 for _, parts, _ in bad:  # both, so that they still agree
@@ -136,6 +183,125 @@ class Accumulate(unittest.TestCase):
                 m["python"] = ["4"]
             with self.assertRaisesRegex(ValueError, "sessions differ"):
                 reader.read(suite, bad, "abc")
+
+    def test_sessions_with_the_defaults_hold_no_faults(self):
+        old = session("programs")
+        for m in old[1]:
+            del m["memory"]
+            for s in m["runs"].values():
+                del s["faults"]
+        reader.read("programs", [old], "abc", defaults=True)
+        with self.assertRaisesRegex(ValueError, "limits of the allocator"):
+            reader.read("programs", [session("programs")], "abc", defaults=True)
+
+    def test_arms_must_keep_their_memory(self):
+        still, moving = [0] * 30, [7596, 0, 9265] * 10
+        for one, other, want in (
+            (still, still, True),
+            ([FAULTS] * 30, still, True),
+            ([7596] * FEW + [0] * (30 - FEW), still, True),
+            ([FAULTS + 1] * (FEW + 1) + [0] * (29 - FEW), still, False),
+            (moving, still, False),
+            (still, moving, False),
+            (moving, moving, False),  # no difference, but the cost of a fault varies
+        ):
+            faults = {"stock": one, "lanes": other}
+            self.assertEqual(accumulate.settled("sauvola-720p", faults), want)
+        new = {"stock": [5860] * 30, "lanes": [5860] * 30}
+        self.assertTrue(accumulate.settled(accumulate.NEW_PAGES, new))
+        self.assertIn(accumulate.NEW_PAGES, SUITES["calls"])
+
+    def test_the_driver_counts_the_faults_of_the_blocks(self):
+        class Arm:
+            """A worker whose calls fault by turns, after more in the calls that warm up"""
+
+            def __init__(self, faults):
+                self.now, self.all, self.turn = 0, faults, 0
+
+            def faults(self):
+                return self.now
+
+            def call(self, *_):
+                self.now += (
+                    self.all[self.turn % len(self.all)] if self.turn > 3 else 9000
+                )
+                self.turn += 1
+                return 1, 0, 1, b"0" * 64
+
+        class Session:
+            exploratory, saved = False, 0
+
+            def pair(self, *args, units):
+                *_, base, new, measure = args
+                for _ in range(4 + 30):
+                    for arm in base, new:
+                        measure(arm, 1)
+                self.stats = {}
+                return self.stats
+
+            def save(self):
+                self.saved += 1
+
+        for lanes, refused in (([2], False), ([7596, 0], True)):
+            arms = {a: Arm(lanes if a == "lanes" else [1]) for a in ARMS}
+            arms["stock"].turn = 1  # its first call makes the expected result
+            s = Session()
+            with (
+                self.subTest(lanes=lanes),
+                mock.patch.object(accumulate, "WORKER", Path(__file__)),
+                mock.patch.object(accumulate, "PAIRS", PAIRS[:1]),
+            ):
+                call = s, None, ["sauvola-720p"], arms, "x", 11
+                if refused:
+                    with self.assertRaisesRegex(ValueError, "7596"):
+                        accumulate.compare(*call)
+                else:
+                    accumulate.compare(*call)
+                want = {"stock": [1] * 30, "lanes": (lanes * 30)[:30]}
+                self.assertEqual(s.stats["faults"], want)
+                self.assertEqual(s.saved, 1)
+
+    def test_faults_come_from_the_kernel(self):
+        worker = accumulate.Worker.__new__(accumulate.Worker)
+        worker.process = mock.MagicMock(pid=os.getpid())
+        before = worker.faults()
+        with mmap.mmap(-1, 64 * mmap.PAGESIZE) as pages:
+            for i in range(64):
+                pages[i * mmap.PAGESIZE] = 1
+        self.assertGreaterEqual(worker.faults() - before, 4)
+
+    def test_every_worker_gets_the_limits(self):
+        self.assertEqual(
+            accumulate.environment(Path()) | MEMORY, accumulate.environment(Path())
+        )
+
+    def test_the_first_program_sessions_blocked(self):
+        rows = [
+            {"median_speedup": x, "seed": s, "bootstrap_95": [x, x]}
+            for x, s in zip([1.3, 1.1, 0.6, 1.3, 1.3, 0.9] * 2, SEEDS * 4, strict=True)
+        ]
+        good = [r | {"median_speedup": 1.2} for r in rows]
+        cells = {(n, p): good for n in SUITES["programs"] for p in PAIRS}
+        lost = cells | {("sauvola-720p", PAIRS[0]): rows}
+        for found, why in (
+            (lost, None),
+            (cells, "blocking"),
+            (dict.fromkeys(cells, rows), "blocking"),
+        ):
+            with (
+                mock.patch.object(reader, "sessions", lambda _: []),
+                mock.patch.object(
+                    reader, "read", lambda *_, found=found, **__: ("built", found)
+                ),
+                mock.patch.object(reader, "print", create=True) as shown,
+            ):
+                if why:
+                    self.assertRaisesRegex(
+                        ValueError, why, reader.blocked, "first-programs"
+                    )
+                    continue
+                self.assertEqual(reader.blocked("first-programs"), "built")
+                self.assertIn("seed 47 0.60-0.90", str(shown.mock_calls))
 
     def test_two_losses_in_one_session_block(self):
         for lost, want in (
