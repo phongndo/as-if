@@ -10,8 +10,15 @@ neither overflow nor lose bits below 2**-1074.
 
 from fractions import Fraction
 from itertools import chain
-from math import fma, fsum  # ty: ignore[missing-module-member]
+from math import fsum
 from operator import mul
+
+try:
+    from math import fma  # ty: ignore[missing-module-member]
+except ImportError:  # Python 3.12, where the tests of the reader import the driver
+
+    def fma(x, y, z):
+        raise NotImplementedError("math.fma needs Python 3.13")
 
 
 def exact(*parts):
