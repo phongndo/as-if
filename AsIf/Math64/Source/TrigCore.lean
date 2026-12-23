@@ -1,0 +1,178 @@
+import AsIf.Math64.C
+import AsIf.Math64.Source.Round
+import AsIf.Math64.Source.TrigSide
+
+/-! Written by `tests/oracle/lean_core64.py` from `kernels/math64/trig_core.h`.
+Do not edit. -/
+
+set_option linter.unusedVariables false
+
+namespace AsIf.Math64
+
+def ASIF_M64_SINE : List (List W64) := [[0x0000000000000000#64, 0x0000000000000000#64],
+  [0x3f7921f0fe670071#64, 0x3bfab967fe6b7a9b#64], [0x3f8921d1fcdec784#64, 0x3c29878ebe836d9d#64],
+  [0x3f92d936bbe30efd#64, 0x3c2b5f91ee371d64#64], [0x3f992155f7a3667e#64, 0xbbfb1d63091a0130#64],
+  [0x3f9f693731d1cf01#64, 0xbbd3fe9bc66286c7#64], [0x3fa2d865759455cd#64, 0x3c2686f65ba93ac0#64],
+  [0x3fa5fc00d290cd43#64, 0x3c4a2669a693a8e1#64], [0x3fa91f65f10dd814#64, 0xbc2912bd0d569a90#64],
+  [0x3fac428d12c0d7e3#64, 0xbc389bc74b58c513#64], [0x3faf656e79f820e0#64, 0xbc22e1ebe392bffe#64],
+  [0x3fb1440134d709b3#64, 0xbc5fec446daea6ad#64], [0x3fb2d52092ce19f6#64, 0xbc49a088a8bf6b2c#64],
+  [0x3fb4661179272096#64, 0xbc54b109f2406c4c#64], [0x3fb5f6d00a9aa419#64, 0xbc4f4022d03f6c9a#64],
+  [0x3fb787586a5d5b21#64, 0x3c55f7589f083399#64], [0x3fb917a6bc29b42c#64, 0xbc3e2718d26ed688#64],
+  [0x3fbaa7b724495c03#64, 0x3c5e5399ba0967b8#64], [0x3fbc3785c79ec2d5#64, 0xbc24f39df133fb21#64],
+  [0x3fbdc70ecbae9fc9#64, 0x3c32fda2d73295ee#64], [0x3fbf564e56a9730e#64, 0x3c4a2704729ae56d#64],
+  [0x3fc072a047ba831d#64, 0x3c519db1f70118ca#64], [0x3fc139f0cedaf577#64, 0xbc6523434d1b3cfa#64],
+  [0x3fc20116d4ec7bcf#64, 0xbc6242c8e1053452#64], [0x3fc2c8106e8e613a#64, 0x3c513000a89a11e0#64],
+  [0x3fc38edbb0cd8d14#64, 0xbc6198c21fbf7718#64], [0x3fc45576b1293e5a#64, 0xbc5285a24119f7b1#64],
+  [0x3fc51bdf8597c5f2#64, 0xbc29f9976af04aa5#64], [0x3fc5e214448b3fc6#64, 0x3c6531ff779ddac6#64],
+  [0x3fc6a81304f64ab2#64, 0x3c5f0cd73fb5d8d4#64], [0x3fc76dd9de50bf31#64, 0x3c61d5eeec501b2f#64],
+  [0x3fc83366e89c64c6#64, 0xbc6192952df10db8#64], [0x3fc8f8b83c69a60b#64, 0xbc626d19b9ff8d82#64],
+  [0x3fc9bdcbf2dc4366#64, 0x3c69632d189956fe#64], [0x3fca82a025b00451#64, 0xbc687905ffd084ad#64],
+  [0x3fcb4732ef3d6722#64, 0x3c6bbe5d5d75cbd8#64], [0x3fcc0b826a7e4f63#64, 0xbc1af1439e521935#64],
+  [0x3fcccf8cb312b286#64, 0x3c52382b0aecadf8#64], [0x3fcd934fe5454311#64, 0x3c675b92277107ad#64],
+  [0x3fce56ca1e101a1b#64, 0x3c646ac3f9fd0227#64], [0x3fcf19f97b215f1b#64, 0xbc642deef11da2c4#64],
+  [0x3fcfdcdc1adfedf9#64, 0xbc62dba4580ed7bb#64], [0x3fd04fb80e37fdae#64, 0xbc0412cdb72583cc#64],
+  [0x3fd0b0d9cfdbdb90#64, 0x3c53b3a7b8d1200d#64], [0x3fd111d262b1f677#64, 0x3c7824c20ab7aa9a#64],
+  [0x3fd172a0d7765177#64, 0x3c622575f33366be#64], [0x3fd1d3443f4cdb3e#64, 0xbc6720d41c13519e#64],
+  [0x3fd233bbabc3bb71#64, 0x3c799b04e23259ef#64], [0x3fd294062ed59f06#64, 0xbc75d28da2c4612d#64],
+  [0x3fd2f422daec0387#64, 0xbc77501ba473da6f#64], [0x3fd35410c2e18152#64, 0xbc73cb002f96e062#64],
+  [0x3fd3b3cefa0414b7#64, 0x3c7f36dc4a9c2294#64], [0x3fd4135c94176601#64, 0x3c70c97c4afa2518#64],
+  [0x3fd472b8a5571054#64, 0xbc701ea0fe4dff23#64], [0x3fd4d1e24278e76a#64, 0x3c62417218792858#64],
+  [0x3fd530d880af3c24#64, 0xbc7fab8e2103fbd6#64], [0x3fd58f9a75ab1fdd#64, 0xbc1efdc0d58cf620#64],
+  [0x3fd5ee27379ea693#64, 0x3c7634ff2fa75245#64], [0x3fd64c7ddd3f27c6#64, 0x3c510d2b4a664121#64],
+  [0x3fd6aa9d7dc77e17#64, 0xbc738b470592c7b3#64], [0x3fd7088530fa459f#64, 0xbc744b19e0864c5d#64],
+  [0x3fd766340f2418f6#64, 0x3c72b2adc9041b2c#64], [0x3fd7c3a9311dcce7#64, 0x3c19a3f21ef3e8d9#64],
+  [0x3fd820e3b04eaac4#64, 0xbc492379eb01c6b6#64], [0x3fd87de2a6aea963#64, 0xbc672cedd3d5a610#64],
+  [0x3fd8daa52ec8a4b0#64, 0xbc672eb2db8c621e#64], [0x3fd9372a63bc93d7#64, 0x3c6684319e5ad5b1#64],
+  [0x3fd993716141bdff#64, 0xbc715e8cce261c55#64], [0x3fd9ef7943a8ed8a#64, 0x3c66da81290bdbab#64],
+  [0x3fda4b4127dea1e5#64, 0xbc7bec6f01bc22f1#64], [0x3fdaa6c82b6d3fca#64, 0xbc7d5f106ee5ccf7#64],
+  [0x3fdb020d6c7f4009#64, 0x3c5414ae7e555208#64], [0x3fdb5d1009e15cc0#64, 0x3c65b362cb974183#64],
+  [0x3fdbb7cf2304bd01#64, 0x3c69e1a5bd9269d4#64], [0x3fdc1249d8011ee7#64, 0xbc7813aabb515206#64],
+  [0x3fdc6c7f4997000b#64, 0xbc7bec2669c68e74#64], [0x3fdcc66e9931c45e#64, 0x3c56850e59c37f8f#64],
+  [0x3fdd2016e8e9db5b#64, 0xbc6c8bce9d93efb8#64], [0x3fdd79775b86e389#64, 0x3c7550ec87bc0575#64],
+  [0x3fddd28f1481cc58#64, 0xbc4e7576fa6c944e#64], [0x3fde2b5d3806f63b#64, 0x3c5e0d891d3c6841#64],
+  [0x3fde83e0eaf85114#64, 0xbc67bc380ef24ba7#64], [0x3fdedc1952ef78d6#64, 0xbc7dd0f7c33edee6#64],
+  [0x3fdf3405963fd067#64, 0x3c706846d44a238f#64], [0x3fdf8ba4dbf89aba#64, 0xbc32ec1fc1b776b8#64],
+  [0x3fdfe2f64be71210#64, 0xbc7297ab1ca2d7db#64], [0x3fe01cfc874c3eb7#64, 0xbc734a35e7c2368c#64],
+  [0x3fe0485626ae221a#64, 0x3c8b937d9091ff70#64], [0x3fe073879922ffee#64, 0xbc8a5a014347406c#64],
+  [0x3fe09e907417c5e1#64, 0xbc8fe573741a9bd4#64], [0x3fe0c9704d5d898f#64, 0xbc88d3d7de6ee9b2#64],
+  [0x3fe0f426bb2a8e7e#64, 0xbc8bb58fb774f8ee#64], [0x3fe11eb3541b4b23#64, 0xbc8ef23b69abe4f1#64],
+  [0x3fe14915af336ceb#64, 0x3c7f3660558a0213#64], [0x3fe1734d63dedb49#64, 0xbc87eef2ccc50575#64],
+  [0x3fe19d5a09f2b9b8#64, 0xbc633656c68a1d4a#64], [0x3fe1c73b39ae68c8#64, 0x3c8b25dd267f6600#64],
+  [0x3fe1f0f08bbc861b#64, 0xbc610d9dcafb74cb#64], [0x3fe21a799933eb59#64, 0xbc83a7b177c68fb2#64],
+  [0x3fe243d5fb98ac1f#64, 0x3c7c533d0a284a8d#64], [0x3fe26d054cdd12df#64, 0xbc85da743ef3770c#64],
+  [0x3fe2960727629ca8#64, 0x3c756d6c7af02d5c#64], [0x3fe2bedb25faf3ea#64, 0xbc514981c796ee46#64],
+  [0x3fe2e780e3e8ea17#64, 0xbc8b19fafe36587a#64], [0x3fe30ff7fce17035#64, 0xbc6efcc626f74a6f#64],
+  [0x3fe338400d0c8e57#64, 0xbc8abf2a5e95e6e5#64], [0x3fe36058b10659f3#64, 0xbc81fcb3a35857e7#64],
+  [0x3fe3884185dfeb22#64, 0xbc7a038026abe6b2#64], [0x3fe3affa292050b9#64, 0x3c7e3e25e3954964#64],
+  [0x3fe3d78238c58344#64, 0xbc80219f5f0f79ce#64], [0x3fe3fed9534556d4#64, 0x3c836916608c5061#64],
+  [0x3fe425ff178e6bb1#64, 0x3c87b38d675140ca#64], [0x3fe44cf325091dd6#64, 0x3c68076a2cfdc6b3#64],
+  [0x3fe473b51b987347#64, 0x3c6ca1953514e41b#64], [0x3fe49a449b9b0939#64, 0xbc827ee16d719b94#64],
+  [0x3fe4c0a145ec0004#64, 0x3c52630cfafceaa1#64], [0x3fe4e6cabbe3e5e9#64, 0x3c63c293edceb327#64],
+  [0x3fe50cc09f59a09b#64, 0x3c7693463a2c2e6f#64], [0x3fe5328292a35596#64, 0xbc7a12eb89da0257#64],
+  [0x3fe5581038975137#64, 0x3c84570d9efe26df#64], [0x3fe57d69348ceca0#64, 0xbc875720992bfbb2#64],
+  [0x3fe5a28d2a5d7250#64, 0x3c857a25f8b13430#64], [0x3fe5c77bbe65018c#64, 0x3c8069ea9c0bc32a#64],
+  [0x3fe5ec3495837074#64, 0x3c7dea89a9b8f727#64], [0x3fe610b7551d2cdf#64, 0xbc7251b352ff2a37#64],
+  [0x3fe63503a31c1be9#64, 0x3c61248f09e6587c#64], [0x3fe6591925f0783d#64, 0x3c8c3d64fbf5de23#64],
+  [0x3fe67cf78491af10#64, 0x3c4750ab23477b61#64], [0x3fe6a09e667f3bcd#64, 0xbc8bdd3413b26456#64],
+  [0x3fe6c40d73c18275#64, 0x3c625d4f802be257#64], [0x3fe6e74454eaa8af#64, 0xbc8dbc03c84e226e#64],
+  [0x3fe70a42b3176d7a#64, 0xbc7d9e3fbe2e15a0#64], [0x3fe72d0837efff96#64, 0x3c80d4ef0f1d915c#64],
+  [0x3fe74f948da8d28d#64, 0x3c019900a3b9a3a2#64], [0x3fe771e75f037261#64, 0x3c75cfce8d84068f#64],
+  [0x3fe79400574f55e5#64, 0xbc80adadbdb4c65a#64], [0x3fe7b5df226aafaf#64, 0xbc70f537acdf0ad7#64],
+  [0x3fe7d7836cc33db2#64, 0x3c7162715ef03f85#64], [0x3fe7f8ece3571771#64, 0xbc89c8d8ce93c917#64],
+  [0x3fe81a1b33b57acc#64, 0xbc85dea12d66bb66#64], [0x3fe83b0e0bff976e#64, 0xbc76f420f8ea3475#64],
+  [0x3fe85bc51ae958cc#64, 0x3c845ba6478086cc#64], [0x3fe87c400fba2ebf#64, 0xbc82dabc0c3f64cd#64],
+  [0x3fe89c7e9a4dd4aa#64, 0x3c8db6ea04a8678f#64], [0x3fe8bc806b151741#64, 0xbc82c5e12ed1336d#64],
+  [0x3fe8dc45331698cc#64, 0x3c61d9fcd83634d7#64], [0x3fe8fbcca3ef940d#64, 0xbc66dfa99c86f2f1#64],
+  [0x3fe91b166fd49da2#64, 0xbc63be953a7fe996#64], [0x3fe93a22499263fb#64, 0x3c83d419a920df0b#64],
+  [0x3fe958efe48e6dd7#64, 0xbc8561335da0f4e7#64], [0x3fe9777ef4c7d742#64, 0xbc815479a240665e#64],
+  [0x3fe995cf2ed80d22#64, 0x3c77783e907fbd7b#64], [0x3fe9b3e047f38741#64, 0xbc830ee286712474#64],
+  [0x3fe9d1b1f5ea80d5#64, 0x3c8c5fadd5ffb36f#64], [0x3fe9ef43ef29af94#64, 0x3c7b1dfcb60445c2#64],
+  [0x3fea0c95eabaf937#64, 0xbc8e0ca3acbd049a#64], [0x3fea29a7a0462782#64, 0xbc7128bb015df175#64],
+  [0x3fea4678c8119ac8#64, 0x3c81b4c0dd3f212a#64], [0x3fea63091b02fae2#64, 0xbc7e911152248d10#64],
+  [0x3fea7f58529fe69d#64, 0xbc897a441584a179#64], [0x3fea9b66290ea1a3#64, 0x3c39f630e8b6dac8#64],
+  [0x3feab7325916c0d4#64, 0x3c8a8b8c85baaa9b#64], [0x3fead2bc9e21d511#64, 0xbc847fbe07bea548#64],
+  [0x3feaee04b43c1474#64, 0xbc83a79a438bf8cc#64], [0x3feb090a58150200#64, 0xbc8926da300ffcce#64],
+  [0x3feb23cd470013b4#64, 0x3c75a1bb35ad6d2e#64], [0x3feb3e4d3ef55712#64, 0xbc8eb6b8bf11a493#64],
+  [0x3feb5889fe921405#64, 0xbc6df49b307c8602#64], [0x3feb728345196e3e#64, 0xbc8bc69f324e6d61#64],
+  [0x3feb8c38d27504e9#64, 0xbc81529abff40e45#64], [0x3feba5aa673590d2#64, 0x3c87ea4e370753b6#64],
+  [0x3febbed7c49380ea#64, 0x3c4beacbd88500b4#64], [0x3febd7c0ac6f952a#64, 0xbc8825a732ac700a#64],
+  [0x3febf064e15377dd#64, 0x3c62156026a1e028#64], [0x3fec08c426725549#64, 0x3c5b157fd80e2946#64],
+  [0x3fec20de3fa971b0#64, 0xbc8b4ca2bab1322c#64], [0x3fec38b2f180bdb1#64, 0xbc76e0b1757c8d07#64],
+  [0x3fec5042012b6907#64, 0xbc65c058dd8eaba5#64], [0x3fec678b3488739b#64, 0x3c6d86cac7c5ff5b#64],
+  [0x3fec7e8e52233cf3#64, 0x3c6b2ad324aa35c1#64], [0x3fec954b213411f5#64, 0xbc52fb761e946603#64],
+  [0x3fecabc169a0b900#64, 0x3c8c42d3e10851d1#64], [0x3fecc1f0f3fcfc5c#64, 0x3c7e57613b68f6ab#64],
+  [0x3fecd7d9898b32f6#64, 0xbc6f2fa062496738#64], [0x3feced7af43cc773#64, 0xbc5e7b6bb5ab58ae#64],
+  [0x3fed02d4feb2bd92#64, 0x3c8195ff41bc55fe#64], [0x3fed17e7743e35dc#64, 0xbc5101da3540130a#64],
+  [0x3fed2cb220e0ef9f#64, 0xbc7f07656d4e6652#64], [0x3fed4134d14dc93a#64, 0xbc84ef5295d25af2#64],
+  [0x3fed556f52e93eb1#64, 0xbc880ed9233a9630#64], [0x3fed696173c9e68b#64, 0xbc7e8c61c6393d55#64],
+  [0x3fed7d0b02b8ecf9#64, 0x3c8800f4ce65cd6e#64], [0x3fed906bcf328d46#64, 0x3c7457e610231ac2#64],
+  [0x3feda383a9668988#64, 0xbc85811000b39d84#64], [0x3fedb6526238a09b#64, 0xbc7adee7eae69460#64],
+  [0x3fedc8d7cb410260#64, 0x3c76b7872773830d#64], [0x3feddb13b6ccc23c#64, 0x3c883c37c6107db3#64],
+  [0x3feded05f7de47da#64, 0xbc82cc4c1f8ba966#64], [0x3fedfeae622dbe2b#64, 0xbc8514ea88425567#64],
+  [0x3fee100cca2980ac#64, 0xbc602d182acdf825#64], [0x3fee212104f686e5#64, 0xbc8014c76c126527#64],
+  [0x3fee31eae870ce25#64, 0xbc7bc7094538d678#64], [0x3fee426a4b2bc17e#64, 0x3c8a873889744882#64],
+  [0x3fee529f04729ffc#64, 0x3c89075d6e6dfc8b#64], [0x3fee6288ec48e112#64, 0xbc616b56f2847754#64],
+  [0x3fee7227db6a9744#64, 0x3c82128794da5a50#64], [0x3fee817bab4cd10d#64, 0xbc7d0afe686b5e0a#64],
+  [0x3fee9084361df7f2#64, 0x3c8cdfc7ce9dc3e9#64], [0x3fee9f4156c62dda#64, 0x3c8760b1e2e3f81e#64],
+  [0x3feeadb2e8e7a88e#64, 0xbc892ec52ea226a3#64], [0x3feebbd8c8df0b74#64, 0x3c7c6c8c615e7277#64],
+  [0x3feec9b2d3c3bf84#64, 0x3c719119d358de05#64], [0x3feed740e7684963#64, 0x3c7e82c791f59cc2#64],
+  [0x3feee482e25a9dbc#64, 0xbc7b6066ef81af2a#64], [0x3feef178a3e473c2#64, 0x3c86310a67fe774f#64],
+  [0x3feefe220c0b95ec#64, 0x3c8c853b7bf7e0cd#64], [0x3fef0a7efb9230d7#64, 0x3c752c7adc6b4989#64],
+  [0x3fef168f53f7205d#64, 0xbc626a6c1f015601#64], [0x3fef2252f7763ada#64, 0xbc820cb81c8d94ab#64],
+  [0x3fef2dc9c9089a9d#64, 0x3c45407460bdfc07#64], [0x3fef38f3ac64e589#64, 0xbc7d7bafb51f72e6#64],
+  [0x3fef43d085ff92dd#64, 0xbc88fde71e361c05#64], [0x3fef4e603b0b2f2d#64, 0xbc78ee01e695ac05#64],
+  [0x3fef58a2b1789e84#64, 0x3c71f4a188aa3680#64], [0x3fef6297cff75cb0#64, 0x3c7562172a361fd3#64],
+  [0x3fef6c3f7df5bbb7#64, 0x3c78561ce9d5ef5b#64], [0x3fef7599a3a12077#64, 0x3c884f31d743195c#64],
+  [0x3fef7ea629e63d6e#64, 0x3c8ba92d57ebfedd#64], [0x3fef8764fa714ba9#64, 0x3c7ab256778ffcb6#64],
+  [0x3fef8fd5ffae41db#64, 0xbc78cfd77fd970d2#64], [0x3fef97f924c9099b#64, 0xbc8e2ae0eea5963b#64],
+  [0x3fef9fce55adb2c8#64, 0x3c7f2a06fab9f9d1#64], [0x3fefa7557f08a517#64, 0xbc87a0a8ca13571f#64],
+  [0x3fefae8e8e46cfbb#64, 0xbc73a9e414732d97#64], [0x3fefb5797195d741#64, 0x3c71bfac7397cc08#64],
+  [0x3fefbc1617e44186#64, 0xbc458ec496dc4ecb#64], [0x3fefc26470e19fd3#64, 0x3c81ec8668ecacee#64],
+  [0x3fefc8646cfeb721#64, 0x3c83143dc43a9b9d#64], [0x3fefce15fd6da67b#64, 0xbc75dd6f830d4c09#64],
+  [0x3fefd37914220b84#64, 0x3c852e9d7b772791#64], [0x3fefd88da3d12526#64, 0xbc887df6378811c7#64],
+  [0x3fefdd539ff1f456#64, 0xbc7ab13cbbec1781#64], [0x3fefe1cafcbd5b09#64, 0x3c6a23e3202a884e#64],
+  [0x3fefe5f3af2e3940#64, 0x3c8b213f18c9cf17#64], [0x3fefe9cdad01883a#64, 0x3c6521ecd0c67e35#64],
+  [0x3fefed58ecb673c4#64, 0xbc7e6e462a7ae686#64], [0x3feff095658e71ad#64, 0x3c801a8ce18a4b9e#64],
+  [0x3feff3830f8d575c#64, 0xbc795e1e79d335f7#64], [0x3feff621e3796d7e#64, 0xbc6c57bc2e24aa15#64],
+  [0x3feff871dadb81df#64, 0x3c78b1c676208aa4#64], [0x3feffa72effef75d#64, 0xbc88b4cdcdb25956#64],
+  [0x3feffc251df1d3f8#64, 0x3c77a7d209f32d43#64], [0x3feffd886084cd0d#64, 0xbc81354d4556e4cb#64],
+  [0x3feffe9cb44b51a1#64, 0x3c75b43366df6670#64], [0x3fefff62169b92db#64, 0x3c85dda3c81fbd0d#64],
+  [0x3fefffd8858e8a92#64, 0x3c8359c71883bcf7#64], [0x3ff0000000000000#64, 0x0000000000000000#64]]
+
+def asif_m64_sine_core (x : W64) (y : W64) (j : W) : Sdd :=
+  let sh : W64 := (get (get ASIF_M64_SINE j) 0#32)
+  let sl : W64 := (get (get ASIF_M64_SINE j) 1#32)
+  let ch : W64 := (get (get ASIF_M64_SINE (256#32 - j)) 0#32)
+  let cl : W64 := (get (get ASIF_M64_SINE (256#32 - j)) 1#32)
+  let q : W64 := (dmul x x)
+  let a : W64 := (dmul q (dfma q (dfma q (dneg 0x3f56c16c16c16c17#64) 0x3fa5555555555555#64) (dneg 0x3fe0000000000000#64)))
+  let b : W64 := (dmul q (dfma q (dfma q (dneg 0x3f2a01a01a01a01a#64) 0x3f81111111111111#64) (dneg 0x3fc5555555555555#64)))
+  let p : Sdd := (asif_m64_two_prod ch x)
+  let h : Sdd := (asif_m64_fast_two_sum sh p.hi)
+  let low : W64 := (dadd (dfma y (dfma (dneg sh) x ch) (dfma cl x sl)) (dadd p.lo h.lo))
+  let lo : W64 := (dadd (dfma sh a (dmul ch (dmul x b))) low)
+  (Sdd.mk h.hi lo)
+
+structure Sguess where
+  c : W64
+  sure : W
+  deriving DecidableEq, Repr, Inhabited
+
+def asif_m64_sine_hard (p : Sdd) (k : W) : Sguess :=
+  let s : Sdd := (asif_m64_fast_two_sum p.hi p.lo)
+  let f : Sfix := (asif_m64_to_fix s.hi s.lo)
+  let e : W128 := (f.v >>> 66)
+  let c : W64 := (asif_m64_nearest (f.v - e) (f.e + k))
+  let d : W64 := (asif_m64_nearest (f.v + e) (f.e + k))
+  (Sguess.mk c (cond (c == d) 1#32 0#32))
+
+def asif_m64_sine_round (p : Sdd) : Sguess :=
+  let e : W64 := (dmul p.hi 0x3bd0000000000000#64)
+  let u : W64 := (dadd p.hi (dadd p.lo e))
+  let d : W64 := (dadd p.hi (dsub p.lo e))
+  cond (deq u d)
+      ((Sguess.mk u 1#32))
+    <|
+  (asif_m64_sine_hard p 0#32)
+
+end AsIf.Math64
