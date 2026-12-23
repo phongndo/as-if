@@ -1,0 +1,72 @@
+import AsIf.MathCore.E1Runs
+import AsIf.MathCore.E1Fast
+
+/-! Listed inputs of `e1f`, part 2. -/
+
+namespace AsIf.E1
+
+set_option maxRecDepth 100000
+set_option maxHeartbeats 0
+set_option Elab.async false
+
+theorem low3_points : low3.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low4_points : low4.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low5_points : low5.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low6_points : low6.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low7_points : low7.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low8_points : low8.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low9_points : low9.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low10_points : low10.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low11_points : low11.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low12_points : low12.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low13_points : low13.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low14_points : low14.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low15_points : low15.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low16_points : low16.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low17_points : low17.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low18_points : low18.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low19_points : low19.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low20_points : low20.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low21_points : low21.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low22_points : low22.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low23_points : low23.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low24_points : low24.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low25_points : low25.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low26_points : low26.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low27_points : low27.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low28_points : low28.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low29_points : low29.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low30_points : low30.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low31_points : low31.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low32_points : low32.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low33_points : low33.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low34_points : low34.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low35_points : low35.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low36_points : low36.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low37_points : low37.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low38_points : low38.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low39_points : low39.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low40_points : low40.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low41_points : low41.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low42_points : low42.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low43_points : low43.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low44_points : low44.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low45_points : low45.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low46_points : low46.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low47_points : low47.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low48_points : low48.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low49_points : low49.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low50_points : low50.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low51_points : low51.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low52_points : low52.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low53_points : low53.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low54_points : low54.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low55_points : low55.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low56_points : low56.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low57_points : low57.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low58_points : low58.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low59_points : low59.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low60_points : low60.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+theorem low61_points : low61.points MathCore.as_if_e1f_cr = true := Back.points_of fastOk_sound (by decide +kernel)
+
+end AsIf.E1

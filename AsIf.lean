@@ -179,6 +179,9 @@ import AsIf.MathCore.K1Reject
 import AsIf.MathCore.K1eAll
 import AsIf.MathCore.K1eReject
 import AsIf.MathCore.TrigConst
+import AsIf.MathCore.E1Reject
+import AsIf.MathCore.E1eReject
+import AsIf.MathCore.ErfcxReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
