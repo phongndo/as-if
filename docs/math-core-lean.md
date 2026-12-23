@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **92
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **95
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -16,9 +16,9 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf`, `cloglogf`, `k0f`,
 `k0ef`, `k1f`, `k1ef`, `exp_neg_sqf`, `erfcxf`, `e1f`, `e1ef`, `erfcinvf`,
 `erfinvf`, `normcdfinvf`, `seluf`, `log1pf`, `log2p1f`, `norm_pdf_f`, `dawsnf`,
-`logerfcf`, `logndtrf`, `y1f`, `log1p_div_xf`, `log10p1f`, `y0f`, `j1f` and
-`tanf`.** All 100 have a Lean definition generated from the C source, which is what
-a proof is about.
+`logerfcf`, `logndtrf`, `y1f`, `log1p_div_xf`, `log10p1f`, `y0f`, `j1f`, `tanf`,
+`digammaf`, `trigammaf` and `j0f`.** All 100 have a Lean definition generated from
+the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -158,6 +158,9 @@ steps.
 | [`y0f`](../real/AsIfReal/Y0.lean) | finite `x > 0` | `Rounds (besselY 0 (real x)) (as_if_y0f_cr x)`, where [`besselY`](../real/AsIfReal/BesselY.lean) is the series with the logarithm (DLMF 10.8.1) |
 | [`j1f`](../real/AsIfReal/J1.lean) | finite `x` | `Rounds (besselJ 1 (real x)) (as_if_j1f_cr x)`, or `x` for a zero |
 | [`tanf`](../real/AsIfReal/Tanf.lean) | finite `x` | `Rounds (tan (real x)) (as_if_tanf_cr x)`, or `x` for a zero |
+| [`digammaf`](../real/AsIfReal/Digamma.lean) | finite `x`, not 0 or a negative integer | `Rounds (digamma (real x)) (as_if_digammaf_cr x)`, where `digamma` is `logDeriv Gamma` |
+| [`trigammaf`](../real/AsIfReal/Trigamma.lean) | finite `x`, not 0 or a negative integer | `Nearest (trigamma (real x)) (as_if_trigammaf_cr x)`, where `trigamma` is `deriv digamma` |
+| [`j0f`](../real/AsIfReal/J0.lean) | finite `x` | `Rounds (besselJ 0 (real x)) (as_if_j0f_cr x)`, where `besselJ n x` is `∑' k, (-1)^k*(x/2)^(2*k+n)/(k! * (k+n)!)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
