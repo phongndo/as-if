@@ -168,6 +168,7 @@ test_row_nest_evidence.Parts.test_reader_takes_whole_sessions_only
 test_row_nest_evidence.Parts.test_verdicts
 test_rows.Rows.test_log_one
 test_rows.Rows.test_mean_order
+test_same_code.SameCodeTests.test_controls
 test_shifted_evidence.ShiftedStudy.test_blocks
 test_shifted_evidence.ShiftedStudy.test_counters
 test_shifted_evidence.ShiftedStudy.test_environment

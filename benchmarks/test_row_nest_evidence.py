@@ -49,6 +49,7 @@ def session(suite, cpu=11):
                     "revision": "abc",
                     "schedstat": "thread-self",
                     "artifacts": {"RowNest.so": "p"},
+                    "controls": ["fnv-v1"],
                     "libraries": {f"{f}-s{s}.so": f for f in libs for s in SEEDS},
                     "runs": runs,
                 },
@@ -83,7 +84,8 @@ class Parts(unittest.TestCase):
     def test_reader_takes_whole_sessions_only(self):
         for suite, count in RUNS.items():
             good = [session(suite), session(suite, 14)]
-            built, cells = reader.read(suite, good, "abc")
+            built, controls, cells = reader.read(suite, good, "abc")
+            self.assertEqual(controls, ["fnv-v1"])
             self.assertEqual((built, sum(map(len, cells.values()))), ("p", 2 * count))
 
             def missing(parts):
@@ -103,10 +105,15 @@ class Parts(unittest.TestCase):
             def rebuilt(parts):
                 parts[2][0]["artifacts"] = {"RowNest.so": "q"}
 
+            def recompiled(parts):
+                parts[1][0]["controls"] = []
+
             def other_bits(parts):
                 next(iter(parts[0][0]["runs"].values()))["output_sha256"] = "x"
 
-            for spoil in (missing, twice, dropped, swapped, rebuilt, other_bits):
+            for spoil in (
+                *(missing, twice, dropped, swapped, rebuilt, recompiled, other_bits),
+            ):
                 bad = copy.deepcopy(good)
                 spoil(bad[0][1])
                 with self.subTest(suite=suite, spoil=spoil.__name__):
@@ -145,6 +152,14 @@ class Parts(unittest.TestCase):
             rows = [{"median_speedup": 0.94 if i in lost else 2} for i in range(12)]
             found = tuple(reader.judge("kernels", c, rows) for c in (cell, few))
             self.assertEqual(found, want, lost)
+        lost = [{"median_speedup": 0.5}] * 12
+        for controls, want in ((["bias-v3"], "control"), (["bias-v5"], "BLOCKS")):
+            self.assertEqual(reader.judge("kernels", cell, lost, controls), want)
+        # Against another compiler the code is never the same.
+        other = ("bias", "v3", (64, 64, 64), "gcc")
+        self.assertEqual(
+            reader.judge("kernels", other, lost, ["bias-v3"]), "unexpected"
+        )
 
 
 if __name__ == "__main__":

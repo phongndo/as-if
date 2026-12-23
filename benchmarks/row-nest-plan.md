@@ -89,6 +89,10 @@ kernels and 504 for the programs. The [reader](row_nest_evidence.py) requires th
   The [plan of `LinRec`](lin-rec-plan.md#what-changed-after-the-first-sessions) says why: rarely, and depending on where a
   library is loaded, one arm runs far slower for a reason that we do not know, and it can hit either arm. This
   rule is weaker than "any cell". It was set before any official session here.
+- **A control does not block.** That is a nest whose functions in `stock` and `pass` have
+  [the same instructions](same_code.py), because the pass declined it. The driver compares them and records the list.
+  `LinRec`'s sessions had such a loop: with one link order it ran at 0.78 of its speed, from placement alone. The study lists
+  the losses of controls. This rule too was set before any official session here.
 - `ofast` and `blas` decide nothing.
 - **Expected losses**, all listed in the study:
 

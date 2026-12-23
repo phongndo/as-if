@@ -57,11 +57,13 @@ def verdict(suite, cell):
     return "expected" if few else "unexpected"
 
 
-def judge(suite, cell, rows):
+def judge(suite, cell, rows, controls=()):
     """The verdict on a comparison, or nothing if no run lost"""
     lost = [r["median_speedup"] < 0.95 for r in rows]
     if not any(lost):
         return ""
+    if cell[3] == "stock" and f"{cell[0]}-{cell[1]}" in controls:
+        return "control"
     mark = verdict(suite, cell)
     if mark == "BLOCKS" and all(
         sum(lost[i : i + LAYOUTS]) < 2 for i in range(0, len(lost), LAYOUTS)
@@ -84,14 +86,16 @@ def sessions(suite):
 
 
 def read(suite, found, revision):
-    """The hash of the pass, and the runs of each comparison"""
+    """The hash of the pass, the controls, and the runs of each comparison"""
     outputs, seen, cells = {}, [], defaultdict(list)
     for cpu, parts, _ in found:
         artifacts, libraries, names = [], {}, []
+        same = parts[0][0].get("controls", [])
         for m, todo in parts:
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
             require(m["revision"].startswith(revision), "wrong revision")
             require(m["schedstat"] == "thread-self", "scheduler counters")
+            require(m.get("controls", []) == same, "parts differ in controls")
             names += m["runs"]
             require(
                 list(m["runs"]) == list(schedule(suite, todo)), "runs or their order"
@@ -112,11 +116,11 @@ def read(suite, found, revision):
         require(all(a == artifacts[0] for a in artifacts), "parts differ in build")
         files = {path.rsplit("-s", 1)[0] for path in libraries}
         require(3 * len(files) == len(libraries), "one library copy per seed")
-        seen.append((artifacts[0], libraries))
+        seen.append((artifacts[0], libraries, same))
     require(all(s == seen[0] for s in seen), f"{suite}: sessions differ in build")
     count = LAYOUTS * len(found)
     require(all(len(rows) == count for rows in cells.values()), "runs per comparison")
-    return seen[0][0]["RowNest.so"], cells
+    return seen[0][0]["RowNest.so"], seen[0][2], cells
 
 
 def main():
@@ -126,16 +130,17 @@ def main():
     passes, blocks = set(), []
     for suite in ("programs", "kernels"):
         found = list(sessions(suite))
-        built, cells = read(suite, found, REVISION)
+        built, controls, cells = read(suite, found, REVISION)
+        require(bool(controls) == (suite == "kernels"), f"{suite}: controls")
         passes.add(built)
         lost = defaultdict(list)
         for cell, rows in cells.items():
             old, new, gain = (span(rows, f) for f in FIELDS)
-            mark = judge(suite, cell, rows)
+            mark = judge(suite, cell, rows, controls)
             name = f"{program(suite, cell)} {title(cell)} {cell[3]}"
             if mark:
                 lost[mark].append(name)
-            if a.show or mark in ("unexpected", "accident"):
+            if a.show or mark in ("unexpected", "accident", "control"):
                 other = "*" if any(r["baseline_other_words"] for r in rows) else " "
                 print(
                     f"{name:40}{other}{old[0]:12.4f}-{old[1]:<12.4f}"
@@ -145,9 +150,11 @@ def main():
             f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired blocks, "
             f"{len(cells)} comparisons, {len(lost['expected'])} expected losses, "
             f"{len(lost['unexpected'])} unexpected, {len(lost['accident'])} accidents, "
-            f"{len(lost['BLOCKS'])} blocking, "
+            f"{len(lost['control'])} in controls, {len(lost['BLOCKS'])} blocking, "
             f"{sum(n for _, _, n in found)} parts repeated"
         )
+        if controls:
+            print(f"controls: {', '.join(controls)}")
         blocks += lost["BLOCKS"]
         for name in PRIMARY if suite == "programs" else ():
             rows = {c[3]: r for c, r in cells.items() if title(c) == name}

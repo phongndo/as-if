@@ -99,7 +99,9 @@ and the archive lists each such rejection.
 - **A loss against `stock` or `gcc` blocks graduation if the row has at least 32 elements and
   at least one longest block of the pass on that target, and if at least two of the six layouts
   of one session show it.** A layout is one link order with one seed, so one fresh copy of the
-  library. If only one layout shows it, the study lists it as an accident. After a blocking loss
+  library. If only one layout shows it, the study lists it as an accident. A **control** does not block:
+  a loop whose functions in `stock` and `pass` have [the same instructions](same_code.py), because the
+  pass declined it. The driver compares them and records the list, and the study lists their losses. After a blocking loss
   the changed pass needs a new plan and new sessions. A longest block has these elements:
 
   | Loops | SSE2 | AVX2 | `znver5` |
@@ -168,3 +170,19 @@ as it is. Linked anew, it has the same instructions in both builds.
 - All four sessions run again at one revision. The two void sessions repeat the losses of the first
   pass and say nothing about this one. The two of the recovery were valid, with 1.35 to 1.48 times `stock` and
   `gcc` for pages of 4,096 bytes. The study gives their range beside the final one.
+
+## What changed after the third sessions
+
+The four sessions with the right libraries (`9dd316f1`) were accepted too. The primary comparisons held, 1.33 to
+1.42 times. The kernels blocked in three cells of 32-bit sums on SSE2: rows of 100, 128 and 256 elements ran at 0.78, 0.81 and
+0.90 of `stock`, on both CPUs and with all three seeds, in the second link order only. In the first link order the ratio is 1.00.
+
+**But the pass declines this loop, and both functions have the same instructions.** They only lie at different addresses. The
+slow one takes about 5 ns longer for each row, the price of one branch that is predicted wrongly. So this is what placement
+does on this CPU, not a loss of the pass. The plan had such cells to check the harness, and no word on what follows if they lose.
+
+- The third version, this one, says that a control does not block, and defines a control by its machine code. This rule was
+  made after seeing the data. A function that refers to a constant in memory never counts as a control.
+- The same effect can hit or favour any other loop here. A gain or loss of up to a quarter in one link order alone says little.
+- No other rule changed, and the pass is the same. All four sessions run again. The [reader](lin_rec_evidence.py) replays the
+  session on CPU 11 that blocked.

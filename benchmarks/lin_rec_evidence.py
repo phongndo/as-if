@@ -11,12 +11,25 @@ from record import load, require, validate
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
 REVISION = "pending"
-# The pass before it declined running sums in blocks of four words, and the losses that led
-# to the second plan. Those in one layout only are accidents.
-FIRST = "64a7631f"
-FIRST_LOSSES = {
-    "BLOCKS": {"sum32-sse2-32x128", "sum32-sse2-33x124"},
-    "accident": {f"sum64-avx2-{s}" for s in ("32x64", "33x62", "48x42", "64x32")},
+# The sessions that blocked: revision, losses by kind, and cells to show. The first led the pass
+# to decline running sums in blocks of four words, and its losses in one layout are accidents.
+# The second lost where the pass does nothing, which the third plan calls a control.
+BLOCKED = {
+    "first": (
+        "64a7631f",
+        {
+            "BLOCKS": {"sum32-sse2-32x128", "sum32-sse2-33x124"},
+            "accident": {
+                f"sum64-avx2-{s}" for s in ("32x64", "33x62", "48x42", "64x32")
+            },
+        },
+        ("sum32-sse2-32x128", "sum32-sse2-1024x4", "sum64-avx2-1024x2"),
+    ),
+    "second": (
+        "9dd316f1",
+        {"BLOCKS": {f"sum32-sse2-{s}" for s in ("100x40", "128x32", "256x16")}},
+        ("sum32-sse2-32x128", "sum32-sse2-100x40"),
+    ),
 }
 LAYOUTS = 2 * len(SEEDS)
 PRIMARY = [
@@ -73,11 +86,13 @@ def verdict(name, base):
     return "expected" if n < 64 else "unexpected"
 
 
-def judge(name, base, rows):
+def judge(name, base, rows, controls=()):
     """The verdict on a comparison, or nothing if no cell lost."""
     lost = [r["median_speedup"] < 0.95 for r in rows]
     if not any(lost):
         return ""
+    if base == "stock" and name.rsplit("-", 1)[0] in controls:
+        return "control"
     mark = verdict(name, base)
     if mark == "BLOCKS" and all(
         sum(lost[i : i + LAYOUTS]) < 2 for i in range(0, len(lost), LAYOUTS)
@@ -103,10 +118,12 @@ def read(suite, found, revision):
     outputs, seen, cells = {}, [], defaultdict(list)
     for cpu, parts, _ in found:
         artifacts, libraries = [], {}
+        same = parts[0][0].get("controls", [])
         for m, todo in parts:
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
             require(m["revision"].startswith(revision), "wrong revision")
             require(m["schedstat"] == "thread-self", "scheduler counters")
+            require(m.get("controls", []) == same, "parts differ in controls")
             runs = [split(key) for key in m["runs"]]
             require(runs == list(schedule(suite, todo)), "comparisons or their order")
             for (_, name, base, seed), s in zip(runs, m["runs"].values(), strict=True):
@@ -124,7 +141,7 @@ def read(suite, found, revision):
         require(all(a == artifacts[0] for a in artifacts), "parts differ in build")
         files = {path.rsplit("-s", 1)[0] for path in libraries}
         require(3 * len(files) == len(libraries), "one library copy per seed")
-        seen.append((artifacts[0], libraries))
+        seen.append((artifacts[0], libraries, same))
     require(all(s == seen[0] for s in seen), f"{suite}: sessions differ in build")
     count = LAYOUTS * len(found)
     require(all(len(rows) == count for rows in cells.values()), "cells per comparison")
@@ -135,25 +152,26 @@ def hashes(libraries):
     return {entry["sha256"] for entry in libraries.values()}
 
 
-def first(timed):
-    """The session that blocked the first plan. Its libraries must not return."""
-    m = validate(load(ROOT / "lin-rec-first-kernels-11.tar.gz"))
-    artifacts, libraries, cells = read(
-        "kernels", [(11, [(m, plan("kernels"))], 0)], FIRST
-    )
-    # Two sessions of the second plan timed these libraries again by mistake.
-    require(not hashes(libraries) & timed, "libraries of the first pass")
-    built = artifacts["LinRec.so"]
+def blocked(turn, timed):
+    """A session that blocked its plan"""
+    revision, losses, shown = BLOCKED[turn]
+    path = ROOT / f"lin-rec-{turn}-kernels-11.tar.gz"
+    if turn == "first":
+        parts = [(validate(load(path)), plan("kernels"))]
+    else:
+        parts = [(m, plan("kernels", i)) for i, m in enumerate(load_parts(path)[0])]
+    artifacts, libraries, _, cells = read("kernels", [(11, parts, 0)], revision)
+    if turn == "first":
+        # Two sessions of the second plan timed these libraries again by mistake.
+        require(not hashes(libraries) & timed, "libraries of the first pass")
     found = defaultdict(set)
     for (name, base), rows in cells.items():
         found[judge(name, base, rows)].add(name)
-    require(all(found[k] == v for k, v in FIRST_LOSSES.items()), "first losses")
-    gains = {
-        name: span(cells[name, "stock"], "median_speedup")
-        for name in ("sum32-sse2-32x128", "sum32-sse2-1024x4", "sum64-avx2-1024x2")
-    }
+    require(all(found[k] == v for k, v in losses.items()), f"losses of the {turn} plan")
+    gains = {k: span(cells[k, "stock"], "median_speedup") for k in shown}
     shown = ", ".join(f"{k} {a:.3f}-{b:.3f}" for k, (a, b) in gains.items())
-    print(f"first plan, pass {built[:8]} at {FIRST}: blocked. {shown}")
+    built = artifacts["LinRec.so"][:8]
+    print(f"{turn} plan, pass {built} at {revision}: blocked. {shown}")
 
 
 def main():
@@ -163,13 +181,14 @@ def main():
     passes, timed = set(), set()
     for suite in ("wal", "kernels"):
         found = list(sessions(suite))
-        artifacts, libraries, cells = read(suite, found, REVISION)
+        artifacts, libraries, controls, cells = read(suite, found, REVISION)
+        require(bool(controls) == (suite == "kernels"), f"{suite}: controls")
         passes.add(artifacts["LinRec.so"])
         timed |= hashes(libraries)
         lost, moved = defaultdict(list), []
         for (name, base), rows in cells.items():
             old, new, gain = (span(rows, f) for f in FIELDS)
-            if mark := judge(name, base, rows):
+            if mark := judge(name, base, rows, controls):
                 lost[mark].append((name, base))
             if any(high > 1.25 * low for low, high in (old, new)):
                 moved.append((name, base))
@@ -182,7 +201,7 @@ def main():
             f"{suite} at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired blocks, "
             f"{len(cells)} comparisons, {len(lost['expected'])} expected losses, "
             f"{len(lost['unexpected'])} unexpected, {len(lost['accident'])} accidents, "
-            f"{len(lost['BLOCKS'])} blocking, "
+            f"{len(lost['control'])} in controls, {len(lost['BLOCKS'])} blocking, "
             f"{len(moved)} with an arm that moved over 1.25x, "
             f"{sum(n for _, _, n in found)} parts repeated"
         )
@@ -194,12 +213,15 @@ def main():
                     f"primary {key}: {gain[0]:.3f}-{gain[1]:.3f}, lowest 95% bound {low:.3f}"
                 )
                 require(low > 1.15, f"primary comparison {key}: {low}")
-        for kind in ("unexpected", "accident"):
+        if controls:
+            print(f"controls: {', '.join(controls)}")
+        for kind in ("unexpected", "accident", "control"):
             if lost[kind]:
                 print(f"{kind}: {lost[kind]}")
         require(not lost["BLOCKS"], f"blocking losses {lost['BLOCKS']}")
     require(len(passes) == 1, "both suites time one pass")
-    first(timed)
+    for turn in BLOCKED:
+        blocked(turn, timed)
 
 
 if __name__ == "__main__":

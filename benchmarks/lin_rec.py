@@ -8,6 +8,7 @@ import ctypes as ct
 from pathlib import Path
 
 from fresh import fresh_libraries, up_to_date
+from same_code import controls
 from trial import Buffer, Session, digest
 
 BUILD = Path("build")
@@ -126,6 +127,19 @@ def kernel(session, lib, label, seed, cell):
 WAL_CELLS = ((4096, 16000, 3500), (1024, 40000, 800), (16384, 4000, 14000))
 
 
+def declined():
+    """The loops, as `loop-level`, that the pass leaves as stock Clang compiles them."""
+    return [
+        f"{loop}-{level}"
+        for level, tag in zip(LEVELS, ("v1", "v3", "v5"), strict=True)
+        for loop in controls(
+            BUILD / f"linrec-stock-{tag}.o",
+            BUILD / f"linrec-pass-{tag}.o",
+            {x: (f"{x}_stock_{tag}", f"{x}_pass_{tag}") for x in (*LOOPS, *RISKS)},
+        )
+    ]
+
+
 def bind_wal(path):
     lib = ct.CDLL(str(path.resolve()))
     text, size, ptr = ct.c_char_p, ct.c_size_t, ct.c_void_p
@@ -231,6 +245,8 @@ def main():
             for f in [BUILD / "LinRec.so", *sorted(BUILD.glob(
                 "linrec-*.o" if a.suite == "kernels" else "wal-*.o"))]
         }  # fmt: skip
+        if a.suite == "kernels":
+            session.metadata["controls"] = declined()
     for alt, cells in todo:
         for seed in SEEDS:
             if a.suite == "kernels":

@@ -15,6 +15,7 @@ from pathlib import Path
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 from fresh import fresh_libraries, up_to_date
+from same_code import controls
 from trial import Buffer, Session, digest
 
 BUILD = Path("build")
@@ -62,6 +63,19 @@ def kernel_cells():
                 yield loop, "v1", shape, base
     for base in STRICT:
         yield "bias", "v5", FAR, base
+
+
+def declined():
+    """The nests, as `nest-level`, that the pass leaves as stock Clang compiles them."""
+    return [
+        f"{nest}-{level}"
+        for level in ("v1", "v3", "v5")
+        for nest in controls(
+            BUILD / f"rownest-cases-stock-{level}.o",
+            BUILD / f"rownest-cases-pass-{level}.o",
+            {x: (f"{x}_stock_{level}", f"{x}_pass_{level}") for x in (*MAIN, *SOME)},
+        )
+    ]
 
 
 def bind_kernels(path):
@@ -322,6 +336,8 @@ def main():
             f.name: digest(f.read_bytes())
             for f in [BUILD / "RowNest.so", *sorted(BUILD.glob("rownest-*.o"))]
         }
+        if a.suite == "kernels":
+            session.metadata["controls"] = declined()
     drive(session, a.suite, todo, copies, seeds)
     if session:
         session.finish()
