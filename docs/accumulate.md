@@ -25,8 +25,55 @@ Every column still sees the same operations in the same order, so floating-point
 the same bits. Nothing is reassociated. The one exception is which of two different NaNs
 survives, see [Findings](#findings).
 
-<!-- TODO(lead): one paragraph of results from the archived sessions: the calls against both baselines,
-and each library function. -->
+**Result.** `cumsum(axis=0)` of a 1,000 x 1,000 array is 5.0 to 6.7 times as fast as in NumPy main, and of 1,000 rows with 100
+columns 14 to 16 times. Against pull request 33591, the strongest version we know, the same change gives 2.2 to 2.8 and 4.6 to
+4.9 times. Unmodified library functions gain too: scikit-image's `integral_image` 3.5 to 4.8 times, xarray's `cumsum` over time
+4.0 to 4.1, pandas' `cumsum` 2.3 to 2.5, `threshold_sauvola` 1.4.
+
+## Measurements
+
+Two sessions of each suite of the [plan](../benchmarks/accumulate-plan.md), which was fixed first, on CPU 11 and CPU 14 of a Ryzen 9 9950X,
+one thread. Calls were timed at `6e54154d` (`a04df947` on main has the same files) and the library functions at `611082f2`. The
+[reader](../benchmarks/accumulate_evidence.py) replays them from the archives, and `--show` prints every comparison. A range covers the medians
+of all twelve cells: three seeds, two link orders, two sessions. The host rejected 61 parts, which ran again. 44 of them come from one
+session that a script of ours disturbed.
+
+Speed of the patch against NumPy main (`stock`), and of the patch together with pull request 33591 against that pull request alone (`register`):
+
+| Calls along the first axis, `float64` unless named | `stock` | `register` |
+|---|---:|---:|
+| `cumsum`, 1,000 x 100 (primary) | 13.6 to 15.5 | 4.6 to 4.9 |
+| `cumsum`, 1,000 x 1,000 (primary) | 5.0 to 6.7 | 2.2 to 2.8 |
+| `cumsum`, 1,500 x 2,000 (primary) | 5.1 to 5.4 | 2.3 to 2.4 |
+| the same, each result in new memory | 2.7 to 2.8 | 1.5 to 1.6 |
+| `cummax` (`maximum.accumulate`), 1,000 x 1,000 | 4.1 to 4.6 | 4.1 to 4.5 |
+| `cumsum`, `float32`, 1,000 x 1,000 | 23 to 29 | 7.1 to 10 |
+| `cumsum`, 365 x 73 x 144 | 4.7 to 5.6 | 2.2 to 2.4 |
+| `cumsum`, 20 x 100,000 | 4.4 to 4.9 | 2.6 to 3.0 |
+| `cumsum`, 10 x 100 | 2.5 to 2.6 | 1.8 to 2.0 |
+| `cumsum`, 100 x 32, the narrowest that changes | 4.7 to 4.8 | 1.3 to 1.4 |
+| the same in `timedelta64` | 1.0 to 1.1 | 1.0 to 1.1 |
+| `cumsum`, 1,024 x 1,024, a bad size for the old code | 14 to 17 | 12 to 14 |
+
+| Unmodified library functions | `stock` | `register` |
+|---|---:|---:|
+| scikit-image `integral_image`, 512 x 512 (primary) | 4.4 to 4.8 | 12 to 14 |
+| `integral_image`, 1080 x 1920 (primary) | 3.5 to 3.6 | 4.2 to 4.5 |
+| scikit-image `threshold_sauvola`, 720 x 1280 | 1.4 | 1.2 |
+| xarray `cumsum("time")`, one year of days | 4.0 to 4.1 | 1.5 to 1.7 |
+| pandas `cumsum` of a table | 2.3 to 2.5 | 1.4 to 1.5 |
+| pandas returns with `cumprod` | 2.0 to 2.2 | 1.3 to 1.4 |
+| pandas drawdown with `cummax` | 2.1 to 2.3 | 1.9 to 2.3 |
+| `numpy.nancumsum` | 2.6 | 1.4 to 1.5 |
+| SciPy `cumulative_trapezoid` | 2.2 | 1.3 to 1.4 |
+| pandas `cumsum` of a narrow table, not changed | 0.96 to 1.05 | 1.0 |
+
+The two changes help each other. `integral_image` sums along both axes, and the pull request speeds up the other one. For 512 x 512 a
+pixel takes 10.3 to 10.7 ns with main, 6.5 to 7.5 with the pull request, 2.3 with the patch and 0.51 to 0.56 with both.
+
+**No loss blocks.** The plan stops the study if two of the six medians of one session are below 0.95. Arrays that keep the original loop
+lie between 0.94 and 1.06. In three of those comparisons one single median is below 0.95: twice for a sum of 10 numbers, which takes
+0.3 microseconds, and once for an array in Fortran order.
 
 **Where it does not help.** Arrays with fewer than 32 columns keep the original loop, and so do
 sums along the axis that is contiguous in memory: the last one of a C-ordered array, the first one

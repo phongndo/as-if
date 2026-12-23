@@ -168,6 +168,7 @@ evidence-records:
 	python3 -B benchmarks/vmath_evidence.py
 	python3 -B benchmarks/lin_rec_evidence.py
 	python3 -B benchmarks/row_nest_evidence.py
+	python3 -B benchmarks/accumulate_evidence.py
 	python3 -B benchmarks/exact_moments_evidence.py
 
 agents:
