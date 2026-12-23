@@ -22,7 +22,7 @@ static inline uint32_t asif_m64_parity32(uint32_t u) {
     return 2 - (m >> s & 1);
 }
 
-/* e^t for |t| <= 104 with a relative error near 2^-52. */
+/* e^t for |t| <= 104 with a relative error below 2^-44. */
 static inline double asif_m64_exp_near(double t) {
     /* 128/ln(2) and ln(2)/128 */
     double k = rint(t * 0x1.71547652b82fep+7);

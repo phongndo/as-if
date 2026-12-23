@@ -268,9 +268,9 @@ static const double ASIF_M64_SINE[257][2] = {
     {0x1p+0, 0.0},
 };
 
-/* sin(pi j/512 + x + y) as hi + lo with a relative error below 2^-66.5, for j <= 256,
- * |x| <= 0.003068 and |y| <= 2^-51 |x|. The angle lies in the first quarter turn, so x > 0 for
- * j = 0. Here |lo| < 2^-15 * hi.
+/* sin(pi j/512 + x + y) as hi + lo with a relative error below 2^-66, for j <= 256,
+ * |x| <= 0.003068 and |y| <= 2^-51 |x|. The angle lies in the first quarter turn, and x >= 2^-64
+ * for j = 0. Here |lo| < 2^-15 * hi.
  *
  * With S and C for the sine and cosine of pi j/512 the result is
  *   S + C x + (C - S x) y + S (cos(x) - 1) + C (sin(x) - x).

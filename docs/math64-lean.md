@@ -11,10 +11,10 @@ that covers the whole domain.
 
 [`Nearest f v m`](../real/AsIfReal/Math64/Nearest.lean) says that the code `m` is the rounding of
 the real number `v ≥ 0` to the format `f`: to nearest, ties to even, with gradual underflow and
-overflow to infinity. `Nearest.unique` proves that there is one such code, `Nearest.closest` that no
-finite number of the format is closer to `v`, and `exists_nearest` that every `v ≥ 0` has one.
-`Rounds` adds the sign. For binary32, `nearest32_iff` proves that this is the definition that the
-100 functions of the math core use.
+overflow to infinity. `Nearest.unique` proves that there is one such code, `exists_nearest` that every
+`v ≥ 0` has one, and `Nearest.closest` that no finite number of the format is closer to `v` than a
+finite result. `Rounds` adds the sign. For binary32, `nearest32_iff` proves that this is the
+definition that the 100 functions of the math core use.
 
 ## Functions
 
@@ -69,7 +69,8 @@ with the midpoint between them decides (`ln_side.h`). `e^x` is never a midpoint,
 `x = -1075`, which is taken out first. So this comparison ends for every other `x`.
 
 `log` and `log2` work the same way, from `ln(x)` as a pair of doubles that keeps its relative error
-next to `x = 1`. The powers of two are the only numbers with a rational `log2`, and give it exactly.
+next to `x = 1`. The powers of two are the only binary64 numbers with a rational `log2`, and give it
+exactly.
 
 `sinpi` and `cospi` split off the half turns exactly. The rest goes through the sine core, and an
 exact comparison decides what its rounding step leaves open. The only dyadic values of `sin(πx)` for
@@ -90,11 +91,11 @@ construct that it does not know. The translation is trusted, and guarded as for 
   name inside a loop, which it once hid without an error.
 
 A loop without a fixed number of steps takes a number `fuel` in Lean, and its function returns an
-`Option`. The theorem about such a function names a number of steps that suffices for the input, so
-the C function terminates and returns that result. Memory is the exception. A slow path doubles its
-precision until it can decide, and no useful bound on that precision is proved. The model has
-unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lean. In C it is
-`size_t`, and the program stops when an allocation fails or before a size overflows.
+`Option`. The theorem about such a function proves that some number of steps suffices for the input,
+and that every larger one gives the same result. So the loop ends. A slow path doubles its precision
+until it can decide, and no useful bound on that precision is proved. The model has unbounded memory:
+a number of limbs (`asif_m64_size`) is a natural number in Lean. In C it is `size_t`, and the program
+stops when an allocation fails or before a size overflows.
 
 ## Shared parts
 
@@ -112,12 +113,12 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`Math64/Round32`](../real/AsIfReal/Math64/Round32.lean) | A binary32 result from a binary64 number with a relative error: if both ends of its interval convert to the same word, that is the result, and else they are neighbors around it |
 | [`powf_near.h`](../kernels/math64/powf_near.h), [`Math64/PowfNear`](../real/AsIfReal/Math64/PowfNear.lean) | The slow path of `powf` between two neighbors, with an exact test for ties |
 | [`power_round.h`](../kernels/math64/power_round.h), [`Math64/PowerRound`](../real/AsIfReal/Math64/PowerRound.lean) | The last step of `exp` and `exp2`: from the pair to the result, with the exact comparison where it is needed |
-| [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with a relative error below 17/2⁷⁴ |
+| [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with an error below 17/2⁷⁴ of `2^(j/128)` |
 | [`log_core.h`](../kernels/math64/log_core.h), [`Math64/LogCore`](../real/AsIfReal/Math64/LogCore.lean) | `ln(x)` as a pair of doubles, with an error of at most 2⁻⁷² and of at most 2⁻⁶⁵ of the result |
 | [`Float64/Program`](../AsIf/Float64/Program.lean), [`Example`](../AsIf/Float64/Example.lean), [`Math64/Program`](../real/AsIfReal/Math64/Program.lean) | A checker for straight-line binary64 code: the kernel computes a bound for the error of every result, also for double-doubles and for each row of a table. The example shows that it refuses a bound that is too small, a dropped error word and a wrong constant |
 | [`trig_core.h`](../kernels/math64/trig_core.h), [`Math64/SineCore`](../real/AsIfReal/Math64/SineCore.lean), [`SineRound`](../real/AsIfReal/Math64/SineRound.lean), [`SineClose`](../real/AsIfReal/Math64/SineClose.lean) | The sine of an angle in the first quarter turn as a pair of doubles, with a relative error below 2⁻⁶⁶, and its rounding |
 | [`trig_turn.h`](../kernels/math64/trig_turn.h), [`Math64/Turn`](../real/AsIfReal/Math64/Turn.lean) | The exact split into half turns and the steps of `sinpi` and `cospi` |
-| [`trig_reduce.h`](../kernels/math64/trig_reduce.h), [`Math64/TrigReduce`](../real/AsIfReal/Math64/TrigReduce.lean) | A number of any size modulo a quarter turn, with an error below 2⁻⁷² of the angle. `separation` proves how close a binary64 number can come to a multiple of a quarter turn |
+| [`trig_reduce.h`](../kernels/math64/trig_reduce.h), [`Math64/TrigReduce`](../real/AsIfReal/Math64/TrigReduce.lean) | A number from 2⁻²⁷ up to the largest one modulo a quarter turn, with an error below 2⁻⁷² of the angle. `separation` proves how close a binary64 number can come to a multiple of a quarter turn |
 | [`log_round.h`](../kernels/math64/log_round.h), [`Math64/LogRound`](../real/AsIfReal/Math64/LogRound.lean) | The last step of `log` and `log2` |
 | [`Math64/Near`](../real/AsIfReal/Math64/Near.lean) | Error chains of plain binary64 operations: a word near a real number, through sums, products and FMA |
 | [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
@@ -137,7 +138,11 @@ does not include, on 10⁹ random inputs each and on the hard inputs that CORE-M
 ## Limits
 
 - The translation from C to Lean, the compiler and its flags are trusted.
+- The Lean operations give a value where C leaves the behavior undefined: signed overflow, a shift by
+  the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. No
+  theorem says that the functions never do this.
 - Rounding is to nearest even with gradual underflow. Exception flags and `errno` are not covered.
 - A NaN result is one fixed word in the model. C may return another NaN.
-- A signaling NaN counts as a quiet one, so `hypotf` of it and an infinity is infinity. C leaves this
-  case open, and CORE-MATH returns a NaN there.
+- A signaling NaN counts as a quiet one. So `hypotf` of it and an infinity is infinity, and
+  `powf(1, y)` and `powf(x, 0)` are 1 for it too. C leaves these cases open, and CORE-MATH returns a
+  NaN there.
