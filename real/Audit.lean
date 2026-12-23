@@ -34,3 +34,13 @@ run_cmd do
 -- The statements that the documentation names.
 #print axioms AsIfReal.exp2f_correct
 #print axioms AsIfReal.exp2f_special
+#print axioms AsIfReal.Math64.rounds32_iff
+#print axioms AsIfReal.Math64.Nearest.unique
+#print axioms AsIfReal.Math64.Nearest.closest
+#print axioms AsIfReal.Math64.nearest_cases
+#print axioms AsIfReal.Math64.mid_real
+#print axioms AsIfReal.Math64.exp_ne_dyadic
+#print axioms AsIfReal.Math64.log_ne_dyadic
+#print axioms AsIfReal.Math64.sin_ne_dyadic
+#print axioms AsIfReal.Math64.cos_ne_dyadic
+#print axioms AsIfReal.Math64.rpow_ne_short

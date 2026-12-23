@@ -26,6 +26,8 @@ construct that it does not know. The translation is trusted, and guarded as for 
 - `make oracle-lean-source64` fails if a tracked module differs from its header.
 - `make oracle-lean-core64` compares 27 operations and every function with the compiled C code. This
   is a sample.
+- The Lean form of a counted loop binds the name `k`. The translator refuses a C variable of that
+  name inside a loop, which it once hid without an error.
 
 A loop without a fixed number of steps takes a number `fuel` in Lean, and its function returns an
 `Option`. The theorem about such a function names a number of steps that suffices for the input, so
@@ -40,6 +42,9 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | --- | --- |
 | [`Float64/Lane`](../AsIf/Float64/Lane.lean), [`Ops`](../AsIf/Float64/Ops.lean) | Binary64 operations on words, each as one rounding of the exact result; TwoSum, FastTwoSum and TwoProd without error |
 | [`Math64/Nearest`](../real/AsIfReal/Math64/Nearest.lean) | Correct rounding of real numbers, its monotonicity, and the rounding test `Nearest.between` |
+| [`limbs.h`](../kernels/math64/limbs.h), [`Math64/Limbs`](../AsIf/Math64/Limbs.lean) | Arithmetic on numbers of any length: product, sum, difference, shift and quotient by one limb, each proved for every length |
+| [`round.h`](../kernels/math64/round.h), [`Math64/Round`](../real/AsIfReal/Math64/Round.lean) | From an interval around the result to the result: `nearest_cases` returns it, or leaves one midpoint to compare with |
+| [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
 
 ## Tests
 

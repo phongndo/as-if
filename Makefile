@@ -49,7 +49,7 @@ replay-fresh: proof
 .PHONY: proof-real
 proof-real: proof
 	cd real && lake exe cache get $$(sed -En "s/^(public )?import (Mathlib[^ ]*).*/\2/p" \
-		AsIfReal/*.lean | sort -u)
+		AsIfReal/*.lean AsIfReal/Math64/*.lean | sort -u)
 	cd real && lake build
 	cd real && lake env lean -DwarningAsError=true Audit.lean
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
@@ -82,6 +82,8 @@ proof-real: proof
 		AsIfReal.Sinf AsIfReal.SinfArc AsIfReal.SinfBinade AsIfReal.SinfBox AsIfReal.SinfLast AsIfReal.SinfSmall AsIfReal.SinfSweep AsIfReal.SinfTurns AsIfReal.SinfWave AsIfReal.Tgamma AsIfReal.TgammaBump AsIfReal.TgammaCell AsIfReal.TgammaCodes AsIfReal.TgammaDeep AsIfReal.TgammaDrive AsIfReal.TgammaEnds AsIfReal.TgammaFactor AsIfReal.TgammaLeft AsIfReal.TgammaLoop AsIfReal.TgammaModel AsIfReal.TgammaPlus AsIfReal.TgammaPoint AsIfReal.TgammaPoles AsIfReal.TgammaPos AsIfReal.TgammaRight AsIfReal.TgammaRings AsIfReal.TgammaSine AsIfReal.TgammaSmall AsIfReal.TgammaTiny AsIfReal.TgammaValue AsIfReal.TgammaWords AsIfReal.TrigBin AsIfReal.TrigCis AsIfReal.TrigCore AsIfReal.TrigFar AsIfReal.TrigLane AsIfReal.TrigLevel AsIfReal.TrigRound AsIfReal.TrigSep AsIfReal.TrigSmall AsIfReal.TrigSweep \
 		AsIfReal.Lgamma AsIfReal.LgammaAll AsIfReal.LgammaCost AsIfReal.LgammaEnd AsIfReal.LgammaFar AsIfReal.LgammaHighs AsIfReal.LgammaLaneA AsIfReal.LgammaLaneAll AsIfReal.LgammaLaneB AsIfReal.LgammaLaneC AsIfReal.LgammaLaneD AsIfReal.LgammaLaneE AsIfReal.LgammaLaneF AsIfReal.LgammaLarge AsIfReal.LgammaLeft AsIfReal.LgammaLow AsIfReal.LgammaLowB AsIfReal.LgammaModel AsIfReal.LgammaNeg AsIfReal.LgammaPoint AsIfReal.LgammaPos AsIfReal.LgammaRange AsIfReal.LgammaSeries AsIfReal.LgammaSlope AsIfReal.LgammaStrips AsIfReal.LgammaSweep AsIfReal.LgammaTable AsIfReal.LgammaTiny AsIfReal.LgammaTop AsIfReal.LgammaTwo AsIfReal.LgammaWord AsIfReal.LgammaZone \
 		AsIfReal.TrigSinc AsIfReal.TrigSincBlocks AsIfReal.TrigSincDeep AsIfReal.TrigSincLanes AsIfReal.TrigSincMain AsIfReal.TrigSincMask AsIfReal.TrigSincNear AsIfReal.TrigSincReduce AsIfReal.TrigSincRun AsIfReal.TrigSincScan AsIfReal.TrigSincSmallErr AsIfReal.TrigSincSmallMain AsIfReal.TrigSincSmallWalk AsIfReal.TrigSincTurn
+	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" \
+		$$(ls AsIfReal/Math64/*.lean | sed 's|/|.|g; s|\.lean$$||')
 
 build:
 	mkdir -p $@

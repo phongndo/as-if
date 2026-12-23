@@ -286,7 +286,7 @@ class Function(base.Function):
             fn = {(32, True): "i32d", (32, False): "u32d", (64, True): "i64d", (64, False): "u64d"}
             return f"({fn[WIDTH[of], of in SIGNED]} {self.expr(inner, pre)})"
         if kind == "FloatingToIntegral" and of == "double":
-            fn = {"int": "d2i32", "long": "d2i64", "int64_t": "d2i64", "int32_t": "d2i32"}.get(to)
+            fn = {32: "d2i32", 64: "d2i64"}[SIGNED[to]] if to in SIGNED else None
             if not fn:
                 fail(node, "cast")
             return f"({fn} {self.expr(inner, pre)})"
@@ -469,10 +469,18 @@ class Function(base.Function):
             f"  ) fuel {first}",
         ]
 
+    def mentions(self, node, v):
+        if node["kind"] == "DeclRefExpr":
+            return node["referencedDecl"]["name"] == v
+        return any(self.mentions(c, v) for c in kids(node))
+
     def repeat(self, node, tail, rest):
         if self.unbounded(kids(node)[-1]):
             fail(node, "unbounded loop inside a loop")
         init = kids(node)[0]
+        # The Lean loop binds `k`, which would hide a C variable of that name.
+        if self.mentions(init, "k") or self.mentions(kids(node)[-1], "k"):
+            fail(node, "loop that reads a variable k")
         if init["kind"] != "DeclStmt" or not is_size(kids(init)[0]):
             return super().repeat(node, tail, rest)
         # `for (asif_m64_size i = a; i < b; i++)`
