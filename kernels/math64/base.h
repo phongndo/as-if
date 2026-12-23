@@ -3,14 +3,24 @@
  * Every function here rounds correctly to nearest even over all inputs. The proofs are about a
  * translation of these headers to Lean: see docs/math64-lean.md, and tests/oracle/lean_core64.py
  * for the subset of C that it accepts. Compile with -ffp-contract=off and without -ffast-math,
- * for a target that rounds to nearest and has a fused multiply-add. */
+ * for a target with a fused multiply-add.
+ *
+ * Call them only while the processor rounds to nearest and keeps subnormal numbers. Otherwise results
+ * are wrong and some functions read outside a table: sinpi and cospi in another rounding mode, and
+ * powf if subnormal numbers are flushed to zero. */
 #ifndef ASIF_MATH64_BASE_H
 #define ASIF_MATH64_BASE_H
 
+#include <float.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* What C leaves to the implementation. */
+_Static_assert(FLT_EVAL_METHOD == 0, "operations must round to their own type");
+_Static_assert(SIZE_MAX == UINT64_MAX, "sizes must have 64 bits");
+_Static_assert((-3 >> 1) == -2 && (int)0xfffffffeu == -2, "signed integers must wrap");
 
 static inline uint64_t asif_m64_d2u(double x) { uint64_t u; memcpy(&u, &x, 8); return u; }
 static inline double asif_m64_u2d(uint64_t u) { double x; memcpy(&x, &u, 8); return x; }

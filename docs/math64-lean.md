@@ -153,7 +153,14 @@ does not include, on 10⁹ random inputs each and on the hard inputs that CORE-M
 - The Lean operations give a value where C leaves the behavior undefined: signed overflow, a shift by
   the width or more, a conversion to `int` out of range, `clzll(0)` and an index outside a table. No
   theorem says that the functions never do this. The sanitizers find no case, on a sample.
-- Rounding is to nearest even with gradual underflow. Exception flags and `errno` are not covered.
+- Rounding is to nearest even with gradual underflow, and the caller must not change this. Otherwise
+  results are wrong, and some functions read outside a table. With `FE_UPWARD`, `sinpi` of
+  `0x3ff54c44c79f1fe9` uses the index 343 of 257. If subnormal numbers are flushed to zero, `powf` of
+  `0x0029ab40` and `0x4224ecd6` uses the index 524160 of 128. Exception flags and `errno` are not
+  covered.
+- Without `-ffp-contract=off` the compiler may fuse more operations than the proofs are about, and
+  nothing in the headers detects that.
+- The slow paths stop the program if they get no memory. The Lean functions always return.
 - A NaN result is one fixed word in the model. C may return another NaN.
 - A signaling NaN counts as a quiet one. So `hypotf` of it and an infinity is infinity, and
   `powf(1, y)` and `powf(x, 0)` are 1 for it too. C leaves these cases open, and CORE-MATH returns a
