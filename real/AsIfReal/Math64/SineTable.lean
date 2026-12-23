@@ -58,7 +58,8 @@ theorem checked : ∀ j < 257, Check j (hi j) (lo j) := by decide +kernel
 /-- The exact entry. -/
 noncomputable def sine (j : ℕ) : ℝ := sin (π * j/512)
 
-theorem sine_near {j : ℕ} (h : j < 257) : |sine j - (sum j : ℝ)| ≤ 1/2^130 ∧ (j = 0 → sum j = 0) := by
+theorem sine_near {j : ℕ} (h : j < 257) :
+    |sine j - (sum j : ℝ)| ≤ 1/2^130 ∧ (j = 0 → sum j = 0) := by
   have jr : (j:ℝ) ≤ 256 := by exact_mod_cast Nat.lt_succ_iff.mp h
   have p := pi192_near
   obtain ⟨x, hx⟩ : ∃ x : ℚ, x = (pi192:ℚ)/2^192 * j/512 := ⟨_, rfl⟩
@@ -74,11 +75,13 @@ theorem sine_near {j : ℕ} (h : j < 257) : |sine j - (sum j : ℝ)| ≤ 1/2^130
   rw [series_cast, show (∑ i ∈ Finset.range 40, coeff false i * x^i) = sum j by rw [hx]; rfl] at a
   have a : |sin (x:ℝ) - (sum j : ℝ)| ≤ 1/2^131 := by
     refine (show |sin (x:ℝ) - (sum j : ℝ)| ≤ _ from a).trans ?_
-    calc |(x:ℝ)|^40/((Nat.factorial 40 : ℕ) : ℝ)*2 ≤ 1.6^40/((Nat.factorial 40 : ℕ) : ℝ)*2 := by gcongr
+    calc |(x:ℝ)|^40/((Nat.factorial 40 : ℕ) : ℝ)*2 ≤ 1.6^40/((Nat.factorial 40 : ℕ) : ℝ)*2 := by
+          gcongr
       _ ≤ _ := by norm_num [Nat.factorial]
   have b : |sine j - sin (x:ℝ)| ≤ 1/2^188 := by
     refine (abs_sin_sub_sin_le _ _).trans ?_
-    rw [xr, show π * j/512 - (pi192:ℝ)/2^192 * j/512 = (π - (pi192:ℝ)/2^192) * (j/512) by ring, abs_mul,
+    rw [xr, show π * j/512 - (pi192:ℝ)/2^192 * j/512 = (π - (pi192:ℝ)/2^192) * (j/512) by ring,
+      abs_mul,
       abs_of_nonneg (show (0:ℝ) ≤ j/512 by positivity)]
     calc _ ≤ 1/2^188 * (256/512 : ℝ) := by gcongr
       _ ≤ _ := by norm_num
@@ -97,7 +100,8 @@ theorem entry {j : ℕ} (h : j ≤ 256) :
   obtain ⟨fh, fl, h0, h1, h2, h3, h4⟩ := checked j (by omega)
   obtain ⟨n, z⟩ := sine_near (show j < 257 by omega)
   have p := two_pow_pos 1074
-  have e : ((((val (hi j) + val (lo j) : ℤ) : ℚ)/2^1074 : ℚ) : ℝ) = real64 (hi j) + real64 (lo j) := by
+  have e : ((((val (hi j) + val (lo j) : ℤ) : ℚ)/2^1074 : ℚ) : ℝ) =
+      real64 (hi j) + real64 (lo j) := by
     unfold real64; push_cast; ring
   have h3 : |real64 (hi j) + real64 (lo j) - (sum j : ℝ)| ≤ (sum j : ℝ)/2^106 := by
     rw [← e]; exact_mod_cast h3
@@ -108,11 +112,13 @@ theorem entry {j : ℕ} (h : j ≤ 256) :
   · unfold real64
     rw [div_le_one p]
     exact_mod_cast h1
-  · have a : (2:ℝ)^53 * ((val (lo j)).natAbs : ℝ) ≤ ((val (hi j)).natAbs : ℝ) := by exact_mod_cast h2
+  · have a : (2:ℝ)^53 * ((val (lo j)).natAbs : ℝ) ≤ ((val (hi j)).natAbs : ℝ) := by
+      exact_mod_cast h2
     rw [Nat.cast_natAbs, Nat.cast_natAbs, Int.cast_abs, Int.cast_abs,
       abs_of_nonneg (show (0:ℝ) ≤ val (hi j) by exact_mod_cast h0)] at a
     unfold real64
-    rw [abs_div, abs_of_pos p, div_right_comm, div_le_div_iff_of_pos_right p, le_div_iff₀ (by positivity)]
+    rw [abs_div, abs_of_pos p, div_right_comm, div_le_div_iff_of_pos_right p,
+      le_div_iff₀ (by positivity)]
     linarith
   · rcases Nat.eq_zero_or_pos j with j0 | j0
     · have s0 : sine j = 0 := by rw [j0]; simp [sine]

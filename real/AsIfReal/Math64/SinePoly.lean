@@ -109,7 +109,8 @@ theorem square_near (fx : finite x) (h : |real64 x| ≤ 0.003068) :
 
 theorem polyA_spec (fx : finite x) (h : |real64 x| ≤ 0.003068) :
     finite (polyA (square x)) ∧
-      |real64 (polyA (square x)) - (cos (real64 x) - 1)| ≤ (real64 x)^2 * (1.502/2^53) + 4*tiny := by
+      |real64 (polyA (square x)) - (cos (real64 x) - 1)| ≤
+        (real64 x)^2 * (1.502/2^53) + 4*tiny := by
   have q : (real64 x)^2 ≤ 0.003068^2 := by rw [← sq_abs]; gcongr
   have q0 := sq_nonneg (real64 x)
   have nq := square_near fx h
