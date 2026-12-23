@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **98
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **99
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -17,8 +17,8 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `k0ef`, `k1f`, `k1ef`, `exp_neg_sqf`, `erfcxf`, `e1f`, `e1ef`, `erfcinvf`,
 `erfinvf`, `normcdfinvf`, `seluf`, `log1pf`, `log2p1f`, `norm_pdf_f`, `dawsnf`,
 `logerfcf`, `logndtrf`, `y1f`, `log1p_div_xf`, `log10p1f`, `y0f`, `j1f`, `tanf`,
-`digammaf`, `trigammaf`, `j0f`, `tgammaf`, `sinf` and `cosf`.** All 100 have a Lean
-definition generated from the C source, which is what a proof is about.
+`digammaf`, `trigammaf`, `j0f`, `tgammaf`, `sinf`, `cosf` and `lgammaf`.** All 100
+have a Lean definition generated from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -164,6 +164,7 @@ steps.
 | [`tgammaf`](../real/AsIfReal/Tgamma.lean) | finite `x`, not 0 or a negative integer | `Rounds (Gamma (real x)) (as_if_tgammaf_cr x)` |
 | [`sinf`](../real/AsIfReal/Sinf.lean) | finite `x` | `Rounds (sin (real x)) (as_if_sinf_cr x)`, or `x` for a zero |
 | [`cosf`](../real/AsIfReal/Sinf.lean) | finite `x` | `Rounds (cos (real x)) (as_if_cosf_cr x)` |
+| [`lgammaf`](../real/AsIfReal/Lgamma.lean) | finite `x`, not 0 or a negative integer | `Rounds (log \|Gamma (real x)\|) (as_if_lgammaf_cr x)`, or +0 at 1 and 2 |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
