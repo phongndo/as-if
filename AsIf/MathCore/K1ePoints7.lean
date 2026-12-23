@@ -1,0 +1,117 @@
+import AsIf.MathCore.K1eRuns
+
+namespace AsIf.K1e
+open MathCore EFT.Lane BesselK
+set_option maxRecDepth 100000
+set_option exponentiation.threshold 20000
+set_option Elab.async false
+
+theorem cell_run417_s_0 : runs true 1 417 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 417).take 4) = true := by decide +kernel
+theorem cell_run418_s_0 : runs true 1 418 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 418).take 4) = true := by decide +kernel
+theorem cell_run419_s_0 : runs true 1 419 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 419).take 4) = true := by decide +kernel
+theorem cell_run420_s_0 : runs true 1 420 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 420).take 4) = true := by decide +kernel
+theorem cell_run421_s_0 : runs true 1 421 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 421).take 5) = true := by decide +kernel
+theorem cell_run422_s_0 : runs true 1 422 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 422).take 4) = true := by decide +kernel
+theorem cell_run423_s_0 : runs true 1 423 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 423).take 4) = true := by decide +kernel
+theorem cell_run424_s_0 : runs true 1 424 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 424).take 8) = true := by decide +kernel
+theorem cell_run425_s_0 : runs true 1 425 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 425).take 4) = true := by decide +kernel
+theorem cell_run426_s_0 : runs true 1 426 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 426).take 4) = true := by decide +kernel
+theorem cell_run427_s_0 : runs true 1 427 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 427).take 4) = true := by decide +kernel
+theorem cell_run428_s_0 : runs true 1 428 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 428).take 4) = true := by decide +kernel
+theorem cell_run429_s_0 : runs true 1 429 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 429).take 4) = true := by decide +kernel
+theorem cell_run430_s_0 : runs true 1 430 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 430).take 4) = true := by decide +kernel
+theorem cell_run431_s_0 : runs true 1 431 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 431).take 4) = true := by decide +kernel
+theorem cell_run432_s_0 : runs true 1 432 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 432).take 4) = true := by decide +kernel
+theorem cell_run433_s_0 : runs true 1 433 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 433).take 4) = true := by decide +kernel
+theorem cell_run434_s_0 : runs true 1 434 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 434).take 4) = true := by decide +kernel
+theorem cell_run435_s_0 : runs true 1 435 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 435).take 4) = true := by decide +kernel
+theorem cell_run436_s_0 : runs true 1 436 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 436).take 5) = true := by decide +kernel
+theorem cell_run437_s_0 : runs true 1 437 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 437).take 4) = true := by decide +kernel
+theorem cell_run438_s_0 : runs true 1 438 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 438).take 4) = true := by decide +kernel
+theorem cell_run439_s_0 : runs true 1 439 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 439).take 4) = true := by decide +kernel
+theorem cell_run440_s_0 : runs true 1 440 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 440).take 4) = true := by decide +kernel
+theorem cell_run441_s_0 : runs true 1 441 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 441).take 4) = true := by decide +kernel
+theorem cell_run442_s_0 : runs true 1 442 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 442).take 4) = true := by decide +kernel
+theorem cell_run443_s_0 : runs true 1 443 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 443).take 4) = true := by decide +kernel
+theorem cell_run444_s_0 : runs true 1 444 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 444).take 4) = true := by decide +kernel
+theorem cell_run445_s_0 : runs true 1 445 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 445).take 4) = true := by decide +kernel
+theorem cell_run446_s_0 : runs true 1 446 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 446).take 4) = true := by decide +kernel
+theorem cell_run447_s_0 : runs true 1 447 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 447).take 4) = true := by decide +kernel
+theorem cell_run448_s_0 : runs true 1 448 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 448).take 4) = true := by decide +kernel
+theorem cell_run449_s_0 : runs true 1 449 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 449).take 4) = true := by decide +kernel
+theorem cell_run450_s_0 : runs true 1 450 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 450).take 4) = true := by decide +kernel
+theorem cell_run451_s_0 : runs true 1 451 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 451).take 4) = true := by decide +kernel
+theorem cell_run452_s_0 : runs true 1 452 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 452).take 3) = true := by decide +kernel
+theorem cell_run453_s_0 : runs true 1 453 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 453).take 4) = true := by decide +kernel
+theorem cell_run454_s_0 : runs true 1 454 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 454).take 4) = true := by decide +kernel
+theorem cell_run455_s_0 : runs true 1 455 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 455).take 4) = true := by decide +kernel
+theorem cell_run456_s_0 : runs true 1 456 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 456).take 4) = true := by decide +kernel
+theorem cell_run457_s_0 : runs true 1 457 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 457).take 4) = true := by decide +kernel
+theorem cell_run458_s_0 : runs true 1 458 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 458).take 4) = true := by decide +kernel
+theorem cell_run459_s_0 : runs true 1 459 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 459).take 4) = true := by decide +kernel
+theorem cell_run460_s_0 : runs true 1 460 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 460).take 4) = true := by decide +kernel
+theorem cell_run461_s_0 : runs true 1 461 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 461).take 4) = true := by decide +kernel
+theorem cell_run462_s_0 : runs true 1 462 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 462).take 4) = true := by decide +kernel
+theorem cell_run463_s_0 : runs true 1 463 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 463).take 4) = true := by decide +kernel
+theorem cell_run464_s_0 : runs true 1 464 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 464).take 4) = true := by decide +kernel
+theorem cell_run465_s_0 : runs true 1 465 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 465).take 4) = true := by decide +kernel
+theorem cell_run466_s_0 : runs true 1 466 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 466).take 4) = true := by decide +kernel
+theorem cell_run467_s_0 : runs true 1 467 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 467).take 4) = true := by decide +kernel
+theorem cell_run468_s_0 : runs true 1 468 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 468).take 4) = true := by decide +kernel
+theorem cell_run469_s_0 : runs true 1 469 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 469).take 4) = true := by decide +kernel
+theorem cell_run470_s_0 : runs true 1 470 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 470).take 4) = true := by decide +kernel
+theorem cell_run471_s_0 : runs true 1 471 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 471).take 4) = true := by decide +kernel
+theorem cell_run472_s_0 : runs true 1 472 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 472).take 4) = true := by decide +kernel
+theorem cell_run473_s_0 : runs true 1 473 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 473).take 4) = true := by decide +kernel
+theorem cell_run474_s_0 : runs true 1 474 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 474).take 4) = true := by decide +kernel
+theorem cell_run475_s_0 : runs true 1 475 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 475).take 4) = true := by decide +kernel
+theorem cell_run476_s_0 : runs true 1 476 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 476).take 4) = true := by decide +kernel
+theorem cell_run477_s_0 : runs true 1 477 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 477).take 4) = true := by decide +kernel
+theorem cell_run478_s_0 : runs true 1 478 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 478).take 4) = true := by decide +kernel
+theorem cell_run479_s_0 : runs true 1 479 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 479).take 4) = true := by decide +kernel
+theorem cell_run480_s_0 : runs true 1 480 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 480).take 4) = true := by decide +kernel
+theorem cell_run481_s_0 : runs true 1 481 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 481).take 4) = true := by decide +kernel
+theorem cell_run482_s_0 : runs true 1 482 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 482).take 4) = true := by decide +kernel
+theorem cell_run483_s_0 : runs true 1 483 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 483).take 4) = true := by decide +kernel
+theorem cell_run484_s_0 : runs true 1 484 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 484).take 4) = true := by decide +kernel
+theorem cell_run485_s_0 : runs true 1 485 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 485).take 4) = true := by decide +kernel
+theorem cell_run486_s_0 : runs true 1 486 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 486).take 4) = true := by decide +kernel
+theorem cell_run487_s_0 : runs true 1 487 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 487).take 4) = true := by decide +kernel
+theorem cell_run488_s_0 : runs true 1 488 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 488).take 4) = true := by decide +kernel
+theorem cell_run489_s_0 : runs true 1 489 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 489).take 4) = true := by decide +kernel
+theorem cell_run490_s_0 : runs true 1 490 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 490).take 4) = true := by decide +kernel
+theorem cell_run491_s_0 : runs true 1 491 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 491).take 4) = true := by decide +kernel
+theorem cell_run492_s_0 : runs true 1 492 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 492).take 4) = true := by decide +kernel
+theorem cell_run493_s_0 : runs true 1 493 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 493).take 4) = true := by decide +kernel
+theorem cell_run494_s_0 : runs true 1 494 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 494).take 4) = true := by decide +kernel
+theorem cell_run495_s_0 : runs true 1 495 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 495).take 4) = true := by decide +kernel
+theorem cell_run496_s_0 : runs true 1 496 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 496).take 4) = true := by decide +kernel
+theorem cell_run497_s_0 : runs true 1 497 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 497).take 4) = true := by decide +kernel
+theorem cell_run498_s_0 : runs true 1 498 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 498).take 4) = true := by decide +kernel
+theorem cell_run499_s_0 : runs true 1 499 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 499).take 4) = true := by decide +kernel
+theorem cell_run500_s_0 : runs true 1 500 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 500).take 4) = true := by decide +kernel
+theorem cell_run501_s_0 : runs true 1 501 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 501).take 4) = true := by decide +kernel
+theorem cell_run502_s_0 : runs true 1 502 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 502).take 4) = true := by decide +kernel
+theorem cell_run503_s_0 : runs true 1 503 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 503).take 4) = true := by decide +kernel
+theorem cell_run504_s_0 : runs true 1 504 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 504).take 4) = true := by decide +kernel
+theorem cell_run505_s_0 : runs true 1 505 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 505).take 4) = true := by decide +kernel
+theorem cell_run506_s_0 : runs true 1 506 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 506).take 4) = true := by decide +kernel
+theorem cell_run507_s_0 : runs true 1 507 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 507).take 4) = true := by decide +kernel
+theorem cell_run508_s_0 : runs true 1 508 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 508).take 4) = true := by decide +kernel
+theorem cell_run509_s_0 : runs true 1 509 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 509).take 4) = true := by decide +kernel
+theorem cell_run510_s_0 : runs true 1 510 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 510).take 4) = true := by decide +kernel
+theorem cell_run511_s_0 : runs true 1 511 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 511).take 4) = true := by decide +kernel
+theorem cell_run512_s_0 : runs true 1 512 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 512).take 4) = true := by decide +kernel
+theorem cell_run513_s_0 : runs true 1 513 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 513).take 4) = true := by decide +kernel
+theorem cell_run514_s_0 : runs true 1 514 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 514).take 4) = true := by decide +kernel
+theorem cell_run515_s_0 : runs true 1 515 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 515).take 4) = true := by decide +kernel
+theorem cell_run516_s_0 : runs true 1 516 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 516).take 4) = true := by decide +kernel
+theorem cell_run517_s_0 : runs true 1 517 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 517).take 4) = true := by decide +kernel
+theorem cell_run518_s_0 : runs true 1 518 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 518).take 4) = true := by decide +kernel
+theorem cell_run519_s_0 : runs true 1 519 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 519).take 4) = true := by decide +kernel
+theorem cell_run520_s_0 : runs true 1 520 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 520).take 4) = true := by decide +kernel
+theorem cell_run521_s_0 : runs true 1 521 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 521).take 4) = true := by decide +kernel
+theorem cell_run522_s_0 : runs true 1 522 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 522).take 4) = true := by decide +kernel
+theorem cell_run523_s_0 : runs true 1 523 (fun a => hardWords.contains a || isPattern a) (wideF 1) ((cellPieces 523).take 4) = true := by decide +kernel
+
+end AsIf.K1e

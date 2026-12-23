@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **68
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **73
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -13,8 +13,9 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff`, `gumbel_cdff`,
 `i0f`, `i1f`, `lambert_w0f`, `exp2m1f`, `erfcf`, `softplusf`, `mishf`, `gelu_tanhf`,
 `exprelf`, `invcloglogf`, `logsigmoidf`, `i0ef`, `i1ef`, `normcdff`, `logcoshf`,
-`invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf` and `cloglogf`.** All 100
-have a Lean definition generated from the C source, which is what a proof is about.
+`invsoftplusf`, `exp10m1f`, `geluf`, `logitf`, `log1mexpf`, `cloglogf`, `k0f`,
+`k0ef`, `k1f`, `k1ef` and `exp_neg_sqf`.** All 100 have a Lean definition generated
+from the C source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -130,6 +131,11 @@ steps.
 | [`logitf`](../real/AsIfReal/Logit.lean) | `0 < x < 1` | `Rounds (log (real x/(1 - real x))) (as_if_logitf_cr x)`, or +0 at 1/2 |
 | [`log1mexpf`](../real/AsIfReal/Log1mexp.lean) | finite `x > 0` | `Rounds (log (1 - exp (-real x))) (as_if_log1mexpf_cr x)` |
 | [`cloglogf`](../real/AsIfReal/Cloglog.lean) | `0 < x < 1` | `Rounds (log (-log (1 - real x))) (as_if_cloglogf_cr x)` |
+| [`k0f`](../real/AsIfReal/K0.lean) | finite `x > 0` | `Nearest (besselK 0 (real x)) (as_if_k0f_cr x)` |
+| [`k0ef`](../real/AsIfReal/K0e.lean) | finite `x > 0` | `Nearest (exp (real x)*besselK 0 (real x)) (as_if_k0ef_cr x)`, where `besselK n x` is `∫ t in Ioi 0, exp (-x*cosh t)*cosh (n*t)` |
+| [`k1f`](../real/AsIfReal/K1.lean) | finite `x > 0` | `Nearest (besselK 1 (real x)) (as_if_k1f_cr x)` |
+| [`k1ef`](../real/AsIfReal/K1e.lean) | finite `x > 0` | `Nearest (exp (real x)*besselK 1 (real x)) (as_if_k1ef_cr x)` |
+| [`exp_neg_sqf`](../real/AsIfReal/ExpNegSq.lean) | finite `x` | `Nearest (exp (-(real x)^2)) (as_if_exp_neg_sqf_cr x)` |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,
