@@ -1313,3 +1313,4 @@ import AsIf.Optimizations.RowNest
 import AsIf.Optimizations.BatchOrder
 import AsIf.Optimizations.LaneSearch
 import AsIf.Optimizations.SortChain
+import AsIf.Optimizations.PackedKey

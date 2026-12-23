@@ -137,6 +137,7 @@ extend to a whole model.
 | [Scientific kernels](sci-linalg.md) | FFT, Cholesky and matrix products with a fixed order |
 | [JAX arithmetic](jax-audit.md) | Which operations survive XLA lowering |
 | [Sorts on XLA's GPU backend](xla-sorts.md) | Which sorts can take the radix path and return the same words? |
+| [Sorts in cuDF](cudf-sorts.md) | Can several keys, floats and nulls take the radix sort with one word for each key? The same for medians failed. |
 
 ## Machine code and hardware
 
