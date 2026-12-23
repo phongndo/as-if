@@ -48,8 +48,8 @@ replay-fresh: proof
 # compiled modules that it imports. The checker replays our modules on top of Mathlib's.
 .PHONY: proof-real
 proof-real: proof
-	cd real && lake exe cache get Mathlib.Analysis.SpecialFunctions.Log.Deriv \
-		Mathlib.Analysis.SpecialFunctions.Pow.Real
+	cd real && lake exe cache get $$(sed -En "s/^(public )?import (Mathlib[^ ]*).*/\2/p" \
+		AsIfReal/*.lean | sort -u)
 	cd real && lake build
 	cd real && lake env lean -DwarningAsError=true Audit.lean
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
