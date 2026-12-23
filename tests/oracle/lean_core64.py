@@ -140,7 +140,10 @@ class Function(base.Function):
         ):
             node = kids(node)[0]
         kind = node["kind"]
-        if kind in ("ImplicitCastExpr", "CStyleCastExpr") and node["castKind"] == "IntegralCast":
+        # A cast from `uint64_t` changes nothing where that is the same type as `size_t`.
+        if kind in ("ImplicitCastExpr", "CStyleCastExpr") and node["castKind"] in (
+            "IntegralCast", "NoOp"
+        ):  # fmt: skip
             inner = kids(node)[0]
             if self.sized(inner):
                 return self.size(inner, pre)

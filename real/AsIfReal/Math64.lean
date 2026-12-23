@@ -12,6 +12,7 @@ import AsIfReal.Math64.LnSide
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
+import AsIfReal.Math64.PowfNear
 import AsIfReal.Math64.Round
 import AsIfReal.Math64.Rounded
 import AsIfReal.Math64.Rsqrt
