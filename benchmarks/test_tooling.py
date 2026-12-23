@@ -273,6 +273,31 @@ class ReplayShardsTests(unittest.TestCase):
             part = replay_shards.select_shard(closures, f"{i}/3")
             self.assertEqual("AsIf.Sweep1" in part, "AsIf.Sweep2" in part)
 
+    def test_import_lists_are_not_replayed(self):
+        # leanchecker would take these names for everything below them.
+        mods = ["AsIf", "AsIf.A", "AsIf.A.B", "AsIf.AB"]
+        good = {
+            "AsIf": "import AsIf.A\nimport AsIf.AB\n",
+            "AsIf.A": "import AsIf.A.B\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AsIf").mkdir()
+
+            def drop(texts):
+                for name, text in texts.items():
+                    path = root / (name.replace(".", "/") + ".lean")
+                    path.write_text(text, encoding="utf-8")
+                return replay_shards.drop_import_lists(mods, mods, root)
+
+            self.assertEqual(drop(good), ["AsIf.A.B", "AsIf.AB"])
+            for name, text in good.items():
+                for more in ("theorem t : False := x\n", "-- no\n", "import Lean\n"):
+                    with self.assertRaises(ValueError):
+                        drop({**good, name: text + more})
+                with self.assertRaises(ValueError):
+                    drop({**good, name: ""})
+
     def test_rejects_bad_shards(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             replay_shards.discover_modules(Path(tmp))

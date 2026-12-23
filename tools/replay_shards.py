@@ -103,6 +103,25 @@ def select_shard(closures: dict[str, set[str]], choice: str) -> list[str]:
     return split(closures, total)[index - 1]
 
 
+def drop_import_lists(
+    selected: list[str], modules: list[str], root: Path = ROOT
+) -> list[str]:
+    """Drop the modules whose name leanchecker takes for all modules below it.
+
+    `leanchecker AsIf` replays the whole library again. A file with such a name may
+    hold only imports. Then it declares nothing, and nothing is left to replay.
+    """
+    alone = []
+    for module in selected:
+        if not any(other.startswith(module + ".") for other in modules):
+            alone.append(module)
+            continue
+        text = (root / (module.replace(".", "/") + ".lean")).read_text("utf-8")
+        if not re.fullmatch(r"(?:import AsIf(?:\.\w+)+\n)+", text):
+            raise ValueError(f"{module} is a prefix and holds more than imports")
+    return alone
+
+
 def _replay_one(checker: str, module: str, cwd: Path) -> tuple[str, int, str]:
     env = dict(os.environ, LEAN_NUM_THREADS="1")
     proc = subprocess.run(
@@ -139,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
 
     modules = discover_modules(ROOT)
     selected = select_shard(read_closures(modules), args.shard)
+    replayed = drop_import_lists(selected, modules)
     if args.list:
         for mod in selected:
             print(mod)
@@ -163,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
 
     failures: list[tuple[str, int, str]] = []
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for mod, rc, out in pool.map(lambda m: _replay_one(checker, m, ROOT), selected):
+        for mod, rc, out in pool.map(lambda m: _replay_one(checker, m, ROOT), replayed):
             if rc != 0:
                 failures.append((mod, rc, out))
                 print(f"FAIL replay {mod} (rc={rc}):\n{out[-1200:]}", flush=True)
@@ -171,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     if failures:
         names = ", ".join(m for m, _, _ in failures[:10])
         print(
-            f"replayed {len(selected)}/{len(modules)} modules of AsIf "
+            f"replayed {len(replayed)}/{len(modules)} modules of AsIf "
             f"(shard {args.shard}, {len(failures)} failed: {names})",
             file=sys.stderr,
             flush=True,
@@ -179,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"replayed {len(selected)}/{len(modules)} modules of AsIf "
+        f"replayed {len(replayed)}/{len(modules)} modules of AsIf "
         f"(shard {args.shard}, 0 failed)",
         flush=True,
     )
