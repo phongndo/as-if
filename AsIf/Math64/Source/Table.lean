@@ -1,3 +1,4 @@
+import AsIf.Math64.Source.Atan2f
 import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Cos
@@ -33,6 +34,7 @@ namespace AsIf.Math64
 /-- The name of each public function, its argument types and result type (`f` or `d`), and
 its value on words, with a number of steps for its loops. -/
 def table : List (String × String × (Nat → List W64 → Option W64)) := [
+  ("as_if_atan2f_cr", "fff", fun n w => (as_if_atan2f_cr n (w[0]!.setWidth 32) (w[1]!.setWidth 32)).map (·.setWidth 64)),
   ("as_if_cbrt_cr", "dd", fun n w => some ((as_if_cbrt_cr w[0]!))),
   ("as_if_cos_cr", "dd", fun n w => (as_if_cos_cr n w[0]!).map id),
   ("as_if_cospi_cr", "dd", fun n w => (as_if_cospi_cr n w[0]!).map id),
