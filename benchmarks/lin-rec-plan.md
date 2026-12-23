@@ -1,8 +1,8 @@
 # Linear recurrences: plan
 
-**Second version**, fixed on 2026-12-22 before any session of the changed pass. The
-[first version](#what-changed-after-the-first-sessions) ended in a blocking loss. The
-exploratory screens that guided both, and that set the two thresholds of the cost rule, are not
+**Third version**, fixed on 2026-12-22. The [first](#what-changed-after-the-first-sessions) ended in a
+blocking loss of the pass, which was then changed. The [second](#what-changed-after-the-third-sessions) ended in one of a
+loop that the pass leaves alone. The exploratory screens that guided all three, and that set the two thresholds of the cost rule, are not
 evidence.
 
 **Question.** [`LinRec`](../llvm/LinRec.cpp) rewrites loops in which the next state is
@@ -178,11 +178,11 @@ The four sessions with the right libraries (`9dd316f1`) were accepted too. The p
 0.90 of `stock`, on both CPUs and with all three seeds, in the second link order only. In the first link order the ratio is 1.00.
 
 **But the pass declines this loop, and both functions have the same instructions.** They only lie at different addresses. The
-slow one takes about 5 ns longer for each row, the price of one branch that is predicted wrongly. So this is what placement
-does on this CPU, not a loss of the pass. The plan had such cells to check the harness, and no word on what follows if they lose.
+slow one takes about 5 ns longer for each row, which would fit one branch predicted wrongly. We did not count them. So this is
+what placement can do on this CPU, not a loss of the pass. The plan had such cells to check the harness, and no word on what follows if they lose.
 
 - The third version, this one, says that a control does not block, and defines a control by its machine code. This rule was
   made after seeing the data. A function that refers to a constant in memory never counts as a control.
 - The same effect can hit or favour any other loop here. A gain or loss of up to a quarter in one link order alone says little.
-- No other rule changed, and the pass is the same. All four sessions run again. The [reader](lin_rec_evidence.py) replays the
+- No other rule changed, and the pass is the same. (The head of this page still said "second version" at the revision of the sessions.) All four sessions run again. The [reader](lin_rec_evidence.py) replays the
   session on CPU 11 that blocked.
