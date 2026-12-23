@@ -327,24 +327,37 @@ theorem Rounded64.error_pow (h : Rounded64 v y) (fy : finite y) {e : ℤ} (he : 
       ← zpow_natCast, ← zpow_add₀ two, ← zpow_sub₀ two]
     congr 1; push_cast; ring
 
+/-- A multiple of the least subnormal number that is closer than half of it is the number. -/
+private theorem int_exact {n : ℤ} (e : v = n/2^1074) (g : |real64 y - v| ≤ tiny) :
+    real64 y - v = 0 := by
+  have p : (0:ℝ) < 2^1074 := by positivity
+  have : real64 y - v = ((Float64.val y - n : ℤ) : ℝ)/2^1074 := by
+    rw [e, real64]; push_cast; ring
+  have t : tiny*2^1074 = 1/2 := by
+    rw [tiny, show 1075 = 1 + 1074 from rfl, pow_add, ← div_div, div_mul_cancel₀ _ p.ne', pow_one]
+  rw [this, abs_div, abs_of_pos p, div_le_iff₀ p, t] at g
+  have z : |Float64.val y - n| < 1 := by
+    have : ((|Float64.val y - n| : ℤ) : ℝ) < 1 := by rw [Int.cast_abs]; linarith
+    exact_mod_cast this
+  rw [this, Int.abs_lt_one_iff.mp z]
+  simp
+
 /-- A sum or difference of words never underflows: a multiple of the least subnormal number has
 only a relative error. -/
 theorem Rounded64.error_int (h : Rounded64 v y) (fy : finite y) {n : ℤ} (e : v = n/2^1074) :
     |real64 y - v| ≤ |v|/2^53 := by
   rcases h.error_cases fy with g | ⟨-, g⟩
   · exact g
-  · have p : (0:ℝ) < 2^1074 := by positivity
-    have : real64 y - v = ((Float64.val y - n : ℤ) : ℝ)/2^1074 := by
-      rw [e, real64]; push_cast; ring
-    have t : tiny*2^1074 = 1/2 := by
-      rw [tiny, show 1075 = 1 + 1074 from rfl, pow_add, ← div_div, div_mul_cancel₀ _ p.ne', pow_one]
-    rw [this, abs_div, abs_of_pos p, div_le_iff₀ p, t] at g
-    have z : |Float64.val y - n| < 1 := by
-      have : ((|Float64.val y - n| : ℤ) : ℝ) < 1 := by rw [Int.cast_abs]; linarith
-      exact_mod_cast this
-    rw [this, Int.abs_lt_one_iff.mp z]
-    simp
-    positivity
+  · rw [int_exact e g, abs_zero]; positivity
+
+/-- The same as a part of the result: the error of a sum is at most half a unit in its last place. -/
+theorem Rounded64.error_int_result (h : Rounded64 v y) (fy : finite y) {n : ℤ}
+    (e : v = n/2^1074) : |real64 y - v| ≤ |real64 y|/2^53 := by
+  have g := h.near.error_result fy (abs_nonneg v)
+  rw [two_n, half_unit, ← h.gap_eq, ← (real64_code y).1] at g
+  rcases g with g | g
+  · exact g
+  · rw [int_exact e g, abs_zero]; positivity
 
 /-! Range. -/
 
