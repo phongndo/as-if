@@ -107,4 +107,10 @@ theorem ln2_near : |log 2 - (ln2:ℝ)/2^120| ≤ 1/2^118 := by
   rw [abs_le] at *
   constructor <;> linarith [h.1, h.2, s.1, s.2]
 
+theorem ln2_bounds : 0.6931 < log 2 ∧ log 2 < 0.6932 := by
+  have h := abs_le.mp ln2_near
+  unfold ln2 at h
+  norm_num at h ⊢
+  constructor <;> linarith [h.1, h.2]
+
 end AsIfReal.Math64.ExpTable

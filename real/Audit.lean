@@ -71,3 +71,5 @@ run_cmd do
 #print axioms AsIfReal.Math64.rounds32_test
 #print axioms AsIfReal.Math64.LogCore.ln_correct
 #print axioms AsIfReal.Math64.round32_cases
+#print axioms AsIfReal.Math64.exp2_correct
+#print axioms AsIfReal.Math64.exp2_special

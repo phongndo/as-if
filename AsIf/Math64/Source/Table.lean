@@ -2,6 +2,7 @@ import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Cos
 import AsIf.Math64.Source.Cospi
+import AsIf.Math64.Source.Exp2
 import AsIf.Math64.Source.ExpCore
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmodf
@@ -9,6 +10,7 @@ import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
 import AsIf.Math64.Source.LogCore
+import AsIf.Math64.Source.PowerRound
 import AsIf.Math64.Source.PowfNear
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
@@ -32,6 +34,7 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_cbrt_cr", "dd", fun n w => some ((as_if_cbrt_cr w[0]!))),
   ("as_if_cos_cr", "dd", fun n w => (as_if_cos_cr n w[0]!).map id),
   ("as_if_cospi_cr", "dd", fun n w => (as_if_cospi_cr n w[0]!).map id),
+  ("as_if_exp2_cr", "dd", fun n w => (as_if_exp2_cr n w[0]!).map id),
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
   ("as_if_fmodf_cr", "fff", fun n w => some ((as_if_fmodf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
   ("as_if_hypotf_cr", "fff", fun n w => some ((as_if_hypotf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),

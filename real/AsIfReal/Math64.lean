@@ -2,7 +2,9 @@ import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
+import AsIfReal.Math64.Exp2
 import AsIfReal.Math64.ExpCore
+import AsIfReal.Math64.ExpStep
 import AsIfReal.Math64.ExpTable
 import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmodf
@@ -16,6 +18,8 @@ import AsIfReal.Math64.Near
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
+import AsIfReal.Math64.PowerNear
+import AsIfReal.Math64.PowerRound
 import AsIfReal.Math64.PowfNear
 import AsIfReal.Math64.Round
 import AsIfReal.Math64.Round32

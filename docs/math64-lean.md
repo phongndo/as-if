@@ -25,6 +25,7 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 | `hypotf` | two binary32 | [`hypotf_correct`, `hypotf_special`](../real/AsIfReal/Math64/Hypotf.lean) |
 | `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
 | `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
+| `exp2` | binary64 | [`exp2_correct`, `exp2_special`](../real/AsIfReal/Math64/Exp2.lean) |
 
 A theorem named `…_every` splits all words into cases and gives the result in each. The first three
 theorems about `fmaf` cover all triples, and `fmaf_eq_fused` says that it equals the exact operation
@@ -43,6 +44,11 @@ or is that midpoint. Only then the exact sum decides.
 `cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
 integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing
 about the guess, and a poor one costs only time.
+
+`exp2` computes `2^x` as a pair of doubles with a proved error and rounds both ends of the interval
+around it. If they differ, the result is one of two neighbors, and an exact comparison with the
+midpoint between them decides (`ln_side.h`). `2^x` is a midpoint only for `x = -1075`, which is taken
+out first, so this comparison ends for every other `x`.
 
 ## From C to Lean
 
@@ -79,6 +85,7 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`trig_side.h`](../kernels/math64/trig_side.h), [`Math64/TrigSide`](../real/AsIfReal/Math64/TrigSide.lean) | Whether a value of `sin`, `cos`, `sin(πx)`, `cos(πx)` or `atan2` is above or below a number, with series of growing precision. It is the slow path of these functions, for arguments of any size |
 | [`Math64/Round32`](../real/AsIfReal/Math64/Round32.lean) | A binary32 result from a binary64 number with a relative error: if both ends of its interval convert to the same word, that is the result, and else they are neighbors around it |
 | [`powf_near.h`](../kernels/math64/powf_near.h), [`Math64/PowfNear`](../real/AsIfReal/Math64/PowfNear.lean) | The slow path of `powf` between two neighbors, with an exact test for ties |
+| [`power_round.h`](../kernels/math64/power_round.h), [`Math64/PowerRound`](../real/AsIfReal/Math64/PowerRound.lean) | The last step of `exp` and `exp2`: from the pair to the result, with the exact comparison where it is needed |
 | [`exp_core.h`](../kernels/math64/exp_core.h), [`Math64/ExpCore`](../real/AsIfReal/Math64/ExpCore.lean) | `2^(j/128) * exp(r)` as a pair of doubles, with a relative error below 17/2⁷⁴ |
 | [`log_core.h`](../kernels/math64/log_core.h), [`Math64/LogCore`](../real/AsIfReal/Math64/LogCore.lean) | `ln(x)` as a pair of doubles, with an error of at most 2⁻⁷² and of at most 2⁻⁶⁵ of the result |
 | [`Math64/Near`](../real/AsIfReal/Math64/Near.lean) | Error chains of plain binary64 operations: a word near a real number, through sums, products and FMA |
