@@ -10,6 +10,7 @@ import AsIf.Math64.Limbs
 import AsIf.Math64.LnSide
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt
+import AsIf.Math64.TrigSide
 import AsIf.Math64.Wide
 import AsIf.Math64.Widen
 import AsIf.Math64.Source.Table
