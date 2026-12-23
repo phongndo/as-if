@@ -135,6 +135,23 @@ oracle-lean-core: proof
 	lake build core-run
 	python3 -B $(ORACLE)/lean_core_run.py
 
+# The same for kernels/math64, and its tests against MPFR.
+.PHONY: oracle-lean-source64 oracle-lean-core64 oracle-math64 oracle-math64-defects
+check portable-kernels: oracle-lean-source64 oracle-math64 oracle-math64-defects
+oracle-lean-source64:
+	python3 -B $(ORACLE)/lean_core64.py
+
+check portable-proof: oracle-lean-core64
+oracle-lean-core64: proof
+	lake build core64-run
+	python3 -B $(ORACLE)/lean_core64_run.py
+
+oracle-math64:
+	python3 -B tests/kernels/math64/run.py
+
+oracle-math64-defects:
+	python3 -B tests/kernels/math64/run.py --defects
+
 .PHONY: oracle-filters
 oracle-filters:
 	python3 -B tests/oracle/filters.py

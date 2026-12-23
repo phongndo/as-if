@@ -13,3 +13,7 @@ moreLeancArgs = ["-O0", "-Wno-cpp"]
 [[lean_exe]]
 name = "core-run"
 root = "tests.oracle.CoreRun"
+
+[[lean_exe]]
+name = "core64-run"
+root = "tests.oracle.Core64Run"

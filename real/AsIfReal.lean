@@ -408,3 +408,4 @@ import AsIfReal.TrigSincSmallErr
 import AsIfReal.TrigSincSmallMain
 import AsIfReal.TrigSincSmallWalk
 import AsIfReal.TrigSincTurn
+import AsIfReal.Math64

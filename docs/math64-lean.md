@@ -1,0 +1,52 @@
+# Correct rounding beyond 2³² inputs
+
+[Math core](math-core-lean.md) · [Claim register](claim-register.md) · [Run guide](running.md)
+
+The [math core](math-core-lean.md) covers functions of one binary32 argument, which can also be
+tested on every input. This page is about functions that cannot: two or three binary32 arguments
+(2⁶⁴ or 2⁹⁶ inputs) and one binary64 argument (2⁶⁴ inputs). For these a proof is the only evidence
+that covers the whole domain.
+
+## What a theorem says
+
+[`Nearest f v m`](../real/AsIfReal/Math64/Nearest.lean) says that the code `m` is the rounding of
+the real number `v ≥ 0` to the format `f`: to nearest, ties to even, with gradual underflow and
+overflow to infinity. `Nearest.unique` proves that there is one such code, `Nearest.closest` that no
+finite number of the format is closer to `v`, and `exists_nearest` that every `v ≥ 0` has one.
+`Rounds` adds the sign. For binary32, `nearest32_iff` proves that this is the definition that the
+100 functions of the math core use.
+
+## From C to Lean
+
+The functions are in [`kernels/math64`](../kernels/math64/base.h).
+[`lean_core64.py`](../tests/oracle/lean_core64.py) translates each header to a module in
+`AsIf/Math64/Source`, over the operations in [`C.lean`](../AsIf/Math64/C.lean). It stops at any
+construct that it does not know. The translation is trusted, and guarded as for the math core:
+
+- `make oracle-lean-source64` fails if a tracked module differs from its header.
+- `make oracle-lean-core64` compares 27 operations and every function with the compiled C code. This
+  is a sample.
+
+A loop without a fixed number of steps takes a number `fuel` in Lean, and its function returns an
+`Option`. The theorem about such a function names a number of steps that suffices for the input, so
+the C function terminates and returns that result. Memory is the exception: a slow path that cannot
+allocate it stops the program.
+
+## Shared parts
+
+| Module | Contents |
+| --- | --- |
+| [`Float64/Lane`](../AsIf/Float64/Lane.lean), [`Ops`](../AsIf/Float64/Ops.lean) | Binary64 operations on words, each as one rounding of the exact result; TwoSum, FastTwoSum and TwoProd without error |
+| [`Math64/Nearest`](../real/AsIfReal/Math64/Nearest.lean) | Correct rounding of real numbers, its monotonicity, and the rounding test `Nearest.between` |
+
+## Tests
+
+`make oracle-math64` compares each compiled function with MPFR on the edges of the formats, on random
+words and on inputs near a midpoint. `make oracle-math64-defects` plants the defects that each test
+file lists and fails if one survives.
+
+## Limits
+
+- The translation from C to Lean, the compiler and its flags are trusted.
+- Rounding is to nearest even with gradual underflow. Exception flags and `errno` are not covered.
+- A NaN result is one fixed word in the model. C may return another NaN.

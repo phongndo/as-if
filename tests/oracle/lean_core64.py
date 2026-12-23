@@ -1,0 +1,640 @@
+"""Translate the headers in kernels/math64 from C to Lean.
+
+This is `lean_core.py` with `double`, 64-bit and 128-bit integers, limb arrays, structures and
+loops without a fixed number of steps. Each header becomes one module in AsIf/Math64/Source, over
+the operations in AsIf/Math64/C.lean. A construct that is not listed here stops the translation.
+
+  python3 -B tests/oracle/lean_core64.py            compare with the tracked files
+  python3 -B tests/oracle/lean_core64.py --write    replace them
+
+Rules for the C code, which the translation checks:
+- Helpers start with `asif_m64_`, public functions with `as_if_`, tables with `ASIF_M64_`.
+- `uint64_t *` is an array of limbs. Without `const` it is read and written, and a call passes a
+  variable that no other argument of the call names. Other pointers without `const` only
+  return a value.
+- `asif_m64_limbs(n)` returns `n` zero limbs, and `asif_m64_free` ends their use.
+- `while` and `for (T s = a;; s = b)` have no bound. The function that holds one, and each that calls
+  such a function, takes `fuel` and returns an `Option`. Such a call must be a whole right side,
+  a whole initializer or a whole `return` value.
+
+The translation is trusted. `lean_core64_run.py` compares both programs on real inputs.
+"""
+
+import argparse
+import difflib
+import re
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tests.oracle import lean_core as base
+from tests.oracle.lean_core import Unsupported, ctype, fail, kids, name, pack, strip
+
+HEADERS = ROOT / "kernels/math64"
+OUTPUT = ROOT / "AsIf/Math64/Source"
+TABLE = OUTPUT / "Table.lean"
+
+base.SIGNED |= {"int64_t": 64, "int32_t": 32, "long long": 64}
+base.UNSIGNED |= {"unsigned __int128": 128, "size_t": 64, "uint32_t": 32}
+base.WIDTH |= base.UNSIGNED | base.SIGNED
+WIDTH, SIGNED = base.WIDTH, base.SIGNED
+SAME = {"asif_m64_d2u", "asif_m64_u2d", "asif_m64_f2u", "asif_m64_u2f"}
+MEMORY, FREE = "asif_m64_limbs", "asif_m64_free"
+PRIMITIVE = SAME | {MEMORY, FREE}
+LIBRARY = {
+    "fma": "dfma", "sqrt": "dsqrt", "fabs": "dabs", "rint": "drint", "nearbyint": "drint",
+    "floor": "dfloor", "trunc": "dtrunc", "fmaf": "fmaf", "sqrtf": "sqrtf", "fabsf": "fabsf",
+    "rintf": "rintf", "floorf": "floorf", "clz": "clz", "clzll": "clzll", "ctzll": "ctzll",
+}  # fmt: skip
+WORD = {32: "W", 64: "W64", 128: "W128"}
+base.KEYWORDS |= {"fuel", "limbs", "get", "set", "some", "none", "class", "def", "if", "else", "λ"}
+
+
+def double_word(text):
+    """Python reads a decimal literal with correct rounding, and Clang prints enough digits."""
+    return struct.unpack("<Q", struct.pack("<d", float(text)))[0]
+
+
+def plain(t):
+    return re.sub(r"\b(const|restrict|struct)\b\s*", "", t).strip()
+
+
+def is_limbs(t):
+    return bool(re.fullmatch(r"(uint64_t|unsigned long) ?(\*|\[\d*\])", plain(t)))
+
+
+class Function(base.Function):
+    def __init__(self, node, core):
+        super().__init__(node, core)
+        self.loop_depth = 0
+        self._partial = None
+
+    @property
+    def partial(self):
+        if self._partial is None:
+            self._partial = False
+            self._partial = self.unbounded(self.node)
+        return self._partial
+
+    def unbounded(self, node):
+        kind = node["kind"]
+        if kind == "WhileStmt" or (kind == "ForStmt" and self.endless(node)):
+            return True
+        if kind == "CallExpr" and self.is_partial(node):
+            return True
+        return any(self.unbounded(c) for c in kids(node))
+
+    @staticmethod
+    def endless(node):
+        # An absent condition is an empty object, which `kids` drops.
+        inner = node["inner"]
+        return len(inner) == 5 and not inner[2]
+
+    def is_partial(self, node):
+        fn = strip(kids(node)[0]).get("referencedDecl", {}).get("name")
+        return fn in self.core.functions and self.core.functions[fn].partial
+
+    # Types
+
+    def lean_type(self, c):
+        c = plain(c)
+        if c == "float":
+            return "W"
+        if c == "double":
+            return "W64"
+        if c in WIDTH:
+            return WORD[WIDTH[c]]
+        if c in self.core.structs:
+            return self.core.structs[c]
+        found = re.fullmatch(r"(.*?) ?(?:\*|\[\d*\])", c)
+        if found:
+            of = self.lean_type(found[1])
+            return f"List {of}" if " " not in of else f"List ({of})"
+        found = re.fullmatch(r"(.*?) \(\*\)\[\d+\]", c)
+        if found:
+            return f"List (List {self.lean_type(found[1])})"
+        raise Unsupported(f"type {c}")
+
+    # Expressions
+
+    def compare(self, op, a, b, pre):
+        t = ctype(a)
+        if t == "double" and ctype(b) == "double":
+            x, y = self.expr(a, pre), self.expr(b, pre)
+            if op in (">", ">="):
+                x, y, op = y, x, {">": "<", ">=": "<="}[op]
+            fn = {"<": "dlt", "<=": "dle", "==": "deq"}.get(op)
+            return f"({fn} {x} {y})" if fn else f"(!(deq {x} {y}))"
+        return super().compare(op, a, b, pre)
+
+    def call(self, node, pre):
+        fn, args = self.callee(node), kids(node)[1:]
+        if fn in SAME:
+            return self.expr(args[0], pre), []
+        if fn == MEMORY:
+            return f"(limbs {self.expr(args[0], pre)})", []
+        short = fn.removeprefix("__builtin_")
+        if short in LIBRARY:
+            return f"({LIBRARY[short]} {' '.join(self.expr(a, pre) for a in args)})", []
+        if fn not in self.core.functions:
+            fail(node, f"call of {fn}")
+        target = self.core.functions[fn]
+        given, outs, seen = [], [], []
+        if target.partial:
+            given.append("fuel")
+        for p, a in zip(target.params, args, strict=True):
+            t = p["type"]["qualType"]
+            if target.is_out(p):
+                a = strip(a)
+                if a["kind"] == "UnaryOperator" and a["opcode"] == "&":
+                    a = strip(kids(a)[0])
+                if a["kind"] != "DeclRefExpr":
+                    fail(a, "pointer argument")
+                v = a["referencedDecl"]["name"]
+                outs.append(name(v))
+                seen.append(v)
+                if is_limbs(t):
+                    given.append(name(v))
+            else:
+                if "*" in t or "[" in t:
+                    s = strip(a)
+                    while s["kind"] == "ArraySubscriptExpr":
+                        s = strip(kids(s)[0])
+                    if s["kind"] != "DeclRefExpr":
+                        fail(a, "array argument")
+                    if s["referencedDecl"]["name"] not in {q["name"] for q in self.core.tables}:
+                        seen.append(("in", s["referencedDecl"]["name"]))
+                given.append(self.expr(a, pre))
+        written = [v for v in seen if isinstance(v, str)]
+        read = {v[1] for v in seen if not isinstance(v, str)}
+        if len(set(written)) != len(written) or read & set(written):
+            fail(node, "two pointers to one array")
+        return f"({fn} {' '.join(given)})", outs
+
+    def expr(self, node, pre):
+        node = strip(node)
+        kind = node["kind"]
+        if kind == "FloatingLiteral" and ctype(node) == "double":
+            return f"0x{double_word(node['value']):016x}#64"
+        if kind == "CallExpr" and self.is_partial(node):
+            fail(node, "a call without a bound inside an expression")
+        if kind == "ArraySubscriptExpr":
+            table, index = kids(node)
+            return f"(get {self.expr(table, pre)} {self.expr(index, pre)})"
+        if kind == "InitListExpr":
+            t = plain(node["type"]["qualType"])
+            items = [self.expr(c, pre) for c in kids(node)]
+            if t in self.core.structs:
+                return f"({self.core.structs[t]}.mk {' '.join(items)})"
+            if base.sizes(t)[:1] == [len(items)]:
+                return "[" + ", ".join(items) + "]"
+            fail(node, "initializer")
+        return super().expr(node, pre)
+
+    def cast(self, node, pre):
+        inner = kids(node)[0]
+        to, of, kind = ctype(node), ctype(inner), node["castKind"]
+        if kind == "IntegralCast" and strip(inner)["kind"] == "IntegerLiteral":
+            # A literal is not negative, so any wider type keeps its value.
+            v = int(strip(inner)["value"])
+            if v >> WIDTH[to]:
+                fail(node, "literal")
+            return base.literal(v, WIDTH[to])
+        if kind == "FloatingCast":
+            fn = {("double", "float"): "f2d", ("float", "double"): "d2f"}.get((to, of))
+            if not fn:
+                fail(node, "cast")
+            return f"({fn} {self.expr(inner, pre)})"
+        if kind == "IntegralToFloating" and to == "double":
+            fn = {(32, True): "i32d", (32, False): "u32d", (64, True): "i64d", (64, False): "u64d"}
+            return f"({fn[WIDTH[of], of in SIGNED]} {self.expr(inner, pre)})"
+        if kind == "FloatingToIntegral" and of == "double":
+            fn = {"int": "d2i32", "long": "d2i64", "int64_t": "d2i64", "int32_t": "d2i32"}.get(to)
+            if not fn:
+                fail(node, "cast")
+            return f"({fn} {self.expr(inner, pre)})"
+        if kind in ("IntegralToFloating", "FloatingToIntegral"):
+            fail(node, f"cast {kind}")
+        return super().cast(node, pre)
+
+    def unary(self, node, pre):
+        if node["opcode"] == "-" and ctype(node) == "double":
+            return f"(dneg {self.expr(kids(node)[0], pre)})"
+        return super().unary(node, pre)
+
+    def binary(self, op, node, a, b, pre):
+        t = ctype(node)
+        if t == "double" and op in ("+", "-", "*", "/"):
+            if ctype(a) != "double" or ctype(b) != "double":
+                fail(node, f"operator {op}")
+            fn = {"+": "dadd", "-": "dsub", "*": "dmul", "/": "ddiv"}[op]
+            return f"({fn} {self.expr(a, pre)} {self.expr(b, pre)})"
+        if op in ("/", "%") and t in base.UNSIGNED:
+            if WIDTH[ctype(a)] != WIDTH[t] or WIDTH[ctype(b)] != WIDTH[t]:
+                fail(node, f"operator {op}")
+            fn = "udiv" if op == "/" else "urem"
+            return f"({fn} {self.expr(a, pre)} {self.expr(b, pre)})"
+        return super().binary(op, node, a, b, pre)
+
+    # Statements
+
+    def assign(self, target, value, node):
+        target = strip(target)
+        if target["kind"] == "ArraySubscriptExpr":
+            table, index = map(strip, kids(target))
+            if table["kind"] == "DeclRefExpr":
+                v, pre = name(table["referencedDecl"]["name"]), []
+                i = self.expr(index, pre)
+                if pre:
+                    fail(node, "index")
+                return f"let {v} := set {v} {i} {value}"
+            fail(node, "assignment")
+        return super().assign(target, value, node)
+
+    def simple(self, node):
+        kind = node["kind"]
+        if kind == "CallExpr" and self.callee(node) == FREE:
+            return []
+        if self.binding(node):
+            return None
+        if kind == "DeclStmt":
+            lines = []
+            for d in kids(node):
+                if d["kind"] != "VarDecl":
+                    fail(d, "declaration")
+                t = d["type"]["qualType"]
+                init, pre = kids(d), []
+                if d.get("storageClass") == "static":
+                    fail(d, "static variable")
+                if init:
+                    value = self.expr(init[0], pre)
+                    size = base.sizes(t)
+                    if size and strip(init[0])["kind"] == "InitListExpr" and value.count(",") + 1 != size[0]:
+                        fail(d, "short initializer")
+                else:
+                    # Every path assigns the variable before it is read.
+                    size = base.sizes(t)
+                    value = f"List.replicate {size[0]} 0" if size else "default"
+                lines += [*pre, f"let {name(d['name'])} : {self.lean_type(t)} := {value}"]
+            return lines
+        if kind == "UnaryOperator" and node["opcode"] in ("++", "--"):
+            one = f"1#{WIDTH[ctype(kids(node)[0])]}"
+            x = self.expr(kids(node)[0], [])
+            return [self.assign(kids(node)[0], f"({x} {node['opcode'][0]} {one})", node)]
+        return super().simple(node)
+
+    def binding(self, node):
+        """The variable, the type and the call of a statement `v = f(...)` without a bound."""
+        kind = node["kind"]
+        if kind == "CallExpr" and self.is_partial(node):
+            return None, node
+        if kind == "DeclStmt" and len(kids(node)) == 1 and kids(kids(node)[0]):
+            d = kids(node)[0]
+            value = strip(kids(d)[0])
+            if value["kind"] == "CallExpr" and self.is_partial(value):
+                return name(d["name"]), value
+        if kind == "BinaryOperator" and node["opcode"] == "=":
+            target, value = strip(kids(node)[0]), strip(kids(node)[1])
+            if value["kind"] == "CallExpr" and self.is_partial(value):
+                if target["kind"] != "DeclRefExpr":
+                    fail(node, "assignment")
+                return name(target["referencedDecl"]["name"]), value
+        return None
+
+    def finish(self, value):
+        """The text for a returned value."""
+        if self.loop_depth:
+            return f"some (some {value})"
+        return f"some {value}" if self.partial else value
+
+    def block(self, stmts, rest):
+        if not stmts:
+            return rest()
+        node, tail = stmts[0], stmts[1:]
+        kind = node["kind"]
+        bound = self.binding(node) if kind != "ReturnStmt" else None
+        if bound:
+            v, call = bound
+            pre = []
+            term, outs = self.call(call, pre)
+            names = [*([v] if v else []), *outs]
+            return [
+                *pre,
+                f"match {term} with",
+                "| none => none",
+                f"| some {pack(names)} =>",
+                *base.indent(self.block(tail, rest)),
+            ]
+        if kind == "ReturnStmt":
+            pre = []
+            value = kids(node)
+            if value and strip(value[0])["kind"] == "CallExpr" and self.is_partial(strip(value[0])):
+                term, outs = self.call(strip(value[0]), pre)
+                if outs or self.outs:
+                    fail(node, "returned call that writes")
+                if self.loop_depth:
+                    return [*pre, f"{term}.map some"]
+                return [*pre, term]
+            items = [self.expr(c, pre) for c in value]
+            return [*pre, self.finish(pack([*items, *(name(o) for o in self.outs)]))]
+        if kind == "ForStmt" and self.endless(node):
+            return self.forever(node, tail)
+        return super().block(stmts, rest)
+
+    def forever(self, node, tail):
+        if tail:
+            fail(node, "code after an endless loop")
+        if self.loop_depth or self.outs:
+            fail(node, "endless loop")
+        init, _, _, step, body = node["inner"]
+        var = kids(init)[0]
+        v = name(var["name"])
+        if self.writes(body):
+            fail(node, "endless loop that writes")
+        first = self.expr(kids(var)[0], [])
+        moved = self.simple(step)
+        self.loop_depth += 1
+        lines = self.block(self.body(body), lambda: ["some none"])
+        self.loop_depth -= 1
+        t = self.lean_type(var["type"]["qualType"])
+        return [
+            f"searchM (fun ({v} : {t}) =>",
+            *base.indent(lines, 2),
+            f"  ) (fun ({v} : {t}) =>",
+            *base.indent([*moved, v], 2),
+            f"  ) fuel {first}",
+        ]
+
+    def repeat(self, node, tail, rest):
+        """A counted loop may count with any integer type of 32 bits."""
+        if self.unbounded(kids(node)[-1]):
+            fail(node, "unbounded loop inside a loop")
+        return super().repeat(node, tail, rest)
+
+    def while_loop(self, node, tail, rest):
+        if self.loop_depth:
+            fail(node, "loop inside an endless loop")
+        test, body = kids(node)
+        changed = self.writes(body)
+        if self.returns(body)[0] or self.unbounded(body):
+            fail(node, "loop that returns")
+        pre = []
+        c = self.cond(test, pre)
+        if pre:
+            fail(node, "loop condition")
+        types = pack(changed)
+        return [
+            f"match whileM (fun {types} => {c}) (fun {types} =>",
+            *base.indent(self.block(self.body(body), lambda: [pack(changed)]), 2),
+            f"  ) fuel {types} with",
+            "| none => none",
+            f"| some {types} =>",
+            *base.indent(self.block(tail, rest)),
+        ]
+
+    def branch(self, node, tail, rest):
+        if not self.returns(node)[0] and self.unbounded(node):
+            fail(node, "unbounded loop in a branch")
+        return super().branch(node, tail, rest)
+
+    def writes(self, node, local=()):
+        found = super().writes(node, local)
+        return found
+
+    def text(self):
+        code = next(c for c in kids(self.node) if c["kind"] == "CompoundStmt")
+        self.shadows(code, {p["name"] for p in self.params})
+        given = ["(fuel : Nat)"] if self.partial else []
+        start, types = [], []
+        if self.result != "void":
+            types.append(self.lean_type(self.result))
+        for p in self.params:
+            t = p["type"]["qualType"]
+            v = name(p["name"])
+            if self.is_out(p):
+                of = self.lean_type(t if is_limbs(t) else t.rstrip(" *"))
+                types.append(of)
+                if is_limbs(t):
+                    given.append(f"({v} : {of})")
+                else:
+                    start.append(f"let {v} : {of} := default")
+            else:
+                given.append(f"({v} : {self.lean_type(t)})")
+        end = lambda: [self.finish(pack(name(o) for o in self.outs))]
+        lines = [*start, *self.block(kids(code), end)]
+        result = " × ".join(types)
+        if self.partial:
+            result = f"Option ({result})"
+        return [f"def {self.name} {' '.join(given)} : {result} :=", *base.indent(lines), ""]
+
+
+class Header:
+    """One header and the module for it."""
+
+    def __init__(self, path):
+        self.path = path
+        self.text_c = path.read_text()
+        self.stem = path.stem
+        self.module = "".join(p.capitalize() for p in path.stem.split("_"))
+        self.uses = [
+            i for i in re.findall(r'^#include "(\w+)\.h"', self.text_c, re.MULTILINE)
+        ]
+
+    def defines(self, text):
+        return re.search(rf"^(?!\s|#|//|/\*).*\b{text}\b", self.text_c, re.MULTILINE)
+
+
+class Core(base.Core):
+    """The definitions of one header, translated in the presence of those that it includes."""
+
+    def __init__(self, header, tree):
+        self.header = header
+        self.functions, self.enums, self.tables = {}, {}, []
+        self.structs, self.records, self.order = {}, {}, []
+        for node in tree["inner"]:
+            text = node.get("name", "")
+            kind = node["kind"]
+            if kind == "RecordDecl" and text.startswith("asif_m64_"):
+                self.structs[text] = "S" + text.removeprefix("asif_m64_")
+                self.records[text] = node
+                if header.defines(text):
+                    self.order.append(node)
+            elif kind == "VarDecl" and text.startswith("ASIF_M64"):
+                self.tables.append(node)
+                if header.defines(text):
+                    self.order.append(node)
+            elif kind == "FunctionDecl" and text.startswith(("as_if_", "asif_m64_")):
+                if text in PRIMITIVE or not any(c["kind"] == "CompoundStmt" for c in kids(node)):
+                    continue
+                self.functions[text] = Function(node, self)
+                if header.defines(text):
+                    self.order.append(node)
+
+    def structure(self, node):
+        any_function = Function.__new__(Function)
+        any_function.core = self
+        fields = [
+            f"  {name(f['name'])} : {any_function.lean_type(f['type']['qualType'])}"
+            for f in kids(node)
+            if f["kind"] == "FieldDecl"
+        ]
+        lean = self.structs[node["name"]]
+        return [f"structure {lean} where", *fields, "  deriving DecidableEq, Repr, Inhabited", ""]
+
+    def table(self, node):
+        t = plain(node["type"]["qualType"])
+        shape = base.sizes(t)
+        of = re.sub(r"\s*\[.*", "", t)
+        bits = 64 if of == "double" else 32 if of == "float" else WIDTH[of]
+
+        def value(n):
+            n, sign = strip(n), 0
+            while n["kind"] in ("ImplicitCastExpr", "CStyleCastExpr"):
+                if n["castKind"] != "IntegralCast":
+                    fail(n, "table entry")
+                n = strip(kids(n)[0])
+            if n["kind"] == "UnaryOperator" and n["opcode"] == "-":
+                n, sign = strip(kids(n)[0]), 1
+            if n["kind"] == "FloatingLiteral":
+                if ctype(n) != of:
+                    fail(n, "table entry")
+                w = double_word(n["value"]) if bits == 64 else base.float_word(n["value"])
+                return w | sign << (bits - 1)
+            if n["kind"] != "IntegerLiteral":
+                fail(n, "table entry")
+            v = int(n["value"])
+            return (-v if sign else v) % (1 << bits)
+
+        def show(n, shape):
+            if not shape:
+                return f"0x{value(n):0{bits // 4}x}#{bits}"
+            n = strip(n)
+            items = kids(n)
+            if n["kind"] != "InitListExpr" or len(items) != shape[0]:
+                fail(node, "table size")
+            return "[" + ", ".join(show(x, shape[1:]) for x in items) + "]"
+
+        if not kids(node):
+            fail(node, "table")
+        ty = WORD[bits]
+        for _ in shape:
+            ty = f"List {ty}" if " " not in ty else f"List ({ty})"
+        return [*base.wrap(f"def {node['name']} : {ty} := {show(kids(node)[0], shape)}"), ""]
+
+    def text(self):
+        uses = [f"import AsIf.Math64.Source.{Header(HEADERS / f'{u}.h').module}"
+                for u in self.header.uses]  # fmt: skip
+        lines = [
+            "import AsIf.Math64.C",
+            *uses,
+            "",
+            f"/-! Written by `tests/oracle/lean_core64.py` from `kernels/math64/{self.header.stem}.h`.",
+            "Do not edit. -/",
+            "",
+            "set_option linter.unusedVariables false",
+            "",
+            "namespace AsIf.Math64",
+            "",
+        ]
+        for node in self.order:
+            if node["kind"] == "VarDecl":
+                lines += self.table(node)
+            elif node["kind"] == "RecordDecl":
+                lines += self.structure(node)
+            else:
+                lines += self.functions[node["name"]].text()
+        return "\n".join([*lines, "end AsIf.Math64", ""])
+
+    def public(self):
+        for node in self.order:
+            if node["kind"] == "FunctionDecl" and node["name"].startswith("as_if_"):
+                yield self.functions[node["name"]]
+
+
+def runner(cores):
+    """The table of public functions that `core64-run` evaluates."""
+    rows = []
+    for core in cores:
+        for f in core.public():
+            args = [plain(p["type"]["qualType"]) for p in f.params]
+            if {f.result, *args} - {"float", "double"}:
+                continue
+            given = [
+                f"(w[{i}]!.setWidth 32)" if t == "float" else f"w[{i}]!" for i, t in enumerate(args)
+            ]
+            wide = "" if f.result == "double" else ".setWidth 64"
+            term = f"{f.name} {'n ' if f.partial else ''}{' '.join(given)}"
+            term = f"({term}).map (·{wide})" if f.partial else f"some (({term}){wide})"
+            shape = "".join(t[0] for t in [*args, f.result])
+            rows.append(f'  ("{f.name}", "{shape}", fun n w => {term.replace("(·)", "id")})')
+    return "\n".join([
+        *(f"import AsIf.Math64.Source.{c.header.module}" for c in cores),
+        "",
+        "/-! Written by `tests/oracle/lean_core64.py`. Do not edit. -/",
+        "",
+        "set_option linter.unusedVariables false",
+        "",
+        "namespace AsIf.Math64",
+        "",
+        "/-- The name of each public function, its argument types and result type (`f` or `d`), and",
+        "its value on words, with a number of steps for its loops. -/",
+        "def table : List (String × String × (Nat → List W64 → Option W64)) := [",
+        ",\n".join(rows) + "]",
+        "",
+        "end AsIf.Math64",
+        "",
+    ])  # fmt: skip
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--only", help="one header, by its stem, without the table")
+    args = parser.parse_args()
+    paths = sorted(HEADERS.glob("*.h"))
+    if args.only:
+        paths = [p for p in paths if p.stem == args.only]
+    if not paths:
+        sys.exit("lean_core64: no headers")
+    cores, texts = [], {}
+    for path in paths:
+        header = Header(path)
+        try:
+            core = Core(header, base.parse(str(path.relative_to(ROOT))))
+            texts[OUTPUT / f"{header.module}.lean"] = core.text()
+        except Unsupported as error:
+            sys.exit(f"lean_core64: {path.name}: {error}")
+        cores.append(core)
+    if not args.only:
+        texts[TABLE] = runner(cores)
+    tracked = set(OUTPUT.glob("*.lean")) if not args.only else set()
+    if args.write:
+        OUTPUT.mkdir(exist_ok=True)
+        for path, text in texts.items():
+            if not path.is_file() or path.read_text() != text:
+                path.write_text(text)
+        for path in tracked - set(texts):
+            path.unlink()
+    else:
+        for path, text in texts.items():
+            old = path.read_text() if path.is_file() else ""
+            if old != text:
+                diff = difflib.unified_diff(
+                    old.split("\n"), text.split("\n"), "tracked", "C source", n=1
+                )
+                sys.exit(
+                    "\n".join(list(diff)[:30])
+                    + f"\n{path.name}: the Lean model is not that of the C source."
+                )
+        if tracked - set(texts):
+            sys.exit(f"modules without a header: {sorted(p.name for p in tracked - set(texts))}")
+    count = sum(1 for c in cores for _ in c.public())
+    print(f"{len(cores)} headers and {count} public functions")
+
+
+if __name__ == "__main__":
+    main()

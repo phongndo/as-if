@@ -60,6 +60,7 @@ extend to a whole model.
 | [Staged against direct](rsqrt-cr.md) | How often the two differ |
 | [Math functions](math-core-cr.md) | The 100 binary32 functions and their devices |
 | [Math proofs](math-core-lean.md) | What Lean proves about those functions, and how |
+| [Beyond 2³² inputs](math64-lean.md) | Which functions of two arguments or of a binary64 argument are proved correctly rounded |
 | [Math audit](math-audit.md) | Whether those functions are correctly rounded |
 | [Tail bounds](math-tails.md) | Rounding seven special functions far from zero |
 | [Two exp2 inputs](exp2-rounding.md) | How a binary64 reference hid two errors |
