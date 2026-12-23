@@ -394,3 +394,17 @@ import AsIfReal.LgammaTop
 import AsIfReal.LgammaTwo
 import AsIfReal.LgammaWord
 import AsIfReal.LgammaZone
+import AsIfReal.TrigSinc
+import AsIfReal.TrigSincBlocks
+import AsIfReal.TrigSincDeep
+import AsIfReal.TrigSincLanes
+import AsIfReal.TrigSincMain
+import AsIfReal.TrigSincMask
+import AsIfReal.TrigSincNear
+import AsIfReal.TrigSincReduce
+import AsIfReal.TrigSincRun
+import AsIfReal.TrigSincScan
+import AsIfReal.TrigSincSmallErr
+import AsIfReal.TrigSincSmallMain
+import AsIfReal.TrigSincSmallWalk
+import AsIfReal.TrigSincTurn

@@ -935,6 +935,13 @@ import AsIf.MathCore.LgammaUp6
 import AsIf.MathCore.LgammaUp7
 import AsIf.MathCore.LgammaUp8
 import AsIf.MathCore.LgammaUp9
+import AsIf.MathCore.TrigSincHard
+import AsIf.MathCore.TrigSincReject
+import AsIf.MathCore.TrigSincSmallRunA
+import AsIf.MathCore.TrigSincSmallRunB
+import AsIf.MathCore.TrigSincSmallRunC
+import AsIf.MathCore.TrigSincSmallRunD
+import AsIf.MathCore.TrigSincSweep
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
