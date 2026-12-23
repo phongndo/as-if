@@ -2484,6 +2484,8 @@ run_cmd do
 #print axioms AsIf.Optimizations.PackedKey.raw_zeros_differ
 #print axioms AsIf.Float64.twoSum_exact
 #print axioms AsIf.Float64.fastTwoSum_exact
+#print axioms AsIf.Float64.Program.analyze_sound
+#print axioms AsIf.Float64.Example.accepts
 #print axioms AsIf.Math64.mul_limb_spec
 #print axioms AsIf.Math64.div_limb_spec
 #print axioms AsIf.Math64.divSize_eq_div_limb

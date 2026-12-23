@@ -1,6 +1,11 @@
+import AsIf.Float64.Claims
 import AsIf.Float64.Codes
+import AsIf.Float64.Example
 import AsIf.Float64.Lane
+import AsIf.Float64.Model
 import AsIf.Float64.Ops
+import AsIf.Float64.Program
+import AsIf.Float64.Real
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.Fmaf
@@ -11,6 +16,7 @@ import AsIf.Math64.LnSide
 import AsIf.Math64.PowfNear
 import AsIf.Math64.Round
 import AsIf.Math64.Rsqrt
+import AsIf.Math64.Trace
 import AsIf.Math64.TrigSide
 import AsIf.Math64.Wide
 import AsIf.Math64.Widen
