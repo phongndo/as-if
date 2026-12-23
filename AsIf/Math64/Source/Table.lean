@@ -11,6 +11,7 @@ import AsIf.Math64.Source.Fmodf
 import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
+import AsIf.Math64.Source.Log
 import AsIf.Math64.Source.Log2
 import AsIf.Math64.Source.LogCore
 import AsIf.Math64.Source.LogRound
@@ -45,6 +46,7 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
   ("as_if_fmodf_cr", "fff", fun n w => some ((as_if_fmodf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
   ("as_if_hypotf_cr", "fff", fun n w => some ((as_if_hypotf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32)).setWidth 64)),
+  ("as_if_log_cr", "dd", fun n w => (as_if_log_cr n w[0]!).map id),
   ("as_if_log2_cr", "dd", fun n w => (as_if_log2_cr n w[0]!).map id),
   ("as_if_powf_cr", "fff", fun n w => (as_if_powf_cr n (w[0]!.setWidth 32) (w[1]!.setWidth 32)).map (·.setWidth 64)),
   ("as_if_rsqrt_cr", "dd", fun n w => some ((as_if_rsqrt_cr w[0]!))),

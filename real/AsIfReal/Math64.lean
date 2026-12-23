@@ -19,6 +19,7 @@ import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.LnSide
+import AsIfReal.Math64.Log
 import AsIfReal.Math64.Log2
 import AsIfReal.Math64.LogCore
 import AsIfReal.Math64.LogRound

@@ -87,3 +87,5 @@ run_cmd do
 #print axioms AsIfReal.Math64.atan2f_axis
 #print axioms AsIfReal.Math64.atan2f_vertical
 #print axioms AsIfReal.Math64.atan2f_diagonal
+#print axioms AsIfReal.Math64.log_every
+#print axioms AsIfReal.Math64.log2_every
