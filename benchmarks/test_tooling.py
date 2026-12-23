@@ -298,6 +298,35 @@ class ReplayShardsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     drop({**good, name: ""})
 
+    def test_build_and_replay_use_the_same_override(self):
+        def threads(env):
+            with (
+                patch.dict(os.environ, env),
+                patch.object(lean_build, "host_memory_gib", return_value=(15.3, 13.7)),
+                patch.object(lean_build.os, "cpu_count", return_value=4),
+                patch.object(lean_build.subprocess, "run") as build,
+                patch.object(replay_shards.subprocess, "check_output", return_value=""),
+                patch.object(replay_shards, "_replay_one", return_value=("", 0, "")),
+                patch.object(
+                    replay_shards,
+                    "ThreadPoolExecutor",
+                    wraps=replay_shards.ThreadPoolExecutor,
+                ) as pool,
+                patch("builtins.print"),
+            ):
+                for key in {"LEAN_BUILD_THREADS", "LEAN_NUM_THREADS"} - set(env):
+                    os.environ.pop(key, None)
+                build.return_value.returncode = 0
+                self.assertEqual(replay_shards.main(["--shard", "1/20"]), 0)
+                return (
+                    build.call_args.kwargs["env"]["LEAN_NUM_THREADS"],
+                    pool.call_args.kwargs["max_workers"],
+                )
+
+        # A hosted runner with a little less than 14 GiB free.
+        self.assertEqual(threads({}), ("1", 1))
+        self.assertEqual(threads({"LEAN_BUILD_THREADS": "3"}), ("3", 3))
+
     def test_rejects_bad_shards(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             replay_shards.discover_modules(Path(tmp))

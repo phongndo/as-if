@@ -174,7 +174,12 @@ def main(argv: list[str] | None = None) -> int:
         jobs = args.jobs
     else:
         total_gib, avail_gib = lean_build.host_memory_gib()
-        jobs = lean_build.choose_threads(total_gib, avail_gib, os.cpu_count())
+        jobs = lean_build.choose_threads(
+            total_gib,
+            avail_gib,
+            os.cpu_count(),
+            override=lean_build.env_int("LEAN_BUILD_THREADS"),
+        )
 
     prefix = subprocess.check_output(
         ["lean", "--print-prefix"], cwd=ROOT, text=True

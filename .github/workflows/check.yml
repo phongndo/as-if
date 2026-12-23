@@ -43,15 +43,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    env:
+      # Every module needs less than 4 GiB. With less than 14 GiB free, as on most
+      # runners, tools/lean_build.py would build one at a time.
+      LEAN_BUILD_THREADS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - run: nix develop --command bash tools/ci.sh replay --shard "${{ matrix.shard }}/8"
+      - run: nix develop --command bash tools/ci.sh replay --shard "${{ matrix.shard }}/20"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lean-${{ matrix.shard }}
@@ -67,7 +71,9 @@ jobs:
   proofs:
     needs: replay
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
+    env:
+      LEAN_BUILD_THREADS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

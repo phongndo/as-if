@@ -205,6 +205,22 @@ assembly:
                 with self.assertRaises(ValueError):
                     ci.validate([*traces, bad_line], required, marks)
 
+    def test_workflow_runs_every_part(self):
+        root = Path(__file__).resolve().parents[1]
+        text = (root / ".github/workflows/check.yml").read_text(encoding="utf-8")
+        found = {}
+        for job in re.split(r"(?m)^  (?=\w+:$)", text):
+            if match := re.search(
+                r"(\w+) --shard \"\$\{\{ matrix\.shard \}\}/(\d+)\"", job
+            ):
+                parts = re.search(r"(?m)^        shard: \[([\d, ]+)\]$", job)
+                self.assertIsNotNone(parts, match[1])
+                found[match[1]] = (parts[1], int(match[2]))
+        self.assertEqual(set(found), {"replay", "sweeps"})
+        for suite, (parts, total) in found.items():
+            every = ", ".join(str(i) for i in range(1, total + 1))
+            self.assertEqual(parts, every, suite)
+
     def test_archive_receipt(self):
         # Cheap enough for the unit tier. A new measurement may pass its
         # dedicated reader even though the whole-tree manifest is stale.

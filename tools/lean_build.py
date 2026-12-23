@@ -72,7 +72,7 @@ def choose_threads(
     return max(1, limit)
 
 
-def _env_int(name: str) -> int | None:
+def env_int(name: str) -> int | None:
     raw = os.environ.get(name, "").strip()
     if not raw:
         return None
@@ -100,13 +100,13 @@ def main(argv: list[str] | None = None) -> int:
 
     total_gib, avail_gib = host_memory_gib()
     override = (
-        args.threads if args.threads is not None else _env_int("LEAN_BUILD_THREADS")
+        args.threads if args.threads is not None else env_int("LEAN_BUILD_THREADS")
     )
     threads = choose_threads(
         total_gib,
         avail_gib,
         os.cpu_count(),
-        requested=_env_int("LEAN_NUM_THREADS"),
+        requested=env_int("LEAN_NUM_THREADS"),
         override=override,
     )
     if args.print_threads:
