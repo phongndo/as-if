@@ -55,3 +55,9 @@ run_cmd do
 #print axioms AsIfReal.Math64.fmodf_special
 #print axioms AsIfReal.Math64.hypotf_correct
 #print axioms AsIfReal.Math64.hypotf_special
+#print axioms AsIfReal.Math64.ln_side_exp_ends
+#print axioms AsIfReal.Math64.ln_side_two_ends
+#print axioms AsIfReal.Math64.ln_side_powf_ends
+#print axioms AsIfReal.Math64.two_sum
+#print axioms AsIfReal.Math64.two_prod_exact
+#print axioms AsIfReal.Math64.d2f_code

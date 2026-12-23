@@ -193,8 +193,8 @@ static inline uint64_t asif_m64_ln_try(uint32_t minus, uint64_t y, uint32_t s, u
 }
 
 /* 1 if b^y > z, and 0 if b^y < z. It does not return if they are equal.
- * |y| = Y/2^s, with a minus sign if `minus` is not 0. z = mz/2^57 * 2^ez. b = mb/2^57 * 2^eb, or the
- * number e if mb = 0. */
+ * |y| = Y/2^s, with a minus sign if `minus` is not 0. z = mz/2^57 * 2^ez. b = mb/2^57 * 2^eb, or
+ * the number e if mb = 0. */
 static inline uint32_t asif_m64_ln_side(uint32_t minus, uint64_t y, uint32_t s, uint64_t mb,
                                         int eb, uint64_t mz, int ez) {
     for (asif_m64_size n = ASIF_M64_LN_START;; n = asif_m64_more(n)) {

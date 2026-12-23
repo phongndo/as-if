@@ -518,4 +518,91 @@ theorem scaled_two : scaled 0x200000000000000#64 1#32 = 2 := by
   rw [scaled, show (0x200000000000000#64).toNat = 2^57 from rfl, show (1#32).toInt = 1 from rfl]
   norm_num
 
+/-! The five functions. The equal numbers are known, and with any others the program ends. -/
+
+theorem dyadic_eq (minus : W) (y : W64) (s : W) :
+    dyadic minus y s = ((sgn minus * y.toNat : ℤ) : ℝ) * 2^(-(s.toNat : ℤ)) := by
+  rw [dyadic, zpow_neg, zpow_natCast]
+  push_cast
+  ring
+
+theorem scaled_eq (m : W64) (e : W) : scaled m e = ((m.toNat : ℤ) : ℝ) * 2^(e.toInt - 57) := by
+  rw [scaled, zpow_sub₀ (by norm_num)]
+  norm_num
+  ring
+
+section Ends
+variable {minus : W} {y : W64} {s : W} {mb : W64} {eb : W} {mz : W64} {ez : W}
+
+/-- `exp` and `log`: the program ends with the right answer, except for `y = 0` and `z = 1`. -/
+theorem ln_side_exp_ends (hz : Mantissa mz) (h : y ≠ 0#64 ∨ scaled mz ez ≠ 1) :
+    ∃ N, ∀ fuel ≥ N, asif_m64_ln_side fuel minus y s 0#64 eb mz ez =
+      some (if scaled mz ez < exp (dyadic minus y s) then 1#32 else 0#32) := by
+  have ne : exp (dyadic minus y s) ≠ scaled mz ez := by
+    by_cases y0 : y = 0#64
+    · have := h.resolve_left (not_not.mpr y0)
+      rw [dyadic, y0]
+      simpa using this.symm
+    · rw [dyadic_eq, scaled_eq]
+      refine exp_ne_dyadic _ _ (mul_ne_zero (by unfold sgn; split <;> decide) ?_)
+      exact fun c => y0 (BitVec.eq_of_toNat_eq (by exact_mod_cast c))
+  obtain ⟨N, r, hr⟩ := ln_side_exp_total (eb := eb) hz ne
+  refine ⟨N, fun fuel le => ?_⟩
+  rw [hr fuel le]
+  rcases ln_side_exp hz (hr fuel le) with ⟨rfl, p⟩ | ⟨rfl, p⟩
+  · rw [ite_eq_left p]
+  · rw [ite_eq_right p.not_gt]
+
+/-- Any power that is not equal to `z`. -/
+theorem ln_side_rpow_ends (hz : Mantissa mz) (hb : Mantissa mb)
+    (ne : scaled mb eb ^ dyadic minus y s ≠ scaled mz ez) :
+    ∃ N, ∀ fuel ≥ N, asif_m64_ln_side fuel minus y s mb eb mz ez =
+      some (if scaled mz ez < scaled mb eb ^ dyadic minus y s then 1#32 else 0#32) := by
+  obtain ⟨N, r, hr⟩ := ln_side_rpow_total hz hb ne
+  refine ⟨N, fun fuel le => ?_⟩
+  rw [hr fuel le]
+  rcases ln_side_rpow hz hb (hr fuel le) with ⟨rfl, p⟩ | ⟨rfl, p⟩
+  · rw [ite_eq_left p]
+  · rw [ite_eq_right p.not_gt]
+
+/-- `exp2` and `log2`: the program ends with the right answer, except for an integer `y` and
+`z = 2^y`. -/
+theorem ln_side_two_ends (hz : Mantissa mz)
+    (h : ∀ j : ℤ, dyadic minus y s = j → scaled mz ez ≠ 2^j) :
+    ∃ N, ∀ fuel ≥ N, asif_m64_ln_side fuel minus y s 0x200000000000000#64 1#32 mz ez =
+      some (if scaled mz ez < (2:ℝ) ^ dyadic minus y s then 1#32 else 0#32) := by
+  rw [← scaled_two]
+  refine ln_side_rpow_ends hz mantissa_one ?_
+  rw [scaled_two]
+  by_cases i : ∃ j : ℤ, dyadic minus y s = j
+  · obtain ⟨j, hj⟩ := i
+    rw [hj, rpow_intCast]
+    exact (h j hj).symm
+  · rw [dyadic_eq] at i ⊢
+    rw [scaled_eq]
+    exact two_rpow_ne_dyadic _ _ fun j c => i ⟨j, c⟩
+
+/-- `powf`: the program ends with the right answer for a `z` with at most 26 significant bits, as a
+midpoint has, except for the powers in the list `PowShort`. -/
+theorem ln_side_powf_ends {a : ℕ} {b n : ℤ} {k : ℕ} (hz : Mantissa mz) (hb : Mantissa mb)
+    (short : mz.toNat % 2^32 = 0) (ha : a % 2 = 1) (a24 : a < 2^24)
+    (hx : scaled mb eb = a * 2^b) (hy : dyadic minus y s * 2^k = n) (hn : k = 0 ∨ n % 2 = 1)
+    (no : ¬ PowShort a b n k) :
+    ∃ N, ∀ fuel ≥ N, asif_m64_ln_side fuel minus y s mb eb mz ez =
+      some (if scaled mz ez < scaled mb eb ^ dyadic minus y s then 1#32 else 0#32) := by
+  refine ln_side_rpow_ends hz hb ?_
+  have e : scaled mz ez = ((mz.toNat/2^32 : ℕ) : ℤ) * 2^(ez.toInt - 25) := by
+    have : ((mz.toNat : ℤ) : ℝ) = ((mz.toNat/2^32 : ℕ) : ℤ) * 2^32 := by
+      have : mz.toNat = mz.toNat/2^32 * 2^32 := by omega
+      exact_mod_cast this
+    rw [scaled_eq, this, show ez.toInt - 25 = 32 + (ez.toInt - 57) by ring,
+      zpow_add₀ (by norm_num), mul_assoc]
+    norm_num
+  rw [e]
+  refine rpow_ne_short ha a24 hx hy hn no _ _ ?_
+  have := hz.2
+  omega
+
+end Ends
+
 end AsIfReal.Math64

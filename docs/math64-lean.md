@@ -73,6 +73,8 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`limbs.h`](../kernels/math64/limbs.h), [`Math64/Limbs`](../AsIf/Math64/Limbs.lean) | Arithmetic on numbers of any length: product, sum, difference, shift and quotient by one limb, each proved for every length |
 | [`wide.h`](../kernels/math64/wide.h), [`Math64/Wide`](../AsIf/Math64/Wide.lean), [`Normal`](../real/AsIfReal/Math64/Normal.lean) | Products of more than 128 bits, the significand of any finite word, a search bit by bit, and rounding from an integer significand |
 | [`round.h`](../kernels/math64/round.h), [`Math64/Round`](../real/AsIfReal/Math64/Round.lean) | From an interval around the result to the result: `nearest_cases` returns it, or leaves one midpoint to compare with |
+| [`Math64/Rounded`](../real/AsIfReal/Math64/Rounded.lean), [`Ops`](../real/AsIfReal/Math64/Ops.lean), [`Convert`](../real/AsIfReal/Math64/Convert.lean), [`Exact`](../real/AsIfReal/Math64/Exact.lean) | Each binary64 operation and conversion as a rounding of a real number, with its error, the cases without error, and the exact pairs of TwoSum, FastTwoSum and TwoProd |
+| [`ln_side.h`](../kernels/math64/ln_side.h), [`Math64/LnSide`](../real/AsIfReal/Math64/LnSide.lean) | Whether `b^y` is above or below `z`, for `b` a dyadic number or `e`, with logarithms of growing precision. It is the slow path of `exp`, `log` and `pow` |
 | [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
 
 ## Tests
