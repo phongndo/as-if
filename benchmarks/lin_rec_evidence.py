@@ -10,7 +10,7 @@ from record import load, require, validate
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "a545ed18"
 # The sessions that blocked: revision, losses by kind, and cells to show. The first led the pass
 # to decline running sums in blocks of four words, and its losses in one layout are accidents.
 # The second lost where the pass does nothing, which the third plan calls a control.

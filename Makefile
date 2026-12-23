@@ -151,11 +151,13 @@ evidence-records:
 	python3 -B tests/llvm/refine.py --read tests/llvm/evidence/refine.jsonl tests/llvm/evidence/refine-shapes.jsonl tests/llvm/evidence/refine-bitwuzla.jsonl
 	python3 -B tests/llvm/refine_passes.py --read tests/llvm/evidence/refine-passes.jsonl tests/llvm/evidence/refine-passes-bitwuzla.jsonl
 	python3 -B tests/llvm/exact_refine.py --read tests/llvm/evidence/exact-refine.jsonl
+	python3 -B tests/llvm/lin_rec_refine.py --read tests/llvm/evidence/lin-rec-refine.jsonl
 	python3 -B tests/llvm/row_nest_refine.py --read tests/llvm/evidence/row-nest-refine.jsonl
 	python3 -B benchmarks/exact_reduce_evidence.py
 	python3 -B benchmarks/frem_evidence.py
 	python3 -B benchmarks/array_tile_evidence.py
 	python3 -B benchmarks/vmath_evidence.py
+	python3 -B benchmarks/lin_rec_evidence.py
 	python3 -B benchmarks/row_nest_evidence.py
 
 agents:

@@ -23,7 +23,9 @@ A user would notice the pass in a program that spends its time in such a loop, o
 rows, that nobody has vectorized by hand: SQLite, when it opens a database after a crash
 with a large write-ahead log. Commits gain too little to notice, and we timed no queries.
 
-**Result.** *pending*
+**Result.** Unmodified SQLite recovers its log 1.33 to 1.37 times as fast as with stock Clang or GCC on x86-64-v3, and 1.38 to 1.43
+times on Zen 5, with pages of 4,096 bytes. With pages of 16,384 bytes it is 1.49 to 1.74 times. The pass gives nothing
+over the handwritten checksum there (0.95 to 1.03 times its speed), and nothing on plain x86-64, where it declines the loop.
 
 The parallel form is old: Kogge and Stone (1973) for the prefix form, and handwritten
 code for Adler-32 and for this checksum
@@ -123,7 +125,58 @@ first another proof.
 
 ## Results
 
-*pending*. The [plan](../benchmarks/lin-rec-plan.md) was fixed first.
+Two sessions of each suite of the [plan](../benchmarks/lin-rec-plan.md), which was fixed first, on CPU 11 and CPU 14 of a Ryzen 9 9950X at
+`a545ed18`, one thread. The [reader](../benchmarks/lin_rec_evidence.py) replays them from the archives, and `--show` prints every comparison.
+A range covers the medians of all twelve cells: three seeds, two link orders, two sessions. The host rejected 11 of the 59 parts that ran.
+
+**Recovery of SQLite: speed of `pass` against each build**
+
+| Page size | Target | `stock` | `gcc` | `hand` |
+|---:|---|---:|---:|---:|
+| 4,096 (primary) | x86-64-v3 | 1.33 to 1.37 | 1.33 to 1.36 | 0.97 |
+|  | `znver5` | 1.39 to 1.43 | 1.38 to 1.43 | 1.00 to 1.01 |
+| 1,024 | x86-64-v3 | 1.19 to 1.20 | 1.19 to 1.21 | 0.99 to 1.00 |
+|  | `znver5` | 1.20 to 1.23 | 1.20 to 1.23 | 1.00 to 1.03 |
+| 16,384 | x86-64-v3 | 1.50 to 1.62 | 1.49 to 1.63 | 0.95 to 0.96 |
+|  | `znver5` | 1.57 to 1.74 | 1.54 to 1.73 | 0.97 to 0.98 |
+
+The lowest 95% bound of a primary comparison is 1.32 at x86-64-v3 and 1.37 at `znver5`. The plan asked for 1.15. On x86-64 without
+AVX2 the pass declines the checksum, and all ratios there lie between 0.98 and 1.01.
+
+**Kernels**, rows of 1,024 elements. Speed of `pass` against the faster of `stock` and `gcc`, and against `hand` where it exists:
+
+| Loop | x86-64 | x86-64-v3 | `znver5` | `hand`, v3 | `hand`, `znver5` |
+|---|---:|---:|---:|---:|---:|
+| checksum of SQLite | declined | 5.2 | 9.3 | 0.63 | 0.61 to 0.66 |
+| Adler sums, one loop | 5.9 to 6.1 | 8.6 to 8.9 | 14.4 to 14.8 | 0.62 | 0.60 to 0.63 |
+| Adler sums, unrolled by 16 | 5.5 to 5.6 | 6.7 to 6.8 | 7.4 | | |
+| Fletcher-4 | declined | 1.5 | 3.6 to 3.7 | | |
+| hash, times 31 | 6.4 | 15.4 to 15.5 | 28.4 to 28.8 | 0.26 to 0.30 | 0.31 to 0.51 |
+| running sum, 8 bits | 3.6 to 3.7 | 3.5 to 3.6 | 8.8 to 9.1 | 0.67 to 0.68 | 1.22 |
+| running sum, 16 bits | 2.4 to 2.6 | 2.4 to 2.5 | 5.7 to 5.8 | 0.77 to 0.78 | 1.20 to 1.21 |
+| running sum, 32 bits | declined | 2.0 to 2.1 | 3.2 to 3.3 | 1.20 | 1.29 to 1.30 |
+| running sum, 64 bits | declined | declined | 2.4 to 2.5 | 0.77 to 0.78 | 1.54 to 1.59 |
+| stored polynomial | declined | 3.4 to 3.5 | 5.2 | | |
+| stored generator, 32 bits | declined | 1.6 | 3.4 | | |
+
+The handwritten forms of `sum64` with AVX2 show what the pass leaves by declining. Our own hash and Adler sums are up to four times as fast
+as the pass, because they use narrower products.
+
+**Losses.** 148 of the 917 comparisons have a cell below 0.95. None blocks.
+
+- **Short rows, 125 comparisons against `stock`.** 111 have fewer than 32 elements, down to 0.55 for the checksum with 4. 14 have 32 to 48: the checksum
+  on `znver5` (0.82 to 0.87), Adler sums unrolled by 16 (0.86 to 0.95), Fletcher-4 (0.90 to 0.95) and a coupled sum (0.88 to 0.94). They pay
+  for the tests on entry.
+- **One that the plan did not expect:** Adler sums unrolled by 16 on `znver5`, 64 elements, 0.947 to 0.950. The row is half of the longest block there.
+- **Against `hand`, 19 comparisons**, one of them SQLite with pages of 16,384 bytes at x86-64-v3 (0.95).
+- **Three controls**, 32-bit running sums on x86-64 with 100, 128 and 256 elements, at 0.77 to 0.91 in one link order and 1.00 in the other. The
+  pass leaves this loop alone and both arms have the same instructions. This is what the place of a function can do on this CPU, so a gain or a loss of up to a
+  quarter in one link order alone says little.
+
+**What came before.** The first plan ended in blocking losses, and the pass was changed. Then two sessions timed a stale library and are void. The
+next plan blocked on the three controls above, and its rule was changed after seeing the data. The plan [tells all of it](../benchmarks/lin-rec-plan.md#what-changed-after-the-first-sessions),
+and the reader replays both blocked sessions. The valid sessions of the recovery in those two sets gave 1.33 to 1.48 times for the primary
+cells. They are not archived.
 
 ## Path to LLVM
 

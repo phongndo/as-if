@@ -83,6 +83,7 @@ extend to a whole model.
 | [Ordered mean](ordered-mean.md) | When can a parallel RMSNorm sum replace a serial one? |
 | [LLVM pass](ordered-llvm.md) | The same idea as a compiler transformation |
 | [Sums of integers](exact-reduce.md) | When is a floating-point sum exact, so that its order is free? |
+| [Linear recurrences](lin-rec.md) | When can a loop whose every step needs the last one run a block at a time? |
 | [Rows side by side](row-nest.md) | How can a compiler speed up strict sums in a loop nest without changing a bit? |
 | [Vector `fmod`](fmod.md) | When does one division give the exact remainder, so that no library call is needed? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
