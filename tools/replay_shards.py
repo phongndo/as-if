@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Replay every Lean module of AsIf with leanchecker, partitioned into shards.
+"""Replay the Lean modules of AsIf with leanchecker, all at once or in parts.
 
-Each shard I/N checks every Nth module in sorted order (round-robin, so heavy
-kernel-sweep modules spread evenly across shards). Running shards 1/N..N/N
-replays every declaration in AsIf.lean and AsIf/**/*.lean.
+A few hundred modules, most of them kernel computations, take nearly all of the
+time. A shard I/N builds and replays its part of them and of the light modules
+that import none, so no shard builds the whole library. `rest` replays the light
+modules that import heavy ones, after a complete build. The shards 1/N to N/N and
+`rest` together replay every declaration in AsIf.lean and AsIf/**/*.lean, and
+`all` does it in one run.
 """
 
 from __future__ import annotations
@@ -36,15 +39,68 @@ def discover_modules(root: Path = ROOT) -> list[str]:
     return sorted(modules)
 
 
-def select_shard(modules: list[str], choice: str) -> list[str]:
-    """Return the I-th of N round-robin shards (1-indexed)."""
+# Only the balance of the shards depends on these. A heavy module costs as much as
+# forty light ones.
+HEAVY = re.compile(r"(?:Sweep|Points|Cases|Hits|Cells|Low)\d+$|(?:Cases|Cells|Low)$")
+COST = 40
+
+
+def read_closures(modules: list[str], root: Path = ROOT) -> dict[str, set[str]]:
+    """Map each module to itself and all modules of AsIf that it imports."""
+    known = set(modules)
+    closures: dict[str, set[str]] = {}
+
+    def visit(module: str) -> set[str]:
+        if module not in closures:
+            path = root / (module.replace(".", "/") + ".lean")
+            text = path.read_text(encoding="utf-8")
+            closures[module] = {module}
+            for name in re.findall(r"^import (\S+)", text, re.MULTILINE):
+                if name in known:
+                    closures[module] |= visit(name)
+        return closures[module]
+
+    for module in modules:
+        visit(module)
+    return closures
+
+
+def split(closures: dict[str, set[str]], total: int) -> tuple[list[str], ...]:
+    """Return `total` shards and the rest: light modules that import heavy ones.
+
+    Each module goes to the shard that then has the least to build and replay.
+    """
+    heavy = {m: sum(1 for i in c if HEAVY.search(i)) for m, c in closures.items()}
+
+    def cost(modules: set[str]) -> int:
+        return sum(COST if HEAVY.search(m) else 1 for m in modules)
+
+    parts: list[list[str]] = [[] for _ in range(total)]
+    built: list[set[str]] = [set() for _ in range(total)]
+    load = [0] * total
+    rest = [m for m in sorted(closures) if heavy[m] and not HEAVY.search(m)]
+    for module in sorted(set(closures) - set(rest), key=lambda m: (-heavy[m], m)):
+        after = [load[i] + cost(closures[module] - built[i]) for i in range(total)]
+        best = after.index(min(after))
+        parts[best].append(module)
+        built[best] |= closures[module]
+        load[best] = after[best] + cost({module})
+    return (*parts, rest)
+
+
+def select_shard(closures: dict[str, set[str]], choice: str) -> list[str]:
+    """Return the modules of `all`, `rest` or the I-th of N shards (1-indexed)."""
+    if choice == "all":
+        return sorted(closures)
+    if choice == "rest":
+        return split(closures, 1)[-1]
     match = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", choice)
     if not match:
         raise ValueError(f"bad replay shard {choice!r}")
     index, total = int(match[1]), int(match[2])
-    if index > total or total > len(modules):
-        raise ValueError(f"bad replay shard {choice!r} for {len(modules)} modules")
-    return sorted(modules)[index - 1 :: total]
+    if index > total or total > len(closures):
+        raise ValueError(f"bad replay shard {choice!r} for {len(closures)} modules")
+    return split(closures, total)[index - 1]
 
 
 def _replay_one(checker: str, module: str, cwd: Path) -> tuple[str, int, str]:
@@ -65,8 +121,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--shard",
-        default="1/1",
-        help="shard to replay, formatted as I/N (default 1/1)",
+        default="all",
+        help="I/N, rest or all (default)",
     )
     parser.add_argument(
         "--jobs",
@@ -77,16 +133,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--list",
         action="store_true",
-        help="print the selected modules and exit without running leanchecker",
+        help="print the selected modules and exit without building or replaying",
     )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
 
     modules = discover_modules(ROOT)
-    selected = select_shard(modules, args.shard)
+    selected = select_shard(read_closures(modules), args.shard)
     if args.list:
         for mod in selected:
             print(mod)
         return 0
+
+    # `make replay` builds the whole library first, but not for one shard.
+    if "/" in args.shard and (status := lean_build.main(selected)):
+        return status
 
     if args.jobs is not None:
         if args.jobs < 1:

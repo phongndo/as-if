@@ -37,6 +37,7 @@ FEATURES = {
 }
 
 PROOFS = {
+    r"replayed [1-9][0-9]*/[1-9][0-9]* modules of AsIf \(shard rest, 0 failed\)",
     r"as-if: audited [1-9][0-9]* theorems",
     r"Lean vs ELF objects .+ single-bit control rejected \(no execution\)",
     *(
@@ -550,7 +551,8 @@ def plan(suite, tiers, missing, part="1/1"):
             raise ValueError(f"bad replay shard {part}")
         return (
             ["doctor", f"REPLAY_SHARD={part}", "replay"],
-            tiers["replay"] | {"doctor"},
+            # A shard builds only its own modules.
+            tiers["replay"] - {"proof"} | {"doctor"},
             {
                 rf"replayed [1-9][0-9]*/[1-9][0-9]* modules of AsIf \(shard {re.escape(part)}, 0 failed\)"
             },
@@ -558,8 +560,9 @@ def plan(suite, tiers, missing, part="1/1"):
     if suite == "unit":
         return ["bench-test"], {"bench-test"}, set()
     if suite == "proofs":
-        targets = ["doctor", "portable-proof"]
-        required = tiers["portable-proof"] | {"doctor", "proof"}
+        # The replay shards leave out the modules that only assemble theirs.
+        targets = ["doctor", "portable-proof", "REPLAY_SHARD=rest", "replay"]
+        required = tiers["portable-proof"] | {"doctor", "proof", "replay"}
         if not missing:
             targets.append("check")
             required |= tiers["check"]

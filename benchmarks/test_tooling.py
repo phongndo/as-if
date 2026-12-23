@@ -235,33 +235,51 @@ class FreshLibrariesTests(unittest.TestCase):
 
 class ReplayShardsTests(unittest.TestCase):
     def test_discover_and_shard_partition(self):
+        files = {
+            "AsIf": "import AsIf.All\nimport AsIf.Sub.Other\n",
+            "AsIf.Base": "import Lean\n",
+            "AsIf.Sweep1": "import AsIf.Base\n",
+            "AsIf.Sweep2": "import AsIf.Sweep1\n",
+            "AsIf.Points1": "import AsIf.Base\n",
+            "AsIf.Points2": "import AsIf.Base\n",
+            "AsIf.All": "import AsIf.Sweep2\nimport AsIf.Points1\nimport AsIf.Points2\n",
+            "AsIf.Sub.Other": "import AsIf.Base\n",
+        }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "AsIf.lean").write_text("import AsIf.A\n", encoding="utf-8")
             (root / "AsIf" / "Sub").mkdir(parents=True)
-            for rel in (
-                "AsIf/A.lean",
-                "AsIf/B.lean",
-                "AsIf/Sub/C.lean",
-                "AsIf/Sub/D.lean",
-            ):
-                (root / rel).write_text("", encoding="utf-8")
+            for name, text in files.items():
+                path = root / (name.replace(".", "/") + ".lean")
+                path.write_text(text, encoding="utf-8")
             mods = replay_shards.discover_modules(root)
-            self.assertEqual(
-                mods,
-                ["AsIf", "AsIf.A", "AsIf.B", "AsIf.Sub.C", "AsIf.Sub.D"],
-            )
-            parts = [replay_shards.select_shard(mods, f"{i}/3") for i in (1, 2, 3)]
+            self.assertEqual(mods, sorted(files))
+            closures = replay_shards.read_closures(mods, root)
+        self.assertEqual(
+            closures["AsIf.Sweep2"], {"AsIf.Sweep2", "AsIf.Sweep1", "AsIf.Base"}
+        )
+        self.assertEqual(replay_shards.select_shard(closures, "all"), mods)
+        for total in range(1, 9):
+            parts = [
+                replay_shards.select_shard(closures, choice)
+                for choice in ("rest", *(f"{i}/{total}" for i in range(1, total + 1)))
+            ]
             self.assertEqual(sorted(m for p in parts for m in p), mods)
-            self.assertEqual(sorted(len(p) for p in parts), [1, 2, 2])
+            self.assertEqual(parts[0], ["AsIf", "AsIf.All"])
+            for part in parts[1:]:
+                needs = set().union(*(closures[m] for m in part))
+                self.assertFalse(needs & {"AsIf", "AsIf.All"})
+        # A chain of heavy modules stays in one shard.
+        for i in (1, 2, 3):
+            part = replay_shards.select_shard(closures, f"{i}/3")
+            self.assertEqual("AsIf.Sweep1" in part, "AsIf.Sweep2" in part)
 
     def test_rejects_bad_shards(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             replay_shards.discover_modules(Path(tmp))
-        mods = ["AsIf", "AsIf.A", "AsIf.B"]
-        for bad in ("0/3", "4/3", "1/4", "1", "a/b"):
+        closures = {m: {m} for m in ("AsIf", "AsIf.A", "AsIf.B")}
+        for bad in ("0/3", "4/3", "1/4", "1", "a/b", "", "Rest"):
             with self.assertRaises(ValueError):
-                replay_shards.select_shard(mods, bad)
+                replay_shards.select_shard(closures, bad)
 
 
 if __name__ == "__main__":

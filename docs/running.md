@@ -28,8 +28,8 @@ host. Hosted figures come from a [CI run](https://github.com/phongndo/as-if/acti
 | --- | --- | --- |
 | `python3 -B tools/links.py` | Relative links and headings | under 1 s |
 | `make bench-test` | Benchmark readers and CI logic | 9 s |
-| `make proof` | Lean build and axiom audit | 3 min hosted, clean |
-| `make replay` | `make proof`, then replay every `AsIf` module (`REPLAY_SHARD=I/N`) | sharded across 6 CI jobs |
+| `make proof` | Lean build and axiom audit | about 125 CPU minutes, clean |
+| `make replay` | `make proof`, then replay every `AsIf` module. `REPLAY_SHARD=I/N` builds and replays one part, `rest` what the parts leave out | 8 CI jobs and `rest` |
 | `make replay-fresh` | `make proof`, then single-process `leanchecker --fresh AsIf` | long, single-threaded |
 | `make evidence` | Archived measurements, offline | 2 min hosted job |
 | `make check` | The native suite. Needs AVX-512 with BF16 and VNNI | not timed as a whole |
@@ -44,7 +44,7 @@ in a separate clean checkout inside `nix develop`:
 ```sh
 python3 -BOu tools/ci.py unit
 bash tools/ci.sh proofs
-bash tools/ci.sh replay --shard 1/6
+bash tools/ci.sh replay --shard 1/8
 bash tools/ci.sh kernels
 bash tools/ci.sh evidence
 bash tools/ci.sh sweeps --shard 1/6

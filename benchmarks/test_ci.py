@@ -146,6 +146,7 @@ assembly:
                 self.assertLessEqual(tiers[target], required)
                 self.assertEqual("check" in args, name == "proofs" and not missing)
                 self.assertEqual("packed-isa" in required, "check" in args)
+                self.assertEqual("REPLAY_SHARD=rest" in args, name == "proofs")
         self.assertIn("-march=x86-64", " ".join(ci.plan("kernels", tiers, [])[0]))
 
     def test_sweeps(self):
@@ -185,13 +186,12 @@ assembly:
         tiers = {"replay": {"replay", "proof"}}
         args, required, marks = ci.plan("replay", tiers, [], "2/6")
         self.assertEqual(args, ["doctor", "REPLAY_SHARD=2/6", "replay"])
-        self.assertEqual(required, {"doctor", "replay", "proof"})
+        self.assertEqual(required, {"doctor", "replay"})
         for bad in ("0/6", "7/6", "1", "a/b", "-1/6"):
             with self.assertRaises(ValueError):
                 ci.plan("replay", tiers, [], bad)
         traces = [
             "Makefile:1: update target 'doctor' due to: target is .PHONY\n",
-            "Makefile:1: update target 'proof' due to: target is .PHONY\n",
             "Makefile:1: update target 'replay' due to: target is .PHONY\n",
         ]
         good = "replayed 145/867 modules of AsIf (shard 2/6, 0 failed)\n"

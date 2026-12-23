@@ -6,7 +6,8 @@ SHELL := bash
 EX := experiments/quantize257
 FLAGS := -std=c11 -Wall -Wextra -Werror -O3 -fno-fast-math -ffp-contract=off -fno-lto
 export LEAN_NUM_THREADS ?= 4
-REPLAY_SHARD ?= 1/1
+# all, rest or I/N, see tools/replay_shards.py
+REPLAY_SHARD ?= all
 
 .PHONY: check doctor lint proof replay replay-fresh ir asm smoke exhaustive bench-test agents colab-setup clean
 
@@ -37,7 +38,7 @@ proof:
 proof-coverage: proof | build
 	lake env python3 -BO tests/check_audit.py
 
-replay: proof
+replay: $(if $(findstring /,$(REPLAY_SHARD)),,proof)
 	python3 -BO tools/replay_shards.py --shard $(REPLAY_SHARD)
 
 replay-fresh: proof
