@@ -3,7 +3,7 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **58
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **64
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
@@ -12,8 +12,9 @@ of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1
 `sigmoid_derivf`, `tanh_derivf`, `sigmoidf`, `cauchy_cdff`, `siluf`, `tanhf`,
 `asinhf`, `tanh_over_xf`, `atanhf`, `acoshf`, `log_cauchy_pdff`, `gumbel_cdff`,
 `i0f`, `i1f`, `lambert_w0f`, `exp2m1f`, `erfcf`, `softplusf`, `mishf`, `gelu_tanhf`,
-`exprelf`, `invcloglogf` and `logsigmoidf`.** All 100 have a Lean definition
-generated from the C source, which is what a proof is about.
+`exprelf`, `invcloglogf`, `logsigmoidf`, `i0ef`, `i1ef`, `normcdff`, `logcoshf`,
+`invsoftplusf` and `exp10m1f`.** All 100 have a Lean definition generated from the C
+source, which is what a proof is about.
 
 ## From C to Lean
 
@@ -119,6 +120,12 @@ steps.
 | [`exprelf`](../real/AsIfReal/Exprel.lean) | finite `x` | `Nearest (if real x = 0 then 1 else (exp (real x) - 1)/real x) (as_if_exprelf_cr x)` |
 | [`invcloglogf`](../real/AsIfReal/Invcloglog.lean) | finite `x` | `Nearest (1 - exp (-exp (real x))) (as_if_invcloglogf_cr x)` |
 | [`logsigmoidf`](../real/AsIfReal/Logsigmoid.lean) | finite `x` | `Rounds (log (1/(1 + exp (-real x)))) (as_if_logsigmoidf_cr x)` |
+| [`i0ef`](../real/AsIfReal/I0e.lean) | finite `x` | `Nearest (exp (-\|real x\|)*besselI 0 (real x)) (as_if_i0ef_cr x)` |
+| [`i1ef`](../real/AsIfReal/I1e.lean) | finite `x` | `Rounds (exp (-\|real x\|)*besselI 1 (real x)) (as_if_i1ef_cr x)`, or `x` for a zero |
+| [`normcdff`](../real/AsIfReal/Normcdf.lean) | finite `x` | `Nearest (normcdf (real x)) (as_if_normcdff_cr x)`, where `normcdf x` is the integral of the normal density up to `x` |
+| [`logcoshf`](../real/AsIfReal/Logcosh.lean) | finite `x` | `Nearest (log (cosh (real x))) (as_if_logcoshf_cr x)` |
+| [`invsoftplusf`](../real/AsIfReal/Invsoftplus.lean) | finite `x > 0` | `Rounds (log (exp (real x) - 1)) (as_if_invsoftplusf_cr x)` |
+| [`exp10m1f`](../real/AsIfReal/Exp10m1.lean) | finite `x` | `Rounds ((10:ℝ)^(real x) - 1) (as_if_exp10m1f_cr x)`, or `x` for a zero |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

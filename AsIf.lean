@@ -150,6 +150,16 @@ import AsIf.MathCore.InvcloglogReject
 import AsIf.MathCore.LogsigmoidReject
 import AsIf.MathCore.MishReject
 import AsIf.MathCore.SoftplusReject
+import AsIf.MathCore.BesselITiny
+import AsIf.MathCore.Exp10m1Far
+import AsIf.MathCore.Exp10m1Reject
+import AsIf.MathCore.Exp10m1Table
+import AsIf.MathCore.Exp10m1Tiny
+import AsIf.MathCore.I1eReject
+import AsIf.MathCore.InvsoftplusReject
+import AsIf.MathCore.InvsoftplusSlope
+import AsIf.MathCore.LogcoshReject
+import AsIf.MathCore.NormcdfReject
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject
