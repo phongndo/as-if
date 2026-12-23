@@ -24,6 +24,3 @@ import AsIf.Math64.TrigSide
 import AsIf.Math64.Wide
 import AsIf.Math64.Widen
 import AsIf.Math64.Source.Table
-
-/-! The functions in `kernels/math64` and what their proofs share. The statements about real
-numbers are in `real/AsIfReal/Math64`. -/
