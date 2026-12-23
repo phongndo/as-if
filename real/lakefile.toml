@@ -1,6 +1,9 @@
 name = "as-if-real"
 version = "0.1.0-dev"
 defaultTargets = ["AsIfReal"]
+# Mathlib asks its importers to use the module system. Lake would repeat that request in
+# the log of every module above, and these logs double with each step of a chain of imports.
+allowNonModules = true
 
 [leanOptions]
 warningAsError = true
