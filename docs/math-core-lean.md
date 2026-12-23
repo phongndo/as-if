@@ -3,13 +3,14 @@
 [Math core](math-core-cr.md) · [Independent audit](math-audit.md) · [Claim register](claim-register.md)
 
 The [math core](math-core-cr.md) has 100 binary32 functions that were tested on all
-2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **30
+2³² inputs. This page tracks which of them are also proved in Lean 4, and how. **34
 of 100 are proved: `cbrtf`, `rcbrtf`, `rsqrtf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
 `lorentz_gammaf`, `softsignf`, `cauchy_pdff`, `exp2f`, `expf`, `exp10f`, `expm1f`,
 `eluf`, `sinhf`, `coshf`, `sechf`, `log2f`, `logf`, `log10f`, `sinpif`, `cospif`,
-`tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif` and
-`log_norm_pdf_f`.** All 100 have a Lean definition generated from the C source,
-which is what a proof is about.
+`tanpif`, `asinf`, `atanf`, `atanpif`, `acosf`, `acospif`, `asinpif`,
+`log_norm_pdf_f`, `atan_over_xf`, `laplace_cdff`, `coshm1f` and `sinh_over_xf`.**
+All 100 have a Lean definition generated from the C source, which is what a proof is
+about.
 
 ## From C to Lean
 
@@ -87,6 +88,10 @@ steps.
 | [`acospif`](../real/AsIfReal/Acospi.lean) | `\|x\| ≤ 1` | `Nearest (arccos (real x)/π) (as_if_acospif_cr x)`, or +0 at 1 |
 | [`asinpif`](../real/AsIfReal/Asinpi.lean) | `\|x\| ≤ 1` | `Rounds (arcsin (real x)/π) (as_if_asinpif_cr x)`, or `x` for a zero |
 | [`log_norm_pdf_f`](../real/AsIfReal/LogNormPdf.lean) | finite `x` | `Rounds (log (exp (-(real x^2/2))/√(2*π))) (as_if_log_norm_pdf_f_cr x)` |
+| [`atan_over_xf`](../real/AsIfReal/AtOver.lean) | finite `x` | `Nearest (if real x = 0 then 1 else arctan (real x)/real x) (as_if_atan_over_xf_cr x)` |
+| [`laplace_cdff`](../real/AsIfReal/Laplace.lean) | finite `x` | `Nearest (if real x < 0 then exp (real x)/2 else 1 - exp (-real x)/2) (as_if_laplace_cdff_cr x)`. `cdf_integral` proves that this is the integral of `exp (-\|t\|)/2` |
+| [`coshm1f`](../real/AsIfReal/Coshm1.lean) | finite `x` | `Nearest (cosh (real x) - 1) (as_if_coshm1f_cr x)` |
+| [`sinh_over_xf`](../real/AsIfReal/SinhOver.lean) | finite `x` | `Nearest (sinhc (real x)) (as_if_sinh_over_xf_cr x)`, where `sinhc x` is `sinh x/x`, and 1 at 0 |
 
 - **`Nearest v y`** is [defined](../real/AsIfReal/Nearest.lean) for a positive real
   number `v`: `y` is the word that the midpoints between neighboring words select,

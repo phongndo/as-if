@@ -102,6 +102,14 @@ import AsIf.MathCore.AcospiReject
 import AsIf.MathCore.AsinpiAll
 import AsIf.MathCore.AsinpiReject
 import AsIf.MathCore.LogNormPdfReject
+import AsIf.MathCore.AtOverReject
+import AsIf.MathCore.Coshm1Low
+import AsIf.MathCore.Coshm1Reject
+import AsIf.MathCore.Coshm1Table
+import AsIf.MathCore.LaplaceReject
+import AsIf.MathCore.SinhOverFar
+import AsIf.MathCore.SinhOverReject
+import AsIf.MathCore.SinhOverTable
 import AsIf.MathCore.RsqrtMain
 import AsIf.MathCore.RsqrtReject
 import AsIf.MathCore.SinpiReject

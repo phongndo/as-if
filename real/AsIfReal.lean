@@ -31,3 +31,7 @@ import AsIfReal.Acos
 import AsIfReal.Acospi
 import AsIfReal.Asinpi
 import AsIfReal.LogNormPdf
+import AsIfReal.Laplace
+import AsIfReal.AtOver
+import AsIfReal.Coshm1
+import AsIfReal.SinhOver
