@@ -10,7 +10,17 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pandas_corr_evidence as reader
-from pandas_corr_cells import PARTS, SEEDS, cells, plan, title
+from pandas_corr_cells import (
+    NEAR,
+    PARTS,
+    SEEDS,
+    baseline,
+    cells,
+    modules,
+    new_code,
+    plan,
+    title,
+)
 from trial import digest
 
 # The driver needs pandas only for the calls that these tests replace.
@@ -19,7 +29,7 @@ with mock.patch.dict(
 ):
     import pandas_corr as driver
 
-RUNS = 822
+RUNS = 1164
 CONTROL = "cov-2520x100-none"
 ARTIFACTS = {
     **{name: "a" * 64 for name in (*driver.SOURCES, "build/pandas/compiler")},
@@ -33,7 +43,7 @@ def session(cpu):
     for i in range(PARTS):
         todo = plan(i)
         names = {title(c) for _, part in todo for c in part}
-        arms = (*driver.BASELINES, *(candidate for candidate, _ in todo))
+        ((arm, _),) = todo
         parts.append(
             {
                 "cpu": cpu,
@@ -42,12 +52,12 @@ def session(cpu):
                 "schedstat": "thread-self",
                 "artifacts": dict(ARTIFACTS),
                 "packages": {"pandas": "3.1.2"},
-                "controls": [CONTROL] if CONTROL in names else [],
+                "controls": sorted(names.intersection(reader.CONTROLS)),
                 "libraries": {
-                    f"build/pandas/fresh/algos-{arm}-s{seed}.so": {
-                        "sha256": ARTIFACTS[f"build/pandas/algos-{arm}.so"]
+                    f"build/pandas/fresh/{name}-s{seed}.so": {
+                        "sha256": ARTIFACTS[f"build/pandas/{name}.so"]
                     }
-                    for arm in arms
+                    for name in modules(arm)
                     for seed in SEEDS
                 },
                 "runs": {
@@ -64,8 +74,9 @@ def driven(part=None):
     names = []
 
     def run(_session, _arms, candidate, seed, cell):
-        names.append(f"pandas-{title(cell)}-{cell[4]}-vs-{candidate}-s{seed}")
-        return title(cell) != CONTROL
+        base = baseline(cell, candidate)
+        names.append(f"pandas-{title(cell)}-{base}-vs-{candidate}-s{seed}")
+        return new_code(cell)
 
     with (
         mock.patch.object(driver, "run", run),
@@ -91,15 +102,19 @@ class Parts(unittest.TestCase):
         for part in (None, *range(PARTS)):
             names, controls = driven(part)
             self.assertEqual(names, [key for key, _, _ in reader.schedule(plan(part))])
-            shown = any(title(c) == CONTROL for _, p in plan(part) for c in p)
-            self.assertEqual(controls, [CONTROL] if shown else [])
+            shown = {title(c) for _, p in plan(part) for c in p}
+            self.assertEqual(controls, sorted(shown.intersection(reader.CONTROLS)))
 
     def test_reader_takes_whole_sessions_only(self):
         good = [session(11), session(14)]
         controls, found = reader.read(good, "abc")
         self.assertEqual(controls, reader.CONTROLS)
         self.assertEqual(sum(map(len, found.values())), 2 * RUNS)
-        self.assertEqual(len(found), len(list(cells())))
+        self.assertEqual(len(found), len(list(cells())) + len(NEAR))
+        for table in NEAR:
+            name = title(("corr", *table, None))
+            for pair in (("stock", "pass"), ("again", "pass"), ("stock", "again")):
+                self.assertEqual(len(found[name, *pair]), 2 * reader.LAYOUTS)
 
         def missing(parts):
             parts.pop()
@@ -151,11 +166,44 @@ class Parts(unittest.TestCase):
         for _, parts, _ in found:
             for m in parts:
                 for path, entry in m["libraries"].items():
-                    if "algos-pass-s" in path:
+                    if "corr-pass-s" in path:
                         entry["sha256"] = "b" * 64
         self.assertRaisesRegex(
             ValueError, "not that of the build", reader.read, found, "abc"
         )
+
+    def test_the_old_loop_is_one_file(self):
+        """Tables that keep it are controls only if both arms take it from there."""
+        for name in ("algos-again", "algos-again-alt"):
+            path = f"build/pandas/fresh/{name}-s29.so"
+            found = [session(11), session(14)]
+            for _, parts, _ in found:
+                for m in parts:
+                    if path in m["libraries"]:  # a changed byte, in every part
+                        m["libraries"][path]["sha256"] = "b" * 64
+            with self.assertRaisesRegex(ValueError, "not that of the build"):
+                reader.read(found, "abc")
+        other = "build/pandas/fresh/algos-again-alt-s29.so"
+        entry = {"sha256": ARTIFACTS["build/pandas/algos-again-alt.so"]}
+        for spoil in (
+            lambda libraries: libraries.update({other: entry}),
+            lambda libraries: libraries.pop("build/pandas/fresh/algos-again-s29.so"),
+        ):
+            found = [session(11), session(14)]
+            spoil(found[0][1][0]["libraries"])
+            with self.assertRaisesRegex(ValueError, "modules of the part"):
+                reader.read(found, "abc")
+
+    def test_which_tables_are_controls(self):
+        for cell, want in (
+            (("corr", 481, 16, "first", "stock"), False),
+            (("corr", 482, 16, "first", "stock"), True),
+            (("corr", 100000, 15, "none", "stock"), False),
+            (("cov", 2520, 100, "first", "stock"), True),
+            (("cov", 2520, 100, "none", "stock"), False),
+            (("spearman", 3, 3, "none", "stock"), True),
+        ):
+            self.assertIs(new_code(cell), want, cell)
 
 
 class Decisions(unittest.TestCase):
@@ -173,6 +221,20 @@ class Decisions(unittest.TestCase):
             edge = [{"median_speedup": 0.95 if i in lost else 2} for i in range(12)]
             self.assertEqual(reader.judge("corr-2520x100-first", edge), "")
 
+    def test_every_control_is_printed(self):
+        runs = {}
+        for cell in cells():
+            fine = {"median_speedup": 1, reader.FIELDS[0]: 1, reader.FIELDS[1]: 1}
+            runs[title(cell), cell[4], "pass"] = [dict(fine) for _ in range(12)]
+        runs["corr-10x2-none", "stock", "pass"][3]["median_speedup"] = 0.5
+        runs["corr-10x2-none", "again", "pass"][4]["median_speedup"] = 0.9
+        lines, lost = reader.report(runs, reader.CONTROLS)
+        shown = [line.split()[0] for line in lines[:-2]]
+        self.assertEqual(sorted(set(shown)), reader.CONTROLS)
+        self.assertEqual({k: len(v) for k, v in lost.items()}, {"control": 2})
+        self.assertIn("again: (0.9, 'corr-10x2-none')", lines[-2])
+        self.assertIn("stock: (0.5, 'corr-10x2-none')", lines[-1])
+
     def test_a_control_does_not_block(self):
         rows = [{"median_speedup": 0.5}] * 12
         self.assertEqual(reader.judge(CONTROL, rows, [CONTROL]), "control")
@@ -187,14 +249,46 @@ class Decisions(unittest.TestCase):
 class Driver(unittest.TestCase):
     def test_counter_sees_a_call(self):
         algos = SimpleNamespace(nancorr=None, nancorr_spearman=None)
-        functions = {"nancorr": lambda x: x, "nancorr_spearman": lambda x: -x}
+        old = SimpleNamespace(nancorr=lambda x: x, nancorr_spearman=lambda x: -x)
+        new = SimpleNamespace(nancorr_many=lambda x: x, nancorr_spearman=lambda x: -x)
+        new.nancorr = lambda x: new.nancorr_many(x) if x > 1 else old.nancorr(x)
+        many = new.nancorr_many
         with mock.patch.object(driver, "frame", SimpleNamespace(libalgos=algos)):
-            for call, want in (
-                (lambda x: algos.nancorr(x), True),
-                (lambda x: algos.nancorr_spearman(x), True),
-                (lambda x: x, False),
+            for call, x, want in (
+                (lambda x: algos.nancorr(x), 1, False),
+                (lambda x: algos.nancorr(x), 2, True),
+                (lambda x: algos.nancorr_spearman(x), 1, True),
+                (lambda x: x, 2, False),
             ):
-                self.assertIs(driver.reaches(functions, call, 1), want)
+                self.assertIs(driver.reaches(new, call, x), want)
+                self.assertIs(new.nancorr_many, many)
+                self.assertIs(driver.reaches(old, call, x), False)
+
+    def test_both_arms_share_the_old_function(self):
+        def load(path, _seed):
+            return SimpleNamespace(nancorr=f"nancorr of {path}")
+
+        copies = SimpleNamespace(path=lambda name, seed: f"{name}-s{seed}")
+        with mock.patch.object(driver, "load", load):
+            for place in ("", "-alt"):
+                found = driver.arms(copies, "pass" + place, 29)
+                new, old = found["pass" + place], found["again" + place]
+                self.assertEqual(old.nancorr, f"nancorr of algos-again{place}-s29")
+                self.assertIs(new.nancorr_pairs, old.nancorr)
+
+    def test_a_wrong_dispatch_is_refused(self):
+        small, large = (("corr", n, 16, "first", "stock") for n in (481, 482))
+        for cell, arm, used in (
+            (small, "pass", True),
+            (large, "pass-alt", False),
+            (large, "again", True),
+        ):
+            with (
+                mock.patch.object(driver, "reaches", lambda *_, used=used: used),
+                mock.patch.object(driver, "table", mock.MagicMock()),
+                self.assertRaisesRegex(ValueError, "wrong function"),
+            ):
+                driver.run(None, mock.MagicMock(), arm, 11, cell)
 
     def test_a_control_needs_all_seeds(self):
         with (

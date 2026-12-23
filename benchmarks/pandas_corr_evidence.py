@@ -5,7 +5,16 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from pandas_corr_cells import PARTS, SEEDS, plan, title
+from pandas_corr_cells import (
+    PARTS,
+    SEEDS,
+    baseline,
+    cells,
+    modules,
+    new_code,
+    plan,
+    title,
+)
 from parts import load_parts
 from record import require
 
@@ -14,18 +23,21 @@ CPUS = (11, 14)
 REVISION = "pending"
 LAYOUTS = 2 * len(SEEDS)
 PRIMARY = ("corr-2520x100-first", "corr-2520x100-gaps1", "spearman-252x100-gaps1")
-# pandas calls np.cov when no value is missing. The driver counts the calls.
-CONTROLS = ["cov-2520x100-none"]
+# No new function runs in these tables. Both arms run the same function of the same file,
+# or np.cov. The driver counts the calls of the new functions.
+CONTROLS = sorted({title(c) for c in cells() if not new_code(c)})
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 
 
 def schedule(todo):
     """The comparisons of a part, in the driver's order."""
-    for candidate, cells in todo:
+    for candidate, some in todo:
+        arm = candidate.removesuffix("-alt")
         for seed in SEEDS:
-            for cell in cells:
-                key = f"pandas-{title(cell)}-{cell[4]}-vs-{candidate}-s{seed}"
-                yield key, (title(cell), cell[4]), seed
+            for cell in some:
+                name, base = title(cell), baseline(cell, candidate)
+                key = f"pandas-{name}-{base}-vs-{candidate}-s{seed}"
+                yield key, (name, cell[4], arm), seed
 
 
 def judge(name, rows, controls=()):
@@ -55,7 +67,7 @@ def sessions():
 
 def read(found, revision):
     """The controls and the runs of each comparison, session after session."""
-    outputs, seen, cells = {}, [], defaultdict(list)
+    outputs, seen, rows = {}, [], defaultdict(list)
     for cpu, parts, _ in found:
         require(len(parts) == PARTS, "parts")
         first, controls, libraries = parts[0], set(), {}
@@ -75,22 +87,50 @@ def read(found, revision):
                     outputs.setdefault((cell[0], seed), words) == words,
                     f"{key}: outputs",
                 )
-                cells[cell].append(s)
+                rows[cell].append(s)
             names = {title(cell) for _, part in todo for cell in part}
             require(m["controls"] == sorted(names.intersection(CONTROLS)), "controls")
             controls.update(m["controls"])
+            used = []
             for path, entry in m["libraries"].items():
-                arm = re.fullmatch(r".*/algos-([a-z-]+)-s(?:11|29|47)\.so", path)
-                require(arm is not None, f"unexpected module {path}")
-                want_sha = m["artifacts"][f"build/pandas/algos-{arm[1]}.so"]
+                name = re.fullmatch(r".*/([a-z-]+)-s(\d+)\.so", path)
+                require(name is not None, f"unexpected module {path}")
+                used.append((name[1], int(name[2])))
+                want_sha = m["artifacts"].get(f"build/pandas/{name[1]}.so")
                 require(entry["sha256"] == want_sha, f"{path} is not that of the build")
                 require(libraries.setdefault(path, entry) == entry, f"{path} changed")
-        require(len(libraries) == 4 * len(SEEDS), "one copy of each module per seed")
+            # So the old loop comes from one file in both arms of a control.
+            ((arm, _),) = todo
+            files = sorted((name, seed) for name in modules(arm) for seed in SEEDS)
+            require(sorted(used) == files, "modules of the part")
         seen.append((first["artifacts"], first["packages"], libraries, controls))
     require(all(s == seen[0] for s in seen), "the sessions differ in build")
     count = LAYOUTS * len(found)
-    require(all(len(rows) == count for rows in cells.values()), "runs per comparison")
-    return sorted(seen[0][3]), cells
+    require(all(len(r) == count for r in rows.values()), "runs per comparison")
+    return sorted(seen[0][3]), rows
+
+
+def report(runs, controls, everything=False):
+    """A line for each control and each loss, or for every comparison; and the losses."""
+    lines, lost = [], defaultdict(list)
+    for (name, base, arm), rows in runs.items():
+        old, new, gain = (span(rows, f) for f in FIELDS)
+        mark = judge(name, rows, controls)
+        if mark:
+            lost[mark].append((name, base, arm))
+        if everything or mark or name in controls:
+            lines.append(
+                f"{name:26} {base:5} {arm:5} {old[0]:10.3f}-{old[1]:<10.3f}"
+                f"{new[0]:10.3f}-{new[1]:<10.3f}{gain[0]:7.2f}-{gain[1]:<7.2f} {mark}"
+            )
+    for base in ("again", "stock"):
+        slowest = min(
+            (span(rows, "median_speedup")[0], name)
+            for (name, b, arm), rows in runs.items()
+            if name in controls and (b, arm) == (base, "pass")
+        )
+        lines.append(f"slowest run of a control against {base}: {slowest}")
+    return lines, lost
 
 
 def main():
@@ -98,27 +138,18 @@ def main():
     p.add_argument("--show", action="store_true", help="print every comparison")
     a = p.parse_args()
     found = list(sessions())
-    controls, cells = read(found, REVISION)
-    lost = defaultdict(list)
-    for (name, base), rows in cells.items():
-        old, new, gain = (span(rows, f) for f in FIELDS)
-        mark = judge(name, rows, controls)
-        if mark:
-            lost[mark].append((name, base))
-        if a.show or mark:
-            print(
-                f"{name:26} {base:5} {old[0]:10.3f}-{old[1]:<10.3f}"
-                f"{new[0]:10.3f}-{new[1]:<10.3f}{gain[0]:7.2f}-{gain[1]:<7.2f} {mark}"
-            )
+    controls, runs = read(found, REVISION)
+    lines, lost = report(runs, controls, a.show)
+    print("\n".join(lines))
     print(
-        f"pandas corr at {REVISION}: {sum(map(len, cells.values()))} runs of 30 paired blocks, "
-        f"{len(cells)} comparisons, {len(lost['accident'])} accidents, "
+        f"pandas corr at {REVISION}: {sum(map(len, runs.values()))} runs of 30 paired blocks, "
+        f"{len(runs)} comparisons, {len(lost['accident'])} accidents, "
         f"{len(lost['control'])} losses in controls, {len(lost['BLOCKS'])} blocking, "
         f"{sum(n for _, _, n in found)} parts repeated"
     )
-    print(f"controls: {', '.join(controls)}")
+    print(f"{len(controls)} tables are controls")
     for name in PRIMARY:
-        rows = cells[name, "stock"]
+        rows = runs[name, "stock", "pass"]
         low = min(r["bootstrap_95"][0] for r in rows)
         gain = span(rows, "median_speedup")
         print(

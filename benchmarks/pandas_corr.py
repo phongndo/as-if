@@ -20,19 +20,28 @@ import numpy as np
 import pandas as pd
 from fresh import fresh_libraries
 from pandas.core import frame
-from pandas_corr_cells import KINDS, PARTS, SEEDS, plan, title
+from pandas_corr_cells import (
+    KINDS,
+    PARTS,
+    SEEDS,
+    baseline,
+    modules,
+    new_code,
+    plan,
+    title,
+)
 from trial import Buffer, Session, digest
 
 BUILD = Path("build/pandas")
 FRESH = BUILD / "fresh"
-# stock is the wheel's file. again is its source, built as the other two are.
-BASELINES = ("stock", "again")
-FUNCTIONS = ("nancorr", "nancorr_spearman")
+# algos-stock is the wheel's file, and algos-again its source, built as corr-pass is.
+# corr-pass has the new code. -alt is the same with functions at other places.
+FILES = ("algos-stock", "algos-again", "algos-again-alt", "corr-pass", "corr-pass-alt")
 SOURCES = [
     f"benchmarks/pandas/{name}"
-    for name in ("build.sh", "graft.py", "requirements.txt", "shared_corr.pyx")
+    for name in ("build.sh", "requirements.txt", "shared_corr.pyx")
 ]
-MODULES = [f"{BUILD}/algos-{arm}.so" for arm in (*BASELINES, "pass", "pass-alt")]
+MODULES = [f"{BUILD}/{name}.so" for name in FILES]
 METHODS = {
     "corr": lambda d: d.corr(),
     "cov": lambda d: d.cov(),
@@ -46,8 +55,10 @@ def table(rows, columns, mask, seed):
     half = max(rows // 2, 1)
     if mask == "first":  # as after pct_change or diff
         x[0] = np.nan
-    elif mask == "late":  # the same, and one column misses the last row too
-        x[0] = x[-1, -1] = np.nan
+    elif mask in ("late", "middle"):  # the same, and one column misses a few rows more
+        x[0] = np.nan  # The number of values stays a multiple of the number of columns.
+        more = rows - columns if mask == "late" else rows // 2
+        x[more : more + columns, -1] = np.nan
     elif mask == "some":  # every 20th column has gaps of its own
         for c in range(0, columns, 20):
             x[r.random(rows) < 0.02, c] = np.nan
@@ -65,19 +76,34 @@ def table(rows, columns, mask, seed):
     return pd.DataFrame(x)
 
 
-def load(path, arm, seed):
-    """Import another copy of pandas._libs.algos, under a name of its own."""
-    name = f"arm_{arm.replace('-', '_')}_{seed}.algos"
+def load(path, seed):
+    """Import another copy of a module, under a name of its own."""
+    name = f"{path.stem.replace('-', '_')}_{seed}.{path.stem.partition('-')[0]}"
     loader = importlib.machinery.ExtensionFileLoader(name, str(path.resolve()))
     spec = importlib.util.spec_from_file_location(name, path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    return {f: getattr(module, f) for f in FUNCTIONS}
+    return module
 
 
-def use(functions):
-    for name, function in functions.items():
-        setattr(frame.libalgos, name, function)
+def arms(copies, candidate, seed):
+    """The modules of a comparison, by arm."""
+    names = modules(candidate)
+    loaded = [load(copies.path(name, seed), seed) for name in names]
+    if len(loaded) == 3:
+        # Small tables run the very function that the baseline runs.
+        loaded[2].nancorr_pairs = loaded[1].nancorr
+    return {name.partition("-")[2]: m for name, m in zip(names, loaded, strict=True)}
+
+
+def use(module, count=lambda function: function):
+    """Let DataFrame call the functions of this module. count wraps the new ones."""
+    if hasattr(module, "nancorr_many"):
+        module.nancorr_many = count(module.nancorr_many)
+        frame.libalgos.nancorr_spearman = count(module.nancorr_spearman)
+    else:
+        frame.libalgos.nancorr_spearman = module.nancorr_spearman
+    frame.libalgos.nancorr = module.nancorr
 
 
 def built():
@@ -96,30 +122,34 @@ def built():
     return found
 
 
-def reaches(functions, call, data):
-    """Whether the call uses one of the functions that differ between the arms."""
-    count = 0
+def reaches(module, call, data):
+    """Whether the call runs a new function."""
+    calls = 0
 
     def counted(function):
         def wrapper(*args, **kwargs):
-            nonlocal count
-            count += 1
+            nonlocal calls
+            calls += 1
             return function(*args, **kwargs)
 
         return wrapper
 
-    use({name: counted(function) for name, function in functions.items()})
+    many = getattr(module, "nancorr_many", None)
+    use(module, counted)
     call(data)
-    return count > 0
+    if many:
+        module.nancorr_many = many
+    return calls > 0
 
 
 def run(session, arms, candidate, seed, cell):
-    """Compare two arms. Returns whether the call reaches the functions that differ."""
-    method, rows, columns, mask, base = cell
+    """Compare two arms. Returns whether the candidate runs a new function."""
+    method, rows, columns, mask, _ = cell
+    base = baseline(cell, candidate)
     data, call = table(rows, columns, mask, seed), METHODS[method]
-    used = reaches(arms[base], call, data)
-    if reaches(arms[candidate], call, data) != used:
-        raise ValueError(f"{title(cell)}: only one arm reaches the functions")
+    used = reaches(arms[candidate], call, data)
+    if used != (new_code(cell) and candidate.startswith("pass")):
+        raise ValueError(f"{title(cell)}: {candidate} takes the wrong function")
     use(arms["stock"])
     want = call(data).to_numpy().tobytes()
     out = Buffer(len(want))
@@ -158,16 +188,13 @@ def run(session, arms, candidate, seed, cell):
 
 
 def drive(session, todo, copies):
-    """Run the comparisons. Returns the controls: calls that never reach the new functions."""
+    """Run the comparisons. Returns the controls: tables that never reach the new functions."""
     used = {}
     for candidate, cells in todo:
         for seed in SEEDS:
-            arms = {
-                arm: load(copies.path(f"algos-{arm}", seed), f"{arm}-{candidate}", seed)
-                for arm in (*BASELINES, candidate)
-            }
+            loaded = arms(copies, candidate, seed)
             for cell in cells:
-                now = run(session, arms, candidate, seed, cell)
+                now = run(session, loaded, candidate, seed, cell)
                 if used.setdefault(title(cell), now) != now:
                     raise ValueError(f"{title(cell)}: a control with some seeds only")
     return sorted(name for name, reached in used.items() if not reached)
@@ -187,9 +214,9 @@ def main():
         p.error("no such part")
     todo = plan(a.part)
     artifacts = built()
-    arms = [*BASELINES, *(candidate for candidate, _ in todo)]
+    names = dict.fromkeys(name for arm, _ in todo for name in modules(arm))
     copies = fresh_libraries(
-        [BUILD / f"algos-{x}.so" for x in arms], SEEDS, directory=FRESH
+        [BUILD / f"{name}.so" for name in names], SEEDS, directory=FRESH
     )
     session = None
     if a.out:

@@ -1,20 +1,29 @@
-# nancorr and nancorr_spearman of pandas/_libs/algos.pyx, for many pairs of columns
-# side by side. graft.py puts them into pandas' own file. Every pair of columns
-# receives the operations of the loop over one pair, in the same order of rows, so
-# every word of the result is the same. See docs/pandas-corr.md.
+# cython: language_level=3, boundscheck=False, wraparound=False, cdivision=True
+# nancorr and nancorr_spearman of pandas/_libs/algos.pyx, for many pairs of columns side by
+# side. A module of its own: algos.pyx stays as it is, so small tables run the same machine
+# code as before. Every pair of columns receives the operations of the loop over one pair, in
+# the same order of rows, so every word of the result is the same. See docs/pandas-corr.md.
 #
 # Derived from pandas 3.1.2, BSD 3-Clause. See notices/pandas.txt.
+
+cimport numpy as cnp
+import numpy as np
+from libc.math cimport sqrt
+from numpy cimport float64_t, int64_t, intp_t, uint8_t
+from pandas._libs.algos import nancorr as nancorr_pairs
+
+cnp.import_array()
+cdef float64_t NaN = <float64_t>np.nan
 
 cdef enum:
     CORR_ROWS = 32              # rows per block
     CORR_PANEL = 32             # most pairs side by side in corr_masked
     CORR_LANES = 8              # fewest pairs side by side in corr_masked
-    CORR_GROUP = 4              # fewest columns that miss the same rows and make a group in nancorr
+    CORR_GROUP = 4              # fewest columns that miss the same rows and make a group in nancorr_many
     SPEARMAN_GROUP = 2          # same, in nancorr_spearman, where a pair on its own costs more
-    CORR_FEW = 8                # columns below which nancorr looks at pairs, unless all miss the same rows
-    CORR_SAMPLE = 1024          # rows that corr_alike looks at first
-    CORR_SMALL = 2048           # rows times pairs below which one pair at a time is as fast; at least 1
-    CORR_SMALL_MASKED = 16384   # same, if values are missing
+    CORR_COLUMNS = 16           # fewest columns for nancorr_many
+    CORR_SMALL = 65536          # rows times pairs below which nancorr_pairs is as fast; at least 1
+    SPEARMAN_SMALL = 16384      # same, in nancorr_spearman
 
 
 cdef float64_t corr_result(float64_t covxy, float64_t ssqdmx, float64_t ssqdmy,
@@ -249,11 +258,11 @@ cdef corr_masked(const float64_t[:, :] mat, const uint8_t[:, :] mask, const intp
                     result[cols[x], cols[y]] = result[cols[y], cols[x]] = total
 
 
-cdef corr_groups(valid, bint alike, bint small, Py_ssize_t least):
+cdef corr_groups(valid, bint no_nans, bint small, Py_ssize_t least):
     # Columns that miss the same rows form a group. Returns the columns, group after group,
     # and the first position of each group and of the rest. Groups and rest are sorted.
     cdef Py_ssize_t K = valid.shape[1], x
-    if alike:
+    if no_nans:
         return np.arange(K), np.array([0, K])
     if small:
         return np.arange(K), np.array([0])
@@ -266,31 +275,27 @@ cdef corr_groups(valid, bint alike, bint small, Py_ssize_t least):
             np.cumsum([0] + [len(cols) for cols in groups]))
 
 
-cdef bint corr_alike(const uint8_t[:, :] mask) noexcept nogil:
-    # Whether all columns miss the same rows. A sample of the rows finds most differences at once.
-    cdef Py_ssize_t N = mask.shape[0], K = mask.shape[1], step = max(N // CORR_SAMPLE, 1), i, x
-    while True:
-        i = 0
-        while i < N:
-            for x in range(1, K):
-                if mask[i, x] != mask[i, 0]:
-                    return False
-            i += step
-        if step == 1:
-            return True
-        step = 1
+def nancorr(mat, bint cov=False, minp=None):
+    # Which of the two is faster. Both return the same words.
+    cdef Py_ssize_t N, K
+    N, K = mat.shape
+    if K >= CORR_COLUMNS and N * K * (K + 1) // 2 >= CORR_SMALL:
+        return nancorr_many(mat, cov, minp)
+    return nancorr_pairs(mat, cov, minp)
 
 
-cdef corr_many(const float64_t[:, :] mat, const uint8_t[:, :] mask, bint alike,
-               float64_t[:, ::1] result, int64_t minpv, bint cov):
-    # nancorr for many pairs side by side; alike: all columns miss the same rows
+def nancorr_many(const float64_t[:, :] mat, bint cov=False, minp=None):
     cdef:
         Py_ssize_t K = mat.shape[1], xi, yi, groups
+        int64_t minpv = 1 if minp is None else minp
+        float64_t[:, ::1] result = np.empty((K, K), dtype=np.float64)
+        const uint8_t[:, :] mask
         const intp_t[::1] cols, start
-        float64_t[::1] work
-    cols, start = corr_groups(np.asarray(mask), alike, False, CORR_GROUP)
+        float64_t[::1] work = np.empty(K * (K + 3 * CORR_ROWS + 2))
+    valid = np.isfinite(mat)
+    mask = valid.view(np.uint8)
+    cols, start = corr_groups(valid, valid.all(), False, CORR_GROUP)
     groups = start.shape[0] - 1
-    work = np.empty(K * (K + 3 * CORR_ROWS + 2))
     with nogil:
         for xi in range(groups):
             corr_shared(mat, mask, &cols[start[xi]], start[xi + 1] - start[xi], NULL, 0, &work[0], result, minpv, cov)
@@ -301,92 +306,12 @@ cdef corr_many(const float64_t[:, :] mat, const uint8_t[:, :] mask, bint alike,
                 corr_shared(mat, mask, &cols[start[xi]], start[xi + 1] - start[xi], &cols[yi], 1, &work[0], result, minpv, cov)
     if start[groups] < K:
         corr_masked(mat, mask, cols[start[groups]:], result, minpv, cov)
-
-
-def nancorr(const float64_t[:, :] mat, bint cov=False, minp=None):
-    cdef:
-        Py_ssize_t i, xi, yi, N, K
-        int64_t minpv
-        float64_t[:, ::1] result
-        const uint8_t[:, :] mask
-        int64_t nobs = 0
-        float64_t vx, vy, dx, dy, meanx, meany, divisor, ssqdmx, ssqdmy, covxy, val
-        bint no_nans
-
-    N, K = (<object>mat).shape
-    if minp is None:
-        minpv = 1
-    else:
-        minpv = <int64_t>minp
-
-    result = np.empty((K, K), dtype=np.float64)
-    mask = np.isfinite(mat).view(np.uint8)
-    no_nans = np.asarray(mask).all()
-
-    if N * K * (K + 1) // 2 >= (CORR_SMALL if no_nans else CORR_SMALL_MASKED):
-        if no_nans or K >= CORR_FEW or corr_alike(mask):
-            corr_many(mat, mask, no_nans or K < CORR_FEW, result, minpv, cov)
-            return result.base
-
-    with nogil:
-        for xi in range(K):
-            for yi in range(xi + 1):
-                # Welford's method for the variance-calculation
-                # https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance
-                nobs = ssqdmx = ssqdmy = covxy = meanx = meany = 0
-
-                if no_nans:
-                    nobs = N
-                    for i in range(N):
-                        vx = mat[i, xi]
-                        vy = mat[i, yi]
-                        dx = vx - meanx
-                        dy = vy - meany
-                        meanx += 1. / (i + 1) * dx
-                        meany += 1. / (i + 1) * dy
-                        ssqdmx += (vx - meanx) * dx
-                        ssqdmy += (vy - meany) * dy
-                        covxy += (vx - meanx) * dy
-                else:
-                    for i in range(N):
-                        if mask[i, xi] and mask[i, yi]:
-                            vx = mat[i, xi]
-                            vy = mat[i, yi]
-                            nobs += 1
-                            dx = vx - meanx
-                            dy = vy - meany
-                            meanx += 1. / nobs * dx
-                            meany += 1. / nobs * dy
-                            ssqdmx += (vx - meanx) * dx
-                            ssqdmy += (vy - meany) * dy
-                            covxy += (vx - meanx) * dy
-
-                if nobs < minpv:
-                    result[xi, yi] = result[yi, xi] = NaN
-                else:
-                    divisor = (nobs - 1.0) if cov else sqrt(ssqdmx * ssqdmy)
-
-                    # clip `covxy / divisor` to ensure coeff is within bounds
-                    if divisor != 0:
-                        val = covxy / divisor
-                        if not cov:
-                            if val > 1.0:
-                                val = 1.0
-                            elif val < -1.0:
-                                val = -1.0
-                        result[xi, yi] = result[yi, xi] = val
-                    else:
-                        result[xi, yi] = result[yi, xi] = NaN
-
     return result.base
 
 
-# ---------------------------------------------------------------------------
-# Spearman
-
 cdef Py_ssize_t spearman_rank(const float64_t[:, :] mat, const uint8_t* mask, Py_ssize_t x, intp_t* order,
                               float64_t* rank, uint8_t* tie, bint* has_ties) noexcept nogil:
-    # Average ranks of the values in column x that are not NaN; order sorts the column, with NaN last.
+    # Average ranks of the values in column x that are not NaN; order sorts the column, with NaN among the infinities.
     # On return, order has the finite values only, and tie[k] tells whether value k equals value k - 1.
     # Returns their number.
     cdef:
@@ -535,12 +460,14 @@ def nancorr_spearman(const float64_t[:, :] mat, Py_ssize_t minp=1):
     finite = valid.all()
     mask = np.asfortranarray(valid).view(np.uint8)
     # One sort per column. The ranks do not depend on the order of equal values.
-    order = np.argsort(np.asfortranarray(mat), axis=0).copy(order="F")
+    # NaN sorts as infinity: argsort is slow with NaN. No result depends on the ranks of either.
+    filled = mat if finite else np.where(np.isnan(mat), np.inf, mat)
+    order = np.argsort(np.asfortranarray(filled), axis=0).copy(order="F")
     ranked = np.empty((N, K), dtype=np.float64, order="F")
     tie = np.empty((N, K), dtype=np.uint8, order="F")
     n = np.empty(K, dtype=np.intp)
     has_ties = np.empty(K, dtype=np.intc)
-    cols, start = corr_groups(valid, finite, N * K * (K + 1) // 2 < CORR_SMALL_MASKED, SPEARMAN_GROUP)
+    cols, start = corr_groups(valid, finite, N * K * (K + 1) // 2 < SPEARMAN_SMALL, SPEARMAN_GROUP)
     groups = start.shape[0] - 1
     scratch = np.zeros((N, max(K, 2)), order="F")
     work = np.empty(K * (K + CORR_ROWS + 1))

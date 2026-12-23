@@ -3,12 +3,14 @@ functions in the pandas wheel, word for word, NaN bits included.
 
 Run with build/pandas/venv/bin/python after benchmarks/pandas/build.sh. The functions are
 compiled alone, once as they are and once with limits that send small tables through every
-path. --defects plants an error at a time, and each must be found.
+path. A third check finds out which loop runs next to each limit. --defects plants an
+error at a time, and each must be found.
 """
 
 import argparse
 import importlib.machinery
 import importlib.util
+import itertools
 import os
 import subprocess
 import sys
@@ -23,26 +25,16 @@ from pandas.core import frame
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build/pandas/test"
 SOURCE = ROOT / "benchmarks/pandas/shared_corr.pyx"
-HEADER = """# cython: language_level=3, boundscheck=False, wraparound=False, cdivision=True
-cimport cython
-cimport numpy as cnp
-import numpy as np
-from libc.math cimport sqrt
-from numpy cimport float64_t, uint8_t, int64_t, intp_t
-cnp.import_array()
-cdef float64_t NaN = np.nan
-"""
 FUNCTIONS = ("nancorr", "nancorr_spearman")
 STOCK = {f: getattr(frame.libalgos, f) for f in FUNCTIONS}
 CC = os.environ.get("CC", "gcc")
 LIMITS = (
-    ("CORR_SMALL = 2048 ", "CORR_SMALL = 1 "),
-    ("CORR_SMALL_MASKED = 16384", "CORR_SMALL_MASKED = 1"),
     (" CORR_GROUP = 4 ", " CORR_GROUP = 2 "),
-    (" CORR_FEW = 8 ", " CORR_FEW = 5 "),
-    (" CORR_SAMPLE = 1024 ", " CORR_SAMPLE = 3 "),
+    (" CORR_COLUMNS = 16 ", " CORR_COLUMNS = 1 "),
+    (" CORR_SMALL = 65536 ", " CORR_SMALL = 1 "),
+    (" SPEARMAN_SMALL = 16384 ", " SPEARMAN_SMALL = 1 "),
 )
-# name, check that finds it, old text, new text, keep the limit for missing values
+# name, check that finds it, old text, new text. "usual" is "corr" with the limits as they are.
 DEFECTS = (
     ("later", "corr", "while low < m and other[low] < a[p] + (nb == 0):", "while low < m:"),
     ("finite", "corr", ">= CORR_LANES and total == 0:", ">= CORR_LANES:"),
@@ -53,19 +45,34 @@ DEFECTS = (
     ("clip", "corr", "\n            if val > 1.0:\n", "\n            if val > 1.5:\n"),
     ("periods", "corr", "\n    if nobs < minpv:\n", "\n    if nobs <= minpv:\n"),
     ("state", "corr", "        meany[y] = state[CORR_PANEL + y]\n", "        meany[y] = state[y]\n"),
-    ("alike", "corr", "        if step == 1:\n            return True\n", "        return True\n"),
+    ("alike", "limits", "corr_groups(valid, valid.all(),", "corr_groups(valid, True,"),
+    ("fifteen", "path", " CORR_COLUMNS = 16 ", " CORR_COLUMNS = 15 "),
+    ("seventeen", "path", " CORR_COLUMNS = 16 ", " CORR_COLUMNS = 17 "),
+    ("below", "path", "if K >= CORR_COLUMNS and N * K * (K + 1) // 2 >= CORR_SMALL:", "if K >= CORR_COLUMNS:"),
+    ("covariance", "usual", "return nancorr_pairs(mat, cov, minp)", "return nancorr_pairs(mat, False, minp)"),
+    ("values", "usual", "return nancorr_pairs(mat, cov, minp)", "return nancorr_pairs(mat, cov)"),
+    ("first", "infinities", "np.where(np.isnan(mat), np.inf, mat)", "np.where(np.isnan(mat), -np.inf, mat)"),
+    ("inside", "infinities", "np.where(np.isnan(mat), np.inf, mat)", "np.where(np.isnan(mat), 0, mat)"),
     ("ties", "spearman", "        has_ties[0] |= j > i + 1\n", "        has_ties[0] = False\n"),
     ("rerank", "spearman", "has_ties[y], &mask[0, x], &scratch[0, 1])", "has_ties[y], &mask[0, y], &scratch[0, 1])"),
     ("group", "spearman", "&mask[0, b[0]], &scratch[0, w])", "&mask[0, a[0]], &scratch[0, w])"),
     ("minp", "spearman", "if nobs >= minp and divisor != 0", "if divisor != 0"),
     ("same", "spearman", "                if same:\n", "                if False:\n"),
 )  # fmt: skip
+# No result may depend on this. The old function never reads the rank of an infinity, and the
+# new one multiplies it by zero. So a NaN that joins the tie of the infinities changes nothing.
+UNUSED = (
+    (
+        "            rank[order[k]] = mean\n            if mask[order[k]]:\n",
+        "            rank[order[k]] = -7.25\n            if mask[order[k]]:\n                rank[order[k]] = mean\n",
+    ),
+)
 
 
 def build(name, text, *flags):
     BUILD.mkdir(parents=True, exist_ok=True)
     source, out = BUILD / f"{name}.pyx", BUILD / f"{name}.so"
-    source.write_text(HEADER + text[text.index("cdef enum:\n") :])
+    source.write_text(text)
     subprocess.run(
         [sys.executable, "-m", "cython", "-3", source, "-o", BUILD / f"{name}.c"],
         check=True,
@@ -79,7 +86,8 @@ def build(name, text, *flags):
         importlib.util.spec_from_file_location(name, out, loader=loader)
     )
     loader.exec_module(module)
-    return {f: getattr(module, f) for f in FUNCTIONS}
+    module.nancorr_pairs = STOCK["nancorr"]
+    return module
 
 
 def swap(text, pairs):
@@ -171,7 +179,7 @@ def corr(seed, new, count):
         yield (
             "nancorr",
             STOCK["nancorr"](a, **options),
-            new["nancorr"](a, **options),
+            new.nancorr(a, **options),
             a.shape,
         )
 
@@ -184,7 +192,7 @@ def spearman(seed, new, count):
         minp = (0, 1, 2, 30)[r.integers(0, 4)]
         name = "nancorr_spearman"
         # The wheel's function takes a mutable array.
-        yield name, STOCK[name](a, minp=minp), new[name](a, minp=minp), a.shape
+        yield name, STOCK[name](a, minp=minp), getattr(new, name)(a, minp=minp), a.shape
 
 
 FILLS = {
@@ -220,7 +228,7 @@ def edges(seed, new, _count):
                 for m in (0, 1, 2, 3, 41):
                     for name, call in methods.items():
                         found = []
-                        for functions in (STOCK, new):
+                        for functions in (STOCK, vars(new)):
                             for f in FUNCTIONS:
                                 setattr(frame.libalgos, f, functions[f])
                             found.append(call(d, m).to_numpy())
@@ -229,11 +237,84 @@ def edges(seed, new, _count):
         setattr(frame.libalgos, f, STOCK[f])
 
 
-CHECKS = {"corr": (corr, 1500), "spearman": (spearman, 700), "edges": (edges, 0)}
+def infinities(seed, new, _count):
+    """NaN beside infinities in Spearman."""
+    r = np.random.default_rng(seed)
+    kinds = (np.nan, np.inf, -np.inf, 1.0, 2.0)
+    name = "nancorr_spearman"
+    # Every pair of columns with four such values
+    columns = np.array(list(itertools.product(kinds, repeat=4))).T.copy()
+    tables = [columns]
+    tables += [columns[:, r.integers(0, columns.shape[1], 2)] for _ in range(300)]
+    # Many equal infinities beside many NaN, and other finite values
+    for _ in range(100):
+        a = r.choice(kinds, (300, 3), p=r.dirichlet(np.ones(5)))
+        a[a == 2] = r.standard_normal((a == 2).sum())
+        tables.append(a)
+    for a in tables:
+        yield name, STOCK[name](a), getattr(new, name)(a), a.shape
+    for a in tables[-50:]:
+        d = pd.DataFrame(a.astype(np.float32))
+        found = []
+        for functions in (STOCK, vars(new)):
+            frame.libalgos.nancorr_spearman = functions[name]
+            found.append(d.corr(method="spearman").to_numpy())
+        yield "float32", *found, a.shape
+    frame.libalgos.nancorr_spearman = STOCK[name]
+
+
+def near(r):
+    """Tables next to the limits of nancorr, and whether many pairs run side by side."""
+    for missing, rows, columns, many in (
+        ("none", 5000, 1, False),
+        ("none", 5000, 15, False),
+        ("none", 481, 16, False),
+        ("none", 482, 16, True),
+        ("same", 5000, 15, False),
+        ("same", 481, 16, False),
+        ("same", 482, 16, True),
+        ("starts", 5000, 15, False),
+        ("starts", 481, 16, False),
+        ("starts", 482, 16, True),
+        ("starts", 15, 95, True),
+        ("starts", 14, 95, False),
+    ):
+        a = r.standard_normal((rows, columns))
+        if missing == "same":
+            a[0] = np.nan
+        elif missing == "starts":
+            for c in range(columns):
+                a[:c, c] = np.nan
+        yield a, many
+
+
+def limits(seed, new, _count):
+    for a, _ in near(np.random.default_rng(seed)):
+        yield "nancorr", STOCK["nancorr"](a), new.nancorr(a), a.shape
+
+
+def path(seed, new, _count):
+    """Which function runs. The results do not tell, because both give the same words."""
+    for a, many in near(np.random.default_rng(seed)):
+        found = []
+        new.nancorr_many = lambda *_, found=found: found.append(True)
+        new.nancorr_pairs = lambda *_, found=found: found.append(False)
+        new.nancorr(a)
+        yield "nancorr", [many], found, a.shape
+
+
+CHECKS = {
+    "corr": (corr, 1500),
+    "spearman": (spearman, 700),
+    "edges": (edges, 0),
+    "infinities": (infinities, 0),
+    "limits": (limits, 0),
+}
+OTHERS = {"usual": (corr, 1500), "path": (path, 0)}
 
 
 def compare(check, seed, new, count=None):
-    generate, usual = CHECKS[check]
+    generate, usual = (CHECKS | OTHERS)[check]
     results = differ = 0
     for _, want, found, _ in generate(seed, new, count or usual):
         results += 1
@@ -252,21 +333,29 @@ def main():
         for name, check, old, new in DEFECTS:
             # Columns that miss the same rows reach the line of "same" only in a small
             # table, which makes no groups.
-            limits = [x for x in LIMITS if name != "same" or "MASKED" not in x[0]]
-            functions = build(
-                f"defect_{name}", swap(text, ((old, new), *limits)), "-O1"
-            )
-            results, differ = compare(check, 7, functions, 200)
+            change = [x for x in LIMITS if name != "same" or "SPEARMAN" not in x[0]]
+            if check in OTHERS:
+                change = ()
+            module = build(f"defect_{name}", swap(text, ((old, new), *change)), "-O1")
+            results, differ = compare(check, 7, module, 200)
             bad += not differ
             word = "found" if differ else "MISSED"
             print(f"{name}: {word}, {differ} of {results} results differ", flush=True)
     else:
         for name, source in (("plain", text), ("every", swap(text, LIMITS))):
-            functions = build(f"corr_{name}", source)
+            module = build(f"corr_{name}", source)
             for check in CHECKS:
-                results, differ = compare(check, 11, functions)
+                results, differ = compare(check, 11, module)
                 bad += differ
                 print(f"{name} {check}: {results} results, {differ} differ", flush=True)
+        module = build("corr_unused", swap(text, UNUSED))
+        for check in ("spearman", "infinities"):
+            results, differ = compare(check, 11, module)
+            bad += differ
+            print(f"unused {check}: {results} results, {differ} differ", flush=True)
+        results, differ = compare("path", 11, build("corr_path", text))
+        bad += differ
+        print(f"path: {results} tables, {differ} take another loop", flush=True)
     sys.exit(bad > 0)
 
 

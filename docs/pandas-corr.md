@@ -44,9 +44,17 @@ But leaving out rows does not change the order of the others. So one sort per co
 enough, and one pass over it ranks the common rows. Average ranks are multiples of one half and
 exact, so any way to compute them gives the same words.
 
-In Pearson, small tables keep the old loop. So do tables with missing values and fewer than eight columns,
-unless all columns miss the same rows. A test decides that. It compares the columns in about a thousand rows, and in
-all rows only if it finds no difference there.
+**Where Pearson keeps the old loop.** Fewer than 16 columns, or below 65,536 rows times pairs. One comparison of sizes
+decides. The new functions are a module of their own, and pandas' module `algos` stays as it is, byte for byte. So small tables
+run the same machine code as before. In pandas this would be one new module, and `DataFrame.corr` and `cov` would call it.
+That matters because the speed of the old loop depends on where it lies in its module.
+[The plan](../benchmarks/pandas-corr-plan.md#what-the-screens-changed) tells how that was found.
+
+**Left on the table.** These gained in screens and are left out:
+
+- Fewer than 16 columns that all miss the same rows, as after `pct_change()`: 1.4 to 3.8 times. Finding out whether they do costs time
+  in every table where they do not.
+- 4 to 15 columns without a missing value: up to about 4 times. The pull request below covers them in another way.
 
 ## What is proved
 
@@ -67,8 +75,10 @@ The proof does not cover the compiled code, the grouping, the quotient or Spearm
 `tests/pandas_corr.py` compiles the new functions alone and compares every byte with the
 wheel's functions: random tables, tables made for Spearman (ties, infinities), and every small shape with
 every fill and `min_periods`, through `DataFrame.corr` and `cov`. It does so once with the normal
-limits and once with limits that send small tables through every path. `--defects` plants 15
-errors, one at a time, and each must be found. The benchmark driver compares every output again.
+limits and once with limits that send small tables through every path. Next to each limit it also tests which
+function runs, because both give the same words. Spearman sorts NaN as infinity, so every pair of columns with
+four values out of NaN, both infinities, 1 and 2 is compared as well. `--defects` plants 22
+errors, one at a time, among them limits that are off by one, and each must be found. The benchmark driver compares every output again.
 
 These are samples, not a proof for all inputs.
 
@@ -80,9 +90,9 @@ These are samples, not a proof for all inputs.
   columns. It leaves tables with a missing value on the old loops. So the lasting use of this study is
   tables with missing values. There it keeps those wrong results too.
 - NaN bits and the results for infinities are those of the old functions on this compiler and machine.
-- One machine (Zen 5) and one compiler (GCC 14, SSE2). Other vector widths and Arm are not measured.
-- Fewer than eight columns gain nothing if they miss different rows. They run the old loop after one test. Its worst
-  case is a table whose columns differ in few rows only. The [plan](../benchmarks/pandas-corr-plan.md) has such a table.
+- One machine (Zen 5) and one compiler (GCC 14, SSE2). Other vector widths and Arm are not measured. The wheel comes from
+  another GCC 14, so the plan compares with the wheel and with its source built here.
+- In Pearson, fewer than 16 columns gain nothing.
 - More memory. Pearson needs at most one more table of the size of the result, about 3 kB per column and 8 bytes
   per row. Spearman keeps the order of every column and a second table of ranks, two more tables of the size of the input.
 - The functions hold the state of up to 32 pairs per column, so the code is longer than the loop that it replaces.
