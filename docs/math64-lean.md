@@ -85,8 +85,16 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 words and on inputs near a midpoint. `make oracle-math64-defects` plants the defects that each test
 file lists and fails if one survives.
 
+[`core_math64.py`](../tests/oracle/core_math64.py) compares the functions with
+[CORE-MATH](https://core-math.gitlabpages.inria.fr/), a correctly rounded library that this repository
+does not include, on 10⁹ random inputs each and on the hard inputs that CORE-MATH lists. The
+[log](../tests/oracle/evidence/core-math64.txt) names the functions compared so far, all without a
+mismatch. CORE-MATH has no `fmaf` and no `fmodf`.
+
 ## Limits
 
 - The translation from C to Lean, the compiler and its flags are trusted.
 - Rounding is to nearest even with gradual underflow. Exception flags and `errno` are not covered.
 - A NaN result is one fixed word in the model. C may return another NaN.
+- A signaling NaN counts as a quiet one, so `hypotf` of it and an infinity is infinity. C leaves this
+  case open, and CORE-MATH returns a NaN there.

@@ -1,0 +1,6 @@
+python3 -B tests/oracle/core_math64.py PATH --inputs 1000000000
+2026-12-23, Apple M5 Pro (arm64), clang 23.1.5 -O3 -march=native, seed 20261223, sources of kernels/math64 at the commit that adds this line
+CORE-MATH df4d068f2408344133a0963b08b80ef6b0752fd2
+cbrt inputs=1000000000 listed=425016 mismatches=0
+rsqrt inputs=1000000000 listed=39692 mismatches=0
+hypotf inputs=1000000000 listed=28976 mismatches=0
