@@ -1,89 +1,63 @@
-import AsIf.Float.CbrtUnit
+import AsIf.Float.CbrtCases0A
+import AsIf.Float.CbrtCases0B
+import AsIf.Float.CbrtCases0C
+import AsIf.Float.CbrtCases0D
+import AsIf.Float.CbrtCases1A
+import AsIf.Float.CbrtCases1B
+import AsIf.Float.CbrtCases1C
+import AsIf.Float.CbrtCases1D
+import AsIf.Float.CbrtCases2A
+import AsIf.Float.CbrtCases2B
+import AsIf.Float.CbrtCases2C
+import AsIf.Float.CbrtCases2D
 
 /-!
 Every significand, for each of the three exponent residues. The kernel evaluates
 three kinds of facts: the separation from the midpoints in blocks of 8,192 inputs,
 the error analysis in blocks of 524,288, and the core itself on the inputs that the
-separation skips.
+separation skips. They are spread over modules, which keeps each below 4 GiB.
 -/
 
 namespace AsIf.CbrtUnit
 
-/-- Inputs near a midpoint for residue 0. Nothing depends on how they were found. -/
-def near0 : List Nat := [
-  8419767, 8503048, 8575053, 8627283, 8637123, 8679562, 8704509, 8762679, 8846499, 8897378,
-  8956914, 9047701, 9049326, 9065890, 9077395, 9097663, 9139992, 9196725, 9240058, 9242538,
-  9244852, 9313699, 9363240, 9556284, 9581162, 9620315, 9842643, 9862400, 9931291, 9955144,
-  10069546, 10180018, 10196065, 10283235, 10307414, 10331038, 10354667, 10400468, 10453531,
-  10466884, 10587983, 10661036, 10681200, 10694210, 10732324, 10913277, 10915812, 10926693,
-  10935698, 10998505, 11000169, 11172919, 11183803, 11354313, 11414478, 11473809, 11505266,
-  11596415, 11696096, 11722396, 11796565, 11963932, 12019312, 12033280, 12047824, 12060744,
-  12108895, 12144381, 12152184, 12255032, 12351779, 12451696, 12492695, 12520489, 12552849,
-  12562915, 12579494, 12605114, 12605543, 12630686, 12676252, 12718245, 12726585, 12768169,
-  12862424, 12934598, 12980422, 13028422, 13037211, 13125925, 13126576, 13204759, 13227270,
-  13265270, 13279580, 13314206, 13477804, 13520216, 13605754, 13701053, 13728361, 13752389,
-  13756306, 13838048, 13857881, 13867144, 13871217, 13923797, 13946082, 14025319, 14121822,
-  14145393, 14271759, 14313545, 14318669, 14344539, 14582125, 14587109, 14671976, 14686265,
-  14691495, 14699665, 14836373, 14883575, 14923824, 14940092, 14961101, 14971273, 15018734,
-  15049258, 15125460, 15223476, 15258009, 15321278, 15428368, 15551158, 15599945, 15606919,
-  15609229, 15651580, 15696686, 15745092, 15880653, 15927288, 15946206, 15965784, 15976706,
-  16014746, 16086339, 16122169, 16142573, 16235247, 16647433, 16736079, 16736873]
+theorem all0 : ∀ j < 8, Part 0 near0 j
+  | 0, _ => ⟨⟨_, gaps0_0⟩, errors0_0, points0_0⟩
+  | 1, _ => ⟨⟨_, gaps0_1⟩, errors0_1, points0_1⟩
+  | 2, _ => ⟨⟨_, gaps0_2⟩, errors0_2, points0_2⟩
+  | 3, _ => ⟨⟨_, gaps0_3⟩, errors0_3, points0_3⟩
+  | 4, _ => ⟨⟨_, gaps0_4⟩, errors0_4, points0_4⟩
+  | 5, _ => ⟨⟨_, gaps0_5⟩, errors0_5, points0_5⟩
+  | 6, _ => ⟨⟨_, gaps0_6⟩, errors0_6, points0_6⟩
+  | 7, _ => ⟨⟨_, gaps0_7⟩, errors0_7, points0_7⟩
+  | j+8, h => absurd h (by omega)
 
-/-- Inputs near a midpoint for residue 1. Nothing depends on how they were found. -/
-def near1 : List Nat := [
-  8491503, 8511770, 8546700, 8606645, 8640945, 8669537, 8790408, 8848088, 8927328, 8957834,
-  9012124, 9077945, 9101153, 9203572, 9223589, 9224695, 9323693, 9328906, 9399965, 9401938,
-  9405836, 9423317, 9583123, 9619215, 9672461, 9707391, 9801439, 9831564, 9851034, 9904711,
-  9914849, 9963581, 9964927, 9984824, 10106140, 10132918, 10183643, 10293420, 10348384,
-  10403667, 10477017, 10575028, 10598631, 10679602, 10775851, 10843412, 10850172, 10892497,
-  11014458, 11041993, 11093422, 11106302, 11233669, 11247937, 11260238, 11428797, 11507707,
-  11525484, 11639120, 11657121, 11737259, 11828066, 11917011, 11929253, 11985734, 12019291,
-  12036149, 12169283, 12178012, 12231086, 12241851, 12340588, 12388367, 12422439, 12471775,
-  12496832, 12500547, 12509558, 12516288, 12597380, 12623668, 12669930, 12687485, 12707823,
-  12962419, 13045773, 13083140, 13139777, 13158149, 13224350, 13229595, 13231363, 13311815,
-  13335847, 13474568, 13477514, 13501104, 13641049, 13658478, 13660841, 13697854, 13717572,
-  13776170, 13787442, 13914369, 13916044, 13967360, 14059781, 14113110, 14129169, 14374450,
-  14622850, 14738753, 14778191, 14813180, 14818002, 14824426, 14916909, 14924281, 14947003,
-  15038849, 15056837, 15157156, 15242601, 15268921, 15283934, 15289522, 15308392, 15314114,
-  15349655, 15459471, 15512869, 15547779, 15617093, 15621122, 15773160, 15795795, 15803955,
-  15910798, 15954938, 16155885, 16180567, 16448787, 16450932, 16523640, 16603340, 16767184]
+theorem all1 : ∀ j < 8, Part 1 near1 j
+  | 0, _ => ⟨⟨_, gaps1_0⟩, errors1_0, points1_0⟩
+  | 1, _ => ⟨⟨_, gaps1_1⟩, errors1_1, points1_1⟩
+  | 2, _ => ⟨⟨_, gaps1_2⟩, errors1_2, points1_2⟩
+  | 3, _ => ⟨⟨_, gaps1_3⟩, errors1_3, points1_3⟩
+  | 4, _ => ⟨⟨_, gaps1_4⟩, errors1_4, points1_4⟩
+  | 5, _ => ⟨⟨_, gaps1_5⟩, errors1_5, points1_5⟩
+  | 6, _ => ⟨⟨_, gaps1_6⟩, errors1_6, points1_6⟩
+  | 7, _ => ⟨⟨_, gaps1_7⟩, errors1_7, points1_7⟩
+  | j+8, h => absurd h (by omega)
 
-/-- Inputs near a midpoint for residue 2. Nothing depends on how they were found. -/
-def near2 : List Nat := [
-  8505868, 8662871, 8671157, 8872816, 9091086, 9172386, 9177550, 9231043, 9263349, 9401022,
-  9629029, 9696064, 9722748, 9731970, 9846626, 9847116, 9849663, 10027137, 10073123,
-  10090269, 10236602, 10319785, 10478697, 10508460, 10556557, 10582078, 10873550, 10893014,
-  10985809, 11089707, 11109191, 11116716, 11153615, 11197266, 11212009, 11302152, 11333075,
-  11472653, 11487660, 11506233, 11576665, 11686857, 11766433, 11879242, 11897798, 11957792,
-  11964273, 11992669, 12165466, 12427722, 12480949, 12629671, 12715576, 12753050, 12791912,
-  12937662, 13039041, 13050758, 13100362, 13149811, 13288295, 13288747, 13376807, 13450029,
-  13453716, 13514854, 13519540, 13584429, 13599300, 13688031, 13689883, 13712023, 13725890,
-  13888654, 13899681, 13906282, 13907783, 14089249, 14154479, 14172551, 14315503, 14395535,
-  14410515, 14417453, 14571180, 14694545, 14728716, 14737126, 14859164, 15172653, 15314263,
-  15408001, 15462379, 15622132, 15690840, 15715702, 15783212, 15838232, 15843793, 15845208,
-  15911365, 15966511, 16031573, 16286005, 16522260, 16546310, 16561465, 16596124, 16659265,
-  16733228, 16754236, 16759134]
-
-set_option maxRecDepth 100000
-set_option maxHeartbeats 0
-
-theorem gaps0 : gaps 0 77383842358166573950173184 near0 = true := by decide +kernel
-theorem errors0 : errors 0 = true := by decide +kernel
-theorem points0 : near0.all (rightAt 0) = true := by decide +kernel
-
-theorem gaps1 : gaps 1 97497531071782907625340928 near1 = true := by decide +kernel
-theorem errors1 : errors 1 = true := by decide +kernel
-theorem points1 : near1.all (rightAt 1) = true := by decide +kernel
-
-theorem gaps2 : gaps 2 122839193076585191614447616 near2 = true := by decide +kernel
-theorem errors2 : errors 2 = true := by decide +kernel
-theorem points2 : near2.all (rightAt 2) = true := by decide +kernel
+theorem all2 : ∀ j < 8, Part 2 near2 j
+  | 0, _ => ⟨⟨_, gaps2_0⟩, errors2_0, points2_0⟩
+  | 1, _ => ⟨⟨_, gaps2_1⟩, errors2_1, points2_1⟩
+  | 2, _ => ⟨⟨_, gaps2_2⟩, errors2_2, points2_2⟩
+  | 3, _ => ⟨⟨_, gaps2_3⟩, errors2_3, points2_3⟩
+  | 4, _ => ⟨⟨_, gaps2_4⟩, errors2_4, points2_4⟩
+  | 5, _ => ⟨⟨_, gaps2_5⟩, errors2_5, points2_5⟩
+  | 6, _ => ⟨⟨_, gaps2_6⟩, errors2_6, points2_6⟩
+  | 7, _ => ⟨⟨_, gaps2_7⟩, errors2_7, points2_7⟩
+  | j+8, h => absurd h (by omega)
 
 /-- The core returns the nearest value for every significand. -/
 theorem right {r m : Nat} (hr : r < 3) (lo : 2^23 ≤ m) (hi : m < 2^24) : ∃ n, Right r m n := by
   match r, hr with
-  | 0, _ => exact right_of (by decide) gaps0 errors0 points0 lo hi
-  | 1, _ => exact right_of (by decide) gaps1 errors1 points1 lo hi
-  | 2, _ => exact right_of (by decide) gaps2 errors2 points2 lo hi
+  | 0, _ => exact right_of (by decide) all0 lo hi
+  | 1, _ => exact right_of (by decide) all1 lo hi
+  | 2, _ => exact right_of (by decide) all2 lo hi
 
 end AsIf.CbrtUnit

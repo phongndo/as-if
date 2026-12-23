@@ -299,23 +299,38 @@ theorem powers_of : powers.Of 80 (2*4096) := by
   rw [h]
   exact moments_of 80 13
 
-noncomputable def gaps (r x : Nat) (l : List Nat) : Bool :=
+/-! The significands come in 8 parts of 2^20, part `j` from `2^23 + j*2^20` on. Each fact
+about a part is one theorem, because the kernel frees no memory before its end. -/
+
+def inPart (j m : Nat) : Bool := Nat.beq (m / 2^20) (8+j)
+
+/-- `x` is where the first root starts. -/
+noncomputable def gaps (r j x : Nat) (l : List Nat) : Bool :=
   force powers.s0 fun s0 => force powers.s1 fun s1 =>
   force powers.s2 fun s2 => force powers.s3 fun s3 =>
-  blocks ⟨s0, s1, s2, s3⟩ 80 62 (2^46) (2^(r+235)) (2^41) 4096 1024 (2^23) x l
+  blocks ⟨s0, s1, s2, s3⟩ 80 62 (2^46) (2^(r+235)) (2^41) 4096 128 (2^23 + j*2^20) x
+    (l.filter (inPart j))
 
-noncomputable def errors (r : Nat) : Bool :=
-  List.all (List.range 16) fun i => block (2^110) r (2^23 + 2^18 + i*2^19) (2^18)
+noncomputable def errors (r j : Nat) : Bool :=
+  List.all (List.range 2) fun i => block (2^110) r (2^23 + 2^18 + (2*j+i)*2^19) (2^18)
+
+noncomputable def points (r j : Nat) (l : List Nat) : Bool := (l.filter (inPart j)).all (rightAt r)
+
+/-- The three facts about part `j`, with the exceptions `l`. -/
+def Part (r : Nat) (l : List Nat) (j : Nat) : Prop :=
+  (∃ x, gaps r j x l = true) ∧ errors r j = true ∧ points r j l = true
 
 seal powers in
-theorem right_of {r x m : Nat} {l : List Nat} (hr : r < 3) (g : gaps r x l = true)
-    (e : errors r = true) (p : l.all (rightAt r) = true) (lo : 2^23 ≤ m) (hi : m < 2^24) :
-    ∃ n, Right r m n := by
+theorem right_of {r m : Nat} {l : List Nat} (hr : r < 3) (all : ∀ j < 8, Part r l j)
+    (lo : 2^23 ≤ m) (hi : m < 2^24) : ∃ n, Right r m n := by
+  have ⟨⟨_, g⟩, e, p⟩ := all ((m-2^23)/2^20) (by omega)
   by_cases mem : m ∈ l
-  · exact rightAt_sound (List.all_eq_true.mp p m mem)
+  · exact rightAt_sound (List.all_eq_true.mp p m (List.mem_filter.mpr
+      ⟨mem, by simp only [inPart, Nat.beq_eq]; omega⟩))
   · simp only [gaps, force_eq] at g
-    have sep := blocks_sound powers_of g lo (by omega) mem
-    have err := List.all_eq_true.mp e ((m-2^23)/2^19) (List.mem_range.mpr (by omega))
+    have sep := blocks_sound powers_of g (i := m) (by omega) (by omega) fun h =>
+      mem (List.mem_filter.mp h).1
+    have err := List.all_eq_true.mp e ((m-2^23)/2^19 % 2) (List.mem_range.mpr (by omega))
     have ⟨fz, vz⟩ := unitWord_spec lo hi (show 0 < 3 by decide)
     have ⟨fX, vX⟩ := unitWord_spec lo hi hr
     exact right_of_near lo hi hr (block_sound err fz fX (by decide) (by omega) (by omega)
