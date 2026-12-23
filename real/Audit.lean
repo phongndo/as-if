@@ -44,3 +44,5 @@ run_cmd do
 #print axioms AsIfReal.Math64.sin_ne_dyadic
 #print axioms AsIfReal.Math64.cos_ne_dyadic
 #print axioms AsIfReal.Math64.rpow_ne_short
+#print axioms AsIfReal.Math64.cbrt_every
+#print axioms AsIfReal.Math64.rsqrt_every

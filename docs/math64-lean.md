@@ -16,6 +16,20 @@ finite number of the format is closer to `v`, and `exists_nearest` that every `v
 `Rounds` adds the sign. For binary32, `nearest32_iff` proves that this is the definition that the
 100 functions of the math core use.
 
+## Functions
+
+| Function | Inputs | Theorems |
+| --- | --- | --- |
+| `cbrt` | binary64 | [`cbrt_correct`, `cbrt_every`](../real/AsIfReal/Math64/Cbrt.lean) |
+| `1/sqrt(x)` | binary64 | [`rsqrt_correct`, `rsqrt_every`](../real/AsIfReal/Math64/Rsqrt.lean) |
+
+A theorem named `…_every` splits all words into cases and gives the result in each. `fmaf` has C code
+and tests, and no theorem yet.
+
+`cbrt` and `rsqrt` guess the significand with a few binary64 operations. An exact comparison of
+integers then accepts the guess, or a search bit by bit replaces it. So their proofs need nothing
+about the guess, and a poor one costs only time.
+
 ## From C to Lean
 
 The functions are in [`kernels/math64`](../kernels/math64/base.h).
@@ -43,6 +57,7 @@ unbounded memory: a number of limbs (`asif_m64_size`) is a natural number in Lea
 | [`Float64/Lane`](../AsIf/Float64/Lane.lean), [`Ops`](../AsIf/Float64/Ops.lean) | Binary64 operations on words, each as one rounding of the exact result; TwoSum, FastTwoSum and TwoProd without error |
 | [`Math64/Nearest`](../real/AsIfReal/Math64/Nearest.lean) | Correct rounding of real numbers, its monotonicity, and the rounding test `Nearest.between` |
 | [`limbs.h`](../kernels/math64/limbs.h), [`Math64/Limbs`](../AsIf/Math64/Limbs.lean) | Arithmetic on numbers of any length: product, sum, difference, shift and quotient by one limb, each proved for every length |
+| [`wide.h`](../kernels/math64/wide.h), [`Math64/Wide`](../AsIf/Math64/Wide.lean), [`Normal`](../real/AsIfReal/Math64/Normal.lean) | Products of more than 128 bits, the significand of any finite word, a search bit by bit, and rounding from an integer significand |
 | [`round.h`](../kernels/math64/round.h), [`Math64/Round`](../real/AsIfReal/Math64/Round.lean) | From an interval around the result to the result: `nearest_cases` returns it, or leaves one midpoint to compare with |
 | [`Math64/Irrational`](../real/AsIfReal/Math64/Irrational.lean) | Where `exp`, `log`, `sin`, `cos`, `tan`, `arctan`, `2^x`, `log2` and `x^y` take dyadic values. Everywhere else a result is never a midpoint, so a slow path that doubles its precision ends |
 
