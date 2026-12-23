@@ -30,6 +30,9 @@ REVISION = "a" * 40
 FIRST = "0e335e8e" + "b" * 32
 # SHA-256 of the groups of the plan of 2026-12-22, which the rounds must not change
 PLAN = "0329eb59f6a1e4d12718e21e31716d77de04f2a013bbb1ec25ecf37cf8e2f934"
+# SHA-256 of the requests and the first arm of every block, from the driver at 0e335e8e. Driver and
+# reader share the function that draws them, so only this pin shows a change.
+ORDERS = "f3677ba16d6e534764abf693644cc569108a560876a6b067bc6334170c4d6f96"
 SECONDS = {"p40": 0.05, "p512": 0.6, "decode": 0.6, "p2048": 2.4}
 SCALE = {"8b": 4, "1.5b": 1}
 # What a disturbed host does, and the reason that the driver must give
@@ -62,7 +65,7 @@ class World:
         self.waited, self.own, self.sessions = 0, 0, 0
         self.asked, self.words, self.awake = [], {}, set()
         self.trouble, self.until, self.greed, self.slow = None, 0, 0.0, 1.0
-        self.burst = None
+        self.burst = self.hang = None
 
     def spend(self, ns, workers):
         extra, wait = {}, 0
@@ -89,6 +92,7 @@ class World:
 
     def worker_wait(self, ns):
         on = self.trouble == "worker" and self.sessions <= self.until
+        on = on or len(self.asked) == self.hang
         return int(0.02 * ns) if on else 0
 
 
@@ -286,7 +290,7 @@ class Study(unittest.TestCase):
         with contextlib.redirect_stdout(self.printed):
             return driver.run(self.root / out, groups or tuple(GROUPS), seconds, False)
 
-    def sessions(self, *groups, bad=0):
+    def sessions(self, *groups, bad=0, gap=86400):
         """Two complete sessions. The first has the groups of the first plan as they were accepted."""
         for group in set(GROUPS) - set(groups or GROUPS):
             patch = mock.patch.dict(GROUPS)
@@ -304,7 +308,7 @@ class Study(unittest.TestCase):
             rounds = reader.collect(path)
             shutil.rmtree(path)
             join(rounds, group, path)
-        self.world.now += 10**12
+        self.world.now += gap * 10**9
         self.world.until = self.world.sessions + bad
         self.assertEqual(self.run_driver("2"), ([], []))
         models = {}
@@ -337,16 +341,22 @@ class Study(unittest.TestCase):
 class Driver(Study):
     def test_rounds_are_the_plan(self):
         self.assertEqual(trial.digest(repr(GROUPS).encode()), PLAN)
+        drawn = []
         for group, plans in GROUPS.items():
             rounds = driver.schedule(group)
             self.assertEqual(len({r.name for r in rounds}), len(rounds))
             blocks = [(r.base, r.cells, b) for r in rounds for b in r.blocks]
+            drawn += [
+                (group, base, b, driver.orders(f"{group}-{base}", b, cells))
+                for base, cells, b in blocks
+            ]
             self.assertEqual(blocks, [
                 (base, cells, f"{t}.{b}")
                 for base, cells, turns, n in plans for t in range(turns) for b in range(n)
             ])  # fmt: skip
             if group.startswith("8b-"):
                 self.assertTrue(all(len(r.blocks) == 1 for r in rounds))
+        self.assertEqual(trial.digest(repr(drawn).encode()), ORDERS)
 
     def test_driver_runs_the_schedule(self):
         self.run_driver("1")
@@ -385,6 +395,13 @@ class Driver(Study):
         windows = json.loads(path.read_text())["windows"]
         self.assertGreater(len(windows), 3)
         self.assertEqual([w["sibling"] > 0.1 for w in windows[-2:]], [False, True])
+
+    def test_one_long_wait_repeats_a_round(self):
+        # A worker waits once, for far less than 1% of the time of all requests.
+        self.world.hang = 9
+        self.assertEqual(self.run_driver("1", "1.5b-8"), ([], []))
+        (found,) = driver.rejected(self.root / "1")
+        self.assertRegex(found["reason"], "^a worker waited 2.0% of a request")
 
     def test_a_rehearsal_has_every_limit(self):
         for trouble in TROUBLES:
@@ -484,6 +501,7 @@ class Driver(Study):
                                 json.loads(files["manifest.json"])["runs"].values()))  # fmt: skip
         reasons = [r["reason"] for r in driver.rejected(self.root / "1")]
         self.assertEqual(len(reasons), 2)
+        self.assertNotIn("elapsed_ns", self.printed.getvalue())
         shown = self.printed.getvalue() + "".join(reasons)
         self.assertFalse([t for t in times if t in shown or t[:3] in shown])
 
@@ -538,8 +556,30 @@ class Reader(Study):
         shutil.rmtree(self.root / "1" / "q8_0-16")
         shutil.rmtree(self.root / "2" / "q8_0-16")
         text = self.judge()
-        self.assertIn("8b-16: one session, no claim", text)
-        self.assertIn("q8_0-16: not measured officially", text)
+        self.assertIn("8b-16: not completed, 1 of 2 sessions, 0 tries", text)
+        self.assertIn("q8_0-16: not completed, 0 of 2 sessions, 0 tries", text)
+
+    def test_refuses_two_sessions_on_one_day(self):
+        self.sessions("8b-8", "1.5b-8", gap=3600)
+        with self.assertRaisesRegex(ValueError, "8b-8: session 1 ended on 2027-01-15"):
+            self.judge()
+        # The day is the one of the host, and not the one of UTC.
+        for end, start, good in (
+            ("2026-12-23T03:21:20Z", "2026-12-23T09:12:58Z", True),
+            ("2026-12-23T09:09:09Z", "2026-12-23T10:00:00Z", False),
+            ("2026-12-23T23:50:00Z", "2026-12-24T00:10:00Z", False),
+            ("2026-12-23T09:09:09Z", "2026-12-24T07:59:59Z", False),
+            ("2026-12-23T09:09:09Z", "2026-12-24T08:00:00Z", True),
+            ("2026-12-24T09:00:00Z", "2026-12-23T09:00:00Z", False),
+        ):
+            early = "2026-12-01T00:00:00Z", "2026-12-31T00:00:00Z"
+            first = [{"utc_end": early[0]}, {"utc_end": end}]
+            second = [{"utc_start": early[1]}, {"utc_start": start}]
+            with self.subTest(end=end, start=start):
+                if good:
+                    reader.separate("g", first, second)
+                else:
+                    self.assertRaises(ValueError, reader.separate, "g", first, second)
 
     def test_refuses_planted_faults(self):
         self.sessions("8b-8", "1.5b-8", "f16-8")

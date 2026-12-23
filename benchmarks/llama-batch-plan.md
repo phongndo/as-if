@@ -66,7 +66,8 @@ workers each foreign process lands on a sibling or on a core in use, so nobody c
 exploratory run showed it on 2026-12-22 at 16:03: with 16 threads 21 of 30 windows broke a limit, with 8 threads 3 of 30.
 
 A round with 16 threads gets at most 20 tries in each session. When one has used them up, its group ends there.
-If a group is not complete in both sessions, the study says "not measured officially" and gives no number.
+This rule was [added later](#what-changed). If a group is not complete in both sessions, the study says that it was not
+completed, names the number of tries, and gives no time.
 
 ## Protocol
 
@@ -93,6 +94,10 @@ If a group is not complete in both sessions, the study says "not measured offici
   inside a long request now counts for less.
 - **Two sessions**, on different days or after a restart, at one revision except for the six groups that were
   accepted before the [change](#what-changed). No outlier is removed.
+  The reader compares the last `utc_end` of a group in session 1 with the first `utc_start` in session 2. The second must lie
+  on a later day in Pacific Standard Time (UTC−8), the time of the host. The manifests hold UTC and do not name the zone.
+  Neither whole groups nor rounds record when the host was started. So no manifest can show a restart, and the reader
+  refuses two sessions on one day, also after a restart.
 - **Rounds.** The blocks that share their processes are one round. A round is a session of its own, with its own
   manifest, all limits above and its raw rows. A group is complete with all its rounds, and the
   [reader](llama_batch_evidence.py) joins their rows in the order of this plan before it computes a median or an interval.
@@ -159,10 +164,15 @@ More blocks now start from fresh processes, which adds the differences between p
 **Which form counts.** The six accepted groups of session 1 stay whole, at `0e335e8e`. `1.5b-8` of session 1, all of session 2 and
 all groups with 16 threads consist of rounds, at one later revision. The reader accepts no other mix.
 
-**16 threads.** These groups had used up the three tries of the first plan. As rounds they get 20 tries for each round,
-at least two seconds apart. They stay secondary.
+**16 threads. A rule added later.** The first plan gave these groups three tries, and session 1 had used them up. As rounds
+they get 20 tries for each round, at least two seconds apart. The rule was added after those tries and confirmed on 2026-12-23. They stay secondary.
 At 2.9 seconds between rejections a round of the 135M model passes about once in six tries, and one of the larger models of
 20 seconds or more about once in a thousand. So `8b-16` and `1.5b-16` will be measured only if the host is much quieter.
+In session 1 the first round of `8b-16` then had seven rejected tries, and an eighth ended with its hold. Since then
+`8b-16` and `1.5b-16` are not tried again unless the other work of this project on the host is paused.
+
+**Days.** Session 1 of `1.5b-8` was completed as rounds on 2026-12-23, from 01:03 to 01:09. So its session 2 waits for 2026-12-24.
+The check of the days in the reader was added after that, and the driver did not change.
 
 **The driver's own load.** In one of the twelve tries with 16 threads the only busy sibling was CPU 31, on which the driver itself sleeps.
 What ran there is not recorded. A rehearsal with programs that only sleep shows less than 0.5% of a CPU for the driver.

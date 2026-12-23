@@ -27,7 +27,7 @@ changes the rest of the answer. A user who runs one sequence with fixed settings
 **1. The property, at no loss of more than 5% against stock.** The words of a row depend only on the row, the
 weights and the visible cells in list order. Every logit was equal in all ⟨132⟩ comparisons: 1 to 512 tokens
 per call, 1 to 16 threads, 1 to 4 sequences, two kinds of cache, six files. Stock differs in ⟨100⟩ of them.
-The speed was measured with 8 threads, and with 16 only where the host allowed it.
+The speed was measured with 8 threads and with one. The groups with 16 threads were not completed.
 
 **2. The kernels are faster than stock on prompts.** This gain is not a merit of the property. It comes from kernels
 for 16 matrix rows, a faster attention and prefetching. Stock could take all of them and stay as it is. Without them
@@ -140,9 +140,11 @@ with losses above 5% in bold:
 | | micro-batch 1 | | ⟨⟩ | | |
 | Qwen2.5-1.5B, 1 | stock | ⟨⟩ | ⟨⟩ | | ⟨⟩ |
 | SmolLM2-135M, 8: Q8_0, Q4_0, BF16, F16 | stock | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| 16 threads: 8B, 1.5B, 135M in Q8_0 and BF16 | stock | ⟨numbers, or "not measured officially"⟩ | | | |
+| 16 threads: 8B, 1.5B, 135M in Q8_0 and BF16 | stock | Not completed | | | |
 
-⟨With 16 threads every core has a worker, so each process of the host disturbs one. Tries and rejections: LIST.⟩
+**The groups with 16 threads were not completed**, so there is no claim about their speed. Every core then has a worker, and each
+other process of the host disturbs one. ⟨20⟩ tries gave no result: three of each of the four groups as a whole, and ⟨eight⟩ of the
+first round of the 8B model. The host rejected ⟨19⟩ of them, and one ended with its hold.
 
 ⟨The property: lowest 95% bound against 0.95. The kernels: lowest bound against 1.15. Losses, expected and not.⟩
 

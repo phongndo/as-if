@@ -13,6 +13,7 @@ import re
 import statistics
 import tarfile
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
 
@@ -38,6 +39,8 @@ ROOT = Path(__file__).with_name("evidence")
 GRID = ROOT / "llama-batch-grid.json"
 REJECTED = ROOT / "llama-batch-rejected.json"
 SESSIONS = (1, 2)
+# The host keeps Pacific Standard Time. A manifest holds UTC and does not name the zone.
+ZONE = timezone(timedelta(hours=-8))
 # Groups of the first plan, each accepted as a whole. All others consist of rounds.
 WHOLE = {(1, g) for g in ("8b-8", "1.5b-1", "q8_0-8", "q4_0-8", "bf16-8", "f16-8")}
 # The revision of each form. The second is set when the sessions are recorded.
@@ -236,6 +239,21 @@ def read(rounds, group, session):
     return manifests, found
 
 
+def separate(group, first, second):
+    """The sessions lie on different local days. No manifest records a start of the host, so none shows a restart."""
+    ended, started = (
+        datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S%z").astimezone(ZONE).date()
+        for stamp in (
+            max(m["utc_end"] for m in first),
+            min(m["utc_start"] for m in second),
+        )
+    )
+    require(
+        ended < started,
+        f"{group}: session 1 ended on {ended} and session 2 began on {started}",
+    )
+
+
 def tries(found):
     """Only a limit of the host, or the end of a hold, may lead to another try."""
     old = re.compile(r"[\w. -]+: (a worker|workers) waited \d+ of \d+ ns")
@@ -322,7 +340,7 @@ def main():
             files = collect(path)
             if (result := read(files, group, s)) is None:
                 continue
-            accepted.setdefault(group, []).append(s)
+            accepted.setdefault(group, {})[s] = result[0]
             archives[group, s] = files
             manifests += result[0]
             for m in result[0]:
@@ -330,6 +348,9 @@ def main():
                     agree(words, group, key, h)
             for (base, cell), stats in result[1].items():
                 found[group, cell, base, s] = stats
+    for group, runs in accepted.items():
+        if len(runs) == len(SESSIONS):
+            separate(group, *(runs[s] for s in SESSIONS))
     builds = [timed(m) for m in manifests]
     require(
         all(b == builds[0] for b in builds), "the sessions differ in their programs"
@@ -349,9 +370,9 @@ def main():
     for group in SECONDARY:
         n = len(accepted.get(group, []))
         if n < len(SESSIONS):
+            tried = sum(r["group"] == group for r in repeated)
             print(
-                f"{group}: "
-                + ("one session, no claim" if n else "not measured officially")
+                f"{group}: not completed, {n} of 2 sessions, {tried} tries without a result"
             )
     # The requests that stock answered with several numbers of threads, and how many got several answers
     stock = {}
