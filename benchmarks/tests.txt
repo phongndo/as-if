@@ -199,6 +199,8 @@ test_record.RecordTests.test_impossible_time
 test_record.RecordTests.test_order_hash_and_statistics
 test_record.RecordTests.test_rejected_runs
 test_record.RecordTests.test_timing_coverage
+test_resample.ResampleTests.test_equal_to_pairs
+test_resample.ResampleTests.test_rows_are_checked
 test_retained.Records.test_fields
 test_retained.Records.test_state_and_order
 test_retained.Records.test_unchanged_choice_different_score

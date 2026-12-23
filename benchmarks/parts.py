@@ -18,7 +18,12 @@ import tarfile
 import time
 from pathlib import Path
 
+import record
+import resample
 from record import load, name_ok, require, validate
+
+# The same values in less time. record.py itself is pinned by archived studies.
+record.summarize = resample.summarize
 
 HOST = ("competing CPU activity", "measuring thread contention")
 
