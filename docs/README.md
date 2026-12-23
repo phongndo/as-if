@@ -89,6 +89,7 @@ extend to a whole model.
 | [Running sums over rows](accumulate.md) | How can NumPy's `cumsum` along the first axis read memory in order and keep every bit, apart from which of two NaNs survives? |
 | [Exact `mean` and `stdev`](exact-moments.md) | How can Python's exact statistics add numbers without fractions? |
 | [Correlation in pandas](pandas-corr.md) | Can `DataFrame.corr` share work between pairs of columns and return the same bits? |
+| [Windows along one axis](rank-lines.md) | Can SciPy's median filter use its own 1-D filter for the rows and columns of an image? |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors and on several threads, number for number? |

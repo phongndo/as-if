@@ -1,0 +1,173 @@
+--- a/scipy/ndimage/_filters.py
++++ b/scipy/ndimage/_filters.py
+@@ -1986,6 +1986,52 @@
+                               cval, origin, 0, axes)
+ 
+ 
++# With smaller windows or inputs, the calls from Python cost more than they save.
++_RANK_FILTER_LINES_MIN_WINDOW = 21
++_RANK_FILTER_LINES_MIN_INPUT = 1000
++
++
++def _rank_filter_lines(input, rank, footprint, output, mode, cval, origins):
++    """Use the 1-D rank filter if the window extends along one axis only.
++
++    Returns False, with `output` untouched, if the case is left to
++    `_nd_image.rank_filter`. The bits of the result are the same. Both filters
++    order the values as doubles, and equal values have equal bits, except zeros
++    of both signs. NaNs have no order. So an array with a NaN or a negative zero
++    is left out.
++    """
++    size = footprint.size
++    if size != max(footprint.shape):
++        return False
++    axis = footprint.shape.index(size)
++    # The 1-D filter counts with `int` and may read one element past a line that
++    # is not longer than the window.
++    if (not size < input.shape[axis] < 2**31 or not footprint.all()
++            or not (isinstance(cval, (int, float)) and cval == 0
++                    and math.copysign(1, cval) > 0)
++            or not (input.dtype.type in (np.float32, np.float64)
++                    or np.can_cast(input.dtype, np.int64))
++            or output.dtype.type is not input.dtype.type
++            or not output.flags.writeable):
++        return False
++    dtype = np.float32 if input.dtype.type is np.float32 else np.float64
++    x = np.ascontiguousarray(input.swapaxes(axis, -1), dtype=dtype)
++    if input.dtype.kind == 'f':
++        # Read as an integer, -0.0 is the smallest one.
++        lowest = x.view(f'i{x.itemsize}').min()
++        if lowest == -2**(8*x.itemsize - 1) or np.isnan(x.max()):
++            return False
++    y = np.empty_like(x)
++    lines = (-1, x.shape[-1])
++    for x_line, y_line in zip(x.reshape(lines), y.reshape(lines)):
++        _rank_filter_1d.rank_filter(x_line, rank, size, y_line, mode, 0.0,
++                                    origins[axis])
++    # int64 values near 2**63 become 2**63 as doubles, here and in the C code.
++    with np.errstate(invalid='ignore'):
++        output.swapaxes(axis, -1)[...] = y
++    return True
++
++
+ @_ni_docstrings.docfiller
+ def _rank_filter(input, rank, size=None, footprint=None, output=None,
+                  mode="reflect", cval=0.0, origin=0, operation='rank',
+@@ -2088,7 +2134,10 @@
+                                         origin)
+             if x_out is not output:
+                 np.copyto(output, x_out, casting='unsafe')
+-        else:
++        elif (footprint.size < _RANK_FILTER_LINES_MIN_WINDOW
++              or input.size < _RANK_FILTER_LINES_MIN_INPUT
++              or not _rank_filter_lines(input, rank, footprint, output, mode, cval,
++                                        origins)):
+             _nd_image.rank_filter(input, rank, footprint, output, mode, cval, origins)
+         if temp_needed:
+             temp[...] = output
+--- a/scipy/ndimage/tests/test_filters.py
++++ b/scipy/ndimage/tests/test_filters.py
+@@ -3496,3 +3496,103 @@
+ 
+     # ... and the same without an explicit output array
+     xp_assert_equal(ndimage.median_filter(data, size=3).astype(native), expected)
++
++
++class TestRankFilterOneAxis:
++    # Windows of at least 21 elements along one axis of an N-D array of at least
++    # 1000 elements use the 1-D filter line by line. The results must be those of
++    # the definition.
++
++    pad = {'reflect': 'symmetric', 'mirror': 'reflect', 'nearest': 'edge',
++           'wrap': 'wrap', 'constant': 'constant'}
++
++    def expected(self, x, rank, size, axis, mode, origin=0):
++        before = size // 2 + origin
++        width = [(0, 0)]*x.ndim
++        width[axis] = (before, size - 1 - before)
++        padded = np.pad(x, width, mode=self.pad[mode])
++        windows = np.lib.stride_tricks.sliding_window_view(padded, size, axis)
++        return np.sort(windows, axis=-1)[..., rank]
++
++    def data(self, dtype, shape=(9, 40, 3), axis=1):
++        rng = np.random.default_rng(208571)
++        x = rng.integers(0, 50, size=shape)
++        if np.issubdtype(dtype, np.floating):
++            x = x + rng.choice([0, 0.25, 0.1], size=shape)
++        return np.moveaxis(x.astype(dtype), 1, axis)
++
++    @pytest.mark.parametrize('mode', pad)
++    @pytest.mark.parametrize('size', [20, 21, 22, 31, 38, 39, 40])
++    @pytest.mark.parametrize('axis', [0, 1, 2])
++    def test_definition(self, mode, size, axis):
++        x = self.data(np.float64, axis=axis)
++        sizes = [1, 1, 1]
++        sizes[axis] = size
++        for rank, origin in itertools.product((1, size//2, size - 2),
++                                              (-(size//2), -1, 0, 3, (size - 1)//2)):
++            origins = [0, 0, 0]
++            origins[axis] = origin
++            res = ndimage.rank_filter(x, rank, size=sizes, mode=mode, origin=origins)
++            assert_array_equal(res, self.expected(x, rank, size, axis, mode, origin),
++                               strict=True)
++
++    @pytest.mark.parametrize('dtype', '?bBhHiIlLqQfd')
++    @pytest.mark.parametrize('order', ['C', 'F'])
++    @pytest.mark.parametrize('swap', [False, True])
++    def test_dtypes(self, dtype, order, swap):
++        x = np.asarray(self.data(dtype), order=order)
++        ref = self.expected(x, 15, 31, 1, 'reflect')
++        if swap:
++            x = x.astype(x.dtype.newbyteorder())
++        for output in (None, x.dtype, np.empty_like(x), np.empty(x.shape, 'f8')):
++            res = ndimage.median_filter(x, size=(1, 31, 1), output=output)
++            assert_array_equal(res, ref)
++        assert_array_equal(ndimage.median_filter(x, size=31, axes=1), ref)
++        assert_array_equal(ndimage.percentile_filter(x, 50, size=(1, 31, 1)), ref)
++
++    def test_in_place(self):
++        x = self.data(np.float32)
++        ref = self.expected(x, 15, 31, 1, 'reflect')
++        res = ndimage.median_filter(x, size=(1, 31, 1), output=x)
++        assert res is x
++        assert_array_equal(x, ref, strict=True)
++
++    def test_integers_beyond_double(self):
++        # Every window is compared as double, along any number of axes.
++        x = np.full((30, 40), np.iinfo(np.int64).max)
++        x[:, ::2] -= 5
++        with warnings.catch_warnings():
++            warnings.simplefilter('error')
++            res = ndimage.median_filter(x, size=(1, 31))
++            ref = ndimage.median_filter(x, footprint=np.ones((1, 19)))
++        assert_array_equal(res, ref, strict=True)
++
++    @pytest.mark.parametrize('value', [np.nan, -0.0])
++    def test_no_total_order(self, value):
++        # A NaN has no place in the order and the two zeros share one. The
++        # result of the N-D filter then depends on its algorithm: keep it.
++        x = np.round(self.data(np.float64, shape=(9, 60, 2)) - 25) + 0.0
++        x[:, ::7] = value
++        two = np.zeros((2, 31, 1), dtype=bool)
++        two[1] = True  # the same window as a footprint of two rows
++        for rank in (1, 15, 29):
++            res = ndimage.rank_filter(x, rank, size=(1, 31, 1))
++            ref = ndimage.rank_filter(x, rank, footprint=two)
++            assert res.tobytes() == ref.tobytes()
++
++    @pytest.mark.parametrize('shape', [(0, 40), (40, 0), (0, 0)])
++    def test_empty(self, shape):
++        res = ndimage.median_filter(np.zeros(shape), size=(1, 31))
++        assert res.shape == shape
++
++    def test_nonzero_cval_and_holes(self):
++        x = self.data(np.float64)
++        res = ndimage.median_filter(x, size=(1, 39, 1), mode='constant', cval=99.5)
++        padded = np.pad(x, ((0, 0), (19, 19), (0, 0)), constant_values=99.5)
++        assert_array_equal(res, self.expected(padded, 19, 39, 1, 'constant')[:, 19:-19])
++        footprint = np.ones((1, 31, 1), dtype=bool)
++        footprint[0, 3] = False
++        res = ndimage.median_filter(x, footprint=footprint, mode='nearest')
++        ref = ndimage.generic_filter(x, lambda v: np.sort(v)[15], footprint=footprint,
++                                     mode='nearest')
++        assert_array_equal(res, ref)

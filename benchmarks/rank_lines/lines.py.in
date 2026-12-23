@@ -1,0 +1,44 @@
+# With smaller windows or inputs, the calls from Python cost more than they save.
+_RANK_FILTER_LINES_MIN_WINDOW = 21
+_RANK_FILTER_LINES_MIN_INPUT = 1000
+
+
+def _rank_filter_lines(input, rank, footprint, output, mode, cval, origins):
+    """Use the 1-D rank filter if the window extends along one axis only.
+
+    Returns False, with `output` untouched, if the case is left to
+    `_nd_image.rank_filter`. The bits of the result are the same. Both filters
+    order the values as doubles, and equal values have equal bits, except zeros
+    of both signs. NaNs have no order. So an array with a NaN or a negative zero
+    is left out.
+    """
+    size = footprint.size
+    if size != max(footprint.shape):
+        return False
+    axis = footprint.shape.index(size)
+    # The 1-D filter counts with `int` and may read one element past a line that
+    # is not longer than the window.
+    if (not size < input.shape[axis] < 2**31 or not footprint.all()
+            or not (isinstance(cval, (int, float)) and cval == 0
+                    and math.copysign(1, cval) > 0)
+            or not (input.dtype.type in (np.float32, np.float64)
+                    or np.can_cast(input.dtype, np.int64))
+            or output.dtype.type is not input.dtype.type
+            or not output.flags.writeable):
+        return False
+    dtype = np.float32 if input.dtype.type is np.float32 else np.float64
+    x = np.ascontiguousarray(input.swapaxes(axis, -1), dtype=dtype)
+    if input.dtype.kind == 'f':
+        # Read as an integer, -0.0 is the smallest one.
+        lowest = x.view(f'i{x.itemsize}').min()
+        if lowest == -2**(8*x.itemsize - 1) or np.isnan(x.max()):
+            return False
+    y = np.empty_like(x)
+    lines = (-1, x.shape[-1])
+    for x_line, y_line in zip(x.reshape(lines), y.reshape(lines)):
+        _rank_filter_1d.rank_filter(x_line, rank, size, y_line, mode, 0.0,
+                                    origins[axis])
+    # int64 values near 2**63 become 2**63 as doubles, here and in the C code.
+    with np.errstate(invalid='ignore'):
+        output.swapaxes(axis, -1)[...] = y
+    return True
