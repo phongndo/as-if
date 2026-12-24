@@ -203,7 +203,8 @@ theorem _root_.AsIfReal.Math64.tan_above_ends (m : W64) (up down : W) (ym : W64)
       intro a b
       rw [argument_dyadic]
       exact tan_ne_dyadic _ _ m0
-    have e : 2^10 * ((ym.toNat:ℝ)/2^k.toNat) = ((2^10 * ym.toNat : ℤ) : ℝ) * 2^(-(k.toNat:ℤ)) := by
+    have e : 2^10 * ((ym.toNat:ℝ)/2^k.toNat) =
+        ((2^10 * ym.toNat : ℤ) : ℝ) * 2^(-(k.toNat:ℤ)) := by
       rw [dyadic_nat]; push_cast; ring
     rw [e]
     intro c

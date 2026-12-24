@@ -109,6 +109,8 @@ import AsIfReal.Math64.SineSign
 import AsIfReal.Math64.SineTable
 import AsIfReal.Math64.Sinh
 import AsIfReal.Math64.Sinpi
+import AsIfReal.Math64.Tan
+import AsIfReal.Math64.TanCore
 import AsIfReal.Math64.TanSide
 import AsIfReal.Math64.Tanh
 import AsIfReal.Math64.Ten
