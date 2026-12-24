@@ -20,7 +20,13 @@
 
 static uint64_t inputs, seed, planted;
 static int threads;
-static atomic_uint_fast64_t wrong;
+static atomic_uint_fast64_t wrong, flipped;
+
+/* 1 for the first number among the results from the input `planted` on: the control flips its last
+ * bit. A NaN would hide that. */
+static uint64_t flip(uint64_t i, int nan) {
+    return i >= planted && !nan && atomic_exchange(&flipped, 1) == 0;
+}
 
 static uint64_t mix(uint64_t z) {
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9;
@@ -46,8 +52,9 @@ static uint64_t word(uint64_t i, uint64_t u) {
     return (u & 0x800fffffffffffff) | e << 52;
 }
 
-static int differ(uint64_t x, uint64_t y, uint64_t flip) {
-    uint64_t a = asif_m64_d2u(OURS(NAME)(asif_m64_u2d(x), asif_m64_u2d(y))) ^ flip;
+static int differ(uint64_t x, uint64_t y, uint64_t i) {
+    uint64_t a = asif_m64_d2u(OURS(NAME)(asif_m64_u2d(x), asif_m64_u2d(y)));
+    a ^= flip(i, (a << 1) > 0xffe0000000000000);
     uint64_t b = asif_m64_d2u(THEIRS(NAME)(asif_m64_u2d(x), asif_m64_u2d(y)));
     if (a == b) return 0;
     uint64_t quiet = 0x7ff8000000000000;
@@ -60,7 +67,7 @@ static int differ(uint64_t x, uint64_t y, uint64_t flip) {
 
 static int random_differs(uint64_t i) {
     uint64_t u = mix(seed + i * 0x9e3779b97f4a7c15), v = mix(u + 0x9e3779b97f4a7c15);
-    return differ(word(i, u), word(i / 3, v), i == planted);
+    return differ(word(i, u), word(i / 3, v), i);
 }
 #elif defined UNARY64
 double THEIRS(NAME)(double);
@@ -73,9 +80,10 @@ static uint64_t word(uint64_t i) {
     return (u & 0x800fffffffffffff) | e << 52;
 }
 
-static int differ(uint64_t u, uint64_t unused, uint64_t flip) {
+static int differ(uint64_t u, uint64_t unused, uint64_t i) {
     (void)unused;
-    uint64_t a = asif_m64_d2u(OURS(NAME)(asif_m64_u2d(u))) ^ flip;
+    uint64_t a = asif_m64_d2u(OURS(NAME)(asif_m64_u2d(u)));
+    a ^= flip(i, (a << 1) > 0xffe0000000000000);
     uint64_t b = asif_m64_d2u(THEIRS(NAME)(asif_m64_u2d(u)));
     if (a == b) return 0;
     uint64_t quiet = 0x7ff8000000000000;
@@ -86,7 +94,7 @@ static int differ(uint64_t u, uint64_t unused, uint64_t flip) {
     return 1;
 }
 
-static int random_differs(uint64_t i) { return differ(word(i), 0, i == planted); }
+static int random_differs(uint64_t i) { return differ(word(i), 0, i); }
 #else
 float THEIRS(NAME)(float, float);
 
@@ -98,9 +106,10 @@ static uint32_t word(uint64_t i, uint32_t u) {
     return (u & 0x807fffff) | e << 23;
 }
 
-static int differ(uint64_t xx, uint64_t yy, uint64_t flip) {
+static int differ(uint64_t xx, uint64_t yy, uint64_t i) {
     uint32_t x = (uint32_t)xx, y = (uint32_t)yy;
-    uint32_t a = asif_m64_f2u(OURS(NAME)(asif_m64_u2f(x), asif_m64_u2f(y))) ^ (uint32_t)flip;
+    uint32_t a = asif_m64_f2u(OURS(NAME)(asif_m64_u2f(x), asif_m64_u2f(y)));
+    a ^= (uint32_t)flip(i, (a << 1) > 0xff000000);
     uint32_t b = asif_m64_f2u(THEIRS(NAME)(asif_m64_u2f(x), asif_m64_u2f(y)));
     if (a == b) return 0;
     uint32_t quiet = 0x7fc00000;
@@ -111,7 +120,7 @@ static int differ(uint64_t xx, uint64_t yy, uint64_t flip) {
 
 static int random_differs(uint64_t i) {
     uint64_t u = mix(seed + i * 0x9e3779b97f4a7c15);
-    return differ(word(i, (uint32_t)u), word(i / 3, (uint32_t)(u >> 32)), i == planted);
+    return differ(word(i, (uint32_t)u), word(i / 3, (uint32_t)(u >> 32)), i);
 }
 
 static uint64_t number(const char *s, char **end) { return asif_m64_f2u(strtof(s, end)); }
@@ -148,7 +157,8 @@ static uint64_t listed(const char *path) {
             exit(2);
         }
         for (int k = 0; k < 4; k++, n++)
-            if (differ(x ^ (k & 1 ? SIGN : 0), y ^ (k & 2 ? SIGN : 0), 0)) atomic_fetch_add(&wrong, 1);
+            if (differ(x ^ (k & 1 ? SIGN : 0), y ^ (k & 2 ? SIGN : 0), 0))
+                atomic_fetch_add(&wrong, 1);
     }
     fclose(f);
     return n;
