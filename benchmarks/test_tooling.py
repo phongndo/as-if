@@ -289,6 +289,24 @@ class ReplayShardsTests(unittest.TestCase):
         self.assertGreater(len(mods), 1000)
         self.assertEqual(replay_shards.unknown_series(mods), [])
 
+    def test_a_name_above_other_modules_holds_only_imports(self):
+        # leanchecker takes such a name for all modules below it.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "AsIf" / "Sub").mkdir(parents=True)
+            (root / "AsIf.lean").write_text("import AsIf.Sub\n")
+            (root / "AsIf" / "Sub" / "Other.lean").write_text("def a := 1\n")
+            above = root / "AsIf" / "Sub.lean"
+            above.write_text("import AsIf.Sub.Other\n")
+            mods = replay_shards.discover_modules(root)
+            kept = replay_shards.drop_import_lists(mods, mods, root)
+            self.assertEqual(kept, ["AsIf.Sub.Other"])
+            above.write_text("import AsIf.Sub.Other\ndef b := 2\n")
+            with self.assertRaisesRegex(ValueError, "AsIf.Sub is a prefix"):
+                replay_shards.drop_import_lists(mods, mods, root)
+        mods = replay_shards.discover_modules()
+        self.assertTrue(replay_shards.drop_import_lists(mods, mods))
+
     def test_import_lists_are_not_replayed(self):
         # leanchecker would take these names for everything below them.
         mods = ["AsIf", "AsIf.A", "AsIf.A.B", "AsIf.AB"]
