@@ -252,16 +252,18 @@ each function in the two files `Calls32.lean`. A program that includes the heade
 because the compiler puts these functions into their callers. No theorem here is about that code.
 
 [Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are
-proved for 70 public functions with one result and for `sincosf`, on both machines. The 70 are
+proved for 85 public functions with one result and for `sincosf`, on both machines. The 85 are
 `expf`, `exp2f`, `exp10f`, `expm1f`, `exp2m1f`, `exp10m1f`, `logf`, `log2f`, `log10f`, `log1pf`,
 `log2p1f`, `log10p1f`, `sinf`, `cosf`, `tanf`, `sinpif`, `cospif`, `tanpif`, `asinf`, `acosf`,
-`asinpif`, `acospif`, `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `erfinvf`, `cbrtf`, `rsqrtf`,
-`rcbrtf`, `sigmoidf`, `siluf`, `gelu_tanhf`, `softplusf`, `logsigmoidf`, `mishf`, `softsignf`,
-`eluf`, `seluf`, `erff`, `cloglogf`, `invcloglogf`, `lgammaf`, `trigammaf`, `e1f`, `e1ef`,
-`log1mexpf`, `invsoftplusf`, `dawsnf`, `sincf`, `exprelf`, `tanh_over_xf`, `sinh_over_xf`,
-`sigmoid_derivf`, `tanh_derivf`, `coshm1f`, `logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`,
-`sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`, `norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`,
-`log_cauchy_pdff`, `laplace_cdff` and `gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
+`atanf`, `asinpif`, `acospif`, `atanpif`, `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `atanhf`,
+`erfinvf`, `cbrtf`, `rsqrtf`, `rcbrtf`, `sigmoidf`, `siluf`, `gelu_tanhf`, `softplusf`,
+`logsigmoidf`, `mishf`, `softsignf`, `eluf`, `seluf`, `erff`, `logndtrf`, `logitf`, `cloglogf`,
+`invcloglogf`, `lgammaf`, `digammaf`, `trigammaf`, `i0f`, `i1f`, `k0f`, `k1f`, `k0ef`, `k1ef`,
+`e1f`, `e1ef`, `log1mexpf`, `invsoftplusf`, `dawsnf`, `sincf`, `exprelf`, `log1p_div_xf`,
+`tanh_over_xf`, `atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`, `tanh_derivf`, `coshm1f`,
+`logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`,
+`norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`, `laplace_cdff` and
+`gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
 [Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word
 in the low half of the argument register the function returns, wherever the image is loaded, and the
 low half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean)
@@ -271,9 +273,10 @@ memory. `Sincos32` in the same file says that each is right, if the two places c
 written and are apart from the program and the stack frame. If they overlap, only the cosine is
 right. No function here calls the C library, so there is no assumption about it.
 [Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
-states to which the theorem applies, for every argument word. The other 30 public functions have no
-final theorem yet. No test in this repository changes the binary32 bytes yet; the one for the
-binary64 images is [above](#changed-bytes).
+states to which the theorem applies, for every argument word. The other 15 public functions have no
+final theorem yet: `geluf`, `erfcf`, `normcdff`, `erfcxf`, `normcdfinvf`, `erfcinvf`, `tgammaf`,
+`j0f`, `j1f`, `y0f`, `y1f`, `i0ef`, `i1ef`, `logerfcf` and `lambert_w0f`. No test in this repository
+changes the binary32 bytes yet; the one for the binary64 images is [above](#changed-bytes).
 
 #### How a proof is made
 
@@ -302,7 +305,7 @@ with the definition. On the way it keeps the set of values that each word can ha
 | `Flags`, `Cmn` | Conditions after a comparison, of numbers and of words |
 | `Table` | Which table of the source is at which offset of the constants |
 | `Exps`, `ExpZero`, `Scales`, `Logs`, `Rto`, `Sincos` | Rules for one family of functions |
-| `ExpRules`, `ExpRange`, `ExpMiddle`, `ExpFacts`, `LogFacts`, `RtoNum` | What is known of the result of a helper, for functions that use it again |
+| `ErfFacts`, `ExpFacts`, `ExpMiddle`, `ExpRange`, `ExpRules`, `LogFacts`, `RtoNum`, `ScaleFacts` | What is known of the result of a helper, for functions that use it again |
 | `Cbrts`, `Cube`, `Halves`, `Rsqrt`, `Selus` | Rules for one or two functions each |
 | `E1Tail`, `Tails` | The three helpers for large arguments of `e1ef`, `trigammaf` and `dawsnf`, by hand |
 | `PairRange`, `PairDiv`, `DivRange` | The interval of a pair of floats after each step of `asif_df_*`, also for a quotient |
@@ -311,11 +314,17 @@ with the definition. On the way it keeps the set of values that each word can ha
 | `Lists`, `Rows` | Entries of a list of constants, and of a table with rows |
 | `HardCases` | The search for the argument in a table of hard cases |
 | `SignBit`, `TrigSign` | The sign bit of a word, and the sign of a constant factor |
-| `TrigRange`, `TrigWord`, `TrigPayne` | The reduction of the argument of the circular functions |
+| `TrigBessel`, `TrigPayne`, `TrigRange`, `TrigWord` | The reduction of the argument of the circular functions |
 | `Erf`, `Erfinv` | The error function and its inverses |
 | `Reflect`, `SineRange` | The distance to the nearest integer in the reflection formulas, and that the sine there is not zero |
-| `Bessel`, `BesselUp`, `Dawsn`, `DawsnRange`, `E1e`, `ExpRels`, `GammaCall`, `Lgamma`, `LgammaCall`, `Tgamma`, `Trigamma` | Rules for one or two functions each |
+| `AtanRecip`, `Bessel`, `BesselUp`, `Dawsn`, `DawsnRange`, `DigammaCall`, `E1e`, `ExpRels`, `GammaCall`, `GammaMask`, `Lgamma`, `LgammaCall`, `LogitFacts`, `Tgamma`, `TgammaCall`, `Trigamma` | Rules for one or two functions each |
 | `Scale`, `ScaleTail` | `asif_mc_scale_df_pow2`, whose two files are written by hand |
+
+`asif_bessel_payne_hanek` has a loop that tests the same condition in each round.
+[Prune.lean](../AsIf/Machine/Prune.lean) leaves out the paths of the program that take two tests of
+the same value in different ways, and `prune_wp` shows that the rest is enough. It takes the facts
+about values from [Strip.lean](../AsIf/Machine/Strip.lean). The pass `strip` of that file removes
+conditions that follow from ranges, and no proof uses it yet.
 
 The intervals are needed because the machines and the definition differ for a NaN. A sum, a product
 or a fused operation gives one fixed NaN in the definition and one of many on a machine. So wherever
@@ -336,15 +345,18 @@ rule depends on a name.
 A public function has no condition. A helper has the contract that its callers need, and each caller
 proves the condition where it calls. The conditions are in
 [Contracts.lean](../AsIf/Machine/Math32/Contracts.lean). The helpers with a proof that are not in
-this table hold for all words. The file also has statements about helpers without a proof. Some of them
-may be false without a further condition, and no proof uses them.
+this table hold for all words. The file also has statements about helpers without a proof. Some of
+them may be false without a further condition. No proof uses them, except for
+`asif_tgamma_sinpi_half_df`, which the proof for `tgammaf` uses. That function therefore has no
+final theorem.
 
 | Helper | Condition |
 |---|---|
 | `asif_exp_df_scaled` | both floats have an absolute value of at most 2^22 |
 | `asif_exp2_df_core` | the absolute value is at most 2^24 |
-| `asif_mc_payne_hanek` | the absolute value is at least 2^-7, or the argument is a NaN |
+| `asif_mc_payne_hanek`, `asif_bessel_payne_hanek` | the absolute value is at least 2^-7, or the argument is a NaN |
 | `asif_mc_sincos_reduced` | the first float has an absolute value of at most 2^26 |
+| `asif_atan_pos_df` | the argument is from +0 to below 2^27 |
 | `asif_eval_erf_pos_df` | the argument is below 2^30 and no NaN |
 | `asif_erfcinv_tail_df` | the first argument is from 1 to below 2, and the second, an integer, from -160 to -3 |
 | `asif_erfinv_central_df` | the first float has an absolute value of at most 1 |
@@ -367,7 +379,7 @@ The conditions are sufficient for the callers here. Nothing says that they are n
 exception: `asif_trigamma_ge1_df` adds 1 to its argument until it is at least 10. For -2^49 this
 never ends, and for -54.5 it takes 65 rounds, more than the 64 that the definition in
 [Source.lean](../AsIf/MathCore/Source.lean) allows. These numbers are from a calculation outside of
-Lean. No proved function calls `asif_digamma_pos_df` or `asif_tgamma_pos_df` yet.
+Lean. No function with a final theorem calls `asif_bessel_payne_hanek` or `asif_tgamma_pos_df` yet.
 
 #### What is trusted
 
