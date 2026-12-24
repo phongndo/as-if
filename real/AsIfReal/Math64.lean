@@ -47,6 +47,8 @@ import AsIfReal.Math64.IrrationalHyper
 import AsIfReal.Math64.LnSide
 import AsIfReal.Math64.Log
 import AsIfReal.Math64.Log10
+import AsIfReal.Math64.Log1p
+import AsIfReal.Math64.Log1pRatio
 import AsIfReal.Math64.Log2
 import AsIfReal.Math64.LogCore
 import AsIfReal.Math64.LogDd

@@ -54,6 +54,7 @@ def claims : List Claim := [
 
 theorem accepts : analyze (2^200) program box claims = true := by decide +kernel
 
+/-- The checker does not accept half of this error. -/
 theorem rejects : analyze (2^200) program box [
     (.sub (.add (.var 30) (.var 35)) (.poly coefficients (.var 0)), 0, 2^252)] = false := by
   decide +kernel

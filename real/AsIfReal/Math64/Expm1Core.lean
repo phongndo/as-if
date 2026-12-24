@@ -413,24 +413,15 @@ theorem small_size {v : ℝ} (h : |v| ≤ 1/2^4) : |v| * (15/16) ≤ |exp v - 1|
       _ ≤ _ := abs_sub _ _
   linarith
 
-/-- The case below `1/16`. -/
-theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/2^4) :
-    let r := asif_m64_dd_norm (asif_m64_dd_mul_d (asif_m64_expm1_ratio x) x)
-    Low (1/2^53) r ∧ |realDD r - (exp (real64 x) - 1)| ≤ 17/20/2^65 * |exp (real64 x) - 1| := by
-  obtain ⟨fr, r1, r2⟩ := Expm1Ratio.ratio_spec fx h
-  have size := small_size h
-  change Low _ (ddNorm (ddMulD (asif_m64_expm1_ratio x) x)) ∧
-    |realDD (ddNorm (ddMulD (asif_m64_expm1_ratio x) x)) - _| ≤ _
-  generalize asif_m64_expm1_ratio x = r at *
+/-- A number `L` close to `x` as the product of `x` and a pair for `L/x`. -/
+theorem product {r : Sdd} {L : ℝ} (fx : finite x) (lo : 1/2^54 ≤ |real64 x|)
+    (h : |real64 x| ≤ 1/2^4) (fr : finiteDD r) (r1 : |real64 r.lo| ≤ 1/2^15)
+    (r2 : |real64 x * realDD r - L| ≤ |real64 x| * (1/2^66)) (size : |real64 x| * (15/16) ≤ |L|)
+    (top : |L| ≤ |real64 x| * 1.07) :
+    Approx (1/2^53) (17/20/2^65) (asif_m64_dd_norm (asif_m64_dd_mul_d r x)) L := by
+  change Approx _ _ (ddNorm (ddMulD r x)) L
   -- The high word of the ratio.
   have x0 : 0 < |real64 x| := lt_of_lt_of_le (by positivity) lo
-  have top : |exp (real64 x) - 1| ≤ |real64 x| * 1.07 := by
-    have s := abs_exp_sub_one_sub_id_le (h.trans (by norm_num))
-    have q : (real64 x)^2 ≤ |real64 x| * (1/16) := by
-      rw [← sq_abs, sq]; gcongr; norm_num at h ⊢; linarith
-    calc |exp (real64 x) - 1| = |(exp (real64 x) - 1 - real64 x) + real64 x| := by congr 1; ring
-      _ ≤ |real64 x| * (1/16) + |real64 x| := (abs_add_le _ _).trans (by linarith)
-      _ ≤ _ := by linarith
   have m1 : |real64 x| * |realDD r| ≤ |real64 x| * 1.08 := by
     rw [← abs_mul]
     refine (size_near r2 top).trans ?_
@@ -439,8 +430,8 @@ theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/
   have m3 : |real64 x| * 0.93 ≤ |real64 x| * |realDD r| := by
     rw [← abs_mul]
     rw [abs_sub_comm] at r2
-    have : |exp (real64 x) - 1| ≤ |real64 x * realDD r| + |real64 x| * (1/2^67 + 1/2^72) := by
-      calc _ = |real64 x * realDD r + (exp (real64 x) - 1 - real64 x * realDD r)| := by
+    have : |L| ≤ |real64 x * realDD r| + |real64 x| * (1/2^66) := by
+      calc _ = |real64 x * realDD r + (L - real64 x * realDD r)| := by
             congr 1; ring
         _ ≤ _ := (abs_add_le _ _).trans (add_le_add le_rfl r2)
     norm_num at this size ⊢
@@ -488,6 +479,19 @@ theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/
   norm_num at e5 size ⊢
   linarith
 
+/-- The case below `1/16`. -/
+theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/2^4) :
+    Approx (1/2^53) (17/20/2^65)
+      (asif_m64_dd_norm (asif_m64_dd_mul_d (asif_m64_expm1_ratio x) x)) (exp (real64 x) - 1) := by
+  obtain ⟨fr, r1, r2⟩ := Expm1Ratio.ratio_spec fx h
+  refine product fx lo h fr r1 (r2.trans (by gcongr; norm_num)) (small_size h) ?_
+  have s := abs_exp_sub_one_sub_id_le (h.trans (by norm_num))
+  have q : (real64 x)^2 ≤ |real64 x| * (1/16) := by
+    rw [← sq_abs, sq]; gcongr; norm_num at h ⊢; linarith
+  calc |exp (real64 x) - 1| = |(exp (real64 x) - 1 - real64 x) + real64 x| := by congr 1; ring
+    _ ≤ |real64 x| * (1/16) + |real64 x| := (abs_add_le _ _).trans (by linarith)
+    _ ≤ _ := by linarith [abs_nonneg (real64 x)]
+
 /-- The core with an error that leaves room for more steps. -/
 theorem _root_.AsIfReal.Math64.expm1_core_fine (fx : finite x) (lo : 1/2^54 ≤ |real64 x|)
     (h : |real64 x| ≤ 64) :
@@ -498,7 +502,7 @@ theorem _root_.AsIfReal.Math64.expm1_core_fine (fx : finite x) (lo : 1/2^54 ≤ 
   rw [real64_dabs, e, show (2:ℝ)^(((1019:ℕ):ℤ) - 1023) = 1/2^4 by norm_num] at c
   unfold asif_m64_expm1_core
   cases b : dlt (dabs x) 0x3fb0000000000000#64 with
-  | true => exact ⟨(near fx lo (c.mp b).le).1, (near fx lo (c.mp b).le).2⟩
+  | true => exact near fx lo (c.mp b).le
   | false =>
     have lo : 1/2^4 ≤ |real64 x| := not_lt.mp fun n => by rw [c.mpr n] at b; cases b
     exact ⟨(far fx lo h).1, (far fx lo h).2⟩
