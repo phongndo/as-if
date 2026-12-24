@@ -120,6 +120,8 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | Compiler lowering, object and shader hashes | `make lowering artifacts` |
 | Linked bytes and archived Zen 5 outputs, no AVX-512 needed | `make x86-isa-record` |
 | Instruction model against this CPU | `make x86-isa` |
+| Archived Zen 5 states for the instructions of the Q4 tiles, no AVX-512 needed | `make x86-zmm-record` |
+| The same inputs on this CPU | `make x86-zmm` |
 
 ## Arithmetic and compiler passes
 

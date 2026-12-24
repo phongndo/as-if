@@ -525,6 +525,14 @@ x86-isa-record: proof build/x86-isa
 
 x86-isa: proof build/x86-isa
 	python3 -BO tests/isa/x86_capture.py build/x86-isa --execute
+
+.PHONY: x86-zmm
+build/x86-zmm: tests/isa/x86_zmm.c kernels/targets.mk | build
+	clang $(FLAGS) -mavx512f $< -o $@
+
+x86-zmm: proof build/x86-zmm
+	python3 -BO tests/isa/x86_zmm.py execute build/x86-zmm
+
 DOT_TILES := build/dot-x86_64.o build/dot-narrow.o
 DOT_HEADERS := kernels/x86_64/dot.h tests/kernels/live.h tests/kernels/dot_text.h
 DOT_DEPS := tests/kernels/dot.c tests/kernels/dot_reference.h $(DOT_HEADERS) $(DOT_TILES) kernels/targets.mk
@@ -940,6 +948,12 @@ check: x86-micro arm-micro
 x86-micro: proof
 	python3 -BO tests/isa/x86_micro.py
 
+.PHONY: x86-zmm-record
+check: x86-zmm-record
+
+x86-zmm-record: proof
+	python3 -BO tests/isa/x86_zmm.py
+
 arm-micro: proof
 	lake env lean -DwarningAsError=true --run tests/isa/ArmMicro.lean check tests/isa/apple-micro.vectors
 	python3 -B tests/isa/arm_micro.py plant tests/isa/apple-micro.vectors
@@ -957,6 +971,12 @@ machine-bytes: proof
 check: machine-order
 machine-order: proof
 	python3 -B tests/machine/order.py
+
+.PHONY: quant-tile
+check: quant-tile
+# The hypotheses about the Q4 tiles can be met, and changed instructions are refused.
+quant-tile: proof
+	lake env lean -DwarningAsError=true --run tests/isa/QuantTile.lean
 
 # The whole list is too long for the time limit of the job in CI.
 machine-bytes-ci: proof

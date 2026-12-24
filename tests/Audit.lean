@@ -3350,6 +3350,11 @@ run_cmd do
 #print axioms AsIf.AArch64.Machine32.as_if_softsignf_cr.fn
 #print axioms AsIf.AArch64.Machine32.as_if_sqrt1pm1f_cr.fn
 #print axioms AsIf.AArch64.Machine32.as_if_tanhf_cr.fn
+#print axioms AsIf.X86.QuantColumns.run_sound
+#print axioms AsIf.X86.QuantColumns.tile1_fused
+#print axioms AsIf.X86.QuantColumns.tile1_separate
+#print axioms AsIf.X86.QuantColumns.tile8_fused
+#print axioms AsIf.X86.QuantColumns.tile8_separate
 #print axioms AsIf.X86.Machine64.hyper_side_all
 #print axioms AsIf.X86.Machine64.hyper_above_all
 #print axioms AsIf.X86.Machine64.expm1_all

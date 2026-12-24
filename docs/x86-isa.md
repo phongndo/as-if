@@ -35,6 +35,10 @@ Rounding control is nearest, and DAZ and FTZ are clear. Every theorem about an
 MXCSR. No modeled instruction writes MXCSR. Forms with embedded rounding use
 the mode in the instruction. Status flags are not modeled.
 
+The model also assumes that all exceptions are masked. No theorem has this as a
+hypothesis. It takes the code as a list of bytes, so it also assumes that the
+code is not changed while it runs.
+
 The assumption is needed. On a Ryzen 9 9950X the bytes of two proved leaves
 give other results in other modes:
 
@@ -70,10 +74,36 @@ masked operations, scaling by powers of two, integer arithmetic
 and opmask logic. The inputs include infinities, subnormals, signed zeros,
 quiet and signaling NaNs. The exact inventory is in the capture.
 
-Not covered: integer SIMD shifts, integer bitwise operations, `kandn`, `knot`
-and broadcasts from general registers. This is a sample. It does not exhaust
-instructions, operands, faults, flags, addresses or scheduling, and it uses
-the default MXCSR.
+This capture does not cover integer SIMD shifts, integer bitwise operations, `kandn`, `knot` and
+broadcasts from general registers. The second one below has `VPSRLD`, `VPANDQ` and
+`VPBROADCASTD`. Both are samples. They do not exhaust instructions, operands, faults, flags,
+addresses or scheduling, and they use the default MXCSR.
+
+### Instructions of the Q4 tiles
+
+The [tiles for quantized weights](q4-columns.md#the-tile-from-its-machine-code) need eleven more
+forms: loads with `VMOVAPS` and `VMOVDQA64`, `VPSRLD` by a constant, `VPXOR` and `VXORPS` on 128 bits,
+`VBROADCASTI32X4` from an address relative to RIP, and `MOV`, `SHL`, `NEG`, `DEC`, `ADD`, `PUSH` and
+`POP` on integer registers. They also use forms that the first capture does not have.
+[A second capture](../tests/isa/zen5-zmm.vectors) from the same kind of CPU covers all of them,
+but not the jumps and `NOP`.
+
+[x86_zmm.py](../tests/isa/x86_zmm.py) chooses the inputs and [x86_zmm.c](../tests/isa/x86_zmm.c) runs
+one instruction for each record, with a given state of the 16 integer registers, five flags, 32 vector
+registers and 512 bytes of memory. [X86Zmm.lean](../tests/isa/X86Zmm.lean) then decodes the
+instruction, runs `step`, and compares the whole state and 64 bytes on each side of the memory.
+
+- 4454 records match the model. In 554 of them the CPU faults, for example because the address of
+  an aligned load is not a multiple of 64. The model forbids exactly these.
+- 55 codes of similar instructions are refused by the decoder, with other lengths, masks, counts or
+  operands.
+- 43 wrong rules are planted, and the records find each of them: for example a load that needs no
+  alignment, a shift count modulo 32, and `VPDPBUSD` with signed bytes from the wrong operand.
+- `SHL` leaves OF undefined for a count other than 1. 193 records have such a flag, and it is not
+  compared.
+
+`make x86-zmm-record` compares the records with the model and needs no AVX-512. `make x86-zmm` first
+runs the same inputs on this CPU, which has to give the same records. The inputs are a sample.
 
 ### Subtraction and the NaN sign
 

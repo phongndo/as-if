@@ -42,7 +42,8 @@ signs and a common chosen NaN result. The latter theorem folds the
 zipped input lists. The executable additionally needs equal block counts,
 a correct Q8 byte sum, valid disjoint storage, correct packing, thread
 ownership of output slices and the specified floating-point environment.
-Neither theorem decodes compiler output. The contract excludes flags,
+Neither theorem decodes compiler output. [Four others](#the-tile-from-its-machine-code)
+do, for the tile as a function of its own. The contract excludes flags,
 traps and architecture-specific NaN payload selection. The model check
 requires finite scores and cache words.
 
@@ -118,6 +119,39 @@ tested here is an integration for this ordered score recurrence,
 including a sufficient contraction guard, a formal model and
 complete word comparisons. Priority for the arithmetic specialization
 is unresolved.
+
+### The tile from its machine code
+
+Four theorems start from the bytes of `asif_q4_columns_tile` for x86-64, for one and for eight tokens,
+each with a fused and with a separate product and sum:
+[`tile1_fused` and `tile1_separate`](../AsIf/X86/QuantColumns/Tile1.lean),
+[`tile8_fused` and `tile8_separate`](../AsIf/X86/QuantColumns/Run8.lean). They hold for any number of
+blocks. The function returns to its caller, writes the 16 output words of each token, and changes no
+other memory. The tiles for eight tokens also use the 8 bytes below the stack pointer. Each output word
+is `q4q8DotRow`, the recurrence above, of its row and its vector.
+
+The bytes are the shipped C as [a function of its own](machine-code.md#quantized-weights). The timed
+binary has other copies of the tile, inside of `asif_q4_columns_range`, and no theorem is about them.
+There is no version for Arm. The machine is the [AVX-512 model](x86-isa.md), which rounds to nearest
+and keeps subnormal numbers.
+
+The caller has to meet these conditions, and the theorems state them:
+
+- The panel begins at a multiple of 64. Panel, vectors and output lie in readable or writable memory
+  and do not reach over the end of the address space.
+- The output does not overlap the return address. For eight tokens the distance between two outputs
+  is at least 16 words, and the panel, the vectors and the constant do not overlap the 8 bytes below the
+  stack pointer.
+- The constant that the code loads has 16 bytes `0x0f`.
+- Each activation block stores the sum of its 32 numbers. `asif_e8m0_quantize_q8` makes this sum. That
+  function is not proved, and neither is the packing of the weights. Both are only tested.
+- For the fused tile, the scales pass the two checks above. [`weights_ok` and
+  `scales_ok`](machine-code.md#quantized-weights) prove what these checks do, as functions of their own.
+  The copies in the timed binary are not covered there either.
+
+For the fused tile the output words are equal to the model's. For the separate tile a word can be
+another NaN than the model's. That needs a scale that is a NaN or an infinity, or a product or a sum
+that overflows.
 
 ## Complete forward passes
 

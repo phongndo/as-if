@@ -73,7 +73,10 @@ stops with an error and leaves no usable file. Without the planted value the sam
 | `tie_matters` | With `≤` in place of `<` another candidate wins |
 
 [`LaneRange.lean`](../AsIf/Optimizations/LaneRange.lean) covers the check for large values. `nearest_int` wraps above 4,194,303, and the lanes do not. `level_eq`: if the smallest and the largest number of a group are in range, every level of the group is that of the
-scalar search. It is about finite numbers and the three calls that make the check. That the rounded operations keep the order of their inputs, and that `nearest_int` rounds to the nearest integer in its range, are its hypotheses. The start of the search makes no check, and there a level can differ only where the scale is 0, by reading. `wrap_matters` shows that the levels differ if `nearest_int` wraps to a negative number.
+scalar search. It is about finite numbers and the three calls that make the check. That the rounded operations keep the order of their inputs, and that `nearest_int` rounds to the nearest integer in its range, are its hypotheses.
+The second one is [proved from machine code](machine-code.md#quantized-weights) for a copy of the
+function, compiled by Clang for x86-64 and AArch64, and `level_word` uses that result. The compiled
+search has its own copies, and they are not covered. The start of the search makes no check, and there a level can differ only where the scale is 0, by reading. `wrap_matters` shows that the levels differ if `nearest_int` wraps to a negative number.
 
 **Not proved**: the C. That covers the transpose, the code of the check for large values and the three calls without it, that `nearest_int` rounds as the theorems assume, and that the
 compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang:

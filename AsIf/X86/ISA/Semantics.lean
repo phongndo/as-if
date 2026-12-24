@@ -26,6 +26,10 @@ def evalAddr (s : Machine) (a : Addr) : QWord :=
   let d : QWord := BitVec.ofInt 64 a.disp
   b + ix + d
 
+/-- The address of the byte `off` of the function that runs. From its entry to its return `rip` of
+the model is the address of its first byte: nothing but `ret` changes it. -/
+def ripAddr (s : Machine) (off : Int) : QWord := s.rip + BitVec.ofInt 64 off
+
 def evalVecSrc (s : Machine) : VecSrc → ZVal
   | .reg z => s.zmm z
   | .mem a => readZMM s.mem (evalAddr s a).toNat
@@ -467,6 +471,43 @@ def step (s : Machine) : Instr → Machine
   | .lea dst addr => s.putGPR dst (evalAddr s addr)
   | .vzeroupper => s.vzeroupper
   | .nop => s
+  | .vxor128 dst s1 s2 =>
+    s.putZMM dst fun i => if i.val < 4 then s.zmm s1 i ^^^ s.zmm s2 i else 0
+  | .vmovaLoad dst addr => s.putZMM dst (readZMM s.mem (evalAddr s addr).toNat)
+  | .vpsrl32 dst src imm => s.putZMM dst fun i => s.zmm src i >>> imm
+  | .vbcst128Rip dst off =>
+    let a := (ripAddr s off).toNat
+    s.putZMM dst fun i => readD s.mem (a + 4 * (i.val % 4))
+  | .load32 dst addr => s.putGPR32 dst (readD s.mem (evalAddr s addr).toNat)
+  | .shlImm32 dst imm =>
+    let a := (s.reg dst).setWidth 32
+    let y := a <<< imm
+    let cf := a.getLsbD (32 - imm)
+    -- OF is undefined unless the count is 1, and stays here, as in `shlImm64`
+    let of := if imm = 1 then y.msb != cf else s.of
+    (s.putGPR32 dst y).putFlags cf (y == 0) y.msb of (parity8 y.toNat)
+  | .neg32 dst =>
+    let a := (s.reg dst).setWidth 32
+    let y := -a
+    (s.putGPR32 dst y).putFlags (a != 0) (y == 0) y.msb (a.msb && y.msb) (parity8 y.toNat)
+  | .dec64 dst =>
+    let a := s.reg dst
+    let y := a - 1
+    -- DEC preserves CF
+    (s.putGPR dst y).putFlags s.cf (y == 0) y.msb (a.msb && !y.msb) (parity8 y.toNat)
+  | .add64 dst src =>
+    let a := s.reg dst
+    let b := s.reg src
+    let y := a + b
+    let cf := decide (a.toNat + b.toNat ≥ 2 ^ 64)
+    let of := (a.msb == b.msb) && (y.msb != a.msb)
+    (s.putGPR dst y).putFlags cf (y == 0) y.msb of (parity8 y.toNat)
+  | .push64 src =>
+    let a := s.reg rsp - 8
+    (s.putGPR rsp a).putMem (writeQ s.mem a.toNat (s.reg src))
+  | .pop64 dst =>
+    let a := s.reg rsp
+    (s.putGPR rsp (a + 8)).putGPR dst (readQ s.mem a.toNat)
 
 def eval (s : Machine) (ops : List Instr) : Machine := ops.foldl step s
 
@@ -524,6 +565,11 @@ def Allowed (p : Permissions) (s : Machine) : Instr → Prop
   | .vpcmpu64 _ _ _ src2 _ => AllowedSrc p s src2
   | .kmovWStore addr _ => p.write (evalAddr s addr).toNat 2
   | .kmovBStore addr _ => p.write (evalAddr s addr).toNat 1
+  | .vmovaLoad _ addr => p.read (evalAddr s addr).toNat 64 ∧ (evalAddr s addr).toNat % 64 = 0
+  | .vbcst128Rip _ off => p.read (ripAddr s off).toNat 16
+  | .load32 _ addr => p.read (evalAddr s addr).toNat 4
+  | .push64 _ => p.write (s.reg rsp - 8).toNat 8
+  | .pop64 _ => p.read (s.reg rsp).toNat 8
   | _ => True
 
 def Safe (p : Permissions) (s : Machine) : List Instr → Prop

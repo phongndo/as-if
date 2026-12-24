@@ -1342,6 +1342,15 @@ import AsIf.Machine.Math32.Selus
 import AsIf.Machine.Math32.Tails
 import AsIf.X86.Tables32
 import AsIf.X86.Popcount
+import AsIf.X86.QuantColumns.Arith
+import AsIf.X86.QuantColumns.Layout
+import AsIf.X86.QuantColumns.Lin
+import AsIf.X86.QuantColumns.Lanes
+import AsIf.X86.QuantColumns.Token
+import AsIf.X86.QuantColumns.Tile1
+import AsIf.X86.QuantColumns.Ops8
+import AsIf.X86.QuantColumns.Tile8
+import AsIf.X86.QuantColumns.Run8
 import AsIf.AArch64.Tables32
 import AsIf.X86.Math32.BesselInvSqrtNorm
 import AsIf.X86.Math32.Coshf

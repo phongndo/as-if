@@ -33,6 +33,9 @@ proof that it selects this mode:
 - AArch64: `RMode`, `FZ`, `AH` and `FIZ` of `FPCR` are clear.
 - RISC-V: `frm` is 0.
 
+The proof does not say that floating-point exceptions are masked on x86, or
+that the trap enables of `FPCR` are clear. The models assume both.
+
 No modeled Arm or RISC-V instruction writes the register. A caller that
 changed it is outside every theorem, and the kernels do not check it.
 

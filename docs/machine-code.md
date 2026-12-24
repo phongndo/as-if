@@ -504,11 +504,22 @@ pointer. A program gets other copies of the tile, inside of `asif_q4_columns_ran
 no theorem here is about them either.
 [X86/ImageTile.lean](../AsIf/X86/ImageTile.lean) also has the bytes of each function as a
 list, for the machine in [AsIf/X86/ISA](../AsIf/X86/ISA).
+[Four theorems](q4-columns.md#the-tile-from-its-machine-code) about these lists say that a tile
+computes the recurrence of [QuantScale.lean](../AsIf/Optimizations/QuantScale.lean) for each output word.
 
 [image_quant.c](../tests/isa/image_quant.c) compares the small functions with their
 definitions on all 2^32 numbers and on all 2^32 scales of one block. For rows with more
 blocks it takes a sample. [image_tile.c](../tests/isa/image_tile.c) compares the tile with
 scalar C code on a sample of panels.
+
+[QuantTile.lean](../tests/isa/QuantTile.lean) shows for each theorem about the tile that its hypotheses
+can be met. It also changes each instruction of the tiles' lists. 805 of these changes are found because
+the list then gives another expression, address or access. For 174 more the check has no rule. The test
+runs those in the model of the CPU with one set of numbers, and 156 of them give another result there.
+The other 18 are unknown. Each of them changes the rounding mode of the conversion from an integer to a
+float. If each block stores its sum, this integer is a sum of 32 products of at most 8 * 128. So it is
+[at most 32768](../AsIf/Optimizations/QuantDot.lean) in size, and the conversion is exact in each mode. Seven more changes store another accumulator of an empty
+row. They do the same, because all of them are zero, and they pass.
 
 ### The uniform filter of SciPy
 

@@ -141,6 +141,19 @@ inductive Instr where
   | lea (dst : Reg) (addr : Addr)
   | vzeroupper
   | nop
+  -- What the tiles of `q4_columns.h` need besides
+  | vxor128 (dst src1 src2 : ZReg)
+  | vmovaLoad (dst : ZReg) (addr : Addr)
+  | vpsrl32 (dst src : ZReg) (imm : Nat)
+  /-- `off` counts from the first byte of the function. -/
+  | vbcst128Rip (dst : ZReg) (off : Int)
+  | load32 (dst : Reg) (addr : Addr)
+  | shlImm32 (dst : Reg) (imm : Nat)
+  | neg32 (dst : Reg)
+  | dec64 (dst : Reg)
+  | add64 (dst src : Reg)
+  | push64 (src : Reg)
+  | pop64 (dst : Reg)
   deriving DecidableEq, Repr
 
 /-- Basic-block terminator. -/

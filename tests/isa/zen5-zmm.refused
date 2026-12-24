@@ -1,0 +1,108 @@
+# vmovaps (%rax), %zmm1 {%k1}
+62f17c492808
+# vmovaps (%rax), %zmm1 {%k1} {z}
+62f17cc92808
+# vmovaps (%rax), %ymm1
+c5fc2808
+# vmovaps (%rax), %xmm17
+62e17c082808
+# vmovapd (%rax), %zmm1
+62f1fd482808
+# vmovdqa64 (%rax), %zmm1 {%k2}
+62f1fd4a6f08
+# vmovdqa64 (%rax), %ymm18
+62e1fd286f10
+# vmovaps 0x40(%rip), %zmm1
+62f17c48280d40000000
+# vpsrld $0x4, %zmm1, %zmm2 {%k1}
+62f16d4972d104
+# vpsrld $0x4, %ymm1, %ymm2
+c5ed72d104
+# vpsrld $0x4, (%rax), %zmm2
+62f16d48721004
+# vpslld $0x4, %zmm1, %zmm2
+62f16d4872f104
+# vpsrad $0x4, %zmm1, %zmm2
+62f16d4872e104
+# vprord $0x4, %zmm1, %zmm2
+62f16d4872c104
+# vpsrlq $0x4, %zmm1, %zmm2
+62f1ed4873d104
+# vpxord %xmm1, %xmm2, %xmm19 {%k1}
+62e16d09efd9
+# vpxorq %xmm1, %xmm2, %xmm19
+62e1ed08efd9
+# vpxord %ymm1, %ymm2, %ymm19
+62e16d28efd9
+# vpxord (%rax){1to4}, %xmm2, %xmm19
+62e16d18ef18
+# vpxor %ymm1, %ymm2, %ymm3
+c5edefd9
+# vpxor (%rax), %xmm2, %xmm3
+c5e9ef18
+# vxorps %ymm1, %ymm2, %ymm3
+c5ec57d9
+# vxorps (%rax), %xmm2, %xmm3
+c5e85718
+# vxorpd %xmm1, %xmm2, %xmm3
+c5e957d9
+# vandps %xmm1, %xmm2, %xmm3
+c5e854d9
+# vbroadcasti32x4 0x40(%rip), %zmm1 {%k1}
+62f27d495a0d40000000
+# vbroadcasti32x4 0x40(%rip), %ymm1
+62f27d285a0d40000000
+# vbroadcasti64x2 0x40(%rip), %zmm1
+62f2fd485a0d40000000
+# vbroadcasti32x4 0x40(%rax), %zmm1
+62f27d485a4804
+# vbroadcastf32x4 0x40(%rip), %zmm1
+62f27d481a0d40000000
+# vpbroadcastq 0x40(%rip), %zmm1
+62f2fd48590d40000000
+# movl 0x40(%rip), %eax
+8b0540000000
+# movq (%rax), %rcx
+488b08
+# movw (%rax), %cx
+668b08
+# movl %fs:(%rax), %ecx
+648b08
+# movl (%eax), %ecx
+678b08
+# negq %rax
+48f7d8
+# negl (%rax)
+f718
+# notl %eax
+f7d0
+# decl %eax
+ffc8
+# decq (%rax)
+48ff08
+# addl %eax, %ecx
+01c1
+# addq %rax, (%rcx)
+480101
+# shrl $0x3, %eax
+c1e803
+# sarl $0x3, %eax
+c1f803
+# roll $0x3, %eax
+c1c003
+# shlq $0x3, (%rax)
+48c12003
+# shll $0x3, (%rax)
+c12003
+# pushq (%rax)
+ff30
+# pushq %rsp
+54
+# popq %rsp
+5c
+# pushw %ax
+6650
+# shl by 0
+c1e000
+c1e020
+41c1e000
