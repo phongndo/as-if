@@ -55,7 +55,8 @@ def outcome(call, *args, **options):
             found = "value", words(call(*args, **options))
         except Exception as e:  # noqa: BLE001 the exception is part of the result
             found = type(e).__name__, str(e)
-    return found, sorted({(w.category.__name__, str(w.message)) for w in seen})
+    # Each as often as it came
+    return found, sorted((w.category.__name__, str(w.message)) for w in seen)
 
 
 class Once:
@@ -203,7 +204,8 @@ def odd(g):
     ):
         yield name, (gain, s), {}
     # Gains so small that their products and quotients underflow
-    y = np.round(g.random(shape) * 4) * g.choice([5e-324, 1e-320, 1e-308, 1e-300])
+    y = np.round(g.random(shape) * 4) if g.random() < 0.3 else g.random(shape)
+    y = y * g.choice([1e-322, 1e-320, 1e-312, 1e-308])
     for name in ("dcg_score", "ndcg_score", "_dcg_sample_scores"):
         yield name, (y, s), {}
 
@@ -267,14 +269,17 @@ ERRORS = (
 def compare(old, new, count, show=3):
     differ, seen = collections.Counter(), collections.Counter()
     size, old.next = new._ranking_blocks, 0
-    for i, (block, buffer, (name, args, options)) in enumerate(tables(count)):
+    # Drawn, not in turn: a table can have as many calls as there are states, and then each
+    # kind of call would always meet the same one.
+    states = np.random.default_rng(5)
+    for block, buffer, (name, args, options) in tables(count):
         new._ranking_blocks = size
         if block:
             new._ranking_blocks = lambda rows, labels, block=block: new.gen_batches(
                 rows, max(1, block // labels)
             )
         usual = np.setbufsize(buffer)
-        with np.errstate(**ERRORS[i % len(ERRORS)]):
+        with np.errstate(**ERRORS[states.integers(len(ERRORS))]):
             want = old.outcome(name, args, options)
             found = outcome(getattr(new, name), *args, **options)
         np.setbufsize(usual)
