@@ -138,6 +138,22 @@ The plan asked for a bound above 1.5.
 - The slowest run of a control against `again` has 0.988, `corr-10x2-none`: the same function of the same file, so this is the noise and one comparison of sizes.
 - The slowest run of a control against `stock` has 0.947, `corr-1000x10-gaps20`: this is the build.
 
+## On Arm, a screen
+
+One run on an Apple M5 Pro on 2026-12-23, not evidence. Both the old and the new functions were compiled there by Clang 23 with `-O3`, and
+three tables of each shape were timed in five pairs. On Arm compilers fuse `a * b + c` into one operation with one rounding, which plain x86-64 does not have.
+
+| Table | Pearson | Spearman |
+|---|---|---|
+| 1,000 x 100, no missing values | 18.8 to 18.9 | 2.3 to 2.4 |
+| 1,000 x 100, one value in 100 missing | 1.16 | 38.0 to 38.4 |
+| 1,000 x 100, one row in 10 missing | 17.8 to 17.9 | 3.2 to 3.4 |
+| 10,000 x 50, one value in 100 missing | 1.17 to 1.18 | 33.6 to 33.8 |
+| Tables of up to 1,000 x 15 | 0.98 to 1.01 | 1.7 to 24.0 |
+
+The lowest median of all 63 shapes was 0.98. **Results:** the test of this study found no difference in Spearman. Its sums of ranks are exact up to about 300,000 rows, and fusing cannot change them there. In Pearson
+17 of 3,000 random tables differed, in the 1,500 that we looked at more closely only in the sign of zeros. With fusing turned off none differed.
+
 ## Limits
 
 - [pandas PR 71928](https://github.com/pandas-dev/pandas/pull/71928) (open) sends tables **without** missing
@@ -146,8 +162,8 @@ The plan asked for a bound above 1.5.
   columns. It leaves tables with a missing value on the old loops. So the lasting use of this study is
   tables with missing values. There it keeps those wrong results too.
 - NaN bits and the results for infinities are those of the old functions on this compiler and machine.
-- One machine (Zen 5) and one compiler (GCC 14, SSE2). Other vector widths and Arm are not measured. The wheel comes from
-  another GCC 14, so the plan compares with the wheel and with its source built here.
+- One machine (Zen 5) and one compiler (GCC 14, SSE2). Other vector widths are not measured, and for Arm there is only
+  [a screen](#on-arm-a-screen). The wheel comes from another GCC 14, so the plan compares with the wheel and with its source built here.
 - In Pearson, fewer than 16 columns gain nothing.
 - More memory. Pearson needs at most one more table of the size of the result, about 3 kB per column and 8 bytes
   per row. Spearman keeps the order of every column and a second table of ranks, two more tables of the size of the input.
