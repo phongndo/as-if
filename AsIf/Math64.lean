@@ -17,6 +17,7 @@ import AsIf.Math64.DefinedArcCore
 import AsIf.Math64.DefinedAsinh
 import AsIf.Math64.DefinedAsinpi
 import AsIf.Math64.DefinedAtan
+import AsIf.Math64.DefinedAtan2
 import AsIf.Math64.DefinedAtan2f
 import AsIf.Math64.DefinedAtanCore
 import AsIf.Math64.DefinedAtanNear
