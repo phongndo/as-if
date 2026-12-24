@@ -66,8 +66,9 @@ with `Ready`, so the hypothesis can be met.
   returns the right result, or the program has called `abort`.
 
 `Fn₀` implies `Fn`. `X64.fn_runs` and `A64.fn_runs` in
-[Example.lean](../AsIf/Machine/Example.lean) show for each function that a state and a
-C library meet all hypotheses of its theorem at once.
+[Example.lean](../AsIf/Machine/Example.lean) give a state and a C library that meet all
+hypotheses of such a theorem at once, if it has no extra assumption. The file has
+examples for `hypot_guess` and `limbs` only, not yet for each public function.
 
 ### What is proved
 
@@ -80,20 +81,40 @@ The executor and everything after it is not trusted.
   the memory as above. If the conditions hold and the results are right, the
   function meets `Implements`. A call uses the `Implements` of the callee.
 - `implements_cut` in [Segment.lean](../AsIf/Machine/Segment.lean): the same for
-  loops, with an invariant at each head and a measure that gets smaller.
+  loops, with an invariant at each head and a measure that gets smaller. A head
+  lists the registers and stack slots that change in the loop. A slot has 8 bytes,
+  or 4 bytes if only the low half of its value is known.
+
+Where the executor cannot go on, its program ends in `.fail`, and the condition of
+that end is `False`. So a proof has to show that no input gets there.
 
 The tactics in [Lift.lean](../AsIf/Machine/Lift.lean) and
 [Goal.lean](../AsIf/Machine/Goal.lean) only build terms that the kernel checks.
 
-[defects.py](../tests/machine/defects.py) plants wrong rules in the executor and
-the contract check, and requires a proof to fail for each one. It does not test the
-files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no proof: only its
-definition, the examples beside it and a reader guard it.
+[defects.py](../tests/machine/defects.py) plants 67 wrong rules in the executor and
+the contract check, one at a time, and requires a proof to fail for each one. It does
+not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
+proof: only its definition, the examples beside it and a reader guard it.
 
 ### Limits
 
 - Not modeled: timing, interrupts, sticky exception flags, writes of other threads.
-- `Library` is an assumption about the C library. Nothing tests it.
+- `errno` is never set. The library is compiled with `-fno-math-errno`.
+- A signaling NaN counts as a NaN. If the result is a NaN, its sign, its payload and
+  whether it is quiet are left open.
+- `Library` is an assumption about the C library. Nothing tests it. "Readable" and
+  "writable" mean the bytes that belong to the program there, not all that a page table
+  allows: the C library may write its own data, such as `errno` or the size in front of
+  a block. A caller that counts `errno` to its memory does not get it back unchanged.
+- A function that calls the C library needs more than 65536 free bytes of stack, for
+  `calloc` and `free`. On a smaller one, such as the stack of a signal handler, its
+  theorem says nothing.
+- A jump, call or return on x86-64 to an address that is not canonical faults. The
+  model goes on at that address instead. The theorems speak of any return address,
+  but for such a one they say nothing about a CPU.
+- On AArch64 the program must be at an address divisible by 4096. The model checks
+  this only at an `adrp`, and does not have the fault of a program counter that is
+  no multiple of 4.
 - The memory below the stack pointer may keep values of the function.
 
 ## Results
@@ -108,9 +129,15 @@ with the theorem about real numbers. The statements for the functions are in
 | [`cbrt`](../real/AsIfReal/Machine/Cbrt.lean), [`rsqrt`](../real/AsIfReal/Machine/Rsqrt.lean) | proved | proved | none |
 | [`hypot`, `hypotf`](../real/AsIfReal/Machine/Hypot.lean) | proved | proved | `hypot` on x86-64: the image is at an address divisible by 16 |
 | [`fma`, `fmaf`, `fmod`, `fmodf`](../real/AsIfReal/Machine/Exact.lean) | proved | proved | none |
+| [22 functions with a slow path](../real/AsIfReal/Machine/Functions.lean): `exp`, `exp2`, `exp10`, `log`, `log2`, `log10`, `sin`, `cos`, `tan`, `sinpi`, `cospi`, `tanpi`, `asin`, `acos`, `atan`, `asinpi`, `acospi`, `atanpi`, `atan2`, `atan2f`, `pow`, `powf` | proved | proved | `Library`: `calloc`, `free` and `abort` behave as above |
+| `expm1`, `log1p`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` | open | open | |
 
-Each theorem is about all inputs. The other 30 functions of the library have no
-theorem here yet.
+Each theorem is about all inputs. A function with a slow path returns the word of its
+statement, or it has called `abort` because `calloc` returned 0. The slow path allocates
+arrays of limbs and repeats a series with more limbs until the rounding is decided. That
+this ends for every input is part of the [theorems on real numbers](math64-lean.md), but
+no theorem bounds the number of steps. For the eight open functions one search of the
+slow path, `asif_m64_hyper_side`, has no proof from the bytes yet.
 
 [X86/Leaf.lean](../AsIf/X86/Leaf.lean) and [AArch64/Leaf.lean](../AsIf/AArch64/Leaf.lean)
 do the same for small functions of [kernels/leaf_image](../kernels/leaf_image/library.c):

@@ -11,9 +11,11 @@ for `nsz`: the [SVE rule](https://lists.llvm.org/pipermail/llvm-commits/Week-of-
 for `fneg (fma)`, and the [combine](https://reviews.llvm.org/D149260) of `fneg (fmadd)`. The
 issue tracker itself was not searched.
 
-It was found by the proof of `cospi` from the bytes of the AArch64 library. The one
-place in that library, in `asif_m64_sinpi_guess`, was compared for +0 and −0 on all 257 rows of its
-table, with equal results. That is an evaluation, not yet a theorem.
+It was found by the proof of `cospi` from the bytes of the AArch64 library. It does not reach
+a result there: `AsIf.Machine.Math64.Trig.core_zero` in
+[TrigPi.lean](../../AsIf/Machine/Math64/TrigPi.lean) proves that the pair which
+`asif_m64_sine_core` computes from this zero is the same for +0 and for −0, for every index of
+its table.
 
 ---
 

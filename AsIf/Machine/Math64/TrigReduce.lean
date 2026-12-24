@@ -315,7 +315,30 @@ theorem radians_eq (i k l : W64) : TrigReduce.radians i k l =
   dsimp only
   rw [flip_sub pk, flip_sub (dadd_ne _ pl)]
 
-/-- The last part of the source, as both programs compute it. -/
+/-- The bits below the quarter. -/
+theorem masked (x : W64) : (x &&& 0x3fffffffffffffff#64).toNat < 2^62 := by
+  rw [BitVec.toNat_and, show (0x3fffffffffffffff#64).toNat = 2^62 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod]
+  exact Nat.mod_lt _ (by decide)
+
+/-- The last part of the source, with `j` and `q` apart. -/
+theorem finish_parts (cosine : W) (t c b : W64) :
+    let q := lo (t >>> 62) + cosine
+    let f := 0#64 - up (q &&& 1#32)
+    let t2 := (t ^^^ f) &&& 0x3fffffffffffffff#64
+    TrigReduce.finish cosine t c b =
+      ⟨TrigReduce.radians (t2 - (t2 + 0x20000000000000#64 &&& 0x7fc0000000000000#64))
+        ((c ^^^ f) >>> 32) (((c ^^^ f) <<< 32) ||| ((b ^^^ f) >>> 32)),
+        lo ((t2 + 0x20000000000000#64) >>> 54), q &&& 3#32⟩ := by
+  intro q f t2
+  have hf : cond ((q &&& 1#32) != 0#32) 0xffffffffffffffff#64 0#64 = f := flip_eq q
+  rw [← (nearest_row t2 (masked _)).1]
+  unfold TrigReduce.finish
+  dsimp only
+  rw [show BitVec.setWidth 32 (t >>> 62) + cosine = q from rfl, hf]
+  rfl
+
+/-- The last part of the source, as the programs for the CPUs compute it. -/
 theorem finish_words (cosine : W) (t c b : W64) :
     let q := lo (t >>> 62) + cosine
     let f := 0#64 - up (q &&& 1#32)
@@ -325,22 +348,7 @@ theorem finish_words (cosine : W) (t c b : W64) :
         ((c ^^^ f) >>> 32) (((c ^^^ f) <<< 32) ||| ((b ^^^ f) >>> 32)) ∧
       up s.j ||| up s.q <<< 32 = (t2 + 0x20000000000000#64) >>> 54 ||| up (q &&& 3#32) <<< 32 := by
   intro q f t2 s
-  have l : t2.toNat < 2^62 := by
-    show ((t ^^^ f) &&& 0x3fffffffffffffff#64).toNat < 2^62
-    rw [BitVec.toNat_and, show (0x3fffffffffffffff#64).toNat = 2^62 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-    exact Nat.mod_lt _ (by decide)
-  obtain ⟨h0, h1⟩ := nearest_row t2 l
-  have hf : cond ((q &&& 1#32) != 0#32) 0xffffffffffffffff#64 0#64 = f := flip_eq q
-  have e : s = ⟨TrigReduce.radians (t2 - (((t2 + 0x20000000000000#64) >>> 54) <<< 54))
-      ((c ^^^ f) >>> 32) (((c ^^^ f) <<< 32) ||| ((b ^^^ f) >>> 32)),
-      lo ((t2 + 0x20000000000000#64) >>> 54), q &&& 3#32⟩ := by
-    show TrigReduce.finish cosine t c b = _
-    unfold TrigReduce.finish
-    dsimp only
-    rw [show BitVec.setWidth 32 (t >>> 62) + cosine = q from rfl, hf]
-    rfl
-  rw [e, h0]
-  exact ⟨rfl, by rw [h1]⟩
+  rw [show s = _ from finish_parts cosine t c b]
+  exact ⟨rfl, by rw [(nearest_row t2 (masked _)).2]⟩
 
 end AsIf.Machine.Math64.Trig
