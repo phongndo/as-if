@@ -11,6 +11,7 @@ import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide
+import AsIf.Math64.DefinedRound
 import AsIf.Math64.DefinedTrigSide
 import AsIf.Math64.Definedness
 import AsIf.Math64.Fmaf
