@@ -10,8 +10,9 @@ stable sort for each wide word, the last first, is the stable sort by all keys.
 Used by the kernels in `benchmarks/cudf_sorts`.
 
 Scope: `floatKey`, `intKey` and `beside` are written as the C of the kernels, for
-every width. Not covered: the C++ around them, the radix sort of CUB, and that
-cuDF orders floats and nulls as `floatLe` and `cellLe` say.
+every width. That cuDF orders floats and nulls as `floatLe` and `cellLe` say is in
+`NullableKey`, from the text of its comparator. Not covered: the C++ around them and
+the radix sort of CUB.
 -/
 
 namespace AsIf.Optimizations.PackedKey
@@ -134,11 +135,11 @@ theorem beside_toNat (hi lo : BitVec w) : (beside hi lo).toNat = hi.toNat * 2^w 
     Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hi.isLt big), Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le lo.isLt big),
     Nat.shiftLeft_eq, Nat.mod_eq_of_lt top, ← Nat.shiftLeft_eq, ← Nat.shiftLeft_add_eq_or_of_lt lo.isLt]
 
-private theorem low_toNat (b : BitVec (n+1)) : (b &&& ~~~sign n).toNat = b.toNat % 2^n := by
+theorem low_toNat (b : BitVec (n+1)) : (b &&& ~~~sign n).toNat = b.toNat % 2^n := by
   rw [BitVec.toNat_and, BitVec.toNat_not, sign_toNat, Nat.pow_succ,
     show 2^n * 2 - 1 - 2^n = 2^n - 1 by omega, Nat.and_two_pow_sub_one_eq_mod]
 
-private theorem high_iff (b : BitVec (n+1)) : b &&& sign n ≠ 0 ↔ 2^n ≤ b.toNat := by
+theorem high_iff (b : BitVec (n+1)) : b &&& sign n ≠ 0 ↔ 2^n ≤ b.toNat := by
   have bit : b.getLsbD n = decide (2^n ≤ b.toNat) := BitVec.getLsbD_last b
   have pos := Nat.two_pow_pos n
   rw [sign, BitVec.and_twoPow, bit]
@@ -150,7 +151,7 @@ private theorem high_iff (b : BitVec (n+1)) : b &&& sign n ≠ 0 ↔ 2^n ≤ b.t
     simp at this
   · simp [h]
 
-private theorem or_toNat {b : BitVec (n+1)} (h : b.toNat < 2^n) :
+theorem or_toNat {b : BitVec (n+1)} (h : b.toNat < 2^n) :
     (b ||| sign n).toNat = 2^n + b.toNat := by
   have := Nat.two_pow_add_eq_or_of_lt h 1
   rw [Nat.mul_one] at this
