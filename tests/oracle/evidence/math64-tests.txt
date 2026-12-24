@@ -1,0 +1,56 @@
+python3 -B tests/kernels/math64/run.py [--defects | --modes | --modes --defects | --sanitize | --sanitize --defects]
+2026-12-24, kernels/math64 and tests/kernels/math64 at 3be9e7f0536d, flags of run.py, two machines with the same counts:
+arm64: Apple M5 Pro, macOS, clang 23.1.5, MPFR 4.2.2
+x86-64: AMD EPYC 7B12 with 8 virtual CPUs, a CPU runtime of Google Colab, Ubuntu 24.04, clang 23.1.8, MPFR 4.2.1, -mfma, one program at a time
+inputs: compared with MPFR, with and without the sanitizers of Clang. modes: inputs times environments (4 rounding modes, with and without subnormal numbers).
+defects: planted defects of the result, all found. undefined: planted undefined operations, all found. in-modes: planted defects that only other modes show, all found.
+acos inputs=5262912 mismatches=0 modes=3321708x8 defects=12 undefined=1 in-modes=0
+acosh inputs=681417 mismatches=0 modes=671417x8 defects=9 undefined=1 in-modes=0
+acospi inputs=5283533 mismatches=0 modes=3326505x8 defects=9 undefined=1 in-modes=0
+asin inputs=4958377 mismatches=0 modes=3324293x8 defects=12 undefined=1 in-modes=0
+asinh inputs=691846 mismatches=0 modes=681846x8 defects=11 undefined=1 in-modes=0
+asinpi inputs=5150608 mismatches=0 modes=3339346x8 defects=9 undefined=1 in-modes=0
+atan inputs=5536426 mismatches=0 modes=3325798x8 defects=21 undefined=1 in-modes=0
+atan2 inputs=4431795 mismatches=0 modes=3619295x8 defects=17 undefined=1 in-modes=0
+atan2f inputs=5177590 mismatches=0 modes=5097810x8 defects=11 undefined=0 in-modes=1
+atan_side inputs=145185 mismatches=0 defects=11 undefined=2 in-modes=0
+atanh inputs=685987 mismatches=0 modes=675987x8 defects=9 undefined=1 in-modes=0
+atanpi inputs=5694720 mismatches=0 modes=3339198x8 defects=13 undefined=1 in-modes=0
+base inputs=8 mismatches=0 defects=2 undefined=0 in-modes=0
+cbrt inputs=6053102 mismatches=0 modes=3036435x8 defects=9 undefined=2 in-modes=0
+cos inputs=4432314 mismatches=0 modes=3850336x8 defects=12 undefined=1 in-modes=0
+cosh inputs=2818145 mismatches=0 modes=2768585x8 defects=8 undefined=1 in-modes=0
+cospi inputs=4378210 mismatches=0 modes=4037641x8 defects=12 undefined=1 in-modes=1
+dd inputs=3600338 mismatches=0 defects=14 undefined=1 in-modes=0
+exp inputs=3935132 mismatches=0 modes=3916382x8 defects=11 undefined=4 in-modes=0
+exp10 inputs=4081953 mismatches=0 modes=4081953x8 defects=9 undefined=2 in-modes=1
+exp2 inputs=4047807 mismatches=0 modes=3947807x8 defects=11 undefined=1 in-modes=0
+expm1 inputs=2930983 mismatches=0 modes=2777721x8 defects=14 undefined=2 in-modes=0
+fma inputs=67126818 mismatches=0 modes=33563409x8 defects=12 undefined=3 in-modes=0
+fmaf inputs=9728000 mismatches=0 modes=9728000x8 defects=6 undefined=0 in-modes=0
+fmod inputs=13792359 mismatches=0 modes=13792359x8 defects=9 undefined=2 in-modes=0
+fmodf inputs=23475940 mismatches=0 modes=23475940x8 defects=7 undefined=1 in-modes=0
+hyper_side inputs=401014 mismatches=0 defects=12 undefined=2 in-modes=0
+hypot inputs=12270719 mismatches=0 modes=10207416x8 defects=10 undefined=1 in-modes=0
+hypotf inputs=14790695 mismatches=0 modes=14790695x8 defects=8 undefined=0 in-modes=0
+ln_side inputs=213801 mismatches=0 defects=10 undefined=6 in-modes=0
+log inputs=789073 mismatches=0 modes=689073x8 defects=12 undefined=1 in-modes=0
+log10 inputs=862087 mismatches=0 modes=862087x8 defects=9 undefined=1 in-modes=1
+log1p inputs=3874520 mismatches=0 modes=3581611x8 defects=12 undefined=2 in-modes=0
+log2 inputs=688794 mismatches=0 modes=688794x8 defects=9 undefined=1 in-modes=0
+log_dd inputs=603798 mismatches=0 defects=5 undefined=1 in-modes=0
+pow inputs=4001690 mismatches=0 modes=4001690x8 defects=15 undefined=1 in-modes=1
+pow_core inputs=3994685 mismatches=0 defects=10 undefined=2 in-modes=0
+pow_near inputs=802193 mismatches=0 defects=13 undefined=2 in-modes=0
+powf inputs=2256761 mismatches=0 modes=2256761x8 defects=14 undefined=1 in-modes=1
+powf_near inputs=1127412 mismatches=0 defects=10 undefined=2 in-modes=0
+rsqrt inputs=5979937 mismatches=0 modes=3015632x8 defects=9 undefined=1 in-modes=0
+sin inputs=4431148 mismatches=0 modes=3849016x8 defects=14 undefined=1 in-modes=1
+sinh inputs=2794413 mismatches=0 modes=2767863x8 defects=11 undefined=1 in-modes=0
+sinpi inputs=4567159 mismatches=0 modes=4300437x8 defects=16 undefined=1 in-modes=1
+tan inputs=4533311 mismatches=0 modes=3903107x8 defects=13 undefined=1 in-modes=0
+tan_side inputs=205879 mismatches=0 defects=8 undefined=0 in-modes=0
+tanh inputs=2837297 mismatches=0 modes=2760469x8 defects=8 undefined=1 in-modes=0
+tanpi inputs=4625262 mismatches=0 modes=4302400x8 defects=12 undefined=1 in-modes=0
+trig_side inputs=315081 mismatches=0 defects=11 undefined=0 in-modes=0
+total programs=49 inputs=271068234 mismatches=0 defects=531 undefined=63 in-modes=8

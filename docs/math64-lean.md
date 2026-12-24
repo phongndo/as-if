@@ -215,6 +215,10 @@ fails if one is not reported, and it lists the code that no test ran.
 subnormal numbers, under the same sanitizers and with a time limit. It checks that the function stays
 in its memory and returns. The results can be wrong in these modes.
 
+The [record](../tests/oracle/evidence/math64-tests.txt) has a run of all these tests on an Apple M5 Pro
+and on an AMD EPYC 7B12, with the same counts: no mismatch on 271,068,234 inputs, and all 602 planted
+defects found.
+
 [`core_math64.py`](../tests/oracle/core_math64.py) compares the functions with
 [CORE-MATH](https://core-math.gitlabpages.inria.fr/), a correctly rounded library that this repository
 does not include, on 10⁹ random inputs each and on the hard inputs that CORE-MATH lists. The
