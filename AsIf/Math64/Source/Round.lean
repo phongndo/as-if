@@ -37,6 +37,11 @@ def asif_m64_halves (v : W128) (e : W) : W64 :=
 def asif_m64_nearest (v : W128) (e : W) : W64 :=
   (((asif_m64_halves v e) + 1#64) >>> 1)
 
+structure Sguess where
+  c : W64
+  sure : W
+  deriving DecidableEq, Repr, Inhabited
+
 structure Spoint where
   m : W64
   e : W

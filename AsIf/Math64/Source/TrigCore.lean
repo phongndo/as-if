@@ -153,11 +153,6 @@ def asif_m64_sine_core (x : W64) (y : W64) (j : W) : Sdd :=
   let lo : W64 := (dadd (dfma sh a (dmul ch (dmul x b))) low)
   (Sdd.mk h.hi lo)
 
-structure Sguess where
-  c : W64
-  sure : W
-  deriving DecidableEq, Repr, Inhabited
-
 def asif_m64_sine_hard (p : Sdd) (k : W) : Sguess :=
   let s : Sdd := (asif_m64_fast_two_sum p.hi p.lo)
   let f : Sfix := (asif_m64_to_fix s.hi s.lo)

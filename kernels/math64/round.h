@@ -45,6 +45,12 @@ static inline uint64_t asif_m64_nearest(unsigned __int128 v, int e) {
     return (asif_m64_halves(v, e) + 1) >> 1;
 }
 
+/* A code. If it is not `sure`, the result has this code or the next one. */
+typedef struct asif_m64_guess {
+    uint64_t c;
+    uint32_t sure;
+} asif_m64_guess;
+
 /* The number m * 2^e, with 2^63 <= m. */
 typedef struct asif_m64_point {
     uint64_t m;

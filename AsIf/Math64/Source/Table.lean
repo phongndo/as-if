@@ -3,6 +3,8 @@ import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Cos
 import AsIf.Math64.Source.Cospi
+import AsIf.Math64.Source.Dd
+import AsIf.Math64.Source.DdRound
 import AsIf.Math64.Source.Exp
 import AsIf.Math64.Source.Exp2
 import AsIf.Math64.Source.ExpCore

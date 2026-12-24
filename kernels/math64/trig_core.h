@@ -291,12 +291,6 @@ static inline asif_m64_dd asif_m64_sine_core(double x, double y, uint32_t j) {
     return (asif_m64_dd){h.hi, lo};
 }
 
-/* A code. If it is not `sure`, the result has this code or the next one. */
-typedef struct asif_m64_guess {
-    uint64_t c;
-    uint32_t sure;
-} asif_m64_guess;
-
 /* The code nearest to a number that differs from 2^k * (p.hi + p.lo) by less than 2^-66.3 of it, for
  * results of any size and close to a midpoint. */
 static inline __attribute__((noinline)) asif_m64_guess asif_m64_sine_hard(asif_m64_dd p, int k) {
