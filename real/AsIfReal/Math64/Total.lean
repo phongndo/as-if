@@ -8,9 +8,21 @@ import AsIfReal.Math64.Expm1
 import AsIfReal.Math64.Sinh
 import AsIfReal.Math64.Cosh
 import AsIfReal.Math64.Tanh
+import AsIfReal.Math64.Log1p
+import AsIfReal.Math64.Asinh
+import AsIfReal.Math64.Acosh
+import AsIfReal.Math64.Atanh
+import AsIfReal.Math64.Atan
+import AsIfReal.Math64.Asin
+import AsIfReal.Math64.Acos
+import AsIfReal.Math64.Atanpi
+import AsIfReal.Math64.Asinpi
+import AsIfReal.Math64.Acospi
 import AsIfReal.Math64.Sin
 import AsIfReal.Math64.Cos
 import AsIfReal.Math64.Sinpi
+import AsIfReal.Math64.Tan
+import AsIfReal.Math64.Tanpi
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Rsqrt
 import AsIfReal.Math64.Fmod
@@ -20,6 +32,17 @@ One statement for each function of one binary64 word, for all 2⁶⁴ words. The
 chain of `if`s, so no word can be left out. It follows from the theorems of each function, and adds
 no fact about the programs: the limits of those theorems hold here too. No bound on the number of
 steps is proved.
+
+To read a statement, `OnWords f A B R` says that `f` gives the word `A` for `+inf`, `B` for `-inf`,
+`nan` for every NaN, and for each finite word `x` a word `y` with `R x y`. The other names are
+
+* `real64 x`: the real number of a finite word, and `mag x`: the word without its sign bit;
+* `Nearest64 v y`: `y` is the rounding of the real number `v ≥ 0` to nearest, ties to even;
+* `Rounds64 v y`: the same for `v ≠ 0` of both signs. The word `y` has the sign of `v`, also when it
+  is a zero, and no word has this property for `v = 0`.
+
+Functions like `Real.arcsin` and `Real.log` have a value outside of their domain too. So every
+statement names the numbers outside of the domain, and they give `nan`.
 -/
 
 namespace AsIfReal.Math64.Total
@@ -161,7 +184,7 @@ theorem cosh_total : OnWords as_if_cosh_cr inf inf fun x y => Rounds64 (Real.cos
   · obtain ⟨n, y, r, e⟩ := cosh_correct (x := x) h
     exact ⟨y, r, n, e⟩
 
-/-! `sin`, `cos`, `sinpi`, `cospi`: the NaN for infinities and NaNs -/
+/-! `sin`, `cos`, `tan`, `sinpi`, `cospi`, `tanpi`: the NaN for infinities and NaNs -/
 
 theorem waves {f : ℕ → W64 → Option W64} {R : W64 → W64 → Prop}
     (s : ∀ fuel {x : W64}, ¬ Float64.finite x → f fuel x = some nan)
@@ -193,6 +216,40 @@ theorem cospi_total : OnWords as_if_cospi_cr nan nan fun x y =>
   refine waves (fun n _ h => cospi_special n h) fun x h => ?_
   obtain ⟨n, y, a, b, e⟩ := cospi_correct h
   exact ⟨y, by split_ifs with c; exacts [a c, b c], n, e⟩
+
+theorem tan_total : OnWords as_if_tan_cr nan nan (Odd0 Real.tan) := by
+  refine waves (fun n _ h => tan_special n h) fun x h => ?_
+  by_cases z : real64 x = 0
+  · exact ⟨x, by unfold Odd0; rw [ite_eq_left ((Fmod.real64_eq_zero x).mp z)],
+      always fun n => tan_zeros n z⟩
+  · obtain ⟨n, y, r, e⟩ := tan_correct h z
+    exact ⟨y, odd0 z r, n, e⟩
+
+open Classical in
+/-- An integer gives a zero, with the sign of `x` if it is even and the other sign if it is odd.
+Halfway between two integers is a pole. It gives `+inf` after an even integer, and `-inf` after an
+odd one. -/
+theorem tanpi_total : OnWords as_if_tanpi_cr nan nan fun x y =>
+    if real64 x = ⌊real64 x⌋ then
+      y = if x.toNat < 2^63 ↔ ⌊real64 x⌋ % 2 = 0 then 0#64 else 0x8000000000000000#64
+    else if real64 x = ⌊real64 x⌋ + 1/2 then y = if ⌊real64 x⌋ % 2 = 0 then inf else minf
+    else Rounds64 (Real.tan (Real.pi * real64 x)) y := by
+  refine waves (fun n _ h => tanpi_special n h) fun x h => ?_
+  by_cases z : real64 x = ⌊real64 x⌋
+  · exact ⟨_, by rw [ite_eq_left z], always fun n => tanpi_zeros n h z⟩
+  by_cases p : real64 x = ⌊real64 x⌋ + 1/2
+  · exact ⟨_, by rw [ite_eq_right z, ite_eq_left p], always fun n => tanpi_poles n h p⟩
+  · obtain ⟨n, y, r, e⟩ := tanpi_correct h fun j e => by
+      rcases Int.emod_two_eq_zero_or_one j with m | m
+      · have k : (j:ℝ) = 2*((j/2 : ℤ) : ℝ) := by exact_mod_cast (show j = 2*(j/2) by omega)
+        have v : real64 x = ((j/2 : ℤ) : ℝ) := by linarith
+        exact z (by rw [v, Int.floor_intCast])
+      · have k : (j:ℝ) = 2*((j/2 : ℤ) : ℝ) + 1 := by
+          exact_mod_cast (show j = 2*(j/2) + 1 by omega)
+        have v : real64 x = ((j/2 : ℤ) : ℝ) + 1/2 := by linarith
+        have f : ⌊real64 x⌋ = j/2 := Int.floor_eq_iff.mpr ⟨by linarith, by linarith⟩
+        exact p (by rw [f]; exact v)
+    exact ⟨y, by rw [ite_eq_right z, ite_eq_right p]; exact r, n, e⟩
 
 /-! `log`, `log2`, `log10` -/
 
@@ -330,6 +387,247 @@ theorem rsqrt_total : OnWords (fun _ x => some (as_if_rsqrt_cr x)) 0#64 nan fun 
       · unfold mag at this; omega
       · omega
 
+/-! `log1p`, and the inverse functions: a number outside of the domain gives the NaN -/
+
+theorem real64_mone : real64 mone = -1 := by
+  rw [show mone = dneg one by decide, real64_dneg, LogRound.real64_one]
+
+/-- Only two words stand for 1 and -1. -/
+theorem ones {x : W64} (h : |real64 x| = 1) : x = one ∨ x = mone := by
+  have a := (real64_code x).1
+  have o := LogRound.real64_one
+  rw [real64_pos (by decide)] at o
+  rw [h, ← o] at a
+  have a := Nat.le_antisymm (point_le_iff.mp a.le) (point_le_iff.mp a.ge)
+  have a : mag x = 0x3ff0000000000000 := a.symm
+  have xl := x.isLt
+  rcases Nat.lt_or_ge x.toNat (2^63) with p | n
+  · exact .inl (BitVec.eq_of_toNat_eq (by
+      rw [show one.toNat = 0x3ff0000000000000 from rfl]; unfold mag at a; omega))
+  · exact .inr (BitVec.eq_of_toNat_eq (by
+      rw [show mone.toNat = 0xbff0000000000000 from rfl]; unfold mag at a; omega))
+
+theorem not_zero {x : W64} (h : real64 x ≠ 0) : ¬ mag x = 0 := mt (Fmod.real64_eq_zero x).mpr h
+
+theorem outside {x : W64} (h : 0x7ff0000000000000 ≤ mag x) : ¬ Float64.finite x :=
+  fun (k : mag x < 0x7ff0000000000000) => by omega
+
+/-- `-inf` for -1, and the NaN below it. -/
+theorem log1p_total : OnWords as_if_log1p_cr inf nan fun x y =>
+    if mag x = 0 then y = x else if x = mone then y = minf else if real64 x < -1 then y = nan
+    else Rounds64 (Real.log (1 + real64 x)) y := by
+  have low (x : W64) (z : mag x ≠ 0) (i : x ≠ inf) (m : x ≠ mone)
+      (h : ¬ (Float64.finite x ∧ -1 < real64 x)) : Ends (as_if_log1p_cr · x) nan := by
+    rcases log1p_every x with ⟨c, -⟩ | ⟨a, -, b, -⟩ | ⟨c, -⟩ | ⟨c, -⟩ | ⟨-, e⟩
+    · exact absurd c z
+    · exact absurd ⟨a, b⟩ h
+    · exact absurd c i
+    · exact absurd c m
+    · exact always e
+  refine total (fun x h => low x (by omega) ?_ ?_ fun c => outside h.le c.1) ?_
+    (low minf (by decide) (by decide) (by decide) fun c => outside (by decide) c.1) fun x h => ?_
+  · rintro rfl; exact absurd h (by decide)
+  · rintro rfl; exact absurd h (by decide)
+  · rcases log1p_every inf with ⟨c, -⟩ | ⟨c, -⟩ | ⟨-, e⟩ | ⟨c, -⟩ | ⟨c | c | ⟨c, -⟩, -⟩
+    · exact absurd c (by decide)
+    · exact absurd c (outside (by decide))
+    · exact always e
+    · exact absurd c (by decide)
+    · exact absurd c (by unfold Float64.isNaN; decide)
+    · exact absurd c (by decide)
+    · exact absurd c (outside (by decide))
+  · by_cases z : real64 x = 0
+    · have m := (Fmod.real64_eq_zero x).mp z
+      refine ⟨x, by rw [ite_eq_left m], ?_⟩
+      rcases log1p_every x with ⟨-, e⟩ | ⟨-, c, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨c | rfl | ⟨-, c⟩, -⟩
+      · exact always e
+      · exact absurd z c
+      · exact absurd m (by decide)
+      · exact absurd m (by decide)
+      · have c : 0x7ff0000000000000 < x.toNat % 2^63 := c
+        omega
+      · exact absurd m (by decide)
+      · rw [z] at c; norm_num at c
+    by_cases m : x = mone
+    · subst m
+      refine ⟨minf, by rw [ite_eq_right (not_zero z), ite_eq_left rfl], always fun _ => rfl⟩
+    by_cases l : real64 x < -1
+    · exact ⟨nan, by rw [ite_eq_right (not_zero z), ite_eq_right m, ite_eq_left l],
+        low x (not_zero z) (by rintro rfl; exact absurd h (outside (by decide))) m
+          fun c => absurd c.2 l.not_gt⟩
+    · have g : -1 < real64 x := lt_of_le_of_ne (not_lt.mp l) fun e => by
+        rcases ones (x := x) (by rw [← e]; norm_num) with rfl | rfl
+        · rw [LogRound.real64_one] at e; norm_num at e
+        · exact m rfl
+      obtain ⟨n, y, r, e⟩ := log1p_correct h z g
+      exact ⟨y, by rw [ite_eq_right (not_zero z), ite_eq_right m, ite_eq_right l]; exact r, n, e⟩
+
+theorem asinh_total : OnWords as_if_asinh_cr inf minf (Odd0 Real.arsinh) := by
+  refine total (fun x h => always fun n => (asinh_special n (outside h.le)).trans ?_)
+    (always fun n => asinh_special n (outside (by decide)))
+    (always fun n => asinh_special n (outside (by decide))) fun x h => ?_
+  · rw [ite_eq_right (show ¬ x.toNat % 2^63 = 0x7ff0000000000000 from fun e => by
+      unfold mag at h; omega)]
+  by_cases z : real64 x = 0
+  · exact ⟨x, by unfold Odd0; rw [ite_eq_left ((Fmod.real64_eq_zero x).mp z)],
+      always fun n => asinh_zeros n z⟩
+  · obtain ⟨n, y, r, e⟩ := asinh_correct h z
+    exact ⟨y, odd0 z r, n, e⟩
+
+theorem acosh_total : OnWords as_if_acosh_cr inf nan fun x y =>
+    if x = one then y = 0#64 else if real64 x < 1 then y = nan
+    else Rounds64 (Real.arcosh (real64 x)) y := by
+  have low (x : W64) (o : x ≠ one) (i : x ≠ inf) (h : ¬ (Float64.finite x ∧ 1 < real64 x)) :
+      Ends (as_if_acosh_cr · x) nan :=
+    always fun n => (acosh_special n h).trans (by rw [ite_eq_right o, ite_eq_right i])
+  refine total (fun x h => low x ?_ ?_ fun c => outside h.le c.1)
+    (always fun n => acosh_special n fun c => outside (by decide) c.1)
+    (low minf (by decide) (by decide) fun c => outside (by decide) c.1) fun x h => ?_
+  · rintro rfl; exact absurd h (by decide)
+  · rintro rfl; exact absurd h (by decide)
+  by_cases o : x = one
+  · subst o
+    exact ⟨0#64, by rw [ite_eq_left rfl], always fun n =>
+      acosh_special n fun c => absurd c.2 (by rw [LogRound.real64_one]; exact lt_irrefl _)⟩
+  by_cases l : real64 x < 1
+  · exact ⟨nan, by rw [ite_eq_right o, ite_eq_left l],
+      low x o (by rintro rfl; exact absurd h (outside (by decide))) fun c => absurd c.2 l.not_gt⟩
+  · have g : 1 < real64 x := lt_of_le_of_ne (not_lt.mp l) fun e => by
+      rcases ones (x := x) (by rw [← e]; norm_num) with rfl | rfl
+      · exact o rfl
+      · rw [real64_mone] at e; norm_num at e
+    obtain ⟨n, y, r, e⟩ := acosh_correct h g
+    exact ⟨y, by rw [ite_eq_right o, ite_eq_right l]; exact r, n, e⟩
+
+theorem atanh_total : OnWords as_if_atanh_cr nan nan fun x y =>
+    if mag x = 0 then y = x else if x = one then y = inf else if x = mone then y = minf
+    else if 1 < |real64 x| then y = nan else Rounds64 (Real.artanh (real64 x)) y := by
+  have low (x : W64) (o : x ≠ one) (m : x ≠ mone) (h : ¬ (Float64.finite x ∧ |real64 x| < 1)) :
+      Ends (as_if_atanh_cr · x) nan :=
+    always fun n => (atanh_special n h).trans (by rw [ite_eq_right o, ite_eq_right m])
+  refine total (fun x h => low x ?_ ?_ fun c => outside h.le c.1)
+    (low inf (by decide) (by decide) fun c => outside (by decide) c.1)
+    (low minf (by decide) (by decide) fun c => outside (by decide) c.1) fun x h => ?_
+  · rintro rfl; exact absurd h (by decide)
+  · rintro rfl; exact absurd h (by decide)
+  by_cases z : real64 x = 0
+  · exact ⟨x, by rw [ite_eq_left ((Fmod.real64_eq_zero x).mp z)], always fun n => atanh_zeros n z⟩
+  by_cases o : x = one
+  · subst o
+    exact ⟨inf, by rw [ite_eq_right (not_zero z), ite_eq_left rfl], always fun n =>
+      atanh_special n fun c => absurd c.2 (by rw [LogRound.real64_one]; norm_num)⟩
+  by_cases m : x = mone
+  · subst m
+    exact ⟨minf, by rw [ite_eq_right (not_zero z), ite_eq_right o, ite_eq_left rfl],
+      always fun n => atanh_special n fun c => absurd c.2 (by rw [real64_mone]; norm_num)⟩
+  by_cases l : 1 < |real64 x|
+  · exact ⟨nan, by rw [ite_eq_right (not_zero z), ite_eq_right o, ite_eq_right m, ite_eq_left l],
+      low x o m fun c => absurd c.2 l.not_gt⟩
+  · have g : |real64 x| < 1 := lt_of_le_of_ne (not_lt.mp l) fun e =>
+      (ones e).elim o m
+    obtain ⟨n, y, r, e⟩ := atanh_correct h z g
+    exact ⟨y, by
+      rw [ite_eq_right (not_zero z), ite_eq_right o, ite_eq_right m, ite_eq_right l]; exact r, n, e⟩
+
+/-- The infinities give the roundings of `π/2` and `-π/2`. -/
+theorem atan_total :
+    OnWords as_if_atan_cr 0x3ff921fb54442d18#64 0xbff921fb54442d18#64 (Odd0 Real.arctan) ∧
+      Rounds64 (Real.pi/2) 0x3ff921fb54442d18#64 ∧
+      Rounds64 (-(Real.pi/2)) 0xbff921fb54442d18#64 := by
+  refine ⟨total (fun x h => always fun n => (atan_special n (outside h.le)).trans ?_)
+    (always fun n => (atan_infinite n).1) (always fun n => (atan_infinite n).2.1) fun x h => ?_,
+    (atan_infinite 0).2.2⟩
+  · rw [ite_eq_right (by rintro rfl; exact absurd h (by decide)),
+      ite_eq_right (by rintro rfl; exact absurd h (by decide))]
+  by_cases z : real64 x = 0
+  · exact ⟨x, by unfold Odd0; rw [ite_eq_left ((Fmod.real64_eq_zero x).mp z)],
+      always fun n => atan_zeros n z⟩
+  · obtain ⟨n, y, r, e⟩ := atan_correct h z
+    exact ⟨y, odd0 z r, n, e⟩
+
+/-- The infinities give 1/2 and -1/2. -/
+theorem atanpi_total : OnWords as_if_atanpi_cr 0x3fe0000000000000#64 0xbfe0000000000000#64
+    (Odd0 fun v => Real.arctan v / Real.pi) :=
+  fives (g := fun v => Real.arctan v / Real.pi) atanpi_every
+
+/-- What `asin` and `asinpi` share. -/
+theorem arcsines {f : ℕ → W64 → Option W64} {g : ℝ → ℝ}
+    (s : ∀ fuel x, ¬ (Float64.finite x ∧ |real64 x| ≤ 1) → f fuel x = some nan)
+    (o : ∀ fuel x, real64 x = 0 → f fuel x = some x)
+    (c : ∀ x, Float64.finite x → real64 x ≠ 0 → |real64 x| ≤ 1 →
+      ∃ y, Rounds64 (g (real64 x)) y ∧ Ends (f · x) y) :
+    OnWords f nan nan fun x y => if mag x = 0 then y = x else if 1 < |real64 x| then y = nan
+      else Rounds64 (g (real64 x)) y := by
+  refine waves (fun n x h => s n x fun c => h c.1) fun x h => ?_
+  by_cases z : real64 x = 0
+  · exact ⟨x, by rw [ite_eq_left ((Fmod.real64_eq_zero x).mp z)], always fun n => o n x z⟩
+  by_cases l : 1 < |real64 x|
+  · exact ⟨nan, by rw [ite_eq_right (not_zero z), ite_eq_left l],
+      always fun n => s n x fun c => absurd c.2 (not_le.mpr l)⟩
+  · obtain ⟨y, r, e⟩ := c x h z (not_lt.mp l)
+    exact ⟨y, by rw [ite_eq_right (not_zero z), ite_eq_right l]; exact r, e⟩
+
+theorem asin_total : OnWords as_if_asin_cr nan nan fun x y =>
+    if mag x = 0 then y = x else if 1 < |real64 x| then y = nan
+    else Rounds64 (Real.arcsin (real64 x)) y :=
+  arcsines (fun n _ h => asin_special n h) (fun n _ z => asin_zeros n z) fun _ f z h =>
+    let ⟨n, y, r, e⟩ := asin_correct f z h; ⟨y, r, n, e⟩
+
+theorem asinpi_total : OnWords as_if_asinpi_cr nan nan fun x y =>
+    if mag x = 0 then y = x else if 1 < |real64 x| then y = nan
+    else Rounds64 (Real.arcsin (real64 x) / Real.pi) y := by
+  refine arcsines (g := fun v => Real.arcsin v / Real.pi) (fun n x h => ?_) (fun n x z => ?_)
+    fun _ _ z h => asinpi_correct h z
+  · rcases asinpi_every x with ⟨z, -⟩ | ⟨f, -, l, -⟩ | ⟨-, e⟩
+    · refine absurd ⟨show x.toNat % 2^63 < 0x7ff0000000000000 by omega, ?_⟩ h
+      rw [(Fmod.real64_eq_zero x).mpr z, abs_zero]
+      exact zero_le_one
+    · exact absurd ⟨f, l⟩ h
+    · exact e n
+  · rcases asinpi_every x with ⟨-, e⟩ | ⟨-, c, -⟩ | ⟨c | c, -⟩
+    · exact e n
+    · exact absurd z c
+    · have := (Fmod.real64_eq_zero x).mp z
+      exact absurd (show x.toNat % 2^63 < 0x7ff0000000000000 by omega) c
+    · rw [z, abs_zero] at c; exact absurd c (not_lt.mpr zero_le_one)
+
+/-- What `acos` and `acospi` share. -/
+theorem arccosines {f : ℕ → W64 → Option W64} {g : ℝ → ℝ}
+    (s : ∀ fuel x, ¬ (Float64.finite x ∧ |real64 x| ≤ 1) → f fuel x = some nan)
+    (o : ∀ fuel, f fuel one = some 0#64)
+    (c : ∀ x, |real64 x| ≤ 1 → real64 x ≠ 1 → ∃ y, Rounds64 (g (real64 x)) y ∧ Ends (f · x) y) :
+    OnWords f nan nan fun x y => if x = one then y = 0#64 else if 1 < |real64 x| then y = nan
+      else Rounds64 (g (real64 x)) y := by
+  refine waves (fun n x h => s n x fun c => h c.1) fun x h => ?_
+  by_cases z : x = one
+  · subst z; exact ⟨0#64, by rw [ite_eq_left rfl], always o⟩
+  by_cases l : 1 < |real64 x|
+  · exact ⟨nan, by rw [ite_eq_right z, ite_eq_left l],
+      always fun n => s n x fun c => absurd c.2 (not_le.mpr l)⟩
+  · obtain ⟨y, r, e⟩ := c x (not_lt.mp l) fun e => by
+      rcases ones (x := x) (by rw [e, abs_one]) with rfl | rfl
+      · exact z rfl
+      · rw [real64_mone] at e; norm_num at e
+    exact ⟨y, by rw [ite_eq_right z, ite_eq_right l]; exact r, e⟩
+
+theorem acos_total : OnWords as_if_acos_cr nan nan fun x y =>
+    if x = one then y = 0#64 else if 1 < |real64 x| then y = nan
+    else Rounds64 (Real.arccos (real64 x)) y :=
+  arccosines (fun n _ h => acos_special n h) (fun n => (acos_one n).1) fun _ h z =>
+    let ⟨n, y, r, e⟩ := acos_correct h z; ⟨y, r, n, e⟩
+
+theorem acospi_total : OnWords as_if_acospi_cr nan nan fun x y =>
+    if x = one then y = 0#64 else if 1 < |real64 x| then y = nan
+    else Rounds64 (Real.arccos (real64 x) / Real.pi) y := by
+  refine arccosines (g := fun v => Real.arccos v / Real.pi) (fun n x h => ?_) (fun n => ?_)
+    fun _ h z => acospi_correct h z
+  · rcases acospi_every x with ⟨rfl, -⟩ | ⟨f, -, l, -⟩ | ⟨-, e⟩
+    · refine absurd ⟨show mag one < 0x7ff0000000000000 by decide, ?_⟩ h
+      rw [LogRound.real64_one, abs_one]
+    · exact absurd ⟨f, l⟩ h
+    · exact e n
+  · rfl
+
 /-- The specification is not empty: `e^(-inf) - 1` is -1 and not -inf. -/
 example : ¬ OnWords as_if_expm1_cr inf minf (Odd0 fun v => Real.exp v - 1) := by
   intro h
@@ -337,5 +635,20 @@ example : ¬ OnWords as_if_expm1_cr inf minf (Odd0 fun v => Real.exp v - 1) := b
   obtain ⟨z, b, q⟩ := expm1_total minf
   rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left rfl] at p q
   exact absurd (p.symm.trans ((a.one b).trans q)) (by decide)
+
+/-- The clause for the domain is needed: in Mathlib `arcsin 2` is `π/2`, and `asin 2` is a NaN. -/
+example : ¬ OnWords as_if_asin_cr nan nan (Odd0 Real.arcsin) := by
+  intro h
+  obtain ⟨y, a, p⟩ := h 0x4000000000000000#64
+  rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), Odd0,
+    ite_eq_right (by decide)] at p
+  have e := a.one (always fun n => asin_special n fun c => absurd c.2 ?_)
+  · rw [e] at p
+    rcases p.2 with ⟨-, n⟩ | ⟨-, n, -⟩
+    · exact absurd n.1 (by decide)
+    · exact absurd n (by decide)
+  · obtain ⟨-, two⟩ := real64_power (w := 0x4000000000000000#64) (b := 1024) (by decide)
+      (by norm_num) (by norm_num)
+    rw [two]; norm_num
 
 end AsIfReal.Math64.Total

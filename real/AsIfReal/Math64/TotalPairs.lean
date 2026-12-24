@@ -6,11 +6,26 @@ import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Powf
 import AsIfReal.Math64.Atan2f
+import AsIfReal.Math64.Pow
+import AsIfReal.Math64.Atan2
 
 /-!
 One statement for each function of two or three words, for all of them, as a chain of `if`s: `fmod`,
-`fma`, `hypot`, `fmodf`, `fmaf`, `hypotf`, `powf` and `atan2f`. It follows from the theorems of each
-function, and adds no fact about the programs: the limits of those theorems hold here too.
+`fma`, `hypot`, `pow`, `atan2`, `fmodf`, `fmaf`, `hypotf`, `powf` and `atan2f`. It follows from the
+theorems of each function, and adds no fact about the programs: the limits of those theorems hold
+here too. No bound on the number of steps of `pow`, `atan2`, `powf` and `atan2f` is proved.
+
+The names from other files that the statements use:
+
+* `real64 x`, `real x`: the real number of a finite word.
+* `Nearest64 v r`: `r` is the rounding of the real number `v ≥ 0` to nearest, ties to even.
+* `Rounds64 v r`: the same for `v ≠ 0` of both signs. The word `r` has the sign of `v`, also when it
+  is a zero, and no word has this property for `v = 0`.
+* `IsOdd64 y`: `y` is a finite odd integer.
+* `isNeg x`: the sign bit of `x`, also of a zero, and `withSign y c`: `c` with the sign bit of `y`.
+* `x.toNat % 2^63`: the word without its sign bit, and `x.msb` is the sign bit.
+
+`Nearest32`, `Rounds32`, `IsOdd`, `neg` and `withSign` are the same for binary32.
 -/
 
 namespace AsIfReal.Math64.TotalPairs
@@ -26,6 +41,9 @@ abbrev NaN (x : W64) : Prop := 0x7ff0000000000000 < x.toNat % 2^63
 abbrev Inf (x : W64) : Prop := x.toNat % 2^63 = 0x7ff0000000000000
 abbrev Zero (x : W64) : Prop := x.toNat % 2^63 = 0
 abbrev Fin (x : W64) : Prop := x.toNat % 2^63 < 0x7ff0000000000000
+
+/-- For every large enough number of steps the result is `r`. -/
+def Ends {α : Type} (f : ℕ → Option α) (r : α) : Prop := ∃ n, ∀ fuel ≥ n, f fuel = some r
 
 theorem fmod_total (x y : W64) : let r := as_if_fmod_cr x y
     if NaN x ∨ NaN y ∨ Inf x ∨ Zero y then r = nan
@@ -103,6 +121,65 @@ theorem hypot_total (x y : W64) : let r := as_if_hypot_cr x y
     · exact s.trans (ite_eq_left c)
     · exact s.trans (ite_eq_right c)
     · omega
+
+/-- The first two cases are the numbers with a power. The last one is F.10.4.4 of C11, in one
+expression: a zero or an infinity, and it is an infinity for `|x| > 1` with `y > 0` and for
+`|x| < 1` with `y < 0`. -/
+theorem pow_total (x y : W64) : ∃ r, Ends (as_if_pow_cr · x y) r ∧
+    if Fin x ∧ Fin y ∧ 0 < real64 x then Nearest64 (real64 x ^ real64 y) r
+    else if Fin x ∧ Fin y ∧ real64 x < 0 ∧ ∃ n : ℤ, real64 y = n then
+      ∃ n : ℤ, real64 y = n ∧ Rounds64 (real64 x ^ n) r
+    else r = if Zero y ∨ x = 0x3ff0000000000000#64 then 0x3ff0000000000000#64
+      else if NaN x ∨ NaN y then nan
+      else if Fin x ∧ real64 x < 0 ∧ Fin y then nan
+      else if x.toNat % 2^63 = 0x3ff0000000000000 then 0x3ff0000000000000#64
+      else (if 2^63 ≤ x.toNat ∧ IsOdd64 y then 0x8000000000000000#64 else 0#64) |||
+        (if 0x3ff0000000000000 < x.toNat % 2^63 ↔ y.toNat < 2^63 then inf else 0#64) := by
+  by_cases c : Fin x ∧ Fin y ∧ 0 < real64 x
+  · obtain ⟨r, h, e⟩ := pow_correct c.1 c.2.1 c.2.2
+    exact ⟨r, e, by rw [ite_eq_left c]; exact h⟩
+  by_cases d : Fin x ∧ Fin y ∧ real64 x < 0 ∧ ∃ n : ℤ, real64 y = n
+  · obtain ⟨n, hn⟩ := d.2.2.2
+    obtain ⟨r, h, e⟩ := pow_negative d.1 d.2.1 d.2.2.1 hn
+    exact ⟨r, e, by rw [ite_eq_right c, ite_eq_left d]; exact ⟨n, hn, h⟩⟩
+  · refine ⟨_, ⟨0, fun n _ => pow_special n ?_⟩, by rw [ite_eq_right c, ite_eq_right d]; congr!⟩
+    rintro ⟨a, b, p | p⟩
+    · exact c ⟨a, b, p⟩
+    · exact d ⟨a, b, p⟩
+
+open SineSign Atan2Word in
+/-- The angle of the point `(x, y)`. The constants are the roundings of `π`, `π/2`, `π/4` and
+`3π/4`. -/
+theorem atan2_total (y x : W64) : ∃ r, Ends (as_if_atan2_cr · y x) r ∧
+    if NaN y ∨ NaN x then r = nan
+    else if Inf y ∧ Inf x then
+      ∃ c, Nearest64 (cond (isNeg x) (3*Real.pi/4) (Real.pi/4)) c ∧ r = withSign y c
+    else if Zero y ∨ Inf x then
+      ∃ c, Nearest64 (cond (isNeg x) Real.pi 0) c ∧ r = withSign y c
+    else if Inf y ∨ Zero x then ∃ c, Nearest64 (Real.pi/2) c ∧ r = withSign y c
+    else Fin y ∧ Fin x ∧ Rounds64 (Complex.arg ⟨real64 x, real64 y⟩) r := by
+  have z : Nearest64 0 0#64 := by
+    have := nearest_point (f := .binary64) (m := 0) (Nat.zero_le _)
+    rwa [point_zero] at this
+  by_cases a : NaN y ∨ NaN x
+  · exact ⟨_, ⟨0, fun n _ => atan2_nan n a⟩, by rw [ite_eq_left a]⟩
+  by_cases b : Inf y ∧ Inf x
+  · refine ⟨_, ⟨0, fun n _ => atan2_diagonal n b.1 b.2⟩, ?_⟩
+    rw [ite_eq_right a, ite_eq_left b]
+    exact ⟨_, by cases isNeg x; exacts [rounded_quarter_pi_64, rounded_three_quarters_pi_64], rfl⟩
+  by_cases c : Zero y ∨ Inf x
+  · refine ⟨_, ⟨0, fun n _ => atan2_axis n (by omega)⟩, ?_⟩
+    rw [ite_eq_right a, ite_eq_right b, ite_eq_left c]
+    exact ⟨_, by cases isNeg x; exacts [z, rounded_pi_64], rfl⟩
+  by_cases d : Inf y ∨ Zero x
+  · refine ⟨_, ⟨0, fun n _ => atan2_vertical n (by omega)⟩, ?_⟩
+    rw [ite_eq_right a, ite_eq_right b, ite_eq_right c, ite_eq_left d]
+    exact ⟨_, rounded_half_pi_64, rfl⟩
+  · have fy : Fin y := by omega
+    have fx : Fin x := by omega
+    obtain ⟨r, h, -, e⟩ := atan2_correct fy fx (mt (Fmod.real64_eq_zero y).mp (by omega))
+    exact ⟨r, e, by
+      rw [ite_eq_right a, ite_eq_right b, ite_eq_right c, ite_eq_right d]; exact ⟨fy, fx, h⟩⟩
 
 /-! binary32 -/
 
@@ -195,8 +272,6 @@ theorem hypotf_total (x y : W) : let r := as_if_hypotf_cr x y
     · exact s.trans (ite_eq_left c)
     · exact s.trans (ite_eq_right c)
     · omega
-
-def Ends (f : ℕ → Option W) (y : W) : Prop := ∃ n, ∀ fuel ≥ n, f fuel = some y
 
 /-- The last case is F.10.4.4 of C11, in one expression. -/
 theorem powf_total (x y : W) : ∃ r, Ends (as_if_powf_cr · x y) r ∧
