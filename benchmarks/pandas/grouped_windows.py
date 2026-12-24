@@ -41,7 +41,8 @@ def get_window_bounds(
         kind not in GROUPED
         or self.indexer_kwargs
         or step is not None
-        or not isinstance(window, (int, np.signedinteger))
+        # A narrow integer can overflow in the old function, and then that raises
+        or not isinstance(window, (int, np.int64))
         or (kind is objects.VariableWindowIndexer and self.index_array is None)
         # A category without rows raises an IndexError in the old function
         or len(sizes) == 0
@@ -66,10 +67,14 @@ def get_window_bounds(
             )
             for start, stop in zip(starts.tolist(), stops.tolist(), strict=True)
         ]
+        start, end = (np.concatenate(side) for side in zip(*parts, strict=True))
+        if end.min() < 0:
+            # Times more than 2**63 units apart overflow in pandas' loop. Its end of -1
+            # then means the end of the group in the old function.
+            used["overflow"] += 1
+            return old_bounds(self, num_values, min_periods, center, closed, step)
         first = np.repeat(starts, sizes)
-        bounds = tuple(
-            np.concatenate(side) + first for side in zip(*parts, strict=True)
-        )
+        bounds = start + first, end + first
     # For the next column. The bounds do not depend on the other two arguments: no indexer in
     # GROUPED reads min_periods, and num_values is not used because groups have their own sizes.
     self._kept = (center, closed, step), bounds

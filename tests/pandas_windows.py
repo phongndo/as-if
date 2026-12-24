@@ -11,6 +11,7 @@ cause. --defects plants an error at a time in the new functions, and each must b
 import argparse
 import collections
 import importlib.util
+import itertools
 import random
 import subprocess
 import sys
@@ -90,18 +91,25 @@ def times(g, r, k):
             rows = np.flatnonzero(k == u)
             falls = how == "down" or (how == "within" and r.random() < 0.1)
             t[rows] = np.sort(t[rows])[:: -1 if falls else 1]
+    unit = r.choice(["s", "ms", "us", "ns"])
+    if r.random() < 0.1:  # some rows 300 years earlier, too far for int64 nanoseconds
+        unit, early = "ns", g.random(n) < r.choice([0.05, 0.3])
+        t = np.where(early, t - 300 * 365 * 86400, t)
+        for u in np.unique(k) if how in ("within", "down") else ():
+            rows = np.flatnonzero(k == u)
+            t[rows] = np.sort(t[rows])[:: -1 if how == "down" else 1]
     when = pd.Series(pd.Timestamp("2021-03-20") + pd.to_timedelta(t, unit="s"))
-    when = when.dt.as_unit(r.choice(["s", "ms", "us", "ns"]))
+    when = when.dt.as_unit(unit)
     if how == "nat" and n:
         when.iloc[r.randrange(n)] = pd.NaT
     if r.random() < 0.2:
         zone = r.choice(["Europe/Berlin", "US/Pacific", "UTC"])
         return when.dt.tz_localize("UTC").dt.tz_convert(zone)
-    return when - pd.Timestamp("2021-01-01") if r.random() < 0.1 else when
+    return when - pd.Timestamp("1900-01-01") if r.random() < 0.1 else when
 
 
 def table(g, r):
-    n = r.choice([0, 1, 2, 5, 12, 30, 30, 80])
+    n = r.choice([0, 1, 2, 5, 12, 30, 30, 80, 200])
     k, key = keys(g, r, n)
     when = times(g, r, k)
     d = pd.DataFrame(
@@ -165,15 +173,20 @@ def windows(r, d, kind):
     ahead = FixedForwardWindowIndexer(window_size=r.choice([0, 1, 3]))
     window = r.choice(
         [
-            *(0, 1, 2, 3, 3, 7, 7, 50, 2**62),
+            *(0, 1, 2, 3, 3, 7, 7, 50, 2**62, np.int64(3), np.int8(3)),
             *("3D", "3D", "7h", "1s", pd.Timedelta("36h"), pd.offsets.Day(2)),
             *(ahead, Mine(window_size=2), days),
             *(["2ME", -1] if r.random() < 0.1 else [3, "5D"]),
         ]
     )
     periods = r.choice([None, None, 0, 1, 2, 3])
-    if isinstance(window, int) and periods and periods > window and r.random() < 0.95:
-        periods = min(window, 1)
+    if (
+        isinstance(window, (int, np.integer))
+        and periods
+        and periods > window
+        and r.random() < 0.95
+    ):
+        periods = min(int(window), 1)
     options = {
         "window": window,
         "min_periods": periods,
@@ -239,6 +252,21 @@ def a_call(seed):
     return (seed, by, columns, what, options, answer, first, kind, len(d)), go
 
 
+def fixed_calls():
+    """Calls that random ones make too rarely. Two times are too far apart for int64
+    nanoseconds, and 200 rows are too many for a centered window of type int8."""
+    when = pd.to_datetime(["1900-01-01", "2262-01-01"] * 2).as_unit("ns")
+    far = pd.DataFrame({"k": [0, 0, 1, 1], "t": when, "x": [1.0, 2.0, 3.0, 4.0]})
+    for closed in ("left", "neither"):
+        o = far.groupby("k").rolling("1D", on="t", closed=closed)["x"]
+        for name in ("sum", "count", "max"):
+            yield ("far", closed, name), getattr(o, name)
+    long = pd.DataFrame({"k": 0, "x": np.arange(200.0)})
+    for kind in (np.int8, np.int16, np.int64):
+        o = long.groupby("k").rolling(kind(3), center=True)["x"]
+        yield ("window", kind.__name__), o.sum
+
+
 def error(e):
     return None if e is None else (type(e).__name__, str(e), error(e.__cause__))
 
@@ -302,7 +330,9 @@ DEFECTS = (
     ("ewm", "bounds = starts, stops\n", "bounds = starts * 0, stops\n"),
     ("order of rows", "self.index_array.take(np.concatenate(list(groups)))", "self.index_array"),
     ("sorted rows", "index = self.index_array.take(np.concatenate(list(groups)))", "index = self.index_array.take(np.sort(np.concatenate(list(groups))))"),
-    ("start of the group", "np.concatenate(side) + first for", "np.concatenate(side) for"),
+    ("start of the group", "bounds = start + first, end + first", "bounds = start, end"),
+    ("times far apart", "if end.min() < 0:", "if False:"),
+    ("narrow window", "(int, np.int64)", "(int, np.signedinteger)"),
     ("closed times", "min_periods, center, closed, index[start:stop]", 'min_periods, center, "right", index[start:stop]'),
     ("centered times", "min_periods, center, closed, index[start:stop]", "min_periods, False, closed, index[start:stop]"),
     ("any group", "np.isin(falls, rises).any()", "np.isin(falls, rises).all()"),
@@ -324,8 +354,8 @@ def load(path):
 
 def compare(module, seed, count, show=3):
     differ, kinds = 0, collections.Counter()
-    for i in range(count):
-        what, call = a_call(seed * 10**7 + i)
+    random_calls = (a_call(seed * 10**7 + i) for i in range(count))
+    for what, call in itertools.chain(fixed_calls(), random_calls):
         module.off()
         want = outcome(call)
         module.on()
@@ -372,7 +402,9 @@ def main():
         sys.exit(defects(3000) > 0)
     module = load(a.module)
     differ, kinds = compare(module, a.seed, a.calls)
-    print(f"{a.calls} calls {kinds}, {differ} differ; paths {module.counts()}")
+    print(
+        f"{sum(map(kinds.get, ('fine', 'failed')))} calls {kinds}, {differ} differ; paths {module.counts()}"
+    )
     sys.exit(differ > 0)
 
 

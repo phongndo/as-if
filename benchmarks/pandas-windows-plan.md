@@ -1,7 +1,7 @@
 # Windows in each group in pandas: plan
 
 Written on 2026-12-23, before the runs. Exploratory screens on the same machine guided it and are not evidence.
-[What they changed](#what-the-screens-changed) is at the end.
+[What they changed](#what-the-screens-changed) is at the end, and [a repair after the first session](#a-repair-after-the-first-session).
 
 **Question.** For `groupby(...).rolling`, `expanding` and `ewm` pandas finds the bounds of the windows in a Python loop over the groups, and again for every column.
 [`grouped_windows.py`](pandas/grouped_windows.py) finds the bounds of all groups with a few operations on whole arrays, once for all columns. How much time does that save?
@@ -61,3 +61,18 @@ A run is one comparison with one seed, arm and session, so a comparison has 12 r
 1. **The upper edge.** The first version cut every window at both edges of its group. A window that is not centered never passes the upper edge, so that half is skipped for it.
 2. **The common shape.** The first list of tables had 500 x 252 as its only table of stocks. The search for keys showed that stocks are the most common use, so five years of days joined the list.
 3. **Fewer comparisons.** The first list had 104 and needed 26 parts. Only long comparisons with a large gain in the screens were removed. All that came near a loss are still here.
+
+## A repair after the first session
+
+Written on 2026-12-23, after one session on CPU 11 and before the one on CPU 14.
+
+An independent audit found two calls where the new functions gave another answer than pandas:
+
+- **Times in one group that lie more than 292 years apart**, in nanoseconds, with `closed="left"` or `"neither"`. The arithmetic of pandas' loop wraps, and an end becomes -1. pandas then takes the end of the group. The new code
+  took the position before the group, and `max` raised an error. Now such calls go to the old function.
+- **A window of type `int8`** with `center=True` and a group of 127 rows or more. pandas raises an `OverflowError`, and the new code returned numbers. Now only `int` and `int64` windows take the new code.
+
+The random test had not found them, because its times spanned 40 days and its windows were Python integers. It has both cases now, and two more planted errors.
+
+The session on CPU 11 timed the functions before this repair, so it does not count, and both sessions run again. Its lowest median was 0.986, no comparison blocked, and the largest gain was 22 times. The comparisons, seeds, limits and rules stay as they were.
+The repair adds one minimum over the ends of the windows of a time.
