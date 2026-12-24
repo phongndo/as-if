@@ -156,7 +156,7 @@
  
      n_positives = count_nonzero(y_true, axis=1)
      with np.errstate(divide="ignore", invalid="ignore"):
-@@ -1739,10 +1832,29 @@
+@@ -1739,10 +1832,31 @@
          cumulative_gains = discount.dot(ranked.T)
      else:
          discount_cumsum = np.cumsum(discount)
@@ -166,11 +166,13 @@
 -        ]
 +        cumulative_gains = None
 +        n_samples, n_labels = len(y_score), y_true.shape[1]
-+        # NumPy can add longer rows in pieces of the size of its buffer.
++        # NumPy can add longer rows in pieces of the size of its buffer. If the caller
++        # wants to know of underflows, the loop reports them.
 +        if (
 +            n_samples >= _MIN_RANKING_ROWS
 +            and n_labels <= np.getbufsize()
 +            and y_true.shape == y_score.shape
++            and np.geterr()["under"] == "ignore"
 +        ):
 +            with np.errstate(over="ignore", invalid="ignore"):
 +                cumulative_gains = np.concatenate(
@@ -190,7 +192,7 @@
          cumulative_gains = np.asarray(cumulative_gains)
      return cumulative_gains
  
-@@ -1795,6 +1907,29 @@
+@@ -1795,6 +1909,29 @@
      return (ranked * discount_sums).sum()
  
  

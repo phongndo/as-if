@@ -202,6 +202,10 @@ def odd(g):
         ("_dcg_sample_scores", signed),
     ):
         yield name, (gain, s), {}
+    # Gains so small that their products and quotients underflow
+    y = np.round(g.random(shape) * 4) * g.choice([5e-324, 1e-320, 1e-308, 1e-300])
+    for name in ("dcg_score", "ndcg_score", "_dcg_sample_scores"):
+        yield name, (y, s), {}
 
 
 def tables(count):
@@ -253,18 +257,26 @@ def grows(module):
     return peaks[1] > 1.5 * peaks[0]
 
 
+# What a caller can ask NumPy to do about overflow, underflow and the like
+ERRORS = (
+    *({}, {}, {}, {}, {}, {}, {"under": "warn"}, {"under": "raise"}),
+    *({"all": "warn"}, {"all": "raise"}, {"all": "ignore"}),
+)
+
+
 def compare(old, new, count, show=3):
     differ, seen = collections.Counter(), collections.Counter()
     size, old.next = new._ranking_blocks, 0
-    for block, buffer, (name, args, options) in tables(count):
+    for i, (block, buffer, (name, args, options)) in enumerate(tables(count)):
         new._ranking_blocks = size
         if block:
             new._ranking_blocks = lambda rows, labels, block=block: new.gen_batches(
                 rows, max(1, block // labels)
             )
         usual = np.setbufsize(buffer)
-        want = old.outcome(name, args, options)
-        found = outcome(getattr(new, name), *args, **options)
+        with np.errstate(**ERRORS[i % len(ERRORS)]):
+            want = old.outcome(name, args, options)
+            found = outcome(getattr(new, name), *args, **options)
         np.setbufsize(usual)
         seen[name] += 1
         seen["raised"] += want[0][0] != "value"
@@ -311,6 +323,7 @@ DEFECTS = (
     ('dcg: only NaN sent to the loop', 'or not np.isfinite(cumulative_gains).all()', 'or np.isnan(cumulative_gains).any()', 'both'),
     ('dcg: more labels than the buffer in the new way', 'and n_labels <= np.getbufsize()', 'and True', 'old'),
     ("dcg: the buffer's usual size instead of its size", 'and n_labels <= np.getbufsize()', 'and n_labels <= 8192', 'old'),
+    ('dcg: underflows not left to the loop', 'and np.geterr()["under"] == "ignore"', 'and True', 'both'),
     ('dcg: shapes not compared', 'and y_true.shape == y_score.shape', 'and True', 'both'),
 )  # fmt: skip
 

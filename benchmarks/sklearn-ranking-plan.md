@@ -62,3 +62,5 @@ It gained 3.39 to 3.51 and 2.03 to 2.05 times, in three runs each.
 7. **A square.** This came after the plan, from an independent audit, and before any session. Two of the metrics computed the number of relevant labels of **all** rows again for each block. That cost
    would grow with the square of the number of rows, and the largest table here has only a few blocks, so no comparison would have shown it. Now each block computes them for its own rows, and the test checks that the memory
    for a block does not depend on the table. Comparisons, limits and rules did not change.
+8. **Underflows.** From the same audit, and before any session. If the caller asks NumPy to warn or raise when a result underflows, the gain metrics could name another operation than the release. One more test, `np.geterr()`, sends those calls to
+   the old loop. Our test had only used NumPy's own settings. It now uses five others and gains that underflow, and plants one more error. Comparisons, limits and rules did not change.

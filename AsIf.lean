@@ -1308,6 +1308,7 @@ import AsIf.Optimizations.SharedCorrWords
 import AsIf.Optimizations.GroupWindows
 import AsIf.Optimizations.LinRec
 import AsIf.Optimizations.AccumulateLanes
+import AsIf.Optimizations.BlockRanking
 import AsIf.Optimizations.LineBatch
 import AsIf.Optimizations.StableArgsort
 import AsIf.Optimizations.RadixArgsort

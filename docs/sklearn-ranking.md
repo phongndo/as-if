@@ -21,6 +21,7 @@ The patch is faster from about 100 labels on. Those lines have limits: for the t
 All these numbers are from screens and one rehearsal on one machine, with one to three seeds, and not from official sessions.
 
 [Patch](../benchmarks/sklearn_ranking/ranking.patch) ·
+[Proof](../AsIf/Optimizations/BlockRanking.lean) ·
 [Tests](../tests/sklearn_ranking.py) ·
 [Plan](../benchmarks/sklearn-ranking-plan.md)
 
@@ -41,6 +42,7 @@ A block has at most 32,768 scores, so the temporary arrays for the scores do not
 - More labels than NumPy's buffer has values (8,192 unless a user changes it). NumPy before 2.3 adds a longer row in pieces of that size, and a sum of half precision still does so.
 - More than 2,047 labels in `label_ranking_average_precision_score`. SciPy 1.18 ranks in the type of the scores. In half precision it computes 2,048 + 1 - 1 for the highest rank of 2,048 labels, and gets 2,047.
 - A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes about 3% longer than before.
+- The two gain metrics, if the caller asked NumPy to report underflows (`np.errstate(under="warn")` or `"raise"`). NumPy ignores them by default.
 
 ## Equal bits
 
@@ -52,10 +54,10 @@ Sums are the difficulty, because the order of the additions decides the last bit
 
 `tests/sklearn_ranking.py` compares the type and the bytes of results, all warnings, and exceptions with their text, on random calls: dense and sparse labels, 13 types of scores, ties everywhere, nowhere and in single rows,
 weights, both signs of zero, sparse arrays with stored zeros and repeated labels, shapes that do not fit, gains that overflow, and small buffers. It runs with NumPy 2.5.5 and SciPy 1.18.1, and with the oldest that this scikit-learn allows, 1.26.3 and 1.12.0.
-`--defects` first demands that the patch itself shows no difference. Then it plants 29 errors, one at a time, and each must be found with the versions where it can show.
+`--defects` first demands that the patch itself shows no difference. Then it plants 30 errors, one at a time, and each must be found with the versions where it can show.
 
 **An independent audit** compared about 25,600 calls with each of two pairs of versions, NumPy 2.5.5 with SciPy 1.18.1 and NumPy 1.26.3 with SciPy 1.12.0, among them block edges, exact counts of relevant labels, other memory layouts, sparse arrays built by hand and small NumPy buffers. No value, type or warning differed.
-It found one difference in a text: under `np.errstate(all="raise")`, `dcg_score` and `ndcg_score` can say "underflow encountered in divide" where the release says "in multiply". The type of the error is the same.
+Those calls ran with NumPy's own settings. With underflows reported, 792 of 7,500 calls differed, all in the gain metrics: in the printed cases the error named "divide" where the release names "multiply". Now the old loop runs there, and the test sets such reports in five of eleven calls.
 It also found that an earlier form of the patch did work for the whole table in every block. That is repaired. The arrays that the NumPy calls take in now have the same number of elements a row from 50,000 to 3,200,000 rows with 5 labels, and from 2,000 to 32,000 rows with 200 labels.
 
 **Memory** beyond the arguments, measured by the audit: 20.2 MiB instead of 18.2 for the average precision of 20,000 x 100, the same for the ranking loss, and 1.2 MiB instead of 0.2 for the gains of 2,000 x 2,047.
@@ -63,7 +65,8 @@ It also found that an earlier form of the patch did work for the whole table in 
 A wrong rank in half precision hides well, because the average of a row and the average of the rows are in half precision too. The first version of the patch had one, at exactly 2,048 labels, and the test missed the planted error of that kind.
 Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.
 
-These are samples, not a proof for all inputs.
+These are samples. **What is proved**, in [BlockRanking.lean](../AsIf/Optimizations/BlockRanking.lean) from the same audit: the ranks for all ties, and for blocks of any size that every row gets what the old loop gives it (`precision_blocks`, `loss_blocks`, `dcg_blocks`).
+It takes as given that `np.sum` of a row and `np.add.reduceat` of the row with a zero in front add up alike, that `x / 1 = x` and that `d - 0 = d` for the first discount. Types and their conversions, warnings, weights and the choice between the loop and the blocks are not in it.
 
 ## What else there is
 
