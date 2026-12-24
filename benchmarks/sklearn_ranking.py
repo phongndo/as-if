@@ -130,8 +130,11 @@ def data(cell, seed):
     if function not in (LRAP, LOSS, "coverage_error"):
         return r.integers(0, 5, (rows, labels)), scores
     true = (r.random((rows, labels)) < (0.02 if kind == "empty" else 0.2)).astype(int)
-    if kind != "empty":  # every row has something to rank
-        true[:, 0], true[:, 1] = 1, 0
+    # Every row has something to rank, or only the first few
+    ranked = int(kind[6:]) if kind.startswith("ranked") else rows
+    true[ranked:] = 0
+    if kind != "empty":
+        true[:ranked, 0], true[:ranked, 1] = 1, 0
     return (csr_array(true) if kind == "sparse" else true), scores
 
 

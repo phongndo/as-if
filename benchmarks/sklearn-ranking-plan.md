@@ -27,7 +27,8 @@ Both arms of a comparison run in one process on the same input arrays, whose pla
 - **Few rows**: 1, 2, 5, 8 and 20 rows of 10 labels, and 1, 5, 8 and 20 rows of 100. Below 8 rows the old loop runs, after a test.
 - **More labels**: 1,000 rows of 100, and both sides of the limits of 2,047 and 256 labels.
 - **Kinds of data**: ties as from a forest of 10 or 100 trees that vote, no ties, a tie in one row, single precision, sparse labels, rows without a relevant label, weights, and `k=10`.
-- **An expected loss**: gains so large that every row overflows. Then the new code runs first and the old loop after it.
+- **Expected losses**: gains so large that every row overflows, at 1,000 x 10, 8 x 10 and 20 x 5,000. Then the new code runs first and the old loop after it.
+- **Rows that are not ranked**, because all or none of their labels are relevant: 8 rows with 0, 1 and 3 others. The array code runs from 3 ranked rows on.
 - **Whole programs**, with the fitting inside. `permutation_importance` of a forest of 100 trees, with scikit-learn's defaults, on 100 rows. The favourable cases: the same with a linear model on 500 rows, and `GridSearchCV` over the depth of a single tree on 900.
   `GridSearchCV` with forests is not here. It fits 1,000 trees for each call, so three seeds do not fit into a part at any number of rows. A screen measured it.
 - **Control**: `coverage_error`, which the patch does not touch.
@@ -45,7 +46,7 @@ A run is one comparison with one seed, arm and session, so a comparison has 12 r
 
 - **Primary**: `label_ranking_average_precision_score` and `ndcg_score` at 10,000 x 10 with ties. A gain counts if the 95% interval of all 12 runs lies above 5. `permutation_importance` with the forest on 100 rows, where it must lie above 1.5. Each is judged alone.
 - **A loss** is a median ratio below 0.95. A comparison with `stock` or `draft` blocks if at least two of the six runs of one session lose. One such run alone is listed as an accident.
-  Losses in the control, against `user`, and in the comparison that overflows are listed and do not block.
+  Losses in the control, against `user`, and in the comparisons that overflow are listed and do not block.
 - One machine and one thread. Nothing is claimed for other CPUs.
 
 **A gate before all this**, set before any whole program was timed: `permutation_importance` with the forest and the defaults must gain 1.5 times on 500 rows and on the 100 rows that the official sessions use, or the patch does not enter this repository.
@@ -64,3 +65,7 @@ It gained 3.39 to 3.51 and 2.03 to 2.05 times, in three runs each.
    for a block does not depend on the table. Comparisons, limits and rules did not change.
 8. **Underflows.** From the same audit, and before any session. If the caller asks NumPy to warn or raise when a result underflows, the gain metrics could name another operation than the release. One more test, `np.geterr()`, sends those calls to
    the old loop. Our test had only used NumPy's own settings. It now uses five others and gains that underflow, and plants one more error. Comparisons, limits and rules did not change.
+9. **One ranked row.** From the same audit, and before any session. The limit of 8 rows counted all rows of a table, but the average precision ranks only those with some and not all labels relevant. For 8 rows of which one is ranked the patch took
+   about 11% longer than the release, and no comparison had such a table. Now it takes the array code from 3 ranked rows on, and finds them with one function less. In exploratory runs of the audit the ratio went from 0.88 to 0.97 with one ranked row and from 0.95 to 0.96
+   with none, and stayed at 1.30 with three. Three comparisons are new, and two more for tables that overflow, since that loss is larger for few rows and for many labels. Seeds, limits and rules did not change.
+10. **The reader** compares the six committed files and the versions of the packages with those of the sessions. It took sessions of another patch or of older packages, as long as both had the same.

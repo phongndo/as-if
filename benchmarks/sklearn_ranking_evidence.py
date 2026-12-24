@@ -1,6 +1,7 @@
 """Replay the sessions of sklearn-ranking-plan.md and its decisions. See docs/sklearn-ranking.md."""
 
 import argparse
+import hashlib
 from collections import defaultdict
 from pathlib import Path
 
@@ -20,16 +21,24 @@ PRIMARY = {
 }
 # The patch does not touch this metric, so both arms run the same code.
 CONTROLS = {(title(c), c[4]) for c in cells() if path(c) == "none"}
-FILES = {
-    *(
-        f"benchmarks/sklearn_ranking/{name}"
-        for name in (
+# What made the timed files, as committed
+SOURCES = {
+    name: hashlib.sha256((ROOT.parents[1] / name).read_bytes()).hexdigest()
+    for name in (
+        f"benchmarks/sklearn_ranking/{file}"
+        for file in (
             *("build.sh", "draft.py", "ranking.patch", "requirements.txt"),
             *("requirements-oldest.txt", "today.py"),
         )
-    ),
+    )
+}
+FILES = {
+    *SOURCES,
     *(f"build/sklearn_ranking/ranking_{arm}.py" for arm in ("stock", "pass", "draft")),
 }
+PACKAGES = {"numpy": "2.5.5", "scipy": "1.18.1", "sklearn": "1.10.0"}
+# numpy/_core/_multiarray_umath of that wheel, which sorts and adds
+NUMPY = "46d343e3186e56112eb1ac0ada766c9f84e133f4a47a18bcb44969accf5c202b"
 # sklearn/metrics/_ranking.py of release 1.10.0 and of main at 7f59323fe242
 STOCK = "429b02c56965baa557ce14692df3e01cfa74aa5f726f6a58b90595577e2a4c7f"
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
@@ -84,6 +93,12 @@ def read(found, revision):
         require(set(first["artifacts"]) == FILES, "files")
         stock = first["artifacts"]["build/sklearn_ranking/ranking_stock.py"]
         require(stock == STOCK, "the baseline is not the release's file")
+        for name, sha in SOURCES.items():
+            require(first["artifacts"][name] == sha, f"{name} is not the committed one")
+        for name, version in PACKAGES.items():
+            require(first["packages"][name] == version, f"another {name}")
+        compiled = [entry["sha256"] for entry in first["libraries"].values()]
+        require(compiled == [NUMPY], "another NumPy")
         for i, m in enumerate(parts):
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
             require(m["revision"].startswith(revision), "wrong revision")

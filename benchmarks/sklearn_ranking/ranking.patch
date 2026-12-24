@@ -83,7 +83,7 @@
  @validate_params(
      {
          "y_true": ["array-like", "sparse matrix"],
-@@ -1483,6 +1552,15 @@
+@@ -1483,6 +1552,17 @@
  
      n_samples, n_labels = y_true.shape
  
@@ -92,14 +92,16 @@
 +    # rows in pieces of the size of its buffer.
 +    max_labels = min(2047, np.getbufsize())
 +    if n_samples >= _MIN_RANKING_ROWS and n_labels <= max_labels:
-+        n_relevant = np.diff(y_true.indptr)
++        n_relevant = y_true.indptr[1:] - y_true.indptr[:-1]
 +        rows = np.flatnonzero((n_relevant != 0) & (n_relevant != n_labels))
-+        precision = _label_ranking_precision(y_true, y_score, rows)
++        # The loop is as fast if it has only one or two rows to rank.
++        if len(rows) >= 3:
++            precision = _label_ranking_precision(y_true, y_score, rows)
 +
      out = 0.0
      for i, (start, stop) in enumerate(zip(y_true.indptr, y_true.indptr[1:])):
          relevant = y_true.indices[start:stop]
-@@ -1491,6 +1569,8 @@
+@@ -1491,6 +1571,8 @@
              # If all labels are relevant or unrelevant, the score is also
              # equal to 1. The label ranking has no meaning.
              aux = 1.0
@@ -108,7 +110,7 @@
          else:
              scores_i = y_score[i]
              rank = rankdata(scores_i, "max")[relevant]
-@@ -1661,20 +1741,33 @@
+@@ -1661,20 +1743,33 @@
      y_true = csr_array(y_true)
  
      loss = np.zeros(n_samples)
@@ -156,7 +158,7 @@
  
      n_positives = count_nonzero(y_true, axis=1)
      with np.errstate(divide="ignore", invalid="ignore"):
-@@ -1739,10 +1832,31 @@
+@@ -1739,10 +1834,31 @@
          cumulative_gains = discount.dot(ranked.T)
      else:
          discount_cumsum = np.cumsum(discount)
@@ -192,7 +194,7 @@
          cumulative_gains = np.asarray(cumulative_gains)
      return cumulative_gains
  
-@@ -1795,6 +1909,29 @@
+@@ -1795,6 +1911,29 @@
      return (ranked * discount_sums).sum()
  
  

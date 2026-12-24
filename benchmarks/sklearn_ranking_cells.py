@@ -37,6 +37,9 @@ def cells():
     # Other inputs, and both sides of each limit
     for kind in ("single", "sparse", "empty", "weights"):
         yield LRAP, 200, 10, kind, "stock"
+    # Rows without a relevant label are not ranked. With 0, 1 and 3 others, and a limit at 3
+    for kind in ("ranked0", "ranked1", "ranked3"):
+        yield LRAP, 8, 10, kind, "stock"
     yield "ndcg_score", 1000, 10, "one", "stock"
     yield "ndcg_score", 1000, 100, "top", "stock"
     yield LRAP, 20, LRAP_LABELS, "none", "stock"
@@ -45,8 +48,10 @@ def cells():
     for rows in (8, 20):
         yield LOSS, rows, LOSS_LABELS, "none", "stock"
     yield LOSS, 20, LOSS_LABELS + 1, "none", "stock"
-    # Every row overflows, so main's loop runs after the new code: an expected loss
+    # Every row overflows, so main's loop runs after the new code: expected losses
     yield "dcg_score", 1000, 10, "overflow", "stock"
+    yield "dcg_score", 8, 10, "overflow", "stock"
+    yield "ndcg_score", 20, 5000, "overflow", "stock"
     # Whole programs, and a metric that the patch leaves alone
     yield "importance", 500, 10, "program", "stock"
     yield "importance-forest", 100, 10, "program", "stock"
@@ -70,6 +75,8 @@ def path(cell):
         return "new"
     if function == "coverage_error":
         return "none"
+    if kind in ("ranked0", "ranked1"):
+        return "old"
     limit = {LRAP: LRAP_LABELS, LOSS: LOSS_LABELS}.get(function, labels)
     return "new" if rows >= ROWS and labels <= limit else "old"
 

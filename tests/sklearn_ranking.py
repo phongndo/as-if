@@ -259,6 +259,43 @@ def grows(module):
     return peaks[1] > 1.5 * peaks[0]
 
 
+class Counting:
+    """NumPy, and how many numbers its functions were given. Ufuncs do not count."""
+
+    def __init__(self):
+        self.seen = 0
+
+    def __getattr__(self, name):
+        f = getattr(np, name)
+        if not callable(f) or isinstance(f, (type, np.ufunc)):
+            return f
+
+        def call(*args, **options):
+            self.seen += sum(a.size for a in args if isinstance(a, np.ndarray))
+            return f(*args, **options)
+
+        return call
+
+
+def whole_tables(module):
+    """The metrics that give NumPy more numbers for each row if the table has more rows. A
+    block of 10 rows makes work on the whole table stand out."""
+    g, found, blocks = np.random.default_rng(3), [], module._ranking_blocks
+    module._ranking_blocks = lambda rows, labels: module.gen_batches(rows, 10)
+    for name in (*SPARSE, "dcg_score", "ndcg_score"):
+        each = []
+        for count in (400, 6400):
+            true, scores = g.integers(0, 2, (count, 5)), g.random((count, 5)).round(1)
+            module.np = Counting()
+            getattr(module, name)(true, scores)
+            each.append(module.np.seen / count)
+            module.np = np
+        if each[1] > 1.2 * each[0]:
+            found.append(name)
+    module._ranking_blocks = blocks
+    return found
+
+
 # What a caller can ask NumPy to do about overflow, underflow and the like
 ERRORS = (
     *({}, {}, {}, {}, {}, {}, {"under": "warn"}, {"under": "raise"}),
@@ -269,6 +306,8 @@ ERRORS = (
 def compare(old, new, count, show=3):
     differ, seen = collections.Counter(), collections.Counter()
     size, old.next = new._ranking_blocks, 0
+    ranks, ranked = new._label_ranking_precision, []
+    new._label_ranking_precision = lambda *args: ranked.append(1) or ranks(*args)
     # Drawn, not in turn: a table can have as many calls as there are states, and then each
     # kind of call would always meet the same one.
     states = np.random.default_rng(5)
@@ -295,6 +334,10 @@ def compare(old, new, count, show=3):
     new._ranking_blocks = size
     if grows(new):
         differ["work on the whole table for each block"] += 1
+    new._label_ranking_precision = ranks
+    seen["average precision in blocks"] = len(ranked)
+    for name in whole_tables(new):
+        differ[f"{name}: work on the whole table for each block"] += 1
     return differ, seen
 
 
@@ -315,6 +358,7 @@ DEFECTS = (
     ('LRAP: half precision for 2048 labels', 'min(2047, np.getbufsize())', 'min(2048, np.getbufsize())', 'new'),
     ('LRAP: more labels than the buffer in the new way', 'min(2047, np.getbufsize())', '2047', 'old'),
     ('LRAP: rows of only relevant labels ranked', '(n_relevant != 0) & (n_relevant != n_labels)', '(n_relevant != 0)', 'both'),
+    ('LRAP: sizes of the whole table for each block', '        block = rows[block]\n', '        block = rows[block]\n        size = np.diff(y_true.indptr)\n', 'both'),
     ('LRAP: trivial row as np.float64', '            aux = 1.0\n        elif precision', '            aux = np.float64(1.0)\n        elif precision', 'new'),
     ('loss: relevant labels counted as wrong', 'loss[block] -= np.bincount(relevant[0], n_wrong[relevant], len(rows))', 'pass', 'both'),
     ('dcg: gains added from the last label', 'np.add.at(ranked, group, y_true.ravel())', 'np.add.at(ranked, group[::-1], y_true.ravel()[::-1])', 'both'),

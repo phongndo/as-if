@@ -36,7 +36,7 @@ WITHOUT = (
 with mock.patch.dict(sys.modules, {name: mock.MagicMock() for name in WITHOUT}):
     import sklearn_ranking as driver
 
-RUNS = 432
+RUNS = 462
 STOCK = "build/sklearn_ranking/ranking_stock.py"
 
 
@@ -48,10 +48,10 @@ def session(cpu):
             "exploratory": False,
             "revision": "abc",
             "schedstat": "thread-self",
-            "artifacts": {name: "a" * 64 for name in reader.FILES}
-            | {STOCK: reader.STOCK},
-            "packages": {"sklearn": "1.10.0"},
-            "libraries": {"_multiarray_umath.so": {"sha256": "b" * 64}},
+            "artifacts": dict.fromkeys(reader.FILES, "a" * 64)
+            | {STOCK: reader.STOCK, **reader.SOURCES},
+            "packages": dict(reader.PACKAGES),
+            "libraries": {"_multiarray_umath.so": {"sha256": reader.NUMPY}},
             "runs": {
                 key: {"input_sha256": "i", "output_sha256": "o"}
                 for key, _, _ in reader.schedule(plan(i))
@@ -189,7 +189,19 @@ class Parts(unittest.TestCase):
                 m["libraries"]["_multiarray_umath.so"]["sha256"] = "c" * 64
 
         def other_packages(parts):
-            parts[3]["packages"] = {"sklearn": "1.10.1"}
+            parts[3]["packages"]["sklearn"] = "1.10.1"
+
+        def oldest_packages(parts):
+            for m in parts:
+                m["packages"] |= {"numpy": "1.26.3", "scipy": "1.12.0"}
+
+        def other_patch(parts):
+            for m in parts:
+                m["artifacts"]["benchmarks/sklearn_ranking/ranking.patch"] = "b" * 64
+
+        def other_lines(parts):
+            for m in parts:
+                m["artifacts"]["benchmarks/sklearn_ranking/today.py"] = "b" * 64
 
         def other_words(parts):
             next(iter(parts[0]["runs"].values()))["output_sha256"] = "x"
@@ -200,11 +212,17 @@ class Parts(unittest.TestCase):
         for spoil in (
             *(missing, twice, dropped, swapped, changed, unnamed, other_release),
             *(other_kernels, other_packages, other_words, exploratory),
+            *(oldest_packages, other_patch, other_lines),
         ):
-            bad = copy.deepcopy(good)
-            spoil(bad[1][1])
-            with self.subTest(spoil=spoil.__name__):
-                self.assertRaises(ValueError, reader.read, bad, "abc")
+            # In one session, and the same in both. Then nothing differs between them.
+            for sessions in ((1,), (0, 1)):
+                if spoil is other_words and len(sessions) == 2:
+                    continue  # only a second answer can show that the first is wrong
+                bad = copy.deepcopy(good)
+                for i in sessions:
+                    spoil(bad[i][1])
+                with self.subTest(spoil=spoil.__name__, sessions=sessions):
+                    self.assertRaises(ValueError, reader.read, bad, "abc")
 
 
 class Decisions(unittest.TestCase):
