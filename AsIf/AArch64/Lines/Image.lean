@@ -1,0 +1,51 @@
+import AsIf.Machine.Lines
+import AsIf.AArch64.ImageLoop
+
+/-!
+The image of loops over arrays for macOS on Apple silicon as a program for the symbolic executor.
+-/
+
+namespace AsIf.AArch64.Lines
+
+open AsIf.Machine AsIf.Machine.Sym AsIf.Math64
+
+/-- The code and the constants of the image. -/
+def text : Chunk := ⟨ImageLoop.textOffset, ImageLoop.textSize, ImageLoop.text⟩
+def rodata : Chunk := ⟨ImageLoop.rodataOffset, ImageLoop.rodataSize, ImageLoop.rodata⟩
+
+/-- The function `c`. At an offset in `nans` the registers with these numbers may hold a NaN, and
+what the code stores then is one of the words for it. -/
+abbrev cfg (c : Call) (H : Heads) (nans : List (Nat × Nat)) : Cfg :=
+  { A64.cfgOf text rodata [] c H.cut with
+    calls := HeapCalls.calls [] [], heap := true,
+    loose := fun o => (nans.filter (Nat.beq o ·.1)).map (·.2) }
+
+/-- The code of the function in the image keeps its contract. -/
+def Fn (E : Env) (d : HCallee) : Prop :=
+  Transforms A64.abi [text, rodata] E (fun _ => False) (E.base + BitVec.ofNat 64 d.call.id) d.call
+    d.pre d.post
+
+theorem fn_cut {E : Env} {c : HCallee} {H : Heads} {nans : List (Nat × Nat)} {fuel : Nat}
+    {p : Prog} {q : Nat → Prog}
+    (I : List W64 → Heap → Nat → List W64 → Heap → Prop)
+    (μ : List W64 → Heap → Nat → List W64 → Heap → Nat)
+    (hp : (cfg c.call H nans).prog c.call.args fuel = p)
+    (hc : ((cfg c.call H nans).shape c.call &&
+      p.all (Exit.goes (cfg c.call H nans) H c.call)) = true)
+    (hq : ∀ d ∈ H, run (cfg c.call H nans) fuel d.1 (d.2.state (cfg c.call H nans)) = q d.1 ∧
+      (q d.1).all (Exit.goes (cfg c.call H nans) H c.call) = true)
+    (start : ∀ X K args regs ret, args.length = c.call.args.length → c.pre args K →
+      p.wpH X (MeetsH (cfg c.call H nans) H X.base c.call (c.post args K) (I args K)) K
+        (Defs.start regs ret c.call.args args))
+    (step : ∀ X K₀ K args regs ret, args.length = c.call.args.length → c.pre args K₀ →
+      ∀ d ∈ H, ∀ vs, vs.length = d.2.size → I args K₀ d.1 vs K →
+      (q d.1).wpH X (MeetsH (cfg c.call H nans) H X.base c.call (c.post args K₀)
+        fun off us K' => I args K₀ off us K' ∧ μ args K₀ off us K' < μ args K₀ d.1 vs K) K
+        ((Defs.start regs ret c.call.args args).loop 128 vs)) : Fn E c :=
+  HeapCalls.cut (C := cfg c.call H nans) (l := []) (hs := []) Nat.lt_wfRel.wf I μ hp hc hq
+    List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self) rfl rfl rfl
+    (fun _ m => nomatch m) (fun _ m => nomatch m)
+    (fun X K args regs ret _ _ _ => start X K args regs ret)
+    fun X K₀ K args regs ret _ _ _ => step X K₀ K args regs ret
+
+end AsIf.AArch64.Lines

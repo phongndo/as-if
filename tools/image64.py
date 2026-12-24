@@ -11,7 +11,12 @@ The functions are the 38 in kernels/math64. With `--width 32` they are the 101 i
 kernels/x86_64/math_core_cr.h, and 64 is 32 in the names of the files. With `--width leaf` they are
 those in kernels/leaf_image/library.c, the files are build/leaf_image and ImageLeaf.lean, and the
 library for arm64 also has kernels/aarch64/bf16.S. `--width loop` is the same for the loops over
-arrays in kernels/loop_image/library.c. These two have no file with the calls.
+arrays in kernels/loop_image/library.c, and `--width quant` for the checks of quantized weights in
+kernels/quant_image/library.c. `--width tile` is the AVX-512 tile of kernels/x86_64/q4_columns.h, only
+for x86, with the flags of benchmarks/columns.mk. Its Lean file also has the bytes of each function as
+a list, for the machine in AsIf/X86/ISA. `--width ndimage` is the uniform filter for groups of lines
+in kernels/ndimage_image/library.c, with the flags of SciPy's release build. These five have no file
+with the calls.
 
 `x86` is a shared object for x86-64 Linux with AVX, FMA, BMI1, BMI2 and LZCNT. `arm64` is a dynamic
 library for macOS on Apple silicon. Any host of the development shell compiles both object files.
@@ -60,6 +65,22 @@ FLAGS += [
     "-O2", "-fPIC", "-fvisibility=hidden", "-ffunction-sections", "-fomit-frame-pointer",
     "-fno-vectorize", "-fno-slp-vectorize", "-mllvm", "-disable-loop-idiom-all", "-fno-jump-tables",
     "-fno-optimize-sibling-calls", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+]  # fmt: skip
+
+
+# The machine code of the tile: the flags of benchmarks/columns.mk, and nothing of the system.
+TILE = [
+    "-std=c11", "-Wall", "-Wextra", "-Werror", "-O3", "-fno-fast-math", "-ffp-contract=off",
+    "-fno-lto", "-march=znver5", "-mprefer-vector-width=512", "-fPIC", "-nostdlibinc",
+    "-fvisibility=hidden", "-ffunction-sections", "-fomit-frame-pointer", "-fcf-protection=none",
+    "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+    "--target=x86_64-unknown-linux-gnu",
+]  # fmt: skip
+# The machine code of the filter: the flags of SciPy's release build, and flags for the layout.
+SCIPY = [
+    "-std=c17", "-O3", "-DNDEBUG", "-fPIC", "-Wall", "-Wextra", "-Werror", "-nostdlibinc",
+    "-fvisibility=hidden", "-ffunction-sections", "-fno-asynchronous-unwind-tables",
     "-fno-unwind-tables",
 ]  # fmt: skip
 
@@ -129,7 +150,9 @@ ARCHES = {
 # are static functions of these that library.c keeps out of line. `loops` says which loops Clang may
 # copy, and `more` has flags for the x86 image. The tables of binary32 are many, and some are used
 # only as numbers in the code, so each one gets a section that the linker can drop. `assembly` is
-# only for arm64.
+# only for arm64. `flags` has the flags for each machine in place of all others. `lists` says whether
+# the Lean file also has the bytes of each function as a list, and `constants` whether the image for
+# x86 has any. `names` are the functions to look for in `headers`.
 @dataclass(frozen=True)
 class Functions:
     """What the images of one set of functions have in common."""
@@ -151,6 +174,10 @@ class Functions:
     assembly: dict[str, Path] = field(default_factory=dict)
     pieces: dict[str, Path] = field(default_factory=dict)
     loops: tuple[str, ...] = ("-fno-unroll-loops",)
+    flags: dict[str, list[str]] | None = None
+    lists: bool = False
+    constants: bool = True
+    names: str = r"as_?if_\w+"
 
 
 WIDTHS = {
@@ -227,6 +254,63 @@ WIDTHS = {
             "-unroll-threshold=4000",
         ),
     ),
+    "quant": Functions(
+        source=Path("kernels/quant_image"),
+        library="libas_if_quant",
+        step="asif_quant_",
+        name="checks of quantized weights",
+        headers=Path("kernels/quant_image/library.c"),
+        uses=[
+            Path("kernels/x86_64/llm_quantdot.h"),
+            Path("kernels/math32_image/x86.ld"),
+        ],
+        origin="the file\nthat it includes",
+        public="as_if_*",
+        anchor="as_if_nearest_int",
+        # Not the flags of the other images for x86. With those Clang uses `popcnt` here, and without
+        # that `blsr`, and the executor of the proofs can decode neither. So a theorem is about this
+        # build, and not about one for x86-64-v3 or with the flags of benchmarks/columns.mk.
+        more=["-mno-popcnt", "-mno-bmi", "-mno-bmi2"],
+        script=Path("kernels/math32_image/x86.ld"),
+    ),
+    "tile": Functions(
+        source=Path("kernels/tile_image"),
+        library="libas_if_tile",
+        step="asif_tile_",
+        name="the Q4 tile",
+        headers=Path("kernels/tile_image/library.c"),
+        uses=[
+            Path("kernels/x86_64/llm_quantdot.h"),
+            Path("kernels/x86_64/q4_columns.h"),
+            Path("kernels/math32_image/x86.ld"),
+        ],
+        origin="the files\nthat it includes",
+        public="as_if_*",
+        anchor="as_if_q4_tile1_fused",
+        script=Path("kernels/math32_image/x86.ld"),
+        flags={"x86": TILE},
+        lists=True,
+    ),
+    "ndimage": Functions(
+        source=Path("kernels/ndimage_image"),
+        library="libas_if_ndimage",
+        step="asif_ndimage_",
+        name="the uniform filter of SciPy",
+        headers=Path("kernels/ndimage_image/library.c"),
+        origin="the file\nthat it includes",
+        public="_uniform_filter_*",
+        anchor="_uniform_filter_groups",
+        flags={
+            "x86": [
+                *SCIPY,
+                "-fcf-protection=none",
+                "--target=x86_64-unknown-linux-gnu",
+            ],
+            "arm64": [*SCIPY, "--target=arm64-apple-macos14"],
+        },
+        constants=False,
+        names="_uniform_filter_groups?",
+    ),
 }
 
 
@@ -236,6 +320,8 @@ class Target:
     def __init__(self, arch, width=64):
         self.arch, self.width = arch, width
         machine, functions = ARCHES[arch], WIDTHS[width]
+        if functions.flags and arch not in functions.flags:
+            raise SystemExit(f"{functions.name}: not for {arch}")
         self.source, self.step = functions.source, functions.step
         self.headers, self.origin = functions.headers, functions.origin
         self.uses, self.imports = functions.uses, functions.imports
@@ -247,6 +333,10 @@ class Target:
         self.flags = [*FLAGS, "-isystem", self.source / "sys", *machine.flags]
         self.flags += [*functions.loops, *functions.define]
         self.flags += functions.more if arch == "x86" else []
+        if functions.flags:
+            self.flags = [*functions.flags[arch], "-isystem", self.source / "sys"]
+        self.lists, self.constants = functions.lists, functions.constants
+        self.names = functions.names
         self.triple = machine.flags[:1]
         self.library = functions.library + machine.suffix
         module = f"Image{str(width).capitalize()}"
@@ -399,8 +489,12 @@ class Image:
                 self.sections[name.lstrip(".")] = (head[3], head[5])
         expected = {"gnu.hash", "dynsym", "dynstr", "text", "rodata", "dynamic"}
         expected |= {"rela.dyn", "slots"} if self.target.imports else set()
+        if not self.target.constants:
+            # As for arm64: an empty part at the end of the text.
+            expected.remove("rodata")
         if set(self.sections) != expected:
             raise Difference(f"unexpected sections: {sorted(self.sections)}")
+        self.sections.setdefault("rodata", (sum(self.sections["text"]), 0))
         for i in range(phnum):
             kind, flags, offset, address, _, _, size, _ = struct.unpack_from(
                 "<IIQQQQQQ", data, phoff + i * phsize
@@ -553,7 +647,7 @@ def helpers(target, root=ROOT):
     for path in headers(target, root):
         text = path.read_text()
         for match in re.finditer(
-            r"^(?:static inline )?\w[^;{=]*?\b(as_?if_\w+)\([^{;]*?\) \{",
+            rf"^(?:static inline )?\w[^;{{=]*?\b({target.names})\([^{{;]*?\)\s\{{",
             text,
             re.MULTILINE,
         ):
@@ -575,7 +669,7 @@ def boundary(target, root=ROOT):
         flags=re.DOTALL,
     )
     return re.findall(
-        r"^ASIF_(?:M\d\d|LEAF|LOOP)_(?:STEP|MANY|TIE|PUBLIC) [^;(]*?\b(\w+)\(",
+        r"^ASIF_(?:M\d\d|LEAF|LOOP|QUANT|TILE|NDIMAGE)_(?:STEP|MANY|TIE|PUBLIC) [^;(]*?\b(\w+)\(",
         text,
         re.MULTILINE,
     )
@@ -687,9 +781,12 @@ def kind_x86(text):
             (r"r\d+w|[abcd]x|[sd]i|[sb]p", "r16"),
             (r"xmm\d+", "xmm"),
             (r"ymm\d+", "ymm"),
+            (r"zmm\d+", "zmm"),
         ):
             if re.fullmatch(pattern, name):
                 return kind
+    if text.endswith("{1to16}"):
+        return kind_x86(text.removesuffix("{1to16}")) + "{1to16}"
     memory = r"(\*?)(-?0x[0-9a-f]+)?\((%\w+)?(?:,(%\w+)(?:,(\d))?)?\)"
     if match := re.fullmatch(memory, text):
         star, shift, base, index, scale = match.groups()
@@ -749,7 +846,11 @@ def forms(image):
     found = defaultdict(list)
     for name, body in code.items():
         for _, raw, mnemonic, operands in body:
-            key = (mnemonic, " , ".join(kind(part) for part in operands_of(operands)))
+            kinds = " , ".join(kind(part) for part in operands_of(operands))
+            if image.target.arch == "x86" and raw.startswith("62"):
+                # The text does not say whether a distance is one byte, times the width, or four.
+                kinds = re.sub(r"\+disp(8|32)\b(?<!rip.disp32)", "+disp", kinds)
+            key = (mnemonic, kinds)
             found[key].append((name, raw, f"{mnemonic} {operands}".strip()))
     count = sum(map(len, code.values()))
     lines = [
@@ -790,7 +891,7 @@ for width, letter in ((4, "s"), (8, "d")):
     READS |= {
         f"v{name}p{letter}": 16 for name in ["mova", "and", "xor", "or", "sub", "blend"]
     }
-READS |= dict.fromkeys(["vpand", "vpxor", "vpunpckldq"], 16)
+READS |= dict.fromkeys(["vpand", "vpxor", "vpunpckldq", "vbroadcasti32x4"], 16)
 
 
 def reads(image, body):
@@ -947,6 +1048,12 @@ def number(data):
     return f"0x{int.from_bytes(data, 'little'):0{2 * len(data)}x}"
 
 
+def lean_name(name):
+    """The name of a function in Lean, which takes one with `_` in front for an internal one. The names
+    of the runtime library of Clang stay as they are."""
+    return name if name.startswith("__") else name.removeprefix("_")
+
+
 def lean(image):
     target = image.target
     first, second = target.origin.split("\n")
@@ -990,10 +1097,22 @@ def lean(image):
     ]
     lines += ["", "/-! The place of each function. -/", ""]
     for name, (start, size) in image.functions.items():
+        name = lean_name(name)
         lines += [
             f"def {name}.offset : Nat := {start:#x}",
             f"def {name}.size : Nat := {size:#x}",
         ]
+    if target.lists:
+        lines += [
+            "",
+            "/-! The same code of each function, and all constants, as lists of bytes. -/",
+        ]
+        places = image.functions | {"rodata": image.rodata}
+        for name, place in places.items():
+            words = [f"0x{byte:02x}" for byte in image.bytes(*place)]
+            rows = [", ".join(words[i : i + 16]) for i in range(0, len(words), 16)]
+            body = ",\n    ".join(rows)
+            lines += ["", f"def {name}.bytes : List (BitVec 8) :=", f"  [ {body} ]"]
     return "\n".join([*lines, "", f"end {target.space}", ""])
 
 
@@ -1005,7 +1124,8 @@ def compare_lean(image, path):
     if len(values) != len(found):
         raise Difference(f"{path}: a name twice")
     for name, place in image.functions.items():
-        if (values.get(f"{name}.offset"), values.get(f"{name}.size")) != place:
+        found = (values.get(f"{lean_name(name)}.{part}") for part in ("offset", "size"))
+        if tuple(found) != place:
             raise Difference(f"{path}: {name} has another place or size in the library")
     for name, place in (("text", image.text), ("rodata", image.rodata)):
         if (values.get(f"{name}Offset"), values.get(f"{name}Size")) != place:

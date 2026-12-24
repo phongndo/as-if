@@ -966,6 +966,12 @@ image64-x86: | build
 	python3 -B tests/isa/image64_test.py defects --arch x86 --width leaf
 	python3 -B tools/image64.py check --arch x86 --width loop
 	python3 -B tests/isa/image64_test.py defects --arch x86 --width loop
+	python3 -B tools/image64.py check --arch x86 --width quant
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width quant
+	python3 -B tools/image64.py check --arch x86 --width tile
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width tile
+	python3 -B tools/image64.py check --arch x86 --width ndimage
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width ndimage
 	python3 -B tests/isa/image32_record.py --arch x86
 
 image64-arm64: | build
@@ -977,7 +983,28 @@ image64-arm64: | build
 	python3 -B tests/isa/image64_test.py defects --arch arm64 --width leaf
 	python3 -B tools/image64.py check --arch arm64 --width loop
 	python3 -B tests/isa/image64_test.py defects --arch arm64 --width loop
+	python3 -B tools/image64.py check --arch arm64 --width quant
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width quant
+	python3 -B tools/image64.py check --arch arm64 --width ndimage
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width ndimage
 	python3 -B tests/isa/image32_record.py --arch arm64
+
+# The linked functions against plain C. On x86-64 this runs code with AVX-512 and VNNI.
+.PHONY: image-compare-x86 image-compare-arm64
+check: image-compare-x86
+image-compare-x86: | build
+	python3 -B tools/image64.py build --arch x86 --width quant
+	python3 -B tests/isa/image64_test.py compare --arch x86 --width quant
+	python3 -B tools/image64.py build --arch x86 --width tile
+	python3 -B tests/isa/image64_test.py compare --arch x86 --width tile
+	python3 -B tools/image64.py build --arch x86 --width ndimage
+	python3 -B tests/isa/image64_test.py compare --arch x86 --width ndimage
+
+image-compare-arm64: | build
+	python3 -B tools/image64.py build --arch arm64 --width quant
+	python3 -B tests/isa/image64_test.py compare --arch arm64 --width quant
+	python3 -B tools/image64.py build --arch arm64 --width ndimage
+	python3 -B tests/isa/image64_test.py compare --arch arm64 --width ndimage
 
 # The StableHLO of the math functions is what the headers become, and each public function in it equals its
 # Lean definition.

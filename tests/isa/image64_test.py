@@ -6,13 +6,13 @@
   python3 -B tests/isa/image64_test.py sweep    --arch x86|arm64   the binary32 image on all inputs
   python3 -B tests/isa/image64_test.py entries  --arch x86|arm64   what a struct of arguments changes
 
-`defects` takes `--width 32` for the binary32 image, `--width leaf` for the leaf functions and
-`--width loop` for the loops over arrays. `compare` calls each of the 38 functions of the binary64
-image, and the same function from the headers with usual flags, on `--inputs` words, 10^6 without
-this option. With `--width leaf` it does that for the leaf functions. With `--width loop` it does
-that for the loops, and `--inputs` is the number of calls, 20000 without the option. `mpfr` runs
-the tests in tests/kernels/math64 with the functions of the image in place of those of the headers.
-Both are samples.
+`defects` takes the option `--width` of tools/image64.py. `compare` calls each of the 38 functions of
+the binary64 image, and the same function from the headers with usual flags, on `--inputs` words, 10^6
+without this option. With `--width leaf` it does that for the leaf functions. With `--width loop`,
+`quant`, `tile` and `ndimage` it calls the other functions, and `--inputs` is the number of calls, 20000 without
+the option. The files image_*.c next to this one say what is compared. `mpfr` runs the tests in
+tests/kernels/math64 with the functions of the image in place of those of the headers. All are samples,
+except for the runs that image_leaf.c and image_quant.c do on all words.
 
 `sweep` calls each binary32 function on all 2^32 inputs. The digest of the results has to be the one
 in tests/oracle/evidence/ports-full.json for the x86-64 build that the interval oracle checked.
@@ -21,8 +21,8 @@ in tests/oracle/evidence/ports-full.json for the x86-64 build that the interval 
 The first ones may have more loads of integers and other registers, and nothing else.
 
 `compare`, `mpfr` and `sweep` need a host that can load the library, and a build in build/.
-`defects` and `entries` build on their own. These tests show that the build is no broken one. The proofs are about
-the bytes.
+`defects` and `entries` build on their own. These tests show that the build is no broken one. The
+proofs are about the bytes.
 """
 
 import argparse
@@ -94,7 +94,8 @@ def refused(what, wanted, action):
 
 
 # A function and a table where the bytes below change, one more function, and flags that change the
-# code. The leaf functions have no a * b + c. The loops do not have the flag -fno-unroll-loops.
+# code. The leaf functions have no a * b + c. The loops do not have the flag -fno-unroll-loops. With
+# -O1 the filter for arm64 would import a function that checks the stack.
 USUAL = ("-ffp-contract=fast", "-O1")
 EXAMPLES = {
     64: ("asif_m64_exp_core", "ASIF_M64_EXP2", "asif_m64_whole", USUAL, "M64_STEP"),
@@ -118,6 +119,27 @@ EXAMPLES = {
         "as_if_mean_tree",
         (*USUAL, "-fno-unroll-loops"),
         "LOOP_PUBLIC",
+    ),
+    "quant": (
+        "as_if_q4_scales_ok",
+        None,
+        "as_if_nearest_int",
+        ["-O0"],
+        "QUANT_PUBLIC",
+    ),
+    "tile": (
+        "as_if_q4_tile8_fused",
+        None,
+        "as_if_q4_tile1_separate",
+        USUAL,
+        "TILE_PUBLIC",
+    ),
+    "ndimage": (
+        "_uniform_filter_groups",
+        None,
+        "_uniform_filter_groups",
+        ("-O2", "-fno-slp-vectorize"),
+        "NDIMAGE_PUBLIC",
     ),
 }
 
@@ -197,11 +219,10 @@ def defects(target):
                 f"the {constant} differs",
                 partial(image64.check, target, lean_file=bad, library=image.path),
             )
-        old = f"def {function}.offset : Nat := {start:#x}"
+        word = image64.lean_name(function)
+        old = f"def {word}.offset : Nat := {start:#x}"
         assert text.count(old) == 1
-        bad.write_text(
-            text.replace(old, f"def {function}.offset : Nat := {start + 1:#x}")
-        )
+        bad.write_text(text.replace(old, f"def {word}.offset : Nat := {start + 1:#x}"))
         refused(
             "an offset in the Lean file",
             "another place or size",
@@ -219,6 +240,7 @@ def defects(target):
             # Without the visibility no function of the small images is public. The linker for x86
             # then drops them and their constants.
             dropped = target.arch == "x86" and not target.calls and macro in flag
+            dropped = dropped and target.constants
             refused(
                 f"the flag {flag}",
                 "unexpected sections" if dropped else "the library",
@@ -399,6 +421,69 @@ def compare_loops(target, count, library):
 # The byte of the operation in an instruction for x86, and the callers of the static functions.
 OPCODES = {"vadd": 0x58, "vmul": 0x59, "vdiv": 0x5E}
 RMS = ["as_if_rms_ordered_rows", "as_if_rms_observed_rows"]
+
+
+# The bytes of an instruction in each function, and the byte of it that gets one wrong bit: a mask, a
+# limit or a constant. With the one in as_if_q4_scales_ok for x86 a single word gives a wrong result.
+QUANT = {
+    "x86": {
+        "as_if_q4_weights_ok": ("f707ffff0040", 5),
+        "as_if_q4_scales_ok": ("81f901008077", 2),
+        "as_if_nearest_int": ("25ffff7f00", 1),
+    },
+    "arm64": {
+        "as_if_q4_weights_ok": ("e9ffb712", 1),
+        "as_if_q4_scales_ok": ("09f0ae72", 2),
+        "as_if_nearest_int": ("00015051", 2),
+    },
+}
+
+
+def compare_quant(target, count, library, jobs):
+    with tempfile.TemporaryDirectory() as scratch:
+        exe = Path(scratch) / "image_quant"
+        source = ROOT / f"tests/isa/image_{target.width}.c"
+        # On x86-64 this also compiles kernels/x86_64/q4_columns.h.
+        flags = ["-march=x86-64-v4", "-mavx512vnni"] if target.arch == "x86" else []
+        subprocess.run(["clang", *FLAGS, *flags, source, "-lm", "-o", exe], check=True)
+        # One wrong bit in each function has to show, or the run counts for nothing. In the tile and
+        # the filter it makes another operation of the last sum.
+        image = image64.Image(target, library)
+        code, _ = image64.disassemble(image)
+
+        def planted(name):
+            bit = 0
+            if target.width == "quant":
+                raw, shift = QUANT[target.arch][name]
+                start, size = image.functions[name]
+                at = image.data.index(bytes.fromhex(raw), start, start + size) + shift
+            else:
+                at, raw, *_ = [
+                    line
+                    for line in code[name]
+                    if re.match("v?add[ps]|vfmadd|fadd", line[2])
+                ][-1]
+                if target.width == "tile":
+                    at += 4
+                elif target.arch == "x86":
+                    at += bytes.fromhex(raw).index(0x0F) + 1
+                else:
+                    at, bit = at + 2, 7
+            (Path(scratch) / name).mkdir()
+            bad = flipped(library, at, Path(scratch) / name / library.name, bit)
+            text, status = compared(exe, bad, count // 10)
+            found = re.findall(r"^(\w+): .* (\d+) differ$", text, re.MULTILINE)
+            if status != 1 or {one for one, number in found if number != "0"} != {name}:
+                sys.exit(f"a wrong bit in {name} was not found: {text}")
+            return [f"{one}: {number}" for one, number in found if number != "0"]
+
+        with ThreadPoolExecutor(jobs) as pool:
+            for found in pool.map(planted, image.functions):
+                print("with a wrong bit: differ:", ", ".join(found))
+        text, status = compared(exe, library, count)
+        print(text, end="")
+        if status:
+            sys.exit("failed")
 
 
 # The arguments that the sources of three loops have in place of a struct.
@@ -582,11 +667,14 @@ def main():
         sys.exit("this host cannot load the library")
     library = target.directory / target.library
     image64.check(target, library=library)
-    inputs = options.inputs or (20_000 if width == "loop" else 1_000_000)
+    calls = width in ("loop", "quant", "tile", "ndimage")
+    inputs = options.inputs or (20_000 if calls else 1_000_000)
     if options.command == "compare" and width == "leaf":
         compare_leaves(target, inputs, library)
     elif options.command == "compare" and width == "loop":
         compare_loops(target, inputs, library)
+    elif options.command == "compare" and calls:
+        compare_quant(target, inputs, library, options.jobs)
     elif options.command == "compare":
         compare(target, inputs, library, options.jobs)
     elif options.command == "mpfr":

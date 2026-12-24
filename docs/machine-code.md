@@ -101,7 +101,9 @@ The tactics in [Lift.lean](../AsIf/Machine/Lift.lean) and
 [Goal.lean](../AsIf/Machine/Goal.lean) only build terms that the kernel checks.
 
 [defects.py](../tests/machine/defects.py) plants 81 wrong rules in the executor and
-the contract check, one at a time, and requires a proof to fail for each one. It does
+the contract check, one at a time, and requires a proof to fail for each one. A proof
+that stops at a limit of Lean does not count as failed, and for seven of the rules the
+proof only names something that is gone with the change, which shows less. The script does
 not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
 proof: only its definition, the examples beside it and a reader guard it.
 
@@ -179,3 +181,127 @@ the same ones in the same order. The command `entries` of
 [image64_test.py](../tests/isa/image64_test.py) checks this for each machine. It does not
 look at the shipped kernels. `as_if_corr_lanes` also works on its state in place, where
 the shipped kernel copies it to arrays of its own and back.
+
+#### Line filters
+
+[X86/Lines](../AsIf/X86/Lines/) and [AArch64/Lines](../AsIf/AArch64/Lines/) have a theorem `right`
+for each of these four functions on both machines. It says that the bytes of the function keep the
+contract in [Machine/Lines](../AsIf/Machine/Lines/).
+
+| Function | What the output array holds | Contract |
+|---|---|---|
+| `as_if_uniform_line` | the line of `LineBatch.uniformLine` | `UniformLine` in [Uniform.lean](../AsIf/Machine/Lines/Uniform.lean) |
+| `as_if_uniform_group` | the 16 lines of `LineBatch.uniformGroup` | `UniformGroup` in the same file |
+| `as_if_correlate_line` | the line of `LineBatch.correlateLine` | `Correlate.line` in [Correlate.lean](../AsIf/Machine/Lines/Correlate.lean) |
+| `as_if_correlate_group` | the 16 lines of `LineBatch.correlateGroup`, with 8 results at once | `Correlate.group` in the same file |
+
+[LineBatch.lean](../AsIf/Optimizations/LineBatch.lean) defines these lines loop by loop for any
+arithmetic. The contracts take the additions, subtractions, products and quotients of binary64 with
+rounding to nearest. The theorems say that each double of the output array is the one of the line,
+or that both are a NaN: they hold **up to which NaN**. All other memory that the caller has is as
+before.
+
+The hypotheses, besides those of every theorem on this page:
+
+- The input, the output and the struct with the filter are arrays that the function may read or
+  write, and none of them goes past the end of the address space.
+- The output does not overlap anything that the function reads. The input has the numbers that the
+  C code reads and no more: `size + length - 1` rows for the uniform filter, and `size1` rows before
+  and `size2` rows behind the results for a correlation.
+- For the uniform filter `length` is at least 1. `size` may be 0.
+- For a correlation the weights are around the middle weight, `size1` before and `size2` behind it,
+  and a symmetric or antisymmetric filter has `size1 = size2`.
+
+`UniformGroup.same` and `Correlate.same` compare the two contracts. If a group and a single line
+read the same numbers, line `k` of the group is the line of the other function, double by double, or
+both are a NaN. `LineBatch.batch_eq` says that a filter over a whole array gives the same words with
+groups as with single lines, if the code of a group and of a line make the same choices. For these
+bytes this premise is proved from the bytes **only up to which NaN**, so the conclusion for these
+bytes holds only so too. The bits of a NaN are open.
+
+The functions are a stand-in for the loops of SciPy. The theorems are about their bytes in this
+image, not about a build of SciPy, and the correlations take their filter in a struct, as the table
+above says. The copies between the array and the buffers have no theorem from bytes.
+
+[lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
+fail. It has 3 changes for each function and machine, and each function also runs without a change.
+A run of the whole test on 24 December 2026, with the core of commit `5b4ea17e`, `lines.py`
+`453b2856a66b` and `bytes.py` `6d0ea269922c`, built the modules and found all 24 changes. The 8
+controls passed, and no case was unknown or at a limit of Lean.
+
+A first run on the same day, with an earlier core (05:33), also had 24 changes. It found 17, which
+are still in the test. For the other 7 Lean gave up at its limit of steps. They are **unknown**, not
+found:
+
+| Function | Machine | Offset | Change without a result |
+|---|---|---|---|
+| `as_if_uniform_line` | x86-64 | `0x1eb9` | `vsubsd` to `vaddsd` |
+| `as_if_correlate_line` | x86-64 | `0x1d80` | `vaddsd` to `vsubsd` |
+| `as_if_correlate_group` | x86-64 | `0x1749` | `vaddsd` to `vsubsd` |
+| `as_if_uniform_line` | AArch64 | `0x3b48` | `fsub` to `fadd` |
+| `as_if_uniform_group` | AArch64 | `0x37cc` | `fsub` to `fadd` |
+| `as_if_correlate_line` | AArch64 | `0x39e0` | `fadd` to `fsub` |
+| `as_if_correlate_group` | AArch64 | `0x3420` | `stp d3, d1` to `stp d1, d3` |
+
+The test has 7 other changes in their place, chosen so that Lean can decide them. Six of the 7
+without a result swap an addition and a subtraction. For these six functions **no run shows that the
+proof refuses such a swap**. For `as_if_correlate_group` on AArch64 one was refused (`0x34c4`).
+
+### Quantized weights
+
+[kernels/quant_image](../kernels/quant_image/library.c) has three small functions. Two are
+the checks of the scales that [q4_columns.h](../kernels/x86_64/q4_columns.h) makes before
+it [fuses a product and a sum](q4-columns.md). The third is `nearest_int` of llama.cpp
+without its `assert`, which the [search for GGUF scales](gguf-quant.md) uses. All three
+are copies. In a program the compiler puts these functions into their callers, and no
+theorem here is about that code.
+
+For x86-64 this image has other flags than the images above: `-mno-popcnt`, `-mno-bmi` and
+`-mno-bmi2`. The reason is a gap of our executor. With the usual flags Clang uses `popcnt`
+in the check of the activation scales, and with only `-mno-popcnt` it uses `blsr`. The
+executor can decode neither. So the theorems are about this build. They are not about a
+build for x86-64-v3 or one with the flags of [columns.mk](../benchmarks/columns.mk). Open
+work: add `popcnt` to the executor, with records from a processor, and build this image
+with the usual flags.
+
+The theorems are for both machines, and each says that the function returns and changes nothing in
+memory. `weights_ok` and `scales_ok` say that the result is 1 if every scale of the row passes the
+test that [QuantScale.lean](../AsIf/Optimizations/QuantScale.lean) assumes for a fused product and
+sum, and 0 if one does not. The row has to be readable. `nearest_int` says that the result is the
+nearest integer, and the even one of two, for a finite binary32 number with |v| <= 4194303. The limit
+is needed: `above_limit` shows that the same steps give -4194304 for 4194304. Larger numbers,
+infinities and NaN are outside of the contract. `level_word` puts the result of `nearest_int` into
+`level_eq` of [LaneRange.lean](../AsIf/Optimizations/LaneRange.lean). That the rounded difference and
+product of the search keep the order of their arguments is still a hypothesis there, and the code of
+the search is not proved.
+
+A test that is not in the repository yet planted 17 chosen wrong instructions and constants in these
+functions, on both machines together. The theorems refuse 15. For the other two, a wrong mask in
+`nearest_int` on each machine, Lean stops at a limit, and that says nothing. The 6 runs without a change
+passed.
+
+[kernels/tile_image](../kernels/tile_image/library.c) has the tile of the same header,
+`asif_q4_columns_tile`, for 1 and 8 tokens, each with a fused and with a separate product
+and sum. It needs AVX-512 VNNI, so there is only an image for x86-64. The flags are those
+of [columns.mk](../benchmarks/columns.mk) and some more, for example without a frame
+pointer. A program gets other copies of the tile, inside of `asif_q4_columns_range`, and
+no theorem here is about them either.
+[X86/ImageTile.lean](../AsIf/X86/ImageTile.lean) also has the bytes of each function as a
+list, for the machine in [AsIf/X86/ISA](../AsIf/X86/ISA).
+
+[image_quant.c](../tests/isa/image_quant.c) compares the small functions with their
+definitions on all 2^32 numbers and on all 2^32 scales of one block. For rows with more
+blocks it takes a sample. [image_tile.c](../tests/isa/image_tile.c) compares the tile with
+scalar C code on a sample of panels.
+
+### The uniform filter of SciPy
+
+[kernels/ndimage_image](../kernels/ndimage_image/library.c) has `_uniform_filter_groups`
+of the [line filters for SciPy](ndimage-lines.md), for groups of 16 lines. The C code is
+that of SciPy 1.18.1 with [lines.patch](../benchmarks/scipy_ndimage/lines.patch) at commit
+`a08d0658`. The flags are those of SciPy's release build, `-std=c17 -O3 -DNDEBUG -fPIC`,
+with some more for the layout that library.c names. So Clang makes SIMD code here, with SSE2 on x86-64 and NEON on AArch64. The patch
+is in no release of SciPy, and its wheels come from other compilers, so no theorem here is
+about their machine code.
+[image_ndimage.c](../tests/isa/image_ndimage.c) compares the function with one scalar sum
+for each line, on a sample of calls.
