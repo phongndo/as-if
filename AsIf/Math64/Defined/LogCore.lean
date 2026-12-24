@@ -11,7 +11,7 @@ set_option linter.unusedVariables false
 
 namespace AsIf.Math64
 
-def asif_m64_ln_defined (n : Sscaled) : Bool :=
+def asif_m64_ln_reduce_defined (n : Sscaled) : Bool :=
   let f : W64 := (n.m - 0x10000000000000#64)
   let i : W64 := (f >>> 45)
   let half : W64 := ((f + 0xa000000000000#64) >>> 52)
@@ -22,5 +22,8 @@ def asif_m64_ln_defined (n : Sscaled) : Bool :=
   (Nat.blt i.toNat 128) &&
   let w : W64 := (dfma k 0x3fe62e42fefa3800#64 (get (get ASIF_M64_LN_CELLS i) 1#32))
   (Nat.blt i.toNat 128)
+
+def asif_m64_ln_defined (n : Sscaled) : Bool :=
+  (asif_m64_ln_reduce_defined n)
 
 end AsIf.Math64

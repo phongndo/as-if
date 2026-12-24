@@ -158,9 +158,16 @@ static inline double asif_m64_ln_tail(double r, double p) {
     return fma(p * p, fma(p, d, c), fma(p, b, a));
 }
 
-/* ln(x) for x = n.m * 2^(n.e - 1126) as asif_m64_normalize gives it, and x != 1. The error is at
- * most 2^-72, and at most 2^-65 of ln(x). The second word is at most 2^-53 of the sum. */
-static inline asif_m64_dd asif_m64_ln(asif_m64_scaled n) {
+/* ln(x) = w + v + ln(1 + r). */
+typedef struct asif_m64_ln_parts {
+    double w;
+    double v;
+    double r;
+} asif_m64_ln_parts;
+
+/* These parts of x = n.m * 2^(n.e - 1126), as asif_m64_normalize gives it. w and r are exact, and
+ * |v| <= 2^-33. */
+static inline asif_m64_ln_parts asif_m64_ln_reduce(asif_m64_scaled n) {
     uint64_t f = n.m - 0x0010000000000000;
     uint64_t i = f >> 45;
     uint64_t half = (f + 0x000a000000000000) >> 52; /* 1 for f/2^52 >= 3/8. */
@@ -169,11 +176,19 @@ static inline asif_m64_dd asif_m64_ln(asif_m64_scaled n) {
     double r = fma(ASIF_M64_LN_CELLS[i][0], m, -1.0);
     double w = fma(k, ASIF_M64_LN2_HI, ASIF_M64_LN_CELLS[i][1]);
     double v = fma(k, ASIF_M64_LN2_LO, ASIF_M64_LN_CELLS[i][2]);
+    return (asif_m64_ln_parts){w, v, r};
+}
+
+/* ln(x) for the same x, except 1. The error is at most 2^-72, and at most 2^-65 of ln(x). The second
+ * word is at most 2^-53 of the sum. */
+static inline asif_m64_dd asif_m64_ln(asif_m64_scaled n) {
+    asif_m64_ln_parts a = asif_m64_ln_reduce(n);
+    double r = a.r;
     asif_m64_dd p = asif_m64_two_prod(r, r);
-    asif_m64_dd s = asif_m64_fast_two_sum(w, r);
+    asif_m64_dd s = asif_m64_fast_two_sum(a.w, r);
     asif_m64_dd t = asif_m64_fast_two_sum(s.hi, -(p.hi * 0.5));
     double q = asif_m64_ln_tail(r, p.hi);
-    double low = fma(r * p.hi, q, (s.lo + t.lo) + (v - p.lo * 0.5));
+    double low = fma(r * p.hi, q, (s.lo + t.lo) + (a.v - p.lo * 0.5));
     return asif_m64_fast_two_sum(t.hi, low);
 }
 

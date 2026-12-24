@@ -103,13 +103,13 @@ theorem row {i : ℕ} (hi : i < 128) : ∃ N H : ℤ, Row i N H := by
       push_cast at c d ⊢
       exact ⟨by omega, a, b, c, d⟩
 
-/-- The words that `asif_m64_ln` takes from the table and from its argument. -/
+/-- The words that `asif_m64_ln_reduce` takes from the table and from its argument. -/
 theorem parts {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
     (e1 : n.e.toNat ≤ 2097) :
     ∃ i k m, i = (n.m.toNat - 2^52)/2^45 ∧ i < 128 ∧ finite k ∧
       real64 k = ((n.e.toNat + low i - 1074 : ℤ) : ℝ) ∧ finite m ∧
       real64 m = (n.m.toNat : ℝ)/2^(52 + low i) ∧
-      asif_m64_ln n = sum (dfma k twoHi (cell i 1)) (dfma k twoLo (cell i 2))
+      asif_m64_ln_reduce n = Sln_parts.mk (dfma k twoHi (cell i 1)) (dfma k twoLo (cell i 2))
         (dfma (cell i 0) m (dneg 0x3ff0000000000000#64)) := by
   obtain ⟨f, hf⟩ : ∃ f, f = n.m - 0x10000000000000#64 := ⟨_, rfl⟩
   obtain ⟨h, hh⟩ : ∃ h, h = (f + 0xa000000000000#64) >>> 52 := ⟨_, rfl⟩
@@ -350,12 +350,41 @@ theorem log_far {y : ℝ} {z : ℤ} (y1 : 11/16 ≤ y) (y2 : y ≤ 11/8)
   · have : (1:ℝ) ≤ z := by exact_mod_cast (by omega : 1 ≤ z)
     rw [abs_of_nonneg (by nlinarith)]; nlinarith
 
-/-- **The core.** `X` is the number that `n` stands for. -/
-theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
-    (e1 : n.e.toNat ≤ 2097) {X : ℝ} (hX : X = n.m.toNat * 2^((n.e.toNat : ℤ) - 1126)) (ne : X ≠ 1) :
-    finiteDD (asif_m64_ln n) ∧ |real64 (asif_m64_ln n).lo| ≤ |realDD (asif_m64_ln n)|/2^53 ∧
-      |realDD (asif_m64_ln n) - Real.log X| ≤ 1/2^72 ∧
-      |realDD (asif_m64_ln n) - Real.log X| ≤ |Real.log X|/2^65 := by
+/-- With the logarithm of a power of two it is larger. -/
+theorem log_two_far {y : ℝ} {z : ℤ} (y1 : 11/16 ≤ y) (y2 : y ≤ 11/8) (h : z ≠ 0) :
+    1/5 ≤ |z*Real.log 2 + Real.log y| := by
+  have y0 : 0 < y := by linarith
+  have a := log_le_sub_one_of_pos y0
+  have b := one_sub_inv_le_log_of_pos y0
+  obtain ⟨l1, l2⟩ := log_two_bounds
+  have inv : y⁻¹ ≤ 16/11 := by
+    rw [inv_le_comm₀ y0 (by norm_num)]; linarith
+  rcases lt_or_gt_of_ne h with n | p
+  · have : (z:ℝ) ≤ -1 := by exact_mod_cast (by omega : z ≤ -1)
+    rw [abs_of_nonpos (by nlinarith)]; nlinarith
+  · have : (1:ℝ) ≤ z := by exact_mod_cast (by omega : 1 ≤ z)
+    rw [abs_of_nonneg (by nlinarith)]; nlinarith
+
+/-- Next to 1 the parts are `0 + 0 + log (1+r)`. -/
+def Next (w v r : W64) (X : ℝ) : Prop :=
+  real64 w = 0 ∧ real64 v = 0 ∧ 1/2^60 ≤ |real64 r| ∧ Real.log X = Real.log (1 + real64 r)
+
+/-- Elsewhere the logarithm is not small, and `w + v` is near its other part. `v` is smaller without
+the logarithm of a power of two, and the result is larger with it. -/
+def Away (w v r : W64) (X : ℝ) : Prop :=
+  1/129 ≤ |Real.log X| ∧ (|real64 r| ≤ |real64 w| ∨ real64 w = 0) ∧
+    1/2^8 ≤ |real64 w + real64 r| ∧ |real64 w| + |real64 r| ≤ 2^10 ∧ |real64 v| ≤ 1/2^33 ∧
+    |real64 w + real64 v + Real.log (1 + real64 r) - Real.log X| ≤ 1/2^84 ∧
+    ((|real64 w| + |real64 r| ≤ 1 ∧ |real64 v| ≤ 1/2^43 ∧
+      |real64 w + real64 v + Real.log (1 + real64 r) - Real.log X| ≤ 1/2^96) ∨
+        1/5 ≤ |Real.log X|)
+
+/-- **The parts of a logarithm.** `X` is the number that `n` stands for. -/
+theorem reduced {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
+    (e1 : n.e.toNat ≤ 2097) {X : ℝ} (hX : X = n.m.toNat * 2^((n.e.toNat : ℤ) - 1126))
+    (ne : X ≠ 1) :
+    ∃ w v r, asif_m64_ln_reduce n = Sln_parts.mk w v r ∧ finite w ∧ finite v ∧ finite r ∧
+      |real64 r| ≤ 1/2^7 ∧ (Next w v r X ∨ Away w v r X) := by
   obtain ⟨i, k, m, hi, i128, fk, hk, fm, hm, form⟩ := parts m1 m2 e1
   obtain ⟨N, H, R⟩ := row i128
   obtain ⟨fr, er, r7, rh, K, hK⟩ := ratio R fm m1 m2 hi hm
@@ -363,7 +392,10 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
   obtain ⟨z, hz⟩ : ∃ z : ℤ, z = n.e.toNat + low i - 1074 := ⟨_, rfl⟩
   rw [← hz] at hk
   obtain ⟨⟨fw, ew⟩, fv, v1, v2, v3⟩ := whole R fk hk (by rw [abs_le]; constructor <;> omega)
-  rw [form]
+  refine ⟨_, _, _, form, fw, fv, fr, by rwa [er], ?_⟩
+  clear form
+  unfold Next Away
+  rw [er]
   -- the logarithm in parts
   have y0 : 0 < real64 m := by
     rw [hm]
@@ -408,16 +440,9 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
       rw [hK, abs_mul, show (2:ℝ)^(-60:ℤ) = 1/2^60 by rw [zpow_neg]; norm_num,
         abs_of_pos (by norm_num : (0:ℝ) < 1/2^60)]
       linarith
-    have s := sum_near (A := |r|) (V := 0) fw fv fr (by rwa [er]) (by rw [ew, er]; simp)
-      (r7.trans (by norm_num)) (by rw [v3]; simp) (.inr ew)
-      (by rw [ew, er]; simp only [zero_add]; linarith)
-      (by rw [ew, er]; simp only [zero_add]; linarith)
-    rw [ew, er, v3, zero_add, zero_add] at s
-    refine ⟨s.1, s.2.1, ?_⟩
+    refine .inl ⟨ew, v3, r60, ?_⟩
     rw [lX, Int.cast_zero, zero_mul, zero_add, show ((256 : ℤ) : ℝ)/2^8 = 1 by norm_num,
-        Real.log_one,
-      sub_zero]
-    exact near_one r7 r60 s.2.2
+      Real.log_one, sub_zero]
   · -- the rest
     have size : 1/129 ≤ |Real.log X| := by
       have p : (0:ℝ) < 2^52 := by norm_num
@@ -493,12 +518,62 @@ theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
       have := abs_sum a hi
       rw [← ew] at this
       linarith
-    have s := sum_near (A := 2^10) (V := 1/2^33) fw fv fr (by rwa [er]) (by rwa [er])
-      (by norm_num) v1 (by rwa [er]) (by rw [er]; linarith) (by rw [er]; linarith)
-    rw [er] at s
-    have e := elsewhere r7 hg s.2.2
-    rw [show (z:ℝ)*Real.log 2 - Real.log ((N:ℝ)/2^8) + Real.log
-        (1+r) = Real.log X by rw [lX]; ring] at e
+    have eq : real64 ww + real64 vw + Real.log (1 + r) - Real.log X =
+        real64 ww + real64 vw - (z*Real.log 2 - Real.log ((N:ℝ)/2^8)) := by rw [lX]; ring
+    refine .inr ⟨size, order, wr, wA, v1, by rw [eq]; exact hg, ?_⟩
+    by_cases z0 : z = 0
+    · left
+      have v3 := v3 z0
+      rw [eq, ew, v3, z0, Int.cast_zero, zero_mul, zero_mul, zero_add, zero_sub, sub_neg_eq_add]
+      exact ⟨by linarith, R.rest, rows⟩
+    · right
+      have y1 : 11/16 ≤ real64 m ∧ real64 m ≤ 11/8 := by
+        have M1 : (2:ℝ)^52 ≤ n.m.toNat := by exact_mod_cast m1
+        have M2 : (n.m.toNat : ℝ) ≤ 2^53 := by exact_mod_cast m2.le
+        rcases l1 with ⟨l, i48⟩ | ⟨l, i48⟩ <;> rw [l] at hm
+        · have : 8*n.m.toNat ≤ 11*2^52 := by omega
+          have : (8:ℝ)*n.m.toNat ≤ 11*2^52 := by exact_mod_cast this
+          rw [hm]
+          constructor
+          · rw [le_div_iff₀ (by norm_num)]; linarith
+          · rw [div_le_iff₀ (by norm_num)]; linarith
+        · have : 11*2^52 ≤ 8*n.m.toNat := by omega
+          have : (11:ℝ)*2^52 ≤ 8*n.m.toNat := by exact_mod_cast this
+          rw [hm]
+          constructor
+          · rw [le_div_iff₀ (by norm_num)]; linarith
+          · rw [div_le_iff₀ (by norm_num)]; linarith
+      rw [lX, ← ly]
+      exact log_two_far y1.1 y1.2 z0
+
+/-- **The core.** `X` is the number that `n` stands for. -/
+theorem ln_core {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
+    (e1 : n.e.toNat ≤ 2097) {X : ℝ} (hX : X = n.m.toNat * 2^((n.e.toNat : ℤ) - 1126)) (ne : X ≠ 1) :
+    finiteDD (asif_m64_ln n) ∧ |real64 (asif_m64_ln n).lo| ≤ |realDD (asif_m64_ln n)|/2^53 ∧
+      |realDD (asif_m64_ln n) - Real.log X| ≤ 1/2^72 ∧
+      |realDD (asif_m64_ln n) - Real.log X| ≤ |Real.log X|/2^65 := by
+  obtain ⟨w, v, r, form, fw, fv, fr, r7, h⟩ := reduced m1 m2 e1 hX ne
+  have form : asif_m64_ln n = sum w v r := by
+    unfold asif_m64_ln
+    rw [form]
+    rfl
+  rw [form]
+  have t3 := tiny_small
+  rcases h with ⟨ew, ev, r60, lX⟩ | ⟨size, order, wr, wA, v1, hg, -⟩
+  · have s := sum_near (A := |real64 r|) (V := 0) fw fv fr r7 (by rw [ew]; simp)
+      (r7.trans (by norm_num)) (by rw [ev]; simp) (.inr ew)
+      (by rw [ew]; simp only [zero_add]; linarith [abs_nonneg (real64 r)])
+      (by rw [ew]; simp only [zero_add]; linarith)
+    rw [ew, ev, zero_add, zero_add] at s
+    rw [lX]
+    exact ⟨s.1, s.2.1, near_one r7 r60 s.2.2⟩
+  · have s := sum_near (A := 2^10) (V := 1/2^33) fw fv fr r7 wA (by norm_num) v1 order
+      (by linarith) (by linarith)
+    have e := elsewhere (g := Real.log X - Real.log (1 + real64 r)) r7 (by
+      rw [show real64 w + real64 v - (Real.log X - Real.log (1 + real64 r)) =
+        real64 w + real64 v + Real.log (1 + real64 r) - Real.log X by ring]
+      exact hg) s.2.2
+    rw [sub_add_cancel] at e
     exact ⟨s.1, s.2.1, by linarith, by linarith⟩
 
 /-- What `asif_m64_normalize` gives for a positive finite word. -/

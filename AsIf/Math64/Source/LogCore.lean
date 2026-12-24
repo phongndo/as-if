@@ -113,7 +113,13 @@ def asif_m64_ln_tail (r : W64) (p : W64) : W64 :=
   let d : W64 := (dfma r (dneg 0x3fb999999999999a#64) 0x3fbc71c71c71c71c#64)
   (dfma (dmul p p) (dfma p d c) (dfma p b a))
 
-def asif_m64_ln (n : Sscaled) : Sdd :=
+structure Sln_parts where
+  w : W64
+  v : W64
+  r : W64
+  deriving DecidableEq, Repr, Inhabited
+
+def asif_m64_ln_reduce (n : Sscaled) : Sln_parts :=
   let f : W64 := (n.m - 0x10000000000000#64)
   let i : W64 := (f >>> 45)
   let half : W64 := ((f + 0xa000000000000#64) >>> 52)
@@ -122,11 +128,16 @@ def asif_m64_ln (n : Sscaled) : Sdd :=
   let r : W64 := (dfma (get (get ASIF_M64_LN_CELLS i) 0#32) m (dneg 0x3ff0000000000000#64))
   let w : W64 := (dfma k 0x3fe62e42fefa3800#64 (get (get ASIF_M64_LN_CELLS i) 1#32))
   let v : W64 := (dfma k 0x3d2ef35793c76730#64 (get (get ASIF_M64_LN_CELLS i) 2#32))
+  (Sln_parts.mk w v r)
+
+def asif_m64_ln (n : Sscaled) : Sdd :=
+  let a : Sln_parts := (asif_m64_ln_reduce n)
+  let r : W64 := a.r
   let p : Sdd := (asif_m64_two_prod r r)
-  let s : Sdd := (asif_m64_fast_two_sum w r)
+  let s : Sdd := (asif_m64_fast_two_sum a.w r)
   let t : Sdd := (asif_m64_fast_two_sum s.hi (dneg (dmul p.hi 0x3fe0000000000000#64)))
   let q : W64 := (asif_m64_ln_tail r p.hi)
-  let low : W64 := (dfma (dmul r p.hi) q (dadd (dadd s.lo t.lo) (dsub v (dmul p.lo 0x3fe0000000000000#64))))
+  let low : W64 := (dfma (dmul r p.hi) q (dadd (dadd s.lo t.lo) (dsub a.v (dmul p.lo 0x3fe0000000000000#64))))
   (asif_m64_fast_two_sum t.hi low)
 
 end AsIf.Math64
