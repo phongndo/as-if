@@ -7,6 +7,7 @@ import AsIf.Float64.Ops
 import AsIf.Float64.Program
 import AsIf.Float64.Real
 import AsIf.Math64.AtanCore
+import AsIf.Math64.AtanSide
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedAcosh
@@ -14,6 +15,7 @@ import AsIf.Math64.DefinedArcCore
 import AsIf.Math64.DefinedAsinh
 import AsIf.Math64.DefinedAtan2f
 import AsIf.Math64.DefinedAtanCore
+import AsIf.Math64.DefinedAtanSide
 import AsIf.Math64.DefinedAtanh
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma

@@ -10,6 +10,7 @@ import AsIfReal.Math64.Atan2Tiny
 import AsIfReal.Math64.Atan2f
 import AsIfReal.Math64.AtanCore
 import AsIfReal.Math64.AtanPoint
+import AsIfReal.Math64.AtanSide
 import AsIfReal.Math64.AtanTable
 import AsIfReal.Math64.Atanh
 import AsIfReal.Math64.Cbrt
