@@ -63,8 +63,67 @@ BITS = {
     "asif_m64_power_round": ("y",),
     "asif_m64_sinpi_near": ("g",),
     "asif_m64_tanpi_near": ("g",),
+    "asif_bessel_payne_hanek_regs": ("x",),
+    "asif_digamma_ge1_df": ("x.hi",),
+    "asif_digamma_pos_df": ("x.hi",),
+    "asif_e1_le_df": ("x",),
+    "asif_erfcinv_guess": ("mq",),
+    "asif_erfcinv_tail_df": ("mq",),
+    "asif_lgamma_log_df_pos": ("x.hi",),
+    "asif_lgamma_pos_df": ("y.hi",),
+    "asif_log_df": ("y.hi",),
+    "asif_mc_dawson_tail": ("q",),
+    "asif_mc_e1e_tail": ("q",),
+    "asif_mc_log2_df": ("y.hi",),
+    "asif_mc_payne_hanek_regs": ("x",),
+    "asif_mc_scale_df_pow2": ("v.hi", "v.lo"),
+    "asif_mc_trig_reduce_regs": ("x",),
+    "asif_mc_trigamma_tail": ("q",),
 }
 NO_BITS = ("as_if_fmaf_cr",)
+
+# What a `Call` does not say.
+MEMORY = {
+    "as_if_sincosf_cr": "OPEN: it writes 4 bytes at `out_s` and 4 bytes at `out_c`, which are "
+    "results that no `Call` can give, so `Exit.returns` is false",
+    "asif_bessel_eval_df_poly": "It reads `n` words of 32 bits from `hi` on and from `lo` on",
+    "asif_ibessel_eval_df": "It reads `deg + 1` words of 32 bits from `hi` on and from `lo` on",
+    "asif_dawsn_eval_df_poly": "It reads `deg + 1` pairs of words of 32 bits from `c` on",
+}
+
+# The binary32 functions with a loop that the executor does not run to its end: more than 1000
+# instructions, or too many paths. It accepts the tags and the frame on the paths that do end.
+LOOPS = {
+    "x86": (
+        "as_if_erfcf_cr",
+        "as_if_erfcxf_cr",
+        "as_if_erff_cr",
+        "as_if_geluf_cr",
+        "as_if_lambert_w0f_cr",
+        "as_if_normcdff_cr",
+        "asif_bessel_eval_df_poly",
+        "asif_dawsn_eval_df_poly",
+        "asif_e1e_gt_df",
+        "asif_eval_erf_pos_df",
+        "asif_eval_erfcx_pos_df",
+        "asif_ibessel_eval_df",
+        "asif_lgamma_2_div_t",
+        "asif_lgamma_pos_df",
+        "asif_tgamma_25_df",
+        "asif_tgamma_pos_df_regs",
+        "asif_trigamma_ge1_df",
+    ),
+    "arm64": (
+        "as_if_lambert_w0f_cr",
+        "asif_bessel_eval_df_poly",
+        "asif_dawsn_eval_df_poly",
+        "asif_e1e_gt_df",
+        "asif_ibessel_eval_df",
+        "asif_lgamma_pos_df",
+        "asif_tgamma_pos_df_regs",
+        "asif_trigamma_ge1_df",
+    ),
+}
 
 # Tags that the code alone does not give.
 OPEN = {
@@ -81,7 +140,7 @@ def register_of(arch, text):
     if arch == "x86":
         vector = re.fullmatch(r"%xmm(\d+)", text)
         return 16 + 4 * int(vector[1]) if vector else NAMES[text[1:]]
-    kind, number = re.fullmatch(r"([wxsd])(\d+)", text).groups()
+    kind, number = image64.sure(re.fullmatch(r"([wxsd])(\d+)", text)).groups()
     return int(number) + (0 if kind in "wx" else 32 + int(number))
 
 
@@ -96,9 +155,8 @@ def structs_of(text):
     for body, name in re.findall(r"typedef struct(?: \w+)? \{([^}]*)\} (\w+);", text):
         found[name] = []
         for field in re.findall(r"[^;]+(?=;)", body):
-            kind, names = re.match(
-                r"\s*((?:unsigned )?\w+) (.*)", field, re.DOTALL
-            ).groups()
+            words = re.match(r"\s*((?:unsigned )?\w+) (.*)", field, re.DOTALL)
+            kind, names = image64.sure(words).groups()
             found[name] += [(kind, part.strip()) for part in names.split(",")]
     return found
 
@@ -143,7 +201,7 @@ def parameters(words):
         if table:
             yield f"{table[1].strip()}(*){table[3]}", table[2]
         elif word != "void":
-            yield re.match(r"(.*[ *])(\w+)$", word).groups()
+            yield image64.sure(re.match(r"(.*[ *])(\w+)$", word)).groups()
 
 
 def signatures(text):
@@ -154,11 +212,12 @@ def signatures(text):
         if not match:
             continue
         kinds = [
-            re.match(r"\[[^]]*\]|\S+", word)[0]
+            image64.sure(re.match(r"\[[^]]*\]|\S+", word))[0]
             for word in image64.operands_of(match[3])
             if word
         ]
-        result = re.search(r"(\{[^}]*\}|\[[^]]*\]|[\w]+) $", match[1])[1]
+        result = re.search(r"(\{[^}]*\}|\[[^]]*\]|[\w]+) $", match[1])
+        result = image64.sure(result)[1]
         convention = next(
             (name for key, name in CONVENTIONS.items() if key in match[1].split()), "C"
         )
@@ -227,9 +286,9 @@ def places(arch, name, i, body):
         else:
             stores, loads = part and mnemonic == "str", part and mnemonic == "ldr"
             register = operands[0]
-        if stores and part[1] == "a":
+        if part and stores and part[1] == "a":
             found["a", int(part[2])] = register_of(arch, register), 0
-        elif loads and part[1] == "r":
+        elif part and loads and part[1] == "r":
             holds[register_of(arch, register)] = [(int(part[2]), 0)]
         elif (mnemonic, operands[0]) == ("shlq", "$32"):
             register = register_of(arch, operands[1])
@@ -387,14 +446,14 @@ def frames(image):
                     most = max(most, below + IMPORTS[slot])
                     reached.add(slot)
                 else:
-                    more, imports = measure(names[int(place[1], 16)])
+                    more, imports = measure(names[int(image64.sure(place)[1], 16)])
                     most, reached = max(most, below + more), reached | imports
             if mnemonic in ("retq", "ret"):
                 if depth:
                     raise SystemExit(f"{name} returns with {depth} bytes on the stack")
                 continue
             if jump:
-                todo.append((index[int(place[1], 16)], depth))
+                todo.append((index[int(image64.sure(place)[1], 16)], depth))
             if mnemonic not in ("jmp", "b") and i + 1 < len(body):
                 todo.append((i + 1, depth))
         found[name] = most, reached
@@ -426,8 +485,10 @@ def calls(image, table):
     pointer = 4 if target.arch == "x86" else 31
     usual = [r for r in KEPT[target.arch, "C"] if r != pointer]
     depth = frames(image)
-    lines = [
-        "import AsIf.Machine.Config",
+    lines = ["import AsIf.Machine.Config"]
+    if target.width != 64:
+        lines.append(f"import {target.space}")
+    lines += [
         "",
         "/-! Written by `tools/image64.py calls` from the library and from what Clang does with the",
         f"declarations in `{target.source}/boundary.h`. Do not edit: the tags are in",
@@ -435,8 +496,21 @@ def calls(image, table):
         "",
         f"The registers and the stack of each function of the image for {target.title}. An argument of",
         "type double or float has the tag `word` or `half` if its bits count, and else `d` or `s`. The",
-        "frame has all callees in it. ASSUMED, not measured: `calloc` and `free` use at most 65536 bytes",
-        "of the stack, which is `importFrame`, and `abort` counts as 0. -/",
+    ]
+    if target.imports:
+        lines += [
+            "frame has all callees in it. ASSUMED, not measured: `calloc` and `free` use at most 65536 bytes",
+            "of the stack, which is `importFrame`, and `abort` counts as 0. -/",
+        ]
+    else:
+        first, last = (16, 79) if target.arch == "x86" else (32, 95)
+        lines += [
+            "frame has all callees in it.",
+            "",
+            f"The tags are for a `Cfg` whose `float` holds for the registers {first} to {last}. Without it a",
+            "function that stores the low half of such a register has to know that it is no NaN. -/",
+        ]
+    lines += [
         "",
         f"namespace {space}",
         "",
@@ -467,6 +541,10 @@ def calls(image, table):
             )
         if imports:
             text += f". Reaches {', '.join(sorted(imports))}"
+        if name in MEMORY:
+            text += f". {MEMORY[name]}"
+        if name in LOOPS[target.arch]:
+            text += ". OPEN: a loop, so only a part of the paths is tested"
         if name in OPEN:
             text += f". {OPEN[name]}"
         call = [

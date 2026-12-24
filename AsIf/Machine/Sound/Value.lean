@@ -10,7 +10,7 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-variable {X : Ctx} {Q : Exit → Defs → Prop} {E : Env} {st : St} {s : State} {ρ : Defs} {n : Nat}
+variable {X : HCtx} {Q : Post} {K K' : Heap} {E : Env} {st : St} {s : State} {ρ : Defs} {n : Nat}
   {B : W64} {x y z : W64} {a b c : SV} {k : Next}
 
 /-! Constants and offsets -/
@@ -239,12 +239,12 @@ theorem SV.Ok.retag {t : Tag} (h : a.Ok B ρ n x) (s : t.Same x (a.val.eval B ρ
 
 /-- The operand that the execution goes on with has the relation `t` to the register. The proof of
 a condition is in `wp`, and a register that is any word is the word that it holds. -/
-theorem take_sound {t : Tag} (ok : a.Ok X.base ρ st.next x) (h : (take t a st k).wp X Q ρ) :
-    ∃ ρ' m a', (k a' { st with next := m }).wp X Q ρ' ∧ Grows ρ ρ' st.next m ∧
+theorem take_sound {t : Tag} (ok : a.Ok X.base ρ st.next x) (h : (take t a st k).wpH X Q K ρ) :
+    ∃ ρ' m a', (k a' { st with next := m }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next m ∧
       a'.Ok X.base ρ' m x ∧ t.Same x (a'.val.eval X.base ρ') := by
   have e := ok.same
-  have same (g : t.Same x (a.val.eval X.base ρ)) (h : (k a st).wp X Q ρ) :
-      ∃ ρ' m a', (k a' { st with next := m }).wp X Q ρ' ∧ Grows ρ ρ' st.next m ∧
+  have same (g : t.Same x (a.val.eval X.base ρ)) (h : (k a st).wpH X Q K ρ) :
+      ∃ ρ' m a', (k a' { st with next := m }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next m ∧
         a'.Ok X.base ρ' m x ∧ t.Same x (a'.val.eval X.base ρ') :=
     ⟨ρ, st.next, a, h, .refl, ok, g⟩
   have number {b : Bool} {p : Prop} (g : b = false) {q : Prop} (e : p ∨ q ∧ b = true) : p :=
@@ -300,8 +300,8 @@ theorem min'_le (i j : Nat) : min' i j ≤ i := by
 
 /-- A zero extension, with what a store needs to know of the result. -/
 theorem zext_sound {i : Nat} (ok : a.Ok X.base ρ st.next x)
-    (h : (un (.zext i) a st k).wp X Q ρ) :
-    ∃ ρ' m w, (k w { st with next := m }).wp X Q ρ' ∧ Grows ρ ρ' st.next m ∧
+    (h : (un (.zext i) a st k).wpH X Q K ρ) :
+    ∃ ρ' m w, (k w { st with next := m }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next m ∧
       w.Ok X.base ρ' m ((Un.zext i).eval x) ∧ w.tag = .word ∧ w.bits ≤ i := by
   have pos : 0 < 2^i := Nat.pow_pos (by decide)
   unfold un at h
@@ -346,11 +346,11 @@ theorem sabs_and {x v : W64} (h : lo x = lo v) :
   rw [show 2147483647 % 2^32 = 2147483647 from rfl, m, m]
   omega
 
-theorem un_sound {o : Un} (ok : a.Ok X.base ρ st.next x) (h : (un o a st k).wp X Q ρ) (t : Nat) :
-    Gives X Q k st ρ (o.run E t x) := by
+theorem un_sound {o : Un} (ok : a.Ok X.base ρ st.next x) (h : (un o a st k).wpH X Q K ρ) (t : Nat) :
+    Gives X Q K k st ρ (o.run E t x) := by
   have gen (h : (take (cond (Un.low o) .half (.of o.arg)) a st fun a st =>
-      fresh st (.un o a.val) (.of o.res) (Un.bits o a.bits) k).wp X Q ρ) :
-      Gives X Q k st ρ (o.run E t x) := by
+      fresh st (.un o a.val) (.of o.res) (Un.bits o a.bits) k).wpH X Q K ρ) :
+      Gives X Q K k st ρ (o.run E t x) := by
     obtain ⟨ρ', m, a', h, g, ok, s⟩ := take_sound ok h
     exact .after g (.fresh h ((Un.run_same E t o x).trans (Un.eval_same s))
       (Un.bits_sound ok.bits o))
@@ -468,7 +468,7 @@ theorem signs_sound {o : Bi} {g : Un} (h : signs o a b = some g) (E : Env) (t : 
   · cases h
 
 theorem plainBi_sound {o : Bi} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ st.next y)
-    (h : (plainBi o a b st k).wp X Q ρ) (t : Nat) : Gives X Q k st ρ (o.run E t x y) := by
+    (h : (plainBi o a b st k).wpH X Q K ρ) (t : Nat) : Gives X Q K k st ρ (o.run E t x y) := by
   obtain ⟨ρ1, m1, a1, h, g1, ha1, f⟩ := take_sound ha h
   obtain ⟨ρ2, m2, b1, h, g2, hb1, g⟩ := take_sound (hb.grow g1) h
   have ha2 := ha1.grow g2
@@ -477,7 +477,7 @@ theorem plainBi_sound {o : Bi} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base
     (Bi.bits_sound ha2.bits hb1.bits o)))
 
 theorem bi_sound {o : Bi} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ st.next y)
-    (h : (bi o a b st k).wp X Q ρ) (t : Nat) : Gives X Q k st ρ (o.run E t x y) := by
+    (h : (bi o a b st k).wpH X Q K ρ) (t : Nat) : Gives X Q K k st ρ (o.run E t x y) := by
   unfold bi at h
   split at h
   · rename_i ta tb
@@ -528,8 +528,8 @@ theorem Tag.join_same {t u w : Tag} (h : t.join u = some w) {x v : W64} :
 theorem sel_sound {t : Tag} {v : Val} (ev : x = v.eval X.base ρ)
     (hb : b.Ok X.base ρ st.next y) (hc : c.Ok X.base ρ st.next z)
     (sb : t.Same y (b.val.eval X.base ρ)) (sc : t.Same z (c.val.eval X.base ρ))
-    (h : (fresh st (.tr .sel v b.val c.val) t (max' b.bits c.bits) k).wp X Q ρ) :
-    Gives X Q k st ρ (cond (x == 0#64) z y) := by
+    (h : (fresh st (.tr .sel v b.val c.val) t (max' b.bits c.bits) k).wpH X Q K ρ) :
+    Gives X Q K k st ρ (cond (x == 0#64) z y) := by
   refine .fresh h ?_ ?_
   · simp only [Node.eval, Tr.eval, ← ev]
     cases x == 0#64
@@ -541,14 +541,14 @@ theorem sel_sound {t : Tag} {v : Val} (ev : x = v.eval X.base ρ)
     · exact lt_pow hc.bits max'_le.2
 
 theorem tr_sound {o : Tr} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ st.next y)
-    (hc : c.Ok X.base ρ st.next z) (h : (tr o a b c st k).wp X Q ρ) (t : Nat) :
-    Gives X Q k st ρ (o.run E t x y z) := by
+    (hc : c.Ok X.base ρ st.next z) (h : (tr o a b c st k).wpH X Q K ρ) (t : Nat) :
+    Gives X Q K k st ρ (o.run E t x y z) := by
   have new {i : SV → Nat} (h : (take (.of o.arg) a st fun a st => take (.of o.arg) b st fun b st =>
       take (.of o.arg) c st fun c st =>
-        fresh st (.tr o a.val b.val c.val) (.of o.res) (i c) k).wp X Q ρ)
+        fresh st (.tr o a.val b.val c.val) (.of o.res) (i c) k).wpH X Q K ρ)
       (lt : ∀ {u v : W64} {ρ : Defs} {c : SV}, (c.val.eval X.base ρ).toNat < 2^c.bits →
         (o.eval u v (c.val.eval X.base ρ)).toNat < 2^i c) :
-      Gives X Q k st ρ (o.run E t x y z) := by
+      Gives X Q K k st ρ (o.run E t x y z) := by
     obtain ⟨ρ1, m1, a1, h, g1, ha1, f⟩ := take_sound ha h
     obtain ⟨ρ2, m2, b1, h, g2, hb1, g⟩ := take_sound (hb.grow g1) h
     obtain ⟨ρ3, m3, c1, h, g3, hc1, e⟩ := take_sound (hc.grow (g1.trans g2)) h
@@ -558,7 +558,7 @@ theorem tr_sound {o : Tr} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ s
       ((Tr.run_same E t o x y z).trans (Tr.eval_same f g e)) (lt hc1.bits))))
   cases o with
   | sel =>
-    show Gives X Q k st ρ (cond (x == 0#64) z y)
+    show Gives X Q K k st ρ (cond (x == 0#64) z y)
     unfold tr at h
     dsimp only at h
     obtain ⟨ρ1, m1, a1, h, g1, ha1, f⟩ := take_sound ha h
@@ -612,7 +612,7 @@ theorem cancels_sound {o : Bi} {d e : Exp} (h : cancels o d e = true) :
 
 theorem exp_sound {e : Exp} (base : X.base = E.base)
     (regs : ∀ r v, st.regs.get r = some v → v.Ok X.base ρ st.next (s.reg r))
-    (h : (exp e st k).wp X Q ρ) : Gives X Q k st ρ (e.eval E s) := by
+    (h : (exp e st k).wpH X Q K ρ) : Gives X Q K k st ρ (e.eval E s) := by
   have grow {st : St} {ρ ρ' : Defs} {m : Nat} (g : Grows ρ ρ' st.next m)
       (regs : ∀ r v, st.regs.get r = some v → v.Ok X.base ρ st.next (s.reg r)) :
       ∀ r v, { st with next := m }.regs.get r = some v →
@@ -666,8 +666,8 @@ theorem SV.Ok.lower {v : SV} (h : v.Ok B ρ n y) (nd : v.tag ≠ .d) (e : lo z =
 
 /-- The `i` low bytes of a value. -/
 theorem shorten_sound {v : SV} {i : Nat} (ok : v.Ok X.base ρ st.next y)
-    (h : (shorten i v st k).wp X Q ρ) :
-    ∃ ρ' m w, (k w { st with next := m }).wp X Q ρ' ∧ Grows ρ ρ' st.next m ∧
+    (h : (shorten i v st k).wpH X Q K ρ) :
+    ∃ ρ' m w, (k w { st with next := m }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next m ∧
       w.Ok X.base ρ' m ((Un.zext (8*i)).eval y) ∧
       w.tag ≠ .d ∧ (w.tag = .word → w.bits ≤ 8*i) ∧ (w.tag ≠ .word → i = 4) := by
   unfold shorten at h
@@ -717,8 +717,8 @@ theorem Cfg.moves_sound {C : Cfg} : ∀ {e f : Exp}, C.moves e = some f →
 
 /-- What a store of `n` bytes keeps of a value has the same `n` low bytes. -/
 theorem cut_sound {v : SV} (ok : v.Ok X.base ρ st.next y) (_ : n ≤ 8)
-    (h : (cut n v st k).wp X Q ρ) :
-    ∃ ρ' m w, (k w { st with next := m }).wp X Q ρ' ∧ Grows ρ ρ' st.next m ∧
+    (h : (cut n v st k).wpH X Q K ρ) :
+    ∃ ρ' m w, (k w { st with next := m }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next m ∧
       ∃ y', w.Ok X.base ρ' m y' ∧ y'.toNat % 256^n = y.toNat % 256^n ∧
         (n = 8 ∨ w.tag ≠ .d ∧ (w.tag = .word → w.bits ≤ 8*n) ∧ (w.tag ≠ .word → n = 4)) := by
   unfold cut at h

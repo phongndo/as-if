@@ -944,6 +944,15 @@ arm-micro: proof
 	lake env lean -DwarningAsError=true --run tests/isa/ArmMicro.lean check tests/isa/apple-micro.vectors
 	python3 -B tests/isa/arm_micro.py plant tests/isa/apple-micro.vectors
 
+# A theorem about machine code has to fail with a wrong rule in the executor or a changed byte in the image.
+.PHONY: machine-defects machine-bytes
+check: machine-defects machine-bytes
+machine-defects: proof
+	python3 -B tests/machine/defects.py
+
+machine-bytes: proof
+	python3 -B tests/machine/bytes.py
+
 # The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
 # what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.
 .PHONY: image64-x86 image64-arm64

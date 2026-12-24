@@ -39,10 +39,12 @@ def cfgOf (code rom : Chunk) (calls : Callees) (c : Call)
   frame := c.frame
   mod := 8
   link := none
+  mode := X86.Micro.mode
   ret := 127
   calls := calls.find
   cut := cut
   obs := 4 :: (c.keep ++ c.res.map (·.1))
+  whole := wholeOf c
   «lazy» := fun r => Nat.ble 80 r && Nat.ble r 84 || Nat.ble 112 r && Nat.ble r 119
 
 /-- The function `c` of the binary64 library. -/
@@ -76,10 +78,12 @@ def cfgOf (code rom : Chunk) (calls : Callees) (c : Call)
   frame := c.frame
   mod := 0
   link := some 30
+  mode := AArch64.Micro.mode
   ret := 30
   calls := calls.find
   cut := cut
   obs := 31 :: (c.keep ++ c.res.map (·.1))
+  whole := wholeOf c
   «lazy» := fun r => Nat.ble 96 r && Nat.ble r 99 || Nat.ble 112 r && Nat.ble r 119
 
 /-- The function `c` of the binary64 library. -/

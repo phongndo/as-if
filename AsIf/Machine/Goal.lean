@@ -385,11 +385,23 @@ partial def entry (f : Expr) (id : Nat) : MetaM (Expr × Expr) := do
 
 def valList (l : List Expr) : MetaM Expr := mkListLit w64 l
 
-/-- The values of a list of operands. -/
-def vals (v : Env) (l : Expr) : MetaM Expr := do
+/-- `g` of the values `args` of the operands `le`, with its definition unfolded once, and the proof.
+The unfolding is checked for variables: with `x + 2^61` in their place the kernel can unfold the
+source function too, and count to `2^61`. -/
+def applied (v : Env) (le g : Expr) (args : List Expr) : MetaM (Expr × Expr) := do
+  let args := args.toArray
+  let (raw, eq) ← withLocalDeclsD (args.map fun _ => (`a, fun _ => pure w64)) fun xs => do
+    let l ← valList xs.toList
+    let raw ← applyUser g.getAppFn (g.getAppArgs.push l)
+    let eq ← mkExpectedTypeHint (← mkEqRefl raw) (← mkEq (mkApp g l) raw)
+    return (← mkLambdaFVars xs raw, ← mkLambdaFVars xs eq)
+  let raw := raw.beta args
+  let l ← valList args.toList
   let f ← withLocalDeclD `a (mkConst ``Val) fun a => do
     mkLambdaFVars #[a] (mkApp3 (mkConst ``Val.now) (← mkAppM ``Ctx.base #[v.X]) v.ρ a)
-  mkAppM ``List.map #[f, l]
+  let same ← mkExpectedTypeHint (← mkEqRefl l) (← mkEq (← mkAppM ``List.map #[f, le]) l)
+  let eq ← mkExpectedTypeHint (mkAppN eq args) (← mkEq (mkApp g l) raw)
+  return (raw, ← mkEqTrans (← mkCongrArg g same) eq)
 
 /-- The operation of a definition, and the proof that `lhs`, its value, is that. -/
 def nodeTerm (v : Env) (nd : Node) (nde lhs : Expr) : MetaM (Expr × Expr) := do
@@ -409,10 +421,8 @@ def nodeTerm (v : Env) (nd : Node) (nde lhs : Expr) : MetaM (Expr × Expr) := do
   | .app g k l =>
     let f ← v.field ``Ctx.fn
     let (F, h) ← entry f g
-    let raw ← applyUser F #[mkNatLit k, ← valList (← l.mapM v.val)]
     let le := (← con nde).2[2]!
-    let vals ← vals v le
-    let e ← mkExpectedTypeHint (← mkEqRefl raw) (← mkEq (mkApp2 F (mkRawNatLit k) vals) raw)
+    let (raw, e) ← applied v le (mkApp F (mkRawNatLit k)) (← l.mapM v.val)
     let h ← mkExpectedTypeHint h (← mkEq (mkApp (← mkAppM ``Ctx.fn #[v.X]) (mkRawNatLit g)) F)
     return (raw, mkAppN (mkConst ``Node.app_of)
       #[v.X, v.ρ, mkRawNatLit g, mkRawNatLit k, le, F, raw, h, e])
@@ -440,9 +450,8 @@ def needTerm (v : Env) (p : Need) (pe lhs : Expr) : MetaM (Expr × Expr) := do
   | .pre g l =>
     let f ← v.field ``Ctx.pre
     let (F, h) ← entry f g
-    let raw ← applyUser F #[← valList (← l.mapM v.val)]
     let le := (← con pe).2[1]!
-    let e ← mkExpectedTypeHint (← mkEqRefl raw) (← mkEq (mkApp F (← vals v le)) raw)
+    let (raw, e) ← applied v le F (← l.mapM v.val)
     let h ← mkExpectedTypeHint h (← mkEq (mkApp (← mkAppM ``Ctx.pre #[v.X]) (mkRawNatLit g)) F)
     return (raw, mkAppN (mkConst ``Need.pre_of) #[v.X, v.ρ, mkRawNatLit g, le, F, raw, h, e])
 
@@ -488,23 +497,52 @@ partial def amount? (e : Expr) : Option Expr :=
     if x.isAppOfArity ``BitVec.toNat 2 then some x.appArg! else none
   | _, _ => none
 
+/-- The word `x` of `x - 1`. -/
+def base (e : Expr) : Expr :=
+  if (e.isAppOfArity ``HSub.hSub 6 || e.isAppOfArity ``HAdd.hAdd 6) && (lit? e.appArg!).isSome then
+    e.appFn!.appArg!
+  else e
+
+/-- The word of an amount that is cut to the size of the register: `x &&& 63`. -/
+def cut (e : Expr) : Bool :=
+  let e := if e.isAppOfArity ``up 1 then e.appArg! else e
+  e.isAppOfArity ``HAnd.hAnd 6 && ((lit? e.appArg!).any fun v => v == 63 || v == 31)
+
+/-- A shift by a variable amount. -/
+def isShift (e : Expr) : Bool :=
+  (e.isAppOfArity ``HShiftLeft.hShiftLeft 6 || e.isAppOfArity ``HShiftRight.hShiftRight 6) &&
+    (amount? e.appArg!).isSome
+
 /-- A constant in some bits of a register: `(x &&& m) + c`. -/
 def field (e : Expr) : Bool :=
   (e.isAppOfArity ``HAdd.hAdd 6 || e.isAppOfArity ``HOr.hOr 6) && (lit? e.appArg!).isSome &&
     let x := e.appFn!.appArg!
     x.isAppOfArity ``HAnd.hAnd 6 && (lit? x.appArg!).isSome
 
+/-- `machine_goal` names no word that is made by a write to the lowest byte of a register, so that
+the rules for flags see which byte is read. -/
+register_option machine.bytes : Bool := {
+  defValue := false
+  descr := "keep writes to the lowest byte of a register together in machine_goal"
+}
+
+/-- A word with a new lowest byte: `(x &&& 0xffffffffffffff00) ||| y`. -/
+def byte (e : Expr) : Bool :=
+  e.isAppOfArity ``HOr.hOr 6 && [e.appArg!, e.appFn!.appArg!].any fun x =>
+    x.isAppOfArity ``HAnd.hAnd 6 && lit? x.appArg! == some (2^64 - 2^8)
+
 /-- The number of operations and operands in a term, at most `n`. The changes of type `up`, `lo` and
-`bit64` do not count, and the amount of a shift counts as its word. -/
-partial def size (e : Expr) (n : Nat) : Nat :=
+`bit64` do not count, and the amount of a shift counts as its word. `pairs` is the option
+`machine.pairs`. -/
+partial def size (pairs : Bool) (e : Expr) (n : Nat) : Nat :=
   if n = 0 then 1 else
   if (lit? e).isSome then 1 else
-  if let some a := amount? e then size a n else
+  if let some a := amount? e then size pairs (if pairs then base a else a) n else
   match e with
   | .app .. =>
     let one := if e.isAppOf ``up || e.isAppOf ``lo || e.isAppOf ``bit64 then 0 else 1
     e.getAppArgs.foldl (fun k a => if k ≥ n then k else
-      if isValue a then k + size a (n - k) else k) one
+      if isValue a then k + size pairs a (n - k) else k) one
   | _ => 1
 where isValue (a : Expr) : Bool :=
   match a with
@@ -515,7 +553,8 @@ where isValue (a : Expr) : Bool :=
   | _ => false
 
 /-- Terms up to this size are not named. The flags are Booleans, and their rules need them whole. -/
-def small (e : Expr) : Nat := if (bitArg? e).isSome then 8 else 3
+def small (pairs : Bool) (e : Expr) : Nat :=
+  if (bitArg? e).isSome || pairs && isShift e then 8 else 3
 
 /-- With `machine.steps`, check a proof in the kernel now. -/
 def probe (what : Unit → String) (e : Expr) : MetaM Expr := do
@@ -610,7 +649,10 @@ partial def build (s : Simps) (atEnd : Ender) (v : Env) : Tree → MetaM Out
     let eq ← andThen eq r
     let bindOf (e h : Expr) : Expr :=
       mkAppN (mkConst ``Prog.bind_of) #[v.X, v.Q, v.ρ, ie, nde, ke, e, eq, h]
-    if uses ≤ 1 || field e || size e (small e + 1) ≤ small e then
+    let pairs := machine.pairs.get (← getOptions)
+    let most := small pairs e
+    let bytes := machine.bytes.get (← getOptions) && byte e
+    if uses ≤ 1 || field e || bytes || pairs && cut e || size pairs e (most + 1) ≤ most then
       let o ← build s atEnd (v.set i ie e) k
       return ⟨o.goal, fun h => return bindOf e (← o.pf h)⟩
     let (letter, ty, body, w) := wrap e
@@ -709,7 +751,7 @@ partial def build (s : Simps) (atEnd : Ender) (v : Env) : Tree → MetaM Out
     let o ← atEnd v e pc
     return ⟨o.goal, fun h => return mkAppN (mkConst ``Prog.stop_of) #[v.X, v.Q, v.ρ, e, ← o.pf h]⟩
   | .quit => return ⟨mkConst ``True, fun _ => return mkAppN (mkConst ``Prog.quit_of) #[v.X, v.Q, v.ρ]⟩
-  | .fail => throwError "the program contains a failure"
+  | .fail => throwError "the program contains a failure, or an access of the heap"
 
 /-! ## The tactics -/
 
@@ -773,6 +815,13 @@ def openPre (g : MVarId) (h : FVarId) : MetaM (FVarId × MVarId) := g.withContex
   let g ← g.changeLocalDecl h new (checkDefEq := false)
   return (h, g)
 
+/-- Whether the postcondition of `∀ .., p.wp X Q ρ` is an application of `n`. -/
+partial def postIs (n : Name) (e : Expr) : Bool :=
+  match e with
+  | .forallE _ _ b _ => postIs n b
+  | .mdata _ e => postIs n e
+  | _ => e.isAppOfArity ``Prog.wp 4 && e.appFn!.appFn!.appArg!.isAppOf n
+
 /-- Clear what the goal does not mention. -/
 def tidy (g : MVarId) (l : Array FVarId) : MetaM MVarId :=
   l.reverse.foldlM (fun g h => g.tryClear h) g
@@ -804,6 +853,8 @@ syntax (name := machineGoal) "machine_goal" (" [" ident,* "]")? : tactic
 elab_rules : tactic
   | `(tactic| machine_goal) => liftMetaTactic fun g => return [← Goal.goalOf g]
   | `(tactic| machine_goal [$ids,*]) => do
+    -- `Loop.lean` has the rule for `Meets`
+    if Goal.postIs `AsIf.Machine.Sym.Meets (← getMainTarget) then throwUnsupportedSyntax
     evalTactic (← `(tactic| refine goal_of ?_))
     let (hs, g) ← (← getMainGoal).introN 7
     replaceMainGoal [g]

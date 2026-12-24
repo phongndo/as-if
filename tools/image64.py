@@ -43,6 +43,7 @@ import sys
 import tempfile
 from bisect import bisect_right
 from collections import defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,11 +72,24 @@ def feature(*names):
     ]
 
 
+@dataclass(frozen=True)
+class Machine:
+    """What the images of one machine have in common."""
+
+    flags: list[str]
+    suffix: str
+    part: str
+    title: str
+    host: tuple[str, str]
+    prefix: str
+    padding: bytes
+
+
 ARCHES = {
-    "x86": {
+    "x86": Machine(
         # No AVX2, so no 256-bit integers. The first feature turns off a test before each division
         # that takes a shorter one for small numbers, the second one 256-bit copies.
-        "flags": [
+        flags=[
             "--target=x86_64-unknown-linux-gnu",
             "-fcf-protection=none",
             "-mno-red-zone",
@@ -87,76 +101,97 @@ ARCHES = {
             "-mlzcnt",
             *feature("-idivq-to-divl", "+slow-unaligned-mem-32"),
         ],
-        "suffix": ".so",
-        "part": "X86",
-        "title": "x86-64 Linux",
-        "host": ("Linux", "x86_64"),
-        "prefix": "",
-        "padding": b"\xcc",
-    },
-    "arm64": {
+        suffix=".so",
+        part="X86",
+        title="x86-64 Linux",
+        host=("Linux", "x86_64"),
+        prefix="",
+        padding=b"\xcc",
+    ),
+    "arm64": Machine(
         # `generic` leaves out the padding inside of functions that Clang adds for Apple's cores.
-        "flags": [
+        flags=[
             "--target=arm64-apple-macos14",
             "-mcpu=generic",
             "-falign-functions=4",
         ],
-        "suffix": ".dylib",
-        "part": "AArch64",
-        "title": "macOS on Apple silicon",
-        "host": ("Darwin", "arm64"),
-        "prefix": "_",
-        "padding": bytes.fromhex("000020d4"),  # brk #0
-    },
+        suffix=".dylib",
+        part="AArch64",
+        title="macOS on Apple silicon",
+        host=("Darwin", "arm64"),
+        prefix="_",
+        padding=bytes.fromhex("000020d4"),  # brk #0
+    ),
 }
 
 
 # `headers` are the files with the functions, and `uses` other files that the build reads. `more` has
 # flags for the x86 image. The tables of binary32 are many, and some are used only as numbers in the
 # code, so each one gets a section that the linker can drop. `assembly` is only for arm64.
+@dataclass(frozen=True)
+class Functions:
+    """What the images of one set of functions have in common."""
+
+    source: Path
+    library: str
+    step: str
+    name: str
+    headers: Path
+    origin: str
+    public: str
+    anchor: str
+    uses: list[Path] = field(default_factory=list)
+    imports: tuple[str, ...] = ()
+    own: tuple[str, ...] = ()
+    define: list[str] = field(default_factory=list)
+    more: list[str] = field(default_factory=list)
+    script: Path | None = None
+    assembly: dict[str, Path] = field(default_factory=dict)
+
+
 WIDTHS = {
-    64: {
-        "source": Path("kernels/math64_image"),
-        "library": "libas_if_math64",
-        "step": "asif_m64_",
-        "name": "binary64",
-        "headers": Path("kernels/math64"),
-        "origin": "the headers in\n`kernels/math64`",
-        "imports": ("calloc", "free", "abort"),
-        "own": ("__udivti3", "__umodti3"),
-        "public": "as_if_*_cr",
-        "anchor": "as_if_exp_cr",
-    },
-    32: {
-        "source": Path("kernels/math32_image"),
-        "library": "libas_if_math32",
-        "step": "asif_m32_",
-        "name": "binary32",
-        "headers": Path("kernels/x86_64/math_core_cr.h"),
-        "origin": "the header\n`kernels/x86_64/math_core_cr.h`",
-        "public": "as_if_*_cr",
-        "anchor": "as_if_expf_cr",
-        "more": ["-fdata-sections"],
-    },
-    "leaf": {
-        "source": Path("kernels/leaf_image"),
-        "library": "libas_if_leaf",
-        "step": "asif_leaf_",
-        "name": "leaf functions",
-        "headers": Path("kernels/leaf_image/library.c"),
-        "uses": [
+    64: Functions(
+        source=Path("kernels/math64_image"),
+        library="libas_if_math64",
+        step="asif_m64_",
+        name="binary64",
+        headers=Path("kernels/math64"),
+        origin="the headers in\n`kernels/math64`",
+        imports=("calloc", "free", "abort"),
+        own=("__udivti3", "__umodti3"),
+        public="as_if_*_cr",
+        anchor="as_if_exp_cr",
+    ),
+    32: Functions(
+        source=Path("kernels/math32_image"),
+        library="libas_if_math32",
+        step="asif_m32_",
+        name="binary32",
+        headers=Path("kernels/x86_64/math_core_cr.h"),
+        origin="the header\n`kernels/x86_64/math_core_cr.h`",
+        public="as_if_*_cr",
+        anchor="as_if_expf_cr",
+        more=["-fdata-sections"],
+    ),
+    "leaf": Functions(
+        source=Path("kernels/leaf_image"),
+        library="libas_if_leaf",
+        step="asif_leaf_",
+        name="leaf functions",
+        headers=Path("kernels/leaf_image/library.c"),
+        uses=[
             Path("kernels/square_mean.h"),
             Path("kernels/observed_scale.h"),
             Path("kernels/math32_image/x86.ld"),
             Path("kernels/aarch64/bf16.S"),
         ],
-        "origin": "the files\nthat it includes",
-        "public": "as_if_*",
-        "anchor": "as_if_mean_guard_leaf",
-        "define": ["-DAS_IF_MEAN_PORTABLE"],
-        "script": Path("kernels/math32_image/x86.ld"),
-        "assembly": {"as_if_bf16": Path("kernels/aarch64/bf16.S")},
-    },
+        origin="the files\nthat it includes",
+        public="as_if_*",
+        anchor="as_if_mean_guard_leaf",
+        define=["-DAS_IF_MEAN_PORTABLE"],
+        script=Path("kernels/math32_image/x86.ld"),
+        assembly={"as_if_bf16": Path("kernels/aarch64/bf16.S")},
+    ),
 }
 
 
@@ -166,27 +201,26 @@ class Target:
     def __init__(self, arch, width=64):
         self.arch, self.width = arch, width
         machine, functions = ARCHES[arch], WIDTHS[width]
-        self.source, self.step = functions["source"], functions["step"]
-        self.headers, self.origin = functions["headers"], functions["origin"]
-        self.uses = functions.get("uses", [])
-        self.imports = functions.get("imports", ())
-        self.assembly = functions.get("assembly", {}) if arch == "arm64" else {}
-        self.own = (*functions.get("own", ()), *self.assembly)
-        self.public, self.anchor = functions["public"], functions["anchor"]
-        self.script = functions.get("script", self.source / "x86.ld")
-        self.flags = [*FLAGS, "-isystem", self.source / "sys", *machine["flags"]]
-        self.flags += functions.get("define", [])
-        self.flags += functions.get("more", []) if arch == "x86" else []
-        self.triple = machine["flags"][:1]
-        self.library = functions["library"] + machine["suffix"]
+        self.source, self.step = functions.source, functions.step
+        self.headers, self.origin = functions.headers, functions.origin
+        self.uses, self.imports = functions.uses, functions.imports
+        self.assembly = functions.assembly if arch == "arm64" else {}
+        self.own = (*functions.own, *self.assembly)
+        self.public, self.anchor = functions.public, functions.anchor
+        self.script = functions.script or self.source / "x86.ld"
+        self.flags = [*FLAGS, "-isystem", self.source / "sys", *machine.flags]
+        self.flags += functions.define
+        self.flags += functions.more if arch == "x86" else []
+        self.triple = machine.flags[:1]
+        self.library = functions.library + machine.suffix
         module = f"Image{str(width).capitalize()}"
-        self.lean = Path(f"AsIf/{machine['part']}/{module}.lean")
-        self.space = f"AsIf.{machine['part']}.{module}"
-        self.title, self.prefix = machine["title"], machine["prefix"]
-        self.padding = machine["padding"]
-        self.loads = (platform.system(), platform.machine()) == machine["host"]
+        self.lean = Path(f"AsIf/{machine.part}/{module}.lean")
+        self.space = f"AsIf.{machine.part}.{module}"
+        self.title, self.prefix = machine.title, machine.prefix
+        self.padding = machine.padding
+        self.loads = (platform.system(), platform.machine()) == machine.host
         self.directory = ROOT / "build" / self.source.name / arch
-        self.name = f"{arch}, {functions['name']}"
+        self.name = f"{arch}, {functions.name}"
 
     def __str__(self):
         return self.name
@@ -213,13 +247,21 @@ def clean():
     }
 
 
+def sure(match):
+    """A match that has to exist."""
+    if match is None:
+        raise ValueError("a pattern does not match")
+    return match
+
+
 def compiler():
     """Clang itself, and not the script around it that adds flags."""
     text = run(["clang", "--version"])
-    found = re.search(r"clang version (\S+)", text)[1]
+    found = sure(re.search(r"clang version (\S+)", text))[1]
     if found != CLANG:
         raise SystemExit(f"Clang {found} instead of {CLANG}")
-    return Path(re.search(r"^InstalledDir: (.*)$", text, re.MULTILINE)[1]) / "clang"
+    directory = sure(re.search(r"^InstalledDir: (.*)$", text, re.MULTILINE))[1]
+    return Path(directory) / "clang"
 
 
 def linker():
@@ -1048,12 +1090,12 @@ def check(target, lean_file=None, library=None, extra=()):
                 raise Difference("two builds differ")
         inspect(image)
         compare_lean(image, lean_file or ROOT / target.lean)
-        if target.width == 64 and not library:
+        if target.width != "leaf" and not library:
             compare_calls(image)
         loaded = compare_memory(image)
         digest = hashlib.sha256(image.data).hexdigest()
     built = "a given library" if library else "two equal builds"
-    if target.width == 64:
+    if target.width != "leaf":
         built += ", calls NOT checked" if library else ", the calls"
     memory = (
         "and its memory agree"

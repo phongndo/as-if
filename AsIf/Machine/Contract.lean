@@ -18,6 +18,8 @@ structure Abi where
   sp : Nat
   mod : Nat
   link : Option Nat
+  /-- The control words with rounding to nearest even that keep subnormal numbers. -/
+  mode : W64 → Bool
   unit : Nat := 16
 
 /-- The return address at the start of a function. -/
@@ -40,6 +42,8 @@ def Program (P : List Chunk) (E : Env) (s : State) : Prop :=
 right alignment, the return address can be read, and the control word has the usual mode. -/
 structure Ready (A : Abi) (P : List Chunk) (E : Env) (frame : Nat) (s : State) : Prop where
   program : Program P E s
+  /-- The machine computes as this processor does with such a control word, and it has one. -/
+  env : E.mode = A.mode
   mode : E.mode s.ctl = true
   align : (s.reg A.sp).toNat % A.unit = A.mod
   room : frame ≤ (s.reg A.sp).toNat
@@ -60,6 +64,7 @@ structure Returned (A : Abi) (c : Call) (s t : State) : Prop where
     t.mem a = s.mem a
   rd : t.rd = s.rd
   wr : t.wr = s.wr
+  live : t.live = s.live
   ctl : t.ctl = s.ctl
 
 /-- The registers hold the arguments. -/

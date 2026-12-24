@@ -1,4 +1,4 @@
-import AsIf.Machine.Attr
+import AsIf.Machine.Glue
 import AsIf.Machine.Convert
 
 /-!
@@ -92,5 +92,17 @@ theorem d2iA_dtrunc (w : Nat) (x : W64) : (Un.d2iA w).eval (dtrunc x) = (Un.d2iA
       rw [d2iA_nan w n, d2iA_nan w (by decide +kernel)]
 
 attribute [machine_simp] d2iA_dtrunc
+
+/-! An integer to a double. These are no rules of `machine_simp`. -/
+
+theorem i2d64_eq (a : W64) : (Un.i2d 64).eval a = i64d a := by
+  change dofInteger (a.setWidth 64).toInt false = _
+  rw [BitVec.setWidth_eq]; rfl
+
+/-- x86-64 converts an unsigned number of 32 bits as one of 64 bits with a sign. -/
+theorem i2d64_up (y : W) : (Un.i2d 64).eval (up y) = u32d y := by
+  rw [i2d64_eq]
+  unfold i64d u32d
+  rw [BitVec.toInt_eq_toNat_of_lt (by rw [toNat_up]; have := y.isLt; omega), toNat_up]
 
 end AsIf.Machine

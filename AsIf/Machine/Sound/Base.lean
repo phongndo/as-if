@@ -6,12 +6,12 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-variable {X : Ctx} {Q : Exit → Defs → Prop} {C : Cfg} {E : Env} {st : St} {s : State}
+variable {X : HCtx} {Q : Post} {K K' : Heap} {C : Cfg} {E : Env} {st : St} {s : State}
   {ρ ρ' ρ'' : Defs} {n n' n'' : Nat} {x : W64}
 
 /-- The rest of the execution gets a value for `x`. -/
-def Gives (X : Ctx) (Q : Exit → Defs → Prop) (k : Next) (st : St) (ρ : Defs) (x : W64) : Prop :=
-  ∃ ρ' n v, (k v { st with next := n }).wp X Q ρ' ∧ Grows ρ ρ' st.next n ∧ SV.Ok X.base ρ' n v x
+def Gives (X : HCtx) (Q : Post) (K : Heap) (k : Next) (st : St) (ρ : Defs) (x : W64) : Prop :=
+  ∃ ρ' n v, (k v { st with next := n }).wpH X Q K ρ' ∧ Grows ρ ρ' st.next n ∧ SV.Ok X.base ρ' n v x
 
 theorem Grows.refl : Grows ρ ρ n n := ⟨Nat.le_refl _, fun _ _ => rfl⟩
 
@@ -26,6 +26,31 @@ theorem Defs.set_ne (ρ : Defs) {i j : Nat} (v : W64) (h : j ≠ i) : ρ.set i v
 /-- A definition with the next number. -/
 theorem Grows.set (ρ : Defs) (n : Nat) (v : W64) : Grows ρ (ρ.set n v) n (n+1) :=
   ⟨Nat.le_succ _, fun _ lt => ρ.set_ne v (Nat.ne_of_lt lt)⟩
+
+theorem Defs.loop_lt : ∀ {vs : List W64} {i j : Nat}, j < i → ρ.loop i vs j = ρ j
+  | [], _, _, _ => rfl
+  | _::_, _, _, h => by
+    unfold Defs.loop
+    rw [Defs.set_ne _ _ (by omega), loop_lt (by omega)]
+
+theorem Defs.loop_ge : ∀ {vs : List W64} {i j : Nat}, i + vs.length ≤ j → ρ.loop i vs j = ρ j
+  | [], _, _, _ => rfl
+  | v::vs, i, j, h => by
+    rw [List.length_cons] at h
+    unfold Defs.loop
+    rw [Defs.set_ne _ _ (by omega), loop_ge (by omega)]
+
+theorem Defs.loop_at : ∀ {vs : List W64} {i k : Nat}, k < vs.length →
+    ρ.loop i vs (i+k) = vs.getD k 0#64
+  | v::vs, i, 0, _ => Defs.set_same _ _ _
+  | v::vs, i, k+1, h => by
+    rw [List.length_cons] at h
+    unfold Defs.loop
+    rw [Defs.set_ne _ _ (by omega), show i + (k+1) = i + 1 + k by omega, loop_at (by omega)]
+    rfl
+
+theorem Grows.loop (ρ : Defs) (n : Nat) (vs : List W64) :
+    Grows ρ (ρ.loop n vs) n (n + vs.length) := ⟨Nat.le_add_right _ _, fun _ lt => Defs.loop_lt lt⟩
 
 theorem Val.below.grow {a : Val} (h : a.below n) (le : n ≤ n') : a.below n' := by
   cases a <;> simp only [Val.below] at h ⊢ <;> omega
@@ -55,29 +80,34 @@ theorem Holds.grow {l : List Write} {m : Mem} (h : Holds X ρ n l m) (g : Grows 
       obtain ⟨y, ok, c, eq⟩ := hw
       exact ⟨y, ok.grow g, c, eq⟩
 
-theorem Inv.grow (h : Inv C E X st ρ s) (g : Grows ρ ρ' st.next n) :
-    Inv C E X { st with next := n } ρ' s := by
-  have sp : ρ' C.sp = ρ C.sp := g.2 _ (Nat.lt_of_lt_of_le h.fixed.sp h.next)
+theorem Slot.keep {i off : Nat} (h : Slot E X ρ i off) (e : ρ' i = ρ i) : Slot E X ρ' i off :=
+  { h with val := e.trans h.val }
+
+theorem Inv.grow (h : Inv C E X K st ρ s) (g : Grows ρ ρ' st.next n) :
+    Inv C E X K { st with next := n } ρ' s := by
+  have old : ∀ i, i < 128 → ρ' i = ρ i := fun i lt => g.2 i (Nat.lt_of_lt_of_le lt h.next)
+  have sp : ρ' C.sp = ρ C.sp := old _ h.fixed.sp
   exact {
-    fixed := { h.fixed with stack := ⟨sp ▸ h.fixed.stack.room, sp ▸ h.fixed.stack.rd,
-      sp ▸ h.fixed.stack.wr⟩, align := sp ▸ h.fixed.align }
+    fixed := { h.fixed with
+      stack := ⟨sp ▸ h.fixed.stack.room, sp ▸ h.fixed.stack.rd, sp ▸ h.fixed.stack.wr⟩
+      align := sp ▸ h.fixed.align
+      slots := fun p m => (h.fixed.slots p m).keep (old _ (h.fixed.slots p m).lt) }
     regs := fun r v e => (h.regs r v e).grow g
     mem := h.mem.grow g
     same := h.same
-    rd := h.rd
-    wr := h.wr
+    heap := h.heap
     ctl := h.ctl
     next := Nat.le_trans h.next g.1 }
 
 /-- A value that needs no definition. -/
-theorem Gives.pure {k : Next} {v : SV} (h : (k v st).wp X Q ρ) (ok : v.Ok X.base ρ st.next x) :
-    Gives X Q k st ρ x :=
+theorem Gives.pure {k : Next} {v : SV} (h : (k v st).wpH X Q K ρ) (ok : v.Ok X.base ρ st.next x) :
+    Gives X Q K k st ρ x :=
   ⟨ρ, st.next, v, h, Grows.refl, ok⟩
 
 /-- A new definition. -/
 theorem Gives.fresh {k : Next} {nd : Node} {t : Tag} {bits : Nat}
-    (h : (fresh st nd t bits k).wp X Q ρ) (same : t.Same x (nd.eval X ρ))
-    (lt : (nd.eval X ρ).toNat < 2^bits) : Gives X Q k st ρ x := by
+    (h : (fresh st nd t bits k).wpH X Q K ρ) (same : t.Same x (nd.eval X ρ))
+    (lt : (nd.eval X ρ).toNat < 2^bits) : Gives X Q K k st ρ x := by
   refine ⟨ρ.set st.next (nd.eval X ρ), st.next+1, ⟨t, bits, .node st.next⟩, h, Grows.set _ _ _, ?_⟩
   have e : Val.eval X.base (ρ.set st.next (nd.eval X ρ)) (.node st.next) = nd.eval X ρ :=
     Defs.set_same _ _ _
@@ -85,8 +115,8 @@ theorem Gives.fresh {k : Next} {nd : Node} {t : Tag} {bits : Nat}
 
 /-- The same, with the result that `k` gets. -/
 theorem fresh_sound {k : Next} {nd : Node} {t : Tag} {bits : Nat}
-    (h : (fresh st nd t bits k).wp X Q ρ) (same : t.Same x (nd.eval X ρ))
-    (lt : (nd.eval X ρ).toNat < 2^bits) : ∃ ρ' m w, (k w { st with next := m }).wp X Q ρ' ∧
+    (h : (fresh st nd t bits k).wpH X Q K ρ) (same : t.Same x (nd.eval X ρ))
+    (lt : (nd.eval X ρ).toNat < 2^bits) : ∃ ρ' m w, (k w { st with next := m }).wpH X Q K ρ' ∧
       Grows ρ ρ' st.next m ∧ w.Ok X.base ρ' m x ∧ w.tag = t ∧ w.bits = bits := by
   have e : Val.eval X.base (ρ.set st.next (nd.eval X ρ)) (.node st.next) = nd.eval X ρ :=
     Defs.set_same _ _ _
@@ -95,7 +125,7 @@ theorem fresh_sound {k : Next} {nd : Node} {t : Tag} {bits : Nat}
 
 /-- A second step with the state after a first one. -/
 theorem Gives.after {k : Next} {m : Nat} (g : Grows ρ ρ' st.next m)
-    (h : Gives X Q k { st with next := m } ρ' x) : Gives X Q k st ρ x := by
+    (h : Gives X Q K k { st with next := m } ρ' x) : Gives X Q K k st ρ x := by
   obtain ⟨ρ'', i, v, h, g', ok⟩ := h
   exact ⟨ρ'', i, v, h, g.trans g', ok⟩
 

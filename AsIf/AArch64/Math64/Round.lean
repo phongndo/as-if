@@ -41,24 +41,21 @@ theorem dd_code {E : Env} {Ab : State → Prop} :
 
 abbrev Round.nearCallees : Callees := [Math64.dd_code Calls64.asif_m64_dd_code]
 
-/-- `asif_m64_dd_near` with a result `c` that is equal or another NaN: on the short path it comes
-from a double. -/
-abbrev ddNearCall : Call := { Calls64.asif_m64_dd_near with res := [(0, .d, 64), (1, .half, 32)] }
-
-lift_program Round.DdNear (A64.cfg Round.nearCallees) ddNearCall 200
+lift_program Round.DdNear (A64.cfg Round.nearCallees) Calls64.asif_m64_dd_near 200
 
 theorem dd_near {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.dd_near ddNearCall) := by
+    A64.Fn E Ab (Math64.dd_near Calls64.asif_m64_dd_near) := by
   refine A64.fn_of Round.DdNear.prog_eq Round.DdNear.checks
     (fun d m => by cases List.mem_singleton.1 m; exact dd_code) ?_
   machine_goal [h, l, b]
   obtain ⟨fh, fl, b0, b1⟩ : Float64.finite h ∧ Float64.finite l ∧ 0 < (lo b).toNat ∧
     (lo b).toNat < 128 := hp
   intro x1 x2
+  have n := Math64.Round.near_num fh fl b1
   have r := BitVec.isLt (asif_m64_dd_near ⟨h, l⟩ (lo b)).sure
   refine ⟨fun e => ?_, fun e => ?_⟩
   · have g := Math64.Round.dd_near_same (b := lo b) e
-    exact ⟨by rw [g]; rfl, by rw [g], r⟩
+    exact ⟨n.1, by rw [g]; rfl, by rw [g], r⟩
   · have g := Math64.Round.dd_near_other (b := lo b) e
     exact ⟨⟨fh, fl, b0, b1⟩, by rw [g], by rw [g], r⟩
 

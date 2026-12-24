@@ -1,6 +1,7 @@
 import AsIf.Machine.Fuel
 import AsIf.Machine.Glue
 import AsIf.Machine.Lift
+import AsIf.Math64.LnSide
 import AsIf.Math64.Source.AtanSide
 import AsIf.Math64.Source.DdRound
 import AsIf.Math64.Source.HyperSide
@@ -54,10 +55,12 @@ def dd_near (c : Call) : Callee where
     | 1, [h, l, b] => up (asif_m64_dd_near ⟨h, l⟩ (lo b)).sure
     | _, _ => 0#64
 
+/-- `asif_m64_ln_side(minus, y, s, mb, eb, mz, ez)`. A mantissa has 58 bits, or is the zero that stands
+for the base e. For others the C code reads beside its table. -/
 noncomputable def ln_side (c : Call) : Callee where
   call := c
   pre
-    | [i, y, s, mb, eb, mz, ez] =>
+    | [i, y, s, mb, eb, mz, ez] => (mb = 0#64 ∨ Mantissa mb) ∧ Mantissa mz ∧
       Ends fun n => asif_m64_ln_side n (lo i) y (lo s) mb (lo eb) mz (lo ez)
     | _ => False
   f

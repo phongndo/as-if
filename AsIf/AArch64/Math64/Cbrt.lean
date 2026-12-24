@@ -11,8 +11,8 @@ open AsIf.Machine AsIf.Machine.Sym AsIf.Machine.Range AsIf.Math64
 lift_program Normalize (A64.cfg []) Calls64.asif_m64_normalize 100
 
 theorem normalize {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.normalize Calls64.asif_m64_normalize) := by
-  refine A64.fn_of Normalize.prog_eq Normalize.checks nofun ?_
+    A64.Fn₀ E Ab (Math64.normalize Calls64.asif_m64_normalize) := by
+  refine A64.fn₀_of Normalize.prog_eq Normalize.checks nofun ?_
   machine_goal [u]
   obtain ⟨p, -⟩ : 0 < u.toNat ∧ u.toNat < 2^63 := hp
   simp only [asif_m64_normalize, machine_simp]
@@ -30,8 +30,8 @@ theorem guess_table {r : W64} (h : r.toNat ≤ 2) :
     3 (by omega) (by decide +kernel)
 
 theorem cbrtGuess {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.cbrtGuess Calls64.asif_m64_cbrt_guess) := by
-  refine A64.fn_of Guess.prog_eq Guess.checks nofun ?_
+    A64.Fn₀ E Ab (Math64.cbrtGuess Calls64.asif_m64_cbrt_guess) := by
+  refine A64.fn₀_of Guess.prog_eq Guess.checks nofun ?_
   machine_goal [m, r]
   obtain ⟨h0, h1, h2⟩ : 2^52 ≤ m.toNat ∧ m.toNat < 2^53 ∧ r.toNat ≤ 2 := hp
   have := In.of_nat h0 (Nat.le_sub_one_of_lt h1)

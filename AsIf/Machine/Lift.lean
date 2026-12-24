@@ -211,6 +211,11 @@ structure Callee where
 
 abbrev Callees := List Callee
 
+/-- Only the registers of a callee, for the evaluation of the executor. -/
+def Callee.plain (c : Call) : Callee where
+  call := c
+  f _ _ := 0#64
+
 /-- For `Cfg.calls`. -/
 def Callees.find : Callees → Nat → Option Call
   | [], _ => none
@@ -313,7 +318,8 @@ def info (st : St) (l : List Nat) : List Val :=
         .const v.bits, v.val]
 
 def bad : Prog → Bool
-  | .bind _ _ k | .need _ k | .any _ _ k => bad k
+  | .bind _ _ k | .need _ k | .any _ _ k | .peek _ _ _ k | .put _ _ _ k | .heap _ _ _ _ k =>
+    bad k
   | .test _ y n => bad y || bad n
   | .stop _ | .quit => false
   | .fail _ => true
@@ -366,12 +372,13 @@ def run (C : Cfg) : Nat → Nat → St → Prog
         | _, _ => mark 1000 off (info st (expRegs c))
       | .goto e => flow e fun v st => match v.tag, v.val with
         | .word, .image t => go t st
-        | .word, x => finish off st x C.obs
+        | .word, x => words C.whole st fun st => finish off st x C.obs
         | _, _ => mark 1000 off (info st (expRegs e))
 
 def fails : Prog → List (Nat × Nat × List Val)
   | .need (.pre c l) (.fail off) => [(off, c, l)]
-  | .bind _ _ k | .need _ k | .any _ _ k => fails k
+  | .bind _ _ k | .need _ k | .any _ _ k | .peek _ _ _ k | .put _ _ _ k | .heap _ _ _ _ k =>
+    fails k
   | .test _ y n => fails y ++ fails n
   | .stop _ | .quit => []
   | .fail off => [(off, 9999, [])]
@@ -450,7 +457,8 @@ def why (C : Cfg) (c : Call) (p : Prog) : String :=
       | some v => part (v.tag.le q.2.1) s!"the result in r{q.1} has another relation"
       | none => [s!"the result in r{q.1} is not in `obs`"]) |>.eraseDups)
 where exits : Prog → List Exit
-  | .bind _ _ k | .need _ k | .any _ _ k => exits k
+  | .bind _ _ k | .need _ k | .any _ _ k | .peek _ _ _ k | .put _ _ _ k | .heap _ _ _ _ k =>
+    exits k
   | .test _ y n => exits y ++ exits n
   | .stop e => [e]
   | .fail _ | .quit => []
@@ -502,6 +510,24 @@ opaque evalAs (α : Type) [Inhabited α] (type : Expr) (e : Expr) : MetaM α
 
 deriving instance Inhabited for Prog
 
+open Lean Meta in
+/-- The callees in `e` without their preconditions and results, which need not have code. -/
+partial def plainCallees (e : Expr) : MetaM Expr := do
+  let type := Lean.mkConst ``Callee
+  let rec list (l : Expr) : MetaM Expr := do
+    let l ← whnf l
+    match l.getAppFnArgs with
+    | (``List.nil, _) => mkListLit type []
+    | (``List.cons, #[_, c, l]) =>
+      let c ← whnf (mkApp (Lean.mkConst ``Callee.call) c)
+      mkAppM ``List.cons #[mkApp (Lean.mkConst ``Callee.plain) c, ← list l]
+    | _ => throwError "the callees are not a list{indentExpr l}"
+  Meta.transform e (pre := fun e => do
+    if e.hasLooseBVars || !(e.isConst || e.isApp) then return .continue
+    let t ← whnfR (← inferType e)
+    if t.isAppOfArity ``List 1 && t.appArg!.isConstOf ``Callee then return .done (← list e)
+    return .continue)
+
 open Lean Meta Elab Command Term in
 /-- `lift_program F cfg call fuel` runs the executor on the function that `cfg call` describes, for at most
 `fuel` instructions on each path. See the top of `AsIf/Machine/Lift.lean`. -/
@@ -528,7 +554,14 @@ elab "lift_program " id:ident ppSpace cfg:term:max ppSpace call:term:max ppSpace
   let progT := Lean.mkConst ``Prog
   let d ← define `call callT (← term callT call) true
   let c ← term (← mkArrow callT cfgT) cfg
-  let c ← define `cfg cfgT (mkApp c d).headBeta true
+  let c := (mkApp c d).headBeta
+  let plain ← plainCallees c
+  let c ← if plain == c then define `cfg cfgT c true else do
+    let run ← define `cfgRun cfgT plain true
+    let c ← define `cfg cfgT c false
+    setReducibleAttribute c.constName!
+    Lean.setImplementedBy c.constName! run.constName!
+    pure c
   let tags := mkApp (Lean.mkConst ``Call.args) d
   let run := mkApp3 (Lean.mkConst ``Cfg.prog) c tags (mkRawNatLit fuel.getNat)
   let p ← evalAs Prog progT run

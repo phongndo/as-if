@@ -42,6 +42,35 @@ theorem Prog.test_all {c : Val} {y n : Prog}
 
 end
 
+section
+variable {X : HCtx} {Q : Post} {K : Heap} {ρ : Defs}
+
+theorem Prog.bind_allH {i : Nat} {nd : Node} {k : Prog}
+    (h : ∀ v, v = nd.eval X ρ → k.wpH X Q K (ρ.set i v)) : (Prog.bind i nd k).wpH X Q K ρ := h _ rfl
+
+theorem Prog.test_allH {c : Val} {y n : Prog}
+    (hy : (c.eval X.base ρ == 0#64) = false → y.wpH X Q K ρ)
+    (hn : (c.eval X.base ρ == 0#64) = true → n.wpH X Q K ρ) : (Prog.test c y n).wpH X Q K ρ := by
+  unfold Prog.wpH
+  cases e : c.eval X.base ρ == 0#64
+  · exact hy e
+  · exact hn e
+
+/-- A load from the address `p` of the heap. -/
+theorem Prog.peek_at {i n : Nat} {a : Val} {k : Prog} (p : Nat) (hp : (a.eval X.base ρ).toNat = p)
+    (al : allowed K.rd p n = true)
+    (h : ∀ v, v = BitVec.ofNat 64 (K.mem.read p n) → k.wpH X Q K (ρ.set i v)) :
+    (Prog.peek i n a k).wpH X Q K ρ := by
+  subst hp; exact ⟨al, h _ rfl⟩
+
+/-- A store of the value `x` at the address `p` of the heap. -/
+theorem Prog.put_at {n : Nat} {a v : Val} {k : Prog} (p : Nat) (x : Math64.W64)
+    (hp : (a.eval X.base ρ).toNat = p) (hx : v.eval X.base ρ = x) (al : allowed K.wr p n = true)
+    (h : k.wpH X Q (K.store p n x.toNat) ρ) : (Prog.put n a v k).wpH X Q K ρ := by
+  subst hp; subst hx; exact ⟨al, h⟩
+
+end
+
 namespace Step
 open Lean Meta Elab Tactic
 
@@ -72,18 +101,23 @@ macro_rules
       Defs.start, Nat.reduceAdd, beqNumbers, plainWord, Bool.cond_true, Bool.cond_false] $[$l]?)
 
 /-- One definition. -/
-macro "wp_step" : tactic =>
-  `(tactic| (with_reducible refine Prog.bind_all fun v h => ?_; wp_defs at h))
+macro "wp_step" : tactic => `(tactic| (
+  with_reducible first
+    | refine Prog.bind_all fun v h => ?_
+    | refine Prog.bind_allH fun v h => ?_
+  wp_defs at h))
 
 /-- Both sides of a condition. -/
-macro "wp_branch" : tactic =>
-  `(tactic| (with_reducible refine Prog.test_all (fun h => ?_) (fun h => ?_)) <;> wp_defs at h)
+macro "wp_branch" : tactic => `(tactic| (
+  with_reducible first
+    | refine Prog.test_all (fun h => ?_) (fun h => ?_)
+    | refine Prog.test_allH (fun h => ?_) (fun h => ?_)) <;> wp_defs at h)
 
 /-- The values at an end. -/
 macro "wp_ends" : tactic => `(tactic| (
   simp only [Head.vals, List.map_cons, List.map_nil, List.append_nil, List.cons_append,
-    List.nil_append, slotAt, Cfg.slot, look, valOf, beqNumbers, Bool.cond_true, Bool.cond_false,
-    Exit.at]
+    List.nil_append, slotAt, Tag.size, Cfg.slot, look, valOf, beqNumbers, Bool.cond_true,
+    Bool.cond_false, Exit.at]
   wp_defs))
 
 /-- The hypotheses `h : v = e` for a word `v`, with the latest first. -/
@@ -120,6 +154,9 @@ elab "wp_inline" : tactic => do
       more := true
       break
   replaceMainGoal [g]
+
+/-- Read the definitions, and put them in their places. -/
+macro "wp_vals" : tactic => `(tactic| ((try wp_defs); wp_prune; wp_inline))
 
 end Step
 

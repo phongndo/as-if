@@ -440,6 +440,8 @@ theorem clzll_toNat (x : W64) : (clzll x).toNat = 63 - x.toNat.log2 := by
 
 theorem clzll_lt (x : W64) : (clzll x).toNat < 64 := by rw [clzll_toNat]; omega
 
+theorem clz64_one : clz64 1#64 = 63#64 := by decide +kernel
+theorem clz64_ones : clz64 0xffffffffffffffff#64 = 0#64 := by decide +kernel
 theorem clz64_zero : clz64 0#64 = 64#64 := rfl
 
 theorem clz64_up {x : W64} (h : x ≠ 0#64) : clz64 x = up (clzll x) := by
@@ -567,5 +569,33 @@ simproc_decl floatSub ((_ : BitVec _) - _) := fun e => do
 attribute [machine_simp] swapUlt swapSlt swapBeq floatAdd floatSub
 
 end Simproc
+
+/-! ### For use by hand
+
+These are no rules of `machine_simp`: they came after the first proofs, whose goals would change. -/
+
+/-- A constant above 32 bits of code. -/
+theorem up_or_high (y : W) (n : Nat) (h : 0xffffffff#64 &&& BitVec.ofNat 64 n = 0#64) :
+    up y ||| BitVec.ofNat 64 n = up y + BitVec.ofNat 64 n := by
+  apply or_eq_add
+  have e : up y = up y &&& 0xffffffff#64 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    unfold up
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_setWidth]
+    by_cases l : i < 32
+    · rw [show (0xffffffff#64).getLsbD i = true from
+        (by decide +kernel : ∀ i : Fin 32, (0xffffffff#64).getLsbD i = true) ⟨i, l⟩, Bool.and_true]
+    · rw [BitVec.getLsbD_of_ge y i (by omega), Bool.and_false, Bool.false_and]
+  rw [e, BitVec.and_assoc, h, BitVec.and_zero]
+
+/-- A bound on the high bits is a bound on the number. -/
+theorem shr_ult {w : Nat} (x : BitVec w) (k n : Nat) (h : n * 2^k < 2^w) :
+    BitVec.ult (x >>> k) (BitVec.ofNat w n) = BitVec.ult x (BitVec.ofNat w (n * 2^k)) := by
+  have p : 0 < 2^k := Nat.pow_pos (by decide)
+  have l : n < 2^w := Nat.lt_of_le_of_lt (Nat.le_mul_of_pos_right n p) h
+  rw [ult_toNat, ult_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt l, Nat.mod_eq_of_lt h]
+  exact decide_eq_decide.mpr (Nat.div_lt_iff_lt_mul p)
 
 end AsIf.Machine

@@ -119,6 +119,12 @@ inductive Prog where
   /-- Definition `i` is any word, or any word that has the given relation to a value. -/
   | any (i : Nat) (r : Option (Tag × Val)) (k : Prog)
   | stop (e : Exit)
+  /-- Definition `i` is what the `n` bytes from `a` on in the heap hold. -/
+  | peek (i n : Nat) (a : Val) (k : Prog)
+  /-- The `n` low bytes of `v` are stored in the heap from `a` on. -/
+  | put (n : Nat) (a v : Val) (k : Prog)
+  /-- The function `g` changes the heap. Its `r` results are the definitions from `i` on. -/
+  | heap (g : Nat) (args : List Val) (i r : Nat) (k : Prog)
   /-- A call that does not come back. -/
   | quit
   | fail (off : Nat)
@@ -161,6 +167,8 @@ structure Call where
   keep : List Nat
   /-- Whether the function can return. `abort` does not. -/
   back : Bool := true
+  /-- Whether the contract of the function is about the heap. -/
+  heap : Bool := false
 
 /-- A decoder that does not read the bytes. -/
 structure Listing (D : Decoder) where
@@ -181,6 +189,8 @@ structure Cfg where
   mod : Nat
   /-- The register that holds the return address, or `none` if it is on the stack. -/
   link : Option Nat
+  /-- The control words that a function may start with, as in `Abi`. -/
+  mode : W64 → Bool
   /-- The definition that is the return address of this function: `link`, or 127. -/
   ret : Nat
   calls : Nat → Option Call
@@ -206,6 +216,13 @@ structure Cfg where
   text : Option (Listing dec) := none
   /-- What the calling convention aligns the stack pointer to: a power of two up to 16. -/
   unit : Nat := 16
+  /-- Whether an address that is not relative to the stack pointer is in the heap. -/
+  heap : Bool := false
+  /-- The slots with the addresses of imported functions: a definition from 112 to 126 that is the
+  contents, the offset of the slot, and the function. -/
+  imports : List (Nat × Nat × Call) := []
+  /-- The registers with the results that are words. -/
+  whole : List Nat := []
 
 def Cfg.insn (C : Cfg) (off : Nat) : Option Insn :=
   match C.text with
@@ -501,15 +518,31 @@ def scan (own : Bool) (st : St) (n : Nat) (a : Val) (k : Next) : List Write → 
     | .unknown => .need (.apart a n w.addr w.n) (scan own st n a k ws)
     | .clash => mixed own st k
 
+/-- Whether an address belongs to the memory that is not the heap. -/
+def Cfg.frames (C : Cfg) (a : Val) : Bool :=
+  cond C.heap (match a.place with
+    | some (i, _) => Nat.beq i C.sp
+    | none => false) true
+
+/-- The import whose slot is at an offset, and the one whose address is a definition. -/
+def Cfg.slot? (C : Cfg) (off : Nat) : Option (Nat × Nat × Call) :=
+  C.imports.find? fun p => Nat.beq p.2.1 off
+def Cfg.import? (C : Cfg) (i : Nat) : Option (Nat × Nat × Call) :=
+  C.imports.find? fun p => Nat.beq p.1 i
+
 def load (C : Cfg) (n : Nat) (a : SV) (st : St) (k : Next) : Prog :=
   match a.tag with
   | .word => match a.val with
     | .image off => match C.rom.read off n with
       | some v => cond (Nat.ble n 8) (k (num v) st) (.fail 0)
-      | none => .fail 0
+      | none => match C.slot? off with
+        | some p => cond (Nat.beq n 8) (k ⟨.word, 64, .node p.1⟩ st) (.fail 0)
+        | none => .fail 0
     | .mix i off => cond (Nat.ble n 8)
         (.need (.table n off i) (fresh st (.rom n off i) .word (8*n) k)) (.fail 0)
-    | v => cond (Nat.ble n 8) (scan (C.inFrame v n) st n v k st.mem) (.fail 0)
+    | v => cond (Nat.ble n 8) (cond (C.frames v) (scan (C.inFrame v n) st n v k st.mem)
+        (.peek st.next n v (k ⟨.word, 8*n, .node st.next⟩ { st with next := st.next + 1 })))
+        (.fail 0)
   | _ => .fail 0
 
 /-- What a store of `n` bytes keeps of a value. -/
@@ -518,9 +551,12 @@ def cut (n : Nat) (v : SV) (st : St) (k : Next) : Prog :=
 
 def store (C : Cfg) (n : Nat) (a v : SV) (st : St) (k : St → Prog) : Prog :=
   match a.tag with
-  | .word => cond (Nat.ble n 8) (cut n v st fun v st =>
-      let next := k { st with mem := ⟨a.val, n, some v⟩ :: st.mem }
-      cond (C.inFrame a.val n) next (.need (.can true a.val n) next)) (.fail 0)
+  | .word => cond (Nat.ble n 8) (cond (C.frames a.val)
+      (cut n v st fun v st =>
+        let next := k { st with mem := ⟨a.val, n, some v⟩ :: st.mem }
+        cond (C.inFrame a.val n) next (.need (.can true a.val n) next))
+      (take (cond (Nat.ble n 4) .half .word) v st fun v st => .put n a.val v.val (k st)))
+      (.fail 0)
   | _ => .fail 0
 
 def St.put (st : St) (d : Nat) (v : Option SV) : St := { st with regs := st.regs.put d v }
@@ -654,6 +690,11 @@ def Cfg.enters (C : Cfg) (sp : Val) : Bool :=
   | some (i, o) => Nat.beq i C.sp && Nat.beq (o % C.unit) 0 && Nat.beq (2^64 % C.unit) 0
   | none => false
 
+/-- The results of a function that changes the heap are the definitions from `i` on. -/
+def arrived : Nat → List (Nat × Tag × Nat) → St → St
+  | _, [], st => st
+  | i, (r, t, b)::rs, st => arrived (i+1) rs (st.put r (some ⟨t, b, .node i⟩))
+
 /-- Replace a call by its results, and go on at the return address, if the function returns. -/
 def call (C : Cfg) (c : Call) (st : St) (k : Nat → St → Prog) : Prog :=
   match st.regs.get C.sp with
@@ -664,13 +705,14 @@ def call (C : Cfg) (c : Call) (st : St) (k : Nat → St → Prog) : Prog :=
       | .word, .image off =>
         let low := sp.val.shift (2^64 - c.frame % 2^64)
         cond (C.enters sp.val && (Nat.beq c.frame 0 || C.inFrame low c.frame))
-          (arguments c.args [] st fun args st => .need (.pre c.id args) (cond c.back
-            (results c.id args 0 c.res
-              { st with
-                regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
-                mem := cond (Nat.beq c.frame 0) st.mem (⟨low, c.frame, none⟩ :: st.mem) }
-              (k off))
-            .quit))
+          (arguments c.args [] st fun args st =>
+            let st' := { st with
+              regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
+              mem := cond (Nat.beq c.frame 0) st.mem (⟨low, c.frame, none⟩ :: st.mem) }
+            cond c.heap
+              (.heap c.id args st.next c.res.length (cond c.back
+                (k off (arrived st.next c.res { st' with next := st.next + c.res.length })) .quit))
+              (.need (.pre c.id args) (cond c.back (results c.id args 0 c.res st' (k off)) .quit)))
           (.fail 0)
       | _, _ => .fail 0
     match sp.tag with
@@ -691,6 +733,16 @@ def loosen (C : Cfg) (off : Nat) (st : St) (k : St → Prog) : Prog :=
       | .word => k st
       | t => renew st r (some (t, v.val)) k
 
+/-- Numbers in these registers become words: the conditions say that they are no NaN. A function may
+return the bits of a number as an integer. -/
+def words : List Nat → St → (St → Prog) → Prog
+  | [], st, k => k st
+  | r::rs, st, k => match st.regs.get r with
+    | some v => cond (decide (v.tag = .d))
+        (.need (.num64 v.val) (words rs (st.put r (some { v with tag := .word })) k))
+        (words rs st k)
+    | none => words rs st k
+
 /-- Go on with `yes` if `c` is not zero, and with `no` if it is. -/
 def fork (off : Nat) (c : Exp) (st : St) (yes no : St → Prog) : Prog :=
   settle c st fun st => exp c st fun v st => match v.tag, v.val with
@@ -707,13 +759,15 @@ def Exp.choice : Exp → Option (Exp × Nat × Nat)
 def run (C : Cfg) : Nat → Nat → St → Prog
   | 0, off, _ => .fail off
   | n+1, off, st =>
+    let after (off : Nat) (st : St) : Prog :=
+      match C.cut off with
+      | some rs => finish st (.image off) rs
+      | none => run C n off st
     let go (off : Nat) (st : St) : Prog :=
       match C.cut off with
       | some rs => finish st (.image off) rs
       | none => match C.calls off with
-        | some c => call C c st fun off st => match C.cut off with
-          | some rs => finish st (.image off) rs
-          | none => run C n off st
+        | some c => call C c st after
         | none => run C n off st
     loosen C off st fun st => match C.insn off with
     | none => .fail off
@@ -726,6 +780,9 @@ def run (C : Cfg) : Nat → Nat → St → Prog
         | some (c, t, e) => fork off c st (go t) (go e)
         | none => settle a st fun st => exp a st fun v st => match v.tag, v.val with
           | .word, .image t => go t st
+          | .word, .node i => match C.import? i with
+            | some p => call C p.2.2 st after
+            | none => words C.whole st fun st => finish st (.node i) C.obs
           | .word, x => finish st x C.obs
           | _, _ => .fail off
 

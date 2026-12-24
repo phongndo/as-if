@@ -155,6 +155,7 @@ extend to a whole model.
 | Study | Question |
 |---|---|
 | [x86 proofs](x86.md), [instruction model](x86-isa.md) | From assembled bytes to a rounding theorem |
+| [Machine code of the math functions](machine-code.md) | Which compiled functions are proved from their bytes, and what is assumed? |
 | Decoders for compiled scalar code: [x86-64](x86-micro.md), [A64](arm-micro.md) | Which instructions of a compiled library have a model, and how was it compared with CPUs? |
 | [GPU shader](gpu.md) | The same for SPIR-V and one RADV binary |
 | [Arm, RISC-V and others](multi-arch.md) | Which targets are modeled and run |

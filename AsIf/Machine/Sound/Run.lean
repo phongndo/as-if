@@ -1,4 +1,5 @@
 import AsIf.Machine.Function
+import AsIf.Machine.Transforms
 import AsIf.Machine.Sound.Memory
 
 /-!
@@ -10,7 +11,7 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-variable {X : Ctx} {Q : Exit → Defs → Prop} {C : Cfg} {E : Env} {st : St} {s : State}
+variable {X : HCtx} {Q : Post} {K K' : Heap} {C : Cfg} {E : Env} {st : St} {s : State}
   {ρ ρ' ρ'' : Defs} {n n' n'' : Nat} {x y : W64}
 
 /-! Registers -/
@@ -23,9 +24,9 @@ theorem lo_half (a b : W64) : lo (half a b) = lo b := by
       (0xffffffff#64).getLsbD i = true := by decide +kernel
   simp [(h i hi).1, (h i hi).2]
 
-theorem Inv.put {d : Nat} {v : Option SV} (i : Inv C E X st ρ s)
+theorem Inv.put {d : Nat} {v : Option SV} (i : Inv C E X K st ρ s)
     (ok : ∀ w, v = some w → w.Ok X.base ρ st.next x) :
-    Inv C E X (st.put d v) ρ (s.put d x) := {
+    Inv C E X K (st.put d v) ρ (s.put d x) := {
   fixed := i.fixed
   regs := fun r w e => by
     show SV.Ok X.base ρ st.next w ((s.put d x).reg r)
@@ -35,8 +36,7 @@ theorem Inv.put {d : Nat} {v : Option SV} (i : Inv C E X st ρ s)
     · simpa [State.put, h] using i.regs r w e'
   mem := i.mem
   same := i.same
-  rd := i.rd
-  wr := i.wr
+  heap := i.heap.congr rfl rfl rfl fun _ _ => rfl
   ctl := i.ctl
   next := i.next }
 
@@ -49,15 +49,15 @@ theorem State.put_self (s : State) (r : Nat) : s.put r (s.reg r) = s := by
   simp only [State.put, this]
 
 /-- The execution goes on in the same state of the machine, with more definitions. -/
-def Stays (C : Cfg) (E : Env) (X : Ctx) (Q : Exit → Defs → Prop) (k : St → Prog) (st : St)
+def Stays (C : Cfg) (E : Env) (X : HCtx) (Q : Post) (K : Heap) (k : St → Prog) (st : St)
     (ρ : Defs) (s : State) : Prop :=
-  ∃ ρ' st', (k st').wp X Q ρ' ∧ Inv C E X st' ρ' s ∧ Grows ρ ρ' st.next st'.next
+  ∃ ρ' st', (k st').wpH X Q K ρ' ∧ Inv C E X K st' ρ' s ∧ Grows ρ ρ' st.next st'.next
 
 /-- A register gets a new definition: one of the words that the program goes on with is the word in
 the register. -/
-theorem renew_sound {r : Nat} {f : Option (Tag × Val)} {k : St → Prog} (i : Inv C E X st ρ s)
-    (fit : Fits X.base ρ f (s.reg r)) (h : (renew st r f k).wp X Q ρ) :
-    Stays C E X Q k st ρ s := by
+theorem renew_sound {r : Nat} {f : Option (Tag × Val)} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (fit : Fits X.base ρ f (s.reg r)) (h : (renew st r f k).wpH X Q K ρ) :
+    Stays C E X Q K k st ρ s := by
   have g := Grows.set ρ st.next (s.reg r)
   have j := (i.grow g).put (d := r) (v := some ⟨.word, 64, .node st.next⟩) fun w e => by
     cases e
@@ -65,15 +65,15 @@ theorem renew_sound {r : Nat} {f : Option (Tag × Val)} {k : St → Prog} (i : I
   rw [State.put_self] at j
   exact ⟨_, _, h _ fit, j, g⟩
 
-theorem settleReg_sound {r : Nat} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (settleReg r st k).wp X Q ρ) : Stays C E X Q k st ρ s := by
+theorem settleReg_sound {r : Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (settleReg r st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
   unfold settleReg at h
   split at h
   · exact ⟨ρ, st, h, i, .refl⟩
   · exact renew_sound (f := none) i trivial h
 
-theorem settle_sound {e : Exp} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (settle e st k).wp X Q ρ) : Stays C E X Q k st ρ s := by
+theorem settle_sound {e : Exp} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (settle e st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
   induction e generalizing st ρ k with
   | reg r => exact settleReg_sound i h
   | const n => exact ⟨ρ, st, h, i, .refl⟩
@@ -95,33 +95,33 @@ theorem settle_sound {e : Exp} {k : St → Prog} (i : Inv C E X st ρ s)
     exact ⟨ρ3, st3, h, i, (g1.trans g2).trans g3⟩
 
 theorem settleRegs_sound {k : St → Prog} : ∀ {rs : List Nat} {st : St} {ρ : Defs},
-    Inv C E X st ρ s → (settleRegs rs st k).wp X Q ρ → Stays C E X Q k st ρ s
+    Inv C E X K st ρ s → (settleRegs rs st k).wpH X Q K ρ → Stays C E X Q K k st ρ s
   | [], st, ρ, i, h => ⟨ρ, st, h, i, .refl⟩
   | _::_, _, _, i, h => by
     obtain ⟨_, _, h, i, g1⟩ := settleReg_sound i h
     obtain ⟨ρ2, st2, h, i, g2⟩ := settleRegs_sound i h
     exact ⟨ρ2, st2, h, i, g1.trans g2⟩
 
-/-- The execution goes on in a related state. -/
-def Goes (C : Cfg) (E : Env) (X : Ctx) (Q : Exit → Defs → Prop) (k : St → Prog) (st : St)
+/-- The execution goes on in a related state, with a heap that may have changed. -/
+def Goes (C : Cfg) (E : Env) (X : HCtx) (Q : Post) (k : St → Prog) (st : St)
     (ρ : Defs) (s s' : State) : Prop :=
-  s'.pc = s.pc ∧ s'.tick = s.tick ∧ ∃ ρ' st', (k st').wp X Q ρ' ∧ Inv C E X st' ρ' s' ∧
+  s'.pc = s.pc ∧ s'.tick = s.tick ∧ ∃ ρ' st' K, (k st').wpH X Q K ρ' ∧ Inv C E X K st' ρ' s' ∧
     Grows ρ ρ' st.next st'.next
 
 theorem Goes.after {k : St → Prog} {st1 : St} {ρ1 : Defs} {s' : State}
     (g : Grows ρ ρ1 st.next st1.next) (h : Goes C E X Q k st1 ρ1 s s') :
     Goes C E X Q k st ρ s s' := by
-  obtain ⟨p, t, ρ', st', h, i, g'⟩ := h
-  exact ⟨p, t, ρ', st', h, i, g.trans g'⟩
+  obtain ⟨p, t, ρ', st', K, h, i, g'⟩ := h
+  exact ⟨p, t, ρ', st', K, h, i, g.trans g'⟩
 
-theorem Goes.put {k : St → Prog} {d : Nat} (i : Inv C E X st ρ s)
-    (h : Gives X Q (fun v st => k (st.put d (some v))) st ρ x) :
+theorem Goes.put {k : St → Prog} {d : Nat} (i : Inv C E X K st ρ s)
+    (h : Gives X Q K (fun v st => k (st.put d (some v))) st ρ x) :
     Goes C E X Q k st ρ s (s.put d x) := by
   obtain ⟨ρ', n, v, hk, g, ok⟩ := h
-  exact ⟨rfl, rfl, ρ', _, hk, (i.grow g).put fun w e => by cases e; exact ok, g⟩
+  exact ⟨rfl, rfl, ρ', _, K, hk, (i.grow g).put fun w e => by cases e; exact ok, g⟩
 
-theorem Inv.exp {k : Next} {e : Exp} (i : Inv C E X st ρ s) (h : (exp e st k).wp X Q ρ) :
-    Gives X Q k st ρ (e.eval E s) :=
+theorem Inv.exp {k : Next} {e : Exp} (i : Inv C E X K st ρ s) (h : (exp e st k).wpH X Q K ρ) :
+    Gives X Q K k st ρ (e.eval E s) :=
   exp_sound i.fixed.base i.regs h
 
 theorem ofNat_ne {n : Nat} (h : Nat.beq (n % 2^64) 0 = false) : BitVec.ofNat 64 n ≠ 0#64 := by
@@ -131,9 +131,9 @@ theorem ofNat_ne {n : Nat} (h : Nat.beq (n % 2^64) 0 = false) : BitVec.ofNat 64 
   rw [show n % 2^64 = 0 by simpa using this] at h
   cases h
 
-theorem guard_sound {e : Exp} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (guard e st k).wp X Q ρ) : e.eval E s ≠ 0#64 ∧ ∃ ρ' st', (k st').wp X Q ρ' ∧
-      Inv C E X st' ρ' s ∧ Grows ρ ρ' st.next st'.next := by
+theorem guard_sound {e : Exp} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (guard e st k).wpH X Q K ρ) : e.eval E s ≠ 0#64 ∧ ∃ ρ' st', (k st').wpH X Q K ρ' ∧
+      Inv C E X K st' ρ' s ∧ Grows ρ ρ' st.next st'.next := by
   obtain ⟨ρ', n, ⟨t, b, v⟩, hk, g, ok⟩ := i.exp h
   cases t
   case word =>
@@ -211,8 +211,8 @@ theorem aligned_sound {a : SV} {m : Nat} (hm : C.mask m = true) (h : C.aligned m
   · simpa [Val.eval] using key 0 h
   · exact key _ h
 
-theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (micro C m st k).wp X Q ρ) : ∃ s', m.exec E s = some s' ∧ Goes C E X Q k st ρ s s' := by
+theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (micro C m st k).wpH X Q K ρ) : ∃ s', m.exec E s = some s' ∧ Goes C E X Q k st ρ s s' := by
   unfold micro at h
   cases m with
   | set d e =>
@@ -220,7 +220,7 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
     cases z : C.lazy d && !st.knows e with
     | true =>
       rw [z] at h
-      exact ⟨_, rfl, rfl, rfl, ρ, _, h, i.put (d := d) (fun _ e => nomatch e), .refl⟩
+      exact ⟨_, rfl, rfl, rfl, ρ, _, _, h, i.put (d := d) (fun _ e => nomatch e), .refl⟩
     | false =>
       rw [z] at h
       obtain ⟨ρ1, st1, h, i, g⟩ := settle_sound i h
@@ -235,7 +235,7 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
         obtain ⟨ρ2, n, v, h, g2, ok⟩ := i.exp h
         obtain ⟨ρ3, n', w, h, g3, ok, _⟩ := shorten_sound ok h
         rw [← Cfg.moves_sound m] at ok
-        exact ⟨rfl, rfl, ρ3, _, h, ((i.grow g2).grow g3).put (d := d) fun w e => by
+        exact ⟨rfl, rfl, ρ3, _, _, h, ((i.grow g2).grow g3).put (d := d) fun w e => by
           cases e; exact ok, g2.trans g3⟩
       · exact .put i (i.exp h)
   | low d e =>
@@ -246,7 +246,7 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
     cases t : decide (v.tag = .s) with
     | true =>
       rw [t] at h
-      refine ⟨ρ2, _, h, (i.grow g2).put fun w e => ?_, g2⟩
+      refine ⟨ρ2, _, _, h, (i.grow g2).put fun w e => ?_, g2⟩
       cases e
       refine ⟨?_, ok.bits, ok.below⟩
       have same := ok.same
@@ -256,7 +256,7 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
     | false =>
       rw [t, Bool.cond_false] at h
       obtain ⟨ρ3, m, w, h, g3, ok, same⟩ := take_sound ok h
-      refine ⟨ρ3, _, h, ((i.grow g2).grow g3).put fun w e => ?_, g2.trans g3⟩
+      refine ⟨ρ3, _, _, h, ((i.grow g2).grow g3).put fun w e => ?_, g2.trans g3⟩
       cases e
       exact ⟨(lo_half _ _).trans same, ok.bits, ok.below⟩
   | load d n a =>
@@ -264,7 +264,7 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
     obtain ⟨ρ', m, v, hk, g, ok⟩ := i.exp h
     obtain ⟨al, ρ'', m', w, hk, g', ok'⟩ := load_sound (i.grow g) ok hk
     refine ⟨s.put d (BitVec.ofNat 64 (s.mem.read (a.eval E s).toNat n)), ?_, .after g1
-      ⟨rfl, rfl, ρ'', _, hk, ((i.grow g).grow g').put fun w e => by cases e; exact ok',
+      ⟨rfl, rfl, ρ'', _, _, hk, ((i.grow g).grow g').put fun w e => by cases e; exact ok',
         g.trans g'⟩⟩
     simp only [Micro.exec, al, Bool.cond_true]
   | store n a v =>
@@ -273,13 +273,13 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
     obtain ⟨ρ', m, w, hk, g, ok⟩ := i.exp h
     have plain {u : Exp} (same : ∀ k, s.mem.write k n (u.eval E s).toNat =
           s.mem.write k n (v.eval E s).toNat)
-        (hk : (exp u { st2 with next := m } fun v st => store C n w v st k).wp X Q ρ') :
+        (hk : (exp u { st2 with next := m } fun v st => store C n w v st k).wpH X Q K ρ') :
         ∃ s', (Micro.store n a v).exec E s = some s' ∧ Goes C E X Q k st ρ s s' := by
       obtain ⟨ρ'', m', w', hk, g', ok'⟩ := (i.grow g).exp hk
-      obtain ⟨al, r3, st3, hk, g3, e3, i3⟩ := store_sound ((i.grow g).grow g') (ok.grow g') ok' hk
+      obtain ⟨al, r3, st3, K3, hk, g3, i3⟩ := store_sound ((i.grow g).grow g') (ok.grow g') ok' hk
       rw [same] at i3
       refine ⟨{ s with mem := s.mem.write (a.eval E s).toNat n (v.eval E s).toNat }, ?_,
-        .after g1 (.after g2 ⟨rfl, rfl, r3, st3, hk, i3, (g.trans g').trans g3⟩)⟩
+        .after g1 (.after g2 ⟨rfl, rfl, r3, st3, K3, hk, i3, (g.trans g').trans g3⟩)⟩
       simp only [Micro.exec, al, Bool.cond_true]
     dsimp only at hk
     split at hk
@@ -294,26 +294,26 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
         exact (Nat.mod_mod _ _).symm
     · exact plain (fun _ => rfl) hk
   | junk d =>
-    refine ⟨_, rfl, rfl, rfl, ρ, _, h, ?_, .refl⟩
+    refine ⟨_, rfl, rfl, rfl, ρ, _, _, h, ?_, .refl⟩
     exact Inv.put (d := d) i fun _ e => nomatch e
   | blur o d =>
     dsimp only at h
     split at h
-    · exact ⟨_, rfl, rfl, rfl, ρ, _, h, Inv.put (d := d) i (fun _ e => nomatch e), .refl⟩
+    · exact ⟨_, rfl, rfl, rfl, ρ, _, _, h, Inv.put (d := d) i (fun _ e => nomatch e), .refl⟩
     · rename_i v e
       split at h
       · rename_i t b
         have ok := i.regs d v e
-        exact ⟨_, rfl, rfl, rfl, ρ, _, h, Inv.put (d := d) i (fun _ e => by
+        exact ⟨_, rfl, rfl, rfl, ρ, _, _, h, Inv.put (d := d) i (fun _ e => by
           cases e; exact ⟨blurred_sound b ok.same, ok.bits, ok.below⟩), .refl⟩
       · exact h.elim
   | guard e =>
     obtain ⟨ρ1, st1, h, i, g1⟩ := settle_sound i h
-    have plain : ∀ {e : Exp}, (guard e st1 k).wp X Q ρ1 →
+    have plain : ∀ {e : Exp}, (guard e st1 k).wpH X Q K ρ1 →
         ∃ s', (Micro.guard e).exec E s = some s' ∧ Goes C E X Q k st ρ s s' := by
       intro e h
-      obtain ⟨ne, r⟩ := guard_sound i h
-      refine ⟨s, ?_, .after g1 ⟨rfl, rfl, r⟩⟩
+      obtain ⟨ne, ρ2, st2, r⟩ := guard_sound i h
+      refine ⟨s, ?_, .after g1 ⟨rfl, rfl, ρ2, st2, _, r⟩⟩
       simp only [Micro.exec]
       rw [show (e.eval E s == 0#64) = false by simpa using ne]
       rfl
@@ -331,56 +331,56 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X st ρ s)
         rw [ha] at hk
         have g' : Grows ρ1 ρ' st1.next st1.next := ⟨Nat.le_refl _, g.2⟩
         obtain ⟨ne, r, st', hk, i', g''⟩ := guard_sound (i.grow g') hk
-        refine ⟨s, ?_, .after g1 ⟨rfl, rfl, r, st', hk, i', g'.trans g''⟩⟩
+        refine ⟨s, ?_, .after g1 ⟨rfl, rfl, r, st', _, hk, i', g'.trans g''⟩⟩
         simp only [Micro.exec]
         rw [beq_eq_false_iff_ne.mpr ne]
         rfl
       | true =>
         rw [ha] at hk
-        refine ⟨s, ?_, .after g1 ⟨rfl, rfl, ρ', _, hk, i.grow g, g⟩⟩
+        refine ⟨s, ?_, .after g1 ⟨rfl, rfl, ρ', _, _, hk, i.grow g, g⟩⟩
         have z := aligned_sound hm ha (i.grow g).fixed.align ok
         simp only [Micro.exec, Exp.eval, Bi.run, Bi.res, Bi.eval, pick]
         rw [z]
         rfl
     · exact plain h
 
-theorem micros_sound {ms : List Micro} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (micros C ms st k).wp X Q ρ) :
+theorem micros_sound {ms : List Micro} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (micros C ms st k).wpH X Q K ρ) :
     ∃ s', execAll E ms s = some s' ∧ Goes C E X Q k st ρ s s' := by
-  induction ms generalizing st ρ s with
-  | nil => exact ⟨s, rfl, rfl, rfl, ρ, st, h, i, Grows.refl⟩
+  induction ms generalizing st ρ s K with
+  | nil => exact ⟨s, rfl, rfl, rfl, ρ, st, K, h, i, Grows.refl⟩
   | cons m ms ih =>
-    obtain ⟨s1, e1, p1, t1, ρ1, st1, h1, i1, g1⟩ := micro_sound i h
-    obtain ⟨s2, e2, p2, t2, ρ2, st2, h2, i2, g2⟩ := ih i1 h1
-    refine ⟨s2, ?_, p2.trans p1, t2.trans t1, ρ2, st2, h2, i2, g1.trans g2⟩
+    obtain ⟨s1, e1, p1, t1, ρ1, st1, K1, h1, i1, g1⟩ := micro_sound i h
+    obtain ⟨s2, e2, p2, t2, ρ2, st2, K2, h2, i2, g2⟩ := ih i1 h1
+    refine ⟨s2, ?_, p2.trans p1, t2.trans t1, ρ2, st2, K2, h2, i2, g1.trans g2⟩
     simp only [execAll, e1, e2]
 
 /-- The relation does not depend on the program counter and the number of steps. -/
-theorem Inv.move (i : Inv C E X st ρ s) (pc : W64) (n : Nat) :
-    Inv C E X st ρ { s with pc := pc, tick := n } :=
-  { i with }
+theorem Inv.move (i : Inv C E X K st ρ s) (pc : W64) (n : Nat) :
+    Inv C E X K st ρ { s with pc := pc, tick := n } :=
+  { i with heap := i.heap.congr rfl rfl rfl fun _ _ => rfl }
 
 /-! Ends -/
 
-/-- The machine is at the end `e` of a program. -/
-structure Ends (C : Cfg) (E : Env) (X : Ctx) (e : Exit) (ρ : Defs) (t : State) : Prop where
+/-- The machine is at the end `e` of a program, with the heap `K`. -/
+structure Ends (C : Cfg) (E : Env) (X : HCtx) (K : Heap) (e : Exit) (ρ : Defs) (t : State) :
+    Prop where
   fixed : Fixed C E X ρ
   pc : t.pc = e.pc.eval X.base ρ
   regs : ∀ r v, (r, v) ∈ e.regs → ∃ n, v.Ok X.base ρ n (t.reg r)
   mem : ∃ n, Holds X ρ n e.mem t.mem
   same : ∀ a, X.rd a = true → X.wr a = false → t.mem a = X.mem a
-  rd : t.rd = X.rd
-  wr : t.wr = X.wr
+  heap : K.In X.rest t
   ctl : t.ctl = X.ctl
 
 /-- An execution that started with the `n` definitions `ρ` is over. -/
-def Over (C : Cfg) (E : Env) (X : Ctx) (Q : Exit → Defs → Prop) (Ab : State → Prop) (ρ : Defs)
+def Over (C : Cfg) (E : Env) (X : HCtx) (Q : Post) (Ab : State → Prop) (ρ : Defs)
     (n : Nat) (t : State) : Prop :=
-  Ab t ∨ ∃ e ρ' m, Q e ρ' ∧ Grows ρ ρ' n m ∧ Ends C E X e ρ' t
+  Ab t ∨ ∃ K e ρ' m, Q K e ρ' ∧ Grows ρ ρ' n m ∧ Ends C E X K e ρ' t
 
 theorem Over.before {Ab : State → Prop} (h : Over C E X Q Ab ρ' n' s) (g : Grows ρ ρ' n n') :
     Over C E X Q Ab ρ n s :=
-  h.imp id fun ⟨e, r, m, q, g', h⟩ => ⟨e, r, m, q, g.trans g', h⟩
+  h.imp id fun ⟨K, e, r, m, q, g', h⟩ => ⟨K, e, r, m, q, g.trans g', h⟩
 
 theorem collect_mem : ∀ {rs : List Nat} {l : List (Nat × SV)}, collect st rs = some l →
     ∀ r v, (r, v) ∈ l → st.regs.get r = some v
@@ -395,8 +395,8 @@ theorem collect_mem : ∀ {rs : List Nat} {l : List (Nat × SV)}, collect st rs 
       | tail _ m => exact collect_mem el r v m
     · cases h
 
-theorem finish_sound {Ab : State → Prop} {pc : Val} {rs : List Nat} (i : Inv C E X st ρ s)
-    (h : (finish st pc rs).wp X Q ρ) (e : s.pc = pc.eval X.base ρ) (b : pc.below st.next) :
+theorem finish_sound {Ab : State → Prop} {pc : Val} {rs : List Nat} (i : Inv C E X K st ρ s)
+    (h : (finish st pc rs).wpH X Q K ρ) (e : s.pc = pc.eval X.base ρ) (b : pc.below st.next) :
     Over C E X Q Ab ρ st.next s := by
   obtain ⟨ρ1, st1, h, i, g⟩ := settleRegs_sound i h
   refine Over.before ?_ g
@@ -404,30 +404,39 @@ theorem finish_sound {Ab : State → Prop} {pc : Val} {rs : List Nat} (i : Inv C
   dsimp only at h
   split at h
   · rename_i l hl
-    exact .inr ⟨_, ρ1, st1.next, h, .refl, {
+    exact .inr ⟨K, _, ρ1, st1.next, h, .refl, {
       fixed := i.fixed
       pc := e
       regs := fun r v m => ⟨_, i.regs r v (collect_mem hl r v m)⟩
       mem := ⟨_, i.mem⟩
       same := i.same
-      rd := i.rd
-      wr := i.wr
+      heap := i.heap
       ctl := i.ctl }⟩
   · exact h.elim
 
 /-! Calls -/
 
+/-- The function at an address keeps its contract, with or without a heap. -/
+def Keeps (A : Abi) (P : List Chunk) (E : Env) (Ab : State → Prop) (S : Specs) (start : W64)
+    (c : Call) : Prop :=
+  match c.heap with
+  | true => Transforms A P E Ab start c (S.hpre c.id) (S.hpost c.id)
+  | false => ∃ off, start = E.base + BitVec.ofNat 64 off ∧
+      Implements A P E Ab off c (S.pre c.id) (S.fn c.id)
+
 /-- What a program may assume about its environment: the chunks `P` are in memory, and the
-functions that it calls keep their contracts. -/
-structure Links (C : Cfg) (E : Env) (X : Ctx) (P : List Chunk) (Ab : State → Prop) : Prop where
+functions that it calls keep their contracts. The address of an import is in its slot. -/
+structure Links (C : Cfg) (E : Env) (X : HCtx) (P : List Chunk) (Ab : State → Prop) : Prop where
   loaded : ∀ c ∈ P, c.Loaded E X.rd X.wr X.mem
   calls : ∀ off c, C.calls off = some c →
-    Implements C.abi P E Ab off c (X.pre c.id) (X.fn c.id)
+    Keeps C.abi P E Ab X.specs (E.base + BitVec.ofNat 64 off) c
+  imports : ∀ p ∈ C.imports, Keeps C.abi P E Ab X.specs
+    (BitVec.ofNat 64 (X.mem.read (E.base + BitVec.ofNat 64 p.2.1).toNat 8)) p.2.2
 
 theorem arguments_sound {k : List Val → St → Prog} :
-    ∀ {rs : List (Nat × Tag)} {l : List Val} {st : St} {ρ : Defs}, Inv C E X st ρ s →
-      (arguments rs l st k).wp X Q ρ →
-      ∃ ρ' st', ∃ vs : List Val, (k (l.reverse ++ vs) st').wp X Q ρ' ∧ Inv C E X st' ρ' s ∧
+    ∀ {rs : List (Nat × Tag)} {l : List Val} {st : St} {ρ : Defs}, Inv C E X K st ρ s →
+      (arguments rs l st k).wpH X Q K ρ →
+      ∃ ρ' st', ∃ vs : List Val, (k (l.reverse ++ vs) st').wpH X Q K ρ' ∧ Inv C E X K st' ρ' s ∧
         Grows ρ ρ' st.next st'.next ∧ Args s rs (vs.map (·.eval X.base ρ')) ∧
         ∀ v ∈ vs, v.below st'.next
   | [], l, st, ρ, i, h =>
@@ -455,10 +464,10 @@ theorem evals_grow {l : List Val} (B : W64) (b : ∀ v ∈ l, v.below n) (g : Gr
   List.map_congr_left fun v m => Val.eval_grow B (b v m) g
 
 theorem results_sound {k : St → Prog} {g : Nat} {args : List Val} {vals : List W64} :
-    ∀ {rs : List (Nat × Tag × Nat)} {j : Nat} {st : St} {ρ : Defs}, Inv C E X st ρ s →
+    ∀ {rs : List (Nat × Tag × Nat)} {j : Nat} {st : St} {ρ : Defs}, Inv C E X K st ρ s →
       (∀ v ∈ args, v.below st.next) → args.map (·.eval X.base ρ) = vals →
-      Results s (X.fn g · vals) j rs → (results g args j rs st k).wp X Q ρ →
-      ∃ ρ' st', (k st').wp X Q ρ' ∧ Inv C E X st' ρ' s ∧ Grows ρ ρ' st.next st'.next
+      Results s (X.fn g · vals) j rs → (results g args j rs st k).wpH X Q K ρ →
+      ∃ ρ' st', (k st').wpH X Q K ρ' ∧ Inv C E X K st' ρ' s ∧ Grows ρ ρ' st.next st'.next
   | [], _, st, ρ, i, _, _, _, h => ⟨ρ, st, h, i, Grows.refl⟩
   | (r, t, b)::rs, j, st, ρ, i, bl, e, ⟨same, lt, more⟩, h => by
     unfold results at h
@@ -479,22 +488,6 @@ theorem keepOnly_get {d : Nat} {old : Map SV} : ∀ {l : List Nat} {r : Nat} {v 
     · exact ⟨e ▸ List.mem_cons_self, e ▸ h⟩
     · exact (keepOnly_get h).imp (List.mem_cons_of_mem _) id
 
-theorem Holds.congr {l : List Write} {m m' : Mem} (h : Holds X ρ n l m)
-    (e : ∀ a, X.rd a = true → m' a = m a) : Holds X ρ n l m' := by
-  cases l with
-  | nil => exact fun a r => (e a r).trans (h a r)
-  | cons w ws =>
-    obtain ⟨b, r, m1, h1, h2⟩ := h
-    refine ⟨b, r, m1, h1, ?_⟩
-    cases hv : w.sv with
-    | none =>
-      simp only [hv] at h2 ⊢
-      exact fun a r o => (e a r).trans (h2 a r o)
-    | some v =>
-      simp only [hv] at h2 ⊢
-      obtain ⟨x, ok, c, al, h2⟩ := h2
-      exact ⟨x, ok, c, al, fun a r => (e a r).trans (h2 a r)⟩
-
 /-- The second half of `call`: the callee returns to `r` with the stack pointer `sp'`. -/
 def back (C : Cfg) (c : Call) (k : Nat → St → Prog) (sp : Val) (r : SV) (sp' : Val) (st : St) :
     Prog :=
@@ -502,13 +495,14 @@ def back (C : Cfg) (c : Call) (k : Nat → St → Prog) (sp : Val) (r : SV) (sp'
   | .word, .image off =>
     let low := sp.shift (2^64 - c.frame % 2^64)
     cond (C.enters sp && (Nat.beq c.frame 0 || C.inFrame low c.frame))
-      (arguments c.args [] st fun args st => .need (.pre c.id args) (cond c.back
-        (results c.id args 0 c.res
-          { st with
-            regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
-            mem := cond (Nat.beq c.frame 0) st.mem (⟨low, c.frame, none⟩ :: st.mem) }
-          (k off))
-        .quit))
+      (arguments c.args [] st fun args st =>
+        let st' := { st with
+          regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
+          mem := cond (Nat.beq c.frame 0) st.mem (⟨low, c.frame, none⟩ :: st.mem) }
+        cond c.heap
+          (.heap c.id args st.next c.res.length (cond c.back
+            (k off (arrived st.next c.res { st' with next := st.next + c.res.length })) .quit))
+          (.need (.pre c.id args) (cond c.back (results c.id args 0 c.res st' (k off)) .quit)))
       (.fail 0)
   | _, _ => .fail 0
 
@@ -524,18 +518,53 @@ theorem call_eq (C : Cfg) (c : Call) (st : St) (k : Nat → St → Prog) : call 
       | _ => .fail 0 := rfl
 
 /-- After a call the machine is at a known offset, in a state that the executor describes. -/
-def Back (C : Cfg) (E : Env) (X : Ctx) (Q : Exit → Defs → Prop) (Ab : State → Prop)
+def Back (C : Cfg) (E : Env) (X : HCtx) (Q : Post) (Ab : State → Prop)
     (k : Nat → St → Prog) (ρ : Defs) (n : Nat) (t : State) : Prop :=
-  Ab t ∨ ∃ off st' ρ', t.pc = E.base + BitVec.ofNat 64 off ∧ (k off st').wp X Q ρ' ∧
-    Inv C E X st' ρ' t ∧ Grows ρ ρ' n st'.next
+  Ab t ∨ ∃ off st' ρ' K, t.pc = E.base + BitVec.ofNat 64 off ∧ (k off st').wpH X Q K ρ' ∧
+    Inv C E X K st' ρ' t ∧ Grows ρ ρ' n st'.next
 
-theorem back_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
+/-- The results of a function that changes the heap. -/
+theorem arrived_sound {vs : List W64} : ∀ {rs : List (Nat × Tag × Nat)} {j : Nat} {st : St},
+    Inv C E X K st ρ s → Results s (vs.getD · 0#64) j rs →
+      (∀ k, j ≤ k → k < j + rs.length → ρ (n+k) = vs.getD k 0#64 ∧ n + k < st.next) →
+      Inv C E X K (arrived (n+j) rs st) ρ s ∧ (arrived (n+j) rs st).next = st.next
+  | [], _, _, i, _, _ => ⟨i, rfl⟩
+  | (r, t, b)::rs, j, st, i, ⟨same, lt, more⟩, h => by
+    rw [List.length_cons] at h
+    have ⟨e, l⟩ := h j (Nat.le_refl j) (by omega)
+    have i1 := i.put (d := r) (x := s.reg r) (v := some ⟨t, b, .node (n+j)⟩) fun w e' => by
+      cases e'
+      exact ⟨show t.Same (s.reg r) (ρ (n+j)) from e ▸ same,
+        show (ρ (n+j)).toNat < 2^b from e ▸ lt, l⟩
+    rw [State.put_self] at i1
+    exact arrived_sound (j := j+1) (st := st.put r _) i1 more fun k a b => h k (by omega) (by omega)
+
+/-- The contract of a callee, for the heap `K` of its caller. For a function without a heap this is
+the heap after it too. -/
+theorem Keeps.run {P : List Chunk} {Ab : State → Prop} {c : Call} {args : List W64}
+    (h : Keeps C.abi P E Ab X.specs s.pc c) (ready : Ready C.abi P E c.frame (X.rest.of s))
+    (ha : Args s c.args args) (i : K.In X.rest s)
+    (pre : cond c.heap (X.hpre c.id args K) (X.pre c.id args)) :
+    Reach C.dec E (fun t => Ab t ∨ ∃ vs K', Returned C.abi c (X.rest.of s) (X.rest.of t) ∧
+      K'.In X.rest t ∧ vs.length = c.res.length ∧ Results t (vs.getD · 0#64) 0 c.res ∧
+      match c.heap with
+      | true => X.hpost c.id args K vs K'
+      | false => vs = outcomes c (X.fn c.id) args ∧ K' = K) s := by
+  unfold Keeps at h
+  cases z : c.heap with
+  | true => rw [z] at h pre; exact h s args _ K rfl ready ha i pre
+  | false =>
+    rw [z] at h pre
+    obtain ⟨off, e, h⟩ := h
+    exact h.transforms s args _ K e ready ha i pre
+
+theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
     {k : Nat → St → Prog} {sp sp' : Val} {r : SV} (L : Links C E X P Ab)
-    (hc : C.calls off = some c) (i : Inv C E X st ρ s) (pc : s.pc = E.base + BitVec.ofNat 64 off)
+    (hc : Keeps C.abi P E Ab X.specs s.pc c) (i : Inv C E X K st ρ s)
     (esp : s.reg C.sp = sp.eval X.base ρ) (bsp : sp'.below st.next) (blow : sp.below st.next)
     (esp' : C.abi.popped s = sp'.eval X.base ρ) (ok : r.Ok X.base ρ st.next (C.abi.back s))
-    (al : C.link = none → allowed s.rd (s.reg C.sp).toNat 8 = true)
-    (h : (back C c k sp r sp' st).wp X Q ρ) :
+    (al : C.link = none → C.enters sp = true → allowed X.rd (s.reg C.sp).toNat 8 = true)
+    (h : (back C c k sp r sp' st).wpH X Q K ρ) :
     Reach C.dec E (Back C E X Q Ab k ρ st.next) s := by
   unfold back at h
   split at h
@@ -549,12 +578,12 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
   | false => rw [hg] at h; exact h.elim
   | true =>
   rw [hg, Bool.cond_true] at h
-  obtain ⟨ρ1, st1, vs, ⟨pre, h⟩, i, g1, args, bl⟩ := arguments_sound i h
+  obtain ⟨ρ1, st1, vs, h, i, g1, args, bl⟩ := arguments_sound i h
   rw [← Val.eval_grow X.base blow g1] at esp
   rw [← Val.eval_grow X.base bsp g1] at esp'
   have bsp := bsp.grow g1.1
   have blow := blow.grow g1.1
-  simp only [List.reverse_nil, List.nil_append] at h pre
+  simp only [List.reverse_nil, List.nil_append] at h
   rw [Bool.and_eq_true] at hg
   obtain ⟨ent, fr⟩ := hg
   -- the frame of the callee
@@ -575,8 +604,9 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
       omega
   have inside : ∀ a, (s.reg C.sp).toNat - c.frame ≤ a → a < (s.reg C.sp).toNat →
       X.wr a = true := fun a l u => i.fixed.stack.wr a (by omega) (by omega)
-  have ready : Ready C.abi P E c.frame s := {
-    program := fun c m => by rw [i.rd, i.wr]; exact i.chunk (L.loaded c m)
+  have ready : Ready C.abi P E c.frame (X.rest.of s) := {
+    program := fun c m => (L.loaded c m).later i.same
+    env := i.fixed.env
     mode := i.ctl ▸ i.fixed.mode
     align := by
       unfold Cfg.enters at ent
@@ -591,56 +621,87 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
           Nat.mod_mod, a]
       · cases ent
     room := by show c.frame ≤ (s.reg C.sp).toNat; omega
-    stack := fun a l u => by rw [i.wr]; exact inside a l u
-    sub := fun a w => by rw [i.rd]; rw [i.wr] at w; exact i.fixed.sub a w
-    back := al }
-  refine (L.calls off c hc s _ pc ready args pre).mono fun t ht => ?_
-  rcases ht with ab | ⟨ret, res⟩
-  · exact .inl ab
-  rw [ret.back, Bool.cond_true] at h
+    stack := inside
+    sub := i.fixed.sub
+    back := fun e => al e ent }
   -- the state after the return
-  have same : ∀ a, X.rd a = true → (a < (s.reg C.sp).toNat - c.frame ∨ (s.reg C.sp).toNat ≤ a) →
-      t.mem a = s.mem a := fun a r => ret.mem a (i.rd ▸ r)
-  have i1 : Inv C E X { st1 with
-      regs := (keepOnly C.depth st1.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
-      mem := cond (Nat.beq c.frame 0) st1.mem
-        (⟨sp.shift (2^64 - c.frame % 2^64), c.frame, none⟩ :: st1.mem) } ρ1 t := {
-    fixed := i.fixed
-    regs := fun r v e => by
-      rcases Map.get_of_put e with ⟨h, e⟩ | ⟨_, e⟩
-      · cases e
-        subst h
-        exact SV.Ok.full (ret.sp.trans esp') bsp
-      · have ⟨m, e⟩ := keepOnly_get e
-        rw [ret.keep r m]
-        exact i.regs r v e
-    mem := by
-      cases z : Nat.beq c.frame 0 with
-      | true =>
-        have z := Nat.eq_of_beq_eq_true z
-        exact i.mem.congr fun a r => same a r (by omega)
-      | false =>
-        have z : c.frame ≠ 0 := Nat.ne_of_beq_eq_false z
-        refine junk_sound i.mem (Val.shift_below blow _) (by omega) fun a r o => ?_
-        exact same a r (by omega)
-    same := fun a r w => by
-      refine (same a r ?_).trans (i.same a r w)
-      by_cases l : (s.reg C.sp).toNat - c.frame ≤ a
-      · by_cases u : a < (s.reg C.sp).toNat
-        · rw [inside a l u] at w; cases w
+  have landed : ∀ {t : State} {K' : Heap}, Returned C.abi c (X.rest.of s) (X.rest.of t) →
+      K'.In X.rest t → Inv C E X K' { st1 with
+        regs := (keepOnly C.depth st1.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
+        mem := cond (Nat.beq c.frame 0) st1.mem
+          (⟨sp.shift (2^64 - c.frame % 2^64), c.frame, none⟩ :: st1.mem) } ρ1 t := by
+    intro t K' ret hK
+    have same : ∀ a, X.rd a = true → (a < (s.reg C.sp).toNat - c.frame ∨
+        (s.reg C.sp).toNat ≤ a) → t.mem a = s.mem a := ret.mem
+    exact {
+      fixed := i.fixed
+      regs := fun r v e => by
+        rcases Map.get_of_put e with ⟨h, e⟩ | ⟨_, e⟩
+        · cases e
+          subst h
+          exact SV.Ok.full (Eq.trans ret.sp esp') bsp
+        · have ⟨m, e⟩ := keepOnly_get e
+          rw [show t.reg r = s.reg r from ret.keep r m]
+          exact i.regs r v e
+      mem := by
+        cases z : Nat.beq c.frame 0 with
+        | true =>
+          have z := Nat.eq_of_beq_eq_true z
+          exact i.mem.congr fun a r => same a r (by omega)
+        | false =>
+          have z : c.frame ≠ 0 := Nat.ne_of_beq_eq_false z
+          refine junk_sound i.mem (Val.shift_below blow _) (by omega) fun a r o => ?_
+          exact same a r (by omega)
+      same := fun a r w => by
+        refine (same a r ?_).trans (i.same a r w)
+        by_cases l : (s.reg C.sp).toNat - c.frame ≤ a
+        · by_cases u : a < (s.reg C.sp).toNat
+          · rw [inside a l u] at w; cases w
+          · omega
         · omega
-      · omega
-    rd := ret.rd.trans i.rd
-    wr := ret.wr.trans i.wr
-    ctl := ret.ctl.trans i.ctl
-    next := i.next }
-  obtain ⟨ρ', st', h, i2, g⟩ := results_sound i1 bl rfl res h
-  exact .inr ⟨to, st', ρ', ret.pc.trans eback, h, i2, g1.trans g⟩
+      heap := hK
+      ctl := Eq.trans ret.ctl i.ctl
+      next := i.next }
+  cases hh : c.heap with
+  | true =>
+    rw [hh, Bool.cond_true] at h
+    obtain ⟨pre, h⟩ := h
+    refine (hc.run ready args i.heap (by rw [hh]; exact pre)).mono fun t ht => ?_
+    rcases ht with ab | ⟨us, K', ret, hK, len, res, post⟩
+    · exact .inl ab
+    rw [hh] at post
+    rw [ret.back] at h
+    have g := Grows.loop ρ1 st1.next us
+    rw [len] at g
+    have j := arrived_sound (n := st1.next) (vs := us) (j := 0) ((landed ret hK).grow g) res
+      fun k _ lt => ⟨Defs.loop_at (by omega), show _ < st1.next + _ by omega⟩
+    exact .inr ⟨to, _, _, K', Eq.trans ret.pc eback, h us K' len post, j.1,
+      g1.trans ⟨Nat.le_trans g.1 (Nat.le_of_eq j.2.symm), g.2⟩⟩
+  | false =>
+    rw [hh, Bool.cond_false] at h
+    obtain ⟨pre, h⟩ := h
+    refine (hc.run ready args i.heap (by rw [hh]; exact pre)).mono fun t ht => ?_
+    rcases ht with ab | ⟨us, K', ret, hK, len, res, post⟩
+    · exact .inl ab
+    rw [hh] at post
+    obtain ⟨rfl, rfl⟩ := post
+    rw [ret.back, Bool.cond_true] at h
+    obtain ⟨ρ', st', h, i2, g⟩ := results_sound (landed ret hK) bl rfl
+      (res.congr fun j _ lt => outcomes_getD (by omega)) h
+    exact .inr ⟨to, st', ρ', _, Eq.trans ret.pc eback, h, i2, g1.trans g⟩
 
-theorem call_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
-    {k : Nat → St → Prog} (L : Links C E X P Ab) (hc : C.calls off = some c)
-    (i : Inv C E X st ρ s) (pc : s.pc = E.base + BitVec.ofNat 64 off)
-    (h : (call C c st k).wp X Q ρ) : Reach C.dec E (Back C E X Q Ab k ρ st.next) s := by
+theorem Cfg.enters_place {sp : Val} (h : C.enters sp = true) : ∃ o, sp.place = some (C.sp, o) := by
+  unfold Cfg.enters at h
+  split at h
+  · rename_i j o hp
+    rw [Bool.and_eq_true, Bool.and_eq_true, Nat.beq_eq] at h
+    exact ⟨o, h.1.1 ▸ hp⟩
+  · cases h
+
+theorem call_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
+    {k : Nat → St → Prog} (L : Links C E X P Ab) (hc : Keeps C.abi P E Ab X.specs s.pc c)
+    (i : Inv C E X K st ρ s) (h : (call C c st k).wpH X Q K ρ) :
+    Reach C.dec E (Back C E X Q Ab k ρ st.next) s := by
   rw [call_eq] at h
   split at h
   · exact h.elim
@@ -654,27 +715,28 @@ theorem call_sound {P : List Chunk} {Ab : State → Prop} {off : Nat} {c : Call}
   · rename_i l hl
     split at h
     · rename_i r hr
-      refine back_sound L hc i pc esp ok.below ok.below ?_ ?_ ?_ h
+      refine back_sound L hc i esp ok.below ok.below ?_ ?_ ?_ h
       · simp only [Abi.popped, Cfg.abi, hl]; exact esp
       · simp only [Abi.back, Cfg.abi, hl]; exact i.regs l r hr
       · rw [hl]; exact fun h => nomatch h
     · exact h.elim
   · rename_i hl
-    obtain ⟨al, ρ1, m, r, h, g, okr⟩ := load_sound i ok h
+    have rest := fun o => load_rest (o := o) i ok h
+    obtain ⟨_, ρ1, m, r, h, g, okr⟩ := load_sound i ok h
     have i1 := i.grow g
     have ok1 := ok.grow g
-    refine (back_sound L hc i1 pc (ok1.word ht) (Val.shift_below ok1.below 8) ok1.below ?_ ?_
-      (fun _ => al) h).mono fun t => ?_
+    refine (back_sound L hc i1 (ok1.word ht) (Val.shift_below ok1.below 8) ok1.below ?_ ?_
+      (fun _ e => (Cfg.enters_place e).elim rest) h).mono fun t => ?_
     · simp only [Abi.popped, Cfg.abi, hl]
       rw [Val.shift_eval, ← ok1.word ht]
     · simp only [Abi.back, Cfg.abi, hl]; exact okr
-    · exact Or.imp id fun ⟨o, st', r, e, h, i, g'⟩ => ⟨o, st', r, e, h, i, g.trans g'⟩
+    · exact Or.imp id fun ⟨o, st', r, K', e, h, i, g'⟩ => ⟨o, st', r, K', e, h, i, g.trans g'⟩
 
 /-! Runs -/
 
 /-- The word in the register is one of those that the program goes on with. -/
-theorem loosen_sound {off : Nat} {k : St → Prog} (i : Inv C E X st ρ s)
-    (h : (loosen C off st k).wp X Q ρ) : Stays C E X Q k st ρ s := by
+theorem loosen_sound {off : Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (loosen C off st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
   unfold loosen at h
   split at h
   · exact ⟨ρ, st, h, i, .refl⟩
@@ -686,9 +748,35 @@ theorem loosen_sound {off : Nat} {k : St → Prog} (i : Inv C E X st ρ s)
   · exact ⟨ρ, st, h, i, .refl⟩
   · exact renew_sound (f := some (v.tag, v.val)) i (i.regs r v e).same h
 
-theorem fork_sound {off : Nat} {c : Exp} {yes no : St → Prog} (i : Inv C E X st ρ s)
-    (h : (fork off c st yes no).wp X Q ρ) :
-    c.eval E s ≠ 0#64 ∧ Stays C E X Q yes st ρ s ∨ c.eval E s = 0#64 ∧ Stays C E X Q no st ρ s := by
+/-- A number that is no NaN is the word in the register. -/
+theorem words_sound {rs : List Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (words rs st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
+  induction rs generalizing st with
+  | nil => exact ⟨ρ, st, h, i, .refl⟩
+  | cons r rs ih =>
+    unfold words at h
+    split at h
+    · rename_i v e
+      cases z : decide (v.tag = .d) with
+      | false => rw [z] at h; exact ih i h
+      | true =>
+        rw [z] at h
+        have ok := i.regs r v e
+        have same := ok.same
+        rw [of_decide_eq_true z] at same
+        have j := i.put (d := r) (v := some { v with tag := .word }) fun w e => by
+          cases e
+          exact ok.retag (t := .word) <|
+            same.resolve_right fun n => Bool.false_ne_true (h.1.symm.trans n.2)
+        rw [State.put_self] at j
+        obtain ⟨ρ', st', h, i, g⟩ := ih j h.2
+        exact ⟨ρ', st', h, i, g⟩
+    · exact ih i h
+
+theorem fork_sound {off : Nat} {c : Exp} {yes no : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (fork off c st yes no).wpH X Q K ρ) :
+    c.eval E s ≠ 0#64 ∧ Stays C E X Q K yes st ρ s ∨
+      c.eval E s = 0#64 ∧ Stays C E X Q K no st ρ s := by
   obtain ⟨ρ1, st1, h, i, g1⟩ := settle_sound i h
   obtain ⟨ρ2, m, ⟨t, b, v⟩, h, g2, ok⟩ := i.exp h
   have i := i.grow g2
@@ -696,10 +784,11 @@ theorem fork_sound {off : Nat} {c : Exp} {yes no : St → Prog} (i : Inv C E X s
   cases t
   case word =>
     have e := ok.word rfl
-    have other (h : (Prog.test v (yes { st1 with next := m }) (no { st1 with next := m })).wp X Q ρ2) :
-        c.eval E s ≠ 0#64 ∧ Stays C E X Q yes st ρ s ∨
-          c.eval E s = 0#64 ∧ Stays C E X Q no st ρ s := by
-      simp only [Prog.wp] at h
+    have other (h : (Prog.test v (yes { st1 with next := m }) (no { st1 with next := m })).wpH X Q K
+      ρ2) :
+        c.eval E s ≠ 0#64 ∧ Stays C E X Q K yes st ρ s ∨
+          c.eval E s = 0#64 ∧ Stays C E X Q K no st ρ s := by
+      simp only [Prog.wpH] at h
       cases z : v.eval X.base ρ2 == 0#64 with
       | true => rw [z] at h; exact .inr ⟨e.trans (by simpa using z), ρ2, _, h, i, g⟩
       | false => rw [z] at h; exact .inl ⟨e ▸ by simpa using z, ρ2, _, h, i, g⟩
@@ -719,14 +808,17 @@ theorem Exp.choice_eq {a c : Exp} {t e : Nat} (h : Exp.choice a = some (c, t, e)
   · cases h; rfl
   · cases h
 
-/-- What `run` does at the offset `off` before the instruction there. -/
+/-- What `run` does after a call that returns to the offset `off`, and what it does at the offset
+`off` before the instruction there. -/
+def after (C : Cfg) (n off : Nat) (st : St) : Prog :=
+  match C.cut off with
+  | some rs => finish st (.image off) rs
+  | none => run C n off st
 def go (C : Cfg) (n off : Nat) (st : St) : Prog :=
   match C.cut off with
   | some rs => finish st (.image off) rs
   | none => match C.calls off with
-    | some c => call C c st fun off st => match C.cut off with
-      | some rs => finish st (.image off) rs
-      | none => run C n off st
+    | some c => call C c st (after C n)
     | none => run C n off st
 
 theorem run_succ (C : Cfg) (n off : Nat) (st : St) : run C (n+1) off st =
@@ -740,33 +832,42 @@ theorem run_succ (C : Cfg) (n off : Nat) (st : St) : run C (n+1) off st =
         | some (c, t, e) => fork off c st (go C n t) (go C n e)
         | none => settle a st fun st => exp a st fun v st => match v.tag, v.val with
           | .word, .image t => go C n t st
+          | .word, .node i => match C.import? i with
+            | some p => call C p.2.2 st (after C n)
+            | none => words C.whole st fun st => finish st (.node i) C.obs
           | .word, x => finish st x C.obs
           | _, _ => .fail off := rfl
 
 theorem run_sound {P : List Chunk} {Ab : State → Prop} (L : Links C E X P Ab) :
-    ∀ {fuel off : Nat} {st : St} {ρ : Defs} {s : State}, Inv C E X st ρ s →
-      s.pc = E.base + BitVec.ofNat 64 off → (run C fuel off st).wp X Q ρ →
+    ∀ {fuel off : Nat} {st : St} {ρ : Defs} {s : State} {K : Heap}, Inv C E X K st ρ s →
+      s.pc = E.base + BitVec.ofNat 64 off → (run C fuel off st).wpH X Q K ρ →
       Reach C.dec E (Over C E X Q Ab ρ st.next) s
-  | 0, _, _, _, _, _, _, h => h.elim
-  | n+1, off, st, ρ, s, i, pc, h => by
+  | 0, _, _, _, _, _, _, _, h => h.elim
+  | n+1, off, st, ρ, s, K, i, pc, h => by
     have img : ∀ {off : Nat} {ρ : Defs}, E.base + BitVec.ofNat 64 off =
         (Val.image off).eval X.base ρ := by rw [i.fixed.base]; exact rfl
-    have go : ∀ {off : Nat} {st : St} {ρ : Defs} {s : State}, Inv C E X st ρ s →
-        s.pc = E.base + BitVec.ofNat 64 off → (go C n off st).wp X Q ρ →
+    have called : ∀ {c : Call} {st : St} {ρ : Defs} {s : State} {K : Heap},
+        Keeps C.abi P E Ab X.specs s.pc c → Inv C E X K st ρ s →
+    (call C c st (after C n)).wpH X Q K ρ →
         Reach C.dec E (Over C E X Q Ab ρ st.next) s := by
-      intro off st ρ s i pc h
+      intro c st ρ s K hc i h
+      refine (call_sound L hc i h).trans fun t ht => ?_
+      rcases ht with ab | ⟨off, st', ρ', K', pc, h, i, g⟩
+      · exact .done (.inl ab)
+      · unfold after at h
+        split at h
+        · exact .done ((finish_sound i h (pc.trans img) trivial).before g)
+        · exact (run_sound L i pc h).mono fun t o => o.before g
+    have go : ∀ {off : Nat} {st : St} {ρ : Defs} {s : State} {K : Heap}, Inv C E X K st ρ s →
+        s.pc = E.base + BitVec.ofNat 64 off → (go C n off st).wpH X Q K ρ →
+        Reach C.dec E (Over C E X Q Ab ρ st.next) s := by
+      intro off st ρ s K i pc h
       unfold Sym.go at h
       split at h
       · exact .done (finish_sound i h (pc.trans img) trivial)
       · split at h
         · rename_i c hc
-          refine (call_sound L hc i pc h).trans fun t ht => ?_
-          rcases ht with ab | ⟨off, st', ρ', pc, h, i, g⟩
-          · exact .done (.inl ab)
-          · dsimp only at h
-            split at h
-            · exact .done ((finish_sound i h (pc.trans img) trivial).before g)
-            · exact (run_sound L i pc h).mono fun t o => o.before g
+          exact called (pc ▸ L.calls _ c hc) i h
         · exact run_sound L i pc h
     rw [run_succ] at h
     obtain ⟨ρ0, st0, h, i, g0⟩ := loosen_sound i h
@@ -775,7 +876,7 @@ theorem run_sound {P : List Chunk} {Ab : State → Prop} (L : Links C E X P Ab) 
     · exact h.elim
     rename_i ins hi
     have hf := insn_sound i hi pc
-    obtain ⟨s1, e1, p1, t1, ρ1, st1, h, i1, g1⟩ := micros_sound i h
+    obtain ⟨s1, e1, p1, t1, ρ1, st1, K1, h, i1, g1⟩ := micros_sound i h
     have ex : ins.exec E s = some { s1 with
         pc := ins.flow.target E s1 ins.size, tick := s1.tick + 1 } := by
       simp only [Insn.exec, e1]
@@ -821,6 +922,22 @@ theorem run_sound {P : List Chunk} {Ab : State → Prop} (L : Links C E X P Ab) 
         have ev := ok.word rfl
         cases v
         case image t => exact go (i2.move _ _) (ev.trans img.symm) h
+        case node j =>
+          dsimp only at h
+          split at h
+          · rename_i p hp
+            have m := List.mem_of_find?_eq_some hp
+            have e : p.1 = j := Nat.eq_of_beq_eq_true
+              (List.find?_some (p := fun q : Nat × Nat × Call => Nat.beq q.1 j) hp)
+            have sl := (i2.fixed.slots p m).val
+            have k := L.imports p m
+            rw [← sl, e] at k
+            have k : Keeps C.abi P E Ab X.specs (a.eval E s1) p.2.2 := by
+              rw [show a.eval E s1 = ρ2 j from ev]; exact k
+            exact called k (i2.move _ _) h
+          · obtain ⟨ρ3, st3, h, i3, g3⟩ := words_sound i2 h
+            have ev := ev.trans (Val.eval_grow X.base ok.below g3).symm
+            exact .done ((finish_sound (i3.move _ _) h ev (ok.below.grow g3.1)).before g3)
         all_goals exact .done (finish_sound (i2.move _ _) h ev ok.below)
       all_goals exact h.elim
 

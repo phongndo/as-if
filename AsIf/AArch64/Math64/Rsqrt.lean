@@ -12,8 +12,8 @@ open AsIf.Machine AsIf.Machine.Sym AsIf.Math64
 lift_program RsqrtGuess (A64.cfg []) Calls64.asif_m64_rsqrt_guess 100
 
 theorem rsqrt_guess {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.rsqrt_guess Calls64.asif_m64_rsqrt_guess) := by
-  refine A64.fn_of RsqrtGuess.prog_eq RsqrtGuess.checks nofun ?_
+    A64.Fn₀ E Ab (Math64.rsqrt_guess Calls64.asif_m64_rsqrt_guess) := by
+  refine A64.fn₀_of RsqrtGuess.prog_eq RsqrtGuess.checks nofun ?_
   machine_goal [m, r]
   obtain ⟨h0, h1, h2⟩ : 2^52 ≤ m.toNat ∧ m.toNat < 2^53 ∧ r.toNat ≤ 1 := hp
   have := In.of_nat h0 (Nat.le_sub_one_of_lt h1)
@@ -32,7 +32,7 @@ abbrev callees : Callees := [Math64.normalize Calls64.asif_m64_normalize,
   Math64.rsqrt_guess Calls64.asif_m64_rsqrt_guess,
   Math64.rsqrt_search Calls64.asif_m64_rsqrt_search]
 
-theorem calls {E : Env} {Ab : State → Prop} : ∀ d ∈ callees, A64.Fn E Ab d := by
+theorem calls {E : Env} {Ab : State → Prop} : ∀ d ∈ callees, A64.Fn₀ E Ab d := by
   intro d hd
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl | rfl | rfl
@@ -47,8 +47,8 @@ lift_program RsqrtCr (A64.cfg Rsqrt.callees) Calls64.as_if_rsqrt_cr 200
 open Math64.Rsqrt in
 /-- **The machine code of `as_if_rsqrt_cr` is right.** -/
 theorem rsqrt_cr {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.unary' as_if_rsqrt_cr Calls64.as_if_rsqrt_cr) := by
-  refine A64.fn_of RsqrtCr.prog_eq RsqrtCr.checks Rsqrt.calls ?_
+    A64.Fn₀ E Ab (Math64.unary' as_if_rsqrt_cr Calls64.as_if_rsqrt_cr) := by
+  refine A64.fn₀_of RsqrtCr.prog_eq RsqrtCr.checks Rsqrt.calls ?_
   machine_goal [x]
   have test := rsqrt_test_arm x
   refine ⟨fun h => ?_, fun h => ?_⟩

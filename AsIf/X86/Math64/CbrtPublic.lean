@@ -12,7 +12,7 @@ namespace AsIf.X86.Machine64
 open AsIf.Machine AsIf.Machine.Sym AsIf.Math64
 
 theorem cbrtSearch {E : Env} {Ab : State → Prop} :
-    X64.Fn E Ab (Math64.cbrtSearch Calls64.asif_m64_cbrt_search) := by
+    X64.Fn₀ E Ab (Math64.cbrtSearch Calls64.asif_m64_cbrt_search) := by
   intro s args pc r a p
   match args, a with
   | [m], a =>
@@ -27,8 +27,8 @@ def cbrtCallees : Callees :=
 lift_program Cbrt (X64.cfg cbrtCallees) Calls64.as_if_cbrt_cr 300
 
 theorem cbrt {E : Env} {Ab : State → Prop} :
-    X64.Fn E Ab (Math64.unary' as_if_cbrt_cr Calls64.as_if_cbrt_cr) := by
-  refine X64.fn_of Cbrt.prog_eq Cbrt.checks ?_ ?_
+    X64.Fn₀ E Ab (Math64.unary' as_if_cbrt_cr Calls64.as_if_cbrt_cr) := by
+  refine X64.fn₀_of Cbrt.prog_eq Cbrt.checks ?_ ?_
   · intro d hd
     simp only [cbrtCallees, List.mem_cons, List.not_mem_nil, or_false] at hd
     rcases hd with rfl | rfl | rfl

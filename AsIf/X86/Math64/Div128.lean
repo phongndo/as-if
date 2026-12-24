@@ -102,10 +102,10 @@ theorem implements (E : Env) (Ab : State → Prop) :
 
 end Umodti3
 
-theorem udivti3 {E : Env} {Ab : State → Prop} : X64.Fn E Ab (Math64.udivti3 Calls64.__udivti3) :=
+theorem udivti3 {E : Env} {Ab : State → Prop} : X64.Fn₀ E Ab (Math64.udivti3 Calls64.__udivti3) :=
   Udivti3.implements E Ab
 
-theorem umodti3 {E : Env} {Ab : State → Prop} : X64.Fn E Ab (Math64.umodti3 Calls64.__umodti3) :=
+theorem umodti3 {E : Env} {Ab : State → Prop} : X64.Fn₀ E Ab (Math64.umodti3 Calls64.__umodti3) :=
   Umodti3.implements E Ab
 
 end AsIf.X86.Machine64

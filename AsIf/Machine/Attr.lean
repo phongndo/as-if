@@ -22,3 +22,10 @@ register_option machine.steps : Bool := {
   defValue := false
   descr := "check each step of machine_goal on its own"
 }
+
+/-- `machine_goal` names no shift by a variable amount and no amount, so that the rules for shifts of
+128 bits see all their parts. -/
+register_option machine.pairs : Bool := {
+  defValue := false
+  descr := "keep the parts of shifts of 128 bits together in machine_goal"
+}

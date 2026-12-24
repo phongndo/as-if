@@ -96,6 +96,9 @@ structure State where
   ctl : W64
   /-- The number of instructions so far. -/
   tick : Nat
+  /-- The size of each block of `calloc` that is not free yet, by its address. This is a record for
+  the contracts of `calloc` and `free`: no instruction reads or changes it. -/
+  live : Nat → Option Nat := fun _ => none
 
 structure Env where
   /-- Where the program is loaded, and its size. -/

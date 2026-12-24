@@ -11,7 +11,11 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-def Cfg.abi (C : Cfg) : Abi := ⟨C.dec, C.sp, C.mod, C.link, C.unit⟩
+def Cfg.abi (C : Cfg) : Abi := ⟨C.dec, C.sp, C.mod, C.link, C.mode, C.unit⟩
+
+/-- For `Cfg.whole`. -/
+def wholeOf (c : Call) : List Nat :=
+  c.res.filterMap fun p => cond (decide (p.2.1 = .word)) (some p.1) none
 
 def look : List (Nat × SV) → Nat → Option SV
   | [], _ => none
@@ -47,12 +51,13 @@ def Exit.returns (C : Cfg) (c : Call) (e : Exit) : Bool :=
     | some v => v.tag.le p.2.1
     | none => false)
 
+/-- `f` holds at each end. `.fail` counts as good: its `wp` is `False`, so a proof about the
+program has to show that no input gets there. -/
 def Prog.all (f : Exit → Bool) : Prog → Bool
-  | .bind _ _ k | .need _ k | .any _ _ k => k.all f
+  | .bind _ _ k | .need _ k | .any _ _ k | .peek _ _ _ k | .put _ _ _ k | .heap _ _ _ _ k => k.all f
   | .test _ y n => y.all f && n.all f
   | .stop e => f e
-  | .quit => true
-  | .fail _ => false
+  | .quit | .fail _ => true
 
 /-- The definitions at the start of a function: its arguments, and what the other registers hold. -/
 def Defs.start (regs : Defs) (ret : W64) : List (Nat × Tag) → List W64 → Defs
@@ -70,18 +75,31 @@ def Good (B : W64) (c : Call) (f : Nat → List W64 → W64) (args : List W64) (
     Prop :=
   GoodFrom B f args e ρ 0 c.res
 
+/-- What a function with a heap has to prove at its end: the registers hold results `vs`, and `post`
+says that these and the heap there are right. -/
+def Makes (B : W64) (c : Call) (post : List W64 → Heap → Prop) : Post := fun h e ρ =>
+  ∃ vs, vs.length = c.res.length ∧ Good B c (fun j _ => vs.getD j 0#64) [] e ρ ∧ post vs h
+
 /-- The conditions on a configuration and the contract of its function. -/
-def Cfg.fine (C : Cfg) (c : Call) : Bool :=
+def Cfg.shape (C : Cfg) (c : Call) : Bool :=
   Nat.ble C.frame c.frame && Nat.blt C.sp 112 &&
-  (c.keep.all fun r => Nat.blt r 112 && !(Nat.beq r C.sp) && c.args.all fun a => !(Nat.beq a.1 r)) &&
+  (c.keep.all fun r =>
+    Nat.blt r 112 && !(Nat.beq r C.sp) && c.args.all fun a => !(Nat.beq a.1 r)) &&
   (c.args.all fun a => Nat.blt a.1 112 && !(Nat.beq a.1 C.sp) && decide (C.link ≠ some a.1)) &&
   (match C.link with
     | some l => Nat.beq C.ret l && Nat.blt l 112 && !(Nat.beq l C.sp)
     | none => Nat.beq C.ret 127) &&
   c.back
 
+/-- The same for a function that calls no import itself. -/
+def Cfg.fine (C : Cfg) (c : Call) : Bool := C.shape c && C.imports.isEmpty
+
 /-- The conditions that the kernel checks once for each function. -/
 def Cfg.checks (C : Cfg) (c : Call) (p : Prog) : Bool :=
   p.all (Exit.returns C c) && C.fine c
+
+/-- The same for a function with a heap. -/
+def Cfg.checksH (C : Cfg) (c : Call) (p : Prog) : Bool :=
+  p.all (Exit.returns C c) && C.shape c
 
 end AsIf.Machine.Sym

@@ -81,7 +81,7 @@ theorem body_wp (X : Ctx) (m r b n y : W64) (regs : Defs)
     exact going_last i ((count_arm _).2 z) (Math64.Rsqrt.rsqrt_arm_step m y b)
 
 /-- **The machine code of `asif_m64_rsqrt_search` is right.** -/
-theorem search {E : Env} {Ab : State → Prop} : A64.Fn E Ab (Math64.rsqrt_search call) := by
+theorem search {E : Env} {Ab : State → Prop} : A64.Fn₀ E Ab (Math64.rsqrt_search call) := by
   refine implements_cut (C := cfg) (H := heads) (q := fun _ => body) (cpre := fun _ _ => True)
     (fn := fun _ _ _ => 0#64) Nat.lt_wfRel.wf Inv left first.eq (by decide +kernel)
     (by decide +kernel) ?_ (.head _) (.tail _ (.head _)) (fun _ _ h => nomatch h) ?_ ?_
@@ -99,6 +99,6 @@ theorem search {E : Env} {Ab : State → Prop} : A64.Fn E Ab (Math64.rsqrt_searc
 end RsqrtSearch
 
 theorem rsqrt_search {E : Env} {Ab : State → Prop} :
-    A64.Fn E Ab (Math64.rsqrt_search Calls64.asif_m64_rsqrt_search) := RsqrtSearch.search
+    A64.Fn₀ E Ab (Math64.rsqrt_search Calls64.asif_m64_rsqrt_search) := RsqrtSearch.search
 
 end AsIf.AArch64.Machine64

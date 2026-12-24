@@ -14,7 +14,7 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-variable {X : Ctx} {Q : Exit → Defs → Prop} {C : Cfg} {E : Env} {st : St} {s : State}
+variable {X : HCtx} {Q : Post} {K K' : Heap} {C : Cfg} {E : Env} {st : St} {s : State}
   {ρ : Defs} {n : Nat} {x y : W64}
 
 /-! How two ranges lie -/
@@ -133,8 +133,13 @@ theorem Chunk.Loaded.access {c : Chunk} {rd wr : Nat → Bool} {m : Mem} (h : c.
     · rw [Nat.add_assoc, h.byte _ (by omega) (by omega), Chunk.byte, Nat.div_div_eq_div_mul,
         ← Nat.pow_add, show p.toNat + i - c.off = p.toNat - c.off + i by omega]
 
-theorem Inv.chunk {c : Chunk} (h : Inv C E X st ρ s) (g : c.Loaded E X.rd X.wr X.mem) :
-    c.Loaded E X.rd X.wr s.mem := g.later h.same
+/-- The program is still in memory. -/
+theorem Inv.chunk {c : Chunk} (h : Inv C E X K st ρ s) (g : c.Loaded E X.rd X.wr X.mem) :
+    c.Loaded E s.rd s.wr s.mem :=
+  have g := g.later h.same
+  { g with
+    rd := fun i l u => h.heap.rd_rest (g.rd i l u)
+    wr := fun i l u => h.heap.wr_not (g.rd i l u) (g.wr i l u) }
 
 /-! Loads -/
 
@@ -179,9 +184,9 @@ theorem Holds.before {w : Write} {ws : List Write} {m : Mem} (h : Holds X ρ n (
 
 theorem scan_sound {own : Bool} {a : Val} {k : Next} {l : List Write} {m : Mem}
     (mine : own = true → allowed X.rd (a.eval X.base ρ).toNat n = true)
-    (h : Holds X ρ st.next l m) (w : (scan own st n a k l).wp X Q ρ) :
+    (h : Holds X ρ st.next l m) (w : (scan own st n a k l).wpH X Q K ρ) :
     allowed X.rd (a.eval X.base ρ).toNat n = true ∧
-      Gives X Q k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
+      Gives X Q K k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
   induction l generalizing m with
   | nil =>
     obtain ⟨c, w⟩ := w
@@ -195,17 +200,17 @@ theorem scan_sound {own : Bool} {a : Val} {k : Next} {l : List Write} {m : Mem}
     -- A write that does not meet the load.
     have skip (g : (a.eval X.base ρ).toNat + n ≤ (c.addr.eval X.base ρ).toNat ∨
         (c.addr.eval X.base ρ).toNat + c.n ≤ (a.eval X.base ρ).toNat)
-        (w : (scan own st n a k cs).wp X Q ρ) :
+        (w : (scan own st n a k cs).wpH X Q K ρ) :
         allowed X.rd (a.eval X.base ρ).toNat n = true ∧
-          Gives X Q k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
+          Gives X Q K k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
       obtain ⟨m', hm, eq⟩ := h.before
       obtain ⟨al, gi⟩ := ih hm w
       refine ⟨al, ?_⟩
       rwa [Mem.read_congr fun i lt => eq _ ((allowed_iff.1 al).2 i lt) (by omega)]
     -- The bytes are of several writes, or not known.
-    have other (w : (mixed own st k).wp X Q ρ) :
+    have other (w : (mixed own st k).wpH X Q K ρ) :
         allowed X.rd (a.eval X.base ρ).toNat n = true ∧
-          Gives X Q k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
+          Gives X Q K k st ρ (BitVec.ofNat 64 (m.read (a.eval X.base ρ).toNat n)) := by
       unfold mixed at w
       cases o : own with
       | false => rw [o] at w; exact w.elim
@@ -274,27 +279,45 @@ theorem scan_sound {own : Bool} {a : Val} {k : Next} {l : List Write} {m : Mem}
               | true => rw [ho] at w; exact ⟨mine ho, .pure w ok⟩
               | false => rw [ho] at w; exact ⟨w.1, .pure w.2 ok⟩
 
-theorem load_sound {a : SV} {k : Next} (h : Inv C E X st ρ s)
-    (ok : a.Ok X.base ρ st.next x) (w : (load C n a st k).wp X Q ρ) :
+theorem load_sound {a : SV} {k : Next} (h : Inv C E X K st ρ s)
+    (ok : a.Ok X.base ρ st.next x) (w : (load C n a st k).wpH X Q K ρ) :
     allowed s.rd x.toNat n = true ∧
-      Gives X Q k st ρ (BitVec.ofNat 64 (s.mem.read x.toNat n)) := by
+      Gives X Q K k st ρ (BitVec.ofNat 64 (s.mem.read x.toNat n)) := by
   have base := h.fixed.base
   have rom := h.chunk h.fixed.const
+  have up {a : Nat} (al : allowed X.rd a n = true) : allowed s.rd a n = true :=
+    allowed_mono al fun _ => h.heap.rd_rest
   unfold load at w
   cases t : a.tag with
   | word =>
     simp only [t] at w
-    rw [ok.word t, h.rd]
-    -- A load that goes through the writes.
-    have go (w : (cond (Nat.ble n 8) (scan (C.inFrame a.val n) st n a.val k st.mem)
-        (.fail 0)).wp X Q ρ) :
-        allowed X.rd (a.val.eval X.base ρ).toNat n = true ∧
-          Gives X Q k st ρ (BitVec.ofNat 64 (s.mem.read (a.val.eval X.base ρ).toNat n)) := by
+    rw [ok.word t]
+    -- A load that goes through the writes, or from the heap.
+    have go (w : (cond (Nat.ble n 8) (cond (C.frames a.val)
+          (scan (C.inFrame a.val n) st n a.val k st.mem)
+          (.peek st.next n a.val
+            (k ⟨.word, 8*n, .node st.next⟩ { st with next := st.next + 1 })))
+        (.fail 0)).wpH X Q K ρ) :
+        allowed s.rd (a.val.eval X.base ρ).toNat n = true ∧
+          Gives X Q K k st ρ (BitVec.ofNat 64 (s.mem.read (a.val.eval X.base ρ).toNat n)) := by
       cases le : Nat.ble n 8 with
-      | false => simp only [le, Bool.cond_false, Prog.wp] at w
+      | false => simp only [le, Bool.cond_false, Prog.wpH] at w
       | true =>
         simp only [le, Bool.cond_true] at w
-        exact scan_sound (fun f => (inFrame_sound f h.fixed.stack).2.2.1) h.mem w
+        cases f : C.frames a.val with
+        | true =>
+          rw [f] at w
+          exact (scan_sound (fun f => (inFrame_sound f h.fixed.stack).2.2.1) h.mem w).imp up id
+        | false =>
+          rw [f] at w
+          obtain ⟨al, w⟩ := w
+          have e : s.mem.read (a.val.eval X.base ρ).toNat n =
+              K.mem.read (a.val.eval X.base ρ).toNat n := Mem.read_allowed al h.heap.mem
+          refine ⟨allowed_mono al fun _ => h.heap.rd_heap, _, _, _, w, .set _ _ _,
+            (congrArg _ e).trans (Defs.set_same _ _ _).symm, ?_, Nat.lt_succ_self _⟩
+          show (Defs.set _ _ _ _).toNat < _
+          rw [Defs.set_same, ← pow256, BitVec.toNat_ofNat]
+          exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Mem.read_lt _ _ _)
     cases hv : a.val with
     | const c => simp only [hv] at w go; exact go w
     | node i => simp only [hv] at w go; exact go w
@@ -303,11 +326,30 @@ theorem load_sound {a : SV} {k : Next} (h : Inv C E X st ρ s)
       simp only [hv] at w
       rw [Chunk.read_eq] at w
       cases r : Nat.ble C.rom.off off && Nat.ble (off+n) (C.rom.off+C.rom.size) with
-      | false => simp only [r, Bool.cond_false, Prog.wp] at w
+      | false =>
+        simp only [r, Bool.cond_false] at w
+        split at w
+        · rename_i p hp
+          cases eight : Nat.beq n 8 with
+          | false => rw [eight] at w; exact w.elim
+          | true =>
+          rw [eight] at w
+          cases Nat.eq_of_beq_eq_true eight
+          have sl := h.fixed.slots p (List.mem_of_find?_eq_some hp)
+          have o : p.2.1 = off := Nat.eq_of_beq_eq_true
+            (List.find?_some (p := fun q : Nat × Nat × Call => Nat.beq q.2.1 off) hp)
+          rw [o] at sl
+          rw [Val.eval, base]
+          refine ⟨up sl.rd, Gives.pure w (.full ?_ (Nat.lt_of_lt_of_le sl.lt h.next))⟩
+          show _ = ρ p.1
+          rw [sl.val]
+          exact congrArg _ (Mem.read_congr fun i lt =>
+            h.same _ ((allowed_iff.1 sl.rd).2 i lt) (sl.wr _ (by omega) (by omega)))
+        · exact w.elim
       | true =>
         simp only [r, Bool.cond_true] at w
         cases le : Nat.ble n 8 with
-        | false => simp only [le, Bool.cond_false, Prog.wp] at w
+        | false => simp only [le, Bool.cond_false, Prog.wpH] at w
         | true =>
           simp only [le, Bool.cond_true] at w
           simp only [Bool.and_eq_true, Nat.ble_eq] at r
@@ -329,7 +371,7 @@ theorem load_sound {a : SV} {k : Next} (h : Inv C E X st ρ s)
     | mix i off =>
       simp only [hv] at w
       cases le : Nat.ble n 8 with
-      | false => simp only [le, Bool.cond_false, Prog.wp] at w
+      | false => simp only [le, Bool.cond_false, Prog.wpH] at w
       | true =>
         simp only [le, Bool.cond_true] at w
         obtain ⟨⟨l, u⟩, w⟩ := w
@@ -343,18 +385,65 @@ theorem load_sound {a : SV} {k : Next} (h : Inv C E X st ρ s)
           rfl
         · rw [Node.eval, Chunk.get, BitVec.toNat_ofNat, ← pow256]
           exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (Nat.mod_lt _ (pow256_pos n))
-  | d => simp only [t, Prog.wp] at w
-  | half => simp only [t, Prog.wp] at w
-  | s => simp only [t, Prog.wp] at w
+  | d => simp only [t, Prog.wpH] at w
+  | half => simp only [t, Prog.wpH] at w
+  | s => simp only [t, Prog.wpH] at w
+
+/-- An address relative to the stack pointer is not in the heap. -/
+theorem load_rest {a : SV} {k : Next} {o : Nat} (h : Inv C E X K st ρ s)
+    (ok : a.Ok X.base ρ st.next x) (w : (load C n a st k).wpH X Q K ρ)
+    (p : a.val.place = some (C.sp, o)) : allowed X.rd x.toNat n = true := by
+  have f : C.frames a.val = true := by
+    unfold Cfg.frames
+    rw [p]
+    cases C.heap with
+    | false => rfl
+    | true => exact Nat.beq_refl _
+  unfold load at w
+  cases t : a.tag with
+  | word =>
+    simp only [t] at w
+    rw [ok.word t]
+    have go (w : (cond (Nat.ble n 8) (cond (C.frames a.val)
+          (scan (C.inFrame a.val n) st n a.val k st.mem)
+          (.peek st.next n a.val
+            (k ⟨.word, 8*n, .node st.next⟩ { st with next := st.next + 1 })))
+        (.fail 0)).wpH X Q K ρ) : allowed X.rd (a.val.eval X.base ρ).toNat n = true := by
+      cases le : Nat.ble n 8 with
+      | false => simp only [le, Bool.cond_false, Prog.wpH] at w
+      | true =>
+        simp only [le, f, Bool.cond_true] at w
+        exact (scan_sound (fun f => (inFrame_sound f h.fixed.stack).2.2.1) h.mem w).1
+    cases hv : a.val with
+    | node i => simp only [hv] at w go; exact go w
+    | plus i o => simp only [hv] at w go; exact go w
+    | const _ | image _ | mix _ _ => rw [hv] at p; cases p
+  | d | half | s => simp only [t, Prog.wpH] at w
 
 /-! Stores -/
 
+theorem Holds.congr {l : List Write} {m m' : Mem} (h : Holds X ρ n l m)
+    (e : ∀ a, X.rd a = true → m' a = m a) : Holds X ρ n l m' := by
+  cases l with
+  | nil => exact fun a r => (e a r).trans (h a r)
+  | cons w ws =>
+    obtain ⟨b, r, m1, h1, h2⟩ := h
+    refine ⟨b, r, m1, h1, ?_⟩
+    cases hv : w.sv with
+    | none =>
+      simp only [hv] at h2 ⊢
+      exact fun a r o => (e a r).trans (h2 a r o)
+    | some v =>
+      simp only [hv] at h2 ⊢
+      obtain ⟨x, ok, c, al, h2⟩ := h2
+      exact ⟨x, ok, c, al, fun a r => (e a r).trans (h2 a r)⟩
+
 /-- A write to memory that may be written, as the first entry of the list. -/
-theorem Inv.write (h : Inv C E X st ρ s) {a : Val} {v : SV} {y' : W64} (b : a.below st.next)
+theorem Inv.write (h : Inv C E X K st ρ s) {a : Val} {v : SV} {y' : W64} (b : a.below st.next)
     (al : allowed X.wr (a.eval X.base ρ).toNat n = true) (ok : v.Ok X.base ρ st.next y')
     (e : y'.toNat % 256^n = y.toNat % 256^n)
     (c : n = 8 ∨ v.tag ≠ .d ∧ (v.tag = .word → v.bits ≤ 8*n) ∧ (v.tag ≠ .word → n = 4)) :
-    Inv C E X { st with mem := ⟨a, n, some v⟩ :: st.mem } ρ
+    Inv C E X K { st with mem := ⟨a, n, some v⟩ :: st.mem } ρ
       { s with mem := s.mem.write (a.eval X.base ρ).toNat n y.toNat } :=
   { h with
     mem := ⟨b, allowed_room al, s.mem, h.mem, y', ok, c, allowed_mono al h.fixed.sub,
@@ -365,27 +454,72 @@ theorem Inv.write (h : Inv C E X st ρ s) {a : Val} {v : SV} {y' : W64} (b : a.b
         cases w
       show s.mem.write _ _ _ z = _
       rw [Mem.write_out _ _ (by omega)]
-      exact h.same z r w }
+      exact h.same z r w
+    heap := h.heap.congr rfl rfl rfl fun z r => by
+      have o : ¬ ((a.eval X.base ρ).toNat ≤ z ∧ z < (a.eval X.base ρ).toNat + n) := fun g => by
+        have f := h.heap.not_heap (h.fixed.sub z (allowed_at al g.1 g.2))
+        rw [r] at f; cases f
+      show s.mem.write _ _ _ z = _
+      rw [Mem.write_out _ _ (by omega)] }
 
-theorem store_sound {a v : SV} {k : St → Prog} (h : Inv C E X st ρ s)
+theorem store_sound {a v : SV} {k : St → Prog} (h : Inv C E X K st ρ s)
     (oka : a.Ok X.base ρ st.next x) (okv : v.Ok X.base ρ st.next y)
-    (w : (store C n a v st k).wp X Q ρ) :
-    allowed s.wr x.toNat n = true ∧ ∃ ρ' st', (k st').wp X Q ρ' ∧ Grows ρ ρ' st.next st'.next ∧
-      st'.regs = st.regs ∧ Inv C E X st' ρ' { s with mem := s.mem.write x.toNat n y.toNat } := by
+    (w : (store C n a v st k).wpH X Q K ρ) :
+    allowed s.wr x.toNat n = true ∧ ∃ ρ' st' K', (k st').wpH X Q K' ρ' ∧
+      Grows ρ ρ' st.next st'.next ∧
+      Inv C E X K' st' ρ' { s with mem := s.mem.write x.toNat n y.toNat } := by
   unfold store at w
   cases t : a.tag with
   | word =>
     simp only [t] at w
     cases le : Nat.ble n 8 with
-    | false => simp only [le, Bool.cond_false, Prog.wp] at w
+    | false => simp only [le, Bool.cond_false, Prog.wpH] at w
     | true =>
       simp only [le, Bool.cond_true] at w
+      cases fr : C.frames a.val with
+      | false =>
+        rw [fr, Bool.cond_false] at w
+        obtain ⟨ρ', m, u, w, g, ok, same⟩ := take_sound okv w
+        obtain ⟨al, w⟩ := w
+        have ea : a.val.eval X.base ρ' = x := by
+          rw [Val.eval_grow X.base oka.below g, oka.word t]
+        rw [ea] at al w
+        have ev : (u.val.eval X.base ρ').toNat % 256^n = y.toNat % 256^n := by
+          have le := Nat.le_of_ble_eq_true le
+          cases four : Nat.ble n 4 with
+          | false =>
+            rw [four] at same
+            rw [show y = _ from same]
+          | true =>
+            rw [four] at same
+            have lt := Nat.le_of_ble_eq_true four
+            have e := congrArg BitVec.toNat (show lo y = lo _ from same)
+            simp only [lo, BitVec.toNat_setWidth] at e
+            have d : 256^n ∣ 2^32 := by
+              rw [pow256]; exact Nat.pow_dvd_pow 2 (by omega)
+            rw [← Nat.mod_mod_of_dvd _ d, ← e, Nat.mod_mod_of_dvd _ d]
+        have h' := h.grow g
+        refine ⟨allowed_mono al fun _ => h.heap.wr_heap, ρ', _, _, w, g, ?_⟩
+        have i := h'.heap.store (v := (u.val.eval X.base ρ').toNat) al
+        rw [Mem.write_congr _ _ ev] at i
+        exact { h' with
+          heap := i
+          mem := h'.mem.congr fun z r => Mem.write_out _ _ (Decidable.byContradiction fun o => by
+            have r' := h'.heap.apart z (K.sub z (allowed_at al (by omega) (by omega)))
+            rw [show X.rest.rd z = true from r] at r'; cases r')
+          same := fun z r w => by
+            refine Eq.trans (Mem.write_out _ _ (Decidable.byContradiction fun o => ?_))
+              (h'.same z r w)
+            have r' := h'.heap.apart z (K.sub z (allowed_at al (by omega) (by omega)))
+            rw [show X.rest.rd z = true from r] at r'; cases r' }
+      | true =>
+      rw [fr, Bool.cond_true] at w
       obtain ⟨ρ', m, u, w, g, y', ok, e, c⟩ := cut_sound okv (Nat.le_of_ble_eq_true le) w
       have h' := h.grow g
       have ea : a.val.eval X.base ρ' = x := by
         rw [Val.eval_grow X.base oka.below g, oka.word t]
       have fin : allowed X.wr x.toNat n = true ∧
-          (k { st with next := m, mem := ⟨a.val, n, some u⟩ :: st.mem }).wp X Q ρ' := by
+          (k { st with next := m, mem := ⟨a.val, n, some u⟩ :: st.mem }).wpH X Q K ρ' := by
         cases f : C.inFrame a.val n with
         | true =>
           simp only [f, Bool.cond_true] at w
@@ -395,10 +529,10 @@ theorem store_sound {a v : SV} {k : St → Prog} (h : Inv C E X st ρ s)
           exact ⟨ea ▸ w.1, w.2⟩
       have i := h'.write (y := y) (oka.below.grow g.1) (ea ▸ fin.1) ok e c
       rw [ea] at i
-      exact ⟨h.wr ▸ fin.1, ρ', _, fin.2, g, rfl, i⟩
-  | d => simp only [t, Prog.wp] at w
-  | half => simp only [t, Prog.wp] at w
-  | s => simp only [t, Prog.wp] at w
+      exact ⟨allowed_mono fin.1 fun _ => h.heap.wr_rest, ρ', _, K, fin.2, g, i⟩
+  | d => simp only [t, Prog.wpH] at w
+  | half => simp only [t, Prog.wpH] at w
+  | s => simp only [t, Prog.wpH] at w
 
 /-! Calls -/
 
@@ -411,7 +545,7 @@ theorem junk_sound {l : List Write} {m m' : Mem} {low : Val} {f : Nat} (h : Hold
 
 /-! Instructions -/
 
-theorem insn_sound (h : Inv C E X st ρ s) {off : Nat} {i : Insn} (hi : C.insn off = some i)
+theorem insn_sound (h : Inv C E X K st ρ s) {off : Nat} {i : Insn} (hi : C.insn off = some i)
     (pc : s.pc = E.base + BitVec.ofNat 64 off) : fetch C.dec E s = some i := by
   have code := h.chunk h.fixed.code
   have size := code.size
@@ -482,7 +616,7 @@ theorem insn_sound (h : Inv C E X st ρ s) {off : Nat} {i : Insn} (hi : C.insn o
         have c : (decide (off + i'.size ≤ E.size) && allowed s.rd s.pc.toNat i'.size &&
             (List.range i'.size).all fun j => !s.wr (s.pc.toNat + j)) = true := by
           rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, allowed_iff,
-            List.all_eq_true, ep, h.rd, h.wr]
+            List.all_eq_true, ep]
           refine ⟨⟨by omega, by omega, fun j lt => ?_⟩, fun j lt => ?_⟩
           · rw [Nat.add_assoc]
             exact code.rd _ (by omega) (by omega)

@@ -1,4 +1,8 @@
 import AsIfReal.Machine.Cbrt
+import AsIfReal.Machine.Exact
+import AsIfReal.Machine.Hypot
+import AsIfReal.Machine.Places
 import AsIfReal.Machine.Rsqrt
+import AsIfReal.Machine.Unary
 
 /-! From the bytes of compiled functions to real numbers. -/

@@ -21,6 +21,7 @@ the bytes.
 
 import argparse
 import hashlib
+import importlib
 import json
 import os
 import platform
@@ -111,10 +112,10 @@ def calls_defects(target, image, bad):
     """One wrong register, tag, frame and list of kept registers in the file with the calls."""
     path, text = image64.calls_of(image)
     image64.compare_calls(image)
+    # A function with one argument of 64 bits in front, or with one float.
+    name = "asif_m64_cbrt_guess" if target.width == 64 else "asif_exp2_df_core_regs"
     call = re.search(
-        r"\.asif_m64_cbrt_guess\.offset \[\((\d+), \.(word)\).*?\] (\d+)\n",
-        text,
-        re.DOTALL,
+        rf"\.{name}\.offset \[\((\d+), \.(\w+)\).*?\]\s+(\d+)\n", text, re.DOTALL
     )
     keep = re.search(r"with keep := \[(\d+)", text)
     places = [
@@ -125,7 +126,7 @@ def calls_defects(target, image, bad):
     if keep:
         places.append(("a kept register", keep, 1, "6"))
     for what, match, group, other in places:
-        first, last = match.span(group)
+        first, last = image64.sure(match).span(group)
         assert text[first:last] != other
         bad.write_text(text[:first] + other + text[last:])
         refused(
@@ -172,9 +173,8 @@ def defects(target):
         text = lean.read_text()
         bad = scratch / "Bad.lean"
         for constant in ("text", "rodata"):
-            digits = re.compile(r"0x[0-9a-f]+").search(
-                text, text.index(f"def {constant} :")
-            )
+            number = re.compile(r"0x[0-9a-f]+")
+            digits = image64.sure(number.search(text, text.index(f"def {constant} :")))
             digit = min(digits.start() + 50, digits.end() - 1)
             other = "1" if text[digit] == "0" else "0"
             bad.write_text(text[:digit] + other + text[digit + 1 :])
@@ -199,7 +199,7 @@ def defects(target):
             "differs from what",
             partial(image64.compare_lean, image, bad),
         )
-        if target.width == 64:
+        if target.width != "leaf":
             calls_defects(target, image, scratch / "Calls.lean")
         for flag in (*flags, f"-DASIF_{macro}=__attribute__((noinline))"):
             # Without the visibility no leaf function is public. The linker for x86 then drops them
@@ -310,30 +310,50 @@ def compare_leaves(target, count, library):
         exe = Path(scratch) / "image_leaf"
         source = ROOT / "tests/isa/image_leaf.c"
         subprocess.run(["clang", *FLAGS, source, "-lm", "-o", exe], check=True)
-        # A wrong constant 1 has to show, or the run counts for nothing. For arm64 it is a part of
-        # the instruction `fmov s2, #1.0`.
+        # One wrong bit in each function has to show, or the run counts for nothing: in the 1 of
+        # `n - 1`, in the constant 1, and in the 0x7fff that as_if_bf16 adds. The bytes are of the
+        # instruction with the number, and the constant 1 for x86 is the only one in the rodata.
         image = image64.Image(target, library)
-        at = image.rodata[0]
         if target.arch == "arm64":
-            at = image.data.index(bytes.fromhex("02102e1e"), image.text[0]) + 2
-        (Path(scratch) / "bad").mkdir()
-        bad = flipped(library, at, Path(scratch) / "bad" / library.name)
-        for path, wanted in ((bad, 1), (library, 0)):
-            done = subprocess.run(
-                [exe, path, str(count)], capture_output=True, text=True, check=False
-            )
-            text = done.stdout + done.stderr
-            if wanted:
-                text = text.replace("as_if", "with a wrong constant: as_if")
-            print(text, end="")
-            if done.returncode != wanted:
-                sys.exit("failed" if not wanted else "a wrong constant was not found")
+            sites = {
+                "as_if_mean_guard_leaf": ("4a0500d1", 2),
+                "as_if_try_scale_leaf": ("02102e1e", 2),
+                "as_if_bf16": ("e3ff8f52", 2),
+            }
+        else:
+            sites = {
+                "as_if_mean_guard_leaf": ("488d7eff", 3),
+                "as_if_try_scale_leaf": None,
+            }
+        assert set(sites) == set(image.functions)
+        for name, site in sites.items():
+            at = image.rodata[0]
+            if site:
+                start, size = image.functions[name]
+                code = bytes.fromhex(site[0])
+                at = image.data.index(code, start, start + size) + site[1]
+            (Path(scratch) / name).mkdir()
+            bad = flipped(library, at, Path(scratch) / name / library.name)
+            text, code = compared_leaves(exe, bad, count)
+            found = re.search(rf"^{name}: .* (\d+) differ$", text, re.MULTILINE)
+            if code != 1 or not found or found[1] == "0":
+                sys.exit(f"a wrong bit in {name} was not found: {text}")
+            print("with a wrong bit:", found[0])
+        text, code = compared_leaves(exe, library, count)
+        print(text, end="")
+        if code:
+            sys.exit("failed")
+
+
+def compared_leaves(exe, library, count):
+    command = [exe, library, str(count)]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return done.stdout + done.stderr, done.returncode
 
 
 def mpfr(library, scale, jobs, only):
     sys.path.insert(0, str(ROOT / "tests/kernels/math64"))
-    import run
-
+    run = importlib.import_module("run")
     names = public()
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch)
@@ -369,7 +389,8 @@ def sweep(target, library, threads, only):
     digest = hashlib.sha256((ROOT / target.headers).read_bytes()).hexdigest()
     if record["sources"][str(target.headers)] != digest:
         sys.exit(f"the archived digests are of another {target.headers}")
-    rows = [re.fullmatch(r"(\w+) .* scalar=(\w+)", row) for row in record["results"]]
+    pattern = re.compile(r"(\w+) .* scalar=(\w+)")
+    rows = [image64.sure(pattern.fullmatch(row)) for row in record["results"]]
     wanted = {row[1]: row[2] for row in rows} | {"sincosf": "0" * 16}
     exported = {
         name[6:-3] for name in image64.boundary(target) if name.startswith("as_if_")
