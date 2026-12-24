@@ -54,6 +54,12 @@ Sums are the difficulty, because the order of the additions decides the last bit
 weights, both signs of zero, sparse arrays with stored zeros and repeated labels, shapes that do not fit, gains that overflow, and small buffers. It runs with NumPy 2.5.5 and SciPy 1.18.1, and with the oldest that this scikit-learn allows, 1.26.3 and 1.12.0.
 `--defects` first demands that the patch itself shows no difference. Then it plants 29 errors, one at a time, and each must be found with the versions where it can show.
 
+**An independent audit** compared about 25,600 calls with each of two pairs of versions, NumPy 2.5.5 with SciPy 1.18.1 and NumPy 1.26.3 with SciPy 1.12.0, among them block edges, exact counts of relevant labels, other memory layouts, sparse arrays built by hand and small NumPy buffers. No value, type or warning differed.
+It found one difference in a text: under `np.errstate(all="raise")`, `dcg_score` and `ndcg_score` can say "underflow encountered in divide" where the release says "in multiply". The type of the error is the same.
+It also found that an earlier form of the patch did work for the whole table in every block. That is repaired. The arrays that the NumPy calls take in now have the same number of elements a row from 50,000 to 3,200,000 rows with 5 labels, and from 2,000 to 32,000 rows with 200 labels.
+
+**Memory** beyond the arguments, measured by the audit: 20.2 MiB instead of 18.2 for the average precision of 20,000 x 100, the same for the ranking loss, and 1.2 MiB instead of 0.2 for the gains of 2,000 x 2,047.
+
 A wrong rank in half precision hides well, because the average of a row and the average of the rows are in half precision too. The first version of the patch had one, at exactly 2,048 labels, and the test missed the planted error of that kind.
 Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.
 
