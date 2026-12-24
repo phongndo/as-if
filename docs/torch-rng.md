@@ -63,13 +63,13 @@ new AVX-512 kernels return the AVX2 results. They need a registration that PyTor
 
 The [Lean proof](../AsIf/Optimizations/Twist.lean) covers three steps. A vector step of the refresh equals its serial
 steps, at any width in the first loop and up to 227 in the second (`twist_low`, `twist_high`), and 228 fails
-(`sharp`). The multiplication gives the remainder for all 32-bit words and all divisors (`mod_correct`). If a
-polynomial maps the sequence to zero, `t^J` modulo that polynomial jumps `J` words (`jump`).
+(`sharp`). The multiplication gives the remainder for all 32-bit words and all divisors (`mod_correct`), and its
+multiplier fits into 32 bits (`magic_fits`). If a polynomial maps the top bit of the first word and all later words to zero, then
+`t^J` modulo that polynomial jumps `J` words: all later words come out whole, and the first one in its top bit (`jump_state`). The C++ lets
+one more refresh follow each jump, which sets the other 31 bits of that word.
 
 Not proved: that the characteristic polynomial does this for the Mersenne Twister, the C++, and the
-conversions to floating point. `jump` asks for it at every word. Only the top bit of the first word after `manual_seed` belongs to the
-sequence, so the theorem does not cover that word. The C++ lets one more refresh follow each jump, which sets the other 31 bits.
-`magic_lt` shows a multiplier of at most 2^32, not that it fits into 32 bits. All of this is tested against the wheel's own kernels, in one process:
+conversions to floating point. All of this is tested against the wheel's own kernels, in one process:
 
 | Check, for SSE2, AVX2 and AVX-512 | Covers | Does not cover |
 |---|---|---|
@@ -143,11 +143,13 @@ The second table is for AVX2. With AVX-512 the same calls gain 9.60–9.90, 5.38
 `python3 -B benchmarks/torch_rng_evidence.py --show` prints every workload from the [CPU 11](../benchmarks/evidence/torch-rng-11.tar.gz) and [CPU 14](../benchmarks/evidence/torch-rng-14.tar.gz) archives.
 
 **Threads** were not measured in a session, so this page gives no numbers for them. A fill that was serial can now wait for
-a late thread on a busy host, as other parallel operations of PyTorch can.
+a late thread, as other parallel operations of PyTorch can. In a screen with 12 to 16 threads the median call was many times faster, but
+one call in ten or more took several times as long as the serial fill of today. PyTorch's own `add_` had the same delays there.
 
 ## Limits
 
 - One machine. Nothing was timed on Intel, Arm or Apple CPUs, and PyTorch itself was not rebuilt.
+- PyTorch has a second limit for ranges, 2^32 in place of 2^28, in builds with the macro `FBCODE_CAFFE2`. The patch knows only the limit of the public wheels.
 - `normal_` in binary64 gains little. Most of its time is in scalar `log`, `sin` and `cos`. The timed module was linked here and takes `log` in its version of
   glibc 2.29, the wheel takes the older one, which goes through a wrapper. A later screen, which is not archived, found hardly any difference between the two. The functions for binary32 have equal versions in both.
 - `normal_` with fewer than 16 numbers or with a stride, `random_` over all 64-bit integers, `exponential_`, `randperm`, dropout with a tensor of

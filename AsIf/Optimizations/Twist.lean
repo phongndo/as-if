@@ -265,4 +265,52 @@ example (s : Nat → Nat) (hp : ∀ i, act [true, true, true] s i = 0) (i : Nat)
       | 0 | 1 | 2 | 3 | 4 => rfl
       | k + 5 => simp [power, add, mul]) i
 
+/-- The multiplier fits in 32 bits, as the C++ stores it, for every 32-bit divisor. -/
+theorem magic_fits (d l : Nat) (h0 : 0 < d) (hl : 2 ^ l < 2 * d) (h32 : d < 2 ^ 32) : magic d l < 2 ^ 32 := by
+  unfold magic
+  have : (2 ^ l - d) * 2 ^ 32 / d < 2 ^ 32 - 1 := by
+    rw [Nat.div_lt_iff_lt_mul h0]
+    have a : 2 ^ l - d ≤ d - 1 := by omega
+    have b := Nat.mul_le_mul_right (2 ^ 32) a
+    omega
+  omega
+
+/-- Without the bound on the divisor it need not fit: `magic_lt` cannot be made strict. -/
+example : magic (2 ^ 33 + 1) 34 = 2 ^ 32 := by decide
+
+theorem act_shift (g : List Bool) (s : Nat → Nat) (a i : Nat) :
+    act g (fun k => s (k + a)) i = act g s (i + a) := by
+  induction g generalizing i with
+  | nil => rfl
+  | cons b g ih => simp only [act, ih, Nat.add_right_comm]
+
+theorem act_mask (g : List Bool) (s : Nat → Nat) (m i : Nat) :
+    act g (fun k => s k &&& m) i = act g s i &&& m := by
+  induction g generalizing i with
+  | nil => simp [act]
+  | cons b g ih =>
+    simp only [act, ih]
+    cases b
+    · simp
+    · simp [Nat.and_xor_distrib_right]
+
+/-- The jump for a state as MT19937 has it: the recurrence never reads the low 31 bits of word 0, so the polynomial maps
+only the top bit of that word to zero. All other words come out whole, and word 0 in the bits `m`. -/
+theorem jump_state (s : Nat → Nat) (p q g : List Bool) (J m : Nat)
+    (h0 : act p s 0 &&& m = 0) (h1 : ∀ i, act p s (i + 1) = 0)
+    (h : ∀ k, (power J).getD k false = (add g (mul q p)).getD k false) :
+    (∀ i, s (i + 1 + J) = act g s (i + 1)) ∧ s J &&& m = act g s 0 &&& m := by
+  constructor
+  · intro i
+    have := jump (fun k => s (k + 1)) p q g J (fun i => by rw [act_shift]; exact h1 i) h i
+    rw [act_shift] at this
+    rw [← this]; congr 1; omega
+  · have := jump (fun k => s k &&& m) p q g J (fun i => by
+      rw [act_mask]
+      cases i with
+      | zero => exact h0
+      | succ i => rw [h1 i, Nat.zero_and]) h 0
+    rw [act_mask] at this
+    simpa using this
+
 end AsIf.Optimizations.Twist

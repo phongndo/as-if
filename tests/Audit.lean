@@ -2751,6 +2751,8 @@ run_cmd do
 #print axioms AsIf.Optimizations.Twist.sharp
 #print axioms AsIf.Optimizations.Twist.mod_correct
 #print axioms AsIf.Optimizations.Twist.jump
+#print axioms AsIf.Optimizations.Twist.magic_fits
+#print axioms AsIf.Optimizations.Twist.jump_state
 #print axioms AsIf.Optimizations.RowNest.transposed
 #print axioms AsIf.Optimizations.RowNest.rowwise_eq
 #print axioms AsIf.Optimizations.RowNest.kernel
