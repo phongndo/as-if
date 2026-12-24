@@ -645,6 +645,21 @@ DEFECTS = [
         "BitVec.ofInt 32 ((Float64.val a).tdiv (2^1074))",
         "BitVec.ofInt 32 (Float64.val a / 2^1074)",
     ),
+    # The theorems that C defines each operation hold only for the conditions of the present code.
+    Defect(
+        "defined64-lean-c",
+        "oracle-lean-defined64",
+        "kernels/math64/cbrt.h",
+        "if (u - 1 >= 0x7fefffffffffffff) return x + x;",
+        "if (u > 0x7ff0000000000000) return x + x;",
+    ),
+    Defect(
+        "defined64-lean-range",
+        "oracle-lean-defined64",
+        "AsIf/Math64/DefinedC.lean",
+        "decide (whole a < 2^31)",
+        "decide (whole a ≤ 2^31)",
+    ),
     # Inference code that passed its own target when it was wrong
     Defect(
         "page-copy",
