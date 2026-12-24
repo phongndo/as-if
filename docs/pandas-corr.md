@@ -141,7 +141,7 @@ The plan asked for a bound above 1.5.
 ## On Arm, a screen
 
 One run on an Apple M5 Pro on 2026-12-23, not evidence. Both the old and the new functions were compiled there by Clang 23 with `-O3`, and
-three tables of each shape were timed in five pairs. On Arm compilers fuse `a * b + c` into one operation with one rounding, which plain x86-64 does not have.
+three tables of each shape were timed in five pairs. Clang fuses `a * b + c` there into one operation with one rounding, which plain x86-64 does not have. GCC in the mode that pandas uses does not: `nancorr` of pandas 3.1.2 holds 10 fused operations in the macOS wheel for Arm and none in the Linux wheel for Arm.
 
 | Table | Pearson | Spearman |
 |---|---|---|
