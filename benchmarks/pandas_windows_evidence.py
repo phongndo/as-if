@@ -11,7 +11,7 @@ from record import require
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "0" * 40  # of the sessions
+REVISION = "9e28b3627a77a74357fa33e03a10b9dfcf7c321b"
 RUNS = len(ARMS) * len(SEEDS)
 PRIMARY = ("mean-3331x143-groups", "mean-10000xabout10-groups")
 # Both arms run the same code of pandas there.

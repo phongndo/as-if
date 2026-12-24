@@ -1,10 +1,11 @@
 # Windows in each group in pandas
 
-`groupby(...).rolling` in pandas can find all its windows at once, with the same bits. For 10,000 groups of about 10 rows a mean of 4 rows became 14.8 to 15.7 times faster. For the most common use, 500 stocks with five years of days, it was only 1.1 to 1.8 times,
-and a window of `"30D"` gained nothing there.
+`groupby(...).rolling` in pandas can find all its windows at once, with the same bits. For 10,000 groups of about 10 rows a mean of 4 rows became 14.8 to 15.8 times as fast. For the most common use, 500 stocks with five years of days, it was only 1.1 to 1.8 times,
+and for a window of `"30D"` we can show no gain there: 0.93 to 1.10 times over all sessions.
 
-**Refused by its [plan](../benchmarks/pandas-windows-plan.md#the-refusal-and-a-last-attempt).** That window on that table was slower than pandas in two of six runs of one session, 0.93 and 0.94 of its speed, and the plan allows one. The numbers here are from those two refused sessions, unless they are named as screens.
-A changed version gets one last attempt. This page will say how it ends.
+**Accepted by its [plan](../benchmarks/pandas-windows-plan.md) at the second attempt.** The plan refused the first version, because that window on that table was slower than pandas in two of six runs of one session, 0.93 and 0.94 of its speed. A leaner version got
+[one last attempt](../benchmarks/pandas-windows-plan.md#the-refusal-and-a-last-attempt), with the reason and the rule written down before it ran. It passed, in two sessions on 2026-12-23 at revision `9e28b362`. That does not show that the change repaired the loss: the refused version could have passed a second try as well.
+So the table gives both. One machine, one thread, nothing sent to pandas.
 
 [Functions](../benchmarks/pandas/grouped_windows.py) ·
 [Tests](../tests/pandas_windows.py) ·
@@ -21,20 +22,23 @@ end = np.arange(1, rows + 1)
 start = np.maximum(end - window, np.repeat(starts, sizes))
 ```
 
-**What the refused sessions measured**, at revision `3bec7bfc`, 960 runs of 30 paired blocks, one thread, equal bytes in every pair. Lowest and highest median of the runs. Above 1 the new functions are faster.
+**What the sessions measured**, 972 runs of 30 paired blocks in 81 comparisons for the accepted version and 960 in 80 for the refused one, equal bytes in every pair. Lowest and highest median of the runs, in parentheses those of the refused version. Above 1 the new functions are faster.
 
 | Groups and rows | pandas 3.1.2, mean of one column | New | One column | Three columns | 30 days |
 |---|---:|---:|---:|---:|---:|
-| 500 stocks, 5 years of days | 13.85 ms | 8.72 ms | 1.10 to 1.78 | 1.09 to 2.41 | **0.93 to 1.08** |
-| 500 stocks, a year of days | 5.33 ms | 1.53 ms | 3.42 to 3.55 | 4.43 to 4.61 | 1.34 to 1.48 |
-| 3,331 series of 143 weeks | 31.19 ms | 6.68 ms | 4.64 to 4.71 | – | 1.52 to 1.55 |
-| 1,000 groups of 10 rows | 7.22 ms | 0.59 ms | 12.00 to 12.25 | 21.87 to 22.32 | 4.02 to 4.19 |
-| 10,000 customers, about 10 rows | 71.74 ms | 4.67 ms | 14.79 to 15.65 | – | – |
-| 10 groups of 1,000 rows | 0.34 ms | 0.25 ms | 1.36 to 1.37 | 1.45 to 1.47 | 1.07 to 1.08 |
-| 10 groups of 20,000 rows | 3.00 ms | 2.16 ms | 1.17 to 1.46 | – | 1.03 to 1.04 |
-| 3 groups of 20 rows | 0.17 ms | 0.15 ms | 1.14 to 1.14 | 1.17 to 1.18 | 1.02 to 1.04 |
+| 500 stocks, 5 years of days | 12.34 ms | 7.31 ms | 1.62 to 1.72 (1.10 to 1.78) | 1.83 to 1.90 (1.09 to 2.41) | 1.09 to 1.10 (**0.93 to 1.08**) |
+| 500 stocks, a year of days | 5.31 ms | 1.52 ms | 3.40 to 3.53 (3.42 to 3.55) | 4.42 to 4.59 (4.43 to 4.61) | 1.38 to 1.42 (1.34 to 1.48) |
+| 3,331 series of 143 weeks | 32.41 ms | 7.49 ms | 3.89 to 4.79 (4.64 to 4.71) | – | 1.51 to 1.55 (1.52 to 1.55) |
+| 1,000 groups of 10 rows | 7.19 ms | 0.59 ms | 12.03 to 12.27 (12.00 to 12.25) | 21.80 to 22.30 (21.87 to 22.32) | 3.19 to 3.32 (4.02 to 4.19) |
+| 10,000 customers, about 10 rows | 71.73 ms | 4.68 ms | 14.76 to 15.79 (14.79 to 15.65) | – | – |
+| 10 groups of 1,000 rows | 0.34 ms | 0.25 ms | 1.36 to 1.37 (1.36 to 1.37) | 1.45 to 1.47 (1.45 to 1.47) | 1.07 to 1.08 (1.07 to 1.08) |
+| 10 groups of 20,000 rows | 3.15 ms | 2.62 ms | 1.14 to 1.28 (1.17 to 1.46) | – | 1.01 to 1.05 (1.03 to 1.04) |
+| 3 groups of 20 rows | 0.17 ms | 0.15 ms | 1.14 to 1.14 (1.14 to 1.14) | 1.17 to 1.18 (1.17 to 1.18) | 1.01 to 1.03 (1.02 to 1.04) |
 
-If the times are the index of the table, 1,000 groups of 10 rows gained 6.8 to 6.9 times and 10,000 groups 6.9 to 7.4, because both functions then spend more on the index of the result. `python3 -B benchmarks/pandas_windows_evidence.py --refused` replays the verdict.
+No run of the accepted version was below 0.95; the lowest was 0.977, for one group of 5 rows. pandas against itself on the table that had blocked gave 0.995 to 1.003.
+**The leaner version costs something**: with a window of 30 days, 1,000 groups of 10 rows gain 3.2 to 3.3 times instead of 4.0 to 4.2. The likely reason is that the bounds are now written group by group; we did not check it.
+
+If the times are the index of the table, 1,000 groups of 10 rows gained 6.7 to 6.9 times and 10,000 groups 6.9 to 7.5 over all four sessions, because both functions then spend more on the index of the result. `python3 -B benchmarks/pandas_windows_evidence.py` replays both verdicts, `--show` prints every comparison.
 
 ## What changes
 
