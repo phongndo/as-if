@@ -3,8 +3,8 @@ import AsIfReal.Math64.LogCore
 import AsIfReal.Math64.LnSide
 
 /-!
-The last steps of `log` and `log2`, from a sum of two words near the logarithm to the rounded
-logarithm: the test in floating point, and the exact comparison of `asif_m64_log_exact`.
+The last steps of `log`, `log2` and `log10`, from a sum of two words near the logarithm to the
+rounded logarithm: the test in floating point, and the exact comparison of `asif_m64_log_exact`.
 -/
 
 namespace AsIfReal.Math64.LogRound
@@ -115,12 +115,14 @@ theorem argument {n : Sscaled} (m1 : 2^52 ≤ n.m.toNat) (m2 : n.m.toNat < 2^53)
   ring
 
 /-- **The exact comparison.** `hi + lo` is `v` up to the part `2^-64`. The program
-`asif_m64_ln_side` compares `v` with a midpoint, which `v` is not. -/
+`asif_m64_ln_side` compares `v` with a midpoint, which `v` is not. It has to give an answer for the
+other numbers only. -/
 theorem exact {hi lo : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ} (fh : finite hi)
     (fl : finite lo) (v1 : 1/2^60 ≤ |v|) (v2 : |v| ≤ 2^19)
     (small : |real64 lo| ≤ |real64 hi|/2^51) (e : |real64 hi + real64 lo - v| ≤ 3/4*(|v|/2^64))
-    (free : ∀ m k : ℤ, v ≠ m * 2^k)
-    (side : ∀ (minus : W) (y : W64) (s : W), y ≠ 0#64 → ∃ N, ∀ fuel ≥ N,
+    (free : ∀ i, |v| ≠ cut .binary64 i)
+    (side : ∀ (minus : W) (y : W64) (s : W), y ≠ 0#64 → v ≠ dyadic minus y s →
+      ∃ N, ∀ fuel ≥ N,
       asif_m64_ln_side fuel minus y s mb eb (n.m <<< 5) (BitVec.setWidth 32 n.e - 0x432#32) =
         some (if v < dyadic minus y s then 1#32 else 0#32)) :
     ∃ y, Rounds64 v y ∧ ∃ N, ∀ fuel ≥ N, asif_m64_log_exact fuel hi lo n mb eb = some y := by
@@ -271,22 +273,17 @@ theorem exact {hi lo : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ} (fh : fi
     rcases hσ with ⟨rfl, -, -, rfl⟩ | ⟨rfl, -, -, rfl⟩
     · rw [show sgn 0#32 = 1 from rfl]; push_cast; ring
     · rw [show sgn 1#32 = -1 from rfl]; push_cast; ring
+  have ne := free c.toNat
   obtain ⟨N, hN⟩ := side m y.m (0#32 - y.e) (by
     intro z
     rw [z] at M1
-    exact absurd M1 (by decide))
-  rw [M5] at hN
-  have ne : |v| ≠ cut .binary64 c.toNat := by
-    rw [← M4]
-    unfold fixed
+    exact absurd M1 (by decide)) (by
+    rw [M5]
     intro h
-    rcases hσ with ⟨-, p, -⟩ | ⟨-, p, -⟩
-    · rw [abs_of_pos p] at h
-      exact free y.m.toNat y.e.toInt (by exact_mod_cast h)
-    · rw [abs_of_neg p] at h
-      refine free (-y.m.toNat) y.e.toInt ?_
-      push_cast
-      linarith
+    rcases hσ with ⟨rfl, p, -⟩ | ⟨rfl, p, -⟩
+    · rw [abs_of_pos p] at ne; exact ne (by linarith)
+    · rw [abs_of_neg p] at ne; exact ne (by linarith))
+  rw [M5] at hN
   have less : v < σ * cut .binary64 c.toNat ↔
       (m = 0#32 ∧ |v| < cut .binary64 c.toNat ∨ m = 1#32 ∧ cut .binary64 c.toNat < |v|) := by
     rcases hσ with ⟨rfl, p, -, rfl⟩ | ⟨rfl, p, -, rfl⟩
@@ -310,7 +307,7 @@ theorem exact {hi lo : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ} (fh : fi
       rfl
     · rw [ite_eq_left (less.mpr (.inr ⟨rfl, g⟩))]; rfl
 
-/-- The last lines of `as_if_log_cr` and `as_if_log2_cr`. -/
+/-- The last lines of `as_if_log_cr`, `as_if_log2_cr` and `as_if_log10_cr`. -/
 def close (fuel : ℕ) (hi lo cap : W64) (n : Sscaled) (mb : W64) (eb : W) : Option W64 :=
   let d : W64 := dmul (dabs hi) 0x3bf0000000000000#64
   let d := cond (dlt cap d) (let d := cap; d) d
@@ -318,13 +315,16 @@ def close (fuel : ℕ) (hi lo cap : W64) (n : Sscaled) (mb : W64) (eb : W) : Opt
   cond (deq r (dadd hi (dadd lo d))) (some r) <| asif_m64_log_exact fuel hi lo n mb eb
 
 /-- **The last lines give the rounding of `v`**, if `hi + lo` is `v` up to `3/4` of the bounds that
-they use. -/
-theorem close_rounds {hi lo cap : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ} (fh : finite hi)
-    (fl : finite lo) (fc : finite cap) (c0 : 1/2^71 ≤ real64 cap) (c1 : real64 cap ≤ 1)
+they use, and `v` is not a midpoint. -/
+theorem close_rounds_cut {hi lo cap : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ}
+    (fh : finite hi) (fl : finite lo) (fc : finite cap) (c0 : 1/2^71 ≤ real64 cap)
+    (c1 : real64 cap ≤ 1)
     (v1 : 1/2^60 ≤ |v|) (v2 : |v| ≤ 2^12) (small : |real64 lo| ≤ |real64 hi|/2^51)
     (e1 : |real64 hi + real64 lo - v| ≤ 3/4*real64 cap)
-    (e2 : |real64 hi + real64 lo - v| ≤ 3/4*(|v|/2^64)) (free : ∀ m k : ℤ, v ≠ m * 2^k)
-    (side : ∀ (minus : W) (y : W64) (s : W), y ≠ 0#64 → ∃ N, ∀ fuel ≥ N,
+    (e2 : |real64 hi + real64 lo - v| ≤ 3/4*(|v|/2^64))
+    (free : ∀ i, |v| ≠ cut .binary64 i)
+    (side : ∀ (minus : W) (y : W64) (s : W), y ≠ 0#64 → v ≠ dyadic minus y s →
+      ∃ N, ∀ fuel ≥ N,
       asif_m64_ln_side fuel minus y s mb eb (n.m <<< 5) (BitVec.setWidth 32 n.e - 0x432#32) =
         some (if v < dyadic minus y s then 1#32 else 0#32)) :
     ∃ y, Rounds64 v y ∧ ∃ N, ∀ fuel ≥ N, close fuel hi lo cap n mb eb = some y := by
@@ -380,6 +380,30 @@ theorem close_rounds {hi lo cap : W64} {n : Sscaled} {mb : W64} {eb : W} {v : �
     refine ⟨y, hy, N, fun fuel le => ?_⟩
     rw [Bool.eq_false_iff.mpr same]
     exact hN fuel le
+
+/-- The same for a `v` that is not dyadic. -/
+theorem close_rounds {hi lo cap : W64} {n : Sscaled} {mb : W64} {eb : W} {v : ℝ}
+    (fh : finite hi) (fl : finite lo) (fc : finite cap) (c0 : 1/2^71 ≤ real64 cap)
+    (c1 : real64 cap ≤ 1)
+    (v1 : 1/2^60 ≤ |v|) (v2 : |v| ≤ 2^12) (small : |real64 lo| ≤ |real64 hi|/2^51)
+    (e1 : |real64 hi + real64 lo - v| ≤ 3/4*real64 cap)
+    (e2 : |real64 hi + real64 lo - v| ≤ 3/4*(|v|/2^64)) (free : ∀ m k : ℤ, v ≠ m * 2^k)
+    (side : ∀ (minus : W) (y : W64) (s : W), y ≠ 0#64 → ∃ N, ∀ fuel ≥ N,
+      asif_m64_ln_side fuel minus y s mb eb (n.m <<< 5) (BitVec.setWidth 32 n.e - 0x432#32) =
+        some (if v < dyadic minus y s then 1#32 else 0#32)) :
+    ∃ y, Rounds64 v y ∧ ∃ N, ∀ fuel ≥ N, close fuel hi lo cap n mb eb = some y := by
+  refine close_rounds_cut fh fl fc c0 c1 v1 v2 small e1 e2 (fun i h => ?_)
+    fun minus y s h _ => side minus y s h
+  obtain ⟨M, c⟩ : ∃ M : ℤ, cut .binary64 i = M * 2^(-1075:ℤ) := by
+    refine ⟨((value Format.binary64.n i + value Format.binary64.n (i+1) : ℕ) : ℤ), ?_⟩
+    unfold cut
+    rw [Int.cast_natCast, zpow_neg, div_eq_mul_inv]
+    rfl
+  rw [c] at h
+  rcases abs_choice v with a | a <;> rw [a] at h
+  · exact free _ _ h
+  · refine free (-M) (-1075) ((neg_eq_iff_eq_neg.mp h).trans ?_)
+    rw [Int.cast_neg, neg_mul]
 
 /-- The size of a logarithm other than 0. -/
 theorem log_size {m : ℕ} {e : ℤ} {X : ℝ} (m1 : 2^52 ≤ m) (m2 : m < 2^53) (e1 : -1126 ≤ e)

@@ -13,6 +13,7 @@ import AsIfReal.Math64.DdRound
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
 import AsIfReal.Math64.Exp
+import AsIfReal.Math64.Exp10
 import AsIfReal.Math64.Exp2
 import AsIfReal.Math64.ExpCore
 import AsIfReal.Math64.ExpStep
@@ -25,14 +26,17 @@ import AsIfReal.Math64.HyperSeries
 import AsIfReal.Math64.HyperSide
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
+import AsIfReal.Math64.Irrational10
 import AsIfReal.Math64.IrrationalHyper
 import AsIfReal.Math64.LnSide
 import AsIfReal.Math64.Log
+import AsIfReal.Math64.Log10
 import AsIfReal.Math64.Log2
 import AsIfReal.Math64.LogCore
 import AsIfReal.Math64.LogRound
 import AsIfReal.Math64.LogSum
 import AsIfReal.Math64.LogTable
+import AsIfReal.Math64.Midpoint
 import AsIfReal.Math64.Near
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
@@ -57,6 +61,7 @@ import AsIfReal.Math64.SineRound
 import AsIfReal.Math64.SineSign
 import AsIfReal.Math64.SineTable
 import AsIfReal.Math64.Sinpi
+import AsIfReal.Math64.Ten
 import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSeries
 import AsIfReal.Math64.TrigSide
