@@ -43,7 +43,10 @@ The patches change two passes of XLA and two functions of JAX. Each rewrite uses
 
 A sort is also left alone when a type has no radix sort in XLA, a size is dynamic, or the extra memory reaches 2 GB, the limit that XLA
 uses for `argsort`. The comparator for several keys must be `a < b or (a == b and rest)`, with both comparisons on the same two
-values and with the same order of floats. A partial order is refused, because NaN has no place in it.
+values and with the same order of floats. For several keys a partial order is refused, because NaN has no place in it.
+
+The limit of 2 GB is not exact. A single column along dimension 0 skips that test, so 2^29 numbers of 32 bits are taken, and the compiler plans 2.04 GiB for them instead of 2.00. For several keys the values that are gathered afterwards are not counted.
+**One key along another dimension is taken in two cases where XLA promises no order**: ties of an unstable sort, and NaN with a partial order. Main does the same along the last dimension. "The same words" does not cover those two.
 
 **Why 8 columns.** CUB gives each long column to one thread block. With two columns most of the card waits, so the time follows the length
 of a column and not the amount of data. The network costs about 0.82 ms for each column of 2^18, and radix about 1.9 ms for two
@@ -307,6 +310,8 @@ so the check makes them again with the final passes:
   1,048,577 x 4,096. **The patch makes this worse than main**, which loses at most one number of the table, and in the second example none. `add`, which JAX uses for `.at[].add`, can only change the sign of a zero.
   Padding with the number of rows or with -1 should repair it. Nobody has built that. The audit found this in the module that the patched compiler writes, evaluated on a CPU, not on a card.
 - **On such tables main itself is wrong in another way, and the patch is right.** An `add` to rows 5 and 1,048,581 of an `f16` table of 2,097,152 x 4,096 gives row 5 the sum of both, because main numbers single elements in S32 and they collide.
+- **A deterministic scatter with a floating-point `subtract` and repeated rows gives wrong values in main, and the patches leave that as it is.** Updates of 1, 2 and 4 to one row of 100 give 99 instead of 93, because the pass combines the updates among
+  themselves with `subtract`, which is not associative. The audit evaluated the module on a CPU. Whether a call of JAX reaches it is open.
 - Two types of card, both on Colab: a T4 from 2018 in two sessions, and an L4 in one. Ratios between two sessions on the T4 moved by more than 15%
   in places, so a ratio near 1 on the L4 needs a second session.
 - The limits 2^14, 2^17 and 8 come from the T4. On the L4 no shape between 1 and 8 columns was run.
