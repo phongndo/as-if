@@ -1,5 +1,6 @@
 import AsIf.Math64.Wide
 import AsIfReal.Math64.AtanCore
+import AsIfReal.Math64.ExpCore
 import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSide
 import AsIfReal.Math64.Turn
@@ -10,10 +11,9 @@ The angle of a point as a double-double, for the functions that `kernels/math64/
 * `atan_core_spec`: the angle of `(X, Y)`, or of `(-X, Y)`, for approximations of positive `X`
   and `Y`;
 * `atan_word_spec`: `arctan v` for one word;
-* `atan_leg_spec`: `√(1 - v²)`;
-* `atan_half_turns_spec`: a number over `π`.
+* `atan_leg_spec`: `√(1 - v²)`, the other coordinate for `asin` and `acos`.
 
-The relative error stays below `0.6 * 2^-67`.
+The relative error of an angle stays below `0.6 * 2^-67`.
 -/
 
 namespace AsIfReal.Math64.AtanPoint
@@ -343,5 +343,238 @@ theorem _root_.AsIfReal.Math64.atan_core_spec {y x : Sdd} {Y X κ δ : ℝ} (hy 
       (order yl xh h X0) false l).mono le_rfl fine
   · exact (quotient_spec (hx.div hy rx ry κ2 κ2 δ2 δ2 k e) le_rfl le_rfl (least Y0 hi)
       (order xl yh (cut.mp rfl).le Y0) true l).mono le_rfl fine
+
+/-! ## One word -/
+
+theorem one_word : finite 0x3ff0000000000000#64 ∧ real64 0x3ff0000000000000#64 = 1 := by
+  refine ⟨by unfold finite; decide, ?_⟩
+  rw [ExpCore.const (m := 1) (k := 1074) (n := 0) (by decide +kernel) rfl]
+  norm_num
+
+/-- **The arctangent of a word**, for the arguments whose arctangent is not the argument itself. -/
+theorem _root_.AsIfReal.Math64.atan_word_spec {v : W64} (fv : finite v) (lo : 1/2^36 ≤ real64 v)
+    (hi : real64 v ≤ 2^56) :
+    Approx (1/2^53) (6/10/2^67) (asif_m64_atan_word v) (arctan (real64 v)) := by
+  have v0 : 0 < real64 v := lt_of_lt_of_le (by positivity) lo
+  have hx := Approx.word fv
+  have h1 := Approx.word one_word.1
+  rw [one_word.2] at h1
+  have r1 : Mid 1 := by
+    unfold Mid
+    rw [abs_one]
+    exact ⟨(div_le_one (by positivity)).mpr (one_le_pow₀ one_le_two), one_le_pow₀ one_le_two⟩
+  have rv : Mid (real64 v) := by
+    unfold Mid
+    rw [abs_of_pos v0]
+    refine ⟨le_trans ?_ lo, hi.trans (pow_le_pow_right₀ one_le_two (by norm_num))⟩
+    exact one_div_le_one_div_of_le (by positivity) (pow_le_pow_right₀ one_le_two (by norm_num))
+  have cut := dlt_iff one_word.1 fv
+  rw [one_word.2] at cut
+  have eq := turned_eq one_pos v0 (dlt 0x3ff0000000000000#64 v) false
+  rw [show angleOf false (real64 v) 1 = arctan (real64 v) by
+    show arctan (real64 v/1) = _; rw [div_one]] at eq
+  rw [← eq]
+  unfold asif_m64_atan_word
+  dsimp only
+  rw [show ((bit (dlt 0x3ff0000000000000#64 v) != 0#32) = dlt 0x3ff0000000000000#64 v)
+    from bit_ne _]
+  generalize dlt 0x3ff0000000000000#64 v = steep at *
+  have fine : 0.56/2^67 ≤ (6/10/2^67 : ℝ) := by norm_num
+  cases steep
+  · have h : real64 v ≤ 1 := by
+      by_contra c
+      push Not at c
+      exact absurd (cut.mpr c) (by decide)
+    refine (quotient_spec (Q := real64 v/1) (κ := 0) (E := 0) (by rw [div_one]; exact hx)
+      (by positivity) (by positivity) ?_ ?_ false false).mono le_rfl fine
+    · rw [div_one]; exact le_trans (by norm_num) lo
+    · rw [div_one]; linarith [show (0:ℝ) ≤ 1/2^12 by positivity]
+  · have h : 1 < real64 v := cut.mp rfl
+    refine (quotient_spec (h1.div hx r1 rv (by positivity) (by positivity) (by positivity)
+      (by positivity) (show _ ≤ 1/2^50 by norm_num) (show _ ≤ (1 + 1/2^85)*(1 - 0) by norm_num))
+      le_rfl le_rfl ?_ ?_ true false).mono le_rfl fine
+    · rw [le_div_iff₀ v0]
+      calc 1/2^64 * real64 v ≤ 1/2^64 * 2^56 := by gcongr
+        _ ≤ _ := by norm_num
+    · refine ((div_le_one v0).mpr h.le).trans ?_
+      linarith [show (0:ℝ) ≤ 1/2^12 by positivity]
+
+/-- The word before 1. -/
+theorem before_one : finite 0x3fefffffffffffff#64 ∧
+    real64 0x3fefffffffffffff#64 = 1 - 1/2^53 := by
+  refine ⟨by unfold finite; decide, ?_⟩
+  rw [ExpCore.const (m := 0x1fffffffffffff) (k := 1021) (n := 53) (by decide +kernel) rfl]
+  norm_num
+
+/-- A word below 1 is at most the word before 1. -/
+theorem below_one {v : W64} (h : real64 v < 1) : real64 v ≤ 1 - 1/2^53 := by
+  rcases le_total (real64 v) 0 with n | p
+  · exact n.trans (by norm_num)
+  obtain ⟨code, -⟩ := real64_code v
+  rw [abs_of_nonneg p] at code
+  have one := real64_pos (w := 0x3ff0000000000000#64) (by decide)
+  have less := real64_pos (w := 0x3fefffffffffffff#64) (by decide)
+  rw [one_word.2] at one
+  rw [before_one.2] at less
+  rw [less, code]
+  refine point_le ?_
+  by_contra c
+  have : (0x3ff0000000000000#64).toNat ≤ v.toNat % 2^63 := by
+    rw [show (0x3fefffffffffffff#64).toNat = 0x3fefffffffffffff from rfl] at c
+    rw [show (0x3ff0000000000000#64).toNat = 0x3ff0000000000000 from rfl]
+    omega
+  have := point_le (f := .binary64) this
+  rw [← one, ← code] at this
+  linarith
+
+/-- The last sum of `1 - v²`, for the pairs `s` of `1 - p.hi` and `p` of `v²`. -/
+theorem last_sum {s p : Sdd} {X δ : ℝ} (fs : finite s.hi) (sum : real64 s.hi + real64 s.lo =
+    1 - real64 p.hi) (XP : X = 1 - (real64 p.hi + real64 p.lo)) (X0 : 0 < X)
+    (d : finite (dsub s.lo p.lo))
+    (e : |real64 (dsub s.lo p.lo) - (real64 s.lo - real64 p.lo)| ≤ δ) (k : δ ≤ 1/2^103 * X)
+    (o : |real64 (dsub s.lo p.lo)| ≤ |real64 s.hi|) (m : |real64 s.hi| ≤ 2) :
+    Approx (1/2^53) (1/2^103) (asif_m64_fast_two_sum s.hi (dsub s.lo p.lo)) X := by
+  have big : (2:ℝ) ≤ 2^1020 := by
+    simpa using pow_le_pow_right₀ (one_le_two (α := ℝ)) (show 1 ≤ 1020 by norm_num)
+  generalize dsub s.lo p.lo = w at *
+  refine ⟨fast_two_sum_low fs d (m.trans big) ((o.trans m).trans big) (.inl o), ?_⟩
+  obtain ⟨-, -, total, -⟩ := fast_two_sum fs d (m.trans big) ((o.trans m).trans big) (.inl o)
+  rw [total, abs_of_pos X0]
+  refine le_trans (le_of_eq ?_) (e.trans k)
+  congr 1
+  rw [XP]
+  linarith
+
+/-- The exact case: `1 - h` has no rounding error for `1/2 ≤ h < 1`. -/
+theorem last_exact {s p : Sdd} {X : ℝ} (fs : finiteDD s) (fp : finiteDD p)
+    (rs : Rounded64 (1 - real64 p.hi) s.hi) (sum : real64 s.hi + real64 s.lo = 1 - real64 p.hi)
+    (XP : X = 1 - (real64 p.hi + real64 p.lo)) (X0 : 0 < X) (half : 1/2 ≤ real64 p.hi)
+    (D0 : 1/2^53 ≤ 1 - real64 p.hi) (lp : |real64 p.lo| ≤ 1/2^53) :
+    Approx (1/2^53) (1/2^103) (asif_m64_fast_two_sum s.hi (dsub s.lo p.lo)) X := by
+  have D1 : 0 < 1 - real64 p.hi := lt_of_lt_of_le (by positivity) D0
+  obtain ⟨fd, ed⟩ := dsub_exact one_word.1 fp.1
+    (by rw [one_word.2, abs_one, abs_of_pos D1]; linarith)
+    (by rw [one_word.2, abs_of_pos D1, abs_of_pos (by linarith)]; linarith)
+  rw [one_word.2] at ed
+  have es : real64 s.hi = 1 - real64 p.hi := (rs.exact fd ed.symm).2
+  have zl : real64 s.lo = 0 := by linarith
+  have rd := dsub_rounded fs.2 fp.2
+  rw [zl, zero_sub] at rd
+  obtain ⟨f, e⟩ := rd.exact (finite_dneg.mpr fp.2) (real64_dneg _).symm
+  refine last_sum (δ := 0) fs.1 sum XP X0 f (by rw [e, zl]; simp) (by positivity) ?_ ?_
+  · rw [e, abs_neg, es, abs_of_pos D1]; exact lp.trans D0
+  · rw [es, abs_of_pos D1]; linarith
+
+/-- The other case: the errors are small against `1 - h > 1/2`. -/
+theorem last_near {s p : Sdd} {X : ℝ} (fs : finiteDD s) (fp : finiteDD p)
+    (sum : real64 s.hi + real64 s.lo = 1 - real64 p.hi)
+    (XP : X = 1 - (real64 p.hi + real64 p.lo)) (h0 : 0 ≤ real64 p.hi) (half : real64 p.hi ≤ 1/2)
+    (ls : |real64 s.lo| ≤ 1/2^53) (lp : |real64 p.lo| ≤ 1/2^53) :
+    Approx (1/2^53) (1/2^103) (asif_m64_fast_two_sum s.hi (dsub s.lo p.lo)) X := by
+  have ll := abs_le.mp lp
+  have sl := abs_le.mp ls
+  have small : (1:ℝ)/2^53 ≤ 1/1000 := by norm_num
+  have b : |real64 s.lo - real64 p.lo| ≤ 1/2^52 := by
+    rw [abs_le]
+    constructor <;> linarith [show (1:ℝ)/2^53 + 1/2^53 = 1/2^52 by norm_num]
+  have one : (1:ℝ) ≤ 2^1023 := one_le_pow₀ one_le_two
+  obtain ⟨f, e⟩ := dsub_spec fs.2 fp.2 ((b.trans (by norm_num)).trans one)
+  have e := e.trans (show |real64 s.lo - real64 p.lo|/2^53 ≤ 1/2^105 by
+    calc _ ≤ (1/2^52 : ℝ)/2^53 := by gcongr
+      _ = _ := by norm_num)
+  have sh : 1/4 ≤ real64 s.hi := by linarith
+  have sh' : real64 s.hi ≤ 2 := by linarith
+  have X4 : 1/4 ≤ X := by rw [XP]; linarith
+  refine last_sum fs.1 sum XP (by linarith) f e ?_ ?_ ?_
+  · calc (1:ℝ)/2^105 = 1/2^103 * (1/4) := by norm_num
+      _ ≤ _ := by gcongr
+  · rw [abs_of_pos (by linarith : 0 < real64 s.hi)]
+    have w : |real64 (dsub s.lo p.lo)| ≤ 1/4 := size_of e b (by norm_num)
+    exact w.trans sh
+  · rw [abs_of_pos (by linarith : 0 < real64 s.hi)]; exact sh'
+
+/-- `1 - v²` as a double-double. The difference is exact when it cancels. -/
+theorem rest_spec {v : W64} (fv : finite v) (lo : 1/2^56 ≤ real64 v) (hi : real64 v < 1) :
+    let p := asif_m64_two_prod v v
+    let s := asif_m64_fast_two_sum 0x3ff0000000000000#64 (dneg p.hi)
+    Approx (1/2^53) (1/2^103) (asif_m64_fast_two_sum s.hi (dsub s.lo p.lo)) (1 - real64 v^2) ∧
+      1/2^53 ≤ 1 - real64 v^2 := by
+  have v0 : 0 < real64 v := lt_of_lt_of_le (by positivity) lo
+  have v1 := below_one hi
+  obtain ⟨P, hP⟩ : ∃ P, P = real64 v * real64 v := ⟨_, rfl⟩
+  have P0 : 0 < P := by rw [hP]; positivity
+  have P1 : P ≤ 1 - 1/2^53 := by
+    rw [hP]
+    calc real64 v * real64 v ≤ (1 - 1/2^53) * 1 := by gcongr
+      _ = _ := mul_one _
+  have t53 : (0:ℝ) < 1/2^53 := by positivity
+  have top {x : ℝ} (h : |x| ≤ 2) : |x| ≤ 2^1020 :=
+    h.trans (by simpa using pow_le_pow_right₀ (one_le_two (α := ℝ)) (show 1 ≤ 1020 by norm_num))
+  have top3 {x : ℝ} (h : |x| ≤ 2) : |x| ≤ 2^1023 :=
+    (top h).trans (pow_le_pow_right₀ one_le_two (by norm_num))
+  have aP : |real64 v * real64 v| = P := by rw [← hP, abs_of_pos P0]
+  obtain ⟨fp, hp, sp, lp⟩ := two_prod_exact fv fv (top3 (by rw [aP]; linarith)) (.inl (by
+    rw [aP, hP]
+    calc (2:ℝ)^(-969:ℤ) ≤ 2^(-112:ℤ) := zpow_le_zpow_right₀ one_le_two (by norm_num)
+      _ = 1/2^56 * (1/2^56) := by norm_num
+      _ ≤ _ := by gcongr))
+  have rp := dmul_rounded fv fv
+  rw [← hp, ← hP] at rp
+  rw [aP] at lp
+  rw [← hP] at sp
+  have hi1 : real64 (asif_m64_two_prod v v).hi ≤ 1 - 1/2^53 := by
+    rw [← before_one.2]
+    exact rp.le_word before_one.1 (by rw [before_one.2]; exact P1)
+  have hi0 : 0 ≤ real64 (asif_m64_two_prod v v).hi := by
+    have := rp.word_le finite_zero (by rw [real64_zero]; exact P0.le)
+    rwa [real64_zero] at this
+  unfold realDD at sp
+  dsimp only
+  generalize asif_m64_two_prod v v = p at *
+  have lp : |real64 p.lo| ≤ 1/2^53 := lp.trans (by gcongr; linarith)
+  obtain ⟨X, hX⟩ : ∃ X, X = 1 - real64 v^2 := ⟨_, rfl⟩
+  have XP : X = 1 - P := by rw [hX, hP]; ring
+  rw [← hX]
+  have X1 : 1/2^53 ≤ X := by rw [XP]; linarith
+  refine ⟨?_, X1⟩
+  have X0 : 0 < X := t53.trans_le X1
+  have nh : real64 (dneg p.hi) = -real64 p.hi := real64_dneg _
+  have fn : finite (dneg p.hi) := finite_dneg.mpr fp.1
+  have b1 : |real64 0x3ff0000000000000#64| ≤ 2^1020 :=
+    top (by rw [one_word.2]; norm_num)
+  have b2 : |real64 (dneg p.hi)| ≤ 2^1020 :=
+    top (by rw [nh, abs_neg, abs_of_nonneg hi0]; linarith)
+  have o1 : |real64 (dneg p.hi)| ≤ |real64 0x3ff0000000000000#64| := by
+    rw [nh, abs_neg, abs_of_nonneg hi0, one_word.2, abs_one]; linarith
+  obtain ⟨fs, hs, ss, ls⟩ := fast_two_sum one_word.1 fn b1 b2 (.inl o1)
+  have rs := dadd_rounded one_word.1 fn
+  rw [← hs, one_word.2, nh, ← sub_eq_add_neg] at rs
+  rw [one_word.2, nh, ← sub_eq_add_neg] at ss ls
+  unfold realDD at ss
+  generalize asif_m64_fast_two_sum 0x3ff0000000000000#64 (dneg p.hi) = s at *
+  have D0 : 1/2^53 ≤ 1 - real64 p.hi := by linarith
+  have XP : X = 1 - (real64 p.hi + real64 p.lo) := by rw [XP, sp]
+  rcases le_total (1/2) (real64 p.hi) with half | half
+  · exact last_exact fs fp rs ss XP X0 half D0 lp
+  · refine last_near fs fp ss XP hi0 half (ls.trans ?_) lp
+    rw [abs_of_pos (t53.trans_le D0)]
+    gcongr
+    linarith
+
+/-- **The other coordinate** of the point at the height `v` of the unit circle. -/
+theorem _root_.AsIfReal.Math64.atan_leg_spec {v : W64} (fv : finite v) (lo : 1/2^56 ≤ real64 v)
+    (hi : real64 v < 1) :
+    Approx (1/2^52) (1/2^90) (asif_m64_atan_leg v) (√(1 - real64 v^2)) := by
+  obtain ⟨h, X1⟩ := rest_spec fv lo hi
+  have X0 : 0 < 1 - real64 v^2 := lt_of_lt_of_le (by positivity) X1
+  have r : Mid (1 - real64 v^2) := by
+    unfold Mid
+    rw [abs_of_pos X0]
+    constructor
+    · refine le_trans ?_ X1
+      exact one_div_le_one_div_of_le (by positivity) (pow_le_pow_right₀ one_le_two (by norm_num))
+    · have : (1:ℝ) ≤ 2^400 := one_le_pow₀ one_le_two
+      linarith [sq_nonneg (real64 v)]
+  exact h.sqrt X0 r (by norm_num) (by norm_num) (by norm_num) (by norm_num)
 
 end AsIfReal.Math64.AtanPoint

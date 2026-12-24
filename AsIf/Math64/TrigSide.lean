@@ -680,7 +680,7 @@ theorem atan2_side_eq (b : W64) (kb : W) (a : W64) (ka left : W) (ym : W64) (yk 
   cases left != 0#32 <;> rfl
 
 theorem atan2_side_spec (b : W64) (kb : W) (a : W64) (ka left : W) (ym : W64) (yk : W) (hn : 0 < n)
-    (hb : b.toNat < 2^32) (ha : a.toNat < 2^32)
+    (hb : b.toNat < 2^53) (ha : a.toNat < 2^53)
     (small : (ym.toNat * one n / 2^yk.toNat) * (ym.toNat * one n / 2^yk.toNat) ≤
       10 * (one n * one n)) :
     asif_m64_atan2_side b kb a ka left ym yk n = atan2Nat (left != 0#32) n b.toNat kb.toNat a.toNat
@@ -696,11 +696,11 @@ theorem atan2_side_spec (b : W64) (kb : W) (a : W64) (ka left : W) (ym : W64) (y
   obtain ⟨h4, -⟩ := square_le (one_pos n) small
   have hs := sinNat_le small
   have hc := cosNat_le small
-  -- Every product stays below `2^36`.
-  have bound {x : Nat} (c : W64) (hx : x ≤ 7 * one n) (hc : c.toNat < 2^32) :
-      x * c.toNat ≤ 2^35 * one n := by
-    calc x * c.toNat ≤ (7 * one n) * 2^32 := Nat.mul_le_mul hx (by omega)
-      _ ≤ 2^35 * one n := by omega
+  -- Every product stays below `2^57`.
+  have bound {x : Nat} (c : W64) (hx : x ≤ 7 * one n) (hc : c.toNat < 2^53) :
+      x * c.toNat ≤ 2^56 * one n := by
+    calc x * c.toNat ≤ (7 * one n) * 2^53 := Nat.mul_le_mul hx (by omega)
+      _ ≤ 2^56 * one n := by omega
   obtain ⟨ls, es⟩ := sin_rest_spec hn (limbs_length n) lt small
   obtain ⟨lc, ec⟩ := cos_rest_spec hn (limbs_length n) lt small
   obtain ⟨lo, eo⟩ := dyadic_spec b kb hn (limbs_length n)

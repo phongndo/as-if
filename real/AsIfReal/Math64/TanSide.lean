@@ -159,7 +159,7 @@ theorem tan_tells {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W) (ym : W64) (k
     (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31) (y54 : ym.toNat < 2^54) :
     Tells (asif_m64_tan_side m up down ym k n) (one n * (|sin (argument m up down)| / 2^10 -
       (ym.toNat:ℝ)/2^k.toNat * |cos (argument m up down)|)) := by
-  obtain ⟨start, small, near⟩ := quarter_near hn m up down m53 d31
+  obtain ⟨start, small, near⟩ := quarter_near hn m up down (small_word m53 _) d31
   obtain ⟨q, r, e, lt, h⟩ := tan_side_spec m up down ym k (by omega) y54 start small
   obtain ⟨θ, x, ht, small', lo, hi⟩ := near q r e lt
   have S : |sin (argument m up down)| = |wave (q % 2 == 1) θ| := by

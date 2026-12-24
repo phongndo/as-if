@@ -17,6 +17,7 @@ import AsIf.Math64.DefinedAsinh
 import AsIf.Math64.DefinedAsinpi
 import AsIf.Math64.DefinedAtan2f
 import AsIf.Math64.DefinedAtanCore
+import AsIf.Math64.DefinedAtanNear
 import AsIf.Math64.DefinedAtanSide
 import AsIf.Math64.DefinedAtanh
 import AsIf.Math64.DefinedAtanpi

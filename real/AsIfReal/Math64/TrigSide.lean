@@ -274,10 +274,13 @@ theorem one_guard {n g : ℕ} (hn : 0 < n) : one (n+g) = one n * 2^(64*g) := by
 noncomputable def argument (m : W64) (up down : W) : ℝ :=
   m.toNat * 2^up.toNat / 2^(down.toNat + 53)
 
+theorem small_word {m : W64} (m53 : m.toNat < 2^53) (down : ℕ) : m.toNat ≤ 2^(down + 53) :=
+  m53.le.trans (Nat.pow_le_pow_right (by norm_num) (by omega))
+
 /-- **The reduction of `asif_m64_quarter`.** Its result `t` is an angle `θ` of the first quarter turn
 within 10 units, and `θ` is `q` quarter turns less than the argument. -/
-theorem quarter_near {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W) (m53 : m.toNat < 2^53)
-    (d31 : down.toNat < 2^31) :
+theorem quarter_near {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W)
+    (m1 : m.toNat ≤ 2^(down.toNat + 53)) (d31 : down.toNat < 2^31) :
     m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat < piNat (n + guardLimbs up) / 2 ∧
     (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) *
       (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) ≤ 10 * (one n * one n) ∧
@@ -287,6 +290,9 @@ theorem quarter_near {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W) (m53 : m.t
         |((r / 2^(64 * guardLimbs up) : ℕ) : ℝ) - one n * θ| ≤ 10 ∧
         (r / 2^(64 * guardLimbs up)) * (r / 2^(64 * guardLimbs up)) ≤ 10 * (one n * one n) ∧
         -(7/(one n : ℝ)) ≤ θ ∧ θ ≤ π/2 + 7/one n := by
+  replace m1 : (m.toNat:ℝ) ≤ 2^(down.toNat + 53) := by
+    have := (Nat.cast_le (α := ℝ)).mpr m1
+    rwa [Nat.cast_pow, Nat.cast_ofNat] at this
   have hn0 : 0 < n := by omega
   have o := one_real n
   have big : (2:ℝ)^64 ≤ one n := by exact_mod_cast one_big hn
@@ -317,9 +323,7 @@ theorem quarter_near {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W) (m53 : m.t
       one (n + guardLimbs up) * ((m.toNat:ℝ)/2^(down.toNat + 53)) := by rw [hs]; push_cast; ring
   rw [e] at r1 r2
   have m1 : (m.toNat:ℝ)/2^(down.toNat + 53) ≤ 1 := by
-    rw [div_le_one (by positivity)]
-    have : (m.toNat:ℝ) ≤ 2^53 := by exact_mod_cast m53.le
-    exact this.trans (pow_le_pow_right₀ (by norm_num) (by omega))
+    exact (div_le_one (by positivity)).mpr m1
   have m1' := mul_le_mul_of_nonneg_left m1 o'.le
   have start : m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat <
       piNat (n + guardLimbs up) / 2 := by
@@ -431,15 +435,28 @@ theorem wave_abs_near {n : ℕ} (hn : 2 ≤ n) (c : Bool) {θ : ℝ} (lo : -(7/(
     _ = 14 := by field_simp
 
 theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W) (ym : W64) (yk : W)
-    (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62) :
+    (m1 : m.toNat ≤ 2^(down.toNat + 53)) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62) :
     Tells (asif_m64_trig_side cosine m up down ym yk n) (one n *
       (|wave (cosine != 0#32) (argument m up down)| - ym.toNat/2^yk.toNat)) := by
-  obtain ⟨start, small, near⟩ := quarter_near hn m up down m53 d31
+  obtain ⟨start, small, near⟩ := quarter_near hn m up down m1 d31
   obtain ⟨q, r, e, lt, h⟩ := trig_side_spec cosine m up down ym yk (by omega) y62 start small
   obtain ⟨θ, x, ht, small', lo, hi⟩ := near q r e lt
   rw [h, x, wave_quarter, mul_sub]
   exact angle_tells (by omega) small' ht (scaled_near n _ _)
     ((wave_abs_near hn _ lo hi).trans (by norm_num))
+
+/-- **A result of `asif_m64_trig_above` is right**, for `m/2^(down+53) ≤ 1` and any
+`y = ym/2^yk`. -/
+theorem _root_.AsIfReal.Math64.trig_above_correct_wide {fuel : ℕ} {cosine : W} {m : W64}
+    {up down : W} {ym : W64} {yk r : W}
+    (m1 : m.toNat ≤ 2^(down.toNat + 53)) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62)
+    (h : asif_m64_trig_above fuel cosine m up down ym yk = some r) :
+    r = if (ym.toNat:ℝ)/2^yk.toNat < |wave (cosine != 0#32) (argument m up down)|
+      then 1#32 else 0#32 := by
+  rw [trig_above_eq] at h
+  have := (doubling_tells (by omega) fun n hn =>
+    trig_tells hn cosine m up down ym yk m1 d31 y62).1 _ _ h
+  simpa only [sub_pos] using this
 
 /-- **A result of `asif_m64_trig_above` is right**, for any argument and any `y = ym/2^yk`. -/
 theorem _root_.AsIfReal.Math64.trig_above_correct {fuel : ℕ} {cosine : W} {m : W64}
@@ -447,27 +464,24 @@ theorem _root_.AsIfReal.Math64.trig_above_correct {fuel : ℕ} {cosine : W} {m :
     (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62)
     (h : asif_m64_trig_above fuel cosine m up down ym yk = some r) :
     r = if (ym.toNat:ℝ)/2^yk.toNat < |wave (cosine != 0#32) (argument m up down)|
-      then 1#32 else 0#32 := by
-  rw [trig_above_eq] at h
-  have := (doubling_tells (by omega) fun n hn =>
-    trig_tells hn cosine m up down ym yk m53 d31 y62).1 _ _ h
-  simpa only [sub_pos] using this
+      then 1#32 else 0#32 :=
+  trig_above_correct_wide (small_word m53 _) d31 y62 h
 
 theorem argument_dyadic (m : W64) (up down : W) : argument m up down =
     ((m.toNat:ℤ):ℝ) * 2^((up.toNat:ℤ) - ((down.toNat + 53 : ℕ) : ℤ)) := by
   rw [argument, zpow_sub₀ (by norm_num), zpow_natCast, zpow_natCast, Int.cast_natCast,
     mul_div_assoc]
 
-/-- **`asif_m64_trig_above` ends** for every argument but zero. -/
-theorem _root_.AsIfReal.Math64.trig_above_ends (cosine : W) (m : W64) (up down : W) (ym : W64)
-    (yk : W) (m0 : 0 < m.toNat) (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31)
+/-- **`asif_m64_trig_above` ends** for `m/2^(down+53) ≤ 1` and `m > 0`. -/
+theorem _root_.AsIfReal.Math64.trig_above_ends_wide (cosine : W) (m : W64) (up down : W) (ym : W64)
+    (yk : W) (m0 : 0 < m.toNat) (m1 : m.toNat ≤ 2^(down.toNat + 53)) (d31 : down.toNat < 2^31)
     (y62 : ym.toNat < 2^62) :
     ∃ enough, ∀ fuel, enough ≤ fuel → asif_m64_trig_above fuel cosine m up down ym yk =
       some (if (ym.toNat:ℝ)/2^yk.toNat < |wave (cosine != 0#32) (argument m up down)|
         then 1#32 else 0#32) := by
   simp only [trig_above_eq]
   have := (doubling_tells (start := yk.toNat/64 + 5) (by omega) fun n hn =>
-    trig_tells hn cosine m up down ym yk m53 d31 y62).2 (sub_ne_zero.mpr ?_)
+    trig_tells hn cosine m up down ym yk m1 d31 y62).2 (sub_ne_zero.mpr ?_)
   · simpa only [sub_pos] using this
   · have m0 : (m.toNat:ℤ) ≠ 0 := by omega
     have ne : ∀ a b : ℤ, wave (cosine != 0#32) (argument m up down) ≠ a * 2^b := by
@@ -483,6 +497,15 @@ theorem _root_.AsIfReal.Math64.trig_above_ends (cosine : W) (m : W64) (up down :
     · exact ne _ _ c
     · refine ne (-(ym.toNat:ℤ)) (-(yk.toNat:ℤ)) ?_
       rw [Int.cast_neg, neg_mul, ← c, neg_neg]
+
+/-- **`asif_m64_trig_above` ends** for every argument but zero. -/
+theorem _root_.AsIfReal.Math64.trig_above_ends (cosine : W) (m : W64) (up down : W) (ym : W64)
+    (yk : W) (m0 : 0 < m.toNat) (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31)
+    (y62 : ym.toNat < 2^62) :
+    ∃ enough, ∀ fuel, enough ≤ fuel → asif_m64_trig_above fuel cosine m up down ym yk =
+      some (if (ym.toNat:ℝ)/2^yk.toNat < |wave (cosine != 0#32) (argument m up down)|
+        then 1#32 else 0#32) :=
+  trig_above_ends_wide cosine m up down ym yk m0 (small_word m53 _) d31 y62
 
 /-- The argument for the biased exponent `e` of a binary64 number, where 0 counts as 1. The unit of
 `m` is then `2^(e-1075)`. -/
@@ -543,25 +566,25 @@ theorem turn_sign {b a y : ℝ} (hb : 0 < b) (ha : 0 < a) (left : Bool) (y0 : 0 
     exact ⟨⟨fun _ => h, fun _ => this⟩, ⟨fun c => by linarith, fun c => by linarith⟩⟩
 
 /-- A product with a number `c/2^s` of a value within 66 units. -/
-theorem times_near {c s u x : ℕ} {v : ℝ} (hc : c < 2^32) (h : |(x:ℝ) - u * v| ≤ 66) :
-    |((x * c / 2^s : ℕ) : ℝ) - u * (v * ((c:ℝ)/2^s))| ≤ 2^39 := by
+theorem times_near {c s u x : ℕ} {v : ℝ} (hc : c < 2^53) (h : |(x:ℝ) - u * v| ≤ 66) :
+    |((x * c / 2^s : ℕ) : ℝ) - u * (v * ((c:ℝ)/2^s))| ≤ 2^60 := by
   obtain ⟨a, b⟩ := div_near (x * c) (show 0 < 2^s by positivity)
   have e : ((x * c : ℕ) : ℝ)/((2^s : ℕ) : ℝ) = x * ((c:ℝ)/2^s) := by push_cast; ring
   rw [e] at a b
   have c0 : (0:ℝ) ≤ (c:ℝ)/2^s := by positivity
-  have c1 : (c:ℝ)/2^s ≤ 2^32 := by
+  have c1 : (c:ℝ)/2^s ≤ 2^53 := by
     rw [div_le_iff₀ (by positivity)]
-    have : (c:ℝ) ≤ 2^32 := by exact_mod_cast hc.le
+    have : (c:ℝ) ≤ 2^53 := by exact_mod_cast hc.le
     have : (1:ℝ) ≤ 2^s := one_le_pow₀ (by norm_num)
     nlinarith
-  have : |((x:ℝ) - u * v) * ((c:ℝ)/2^s)| ≤ 66 * 2^32 := by
+  have : |((x:ℝ) - u * v) * ((c:ℝ)/2^s)| ≤ 66 * 2^53 := by
     rw [abs_mul, abs_of_nonneg c0]
     gcongr
   rw [abs_le] at this ⊢
   constructor <;> nlinarith [this.1, this.2]
 
 theorem atan2_tells {n : ℕ} (hn : 0 < n) (b : W64) (kb : W) (a : W64) (ka left : W) (ym : W64)
-    (yk : W) (hb : b.toNat < 2^32) (ha : a.toNat < 2^32) (hy : (ym.toNat:ℝ)/2^yk.toNat < π) :
+    (yk : W) (hb : b.toNat < 2^53) (ha : a.toNat < 2^53) (hy : (ym.toNat:ℝ)/2^yk.toNat < π) :
     Tells (asif_m64_atan2_side b kb a ka left ym yk n) (one n *
       ((b.toNat:ℝ)/2^kb.toNat * cos (ym.toNat/2^yk.toNat) - cond (left != 0#32)
         (-((a.toNat:ℝ)/2^ka.toNat)) (a.toNat/2^ka.toNat) * sin (ym.toNat/2^yk.toNat))) := by
@@ -616,11 +639,11 @@ theorem atan2_tells {n : ℕ} (hn : 0 < n) (b : W64) (kb : W) (a : W64) (ka left
     rw [Nat.cast_add, Nat.cast_add, abs_le]
     constructor <;> linarith [Cb.1, Cb.2, Sa.1, Sa.2, Ya.1, Ya.2, Bb.1, Bb.2]
 
-/-- **A result of `asif_m64_atan2_above` is right**, for positive `b` and `a` below `2^32` and any
+/-- **A result of `asif_m64_atan2_above` is right**, for positive `b` and `a` below `2^53` and any
 `y = ym/2^yk` below `π`. -/
 theorem _root_.AsIfReal.Math64.atan2_above_correct {fuel : ℕ} {b : W64} {kb : W} {a : W64}
     {ka left : W} {ym : W64} {yk r : W} (b0 : 0 < b.toNat) (a0 : 0 < a.toNat)
-    (hb : b.toNat < 2^32) (ha : a.toNat < 2^32) (hy : (ym.toNat:ℝ)/2^yk.toNat < π)
+    (hb : b.toNat < 2^53) (ha : a.toNat < 2^53) (hy : (ym.toNat:ℝ)/2^yk.toNat < π)
     (h : asif_m64_atan2_above fuel b kb a ka left ym yk = some r) :
     r = if (ym.toNat:ℝ)/2^yk.toNat <
         angleOf (left != 0#32) (b.toNat/2^kb.toNat) (a.toNat/2^ka.toNat)
@@ -633,10 +656,10 @@ theorem _root_.AsIfReal.Math64.atan2_above_correct {fuel : ℕ} {b : W64} {kb : 
   simpa only [(turn_sign (by positivity : 0 < (b.toNat:ℝ)/2^kb.toNat)
     (by positivity : 0 < (a.toNat:ℝ)/2^ka.toNat) (left != 0#32) (by positivity) hy).1] using this
 
-/-- **`asif_m64_atan2_above` ends** for all positive `b` and `a`. -/
+/-- **`asif_m64_atan2_above` ends** for all positive `b` and `a` below `2^53`. -/
 theorem _root_.AsIfReal.Math64.atan2_above_ends (b : W64) (kb : W) (a : W64) (ka left : W)
     (ym : W64) (yk : W)
-    (b0 : 0 < b.toNat) (a0 : 0 < a.toNat) (hb : b.toNat < 2^32) (ha : a.toNat < 2^32)
+    (b0 : 0 < b.toNat) (a0 : 0 < a.toNat) (hb : b.toNat < 2^53) (ha : a.toNat < 2^53)
     (hy : (ym.toNat:ℝ)/2^yk.toNat < π) :
     ∃ enough, ∀ fuel, enough ≤ fuel → asif_m64_atan2_above fuel b kb a ka left ym yk =
       some (if (ym.toNat:ℝ)/2^yk.toNat <
