@@ -159,3 +159,4 @@ extend to a whole model.
 | [Cross-CPU audit](cross-audit.md) | Where equivalence between CPUs stops |
 | [Apple Silicon](apple-silicon.md) | NEON and Metal drivers |
 | [Accelerators](accelerators.md) | CUDA and TPU runs and their limits |
+| [Math functions on NVIDIA GPUs](ptx.md) | What did a GPU compute from the tracked PTX, and on which inputs? |

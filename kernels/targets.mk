@@ -933,6 +933,17 @@ tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py kernels/tpu
 colab-check: tools/gen_colab_notebooks.py kernels/cuda/root_check.h kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py kernels/tpu/binary32_jax.py
 	python3 -B tools/gen_colab_notebooks.py --check
 
+# The PTX of the math functions beyond 2^32 inputs and of the binary32 core is what the headers compile to,
+# and the record of the runs on a GPU belongs to exactly this PTX.
+.PHONY: ptx64-text ptx64-record
+check: ptx64-text ptx64-record
+
+ptx64-text: | build
+	python3 -B tools/ptx64.py check
+
+ptx64-record:
+	python3 -B tests/cross/ptx64_record.py
+
 .PHONY: test-discover
 check: test-discover
 test-discover: tools/discover.py benchmarks/test_discover.py
