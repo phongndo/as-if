@@ -52,6 +52,10 @@ Each range covers both sessions, three seeds and two link orders. The times are 
 gain is small: `hclust` on the `iris` data 1.09, on `quakes` 1.12 to 1.14, `heatmap` of 500 x 50 and `cmdscale` of 300 x 20 1.03 to 1.05. For 10 rows of 5 columns
 the call costs 1 to 2% more in R's usual build. `canberra`, `minkowski`, and `binary` with missing values keep R's loop and its time, 0.99 to 1.02.
 
+**A small loss that the sessions do not contain.** An audit timed `euclidean` for 8 and 9 rows of 1,000 columns with one missing value. The patch was slower than R there in nearly all
+of its timings, by some microseconds a call, and with 16 rows it gained. This was a screen on a host that others used, and it is not archived. Keeping R's loop for fewer than 16 rows with a missing value
+would probably repair it. That was not tried.
+
 ## What is not new
 
 The package [collapse](https://cran.r-project.org/package=collapse) has the idea in its own function
