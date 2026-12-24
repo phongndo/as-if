@@ -80,7 +80,8 @@ sums along the axis that is contiguous in memory: the last one of a C-ordered ar
 of a Fortran-ordered array. Narrow arrays would lose. At 2 columns most types were slower by rows in
 our screens, by up to a factor of 3.8 against pull request 33591. At 24 columns `timedelta64` still
 lost 7% in arrays of 100 rows. At 32 columns that case lay between a loss of 3% and a gain of 17%,
-and every other type gained at least 20%.
+and most other types gained at least 20%. In one exploratory run of an audit, `maximum` of `float16`
+gained only 4 to 5% at 1,000 rows and 16 to 17% at 100, and a sum of `long double` 15 to 17% at 10 rows.
 
 **With glibc's defaults the gain in a library function can vanish in page faults.**
 `threshold_sauvola` allocates 16 arrays in each call. Depending on what the process did before, glibc
