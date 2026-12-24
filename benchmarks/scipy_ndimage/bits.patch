@@ -1,0 +1,1380 @@
+--- a/scipy/ndimage/_morphology.py
++++ b/scipy/ndimage/_morphology.py
+@@ -28,6 +28,7 @@
+ # NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ # SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
++import functools
+ import warnings
+ import operator
+ 
+@@ -45,8 +46,11 @@
+            'distance_transform_edt']
+ 
+ 
+-def _center_is_true(structure, origin):
++def _center_is_true(structure, origin, reflect):
+     structure = np.asarray(structure)
++    if reflect:
++        structure = structure[tuple([slice(None, None, -1)] * structure.ndim)]
++        origin = [-oo - (1 - ss % 2) for ss, oo in zip(structure.shape, origin)]
+     coor = tuple([oo + ss // 2 for ss, oo in zip(structure.shape,
+                                                  origin)])
+     return bool(structure[coor])
+@@ -213,8 +217,16 @@
+     return output <= connectivity
+ 
+ 
++@functools.lru_cache
++def _default_structure(rank):
++    structure = generate_binary_structure(rank, 1)
++    structure.flags.writeable = False
++    return structure
++
++
+ def _binary_erosion(input, structure, iterations, mask, output,
+-                    border_value, origin, invert, brute_force, axes):
++                    border_value, origin, invert, brute_force, axes,
++                    reflect=False):
+     try:
+         iterations = operator.index(iterations)
+     except TypeError as e:
+@@ -231,7 +243,7 @@
+     axes = _ni_support._check_axes(axes, input.ndim)
+     num_axes = len(axes)
+     if structure is None:
+-        structure = generate_binary_structure(num_axes, 1)
++        structure = _default_structure(num_axes)
+     else:
+         structure = np.asarray(structure, dtype=bool)
+     if ndim > num_axes:
+@@ -250,7 +262,7 @@
+             raise RuntimeError('mask and input must have equal sizes')
+     origin = _ni_support._normalize_sequence(origin, num_axes)
+     origin = _filters._expand_origin(ndim, axes, origin)
+-    cit = _center_is_true(structure, origin)
++    cit = _center_is_true(structure, origin, reflect)
+     if isinstance(output, np.ndarray):
+         if np.iscomplexobj(output):
+             raise TypeError('Complex output type not supported')
+@@ -262,34 +274,12 @@
+         output = bool
+         temp_needed = False
+     output = _ni_support._get_output(output, input)
+-    temp_dtype = output.dtype
+-    if (iterations != 1 and cit and not brute_force and mask is not None
+-            and output.dtype.char in 'fd'):
+-        # binary_erosion2 handles the output as bytes if there is a mask
+-        temp_needed, temp_dtype = True, bool
+     if temp_needed:
+         temp = output
+-        output = _ni_support._get_output(temp_dtype, input)
+-    if iterations == 1:
+-        _nd_image.binary_erosion(input, structure, mask, output,
+-                                 border_value, origin, invert, cit, 0)
+-    elif cit and not brute_force:
+-        changed, coordinate_list = _nd_image.binary_erosion(
+-            input, structure, mask, output,
+-            border_value, origin, invert, cit, 1)
+-        structure = structure[tuple([slice(None, None, -1)] *
+-                                    structure.ndim)]
+-        for ii in range(len(origin)):
+-            origin[ii] = -origin[ii]
+-            if not structure.shape[ii] & 1:
+-                origin[ii] -= 1
+-        if mask is not None:
+-            # binary_erosion2 writes into the mask, so this has to be a copy
+-            mask = (mask != 0).astype(np.int8)
+-        if not structure.flags.contiguous:
+-            structure = structure.copy()
+-        _nd_image.binary_erosion2(output, structure, mask, iterations - 1,
+-                                  origin, invert, coordinate_list)
++        output = _ni_support._get_output(output.dtype, input)
++    if iterations == 1 or (cit and not brute_force):
++        _nd_image.binary_erosion(input, structure, mask, output, border_value,
++                                 origin, invert, reflect, iterations)
+     else:
+         tmp_in = np.empty_like(input, dtype=bool)
+         tmp_out = output
+@@ -297,13 +287,13 @@
+             tmp_in, tmp_out = tmp_out, tmp_in
+         changed = _nd_image.binary_erosion(
+             input, structure, mask, tmp_out,
+-            border_value, origin, invert, cit, 0)
++            border_value, origin, invert, reflect, 1)
+         ii = 1
+         while ii < iterations or (iterations < 1 and changed):
+             tmp_in, tmp_out = tmp_out, tmp_in
+             changed = _nd_image.binary_erosion(
+                 tmp_in, structure, mask, tmp_out,
+-                border_value, origin, invert, cit, 0)
++                border_value, origin, invert, reflect, 1)
+             ii += 1
+     if temp_needed:
+         temp[...] = output
+@@ -534,28 +524,12 @@
+            [ 0.,  0.,  1.,  0.,  0.]])
+ 
+     """
+-    input = np.asarray(input)
+-    axes = _ni_support._check_axes(axes, input.ndim)
+-    if 1 < len(axes) < input.ndim:
+-        # the structure has its dimensions along the axes in ascending order,
+-        # so bring the origin into that order; origin[i] stays with axes[i]
+-        origin = _ni_support._normalize_sequence(origin, len(axes))
+-        axes, origin = zip(*sorted(zip(axes, origin)))
+-    num_axes = len(axes)
+-    if structure is None:
+-        structure = generate_binary_structure(num_axes, 1)
+-    origin = _ni_support._normalize_sequence(origin, num_axes)
+-    structure = np.asarray(structure)
+-    structure = structure[tuple([slice(None, None, -1)] *
+-                                structure.ndim)]
+-    # if the dimensions differ, _binary_erosion raises the error
+-    for ii in range(min(len(origin), structure.ndim)):
+-        origin[ii] = -origin[ii]
+-        if not structure.shape[ii] & 1:
+-            origin[ii] -= 1
+-
+-    return _binary_erosion(input, structure, iterations, mask,
+-                           output, border_value, origin, 1, brute_force, axes)
++    if axes is not None:
++        # _binary_erosion takes negative axes only in a tuple
++        axes = _ni_support._check_axes(axes, np.ndim(input))
++    return _binary_erosion(input, structure, iterations, mask, output,
++                           border_value, origin, 1, brute_force, axes,
++                           reflect=True)
+ 
+ 
+ def binary_opening(input, structure=None, iterations=1, output=None,
+@@ -680,7 +654,7 @@
+     axes = _ni_support._check_axes(axes, input.ndim)
+     num_axes = len(axes)
+     if structure is None:
+-        structure = generate_binary_structure(num_axes, 1)
++        structure = _default_structure(num_axes)
+ 
+     tmp = binary_erosion(input, structure, iterations, mask, None,
+                          border_value, origin, brute_force, axes=axes)
+@@ -833,7 +807,7 @@
+     axes = _ni_support._check_axes(axes, input.ndim)
+     num_axes = len(axes)
+     if structure is None:
+-        structure = generate_binary_structure(num_axes, 1)
++        structure = _default_structure(num_axes)
+ 
+     tmp = binary_dilation(input, structure, iterations, mask, None,
+                           border_value, origin, brute_force, axes=axes)
+--- a/scipy/ndimage/src/nd_image.c
++++ b/scipy/ndimage/src/nd_image.c
+@@ -1236,19 +1236,11 @@
+     return PyErr_Occurred() ? NULL : Py_BuildValue("");
+ }
+ 
+-static void _FreeCoordinateList(PyObject *obj)
+-{
+-    NI_FreeCoordinateList((NI_CoordinateList*)PyCapsule_GetPointer(obj, NULL));
+-}
+-
+ static PyObject *Py_BinaryErosion(PyObject *obj, PyObject *args)
+ {
+     PyArrayObject *input = NULL, *output = NULL, *strct = NULL;
+     PyArrayObject *mask = NULL;
+-    PyObject *cobj = NULL;
+-    int border_value, invert, center_is_true;
+-    int changed = 0, return_coordinates;
+-    NI_CoordinateList *coordinate_list = NULL;
++    int border_value, invert, reflect, iterations, changed = 0;
+     PyArray_Dims origin = {NULL, 0};
+ 
+     if (!PyArg_ParseTuple(args, "O&O&O&O&iO&iii",
+@@ -1258,20 +1250,16 @@
+                           NI_ObjectToOutputArray, &output,
+                           &border_value,
+                           PyArray_IntpConverter, &origin,
+-                          &invert, &center_is_true, &return_coordinates)) {
++                          &invert, &reflect, &iterations)) {
+         goto exit;
+     }
+     if (!_validate_origin(input, origin)) {
+         goto exit;
+     }
+     if (!NI_BinaryErosion(input, strct, mask, output, border_value,
+-                          origin.ptr, invert, center_is_true, &changed,
+-                          return_coordinates ? &coordinate_list : NULL)) {
++                          origin.ptr, invert, reflect, iterations, &changed)) {
+         goto exit;
+     }
+-    if (return_coordinates) {
+-        cobj = PyCapsule_New(coordinate_list, NULL, _FreeCoordinateList);
+-    }
+     PyArray_ResolveWritebackIfCopy(output);
+ 
+ exit:
+@@ -1283,58 +1271,7 @@
+     Py_XDECREF(mask);
+     Py_XDECREF(output);
+     PyDimMem_FREE(origin.ptr);
+-    if (PyErr_Occurred()) {
+-        Py_XDECREF(cobj);
+-        return NULL;
+-    } else {
+-        if (return_coordinates) {
+-            return Py_BuildValue("iN", changed, cobj);
+-        } else {
+-            return Py_BuildValue("i", changed);
+-        }
+-    }
+-}
+-
+-static PyObject *Py_BinaryErosion2(PyObject *obj, PyObject *args)
+-{
+-    PyArrayObject *array = NULL, *strct = NULL, *mask = NULL;
+-    PyObject *cobj = NULL;
+-    int invert, niter;
+-    PyArray_Dims origin = {NULL, 0};
+-
+-    if (!PyArg_ParseTuple(args, "O&O&O&iO&iO",
+-                          NI_ObjectToInputOutputArray, &array,
+-                          NI_ObjectToInputArray, &strct,
+-                          NI_ObjectToOptionalInputArray,
+-                          &mask, &niter,
+-                          PyArray_IntpConverter, &origin,
+-                          &invert, &cobj)) {
+-        goto exit;
+-    }
+-    if (!_validate_origin(array, origin)) {
+-        goto exit;
+-    }
+-    if (PyCapsule_CheckExact(cobj)) {
+-        NI_CoordinateList *cobj_data = PyCapsule_GetPointer(cobj, NULL);
+-        if (!NI_BinaryErosion2(array, strct, mask, niter, origin.ptr, invert,
+-                               &cobj_data)) {
+-            goto exit;
+-        }
+-    }
+-    else {
+-        PyErr_SetString(PyExc_RuntimeError, "cannot convert CObject");
+-        goto exit;
+-    }
+-    PyArray_ResolveWritebackIfCopy(array);
+-exit:
+-    if (PyErr_Occurred()) {
+-        PyArray_DiscardWritebackIfCopy(array);
+-    }
+-    Py_XDECREF(array);
+-    Py_XDECREF(strct);
+-    Py_XDECREF(mask);
+-    PyDimMem_FREE(origin.ptr);
+-    return PyErr_Occurred() ? NULL : Py_BuildValue("");
++    return PyErr_Occurred() ? NULL : Py_BuildValue("i", changed);
+ }
+ 
+ static PyMethodDef methods[] = {
+@@ -1358,7 +1295,6 @@
+     {"distance_transform_op",       (PyCFunction)Py_DistanceTransformOnePass,    METH_VARARGS, NULL},
+     {"euclidean_feature_transform", (PyCFunction)Py_EuclideanFeatureTransform,   METH_VARARGS, NULL},
+     {"binary_erosion",              (PyCFunction)Py_BinaryErosion,               METH_VARARGS, NULL},
+-    {"binary_erosion2",             (PyCFunction)Py_BinaryErosion2,              METH_VARARGS, NULL},
+     {NULL,                          NULL,                                        0,            NULL}
+ };
+ 
+--- a/scipy/ndimage/src/ni_morphology.c
++++ b/scipy/ndimage/src/ni_morphology.c
+@@ -36,8 +36,6 @@
+ #include <limits.h>
+ #include <float.h>
+ 
+-#define LIST_SIZE 100000
+-
+ #define CASE_GET_MASK(_TYPE, _type, _msk_value, _pm) \
+ case _TYPE:                                          \
+     _msk_value = *(_type *)_pm ? 1 : 0;              \
+@@ -87,28 +85,47 @@
+ }                                                                     \
+ break
+ 
+-int NI_BinaryErosion(PyArrayObject* input, PyArrayObject* strct,
+-                PyArrayObject* mask, PyArrayObject* output, int bdr_value,
+-                     npy_intp *origins, int invert, int center_is_true,
+-                     int* changed, NI_CoordinateList **coordinate_list)
++/* One erosion, element by element, for images that are too small for bits */
++static int
++NI_ErodeElements(PyArrayObject* input, PyArrayObject* strct,
++                 PyArrayObject* mask, PyArrayObject* output, int bdr_value,
++                 npy_intp *origins, int invert, int reflect, int* changed)
+ {
+     npy_intp struct_size = 0, *offsets = NULL, size, *oo, jj;
+-    npy_intp ssize, block_size = 0, *current = NULL, border_flag_value;
+-    int kk, _true, _false, msk_value;
++    npy_intp ssize, border_flag_value, center = 0;
++    npy_intp reflected_origins[NPY_MAXDIMS];
++    int kk, _true, _false, msk_value, center_is_true;
+     NI_Iterator ii, io, mi;
+     NI_FilterIterator fi;
+-    npy_bool *ps, out = 0;
++    npy_bool *ps, *reflected = NULL, out = 0;
+     char *pi, *po, *pm = NULL;
+-    NI_CoordinateBlock *block = NULL;
+     NPY_BEGIN_THREADS_DEF;
+ 
+     ps = (npy_bool*)PyArray_DATA(strct);
+     ssize = PyArray_SIZE(strct);
++    if (reflect) {
++        reflected = PyMem_RawMalloc(ssize * sizeof(npy_bool));
++        if (!reflected) {
++            PyErr_NoMemory();
++            goto exit;
++        }
++        for (jj = 0; jj < ssize; jj++)
++            reflected[jj] = ps[ssize - 1 - jj];
++        ps = reflected;
++        for (kk = 0; kk < PyArray_NDIM(strct); kk++)
++            reflected_origins[kk] = -origins[kk] - !(PyArray_DIM(strct, kk) & 1);
++        origins = reflected_origins;
++    }
+     for(jj = 0; jj < ssize; jj++)
+         if (ps[jj]) ++struct_size;
++    for (kk = 0; kk < PyArray_NDIM(strct); kk++) {
++        npy_intp dim = PyArray_DIM(strct, kk);
++        center = center * dim + dim / 2 + origins[kk];
++    }
++    center_is_true = center >= 0 && center < ssize && ps[center];
+     if (mask) {
+         if (!NI_InitPointIterator(mask, &mi))
+-            return 0;
++            goto exit;
+         pm = (void *)PyArray_DATA(mask);
+     }
+     /* calculate the filter offsets: */
+@@ -145,25 +162,6 @@
+         _true = 1;
+         _false = 0;
+     }
+-    if (coordinate_list) {
+-	if(PyArray_NDIM(input) != 0) {
+-            block_size = LIST_SIZE / PyArray_NDIM(input) / sizeof(int);
+-	} else {
+-	    block_size = size;
+-	}
+-        if (block_size < 1)
+-            block_size = 1;
+-        if (block_size > size)
+-            block_size = size;
+-        *coordinate_list = NI_InitCoordinateList(block_size,
+-                                                 PyArray_NDIM(input));
+-        if (NPY_UNLIKELY(!*coordinate_list)) {
+-            NPY_END_THREADS;
+-            PyErr_NoMemory();
+-            goto exit;
+-        }
+-    }
+-
+     /* iterator over the elements: */
+     oo = offsets;
+     *changed = 0;
+@@ -188,7 +186,7 @@
+              default:
+                 NPY_END_THREADS;
+                 PyErr_SetString(PyExc_RuntimeError, "data type not supported");
+-                return 0;
++                goto exit;
+             }
+         }
+         switch (PyArray_TYPE(input)) {
+@@ -270,21 +268,6 @@
+         }
+         if (pchange) {
+             *changed = 1;
+-            if (coordinate_list) {
+-                if (block == NULL ||  block->size == block_size) {
+-                    block = NI_CoordinateListAddBlock(*coordinate_list);
+-                    if (NPY_UNLIKELY(block == NULL)) {
+-                        NPY_END_THREADS;
+-                        PyErr_NoMemory();
+-                        goto exit;
+-                    }
+-                    current = block->coordinates;
+-                }
+-                for (kk = 0; kk < PyArray_NDIM(input); kk++) {
+-                    *current++ = ii.coordinates[kk];
+-                }
+-                block->size++;
+-            }
+         }
+         if (mask) {
+             NI_FILTER_NEXT3(fi, ii, io, mi, oo, pi, po, pm);
+@@ -296,279 +279,616 @@
+  exit:
+     NPY_END_THREADS;
+     PyMem_RawFree(offsets);
+-    if (PyErr_Occurred()) {
+-        if (coordinate_list) {
+-            NI_FreeCoordinateList(*coordinate_list);
+-            *coordinate_list = NULL;
+-        }
+-        return 0;
+-    } else {
+-        return 1;
+-    }
++    PyMem_RawFree(reflected);
++    return PyErr_Occurred() ? 0 : 1;
+ }
+ 
+-#define CASE_ERODE_POINT2(_TYPE, _type, _struct_size, _offsets,               \
+-                          _coordinate_offsets, _pi, _oo, _irank,              \
+-                          _list1, _list2,                                     \
+-                          _current_coors1, _current_coors2,                   \
+-                          _block1, _block2,                                   \
+-                          _bf_value, _true, _false, _mklist)                  \
+-case _TYPE:                                                                   \
+-{                                                                             \
+-    npy_intp _hh, _kk;                                                        \
+-    for (_hh = 0; _hh < _struct_size; _hh++) {                                \
+-        npy_intp _to = _offsets[_oo + _hh];                                   \
+-        if (_to != _bf_value && *(_type *)(_pi + _to) == (_type)_true) {      \
+-            if (_mklist) {                                                    \
+-                npy_intp *_tc = &(_coordinate_offsets[(_oo + _hh) * _irank]); \
+-                if (_block2 == NULL || _block2->size == _list2->block_size) { \
+-                    _block2 = NI_CoordinateListAddBlock(_list2);              \
+-                    if (NPY_UNLIKELY(_block2 == NULL)) {                      \
+-                        NPY_END_THREADS;                                      \
+-                        PyErr_NoMemory();                                     \
+-                        goto exit;                                            \
+-                    }                                                         \
+-                    _current_coors2 = _block2->coordinates;                   \
+-                }                                                             \
+-                for (_kk = 0; _kk < _irank; _kk++) {                          \
+-                    *_current_coors2++ = _current_coors1[_kk] + _tc[_kk];     \
+-                }                                                             \
+-                _block2->size++;                                              \
+-            }                                                                 \
+-            *(_type *)(_pi + _to) = _false;                                   \
+-        }                                                                     \
+-    }                                                                         \
+-}                                                                             \
+-break
+-
+-int NI_BinaryErosion2(PyArrayObject* array, PyArrayObject* strct,
+-                      PyArrayObject* mask, int niter, npy_intp *origins,
+-                                            int invert, NI_CoordinateList **iclist)
+-{
+-    npy_intp struct_size = 0, *offsets = NULL, oo, jj, ssize;
+-    npy_intp *coordinate_offsets = NULL, size = 0;
+-    npy_intp *current_coordinates1 = NULL, *current_coordinates2 = NULL;
+-    npy_intp border_flag_value, current = 0;
+-    int _true, _false;
+-    NI_Iterator ii, mi;
+-    NI_FilterIterator fi, ci;
+-    npy_bool *ps;
+-    char *pi, *ibase, *pm = NULL;
+-    NI_CoordinateBlock *block1 = NULL, *block2 = NULL;
+-    NI_CoordinateList *list1 = NULL, *list2 = NULL;
+-    NPY_BEGIN_THREADS_DEF;
++/*
++ * Binary erosion on packed bits.
++ *
++ * The image is copied into one long string of bits, one for each element.
++ * Along each axis it is padded with the value of the border, by as much as the
++ * structure can reach over the edge. Then an element of the structure is a
++ * single distance in the string, in any number of dimensions, and the erosion
++ * is the AND of copies of the string that are shifted by these distances. A
++ * dilation is the erosion of the inverted image.
++ *
++ * A word of the string is a number: bit i of word w is element 64 * w + i.
++ */
++
++typedef struct {
++    int rank;                       /* without the axes of length 1 */
++    int axes[NPY_MAXDIMS];          /* a line runs along the last one */
++    npy_intp shape[NPY_MAXDIMS];
++    npy_int64 strides[NPY_MAXDIMS]; /* in bits, with the padding */
++    npy_int64 start;                /* the position of the first element */
++    npy_intp first, last, words;    /* words with elements, and all of them */
++} NI_BitImage;
++
++/* Elements of the structure at consecutive distances, at most 64 of them */
++typedef struct {
++    int length;
++    npy_int64 distance;
++} NI_BitRun;
++
++#define NI_ABS(_x) ((_x) < 0 ? -(_x) : (_x))
++
++/* The word that begins at a position of the string */
++#define NI_BITS_AT(_bits, _word, _shift) \
++    ((_bits)[_word] >> (_shift) | (_bits)[(_word) + 1] << 1 << (63 - (_shift)))
++
++/* Up to 64 elements of an array to and from bytes that are 0 or 1 */
++#define NI_TRUTH_FUNCTIONS(_name, _type)                                    \
++static void                                                                 \
++NI_Load##_name(char *pa, npy_intp stride, char *truth, int size)            \
++{                                                                           \
++    int ii;                                                                 \
++    if (stride == (npy_intp)sizeof(_type)) {                                \
++        for (ii = 0; ii < size; ii++)                                       \
++            truth[ii] = ((_type *)pa)[ii] != 0;                             \
++    } else {                                                                \
++        for (ii = 0; ii < size; ii++)                                       \
++            truth[ii] = *(_type *)(pa + ii * stride) != 0;                  \
++    }                                                                       \
++}                                                                           \
++static void                                                                 \
++NI_Store##_name(char *pa, npy_intp stride, char *truth, int size)           \
++{                                                                           \
++    int ii;                                                                 \
++    if (stride == (npy_intp)sizeof(_type)) {                                \
++        for (ii = 0; ii < size; ii++)                                       \
++            ((_type *)pa)[ii] = (_type)truth[ii];                           \
++    } else {                                                                \
++        for (ii = 0; ii < size; ii++)                                       \
++            *(_type *)(pa + ii * stride) = (_type)truth[ii];                \
++    }                                                                       \
++}
+ 
+-    ps = (npy_bool*)PyArray_DATA(strct);
+-    ssize = PyArray_SIZE(strct);
+-    for(jj = 0; jj < ssize; jj++)
+-        if (ps[jj]) ++struct_size;
++NI_TRUTH_FUNCTIONS(Bool, npy_bool)
++NI_TRUTH_FUNCTIONS(Byte, npy_byte)
++NI_TRUTH_FUNCTIONS(UByte, npy_ubyte)
++NI_TRUTH_FUNCTIONS(Short, npy_short)
++NI_TRUTH_FUNCTIONS(UShort, npy_ushort)
++NI_TRUTH_FUNCTIONS(Int, npy_int)
++NI_TRUTH_FUNCTIONS(UInt, npy_uint)
++NI_TRUTH_FUNCTIONS(Long, npy_long)
++NI_TRUTH_FUNCTIONS(ULong, npy_ulong)
++NI_TRUTH_FUNCTIONS(LongLong, npy_longlong)
++NI_TRUTH_FUNCTIONS(ULongLong, npy_ulonglong)
++NI_TRUTH_FUNCTIONS(Float, npy_float)
++NI_TRUTH_FUNCTIONS(Double, npy_double)
++
++typedef void (*NI_TruthFunction)(char *, npy_intp, char *, int);
++
++#define NI_CASE_TRUTH(_TYPE, _name) \
++case _TYPE:                         \
++    return store ? NI_Store##_name : NI_Load##_name
+ 
+-    /* calculate the filter offsets: */
+-    if (!NI_InitFilterOffsets(array, ps, PyArray_DIMS(strct), origins,
+-                              NI_EXTEND_CONSTANT, &offsets,
+-                              &border_flag_value, &coordinate_offsets)) {
+-        goto exit;
++static NI_TruthFunction
++NI_GetTruthFunction(int type, int store)
++{
++    switch (type) {
++        NI_CASE_TRUTH(NPY_BOOL, Bool);
++        NI_CASE_TRUTH(NPY_BYTE, Byte);
++        NI_CASE_TRUTH(NPY_UBYTE, UByte);
++        NI_CASE_TRUTH(NPY_SHORT, Short);
++        NI_CASE_TRUTH(NPY_USHORT, UShort);
++        NI_CASE_TRUTH(NPY_INT, Int);
++        NI_CASE_TRUTH(NPY_UINT, UInt);
++        NI_CASE_TRUTH(NPY_LONG, Long);
++        NI_CASE_TRUTH(NPY_ULONG, ULong);
++        NI_CASE_TRUTH(NPY_LONGLONG, LongLong);
++        NI_CASE_TRUTH(NPY_ULONGLONG, ULongLong);
++        NI_CASE_TRUTH(NPY_FLOAT, Float);
++        NI_CASE_TRUTH(NPY_DOUBLE, Double);
++        default:
++            return NULL;
+     }
++}
+ 
+-    /* initialize input element iterator: */
+-    if (!NI_InitPointIterator(array, &ii))
+-        goto exit;
++/* Packing 8 bytes at a time takes them as a number with the first byte in its
++   lowest bits. Machines with another byte order take single bytes. */
++#ifndef NI_PACK_BY_WORDS
++#define NI_PACK_BY_WORDS (NPY_BYTE_ORDER == NPY_LITTLE_ENDIAN)
++#endif
++
++#if NI_PACK_BY_WORDS
++
++/* Swap bit 8 * i + j with bit 8 * j + i, for all i and j */
++static npy_uint64
++NI_TransposeBits(npy_uint64 xx)
++{
++    npy_uint64 yy = (xx ^ xx >> 7) & 0x00aa00aa00aa00aau;
++    xx ^= yy ^ yy << 7;
++    yy = (xx ^ xx >> 14) & 0x0000cccc0000ccccu;
++    xx ^= yy ^ yy << 14;
++    yy = (xx ^ xx >> 28) & 0x00000000f0f0f0f0u;
++    return xx ^ yy ^ yy << 28;
++}
+ 
+-    /* initialize filter iterator: */
+-    if (!NI_InitFilterIterator(PyArray_NDIM(array), PyArray_DIMS(strct),
+-                               struct_size, PyArray_DIMS(array), origins,
+-                               &fi)) {
+-        goto exit;
+-    }
+-    if (!NI_InitFilterIterator(PyArray_NDIM(array), PyArray_DIMS(strct),
+-                               struct_size * PyArray_NDIM(array),
+-                               PyArray_DIMS(array), origins, &ci)) {
+-        goto exit;
++/* 64 bytes as the bits of a word, 1 for each byte that is not 0 */
++static npy_uint64
++NI_PackBytes(const char *bytes)
++{
++    const npy_uint64 low = 0x7f7f7f7f7f7f7f7fu;
++    npy_uint64 bits = 0, xx;
++    int ii;
++
++    for (ii = 0; ii < 64; ii += 8) {
++        memcpy(&xx, bytes + ii, 8);
++        /* the highest bit of each byte that is not 0 */
++        xx = (((xx & low) + low) | xx) & ~low;
++        bits = bits >> 1 | xx;
+     }
++    return NI_TransposeBits(bits);
++}
+ 
+-    /* get data pointers and size: */
+-    ibase = pi = (void *)PyArray_DATA(array);
++/* The bits of a word as 64 bytes that are 0 or 1 */
++static void
++NI_UnpackBytes(npy_uint64 bits, char *bytes)
++{
++    npy_uint64 xx;
++    int ii;
+ 
+-    if (invert) {
+-        _true = 0;
+-        _false = 1;
+-    } else {
+-        _true = 1;
+-        _false = 0;
++    bits = NI_TransposeBits(bits);
++    for (ii = 0; ii < 64; ii += 8) {
++        xx = bits >> (ii >> 3) & 0x0101010101010101u;
++        memcpy(bytes + ii, &xx, 8);
+     }
++}
+ 
+-    if (mask) {
+-        /* iterator, data pointer and type of mask array: */
+-        if (!NI_InitPointIterator(mask, &mi))
+-            return 0;
+-        pm = (void *)PyArray_DATA(mask);
++#else
++
++static npy_uint64
++NI_PackBytes(const char *bytes)
++{
++    npy_uint64 bits = 0;
++    int ii;
+ 
+-        size = PyArray_SIZE(array);
++    for (ii = 0; ii < 64; ii++)
++        bits |= (npy_uint64)(bytes[ii] != 0) << ii;
++    return bits;
++}
+ 
+-        for(jj = 0; jj < size; jj++) {
+-            if (*(npy_int8*)pm) {
+-                *(npy_int8*)pm = -1;
++static void
++NI_UnpackBytes(npy_uint64 bits, char *bytes)
++{
++    int ii;
++
++    for (ii = 0; ii < 64; ii++)
++        bytes[ii] = (char)(bits >> ii & 1);
++}
++
++#endif
++
++/* Copy between an array and its bits, all inverted if flip is ~0. Loading
++   expects equal bits, all 0 or all 1 as in fill, where the elements go.
++   Without an array all elements are true. */
++static void
++NI_CopyBits(PyArrayObject *array, const NI_BitImage *image, npy_uint64 *bits,
++            npy_uint64 flip, npy_uint64 fill, int store)
++{
++    npy_intp index[NPY_MAXDIMS] = {0}, strides[NPY_MAXDIMS] = {0}, jj;
++    npy_intp length = image->shape[image->rank - 1], stride = 0;
++    npy_int64 line = image->start;
++    char truth[64] = {0};
++    char *pa = NULL;
++    NI_TruthFunction convert = NULL;
++    int ii, last = image->rank - 1;
++
++    if (array) {
++        int type = PyArray_TYPE(array);
++        pa = (char *)PyArray_DATA(array);
++        if (PyArray_NDIM(array)) {
++            for (ii = 0; ii <= last; ii++)
++                strides[ii] = PyArray_STRIDES(array)[image->axes[ii]];
++        }
++        stride = strides[last];
++        /* bytes next to each other need no conversion */
++        if (stride != 1 || (type != NPY_BOOL && type != NPY_BYTE &&
++                            type != NPY_UBYTE))
++            convert = NI_GetTruthFunction(type, store);
++    }
++    for (;;) {
++        for (jj = 0; jj < length; jj += 64) {
++            npy_intp word = (npy_intp)((line + jj) >> 6);
++            int shift = (int)((line + jj) & 63);
++            int size = length - jj < 64 ? (int)(length - jj) : 64;
++            char *pp = pa + jj * stride;
++            npy_uint64 xx = ~(npy_uint64)0;
++            if (store) {
++                xx = NI_BITS_AT(bits, word, shift) ^ flip;
++                if (convert == NULL && size == 64) {
++                    NI_UnpackBytes(xx, pp);
++                } else {
++                    NI_UnpackBytes(xx, truth);
++                    if (convert)
++                        convert(pp, stride, truth, size);
++                    else
++                        memcpy(pp, truth, size);
++                }
+             } else {
+-                *(npy_int8*)pm = (npy_int8)*(npy_bool*)pi;
+-                *(npy_bool*)pi = _false;
++                if (array && convert == NULL && size == 64) {
++                    xx = NI_PackBytes(pp);
++                } else if (array) {
++                    if (convert)
++                        convert(pp, stride, truth, size);
++                    else
++                        memcpy(truth, pp, size);
++                    xx = NI_PackBytes(truth);
++                }
++                xx = (xx ^ flip ^ fill) & ~(npy_uint64)0 >> (64 - size);
++                bits[word] ^= xx << shift;
++                bits[word + 1] ^= xx >> 1 >> (63 - shift);
+             }
+-            NI_ITERATOR_NEXT2(ii, mi,  pi, pm)
+         }
+-        NI_ITERATOR_RESET(ii)
+-        pi = (void *)PyArray_DATA(array);
++        /* the next line */
++        for (ii = last - 1; ii >= 0; ii--) {
++            pa += strides[ii];
++            line += image->strides[ii];
++            if (++index[ii] < image->shape[ii])
++                break;
++            pa -= strides[ii] * index[ii];
++            line -= image->strides[ii] * index[ii];
++            index[ii] = 0;
++        }
++        if (ii < 0)
++            break;
+     }
++}
+ 
+-    list1 = NI_InitCoordinateList((*iclist)->block_size, (*iclist)->rank);
+-    list2 = NI_InitCoordinateList((*iclist)->block_size, (*iclist)->rank);
+-    if (!list1 || !list2) {
+-        PyErr_NoMemory();
+-        goto exit;
+-    }
+-    if (NI_CoordinateListStealBlocks(list2, *iclist))
+-        goto exit;
++static int
++NI_CompareBitRuns(const void *run1, const void *run2)
++{
++    const NI_BitRun *r1 = run1, *r2 = run2;
++    if (r1->length != r2->length)
++        return r1->length < r2->length ? -1 : 1;
++    return (r1->distance > r2->distance) - (r1->distance < r2->distance);
++}
+ 
+-    NPY_BEGIN_THREADS;
++/* The elements mostly come in this order already. */
++static void
++NI_SortBitRuns(NI_BitRun *runs, npy_intp size)
++{
++    npy_intp jj;
++    for (jj = 1; jj < size; jj++) {
++        if (NI_CompareBitRuns(runs + jj - 1, runs + jj) > 0) {
++            qsort(runs, size, sizeof(NI_BitRun), NI_CompareBitRuns);
++            return;
++        }
++    }
++}
+ 
+-    block2 = list2->blocks;
+-    jj = 0;
+-    while(block1 || block2) {
+-        int mklist = 1;
+-        if (!block1) {
+-            if (niter <= 0 || jj < niter) {
+-                NPY_END_THREADS;
+-                if (NI_CoordinateListStealBlocks(list1, list2))
+-                    goto exit;
+-                NPY_BEGIN_THREADS;
+-                block1 = list1->blocks;
+-                block2 = NULL;
+-                current_coordinates1 = block1->coordinates;
+-                current = 0;
+-                ++jj;
+-                mklist = niter <= 0 || jj < niter;
+-            } else {
++/* Lay out the string of bits for an array, and find the distances in it of the
++   true elements of a structure, as runs that are sorted by length. outside
++   tells if there are elements that never lie on the image. reflect uses the
++   structure mirrored at its centre. */
++static int
++NI_InitBitImage(PyArrayObject *input, PyArrayObject *strct, npy_intp *origins,
++                int reflect, NI_BitImage *image, NI_BitRun **runs,
++                npy_intp *run_count, int *outside)
++{
++    const npy_bool *ps = (npy_bool *)PyArray_DATA(strct);
++    npy_intp ssize = PyArray_SIZE(strct), reach[NPY_MAXDIMS], jj;
++    npy_intp index[NPY_MAXDIMS], count = 0;
++    npy_int64 bits = 1, distances[NPY_MAXDIMS] = {0}, margin = 0, end = 0;
++    int ndim = PyArray_NDIM(input), ii, kk, pass;
++    NI_BitRun *run = NULL;
++
++    /* the axes in the order of the memory */
++    image->rank = 0;
++    for (ii = 0; ii < ndim; ii++) {
++        npy_intp stride = NI_ABS(PyArray_STRIDES(input)[ii]);
++        if (PyArray_DIMS(input)[ii] == 1)
++            continue;
++        for (kk = image->rank++; kk > 0; kk--) {
++            int axis = image->axes[kk - 1];
++            if (NI_ABS(PyArray_STRIDES(input)[axis]) >= stride)
+                 break;
++            image->axes[kk] = axis;
++        }
++        image->axes[kk] = ii;
++    }
++    if (image->rank == 0) {
++        image->axes[0] = 0;
++        image->rank = 1;
++    }
++    /* Lines of few elements are slow. The last axis becomes the fastest one
++       with 16 elements, or else the longest. */
++    for (ii = kk = image->rank - 1; ii >= 0; ii--) {
++        npy_intp size = ndim ? PyArray_DIMS(input)[image->axes[ii]] : 1;
++        if (size > (ndim ? PyArray_DIMS(input)[image->axes[kk]] : 1))
++            kk = ii;
++        if (size >= 16)
++            break;
++    }
++    ii = image->axes[kk];
++    for (; kk < image->rank - 1; kk++)
++        image->axes[kk] = image->axes[kk + 1];
++    image->axes[kk] = ii;
++
++    *outside = 0;
++    for (ii = 0; ii < ndim; ii++)
++        reach[ii] = 0;
++    for (pass = 0; pass < 2; pass++) {
++        for (ii = 0; ii < ndim; ii++)
++            index[ii] = -(PyArray_DIMS(strct)[ii] / 2 + origins[ii]);
++        for (jj = 0; jj < ssize; jj++) {
++            if (ps[jj]) {
++                npy_int64 distance = 0;
++                for (ii = 0; ii < ndim; ii++) {
++                    if (NI_ABS(index[ii]) >= PyArray_DIMS(input)[ii])
++                        break;
++                    distance += index[ii] * distances[ii];
++                }
++                if (ii < ndim) {
++                    *outside = 1;
++                } else if (pass) {
++                    (*runs)[count].length = 1;
++                    (*runs)[count++].distance = reflect ? -distance : distance;
++                } else {
++                    ++count;
++                    for (ii = 0; ii < ndim; ii++) {
++                        npy_intp size = NI_ABS(index[ii]);
++                        if (reach[ii] < size)
++                            reach[ii] = size;
++                    }
++                }
++            }
++            for (ii = ndim - 1; ii >= 0; ii--) {
++                npy_intp start = -(PyArray_DIMS(strct)[ii] / 2 + origins[ii]);
++                if (++index[ii] < start + PyArray_DIMS(strct)[ii])
++                    break;
++                index[ii] = start;
+             }
+         }
+-        NI_ITERATOR_GOTO(ii, current_coordinates1, ibase, pi);
+-        NI_FILTER_GOTO(fi, ii, 0, oo);
++        if (pass)
++            break;
+ 
+-        switch (PyArray_TYPE(array)) {
+-            CASE_ERODE_POINT2(NPY_BOOL, npy_bool,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_UBYTE, npy_ubyte,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_USHORT, npy_ushort,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_UINT, npy_uint,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_ULONG, npy_ulong,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_ULONGLONG, npy_ulonglong,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_BYTE, npy_byte,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_SHORT, npy_short,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_INT, npy_int,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_LONG, npy_long,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_LONGLONG, npy_longlong,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_FLOAT, npy_float,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-            CASE_ERODE_POINT2(NPY_DOUBLE, npy_double,
+-                              struct_size, offsets, coordinate_offsets,
+-                              pi, oo, PyArray_NDIM(array), list1, list2,
+-                              current_coordinates1, current_coordinates2,
+-                              block1, block2, border_flag_value,
+-                              _true, _false, mklist);
+-        default:
+-            NPY_END_THREADS;
+-            PyErr_SetString(PyExc_RuntimeError, "data type not supported");
+-            goto exit;
++        for (kk = image->rank - 1; kk >= 0; kk--) {
++            int axis = image->axes[kk];
++            npy_intp size = ndim ? PyArray_DIMS(input)[axis] : 1;
++            npy_intp pad = ndim ? reach[axis] : 0;
++            image->shape[kk] = size;
++            image->strides[kk] = distances[axis] = bits;
++            margin += pad * bits;
++            end += (size - 1) * bits;
++            if (bits > NPY_MAX_INTP / 8 / (size + pad)) {
++                PyErr_NoMemory();
++                return 0;
++            }
++            bits *= size + pad;
+         }
++        image->start = 64 * (margin / 64 + 3);
++        image->first = (npy_intp)(image->start / 64);
++        image->last = (npy_intp)((image->start + end) / 64);
++        image->words = (npy_intp)((image->start + end + margin) / 64 + 4);
+ 
+-        ++current;
+-        if (current == block1->size) {
+-            block1 = NI_CoordinateListDeleteBlock(list1);
+-            if (block1) {
+-                current_coordinates1 = block1->coordinates;
+-                current = 0;
+-            }
++        *runs = PyMem_RawMalloc((count + 1) * sizeof(NI_BitRun));
++        if (!*runs) {
++            PyErr_NoMemory();
++            return 0;
+         }
+-        else {
+-            current_coordinates1 += PyArray_NDIM(array);
++        count = 0;
++    }
++
++    /* join the elements to runs of at most 64 */
++    NI_SortBitRuns(*runs, count);
++    *run_count = 0;
++    for (jj = 0; jj < count; jj++) {
++        npy_int64 distance = (*runs)[jj].distance;
++        if (jj > 0 && run->length < 64 &&
++                run->distance + run->length == distance) {
++            ++run->length;
++        } else {
++            run = *runs + (*run_count)++;
++            run->length = 1;
++            run->distance = distance;
+         }
+     }
++    NI_SortBitRuns(*runs, *run_count);
++    return 1;
++}
+ 
+-    if (mask) {
+-        NI_ITERATOR_RESET(ii)
+-        NI_ITERATOR_RESET(mi)
+-        pi = (void *)PyArray_DATA(array);
+-        pm = (void *)PyArray_DATA(mask);
+-        for(jj = 0; jj < size; jj++) {
+-            int value = *(npy_int8*)pm;
+-            if (value >= 0)
+-                *(npy_bool*)pi = value;
+-            NI_ITERATOR_NEXT2(ii, mi,  pi, pm)
++/* The erosion of all words: the AND over the structure of shifted copies */
++static void
++NI_ErodeBits(const NI_BitImage *image, const NI_BitRun *runs,
++             npy_intp run_count, const npy_uint64 *bits, npy_uint64 *temp,
++             npy_uint64 *result)
++{
++    npy_intp first = image->first, last = image->last, words = image->words;
++    npy_intp jj, word;
++    int length = 1;
++
++    for (word = 0; word < words; word++)
++        result[word] = ~(npy_uint64)0;
++    for (jj = 0; jj < run_count; jj++) {
++        npy_intp offset = (npy_intp)(runs[jj].distance >> 6);
++        int shift = (int)(runs[jj].distance & 63);
++        const npy_uint64 *from;
++
++        /* temp has the AND of length consecutive bits, for runs that long */
++        if (length == 1 && runs[jj].length > 1)
++            memcpy(temp, bits, words * sizeof(npy_uint64));
++        while (length < runs[jj].length) {
++            int step = runs[jj].length - length;
++            step = step < length ? step : length;
++            for (word = 0; word < words - 1; word++)
++                temp[word] &= temp[word] >> step |
++                              temp[word + 1] << (64 - step);
++            length += step;
++        }
++        from = length > 1 ? temp : bits;
++        for (word = first; word <= last; word++)
++            result[word] &= NI_BITS_AT(from, word + offset, shift);
++    }
++}
++
++/* Go on with an erosion that changes only true elements to false. changes has
++   the elements that just became false. Only words next to such an element can
++   change in the next iteration, so these are kept in a list. */
++static void
++NI_IterateBits(const NI_BitImage *image, const NI_BitRun *runs,
++               npy_intp run_count, npy_uint64 *bits, const npy_uint64 *mask,
++               npy_uint64 *changes, npy_uint64 *next_changes, npy_intp *list,
++               npy_intp *next_list, int iterations)
++{
++    npy_intp size = 0, jj, kk, word, round;
++    int up = 0, down = 0;
++
++    /* Until nothing changes the order does not matter, so a change may run
++       through its whole word, if the structure has the next element. */
++    if (iterations < 1) {
++        for (jj = 0; jj < run_count; jj++) {
++            npy_int64 distance = runs[jj].distance;
++            up |= distance <= -1 && -1 < distance + runs[jj].length;
++            down |= distance <= 1 && 1 < distance + runs[jj].length;
++        }
++    }
++    for (word = 0; word < image->words; word++) {
++        next_changes[word] = 0;
++        if (changes[word])
++            list[size++] = word;
++    }
++    for (round = 1; size > 0 && (iterations < 1 || round < iterations);
++             round++) {
++        npy_intp next_size = 0, *swap_list = list;
++        npy_uint64 *swap_changes = changes;
++
++        for (jj = 0; jj < size; jj++) {
++            npy_uint64 high = changes[list[jj]], low = 0;
++            int length = 1;
++
++            changes[list[jj]] = 0;
++            for (kk = 0; kk < run_count; kk++) {
++                int shift = (int)(runs[kk].distance & 63), part;
++                npy_uint64 parts[3];
++
++                /* the changes, spread down over length elements */
++                while (length < runs[kk].length) {
++                    int step = runs[kk].length - length;
++                    step = step < length ? step : length;
++                    low |= low >> step | high << (64 - step);
++                    high |= high >> step;
++                    length += step;
++                }
++                parts[0] = low << 1 << (63 - shift);
++                parts[1] = low >> shift | high << 1 << (63 - shift);
++                parts[2] = high >> shift;
++                word = list[jj] - (npy_intp)(runs[kk].distance >> 6) - 2;
++                for (part = 0; part < 3; part++, word++) {
++                    npy_uint64 live, xx;
++                    if (!parts[part])
++                        continue;
++                    live = bits[word] & mask[word];
++                    xx = parts[part] & live;
++                    if (!xx)
++                        continue;
++                    if (up)     /* a carry runs up to the next gap */
++                        xx |= ((live + xx) ^ live) & live;
++                    if (down && (xx >> 1 & live & ~xx)) {
++                        npy_uint64 open = live;
++                        int step;
++                        for (step = 1; step < 64; step *= 2) {
++                            xx |= xx >> step & open;
++                            open &= open >> step;
++                        }
++                    }
++                    bits[word] ^= xx;
++                    if (!next_changes[word])
++                        next_list[next_size++] = word;
++                    next_changes[word] |= xx;
++                }
++            }
+         }
++        size = next_size;
++        list = next_list;
++        next_list = swap_list;
++        changes = next_changes;
++        next_changes = swap_changes;
+     }
++}
+ 
+- exit:
++/* Below this number of elements the setup for bits costs more than it saves. */
++#ifndef NI_FEWEST_ELEMENTS
++#define NI_FEWEST_ELEMENTS 64
++#endif
++
++int NI_BinaryErosion(PyArrayObject* input, PyArrayObject* strct,
++                     PyArrayObject* mask, PyArrayObject* output, int bdr_value,
++                     npy_intp *origins, int invert, int reflect,
++                     int iterations, int *changed)
++{
++    NI_BitImage image;
++    NI_BitRun *runs = NULL;
++    npy_intp run_count, words, word, *lists = NULL;
++    npy_uint64 *bits = NULL, *temp, *result, *msk;
++    npy_uint64 flip = invert ? ~(npy_uint64)0 : 0, any = 0;
++    npy_uint64 border = !bdr_value == !invert ? 0 : ~(npy_uint64)0;
++    int outside;
++    NPY_BEGIN_THREADS_DEF;
++
++    if (iterations == 1 && PyArray_SIZE(input) < NI_FEWEST_ELEMENTS)
++        return NI_ErodeElements(input, strct, mask, output, bdr_value,
++                                origins, invert, reflect, changed);
++
++    *changed = 0;
++    if (PyArray_SIZE(input) == 0)
++        return 1;
++    /* the types from bool to double, without half and long double */
++    if (PyArray_TYPE(input) < 0 || PyArray_TYPE(input) > NPY_DOUBLE ||
++            PyArray_TYPE(output) < 0 || PyArray_TYPE(output) > NPY_DOUBLE ||
++            (mask && (PyArray_TYPE(mask) < 0 ||
++                      PyArray_TYPE(mask) > NPY_DOUBLE))) {
++        PyErr_SetString(PyExc_RuntimeError, "data type not supported");
++        return 0;
++    }
++    if (!NI_InitBitImage(input, strct, origins, reflect, &image, &runs,
++                         &run_count, &outside))
++        goto exit;
++    words = image.words;
++    bits = PyMem_RawMalloc(4 * words * sizeof(npy_uint64));
++    if (iterations != 1)
++        lists = PyMem_RawMalloc(2 * words * sizeof(npy_intp));
++    if (!bits || (iterations != 1 && !lists)) {
++        PyErr_NoMemory();
++        goto exit;
++    }
++    temp = bits + words;
++    result = temp + words;
++    msk = result + words;
++
++    NPY_BEGIN_THREADS;
++    for (word = 0; word < words; word++) {
++        bits[word] = border;
++        msk[word] = 0;
++    }
++    NI_CopyBits(input, &image, bits, flip, border, 0);
++    NI_CopyBits(mask, &image, msk, 0, 0, 0);
++
++    if (outside && !border) {
++        for (word = 0; word < words; word++)
++            result[word] = 0;
++    } else {
++        NI_ErodeBits(&image, runs, run_count, bits, temp, result);
++    }
++    /* result becomes the elements that change, none of them in the padding */
++    for (word = 0; word < words; word++) {
++        result[word] = (result[word] ^ bits[word]) & msk[word];
++        bits[word] ^= result[word];
++        any |= result[word];
++    }
++    *changed = any != 0;
++    if (any && iterations != 1)
++        NI_IterateBits(&image, runs, run_count, bits, msk, result, temp, lists,
++                       lists + words, iterations);
++    NI_CopyBits(output, &image, bits, flip, 0, 1);
+     NPY_END_THREADS;
+-    PyMem_RawFree(offsets);
+-    PyMem_RawFree(coordinate_offsets);
+-    NI_FreeCoordinateList(list1);
+-    NI_FreeCoordinateList(list2);
++
++ exit:
++    PyMem_RawFree(runs);
++    PyMem_RawFree(bits);
++    PyMem_RawFree(lists);
+     return PyErr_Occurred() ? 0 : 1;
+ }
+ 
+--- a/scipy/ndimage/src/ni_morphology.h
++++ b/scipy/ndimage/src/ni_morphology.h
+@@ -33,9 +33,8 @@
+ #define NI_MORPHOLOGY_H
+ 
+ int NI_BinaryErosion(PyArrayObject*, PyArrayObject*, PyArrayObject*,
+-         PyArrayObject*, int, npy_intp*, int, int, int*, NI_CoordinateList**);
+-int NI_BinaryErosion2(PyArrayObject*, PyArrayObject*, PyArrayObject*,
+-                      int, npy_intp*, int, NI_CoordinateList**);
++                     PyArrayObject*, int, npy_intp*, int, int, int,
++                     int*);
+ int NI_DistanceTransformBruteForce(PyArrayObject*, int, PyArrayObject*,
+                                                                      PyArrayObject*, PyArrayObject*);
+ int NI_DistanceTransformOnePass(PyArrayObject*, PyArrayObject *,
+--- a/scipy/ndimage/src/ni_support.c
++++ b/scipy/ndimage/src/ni_support.c
+@@ -744,78 +744,3 @@
+         return 1;
+     }
+ }
+-
+-NI_CoordinateList* NI_InitCoordinateList(int size, int rank)
+-{
+-    NI_CoordinateList *list = PyMem_RawMalloc(sizeof(NI_CoordinateList));
+-    if (!list) {
+-        return NULL;
+-    }
+-    list->block_size = size;
+-    list->rank = rank;
+-    list->blocks = NULL;
+-    return list;
+-}
+-
+-int NI_CoordinateListStealBlocks(NI_CoordinateList *list1,
+-                                                                 NI_CoordinateList *list2)
+-{
+-    if (list1->block_size != list2->block_size ||
+-            list1->rank != list2->rank) {
+-        PyErr_SetString(PyExc_RuntimeError, "coordinate lists not compatible");
+-        return 1;
+-    }
+-    if (list1->blocks) {
+-        PyErr_SetString(PyExc_RuntimeError, "first is list not empty");
+-        return 1;
+-    }
+-    list1->blocks = list2->blocks;
+-    list2->blocks = NULL;
+-    return 0;
+-}
+-
+-NI_CoordinateBlock* NI_CoordinateListAddBlock(NI_CoordinateList *list)
+-{
+-    NI_CoordinateBlock* block = NULL;
+-    block = PyMem_RawMalloc(sizeof(NI_CoordinateBlock));
+-    if (!block) {
+-        return NULL;
+-    }
+-    block->coordinates = PyMem_RawMalloc((size_t)list->block_size * list->rank
+-                                * sizeof(npy_intp));
+-    if (!block->coordinates) {
+-        PyMem_RawFree(block);
+-        return NULL;
+-    }
+-    block->next = list->blocks;
+-    list->blocks = block;
+-    block->size = 0;
+-
+-    return block;
+-}
+-
+-NI_CoordinateBlock* NI_CoordinateListDeleteBlock(NI_CoordinateList *list)
+-{
+-    NI_CoordinateBlock* block = list->blocks;
+-    if (block) {
+-        list->blocks = block->next;
+-        PyMem_RawFree(block->coordinates);
+-        PyMem_RawFree(block);
+-    }
+-    return list->blocks;
+-}
+-
+-void NI_FreeCoordinateList(NI_CoordinateList *list)
+-{
+-    if (list) {
+-        NI_CoordinateBlock *block = list->blocks;
+-        while (block) {
+-            NI_CoordinateBlock *tmp = block;
+-            block = block->next;
+-            PyMem_RawFree(tmp->coordinates);
+-            PyMem_RawFree(tmp);
+-        }
+-        list->blocks = NULL;
+-        PyMem_RawFree(list);
+-    }
+-}
+--- a/scipy/ndimage/src/ni_support.h
++++ b/scipy/ndimage/src/ni_support.h
+@@ -314,21 +314,4 @@
+     }                                                          \
+ }
+ 
+-typedef struct {
+-    npy_intp *coordinates;
+-        int size;
+-        void *next;
+-} NI_CoordinateBlock;
+-
+-typedef struct {
+-        int block_size, rank;
+-        void *blocks;
+-} NI_CoordinateList;
+-
+-NI_CoordinateList* NI_InitCoordinateList(int, int);
+-int NI_CoordinateListStealBlocks(NI_CoordinateList*, NI_CoordinateList*);
+-NI_CoordinateBlock* NI_CoordinateListAddBlock(NI_CoordinateList*);
+-NI_CoordinateBlock* NI_CoordinateListDeleteBlock(NI_CoordinateList*);
+-void NI_FreeCoordinateList(NI_CoordinateList*);
+-
+ #endif

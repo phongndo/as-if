@@ -1,0 +1,113 @@
+--- a/scipy/ndimage/_morphology.py
++++ b/scipy/ndimage/_morphology.py
+@@ -254,14 +254,22 @@
+     if isinstance(output, np.ndarray):
+         if np.iscomplexobj(output):
+             raise TypeError('Complex output type not supported')
++        # output cannot share memory with an array that is read
++        temp_needed = any(np.may_share_memory(array, output)
++                          for array in (input, structure, mask)
++                          if array is not None)
+     else:
+         output = bool
++        temp_needed = False
+     output = _ni_support._get_output(output, input)
+-    temp_needed = np.may_share_memory(input, output)
++    temp_dtype = output.dtype
++    if (iterations != 1 and cit and not brute_force and mask is not None
++            and output.dtype.char in 'fd'):
++        # binary_erosion2 handles the output as bytes if there is a mask
++        temp_needed, temp_dtype = True, bool
+     if temp_needed:
+-        # input and output arrays cannot share memory
+         temp = output
+-        output = _ni_support._get_output(output.dtype, input)
++        output = _ni_support._get_output(temp_dtype, input)
+     if iterations == 1:
+         _nd_image.binary_erosion(input, structure, mask, output,
+                                  border_value, origin, invert, cit, 0)
+@@ -276,7 +284,8 @@
+             if not structure.shape[ii] & 1:
+                 origin[ii] -= 1
+         if mask is not None:
+-            mask = np.asarray(mask, dtype=np.int8)
++            # binary_erosion2 writes into the mask, so this has to be a copy
++            mask = (mask != 0).astype(np.int8)
+         if not structure.flags.contiguous:
+             structure = structure.copy()
+         _nd_image.binary_erosion2(output, structure, mask, iterations - 1,
+@@ -527,6 +536,11 @@
+     """
+     input = np.asarray(input)
+     axes = _ni_support._check_axes(axes, input.ndim)
++    if 1 < len(axes) < input.ndim:
++        # the structure has its dimensions along the axes in ascending order,
++        # so bring the origin into that order; origin[i] stays with axes[i]
++        origin = _ni_support._normalize_sequence(origin, len(axes))
++        axes, origin = zip(*sorted(zip(axes, origin)))
+     num_axes = len(axes)
+     if structure is None:
+         structure = generate_binary_structure(num_axes, 1)
+@@ -534,7 +548,8 @@
+     structure = np.asarray(structure)
+     structure = structure[tuple([slice(None, None, -1)] *
+                                 structure.ndim)]
+-    for ii in range(len(origin)):
++    # if the dimensions differ, _binary_erosion raises the error
++    for ii in range(min(len(origin), structure.ndim)):
+         origin[ii] = -origin[ii]
+         if not structure.shape[ii] & 1:
+             origin[ii] -= 1
+--- a/scipy/ndimage/src/nd_image.c
++++ b/scipy/ndimage/src/nd_image.c
+@@ -1275,6 +1275,9 @@
+     PyArray_ResolveWritebackIfCopy(output);
+ 
+ exit:
++    if (PyErr_Occurred()) {
++        PyArray_DiscardWritebackIfCopy(output);
++    }
+     Py_XDECREF(input);
+     Py_XDECREF(strct);
+     Py_XDECREF(mask);
+--- a/scipy/ndimage/tests/test_morphology.py
++++ b/scipy/ndimage/tests/test_morphology.py
+@@ -3204,3 +3204,38 @@
+     res = ndimage.binary_erosion(a, s, origin=(0, 1), border_value=1, iterations=2)
+     expected = np.array([[0, 0], [1, 0]], bool)
+     np.testing.assert_array_equal(res, expected)
++
++
++@pytest.mark.parametrize('origin', [(0, 0), (0, -1), (-1, 0)])
++@pytest.mark.parametrize('shape', [(1, 4), (4, 1), (2, 3), (2, 2), (3, 3)])
++@pytest.mark.parametrize('axes', [(0, 2), (2, 0), (1, 0), (2, 1), (-1, 0)])
++def test_binary_dilation_order_of_axes(axes, shape, origin):
++    # The dimensions of the structure lie along the axes in ascending order,
++    # and origin[i] belongs to axes[i]. With descending axes and an even side
++    # this read outside of the structure, and could crash.
++    data = np.zeros((7, 8, 9), dtype=bool)
++    data[3, 4, 4] = data[0, 7, 2] = True
++    struct = np.ones(shape, dtype=bool)
++    all_axes = [ax % 3 for ax in axes]
++    full = np.expand_dims(struct, ({0, 1, 2} - {*all_axes}).pop())
++    full_origin = [0, 0, 0]
++    for ax, shift in zip(all_axes, origin):
++        full_origin[ax] = shift if full.shape[ax] > 1 else 0
++    origin = [full_origin[ax] for ax in all_axes]
++
++    expected = ndimage.binary_dilation(data, full, origin=full_origin)
++    result = ndimage.binary_dilation(data, struct, axes=axes, origin=origin)
++    xp_assert_equal(result, expected)
++
++
++@pytest.mark.parametrize('func', [
++    ndimage.binary_dilation, ndimage.binary_opening, ndimage.binary_closing,
++    ndimage.binary_hit_or_miss, ndimage.binary_propagation,
++    ndimage.binary_fill_holes,
++])
++def test_binary_single_negative_axis(func):
++    data = np.array([[1, 0, 1, 1, 1, 0], [0, 1, 1, 0, 0, 1]], dtype=bool)
++    struct = np.ones(3, dtype=bool)
++    expected = np.stack([func(row, struct) for row in data])
++    xp_assert_equal(func(data, struct, axes=-1), expected)
++    xp_assert_equal(func(data, struct, axes=(-1,)), expected)
