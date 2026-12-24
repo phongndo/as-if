@@ -80,11 +80,30 @@ sums along the axis that is contiguous in memory: the last one of a C-ordered ar
 of a Fortran-ordered array. Narrow arrays would lose. At 2 columns most types were slower by rows in
 our screens, and some took several times as long as with pull request 33591. At 24 columns `timedelta64` still
 lost several percent in arrays of 100 rows. At 32 columns that case lay between a small loss and a gain,
-and most other types gained. In exploratory runs of an audit, `maximum` of `float16` over 1,000 rows gained little against
-main and once lost a little against that pull request.
+and most other types gained. `maximum` of `float16` over 1,000 rows
+of 32 columns gains at some seeds and hardly at others, see the end of the next table.
 
-**One loss that the sessions did not contain.** Sums of `int32` over 100 rows and 32 or 40 columns that are strided or reversed were slower than main in two runs of an audit, and slower still than pull request 33591.
-Such a call takes a few microseconds. With 1,000 rows the same shapes gained. A record of these runs is to follow, so there are no numbers here.
+**Losses that the first sessions did not contain.** An independent audit found them, and [two sessions of their own](../benchmarks/audit-losses-plan.md) measured them. [Their reader](../benchmarks/audit_losses_evidence.py) prints every number. The shapes were chosen because the audit saw a loss there or beside them,
+so the table says how large the losses are, and not how often such calls occur. Each range is that of the medians of twelve runs, as times the speed without the patch. A shape **loses** if two of the six runs of a session have a median below 0.95. The bold ranges do, in both sessions.
+
+| Running sum over the rows of | Against main | Against pull request 33591 |
+|---|---|---|
+| `int32`, 100 x 32, every second column | **0.94 to 0.97** | **0.84 to 0.87** |
+| `int32`, 100 x 32, columns from last to first | **0.93 to 0.96** | **0.85 to 0.87** |
+| `int32`, 100 x 32, every second from the last on | **0.93 to 0.96** | **0.84 to 0.88** |
+| `int32`, 100 x 40, every second column | 0.97 to 0.99 | **0.87 to 0.91** |
+| `int32`, 100 x 40, columns from last to first | 0.96 to 0.98 | **0.86 to 0.90** |
+| `int32`, 100 x 40, every second from the last on | **0.90 to 0.96** | **0.82 to 0.88** |
+| `int32`, 1,000 x 32, every second column | 1.89 to 1.97 | 1.69 to 2.00 |
+| `int32`, 1,000 x 40, every second column | 1.87 to 2.06 | 1.84 to 2.12 |
+| `int32`, 1,000 x 40, every second from the last on | 1.82 to 2.04 | 1.81 to 2.12 |
+| `int8`, 400 x 47, columns from last to first | 1.20 to 1.22 | **0.84 to 0.85** |
+| `uint8`, 400 x 33, every third from the last on | 1.16 to 1.19 | **0.85 to 0.88** |
+| `maximum` of `float16`, 1,000 x 32 | 0.95 to 1.20 | 0.95 to 1.21 |
+
+So `int32` over 100 rows loses against the pull request in all six shapes, and against main in four. With 40 columns two shapes stay just above the limit there, and only every second column from the last on loses. Such a call takes about 2 microseconds.
+With 1,000 rows the same shapes gain. The sums of `int8` and `uint8` gain against main and lose against the pull request. `maximum` of `float16` has single runs just below 0.95 against both, which is no loss by this rule.
+NumPy adds these integers in 64 bits unless the caller names the type or an output of that type, so these losses concern only such calls.
 
 **With glibc's defaults the gain in a library function can vanish in page faults.**
 `threshold_sauvola` allocates 16 arrays in each call. Depending on what the process did before, glibc

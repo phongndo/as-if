@@ -23,8 +23,8 @@ the order of its rows, so every word of the result stays the same, NaN bits incl
 miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman of 100 columns and 252 rows with 1% missing is 35 to 42 times
 as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
-**It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson lost up to about a quarter of
-the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried. In tables of 20,000 x 20 whose columns are nearly empty it gained nothing, and in some runs it lost a few percent.
+**It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson has 0.70 to 0.89 times
+the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards, and two more sessions measured it. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried. In tables of 20,000 x 20 whose columns are nearly empty it gained nothing, and in some runs it lost a few percent.
 
 ## Three cases
 
@@ -145,19 +145,30 @@ The plan asked for a bound above 1.5.
 
 ## A shape that loses
 
-An independent audit found this after the sessions. The first column of the table has values only in the last 2% of the rows, each further short column in one row more (up to 7.4% at 500 x 40), and each of the others misses one row. The values are equal. The time is not:
+An independent audit found this after the sessions. The first short column of the table has values only in the last 2% of the rows, each further one in one row more (up to 7.4% at 500 x 40),
+and each of the other columns misses one row. The results are equal. The time is not. [Two sessions of their own](../benchmarks/audit-losses-plan.md) measured Pearson on twelve such tables, held one column after the other, and
+[their reader](../benchmarks/audit_losses_evidence.py) prints every number. The shapes were chosen because the audit saw a loss there or beside them. So the table says how large the loss is, and not how often such tables occur.
+Each range is that of the medians of twelve runs, as times the speed without the patch. A shape **loses** if two of the six runs of a session have a median below 0.95. The bold ranges do, in both sessions.
 
-| Rows x columns | Short columns | pandas 3.1.2 | New | Speed |
-|---|---|---|---|---|
-| 2,520 x 20 | first 17 | 0.183 ms | 0.253 ms | **0.73** |
-| 2,520 x 20 | first 14 | 0.259 ms | 0.341 ms | **0.76** |
-| 2,520 x 20 | 14 in random places | 0.245 ms | 0.289 ms | **0.85** |
-| 500 x 40 | first 28 | 0.223 ms | 0.266 ms | **0.84** |
-| 20,000 x 40 | first 28 | 7.53 ms | 9.55 ms | **0.79** |
-| 2,520 x 100 | first 70 | 5.98 ms | 6.93 ms | **0.86** |
+| Rows x columns | Short columns | Against pandas 3.1.2 | Against the same source built here |
+|---|---|---|---|
+| 2,520 x 20 | first 17 | **0.70 to 0.74** | **0.73 to 0.74** |
+| 2,520 x 20 | first 14 | **0.76 to 0.77** | **0.76 to 0.77** |
+| 2,520 x 20 | 14 in random places | **0.83 to 1.00** | **0.82 to 1.00** |
+| 2,520 x 20 | last 14 | 0.98 to 1.09 | 0.98 to 1.00 |
+| 500 x 40 | first 28 | **0.81 to 0.85** | **0.83 to 0.85** |
+| 500 x 40 | 28 in random places | 0.99 to 1.14 | 1.01 to 1.14 |
+| 2,520 x 50 | first 35 | **0.82 to 0.86** | **0.80 to 0.86** |
+| 2,520 x 100 | first 70 | **0.84 to 0.89** | **0.87 to 0.89** |
+| 2,520 x 100 | last 70 | 1.66 to 1.85 | 1.67 to 1.86 |
+| 20,000 x 40 | first 28 | **0.75 to 0.79** | **0.78 to 0.80** |
+| 20,000 x 40 | 28 in random places | 0.99 to 1.15 | 0.97 to 1.14 |
+| 100,000 x 20 | first 14 | **0.74 to 0.77** | **0.73 to 0.77** |
 
-The times are from one run of Pearson on a shared host, with tables in column order. A second run on another CPU and two runs with other tables also lost in these shapes, by a little less or more. All are screens, not evidence, and their logs are not archived here. In row order the new functions lose against the wheel in most of the same tables. Short columns at the end lost nothing, and some
-of these tables gained. With 90% of the values missing at random, tables from 500 x 40 on gained and 5 x 200 did not.
+A call goes from 0.18 to 0.25 ms in the first of these tables and from about 10 to about 13 ms in the last. With 14 short columns in random places the seed decides: at two of three seeds the range is 0.82 to 0.85, at the third 0.99 to 1.00.
+Short columns at the end do not lose, and 70 of 100 gain. The host rejected 11 parts, which ran again. The patched module is a second build of the same source, because the first is gone. Its functions have the same names, addresses and sizes as in the first sessions.
+
+The rest comes from the audit's runs on a shared host. They are screens, not evidence, and their logs are not archived here. In row order the new functions lost against the wheel in most of the same tables. With 90% of the values missing at random, tables from 500 x 40 on gained and 5 x 200 did not.
 Spearman with short columns first gained in every such table, but less at 20,000 x 20 than up to 2,520 rows, and there least with 19 short columns.
 
 The source explains it. `corr_lanes` leaves a row only if the column x has no value there. If x is full and the columns y beside it are nearly empty, all lanes compute in every row, while the old loop leaves the row as soon as one of the two is missing.
