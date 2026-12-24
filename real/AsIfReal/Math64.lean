@@ -122,5 +122,3 @@ import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSeries
 import AsIfReal.Math64.TrigSide
 import AsIfReal.Math64.Turn
-
-/-! Correct rounding of the functions in `kernels/math64`. -/
