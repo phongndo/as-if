@@ -165,3 +165,5 @@ extend to a whole model.
 | [Apple Silicon](apple-silicon.md) | NEON and Metal drivers |
 | [Accelerators](accelerators.md) | CUDA and TPU runs and their limits |
 | [Math functions on NVIDIA GPUs](ptx.md) | What did a GPU compute from the tracked PTX, and on which inputs? |
+| [StableHLO texts of the math functions](hlo.md) | What is lowered for a TPU, in which subset, and what ran there? |
+| [Theorems about the StableHLO texts](tpu-text.md) | What do the texts compute, and what does a flag mean? |

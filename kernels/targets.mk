@@ -965,6 +965,18 @@ image64-arm64: | build
 	python3 -B tools/image64.py check --arch arm64
 	python3 -B tests/isa/image64_test.py defects --arch arm64
 
+# The StableHLO of the math functions is what the headers become, and each public function in it equals its
+# Lean definition.
+.PHONY: tpu-text tpu-text-proof
+check: tpu-text tpu-text-proof
+tpu-text:
+	python3 -B tools/hlo64.py check
+	python3 -B tools/hlo64.py planted
+	python3 -B tools/hlo64.py evidence
+
+tpu-text-proof: proof
+	python3 -B tools/hlo_lean.py check
+
 # The PTX of the math functions beyond 2^32 inputs and of the binary32 core is what the headers compile to,
 # and the record of the runs on a GPU belongs to exactly this PTX.
 .PHONY: ptx64-text ptx64-record

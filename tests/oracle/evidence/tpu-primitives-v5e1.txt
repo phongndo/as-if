@@ -1,0 +1,444 @@
+/usr/local/lib/python3.13/dist-packages/jax/_src/cloud_tpu_init.py:90: UserWarning: Transparent hugepages are not enabled. TPU runtime startup and shutdown time should be significantly improved on TPU v5e and newer. If not already set, you may need to enable transparent hugepages in your VM image (sudo sh -c "echo always > /sys/kernel/mm/transparent_hugepage/enabled")
+  warnings.warn(
+{
+ "device": "TPU v5 lite",
+ "platform": "tpu",
+ "devices": 1,
+ "runtime": "TFRT TPU v5 lite\nBuilt on Oct 7 2026 00:47:01 (1791359221) cl/994787025",
+ "host": "Linux x86_64",
+ "python": "3.13.18",
+ "x64": true,
+ "lanes": 1048576,
+ "XLA_FLAGS": "",
+ "LIBTPU_INIT_ARGS": " --xla_tpu_use_enhanced_launch_barrier=true",
+ "jax": "0.11.2",
+ "jaxlib": "0.11.2",
+ "libtpu": "0.0.50",
+ "numpy": "2.4.6"
+}
+inputs ui32 sha256 c389ebc2dc1cd63eb1b99ceba4382dc0e24df3ae917604b1b9e088d072a7f240
+ui32 add                           different: all 0/1048576
+ui32 subtract                      different: all 0/1048576
+ui32 multiply                      different: all 0/1048576
+ui32 and                           different: all 0/1048576
+ui32 or                            different: all 0/1048576
+ui32 xor                           different: all 0/1048576
+ui32 maximum                       different: all 0/1048576
+ui32 minimum                       different: all 0/1048576
+ui32 divide                        different: divisor not 0 0/1015818, x/0 = -1 0/32758
+ui32 remainder                     different: divisor not 0 0/1015818, x%0 = x 0/32758
+i32 add                            different: all 0/1048576
+i32 multiply                       different: all 0/1048576
+i32 divide                         different: defined 0/1015817, x/0 = -1 0/32758, low/-1 = low 0/1
+i32 remainder                      different: defined 0/1015817, x%0 = x 0/32758, low%-1 = 0 0/1
+ui32 shift_left                    different: all 0/1048576
+ui32 shift_left, count too large   different: all 0/1048576
+ui32 shift_right_logical           different: all 0/1048576
+ui32 shift_right_logical, count too large different: all 0/1048576
+i32 shift_right_arithmetic         different: all 0/1048576
+i32 shift_right_arithmetic, count too large different: all 0/1048576
+ui32 count_leading_zeros           different: all 0/1048576
+ui32 popcnt                        different: all 0/1048576
+ui32 not                           different: all 0/1048576
+ui32 negate                        different: all 0/1048576
+ui32 compare LT                    different: all 0/1048576
+ui32 compare LE                    different: all 0/1048576
+ui32 compare GT                    different: all 0/1048576
+ui32 compare GE                    different: all 0/1048576
+ui32 compare EQ                    different: all 0/1048576
+ui32 compare NE                    different: all 0/1048576
+i32 compare LT                     different: all 0/1048576
+i32 compare LE                     different: all 0/1048576
+i32 compare GT                     different: all 0/1048576
+i32 compare GE                     different: all 0/1048576
+i32 compare EQ                     different: all 0/1048576
+i32 compare NE                     different: all 0/1048576
+ui32 select                        different: all 0/1048576
+ui32 while, 54 steps               different: all 0/1048576
+ui32 gather                        different: all 0/1048576
+ui32 gather, index too large       different: all 0/1048576
+inputs ui64 sha256 085fc49dd4bd67451fbf58d19f2251fa27751b168b46647230d80db77afa8d93
+ui64 add                           different: all 0/1048576
+ui64 subtract                      different: all 0/1048576
+ui64 multiply                      different: all 0/1048576
+ui64 and                           different: all 0/1048576
+ui64 or                            different: all 0/1048576
+ui64 xor                           different: all 0/1048576
+ui64 maximum                       different: all 0/1048576
+ui64 minimum                       different: all 0/1048576
+ui64 divide                        different: divisor not 0 0/1032061, x/0 = -1 0/16515
+ui64 remainder                     different: divisor not 0 0/1032061, x%0 = x 0/16515
+i64 add                            different: all 0/1048576
+i64 multiply                       different: all 0/1048576
+i64 divide                         different: defined 0/1032060, x/0 = -1 119/16515, low/-1 = low 0/1
+    x/0 = -1: 0xfffffffe00000001 0x0 got 0x1 want -0x1
+    x/0 = -1: 0xad40a9e60b92b95d 0x0 got 0x1 want -0x1
+i64 remainder                      different: defined 0/1032060, x%0 = x 0/16515, low%-1 = 0 0/1
+ui64 shift_left                    different: all 0/1048576
+ui64 shift_left, count too large   different: all 0/1048576
+ui64 shift_right_logical           different: all 0/1048576
+ui64 shift_right_logical, count too large different: all 0/1048576
+i64 shift_right_arithmetic         different: all 0/1048576
+i64 shift_right_arithmetic, count too large different: all 0/1048576
+ui64 count_leading_zeros           different: all 0/1048576
+ui64 popcnt                        different: all 0/1048576
+ui64 not                           different: all 0/1048576
+ui64 negate                        different: all 0/1048576
+ui64 compare LT                    different: all 0/1048576
+ui64 compare LE                    different: all 0/1048576
+ui64 compare GT                    different: all 0/1048576
+ui64 compare GE                    different: all 0/1048576
+ui64 compare EQ                    different: all 0/1048576
+ui64 compare NE                    different: all 0/1048576
+i64 compare LT                     different: all 0/1048576
+i64 compare LE                     different: all 0/1048576
+i64 compare GT                     different: all 0/1048576
+i64 compare GE                     different: all 0/1048576
+i64 compare EQ                     different: all 0/1048576
+i64 compare NE                     different: all 0/1048576
+ui64 select                        different: all 0/1048576
+ui64 while, 54 steps               different: all 0/1048576
+ui64 gather                        different: all 0/1048576
+ui64 gather, index too large       different: all 0/1048576
+convert ui32 to ui64               different: all 0/1048576
+convert ui64 to ui32               different: all 0/1048576
+convert i32 to i64                 different: all 0/1048576
+convert i64 to i32                 different: all 0/1048576
+convert ui32 to i32                different: all 0/1048576
+convert i64 to ui64                different: all 0/1048576
+convert i32 to ui64                different: all 0/1048576
+convert ui32 to f32                different: all 0/1048576
+convert i32 to f32                 different: all 0/1048576
+convert ui64 to f64                different: all 169541/1048576
+    all: 0xf48fb6b4e3c20c got 0x436e91f6d69c7840 want 0x436e91f6d69c7842
+    all: 0x1ba62c6b7c5bd1 got 0x433ba62c6b7c5bd0 want 0x433ba62c6b7c5bd1
+convert i64 to f64                 different: all 169597/1048576
+    all: 0xf48fb6b4e3c20c got 0x436e91f6d69c7840 want 0x436e91f6d69c7842
+    all: 0x9f49d449d9f0d0 got 0x4363e93a893b3e20 want 0x4363e93a893b3e1a
+convert i32 to f64                 different: all 0/1048576
+convert f32 to f64                 different: normal 70/1045412, subnormal operand 0/1694, inf or nan operand 0/1470
+    normal: 0x80000000 got 0x0 want 0x8000000000000000
+    normal: 0x80000000 got 0x0 want 0x8000000000000000
+convert f64 to f32                 different: normal 0/1047204, subnormal operand 0/825, inf or nan operand 0/547
+convert i1 to ui64                 different: all 0/1048576
+host add f32: 39645 rows equal to exact integers
+host subtract f32: 39645 rows equal to exact integers
+host multiply f32: 39645 rows equal to exact integers
+host divide f32: 39555 rows equal to exact integers
+host sqrt f32: 19947 rows equal to exact integers
+inputs f32 sha256 f5bac4e8eaf0b79ba1b7d39a7d9fce4d187390b0e258dee3cbda5329a4198208
+f32 to the device and back         different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+f32 add                            different: normal 0/1042494, subnormal result 15/15, subnormal operand 450/3224, inf or nan operand 0/2843
+    subnormal result: 0x800000 0x80800001 got 0x80000000 want 0x80000001
+    subnormal result: 0x81000000 0x800001 got 0x80000000 want 0x807fffff
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x80800001 0x80400000 got 0x80800001 want 0x80c00001
+f32 add, flushed reference         different: all 0/1048576
+f32 subtract                       different: normal 0/1042496, subnormal result 13/13, subnormal operand 450/3224, inf or nan operand 0/2843
+    subnormal result: 0x800000 0x800001 got 0x80000000 want 0x80000001
+    subnormal result: 0x1000000 0x800001 got 0x0 want 0x7fffff
+    subnormal operand: 0x0 0x1 got 0x0 want 0x80000001
+    subnormal operand: 0x80800001 0x80400000 got 0x80800001 want 0x80400001
+f32 subtract, flushed reference    different: all 0/1048576
+f32 multiply                       different: normal 0/1031508, subnormal result 11001/11001, subnormal operand 1963/3224, inf or nan operand 40/2843
+    subnormal result: 0x800000 0x34000000 got 0x0 want 0x1
+    subnormal result: 0xa8841bd0 0x8fb33f9f got 0x0 want 0xb9
+    subnormal operand: 0x1 0x3f7fffff got 0x0 want 0x1
+    subnormal operand: 0x8056c6fd 0xee366f0b got 0x0 want 0x2ef75c70
+    inf or nan operand: 0x1 0x7f800000 got 0x7fc00000 want 0x7f800000
+    inf or nan operand: 0x7f800000 0x1 got 0x7fc00000 want 0x7f800000
+f32 multiply, flushed reference    different: all 0/1048576
+f32 divide                         different: normal 346868/1031359, subnormal result 11150/11150, subnormal operand 1730/3224, inf or nan operand 8/2843
+    normal: 0x800000 0x3f7fffff got 0x800000 want 0x800001
+    normal: 0xb88c3b35 0xac7fffff got 0x4b8c3b35 want 0x4b8c3b36
+    subnormal result: 0x800000 0x3f800001 got 0x0 want 0x7fffff
+    subnormal result: 0xf8da631 0x579694c7 got 0x0 want 0x1e
+    subnormal operand: 0x0 0x1 got 0x7fc00000 want 0x0
+    subnormal operand: 0x1a5f1a5f 0x7e710a got 0x7f800000 want 0x5961da54
+    inf or nan operand: 0x7f800000 0x7f7fffff got 0x7fc00000 want 0x7f800000
+    inf or nan operand: 0xff800000 0x7f7fffff got 0x7fc00000 want 0xff800000
+f32 divide, flushed reference      different: all 346876/1048576
+    all: 0x800000 0x3f7fffff got 0x800000 want 0x800001
+    all: 0x4e0e960f 0x41ffffff got 0x4b8e960f want 0x4b8e9610
+f32 sqrt                           different: normal 441523/1045359, subnormal operand 1751/1751, inf or nan operand 0/1466
+    normal: 0x3fc00000 got 0x3f9cc470 want 0x3f9cc471
+    normal: 0x39a84a8d got 0x3c92c4fb want 0x3c92c4fc
+    subnormal operand: 0x1 got 0x0 want 0x1a3504f3
+    subnormal operand: 0x217b51 got 0x0 want 0x1f82ee0c
+f32 negate                         different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+f32 abs                            different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+f32 floor                          different: normal 0/1045359, subnormal operand 865/1751, inf or nan operand 0/1466
+    subnormal operand: 0x80000001 got 0x80000000 want 0xbf800000
+    subnormal operand: 0x8010a0ce got 0x80000000 want 0xbf800000
+f32 round_nearest_even             different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+f32 compare LT                     different: normal 0/1042509, subnormal operand 67/3224, inf or nan operand 0/2843
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x3 0x7fffff got 0x0 want 0x1
+f32 compare LE                     different: normal 0/1042509, subnormal operand 67/3224, inf or nan operand 0/2843
+    subnormal operand: 0x0 0x80000001 got 0x1 want 0x0
+    subnormal operand: 0x3 0x80000000 got 0x1 want 0x0
+f32 compare EQ                     different: normal 0/1042509, subnormal operand 134/3224, inf or nan operand 0/2843
+    subnormal operand: 0x0 0x1 got 0x1 want 0x0
+    subnormal operand: 0x3 0x80000001 got 0x1 want 0x0
+f32 compare NE                     different: normal 0/1042509, subnormal operand 134/3224, inf or nan operand 0/2843
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x3 0x80000001 got 0x0 want 0x1
+bitcast f32 to ui32                different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+bitcast ui32 to f32                different: normal 0/1045359, subnormal operand 0/1751, inf or nan operand 0/1466
+f32 x*y+z                          different: normal 0/1042494, subnormal result 0/15, subnormal operand 1518/3224, inf or nan operand 0/2843
+    subnormal operand: 0x1 0x4b000000 0x80800000 got 0x80800000 want 0x0
+    subnormal operand: 0x656014a9 0x80142b83 0x250d3d9b got 0x250d3d9b want 0x0
+    rows where a fused result differs 590186: separate 590186, fused 0
+f32 (x+y)-x                        different: normal 2/1042494, subnormal result 15/15, subnormal operand 283/3224, inf or nan operand 0/2843
+    normal: 0x800001 0x800000 0x80000000 got 0x0 want 0x7fffff
+    normal: 0x80800001 0x80800000 0x80000000 got 0x80000000 want 0x807fffff
+    subnormal result: 0x800000 0x80800001 0x0 got 0x80800000 want 0x80800001
+    subnormal result: 0x81000000 0x800001 0x0 got 0x1000000 want 0x800001
+    subnormal operand: 0x0 0x1 0x80000000 got 0x0 want 0x1
+    subnormal operand: 0x80800000 0x807fffff 0x80000000 got 0x0 want 0x807fffff
+f32 error of x+y                   different: normal 2415/1042494, subnormal result 0/15, subnormal operand 2956/3224, inf or nan operand 0/2843
+    normal: 0x800000 0x800001 0x80000000 got 0x0 want 0x1
+    normal: 0x8a80c493 0x488ce2b 0x0 got 0x0 want 0x8001d500
+    subnormal operand: 0x1 0x1000000 0x80000000 got 0x0 want 0x1
+    subnormal operand: 0xd4109f2a 0x614e57 0x14dbe242 got 0x0 want 0x614e57
+f32 x/3                            different: normal 347478/1042494, subnormal result 12/15, subnormal operand 1971/3224, inf or nan operand 405/2843
+    normal: 0x800000 0x0 0x80000000 got 0x0 want 0x2aaaab
+    normal: 0xbc946621 0xb4043cb8 0x4d7d7b60 got 0xbbc5dd82 want 0xbbc5dd81
+    subnormal result: 0x800000 0x80800001 0x0 got 0x0 want 0x2aaaab
+    subnormal result: 0x1000000 0x80800001 0x0 got 0x0 want 0x555555
+    subnormal operand: 0x2 0x0 0x80000000 got 0x0 want 0x1
+    subnormal operand: 0xe10fc842 0x4444a4 0x21995efb got 0xe03fb5ae want 0xe03fb5ad
+    inf or nan operand: 0x2 0x7f800000 0xff800000 got 0x0 want 0x1
+    inf or nan operand: 0x8ca403cb 0xffb94ac5 0x7ff94ac5 got 0x8bdaafba want 0x8bdaafb9
+f32 (x*3)*0.1                      different: normal 350007/1042494, subnormal result 12/15, subnormal operand 2013/3224, inf or nan operand 486/2843
+    normal: 0x800000 0x0 0x80000000 got 0x0 want 0x266666
+    normal: 0x3826ea4b 0xb47e2ff2 0x2d25bbb9 got 0x37484c5b want 0x37484c5a
+    subnormal result: 0x800000 0x80800001 0x0 got 0x0 want 0x266666
+    subnormal result: 0x1000000 0x80800001 0x0 got 0x0 want 0x4ccccd
+    subnormal operand: 0x2 0x0 0x80000000 got 0x0 want 0x1
+    subnormal operand: 0xaa787 0xcca9f045 0xbe25302 got 0x0 want 0x33242
+    inf or nan operand: 0x2 0x7f800000 0xff800000 got 0x0 want 0x1
+    inf or nan operand: 0x4645278c 0xffb7efa8 0x7ff7efa8 got 0x456c95dc want 0x456c95db
+f32 x+0                            different: normal 54/1042494, subnormal result 0/15, subnormal operand 10/3224, inf or nan operand 6/2843
+    normal: 0x80000000 0x0 0x0 got 0x80000000 want 0x0
+    normal: 0x80000000 0xca800000 0x80000000 got 0x80000000 want 0x0
+    subnormal operand: 0x80000000 0x1 0x0 got 0x80000000 want 0x0
+    subnormal operand: 0x80000000 0x80000003 0x80000000 got 0x80000000 want 0x0
+    inf or nan operand: 0x80000000 0x7f800000 0x7fc00000 got 0x80000000 want 0x0
+    inf or nan operand: 0x80000000 0xff800001 0x7fc00001 got 0x80000000 want 0x0
+f32 x*0                            different: normal 0/1042494, subnormal result 0/15, subnormal operand 0/3224, inf or nan operand 0/2843
+f32 x-x                            different: normal 0/1042494, subnormal result 0/15, subnormal operand 0/3224, inf or nan operand 0/2843
+f32 x*z+y*z                        different: normal 377302/1042494, subnormal result 8/15, subnormal operand 636/3224, inf or nan operand 124/2843
+    normal: 0x0 0x80800000 0x0 got 0x80000000 want 0x0
+    normal: 0x461b282d 0x3a000000 0xb15a5064 got 0xb80450f0 want 0xb80450ef
+    subnormal result: 0x800000 0x80800001 0x0 got 0x80000000 want 0x0
+    subnormal result: 0x1b80bdd 0x81c87568 0x0 got 0x80000000 want 0x0
+    subnormal operand: 0x1 0x80800000 0x0 got 0x80000000 want 0x0
+    subnormal operand: 0x8f0c2f99 0x57a909 0x0 got 0x80000000 want 0x0
+    inf or nan operand: 0x1 0xff800000 0x7f800000 got 0xff800000 want 0xffc00000
+    inf or nan operand: 0x7f800000 0x80000001 0x7f800000 got 0x7f800000 want 0xffc00000
+host add f64: 39720 rows equal to exact integers
+host subtract f64: 39720 rows equal to exact integers
+host multiply f64: 39720 rows equal to exact integers
+host divide f64: 39626 rows equal to exact integers
+host sqrt f64: 19939 rows equal to exact integers
+inputs f64 sha256 5b6f9e83dd749f209a3511d6f90212883e94cf7af8fbdf54ea1c78a57b36d024
+f64 to the device and back         different: normal 679754/1047202, subnormal operand 826/826, inf or nan operand 0/548
+    normal: 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0x418739b46bdeee53 got 0x418739b46bdeee50 want 0x418739b46bdeee53
+    subnormal operand: 0x1 got 0x0 want 0x1
+    subnormal operand: 0x8000000000000003 got 0x8000000000000000 want 0x8000000000000003
+f64 add                            different: normal 693311/1046079, subnormal result 8/8, subnormal operand 664/1440, inf or nan operand 12/1049
+    normal: 0x0 0x10000000000000 got 0x0 want 0x10000000000000
+    normal: 0x3eb6ccee2dfbc996 0xbdb9e525a70a5075 got 0x3eb6ccd448d62280 want 0x3eb6ccd448d6228c
+    subnormal result: 0x10000000000000 0x8010000000000001 got 0x0 want 0x8000000000000001
+    subnormal result: 0x8010000000000001 0x10000000000000 got 0x0 want 0x8000000000000001
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x5ff0000000000000 0x2 got 0x7ff0000000000000 want 0x5ff0000000000000
+    inf or nan operand: 0x5ff0000000000000 0xfff0000000000000 got 0x7ff8000000000000 want 0xfff0000000000000
+    inf or nan operand: 0x7ff0000000000000 0xdff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+f64 add, flushed reference         different: all 693896/1048576
+    all: 0x0 0x10000000000000 got 0x0 want 0x10000000000000
+    all: 0xc0a50417614c1482 0x3f42f261fdc8a243 got 0xc0a5041715828c90 want 0xc0a5041715828c8b
+f64 subtract                       different: normal 693897/1046079, subnormal result 8/8, subnormal operand 664/1440, inf or nan operand 12/1049
+    normal: 0x0 0x10000000000000 got 0x0 want 0x8010000000000000
+    normal: 0xbfd1294f71fe39c2 0xbf7f39843738fb40 got 0xbfd0ac69612155d4 want 0xbfd0ac69612155d5
+    subnormal result: 0x10000000000000 0x10000000000001 got 0x0 want 0x8000000000000001
+    subnormal result: 0x8010000000000001 0x8010000000000000 got 0x0 want 0x8000000000000001
+    subnormal operand: 0x0 0x1 got 0x0 want 0x8000000000000001
+    subnormal operand: 0x5ff0000000000000 0x2 got 0x7ff0000000000000 want 0x5ff0000000000000
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 got 0x7ff8000000000000 want 0xfff0000000000000
+    inf or nan operand: 0x7ff0000000000000 0x5ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+f64 subtract, flushed reference    different: all 694482/1048576
+    all: 0x0 0x10000000000000 got 0x0 want 0x8010000000000000
+    all: 0xc0b247b319a3c5fe 0xc05f1bfe25083d5d got 0xc0b1cb43210fa50a want 0xc0b1cb43210fa509
+f64 multiply                       different: normal 925640/1042782, subnormal result 3305/3305, subnormal operand 1162/1440, inf or nan operand 72/1049
+    normal: 0x0 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0x4089a1653d7e784f 0x3d2fffffffffffff got 0x3dc9a1653d7e7850 want 0x3dc9a1653d7e784e
+    subnormal result: 0x10000000000000 0x3cb0000000000000 got 0x0 want 0x1
+    subnormal result: 0xb8d0eae1716f7efe 0x70b5d36355fd8bb got 0x0 want 0x80039ddd5fdef7f8
+    subnormal operand: 0x0 0x8000000000000001 got 0x0 want 0x8000000000000000
+    subnormal operand: 0xbff0000000000000 0x8000000000000003 got 0x0 want 0x3
+    inf or nan operand: 0x1 0x7ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+    inf or nan operand: 0x7ff0000000000000 0x1 got 0x7ff8000000000000 want 0x7ff0000000000000
+f64 multiply, flushed reference    different: all 928160/1048576
+    all: 0x0 0x8000000000000000 got 0x0 want 0x8000000000000000
+    all: 0x3e9e91f97f5ee678 0x3b3fffffffffffff got 0x39ee91f97f5ee678 want 0x39ee91f97f5ee677
+f64 divide                         different: normal 927945/1042720, subnormal result 3367/3367, subnormal operand 859/1440, inf or nan operand 82/1049
+    normal: 0x0 0x10000000000000 got 0x7ff8000000000000 want 0x0
+    normal: 0x40bfea86a9f3d4b1 0xbeb989f902473226 got 0xc1f3fec8e285d8f4 want 0xc1f3fec8e285d8f1
+    subnormal result: 0x10000000000000 0x3ff0000000000001 got 0x0 want 0xfffffffffffff
+    subnormal result: 0x10616bdeced332d1 0xd3739e393e3af2b0 got 0x0 want 0x8000000000000002
+    subnormal operand: 0x0 0x1 got 0x7ff8000000000000 want 0x0
+    subnormal operand: 0xfffffffffffff 0x4000000000000000 got 0x0 want 0x8000000000000
+    inf or nan operand: 0x0 0xfff0000000000000 got 0x0 want 0x8000000000000000
+    inf or nan operand: 0xc330000000000000 0x7ff0000000000000 got 0x0 want 0x8000000000000000
+f64 divide, flushed reference      different: all 930036/1048576
+    all: 0x0 0x10000000000000 got 0x7ff8000000000000 want 0x0
+    all: 0xbfee59ba34630aaf 0xbd349fbeec013b3d got 0x42a78bb70f0d9d40 want 0x42a78bb70f0d9d49
+f64 sqrt                           different: normal 994360/1047202, subnormal operand 826/826, inf or nan operand 140/548
+    normal: 0x10000000000000 got 0x0 want 0x2000000000000000
+    normal: 0x414f466cc8a742ed got 0x409fa2ae528b4950 want 0x409fa2ae528b495e
+    subnormal operand: 0x1 got 0x0 want 0x1e60000000000000
+    subnormal operand: 0x3 got 0x0 want 0x1e6bb67ae8584caa
+    inf or nan operand: 0x7ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+    inf or nan operand: 0x7ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+f64 negate                         different: normal 679684/1047202, subnormal operand 826/826, inf or nan operand 0/548
+    normal: 0x10000000000000 got 0x8000000000000000 want 0x8010000000000000
+    normal: 0x402efd533ab1f7d1 got 0xc02efd533ab1f7d0 want 0xc02efd533ab1f7d1
+    subnormal operand: 0x1 got 0x8000000000000000 want 0x8000000000000001
+    subnormal operand: 0x8000000000000003 got 0x0 want 0x3
+f64 abs                            different: normal 679684/1047202, subnormal operand 826/826, inf or nan operand 0/548
+    normal: 0x10000000000000 got 0x0 want 0x10000000000000
+    normal: 0x402efd533ab1f7d1 got 0x402efd533ab1f7d0 want 0x402efd533ab1f7d1
+    subnormal operand: 0x1 got 0x0 want 0x1
+    subnormal operand: 0x8000000000000003 got 0x8000000000000000 want 0x3
+f64 floor                          different: normal 180240/1047202, subnormal operand 406/826, inf or nan operand 140/548
+    normal: 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0x94258abfd38d2906 got 0x8000000000000000 want 0xbff0000000000000
+    subnormal operand: 0x8000000000000001 got 0x8000000000000000 want 0xbff0000000000000
+    subnormal operand: 0x8000000000000003 got 0x8000000000000000 want 0xbff0000000000000
+    inf or nan operand: 0x7ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+    inf or nan operand: 0xfff0000000000000 got 0x7ff8000000000000 want 0xfff0000000000000
+f64 round_nearest_even             different: normal 198535/1047202, subnormal operand 0/826, inf or nan operand 0/548
+    normal: 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0xc8136565d57920fd got 0xfff0000000000000 want 0xc8136565d57920fd
+f64 compare LT                     different: normal 38040/1046087, subnormal operand 203/1440, inf or nan operand 6/1049
+    normal: 0x0 0x10000000000000 got 0x0 want 0x1
+    normal: 0xb3b5bb32ff2955b4 0x1db84f4261b293d7 got 0x0 want 0x1
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x800fffffffffffff 0x10000000000000 got 0x0 want 0x1
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 got 0x0 want 0x1
+    inf or nan operand: 0xfff0000000000000 0xdff0000000000000 got 0x0 want 0x1
+f64 compare LE                     different: normal 37489/1046087, subnormal operand 199/1440, inf or nan operand 6/1049
+    normal: 0x0 0x8010000000000000 got 0x1 want 0x0
+    normal: 0x2ca40eaea25c5eeb 0x169e951ec5b09a8e got 0x1 want 0x0
+    subnormal operand: 0x0 0x8000000000000001 got 0x1 want 0x0
+    subnormal operand: 0xfffffffffffff 0x8020000000000000 got 0x1 want 0x0
+    inf or nan operand: 0xdff0000000000000 0xfff0000000000000 got 0x1 want 0x0
+    inf or nan operand: 0x7ff0000000000000 0x5ff0000000000000 got 0x1 want 0x0
+f64 compare EQ                     different: normal 75529/1046087, subnormal operand 402/1440, inf or nan operand 12/1049
+    normal: 0x0 0x10000000000000 got 0x1 want 0x0
+    normal: 0x8061bb1a0ae86ce4 0x9df3c31bb46c153f got 0x1 want 0x0
+    subnormal operand: 0x0 0x1 got 0x1 want 0x0
+    subnormal operand: 0x800fffffffffffff 0xfffffffffffff got 0x1 want 0x0
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 got 0x1 want 0x0
+    inf or nan operand: 0x7ff0000000000000 0x5ff0000000000000 got 0x1 want 0x0
+f64 compare NE                     different: normal 75529/1046087, subnormal operand 402/1440, inf or nan operand 12/1049
+    normal: 0x0 0x10000000000000 got 0x0 want 0x1
+    normal: 0x8061bb1a0ae86ce4 0x9df3c31bb46c153f got 0x0 want 0x1
+    subnormal operand: 0x0 0x1 got 0x0 want 0x1
+    subnormal operand: 0x800fffffffffffff 0xfffffffffffff got 0x0 want 0x1
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 got 0x0 want 0x1
+    inf or nan operand: 0x7ff0000000000000 0x5ff0000000000000 got 0x0 want 0x1
+bitcast f64 to ui64                different: normal 1046922/1047202, subnormal operand 826/826, inf or nan operand 523/548
+    normal: 0x10000000000000 got 0x0 want 0x10000000000000
+    normal: 0xc159f10f035fa8af got 0xcacf8878bd57ea2c want 0xc159f10f035fa8af
+    subnormal operand: 0x1 got 0x0 want 0x1
+    subnormal operand: 0x8000000000000003 got 0x8000000080000000 want 0x8000000000000003
+    inf or nan operand: 0x7ff0000000000000 got 0x7f80000000000000 want 0x7ff0000000000000
+    inf or nan operand: 0xfff0000000000001 got 0xffc0000000000000 want 0xfff0000000000001
+bitcast ui64 to f64                different: normal 723608/1047202, subnormal operand 826/826, inf or nan operand 0/548
+    normal: 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0xc2170be92cf8947e got 0xc2170be92cf89480 want 0xc2170be92cf8947e
+    subnormal operand: 0x1 got 0x0 want 0x1
+    subnormal operand: 0x8000000000000003 got 0x0 want 0x8000000000000003
+f64 x*y+z                          different: normal 737939/1046079, subnormal result 0/8, subnormal operand 239/1440, inf or nan operand 0/1049
+    normal: 0x0 0x5ff0000000000000 0x8000000000000000 got 0x7ff8000000000000 want 0x0
+    normal: 0x40f0e8d98ebcef7f 0x3da0000000000000 0x3f8362486ff3bed4 got 0x3f83628c1359f9c0 want 0x3f83628c1359f9c8
+    subnormal operand: 0x1 0x5ff0000000000000 0x9cd0000000000000 got 0x7ff8000000000000 want 0x0
+    subnormal operand: 0xffe0000000000000 0x800fffffffffffff 0xbffffffffffffffe got 0x7ff8000000000000 want 0x0
+f64 (x+y)-x                        different: normal 571676/1046079, subnormal result 8/8, subnormal operand 566/1440, inf or nan operand 12/1049
+    normal: 0x0 0x10000000000000 0x8000000000000000 got 0x0 want 0x10000000000000
+    normal: 0xc1edc8dabfdf4bcf 0x3fd2fa9aacfa92b8 0x41d1aa3c3086280b got 0x3fd2fa9a80000000 want 0x3fd2fa9a00000000
+    subnormal result: 0x10000000000000 0x8010000000000001 0x0 got 0x0 want 0x8010000000000001
+    subnormal result: 0x8010000000000001 0x10000000000000 0x0 got 0x0 want 0x10000000000000
+    subnormal operand: 0x0 0x1 0x8000000000000000 got 0x0 want 0x1
+    subnormal operand: 0x10000000000001 0x8000000000000002 0x0 got 0x0 want 0x8000000000000002
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 0xfff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+    inf or nan operand: 0xffefffffffffffff 0x7ff0000000000000 0x7ff0000000000000 got 0x7ff8000000000000 want 0x7ff0000000000000
+f64 error of x+y                   different: normal 656857/1046079, subnormal result 0/8, subnormal operand 1192/1440, inf or nan operand 0/1049
+    normal: 0x0 0x5ff0000000000000 0x8000000000000000 got 0x7ff8000000000000 want 0x0
+    normal: 0xc15ae5d2fdd2e817 0x40719bd2f63fd77a 0x41dd9a254015245c got 0x3e3d780000000000 want 0x3df77a0000000000
+    subnormal operand: 0x1 0x20000000000000 0x8000000000000000 got 0x0 want 0x1
+    subnormal operand: 0x3cb0000000000000 0x3 0x8000000000000000 got 0x0 want 0x3
+f64 x/3                            different: normal 923287/1046079, subnormal result 8/8, subnormal operand 1326/1440, inf or nan operand 465/1049
+    normal: 0x8000000000000000 0x0 0x0 got 0x0 want 0x8000000000000000
+    normal: 0x3fd10ccc5fa98d33 0x3d580553b547b4e5 0xbd3998dfc2ed9a91 got 0x3fb6bbbb2a376700 want 0x3fb6bbbb2a3766ef
+    subnormal result: 0x10000000000000 0x8010000000000001 0x0 got 0x0 want 0x5555555555555
+    subnormal result: 0x8010000000000001 0x10000000000000 0x0 got 0x0 want 0x8005555555555556
+    subnormal operand: 0x8000000000000000 0x1 0x0 got 0x0 want 0x8000000000000000
+    subnormal operand: 0xbfefffffffffffff 0x8008000000000000 0x8008000000000000 got 0xbfd5555555555550 want 0xbfd5555555555555
+    inf or nan operand: 0x8000000000000000 0x7ff0000000000000 0x7ff8000000000000 got 0x0 want 0x8000000000000000
+    inf or nan operand: 0x4340000000000000 0x7ff8000000000000 0xfff8000000000000 got 0x4325555555555550 want 0x4325555555555555
+f64 (x*3)*0.1                      different: normal 946397/1046079, subnormal result 8/8, subnormal operand 1326/1440, inf or nan operand 465/1049
+    normal: 0x8000000000000000 0x0 0x0 got 0x0 want 0x8000000000000000
+    normal: 0x3f24069ae30a21f8 0x3beaca0c2806aa4d 0xbb20c3cf25b7ee20 got 0x3f0807ed10728f20 want 0x3f0807ed10728f2a
+    subnormal result: 0x10000000000000 0x8010000000000001 0x0 got 0x0 want 0x4cccccccccccd
+    subnormal result: 0x8010000000000001 0x10000000000000 0x0 got 0x0 want 0x8004cccccccccccd
+    subnormal operand: 0x8000000000000000 0x1 0x0 got 0x0 want 0x8000000000000000
+    subnormal operand: 0xbfefffffffffffff 0x8008000000000000 0x8008000000000000 got 0xbfd3333333333330 want 0xbfd3333333333333
+    inf or nan operand: 0x8000000000000000 0x7ff0000000000000 0x7ff8000000000000 got 0x0 want 0x8000000000000000
+    inf or nan operand: 0x4330000000000000 0x7ff8000000000000 0xfff8000000000000 got 0x4313333333333330 want 0x4313333333333334
+f64 x+0                            different: normal 679205/1046079, subnormal result 8/8, subnormal operand 1038/1440, inf or nan operand 259/1049
+    normal: 0x10000000000000 0x0 0x8000000000000000 got 0x0 want 0x10000000000000
+    normal: 0x4135297deca4edbd 0xc04b4de993326de9 0x41920e888e216c80 got 0x4135297deca4edc0 want 0x4135297deca4edbd
+    subnormal result: 0x10000000000000 0x8010000000000001 0x0 got 0x0 want 0x10000000000000
+    subnormal result: 0x8010000000000001 0x10000000000000 0x0 got 0x8000000000000000 want 0x8010000000000001
+    subnormal operand: 0x1 0x0 0x8000000000000000 got 0x0 want 0x1
+    subnormal operand: 0xfffffffffffff 0x8000000000000003 0x0 got 0x0 want 0xfffffffffffff
+    inf or nan operand: 0x1 0x7ff0000000000000 0xfff0000000000000 got 0x0 want 0x1
+    inf or nan operand: 0xffefffffffffffff 0xfff0000000000001 0x7ff8000000000001 got 0xfff0000000000000 want 0xffefffffffffffff
+f64 x*0                            different: normal 580183/1046079, subnormal result 4/8, subnormal operand 775/1440, inf or nan operand 293/1049
+    normal: 0x8000000000000000 0x0 0x0 got 0x0 want 0x8000000000000000
+    normal: 0xbebd2e7c6096a60f 0xbbdbeb91ed5167d5 0xbaa9760b65f289a1 got 0x0 want 0x8000000000000000
+    subnormal result: 0x8010000000000000 0x10000000000001 0x0 got 0x0 want 0x8000000000000000
+    subnormal result: 0x8010000000000001 0x20000000000000 0x0 got 0x0 want 0x8000000000000000
+    subnormal operand: 0x8000000000000000 0x1 0x0 got 0x0 want 0x8000000000000000
+    subnormal operand: 0xbff0000000000001 0x8008000000000000 0x8008000000000000 got 0x0 want 0x8000000000000000
+    inf or nan operand: 0x8000000000000000 0x7ff0000000000000 0x7ff8000000000000 got 0x0 want 0x8000000000000000
+    inf or nan operand: 0xc350000000000000 0x7ff0000000000001 0xfff8000000000001 got 0x0 want 0x8000000000000000
+f64 x-x                            different: normal 114003/1046079, subnormal result 0/8, subnormal operand 122/1440, inf or nan operand 93/1049
+    normal: 0x5ff0000000000000 0x0 0x8000000000000000 got 0x7ff8000000000000 want 0x0
+    normal: 0xf6049223c69ffc8d 0xad31262d23a52de1 0xe3460c5b20da633f got 0x7ff8000000000000 want 0x0
+    subnormal operand: 0x5ff0000000000000 0x1 0x9cd0000000000000 got 0x7ff8000000000000 want 0x0
+    subnormal operand: 0x604de42d658eae64 0x800c0ac3cdf40a07 0x20667f3e763731c8 got 0x7ff8000000000000 want 0x0
+    inf or nan operand: 0x5ff0000000000000 0x7ff0000000000000 0xfff0000000000000 got 0x7ff8000000000000 want 0x0
+    inf or nan operand: 0xde86ccc608949816 0x7ff546fbaa7c6fd4 0xfffd46fbaa7c6fd4 got 0x7ff8000000000000 want 0x0
+f64 x*z+y*z                        different: normal 922820/1046079, subnormal result 0/8, subnormal operand 988/1440, inf or nan operand 36/1049
+    normal: 0x0 0x0 0x8000000000000000 got 0x0 want 0x8000000000000000
+    normal: 0xbf8ab01d7428ad78 0xbc30000000000000 0xc1886319b4a22040 got 0x412456bc627abf00 want 0x412456bc627abeda
+    subnormal operand: 0x0 0x1 0x8000000000000000 got 0x0 want 0x8000000000000000
+    subnormal operand: 0x3ff0000000000001 0x800fffffffffffff 0x10000000000000 got 0x0 want 0x10000000000001
+    inf or nan operand: 0x1 0x7ff0000000000000 0xfff0000000000000 got 0x7ff8000000000000 want 0xfff0000000000000
+    inf or nan operand: 0x7ff0000000000000 0x1 0xfff0000000000000 got 0x7ff8000000000000 want 0xfff0000000000000
+binary64 on the device: 1 + 2^-k survives for k <= 52, 2^e for e from -149 to 127 (277 of 2098)
+f64 add, exponents within 20: 946205/1048576 different, worst relative 2^-46.879602543199525
+f64 subtract, exponents within 20: 950126/1048576 different, worst relative 2^-30.840605857414438
+f64 multiply, exponents within 20: 1003586/1048576 different, worst relative 2^-45.81837940830099
+f64 divide, exponents within 20: 1015014/1048576 different, worst relative 2^-44.22891870524079
+f64 sqrt, exponents within 20: 990065/1048576 different, worst relative 2^-44.216306484739256
+optimized HLO of ui64 multiply: {'parameter': 6, 'constant': 2, 'broadcast': 2, 'shift-right-logical': 5, 'multiply': 6, 'and': 4, 'add': 6, 'shift-left': 1, 'or': 1, 'tuple': 1, 'custom-call': 5, 'fusion': 1, 'get-tuple-element': 2}
+optimized HLO of f64 add: {'parameter': 6, 'is-finite': 2, 'and': 1, 'add': 8, 'subtract': 12, 'constant': 1, 'broadcast': 1, 'select': 2, 'tuple': 1, 'custom-call': 5, 'fusion': 1, 'get-tuple-element': 2}
+optimized HLO of f32 divide: {'parameter': 2, 'divide': 1}
+seconds 62.0

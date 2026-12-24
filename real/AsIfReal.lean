@@ -411,3 +411,5 @@ import AsIfReal.TrigSincSmallWalk
 import AsIfReal.TrigSincTurn
 import AsIfReal.Math64
 import AsIfReal.Machine
+import AsIfReal.TPU32
+import AsIfReal.TPU64

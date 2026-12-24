@@ -3006,3 +3006,15 @@ run_cmd do
 #print axioms AsIf.AArch64.Leaf.mean_guard
 #print axioms AsIf.AArch64.Leaf.try_scale
 #print axioms AsIf.AArch64.Leaf.bf16
+#print axioms AsIf.TPU.HLO.as_if_cbrt_cr_text
+#print axioms AsIf.TPU.HLO.as_if_exp_cr_0_text
+#print axioms AsIf.TPU.HLO.as_if_tgammaf_cr_text
+#print axioms AsIf.TPU.HLO.fmod_steps
+#print axioms AsIf.TPU.HLO.fmodf_steps
+#print axioms AsIf.TPU.HLO.pow_tie_steps
+#print axioms AsIf.TPU.HLO.powf_tie_steps
+#print axioms AsIf.TPU.HLO.tgammaf_steps
+#print axioms AsIf.TPU.HLO.lgamma_pos_df_steps
+#print axioms AsIf.TPU.HLO.e1e_gt_df_steps
+#print axioms AsIf.TPU.HLO.lambert_steps
+#print axioms AsIf.TPU.HLO.Fuel.as_if_exp_cr

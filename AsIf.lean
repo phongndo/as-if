@@ -1328,3 +1328,6 @@ import AsIf.Optimizations.PackedKey
 import AsIf.Optimizations.NullableKey
 import AsIf.Math64
 import AsIf.MachineCode
+import AsIf.TPU.HLO.Fuel
+import AsIf.TPU.HLO.Text32
+import AsIf.TPU.HLO.Text64

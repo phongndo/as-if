@@ -287,3 +287,11 @@ run_cmd do
 #print axioms AsIfReal.Machine.Spec.x86
 #print axioms AsIfReal.Machine.Spec.arm64
 #print axioms AsIfReal.Machine.places
+#print axioms AsIfReal.TPU32.expf
+#print axioms AsIfReal.TPU32.cbrtf
+#print axioms AsIfReal.TPU32.tgammaf
+#print axioms AsIfReal.TPU32.y1f
+#print axioms AsIfReal.TPU64.One.exp
+#print axioms AsIfReal.TPU64.One.cbrt
+#print axioms AsIfReal.TPU64.Pairs.pow
+#print axioms AsIfReal.TPU64.Pairs.hypot
