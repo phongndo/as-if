@@ -1,7 +1,7 @@
 # R's distances, many pairs at a time
 
 [Patch](../benchmarks/r_dist/dist.patch) ·
-[Proof](../AsIf/Optimizations/RowTile.lean) ·
+[Proof](../AsIf/Optimizations/DistBlocks.lean) ·
 [Tests](../tests/kernels/r_dist_bits.py) ·
 [Plan](../benchmarks/r-dist-plan.md) ·
 [Evidence](../benchmarks/r_dist_evidence.py)
@@ -83,8 +83,11 @@ which is not archived, it was about as fast as the blocks on plain x86-64 for mo
 
 The order is covered by a theorem that exists already: `columns_serial` in
 [RowTile.lean](../AsIf/Optimizations/RowTile.lean), with one lane per pair and the two values of its rows in that lane.
-It holds for any step, so also for rounded sums, fused products, and a sum with a count. It does not cover the C
-code, the replacement of a NaN by +0, or the bit counts. These are tested:
+It holds for any step, so also for rounded sums, fused products, and a sum with a count.
+[DistBlocks.lean](../AsIf/Optimizations/DistBlocks.lean) covers the replacement of a NaN by +0, for all binary64 words that round to nearest
+and without fused products: sums and counts are those of R's loop over the pair (`euclidean_na`, `manhattan_na`), rows of finite values
+need no count (`finite_rows`), nor does the maximum (`maximum_eq`), and a pair is stored where R stores it (`first_eq`).
+The C code and the bit counts are not proved. These are tested:
 
 | Check | Covers | Does not cover |
 |---|---|---|
