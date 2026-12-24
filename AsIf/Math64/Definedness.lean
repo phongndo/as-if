@@ -133,7 +133,8 @@ theorem as_if_fmodf_cr_is_defined (x y : W) : as_if_fmodf_cr_defined x y = true 
         rw [show (urem (i - j) 40#32).toNat = (i - j).toNat % 40 from BitVec.toNat_umod]
         exact Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)
       simp only [Bool.cond_false, shift_mod r hn, shift_mod (s := 40#32) (by decide) hn,
-        List.all_eq_true, implies_true, Bool.and_true]
+        Bool.and_true]
+      exact loopD_true (fun _ => True) trivial fun _ _ _ _ => ⟨rfl, trivial⟩
     · rfl
   · rfl
 

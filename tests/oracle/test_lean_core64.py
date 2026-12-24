@@ -99,6 +99,27 @@ class Refusals(unittest.TestCase):
             "uint64_t *u = asif_m64_limbs(n); uint64_t v = u[0]; asif_m64_free(u); return v;",
         )
 
+    def test_second_name(self):
+        # The write through q changes r[0] in C.
+        self.check(
+            "second name of an array",
+            "uint64_t *q = r; q[0] = x; return r[0];",
+            "uint64_t *q = asif_m64_limbs(n); q[0] = x; asif_m64_free(q); return r[0];",
+        )
+        self.check(
+            "second name of an array",
+            "const uint64_t *q = r; r[0] = x; return q[0];",
+            "const uint64_t *q = ASIF_M64_T[1]; r[0] = x; return q[0];",
+            "static const uint64_t ASIF_M64_T[2][2] = {{1, 2}, {3, 4}};",
+        )
+        self.check(
+            "assignment of a pointer",
+            "uint64_t *u = asif_m64_limbs(n); uint64_t *w = asif_m64_limbs(n); w = u;"
+            " asif_m64_free(u); asif_m64_free(w); return x;",
+            "uint64_t *u = asif_m64_limbs(n); uint64_t *w = asif_m64_limbs(n); w[0] = u[0];"
+            " asif_m64_free(u); asif_m64_free(w); return x;",
+        )
+
     def test_not_free(self):
         self.check(
             "return with limbs that are not free",

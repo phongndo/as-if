@@ -1,4 +1,6 @@
+import AsIf.Math64.DefinedC
 import AsIf.Math64.Source.Fmodf
+import AsIf.Math64.Defined.Base
 
 /-! Written by `tests/oracle/lean_defined64.py` from `kernels/math64/fmodf.h`. Do not edit.
 
@@ -38,14 +40,14 @@ def as_if_fmodf_cr_defined (x : W) (y : W) : Bool :=
               ((n, j))
           let k : W := (i - j)
           let whole : W := (udiv k 40#32)
-          ((List.range (steps 0#32 whole)).all fun k =>
-              let m := loop (fun k m =>
-                  let s : W := BitVec.ofNat 32 k
-                  let m := (asif_m64_shift_mod m 40#32 n)
-                  m
-                ) k m
+          loopD (fun k m =>
               let s : W := BitVec.ofNat 32 k
-              (asif_m64_shift_mod_defined m 40#32 n)) &&
+              let m := (asif_m64_shift_mod m 40#32 n)
+              m
+            ) (fun k m =>
+              let s : W := BitVec.ofNat 32 k
+              (asif_m64_shift_mod_defined m 40#32 n)
+            ) (steps 0#32 whole) m &&
           let m := loop (fun k m =>
               let s : W := BitVec.ofNat 32 k
               let m := (asif_m64_shift_mod m 40#32 n)

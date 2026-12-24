@@ -1,3 +1,4 @@
+import AsIf.Math64.DefinedC
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Defined.Wide
 
@@ -17,7 +18,7 @@ def asif_m64_cbrt_guess_defined (m : W64) (r : W64) : Bool :=
   let p : W64 := (dfma (dfma t (dneg 0x3fa99154744057f5#64) 0x3fd456220696234c#64) t2 (dfma t (dneg 0x3fe9eb31f3076e9a#64) 0x3ff8ab91ba763fe7#64))
   let d : W64 := (dfma (dneg (dmul t p)) (dmul p p) 0x3ff0000000000000#64)
   let v : W64 := (dfma (dmul p d) (dfma d 0x3fcc71c71c71c71c#64 0x3fd5555555555555#64) p)
-  (Nat.blt r.toNat ASIF_M64_CBRT_SCALE.length)
+  (Nat.blt r.toNat 3)
 
 def as_if_cbrt_cr_defined (x : W64) : Bool :=
   let w : W64 := x

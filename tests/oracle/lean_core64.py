@@ -10,7 +10,8 @@ the operations in AsIf/Math64/C.lean. A construct that is not listed here stops 
 Rules for the C code, which the translation checks:
 - Helpers start with `asif_m64_`, public functions with `as_if_`, tables with `ASIF_M64_`.
 - `uint64_t *` is an array of limbs. Without `const` it is read and written, and a call passes a
-  variable that no other argument of the call names. There are no other pointers without `const`.
+  variable that no other argument of the call names. There are no other pointers without `const`. A
+  local pointer holds fresh limbs or a row of a table, never a second name of an array.
 - A declaration gives its variable a value, so nothing is read before it is written.
 - A call that writes limbs is a statement, or the whole right side of one. Inside of an expression C
   leaves its order open, or skips it in `?:`, `&&` and `||`, which the Lean term would not show.
@@ -140,6 +141,17 @@ class Function(base.Function):
                 fail(statement, "limbs without a variable")
         if held:
             fail(next(iter(held.values())), "limbs that are not free at the end")
+
+    def alias(self, node, value):
+        """Refuse a second name of an array: in the model it would be a copy."""
+        value = strip(value)
+        if value["kind"] == "CallExpr" and self.callee(value) == MEMORY:
+            return
+        while value["kind"] == "ArraySubscriptExpr":
+            value = strip(kids(value)[0])
+        of = value.get("referencedDecl", {}).get("name")
+        if of not in {t["name"] for t in self.core.tables}:
+            fail(node, "second name of an array")
 
     def right_side(self, node, pre):
         """The term for a whole right side. Only here a call may also write."""
@@ -434,6 +446,8 @@ class Function(base.Function):
                     fail(d, "static variable")
                 if not init:
                     fail(d, "variable without a value")
+                if "*" in t:
+                    self.alias(d, init[0])
                 value = self.right_side(init[0], pre)
                 size = base.sizes(t)
                 if size and strip(init[0])["kind"] == "InitListExpr" and value.count(",") + 1 != size[0]:
@@ -447,6 +461,8 @@ class Function(base.Function):
         if kind == "BinaryOperator" and node["opcode"] == "=":
             target, value = kids(node)
             if strip(target)["kind"] == "DeclRefExpr":
+                if "*" in target["type"]["qualType"]:
+                    fail(node, "assignment of a pointer")
                 pre = []
                 term = self.right_side(value, pre)
                 return [*pre, self.assign(target, term, node)]

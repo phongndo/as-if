@@ -1,14 +1,22 @@
-"""Whether `lean_defined64.py` writes the condition of each operation that it knows, stops at the
-others, and whether Lean refutes the theorems after an undefined operation is planted.
+"""Whether `lean_defined64.py` writes the condition of each operation that it knows, and stops at the
+others.
+
+- `Conditions` compares the text for small functions.
+- `Evaluated` lets Lean compute the conditions of small functions, for arguments where C defines
+  everything and for arguments where one operation is undefined. `WRONG` has changes to the program
+  and to `DefinedC.lean`. After each one at least one of these results must be wrong.
+- `Planted` plants an undefined operation in a header. Lean must refute its theorem.
 
   python3 -B tests/oracle/test_lean_defined64.py
 """
 
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -41,6 +49,204 @@ PLANTED = [
 FUNCTIONS = sorted({f for _, f, _, _, _ in PLANTED})
 
 
+def double(x):
+    return struct.unpack("<Q", struct.pack("<d", x))[0]
+
+
+NAN, INFINITY = 0x7FF8000000000000, 0x7FF0000000000000
+MAX, MIN, SIZE = 2**31 - 1, -(2**31), 2**64
+TABLES = """
+static const uint64_t ASIF_M64_T[4] = {1, 2, 3, 4};
+static const double ASIF_M64_ROWS[2][3] = {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}};
+static inline __attribute__((noinline)) uint64_t asif_m64_entry(uint64_t x) { return ASIF_M64_T[x]; }
+static inline uint64_t asif_m64_first(uint64_t y) {
+    for (uint64_t n = 0;; n = n + 1) { if (ASIF_M64_T[n] == y) return n + 2; }
+}
+"""
+FOUR = "uint64_t *r = asif_m64_limbs(4); "
+DONE = " asif_m64_free(r); return v;"
+
+# A name, the body of a function of (uint64_t x, uint64_t y, int i, int j), the arguments for which C
+# defines all operations, and those for which it does not. Arguments that are left out are 0. A
+# function with a loop without bound has the number of its steps first.
+CASES = [
+    # Tables, and rows of them
+    ("table", "return ASIF_M64_T[x];", [(3,)], [(4,), (SIZE - 1,)]),
+    ("table_signed", "return ASIF_M64_T[i];", [(0, 0, 3)], [(0, 0, 4), (0, 0, -1)]),
+    ("row", "return asif_m64_d2u(ASIF_M64_ROWS[x][2]);", [(1,)], [(2,)]),
+    ("column", "return asif_m64_d2u(ASIF_M64_ROWS[1][x]);", [(2,)], [(3,)]),
+    ("local", "uint64_t v[3] = {x, y, 5}; v[y] = 1; return v[0];", [(0, 2)], [(0, 3)]),
+    # Limbs
+    ("read", FOUR + "uint64_t v = r[x];" + DONE, [(3,)], [(4,)]),
+    ("read_first", "uint64_t *r = asif_m64_limbs((asif_m64_size)x); uint64_t v = r[0];" + DONE,
+     [(1,)], [(0,)]),
+    ("write", FOUR + "r[x] = 7; uint64_t v = r[0];" + DONE, [(3,)], [(4,)]),
+    ("write_loop", FOUR + "for (asif_m64_size n = 0; n < (asif_m64_size)x; n++) r[n] = 7;"
+     " uint64_t v = r[0];" + DONE, [(4,), (0,)], [(5,)]),
+    ("write_called", FOUR + "uint64_t v = asif_m64_mul_limb(r, (asif_m64_size)x, y);" + DONE,
+     [(4, 9)], [(5, 9)]),
+    ("read_called", FOUR + "uint64_t *u = asif_m64_limbs((asif_m64_size)x); asif_m64_copy(r, u, 4);"
+     " uint64_t v = r[0]; asif_m64_free(u);" + DONE, [(4,), (5,)], [(3,)]),
+    ("product", FOUR + "uint64_t *u = asif_m64_limbs((asif_m64_size)x); asif_m64_mul(u, r, r, 4);"
+     " uint64_t v = u[0]; asif_m64_free(u);" + DONE, [(8,)], [(7,)]),
+    ("top", "asif_m64_size n = (asif_m64_size)x; uint64_t *r = asif_m64_limbs(n);"
+     " for (asif_m64_size m = 0; m < n; m++) r[n - 1 - m] = y;"
+     " asif_m64_size l = n - 1; uint64_t v = r[l];" + DONE, [(1,), (6, 1)], [(0,)]),
+    ("size_divisor", FOUR + "asif_m64_div_size(r, 4, (asif_m64_size)x); uint64_t v = r[0];" + DONE,
+     [(1,)], [(0,)]),
+    ("size_limbs", FOUR + "asif_m64_div_size(r, (asif_m64_size)x, 3); uint64_t v = r[0];" + DONE,
+     [(4,)], [(5,)]),
+    # Sizes
+    ("negative", "asif_m64_size n = (asif_m64_size)x; asif_m64_size m = n - 2;"
+     " return m == 0 ? 1 : 2;", [(2,)], [(1,)]),
+    ("twice", "asif_m64_size n = 2 * (asif_m64_size)x; return n == 0 ? 1 : 2;",
+     [(SIZE // 2 - 1,)], [(SIZE // 2,)]),
+    ("plus", "return (asif_m64_size)x + 3 < (asif_m64_size)y ? 1 : 2;", [(SIZE - 4,)], [(SIZE - 3,)]),
+    ("next", "asif_m64_size n = (asif_m64_size)x; n++; return n == 0 ? 1 : 2;",
+     [(SIZE - 2,)], [(SIZE - 1,)]),
+    ("last", "asif_m64_size n = (asif_m64_size)x; n--; return n == 0 ? 1 : 2;", [(1,)], [(0,)]),
+    ("add_size", "asif_m64_size n = (asif_m64_size)x; n += 5; return n == 0 ? 1 : 2;",
+     [(SIZE - 6,)], [(SIZE - 5,)]),
+    ("size_by_size", "asif_m64_size n = 9 / (asif_m64_size)x; return n == 0 ? 1 : 2;",
+     [(1,)], [(0,)]),
+    ("memory", "uint64_t *r = asif_m64_limbs(2 * (asif_m64_size)x); uint64_t v = 0;" + DONE,
+     [(3,)], [(SIZE // 2,)]),
+    # Shifts and counts of zeros
+    ("shift_left", "return x << y;", [(1, 63)], [(1, 64)]),
+    ("shift_right", "return x >> i;", [(1, 0, 63)], [(1, 0, 64), (1, 0, -1)]),
+    ("shift_wide", "return (uint64_t)((unsigned __int128)x >> y);", [(1, 127)], [(1, 128)]),
+    ("shift_assign", "x <<= y; return x;", [(1, 63)], [(1, 64)]),
+    ("shift_signed", "return (uint64_t)(i << j);", [(0, 0, 1, 30)],
+     [(0, 0, 1, 31), (0, 0, 2, 30), (0, 0, -1, 1), (0, 0, 0, 32)]),
+    ("shift_one", "return (uint64_t)((int64_t)1 << j);", [(0, 0, 0, 62)], [(0, 0, 0, 63)]),
+    ("clz", "return (uint64_t)__builtin_clzll(x);", [(1,)], [(0,)]),
+    ("ctz", "return (uint64_t)__builtin_ctzll(x);", [(1,)], [(0,)]),
+    ("normalize", "asif_m64_scaled n = asif_m64_normalize(x); return n.m;", [(1,)], [(0,)]),
+    # Signed arithmetic
+    ("add", "return (uint64_t)(i + j);", [(0, 0, MAX, 0), (0, 0, MIN, MAX)],
+     [(0, 0, MAX, 1), (0, 0, MIN, -1)]),
+    ("subtract", "return (uint64_t)(i - j);", [(0, 0, -1, MIN), (0, 0, MIN, 0)],
+     [(0, 0, 0, MIN), (0, 0, MIN, 1)]),
+    ("multiply", "return (uint64_t)(i * j);", [(0, 0, MIN, 1), (0, 0, 46340, 46340)],
+     [(0, 0, MIN, -1), (0, 0, 46341, 46341)]),
+    ("negate", "return (uint64_t)-i;", [(0, 0, MAX)], [(0, 0, MIN)]),
+    ("increment", "i++; return x;", [(0, 0, MAX - 1)], [(0, 0, MAX)]),
+    ("decrement", "i--; return x;", [(0, 0, MIN + 1)], [(0, 0, MIN)]),
+    ("add_assign", "i += j; return x;", [(0, 0, MAX, 0)], [(0, 0, MAX, 1)]),
+    ("field", "asif_m64_scaled n = {x, y}; n.e = n.e + 1; return n.m >> n.e;", [(1, 62)], [(1, 63)]),
+    # Division
+    ("divide", "return x / y;", [(1, 1)], [(1, 0)]),
+    ("rest", "return x % y;", [(1, 1)], [(1, 0)]),
+    # From binary64 to integers: the integer part must fit.
+    ("to_int", "return (uint64_t)(int)asif_m64_u2d(x);",
+     [(double(2147483647.9999998),), (double(-2147483648.9999995),), (double(-0.5),)],
+     [(double(2147483648.0),), (double(-2147483649.0),), (NAN,), (INFINITY,)]),
+    ("to_int64", "return (uint64_t)(int64_t)asif_m64_u2d(x);",
+     [(double(9223372036854774784.0),), (double(-9223372036854775808.0),)],
+     [(double(9223372036854775808.0),), (double(-9223372036854777856.0),), (NAN,),
+      (INFINITY + 2**63,)]),
+    ("to_int_index", "return ASIF_M64_T[(int)asif_m64_u2d(x)];", [(double(3.75),)],
+     [(double(4.0),), (double(-1.0),), (double(1e300),)]),
+    # Only what is executed counts.
+    ("choice", "return x < 4 ? ASIF_M64_T[x] : 0;", [(3,), (4,)], []),
+    ("other_choice", "return x < 3 ? 0 : ASIF_M64_T[x];", [(3,), (0,)], [(4,)]),
+    ("and", "if (x < 5 && ASIF_M64_T[x] > 1) return 1; return 0;", [(3,), (5,)], [(4,)]),
+    ("or", "if (x > 4 || ASIF_M64_T[x] > 1) return 1; return 0;", [(3,), (5,)], [(4,)]),
+    ("early_return", "if (x > 4) return 0; return ASIF_M64_T[x];", [(3,), (5,)], [(4,)]),
+    ("branch", "if (x > 4) x = 0; else y = ASIF_M64_T[x]; return y / x;", [(3,)],
+     [(4,), (5,), (0,)]),
+    ("helper", "return asif_m64_entry(x + 1);", [(2,)], [(3,)]),
+    # Counted loops: the state changes from step to step.
+    ("steps", "for (int k = 0; k < i; k++) { x = x + ASIF_M64_T[y]; y = y + 1; } return x;",
+     [(0, 0, 4), (0, 9, 0), (0, 9, -5)], [(0, 0, 5), (0, 4, 1)]),
+    ("after_steps", "for (int k = 0; k < 3; k++) y = y + 1; return ASIF_M64_T[y];", [(0, 0)],
+     [(0, 1)]),
+    ("nested", "for (int k = 0; k < i; k++) { for (int l = 0; l < j; l++) y = y + 1;"
+     " x = ASIF_M64_T[y]; } return x;", [(0, 0, 3, 1)], [(0, 0, 4, 1), (0, 0, 2, 2)]),
+    # Loops without bound: the first number is how many steps run.
+    ("while_body", "while (x != y) { i = (int)ASIF_M64_T[x]; x = x + 1; } return x;",
+     [(9, 0, 4), (5, 0, 9 - 5), (4, 0, 9)], [(5, 0, 9), (90, 0, 9)]),
+    ("while_test", "while (ASIF_M64_T[x] != y) x = x + 1; return x;",
+     [(9, 0, 4), (4, 0, 9)], [(5, 0, 9), (90, 0, 9)]),
+    ("after_while", "while (x != 2) x = x + 1; return ASIF_M64_T[x + y];",
+     [(9, 0, 1), (2, 0, 2)], [(3, 0, 2), (9, 0, 2)]),
+    ("forever", "for (asif_m64_size n = 1;; n = asif_m64_more(n)) {"
+     " if (ASIF_M64_T[n] == y) return 1; }", [(9, 0, 3), (2, 0, 9)], [(3, 0, 9), (90, 0, 9)]),
+    ("forever_step", "for (uint64_t n = 0;; n = n + ASIF_M64_T[n]) { if (n == y) return 1; }",
+     [(9, 0, 3), (4, 0, 7), (9, 0, 7)], [(5, 0, 9), (90, 0, 9)]),
+    # asif_m64_more stops the program for 2^54 and more.
+    ("stop", "for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
+     " asif_m64_size m = 512 * n; if (m == (asif_m64_size)y) return 1; }",
+     [(9, 2**54), (9, 2**54 - 1), (9, 2**53)], [(9, 2**55)]),
+    ("stop_later", "for (asif_m64_size n = (asif_m64_size)x;; n = asif_m64_more(n)) {"
+     " asif_m64_size m = 1024 * n; if (m == (asif_m64_size)y) return 1; }",
+     [(1, 2**54 - 1), (54, 1)], [(2, 2**54 - 1), (55, 1)]),
+    ("unbounded_call", "uint64_t v = asif_m64_first(y); return ASIF_M64_T[v];",
+     [(9, 0, 1), (9, 0, 2), (2, 0, 3)], [(3, 0, 3), (9, 0, 3), (9, 0, 9)]),
+    ("returned_call", "if (x == 0) return 0; return asif_m64_first(y);",
+     [(9, 1, 4), (9, 0, 9), (4, 1, 9)], [(5, 1, 9)]),
+    # No condition: unsigned numbers wrap, and casts between integers keep the bits.
+    ("wraps", "return (x + y) * 3 - (uint64_t)(int64_t)i + (uint32_t)x;",
+     [(SIZE - 1, SIZE - 1, MIN)], []),
+]  # fmt: skip
+
+# Wrong programs: a change to `lean_defined64.py`, or to the definitions in `DefinedC.lean`.
+WRONG = [
+    ("index", "if n is None else n})", "if n is None else n + 1})"),
+    ("length", "{self.term(table)}.length", "({self.term(table)}.length + 1)"),
+    ("no index", 'return [*inside(), *self.index(*kids(node))]', "return inside()"),
+    ("target of a write", 'return [n for c in kids(node) for n in self.needs(c)]\n'
+     '        if kind == "CompoundAssign', 'return self.needs(kids(node)[1])\n'
+     '        if kind == "CompoundAssign'),
+    ("size", 'return [f"(inSize ({x} {op} {y}))"]', "return []"),
+    ("negative size", 'return [f"(Nat.ble {y} {x})"]', "return []"),
+    ("size as divisor", 'else [f"({y} != 0)"]', "else []"),
+    ("next size", 'f"(inSize ({v} + 1))"', 'f"(inSize {v})"'),
+    ("last size", 'f"(Nat.ble 1 {v})"', 'f"(Nat.ble 0 {v})"'),
+    ("limbs over a size", 'return [*needs, f"(asif_m64_div_limb_defined {r} {n} '
+     '(BitVec.ofNat 64 {d}))"]', "return needs"),
+    ("count of zeros", 'return [*needs, f"({self.term(a)} != 0#{core64.WIDTH[ctype(a)]})"]',
+     "return needs"),
+    ("shift", 'f"(Nat.blt {n} {width})"', 'f"(Nat.ble {n} {width})"'),
+    ("signed shift", "(2^{width - 1})", "(2^{width})"),
+    ("signed overflow", "if op in OVERFLOW:\n            if signed:",
+     "if op in OVERFLOW:\n            if False:"),
+    ("negation", 'return [*inside(), f"(!(BitVec.negOverflow {self.term(a)}))"]', "pass"),
+    ("counter", 'return [*self.needs(a), f"(!(BitVec.{fn} {self.term(a)} {one}))"]', "pass"),
+    ("divisor", 'return needs if literal else [*needs, f"({self.term(b)} != 0#{width})"]',
+     "return needs"),
+    ("conversion", 'return [*inside(), f"({FITS[fn]} {x})"]', "return inside()"),
+    ("narrow conversion", '"d2i32": "fitsI32"', '"d2i32": "fitsI64"'),
+    ("sides of a choice", "for x in (yes, no))", "for x in (no, yes))"),
+    ("call", 'return [*needs, term.replace(f"({fn} ", f"({fn}_defined ", 1)]', "return needs"),
+    ("call without bound", "needs = self.call(call)", "needs = []"),
+    ("after a call without bound", '"| none => true", f"| some {names} =>", *base.indent(after)',
+     '"| none => true", f"| some {names} => true"'),
+    ("after a loop", "[*written, *after] if after else []", "[]"),
+    ("test of a while loop", '*base.indent(test_d or ["true"], 2)', '*base.indent(["true"], 2)'),
+    ("body of a while loop", '*base.indent(each or ["true"], 2),\n                f"  ) fuel',
+     '*base.indent(["true"], 2),\n                f"  ) fuel'),
+    ("body of an endless loop", '*base.indent(each or ["true"], 2),\n            f"  ) (fun go',
+     '*base.indent(["true"], 2),\n            f"  ) (fun go'),
+    ("step of an endless loop", 'move = self.block([step], lambda: [f"go {v}"])',
+     'move = [*self.f.simple(step), f"go {v}"]'),
+    ("program that goes on", 'stop = f"cond (stops', 'stop = f"cond (!stops'),
+    ("program that never stops", "if lines and (n := self.doubled(node)) is not None:", "if False:"),
+    ("definition of inSize", "Nat.blt n (2^64)", "Nat.ble n (2^64)"),
+    ("definition of stops", "(2^64 - 1) / 1024", "2^64 / 1024"),
+    ("upper end of int", "decide (whole a < 2^31)", "decide (whole a ≤ 2^31)"),
+    ("lower end of int", "decide (-2^31 ≤ whole a)", "decide (-2^31 - 1 ≤ whole a)"),
+    ("upper end of int64_t", "decide (whole a < 2^63)", "decide (whole a ≤ 2^63)"),
+    ("lower end of int64_t", "decide (-2^63 ≤ whole a)", "decide (-2^64 ≤ whole a)"),
+    ("last step", "loopD f d n s && d n (loop f n s)", "loopD f d n s"),
+    ("earlier steps", "loopD f d n s && d n (loop f n s)", "d n (loop f n s)"),
+    ("state of a step", "loopD f d n s && d n (loop f n s)", "loopD f d n s && d n s"),
+    ("later steps of a while loop", "(d s && whileD c t f d n (f s))", "(d s)"),
+    ("later steps of an endless loop", "some none => move (searchD body d move n) s",
+     "some none => move (fun _ => true) s"),
+]  # fmt: skip
+
+
 def applied(f, args):
     """The predicate for `f` and its arguments: a `d` at the end marks the type `double`."""
     width = 64 if f.endswith("d") else 32
@@ -65,6 +271,47 @@ def conditions(body, before=""):
         return defined.All(c).lines(c.functions["asif_m64_f"])
 
 
+def parsed():
+    """The functions in `CASES`, after the headers that they include."""
+    code = "".join(
+        f"static inline uint64_t asif_m64_on_{name}(uint64_t x, uint64_t y, int i, int j) {{\n"
+        f"    {body}\n}}\n"
+        for name, body, _, _ in CASES
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "f.h"
+        used = "".join(f'#include "{ROOT}/kernels/math64/{h}.h"\n' for h in ("wide", "limbs"))
+        path.write_text(used + TABLES + code)
+        return [*(core(core64.HEADERS / f"{h}.h") for h in ("base", "wide", "limbs")), core(path)]
+
+
+def evaluated(cores, generator=defined, change=("", "")):
+    """A Lean file that computes the conditions for all arguments in `CASES`."""
+    parts = []
+    for c in cores:
+        a = generator.All(c)
+        parts += [c.text(), a.text()]
+    lines = ["open AsIf.Math64"]
+    for name, _, good, bad in CASES:
+        f = cores[-1].functions[f"asif_m64_on_{name}"]
+        for args, expected in [(x, "true") for x in good] + [(x, "false") for x in bad]:
+            fuel, args = ([str(args[0])], args[1:]) if f.partial else ([], args)
+            args = [*args, *[0] * (4 - len(args))]
+            words = [f"0x{x % 2**w:x}#{w}" for x, w in zip(args, (64, 64, 32, 32), strict=True)]
+            # A function without any condition has no definition.
+            term = " ".join([f"{f.name}_defined", *fuel, *words]) if a.lines(f) else "true"
+            lines.append(f"example : {term} = {expected} := by decide +kernel")
+    body = re.sub(r"^import .*\n", "", "\n".join([*parts, *lines]), flags=re.MULTILINE)
+    return f"import AsIf.Math64.C\n{vocabulary(*change)}\n{body}\n"
+
+
+def vocabulary(old="", new=""):
+    """The definitions of `DefinedC.lean`, without its theorems."""
+    text = (ROOT / "AsIf/Math64/DefinedC.lean").read_text()
+    text = text[: text.index("/-! ## What the definitions say")]
+    return text.replace(old, new).replace("import AsIf.Math64.C\n", "") + "\nend AsIf.Math64\n"
+
+
 def lean(text):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "Planted.lean"
@@ -86,12 +333,20 @@ def module(stem, change=None):
             if text.count(change[1]) != 1:
                 raise ValueError(f"{path.name} does not have one {change[1]!r}")
             path.write_text(text.replace(change[1], change[2]))
-        parts = []
-        for header in ("base", "wide", stem):
-            c = core(Path(tmp) / f"{header}.h")
-            parts += [c.text(), defined.All(c).text()]
+        parts, done = [], []
+
+        def add(stem):
+            if stem in done:
+                return
+            done.append(stem)
+            c = core(Path(tmp) / f"{stem}.h")
+            for used in c.header.uses:
+                add(used)
+            parts.extend([c.text(), defined.All(c).text()])
+
+        add(stem)
     body = re.sub(r"^import .*\n", "", "\n".join(parts), flags=re.MULTILINE)
-    return f"import AsIf.Math64.C\n{body}\nopen AsIf.Math64\n"
+    return f"import AsIf.Math64.DefinedC\n{body}\nopen AsIf.Math64\n"
 
 
 class Conditions(unittest.TestCase):
@@ -131,7 +386,47 @@ class Conditions(unittest.TestCase):
             conditions("return x / 0;")
 
     def test_index(self):
-        self.check("return ASIF_M64_T[x];", "(Nat.blt x.toNat ASIF_M64_T.length)")
+        self.check("return ASIF_M64_T[x];", "(Nat.blt x.toNat 4)")
+        self.check("return ASIF_M64_T[3];")
+        with self.assertRaisesRegex(base.Unsupported, "index outside of the array"):
+            conditions("return ASIF_M64_T[4];")
+
+    def test_limbs(self):
+        """An array of limbs has the length of its list. The memory of `asif_m64_limbs` is zero."""
+        self.check(
+            "uint64_t *r = asif_m64_limbs(4); r[x] = 1; uint64_t v = r[2]; asif_m64_free(r); return v;",
+            "let r : List W64 := (limbs 4)", "(Nat.blt x.toNat r.length) &&",
+            "let r := set r x 1#64", "(Nat.blt 2 r.length)",
+        )  # fmt: skip
+
+    def test_memory(self):
+        """`lean_core64.py` checks these, and this program asks it to."""
+        made = "uint64_t *r = asif_m64_limbs(4); "
+        for reason, body in [
+            ("limbs used after they are free", made + "asif_m64_free(r); return r[0];"),
+            ("limbs used after they are free", made + "asif_m64_free(r); asif_m64_free(r); return 0;"),
+            ("return with limbs that are not free", made + "return r[0];"),
+            ("limbs that are not always free", made + "if (x == 0) asif_m64_free(r); return 0;"),
+            ("free of something else than limbs",
+             "uint64_t r[2] = {1, 2}; asif_m64_free(r); return 0;"),
+            ("second name of an array",
+             made + "uint64_t *q = r; asif_m64_free(r); uint64_t v = q[0]; return v;"),
+            ("variable without a value", "uint64_t r[4]; return r[0];"),
+        ]:  # fmt: skip
+            with self.subTest(body), self.assertRaisesRegex(base.Unsupported, reason):
+                conditions(body)
+
+    def test_size(self):
+        self.check(
+            "asif_m64_size n = (asif_m64_size)x; asif_m64_size m = 2 * n - 1; return m == n ? 1 : 0;",
+            "let n : Nat := x.toNat", "(inSize (2 * n)) &&", "(Nat.ble 1 (2 * n))",
+        )  # fmt: skip
+        with self.assertRaisesRegex(base.Unsupported, "size|call of asif_m64_more"):
+            conditions("asif_m64_size n = asif_m64_more((asif_m64_size)x) + 1; return n == 0 ? 1 : 0;")
+
+    def test_conversion(self):
+        self.check("return (uint64_t)(int64_t)asif_m64_u2d(x);", "(fitsI64 x)")
+        self.check("return (uint64_t)(int)asif_m64_u2d(x);", "(fitsI32 x)")
 
     def test_paths(self):
         self.check(
@@ -155,8 +450,21 @@ class Conditions(unittest.TestCase):
     def test_loop(self):
         self.check(
             "for (asif_m64_size s = 0; s < 9; s++) x = x / y; return x;",
-            "((List.range 9).all fun k =>", "let x := loop (fun k x =>", "let s : Nat := k",
-            "let x := (udiv x y)", "x", ") k x", "let s : Nat := k", "(y != 0#64))",
+"loopD (fun k x =>", "let s : Nat := k", "let x := (udiv x y)", "x",
+            ") (fun k x =>", "let s : Nat := k", "(y != 0#64)", ") 9 x",
+        )  # fmt: skip
+
+    def test_loop_without_bound(self):
+        self.check(
+            "while (x != y) x = ASIF_M64_T[x]; return x;",
+            "whileD (fun x => (x != y)) (fun x =>", "true", ") (fun x =>",
+            "let x := (get ASIF_M64_T x)", "x", ") (fun x =>", "(Nat.blt x.toNat 4)", ") fuel x",
+        )  # fmt: skip
+        self.check(
+            "for (asif_m64_size n = 1;; n = asif_m64_more(n)) { if (x / y == 3) return x; }",
+            "searchD (fun (n : Nat) =>", "cond ((udiv x y) == 3#64)", "(some (some x))", "<|",
+            "some none", ") (fun (n : Nat) =>", "(y != 0#64)", ") (fun go (n : Nat) =>",
+            "cond (stops n)", "(true)", "(let n := (2 * n)", "go n)", ") fuel 1",
         )  # fmt: skip
 
     def test_call(self):
@@ -172,11 +480,44 @@ class Conditions(unittest.TestCase):
 
     def test_unknown(self):
         for reason, body in [
-            ("cast FloatingToIntegral", "return (uint64_t)(int64_t)asif_m64_u2d(x);"),
-            ("statement", "while (x > y) x = x - y; return x;"),
-        ]:
+            ("statement", "do x = x - y; while (x > y); return x;"),
+            ("cast", "return (uint64_t)asif_m64_u2d(x);"),
+            ("loop with an inclusive end", "for (int s = 0; s <= i; s++) x = x + 1; return x;"),
+            ("asif_m64_more inside of a loop",
+             "asif_m64_size n = 1; for (int s = 0; s < i; s++) n = asif_m64_more(n);"
+             " return n == 1 ? 1 : 0;"),
+            ("operator", "return (uint64_t)(i / j);"),
+        ]:  # fmt: skip
             with self.subTest(reason), self.assertRaisesRegex(base.Unsupported, reason):
                 conditions(body)
+
+
+class Evaluated(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cores = parsed()
+
+    def test_results(self):
+        run = lean(evaluated(self.cores))
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_wrong_programs(self):
+        source = Path(defined.__file__).read_text()
+        for name, old, new in WRONG:
+            in_program = source.count(old) == 1
+            self.assertEqual(source.count(old) + vocabulary().count(old), 1, name)
+            wrong = types.ModuleType("wrong")
+            wrong.__file__ = defined.__file__
+            text = source.replace(old, new) if in_program else source
+            exec(compile(text, defined.__file__, "exec"), wrong.__dict__)
+            with self.subTest(name):
+                file = evaluated(self.cores, wrong, ("", "") if in_program else (old, new))
+                run = lean(file)
+                errors = [line for line in run.stdout.split("\n") if " error: " in line]
+                self.assertTrue(errors, "no result is wrong")
+                # Each message is about a result, and none about the syntax or a type.
+                result = re.compile(r"`decide` proved|\(kernel\) application type mismatch")
+                self.assertFalse([e for e in errors if not result.search(e)][:5])
 
 
 class Planted(unittest.TestCase):

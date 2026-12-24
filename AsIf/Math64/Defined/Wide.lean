@@ -1,4 +1,6 @@
+import AsIf.Math64.DefinedC
 import AsIf.Math64.Source.Wide
+import AsIf.Math64.Defined.Base
 
 /-! Written by `tests/oracle/lean_defined64.py` from `kernels/math64/wide.h`. Do not edit.
 

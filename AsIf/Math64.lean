@@ -8,6 +8,7 @@ import AsIf.Float64.Program
 import AsIf.Float64.Real
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
+import AsIf.Math64.DefinedC
 import AsIf.Math64.Definedness
 import AsIf.Math64.Fmaf
 import AsIf.Math64.Fmodf
