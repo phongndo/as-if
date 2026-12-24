@@ -81,12 +81,16 @@ One switch, read once. Without it every path is stock's.
 
 Where this does not apply, one slower path was meant to serve every batch size: attention with ALiBi, a clamp, sinks
 or a head size that is no multiple of 16, and matrices of other types, of experts, or with a number of rows
-that is no multiple of 16. For `IQ4_NL` that [is not so](#limits). The [header](../benchmarks/llama_batch/one_order.h) lists them. The speed of these paths
-is not measured, and prompts probably lose there.
+that is no multiple of 16. For `IQ4_NL` that [is not so](#limits). The [header](../benchmarks/llama_batch/one_order.h) lists them. The sessions did not measure
+the speed of these paths.
 
 **Some of these files lose a fast kernel of stock.** With the switch on, stock's own repacked kernels are never chosen. On this CPU stock has them for `IQ4_NL`, `MXFP4` and
 `Q2_K`, for `Q4_0` and `Q4_K` if the number of rows is a multiple of 8 and not of 16, and for matrices of experts. So a model with experts, such as gpt-oss in `MXFP4`, gives them up
-with the switch. This was read in the source, and nobody has timed it.
+with the switch.
+
+**Prompts get slower with the switch for files of many other types, some of them several times.** That was seen in one exploratory run, which is not archived, on small files with random weights and a prompt of 512 tokens.
+The slowest were `IQ4_XS`, `Q5_K` and `Q3_K`, also as matrices of experts, then `IQ4_NL` and `Q2_K`, and by less experts in `MXFP4` and `Q4_0`. For the first three and `Q2_K` stock has a kernel for tiles of rows and columns, which the switch turns off.
+Answers, one token at a time, did not get slower in that run.
 
 The words are not stock's. They are another rounding of the same formulas.
 
