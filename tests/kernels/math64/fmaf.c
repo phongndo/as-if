@@ -2,6 +2,8 @@
 // defect: u = u - 1 => u = u + 1
 // defect: (u & 1) == 0 => (u & 1) == 1
 // defect base.h: (a - (s - v)) + (b - v) => (a - (s - v)) - (b - v)
+// defect: asif_m64_d2u(s.hi); => asif_m64_d2u(s.hi); if (u > 0xfff0000000000000) u = 0;
+// defect: asif_m64_d2u(s.hi); => asif_m64_d2u(s.hi); if (u >> 51 == 0xfff) u = 0;
 /* fmaf: exact arithmetic of MPFR on edges, random words and sums close to a midpoint. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/fmaf.h"

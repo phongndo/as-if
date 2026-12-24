@@ -4,6 +4,8 @@
 // defect: double high = a < b ? b : a => double high = b
 // defect: double low = a < b ? a : b => double low = b
 // defect: (asif_m64_f2u(y) & 0x7fffffff) == 0x7f800000 => (asif_m64_f2u(y) & 0x7fffffff) == 0x7f800001
+// defect: (u >= 0x7ff0000000000000) => ((int64_t)u >= 0x7ff0000000000000)
+// defect: (u >= 0x7ff0000000000000) => (u >= 0x7ff0000000000000 && u >> 63 != 0)
 /* hypotf: the root of MPFR on edges, random words, exact midpoints and sums close to one. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/hypotf.h"
