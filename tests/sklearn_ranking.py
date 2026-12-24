@@ -210,10 +210,12 @@ def odd(g):
         yield name, (y, s), {}
 
 
-def repeated(g, labels, most):
-    """Nine rows with labels stored again. One row has this many entries, no row has more."""
-    entries = g.integers(1, most + 1, 9)
-    entries[g.integers(9)] = most
+def repeated(g, labels, least, most):
+    """Nine rows with labels stored again. The first has few entries, the others from `least`
+    to `most`, and one of them has `most`."""
+    entries = g.integers(least, most + 1, 9)
+    entries[0] = g.integers(1, 9)
+    entries[g.integers(1, 9)] = most
     different = g.integers(1, labels + 1, 9)
     index = [
         np.sort(np.resize(g.permutation(labels)[:n], size))
@@ -258,10 +260,20 @@ def tables(count):
             limit = min(size, 2047)
             for most in (limit - 1, limit, limit + 1, 2 * labels, 9000):
                 for dtype in ("f2", "f4", "f8", "g"):
-                    true = repeated(g, labels, most)
+                    true = repeated(g, labels, 1, most)
                     scores = g.standard_normal(true.shape).astype(dtype)
                     yield None, size, (SPARSE[0], (true, scores), {})
                     yield None, size, (SPARSE[1], (true, scores), {})
+        # Half precision rounds the average of a row, which hides most wrong ranks. So many
+        # tables, with all rows but the first above the limit
+        for _ in range(60):
+            true = repeated(g, 1500, 2048, 2999)
+            scores = g.standard_normal(true.shape).astype("f2")
+            yield (
+                None,
+                usual,
+                (SPARSE[0], (true, scores), {"sample_weight": g.random(9)}),
+            )
         for size in (16, 64, 1024):
             for shape in ((9, size - 1), (9, size), (9, size + 1), (40, 33), (9, 1500)):
                 for _ in range(6):
@@ -364,7 +376,9 @@ def compare(old, new, count, show=3):
     return differ, seen
 
 
-# name, old text, new text, and where it can show: with new ranks, old ranks or both
+# name, old text, new text, and where it can show: with new ranks, old ranks or both, or where
+# a long double is longer than a double, which it is not on a Mac or on Windows
+LONG = np.finfo(np.longdouble).nmant > 52
 DEFECTS = (
     ('rows: no zero in front of a row', 'np.insert(values, first, 0), first + np.arange(len(first))', 'values, first', 'both'),
     ('rows: first rank of a tie, not the last', 'last % n_labels + 1, np', 'last % n_labels + 2 - np.diff(last, prepend=-1), np', 'both'),
@@ -391,7 +405,7 @@ DEFECTS = (
     ("dcg: a row's first discount minus the row before", '    discount_sums[first] = cumsum[first]\n', '', 'both'),
     ('dcg: row without ties by BLAS', '(ranked.reshape(y_score.shape) * discount).sum(axis=1)', 'ranked.reshape(y_score.shape) @ discount', 'both'),
     ('dcg: discounts instead of differences of their sum', '(ranked.reshape(y_score.shape) * discount)', '(ranked.reshape(y_score.shape) * (1 / (np.log(np.arange(n_labels) + 2) / np.log(2)) if discount_cumsum[-1] > discount_cumsum[-2:][0] and abs(discount[0] - 1) < 1e-15 else discount))', 'both'),
-    ('dcg: long doubles rounded first', 'np.result_type(y_true, np.float64)', 'np.float64', 'both'),
+    ('dcg: long doubles rounded first', 'np.result_type(y_true, np.float64)', 'np.float64', 'long'),
     ('dcg: warnings of the array form', 'with np.errstate(over="ignore", invalid="ignore"):', 'if True:', 'both'),
     ('dcg: no warnings after an overflow', 'or not np.isfinite(cumulative_gains).all()', 'or False', 'both'),
     ('dcg: only NaN sent to the loop', 'or not np.isfinite(cumulative_gains).all()', 'or np.isnan(cumulative_gains).any()', 'both'),
@@ -410,7 +424,7 @@ def defects(old, text, count):
         if text.count(before) != 1:
             raise ValueError(f"{name}: {text.count(before)} times {before!r}")
         differ, _ = compare(old, load(f"_{i}", text.replace(before, after)), count, 0)
-        here = where in ("both", "new" if NEW_RANKS else "old")
+        here = where in ("both", "new" if NEW_RANKS else "old", "long" if LONG else "")
         word = "found" if differ else "MISSED" if here else "not visible here"
         missed += here and not differ
         print(f"{name}: {word} {dict(differ)}", flush=True)
