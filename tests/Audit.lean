@@ -3200,6 +3200,9 @@ run_cmd do
 #print axioms AsIf.AArch64.Lines.CorrelateGroup.right
 #print axioms AsIf.Machine.Lines.UniformGroup.same
 #print axioms AsIf.Machine.Lines.Correlate.same
+#print axioms AsIf.X86.Ndimage.UniformGroups.right
+#print axioms AsIf.AArch64.Ndimage.UniformGroups.right
+#print axioms AsIf.Machine.Lines.UniformGroups.post_line
 #print axioms AsIf.Machine.X64.fn32_of
 #print axioms AsIf.Machine.X64.fn32_loose
 #print axioms AsIf.Machine.A64.fn32_of

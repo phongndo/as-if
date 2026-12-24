@@ -1,0 +1,33 @@
+The bytes of _uniform_filter_groups from the whole file of SciPy and from library.c
+
+Source: SciPy 1.18.1, scipy/ndimage/src/ni_filters.c, with benchmarks/scipy_ndimage/lines.patch of
+this repository at commit a08d0658f32e678357acbd92ff8e56e062091f94.
+Compiler: Clang 23.1.5 of flake.lock, on macOS, 2026-12-24. The headers for the whole file are those
+of NumPy 2.5.4 and Python 3.14.10.
+
+Flags for both files: -std=c17 -O3 -DNDEBUG -fPIC -ffunction-sections, and
+  x86-64    --target=x86_64-unknown-linux-gnu
+  AArch64   --target=arm64-apple-macos14, without -mcpu
+
+Commands, with FLAGS from above and INC for the headers of SciPy, NumPy and Python:
+  clang FLAGS INC -c scipy/ndimage/src/ni_filters.c -o whole.o
+  clang FLAGS -c kernels/ndimage_image/library.c -o small.o
+  llvm-objdump -d --disassemble-symbols=_uniform_filter_groups whole.o small.o
+On macOS the symbol has one more underscore.
+
+SHA-256 of the bytes of the function, from its first to its last instruction:
+
+x86-64    850 bytes  180 instructions
+  whole.o   ca19092db159dca30e268e581c4604a101c45baa33c58c80839cef0027c3f99c
+  small.o   ca19092db159dca30e268e581c4604a101c45baa33c58c80839cef0027c3f99c
+  AsIf/X86/ImageNdimage.lean, 0x1000 to 0x1352
+            ca19092db159dca30e268e581c4604a101c45baa33c58c80839cef0027c3f99c
+AArch64   524 bytes  131 instructions
+  whole.o   77f0a65e85a5f055b4771f214252fc412ec23e7fd389bdd4c1aa1b225197e13b
+  small.o   77f0a65e85a5f055b4771f214252fc412ec23e7fd389bdd4c1aa1b225197e13b
+  AsIf/AArch64/ImageNdimage.lean, 0x3de4 to 0x3ff0
+            77f0a65e85a5f055b4771f214252fc412ec23e7fd389bdd4c1aa1b225197e13b
+
+The function has no relocation, so linking does not change it. library.c has the SHA-256
+ae72c34548363811be4eb8fffb1eac7692d40f97b8e4f9b7d3bdc62b8c576702, and the patched ni_filters.c
+95b7da87ac065321de2d9a8c08616d1338725cd4191faff297f1b2830fc135e6.

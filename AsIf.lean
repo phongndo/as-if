@@ -1507,6 +1507,11 @@ import AsIf.AArch64.Lines.UniformLine
 import AsIf.AArch64.Lines.UniformGroup
 import AsIf.AArch64.Lines.CorrelateLine
 import AsIf.AArch64.Lines.CorrelateGroup
+import AsIf.Machine.Lines.UniformGroups
+import AsIf.X86.Lines.Ndimage
+import AsIf.X86.Lines.UniformGroups
+import AsIf.AArch64.Lines.Ndimage
+import AsIf.AArch64.Lines.UniformGroups
 import AsIf.Machine.Quant.Checks
 import AsIf.Machine.Quant.Nearest
 import AsIf.X86.Quant.Image

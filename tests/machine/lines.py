@@ -6,7 +6,8 @@ Run from the repository root in the pinned shell. It builds the modules of the t
                                       [FUNCTION ...]
 
 The bytes are those of AsIf/X86/ImageLoop.lean and AsIf/AArch64/ImageLoop.lean, and the theorem about
-a function is AsIf.X86.Lines.FUNCTION.right or AsIf.AArch64.Lines.FUNCTION.right. For each function
+a function is AsIf.X86.Lines.FUNCTION.right or AsIf.AArch64.Lines.FUNCTION.right. UniformGroups is a
+function of ImageNdimage.lean, and its theorem has Ndimage in place of Lines. For each function
 the first case changes nothing, and the theorem must pass. Each other case is one of CHANGES below:
 one instruction becomes another one of the same length, and the theorem must fail.
 
@@ -28,6 +29,11 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import bytes as machine
+
+# The image of a function, the module that makes it a program, and the namespace of both theorem and
+# program.
+IMAGES = {"UniformGroups": ("ImageNdimage", "Lines.Ndimage", "Ndimage")}
+LOOP = ("ImageLoop", "Lines.Image", "Lines")
 
 # The offset, the bytes in the order of the memory, and what the instruction becomes.
 CHANGES = {
@@ -57,6 +63,16 @@ CHANGES = {
             (0x1630, "c5fb114e38", "c5fb114e30", "a result goes to [rsi+48], not 56"),
             (0x1749, "c4412b585500", "c4412b585508", "a load from [r13+8], not r13"),
         ],
+        "UniformGroups": [
+            (0x1000, "4883fa10", "4883fa11", "cmp rdx, 16: 17"),
+            (0x101A, "4c035710", "4c035708", "buffer_lines in place of line_length"),
+            (0x1038, "f2490f2ac0", "f2480f2ac1", "the divisor is length, not the size"),
+            (0x1083, "0f8fbe020000", "0f8dbe020000", "jg: jge"),
+            (0x10C6, "66410f58c9", "66410f5cc9", "addpd: subpd"),
+            (0x1212, "66470f114c2690", "66470f114c26a0", "results go 16 bytes behind"),
+            (0x1227, "66450f5cca", "66450f58ca", "subpd: addpd"),
+            (0x1335, "4983ec80", "4983ec90", "the next row is 112 bytes on, not 128"),
+        ],
     },
     "arm64": {
         "UniformLine": [
@@ -79,8 +95,23 @@ CHANGES = {
             (0x33D8, "4f019f9a", "4f119f9a", "csel for eq: ne"),
             (0x34AC, "7b70416d", "7b70426d", "a load from [x3+0x20], not 0x10"),
         ],
+        "UniformGroups": [
+            (0x3DE4, "5f4000f1", "5f4400f1", "cmp x2, #16: #17"),
+            (0x3DFC, "080840f9", "080440f9", "buffer_lines in place of line_length"),
+            (0x3E20, "8000629e", "6000629e", "the divisor is length, not the size"),
+            (0x3E64, "6cfcff54", "6afcff54", "b.gt: b.ge"),
+            (0x3EA0, "21d4714e", "21d4f14e", "fadd v1.2d: fsub"),
+            (0x3F50, "31d6f34e", "31d6734e", "fsub v17.2d: fadd"),
+            (0x3F68, "31c83cad", "31483dad", "results go 16 bytes behind"),
+            (0x3FE0, "10020291", "10c20191", "the next row is 112 bytes on, not 128"),
+        ],
     },
 }
+
+
+def where(isa, function):
+    """The image of a function, the module that makes it a program, and the namespace."""
+    return tuple(f"AsIf.{isa}.{x}" for x in IMAGES.get(function, LOOP))
 
 
 def patch(image, change):
@@ -127,12 +158,12 @@ def failures(source, errors, name):
 def run(arch, image, function, change, timeout):
     """Whether the theorem fails, and what was seen."""
     isa = machine.ISA[arch][0]
-    module, name = (f"AsIf.{isa}.Lines.{function}{x}" for x in ("", ".right"))
+    module, name = f"AsIf.{isa}.Lines.{function}", f"{image.space}.{function}.right"
     again, rest = machine.between(image.module, module)
-    if again != [image.module, f"AsIf.{isa}.Lines.Image", module]:
+    if again != [image.module, image.program, module]:
         raise machine.Unknown(f"other modules than expected: {' '.join(again)}")
     at, size = (change[0], len(change[1]) // 2) if change else (image.offset["text"], 1)
-    look = f"AsIf.{isa}.Lines.text.piece {at} {size}"
+    look = f"{image.space}.text.piece {at} {size}"
     want = change[2] if change else f"{image.byte('text', at):02x}"
     with tempfile.TemporaryDirectory() as work:
         build = machine.Build(work, rest, timeout)
@@ -197,14 +228,17 @@ def main():
     if not build(list(dict.fromkeys(f"AsIf.{isa}.Lines.{f}" for _, isa, f, _ in todo))):
         return 2
     images = {}
-    for arch, isa, _, _ in todo:
-        if arch not in images:
-            images[arch] = LoopImage(arch, isa)
+    for _, isa, function, _ in todo:
+        names = where(isa, function)
+        if names not in images:
+            images[names] = LoopImage(*names)
 
     def attempt(case):
-        arch, _, function, change = case
+        arch, isa, function, change = case
         try:
-            failed, seen = run(arch, images[arch], function, change, args.timeout)
+            failed, seen = run(
+                arch, images[where(isa, function)], function, change, args.timeout
+            )
             word = "found" if failed else "passes"
             if failed != bool(change):
                 word = "WRONG"
@@ -229,8 +263,8 @@ def main():
 class LoopImage(machine.Image):
     """The Lean file of an image of loops."""
 
-    def __init__(self, arch, isa):
-        self.module = f"AsIf.{isa}.ImageLoop"
+    def __init__(self, module, program, space):
+        self.module, self.program, self.space = module, program, space
         self.source = machine.read(self.module)
         self.offset, self.size = {}, {}
         for name, value in machine.re.findall(

@@ -431,6 +431,7 @@ above says. The image is built without fused products and without vectorizing. C
 SciPy for a Mac, and there a line in a group and a single line can differ
 [in the last bits](ndimage-lines.md#findings). The copies between the array and the buffers have no
 theorem from bytes.
+The loop over groups of the uniform filter is also proved from SciPy's own C code, [below](#the-uniform-filter-of-scipy).
 
 [lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
 fail. It has 3 changes for each function and machine, and each function also runs without a change.
@@ -532,3 +533,76 @@ is in no release of SciPy, and its wheels come from other compilers, so no theor
 about their machine code.
 [image_ndimage.c](../tests/isa/image_ndimage.c) compares the function with one scalar sum
 for each line, on a sample of calls.
+
+#### What is proved
+
+`AsIf.X86.Ndimage.UniformGroups.right` and `AsIf.AArch64.Ndimage.UniformGroups.right` say that these
+bytes keep the contract `callee` in
+[UniformGroups.lean](../AsIf/Machine/Lines/UniformGroups.lean). `post_line` in the same file says it
+for one line:
+
+> With `G = lines / 16`, the function returns `16 * G`. For a line `k < 16` of a group `g < G` and
+> `n < length`, the double `n` of this line in the output buffer is what `LineBatch.uniformLine`
+> makes of the same line of the input buffer, or both are a NaN.
+
+`LineBatch.uniformLine` in [LineBatch.lean](../AsIf/Optimizations/LineBatch.lean) is the loop of SciPy
+for a single line: a sum from 0, then for each result one new number minus one old number, and a
+division by `size`, in this order, in binary64 with rounding to nearest. No memory outside of the
+output buffer changes. The places of this buffer behind the results keep their doubles, for a NaN
+again up to which one.
+
+The hypotheses, besides those of every theorem on this page:
+
+- `lines` is not negative. For fewer than 16 lines nothing is read, and the theorem asks for nothing
+  else.
+- `length` is at least 1. `size` may be 0.
+- The first six fields of both structs can be read. A line of a buffer has `line_length + size1 +
+  size2` doubles. In the input buffer that is `size + length - 1` or more, in the output buffer
+  `length` or more.
+- The `16 * G` lines of the input buffer can be read, and those of the output buffer read and written.
+- The output buffer meets neither the input buffer nor the two structs.
+
+#### Limits of this result
+
+- **It is about the bytes of one compiler,** the pinned Clang 23.1.5, for x86-64 Linux and for
+  AArch64 macOS. SciPy's 1.18.1 wheels come from GCC 14 on Linux and Clang 15 on the Mac, and the
+  patch is in no release. No theorem is about the code of a wheel.
+- **It is about the filter and not about its caller.** `NI_UniformFilter1D` copies the lines of the
+  array to the input buffer, extends them at both ends, and copies the results back. That the exchange
+  of the loops keeps the result there is [proved for a model](ndimage-lines.md), not for machine code.
+- **Which NaN comes out is open.** On x86-64 and AArch64 it depends on the order of the operands, and
+  the patch can keep another NaN than SciPy.
+- The four functions of the [line filters](#line-filters) above are a stand-in with scalar code. This
+  function is SciPy's own C code, with two doubles in each instruction. The correlation and the spline
+  filter of the patch have no theorem about SciPy's own code.
+
+#### The same bytes as in SciPy's file
+
+[library.c](../kernels/ndimage_image/library.c) has only this function. With the same flags Clang
+makes the same bytes for it out of the whole patched `ni_filters.c`. [whole.txt](../kernels/ndimage_image/whole.txt)
+records the hashes and the commands. The image files have these bytes too.
+
+| | Bytes | Instructions |
+|---|---|---|
+| x86-64 Linux, SSE2 | 850 | 180 |
+| AArch64 macOS, NEON | 524 | 131 |
+
+#### Controls
+
+[lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
+fail. It has 8 changes for this function on each machine, and one run without a change.
+
+A run on 24 December 2026 found 6 of the 8 on each machine, and both runs without a change passed. The
+run also counted a change as found if the executor only stopped there, which says less than a proof that
+fails. For the other two Lean gave up at its limit of heartbeats. They are **unknown**, not found:
+
+| Machine | Offset | Change without a result |
+|---|---|---|
+| x86-64 | `0x10c6` | `addpd` to `subpd` |
+| x86-64 | `0x1227` | `subpd` to `addpd` |
+| AArch64 | `0x3ea0` | `fadd` to `fsub` |
+| AArch64 | `0x3f50` | `fsub` to `fadd` |
+
+So **no run shows that these proofs refuse a swap of an addition and a subtraction**. The changes of one
+bit each are not run yet on either machine.
+Because of the unknown ones `python3 -B tests/machine/lines.py UniformGroups` ends with status 2.
