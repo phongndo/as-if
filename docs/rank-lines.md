@@ -5,25 +5,33 @@
 [Tests](../tests/rank_lines.py) ·
 [Plan](../benchmarks/rank-lines-plan.md)
 
-**First its limit: the gain shrinks with threads.** SciPy's 1-D filter keeps Python's global lock, and the
-old filter for images releases it. So with this change the speed of a process does not grow with its threads. In a screen each thread filtered its own image of
-1,000 x 1,000 `float32` values with a window of 31. One thread was 12 times faster than before, and eight threads together 1.5 times.
-From about 13 threads the old filter would be ahead. That number is extrapolated, not measured. Several processes are not affected.
-To release the lock around the loop in `_rank_filter_1d.cpp` is a separate change in C++ for SciPy.
+SciPy's `median_filter` and its other rank filters can use SciPy's own 1-D filter for windows along one axis of an image and return the same bytes.
+Programs that separate tones from clicks or remove stripes from tomograms then run 3 to 10 times as fast in one thread. The change is Python only.
 
-**Status: the plan is written, and no official session has run yet.** A screen on one machine, which is not
-evidence, compared whole calls with the SciPy 1.18.1 wheel, with equal bytes in every result:
+**The gain shrinks with threads.** SciPy's 1-D filter keeps Python's global lock, and the old filter for images releases it. So with this change the speed of a process does not
+grow with its threads. In a screen, which is not archived, eight threads with an image each together gained only a small part of what one thread gained. With enough threads the
+old filter would be ahead. Several processes are not affected. To release the lock around the loop in `_rank_filter_1d.cpp` is a separate change in C++ for SciPy.
 
-| Call | Before | After | Factor, one thread | Factor, eight threads |
-|---|---:|---:|---:|---:|
-| `librosa.effects.hpss`, 30 seconds of sound | 781 ms | 98 ms | **7.9** | not measured |
-| `librosa.decompose.hpss`, its spectrogram | 753 ms | 72 ms | **10.5** | not measured |
-| algotom `remove_stripe_based_sorting`, 1,801 x 2,048, window 21 | 884 ms | 260 ms | **3.4** | not measured |
-| `median_filter`, 1,000 x 1,000 `float32`, window 31, images a second | 3.6 | 43.9 | **12.2** | 1.52 (27.8 to 42.3) |
-| the same with a window of 101 | 1.3 | 35.0 | **26.9** | 3.35 (10.0 to 33.4) |
+## Results
 
-The last column compares eight threads of the old code with eight of the new, each thread with its own image. Windows under 21
-elements and inputs under 1,000 stay as they are.
+Two [sessions](../benchmarks/rank-lines-plan.md) on CPU 11 and CPU 14 of one Ryzen 9 9950X, one thread, SciPy 1.18.1 from its wheel, equal bytes in every output. Each range covers the 12 runs of a comparison:
+
+| Call | Before, ms | After, ms | Times as fast |
+| --- | ---: | ---: | ---: |
+| `librosa.effects.hpss`, ten seconds of sound | 264–266 | 35.9–37.1 | **7.2–7.4** |
+| `librosa.decompose.hpss`, its spectrogram | 253–255 | 25.3–26.5 | **9.6–10.0** |
+| algotom `remove_stripe_based_sorting`, 900 x 1,024, window 21 | 195–201 | 56.0–58.4 | **3.4–3.5** |
+| `median_filter`, 500 x 500, window 31, five types, both axes | 71.8–76.5 | 6.1–7.2 | 10.1–12.3 |
+| the same in `float32`, window 21 | 51.9–52.4 | 5.6–5.7 | 9.2–9.4 |
+| the same in `float32`, window 101 | 202–203 | 8.2–8.4 | 24.3–24.8 |
+
+The first three are the primary comparisons, and all three pass their limits of 4, 4 and 2. In 11 comparisons the new function finds a reason to leave the array to the old filter. The lowest of their runs is at 0.976 of
+the old speed: 1,000 values with a NaN at the end. At 500 x 500 values the same check costs nothing that shows. No run of the 42 comparisons fell below 0.95.
+
+`python3 -B benchmarks/rank_lines_evidence.py --show` prints every comparison from the [CPU 11](../benchmarks/evidence/rank-lines-11.tar.gz) and
+[CPU 14](../benchmarks/evidence/rank-lines-14.tar.gz) archives. The archives list 126 parts that the driver rejected because other work ran on the machine. Those were repeated.
+
+Windows under 21 elements and inputs under 1,000 stay as they are.
 
 ## The idea
 
@@ -68,12 +76,12 @@ SciPy itself is wrong in two places here, and we count them apart:
 
 ## Limits
 
-- **Losses.** An array with a NaN or a negative zero is copied and read for nothing. In the screen this cost up to 2% of the call at 1,000 elements
-  and nothing that we could measure at a million. For smaller inputs and windows two comparisons of sizes remain, up to 1%. The lowest of 554
-  comparisons was at 0.98 of the old speed.
+- **Losses.** An array with a NaN or a negative zero is copied and read for nothing, which costs up to 2.4% at 1,000 elements. For smaller inputs and windows two
+  comparisons of sizes remain.
 - Windows of 9 to 19 elements would gain on large images too. They keep the old filter, because one limit cannot serve them and
   short lines.
 - The change copies the array once and holds a second copy for the result. The old filter needs neither.
-- The data of the sessions are made up. One machine (Zen 5), Linux, SciPy 1.18.1 from its wheel.
-- Algorithms that work on several lines at once are faster still. We tried one of about 340 lines of C++. In a screen it was 1.2 to 3.4 times faster than
-  SciPy's 1-D filter in four `hpss` calls, under 2 in three of them, so we left it.
+- The data of the sessions are made up. One machine (Zen 5), Linux, SciPy 1.18.1 from its wheel. On an Apple M5 the same comparisons ran once as a screen, which is not archived. The
+  programs gained there too, and small arrays with a NaN lost a little more than here.
+- Algorithms that work on several lines at once are faster still. We tried one of about 340 lines of C++. In a screen it gained too little over SciPy's 1-D filter in most `hpss` calls,
+  so we left it.

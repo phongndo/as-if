@@ -13,7 +13,7 @@ from trial import digest
 ROOT = Path(__file__).with_name("evidence")
 BUILD = "build/rank_lines"
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "02a398a6657a10e71239111736454be38cd9ec49"
 LAYOUTS = 2 * len(SEEDS)
 # The lowest 95% bound of all 12 runs must lie above these.
 PRIMARY = {"effects-hpss": 4, "decompose-hpss": 4, "remove-stripe": 2}
