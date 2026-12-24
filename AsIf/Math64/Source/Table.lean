@@ -31,6 +31,10 @@ import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
 import AsIf.Math64.Source.Sin
 import AsIf.Math64.Source.Sinpi
+import AsIf.Math64.Source.Tan
+import AsIf.Math64.Source.TanCore
+import AsIf.Math64.Source.TanSide
+import AsIf.Math64.Source.Tanpi
 import AsIf.Math64.Source.TrigCore
 import AsIf.Math64.Source.TrigReduce
 import AsIf.Math64.Source.TrigSide
@@ -65,6 +69,8 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_powf_cr", "fff", fun n w => (as_if_powf_cr n (w[0]!.setWidth 32) (w[1]!.setWidth 32)).map (·.setWidth 64)),
   ("as_if_rsqrt_cr", "dd", fun n w => some ((as_if_rsqrt_cr w[0]!))),
   ("as_if_sin_cr", "dd", fun n w => (as_if_sin_cr n w[0]!).map id),
-  ("as_if_sinpi_cr", "dd", fun n w => (as_if_sinpi_cr n w[0]!).map id)]
+  ("as_if_sinpi_cr", "dd", fun n w => (as_if_sinpi_cr n w[0]!).map id),
+  ("as_if_tan_cr", "dd", fun n w => (as_if_tan_cr n w[0]!).map id),
+  ("as_if_tanpi_cr", "dd", fun n w => (as_if_tanpi_cr n w[0]!).map id)]
 
 end AsIf.Math64

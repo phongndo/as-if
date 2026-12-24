@@ -1,5 +1,5 @@
-/* Shared parts of the tests of sinpi, cospi, sin and cos: references, inputs next to a midpoint, and
- * checks of the parts that a correct result alone does not test. */
+/* Shared parts of the tests of sinpi, cospi, tanpi, sin, cos and tan: references, inputs next to a
+ * midpoint, and checks of the parts that a correct result alone does not test. */
 #ifndef ASIF_MATH64_TRIG_TEST_H
 #define ASIF_MATH64_TRIG_TEST_H
 
@@ -118,6 +118,48 @@ static void around(void (*one)(uint64_t), uint64_t x, uint64_t n) {
 /* A word with an exponent from `least` on and either sign. */
 static uint64_t word(uint64_t least, uint64_t count) {
     return (rng() & 0x800fffffffffffff) | (least + rng() % count) << 52;
+}
+
+/* The number next to k * pi/2 * 2^e, and the angle v before or after it. */
+static double turned(uint64_t k, long e, double v) {
+    mpfr_t p;
+    mpfr_init2(p, 1300);
+    mpfr_const_pi(p, MPFR_RNDN);
+    mpfr_mul_ui(p, p, k, MPFR_RNDN);
+    mpfr_mul_2si(p, p, e - 1, MPFR_RNDN);
+    mpfr_add_d(p, p, v, MPFR_RNDN);
+    double x = fabs(mpfr_get_d(p, MPFR_RNDN));
+    mpfr_clear(p);
+    return x;
+}
+
+/* The number of the binade with the exponent e that is closest to a multiple of pi/2: a multiple of
+ * the denominator of a convergent of 2^e * 2/pi. */
+static double closest(int e) {
+    mpfr_t p;
+    mpz_t a, b, c, q0, q1;
+    mpfr_init2(p, 1400);
+    mpz_inits(a, b, c, q0, q1, (mpz_ptr)0);
+    mpfr_const_pi(p, MPFR_RNDN);
+    mpfr_ui_div(p, 2, p, MPFR_RNDN);
+    mpfr_mul_2si(p, p, e + 200, MPFR_RNDN);
+    mpfr_get_z(b, p, MPFR_RNDD);
+    mpz_fdiv_r_2exp(b, b, 200);
+    mpz_setbit(a, 200);
+    mpz_set_ui(q1, 1);
+    /* a and b are the remainders of Euclid's algorithm, and q0 and q1 the denominators. */
+    for (;;) {
+        mpz_fdiv_qr(c, a, a, b);
+        mpz_addmul(q0, c, q1);
+        if (mpz_sizeinbase(q0, 2) > 53) break;
+        mpz_swap(a, b);
+        mpz_swap(q0, q1);
+    }
+    uint64_t m = mpz_get_ui(q1), k = ((1ull << 52) + m - 1) / m;
+    double x = ldexp((double)(m * k), e);
+    mpfr_clear(p);
+    mpz_clears(a, b, c, q0, q1, (mpz_ptr)0);
+    return x;
 }
 
 /* Random numbers that need the exact step are rare. */

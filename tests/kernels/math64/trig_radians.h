@@ -38,48 +38,12 @@ static void both(uint64_t w) {
     if (w >= 0x3e50000000000000 && w < 0x7ff0000000000000) inside(U2D(w), 0);
 }
 
-/* The number next to k * pi/2 * 2^e, and the angle v before or after it. */
-static double turned(uint64_t k, long e, double v) {
-    mpfr_t p;
-    mpfr_init2(p, 1300);
-    mpfr_const_pi(p, MPFR_RNDN);
-    mpfr_mul_ui(p, p, k, MPFR_RNDN);
-    mpfr_mul_2si(p, p, e - 1, MPFR_RNDN);
-    mpfr_add_d(p, p, v, MPFR_RNDN);
-    double x = fabs(mpfr_get_d(p, MPFR_RNDN));
-    mpfr_clear(p);
-    return x;
-}
-
-/* The number of the binade with the exponent e that is closest to a multiple of pi/2: a multiple of
- * the denominator of a convergent of 2^e * 2/pi. All its accuracy has to come from the reduction. */
-static void closest(int e) {
-    mpfr_t p;
-    mpz_t a, b, c, q0, q1;
-    mpfr_init2(p, 1400);
-    mpz_inits(a, b, c, q0, q1, (mpz_ptr)0);
-    mpfr_const_pi(p, MPFR_RNDN);
-    mpfr_ui_div(p, 2, p, MPFR_RNDN);
-    mpfr_mul_2si(p, p, e + 200, MPFR_RNDN);
-    mpfr_get_z(b, p, MPFR_RNDD);
-    mpz_fdiv_r_2exp(b, b, 200);
-    mpz_setbit(a, 200);
-    mpz_set_ui(q1, 1);
-    /* a and b are the remainders of Euclid's algorithm, and q0 and q1 the denominators. */
-    for (;;) {
-        mpz_fdiv_qr(c, a, a, b);
-        mpz_addmul(q0, c, q1);
-        if (mpz_sizeinbase(q0, 2) > 53) break;
-        mpz_swap(a, b);
-        mpz_swap(q0, q1);
-    }
-    uint64_t m = mpz_get_ui(q1), k = ((1ull << 52) + m - 1) / m;
-    double x = ldexp((double)(m * k), e);
+/* All the accuracy of such a number has to come from the reduction. */
+static void close_one(int e) {
+    double x = closest(e);
     both(D2U(x));
     asif_m64_angle t = asif_m64_quarter_turns(COSINE, D2U(x));
     if (t.j == 0) part(accurate(t.r, MPFR, x, 0, 73), "the reduction", x);
-    mpfr_clear(p);
-    mpz_clears(a, b, c, q0, q1, (mpz_ptr)0);
 }
 
 int main(int argc, char **argv) {
@@ -98,7 +62,7 @@ int main(int argc, char **argv) {
         around(both, D2U(turned(k, 0, 0)), 1);
         around(both, D2U(turned(k, -9, 0)), 1); /* The borders of the table steps. */
     }
-    for (int e = -50; e < 972; e++) closest(e);
+    for (int e = -50; e < 972; e++) close_one(e);
     for (int e = 1; e < 2047; e++) around(both, (uint64_t)e << 52, 2);
     for (unsigned long long i = 0; i < n; i++) {
         both(rng() & ~0ull >> 1);
