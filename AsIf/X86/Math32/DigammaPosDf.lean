@@ -7,6 +7,12 @@ import AsIf.Machine.Math32.Trigamma
 /-!
 The x86-64 code of `asif_digamma_pos_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_digamma_pos_df` in Contracts.lean:
+`Span.Is (lo x_hi) [(0, 0x7f800000)] ∧
+Span.Is (cond (MathCore.flt (lo x_hi) 0x41200000#32) (lo x_lo) 0#32)
+[(0, 0x35800000), (0x80000000, 0xb5800000)]`. In numbers: `x_hi` is from +0 to infinity, and if it
+is less than 10, `x_lo` is from `-2^-20` to `2^-20`.
 -/
 
 namespace AsIf.X86.Machine32

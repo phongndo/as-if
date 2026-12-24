@@ -249,7 +249,7 @@ theorem body_wp (X : HCtx) (h K : Heap) (p n ret d m : W64) (regs : Defs)
         · rename_i t3
           replace t3 : x.toNat &&& (x.toNat - 1) = 0 := by
             wp_vals
-            exact (x86_power (Micro.popcount_eval x)).1 t3
+            exact (x86_power (Micro.popcount_word x)).1 t3
           have ok := pass (.inr (.inr ⟨by omega, t3⟩))
           repeat wp_step
           wp_branch
@@ -271,7 +271,7 @@ theorem body_wp (X : HCtx) (h K : Heap) (p n ret d m : W64) (regs : Defs)
           replace t3 : ¬ x.toNat &&& (x.toNat - 1) = 0 := by
             wp_vals
             exact fun g => Bool.noConfusion
-              (((x86_power (Micro.popcount_eval x)).2 g).symm.trans t3)
+              (((x86_power (Micro.popcount_word x)).2 g).symm.trans t3)
           unfold Prog.wpH
           refine MeetsH.back rfl ⟨[_], rfl, ⟨⟨rfl, by decide⟩, trivial⟩, ?_, rfl⟩
           exact fail fun

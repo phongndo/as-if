@@ -667,6 +667,67 @@ DEFECTS = [
         "decide (whole a < 2^31)",
         "decide (whole a ≤ 2^31)",
     ),
+    # Lean may not run other code for a definition than the one that the theorems are about.
+    Defect(
+        "other-code-x86",
+        "proof-sources",
+        "AsIf/X86/Micro.lean",
+        "def popcount (e : Exp) : List Micro :=",
+        "def other (_ : Exp) : List Micro := []\n"
+        "@[implemented_by other]\ndef popcount (e : Exp) : List Micro :=",
+    ),
+    Defect(
+        "other-code-end",
+        "proof-sources",
+        "AsIf/X86/Micro.lean",
+        "\nend AsIf.X86.Micro",
+        "\nattribute [implemented_by zx] sx\nend AsIf.X86.Micro",
+    ),
+    Defect(
+        "other-code-aarch64",
+        "proof-sources",
+        "AsIf/AArch64/Micro.lean",
+        "\nend AsIf.AArch64.Micro",
+        "\nrun_cmd Lean.setImplementedBy `f `g\nend AsIf.AArch64.Micro",
+    ),
+    Defect(
+        "other-code-lift",
+        "proof-sources",
+        "AsIf/Machine/Lift.lean",
+        "\nend AsIf.Machine.Sym",
+        "\nattribute [implemented_by g] f\nend AsIf.Machine.Sym",
+    ),
+    Defect(
+        "other-code-loop",
+        "proof-sources",
+        "AsIf/Machine/Loop.lean",
+        "\nend AsIf.Machine.Sym",
+        '\nattribute [extern "g"] f\nend AsIf.Machine.Sym',
+    ),
+    Defect(
+        "other-code-test",
+        "proof-sources",
+        "tests/isa/X86Micro.lean",
+        "\nopen AsIf.Machine AsIf.X86.Micro",
+        "\nattribute [implemented_by g] f\nopen AsIf.Machine AsIf.X86.Micro",
+    ),
+    # No word in this source says it, so only the audit of the compiled modules can see it.
+    Defect(
+        "other-code-macro",
+        "proof",
+        "AsIf/X86/Math32/Softsignf.lean",
+        "\nend AsIf.X86.Machine32",
+        """
+def one' : Nat := 1
+def two' : Nat := 2
+open Lean Elab Command in
+elab "swap " f:ident g:ident : command => do
+  let attr := mkIdent (.mkSimple ("implemented" ++ "_by"))
+  elabCommand (← `(attribute [$attr:ident $g:ident] $f))
+swap one' two'
+
+end AsIf.X86.Machine32""",
+    ),
     # Inference code that passed its own target when it was wrong
     Defect(
         "page-copy",

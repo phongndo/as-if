@@ -463,17 +463,6 @@ def below (x : W) : W :=
 def above (x : W) : W :=
   left (arg x) (y3 x) (fmul 0x3f000000#32 (fsub (y3 x + 1#32) (y3 x)))
 
-open Lean Meta Elab Tactic in
-/-- Prove `Span.Is e S` with the intervals of Bound.lean. The set of a word in `e` is cut into
-parts. -/
-elab "by_span" : tactic => withMainContext do
-  let g ← getMainGoal
-  let t := (← instantiateMVars (← g.getType)).consumeMData
-  let (``Span.Is, #[e, S]) := t.getAppFnArgs | throwError "by_span: no set of values{indentExpr t}"
-  let some h ← Cases.spanIn e (← Cases.setOf S) | throwError "by_span: not found{indentExpr t}"
-  g.assign (← mkExpectedTypeHint h t)
-  replaceMainGoal []
-
 section
 variable {x : W} (h : Span.Is (arg x) [(0x3f800000, 0x407fffff)])
 include h
@@ -488,22 +477,22 @@ theorem y3_in : Span.Is (y3 x) [(0x3e000000, 0x40000000)] := by
   dsimp only
   by_span
 theorem rest_in : Span.Is (rest x) [(0, 0x7f7fffff), (0x80000000, 0xff7fffff)] := by
-  have y := y2_in h
+  obtain y := y2_in h
   unfold rest times
   dsimp only
   by_span
 theorem res_in : Span.Is (res x) [(0, 0x7f7fffff), (0x80000000, 0xff7fffff)] := by
-  have y := y3_in h
+  obtain y := y3_in h
   unfold res times
   dsimp only
   by_span
 theorem below_in : Span.Is (below x) [(0, 0x7f7fffff), (0x80000000, 0xff7fffff)] := by
-  have y := y3_in h
+  obtain y := y3_in h
   unfold below left times
   dsimp only
   by_span
 theorem above_in : Span.Is (above x) [(0, 0x7f7fffff), (0x80000000, 0xff7fffff)] := by
-  have y := y3_in h
+  obtain y := y3_in h
   unfold above left times
   dsimp only
   by_span

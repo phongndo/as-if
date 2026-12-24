@@ -10,6 +10,12 @@ The x86-64 code of `asif_trigamma_ge1_df` computes the definition in Source.lean
 the same statement for the functions that the code calls.
 The loop adds 1 to `x` until it is at least 10. The condition of the contract gives that it ends
 (`Machine/Math32/Trigamma.lean`).
+
+The theorem has a condition on the arguments, `pre` of `C.asif_trigamma_ge1_df` in Contracts.lean:
+`Span.Is (lo x_hi) [(0x3f000000, 0x7f800000)] ∧
+Span.Is (cond (MathCore.flt (lo x_hi) 0x41200000#32) (lo x_lo) 0#32)
+[(0, 0x35800000), (0x80000000, 0xb5800000)]`. In numbers: `x_hi` is from 0.5 to infinity, and if it
+is less than 10, `x_lo` is from `-2^-20` to `2^-20`.
 -/
 
 namespace AsIf.X86.Machine32

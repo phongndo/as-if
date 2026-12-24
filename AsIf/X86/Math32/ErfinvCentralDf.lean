@@ -6,6 +6,10 @@ import AsIf.X86.Calls32
 /-!
 The x86-64 code of `asif_erfinv_central_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_erfinv_central_df` in Contracts.lean:
+`Span.Is (lo fx_df_hi) [(0, 0x3f800000), (0x80000000, 0xbf800000)]`. In numbers: `fx_df_hi` is from
+-1 to 1.
 -/
 
 namespace AsIf.X86.Machine32

@@ -32,6 +32,60 @@ run_cmd do
   if count == 0 then throwError "no AsIfReal theorems were checked"
   IO.println s!"as-if-real: audited {count} theorems"
 
+-- Lean can run other code for a definition than the one that the theorems are about. A test of the
+-- definition then says nothing about them. This reads the tables of the compiler for each module,
+-- so it does not matter how a source is written. It accepts only what Lean itself makes.
+-- `initialize` is allowed: it gives a value to an opaque constant, and no theorem knows that value.
+-- If there is an `f._unsafe_rec`, Lean runs it for `f`. Lean makes one for each recursive `f`, and
+-- only for such an `f` or an opaque one is it accepted, and only if no source has it by name. Its
+-- body is not compared with `f`.
+-- Not seen here is code for `f` that a command writes into the tables that the compiler fills
+-- (`declMapExt` of `Lean.IR`, `baseExt` and `monoExt` of `LCNF`), or what a pass with `cpass` does.
+-- The source check in `check_audit.py` refuses the words for it. What stays open is a macro that
+-- builds such a name, and a command that writes into the tables of `LCNF` without one of the words.
+run_cmd do
+  let env ← getEnv
+  -- Lean makes `T.ctorIdx` for a type `T` and runs `getObjTagNat` for it. Both give the position of
+  -- the constructor. This looks at both bodies.
+  let index (f g : Name) : Option Unit := do
+    let .str t "ctorIdx" := f | none
+    let .inductInfo i ← env.find? t | none
+    let .defnInfo { value := cases, .. } ← env.find? f | none
+    let .defnInfo { value := tag, .. } ← env.find? g | none
+    let arity := i.numParams + i.numIndices + 2
+    let args := cases.getLambdaBody.getAppArgs
+    guard <| cases.getLambdaBody.isAppOfArity (mkCasesOnName t) (arity + i.numCtors)
+    guard <| args[arity - 1]! == .bvar 0
+    guard <| (List.range i.numCtors).all fun k => args[arity + k]!.getLambdaBody == mkRawNatLit k
+    guard <| tag.getLambdaBody.isAppOfArity ``getObjTagNat 2 && tag.getLambdaBody.appArg! == .bvar 0
+  -- Whether the equations of `f` mention `f` or a function that is defined together with it.
+  let recursive (f : Name) : Bool :=
+    let mention (value : Expr) (names : Array Name) :=
+      (value.find? fun e => e.isConst && names.contains e.constName!).isSome
+    (Elab.Structural.eqnInfoExt.find? env f).any (fun i => mention i.value i.declNames) ||
+      (Elab.WF.eqnInfoExt.find? env f).any (fun i => mention i.value i.declNames) ||
+      (Elab.PartialFixpoint.eqnInfoExt.find? env f).any fun i => mention i.value i.declNames
+  let mut count := 0
+  for name in env.header.moduleNames do
+    unless (`AsIfReal).isPrefixOf name do continue
+    let some idx := env.getModuleIdx? name | throwError "missing module {name}"
+    for (f, g) in Compiler.implementedByAttr.ext.getModuleEntries env idx do
+      if (index f g).isNone then throwError "{f} runs the code of {g}"
+    for (f, _) in externAttr.ext.getModuleEntries env idx do throwError "{f} runs foreign code"
+    for attr in [regularInitAttr, builtinInitAttr] do
+      for (f, g) in attr.ext.getModuleEntries env idx do
+        unless g.isAnonymous || env.find? f matches some (.opaqueInfo _) do
+          throwError "{f} runs the code of {g}"
+    for entry in Compiler.CSimp.ext.ext.getModuleEntries env idx do
+      match entry with
+      | .global e | .scoped _ e => throwError "{e.fromDeclName} runs the code of {e.toDeclName}"
+    for g in env.header.moduleData[idx.toNat]!.constNames do
+      let some f := Compiler.isUnsafeRecName? g | continue
+      let made := recursive f || env.find? f matches some (.opaqueInfo _)
+      if !made || (declRangeExt.find? env g).isSome then throwError "{f} runs the code of {g}"
+    count := count + 1
+  IO.println s!"as-if-real: the compiler tables of {count} modules have only known entries"
+
 -- C defines every operation of every function in `kernels/math64`. The list of functions is that of
 -- the translations in `AsIf.Math64.Source`. For each public function `f`, `lean_defined64.py` writes
 -- the condition `f_defined`, and `f_is_defined` must say that it holds for all arguments, without a

@@ -7,6 +7,9 @@ import AsIf.Machine.Math32.AtanRecip
 /-!
 The x86-64 code of `asif_atan_pos_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_atan_pos_df` in Contracts.lean:
+`Span.Is (lo fx) [(0, 0x4cffffff)]`. In numbers: from +0 up to `2^27` without `2^27`.
 -/
 
 namespace AsIf.X86.Machine32

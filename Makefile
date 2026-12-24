@@ -34,6 +34,11 @@ proof:
 	python3 -B tools/lean_build.py
 	lake env lean -DwarningAsError=true tests/Audit.lean
 
+# What the sources of the proofs may not say. This needs no build.
+.PHONY: proof-sources
+proof-sources:
+	python3 -BO tests/check_audit.py --sources
+
 .PHONY: proof-coverage
 proof-coverage: proof | build
 	lake env python3 -BO tests/check_audit.py

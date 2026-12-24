@@ -7,6 +7,10 @@ import AsIf.Machine.Math32.TrigPayne
 /-!
 The AArch64 code of `asif_mc_payne_hanek_regs` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_mc_payne_hanek_regs` in
+Contracts.lean: `Span.Is (lo x) [(0x3c000000, 0x7fffffff), (0xbc000000, 0xffffffff)]`. In numbers:
+`2^-7` or more, or `-2^-7` or less. An infinity or a NaN is allowed.
 -/
 
 namespace AsIf.AArch64.Machine32

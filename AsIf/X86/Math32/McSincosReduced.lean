@@ -7,6 +7,10 @@ import AsIf.Machine.Math32.TrigWord
 /-!
 The x86-64 code of `asif_mc_sincos_reduced_regs` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_mc_sincos_reduced_regs` in
+Contracts.lean: `Span.Is (lo r_hi) [(0, 0x4c800000), (0x80000000, 0xcc800000)]`. In numbers: `r_hi`
+is from `-2^26` to `2^26`.
 -/
 
 namespace AsIf.X86.Machine32

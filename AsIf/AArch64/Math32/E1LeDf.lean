@@ -7,6 +7,9 @@ import AsIf.Machine.Math32.Logs
 /-!
 The AArch64 code of `asif_e1_le_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_e1_le_df` in Contracts.lean:
+`Span.Is (lo x) [(1, 0xffffffff)]`. That is every `x` but +0.
 -/
 
 namespace AsIf.AArch64.Machine32

@@ -7,6 +7,10 @@ import AsIf.Machine.Math32.Erfinv
 /-!
 The AArch64 code of `asif_erfcinv_tail_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_erfcinv_tail_df` in Contracts.lean:
+`Span.Is (lo mq) [(0x3f800000, 0x3fffffff)] ∧ Span.Is (lo eq) [(0xffffff60, 0xfffffffd)]`. In
+numbers: `mq` is from 1 up to 2 without 2, and `eq` is an integer from -160 to -3.
 -/
 
 namespace AsIf.AArch64.Machine32

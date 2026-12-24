@@ -7,6 +7,10 @@ import AsIf.Machine.Math32.Rows
 /-!
 The AArch64 code of `asif_eval_erf_pos_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_eval_erf_pos_df` in Contracts.lean:
+`Span.Is (lo y) [(0, 0x4e7fffff), (0x80000000, 0xff800000)]`. In numbers: less than `2^30`, and no
+NaN.
 -/
 
 namespace AsIf.AArch64.Machine32

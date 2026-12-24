@@ -7,6 +7,11 @@ import AsIf.Machine.Math32.Exps
 /-!
 The x86-64 code of `asif_exp_df_scaled_regs` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_exp_df_scaled_regs` in
+Contracts.lean: `Span.Is (lo arg_hi) [(0, 0x4a800000), (0x80000000, 0xca800000)] ∧
+Span.Is (lo arg_lo) [(0, 0x4a800000), (0x80000000, 0xca800000)]`. In numbers: both are from `-2^22`
+to `2^22`.
 -/
 
 namespace AsIf.X86.Machine32

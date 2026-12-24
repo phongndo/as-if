@@ -10,6 +10,12 @@ The x86-64 code of `asif_lgamma_pos_df` computes the definition in Source.lean. 
 the same statement for the functions that the code calls.
 The number of factors in the loop depends on `y`, so the proof has an invariant for it
 (`Machine/Math32/Lgamma.lean`).
+
+The theorem has a condition on the arguments, `pre` of `C.asif_lgamma_pos_df` in Contracts.lean:
+`Span.Is (lo y_hi) [(1, 0x7f800000)] ∧
+Span.Is (cond (MathCore.fle 0x41200000#32 (lo y_hi)) 0#32 (lo y_lo))
+[(0, 0x37800000), (0x80000000, 0xb7800000)]`. In numbers: `y_hi` is more than 0 and can be infinity,
+and if it is less than 10, `y_lo` is from `-2^-16` to `2^-16`.
 -/
 
 namespace AsIf.X86.Machine32

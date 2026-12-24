@@ -10,6 +10,9 @@ The AArch64 code of `asif_tgamma_pos_df_regs` computes the definition in Source.
 the same statement for the functions that the code calls.
 The numbers of factors in the two loops depend on `y`, so the proof has an invariant for each
 (`Machine/Math32/Tgamma.lean`).
+
+The theorem has a condition on the arguments, `pre` of `C.asif_tgamma_pos_df_regs` in
+Contracts.lean: `Span.Is (lo y_hi) [(0, 0x42800000)]`. In numbers: `y_hi` is from +0 to 64.
 -/
 
 namespace AsIf.AArch64.Machine32

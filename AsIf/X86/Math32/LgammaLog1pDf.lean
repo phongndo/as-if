@@ -6,6 +6,10 @@ import AsIf.X86.Calls32
 /-!
 The x86-64 code of `asif_lgamma_log1p_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_lgamma_log1p_df` in Contracts.lean:
+`Span.Is (MathCore.asif_df_add_f ⟨lo t_hi, lo t_lo⟩ 0x3f800000#32).hi [(1, 0xffffffff)]`. That is
+every sum of the pair and 1 whose high part is not +0.
 -/
 
 namespace AsIf.X86.Machine32

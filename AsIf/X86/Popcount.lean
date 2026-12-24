@@ -3,7 +3,7 @@ import AsIf.X86.Micro
 /-!
 `popcount` in the decoder gives the number of bits 1 of a word, which is what POPCNT gives. Its five
 steps work on all bytes of the word at once, so the proof takes the word apart into bytes and checks
-the 256 values of one byte.
+the 256 values of one byte. `popcount_eval` is about the micro-operations of the decoder themselves.
 -/
 
 namespace AsIf.X86.Micro
@@ -186,8 +186,8 @@ theorem sum_bytes {b : Nat → Nat} (h : ∀ i, b i < 256) :
 end Popcount
 
 open Popcount in
-/-- The five steps of `popcount` give the number of bits 1. For 32 bits the upper half is zero. -/
-theorem popcount_eval (x : W64) :
+/-- The formulas of the five steps give the number of bits 1. For 32 bits the upper half is zero. -/
+theorem popcount_word (x : W64) :
     let a := x - ((x >>> 1) &&& 0x5555555555555555#64)
     let b := (a &&& 0x3333333333333333#64) + ((a >>> 2) &&& 0x3333333333333333#64)
     let c := (b + (b >>> 4)) &&& 0x0f0f0f0f0f0f0f0f#64
@@ -235,5 +235,25 @@ theorem popcount_eval (x : W64) :
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hc, hn, r, Nat.shiftRight_eq_div_pow]
   exact h
+
+/-- The micro-operations `popcount e` put the number of bits 1 of `e` into `t0` and change nothing
+else. -/
+theorem popcount_eval (E : Env) (s : State) (e : Exp) :
+    execAll E (popcount e) s =
+      some (s.put t0 (BitVec.ofNat 64 ((List.range 64).countP (e.eval E s).getLsbD))) := by
+  have twice (a b : W64) : (s.put t0 a).put t0 b = s.put t0 b := by
+    simp only [State.put]
+    congr 1
+    funext r
+    cases Nat.beq r t0 <;> rfl
+  have set (v : W64) (f : Exp) (l : List Micro) : execAll E (.set t0 f :: l) (s.put t0 v) =
+      execAll E l (s.put t0 (f.eval E (s.put t0 v))) := by
+    rw [← twice v (f.eval E (s.put t0 v))]
+    rfl
+  rw [← popcount_word]
+  unfold popcount
+  rw [show execAll E (.set t0 e :: _) s = execAll E _ (s.put t0 (e.eval E s)) from rfl,
+    set, set, set, set]
+  rfl
 
 end AsIf.X86.Micro

@@ -6,6 +6,10 @@ import AsIf.AArch64.Calls32
 /-!
 The AArch64 code of `asif_lgamma_sinpi_half_df` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_lgamma_sinpi_half_df` in
+Contracts.lean: `Span.Is (lo r) [(0, 0x4b900000), (0x80000000, 0xcb900000)]`. In numbers: from
+`-9 * 2^21` to `9 * 2^21`.
 -/
 
 namespace AsIf.AArch64.Machine32

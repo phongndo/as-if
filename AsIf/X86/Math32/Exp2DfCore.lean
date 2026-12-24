@@ -7,6 +7,9 @@ import AsIf.Machine.Math32.Exps
 /-!
 The x86-64 code of `asif_exp2_df_core_regs` computes the definition in Source.lean. The
 premise is the same statement for the functions that the code calls. This file is generated.
+
+The theorem has a condition on the arguments, `pre` of `C.asif_exp2_df_core_regs` in Contracts.lean:
+`Span.Is (lo x) [(0, 0x4b800000), (0x80000000, 0xcb800000)]`. In numbers: from `-2^24` to `2^24`.
 -/
 
 namespace AsIf.X86.Machine32
