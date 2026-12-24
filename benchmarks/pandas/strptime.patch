@@ -1,0 +1,630 @@
+--- a/pandas/_libs/tslibs/strptime.pyx
++++ b/pandas/_libs/tslibs/strptime.pyx
+@@ -36,10 +36,14 @@
+ 
+ import_datetime()
+ 
++from cpython.object cimport PyObject
++
+ from _thread import allocate_lock as _thread_allocate_lock
+ import re
+ import warnings
+ 
++from libc.string cimport memcpy
++
+ import numpy as np
+ 
+ cimport numpy as cnp
+@@ -49,6 +53,7 @@
+ )
+ 
+ from pandas._libs.missing cimport checknull_with_nat_and_na
++from pandas._libs.tslibs.ccalendar cimport get_days_in_month
+ from pandas._libs.portable cimport checked_sub
+ from pandas._libs.tslibs.conversion cimport (
+     get_datetime64_nanos,
+@@ -219,14 +224,393 @@
+                          "directive '%A', '%a', '%w', or '%u'.")
+ 
+ 
++cdef extern from "Python.h":
++    bint PyUnicode_IS_ASCII(object)
++    const unsigned char* PyUnicode_1BYTE_DATA(object)
++    Py_ssize_t PyUnicode_GET_LENGTH(object)
++
++
++cdef struct FieldFormat:
++    # What parse_fields needs to know about a format and the locale
++    const unsigned char* fmt
++    Py_ssize_t length       # zero if parse_fields cannot handle the format
++    int[12] month_key       # first three letters of each month
++    char[12][16] month_name
++    int[12] month_length
++    int[7] weekday_key
++
++
++cdef inline int letters_key(const unsigned char* s) noexcept nogil:
++    # Three letters without case. Only a letter gives a letter with this bit set
++    return (s[0] | 0x20) << 16 | (s[1] | 0x20) << 8 | (s[2] | 0x20)
++
++
++cdef class FormatFields:
++    # A FieldFormat, together with the string that it points into
++    cdef:
++        str fmt
++        FieldFormat fields
++
++    def __cinit__(self, str fmt, locale_time):
++        self.fmt = fmt
++        if not prepare_fields(fmt, locale_time, &self.fields):
++            self.fields.length = 0
++
++
++cdef bint prepare_fields(str fmt, locale_time, FieldFormat* out):
++    """
++    Can parse_fields handle this format in this locale?
++    """
++    cdef:
++        Py_ssize_t i = 0, k, n = len(fmt)
++        str directive, name
++        bint has_number = False
++
++    if not PyUnicode_IS_ASCII(fmt) or "\\" in fmt:
++        return False
++    seen = set()
++    while i < n:
++        if fmt[i] == "%":
++            directive = fmt[i + 1:i + 2]
++            if directive == "" or directive not in "dmYyHIMSfpbBaz":
++                return False
++            # A repeated directive does not compile, leave the error to `re`
++            if directive in seen:
++                return False
++            seen.add(directive)
++            has_number |= directive in "dmYyHIMSf"
++            i += 2
++        else:
++            # In the regular expression whitespace matches any run of whitespace
++            if fmt[i].isspace() and (fmt[i] != " " or fmt[i + 1:i + 2].isspace()):
++                return False
++            i += 1
++    # Each value may only have one source. Without a number a NaT string could match
++    if (
++        not has_number
++        or {"Y", "y"} <= seen
++        or {"H", "I"} <= seen
++        or {"b", "B"} <= seen
++        or ({"b", "B"} & seen and "m" in seen)
++    ):
++        return False
++
++    if "p" in seen and list(locale_time.am_pm) != ["am", "pm"]:
++        return False
++    if "a" in seen:
++        names = list(locale_time.a_weekday)
++        if len(set(names)) != 7:
++            return False
++        for k, name in enumerate(names):
++            if len(name) != 3 or not (name.isascii() and name.isalpha()):
++                return False
++            out.weekday_key[k] = letters_key(PyUnicode_1BYTE_DATA(name))
++    if "b" in seen or "B" in seen:
++        names = list(locale_time.a_month if "b" in seen else locale_time.f_month)[1:]
++        if len({name[:3] for name in names}) != 12:
++            return False
++        for k, name in enumerate(names):
++            if not (name.isascii() and name.isalpha() and 3 <= len(name) < 16):
++                return False
++            if "b" in seen and len(name) != 3:
++                return False
++            out.month_key[k] = letters_key(PyUnicode_1BYTE_DATA(name))
++            out.month_length[k] = len(name)
++            memcpy(out.month_name[k], PyUnicode_1BYTE_DATA(name), len(name))
++
++    out.fmt = PyUnicode_1BYTE_DATA(fmt)
++    out.length = n
++    return True
++
++
++cdef inline bint is_digit(unsigned char c) noexcept nogil:
++    return 48 <= c <= 57
++
++
++cdef bint parse_fields(
++    const unsigned char* s,
++    Py_ssize_t n,
++    const FieldFormat* fields,
++    npy_datetimestruct* dts,
++    NPY_DATETIMEUNIT* item_reso,
++    int* offset,
++) noexcept nogil:
++    """
++    Parse a string that consists of numbers, names and the format's own characters.
++
++    At every directive this takes the alternative that the regular expression
++    tries first, so a string that it consumes completely has the same fields there.
++    For anything else, errors included, it returns False, and the caller uses the
++    regular expression.
++
++    ``offset`` is set to the UTC offset in minutes if the format has one.
++    """
++    cdef:
++        const unsigned char* fmt = fields.fmt
++        Py_ssize_t i = 0, j = 0, k, length = fields.length
++        unsigned char c
++        int value, key, lowest, highest
++        int year = 1900, month = 1, day = 1, hour = 0, minute = 0, second = 0
++        int fraction = 0, digits = 0
++        bint afternoon = False, twelve = False
++
++    while i < length:
++        c = fmt[i]
++        if c != c"%":
++            if j >= n or s[j] != c:
++                return False
++            i += 1
++            j += 1
++            if c == c" ":
++                # A space in the format stands for any number of them
++                while j < n and s[j] == c" ":
++                    j += 1
++            continue
++        c = fmt[i + 1]
++        i += 2
++        if c == c"d" or c == c"m" or c == c"H" or c == c"M" or c == c"S" or c == c"I":
++            if j >= n or not is_digit(s[j]):
++                return False
++            value = s[j] - 48
++            j += 1
++            if j < n and is_digit(s[j]):
++                value = value * 10 + s[j] - 48
++                j += 1
++            lowest = 1
++            if c == c"d":
++                highest = 31
++                day = value
++            elif c == c"m":
++                highest = 12
++                month = value
++            elif c == c"I":
++                highest = 12
++                twelve = True
++                hour = value
++            else:
++                lowest = 0
++                if c == c"H":
++                    highest = 23
++                    hour = value
++                else:
++                    # The regular expression also accepts seconds of 60 and 61
++                    highest = 59
++                    if c == c"M":
++                        minute = value
++                    else:
++                        second = value
++            if value < lowest or value > highest:
++                return False
++        elif c == c"Y" or c == c"y":
++            value = 0
++            for k in range(4 if c == c"Y" else 2):
++                if j >= n or not is_digit(s[j]):
++                    return False
++                value = value * 10 + s[j] - 48
++                j += 1
++            if c == c"y":
++                value += 2000 if value <= 68 else 1900
++            year = value
++        elif c == c"f":
++            while j < n and digits < 9 and is_digit(s[j]):
++                fraction = fraction * 10 + s[j] - 48
++                digits += 1
++                j += 1
++            if digits == 0:
++                return False
++        elif c == c"p":
++            if j + 2 > n or (s[j + 1] | 0x20) != c"m":
++                return False
++            if (s[j] | 0x20) == c"p":
++                afternoon = True
++            elif (s[j] | 0x20) != c"a":
++                return False
++            j += 2
++        elif c == c"b" or c == c"B":
++            if j + 3 > n:
++                return False
++            key = letters_key(&s[j])
++            for k in range(12):
++                if fields.month_key[k] == key:
++                    break
++            else:
++                return False
++            month = k + 1
++            if c == c"b":
++                j += 3
++            else:
++                if j + fields.month_length[k] > n:
++                    return False
++                for value in range(3, fields.month_length[k]):
++                    if (s[j + value] | 0x20) != fields.month_name[k][value]:
++                        return False
++                j += fields.month_length[k]
++        elif c == c"a":
++            # Has to be a weekday, but does not have to be the right one
++            if j + 3 > n:
++                return False
++            key = letters_key(&s[j])
++            for k in range(7):
++                if fields.weekday_key[k] == key:
++                    break
++            else:
++                return False
++            j += 3
++        else:
++            # %z: +HHMM or +HH:MM or Z
++            if j < n and s[j] == c"Z":
++                j += 1
++                offset[0] = 0
++                continue
++            if j + 5 > n or (s[j] != c"+" and s[j] != c"-"):
++                return False
++            k = 4 if s[j + 3] == c":" else 3
++            if j + k + 2 > n:
++                return False
++            if not (
++                is_digit(s[j + 1]) and is_digit(s[j + 2])
++                and is_digit(s[j + k]) and is_digit(s[j + k + 1])
++            ):
++                return False
++            value = (s[j + 1] - 48) * 10 + s[j + 2] - 48
++            key = (s[j + k] - 48) * 10 + s[j + k + 1] - 48
++            if value > 23 or key > 59:
++                return False
++            value = value * 60 + key
++            offset[0] = -value if s[j] == c"-" else value
++            j += k + 2
++            # Seconds may follow
++            if j < n and (s[j] == c":" or is_digit(s[j])):
++                return False
++
++    if j != n or year < 1 or day > get_days_in_month(year, month):
++        return False
++
++    if twelve:
++        if hour == 12:
++            hour = 0
++        if afternoon:
++            hour += 12
++    if digits == 0:
++        item_reso[0] = NPY_DATETIMEUNIT.NPY_FR_s
++    elif digits <= 3:
++        item_reso[0] = NPY_DATETIMEUNIT.NPY_FR_ms
++    elif digits <= 6:
++        item_reso[0] = NPY_DATETIMEUNIT.NPY_FR_us
++    else:
++        item_reso[0] = NPY_DATETIMEUNIT.NPY_FR_ns
++    for k in range(digits, 9):
++        fraction *= 10
++
++    dts.year = year
++    dts.month = month
++    dts.day = day
++    dts.hour = hour
++    dts.min = minute
++    dts.sec = second
++    dts.us = fraction // 1000
++    dts.ps = (fraction % 1000) * 1000
++    return True
++
++
++cdef inline object _element(const char* data):
++    """
++    An element of an array of objects. NULL is None, as it is for ``values[i]``.
++    """
++    cdef PyObject* val = (<PyObject**>data)[0]
++    if val is NULL:
++        return None
++    return <object>val
++
++
++@cython.wraparound(False)
++@cython.boundscheck(False)
++cdef Py_ssize_t _fields_loop(
++    const char* data,
++    Py_ssize_t stride,
++    int64_t* iresult,
++    Py_ssize_t i,
++    Py_ssize_t n,
++    const FieldFormat* fields,
++    DatetimeParseState state,
++    bint infer_reso,
++    NPY_DATETIMEUNIT creso,
++    Py_ssize_t* missed,
++) except -1:
++    """
++    Parse from the i-th value up to the first one that needs _regex_loop, and
++    return the index of that one, or n. ``missed`` is set to 0 if a string was read.
++    """
++    cdef:
++        npy_datetimestruct dts
++        NPY_DATETIMEUNIT item_reso
++        int no_offset = 24 * 60, offset
++        int64_t value, nsecs
++        object val
++
++    dts.us = dts.ps = dts.as = 0
++
++    try:
++        while i < n:
++            val = _element(data + i * stride)
++            if type(val) is not str:
++                if not checknull_with_nat_and_na(val):
++                    break
++                iresult[i] = NPY_NAT
++                i += 1
++                continue
++            if not PyUnicode_IS_ASCII(val):
++                break
++            offset = no_offset
++            if not parse_fields(
++                PyUnicode_1BYTE_DATA(val), PyUnicode_GET_LENGTH(val),
++                fields, &dts, &item_reso, &offset,
++            ):
++                if PyUnicode_GET_LENGTH(val) != 0 and val not in nat_strings:
++                    break
++                iresult[i] = NPY_NAT
++                i += 1
++                continue
++
++            if item_reso < NPY_DATETIMEUNIT.NPY_FR_us:
++                item_reso = NPY_DATETIMEUNIT.NPY_FR_us
++            state.update_creso(item_reso)
++            if infer_reso:
++                creso = state.creso
++            # _regex_loop raises if one of these steps is out of bounds
++            value = npy_datetimestruct_to_datetime(creso, &dts)
++            if offset != no_offset:
++                nsecs = offset * 60
++                if checked_sub(value, nsecs * periods_per_second(creso), &value):
++                    break
++                if value == NPY_NAT:
++                    break
++                state.out_tzoffset_vals.add(nsecs)
++                state.found_aware_str = True
++            else:
++                if value == NPY_NAT:
++                    break
++                if not state.found_naive_str:
++                    state.found_naive_str = True
++                    state.out_tzoffset_vals.add("naive")
++            iresult[i] = value
++            missed[0] = 0
++            i += 1
++    except OverflowError:
++        pass
++    return i
++
++
+ cdef _get_format_regex(str fmt):
+     global _TimeRE_cache, _regex_cache
+     with _cache_lock:
+         if _getlang() != _TimeRE_cache.locale_time.lang:
+             _TimeRE_cache = TimeRE()
+             _regex_cache.clear()
++            _fields_cache.clear()
+         if len(_regex_cache) > _CACHE_MAX_SIZE:
+             _regex_cache.clear()
++            _fields_cache.clear()
+         locale_time = _TimeRE_cache.locale_time
+         format_regex = _regex_cache.get(fmt)
+         if not format_regex:
+@@ -245,7 +629,10 @@
+                 # IndexError only occurs when the format string is "%"
+                 raise ValueError(f"stray % in format '{fmt}'")
+             _regex_cache[fmt] = format_regex
+-    return format_regex, locale_time
++        fields = _fields_cache.get(fmt)
++        if fields is None:
++            fields = _fields_cache[fmt] = FormatFields(fmt, locale_time)
++    return format_regex, locale_time, fields
+ 
+ 
+ cdef class DatetimeParseState:
+@@ -377,26 +764,24 @@
+     """
+ 
+     cdef:
+-        Py_ssize_t i, n = len(values)
+-        npy_datetimestruct dts
++        Py_ssize_t i = 0, stop, n = len(values), missed = 0
+         int64_t[::1] iresult
+-        object val
++        const char* data = <const char*>cnp.PyArray_DATA(values)
++        Py_ssize_t stride = cnp.PyArray_STRIDE(values, 0)
+         bint is_raise = errors=="raise"
+         bint is_coerce = errors=="coerce"
+-        tzinfo tz, tz_out = None
++        tzinfo tz_out = None
+         bint iso_format = format_is_iso(fmt)
+-        NPY_DATETIMEUNIT out_bestunit, item_reso
+-        int out_local = 0, out_tzoffset = 0
+-        int64_t value, ival, nsecs
+-        bint string_to_dts_succeeded = 0
+         bint infer_reso = creso == NPY_DATETIMEUNIT.NPY_FR_GENERIC
+         DatetimeParseState state = DatetimeParseState(creso)
+         bint warned_numeric = False
++        const FieldFormat* fields
++        bint use_fields
+ 
+     assert is_raise or is_coerce
+ 
+     _validate_fmt(fmt)
+-    format_regex, locale_time = _get_format_regex(fmt)
++    format_regex, locale_time, format_fields = _get_format_regex(fmt)
+ 
+     cdef:
+         dict f_month_lookup = {
+@@ -419,10 +804,103 @@
+     result = np.empty(n, dtype=f"M8[{abbrev}]")
+     iresult = result.view("i8")
+ 
++    fields = &(<FormatFields>format_fields).fields
++    use_fields = not iso_format and fields.length > 0
++
++    while i < n:
++        stop = n
++        if use_fields:
++            i = _fields_loop(
++                data, stride, <int64_t*>cnp.PyArray_DATA(result), i, n,
++                fields, state, infer_reso, creso, &missed,
++            )
++            if i == n:
++                break
++            missed += 1
++            if missed < 64:
++                stop = i + 1
++            else:
++                # The strings do not have this format, leave the rest to `re`
++                use_fields = False
++        tz_out = _regex_loop(
++            data, stride, <int64_t*>cnp.PyArray_DATA(result), i, stop,
++            fmt, exact, is_coerce, utc, iso_format, infer_reso, creso,
++            format_regex, locale_time, f_month_lookup, a_month_lookup,
++            f_weekday_lookup, a_weekday_lookup, state, tz_out, &warned_numeric,
++        )
++        i = stop
++
++    tz_out = state.check_for_mixed_inputs(tz_out, utc)
++
++    if infer_reso:
++        if state.creso_ever_changed:
++            # We encountered mismatched resolutions, need to re-parse with
++            #  the correct one.
++            return array_strptime(
++                values,
++                fmt=fmt,
++                exact=exact,
++                errors=errors,
++                utc=utc,
++                creso=state.creso,
++            )
++        elif state.creso == NPY_DATETIMEUNIT.NPY_FR_GENERIC:
++            # i.e. we never encountered anything non-NaT, default to "s". This
++            # ensures that insert and concat-like operations with NaT
++            # do not upcast units
++            result = iresult.base.view("M8[s]")
++        else:
++            # Otherwise we can use the single reso that we encountered and avoid
++            #  a second pass.
++            abbrev = npy_unit_to_abbrev(state.creso)
++            result = iresult.base.view(f"M8[{abbrev}]")
++    return result, tz_out
++
++
++@cython.wraparound(False)
++@cython.boundscheck(False)
++cdef tzinfo _regex_loop(
++    const char* data,
++    Py_ssize_t stride,
++    int64_t* iresult,
++    Py_ssize_t start,
++    Py_ssize_t stop,
++    str fmt,
++    bint exact,
++    bint is_coerce,
++    bint utc,
++    bint iso_format,
++    bint infer_reso,
++    NPY_DATETIMEUNIT creso,
++    object format_regex,
++    object locale_time,
++    dict f_month_lookup,
++    dict a_month_lookup,
++    dict f_weekday_lookup,
++    dict a_weekday_lookup,
++    DatetimeParseState state,
++    tzinfo tz_out,
++    bint* warned_numeric,
++):
++    """
++    Parse the values from start up to stop with the ISO parser or a regular expression.
++    """
++    cdef:
++        Py_ssize_t i
++        npy_datetimestruct dts
++        object val
++        tzinfo tz
++        NPY_DATETIMEUNIT out_bestunit, item_reso
++        int out_local = 0, out_tzoffset = 0
++        int64_t value, ival, nsecs
++        bint string_to_dts_succeeded = 0
++
++    if infer_reso:
++        creso = state.creso
+     dts.us = dts.ps = dts.as = 0
+ 
+-    for i in range(n):
+-        val = values[i]
++    for i in range(start, stop):
++        val = _element(data + i * stride)
+         try:
+             if isinstance(val, str):
+                 if len(val) == 0 or val in nat_strings:
+@@ -474,7 +952,7 @@
+                 iresult[i] = NPY_NAT
+                 continue
+             elif is_integer_object(val) or is_float_object(val):
+-                if not warned_numeric:
++                if not warned_numeric[0]:
+                     from pandas.errors import Pandas4Warning
+                     warnings.warn(
+                         "Parsing integer or float values with a format in "
+@@ -485,7 +963,7 @@
+                         Pandas4Warning,
+                         stacklevel=find_stack_level(),
+                     )
+-                    warned_numeric = True
++                    warned_numeric[0] = True
+                 val = str(val)
+             else:
+                 val = str(val)
+@@ -643,31 +1121,7 @@
+                 # is_raise
+                 raise
+ 
+-    tz_out = state.check_for_mixed_inputs(tz_out, utc)
+-
+-    if infer_reso:
+-        if state.creso_ever_changed:
+-            # We encountered mismatched resolutions, need to re-parse with
+-            #  the correct one.
+-            return array_strptime(
+-                values,
+-                fmt=fmt,
+-                exact=exact,
+-                errors=errors,
+-                utc=utc,
+-                creso=state.creso,
+-            )
+-        elif state.creso == NPY_DATETIMEUNIT.NPY_FR_GENERIC:
+-            # i.e. we never encountered anything non-NaT, default to "s". This
+-            # ensures that insert and concat-like operations with NaT
+-            # do not upcast units
+-            result = iresult.base.view("M8[s]")
+-        else:
+-            # Otherwise we can use the single reso that we encountered and avoid
+-            #  a second pass.
+-            abbrev = npy_unit_to_abbrev(state.creso)
+-            result = iresult.base.view(f"M8[{abbrev}]")
+-    return result, tz_out
++    return tz_out
+ 
+ 
+ cdef tzinfo _parse_with_format(
+@@ -974,6 +1428,7 @@
+ _TimeRE_cache = TimeRE()
+ _CACHE_MAX_SIZE = 5  # Max number of regexes stored in _regex_cache
+ _regex_cache = {}
++_fields_cache = {}
+ 
+ 
+ cdef int _calc_julian_from_U_or_W(int year, int week_of_year,

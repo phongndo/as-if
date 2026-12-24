@@ -1,0 +1,131 @@
+# Dates that are not ISO in pandas
+
+A patch to pandas makes `to_datetime(..., format="%m/%d/%Y %I:%M:%S %p")` and its like 12 to 19 times faster than in pandas 3.1.2, for 100,000 strings that mostly differ. That speed is not new:
+`pyarrow.compute.strptime` is as fast or faster on clean columns of digits (24 to 44 ns a string against 34 to 43), though much slower for names of months, and with 365 different strings pandas' own cache comes close.
+What the patch adds is pandas' own answers at that speed, by default and without another library, also for odd strings and for errors. Arrow's differ on 4 of our 22 odd strings.
+It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 12% longer with `errors="coerce"`, because the new loop then never turns itself off. A column of about 100 strings that all need the old way takes up to 6% longer.
+These numbers are from screens on one machine, not from official sessions. They are for a `str` column with pyarrow installed, which pandas keeps in Arrow's form, so that it first has to make Python strings of it.
+An `object` column holds them already and gained 24 to 25 times, with 20,000 strings. Without pyarrow a `str` column holds them too, so there the gain should also be larger; that was not timed.
+
+[Patch](../benchmarks/pandas/strptime.patch) ·
+[Tests](../tests/pandas_dates.py) ·
+[Plan](../benchmarks/pandas-dates-plan.md)
+
+`pandas.to_datetime` has two parsers. ISO strings such as `2023-01-31 14:05:00` go through a small parser in C. Every other
+format, such as `%m/%d/%Y %I:%M:%S %p` or `%d-%b-%Y`, is turned into a regular expression. For each string pandas matches
+it, builds a dictionary of the fields and converts each field from a Python string.
+
+The patch adds a loop in front of that. It walks through the format and the string once and writes the fields into the struct
+that the ISO parser uses. If it cannot read a string completely, the regular expression reads it as before. After 64 such strings in a row it is off for the rest of the column. So the old code still
+decides about every fault, and errors keep their text.
+
+**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/pandas-dates-plan.md) is fixed.
+
+## Which calls run it
+
+Everything that ends in `to_datetime` with one format for a column of strings: `to_datetime(format=...)` for a Series, a list or one string; `read_csv`, `read_fwf` and `read_sql` with `parse_dates` and a format; and the same
+without a format, if pandas can guess one from the first string.
+
+Not `astype("datetime64[us]")`, `DatetimeIndex(strings)`, `Timestamp(string)` or `format="mixed"`. They parse each string by itself, with other code.
+
+pandas uses Arrow's parser in one place only. `read_csv(engine="pyarrow", date_format="...")`, with one string for all columns, gives the format to Arrow's reader. Every column that Arrow can read completely with it becomes
+`datetime64[s]`, even if `parse_dates` does not name it. If one string of a column does not fit, or with a format for each column or with `%f`, the text comes back and goes through `to_datetime` as usual.
+`to_datetime` itself never calls Arrow.
+
+An open pull request of pandas, [70955](https://github.com/pandas-dev/pandas/pull/70955), also speeds up the parsing of dates. It is for strings *without* a format, in `parsing.pyx`, where `dateutil` reads them today.
+It does not touch `strptime.pyx`, the only file of this patch, so the two do not collide and neither replaces the other.
+
+## What a user can do today
+
+```sh
+uv pip install --python build/pandas-dates/venv/bin/python --target build/pandas-dates/more polars==2.2.0
+build/pandas-dates/venv/bin/python benchmarks/pandas_dates.py --today --file 311.csv
+```
+
+Nanoseconds a string for 100,000 random times of five years, one run, one thread, pandas 3.1.2, pyarrow 27.0.0, polars 2.2.0. Every way gave equal results on these clean columns.
+
+| | `%m/%d/%Y %I:%M:%S %p` | `%d/%m/%Y %H:%M:%S` | `%m/%d/%Y` | `%d-%b-%Y` | `%B %d, %Y` | Odd strings that differ |
+|---|---:|---:|---:|---:|---:|---|
+| `to_datetime(format=...)` today | 806 | 685 | 471 | 523 | 576 | |
+| **The same with the patch** | 43 | 39 | 34 | 41 | 49 | 0 of 22, 0 of 17 |
+| The same today, but only 365 different strings | 58 | 55 | 49 | | | |
+| `pyarrow.compute.strptime` | 44 | 32 | 24 | 270 | 273 | 4 of 22, 3 of 17 |
+| polars, `str.to_datetime` | 164 | 39 | 31 | 37 | 45 | 3 of 22, 2 of 17 |
+| Cut into ISO order with `.str.slice`, then `format="ISO8601"` | 217 | 171 | 137 | | | 11 of 22, 7 of 17 |
+| `datetime.strptime` in a loop | 2,765 | 2,483 | 2,099 | 2,223 | 2,279 | 1 of 22, 1 of 17 |
+| For comparison: the same times as ISO text | 62 | 62 | 62 | 62 | 62 | other data |
+
+The odd strings were parsed one at a time with `errors="coerce"`: 22 for the first format, 17 for the second. Arrow and polars accept a space in front and no space before `PM`, and read the year 23 as the year 23, not as a fault. Arrow and Python refuse the
+second 60, which pandas counts as the next minute. So a user whose columns are clean and who has pyarrow or polars does not need this patch.
+
+**A real file.** The first 80,000 rows of New York's 311 calls, as the city's portal exports them, with 44 columns and four of dates. The file changes every day, so another copy gives other numbers:
+
+```sh
+curl https://data.cityofnewyork.us/api/v3/views/erm2-nwe9/export.csv | head -c 75000000 > 311.csv
+```
+
+`read_csv` with `parse_dates` and `date_format`, then a few sums, went from 278 to 171 ms, 1.6 times faster. With only four columns it went from 182 to 104 ms, 1.75 times faster. pandas' cache was on for three of the four columns, because most of their first 500
+values are missing. All outputs were equal.
+
+## Why the results are the same
+
+A regular expression tries alternatives in order. For `%d` it tries two digits before one, and for `%B` a month's name. The loop takes the first alternative at each
+field and never goes back. If this uses up the whole string, the expression would have found the same match first. If not, the loop gives no answer:
+
+- a value out of range, such as a 13th month, the second 60, or 30 February;
+- text before or after the date, tabs, or a character that is not ASCII;
+- a letter in another case than in the format. Names of months and days are read in any case, as before;
+- an offset with seconds.
+
+Formats are declined once, before the loop: fields other than `%d %m %Y %y %H %I %M %S %f %p %b %B %a %z`, two sources for one value (`%H` with `%I`), formats that do not compile, and formats without a number, which a
+missing value written as a name could match. The names of months, days and halves of the day come from Python's locale, as for the expression. A language whose names
+are not ASCII, or whose months do not differ in their first three letters, keeps the old way.
+
+Missing values, `datetime` objects and numbers inside a column were never read by the expression. The patch does not touch them, nor ISO strings.
+Both loops read the elements of the array through its pointers. An array that C code made may hold NULL for some of them, and there they read None, as pandas does today.
+
+## Tests
+
+`tests/pandas_dates.py` runs random calls with the wheel's module and with the patched one in one process, and compares everything a caller can see: bytes, type, time zone, index, names, `attrs`, flags, warnings with
+their lines, and exceptions with their text and cause. The calls mix formats that people use with strange ones, faults in the strings, missing values and other objects, `errors`, `exact`,
+`utc`, `cache`, all four units, and eight kinds of input. A second check gives Python's `LocaleTime` the names of other languages and switches between them. A third covers the ends of the range of
+nanoseconds, where one value means "missing". A fourth has arrays with NULL for some elements. Some columns consist of runs of strings that the loop can and cannot read, with lengths around 64. `--defects` plants 40 errors, one at a time, and each must be found.
+
+pandas' own tests for `to_datetime`, its parsers, arrays and `read_csv` give the same with both modules on pandas' main: 37,127 pass, and the same 261 cannot run here, for want of data files and of time zones for Arrow.
+
+These are samples, not a proof for all inputs. The proof is only the argument above.
+
+**What the tests did not see at first.** Of the first 41 planted errors, six were not found. Three were real gaps: random dates never fall on the one number that means "missing", nor on a local time that only its offset moves out of range.
+The third check was written for those. One error was badly written, because the loop came back for the string that it was meant to skip, and was replaced. Two only removed tests that decline a format early, before the loop. Without them the
+results stay the same, in 60,000 calls aimed at exactly those formats, so they are not errors. The list of this test had 38 then.
+Its first run on pandas 3.1.2 missed two again, for want of an offset directly before digits and of a language that shortens two months alike. Both are in the calls now.
+
+Then a reader of the patch found what no test had seen: an array with a NULL crashed the new module, because the loops did not test their pointers. No random call had such an array, since NumPy itself fills with None.
+The fourth check and two more planted errors, one in each loop, are for that. All 40 are found.
+
+## On Arm, a screen
+
+One run on an Apple M5 Pro on 2026-12-23, the module with and without the patch built there by Apple's Clang 21, three columns for each comparison, five pairs, not archived. The random test above found no difference in
+38,896 results.
+
+| Column, with pyarrow | Speed of the patch |
+|---|---|
+| 20,000 plain strings, eight formats | 8.9 to 19.1 |
+| 20,000 strings of type `object`, or a tenth of them missing | 21.8 to 23.7 |
+| 100 strings | 1.9 to 4.7 |
+| One string | 1.03 to 1.12 |
+| 365 different strings, with pandas' cache | 1.08 to 1.12 |
+| One string in 64 fits | 0.99 to 1.01 |
+
+The lowest median of all 60 comparisons was 0.97, for 100 strings that all need the old way. So the losses on x86-64 hardly show there.
+
+## Limits
+
+- A column whose first 64 strings are not in the format, though all others are, is as slow as before. Missing values do not count.
+- A column of about 100 strings pays the most if the loop can read none of them, because it tries 64 before it is off.
+- If one string in 64 fits, the loop is never turned off and gains almost nothing for its work. This is the slow case above. The plan has it as an expected loss, with a floor.
+- pandas parses a repeated string once, if the first strings of a column show that it has many. Such columns gain almost nothing.
+- With ten strings or fewer the rest of `to_datetime` takes most of the time.
+- Without `format=` pandas guesses one from the first string and then runs the same loop. If it cannot guess, it reads each string with `dateutil`, and nothing changes. In 3.1.2 that happens for
+  twelve-hour times unless the hour of the first string reads the same on a 24-hour clock.
+- One machine and one compiler (GCC 14, SSE2), and [a screen on Arm](#on-arm-a-screen). The code has no vector instructions of its own.
