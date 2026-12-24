@@ -933,6 +933,29 @@ tpu-dryrun: kernels/tpu/asif_tpu_v6e.py kernels/tpu/asif_smol_tpu.py kernels/tpu
 colab-check: tools/gen_colab_notebooks.py kernels/cuda/root_check.h kernels/cuda/asif_cuda_math.h kernels/cuda/asif_h100.cu kernels/tpu/asif_tpu_v6e.py kernels/tpu/binary32_jax.py
 	python3 -B tools/gen_colab_notebooks.py --check
 
+# The decoders of AsIf/Machine replay what a Zen 5 and two Apple CPUs did, and each planted defect has to show.
+.PHONY: x86-micro arm-micro
+check: x86-micro arm-micro
+
+x86-micro: proof
+	python3 -BO tests/isa/x86_micro.py
+
+arm-micro: proof
+	lake env lean -DwarningAsError=true --run tests/isa/ArmMicro.lean check tests/isa/apple-micro.vectors
+	python3 -B tests/isa/arm_micro.py plant tests/isa/apple-micro.vectors
+
+# The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
+# what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.
+.PHONY: image64-x86 image64-arm64
+check: image64-x86
+image64-x86: | build
+	python3 -B tools/image64.py check --arch x86
+	python3 -B tests/isa/image64_test.py defects --arch x86
+
+image64-arm64: | build
+	python3 -B tools/image64.py check --arch arm64
+	python3 -B tests/isa/image64_test.py defects --arch arm64
+
 # The PTX of the math functions beyond 2^32 inputs and of the binary32 core is what the headers compile to,
 # and the record of the runs on a GPU belongs to exactly this PTX.
 .PHONY: ptx64-text ptx64-record
