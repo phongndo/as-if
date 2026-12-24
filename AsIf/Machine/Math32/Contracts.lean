@@ -388,6 +388,12 @@ def asif_lgamma_log1p_df (c : Call) : Callee where
 
 def asif_lgamma_pos_df (c : Call) : Callee where
   call := c
+  pre
+    | [y_hi, y_lo] =>
+      Span.Is (lo y_hi) [(1, 0x7f800000)] ∧
+      Span.Is (cond (MathCore.fle 0x41200000#32 (lo y_hi)) 0#32 (lo y_lo))
+        [(0, 0x37800000), (0x80000000, 0xb7800000)]
+    | _ => False
   f
     | 0, [y_hi, y_lo] => up (MathCore.asif_lgamma_pos_df ⟨lo y_hi, lo y_lo⟩).hi
     | 1, [y_hi, y_lo] => up (MathCore.asif_lgamma_pos_df ⟨lo y_hi, lo y_lo⟩).lo
@@ -420,6 +426,12 @@ def asif_digamma_ge1_df (c : Call) : Callee where
 
 def asif_digamma_pos_df (c : Call) : Callee where
   call := c
+  pre
+    | [x_hi, x_lo] =>
+      Span.Is (lo x_hi) [(0, 0x7f800000)] ∧
+      Span.Is (cond (MathCore.flt (lo x_hi) 0x41200000#32) (lo x_lo) 0#32)
+        [(0, 0x35800000), (0x80000000, 0xb5800000)]
+    | _ => False
   f
     | 0, [x_hi, x_lo] => up (MathCore.asif_digamma_pos_df ⟨lo x_hi, lo x_lo⟩).hi
     | 1, [x_hi, x_lo] => up (MathCore.asif_digamma_pos_df ⟨lo x_hi, lo x_lo⟩).lo
@@ -427,6 +439,12 @@ def asif_digamma_pos_df (c : Call) : Callee where
 
 def asif_trigamma_ge1_df (c : Call) : Callee where
   call := c
+  pre
+    | [x_hi, x_lo] =>
+      Span.Is (lo x_hi) [(0x3f000000, 0x7f800000)] ∧
+      Span.Is (cond (MathCore.flt (lo x_hi) 0x41200000#32) (lo x_lo) 0#32)
+        [(0, 0x35800000), (0x80000000, 0xb5800000)]
+    | _ => False
   f
     | 0, [x_hi, x_lo] => up (MathCore.asif_trigamma_ge1_df ⟨lo x_hi, lo x_lo⟩).hi
     | 1, [x_hi, x_lo] => up (MathCore.asif_trigamma_ge1_df ⟨lo x_hi, lo x_lo⟩).lo
@@ -434,6 +452,12 @@ def asif_trigamma_ge1_df (c : Call) : Callee where
 
 def asif_trigamma_pos_df (c : Call) : Callee where
   call := c
+  pre
+    | [x_hi, x_lo] =>
+      Span.Is (lo x_hi) [(0, 0x7f800000)] ∧
+      Span.Is (cond (MathCore.flt (lo x_hi) 0x41200000#32) (lo x_lo) 0#32)
+        [(0, 0x35800000), (0x80000000, 0xb5800000)]
+    | _ => False
   f
     | 0, [x_hi, x_lo] => up (MathCore.asif_trigamma_pos_df ⟨lo x_hi, lo x_lo⟩).hi
     | 1, [x_hi, x_lo] => up (MathCore.asif_trigamma_pos_df ⟨lo x_hi, lo x_lo⟩).lo
