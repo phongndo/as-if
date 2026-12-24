@@ -6,6 +6,7 @@ others.
   everything and for arguments where one operation is undefined. `WRONG` has changes to the program
   and to `DefinedC.lean`. After each one at least one of these results must be wrong.
 - `Planted` plants an undefined operation in a header. Lean must refute its theorem.
+- `Nans` runs the public functions in C with other bits for each NaN, on a sample of arguments.
 
   python3 -B tests/oracle/test_lean_defined64.py
 """
@@ -331,6 +332,94 @@ def vocabulary(old="", new=""):
     return text.replace(old, new).replace("import AsIf.Math64.C\n", "") + "\nend AsIf.Math64\n"
 
 
+# `asif_m64_d2u` and `asif_m64_f2u` give `other`, if it is not 0, in place of the bits of a NaN. Its
+# lower half is a NaN of 32 bits. An operation changes the bits of a signaling NaN, so a NaN with
+# other bits than the arguments have is a computed one.
+NANS = """
+#include <stdint.h>
+#include <stdio.h>
+static uint64_t given[3], other;
+static int seen, computed;
+static uint64_t nan_bits(uint64_t u) {
+    seen = 1;
+    if (u != given[0] && u != given[1] && u != given[2]) computed = 1;
+    return other != 0 ? other : u;
+}
+static const uint64_t OTHERS[] = {
+    0x7ff800007fc00001, 0xfff80000ffc00000, 0x7ff000007f800001, 0xffffffffffffffff};
+static uint64_t next(void) {
+    static uint64_t s = 1;
+    s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+    return s;
+}
+/* A number of any kind, and often one near 1 or a special one. */
+static uint64_t number(int exponent, int fraction) {
+    uint64_t r = next(), top = (1ull << exponent) - 1, one = 1ull << fraction, f = next() % one;
+    uint64_t e[] = {0, top, r >> 40 & top, top / 2 - 32 + (r >> 40) % 64};
+    uint64_t some[] = {0, 1, one - 1, one / 2};
+    return (r & 1) << (exponent + fraction) | e[r >> 1 & 3] << fraction
+         | (r & 8 ? f : some[r >> 4 & 3]);
+}
+"""
+NANS_OF = """
+static void test_{name}(void) {{
+    int all = 0, own = 0, changed = 0;
+    for (int k = 0; k < 100000; k++) {{
+        {draw}
+        other = 0; seen = 0; computed = 0;
+        {type} r = {name}({args});
+        all += computed;
+        own += computed && {numbers};
+        for (int i = 0; i < 4 && seen; i++) {{
+            other = OTHERS[i];
+            {type} q = {name}({args});
+            changed += r == r ? memcmp(&q, &r, sizeof r) != 0 : q == q;
+        }}
+    }}
+    printf("{name} %d %d %d\\n", all, own, changed);
+}}
+"""
+
+
+def nans(change=None):
+    """For each public function: for how many arguments it sees a computed NaN, how many of these
+    have no NaN, and how many results depend on the bits of a NaN."""
+    texts = {p.stem: p.read_text() for p in core64.HEADERS.glob("*.h")}
+    for stem, old, new in [
+        ("base", "memcpy(&u, &x, 8); return u;",
+         "memcpy(&u, &x, 8); return x != x ? nan_bits(u) : u;"),
+        ("base", "memcpy(&u, &x, 4); return u;",
+         "memcpy(&u, &x, 4); return x != x ? (uint32_t)nan_bits(u) : u;"),
+        *([change] if change else []),
+    ]:  # fmt: skip
+        assert texts[stem].count(old) == 1, old
+        texts[stem] = texts[stem].replace(old, new)
+    code, tests = "", ""
+    signature = r"^static inline (\w+) (as_if_\w+_cr)\(([^)]*)\) \{"
+    for result, name, given in re.findall(signature, "\n".join(texts.values()), re.MULTILINE):
+        kinds = [p.split()[0] for p in given.split(",")]
+        draw = {"double": "double a{0} = asif_m64_u2d(given[{0}] = number(11, 52));",
+                "float": "float a{0} = asif_m64_u2f((uint32_t)(given[{0}] = number(8, 23)));"}
+        code += NANS_OF.format(
+            name=name, type=result, args=", ".join(f"a{i}" for i in range(len(kinds))),
+            draw=" ".join(draw[t].format(i) for i, t in enumerate(kinds)),
+            numbers=" && ".join(f"a{i} == a{i}" for i in range(len(kinds))),
+        )  # fmt: skip
+        tests += f"test_{name}(); "
+    with tempfile.TemporaryDirectory() as tmp:
+        for stem, text in texts.items():
+            (Path(tmp) / f"{stem}.h").write_text(text)
+        includes = "".join(f'#include "{stem}.h"\n' for stem in sorted(texts))
+        (Path(tmp) / "nans.c").write_text(
+            f"{NANS}{includes}{code}int main(void) {{ {tests}return 0; }}\n")  # fmt: skip
+        subprocess.run(
+            ["clang", "-std=c11", "-O1", "-ffp-contract=off", "-w", "nans.c", "-lm", "-o", "nans"],
+            cwd=tmp, check=True,
+        )  # fmt: skip
+        run = subprocess.run([f"{tmp}/nans"], capture_output=True, text=True, check=True)
+    return {f: [int(n) for n in ns] for f, *ns in map(str.split, run.stdout.splitlines())}
+
+
 def lean(text):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "Planted.lean"
@@ -628,6 +717,36 @@ class Evaluated(unittest.TestCase):
                 # Each message is about a result, and none about the syntax or a type.
                 result = re.compile(r"`decide` proved|\(kernel\) application type mismatch")
                 self.assertFalse([e for e in errors if not result.search(e)][:5])
+
+
+class Nans(unittest.TestCase):
+    def test_headers(self):
+        found = nans()
+        named = {n for p in core64.HEADERS.glob("*.h")
+                 for n in re.findall(r"\bas_if_\w+_cr\b", p.read_text())}  # fmt: skip
+        self.assertEqual({*found}, named)
+        self.assertEqual({f for f, (_, _, changed) in found.items() if changed}, set())
+        # The reasons in `REVIEWED` say why these may see one.
+        self.assertEqual({f for f, (_, own, _) in found.items() if own}, {"as_if_fmaf_cr"})
+        self.assertEqual(
+            {f for f, (every, _, _) in found.items() if every}, {"as_if_fmaf_cr", "as_if_hypotf_cr"}
+        )
+
+    def test_planted(self):
+        """`CALLERS` does not see that `asin` hands over a NaN after the loss of a test."""
+        path = core64.HEADERS / "asin.h"
+        old = path.read_text()
+        new = old
+        for a, b in [
+            ("        return (x - x) / (x - x);\n", ""),
+            ("return asif_m64_u2d(sign | r.c);\n    uint64_t c",
+             "return r.c > 0x7ff8000000000000 ? 0.0 : asif_m64_u2d(sign | r.c);\n    uint64_t c"),
+        ]:  # fmt: skip
+            self.assertEqual(new.count(a), 1, a)
+            new = new.replace(a, b)
+        every, _, changed = nans(("asin", old, new))["as_if_asin_cr"]
+        self.assertGreater(every, 0)
+        self.assertGreater(changed, 0)
 
 
 class Planted(unittest.TestCase):

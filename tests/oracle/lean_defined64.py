@@ -163,6 +163,8 @@ REVIEWED = {
 
 # The number of calls on all ways from a public function to a helper in `REVIEWED`, and these
 # functions. A new one could hand over a NaN: read the reason again before a change here.
+# The count finds a new call and not a changed one, for example after the loss of a test in front of
+# it. For that, `Nans` in test_lean_defined64.py runs all public functions, but only on a sample.
 CALLERS = {
     "asif_m64_cbrt_guess": "1: cbrt",
     "asif_m64_rsqrt_guess": "1: rsqrt",
