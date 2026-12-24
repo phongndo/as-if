@@ -228,6 +228,8 @@ that this is the place of the arrays in memory: main against itself gave 0.96 th
 - **The two link orders are one place in the cache lines.** We noticed after the study was finished that the second order moves the code only by multiples
   of 64 bytes. All functions with one address in both libraries begin at the same byte of a cache line, and some even at the same byte of a page. So the two orders
   repeat a measurement, and the study does not show how much the gains depend on where a loop begins. The build on Arm above has other code at other places, and it gains as well.
+- **The builds seldom got their arrays at equal places in memory.** We noticed this too after the study was finished: in most comparisons the results, and often the inputs, began at other places
+  within a page of 4,096 bytes in one build than in the other. We did not measure what that changes. So a ratio from 0.94 to 1.06 says neither gain nor loss. The gains of the headline are far outside of that range.
 - One thread. NumPy's accumulate has no threads.
 - The library functions were timed in processes that keep their memory. With glibc's defaults page faults
   can hide the gain, see above.

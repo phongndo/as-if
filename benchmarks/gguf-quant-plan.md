@@ -12,10 +12,11 @@ same file, byte for byte. How much faster is the whole tool, against stock from 
 
 llama.cpp `0da96df54`, MIT license, with its own release flags. [`build.sh`](gguf_quant/build.sh) holds the commands,
 the full revision and a SHA-256 of the source tree. The source and the model are fetched and never committed.
-[`release.sh`](gguf_quant/release.sh) runs it with the compiler options of a release, which [`release_build.py`](release_build.py) lists. llama.cpp's release job runs on Ubuntu 22.04 and
-sets no compiler options, so these are the defaults of Ubuntu's GCC: checks of the stack and of memory calls, marked jump targets and programs
-that can be loaded anywhere. Then `release.sh` reads the machine code of every program. It leaves no record if one keeps frame pointers or clears registers
-as the compilers of Nix make it, or lacks one of the checks. [Unit tests](test_release_build.py) plant each of these faults. The same check passes for four libraries of the official
+[`release.sh`](gguf_quant/release.sh) runs it with the compiler options of a release, which [`release_build.py`](release_build.py) lists. llama.cpp's release job for x86-64 runs on Ubuntu 22.04 and
+sets no compiler options (arm64 takes Ubuntu 24.04 with GCC 14), so these are the defaults of Ubuntu's GCC: checks of the stack and of memory calls, marked jump targets and programs
+that can be loaded anywhere. Then `release.sh` reads the machine code and the headers of every program. It leaves no record if one keeps frame pointers or clears registers
+as the compilers of Nix make it, lacks one of the checks, or was linked in another way. That signed overflow is not defined any more cannot be seen there; it rests on the empty
+`NIX_HARDENING_ENABLE` in `release.sh`. [Unit tests](test_release_build.py) plant each of these faults. The same check passes for four libraries of the official
 release b13691 and refuses the programs of the first session (`release_check` in [`hardening.json`](evidence/hardening.json)). Two differences
 from a release remain: the compilers are GCC 16.2 and Clang 23.1.5, not GCC 11.4, and llama.cpp is linked into the program.
 `ggml-quants.c` belongs to `ggml-base`, which llama.cpp builds without a flag for the CPU, also in a native build. So stock
@@ -139,10 +140,11 @@ python3 -B benchmarks/gguf_quant_evidence.py --files $record --save .local/resul
 ## 2026-12-24: the first session does not count
 
 The first session ran on 2026-12-24 from 07:08 to 07:39 (UTC-8) at revision `fee35e42`. It was stopped after 69 of the 100 parts of the first five cells: all 30 of `q4_k_m`,
-all 30 of `q4_k_m-matrix` and 9 of 15 of `q5_k_m`. The host had voided seven more.
+all 30 of `q4_k_m-matrix` and 9 of 15 of `q5_k_m`. The host had voided seven more. Its time on the quiet host ended at 07:39. At 08:10 the outcome of the test below stopped it for good, and not its own times:
+nobody who took part in this decision had looked at them, and the log of the session holds none. The 69 parts are kept outside the repository, marked as not counting.
 
 **Why.** Its programs were built in this repository's Nix shell. The compilers there add options that a release of llama.cpp does not have: they clear registers before every
-return, define signed overflow and keep the frame pointer. Both arms had them, but they need not cost both the same. A rule was set before the test: if the options
+return, define signed overflow and keep the frame pointer. Both arms had them, but they need not cost both the same. The rule was set at 07:03, before the first part ran: if the options
 move a ratio of stock's time to the patch's time by more than 3%, the session does not count, whichever way the ratio moves.
 
 **The test** ran six blocks for each primary cell and three for each other cell with 8 threads, on [a quarter of the model](gguf-quant-iq-plan.md#workload), with every program built twice. All files were equal. It is exploratory, and
@@ -155,6 +157,8 @@ move a ratio of stock's time to the patch's time by more than 3%, the session do
 | Q5_K_M | 1.780 | 1.808, +1.6% | 2.027 | 2.034, +0.3% |
 | Q6_K | 1.509 | **1.560, +3.4%** | 1.732 | 1.721, −0.6% |
 | Every matrix Q3_K | 1.000 | 1.002, +0.2% | 1.007 | 0.998, −0.8% |
+
+By CPU time in place of wall time, Q6_K with GCC moves by 6.1%, from 1.818 to 1.930, and no other ratio by more than 1.8%.
 
 **So** both sessions run again, with programs from `release.sh`. The 69 parts are not archived and support no number. No cell, arm, limit or rule of this plan changes. The programs of this
 test had no option of a release either, so it shows what Nix's options cost, not what Ubuntu's do.

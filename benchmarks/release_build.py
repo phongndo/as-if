@@ -2,12 +2,13 @@
 
 release_build.py flags       print the options for the compiler
 release_build.py link        print those for the linker
-release_build.py check FILE...  read the machine code. An error if it is not the code that these options give
+release_build.py check FILE...  read the machine code and the headers. An error if they are not what these options give
 
-The release job of llama.cpp (.github/workflows/release.yml, ubuntu-cpu, on ubuntu-22.04) sets no options of its own, so a release has the defaults
-of Ubuntu's GCC: checks of the stack and of memory calls, jump targets marked with endbr64, and programs that can be loaded anywhere. The compilers of
+The release job of llama.cpp (.github/workflows/release.yml, ubuntu-cpu) sets no options of its own, so a release has the defaults of Ubuntu's GCC,
+for x86-64 of GCC 11.4 on Ubuntu 22.04 and for arm64 of GCC 14 on Ubuntu 24.04. This file is for x86-64: checks of the stack and of memory calls, jump targets marked with endbr64, and programs that can be loaded anywhere. The compilers of
 Nix add others when a shell sets NIX_HARDENING_ENABLE, as ours does: they clear registers before every return and define signed overflow. And they always
-keep the frame pointer. A program with a call for every element pays for that, so a comparison of two such builds can differ from one of two releases.
+keep the frame pointer. That overflow is not defined cannot be read from the machine code. For that a build has to set the variable to nothing.
+A program with a call for every element pays for that, so a comparison of two such builds can differ from one of two releases.
 """
 
 import re
@@ -69,6 +70,21 @@ def faults(n, symbols):
     ]
 
 
+def link_faults(headers):
+    """The same for the linker. HEADERS is the output of readelf -hldW. A library may be bound late, as those of the release b13691 are."""
+    program = re.search(r"^ +INTERP ", headers, re.MULTILINE)
+    now = re.search(r"\(FLAGS\).*\bBIND_NOW\b|\(FLAGS_1\).*\bNOW\b", headers)
+    return [
+        fault
+        for fault, there in (
+            ("one fixed address", not re.search(r"^ +Type: +DYN ", headers, re.MULTILINE)),
+            ("no relro", not re.search(r"^ +GNU_RELRO ", headers, re.MULTILINE)),
+            ("not bound at the start", program and not now),
+        )
+        if there
+    ]  # fmt: skip
+
+
 def main(command, *files):
     if command in ("flags", "link") and not files:
         print({"flags": FLAGS, "link": LINK}[command])
@@ -77,12 +93,12 @@ def main(command, *files):
         raise SystemExit(__doc__)
     bad = False
     for file in files:
-        text, symbols = (
+        text, symbols, headers = (
             subprocess.run([*c, file], check=True, capture_output=True, text=True).stdout
-            for c in (("objdump", "-d", "--no-show-raw-insn"), ("nm", "-D"))
+            for c in (("objdump", "-d", "--no-show-raw-insn"), ("nm", "-D"), ("readelf", "-hldW"))
         )  # fmt: skip
         n = traces(text)
-        wrong = faults(n, symbols)
+        wrong = faults(n, symbols) + link_faults(headers)
         bad |= bool(wrong)
         print(f"{file}: {', '.join(f'{v} {k}' for k, v in n.items())}: {', '.join(wrong) or 'the code of a release'}")  # fmt: skip
     if bad:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build llama-quantize as build.sh does, with the compiler options of a release of llama.cpp (../release_build.py).
-# Then read the machine code of every program. If it is not that of a release, no record is left. If it is, the
-# hashes of this script and of release_build.py go to the front of OUT/built-COMPILER.txt.
+# Then read the machine code and the headers of every program. If they are not those of a release, no record is left.
+# If they are, the hashes of this script and of release_build.py go to the front of OUT/built-COMPILER.txt.
 # The study of the K types takes no build without these two lines. Arguments and variables are those of build.sh:
 #   nix shell --inputs-from . nixpkgs#cmake nixpkgs#ninja -c benchmarks/gguf_quant/release.sh LLAMA
 set -euo pipefail
@@ -19,7 +19,7 @@ for cc in ${COMPILERS:-gcc clang}; do
     rm -f "$record"
     # CMake keeps the options of its first run, so an old tree would give another program
     cache=$out/tree-$cc/CMakeCache.txt
-    if [ -f "$cache" ] && [ "$(grep -cxF -e "CMAKE_C_FLAGS:STRING=$CFLAGS" -e "CMAKE_CXX_FLAGS:STRING=$CFLAGS" "$cache")" != 2 ]; then
+    if [ -f "$cache" ] && [ "$(grep -cxF -e "CMAKE_C_FLAGS:STRING=$CFLAGS" -e "CMAKE_CXX_FLAGS:STRING=$CFLAGS" -e "CMAKE_EXE_LINKER_FLAGS:STRING=$LDFLAGS" "$cache")" != 3 ]; then
         echo "$out/tree-$cc was made with other options: remove it" >&2
         exit 1
     fi

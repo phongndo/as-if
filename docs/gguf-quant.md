@@ -85,7 +85,7 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 | `gguf_quant.py kernel`, `rows` | 447,400 comparisons of a block of 256 weights with GCC and 445,550 with Clang, for each patch: all five types against the stock file, 15 kinds of input, two of them with NaN and one with infinities, 6 kinds of matrix | A sample. NaN with a payload is counted apart |
 | `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only very few searches, so that path has few samples |
 | `gguf_quant.py objects` | The machine code of the AVX2 copies holds no fused operation. The check fails for copies made for x86-64-v3, and for GCC with `-mfma`. Compilers for musl and MinGW get no copies | macOS, MSVC, Android, FreeBSD |
-| `gguf_quant.py sanitizer` | The two checks above in small, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
+| `gguf_quant.py sanitizer` | The two checks above with a tenth of the draws, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds. With more draws it may stop at a line of stock, not of the patch: `quantize_row_q2_K_ref` shifts a negative number to the left when a weight is NaN (`ggml-quants.c:943`) |
 | `gguf_quant.py files` | Whole files of a small model: nine file types, with and without a matrix, 1 and 16 threads, all programs. One SHA-256 per type. NaN and infinity are refused | One small model |
 | Timed sessions | The SHA-256 of every timed file of the full model | One model |
 
@@ -163,7 +163,7 @@ The theorem speaks about that search for any arithmetic. It does not speak about
 |---|---|---|
 | `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | Blocks of 256 weights against the stock file, for each build: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
-| `gguf_quant_iq.py sanitizer` | The first check in small, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
+| `gguf_quant_iq.py sanitizer` | The first check with half of the draws, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
 | `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |
 
