@@ -1,4 +1,5 @@
 import Lean
+import AsIf.Math64
 import AsIfReal
 
 open Lean
@@ -30,6 +31,38 @@ run_cmd do
       if let .thmInfo _ := decl then count := count + 1
   if count == 0 then throwError "no AsIfReal theorems were checked"
   IO.println s!"as-if-real: audited {count} theorems"
+
+-- C defines every operation of every function in `kernels/math64`. The list of functions is that of
+-- the translations in `AsIf.Math64.Source`. For each public function `f`, `lean_defined64.py` writes
+-- the condition `f_defined`, and `f_is_defined` must say that it holds for all arguments, without a
+-- hypothesis.
+run_cmd do
+  let env ← getEnv
+  let mut count := 0
+  for file in ← System.FilePath.walkDir "../AsIf/Math64/Source" do
+    unless file.extension == some "lean" do continue
+    let some base := file.fileStem | throwError "no name: {file}"
+    let name := `AsIf.Math64.Source ++ Name.mkSimple base
+    let some idx := env.getModuleIdx? name | throwError "{name} is not imported"
+    for decl in env.header.moduleData[idx.toNat]!.constNames do
+      let .str (.str (.str .anonymous "AsIf") "Math64") f := decl | continue
+      unless f.startsWith "as_if_" && f.endsWith "_cr" do continue
+      let condition := Name.str `AsIf.Math64 (f ++ "_defined")
+      unless env.contains condition do throwError "no condition {condition}"
+      let short := Name.mkSimple (f ++ "_is_defined")
+      let some proof := [`AsIf.Math64, `AsIfReal.Math64].map (· ++ short) |>.find? env.contains
+        | throwError "no theorem {short}"
+      let some (.thmInfo info) := env.find? proof | throwError "{proof} is no theorem"
+      let expected ← Elab.Command.liftTermElabM do
+        let value ← Meta.mkConstWithFreshMVarLevels condition
+        Meta.forallTelescope (← Meta.inferType value) fun xs _ => do
+          Meta.mkForallFVars xs (← Meta.mkEq (mkAppN value xs) (mkConst ``true))
+      unless ← Elab.Command.liftTermElabM (Meta.withTransparency .reducible
+          (Meta.isDefEq info.type expected)) do
+        throwError "{proof} has another statement"
+      count := count + 1
+  if count == 0 then throwError "no translated functions were found"
+  IO.println s!"as-if-real: C defines every operation of {count} functions"
 
 -- The statements that the documentation names.
 #print axioms AsIfReal.exp2f_correct
@@ -99,6 +132,92 @@ run_cmd do
 #print axioms AsIfReal.Math64.cos_correct
 #print axioms AsIfReal.Math64.cos_zeros
 #print axioms AsIfReal.Math64.cos_special
+#print axioms AsIfReal.Math64.atan2f_nan
+#print axioms AsIfReal.Math64.cbrt_correct
+#print axioms AsIfReal.Math64.rsqrt_correct
+#print axioms AsIfReal.Math64.log_correct
+#print axioms AsIfReal.Math64.log2_correct
+#print axioms AsIfReal.Math64.tan_correct
+#print axioms AsIfReal.Math64.tan_zeros
+#print axioms AsIfReal.Math64.tan_special
+#print axioms AsIfReal.Math64.tanpi_correct
+#print axioms AsIfReal.Math64.tanpi_zeros
+#print axioms AsIfReal.Math64.tanpi_poles
+#print axioms AsIfReal.Math64.tanpi_special
+#print axioms AsIfReal.Math64.expm1_correct
+#print axioms AsIfReal.Math64.expm1_every
+#print axioms AsIfReal.Math64.exp10_correct
+#print axioms AsIfReal.Math64.exp10_special
+#print axioms AsIfReal.Math64.log1p_correct
+#print axioms AsIfReal.Math64.log1p_every
+#print axioms AsIfReal.Math64.log10_correct
+#print axioms AsIfReal.Math64.log10_every
+#print axioms AsIfReal.Math64.asin_correct
+#print axioms AsIfReal.Math64.asin_zeros
+#print axioms AsIfReal.Math64.asin_special
+#print axioms AsIfReal.Math64.acos_correct
+#print axioms AsIfReal.Math64.acos_one
+#print axioms AsIfReal.Math64.acos_special
+#print axioms AsIfReal.Math64.atan_correct
+#print axioms AsIfReal.Math64.atan_zeros
+#print axioms AsIfReal.Math64.atan_special
+#print axioms AsIfReal.Math64.asinpi_correct
+#print axioms AsIfReal.Math64.asinpi_every
+#print axioms AsIfReal.Math64.acospi_correct
+#print axioms AsIfReal.Math64.acospi_every
+#print axioms AsIfReal.Math64.atanpi_correct
+#print axioms AsIfReal.Math64.atanpi_every
+#print axioms AsIfReal.Math64.sinh_correct
+#print axioms AsIfReal.Math64.sinh_every
+#print axioms AsIfReal.Math64.cosh_correct
+#print axioms AsIfReal.Math64.cosh_every
+#print axioms AsIfReal.Math64.tanh_correct
+#print axioms AsIfReal.Math64.tanh_every
+#print axioms AsIfReal.Math64.asinh_correct
+#print axioms AsIfReal.Math64.asinh_zeros
+#print axioms AsIfReal.Math64.asinh_special
+#print axioms AsIfReal.Math64.acosh_correct
+#print axioms AsIfReal.Math64.acosh_special
+#print axioms AsIfReal.Math64.atanh_correct
+#print axioms AsIfReal.Math64.atanh_zeros
+#print axioms AsIfReal.Math64.atanh_special
+#print axioms AsIfReal.Math64.fma_eq_fused
+#print axioms AsIfReal.Math64.fma_correct
+#print axioms AsIfReal.Math64.fma_zero
+#print axioms AsIfReal.Math64.fma_special
+#print axioms AsIfReal.Math64.fmod_correct
+#print axioms AsIfReal.Math64.fmod_special
+#print axioms AsIfReal.Math64.hypot_correct
+#print axioms AsIfReal.Math64.hypot_zero
+#print axioms AsIfReal.Math64.hypot_special
+#print axioms AsIfReal.Math64.pow_correct
+#print axioms AsIfReal.Math64.pow_negative
+#print axioms AsIfReal.Math64.pow_special
+#print axioms AsIfReal.Math64.atan2_correct
+#print axioms AsIfReal.Math64.atan2_pairs
+#print axioms AsIfReal.Math64.atan2_axis
+#print axioms AsIfReal.Math64.atan2_vertical
+#print axioms AsIfReal.Math64.atan2_diagonal
+#print axioms AsIfReal.Math64.atan2_nan
+#print axioms AsIfReal.Math64.nearest64_iff_ieee
+#print axioms AsIfReal.Math64.rounds64_iff_ieee
+#print axioms AsIfReal.Math64.hyper_above_ends
+#print axioms AsIfReal.Math64.tan_above_ends
+#print axioms AsIfReal.Math64.tanpi_above_ends
+#print axioms AsIfReal.Math64.PowNear.near_spec
+#print axioms AsIf.Math64.as_if_exp_cr_is_defined
+#print axioms AsIf.Math64.as_if_exp2_cr_is_defined
+#print axioms AsIf.Math64.as_if_exp10_cr_is_defined
+#print axioms AsIf.Math64.as_if_expm1_cr_is_defined
+#print axioms AsIf.Math64.as_if_sinh_cr_is_defined
+#print axioms AsIf.Math64.as_if_cosh_cr_is_defined
+#print axioms AsIf.Math64.as_if_tanh_cr_is_defined
+#print axioms AsIf.Math64.as_if_log1p_cr_is_defined
+#print axioms AsIf.Math64.as_if_pow_cr_is_defined
+#print axioms AsIf.Math64.as_if_powf_cr_is_defined
+#print axioms AsIfReal.Math64.as_if_sinpi_cr_is_defined
+#print axioms AsIfReal.Math64.as_if_cospi_cr_is_defined
+#print axioms AsIfReal.Math64.as_if_tanpi_cr_is_defined
 #print axioms AsIfReal.NeighbourCache.dist_near
 #print axioms AsIfReal.NeighbourCache.order_kept
 #print axioms AsIfReal.NeighbourCache.score_near

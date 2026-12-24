@@ -13,7 +13,7 @@ word and every number of steps.
 namespace AsIf.Math64.Defined
 open AsIf.Math64
 
-theorem as_if_atan_cr_is_defined (fuel : Nat) (x : W64) :
+theorem _root_.AsIf.Math64.as_if_atan_cr_is_defined (fuel : Nat) (x : W64) :
     as_if_atan_cr_defined fuel x = true := by
   have e : (BitVec.setWidth 32 ((x &&& 0x7fffffffffffffff#64) >>> 52)).toNat < 2^12 := by
     have := (x &&& 0x7fffffffffffffff#64).isLt
@@ -55,14 +55,14 @@ theorem acos_near_defined (fuel : Nat) (u : W64) (left : W) (c : W64) :
   rw [mid_defined, arc_exponent, trig_above_defined]
   rfl
 
-theorem as_if_asin_cr_is_defined (fuel : Nat) (x : W64) :
+theorem _root_.AsIf.Math64.as_if_asin_cr_is_defined (fuel : Nat) (x : W64) :
     as_if_asin_cr_defined fuel x = true := by
   unfold as_if_asin_cr_defined
   dsimp only
   rw [atan_core_defined, dd_near_defined _ (by decide) (by decide), asin_near_defined]
   simp
 
-theorem as_if_acos_cr_is_defined (fuel : Nat) (x : W64) :
+theorem _root_.AsIf.Math64.as_if_acos_cr_is_defined (fuel : Nat) (x : W64) :
     as_if_acos_cr_defined fuel x = true := by
   unfold as_if_acos_cr_defined
   dsimp only

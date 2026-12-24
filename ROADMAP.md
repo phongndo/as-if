@@ -8,12 +8,12 @@ holds the current status of every result mentioned here.
    every input: [CORE-MATH](docs/math-audit.md) or a
    [second MPFR reference](docs/math-audit.md#a-second-reference-for-the-other-64-functions),
    besides the interval oracle. Lean proves [all of them](docs/math-core-lean.md) as
-   definitions translated from the C source. It also proves [15
+   definitions translated from the C source. It also proves [38
    functions](docs/math64-lean.md) with at least 2⁶⁴ inputs, which no run can cover: five of
-   two or three binary32 arguments and ten of one binary64 argument.
+   two or three binary32 arguments, 28 of one binary64 argument and five of two or three
+   binary64 arguments. For these 38 it also proves that C defines every operation.
    *Next step:* the translation from C to Lean, the compiler and the vector versions
-   are not part of these proofs. For ten of the 15 functions no theorem excludes
-   undefined behavior in C, and none bounds the work of a slow path.
+   are not part of these proofs, and no theorem bounds the work of a slow path.
 
 2. Vector functions on Arm and GPUs. The AVX-512, NEON and Metal versions and the
    CUDA build return the scalar words on [every

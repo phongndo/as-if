@@ -137,7 +137,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Exponentials, logarithms](explog.md) and [activations](actgate.md) | `make explog-ir explog-native actgate-ir actgate-native` |
 | [Math functions](math-core-cr.md), sampled | `make math-core-cr math-core-avx512` |
 | [Lean definitions](math-core-lean.md) of the functions against the C source and code | `make oracle-lean-source oracle-lean-core` |
-| [Functions of 2⁶⁴ and more inputs](math64-lean.md) against MPFR and with sanitizers, planted defects, and their Lean definitions | `make oracle-math64 oracle-math64-defects oracle-math64-sanitize oracle-lean-source64 oracle-lean-core64` |
+| [Functions of 2⁶⁴ and more inputs](math64-lean.md) against MPFR and with sanitizers, in other rounding modes, planted defects, and their Lean definitions | `make oracle-math64 oracle-math64-defects oracle-math64-sanitize oracle-math64-modes oracle-lean-source64 oracle-lean-core64 oracle-lean-defined64` |
 | Scalar functions, every input | `make math-core-cr-all` |
 
 ### Reciprocal of a rounded square root
