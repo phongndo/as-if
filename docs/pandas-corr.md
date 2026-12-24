@@ -194,4 +194,5 @@ The lowest median of all 63 shapes was 0.98. **Results:** the test of this study
   and, with missing values, a filled copy. An independent audit measured its peak beyond the result, in tables of the size of the input: 4.39 against 1.17 in pandas
   for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values (not archived).
 - The functions hold the state of up to 32 pairs per column, so the code is longer than the loop that it replaces.
-
+- **Single slow runs, cause unknown.** In a retest before the sessions (`pydata-46-retest-table.log`, not archived), runs on tables with start dates now and then took about twice the usual time: 3 of 180 with the wheel, 0 of 216 with the rebuilt source and
+  1 of 162 with this patch. They do not move the medians here. Counters for them were planned and never measured.
