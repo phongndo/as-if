@@ -7,10 +7,12 @@ import AsIfReal.Math64.Asin
 import AsIfReal.Math64.Asinh
 import AsIfReal.Math64.Asinpi
 import AsIfReal.Math64.Atan
+import AsIfReal.Math64.Atan2
 import AsIfReal.Math64.Atan2Angle
 import AsIfReal.Math64.Atan2Core
 import AsIfReal.Math64.Atan2Ends
 import AsIfReal.Math64.Atan2Fast
+import AsIfReal.Math64.Atan2Paths
 import AsIfReal.Math64.Atan2Quotient
 import AsIfReal.Math64.Atan2Series
 import AsIfReal.Math64.Atan2Slow
