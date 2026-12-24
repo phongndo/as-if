@@ -23,7 +23,7 @@ the order of its rows, so every word of the result stays the same, NaN bits incl
 miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman of 100 columns and 252 rows with 1% missing is 35 to 42 times
 as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
-**It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson got 0.73 to 0.86 of
+**It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson lost up to about a quarter of
 the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried, and nothing in tables of 20,000 x 20 whose columns are nearly empty (0.94 to 1.10).
 
 ## Three cases
@@ -156,8 +156,8 @@ An independent audit found this after the sessions. The first column of the tabl
 | 20,000 x 40 | first 28 | 7.53 ms | 9.55 ms | **0.79** |
 | 2,520 x 100 | first 70 | 5.98 ms | 6.93 ms | **0.86** |
 
-The times are from one run of Pearson on a shared host, with tables in column order. A second run on another CPU gave 0.74 to 0.91 in the same shapes. Both are screens, not evidence, and their logs are not archived here. In row order the new functions lose against the wheel in most of the same tables. Short columns at the end gained
-1.02 to 1.8 times, values missing at random in 90% of the places 1.14 to 1.8 from 500 x 40 on and nothing at 5 x 200.
+The times are from one run of Pearson on a shared host, with tables in column order. A second run on another CPU and two runs with other tables also lost in these shapes, by a little less or more. All are screens, not evidence, and their logs are not archived here. In row order the new functions lose against the wheel in most of the same tables. Short columns at the end lost nothing and gained
+up to 1.8 times, values missing at random in 90% of the places 1.14 to 1.8 from 500 x 40 on and nothing at 5 x 200.
 Spearman with short columns first gained at least 3.4 times up to 2,520 rows, but at 20,000 x 20 only 2.4 to 2.6 with 17 short columns and 1.4 to 1.5 with 19.
 
 The source explains it. `corr_lanes` leaves a row only if the column x has no value there. If x is full and the columns y beside it are nearly empty, all lanes compute in every row, while the old loop leaves the row as soon as one of the two is missing.

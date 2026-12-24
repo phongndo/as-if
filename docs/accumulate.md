@@ -80,8 +80,11 @@ sums along the axis that is contiguous in memory: the last one of a C-ordered ar
 of a Fortran-ordered array. Narrow arrays would lose. At 2 columns most types were slower by rows in
 our screens, by up to a factor of 3.8 against pull request 33591. At 24 columns `timedelta64` still
 lost 7% in arrays of 100 rows. At 32 columns that case lay between a loss of 3% and a gain of 17%,
-and most other types gained at least 20%. In one exploratory run of an audit, `maximum` of `float16`
-gained only 4 to 5% at 1,000 rows and 16 to 17% at 100, and a sum of `long double` 15 to 17% at 10 rows.
+and most other types gained at least 20%. In exploratory runs of an audit, `maximum` of `float16` over 1,000 rows gained little against
+main and once lost a little against that pull request.
+
+**One loss that the sessions did not contain.** Sums of `int32` over 100 rows and 32 or 40 columns that are strided or reversed were slower than main in two runs of an audit, and slower still than pull request 33591.
+Such a call takes a few microseconds. With 1,000 rows the same shapes gained. A record of these runs is to follow, so there are no numbers here.
 
 **With glibc's defaults the gain in a library function can vanish in page faults.**
 `threshold_sauvola` allocates 16 arrays in each call. Depending on what the process did before, glibc
@@ -149,7 +152,7 @@ that are closer together in memory than the elements of one column. The original
 | Check | Covers | Does not cover |
 |---|---|---|
 | [Lean](../AsIf/Optimizations/AccumulateLanes.lean) | The exchange of the loops, blocks of any width, in place | The C text, the inner loops |
-| `python3 -B tests/kernels/accumulate.py` | 40,000 random calls on each build: all ufuncs with two inputs, 22 types, strides, orders, offsets, overlapping outputs, casts, error states, NaN payloads, infinities, subnormals. Also call order, errors, warnings, user types | It is a sample, on one machine |
+| `python3 -B tests/kernels/accumulate.py` | 40,000 random calls on each build: all ufuncs with two inputs, 20 types, strides, orders, offsets, overlapping outputs, casts, error states, NaN payloads, infinities, subnormals. Also call order, errors, warnings, user types | It is a sample, on one machine |
 | `python3 -B tests/kernels/accumulate.py defects` | Ten defects planted in the C code | |
 | NumPy's own tests | Its own cases, and new ones in the patch | |
 

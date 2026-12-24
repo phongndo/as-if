@@ -77,7 +77,7 @@ which is not archived, it was about as fast as the blocks on plain x86-64 for mo
 - The maximum needs no count: it is still `-DBL_MAX` exactly if no column counted.
 - **R's own loop stays** for `canberra` and `minkowski`, for `binary` with missing or infinite values (it warns once per
   value), for fewer than 8 rows, and with more than one thread.
-- It needs 16 KiB of stack and one flag for every 32 rows. `binary` needs one bit per value.
+- It needs 16 KiB of stack and one flag for every 32 rows. `binary` needs one bit per value, in whole words of 64 bits for each row.
 
 ## Correctness
 
