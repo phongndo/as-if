@@ -109,6 +109,8 @@ earlier versions changed that buffer for all, and [both lost](../benchmarks/ndim
 new copy functions stand beside the old ones. A fourth version lost on a complex image and on RGB images, and the plan tells why. [`unchanged.py`](../benchmarks/scipy_ndimage/unchanged.py) compares the machine code of every function with that
 of the unpatched build. In our build 17 of the 21 are equal. Three are the ones above, and in the fourth, `geometric_transform`, only the
 padding in front of a loop differs. The benchmark uses only calls of the equal ones as controls.
+The tool does not follow a short jump into another function, reads a constant from the wrong place if the instruction has a byte behind the
+address, and compares variables of other files by name only. It can miss a change of these kinds. An independent comparison of the disassembled objects of this build found no such change and gives the same functions.
 
 **One limit.** Only full groups of 16 lines take the new code. Fewer lines, what is left over, and lines that do not fit in SciPy's
 buffer (about 32,000 elements) take the old loops.
