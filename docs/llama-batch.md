@@ -14,8 +14,8 @@ prompt arrives in other pieces, or when it runs with another number of threads. 
 was slower than stock with 8 threads (median of each comparison). **ik_llama.cpp is faster on long prompts**: there the patch reaches
 0.73 to 0.89 of its speed. ik_llama.cpp changes its words too, and for large batches it computes with other weights.
 
-**The patch does not yet cover every model.** After the sessions an audit and a second reading found that words still change [in five cases](#limits): matrices in `IQ4_NL`, flash attention turned off,
-caches with a sliding window, models with latent attention (MLA) whose matrices are F16 or F32, and embeddings pooled by the mean over texts that alternate in a batch. None of our sessions and grids has one of them. MLA is known by reading only.
+**The patch does not yet cover every model.** After the sessions an audit and a second reading found that words still change [in six cases](#limits): matrices in `IQ4_NL`, flash attention turned off,
+caches with a sliding window, models with latent attention (MLA) whose matrices are F16 or F32, embeddings pooled by the mean over texts that alternate in a batch, and images read in several calls. None of our sessions and grids has one of them.
 
 On a CPU the reason is not a race. Different batch sizes take different kernels, and these add in
 different orders. The patch gives every row one order.
@@ -83,6 +83,10 @@ Where this does not apply, one slower path was meant to serve every batch size: 
 or a head size that is no multiple of 16, and matrices of other types, of experts, or with a number of rows
 that is no multiple of 16. For `IQ4_NL` that [is not so](#limits). The [header](../benchmarks/llama_batch/one_order.h) lists them. The speed of these paths
 is not measured, and prompts probably lose there.
+
+**Some of these files lose a fast kernel of stock.** With the switch on, stock's own repacked kernels are never chosen. On this CPU stock has them for `IQ4_NL`, `MXFP4` and
+`Q2_K`, for `Q4_0` and `Q4_K` if the number of rows is a multiple of 8 and not of 16, and for matrices of experts. So a model with experts, such as gpt-oss in `MXFP4`, gives them up
+with the switch. This was read in the source, and nobody has timed it.
 
 The words are not stock's. They are another rounding of the same formulas.
 
@@ -171,19 +175,21 @@ ik_llama.cpp, for 512 and 2,048 tokens on both models. The plan expected them. T
 
 ## Limits
 
-- **Five cases that still change words**, found after the sessions, the first three by an independent audit. All but MLA were seen to differ in a run. The output is not archived yet, so there are no counts here. A second version of the patch is to close them.
-  - *Matrices in `IQ4_NL`.* With the switch on, `sgemm.cpp` still takes two columns or more with one accumulator, and a single column goes to `ggml_vec_dot_iq4_nl_q8_0`, which has two. So a prompt and
-    single tokens can give different logits. This is not rare: `llama-quantize` falls back to this type for rows whose length is no multiple of 256.
+- **Six cases that still change words**, found after the sessions. An independent audit found the first three and measured them. [`llama_batch_gaps.py`](../tests/kernels/llama_batch_gaps.py) repeats its runs with the program of the sessions,
+  and `python3 -B benchmarks/llama_batch_gaps_evidence.py` checks the [record](../benchmarks/evidence/llama-batch-gaps.json). The others were seen in runs that are not archived. A second version of the patch is to close them.
+  - *Matrices in `IQ4_NL`.* With the switch on, `sgemm.cpp` still takes two columns or more with one accumulator, and a single column goes to `ggml_vec_dot_iq4_nl_q8_0`, which has two. One column and seven differ in 725 of 1,024 words of a product.
+    In a file with this type the logits of calls with one and with seven tokens differ from position 1 on. **With the switch off they are equal there**, since stock then repacks these matrices for both, so for such a file the switch makes this worse. This is not rare: `llama-quantize` falls back to this type for rows whose length is no multiple of 256.
   - *Flash attention turned off.* The scores then are a matrix product whose memory layout depends on the number of tokens, and the layout chooses between tinyBLAS and `vec_dot`. Stock takes `vec_dot` for both, so here the
-    patch **adds** a dependence in the product, for F16 and for F32. As a whole such a model changes its words in stock too.
-  - *Caches with a sliding window*, as in Gemma and gpt-oss. The patch sorts the cells of a unified cache only. A window reuses its cells, so by reading their order depends on the size of the micro-batch. That the order
-    alone is the cause is not shown yet. In the audit's run the full cache (`swa_full`) gave equal words.
-  - *Models with latent attention (MLA)*, as DeepSeek 2, if their matrices are F16 or F32. By reading: two products take a permuted right side, also with flash attention, so they have the gap of the second case. No such model was run.
+    patch **adds** a dependence: 2,352 of 3,072 words of such a product differ for F16 and 2,398 for F32, and none in stock. As a whole a model without flash attention changes its words in stock too, from position 0 on, with the switch from position 1 on.
+  - *Caches with a sliding window*, as in Gemma and gpt-oss. The patch sorts the cells of a unified cache only. A window reuses its cells, so their order depends on the size of the micro-batch. With a window of 200 tokens, calls of 300 and of 40 tokens
+    differ from the full cache (`swa_full`) from positions 512 and 256 on, and the full cache gives equal words for both. The test needs a model with a window and renames SmolLM2 to one, so its text has no sense and only the order of the sums counts.
+  - *Models with latent attention (MLA)*, as DeepSeek 2, if their matrices are F16 or F32. Two products take a permuted right side, also with flash attention, so they have the gap of the second case. Seen in a small model with random weights.
   - *Embeddings pooled by the mean*, if the tokens of two texts alternate in one batch with a unified cache. The mean is a sum over all tokens of the batch, with zeros for the other text. A text whose tokens stand together kept its words in the runs.
+  - *Images whose tokens share a position (M-RoPE)*, if they are read in two calls and lie in the cache in another order. Seen in a small model with random weights.
 - The planted errors lie in the headers and none in the patch file. No file of the grid has a type that is tiled and not repacked, such as Q5_K. So a lost condition in `tiled.cpp` would pass the tests.
 - The headers use AVX-512 without a guard. The patched tree probably does not compile for a CPU without it, even with the switch off.
 - One machine, with AVX-512, VNNI and BF16. There is no version for AVX2, AMX or Arm.
-- Three models of three architectures. No model with experts, whose matrices take the slower path.
+- Three models of three architectures. No model with experts, whose matrices take the slower path and [lose stock's repacked kernels](#what-the-patch-does).
 - Equal words need the same binary on the same kind of CPU. The patch does not make two machines agree.
 - NaN and infinities among keys, values or scores are not covered. A NaN in a cell that a row may not see can reach
   that row, as in stock's tiles.
