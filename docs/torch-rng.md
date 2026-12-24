@@ -148,7 +148,8 @@ a late thread on a busy host, as other parallel operations of PyTorch can.
 ## Limits
 
 - One machine. Nothing was timed on Intel, Arm or Apple CPUs, and PyTorch itself was not rebuilt.
-- `normal_` in binary64 gains little. Most of its time is in scalar `log`, `sin` and `cos`.
+- `normal_` in binary64 gains little. Most of its time is in scalar `log`, `sin` and `cos`. The timed module was linked here and takes `log` in its version of
+  glibc 2.29, the wheel takes the older one, which goes through a wrapper. A later screen, which is not archived, found hardly any difference between the two. The functions for binary32 have equal versions in both.
 - `normal_` with fewer than 16 numbers or with a stride, `random_` over all 64-bit integers, `exponential_`, `randperm`, dropout with a tensor of
   probabilities and the other distributions are unchanged.
 - The patch is for PyTorch 2.16.0. It also applies to the main branch at `a30a7ef5`, where it was not built.
