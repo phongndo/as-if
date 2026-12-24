@@ -1320,6 +1320,7 @@ import AsIf.Optimizations.Twist
 import AsIf.Optimizations.RowNest
 import AsIf.Optimizations.BatchOrder
 import AsIf.Optimizations.LaneSearch
+import AsIf.Optimizations.LaneRange
 import AsIf.Optimizations.SortChain
 import AsIf.Optimizations.RadixKey
 import AsIf.Optimizations.PackedKey

@@ -73,7 +73,10 @@ stops with an error and leaves no usable file. Without the planted value the sam
 | `clamp_round` | The clamp may come before the rounding, for rational numbers |
 | `tie_matters` | With `≤` in place of `<` another candidate wins |
 
-**Not proved**: the C. That covers the transpose, the check for large values, that `nearest_int` rounds as the theorem assumes, and that the
+[`LaneRange.lean`](../AsIf/Optimizations/LaneRange.lean) covers the check for large values. `nearest_int` wraps above 4,194,303, and the lanes do not. `level_eq`: if the smallest and the largest number of a group are in range, every level of the group is that of the
+scalar search. It is about finite numbers and the three calls that make the check. That the rounded operations keep the order of their inputs, and that `nearest_int` rounds to the nearest integer in its range, are its hypotheses. `wrap_matters` shows a wrong level without the check.
+
+**Not proved**: the C. That covers the transpose, the code of the check for large values and the three calls without it, that `nearest_int` rounds as the theorems assume, and that the
 compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang:
 
 | Check | Covers | Does not cover |
@@ -145,7 +148,7 @@ What it does:
   and removes 386, blank ones not counted.
 - **That stock with its cache writes the same bytes rests on the margin of that cache.** It takes a winner in binary64 without the exact search only if every other score is worse by more than a tolerance.
   [`exact_winner`](../real/AsIfReal/NeighbourCache.lean) proves that this tolerance is larger than all rounding errors together, so the exact search, which the patch always does, ends at the same neighbour. `skip_same` covers the scales that stock
-  leaves out because they repeat the one before. By reading only: the link to the C code, that its bounds of 2^100 exclude overflow, and that two products are exact in binary64.
+  leaves out because they repeat the one before. By reading only: the link to the C code, that its bounds of 2^100 exclude overflow, that two products are exact in binary64, and that the computed tolerance is off by at most 2^-30 of its size, which the theorem allows.
 
 **Correctness.** `lanes_eq` and `same_candidate` of [`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) hold here too, with a scale as the lane and a neighbour as the candidate.
 The theorem speaks about that search for any arithmetic. It does not speak about the lookup of the errors, the shared lists or the C. These are tested, with GCC and Clang:

@@ -185,6 +185,7 @@ def whole_files(path, made, study=K):
     runs = {f"{arm}-{n}" for arm in study.file_arms for n in THREADS}
     for cell, found in record["files"].items():
         require(set(found) == runs, f"{cell}: runs")
+        require(all(map(sha256_ok, found.values())), f"{cell}: a file without a hash")
         require(len(set(found.values())) == 1, f"{cell}: files differ")
     require(len({f[f"{STOCK}-1"] for f in record["files"].values()}) == len(want), "two types gave one file")  # fmt: skip
     print(f"small model: {len(want)} file types, {len(want) * len(runs)} files, one SHA-256 per type")  # fmt: skip

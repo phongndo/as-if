@@ -415,6 +415,15 @@ class WholeFiles(unittest.TestCase):
             record["files"][study.types[0]][f"{study.file_arms[-1]}-{evidence.THREADS[-1]}"] = "d" * 64  # fmt: skip
             self.refused(study, record, made, "files differ")
 
+    def test_a_type_without_hashes(self):
+        """One type without files gave the same nothing for every program"""
+        for study in (evidence.K, evidence.IQ):
+            for nothing in (None, "", "f" * 63, "F" * 64):
+                record, made = self.record(study)
+                runs = record["files"][study.types[0]]
+                record["files"][study.types[0]] = dict.fromkeys(runs, nothing)
+                self.refused(study, record, made, "a file without a hash")
+
 
 if __name__ == "__main__":
     unittest.main()

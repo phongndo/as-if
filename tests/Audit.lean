@@ -2736,6 +2736,9 @@ run_cmd do
 #print axioms AsIf.Optimizations.LaneSearch.levels_again
 #print axioms AsIf.Optimizations.LaneSearch.clamp_round
 #print axioms AsIf.Optimizations.LaneSearch.tie_matters
+#print axioms AsIf.Optimizations.LaneRange.between
+#print axioms AsIf.Optimizations.LaneRange.level_eq
+#print axioms AsIf.Optimizations.LaneRange.wrap_matters
 #print axioms AsIf.Optimizations.SortChain.Preorder.lex
 #print axioms AsIf.Optimizations.SortChain.not_both_orders
 #print axioms AsIf.Optimizations.SortChain.StableSort.unique
