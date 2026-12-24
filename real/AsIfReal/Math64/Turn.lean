@@ -426,9 +426,10 @@ theorem guess_spec {cosine : W} {g : W64} (fg : finite g) (lo : 1/2^60 ≤ real6
       norm_num; linarith
     · rw [real64_dneg, er, n256, Nat.cast_sub N1]; push_cast; ring
 
-/-- **The guess below `2^-60`**, also for subnormal results. -/
-theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g < 1/2^60) :
-    Right (sin (π * real64 g)) (asif_m64_sinpi_tiny g) := by
+/-- **The guess below `2^-60`**, also for subnormal results, for every number next to `π g`. -/
+theorem tiny_near {g : W64} {S : ℝ} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g < 1/2^60)
+    (s2 : π * real64 g * (1 - 1/2^110) ≤ S) (s1 : S ≤ π * real64 g * (1 + 1/2^110)) (S1 : S ≤ 1) :
+    Right S (asif_m64_sinpi_tiny g) := by
   have p0 := pi_gt_three
   have p1 := pi_lt_d2
   obtain ⟨f, e⟩ := real64_power (w := 0x7e70000000000000#64) (b := 2023) (by decide)
@@ -464,28 +465,14 @@ theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g <
       rw [et, abs_of_pos pos]
       exact (one_div_le_one_div_of_le (by positivity)
         (pow_le_pow_right₀ (by norm_num) (by norm_num))).trans down))
-  -- The sine is close to its argument.
-  have z0 : 0 < π * real64 g := by positivity
-  have z1 : π * real64 g ≤ 1/2^58 := by
-    calc π * real64 g ≤ 4 * (1/2^60) := by gcongr; linarith
-      _ = _ := by norm_num
-  have s1 := (sin_lt z0).le
-  have s2 : π * real64 g * (1 - 1/2^116) ≤ sin (π * real64 g) := by
-    have l := (sin_gt_sub_cube z0).le
-    have : (π * real64 g)^2 ≤ (1/2^58)^2 := by gcongr
-    have := mul_le_mul_of_nonneg_left this z0.le
-    rw [show π * real64 g * (π * real64 g)^2 = (π * real64 g)^3 by ring] at this
-    norm_num at this l ⊢; linarith
   have scale : 2^(1000:ℕ) * (π * real64 g) = π * real64 t := by rw [et]; ring
   have s1 := mul_le_mul_of_nonneg_left s1 (two_pow_pos 1000).le
   have s2 := mul_le_mul_of_nonneg_left s2 (two_pow_pos 1000).le
-  rw [← mul_assoc, scale] at s2
-  rw [scale] at s1
-  have back : (2:ℝ)^(-1000#32 : W).toInt * (2^(1000:ℕ) * sin (π * real64 g)) =
-      sin (π * real64 g) := by
+  rw [← mul_assoc, scale] at s1 s2
+  have back : (2:ℝ)^(-1000#32 : W).toInt * (2^(1000:ℕ) * S) = S := by
     rw [k, ← mul_assoc, ← zpow_natCast, ← zpow_add₀ (by norm_num)]
     simp
-  generalize hV : 2^(1000:ℕ) * sin (π * real64 g) = V at *
+  generalize hV : 2^(1000:ℕ) * S = V at *
   have t3 : 3 * real64 t ≤ π * real64 t := by gcongr
   have t4 : π * real64 t ≤ 3.15 * real64 t := by gcongr
   unfold realDD at near
@@ -508,7 +495,23 @@ theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g <
   · refine (one_div_le_one_div_of_le (by positivity)
       (pow_le_pow_right₀ (by norm_num) (by norm_num))).trans
         ((down.trans (le_of_eq et.symm)).trans V1)
-  · rw [back]; exact sin_le_one _
+  · rwa [back]
+
+/-- The sine is one of these numbers. -/
+theorem tiny_spec {g : W64} (fg : finite g) (g0 : 0 < real64 g) (g1 : real64 g < 1/2^60) :
+    Right (sin (π * real64 g)) (asif_m64_sinpi_tiny g) := by
+  have p1 := pi_lt_d2
+  have z0 : 0 < π * real64 g := by positivity
+  have z1 : π * real64 g ≤ 1/2^58 := by
+    calc π * real64 g ≤ 4 * (1/2^60) := by gcongr; linarith
+      _ = _ := by norm_num
+  refine tiny_near fg g0 g1 ?_ ((sin_lt z0).le.trans ?_) (sin_le_one _)
+  · have l := (sin_gt_sub_cube z0).le
+    have : (π * real64 g)^2 ≤ (1/2^58)^2 := by gcongr
+    have := mul_le_mul_of_nonneg_left this z0.le
+    rw [show π * real64 g * (π * real64 g)^2 = (π * real64 g)^3 by ring] at this
+    norm_num at this l ⊢; linarith
+  · exact le_mul_of_one_le_right z0.le (by norm_num)
 
 /-! The exact step. -/
 

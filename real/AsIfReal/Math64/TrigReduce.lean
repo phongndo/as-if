@@ -705,15 +705,26 @@ theorem radians_spec {i k l : W64} (hi : |i.toInt| ≤ 2^53) (hk : k.toNat < 2^3
 
 /-! The result -/
 
+/-- The high word at an end of the quarter turn, for a distance `a` from it. -/
+theorem high_ge {h ρ a : ℝ} (a0 : 1/2^64 ≤ a) (ρ0 : 0.99*a ≤ ρ)
+    (hs : |h - ρ*(π/2)| ≤ |h|/2^51 + (|ρ|/2^100 + 1/2^144)) : 1/2^64 ≤ h := by
+  have p2 : 1.57 ≤ π/2 := by linarith [pi_gt_d2]
+  have : 1.57*ρ ≤ ρ*(π/2) := by nlinarith
+  rw [abs_of_nonneg (show 0 ≤ ρ by linarith)] at hs
+  rw [abs_le] at hs
+  rcases abs_cases h with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] at hs <;> linarith [hs.1, hs.2]
+
 /-- From the rest `v` and the angle `a` in quarter turns to the double-double. -/
 theorem turn_spec {v : ℕ} {a : ℝ} {i k l : W64} (hv : v < 2^190)
-    (near : |a - v/2^190| ≤ (2^53 + 1)/2^190) (a0 : 1/2^64 ≤ a)
+    (near : |a - v/2^190| ≤ (2^53 + 1)/2^190) (a0 : 1/2^64 ≤ a) (a1 : a ≤ 1 - 1/2^64)
     (hi : i.toInt = (v / 2^128 : ℕ) - (step v * 2^54 : ℕ)) (hk : k.toNat = v / 2^96 % 2^32)
     (hl : l.toNat = v / 2^32 % 2^64) :
     let r := radians i k l
     step v ≤ 256 ∧ finite r.hi ∧ finite r.lo ∧ |real64 r.hi| ≤ 0.003068 ∧
       |real64 r.lo| ≤ |real64 r.hi|/2^51 ∧ (step v = 0 → 1/2^64 ≤ real64 r.hi) ∧
-      |π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2)| ≤ a*(π/2)/2^72 := by
+      (step v = 256 → real64 r.hi ≤ -(1/2^64)) ∧
+      |π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2)| ≤ a*(π/2)/2^72 ∧
+      |π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2)| ≤ (1 - a)*(π/2)/2^72 := by
   intro r
   have j256 : step v ≤ 256 := by unfold step; omega
   have i53 : -2^53 ≤ i.toInt ∧ i.toInt ≤ 2^53 - 1 := by rw [hi]; unfold step; omega
@@ -757,6 +768,16 @@ theorem turn_spec {v : ℕ} {a : ℝ} {i k l : W64} (hv : v < 2^190)
     · have : (1:ℝ) ≤ step v := by exact_mod_cast p
       rw [abs_le] at ρ1 ⊢
       constructor <;> linarith [close.1, close.2, ρ1.1, ρ1.2]
+  have three' : |ρ| ≤ 3*(1 - a) := by
+    rw [abs_le] at close ρ1 ⊢
+    rcases j256.eq_or_lt with z | p
+    · rw [z] at close value
+      push_cast at close value
+      have : (v:ℝ)/2^190 ≤ 1 := by
+        rw [div_le_one (by positivity)]; exact_mod_cast hv.le
+      constructor <;> linarith [close.1, close.2]
+    · have : (step v : ℝ) ≤ 255 := by exact_mod_cast (show step v ≤ 255 by omega)
+      constructor <;> linarith [close.1, close.2, ρ1.1, ρ1.2]
   have p1 := half_pi_le
   have p2 : 1.57 ≤ π/2 := by linarith [pi_gt_d2]
   have P0 : 0 < π/2 := by positivity
@@ -771,40 +792,49 @@ theorem turn_spec {v : ℕ} {a : ℝ} {i k l : W64} (hv : v < 2^190)
     calc |ρ| * (π/2) ≤ 1/2^9 * 1.5707964 := by
           gcongr; linarith [pi_lt_d20]
       _ = _ := by ring
-  refine ⟨j256, g1, g2, ?_, g3, fun z => ?_, ?_⟩
+  have total : |π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2)| ≤
+      |ρ|/2^100 + 1/2^144 + 1.0001/2^137*(π/2) := by
+    have e1 : |(ρ - (a - step v/256))*(π/2)| ≤ 1.0001/2^137*(π/2) := by
+      rw [abs_mul, abs_of_pos P0]; gcongr
+    rw [show π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2) =
+      (real64 r.hi + real64 r.lo - ρ*(π/2)) + (ρ - (a - step v/256))*(π/2) by ring]
+    exact abs_sum g4 e1
+  refine ⟨j256, g1, g2, ?_, g3, fun z => ?_, fun z => ?_, total.trans ?_, total.trans ?_⟩
   · have := abs_sum hs ρP
     rw [sub_add_cancel] at this
     linarith
   · rw [z, Nat.cast_zero, zero_div, sub_zero, abs_le] at close
-    have ρ0 : 0.99*a ≤ ρ := by linarith [close.1]
-    have : 1.57*ρ ≤ ρ*(π/2) := by nlinarith
-    rw [abs_of_nonneg (show 0 ≤ ρ by linarith)] at hs
-    rw [abs_le] at hs
-    have := abs_le.mp ((abs_sum (abs_le.mpr hs) (le_refl |ρ*(π/2)|)))
-    rcases abs_cases (real64 r.hi) with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [h] at hs <;>
-      linarith [hs.1, hs.2]
-  · have e1 : |(ρ - (a - step v/256))*(π/2)| ≤ 1.0001/2^137*(π/2) := by
-      rw [abs_mul, abs_of_pos P0]; gcongr
-    rw [show π*step v/512 + real64 r.hi + real64 r.lo - a*(π/2) =
-      (real64 r.hi + real64 r.lo - ρ*(π/2)) + (ρ - (a - step v/256))*(π/2) by ring]
-    refine (abs_sum g4 e1).trans ?_
-    have : 1/2^64*(π/2) ≤ a*(π/2) := by gcongr
+    exact high_ge a0 (by linarith [close.1]) hs
+  · rw [z, abs_le] at close
+    push_cast at close
+    have := high_ge (h := -real64 r.hi) (ρ := -ρ) (a := 1 - a) (by linarith)
+      (by linarith [close.2]) (by
+        rw [abs_neg, abs_neg, neg_mul, neg_sub_neg, abs_sub_comm]
+        exact hs)
+    linarith
+  · have : 1/2^64*(π/2) ≤ a*(π/2) := by gcongr
     have : a*1.57 ≤ a*(π/2) := by gcongr
+    linarith
+  · have a2 : 1/2^64 ≤ 1 - a := by linarith
+    have : 1/2^64*(π/2) ≤ (1 - a)*(π/2) := by gcongr
+    have : (1 - a)*1.57 ≤ (1 - a)*(π/2) := by gcongr
     linarith
 
 /-- **The reduction.** For every binary64 number `x` from `2^-27` on, `x`, or `x + π/2` for the
 cosine, is `M` quarter turns and an angle `B` in the first one, and `q` is `M` modulo 4. The angle
 `A` with `sin A = |sin x|`, or `|cos x|`, is `B` or `π/2 - B`. The result `π j/512 + hi + lo` has an
-error below `2^-72 A`. -/
-theorem _root_.AsIfReal.Math64.quarter_turns_real {cosine : W} {u : W64} (hc : cosine.toNat ≤ 1)
+error below `2^-72 A`, and also below `2^-72 (π/2 - A)`. No `B` is closer than `2^-64` quarter turns to
+an end. -/
+theorem _root_.AsIfReal.Math64.quarter_turns_ends {cosine : W} {u : W64} (hc : cosine.toNat ≤ 1)
     (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat < 0x7ff0000000000000) :
     let t := asif_m64_quarter_turns cosine u
-    ∃ (M : ℤ) (B : ℝ), real64 u + cosine.toNat*(π/2) = M*(π/2) + B ∧ 0 ≤ B ∧ B ≤ π/2 ∧
-      M % 4 = t.q.toNat ∧ t.j.toNat ≤ 256 ∧ finite t.r.hi ∧ finite t.r.lo ∧
+    ∃ (M : ℤ) (B : ℝ), real64 u + cosine.toNat*(π/2) = M*(π/2) + B ∧
+      1/2^64*(π/2) ≤ B ∧ B ≤ (1 - 1/2^64)*(π/2) ∧ M % 4 = t.q.toNat ∧ t.j.toNat ≤ 256 ∧ finite t.r.hi ∧ finite t.r.lo ∧
       |real64 t.r.hi| ≤ 0.003068 ∧ |real64 t.r.lo| ≤ |real64 t.r.hi|/2^51 ∧
-      (t.j.toNat = 0 → 1/2^64 ≤ real64 t.r.hi) ∧
+      (t.j.toNat = 0 → 1/2^64 ≤ real64 t.r.hi) ∧ (t.j.toNat = 256 → real64 t.r.hi ≤ -(1/2^64)) ∧
       let A := if t.q.toNat % 2 = 1 then π/2 - B else B
-      |π*t.j.toNat/512 + real64 t.r.hi + real64 t.r.lo - A| ≤ A/2^72 := by
+      |π*t.j.toNat/512 + real64 t.r.hi + real64 t.r.lo - A| ≤ A/2^72 ∧
+      |π*t.j.toNat/512 + real64 t.r.hi + real64 t.r.lo - A| ≤ (π/2 - A)/2^72 := by
   intro t
   obtain ⟨i, k, l, e, h1, h2, h3⟩ := quarter_turns_spec hc lo hi
   obtain ⟨K, η, η0, η1, x⟩ := angle_real lo hi
@@ -846,30 +876,47 @@ theorem _root_.AsIfReal.Math64.quarter_turns_real {cosine : W} {u : W64} (hc : c
   generalize turns u % 2^190 = V at *
   generalize turns u / 2^190 = Q at *
   rw [split] at x
-  have B1 : ((V:ℝ) + η)/2^190 ≤ 1 := by
-    rw [div_le_one (by positivity)]; linarith
-  have V0 : (0:ℝ) ≤ V := Nat.cast_nonneg V
-  refine ⟨4*K + Q + cosine.toNat, (V + η)/2^190*(π/2), ?_, by positivity, ?_, ?_, ?_⟩
+  have B0 : 1/2^64 ≤ ((V:ℝ) + η)/2^190 := by linarith
+  have B1 : ((V:ℝ) + η)/2^190 ≤ 1 - 1/2^64 := by linarith
+  refine ⟨4*K + Q + cosine.toNat, (V + η)/2^190*(π/2), ?_, by gcongr, by gcongr, ?_, ?_⟩
   · rw [x]; push_cast; ring
-  · calc (V + η)/2^190*(π/2) ≤ 1*(π/2) := by gcongr
-      _ = _ := one_mul _
   · rw [q0]; push_cast; omega
   · rw [show quarters cosine u % 4 % 2 = quarters cosine u % 2 by omega]
     by_cases odd : quarters cosine u % 2 = 1
     · rw [ite_eq_left odd] at hw ⊢
+      dsimp only
       have ev : (v:ℝ) = 2^190 - 1 - V := by
         rw [hw, Nat.cast_sub V1, Nat.cast_sub (by norm_num), Nat.cast_pow, Nat.cast_ofNat,
           Nat.cast_one]
-      rw [show π/2 - (V + η)/2^190*(π/2) = (1 - (V + η)/2^190)*(π/2) by ring]
-      refine turn_spec hv ?_ ?_ h1 h2 h3
+      rw [show π/2 - (V + η)/2^190*(π/2) = (1 - (V + η)/2^190)*(π/2) by ring,
+        show π/2 - (1 - (V + η)/2^190)*(π/2) = (1 - (1 - (V + η)/2^190))*(π/2) by ring]
+      refine turn_spec hv ?_ ?_ ?_ h1 h2 h3
       · rw [ev, abs_le]
         constructor <;> linarith
       · linarith
+      · linarith
     · rw [ite_eq_right odd] at hw ⊢
+      dsimp only
       rw [hw] at hv h1 h2 h3 ⊢
-      refine turn_spec hv ?_ ?_ h1 h2 h3
+      rw [show π/2 - (V + η)/2^190*(π/2) = (1 - (V + η)/2^190)*(π/2) by ring]
+      refine turn_spec hv ?_ ?_ ?_ h1 h2 h3
       · rw [abs_le]
         constructor <;> linarith
       · linarith
+      · linarith
+
+/-- The part of this that `sin` and `cos` need. -/
+theorem _root_.AsIfReal.Math64.quarter_turns_real {cosine : W} {u : W64} (hc : cosine.toNat ≤ 1)
+    (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat < 0x7ff0000000000000) :
+    let t := asif_m64_quarter_turns cosine u
+    ∃ (M : ℤ) (B : ℝ), real64 u + cosine.toNat*(π/2) = M*(π/2) + B ∧ 0 ≤ B ∧ B ≤ π/2 ∧
+      M % 4 = t.q.toNat ∧ t.j.toNat ≤ 256 ∧ finite t.r.hi ∧ finite t.r.lo ∧
+      |real64 t.r.hi| ≤ 0.003068 ∧ |real64 t.r.lo| ≤ |real64 t.r.hi|/2^51 ∧
+      (t.j.toNat = 0 → 1/2^64 ≤ real64 t.r.hi) ∧
+      let A := if t.q.toNat % 2 = 1 then π/2 - B else B
+      |π*t.j.toNat/512 + real64 t.r.hi + real64 t.r.lo - A| ≤ A/2^72 := by
+  obtain ⟨M, B, x, B0, B1, q, j, f1, f2, r1, r2, r0, -, e, -⟩ := quarter_turns_ends hc lo hi
+  have := pi_pos
+  exact ⟨M, B, x, by nlinarith, by nlinarith, q, j, f1, f2, r1, r2, r0, e⟩
 
 end AsIfReal.Math64.TrigReduce

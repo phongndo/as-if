@@ -830,14 +830,21 @@ theorem DdOps.wider {v : ℝ} (h1 : 1/2^401 ≤ v) (h2 : v ≤ 2^401) : 1/2^450 
   ⟨(one_div_le_one_div_of_le (by positivity) (pow_le_pow_right₀ (by norm_num) (by norm_num))).trans
     h1, h2.trans (pow_le_pow_right₀ (by norm_num) (by norm_num))⟩
 
-/-- **Normalization** keeps the number. -/
-theorem Approx.norm (h : Approx κ ε x X) (κ1 : κ ≤ 1/2^20) (ε1 : ε ≤ 1/2^20) (r : |X| ≤ 2^1000) :
+/-- **Normalization** keeps the number, also for a large low word. -/
+theorem Approx.norm (h : Approx κ ε x X) (κ1 : κ ≤ 1/2) (ε1 : ε ≤ 1/2^20) (r : |X| ≤ 2^1000) :
     Approx (1/2^53) ε (asif_m64_dd_norm x) X := by
-  obtain ⟨-, b⟩ := h.hi κ1 ε1
+  have a := h.low.2.trans (mul_le_mul_of_nonneg_right κ1 (abs_nonneg _))
+  have b := (abs_sub_abs_le_abs_sub _ _).trans
+    (h.near.trans (mul_le_mul_of_nonneg_right ε1 (abs_nonneg X)))
+  have c := abs_sub (realDD x) (real64 x.lo)
+  rw [show realDD x - real64 x.lo = real64 x.hi by unfold realDD; ring] at c
   obtain ⟨l, e⟩ := ddNorm_spec h.low (κ1.trans (by norm_num)) (by
-    have : (2:ℝ)^1000*2 ≤ 2^1020 := by
-      rw [← pow_succ]; exact pow_le_pow_right₀ (by norm_num) (by norm_num)
+    have : (2:ℝ)^1000*4 ≤ 2^1020 := by
+      rw [show (4:ℝ) = 2^2 by norm_num, ← pow_add]
+      exact pow_le_pow_right₀ (by norm_num) (by norm_num)
     have := abs_nonneg X
+    generalize (2:ℝ)^1000 = u at *
+    generalize (2:ℝ)^1020 = w at *
     linarith)
   refine ⟨l, ?_⟩
   change |realDD (ddNorm x) - X| ≤ _

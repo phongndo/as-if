@@ -114,13 +114,14 @@ theorem turn (hc : cosine = 0#32 ∨ cosine = 1#32) (lo : 0x3e40000000000000 ≤
   · exact (abs_of_pos S0).symm
   · rw [Bool.cond_true, abs_neg, abs_of_pos S0]
 
-/-- The exact step, for a value between two neighbors. -/
-theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat < 0x7ff0000000000000)
-    (hc : c.toNat < 0x3ff0000000000000)
-    (l : point .binary64 c.toNat < |wave (cosine != 0#32) (real64 u)|)
-    (r : |wave (cosine != 0#32) (real64 u)| < point .binary64 (c.toNat + 1)) :
-    ∃ n y, Nearest64 |wave (cosine != 0#32) (real64 u)| y ∧
-      ∀ fuel ≥ n, asif_m64_trig_near fuel cosine u c = some y := by
+/-- The arguments of the exact step: `m`, `up` and `down` from the code `u` of the number. -/
+theorem word_argument (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat < 0x7ff0000000000000) :
+    let m := (u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64
+    let e := BitVec.setWidth 32 (u >>> 52)
+    let down := cond (BitVec.ult 1022#32 e) 0#32 (1022#32 - e)
+    0 < m.toNat ∧ m.toNat < 2^53 ∧ down.toNat < 2^31 ∧
+      argument m (cond (BitVec.ult 1022#32 e) (e - 1022#32) 0#32) down = real64 u := by
+  dsimp only
   have en : (BitVec.setWidth 32 (u >>> 52)).toNat = u.toNat/2^52 := by
     rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
   have mn : ((u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64).toNat = 2^52 + u.toNat % 2^52 := by
@@ -130,17 +131,6 @@ theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat 
     rw [BitVec.or_comm, BitVec.toNat_or, f, show (0x10000000000000#64).toNat = 2^52*1 from rfl,
       ← Nat.two_pow_add_eq_or_of_lt (by omega), Nat.mul_one]
   have x := real64_normal (w := u) (by omega) (by omega)
-  have form (fuel : ℕ) : asif_m64_trig_near fuel cosine u c =
-      match asif_m64_trig_above fuel cosine ((u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64)
-        (cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52)))
-          (BitVec.setWidth 32 (u >>> 52) - 1022#32) 0#32)
-        (cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52))) 0#32
-          (1022#32 - BitVec.setWidth 32 (u >>> 52)))
-        ((asif_m64_mid c).m >>> 10) ((-10#32) - (asif_m64_mid c).e) with
-      | none => none
-      | some side => some (c + BitVec.setWidth 64 side) := by
-    rw [← SineRound.mid_mask hc]; rfl
-  simp only [form]
   generalize BitVec.setWidth 32 (u >>> 52) = e at *
   generalize (u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64 = m at *
   obtain ⟨up, hu⟩ : ∃ up, up = cond (BitVec.ult 1022#32 e) (e - 1022#32) 0#32 := ⟨_, rfl⟩
@@ -166,6 +156,32 @@ theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat 
     congr 2
     push_cast
     omega
+  exact ⟨by omega, by omega, shifts.2, arg⟩
+
+/-- The exact step, for a value between two neighbors. -/
+theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat < 0x7ff0000000000000)
+    (hc : c.toNat < 0x3ff0000000000000)
+    (l : point .binary64 c.toNat < |wave (cosine != 0#32) (real64 u)|)
+    (r : |wave (cosine != 0#32) (real64 u)| < point .binary64 (c.toNat + 1)) :
+    ∃ n y, Nearest64 |wave (cosine != 0#32) (real64 u)| y ∧
+      ∀ fuel ≥ n, asif_m64_trig_near fuel cosine u c = some y := by
+  have form (fuel : ℕ) : asif_m64_trig_near fuel cosine u c =
+      match asif_m64_trig_above fuel cosine ((u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64)
+        (cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52)))
+          (BitVec.setWidth 32 (u >>> 52) - 1022#32) 0#32)
+        (cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52))) 0#32
+          (1022#32 - BitVec.setWidth 32 (u >>> 52)))
+        ((asif_m64_mid c).m >>> 10) ((-10#32) - (asif_m64_mid c).e) with
+      | none => none
+      | some side => some (c + BitVec.setWidth 64 side) := by
+    rw [← SineRound.mid_mask hc]; rfl
+  simp only [form]
+  obtain ⟨m0, m53, d31, arg⟩ := word_argument lo hi
+  generalize (u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64 = m at *
+  generalize cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52)))
+    (BitVec.setWidth 32 (u >>> 52) - 1022#32) 0#32 = up at *
+  generalize cond (BitVec.ult 1022#32 (BitVec.setWidth 32 (u >>> 52))) 0#32
+    (1022#32 - BitVec.setWidth 32 (u >>> 52)) = down at *
   have y54 := (SineRound.mid_args hc).1
   have ne : |wave (cosine != 0#32) (real64 u)| ≠ cut .binary64 c.toNat := by
     have m0 : (m.toNat:ℤ) ≠ 0 := by omega
@@ -182,7 +198,7 @@ theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat 
     · exact ne _ _ q
     · exact ne _ _ ((neg_eq_iff_eq_neg.mp q).trans (by rw [← neg_mul, ← Int.cast_neg]))
   obtain ⟨n, all⟩ := trig_above_ends cosine m up down ((asif_m64_mid c).m >>> 10)
-    ((-10#32) - (asif_m64_mid c).e) (by omega) (by omega) shifts.2 (by omega)
+    ((-10#32) - (asif_m64_mid c).e) m0 m53 d31 (by omega)
   rw [arg] at all
   exact ⟨n, _, SineRound.sine_side hc l r ne rfl, fun fuel hf => by rw [all fuel hf]⟩
 
