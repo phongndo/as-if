@@ -8,6 +8,7 @@ import AsIfReal.Math64.Atan2f
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
 import AsIfReal.Math64.Cos
+import AsIfReal.Math64.Cosh
 import AsIfReal.Math64.DdOps
 import AsIfReal.Math64.DdRound
 import AsIfReal.Math64.DefinedConvert
@@ -21,12 +22,15 @@ import AsIfReal.Math64.Exp2
 import AsIfReal.Math64.ExpCore
 import AsIfReal.Math64.ExpStep
 import AsIfReal.Math64.ExpTable
+import AsIfReal.Math64.Expm1
 import AsIfReal.Math64.Expm1Core
 import AsIfReal.Math64.Expm1Ratio
 import AsIfReal.Math64.Fma
 import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmod
 import AsIfReal.Math64.Fmodf
+import AsIfReal.Math64.HyperNear
+import AsIfReal.Math64.HyperParts
 import AsIfReal.Math64.HyperSeries
 import AsIfReal.Math64.HyperSide
 import AsIfReal.Math64.Hypot
@@ -66,8 +70,10 @@ import AsIfReal.Math64.SinePoly
 import AsIfReal.Math64.SineRound
 import AsIfReal.Math64.SineSign
 import AsIfReal.Math64.SineTable
+import AsIfReal.Math64.Sinh
 import AsIfReal.Math64.Sinpi
 import AsIfReal.Math64.TanSide
+import AsIfReal.Math64.Tanh
 import AsIfReal.Math64.Ten
 import AsIfReal.Math64.TrigReduce
 import AsIfReal.Math64.TrigSeries

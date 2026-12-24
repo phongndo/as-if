@@ -23,6 +23,7 @@ structure Parts (x : ℝ) (y : Sscaled_dd) : Prop where
   most : real64 y.p.hi ≤ 2.01
   small : |real64 y.p.lo| ≤ 7.4/10^6
   near : |realDD y.p - exp x / 2^y.k.toInt| ≤ 17.2/2^74 * (exp x / 2^y.k.toInt)
+  close : |realDD y.p - exp x / 2^y.k.toInt| ≤ 33.95/2^74
   low : -0.003 ≤ x - y.k.toInt * log 2
   high : x - y.k.toInt * log 2 ≤ 0.692
 
@@ -71,19 +72,27 @@ theorem _root_.AsIfReal.Math64.exp_parts_spec {x : W64} (fx : finite x) (h : |re
   have L0 : 0 ≤ log 2/128 := by norm_num at L; linarith [L.1]
   have J0 := mul_nonneg j0 L0
   have J1 := mul_le_mul_of_nonneg_right j4 L0
-  refine ⟨⟨f1, f2⟩, b1, b2, b3, ?_, ?_, ?_⟩
+  have m2 := mul_le_mul_of_nonneg_left m
+    (show 0 ≤ (2:ℝ)^(((w &&& 127#32).toNat:ℝ)/128) by linarith)
+  rw [← abs_of_nonneg (show 0 ≤ (2:ℝ)^(((w &&& 127#32).toNat:ℝ)/128) by linarith), ← abs_mul,
+    mul_sub, abs_of_nonneg (show 0 ≤ (2:ℝ)^(((w &&& 127#32).toNat:ℝ)/128) by linarith)] at m2
+  refine ⟨⟨f1, f2⟩, b1, b2, b3, ?_, ?_, ?_, ?_⟩
   · dsimp only
     rw [E]
     generalize (2:ℝ)^(((w &&& 127#32).toNat:ℝ)/128) = T at *
     have e : 0.9972 ≤ exp t := le_trans (by linarith) (add_one_le_exp t)
-    have m2 : |T * exp (real64 r.hi + real64 r.lo) - T * exp t| ≤ T*(1.02*(1/2^78)) := by
-      rw [← mul_sub, abs_mul, abs_of_nonneg (by linarith)]; gcongr
     have T0 : T ≤ T * exp t * 1.00281 := by
       have := mul_le_mul_of_nonneg_left e (show 0 ≤ T by linarith)
       norm_num at this ⊢; linarith
     refine (near_trans b4 m2).trans ?_
     generalize T * exp t = V at *
     norm_num at T0 ⊢
+    linarith
+  · dsimp only
+    rw [E]
+    refine (near_trans b4 m2).trans ?_
+    generalize (2:ℝ)^(((w &&& 127#32).toNat:ℝ)/128) = T at *
+    norm_num at T2 ⊢
     linarith
   · dsimp only
     rw [sum]
@@ -167,9 +176,9 @@ theorem scaled {v : ℝ} (h : Parts v y) (small : |v| ≤ 64) :
 
 theorem tiny_small : tiny ≤ 1/2^300 := tiny_le (by norm_num)
 
-/-- **`e^x` as one pair.** -/
-theorem _root_.AsIfReal.Math64.exp_dd_spec (fx : finite x) (h : |real64 x| ≤ 64) :
-    Approx (1/2^53) (9/10/2^69) (asif_m64_exp_dd x) (exp (real64 x)) := by
+/-- `e^x` as one pair, with an error that leaves room for more steps. -/
+theorem _root_.AsIfReal.Math64.exp_dd_fine (fx : finite x) (h : |real64 x| ≤ 64) :
+    Approx (1/2^53) (6/10/2^69) (asif_m64_exp_dd x) (exp (real64 x)) := by
   have s := exp_parts_spec fx (h.trans (by norm_num))
   rw [show asif_m64_exp_dd x = asif_m64_fast_two_sum
     (dmul (asif_m64_exp_parts x).p.hi
@@ -233,6 +242,11 @@ theorem _root_.AsIfReal.Math64.exp_dd_spec (fx : finite x) (h : |real64 x| ≤ 6
   norm_num at n2 el tn p1 E3 ⊢
   constructor <;> linarith [n2.1, n2.2, el.1, el.2]
 
+/-- **`e^x` as one pair.** -/
+theorem _root_.AsIfReal.Math64.exp_dd_spec (fx : finite x) (h : |real64 x| ≤ 64) :
+    Approx (1/2^53) (9/10/2^69) (asif_m64_exp_dd x) (exp (real64 x)) :=
+  (exp_dd_fine fx h).mono le_rfl (by norm_num)
+
 /-! The difference to 1. -/
 
 /-- From `1/16` on, the result is at least a part 1/17 of `e^x`. -/
@@ -287,7 +301,7 @@ theorem far (fx : finite x) (lo : 1/2^4 ≤ |real64 x|) (h : |real64 x| ≤ 64) 
     let t := BitVec.signExtend 64 (y.k + 1023#32) <<< 52
     let s := asif_m64_two_sum (dmul y.p.hi t) (dneg 0x3ff0000000000000#64)
     let r := asif_m64_fast_two_sum s.hi (dfma y.p.lo t s.lo)
-    Low (1/2^53) r ∧ |realDD r - (exp (real64 x) - 1)| ≤ 9/10/2^65 * |exp (real64 x) - 1| := by
+    Low (1/2^53) r ∧ |realDD r - (exp (real64 x) - 1)| ≤ 17/20/2^65 * |exp (real64 x) - 1| := by
   intro y t s
   change Low _ (asif_m64_fast_two_sum s.hi (dfma y.p.lo t s.lo)) ∧
     |realDD (asif_m64_fast_two_sum s.hi (dfma y.p.lo t s.lo)) - _| ≤ _
@@ -361,7 +375,7 @@ theorem far (fx : finite x) (lo : 1/2^4 ≤ |real64 x|) (h : |real64 x| ≤ 64) 
     rcases le_or_gt 1 (E*P) with c | c
     · linarith
     · rw [abs_of_neg (by linarith)] at hV; linarith
-  have near : |real64 s.hi + real64 z - (E*P - 1)| ≤ 9/10/2^65*V := by
+  have near : |real64 s.hi + real64 z - (E*P - 1)| ≤ 17/20/2^65*V := by
     rw [abs_le]
     norm_num at n2 eo nc E3 V1 ⊢
     constructor <;> linarith [n2.1, n2.2, eo.1, eo.2]
@@ -370,7 +384,7 @@ theorem far (fx : finite x) (lo : 1/2^4 ≤ |real64 x|) (h : |real64 x| ≤ 64) 
     norm_num at low eo s4 ⊢
     constructor <;> linarith [low.1, low.2, eo.1, eo.2, s4.1, s4.2]
   have ord : |real64 z| ≤ |real64 s.hi| := by
-    have : V ≤ |real64 s.hi| + |real64 z| + 9/10/2^65*V := by
+    have : V ≤ |real64 s.hi| + |real64 z| + 17/20/2^65*V := by
       calc V = |real64 s.hi + real64 z - (real64 s.hi + real64 z - (E*P - 1))| := by
             rw [hV]; congr 1; ring
         _ ≤ |real64 s.hi + real64 z| + |real64 s.hi + real64 z - (E*P - 1)| := abs_sub _ _
@@ -402,7 +416,7 @@ theorem small_size {v : ℝ} (h : |v| ≤ 1/2^4) : |v| * (15/16) ≤ |exp v - 1|
 /-- The case below `1/16`. -/
 theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/2^4) :
     let r := asif_m64_dd_norm (asif_m64_dd_mul_d (asif_m64_expm1_ratio x) x)
-    Low (1/2^53) r ∧ |realDD r - (exp (real64 x) - 1)| ≤ 9/10/2^65 * |exp (real64 x) - 1| := by
+    Low (1/2^53) r ∧ |realDD r - (exp (real64 x) - 1)| ≤ 17/20/2^65 * |exp (real64 x) - 1| := by
   obtain ⟨fr, r1, r2⟩ := Expm1Ratio.ratio_spec fx h
   have size := small_size h
   change Low _ (ddNorm (ddMulD (asif_m64_expm1_ratio x) x)) ∧
@@ -474,11 +488,10 @@ theorem near (fx : finite x) (lo : 1/2^54 ≤ |real64 x|) (h : |real64 x| ≤ 1/
   norm_num at e5 size ⊢
   linarith
 
-/-- **The core.** `e^x - 1` for `2^-54 ≤ |x| ≤ 64`, with an error below `9/10 * 2^-65` of it. The
-second word is at most `2^-53` of the first one. -/
-theorem _root_.AsIfReal.Math64.expm1_core_spec (fx : finite x) (lo : 1/2^54 ≤ |real64 x|)
+/-- The core with an error that leaves room for more steps. -/
+theorem _root_.AsIfReal.Math64.expm1_core_fine (fx : finite x) (lo : 1/2^54 ≤ |real64 x|)
     (h : |real64 x| ≤ 64) :
-    Approx (1/2^53) (9/10/2^65) (asif_m64_expm1_core x) (exp (real64 x) - 1) := by
+    Approx (1/2^53) (17/20/2^65) (asif_m64_expm1_core x) (exp (real64 x) - 1) := by
   obtain ⟨f, e⟩ := real64_power (w := 0x3fb0000000000000#64) (b := 1019) (by decide)
     (by norm_num) (by norm_num)
   have c := dlt_iff (finite_dabs.mpr fx) f
@@ -489,5 +502,12 @@ theorem _root_.AsIfReal.Math64.expm1_core_spec (fx : finite x) (lo : 1/2^54 ≤ 
   | false =>
     have lo : 1/2^4 ≤ |real64 x| := not_lt.mp fun n => by rw [c.mpr n] at b; cases b
     exact ⟨(far fx lo h).1, (far fx lo h).2⟩
+
+/-- **The core.** `e^x - 1` for `2^-54 ≤ |x| ≤ 64`, with an error below `9/10 * 2^-65` of it. The
+second word is at most `2^-53` of the first one. -/
+theorem _root_.AsIfReal.Math64.expm1_core_spec (fx : finite x) (lo : 1/2^54 ≤ |real64 x|)
+    (h : |real64 x| ≤ 64) :
+    Approx (1/2^53) (9/10/2^65) (asif_m64_expm1_core x) (exp (real64 x) - 1) :=
+  (expm1_core_fine fx lo h).mono le_rfl (by norm_num)
 
 end AsIfReal.Math64.Expm1Core
