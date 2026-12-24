@@ -179,8 +179,11 @@ proposal for these filters among SciPy's issues and pull requests. That does not
 
 - [SciPy PR 27355](https://github.com/scipy/scipy/pull/27355) (open) would change the results of `uniform_filter1d` with a compensated sum. If it is merged, "the same
   bits" refers to another function there. Lines side by side would still apply, and the gain would have to be measured again. The gaussian and the spline filter do not depend on it.
-- One machine (Zen 5), one compiler (GCC 14, SSE2) and one thread. Other caches, MSVC and wider vectors are not measured. On Arm there is a [screen](../benchmarks/ndimage-lines-plan.md#two-changes-before-the-first-session) and no measurement.
-- **A known loss on Apple silicon.** `uniform_filter1d` of size 3 along the rows of a 64 x 64 image ran at 0.91 to 0.95 times the old speed on an M5, 0.3 to 0.4 µs more for each call. On Zen 5 the same call gained in the screens.
+- One machine (Zen 5), one compiler (GCC 14, SSE2) and one thread. Other caches, MSVC and wider vectors are not measured. On Arm there is only the screen below.
+- **On Apple silicon, one screen.** An Apple M5 with Apple's Clang 21.0.0, the same source with and without the patch, five rounds with three seeds, two link orders. The images of 1080 x 1920 and larger ran 1.6 to 4.7 times as fast, `gaussian_filter` 1.6 to 4.0,
+  `uniform_filter` 1.6 to 4.7 and `spline_filter` 2.7 to 3.9 times. Arrays with fewer than 16 lines along every axis stayed the same. **The machine was not quiet**: its load rose from 1.6 to 8.3 during the three minutes, from other processes.
+  The unpatched code against itself gave 0.97 to 1.12. This decides nothing, and longer filters give [other bits](#findings) there.
+- **A known loss there.** `uniform_filter1d` of size 3 along the rows of a 64 x 64 image ran at 0.92 to 0.95 times the old speed, 0.3 to 0.4 µs more for each call. SciPy's own wheel is slower than both: against it the same call ran 1.08 to 1.10 times as fast. On Zen 5 it gained in the screens.
   The new code runs about half as many instructions for each element, 10 instead of 20, so no count of the work gives a limit that would keep the gain and avoid the loss.
 - **Very short lines run slightly more instructions.** `spline_filter` of order 3 on an array of 3 `float32` runs 29,421 instead of 28,942 instructions, 1.7% more. Of these 479, 44 come from the check for shared memory.
   At 100,000 elements the ratio is 1.000. In the other calls counted, `gaussian_filter` and `uniform_filter` among them, it was at most 0.9% more. This is a count on x86-64 and no timing.
