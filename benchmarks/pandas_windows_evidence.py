@@ -1,6 +1,7 @@
 """Replay the sessions of pandas-windows-plan.md and its decisions. See docs/pandas-windows.md."""
 
 import argparse
+import hashlib
 from collections import defaultdict
 from pathlib import Path
 
@@ -13,15 +14,20 @@ CPUS = (11, 14)
 REVISION = "0" * 40  # of the sessions
 RUNS = len(ARMS) * len(SEEDS)
 PRIMARY = ("mean-3331x143-groups", "mean-10000xabout10-groups")
-# Both arms run the same code of pandas there: rolling without groups.
+# Both arms run the same code of pandas there.
 CONTROLS = {title(c) for c in cells() if path(c) == "none"}
+NEW = "benchmarks/pandas/grouped_windows.py"
+# The new functions as committed, and the files of the wheel of pandas 3.1.2
+PANDAS = "3.1.2"
 FILES = {
-    "benchmarks/pandas/grouped_windows.py",
-    "pandas.core.indexers.objects",
-    "pandas.core.window.rolling",
-    "pandas._libs.window.indexers",
-    "pandas._libs.window.aggregations",
+    NEW: hashlib.sha256((ROOT.parents[1] / NEW).read_bytes()).hexdigest(),
+    "pandas.core.indexers.objects": "80b145ec850976628bb3a0be166757ae5629c68edf1ee5a0259756c2f7cba8ea",
+    "pandas.core.window.rolling": "f9b11a08a10cc68aedfc989af23658678a8be28a778b5b5a88a4b1e35cef9e4d",
+    "pandas._libs.window.indexers": "4e8dc0c9860d85dd5f8fb7dc5d3aae560bf811f8d2c7ea25e8591948fac63b8c",
+    "pandas._libs.window.aggregations": "80e0fd1859660ded4fbc0569e2d35d9c57d4d1896ba15926a8acbbe6f689d6e2",
 }
+# The two sessions of the version before, which the plan refused, and why
+REFUSED = "3bec7bfc800efc52b844f57a12c8d5d5793bd305", ["days-500x1260-groups"]
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 
 
@@ -64,7 +70,10 @@ def read(found, revision):
     for cpu, parts, _ in found:
         require(len(parts) == PARTS, "parts")
         first = parts[0]
-        require(set(first["artifacts"]) == FILES, "files")
+        require(first["artifacts"] == FILES, "other files")
+        require(first["packages"]["pandas"] == PANDAS, "another pandas")
+        compiled = {entry["sha256"] for entry in first["libraries"].values()}
+        require(compiled and compiled <= {*FILES.values()}, "other compiled files")
         for i, m in enumerate(parts):
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
             require(m["revision"].startswith(revision), "wrong revision")
@@ -139,11 +148,35 @@ def table(runs):
     return lines
 
 
+def refused():
+    """The verdict on the sessions of the version before, from their own archives."""
+    runs, excluded = defaultdict(list), 0
+    for cpu in CPUS:
+        parts, out = load_parts(ROOT / f"pandas-windows-refused-{cpu}.tar.gz")
+        excluded += len(out)
+        for m in parts:
+            require(m["cpu"] == cpu and m["revision"] == REFUSED[0], "refused session")
+            for key, s in m["runs"].items():
+                runs[key.removeprefix("pandas-").split("-stock-vs-")[0]].append(s)
+    require(all(len(r) == RUNS * len(CPUS) for r in runs.values()), "refused runs")
+    lines, lost = report(runs)
+    require(lost["BLOCKS"] == REFUSED[1], f"refused for {lost['BLOCKS']}")
+    blocked = [line for line in lines if line.endswith("BLOCKS")]
+    return [
+        f"the version before, at {REFUSED[0]}: {len(runs)} comparisons, {excluded} parts repeated, refused:",
+        *blocked,
+    ]
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
     p.add_argument("--table", action="store_true", help="the study's first table")
+    p.add_argument("--refused", action="store_true", help="only the refused sessions")
     a = p.parse_args()
+    print("\n".join(refused()))
+    if a.refused:
+        return
     found = list(sessions())
     runs = read(found, REVISION)
     if a.table:

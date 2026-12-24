@@ -51,6 +51,8 @@ CALLS = {
         d.groupby("id")["x"].rolling(FixedForwardWindowIndexer(window_size=4)).mean()
     ),
     "alone": lambda d: d["x"].rolling(4).mean(),
+    # Turned off by itself, so pandas' functions run in both arms
+    "same": lambda d: (grouped_windows.off(), CALLS["days"](d))[1],
 }
 
 

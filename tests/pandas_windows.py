@@ -26,6 +26,7 @@ from pandas.api.indexers import (
     FixedForwardWindowIndexer,
     VariableOffsetWindowIndexer,
 )
+from pandas.core.indexers import objects
 
 SOURCE = Path(__file__).resolve().parents[1] / "benchmarks/pandas/grouped_windows.py"
 
@@ -361,25 +362,28 @@ DEFECTS = (
     ("empty window", "if center or window == 0 else 0", "if center else 0"),
     ("earlier groups", NOT_LOWER, NOT_LOWER.replace("low,", "0,")),
     ("later groups", "if offset == 0 and window > 0:", "if window > 0:"),
-    ("lower edge", "np.clip(start, low, high)", "np.clip(start, 0, high)"),
-    ("upper edge", "np.clip(end, low, high)", "np.clip(end, low, stops[-1])"),
+    ("lower edge", "np.clip(start, low, high,", "np.clip(start, 0, high,"),
+    ("upper edge", "np.clip(end, low, high,", "np.clip(end, low, stops[-1],"),
     ("expanding start", "np.repeat(starts, sizes), np.arange(1,", "np.repeat(starts * 0, sizes), np.arange(1,"),
     ("expanding end", "np.arange(1, stops[-1] + 1, dtype=np.int64)\n    elif", "np.arange(0, stops[-1], dtype=np.int64)\n    elif"),
     ("ewm", "bounds = starts, stops\n", "bounds = starts * 0, stops\n"),
-    ("order of rows", "self.index_array.take(np.concatenate(list(groups)))", "self.index_array"),
-    ("sorted rows", "index = self.index_array.take(np.concatenate(list(groups)))", "index = self.index_array.take(np.sort(np.concatenate(list(groups))))"),
-    ("start of the group", "bounds = start + first, end + first", "bounds = start, end"),
-    ("times far apart", "if end.min() < 0:", "if False:"),
+    ("order of rows", "self.index_array.take(rows)", "self.index_array"),
+    ("sorted rows", "index = self.index_array.take(rows)", "index = self.index_array.take(np.sort(rows))"),
+    ("start of the group", "np.add(low, first,", "np.add(low, 0,"),
+    ("end of the group", "np.add(high, first,", "np.add(high, first + 1,"),
+    ("times far apart", "if (np.minimum.reduceat(end, starts) < starts).any():", "if False:"),
+    ("times far apart in a later group", "(np.minimum.reduceat(end, starts) < starts).any()", "end.min() < 0"),
+    ("times far apart in every group", "< starts).any()", "< starts).all()"),
     ("narrow window", "(int, np.int64)", "(int, np.signedinteger)"),
     ("huge window", "        or window > 2**62\n", ""),
     (
         "too few times for rows",
-        "        or self.index_array is not None\n        and np.concatenate(list(groups)).max() >= len(self.index_array)\n",
-        "",
+        "(rows := np.concatenate(list(groups))).max() >= len(self.index_array)",
+        "(rows := np.concatenate(list(groups))).max() < 0",
     ),
     ("times of another length", "        or len(values) != len(self.obj)\n", ""),
-    ("closed times", "min_periods, center, closed, index[start:stop]", 'min_periods, center, "right", index[start:stop]'),
-    ("centered times", "min_periods, center, closed, index[start:stop]", "min_periods, False, closed, index[start:stop]"),
+    ("closed times", "min_periods, center, closed, index[part]", 'min_periods, center, "right", index[part]'),
+    ("centered times", "min_periods, center, closed, index[part]", "min_periods, False, closed, index[part]"),
     ("any group", "np.isin(falls, rises).any()", "np.isin(falls, rises).all()"),
     ("no order", "            return old_validate(self)\n    return None", "            return None\n    return None"),
     ("no rows", "        or len(sizes) == 0\n        or not sizes.all()\n", "        or sizes.sum() == 0\n"),
@@ -397,10 +401,34 @@ def load(path):
     return module
 
 
+# If a difference of two times wraps, the loop of pandas reads what lies before its array, and
+# its answer depends on that. The last three are times that decide it in these tables.
+BEFORE = (0, -(2**63), 2**63 - 1, 17 * 10**17, -78 * 10**17, 16 * 10**17)
+
+
+class Before:
+    """The bounds by pandas' loop, with the same value in the memory before every array."""
+
+    value, real = 0, staticmethod(objects.calculate_variable_window_bounds)
+
+    def __call__(self, count, window, min_periods, center, closed, index):
+        if isinstance(index, np.ndarray) and index.dtype == np.int64:
+            first = len(index) + 8  # each row can read one place further back
+            room = np.full(first + len(index), self.value, dtype=np.int64)
+            room[first:] = index
+            index = room[first:]
+        return self.real(count, window, min_periods, center, closed, index)
+
+
 def compare(module, seed, count, show=3):
     differ, kinds = 0, collections.Counter()
     random_calls = (a_call(seed * 10**7 + i) for i in range(count))
+    before = Before()
+    objects.calculate_variable_window_bounds = before
+    module.calculate_variable_window_bounds = before
+    values = itertools.cycle(BEFORE)
     for what, call in itertools.chain(fixed_calls(), random_calls):
+        before.value = next(values)
         module.off()
         want = outcome(call)
         module.on()

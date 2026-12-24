@@ -1,7 +1,10 @@
 # Windows in each group in pandas
 
-`groupby(...).rolling` in pandas becomes faster by 1.2 times for a few long groups and by 17 times for many short ones, with the same bits. For the most common use, 500 stocks with five years of days, it is 1.7 times for a mean of 20 days
-and only 1.2 times for a window of `"30D"`. These numbers are from screens on one machine, not from official sessions. With 1 to 3 groups almost nothing is gained.
+`groupby(...).rolling` in pandas can find all its windows at once, with the same bits. For 10,000 groups of about 10 rows a mean of 4 rows became 14.8 to 15.7 times faster. For the most common use, 500 stocks with five years of days, it was only 1.1 to 1.8 times,
+and a window of `"30D"` gained nothing there.
+
+**Refused by its [plan](../benchmarks/pandas-windows-plan.md#the-refusal-and-a-last-attempt).** That window on that table was slower than pandas in two of six runs of one session, 0.93 and 0.94 of its speed, and the plan allows one. The numbers here are from those two refused sessions, unless they are named as screens.
+A changed version gets one last attempt. This page will say how it ends.
 
 [Functions](../benchmarks/pandas/grouped_windows.py) ·
 [Tests](../tests/pandas_windows.py) ·
@@ -18,7 +21,20 @@ end = np.arange(1, rows + 1)
 start = np.maximum(end - window, np.repeat(starts, sizes))
 ```
 
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/pandas-windows-plan.md) is fixed: one thread, one version of pandas.
+**What the refused sessions measured**, at revision `3bec7bfc`, 960 runs of 30 paired blocks, one thread, equal bytes in every pair. Lowest and highest median of the runs. Above 1 the new functions are faster.
+
+| Groups and rows | pandas 3.1.2, mean of one column | New | One column | Three columns | 30 days |
+|---|---:|---:|---:|---:|---:|
+| 500 stocks, 5 years of days | 13.85 ms | 8.72 ms | 1.10 to 1.78 | 1.09 to 2.41 | **0.93 to 1.08** |
+| 500 stocks, a year of days | 5.33 ms | 1.53 ms | 3.42 to 3.55 | 4.43 to 4.61 | 1.34 to 1.48 |
+| 3,331 series of 143 weeks | 31.19 ms | 6.68 ms | 4.64 to 4.71 | – | 1.52 to 1.55 |
+| 1,000 groups of 10 rows | 7.22 ms | 0.59 ms | 12.00 to 12.25 | 21.87 to 22.32 | 4.02 to 4.19 |
+| 10,000 customers, about 10 rows | 71.74 ms | 4.67 ms | 14.79 to 15.65 | – | – |
+| 10 groups of 1,000 rows | 0.34 ms | 0.25 ms | 1.36 to 1.37 | 1.45 to 1.47 | 1.07 to 1.08 |
+| 10 groups of 20,000 rows | 3.00 ms | 2.16 ms | 1.17 to 1.46 | – | 1.03 to 1.04 |
+| 3 groups of 20 rows | 0.17 ms | 0.15 ms | 1.14 to 1.14 | 1.17 to 1.18 | 1.02 to 1.04 |
+
+If the times are the index of the table, 1,000 groups of 10 rows gained 6.8 to 6.9 times and 10,000 groups 6.9 to 7.4, because both functions then spend more on the index of the result. `python3 -B benchmarks/pandas_windows_evidence.py --refused` replays the verdict.
 
 ## What changes
 
@@ -49,12 +65,14 @@ Not proved: that pandas raises for windows of 2^63 rows or more, users' indexers
 `tests/pandas_windows.py` runs random calls with pandas as installed and with the new functions in one process, and compares everything a caller can see: bytes of the values, types, codes and levels of the index, names, columns, `attrs`,
 flags, warnings with their lines, and exceptions with their text and cause. The calls mix one and two keys, categories with and without rows, missing keys, `sort`, `dropna`, `observed`, `as_index`, levels,
 equal labels, windows of rows and times, `min_periods`, `center`, `closed`, `on`, time zones and units, missing and falling times, times 300 years apart, users' indexers, and 24 ways to end the call. One of these asks the same indexer twice, with
-another `min_periods`. `--defects` plants 29 errors, one at a time, and each must be found.
+another `min_periods`. `--defects` plants 32 errors, one at a time, and each must be found.
 
 These are samples. The [proof](#what-is-proved) covers the bounds for all inputs, but not the Python and Cython text. An independent audit found five calls that an earlier form of this test had missed. Times 300 years apart and a window of type `int8` gave other answers. A huge centered window and too few times, with windows of a time and with windows of rows, gave an error of another type or none.
 All five are repaired and in the test now.
 
-**pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks. We keep what pandas returns.
+**pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks.
+So its own answer depends on what lies there. For 6 rows, some in 1721 and some in 2021, the ends of a window of `"5D"` were 0, -1, 2, 3, 4, 5 with a zero before the array, and 0, -1, -2, -3, -4, -5 with a large number.
+The new functions leave such a table to pandas, and get its answer or another of its answers. On a Mac one call of the test differed in 7 of 16 runs for that reason. Now the test puts the same value before every array for both sides, and changes it from call to call.
 
 ## On Arm, a screen
 
@@ -77,5 +95,9 @@ The lowest median of all 76 comparisons was 0.99.
 - With few large groups nearly all time goes into the loop over the windows, and nothing is gained.
 - Rows that are not in group order, for example sorted by date, gain less than the same rows in group order. The largest part of what remains there is the index of the result: pandas hashes and sorts the row labels to build it.
   Numbering the groups and taking the rows into group order come next. `pandas_windows.py --today` prints the shares.
+- **Not timed**: `center=True`, a window of a time on the index of the table instead of `on`, two keys, and a user's own indexer on a large table.
+- A window of a time on a `PeriodIndex` always takes the old function, because pandas makes that window a float. The answers are the same and nothing is gained.
+- The bounds that the indexer returns are the arrays that it keeps for the next column. pandas does not write to them, by reading. Someone who calls a `GroupByIndexer` by hand and changes its result also changes its next answer. The old function makes new arrays each time.
+- The same person can hand it `groupby_indices` that pandas never makes, with positions far below zero, NaN or objects. There 30 of 504 calls of an independent audit differed.
 - The new functions are put in place of two methods from outside. A patch of pandas would not need the counters that the tests use.
 - One machine and one version of pandas, and [a screen on Arm](#on-arm-a-screen).

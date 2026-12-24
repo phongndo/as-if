@@ -51,7 +51,7 @@ def get_window_bounds(
         # It takes the times of each group, also for windows that do not use them, and
         # raises if there are too few
         or self.index_array is not None
-        and np.concatenate(list(groups)).max() >= len(self.index_array)
+        and (rows := np.concatenate(list(groups))).max() >= len(self.index_array)
     ):
         used["old"] += 1
         return old_bounds(self, num_values, min_periods, center, closed, step)
@@ -65,21 +65,24 @@ def get_window_bounds(
     elif kind is objects.FixedWindowIndexer:
         bounds = fixed_bounds(starts, stops, sizes, window, center, closed)
     else:
-        index = self.index_array.take(np.concatenate(list(groups)))
-        parts = [
-            calculate_variable_window_bounds(
-                stop - start, window, min_periods, center, closed, index[start:stop]
+        index = self.index_array.take(rows)
+        del rows
+        # In place, because every temporary column of a large table costs new pages of memory
+        start = np.empty(len(index), dtype=np.int64)
+        end = np.empty(len(index), dtype=np.int64)
+        for first, stop in zip(starts.tolist(), stops.tolist(), strict=True):
+            part = slice(first, stop)
+            low, high = calculate_variable_window_bounds(
+                stop - first, window, min_periods, center, closed, index[part]
             )
-            for start, stop in zip(starts.tolist(), stops.tolist(), strict=True)
-        ]
-        start, end = (np.concatenate(side) for side in zip(*parts, strict=True))
-        if end.min() < 0:
+            np.add(low, first, out=start[part])
+            np.add(high, first, out=end[part])
+        if (np.minimum.reduceat(end, starts) < starts).any():
             # Times more than 2**63 units apart overflow in pandas' loop. Its end of -1
             # then means the end of the group in the old function.
             used["overflow"] += 1
             return old_bounds(self, num_values, min_periods, center, closed, step)
-        first = np.repeat(starts, sizes)
-        bounds = start + first, end + first
+        bounds = start, end
     # For the next column. The bounds do not depend on the other two arguments: no indexer in
     # GROUPED reads min_periods, and num_values is not used because groups have their own sizes.
     self._kept = (center, closed, step), bounds
@@ -100,7 +103,7 @@ def fixed_bounds(starts, stops, sizes, window, center, closed):
         # No end is outside of its group
         return np.maximum(start, low, out=start), end
     high = np.repeat(stops, sizes)
-    return np.clip(start, low, high), np.clip(end, low, high)
+    return np.clip(start, low, high, out=start), np.clip(end, low, high, out=end)
 
 
 def validate_datetimelike_monotonic(self):

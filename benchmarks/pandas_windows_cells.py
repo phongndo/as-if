@@ -31,6 +31,8 @@ OTHERS = (
     ("own", 51, 62, "groups"),
     ("days", 51, 62, "falling"),
     ("alone", 51, 62, "groups"),
+    # pandas' own functions on both sides, on the largest table, after a loss there
+    ("same", 500, 1260, "groups"),
     # The times are the index of the table. Windows of rows do not use them, but the new
     # function looks whether there are enough.
     ("mean", 1000, 10, "clock"),
@@ -51,8 +53,9 @@ def cells():
 
 
 def path(cell):
-    """Which code a comparison runs: the new functions, pandas' own loop over groups, or no groups."""
-    return {"own": "old", "alone": "none"}.get(cell[0], "new")
+    """Which code a comparison runs: the new functions, pandas' own loop over groups, or
+    neither function: without groups, or with the new functions turned off."""
+    return {"own": "old", "alone": "none", "same": "none"}.get(cell[0], "new")
 
 
 def title(cell):
@@ -64,7 +67,7 @@ def title(cell):
 def seconds(cell):
     """About how long a cell takes with all seeds, from the screens. It only sets the parts."""
     call, groups, rows, _ = cell
-    cost = {"mean3": 3, "days": 2, "alone": 0}.get(call, 1)
+    cost = {"mean3": 3, "days": 2, "same": 2, "alone": 0}.get(call, 1)
     old = 150e-6 + cost * (groups * 7e-6 + groups * abs(rows) * 25e-9)
     new = 150e-6 + cost * (groups * 1e-6 + groups * abs(rows) * 20e-9)
     return 0.2 + 3 * 35 * (old + new) * max(1, 8e-4 / new)

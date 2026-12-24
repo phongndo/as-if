@@ -2,6 +2,7 @@
 
 Written on 2026-12-23, before the runs. Exploratory screens on the same machine guided it and are not evidence.
 [What they changed](#what-the-screens-changed) is at the end, and [a repair after the first session](#a-repair-after-the-first-session).
+**The plan then refused the package. [A last attempt](#the-refusal-and-a-last-attempt) follows, with its rule written before it runs.**
 
 **Question.** For `groupby(...).rolling`, `expanding` and `ewm` pandas finds the bounds of the windows in a Python loop over the groups, and again for every column.
 [`grouped_windows.py`](pandas/grouped_windows.py) finds the bounds of all groups with a few operations on whole arrays, once for all columns. How much time does that save?
@@ -39,7 +40,7 @@ The gain depends on the shape: it is large for many small groups and small for f
 [`pandas_windows_cells.py`](pandas_windows_cells.py) lists them, and these besides: rows in random order or by date, names or categories as keys, times that fall, and tables whose index holds the times.
 
 - **Nothing to gain**: a user's own indexer, for which the old function still runs after a test.
-- **Controls**: `rolling` without groups. No new function runs there, and the driver checks that. It also checks for every other comparison whether the new or the old function ran.
+- **Controls**: `rolling` without groups, and since the last attempt pandas' own functions on both sides at 500 x 1,260. No new function runs there, and the driver checks that. It also checks for every other comparison whether the new or the old function ran.
 
 ## Protocol
 
@@ -82,3 +83,25 @@ The repair adds one minimum over the ends of the windows of a time, two comparis
 
 That last test costs time, 0.2 to 7% of a call in a rough run, and no comparison had a table with a time index and a window of rows. So we added four before any session of the repaired functions, `mean` at 1,000 x 10, 10,000 x about 10, 500 x 252 and 3 x 20.
 In the same rough run, one process on a busy host, 1,000 x 10 gained 6 times there and 500 x 252 1.5 times. The times in the index of the result cost both functions more. None of the four is a primary comparison. All count for losses.
+
+## The refusal and a last attempt
+
+Written on 2026-12-23 at about 22:00, after both sessions and before any session of the new version.
+
+**What happened.** Two whole sessions ran at revision `3bec7bfc`. In the one on CPU 14, `days-500x1260-groups` had two of six runs below 0.95, 0.938 and 0.927, so it blocks. The other 79 comparisons had no loss.
+The rule stands, and **that version is refused**. Its sessions are kept as `pandas-windows-refused-11` and `-14`, and `pandas_windows_evidence.py --refused` replays their verdict.
+
+**This plan had no rule for what follows a refusal.** Here it is: one attempt with a changed program, and it is the last. If any comparison blocks again, the study ends with that result. Seeds, limits, comparisons, CPUs and decisions stay as they were.
+Both refused sessions stay in the archive and on the page, whatever comes out.
+
+**The cause, as far as it is known.** On this table the calls of both functions jump between a fast and a slow time, about 65 and 78 ms. Blocks more than 12% above the fastest of their run were 75 of 360 for pandas and 156 of 360 for the new code.
+A count of page faults, exploratory and not archived, explains a part: a call that touches many fresh pages of memory takes 4 to 10 ms longer, in both functions. For a window of a time the refused version made about nine temporary columns of 5 MB.
+It does not explain all. The mean of 4 rows at the same size jumps as well, more often in pandas (96 of 360 blocks against 58), and there the count found no faults.
+
+**What changes.** For a window of a time the bounds are written in place, group by group, into the two columns of the result. The rows of all groups are joined once instead of twice. A centered window of rows cuts its bounds in place.
+The answers should be the same, and the random test runs again with three more planted errors. It now also fixes the memory before each array of times, because pandas reads it when times overflow and then does not always give the same answer. In the exploratory count, three seeds with 40 calls each on a busy host, the middle times of pandas and of the new version were 71.5 and 65.2, 70.9 and 65.1, and 69.0 and 63.7 ms.
+That is a gain of about 1.09 where the noise is larger, so this comparison can fail again.
+
+**One control more**: `same-500x1260-groups`, pandas' own functions on both sides, with the call that blocked. It shows how much this table varies by itself. Like every control it is listed and decides nothing.
+
+**The reader** now requires the version and the four files of the pandas wheel, and the committed file of the new functions. An audit had shown that it took sessions with others.
