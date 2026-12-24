@@ -221,7 +221,10 @@ bytes holds only so too. The bits of a NaN are open.
 
 The functions are a stand-in for the loops of SciPy. The theorems are about their bytes in this
 image, not about a build of SciPy, and the correlations take their filter in a struct, as the table
-above says. The copies between the array and the buffers have no theorem from bytes.
+above says. The image is built without fused products and without vectorizing. Clang does both in a build of
+SciPy for a Mac, and there a line in a group and a single line can differ
+[in the last bits](ndimage-lines.md#findings). The copies between the array and the buffers have no
+theorem from bytes.
 
 [lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
 fail. It has 3 changes for each function and machine, and each function also runs without a change.
