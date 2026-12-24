@@ -12,6 +12,7 @@
 // defect: double t = (double)y * l.hi => double t = (float)((double)y * l.hi)
 // defect: if (c == h) => if (c == h || t != 0.0)
 // defect: return asif_m64_u2f(sign | w) => return asif_m64_u2f(w)
+// undefined [passing zero to __builtin_clz()]: if (ay == 0 || ux == 0x3f800000) return 1.0f; => if (ay == 0 || ux == 0x3f800000) return 1.0f; if (ax == 0) (void)asif_m64_ln(asif_m64_normalize(asif_m64_widen32(ax)));
 // modes [passing zero to __builtin_clz()]: asif_m64_widen32(ax) => asif_m64_d2u((double)asif_m64_u2f(ax))
 /* powf against MPFR, which has the special values of C: all pairs of edges, random words, powers
  * next to a midpoint, the borders of overflow and underflow, exact powers and ties. A search looks

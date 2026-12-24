@@ -10,6 +10,7 @@
 // defect trig_core.h: -0x1.5555555555555p-3 => -0x1.5555555555p-3
 // defect trig_core.h: p.hi * 0x1p-66 => p.hi * 0x1p-90
 // defect trig_core.h: c == d ? 1 : 0 => c == d ? 1 : 1
+// undefined trig_turn.h [outside the range of representable values]: if (y >= 0x1p53) return (asif_m64_turn){0.0, 0}; => 
 // modes trig_turn.h [no result within 10 seconds]: & 2047) => & 0xfffff)
 /* cospi: MPFR on edges, random words, inputs near a midpoint of the result, and exact cases. */
 #include "tests/kernels/math64/trig.h"

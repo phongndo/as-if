@@ -9,6 +9,7 @@
 // defect power_round.h: c + side => c + (side ^ 1)
 // defect power_round.h: if (c == asif_m64_nearest(f.v + 0x480000000000, f.e + k)) => if (k > -1000)
 // defect power_round.h: z.e + 63 => z.e + 62
+// undefined [out of bounds for type 'const double[128][2]']: (uint32_t)n & 127 => (uint32_t)n & 255
 /* exp2: MPFR on edges, random words, inputs near a midpoint of the result, exact cases and both
  * borders. */
 #include "tests/kernels/math64/near.h"

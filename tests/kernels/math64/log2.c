@@ -7,6 +7,7 @@
 // defect log_core.h: 0x1.999999999999ap-3 => 0x1.9999p-3
 // defect log_core.h: ((0x3ff - half) << 52) + f => (0x3ffull << 52) + f
 // defect wide.h: e + 51 => e + 50
+// undefined [passing zero to __builtin_clz()]: u - 1 >= 0x7fefffffffffffff => u > 0x7ff0000000000000
 /* log2 against MPFR. */
 #include "tests/kernels/math64/log_cases.h"
 #include "kernels/math64/log2.h"

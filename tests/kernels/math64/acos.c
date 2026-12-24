@@ -10,6 +10,7 @@
 // defect atan_core.h: {0x1.921fb54442d18p+1, 0x1.1a62633145c07p-53} => {0x1.921fb54442d18p+1, 0x1.1a62633145c07p-54}
 // defect atan_core.h: (2 * steep + left) & => (2 * steep) &
 // defect atan_core.h: hi = steep == left => hi = steep != left
+// undefined atan_core.h [out of bounds for type 'const double[129][2]']: j < 128 ? j : 128 => j + 1
 #include "kernels/math64/acos.h"
 
 #define FUNCTION acos

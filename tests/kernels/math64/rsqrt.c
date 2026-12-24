@@ -7,6 +7,7 @@
 // defect: 1558 - => 1557 -
 // defect wide.h: (u & 0x000fffffffffffff) => (u & 0x0007ffffffffffff)
 // defect wide.h: clzll(u) - 11 => clzll(u) - 10
+// undefined [passing zero to __builtin_clz()]: if (u - 1 >= 0x7fefffffffffffff) return 1.0 / sqrt(x); => 
 /* 1/sqrt(x): MPFR on edges, random words, squares, and numbers next to 1/t^2 for a midpoint t. */
 #include "tests/kernels/math64/check.h"
 #include "kernels/math64/rsqrt.h"

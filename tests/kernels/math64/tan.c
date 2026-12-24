@@ -11,6 +11,7 @@
 // defect tan_side.h: if (flip != 0) => if (flip == 0)
 // defect trig_reduce.h: (uint64_t)b ^ flip => (uint64_t)b
 // defect trig_reduce.h: v.lo + z => z
+// undefined [out of bounds]: if (u < 0x3e40000000000000) return x; => 
 /* tan: MPFR on edges, random words, inputs near a midpoint, and inputs near a multiple of pi/2. */
 #include "tests/kernels/math64/trig.h"
 #include "kernels/math64/tan.h"

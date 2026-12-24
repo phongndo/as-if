@@ -10,6 +10,7 @@
 // defect wide.h: 52 - s => 51 - s
 // defect: y.lo + d => y.lo - d
 // defect: u - 1 >= 0x7fefffffffffffff => u - 1 > 0x7fefffffffffffff
+// undefined [passing zero to __builtin_clz()]: u - 1 >= 0x7fefffffffffffff => u > 0x7ff0000000000000
 /* log against MPFR. */
 #include "tests/kernels/math64/log_cases.h"
 #include "kernels/math64/log.h"

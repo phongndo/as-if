@@ -10,6 +10,7 @@
 // defect tan_core.h: -x, -y, 256 - j => -x, y, 256 - j
 // defect tan_core.h: 65) => 90)
 // defect tan_side.h: asif_m64_shr(t, n, s) => asif_m64_shr(t, n, s + 1)
+// undefined trig_turn.h [outside the range of representable values]: if (y >= 0x1p53) return (asif_m64_turn){0.0, 0}; => 
 /* tanpi: MPFR on edges, random words, inputs near a midpoint of the result, and exact cases. */
 #include "tests/kernels/math64/trig.h"
 #include "kernels/math64/tanpi.h"

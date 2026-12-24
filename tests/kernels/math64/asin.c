@@ -10,6 +10,7 @@
 // defect atan_core.h: s.lo - p.lo => s.lo + p.lo
 // defect atan_core.h: s.hi, s.lo - p.lo => s.hi, s.lo
 // defect atan_core.h: x.hi < y.hi => 2.0 * x.hi < y.hi
+// undefined atan_core.h [out of bounds for type 'const double[129][2]']: j < 128 ? j : 128 => j + 1
 #include "kernels/math64/asin.h"
 
 #define FUNCTION asin

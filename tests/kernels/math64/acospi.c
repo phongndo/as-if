@@ -7,6 +7,7 @@
 // defect: 0x40000000000000 - (z.m >> 10) => z.m >> 10
 // defect: {v, 0.0}, left) => {v, 0.0}, 0)
 // defect atan_core.h: PI_HI 0x1.45f306dc9c883p-2 => PI_HI 0x1.45f306dc9c882p-2
+// undefined atan_core.h [out of bounds for type 'const double[129][2]']: j < 128 ? j : 128 => j + 1
 #include "kernels/math64/acospi.h"
 
 #define FUNCTION acospi

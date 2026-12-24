@@ -10,6 +10,7 @@
 // defect trig_reduce.h: return c + side => return c + (side | 1)
 // defect trig_core.h: fma(sh, a, => fma(0.0 * sh, a,
 // defect trig_core.h: p.hi * 0x1p-66 => p.hi * 0x1p-90
+// undefined [out of bounds]: if (u < 0x3e40000000000000) return 1.0; => 
 /* cos: MPFR on edges, random words, inputs near a midpoint, and inputs near a multiple of pi/2. */
 #define FUNCTION cos
 #define COSINE 1
