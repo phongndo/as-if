@@ -7,5 +7,6 @@ import AsIfReal.Machine.Hypot
 import AsIfReal.Machine.Places
 import AsIfReal.Machine.Rsqrt
 import AsIfReal.Machine.Unary
+import AsIfReal.Machine.LambertW0f
 
 /-! From the bytes of compiled functions to real numbers. -/

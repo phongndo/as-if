@@ -7,8 +7,8 @@ import AsIf.MathCore.Reduce
 
 The code of x86-64 selects `pi cot(pi r)` or its negative with `vblendvps`. For a NaN the selected
 word would have another sign than the word of the C source. `picot` excludes a NaN. Here `r` is `x -
-rintf x`, whose absolute value is in `[2^-26, 1/2]`. The kernel evaluates intervals, one for each
-power of two below `1/128`, then steps of `1/64` up to `1/4` and of `1/16` up to `1/2`.
+rintf x`, whose absolute value is in `[2^-26, 1/2]`. The kernel evaluates 14 intervals, five below
+`1/128`, five up to `1/4` and four up to `1/2`.
 -/
 
 namespace AsIf.Machine.Math32.DigammaCall
@@ -156,17 +156,24 @@ theorem half_sound (h : half a b = true) (h0 : a ≤ r.toNat) (h1 : r.toNat ≤ 
     (cosine (rintf (fmul (asif_df_mul_f piDf (fsub 0x3f000000#32 r)).hi 0x41a2f983#32)))
   exact cot_sound s.2 s.1 h
 
-/-- Below `1/128`: one interval for each power of two from `2^-26` on. -/
-def powers : List Nat := (List.range 19).map fun i => 0x32ffffff + 0x800000 * i
+/-- Below `1/128`: intervals of four powers of two, from `2^-26` on. -/
+def powers : List Nat := [0x347fffff, 0x367fffff, 0x387fffff, 0x3a7fffff, 0x3bffffff]
+
+/-- Up to `1/4`: one interval for each power of two. -/
+def octaves : List Nat := [0x3c7fffff, 0x3cffffff, 0x3d7fffff, 0x3dffffff, 0x3e800000]
+
+theorem powers_number : sweep quarter 0x32800000 powers = true := by decide +kernel
+theorem octaves_number : sweep quarter 0x3c000000 octaves = true := by decide +kernel
+theorem wide_number : sweep half 0x3e800001 wide = true := by decide +kernel
 
 theorem quarter_number (h : Span.Is r [(0x32800000, 0x3e800000)]) :
     isNaN32 (asif_df_mul piDf (asif_df_div (asif_mc_sincos_reduced (asif_df_mul_f piDf r)).2
       (asif_mc_sincos_reduced (asif_df_mul_f piDf r)).1)).hi = false := by
   have g := is_one.mp h
   rcases Nat.lt_or_ge r.toNat 0x3c000000 with s | s
-  · exact sweep_sound (fun _ _ => quarter_sound) powers 0x32800000 (by decide +kernel) g.1
+  · exact sweep_sound (fun _ _ => quarter_sound) powers 0x32800000 powers_number g.1
       (Nat.lt_of_lt_of_le s (by decide +kernel))
-  · exact sweep_sound (fun _ _ => quarter_sound) steps 0x3c000000 (by decide +kernel) s
+  · exact sweep_sound (fun _ _ => quarter_sound) octaves 0x3c000000 octaves_number s
       (Nat.lt_of_le_of_lt g.2 (by decide +kernel))
 
 theorem half_number (h : Span.Is r [(0x3e800001, 0x3f000000)]) :
@@ -175,7 +182,7 @@ theorem half_number (h : Span.Is r [(0x3e800001, 0x3f000000)]) :
       (asif_mc_sincos_reduced (asif_df_mul_f piDf (fsub 0x3f000000#32 r))).2)).hi = false := by
   have g := is_one.mp h
   rcases Nat.lt_or_ge r.toNat 0x3f000000 with s | s
-  · exact sweep_sound (fun _ _ => half_sound) wide 0x3e800001 (by decide +kernel) g.1
+  · exact sweep_sound (fun _ _ => half_sound) wide 0x3e800001 wide_number g.1
       (Nat.lt_of_lt_of_le s (by decide +kernel))
   · rw [show r = 0x3f000000#32 from BitVec.eq_of_toNat_eq (Nat.le_antisymm g.2 s)]
     decide +kernel

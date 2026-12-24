@@ -251,31 +251,31 @@ each function in the two files `Calls32.lean`. A program that includes the heade
 because the compiler puts these functions into their callers. No theorem here is about that code.
 
 [Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are
-proved for 93 public functions with one result and for `sincosf`, on both machines. The 93 are
+proved for 96 public functions with one result and for `sincosf`, on both machines. The 96 are
 `expf`, `exp2f`, `exp10f`, `expm1f`, `exp2m1f`, `exp10m1f`, `logf`, `log2f`, `log10f`, `log1pf`,
 `log2p1f`, `log10p1f`, `sinf`, `cosf`, `tanf`, `sinpif`, `cospif`, `tanpif`, `asinf`, `acosf`,
 `atanf`, `asinpif`, `acospif`, `atanpif`, `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `atanhf`,
 `erfinvf`, `cbrtf`, `rsqrtf`, `rcbrtf`, `sigmoidf`, `siluf`, `geluf`, `gelu_tanhf`, `softplusf`,
-`logsigmoidf`, `mishf`, `softsignf`, `eluf`, `seluf`, `erff`, `erfcf`, `erfcxf`, `logndtrf`,
-`logerfcf`, `logitf`, `normcdfinvf`, `cloglogf`, `invcloglogf`, `erfcinvf`, `tgammaf`, `lgammaf`,
-`digammaf`, `trigammaf`, `i0f`, `i1f`, `i0ef`, `k0f`, `k1f`, `k0ef`, `k1ef`, `e1f`, `e1ef`,
-`log1mexpf`, `invsoftplusf`, `dawsnf`, `sincf`, `exprelf`, `log1p_div_xf`, `tanh_over_xf`,
-`atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`, `tanh_derivf`, `coshm1f`, `logcoshf`, `sechf`,
-`exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`, `norm_pdf_f`, `log_norm_pdf_f`,
-`cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`, `laplace_cdff` and `gumbel_cdff`. `Spec32.X86` and
-`Spec32.Arm64` in [Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem
-means: for every word in the low half of the argument register the function returns, wherever the
-image is loaded, and the low half of the result register is right as
-[Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says. The upper bits of the argument are
-arbitrary, and nothing is said about the upper bits of the result. The sign and the payload of a NaN
-result are left open. `sincosf` writes its two results to memory. `Sincos32` in the same file says
-that each is right, if the two places can be read and written and are apart from the program and the
-stack frame. If they overlap, only the cosine is right. No function here calls the C library, so
-there is no assumption about it. [Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for
-each of them that there are states to which the theorem applies, for every argument word. The other
-7 public functions have no final theorem yet: `normcdff`, `j0f`, `j1f`, `y0f`, `y1f`, `i1ef` and
-`lambert_w0f`. No test in this repository changes the binary32 bytes yet; the one for the binary64
-images is [above](#changed-bytes).
+`logsigmoidf`, `mishf`, `softsignf`, `eluf`, `seluf`, `erff`, `erfcf`, `erfcxf`, `normcdff`,
+`logndtrf`, `logerfcf`, `logitf`, `normcdfinvf`, `cloglogf`, `invcloglogf`, `erfcinvf`, `tgammaf`,
+`lgammaf`, `digammaf`, `trigammaf`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`, `k0ef`, `k1ef`,
+`e1f`, `e1ef`, `log1mexpf`, `invsoftplusf`, `lambert_w0f`, `dawsnf`, `sincf`, `exprelf`,
+`log1p_div_xf`, `tanh_over_xf`, `atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`, `tanh_derivf`,
+`coshm1f`, `logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`,
+`norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`, `laplace_cdff` and
+`gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
+[Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word
+in the low half of the argument register the function returns, wherever the image is loaded, and the
+low half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean)
+says. The upper bits of the argument are arbitrary, and nothing is said about the upper bits of the
+result. The sign and the payload of a NaN result are left open. `sincosf` writes its two results to
+memory. `Sincos32` in the same file says that each is right, if the two places can be read and
+written and are apart from the program and the stack frame. If they overlap, only the cosine is
+right. No function here calls the C library, so there is no assumption about it.
+[Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
+states to which the theorem applies, for every argument word. The other 4 public functions have no
+final theorem yet: `j0f`, `j1f`, `y0f` and `y1f`. No test in this repository changes the binary32
+bytes yet; the one for the binary64 images is [above](#changed-bytes).
 
 #### How a proof is made
 
@@ -317,7 +317,9 @@ with the definition. On the way it keeps the set of values that each word can ha
 | `TrigBessel`, `TrigPayne`, `TrigRange`, `TrigWord` | The reduction of the argument of the circular functions |
 | `Erf`, `Erfinv` | The error function and its inverses |
 | `Reflect`, `SineRange` | The distance to the nearest integer in the reflection formulas, and that the sine there is not zero |
-| `AtanRecip`, `Bessel`, `BesselUp`, `Dawsn`, `DawsnRange`, `DigammaCall`, `E1e`, `ExpRels`, `GammaCall`, `GammaMask`, `Lgamma`, `LgammaCall`, `LogerfcFacts`, `LogitFacts`, `Tgamma`, `TgammaCall`, `TrigMask`, `Trigamma` | Rules for one or two functions each |
+| `AtanRecip`, `Bessel`, `BesselUp`, `Dawsn`, `DawsnRange`, `DigammaCall`, `E1e`, `ExpRels`, `GammaCall`, `GammaMask`, `Lambert`, `Lgamma`, `LgammaCall`, `LogerfcFacts`, `LogitFacts`, `Normcdf`, `Tgamma`, `TgammaCall`, `TrigMask`, `Trigamma` | Rules for one or two functions each |
+| `BesselRange` | The result of `i1ef` without its sign is not a NaN, for each argument behind the table |
+| `BesselCuts` | The definitions of `y0f`, `y1f` and `i1ef`, split behind the table of hard cases and behind the quadrant of the phase |
 | `Scale`, `ScaleTail` | `asif_mc_scale_df_pow2`, whose two files are written by hand |
 
 `asif_bessel_payne_hanek` has a loop that tests the same condition in each round.
@@ -325,6 +327,11 @@ with the definition. On the way it keeps the set of values that each word can ha
 the same value in different ways, and `prune_wp` shows that the rest is enough. It takes the facts
 about values from [Strip.lean](../AsIf/Machine/Strip.lean). The pass `strip` of that file removes
 conditions that follow from ranges, and no proof uses it yet.
+
+For `lambert_w0f` the step from the bytes to the definition needs that the iterates of its loop are
+small enough for the conversion to an integer. This is about the definition only. The error bounds
+of the iteration give it, so it is proved in
+[LambertW0f.lean](../real/AsIfReal/Machine/LambertW0f.lean) and not in `AsIf`.
 
 The intervals are needed because the machines and the definition differ for a NaN. A sum, a product
 or a fused operation gives one fixed NaN in the definition and one of many on a machine. So wherever

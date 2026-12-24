@@ -134,6 +134,8 @@ theorem erfcf_x86 : Met86 Spec32.erfcf X86.Calls32.as_if_erfcf_cr :=
   x86 Machine.erfcf_x86 rfl (by decide)
 theorem erfcxf_x86 : Met86 Spec32.erfcxf X86.Calls32.as_if_erfcxf_cr :=
   x86 Machine.erfcxf_x86 rfl (by decide)
+theorem normcdff_x86 : Met86 Spec32.normcdff X86.Calls32.as_if_normcdff_cr :=
+  x86 Machine.normcdff_x86 rfl (by decide)
 theorem logndtrf_x86 : Met86 Spec32.logndtrf X86.Calls32.as_if_logndtrf_cr :=
   x86 Machine.logndtrf_x86 rfl (by decide)
 theorem logerfcf_x86 : Met86 Spec32.logerfcf X86.Calls32.as_if_logerfcf_cr :=
@@ -162,6 +164,8 @@ theorem i1f_x86 : Met86 Spec32.i1f X86.Calls32.as_if_i1f_cr :=
   x86 Machine.i1f_x86 rfl (by decide)
 theorem i0ef_x86 : Met86 Spec32.i0ef X86.Calls32.as_if_i0ef_cr :=
   x86 Machine.i0ef_x86 rfl (by decide)
+theorem i1ef_x86 : Met86 Spec32.i1ef X86.Calls32.as_if_i1ef_cr :=
+  x86 Machine.i1ef_x86 rfl (by decide)
 theorem k0f_x86 : Met86 Spec32.k0f X86.Calls32.as_if_k0f_cr :=
   x86 Machine.k0f_x86 rfl (by decide)
 theorem k1f_x86 : Met86 Spec32.k1f X86.Calls32.as_if_k1f_cr :=
@@ -178,6 +182,8 @@ theorem log1mexpf_x86 : Met86 Spec32.log1mexpf X86.Calls32.as_if_log1mexpf_cr :=
   x86 Machine.log1mexpf_x86 rfl (by decide)
 theorem invsoftplusf_x86 : Met86 Spec32.invsoftplusf X86.Calls32.as_if_invsoftplusf_cr :=
   x86 Machine.invsoftplusf_x86 rfl (by decide)
+theorem lambert_w0f_x86 : Met86 Spec32.lambert_w0f X86.Calls32.as_if_lambert_w0f_cr :=
+  x86 Machine.lambert_w0f_x86 rfl (by decide)
 theorem dawsnf_x86 : Met86 Spec32.dawsnf X86.Calls32.as_if_dawsnf_cr :=
   x86 Machine.dawsnf_x86 rfl (by decide)
 theorem sincf_x86 : Met86 Spec32.sincf X86.Calls32.as_if_sincf_cr :=
@@ -320,6 +326,8 @@ theorem erfcf_arm64 : MetArm Spec32.erfcf AArch64.Calls32.as_if_erfcf_cr :=
   arm64 Machine.erfcf_arm64 rfl (by decide)
 theorem erfcxf_arm64 : MetArm Spec32.erfcxf AArch64.Calls32.as_if_erfcxf_cr :=
   arm64 Machine.erfcxf_arm64 rfl (by decide)
+theorem normcdff_arm64 : MetArm Spec32.normcdff AArch64.Calls32.as_if_normcdff_cr :=
+  arm64 Machine.normcdff_arm64 rfl (by decide)
 theorem logndtrf_arm64 : MetArm Spec32.logndtrf AArch64.Calls32.as_if_logndtrf_cr :=
   arm64 Machine.logndtrf_arm64 rfl (by decide)
 theorem logerfcf_arm64 : MetArm Spec32.logerfcf AArch64.Calls32.as_if_logerfcf_cr :=
@@ -348,6 +356,8 @@ theorem i1f_arm64 : MetArm Spec32.i1f AArch64.Calls32.as_if_i1f_cr :=
   arm64 Machine.i1f_arm64 rfl (by decide)
 theorem i0ef_arm64 : MetArm Spec32.i0ef AArch64.Calls32.as_if_i0ef_cr :=
   arm64 Machine.i0ef_arm64 rfl (by decide)
+theorem i1ef_arm64 : MetArm Spec32.i1ef AArch64.Calls32.as_if_i1ef_cr :=
+  arm64 Machine.i1ef_arm64 rfl (by decide)
 theorem k0f_arm64 : MetArm Spec32.k0f AArch64.Calls32.as_if_k0f_cr :=
   arm64 Machine.k0f_arm64 rfl (by decide)
 theorem k1f_arm64 : MetArm Spec32.k1f AArch64.Calls32.as_if_k1f_cr :=
@@ -364,6 +374,8 @@ theorem log1mexpf_arm64 : MetArm Spec32.log1mexpf AArch64.Calls32.as_if_log1mexp
   arm64 Machine.log1mexpf_arm64 rfl (by decide)
 theorem invsoftplusf_arm64 : MetArm Spec32.invsoftplusf AArch64.Calls32.as_if_invsoftplusf_cr :=
   arm64 Machine.invsoftplusf_arm64 rfl (by decide)
+theorem lambert_w0f_arm64 : MetArm Spec32.lambert_w0f AArch64.Calls32.as_if_lambert_w0f_cr :=
+  arm64 Machine.lambert_w0f_arm64 rfl (by decide)
 theorem dawsnf_arm64 : MetArm Spec32.dawsnf AArch64.Calls32.as_if_dawsnf_cr :=
   arm64 Machine.dawsnf_arm64 rfl (by decide)
 theorem sincf_arm64 : MetArm Spec32.sincf AArch64.Calls32.as_if_sincf_cr :=

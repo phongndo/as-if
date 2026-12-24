@@ -55,6 +55,7 @@ import AsIf.AArch64.Math32.GumbelCdff
 import AsIf.AArch64.Math32.Hypot1f
 import AsIf.AArch64.Math32.I0ef
 import AsIf.AArch64.Math32.I0f
+import AsIf.AArch64.Math32.I1ef
 import AsIf.AArch64.Math32.I1f
 import AsIf.AArch64.Math32.Invcloglogf
 import AsIf.AArch64.Math32.Invsoftplusf
@@ -97,6 +98,7 @@ import AsIf.AArch64.Math32.McTrigReduce
 import AsIf.AArch64.Math32.McTrigammaTail
 import AsIf.AArch64.Math32.Mishf
 import AsIf.AArch64.Math32.NormPdfF
+import AsIf.AArch64.Math32.Normcdff
 import AsIf.AArch64.Math32.Normcdfinvf
 import AsIf.AArch64.Math32.Rcbrtf
 import AsIf.AArch64.Math32.Rsqrt1pf
@@ -188,6 +190,7 @@ import AsIf.X86.Math32.GumbelCdff
 import AsIf.X86.Math32.Hypot1f
 import AsIf.X86.Math32.I0ef
 import AsIf.X86.Math32.I0f
+import AsIf.X86.Math32.I1ef
 import AsIf.X86.Math32.I1f
 import AsIf.X86.Math32.Invcloglogf
 import AsIf.X86.Math32.Invsoftplusf
@@ -230,6 +233,7 @@ import AsIf.X86.Math32.McTrigReduce
 import AsIf.X86.Math32.McTrigammaTail
 import AsIf.X86.Math32.Mishf
 import AsIf.X86.Math32.NormPdfF
+import AsIf.X86.Math32.Normcdff
 import AsIf.X86.Math32.Normcdfinvf
 import AsIf.X86.Math32.Rcbrtf
 import AsIf.X86.Math32.Rsqrt1pf
@@ -264,6 +268,7 @@ import AsIf.X86.Math32.Tgammaf
 import AsIf.X86.Math32.TrigammaGe1Df
 import AsIf.X86.Math32.TrigammaPosDf
 import AsIf.X86.Math32.Trigammaf
+import AsIfReal.Machine.LambertW0f
 import AsIfReal.Machine.Unary32
 
 /-!
@@ -590,6 +595,12 @@ theorem as_if_erfcxf_cr {E Ab} : X64.Fn32 E Ab (C.as_if_erfcxf_cr X86.Calls32.as
     asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
     (every_cons asif_mc_rto_add3 (every_cons asif_exp_df_scaled_regs every_nil))))))))
 
+theorem as_if_normcdff_cr {E Ab} : X64.Fn32 E Ab (C.as_if_normcdff_cr
+    X86.Calls32.as_if_normcdff_cr) :=
+  X86.Machine32.as_if_normcdff_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
+    asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
+    (every_cons asif_mc_rto_add3 (every_cons asif_exp_df_scaled_regs every_nil))))))))
+
 theorem asif_lgamma_log_df_pos {E Ab} : X64.Fn32 E Ab (C.asif_lgamma_log_df_pos
     Math32.logCallX64) :=
   X86.Machine32.asif_lgamma_log_df_pos.fn (every_cons asif_df_add (every_cons asif_df_add_f
@@ -743,6 +754,12 @@ theorem as_if_i0ef_cr {E Ab} : X64.Fn32 E Ab (C.as_if_i0ef_cr X86.Calls32.as_if_
     asif_exp_df_scaled_regs (every_cons asif_bessel_inv_sqrt_norm (every_cons asif_df_add
     every_nil))))))))
 
+theorem as_if_i1ef_cr {E Ab} : X64.Fn32 E Ab (C.as_if_i1ef_cr X86.Calls32.as_if_i1ef_cr) :=
+  X86.Machine32.as_if_i1ef_cr.fn (every_cons asif_df_add_f (every_cons asif_df_mul (every_cons
+    asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2 (every_cons
+    asif_exp_df_scaled_regs (every_cons asif_bessel_inv_sqrt_norm (every_cons asif_df_add
+    every_nil))))))))
+
 theorem as_if_k0f_cr {E Ab} : X64.Fn32 E Ab (C.as_if_k0f_cr X86.Calls32.as_if_k0f_cr) :=
   X86.Machine32.as_if_k0f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
     asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
@@ -799,6 +816,12 @@ theorem as_if_invsoftplusf_cr {E Ab} : X64.Fn32 E Ab (C.as_if_invsoftplusf_cr
   X86.Machine32.as_if_invsoftplusf_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f
     (every_cons asif_df_mul_f (every_cons asif_exp_df_scaled_regs (every_cons asif_lgamma_log_df_pos
     (every_cons asif_lgamma_log1p_df every_nil))))))
+
+theorem as_if_lambert_w0f_cr {E Ab} : X64.Fn32 E Ab (C.as_if_lambert_w0f_cr
+    X86.Calls32.as_if_lambert_w0f_cr) :=
+  LambertW0f.x64 (every_cons asif_df_add (every_cons asif_df_add_f (every_cons asif_df_mul
+    (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_exp_df_scaled_regs
+    (every_cons as_if_logf_cr (every_cons as_if_rsqrtf_cr every_nil))))))))
 
 theorem asif_mc_dawson_tail {E Ab} : X64.Fn32 E Ab (C.asif_mc_dawson_tail
     X86.Calls32.asif_mc_dawson_tail) :=
@@ -1081,6 +1104,9 @@ theorem erfcf_x86 : Spec32.erfcf.X86 X86.Calls32.as_if_erfcf_cr :=
 theorem erfcxf_x86 : Spec32.erfcxf.X86 X86.Calls32.as_if_erfcxf_cr :=
   Spec32.x86 Spec32.erfcxf_holds rfl rfl Code32.X86.as_if_erfcxf_cr
 
+theorem normcdff_x86 : Spec32.normcdff.X86 X86.Calls32.as_if_normcdff_cr :=
+  Spec32.x86 Spec32.normcdff_holds rfl rfl Code32.X86.as_if_normcdff_cr
+
 theorem logndtrf_x86 : Spec32.logndtrf.X86 X86.Calls32.as_if_logndtrf_cr :=
   Spec32.x86 Spec32.logndtrf_holds rfl rfl Code32.X86.as_if_logndtrf_cr
 
@@ -1123,6 +1149,9 @@ theorem i1f_x86 : Spec32.i1f.X86 X86.Calls32.as_if_i1f_cr :=
 theorem i0ef_x86 : Spec32.i0ef.X86 X86.Calls32.as_if_i0ef_cr :=
   Spec32.x86 Spec32.i0ef_holds rfl rfl Code32.X86.as_if_i0ef_cr
 
+theorem i1ef_x86 : Spec32.i1ef.X86 X86.Calls32.as_if_i1ef_cr :=
+  Spec32.x86 Spec32.i1ef_holds rfl rfl Code32.X86.as_if_i1ef_cr
+
 theorem k0f_x86 : Spec32.k0f.X86 X86.Calls32.as_if_k0f_cr :=
   Spec32.x86 Spec32.k0f_holds rfl rfl Code32.X86.as_if_k0f_cr
 
@@ -1146,6 +1175,9 @@ theorem log1mexpf_x86 : Spec32.log1mexpf.X86 X86.Calls32.as_if_log1mexpf_cr :=
 
 theorem invsoftplusf_x86 : Spec32.invsoftplusf.X86 X86.Calls32.as_if_invsoftplusf_cr :=
   Spec32.x86 Spec32.invsoftplusf_holds rfl rfl Code32.X86.as_if_invsoftplusf_cr
+
+theorem lambert_w0f_x86 : Spec32.lambert_w0f.X86 X86.Calls32.as_if_lambert_w0f_cr :=
+  Spec32.x86 Spec32.lambert_w0f_holds rfl rfl Code32.X86.as_if_lambert_w0f_cr
 
 theorem dawsnf_x86 : Spec32.dawsnf.X86 X86.Calls32.as_if_dawsnf_cr :=
   Spec32.x86 Spec32.dawsnf_holds rfl rfl Code32.X86.as_if_dawsnf_cr
@@ -1558,6 +1590,13 @@ theorem as_if_erfcxf_cr {E Ab} : A64.Fn32 E Ab (C.as_if_erfcxf_cr
     asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
     (every_cons asif_mc_rto_add3 (every_cons asif_exp_df_scaled_regs every_nil))))))))
 
+theorem as_if_normcdff_cr {E Ab} : A64.Fn32 E Ab (C.as_if_normcdff_cr
+    AArch64.Calls32.as_if_normcdff_cr) :=
+  AArch64.Machine32.as_if_normcdff_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f
+    (every_cons asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons
+    asif_mc_scale_df_pow2 (every_cons asif_mc_rto_add3 (every_cons asif_exp_df_scaled_regs
+    every_nil))))))))
+
 theorem asif_lgamma_log_df_pos {E Ab} : A64.Fn32 E Ab (C.asif_lgamma_log_df_pos
     Math32.logCallA64) :=
   AArch64.Machine32.asif_lgamma_log_df_pos.fn (every_cons asif_df_add (every_cons asif_df_add_f
@@ -1716,6 +1755,12 @@ theorem as_if_i0ef_cr {E Ab} : A64.Fn32 E Ab (C.as_if_i0ef_cr AArch64.Calls32.as
     asif_exp_df_scaled_regs (every_cons asif_bessel_inv_sqrt_norm (every_cons asif_df_add
     every_nil))))))))
 
+theorem as_if_i1ef_cr {E Ab} : A64.Fn32 E Ab (C.as_if_i1ef_cr AArch64.Calls32.as_if_i1ef_cr) :=
+  AArch64.Machine32.as_if_i1ef_cr.fn (every_cons asif_df_add_f (every_cons asif_df_mul (every_cons
+    asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2 (every_cons
+    asif_exp_df_scaled_regs (every_cons asif_bessel_inv_sqrt_norm (every_cons asif_df_add
+    every_nil))))))))
+
 theorem as_if_k0f_cr {E Ab} : A64.Fn32 E Ab (C.as_if_k0f_cr AArch64.Calls32.as_if_k0f_cr) :=
   AArch64.Machine32.as_if_k0f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
     asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
@@ -1773,6 +1818,12 @@ theorem as_if_invsoftplusf_cr {E Ab} : A64.Fn32 E Ab (C.as_if_invsoftplusf_cr
   AArch64.Machine32.as_if_invsoftplusf_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f
     (every_cons asif_df_mul_f (every_cons asif_exp_df_scaled_regs (every_cons asif_lgamma_log_df_pos
     (every_cons asif_lgamma_log1p_df every_nil))))))
+
+theorem as_if_lambert_w0f_cr {E Ab} : A64.Fn32 E Ab (C.as_if_lambert_w0f_cr
+    AArch64.Calls32.as_if_lambert_w0f_cr) :=
+  LambertW0f.a64 (every_cons asif_df_add (every_cons asif_df_add_f (every_cons asif_df_mul
+    (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_exp_df_scaled_regs
+    (every_cons as_if_logf_cr (every_cons as_if_rsqrtf_cr every_nil))))))))
 
 theorem asif_mc_dawson_tail {E Ab} : A64.Fn32 E Ab (C.asif_mc_dawson_tail
     AArch64.Calls32.asif_mc_dawson_tail) :=
@@ -2061,6 +2112,9 @@ theorem erfcf_arm64 : Spec32.erfcf.Arm64 AArch64.Calls32.as_if_erfcf_cr :=
 theorem erfcxf_arm64 : Spec32.erfcxf.Arm64 AArch64.Calls32.as_if_erfcxf_cr :=
   Spec32.arm64 Spec32.erfcxf_holds rfl rfl Code32.AArch64.as_if_erfcxf_cr
 
+theorem normcdff_arm64 : Spec32.normcdff.Arm64 AArch64.Calls32.as_if_normcdff_cr :=
+  Spec32.arm64 Spec32.normcdff_holds rfl rfl Code32.AArch64.as_if_normcdff_cr
+
 theorem logndtrf_arm64 : Spec32.logndtrf.Arm64 AArch64.Calls32.as_if_logndtrf_cr :=
   Spec32.arm64 Spec32.logndtrf_holds rfl rfl Code32.AArch64.as_if_logndtrf_cr
 
@@ -2103,6 +2157,9 @@ theorem i1f_arm64 : Spec32.i1f.Arm64 AArch64.Calls32.as_if_i1f_cr :=
 theorem i0ef_arm64 : Spec32.i0ef.Arm64 AArch64.Calls32.as_if_i0ef_cr :=
   Spec32.arm64 Spec32.i0ef_holds rfl rfl Code32.AArch64.as_if_i0ef_cr
 
+theorem i1ef_arm64 : Spec32.i1ef.Arm64 AArch64.Calls32.as_if_i1ef_cr :=
+  Spec32.arm64 Spec32.i1ef_holds rfl rfl Code32.AArch64.as_if_i1ef_cr
+
 theorem k0f_arm64 : Spec32.k0f.Arm64 AArch64.Calls32.as_if_k0f_cr :=
   Spec32.arm64 Spec32.k0f_holds rfl rfl Code32.AArch64.as_if_k0f_cr
 
@@ -2126,6 +2183,9 @@ theorem log1mexpf_arm64 : Spec32.log1mexpf.Arm64 AArch64.Calls32.as_if_log1mexpf
 
 theorem invsoftplusf_arm64 : Spec32.invsoftplusf.Arm64 AArch64.Calls32.as_if_invsoftplusf_cr :=
   Spec32.arm64 Spec32.invsoftplusf_holds rfl rfl Code32.AArch64.as_if_invsoftplusf_cr
+
+theorem lambert_w0f_arm64 : Spec32.lambert_w0f.Arm64 AArch64.Calls32.as_if_lambert_w0f_cr :=
+  Spec32.arm64 Spec32.lambert_w0f_holds rfl rfl Code32.AArch64.as_if_lambert_w0f_cr
 
 theorem dawsnf_arm64 : Spec32.dawsnf.Arm64 AArch64.Calls32.as_if_dawsnf_cr :=
   Spec32.arm64 Spec32.dawsnf_holds rfl rfl Code32.AArch64.as_if_dawsnf_cr
