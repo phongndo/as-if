@@ -153,10 +153,10 @@ The runs of 2026-12-24, each with its report:
 
 | Device | What ran | Edges | Hard cases | Random | Wrong | Open |
 | --- | --- | --- | --- | --- | --- | --- |
-| TPU v5e | [31 operations](../tests/oracle/evidence/tpu-hlo-parts-v5e1.json) `soft_…` and `soft32_…` | 3,763,074 | | 146,800,640 | 0 | 7,027 |
-| TPU v5e | [94 functions](../tests/oracle/evidence/tpu-hlo-functions-v5e1.json): the 38 of `kernels/math64` with their fast paths, and 56 of one binary32 | 2,291,880 | 11,442,285 | 788,529,152 | 0 | 754,996 |
+| TPU v5e | [31 operations](../tests/oracle/evidence/tpu-hlo-parts-v5e1.json) `soft_…` and `soft32_…` | 3,763,074 |  | 146,800,640 | 0 | 7,027 |
+| TPU v5e | [138 functions](../tests/oracle/evidence/tpu-hlo-functions-v5e1.json): the 38 of `kernels/math64`, one of the six slow paths, and 99 of the 100 of one binary32 | 2,308,786 | 11,600,094 | 1,150,287,872 | 0 | 754,996 |
 | CPU backend | [44 functions](../tests/oracle/evidence/tpu-hlo-math64-cpu.json) of `math64.mlir`, with the six slow paths | 2,272,740 | 12,575,980 | 11,534,336 | 0 | 734,186 |
-| CPU backend | [100 functions](../tests/oracle/evidence/tpu-hlo-math32-cpu.json) of `math32.mlir` | 38,400 | | 26,214,400 | 0 | 0 |
+| CPU backend | [100 functions](../tests/oracle/evidence/tpu-hlo-math32-cpu.json) of `math32.mlir` | 38,400 |  | 26,214,400 | 0 | 0 |
 
 The open lanes of the operations are conversions to an integer that does not hold the number.
 
@@ -164,15 +164,21 @@ An open lane is not an error and not a pass. On random inputs at most 1 lane in 
 `log1p`. On the hard cases it is up to 28%, for `tanh`, because these inputs are chosen to defeat a
 fast path.
 
-**The record of the TPU is not complete.** 50 of the 144 functions have no row in it: 44 of one
-binary32, which are the larger ones, and the slow paths of `exp`, `exp2`, `exp10`, `log`, `log2` and
-`log10` with `fuel = 1`. The report names them. It also has no run on all 2³² words of a binary32
-argument. These runs follow, and until then this page claims nothing about them on a TPU. The slow
-path of `exp2` was started and stopped after 10 minutes without a result.
+**What did not run on a TPU:** `lgammaf` and the slow path (`fuel = 1`) of `exp`, `exp10`, `log`,
+`log10`, `log2`. Nothing is claimed about these on a TPU. XLA needs 11 minutes to compile a slow
+path for the TPU.
+
+**All inputs.** 23 functions of one binary32 also [ran on the
+TPU](../tests/oracle/evidence/tpu-hlo-exhaustive-v5e1.json) with all 2³² words of the argument, and
+no result was wrong: `hypot1f`, `cbrtf`, `log_norm_pdf_f`, `cauchy_pdff`, `rsqrtf`, `softsignf`,
+`lorentz_gammaf`, `rcbrtf`, `exp2f`, `exp10f`, `expf`, `exp_neg_sqf`, `sqrt1pm1f`, `laplace_cdff`,
+`norm_pdf_f`, `log2f`, `rsqrt1pf`, `log10f`, `sechf`, `sigmoid_derivf`, `tanh_derivf`,
+`gumbel_cdff`, `cospif`. These sweeps took 35 to 162 seconds each. The other 77 functions, most of
+them larger, had no sweep.
 
 **Planted changes.** The same test runs again with one bit of one constant of the text changed, up
 to 30 times, until a result differs. On the TPU this was done for the 31 operations and for the 38
-of the 94 functions that have at most 20,000 operations, because compiling a large function again
+of the 138 functions that have at most 20,000 operations, because compiling a large function again
 takes minutes. On the CPU backend it was done for all 144 functions. In every case a change was
 seen. An earlier session, which is not in the reports, tried only 12 changes and saw none of them in
 `hypot`, where a wrong first guess corrects itself. One changed bit that shows does not mean that
@@ -185,7 +191,7 @@ it.
 
 ## Limits
 
-- All inputs are samples, also for the functions of one binary32.
+- The inputs are samples, except for the 23 functions with a full sweep on the TPU.
 - One generation of TPU ran, a v5e with one chip. A v6e was asked for twice. The first request timed
   out, and the second was refused while the v5e was in use. Another generation, compiler or flag
   needs another run.

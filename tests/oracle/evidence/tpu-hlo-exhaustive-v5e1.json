@@ -1,0 +1,75 @@
+{
+ "environment": {
+  "device": "TPU v5 lite",
+  "platform": "tpu",
+  "runtime": "TFRT TPU v5 lite\nBuilt on Oct 7 2026 00:47:01 (1791359221) cl/994787025",
+  "host": "Linux x86_64",
+  "XLA_FLAGS": "",
+  "LIBTPU_INIT_ARGS": " --xla_tpu_use_enhanced_launch_barrier=true",
+  "jax": "0.11.2",
+  "jaxlib": "0.11.2",
+  "libtpu": "0.0.50",
+  "numpy": "2.4.6",
+  "reference": "cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0 -O2 -march=native -ffp-contract=off -fno-fast-math"
+ },
+ "seed": 20261224,
+ "files": {
+  "math32.mlir": "9700e0e9d223bd44a1a4cc7f74840bdcb800da6d8d3bd39ec723eeb41b0e6004",
+  "math64.mlir": "eb10d8250a96269abb1794c1a04796d6dad381f5d9d43106a8a29f05cecea7a5"
+ },
+ "not run": {
+  "on all inputs": [
+   "erff"
+  ],
+  "after the time limit": [
+   "sinpif",
+   "logf",
+   "exp2m1f",
+   "expm1f",
+   "eluf",
+   "atanf",
+   "coshf",
+   "exp10m1f",
+   "atanpif",
+   "sinhf",
+   "cosf",
+   "sinf",
+   "tanhf",
+   "gelu_tanhf",
+   "invcloglogf",
+   "sigmoidf",
+   "exprelf",
+   "siluf",
+   "mishf",
+   "tanh_over_xf",
+   "coshm1f"
+  ],
+  "without a result": []
+ },
+ "modules": {
+  "hypot1f": {"lanes": 1048576, "operations": 2849, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.013}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.009}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 34.728}}, "compile seconds": 1.5, "results sha256": "b55742aa7e9a45efe1319bd785e4b5ddf68038b169c4a7ad84f5e87f3dc1b1de", "host memory, most and now, GB": [5.2, 5.2]},
+  "cbrtf": {"lanes": 1048576, "operations": 3741, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.014}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.01}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 37.469}}, "compile seconds": 1.6, "results sha256": "74325b01395fb88cb0c6758cd8acdc65b04bf1a2956a8519b35da91de9c95e76", "host memory, most and now, GB": [5.1, 5.1]},
+  "log_norm_pdf_f": {"lanes": 1048576, "operations": 6882, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.016}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.012}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 37.801}}, "compile seconds": 2.1, "results sha256": "ae6c9109a967576f39aeb357833d2894c0dd03815c6b02ab60a184b848073424", "host memory, most and now, GB": [5.2, 5.2]},
+  "cauchy_pdff": {"lanes": 1048576, "operations": 7540, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.016}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.011}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 43.213}}, "compile seconds": 2.9, "results sha256": "cc0c5b39d1f2d86644edddf339523f24f22aaf5ad89c5f902eb63aa7d0e35ac1", "host memory, most and now, GB": [5.3, 5.3]},
+  "rsqrtf": {"lanes": 1048576, "operations": 7961, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.017}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.018}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 41.068}}, "compile seconds": 3.3, "results sha256": "64441881de3b21a39409ab21107c61a80978fbb534a9c1b7a95540c266810c1a", "host memory, most and now, GB": [5.2, 5.2]},
+  "softsignf": {"lanes": 1048576, "operations": 8416, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.017}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.011}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 42.709}}, "compile seconds": 3.1, "results sha256": "523f9f902705c677f9a8c53227f63c777cd91e3de850c9a90cab27d806cf0e8d", "host memory, most and now, GB": [5.3, 5.3]},
+  "lorentz_gammaf": {"lanes": 1048576, "operations": 9085, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.019}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.017}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 50.627}}, "compile seconds": 3.1, "results sha256": "1c130ddcd52790f49c2a5b570d3456d9731e7954feab3a71cf72284561257acc", "host memory, most and now, GB": [5.4, 5.4]},
+  "erff": {"lanes": 1048576, "operations": 9164, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.204}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.197}}, "compile seconds": 2.9, "not run on all inputs, seconds expected": 807, "results sha256": "db9e5950c6f1dc6a1dd76e9fc0fef037ddcd3e01665f6aa8eba1cf3df9d35096", "host memory, most and now, GB": [5.4, 5.4]},
+  "rcbrtf": {"lanes": 1048576, "operations": 9585, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.019}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.013}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 51.529}}, "compile seconds": 3.8, "results sha256": "1040533ca909ca1f455b37370775e99b5f0f1762039874ec48686d2207ad7d82", "host memory, most and now, GB": [5.3, 5.3]},
+  "exp2f": {"lanes": 1048576, "operations": 12447, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.022}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.016}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 47.683}}, "compile seconds": 4.1, "results sha256": "eebe4444182aefd8388db056d4d47a3b1b890ea068458af5797169b8e2997c60", "host memory, most and now, GB": [5.4, 5.4]},
+  "exp10f": {"lanes": 1048576, "operations": 14705, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.026}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.018}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 50.828}}, "compile seconds": 5.1, "results sha256": "e330c2d6dc3367eccf128aad6cad2c10ecd69183fadd8a6a6b33ebb1ca1ca138", "host memory, most and now, GB": [5.4, 5.4]},
+  "expf": {"lanes": 1048576, "operations": 14993, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.024}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.022}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 50.995}}, "compile seconds": 5.8, "results sha256": "6dc803f17612d844f9d84f69843741b138860bae5111c5485b68eabe945543f5", "host memory, most and now, GB": [5.5, 5.5]},
+  "exp_neg_sqf": {"lanes": 1048576, "operations": 15166, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.024}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.013}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 50.089}}, "compile seconds": 5.3, "results sha256": "0145663f7ed661d66f8b1d8a3511f641d5be068a607005b38c1b814dbfc46b1a", "host memory, most and now, GB": [5.4, 5.4]},
+  "sqrt1pm1f": {"lanes": 1048576, "operations": 16212, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.025}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.018}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 52.112}}, "compile seconds": 5.6, "results sha256": "46b6384562a5c8b8150159045e292d97774ef710e38c80dcbe312e190eb27d92", "host memory, most and now, GB": [5.6, 5.6]},
+  "laplace_cdff": {"lanes": 1048576, "operations": 16303, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.024}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.013}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 51.779}}, "compile seconds": 6.6, "results sha256": "fa8adc076c6882a5e2e8ee4fa3a2c78b1f5dd5c2f659abb5c15e59208c37ca87", "host memory, most and now, GB": [5.5, 5.5]},
+  "norm_pdf_f": {"lanes": 1048576, "operations": 16435, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.025}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.013}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 51.421}}, "compile seconds": 6.0, "results sha256": "e66322f1e6939cf26e24a125d629b1a00f17b10c5b385fca48c83656c7e48280", "host memory, most and now, GB": [5.5, 5.5]},
+  "log2f": {"lanes": 1048576, "operations": 19511, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.051}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.047}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 160.556}}, "compile seconds": 6.9, "results sha256": "58357d84f8dbfc099b6342e87f09777b744e805c0046bbb9ae6a4b7cf9c081c6", "host memory, most and now, GB": [5.6, 5.6]},
+  "rsqrt1pf": {"lanes": 1048576, "operations": 19764, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.027}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.018}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 62.243}}, "compile seconds": 6.4, "results sha256": "4e7dfc46edb95170bd78d0cf2576533a7218cfaa58081756f6eecc6957ad6d49", "host memory, most and now, GB": [5.6, 5.6]},
+  "log10f": {"lanes": 1048576, "operations": 20582, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.049}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.047}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 161.644}}, "compile seconds": 7.0, "results sha256": "34fff3b6d107daac2692a1c63b219690d49d26a76be3fa1effb5724300e923e9", "host memory, most and now, GB": [5.6, 5.6]},
+  "sechf": {"lanes": 1048576, "operations": 25180, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.039}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.016}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 63.866}}, "compile seconds": 7.9, "results sha256": "2882d747012d66933f5fc88f9fd8828531aa7c514ac4066797c385f1e01f905d", "host memory, most and now, GB": [5.8, 5.8]},
+  "sigmoid_derivf": {"lanes": 1048576, "operations": 25278, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.037}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.017}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 63.447}}, "compile seconds": 8.0, "results sha256": "fb825cd7a4c711c913779cffc55b398f6cc7e977a86f8ff91891ff9c5974b9bc", "host memory, most and now, GB": [5.7, 5.7]},
+  "tanh_derivf": {"lanes": 1048576, "operations": 25381, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.037}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.016}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 62.462}}, "compile seconds": 8.1, "results sha256": "45d904d96bccbccd4a39c8026a1424551ec8f0d8fb19417f18d858b0bf4c5afa", "host memory, most and now, GB": [5.7, 5.7]},
+  "gumbel_cdff": {"lanes": 1048576, "operations": 29134, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.035}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.019}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 69.143}}, "compile seconds": 11.6, "results sha256": "fb1bedd119d32080b0da9caf7a58d214b98ec1bb3e2ec2bdcab3da78ec123ba9", "host memory, most and now, GB": [5.8, 5.8]},
+  "cospif": {"lanes": 1048576, "operations": 29429, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.031}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 0.016}, "all 2^32": {"rows": 4294967296, "wrong": 0, "open": 0, "seconds": 59.245}}, "compile seconds": 12.4, "results sha256": "84e670736d9440111bc8b636a44c371101ffab85f014b2ed9e792c6bccc76b27", "host memory, most and now, GB": [5.7, 5.7]}
+ }
+}
