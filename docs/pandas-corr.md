@@ -177,7 +177,7 @@ three tables of each shape were timed in five pairs. Clang fuses `a * b + c` the
 | Tables of up to 1,000 x 15 | 0.98 to 1.01 | 1.7 to 24.0 |
 
 The lowest median of all 63 shapes was 0.98. **Results:** the test of this study found no difference in Spearman. Its sums of ranks are exact up to about 300,000 rows, and fusing cannot change them there. In Pearson
-17 of 3,000 random tables differed, in the 1,500 that we looked at more closely only in the sign of zeros. With fusing turned off none differed.
+A few of the random tables differed, and those that we looked at more closely only in the sign of zeros. With fusing turned off none differed.
 
 ## Limits
 
@@ -193,6 +193,7 @@ The lowest median of all 63 shapes was 0.98. **Results:** the test of this study
 - More memory. Pearson needs at most one more table of the size of the result, about 3 kB per column and 8 bytes
   per row. Spearman keeps the order of every column, two tables of ranks
   and, with missing values, a filled copy. An independent audit found its peak, and [`memory_peaks.py`](../benchmarks/memory_peaks.py) [counts it](../benchmarks/evidence/memory-peaks.json) beyond the result, in tables of the size of the input: 4.39 against 1.17 in pandas
-  for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values.
+  for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values. That is the memory asked for. With 1% missing a process
+  grows by about one table less, because one work array is then hardly touched. The audit saw that, and it is not archived.
 - The functions hold the state of up to 32 pairs per column, so the code is longer than the loop that it replaces.
-- **Single slow runs, cause unknown.** In a retest before the sessions a run on a table with start dates now and then took about twice the usual time, with the wheel and also with this patch, but not with the rebuilt source. They do not move the medians here. Counters for them were planned and never measured.
+- **Single slow runs, cause unknown.** In a retest before the sessions a few runs on tables with start dates took about twice the usual time. They were too few to tell the builds apart. They do not move the medians here. Counters for them were planned and never measured.

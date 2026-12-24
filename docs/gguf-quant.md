@@ -154,7 +154,7 @@ The theorem speaks about that search for any arithmetic. It does not speak about
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
+| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | Blocks of 256 weights against the stock file, for each build: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
 | `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |
