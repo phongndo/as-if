@@ -14,8 +14,8 @@ prompt arrives in other pieces, or when it runs with another number of threads. 
 was slower than stock with 8 threads (median of each comparison). **ik_llama.cpp is faster on long prompts**: there the patch reaches
 0.73 to 0.89 of its speed. ik_llama.cpp changes its words too, and for large batches it computes with other weights.
 
-**The patch does not yet cover every model.** An audit found after the sessions, by reading, that [three cases](#limits) can still change words: matrices in `IQ4_NL`, flash attention turned off, and
-caches with a sliding window. None of the six files has one of them.
+**The patch does not yet cover every model.** After the sessions an audit and a second reading found that words still change [in five cases](#limits): matrices in `IQ4_NL`, flash attention turned off,
+caches with a sliding window, models with latent attention (MLA) whose matrices are F16 or F32, and embeddings pooled by the mean over texts that alternate in a batch. None of our sessions and grids has one of them. MLA is known by reading only.
 
 On a CPU the reason is not a race. Different batch sizes take different kernels, and these add in
 different orders. The patch gives every row one order.
@@ -171,12 +171,15 @@ ik_llama.cpp, for 512 and 2,048 tokens on both models. The plan expected them. T
 
 ## Limits
 
-- **Three cases that can still change words**, found by an audit after the sessions. All three are from reading the source, and tests follow.
-  - *Matrices in `IQ4_NL`.* With the switch on, `sgemm.cpp` still takes two columns or more with one accumulator, and a single column goes to `ggml_vec_dot_iq4_nl_q8_0`, which has two. This is not rare:
-    `llama-quantize` falls back to this type for rows whose length is no multiple of 256. The other types that reach both routes, such as Q5_0, have one accumulator in each.
+- **Five cases that still change words**, found after the sessions, the first three by an independent audit. All but MLA were seen to differ in a run. The output is not archived yet, so there are no counts here. A second version of the patch is to close them.
+  - *Matrices in `IQ4_NL`.* With the switch on, `sgemm.cpp` still takes two columns or more with one accumulator, and a single column goes to `ggml_vec_dot_iq4_nl_q8_0`, which has two. So a prompt and
+    single tokens can give different logits. This is not rare: `llama-quantize` falls back to this type for rows whose length is no multiple of 256.
   - *Flash attention turned off.* The scores then are a matrix product whose memory layout depends on the number of tokens, and the layout chooses between tinyBLAS and `vec_dot`. Stock takes `vec_dot` for both, so here the
-    patch would add a dependence.
-  - *Caches with a sliding window*, as in Gemma and gpt-oss. The patch sorts the cells of a unified cache only. A window reuses its cells, so their order depends on the size of the micro-batch.
+    patch **adds** a dependence in the product, for F16 and for F32. As a whole such a model changes its words in stock too.
+  - *Caches with a sliding window*, as in Gemma and gpt-oss. The patch sorts the cells of a unified cache only. A window reuses its cells, so by reading their order depends on the size of the micro-batch. That the order
+    alone is the cause is not shown yet. In the audit's run the full cache (`swa_full`) gave equal words.
+  - *Models with latent attention (MLA)*, as DeepSeek 2, if their matrices are F16 or F32. By reading: two products take a permuted right side, also with flash attention, so they have the gap of the second case. No such model was run.
+  - *Embeddings pooled by the mean*, if the tokens of two texts alternate in one batch with a unified cache. The mean is a sum over all tokens of the batch, with zeros for the other text. A text whose tokens stand together kept its words in the runs.
 - The planted errors lie in the headers and none in the patch file. No file of the grid has a type that is tiled and not repacked, such as Q5_K. So a lost condition in `tiled.cpp` would pass the tests.
 - The headers use AVX-512 without a guard. The patched tree probably does not compile for a CPU without it, even with the switch off.
 - One machine, with AVX-512, VNNI and BF16. There is no version for AVX2, AMX or Arm.
