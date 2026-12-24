@@ -5,7 +5,13 @@
 [Tests](../tests/lightgbm_predict.py) ·
 [Plan](../benchmarks/lightgbm-predict-plan.md)
 
-**Calls of LightGBM's `predict` that take this patch's new walk get faster and return the same bits, but the patch failed its own confirming run twice. Nothing on this page is a recommendation for upstream.** The rules were written before each run:
+**Calls of LightGBM's `predict` that take this patch's new walk get faster and return the same bits, with one error below, but the patch failed its own confirming run twice. Nothing on this page is a recommendation for upstream.**
+
+**An error of the patch, found by an independent audit after the study had ended.** From 2^31 - 127 rows for one thread on, the call reports success and writes no predictions. `Predict` counts the blocks in 32 bits, and that sum overflows.
+Fewer rows for each thread, or more threads, do not reach it, and LightGBM without the patch is right there. The repair is to count in 64 bits. It is not in the patch here, which stays as it was timed. Our tests have no input of that size, and
+the [proof](#what-is-proved) counts in whole numbers without a limit.
+
+The rules were written before each run:
 
 - **First run, limit of 32 rows for each thread.** 20 trees of 31 leaves with 8 threads had 0.93 and 0.94 times the speed at the limit, where at least 1.05 was asked for.
 - **Second and last run, limit of 32 rows and 4,800 rows times trees.** One cell below the limit blocks, although LightGBM's own walk runs there in both libraries: 15 trees, 319 rows for each of 8 threads, 2,552 rows in all. The ratios are 0.89 to 1.05, and four of twelve runs
@@ -127,7 +133,7 @@ each thread, or an array that begins at a cache line with one line for each thre
 
 ## What is proved
 
-[`TreeBlocks.lean`](../AsIf/Optimizations/TreeBlocks.lean) holds for any trees, any rule that picks a child and any addition, so for rounded sums too:
+[`TreeBlocks.lean`](../AsIf/Optimizations/TreeBlocks.lean) holds for any trees, any rule that picks a child and any addition, so for rounded sums too. It counts rows and blocks in whole numbers without a limit, not in the 32 bits of the C++ code:
 
 - `block_eq_serial`: with enough levels, the walk over the list of live rows takes every row to the leaf where the walk of that row alone ends.
 - `sums_in_order`: a block that adds one tree after the other to all its rows gives each row the sum that it gets alone.
