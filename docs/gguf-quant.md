@@ -36,8 +36,8 @@ with an importance matrix and for Q2_K and Q3_K too.
   compute the levels once at the end.
 - `nearest_int` wraps for values above 4,194,303. A check before each candidate sends all eight groups through the
   original function if one of them has such values.
-- Left alone: Q3_K without a matrix (`make_q3_quants`), the small search over the scales of a block (`make_qp_quants`), and
-  all IQ types.
+- Left alone: Q3_K without a matrix (`make_q3_quants`) and the small search over the scales of a block (`make_qp_quants`).
+  The [IQ types](#the-iq-types) have a patch of their own.
 
 ## Correctness
 
@@ -118,13 +118,52 @@ forced to the disk too it was 1.93 times. On a slower disk reading can dominate,
 version of about 800 lines with intrinsics reached 3.41 times with AVX2 and 4.16 times with AVX-512, where plain C had 2.19 times
 (Q4_K_M, 8 threads, three runs each, `ggufq-26.log`, not archived).
 
+## The IQ types
+
+[Patch](../benchmarks/gguf_quant/iq/lanes.patch) ·
+[Tests](../tests/kernels/gguf_quant_iq.py) ·
+[Plan](../benchmarks/gguf-quant-iq-plan.md)
+
+The IQ2 and IQ3 types store a group of 8 or 4 weights as one point of a fixed table. For each block of 16 or 32 weights the tool tries 13 to 31
+scales. If a group does not land on a point of the table, it computes the distance to a list of neighbours, one after the other. A second patch, on top of the first, puts
+**eight scales into eight lanes**. Again every lane does the additions of the scalar search in the same order, and the file is the same, byte for byte.
+
+**Result.** ⟨Against stock with the first patch, on a quarter of Qwen3-1.7B with an importance matrix and 8 threads: IQ3_XXS A times as fast in plain C and B times
+with AVX2 copies, IQ3_S C and D.⟩ ⟨IQ2_S, a secondary cell: E and F.⟩ IQ2_XS and IQ2_XXS gain less and are **not claimed**: in one
+exploratory run each on the full model they ran 1.45 and 1.495 times as fast in plain C, and 2.04 and 1.86 times with the copies (these runs are not archived). The patch changes
+their code too, with the same bytes.
+
+What it does:
+
+- Scales whose rounded group is the same point, up to eight in a row, share one list of neighbours. The distances of all eight to one neighbour are computed at once.
+- The errors `w*(scale*q - x)²` of each weight are the same for all neighbours with the level `q`. They are computed once per group and looked up.
+- "This neighbour is nearer" becomes a mask. A tie keeps the earlier neighbour, as before.
+- The best scale is still chosen by the scalar loop, in the same order.
+- The cache of llama.cpp's pull request 31910 is not needed any more, and five copies of the code that splits off the signs become one function. The patch adds 242 lines
+  and removes 386.
+
+**Correctness.** `lanes_eq` and `same_candidate` of [`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) hold here too, with a scale as the lane and a neighbour as the candidate.
+The theorem speaks about that search for any arithmetic. It does not speak about the lookup of the errors, the shared lists or the C. These are tested, with GCC and Clang:
+
+| Check | Covers | Does not cover |
+|---|---|---|
+| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
+| `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
+| `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
+| `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |
+
+**Two early checks were wrong, and showed a pass.** In one a compiler had failed and stock was compared with itself. In the other the inputs had changed, and stock's old results were
+still in a cache. Now no check starts unless the programs are those that the build wrote last, differ from each other, and hold the functions of the patch only where they should.
+
+**Not in the patch**: IQ1 and IQ4, which have other searches, and the setup of the neighbour tables. The setup depends on the C library's `qsort` and runs once per type.
+
 ## Limits
 
 - One machine and one model. The gain shrinks where the search is a smaller part of the time: slow disks, many threads, and types with a cheap search.
 - One thread, Q3_K_M and Clang's build of the patch have exploratory times only.
 - No Arm measurement. On AArch64 compilers fuse products by default, so stock's bytes depend on the compiler there, and the contract above
   does not apply as it stands.
-- The IQ types spend their time in other searches. For IQ3 it is a neighbour search with neither lanes nor a cache.
+- The numbers above say nothing about the IQ types. They spend their time in [other searches](#the-iq-types).
 
 ## Prior work
 
@@ -133,6 +172,10 @@ version of about 800 lines with intrinsics reached 3.41 times with AVX2 and 4.16
   Candidates are independent there. In the K-quant search each depends on the best one so far, so lanes must be groups.
 - llama.cpp [31910](https://github.com/ggml-org/llama.cpp/pull/31910) caches the neighbour search of IQ2 with equal bytes. [31210](https://github.com/ggml-org/llama.cpp/pull/31210), closed,
   and [33679](https://github.com/ggml-org/llama.cpp/pull/33679), open, are Arm code for row quantization.
+- For the IQ types a search on 2026-12-23 found no open pull request that makes the neighbour search faster with equal bytes. Pull request
+  [35058](https://github.com/ggml-org/llama.cpp/pull/35058), of 2026-12-18 and open on 2026-12-23, changes the scales of IQ3_XXS and IQ3_S with an importance matrix in the same file, and so
+  the bytes. If it is merged, this patch must be made and tested again on top of it. ik_llama.cpp has quantization on an NVIDIA GPU with equal bytes for
+  other IQ types of its own (pull requests 2572 and 2671).
 - ik_llama.cpp, candle and gguf-py have no faster K-quant search with equal bytes that a search of their code and pull requests found.
   That does not show that there is none.
 

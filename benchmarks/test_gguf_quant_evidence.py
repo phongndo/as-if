@@ -22,15 +22,22 @@ from gguf_quant_time import (  # fmt: skip
     PARTS,
     PRIMARY,
     SEEDS,
+    IQ_ARMS,
+    IQ_CELLS,
     STOCK,
+    baseline,
+    inputs_of,
     plan,
+    programs_of,
     signature,
 )
 from llama_batch_time import PLACES
 from trial import team_activity
 
 gguf_quant = driver.gguf_quant  # benchmarks/gguf_quant is a folder
+gguf_quant_iq = driver.gguf_quant_iq
 SECONDS = {arm: 7.0 / (i + 1) for i, arm in enumerate(ARMS)}
+IQ_SECONDS = {arm: 7.0 / (i + 1) for i, arm in enumerate(IQ_ARMS)}
 
 
 def part(cell, i):
@@ -40,7 +47,8 @@ def part(cell, i):
     ticks = {f"cpu{n}": [6000, 5900 if n in cpus else 20] for n in range(32)}
     load = team_activity(ticks, cpus, others) | {"elapsed_ns": 60 * 10**9, "wait_ns": 0}
     load = {k: float(v) if k in ("foreign", "peak", "sibling") else v for k, v in load.items()}  # fmt: skip
-    programs = {f"{arm}{o}": f"{4 * n + k:064x}" for n, o in enumerate(ORDERS) for k, arm in enumerate(ARMS)}  # fmt: skip
+    iq = cell in IQ_CELLS
+    programs = {name: f"{i:064x}" for i, name in enumerate(programs_of(cell))}
     built = {f"{name}/llama-quantize": sha for name, sha in programs.items()}
     manifest = {
         "status": "complete", "exploratory": False, "changes": "", "revision": "0" * 40, "schedstat": "thread-self",
@@ -48,14 +56,14 @@ def part(cell, i):
         "team_cpus": cpus, "team_siblings": others, "controller_cpu": controller,
         "observed_cpus": list(ticks), "cpu_ticks_total_busy": ticks, "windows": [load], "activity": load,
         "libraries": {f"build/gguf-quant/{name}/llama-quantize": {"sha256": sha, "text": ""} for name, sha in programs.items()},
-        "artifacts": gguf_quant.sources() | built,
+        "artifacts": gguf_quant.sources() | (gguf_quant_iq.sources() if iq else {}) | built,
         "runs": {cell: {"output_sha256": "a" * 64}}, "cell": cell, "part": i, "plan": signature(cell, i),
-        "model_sha256": MODEL[1], "matrix_sha256": MATRIX[1], "inputs_read_again": 0,
+        "model_sha256": inputs_of(cell)[0][1], "matrix_sha256": MATRIX[1], "inputs_read_again": 0,
     }  # fmt: skip
     if cell == CONTROL and i == 0:
         manifest["control_sha256"] = "a" * 64
     rows = [
-        {"block": b, "seed": s, "link": o, "arm": arm, "ns": int(SECONDS[arm] * 1e9), "cpu_ns": 1, "sha256": "a" * 64}
+        {"block": b, "seed": s, "link": o, "arm": arm, "ns": int((IQ_SECONDS if iq else SECONDS)[arm] * 1e9), "cpu_ns": 1, "sha256": "a" * 64}
         for b, s, o, arms in plan(cell, i) for arm in arms
     ]  # fmt: skip
     return copy.deepcopy(manifest), rows
@@ -103,7 +111,7 @@ class Parts(unittest.TestCase):
                 self.CELL = cell
                 results = self.read(self.parts())["results"]
                 self.assertEqual(set(results), set(CELLS[cell][2]))
-                self.assertTrue(all(r["blocks"] == 30 for arm, r in results.items() if arm != STOCK))  # fmt: skip
+                self.assertTrue(all(r["blocks"] == 30 for arm, r in results.items() if arm != baseline(cell)))  # fmt: skip
 
     def test_pooled_rule(self):
         def refused(change, why):
