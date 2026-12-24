@@ -53,20 +53,21 @@ for (i = 1; i < length; i++)
 
 Every line still sees the same operations in the same order. That is why the bits stay the same. [Findings](#findings) has the exception. It is plain C without intrinsics.
 
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/ndimage-lines-plan.md) fixes the comparisons, the limits and what counts as a loss. The tables below are
-empty until then. They will show how many times faster the calls are on one thread: the range of all 24 runs, against the wheel and against its source built here without the patch.
+**Status: accepted by its [plan](../benchmarks/ndimage-lines-plan.md).** Two sessions in the night to 2026-12-24 at revision `3f94daaf`, on CPU 11 and then CPU 14: 4,200 runs of 30 paired blocks, 420 comparisons, none blocking.
+The tables show how many times faster the calls are on one thread: the range of all 24 runs, against the wheel and against its source built here without the patch.
+`python3 -B benchmarks/ndimage_lines_evidence.py` replays the verdict, `--show` prints every comparison. Nothing was sent to SciPy.
 
 <!-- images -->
 | Typical images | Gaussian, sigma 1 | Gaussian, sigma 2 | Spline, order 3 | Uniform, size 5 |
 |---|---:|---:|---:|---:|
-| 1080 x 1920 `float32` | … | … | … | … |
-| 1080 x 1920 `uint8` | … | … | … | … |
-| 2000 x 2000 `float32` | … | … | … | … |
-| 2000 x 2000 `float64` | … | – | … | … |
-| 150 x 150 x 150 `float32` | … | – | … | … |
+| 1080 x 1920 `float32` | 3.19 to 3.31 | 3.00 to 3.13 | 3.82 to 4.15 | 2.68 to 2.86 |
+| 1080 x 1920 `uint8` | 2.36 to 2.46 | 2.47 to 2.55 | 3.98 to 4.25 | 1.79 to 1.83 |
+| 2000 x 2000 `float32` | 2.06 to 2.20 | 2.24 to 2.35 | 2.83 to 3.01 | 1.53 to 1.58 |
+| 2000 x 2000 `float64` | 1.85 to 2.03 | – | 2.75 to 3.07 | 1.40 to 1.60 |
+| 150 x 150 x 150 `float32` | 2.00 to 2.20 | – | 2.72 to 3.01 | 1.45 to 1.59 |
 <!-- end of images -->
 
-In the screens `float32` images of 1080 x 1920 gained more than those of 2000 x 2000. Their size is a likely reason. A row of 1920 takes 15 times 512 bytes, so the elements of a
+`float32` images of 1080 x 1920 gained more than those of 2000 x 2000. Their size is a likely reason. A row of 1920 takes 15 times 512 bytes, so the elements of a
 column share 8 of the 64 sets of the first cache. A row of 2000 takes 125 cache lines, an odd number, and a column uses all sets.
 
 **A bad case of the old code** is an image whose rows are a power of two apart. A column of 2048 x 2048 `float32` uses a single set. These gains are the largest, and they are not typical:
@@ -74,26 +75,27 @@ column share 8 of the 64 sets of the first cache. A row of 2000 takes 125 cache 
 <!-- conflicts -->
 | Bad case of the old code | Gaussian, sigma 1 | Gaussian, sigma 2 | Spline, order 3 | Uniform, size 5 |
 |---|---:|---:|---:|---:|
-| 2048 x 2048 `float32` | … | … | … | … |
-| 160 x 160 x 160 `float32` | … | – | – | – |
+| 2048 x 2048 `float32` | 5.23 to 6.21 | 4.51 to 5.33 | 5.86 to 6.09 | 5.05 to 6.18 |
+| 160 x 160 x 160 `float32` | 3.31 to 3.88 | – | – | – |
 <!-- end of conflicts -->
 
-**Whole programs.** The first four run on a photograph of 512 x 512 pixels in `float64`. That is also such a size, so it flatters them. `rotate` and `zoom` by two gained almost nothing in the
-screens. They spend most of their time in the interpolation, which the patch leaves alone.
+**Whole programs.** The first four run on a photograph of 512 x 512 pixels in `float64`. That is also such a size, so it flatters them. `rotate` and `zoom` by two gain little. They spend most of their time in the interpolation, which the patch leaves alone.
 
 <!-- programs -->
 | Program | Times faster |
 |---|---:|
-| `canny` of scikit-image, sigma 1 | … |
-| `canny`, sigma 2 | … |
-| `gaussian` of scikit-image | … |
-| `structural_similarity` of scikit-image | … |
-| `zoom` by one half, 1080 x 1920 | … |
-| `rotate` by 30 degrees, 1080 x 1920 | … |
-| `zoom` by two to 1080 x 1920 | … |
+| `canny` of scikit-image, sigma 1 | 2.57 to 2.64 |
+| `canny`, sigma 2 | 2.94 to 3.19 |
+| `gaussian` of scikit-image | 4.49 to 4.81 |
+| `structural_similarity` of scikit-image | 2.13 to 2.24 |
+| `zoom` by one half, 1080 x 1920 | 1.78 to 1.86 |
+| `rotate` by 30 degrees, 1080 x 1920 | 1.10 to 1.18 |
+| `zoom` by two to 1080 x 1920 | 1.05 to 1.07 |
 <!-- end of programs -->
 
-**Small arrays.** Fewer than 16 lines along an axis take the old code. In the screens calls on 3 and 100 elements, 5 x 5 and 7 x 9 took the old time.
+**Small arrays gain nothing.** Fewer than 16 lines along an axis take the old code. Calls on 3 elements, 5 x 5 and 7 x 9 ran at 0.97 to 1.0 times the speed of the wheel, one of them up to 1.36 in single runs, and the slowest call of all, a single line of 100,000 `float32`
+in `gaussian_filter`, at 0.965. One of the two controls below 0.95 is a real loss of our build and not of the patch: `minimum_filter1d` on 1 x 100,000 ran at 0.91 to 0.94 of the wheel's speed with the patch, and at 0.94 without it.
+The other, `minimum_filter1d` on 64 x 64, had one run at 0.93 and others up to 1.04.
 
 ## Scope
 

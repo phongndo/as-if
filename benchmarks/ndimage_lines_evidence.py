@@ -14,7 +14,7 @@ from trial import digest
 ROOT = Path(__file__).with_name("evidence")
 FILES = Path("benchmarks/scipy_ndimage")
 CPUS = (11, 14)
-REVISION = "pending"
+REVISION = "3f94daafc65ae8cd5ccec72a5568ad403c8ae7bb"
 BUILD = "stock", "again"  # the wheel's source, built here, against the wheel
 LAYOUTS = 2 * len(SEEDS)
 PLANNED = {title(cell) for cell, _ in plan()}
