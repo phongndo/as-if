@@ -11,7 +11,10 @@ where nothing else is. It is gone after `ret`. The registers of the caller stay,
 is arbitrary after a call. PTX does not say how many calls fit into the memory of a thread, or what
 happens if one does not. So the thread can stop with `full` at every call, whatever memory is left.
 A theorem here says what a function returns if the thread does not stop, and not how much memory it
-needs. A call that does not fit the called function is no stop: the thread has no step there.
+needs. That a thread without enough memory stops, and does not go on with damaged memory, is an
+ASSUMPTION. By the CUDA C++ Programming Guide 12.6, 3.2.13, the kernel call fails then, with a stack
+overflow error or an unspecified launch error. A call that does not fit the called function is no
+stop: the thread has no step there.
 
 A function that the module does not have is a function of the system (`World.sys`). `System` is the
 ASSUMPTION about the two that the library calls, `malloc` and `free`: `malloc` returns 0 or a new

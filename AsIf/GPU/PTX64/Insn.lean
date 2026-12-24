@@ -33,10 +33,21 @@ Conventions.
 * A parameter whose address the function takes with `mov` is copied to its memory in `.local` at the
   start (5.1.6.4), and the address is that of the copy.
 
-**What it does not see.** A missing `cvta`, an address of another state space, the declared
-alignment of a parameter, a parameter that is not declared, the wrong side of a call, an offset
-above 32 bits and the declarations of the registers. `tools/ptx64_text.py check` excludes such
-faults for the tracked texts, and it is trusted for that, as for the comparison of the text.
+**What it does not see.** Some texts get a meaning here, and PTX leaves them undefined, refuses
+them or gives them another one. These kinds are known, and that there are no others is not shown:
+* a missing `cvta`, an address of another state space, and an offset above 32 bits;
+* an access that leaves its variable in `.local` for the copy of a parameter, which lies behind it
+  in Lean, or the other way round, and a store into such a copy;
+* a pair of two equal registers that an instruction writes (6.4.3);
+* a register that an inner block declares again (9.7.14.1): here it is the one of the function, and
+  `tmp` is one register in all blocks;
+* a guard on `bra.uni` (9.7.14.3), and a carry that a label or another instruction separates from
+  its use (9.7.2);
+* the declared alignment of a parameter, a parameter that is not declared, the wrong side of a call,
+  and an instruction between a call and its `ld.param` (7.1);
+* the declarations of the registers, and what the module has outside of its functions.
+`tools/ptx_rules.py` has a rule for each kind in this list, and `tools/ptx64_text.py check` applies
+the rules to the tracked texts. It is trusted for that, as for the comparison of the text.
 
 **Beyond the manual.** `ld.param` through a register that has the address of such a copy reads the
 parameter: `Names.selected`. This is an ASSUMPTION. By 5.1.6.4 the address is in `.local`, by 6.4.1

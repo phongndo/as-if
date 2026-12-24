@@ -21,9 +21,10 @@ comparison does not see it. That the modules are what Clang makes from the C cod
 the proofs. `tools/ptx64.py check` looks at that.
 
 The Lean semantics gives a meaning to some texts that PTX leaves undefined or does not allow, such as
-a generic load from an address in `.local`. `check` also requires that the modules have no such place,
-and the binary32 module neither. The rules, their two named exceptions and the wrong texts that they
-have to refuse are in ptx_rules.py. They are trusted too.
+a generic load from an address in `.local`. `check` also requires that these modules and the binary32
+module have none of the faults that ptx_rules.py lists. That this list is complete is not shown. The
+rules are trusted too. Their two named exceptions and the wrong texts that they have to refuse are in
+the same file. The numbers of these checks in docs/ptx.md have to be the ones that come out.
 """
 
 import re
@@ -39,6 +40,8 @@ BINARY32 = "kernels/ptx/math32/library.ptx"
 LEAN = "AsIf/GPU/PTX64/Library"
 CALLS = "AsIf/GPU/PTX64/Calls64.lean"
 TAGS = "AsIf/X86/Calls64.lean"
+# The page has numbers of this check.
+PAGE = "docs/ptx.md"
 # About as many bytes of text for each Lean file, so that the files build in parallel.
 PART = 64000
 HEAD = ".version 6.3 .target sm_75 .address_size 64 "
@@ -331,8 +334,8 @@ def problems(modules, files):
             found.append(
                 f"{path} has more than the Lean files: {' '.join(left.split())[:200]}"
             )
-    if t or f:
-        found.append(f"{(t or f)[0]} is not in the modules, or not in its place")
+    if over := t or f:
+        found.append(f"{over[0]} is not in the modules, or not in its place")
     if files != lean_files(modules):
         found.append(OTHER)
     return found
@@ -387,6 +390,12 @@ def planted(modules, files):
     yield "a function that is not in the list", modules, shorter
 
 
+def unsaid(page, sentences):
+    """The sentences that the page does not have."""
+    page = " ".join(page.split())
+    return [s for s in sentences if s not in page]
+
+
 def main():
     if sys.argv[1:] not in (["lean"], ["check"]):
         sys.exit(__doc__)
@@ -421,6 +430,7 @@ def main():
     )
     print(f"{functions} functions and {tables} tables are the text of the PTX modules")
     print(f"the check sees {count} of {count} planted defects")
+    totals, cvta = {}, {}
     for name, texts in (
         ("binary64", modules),
         ("binary32", [(ROOT / BINARY32).read_bytes()]),
@@ -432,18 +442,44 @@ def main():
         if found:
             sys.exit("\n".join(found))
         print(
-            "{}: {} functions, {} instructions and {} calls keep the rules of PTX that the Lean "
-            "semantics does not see".format(name, *counts)
+            "{}: {} functions, {} instructions and {} calls have none of the faults that "
+            "ptx_rules.py lists".format(name, *counts)
         )
-        seen, count = rules.without_cvta([t.decode() for t in texts])
-        if seen != count:
-            sys.exit(f"{name}: a mov instead of a cvta is not seen, {seen} of {count}")
-        print(f"{name}: a mov instead of one of the {count} cvta is seen each time")
+        seen, n = rules.without_cvta([t.decode() for t in texts])
+        if seen != n:
+            sys.exit(f"{name}: a mov instead of a cvta is not seen, {seen} of {n}")
+        print(f"{name}: a mov instead of one of the {n} cvta is seen each time")
+        totals[name], cvta[name] = counts, n
     for name, n in rules.SELECTED.items():
         print(f"except {name}: {n} ld.param through a register")
     for name, registers in rules.UNWRITTEN.items():
         print(f"except {name}: a path does not write {' '.join(registers)}")
-    print(f"the rules refuse {rules.seen()} of {len(rules.WRONG)} wrong texts")
+    wrong = rules.seen()
+    print(f"the rules refuse {wrong} of {len(rules.WRONG)} wrong texts")
+    places, idle = rules.unseen()
+    if idle:
+        sys.exit(f"ptx_rules.py: no wrong text needs the report in the lines {idle}")
+    if not rules.unseen(rules.WRONG[:9])[1]:
+        sys.exit("the check does not see that most wrong texts are missing")
+    print(f"each of the {places} reports in ptx_rules.py is needed for one of them")
+    n, steps, calls, apart = totals["binary64"]
+    sentences = [
+        f"has to see {count} planted defects",
+        f"{count} planted defects and {wrong} wrong texts",
+        f"the {n} functions with {steps:,} instructions and {calls} calls",
+        f"refuse {wrong} wrong texts, each for its own reason",
+        f"each of the {places} places in the rules that report a fault",
+        f"one of the {wrong} has to notice it",
+        f"{cvta['binary64']} in the binary64 modules and {cvta['binary32']} in the binary32 module",
+        f"In {apart} of the {calls} call blocks of the binary64 modules, and in "
+        "{3} of {2} in the binary32 module".format(*totals["binary32"]),
+    ]
+    page = " ".join((ROOT / PAGE).read_text().split())
+    if missing := unsaid(page, sentences):
+        sys.exit(f"{PAGE} does not say: {'; '.join(missing)}")
+    if any(unsaid(page.replace(s, ""), sentences) != [s] for s in sentences):
+        sys.exit(f"the check does not see that {PAGE} has another number")
+    print(f"{PAGE} has the {len(sentences)} sentences with these numbers")
 
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ from a `select` of their addresses would explain it. We did not trace which one 
 The PTX ISA manual, version 9.5, says about the address of an input parameter of a device function
 (5.1.6.4): "In PTX, the address of a function input parameter may be moved into a register using the mov
 instruction. Note that the parameter will be copied to the stack if necessary, and so the address will be
-in the .local state space and is accessed via ld.local and st.local instructions." As we read it, the last
-instruction has to be `ld.local`, or two `ld.param` by name have to come before the `selp`. For a structure
-that is passed by value LLVM does write `ld.local` after such a `mov`.
+in the .local state space and is accessed via ld.local and st.local instructions." About `ld` it says
+(9.7.10.8): "For ld.param::func instruction, operand a must be a device function parameter address,
+otherwise behavior is undefined." As we read the two together, the last instruction has to be `ld.local`, or
+two `ld.param` by name have to come before the `selp`. For a structure that is passed by value LLVM does
+write `ld.local` after such a `mov`.
