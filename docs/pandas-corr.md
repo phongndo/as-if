@@ -24,7 +24,7 @@ miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman 
 as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
 **It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson got 0.73 to 0.86 of
-the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the functions are not ready for pandas in this form.
+the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the Pearson part is not ready for pandas in this form. Spearman gained in every shape that the audit tried.
 
 ## Three cases
 
