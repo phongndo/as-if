@@ -173,13 +173,20 @@ def Test.state (t : Test) : State where
 def Test.insn (t : Test) : Option Insn :=
   AsIf.AArch64.Micro.decode (fun i => t.word / 256^i % 256) t.off
 
+/-- How the model can differ from the CPU: the decoder refuses the instruction, the model stops
+where the CPU went on or goes on where the CPU had a fault, or both go on with another result. -/
+inductive Outcome where
+  | refused | stop | result
+  deriving DecidableEq
+
 /-- What is different between the result of the model and the output of the harness. -/
-def compare (t : Test) (out : List String) : IO (Option String) := do
+def compare (t : Test) (out : List String) : IO (Option (Outcome × String)) := do
   let s := t.state
-  let some i := fetch AsIf.AArch64.Micro.decode (env (t.fpcr.testBit 25)) s | return some "refused"
+  let some i := fetch AsIf.AArch64.Micro.decode (env (t.fpcr.testBit 25)) s |
+    return some (.refused, "refused")
   match i.exec (env (t.fpcr.testBit 25)) s, out with
   | none, ["fault"] => return none
-  | none, _ => return some "the model faults"
+  | none, _ => return some (.stop, "the model faults")
   | some u, pc :: nzcv :: diffs =>
     let pc ← hex pc
     let nzcv ← hex nzcv
@@ -198,8 +205,8 @@ def compare (t : Test) (out : List String) : IO (Option String) := do
     for j in [0:words] do
       let v := u.mem.read (data + 8*j) 8
       if v != mem[j]!.toNat then bad := bad.push s!"m{j}={(BitVec.ofNat 64 v).toHex}"
-    return if bad.isEmpty then none else some s!"model {bad}"
-  | some _, _ => return some s!"hardware {out}"
+    return if bad.isEmpty then none else some (.result, s!"model {bad}")
+  | some _, _ => return some (.stop, s!"hardware {out}")
 
 /-! What an instruction names -/
 
@@ -255,7 +262,10 @@ def table (l : String) : IO (Array UInt64) :=
 def check (file : String) : IO UInt32 := do
   let mut t : Tables := {}
   let mut count := 0
-  let mut bad := 0
+  -- The numbers of vectors that differ in each way.
+  let mut result := 0
+  let mut stop := 0
+  let mut refused := 0
   let mut faults := 0
   let mut words : Std.HashSet Nat := {}
   -- The number of tests, and the one in the line `# vectors: N` if there is one.
@@ -278,16 +288,24 @@ def check (file : String) : IO UInt32 := do
         count := count + 1
         words := words.insert test.word
         if o == "fault" then faults := faults + 1
-        if let some e := r then
-          bad := bad + 1
-          if bad ≤ 20 then IO.println s!"DIFFERENT {l}\n  {e}"
+        if let some (k, e) := r then
+          match k with
+          | .result => result := result + 1
+          | .stop => stop := stop + 1
+          | .refused => refused := refused + 1
+          if result + stop + refused ≤ 20 then IO.println s!"DIFFERENT {l}\n  {e}"
       else
+        -- The decoder does not read FPCR. So a refusal is an error here too, and not a difference.
+        if let some (.refused, _) := r then
+          refused := refused + 1
+          IO.println s!"REFUSED {l}"
         let d := if r.isSome then 1 else 0
         match other.findIdx? (·.1 == test.fpcr) with
         | some k => other := other.modify k fun (f, n, m) => (f, n+1, m+d)
         | none => other := other.push (test.fpcr, 1, d)
   IO.println s!"{count} vectors, {words.size} different words, {faults} faults"
-  IO.println s!"{bad} different results"
+  let bad := result + stop + refused
+  IO.println s!"{bad} different: {result} another result, {stop} stops, {refused} refused"
   -- A mode that `mode` refuses without need would show no difference.
   let mut needless := false
   for (f, n, d) in other do
@@ -482,35 +500,53 @@ def vectors (file : String) : IO (Array Vector) := do
       all := all.push ⟨l, test, insn, out⟩
   return all
 
-/-- Whether this instruction in place of the decoded one gives another result than the CPU. The
-memory counts only for a store. -/
-def Vector.notices (v : Vector) (i : Insn) : Bool :=
+/-- How this instruction in place of the decoded one differs from the CPU. The memory counts only for
+a store. The decoder has no part in it, so nothing is refused. -/
+def Vector.kind (v : Vector) (i : Insn) : Option Outcome :=
   match i.exec (env (v.test.fpcr.testBit 25)) v.test.state, v.out with
-  | none, none => false
+  | none, none => none
   | some u, some (pc, nzcv, reg, mem) =>
-    u.pc != BitVec.ofNat 64 (code + pc) ||
+    if u.pc != BitVec.ofNat 64 (code + pc) ||
       (List.range 96).any (fun r => u.reg r != reg[r]!.toBitVec) ||
       (List.range 4).any (fun k => u.reg (96+k) != BitVec.ofNat 64 (nzcv / 2^(3-k) % 2)) ||
       v.insn.body.any (fun | .store .. => true | _ => false) &&
-        (List.range words).any fun j => u.mem.read (data + 8*j) 8 != mem[j]!.toNat
-  | _, _ => true
+        (List.range words).any (fun j => u.mem.read (data + 8*j) 8 != mem[j]!.toNat)
+    then some .result else none
+  | _, _ => some .stop
+
+def Vector.notices (v : Vector) (i : Insn) : Bool := (v.kind i).isSome
+
+/-- Three changes of a right instruction, and how each has to differ if the CPU had no fault. -/
+def controls (i : Insn) : List (Insn × Option Outcome) :=
+  [(i, none), ({ i with body := .guard (.const 0) :: i.body }, some .stop),
+   ({ i with body := i.body ++ [.set 96 (.bi .xor (.reg 96) (.const 1))] }, some .result)]
 
 def changes (file : String) (more : Option String) : IO UInt32 := do
   -- For each shape the numbers of the changes that no vector has noticed, and one instruction.
   let mut left : Std.HashMap String (List Nat × Insn) := {}
+  -- The changes that a vector notices, but so far only because one side stops.
+  let mut stops : Std.HashMap String (List Nat) := {}
   let mut total := 0
   let vs ← vectors file
   for v in vs do
     if v.notices v.insn then throw <| IO.userError s!"different without a change: {v.line}"
+    if v.out.isSome && v.insn.flow matches .next then
+      for (i, k) in controls v.insn do
+        if v.kind i != k then throw <| IO.userError s!"a control is not told apart: {v.line}"
     let n := near v.insn
     let key := shape 32 96 v.insn
     let (l, i) := left.getD key (List.range n.size, v.insn)
     unless left.contains key do total := total + n.size
-    left := left.insert key (l.filter fun k => !v.notices n[k]!.2, i)
+    let now := l.map fun k => (k, v.kind n[k]!.2)
+    let old := (stops.getD key []).filter fun k => v.kind n[k]!.2 != some .result
+    stops := stops.insert key (old ++ (now.filter (·.2 == some .stop)).map (·.1))
+    left := left.insert key ((now.filter (·.2 == none)).map (·.1), i)
   let count (left : Std.HashMap String (List Nat × Insn)) :=
     left.fold (fun n _ (l, _) => n + l.length) 0
   let say := if more.isSome then IO.eprintln else IO.println
   say s!"{vs.size} vectors, {left.size} shapes, {total} changes, {count left} not noticed"
+  let only := stops.fold (fun n _ l => n + l.length) 0
+  say s!"{only} noticed only because the model stops or goes on, and no result shows them"
   let some more := more |
     for (key, l, i) in left.toList.mergeSort (·.1 ≤ ·.1) do
       for k in l do IO.println s!"{key} | {(near i)[k]!.1}"

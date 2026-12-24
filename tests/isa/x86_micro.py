@@ -3,6 +3,8 @@
   x86_micro.py tests FILE...     print tests for x86_micro.c: every instruction in these files, the
                                  same forms with other registers, and the forms of `extra`
   x86_micro.py edges             only the tests at the edges of each operation, part of the above
+  x86_micro.py doubles           tests of MULPD, and of MOVSD from memory, without VEX
+  x86_micro.py addresses N       8N tests of each form of ADDRESSES
   x86_micro.py hard N RECORDS    N tests for each different instruction of these records, with operands
                                  that are equal or one step from a carry, an overflow or a tie
   x86_micro.py pick N TESTS      N tests for each form, for the archive
@@ -32,8 +34,10 @@ from random import Random
 
 HERE = Path(__file__).resolve().parent
 ARCHIVE = HERE / "zen5-micro.vectors"
-SHA = "df8f110b50c0ef4233ebb4da1a78d89b0a83e0752ee5728438a3f4bed1c3c49d"
-RECORDS = "12759 records, 0 mismatches"
+SHA = "a34753349127b0b1d2e8c55c61d783277e16d334a3fb5ac52f03d8c1f6db4ef6"
+# The records in the mode of the theorems, and those in other modes.
+RECORDS = "13277 records, 0 mismatches"
+MODES = "257 more records in other modes"
 CODE, CODE_SIZE = 0x10000000, 0x200000
 SLOT = CODE + 0x100000
 DATA = 0x20000000
@@ -1119,6 +1123,131 @@ def legacy():
     return groups
 
 
+# Factors of MULPD: each pair of the first numbers, ties with an even and an odd neighbor, also of
+# subnormal numbers, both sides of the largest number, and NaNs.
+def factors():
+    neg, inf, one, two, half = 1 << 63, 0x7FF << 52, 0x3FF << 52, 1 << 62, 0x3FE << 52
+    big, normal, tie, tiny = inf - 1, 1 << 52, 0x3FF8 << 48, 0x3CA << 52
+    nans = [x | s for x in (inf | 1 << 51 | 5, inf | 7) for s in (0, neg)]
+    numbers = [0, neg, 1, 1 | neg, normal, normal - 1, one, one | neg, big, big | neg]
+    numbers += [inf, inf | neg]
+    pairs = [(a, b) for a in numbers for b in numbers]
+    pairs += [(one + k, tie) for k in (1, 3, 5)]
+    pairs += [(one + 1, one + 1), (one - 1, one + 1)]
+    pairs += [(k, half) for k in (1, 3, 5, 7)] + [(3, half | neg)]
+    pairs += [(normal + 1, half), (normal + 3, half), (big, one + 1), (big, two)]
+    pairs += [(big, one - 1), (3, tie), (1, tiny)]
+    pairs += [(a, b) for a in nans for b in (one, 0, inf, *nans)]
+    pairs += [(b, a) for a in nans for b in (one, 0, inf)]
+    return numbers + nans, pairs
+
+
+def doubles():
+    """Tests of MULPD between registers and of MOVSD from memory, both without VEX."""
+    rnd = Random(20261227)
+    cases = []
+
+    def case(text, regs, mxcsr=0x1F80, mem=()):
+        change = [f"{k}={v & M64:x}" for k, v in sorted(regs.items())]
+        change += [f"@{a:x}={v:x}" for a, v in mem]
+        rest = f"{rnd.getrandbits(64):x} {mxcsr:x} {','.join(change) or '-'}"
+        cases.append((text, rest))
+
+    numbers, pairs = factors()
+    for (a0, b0), (a1, b1) in zip(pairs, rnd.sample(pairs, len(pairs)), strict=True):
+        d, r = rnd.sample(range(16), 2)
+        regs = {16 + 4 * d: a0, 17 + 4 * d: a1, 16 + 4 * r: b0, 17 + 4 * r: b1}
+        case(f"mulpd %xmm{r}, %xmm{d}", regs)
+    for d in range(16):
+        for a, b in ((d, rnd.randrange(16)), (rnd.randrange(16), d), (d, d)):
+            case(f"mulpd %xmm{a}, %xmm{b}", {})
+        p, q = rnd.sample(pairs, 2)
+        case(f"mulpd %xmm{d}, %xmm{d}", {16 + 4 * d: p[0], 17 + 4 * d: q[1]})
+    for d, r in itertools.product((1, 6, 9, 14), repeat=2):
+        case(f"mulpd %xmm{r}, %xmm{d}", {})
+    for m in (0x3F80, 0x5F80, 0x7F80, 0x9FC0):  # Down, up, to zero, and flushing.
+        for _ in range(4):
+            case(f"mulpd %xmm{rnd.randrange(16)}, %xmm{rnd.randrange(16)}", {}, m)
+
+    # MOVSD: each target with something in the lanes 1 to 3, each base, numbers of each kind, each
+    # distance from a multiple of 8, and the ends of the memory that can be read.
+    def full(d):
+        return {k + 4 * d: rnd.getrandbits(64) | 1 for k in (17, 18, 19)}
+
+    for i, v in enumerate(numbers + [rnd.getrandbits(64) for _ in range(16)]):
+        d, b = i % 16, rnd.choice([0, 1, 2, 3, 5, 6, 7, *range(8, 16)])
+        at = DATA + 0x40 + rnd.randrange(0x180)
+        disp = 8 if b % 8 in (4, 5) else 0
+        text = f"movsd {disp or ''}(%{R64[b]}), %xmm{d}"
+        case(text, {b: at - disp, **full(d)}, mem=[(at, v)])
+    for b in range(16):
+        d, at = rnd.randrange(16), DATA + 8 * rnd.randrange(8, 56)
+        case(f"movsd -8(%{R64[b]}), %xmm{d}", {b: at + 8, **full(d)})
+    ends = [*range(0x40, 0x48), 0xFF8, 0xFF9, 0xFFC, 0xFFF, 0x1000, 0x1FF0]
+    ends += [*range(0x1FF8, 0x2001), 0x2008, -8, -7, -4, -1, 0]
+    for at in ends:
+        d = rnd.randrange(16)
+        case(f"movsd (%rsi), %xmm{d}", {6: DATA + at, **full(d)})
+    for at in (0, 8, 1 << 47, 1 << 62, M64 - 7, M64):  # No page, and not canonical.
+        case("movsd (%rsi), %xmm9", {6: at})
+    for m in (0x3F80, 0x7F80, 0x9FC0):  # A copy does not round or flush.
+        case("movsd (%rsi), %xmm9", {6: DATA + 0x48}, m, [(DATA + 0x48, 1)])
+
+    out = []
+    for (text, rest), code in zip(cases, assemble([t for t, _ in cases]), strict=True):
+        if code is None:
+            raise SystemExit(f"not assembled: {text}")
+        kind = "edge" if rest.split(" ")[1] == "1f80" else "mode"
+        out.append((f"{kind}: {form(text)[2]}", f"{code.hex()} {rest}"))
+    texts = [f"movsd {m}, %xmm1" for m in MEMORY for _ in range(8)]
+    texts = [(t, reregister(t, rnd)) for t in texts]
+    for (key, text), code in zip(texts, assemble([t for _, t in texts]), strict=True):
+        out.append((f"edge: {form(key)[2]}", one(code, text, rnd)))
+    groups = defaultdict(list)
+    for head, line in sorted(out, key=lambda x: x[0]):
+        groups[head].append(line)
+    return groups
+
+
+# Forms of the image of the loops and of the filter of SciPy. The operation and the form of the address
+# were each in the records, but not together.
+ADDRESSES = """
+vmulss (%rax,%rcx,4), %xmm1, %xmm2
+vmovsd 64(%rax,%rcx,8), %xmm1
+movupd 16(%rax,%rcx), %xmm1
+vmulsd 8(%rax,%rcx), %xmm1, %xmm2
+vsubsd 8(%rax,%rcx), %xmm1, %xmm2
+vsubsd 8(%rax), %xmm1, %xmm2
+cmpq %rax, 24(%rcx)
+vsubsd (%rax,%rcx,8), %xmm1, %xmm2
+cmpq $0, (%rax,%rcx,8)
+cmpq $-9, (%rax,%rcx,8)
+vmulsd (%rax,%rcx), %xmm1, %xmm2
+vsubsd (%rax,%rcx), %xmm1, %xmm2
+vaddsd (%rax), %xmm1, %xmm2
+vmulsd (%rax), %xmm1, %xmm2
+vmovss %xmm1, (%rax,%rcx,4)
+vmovsd %xmm1, 64(%rax,%rcx,8)
+vmovsd %xmm1, 64(%rax,%rcx)
+movupd %xmm1, 16(%rax,%rcx)
+vmovsd %xmm1, (%rax,%rcx,8)
+movupd %xmm1, (%rax,%rcx,8)
+"""
+
+
+def addresses(count):
+    """Tests of ADDRESSES: 8 choices of the registers for each, and `count` tests of each choice, half
+    of them with operands that are equal, opposite or one step from a carry or a tie."""
+    rnd = Random(20261228)
+    texts = [(t, reregister(t, rnd)) for t in ADDRESSES.split("\n")[1:-1] * 8]
+    groups = defaultdict(list)
+    for (key, text), code in zip(texts, assemble([t for _, t in texts]), strict=True):
+        for i in range(count):
+            line = (sharp if i % 2 else one)(code, text, rnd)
+            groups["edge: " + form(key)[2]].append(line)
+    return groups
+
+
 def texts(codes):
     """The text of each instruction."""
     lines = "\n".join(",".join(f"0x{b:02x}" for b in c) for c in codes)
@@ -1754,22 +1883,32 @@ def replay(data, *args):
 
 # The changes of ArmMicro.lean for the records of this CPU.
 CHANGES = """
-/-- Whether `i` in place of the decoded instruction gives another result than the CPU. The memory
-counts only for a store. -/
-def Record.notices (r : Record) (k i : Insn) : Bool :=
+/-- How `i` in place of the decoded instruction `k` differs from the CPU. The memory counts only for
+a store. The decoder has no part in it, so nothing is refused. -/
+def Record.kind (r : Record) (k i : Insn) : Option Outcome :=
   match i.exec (r.env (negated k.body)) r.start, r.fault with
-  | none, fault => !fault
-  | some _, true => true
+  | none, true => none
+  | none, false | some _, true => some .stop
   | some t, false =>
-    t.pc.toNat != r.rip || (List.range 85).any (fun k => t.reg k != (r.outRegs[k]!).toBitVec) ||
+    if t.pc.toNat != r.rip || (List.range 85).any (fun k => t.reg k != (r.outRegs[k]!).toBitVec) ||
       k.body.any (fun | .store .. => true | _ => false) &&
-        (List.range 512).any fun a => t.mem (dataBase + a) != (r.outMem[a]!).toBitVec
+        (List.range 512).any (fun a => t.mem (dataBase + a) != (r.outMem[a]!).toBitVec)
+    then some .result else none
+
+def Record.notices (r : Record) (k i : Insn) : Bool := (r.kind k i).isSome
+
+/-- Three changes of a right instruction, and how each has to differ if the CPU had no fault. -/
+def controls (k : Insn) : List (Insn × Option Outcome) :=
+  [(k, none), ({ k with body := .guard (.const 0) :: k.body }, some .stop),
+   ({ k with flow := .jump 0 }, some .result)]
 
 def main : IO Unit := do
   let i ← IO.getStdin
   let mut left : Std.HashMap String (List Nat × Insn) := {}
   -- First each record that notices something new, then a greedy choice among them.
   let mut rest := left
+  -- The changes that a record notices, but so far only because one side stops.
+  let mut stops : Std.HashMap String (List Nat) := {}
   let mut found : Std.HashMap String (Array (String × List Nat)) := {}
   let mut total := 0
   let mut count := 0
@@ -1786,6 +1925,9 @@ def main : IO Unit := do
     let some k := decode (window r.code) (slot - codeBase)
       | throw <| IO.userError s!"refused: {l}"
     if r.notices k k then throw <| IO.userError s!"different without a change: {l}"
+    if !r.fault then
+      for (i, w) in controls k do
+        if r.kind k i != w then throw <| IO.userError s!"a control is not told apart: {l}"
     let key := ArmMicro.shape 16 80 k
     if more && (rest[key]?.all (·.1.isEmpty)) then continue
     let n := ArmMicro.near k
@@ -1800,7 +1942,10 @@ def main : IO Unit := do
       count := count + 1
       let (a, k) := left.getD key (List.range n.size, k)
       unless left.contains key do total := total + n.size
-      left := left.insert key (a.filter fun j => !r.notices k n[j]!.2, k)
+      let now := a.map fun j => (j, r.kind k n[j]!.2)
+      let old := (stops.getD key []).filter fun j => r.kind k n[j]!.2 != some .result
+      stops := stops.insert key (old ++ (now.filter (·.2 == some .stop)).map (·.1))
+      left := left.insert key ((now.filter (·.2 == none)).map (·.1), k)
   let open_ (left : Std.HashMap String (List Nat × Insn)) :=
     left.fold (fun n _ (l, _) => n + l.length) 0
   let say := if more then IO.eprintln else IO.println
@@ -1808,6 +1953,8 @@ def main : IO Unit := do
     for (key, l, k) in left.toList.mergeSort (·.1 ≤ ·.1) do
       for j in l do IO.println s!"{key} | {(ArmMicro.near k)[j]!.1}"
   say s!"{count} records, {left.size} shapes, {total} changes, {open_ left} not noticed"
+  let only := stops.fold (fun n _ l => n + l.length) 0
+  say s!"{only} noticed only because the model stops or goes on, and no result shows them"
   let mut kept := 0
   for (key, list) in found.toList.mergeSort (·.1 ≤ ·.1) do
     let mut go := true
@@ -1880,12 +2027,12 @@ def archive(binary):
         )
         code, out = replay(new)
         print(out, end="")
-        if code or RECORDS not in out:
+        if code or RECORDS not in out or MODES not in out:
             raise SystemExit("x86-micro: the model differs from this CPU")
         return
     code, out = replay(raw, "defects")
     print(out, end="")
-    if code or RECORDS not in out:
+    if code or RECORDS not in out or MODES not in out:
         raise SystemExit("x86-micro: the model differs from the archive")
     # Planted defects in a record: an output bit, a code byte (vaddsd to vsubsd), and the seed.
     add = "c5f358"
@@ -1908,6 +2055,10 @@ def main():
         tests(a[1:])
     elif a[:1] == ["edges"]:
         show(edges())
+    elif a[:1] == ["doubles"]:
+        show(doubles())
+    elif a[:1] == ["addresses"]:
+        show(addresses(int(a[1])))
     elif a[:1] == ["rules"]:
         rules(a[1])
     elif a[:1] == ["pick"]:

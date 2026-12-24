@@ -10,6 +10,9 @@
   arm_micro.py edges [-s SEED]                   UDIV by zero, and carries out of ADCS and SBCS
   arm_micro.py pairs [-n COUNT] [-s SEED] FILE   tests of two binary64 numbers in a register, with
                                                  the numbers `tables` of a vector file
+  arm_micro.py fused [-n COUNT] [-s SEED] FILE   the same for FMLA, FMUL and LD1R of two numbers
+  arm_micro.py beside [-s SEED] FILE             tests of words beside those of `fused`
+  arm_micro.py shapes [-n COUNT] [-s SEED] FILE  tests of forms of the images that had no vector
   arm_micro.py modes [-n COUNT] [-s SEED]        floating-point tests in modes that `mode` refuses
   arm_micro.py list DIS                          the lines `offset word` for `ArmMicro.lean sets`
   arm_micro.py compare DIS SETS                  registers, numbers and targets against the text
@@ -18,7 +21,7 @@
                                                  the archive must have its hash
   arm_micro.py rule NAME                         the decoder with a wrong rule, and its checker
 
-A DIS file is the output of `llvm-objdump -d`. The first nine, without `missing`, write the input of arm_micro.c. The
+A DIS file is the output of `llvm-objdump -d`. The first twelve, without `missing`, write the input of arm_micro.c. The
 encodings in FORMS are from the diagrams in the manual, not from the Lean file."""
 
 import argparse
@@ -36,7 +39,7 @@ from pathlib import Path
 
 # The archive. A change of it needs a new run on both CPUs.
 ARCHIVE = Path(__file__).with_name("apple-micro.vectors")
-SHA = "c49bfa2008f03443edc2990d13bd40d517dc971386d9b9fdf588e0604ed149a4"
+SHA = "60d5018b8f6566e63d59cbf6be42c3c8e505c3f8da8633bd7e76710250152d29"
 
 M64 = 2**64 - 1
 CODE = 0x200000000000
@@ -101,6 +104,64 @@ dup .2d          01001110 000s1000 000001xx xxxxxxxx
 """
 
 
+# FMLA (vector), FMUL and FMLA (by element) of two binary64 numbers, and LD1R of one, which moves its
+# base by 8. These too are not in FORMS.
+FUSED = """
+fmla .2d         01001110 011xxxxx 110011xx xxxxxxxx
+fmul element .2d 01001111 110xxxxx 1001s0xx xxxxxxxx
+fmla element .2d 01001111 110xxxxx 0001s0xx xxxxxxxx
+ld1r .2d         01001101 11011111 110011xx xxxxxxxx
+"""
+
+# Shapes of the images that had no vector, as an encoding with `r` for a register that is not 31, `i` for
+# a number that is not 0, and `x` for any bit. The others are what makes the shape: SP or XZR, a number
+# that is 0, or a condition.
+SHAPES = """
+ldr s, [sp, #]        10111101 01iiiiii iiiiii11 111rrrrr
+ldr q, [sp]           00111101 11000000 00000011 111rrrrr
+ldp s, s, [sp, #]     00101101 01iiiiii irrrrr11 111rrrrr
+stp s, s, [sp, #]     00101101 00iiiiii irrrrr11 111rrrrr
+stp xzr, xzr, [sp, #] 10101001 00iiiiii i1111111 11111111
+str wzr, [sp, #]      10111001 00iiiiii iiiiii11 11111111
+str s, [sp, #]        10111101 00iiiiii iiiiii11 111rrrrr
+str q, [sp]           00111101 10000000 00000011 111rrrrr
+ldr w, [x]            10111001 01000000 000000rr rrrrrrrr
+ldr s, [x]            10111101 01000000 000000rr rrrrrrrr
+ldr d, [x]            11111101 01000000 000000rr rrrrrrrr
+stp d, d, [x, #]      01101101 00iiiiii irrrrrrr rrrrrrrr
+add x, x, w, sxtw #   10001011 001rrrrr 1100iirr rrrrrrrr
+ccmn w, #, #, hi      00111010 010xxxxx 100010rr rrr0xxxx
+ccmp w, #, #, hi      01111010 010xxxxx 100010rr rrr0xxxx
+ccmp w, #, #, ls      01111010 010xxxxx 100110rr rrr0xxxx
+ccmp w, #, #, hs      01111010 010xxxxx 001010rr rrr0xxxx
+and x, x, x           10001010 000rrrrr 000000rr rrrrrrrr
+csinc w, w, wzr, gt   00011010 10011111 110001rr rrrrrrrr
+csinc w, w, wzr, ls   00011010 10011111 100101rr rrrrrrrr
+csinc w, w, wzr, hs   00011010 10011111 001001rr rrrrrrrr
+fcsel s, s, s, hi     00011110 001rrrrr 100011rr rrrrrrrr
+csel w, w, w, hi      00011010 100rrrrr 100000rr rrrrrrrr
+csel w, wzr, w, ls    00011010 100rrrrr 10010011 111rrrrr
+csel w, w, w, lt      00011010 100rrrrr 101100rr rrrrrrrr
+csel w, w, wzr, lo    00011010 10011111 001100rr rrrrrrrr
+sbfiz x, x, #, #32    10010011 011iiiii 011111rr rrrrrrrr
+ubfiz x, x, #, #32    11010011 011iiiii 011111rr rrrrrrrr
+ubfiz w, w, #1, #23   01010011 00011111 010110rr rrrrrrrr
+ubfx x, x, #52, #11   11010011 01110100 111110rr rrrrrrrr
+tst w, w              01101010 000rrrrr 000000rr rrr11111
+tst x, x              11101010 000rrrrr 000000rr rrr11111
+neg x, x, lsl #       11001011 000rrrrr iiiiii11 111rrrrr
+neg w, w, lsr #       01001011 010rrrrr 0iiiii11 111rrrrr
+neg w, w, lsl #       01001011 000rrrrr 0iiiii11 111rrrrr
+mul w, w, w           00011011 000rrrrr 011111rr rrrrrrrr
+ldp s, s, [x]         00101101 01000000 0rrrrrrr rrrrrrrr
+ldp q, q, [x]         10101101 01000000 0rrrrrrr rrrrrrrr
+stp q, q, [x]         10101101 00000000 0rrrrrrr rrrrrrrr
+str s, [x]            10111101 00000000 000000rr rrrrrrrr
+str d, [x]            11111101 00000000 000000rr rrrrrrrr
+str d, [x], #         11111100 000iiiii iiii01rr rrrrrrrr
+"""
+
+
 def select(w):
     """The case of an instruction: the first form that has it, and its selecting bits."""
     for line in rows():
@@ -113,8 +174,8 @@ def select(w):
 
 
 def rows():
-    """The lines of both tables."""
-    return [*FORMS.strip().splitlines(), *PAIRS.strip().splitlines()]
+    """The lines of these tables."""
+    return [x for t in (FORMS, PAIRS, FUSED) for x in t.strip().splitlines()]
 
 
 def forms(text=FORMS):
@@ -619,6 +680,164 @@ def write_pairs(rng, count, path):
             )
 
 
+def write_shapes(rng, count, path):
+    """`count` tests at the edges for each of 8 words of each line of SHAPES. The numbers of `tables`
+    are those of the file, so that the output can go there."""
+    for line in Path(path).read_text().splitlines():
+        if line[0] in "GF":
+            print(line)
+    for row in SHAPES.strip().splitlines():
+        bits = row[22:].replace(" ", "")
+        assert len(bits) == 32, row
+        for _ in range(8):
+            word, number = list(bits), bits.count("i")
+            # All registers are different, and none is X18.
+            free = iter(rng.sample([r for r in range(31) if r != 18], 4))
+            for k in (0, 5, 10, 16):
+                if bits[27 - k : 32 - k] == "rrrrr":
+                    word[27 - k : 32 - k] = f"{next(free):05b}"
+            value = iter(
+                f"{rng.randrange(1, 1 << number):0{number}b}" if number else ""
+            )
+            word = [next(value) if b == "i" else b for b in word]
+            word = [rng.choice("01") if b == "x" else b for b in word]
+            for _ in range(count):
+                print(hard(rng, 0, int("".join(word), 2)))
+
+
+def fused_numbers():
+    """Factors (n, m) of FMUL, and factors with an addend (n, m, a) of FMLA."""
+    neg, inf, one, two, half = 1 << 63, 0x7FF << 52, 0x3FF << 52, 1 << 62, 0x3FE << 52
+    quiet, signal, big, normal = inf | 1 << 51 | 5, inf | 7, inf - 1, 1 << 52
+    tiny, tie = 0x3CA << 52, 0x3FF8 << 48  # 2^-53, which is half a unit of 1, and 1.5
+    numbers = [0, neg, 1, 1 | neg, normal, normal - 1, one, one | neg, big, big | neg]
+    numbers += [inf, inf | neg]
+    nans = [quiet, quiet | neg, signal, signal | neg]
+    # Each pair, ties with an even and an odd neighbor, also of subnormal numbers, and both sides of
+    # the largest number.
+    pairs = [(a, b) for a in numbers for b in numbers]
+    pairs += [(one + 1, tie), (one + 3, tie), (one + 5, tie), (one + 1, one + 1)]
+    pairs += [(one - 1, one + 1), (1, half), (3, half), (5, half), (7, half)]
+    pairs += [(3, half | neg), (normal + 1, half), (normal + 3, half), (big, one + 1)]
+    pairs += [(big, two), (big, one - 1), (3, tie), (1, tiny)]
+    pairs += [(a, b) for a in nans for b in (one, 0, inf, *nans)]
+    pairs += [(b, a) for a in nans for b in (one, 0, inf)]
+    up, down, units = one + 1, one - 1, (0, neg, one, one | neg)
+    triples = [(n, m, a) for n in units for m in (0, one) for a in units]
+    # The exact sum is 2^-104, and with two roundings it is 0.
+    triples += [(up, up, (one + 2) | neg), (down, down, (one - 2) | neg)]
+    triples += [(up, down, one | neg)]
+    # Ties to an even number below and above, and products just beside a tie.
+    triples += [(tiny, one, one), (tiny, one, one + 1), (tiny | neg, one, one + 1)]
+    triples += [(tiny, up, one), (tiny, down, one + 1), (tiny | neg, up, one + 2)]
+    triples += [(1, half, 0), (3, half, 0), (1, half, 1), (1, half, 2)]
+    triples += [(1, half | neg, 1), (normal, half, normal - 1), (big, two, big | neg)]
+    triples += [(big, one, big), (big, two, inf | neg), (inf, one, inf | neg)]
+    triples += [(inf, one, inf), (inf, one | neg, inf), (inf, 0, one), (0, inf, neg)]
+    triples += [(inf, 0, inf)]
+    triples += [(inf, 0, x) for x in nans] + [(0, inf, x) for x in nans]
+    triples += [(x, one, one) for x in nans] + [(one, x, one) for x in nans]
+    triples += [(one, one, x) for x in nans]
+    triples += [(quiet, quiet ^ 9, quiet ^ 24), (quiet, quiet ^ 9, 0)]
+    triples += [(quiet, one, quiet ^ 9), (one, quiet, quiet ^ 9)]
+    triples += [(signal, signal ^ 9, signal ^ 24), (signal, signal ^ 9, quiet)]
+    triples += [(quiet, signal, one), (signal, quiet, quiet), (quiet, one, signal)]
+    triples += [(quiet, signal, signal ^ 9)]
+    return pairs, triples
+
+
+def write_fused(rng, count, path):
+    """Tests of FUSED: `count` for each instruction with random numbers, each number of
+    `fused_numbers` twice, each value of each register field, and the same register more than once.
+    LD1R has each distance from a multiple of 8, both ends of the memory, and SP."""
+    for line in Path(path).read_text().splitlines():
+        if line[0] in "GF":
+            print(line)
+
+    def line(w, sets, mode=None):
+        mode = rng.choice(FREE) if mode is None else mode
+        text = f"T 0 {w:08x} {rng.getrandbits(32):x} {mode:x} {rng.getrandbits(4):x}"
+        print(text + "".join(f" {r}={v:x}" for r, v in sorted(sets.items())))
+
+    def number(w, d, n, m, low, high, mode=None):
+        # The values are (n, m) or (n, m, a). A later register wins if two are the same. With an
+        # element both halves of V(m) are in `low` and `high`, and the instruction uses one of them.
+        sets = {}
+        for r, k in ((d, 2), (m, 1), (n, 0)):
+            if k < len(low):
+                sets[32 + 2 * r], sets[33 + 2 * r] = low[k], high[k]
+        line(w | d | n << 5 | m << 16, sets, mode)
+
+    def registers(i):
+        d, n, m = rng.sample(range(32), 3)
+        return [(d, n, m), (d, n, m), (n, n, m), (m, n, m), (d, n, n), (n, n, n)][i % 6]
+
+    def numbers(w, edge):
+        for mode in (0, None):
+            for low, high in zip(edge, rng.sample(edge, len(edge)), strict=True):
+                number(w, *rng.sample(range(32), 3), low, high, mode)
+        for i in range(count):
+            low, high = (operands(rng, True)[: len(edge[0])] for _ in range(2))
+            number(w, *registers(i), low, high)
+        for r in range(32):
+            x, y = rng.sample([k for k in range(32) if k != r], 2)
+            for d, n, m in ((r, x, y), (x, r, y), (x, y, r)):
+                number(w, d, n, m, *rng.sample(edge, 2))
+        for i in range(2, 6):
+            some = [rng.sample(edge, min(6, len(edge))) for _ in range(2)]
+            for low, high in zip(*some, strict=True):
+                number(w, *registers(i), low, high)
+
+    pairs, triples = fused_numbers()
+    numbers(0x4E60CC00, triples)
+    for w, edge in ((0x4FC09000, pairs), (0x4FC01000, triples)):
+        for index in (0, 1 << 11):
+            numbers(w | index, edge)
+
+    # The test memory is at the end of a page, and no page follows. X18 is no base.
+    load, end = 0x4DDFCC00, DATA + 512
+    bases = [k for k in range(31) if k != 18]
+    for t in range(32):
+        for n in rng.sample(bases, 2):
+            line(load | n << 5 | t, {n: DATA + 8 * rng.randrange(64)})
+    for n in (*bases, 31):
+        line(load | n << 5 | rng.randrange(32), {n: DATA + 16 * rng.randrange(32)})
+    for k in range(1, 8):
+        inside = DATA + 8 * rng.randrange(1, 60) + k
+        for at in (DATA + k, inside, end - 8 - k, end - 8 + k):
+            n = rng.choice([1, 7, 17, 30])
+            line(load | n << 5 | rng.randrange(32), {n: at})
+    far = (0, 8, M64 - 7, 1 << 62, DATA - 0x8000, CODE + 8)
+    for at in (end - 8, end, end + 8, *far):
+        line(load | 5 << 5 | rng.randrange(32), {5: at})
+    for k in range(16):  # SP has to be a multiple of 16.
+        t = rng.randrange(32)
+        line(load | 31 << 5 | t, {31: DATA + 32 * rng.randrange(1, 8) + k})
+    for _ in range(count):
+        t, n = rng.randrange(32), rng.choice(bases)
+        line(load | n << 5 | t, {n: DATA + rng.randrange(505)})
+
+
+def write_beside(rng, path):
+    """Two tests of each word that differs from an instruction of FUSED in one or two bits outside of
+    the register fields. The decoder refuses most of them (`ArmMicro.lean filter`)."""
+    for line in Path(path).read_text().splitlines():
+        if line[0] in "GF":
+            print(line)
+    words = (0x4E60CC00, 0x4DDFCC00, 0x4FC09000, 0x4FC01000, 0x4FC09800, 0x4FC01800)
+    for w in words:
+        load = w == 0x4DDFCC00
+        bits = [b for b in range(10, 32) if load or not 16 <= b < 21]
+        one, two = (itertools.combinations(bits, k) for k in (1, 2))
+        for flip in (*one, *two):
+            v = w ^ sum(1 << b for b in flip)
+            for _ in range(2):
+                d, n, m = rng.sample([k for k in range(31) if k != 18], 3)
+                u = v | d | n << 5 | (0 if load else m << 16)
+                if not loops(u):
+                    print(test(rng, 0, u, FREE))
+
+
 def write_words(rng, count, paths):
     words = {}
     for path in paths:
@@ -982,7 +1201,7 @@ def write_near(rng, count):
 
 
 def classes(path):
-    kinds = [*forms(), *forms(PAIRS)]
+    kinds = [*forms(), *forms(PAIRS), *forms(FUSED)]
     count = {name: 0 for name, *_ in kinds}
     other = 0
     for line in Path(path).read_text().splitlines():
@@ -1154,7 +1373,9 @@ def expected(off, w, mn, text):
             reads |= FLAGS[t]
         elif register(t) is not None:
             r = register(t)
-            reads.update(r)
+            # `dup.2d v0, v1[0]` and the products by one element read one half of the register.
+            m = re.match(r"^v\d+\[([01])\]$", t)
+            reads.update([r[int(m[1])]] if m and arrangement == "2d" else r)
     width = 64 if ops[0][0] == "x" else 32
     arith = ("add", "sub", "cmp", "cmn", "adds", "subs")
     if (
@@ -1262,6 +1483,17 @@ def flag(rule, flags, where, r, wrong):
 
 
 # name, text of a rule in AsIf/AArch64/Micro.lean, a wrong text
+# Three wrong decoders, one for each way to differ: every test without a fault stops, every such test
+# gets another N, and every instruction is refused. `plant` checks that it counts them apart.
+DECODE = "need (Nat.beq (off % 4) 0) (decodeWord (b 0 + 256 * (b 1 + 256 * (b 2 + 256 * b 3))) off)"
+CONTROLS = {
+    "all-other": (
+        f"({DECODE}).map fun i =>\n"
+        "    { i with body := i.body ++ [.set 96 (.bi .xor (.reg 96) (.const 1))] }"
+    ),
+    "all-stop": f"({DECODE}).map fun i => {{ i with body := .guard (.const 0) :: i.body }}",
+    "all-refused": f"need (Nat.blt off 0) ({DECODE})",
+}
 RULES = [
     ("adc-carry", "(add (add a c) carry)", "(add a c)"),
     ("add-overflow", "(bi .xor b r)) top)", "(bi .xor a b)) top)"),
@@ -1429,6 +1661,181 @@ RULES = [
 ]
 
 
+# The rules of FUSED in the decoder.
+FMLA_VECTOR = "(.tr .dfma (vlo n) (vlo m) (vlo d)) (.tr .dfma (vhi n) (vhi m) (vhi d))"
+ELEMENT = "let half := cond (w.testBit 11) (vhi m) (vlo m)"
+FMUL_ELEMENT = "(op (.set 112 half :: vput d (bi .dmul (vlo n) (.reg 112)) (bi .dmul (vhi n) (.reg 112))))"
+FMLA_ELEMENT = """(op (.set 112 half :: vput d (.tr .dfma (vlo n) (.reg 112) (vlo d))
+      (.tr .dfma (vhi n) (.reg 112) (vhi d))))"""
+LD1R = "[.load (lane t 0) 8 (.reg n), .set (lane t 1) (vlo t), .set n (plus n 8)]"
+TWICE_ROUNDED = "(bi .dadd (bi .dmul (vlo n) (vlo m)) (vlo d)) (bi .dadd (bi .dmul (vhi n) (vhi m)) (vhi d))"
+
+
+# Wrong rules for FUSED. Each still decodes the instruction and gives another result.
+def change(text, *pairs):
+    """The text with each old part of `pairs` replaced by the new one."""
+    for old, new in pairs:
+        assert text.count(old) >= 1, old
+        text = text.replace(old, new)
+    return text
+
+
+FUSED_RULES = [
+    ("fmla-separate", FMLA_VECTOR, TWICE_ROUNDED),
+    (
+        "fmla-separate-low",
+        FMLA_VECTOR,
+        change(
+            FMLA_VECTOR,
+            (
+                "(.tr .dfma (vlo n) (vlo m) (vlo d))",
+                "(bi .dadd (bi .dmul (vlo n) (vlo m)) (vlo d))",
+            ),
+        ),
+    ),
+    (
+        "fmla-separate-high",
+        FMLA_VECTOR,
+        change(
+            FMLA_VECTOR,
+            (
+                "(.tr .dfma (vhi n) (vhi m) (vhi d))",
+                "(bi .dadd (bi .dmul (vhi n) (vhi m)) (vhi d))",
+            ),
+        ),
+    ),
+    ("fmla-lane", FMLA_VECTOR, change(FMLA_VECTOR, ("(vhi m)", "(vlo m)"))),
+    ("fmla-lane-n", FMLA_VECTOR, change(FMLA_VECTOR, ("(vhi n)", "(vlo n)"))),
+    ("fmla-addend-lane", FMLA_VECTOR, change(FMLA_VECTOR, ("(vhi d)", "(vlo d)"))),
+    (
+        "fmla-addend",
+        FMLA_VECTOR,
+        "(.tr .dfma (vlo d) (vlo m) (vlo n)) (.tr .dfma (vhi d) (vhi m) (vhi n))",
+    ),
+    (
+        "fmla-order",
+        FMLA_VECTOR,
+        "(.tr .dfma (vlo m) (vlo n) (vlo d)) (.tr .dfma (vhi m) (vhi n) (vhi d))",
+    ),
+    (
+        "fmla-sign",
+        FMLA_VECTOR,
+        change(
+            FMLA_VECTOR,
+            ("(vlo n)", "(.un .dneg (vlo n))"),
+            ("(vhi n)", "(.un .dneg (vhi n))"),
+        ),
+    ),
+    ("fmla-width", FMLA_VECTOR, change(FMLA_VECTOR, (".dfma", ".sfma"))),
+    ("fmla-scalar", FMLA_VECTOR, "(.tr .dfma (vlo n) (vlo m) (vlo d)) (.const 0)"),
+    (
+        "fmla-upper-kept",
+        "(op (vput d " + FMLA_VECTOR + "))",
+        "(op [.set (lane d 0) (.tr .dfma (vlo n) (vlo m) (vlo d))])",
+    ),
+    ("fmla-mul", FMLA_VECTOR, "(bi .dmul (vlo n) (vlo m)) (bi .dmul (vhi n) (vhi m))"),
+    ("element-index", ELEMENT, "let half := cond (w.testBit 11) (vlo m) (vhi m)"),
+    ("element-low", ELEMENT, "let half := vlo m"),
+    ("element-high", ELEMENT, "let half := vhi m"),
+    (
+        "element-register",
+        ELEMENT,
+        "let half := cond (w.testBit 11) (vhi (m % 16)) (vlo (m % 16))",
+    ),
+    (
+        "fmul-element-late",
+        FMUL_ELEMENT,
+        "(op (vput d (bi .dmul (vlo n) half) (bi .dmul (vhi n) half)))",
+    ),
+    (
+        "fmul-element-each",
+        FMUL_ELEMENT,
+        "(op (vput d (bi .dmul (vlo n) (vlo m)) (bi .dmul (vhi n) (vhi m))))",
+    ),
+    (
+        "fmul-element-order",
+        FMUL_ELEMENT,
+        "(op (.set 112 half :: vput d (bi .dmul (.reg 112) (vlo n)) (bi .dmul (.reg 112) (vhi n))))",
+    ),
+    ("fmul-element-add", FMUL_ELEMENT, change(FMUL_ELEMENT, (".dmul", ".dadd"))),
+    ("fmul-element-div", FMUL_ELEMENT, change(FMUL_ELEMENT, (".dmul", ".ddiv"))),
+    ("fmul-element-width", FMUL_ELEMENT, change(FMUL_ELEMENT, (".dmul", ".smul"))),
+    (
+        "fmul-element-scalar",
+        FMUL_ELEMENT,
+        "(op (.set 112 half :: vput d (bi .dmul (vlo n) (.reg 112)) (.const 0)))",
+    ),
+    (
+        "fmul-element-kept",
+        FMUL_ELEMENT,
+        "(op [.set 112 half, .set (lane d 0) (bi .dmul (vlo n) (.reg 112))])",
+    ),
+    ("fmul-element-lane-n", FMUL_ELEMENT, change(FMUL_ELEMENT, ("(vhi n)", "(vlo n)"))),
+    (
+        "fmla-element-separate",
+        FMLA_ELEMENT,
+        "(op (.set 112 half :: vput d (bi .dadd (bi .dmul (vlo n) (.reg 112)) (vlo d))\n      (bi .dadd (bi .dmul (vhi n) (.reg 112)) (vhi d))))",
+    ),
+    (
+        "fmla-element-late",
+        FMLA_ELEMENT,
+        "(op (vput d (.tr .dfma (vlo n) half (vlo d)) (.tr .dfma (vhi n) half (vhi d))))",
+    ),
+    ("fmla-element-each", FMLA_ELEMENT, "(op (vput d " + FMLA_VECTOR + "))"),
+    (
+        "fmla-element-order",
+        FMLA_ELEMENT,
+        change(
+            FMLA_ELEMENT,
+            ("(vlo n) (.reg 112)", "(.reg 112) (vlo n)"),
+            ("(vhi n) (.reg 112)", "(.reg 112) (vhi n)"),
+        ),
+    ),
+    (
+        "fmla-element-sign",
+        FMLA_ELEMENT,
+        change(
+            FMLA_ELEMENT,
+            ("(vlo n)", "(.un .dneg (vlo n))"),
+            ("(vhi n)", "(.un .dneg (vhi n))"),
+        ),
+    ),
+    ("fmla-element-width", FMLA_ELEMENT, change(FMLA_ELEMENT, (".dfma", ".sfma"))),
+    (
+        "fmla-element-scalar",
+        FMLA_ELEMENT,
+        "(op (.set 112 half :: vput d (.tr .dfma (vlo n) (.reg 112) (vlo d)) (.const 0)))",
+    ),
+    (
+        "fmla-element-kept",
+        FMLA_ELEMENT,
+        "(op [.set 112 half, .set (lane d 0) (.tr .dfma (vlo n) (.reg 112) (vlo d))])",
+    ),
+    ("fmla-element-addend", FMLA_ELEMENT, change(FMLA_ELEMENT, ("(vhi d)", "(vlo d)"))),
+    ("ld1r-base", LD1R, "[.load (lane t 0) 8 (.reg n), .set (lane t 1) (vlo t)]"),
+    ("ld1r-base-16", LD1R, change(LD1R, ("(plus n 8)", "(plus n 16)"))),
+    (
+        "ld1r-before",
+        LD1R,
+        "[.set n (plus n 8), .load (lane t 0) 8 (.reg n), .set (lane t 1) (vlo t)]",
+    ),
+    ("ld1r-width", LD1R, change(LD1R, ("(lane t 0) 8", "(lane t 0) 4"))),
+    (
+        "ld1r-upper-zero",
+        LD1R,
+        change(LD1R, ("(lane t 1) (vlo t)", "(lane t 1) (.const 0)")),
+    ),
+    ("ld1r-upper-kept", LD1R, "[.load (lane t 0) 8 (.reg n), .set n (plus n 8)]"),
+    (
+        "ld1r-pair",
+        LD1R,
+        "[.load (lane t 0) 8 (.reg n), .load (lane t 1) 8 (plus n 8), .set n (plus n 8)]",
+    ),
+    ("ld1r-sp", "(op (checked n ++ " + LD1R, "(op (" + LD1R),
+]
+RULES += FUSED_RULES
+
+
 def rule(name):
     """One file with the decoder, where a rule is wrong, and tests/isa/ArmMicro.lean."""
     source = Path("AsIf/AArch64/Micro.lean").read_text()
@@ -1436,7 +1843,8 @@ def rule(name):
         source.index("\n") + 1 : source.index("/-! The flags are those of the manual")
     ]
     if name != "none":
-        old, new = next((o, n) for r, o, n in RULES if r == name)
+        rules = [*RULES, *((n, DECODE, new) for n, new in CONTROLS.items())]
+        old, new = next((o, n) for r, o, n in rules if r == name)
         if source.count(old) != 1:
             sys.exit(f"{name}: the rule occurs {source.count(old)} times")
         source = source.replace(old, new)
@@ -1490,9 +1898,15 @@ def plant(path, names, jobs):
                 text=True,
                 check=False,
             )
-            m = re.search(r"^(\d+) different results$", r.stdout, re.MULTILINE)
+            m = re.search(
+                r"^(\d+) vectors, \d+ different words, (\d+) faults\n"
+                r"\d+ different: (\d+) another result, (\d+) stops, (\d+) refused$",
+                r.stdout,
+                re.MULTILINE,
+            )
             # A file that does not elaborate finds nothing.
-            return name, int(m[1]) if m else None, r.returncode, r.stdout + r.stderr
+            counts = [int(x) for x in m.groups()] if m else None
+            return name, counts, r.returncode, r.stdout + r.stderr
 
         vectors, right = Path(path).read_text(), rule("none")
         work = [("none", right, vectors)]
@@ -1500,23 +1914,42 @@ def plant(path, names, jobs):
             (f"vector-{k}", right, mutate(k, path))
             for k in ("result", "word", "deleted")
         ]
+        work += [(name, rule(name), vectors) for name in CONTROLS]
         work += [(name, rule(name), vectors) for name, *_ in RULES]
         if names:
             work = [w for w in work if w[0] in names]
         missed = 0
+        # How a defect is found: at best by another result, else by a stop, else by a refusal.
+        by = {"another result": 0, "a stop": 0, "a refusal": 0}
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            for name, count, code, out in pool.map(lambda w: run(*w), work):
-                # Without a vector no result differs, but the number in the file is wrong.
-                good = code == (name != "none") and count is not None
-                good = good and (count == 0) == (name in ("none", "vector-deleted"))
+            for name, counts, code, out in pool.map(lambda w: run(*w), work):
+                good = code == (name != "none") and counts is not None
+                total, faults, *ways = counts or [0] * 5
+                if name in CONTROLS:
+                    went = total - faults
+                    good = good and faults > 0 < went
+                    good = good and ways == {
+                        "all-other": [went, 0, 0],
+                        "all-stop": [0, went, 0],
+                        "all-refused": [0, 0, total],
+                    }.get(name)
+                else:
+                    # Without a vector no result differs, but the number in the file is wrong.
+                    same = name in ("none", "vector-deleted")
+                    good = good and (sum(ways) == 0) == same
+                    if good and not same:
+                        by[next(w for w, n in zip(by, ways) if n)] += 1
                 missed += not good
                 print(
-                    f"{'ok' if good else 'MISSED'} {name}: {count} different",
+                    f"{'ok' if good else 'MISSED'} {name}: {ways[0]} another result, "
+                    f"{ways[1]} stops, {ways[2]} refused",
                     flush=True,
                 )
-                if count is None:
+                if counts is None:
                     print(out[-2000:])
-        print(f"{len(work) - (not names)} planted defects, {missed} missed")
+        planted = [w for w in work if w[0] != "none" and w[0] not in CONTROLS]
+        print(f"{len(planted)} planted defects, {missed} missed")
+        print("found by " + ", ".join(f"{w}: {n}" for w, n in by.items()))
     return missed
 
 
@@ -1536,6 +1969,9 @@ def main():
             "missing",
             "edges",
             "pairs",
+            "fused",
+            "beside",
+            "shapes",
             "modes",
             "list",
             "compare",
@@ -1570,6 +2006,12 @@ def main():
         print(*edges(rng), *more_edges(rng), sep="\n")
     elif o.command == "pairs":
         write_pairs(rng, o.n, *o.files)
+    elif o.command == "fused":
+        write_fused(rng, o.n, *o.files)
+    elif o.command == "beside":
+        write_beside(rng, *o.files)
+    elif o.command == "shapes":
+        write_shapes(rng, o.n, *o.files)
     elif o.command == "modes":
         write_modes(rng, o.n)
     elif o.command == "list":

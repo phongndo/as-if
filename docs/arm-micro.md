@@ -68,18 +68,36 @@ So the test compares all of X0 to X30, SP, V0 to V31, NZCV, the program counter 
 memory, and not only the target. A fault must be a fault of the model.
 [ArmMicro.lean](../tests/isa/ArmMicro.lean) replays the output with `fetch` and `Insn.exec`.
 
-[apple-micro.vectors](../tests/isa/apple-micro.vectors) has 8413 vectors of 6236 different words:
+[apple-micro.vectors](../tests/isa/apple-micro.vectors) has 11144 vectors of 8851 different words:
 
 | Vectors | Operands | CPU |
 |---|---|---|
 | 3943 | random, and random fields of the word | M5 Pro and M4 Max, the same output |
 | 1193 | [hard ones](#changes-in-one-place) | M5 Pro and M4 Max, the same output |
-| 2797 | [division by zero, carries, and more cases](#cases-of-the-rules) | M5 Pro only |
+| 2797 | [division by zero, carries, and more cases](#cases-of-the-rules) | M5 Pro and M4 Max, the same output |
 | 480 | [two doubles at once](#two-doubles-at-once) | M5 Pro and M4 Max, the same output |
+| 2516 | [products and sums of two doubles](#two-doubles-at-once) | M5 Pro and M4 Max, the same output |
+| 185 | [forms of the images](#changes-in-one-place) that had no vector | M5 Pro and M4 Max, the same output |
+| 30 | [words of the images](#changes-in-one-place) | M5 Pro and M4 Max, the same output |
 
-The M4 Max could not be reached for the third part. `make arm-micro` compares the number of vectors with
-the line `# vectors:` in the file (`check`) and the SHA-256 of the file with the one in
+On 2026-12-24 all 11144 ran twice on the M4 Max. The output is the same as on the M5 Pro, so two kinds
+of Apple processor agree on them. `make arm-micro` compares the number of vectors with the line
+`# vectors:` in the file (`check`) and the SHA-256 of the file with the one in
 [arm_micro.py](../tests/isa/arm_micro.py) (`plant`). So a deleted vector is found.
+
+| Vectors | Who chose the inputs |
+|---|---|
+| 3943 | random numbers of `vectors` |
+| 1113 | random numbers at the edges, from `hard`, selected by `changes` |
+| 53 | states that z3 found |
+| 27 | states that an audit found |
+| 2797 | `edges` and `cases`, written by the author of the tests after two audits |
+| 480 | `pairs`, written together with the rules for two doubles |
+| 2516 | `fused` and `beside`, written by the author of these rules |
+| 185 | random numbers of `shapes`, selected by `changes` |
+| 30 | random numbers of `words` and `hard` for words of the images, selected by `changes` |
+
+The auditor wrote neither the decoder nor the tests.
 
 The first lines of the file record larger runs with the same programs, whose output is not in the
 repository:
@@ -88,12 +106,13 @@ repository:
 |---|---|---|---|
 | Each word of earlier builds of the binary64 and binary32 images, 10 inputs | 110600 | 110600 | 0 |
 | Each word of the binary64 image above, 10 inputs | 36600 | 36600 | 0 |
+| Each word of the six images above, 10 inputs, and 300 more for 155 of them | 165330 | 165330 | 0 |
 | Random fields in each encoding class | 38997 | 38983 | 0 |
 | Words with one or two other bits, and random words | 82586 | 82587 | 0 |
 | Each word of the vectors, 120 hard inputs | 365880 | 365880 | 0 |
 
-The row before the last looks for masks that are too wide: whatever the decoder accepts must do what the
-model says. `llvm-mc` calls none of the 82587 words of the M4 Max invalid.
+The row with one or two other bits looks for masks that are too wide: whatever the decoder accepts must
+do what the model says. `llvm-mc` calls none of the 82587 words of the M4 Max invalid.
 
 This is a sample of the operands. The operands of floating-point instructions are chosen for hard cases:
 cancellation, halves of a unit, products near the addend, subnormal results, limits of the integers,
@@ -102,8 +121,8 @@ and quiet and signaling NaNs. FPCR.DN is 0 or 1.
 ### NaN results
 
 `Env.nan1`, `nan2` and `nan3` leave the bits of a NaN open. `nan1`, `nan2` and `nan3` in ArmMicro.lean
-are the choice of these two CPUs. No vector contradicts it. 418 of the 8413 vectors, and 41 of the first
-3943, have a NaN result whose bits `Env` leaves open. So the assumption about `Env` can be met.
+are the choice of these two CPUs. No vector contradicts it. 1361 of the 11144 vectors, and 41 of the
+first 3943, have a NaN result whose bits `Env` leaves open. So the assumption about `Env` can be met.
 
 * With DN = 0 the result is the first signaling NaN among the operands, else the first quiet one, made
   quiet. FMADD and its variants look at the addend first. An invalid operation without a NaN gives
@@ -120,9 +139,9 @@ enables and FZ16 were not tested. They are in `mode` for caution.
 
 ### Two doubles at once
 
-Without a flag for the CPU, Clang makes NEON code for the filters of SciPy. The decoder has four forms for
-it: FADD, FSUB and FDIV of `v.2d`, and DUP of one half of a register. The operation on each half is the
-scalar one. No other arrangement is accepted.
+Without a flag for the CPU, Clang makes NEON code for the filters of SciPy. The decoder has these forms
+for it: FADD, FSUB and FDIV of `v.2d`, and DUP of one half of a register. The operation on each half is
+the scalar one. No other arrangement is accepted for them.
 
 480 tests are for these forms: 280 of FADD and FSUB, 140 of FDIV and 60 of DUP, with NaNs in both
 operands, infinities, signed zeros, subnormal numbers and the same register twice. The M4 Max gives the
@@ -130,20 +149,39 @@ same output in two runs, and the M5 Pro the same results. No test differs from t
 rules for these forms are found, such as a half from the wrong operand or FSUB as FADD, and so are a
 changed result and a changed instruction.
 
+Four more forms are for the loop of `gaussian_filter` in SciPy, where Clang fuses the sums: FMLA of
+`v.2d` with a vector and with one half of a register, FMUL with one half of a register, and LD1R of a
+double with a base that moves by 8. The half is read before the result is written, because both can be
+the same register.
+
+2428 tests are for these forms, with the same output in two runs on both CPUs. None of them differs from
+the model. The factors and addends have signed zeros, infinities, subnormal numbers, NaNs in each place,
+ties to an even number above and below, and sums where one rounding and two give different numbers. Each
+value of each register field occurs, both halves of the element, and one register for two or three
+operands. LD1R has every distance from a multiple of 8, a stack pointer that is no multiple of 16, and
+29 faults. After a fault neither the vector nor the model has registers, so no vector shows that a fault
+leaves the base alone.
+
+All 43 wrong rules for these forms are found. 42 give another result, such as two roundings for one, the
+other half, a half that is read after the write, or a base that does not move. One leaves out the check
+of SP in LD1R. It is found because the model goes on where the CPU has a fault. Of 2036 tests with words
+that differ from the new forms in one or two bits outside of the register fields the decoder takes 88,
+and the CPU does the same as the model for them.
+
 ## Planted defects
 
 `arm_micro.py plant` changes one rule of the decoder at a time, one bit of a result, and one bit of an
-instruction. The tracked vectors find all 72. A changed rule counts as found if a vector gets another
-result, and also if the model stops there or the decoder refuses the instruction. 3 of the 72 change a
-vector and not a rule. In the run of an audit the other 69 are all found: 68 by another result, and one
-because the model goes on where the CPU has a fault. At first the vectors missed one: FNMUL must negate
-the product and not an operand, which only the sign of a NaN shows. The vectors now have a class for
-FNMUL.
+instruction. The tracked vectors find all 115. A changed rule counts as found if a vector gets another
+result, and also if the model stops there or the decoder refuses the instruction. 3 of the 115 change a
+vector and not a rule. Of the other 112 rules 110 are found by another result, and two, which leave out
+a check of SP, because the model goes on where the CPU has a fault. At first the vectors missed one:
+FNMUL must negate the product and not an operand, which only the sign of a NaN shows. The vectors now
+have a class for FNMUL.
 
-An audit then found wrong rules that the first 3943 vectors do not see. 13 of the 72 are of this kind. Two
-are UDIV by zero and SMULH, which had no vector. In the others a flag is wrong only for some operands and
-some forms: the carry of ADCS from the carry in, the carry of CMP for equal operands, the overflow of CMP,
-CMN, CCMP and CCMN, FCCMP of 0 and -0, and CSINC of `ffffffff`.
+An audit then found wrong rules that the first 3943 vectors do not see. 13 of the planted ones are of
+this kind. Two are UDIV by zero and SMULH, which had no vector. In the others a flag is wrong only for
+some operands and some forms: the carry of ADCS from the carry in, the carry of CMP for equal operands,
+the overflow of CMP, CMN, CCMP and CCMN, FCCMP of 0 and -0, and CSINC of `ffffffff`.
 
 ### Cases of the rules
 
@@ -175,7 +213,8 @@ the shape notices it.
 | The first 3943 | 752 | 34242 | 15882 |
 | The first 5136 | 752 | 34242 | 5697 |
 | The first 7933 | 952 | 39418 | 7123 |
-| All 8413 | 955 | 39473 | 7123 |
+| The first 8413 | 955 | 39473 | 7123 |
+| All 11144 | 1004 | 41146 | 7230 |
 
 `arm_micro.py hard -n 120 -s 5` made 120 tests for each word of the vectors: operands that are equal,
 opposite, or one step from a carry or an overflow, conditions that hold, SP that is no multiple of 16,
@@ -195,12 +234,12 @@ vectors:
   different, because it had the rounding operations as unknown functions.
 
 948 of the 7123 are in an instruction of one of the images above, by a computation over all their
-instructions. z3 judged these 948 too, for every word of their shape among the 8413 vectors:
+instructions. z3 judged these 948 too, for every word of their shape among the first 8413 vectors:
 
 - 933 give the same result.
-- 12 make a difference that no vector shows. 5 take OR for ADD in the address of LDP or STP. 4 are in
-  the check that SP is a multiple of 16, for a store of 8 bytes. 3 change how ADD of W registers with a
-  shifted operand extends a number.
+- 12 make a difference that none of these vectors shows. 5 take OR for ADD in the address of LDP or STP.
+  4 are in the check that SP is a multiple of 16, for a store of 8 bytes. 3 change how ADD of W
+  registers with a shifted operand extends a number.
 - 3 are again the rounding before FCVTZS, which changes no result.
 
 These were two runs of z3 5.4.1 on 2026-12-24. Their input and the number 948 were made with programs
@@ -209,12 +248,31 @@ judged for the words among these vectors, and not for each word of the images. A
 constants out, so a change that is equal for the constants of the vectors can differ for the constant of
 an image. So 5687 holds for these words only, and at least 6 of the 5697 make a difference.
 
-42 shapes of the images have no vector in the archive, so the table does not count them. They have 180
-of the 11422 different instructions of the images. This was counted with a program that is not in the
-repository. 32 of the 42 are in the binary32 image. Among them are LDR and STR of S registers
+42 shapes of the images had no vector among the first 8413, so no number for them counts these. They
+have 180 of the 11422 different instructions of the images. Among them are LDR and STR of S registers
 without an offset, LDP and STP of S registers at SP, MUL of W registers, AND of two X registers, and
-CSEL, CSINC and CCMP of W registers under some conditions. The larger runs above had each word of an
-earlier binary32 image, but their output is not in the repository.
+CSEL, CSINC and CCMP of W registers under some conditions. `arm_micro.py shapes -n 30 -s 91` writes 240
+tests of each, with other registers. They ran twice on both CPUs with the same output, and none differs
+from the model. The archive has 185 of them, those that notice more. Now each shape of the images has a
+vector. The number of shapes of the images was counted with a program that is not in the repository.
+
+`arm_micro.py words -n 10 -s 101` writes 10 random tests for each word of the six images, except
+self-branches. With them ran 300 tests at the edges for each of 155 words, for which z3 had found a
+difference that no vector shows, or had no answer. So the constants of these words are those of the
+images. No result differs from the model, which refuses only `brk #0`. The archive has 30 of these
+tests, those that notice more.
+
+Of the 7230 changes that are left 1049 are in an instruction of one of the images. z3 judged them once
+more, now for every instruction of the images with its own constants, which gave 32092 questions:
+
+- 1046 give the same result and the same fault. For one of them, OR for ADD in the address of the second
+  register of STP, z3 had no answer in 2 seconds in one place. There a small question gave it: the
+  address is a multiple of 16.
+- 3 leave out the rounding before FCVTZS, which changes no result.
+
+So each change of this kind in an instruction of the images changes nothing or is noticed by a vector.
+This does not hold for two changes at once, and the programs of this run are not in the repository
+either.
 
 ## Not tested
 
@@ -237,5 +295,10 @@ earlier binary32 image, but their output is not in the repository.
     python3 -B tests/isa/arm_micro.py hard -n 120 -s 5 out.vectors > hard.in
     build/arm_micro < hard.in > hard.vectors                            # on a Mac
     lake env lean --run tests/isa/ArmMicro.lean changes out.vectors hard.vectors
+
+    # The vectors of the last two parts.
+    python3 -B tests/isa/arm_micro.py fused -n 60 -s 71 out.vectors > fused.in
+    python3 -B tests/isa/arm_micro.py beside -s 72 out.vectors > beside.in
+    python3 -B tests/isa/arm_micro.py shapes -n 30 -s 91 out.vectors > shapes.in
 
 `check` also replays the tracked vectors, on any host. `arm_micro.py` describes the others.

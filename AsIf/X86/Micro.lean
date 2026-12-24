@@ -797,18 +797,24 @@ def sse66 (c : Nat → Nat) (off p rex : Nat) : Option Insn :=
     | 0x28 => run (R (lane r 0)) (R (lane r 1))                                          -- MOVAPD
     | 0x57 => each .xor                                                                  -- XORPD
     | 0x58 => each .dadd                                                                 -- ADDPD
+    | 0x59 => each .dmul                                                                 -- MULPD
     | 0x5c => each .dsub                                                                 -- SUBPD
     | 0x5e => each .ddiv                                                                 -- DIVPD
     | _ => none
 
-/-- CVTSI2SD from a 64-bit register: F2, REX.W, 0F, 2A. It keeps lane 1. -/
+/-- The prefix F2, REX if there is one, and 0F at `p`: CVTSI2SD from a 64-bit register, which needs
+REX.W and keeps lane 1, and MOVSD from memory, which clears lane 1. -/
 def sseF2 (c : Nat → Nat) (off : Nat) : Option Insn :=
-  let rex := c 1
-  cond (Nat.beq (rex / 8) 9 && Nat.beq (c 2) 0x0f && Nat.beq (c 3) 0x2a)
-    (match operand c off 4 (rex / 2 % 2) (rex % 2) 0 with
-      | some (.reg r, q) =>
-        some ⟨q, [.set (lane (c 4 / 8 % 8 + 8 * (rex / 4 % 2)) 0) (.un (.i2d 64) (R r))], .next⟩
-      | _ => none) none
+  let p := cond (Nat.beq (c 1 / 16) 4) 2 1
+  let rex := cond (Nat.beq p 2) (c 1) 0
+  let d := c (p+2) / 8 % 8 + 8 * (rex / 4 % 2)
+  cond (Nat.beq (c p) 0x0f)
+    (match operand c off (p+2) (rex / 2 % 2) (rex % 2) 0 with
+      | none => none
+      | some (o, q) => match c (p+1), Nat.testBit rex 3, o with
+        | 0x2a, true, .reg r => some ⟨q, [.set (lane d 0) (.un (.i2d 64) (R r))], .next⟩  -- CVTSI2SD
+        | 0x10, false, .mem a => some ⟨q, [.load (lane d 0) 8 a, .set (lane d 1) (K 0)], .next⟩
+        | _, _, _ => none) none
 
 /-! ## Prefixes -/
 

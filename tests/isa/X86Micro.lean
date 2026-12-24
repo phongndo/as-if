@@ -244,29 +244,45 @@ def Record.env (r : Record) (n : Bool × Bool) : Env where
     else (r.outRegs[d]!).toBitVec
   ext _ _ _ := False
 
+/-- How the model can differ from the CPU: the decoder refuses the instruction, the model stops
+where the CPU went on or goes on where the CPU had a fault, or both go on with another result. -/
+inductive Outcome where
+  | refused | stop | result
+  deriving DecidableEq
+
 /-- What differs, or nothing. `f` changes the decoded instruction, for the planted defects. -/
-def Record.check (r : Record) (f : Insn → Insn) (plainNaN : Bool := false) : Option String :=
+def Record.check (r : Record) (f : Insn → Insn) (plainNaN : Bool := false)
+    (dec : Decoder := decode) : Option (Outcome × String) :=
   let s := r.start
-  match fetch decode (r.env (false, false)) s with
-  | none => some "not decoded"
+  match fetch dec (r.env (false, false)) s with
+  | none => some (.refused, "not decoded")
   | some i =>
     let i := f i
     let n := if plainNaN then (false, false) else negated i.body
     match i.exec (r.env n) s, r.fault with
     | none, true => none
-    | none, false => some "fault only in the model"
-    | some _, true => some "fault only on the CPU"
+    | none, false => some (.stop, "fault only in the model")
+    | some _, true => some (.stop, "fault only on the CPU")
     | some t, false => Id.run do
       for k in [0:85] do
         let v := (r.outRegs[k]!).toBitVec
         unless t.reg k == v do
-          return some s!"register {k}: model {(t.reg k).toHex}, CPU {v.toHex}"
+          return some (.result, s!"register {k}: model {(t.reg k).toHex}, CPU {v.toHex}")
       for a in [0:8192] do
         -- Only the changed bytes and the ones that the model may have changed.
         unless t.mem (dataBase + a) == (r.outMem[a]!).toBitVec do
-          return some s!"memory {a}"
-      unless t.pc.toNat = r.rip do return some s!"next address {t.pc.toHex}"
+          return some (.result, s!"memory {a}")
+      unless t.pc.toNat = r.rip do
+        return some (.result, s!"next address {t.pc.toHex}")
       return none
+
+/-- Whether `check` tells the three ways apart on a record without a fault: the wrong next address,
+an instruction that stops, and a decoder that refuses. -/
+def Record.controls (r : Record) : Bool :=
+  let kind (f : Insn → Insn) (dec : Decoder := decode) := (r.check f false dec).map (·.1)
+  kind id == none && kind (fun i => { i with flow := .jump 0 }) == some .result &&
+    kind (fun i => { i with body := .guard (.const 0) :: i.body }) == some .stop &&
+    kind id (fun _ _ => none) == some .refused
 
 /-! Planted defects: each replaces one operation in every instruction. -/
 
@@ -384,6 +400,13 @@ def otherLane : Exp → Exp
   | .reg r => .reg (if r % 2 = 0 then r+1 else r-1)
   | e => e
 
+/-- Another body for a load of one number, from the number of lane 0 and the address. -/
+def movsd (f : Nat → Exp → List Micro) (i : Insn) : Insn :=
+  match i.body with
+  | [.load d 8 a, .set b (.const 0)] =>
+    if 16 ≤ d && d < 80 && b = d+1 then { i with body := f d a } else i
+  | _ => i
+
 def isPopcount (i : Insn) : Bool :=
   i.body.any fun | .set _ (.bi .shr (.bi .mul _ _) (.const 56)) => true | _ => false
 
@@ -453,6 +476,23 @@ def newDefects : List (String × (Insn → Insn)) :=
    ("CVTSI2SD is unsigned", legacy fun _ l => match l with
       | [.set a (.un _ e)] => [.set a (.un (.u2d 64) e)]
       | l => l),
+   ("MULPD: the operands swapped", packed (· = .dmul) fun _ o x y => .bi o y x),
+   ("MULPD is ADDPD", packed (· = .dmul) fun _ _ x y => .bi .dadd x y),
+   ("MULPD is DIVPD", packed (· = .dmul) fun _ _ x y => .bi .ddiv x y),
+   ("MULPD: a product in binary32", packed (· = .dmul) fun _ _ x y => .bi .smul x y),
+   ("MULPD, lane 1: the source from lane 0", packed (· = .dmul) fun j o x y =>
+      .bi o x (if j = 0 then y else otherLane y)),
+   ("MULPD is MULSD", packed (· = .dmul) fun j o x y => if j = 0 then .bi o x y else x),
+   ("MULPD: lane 1 is 0", packed (· = .dmul) fun j o x y => if j = 0 then .bi o x y else .const 0),
+   ("MOVSD: a load keeps lane 1", movsd fun d a => [.load d 8 a]),
+   ("MOVSD: a load clears the lanes 2 and 3", movsd fun d a =>
+      [.load d 8 a, .set (d+1) (.const 0), .set (d+2) (.const 0), .set (d+3) (.const 0)]),
+   ("MOVSD loads 4 bytes", movsd fun d a => [.load d 4 a, .set (d+1) (.const 0)]),
+   ("MOVSD loads 16 bytes", movsd fun d a => [.load d 8 a, .load (d+1) 8 (.bi .add a (.const 8))]),
+   ("MOVSD is MOVDDUP", movsd fun d a => [.load d 8 a, .set (d+1) (.reg d)]),
+   ("MOVSD loads into lane 1", movsd fun d a => [.load (d+1) 8 a, .set d (.const 0)]),
+   ("MOVSD: a load faults if the address is not aligned", movsd fun d a =>
+      [.guard (.bi .eq (.bi .and a (.const 7)) (.const 0)), .load d 8 a, .set (d+1) (.const 0)]),
    ("POPCNT keeps CF", withoutFlag cf), ("POPCNT keeps ZF", withoutFlag zf),
    ("POPCNT keeps SF", withoutFlag sf), ("POPCNT keeps OF", withoutFlag of),
    ("POPCNT keeps PF", withoutFlag pf),
@@ -568,6 +608,7 @@ def runReplay (args : List String) : IO Unit := do
   let mut faults := 0
   let mut junk := 0
   let mut plain := 0
+  let mut told := 0
   let mut other : List (String × Nat × Nat) := []
   repeat
     let l ← i.getLine
@@ -580,11 +621,14 @@ def runReplay (args : List String) : IO Unit := do
       if mode (BitVec.ofNat 64 r.ctl) then
         n := n+1
         match r.check id with
-        | some e =>
+        | some (_, e) =>
           bad := bad+1
           if bad ≤ 40 then IO.println s!"MISMATCH in record {n}: {e}: {l}"
         | none => pure ()
         if r.fault then faults := faults+1
+        else if r.controls then told := told+1
+        else if (r.check id).isNone then
+          throw <| IO.userError s!"record {n}: the three ways to differ are not told apart: {l}"
         if (r.check id true).isSome then plain := plain+1
         if let some k := decode (window r.code) (slot - codeBase) then
           junk := junk + (k.body.filter fun | .junk d => d < t0 | _ => false).length
@@ -592,23 +636,47 @@ def runReplay (args : List String) : IO Unit := do
       else
         -- Another rounding mode, or flushing: outside of the hypothesis. Count the differences.
         let key := (l.splitOn " ")[2]!
-        let d := if (r.check id).isSome then 1 else 0
+        -- The decoder does not read MXCSR. So a refusal is an error here too, and not a difference.
+        let e := r.check id
+        if let some (.refused, e) := e then
+          bad := bad+1
+          IO.println s!"MISMATCH in another mode: {e}: {l}"
+        let d := if e.isSome then 1 else 0
         let (a, b) := ((other.find? (·.1 = key)).map (·.2)).getD (0, 0)
         other := (key, a+1, b+d) :: other.filter (·.1 ≠ key)
   IO.println s!"{n} records, {bad} mismatches, {faults} faults, {junk} undefined flags"
+  let others := other.foldl (fun n (_, a, _) => n + a) 0
+  IO.println s!"{others} more records in other modes, which the theorems exclude"
   IO.println s!"{plain} mismatches if the NaN of a fused operation ignores the negation"
+  IO.println s!"{told} records without a fault tell a wrong result, a stop and a refusal apart"
   for (k, a, b) in other.mergeSort (·.1 ≤ ·.1) do
     IO.println s!"MXCSR {k}: {b} of {a} records differ from the model"
   if args.contains "defects" then
     let mut missed := 0
+    let mut result := 0
+    let mut stop := 0
+    let mut goes := 0
     for (name, f) in defects do
       let use := rs.filter fun (k, _) => f k ≠ k
-      match use.findIdx? fun (_, r) => (r.check f).isSome with
-      | some k => IO.println s!"defect {name}: {use.size} records have it, found by number {k+1}"
-      | none =>
+      let find (k : Outcome) := use.findIdx? fun (_, r) => (r.check f).any (·.1 == k)
+      let say (k : Nat) (how : String) :=
+        IO.println s!"defect {name}: {use.size} records have it, number {k+1} {how}"
+      match find .result, find .stop with
+      | some k, _ =>
+        say k "has another result"
+        result := result+1
+      | none, some k =>
+        let on := (use.filter fun (_, r) => r.fault && (r.check f).isSome).size
+        let off := (use.filter fun (_, r) => !r.fault && (r.check f).isSome).size
+        say k <| "is the first. No result differs: " ++
+          s!"{off} where only the model stops, {on} where only the CPU does"
+        if off > 0 then stop := stop+1 else goes := goes+1
+      | none, none =>
         IO.println s!"defect {name}: MISSED by {use.size} records"
         missed := missed+1
     IO.println s!"{defects.length} planted defects, {missed} missed"
+    IO.println <| s!"found by another result: {result}, only by a stop of the model: {stop}, " ++
+      s!"only because it goes on where the CPU had a fault: {goes}"
     if missed ≠ 0 then throw <| IO.userError "a planted defect was not found"
   if bad ≠ 0 then throw <| IO.userError s!"{bad} mismatches"
 
@@ -699,7 +767,9 @@ def refused : List (List Nat) :=
    [0xc1, 0xe0, 0], [0xc1, 0xe0, 32], [0xc1, 0xf0, 1],     -- counts 0 and 32, and /6
    [0xd3, 0xe0], [0xf7, 0xc8, 1, 0, 0, 0], [0xf7, 0xf8],   -- shl by cl, test /1, idiv
    [0xc7, 0xc8, 1, 0, 0, 0], [0x0f, 0x90, 0xc8],           -- mov /1, seto with a reg field
-   [0xf2, 0x0f, 0x58, 0xca], [0x66, 0x0f, 0x59, 0xca],     -- addsd and mulpd without VEX
+   [0xf2, 0x0f, 0x58, 0xca], [0x66, 0x0f, 0x59, 0x08],     -- addsd, and mulpd with memory
+   [0xf2, 0x0f, 0x10, 0xca], [0xf2, 0x0f, 0x11, 0x08],     -- movsd of registers, and a store
+   [0xf2, 0x48, 0x0f, 0x10, 0x08], [0xf2, 0x42, 0x0f, 0x10, 0x08],  -- movsd with REX.W or REX.X
    [0x66, 0x0f, 0x28, 0x08], [0x66, 0x0f, 0x57, 0x08],     -- movapd, xorpd, addpd, subpd, divpd
    [0x66, 0x0f, 0x58, 0x08], [0x66, 0x0f, 0x5c, 0x08],     -- and unpcklpd with memory
    [0x66, 0x0f, 0x5e, 0x08], [0x66, 0x0f, 0x14, 0x08],

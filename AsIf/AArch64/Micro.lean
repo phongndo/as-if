@@ -15,7 +15,7 @@ Registers of the state
   and a write to it has no micro-operation.
 * 32+2i and 33+2i are the low and the high 64 bits of V(i).
 * 96, 97, 98 and 99 are the flags N, Z, C and V, each 0 or 1.
-* 112 (a condition, a carry or an address) and 113 (a loaded value) are temporaries.
+* 112 (a condition, a carry, a factor or an address) and 113 (a loaded value) are temporaries.
 A write to a W register clears the high half, and a write to an S or D register clears the rest of
 V.
 
@@ -413,7 +413,10 @@ def memory (w off : Nat) : Option Insn :=
   cond (has w 0x3b204c00 0x38204800)
     (single v size opc t n
       (fun s => add (.reg n) (extended true (rm w) (fld w 13 3) (cond (w.testBit 12) s 0)))
-      fun _ => [])
+      fun _ => []) <|
+  -- C7.2, LD1R of a binary64 number to both halves. The base moves by 8 after the access.
+  cond (has w 0xfffffc00 0x4ddfcc00)
+    (op (checked n ++ [.load (lane t 0) 8 (.reg n), .set (lane t 1) (vlo t), .set n (plus n 8)]))
     none
 
 /-! C4.1, Data Processing -- Register -/
@@ -627,7 +630,17 @@ def float (w : Nat) : Option Insn :=
   -- value or is not read again.
   cond (has w 0xffeffc00 0x4e080400)
     (let e := cond (w.testBit 20) (vhi n) (vlo n)
-     op (vput d e e))
+     op (vput d e e)) <|
+  -- C7.2, FMLA (vector), two binary64 numbers: `FPMulAdd(d, n, m)` with one rounding.
+  cond (has w 0xffe0fc00 0x4e60cc00)
+    (op (vput d (.tr .dfma (vlo n) (vlo m) (vlo d)) (.tr .dfma (vhi n) (vhi m) (vhi d)))) <|
+  -- C7.2, FMUL and FMLA (by element): one half of V(m) for both. It is read first, as m can be d.
+  let half := cond (w.testBit 11) (vhi m) (vlo m)
+  cond (has w 0xffe0f400 0x4fc09000)
+    (op (.set 112 half :: vput d (bi .dmul (vlo n) (.reg 112)) (bi .dmul (vhi n) (.reg 112)))) <|
+  cond (has w 0xffe0f400 0x4fc01000)
+    (op (.set 112 half :: vput d (.tr .dfma (vlo n) (.reg 112) (vlo d))
+      (.tr .dfma (vhi n) (.reg 112) (vhi d))))
     none
 
 /-! The decoder -/

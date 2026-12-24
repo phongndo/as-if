@@ -4,7 +4,7 @@
 the micro-operations of [AsIf/Machine/Basic.lean](../AsIf/Machine/Basic.lean).
 It covers what Clang writes for `kernels/math64` and for the binary32 functions
 in [math_core_cr.h](../kernels/x86_64/math_core_cr.h) with `-march=x86-64-v3`:
-integer code, BMI, POPCNT, scalar and 128-bit VEX instructions, and [nine
+integer code, BMI, POPCNT, scalar and 128-bit VEX instructions, and [eleven
 forms](#sse2-without-vex) of SSE2 without VEX.
 
 The translation is the semantics of the instruction, so the decoder is trusted.
@@ -28,10 +28,10 @@ all exceptions masked. The sticky bits are free.
 ## What is refused
 
 `decode` gives `none` for every encoding that is not in its tables. The theorem
-`refuses` in [the test](../tests/isa/X86Micro.lean) lists 50 examples: LOCK,
+`refuses` in [the test](../tests/isa/X86Micro.lean) lists 54 examples: LOCK,
 segment and address-size prefixes, 16-bit operands, `ah`, REX and VEX fields
 that the instruction ignores, `VEX.L = 1`, a `VEX.vvvv` that must be 1111,
-absolute addresses, SSE without VEX apart from the [nine
+absolute addresses, SSE without VEX apart from the [eleven
 forms](#sse2-without-vex) below, EVEX, and ignored bits of an immediate. Many of
 these are valid instructions that Clang does not write here. VPUNPCKLQDQ and
 VUNPCKHPD are refused in every form, between registers too. So is INSERTPS
@@ -125,12 +125,13 @@ repository.
 
 | Records | Full run | Archive |
 |---|---|---|
-| All | 180452 | 12997 |
+| All | 180452 | 13534 |
 | Of the tests at the edges | 0 | 3347 |
-| Different encodings | 47277 | 8391 |
-| In the mode of the theorems | 175752 | 12759 |
+| Different encodings | 47277 | 8746 |
+| In the mode of the theorems | 175752 | 13277 |
+| In other modes, which the theorems exclude | 4700 | 257 |
 | Mismatches among these | 0 | 0 |
-| Faults that the model has too | 711 | 986 |
+| Faults that the model has too | 711 | 1008 |
 | Undefined flags, not compared | 17872 | 3221 |
 
 The tests are every instruction of the binary64 and binary32 images, and of an
@@ -138,7 +139,7 @@ earlier build of the binary32 one, with 4 inputs, except direct jumps and calls
 and `int3`. Then each form comes again, together with forms that the images do
 not have, with 24 choices of random registers and 3 inputs for each. One choice
 in three repeats a register. Direct jumps and calls have random distances of
-both sizes. Each of the 809 rows of the opcode tables in the decoder has a
+both sizes. Each of the 811 rows of the opcode tables in the decoder has a
 record in the archive.
 
 Operands are random or chosen for hard cases: equal and nearly equal numbers in
@@ -146,7 +147,7 @@ comparisons, halves of a unit for rounding, sums that cancel in a fused
 operation, infinities, subnormals, quiet and signaling NaNs, and misaligned
 addresses for the instructions that need alignment.
 
-Both have the same 907 forms, without the edges.
+Both have the same 907 forms, without the edges and the later records.
 
 The last row does not count OF after SHLD and SHRD with a count above 1. It is
 undefined, and nothing is compared there: in 41 of the first 5215 records, and
@@ -159,6 +160,23 @@ in five, and 1 for each row of the opcode tables that has none by then. Except
 in this last group, it leaves out the records of the instructions with the
 registers of the images. All 5215 tests ran twice more on the same CPU and gave
 the same lines.
+
+### Who chose the inputs
+
+| Records | Inputs |
+|---|---|
+| 5215 | random numbers of `x86_micro.py tests`, selected by `pick` |
+| 3347 | `edges`, written by the author of the tests after two audits |
+| 1337 | random numbers at the edges, from `hard`, selected by `changes` |
+| 2284 | states that z3 found |
+| 814 | [SSE2 without VEX](#sse2-without-vex) and POPCNT, written by the author of the tests |
+| 447 | `doubles`: MULPD and MOVSD, written by the author of these two rules |
+| 12 | by hand, by the author of the tests |
+| 10 | by hand, by an audit, which also ran them on this CPU |
+| 68 | random numbers of `addresses`, selected by `changes` |
+
+The auditor wrote neither the decoder nor the tests. All records are from one
+CPU.
 
 ### Edges
 
@@ -181,12 +199,12 @@ Another audit changed 531 rules of the decoder, and the first 5215 records did
 not notice 130 of them. The edges now have tests for these too: displacements of
 4 bytes below 0, ADC and SBB where the operand and the carry in are 2^w
 together, rsp as the operand of PUSH, POP and CALL, the last 8 bytes of a page
-for loads of 16, two NaNs, and one rounding against two. With all 12997 records
-and the current decoder, 528 of the 531 changes are noticed. The other three are
-harmless. One says that OF is undefined after a shift by 1, which makes a
-theorem weaker and not wrong. One converts an integer of 32 bits to binary32
-through binary64, which is exact until the last rounding. And one reads bits 6
-and 7 of the immediate of VINSERTPS from memory, which the decoder
+for loads of 16, two NaNs, and one rounding against two. With the first 12997
+records and the decoder of that time, 528 of the 531 changes are noticed. The
+other three are harmless. One says that OF is undefined after a shift by 1,
+which makes a theorem weaker and not wrong. One converts an integer of 32 bits
+to binary32 through binary64, which is exact until the last rounding. And one
+reads bits 6 and 7 of the immediate of VINSERTPS from memory, which the decoder
 [refuses](#what-is-refused). The rules of the audit are not in the repository.
 
 They ran twice on the same CPU, on 2026-12-24, with the same output. The tests
@@ -207,7 +225,8 @@ apart.
 | The first 5215 | 827 | 46426 | 11672 |
 | With the edges | 934 | 56538 | 12206 |
 | The first 11129 | 934 | 56538 | 5336 |
-| All 12997 | 963 | 58631 | 5457 |
+| The first 12997 | 963 | 58631 | 5457 |
+| All 13534 | 990 | 59471 | 5463 |
 
 `x86_micro.py hard 60` made 450060 tests for the instructions of the first 5215
 records and the edges, half of them with operands that are equal or one step
@@ -215,12 +234,12 @@ from a carry, an overflow or a tie. They ran on the same CPU, and none differs
 from the model. Their output is not in the repository. The archive has 1337 of
 these records, which notice more, and 2284 with states that the solver z3 found.
 z3 gave only these states: the results in the records are from the same CPU as
-all others. The last 814 records are for [SSE2 without VEX](#sse2-without-vex).
+all others. 814 more are for [SSE2 without VEX](#sse2-without-vex).
 
 z3 compared each of the 5457 with the right instruction, for all registers and
 flags and for any memory, in which each byte may be readable or not, and
 writable or not. It did so for the instructions of the shape that are in the
-records:
+first 12997 records:
 
 - 5137 give the same result and the same fault.
 - 10 change an operation on constants, and the result is the same constant.
@@ -232,8 +251,8 @@ The 297 are:
 
 - 129 change the address or the width of a load or a store. For 126 of them no
   result needs the part that changes, so only a fault can show it. Two take half
-  of the address that CALL or RET loads, see below. One changes the address of a
-  store.
+  of the address that CALL or RET loads, see below. Later records notice these
+  two. One changes the address of a store.
 - 80 leave out an undefined flag, which then keeps its value. In the records the
   CPU did not change it either.
 - 76 are in POPCNT, SHLD, SHRD and XOR with an operand in memory, most of them
@@ -246,10 +265,10 @@ The 297 are:
   integers. z3 calls them different, because it had the conversion as an unknown
   function. So at least 295 changes make a difference.
 
-At least 37 changes make a difference in one of the images above that no record
-shows, 26 of them only in an undefined flag. 36 of the 297 change the
-micro-operations of an instruction in an image, by a computation over all their
-instructions:
+At least 37 changes make a difference in one of the images above that none of
+the first 12997 records shows, 26 of them only in an undefined flag. 36 of the
+297 change the micro-operations of an instruction in an image, by a computation
+over all their instructions:
 
 - 26 leave out an undefined flag, in DIV, BT, ANDN, BZHI, LZCNT, TZCNT and IMUL.
   The decoder leaves these flags open. So a theorem holds for each value of
@@ -258,13 +277,13 @@ instructions:
   bytes, and no result needs the last 8. The operand is a constant of the image.
   6 of them make a difference there. The other one takes OR for ADD in the
   address, and that is the same here, because the place of the constant is a
-  multiple of 16. z3 saw a difference only for the operand in the record.
+  multiple of 16. z3 saw a difference only for the operand in the record. Now 4
+  records have an operand that ends at the end of the memory, and notice all 7.
 - 2 take half of the address that RET (587 places) or CALL through memory (4
-  places) loads. This is a gap in the records. The decoder loads 64 bits. But in
-  all records the upper 32 bits of the loaded address are 0, so they would not
-  show a decoder that loads only 32. Six tests on 2026-12-24 with other
-  addresses show that this CPU loads all 64 bits, and the model agrees. They are
-  not in the archive yet.
+  places) loads. This was a gap in the records: in all of the first 12997 the
+  upper 32 bits of the loaded address are 0, so they would not show a decoder
+  that loads only 32. Now 12 records have addresses of 4 GiB or more, also one
+  for JMP. This CPU loads all 64 bits, and so does the decoder.
 - 1 is the last bit of the operand of VCVTTSD2SI (8 places), which changes no
   result.
 
@@ -275,24 +294,46 @@ the records can differ for the constant of an image. An audit tried these
 changes on the instructions of the images with 48 random states each:
 
 - 2 are in OF of `cmp dword ptr [rsp+12], 0xf800001f` in the image of the loops.
-  The records of this form have no constant below 0.
+  The first records of this form have no constant below 0.
 - 1 is in the lowest bit for `test dword ptr [rdi], 0x4000ffff` in the image of
-  the quantization checks. In the records of this form the constant is even.
+  the quantization checks. In the first records of this form the constant is
+  even.
 
 So 5137 holds for the instructions of the records only, and 295 and 37 are lower
-bounds for the changes that make a difference.
+bounds for the changes that make a difference. Four records of the audit have
+such constants and notice these 3. z3 found one more, in CF of the same `cmp`,
+and two records notice it.
 
-19 shapes of the images have no record at all, so no number above counts them.
-They have 97 of the 10338 instructions of the images with different
-micro-operations. 16 of the 19 come first in the loops and 3 in the filter of
-SciPy. All have an operand in memory. For 18 of them the operation and the form
-of the address each have records, but not together. The last is CMP of an
-operand in memory with a register of 64 bits. The full run did not start from
-the instructions of these two images.
+19 shapes of the images had no record among the first 12997, so no number for
+them counts these. They have 97 of the 10338 instructions of the images with
+different micro-operations, in the loops and in the filter of SciPy. All have an
+operand in memory. For 18 of them the operation and the form of the address each
+had records, but not together. The last is CMP of an operand in memory with a
+register of 64 bits. `x86_micro.py addresses 30` writes 240 tests of each. They
+ran twice on this CPU with the same output, and none differs from the model. The
+archive has 68 of them, those that notice more. Now each shape of the images has
+a record.
 
-z3 5.4.1 ran on 2026-12-24. Its input, the numbers 36 and 19 and the run of the
-audit were made with programs that are not in the repository, so no test repeats
-them. Only one change is made at a time.
+This run of z3 5.4.1 was on 2026-12-24. Its input, the numbers 36 and 19 and the
+run of the audit were made with programs that are not in the repository, so no
+test repeats them. Only one change is made at a time.
+
+1264 of the 5463 changes that no record notices are in an instruction of one of
+the images. z3 judged these once more, now for every instruction of the images
+with its own constants, which gave 48822 questions:
+
+- 1236 give the same result and the same fault. For one of them, OR for ADD in
+  the address of the second half of a store of 16 bytes, z3 had no answer in 2
+  seconds in 4 places. There a small question gave it: the address is a multiple
+  of 16.
+- 1 weakens the check that a constant of the image is at a multiple of 16. It
+  shows only if the image is at another address.
+- 26 leave out an undefined flag, as above.
+- 1 is the last bit of the operand of VCVTTSD2SI, which changes no result.
+
+Apart from these 28, each change of this kind in an instruction of the images
+changes nothing or is noticed by a record. The programs of this run are not in
+the repository either.
 
 ### Seven false alarms
 
@@ -311,10 +352,10 @@ is needed.
 
 | MXCSR | | Full run, of 1175 | Archive |
 |---|---|---|---|
-| `3f80` | round down | 273 | 14 of 60 |
-| `5f80` | round up | 278 | 19 of 60 |
-| `7f80` | round to zero | 277 | 22 of 60 |
-| `9fc0` | DAZ and FTZ | 47 | 3 of 58 |
+| `3f80` | round down | 273 | 16 of 65 |
+| `5f80` | round up | 278 | 20 of 64 |
+| `7f80` | round to zero | 277 | 23 of 65 |
+| `9fc0` | DAZ and FTZ | 47 | 3 of 63 |
 
 ## SSE2 without VEX
 
@@ -325,13 +366,15 @@ forms of it:
 | Form | Operands |
 |---|---|
 | MOVUPD | a load and a store of 16 bytes |
-| MOVAPD, XORPD, ADDPD, SUBPD, DIVPD, UNPCKLPD | two registers |
+| MOVSD | a load of 8 bytes, which clears lane 1 |
+| MOVAPD, XORPD, ADDPD, SUBPD, MULPD, DIVPD, UNPCKLPD | two registers |
 | CVTSI2SD | from a 64-bit register |
 
 They keep the lanes 2 and 3 of the register, which VEX sets to zero. An operand
-in memory must be aligned for all of them but MOVUPD, and the model has no such
-fault, so the decoder refuses these operands. It also refuses `cvtsi2sd` from 32
-bits, a prefix 66 behind REX, and REX.W where the instruction ignores it.
+in memory must be aligned for all of them but MOVUPD and MOVSD, and the model
+has no such fault, so the decoder refuses these operands. It also refuses MOVSD
+between registers and to memory, `cvtsi2sd` from 32 bits, a prefix 66 behind
+REX, and REX.W where the instruction ignores it.
 
 POPCNT is `popcount`, five steps with masks. `popcount_eval` in
 [Popcount.lean](../AsIf/X86/Popcount.lean) proves for every word that they give
@@ -344,7 +387,22 @@ a register as both operands, random lanes 2 and 3, and 14 accesses over the end
 of a page, which are faults of the model too. 34 wrong rules, such as "CVTSI2SD
 clears lane 1" or "POPCNT keeps CF", are all found.
 
-The records do not notice every change of a rule. 175 of 2202 changes stay
+447 more tests are for MULPD and for MOVSD from memory, which Clang writes for
+the loop of `gaussian_filter` in SciPy. 428 are in the mode of the theorems, and
+none differs from the model. MULPD has every pair of 0, the smallest and the
+largest subnormal number, the smallest normal one, 1, the largest one and
+infinity, each with both signs. Then it has ties to an even number above and
+below, also between subnormal numbers, products next to the largest number, and
+NaNs in both operands. MOVSD has each target with other bits in the lanes 1 to
+3, each base, every distance from a multiple of 8, and the last 8 bytes that can
+be read. 19 loads are faults: over the end of the memory, below it, without a
+page, and at an address that is not canonical. After a fault neither the record
+nor the model has registers, so the records do not show that a fault leaves the
+target alone. Of the 14 wrong rules for the two forms 13 are found by another
+result, and one, which asks for an aligned address in MOVSD, only because the
+model stops.
+
+The 814 records do not notice every change of a rule. 175 of 2202 changes stay
 unnoticed. 127 of them do not change the function, for example an arithmetic
 shift where a mask removes the upper bits. The other 48 are in single address
 forms: a POPCNT from memory reads a zero in 3 of 12 address forms only.
@@ -359,11 +417,11 @@ The archive finds each of these. The replay fails if one is missed. A change
 counts as found if a record gets another result, and also if the model stops
 where the CPU went on, or goes on where the CPU had a fault. The changes are
 made in the decoded instruction, so none of them is found because the decoder
-refuses it. 119 of the 123 are found by another result, 3 only because the model
+refuses it. 132 of the 137 are found by another result, 4 only because the model
 stops, and 1, which leaves out the check of alignment, only because the model
 goes on where the CPU had a fault.
 
-- 123 changes of the semantics, for example `add` for `sub`, `mulhs` for
+- 137 changes of the semantics, for example `add` for `sub`, `mulhs` for
   `mulhu`, a flag that is not written, a wrong size, upper lanes that are kept,
   or no alignment check. Each is tried on the records that have it.
 - One record with another bit in its output, another next address, another
@@ -417,6 +475,10 @@ misaligned records.
 
     # What the archive does not notice.
     python3 -BO tests/isa/x86_micro.py changes tests/isa/zen5-micro.vectors
+
+    # The tests of MULPD and MOVSD, and of the forms of ADDRESSES.
+    python3 -BO tests/isa/x86_micro.py doubles
+    python3 -BO tests/isa/x86_micro.py addresses 30
 
     # The bytes behind each instruction of the images that tools/image64.py built.
     python3 -BO tests/isa/x86_micro.py tails
