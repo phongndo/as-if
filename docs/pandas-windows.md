@@ -72,7 +72,7 @@ All five are repaired and in the test now.
 
 **pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks.
 So its own answer depends on what lies there. For 6 rows, some in 1721 and some in 2021, the ends of a window of `"5D"` were 0, -1, 2, 3, 4, 5 with a zero before the array, and 0, -1, -2, -3, -4, -5 with a large number.
-The new functions leave such a table to pandas, and get its answer or another of its answers. On a Mac one call of the test differed in 7 of 16 runs for that reason. Now the test puts the same value before every array for both sides, and changes it from call to call.
+The new functions leave such a table to pandas, and get its answer or another of its answers. On a Mac one call of the test differed in 7 of 16 runs for that reason (a screen, not archived). Now the test puts the same value before every array for both sides, and changes it from call to call.
 
 ## On Arm, a screen
 

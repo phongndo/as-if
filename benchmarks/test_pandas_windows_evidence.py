@@ -181,6 +181,54 @@ class Parts(unittest.TestCase):
                     self.assertRaises(ValueError, reader.read, bad, "abc")
 
 
+class Refused(unittest.TestCase):
+    """The archived sessions of the version before keep their verdict."""
+
+    def test_the_verdict(self):
+        lines = reader.refused()
+        self.assertIn("80 comparisons", lines[0])
+        self.assertEqual(len(lines), 2)
+        self.assertRegex(lines[1], "^days-500x1260-groups .* BLOCKS$")
+
+    def test_other_sessions_are_refused(self):
+        real = reader.load_parts
+
+        def spoiled(change):
+            def load(path):
+                parts, out = real(path)
+                change(parts)
+                return parts, out
+
+            return mock.patch.object(reader, "load_parts", load)
+
+        def other_functions(parts):
+            for m in parts:
+                m["artifacts"][reader.NEW] = reader.FILES[reader.NEW]
+
+        def other_pandas(parts):
+            for m in parts:
+                m["packages"]["pandas"] = "3.2.0"
+
+        def other_revision(parts):
+            parts[1]["revision"] = "0" * 40
+
+        def a_part_less(parts):
+            parts.pop()
+
+        def no_loss(parts):
+            for m in parts:
+                for key, s in m["runs"].items():
+                    if "days-500x1260-groups" in key:
+                        s["median_speedup"] = 1.0
+
+        for change in (
+            *(other_functions, other_pandas, other_revision, a_part_less),
+            no_loss,
+        ):
+            with self.subTest(change=change.__name__), spoiled(change):
+                self.assertRaises(ValueError, reader.refused)
+
+
 class Decisions(unittest.TestCase):
     def test_two_losses_in_one_session_block(self):
         name, control = "days-1x5-groups", "alone-51x62-groups"

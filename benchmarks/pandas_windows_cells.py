@@ -6,7 +6,8 @@ CALLS = ("mean", "mean3", "left", "max", "days", "expanding", "ewm")
 # tables have few calls, because quiet time is scarce. Every small one has all of them:
 # little can be gained there, so a loss would show there first.
 TABLES = (
-    (500, 1260, ("mean", "mean3", "days")),
+    # "same" has pandas' own functions on both sides, right after a comparison that lost
+    (500, 1260, ("mean", "mean3", "days", "same")),
     (3331, 143, ("mean", "days")),
     (10000, -10, ("mean",)),
     (500, 252, CALLS),
@@ -31,8 +32,6 @@ OTHERS = (
     ("own", 51, 62, "groups"),
     ("days", 51, 62, "falling"),
     ("alone", 51, 62, "groups"),
-    # pandas' own functions on both sides, on the largest table, after a loss there
-    ("same", 500, 1260, "groups"),
     # The times are the index of the table. Windows of rows do not use them, but the new
     # function looks whether there are enough.
     ("mean", 1000, 10, "clock"),
@@ -74,10 +73,10 @@ def seconds(cell):
 
 
 def blocks(some):
-    """The cells in order, cut into blocks of at most 28 seconds."""
+    """The cells in order, cut into blocks of at most 31 seconds."""
     found, used = [[]], 0.0
     for cell in some:
-        if found[-1] and used + seconds(cell) > 28:
+        if found[-1] and used + seconds(cell) > 31:
             found.append([])
             used = 0.0
         found[-1].append(cell)

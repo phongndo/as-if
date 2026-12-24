@@ -26,8 +26,12 @@ FILES = {
     "pandas._libs.window.indexers": "4e8dc0c9860d85dd5f8fb7dc5d3aae560bf811f8d2c7ea25e8591948fac63b8c",
     "pandas._libs.window.aggregations": "80e0fd1859660ded4fbc0569e2d35d9c57d4d1896ba15926a8acbbe6f689d6e2",
 }
-# The two sessions of the version before, which the plan refused, and why
-REFUSED = "3bec7bfc800efc52b844f57a12c8d5d5793bd305", ["days-500x1260-groups"]
+# The two sessions of the version before, which the plan refused: the revision, the files, the
+# number of comparisons and those that block
+REFUSED = "3bec7bfc800efc52b844f57a12c8d5d5793bd305"
+OLD = "d4f0161c265dfb831dc282919c1dcf726c7b38cfb9b14786c5d597f987604b72"
+REFUSED_FILES = FILES | {NEW: OLD}
+REFUSED_COUNT, REFUSED_FOR = 80, ["days-500x1260-groups"]
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 
 
@@ -155,15 +159,18 @@ def refused():
         parts, out = load_parts(ROOT / f"pandas-windows-refused-{cpu}.tar.gz")
         excluded += len(out)
         for m in parts:
-            require(m["cpu"] == cpu and m["revision"] == REFUSED[0], "refused session")
+            require(m["cpu"] == cpu and m["revision"] == REFUSED, "refused session")
+            require(m["artifacts"] == REFUSED_FILES, "refused files")
+            require(m["packages"]["pandas"] == PANDAS, "another pandas")
             for key, s in m["runs"].items():
                 runs[key.removeprefix("pandas-").split("-stock-vs-")[0]].append(s)
+    require(len(runs) == REFUSED_COUNT, "refused comparisons")
     require(all(len(r) == RUNS * len(CPUS) for r in runs.values()), "refused runs")
     lines, lost = report(runs)
-    require(lost["BLOCKS"] == REFUSED[1], f"refused for {lost['BLOCKS']}")
+    require(lost["BLOCKS"] == REFUSED_FOR, f"refused for {lost['BLOCKS']}")
     blocked = [line for line in lines if line.endswith("BLOCKS")]
     return [
-        f"the version before, at {REFUSED[0]}: {len(runs)} comparisons, {excluded} parts repeated, refused:",
+        f"the version before, at {REFUSED}: {len(runs)} comparisons, {excluded} parts repeated, refused:",
         *blocked,
     ]
 

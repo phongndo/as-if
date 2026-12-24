@@ -44,8 +44,8 @@ The gain depends on the shape: it is large for many small groups and small for f
 
 ## Protocol
 
-[Paired blocks](README.md), 30 per comparison, three seeds, byte equality of values and index, sessions on CPU 11 and then CPU 14 at one revision. One thread. A session runs in 10 [parts](parts.py)
-of at most 28 seconds. A part is repeated only if the driver rejects it for its host, and the archive lists each such rejection.
+[Paired blocks](README.md), 30 per comparison, three seeds, byte equality of values and index, sessions on CPU 11 and then CPU 14 at one revision. One thread. A session runs in 8 [parts](parts.py)
+of at most 31 seconds. A part is repeated only if the driver rejects it for its host, and the archive lists each such rejection.
 
 ## Decisions
 
@@ -101,7 +101,9 @@ It does not explain all. The mean of 4 rows at the same size jumps as well, more
 **What changes.** For a window of a time the bounds are written in place, group by group, into the two columns of the result. The rows of all groups are joined once instead of twice. A centered window of rows cuts its bounds in place.
 The answers should be the same, and the random test runs again with three more planted errors. It now also fixes the memory before each array of times, because pandas reads it when times overflow and then does not always give the same answer. In the exploratory count, three seeds with 40 calls each on a busy host, the middle times of pandas and of the new version were 71.5 and 65.2, 70.9 and 65.1, and 69.0 and 63.7 ms.
 That is a gain of about 1.09 where the noise is larger, so this comparison can fail again.
+**If it passes, that does not show a gain on this table**, and not that the change repaired it. In the refused sessions 2 of its 12 runs were below 0.95, with a mean of 1.03, so even the refused version could have passed a second try. The page gives the range of all sessions, the refused ones too.
 
-**One control more**: `same-500x1260-groups`, pandas' own functions on both sides, with the call that blocked. It shows how much this table varies by itself. Like every control it is listed and decides nothing.
+**One control more**: `same-500x1260-groups`, pandas' own functions on both sides, with the call that blocked and directly after it. It shows how much this table varies by itself. Like every control it is listed and decides nothing.
+So that it fits there, a part may take 31 seconds instead of 28, and a session has 8 parts instead of 10. That moves other comparisons: `mean-3331x143-groups`, a primary one, now starts a process of its own instead of following the tables of 500 x 1,260. It had 4.64 to 4.71 in the refused sessions and needs 3.
 
 **The reader** now requires the version and the four files of the pandas wheel, and the committed file of the new functions. An audit had shown that it took sessions with others.
