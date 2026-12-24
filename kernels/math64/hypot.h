@@ -4,7 +4,7 @@
  * the result is sqrt(m*m + n*n/4^d) * 2^i. If d > 26, that rounds to |x|. Else the integer part p
  * of 4*(m*m + n*n/4^d) and the bits below it decide. Binary64 operations guess the significand of
  * the result, and a comparison of squares checks the guess. After a wrong one, which is rare, a
- * search bit by bit finds the right one. So no rounding error of the guess matters for the result. */
+ * search bit by bit finds the right one. So no rounding error of the guess matters. */
 #ifndef ASIF_MATH64_HYPOT_H
 #define ASIF_MATH64_HYPOT_H
 

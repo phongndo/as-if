@@ -11,6 +11,7 @@ import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod
+import AsIf.Math64.DefinedHypot
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide
 import AsIf.Math64.DefinedLog
@@ -26,6 +27,8 @@ import AsIf.Math64.Fmaf
 import AsIf.Math64.Fmod
 import AsIf.Math64.Fmodf
 import AsIf.Math64.HyperSide
+import AsIf.Math64.Hypot
+import AsIf.Math64.HypotRoot
 import AsIf.Math64.Hypotf
 import AsIf.Math64.Limbs
 import AsIf.Math64.LnSide

@@ -29,6 +29,7 @@ import AsIfReal.Math64.Fmod
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.HyperSeries
 import AsIfReal.Math64.HyperSide
+import AsIfReal.Math64.Hypot
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.Irrational10
