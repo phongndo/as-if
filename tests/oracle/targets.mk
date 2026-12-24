@@ -137,9 +137,9 @@ oracle-lean-core: proof
 
 # The same for kernels/math64, and its tests against MPFR.
 .PHONY: oracle-lean-source64 oracle-lean-core64 oracle-lean-defined64 oracle-math64 oracle-math64-defects
-.PHONY: oracle-math64-sanitize
+.PHONY: oracle-math64-sanitize oracle-math64-modes
 check portable-kernels: oracle-lean-source64 oracle-math64 oracle-math64-defects
-check portable-kernels: oracle-math64-sanitize
+check portable-kernels: oracle-math64-sanitize oracle-math64-modes
 oracle-lean-source64:
 	python3 -B $(ORACLE)/lean_core64.py
 	python3 -B $(ORACLE)/test_lean_core64.py
@@ -163,6 +163,11 @@ oracle-math64-defects:
 oracle-math64-sanitize:
 	python3 -B tests/kernels/math64/run.py --sanitize
 	python3 -B tests/kernels/math64/run.py --sanitize --defects
+
+# A caller may have changed the rounding mode, or flush subnormal numbers to zero.
+oracle-math64-modes:
+	python3 -B tests/kernels/math64/run.py --modes
+	python3 -B tests/kernels/math64/run.py --modes --defects
 
 .PHONY: oracle-filters
 oracle-filters:
