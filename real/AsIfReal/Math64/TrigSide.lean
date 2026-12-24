@@ -20,7 +20,7 @@ one, 2 for a negative one. The answer 0 is only for a small `v`. -/
 def Tells (s : W) (v : ℝ) : Prop :=
   (s = 1#32 ∧ 2^63 ≤ v) ∨ (s = 2#32 ∧ v ≤ -2^63) ∨ (s = 0#32 ∧ |v| ≤ 2^65)
 
-theorem sideNat_tells {x y : ℕ} {v : ℝ} (h : |(x:ℝ) - y - v| ≤ 2^42) : Tells (sideNat x y) v := by
+theorem sideNat_tells {x y : ℕ} {v : ℝ} (h : |(x:ℝ) - y - v| ≤ 2^63) : Tells (sideNat x y) v := by
   rw [abs_le] at h
   unfold sideNat
   split_ifs with a b
@@ -144,21 +144,20 @@ theorem angle_tells {n t y : ℕ} {c : Bool} {θ y' v : ℝ} (hn : 0 < n)
 
 /-! `sin (π r)` and `cos (π r)` -/
 
-theorem sinpi_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (s : W) (ym : W64) (yk : W)
-    (hm : m.toNat ≤ 2^s.toNat) (m62 : m.toNat < 2^62) (y62 : ym.toNat < 2^62) :
-    Tells (asif_m64_sinpi_side cosine m s ym yk n) (one n *
-      (wave (cosine != 0#32) (π * (m.toNat/2^s.toNat)) - ym.toNat/2^yk.toNat)) := by
+/-- The angle `π m/2^s` of the functions `..pi`. -/
+theorem pi_part_near {n : ℕ} (hn : 2 ≤ n) {m s : ℕ} (hm : m ≤ 2^s) :
+    (piNat n * m / 2^s) * (piNat n * m / 2^s) ≤ 10 * (one n * one n) ∧
+      |((piNat n * m / 2^s : ℕ) : ℝ) - one n * (π * ((m:ℝ)/2^s))| ≤ 10 := by
   have o := one_real n
   have big : (2:ℝ)^64 ≤ one n := by exact_mod_cast one_big hn
   have p := piNat_near (n := n) (by omega)
-  obtain ⟨a, b⟩ := div_near (piNat n * m.toNat) (show 0 < 2^s.toNat by positivity)
-  have r0 : (0:ℝ) ≤ m.toNat/2^s.toNat := by positivity
-  have r1 : (m.toNat:ℝ)/2^s.toNat ≤ 1 := by
+  obtain ⟨a, b⟩ := div_near (piNat n * m) (show 0 < 2^s by positivity)
+  have r0 : (0:ℝ) ≤ m/2^s := by positivity
+  have r1 : (m:ℝ)/2^s ≤ 1 := by
     rw [div_le_one (by positivity)]; exact_mod_cast hm
-  have e : ((piNat n * m.toNat : ℕ) : ℝ)/((2^s.toNat : ℕ) : ℝ) =
-      piNat n * ((m.toNat:ℝ)/2^s.toNat) := by push_cast; ring
+  have e : ((piNat n * m : ℕ) : ℝ)/((2^s : ℕ) : ℝ) = piNat n * ((m:ℝ)/2^s) := by push_cast; ring
   rw [e] at a b
-  generalize (m.toNat:ℝ)/2^s.toNat = r at a b r0 r1 ⊢
+  generalize (m:ℝ)/2^s = r at a b r0 r1 ⊢
   have near : |(piNat n : ℝ) * r - one n * π * r| ≤ 6 := by
     rw [← sub_mul, abs_mul, abs_of_nonneg r0]
     calc _ ≤ (6:ℝ) * 1 := by gcongr
@@ -168,12 +167,17 @@ theorem sinpi_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (s : W) (ym 
     have : (one n : ℝ) * π ≤ one n * 3.1416 := by gcongr; exact pi_lt_d4.le
     linarith
   rw [abs_le] at near
-  have small := small_of_le (n := n) (t := piNat n * m.toNat / 2^s.toNat)
-    (by linarith [near.2])
-  rw [sinpi_side_spec cosine m s ym yk (by omega) m62 y62 small, mul_sub]
-  refine angle_tells (θ := π * r) (by omega) small ?_ (scaled_near n _ _) (by simp)
+  refine ⟨small_of_le (by linarith [near.2]), ?_⟩
   rw [abs_le, ← mul_assoc]
   constructor <;> linarith [near.1, near.2]
+
+theorem sinpi_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (s : W) (ym : W64) (yk : W)
+    (hm : m.toNat ≤ 2^s.toNat) (m62 : m.toNat < 2^62) (y62 : ym.toNat < 2^62) :
+    Tells (asif_m64_sinpi_side cosine m s ym yk n) (one n *
+      (wave (cosine != 0#32) (π * (m.toNat/2^s.toNat)) - ym.toNat/2^yk.toNat)) := by
+  obtain ⟨small, near⟩ := pi_part_near hn hm
+  rw [sinpi_side_spec cosine m s ym yk (by omega) m62 y62 small, mul_sub]
+  exact angle_tells (by omega) small near (scaled_near n _ _) (by simp)
 
 theorem dyadic_nat (a k : ℕ) : (a:ℝ)/2^k = ((a:ℤ):ℝ) * 2^(-(k:ℤ)) := by
   rw [zpow_neg, zpow_natCast, div_eq_mul_inv, Int.cast_natCast]
@@ -270,10 +274,19 @@ theorem one_guard {n g : ℕ} (hn : 0 < n) : one (n+g) = one n * 2^(64*g) := by
 noncomputable def argument (m : W64) (up down : W) : ℝ :=
   m.toNat * 2^up.toNat / 2^(down.toNat + 53)
 
-theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W) (ym : W64) (yk : W)
-    (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62) :
-    Tells (asif_m64_trig_side cosine m up down ym yk n) (one n *
-      (|wave (cosine != 0#32) (argument m up down)| - ym.toNat/2^yk.toNat)) := by
+/-- **The reduction of `asif_m64_quarter`.** Its result `t` is an angle `θ` of the first quarter turn
+within 10 units, and `θ` is `q` quarter turns less than the argument. -/
+theorem quarter_near {n : ℕ} (hn : 2 ≤ n) (m : W64) (up down : W) (m53 : m.toNat < 2^53)
+    (d31 : down.toNat < 2^31) :
+    m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat < piNat (n + guardLimbs up) / 2 ∧
+    (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) *
+      (piNat (n + guardLimbs up) / 2 / 2^(64 * guardLimbs up)) ≤ 10 * (one n * one n) ∧
+    ∀ q r, m.toNat * one (n + guardLimbs up) / 2^(down + 53#32).toNat * 2^up.toNat =
+        q * (piNat (n + guardLimbs up) / 2) + r → r < piNat (n + guardLimbs up) / 2 →
+      ∃ θ, argument m up down = θ + q * (π/2) ∧
+        |((r / 2^(64 * guardLimbs up) : ℕ) : ℝ) - one n * θ| ≤ 10 ∧
+        (r / 2^(64 * guardLimbs up)) * (r / 2^(64 * guardLimbs up)) ≤ 10 * (one n * one n) ∧
+        -(7/(one n : ℝ)) ≤ θ ∧ θ ≤ π/2 + 7/one n := by
   have hn0 : 0 < n := by omega
   have o := one_real n
   have big : (2:ℝ)^64 ≤ one n := by exact_mod_cast one_big hn
@@ -333,8 +346,7 @@ theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W)
     have := (cut (piNat (n + guardLimbs up) / 2)).1
     have := mul_le_mul_of_nonneg_left pu.le o.le
     linarith)
-  obtain ⟨q, r, e, lt, h⟩ := trig_side_spec cosine m up down ym yk hn0 y62 start small
-  rw [h]
+  refine ⟨start, small, fun q r e lt => ?_⟩
   have e := congrArg (Nat.cast : ℕ → ℝ) e
   rw [Nat.cast_mul, Nat.cast_add, Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat] at e
   have lt : (r:ℝ) ≤ ((piNat (n + guardLimbs up) / 2 : ℕ) : ℝ) := Nat.cast_le.mpr lt.le
@@ -394,17 +406,21 @@ theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W)
   have ht : |((r / 2^(64 * guardLimbs up) : ℕ) : ℝ) - one n * θ| ≤ 10 := by
     rw [abs_le]
     constructor <;> linarith [near.1, near.2]
-  -- The function is not below zero by more than a few units, so its absolute value is as close.
-  have x : argument m up down = θ + q * (π/2) := by rw [hθ]; ring
-  rw [x, wave_quarter, mul_sub]
-  refine angle_tells hn0 small' ht (scaled_near n _ _) ?_
-  have ge : -(7/(one n : ℝ)) ≤ wave ((q % 2 == 1) != (cosine != 0#32)) θ := by
-    refine wave_ge (by positivity) (by rw [div_le_one o]; linarith) ?_ ?_
-    · rw [← neg_div, div_le_iff₀ o]
-      linarith [near.2]
-    · rw [← sub_le_iff_le_add', le_div_iff₀ o]
-      linarith [near.1]
-  generalize wave ((q % 2 == 1) != (cosine != 0#32)) θ = g at ge ⊢
+  refine ⟨θ, by rw [hθ]; ring, ht, small', ?_, ?_⟩
+  · rw [← neg_div, div_le_iff₀ o]
+    linarith [near.2]
+  · rw [← sub_le_iff_le_add', le_div_iff₀ o]
+    linarith [near.1]
+
+/-- A function of such an angle is not below zero by more than a few units, so its absolute value
+is as close. -/
+theorem wave_abs_near {n : ℕ} (hn : 2 ≤ n) (c : Bool) {θ : ℝ} (lo : -(7/(one n : ℝ)) ≤ θ)
+    (hi : θ ≤ π/2 + 7/one n) : |one n * |wave c θ| - one n * wave c θ| ≤ 14 := by
+  have o := one_real n
+  have big : (2:ℝ)^64 ≤ one n := by exact_mod_cast one_big hn
+  have ge : -(7/(one n : ℝ)) ≤ wave c θ :=
+    wave_ge (by positivity) (by rw [div_le_one o]; linarith) lo hi
+  generalize wave c θ = g at ge ⊢
   rw [← mul_sub, abs_mul, abs_of_pos o]
   have : |g| - g ≤ 14/one n := by
     have : 14/(one n : ℝ) = 2 * (7/one n) := by ring
@@ -413,7 +429,17 @@ theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W)
   rw [abs_of_nonneg (by linarith [le_abs_self g])]
   calc (one n : ℝ) * (|g| - g) ≤ one n * (14/one n) := by gcongr
     _ = 14 := by field_simp
-    _ ≤ 20 := by norm_num
+
+theorem trig_tells {n : ℕ} (hn : 2 ≤ n) (cosine : W) (m : W64) (up down : W) (ym : W64) (yk : W)
+    (m53 : m.toNat < 2^53) (d31 : down.toNat < 2^31) (y62 : ym.toNat < 2^62) :
+    Tells (asif_m64_trig_side cosine m up down ym yk n) (one n *
+      (|wave (cosine != 0#32) (argument m up down)| - ym.toNat/2^yk.toNat)) := by
+  obtain ⟨start, small, near⟩ := quarter_near hn m up down m53 d31
+  obtain ⟨q, r, e, lt, h⟩ := trig_side_spec cosine m up down ym yk (by omega) y62 start small
+  obtain ⟨θ, x, ht, small', lo, hi⟩ := near q r e lt
+  rw [h, x, wave_quarter, mul_sub]
+  exact angle_tells (by omega) small' ht (scaled_near n _ _)
+    ((wave_abs_near hn _ lo hi).trans (by norm_num))
 
 /-- **A result of `asif_m64_trig_above` is right**, for any argument and any `y = ym/2^yk`. -/
 theorem _root_.AsIfReal.Math64.trig_above_correct {fuel : ℕ} {cosine : W} {m : W64}
