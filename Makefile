@@ -83,7 +83,7 @@ proof-real: proof
 		AsIfReal.Lgamma AsIfReal.LgammaAll AsIfReal.LgammaCost AsIfReal.LgammaEnd AsIfReal.LgammaFar AsIfReal.LgammaHighs AsIfReal.LgammaLaneA AsIfReal.LgammaLaneAll AsIfReal.LgammaLaneB AsIfReal.LgammaLaneC AsIfReal.LgammaLaneD AsIfReal.LgammaLaneE AsIfReal.LgammaLaneF AsIfReal.LgammaLarge AsIfReal.LgammaLeft AsIfReal.LgammaLow AsIfReal.LgammaLowB AsIfReal.LgammaModel AsIfReal.LgammaNeg AsIfReal.LgammaPoint AsIfReal.LgammaPos AsIfReal.LgammaRange AsIfReal.LgammaSeries AsIfReal.LgammaSlope AsIfReal.LgammaStrips AsIfReal.LgammaSweep AsIfReal.LgammaTable AsIfReal.LgammaTiny AsIfReal.LgammaTop AsIfReal.LgammaTwo AsIfReal.LgammaWord AsIfReal.LgammaZone \
 		AsIfReal.TrigSinc AsIfReal.TrigSincBlocks AsIfReal.TrigSincDeep AsIfReal.TrigSincLanes AsIfReal.TrigSincMain AsIfReal.TrigSincMask AsIfReal.TrigSincNear AsIfReal.TrigSincReduce AsIfReal.TrigSincRun AsIfReal.TrigSincScan AsIfReal.TrigSincSmallErr AsIfReal.TrigSincSmallMain AsIfReal.TrigSincSmallWalk AsIfReal.TrigSincTurn
 	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" \
-		$$(ls AsIfReal/Math64/*.lean | sed 's|/|.|g; s|\.lean$$||')
+		$$(ls AsIfReal/Math64/*.lean AsIfReal/Machine/*.lean | sed 's|/|.|g; s|\.lean$$||')
 
 build:
 	mkdir -p $@

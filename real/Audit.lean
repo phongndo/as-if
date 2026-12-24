@@ -223,3 +223,8 @@ run_cmd do
 #print axioms AsIfReal.NeighbourCache.score_near
 #print axioms AsIfReal.NeighbourCache.exact_winner
 #print axioms AsIfReal.NeighbourCache.skip_same
+
+#print axioms AsIfReal.Machine.cbrt_x86
+#print axioms AsIfReal.Machine.cbrt_arm64
+#print axioms AsIfReal.Machine.rsqrt_x86
+#print axioms AsIfReal.Machine.rsqrt_arm64

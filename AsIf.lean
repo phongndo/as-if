@@ -1327,3 +1327,4 @@ import AsIf.Optimizations.RadixKey
 import AsIf.Optimizations.PackedKey
 import AsIf.Optimizations.NullableKey
 import AsIf.Math64
+import AsIf.MachineCode

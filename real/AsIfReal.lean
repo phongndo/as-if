@@ -410,3 +410,4 @@ import AsIfReal.TrigSincSmallMain
 import AsIfReal.TrigSincSmallWalk
 import AsIfReal.TrigSincTurn
 import AsIfReal.Math64
+import AsIfReal.Machine
