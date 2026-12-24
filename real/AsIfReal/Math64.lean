@@ -45,6 +45,7 @@ import AsIfReal.Math64.HyperSeries
 import AsIfReal.Math64.HyperSide
 import AsIfReal.Math64.Hypot
 import AsIfReal.Math64.Hypotf
+import AsIfReal.Math64.Ieee
 import AsIfReal.Math64.Irrational
 import AsIfReal.Math64.Irrational10
 import AsIfReal.Math64.IrrationalHyper
