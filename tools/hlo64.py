@@ -12,6 +12,7 @@ with a floating-point type, no reduction and no custom call can get into a text.
 
 import argparse
 import copy
+import functools
 import hashlib
 import json
 import re
@@ -181,47 +182,85 @@ def planted():
 
 
 PLANTED = "planted: constant, bit, wrong, open"
+# The archived runs, each with its device and platform. All of them have to be there.
+TPU, CPU = ("TPU v5 lite", "tpu"), ("cpu", "cpu")
+SAMPLES, SWEEPS = "tpu-hlo-functions-v5e1.json", "tpu-hlo-exhaustive-v5e1.json"
+REPORTS = {
+    SAMPLES: TPU,
+    SWEEPS: TPU,
+    "tpu-hlo-parts-v5e1.json": TPU,
+    "tpu-hlo-math64-cpu.json": CPU,
+    "tpu-hlo-math32-cpu.json": CPU,
+}
+# The functions that ran on the TPU for all 2^32 words, as docs/hlo.md and CLM-120h say.
+SWEPT = {
+    "hypot1f", "cbrtf", "log_norm_pdf_f", "cauchy_pdff", "rsqrtf", "softsignf",
+    "lorentz_gammaf", "rcbrtf", "exp2f", "exp10f", "expf", "exp_neg_sqf", "sqrt1pm1f",
+    "laplace_cdff", "norm_pdf_f", "log2f", "rsqrt1pf", "log10f", "sechf", "sigmoid_derivf",
+    "tanh_derivf", "gumbel_cdff", "cospif",
+}  # fmt: skip
 
 
-def reports():
-    return {
-        path.name: json.loads(path.read_text())
-        for path in sorted((ROOT / "tests/oracle/evidence").glob("tpu-hlo-*.json"))
+def reports(folder=ROOT / "tests/oracle/evidence"):
+    """The reports of a folder, with None for a file that has no report in it."""
+    runs = {}
+    for path in sorted(folder.glob("tpu-hlo-*.json")):
+        try:
+            run = json.loads(path.read_text())
+        except json.JSONDecodeError:
+            run = None
+        keys = {"environment", "files", "modules", "not run"}
+        runs[path.name] = run if isinstance(run, dict) and keys <= set(run) else None
+    return runs
+
+
+@functools.cache
+def tracked():
+    """The hash and the public functions of each text."""
+    texts = {name: (OUT / name).read_bytes() for name in TEXTS}
+    return {name: hashlib.sha256(text).hexdigest() for name, text in texts.items()}, {
+        name: {
+            re.sub(r"_(\d+)$", r".\1", f.removesuffix("_cr").replace("_cr_", "_"))
+            for f in re.findall(
+                r"^func\.func private @as_if_(\w+)\(", text.decode(), re.MULTILINE
+            )
+        }
+        for name, text in texts.items()
     }
 
 
 def evidence(runs, page, say=print):
-    """The archived runs: each has to be about the tracked texts and without a wrong row.
+    """The archived runs: each has to be there, to come from its device, to be about the tracked texts
+    and to have no wrong row.
 
     Of the runs `functions`, `math64` and `math32` each has to name the functions that it did not run.
+    The run `exhaustive` has to have a full sweep of each function in SWEPT and of no other one.
     A planted constant has to give a wrong row in every function that the page says it was tried on.
     The table of docs/hlo.md has to have the numbers of the reports."""
-    now = {
-        name: hashlib.sha256((OUT / name).read_bytes()).hexdigest() for name in TEXTS
-    }
-    public = {
-        name: {
-            re.sub(r"_(\d+)$", r".\1", f.removesuffix("_cr").replace("_cr_", "_"))
-            for f in re.findall(
-                r"^func\.func private @as_if_(\w+)\(",
-                (OUT / name).read_text(),
-                re.MULTILINE,
-            )
-        }
-        for name in TEXTS
-    }
-    wrong = []
+    now, public = tracked()
+    wrong = [f"{file}: missing" for file in REPORTS if file not in runs]
     for file, run in runs.items():
-        wrong += [f"{file}: another {n}" for n in TEXTS if run["files"][n] != now[n]]
+        if file not in REPORTS:
+            wrong.append(f"{file}: not in the list of the reports")
+            continue
+        if run is None:
+            wrong.append(f"{file}: no report in it")
+            continue
+        device = tuple(run["environment"].get(k) for k in ("device", "platform"))
+        if device != REPORTS[file]:
+            wrong.append(f"{file}: ran on {device}, not on {REPORTS[file]}")
+        wrong += [
+            f"{file}: another {n}" for n in TEXTS if run["files"].get(n) != now[n]
+        ]
         total = Counter()
         kind = file.split("-")[2]
         for name, row in run["modules"].items():
             tried = kind in ("parts", "math64", "math32") or (
                 kind == "functions" and row["operations"] <= 20000
             )
-            if tried or PLANTED in row:
-                if not any(w for _, _, w, _ in row.get(PLANTED, [])):
-                    wrong.append(f"{file}: {name}: no planted constant was seen")
+            seen = any(w for _, _, w, _ in row.get(PLANTED, []))
+            if (tried or PLANTED in row) and not seen:
+                wrong.append(f"{file}: {name}: no planted constant was seen")
             if "error" in row:
                 wrong.append(f"{file}: {name}: {row['error'][:80]}")
             for part, got in row.get("parts", {}).items():
@@ -233,8 +272,21 @@ def evidence(runs, page, say=print):
                     total["functions on all inputs"] += 1
                     if got["rows"] != 1 << 32 or got["open"]:
                         wrong.append(f"{file}: {name}: not all inputs")
-        if kind != "exhaustive":
-            cells = [f"{total[k]:,}" if total[k] else "" for k in ("edges", "hard", "random")]
+        if file == SWEEPS:
+            full = {
+                n
+                for n, row in run["modules"].items()
+                if "all 2^32" in row.get("parts", {})
+            }
+            wrong += [f"{file}: {n}: no full sweep" for n in sorted(SWEPT - full)]
+            wrong += [
+                f"{file}: {n}: a full sweep that is not in the list"
+                for n in sorted(full - SWEPT)
+            ]
+        else:
+            cells = [
+                f"{total[k]:,}" if total[k] else "" for k in ("edges", "hard", "random")
+            ]
             still = sum(n for k, n in total.items() if k.endswith(", left open"))
             line = f"| {' | '.join(cells)} | 0 | {still:,} |"
             if not any(file in x and x.endswith(line) for x in page.splitlines()):
@@ -244,9 +296,7 @@ def evidence(runs, page, say=print):
         )
         left = need - set(run["modules"])
         silent = left - {n for names in run["not run"].values() for n in names}
-        wrong += [
-            f"{file}: {n}: no row, and no word about it" for n in sorted(silent)
-        ]
+        wrong += [f"{file}: {n}: no row, and no word about it" for n in sorted(silent)]
         if left:
             say(f"{file}: did not run {' '.join(sorted(left))}")
         rows = ", ".join(f"{k}: {v:,}" for k, v in total.items() if v)
@@ -256,9 +306,13 @@ def evidence(runs, page, say=print):
     return wrong
 
 
-def refused(runs, page):
-    """Changed reports and a changed page, each of which `evidence` has to refuse for its own reason."""
-    name = "tpu-hlo-functions-v5e1.json"
+def changed(runs):
+    """Changed reports: what was changed, the reports, and the reason that `evidence` has to give."""
+
+    def edit(file, change):
+        run = copy.deepcopy(runs[file])
+        change(run)
+        return {**runs, file: run}
 
     def seen(run):
         for row in run["modules"].values():
@@ -268,26 +322,65 @@ def refused(runs, page):
         for row in run["modules"].values():
             row.pop(PLANTED, None)
 
-    def row(run):
-        next(iter(run["modules"].values()))["parts"]["random"]["wrong"] = 1
+    def first(run):
+        return next(iter(run["modules"].values()))["parts"]["random"]
 
-    def count(run):
-        next(iter(run["modules"].values()))["parts"]["random"]["rows"] += 1
+    page = "docs/hlo.md: no row"
+    yield (
+        "planted constants that were not seen",
+        edit(SAMPLES, seen),
+        "no planted constant",
+    )
+    yield "no planted constants", edit(SAMPLES, none), "no planted constant"
+    yield (
+        "one wrong row",
+        edit(SAMPLES, lambda run: first(run).update(wrong=1)),
+        "1 wrong rows",
+    )
+    more = edit(SAMPLES, lambda run: first(run).update(rows=first(run)["rows"] + 1))
+    yield "a count that the page does not have", more, page
+    # On files, so that reading them is part of it.
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in REPORTS:
+            for file, run in runs.items():
+                (Path(tmp) / file).write_text(json.dumps(run))
+            (Path(tmp) / name).write_text("")
+            yield "an empty file", reports(Path(tmp)), f"{name}: no report in it"
+            (Path(tmp) / name).unlink()
+            yield "a missing file", reports(Path(tmp)), f"{name}: missing"
+    for file, device in REPORTS.items():
+        other = dict(
+            zip(("device", "platform"), CPU if device == TPU else TPU, strict=True)
+        )
+        moved = edit(file, lambda run, other=other: run["environment"].update(other))
+        yield "another device", moved, f"{file}: ran on"
+        for name in SWEPT if file == SWEEPS else runs[file]["modules"]:
+            rest = {n: row for n, row in runs[file]["modules"].items() if n != name}
+            reason = page if "parts" in file else f"{file}: {name}: no "
+            yield (
+                f"one function less in {file}",
+                {**runs, file: {**runs[file], "modules": rest}},
+                reason,
+            )
+        reason = page if "parts" in file else f"{file}: "
+        yield "no function", {**runs, file: {**runs[file], "modules": {}}}, reason
+    sweep = runs[SWEEPS]["modules"]["cospif"]
+    extra = edit(SWEEPS, lambda run: run["modules"].update(sinpif=sweep))
+    yield "a sweep that is not in the list", extra, "sinpif: a full sweep that is not"
 
-    cases = {
-        "a run whose planted constants were not seen": (seen, "no planted constant"),
-        "a run without planted constants": (none, "no planted constant"),
-        "one wrong row": (row, "1 wrong rows"),
-        "a count that the page does not have": (count, "docs/hlo.md: no row"),
-    }
-    good = True
-    for what, (change, reason) in cases.items():
-        changed = copy.deepcopy(runs)
-        change(changed[name])
-        found = any(reason in x for x in evidence(changed, page, lambda _: None))
-        print(f"{'refused' if found else 'NOT REFUSED'}: {what}")
-        good &= found
-    return good
+
+def refused(runs, page):
+    """`evidence` has to refuse each of the changed reports, and to give the reason."""
+    count, good = Counter(), Counter()
+    for what, other, reason in changed(runs):
+        count[what] += 1
+        good[what] += any(reason in x for x in evidence(other, page, lambda _: None))
+    for what, n in count.items():
+        print(
+            f"{'refused' if good[what] == n else 'NOT REFUSED'}: {what}, {good[what]} of {n}"
+        )
+    print(f"refused {good.total()} of {count.total()} changed reports")
+    return good == count
 
 
 def main():

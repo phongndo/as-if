@@ -80,9 +80,11 @@ more gives 0, or copies of the sign, and a `bitcast_convert` between a signed an
 keeps the bits. [The table](hlo.md#assumptions-about-xla) says which of them were tested on their
 own.
 
-**What `Free` leaves open.** `E : Free` is a choice of each result that nothing fixes: a quotient
-by 0, a remainder by 0, and `gather` with an index outside of its table. The theorems are for
-every `E`, so no result of a public function depends on one.
+**What `Free` leaves open.** `E : Free` is a choice of three results: a quotient by 0, a remainder
+by 0, and `gather` with an index outside of its table. The specification leaves the first two to the
+implementation. The third one it fixes: it [moves the index into the
+table](hlo.md#assumptions-about-xla). The theorems do not need that. They are for every `E`, so no
+result of a public function depends on one of the three.
 
 Not trusted: the generator of the text, the commands that make the proofs
 ([Lift.lean](../AsIf/TPU/HLO/Lift.lean), [Exec.lean](../AsIf/TPU/HLO/Exec.lean)), the tool that

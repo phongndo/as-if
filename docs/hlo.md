@@ -133,17 +133,17 @@ A proof about a text needs a meaning for its operations. The
 | a shift by the width or more | 0, or copies of the sign | says nothing |
 | `bitcast_convert` between `ui32` and `i32`, and between `ui64` and `i64` | the same bits | the implementation defines how an element is represented |
 
-The survey tests the first three on the device, for 32 and 64 bits, and found no other behavior. That
-is not a promise of XLA for later versions. **The fourth was not tested on its own on the TPU.** The survey got its
-four programs after that run. On the [CPU backend](../tests/oracle/evidence/tpu-primitives-cpu.txt)
-each keeps the bits of all 2²⁰ rows, which says nothing about a TPU. The log of the TPU has
-`bitcast_convert` only between words and floats, and there the one from binary64 gives other bits, so
-the case is not an empty one. Its 184 lines in `math32.mlir` and 112 in `math64.mlir` ran only
-as parts of the functions below.
+The survey tests the first three on the device, for 32 and 64 bits, and found no other behavior.
+That is not a promise of XLA for later versions. **The fourth was not tested on its own on the
+TPU.** The survey got its four programs after that run. On the [CPU
+backend](../tests/oracle/evidence/tpu-primitives-cpu.txt) each keeps the bits of all 2²⁰ rows, which
+says nothing about a TPU. The log of the TPU has `bitcast_convert` only between words and floats,
+and there the one from binary64 gives other bits, so the case is not an empty one. Its 184 lines in
+`math32.mlir` and 112 in `math64.mlir` ran only as parts of the functions below.
 
-The texts avoid the other open case, a quotient by 0. A `gather` outside its table is not open: the
-specification moves the index into the table. The texts select 0 there, and the theorems hold for any
-element.
+The texts avoid the other open cases, a quotient and a remainder by 0. A `gather` outside its table
+is not open: the specification moves the index into the table. The texts select 0 there, and the
+theorems hold for any element.
 
 ## What ran
 
@@ -198,17 +198,24 @@ seen. An earlier session, which is not in the reports, tried only 12 changes and
 `hypot`, where a wrong first guess corrects itself. One changed bit that shows does not mean that
 each would.
 
-The host of the TPU ran out of memory twice, because the compiler keeps about 1 GB for each program.
-`--fresh` gives each function a process of its own. One report can thus have several processes and
-sessions behind it, all with the environment that it names. A function that was killed has no row in
-it.
+The logs of these sessions, which are not in this repository, have the line `Killed` six times and
+give no reason. Three of these processes were stopped by hand, to change the plan. The other three
+ended without that. Before the last of them the harness had printed 42 GB for its own memory, on a
+host with 47 GB, and the number had grown from function to function, so a lack of memory is likely.
+That is why `--fresh` gives each function a process of its own, with a time limit. The limit cut off
+the slow path of `exp2` in one session, and its row comes from the next one.
+
+A report has a row only for a function that was finished. Several processes and sessions can be
+behind one report, all with the environment that it names: the rows of the 144 functions come from
+three sessions, 94, 44 and 6 of them. Each session was a `v5e1` runtime of Colab, a v5e with one
+chip. The reports do not say which chip.
 
 ## Limits
 
 - The inputs are samples, except for the 23 functions with a full sweep on the TPU.
-- One generation of TPU ran, a v5e with one chip. A v6e was asked for twice. The first request timed
-  out, and the second was refused while the v5e was in use. Another generation, compiler or flag
-  needs another run.
+- One kind of TPU ran, a v5e with one chip. A v6e was asked for twice. The first request timed out,
+  and the second was refused while the v5e was in use. Another generation, compiler or flag needs
+  another run.
 - The CPU backend ran with `--xla_disable_hlo_passes=fusion,call-inliner`, because XLA otherwise
   needs too long for the larger functions. It is a second implementation of StableHLO, not evidence
   about a TPU.
@@ -226,10 +233,15 @@ python3 -B tools/hlo64.py evidence
 
 The first writes both texts again and compares. The second changes an operation, a constant and an
 entry of a table, and adds an operation outside of the subset, and `check` has to refuse each. The
-third reads the reports: they have to name the hashes of the tracked texts and to have no wrong row,
-a planted constant has to be seen in each function that this page says it was tried on, and the
-numbers of the table above have to be those of the reports. It then changes a report in four ways,
-and each has to be refused. The numbers in the running text are not compared.
+third reads the five reports. All of them have to be there, to come from the device that this page
+names, to name the hashes of the tracked texts and to have no wrong row. The report of the full
+sweeps has to have the 23 functions above and no other sweep. A planted constant has to be seen in
+each function that this page says it was tried on, and the numbers of the table above have to be
+those of the reports. Then it changes the reports in 367 ways, among them a missing file, an empty
+one, another device and each function taken away, and each change has to be refused. Two things it
+does not see: the numbers in the running text, and rows that move from one function to another while
+the sum stays.
+
 A device run needs JAX and a C compiler:
 
 ```sh
