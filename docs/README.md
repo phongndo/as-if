@@ -92,6 +92,7 @@ extend to a whole model.
 | [Correlation in pandas](pandas-corr.md) | Can `DataFrame.corr` share work between pairs of columns and return the same bits? |
 | [Windows in each group in pandas](pandas-windows.md) | Can `groupby(...).rolling` find the bounds of all groups at once and return the same results? |
 | [Windows along one axis](rank-lines.md) | Can SciPy's median filter use its own 1-D filter for the rows and columns of an image? |
+| [Lines side by side in SciPy](ndimage-lines.md) | Can the 1-D filters of `scipy.ndimage` take 16 lines at a time and return the same bits, apart from which of two NaNs survives? |
 | [Distances in R](r-dist.md) | Can R's `dist` take many pairs at a time and return the same bits? |
 | [Vector distances](array-tile.md) | Can strict sums run side by side, so that a vector search is faster with equal results? |
 | [PyTorch's random fills](torch-rng.md) | Can a serial random stream be drawn in vectors and on several threads, number for number? |
