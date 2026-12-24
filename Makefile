@@ -183,6 +183,7 @@ evidence-records:
 	python3 -B benchmarks/r_dist_evidence.py
 	python3 -B benchmarks/pandas_corr_evidence.py
 	python3 -B benchmarks/accumulate_evidence.py
+	python3 -B benchmarks/audit_losses_evidence.py
 	python3 -B benchmarks/exact_moments_evidence.py
 	python3 -B benchmarks/xla_sorts_evidence.py --verify docs/xla-sorts.md
 	python3 -B benchmarks/cudf_sorts_evidence.py --verify docs/cudf-sorts.md

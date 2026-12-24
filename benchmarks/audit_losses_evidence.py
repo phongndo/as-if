@@ -17,7 +17,7 @@ from trial import digest, wait_ok
 
 HERE = Path(__file__).parent
 CPUS = 11, 14
-REVISION = "0" * 40  # of both records, filled in after the sessions
+REVISION = "eebae68f86fe02f062edd5ed2e5c73d8e7350c1f"  # of both records, filled in after the sessions
 CELLS = 2 * len(SEEDS)  # runs of a comparison in one session: two places, three seeds
 STUDY = {"corr": "pandas-corr-11.tar.gz", "accumulate": "accumulate-calls-11.tar.gz"}
 # The modules that corr's study built are gone. These files are the same, and algos-again and
