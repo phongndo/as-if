@@ -311,7 +311,9 @@ so the check makes them again with the final passes:
   Padding with the number of rows or with -1 should repair it. Nobody has built that. The audit found this in the module that the patched compiler writes, evaluated on a CPU, not on a card.
 - **On such tables main itself is wrong in another way, and the patch is right.** An `add` to rows 5 and 1,048,581 of an `f16` table of 2,097,152 x 4,096 gives row 5 the sum of both, because main numbers single elements in S32 and they collide.
 - **A deterministic scatter with a floating-point `subtract` and repeated rows gives wrong values in main, and the patches leave that as it is.** Updates of 1, 2 and 4 to one row of 100 give 99 instead of 93, because the pass combines the updates among
-  themselves with `subtract`, which is not associative. The audit evaluated the module on a CPU. Whether a call of JAX reaches it is open.
+  themselves with `subtract`, which is not associative. JAX's `x.at[i].subtract(u)` with repeated indices gives such a module. The audit lowered it with JAX 0.12.3.dev20261222 for the CPU and evaluated it there: 93 as
+  written, and 99 after the pass, with and without the patch. `add` and `multiply` stayed right. The whole GPU pipeline and a real card were not run. The pass is off unless deterministic operations are asked for.
+  [XLA issue 47330](https://github.com/openxla/xla/issues/47330) reports 231 modules that change after this pass and names no cause. We have not checked whether this is one of them.
 - Two types of card, both on Colab: a T4 from 2018 in two sessions, and an L4 in one. Ratios between two sessions on the T4 moved by more than 15%
   in places, so a ratio near 1 on the L4 needs a second session.
 - The limits 2^14, 2^17 and 8 come from the T4. On the L4 no shape between 1 and 8 columns was run.
