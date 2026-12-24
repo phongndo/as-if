@@ -12,6 +12,7 @@ import AsIfReal.Math64.AtanCore
 import AsIfReal.Math64.AtanPoint
 import AsIfReal.Math64.AtanSide
 import AsIfReal.Math64.AtanTable
+import AsIfReal.Math64.AtanTurns
 import AsIfReal.Math64.Atanh
 import AsIfReal.Math64.Cbrt
 import AsIfReal.Math64.Convert
