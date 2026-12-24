@@ -11,12 +11,15 @@ import AsIf.Math64.AtanSide
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedAcosh
+import AsIf.Math64.DefinedAcospi
 import AsIf.Math64.DefinedArcCore
 import AsIf.Math64.DefinedAsinh
+import AsIf.Math64.DefinedAsinpi
 import AsIf.Math64.DefinedAtan2f
 import AsIf.Math64.DefinedAtanCore
 import AsIf.Math64.DefinedAtanSide
 import AsIf.Math64.DefinedAtanh
+import AsIf.Math64.DefinedAtanpi
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod

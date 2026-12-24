@@ -1,0 +1,29 @@
+import AsIf.Math64.DefinedAtanCore
+import AsIf.Math64.DefinedTrigCore
+import AsIf.Math64.DefinedTrigSide
+import AsIf.Math64.Defined.Acospi
+
+/-! C defines every operation of `kernels/math64/acospi.h`, for all words. -/
+
+namespace AsIf.Math64
+namespace Defined
+
+/-- For all words, also for a wrong guess `c`. -/
+theorem acospi_near_defined (fuel : Nat) (u : W64) (left : W) (c : W64) :
+    asif_m64_acospi_near_defined fuel u left c = true := by
+  unfold asif_m64_acospi_near_defined
+  simp only [mid_defined, mid_bits, sinpi_above_defined, Bool.and_true]
+
+end Defined
+open Defined
+
+/-- **`as_if_acospi_cr` executes no undefined operation**, for every word and number of steps. -/
+theorem as_if_acospi_cr_is_defined (fuel : Nat) (x : W64) :
+    as_if_acospi_cr_defined fuel x = true := by
+  unfold as_if_acospi_cr_defined
+  dsimp only
+  simp only [atan_core_defined, acospi_near_defined,
+    dd_near_defined _ (by decide : 1 ≤ (67#32).toNat) (by decide : (67#32).toNat < 128),
+    Bool.cond_self, Bool.and_true]
+
+end AsIf.Math64
