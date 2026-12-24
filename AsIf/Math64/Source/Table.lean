@@ -8,6 +8,7 @@ import AsIf.Math64.Source.DdRound
 import AsIf.Math64.Source.Exp
 import AsIf.Math64.Source.Exp2
 import AsIf.Math64.Source.ExpCore
+import AsIf.Math64.Source.Expm1Core
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmodf
 import AsIf.Math64.Source.Hypotf
