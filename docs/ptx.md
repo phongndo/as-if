@@ -184,13 +184,22 @@ tracked text and takes it through the generator, the parser and the executor to 
 function. The parser has to refuse each change of its fixed kinds or read another function, and for a
 sample of the changes the proof has to fail. It does not change declarations. A proof that fails shows
 only that it needs the statement, and nothing here is about `ptxas` or a GPU. A limit of time, depth or
-memory counts as unknown. The test does not know the limit of steps of `simp`, and would count it as a
-proof that fails.
+memory counts as unknown. If the executor stops at the changed text, so that there is no program for the
+proof, this counts as found too, and the line says `by the executor`. If it stops later, inside of a program,
+the change also counts as found, and the line does not say so. Both say less than a proof that fails. The
+runs below were not checked for the second.
 
 Its default run of 2026-12-24 changed one statement in each of three functions, `asif_m64_normalize`,
 `asif_m64_copy` and `asif_m64_trig_above`, and each time the proof failed. The six texts that have to pass
 did. Of the 30,343 possible changes in all functions the parser refused 1,334, and it read each other one as
-another function. **The proofs of the other functions did not run with a changed statement.**
+another function.
+
+`pow` and `powf` ran on the same day (`python3 -B tests/machine/ptx.py as_if_pow_cr`, and the same with
+`as_if_powf_cr`). For `pow` 1 change was found: the proof failed for `max.s64` in the place of a `max.u64`. For
+`powf` 1 was found and 1 is unknown at a limit of Lean. With an `add.rn.f64` in the place of a `mul.rn.f64` Lean
+came to its limit of heartbeats, so nothing is known about that change. The test then took another target of a
+branch, and there the proof failed. No change was left that did not run. **The proofs of the other functions did
+not run with a changed statement.**
 
 ## The runs
 

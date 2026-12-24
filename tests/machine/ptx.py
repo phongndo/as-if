@@ -13,6 +13,8 @@ the executor and the proof. The changed function has the same length.
     same      no change: the theorem must pass
     changed   one thing in one statement of the function: the theorem must fail
     table     one byte of a table that the function names: it must fail
+    unread    one byte in a row of this table that the function does not read, for the functions in
+              ROWS below: it must pass
     other     one thing in a function that the proofs do not name: it must pass
 
 The kinds of a change in a statement are
@@ -44,14 +46,16 @@ module saw it, and if a theorem or a part of its proof is missing or is `sorryAx
 not end or an address is not a multiple of the size.
 
 A limit of time, depth or memory is LIMIT, and a missing file or another failure of the test is
-UNKNOWN. Both are unknown and not a defect found. A failure shows that the proof needs the statement.
-It does not show that the changed text is wrong.
+UNKNOWN. Both are unknown and not a defect found. Each has its own line, and the last line counts
+them, also if another change took the place of the one that was not decided. A failure shows that the
+proof needs the statement. It does not show that the changed text is wrong.
 
-Without a FUNCTION it takes those in FIRST, and first tests itself with two defects: a statement that
-does nothing, whose change has to be WRONG, and a changed text that does not come to Lean, which has
-to be UNKNOWN.
+Without a FUNCTION it takes those in FIRST, and first tests itself with three defects: a statement
+that does nothing, whose change has to be WRONG, a changed text that does not come to Lean, which has
+to be UNKNOWN, and a limit of Lean, which the last line has to count.
 
-The status is 0 if all cases end as they must, 1 if one does not, and else 2 if one is unknown.
+The status is 0 if all cases end as they must, 1 if one does not, and else 2 if one is unknown and no
+other change took its place.
 """
 
 import argparse
@@ -71,6 +75,7 @@ import ptx64_text as tool
 from bytes import (
     AXIOMS,
     GIVEN_UP,
+    LINTER,
     MISSING,
     Build,
     Limit,
@@ -78,6 +83,7 @@ from bytes import (
     brief,
     declaration,
     execute,
+    failures,
     imports,
     order,
     place,
@@ -89,6 +95,12 @@ SPACE = "AsIf.GPU.PTX64"
 FIRST = ["asif_m64_normalize", "asif_m64_copy", "asif_m64_trig_above"]
 # Changes that leave the function as it is, with the reason: (function, old and new statement).
 EQUAL: dict[tuple[str, str, str], str] = {}
+# Functions that read only some rows of a table: the length of a row, the rows, and the reason.
+ROWS = {
+    ("asif_m64_atan_word", "ASIF_M64_ATAN_TURN"): (
+        16, {0, 2}, "the number of quarter turns is 0, or 2 if the argument is above 1"
+    )
+}  # fmt: skip
 TRIES = 5
 
 LINE = re.compile(rb"^\t(@!?%p\d+ )?([a-z][\w.]*)[ \t]*([^;\n]*);", re.MULTILINE)
@@ -467,8 +479,14 @@ def look(library, subject):
     return f"({read} == some {SPACE}.Lib.{subject})"
 
 
-def run(library, found, subject, change, timeout, stale=False):
-    """The theorems that still hold, and what was seen."""
+def proper(errors):
+    """The errors without those of a linter, which say nothing about a proof."""
+    return [e for e in errors if not LINTER.search(e["data"])]
+
+
+def run(library, found, subject, change, timeout, defect=None):
+    """The theorems that still hold, and what was seen. `defect` is one of the test itself: `stale` gives
+    Lean the old text, and `limit` gives it almost no steps for the theorem."""
     in_table = subject in library.tables
     new = library.change("" if in_table else subject, change) if change else library
     if new.files.keys() != library.files.keys():
@@ -491,12 +509,18 @@ def run(library, found, subject, change, timeout, stale=False):
         (again if redo or m == found.module else rest).append(m)
     if missing := found.users.get(subject, set()) & set(rest):
         raise Unknown(f"{sorted(missing)} use {subject}")
-    before, given_up = [], False
+    before = []
     with tempfile.TemporaryDirectory() as work:
         build = Build(work, rest, timeout)
         for m in again:
-            source = files[m] if m in files and not stale else read(m)
+            source = files[m] if m in files and defect != "stale" else read(m)
             if m == found.module:
+                if defect == "limit":
+                    last = source.index("\n", source.rindex("\nimport ") + 1)
+                    few = "\nset_option maxHeartbeats 1"
+                    source = source[:last] + few + source[last:]
+                    # What follows is not the proof and has its steps.
+                    source += "\nset_option maxHeartbeats 200000\n"
                 source += (
                     LOOK.replace("NEW", look(new, subject), 1)
                     .replace("OLD", look(library, subject), 1)
@@ -514,16 +538,12 @@ def run(library, found, subject, change, timeout, stale=False):
                 if m in files:
                     raise Unknown(f"the library: {place(m, source, errors[0])}")
                 # Go on without the declarations that fail. What needs them is lost.
-                given_up |= any(GIVEN_UP.search(e["data"]) for e in errors)
-                before += [(m, source, e) for e in errors]
+                before += [(m, source, e) for e in proper(errors)]
                 errors, said = build.lean(m, without(source, errors))
                 if errors:
                     raise Unknown(f"{m}, once more: {brief(errors[0]['data'])}")
     # Only the module of the theorem is left.
-    failed = before + [(found.module, source, e) for e in errors]
-    seen = [place(*x) for x in failed[:1]]
-    if given_up or errors and GIVEN_UP.search(errors[0]["data"]):
-        raise Limit(seen[0])
+    errors = proper(errors)
     lines = "\n".join(said).splitlines()
     if f"read true {str(not change).lower()}" not in lines:
         have = [x for x in lines if x.startswith("read ")]
@@ -538,27 +558,35 @@ def run(library, found, subject, change, timeout, stale=False):
                 if not axioms <= AXIOMS:
                     lost.add(n)
     holds = [n for n in found.names if n not in lost]
-    if not failed and lost:
-        raise Unknown(f"no error, but {sorted(lost)} have no proof")
+    # Of a declaration only the first error counts, and none behind the last theorem that fails.
+    own = [e for n in found.names if n in lost for e in failures(source, errors, n)]
+    failed = before + [(found.module, source, e) for e in own]
+    if lost:
+        limits = [x for x in failed if GIVEN_UP.search(x[2]["data"])]
+        if limits:
+            raise Limit(place(*limits[0]))
+        if not failed:
+            raise Unknown(f"no error, but {sorted(lost)} have no proof")
     if holds:
         which = "" if len(holds) == len(found.names) else f"{' '.join(holds)} "
-        elsewhere = "".join(f", with an error elsewhere: {x}" for x in seen)
+        seen = failed or [(found.module, source, e) for e in errors]
+        elsewhere = "".join(f", with an error elsewhere: {place(*x)}" for x in seen[:1])
         return holds, f"{which}proved{elsewhere}"
     m, source, e = failed[0]
     command = declaration(source, e["pos"]["line"]).split()[0]
     executor = re.match(r"ptx_\w*lift|machine_literal", command)
-    return [], f"{'by the executor, ' if executor else ''}{seen[0]}"
+    return [], f"{'by the executor, ' if executor else ''}{place(*failed[0])}"
 
 
-def table_change(library, table, draw):
-    """Another value for one byte of a table."""
+def table_change(library, table, draw, wanted=lambda byte: True):
+    """Another value for one byte of a table, among the bytes that are `wanted`."""
     for m in library.modules:
         for line in tool.TABLE.finditer(m):
             if line[2].decode() == table:
                 values = list(re.finditer(rb"\d+", line[4]))
-                v = values[draw.randrange(len(values))]
-                old, at = v[0], line.start(4) + v.start()
-                kind = f"byte {values.index(v)} of {table}"
+                k = draw.choice([k for k in range(len(values)) if wanted(k)])
+                old, at = values[k][0], line.start(4) + values[k].start()
+                kind = f"byte {k} of {table}"
                 return Change(kind, at, old, str(int(old) ^ 1).encode())
     raise Unknown(f"no table {table}")
 
@@ -609,7 +637,16 @@ def cases(library, function, module, args):
         out.append(Case("changed", function, mixed[i], True, tuple(more)))
     if tables := library.names(function):
         table = draw.choice(tables)
-        out.append(Case("table", table, table_change(library, table, draw), True))
+        size, rows, why = ROWS.get((function, table), (1, None, ""))
+        if rows is None:
+            change = table_change(library, table, draw)
+        else:
+            notes.append(f"of {table} it reads only the rows {sorted(rows)}: {why}")
+            change = table_change(library, table, draw, lambda k: k // size in rows)
+            off = table_change(library, table, draw, lambda k: k // size not in rows)
+        out.append(Case("table", table, change, True))
+        if rows is not None:
+            out.append(Case("unread", table, off, False))
     else:
         notes.append("no table in its text")
     # What the proofs do not name. The lists of all functions do not count.
@@ -628,13 +665,14 @@ def cases(library, function, module, args):
     return out, notes, same
 
 
-def attempt(library, found, case, timeout):
-    """A list of (word, what was seen), one for each try."""
+def attempt(library, found, case, timeout, defect=None):
+    """A list of (word, what was seen), one for each try. `defect` is only for the first one."""
     tries = []
     for change in (case.change, *case.more):
         said = f"{case.subject}: {change}: " if change else ""
         try:
-            holds, seen = run(library, found, case.subject, change, timeout)
+            first = None if tries else defect
+            holds, seen = run(library, found, case.subject, change, timeout, first)
             # All theorems must fail, or all must hold.
             if len(holds) != (0 if case.fails else len(found.names)):
                 word = "WRONG"
@@ -647,6 +685,25 @@ def attempt(library, found, case, timeout):
         if word not in ("LIMIT", "UNKNOWN"):
             break
     return tries
+
+
+def words_of(tries):
+    """The word of the case, which is that of the last try, and one for each try before it."""
+    return [f"{word} before" for word, _ in tries[:-1]] + [tries[-1][0]]
+
+
+def summary(words):
+    """The last line and the status."""
+    count = Counter(words)
+    bad, unknown = count["WRONG"], count["UNKNOWN"] + count["LIMIT"]
+    line = (
+        f"{count['found'] + count['passes']} cases end as they must: {count['found']} found, "
+        f"{count['passes']} pass; {bad} do not; {unknown} are unknown, "
+        f"{count['LIMIT']} of them at a limit of Lean. {count['LIMIT before']} more changes ended at a "
+        f"limit of Lean and {count['UNKNOWN before']} more in another failure of the test: these are "
+        "unknown too, and another change took their place"
+    )
+    return line, 1 if bad else 2 if unknown else 0
 
 
 def prepare(function, timeout):
@@ -689,7 +746,7 @@ def test(library, function, args):
         ):
             for word, seen in tries:
                 print(f"  {case.name}: {word}: {seen}", flush=True)
-            words.append(tries[-1][0])
+            words += words_of(tries)
     return words
 
 
@@ -720,7 +777,7 @@ def read_only(library, functions, args):
 
 
 def itself(library, function, args):
-    """Two defects of the kind that the test is for. Both must be reported."""
+    """Three defects of the kind that the test is for. All must be reported."""
     print(f"the test itself, with {function}", flush=True)
     text = library.functions[function]
     dead = b"\tmov.b64 \t%rd1, 5;\n"
@@ -735,7 +792,7 @@ def itself(library, function, args):
             raise Unknown(f"the unchanged text: {seen}")
         first = next(c for c in changes(library, function) if c.kind == "constant")
         try:
-            run(library, found, function, first, args.timeout, stale=True)
+            run(library, found, function, first, args.timeout, "stale")
             seen = "a result for a text that Lean did not get"
             ok = False
         except Unknown as e:
@@ -749,6 +806,16 @@ def itself(library, function, args):
         print(
             f"  a change of a statement that does nothing: {word}: {seen}", flush=True
         )
+        twice = Case("limit", function, first, True, (first,))
+        tries = attempt(library, found, twice, args.timeout, "limit")
+        said, status = summary(words_of(tries))
+        ok &= said.startswith("1 cases end as they must: 1 found") and status == 0
+        ok &= "1 more changes ended at a limit" in said
+        for word, seen in tries:
+            print(
+                f"  a limit of Lean, then the same change: {word}: {seen}", flush=True
+            )
+        print(f"  the last line for these two: {said}", flush=True)
     except Unknown as e:
         print(f"  UNKNOWN: {e}", flush=True)
         return ["UNKNOWN"]
@@ -795,14 +862,9 @@ def main():
         words += itself(library, FIRST[0], args)
     for function in args.functions or (known if args.all else FIRST):
         words += test(library, function, args)
-    count = Counter(words)
-    bad, unknown = count["WRONG"], count["UNKNOWN"] + count["LIMIT"]
-    print(
-        f"{len(words) - bad - unknown} cases end as they must: {count['found']} found, "
-        f"{count['passes']} pass; {bad} do not; {unknown} are unknown, "
-        f"{count['LIMIT']} of them at a limit of Lean"
-    )
-    return 1 if bad else 2 if unknown else 0
+    line, status = summary(words)
+    print(line)
+    return status
 
 
 if __name__ == "__main__":

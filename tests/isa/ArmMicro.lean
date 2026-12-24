@@ -1,4 +1,5 @@
 import AsIf.AArch64.Micro
+import Std.Data.HashMap
 import Std.Data.HashSet
 
 /-!
@@ -6,9 +7,12 @@ Replays the vectors of `tests/isa/arm_micro.c` with `AsIf.AArch64.Micro.decode` 
 compares the whole state: X0 to X30, SP, all halves of V0 to V31, the flags, the program counter
 and 512 bytes of memory. `docs/arm-micro.md` describes the test. The commands are
 
-* `check FILE`: replay the vectors,
+* `check FILE`: replay the vectors, and compare their number with a line `# vectors: N`,
 * `filter FILE`: keep the tests with an instruction that the decoder accepts,
-* `sets FILE`: the registers and numbers of the instructions, for lines with an offset and a word.
+* `sets FILE`: the registers and numbers of the instructions, for lines with an offset and a word,
+* `changes FILE [TESTS]`: change the decoder's answers in one place at a time, and print the changes
+  that no vector of the first file notices. With a second file, print the vectors from there that
+  notice more of them, as few as a greedy choice needs.
 
 They run with `lake env lean --run tests/isa/ArmMicro.lean COMMAND FILE`.
 -/
@@ -150,6 +154,9 @@ def Test.state (t : Test) : State where
   reg r :=
     if r < 96 then t.reg[r]!.toBitVec
     else if r < 100 then BitVec.ofNat 64 (t.nzcv / 2^(99-r) % 2)
+    -- The others are temporary. With two values, a read of one that is not set is seen. No condition
+    -- is the parity of the flags.
+    else bif (t.nzcv / 8 + t.nzcv / 4 + t.nzcv / 2 + t.nzcv) % 2 == 0 then 0#64
     else 0xdeadbeefdeadbeef#64
   mem a :=
     if data ≤ a ∧ a < data + 8*words then byte t.mem[(a-data)/8]! ((a-data) % 8)
@@ -251,16 +258,22 @@ def check (file : String) : IO UInt32 := do
   let mut bad := 0
   let mut faults := 0
   let mut words : Std.HashSet Nat := {}
+  -- The number of tests, and the one in the line `# vectors: N` if there is one.
+  let mut all := 0
+  let mut said : Option Nat := none
   -- FPCR values that `mode` refuses, with the number of tests and of different results.
   let mut other : Array (Nat × Nat × Nat) := #[]
   for l in ← IO.FS.lines file do
-    if l.startsWith "#" then IO.println l
+    if l.startsWith "#" then
+      IO.println l
+      if let ["# vectors", n] := l.splitOn ": " then said := some (n.toNat?.getD 0)
     else if l.startsWith "G" then t := { t with g := ← table l }
     else if l.startsWith "F" then t := { t with f := ← table l }
     else
       let [i, o] := l.splitOn " > " | throw <| IO.userError s!"no result: {l}"
       let test ← parse t (i.splitOn " ")
       let r ← compare test (o.splitOn " ")
+      all := all + 1
       if AsIf.AArch64.Micro.mode (BitVec.ofNat 64 test.fpcr) then
         count := count + 1
         words := words.insert test.word
@@ -280,6 +293,9 @@ def check (file : String) : IO UInt32 := do
   for (f, n, d) in other do
     if d == 0 then needless := true
     IO.println s!"FPCR {(BitVec.ofNat 32 f).toHex}, not in `mode`: {n} vectors, {d} different"
+  if said.any (· != all) then
+    IO.println s!"{all} tests, and not the number in the file"
+    return 1
   return if bad == 0 && !needless && count + other.size != 0 then 0 else 1
 
 def filter (file : String) : IO UInt32 := do
@@ -305,6 +321,233 @@ def showSets (file : String) : IO UInt32 := do
     | _ => throw <| IO.userError s!"no word: {l}"
   return 0
 
+/-! Changes of an instruction in one place -/
+
+def commutes : Bi → Bool
+  | .add | .mul | .mulhu | .mulhs | .and | .or | .xor | .eq | .dadd | .dmul | .deq | .duno
+  | .sadd | .smul | .seqs | .suno => true
+  | _ => false
+
+/-- Operations that could be taken for this one. -/
+def likeUn : Un → List Un
+  | .zext w => [.sext w] | .sext w => [.zext w]
+  | .clz w => [.ctz w, .clz (96-w)] | .ctz w => [.clz w, .ctz (96-w)] | .rbit w => [.rbit (96-w)]
+  | .dneg => [.dabs, .sneg] | .dabs => [.dneg, .sabs]
+  | .sneg => [.sabs, .dneg] | .sabs => [.sneg, .dabs]
+  | .dsqrt => [.drint, .ssqrt] | .ssqrt => [.srint, .dsqrt]
+  | .drint => [.dfloor, .dceil, .dtrunc] | .dfloor => [.drint, .dtrunc]
+  | .dceil => [.drint, .dtrunc] | .dtrunc => [.dfloor, .drint, .dceil]
+  | .srint => [.sfloor, .sceil, .strunc] | .sfloor => [.srint, .strunc]
+  | .sceil => [.srint, .strunc] | .strunc => [.sfloor, .srint, .sceil]
+  | .s2d => [.d2s] | .d2s => [.s2d]
+  | .i2d w => [.u2d w, .i2d (96-w)] | .u2d w => [.i2d w, .u2d (96-w)]
+  | .i2s w => [.u2s w, .i2s (96-w)] | .u2s w => [.i2s w, .u2s (96-w)]
+  | .d2iX w => [.d2iA w, .d2iX (96-w)] | .d2iA w => [.d2iX w, .d2iA (96-w)]
+  | .s2iX w => [.s2iA w, .s2iX (96-w)] | .s2iA w => [.s2iX w, .s2iA (96-w)]
+
+def likeBi : Bi → List Bi
+  | .add => [.sub, .or] | .sub => [.add]
+  | .mul => [.mulhu] | .mulhu => [.mulhs] | .mulhs => [.mulhu]
+  | .and => [.or, .xor] | .or => [.xor, .and] | .xor => [.or, .and]
+  | .shl => [.shr] | .shr => [.sar, .shl] | .sar => [.shr]
+  | .eq => [.ult] | .ult => [.slt] | .slt => [.ult]
+  | .dadd => [.dsub] | .dsub => [.dadd] | .dmul => [.ddiv] | .ddiv => [.dmul]
+  | .sadd => [.ssub] | .ssub => [.sadd] | .smul => [.sdiv] | .sdiv => [.smul]
+  | .dlt => [.dle, .slt] | .dle => [.dlt] | .deq => [.dle, .eq] | .duno => [.deq]
+  | .slts => [.sles] | .sles => [.slts] | .seqs => [.sles] | .suno => [.seqs]
+
+def likeTr (o : Tr) (a b c : Exp) : List (String × Exp) :=
+  match o with
+  | .sel => [("the first", b), ("the second", c), ("swapped", .tr .sel a c b)]
+  | .carry => [("borrow", .tr .borrow a b c)]
+  | .borrow => [("carry", .tr .carry a b c), ("swapped", .tr .borrow b a c)]
+  | .quot => [("rem", .tr .rem a b c)]
+  | .rem => [("quot", .tr .quot a b c)]
+  | .dfma => fused .dfma .dadd .dmul .dneg
+  | .sfma => fused .sfma .sadd .smul .sneg
+where
+  fused (f : Tr) (sum prod : Bi) (neg : Un) : List (String × Exp) :=
+    [("two roundings", .bi sum (.bi prod a b) c), ("-a", .tr f (.un neg a) b c),
+     ("-c", .tr f a b (.un neg c)), ("a c b", .tr f a c b), ("c b a", .tr f c b a)]
+
+/-- An operation, for messages. -/
+def nameOf {α} [Repr α] (o : α) : String :=
+  (((reprStr o).splitOn ".").getLast!).replace " " ""
+
+/-- The expressions that differ from this one in one operation, register or number. -/
+def nearExp : Exp → List (String × Exp)
+  | .reg r => [(s!"r{r} := 0", .const 0), (s!"r{r} ^ 1", .bi .xor (.reg r) (.const 1))]
+  | .const n =>
+    [(s!"{n} + 1", .const ((n + 1) % 2^64)), (s!"{n} - 1", .const ((n + 2^64 - 1) % 2^64))]
+  | .image n => [(s!"image {n} + 1", .image ((n + 1) % 2^64))]
+  | .un o a =>
+    (s!"no {nameOf o}", a) :: (likeUn o).map (fun p => (s!"{nameOf o} -> {nameOf p}", .un p a)) ++
+      (nearExp a).map fun (s, x) => (s, .un o x)
+  | .bi o a b =>
+    [(s!"{nameOf o}: only a", a), (s!"{nameOf o}: only b", b)] ++
+      (if commutes o then [] else [(s!"{nameOf o}: swapped", .bi o b a)]) ++
+      (likeBi o).map (fun p => (s!"{nameOf o} -> {nameOf p}", .bi p a b)) ++
+      (nearExp a).map (fun (s, x) => (s, .bi o x b)) ++ (nearExp b).map fun (s, x) => (s, .bi o a x)
+  | .tr o a b c =>
+    (likeTr o a b c).map (fun (s, x) => (s!"{nameOf o}: {s}", x)) ++
+      (nearExp a).map (fun (s, x) => (s, .tr o x b c)) ++
+      (nearExp b).map (fun (s, x) => (s, .tr o a x c)) ++
+      (nearExp c).map fun (s, x) => (s, .tr o a b x)
+
+instance : Inhabited Insn := ⟨⟨0, [], .next⟩⟩
+
+/-- One micro-operation left out or changed. -/
+def nearMicro (m : Micro) : List (String × List Micro) :=
+  let change (e : Exp) (f : Exp → Micro) : List (String × List Micro) :=
+    (nearExp e).map fun p => (p.1, [f p.2])
+  match m with
+  | .set d e => ("left out", []) :: change e (.set d)
+  | .low d e => ("left out", []) :: ("set", [.set d e]) :: change e (.low d)
+  | .load d n a => (s!"half of {n} bytes", [.load d (n/2) a]) :: change a (.load d n)
+  | .store n a v => ("left out", []) :: (s!"half of {n} bytes", [.store (n/2) a v]) ::
+      change a (.store n · v) ++ change v (.store n a)
+  | .guard e => ("left out", []) :: change e .guard
+  | .junk _ | .blur _ _ => [("left out", [])]
+
+def nearBody : List Micro → List (String × List Micro)
+  | [] => []
+  | m :: l => (nearMicro m).map (fun (s, x) => (s, x ++ l)) ++
+      (nearBody l).map fun (s, x) => (s, m :: x)
+
+def nearFlow : Flow → List (String × Flow)
+  | .next => []
+  | .jump t => [("jump + 1", .jump ((t + 1) % 2^64))]
+  | .branch c t => ("never", .next) :: ("branch + 1", .branch c ((t + 1) % 2^64)) ::
+      (nearExp c).map fun (s, x) => (s, .branch x t)
+  | .goto e => (nearExp e).map fun (s, x) => (s, .goto x)
+
+/-- All instructions that differ from this one in one place. -/
+def near (i : Insn) : Array (String × Insn) :=
+  let body : List (String × Insn) := (nearBody i.body).map fun p => (p.1, { i with body := p.2 })
+  let flow : List (String × Insn) := (nearFlow i.flow).map fun p => (p.1, { i with flow := p.2 })
+  (body ++ flow ++ [("size + 1", { i with size := i.size + 1 })]).toArray
+
+/-- An expression without its constants and the numbers of its registers. The first `g` registers are
+general ones, and those from there to `v` are of vectors. `near` gives the same list for all
+instructions of a shape, but for these numbers. -/
+def shapeExp (g v : Nat) : Exp → String
+  | .reg r => if r < g then "x" else if r < v then "v" else s!"r{r}"
+  | .const _ => "#"
+  | .image _ => "@"
+  | .un o a => s!"({nameOf o} {shapeExp g v a})"
+  | .bi o a b => s!"({nameOf o} {shapeExp g v a} {shapeExp g v b})"
+  | .tr o a b c => s!"({nameOf o} {shapeExp g v a} {shapeExp g v b} {shapeExp g v c})"
+
+def shape (g v : Nat) (i : Insn) : String :=
+  let shapeExp := shapeExp g v
+  let micro : Micro → String
+    | .set _ e => s!"set {shapeExp e}"
+    | .low _ e => s!"low {shapeExp e}"
+    | .load _ n a => s!"load {n} {shapeExp a}"
+    | .store n a v => s!"store {n} {shapeExp a} {shapeExp v}"
+    | .guard e => s!"guard {shapeExp e}"
+    | .junk _ => "junk"
+    | .blur _ _ => "blur"
+  let flow := match i.flow with
+    | .next => "next" | .jump _ => "jump" | .branch c _ => s!"branch {shapeExp c}"
+    | .goto e => s!"goto {shapeExp e}"
+  "; ".intercalate (i.body.map micro ++ [flow])
+
+/-- A test with the result of the CPU. `none` is a fault. -/
+structure Vector where
+  line : String
+  test : Test
+  insn : Insn
+  out : Option (Nat × Nat × Array UInt64 × Array UInt64)
+
+/-- The vectors of a file in the modes of `mode`. -/
+def vectors (file : String) : IO (Array Vector) := do
+  let mut t : Tables := {}
+  let mut all := #[]
+  for l in ← IO.FS.lines file do
+    if l.startsWith "G" then t := { t with g := ← table l }
+    else if l.startsWith "F" then t := { t with f := ← table l }
+    else if l.startsWith "T" then
+      let [i, o] := l.splitOn " > " | throw <| IO.userError s!"no result: {l}"
+      let test ← parse t (i.splitOn " ")
+      unless AsIf.AArch64.Micro.mode (BitVec.ofNat 64 test.fpcr) do continue
+      let some insn := test.insn | throw <| IO.userError s!"refused: {l}"
+      let out ← match o.splitOn " " with
+        | pc :: nzcv :: diffs =>
+          let mut reg := test.reg
+          let mut mem := test.mem
+          for d in diffs do (reg, mem) ← assign reg mem d
+          pure (some (← hex pc, ← hex nzcv, reg, mem))
+        | _ => pure none
+      all := all.push ⟨l, test, insn, out⟩
+  return all
+
+/-- Whether this instruction in place of the decoded one gives another result than the CPU. The
+memory counts only for a store. -/
+def Vector.notices (v : Vector) (i : Insn) : Bool :=
+  match i.exec (env (v.test.fpcr.testBit 25)) v.test.state, v.out with
+  | none, none => false
+  | some u, some (pc, nzcv, reg, mem) =>
+    u.pc != BitVec.ofNat 64 (code + pc) ||
+      (List.range 96).any (fun r => u.reg r != reg[r]!.toBitVec) ||
+      (List.range 4).any (fun k => u.reg (96+k) != BitVec.ofNat 64 (nzcv / 2^(3-k) % 2)) ||
+      v.insn.body.any (fun | .store .. => true | _ => false) &&
+        (List.range words).any fun j => u.mem.read (data + 8*j) 8 != mem[j]!.toNat
+  | _, _ => true
+
+def changes (file : String) (more : Option String) : IO UInt32 := do
+  -- For each shape the numbers of the changes that no vector has noticed, and one instruction.
+  let mut left : Std.HashMap String (List Nat × Insn) := {}
+  let mut total := 0
+  let vs ← vectors file
+  for v in vs do
+    if v.notices v.insn then throw <| IO.userError s!"different without a change: {v.line}"
+    let n := near v.insn
+    let key := shape 32 96 v.insn
+    let (l, i) := left.getD key (List.range n.size, v.insn)
+    unless left.contains key do total := total + n.size
+    left := left.insert key (l.filter fun k => !v.notices n[k]!.2, i)
+  let count (left : Std.HashMap String (List Nat × Insn)) :=
+    left.fold (fun n _ (l, _) => n + l.length) 0
+  let say := if more.isSome then IO.eprintln else IO.println
+  say s!"{vs.size} vectors, {left.size} shapes, {total} changes, {count left} not noticed"
+  let some more := more |
+    for (key, l, i) in left.toList.mergeSort (·.1 ≤ ·.1) do
+      for k in l do IO.println s!"{key} | {(near i)[k]!.1}"
+    return 0
+  -- First each vector that notices something new, then a greedy choice among them.
+  let mut found : Std.HashMap String (Array (String × List Nat)) := {}
+  let mut rest := left
+  for v in ← vectors more do
+    if v.notices v.insn then throw <| IO.userError s!"different without a change: {v.line}"
+    let key := shape 32 96 v.insn
+    let some (l, i) := rest[key]? | continue
+    if l.isEmpty then continue
+    let n := near v.insn
+    let new := l.filter fun k => v.notices n[k]!.2
+    unless new.isEmpty do
+      rest := rest.insert key (l.filter (!new.contains ·), i)
+      let hit := (left[key]!).1.filter fun k => v.notices n[k]!.2
+      found := found.insert key ((found.getD key #[]).push (v.line, hit))
+  let mut kept := 0
+  for (key, list) in found.toList.mergeSort (·.1 ≤ ·.1) do
+    let mut l := (left[key]!).1
+    let mut go := true
+    while go do
+      let now := l
+      let (line, n) := list.foldl (fun (a, n) (b, hit) =>
+        let m := (hit.filter now.contains).length
+        if m > n then (b, m) else (a, n)) ("", 0)
+      if n = 0 then go := false
+      else
+        IO.println line
+        kept := kept + 1
+        let hit := ((list.find? (·.1 == line)).map (·.2)).getD []
+        l := l.filter (!hit.contains ·)
+    left := left.insert key (l, (left[key]!).2)
+  IO.eprintln s!"{kept} more vectors, {count left} not noticed"
+  return 0
+
 end ArmMicro
 
 def main (args : List String) : IO UInt32 :=
@@ -312,4 +555,6 @@ def main (args : List String) : IO UInt32 :=
   | ["check", f] => ArmMicro.check f
   | ["filter", f] => ArmMicro.filter f
   | ["sets", f] => ArmMicro.showSets f
-  | _ => do IO.eprintln "check, filter or sets, and a file"; return 2
+  | ["changes", f] => ArmMicro.changes f none
+  | ["changes", f, g] => ArmMicro.changes f (some g)
+  | _ => do IO.eprintln "check, filter, sets or changes, and a file"; return 2

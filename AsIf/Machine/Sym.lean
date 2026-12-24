@@ -587,6 +587,23 @@ def Cfg.aligned (C : Cfg) (m : Nat) (a : SV) : Bool :=
   | .word, some (i, o) => Nat.beq i C.sp && Nat.beq ((C.mod + o) % (m+1)) 0
   | _, _ => false
 
+/-- Whether the bits of `n` are clear in a value, because the first stack pointer is `C.mod` more than
+a multiple of 16. -/
+def Cfg.clear (C : Cfg) (n : Nat) (a : SV) : Bool :=
+  match a.tag, a.val.place with
+  | .word, some (i, o) => C.mask 15 && Nat.beq i C.sp && Nat.blt n 16 &&
+    Nat.beq (Nat.land ((C.mod + o) % 16) n) 0
+  | _, _ => false
+
+/-- `r ||| n` for the address of a slot is `r + n` if these bits are clear. A compiler for AArch64
+writes a sum like this, and only as a sum it is the address of a slot. -/
+def Cfg.adds (C : Cfg) (st : St) (e : Exp) : Exp :=
+  match e with
+  | .bi .or (.reg r) (.const n) => match st.regs.get r with
+    | some a => cond (C.clear n a) (.bi .add (.reg r) (.const n)) e
+    | none => e
+  | _ => e
+
 /-- Go on after a guard. -/
 def guard (e : Exp) (st : St) (k : St → Prog) : Prog :=
   exp e st fun v st => match v.tag, v.val with
@@ -646,7 +663,7 @@ def micro (C : Cfg) (m : Micro) (st : St) (k : St → Prog) : Prog :=
   | .set d e => cond (C.lazy d && !st.knows e) (k (st.put d none))
       (settle e st fun st => match cond (C.float d) (C.moves e) none with
       | some f => exp f st fun v st => shorten 4 v st fun v st => k (st.put d (some v))
-      | none => exp e st fun v st => k (st.put d (some v)))
+      | none => exp (C.adds st e) st fun v st => k (st.put d (some v)))
   | .low d e => settle e st fun st => exp e st fun v st => cond (decide (v.tag = .s))
       (k (st.put d (some v)))
       (take .half v st fun v st => k (st.put d (some { v with tag := .half })))

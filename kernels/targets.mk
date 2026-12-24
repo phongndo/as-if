@@ -945,13 +945,17 @@ arm-micro: proof
 	python3 -B tests/isa/arm_micro.py plant tests/isa/apple-micro.vectors
 
 # A theorem about machine code has to fail with a wrong rule in the executor or a changed byte in the image.
-.PHONY: machine-defects machine-bytes
+.PHONY: machine-defects machine-bytes machine-bytes-ci
 check: machine-defects machine-bytes
 machine-defects: proof
 	python3 -B tests/machine/defects.py
 
 machine-bytes: proof
 	python3 -B tests/machine/bytes.py
+
+# The whole list is too long for the time limit of the job in CI.
+machine-bytes-ci: proof
+	python3 -B tests/machine/bytes.py asif_m64_normalize asif_m64_cbrt_search asif_m64_cbrt_guess
 
 # The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
 # what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.

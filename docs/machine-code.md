@@ -99,14 +99,15 @@ that end is `False`. So a proof has to show that no input gets there.
 
 The tactics in [Lift.lean](../AsIf/Machine/Lift.lean) and
 [Goal.lean](../AsIf/Machine/Goal.lean) only build terms that the kernel checks.
+The normal form of binary64 terms in [Float.lean](../AsIf/Machine/Float.lean) orders the
+operands by hash codes that depend on internal names, so a proof that somebody edits can
+get other goals and need another try. A proof that is checked as it is does not change.
 
-[defects.py](../tests/machine/defects.py) plants 81 wrong rules in the executor and
-the contract check, one at a time, and requires a proof to fail for each one. It does not
-look at why the proof failed, so it would also count a proof that stopped at a limit of
-Lean. In the log of the run with these 81 rules no message names a limit, but the log has
-only the first line of each. For seven of the rules the proof only names something that is
-gone with the change, which shows less. A run that tells these cases apart is to follow.
-The script does not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
+[defects.py](../tests/machine/defects.py) plants 84 wrong rules in the executor and
+the contract check, one at a time, and requires a proof to fail for each one. A proof
+that stops at a limit of Lean does not count as failed, and for seven of the rules the
+proof only names something that is gone with the change, which shows less. The script does
+not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
 proof: only its definition, the examples beside it and a reader guard it.
 
 ### Limits
@@ -129,6 +130,90 @@ proof: only its definition, the examples beside it and a reader guard it.
   return address or from the three in `Library`, so no planted defect tests them.
 - The contract on AArch64 does not say that `x18` is kept, which macOS reserves.
 - The memory below the stack pointer may keep values of the function.
+
+### Changed bytes
+
+[bytes.py](../tests/machine/bytes.py) changes one byte of a frozen image and requires
+the theorem about the function to fail. It compiles all modules between the image and
+the theorem again. Each change ends with one of these words:
+
+- **found**: the module read the new byte, and the kernel does not have the whole proof.
+- **refused**: the executor stops in the changed code, for example because the decoder
+  has no rule for the new instruction. The theorem fails here too, but only because this
+  code is outside of what the executor knows. That says less than *found*.
+- **LIMIT** or **UNKNOWN**: Lean or the executor gave up at a limit of steps, depth,
+  memory or the size of a number, or the test did not run. Nothing is known.
+- **equal**: the theorem still passes, and the changed code computes the same. This
+  needs the same instructions from LLVM, or a reason in the script that a person has
+  found.
+
+A change after which the theorem passes for any other reason ends the test with an
+error. The script knows a limit by its message. At each start it tests this with a few
+made-up proofs. A limit that Lean does not report, such as the depth of `simp` for side
+conditions, counts as a failed proof, so a *found* can hide such a limit. Three kinds of
+cases have to come out the other way. With no change, with a byte of a function that the
+proofs do not name and with a byte of such a table, the theorem has to pass. And a byte
+that gives no instruction for the decoder has to be refused.
+
+[ptx.py](../tests/machine/ptx.py), the same kind of test for PTX, takes the limits from
+this script, but it does not count *refused* apart. If the executor stops there, the
+change counts as found. The words "by the executor" in front of the place say so only if
+there was no program at all.
+
+`make machine-bytes` takes a few bytes of each of these functions:
+
+| | x86-64 | AArch64 |
+| --- | --- | --- |
+| Helpers, 4 of 119 | `asif_m64_normalize`, `asif_m64_cbrt_search`, `asif_m64_cbrt_guess`, `asif_m64_limbs` | the first three and `asif_m64_free` |
+| Public functions, 4 and 3 of 38 | `as_if_exp_cr`, `as_if_sinpi_cr`, `as_if_log2_cr`, `as_if_powf_cr` | `as_if_exp_cr`, `as_if_sinpi_cr`, `as_if_log_cr` |
+
+In CI, `make machine-bytes-ci` takes only the first three helpers, because the job there
+has a limit of two hours. The whole list runs by hand.
+
+So this is a small sample. A run of the whole list on 24 December 2026, one function at
+a time and with `bytes.py` `0eb53246e368`, gave these results:
+
+| Changes | x86-64 | AArch64 |
+| --- | --- | --- |
+| Found: the proof fails | 15 | 11 |
+| *of these* an instruction | 8 | 7 |
+| *of these* a constant or a table | 6 | 3 |
+| *of these* a call of another function | 1 | 1 |
+| The executor stops, and another byte took the place | 5 | 0 |
+| Unknown at a limit, and another byte took the place | 17 | 3 |
+| Not tried | 0 | 0 |
+
+So each case had a result in the end, but on x86-64 it often took another byte. All 45
+cases that have to pass did, and the byte that gives no instruction was refused for each
+of the 15 functions.
+
+The call of another function is a change of the instruction that loads the address of
+`calloc`, `free` or `abort`. On x86-64 `asif_m64_limbs` calls `abort` in place of
+`calloc`, and on AArch64 `asif_m64_free` calls `calloc` in place of `free`.
+
+Three functions are only in the list for x86-64, because they do NOT pass on AArch64:
+
+- `asif_m64_limbs`: no change of one byte there tests the proof with a call of another
+  function. For `calloc` no single byte loads another address. With another function in
+  place of `abort`, the program runs on into the next function, and the executor stops.
+- `as_if_log2_cr` and `as_if_powf_cr`: the four changes of a constant that the script
+  tries for each of them stop at Lean's limit on exponents, so the result is unknown.
+
+The other functions have to be named, and most of them have not been tested by changed
+bytes. For some the script cannot choose the bytes. They take the address of a table
+that Lean has as a list of rows, and the script does not know the size of such a table.
+It ends as UNKNOWN for them. On both machines these are `asif_m64_atan_unit`,
+`asif_m64_atan_core`, `asif_m64_atan_word`, `asif_m64_exp_core`, `asif_m64_ln_ratio`,
+`asif_m64_ln`, `asif_m64_pow_ln` and `asif_m64_sine_core`. The compiler has put
+`asif_m64_atan_turn` into `atan_core` and `atan_word`, and `asif_m64_ln_reduce` into
+`ln` and `pow_ln`. On x86-64 also `as_if_acosh_cr` and `asif_m64_log_special` cannot be
+tested. They read a pair of constants that has no name in Lean.
+
+Each of the 157 functions of an image has its theorem about the bytes, and `bytes.py
+--theorems` checks that the proof of this theorem runs the program at the offset of the
+function. What is missing is the test that the theorem fails for a changed byte. A
+change that is found shows that the proof needs the byte. It does not show that the
+changed code is wrong.
 
 ## Results
 
@@ -176,7 +261,8 @@ half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/S
 upper bits of the argument are arbitrary, and nothing is said about the upper bits of the result. The
 sign and the payload of a NaN result are left open. No function here calls the C library, so there is
 no assumption about it. The other 88 public functions have no theorem from bytes yet. No
-planted change of the binary32 bytes has run yet; those of the binary64 image are [below](#limits).
+test in this repository changes the binary32 bytes yet; the one for the binary64 images is
+[above](#changed-bytes).
 
 #### How a proof is made
 
@@ -363,11 +449,12 @@ theorem here is about that code.
 
 For x86-64 this image has other flags than the images above: `-mno-popcnt`, `-mno-bmi` and
 `-mno-bmi2`. The reason is a gap of our executor. With the usual flags Clang uses `popcnt`
-in the check of the activation scales, and with only `-mno-popcnt` it uses `blsr`. The
-executor can decode neither. So the theorems are about this build. They are not about a
-build for x86-64-v3 or one with the flags of [columns.mk](../benchmarks/columns.mk). Open
-work: add `popcnt` to the executor, with records from a processor, and build this image
-with the usual flags.
+in the check of the activation scales, which the executor did not know when the image was
+built. It knows `popcnt` now, with records from a processor in the
+[archive](x86-micro.md#sse2-without-vex), but this image was not built again. So the
+theorems are about this build. They are not about a build for x86-64-v3 or one with the
+flags of [columns.mk](../benchmarks/columns.mk). Open work: build this image with the
+usual flags. Only the last test of `scales_ok` gets other instructions there.
 
 The theorems are for both machines, and each says that the function returns and changes nothing in
 memory. `weights_ok` and `scales_ok` say that the result is 1 if every scale of the row passes the

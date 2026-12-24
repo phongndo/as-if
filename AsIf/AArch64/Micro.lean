@@ -616,7 +616,18 @@ def float (w : Nat) : Option Insn :=
     (let q := w.testBit 30
      match vectorImm q (fld w 29 1) (fld w 12 4) (32 * fld w 16 3 + fld w 5 5) with
      | none => none
-     | some i => op (vput d (.const i) (cond q (.const i) (.const 0))))
+     | some i => op (vput d (.const i) (cond q (.const i) (.const 0)))) <|
+  -- C7.2, FADD, FSUB and FDIV (vector), two binary64 numbers
+  let each (o : Bi) : Option Insn :=
+    op (vput d (bi o (vlo n) (vlo m)) (bi o (vhi n) (vhi m)))
+  cond (has w 0xffe0fc00 0x4e60d400) (each .dadd) <|
+  cond (has w 0xffe0fc00 0x4ee0d400) (each .dsub) <|
+  cond (has w 0xffe0fc00 0x6e60fc00) (each .ddiv) <|
+  -- C7.2, DUP (element), one half of V(n) twice. For n = d the half that is written first keeps its
+  -- value or is not read again.
+  cond (has w 0xffeffc00 0x4e080400)
+    (let e := cond (w.testBit 20) (vhi n) (vlo n)
+     op (vput d e e))
     none
 
 /-! The decoder -/

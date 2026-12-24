@@ -1327,6 +1327,7 @@ import AsIf.Machine.Math32.Sincos
 import AsIf.Machine.Math32.Scales
 import AsIf.Machine.Math32.ExpZero
 import AsIf.X86.Tables32
+import AsIf.X86.Popcount
 import AsIf.AArch64.Tables32
 import AsIf.X86.Math32.BesselInvSqrtNorm
 import AsIf.X86.Math32.Coshf

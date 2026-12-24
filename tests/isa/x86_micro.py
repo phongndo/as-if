@@ -2,9 +2,17 @@
 
   x86_micro.py tests FILE...     print tests for x86_micro.c: every instruction in these files, the
                                  same forms with other registers, and the forms of `extra`
+  x86_micro.py edges             only the tests at the edges of each operation, part of the above
+  x86_micro.py hard N RECORDS    N tests for each different instruction of these records, with operands
+                                 that are equal or one step from a carry, an overflow or a tie
   x86_micro.py pick N TESTS      N tests for each form, for the archive
   x86_micro.py rules RECORDS     which rows of the opcode tables in the decoder have no record
+  x86_micro.py changes RECORDS [MORE]
+                                 which changes of the decoder's answers in one place no record sees, or
+                                 the records of MORE that see one of them
   x86_micro.py coverage FILE...  compare length, operands, flags and targets with llvm-objdump
+  x86_micro.py tails [WIDTH...]  whether the bytes behind an instruction of the built images change
+                                 the answer of the decoder. The widths are 64 and 32
   x86_micro.py                   replay zen5-micro.vectors on the model, with planted defects
   x86_micro.py --execute BINARY  run the tests of the archive again on this CPU and replay them
 
@@ -17,14 +25,15 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 from random import Random
 
 HERE = Path(__file__).resolve().parent
 ARCHIVE = HERE / "zen5-micro.vectors"
-SHA = "d9c923d58d1d221eee3a09701e2ab5b220dc57f242b21fc8884222ab506b4bd9"
-RECORDS = "5019 records, 0 mismatches"
+SHA = "df8f110b50c0ef4233ebb4da1a78d89b0a83e0752ee5728438a3f4bed1c3c49d"
+RECORDS = "12759 records, 0 mismatches"
 CODE, CODE_SIZE = 0x10000000, 0x200000
 SLOT = CODE + 0x100000
 DATA = 0x20000000
@@ -407,7 +416,7 @@ def setup(code, text, rnd):
             regs.setdefault(
                 2, rnd.randrange(v & (0xFFFFFFFF if name[3] == "l" else M64))
             )
-    if re.match(r"^(push|pop|call|ret)", name) and 4 not in regs:
+    if re.match(r"^(push|pop(?!cnt)|call|ret)", name) and 4 not in regs:
         sp = DATA + 0x40 + 8 * rnd.randrange(40)
         if rnd.random() < 0.02:
             sp = rnd.choice([DATA, DATA + 4, DATA + 0x1008, DATA + 0x2000])
@@ -473,6 +482,12 @@ NAN_CASE = [
 ]
 
 
+def show(groups):
+    for k, lines in groups.items():
+        print("#", k)
+        print("\n".join(lines))
+
+
 def tests(files):
     """Groups of tests, each after a line `# source: form`."""
     rnd = Random(20261224)
@@ -527,9 +542,696 @@ def tests(files):
             ]
     print("# fma: a NaN operand that the instruction negates")
     print("\n".join(NAN_CASE))
-    for k, lines in groups.items():
-        print("#", k)
-        print("\n".join(lines))
+    show(groups)
+    show(edges())
+
+
+def edges():
+    """Tests at the edges of each operation, which random operands seldom reach: every value of the
+    flags that a condition reads, sums and differences next to a carry and an overflow with both
+    values of CF, results that are zero, shifts by one, and for numbers zeros, infinities, NaNs,
+    ties and the limits of the integers. Returns groups like those of `tests`."""
+    rnd = Random(20261225)
+    cases = []
+
+    def case(
+        text, w=64, mem=None, flags=None, code=None, disp=0, at=None, state=(), **values
+    ):
+        """`text` with {a} to {d} for general registers, {x} to {z} for xmm registers, all with these
+        values of `w` bits, and {m} for memory that holds `mem`. A capital letter fixes a register:
+        A, B, C and D are rax, rbx, rcx and rdx. The other bits are random. The memory is at `at`,
+        with the displacement `disp`, and `state` has more changes, such as `4=20000040`."""
+
+        def fill(v):
+            return v & (1 << w) - 1 | rnd.getrandbits(64) >> w << w
+
+        fixed = {"A": 0, "B": 3, "C": 1, "D": 2}
+        # rsp needs no edges, and rax has its own encodings.
+        free = rnd.sample(range(5, 16), 5)
+        lanes = rnd.sample(range(16), 3)
+        regs, names = {}, {}
+        for n, v in values.items():
+            if n in "xyz":
+                k = lanes.pop()
+                names[n], regs[16 + 4 * k] = f"%xmm{k}", fill(v)
+            else:
+                k = fixed[n] if n in fixed else free.pop()
+                names[n], regs[k] = "%" + CLASSES[f"r{w}"][k], fill(v)
+        change = []
+        if mem is not None:
+            k = free.pop()
+            at = at or DATA + 0x40 + 8 * rnd.randrange(32)
+            names["m"], regs[k] = f"{disp or ''}(%{R64[k]})", at - disp & M64
+            change = [f"@{at:x}={fill(mem):x}"] if at <= DATA + 0x1F8 else []
+        regs.update({FLAGS[f]: v for f, v in (flags or {}).items()})
+        change = [f"{k}={v:x}" for k, v in sorted(regs.items())] + [*state, *change]
+        seed = rnd.getrandbits(64)
+        cases.append((text.format(**names), code, f"{seed:x} 1f80 {','.join(change)}"))
+
+    # Conditions: the flags that are read in all ways, and the other flags all 0 and all 1.
+    for n, c in enumerate(CONDS):
+        used = READS[c].split()
+        for bits, rest in itertools.product(
+            itertools.product((0, 1), repeat=len(used)), (0, 1)
+        ):
+            f = dict.fromkeys(FLAGS, rest) | dict(zip(used, bits, strict=True))
+            # Not -1 or -2, which jump into this instruction.
+            near, far = rnd.randrange(254), rnd.randrange(-(2**19), 2**19)
+            case(f"j{c} rel8", flags=f, code=bytes([0x70 + n, near]))
+            far = far.to_bytes(4, "little", signed=True)
+            case(f"j{c} rel32", flags=f, code=bytes([0x0F, 0x80 + n]) + far)
+            case(f"set{c} {{a}}", 8, flags=f, a=rnd.getrandbits(8))
+            case(
+                f"cmov{c}q {{b}}, {{a}}",
+                flags=f,
+                a=rnd.getrandbits(64),
+                b=rnd.getrandbits(64),
+            )
+
+    # Integers: the last sum without a carry or an overflow and the first with it.
+    for w, s in ((8, "b"), (32, "l"), (64, "q")):
+        top, ones = 1 << w - 1, (1 << w) - 1
+        for op in ["add", "adc", "sub", "sbb", "cmp", "and", "or", "xor", "test"]:
+            small, big = ["$-3", "$5"], ["$0x12345678", "$-0x12345678"]
+            pairs = [("{b}", "a"), ("{b}", "m")]
+            if op != "test":
+                pairs += [("{load}{b}", "a"), ("{m}", "a")]
+            if op != "test" or w == 8:
+                pairs += [(small, "a"), (small, "m")]
+            pairs += [(small, "A")] if w == 8 else [(big, "a"), (big, "m"), (big, "A")]
+            carries = (0, 1) if op in ("adc", "sbb") else (None,)
+            for (src, dst), carry in itertools.product(pairs, carries):
+                for k in range(2 if op in ("and", "or", "xor", "test") else 4):
+                    b = 0 if op == "or" else rnd.getrandbits(w)
+                    o = src
+                    if isinstance(src, list):
+                        o = rnd.choice(src)
+                        b = int(o[1:], 0)
+                    if op in ("add", "adc"):
+                        a = (-b - 1, -b, top - 1 - b, top - b)[k]
+                    elif op in ("sub", "sbb", "cmp"):
+                        a = (b, b - 1, top + b, top + b - 1)[k]
+                    else:
+                        a = {"xor": (b, b ^ top), "or": (0, top)}.get(op, (~b, b))[k]
+                    v = {} if dst == "m" else {dst: a}
+                    if "{b}" in o:
+                        v["b"] = b
+                    mem = a if dst == "m" else b if o == "{m}" else None
+                    flags = None if carry is None else {"cf": carry}
+                    load = "{{load}} " * o.startswith("{load}")
+                    o = o.removeprefix("{load}")
+                    case(f"{load}{op}{s} {o}, {{{dst}}}", w, mem, flags, **v)
+        for op, a in itertools.product(
+            ("inc", "dec", "neg"), (0, 1, top - 1, top, ones)
+        ):
+            case(f"{op}{s} {{a}}", w, a=a)
+            case(f"{op}{s} {{m}}", w, a)
+        if w == 8:
+            continue
+        # The two highest bits give CF and OF of a shift by one.
+        for op, i in itertools.product(("shl", "shr", "sar"), range(4)):
+            a = i << w - 2 or 1
+            case(f"{op}{s} {{a}}", w, a=a)
+            case(f"{op}{s} {{m}}", w, a)
+            case(f"{op}{s} ${w - 1}, {{a}}", w, a=a)
+            # The same with the count in a byte, which llvm-mc does not choose.
+            modrm = {"shl": 0xE3, "shr": 0xEB, "sar": 0xFB}[op]
+            code = bytes([0x48] * (w == 64) + [0xC1, modrm, 1])
+            case(f"{op}{s} imm8 = 1,r{w}", w, code=code, B=a)
+        for op, i, dst in itertools.product(("shld", "shrd"), range(4), "am"):
+            if op == "shld":
+                a, b = i << w - 2, rnd.getrandbits(w - 1)
+            else:
+                a, b = i >> 1 << w - 1 | (i == 0), rnd.getrandbits(w - 1) << 1 | i & 1
+            v = {"a": a} if dst == "a" else {"mem": a}
+            case(f"{op}{s} $1, {{b}}, {{{dst}}}", w, b=b, **v)
+            # Of the count only the low 5 or 6 bits count.
+            for n in (1, w + 1, *((0, w) if i in (1, 2) else ())):
+                n |= rnd.getrandbits(24) << 8
+                case(f"{op}{s} %cl, {{b}}, {{{dst}}}", w, b=b, C=n, **v)
+        for n, k in ((3, 3), (w - 1, w - 1), (w + 5, 5)):
+            case(f"bt{s} {{b}}, {{a}}", w, a=1 << k, b=n)
+            case(f"bt{s} {{b}}, {{a}}", w, a=~(1 << k), b=n)
+        for op, a in itertools.product(("tzcnt", "lzcnt"), (0, 1, top, ones)):
+            case(f"{op}{s} {{b}}, {{a}}", w, a=rnd.getrandbits(w), b=a)
+            case(f"{op}{s} {{m}}, {{a}}", w, a, a=rnd.getrandbits(w))
+        for n in (0, 1, w - 1, w, w + 1, 255, 256):
+            case(f"bzhi{s} {{b}}, {{a}}, {{c}}", w, a=top | 1, b=n, c=0)
+        for a, b in ((ones, ones), (5, 5), (0, top)):
+            case(f"andn{s} {{b}}, {{a}}, {{c}}", w, a=a, b=b, c=1)
+            case(f"mulx{s} {{b}}, {{a}}, {{c}}", w, D=a, b=b, a=1, c=1)
+        # Products at both ends of the signed range.
+        half = 1 << w - 2
+        for a, b in ((half, 2), (half, -2), (-half, 2), (top, -1), (-1, 1), (0, top)):
+            case(f"imul{s} {{b}}, {{a}}", w, a=a, b=b)
+            case(f"imul{s} {{m}}, {{a}}", w, b, a=a)
+            if -3 < b < 3:
+                case(f"imul{s} ${b}, {{b}}, {{a}}", w, a=1, b=a)
+        for b in (1 << w - 31, -1 << w - 31, (1 << w - 31) - 1):
+            case(f"imul{s} $0x40000000, {{b}}, {{a}}", w, a=1, b=b)
+        # The largest quotient, a fault, and the quotient 0.
+        d = rnd.getrandbits(w) | top
+        for hi, lo in ((d - 1, ones), (d, 0), (0, d - 1)):
+            case(f"div{s} {{b}}", w, A=lo, D=hi, b=d)
+            case(f"div{s} {{m}}", w, d, A=lo, D=hi)
+
+    # Numbers.
+    for w, s in ((32, "ss"), (64, "sd")):
+        p, e = (24, 8) if w == 32 else (53, 11)
+        neg, inf = 1 << w - 1, (2**e - 1) << p - 1
+        quiet, signal = inf | 1 << p - 2 | 5, inf | 5
+
+        def num(x, w=w):
+            fp, integer = ("<f", "<I") if w == 32 else ("<d", "<Q")
+            return struct.unpack(integer, struct.pack(fp, x))[0]
+
+        one, two, half = num(1.0), num(2.0), num(0.5)
+        tie = num(2.0**-p)
+        after = one + 1
+        big = inf - 1
+        order = [
+            (one, one),
+            (one, two),
+            (two, one),
+            (0, neg),
+            (quiet, one),
+            (one, quiet),
+        ]
+        order.append((signal, inf))
+
+        def two_ways(name, x, y, w=w):
+            case(f"{name} {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
+            case(f"{name} {{m}}, {{x}}, {{z}}", w, y, x=x, z=0)
+
+        sums = [
+            *itertools.product((0, neg), repeat=2),
+            (one, one | neg),
+            (one | neg, one),
+        ]
+        sums += [(inf, inf), (inf, inf | neg), (inf | neg, inf), (one, one), (big, big)]
+        sums += [(one, tie), (after, tie), (one, tie + 1), (1, 1), (1, 1 | neg)]
+        products = [
+            (0, inf),
+            (inf, neg),
+            (0, neg),
+            (neg, neg),
+            (big, big),
+            (1, big),
+            (1, 1),
+        ]
+        products += [(3, half), (5, half), (1, half), (after, after), (inf, two | neg)]
+        ratios = [(0, 0), (inf, inf), (one, 0), (one, neg), (0, one | neg), (one, inf)]
+        ratios += [(3, two), (5, two), (big, 1), (one, num(3.0)), (inf, two)]
+        for op, pairs in (
+            ("add", sums),
+            ("sub", sums),
+            ("mul", products),
+            ("div", ratios),
+        ):
+            for x, y in pairs:
+                case(f"v{op}{s} {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
+        for op, (x, y) in itertools.product(("min", "max"), [*order, (neg, 0)]):
+            two_ways(f"v{op}{s}", x, y)
+        for op, (x, y) in itertools.product(("vucomi", "vcomi"), order):
+            case(f"{op}{s} {{y}}, {{x}}", w, x=x, y=y)
+            case(f"{op}{s} {{m}}, {{x}}", w, y, x=x)
+        for k, (x, y) in itertools.product(range(8), order[:6]):
+            case(f"vcmp{s} ${k}, {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
+        for x in (0, neg, inf, inf | neg, one | neg, 1, two, inf - 1, signal):
+            case(f"vsqrt{s} {{y}}, {{x}}, {{z}}", w, x=0, y=x, z=0)
+        # a * b + c for the operands {z} (also the target), {x} and {y} in the order of the name.
+        d = 2.0 ** (-p // 2 - 2)
+        up, down = num(1 + d), num(1 - d)
+        fused = [(up, down, one | neg), (0, one, 0), (one, one, one | neg)]
+        fused += [(up, down, one), (0, inf, one), (0, inf, quiet), (0, one, neg)]
+        fused += [(neg, one, neg), (neg, one, 0), (one, one, one), (inf, one, inf)]
+        fused += [
+            (inf, one, inf | neg),
+            (1, half, 0),
+            (1, half, neg),
+            (big, two, inf | neg),
+        ]
+        for sign, op in itertools.product(("", "n"), ("add", "sub")):
+            for order3, use in (("231", fused), ("132", fused[:3]), ("213", fused[:3])):
+                for t in use:
+                    v = dict(zip(order3, t, strict=True))
+                    text = f"vf{sign}m{op}{order3}{s} {{y}}, {{x}}, {{z}}"
+                    case(text, w, z=v["1"], x=v["2"], y=v["3"])
+        for name, k, b in (
+            ("cvt", "l", 32),
+            ("cvt", "q", 64),
+            ("cvtt", "l", 32),
+            ("cvtt", "q", 64),
+        ):
+            end = 2.0 ** (b - 1)
+            xs = [
+                num(x)
+                for x in (0.5, 1.5, 2.5, -0.5, -1.5, -0.0, end, -end, 2 * end, 0.75)
+            ]
+            # The neighbors of both limits, and halves next to them for binary64 and 32 bits.
+            xs += [
+                num(end) - 1,
+                num(-end) + 1,
+                num(-end) - 1,
+                inf,
+                inf | neg,
+                quiet,
+                signal,
+            ]
+            if w > b:
+                xs += [num(end - x) for x in (0.5, 0.25, 1.0)]
+                xs += [num(-end - x) for x in (0.5, 0.75, 1.0)]
+            r = R64 if b == 64 else R32
+            for x in xs:
+                case(f"v{name}{s}2si {{x}}, %{rnd.choice([r[0], *r[5:]])}", w, x=x)
+        for k in (0, 4, 8, 9, 10, 11, 12):
+            for x in (0.5, 1.5, 2.5, -0.5, -1.5, -0.0, 0.25, 1.0, 2.0 ** (p - 2) + 0.5):
+                case(f"vround{s} ${k}, {{y}}, {{x}}, {{z}}", w, x=0, y=num(x), z=0)
+        # Integers halfway between two numbers.
+        for b, k in ((32, "l"), (64, "q")):
+            xs = [0, 1, -1, 1 << b - 1, (1 << b - 1) - 1]
+            for n in (p, p + 1, b - 2) if b > p else ():
+                base, u = 1 << n, 1 << n - p
+                xs += [base + u, base + 3 * u, -base - u, base + u - 1, base + u + 1]
+            for a in xs:
+                i = rnd.randrange(16)
+                case(f"vcvtsi2{s}{k} {{a}}, %xmm{i}, %xmm{i ^ 5}", b, a=a)
+    single = [0, 1 << 63, 1, 0x7FF << 52, 0xFFF << 52, 0x7FF << 52 | 1, 0xFFF8 << 48]
+    single += [
+        struct.unpack("<Q", struct.pack("<d", x))[0]
+        for x in (
+            *(2.0**-149, 2.0**-150, 2.0**-150 * (1 + 2.0**-52), -(2.0**-150)),
+            *(
+                3 * 2.0**-150,
+                5 * 2.0**-150,
+                2.0**-126 - 2.0**-150,
+                2.0**-126 - 2.0**-151,
+            ),
+            *(2.0**128 - 2.0**103, 2.0**128 - 2.0**103 - 2.0**75, 1 + 2.0**-24),
+            *(1 + 3 * 2.0**-24, 1 + 2.0**-24 + 2.0**-52, 1.0, -2.5),
+        )
+    ]
+    for x in single:
+        case("vcvtsd2ss {y}, {x}, {z}", x=0, y=x, z=0)
+    for x in (0, 1 << 31, 1, 0x7FFFFF, 0x7F800000, 0xFF800000, 0x7F800001, 0xFFC00001):
+        case("vcvtss2sd {y}, {x}, {z}", 32, x=0, y=x, z=0)
+
+    # A second list, from changed rules that no record noticed.
+    far = 0x12345678
+    for text in (
+        "leaq {d}({b}), {a}",
+        "leaq {d}({b},{c},4), {a}",
+        "leaq {d}(,{b},8), {a}",
+        "leaq {d}(%rip), {a}",
+        "leaq -7({b},{c}), {a}",
+    ):
+        v = {n: rnd.getrandbits(64) for n in "abc" if f"{{{n}}}" in text}
+        for d in (-far, far, -129):
+            case(text.replace("{d}", str(d)), **v)
+    for s, w in (("l", 32), ("q", 64)):
+        for d in (-far, far, -129, -5):
+            case(f"mov{s} {{m}}, {{a}}", w, rnd.getrandbits(w), disp=d, a=0)
+            case(f"mov{s} {{a}}, {{m}}", w, rnd.getrandbits(w), disp=d, a=5)
+        # Immediates with a sign.
+        for n in (-far, far):
+            case(f"test{s} ${n}, {{A}}", w, A=-1)
+            case(f"test{s} ${n}, {{a}}", w, a=-1)
+            case(f"test{s} ${n}, {{m}}", w, -1)
+        for n in (-3, 100, -far, far):
+            case(f"imul{s} ${n}, {{b}}, {{a}}", w, a=1, b=3)
+            case(f"imul{s} ${n}, {{m}}, {{a}}", w, 3, a=1)
+    for n in (-3, 100, -far, far):
+        case(f"pushq ${n}", state=[f"4={DATA + 0x80:x}"])
+    # The carry in and the other operand together are 2^w.
+    for w, s in ((8, "b"), (32, "l"), (64, "q")):
+        ones = (1 << w) - 1
+        for op, a in itertools.product(("adc", "sbb"), (0, 5, ones)):
+            v = {"flags": {"cf": 1}}
+            case(f"{op}{s} {{b}}, {{a}}", w, a=a, b=ones, **v)
+            case(f"{op}{s} {{b}}, {{m}}", w, a, b=ones, **v)
+            case(f"{op}{s} {{m}}, {{a}}", w, ones, a=a, **v)
+            case(f"{op}{s} $-1, {{a}}", w, a=a, **v)
+            case(f"{op}{s} $-1, {{m}}", w, a, **v)
+    # rsp as the operand of instructions that change it, and memory below it.
+    sp = DATA + 0x80
+    words = [f"@{sp + k:x}={rnd.getrandbits(46):x}" for k in (-16, -8, 0, 8)]
+    for text in (
+        *("pushq %rsp", "popq %rsp", "pushq (%rsp)", "pushq -8(%rsp)", "pushq 8(%rsp)"),
+        *("callq *%rsp", "callq *(%rsp)", "callq *-8(%rsp)", "callq *8(%rsp)"),
+    ):
+        case(text, state=[f"4={sp:x}", *words])
+    # The last 8 bytes with a page.
+    for text in (
+        *("vmovddup {m}, {z}", "vunpcklpd {m}, {x}, {z}", "vunpcklps {m}, {x}, {z}"),
+        *("vpunpckldq {m}, {x}, {z}", "vxorpd {m}, {x}, {z}"),
+        *("vorpd {m}, {x}, {z}", "vandpd {m}, {x}, {z}", "vmovsd {m}, {z}"),
+    ):
+        v = {n: rnd.getrandbits(64) for n in "xz" if f"{{{n}}}" in text}
+        case(text, mem=0, at=DATA + 0x1FF8, **v)
+        case(text, mem=0, at=DATA + 0x1FF0, **v)
+    for w, s in ((32, "ss"), (64, "sd")):
+        p, e = (24, 8) if w == 32 else (53, 11)
+        neg, inf = 1 << w - 1, (2**e - 1) << p - 1
+        quiet = inf | 1 << p - 2
+        one = (2 ** (e - 1) - 1) << p - 1
+        half = one - (1 << p - 1)
+        nans = [(quiet | 5, quiet | 9), (inf | 5, inf | 9), (quiet | 5, inf | 9)]
+        for op in ("add", "sub", "mul", "div", "min", "max"):
+            for x, y in [*nans, (quiet | neg | 5, quiet | 9), (inf | 5, quiet | 9)]:
+                case(f"v{op}{s} {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
+        for k, (x, y) in itertools.product(range(8), [*nans, (neg, 0), (inf, inf)]):
+            case(f"vcmp{s} ${k}, {{y}}, {{x}}, {{z}}", w, x=x, y=y, z=0)
+        for op, (x, y) in itertools.product(
+            ("vucomi", "vcomi"),
+            [*nans, (neg, 0), (neg, neg), (inf, inf), (one | neg, one)],
+        ):
+            case(f"{op}{s} {{y}}, {{x}}", w, x=x, y=y)
+            case(f"{op}{s} {{m}}, {{x}}", w, y, x=x)
+        # One rounding against two: a product next to 1, to a tie, and to a subnormal number.
+        up, down = one + (1 << (p + 1) // 2 - 2), one - (1 << (p + 1) // 2 - 1)
+        fused = [
+            (up, down, one),
+            (up, down, one | neg),
+            (up, up, one),
+            (up, up, one | neg),
+        ]
+        fused += [
+            (up, down, 0),
+            (0, one, neg),
+            (0, one, 0),
+            (neg, one, neg),
+            (neg, one, 0),
+        ]
+        fused += [(1, half, 0), (one, one, one), (one, one, one | neg), (0, inf, one)]
+        fused += [(quiet | 5, quiet | 9, one), (one, quiet | 5, quiet | 9)]
+        for sign, op in itertools.product(("", "n"), ("add", "sub")):
+            for order3, t in itertools.product(("231", "132", "213"), fused):
+                v = dict(zip(order3, t, strict=True))
+                text = f"vf{sign}m{op}{order3}{s} {{y}}, {{x}}, {{z}}"
+                case(text, w, z=v["1"], x=v["2"], y=v["3"])
+
+    codes = iter(assemble([clean(t) for t, c, _ in cases if c is None]))
+    groups = defaultdict(list)
+    for text, code, rest in cases:
+        if code is None:
+            code = next(codes)
+            if code is None:
+                raise SystemExit(f"not assembled: {text}")
+            code = reversed_form(code) if text.startswith("{load}") else code
+            text = "reversed " * text.startswith("{load}") + form(text)[2]
+        groups["edge: " + text].append(f"{code.hex()} {rest}")
+    groups.update(legacy())
+    return groups
+
+
+def legacy():
+    """The same for POPCNT and for SSE2 without VEX. The registers are random, one in three times the
+    same one twice, and both lanes get the operands, so that a swap of lanes or operands shows."""
+    rnd = Random(20261226)
+    cases = []
+
+    def case(text, regs, mxcsr=0x1F80, mem=()):
+        change = [f"{k}={v:x}" for k, v in sorted(regs.items())]
+        change += [f"@{a:x}={v:x}" for a, v in mem]
+        cases.append(
+            (text, f"{rnd.getrandbits(64):x} {mxcsr:x} {','.join(change) or '-'}")
+        )
+
+    # Integers: single bits, all, 2 and 31 bits, and words whose halves have other counts.
+    for w, s, names in ((32, "l", R32), (64, "q", R64)):
+        ones = (1 << w) - 1
+        xs = [0, 1, 1 << w - 1, ones, 1 << 31, 0x7FFFFFFF, 0x80000001, ones ^ 1 << 15]
+        xs += [
+            0x5555555555555555 & ones,
+            0xAAAAAAAAAAAAAAAA & ones,
+            0xFF << w - 8,
+            0x0F0F0F0F,
+        ]
+        xs += [rnd.getrandbits(w) for _ in range(8)]
+        xs += [
+            rnd.getrandbits(w) & rnd.getrandbits(w) & rnd.getrandbits(w)
+            for _ in range(4)
+        ]
+        for x in xs:
+            a, b = rnd.randrange(16), rnd.randrange(16)
+            full = x | rnd.getrandbits(64) >> w << w
+            # rsp is an operand as any other register.
+            case(f"popcnt{s} %{names[a]}, %{names[b]}", {a: full})
+            p, at = (
+                rnd.choice([0, 1, 2, 3, 5, 6, 7, *range(8, 16)]),
+                DATA + 0x43 + rnd.randrange(256),
+            )
+            case(f"popcnt{s} (%{R64[p]}), %{names[b]}", {p: at}, mem=[(at, full)])
+        # Only the upper half is not zero, so the count of 32 bits is 0.
+        case(
+            f"popcnt{s} %{names[9]}, %{names[2]}",
+            {9: rnd.getrandbits(32) << 32 | 1 << 40},
+        )
+
+    # Numbers: each operation with these pairs in lane 0 and in lane 1.
+    neg, inf = 1 << 63, 0x7FF << 52
+    unit, two, three = 0x3FF << 52, 1 << 62, 0x4008 << 48
+    quiet, signal, big = inf | 1 << 51 | 5, inf | 7, inf - 1
+    least, normal = 1, 1 << 52
+    pairs = [(0, 0), (0, neg), (neg, 0), (neg, neg), (unit, unit), (unit, unit | neg)]
+    pairs += [
+        (inf, inf),
+        (inf, inf | neg),
+        (inf | neg, inf),
+        (0, inf),
+        (inf, 0),
+        (unit, 0),
+    ]
+    pairs += [
+        (unit | neg, 0),
+        (big, big),
+        (big | neg, big),
+        (unit, three),
+        (three, two),
+        (two, three),
+    ]
+    pairs += [(least, least), (least, least | neg), (least, two), (normal, normal - 1)]
+    pairs += [(normal, two), (3, two), (5, two), (big, least), (unit, 0x3CA << 52)]
+    pairs += [(unit + 1, 0x3CA << 52), (unit, (0x3CA << 52) + 1)]
+    pairs += [(quiet, unit), (unit, quiet), (quiet | neg, unit), (unit, quiet | neg)]
+    pairs += [
+        (signal, unit),
+        (unit, signal),
+        (quiet, signal | neg),
+        (signal, quiet),
+        (quiet, quiet ^ 9),
+    ]
+    pairs += [(quiet, inf), (inf, quiet), (0, quiet), (signal | neg, signal)]
+    two_operands = ["addpd", "subpd", "divpd", "unpcklpd", "xorpd", "movapd"]
+    for name in two_operands:
+        order = rnd.sample(pairs, len(pairs))
+        for (a0, b0), (a1, b1) in zip(pairs, order, strict=True):
+            d, r = rnd.sample(range(16), 2)
+            regs = {16 + 4 * d: a0, 17 + 4 * d: a1, 16 + 4 * r: b0, 17 + 4 * r: b1}
+            case(f"{name} %xmm{r}, %xmm{d}", regs)
+        # Every value of REX.R and REX.B, both registers the same, and random contents.
+        for d, r in itertools.product((1, 6, 9, 14), repeat=2):
+            case(f"{name} %xmm{r}, %xmm{d}", {})
+        for d in (0, 3, 8, 15):
+            case(f"{name} %xmm{d}, %xmm{d}", {})
+            a, b = rnd.choice(pairs)
+            case(f"{name} %xmm{d}, %xmm{d}", {16 + 4 * d: a, 17 + 4 * d: b})
+        # Other modes: round down, up, to zero, and flushing.
+        if name in ("addpd", "subpd", "divpd"):
+            for m in (0x3F80, 0x5F80, 0x7F80, 0x9FC0):
+                for _ in range(3):
+                    case(
+                        f"{name} %xmm{rnd.randrange(16)}, %xmm{rnd.randrange(16)}",
+                        {},
+                        m,
+                    )
+
+    # Integers: exact, halfway between two numbers and next to it, and both ends.
+    xs = [
+        0,
+        1,
+        -1,
+        5,
+        -7,
+        1 << 31,
+        -1 << 31,
+        1 << 32,
+        1 << 53,
+        (1 << 53) + 1,
+        (1 << 53) + 3,
+    ]
+    xs += [-(1 << 53) - 1, -(1 << 53) - 3, (1 << 54) + 2, (1 << 54) + 6, (1 << 54) + 3]
+    xs += [(1 << 62) + 512, (1 << 62) + 511, (1 << 62) + 513, (1 << 63) - 1, -1 << 63]
+    xs += [
+        (1 << 63) - 512,
+        (1 << 63) - 513,
+        (1 << 63) - 511,
+        (-1 << 63) + 1,
+        (1 << 62) + 1536,
+    ]
+    xs += [rnd.getrandbits(64) for _ in range(16)] + [
+        -rnd.getrandbits(40) for _ in range(4)
+    ]
+    for x in xs:
+        a, d = rnd.randrange(16), rnd.randrange(16)
+        case(f"cvtsi2sdq %{R64[a]}, %xmm{d}", {a: x & M64})
+    for a, d in itertools.product((1, 6, 9, 14), repeat=2):
+        case(f"cvtsi2sdq %{R64[a]}, %xmm{d}", {})
+    for m in (0x3F80, 0x5F80, 0x7F80):
+        case("cvtsi2sdq %rcx, %xmm3", {1: (1 << 53) + 1}, m)
+        case("cvtsi2sdq %r9, %xmm12", {9: -(1 << 53) - 3 & M64}, m)
+
+    out = []
+    for (text, rest), code in zip(cases, assemble([t for t, _ in cases]), strict=True):
+        if code is None:
+            raise SystemExit(f"not assembled: {text}")
+        kind = "edge" if rest.split(" ")[1] == "1f80" else "mode"
+        out.append((f"{kind}: {form(text)[2]}", f"{code.hex()} {rest}"))
+    # Loads and stores at any address, at the end of a page and without one, for each addressing mode.
+    texts = [t for m in MEMORY for t in (f"movupd {m}, %xmm1", f"movupd %xmm1, {m}")]
+    texts += [
+        f"popcnt{s} {m}, %{r}" for m in MEMORY for s, r in (("l", "edx"), ("q", "rdx"))
+    ]
+    texts = [(t, reregister(t, rnd)) for t in texts for _ in range(6)]
+    for (key, text), code in zip(texts, assemble([t for _, t in texts]), strict=True):
+        out.append((f"edge: {form(key)[2]}", one(code, text, rnd)))
+    for at in (
+        0xFF0,
+        0xFF1,
+        0xFF8,
+        0xFFC,
+        0x1000,
+        0x1FF0,
+        0x1FF1,
+        0x1FFC,
+        -4,
+        -16,
+        0x48,
+        0x41,
+    ):
+        for text in ("movupd (%rsi), %xmm9", "movupd %xmm9, (%rsi)"):
+            code = assemble([text])[0]
+            line = f"{code.hex()} {rnd.getrandbits(64):x} 1f80 6={DATA + at:x}"
+            out.append((f"edge: {form(text)[2]}", line))
+    groups = defaultdict(list)
+    for head, line in out:
+        groups[head].append(line)
+    return groups
+
+
+def texts(codes):
+    """The text of each instruction."""
+    lines = "\n".join(",".join(f"0x{b:02x}" for b in c) for c in codes)
+    out = run("llvm-mc", "--disassemble", "-triple=x86_64", data=lines.encode())
+    text = [x.strip() for x in out.stdout.decode().splitlines()]
+    text = [x for x in text if x and x[0] not in ".#"]
+    if len(text) != len(codes):
+        raise SystemExit(f"{len(codes)} instructions, {len(text)} lines")
+    return text
+
+
+INTEGER = re.compile(r"^(add|adc|sub|sbb|cmp|and|or|xor|test|imul)([bwlq])$")
+ONE = re.compile(r"^(inc|dec|neg|not|shl|shr|sar|rol|ror)([bwlq])$")
+
+
+def place(code, ops, regs):
+    """The address of the memory operand, or None."""
+    if not (m := next((m for o in ops if (m := MEM.match(o))), None)):
+        return None
+    at = int(m[1] or "0", 0)
+    if m[2] == "rip":
+        return SLOT + len(code) + at
+    for r, scale in ((m[2], 1), (m[3], int(m[4] or 1))):
+        if r and R64.index(r) not in regs:
+            return None
+        at += regs[R64.index(r)] * scale if r else 0
+    return at & M64
+
+
+def sharp(code, text, rnd):
+    """Like `one`, but the operands are at an edge: for integers equal, opposite, or one step from a
+    carry or an overflow, for numbers the same, their neighbor, or of the other sign."""
+    code, change = setup(code, text, rnd)
+    name, ops, _ = form(text)
+    pairs = [x.split("=") for x in change.split(",") if x != "-"]
+    regs = {int(k): int(v, 16) for k, v in pairs if k[0] != "@"}
+    mem = {int(k[1:], 16): int(v, 16) for k, v in pairs if k[0] == "@"}
+    # The displacement of rip is another one now.
+    if any("(%rip)" in o for o in ops):
+        ops = [f"{at}(%rip)" if (at := ripped(code, o)) else o for o in ops]
+    where = place(code, ops, regs)
+    inside = where is not None and DATA <= where <= DATA + 0x1F8
+
+    def put(o, v, w):
+        """Give the operand this value, if it is free."""
+        fill = rnd.getrandbits(64) >> w << w if w < 64 else 0
+        v = v & (1 << w) - 1 | fill
+        if o in names and names[o] not in regs:
+            regs[names[o]] = v
+        elif MEM.match(o) and inside:
+            mem[where] = v
+
+    names = {f"%{r}": k + 16 * (c == "xmm") for r, (c, k) in KIND.items()}
+    names |= {f"%xmm{k}": 16 + 4 * k for k in range(16)}
+    if m := INTEGER.match(name):
+        w = {"b": 8, "w": 16, "l": 32, "q": 64}[m[2]]
+        top = 1 << w - 1
+        edges = [0, 1, -1, top, top - 1, rnd.getrandbits(w), rnd.randrange(300)]
+        b = int(ops[0][1:], 0) if ops[0][0] == "$" else rnd.choice(edges)
+        a = [b, ~b, -b, b + 1, b - 1, top + b, top - b, top - 1 - b, 0, -1, top]
+        put(ops[-1], rnd.choice(a), w)
+        put(ops[0], b, w)
+        if len(ops) == 3:
+            put(ops[1], rnd.choice(edges), w)
+    elif m := ONE.match(name):
+        w = {"b": 8, "w": 16, "l": 32, "q": 64}[m[2]]
+        top = 1 << w - 1
+        high = rnd.getrandbits(3) << w - 3 | rnd.getrandbits(3)
+        put(ops[-1], rnd.choice([0, 1, -1, top, top - 1, high, high]), w)
+        if ops[0] == "%cl":
+            regs[1] = rnd.choice([0, 1, w - 1, w, w + 1, rnd.getrandbits(8)])
+    elif is_float(name) and not name.startswith("vcvt"):
+        w = 32 if name.endswith("s") else 64
+        p, e = (24, 8) if w == 32 else (53, 11)
+        inf, sign = (2**e - 1) << p - 1, 1 << w - 1
+        one = (2 ** (e - 1) - 1) << p - 1
+        xs = [0, one, one + 1, inf, inf - 1, 1, 1 << p - 1, inf | 1 << p - 2 | 5]
+        xs += [one + rnd.randrange(1 << p), rnd.getrandbits(w), rnd.getrandbits(w)]
+        x = rnd.choice(xs) | rnd.choice([0, sign])
+        for o in [o for o in ops if o[0] != "$"][:3]:
+            put(o, rnd.choice([x, x, x ^ sign, x ^ 1, x + 1, rnd.choice(xs)]), w)
+    changes = [f"{k}={v & M64:x}" for k, v in sorted(regs.items())]
+    changes += [f"@{a:x}={v & M64:x}" for a, v in mem.items()]
+    return f"{code.hex()} {rnd.getrandbits(64):x} 1f80 {','.join(changes) or '-'}"
+
+
+def ripped(code, o):
+    """The displacement of the operand `o` from rip in the new code, or None. `setup` puts each
+    target into the page of the test."""
+    if "(%rip)" not in o:
+        return None
+    for i in range(len(code) - 3):
+        d = int.from_bytes(code[i : i + 4], "little", signed=True)
+        if DATA - 4 <= SLOT + len(code) + d < DATA + 0x2000:
+            return d
+    return None
+
+
+def hard(count, records):
+    """`count` tests for each different instruction of the records, half of them like those of
+    `tests`. Of the instructions with rip, which differ in the displacement, each form comes once."""
+    rnd = Random(20261226)
+    lines = Path(records).read_text().splitlines()
+    codes = dict.fromkeys(bytes.fromhex(x.split(" ")[0]) for x in lines if x[0] != "#")
+    seen = set()
+    for code, text in zip(codes, texts(list(codes)), strict=True):
+        if "(%rip)" in text:
+            key = re.sub(r"-?\w+\(%rip\)", "(%rip)", text)
+            if key in seen:
+                continue
+            seen.add(key)
+        for i in range(count):
+            print((sharp if i % 2 else one)(code, text, rnd))
 
 
 def pick(count, records):
@@ -560,7 +1262,7 @@ def pick(count, records):
             if modes % 5 != 1:
                 continue
             lines = lines[:4]
-        elif not head.startswith("# fma"):
+        elif not head.startswith(("# fma", "# edge")):
             rnd.shuffle(lines)
             # Prefer records that change something, but do not leave out the faults.
             lines.sort(key=lambda x: x.endswith(" -") and " fault " not in x)
@@ -582,6 +1284,13 @@ GROUPS |= {0xF6, 0xF7, 0xFE, 0xFF}
 def rule(code):
     """The row of an opcode table that an instruction uses: prefix, map, opcode, W, the extension
     in ModR/M, and whether the operand is a register or memory."""
+    if code[0] in (0x66, 0xF2):
+        # SSE2 without VEX. The long NOP has the prefix 66 too.
+        i = 1 + (code[1] >> 4 == 4)
+        if code[i] == 0x0F and code[i + 1] != 0x1F:
+            w = code[1] >> 3 & 1 if i == 2 else 0
+            prefix = f"{code[0]:02x}0f"
+            return (prefix, 0, 0, f"{code[i + 1]:02x}", w, "", code[i + 2] >= 0xC0)
     if code[0] in (0x66, 0x2E):
         return ("padding",)
     if code[0] in (0xC4, 0xC5):
@@ -624,7 +1333,10 @@ def rules(records):
                     pre + bytes([op, m]) + tail,
                     pre + bytes([0x0F, op, m]) + tail,
                 ]
-                codes.append(b"\xf3" + pre + bytes([0x0F, op, m]) + tail)
+                codes += [
+                    bytes([p]) + pre + bytes([0x0F, op, m]) + tail
+                    for p in (0xF3, 0x66, 0xF2)
+                ]
             for mp, w, v, pp in itertools.product(
                 range(1, 4), (0, 0x80), (0x70, 0x78), range(4)
             ):
@@ -697,6 +1409,10 @@ FLOAT = [  # the start of the mnemonic, and the operations on numbers that must 
     ("vcvtss2sd", {"s2d"}),
     ("vcvtsd2ss", {"d2s"}),
     ("vcvtdq2ps", {"from"}),
+    ("addpd", {"add"}),
+    ("subpd", {"sub"}),
+    ("divpd", {"div"}),
+    ("cvtsi2sd", {"from"}),
 ]
 WORDS = {
     "i2d": "from",
@@ -770,11 +1486,17 @@ def expected(off, code, text):
     elif name.startswith("push"):
         reads |= {4} | {r for r in regs if r is not None}
         writes.add(4)
-    elif name.startswith("pop"):
+    elif name.startswith("popq"):
         reads.add(4)
         writes |= {4, *dst}
     elif name == "cltq":
         reads, writes = {0}, {0}
+    elif re.match(r"^(mov[au]|unpckl|xor|add|sub|div)pd$|^cvtsi2sd", name):
+        # SSE2 without VEX: no flags. The model writes only the lanes that change.
+        reads |= {r for r in src if r is not None}
+        writes = {r for r in dst if r is not None}
+        if dst == [None] or re.match(r"^(xor|add|sub|div)", name):
+            reads |= writes
     elif name.startswith("div"):
         reads |= {0, 2} | {r for r in regs if r is not None}
         writes = {0, 2}
@@ -783,7 +1505,7 @@ def expected(off, code, text):
         only_read = re.match(r"^(cmp|test|bt|vucomi)", name)
         size8 = name.startswith(("set", "movb")) and dst != [None]
         keeps = re.match(
-            r"^(mov|lea|lzcnt|tzcnt|set|v(?!fn?m)|sh[lr]x|bzhi|andn|mulx)", name
+            r"^(mov|lea|lzcnt|tzcnt|popcnt|set|v(?!fn?m)|sh[lr]x|bzhi|andn|mulx)", name
         ) or (name.startswith("imul") and len(ops) == 3)
         reads |= {r for r in src if r is not None}
         if dst and dst[0] is not None:
@@ -796,7 +1518,7 @@ def expected(off, code, text):
             writes.add(src[-1])
         if re.match(
             r"^(add|adc|sub|sbb|and|or|xor|cmp|test|neg|sh[lr][lq]|sar[lq]|sh[lr]d|imul|"
-            r"lzcnt|tzcnt|bzhi|vucomi)",
+            r"lzcnt|tzcnt|popcnt|bzhi|vucomi)",
             name,
         ):
             fwrite = ALL
@@ -978,6 +1700,42 @@ def coverage(files):
     print(f"x86-micro coverage: {total} instructions agree")
 
 
+def tails(widths):
+    """Whether the decoder reads bytes behind an instruction, for each instruction of the images of
+    these widths. The places and sizes are those of tools/image64.py, and the library must be the
+    one of the Lean file."""
+    sys.path.insert(0, str(HERE.parents[1] / "tools"))
+    import image64
+
+    for width in widths:
+        target = image64.Target("x86", width)
+        image = image64.Image(target, target.directory / target.library)
+        image64.compare_lean(image, image64.ROOT / target.lean)
+        lines = []
+        for body in image64.disassemble(image)[0].values():
+            for at, code, *_ in body:
+                size = len(code) // 2
+                window = image.bytes(at, 16)
+                if window[:size] != bytes.fromhex(code):
+                    raise SystemExit(f"{target}: other bytes at {at:#x}")
+                lines.append(f"{at:x} {size} {window.hex()}\n")
+        # Every byte of each function is in one instruction.
+        if sum(int(x.split(" ")[1]) for x in lines) != sum(
+            size for _, size in image.functions.values()
+        ):
+            raise SystemExit(f"{target}: the instructions do not cover the functions")
+        r = run(
+            *("lake", "env", "lean", "-DwarningAsError=true", "--run"),
+            *("tests/isa/X86Micro.lean", "tails"),
+            data="".join(lines).encode(),
+            ok=False,
+        )
+        print(f"{target}, SHA-256 {hashlib.sha256(image.data).hexdigest()}:")
+        print((r.stdout + r.stderr).decode(), end="")
+        if r.returncode:
+            raise SystemExit("x86-micro: tails")
+
+
 def replay(data, *args):
     r = run(
         "lake",
@@ -992,6 +1750,104 @@ def replay(data, *args):
         ok=False,
     )
     return r.returncode, (r.stdout + r.stderr).decode()
+
+
+# The changes of ArmMicro.lean for the records of this CPU.
+CHANGES = """
+/-- Whether `i` in place of the decoded instruction gives another result than the CPU. The memory
+counts only for a store. -/
+def Record.notices (r : Record) (k i : Insn) : Bool :=
+  match i.exec (r.env (negated k.body)) r.start, r.fault with
+  | none, fault => !fault
+  | some _, true => true
+  | some t, false =>
+    t.pc.toNat != r.rip || (List.range 85).any (fun k => t.reg k != (r.outRegs[k]!).toBitVec) ||
+      k.body.any (fun | .store .. => true | _ => false) &&
+        (List.range 512).any fun a => t.mem (dataBase + a) != (r.outMem[a]!).toBitVec
+
+def main : IO Unit := do
+  let i ← IO.getStdin
+  let mut left : Std.HashMap String (List Nat × Insn) := {}
+  -- First each record that notices something new, then a greedy choice among them.
+  let mut rest := left
+  let mut found : Std.HashMap String (Array (String × List Nat)) := {}
+  let mut total := 0
+  let mut count := 0
+  let mut more := false
+  repeat
+    let l ← i.getLine
+    if l.isEmpty then break
+    if l.startsWith "# MORE" then
+      more := true
+      rest := left
+    if l.startsWith "#" then continue
+    let r ← IO.ofExcept (parse l.trimAscii.toString)
+    unless mode (BitVec.ofNat 64 r.ctl) do continue
+    let some k := decode (window r.code) (slot - codeBase)
+      | throw <| IO.userError s!"refused: {l}"
+    if r.notices k k then throw <| IO.userError s!"different without a change: {l}"
+    let key := ArmMicro.shape 16 80 k
+    if more && (rest[key]?.all (·.1.isEmpty)) then continue
+    let n := ArmMicro.near k
+    if more then
+      let (a, i) := rest[key]!
+      let new := a.filter fun j => r.notices k n[j]!.2
+      unless new.isEmpty do
+        rest := rest.insert key (a.filter (!new.contains ·), i)
+        let hit := (left[key]!).1.filter fun j => r.notices k n[j]!.2
+        found := found.insert key ((found.getD key #[]).push (l, hit))
+    else
+      count := count + 1
+      let (a, k) := left.getD key (List.range n.size, k)
+      unless left.contains key do total := total + n.size
+      left := left.insert key (a.filter fun j => !r.notices k n[j]!.2, k)
+  let open_ (left : Std.HashMap String (List Nat × Insn)) :=
+    left.fold (fun n _ (l, _) => n + l.length) 0
+  let say := if more then IO.eprintln else IO.println
+  unless more do
+    for (key, l, k) in left.toList.mergeSort (·.1 ≤ ·.1) do
+      for j in l do IO.println s!"{key} | {(ArmMicro.near k)[j]!.1}"
+  say s!"{count} records, {left.size} shapes, {total} changes, {open_ left} not noticed"
+  let mut kept := 0
+  for (key, list) in found.toList.mergeSort (·.1 ≤ ·.1) do
+    let mut go := true
+    while go do
+      let now := (left[key]!).1
+      let (line, hit) := list.foldl (fun (a, h) (b, hit) =>
+        let m := hit.filter now.contains
+        if m.length > h.length then (b, m) else (a, h)) ("", [])
+      if hit.isEmpty then go := false
+      else
+        IO.print line
+        kept := kept + 1
+        left := left.insert key (now.filter (!hit.contains ·), (left[key]!).2)
+  if more then IO.eprintln s!"{kept} more records, {open_ left} not noticed"
+"""
+
+
+def changes(records, more=None):
+    """Change the decoder's answers in one place at a time, and print what no record notices. With
+    `more` print the records of this file that notice one of them, as few as a greedy choice needs."""
+    replay, arm = ((HERE / f"{n}Micro.lean").read_text() for n in ("X86", "Arm"))
+    replay = replay[: replay.index("/-! ## Encodings that the kernel checks")]
+    near = arm[
+        arm.index("/-! Changes of an instruction in one place") : arm.index(
+            "/-- A test with the result of the CPU"
+        )
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "Changes.lean"
+        program.write_text(
+            replay + "namespace ArmMicro\n\n" + near + "end ArmMicro\n" + CHANGES
+        )
+        data = Path(records).read_bytes()
+        if more:
+            data += b"# MORE\n" + Path(more).read_bytes()
+        r = run("lake", "env", "lean", "--run", str(program), data=data, ok=False)
+    print(r.stdout.decode(), end="")
+    print(r.stderr.decode(), end="", file=sys.stderr)
+    if r.returncode:
+        raise SystemExit(1)
 
 
 def edit(raw, start, change):
@@ -1050,10 +1906,18 @@ def main():
     a = sys.argv[1:]
     if a[:1] == ["tests"]:
         tests(a[1:])
+    elif a[:1] == ["edges"]:
+        show(edges())
     elif a[:1] == ["rules"]:
         rules(a[1])
     elif a[:1] == ["pick"]:
         pick(int(a[1]), a[2])
+    elif a[:1] == ["tails"]:
+        tails([int(x) for x in a[1:]] or [64, 32])
+    elif a[:1] == ["hard"]:
+        hard(int(a[1]), a[2])
+    elif a[:1] == ["changes"]:
+        changes(*a[1:])
     elif a[:1] == ["coverage"]:
         coverage(a[1:])
     elif not a or a[0] == "--execute":

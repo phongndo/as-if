@@ -2,12 +2,13 @@ import AsIf.X86.Micro
 import Std.Data.HashMap
 
 /-!
-Two uses of the decoder `AsIf.X86.Micro` for `x86_micro.py`.
+Uses of the decoder `AsIf.X86.Micro` for `x86_micro.py`.
 
 `decode` reads lines `offset bytes` and prints the instruction. `replay` reads the records that
 `x86_micro.c` wrote on a CPU, runs the decoded instruction with `fetch` and `Insn.exec`, and
 compares everything: 16 general registers, all 64 lanes of 16 ymm registers, five flags, 8 KiB of
-memory, the next address, and whether there was a fault.
+memory, the next address, and whether there was a fault. `tails` changes the bytes behind an
+instruction, which must not change the answer.
 
 What `Env` leaves open is fixed as follows. An undefined flag has the value that the CPU gave, and
 the number of such values is printed. The bits of a NaN come from `nan1`, `nan2` and `nan3` below,
@@ -219,6 +220,16 @@ def Record.start (r : Record) : State where
   ctl := BitVec.ofNat 64 r.ctl
   tick := 0
 
+/-- Whether the instruction is SHLD or SHRD (0F A4, A5, AC, AD) and its masked count is 0 or 1.
+Then the CPU defines OF. -/
+def Record.ofDefined (r : Record) : Bool :=
+  let c := window r.code
+  let i := if c 0 / 16 = 4 then 1 else 0
+  let op := c (i+1)
+  let count := if op % 2 = 0 then c (r.code.size-1) else (r.regs[1]!).toNat
+  c i = 0x0f && [0xa4, 0xa5, 0xac, 0xad].contains op &&
+    count % (if i = 1 && c 0 / 8 % 2 = 1 then 64 else 32) ≤ 1
+
 def Record.env (r : Record) (n : Bool × Bool) : Env where
   base := BitVec.ofNat 64 codeBase
   size := codeSize
@@ -226,8 +237,11 @@ def Record.env (r : Record) (n : Bool × Bool) : Env where
   nan1 _ := nan1
   nan2 _ := nan2
   nan3 _ := nan3 n
-  -- The value of the CPU. `t4` stands for OF in SHLD and SHRD.
-  junk _ d := (r.outRegs[if d = t4 then of else d]!).toBitVec
+  -- The value of the CPU. `t4` stands for OF in SHLD and SHRD. Where OF is defined, `t4` is the
+  -- other value, so that a rule that takes it from there is wrong.
+  junk _ d :=
+    if d = t4 then (r.outRegs[of]! ^^^ if r.ofDefined then 1 else 0).toBitVec
+    else (r.outRegs[d]!).toBitVec
   ext _ _ _ := False
 
 /-- What differs, or nothing. `f` changes the decoded instruction, for the planted defects. -/
@@ -286,6 +300,171 @@ def trSwap (x y : Tr) : Insn → Insn := opDefect (t := fun o => if o = x then y
 def dropSet (p : Nat → Bool) (i : Insn) : Insn :=
   { i with body := i.body.filter fun | .set d _ => !p d | _ => true }
 
+/-- Replace each expression for which `f` gives another one. -/
+partial def subst (f : Exp → Option Exp) (e : Exp) : Exp :=
+  match f e, e with
+  | some x, _ => x
+  | none, .un o a => .un o (subst f a)
+  | none, .bi o x y => .bi o (subst f x) (subst f y)
+  | none, .tr o x y z => .tr o (subst f x) (subst f y) (subst f z)
+  | none, e => e
+
+/-- A carry out that does not count the carry in. -/
+def noCarryIn (o : Tr) : Insn → Insn :=
+  mapInsn (subst fun | .tr p a b (.reg 80) => if p = o then some (.tr o a b (.const 0)) else none
+                     | _ => none)
+
+/-- INC or DEC with OF = 0. They write OF and not CF, and only DEC subtracts. The one of 64 bits has
+no extension. -/
+def noOF (dec wide : Bool) (i : Insn) : Insn :=
+  let flag := i.body.any (fun | .set d _ => d = of | _ => false) &&
+    !i.body.any (fun | .set d _ | .junk d => d = cf | _ => false)
+  let is := i.body.any fun
+    | .set 112 (.un _ (.bi .sub _ _)) => dec && !wide
+    | .set 112 (.un _ (.bi .add _ _)) => !dec && !wide
+    | .set 112 (.bi .sub _ _) => dec && wide
+    | .set 112 (.bi .add _ _) => !dec && wide
+    | _ => false
+  if flag && is then { i with body := i.body.map fun
+    | .set d x => .set d (if d = of then .const 0 else x)
+    | m => m }
+  else i
+
+/-- A jump of two bytes that never happens if its condition is the flag `d`. -/
+def neverJumps (d : Nat) (i : Insn) : Insn :=
+  match i.flow with
+  | .branch (.reg k) _ => if k = d && i.size = 2 then { i with flow := .next } else i
+  | _ => i
+
+/-- A displacement of 4 bytes, below those of one byte, that has lost its sign. -/
+def unsignedDisplacement (i : Insn) : Insn :=
+  let wrong := subst fun
+    | .const k => if 2^63 ≤ k && k < 2^64 - 128 then some (.const (k % 2^32)) else none
+    | _ => none
+  { i with body := i.body.map fun
+    | .load d n a => .load d n (wrong a)
+    | .store n a v => .store n (wrong a) v
+    | m => m }
+
+/-- Another expression for a number, where the first one is not a NaN. -/
+def unlessNaN (uno : Bi) (x y : Exp) : Exp := .tr .sel (.bi uno x x) x y
+
+/-- An integer that is halfway between two numbers goes up, not to the even one. `big` is a bound
+above which the lowest bit counts in no other case. -/
+def tieUp (o : Un) (big : Nat) : Insn → Insn :=
+  mapInsn (subst fun
+    | .un p x => if p = o then some (.tr .sel (.bi .ult (.bi .add x (.const big)) (.const (2*big)))
+        (.un o x) (.un o (.bi .or x (.const 1)))) else none
+    | _ => none)
+
+/-! Planted defects for the instructions without VEX and for POPCNT. The bodies of the first are the
+only ones that write lane 0 or 1 of a register and not lane 2. -/
+
+def withoutVEX (i : Insn) : Option Nat :=
+  let d := i.body.filterMap fun | .set r _ => some r | _ => none
+  match d.find? fun r => 16 ≤ r && r < 80 && r % 4 < 2 with
+  | some r => if d.contains (r / 4 * 4 + 2) then none else some (r / 4 * 4)
+  | none => none
+
+/-- `f` gets the number of lane 0 of the target and the body. -/
+def legacy (f : Nat → List Micro → List Micro) (i : Insn) : Insn :=
+  match withoutVEX i with
+  | some d => { i with body := f d i.body }
+  | none => i
+
+/-- Another value for both lanes of a packed operation `x op y`, from the lane `j`, `x` and `y`. -/
+def packed (p : Bi → Bool) (f : Nat → Bi → Exp → Exp → Exp) : Insn → Insn :=
+  legacy fun _ l => match l with
+    | [.set a (.bi o x y), .set b (.bi _ x' y')] =>
+      if p o then [.set a (f 0 o x y), .set b (f 1 o x' y')] else l
+    | l => l
+
+/-- The next lane after or before a register. -/
+def otherLane : Exp → Exp
+  | .reg r => .reg (if r % 2 = 0 then r+1 else r-1)
+  | e => e
+
+def isPopcount (i : Insn) : Bool :=
+  i.body.any fun | .set _ (.bi .shr (.bi .mul _ _) (.const 56)) => true | _ => false
+
+/-- `f` changes the expression for the register `d` in POPCNT. -/
+def inPopcount (d : Nat) (f : Exp → Exp) (i : Insn) : Insn :=
+  if isPopcount i then
+    { i with body := i.body.map fun | .set r e => .set r (if r = d then f e else e) | m => m }
+  else i
+
+def withoutFlag (d : Nat) (i : Insn) : Insn := if isPopcount i then dropSet (· = d) i else i
+
+def newDefects : List (String × (Insn → Insn)) :=
+  [("no VEX: the lanes 2 and 3 become 0", legacy fun d l =>
+      l ++ [.set (d+2) (.const 0), .set (d+3) (.const 0)]),
+   ("ADDPD: the operands swapped", packed (· = .dadd) fun _ o x y => .bi o y x),
+   ("SUBPD: the operands swapped", packed (· = .dsub) fun _ o x y => .bi o y x),
+   ("DIVPD: the operands swapped", packed (· = .ddiv) fun _ o x y => .bi o y x),
+   ("ADDPD is SUBPD", packed (· = .dadd) fun _ _ x y => .bi .dsub x y),
+   ("SUBPD is ADDPD", packed (· = .dsub) fun _ _ x y => .bi .dadd x y),
+   ("DIVPD is MULPD", packed (· = .ddiv) fun _ _ x y => .bi .dmul x y),
+   ("XORPD is ORPD", packed (· = .xor) fun _ _ x y => .bi .or x y),
+   ("ADDPD, lane 1: the source from lane 0", packed (· = .dadd) fun j o x y =>
+      .bi o x (if j = 0 then y else otherLane y)),
+   ("SUBPD, lane 1: the source from lane 0", packed (· = .dsub) fun j o x y =>
+      .bi o x (if j = 0 then y else otherLane y)),
+   ("DIVPD, lane 1: the source from lane 0", packed (· = .ddiv) fun j o x y =>
+      .bi o x (if j = 0 then y else otherLane y)),
+   ("XORPD, lane 1: the source from lane 0", packed (· = .xor) fun j o x y =>
+      .bi o x (if j = 0 then y else otherLane y)),
+   ("ADDPD is ADDSD", packed (· = .dadd) fun j o x y => if j = 0 then .bi o x y else x),
+   ("SUBPD is SUBSD", packed (· = .dsub) fun j o x y => if j = 0 then .bi o x y else x),
+   ("DIVPD is DIVSD", packed (· = .ddiv) fun j o x y => if j = 0 then .bi o x y else x),
+   ("MOVAPD: the lanes swapped", legacy fun _ l => match l with
+      | [.set a (.reg x), .set b (.reg y)] => [.set a (.reg y), .set b (.reg x)]
+      | l => l),
+   ("MOVAPD is MOVSD", legacy fun _ l => match l with
+      | [.set a (.reg x), .set _ (.reg _)] => [.set a (.reg x)]
+      | l => l),
+   ("UNPCKLPD: the operands swapped", legacy fun d l => match l with
+      | [.set b (.reg r)] => [.set 112 (.reg d), .set d (.reg r), .set b (.reg 112)]
+      | l => l),
+   ("UNPCKLPD: the source from lane 1", legacy fun _ l => match l with
+      | [.set b (.reg r)] => [.set b (.reg (r+1))]
+      | l => l),
+   ("UNPCKLPD is UNPCKHPD", legacy fun d l => match l with
+      | [.set b (.reg r)] => [.set 112 (.reg (d+1)), .set b (.reg (r+1)), .set d (.reg 112)]
+      | l => l),
+   ("MOVUPD: a load faults if the address is not aligned", legacy fun _ l => match l with
+      | .load r n a :: l => .guard (.bi .eq (.bi .and a (.const 15)) (.const 0)) :: .load r n a :: l
+      | l => l),
+   ("MOVUPD: a load has the lanes swapped", legacy fun _ l => match l with
+      | [x, y, .set a e, .set b f] => [x, y, .set a f, .set b e]
+      | l => l),
+   ("a store of 16 bytes faults if the address is not aligned", fun i => match i.body with
+      | [.store 8 a v, .store 8 b w] => { i with body :=
+          [.guard (.bi .eq (.bi .and a (.const 15)) (.const 0)), .store 8 a v, .store 8 b w] }
+      | _ => i),
+   ("a store of 16 bytes has the lanes swapped", fun i => match i.body with
+      | [.store 8 a v, .store 8 b w] => { i with body := [.store 8 a w, .store 8 b v] }
+      | _ => i),
+   ("CVTSI2SD clears lane 1", legacy fun d l => match l with
+      | [.set a (.un o e)] => [.set a (.un o e), .set (d+1) (.const 0)]
+      | l => l),
+   ("CVTSI2SD reads 32 bits", legacy fun _ l => match l with
+      | [.set a (.un _ e)] => [.set a (.un (.i2d 32) e)]
+      | l => l),
+   ("CVTSI2SD is unsigned", legacy fun _ l => match l with
+      | [.set a (.un _ e)] => [.set a (.un (.u2d 64) e)]
+      | l => l),
+   ("POPCNT keeps CF", withoutFlag cf), ("POPCNT keeps ZF", withoutFlag zf),
+   ("POPCNT keeps SF", withoutFlag sf), ("POPCNT keeps OF", withoutFlag of),
+   ("POPCNT keeps PF", withoutFlag pf),
+   ("POPCNT: ZF is 1 if the source is not 0", inPopcount zf fun e => .bi .xor e (.const 1)),
+   ("POPCNT: ZF of 32 bits from the whole register", inPopcount zf fun
+      | .bi .eq (.un (.zext 32) e) c => .bi .eq e c
+      | e => e),
+   ("POPCNT of 32 bits counts 64", inPopcount 112 fun | .un (.zext 32) e => e | e => e),
+   ("POPCNT of 64 bits counts 32", inPopcount 112 fun
+      | .reg r => if r < 16 then .un (.zext 32) (.reg r) else .reg r
+      | e => e)]
+
 def defects : List (String × (Insn → Insn)) :=
   [("add sub", biSwap .add .sub), ("sub add", biSwap .sub .add), ("mul add", biSwap .mul .add),
    ("mulhu mulhs", biSwap .mulhu .mulhs), ("mulhs mulhu", biSwap .mulhs .mulhu),
@@ -321,7 +500,40 @@ def defects : List (String × (Insn → Insn)) :=
    ("keep OF", dropSet (· = of)), ("keep PF", dropSet (· = pf)),
    ("low writes all", fun i => { i with body := i.body.map fun | .low d e => .set d e | m => m }),
    ("no guard", fun i => { i with body := i.body.filter fun | .guard _ => false | _ => true }),
-   ("size + 1", fun i => { i with size := i.size + 1 })]
+   ("size + 1", fun i => { i with size := i.size + 1 }),
+   ("jp rel8 never jumps", neverJumps pf),
+   ("a displacement of 4 bytes has no sign", unsignedDisplacement),
+   ("the carry out of ADC ignores CF", noCarryIn .carry),
+   ("the borrow of SBB ignores CF", noCarryIn .borrow),
+   ("OF of INC is 0", noOF false false), ("OF of INC is 0, 64 bits", noOF false true),
+   ("OF of DEC is 0", noOF true false), ("OF of DEC is 0, 64 bits", noOF true true),
+   ("OF of SHLD and SHRD is undefined for a count of 1",
+     mapInsn (subst fun | .tr .sel _ _ (.reg d) => if d = t4 then some (.reg d) else none
+                        | _ => none)),
+   ("dadd: x + -x is -0", mapInsn (subst fun
+     | .bi .dadd x y => some (unlessNaN .duno (.bi .dadd x y)
+         (.un .dneg (.bi .dadd (.un .dneg x) (.un .dneg y))))
+     | _ => none)),
+   ("sadd: x + -x is -0", mapInsn (subst fun
+     | .bi .sadd x y => some (unlessNaN .suno (.bi .sadd x y)
+         (.un .sneg (.bi .sadd (.un .sneg x) (.un .sneg y))))
+     | _ => none)),
+   ("dsub: x - x is -0", mapInsn (subst fun
+     | .bi .dsub x y => some (unlessNaN .duno (.bi .dsub x y) (.un .dneg (.bi .dsub y x)))
+     | _ => none)),
+   ("ssub: x - x is -0", mapInsn (subst fun
+     | .bi .ssub x y => some (unlessNaN .suno (.bi .ssub x y) (.un .sneg (.bi .ssub y x)))
+     | _ => none)),
+   ("dfma: an exact zero is -0", mapInsn (subst fun
+     | .tr .dfma x y z => some (unlessNaN .duno (.tr .dfma x y z)
+         (.un .dneg (.tr .dfma (.un .dneg x) y (.un .dneg z))))
+     | _ => none)),
+   ("sfma: an exact zero is -0", mapInsn (subst fun
+     | .tr .sfma x y z => some (unlessNaN .suno (.tr .sfma x y z)
+         (.un .sneg (.tr .sfma (.un .sneg x) y (.un .sneg z))))
+     | _ => none)),
+   ("i2d 64: a tie goes up", tieUp (.i2d 64) (2^54)),
+   ("i2s 64: a tie goes up", tieUp (.i2s 64) (2^25))] ++ newDefects
 
 /-- Whether the records notice when a micro-operation is left out: for each form, given by a line
 that starts with `#`, and each position in the list. Prints the positions that no record needs. -/
@@ -400,6 +612,46 @@ def runReplay (args : List String) : IO Unit := do
     if missed ≠ 0 then throw <| IO.userError "a planted defect was not found"
   if bad ≠ 0 then throw <| IO.userError s!"{bad} mismatches"
 
+/-! Bytes behind an instruction. A record always has 0xcc there. -/
+
+/-- A wrong decoder: it refuses an instruction before a byte 0x48, a REX prefix. -/
+def decodeBehind : Decoder := fun c off =>
+  match decode c off with
+  | some i => if c i.size = 0x48 then none else some i
+  | none => none
+
+/-- Byte `j` behind an instruction, for 256 endings `k`. The first one takes every value. -/
+def ending (k j : Nat) : Nat :=
+  if j = 0 then k else (mix (UInt64.ofNat (256*j + k))).toNat % 256
+
+/-- Reads lines `offset size bytes`, where the bytes go on behind the instruction. The decoder must
+give the size, and the same instruction for every ending. -/
+def runTails : IO Unit := do
+  let i ← IO.getStdin
+  let mut n := 0
+  let mut bad := 0
+  let mut found := 0
+  repeat
+    let l ← i.getLine
+    if l.isEmpty then break
+    let [off, size, bytes] := l.trimAscii.toString.splitOn " "
+      | throw <| IO.userError s!"bad line {l}"
+    let off := hexNat off
+    let some size := size.toNat? | throw <| IO.userError s!"bad line {l}"
+    let b := hexBytes bytes
+    let depends (D : Decoder) : Bool :=
+      let here := D (window b) off
+      (List.range 256).any fun k =>
+        D (fun j => if j < size then b[j]! else ending k (j-size)) off ≠ here
+    n := n+1
+    if (decode (window b) off).map (·.size) ≠ some size || depends decode then
+      bad := bad+1
+      if bad ≤ 20 then IO.println s!"BAD {l.trimAscii}"
+    if depends decodeBehind then found := found+1
+  IO.println s!"{n} instructions, {256*n} endings, {bad} with another size or another instruction"
+  IO.println s!"a decoder that reads the byte behind an instruction is found at {found} of them"
+  if n = 0 || bad ≠ 0 || found ≠ n then throw <| IO.userError "the bytes behind an instruction"
+
 /-! ## Encodings that the kernel checks -/
 
 /-- The bytes of a list, and zero after them. -/
@@ -447,7 +699,15 @@ def refused : List (List Nat) :=
    [0xc1, 0xe0, 0], [0xc1, 0xe0, 32], [0xc1, 0xf0, 1],     -- counts 0 and 32, and /6
    [0xd3, 0xe0], [0xf7, 0xc8, 1, 0, 0, 0], [0xf7, 0xf8],   -- shl by cl, test /1, idiv
    [0xc7, 0xc8, 1, 0, 0, 0], [0x0f, 0x90, 0xc8],           -- mov /1, seto with a reg field
-   [0xf2, 0x0f, 0x58, 0xca], [0x66, 0x0f, 0x58, 0xca],     -- SSE without VEX
+   [0xf2, 0x0f, 0x58, 0xca], [0x66, 0x0f, 0x59, 0xca],     -- addsd and mulpd without VEX
+   [0x66, 0x0f, 0x28, 0x08], [0x66, 0x0f, 0x57, 0x08],     -- movapd, xorpd, addpd, subpd, divpd
+   [0x66, 0x0f, 0x58, 0x08], [0x66, 0x0f, 0x5c, 0x08],     -- and unpcklpd with memory
+   [0x66, 0x0f, 0x5e, 0x08], [0x66, 0x0f, 0x14, 0x08],
+   [0x66, 0x0f, 0x10, 0xca], [0x66, 0x0f, 0x29, 0xca],     -- movupd and movapd that llvm-mc avoids
+   [0x66, 0x48, 0x0f, 0x58, 0xca], [0x48, 0x66, 0x0f, 0x58, 0xca],  -- REX.W, and REX before 66
+   [0x66, 0x42, 0x0f, 0x58, 0xca], [0x0f, 0x58, 0xca],     -- REX.X without an index, addps
+   [0xf2, 0x0f, 0x2a, 0xc1], [0xf2, 0x48, 0x0f, 0x2a, 0x01],  -- cvtsi2sd of 32 bits and memory
+   [0x66, 0xf3, 0x0f, 0xb8, 0xc1], [0x0f, 0xb8, 0xc1],     -- popcnt of 16 bits, and without F3
    [0xc5, 0xff, 0x58, 0xca], [0xc5, 0xfd, 0x58, 0xca],     -- VEX.L = 1
    [0xc5, 0xf0, 0x28, 0xc1], [0xc5, 0xf1, 0x2e, 0xc1],     -- VEX.vvvv that is not 1111
    [0xc4, 0xe1, 0xfb, 0x58, 0xca], [0xc4, 0xa1, 0x7b, 0x58, 0xca],  -- VEX.W and VEX.X
@@ -469,4 +729,5 @@ def main (args : List String) : IO Unit :=
   | "decode" :: _ => runDecode
   | "replay" :: a => runReplay a
   | "drops" :: _ => runDrops
-  | _ => throw <| IO.userError "decode, replay or drops"
+  | "tails" :: _ => runTails
+  | _ => throw <| IO.userError "decode, replay, drops or tails"

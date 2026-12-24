@@ -211,6 +211,52 @@ theorem aligned_sound {a : SV} {m : Nat} (hm : C.mask m = true) (h : C.aligned m
   · simpa [Val.eval] using key 0 h
   · exact key _ h
 
+theorem clear_sound {a : SV} {m : Nat} (h : C.clear m a = true)
+    (al : (ρ C.sp).toNat % C.unit = C.mod) (ok : a.Ok X.base ρ n x) :
+    x &&& BitVec.ofNat 64 m = 0#64 := by
+  have key : ∀ o : Nat, C.mask 15 = true → m < 16 → Nat.land ((C.mod + o) % 16) m = 0 →
+      (ρ C.sp + BitVec.ofNat 64 o) &&& BitVec.ofNat 64 m = 0#64 := by
+    intro o hm hn ho
+    unfold Cfg.mask at hm
+    have d : C.unit % 16 = 0 := Nat.eq_of_beq_eq_true (Bool.and_eq_true_iff.mp hm).2
+    have r : (ρ C.sp).toNat % 16 = C.mod % 16 := by
+      rw [← al, Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero d)]
+    have u : (ρ C.sp + BitVec.ofNat 64 o).toNat % 16 = (C.mod + o) % 16 := by
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+    have z : (BitVec.ofNat 64 m).toNat = m := by
+      rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and, z]
+    generalize (ρ C.sp + BitVec.ofNat 64 o).toNat = y at *
+    have q : (y &&& m) % 2^4 = y % 2^4 &&& m % 2^4 := Nat.and_mod_two_pow ..
+    rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt Nat.and_le_right hn),
+      Nat.mod_eq_of_lt (show m < 2^4 from hn)] at q
+    rw [q]
+    exact (congrArg (Nat.land · m) u).trans ho
+  obtain ⟨t, b, v⟩ := a
+  cases t <;> try (simp only [Cfg.clear] at h; cases h)
+  have e := ok.word rfl
+  cases v <;> simp only [Cfg.clear, Val.place] at h <;> try cases h
+  all_goals
+    rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Nat.beq_eq, Nat.beq_eq] at h
+    obtain ⟨⟨⟨hm, rfl⟩, hn⟩, h⟩ := h
+    have hn : m < 16 := Nat.le_of_ble_eq_true hn
+    rw [e]
+  · simpa [Val.eval] using key 0 hm hn h
+  · exact key _ hm hn h
+
+theorem adds_sound {e : Exp} (i : Inv C E X K st ρ s) : (C.adds st e).eval E s = e.eval E s := by
+  unfold Cfg.adds
+  split
+  · rename_i r n
+    split
+    · rename_i a g
+      cases c : C.clear n a with
+      | false => rfl
+      | true => exact BitVec.add_eq_or_of_and_eq_zero _ _ (clear_sound c i.fixed.align (i.regs r a g))
+    · rfl
+  · rfl
+
 theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X K st ρ s)
     (h : (micro C m st k).wpH X Q K ρ) : ∃ s', m.exec E s = some s' ∧ Goes C E X Q k st ρ s s' := by
   unfold micro at h
@@ -237,7 +283,9 @@ theorem micro_sound {m : Micro} {k : St → Prog} (i : Inv C E X K st ρ s)
         rw [← Cfg.moves_sound m] at ok
         exact ⟨rfl, rfl, ρ3, _, _, h, ((i.grow g2).grow g3).put (d := d) fun w e => by
           cases e; exact ok, g2.trans g3⟩
-      · exact .put i (i.exp h)
+      · have g := i.exp h
+        rw [adds_sound i] at g
+        exact .put i g
   | low d e =>
     obtain ⟨ρ1, st1, h, i, g1⟩ := settle_sound i h
     refine ⟨_, rfl, .after g1 ⟨rfl, rfl, ?_⟩⟩

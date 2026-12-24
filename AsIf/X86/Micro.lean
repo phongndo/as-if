@@ -2,7 +2,8 @@ import AsIf.X86.MicroRegs
 
 /-!
 A decoder from x86-64 machine code to the micro-operations of `AsIf.Machine`, for the scalar code
-that Clang writes with `-march=x86-64-v3`: integer instructions with REX, BMI and VEX.128.
+that Clang writes with `-march=x86-64-v3`: integer instructions with REX, BMI and VEX.128. There are
+also a few forms of SSE2 without VEX.
 
 The micro-operations are the semantics, so this file is trusted. It follows the Intel 64 and IA-32
 Architectures Software Developer's Manual, volume 2 (325383), chapters 2 (formats) and 3 to 5
@@ -412,7 +413,16 @@ def twoByte (c : Nat → Nat) (off p rex : Nat) : Option Insn :=
     | 0xbf => byteExt false fun v => zx w (sx 16 v)
     | _ => none
 
-/-- TZCNT and LZCNT: F3, REX, 0F, and the byte at `p`. -/
+/-- The number of bits 1 of a word, in `t0`: first in each 2 bits, then in 4 and in 8 bits, and then
+the sum of the bytes. `popcount_eval` in Popcount.lean proves that it is that number. -/
+def popcount (e : Exp) : List Micro :=
+  [.set t0 e,
+    .set t0 (R t0 - ((R t0 >>> K 1) &&& K 0x5555555555555555)),
+    .set t0 ((R t0 &&& K 0x3333333333333333) + ((R t0 >>> K 2) &&& K 0x3333333333333333)),
+    .set t0 ((R t0 + (R t0 >>> K 4)) &&& K 0x0f0f0f0f0f0f0f0f),
+    .set t0 ((R t0 * K 0x0101010101010101) >>> K 56)]
+
+/-- TZCNT, LZCNT and POPCNT: F3, REX, 0F, and the byte at `p`. -/
 def countZeros (c : Nat → Nat) (off p rex : Nat) : Option Insn :=
   let w := cond (Nat.testBit rex 3) 64 32
   let r := c (p+1) / 8 % 8 + 8 * (rex / 4 % 2)
@@ -425,6 +435,11 @@ def countZeros (c : Nat → Nat) (off p rex : Nat) : Option Insn :=
   match c p with
   | 0xbc => run .ctz
   | 0xbd => run .clz
+  | 0xb8 => match operand c off (p+1) (rex / 2 % 2) (rex % 2) 0 with                       -- POPCNT
+    | some (o, q) => some ⟨q, (o.get w).1 ++ popcount (o.get w).2 ++
+        [.set zf (eq (o.get w).2 (K 0)), .set cf (K 0), .set sf (K 0), .set of (K 0),
+          .set pf (K 0), .set r (R t0)], .next⟩
+    | none => none
   | _ => none
 
 /-! ## Vector registers -/
@@ -753,6 +768,48 @@ def vex3A (c : Nat → Nat) (off p : Nat) (f : Vex) : Option Insn :=
         next (q+1) (l ++ setX d (sel (m 0) b0 v0) (sel (m 1) b1 v1))) none
     | _ => none
 
+/-! ## SSE2 without VEX
+
+Few forms, for code that is compiled for every x86-64 CPU. Without VEX the lanes 2 and 3 of the
+register keep their contents. An operand of 16 bytes in memory must be aligned, except for MOVUPD,
+so the other instructions are here only between registers. -/
+
+/-- The prefix 66, REX if `rex` is not 0, and 0F at `p`: two binary64 numbers. -/
+def sse66 (c : Nat → Nat) (off p rex : Nat) : Option Insn :=
+  let d := c (p+2) / 8 % 8 + 8 * (rex / 4 % 2)
+  let d0 : Exp := R (lane d 0)
+  let d1 : Exp := R (lane d 1)
+  cond (Nat.testBit rex 3) none <|
+  match operand c off (p+2) (rex / 2 % 2) (rex % 2) 0 with
+  | none => none
+  | some (.mem a, q) => match c (p+1) with
+    | 0x10 => some ⟨q, [.load t1 8 a, .load t2 8 (a + K 8), .set (lane d 0) (R t1),      -- MOVUPD
+        .set (lane d 1) (R t2)], .next⟩
+    | 0x11 => some ⟨q, [.store 8 a d0, .store 8 (a + K 8) d1], .next⟩
+    | _ => none
+  | some (.reg r, q) =>
+    -- Both lanes. Neither reads the other lane of `d`.
+    let run (lo hi : Exp) : Option Insn :=
+      some ⟨q, [.set (lane d 0) lo, .set (lane d 1) hi], .next⟩
+    let each (o : Bi) : Option Insn := run (.bi o d0 (R (lane r 0))) (.bi o d1 (R (lane r 1)))
+    match c (p+1) with
+    | 0x14 => some ⟨q, [.set (lane d 1) (R (lane r 0))], .next⟩                          -- UNPCKLPD
+    | 0x28 => run (R (lane r 0)) (R (lane r 1))                                          -- MOVAPD
+    | 0x57 => each .xor                                                                  -- XORPD
+    | 0x58 => each .dadd                                                                 -- ADDPD
+    | 0x5c => each .dsub                                                                 -- SUBPD
+    | 0x5e => each .ddiv                                                                 -- DIVPD
+    | _ => none
+
+/-- CVTSI2SD from a 64-bit register: F2, REX.W, 0F, 2A. It keeps lane 1. -/
+def sseF2 (c : Nat → Nat) (off : Nat) : Option Insn :=
+  let rex := c 1
+  cond (Nat.beq (rex / 8) 9 && Nat.beq (c 2) 0x0f && Nat.beq (c 3) 0x2a)
+    (match operand c off 4 (rex / 2 % 2) (rex % 2) 0 with
+      | some (.reg r, q) =>
+        some ⟨q, [.set (lane (c 4 / 8 % 8 + 8 * (rex / 4 % 2)) 0) (.un (.i2d 64) (R r))], .next⟩
+      | _ => none) none
+
 /-! ## Prefixes -/
 
 /-- The number of bytes 66 from `p` on, at most `n`. -/
@@ -788,7 +845,13 @@ def decode : Decoder := fun c off =>
   | 0xf3 =>
     let p := cond (Nat.beq (c 1 / 16) 4) 2 1
     cond (Nat.beq (c p) 0x0f) (countZeros c off (p+1) (cond (Nat.beq p 2) (c 1) 0)) none
-  | 0x66 | 0x2e => padding c off
+  | 0x66 => match padding c off with
+    | some i => some i
+    | none =>
+      let p := cond (Nat.beq (c 1 / 16) 4) 2 1
+      cond (Nat.beq (c p) 0x0f) (sse66 c off p (cond (Nat.beq p 2) (c 1) 0)) none
+  | 0x2e => padding c off
+  | 0xf2 => sseF2 c off
   | _ => cond (Nat.beq (c 0 / 16) 4) (main 1 (c 0)) (main 0 0)
 
 end AsIf.X86.Micro

@@ -4,18 +4,27 @@
   arm_micro.py words [-n COUNT] [-s SEED] DIS... tests of every different word in a disassembly
   arm_micro.py vectors [-n COUNT] [-s SEED] DIS  `forms`, and 4 tests of each form in a disassembly
   arm_micro.py near [-n COUNT] [-s SEED]         tests of words near and far from these classes
+  arm_micro.py hard [-n COUNT] [-s SEED] FILE    tests at the edges of each word of a vector file
+  arm_micro.py cases [-n COUNT] [-s SEED]        tests of every case of each class
+  arm_micro.py missing FILE MORE                 a vector of MORE for each case that FILE lacks
+  arm_micro.py edges [-s SEED]                   UDIV by zero, and carries out of ADCS and SBCS
+  arm_micro.py pairs [-n COUNT] [-s SEED] FILE   tests of two binary64 numbers in a register, with
+                                                 the numbers `tables` of a vector file
   arm_micro.py modes [-n COUNT] [-s SEED]        floating-point tests in modes that `mode` refuses
   arm_micro.py list DIS                          the lines `offset word` for `ArmMicro.lean sets`
   arm_micro.py compare DIS SETS                  registers, numbers and targets against the text
   arm_micro.py classes FILE                      the number of vectors of each class
-  arm_micro.py plant [-j JOBS] FILE              the vectors must find every planted defect
+  arm_micro.py plant [-j JOBS] FILE [NAME...]    the vectors must find every planted defect, and
+                                                 the archive must have its hash
   arm_micro.py rule NAME                         the decoder with a wrong rule, and its checker
 
-A DIS file is the output of `llvm-objdump -d`. The first five write the input of arm_micro.c. The
+A DIS file is the output of `llvm-objdump -d`. The first nine, without `missing`, write the input of arm_micro.c. The
 encodings in FORMS are from the diagrams in the manual, not from the Lean file."""
 
 import argparse
 import concurrent.futures
+import hashlib
+import itertools
 import os
 import random
 import re
@@ -25,62 +34,92 @@ import sys
 import tempfile
 from pathlib import Path
 
+# The archive. A change of it needs a new run on both CPUs.
+ARCHIVE = Path(__file__).with_name("apple-micro.vectors")
+SHA = "c49bfa2008f03443edc2990d13bd40d517dc971386d9b9fdf588e0604ed149a4"
+
 M64 = 2**64 - 1
 CODE = 0x200000000000
 DATA = (
     0x210000000000 + 0x4000 - 512
 )  # The first byte of the test memory, 512 bytes long.
 
-# name, encoding with a letter or `x` for a free bit
+# name, encoding with `s` for a free bit that selects a case of the rule, such as the size, the
+# addressing form, the kind of shift or the condition, and with `x` for the other free bits
 FORMS = """
-adr/adrp         xxx10000 xxxxxxxx xxxxxxxx xxxxxxxx
-add/sub imm      xxx10001 0xxxxxxx xxxxxxxx xxxxxxxx
-logical imm      xxx10010 0xxxxxxx xxxxxxxx xxxxxxxx
-move wide        xxx10010 1xxxxxxx xxxxxxxx xxxxxxxx
-bitfield         xxx10011 0xxxxxxx xxxxxxxx xxxxxxxx
-extr             x0010011 1x0xxxxx xxxxxxxx xxxxxxxx
-b/bl             x00101xx xxxxxxxx xxxxxxxx xxxxxxxx
-b.cond           01010100 xxxxxxxx xxxxxxxx xxx0xxxx
-cbz/cbnz         x011010x xxxxxxxx xxxxxxxx xxxxxxxx
-tbz/tbnz         x011011x xxxxxxxx xxxxxxxx xxxxxxxx
-br/blr/ret       11010110 0xx11111 000000xx xxx00000
+adr/adrp         sxx10000 xxxxxxxx xxxxxxxx xxxxxxxx
+add/sub imm      sss10001 0sxxxxxx xxxxxxxx xxxxxxxx
+logical imm      sss10010 0xxxxxxx xxxxxxxx xxxxxxxx
+move wide        sss10010 1ssxxxxx xxxxxxxx xxxxxxxx
+bitfield         sss10011 0xxxxxxx xxxxxxxx xxxxxxxx
+extr             s0010011 1x0xxxxx xxxxxxxx xxxxxxxx
+b/bl             s00101xx xxxxxxxx xxxxxxxx xxxxxxxx
+b.cond           01010100 xxxxxxxx xxxxxxxx xxx0ssss
+cbz/cbnz         s011010s xxxxxxxx xxxxxxxx xxxxxxxx
+tbz/tbnz         x011011s xxxxxxxx xxxxxxxx xxxxxxxx
+br/blr/ret       11010110 0ss11111 000000xx xxx00000
 nop              11010101 00000011 00100000 00011111
-ldr literal      xx011x00 xxxxxxxx xxxxxxxx xxxxxxxx
-ldp/stp          xx101x0x xxxxxxxx xxxxxxxx xxxxxxxx
-ldr/str imm      xx111x01 xxxxxxxx xxxxxxxx xxxxxxxx
-ldur/post/pre    xx111x00 xx0xxxxx xxxxxxxx xxxxxxxx
+ldr literal      ss011s00 xxxxxxxx xxxxxxxx xxxxxxxx
+ldp/stp          ss101s0s ssxxxxxx xxxxxxxx xxxxxxxx
+ldr/str imm      ss111s01 ssxxxxxx xxxxxxxx xxxxxxxx
+ldur/post/pre    ss111s00 ss0xxxxx xxxxssxx xxxxxxxx
 blr              11010110 00111111 000000xx xxx00000
-ldr/str reg      xx111x00 xx1xxxxx xxxx10xx xxxxxxxx
-logical reg      xxx01010 xxxxxxxx xxxxxxxx xxxxxxxx
-add/sub reg      xxx01011 xx0xxxxx xxxxxxxx xxxxxxxx
-add/sub ext      xxx01011 001xxxxx xxxxxxxx xxxxxxxx
-adc/sbc          xxx11010 000xxxxx 000000xx xxxxxxxx
-ccmp/ccmn        xx111010 010xxxxx xxxxx0xx xxx0xxxx
-csel             xx011010 100xxxxx xxxx0xxx xxxxxxxx
-rbit/clz         x1011010 11000000 000xxxxx xxxxxxxx
-div/shift reg    x0011010 110xxxxx 00xxxxxx xxxxxxxx
-madd/mulh        x0011011 xxxxxxxx xxxxxxxx xxxxxxxx
-fmadd            00011111 0xxxxxxx xxxxxxxx xxxxxxxx
-fp 2 source      00011110 0x1xxxxx xxxx10xx xxxxxxxx
+ldr/str reg      ss111s00 ss1xxxxx ssss10xx xxxxxxxx
+logical reg      sss01010 sssxxxxx xxxxxxxx xxxxxxxx
+add/sub reg      sss01011 ss0xxxxx xxxxxxxx xxxxxxxx
+add/sub ext      sss01011 001xxxxx sssxxxxx xxxxxxxx
+adc/sbc          sss11010 000xxxxx 000000xx xxxxxxxx
+ccmp/ccmn        ss111010 010xxxxx xxxxs0xx xxx0xxxx
+csel             ss011010 100xxxxx xxxx0sxx xxxxxxxx
+rbit/clz         s1011010 11000000 000sssxx xxxxxxxx
+div/shift reg    s0011010 110xxxxx 00ssssxx xxxxxxxx
+madd/mulh        s0011011 sssxxxxx sxxxxxxx xxxxxxxx
+fmadd            00011111 0ssxxxxx sxxxxxxx xxxxxxxx
+fp 2 source      00011110 0s1xxxxx ssss10xx xxxxxxxx
 fnmul            00011110 0x1xxxxx 100010xx xxxxxxxx
-fp 1 source      00011110 0x10xxxx x10000xx xxxxxxxx
-fcmp             00011110 0x1xxxxx 001000xx xxxxx000
-fccmp            00011110 0x1xxxxx xxxx01xx xxxxxxxx
-fcsel            00011110 0x1xxxxx xxxx11xx xxxxxxxx
-fmov imm         00011110 0x1xxxxx xxx10000 000xxxxx
-fcvt[npmz]s      x0011110 0x1xx000 000000xx xxxxxxxx
-fp int           x0011110 0x1xxxxx 000000xx xxxxxxxx
-fp fixed         x0011110 0x00001x xxxxxxxx xxxxxxxx
-fabd             01111110 1x1xxxxx 110101xx xxxxxxxx
-logical vector   0xx01110 xx1xxxxx 000111xx xxxxxxxx
+fp 1 source      00011110 0s10ssss s10000xx xxxxxxxx
+fcmp             00011110 0s1xxxxx 001000xx xxxss000
+fccmp            00011110 0s1xxxxx xxxx01xx xxxsxxxx
+fcsel            00011110 0s1xxxxx xxxx11xx xxxxxxxx
+fmov imm         00011110 0s1xxxxx xxx10000 000xxxxx
+fcvt[npmz]s      s0011110 0s1ss000 000000xx xxxxxxxx
+fp int           s0011110 0s1sssss 000000xx xxxxxxxx
+fp fixed         s0011110 0s00001s xxxxxxxx xxxxxxxx
+fabd             01111110 1s1xxxxx 110101xx xxxxxxxx
+logical vector   0ss01110 ss1xxxxx 000111xx xxxxxxxx
 fneg vector      01101110 11100000 111110xx xxxxxxxx
-movi             0xx01111 00000xxx xxxx01xx xxxxxxxx
+movi             0ss01111 00000xxx ssss01xx xxxxxxxx
 """
 
 
-def forms():
-    for line in FORMS.strip().splitlines():
+# Two binary64 numbers in a vector register. These are not in FORMS, because more rows there would
+# change the random numbers of every later test of `vectors` and `near`.
+PAIRS = """
+fadd/fsub .2d    01001110 s11xxxxx 110101xx xxxxxxxx
+fdiv .2d         01101110 011xxxxx 111111xx xxxxxxxx
+dup .2d          01001110 000s1000 000001xx xxxxxxxx
+"""
+
+
+def select(w):
+    """The case of an instruction: the first form that has it, and its selecting bits."""
+    for line in rows():
         name, bits = line[:17].strip(), line[17:].replace(" ", "")
+        if all(b in "sx" or int(b) == w >> 31 - k & 1 for k, b in enumerate(bits)):
+            return name, "".join(
+                str(w >> 31 - k & 1) if b == "s" else b for k, b in enumerate(bits)
+            )
+    return None
+
+
+def rows():
+    """The lines of both tables."""
+    return [*FORMS.strip().splitlines(), *PAIRS.strip().splitlines()]
+
+
+def forms(text=FORMS):
+    for line in text.strip().splitlines():
+        name, bits = line[:17].strip(), line[17:].replace(" ", "").replace("s", "x")
         assert len(bits) == 32, name
         yield (
             name,
@@ -460,6 +499,40 @@ def write_forms(rng, count):
             print(test(rng, off, w, FREE))
 
 
+def write_cases(rng, count):
+    """`count` tests of random words for each value of the selecting bits. The decoder refuses many."""
+    for line in rows():
+        bits = line[17:].replace(" ", "")
+        for k in range(1 << bits.count("s")):
+            chosen = iter(f"{k:b}".zfill(bits.count("s")))
+            fixed = "".join(next(chosen) if b == "s" else b for b in bits)
+            for _ in range(count):
+                w = int("".join(rng.choice("01") if b == "x" else b for b in fixed), 2)
+                if not loops(w):
+                    off = rng.randrange(1 << 18) * 4 if relative(w) else 0
+                    print(test(rng, off, w, FREE))
+
+
+def missing(path, more):
+    """Print a vector of `more` for each case that `path` lacks, if possible one without a fault."""
+
+    def cases(file):
+        for line in Path(file).read_text().splitlines():
+            if line.startswith("T "):
+                yield select(int(line.split(" ")[2], 16)), line
+
+    have = {case for case, _ in cases(path)}
+    found = {}
+    for case, line in cases(more):
+        if case not in found or found[case].endswith("fault"):
+            found[case] = line
+    new = [found[case] for case in found if case not in have]
+    print(*new, sep="\n")
+    print(
+        f"{len(have | found.keys())} cases, {len(new)} had no vector", file=sys.stderr
+    )
+
+
 def write_vectors(rng, count, path):
     """The tests of tests/isa/apple-micro.vectors."""
     write_forms(rng, count)
@@ -474,6 +547,78 @@ def write_vectors(rng, count, path):
             print(test(rng, off if relative(w) else 0, w, FREE))
 
 
+def write_pairs(rng, count, path):
+    """Tests of PAIRS: `count` for each instruction with random registers and operands of
+    `operands`, and the pairs of numbers below with each register alone, once and twice. The numbers
+    of `tables` are those of the file, so that the output can go there."""
+    for line in Path(path).read_text().splitlines():
+        if line[0] in "GF":
+            print(line)
+    neg, inf, one, two = 1 << 63, 0x7FF << 52, 0x3FF << 52, 1 << 62
+    quiet, signal, big, half = inf | 1 << 51 | 5, inf | 7, inf - 1, 0x3CA << 52
+    pairs = [(0, 0), (0, neg), (neg, 0), (neg, neg), (one, one), (one, one | neg)]
+    pairs += [
+        (inf, inf),
+        (inf, inf | neg),
+        (inf | neg, inf),
+        (0, inf),
+        (inf, 0),
+        (one, 0),
+    ]
+    pairs += [
+        (one | neg, 0),
+        (big, big),
+        (big | neg, big),
+        (1, 1),
+        (1, 1 | neg),
+        (1, two),
+    ]
+    pairs += [
+        (3, two),
+        (5, two),
+        (big, 1),
+        (one, half),
+        (one + 1, half),
+        (one, half + 1),
+    ]
+    pairs += [(1 << 52, (1 << 52) - 1), (one, 0x4008 << 48), (0x4008 << 48, two)]
+    pairs += [
+        (quiet, one),
+        (one, quiet),
+        (quiet | neg, one),
+        (one, quiet | neg),
+        (signal, one),
+    ]
+    pairs += [(one, signal), (quiet, signal | neg), (signal, quiet), (quiet, quiet ^ 9)]
+    pairs += [(quiet, inf), (inf, quiet), (0, quiet), (signal | neg, signal)]
+
+    def write(w, d, n, m, low, high, mode):
+        sets = {32 + 2 * n: low[0], 33 + 2 * n: high[0]}
+        if m is not None:
+            sets |= {32 + 2 * m: low[1], 33 + 2 * m: high[1]}
+        w |= d | n << 5 | (m or 0) << 16
+        line = f"T 0 {w:08x} {rng.getrandbits(32):x} {mode:x} {rng.getrandbits(4):x}"
+        print(line + "".join(f" {r}={v:x}" for r, v in sorted(sets.items())))
+
+    for word in (0x4E60D400, 0x4EE0D400, 0x6E60FC00):
+        for low, high in zip(pairs, rng.sample(pairs, len(pairs)), strict=True):
+            write(word, *rng.sample(range(32), 3), low, high, 0)
+            write(word, *rng.sample(range(32), 3), low, high, rng.choice(FREE))
+        for i in range(count):
+            d, n, m = rng.sample(range(32), 3)
+            d, n, m = [(d, n, m), (n, n, m), (m, n, m), (d, n, n), (n, n, n)][i % 5]
+            a, b, _ = operands(rng, True)
+            e, f, _ = operands(rng, True)
+            write(word, d, n, m, (a, b), (e, f), rng.choice(FREE))
+    for word in (0x4E080400, 0x4E180400):
+        for i in range(count // 2):
+            d, n = rng.sample(range(32), 2)
+            a, b, _ = operands(rng, True)
+            write(
+                word, n if i % 3 == 0 else d, n, None, (a, 0), (b, 0), rng.choice(FREE)
+            )
+
+
 def write_words(rng, count, paths):
     words = {}
     for path in paths:
@@ -483,6 +628,342 @@ def write_words(rng, count, paths):
     for off, w in sorted(words, key=lambda x: (x[1], x[0])):
         for _ in range(count):
             print(test(rng, off, w, FREE))
+
+
+def second(w, b):
+    """The second operand of an addition or a logical instruction whose register has the value `b`."""
+    if w >> 24 & 31 == 11 and w >> 21 & 1:  # extended
+        option, k = w >> 13 & 7, w >> 10 & 7
+        low = b & (1 << (8 << (option & 3))) - 1
+        return (signed(low, 8 << (option & 3)) if option & 4 else low) << k
+    if w >> 24 & 31 in (10, 11):  # shifted
+        bits, k = 64 if w >> 31 else 32, w >> 10 & 63
+        b &= (1 << bits) - 1
+        ror = b >> k % bits | b << bits - k % bits
+        return (b << k, b >> k, signed(b, bits) >> k, ror)[w >> 22 & 3]
+    return b
+
+
+def holds(c, nzcv):
+    """Whether the condition `c` holds for these flags."""
+    n, z, carry, v = (nzcv >> k & 1 for k in (3, 2, 1, 0))
+    now = (z, carry, n, v, carry & 1 - z, n == v, n == v and not z, 1)[c >> 1]
+    return bool(now) != (c & 1 and c != 15)
+
+
+def twice(rng, w):
+    """A register that is the base and also the index of a load or a store, so that the address is in
+    the test memory."""
+    option = w >> 13 & 7
+    size = 4 if w >> 26 & 1 and w >> 23 & 1 else w >> 30
+    k = size if w >> 12 & 1 else 0
+    at = DATA + rng.randrange(0, 512 - (1 << size) + 1, 2)
+    bits = 64 if option & 1 else 32
+    # x + (x << k) = at in the low bits. The high ones then follow from the extension.
+    x = (
+        at * pow(1 + (1 << k), -1, 1 << bits)
+        if k
+        else at // 2 + rng.choice([0, 1 << bits - 1])
+    )
+    x &= (1 << bits) - 1
+    index = signed(x, bits) if option & 4 else x
+    return x + (at - x - (index << k) if bits == 32 else 0) & M64
+
+
+def hard(rng, off, w):
+    """A test at an edge of the instruction `w`: operands that are equal or opposite, or one step from
+    a carry or an overflow, a condition that holds, and addresses that `test` seldom gives."""
+    group = w >> 25 & 15
+    rn, rm = w >> 5 & 31, w >> 16 & 31
+    line = test(rng, off, w, FREE)
+    if group & 5 == 4:
+        sets = dict(x.split("=") for x in line.split(" ")[6:])
+        register = w >> 28 & 3 == 3 and w >> 24 & 1 == 0 and w >> 21 & 1
+        if register and w >> 10 & 3 == 2 and rn == rm != 31:
+            sets[str(rn)] = f"{twice(rng, w):x}"
+        elif rn == 31 and "31" in sets and rng.random() < 0.3:
+            sets["31"] = (
+                f"{int(sets['31'], 16) // 16 * 16 + rng.choice([1, 2, 4, 8]):x}"
+            )
+        line = " ".join(line.split(" ")[:6])
+        return line + "".join(f" {r}={v}" for r, v in sets.items())
+    if group & 14 == 10 or rng.random() < 0.25:
+        return line
+    if group & 7 == 7:
+        double = w >> 22 & 1
+        x = rng.choice(EDGE64 if double else EDGE32)
+        sign = 1 << (63 if double else 31)
+        y = rng.choice([x, x ^ sign, x + 1, max(x - 1, 0), rng.choice([0, sign]), x])
+        sets = {32 + 2 * rn: x, 32 + 2 * rm: y}
+    else:
+        top = 1 << (63 if w >> 31 else 31)
+        b = rng.choice([rng.getrandbits(64), rng.choice(WORDS), rng.randrange(70)])
+        number = w >> 24 & 31 == 17 or w >> 21 & 0xFF == 0xD2 and w >> 11 & 1
+        if w >> 24 & 31 == 17:
+            b = (w >> 10 & 0xFFF) << 12 * (w >> 22 & 1)
+        elif number:
+            b = rm
+        edges = [0, 1, -1, top, top - 1, top + 1, -2]
+        if rn in (31, rm) and not number and rng.random() < 0.7:
+            # Only one operand is free.
+            b = rng.choice(edges) & M64
+        register = b
+        b = 0 if rm == 31 and not number else second(w, b)
+        a = rng.choice(
+            [b, ~b, -b, b + 1, b - 1, top + b, top - b, top - 1 - b, 0, -1, top]
+        )
+        if top >> 31 == 1:
+            a = a & 0xFFFFFFFF | rng.choice([0, rng.getrandbits(32)]) << 32
+        sets = {rn: a & M64} if number else {rm: register, rn: a & M64}
+    head = line.split(" ")[:6]
+    # A conditional comparison or selection seldom shows much if its condition is wrong.
+    condition = w >> 21 & 0xFF in (0xD2, 0xD4)
+    condition = condition or group & 7 == 7 and w >> 10 & 3 in (1, 3)
+    if condition and rng.random() < 0.8:
+        flags = [f for f in range(16) if holds(w >> 12 & 15, f)]
+        head[5] = f"{rng.choice(flags):x}"
+    return " ".join(head) + "".join(f" {r}={v:x}" for r, v in sorted(sets.items()))
+
+
+def write_hard(rng, count, path):
+    """`count` tests at the edges for each different word of a file with vectors. The numbers of
+    `tables` are those of the file, so that the output can go there."""
+    words = {}
+    for line in Path(path).read_text().splitlines():
+        if line[0] in "GF":
+            print(line)
+        elif line[0] == "T":
+            words.setdefault(tuple(int(x, 16) for x in line.split(" ")[1:3]))
+    for off, w in words:
+        for _ in range(count):
+            print(hard(rng, off, w))
+
+
+def edge(rng, size, w, sets, nzcv):
+    # The upper half of a register is no part of a 32-bit operand.
+    upper = rng.getrandbits(32) << 32 if size == 32 else 0
+    text = "".join(f" {r}={v | upper:x}" for r, v in sorted(sets.items()))
+    return f"T 0 {w:08x} {rng.getrandbits(32):x} 0 {nzcv:x}{text}"
+
+
+def edges(rng):
+    """Tests that random operands do not reach: UDIV by zero and at the limits, and ADCS and SBCS where
+    only the carry in makes the carry out or the overflow."""
+    free = [r for r in range(31) if r != 18]  # macOS clears X18.
+    for size in (32, 64):
+        ones, top = (1 << size) - 1, 1 << (size - 1)
+        sf = size // 64 << 31
+
+        udiv = sf | 0x1AC00800
+        numbers = [0, 1, 5, top - 1, top, ones - 1, ones]
+        for a in numbers:
+            for b in [0, 0, *rng.sample(numbers[1:], 2)]:
+                d, n, m = rng.sample(free, 3)
+                w = udiv | m << 16 | n << 5 | d
+                yield edge(rng, size, w, {n: a, m: b}, rng.getrandbits(4))
+        for a in (0, 5, ones):
+            d, n = rng.sample(free, 2)
+            for m, k in ((31, n), (n, 31), (n, n)):  # XZR as divisor and as dividend.
+                yield edge(rng, size, udiv | m << 16 | k << 5 | d, {n: a}, 0)
+        for subtract in (0, 1):
+            for a, b in (
+                (ones, 0),
+                (0, ones),
+                (top, top - 1),
+                (top - 1, 0),
+                (0, 0),
+                (5, ones - 5),
+            ):
+                for carry in (0, 2):
+                    d, n, m = rng.sample(free, 3)
+                    w = sf | subtract << 30 | 0x3A000000 | m << 16 | n << 5 | d
+                    yield edge(
+                        rng, size, w, {n: a, m: b ^ (ones if subtract else 0)}, carry
+                    )
+
+
+def more_edges(rng):
+    """Tests from changed rules that no vector noticed: signs, zeros, NaNs, limits and ties."""
+    free = [r for r in range(30) if r != 18]
+
+    def line(w, **sets):
+        """`w` without its registers, and values for d, n, m and a. A name with f is a V register."""
+        nzcv, upper = sets.pop("nzcv", 0), sets.pop("upper", 0)
+        used = dict(zip("dnma", rng.sample(free, 4), strict=True))
+        for name, shift in zip("dnma", (0, 5, 16, 10), strict=True):
+            if name in sets or "f" + name in sets or name == "d":
+                w |= used[name] << shift if w >> shift & 31 != 31 else 0
+        state = {}
+        for name, v in sets.items():
+            low = rng.getrandbits(64 - upper) << upper if upper else 0
+            r = 32 + 2 * used[name[1]] if name[0] == "f" else used[name]
+            state[r] = v & M64 >> (64 - upper if upper else 0) | low
+        text = "".join(f" {r}={v:x}" for r, v in sorted(state.items()))
+        return f"T 0 {w:08x} {rng.getrandbits(32):x} 0 {nzcv:x}{text}"
+
+    for size in (32, 64):
+        top, ones, sf = 1 << size - 1, (1 << size) - 1, size // 64 << 31
+        u = {"upper": 32} if size == 32 else {}
+        # Bit fields where the last bit is the sign, and where it is not.
+        fields = [(0, 7), (0, 15), (3, 9), (9, 9), (5, size - 1), (size - 4, 6)]
+        fields += [(0, 31), (31, 31)] if size == 64 else [(0, 30)]
+        for op, (immr, imms) in itertools.product((0, 1, 2), fields):
+            w = sf | 0x13000000 | op << 29 | size // 64 << 22 | immr << 16 | imms << 10
+            for a in (1 << imms, ones ^ 1 << imms, ones):
+                yield line(w, n=a, d=5, **u)
+        for op, count in itertools.product(range(4), (0, 1, 31, 32, 33, 63, 64)):
+            for a in (top | 5, top - 2):
+                yield line(sf | 0x1AC02000 | op << 10, n=a, m=count, **u)
+        for op, b in itertools.product(
+            (0, 0x400, 1 << 30, 1 << 30 | 0x400), (ones, 0, 1, top)
+        ):
+            for nzcv in (0, 4):  # EQ
+                yield line(sf | 0x1A800000 | op, n=7, m=b, nzcv=nzcv, **u)
+    for op, a, b in itertools.product(
+        (0x9B407C00, 0x9BC07C00), (-1, 5, 1 << 63), (-1, 7, 1 << 63)
+    ):
+        yield line(op, n=a, m=b)
+    # AND, ORR and EOR of a number can write SP. A move of 64 bits of V clears the upper half.
+    for w in (0x927CEC1F, 0x121C6C1F, 0xB27C001F, 0xD27C001F):
+        yield line(w, n=0x210000004321)
+    for q in (0, 1):
+        n, d = rng.sample(free, 2)
+        halves = f"{32 + 2 * n}={5 << 40:x} {33 + 2 * n}={7 << 40:x}"
+        yield f"T 0 {q << 30 | 0x0EA01C00 | n << 16 | n << 5 | d:08x} 77 0 0 {halves}"
+    # A register as offset: below zero as a word, with another upper half.
+    for v, size, load, option, scaled in itertools.product(
+        (0, 1), range(4), (0, 1), (2, 3, 6, 7), (0, 1)
+    ):
+        if v and size < 2:
+            continue
+        n, m, t = rng.sample(free, 3)
+        index = rng.getrandbits(32) << 32 | 0xFFFFFFF8
+        offset = {2: index & 0xFFFFFFFF, 6: -8}.get(option, index) << size * scaled
+        base = DATA + 0x80 - offset & M64
+        w = size << 30 | v << 26 | 0x38200800 | load << 22 | option << 13 | scaled << 12
+        w |= m << 16 | n << 5 | t
+        sets = sorted({n: base, m: index}.items())
+        text = "".join(f" {r}={x:x}" for r, x in sets)
+        yield f"T 0 {w:08x} {rng.getrandbits(32):x} 0 0{text}"
+    # SP as the base, at a multiple of 16 and not.
+    for w in (
+        0xF9400000,
+        0xF8408000,
+        0xF8408400,
+        0xF8408C00,
+        0xF8606800,
+        0x39400000,
+        0xBD400000,
+    ):
+        for load, sp in itertools.product((0, 1), (0x40, 0x48, 0x41)):
+            m, t = rng.sample(free, 2)
+            word = w & ~(1 << 22) | load << 22 | 31 << 5 | t
+            index = f" {m}=8" if w == 0xF8606800 else ""
+            word |= m << 16 if index else 0
+            yield f"T 0 {word:08x} {rng.getrandbits(32):x} 0 0{index} 31={DATA + sp:x}"
+
+    for double in (0, 1):
+        kind, p, bits = double << 22, 53 if double else 24, 64 if double else 32
+        num = b64 if double else b32
+        neg, inf = 1 << bits - 1, (1 << bits - p) - 1 << p - 1
+        one, half, quiet = num(1.0), num(0.5), inf | 1 << p - 2
+        u = {} if double else {"upper": 32}
+        nans = [(quiet | 5, one), (one, quiet | 5), (inf | 5, one), (one, inf | 5)]
+        nans += [(quiet | 5, quiet | 9), (inf | 5, inf | 9), (quiet | 5, inf | 9)]
+        zeros = [(0, 0), (0, neg), (neg, 0), (neg, neg), (one, one), (one, one | neg)]
+        for op, (x, y) in itertools.product(
+            (0, 1, 2, 3, 8), [*nans, *zeros, (0, one | neg)]
+        ):
+            yield line(0x1E200800 | kind | op << 12, fn=x, fm=y, **u)
+        for x, y in [*nans, *zeros]:
+            yield line(0x7EA0D400 | kind, fn=x, fm=y, **u)
+        order = [
+            *nans,
+            *zeros,
+            (inf, inf),
+            (neg | 1, 0),
+            (one, num(2.0)),
+            (num(2.0), one),
+        ]
+        for (x, y), signal in itertools.product(order, (0, 0x10)):
+            for w, v in ((0x1E202000, {"fm": y}), (0x1E202008, {})):
+                n, m = rng.sample(free, 2)
+                sets = {32 + 2 * n: x, **({32 + 2 * m: y} if v else {})}
+                high = 0 if double else rng.getrandbits(32) << 32
+                text = "".join(f" {r}={k | high:x}" for r, k in sorted(sets.items()))
+                word = w | kind | signal | n << 5 | (m << 16 if v else 0)
+                yield f"T 0 {word:08x} {rng.getrandbits(32):x} 0 5{text}"
+        numbers = [
+            0.0,
+            0.25,
+            0.5,
+            0.75,
+            1.0,
+            1.5,
+            2.5,
+            3.5,
+            2.0**31 - 0.5,
+            2.0**31,
+            2.0**32,
+        ]
+        numbers += [2.0**31 + 0.5, 2.0**63, 2.0**64, 2.0 ** (p - 2) + 0.5]
+        xs = [num(x) | sign for x in numbers for sign in (0, neg)]
+        xs += [
+            num(2.0**63) - 1,
+            num(2.0**31) - 1,
+            inf,
+            inf | neg,
+            inf - 1,
+            quiet | 5,
+            inf | 5,
+            1,
+        ]
+        xs += [quiet | neg | 5, neg | 1]
+        for x in xs:
+            for op in (0, 1, 2, 3, 4 + (not double), 8, 9, 10, 11, 14, 15):
+                yield line(0x1E204000 | kind | op << 15, fn=x, **u)
+            for sf, mode in itertools.product((0, 1), range(4)):
+                yield line(sf << 31 | 0x1E200000 | kind | mode << 19, fn=x, **u)
+        # One rounding against two, and the sign of an exact zero.
+        k = (p + 1) // 2 - 2
+        up, down = one + (1 << k), one - (1 << k + 1)
+        fused = [
+            (up, down, one),
+            (up, down, one | neg),
+            (up, up, one),
+            (up, up, one | neg),
+        ]
+        fused += [
+            (up, down, 0),
+            (0, one, neg),
+            (0, one, 0),
+            (neg, one, neg),
+            (neg, one, 0),
+        ]
+        fused += [(1, half, 0), (one, one, one), (one, one, one | neg), (0, inf, one)]
+        fused += [
+            (0, inf, quiet | 5),
+            (quiet | 5, quiet | 9, one),
+            (one, one, quiet | 5),
+        ]
+        for o1, o0, (x, y, z) in itertools.product((0, 1), (0, 1), fused):
+            yield line(0x1F000000 | kind | o1 << 21 | o0 << 15, fn=x, fm=y, fa=z, **u)
+        # Integers next to the middle of two numbers, also after a rounding to binary64.
+        for sf, unsigned in itertools.product((0, 1), (0, 1)):
+            for a in (
+                0,
+                1,
+                -1,
+                1 << 31,
+                1 << 63,
+                (1 << 63) - 1,
+                (1 << 54) + (1 << 30) + 1,
+                (1 << 62) + (1 << 38) + 1,
+                (1 << 62) + (1 << 38),
+                (1 << 53) + 1,
+                (1 << 24) + 1,
+            ):
+                yield line(sf << 31 | 0x1E220000 | kind | unsigned << 16, n=a)
 
 
 def write_near(rng, count):
@@ -501,13 +982,14 @@ def write_near(rng, count):
 
 
 def classes(path):
-    count = {name: 0 for name, *_ in forms()}
+    kinds = [*forms(), *forms(PAIRS)]
+    count = {name: 0 for name, *_ in kinds}
     other = 0
     for line in Path(path).read_text().splitlines():
         if line[0] == "T":
             w = int(line.split(" ")[2], 16)
             names = [
-                name for name, value, free in forms() if w & ~free & 0xFFFFFFFF == value
+                name for name, value, free in kinds if w & ~free & 0xFFFFFFFF == value
             ]
             other += not names
             for name in names:
@@ -743,7 +1225,7 @@ def compare(dis, sets):
 
 
 def mutate(kind, path):
-    """The vectors with one bit changed in a result or in an instruction, amid the file."""
+    """The vectors with one bit changed in a result or in an instruction, or without a vector."""
     lines = Path(path).read_text().splitlines()
     tests = [
         i
@@ -751,6 +1233,9 @@ def mutate(kind, path):
         if l[0] == "T" and re.search(r"> \S+ \S+ \d+=", l)
     ]
     i = tests[len(tests) // 2]
+    if kind == "deleted":
+        del lines[i]
+        return "\n".join(lines) + "\n"
     if kind == "result":
         head, value = lines[i].rsplit("=", 1)
         lines[i] = f"{head}={int(value, 16) ^ 1:x}"
@@ -759,6 +1244,21 @@ def mutate(kind, path):
         f[2] = f"{int(f[2], 16) ^ 1:08x}"
         lines[i] = " ".join(f)
     return "\n".join(lines) + "\n"
+
+
+# The flags of CCMP and CCMN, FCCMP, and the additions and subtractions of a number and a register.
+CCMP = "(cond (w.testBit 30) (subFlags x a c) (addFlags x a c (.const 0))))) <|"
+FCCMP = "(floatFlags dbl (vlo n) (vlo m)))) <|\n  -- C7.2, FCSEL"
+IMMEDIATE = (
+    "(cond (w.testBit 30) (subFlags x a b) (addFlags x a b (.const 0)) ++ put d r)"
+)
+SHIFTED = "let f := cond (w.testBit 30) (subFlags x a c) (addFlags x a c (.const 0))"
+
+
+def flag(rule, flags, where, r, wrong):
+    """A wrong rule: another value for the flag `r` after `flags`, for some instructions."""
+    new = f"({flags} ++ cond ({where}) [.set {r} ({wrong})] [])"
+    return rule, rule.replace(flags, new, 1)
 
 
 # name, text of a rule in AsIf/AArch64/Micro.lean, a wrong text
@@ -859,11 +1359,72 @@ RULES = [
         "(zext 32 (gpr true r)) (sext 32 (gpr true r))",
         "(zext 32 (gpr true r)) (gpr true r)",
     ),
+    (
+        "udiv-zero",
+        "(.tr .quot (.const 0) a b)",
+        "(.tr .sel (bi .eq b (.const 0)) (inv x b) (.tr .quot (.const 0) a b))",
+    ),
+    ("smulh", "(op (put d (bi .mulhs a b)))", "(op (put d (bi .mulhu a b)))"),
     ("unsigned", "(cond uns (.u2d w) (.i2d w))", "(.i2d w)"),
     (
         "word-result",
         "def fit (x : Bool) (a : Exp) : Exp := cond x a (zext 32 a)",
         "def fit (x : Bool) (a : Exp) : Exp := cond x a a",
+    ),
+    # Two binary64 numbers in a register.
+    ("fadd-pair", "0x4e60d400) (each .dadd)", "0x4e60d400) (each .dsub)"),
+    ("fsub-pair", "0x4ee0d400) (each .dsub)", "0x4ee0d400) (each .dadd)"),
+    ("fdiv-pair", "0x6e60fc00) (each .ddiv)", "0x6e60fc00) (each .dmul)"),
+    ("pair-low", "(vput d (bi o (vlo n) (vlo m))", "(vput d (bi o (vlo m) (vlo n))"),
+    ("pair-high", "(bi o (vhi n) (vhi m)))", "(bi o (vhi m) (vhi n)))"),
+    ("pair-lane", "(bi o (vhi n) (vhi m)))", "(bi o (vhi n) (vlo m)))"),
+    ("pair-scalar", "(bi o (vhi n) (vhi m)))", "(.const 0))"),
+    (
+        "dup-index",
+        "cond (w.testBit 20) (vhi n) (vlo n)",
+        "cond (w.testBit 20) (vlo n) (vhi n)",
+    ),
+    ("dup-scalar", "op (vput d e e)", "op (vput d e (.const 0))"),
+    ("dup-insert", "op (vput d e e)", "op (vput d e (vhi d))"),
+    # These pass the first 3943 vectors. They need operands next to a carry, to an overflow or to
+    # each other, or two zeros.
+    ("adcs-word-carry-in", "(shr (add (add a b) k) 32))", "(shr (add a b) 32))"),
+    ("csinc-wrap", "| 1 => fit x (add b (.const 1))", "| 1 => add b (.const 1)"),
+    (
+        "ccmp-word-equal",
+        *flag(CCMP, "(subFlags x a c)", "!x && w.testBit 11", 98, "bi .ult c a"),
+    ),
+    ("ccmp-word-overflow", *flag(CCMP, "(subFlags x a c)", "!x", 99, ".const 0")),
+    ("ccmn-overflow", *flag(CCMP, "(addFlags x a c (.const 0))", "x", 99, ".const 0")),
+    ("cmp-equal", *flag(IMMEDIATE, "(subFlags x a b)", "true", 98, "bi .ult b a")),
+    ("cmp-overflow", *flag(IMMEDIATE, "(subFlags x a b)", "x", 99, ".const 0")),
+    (
+        "cmn-overflow",
+        *flag(IMMEDIATE, "(addFlags x a b (.const 0))", "true", 99, ".const 0"),
+    ),
+    (
+        "adds-word-carry",
+        *flag(SHIFTED, "(addFlags x a c (.const 0))", "!x", 98, ".const 0"),
+    ),
+    (
+        "fccmp-zeros",
+        *flag(
+            FCCMP,
+            "(floatFlags dbl (vlo n) (vlo m))",
+            "dbl",
+            97,
+            "bi .eq (vlo n) (vlo m)",
+        ),
+    ),
+    (
+        "fccmp-unordered",
+        *flag(
+            FCCMP,
+            "(floatFlags dbl (vlo n) (vlo m))",
+            "dbl",
+            99,
+            "bi .duno (vlo m) (vlo m)",
+        ),
     ),
 ]
 
@@ -889,8 +1450,32 @@ def rule(name):
     )
 
 
-def plant(path, jobs):
-    """Whether the vectors pass, and find each wrong rule, result and instruction."""
+def pinned(data):
+    """Whether this is the archive, by its hash."""
+    return hashlib.sha256(data).hexdigest() == SHA
+
+
+def pins():
+    """How many answers of `pinned` are wrong: it has to take the archive, and no changed one."""
+    data = ARCHIVE.read_bytes()
+    lines = data.splitlines(keepends=True)
+    missed = not pinned(data)
+    print(f"{'MISSED' if missed else 'ok'} archive: SHA-256 {SHA[:8]}")
+    for name, text in {
+        "without its last vector": lines[:-1],
+        "with a vector twice": [*lines, lines[-1]],
+    }.items():
+        bad = pinned(b"".join(text))
+        missed += bad
+        print(f"{'MISSED' if bad else 'ok'} archive {name}: refused")
+    return missed
+
+
+def plant(path, names, jobs):
+    """Whether the vectors pass, and find each wrong rule, result and instruction, or only the wrong
+    rules with these names. The archive must also have its pinned hash."""
+    if Path(path).resolve() == ARCHIVE.resolve() and pins():
+        return 1
     with tempfile.TemporaryDirectory() as tmp:
 
         def run(name, lean, vectors):
@@ -911,16 +1496,19 @@ def plant(path, jobs):
 
         vectors, right = Path(path).read_text(), rule("none")
         work = [("none", right, vectors)]
-        work += [(f"vector-{k}", right, mutate(k, path)) for k in ("result", "word")]
+        work += [
+            (f"vector-{k}", right, mutate(k, path))
+            for k in ("result", "word", "deleted")
+        ]
         work += [(name, rule(name), vectors) for name, *_ in RULES]
+        if names:
+            work = [w for w in work if w[0] in names]
         missed = 0
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             for name, count, code, out in pool.map(lambda w: run(*w), work):
-                good = (
-                    count == 0 and code == 0
-                    if name == "none"
-                    else bool(count) and code == 1
-                )
+                # Without a vector no result differs, but the number in the file is wrong.
+                good = code == (name != "none") and count is not None
+                good = good and (count == 0) == (name in ("none", "vector-deleted"))
                 missed += not good
                 print(
                     f"{'ok' if good else 'MISSED'} {name}: {count} different",
@@ -928,7 +1516,7 @@ def plant(path, jobs):
                 )
                 if count is None:
                     print(out[-2000:])
-        print(f"{len(work) - 1} planted defects, {missed} missed")
+        print(f"{len(work) - (not names)} planted defects, {missed} missed")
     return missed
 
 
@@ -943,6 +1531,11 @@ def main():
             "words",
             "vectors",
             "near",
+            "hard",
+            "cases",
+            "missing",
+            "edges",
+            "pairs",
             "modes",
             "list",
             "compare",
@@ -957,7 +1550,7 @@ def main():
     a.add_argument("-j", type=int, default=2)
     o = a.parse_args()
     rng = random.Random(o.s)
-    if o.command in ("forms", "words", "vectors", "near", "modes"):
+    if o.command in ("forms", "words", "vectors", "near", "cases", "edges", "modes"):
         print(*tables(rng), sep="\n")
     if o.command == "vectors":
         write_vectors(rng, o.n, *o.files)
@@ -967,6 +1560,16 @@ def main():
         write_words(rng, o.n, o.files)
     elif o.command == "near":
         write_near(rng, o.n)
+    elif o.command == "hard":
+        write_hard(rng, o.n, *o.files)
+    elif o.command == "cases":
+        write_cases(rng, o.n)
+    elif o.command == "missing":
+        missing(*o.files)
+    elif o.command == "edges":
+        print(*edges(rng), *more_edges(rng), sep="\n")
+    elif o.command == "pairs":
+        write_pairs(rng, o.n, *o.files)
     elif o.command == "modes":
         write_modes(rng, o.n)
     elif o.command == "list":
@@ -977,7 +1580,7 @@ def main():
     elif o.command == "classes":
         return 1 if classes(*o.files) else 0
     elif o.command == "plant":
-        return 1 if plant(*o.files, o.j) else 0
+        return 1 if plant(o.files[0], o.files[1:], o.j) else 0
     else:
         print(rule(*o.files))
     return 0

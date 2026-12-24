@@ -10,6 +10,17 @@ changed. A defect counts as found only if the first error is in the proof of the
 which is the one about the changed rule. An error in the changed file itself does not count, because
 then no proof has seen the rule.
 
+The first error also decides what the failure is worth:
+
+    found     the proof does not go through with the changed rule
+    mentions  the proof names a constant, a field or a case that is gone with the change. The rule
+              is needed as it is, but nobody should count this as a wrong rule that was refused
+    limit     Lean gave up at a limit of steps, depth, memory or the size of a number. This says
+              nothing about the rule. It is not found, and the status is 1
+
+Before the defects the script runs a made-up case: a true theorem whose proof gets no recursion
+depth. It has to end as `limit`, and without that rule it would have counted as found.
+
 This shows that the proofs need the rules as they are. That a changed rule is wrong is the reason
 given with it, which nothing checks.
 """
@@ -20,9 +31,12 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
+
+from bytes import GIVEN_UP
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILT = ROOT / ".lake/build/lib/lean"
@@ -44,6 +58,11 @@ CORE = [
     "Segment",
 ]
 ERROR = re.compile(r"^\S+\.lean:\d+:\d+: error.*(?:\n(?!\S+\.lean:).*)*", re.MULTILINE)
+
+MENTIONS = re.compile(
+    r"unknown (?:constant|identifier)|invalid field|invalid projection|missing cases",
+    re.IGNORECASE,
+)
 
 
 class Defect(NamedTuple):
@@ -287,6 +306,30 @@ DEFECTS = [
         "Nat.beq ((C.mod + o + 8) % (m+1)) 0",
         "Sound/Run:aligned_sound",
         "the address is 8 off",
+    ),
+    Defect(
+        "or-of-set-bit",
+        "Sym",
+        "Nat.beq (Nat.land ((C.mod + o) % 16) n) 0",
+        "Nat.ble (Nat.land ((C.mod + o) % 16) n) 15",
+        "Sound/Run:clear_sound",
+        "a bit that is set in both numbers is set in `or`, and a sum carries it",
+    ),
+    Defect(
+        "or-forgets-the-start",
+        "Sym",
+        "Nat.beq (Nat.land ((C.mod + o) % 16) n) 0",
+        "Nat.beq (Nat.land (o % 16) n) 0",
+        "Sound/Run:clear_sound",
+        "on x86-64 the first stack pointer is 8 more than a multiple of 16",
+    ),
+    Defect(
+        "or-above-alignment",
+        "Sym",
+        "Nat.blt n 16 &&",
+        "Nat.blt n 32 &&",
+        "Sound/Run:clear_sound",
+        "bit 4 of the stack pointer is not known",
     ),
     Defect(
         "low-half-of-double",
@@ -706,6 +749,16 @@ DEFECTS = [
     ),
 ]
 
+# No defect: the rule and the theorem stay as they are, and the proof cannot be finished.
+MADE_UP = Defect(
+    "made-up-limit",
+    "Sound/Value",
+    "theorem foldTr_sound {o : Tr}",
+    "set_option maxRecDepth 20 in\ntheorem foldTr_sound {o : Tr}",
+    "Sound/Value:foldTr_sound",
+    "Lean gives up, although the theorem is true",
+)
+
 
 def needed():
     """The built modules that the core imports, without the core."""
@@ -769,8 +822,21 @@ def run(defect):
                 names = re.findall(
                     r"^(?:theorem|def|structure|inductive) (\S+)", above, re.MULTILINE
                 )
-                return f"{f}:{names[-1]}", errors[0].splitlines()[0][:150]
+                return f"{f}:{names[-1]}", errors[0]
         return None, "accepted"
+
+
+def judge(defect, where, message):
+    """`found`, `mentions`, `limit`, or `unexpected` for an error in another place or none."""
+    if where and GIVEN_UP.search(message):
+        return "limit"
+    if where != defect.found:
+        return "unexpected"
+    return "mentions" if MENTIONS.search(message) else "found"
+
+
+def brief(message):
+    return message.splitlines()[0][:150]
 
 
 def main():
@@ -789,17 +855,28 @@ def main():
     chosen = [d for d in DEFECTS if not args.names or d.name in args.names]
     where, message = run(None)
     if where:
-        sys.exit(f"the unchanged core fails: {where}: {message}")
+        sys.exit(f"the unchanged core fails: {where}: {brief(message)}")
     print("unchanged: accepted", flush=True)
-    bad = 0
+    where, message = run(MADE_UP)
+    word = judge(MADE_UP, where, message)
+    print(f"{MADE_UP.name}: {word}: {where}: {brief(message)}", flush=True)
+    if word != "limit" or where != MADE_UP.found:
+        sys.exit(
+            "the made-up case has to reach a limit of Lean in the proof named with it"
+        )
+    count = Counter()
     with ThreadPoolExecutor(args.jobs) as pool:
         for d, (where, message) in zip(chosen, pool.map(run, chosen)):
-            good = where == d.found
-            bad += not good
-            note = "" if good else f"UNEXPECTED, not {d.found}: "
-            print(f"{d.name}: {note}{where}: {message}", flush=True)
-    print(f"{len(chosen) - bad} of {len(chosen)} defects found where expected")
-    return 1 if bad else 0
+            word = judge(d, where, message)
+            count[word] += 1
+            note = f", not {d.found}" if word == "unexpected" else ""
+            print(f"{d.name}: {word}{note}: {where}: {brief(message)}", flush=True)
+    print(
+        f"{len(chosen)} defects: {count['found']} found, {count['mentions']} where the proof only "
+        f"names something that is gone, {count['limit']} at a limit of Lean, "
+        f"{count['unexpected']} unexpected"
+    )
+    return 1 if count["limit"] or count["unexpected"] else 0
 
 
 if __name__ == "__main__":
