@@ -43,6 +43,7 @@ import AsIfReal.Math64.Log
 import AsIfReal.Math64.Log10
 import AsIfReal.Math64.Log2
 import AsIfReal.Math64.LogCore
+import AsIfReal.Math64.LogDd
 import AsIfReal.Math64.LogRound
 import AsIfReal.Math64.LogSum
 import AsIfReal.Math64.LogTable
