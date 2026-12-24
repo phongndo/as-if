@@ -21,7 +21,8 @@ noncomputable def cut (f : Format) (i : ℕ) : ℝ := (value f.n i + value f.n (
 
 /-- **IEEE-754 rounding to nearest, ties to even**, for a real `v ≥ 0` and a code `m` without a
 sign bit. A code `i` is below the result when `v` is above the midpoint that follows `i`, or equal
-to it when `i` is odd. `f.inf` is infinity. -/
+to it when `i` is odd. `f.inf` is infinity. Every `v < 0` gives the code 0, so a statement with
+`Nearest` alone should be about a number from 0 on. -/
 def Nearest (f : Format) (v : ℝ) (m : ℕ) : Prop := m ≤ f.inf ∧
   ∀ i < f.inf, i < m ↔ cut f i < v ∨ (cut f i = v ∧ i % 2 = 1)
 
@@ -172,7 +173,7 @@ theorem nearest_round (f : Format) {d : ℕ} (hd : 0 < d) (z : ℕ) :
     rw [Nat.mul_comm 2 z, ← Nat.cast_inj (R := ℝ)]; push_cast; rfl
   rw [a, b]
 
-/-- Every nonnegative real number has a rounding. -/
+/-- Every real number has a rounding. Below 0 it is the code 0, which means nothing. -/
 theorem exists_nearest (f : Format) (v : ℝ) : ∃ m, Nearest f v m := by
   classical
   let p (m : ℕ) : Prop := m = f.inf ∨ ¬(cut f m < v ∨ (cut f m = v ∧ m % 2 = 1))

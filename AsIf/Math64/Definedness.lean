@@ -13,9 +13,11 @@ execute, for every argument.
 the definitions in `Source`, and says which operations it knows. That its list is complete is not a
 theorem. The program must round to nearest, as everywhere here.
 
-The compiler must follow Annex F of C11 (IEC 60559) for a `double` outside the range of `float` and
-for a quotient by the floating-point number 0. C11 leaves both undefined without that annex. `fmaf`
-and `hypotf` execute no other operation that needs a condition, so theirs is `true`.
+The compiler must follow Annex F of C11 (IEC 60559). Without that annex C11 leaves undefined a
+conversion of a `double` outside the range of `float`, a quotient by the floating-point number 0, and
+results that are no number: 0/0, inf - inf, 0 * inf and operations on a NaN. The conditions do not
+name these operations. `fmaf` and `hypotf` execute no others that need a condition, so theirs is
+`true`.
 -/
 
 namespace AsIf.Math64
