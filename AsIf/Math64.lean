@@ -13,6 +13,7 @@ import AsIf.Math64.DefinedAcosh
 import AsIf.Math64.DefinedArcCore
 import AsIf.Math64.DefinedAsinh
 import AsIf.Math64.DefinedAtan2f
+import AsIf.Math64.DefinedAtanCore
 import AsIf.Math64.DefinedAtanh
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma
