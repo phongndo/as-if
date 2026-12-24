@@ -14,7 +14,7 @@ portable-proof: proof proof-coverage portable-objects x86-text row-text \
 
 portable-kernels: ir smoke objects cpu shader lowering artifacts cpu-all gpu-soft exhaustive \
     $(LLVM_IR_CHECKS) $(LLVM_NATIVE_SAMPLES) multiarch-codegen up-inverse-ir \
-    math-contracts llvm-lowering bf16-freeze hypot-preimages hypot-midpoint-scalar residual3 norm3-scalar q4-limits shifted test-discover \
+    math-contracts llvm-lowering bf16-freeze aarch64-fnmadd hypot-preimages hypot-midpoint-scalar residual3 norm3-scalar q4-limits shifted test-discover \
     gpu-hypot-soft gpu-cbrt-soft gpu-explog-soft llm-spirv-strict gpu-llm-soft gpu-rmsnorm-soft \
     gpu-quantdot-soft gpu-transformer-soft gpu-model-controls gpu-autoreg-soft vulkan-sync vulkan-queue \
     cuda-ptx-check tpu-dryrun colab-check rsqrt-cr-scalar direct-correction direct-mpfr direct-seeds rsqrt-split math-core-cr image64-x86 scale-down llm-pool \

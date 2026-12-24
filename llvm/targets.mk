@@ -612,3 +612,9 @@ bf16-freeze: | build
 ifeq ($(shell uname -sm),Linux x86_64)
 check: bf16-freeze
 endif
+
+# The other known defect: -fma(a, b, c) becomes FNMADD on AArch64, which gives +0 for -0.
+.PHONY: aarch64-fnmadd
+aarch64-fnmadd: | build
+	python3 -B tests/llvm/upstream/aarch64_fnmadd.py
+check: aarch64-fnmadd
