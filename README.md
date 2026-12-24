@@ -2,10 +2,10 @@
 
 **How much faster can a program run and still give exactly the same answer?**
 
-as-if studies fast floating-point code that keeps every bit a caller can
-observe. Each study pairs a faster algorithm with a stated contract, a
-Lean proof or an exhaustive test, a check of the compiled instructions, and
-measurements against the code it would replace.
+as-if studies which floating-point optimizations preserve the bits a caller
+can observe. We use Lean proofs, exhaustive tests and checks of compiled
+instructions to study correctness. We measure performance separately against
+the code an optimization would replace.
 
 The name comes from the *as-if rule*. A program can change how it computes a
 result as long as it preserves the behavior that matters to the caller.
@@ -18,6 +18,22 @@ result as long as it preserves the behavior that matters to the caller.
   of additions changes the last bits, and sometimes the decision.
 - [How do you check the code that actually runs?](docs/x86.md) Follow one
   conversion from its specification to the bytes in an executable.
+
+## How to evaluate a finding
+
+The [research guide](docs/README.md) indexes the studies by question.
+For a worked example, start with [rounding a fused multiply-add to
+BF16](docs/bfone.md).
+
+1. Compare the proposed correction with [prior work](docs/claim-register.md#prior-art).
+2. Look up CLM-008a through CLM-008d in the [claim register](docs/claim-register.md#narrow-formats)
+   for the assumptions and commands to check the claims.
+3. Read the [timing study](docs/bfone-results.md) to compare the generated code
+   with the fastest handwritten implementation tested.
+
+For proofs about compiled functions, the [machine-code guide](docs/machine-code.md)
+explains how the proof starts from executable bytes and which parts of the
+instruction model a reviewer still has to trust.
 
 ## What is here
 
