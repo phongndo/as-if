@@ -148,7 +148,7 @@ line at a time**: 0.49 times the speed on 100,000 numbers in one line, 0.75 on 1
 - **Shared memory.** An independent audit found wrong results in the sixth version for an output that overlaps its input in part, or that contains the weights, where today's results are right. The buffer was rounded up to 16 lines, so an input
   line could be overwritten before it was read. The test had missed it, because input and output always had the same steps there. Now such calls read as many lines as SciPy does. The new test finds the error in the sixth version.
 - **A loss that stays.** `uniform_filter1d` of size 3 along the rows of 64 x 64 runs at 0.91 to 0.95 times the speed on that Mac. The [study](../docs/ndimage-lines.md#limits) says why there is no limit for it.
-- **Checks.** All tests ran again on this version, with new planted errors, 29 in all.
+- **Checks.** All tests ran again on this version, with new planted errors, 29 in all. The audit then found that no random filter was longer than 18 weights. A fourth check has up to 61, with a planted error that only it can find.
 
 The screen below is that of the fifth version. Its numbers for the spline filter, `zoom` and `rotate` belong to code that has changed since. For the gaussian and the uniform filter the loops are the same and stand in other functions.
 

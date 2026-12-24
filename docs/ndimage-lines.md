@@ -17,10 +17,25 @@ Three modules ran on an Apple M5: SciPy's 1.18.1 wheel, which Apple's Clang 15.0
 | The patch against the same source without it | 529 | 6,166 |
 | The wheel against the same source, both without the patch | 767 | 6,166 |
 
-The last row is the compiler alone. Every differing call has a filter with more than 8 weights, or with more than 15 if they are symmetric or antisymmetric. That holds for 2,901 of the random calls and 6,210 of those on
-short lines, where the test tries every length from 1 to 9 with 1 to 14 random weights. A Gaussian of sigma 2 has 17. No call up to that limit differed, and none of 24,000 calls with overlapping arrays. The spline and
-uniform filters gave the same bits. Today's own answer depends on the number of weights and the compiler, so none of the three is "the" answer. SciPy's wheel for Linux on Arm, from GCC 14.2.1, has no fused
-instruction in this module. [Findings](#findings) has the details.
+The last row is the compiler alone. The random filters have up to 18 weights, and a Gaussian up to 17 (sigma 2). The test of short lines has up to 14 random weights. Every differing call has a filter with more than 8
+weights, or with more than 15 if they are symmetric or antisymmetric. That holds for 2,901 of the random calls and 6,210 of those on short lines. No call up to that limit differed, and none of 24,000 calls with
+overlapping arrays. The spline and uniform filters gave the same bits.
+
+**Longer filters.** Of 6,000 calls with 8 to 61 weights, 5,042 differ from the wheel. A Gaussian of sigma 3 has 25. Where two modules differ depends on whether a line is in a group of 16 or left over. In arrays of 40
+lines with 1 to 59 weights these lines differed:
+
+| Weights | Patch against the wheel | Patch against the same source without it |
+| --- | --- | --- |
+| Not symmetric, up to 8 | none | none |
+| Not symmetric, from 9 on | only lines left over | only lines in groups |
+| Symmetric or antisymmetric, up to 15 | none | none |
+| Symmetric or antisymmetric, 17 and 19 | only lines left over | only lines in groups |
+| Symmetric or antisymmetric, from 21 on | only lines in groups | only lines in groups |
+
+SciPy looks for symmetry only if the number of weights is odd, as it always is in a Gaussian. All other filters count as not symmetric here.
+
+So today's own answer depends on the number of weights and the compiler, and none of the three is "the" answer. SciPy's wheel for Linux on Arm, from GCC 14.2.1, has no fused instruction in this module.
+[Findings](#findings) has the details.
 
 These functions filter an image along one axis after the other. SciPy copies a line into a buffer of doubles, filters it, copies it back and takes the next one. This has two costs:
 
@@ -115,8 +130,9 @@ result that changes otherwise. This is the reason for the two exceptions under [
 
 **Not proved, only tested:**
 
-- **An output that overlaps its input in part, or contains the weights.** `larger_buffer_differs` shows such an output, where a buffer for more lines gives another result. The patch then takes as many lines as SciPy. The comparison
-  of the addresses is not in the model, and neither is the claim that the same number of lines is enough. The weights are constant there.
+- **An output that overlaps its input in part, or contains the weights.** `larger_buffer_differs` shows such an output, where a buffer for more lines gives another result. The patch then takes as many lines as SciPy, and
+  `same_lines_eq` proves that this is enough if the elements of the output are distinct places. `ranges_apart` proves that the comparison of the addresses misses no shared byte. Only read and tested: that the C code
+  follows these two models, that it gets SciPy's number of lines, and `_same_places`. The integers of the model do not overflow, those of the C code are `npy_intp`.
 - The addresses of the lines in the array, the test for symmetric weights, and the compiled code.
 
 The patch gets the first line that is left over from the function that filters the groups. The model computes it from the number of lines, which is the same number.
@@ -129,10 +145,11 @@ The patch gets the first line that is left over from the function that filters t
   symmetric, antisymmetric and other kernels, NaN, infinities, subnormals, and outputs of any type, also the input itself. The bytes around input and output must stay.
 - **Every short line**: lengths 1 to 9 with sizes 1 to 14, all modes and all origins, 17 lines at a time along both axes. Splines of
   orders 2 to 5 with lengths 1 to 40 and all modes, and with length 1800 and an infinity in the middle. One set of random values each.
+- **Long filters**: 8 to 60 weights, symmetric or antisymmetric with and without a middle weight, or neither, and Gaussians of sigma 2.2 to 7.5, on lines that are shorter and longer than the filter.
 - **Shared memory**: input and output are two views of one array, each with its own steps, directions and start, or the weights are a part of the output. The patch must give today's result, also where that is not the
   result for a copy.
 
-`--defects` plants 29 errors in the C code, one at a time, and each must be found. `--own` runs SciPy's own tests of `ndimage` on the patched
+`--defects` plants 30 errors in the C code, one at a time, and each must be found. `--own` runs SciPy's own tests of `ndimage` on the patched
 module. The same patch applies to SciPy's main branch at `37167666` and is compared with that source as well. The benchmark driver compares every
 output again. These are samples, not a proof for all inputs.
 
@@ -143,9 +160,10 @@ output again. These are samples, not a proof for all inputs.
   A NaN stands in the same places in all three. The tests count such results and require all other bits to be equal.
 - **Fused multiply-add.** AArch64 has an instruction for `a * b + c` that rounds once. SciPy sets `c_std=c17`, and in that mode GCC does not use it: SciPy's 1.18.1 wheel for Linux on Arm has none in
   this module, and its wheels for macOS on Arm have 109. Clang fuses inside an expression in any mode. SciPy's loop over the weights of `correlate1d` is a sum in a fixed order. For the Apple M1 Clang 23 vectorizes
-  it in steps of eight weights, and so does Apple's Clang 21.0.0. In these it multiplies, rounds, and adds one product after the other. Only the weights that are left over take the fused instruction. For a generic AArch64
+  it in steps of eight weights, and so does Apple's Clang 21.0.0. In these it multiplies, rounds, and adds one product after the other. In the wheel, from Apple's Clang 15.0.0, only the two loops for symmetric and
+  antisymmetric weights have such steps, from 21 weights on. Only the weights that are left over take the fused instruction. For a generic AArch64
   processor it takes steps of four. So on a Mac today's own result depends on the number of weights, the compiler and its target. The loop over 16 lines fuses every product.
-  Without the vectorizer, or with `-ffp-contract=off` for both, no element differed in a test of the loops for AArch64 in an emulator, nor with GCC 16 (227,008 elements for each build). `-ffp-contract=off` in
+  Without the vectorizer, or with `-ffp-contract=off` for both, no element differed in a test of the loops for AArch64 in an emulator (Clang 23), nor with GCC 16 (227,008 elements for each build). `-ffp-contract=off` in
   this function would give the Mac the bits of x86-64. That changes today's results as well, so the patch leaves it alone.
 - **An image can be mixed on a Mac.** The lines that do not fill a group of 16 take the old loop. With long filters equal rows of one image can then differ in the last bits.
 - **Integers out of range.** C does not say what a double becomes in an integer type that cannot hold it. Vector code gave other values than the

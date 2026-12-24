@@ -47,6 +47,7 @@ DEFECTS = (
     ("single", "random", FILTERS, "double sum[GROUP_RESULTS];", "float sum[GROUP_RESULTS];"),
     ("middle", "random", FILTERS, "first = symmetric ? 0 : size2;", "first = 0;"),
     ("sign", "random", FILTERS, "iline[step + kk] - iline[kk - step]", "iline[kk - step] - iline[step + kk]"),
+    ("pairs", "long", FILTERS, "CORRELATE_GROUP(-size1, 0, iline[step + kk] + iline[kk - step])", "CORRELATE_GROUP(-Py_MIN(size1, 9), 0, iline[step + kk] + iline[kk - step])"),
     ("rest", "random", FILTERS, "for(; ii < lines; ii++) {", "for(; ii + 1 < lines; ii++) {"),
     ("groups", "random", FILTERS, "for(ii = 0; ii + NI_LINE_GROUP <= lines;", "for(ii = 0; ii + NI_LINE_GROUP < lines;"),
     ("windows", "random", FILTERS, "for(kk = 0; kk + NI_LINE_GROUP <= lines;", "for(kk = 0; kk + NI_LINE_GROUP < lines;"),
@@ -321,6 +322,35 @@ def edges(old, new, seed, _count):
         yield both(ndimage.spline_filter1d, x, order, mode=mode)
 
 
+def long_filters(old, new, seed, count):
+    """Filters of 8 to 61 weights, on lines that are shorter and longer than they are."""
+    for i in range(count // 4):
+        r = np.random.default_rng([seed, i])
+        shape = [int(r.integers(16, 50)), int(r.integers(1, 150))]
+        x = values(r, shape, np.dtype(str(r.choice(["f8", "f4", "u1", "i2"]))))
+        kind = str(r.choice(["even", "odd", "neither", "gaussian_filter"]))
+        mode, cval = str(r.choice(MODES)), float(r.choice([0.0, 1.5]))
+        sigma, half = float(r.uniform(2.2, 7.5)), r.standard_normal(r.integers(4, 30))
+        middle = int(r.integers(3) > 0)  # without one SciPy does not look for symmetry
+        w = {
+            "even": np.r_[half, [1.5] * middle, half[::-1]],
+            "odd": np.r_[half, [0.0] * middle, -half[::-1]],
+        }.get(kind, r.standard_normal(r.integers(9, 61)))
+        axis = int(r.integers(2))
+        x, found = np.asfortranarray(x.T) if axis == 0 else x, []
+        for module in (old, new):
+            use(module)
+            if kind == "gaussian_filter":
+                y = ndimage.gaussian_filter(x, sigma, 0, np.float64, mode, cval)
+            else:
+                y = ndimage.correlate1d(x, w, axis, np.float64, mode, cval)
+            found.append(y)
+        size = 2 * int(4 * sigma + 0.5) + 1 if kind == "gaussian_filter" else len(w)
+        text = f"{kind} {size} weights {x.dtype.str} {x.shape} axis {axis} {mode}"
+        exact = found[0].tobytes() == found[1].tobytes()
+        yield text, one_nan(found[0]) == one_nan(found[1]), exact
+
+
 def one_axis(r, axis):
     size = int(r.integers(1, 8))
     w = r.standard_normal(size)
@@ -401,7 +431,12 @@ def overlap(old, new, seed, count):
         yield text, one_nan(found[0]) == one_nan(found[1]), exact
 
 
-CHECKS = {"random": random_calls, "edges": edges, "overlap": overlap}
+CHECKS = {
+    "random": random_calls,
+    "edges": edges,
+    "long": long_filters,
+    "overlap": overlap,
+}
 
 
 def compare(check, old, new, seed, count):

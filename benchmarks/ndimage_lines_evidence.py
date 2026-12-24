@@ -35,7 +35,12 @@ FILTERS = {
     "Spline, order 3": "spline3",
     "Uniform, size 5": "uniform5",
 }
-PACKAGES = {"numpy": "2.5.5", "scipy": "1.18.1", "scikit-image": "0.26.0"}
+PACKAGES = {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "scikit-image": "0.26.0",
+    "compiler": "gcc (GCC) 14.4.0",
+}
 # scipy/ndimage/_nd_image of that wheel for x86-64 and Python 3.14
 STOCK = "adb8dd67507f4bc775f1ff66b3c2107673967620e36ceb6405612b188b6873ad"
 # The tables of the study: the first column, and the rows with the end of their comparisons

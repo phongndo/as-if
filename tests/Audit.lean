@@ -2572,6 +2572,11 @@ run_cmd do
 #print axioms AsIf.Optimizations.LineBatch.fused_differs
 #print axioms AsIf.Optimizations.LineBatch.other_end_differs
 #print axioms AsIf.Optimizations.LineBatch.larger_buffer_differs
+#print axioms AsIf.Optimizations.LineBatch.same_lines_eq
+#print axioms AsIf.Optimizations.LineBatch.sizes_all
+#print axioms AsIf.Optimizations.LineBatch.step_between
+#print axioms AsIf.Optimizations.LineBatch.grow_covers
+#print axioms AsIf.Optimizations.LineBatch.ranges_apart
 #print axioms AsIf.Optimizations.StableArgsort.fill_eq
 #print axioms AsIf.Optimizations.StableArgsort.pass_perm_filter
 #print axioms AsIf.Optimizations.StableArgsort.in_order

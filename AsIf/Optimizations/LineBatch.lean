@@ -20,9 +20,14 @@ places. They hold for separate arrays and in place (`separate_apart`, `inPlace_a
 `larger_buffer_differs` shows an output that overlaps the input in part, where the old buffer gives
 the right answer and a larger one does not.
 
+For such an output the patch takes as many lines at a time as SciPy, or all lines at once if SciPy does too.
+`same_lines_eq` says that the array then holds the same for any overlap, also if the output contains the
+weights. It needs only the second fact. `ranges_apart` is about the test for it, `_ranges_overlap`: if it says no,
+the arrays share no byte, for any number of axes and steps of either sign or zero.
+
 `correlate`, `uniform` and `spline` show that the three filters are such pairs of programs.
 
-Not covered: the addresses of the lines in the array, two groups that share a buffer (`place` says
+Not covered: the order in which `NI_ITERATOR_NEXT` visits the lines, two groups that share a buffer (`place` says
 only that a group stays in the place of its lines), the test for symmetric weights, which both
 programs share, how the compiler translates a loop, and time.
 -/
@@ -1115,6 +1120,10 @@ structure Apart (M : Arrays S β γ) : Prop where
   cells : ∀ s j i v j' i' v', (j, i) ≠ (j', i') →
     M.put (M.put s j i v) j' i' v' = M.put (M.put s j' i' v') j i v
 
+/-- The second fact alone: the elements of the output are distinct places. -/
+def Distinct (M : Arrays S β γ) : Prop := ∀ s j i v j' i' v', (j, i) ≠ (j', i') →
+  M.put (M.put s j i v) j' i' v' = M.put (M.put s j' i' v') j i v
+
 /-- An output that shares no element with the input `x` -/
 def separate (x : Nat → Nat → β) : Arrays (Nat → Nat → γ) β γ where
   get _ := x
@@ -1266,7 +1275,7 @@ theorem foldl_flatMap (f : σ → τ → σ) (g : Nat → List τ) (l : List Nat
   | cons a l ih => rw [List.flatMap_cons, List.foldl_append, ih]; rfl
 
 /-- Writing a group in any order is writing its lines one after the other. -/
-theorem putGroup_eq (ap : Apart M) {order : List (Nat × Nat)} (once : Once length W order) (s : S) (j : Nat) (o : Mem α) :
+theorem putGroup_eq (cells : Distinct M) {order : List (Nat × Nat)} (once : Once length W order) (s : S) (j : Nat) (o : Mem α) :
     putGroup (W := W) M store order s j o =
       loop (fun kk s => putLine (length := length) M store s (j + kk) (lane W o kk)) W s := by
   have perm : order.Perm (byLine length W) := (List.perm_ext_iff_of_nodup once.nodup (once_byLine _ _).nodup).mpr
@@ -1277,7 +1286,7 @@ theorem putGroup_eq (ap : Apart M) {order : List (Nat × Nat)} (once : Once leng
   · intro x _ y _ s
     by_cases e : x = y
     · rw [e]
-    · refine ap.cells _ _ _ _ _ _ _ fun q => e ?_
+    · refine cells _ _ _ _ _ _ _ fun q => e ?_
       have := Prod.mk.inj q
       exact Prod.ext this.2 (by omega)
 
@@ -1286,7 +1295,8 @@ theorem putLine_congr {o o' : Mem α} (h : ∀ i : Int, 0 ≤ i → i < length �
   loop_congr (fun ii hi s => by rw [h ii (by omega) (by omega)]) s
 
 /-- One turn of the patch writes what a turn of SciPy with as many lines writes. -/
-theorem groupTurn_eq (ap : Apart M) (hl : 0 < length) (junk junk' junk'' : Nat → Mem α) {into from_ : Nat → List (Nat × Nat)}
+theorem groupTurn_eq (cells : Distinct M) (hl : 0 < length) (junk junk' junk'' : Nat → Mem α)
+    {into from_ : Nat → List (Nat × Nat)}
     (once : ∀ j, Once length W (into j)) (once' : ∀ j, Once length W (from_ j)) (s : S) (next lines : Nat) :
     groupTurn M load store mode value K junk junk' into from_ s next lines =
       lineTurn M load store mode value K junk'' s next lines := by
@@ -1294,7 +1304,7 @@ theorem groupTurn_eq (ap : Apart M) (hl : 0 < length) (junk junk' junk'' : Nat �
       (groupOut M load mode value K (junk g) (into (next + g * W)) s (next + g * W)) =
       loop (fun kk s' => putLine (length := length) M store s' (next + (g * W + kk))
         (lineOut M load mode value K (junk'' (g * W + kk)) s (next + (g * W + kk)))) W s' := by
-    rw [putGroup_eq M store ap (once' _)]
+    rw [putGroup_eq M store cells (once' _)]
     refine loop_congr (fun kk hk s' => ?_) s'
     rw [Nat.add_assoc]
     refine putLine_congr M store (fun i h0 h1 => ?_) ..
@@ -1344,7 +1354,7 @@ theorem batch_eq (ap : Apart M) (hl : 0 < length) (lines : Nat) {room room' : Na
   have same : (fun t => groupTurn M load store mode value K (junk t) (junk' t) into from_) =
       fun t => lineTurn M load store mode value K (junk'' t) := by
     funext t s next n
-    exact groupTurn_eq M load store mode value K ap hl _ _ _ once once' s next n
+    exact groupTurn_eq M load store mode value K ap.cells hl _ _ _ once once' s next n
   have one := turns_eq M load store mode value K ap hl junk'' (junk 0 0)
   have left := one (sizes room lines lines) 0 0 s
   have right := one (sizes room' lines lines) 0 0 s
@@ -1353,7 +1363,117 @@ theorem batch_eq (ap : Apart M) (hl : 0 < length) (lines : Nat) {room room' : Na
   rw [same]
   exact left.trans right.symm
 
+/-- **Any overlap.** If both programs take the same numbers of lines, the array holds the same, whatever input or weights
+the output overlaps. `F s` is the filter with the weights that the memory `s` holds: a turn reads them before it writes.
+Only the elements of the output must be distinct places. -/
+theorem same_lines_eq (cells : Distinct M) (hl : 0 < length) (F : S → Pair α W length before after)
+    (junk junk' junk'' : Nat → Nat → Mem α) {into from_ : Nat → List (Nat × Nat)}
+    (once : ∀ j, Once length W (into j)) (once' : ∀ j, Once length W (from_ j)) (counts : List Nat) (t next : Nat) (s : S) :
+    turns (fun t s => groupTurn M load store mode value (F s) (junk t) (junk' t) into from_ s) t counts next s =
+      turns (fun t s => lineTurn M load store mode value (F s) (junk'' t) s) t counts next s := by
+  have same : (fun t s => groupTurn M load store mode value (F s) (junk t) (junk' t) into from_ s) =
+      fun t s => lineTurn M load store mode value (F s) (junk'' t) s := by
+    funext t s next n
+    exact groupTurn_eq M load store mode value (F s) cells hl _ _ _ once once' s next n
+  rw [same]
+
 end
+
+/-- Two buffers that both hold all lines take the same numbers of lines. So the patch may round up then. -/
+theorem sizes_all {lines room room' : Nat} (h : lines ≤ room) (h' : lines ≤ room') :
+    sizes room lines lines = sizes room' lines lines := by
+  cases lines with
+  | zero => rfl
+  | succ n =>
+    have rest : ∀ room fuel, sizes room fuel 0 = [] := fun room fuel => by cases fuel <;> simp [sizes]
+    rw [sizes, sizes, Nat.min_eq_right h, Nat.min_eq_right h', Nat.sub_self, rest, rest]
+
+/-! ## The test for shared memory -/
+
+/-- An array of NumPy: its first byte, the bytes of an element, and the length and the step of each axis -/
+structure View where
+  start : Int
+  itemsize : Nat
+  axes : List (Nat × Int)
+
+/-- An index has a place on each axis. -/
+def Inside : List (Nat × Int) → List Nat → Prop
+  | [], [] => True
+  | (n, _) :: axes, i :: index => i < n ∧ Inside axes index
+  | _, _ => False
+
+/-- The bytes from the start of the array to an element -/
+def offset : List (Nat × Int) → List Nat → Int
+  | (_, step) :: axes, i :: index => i * step + offset axes index
+  | _, _ => 0
+
+/-- The loop over the axes in `_ranges_overlap`: `size` is `stride * (dim - 1)`. -/
+def grow (axes : List (Nat × Int)) (r : Int × Int) : Int × Int :=
+  axes.foldl (fun r a => if a.2 * ((a.1 : Int) - 1) < 0 then (r.1 + a.2 * ((a.1 : Int) - 1), r.2)
+    else (r.1, r.2 + a.2 * ((a.1 : Int) - 1))) r
+
+/-- `low` and `high` of `_ranges_overlap` -/
+def View.range (a : View) : Int × Int := grow a.axes (a.start, a.start + a.itemsize)
+
+/-- `_ranges_overlap` -/
+def rangesOverlap (a b : View) : Bool := decide (a.range.1 < b.range.2 ∧ b.range.1 < a.range.2)
+
+theorem step_between {i n : Nat} (h : i < n) (step : Int) :
+    (step * ((n : Int) - 1) < 0 → step * ((n : Int) - 1) ≤ i * step ∧ i * step ≤ 0) ∧
+      (¬ step * ((n : Int) - 1) < 0 → 0 ≤ i * step ∧ i * step ≤ step * ((n : Int) - 1)) := by
+  have hi : (i : Int) ≤ n - 1 := by omega
+  have h0 : (0 : Int) ≤ i := by omega
+  rw [Int.mul_comm step]
+  constructor
+  · intro neg
+    have hs : step ≤ 0 := by
+      refine Int.not_lt.mp fun pos => absurd neg (Int.not_lt.mpr (Int.mul_nonneg (by omega) (by omega)))
+    exact ⟨Int.mul_le_mul_of_nonpos_right hi hs, Int.mul_nonpos_of_nonneg_of_nonpos h0 hs⟩
+  · intro pos
+    by_cases hs : 0 ≤ step
+    · exact ⟨Int.mul_nonneg h0 hs, Int.mul_le_mul_of_nonneg_right hi hs⟩
+    · have one : (n : Int) - 1 = 0 := by
+        refine Int.le_antisymm (Int.not_lt.mp fun far => pos (Int.mul_neg_of_pos_of_neg far (by omega))) (by omega)
+      have : (i : Int) = 0 := by omega
+      simp [this, one]
+
+theorem grow_covers (axes : List (Nat × Int)) : ∀ (index : List Nat) (low high : Int), Inside axes index →
+    (grow axes (low, high)).1 ≤ low + offset axes index ∧ high + offset axes index ≤ (grow axes (low, high)).2 := by
+  induction axes with
+  | nil => intro index low high h; cases index <;> simp_all [grow, offset, Inside]
+  | cons a axes ih =>
+    obtain ⟨n, step⟩ := a
+    intro index low high h
+    cases index with
+    | nil => exact absurd h (by simp [Inside])
+    | cons i index =>
+      have between := step_between h.1 step
+      rw [grow, List.foldl_cons, offset]
+      dsimp only
+      split
+      · next neg =>
+        have b := between.1 neg
+        have := ih index (low + step * ((n : Int) - 1)) high h.2
+        rw [grow] at this
+        omega
+      · next pos =>
+        have b := between.2 pos
+        have := ih index low (high + step * ((n : Int) - 1)) h.2
+        rw [grow] at this
+        omega
+
+/-- **If `_ranges_overlap` says no, the two arrays share no byte.** -/
+theorem ranges_apart {a b : View} (no : rangesOverlap a b = false) {index index' : List Nat} (h : Inside a.axes index)
+    (h' : Inside b.axes index') {p q : Nat} (hp : p < a.itemsize) (hq : q < b.itemsize) :
+    a.start + offset a.axes index + p ≠ b.start + offset b.axes index' + q := by
+  have ca := grow_covers a.axes index a.start (a.start + a.itemsize) h
+  have cb := grow_covers b.axes index' b.start (b.start + b.itemsize) h'
+  rw [rangesOverlap, decide_eq_false_iff_not, View.range, View.range] at no
+  exact fun e => no (by omega)
+
+/-- Arrays that only touch are apart. The second one runs backwards. -/
+example : rangesOverlap ⟨0, 8, [(4, 8)]⟩ ⟨56, 8, [(4, -8)]⟩ = false ∧
+    rangesOverlap ⟨0, 8, [(4, 8)]⟩ ⟨48, 8, [(4, -8)]⟩ = true := by decide
 
 /-! ## The three filters -/
 

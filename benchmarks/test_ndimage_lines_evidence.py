@@ -247,6 +247,9 @@ class Parts(unittest.TestCase):
         def packages(m):
             m["packages"]["numpy"] = "1.26.3"
 
+        def compiler(m):
+            m["packages"]["compiler"] = "gcc (GCC) 16.1.0"
+
         def wheel(m):
             m["artifacts"]["build/ndimage/nd_image-stock.so"] = "b" * 64
 
@@ -257,6 +260,7 @@ class Parts(unittest.TestCase):
             (module, "not that of the build"),
             (listed, "not those of the build"),
             (packages, "another numpy"),
+            (compiler, "another compiler"),
             (wheel, "not the wheel's module"),
         ):
             self.assertRaisesRegex(ValueError, why, reader.read, spoiled(change), "abc")
