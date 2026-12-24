@@ -294,6 +294,10 @@ so the check makes them again with the final passes:
 
 ## Limits
 
+- **The patch as archived has a bug.** An independent audit found it after the sessions. A stable sort of a single array of at least 2^17 elements, whose comparator compares that array more
+  than once, no longer compiles: XLA stops with `RET_CHECK` in `hlo_computation.cc`. The new code always returns a tuple, and such a sort returns an array. We know no JAX call that makes one, since a second
+  comparison of the same key decides nothing. The repair is to return `results[0]` if the sort has one operand. It is not in the patch here, which stays the one that the sessions ran, and nobody has built it yet. Do not
+  take the part for several keys upstream without it and a test for it.
 - Two types of card, both on Colab: a T4 from 2018 in two sessions, and an L4 in one. Ratios between two sessions on the T4 moved by more than 15%
   in places, so a ratio near 1 on the L4 needs a second session.
 - The limits 2^14, 2^17 and 8 come from the T4. On the L4 no shape between 1 and 8 columns was run.
