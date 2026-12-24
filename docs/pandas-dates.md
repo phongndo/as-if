@@ -1,11 +1,11 @@
 # Dates that are not ISO in pandas
 
-A patch to pandas makes `to_datetime(..., format="%m/%d/%Y %I:%M:%S %p")` and its like 12 to 19 times faster than in pandas 3.1.2, for 100,000 strings that mostly differ. That speed is not new:
+A patch to pandas makes `to_datetime(..., format="%m/%d/%Y %I:%M:%S %p")` and its like 9.5 to 21 times as fast as in pandas 3.1.2, for 20,000 strings that mostly differ, in [two official sessions](#results). That speed is not new:
 `pyarrow.compute.strptime` is as fast or faster on clean columns of digits (24 to 44 ns a string against 34 to 43), though much slower for names of months, and with 365 different strings pandas' own cache comes close.
 What the patch adds is pandas' own answers at that speed, by default and without another library, also for odd strings and for errors. Arrow's differ on 4 of our 22 odd strings.
-It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 12% longer with `errors="coerce"`, because the new loop then never turns itself off. A column of about 100 strings that all need the old way takes up to 6% longer.
-These numbers are from screens on one machine, not from official sessions. They are for a `str` column with pyarrow installed, which pandas keeps in Arrow's form, so that it first has to make Python strings of it.
-An `object` column holds them already and gained 24 to 25 times, with 20,000 strings. Without pyarrow a `str` column holds them too, so there the gain should also be larger; that was not timed.
+It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 11% longer, because the new loop then never turns itself off. In an earlier screen it was 12%. A column of about 100 strings that all need the old way takes up to 7% longer.
+The nanoseconds are from a screen of 100,000 strings, not from the sessions. All these numbers are for a `str` column with pyarrow installed, which pandas keeps in Arrow's form, so that it first has to make Python strings of it.
+An `object` column holds them already and gained 24 to 26 times in the sessions. Without pyarrow a `str` column holds them too, so there the gain should also be larger; that was not timed.
 
 [Patch](../benchmarks/pandas/strptime.patch) ·
 [Tests](../tests/pandas_dates.py) ·
@@ -19,7 +19,36 @@ The patch adds a loop in front of that. It walks through the format and the stri
 that the ISO parser uses. If it cannot read a string completely, the regular expression reads it as before. After 64 such strings in a row it is off for the rest of the column. So the old code still
 decides about every fault, and errors keep their text.
 
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/pandas-dates-plan.md) is fixed.
+**Status: accepted by its [plan](../benchmarks/pandas-dates-plan.md).** Two official sessions on 2026-12-23 at revision `b95ae636`, one machine. Nothing was sent to pandas.
+
+## Results
+
+1,440 runs of 30 paired blocks each, 120 comparisons, CPU 11 and then CPU 14, one thread, equal bytes in every pair. The lowest and highest median of the runs, in columns of type `str` with pyarrow unless the row says otherwise. Above 1 the patch is faster.
+
+| Column | Against the same source, built here | Against the wheel of pandas 3.1.2 |
+|---|---:|---:|
+| 20,000 plain strings, 8 formats | 9.5 to 21.2 | 9.5 to 21.1 |
+| 20,000 strings, one digit where two could stand | 12.2 to 12.7 | 12.2 to 12.5 |
+| 20,000 strings, a tenth missing | 23.1 to 24.0 | 22.6 to 23.8 |
+| 20,000 strings of type `object` | 24.3 to 25.7 | 23.9 to 24.7 |
+| 4,000 strings, every second one fits | 1.55 to 2.53 | 1.52 to 2.53 |
+| 1,000 plain strings | 6.9 to 7.8 | 7.4 to 7.8 |
+| 100 plain strings, 8 formats | 1.91 to 4.91 | 1.93 to 4.88 |
+| 10 plain strings | 1.23 to 1.25 | 1.22 to 1.24 |
+| One string | 1.03 to 1.04 | 1.03 to 1.04 |
+| 20,000 strings that repeat, with pandas' cache | 1.10 to 1.11 | 1.11 to 1.11 |
+| ISO strings, 1 to 4,000 | 0.99 to 1.06 | 0.99 to 1.05 |
+| 4,000 strings that all need the old way | 0.95 to 1.14 | 0.93 to 1.08 |
+| 100 such strings | 0.95 to 1.03 | 0.94 to 1.01 |
+| One such string | 0.99 to 1.01 | 0.98 to 1.01 |
+| **One string in 64 fits**, the others are words | 0.94 to 1.00 | 0.94 to 0.98 |
+| **One string in 64 fits**, the others have tabs | 0.92 to 0.96 | 0.90 to 0.95 |
+
+- **Two losses were expected** and had a floor of 0.85 in the plan: the last two rows. They are real, and a user with such a column loses up to 10% of the speed.
+- **Two accidents.** The plan allows one run of six below 0.95 in a session. `europe-tabs-100`, 100 strings with tabs for spaces, had one at 0.946, and `ampm-around-4000`, text around the date with `exact=False`, one at 0.949.
+- **Slower than the wheel in at least one run**, below 0.95: six comparisons, down to 0.90 for the last row and 0.93 for text around the date. The wheel is another build, so the plan lists these and lets the first column decide.
+
+`python3 -B benchmarks/pandas_dates_evidence.py --show` prints all 120 from the archives.
 
 ## Which calls run it
 
@@ -117,12 +146,12 @@ One run on an Apple M5 Pro on 2026-12-23, the module with and without the patch 
 | 365 different strings, with pandas' cache | 1.08 to 1.12 |
 | One string in 64 fits | 0.99 to 1.01 |
 
-The lowest median of all 60 comparisons was 0.97, for 100 strings that all need the old way. So the losses on x86-64 hardly show there.
+The lowest median of all 60 comparisons was 0.97, for 100 strings that all need the old way. So the losses on x86-64 hardly show there. A single run does not settle that.
 
 ## Limits
 
 - A column whose first 64 strings are not in the format, though all others are, is as slow as before. Missing values do not count.
-- A column of about 100 strings pays the most if the loop can read none of them, because it tries 64 before it is off.
+- A column of about 100 strings pays more than a longer one if the loop can read none of them, because it tries 64 before it is off.
 - If one string in 64 fits, the loop is never turned off and gains almost nothing for its work. This is the slow case above. The plan has it as an expected loss, with a floor.
 - pandas parses a repeated string once, if the first strings of a column show that it has many. Such columns gain almost nothing.
 - With ten strings or fewer the rest of `to_datetime` takes most of the time.

@@ -20,7 +20,7 @@ from record import require
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "0" * 40  # of the sessions
+REVISION = "b95ae63641b6c2f33d6d816c34f6897abad6dc9a"
 LAYOUTS = 2 * len(SEEDS)
 LOSS = 0.95
 FLOOR = 0.85  # for the comparisons in EXPECTED, in every single run
