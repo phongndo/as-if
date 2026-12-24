@@ -11,6 +11,7 @@ import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod
+import AsIf.Math64.DefinedHyperSide
 import AsIf.Math64.DefinedHypot
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide

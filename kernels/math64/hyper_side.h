@@ -52,12 +52,12 @@ static inline void asif_m64_ln_two(uint64_t *p, asif_m64_size n) {
 }
 
 /* r = r - k ln(2) for r from 0 to 2048. Returns the k that leaves r between 0 and 1. 5909/4096 is
- * just below 1/ln(2). */
+ * just below 1/ln(2), so k < 2956. For other arguments k is wrong, but still below 4096. */
 static inline uint32_t asif_m64_ln_split(uint64_t *r, asif_m64_size n) {
     uint64_t *w = asif_m64_limbs(n);
     asif_m64_copy(w, r, n);
     asif_m64_mul_limb(w, n, 5909);
-    uint64_t q = w[n - 1] >> 12;
+    uint64_t q = w[n - 1] >> 12 & 4095;
     asif_m64_ln_two(w, n);
     asif_m64_mul_limb(w, n, q);
     asif_m64_sub(r, w, n);

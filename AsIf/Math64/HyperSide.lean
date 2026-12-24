@@ -143,10 +143,13 @@ theorem split_spec (hn : 0 < n) (hr : r.length = n) (lt : big r < 2048 * one n)
   obtain ⟨l1, e1⟩ := mul_limb_exact 0x1715#64 hr (by
     rw [top, show (0x1715#64).toNat = 5909 from rfl]; omega)
   rw [show (0x1715#64).toNat = 5909 from rfl] at e1
-  have q : (nth (asif_m64_mul_limb r n 0x1715#64).2 (n-1) >>> 12).toNat = splitNat n (big r) := by
-    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, nth_top hn l1, e1]
-    rfl
-  generalize nth (asif_m64_mul_limb r n 0x1715#64).2 (n-1) >>> 12 = c at q ⊢
+  have q : (nth (asif_m64_mul_limb r n 0x1715#64).2 (n-1) >>> 12 &&& 0xfff#64).toNat =
+      splitNat n (big r) := by
+    rw [BitVec.toNat_and, show (0xfff#64).toNat = 2^12 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+      BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, nth_top hn l1, e1]
+    exact Nat.mod_eq_of_lt (by
+      rw [show big r * 5909 / one n / 2^12 = splitNat n (big r) from rfl]; omega)
+  generalize nth (asif_m64_mul_limb r n 0x1715#64).2 (n-1) >>> 12 &&& 0xfff#64 = c at q ⊢
   obtain ⟨l2, e2⟩ := ln_two_spec hn l1
   obtain ⟨l3, e3⟩ := mul_limb_exact c l2 (by
     rw [e2, q]

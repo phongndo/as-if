@@ -62,7 +62,7 @@ def asif_m64_ln_split_defined (r : List W64) (n : Nat) : Bool :=
   let (_, w) := (asif_m64_mul_limb w n 0x1715#64)
   (Nat.ble 1 n) &&
   (Nat.blt (n - 1) w.length) &&
-  let q : W64 := ((nth w (n - 1)) >>> 12)
+  let q : W64 := (((nth w (n - 1)) >>> 12) &&& 0xfff#64)
   (asif_m64_ln_two_defined w n) &&
   let w := (asif_m64_ln_two w n)
   (asif_m64_mul_limb_defined w n q) &&
