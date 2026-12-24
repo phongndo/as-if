@@ -57,6 +57,26 @@ On a shared host a long session is rarely accepted whole. [`parts.py`](parts.py)
 short parts, each a complete record under the same limits. It repeats a part only if the driver
 excluded it for its host, never for another reason, and keeps the list of exclusions in the archive.
 
+### After a refusal
+
+A plan says what blocks a claim. It also says what may follow, before its first session. Where a plan says nothing, this
+rule holds, for every session after 2026-12-23 22:30:
+
+- The refused version stays refused. Nobody repeats its sessions to get another verdict.
+- One attempt with a changed program may follow. Its plan first says what blocked, what is known of the cause and what
+  changes. Seeds, limits, comparisons and decisions stay as they were. If something blocks again, the study ends with
+  that result.
+- The change must alter the program that the blocking comparison runs, and the plan names the part that the loss is
+  thought to come from. Anything else is a repeat.
+- The attempt counts from its first timed part. Stopping it, for any reason but one that the driver records about the
+  host, is a refusal.
+- A new study of the same change to the same function is the same study.
+- The plan lists the exploratory timings of the blocking comparison made since the refusal, also those of versions that
+  were dropped.
+- The refused sessions stay in the archive, and the page reports them, whatever the second attempt shows. A pass after a
+  refusal does not show that the change repaired the loss, because noise can do the same.
+- Only the reader of the study gives a verdict.
+
 ## Statistics
 
 Supply one CSV per workload, layout, seed and machine with one row per block
