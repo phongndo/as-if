@@ -22,9 +22,9 @@ end = np.arange(1, rows + 1)
 start = np.maximum(end - window, np.repeat(starts, sizes))
 ```
 
-**What the sessions measured**, 972 runs of 30 paired blocks in 81 comparisons for the accepted version and 960 in 80 for the refused one, equal bytes in every pair. Lowest and highest median of the runs, in parentheses those of the refused version. Above 1 the new functions are faster.
+**What the sessions measured**, 972 runs of 30 paired blocks in 81 comparisons for the accepted version and 960 in 80 for the refused one, equal bytes in every pair. One part was repeated for the accepted version and five for the refused one, because the host was busy. Lowest and highest median of the runs, in parentheses those of the refused version. Above 1 the new functions are faster.
 
-| Groups and rows | pandas 3.1.2, mean of one column | New | One column | Three columns | 30 days |
+| Groups and rows | pandas 3.1.2, mean of one column, average of 12 medians | New, the same | One column | Three columns | 30 days |
 |---|---:|---:|---:|---:|---:|
 | 500 stocks, 5 years of days | 12.34 ms | 7.31 ms | 1.62 to 1.72 (1.10 to 1.78) | 1.83 to 1.90 (1.09 to 2.41) | 1.09 to 1.10 (**0.93 to 1.08**) |
 | 500 stocks, a year of days | 5.31 ms | 1.52 ms | 3.40 to 3.53 (3.42 to 3.55) | 4.42 to 4.59 (4.43 to 4.61) | 1.38 to 1.42 (1.34 to 1.48) |
