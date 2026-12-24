@@ -1,0 +1,131 @@
+import AsIfReal.Machine.Functions32
+
+/-! The hypotheses of the final binary32 theorems can be met: for each function and every argument word there is a
+state that satisfies them, so none of these theorems is empty. `x86` and `arm64` say it for any such theorem. -/
+
+namespace AsIfReal.Machine.Witness32
+open AsIf AsIf.Machine AsIf.Machine.Sym AsIf.MathCore AsIfReal.Machine
+
+theorem x86 {S : Spec32} {c : Call} (h : S.X86 c) (args : c.args = [(16, .half)])
+    (hc : Call.plain X64.abi c = true) (x : W) : ∃ E s,
+    Ready X64.abi [X64.text32, X64.rodata32] E c.frame s ∧ lo (s.reg 16) = x ∧
+      Reach X64.abi.dec E (fun t => Returned X64.abi c s t ∧ S.Correct x (lo (t.reg 16))) s := by
+  obtain ⟨E, s, pc, ready, a, -⟩ := X64.exists_state32 c [up x] hc (by rw [args]; rfl)
+  rw [args] at a
+  have e : lo (s.reg 16) = x := Eq.trans a.1 (Sym.lo_up x)
+  exact ⟨E, s, ready, e, e ▸ h E s pc ready⟩
+
+theorem arm64 {S : Spec32} {c : Call} (h : S.Arm64 c) (args : c.args = [(32, .half)])
+    (hc : Call.plain A64.abi c = true) (x : W) : ∃ E s,
+    Ready A64.abi [A64.text32, A64.rodata32] E c.frame s ∧ lo (s.reg 32) = x ∧
+      Reach A64.abi.dec E (fun t => Returned A64.abi c s t ∧ S.Correct x (lo (t.reg 32))) s := by
+  obtain ⟨E, s, pc, ready, a, -⟩ := A64.exists_state32 c [up x] hc (by rw [args]; rfl)
+  rw [args] at a
+  have e : lo (s.reg 32) = x := Eq.trans a.1 (Sym.lo_up x)
+  exact ⟨E, s, ready, e, e ▸ h E s pc ready⟩
+
+example := x86 expf_x86 rfl (by decide)
+example := arm64 expf_arm64 rfl (by decide)
+example := x86 exp2f_x86 rfl (by decide)
+example := arm64 exp2f_arm64 rfl (by decide)
+example := x86 exp10f_x86 rfl (by decide)
+example := arm64 exp10f_arm64 rfl (by decide)
+example := x86 expm1f_x86 rfl (by decide)
+example := arm64 expm1f_arm64 rfl (by decide)
+example := x86 exp2m1f_x86 rfl (by decide)
+example := arm64 exp2m1f_arm64 rfl (by decide)
+example := x86 exp10m1f_x86 rfl (by decide)
+example := arm64 exp10m1f_arm64 rfl (by decide)
+example := x86 logf_x86 rfl (by decide)
+example := arm64 logf_arm64 rfl (by decide)
+example := x86 log2f_x86 rfl (by decide)
+example := arm64 log2f_arm64 rfl (by decide)
+example := x86 log10f_x86 rfl (by decide)
+example := arm64 log10f_arm64 rfl (by decide)
+example := x86 log1pf_x86 rfl (by decide)
+example := arm64 log1pf_arm64 rfl (by decide)
+example := x86 log2p1f_x86 rfl (by decide)
+example := arm64 log2p1f_arm64 rfl (by decide)
+example := x86 log10p1f_x86 rfl (by decide)
+example := arm64 log10p1f_arm64 rfl (by decide)
+example := x86 sinhf_x86 rfl (by decide)
+example := arm64 sinhf_arm64 rfl (by decide)
+example := x86 coshf_x86 rfl (by decide)
+example := arm64 coshf_arm64 rfl (by decide)
+example := x86 tanhf_x86 rfl (by decide)
+example := arm64 tanhf_arm64 rfl (by decide)
+example := x86 asinhf_x86 rfl (by decide)
+example := arm64 asinhf_arm64 rfl (by decide)
+example := x86 acoshf_x86 rfl (by decide)
+example := arm64 acoshf_arm64 rfl (by decide)
+example := x86 cbrtf_x86 rfl (by decide)
+example := arm64 cbrtf_arm64 rfl (by decide)
+example := x86 rsqrtf_x86 rfl (by decide)
+example := arm64 rsqrtf_arm64 rfl (by decide)
+example := x86 rcbrtf_x86 rfl (by decide)
+example := arm64 rcbrtf_arm64 rfl (by decide)
+example := x86 sigmoidf_x86 rfl (by decide)
+example := arm64 sigmoidf_arm64 rfl (by decide)
+example := x86 siluf_x86 rfl (by decide)
+example := arm64 siluf_arm64 rfl (by decide)
+example := x86 gelu_tanhf_x86 rfl (by decide)
+example := arm64 gelu_tanhf_arm64 rfl (by decide)
+example := x86 softplusf_x86 rfl (by decide)
+example := arm64 softplusf_arm64 rfl (by decide)
+example := x86 logsigmoidf_x86 rfl (by decide)
+example := arm64 logsigmoidf_arm64 rfl (by decide)
+example := x86 softsignf_x86 rfl (by decide)
+example := arm64 softsignf_arm64 rfl (by decide)
+example := x86 eluf_x86 rfl (by decide)
+example := arm64 eluf_arm64 rfl (by decide)
+example := x86 seluf_x86 rfl (by decide)
+example := arm64 seluf_arm64 rfl (by decide)
+example := x86 cloglogf_x86 rfl (by decide)
+example := arm64 cloglogf_arm64 rfl (by decide)
+example := x86 invcloglogf_x86 rfl (by decide)
+example := arm64 invcloglogf_arm64 rfl (by decide)
+example := x86 log1mexpf_x86 rfl (by decide)
+example := arm64 log1mexpf_arm64 rfl (by decide)
+example := x86 invsoftplusf_x86 rfl (by decide)
+example := arm64 invsoftplusf_arm64 rfl (by decide)
+example := x86 tanh_over_xf_x86 rfl (by decide)
+example := arm64 tanh_over_xf_arm64 rfl (by decide)
+example := x86 sinh_over_xf_x86 rfl (by decide)
+example := arm64 sinh_over_xf_arm64 rfl (by decide)
+example := x86 sigmoid_derivf_x86 rfl (by decide)
+example := arm64 sigmoid_derivf_arm64 rfl (by decide)
+example := x86 tanh_derivf_x86 rfl (by decide)
+example := arm64 tanh_derivf_arm64 rfl (by decide)
+example := x86 coshm1f_x86 rfl (by decide)
+example := arm64 coshm1f_arm64 rfl (by decide)
+example := x86 logcoshf_x86 rfl (by decide)
+example := arm64 logcoshf_arm64 rfl (by decide)
+example := x86 sechf_x86 rfl (by decide)
+example := arm64 sechf_arm64 rfl (by decide)
+example := x86 exp_neg_sqf_x86 rfl (by decide)
+example := arm64 exp_neg_sqf_arm64 rfl (by decide)
+example := x86 rsqrt1pf_x86 rfl (by decide)
+example := arm64 rsqrt1pf_arm64 rfl (by decide)
+example := x86 sqrt1pm1f_x86 rfl (by decide)
+example := arm64 sqrt1pm1f_arm64 rfl (by decide)
+example := x86 hypot1f_x86 rfl (by decide)
+example := arm64 hypot1f_arm64 rfl (by decide)
+example := x86 lorentz_gammaf_x86 rfl (by decide)
+example := arm64 lorentz_gammaf_arm64 rfl (by decide)
+example := x86 norm_pdf_f_x86 rfl (by decide)
+example := arm64 norm_pdf_f_arm64 rfl (by decide)
+example := x86 log_norm_pdf_f_x86 rfl (by decide)
+example := arm64 log_norm_pdf_f_arm64 rfl (by decide)
+example := x86 cauchy_pdff_x86 rfl (by decide)
+example := arm64 cauchy_pdff_arm64 rfl (by decide)
+example := x86 log_cauchy_pdff_x86 rfl (by decide)
+example := arm64 log_cauchy_pdff_arm64 rfl (by decide)
+example := x86 laplace_cdff_x86 rfl (by decide)
+example := arm64 laplace_cdff_arm64 rfl (by decide)
+example := x86 gumbel_cdff_x86 rfl (by decide)
+example := arm64 gumbel_cdff_arm64 rfl (by decide)
+
+-- Control: an argument in the stack pointer is no such call.
+example : Call.plain X64.abi { X86.Calls32.as_if_expf_cr with args := [(X64.abi.sp, .half)] } = false := by decide
+
+end AsIfReal.Machine.Witness32

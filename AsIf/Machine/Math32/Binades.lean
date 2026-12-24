@@ -33,15 +33,6 @@ theorem Span.Is.part {x : W} {p : Nat × Nat} {l : Span} {G : Prop} (h : Span.Is
   rw [Bool.or_eq_true] at h left
   exact h.elim (fun h => left (.inl h)) right
 
-theorem Span.Is.sub {e : W} {S T : Span} (h : Span.Is e S) (c : Span.minus S T = []) :
-    Span.Is e T := by
-  have m : Span.mem e.toNat (Span.minus S T) = Bool.false := by rw [c]; rfl
-  unfold Span.Is at *
-  rw [Span.mem_minus, h, Bool.true_and] at m
-  cases g : Span.mem e.toNat T with
-  | «true» => rfl
-  | «false» => rw [g] at m; cases m
-
 namespace Cases
 open Lean Meta Simproc
 
@@ -82,12 +73,12 @@ partial def inParts (goal : Expr) (leaf : MetaM (Option Expr)) (tries : IO.Ref N
 /-- A proof of `goal`, which is about `e`, with the set of one word in `e` cut into parts. -/
 def byParts (goal e : Expr) (leaf : MetaM (Option Expr)) : MetaM (Option Expr) := do
   if e.hasLooseBVars || e.isFVar then return none
-  let inside := plain e
+  let inside ← plain e
   for d in (← getLCtx).decls.toArray.reverse do
     let some d := d | continue
     if d.isImplementationDetail then continue
     let (``Span.Is, #[x, S]) := (← instantiateMVars d.type).getAppFnArgs | continue
-    let x' := plain x
+    let x' ← plain x
     unless x' != inside && x'.occurs inside do continue
     if let some r ← inParts goal leaf (← IO.mkRef 200) x d.toExpr (← setOf S) then return some r
   return none
@@ -111,13 +102,18 @@ def numberIn (e : Expr) : MetaM (Option Expr) := do
 
 /-- A proof of `Is e T`. -/
 def spanIn (e : Expr) (T : Span) : MetaM (Option Expr) :=
-  byParts (isOf e T) e do
-    let (h, S, s) ← known e
-    unless (Span.minus s T).isEmpty do return none
-    let no : Span := []
-    let c ← mkExpectedTypeHint (← mkEqRefl (toExpr no))
-      (← mkEq (mkApp2 (mkConst ``Span.minus) S (toExpr T)) (toExpr no))
-    return some (mkAppN (mkConst ``Span.Is.sub) #[e, S, toExpr T, h, c])
+  byParts (isOf e T) e (find (inside? e T))
+
+open Lean.Elab.Tactic in
+/-- Closes a goal `Is e T` by the bounds of `e`, with the set of a word in `e` cut into parts if
+necessary. -/
+elab "by_span" : tactic => withMainContext do
+  let t ← instantiateMVars (← getMainTarget)
+  let (``Span.Is, #[e, T]) := t.getAppFnArgs | throwError "not of the form Span.Is e T"
+  let T ← setOf T
+  let some h ← (do return (← find (inside? e T)) <|> (← spanIn e T) : MetaM (Option Expr))
+    | throwError "not shown: {t}\nknown: {(← known e).2.2}"
+  closeMainGoal `by_span h
 
 end Cases
 

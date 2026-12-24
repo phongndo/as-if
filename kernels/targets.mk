@@ -953,6 +953,11 @@ machine-defects: proof
 machine-bytes: proof
 	python3 -B tests/machine/bytes.py
 
+.PHONY: machine-order
+check: machine-order
+machine-order: proof
+	python3 -B tests/machine/order.py
+
 # The whole list is too long for the time limit of the job in CI.
 machine-bytes-ci: proof
 	python3 -B tests/machine/bytes.py asif_m64_normalize asif_m64_cbrt_search asif_m64_cbrt_guess

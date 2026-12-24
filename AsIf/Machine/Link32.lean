@@ -3,8 +3,8 @@ import AsIf.X86.Image32
 import AsIf.AArch64.Image32
 
 /-!
-The images of the binary32 library, and the end of a proof about one of its functions. `X64.Fn32 E Ab c`
-and `A64.Fn32 E Ab c` say that the function at `c.call.id` of the image has the contract `c`.
+The images of the binary32 library, and the end of a proof about one of its functions. `X64.Fn32 E
+Ab c` and `A64.Fn32 E Ab c` say that the function at `c.call.id` of the image has the contract `c`.
 
 The arguments of a contract are words of 64 bits, and a binary32 number is in the low half of one.
 `X64.fn32_of` and `A64.fn32_of` reduce the theorem to arguments with a zero upper half, so that
@@ -149,8 +149,8 @@ macro "low_args_end" : tactic => `(tactic|
   | exact id)
 
 open Lean Meta Elab Tactic in
-/-- `∀ l, c.pre l → c.pre (lows ts l)` and `∀ j l, c.f j (lows ts l) = c.f j l` for a contract `c` that
-uses its arguments only through `lo`. -/
+/-- `∀ l, c.pre l → c.pre (lows ts l)` and `∀ j l, c.f j (lows ts l) = c.f j l` for a contract `c`
+that uses its arguments only through `lo`. -/
 elab "low_args" : tactic => withMainContext do
   if ← (do evalTactic (← `(tactic| exact fun _ h => h)); return true) <|> return false then return
   let (xs, g) ← (← getMainGoal).intros
@@ -204,7 +204,8 @@ theorem fn32_of {E : Env} {Ab : State → Prop} {l : Callees} {c : Callee} {fuel
     implements hp hc List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self)
       (Callees.calls calls) h
 
-/-- `fn32_of` for a program in which the registers `loose off` hold any word that is the same float. -/
+/-- `fn32_of` for a program in which the registers `loose off` hold any word that is the same float.
+-/
 theorem fn32_loose {E : Env} {Ab : State → Prop} {l : Callees} {c : Callee} {fuel : Nat} {p : Prog}
     {loose : Nat → List Nat} (hp : { cfg32 l c.call with loose }.prog c.call.args fuel = p)
     (hc : { cfg32 l c.call with loose }.checks c.call p = true)
@@ -247,7 +248,8 @@ theorem fn32_of {E : Env} {Ab : State → Prop} {l : Callees} {c : Callee} {fuel
     implements hp hc List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self)
       (Callees.calls calls) h
 
-/-- `fn32_of` for a program in which the registers `loose off` hold any word that is the same float. -/
+/-- `fn32_of` for a program in which the registers `loose off` hold any word that is the same float.
+-/
 theorem fn32_loose {E : Env} {Ab : State → Prop} {l : Callees} {c : Callee} {fuel : Nat} {p : Prog}
     {loose : Nat → List Nat} (hp : { cfg32 l c.call with loose }.prog c.call.args fuel = p)
     (hc : { cfg32 l c.call with loose }.checks c.call p = true)
@@ -293,7 +295,8 @@ partial def results32 (s : Simps) (v : Env) (f args e : Expr) (j : Nat) :
     unless k matches .s do throwError "word_goal: only results with the tag .s"
     let at' ← mkAppM ``Exit.at #[e, mkRawNatLit r]
     let x ← v.val (← valOf (← whnf at'))
-    let ex ← mkExpectedTypeHint (← mkEqRefl x) (← mkEq (mkApp3 (mkConst ``Val.now) v.base v.ρ at') x)
+    let ex ← mkExpectedTypeHint (← mkEqRefl x)
+      (← mkEq (mkApp3 (mkConst ``Val.now) v.base v.ρ at') x)
     let y ← applyUser f #[mkNatLit j, args]
     let ey ← mkExpectedTypeHint (← mkEqRefl y) (← mkEq (mkApp2 f (mkRawNatLit j) args) y)
     let r1 ← s.run (mkApp2 (mkConst ``Alike) (lo' x) (lo' y))
@@ -340,8 +343,8 @@ end Sym.Goal
 
 open Lean Meta Elab Tactic in
 /-- `word_goal [a, b]` is `machine_goal [a, b]` for the premise of `X64.fn32_of` and `A64.fn32_of`.
-The names of binary32 arguments and of words of 32 bits have the type `W`. If the program uses a float
-as a word and does not know which NaN it is, then the goals at the ends are `Alike a b`. -/
+The names of binary32 arguments and of words of 32 bits have the type `W`. If the program uses a
+float as a word and does not know which NaN it is, then the goals at the ends are `Alike a b`. -/
 elab "word_goal" " [" ids:ident,* "]" : tactic => do
   evalTactic (← `(tactic| refine goal_of_halves ?_))
   let (hs, g) ← (← getMainGoal).introN 7

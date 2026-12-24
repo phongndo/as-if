@@ -2,14 +2,14 @@ import AsIf.Machine.Math32.Flags
 import AsIf.Float.Exact32
 
 /-!
-Conditions on one word of 32 bits, decided with intervals. `Cond.set c` is the set of the words `x` with
-`c.holds x`, as a list of intervals, and `Cond.holds_eq` says so. The conditions are comparisons with a
-constant, of words with and without sign and of binary32 numbers. The word that is compared can be
-`x` without its sign, with the other sign, shifted, or plus a constant.
+Conditions on one word of 32 bits, decided with intervals. `Cond.set c` is the set of the words `x`
+with `c.holds x`, as a list of intervals, and `Cond.holds_eq` says so. The conditions are
+comparisons with a constant, of words with and without sign and of binary32 numbers. The word that
+is compared can be `x` without its sign, with the other sign, shifted, or plus a constant.
 
 `word_cases` keeps the set of the values that `x` can have on a path of the program. With it a later
-condition of the program or of the definition is true, false or open, and a path that no `x` takes has
-an empty set.
+condition of the program or of the definition is true, false or open, and a path that no `x` takes
+has an empty set.
 -/
 
 namespace AsIf.Machine
@@ -88,7 +88,8 @@ theorem mem_remove : mem n (remove a b S) = (mem n S && !within a b n) := by
       rw [Bool.cond_true, mem, ih]
       apply iff
       simp only [Bool.or_eq_true, Nat.blt_eq] at h
-      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, within_iff]
+      simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true,
+        within_iff]
       generalize mem n l = m
       cases m <;> simp <;> omega
     | false =>
@@ -102,14 +103,16 @@ theorem mem_remove : mem n (remove a b S) = (mem n S && !within a b n) := by
         have g := Nat.blt_eq.mp g
         rw [Bool.cond_true, mem, mem_one, ih]
         apply iff
-        simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, within_iff]
+        simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true,
+          within_iff]
         generalize mem n l = m
         cases m <;> simp <;> omega
       | false =>
         have g : ¬ p.1 < a := fun e => by rw [Nat.blt_eq.mpr e] at g; cases g
         rw [Bool.cond_false, mem_one, ih]
         apply iff
-        simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, within_iff]
+        simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true,
+          within_iff]
         generalize mem n l = m
         cases m <;> simp <;> omega
 
@@ -121,7 +124,8 @@ theorem mem_inter : mem n (inter S T) = (mem n S && mem n T) := by
 theorem mem_minus : mem n (minus S T) = (mem n S && !mem n T) := by
   induction T with
   | nil => rw [minus, mem, Bool.not_false, Bool.and_true]
-  | cons p l ih => rw [minus, mem_remove, ih, mem, Bool.not_or, Bool.and_assoc, Bool.and_comm (!mem n l)]
+  | cons p l ih =>
+    rw [minus, mem_remove, ih, mem, Bool.not_or, Bool.and_assoc, Bool.and_comm (!mem n l)]
 
 /-! ### The words that a step takes into a set -/
 
@@ -308,7 +312,8 @@ theorem Step.mem_pre (s : Step) (x : W) : mem x.toNat (s.pre T) = mem (s.eval x)
       intro i
       rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.testBit_mul_two_pow, Nat.testBit_div_two_pow]
       by_cases h : 31 = i
-      · subst h; rw [decide_eq_true rfl, decide_eq_true (Nat.le_refl _), Bool.and_true, Bool.true_and]
+      · subst h; rw [decide_eq_true rfl, decide_eq_true (Nat.le_refl _), Bool.and_true,
+        Bool.true_and]
       · rw [decide_eq_false h, Bool.and_false]
         by_cases g : 31 ≤ i
         · rw [decide_eq_true g, Bool.true_and, show i - 31 + 31 = i by omega,
@@ -480,7 +485,8 @@ theorem mem_below {k : Nat} (h : k < 2^32) (z : k ≠ 0) (x : W) :
     mem x.toNat (below k) = BitVec.slt x (BitVec.ofNat 32 k) := by
   have lt := x.isLt
   have e : (BitVec.ofNat 32 k).toNat = k := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-  rw [Bool.eq_iff_iff, BitVec.slt_iff_toInt_lt, BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond, e]
+  rw [Bool.eq_iff_iff, BitVec.slt_iff_toInt_lt, BitVec.toInt_eq_toNat_cond,
+    BitVec.toInt_eq_toNat_cond, e]
   unfold below
   cases g : Nat.ble 0x80000000 k with
   | true =>
@@ -646,7 +652,8 @@ def Cond.set : Cond → Span
   | not a => minus full a.set
   | lit b => cond b full []
 
-theorem mem_pres (l : List Step) (x : W) : ∀ T, mem x.toNat (pres T l) = mem (steps x l).toNat T := by
+theorem mem_pres (l : List Step) (x : W) :
+    ∀ T, mem x.toNat (pres T l) = mem (steps x l).toNat T := by
   induction l with
   | nil => exact fun _ => rfl
   | cons s l ih => exact fun T => (ih _).trans (s.mem_pre T _)
@@ -670,8 +677,8 @@ theorem Cond.mem_set (c : Cond) (x : W) : mem x.toNat c.set = c.holds x := by
 
 /-! ### Use -/
 
-/-- `x` is in the set `S`. `word_cases` keeps a hypothesis of this form for each word that the program
-compares with constants. -/
+/-- `x` is in the set `S`. `word_cases` keeps a hypothesis of this form for each word that the
+program compares with constants. -/
 def Is (x : W) (S : Span) : Prop := mem x.toNat S = true
 
 theorem Is.start (x : W) : Is x full := mem_all _ x.isLt
@@ -679,11 +686,13 @@ theorem Is.start (x : W) : Is x full := mem_all _ x.isLt
 section
 variable {x : W} {S T : Span} {c : Cond} {b : Bool}
 
-theorem Is.yes (h : Is x S) (hc : c.holds x = b) (e : inter S c.set = T) (hb : b = true) : Is x T := by
+theorem Is.yes (h : Is x S) (hc : c.holds x = b) (e : inter S c.set = T) (hb : b = true) :
+    Is x T := by
   unfold Is at *
   rw [← e, mem_inter, h, c.mem_set, hc, hb]; rfl
 
-theorem Is.no (h : Is x S) (hc : c.holds x = b) (e : minus S c.set = T) (hb : b = false) : Is x T := by
+theorem Is.no (h : Is x S) (hc : c.holds x = b) (e : minus S c.set = T) (hb : b = false) :
+    Is x T := by
   unfold Is at *
   rw [← e, mem_minus, h, c.mem_set, hc, hb]; rfl
 

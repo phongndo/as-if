@@ -251,18 +251,24 @@ all others are inlined. The bytes are in [X86/Image32.lean](../AsIf/X86/Image32.
 each function in the two files `Calls32.lean`. A program that includes the header gets other code,
 because the compiler puts these functions into their callers. No theorem here is about that code.
 
-[Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are proved
-for 13 public functions, on both machines: `expf`, `exp2f`, `exp10f`, `expm1f`, `coshf`, `sechf`,
-`tanh_over_xf`, `sigmoid_derivf`, `tanh_derivf`, `exp_neg_sqf`, `hypot1f`, `lorentz_gammaf` and
-`log_norm_pdf_f`. `Spec32.X86` and `Spec32.Arm64` in
-[Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word in
-the low half of the argument register the function returns, wherever the image is loaded, and the low
-half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says. The
-upper bits of the argument are arbitrary, and nothing is said about the upper bits of the result. The
-sign and the payload of a NaN result are left open. No function here calls the C library, so there is
-no assumption about it. The other 88 public functions have no theorem from bytes yet. No
-test in this repository changes the binary32 bytes yet; the one for the binary64 images is
-[above](#changed-bytes).
+[Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are
+proved for 50 public functions, on both machines: `expf`, `exp2f`, `exp10f`, `expm1f`, `exp2m1f`,
+`exp10m1f`, `logf`, `log2f`, `log10f`, `log1pf`, `log2p1f`, `log10p1f`, `sinhf`, `coshf`, `tanhf`,
+`asinhf`, `acoshf`, `cbrtf`, `rsqrtf`, `rcbrtf`, `sigmoidf`, `siluf`, `gelu_tanhf`, `softplusf`,
+`logsigmoidf`, `softsignf`, `eluf`, `seluf`, `cloglogf`, `invcloglogf`, `log1mexpf`, `invsoftplusf`,
+`tanh_over_xf`, `sinh_over_xf`, `sigmoid_derivf`, `tanh_derivf`, `coshm1f`, `logcoshf`, `sechf`,
+`exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`, `norm_pdf_f`, `log_norm_pdf_f`,
+`cauchy_pdff`, `log_cauchy_pdff`, `laplace_cdff` and `gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64`
+in [Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every
+word in the low half of the argument register the function returns, wherever the image is loaded,
+and the low half of the result register is right as
+[Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says. The upper bits of the argument are
+arbitrary, and nothing is said about the upper bits of the result. The sign and the payload of a NaN
+result are left open. No function here calls the C library, so there is no assumption about it.
+[Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
+states to which the theorem applies, for every argument word. The other 51 public functions have no
+final theorem yet. No test in this repository changes the binary32 bytes yet; the one for the
+binary64 images is [above](#changed-bytes).
 
 #### How a proof is made
 
@@ -288,8 +294,12 @@ with the definition. On the way it keeps the set of values that each word can ha
 | `Errors` | The interval of the error term of a sum or a product |
 | `Bound`, `Binades` | The search for such an interval, and the same in parts |
 | `Float`, `Signs` | A normal form for terms: places of signs, order of operands |
+| `Flags`, `Cmn` | Conditions after a comparison, of numbers and of words |
 | `Table` | Which table of the source is at which offset of the constants |
 | `Exps`, `ExpZero`, `Scales`, `Logs`, `Rto`, `Sincos` | Rules for one family of functions |
+| `ExpRules`, `ExpRange`, `ExpMiddle`, `ExpFacts`, `LogFacts`, `RtoNum` | What is known of the result of a helper, for functions that use it again |
+| `Cbrts`, `Cube`, `Halves`, `Rsqrt`, `Selus` | Rules for one or two functions each |
+| `E1Tail`, `Tails` | The three helpers for large arguments of `e1ef`, `trigammaf` and `dawsnf`, by hand |
 | `Scale`, `ScaleTail` | `asif_mc_scale_df_pow2`, whose two files are written by hand |
 
 The intervals are needed because the machines and the definition differ for a NaN. A sum, a product
@@ -297,24 +307,37 @@ or a fused operation gives one fixed NaN in the definition and one of many on a 
 the code takes a float as a word, the proof has to show that it is no NaN, or that each NaN gives the
 same result.
 
+The last step of a proof puts the operands of `+` and `*` on both sides into one order. The first
+version of that order compared hashes of terms, which depend on the names of hypotheses. So the same
+proof passed in one file and failed in another. A proof that passed was right all the same, because the
+kernel checks it. The order now depends only on the form of the terms and on the order of the
+hypotheses. [order.py](../tests/machine/order.py) takes the steps for `asif_mc_rto_add3` on x86-64 in
+three files with other names and requires the same goals in all three. With the old comparison put back
+they differ. This is one function on one machine, so it shows that the old fault is seen, not that no
+rule depends on a name.
+
 #### Conditions of the helpers
 
 A public function has no condition. A helper has the contract that its callers need, and each caller
 proves the condition where it calls. The conditions are in
 [Contracts.lean](../AsIf/Machine/Math32/Contracts.lean). The helpers with a proof that are not in
-this table hold for all words. The file also has statements about helpers without a proof. At least
-eight of these still lack a condition that a proof needs, and some are false without it:
-`asif_atan_pos_df`, `asif_tgamma_pos_df`, `asif_lgamma_pos_df`, `asif_trigamma_ge1_df`,
-`asif_trigamma_pos_df`, `asif_mc_e1e_tail`, `asif_mc_trigamma_tail` and `asif_mc_dawson_tail`. No
-proof uses them.
+this table hold for all words. The file also has statements about helpers without a proof. Some of them
+may be false without a further condition, and no proof uses them.
 
 | Helper | Condition |
 |---|---|
 | `asif_exp_df_scaled` | both floats have an absolute value of at most 2^22 |
 | `asif_exp2_df_core` | the absolute value is at most 2^24 |
+| `asif_lgamma_log_df_pos` | the first float is not +0 |
+| `asif_lgamma_log1p_df` | the first float of 1 plus the argument is not +0 |
+| `asif_e1_le_df` | the argument is not +0 |
+| `asif_mc_e1e_tail` | the first argument is from 2^25 to below 2^126 |
+| `asif_mc_trigamma_tail` | the first argument is from 2^33 to the largest finite number |
+| `asif_mc_dawson_tail` | the first argument is from 2^14 to below 2^125 |
 
-Neither condition allows a NaN or an infinity. They are sufficient for the callers here; nothing says
-that they are necessary.
+The conditions with "not +0" allow a NaN and an infinity, the others do not. They are sufficient for the
+callers here; nothing says that they are necessary. No final theorem uses the last four yet: their
+callers are not proved.
 
 #### What is trusted
 

@@ -2,6 +2,7 @@ import AsIfReal.Machine.Cbrt
 import AsIfReal.Machine.Exact
 import AsIfReal.Machine.Functions
 import AsIfReal.Machine.Functions32
+import AsIfReal.Machine.Witness32
 import AsIfReal.Machine.Hypot
 import AsIfReal.Machine.Places
 import AsIfReal.Machine.Rsqrt

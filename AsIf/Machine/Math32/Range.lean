@@ -5,8 +5,8 @@ import AsIf.Float.Exact32
 import AsIf.Float64.Codes
 
 /-!
-Interval arithmetic for binary32 numbers. An interval has signed codes as its ends (`Abs.num a b`), so
-it says that a word is no NaN, and if both ends are finite, that it is no infinity. The kernel
+Interval arithmetic for binary32 numbers. An interval has signed codes as its ends (`Abs.num a b`),
+so it says that a word is no NaN, and if both ends are finite, that it is no infinity. The kernel
 evaluates the rules, as for binary64 in `AsIf/Machine/Range.lean`, whose arithmetic is used here.
 
 `Abs.span` and `hull` go from an interval to a set of words (`Span`) and back.
@@ -209,7 +209,8 @@ theorem finite_iff : EFT.Lane.finite w ↔ -top < key w ∧ key w < top := by
     (-0x7f800000 : Int) < key w ∧ key w < (0x7f800000 : Int)
   omega
 
-theorem key_pack {s : Bool} {m : Nat} (h : w.toNat = EFT.Lane.F.pack s m) (hm : m ≤ EFT.Lane.F.inf) :
+theorem key_pack {s : Bool} {m : Nat} (h : w.toNat = EFT.Lane.F.pack s m)
+    (hm : m ≤ EFT.Lane.F.inf) :
     key w = if s then -(m : Int) else m := by
   change m ≤ 0x7f800000 at hm
   have e : w.toNat = if s then 2^31 + m else m := h
@@ -494,7 +495,8 @@ def on (A : Abs) (f : Int → Int → Abs) : Abs :=
   | none => .any
 
 theorem on_has {A : Abs} {f : Int → Int → Abs} {r : W} (h : A.Has w)
-    (k : ∀ a b, EFT.Lane.finite w → num a ≤ EFT.Lane.val w → EFT.Lane.val w ≤ num b → (f a b).Has r) :
+    (k : ∀ a b, EFT.Lane.finite w → num a ≤ EFT.Lane.val w → EFT.Lane.val w ≤ num b →
+      (f a b).Has r) :
     (on A f).Has r := by
   unfold on
   split

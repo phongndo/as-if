@@ -1,43 +1,51 @@
 import AsIf.Machine.Math32.Word
+import AsIf.Machine.Math32.Exps
 
 /-!
-Intervals of the entries of a table, for an index that has an interval, and of the first and the
-last bits of a word. `Cases.bound` uses them for the tables of the logarithms and exponentials.
+Lemmas for `Cases.bound`: the first and the last bits of a word that has an interval, products with
+a power of two in the forms that the programs use, and sets that a word is in or not.
 -/
 
 namespace AsIf.Machine
 
 open AsIf.MathCore
 
+theorem Span.Is.of_eq {S : Span} {e t : W} (q : e = t) (h : Span.Is t S) : Span.Is e S := q ▸ h
+
+theorem Span.Is.cases {x : W} {S : Span} (h : Span.Is x S) (T : Span) :
+    Span.Is x T ∨ Span.Is x (S.minus T) := by
+  unfold Span.Is at *
+  rw [Span.mem_minus, h, Bool.true_and]
+  cases Span.mem x.toNat T
+  · exact .inr rfl
+  · exact .inl rfl
+
+theorem Span.Is.sub {e : W} {S T : Span} (h : Span.Is e S) (c : Span.minus S T = []) :
+    Span.Is e T := by
+  have m : Span.mem e.toNat (Span.minus S T) = Bool.false := by rw [c]; rfl
+  unfold Span.Is at *
+  rw [Span.mem_minus, h, Bool.true_and] at m
+  cases g : Span.mem e.toNat T with
+  | «true» => rfl
+  | «false» => rw [g] at m; cases m
+
 namespace Range32
 
-/-- `w` is a number with a key from `a` to `b`. -/
-def Abs.holds (a b : Int) (w : W) : Bool := !isNaN32 w && (decide (a ≤ key w) && decide (key w ≤ b))
+theorem Abs.Has.of_eq {A : Abs} {e t : W} (q : e = t) (h : A.Has t) : A.Has e := q ▸ h
 
-theorem Abs.holds_has {a b : Int} {w : W} (h : Abs.holds a b w = true) : (Abs.num a b).Has w := by
-  unfold Abs.holds at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at h
-  exact ⟨h.1, of_decide_eq_true h.2.1, of_decide_eq_true h.2.2⟩
+/-- `-(a * b)` in the form of the machine, for a product that is a number. -/
+theorem fnmul_has {a b : W} {x y : Int} (h : (Abs.num x y).Has (fmul a b)) :
+    (negRange (.num x y)).Has (fnmul a b) := by
+  rw [← Math32.Exps.neg_product h.1]
+  exact negRange_has h
 
-/-- This holds for the `n` entries of `t` from place `i` on. -/
-def entries (t : List W) (a b : Int) : Nat → Nat → Bool
-  | _, 0 => true
-  | i, n+1 => Abs.holds a b (t.getD i 0) && entries t a b (i+1) n
-
-theorem entries_has {t : List W} {a b : Int} : ∀ {n i : Nat}, entries t a b i n = true →
-    ∀ j, i ≤ j → j < i + n → (Abs.num a b).Has (t.getD j 0)
-  | 0, _, _, _, _, _ => by omega
-  | n+1, i, h, j, h0, h1 => by
-    unfold entries at h
-    rw [Bool.and_eq_true] at h
-    by_cases e : j = i
-    · subst e; exact Abs.holds_has h.1
-    · exact entries_has h.2 j (by omega) (by omega)
-
-theorem at1_has {t : List W} {j : W} {l u n : Nat} {a b : Int} (h : Word32.Within l u j)
-    (e : u + 1 - l = n) (c : entries t a b l n = true) : (Abs.num a b).Has (at1 t j) := by
-  have r := Word32.within_iff.mp h
-  exact entries_has c _ r.1 (by omega)
+/-- The float `2^k` in the two forms that the programs use. -/
+theorem scale_form (k : W) : k <<< 23 + 0x3f800000#32 = (k + 127#32) <<< 23 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, BitVec.toNat_add,
+    Nat.shiftLeft_eq, Nat.shiftLeft_eq, show (0x3f800000#32 : W).toNat = 127 * 2^23 from rfl,
+    show (127#32 : W).toNat = 127 from rfl]
+  omega
 
 end Range32
 
@@ -88,6 +96,16 @@ theorem high_within {a : W} {l u k m : Nat} (h : Within l u a) (e : 2^32 - 2^k =
   rw [within_iff, v]
   exact ⟨Nat.mul_le_mul_right _ (Nat.div_le_div_right r.1),
     Nat.mul_le_mul_right _ (Nat.div_le_div_right r.2)⟩
+
+/-- `(a - a % 64) / 64`, as the exponentials compute their exponent. -/
+theorem shift_signed {a : W} {x y : Int} (h : Signed x y a) :
+    Signed (x / 64) (y / 64) ((a - (a &&& 63#32)).sshiftRight 6) := by
+  have v : ((a - (a &&& 63#32)).sshiftRight 6).toInt = a.toInt / 64 := by
+    rw [Math32.Exps.shift_index, BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
+    rfl
+  unfold Signed at *
+  rw [v]
+  omega
 
 end Word32
 

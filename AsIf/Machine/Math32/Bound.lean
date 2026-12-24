@@ -1,10 +1,11 @@
 import AsIf.Machine.Math32.Word
 import AsIf.Machine.Math32.Errors
+import AsIf.Machine.Math32.Entries
 import AsIf.Machine.Goal
 
 /-!
-Bounds of the words and floats that a program computes, found from the hypotheses `Span.Is x S` about
-its inputs. `bound` gives an interval of a float (`Range32.Abs.Has`), `within` one of a word
+Bounds of the words and floats that a program computes, found from the hypotheses `Span.Is x S`
+about its inputs. `bound` gives an interval of a float (`Range32.Abs.Has`), `within` one of a word
 (`Word32.Within`), and `known` a set. The simprocs that need them are here too: a conversion to an
 integer that fits, the index of a table, masks that change nothing, and amounts of shifts.
 -/
@@ -27,29 +28,33 @@ partial def setOf (e : Expr) : MetaM Span := do
     return (a, b) :: (← setOf l)
   | (``Span.full, _) => return Span.full
   | (``Span.nans, _) => return Span.nans
-  | _ => throwError "no set{indentExpr e}"
+  | _ =>
+    let some e' ← withDefault (unfoldDefinition? e) | throwError "no set{indentExpr e}"
+    setOf e'
 
 def isOf (x : Expr) (S : Span) : Expr := mkApp2 (mkConst ``Span.Is) x (toExpr S)
 
 def constant (x : Expr) (k : Nat) : MetaM Expr := do
-  let h ← mkAppM ``Span.Is.const #[← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit k, mkNatLit (2^32)])]
+  let h ← mkAppM ``Span.Is.const #[← mkDecideProof
+    (← mkAppM ``LT.lt #[mkNatLit k, mkNatLit (2^32)])]
   mkExpectedTypeHint h (isOf x [(k, k)])
 
 /-- The hypothesis `Is x S`, or what several of them say together. -/
 def assumed? (x : Expr) : MetaM (Option (Expr × Expr × Span)) := do
-  let x := plain x
+  let x ← plain x
   let mut r := none
   for d in (← getLCtx).decls.toArray.reverse do
     let some d := d | continue
     if d.isImplementationDetail then continue
     let (``Span.Is, #[y, S]) := (← instantiateMVars d.type).getAppFnArgs | continue
-    unless x == plain y do continue
+    unless x == (← plain y) do continue
     let s ← setOf S
     let some (h, T, t) := r | r := some (d.toExpr, S, s); continue
     if (Span.minus t s).isEmpty then continue
     if (Span.minus s t).isEmpty then r := some (d.toExpr, S, s); continue
     let u := Span.inter t s
-    let e ← mkExpectedTypeHint (← mkEqRefl (toExpr u)) (← mkEq (mkApp2 (mkConst ``Span.inter) T S) (toExpr u))
+    let e ← mkExpectedTypeHint (← mkEqRefl (toExpr u))
+      (← mkEq (mkApp2 (mkConst ``Span.inter) T S) (toExpr u))
     r := some (← mkAppM ``Span.Is.meet #[h, d.toExpr, e], toExpr u, u)
   return r
 
@@ -59,15 +64,19 @@ partial def sumSet? (e : Expr) : MetaM (Option (Expr × Expr × Span)) := do
     let some n := lit? c | return none
     if n = 0 then return none
     let d := 2^32 - n
-    let some (h, S, s) ← sumSet? (← mkAppM ``HAdd.hAdd #[a, toExpr (BitVec.ofNat 32 d)]) | return none
-    let eq ← mkDecideProof (← mkEq (← mkAppM ``HAdd.hAdd #[mkNatLit n, mkNatLit d]) (toExpr (2^32 : Nat)))
-    let h ← mkAppOptM ``Word32.sub_is #[some a, some (mkNatLit n), some (mkNatLit d), some S, some eq, some h]
+    let some (h, S, s) ← sumSet? (← mkAppM ``HAdd.hAdd #[a, toExpr (BitVec.ofNat 32 d)])
+      | return none
+    let eq ← mkDecideProof (← mkEq (← mkAppM ``HAdd.hAdd #[mkNatLit n, mkNatLit d])
+      (toExpr (2^32 : Nat)))
+    let h ← mkAppOptM ``Word32.sub_is #[some a, some (mkNatLit n), some (mkNatLit d), some S,
+      some eq, some h]
     return some (← mkExpectedTypeHint h (isOf e s), S, s)
   let (``HAdd.hAdd, #[_, _, _, _, a, c]) := e.getAppFnArgs | return none
   let some c := lit? c | return none
   let some (h, _, S) ← assumed? a | return none
   let all (p : Expr) : MetaM Expr := do mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) p
-  let give (thm : Name) (args : Array (Option Expr)) (T : Span) : MetaM (Option (Expr × Expr × Span)) := do
+  let give (thm : Name) (args : Array (Option Expr)) (T : Span) : MetaM
+    (Option (Expr × Expr × Span)) := do
     let h ← mkAppOptM thm args
     let .forallE _ p _ _ ← inferType h | return none
     return some (← mkExpectedTypeHint (mkApp h (← all p)) (isOf e T), toExpr T, T)
@@ -75,7 +84,8 @@ partial def sumSet? (e : Expr) : MetaM (Option (Expr × Expr × Span)) := do
     return ← give ``Word32.up_is #[none, some (mkNatLit c), none, some h] (Word32.up' c S)
   let d := 2^32 - c
   unless c ≠ 0 && S.all fun p => d ≤ p.1 do return none
-  let s ← mkDecideProof (← mkEq (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d]) (toExpr (2^32 : Nat)))
+  let s ← mkDecideProof (← mkEq (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d])
+    (toExpr (2^32 : Nat)))
   let z ← mkDecideProof (← mkAppM ``Ne #[mkNatLit d, mkNatLit 0])
   give ``Word32.down_is #[none, some (mkNatLit c), some (mkNatLit d), some s, some z, none, some h]
     (Word32.down d S)
@@ -100,7 +110,8 @@ abbrev BoundM := StateT Memo MetaM
 def has (A : Range32.Abs) (e : Expr) : Expr := mkApp2 (mkConst ``Range32.Abs.Has) (toExpr A) e
 def isWithin (l h : Nat) (e : Expr) : Expr :=
   mkApp3 (mkConst ``Word32.Within) (mkNatLit l) (mkNatLit h) e
-def isSigned (l h : Int) (e : Expr) : Expr := mkApp3 (mkConst ``Word32.Signed) (toExpr l) (toExpr h) e
+def isSigned (l h : Int) (e : Expr) : Expr :=
+  mkApp3 (mkConst ``Word32.Signed) (toExpr l) (toExpr h) e
 
 /-- A proof of a comparison of numbers. -/
 def compare (rel : Name) (a b : Nat) : MetaM Expr := do
@@ -128,13 +139,15 @@ def withM (thm : Name) (m : Nat) := withAll thm [(`m, m)]
 def sameNat (a b : Expr) : MetaM Expr := do mkDecideProof (← mkEq a b)
 def twoTo (k : Nat) : Expr := mkApp6 (mkConst ``HPow.hPow [0, 0, 0]) (mkConst ``Nat) (mkConst ``Nat)
   (mkConst ``Nat) (mkApp3 (mkConst ``instHPow [0, 0]) (mkConst ``Nat) (mkConst ``Nat)
-    (mkApp2 (mkConst ``instPowNat [0]) (mkConst ``Nat) (mkConst ``instNatPowNat))) (mkNatLit 2) (mkNatLit k)
+    (mkApp2 (mkConst ``instPowNat [0]) (mkConst ``Nat) (mkConst ``instNatPowNat))) (mkNatLit 2)
+      (mkNatLit k)
 
 /-- The rows `a` to `b` of a table are in `S`. -/
 def rowsIn (t : List MathCore.W) (a b : Nat) (S : Span) : Bool :=
   (List.range (b + 1 - a)).all fun j => Span.mem (t.getD (a + j) 0#32).toNat S
 
-theorem at1_is {t : List MathCore.W} {a b : Nat} {S : Span} {i : MathCore.W} (h : Word32.Within a b i)
+theorem at1_is {t : List MathCore.W} {a b : Nat} {S : Span} {i : MathCore.W}
+    (h : Word32.Within a b i)
     (e : rowsIn t a b S = true) : Span.Is (MathCore.at1 t i) S := by
   have h := Word32.within_iff.mp h
   have := List.all_eq_true.mp e (i.toNat - a) (List.mem_range.mpr (by omega))
@@ -162,8 +175,10 @@ def flat (e : Expr) : MetaM Expr := do
   Core.transform (← instantiateMVars e) (post := fun e => do
     let e := e.consumeMData
     match e.getAppFnArgs with
-    | (``MathCore.DF.hi, #[p]) => if p.isAppOfArity ``MathCore.DF.mk 2 then return .done (p.getArg! 0)
-    | (``MathCore.DF.lo, #[p]) => if p.isAppOfArity ``MathCore.DF.mk 2 then return .done (p.getArg! 1)
+    | (``MathCore.DF.hi, #[p]) =>
+      if p.isAppOfArity ``MathCore.DF.mk 2 then return .done (p.getArg! 0)
+    | (``MathCore.DF.lo, #[p]) =>
+      if p.isAppOfArity ``MathCore.DF.mk 2 then return .done (p.getArg! 1)
     | _ => pure ()
     return .done e)
 
@@ -186,14 +201,196 @@ theorem meet_has {w : W} {a b c d : Int} (x : (Range32.Abs.num a b).Has w)
     (y : (Range32.Abs.num c d).Has w) : (Range32.Abs.num (max a c) (min b d)).Has w :=
   ⟨x.1, Int.max_le.mpr ⟨x.2.1, y.2.1⟩, Int.le_min.mpr ⟨x.2.2, y.2.2⟩⟩
 
+/-! ### Facts about the results of functions -/
+
+/-- The names of the projections and signs around a function, and of the function. -/
+partial def headOf (e : Expr) : List Name :=
+  let e := e.consumeMData
+  match e.getAppFnArgs with
+  | (``MathCore.DF.hi, #[p]) => ``MathCore.DF.hi :: headOf p
+  | (``MathCore.DF.lo, #[p]) => ``MathCore.DF.lo :: headOf p
+  | (``Prod.fst, #[_, _, p]) => ``Prod.fst :: headOf p
+  | (``Prod.snd, #[_, _, p]) => ``Prod.snd :: headOf p
+  | (``MathCore.fneg, #[a]) => ``MathCore.fneg :: headOf a
+  | (f, _) => [f]
+
+abbrev FactTable := Std.HashMap (List Name) (List Name)
+def FactTable.add (m : FactTable) (e : List Name × Name) : FactTable :=
+  m.insert e.1 (e.2 :: m.getD e.1 [])
+
+initialize rangeFacts : SimplePersistentEnvExtension (List Name × Name) FactTable ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := FactTable.add
+    addImportedFn := fun as => as.foldl (fun m a => a.foldl FactTable.add m) {} }
+
+/-- For a theorem `Span.Is e S` about the result `e` of a function, with premises `Span.Is a T`
+about its arguments. `bound`, `within` and `known` use it when they can prove the premises. -/
+initialize registerBuiltinAttribute {
+  name := `machine_range
+  descr := "a set with the values of a computed word"
+  add := fun decl _ _ => do
+    let key ← Meta.MetaM.run' do
+      let (_, _, t) ← forallMetaTelescope (← getConstInfo decl).type
+      let (``Span.Is, #[e, _]) := t.getAppFnArgs | throwError "not of the form Span.Is e S"
+      return headOf e
+    modifyEnv (rangeFacts.addEntry · (key, decl)) }
+
+/-- What two sets of one word say together. -/
+def meetSpan (e : Expr) (a b : Expr × Span) : MetaM (Expr × Span) := do
+  if (Span.minus a.2 b.2).isEmpty then return a
+  if (Span.minus b.2 a.2).isEmpty then return b
+  let u := Span.inter a.2 b.2
+  let q ← mkExpectedTypeHint (← mkEqRefl (toExpr u))
+    (← mkEq (mkApp2 (mkConst ``Span.inter) (toExpr a.2) (toExpr b.2)) (toExpr u))
+  let x ← mkExpectedTypeHint a.1 (isOf e a.2)
+  let y ← mkExpectedTypeHint b.1 (isOf e b.2)
+  return (← mkExpectedTypeHint (← mkAppM ``Span.Is.meet #[x, y, q]) (isOf e u), u)
+
+/-- What two intervals of one word say together. -/
+def meetFound (a b : Option Found) : MetaM (Option Found) := do
+  let some (h, .num a0 a1) := a | return b
+  let some (g, .num b0 b1) := b | return a
+  if b0 ≤ a0 && a1 ≤ b1 then return a
+  if a0 ≤ b0 && b1 ≤ a1 then return b
+  let A := Range32.Abs.num (max a0 b0) (min a1 b1)
+  let r ← mkAppM ``meet_has #[h, g]
+  let e := (← inferType h).appArg!
+  return some (← mkExpectedTypeHint r (has A e), A)
+
+theorem at1_at2_is {t : List (List MathCore.W)} {l u a b : Nat} {S : Span} {r i : MathCore.W}
+    (g : Word32.Within l u r) (h : Word32.Within a b i)
+    (e : ((List.range (u + 1 - l)).all fun j => rowsIn (t.getD (l + j) []) a b S) = true) :
+    Span.Is (MathCore.at1 (MathCore.at2 t r) i) S := by
+  have g := Word32.within_iff.mp g
+  have := List.all_eq_true.mp e (r.toNat - l) (List.mem_range.mpr (by omega))
+  rw [show l + (r.toNat - l) = r.toNat by omega] at this
+  exact at1_is h this
+
+/-- As `rowSpan`, for the tables `l` to `u` of a table of tables. -/
+def rowSpans (t : Expr) (l u a b : Nat) : MetaM (Option Span) := do
+  unless t.isConst && (u + 1 - l) * (b + 1 - a) ≤ 256 do return none
+  let mut rows := []
+  for j in [l : u+1] do
+    for k in [a : b+1] do
+      let e ← mkAppM ``BitVec.toNat #[mkApp2 (mkConst ``MathCore.at1)
+        (mkApp2 (mkConst ``MathCore.at2) t (toExpr (BitVec.ofNat 32 j)))
+          (toExpr (BitVec.ofNat 32 k))]
+      let v ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) e)
+      let some v := v.rawNatLit? | return none
+      rows := v :: rows
+  let side (l : List Nat) : Span := match l with
+    | [] => []
+    | x::l => [(l.foldl min x, l.foldl max x)]
+  return some (side (rows.filter (· < 2^31)) ++ side (rows.filter (2^31 ≤ ·)))
+
 mutual
+/-- The set of `e`, by the facts about the function that computes it. -/
+partial def fact? (e : Expr) : BoundM (Option (Expr × Span)) := do
+  let some l := (rangeFacts.getState (← getEnv)).get? (headOf e) | return none
+  let mut out := none
+  for n in l do
+    if let some r ← useFact e n then
+      out ← match out with
+        | none => pure (some r)
+        | some o => some <$> meetSpan e o r
+  return out
+
+partial def useFact (e : Expr) (n : Name) : BoundM (Option (Expr × Span)) := do
+  let (xs, _, t) ← forallMetaTelescope (← getConstInfo n).type
+  let (``Span.Is, #[e', S]) := t.getAppFnArgs | return none
+  unless ← withReducible (isDefEq e' e) do return none
+  for x in xs do
+    if ← x.mvarId!.isAssigned then continue
+    let (``Span.Is, #[y, T]) := (← instantiateMVars (← inferType x)).getAppFnArgs | return none
+    let some h ← inside? y (← setOf T) | return none
+    x.mvarId!.assign h
+  let S ← setOf S
+  let h ← mkExpectedTypeHint (← instantiateMVars (mkAppN (mkConst n) xs)) (isOf e S)
+  return some (h, S)
+
+/-- The set of `e`, by a hypothesis or by facts. -/
+partial def given? (e : Expr) : BoundM (Option (Expr × Span)) := do
+  if let some (h, _, S) ← assumed? e then return some (h, S)
+  if let some r ← spelled? e then return some r
+  fact? e
+
+/-- A hypothesis about `fmul x ((k + 127#32) <<< 23)` in one of its other forms. -/
+partial def spelled? (e : Expr) : BoundM (Option (Expr × Span)) := do
+  let (``MathCore.fmul, #[x, y]) := e.getAppFnArgs | return none
+  let (``HShiftLeft.hShiftLeft, #[_, _, _, _, s, n]) := y.getAppFnArgs | return none
+  let (``HAdd.hAdd, #[_, _, _, _, k, c]) := s.getAppFnArgs | return none
+  unless n.nat? == some 23 && lit? c == some 127 do return none
+  let q := mkApp (mkConst ``Range32.scale_form) k
+  let some (_, z, _) := (← inferType q).eq? | return none
+  let mul (a b : Expr) := mkApp2 (mkConst ``MathCore.fmul) a b
+  let q ← mkAppM ``congrArg #[mkApp (mkConst ``MathCore.fmul) x, ← mkAppM ``Eq.symm #[q]]
+  for (t, q) in [(mul x z, q), (mul z x, ← mkAppM ``Eq.trans #[q, ← mkAppM ``fmul_comm #[x, z]]),
+      (mul y x, ← mkAppM ``fmul_comm #[x, y])] do
+    if let some (h, _, S) ← assumed? t then
+      return some (← mkExpectedTypeHint (← mkAppM ``Span.Is.of_eq #[q, h]) (isOf e S), S)
+  return none
+
+/-- A proof of `Is e T`. -/
+partial def inside? (e : Expr) (T : Span) : BoundM (Option Expr) := do
+  let give (h : Expr) (S : Span) : MetaM (Option Expr) := do
+    unless (Span.minus S T).isEmpty do return none
+    let no := toExpr ([] : Span)
+    let c ← mkExpectedTypeHint (← mkEqRefl no)
+      (← mkEq (mkApp2 (mkConst ``Span.minus) (toExpr S) (toExpr T)) no)
+    return some (mkAppN (mkConst ``Span.Is.sub)
+      #[e, toExpr S, toExpr T, ← mkExpectedTypeHint h (isOf e S), c])
+  if let some k := lit? e then return ← give (← constant e k) [(k, k)]
+  if let some (h, S) ← given? e then
+    if let some r ← give h S then return some r
+  if let some (h, A) ← bound e then
+    if let some r ← give (← mkAppM ``Range32.Abs.Has.span #[h]) A.span then return some r
+  if let (``MathCore.toInt, #[a]) := e.getAppFnArgs then
+    let some (h, u, v) ← integer a | return none
+    return ← give (← ints h) (Range32.ints u v)
+  if let some (h, l, u) ← within e then
+    if let some r ← give h [(l, u)] then return some r
+  unless e.isAppOf ``HAdd.hAdd || e.isAppOf ``HSub.hSub || e.isAppOf ``BitVec.sshiftRight do
+    return none
+  let (h, u, v) ← signed e
+  if u == -2147483648 && v == 2147483647 then return none
+  give (← mkAppM ``Range32.ints_is #[← mkAppM ``And.left #[h], ← mkAppM ``And.right #[h]])
+    (Range32.ints u v)
+
+/-- The interval of `fmul a b` by a fact, if a factor is the float `2^k`. The facts have the form
+`fmul x ((k + 127#32) <<< 23)`. -/
+partial def scaled (a b : Expr) : BoundM (Option Found) := do
+  let power? (y : Expr) : MetaM (Option (Expr × Expr)) := do
+    let y := y.consumeMData
+    if let (``HAdd.hAdd, #[_, _, _, _, s, c]) := y.getAppFnArgs then
+      let (``HShiftLeft.hShiftLeft, #[_, _, _, _, k, n]) := s.getAppFnArgs | return none
+      unless lit? c == some 0x3f800000 && n.nat? == some 23 do return none
+      let h := mkApp (mkConst ``Range32.scale_form) k
+      let some (_, _, r) := (← inferType h).eq? | return none
+      return some (r, h)
+    let (``HShiftLeft.hShiftLeft, #[_, _, _, _, _, n]) := y.getAppFnArgs | return none
+    unless n.nat? == some 23 do return none
+    return some (y, ← mkEqRefl y)
+  let mul (a b : Expr) := mkApp2 (mkConst ``MathCore.fmul) a b
+  let try' (x y : Expr) (swap : Bool) : BoundM (Option Found) := do
+    let some (r, h) ← power? y | return none
+    let some (f, S) ← fact? (mul x r) | return none
+    let A := Range32.hull S
+    let .num .. := A | return none
+    let q ← mkAppM ``congrArg #[mkApp (mkConst ``MathCore.fmul) x, h]
+    let q ← if swap then mkAppM ``Eq.trans #[← mkAppM ``fmul_comm #[a, b], q] else pure q
+    let f ← mkExpectedTypeHint (← mkAppM ``Range32.hull_has #[f]) (has A (mul x r))
+    return some (← mkExpectedTypeHint (← mkAppM ``Range32.Abs.Has.of_eq #[q, f]) (has A (mul a b)),
+      A)
+  if let some r ← try' a b false then return some r
+  try' b a true
+
 /-- The interval of an error term: of a product, or of a sum of two floats. -/
 partial def errorTerm (e : Expr) : BoundM (Option Found) := do
   unless e.isAppOf ``MathCore.fmaf || e.isAppOf ``MathCore.fsub do return none
   let give (h : Expr) (A : Range32.Abs) : BoundM (Option Found) := do
     if A matches .any then return none
     return some (← mkExpectedTypeHint h (has A e), A)
-  let e := plain (← flat e)
+  let e ← plain (← flat e)
   match e.getAppFnArgs with
   | (``MathCore.fmaf, #[a, b, c]) => do
     let (``MathCore.fneg, #[p]) := c.getAppFnArgs | return none
@@ -210,7 +407,8 @@ partial def errorTerm (e : Expr) : BoundM (Option Found) := do
       if s' == s && b' == b then
         let some (hv, V) ← bound a | return none
         let some (hw, U) ← bound t | return none
-        return ← give (← mkAppM ``Range32.backError_has #[hb, hs, hv, hw]) (Range32.backError B S V U)
+        return ← give (← mkAppM ``Range32.backError_has #[hb, hs, hv, hw])
+          (Range32.backError B S V U)
     let some q ← flipped? ``MathCore.fadd ``fadd_comm a b s | return none
     let some (ha, A) ← bound a | return none
     let some (ht, T) ← bound t | return none
@@ -237,9 +435,19 @@ partial def float (e : Expr) : BoundM (Option Found) := do
       unless isFloatOp e do return r
       -- the hypothesis can be older than what is known of the operands now
       let some (h, _) := r | return r
-      let some (g, .num c d) ← form e | return r
+      let some (g, .num c d) ← derived e | return r
       return ← give (← mkAppM ``meet_has #[h, g]) (.num (max a c) (min b d))
-  form e
+  derived e
+
+/-- By facts, and by the form of `e`. -/
+partial def derived (e : Expr) : BoundM (Option Found) := do
+  let mut r := none
+  if let some (h, S) ← fact? e then
+    if let .num a b := Range32.hull S then
+      r := some (← mkExpectedTypeHint (← mkAppM ``Range32.hull_has #[h]) (has (.num a b) e),
+        .num a b)
+      unless isFloatOp e do return r
+  meetFound r (← form e)
 
 partial def form (e : Expr) : BoundM (Option Found) := do
   let give (h : Expr) (A : Range32.Abs) : BoundM (Option Found) := do
@@ -251,7 +459,7 @@ partial def form (e : Expr) : BoundM (Option Found) := do
     give (← mkAppM thm #[ha, hb]) (f A B)
   let three (a b c : Expr) := do
     let some (hc, C) ← bound c | return none
-    if plain a == plain b then
+    if (← plain a) == (← plain b) then
       if let some (h, A) ← absolute a then
         return ← give (← mkAppM ``Range32.square_fma_has #[h, hc]) (Range32.fmaRange A A C)
     let some (ha, A) ← bound a | return none
@@ -266,13 +474,16 @@ partial def form (e : Expr) : BoundM (Option Found) := do
   | (``MathCore.fadd, #[a, b]) => two ``Range32.addRange_has Range32.addRange a b
   | (``MathCore.fsub, #[a, b]) => two ``Range32.subRange_has Range32.subRange a b
   | (``MathCore.fmul, #[a, b]) =>
-    if plain a == plain b then
+    if (← plain a) == (← plain b) then
       if let some (h, A) ← absolute a then
         return ← give (← mkAppM ``Range32.square_has #[h]) (Range32.mulRange A A)
-    two ``Range32.mulRange_has Range32.mulRange a b
+    meetFound (← scaled a b) (← two ``Range32.mulRange_has Range32.mulRange a b)
   | (``MathCore.fdiv, #[a, b]) => two ``Range32.divRange_has Range32.divRange a b
   | (``MathCore.fmaf, #[a, b, c]) => three a b c
-  | (``fnmul, #[a, b]) => two ``Range32.mulRange_has Range32.mulRange (neg a) b
+  | (``fnmul, #[a, b]) => do
+    let r ← two ``Range32.mulRange_has Range32.mulRange (neg a) b
+    let some (h, A) ← scaled a b | return r
+    meetFound (← give (← mkAppM ``Range32.fnmul_has #[h]) (Range32.negRange A)) r
   | (``fnmaf, #[a, b, c]) => three (neg a) b c
   | (``MathCore.sqrtf, #[a]) => do
     let some (ha, A) ← bound a | return none
@@ -291,7 +502,8 @@ partial def form (e : Expr) : BoundM (Option Found) := do
     give (← mkAppM ``Word32.ofInt_has #[h]) (Range32.box (x * 2^149) (y * 2^149) 1 1)
   | (``MathCore.ofUInt, #[a]) => do
     let (h, x, y) ← withinAny a
-    give (← mkAppM ``Word32.ofUInt_has #[h]) (Range32.box ((x : Int) * 2^149) ((y : Int) * 2^149) 1 1)
+    give (← mkAppM ``Word32.ofUInt_has #[h])
+      (Range32.box ((x : Int) * 2^149) ((y : Int) * 2^149) 1 1)
   | (``cond, #[_, p, a, b]) => do
     let some (ha, A) ← bound a | return none
     let some (hb, B) ← bound b | return none
@@ -302,6 +514,17 @@ partial def form (e : Expr) : BoundM (Option Found) := do
     give h A
   | (``MathCore.at1, #[t, i]) => do
     let some (h, a, b) ← within i | return none
+    if let (``MathCore.at2, #[t, r]) := t.getAppFnArgs then
+      let some (g, l, u) ← within r | return none
+      let some S ← rowSpans t l u a b | return none
+      let A := Range32.hull S
+      if A matches .any then return none
+      let q ← mkAppOptM ``at1_at2_is #[some t, some (mkNatLit l), some (mkNatLit u), some
+        (mkNatLit a),
+        some (mkNatLit b), some (toExpr S), none, none, some g, some h]
+      let .forallE _ p _ _ ← inferType q | return none
+      let yes ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true)) p
+      return ← give (← mkAppM ``Range32.hull_has #[mkApp q yes]) A
     let some S ← rowSpan t a b | return none
     let A := Range32.hull S
     if A matches .any then return none
@@ -326,8 +549,8 @@ where
 
 /-- The interval of the absolute value of `a`. -/
 partial def absolute (a : Expr) : BoundM (Option Found) := do
-  let (h, S) ← match ← assumed? a with
-    | some (h, _, S) => pure (h, S)
+  let (h, S) ← match ← given? a with
+    | some r => pure r
     | none => match ← bound a with
       | some (h, A) => pure (← mkAppM ``Range32.Abs.Has.span #[h], A.span)
       | none => return none
@@ -375,7 +598,7 @@ partial def signed (e : Expr) : BoundM (Expr × Int × Int) := do
     let .forallE _ s t _ ← inferType e | start
     let .forallE _ t _ _ := t | start
     give (mkApp2 e (← mkDecideProof s) (← mkDecideProof t)) l h
-  if let some (h, _, S) ← assumed? e then
+  if let some (h, S) ← given? e then
     if !S.isEmpty && S.all fun (a, b) => b < 2147483648 || 2147483648 ≤ a then
       let num (n : Nat) : Int := if n < 2147483648 then n else (n : Int) - 4294967296
       let x := S.foldl (fun m (a, _) => min m (num a)) 2147483647
@@ -390,6 +613,13 @@ partial def signed (e : Expr) : BoundM (Expr × Int × Int) := do
   | (``MathCore.toInt, #[a]) => do
     let some (h, u, v) ← integer a | start
     give (← mkAppM ``And.right #[h]) u v
+  | (``BitVec.sshiftRight, #[_, d, k]) => do
+    let (``HSub.hSub, #[_, _, _, _, a, r]) := d.getAppFnArgs | start
+    let (``HAnd.hAnd, #[_, _, _, _, a', m]) := r.getAppFnArgs | start
+    unless k.nat? == some 6 && lit? m == some 63 do return ← start
+    unless (← plain a) == (← plain a') do return ← start
+    let (h, x, y) ← signed a
+    give (← mkAppM ``Word32.shift_signed #[h]) (x / 64) (y / 64)
   | (``HAdd.hAdd, #[_, _, _, _, a, b]) => two ``Word32.signed_add a b false
   | (``HSub.hSub, #[_, _, _, _, a, b]) => two ``Word32.signed_sub a b true
   | _ => start
@@ -423,7 +653,7 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
     if a = 0 && b = 0xffffffff then return none
     give (← mkAppM ``Word32.ends_has #[h]) a b
   if let some k := lit? e then return ← give (← constant e k) k k
-  if let some (h, _, S) ← assumed? e then
+  if let some (h, S) ← given? e then
     if let some r ← ends h S then return some r
   match e.getAppFnArgs with
   | (``HAnd.hAnd, #[_, _, _, _, a, m]) => do
@@ -435,7 +665,8 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
       if let some k := k.nat? then
         if k < 31 && m + 1 == 2^(31-k) then
           if let some (h, l, u) ← within (← mkAppM ``HAnd.hAnd #[x, toExpr (0x7fffffff#32)]) then
-            return ← give (← mkAppM ``Word32.exponent_within #[h, mkNatLit k, ← compare ``LT.lt k 31])
+            return ← give (← mkAppM ``Word32.exponent_within
+              #[h, mkNatLit k, ← compare ``LT.lt k 31])
               (l / 2^k) (u / 2^k)
     if let some (h, l, u) ← within a then
       if u ≤ m then
@@ -444,6 +675,19 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
             ← sameNat (mkNatLit m) (← mkAppM ``HSub.hSub #[twoTo k, mkNatLit 1]),
             ← compare ``LE.le u m]) l u
         return ← give (← mkAppM ``Word32.and_left #[h, toExpr (BitVec.ofNat 32 m)]) 0 u
+      if let some k := log? (m+1) then
+        if l / 2^k == u / 2^k then
+          return ← give (← withM ``Word32.low_within m #[h,
+            ← sameNat (← mkAppM ``HSub.hSub #[twoTo k, mkNatLit 1]) (mkNatLit m), ← compare
+              ``LE.le k 32,
+            ← sameNat (← mkAppM ``HDiv.hDiv #[mkNatLit l, twoTo k])
+              (← mkAppM ``HDiv.hDiv #[mkNatLit u, twoTo k])]) (l % 2^k) (u % 2^k)
+      if let some k := log? (2^32 - m) then
+        if k < 32 then
+          return ← give (← withM ``Word32.high_within m #[h,
+            ← sameNat (← mkAppM ``HSub.hSub #[twoTo 32, twoTo k]) (mkNatLit m), ← compare
+              ``LT.lt k 32])
+            (l / 2^k * 2^k) (u / 2^k * 2^k)
     give (← withM ``Word32.and_within m #[a, ← compare ``LT.lt m (2^32)]) 0 m
   | (``HAdd.hAdd, #[_, _, _, _, a, b]) => do
     let some (ha, l, h) ← within a | return none
@@ -454,7 +698,8 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
     let some c := lit? b | return none
     let d := 2^32 - c
     unless d ≤ l do return none
-    give (← withAll ``Word32.wrap_within [(`c, c), (`d, d)] #[ha, ← sameNat (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d])
+    give (← withAll ``Word32.wrap_within [(`c, c), (`d, d)]
+      #[ha, ← sameNat (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d])
       (twoTo 32), ← compare ``LE.le d l]) (l-d) (h-d)
   | (``HSub.hSub, #[_, _, _, _, a, b]) => do
     let some (ha, l, h) ← within a | return none
@@ -469,8 +714,16 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
     let some k := k.nat? | return none
     let some (h, l, u) ← within a | return none
     unless k < 32 && u * 2^k < 2^32 do return none
-    let s ← mkDecideProof (← mkAppM ``LT.lt #[← mkAppM ``HMul.hMul #[mkNatLit u, twoTo k], twoTo 32])
+    let s ← mkDecideProof (← mkAppM ``LT.lt
+      #[← mkAppM ``HMul.hMul #[mkNatLit u, twoTo k], twoTo 32])
     give (← mkAppM ``Word32.shl_within #[h, mkNatLit k, s]) (l * 2^k) (u * 2^k)
+  | (``HMul.hMul, #[_, _, _, _, a, c]) => do
+    let some c := lit? c | return none
+    let some (h, l, u) ← within a | return none
+    unless u * c < 2^32 do return none
+    let s ← mkDecideProof (← mkAppM ``LT.lt
+      #[← mkAppM ``HMul.hMul #[mkNatLit u, mkNatLit c], twoTo 32])
+    give (← mkAppM ``Word32.mul_within #[h, mkNatLit c, s]) (l * c) (u * c)
   | (``cond, #[_, p, a, b]) => do
     let some (ha, l, h) ← within a | return none
     let some (hb, m, n) ← within b | return none
@@ -480,13 +733,15 @@ partial def word (e : Expr) : BoundM (Option Bounds) := do
   | (``MathCore.clz, #[a]) => do
     if let some (h, l, u) ← within a then
       if l ≠ 0 then
-        return ← give (← mkAppM ``Word32.clz_within #[h, ← compare ``Ne l 0]) (31 - u.log2) (31 - l.log2)
+        return ← give (← mkAppM ``Word32.clz_within #[h, ← compare ``Ne l 0]) (31 - u.log2)
+          (31 - l.log2)
     give (mkApp (mkConst ``Word32.clz_31) a) 0 31
   | (``MathCore.toInt, #[a]) => do
     let some (h, u, v) ← integer a | return none
     ends (← ints h) (Range32.ints u v)
   | (f, _) => do
-    unless [``MathCore.fadd, ``MathCore.fsub, ``MathCore.fmul, ``MathCore.fdiv, ``MathCore.fmaf, ``fnmul, ``fnmaf,
+    unless [``MathCore.fadd, ``MathCore.fsub, ``MathCore.fmul, ``MathCore.fdiv, ``MathCore.fmaf,
+      ``fnmul, ``fnmaf,
       ``MathCore.sqrtf].contains f do return none
     let some (h, A) ← bound e | return none
     ends (← mkAppM ``Range32.Abs.Has.span #[h]) A.span
@@ -496,7 +751,8 @@ partial def fromSigned (e : Expr) : BoundM (Option Bounds) := do
   unless e.isAppOf ``HAdd.hAdd || e.isAppOf ``HSub.hSub do return none
   let (h, x, y) ← signed e
   unless 0 ≤ x do return none
-  let r ← mkAppM ``Word32.within_of_signed #[h, ← mkDecideProof (← mkAppM ``LE.le #[toExpr (0 : Int), toExpr x])]
+  let r ← mkAppM ``Word32.within_of_signed
+    #[h, ← mkDecideProof (← mkAppM ``LE.le #[toExpr (0 : Int), toExpr x])]
   return some (← mkExpectedTypeHint r (isWithin x.toNat y.toNat e), x.toNat, y.toNat)
 
 /-- The set of `toInt a`, for the result of `integer`. -/
@@ -528,6 +784,11 @@ def known (x : Expr) : MetaM (Expr × Expr × Span) := do
   let give (h : Expr) (S : Span) : MetaM (Expr × Expr × Span) := do
     return (← mkExpectedTypeHint h (isOf x S), toExpr S, S)
   find do
+  if let some (h, S) ← fact? x then
+    if let some (g, A) ← bound x then
+      let (h, S) ← meetSpan x (h, S) (← mkAppM ``Range32.Abs.Has.span #[g], A.span)
+      return ← give h S
+    return ← give h S
   if let (``MathCore.toInt, #[a]) := x.getAppFnArgs then
     let some (h, u, v) ← integer a | return start
     return ← give (← ints h) (Range32.ints u v)
@@ -538,14 +799,15 @@ def known (x : Expr) : MetaM (Expr × Expr × Span) := do
   if isFloatOp x then if let some r ← float? then return r
   if let some (h, l, u) ← within x then return ← give h [(l, u)]
   if let some r ← float? then return r
-  unless x.isAppOf ``HAdd.hAdd || x.isAppOf ``HSub.hSub do return start
+  unless x.isAppOf ``HAdd.hAdd || x.isAppOf ``HSub.hSub || x.isAppOf ``BitVec.sshiftRight do
+    return start
   let (h, u, v) ← signed x
   if u == -2147483648 && v == 2147483647 then return start
   give (← mkAppM ``Range32.ints_is #[← mkAppM ``And.left #[h], ← mkAppM ``And.right #[h]])
     (Range32.ints u v)
 
-/-- For `h : c = v` with a comparison `c` of two words: comparisons of each of them with a constant that
-follow from the bounds of the other. -/
+/-- For `h : c = v` with a comparison `c` of two words: comparisons of each of them with a constant
+that follow from the bounds of the other. -/
 def compared (h c : Expr) (v : Bool) : MetaM (List (Expr × Expr)) := do
   let give (e : Expr) : MetaM (Expr × Expr) := do
     let some (_, c, _) := (← inferType e).eq? | throwError "no comparison"
@@ -592,8 +854,8 @@ where
     let c' := (BitVec.ofNat 32 c').toInt
     let (ha, x, y) ← find (signed a)
     let (hb, u, v) ← find (signed b)
-    unless -2147483648 ≤ c' - y && c' - x < 2147483648 && -2147483648 ≤ x + u && y + v < 2147483648 do
-      return none
+    unless -2147483648 ≤ c' - y && c' - x < 2147483648 do return none
+    unless -2147483648 ≤ x + u && y + v < 2147483648 do return none
     let mut h ← mkAppOptM thm #[none, none, none, none, none, none, some c, some ha, some hb]
     for _ in [0:4] do
       let .forallE _ p _ _ ← inferType h | return none
@@ -631,7 +893,8 @@ def isImage (c : Expr) : Bool := (c.constName?.bind Tables.space).isSome
 simproc_decl closedRead (Sym.Chunk.get _ _ _) := fun e => do
   let (``Sym.Chunk.get, #[c, n, p]) := e.getAppFnArgs | return .continue
   unless isImage c && n.nat?.isSome && (lit? p).isSome do return .continue
-  let v ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) (← mkAppM ``BitVec.toNat #[e]))
+  let v ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx)
+    (← mkAppM ``BitVec.toNat #[e]))
   let some v := v.rawNatLit? | return .continue
   let r := toExpr (BitVec.ofNat 64 v)
   return .done { expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (← mkEq e r) }
@@ -665,7 +928,8 @@ def index? (i : Expr) (k : Nat) : MetaM (Option (Expr × Expr)) := do
     if let some a := scaled? b then
       let some (h, _, u) ← find (within a) | return none
       unless u * 2^k < 2^32 do return none
-      let s ← mkDecideProof (← mkAppM ``LT.lt #[← mkAppM ``HMul.hMul #[mkNatLit u, twoTo k], twoTo 32])
+      let s ← mkDecideProof (← mkAppM ``LT.lt
+        #[← mkAppM ``HMul.hMul #[mkNatLit u, twoTo k], twoTo 32])
       return ← give a (← mkAppM ``Word32.place_shl #[K, h, s])
     let (``HAnd.hAnd, #[_, _, _, _, a, m]) := b.getAppFnArgs | return none
     let some m := lit? m | return none
@@ -791,10 +1055,14 @@ simproc_decl lowMask ((_ : BitVec _) &&& (BitVec.ofNat _ _)) := fun e => do
           let c' := c % 2^k
           let d := 2^k - c'
           if c = c' && c ≠ 0 && d ≤ l && u < 2^k + d then
-            let h ← withAll ``Word32.mask_sub [(`m, m), (`c, c), (`d, d)] #[h, mkNatLit k, ← compare ``LE.le k 32, mask,
-              ← sameNat (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d]) (twoTo k), ← compare ``LE.le d l,
-              ← mkDecideProof (← mkAppM ``LT.lt #[mkNatLit u, ← mkAppM ``HAdd.hAdd #[twoTo k, mkNatLit d]])]
-            return .visit { expr := ← mkAppM ``HSub.hSub #[x, toExpr (BitVec.ofNat 32 d)], proof? := h }
+            let h ← withAll ``Word32.mask_sub [(`m, m), (`c, c), (`d, d)]
+              #[h, mkNatLit k, ← compare ``LE.le k 32, mask,
+              ← sameNat (← mkAppM ``HAdd.hAdd #[mkNatLit c, mkNatLit d]) (twoTo k), ← compare
+                ``LE.le d l,
+              ← mkDecideProof (← mkAppM ``LT.lt
+                #[mkNatLit u, ← mkAppM ``HAdd.hAdd #[twoTo k, mkNatLit d]])]
+            let r ← mkAppM ``HSub.hSub #[x, toExpr (BitVec.ofNat 32 d)]
+            return .visit { expr := r, proof? := h }
   let some (b, h) ← low k a | return .continue
   return .visit { expr := ← mkAppM ``HAnd.hAnd #[b, m']
                   proof? := ← withM ``Word32.Low.masked m #[h, ← compare ``LE.le k 32, mask] }
@@ -807,7 +1075,8 @@ simproc_decl lowTop ((_ : BitVec _) <<< (_ : Nat)) := fun e => do
   unless (← whnfR ty).appArg!.nat? == some 32 do return .continue
   let some (b, h) ← low (32-n) a | return .continue
   let s ← sameNat (← mkAppM ``HAdd.hAdd #[mkNatLit (32-n), n']) (mkNatLit 32)
-  return .visit { expr := ← mkAppM ``HShiftLeft.hShiftLeft #[b, n'], proof? := ← mkAppM ``Word32.Low.top #[h, s] }
+  let r ← mkAppM ``HShiftLeft.hShiftLeft #[b, n']
+  return .visit { expr := r, proof? := ← mkAppM ``Word32.Low.top #[h, s] }
 
 /-- The amount of a shift that is small. -/
 simproc_decl amount (BitVec.toNat _ % _) := fun e => do
@@ -819,6 +1088,15 @@ simproc_decl amount (BitVec.toNat _ % _) := fun e => do
   unless u < n do return .continue
   let h ← mkAppM ``Word32.amount_small #[h, ← compare ``LT.lt u n]
   return .visit { expr := a, proof? := ← mkExpectedTypeHint h (← mkEq e a) }
+
+/-- An arithmetic shift of a word that is not negative. -/
+simproc_decl sarShift (BitVec.sshiftRight _ _) := fun e => do
+  let #[w, a, k] := e.getAppArgs | return .continue
+  unless w.nat? == some 32 && !e.hasLooseBVars && (lit? a).isNone do return .continue
+  let some (h, _, u) ← find (within a) | return .continue
+  unless u < 2^31 do return .continue
+  let h ← mkAppM ``Word32.sar_small #[h, ← compare ``LT.lt u (2^31), k]
+  return .visit { expr := ← mkAppM ``HShiftRight.hShiftRight #[a, k], proof? := h }
 
 /-- The overflow of a sum, where the bounds show that there is none. -/
 simproc_decl noOver (addOver _ _ _) := fun e => do

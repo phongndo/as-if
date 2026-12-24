@@ -2,11 +2,11 @@ import AsIf.Machine.InRange
 import AsIf.Machine.Glue
 
 /-!
-Tables of binary32 numbers and of words of 64 bits in the constants of a binary32 image.
-`Flat32 c off n t` says that the chunk `c` holds the `n` numbers of the list `t` from the offset `off`
-on. The simproc `readTable` turns a read with an index below `n` into `at1 t i` or `at64 t i`. It
-finds the table by its offset, among the theorems of `AsIf.X86.Tables32` and `AsIf.AArch64.Tables32`,
-and the range of the index from the instances of `In`.
+Tables of binary32 numbers and of words of 64 bits in the constants of a binary32 image. `Flat32 c
+off n t` says that the chunk `c` holds the `n` numbers of the list `t` from the offset `off` on. The
+simproc `readTable` turns a read with an index below `n` into `at1 t i` or `at64 t i`. It finds the
+table by its offset, among the theorems of `AsIf.X86.Tables32` and `AsIf.AArch64.Tables32`, and the
+range of the index from the instances of `In`.
 -/
 
 namespace AsIf.Machine
@@ -26,7 +26,8 @@ theorem join_word {w : Nat} {t : List (BitVec w)} {i : Nat} (h : i < t.length) :
     have hx := x.isLt
     cases i with
     | zero =>
-      rw [Nat.mul_zero, Nat.pow_zero, Nat.div_one, List.getD_cons_zero, join, Nat.add_mul_mod_self_left,
+      rw [Nat.mul_zero, Nat.pow_zero, Nat.div_one, List.getD_cons_zero, join,
+        Nat.add_mul_mod_self_left,
         Nat.mod_eq_of_lt hx]
     | succ i =>
       rw [List.getD_cons_succ, ← ih (Nat.lt_of_succ_lt_succ h), Nat.mul_succ, Nat.add_comm (w*i),
@@ -104,7 +105,8 @@ theorem FlatOf.small (h : FlatOf b c off n t) : off + b * n ≤ 2^32 := by
   simp only [Bool.and_eq_true, Nat.ble_eq] at h
   exact h.1.1.2
 
-theorem FlatOf.place (h : FlatOf b c off n t) {k : Nat} (hk : b = 2^k) {i : W64} (hi : i.toNat < n) :
+theorem FlatOf.place (h : FlatOf b c off n t) {k : Nat} (hk : b = 2^k) {i : W64}
+    (hi : i.toNat < n) :
     (i <<< k + BitVec.ofNat 64 off).toNat = off + b * i.toNat := by
   have s := h.small
   have := Nat.mul_le_mul_left b (Nat.le_of_lt hi)
@@ -117,7 +119,8 @@ theorem FlatOf.has (h : FlatOf b c off n t) {k : Nat} (hk : b = 2^k) {i : W64} (
     c.Has b (i <<< k + BitVec.ofNat 64 off) := (h.word hi (h.place hk hi)).2
 end
 
-theorem lo_index {i : W64} {n off b : Nat} (hi : i.toNat < n) (h : off + b * n ≤ 2^32) (hb : 0 < b) :
+theorem lo_index {i : W64} {n off b : Nat} (hi : i.toNat < n) (h : off + b * n ≤ 2^32)
+    (hb : 0 < b) :
     (lo i).toNat = i.toNat := by
   have := Nat.le_mul_of_pos_left n hb
   unfold lo
@@ -216,12 +219,13 @@ end Tables
 
 open Lean Meta Elab Command in
 /-- `tables32 image chunk space` proves for each number `T.offset` of the image where `T` is a list
-of numbers of `Source.lean` that the constants `chunk` have it there. A table of rows is added as the
-list of all its numbers. -/
+of numbers of `Source.lean` that the constants `chunk` have it there. A table of rows is added as
+the list of all its numbers. A table with other numbers is an error, but the others are proved. -/
 elab "tables32 " image:ident ppSpace chunk:ident ppSpace space:ident : command =>
     liftTermElabM do
   let c ← realizeGlobalConstNoOverloadWithInfo chunk
   let mut done := #[]
+  let mut wrong := #[]
   for name in Tables.names (← getEnv) image.getId do
     let t := `AsIf.MathCore ++ name
     let some info := (← getEnv).find? t | continue
@@ -235,13 +239,20 @@ elab "tables32 " image:ident ppSpace chunk:ident ppSpace space:ident : command =
     let len ← Tables.number (← mkAppM ``List.length #[T])
     let type := mkAppN (mkConst ``FlatOf) #[mkNatLit b, mkConst c, mkNatLit off, mkNatLit len, T]
     let d ← synthInstance (mkApp (mkConst ``Decidable) type)
+    let same := mkApp2 (mkConst ``Decidable.decide) type d
     let ok ← mkExpectedTypeHint (← mkEqRefl (mkConst ``Bool.true))
-      (← mkEq (mkApp2 (mkConst ``Decidable.decide) type d) (mkConst ``Bool.true))
+      (← mkEq same (mkConst ``Bool.true))
     let thm := Tables.key space.getId off
     if (← getEnv).contains thm then continue
+    let r ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) same)
+    unless r.isConstOf ``Bool.true do
+      wrong := wrong.push name
+      continue
     addDecl <| .thmDecl {
-      name := thm, levelParams := [], type, value := mkApp3 (mkConst ``of_decide_eq_true) type d ok }
+      name := thm, levelParams := [], type, value := mkApp3
+        (mkConst ``of_decide_eq_true) type d ok }
     done := done.push name
+  unless wrong.isEmpty do logError m!"the image has other numbers: {wrong}"
   logInfo m!"{done.size} tables"
 
 end AsIf.Machine

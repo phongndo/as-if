@@ -3,9 +3,9 @@ import AsIf.Float.Exact32
 import AsIf.Machine.Math32.Span
 
 /-!
-A normal form for binary32 expressions, as `AsIf/Machine/Float.lean` has it for binary64: `fnmul a b`
-is `-a * b` and `fnmaf a b c` is `-a * b + c`, and the operands of an addition and of a product have a
-fixed order. All equations hold for all words, also for a NaN.
+A normal form for binary32 expressions, as `AsIf/Machine/Float.lean` has it for binary64: `fnmul a
+b` is `-a * b` and `fnmaf a b c` is `-a * b + c`, and the operands of an addition and of a product
+have a fixed order. All equations hold for all words, also for a NaN.
 -/
 
 namespace AsIf.Machine
@@ -141,11 +141,14 @@ theorem see32_fmul_fneg : see32 (fmul (fneg a) b) = see32 (fneg (fmul a b)) := b
 
 section
 variable {a b}
-theorem fmaf_see32 {p q : W} (h : see32 p = see32 q) : fmaf p x y = fmaf q x y ∧ fmaf x p y = fmaf x q y ∧
+theorem fmaf_see32 {p q : W} (h : see32 p = see32 q) :
+    fmaf p x y = fmaf q x y ∧ fmaf x p y = fmaf x q y ∧
     fmaf x y p = fmaf x y q := by simp only [fmaf_eq, h, and_self]
-theorem fmul_see32 {p q : W} (h : see32 p = see32 q) : fmul p x = fmul q x ∧ fmul x p = fmul x q := by
+theorem fmul_see32 {p q : W} (h : see32 p = see32 q) :
+    fmul p x = fmul q x ∧ fmul x p = fmul x q := by
   simp only [fmul_eq, h, and_self]
-theorem fadd_see32 {p q : W} (h : see32 p = see32 q) : fadd p x = fadd q x ∧ fadd x p = fadd x q := by
+theorem fadd_see32 {p q : W} (h : see32 p = see32 q) :
+    fadd p x = fadd q x ∧ fadd x p = fadd x q := by
   simp only [fadd_eq, h, and_self]
 end
 
@@ -399,7 +402,8 @@ theorem fadd_minus_zero (h : fadd a b = 0x80000000#32) : a = 0x80000000#32 ∧ b
       have r := add_val fa fb
       change fadd a b = _ at r
       have t := stored (val a + val b)
-        (negative (val a) (decide (F.sign ≤ a.toNat)) && negative (val b) (decide (F.sign ≤ b.toNat)))
+        (negative (val a) (decide (F.sign ≤ a.toNat)) && negative (val b)
+          (decide (F.sign ≤ b.toNat)))
       rw [← r, h0] at t
       have bound := (round_correct F (d := 1) (by decide) (val a + val b).natAbs).1
       rw [F_inf] at bound
@@ -595,34 +599,62 @@ simproc_decl fnegLit (fneg (BitVec.ofNat _ _)) := fun e => do
   let r := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 32) (mkNatLit (n ^^^ 2^31))
   return .done { expr := r, proof? := ← mkExpectedTypeHint (← mkEqRefl r) (← mkEq e r) }
 
-/-- `e` with the types `W` and `W64` written as `BitVec`, so that equal terms are equal. -/
-def plain (e : Expr) : Expr := e.replace fun
-  | .const ``MathCore.W _ => some (mkApp (mkConst ``BitVec) (mkNatLit 32))
-  | .const ``MathCore.W64 _ => some (mkApp (mkConst ``BitVec) (mkNatLit 64))
-  | _ => none
+/-- The results of `plain`. A term of a long program has many equal parts, and each comparison of
+two operands looks at the whole term. -/
+initialize plainMemo : IO.Ref (Std.HashMap Expr Expr) ← IO.mkRef {}
 
-/-- The free variables of `e` in the order of a walk through it, and a code of its form. In the code a
-variable is its place in that list, and a constant is the last part of its name. So the code does not
-depend on the names of variables, on a namespace or on a file. -/
-def formOf (e : Expr) : UInt64 × Array FVarId :=
+partial def plainWith (e : Expr) : StateM (Std.HashMap Expr Expr) Expr := do
+  match e with
+  | .const ``MathCore.W _ => return mkApp (mkConst ``BitVec) (mkNatLit 32)
+  | .const ``MathCore.W64 _ => return mkApp (mkConst ``BitVec) (mkNatLit 64)
+  | .app f a =>
+    if let some r := (← get)[e]? then return r
+    let r := e.updateApp! (← plainWith f) (← plainWith a)
+    modify (·.insert e r)
+    return r
+  | .mdata _ a => return e.updateMData! (← plainWith a)
+  | .proj _ _ a => return e.updateProj! (← plainWith a)
+  | .lam _ t b _ => return e.updateLambdaE! (← plainWith t) (← plainWith b)
+  | .forallE _ t b _ => return e.updateForallE! (← plainWith t) (← plainWith b)
+  | .letE _ t v b _ => return e.updateLetE! (← plainWith t) (← plainWith v) (← plainWith b)
+  | _ => return e
+
+/-- `e` with the types `W` and `W64` written as `BitVec`, so that equal terms are equal. -/
+def plain (e : Expr) : BaseIO Expr :=
+  plainMemo.modifyGet fun m => (plainWith e).run (if m.size > 2^18 then {} else m)
+
+/-- The free variables of `e` in the order of a walk through it, and a code of its form. In the code
+a variable is its place in that list, and a constant is the last part of its name. So the code does
+not depend on the names of variables, on a namespace or on a file. -/
+def newForm (e : Expr) : BaseIO (UInt64 × Array FVarId) := do
   let vars := (collectFVars {} e).fvarIds
   let places : Std.HashMap FVarId Nat := .ofList (vars.toList.zipIdx)
-  let e := (plain e).replace fun
+  let e := (← plain e).replace fun
     | .const (.str _ s) _ => some (.const (.str .anonymous s) [])
     | .fvar x => some (.const (.num .anonymous (places.getD x 0)) [])
     | _ => none
-  (e.hash, vars)
+  return (e.hash, vars)
 
-/-- The place of `a` is behind `b`: constants are last, then the codes count, and for equal codes the
-first variables that differ. The later one in the context is behind. So the order is the same in each
-file. A comparison that looks at the terms would take the size of the unfolded term. -/
+/-- The results of `formOf`. -/
+initialize formMemo : IO.Ref (Std.HashMap Expr (UInt64 × Array FVarId)) ← IO.mkRef {}
+
+/-- `newForm e`, computed once. -/
+def formOf (e : Expr) : BaseIO (UInt64 × Array FVarId) := do
+  if let some r := (← formMemo.get)[e]? then return r
+  let r ← newForm e
+  formMemo.modify fun m => (if m.size > 2^18 then {} else m).insert e r
+  return r
+
+/-- The place of `a` is behind `b`: constants are last, then the codes count, and for equal codes
+the first variables that differ. The later one in the context is behind. So the order is the same in
+each file. A comparison that looks at the terms would take the size of the unfolded term. -/
 def after32 (a b : Expr) : MetaM Bool := do
   match lit? a, lit? b with
   | some _, none => return true
   | none, some _ => return false
   | _, _ =>
-    let (c, xs) := formOf a
-    let (d, ys) := formOf b
+    let (c, xs) ← formOf a
+    let (d, ys) ← formOf b
     if c != d then return c > d
     for x in xs, y in ys do
       if x != y then return (← x.getDecl).index > (← y.getDecl).index
@@ -644,7 +676,7 @@ partial def notMinus? (e : Expr) : MetaM (Option Expr) := do
   | (``HAnd.hAnd, #[_, _, _, _, a, m]) =>
     return if lit? m == some 0x7fffffff then some (mkApp (mkConst ``not_minus_abs) a) else none
   | (``MathCore.fmul, #[a, b]) =>
-    return if plain a == plain b then some (mkApp (mkConst ``not_minus_square) a) else none
+    return if (← plain a) == (← plain b) then some (mkApp (mkConst ``not_minus_square) a) else none
   | (``MathCore.fadd, #[a, b]) => do
     if let some h ← notMinus? a then return some (mkApp3 (mkConst ``not_minus_left) a b h)
     let some h ← notMinus? b | return none
@@ -657,11 +689,11 @@ partial def notMinus? (e : Expr) : MetaM (Option Expr) := do
     return some (mkApp2 (mkConst ``not_minus_sqrt) a h)
   | _ =>
     -- a hypothesis about the values of `e`
-    let x := plain e
+    let x ← plain e
     for d in ← getLCtx do
       if d.isImplementationDetail then continue
       let (``Span.Is, #[y, S]) := (← instantiateMVars d.type).getAppFnArgs | continue
-      unless x == plain y do continue
+      unless x == (← plain y) do continue
       let t := mkApp2 (mkConst ``Span.mem) (mkRawNatLit 0x80000000) S
       let r ← ofExceptKernelException (Kernel.whnf (← getEnv) (← getLCtx) t)
       unless r.isConstOf ``Bool.false do continue
@@ -677,7 +709,7 @@ theorem fsub_fsub_swap (n : fsub a b ≠ 0x80000000#32) (m : fsub c d ≠ 0x8000
   (fadd_fsub _ c d n).symm.trans (fadd_fsub_left _ a b m)
 
 /-- `a + (b - c)` for an `a` that is not `-0`. A sum of two differences has two such forms, and
-`flipFsub` takes the same one of them. -/
+the order of `after32` says which one is taken. -/
 simproc_decl flipFadd (fadd _ _) := fun e => do
   let #[x, y] := e.getAppArgs | return .continue
   let try' (thm : Name) (a t : Expr) : SimpM Step := do
@@ -693,22 +725,9 @@ simproc_decl flipFadd (fadd _ _) := fun e => do
   | .continue _ => second
   | r => return r
 
-/-- `(a - b) - (d - c)` or `(c - d) - (b - a)`. -/
-simproc_decl flipFsub (fsub _ _) := fun e => do
-  let #[x, y] := e.getAppArgs | return .continue
-  let (``MathCore.fsub, #[a, b]) := x.getAppFnArgs | return .continue
-  let (``MathCore.fsub, #[d, c]) := y.getAppFnArgs | return .continue
-  let z := mkApp2 (mkConst ``MathCore.fsub) c d
-  unless ← after32 x z do return .continue
-  let some n ← notMinus? x | return .continue
-  let some m ← notMinus? z | return .continue
-  let h := mkAppN (mkConst ``fsub_fsub_swap) #[a, b, c, d, n, m]
-  let some (_, _, r) := (← inferType h).eq? | return .continue
-  return .visit { expr := r, proof? := h }
-
 simproc_decl orderFadd (fadd _ _) := fun e => do
   let a := e.getArg! 0
-  if (lit? a).isNone && plain a == plain (e.getArg! 1) then
+  if (lit? a).isNone then if (← plain a) == (← plain (e.getArg! 1)) then
     let h := mkApp (mkConst ``fadd_self) a
     let some (_, _, r) := (← inferType h).eq? | return .continue
     return .visit { expr := r, proof? := h }
@@ -720,7 +739,8 @@ simproc_decl orderFnfma (fnmaf _ _ _) := fun e => order32 e (e.getArg! 0) (e.get
 
 attribute [machine_float] fnegLit flipFadd orderFadd orderFmul orderFnmul orderFfma orderFnfma
 
-/-- `+`, `*`, `&&&`, `|||`, `^^^` on words: to the left, and the operands in the order of `after32`. -/
+/-- `+`, `*`, `&&&`, `|||`, `^^^` on words: to the left, and the operands in the order of `after32`.
+-/
 def orderWord32 (op assoc comm right : Name) (e : Expr) : SimpM Step := do
   let args := e.getAppArgs
   let #[_, _, _, _, a, b] := args | return .continue

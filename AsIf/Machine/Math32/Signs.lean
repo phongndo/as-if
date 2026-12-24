@@ -2,8 +2,9 @@ import AsIf.Machine.Math32.Cases
 
 /-!
 `a - (b - c)` and `a + (c - b)` are the same number if `a` is not `-0`. Clang writes the second for
-the first where it knows this. `notMinus?` of Float.lean sees it from the form of `a`. The rules here
-also take the values that `a` can have on this path: `x * x / 2` is above 0 if `x` is not small.
+the first where it knows this. `notMinus?` of Float.lean sees it from the form of `a`. The rules
+here also take the values that `a` can have on this path: `x * x / 2` is above 0 if `x` is not
+small.
 -/
 
 namespace AsIf.Machine.Signs
@@ -27,6 +28,17 @@ end
 /-- x86-64 writes a condition to the low byte of a register that had another condition. -/
 theorem bit_upper (p : Bool) : bit64 p &&& 0xffffffffffffff00#64 = 0#64 := by cases p <;> rfl
 
+/-- The sign of a word that has none, with a subtraction. -/
+theorem sign_or {s : W} (h : Span.Is s [(0, 0x7fffffff)]) :
+    s - 0x80000000#32 = s ||| 0x80000000#32 := by
+  have b := (Word32.within_iff.mp h).2
+  have o : (s ||| 0x80000000#32).toNat = 2^31 * 1 + s.toNat := by
+    rw [BitVec.or_comm, BitVec.toNat_or]
+    exact (Nat.two_pow_add_eq_or_of_lt (i := 31) (by omega) 1).symm
+  apply BitVec.eq_of_toNat_eq
+  rw [o, BitVec.toNat_sub, show (0x80000000#32).toNat = 2^31 from rfl]
+  omega
+
 open Lean Meta Simproc Cases
 
 theorem ne_of_test {a b : W} (h : (a == b) = false) : a ≠ b := beq_eq_false_iff_ne.mp h
@@ -46,7 +58,8 @@ partial def notMinus (e : Expr) : MetaM (Option Expr) := do
     if let some h ← notMinus a then return some (mkApp3 (mkConst ``not_minus_sub) a b h)
     let some n := lit? b | return none
     if n = 0 then return none
-    let h ← mkDecideProof (← mkAppM ``Ne #[mkApp (mkConst ``MathCore.fneg) b, toExpr (0x80000000#32)])
+    let h ← mkDecideProof (← mkAppM ``Ne #[mkApp (mkConst ``MathCore.fneg) b, toExpr
+      (0x80000000#32)])
     return some (mkApp3 (mkConst ``minus_constant) a b h)
   | _ =>
     if e.hasLooseBVars || (lit? e).isSome then return none

@@ -5,8 +5,8 @@ import AsIf.MathCore.Source
 import AsIf.Machine.Math32.Span
 
 /-!
-The contracts of the functions of the binary32 library. A result and an argument are words of 32 bits,
-and a pair of floats is two of them. `C.f c` says that the call `c` returns what `f` of
+The contracts of the functions of the binary32 library. A result and an argument are words of 32
+bits, and a pair of floats is two of them. `C.f c` says that the call `c` returns what `f` of
 AsIf/MathCore/Source.lean gives.
 -/
 
@@ -332,6 +332,9 @@ def asif_tgamma_25_df (c : Call) : Callee where
 
 def asif_tgamma_pos_df_regs (c : Call) : Callee where
   call := c
+  pre
+    | [y_hi, _] => Span.Is (lo y_hi) [(0, 0x42800000)]
+    | _ => False
   f
     | 0, [y_hi, y_lo] => up (MathCore.asif_tgamma_pos_df ⟨lo y_hi, lo y_lo⟩).1.hi
     | 1, [y_hi, y_lo] => up (MathCore.asif_tgamma_pos_df ⟨lo y_hi, lo y_lo⟩).1.lo
@@ -438,18 +441,27 @@ def asif_trigamma_pos_df (c : Call) : Callee where
 
 def asif_mc_trigamma_tail (c : Call) : Callee where
   call := c
+  pre
+    | [ux, _] => Span.Is (lo ux) [(0x50000000, 0x7f7fffff)]
+    | _ => False
   f
     | 0, [ux, q] => up (MathCore.asif_mc_trigamma_tail (lo ux) (lo q))
     | _, _ => 0#64
 
 def asif_mc_e1e_tail (c : Call) : Callee where
   call := c
+  pre
+    | [ux, _] => Span.Is (lo ux) [(0x4c000000, 0x7e7fffff)]
+    | _ => False
   f
     | 0, [ux, q] => up (MathCore.asif_mc_e1e_tail (lo ux) (lo q))
     | _, _ => 0#64
 
 def asif_mc_dawson_tail (c : Call) : Callee where
   call := c
+  pre
+    | [ax, _] => Span.Is (lo ax) [(0x46800000, 0x7dffffff)]
+    | _ => False
   f
     | 0, [ax, q] => up (MathCore.asif_mc_dawson_tail (lo ax) (lo q))
     | _, _ => 0#64
@@ -486,6 +498,9 @@ def asif_rsqrt_df_pos (c : Call) : Callee where
 
 def asif_atan_pos_df (c : Call) : Callee where
   call := c
+  pre
+    | [fx] => Span.Is (lo fx) [(0, 0x4cffffff)]
+    | _ => False
   f
     | 0, [fx] => up (MathCore.asif_atan_pos_df (lo fx)).hi
     | 1, [fx] => up (MathCore.asif_atan_pos_df (lo fx)).lo

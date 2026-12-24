@@ -2,9 +2,9 @@ import AsIf.Machine.Math32.Contracts
 import AsIf.Machine.Math32.Word
 
 /-!
-`asif_mc_scale_df_pow2` is called with floats that may be a NaN. The proof about its code needs the bits
-of its arguments. All NaNs give the same result, so the function keeps its contract if an argument is
-only known to be a NaN (`scale_of_half`).
+`asif_mc_scale_df_pow2` is called with floats that may be a NaN. The proof about its code needs the
+bits of its arguments. All NaNs give the same result, so the function keeps its contract if an
+argument is only known to be a NaN (`scale_of_half`).
 -/
 
 namespace AsIf.Machine
@@ -52,7 +52,8 @@ theorem Implements.weaken {A : Abi} {P : List Chunk} {E : Env} {Ab : State → P
 
 namespace Math32
 
-theorem fadd_nan {a b : W} (h : isNaN32 a = true ∨ isNaN32 b = true) : fadd a b = 0x7fc00000#32 := by
+theorem fadd_nan {a b : W} (h : isNaN32 a = true ∨ isNaN32 b = true) :
+    fadd a b = 0x7fc00000#32 := by
   have e : fadd a b = BitVec.ofNat 32 (Fused.write EFT.Lane.F .nearest 0x7fc00000 .nan) := by
     rw [fadd_eq]
     rcases h with h | h
@@ -86,7 +87,8 @@ theorem scale_nan {v : DF} {k : W} (h : isNaN32 v.hi = true ∨ isNaN32 v.lo = t
     dsimp only
     rw [top _ (by omega), Bool.cond_true, s]
   | false =>
-    have c : ¬ (v.hi &&& 0x7fffffff#32).toNat < (v.lo &&& 0x7fffffff#32).toNat := of_decide_eq_false c
+    have c : ¬ (v.hi &&& 0x7fffffff#32).toNat < (v.lo &&& 0x7fffffff#32).toNat :=
+      of_decide_eq_false c
     rw [Bool.cond_false]
     dsimp only
     rw [top _ (by omega), Bool.cond_true, s]
@@ -130,7 +132,8 @@ theorem small64_parts (w : W) : ∃ t c f : Nat, t ≤ 1 ∧ c ≤ 31 ∧ f < 2^
     ← Nat.two_pow_add_eq_or_of_lt hf]
 
 theorem or_orders (a b c : W) : a ||| c ||| b = a ||| b ||| c ∧ b ||| a ||| c = a ||| b ||| c ∧
-    b ||| c ||| a = a ||| b ||| c ∧ c ||| a ||| b = a ||| b ||| c ∧ c ||| b ||| a = a ||| b ||| c := by
+    b ||| c ||| a = a ||| b ||| c ∧ c ||| a ||| b = a ||| b ||| c ∧
+    c ||| b ||| a = a ||| b ||| c := by
   have r (x y z : W) : x ||| y ||| z = x ||| z ||| y := by
     rw [BitVec.or_assoc, BitVec.or_comm y z, ← BitVec.or_assoc]
   refine ⟨r .., by rw [BitVec.or_comm b a], ?_, ?_, ?_⟩
@@ -142,13 +145,15 @@ theorem or_orders (a b c : W) : a ||| c ||| b = a ||| b ||| c ∧ b ||| a ||| c 
 theorem small64_ors (w : W) :
     (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) ||| (w &&& 0x80000000#32) |||
       (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) = small64 w ∧
-    (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) ||| (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) |||
+    (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) |||
+      (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) |||
       (w &&& 0x80000000#32) = small64 w ∧
     (w &&& 0x80000000#32) ||| (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) |||
       (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) = small64 w ∧
     (w &&& 0x80000000#32) ||| (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) |||
       (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) = small64 w ∧
-    (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) ||| (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) |||
+    (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) |||
+      (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) |||
       (w &&& 0x80000000#32) = small64 w ∧
     (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) ||| (w &&& 0x80000000#32) |||
       (0x24800000#32 - clz (w &&& 0x7fffffff#32) <<< 23) = small64 w :=
@@ -156,7 +161,8 @@ theorem small64_ors (w : W) :
 
 /-- The sum that both compilers use. -/
 theorem small64_sum (w : W) : (w &&& 0x80000000#32) - clz (w &&& 0x7fffffff#32) <<< 23 +
-    (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) + 0x24800000#32 = small64 w := by
+    (w <<< (clz (w &&& 0x7fffffff#32) - 8#32).toNat &&& 0x7fffff#32) + 0x24800000#32 =
+    small64 w := by
   obtain ⟨t, c, f, ht, hc, hf, e1, e2, e3, e⟩ := small64_parts w
   apply BitVec.eq_of_toNat_eq
   rw [e, BitVec.toNat_add, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_shiftLeft,
@@ -200,7 +206,8 @@ theorem small64_sums (w : W) :
   rw [high_sum (e2 ▸ hc) e1]
   exact ⟨a, b, a, b⟩
 
-theorem small64_is (w : W) : Span.Is (small64 w) [(0x15000000, 0x24ffffff), (0x95000000, 0xa4ffffff)] := by
+theorem small64_is (w : W) :
+    Span.Is (small64 w) [(0x15000000, 0x24ffffff), (0x95000000, 0xa4ffffff)] := by
   obtain ⟨t, c, f, ht, hc, hf, _, _, _, e⟩ := small64_parts w
   unfold Span.Is Span.mem Span.mem Span.mem
   rw [Bool.or_false, Bool.or_eq_true, Span.within_iff, Span.within_iff, e]

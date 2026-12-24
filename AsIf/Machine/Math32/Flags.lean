@@ -1,8 +1,8 @@
 import AsIf.Machine.Glue
 
 /-!
-Comparisons of binary32 numbers. The condition codes of both machines after a comparison become one of
-`flt`, `fle` and `feq`, or their negation, also when a number is a NaN.
+Comparisons of binary32 numbers. The condition codes of both machines after a comparison become one
+of `flt`, `fle` and `feq`, or their negation, also when a number is a NaN.
 -/
 
 namespace AsIf.Machine
@@ -106,10 +106,12 @@ theorem slt_zero (x : W) : BitVec.slt x 0#32 = x.msb := by
   · rw [show decide (2^(32-1) ≤ x.toNat) = true from decide_eq_true (by omega)]
     by_cases b : x.toNat + c < 2^32
     · rw [show decide (2^(32-1) ≤ (x.toNat + c) % 2^32) = true from decide_eq_true (by omega),
-        show decide (x.toNat < 2^31 ∨ 4294967296 - c ≤ x.toNat) = false from decide_eq_false (by omega)]
+        show decide (x.toNat < 2^31 ∨ 4294967296 - c ≤ x.toNat) = false from decide_eq_false
+          (by omega)]
       rfl
     · rw [show decide (2^(32-1) ≤ (x.toNat + c) % 2^32) = false from decide_eq_false (by omega),
-        show decide (x.toNat < 2^31 ∨ 4294967296 - c ≤ x.toNat) = true from decide_eq_true (by omega)]
+        show decide (x.toNat < 2^31 ∨ 4294967296 - c ≤ x.toNat) = true from decide_eq_true
+          (by omega)]
       rfl
 
 /-- In the order of the operands that `Source.lean` has. -/

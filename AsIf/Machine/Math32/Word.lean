@@ -3,9 +3,10 @@ import AsIf.Machine.Math32.Table
 import AsIf.Machine.Math32.Range
 
 /-!
-Bounds of words of 32 bits that a program computes with integer operations, and the equations between
-words that need such a bound or that the compilers make for binary32 code: the index of a table, the
-leading zeros of a subnormal number, and the sign bit that goes through a mask of four signs.
+Bounds of words of 32 bits that a program computes with integer operations, and the equations
+between words that need such a bound or that the compilers make for binary32 code: the index of a
+table, the leading zeros of a subnormal number, and the sign bit that goes through a mask of four
+signs.
 -/
 
 namespace AsIf.Machine
@@ -79,6 +80,19 @@ theorem shr_within (ha : Within l h a) (k : Nat) : Within (l / 2^k) (h / 2^k) (a
   rw [within_iff] at *
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   exact ⟨Nat.div_le_div_right ha.1, Nat.div_le_div_right ha.2⟩
+
+theorem mul_within (ha : Within l h a) (c : Nat) (s : h * c < 2^32) :
+    Within (l * c) (h * c) (a * BitVec.ofNat 32 c) := by
+  have ⟨x, y⟩ := within_iff.mp ha
+  have y := Nat.mul_le_mul_right c y
+  rw [within_iff, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod_mod,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt y s)]
+  exact ⟨Nat.mul_le_mul_right c x, y⟩
+
+/-- An arithmetic shift of a word that is not negative. -/
+theorem sar_small (ha : Within l h a) (s : h < 2^31) (k : Nat) : a.sshiftRight k = a >>> k := by
+  have := (within_iff.mp ha).2
+  exact BitVec.sshiftRight_eq_of_msb_false (BitVec.msb_eq_false_iff_two_mul_lt.mpr (by omega))
 
 theorem shl_within (ha : Within l h a) (k : Nat) (s : h * 2^k < 2^32) :
     Within (l * 2^k) (h * 2^k) (a <<< k) := by
@@ -184,7 +198,8 @@ def signedIn (x y : Int) (p : Nat × Nat) : Bool :=
     (Nat.ble 2147483648 p.1 && decide (x ≤ (p.1 : Int) - 4294967296) &&
       decide ((p.2 : Int) - 4294967296 ≤ y))
 
-theorem signed_span {x y : Int} : ∀ {S : Span}, Span.Is a S → S.all (signedIn x y) = true → Signed x y a
+theorem signed_span {x y : Int} :
+    ∀ {S : Span}, Span.Is a S → S.all (signedIn x y) = true → Signed x y a
   | [], h, _ => nomatch h
   | (l, h)::S, m, s => by
     rw [List.all_cons, Bool.and_eq_true] at s
@@ -214,14 +229,16 @@ theorem addOver_no {x y u v : Int} {r : W} (ha : Signed x y a) (hb : Signed u v 
   subst e
   unfold addOver
   rw [BitVec.msb_eq_toInt, BitVec.msb_eq_toInt, BitVec.msb_eq_toInt, q]
-  by_cases a0 : a.toInt < 0 <;> by_cases b0 : b.toInt < 0 <;> by_cases c0 : a.toInt + b.toInt < 0 <;>
+  by_cases a0 : a.toInt < 0 <;> by_cases b0 : b.toInt < 0 <;>
+    by_cases c0 : a.toInt + b.toInt < 0 <;>
     simp only [a0, b0, c0, decide_true, decide_false] <;> first | rfl | omega
 
 /-- The set of `x + c` without a carry, and with one, where `d = 2^32 - c`. -/
 def up' (c : Nat) (S : Span) : Span := S.map fun p => (p.1 + c, p.2 + c)
 def down (d : Nat) (S : Span) : Span := S.map fun p => (p.1 - d, p.2 - d)
 
-theorem up_is {c : Nat} : ∀ {S : Span}, Span.Is a S → (S.all fun p => decide (p.2 + c < 2^32)) = true →
+theorem up_is {c : Nat} :
+    ∀ {S : Span}, Span.Is a S → (S.all fun p => decide (p.2 + c < 2^32)) = true →
     Span.Is (a + BitVec.ofNat 32 c) (up' c S)
   | [], h, _ => nomatch h
   | (l, h)::S, m, s => by
@@ -265,7 +282,8 @@ theorem sub_is {c d : Nat} {S : Span} (e : c + d = 2^32) (h : Span.Is (a + BitVe
     omega
   rwa [q]
 
-theorem within_of_signed {x y : Int} (ha : Signed x y a) (s : 0 ≤ x) : Within x.toNat y.toNat a := by
+theorem within_of_signed {x y : Int} (ha : Signed x y a) (s : 0 ≤ x) :
+    Within x.toNat y.toNat a := by
   unfold Signed at ha
   rw [within_iff]
   have lt := a.isLt
@@ -326,11 +344,13 @@ theorem not_ult_right (ha : Within l h a) (e : BitVec.ult a b = false) (s : h < 
   rw [decide_eq_false_iff_not] at *
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt s]; omega
 
-theorem slt_left {x y : Int} {k : W} (hb : Signed x y b) (e : BitVec.slt a b = true) (s : k.toInt = y) :
+theorem slt_left {x y : Int} {k : W} (hb : Signed x y b) (e : BitVec.slt a b = true)
+    (s : k.toInt = y) :
     BitVec.slt a k = true := by
   unfold Signed BitVec.slt at *
   rw [decide_eq_true_eq] at *; omega
-theorem slt_right {x y : Int} {k : W} (ha : Signed x y a) (e : BitVec.slt a b = true) (s : k.toInt = x) :
+theorem slt_right {x y : Int} {k : W} (ha : Signed x y a) (e : BitVec.slt a b = true)
+    (s : k.toInt = x) :
     BitVec.slt k b = true := by
   unfold Signed BitVec.slt at *
   rw [decide_eq_true_eq] at *; omega
@@ -375,7 +395,8 @@ theorem mask_drop (ha : Within l h a) (k : Nat) (e : m = 2^k - 1) (s : h ≤ m) 
       have : 2^k = 2^32 * 2^(k-32) := by rw [← Nat.pow_add]; congr 1; omega
       have := Nat.two_pow_pos (k-32)
       omega
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, e, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt lt]
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat, e, Nat.and_two_pow_sub_one_eq_mod,
+      Nat.mod_eq_of_lt lt]
 
 theorem mask_within (ha : Within l h a) (k : Nat) (e : m = 2^k - 1) (s : h ≤ m) :
     Within l h (a &&& BitVec.ofNat 32 m) := (mask_drop ha k e s).symm ▸ ha
@@ -518,7 +539,8 @@ theorem field_shift (a : W) (n j c k : Nat) (hj : n + j ≤ 31) (hc : c < 2^(31-
   have s1 : a.toNat / 2^n % 2^j + c < 2^32 := by omega
   have s2 : a.toNat % 2^(n+j) + c * 2^n < 2^32 := by omega
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight, BitVec.toNat_add, BitVec.toNat_add, x1, x2,
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight, BitVec.toNat_add, BitVec.toNat_add, x1,
+    x2,
     y1, y2, Nat.mod_eq_of_lt s1, Nat.mod_eq_of_lt s2, Nat.shiftRight_eq_div_pow,
     Nat.shiftRight_eq_div_pow, Nat.pow_add 2 n k, ← Nat.div_div_eq_div_mul, w]
 
@@ -596,7 +618,8 @@ theorem Low.mask_zero (hk : k ≤ 32) {m : Nat} (h : m % 2^k = 0) (a : W) :
   unfold Low
   rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.and_mod_two_pow, mod32 hk, h, Nat.and_zero]
   rfl
-theorem Low.lit (hk : k ≤ 32) (n : Nat) : Low k (BitVec.ofNat 32 n) (BitVec.ofNat 32 (n % 2^k)) := by
+theorem Low.lit (hk : k ≤ 32) (n : Nat) :
+    Low k (BitVec.ofNat 32 n) (BitVec.ofNat 32 (n % 2^k)) := by
   unfold Low
   rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, mod32 hk, mod32 hk, Nat.mod_mod]
 
@@ -612,7 +635,8 @@ theorem Low.masked (h : Low k a b) (hk : k ≤ 32) {m : Nat} (e : m = 2^k - 1) :
   exact h
 theorem Low.top (h : Low k a b) {n : Nat} (e : k + n = 32) : a <<< n = b <<< n := by
   have p (x : W) : (x <<< n).toNat = x.toNat % 2^k * 2^n := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2^32 : Nat) = 2^k * 2^n by rw [← Nat.pow_add, e],
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show
+      (2^32 : Nat) = 2^k * 2^n by rw [← Nat.pow_add, e],
       Nat.mul_mod_mul_right]
   apply BitVec.eq_of_toNat_eq
   rw [p, p]
@@ -641,7 +665,8 @@ end
 theorem amount_and (a : W64) (n : Nat) (h : n < 2^32) :
     (a &&& BitVec.ofNat 64 n).toNat = (lo a &&& BitVec.ofNat 32 n).toNat := by
   unfold lo
-  rw [BitVec.toNat_and, BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+  rw [BitVec.toNat_and, BitVec.toNat_and, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+    BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt h, Nat.mod_eq_of_lt (a := n) (b := 2^64) (by omega)]
   have : n = n % 2^32 := (Nat.mod_eq_of_lt h).symm
   apply Nat.eq_of_testBit_eq
@@ -751,7 +776,8 @@ theorem exponent_top (a : W) : (a &&& 0x7f800000#32).toNat = a.toNat / 2^23 % 2^
       · rw [decide_eq_true k, decide_eq_true (by omega : i - 23 < 8)]; rfl
       · rw [decide_eq_false k, decide_eq_false (by omega : ¬ i - 23 < 8)]; simp
     · rw [decide_eq_false g, decide_eq_true (by omega : i < 23)]; simp
-  rw [e, BitVec.toNat_shiftLeft, BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+  rw [e, BitVec.toNat_shiftLeft, BitVec.toNat_and, BitVec.toNat_ushiftRight,
+    Nat.shiftRight_eq_div_pow,
     show (255#32).toNat = 2^8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod, Nat.shiftLeft_eq]
   omega
 
