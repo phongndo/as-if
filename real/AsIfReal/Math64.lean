@@ -1,6 +1,7 @@
 import AsIfReal.Math64.Acosh
 import AsIfReal.Math64.ArcCore
 import AsIfReal.Math64.ArcResult
+import AsIfReal.Math64.Asin
 import AsIfReal.Math64.Asinh
 import AsIfReal.Math64.Atan
 import AsIfReal.Math64.Atan2Angle
