@@ -24,7 +24,10 @@ HERE = Path(__file__).parent
 ROOT = HERE / "evidence"
 CPUS = (11, 14)
 # The suites have a revision each, see "What changed" in the plan.
-REVISIONS = {"calls": "64970ed92c5c0cb13883b4e6665d14642418864a", "program": "7e0af31de8d289c8f62b011ff924975b9e16ba2d"}
+REVISIONS = {
+    "calls": "64970ed92c5c0cb13883b4e6665d14642418864a",
+    "program": "7e0af31de8d289c8f62b011ff924975b9e16ba2d",
+}
 PRIMARY = [
     (f"{f}-floats-{n}", base)
     for f in ("mean", "stdev")

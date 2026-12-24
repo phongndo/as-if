@@ -10,37 +10,41 @@
 
 llama.cpp computes other logits for the same text when other requests share its batch, when the
 prompt arrives in other pieces, or when it runs with another number of threads. With this patch and
-`GGML_CPU_ONE_ORDER=1` they stay the same words, and on Qwen3-8B and Qwen2.5-1.5B in Q4_K_M no request
-was more than ⟨5%⟩ slower than stock with 8 threads. **ik_llama.cpp is faster on long prompts**: there the patch reaches
-⟨0.7 to 0.8⟩ of its speed. ik_llama.cpp changes its words too, and for large batches it computes with other weights.
+`GGML_CPU_ONE_ORDER=1` they stayed the same words in all 132 batch shapes that we tried on six files, and on Qwen3-8B and Qwen2.5-1.5B in Q4_K_M no request
+was slower than stock with 8 threads (median of each comparison). **ik_llama.cpp is faster on long prompts**: there the patch reaches
+0.73 to 0.89 of its speed. ik_llama.cpp changes its words too, and for large batches it computes with other weights.
+
+**The patch does not yet cover every model.** An audit found after the sessions, by reading, that [three cases](#limits) can still change words: matrices in `IQ4_NL`, flash attention turned off, and
+caches with a sliding window. None of the six files has one of them.
 
 On a CPU the reason is not a race. Different batch sizes take different kernels, and these add in
 different orders. The patch gives every row one order.
 
 **What a user notices.** A server answers the same request differently under load, also at temperature 0.
 Regenerating after a prompt cache hit can give another text. An evaluation changes with `-ub` or `-t`. The
-effect is rounding, not lost quality: the most likely token changed at ⟨C⟩ of ⟨P⟩ positions. But one changed token
+effect is rounding, not lost quality: the most likely token changed at 166 of 77,760 positions in our grid. But one changed token
 changes the rest of the answer. A user who runs one sequence with fixed settings sees none of this.
 
 ## Two claims
 
-**1. The property, at no loss of more than 5% against stock.** The words of a row depend only on the row, the
-weights and the visible cells in list order. Every logit was equal in all ⟨132⟩ comparisons: 1 to 512 tokens
-per call, 1 to 16 threads, 1 to 4 sequences, two kinds of cache, six files. Stock differs in ⟨100⟩ of them.
+**1. The property, at no loss of more than 5% against stock.** On the paths that the patch covers, the words of a row depend only on the row, the
+weights and the visible cells in list order. Every logit was equal in all 132 comparisons: 1 to 512 tokens
+per call, 1 to 16 threads, 1 to 4 sequences, two kinds of cache, six files. Stock differs in 100 of them.
 The speed was measured with 8 threads and with one. The groups with 16 threads were not completed.
 
 **2. The kernels are faster than stock on prompts.** This gain is not a merit of the property. It comes from kernels
 for 16 matrix rows, a faster attention and prefetching. Stock could take all of them and stay as it is. Without them
-the property costs ⟨20 to 40%⟩ of a long prompt, the last row of the table.
+the property costs speed on a long prompt: 0.58 to 0.73 of stock's, the last row of the table. That row is an estimate from two
+measured ratios, because both builds were timed against the patch and not against each other, and on the 1.5B model only.
 
 Speed on the two larger models, both sessions, Ryzen 9 9950X, 8 threads:
 
 | Against | Its words | Prompt, 40 tokens | Prompt, 512 and 2,048 | Decode |
 |---|---|---:|---:|---:|
-| Stock | Change | ⟨a⟩ | ⟨b⟩ | ⟨c⟩ |
-| ik_llama.cpp | Change, and other weights for large batches | ⟨d⟩ | **⟨e⟩** | **⟨f⟩** |
-| Stock with a micro-batch of one token | Equal for one sequence and one number of threads | | ⟨x⟩ | |
-| The property without new kernels, against stock | Equal | ⟨g⟩ | **⟨h⟩** | ⟨i⟩ |
+| Stock | Change | 1.74 to 1.85 | 1.82 to 2.12 | 1.00 to 1.02 |
+| ik_llama.cpp | Change, and other weights for large batches | 1.83 to 1.89 | **0.73 to 0.89** | 0.97 to 0.98 |
+| Stock with a micro-batch of one token | Equal for one sequence and one number of threads | | 24.48 to 24.55 (1.5B, 512) | |
+| The property without new kernels, against stock | Equal | 0.93 to 0.94 | **0.58 to 0.73** | 0.99 |
 
 ik_llama.cpp rounds Q4_K and Q6_K weights a second time for large batches, to 8 bits with one scale per 256 weights
 (`iqk_convert_q4_k_r4_q8_k_r16` in `iqk_gemm_kquants.cpp` at `4c5bafb0`). Single tokens use the weights
@@ -75,9 +79,9 @@ One switch, read once. Without it every path is stock's.
 - **F32, F16, BF16.** tinyBLAS also takes a single column.
 - **Cells** of a unified cache are sorted by position.
 
-Where this does not apply, one slower path serves every batch size: attention with ALiBi, a clamp, sinks
+Where this does not apply, one slower path was meant to serve every batch size: attention with ALiBi, a clamp, sinks
 or a head size that is no multiple of 16, and matrices of other types, of experts, or with a number of rows
-that is no multiple of 16. The [header](../benchmarks/llama_batch/one_order.h) lists them. The speed of these paths
+that is no multiple of 16. For `IQ4_NL` that [is not so](#limits). The [header](../benchmarks/llama_batch/one_order.h) lists them. The speed of these paths
 is not measured, and prompts probably lose there.
 
 The words are not stock's. They are another rounding of the same formulas.
@@ -127,29 +131,54 @@ their scale together, and the two signs cancel in every product.
 
 ## Speed
 
-⟨Two sessions, on DATE and DATE, at revision R. Rejected: LIST.⟩ How many times as fast the patch is, both sessions,
+Two sessions, in the time of the host (UTC−8). Session 1 ran on 2026-12-22 from 19:13 to 20:12 at revision `0e335e8e`, and for the 1.5B model with 8 threads
+on 2026-12-23 from 01:03 to 01:09 at `89349e6e`. Session 2 ran at `89349e6e`, on 2026-12-23 from 01:12 to 08:07, for the 8B model only six hours after session 1, and for the 1.5B model with 8 threads
+on 2026-12-24 from 00:05 to 01:08. All of them timed the same programs.
+
+The limits for a quiet host rejected 140 tries, 94 of them rounds of the 1.5B model in session 2: other programs of this project kept waking on
+siblings of the timed cores. Then these programs were bound to other cores, and the eight rounds that were still missing passed one after the other in four minutes. A rejected try shows no time, and the
+[list](../benchmarks/evidence/llama-batch-rejected.json) names each one with its reason.
+
+Did the rejections choose the better rounds? An audit found a way to ask: the length of each load window is known also for a rejected try, and with the order of the requests it gives
+the speed of the two arms. [`llama_batch_rejected.py`](../benchmarks/llama_batch_rejected.py) repeats that. In the 60 of 94 tries that are long enough the patch was as fast against stock as in the
+accepted rounds: median 1.002 of their ratio, range 0.985 to 1.030.
+
+How many times as fast the patch is, both sessions,
 with losses above 5% in bold:
 
 | Model, threads | Against | p40 | p512 | p2048 | Decode |
 |---|---|---:|---:|---:|---:|
-| Qwen3-8B Q4_K_M, 8 | stock, **primary** | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| | ik (changes words) | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| Qwen2.5-1.5B Q4_K_M, 8 | stock, **primary** | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| | ik (changes words) | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| | minimal | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
-| | micro-batch 1 | | ⟨⟩ | | |
-| Qwen2.5-1.5B, 1 | stock | ⟨⟩ | ⟨⟩ | | ⟨⟩ |
-| SmolLM2-135M, 8: Q8_0, Q4_0, BF16, F16 | stock | ⟨⟩ | ⟨⟩ | ⟨⟩ | ⟨⟩ |
+| Qwen3-8B Q4_K_M, 8 | stock, **primary** | 1.74 / 1.77 | 2.12 / 2.11 | 2.09 / 2.08 | 1.00 / 1.00 |
+| | ik (changes words) | 1.87 / 1.83 | **0.87 / 0.86** | **0.89 / 0.89** | 0.98 / 0.98 |
+| Qwen2.5-1.5B Q4_K_M, 8 | stock, **primary** | 1.85 / 1.83 | 1.82 / 1.82 | 1.82 / 1.83 | 1.02 / 1.01 |
+| | ik (changes words) | 1.83 / 1.89 | **0.73 / 0.73** | **0.77 / 0.77** | 0.97 / 0.98 |
+| | minimal | 1.96 / 1.97 | 2.50 / 2.52 | 3.12 / 3.14 | 1.02 / 1.03 |
+| | micro-batch 1 | | 24.55 / 24.48 | | |
+| Qwen2.5-1.5B, 1 | stock | 1.99 / 1.97 | 1.96 / 1.96 | | 2.00 / 1.98 |
+| SmolLM2-135M Q8_0, 8 | stock | 1.28 / 1.29 | 1.76 / 1.77 | 1.86 / 1.84 | 1.00 / 0.98 |
+| SmolLM2-135M Q4_0, 8 | stock | 1.43 / 1.46 | 2.13 / 2.16 | 2.08 / 2.09 | 1.11 / 1.12 |
+| SmolLM2-135M BF16, 8 | stock | 1.02 / 1.02 | 1.20 / 1.20 | 1.38 / 1.38 | 1.01 / 1.02 |
+| SmolLM2-135M F16, 8 | stock | 1.03 / 1.03 | 1.15 / 1.15 | 1.33 / 1.33 | 1.03 / 1.02 |
 | 16 threads: 8B, 1.5B, 135M in Q8_0 and BF16 | stock | Not completed | | | |
 
 **The groups with 16 threads were not completed**, so there is no claim about their speed. Every core then has a worker, and each
-other process of the host disturbs one. ⟨20⟩ tries gave no result: three of each of the four groups as a whole, and ⟨eight⟩ of the
-first round of the 8B model. The host rejected ⟨19⟩ of them, and one ended with its hold.
+other process of the host disturbs one. 20 tries gave no result: three of each of the four groups as a whole, and eight of the
+first round of the 8B model. The host rejected 19 of them, and one ended with its hold.
 
-⟨The property: lowest 95% bound against 0.95. The kernels: lowest bound against 1.15. Losses, expected and not.⟩
+**The decisions of the plan.** The property: the lowest 95% bound against stock on the two larger models is 1.000 (8B, decoding, session 2), and the plan asks for more than
+0.95. The kernels: the lowest bound for 512 and 2,048 tokens is 1.818 (1.5B, 512 tokens, session 1), and the plan asks for more than 1.15. Losses above 5%: only against
+ik_llama.cpp, for 512 and 2,048 tokens on both models. The plan expected them. The lowest median against stock in any group is 0.98, for decoding of the 135M model in Q8_0.
 
 ## Limits
 
+- **Three cases that can still change words**, found by an audit after the sessions. All three are from reading the source, and tests follow.
+  - *Matrices in `IQ4_NL`.* With the switch on, `sgemm.cpp` still takes two columns or more with one accumulator, and a single column goes to `ggml_vec_dot_iq4_nl_q8_0`, which has two. This is not rare:
+    `llama-quantize` falls back to this type for rows whose length is no multiple of 256. The other types that reach both routes, such as Q5_0, have one accumulator in each.
+  - *Flash attention turned off.* The scores then are a matrix product whose memory layout depends on the number of tokens, and the layout chooses between tinyBLAS and `vec_dot`. Stock takes `vec_dot` for both, so here the
+    patch would add a dependence.
+  - *Caches with a sliding window*, as in Gemma and gpt-oss. The patch sorts the cells of a unified cache only. A window reuses its cells, so their order depends on the size of the micro-batch.
+- The planted errors lie in the headers and none in the patch file. No file of the grid has a type that is tiled and not repacked, such as Q5_K. So a lost condition in `tiled.cpp` would pass the tests.
+- The headers use AVX-512 without a guard. The patched tree probably does not compile for a CPU without it, even with the switch off.
 - One machine, with AVX-512, VNNI and BF16. There is no version for AVX2, AMX or Arm.
 - Three models of three architectures. No model with experts, whose matrices take the slower path.
 - Equal words need the same binary on the same kind of CPU. The patch does not make two machines agree.

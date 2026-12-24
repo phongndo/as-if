@@ -171,6 +171,8 @@ evidence-records:
 	python3 -B benchmarks/vmath_evidence.py
 	python3 -B benchmarks/lin_rec_evidence.py
 	python3 -B benchmarks/row_nest_evidence.py
+	python3 -B benchmarks/llama_batch_rejected.py
+	python3 -B benchmarks/llama_batch_evidence.py
 	python3 -B benchmarks/sklearn_ranking_evidence.py
 	python3 -B benchmarks/pandas_windows_evidence.py
 	python3 -B benchmarks/pandas_dates_evidence.py

@@ -1,0 +1,2341 @@
+{
+ "programs": {
+  "stock": "85c06d4aca57dc1978d6112180c256daeba8e385005e0ddc0763d4d22f608148",
+  "one-order": "996865986b3d4f18dc9d408f39b8c97ca54e1f7202a1add9decc83ff8d6be43f",
+  "minimal": "6843bf67d7e9a26a03e78424c7bc88b4c743deb62a5692a01be6fe6d0a15fea8"
+ },
+ "models": {
+  "smol-bf16.gguf": {
+   "sha256": "bef8c9b880a1e40adba98323a4faba8da69b7798df0af3c94a4ccddb528795ca",
+   "arms": {
+    "stock": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 18874267,
+       "first": 256,
+       "gap": 0.372589,
+       "choices": 1
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.392655,
+       "choices": 1
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.392655,
+       "choices": 1
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 31457083,
+       "first": 0,
+       "gap": 0.452099,
+       "choices": 1
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 31457083,
+       "first": 0,
+       "gap": 0.452099,
+       "choices": 1
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.392655,
+       "choices": 1
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.392655,
+       "choices": 1
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 18874205,
+       "first": 256,
+       "gap": 0.404738,
+       "choices": 3
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 31457073,
+       "first": 0,
+       "gap": 0.425256,
+       "choices": 3
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.425252,
+       "choices": 3
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 31457089,
+       "first": 0,
+       "gap": 0.368304,
+       "choices": 1
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 31457085,
+       "first": 0,
+       "gap": 0.392655,
+       "choices": 1
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 31457075,
+       "first": 0,
+       "gap": 0.359099,
+       "choices": 3
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 31457111,
+       "first": 0,
+       "gap": 0.432722,
+       "choices": 2
+      }
+     ]
+    },
+    "one-order": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  },
+  "smol-f16.gguf": {
+   "sha256": "563032eae383d5489cb5547f8d86ca297533cc82d02af2795bc13ad3217c561c",
+   "arms": {
+    "stock": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 18868125,
+       "first": 256,
+       "gap": 0.0285206,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 31449122,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 31449122,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 31449083,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 31449083,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 31449122,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 31449122,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 18867672,
+       "first": 256,
+       "gap": 0.0208216,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 31448070,
+       "first": 0,
+       "gap": 0.0255928,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 31448186,
+       "first": 0,
+       "gap": 0.0255966,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 31448918,
+       "first": 0,
+       "gap": 0.0218034,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 31449122,
+       "first": 0,
+       "gap": 0.0242634,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 31448367,
+       "first": 0,
+       "gap": 0.0244303,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 31448856,
+       "first": 0,
+       "gap": 0.0198078,
+       "choices": 0
+      }
+     ]
+    },
+    "one-order": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  },
+  "smol-q8_0.gguf": {
+   "sha256": "36b71033d6849a44e793bb81086fa7316d3e798c71b04456f16a8df8a231b565",
+   "arms": {
+    "stock": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 18677735,
+       "first": 260,
+       "gap": 1.33407,
+       "choices": 2
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 31358935,
+       "first": 2,
+       "gap": 1.34291,
+       "choices": 2
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 31358935,
+       "first": 2,
+       "gap": 1.34291,
+       "choices": 2
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 31358934,
+       "first": 2,
+       "gap": 1.30936,
+       "choices": 2
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 31358934,
+       "first": 2,
+       "gap": 1.30936,
+       "choices": 2
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 31358935,
+       "first": 2,
+       "gap": 1.34291,
+       "choices": 2
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 31358935,
+       "first": 2,
+       "gap": 1.34291,
+       "choices": 2
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 18579419,
+       "first": 262,
+       "gap": 1.22463,
+       "choices": 1
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 31358942,
+       "first": 2,
+       "gap": 1.27587,
+       "choices": 3
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 31358935,
+       "first": 2,
+       "gap": 1.34291,
+       "choices": 2
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 27525079,
+       "first": 80,
+       "gap": 1.34173,
+       "choices": 3
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 27082702,
+       "first": 89,
+       "gap": 1.41782,
+       "choices": 5
+      }
+     ]
+    },
+    "one-order": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  },
+  "smol-q4_0.gguf": {
+   "sha256": "11b5545342d2683712f718b9a9af398ed63469e7ee2b82a669bc691e87458a92",
+   "arms": {
+    "stock": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 18579404,
+       "first": 262,
+       "gap": 1.09181,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 31064016,
+       "first": 8,
+       "gap": 1.24589,
+       "choices": 6
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 31064016,
+       "first": 8,
+       "gap": 1.24589,
+       "choices": 6
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 31064017,
+       "first": 8,
+       "gap": 1.23155,
+       "choices": 6
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 31064017,
+       "first": 8,
+       "gap": 1.23155,
+       "choices": 6
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 31064016,
+       "first": 8,
+       "gap": 1.24589,
+       "choices": 6
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 31064016,
+       "first": 8,
+       "gap": 1.24589,
+       "choices": 6
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 18628555,
+       "first": 261,
+       "gap": 1.15874,
+       "choices": 2
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 31064009,
+       "first": 8,
+       "gap": 1.23155,
+       "choices": 7
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 31064016,
+       "first": 8,
+       "gap": 1.24589,
+       "choices": 6
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 27377608,
+       "first": 83,
+       "gap": 1.09218,
+       "choices": 5
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 27377607,
+       "first": 83,
+       "gap": 1.3059,
+       "choices": 2
+      }
+     ]
+    },
+    "one-order": {
+     "positions": 640,
+     "reference": "one:1:1",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:1:1024",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:1",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:512:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 31457280,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  },
+  "qwen2.5-1.5b-instruct-q4_k_m.gguf": {
+   "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+   "arms": {
+    "stock": {
+     "positions": 400,
+     "reference": "one:512:16",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 60774400,
+       "differ": 60774373,
+       "first": 0,
+       "gap": 1.18875,
+       "choices": 2
+      },
+      {
+       "shape": "one:1:3",
+       "words": 60774400,
+       "differ": 60774370,
+       "first": 0,
+       "gap": 1.18875,
+       "choices": 2
+      },
+      {
+       "shape": "one:7:16",
+       "words": 60774400,
+       "differ": 60774363,
+       "first": 0,
+       "gap": 1.13884,
+       "choices": 3
+      },
+      {
+       "shape": "one:40:8",
+       "words": 60774400,
+       "differ": 60622428,
+       "first": 1,
+       "gap": 1.20308,
+       "choices": 2
+      },
+      {
+       "shape": "one:64:16",
+       "words": 60774400,
+       "differ": 2430974,
+       "first": 384,
+       "gap": 1.03066,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 60774400,
+       "differ": 51050472,
+       "first": 64,
+       "gap": 1.07825,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 60774400,
+       "differ": 60622428,
+       "first": 1,
+       "gap": 1.20308,
+       "choices": 2
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 60774400,
+       "differ": 60622428,
+       "first": 1,
+       "gap": 1.20308,
+       "choices": 2
+      },
+      {
+       "shape": "uneven:7:16",
+       "words": 60774400,
+       "differ": 60761522,
+       "first": 0,
+       "gap": 1.20307,
+       "choices": 2
+      },
+      {
+       "shape": "last:40:16",
+       "words": 60774400,
+       "differ": 60622428,
+       "first": 1,
+       "gap": 1.20308,
+       "choices": 2
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 60774400,
+       "differ": 30387182,
+       "first": 200,
+       "gap": 1.0298,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 60774400,
+       "differ": 60774371,
+       "first": 0,
+       "gap": 1.18875,
+       "choices": 2
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 60774400,
+       "differ": 60761525,
+       "first": 0,
+       "gap": 1.20013,
+       "choices": 2
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 60774400,
+       "differ": 60622438,
+       "first": 1,
+       "gap": 1.16469,
+       "choices": 2
+      }
+     ]
+    },
+    "one-order": {
+     "positions": 400,
+     "reference": "one:512:16",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:8",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    },
+    "minimal": {
+     "positions": 400,
+     "reference": "one:512:16",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:8",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  },
+  "Qwen3-8B-Q4_K_M.gguf": {
+   "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+   "arms": {
+    "one-order": {
+     "positions": 400,
+     "reference": "one:512:16",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:1:3",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:40:8",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 60774400,
+       "differ": 0,
+       "first": -1,
+       "gap": 0,
+       "choices": 0
+      }
+     ]
+    },
+    "stock": {
+     "positions": 400,
+     "reference": "one:512:16",
+     "shapes": [
+      {
+       "shape": "one:1:16",
+       "words": 60774400,
+       "differ": 60774353,
+       "first": 0,
+       "gap": 15.5088,
+       "choices": 1
+      },
+      {
+       "shape": "one:1:3",
+       "words": 60774400,
+       "differ": 60774356,
+       "first": 0,
+       "gap": 17.4864,
+       "choices": 1
+      },
+      {
+       "shape": "one:7:16",
+       "words": 60774400,
+       "differ": 60774369,
+       "first": 0,
+       "gap": 15.9266,
+       "choices": 1
+      },
+      {
+       "shape": "one:40:8",
+       "words": 60774400,
+       "differ": 60622426,
+       "first": 1,
+       "gap": 13.366,
+       "choices": 0
+      },
+      {
+       "shape": "one:64:16",
+       "words": 60774400,
+       "differ": 2430975,
+       "first": 384,
+       "gap": 7.4637,
+       "choices": 0
+      },
+      {
+       "shape": "one:65:16",
+       "words": 60774400,
+       "differ": 51050466,
+       "first": 64,
+       "gap": 14.7975,
+       "choices": 0
+      },
+      {
+       "shape": "four:40:16",
+       "words": 60774400,
+       "differ": 60622426,
+       "first": 1,
+       "gap": 13.366,
+       "choices": 0
+      },
+      {
+       "shape": "streams:40:16",
+       "words": 60774400,
+       "differ": 60622426,
+       "first": 1,
+       "gap": 13.366,
+       "choices": 0
+      },
+      {
+       "shape": "uneven:7:16",
+       "words": 60774400,
+       "differ": 60756114,
+       "first": 0,
+       "gap": 13.366,
+       "choices": 0
+      },
+      {
+       "shape": "last:40:16",
+       "words": 60774400,
+       "differ": 60622426,
+       "first": 1,
+       "gap": 13.366,
+       "choices": 0
+      },
+      {
+       "shape": "cached:1:16",
+       "words": 60774400,
+       "differ": 30387173,
+       "first": 200,
+       "gap": 16.5714,
+       "choices": 0
+      },
+      {
+       "shape": "unified:1:16",
+       "words": 60774400,
+       "differ": 60774357,
+       "first": 0,
+       "gap": 15.248,
+       "choices": 1
+      },
+      {
+       "shape": "refilled:7:16",
+       "words": 60774400,
+       "differ": 60756089,
+       "first": 0,
+       "gap": 16.2914,
+       "choices": 0
+      },
+      {
+       "shape": "refilled:40:16",
+       "words": 60774400,
+       "differ": 60622430,
+       "first": 1,
+       "gap": 17.6225,
+       "choices": 0
+      }
+     ]
+    }
+   }
+  }
+ }
+}

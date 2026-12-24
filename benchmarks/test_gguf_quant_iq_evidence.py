@@ -9,7 +9,17 @@ from unittest import mock
 import gguf_quant_evidence as evidence
 import gguf_quant_time as driver
 import test_gguf_quant_evidence as shared
-from gguf_quant_time import IQ_ARMS, IQ_CELLS, IQ_CLONES, IQ_NEW, IQ_PRIMARY, IQ_STOCK, ORDERS, PARTS, SEEDS  # fmt: skip
+from gguf_quant_time import (  # fmt: skip
+    IQ_ARMS,
+    IQ_CELLS,
+    IQ_CLONES,
+    IQ_NEW,
+    IQ_PRIMARY,
+    IQ_STOCK,
+    ORDERS,
+    PARTS,
+    SEEDS,
+)
 
 gguf_quant, gguf_quant_iq = driver.gguf_quant, driver.gguf_quant_iq
 PATCHED = set(gguf_quant_iq.FUNCTIONS)
@@ -79,7 +89,9 @@ class IQ(unittest.TestCase):
         """The defect that happened: a build failed, stock lay under the candidate's name, and equal bytes looked like a pass."""
 
         def copy(b):
-            b.program("iq-lanes-gcc", (b.built / "lanes-gcc/llama-quantize").read_text())
+            b.program(
+                "iq-lanes-gcc", (b.built / "lanes-gcc/llama-quantize").read_text()
+            )
 
         # The record of the build knows the copy, so only the comparison of the programs can see it
         self.refused(copy, "are the same program", stamp=True)
@@ -156,7 +168,9 @@ class Cells(unittest.TestCase):
 
     def test_two_equal_programs(self):
         def same(m):
-            sha = m["libraries"][f"build/gguf-quant/{IQ_STOCK}/llama-quantize"]["sha256"]
+            sha = m["libraries"][f"build/gguf-quant/{IQ_STOCK}/llama-quantize"][
+                "sha256"
+            ]
             m["libraries"][f"build/gguf-quant/{IQ_NEW}/llama-quantize"]["sha256"] = sha
             m["artifacts"][f"{IQ_NEW}/llama-quantize"] = sha
 

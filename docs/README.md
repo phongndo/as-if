@@ -121,6 +121,7 @@ extend to a whole model.
 | Study | Question |
 |---|---|
 | [llama.cpp setup](llama.md) | The pinned build and models |
+| [The same logits in every batch](llama-batch.md) | Can llama.cpp give the same words whatever else is in the batch, and what does that cost? |
 | [Batched arithmetic](matrix.md), [tile measurements](tiles-results.md) | Why a batch changes the next token |
 | [Workers](team.md), [results](team-results.md), [inputs](team-data.md) | The same scores for one to eight workers |
 | [Readout selection](readout.md) | How asking for more rows changes a token |

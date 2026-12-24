@@ -44,7 +44,7 @@ ZONE = timezone(timedelta(hours=-8))
 # Groups of the first plan, each accepted as a whole. All others consist of rounds.
 WHOLE = {(1, g) for g in ("8b-8", "1.5b-1", "q8_0-8", "q4_0-8", "bf16-8", "f16-8")}
 # The revision of each form. The second is set when the sessions are recorded.
-REVISIONS = {"whole": "0e335e8e", "rounds": ""}
+REVISIONS = {"whole": "0e335e8e", "rounds": "89349e6e"}
 LARGE = ("8b", "1.5b")
 LONG = ("p512", "p2048")
 PRIMARY = [

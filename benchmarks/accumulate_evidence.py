@@ -27,7 +27,10 @@ from trial import digest, wait_ok
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
 # The suites have a revision each, see "What changed" in the plan
-REVISIONS = {"calls": "6e54154d65c857936548b138b904382d73900223", "programs": "611082f2f45627804f72310067691a719a8ab34f"}
+REVISIONS = {
+    "calls": "6e54154d65c857936548b138b904382d73900223",
+    "programs": "611082f2f45627804f72310067691a719a8ab34f",
+}
 # Sessions that blocked: suite, revision, and the comparisons with a blocking loss. They ran with
 # glibc's defaults and hold no page faults.
 BLOCKED = {
