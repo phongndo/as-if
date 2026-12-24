@@ -14,10 +14,15 @@ the call to the old one. `min_periods` is not used by any of these indexers. `st
 pandas for groups. A group without rows raises in pandas, and the new function leaves it to the
 old one too.
 
-Not covered: that pandas raises for some windows of 2^63 or more (there both run the old function,
-and nothing is claimed about its value), users' indexers, the check that times rise or fall, the
-state kept between columns, the Cython loops over the windows, that signed overflow wraps in the
-compiled Cython loop, and that numpy does what the definitions here say.
+Not covered: `index_array`, of which the model assumes that it holds a time for every row. pandas
+takes it for each group also if the window is a number of rows, and raises an IndexError for a row
+without a time (`on` with fewer times than rows). The function of 409f7f5e does not look at it for
+such windows, and does not raise there. `expanding` and `ewm` pass none.
+
+Also not covered: that pandas raises for some windows of 2^63 or more (there both run the old
+function, and nothing is claimed about its value), users' indexers, the check that times rise or
+fall, the state kept between columns, the Cython loops over the windows, that signed overflow wraps
+in the compiled Cython loop, and that numpy does what the definitions here say.
 
 `objects.py` is `pandas/core/indexers/objects.py`, and `indexers.pyx` is
 `pandas/_libs/window/indexers.pyx`, both of pandas 3.1.2.

@@ -48,6 +48,10 @@ def get_window_bounds(
         # A category without rows raises an IndexError in the old function
         or len(sizes) == 0
         or not sizes.all()
+        # It takes the times of each group, also for windows that do not use them, and
+        # raises if there are too few
+        or self.index_array is not None
+        and np.concatenate(list(groups)).max() >= len(self.index_array)
     ):
         used["old"] += 1
         return old_bounds(self, num_values, min_periods, center, closed, step)

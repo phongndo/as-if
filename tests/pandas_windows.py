@@ -287,6 +287,22 @@ def fixed_calls():
             return some.groupby("k").rolling("2D", on=on)["x"].sum()
 
         yield ("times of another length", days), go
+    # Windows of rows do not use the times, but pandas takes them for each group
+    for keys in ([0, 0, 0, 1, 1, 1], [0, 1, 0, 1, 0, 1], [0, 0, 1, None, 1, None]):
+        other = some.assign(k=keys)
+        for count in (1, 3, 4, 5, 6, 7):
+            on = pd.date_range("2020", periods=count)
+            for center in (True, False):
+
+                def go(on=on, center=center, other=other):
+                    o = other.groupby("k").rolling(2, on=on, center=center)
+                    return o["x"].sum()
+
+                yield ("rows and too few times", keys, count, center), go
+    three = pd.DataFrame({"k": [3, 5, 5], "x": [1.0, 2.0, 4.0], "y": [2.0, 1.0, 5.0]})
+    for name in ("cov", "corr", "sum"):
+        o = three.groupby("k").rolling(2, on=pd.date_range("2020", periods=1))
+        yield ("rows and one time", name), getattr(o, name)
 
 
 def error(e):
@@ -356,6 +372,11 @@ DEFECTS = (
     ("times far apart", "if end.min() < 0:", "if False:"),
     ("narrow window", "(int, np.int64)", "(int, np.signedinteger)"),
     ("huge window", "        or window > 2**62\n", ""),
+    (
+        "too few times for rows",
+        "        or self.index_array is not None\n        and np.concatenate(list(groups)).max() >= len(self.index_array)\n",
+        "",
+    ),
     ("times of another length", "        or len(values) != len(self.obj)\n", ""),
     ("closed times", "min_periods, center, closed, index[start:stop]", 'min_periods, center, "right", index[start:stop]'),
     ("centered times", "min_periods, center, closed, index[start:stop]", "min_periods, False, closed, index[start:stop]"),

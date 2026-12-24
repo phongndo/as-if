@@ -24,7 +24,7 @@ for module in ("objects", "rolling", "indexers", "aggregations"):
 with mock.patch.dict(sys.modules, fakes):
     import pandas_windows as driver
 
-RUNS = 456
+RUNS = 480
 
 
 def session(cpu):

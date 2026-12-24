@@ -36,15 +36,15 @@ The gain depends on the shape: it is large for many small groups and small for f
 | 10,000 x about 10 | Orders by customer |
 | 10 x 1,000, 3 x 20 and smaller | Few groups, where little can be gained |
 
-[`pandas_windows_cells.py`](pandas_windows_cells.py) lists them, and these besides: rows in random order or by date, names or categories as keys, and times that fall.
+[`pandas_windows_cells.py`](pandas_windows_cells.py) lists them, and these besides: rows in random order or by date, names or categories as keys, times that fall, and tables whose index holds the times.
 
 - **Nothing to gain**: a user's own indexer, for which the old function still runs after a test.
 - **Controls**: `rolling` without groups. No new function runs there, and the driver checks that. It also checks for every other comparison whether the new or the old function ran.
 
 ## Protocol
 
-[Paired blocks](README.md), 30 per comparison, three seeds, byte equality of values and index, sessions on CPU 11 and then CPU 14 at one revision. One thread. A session runs in 8 [parts](parts.py)
-of about 25 seconds. A part is repeated only if the driver rejects it for its host, and the archive lists each such rejection.
+[Paired blocks](README.md), 30 per comparison, three seeds, byte equality of values and index, sessions on CPU 11 and then CPU 14 at one revision. One thread. A session runs in 10 [parts](parts.py)
+of at most 28 seconds. A part is repeated only if the driver rejects it for its host, and the archive lists each such rejection.
 
 ## Decisions
 
@@ -66,15 +66,19 @@ A run is one comparison with one seed, arm and session, so a comparison has 12 r
 
 Written on 2026-12-23, after one session on CPU 11 and before the one on CPU 14.
 
-An independent audit found four calls where the new functions gave another answer than pandas. Two gave other numbers:
+An independent audit found five calls where the new functions gave another answer than pandas. Two gave other numbers:
 
 - **Times in one group that lie more than 292 years apart**, in nanoseconds, with `closed="left"` or `"neither"`. The arithmetic of pandas' loop wraps, and an end becomes -1. pandas then takes the end of the group. The new code
   took the position before the group, and `max` raised an error. Now such calls go to the old function.
 - **A window of type `int8`** with `center=True` and a group of 127 rows or more. pandas raises an `OverflowError`, and the new code returned numbers. Now only `int` and `int64` windows take the new code.
 
-Two raised an error of another type, and now both go to the old function: a centered window of 2^64 - 1 or more rows, and `on` with fewer times than the table has rows, if the times of a group both rise and fall.
+Three raised an error of another type, and now all go to the old function: a centered window of 2^64 - 1 or more rows, `on` with fewer times than the table has rows if the times of a group both rise and fall, and a window of rows with too few times.
+pandas takes the times of each group even for a window of rows, which does not use them. There the new functions raised a `ValueError` instead of an `IndexError`, and once returned a table for three rows and one time.
 
-The random test had not found them, because its times spanned 40 days and its windows were Python integers. It has all four cases now, and four more planted errors.
+The random test had not found them, because its times spanned 40 days and its windows were Python integers. It has all five cases now, and five more planted errors.
 
-The session on CPU 11 timed the functions before this repair, so it does not count, and both sessions run again. Its lowest median was 0.986, no comparison blocked, and the largest gain was 22 times. The comparisons, seeds, limits and rules stay as they were.
-The repair adds one minimum over the ends of the windows of a time, and two comparisons.
+The session on CPU 11 timed the functions before this repair, so it does not count, and both sessions run again. Its lowest median was 0.986, no comparison blocked, and the largest gain was 22 times. The seeds, limits and rules stay as they were.
+The repair adds one minimum over the ends of the windows of a time, two comparisons, and for tables with times the largest position of a row in any group.
+
+That last test costs time, 0.2 to 7% of a call in a rough run, and no comparison had a table with a time index and a window of rows. So we added four before any session of the repaired functions, `mean` at 1,000 x 10, 10,000 x about 10, 500 x 252 and 3 x 20.
+In the same rough run, one process on a busy host, 1,000 x 10 gained 6 times there and 500 x 252 1.5 times. The times in the index of the result cost both functions more. None of the four is a primary comparison. All count for losses.

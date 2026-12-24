@@ -31,6 +31,12 @@ OTHERS = (
     ("own", 51, 62, "groups"),
     ("days", 51, 62, "falling"),
     ("alone", 51, 62, "groups"),
+    # The times are the index of the table. Windows of rows do not use them, but the new
+    # function looks whether there are enough.
+    ("mean", 1000, 10, "clock"),
+    ("mean", 10000, -10, "clock"),
+    ("mean", 500, 252, "clock"),
+    ("mean", 3, 20, "clock"),
 )
 # Two processes for each comparison: nothing is compiled, so there are no two places for a loop.
 ARMS = ("pass", "repeat")

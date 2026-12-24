@@ -81,6 +81,8 @@ def table(cell, seed):
         d["id"] = "g" + d["id"].astype(str)
     elif order == "category":
         d["id"] = d["id"].astype("category")
+    elif order == "clock":
+        d = d.set_index("t")
     return d
 
 
