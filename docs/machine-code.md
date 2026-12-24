@@ -155,6 +155,101 @@ do the same for small functions of [kernels/leaf_image](../kernels/leaf_image/li
 the guard and the scale of the RMS mean on both machines, and the rounding to `bf16` on
 AArch64. They compute their Lean definitions.
 
+### Binary32 functions
+
+[kernels/math32_image](../kernels/math32_image/library.c) is an image of the 101 public functions
+of [math_core_cr.h](../kernels/x86_64/math_core_cr.h) and of 47 helpers, one library for x86-64
+Linux and one for AArch64 macOS. It includes the header as it is.
+[boundary.h](../kernels/math32_image/boundary.h) says which helpers stay functions of their own;
+all others are inlined. The bytes are in [X86/Image32.lean](../AsIf/X86/Image32.lean) and
+[AArch64/Image32.lean](../AsIf/AArch64/Image32.lean), and the registers, the stack and the offset of
+each function in the two files `Calls32.lean`. A program that includes the header gets other code,
+because the compiler puts these functions into their callers. No theorem here is about that code.
+
+[Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are proved
+for 13 public functions, on both machines: `expf`, `exp2f`, `exp10f`, `expm1f`, `coshf`, `sechf`,
+`tanh_over_xf`, `sigmoid_derivf`, `tanh_derivf`, `exp_neg_sqf`, `hypot1f`, `lorentz_gammaf` and
+`log_norm_pdf_f`. `Spec32.X86` and `Spec32.Arm64` in
+[Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word in
+the low half of the argument register the function returns, wherever the image is loaded, and the low
+half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean) says. The
+upper bits of the argument are arbitrary, and nothing is said about the upper bits of the result. The
+sign and the payload of a NaN result are left open. No function here calls the C library, so there is
+no assumption about it. The other 88 public functions have no theorem from bytes yet. No
+planted change of the binary32 bytes has run yet; those of the binary64 image are [below](#limits).
+
+#### How a proof is made
+
+A public function is joined from three theorems:
+
+1. The bytes compute the definition in [Source.lean](../AsIf/MathCore/Source.lean), if the functions
+   that they call do. This is `fn` in one file for each function in
+   [X86/Math32](../AsIf/X86/Math32/) and [AArch64/Math32](../AsIf/AArch64/Math32/), or in one file for a
+   few small helpers. The callees are the list `callees` there, with their contracts.
+2. The same for each callee. `Functions32.lean` puts these together, so no premise is left.
+3. The definition is the rounded real number. These are the [theorems on
+   `math_core_cr.h`](math-core-lean.md), which are older than this work.
+
+Most files of step 1 are generated: the calls, the contract, and one line with the definitions to
+unfold and the rules to use. The executor gives a program, and `word_goal` in
+[Link32.lean](../AsIf/Machine/Link32.lean) turns it into a goal about words of 32 bits. `word_cases` in
+[Cases.lean](../AsIf/Machine/Math32/Cases.lean) follows each path of the program and compares its end
+with the definition. On the way it keeps the set of values that each word can have:
+
+| File in [Machine/Math32](../AsIf/Machine/Math32/) | Contents |
+|---|---|
+| `Span`, `Range`, `Word`, `Entries` | Sets of words, and the intervals of operations and of tables |
+| `Errors` | The interval of the error term of a sum or a product |
+| `Bound`, `Binades` | The search for such an interval, and the same in parts |
+| `Float`, `Signs` | A normal form for terms: places of signs, order of operands |
+| `Table` | Which table of the source is at which offset of the constants |
+| `Exps`, `ExpZero`, `Scales`, `Logs`, `Rto`, `Sincos` | Rules for one family of functions |
+| `Scale`, `ScaleTail` | `asif_mc_scale_df_pow2`, whose two files are written by hand |
+
+The intervals are needed because the machines and the definition differ for a NaN. A sum, a product
+or a fused operation gives one fixed NaN in the definition and one of many on a machine. So wherever
+the code takes a float as a word, the proof has to show that it is no NaN, or that each NaN gives the
+same result.
+
+#### Conditions of the helpers
+
+A public function has no condition. A helper has the contract that its callers need, and each caller
+proves the condition where it calls. The conditions are in
+[Contracts.lean](../AsIf/Machine/Math32/Contracts.lean). The helpers with a proof that are not in
+this table hold for all words. The file also has statements about helpers without a proof. At least
+eight of these still lack a condition that a proof needs, and some are false without it:
+`asif_atan_pos_df`, `asif_tgamma_pos_df`, `asif_lgamma_pos_df`, `asif_trigamma_ge1_df`,
+`asif_trigamma_pos_df`, `asif_mc_e1e_tail`, `asif_mc_trigamma_tail` and `asif_mc_dawson_tail`. No
+proof uses them.
+
+| Helper | Condition |
+|---|---|
+| `asif_exp_df_scaled` | both floats have an absolute value of at most 2^22 |
+| `asif_exp2_df_core` | the absolute value is at most 2^24 |
+
+Neither condition allows a NaN or an infinity. They are sufficient for the callers here; nothing says
+that they are necessary.
+
+#### What is trusted
+
+Nothing besides what the theorems for binary64 need, and the following files, which have the same role
+as those for binary64:
+
+- the two images, whose bytes [image64.py](../tools/image64.py) compares with the linked libraries;
+- the entries, the argument registers and the stack frames in `Calls32.lean`, for the public
+  functions. A wrong frame or register there makes a theorem about another call. For a helper such an
+  error cannot give a wrong final theorem: it is used on both sides, in the proof of the helper and in
+  that of its caller;
+- the statements in `Spec32.lean`, `Words32.lean` and `Unary32.lean`.
+
+The decoders, the machine, `Implements` and the condition on MXCSR or FPCR are the same files as for
+binary64. The [tests of the x86-64 decoder](x86-micro.md) and of the [AArch64 decoder](arm-micro.md)
+take every instruction of the binary32 images too. The tactics, the generated files, the tables of
+`Table.lean` and the intervals are not trusted: they only make terms that the kernel checks.
+`Source.lean` is generated from C by a script, but a final theorem does not depend on that script. It
+says nothing about `Source.lean`: if the definition there were another function than the C code, step 1
+or step 3 would fail.
+
 ### Loops over arrays
 
 [kernels/loop_image](../kernels/loop_image/library.c) is an image of the loops of three
