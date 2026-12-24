@@ -4,8 +4,8 @@ import AsIf.Math64.Defined.ExpCore
 import AsIf.Math64.Defined.PowerRound
 
 /-!
-C defines every operation of `kernels/math64/exp_core.h` and `power_round.h`, for all numbers, if the
-index is inside of the table, the exponent is small and the mantissa of the base is in its range.
+C defines every operation of `kernels/math64/exp_core.h` and `power_round.h`, for all numbers, if
+the index is inside of the table, the exponent is small and the mantissa of the base is in its range.
 -/
 
 namespace AsIf.Math64.Defined

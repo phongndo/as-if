@@ -16,6 +16,7 @@ import AsIf.Math64.DefinedLnSide
 import AsIf.Math64.DefinedLog
 import AsIf.Math64.DefinedLogRound
 import AsIf.Math64.DefinedPowerRound
+import AsIf.Math64.DefinedPowfNear
 import AsIf.Math64.DefinedRound
 import AsIf.Math64.DefinedTrigSide
 import AsIf.Math64.Definedness
