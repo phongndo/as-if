@@ -6,26 +6,40 @@ over the samples, and each turn of it calls NumPy or SciPy several times for a h
 | Whole program, with the fitting inside, 10 labels | Times as fast |
 |---|---:|
 | `permutation_importance`, forest of 100 trees, scikit-learn's defaults, 500 rows. A screen only, the plan has no such comparison | 3.39 to 3.51 |
-| the same with 100 rows | 2.03 to 2.05 |
-| Favourable case: `permutation_importance` of a linear model, 1 repeat, 500 rows | 25.3 to 26.2 |
-| Favourable case: `GridSearchCV` over the depth of one tree with `ndcg_score`, 900 rows | 3.13 to 3.14 |
+| the same with 100 rows | 2.00 to 2.02 |
+| Favourable case: `permutation_importance` of a linear model, 1 repeat, 500 rows | 24.9 to 26.1 |
+| Favourable case: `GridSearchCV` over the depth of one tree with `ndcg_score`, 900 rows | 3.13 to 3.17 |
 | The same search with forests of 100 trees. A screen only, the plan has no such comparison | 1.05 |
 
 The gain depends on how often a fitted model is scored. A search fits for each score, so with a costly model almost nothing is left of it.
 
-The metrics alone, for 10,000 rows of 10 labels, are about 65 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
+The metrics alone, for 10,000 rows of 10 labels, are 63 to 66 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 19 to 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
 
 **A user can have most of this today**, if they call a metric themselves and not through `scoring=`. With up to about 20 labels, [a few lines of NumPy](../benchmarks/sklearn_ranking/today.py) are as fast as the patch or faster, partly because they check nothing. On small tables they were up to about 20 times faster in a screen that the plan does not repeat.
 The patch is faster from about 100 labels on. Those lines have limits: for the two gain metrics they are right only if no row has equal scores, and trees, votes and rounded ratings give many. For the average precision, the last bits can differ from 8 labels on.
 
-All these numbers are from screens and one rehearsal on one machine, with one to three seeds, and not from official sessions.
+**Status: accepted by its [plan](../benchmarks/sklearn-ranking-plan.md).** Two official sessions on 2026-12-23 and shortly after midnight, at revision `8a08760c`, on one machine and one thread. The numbers above are the lowest and highest median of their runs, except where a line says that it is a screen. Nothing was sent to scikit-learn.
 
 [Patch](../benchmarks/sklearn_ranking/ranking.patch) ·
 [Proof](../AsIf/Optimizations/BlockRanking.lean) ·
 [Tests](../tests/sklearn_ranking.py) ·
 [Plan](../benchmarks/sklearn-ranking-plan.md)
 
-**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/sklearn-ranking-plan.md) is fixed: one thread, one version of scikit-learn.
+## Results
+
+924 runs of 30 paired blocks each, 77 comparisons, CPU 11 and then CPU 14, equal bytes in every pair, no part repeated. scikit-learn 1.10.0 against the same version with the patch, tables with ties:
+
+| Rows x labels | Average precision | `ndcg_score` | `dcg_score` | Ranking loss |
+|---|---:|---:|---:|---:|
+| 10,000 x 10 | 62.6 to 66.5 | 22.7 to 22.9 | 26.0 to 26.5 | 19.3 to 19.9 |
+| 1,000 x 100 | 12.6 to 12.8 | 3.86 to 3.89 | 4.23 to 4.31 | 3.09 to 3.16 |
+| 20 x 10 | 3.95 to 4.10 | 1.91 to 1.94 | 1.96 to 1.99 | 1.59 to 1.61 |
+| 8 x 10 | 2.19 to 2.22 | 1.25 to 1.27 | 1.26 to 1.28 | 1.12 to 1.14 |
+| 5 x 10 | 0.99 to 1.00 | 1.00 | 0.99 to 1.00 | 1.00 to 1.01 |
+| 1 x 10 | 0.99 to 1.00 | 0.99 to 1.01 | 1.00 | 0.99 to 1.02 |
+
+**Where it is slower than scikit-learn.** If a gain overflows, the old loop computes everything again: `dcg_score` ran at 0.97 of its speed for 1,000 x 10 and at 0.79 to 0.80 for 8 x 10, and `ndcg_score` at 0.66 to 0.67 for 20 x 5,000. The plan expected these two losses.
+With 8 rows of which none or one has something to rank, the average precision ran at 0.97 to 0.99. No other run was below 0.98. `python3 -B benchmarks/sklearn_ranking_evidence.py` replays the verdict, `--show` prints every comparison.
 
 ## What changes
 
@@ -41,7 +55,7 @@ A block has at most 32,768 scores, so the temporary arrays for the scores do not
 
 - More labels than NumPy's buffer has values (8,192 unless a user changes it). NumPy before 2.3 adds a longer row in pieces of that size, and a sum of half precision still does so.
 - More than 2,047 labels in `label_ranking_average_precision_score`, or as many stored entries in a row, or more of them than NumPy's buffer has values. A sparse table can store a label twice. SciPy 1.18 ranks in the type of the scores. In half precision it computes 2,048 + 1 - 1 for the highest rank of 2,048 labels, and gets 2,047.
-- A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes longer than before: in exploratory runs of an audit 2% at 1,000 x 10, 11% at 1,000 x 100, 17% at 8 x 10, and 58% for `ndcg_score` with 20 rows of 5,000 labels.
+- A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes longer than before: 3% at 1,000 x 10, 24 to 27% at 8 x 10, and 50 to 52% for `ndcg_score` with 20 rows of 5,000 labels, and 11% at 1,000 x 100 in an exploratory run of an audit.
 - The two gain metrics, if the caller asked NumPy to report underflows (`np.errstate(under="warn")` or `"raise"`). NumPy ignores them by default.
 
 ## Equal bits
@@ -70,16 +84,17 @@ It takes as given that `np.sum` of a row and `np.add.reduceat` of the row with a
 
 ## What else there is
 
-- **[Draft pull request 34520](https://github.com/scikit-learn/scikit-learn/pull/34520)** (open on 2026-12-23) moves the two gain metrics to the array API. It keeps a Python call for each row. In the screen it took longer than main for up to 100 labels (0.73 to 0.91 times as fast) and was faster for 1,000 (1.2 to 1.5). The plan times it beside this patch.
-- **A user's own lines**, against the patch in the screen, both on one thread. Above 1 the patch is faster.
+- **[Draft pull request 34520](https://github.com/scikit-learn/scikit-learn/pull/34520)** (open on 2026-12-23) moves the two gain metrics to the array API. It keeps a Python call for each row. In the screen it took longer than main for up to 100 labels (0.73 to 0.91 times as fast) and was faster for 1,000 (1.2 to 1.5). In the sessions this patch was 22 to 25 times as fast as the draft for 1,000 x 10 and 4.5 to 4.8 times for 1,000 x 100.
+- **A user's own lines**, against the patch, both on one thread. Above 1 the patch is faster. The first four rows are from the sessions, the other two from a screen.
 
 | Metric and table | Time of the user's lines / time of the patch | Same bits as scikit-learn |
 |---|---:|---|
+| average precision, 1,000 x 5 | 0.39 to 0.40 | yes |
+| `ndcg_score`, 1,000 x 10 without ties | 0.29 | yes |
+| loss, 1,000 x 10 | 0.35 to 0.36 | yes |
+| loss, 1,000 x 100 | 1.80 to 1.92 | yes |
 | average precision, 10,000 x 10 | 0.75 to 0.90 | not always |
 | average precision, 1,000 x 100 | 1.32 to 1.42 | not always |
-| loss, 10,000 x 10 | 0.46 to 0.48 | yes |
-| loss, 1,000 x 100 | 3.34 to 3.83 | yes |
-| `ndcg_score`, 1,000 x 10 without ties | 0.26 to 0.27 | yes |
 | `ndcg_score` with ties | | no, a wrong result |
 
 ## On Arm, a screen

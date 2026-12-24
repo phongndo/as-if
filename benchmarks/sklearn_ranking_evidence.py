@@ -11,7 +11,7 @@ from sklearn_ranking_cells import ARMS, PARTS, SEEDS, cells, path, plan, title
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "0" * 40  # of the sessions
+REVISION = "8a08760c78536cbfe1d2d9ff6b06e0e358ab3955"
 RUNS = len(ARMS) * len(SEEDS)
 # Each with the gain that the lower bounds of all its runs must pass
 PRIMARY = {
