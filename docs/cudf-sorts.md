@@ -38,6 +38,8 @@ At 2^22 rows, whole calls from Python with one RMM pool, medians. **The large fa
 
 Two i32 keys fit in one int64 only without nulls, and the user has to know that it pays. For f64 the user needs a key like ours, with NaN and both zeros handled. We know of no shorter form that keeps the words.
 
+**No user's form was timed for a key with nulls, or for keys of more than 64 bits together.** So the gains for those calls are gains over the default only.
+
 ## What changes
 
 | Call | Release 26.12 | Here | From how many rows |
@@ -46,7 +48,7 @@ Two i32 keys fit in one int64 only without nulls, and the user has to know that 
 | **One float key** | Radix sort of a pair, 8 bytes for f32 and 16 for f64 | Radix sort of one word of 4 or 8 bytes | 2^17 for f64, 2^20 for f32 |
 | **One float key with nulls** | `cub::DeviceMergeSort` with a comparator | The same word. A null gets 0 or the largest word, which no float uses | 2^17 |
 
-Below a limit the release's own code runs. It also runs for strings, decimals, small integers, and an integer key with nulls, which has no free word.
+Below a limit the release's own code runs. It also runs for strings, decimals, small and unsigned integers, booleans, dates and durations, for a column that is a slice of another one, and for an integer key with nulls, which has no free word.
 
 **The word of a float.** Both zeros become one word and every NaN another one above infinity. The other floats get the usual flip of the sign, or of all bits. Descending is the complement,
 so equal keys stay in the order of the input. 0 and the largest word stay free.
@@ -180,6 +182,7 @@ What the kernels do at small sizes without limits, second session:
 
 - **On the card.** Every arm of every session gave the words that NumPy computed before the run, but for the arm of a user that may lose the sign of a zero. Float inputs have NaN of both signs with many payloads, both zeros, infinities, subnormals and many ties. Each shape has one input.
 - **Small columns.** The third session sorted 252 frames with 2 or 3 keys, of 1 to 40,001 rows, with the limits off, and compared them with the release itself. The second did it with 210. None differed.
+- **A NaN beside a null was never sampled on a card.** All nulls in the inputs were made from NaN. An independent audit noticed it. In a copy of the kernels for the CPU it found no difference in 20,000 random frames that have both, and the same copy with NaN as the largest word passes our 252 small frames, so those would not have found that error.
 - **Planted defects.** On the card: the raw word of a float, zeros that keep their sign, ties in the other order, nulls on the other side, keys in the wrong order, a dropped last key. All were caught in every session that had them. The unit tests of the reader change words,
   inputs, samples, arms, routes and lines of the log, and each change must be refused.
 

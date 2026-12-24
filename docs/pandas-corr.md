@@ -166,6 +166,8 @@ The lowest median of all 63 shapes was 0.98. **Results:** the test of this study
   [a screen](#on-arm-a-screen). The wheel comes from another GCC 14, so the plan compares with the wheel and with its source built here.
 - In Pearson, fewer than 16 columns gain nothing.
 - More memory. Pearson needs at most one more table of the size of the result, about 3 kB per column and 8 bytes
-  per row. Spearman keeps the order of every column and a second table of ranks, two more tables of the size of the input.
+  per row. Spearman keeps the order of every column, two tables of ranks
+  and, with missing values, a filled copy. An independent audit measured its peak beyond the result, in tables of the size of the input: 4.39 against 1.17 in pandas
+  for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values (not archived).
 - The functions hold the state of up to 32 pairs per column, so the code is longer than the loop that it replaces.
 
