@@ -48,7 +48,7 @@ Both are repaired and in the test now.
 ## On Arm, a screen
 
 One run on an Apple M5 Pro on 2026-12-23 with the same pandas, three tables for each call, five pairs, not archived.
-The test above, in its earlier form, ran there with 20,000 random calls and found no difference.
+These times are from before the [repair](#tests). The test above ran there on the repaired functions with 20,000 random calls and found no difference.
 
 | Call | Speed over pandas |
 |---|---|
