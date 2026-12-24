@@ -174,8 +174,9 @@ that the function reads. For all of this there are only the runs below.
 tracked text and takes it through the generator, the parser and the executor to the theorem of that
 function. The parser has to refuse each change of its fixed kinds or read another function, and for a
 sample of the changes the proof has to fail. It does not change declarations. A proof that fails shows
-only that it needs the statement, a limit of Lean counts as unknown, and nothing here is about `ptxas` or
-a GPU.
+only that it needs the statement, and nothing here is about `ptxas` or a GPU. A limit of time, depth or
+memory counts as unknown. The test does not know the limit of steps of `simp`, and would count it as a
+proof that fails.
 
 ## The runs
 

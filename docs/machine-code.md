@@ -101,10 +101,12 @@ The tactics in [Lift.lean](../AsIf/Machine/Lift.lean) and
 [Goal.lean](../AsIf/Machine/Goal.lean) only build terms that the kernel checks.
 
 [defects.py](../tests/machine/defects.py) plants 81 wrong rules in the executor and
-the contract check, one at a time, and requires a proof to fail for each one. A proof
-that stops at a limit of Lean does not count as failed, and for seven of the rules the
-proof only names something that is gone with the change, which shows less. The script does
-not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
+the contract check, one at a time, and requires a proof to fail for each one. It does not
+look at why the proof failed, so it would also count a proof that stopped at a limit of
+Lean. In the log of the run with these 81 rules no message names a limit, but the log has
+only the first line of each. For seven of the rules the proof only names something that is
+gone with the change, which shows less. A run that tells these cases apart is to follow.
+The script does not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
 proof: only its definition, the examples beside it and a reader guard it.
 
 ### Limits
@@ -230,7 +232,12 @@ theorem from bytes.
 fail. It has 3 changes for each function and machine, and each function also runs without a change.
 A run of the whole test on 24 December 2026, with the core of commit `5b4ea17e`, `lines.py`
 `453b2856a66b` and `bytes.py` `6d0ea269922c`, built the modules and found all 24 changes. The 8
-controls passed, and no case was unknown or at a limit of Lean.
+controls passed, and the test reported no case as unknown or at a limit of Lean.
+
+"Found" says here that the theorem fails for the changed code, and no more. The test does not know
+the limit of steps of `simp`, and it does not say if the decoder or the executor stopped at the
+changed instruction: it would count both as found. No message in the log names one of them, but the
+log cuts the messages. A run that tells these cases apart is to follow.
 
 A first run on the same day, with an earlier core (05:33), also had 24 changes. It found 17, which
 are still in the test. For the other 7 Lean gave up at its limit of steps. They are **unknown**, not
@@ -278,10 +285,11 @@ infinities and NaN are outside of the contract. `level_word` puts the result of 
 product of the search keep the order of their arguments is still a hypothesis there, and the code of
 the search is not proved.
 
-A test that is not in the repository yet planted 17 chosen wrong instructions and constants in these
-functions, on both machines together. The theorems refuse 15. For the other two, a wrong mask in
-`nearest_int` on each machine, Lean stops at a limit, and that says nothing. The 6 runs without a change
-passed.
+A test that is not in the repository yet planted 19 chosen wrong instructions and constants in these
+functions, on both machines together. For 15 the theorem fails. The other 4 are **unknown**: they
+change the mask in `nearest_int`, two on each machine, and there Lean stops at its limit of depth. The
+6 runs without a change passed. This test, too, does not say if the decoder or the executor stopped at
+the changed instruction.
 
 [kernels/tile_image](../kernels/tile_image/library.c) has the tile of the same header,
 `asif_q4_columns_tile`, for 1 and 8 tokens, each with a fused and with a separate product
