@@ -1,0 +1,62 @@
+# Ranking metrics in scikit-learn: plan
+
+Written on 2026-12-23, before the runs. Exploratory screens on the same machine guided it and are not evidence.
+[What they changed](#what-the-screens-changed) is at the end.
+
+**Question.** `label_ranking_average_precision_score`, `dcg_score`, `ndcg_score` and `label_ranking_loss` run a Python loop over the samples. [`ranking.patch`](sklearn_ranking/ranking.patch) does the same work on blocks of rows. How much time does that save?
+
+## Arms
+
+| Arm | What runs |
+|---|---|
+| `stock` | `sklearn/metrics/_ranking.py` of release 1.10.0, which equals that of main at `7f59323fe242` |
+| `pass` | the same file with the patch |
+| `repeat` | `pass` again, in other processes |
+| `user` | [`today.py`](sklearn_ranking/today.py): what a user can write today with the same bits, for four comparisons |
+| `draft` | the functions of draft pull request 34520 in the release's file, for four comparisons |
+
+Nothing is compiled. All arms use the same NumPy, SciPy and scikit-learn from their wheels, so there are no two places of a loop to compare. `repeat` takes the place of the second placement in the other plans:
+where objects lie in memory differs from process to process. The driver records the SHA-256 of the three files and of what made them.
+Both arms of a comparison run in one process on the same input arrays, whose places in a page the driver records. They make the same number of calls before the first block, and no result is kept from one block to the next.
+
+`user` checks no input and takes no weights, and for the gains it is right only without ties. A loss against it is listed and does not block.
+
+## Workloads
+
+- **Primary size**: 10,000 rows of 10 labels, all four metrics.
+- **Few rows**: 1, 2, 5, 8 and 20 rows of 10 labels, and 1, 5, 8 and 20 rows of 100. Below 8 rows the old loop runs, after a test.
+- **More labels**: 1,000 rows of 100, and both sides of the limits of 2,047 and 256 labels.
+- **Kinds of data**: ties as from a forest of 10 or 100 trees that vote, no ties, a tie in one row, single precision, sparse labels, rows without a relevant label, weights, and `k=10`.
+- **An expected loss**: gains so large that every row overflows. Then the new code runs first and the old loop after it.
+- **Whole programs**, with the fitting inside. `permutation_importance` of a forest of 100 trees, with scikit-learn's defaults, on 100 rows. The favourable cases: the same with a linear model on 500 rows, and `GridSearchCV` over the depth of a single tree on 900.
+  `GridSearchCV` with forests is not here. It fits 1,000 trees for each call, so three seeds do not fit into a part at any number of rows. A screen measured it.
+- **Control**: `coverage_error`, which the patch does not touch.
+
+[`sklearn_ranking_cells.py`](sklearn_ranking_cells.py) lists them. For each, the driver checks whether the new functions or the old loop ran.
+
+## Protocol
+
+[Paired blocks](README.md), 30 per comparison, three seeds, byte equality of the result, sessions on CPU 11 and then CPU 14 at one revision. One thread. A session runs in 10 [parts](parts.py)
+of about 45 seconds or less. A part is repeated only if the driver rejects it for its host, and the archive lists each such rejection.
+
+## Decisions
+
+A run is one comparison with one seed, arm and session, so a comparison has 12 runs.
+
+- **Primary**: `label_ranking_average_precision_score` and `ndcg_score` at 10,000 x 10 with ties. A gain counts if the 95% interval of all 12 runs lies above 5. `permutation_importance` with the forest on 100 rows, where it must lie above 1.5. Each is judged alone.
+- **A loss** is a median ratio below 0.95. A comparison with `stock` or `draft` blocks if at least two of the six runs of one session lose. One such run alone is listed as an accident.
+  Losses in the control, against `user`, and in the comparison that overflows are listed and do not block.
+- One machine and one thread. Nothing is claimed for other CPUs.
+
+**A gate before all this**, set before any whole program was timed: `permutation_importance` with the forest and the defaults must gain 1.5 times on 500 rows and on the 100 rows that the official sessions use, or the patch does not enter this repository.
+It gained 3.39 to 3.51 and 2.03 to 2.05 times, in three runs each.
+
+## What the screens changed
+
+1. **The ranking.** The first version called `rankdata(axis=1)`. With the oldest SciPy that is a loop over the rows again, and the loss became slower at every size. Now one sort ranks a block.
+2. **Long rows.** A check with the oldest NumPy found other last bits for 9,000 labels: `np.sum` adds longer rows in pieces of its buffer there. Such rows keep the old loop.
+3. **Overflow.** Huge gains gave the same values, but a warning with another text. Such tables now go through the old loop as well, and one comparison measures what that costs.
+4. **The limits for few rows and for the loss** (8 rows, 256 labels) stayed. In the last screen no comparison lost in any of six runs. The smallest gain with the new code was 1.00 to 1.03, the loss at 8 x 256.
+5. **Whole programs.** The first two had the cheapest models there are, which favours the metric. Counts of instructions with forests in their place showed it, so the forest became the gate.
+6. **Users' lines.** They turned out faster than the patch for few labels. So the study says that first.
+

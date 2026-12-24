@@ -120,6 +120,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | [Rows side by side](row-nest.md) | `make row-nest row-nest-extended`, and `benchmarks/row_nest.py kernels --check` or `programs --check` to compare outputs |
 | [Exact `mean` and `stdev`](exact-moments.md) | `make exact-moments`. `benchmarks/cpython/build.sh SRC` builds CPython for the benchmark |
 | [Correlation in pandas](pandas-corr.md) | `benchmarks/pandas/build.sh`, then `tests/pandas_corr.py` and `tests/pandas_corr.py --defects`, run by the Python of that build |
+| [Ranking metrics in scikit-learn](sklearn-ranking.md) | `benchmarks/sklearn_ranking/build.sh`, then `tests/sklearn_ranking.py` and `tests/sklearn_ranking.py --defects`, run by both Pythons of that build |
 | [Windows in each group in pandas](pandas-windows.md) | `benchmarks/pandas/build.sh`, then `tests/pandas_windows.py` and `tests/pandas_windows.py --defects`, run by the Python of that build |
 | [Windows along one axis](rank-lines.md) | `benchmarks/rank_lines/build.sh`, then `tests/rank_lines.py` and `tests/rank_lines.py --defects`, run by the Python of that build |
 | [Lines side by side in SciPy](ndimage-lines.md) | `benchmarks/scipy_ndimage/build.sh`, or `build.sh main` to test SciPy's main branch too. Then `tests/ndimage_lines.py`, with `--defects` and with `--own` for SciPy's own tests, run by the Python of that build |

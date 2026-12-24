@@ -1,0 +1,98 @@
+# Ranking metrics in scikit-learn
+
+`permutation_importance` of a random forest, scored with `label_ranking_average_precision_score`, becomes 3.4 to 3.5 times as fast for 500 rows and 2.0 times for 100 rows, with the same bits. Four ranking metrics of scikit-learn run a Python loop
+over the samples, and each turn of it calls NumPy or SciPy several times for a handful of scores. The patch does the same work on blocks of rows.
+
+| Whole program, with the fitting inside, 10 labels | Times as fast |
+|---|---:|
+| `permutation_importance`, forest of 100 trees, scikit-learn's defaults, 500 rows | 3.39 to 3.51 |
+| the same with 100 rows | 2.03 to 2.05 |
+| Favourable case: `permutation_importance` of a linear model, 1 repeat, 500 rows | 25.3 to 26.2 |
+| Favourable case: `GridSearchCV` over the depth of one tree with `ndcg_score`, 900 rows | 3.13 to 3.14 |
+| The same search with forests of 100 trees | 1.05 |
+
+The gain depends on how often a fitted model is scored. A search fits for each score, so with a costly model almost nothing is left of it.
+
+The metrics alone, for 10,000 rows of 10 labels, are about 65 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
+
+**A user can have most of this today**, if they call a metric themselves and not through `scoring=`. With up to about 20 labels, [a few lines of NumPy](../benchmarks/sklearn_ranking/today.py) are as fast as the patch or faster, and on small tables up to about 20 times faster, partly because they check nothing.
+The patch is faster from about 100 labels on. Those lines have limits: for the two gain metrics they are right only if no row has equal scores, and trees, votes and rounded ratings give many. For the average precision, the last bits can differ from 8 labels on.
+
+All these numbers are from screens and one rehearsal on one machine, with one to three seeds, and not from official sessions.
+
+[Patch](../benchmarks/sklearn_ranking/ranking.patch) ·
+[Tests](../tests/sklearn_ranking.py) ·
+[Plan](../benchmarks/sklearn-ranking-plan.md)
+
+**Status: tested, not yet timed in an official session.** The [plan](../benchmarks/sklearn-ranking-plan.md) is fixed: one thread, one version of scikit-learn.
+
+## What changes
+
+The patch changes one file, `sklearn/metrics/_ranking.py`. That of release 1.10.0 and that of main at `7f59323fe242` are the same file, with the SHA-256 `429b02c56965baa557ce14692df3e01cfa74aa5f726f6a58b90595577e2a4c7f`.
+
+- **`label_ranking_average_precision_score`** called `rankdata` twice per row. Now one sort per block of rows gives all ranks, and one cumulative sum counts the relevant labels above each.
+- **`dcg_score` and `ndcg_score`** called `np.unique` for each row to average the gains of equal scores. Now the ranks name the groups of ties of a whole block.
+- **`label_ranking_loss`** uses the same two steps, up to 256 labels. Its loop is cheap for each row, so with more labels the sort is all that counts and nothing is gained.
+
+A block has at most 32,768 scores, so the temporary arrays do not grow with the number of rows.
+
+**The old loop still runs** for fewer than 8 rows, where the arrays cost more than they save, and in these cases, where the result or a warning could differ:
+
+- More labels than NumPy's buffer has values (8,192 unless a user changes it). NumPy before 2.3 adds a longer row in pieces of that size, and a sum of half precision still does so.
+- More than 2,047 labels in `label_ranking_average_precision_score`. SciPy 1.18 ranks in the type of the scores. In half precision it computes 2,048 + 1 - 1 for the highest rank of 2,048 labels, and gets 2,047.
+- A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes about 3% longer than before.
+
+## Equal bits
+
+Sums are the difficulty, because the order of the additions decides the last bits:
+
+- `np.sum` adds a row to zero, and `np.add.reduceat` adds it to its first value. A zero in front of each row makes them agree.
+- The average over ties adds the gains in the order of the labels. `np.add.at` keeps it.
+- The type of a rank differs between versions of SciPy, and the average of a row has that type. The patch asks SciPy for it.
+
+`tests/sklearn_ranking.py` compares the type and the bytes of results, all warnings, and exceptions with their text, on random calls: dense and sparse labels, 13 types of scores, ties everywhere, nowhere and in single rows,
+weights, both signs of zero, sparse arrays with stored zeros and repeated labels, shapes that do not fit, gains that overflow, and small buffers. It runs with NumPy 2.5.5 and SciPy 1.18.1, and with the oldest that this scikit-learn allows, 1.26.3 and 1.12.0.
+`--defects` first demands that the patch itself shows no difference. Then it plants 28 errors, one at a time, and each must be found with the versions where it can show.
+
+A wrong rank in half precision hides well, because the average of a row and the average of the rows are in half precision too. The first version of the patch had one, at exactly 2,048 labels, and the test missed the planted error of that kind.
+Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.
+
+These are samples, not a proof for all inputs.
+
+## What else there is
+
+- **[Draft pull request 34520](https://github.com/scikit-learn/scikit-learn/pull/34520)** (open on 2026-12-23) moves the two gain metrics to the array API. It keeps a Python call for each row. In the screen it took longer than main for up to 100 labels (0.73 to 0.91 times as fast) and was faster for 1,000 (1.2 to 1.5). The plan times it beside this patch.
+- **A user's own lines**, against the patch in the screen, both on one thread. Above 1 the patch is faster.
+
+| Metric and table | Time of the user's lines / time of the patch | Same bits as scikit-learn |
+|---|---:|---|
+| average precision, 10,000 x 10 | 0.75 to 0.90 | not always |
+| average precision, 1,000 x 100 | 1.32 to 1.42 | not always |
+| loss, 10,000 x 10 | 0.46 to 0.48 | yes |
+| loss, 1,000 x 100 | 3.34 to 3.83 | yes |
+| `ndcg_score`, 1,000 x 10 without ties | 0.26 to 0.27 | yes |
+| `ndcg_score` with ties | | no, a wrong result |
+
+## Limits
+
+- With 1 to 7 rows nothing is gained. With 1,000 labels it is about 2 times for the gains and 3 times for the average precision.
+- **The patch keeps a fault of scikit-learn 1.10.0 with SciPy 1.18.** `label_ranking_average_precision_score` then ranks half-precision scores in half precision and also adds up the rows in it. The sum stops growing at 2,048, and more than 65,504 rows count as infinitely many.
+  Without weights and for 100,000 random rows of 10 labels it returns 0.0 for `float16` scores and 0.481 for the same scores as `float64`. With SciPy 1.16.0 and 1.12.0 both give 0.481. To repeat it:
+
+```python
+import numpy as np
+from sklearn.metrics import label_ranking_average_precision_score as lrap
+
+g = np.random.default_rng(1)
+score = np.round(g.random((100_000, 10)) * 1024) / 1024  # exact in float16
+true = (g.random(score.shape) < 0.3).astype(int)
+true[:, 0], true[:, 1] = 1, 0
+print(lrap(true, score), lrap(true, score.astype("f2")))
+```
+
+  scikit-learn's [issue 35754](https://github.com/scikit-learn/scikit-learn/issues/35754) reports this kind of fault for other metrics and does not name this one (read on 2026-12-23).
+- **The patch also keeps a fault with integer scores.** The metrics negate the scores, which wraps around for unsigned types and for the smallest signed value, so the order is wrong. This is [issue 35738](https://github.com/scikit-learn/scikit-learn/issues/35738), open on 2026-12-23. A fix there changes the lines that the patch changes, and the patch must then be made and tested again.
+
+- `coverage_error` has no loop, and nothing changes there.
+- NaN and infinity reach only the private function `_dcg_sample_scores`. The public ones refuse them.
+- One machine, one thread and one version of scikit-learn. Nothing is claimed for other CPUs.

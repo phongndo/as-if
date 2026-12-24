@@ -1,0 +1,222 @@
+--- a/sklearn/metrics/_ranking.py
++++ b/sklearn/metrics/_ranking.py
+@@ -28,6 +28,7 @@
+     check_array,
+     check_consistent_length,
+     column_or_1d,
++    gen_batches,
+ )
+ from sklearn.utils._array_api import (
+     _average,
+@@ -1410,6 +1411,74 @@
+     return fpr, tpr, thresholds
+ 
+ 
++# With fewer rows a loop over the rows is as fast as the array code below.
++_MIN_RANKING_ROWS = 8
++
++
++def _ranking_blocks(n_samples, n_labels):
++    """Slices of rows for the array code, so that its temporary arrays stay small."""
++    return gen_batches(n_samples, max(1, 2**15 // n_labels))
++
++
++def _rank_rows(y_score):
++    """`rankdata(row, "max")` for each row, as integers and without a loop over rows."""
++    n_labels = y_score.shape[1]
++    order = np.argsort(y_score, axis=1)
++    y_score = np.take_along_axis(y_score, order, axis=1)
++    # The last label of each group of ties. As in np.unique, NaNs are ties.
++    score, following = y_score[:, :-1], y_score[:, 1:]
++    is_last = np.ones(y_score.shape, dtype=bool)
++    is_last[:, :-1] = (score != following) & (score == score)
++    last = np.flatnonzero(is_last)
++    ranks = np.repeat(last % n_labels + 1, np.diff(last, prepend=-1))
++    rank = np.empty_like(order)
++    np.put_along_axis(rank, order, ranks.reshape(order.shape), axis=1)
++    return rank
++
++
++def _sum_ragged_rows(values, first):
++    """Sum the rows of a ragged array. Row `i` starts at `values[first[i]]`.
++
++    `np.sum` adds the values of a row to zero, while `np.add.reduceat` adds them to the
++    first one, which can round differently. Hence a zero in front of each row.
++    """
++    return np.add.reduceat(np.insert(values, first, 0), first + np.arange(len(first)))
++
++
++def _count_relevant(y_true, rank, rows):
++    """Count the relevant labels up to each rank.
++
++    `rank` holds the ranks in some rows of `y_true`, a sparse array in CSR format.
++    Returns the row and the column in `rank` of each relevant label, and an array like
++    `rank` with the number of relevant labels whose rank is at most that of the label.
++    """
++    size = np.diff(y_true.indptr)[rows]
++    row = np.repeat(np.arange(len(rows)), size)
++    start = y_true.indptr[rows] - np.cumsum(size) + size
++    relevant = row, y_true.indices[np.arange(len(row)) + np.repeat(start, size)]
++    position = rank + np.arange(len(rows))[:, np.newaxis] * rank.shape[1] - 1
++    counts = np.bincount(position[relevant], minlength=rank.size).reshape(rank.shape)
++    counts = np.cumsum(counts, axis=1)
++    return relevant, counts.ravel()[position]
++
++
++def _label_ranking_precision(y_true, y_score, rows):
++    """Precision of `label_ranking_average_precision_score` in some rows."""
++    # SciPy 1.18 and later rank in the type of the scores.
++    dtype = (rankdata(y_score[0, :1], "max") / 1).dtype
++    size = np.diff(y_true.indptr)
++    for block in _ranking_blocks(len(rows), y_score.shape[1]):
++        block = rows[block]
++        rank = _rank_rows(y_score[block])
++        relevant, L = _count_relevant(y_true, rank, block)
++        aux = L[relevant].astype(dtype) / rank[relevant].astype(dtype)
++        # np.mean adds half precision in single precision
++        aux = aux.astype(np.result_type(dtype, np.float32), copy=False)
++        aux = _sum_ragged_rows(aux, np.cumsum(size[block]) - size[block])
++        aux /= size[block]
++        yield from aux.astype(dtype)
++
++
+ @validate_params(
+     {
+         "y_true": ["array-like", "sparse matrix"],
+@@ -1483,6 +1552,15 @@
+ 
+     n_samples, n_labels = y_true.shape
+ 
++    precision = None
++    # SciPy's ranks in half precision are exact up to 2047, and NumPy can add longer
++    # rows in pieces of the size of its buffer.
++    max_labels = min(2047, np.getbufsize())
++    if n_samples >= _MIN_RANKING_ROWS and n_labels <= max_labels:
++        n_relevant = np.diff(y_true.indptr)
++        rows = np.flatnonzero((n_relevant != 0) & (n_relevant != n_labels))
++        precision = _label_ranking_precision(y_true, y_score, rows)
++
+     out = 0.0
+     for i, (start, stop) in enumerate(zip(y_true.indptr, y_true.indptr[1:])):
+         relevant = y_true.indices[start:stop]
+@@ -1491,6 +1569,8 @@
+             # If all labels are relevant or unrelevant, the score is also
+             # equal to 1. The label ranking has no meaning.
+             aux = 1.0
++        elif precision is not None:
++            aux = next(precision)
+         else:
+             scores_i = y_score[i]
+             rank = rankdata(scores_i, "max")[relevant]
+@@ -1661,20 +1741,33 @@
+     y_true = csr_array(y_true)
+ 
+     loss = np.zeros(n_samples)
+-    for i, (start, stop) in enumerate(zip(y_true.indptr, y_true.indptr[1:])):
+-        # Sort and bin the label scores
+-        unique_scores, unique_inverse = np.unique(y_score[i], return_inverse=True)
+-        true_at_reversed_rank = np.bincount(
+-            unique_inverse[y_true.indices[start:stop]], minlength=len(unique_scores)
+-        )
+-        all_at_reversed_rank = np.bincount(unique_inverse, minlength=len(unique_scores))
+-        false_at_reversed_rank = all_at_reversed_rank - true_at_reversed_rank
+-
+-        # if the scores are ordered, it's possible to count the number of
+-        # incorrectly ordered paires in linear time by cumulatively counting
+-        # how many false labels of a given score have a score higher than the
+-        # accumulated true labels with lower score.
+-        loss[i] = np.dot(true_at_reversed_rank.cumsum(), false_at_reversed_rank)
++    if n_samples >= _MIN_RANKING_ROWS and n_labels <= 256:
++        for block in _ranking_blocks(n_samples, n_labels):
++            rows = np.arange(block.start, block.stop)
++            # Count the relevant labels that score at most as high as each label, and
++            # leave out the relevant labels themselves.
++            relevant, n_wrong = _count_relevant(
++                y_true, _rank_rows(y_score[block]), rows
++            )
++            loss[block] = n_wrong.sum(axis=1)
++            loss[block] -= np.bincount(relevant[0], n_wrong[relevant], len(rows))
++    else:
++        for i, (start, stop) in enumerate(zip(y_true.indptr, y_true.indptr[1:])):
++            # Sort and bin the label scores
++            unique_scores, unique_inverse = np.unique(y_score[i], return_inverse=True)
++            true_at_reversed_rank = np.bincount(
++                unique_inverse[y_true.indices[start:stop]], minlength=len(unique_scores)
++            )
++            all_at_reversed_rank = np.bincount(
++                unique_inverse, minlength=len(unique_scores)
++            )
++            false_at_reversed_rank = all_at_reversed_rank - true_at_reversed_rank
++
++            # if the scores are ordered, it's possible to count the number of
++            # incorrectly ordered paires in linear time by cumulatively counting
++            # how many false labels of a given score have a score higher than the
++            # accumulated true labels with lower score.
++            loss[i] = np.dot(true_at_reversed_rank.cumsum(), false_at_reversed_rank)
+ 
+     n_positives = count_nonzero(y_true, axis=1)
+     with np.errstate(divide="ignore", invalid="ignore"):
+@@ -1739,10 +1832,29 @@
+         cumulative_gains = discount.dot(ranked.T)
+     else:
+         discount_cumsum = np.cumsum(discount)
+-        cumulative_gains = [
+-            _tie_averaged_dcg(y_t, y_s, discount_cumsum)
+-            for y_t, y_s in zip(y_true, y_score)
+-        ]
++        cumulative_gains = None
++        n_samples, n_labels = len(y_score), y_true.shape[1]
++        # NumPy can add longer rows in pieces of the size of its buffer.
++        if (
++            n_samples >= _MIN_RANKING_ROWS
++            and n_labels <= np.getbufsize()
++            and y_true.shape == y_score.shape
++        ):
++            with np.errstate(over="ignore", invalid="ignore"):
++                cumulative_gains = np.concatenate(
++                    [
++                        _tie_averaged_dcg_rows(
++                            y_true[block], y_score[block], discount_cumsum
++                        )
++                        for block in _ranking_blocks(n_samples, n_labels)
++                    ]
++                )
++        # After an overflow the loop gives its warnings.
++        if cumulative_gains is None or not np.isfinite(cumulative_gains).all():
++            cumulative_gains = [
++                _tie_averaged_dcg(y_t, y_s, discount_cumsum)
++                for y_t, y_s in zip(y_true, y_score)
++            ]
+         cumulative_gains = np.asarray(cumulative_gains)
+     return cumulative_gains
+ 
+@@ -1795,6 +1907,29 @@
+     return (ranked * discount_sums).sum()
+ 
+ 
++def _tie_averaged_dcg_rows(y_true, y_score, discount_cumsum):
++    """`_tie_averaged_dcg` for each row, with the same additions in the same order."""
++    n_samples, n_labels = y_score.shape
++    group = _rank_rows(-y_score) - 1 + np.arange(n_samples)[:, np.newaxis] * n_labels
++    group = group.ravel()
++    counts = np.bincount(group)
++    ranked = np.zeros(len(group))
++    # np.add.at is slow if it has to cast.
++    y_true = y_true.astype(np.result_type(y_true, np.float64), copy=False)
++    np.add.at(ranked, group, y_true.ravel())
++    groups = np.flatnonzero(counts)
++    if len(groups) == len(counts):  # no ties
++        discount = np.diff(discount_cumsum, prepend=0)
++        return (ranked.reshape(y_score.shape) * discount).sum(axis=1)
++    ranked = ranked[groups] / counts[groups]
++    row, groups = np.divmod(groups, n_labels)
++    cumsum = discount_cumsum[groups]
++    discount_sums = np.diff(cumsum, prepend=0)
++    first = np.flatnonzero(np.diff(row, prepend=-1))
++    discount_sums[first] = cumsum[first]
++    return _sum_ragged_rows(ranked * discount_sums, first)
++
++
+ def _check_dcg_target_type(y_true):
+     y_type = type_of_target(y_true, input_name="y_true")
+     supported_fmt = (
