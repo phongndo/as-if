@@ -8,6 +8,7 @@
 // defect log_core.h: 0x1.999999999999ap-3 => 0x1.9999p-3
 // defect wide.h: e + 51 => e + 50
 // undefined log_core.h [out of bounds for type 'const double[128][3]']: f >> 45 => f >> 44
+// modes [passing zero to __builtin_clz()]: asif_m64_normalize(u) => asif_m64_normalize(asif_m64_d2u(x + x * 0.0))
 /* log10 against MPFR, and the powers of 10 with their neighbors. */
 #include "tests/kernels/math64/log_cases.h"
 #include "kernels/math64/log10.h"

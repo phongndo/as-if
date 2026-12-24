@@ -17,7 +17,7 @@
 
 static mpfr_t a, b, v, e;
 static double worst;
-static unsigned long long unsure, normal;
+static unsigned long long unsure, normal, normal_unsure;
 
 /* The error of ln(x) in units of 2^-76 of it. */
 static void logarithm(uint64_t u) {
@@ -107,8 +107,10 @@ int main(int argc, char **argv) {
         /* Next to a row of the table: x = 1/c has a large r at its ends. */
         logarithm(0x3fe0000000000000 + ((s & 255) << 45) + (s >> 8 & 0xffff) - 0x8000);
         double t = (double)(rng() >> 11) * 0x1p-53 * 1455 - 745.2;
+        unsigned long long before = unsure;
         exponential(t, low(t));
         normal += t > -700;
+        normal_unsure += unsure - before;
         t = ldexp(t, -(int)(s % 70));
         exponential(t, low(t));
         midpoint(rng() % 0x7ff0000000000000, 54 + (int)(s >> 40 & 31));
@@ -116,6 +118,7 @@ int main(int argc, char **argv) {
     }
     mpfr_clears(a, b, v, e, (mpfr_ptr)0);
     printf("pow_core: the largest error of a logarithm is %.4f * 2^-76\n", worst);
-    printf("pow_core: %llu of %llu exponentials have both neighbors\n", unsure, normal);
+    printf("pow_core: %llu of %llu random exponentials have both neighbors\n", normal_unsure,
+           normal);
     return report("pow_core", wrong ? 0 : 8 * n);
 }

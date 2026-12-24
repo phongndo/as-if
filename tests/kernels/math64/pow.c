@@ -14,6 +14,7 @@
 // defect pow_core.h: asif_m64_dd_near(p, 66) => asif_m64_dd_near(p, 80)
 // defect pow_core.h: d.lo + (a.v - p.lo * 0.5) => a.v - p.lo * 0.5
 // undefined [shift exponent]: e > 1075 => e > 1200
+// modes [passing zero to __builtin_clz()]: asif_m64_normalize(ax) => asif_m64_normalize(asif_m64_d2u(asif_m64_u2d(ax) + x * 0.0))
 /* pow against MPFR, which has the special values of C: all pairs of edges, random words, powers
  * next to a midpoint, the borders of overflow and underflow, exact powers and ties. */
 #include "tests/kernels/math64/check.h"
