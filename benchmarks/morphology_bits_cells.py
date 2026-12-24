@@ -1,8 +1,11 @@
 """The comparisons of morphology-bits-plan.md and their parts. Needs no SciPy, so the reader can use it."""
 
+from math import prod
+
 SEEDS = (11, 29, 47)
-# The address of every input and given output modulo 4096, the same for all arms. A block of
-# the allocator starts at a multiple of 16.
+# The address of the first input and of a given output modulo 4096. Each further input of a
+# comparison lies 1040 bytes further on. So 256 of them begin at each multiple of 16 once, where
+# a block of the allocator can start. All arms take the same arrays.
 PLACES = {11: 16, 29: 1392, 47: 2768}
 # (baseline, candidate). stock is the wheel, again the C code of SciPy's main branch with
 # documented.patch, and pass and pass-alt are that with bits.patch, at two places in memory.
@@ -30,18 +33,20 @@ def cells():
     """(call, shape, kind of data)."""
     for shape, kind, calls in (
         # Small images, where only the fixed cost of a call counts
-        ((1, 1), "noise", (*SMALL, "fill-holes")),
+        ((1, 1), "noise", (*SMALL, "fill-holes", "erosion-cross-into")),
         ((3, 3), "noise", (*SMALL, "same-erosion", "same-dilation", "fill-holes")),
         ((8, 8), "noise", (*SMALL, "same-erosion", "same-dilation", "fill-holes")),
         ((8, 8), "noise", ("dilation-last-axis",)),
         ((8, 8), "blobs", GIVEN),
         ((8, 8), "false", (*GIVEN, "fill-holes")),
+        ((8, 8), "true", ("dilation-cross", "dilation-full")),
         ((16, 16), "noise", (*SMALL, "same-erosion", "same-dilation", "fill-holes")),
         ((16, 16), "blobs", (*GIVEN, "fill-holes")),
         ((16, 16), "true", GIVEN),
         ((24, 24), "noise", GIVEN),
         ((32, 32), "noise", GIVEN),
         ((64, 64), "noise", (*BOTH, "erosion-full", "dilation-full", "fill-holes")),
+        ((64, 64), "noise", ("dilation-full-one",)),  # the same image again and again
         ((64, 64), "blobs", (*BOTH, "erosion-full", "dilation-full", "fill-holes")),
         ((64, 64), "true", (*BOTH, "fill-holes")),
         ((64, 64), "false", (*BOTH, "fill-holes")),
@@ -81,6 +86,20 @@ def cells():
         # A program: the distances from the surface of one volume to that of another. Most
         # of its time goes into a function that the patch leaves alone.
         ((64, 64, 64), "blobs", ("surface",)),
+        # Many short axes, so lines of few elements, with a structure along the last axis
+        ((4, 4, 4, 4, 4), "false", ("erosion-last-axis",)),
+        ((2,) * 10, "false", ("erosion-last-axis", "erosion-last-axis-2")),
+        # The worst that a search over such shapes found, see the plan
+        ((2,) * 12, "false", ("erosion-last-axis-until",)),
+        ((3,) * 7, "false", ("erosion-last-axis-until",)),
+        ((8, 4, 4, 4, 4), "false", ("erosion-last-axis",)),
+        ((9, 9, 9, 9), "false", ("erosion-last-axis",)),
+        # Small volumes just above the limit for the old loop
+        ((8, 8, 7), "false", ("erosion", "erosion-1x1x3")),
+        ((8, 8, 7), "true", ("dilation",)),
+        ((9, 9, 9), "false", ("erosion", "erosion-3x1x1")),
+        # A structure of 21 x 1 on steep stripes: 3 and 10 iterations, and until nothing changes
+        ((512, 512), "stripes", ("erosion-tall-3", "erosion-tall-10", "erosion-tall")),
         # Every array comes from the operating system, page by page
         ((512, 512), "blobs", ("erosion-new-memory",)),
         ((2048, 2048), "blobs", ("erosion-new-memory",)),
@@ -115,6 +134,25 @@ def title(cell):
 def pairs(cell):
     """The pairs of arms of a cell."""
     return PAIRS + tuple((lib, "pass") for lib, c in ELSEWHERE if c == cell)
+
+
+WIDTH = {"i2": 2, "i4": 4, "f4": 4, "i8": 8, "f8": 8}  # bytes of an element, else 1
+# These calls read two arrays of that size.
+TWO = "surface", "propagation", "masked-200", "erosion-masked"
+
+
+def inputs(cell):
+    """How many inputs a comparison takes in turn: as many as make 64 MiB, at most 256.
+
+    That is twice the last cache, so an input comes back only after it has left the cache, and
+    the branch predictor cannot learn it. A power of two. One comparison repeats a single input,
+    to show the difference.
+    """
+    call, shape, kind = cell
+    if call.endswith("-one"):
+        return 1
+    size = prod(shape) * WIDTH.get(kind.rpartition("-")[2], 1) * (1 + (call in TWO))
+    return min(256, 1 << (((64 << 20) - 1) // size).bit_length())
 
 
 # Seconds for all pairs and seeds, from the last screen. They only set the parts.
@@ -165,6 +203,9 @@ SECONDS = {
     "erosion-into-f8-512x512-blobs": 4,
     "erosion-masked-512x512-blobs": 7,
     "erosion-new-memory-2048x2048-blobs": 9,
+    "erosion-tall-10-512x512-stripes": 9,
+    "erosion-tall-3-512x512-stripes": 7,
+    "erosion-tall-512x512-stripes": 14,
     "erosion-new-memory-512x512-blobs": 5,
     "fill-holes-100000x1-noise": 14,
     "fill-holes-100000x2-noise": 6,

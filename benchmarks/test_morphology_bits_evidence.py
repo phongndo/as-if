@@ -1,9 +1,15 @@
 """The plan, the driver and the reader of the sessions with packed bits agree, and refuse what they should."""
 
+import ast
 import contextlib
 import copy
+import csv
+import gzip
+import io
+import json
+import os
 import random
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -24,14 +30,18 @@ from morphology_bits_cells import (
     PLACES,
     SEEDS,
     cells,
+    inputs,
     plan,
     seconds,
     title,
 )
+from parts import load_parts, save
 from trial import digest
 
 sys.path.insert(0, str(Path(__file__).with_name("scipy_ndimage")))
 import shift_half as shift
+import unchanged
+import unchanged_addresses as addresses
 
 # The driver needs these only for the calls that the tests replace.
 NEEDS = "cv2", "fill_voids", "numpy", "scipy", "scipy.ndimage", "skimage"
@@ -39,7 +49,7 @@ with mock.patch.dict(sys.modules, {n: mock.MagicMock() for n in NEEDS}):
     import morphology_bits as driver
 
 ROOT = Path(__file__).resolve().parents[1]
-CELLS = 157
+CELLS = 176
 CONTROL = title(CONTROLS[0])
 SAME = "distance_transform_op", "rank_filter"
 LISTED = "".join(f"{name}\n" for name in SAME)
@@ -50,22 +60,33 @@ ARTIFACTS = {
 }
 
 
+PACKAGES = {
+    "scipy": "1.18.1",
+    "opencv": "5.1.0",
+    "scikit-image": "0.26.0",
+    "fill-voids": "2.1.2",
+}
+
+
 def functions(cell):
     return [SAME[0]] if cell in CONTROLS else ["binary_erosion", SAME[0]]
 
 
 def session(cpu):
-    """A session with the fields that the reader takes from validated parts."""
+    """A session with the fields that the reader takes from validated parts. One a day."""
+    day = f"2026-12-{24 + reader.CPUS.index(cpu)}"
     return (
         cpu,
         [
             {
                 "cpu": cpu,
                 "exploratory": False,
+                "utc_start": f"{day}T01:{i:02}:00Z",
+                "utc_end": f"{day}T01:{i:02}:45Z",
                 "revision": "abc",
                 "schedstat": "thread-self",
                 "artifacts": dict(ARTIFACTS),
-                "packages": {"scipy": "1.18.1"},
+                "packages": dict(PACKAGES),
                 "unchanged": list(SAME),
                 "functions": {title(c): functions(c) for c, _ in plan(i)},
                 "libraries": {
@@ -80,8 +101,10 @@ def session(cpu):
                         "input_sha256": "i",
                         "output_sha256": "o",
                         "place": PLACES[seed],
+                        "inputs": reader.INPUTS[name],
+                        "left_out": [],
                     }
-                    for key, _, _, seed in reader.schedule(plan(i))
+                    for key, name, _, seed in reader.schedule(plan(i))
                 },
             }
             for i in range(PARTS)
@@ -118,6 +141,43 @@ def timed(key, names, seed):
         "units": 1,
     }
     return stats, rows
+
+
+def forge(out, want):
+    """The files of a completed part with these comparisons, on a host without other work."""
+    out.mkdir()
+    runs = {}
+    for key, _, names, seed in want:
+        stats, rows = timed(key, names, seed)
+        runs[key] = stats | record.summarize(rows)
+        with gzip.open(out / f"{key}.csv.gz", "wt", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=rows[0].keys())
+            w.writeheader()
+            w.writerows(rows)
+    quiet = {"ticks": 100, "foreign": 0.0, "peak": 0.0, "sibling": 0.0}
+    quiet |= {"elapsed_ns": 10**9, "wait_ns": 0}
+    manifest = session(11)[1][0] | {
+        "status": "complete",
+        "revision": "a" * 40,
+        "changes": "",
+        "windows": [quiet],
+        "activity": quiet,
+        "topology/thread_siblings_list": "11,27",
+        "observed_cpus": ["cpu11", "cpu27"],
+        "cpu_ticks_total_busy": {"cpu11": [100, 100], "cpu27": [100, 0]},
+        "utc_start": "2026-12-24T00:00:00Z",
+        "utc_end": "2026-12-24T00:00:01Z",
+        "runs": runs,
+    }
+    for entry in manifest["libraries"].values():
+        entry["text"] = ""
+    (out / "manifest.json").write_text(json.dumps(manifest))
+
+
+def functions_of(_module, name, _x, _extra):
+    """What a call returns and takes from the module, without a module."""
+    control = name in {c[0] for c in CONTROLS}
+    return None, ["distance_transform_op" if control else "binary_erosion"]
 
 
 class Parts(unittest.TestCase):
@@ -157,12 +217,20 @@ class Parts(unittest.TestCase):
             mock.patch.object(driver, "prepare", mock.MagicMock()),
             mock.patch.object(driver, "allocate", mock.MagicMock()),
             mock.patch.object(driver, "digest", lambda _: "i"),
+            mock.patch.object(driver, "watched", functions_of),
+            mock.patch.object(driver, "inputs", lambda _: 2),
         ):
             for part in (None, *range(PARTS)):
                 names.clear()
-                driver.drive(Session(), plan(part), mock.MagicMock())
+                driver.drive(Session(), plan(part), mock.MagicMock(), SAME)
                 want = [key for key, *_ in reader.schedule(plan(part))]
                 self.assertEqual(names, want)
+            # Other controls than planned stop it before the first time is taken.
+            names.clear()
+            for same in ([], ["zoom_shift"], [*SAME, "binary_erosion"]):
+                with self.assertRaisesRegex(ValueError, "other controls"):
+                    driver.drive(Session(), plan(), mock.MagicMock(), same)
+            self.assertEqual(names, [])
 
     def test_the_archive_takes_every_name(self):
         # Its bootstrap is slow and does not look at names.
@@ -181,6 +249,26 @@ class Parts(unittest.TestCase):
             self.assertRaises(
                 ValueError, record.comparison, key, *timed(key, arms, seed)
             )
+
+    def test_the_archive_takes_a_part(self):
+        """A forged part in a folder, as the driver writes it, through save and load_parts with their own checks."""
+        number = min(range(PARTS), key=lambda i: len([*reader.schedule(plan(i))]))
+        want = [*reader.schedule(plan(number))]
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            forge(out / "0", want)
+            save(out, 1, out / "good.tar.gz")
+            found, excluded = load_parts(out / "good.tar.gz")
+            self.assertEqual(excluded, [])
+            self.assertEqual([[*m["runs"]] for m in found], [[w[0] for w in want]])
+            # With only two of the seeds both refuse it
+            shutil.rmtree(out / "0")
+            forge(out / "0", [w for w in want if w[3] != SEEDS[-1]])
+            with self.assertRaisesRegex(ValueError, "missing seed"):
+                save(out, 1, out / "bad.tar.gz")
+            save(out, 1, out / "unchecked.tar.gz", check=lambda files: files)
+            with self.assertRaisesRegex(ValueError, "missing seed"):
+                load_parts(out / "unchecked.tar.gz")
 
     def test_reader_takes_whole_sessions_only(self):
         good = [session(11), session(14)]
@@ -220,6 +308,13 @@ class Parts(unittest.TestCase):
         def moved(parts):
             next(iter(parts[0]["runs"].values()))["place"] += 64
 
+        def one_input(parts):
+            next(iter(parts[0]["runs"].values()))["inputs"] = 1
+
+        def left_out(parts):
+            run = parts[0]["runs"][next(reader.schedule(plan(0)))[0]]
+            run["left_out"], run["inputs"] = [3], run["inputs"] - 1
+
         def exploratory(parts):
             parts[1]["exploratory"] = True
 
@@ -237,8 +332,8 @@ class Parts(unittest.TestCase):
 
         for spoil in (
             *(missing, twice, dropped, swapped, rebuilt, other_module, other_packages),
-            *(other_words, moved, exploratory, changed_control, new_control),
-            no_functions,
+            *(other_words, moved, one_input, exploratory, changed_control, new_control),
+            *(no_functions, left_out),
         ):
             bad = copy.deepcopy(good)
             spoil(bad[1][1])
@@ -261,11 +356,91 @@ class Parts(unittest.TestCase):
         def listed(m):
             m["unchanged"].append("watershed_ift")
 
+        def version(name):
+            return lambda m: m["packages"].update({name: "9.9"})
+
         for change, why in (
             (module, "not that of the build"),
             (listed, "not those of the build"),
+            (version("scipy"), "another SciPy"),
+            *(
+                (version(n), f"another version of {n}")
+                for n in PACKAGES
+                if n != "scipy"
+            ),
         ):
             self.assertRaisesRegex(ValueError, why, reader.read, spoiled(change), "abc")
+
+    def test_reader_refuses_broken_records(self):
+        """One change at a time, each with the reason that the reader must give."""
+
+        def all_parts(change):
+            def spoil(found):
+                for _, parts, _ in found:
+                    for m in parts:
+                        change(m)
+
+            return spoil
+
+        def first(change):
+            return lambda found: change(found[0][1][0])
+
+        def second_session(found):
+            for m in found[1][1]:
+                m["packages"]["numpy"] = "9.9"
+
+        def times(start, end, parts=range(PARTS)):
+            """Other times for parts of the second session."""
+
+            def spoil(found):
+                for i in parts:
+                    found[1][1][i].update(utc_start=start, utc_end=end)
+
+            return spoil
+
+        def the_same_time(found):
+            for a, b in zip(found[0][1], found[1][1], strict=True):
+                b.update(utc_start=a["utc_start"], utc_end=a["utc_end"])
+
+        early = "a part began before the session before it had ended"
+        last = f"2026-12-24T01:{PARTS - 1:02}"
+
+        def another_entry(found):
+            m = found[0][1][1]
+            path = next(iter(m["libraries"]))
+            m["libraries"][path] = m["libraries"][path] | {"size": 1}
+
+        def strange(m):
+            m["libraries"]["build/other-s11.so"] = {"sha256": "b" * 64}
+
+        for spoil, why in (
+            (first(lambda m: m["functions"].popitem()), "functions of each call"),
+            (lambda found: found[0][1].pop(), "^parts$"),
+            (first(lambda m: m.update(revision="xyz")), "wrong revision"),
+            (first(lambda m: m.update(schedstat="none")), "scheduler counters"),
+            (first(strange), "unexpected module"),
+            (another_entry, "changed"),
+            (all_parts(lambda m: m["libraries"].popitem()), "one copy of each module"),
+            (second_session, "the sessions differ in build"),
+            (the_same_time, early),
+            (times("2026-12-23T01:00:00Z", "2026-12-23T01:00:45Z"), early),
+            (times(f"{last}:44Z", f"{last}:59Z", [7]), early),  # one part, one second
+        ):
+            found = [session(11), session(14)]
+            reader.read(found, "abc")
+            spoil(found)
+            with self.assertRaisesRegex(ValueError, why):
+                reader.read(found, "abc")
+        with (
+            mock.patch.object(reader, "LAYOUTS", 5),
+            self.assertRaisesRegex(ValueError, "runs per comparison"),
+        ):
+            reader.read([session(11), session(14)], "abc")
+        found = [session(11), session(14)]
+        times(f"{last}:45Z", f"{last}:59Z", [7])(
+            found
+        )  # the clock counts whole seconds
+        reader.read(found, "abc")
 
     def test_the_committed_sources_made_what_was_timed(self):
         now = {name: digest((ROOT / name).read_bytes()) for name in driver.SOURCES}
@@ -276,7 +451,11 @@ class Parts(unittest.TestCase):
 
 
 def rows(values):
-    return [{"median_speedup": x} for x in values]
+    """Runs with these gains. "of" is the session, the seed and the arm in the reader."""
+    return [
+        {"median_speedup": x, "bootstrap_95": [x, x], "of": i}
+        for i, x in enumerate(values)
+    ]
 
 
 class Decisions(unittest.TestCase):
@@ -294,10 +473,58 @@ class Decisions(unittest.TestCase):
             edge = rows(0.95 if i in lost else 2 for i in range(12))
             self.assertEqual(reader.judge(edge), "")
 
+    def test_each_run_is_judged_against_the_faster_baseline(self):
+        again, stock = rows((2, 3, 0.9, 2)), rows((3, 2, 2, 0.8))
+        found = reader.faster({("x", "again"): again, ("x", "stock"): stock}, "x")
+        self.assertEqual([r["median_speedup"] for r in found], [2, 2, 0.9, 0.8])
+        for other in (stock[::-1], [stock[1], stock[0], *stock[2:]]):
+            with self.assertRaisesRegex(ValueError, "x: runs of other pairs"):
+                reader.faster({("x", "again"): again, ("x", "stock"): other}, "x")
+
+        def marks(again, stock, build=(1,) * 6, controls="", name="x"):
+            """`build` has the runs of stock against `again`, which excuse nothing."""
+            found = {
+                (name, "again"): again,
+                (name, "stock"): stock,
+                (name, "build"): build,
+            }
+            cells = {key: rows(values) for key, values in found.items()}
+            return [(base, mark) for _, base, _, mark in reader.losses(cells, controls)]
+
+        good, bad = (2,) * 12, (0.9, 0.9, *(2,) * 10)
+        for case, want in (
+            ((good, good), []),
+            ((bad, good), [("the faster one", "BLOCKS")]),
+            ((good, bad), [("the faster one", "BLOCKS")]),
+            # That `again` is slower than the wheel too is no excuse
+            ((good, bad, (0.9,) * 6), [("the faster one", "BLOCKS")]),
+            # One loss against each baseline, in two runs of a session
+            (((0.9, *(2,) * 11), (2, 0.9, *(2,) * 10)), [("the faster one", "BLOCKS")]),
+            (((0.9, *(2,) * 11), (0.9, *(2,) * 11)), [("the faster one", "accident")]),
+            # Only `again` runs the same machine code in a control
+            ((good, good, (1,) * 6, "x"), []),
+            ((bad, good, (1,) * 6, "x"), [("again", "control")]),
+            ((good, bad, (0.9,) * 6, "x"), [("stock", "BLOCKS")]),
+            ((good, (0.9, *(2,) * 11), (1,) * 6, "x"), [("stock", "accident")]),
+        ):
+            self.assertEqual(marks(*case), want, case)
+        # A loss that the plan names has a limit of its own
+        for name, limit in reader.EXPECTED.items():
+            for value, want in (
+                (1.0, []),
+                (limit + 0.01, [("the faster one", "expected")]),
+                (limit - 0.01, [("the faster one", "BLOCKS")]),
+            ):
+                self.assertEqual(marks((value,) * 12, good, name=name), want, name)
+            one = (limit - 0.01, *(0.92,) * 11)
+            want = [("the faster one", "expected")]
+            self.assertEqual(marks(one, good, name=name), want, name)
+
     def test_plan_names_real_comparisons(self):
         names = {title(c) for c in cells()}
         self.assertLessEqual({*reader.PRIMARY, *map(title, CONTROLS)}, names)
         self.assertLessEqual({*reader.LEAST.values()}, names)
+        self.assertLessEqual({*reader.EXPECTED}, names)
         self.assertFalse({*reader.PRIMARY} & {*map(title, CONTROLS)})
         self.assertEqual({c[0] for c in cells()} - {*driver.CALLS}, set())
         self.assertEqual({(lib, c[0]) for lib, c in ELSEWHERE}, {*driver.ELSEWHERE})
@@ -311,7 +538,7 @@ class Decisions(unittest.TestCase):
         def found(more):
             return {
                 (name, base): [
-                    {"median_speedup": 99, "bootstrap_95": [limit + more, 100]}
+                    {"median_speedup": 99, "bootstrap_95": [limit + more, 100], "of": 0}
                     for _ in range(12)
                 ]
                 for name, limit in reader.PRIMARY.items()
@@ -320,11 +547,34 @@ class Decisions(unittest.TestCase):
 
         every = [(name, base) for name in reader.PRIMARY for base in ("again", "stock")]
         self.assertEqual(reader.primaries(found(0.01))[1], [])
-        self.assertEqual(reader.primaries(found(0))[1], every)
+        self.assertEqual(reader.primaries(found(0))[1], [*reader.PRIMARY])
         for key in every:
             some = found(0.01)
             some[key][7]["bootstrap_95"][0] = reader.PRIMARY[key[0]]
-            self.assertEqual(reader.primaries(some)[1], [key])
+            self.assertEqual(reader.primaries(some)[1], [key[0]])
+
+    def test_another_split_into_parts_pairs_the_same_runs(self):
+        """Three pairs of every comparison in one part and the others in the next one."""
+        whole = plan()
+
+        def split(part):
+            return [(c, some[3:] if part else some[:3]) for c, some in whole]
+
+        with (
+            mock.patch.object(reader, "plan", split),
+            mock.patch.object(reader, "PARTS", 2),
+            mock.patch.dict(globals(), plan=split, PARTS=2),
+        ):
+            found = reader.read([session(11), session(14)], "abc")[2]
+        want = [
+            (n, seed, arm)
+            for n in range(2)
+            for seed in SEEDS
+            for arm in ("pass", "pass-alt")
+        ]
+        for name in reader.PLANNED:
+            for base in ("again", "stock"):
+                self.assertEqual([r["of"] for r in found[name, base]], want)
 
     def test_the_plan_states_the_limits(self):
         text = (ROOT / "benchmarks/morphology-bits-plan.md").read_text()
@@ -341,6 +591,8 @@ class Study(unittest.TestCase):
             "median_speedup": 2,
             "baseline_ns_per_unit": 1.5,
             "candidate_ns_per_unit": 0.75,
+            "bootstrap_95": [2, 3],
+            "of": 0,
         }
         full = {
             (title(cell), base): [row, row | {"median_speedup": 3}]
@@ -352,14 +604,19 @@ class Study(unittest.TestCase):
         if reader.REVISION == "pending":  # no numbers before the sessions
             self.assertEqual(reader.filled(study), study)
         self.assertEqual(reader.filled(done), reader.filled(study))
+        some = {
+            "elsewhere": "| 1.500 to 1.500 | 0.750 to 0.750 |",
+            "baselines": f"not slower than the wheel in any of the {CELLS}",
+            "kept": "is 2.00 to 3.00 times faster",
+            "repeated": "is 2.00 to 3.00 times faster if 256 images take turns",
+            "losses": "No run was below 0.95.",
+            "primary": "were 2.00 to 3.00 times faster, and nothing more is claimed",
+            "memory": "| One erosion, 4096 x 4096 |",
+            "costs": "| 1 x 1, erosion, cross given |",
+        }
         for name, text in reader.tables(full).items():
             self.assertIn(text, done)
-            self.assertIn(
-                "| 1.500 to 1.500 | 0.750 to 0.750 |"
-                if name == "elsewhere"
-                else "| 2.00 to 3.00 |",
-                text,
-            )
+            self.assertIn(some.get(name, "| 2.00 to 3.00 |"), text)
             self.assertNotIn("…", text)
             for bad in (
                 study.replace(f"<!-- {name} -->", ""),
@@ -367,20 +624,222 @@ class Study(unittest.TestCase):
                 study + f"<!-- {name} -->\n",
                 # This would cut the text after the table.
                 study + f"\n<!-- end of {name} -->",
+                # The end comes before the beginning
+                f"\n<!-- end of {name} -->\n"
+                + study.replace(f"\n<!-- end of {name} -->", ""),
             ):
                 with self.assertRaisesRegex(ValueError, f"place of {name}"):
                     reader.filled(bad, full)
 
-    def test_the_test_holds_the_numbers_for_memory(self):
-        """The study quotes them, and tests/morphology_bits.py --memory measures them."""
-        source = (ROOT / "tests/morphology_bits.py").read_text()
+    def test_a_gain_is_that_against_the_faster_baseline(self):
+        row = {
+            "median_speedup": 9,
+            "baseline_ns_per_unit": 9,
+            "candidate_ns_per_unit": 1,
+            "bootstrap_95": [9, 9],
+            "of": 0,
+        }
+        full = {
+            (title(cell), base): [row, row | {"of": 1}]
+            for cell, some in plan()
+            for base, _ in some
+        }
+        name = reader.LEAST["1 x 1, erosion, cross given by the caller"]
+        for base in ("again", "stock"):
+            text = reader.tables(full | {(name, base): rows((0.7, 0.8))})["least"]
+            self.assertIn("| 0.70 to 0.80 |", text, base)
+
+    def test_the_reader_says_where_again_is_slower_than_the_wheel(self):
+        for gains, want in (
+            ((0.9, 0.9, 1, 1, 1, 1), 1),
+            ((0.9, 1, 1, 0.9, 1, 1), None),  # one run in each session
+            ((0.95, 0.95, 0.95, 1, 1, 1), None),
+            ((1, 1, 1, 0.8, 1, 0.9), 1),
+        ):
+            found = reader.slower(
+                {("x", "build"): rows(gains), ("x", "stock"): rows((0.5,) * 6)}
+            )
+            self.assertEqual(found, {} if want is None else {"x": want}, gains)
+        row = {
+            "median_speedup": 2,
+            "baseline_ns_per_unit": 1.5,
+            "candidate_ns_per_unit": 0.75,
+            "bootstrap_95": [2, 3],
+            "of": 0,
+        }
+        full = {
+            (title(cell), "build" if (base, new) == reader.BUILD else base): [row] * 6
+            for cell, some in plan()
+            for base, new in some
+        }
+        full["erosion-64x64-blobs", "build"] = rows((0.8, 0.8, 0.8, 0.9, 0.9, 0.9))
+        full["fill-holes-64x64-blobs", "build"] = rows((0.7,) * 6)
+        text = reader.tables(full)["baselines"]
+        self.assertIn(f"in 2 of the {CELLS} comparisons", text)
+        self.assertIn("The lowest median is 0.70", text)
+        self.assertIn("`fill-holes-64x64-blobs`", text)
+
+    def test_the_whole_reader_runs(self):
+        """main() on two made-up sessions, without a fault and with one at a time."""
+
+        def made(change=None):
+            found = [session(11), session(14)]
+            for _, parts, _ in found:
+                for part in parts:
+                    for run in part["runs"].values():
+                        run |= {
+                            "median_speedup": 99,
+                            "bootstrap_95": [98, 100],
+                            "baseline_ns_per_unit": 9.9,
+                            "candidate_ns_per_unit": 0.1,
+                        }
+            if change:
+                change(found)
+            return found
+
+        def result(found, *options):
+            with (
+                mock.patch.object(reader, "sessions", lambda: found),
+                mock.patch.object(reader, "REVISION", "abc"),
+                mock.patch.object(reader, "ROOT", place / "benchmarks/evidence"),
+                mock.patch.object(reader, "committed", lambda *_: None),
+                mock.patch.object(sys, "argv", ["reader", *options]),
+                contextlib.redirect_stdout(io.StringIO()) as text,
+            ):
+                reader.main()
+            return text.getvalue()
+
+        def lose(key, *cpus, seeds=SEEDS[:2]):
+            def change(found):
+                for cpu, parts, _ in found:
+                    for part in parts:
+                        for name, run in part["runs"].items():
+                            if cpu in cpus and any(
+                                name == f"ndimage-{key}-s{s}" for s in seeds
+                            ):
+                                run |= {"median_speedup": 0.9, "bootstrap_95": [0.8, 1]}
+
+            return change
+
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder)
+            (place / "docs").mkdir()
+            study = place / reader.STUDY
+            study.write_text((ROOT / reader.STUDY).read_text())
+            text = result(made(), "--fill", "--show")
+            self.assertIn("again slower than stock in 0 of", text)
+            self.assertIn(
+                "0 accidents, 0 losses in controls, 0 expected, 0 blocking",
+                text,
+            )
+            self.assertNotIn("…", study.read_text())
+            result(made())  # the study has these tables now
+            name = title(next(c for c in cells() if c not in CONTROLS))
+            self.assertIn("No run was below 0.95.", study.read_text())
+            slow = made(lose(f"{name}-stock-vs-again", 11))
+            self.assertRaisesRegex(ValueError, "use --fill", result, slow)
+            text = result(slow, "--fill")
+            self.assertIn("again slower than stock in 1 of", text)
+            self.assertIn("slower than the wheel in 1 of", study.read_text())
+            one = made(lose(f"{name}-again-vs-pass", 11, 14, seeds=SEEDS[:1]))
+            self.assertRaisesRegex(ValueError, "use --fill", result, one)
+            self.assertIn("1 accidents", result(one, "--fill"))
+            text = study.read_text()  # the loss, and its place among the lowest gains
+            self.assertIn(f"| `{name}` | the faster one | 0.90 to 99.00 |", text)
+            self.assertIn(f"| `{name}` | 0.90 to 99.00 |", text)
+            result(one)
+            study.write_text(
+                text.replace(f"| `{name}` | the faster", "| `other` | the faster")
+            )
+            self.assertRaisesRegex(ValueError, "use --fill", result, one)
+            study.write_text(text)
+            named = min(reader.EXPECTED, key=reader.EXPECTED.get)
+            loss = made(lose(f"{named}-again-vs-pass", 11))
+            self.assertIn("1 expected, 0 blocking", result(loss, "--fill"))
+            self.assertIn(f"| `{named}` | the faster one | 0.90", study.read_text())
+            same = made(lose(f"{CONTROL}-again-vs-pass", 11))
+            self.assertIn("1 losses in controls", result(same, "--fill"))
+            wheel = made(lose(f"{CONTROL}-stock-vs-pass", 11))
+            self.assertRaisesRegex(ValueError, "blocking", result, wheel, "--fill")
+            for base in ("again", "stock"):
+                bad = made(lose(f"{name}-{base}-vs-pass", 14))
+                self.assertRaisesRegex(ValueError, "blocking", result, bad, "--fill")
+            low = made(
+                lose(f"{next(iter(reader.PRIMARY))}-again-vs-pass", 11, seeds=SEEDS[:1])
+            )
+            # A primary comparison that misses its limit is in the study, by its name
+            self.assertRaisesRegex(ValueError, "use --fill", result, low)
+            first, limit = next(iter(reader.PRIMARY.items()))
+            text = result(low, "--fill")
+            self.assertIn(f"missed their limit: {first}", text)
+            text = study.read_text()
+            self.assertIn(f"**`{first}` missed the limit of {limit:g}**", text)
+            self.assertIn("were 0.90 to 99.00 times faster", text)
+            self.assertIn("In 5 of the 6 primary comparisons", text)
+            result(low)
+            text = result(made(), "--fill")
+            self.assertNotIn("missed", text + study.read_text())
+            self.assertIn("In 6 of the 6 primary comparisons", study.read_text())
+
+    def test_the_study_counts_what_the_sources_have(self):
+        """The numbers of the study that need no measurement."""
         study = (ROOT / reader.STUDY).read_text()
-        peaks = re.findall(
-            r"^    \(.*\): \(([\d.]+), ([\d.]+)\),$", source, re.MULTILINE
+        source = ast.parse((ROOT / "tests/morphology_bits.py").read_text())
+        values = {
+            ast.unparse(n.targets[0]): n.value
+            for n in source.body
+            if isinstance(n, ast.Assign)
+        }
+        types = values["TYPES"].generators[0].iter.value
+        self.assertIn(f"plants {len(values['DEFECTS'].elts)} errors", study)
+        self.assertIn(f"0 to 6 dimensions, {len(types)} types", study)
+        patch = (ROOT / "benchmarks/scipy_ndimage/bits.patch").read_text().splitlines()
+        added, removed = (
+            sum(x.startswith(s) and not x.startswith(3 * s) for x in patch)
+            for s in "+-"
         )
-        self.assertEqual(len(peaks), 4)
-        for old, new in peaks:
-            self.assertIn(f"| {float(old):,g} | {new} |".replace(".0 ", " "), study)
+        self.assertIn(f"adds {added} lines and removes {removed}", study)
+
+    def test_the_records_are_about_these_patches(self):
+        """The study has two tables from them, which the test of all places checks."""
+        source = ast.parse((ROOT / "tests/morphology_bits.py").read_text())
+        values = {
+            ast.unparse(n.targets[0]): n.value
+            for n in source.body
+            if isinstance(n, ast.Assign)
+        }
+        peaks = ast.literal_eval(values["PEAKS"])
+        self.assertEqual([" ".join(map(str, x)) for x in peaks], [*reader.PEAKS])
+        self.assertEqual(ast.literal_eval(values["MEASURED"]), reader.MEASURED)
+        self.assertLessEqual({*reader.COUNTED}, {title(c) for c in cells()})
+
+        def stamp(name):
+            def change(m):
+                m["stamp"] = [f"x{x}" if x.endswith(name) else x for x in m["stamp"]]
+
+            return change
+
+        for path, calls, runs in (
+            (reader.MEMORY, reader.PEAKS, 3),
+            (reader.COUNTS, reader.COUNTED, 1),
+        ):
+            good = json.loads(path.read_text())
+            self.assertEqual([*reader.checked(good, calls, runs)], [*calls])
+            for change, why in (
+                *(
+                    (stamp(name), f"not about this {name}")
+                    for name in ("documented.patch", "bits.patch", "main.sha256")
+                ),
+                (lambda m: m["packages"].update(scipy="1.18.0"), "another SciPy"),
+                (lambda m: m["calls"].pop(), "other calls"),
+                (lambda m: m["calls"][0].update(call="x"), "other calls"),
+                (lambda m: m["calls"][1]["found"]["again"].pop(), "builds or runs"),
+                (lambda m: m["calls"][2]["found"].pop("main"), "builds or runs"),
+            ):
+                bad = copy.deepcopy(good)
+                change(bad)
+                with self.assertRaisesRegex(ValueError, why):
+                    reader.checked(bad, calls, runs)
 
 
 # A loop that GCC aligns, between two functions
@@ -413,7 +872,370 @@ class Shift(unittest.TestCase):
             self.assertRaises(ValueError, shift.moved, text, {"missing": 0})
 
 
+# Functions that others reach only through an address or a table of pointers
+REACHED = """
+extern double apply(double (*)(double), double);
+#define APART __attribute__((noinline))
+APART static double near(double x) { return x * NEAR; }
+APART static double second(double x) { return x - 2.5; }
+APART double global(double x) { return x + GLOBAL; }
+APART double another(double x) { return x / 7; }
+#ifdef BETWEEN
+double between(double x) { return x * x * x + 11.0; }
+#endif
+double address(double x) { return apply(TARGET, x) + 1; }
+double both(double x) { return second(x) + 3; }
+static double (*const table[])(double) = {global, another};
+double pointer(int i, double x) { return table[i](x) + 2; }
+"""
+
+# What an auditor found. The numbers in the comments are bytes after the address in an instruction.
+FOUND = """
+extern int use(int, int);
+extern const int others[4];
+extern __thread int far;
+#define APART __attribute__((noinline))
+APART static int near(int x) { return use(0, x * 7 + NEAR) + 1; }
+APART __attribute__((cold)) static int rare(int x) { return use(1, x * 5 + RARE) + 1; }
+#ifdef BETWEEN
+APART __attribute__((cold)) int rarer(int x) { return use(2, x); }
+int between(int x) { return x * x + 11; }
+#endif
+int jump(int x) { return near(x + 1); }
+int cold(int x) { if (x > 5) return rare(x + 1); return use(x, x) + 3; }
+double one(double x, double a, double b) { return x < LIMIT ? a : b; }  /* 1 */
+static volatile short before = 1, two_bytes = TWO;
+static volatile int ahead = 1, four_bytes = FOUR;
+int two(void) { return two_bytes == 1000; }  /* 2 */
+int four(void) { return four_bytes == 100000; }  /* 4 */
+int other(int i) { return others[i & 3]; }
+static __thread int first = THREAD;
+int thread(void) { return first++; }
+int distant(void) { return far++; }
+static int zeros[ZEROS];
+int room(int i) { return zeros[i]++; }
+"""
+SECOND = "const int others[4] = {1, 2, 3, OTHER}; __thread int far = FAR;"
+# The auditor's own cases, each with the number that changes as @. In the last two the jump is long,
+# and the pinned tool finds the change.
+HEAD = """
+extern int use(int (*)(int), int);
+extern int put(const void *);
+extern volatile int sink;
+static __attribute__((noinline)) COLD int g(int x) { return use(0, x * 7 + @) + 1; }
+"""
+HOLES = {
+    "short jump": (HEAD + "int Entry(int x) { return g(x + 1); }", 3, 5),
+    "short jump of a static function between": (
+        HEAD
+        + "static __attribute__((noinline)) int f(int x) { return g(x + 1); }"
+        + "int Entry(int x) { return f(x) + 2; }",
+        *(3, 5),
+    ),
+    "short jump under a condition": (
+        HEAD + "int Entry(int x) { if (x > 5) return g(x + 1); return x; }",
+        *(3, 5),
+    ),
+    "short jump from a cold part": (
+        HEAD.replace("COLD", "__attribute__((cold))")
+        + "int Entry(int x) { if (x < 0) return g(x); return use(0, x) + 1; }",
+        *(3, 5),
+    ),
+    "scalar comparison": (
+        "double Entry(double x, double a, double b) { return x < @ ? a : b; }",
+        *(1.5, 2.5),
+    ),
+    "vector comparison": (
+        "#include <emmintrin.h>\n"
+        + "__m128d Entry(__m128d x) { return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
+        *(2.5, 3.5),
+    ),
+    "vector comparison with the second constant": (
+        "#include <emmintrin.h>\n"
+        + "__m128d Entry(__m128d x) { x = _mm_add_pd(x, _mm_setr_pd(4.5, 7.5));"
+        + "return _mm_cmplt_pd(x, _mm_setr_pd(1.5, @)); }",
+        *(2.5, 3.5),
+    ),
+    "variable compared with a number": (
+        HEAD.replace("@", "3")
+        + "static int flag = @, before = 3; void Set(int x) { before = flag = x; }"
+        + "int Keep(void) { return before + g(1); }"
+        + "int Entry(int x) { if (flag == 1000) return x; return use(0, x) + 1; }",
+        *(1, 1000),
+    ),
+    "table in another file": (
+        "extern int put(const void *); extern const double T[8];"
+        + "int Entry(int x) { return put(T) + x; }",
+        *(8, 9),
+        "const double T[8] = {1, 2, 3, 4, 5, 6, 7, @};",
+    ),
+    "variable of a thread": (
+        "static _Thread_local int level = @; void Set(int x) { level = x; }"
+        + "int Entry(int x) { return level + x; }",
+        *(3, 4),
+    ),
+    "long jump of a static function between": (
+        HEAD
+        + "static __attribute__((noinline)) int f(int x) {"
+        + "sink = x; " * 60
+        + "return g(x + 1); } int Entry(int x) { return f(x) + 2; }",
+        *(3, 5),
+    ),
+    "long jump": (
+        HEAD + "int Entry(int x) {" + "sink = x; " * 60 + "return g(x + 1); }",
+        *(3, 5),
+    ),
+}
+
+
+class Addresses(unittest.TestCase):
+    """A changed function is found behind an address too, and one that only moved is no change."""
+
+    def compare(self, files, flags, methods, cases):
+        table = "".join(f'{{"{n}", (PyCFunction){n},\n' for n in methods)
+        with tempfile.TemporaryDirectory() as folder:
+
+            def build(name, new):
+                place = Path(folder) / name
+                place.mkdir()
+                given = [f"-D{k}={v}" for k, v in (flags | new).items()]
+                command = ["gcc", "-O2", "-fPIC", "-fno-toplevel-reorder", *given]
+                for file, text in files.items():
+                    (place / file).write_text(text)
+                    subprocess.run([*command, "-c", file], check=True, cwd=place)
+                return place
+
+            old = build("old", {})
+            for i, (new, gone, pinned) in enumerate(cases):
+                found = build(str(i), new)
+                want = sorted(set(methods) - gone)
+                self.assertEqual(addresses.listed(old, found, table), want, new)
+                less = unchanged.unchanged(
+                    unchanged.load(old), unchanged.load(found), unchanged.methods(table)
+                )
+                self.assertEqual(less, sorted(set(methods) - pinned), new)
+
+    def test_finds_what_the_pinned_tool_misses(self):
+        self.compare(
+            {"f.c": REACHED},
+            {"NEAR": "3.5", "GLOBAL": "1.25", "TARGET": "near"},
+            ("address", "both", "pointer"),
+            (
+                ({}, set(), set()),
+                ({"BETWEEN": 1}, set(), {"address"}),  # it only moved
+                ({"TARGET": "second"}, {"address"}, {"address"}),
+                ({"NEAR": "4.5"}, {"address"}, set()),
+                ({"NEAR": "4.5", "BETWEEN": 1}, {"address"}, {"address"}),
+                ({"GLOBAL": "2.25"}, {"pointer"}, set()),
+            ),
+        )
+
+    def test_finds_what_the_auditor_found(self):
+        flags = {"NEAR": 3, "RARE": 3, "LIMIT": 1.5, "TWO": 2, "FOUR": 4, "OTHER": 4}
+        self.compare(
+            {"f.c": FOUND, "others.c": SECOND},
+            flags | {"THREAD": 5, "FAR": 6, "ZEROS": 100},
+            (
+                "jump",
+                "cold",
+                "one",
+                "two",
+                "four",
+                "other",
+                "thread",
+                "distant",
+                "room",
+            ),
+            (
+                ({}, set(), set()),
+                ({"BETWEEN": 1}, set(), {"jump", "cold"}),  # they only moved
+                ({"NEAR": 5}, {"jump"}, set()),
+                ({"RARE": 5}, {"cold"}, set()),
+                ({"LIMIT": 2.5}, {"one"}, set()),
+                ({"TWO": 1000}, {"two"}, set()),
+                ({"FOUR": 100000}, {"four"}, set()),
+                ({"OTHER": 7}, {"other"}, set()),
+                ({"THREAD": 7}, {"thread"}, set()),
+                ({"FAR": 7}, {"distant"}, set()),
+                ({"ZEROS": 200}, {"room"}, set()),
+            ),
+        )
+
+    def test_a_goal_that_it_cannot_read_is_an_error(self):
+        call, load_ = b"\xe8\5\0\0\0", b"\x67\x8b\5\5\0\0\0"
+        for raw, text, want in (
+            (call, "callq\t0xa <f+0xa>", (1, 4, 10)),
+            (b"\xeb\3", "jmp\t0x5", (1, 1, 5)),
+            (b"\xff\xd0", "callq\t*%rax", None),
+            (b"\xff\x60\x10", "jmpq\t*0x10(%rax)", None),
+            (b"\x90", "nop", None),
+            (load_, "movl\t0x5(%eip), %eax  # 0xc <f+0xc>", (3, 4, 12)),
+        ):
+            self.assertEqual(addresses.distance(raw, text, len(raw)), want, text)
+        for raw, text in (
+            (call, "callq\ta <f+0xa>"),  # without 0x, as another objdump writes it
+            (b"\xeb\3", "jmp\t5"),
+            (b"\x74\3", "je\t5 <f+0x5>"),
+            (b"\xe2\3", "loop\t5"),
+            (b"\xc7\xf8\5\0\0\0", "xbegin\tb"),
+            (call, "callq\t0xb"),  # another goal than the bytes say
+            (load_, "movl\t0x5(%eip), %eax"),
+            (b"\x8b\5\5\0\0\0", "movl\t0x5(%rip), %eax"),
+        ):
+            with self.subTest(text), self.assertRaises(ValueError):
+                addresses.distance(raw, text, len(raw))
+
+    def test_another_objdump_is_an_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Path(folder)
+            (place / "f.c").write_text("int f(int x) { return x + 1; }")
+            subprocess.run(["gcc", "-c", "f.c"], check=True, cwd=place)
+            self.assertEqual(list(addresses.load(place)), ["f"])
+            tool = place / "llvm-objdump"
+            path = mock.patch.dict(os.environ, PATH=f"{place}:{os.environ['PATH']}")
+            for version, why in (
+                ("GNU objdump (GNU Binutils) 2.44", "not that of LLVM"),
+                ("LLVM version 23.1.5", "no instruction"),
+            ):
+                tool.write_text(
+                    f'#!/bin/sh\n[ "$1" = --version ] && echo "{version}"\nexit 0\n'
+                )
+                tool.chmod(0o755)
+                with path, self.assertRaisesRegex(ValueError, why):
+                    addresses.load(place)
+
+    def test_finds_the_auditors_own_cases(self):
+        table = '{"entry", (PyCFunction)Entry, 0},'
+        flags = "-O3 -DNDEBUG -DCOLD= -fPIC -fvisibility=hidden -mtls-dialect=gnu"
+        for name, (code, before, after, *more) in HOLES.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                places = []
+                for number in (before, before, after):
+                    places.append(place := Path(folder) / str(len(places)))
+                    place.mkdir()
+                    for i, text in enumerate((code, *more)):
+                        file = place / f"f{i}.c"
+                        file.write_text(text.replace("@", str(number)))
+                        command = ["gcc", *flags.split(), "-c", file.name]
+                        subprocess.run(command, check=True, cwd=place)
+                old, same, new = places
+                self.assertEqual(addresses.listed(old, same, table), ["entry"])
+                self.assertEqual(addresses.listed(old, new, table), [])
+                less = unchanged.unchanged(
+                    *map(unchanged.load, (old, new)), unchanged.methods(table)
+                )
+                self.assertEqual(less, [] if name.startswith("long") else ["entry"])
+
+
 class Driver(unittest.TestCase):
+    def test_inputs_make_64_mib_or_are_256(self):
+        for call, shape, kind, want in (
+            ("erosion", (1, 1), "noise", 256),
+            ("erosion", (512, 512), "blobs", 256),
+            ("propagation", (512, 512), "blobs", 128),  # and as many arrays with seeds
+            ("erosion", (512, 512), "blobs-f8", 32),
+            ("erosion", (512, 512), "blobs-strided", 256),
+            ("erosion", (3, 512, 512), "blobs", 128),  # 85.3, and then a power of two
+            ("erosion", (2048, 2048), "blobs", 16),
+            ("erosion", (8192, 8192), "blobs", 1),
+        ):
+            self.assertEqual(inputs((call, shape, kind)), want, (call, shape, kind))
+        # Half a round is a whole number of inputs. One comparison repeats a single input.
+        few = {k: n for k, n in reader.INPUTS.items() if n < 16}
+        self.assertEqual(few, {"dilation-full-one-64x64-noise": 1})
+
+    def test_every_input_is_checked_and_taken_in_turn(self):
+        """run() with images that are numbers, and arms that only note what they get."""
+        cell, arms = ("erosion", (2048, 2048), "blobs"), ("stock", "again", "pass")
+        pairs = ("again", "pass"), ("stock", "pass")
+        seen, wrong = [], set()
+
+        def call(module, x, _):
+            seen.append((module, x.number))
+            return x.number + (
+                (module, len(seen)) in wrong or (module, x.number) in wrong
+            )
+
+        def image(_cell, _seed, i=0):
+            one = SimpleNamespace(number=i, size=4, tobytes=lambda: bytes([i]))
+            one.ctypes = SimpleNamespace(data=0)
+            return one, None
+
+        class Session:
+            def pair(self, *names, units):
+                *_, whole, out, base, new, measure = names
+                for reps in (1, 3, 3):
+                    for arm in (base, new):
+                        measure(arm, reps)
+                        if bytes(out.view) != whole:
+                            raise ValueError("the driver sees another output")
+                return {}
+
+        def run(some=pairs, session=None):
+            seen.clear()
+            with (
+                mock.patch.object(driver, "given", image),
+                mock.patch.object(
+                    driver, "words", lambda y: digest(b"%d" % y).encode()
+                ),
+                mock.patch.object(driver, "allocate", lambda _: None),
+                mock.patch.dict(driver.CALLS, erosion=call),
+            ):
+                driver.run(session, {a: a for a in arms}, 11, cell, some)
+
+        run()
+        every = [(arm, i) for arm in ("stock", "again", "pass") for i in range(16)]
+        self.assertEqual(sorted(seen), sorted(every))  # each input once with each arm
+        run(session=Session())
+        self.assertEqual(sorted(seen[:48]), sorted(every))
+        timed = {arm: [i for a, i in seen[48:] if a == arm] for arm in arms}
+        self.assertEqual(timed["again"], [*range(7)])
+        self.assertEqual(timed["stock"], [*range(7, 14)])  # the next pair goes on
+        # Half a round ahead of the other arm, which takes the same order
+        self.assertEqual(timed["pass"], [i % 16 for i in range(8, 22)])
+        wrong.add(("pass", 13))  # one input of 16
+        with self.assertRaisesRegex(
+            ValueError, "pass seed 11 input 13: outputs differ"
+        ):
+            run()
+        wrong.clear()
+        # 48 checked calls, and blocks of 1, 1, 3, 3, 3 and 3 calls. The last one is wrong.
+        wrong.add(("pass", 62))
+        with self.assertRaisesRegex(ValueError, "the driver sees another output"):
+            run(session=Session())
+        wrong.clear()
+
+        # Another library may differ for a few inputs. Only its own pair leaves them out.
+        stats = []
+
+        class Noting(Session):
+            def pair(self, *names, units):
+                stats.append(super().pair(*names, units=units))
+                return stats[-1]
+
+        def with_library():
+            with (
+                mock.patch.object(
+                    driver, "elsewhere", lambda f, x, _: f(None, x, None)
+                ),
+                mock.patch.dict(driver.ELSEWHERE, {("opencv", "erosion"): call}),
+                mock.patch.object(driver, "truth", lambda y: y),
+            ):
+                run((pairs[1], ("opencv", "pass")), Noting())
+
+        wrong.add((None, 9))
+        with_library()
+        found = [(s["inputs"], s["left_out"]) for s in stats]
+        self.assertEqual(found, [(16, []), (15, [9])])
+        # 48 checked calls and 14 of the first pair come before those of the second one
+        self.assertIn(("pass", 9), seen[48:62])
+        timed = {arm: [i for a, i in seen[62:] if a == arm] for arm in (None, "pass")}
+        self.assertEqual(timed[None], [7, 8, 10, 11, 12, 13, 14])
+        self.assertEqual(timed["pass"], [15, 0, 1, 2, 3, 4, 5])
+        wrong |= {(None, i) for i in (3, 5, 6, 7)}  # 5 of 16 are too many
+        with self.assertRaisesRegex(ValueError, "opencv seed 11 input 3: outputs"):
+            with_library()
+
     def test_controls_take_only_unchanged_functions(self):
         calls = {"a": {"x"}, "b": {"x", "y"}, "c": {"z"}}
         self.assertEqual(driver.controls(calls, {"x", "z"}), ["a", "c"])
@@ -422,12 +1244,41 @@ class Driver(unittest.TestCase):
         watch = driver.Watch(SimpleNamespace(f=lambda x: x + 1, g=None))
         self.assertEqual((watch.f(1), watch.names), (2, {"f"}))
 
+    def test_watch_gives_the_module_back(self):
+        compiled = SimpleNamespace(f=lambda x: x + 1, g=None)
+        module = SimpleNamespace(_nd_image=compiled)
+        for call, want in (
+            (lambda m, x, extra: m._nd_image.f(x) + extra, (6, ["f"])),
+            (lambda m, x, extra: x, (3, [])),
+        ):
+            with mock.patch.dict(driver.CALLS, call=call):
+                self.assertEqual(driver.watched(module, "call", 3, 2), want)
+            self.assertIs(module._nd_image, compiled)
+
     def test_seeds_must_take_the_same_functions(self):
+        """A last seed with other functions stops it before the first comparison."""
+        run = mock.MagicMock()
+
+        def given(cell, seed):
+            return seed, None
+
+        def watched(module, name, seed, extra):
+            result, names = functions_of(module, name, seed, extra)
+            return result, names + ["x"] * (seed == odd)
+
         with (
-            mock.patch.object(driver, "run", lambda *a: [a[2]]),
+            mock.patch.object(driver, "run", run),
+            mock.patch.object(driver, "watched", watched),
+            mock.patch.object(driver, "given", given),
             mock.patch.object(driver, "load", mock.MagicMock()),
         ):
-            self.assertRaises(ValueError, driver.drive, None, plan(0), mock.MagicMock())
+            for odd in SEEDS:
+                with self.assertRaisesRegex(ValueError, "other functions with seed"):
+                    driver.drive(None, plan(0), mock.MagicMock(), SAME)
+            run.assert_not_called()
+            odd = None
+            driver.drive(None, plan(0), mock.MagicMock(), SAME)
+            self.assertEqual(run.call_count, len(SEEDS) * len(plan(0)))
 
     def test_stale_builds_are_refused(self):
         names = [*driver.SOURCES, *driver.MODULES, *driver.PYTHON, *driver.NOTES]

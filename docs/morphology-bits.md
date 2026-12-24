@@ -7,67 +7,174 @@
 
 `binary_erosion` and `binary_dilation` of SciPy look at one element of the image after the other, and for each one at the elements around it. The results are only true or false. So the image can be
 packed into bits, 64 elements in one word, and the same result comes from a few shifts and ANDs of whole words. The patch does this for any number of dimensions, any structure, masks and iterations.
-It returns the same bytes in all [tests](#tests). Images of fewer than 64 elements keep the old loop for one iteration, because the setup for bits costs more than it saves there.
+It returns the same bytes in all [tests](#tests), with two exceptions: for [huge strides](#huge-strides) SciPy is wrong, and with more than one iteration results [can differ](#limits) if the elements of the output share memory with each other, as only tricks like `as_strided` make. Images of fewer than 64 elements, and those whose axes are all shorter than 8, keep the old loop for one iteration. There the setup for bits costs more than it saves, or nearly as much.
 
-**Status: tested, no official session yet.** The [plan](../benchmarks/morphology-bits-plan.md) fixes the comparisons, the limits and what counts as a loss. The version before this one lost 5% on images of a single element, and the plan [says what changed](../benchmarks/morphology-bits-plan.md#a-change-before-the-first-session). The tables below are empty. They will show how many times faster the calls are on one thread: the range of all 24 runs, against the wheel and against SciPy's own C code built here.
+**Status: tested, no official session yet.** The [plan](../benchmarks/morphology-bits-plan.md) fixes the comparisons, the limits and what counts as a loss. The version before this one was slower on images of a single element, and the plan [says what changed](../benchmarks/morphology-bits-plan.md#a-change-before-the-first-session). The tables below are empty until then.
+
+**Two baselines.** One is the wheel of SciPy 1.18.1. The other one is called `again`: the C code of SciPy's main branch **with the [small patch](#the-small-patch)**, built here. Only that one shows what `bits.patch` alone does.
+**Every gain is that against the faster one of the two**, run by run: the range of 12 runs on one thread.
+Each comparison goes through many inputs in turn, as many as make 64 MiB or 256, because a single small image teaches the processor the old code. The [plan](../benchmarks/morphology-bits-plan.md#workloads) says where they differ only in their place.
+
+<!-- baselines -->
+`again` is slower than the wheel in … of the 176 comparisons. The lowest median is … times the speed of the wheel (…).
+<!-- end of baselines -->
+
+`again` can need more work than the wheel for two reasons:
+
+- **SciPy's main branch.** What it has on top of 1.18.1 costs instructions when holes are filled along one long path.
+- **The small patch.** It costs a little in calls with a mask or with an output from the caller.
+
+The build is not one of them. All modules here are compiled and linked with the options of SciPy's own release, and the C code of 1.18.1 built this way needs about as many instructions as the wheel. [Earlier builds](../benchmarks/morphology-bits-plan.md#changes-after-a-review) had more options and were slower.
+
+The small patch alone in instructions, with SciPy's main branch without a patch as 1. These counts repeat, but they are not times. They come from [this record](../benchmarks/evidence/morphology-bits-counts.json), which `tests/morphology_bits.py --count` checks:
+
+<!-- costs -->
+| Call | The wheel | With the small patch alone | With both patches |
+|---|---:|---:|---:|
+| 1 x 1, erosion, cross given | 1.00 | 0.95 | 0.95 |
+| 1 x 1, erosion, cross and output given | 1.00 | 1.03 | 1.03 |
+| 1 x 1, filling holes | 1.00 | 1.04 | 0.38 |
+| 64 x 64, filling holes, all true | 1.00 | 1.04 | 0.16 |
+| 512 x 512, filling holes | 1.00 | 1.02 | 0.04 |
+| 512 x 512, filling holes, one path along the rows | 0.87 | 0.92 | 0.01 |
+| 512 x 512, propagation | 1.01 | 1.02 | 0.05 |
+| 512 x 512, 200 dilations with a mask | 1.00 | 1.03 | 0.05 |
+| 512 x 512, dilation | 1.01 | 1.00 | 0.06 |
+| 4 x 4 x 4 x 4 x 4, erosion along the last axis | 1.01 | 0.98 | 1.00 |
+| Ten axes of 2, 2 erosions along the last axis | 1.00 | 0.99 | 1.66 |
+| 512 x 512, steep stripes, 21 x 1, until nothing changes | 1.01 | 1.00 | 1.24 |
+<!-- end of costs -->
+
+**Not all of it comes from bits.** `bits.patch` also keeps the default structure from one call to the next, and reflects the structure of a dilation in C. On small images that is a large part of the gain:
+
+<!-- kept -->
+At 16 x 16 an erosion with the default structure is … times faster, and the same erosion with this structure given by the caller … times. A dilation with it is … times faster. Filling holes at 1 x 1, where there is nothing to pack, is … times faster.
+<!-- end of kept -->
+
+To keep the structure takes a few lines of Python (`_default_structure` in the patch). **They could go to SciPy alone, and first.** In the table "given" is a structure from the caller, and in the other columns SciPy makes it:
 
 <!-- images -->
-| Image | Erosion | Erosion, full 3 x 3 | Erosion, disk of radius 5 | Filling holes |
-|---|---:|---:|---:|---:|
-| 16 x 16, noise | … | … | – | … |
-| 64 x 64, blobs | … | … | – | … |
-| 512 x 512, noise | … | – | … | … |
-| 512 x 512, blobs | … | … | … | … |
-| 2048 x 2048, blobs | … | – | – | … |
-| 128 x 128 x 128, blobs | … | – | – | … |
+| Image | Erosion | Erosion, cross given | Erosion, full 3 x 3 given | Erosion, disk of radius 5 given | Filling holes |
+|---|---:|---:|---:|---:|---:|
+| 1 x 1, noise | … | … | … | – | … |
+| 8 x 8, noise | … | … | … | – | … |
+| 16 x 16, noise | … | … | … | – | … |
+| 32 x 32, noise | – | … | … | – | – |
+| 64 x 64, blobs | … | – | … | – | … |
+| 512 x 512, noise | … | – | – | … | … |
+| 512 x 512, blobs | … | – | … | … | … |
+| 2048 x 2048, blobs | … | – | – | – | … |
+| 128 x 128 x 128, blobs | … | – | – | – | … |
 <!-- end of images -->
 
-**Where it gains least:**
+<!-- primary -->
+The plan names 6 primary comparisons with a limit for each: …
+<!-- end of primary -->
+
+<!-- repeated -->
+**A loop that times one small image shows less.** For a dilation with a full 3 x 3 on noise of 64 x 64 the patch is … times faster if 256 images take turns, as when a program filters one image after another. If the same image is repeated it is … times faster, because the processor then knows the branches of the old code by heart. That is the number for a single image in a loop.
+<!-- end of repeated -->
+
+**Where little is gained.** One case of each kind, chosen before the sessions:
 
 <!-- least -->
 | Image and call | Times faster |
 |---|---:|
 | 8 x 8, erosion, cross given by the caller | … |
+| 1 x 1, erosion, cross and output given | … |
 | 1 x 1, erosion, cross given by the caller | … |
 | 512 x 512, erosion, `x.T` in place of `x` | … |
 | 100,000 x 2, erosion | … |
 | 512 x 512, 5 erosions, blobs | … |
 | 512 x 512, filling holes, one path across the rows | … |
+| 512 x 512, steep stripes, structure of 21 x 1, 3 erosions | … |
+| The same, 10 erosions | … |
+| The same, until nothing changes | … |
+| 4 x 4 x 4 x 4 x 4, erosion along the last axis | … |
+| Ten axes of 2, erosion along the last axis | … |
+| The same, 2 erosions | … |
+| Twelve axes of 2, until nothing changes | … |
+| Seven axes of 3, until nothing changes | … |
+| 8 x 4 x 4 x 4 x 4, erosion along the last axis | … |
+| 9 x 9 x 9 x 9, erosion along the last axis | … |
+| 8 x 8 x 7, all false, erosion | … |
+| The same with a structure of 1 x 1 x 3 | … |
+| 9 x 9 x 9, all false, erosion | … |
+| The same with a structure of 3 x 1 x 1 | … |
 | 2048 x 2048, erosion, all memory new | … |
 | Distance between two surfaces in 64 x 64 x 64 | … |
 <!-- end of least -->
 
-- **Very small images** gain nothing: below 64 elements one iteration runs the old loop. A call costs a few microseconds in Python and for the setup, and that stays.
-- **`x.T` in place of `x`** gains much less. The image then lies in memory by columns and the new result by rows. So the bits of one of the two are gathered or spread over many cache lines, one line for each element.
-- **A program** gains what the binary functions take of it. The distance between two surfaces spends most of its time in `distance_transform_edt`, which stays as it is.
+The eight comparisons with the lowest gains, whatever their kind. The [list of comparisons](../benchmarks/morphology_bits_cells.py) explains the names:
 
-**Memory.** Peak of one call with its output, in bytes for each element of a `bool` image, as `tests/morphology_bits.py --memory` measures it:
+<!-- lowest -->
+| Comparison | Times faster |
+|---|---:|
+| … | … |
+| … | … |
+| … | … |
+| … | … |
+| … | … |
+| … | … |
+| … | … |
+| … | … |
+<!-- end of lowest -->
 
-| Call | Today | With the patch |
-|---|---:|---:|
-| One erosion, 4096 x 4096 | 1 | 1.5 |
-| Filling holes, 4096 x 4096 | 4 | 2.5 |
-| Filling holes, 256 x 256 x 256 | 4.2 | 2.5 |
-| One erosion, 512 x 512, structure of 101 x 101 | 3,170 | 2.3 |
+**Every loss**, that is every comparison with a run below 0.95 times the speed of a baseline:
 
-**One plain erosion needs half a byte more for each element.** Filling holes needs less. Large structures need far less: today SciPy makes a table with an entry for each element of the structure and each place near a border, which
-[issue 17856](https://github.com/scipy/scipy/issues/17856) reports as "huge memory consumption".
+<!-- losses -->
+| Comparison | Against | Times faster | Why it does not block |
+|---|---:|---:|---:|
+| … | … | … | … |
+<!-- end of losses -->
+
+- **Very small images with a structure from the caller** have nothing to gain in one erosion: it runs the old loop below 64 elements. What the default structure or a dilation gains there does not come from bits.
+- **Images whose axes are all shorter than 8**, at any number of elements, run as today for one iteration. Lines of so few elements can cost more than they save. The limit was chosen from instruction counts, and the plan [has them](../benchmarks/morphology-bits-plan.md#changes-after-a-review). The smallest images above it in the comparisons are 8 x 8 and 8 x 8 x 7, also all false for erosions and all true for dilations.
+- **Arrays of many dimensions that are all shorter than about ten can get much slower.** This matters to programs with such arrays, not to those with ordinary images or volumes, whose axes are longer. Two kinds of calls lose, with a structure of few elements such as three in a line:
+  - *Several iterations if all axes are very short.* In the table above are ten and twelve axes of 2 and seven axes of 3. **The row with twelve axes is not the worst case.** The loss grows with every further axis: with thirteen axes of 2 we saw a larger one than any in the table, and we know no end of it.
+  - *One iteration if the longest axis has 8, 9 or 10 elements.* That is just above the limit for the old loop. In the table are 8 x 4^4 and 9^4.
+
+  An erosion loses most on an image that is all false, and a dilation on one that is all true, with one iteration too: the old loop stops there at the first neighbor. The old loop would be the right one for these calls. The patch no longer has it for several iterations, and for one iteration its limit does not reach them.
+  These are [expected losses](../benchmarks/morphology-bits-plan.md#decisions), and the plan says [how we chose them](../benchmarks/morphology-bits-plan.md#changes-after-a-review) and what we saw at thirteen axes.
+- **Very small images and volumes can get a little slower.** One erosion of an array that is all false, with a longest axis of 8 to about 13 elements, sets up the bits for nothing if the structure has one element or three along one axis: the old loop would stop at the first neighbor. The table above has 8 x 8 x 7 with a structure of 1 x 1 x 3 and 9 x 9 x 9 with 3 x 1 x 1. Each call loses less than a microsecond.
+  These are expected losses too. With the default structure we saw no loss on these volumes, and the table has both with it as well. A higher limit for the old loop would not remove such losses but move them, and [the plan says why](../benchmarks/morphology-bits-plan.md#changes-after-a-review).
+- **An output given by the caller at 1 x 1** may be slower than with the wheel, because the small patch also checks the structure for shared memory. This is an expected loss too.
+- **A tall structure until nothing changes can be slower than today.** In the case of the table each round moves the edges of steep stripes by a few elements. The structure of 21 x 1 has no two elements side by side in a line, so each word that changed costs 21 steps, even if only a few of its bits did.
+  With few iterations it does less of that. The [plan](../benchmarks/morphology-bits-plan.md#decisions) names this loss before the sessions.
+- **`x.T` in place of `x`**: the image then lies in memory by columns and the new result by rows. So the bits of one of the two are gathered or spread over many cache lines, one line for each element.
+- **A program** gains only what the binary functions take of it. The distance between two surfaces also needs `distance_transform_edt`, which stays as it is.
+
+**Memory.** Peak of one call with its output, in bytes for each element of a `bool` image, the median of three processes. The [record](../benchmarks/evidence/morphology-bits-memory.json) also has SciPy's main branch without a patch, and `tests/morphology_bits.py --memory` measures it again:
+
+<!-- memory -->
+| Call | Today, the wheel | With the small patch alone | With both patches |
+|---|---:|---:|---:|
+| One erosion, 4096 x 4096 | 0.92 | 0.93 | 1.45 |
+| Filling holes, 4096 x 4096 | 2.95 | 2.95 | 2.44 |
+| Filling holes, 256 x 256 x 256 | 3.20 | 3.25 | 2.52 |
+| One erosion, 512 x 512, structure of 101 x 101 | 3,174.94 | 3,175.25 | 2.28 |
+| One erosion, 7 x 7 x 7 x 7, structure of the same size | 18,973.64 | 18,908.81 | 18,784.28 |
+<!-- end of memory -->
+
+**One plain erosion needs half a byte more for each element**, if the sides of the image are long against the structure. The margin around each axis takes bits too, so with short sides it is more. Filling holes needs less. The small patch alone needs as much as SciPy's main branch, within the spread of the three processes.
+Large structures need far less: today SciPy makes a table with an entry for each element of the structure and each place near a border, which
+[issue 17856](https://github.com/scipy/scipy/issues/17856) reports as "huge memory consumption". **Not so if all axes of the image are shorter than 8** and there is one iteration. Then SciPy's loop runs, and its table is as large as today. For an image of five axes of 7 with a structure of the same size that is 7^5 x 7^5 numbers of 8 bytes, or 2.1 GiB.
 
 ## What a user can do today
 
-OpenCV is faster for one erosion with a small structure, today and after this patch. For a `bool` image `x` of two dimensions this gives the same result:
+OpenCV has an erosion of its own, which works on bytes with vector instructions. For a `bool` image `x` of two dimensions this gives the same result:
 
 ```python
 kernel = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], np.uint8)
 y = cv2.erode(x.view(np.uint8), kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0).view(bool)
 ```
 
-Times in ns for each element, one thread:
+Times in ns for each element, one thread. The table says which is faster where:
 
 <!-- elsewhere -->
 | Image and call | Library | Its time | This patch |
 |---|---:|---:|---:|
-| 16 x 16, erosion | OpenCV 5.1.0 | … | … |
+| 16 x 16, erosion, cross given | OpenCV 5.1.0 | … | … |
 | 64 x 64, erosion | OpenCV 5.1.0 | … | … |
 | 64 x 64, erosion | scikit-image 0.26.0 | … | … |
 | 64 x 64, filling holes | fill_voids 2.1.2 | … | … |
@@ -81,8 +188,17 @@ Times in ns for each element, one thread:
 | 128 x 128 x 128, filling holes | fill_voids 2.1.2 | … | … |
 <!-- end of elsewhere -->
 
-- OpenCV works on bytes with vector instructions and picks them for the CPU that it runs on. It has no masks, only two dimensions and no "until nothing changes". SciPy's wheel is for plain x86-64.
+- OpenCV picks its instructions for the CPU that it runs on. It has no masks, only two dimensions and no "until nothing changes". SciPy's wheel is for plain x86-64.
 - `fill_voids` fills holes in two and three dimensions, with the default structure only.
+  **Version 2.1.2 with its default options also fills background that is open to the border, in some volumes.** The comparison at 128 x 128 x 128 leaves such volumes out for this library only, and the record of the sessions names them. The smallest case that we cut out of one, input 6 of seed 11, has three false elements:
+
+  ```python
+  x = np.ones((11, 112, 4), bool)
+  x[0, 0, 2] = x[0, 111, 1] = x[10, 0, 1] = False
+  fill_voids.fill(x)[0, 0, 2]  # filled, although all three lie on the border
+  ```
+
+  SciPy fills none of them, before and after the patch.
 - The binary functions of scikit-image call those of SciPy. It [deprecated them](https://github.com/scikit-image/scikit-image/pull/7665) in favour of its grey ones, which it found to be faster.
 
 **Who calls these functions.** [nnU-Net](https://github.com/MIC-DKFZ/nnUNet) fills the holes in the mask of every scan. [MONAI](https://github.com/Project-MONAI/MONAI) erodes both segmentations for each surface distance and dilates until nothing changes to fill holes. nilearn erodes and
@@ -95,14 +211,13 @@ dilates brain masks. An open issue of 2021, [`binary_dilation` is very slow](htt
 2. **Runs.** Elements of the structure that follow each other in the string form a run. The AND over a run of length n takes about log2(n) shifts, and all runs of the same length share them. The disk of radius 5 has 81 elements in 11 runs of 4 lengths.
 3. **Iterations** look only at words that just changed, as SciPy does today with single elements. If the call runs until nothing changes, a change also runs through its whole word at once.
 4. **Packing** turns 64 bytes into a word by one transposition of a matrix of 8 x 8 bits, and back. On big-endian machines a plain loop takes single bytes.
+5. **Small images and short lines.** Below 64 elements, or if all axes are shorter than 8, one iteration runs SciPy's loop over single elements. So it does if elements of the output [share memory](#limits), because this loop writes in the order of the array and the new one along any axis. When Python repeats one iteration, the next step reads that output, so the same holds for the image. If all its strides are 0, SciPy's table of neighbors is wrong, and the old loop keeps that. The plan says how the [first](../benchmarks/morphology-bits-plan.md#a-change-before-the-first-session) and the [second](../benchmarks/morphology-bits-plan.md#changes-after-a-review) limit were chosen.
 
-5. **Small images.** Below 64 elements one iteration runs SciPy's loop over single elements. 64 comes from [instruction counts](../benchmarks/morphology-bits-plan.md#a-change-before-the-first-session).
-
-It is plain C without intrinsics. The patch adds 640 lines and removes 503: the lists of coordinates and the second function `binary_erosion2` are gone. The loop over single elements stays, so there are two ways to compute one erosion, and both need tests.
+It is plain C without intrinsics. The patch adds 685 lines and removes 503: the lists of coordinates and the second function `binary_erosion2` are gone. The loop over single elements stays, so there are two ways to compute one erosion, and both need tests.
 
 ## The small patch
 
-Seven kinds of calls change their answer, and only through `documented.patch`. `bits.patch` changes none on top of it. A reviewer can take or refuse its five hunks of code one by one. The last two are only about errors. A sixth hunk adds two tests to SciPy's `test_morphology.py`: one runs the crash below, one calls the functions with `axes=-1`.
+Seven kinds of calls change their answer through `documented.patch`. On top of it `bits.patch` changes only calls with [huge strides](#huge-strides), and calls with more than one iteration and an output whose own elements [share memory](#limits). A reviewer can take or refuse its five hunks of code one by one. The last two are only about errors. A sixth hunk adds two tests to SciPy's `test_morphology.py`: one runs the crash below, one calls the functions with `axes=-1`.
 
 | Hunk | Calls that change | Today | With the patch | Why today's answer is an error |
 |---|---|---|---|---|
@@ -127,37 +242,56 @@ What `axes` and `origin` mean stays as it is today:
 - `origin=(a, b)` with `axes=(2, 0)` moves the result by `a` along axis 2 and by `b` along axis 0. So the origin follows the order in the call and the structure does not. If the call names **all** axes, `origin[i]` belongs to axis `i` in any order.
 - A dilation with an even side needs one step more along the axis of that side. SciPy looks up the sides in the order of the origin, so with descending axes this step goes to the wrong axis. Hunk 3 corrects only this step. No result with odd sides changes, and none of an erosion.
 
+## Huge strides
+
+SciPy marks a neighbor outside of the image by a number: the longest side times the largest stride, plus 1. If the product does not fit into 64 bits, this number can be the distance of a real neighbor. SciPy then takes an element inside the image for one outside:
+
+```python
+x = np.lib.stride_tricks.as_strided(np.ones((1, 64), bool), (1, 64), (2**58, 1))
+ndimage.binary_erosion(x, np.ones((1, 3), bool))  # all false. Only the two ends should be
+```
+
+Bits need no such mark, so the patched code gives the right answer here. Images that keep the [old loop](#how-it-works) are still wrong in the same way. In practice an axis of length 1 with a made-up stride does this. By our reading of the code an image of 2 x 2^32 elements would do it too. We have not run one.
+
 ## Tests
 
 `tests/morphology_bits.py` keeps all arrays of a call in one buffer and compares the result, the error and every byte of that buffer:
 
 - **Random calls** of all seven functions: 0 to 6 dimensions, 13 types and three that are refused, all orders of axes, steps, offsets and byte orders, structures of any shape up to 257 in a line and also as large as the image, origins, `axes` in any order, borders, masks,
   `brute_force`, 1 to 70 iterations and until nothing changes, and outputs that are the input, the mask or the structure, or overlap them.
-- **A slow reference** in Python, written from SciPy's documentation, for the small calls.
-- **Lines** of 65 to 130 elements as structures, with a single false element at every place. Random calls alone missed one planted error there.
+- **A slow reference** in Python for the small calls, written from SciPy's documentation. Only the center of a structure with an even side is taken from what SciPy does, since the documentation does not say where it lies.
+- **Lines** of 65 to 130 elements as structures, with a single false element at every place. Random calls rarely have such a structure.
 - **Axes**: every order of one, two or three axes of a volume, positive, negative and mixed, with all sides up to 3 and all origins (for three axes only the lowest and the highest). All seven functions run, some of them also with 2 iterations or until nothing changes, and must
-  give what they give for the same call written out for all axes. The first generator of random calls drew only axes from 0 up, in ascending order. That hid two errors: with one negative axis, which works today, a dilation of an earlier version of this patch raised an error, and today's code has the
-  crash of hunk 3.
+  give what they give for the same call written out for all axes. The first generator of random calls drew only axes from 0 up, in ascending order. That hid an error of an earlier version of this patch, with one negative axis, and the crash of hunk 3 in today's code.
 - **Wrong and unusual arguments**, one at a time. A call with two wrong arguments may name the other one, because a dilation now makes its checks in the order of an erosion.
 - **SciPy itself**: main without any patch and the wheel, for all calls that `documented.patch` leaves alone. For the wheel also without the calls that main has repaired.
-- **Shared memory**: input, output, mask and structure as views of one small buffer, each with its own strides, gaps, signs and order of axes, so that they meet in part. Also chosen cases, such as rows 14 to 30 written to every second row of the same table. The result must be that of separate arrays, and no other byte may change.
+- **Shared memory**: input, output, mask and structure as views of one small buffer, each with its own strides, gaps, signs and order of axes, so that they meet in part. Also chosen cases, such as rows 14 to 30 written to every second row of the same table. The result must be that of separate arrays, and no other byte may change. One chosen call writes into its own structure until nothing changes. It never ends in SciPy today and ends with the small patch.
+- **Outputs whose own elements share memory**, with one iteration at a time: images with the longest axis at any place and in any order in memory. The value that SciPy writes last must stay. Calls that repeat one iteration in Python until nothing changes must end after as many steps as today, or go on as today.
+- **The C function itself on images and masks with stride 0** along one, some or all axes, with both its bytes and its answer whether anything changed. SciPy copies such images before it calls the function, except when it repeats one iteration in Python and reads the output of the caller again.
+- **Arrays with stride 0**, made with `np.broadcast_to`, and arrays that cannot be written, as image, mask and structure.
 - **Numbers of narrow types** as `origin`, `iterations`, `axes` and `border_value`, where sums with the sides of the structure may wrap.
-- **Around 64 elements**: all shapes with 61 to 67 elements in one, two and three dimensions.
+- **Around both limits for the old loop**: all shapes with 61 to 67 elements in one, two and three dimensions, and images of two to ten axes that are all shorter than 8, or with one of 8 or 9. The same around 16, the length from which on an axis can become the one that the lines run along.
+- **No memory**: an allocation in the C code that fails must raise a `MemoryError`, and the next call must be right.
+- **Sizes that do not fit**: the C function itself gets arrays that claim up to 2^63 - 1 elements without having the memory. It must raise a `MemoryError`. An axis of length 1 may have any stride, also -2^63, which `x[:, ::2**60]` gives for `float64`, and 2^58 where SciPy is [wrong](#huge-strides).
 - **Bits at every size**: most random calls have small images. So one more build packs all of them, and the loops for big-endian machines are forced by a macro in another one.
 
-`--defects` plants 51 errors, one at a time, and each must be found. The same steps without an error must find nothing. It also runs the new test for SciPy on today's code, where it must fail or crash. `--own` runs SciPy's own tests of `ndimage` on the patched code, those of the release and the patched `test_morphology.py` of main. The benchmark driver compares every output again. These are samples, not a proof for all inputs.
+`--defects` plants 62 errors, one at a time, and each must be found by another answer, an exception or a crash. A call that only takes too long does not count. The same steps without an error must find nothing. It also runs the new test for SciPy on today's code, where it must fail or crash. `--sanitize` runs the patched C code under the address and undefined behavior sanitizers of GCC, which must report nothing, and must report three planted errors: a string of bits that is too short, a product of sizes that overflows before the test for it, and the absolute value of a stride of -2^63, which has none. NumPy allows that stride on an axis of length 1. All strings of bits of a call lie in one allocation, so they do not see a write from one string into the next. `--own` runs SciPy's own tests of `ndimage` on the patched code, those of the release and the patched `test_morphology.py` of main. The benchmark driver compares every output again. These are samples, not a proof for all inputs.
+
+**Not in these tests:** images of more than 2^31 elements. A planted error that cuts a position in the string to 32 bits is not found here. A reviewer ran three dilations of such images by hand, and they were right.
 
 ## Prior art
 
-Packed binary images are an old idea. [Leptonica](http://www.leptonica.org/binary-morphology.html) and [MATLAB's `bwpack`](https://blogs.mathworks.com/steve/2008/12/19/packed-dilation-and-erosion/) use them, [RAPP](https://www.nongnu.org/rapp/doc/rapp/group__grp__binmorph.html) does so for structures up to 63 x 63, and
+Packed binary images are an old idea. [Leptonica](http://www.leptonica.org/binary-morphology.html) and [MATLAB's `bwpack`](https://blogs.mathworks.com/steve/2008/12/19/packed-dilation-and-erosion/) use them, [RAPP](https://www.nongnu.org/rapp/doc/rapp/group__grp__binmorph.html) does so for structures up to 63 x 63 by our reading of its documentation, and
 [Breuel](https://arxiv.org/abs/0712.0121) compares them with run lengths. We found no open pull request that makes these functions of SciPy faster. That does not show that there is none.
 
 ## Limits
 
 - **No big-endian machine has run it.** Its loops were tested here only, by force.
 - One machine (Zen 5), one compiler (GCC 14, SSE2) and one thread. Arm, MSVC and other caches are not measured.
-- `iterations` of 2^31 is refused. Today that number just fits.
-- **An output that overlaps itself**, made with `as_strided`, is not compared. Several elements of the result then share one place, and which one stays depends on the order of writing. NumPy calls such writes unpredictable.
+- `iterations` of 2^31 is refused. Today that number just fits. And -2^31, which raises an `OverflowError` today and with the small patch alone, runs until nothing changes, as other numbers below 1 do.
+- **On 32-bit machines** the patch refuses images of more than 2^28 elements, with the margin for the structure, for lack of memory. Some of them work today.
+- **With more than one iteration results can differ if the elements of the output share memory with each other**, as only tricks like `as_strided` make. That holds for images of any shape, and `binary_propagation` and `binary_fill_holes` always have more than one. The value written last stays, so the result depends on the order of writing, and NumPy calls such writes unpredictable. With one iteration nothing changes: there such an output takes SciPy's loop. Nor does it where SciPy repeats one iteration in Python, as with `brute_force=True` or a structure whose center is false. The plan says [what we tried](../benchmarks/morphology-bits-plan.md#changes-after-a-review).
+- **Some calls never end, today and with the patch.** If the center of the structure is false and the call runs until nothing changes, the image can change forever. In `scipy.ndimage.binary_dilation([1, 0], [1, 0, 1], iterations=-1)` the true element goes from one place to the other and back. `binary_propagation([1, 0], [1, 0, 1])` never ends either.
 - **Unsigned NumPy integers as `origin` of a dilation** wrap today when SciPy changes their sign, as with `np.uint8(1)`, or with `np.uint8(0)` and an even side. Today's code then reads outside the image and can crash. With the patch they do what the same Python integer does, which is tested for a few.
 - `binary_erosion` with one negative axis as a number, `axes=-1`, raises an error today, while `axes=(-1,)` works. The patches leave that alone.
 - **Origins outside the structure** are not compared. SciPy reads past the end of the image for them today and can crash ([issue 22533](https://github.com/scipy/scipy/issues/22533)). The open [PR 26398](https://github.com/scipy/scipy/pull/26398) would refuse them. The patch would combine with it.

@@ -1,0 +1,162 @@
+{
+ "what": "peak of one call with its output, in bytes for each element of the image",
+ "command": "tests/morphology_bits.py --memory --save FILE",
+ "utc": "2026-12-24T19:57:45Z",
+ "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+ "kernel": "6.18.67",
+ "packages": {
+  "python": "3.14.6",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1"
+ },
+ "compiler": "gcc (GCC) 14.4.0",
+ "stamp": [
+  "c275b8e65b785ba9ccd4b56bb2e8e0ae1be200ba98a9335fc605fa6aa3bd50ea  benchmarks/scipy_ndimage/morphology.sh",
+  "e5164179777e5f6c463cbec2192473adcfa55021e2319d2828edfaea3e48f2ca  benchmarks/scipy_ndimage/documented.patch",
+  "40da63d2309b737f6542257244521d666cb9ce922644e39b7a266c2e0aa18708  benchmarks/scipy_ndimage/bits.patch",
+  "f93f9508b440616b4b0a0692d4b4beab5c12c04d2f8057725ff3890a94f384b3  benchmarks/scipy_ndimage/others.txt",
+  "07ee40d31c2ad9d21dd281b5f8cc310716ec6c68edcb1c6c3d7e113a2b328ce3  benchmarks/scipy_ndimage/main.sha256",
+  "bbbe37e8a117495d33c9ef8c5fe5920f15e906981a2decb95f305a27c2afa6b9  benchmarks/scipy_ndimage/requirements.txt",
+  "5030178690cb2e0be28a6097175510bcbef7e67e43cdeff8e183c763ad001c92  benchmarks/scipy_ndimage/shift_half.py",
+  "0cd5f46825066a989daecf24d70c3ef2cb0d2c689311964fbe5ee57005142c6d  benchmarks/scipy_ndimage/unchanged.py",
+  "830f4180f95c03fbbfdc446856643b486f1a5fccc35778425e5debecfeb6a096  benchmarks/scipy_ndimage/unchanged_addresses.py",
+  "fbe7f030963b5606429a4ab0e4606922992332f7f5c875849c98a9595f709441  build/morphology/compiler",
+  "6cd159aa96036f91b959dced00c9899dfd4d5c4258e3cf8d836e2a5eda5d2e4a  build/morphology/unchanged",
+  "9335f7ed836a04e902a6ee377d69f09b7b6632ebf0bfe33c2f0c024b333471b9  build/morphology/offsets",
+  "5361c28977347a3bc4ba1240aea0b341a72a803498a5600506c9964a61eeb9ad  build/morphology/morphology-stock.py",
+  "74b9bdc88c549da903a71c82c8619f1303ebf13952debde71b3638ac60c86ba4  build/morphology/morphology-again.py",
+  "9650c21eb5aa73bcc701f6b498425bb033efd4795eccd1ce180ef89a7e630ae7  build/morphology/morphology-pass.py",
+  "adb8dd67507f4bc775f1ff66b3c2107673967620e36ceb6405612b188b6873ad  build/morphology/nd_image-stock.so",
+  "b3e0851c3c20c11704a95f6c9818441d40e76f414578b515712dedd241c9839c  build/morphology/nd_image-again.so",
+  "944ba201cf7f6483f3028e04a981e27017b15d282799121053f1acc02f74dd4f  build/morphology/nd_image-pass.so",
+  "2c6093cfbc2eec66469b2f6c073a2107744354a191975a01f55f036ffc27a669  build/morphology/nd_image-pass-alt.so"
+ ],
+ "main": "14a2db7d67472d02e732dce5484fd80bf27b2808c4f16a8628520ee7c6383dfa",
+ "calls": [
+  {
+   "call": "erosion 4096 2",
+   "found": {
+    "stock": [
+     0.922,
+     0.909,
+     0.948
+    ],
+    "main": [
+     0.922,
+     0.941,
+     0.924
+    ],
+    "again": [
+     0.929,
+     0.938,
+     0.933
+    ],
+    "pass": [
+     1.435,
+     1.466,
+     1.448
+    ]
+   }
+  },
+  {
+   "call": "fill_holes 4096 2",
+   "found": {
+    "stock": [
+     2.917,
+     2.965,
+     2.953
+    ],
+    "main": [
+     2.944,
+     2.94,
+     2.957
+    ],
+    "again": [
+     2.974,
+     2.906,
+     2.953
+    ],
+    "pass": [
+     2.394,
+     2.46,
+     2.444
+    ]
+   }
+  },
+  {
+   "call": "fill_holes 256 3",
+   "found": {
+    "stock": [
+     3.194,
+     3.269,
+     3.204
+    ],
+    "main": [
+     3.239,
+     3.241,
+     3.227
+    ],
+    "again": [
+     3.265,
+     3.248,
+     3.234
+    ],
+    "pass": [
+     2.502,
+     2.52,
+     2.52
+    ]
+   }
+  },
+  {
+   "call": "erosion 512 2 101",
+   "found": {
+    "stock": [
+     3174.938,
+     3175.234,
+     3172.016
+    ],
+    "main": [
+     3175.25,
+     3175.25,
+     3172.516
+    ],
+    "again": [
+     3175.25,
+     3172.141,
+     3175.25
+    ],
+    "pass": [
+     2.281,
+     2.281,
+     2.281
+    ]
+   }
+  },
+  {
+   "call": "erosion 7 4 7",
+   "found": {
+    "stock": [
+     18990.701,
+     18973.641,
+     18555.682
+    ],
+    "main": [
+     19017.996,
+     18719.454,
+     19079.41
+    ],
+    "again": [
+     18908.815,
+     18784.28,
+     19106.706
+    ],
+    "pass": [
+     18907.109,
+     18753.573,
+     18784.28
+    ]
+   }
+  }
+ ]
+}

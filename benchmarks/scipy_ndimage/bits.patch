@@ -55,9 +55,9 @@
 -    cit = _center_is_true(structure, origin)
 +    cit = _center_is_true(structure, origin, reflect)
      if isinstance(output, np.ndarray):
-         if np.iscomplexobj(output):
+         if output.dtype.kind == 'c':
              raise TypeError('Complex output type not supported')
-@@ -262,34 +274,12 @@
+@@ -263,34 +275,12 @@
          output = bool
          temp_needed = False
      output = _ni_support._get_output(output, input)
@@ -83,8 +83,8 @@
 -            if not structure.shape[ii] & 1:
 -                origin[ii] -= 1
 -        if mask is not None:
--            # binary_erosion2 writes into the mask, so this has to be a copy
--            mask = (mask != 0).astype(np.int8)
+-            # mask != 0 is a new array: binary_erosion2 writes into the mask
+-            mask = (mask != 0).view(np.int8)
 -        if not structure.flags.contiguous:
 -            structure = structure.copy()
 -        _nd_image.binary_erosion2(output, structure, mask, iterations - 1,
@@ -96,7 +96,7 @@
      else:
          tmp_in = np.empty_like(input, dtype=bool)
          tmp_out = output
-@@ -297,13 +287,13 @@
+@@ -298,13 +288,13 @@
              tmp_in, tmp_out = tmp_out, tmp_in
          changed = _nd_image.binary_erosion(
              input, structure, mask, tmp_out,
@@ -112,7 +112,7 @@
              ii += 1
      if temp_needed:
          temp[...] = output
-@@ -534,28 +524,12 @@
+@@ -535,28 +525,12 @@
             [ 0.,  0.,  1.,  0.,  0.]])
  
      """
@@ -147,7 +147,7 @@
  
  
  def binary_opening(input, structure=None, iterations=1, output=None,
-@@ -680,7 +654,7 @@
+@@ -681,7 +655,7 @@
      axes = _ni_support._check_axes(axes, input.ndim)
      num_axes = len(axes)
      if structure is None:
@@ -156,7 +156,7 @@
  
      tmp = binary_erosion(input, structure, iterations, mask, None,
                           border_value, origin, brute_force, axes=axes)
-@@ -833,7 +807,7 @@
+@@ -834,7 +808,7 @@
      axes = _ni_support._check_axes(axes, input.ndim)
      num_axes = len(axes)
      if structure is None:
@@ -404,7 +404,7 @@
          }
          if (mask) {
              NI_FILTER_NEXT3(fi, ii, io, mi, oo, pi, po, pm);
-@@ -296,279 +279,616 @@
+@@ -296,279 +279,661 @@
   exit:
      NPY_END_THREADS;
      PyMem_RawFree(offsets);
@@ -667,16 +667,12 @@
 +{
 +    npy_uint64 bits = 0;
 +    int ii;
- 
--        size = PyArray_SIZE(array);
++
 +    for (ii = 0; ii < 64; ii++)
 +        bits |= (npy_uint64)(bytes[ii] != 0) << ii;
 +    return bits;
 +}
- 
--        for(jj = 0; jj < size; jj++) {
--            if (*(npy_int8*)pm) {
--                *(npy_int8*)pm = -1;
++
 +static void
 +NI_UnpackBytes(npy_uint64 bits, char *bytes)
 +{
@@ -685,9 +681,13 @@
 +    for (ii = 0; ii < 64; ii++)
 +        bytes[ii] = (char)(bits >> ii & 1);
 +}
-+
+ 
+-        size = PyArray_SIZE(array);
 +#endif
-+
+ 
+-        for(jj = 0; jj < size; jj++) {
+-            if (*(npy_int8*)pm) {
+-                *(npy_int8*)pm = -1;
 +/* Copy between an array and its bits, all inverted if flip is ~0. Loading
 +   expects equal bits, all 0 or all 1 as in fill, where the elements go.
 +   Without an array all elements are true. */
@@ -836,9 +836,10 @@
 +    /* the axes in the order of the memory */
 +    image->rank = 0;
 +    for (ii = 0; ii < ndim; ii++) {
-+        npy_intp stride = NI_ABS(PyArray_STRIDES(input)[ii]);
++        npy_intp stride = PyArray_STRIDES(input)[ii];
 +        if (PyArray_DIMS(input)[ii] == 1)
-+            continue;
++            continue;   /* its stride can be any number */
++        stride = NI_ABS(stride);
 +        for (kk = image->rank++; kk > 0; kk--) {
 +            int axis = image->axes[kk - 1];
 +            if (NI_ABS(PyArray_STRIDES(input)[axis]) >= stride)
@@ -992,20 +993,30 @@
 +            int axis = image->axes[kk];
 +            npy_intp size = ndim ? PyArray_DIMS(input)[axis] : 1;
 +            npy_intp pad = ndim ? reach[axis] : 0;
++            /* size + pad and all products below fit if this holds */
++            if (size > NPY_MAX_INTP / 8 / bits - pad) {
++                PyErr_NoMemory();
++                return 0;
++            }
 +            image->shape[kk] = size;
 +            image->strides[kk] = distances[axis] = bits;
 +            margin += pad * bits;
 +            end += (size - 1) * bits;
-+            if (bits > NPY_MAX_INTP / 8 / (size + pad)) {
-+                PyErr_NoMemory();
-+                return 0;
-+            }
 +            bits *= size + pad;
-         }
++        }
 +        image->start = 64 * (margin / 64 + 3);
 +        image->first = (npy_intp)(image->start / 64);
 +        image->last = (npy_intp)((image->start + end) / 64);
 +        image->words = (npy_intp)((image->start + end + margin) / 64 + 4);
++
++        /* count <= bits <= NPY_MAX_INTP / 8, so this fits with 32 bits too */
++        *runs = PyMem_RawMalloc(count * sizeof(NI_BitRun));
++        if (!*runs) {
++            PyErr_NoMemory();
++            return 0;
+         }
++        count = 0;
++    }
  
 -        ++current;
 -        if (current == block1->size) {
@@ -1014,16 +1025,6 @@
 -                current_coordinates1 = block1->coordinates;
 -                current = 0;
 -            }
-+        *runs = PyMem_RawMalloc((count + 1) * sizeof(NI_BitRun));
-+        if (!*runs) {
-+            PyErr_NoMemory();
-+            return 0;
-         }
--        else {
--            current_coordinates1 += PyArray_NDIM(array);
-+        count = 0;
-+    }
-+
 +    /* join the elements to runs of at most 64 */
 +    NI_SortBitRuns(*runs, count);
 +    *run_count = 0;
@@ -1037,21 +1038,13 @@
 +            run->length = 1;
 +            run->distance = distance;
          }
-     }
+-        else {
+-            current_coordinates1 += PyArray_NDIM(array);
++    }
 +    NI_SortBitRuns(*runs, *run_count);
 +    return 1;
 +}
- 
--    if (mask) {
--        NI_ITERATOR_RESET(ii)
--        NI_ITERATOR_RESET(mi)
--        pi = (void *)PyArray_DATA(array);
--        pm = (void *)PyArray_DATA(mask);
--        for(jj = 0; jj < size; jj++) {
--            int value = *(npy_int8*)pm;
--            if (value >= 0)
--                *(npy_bool*)pi = value;
--            NI_ITERATOR_NEXT2(ii, mi,  pi, pm)
++
 +/* The erosion of all words: the AND over the structure of shifted copies */
 +static void
 +NI_ErodeBits(const NI_BitImage *image, const NI_BitRun *runs,
@@ -1171,12 +1164,56 @@
      }
 +}
  
-- exit:
-+/* Below this number of elements the setup for bits costs more than it saves. */
+-    if (mask) {
+-        NI_ITERATOR_RESET(ii)
+-        NI_ITERATOR_RESET(mi)
+-        pi = (void *)PyArray_DATA(array);
+-        pm = (void *)PyArray_DATA(mask);
+-        for(jj = 0; jj < size; jj++) {
+-            int value = *(npy_int8*)pm;
+-            if (value >= 0)
+-                *(npy_bool*)pi = value;
+-            NI_ITERATOR_NEXT2(ii, mi,  pi, pm)
++/* Below this number of elements the setup for bits costs more than it saves,
++   and so do lines of less than an eighth of it. */
 +#ifndef NI_FEWEST_ELEMENTS
 +#define NI_FEWEST_ELEMENTS 64
 +#endif
 +
++/* Whether every element of an array has memory of its own. For some arrays
++     of an unusual form where it has, this says no. */
++NPY_NOINLINE int
++own_memory(PyArrayObject *array)
++{
++    npy_intp reach = PyArray_ITEMSIZE(array); /* of the axes seen so far */
++    char seen[NPY_MAXDIMS] = {0};
++    int ii, jj;
++
++    for (ii = 0; ii < PyArray_NDIM(array); ii++) {
++        npy_intp least = 0;
++        int next = -1;
++        for (jj = 0; jj < PyArray_NDIM(array); jj++) {
++            npy_intp step;
++            /* an axis of length 1 may have any stride, also the lowest one */
++            if (seen[jj] || PyArray_DIM(array, jj) <= 1)
++                continue;
++            step = Py_ABS(PyArray_STRIDE(array, jj));
++            if (next < 0 || step < least) {
++                next = jj;
++                least = step;
++            }
+         }
++        if (next < 0)
++            break;
++        if (least < reach)
++            return 0;
++        reach += (PyArray_DIM(array, next) - 1) * least;
++        seen[next] = 1;
+     }
++    return 1;
++}
+ 
+- exit:
 +int NI_BinaryErosion(PyArrayObject* input, PyArrayObject* strct,
 +                     PyArrayObject* mask, PyArrayObject* output, int bdr_value,
 +                     npy_intp *origins, int invert, int reflect,
@@ -1188,10 +1225,18 @@
 +    npy_uint64 *bits = NULL, *temp, *result, *msk;
 +    npy_uint64 flip = invert ? ~(npy_uint64)0 : 0, any = 0;
 +    npy_uint64 border = !bdr_value == !invert ? 0 : ~(npy_uint64)0;
-+    int outside;
++    int outside, ii = 0;
 +    NPY_BEGIN_THREADS_DEF;
 +
-+    if (iterations == 1 && PyArray_SIZE(input) < NI_FEWEST_ELEMENTS)
++    while (ii < PyArray_NDIM(input) &&
++           PyArray_DIM(input, ii) < NI_FEWEST_ELEMENTS / 8)
++        ++ii;
++    /* Where elements of the output share memory, the value written last stays.
++       Only the loop over elements writes in the order of the array. The input
++       can be such an output of the step before. */
++    if (iterations == 1 && (ii == PyArray_NDIM(input) ||
++                            PyArray_SIZE(input) < NI_FEWEST_ELEMENTS ||
++                            !own_memory(input) || !own_memory(output)))
 +        return NI_ErodeElements(input, strct, mask, output, bdr_value,
 +                                origins, invert, reflect, changed);
 +

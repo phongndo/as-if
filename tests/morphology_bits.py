@@ -4,7 +4,9 @@ Run with build/ndimage/venv/bin/python after benchmarks/scipy_ndimage/morphology
 compares results, errors and every byte of all arguments: in random calls, in lines of 65 to 130
 elements as structures, and in calls with a wrong argument. Small calls are also compared with a slow
 reference that is written from SciPy's documentation. --defects plants an error at a time, and each must
-be found. --own runs SciPy's own tests of ndimage on the patched code. --memory measures the peak.
+be found. --own runs SciPy's own tests of ndimage on the patched code. --memory measures the
+peak and --count the instructions of some calls. Both compare them with the records of the study.
+--sanitize runs the patched C code under the address and undefined behavior sanitizers.
 
 documented.patch changes answers on purpose. A comparison with SciPy itself (main, or the wheel as stock)
 leaves out the calls that it may change, and counts them.
@@ -12,24 +14,34 @@ leaves out the calls that it may change, and counts them.
 
 import argparse
 import ctypes
+import hashlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
 import itertools
+import json
+import math
 import os
+import platform
 import re
+import resource
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import types
 import warnings
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from functools import partial
 from pathlib import Path
+from statistics import median
 
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["NIX_HARDENING_ENABLE"] = ""  # compile as morphology.sh does
 
 import numpy as np
 
@@ -56,6 +68,9 @@ PATIENCE = (
 DEFECTS = (
     ("border", "random", C, "!bdr_value == !invert ? 0", "!bdr_value ? 0"),
     ("padding", "random", C, "npy_intp pad = ndim ? reach[axis] : 0;", "npy_intp pad = ndim ? reach[axis] - (reach[axis] > 2) : 0;"),
+    ("start of the string", "random", C, "image->start = 64 * (margin / 64 + 3);", "image->start = 64 * (margin / 64);"),
+    ("length of the string", "random", C, "((image->start + end + margin) / 64 + 4);", "((image->start + end + margin) / 64);"),
+    ("last word", "random", C, "image->last = (npy_intp)((image->start + end) / 64);", "image->last = (npy_intp)((image->start + end - 1) / 64);"),
     ("run of 66", "lines", C, "run->length < 64 &&", "run->length < 66 &&"),
     ("end of line", "random", C, "xx = (xx ^ flip ^ fill) & ~(npy_uint64)0 >> (64 - size);", "xx = xx ^ flip ^ fill;"),
     ("second word", "random", C, "bits[word + 1] ^= xx >> 1 >> (63 - shift);", ""),
@@ -96,10 +111,18 @@ DEFECTS = (
     ("reflection of few", "small", C, "reflected[jj] = ps[ssize - 1 - jj];", "reflected[jj] = ps[jj];"),
     ("origin of few", "small", C, "-origins[kk] - !(PyArray_DIM(strct, kk) & 1);", "-origins[kk];"),
     ("center of few", "small", C, "center = center * dim + dim / 2 + origins[kk];", "center = center * dim + dim / 2;"),
-    ("only equal strides overlap", "shared", PYTHON, "np.may_share_memory(array, output)\n", "np.may_share_memory(array, output) and array.strides == output.strides\n"),
+    ("last element of short axes", "sizes", C, "for(jj = 0; jj < size; jj++) {\n        int pchange", "for(jj = 0; jj < size - (size > 200); jj++) {\n        int pchange"),
+    ("stride of 0", "fixed", C, "if (stride != 1 || (type", "if ((stride != 1 && stride != 0) || (type"),
+    ("failed allocation", "memory", C, "if (!bits || (iterations != 1 && !lists)) {", "if (0) {"),
+    ("only equal strides overlap", "shared", PYTHON, "(np.may_share_memory(input, output)\n", "(np.may_share_memory(input, output) and input.strides == output.strides\n"),
     ("narrow origin", "odd", PYTHON, "origin = [-oo - (1 - ss % 2) for", "structure, origin = structure[tuple([slice(None, None, -1)] * structure.ndim)], [oo - ss for"),
-    ("mask overlaps", "random", PYTHON, "for array in (input, structure, mask)", "for array in (input, structure)"),
-    ("structure overlaps", "random", PYTHON, "for array in (input, structure, mask)", "for array in (input, mask)"),
+    ("mask overlaps", "random", PYTHON, "and np.may_share_memory(mask, output))", "and False)"),
+    ("elements that share memory", "itself", C, " || !own_memory(output)", ""),
+    ("image that shares memory", "repeated", C, "!own_memory(input) || ", ""),
+    ("only neighbors share memory", "itself", C, "if (least < reach)", "if (least < PyArray_ITEMSIZE(array))"),
+    ("stride 0 along a line", "repeated", C, "stride = strides[last];", "stride = strides[last] + !strides[last];"),
+    ("axes not sorted", "huge", C, "(next < 0 || step < least)", "(next < 0)"),  # then plain images take the old loop
+    ("structure overlaps", "shared", PYTHON, "or np.may_share_memory(structure, output)\n", "or False\n"),
     ("reflect once", "random", PYTHON, "                tmp_in, structure, mask, tmp_out,\n                border_value, origin, invert, reflect, 1)", "                tmp_in, structure, mask, tmp_out,\n                border_value, origin, invert, False, 1)"),
     ("count", "random", PYTHON, "if iterations >= 1 and not iterations & 1:", "if iterations >= 1 and iterations & 1:"),
     ("one negative axis", "axes", PYTHON, "        axes = _ni_support._check_axes(axes, np.ndim(input))\n", "        pass\n"),
@@ -127,7 +150,7 @@ def files(arm):
     return BUILD / f"nd_image-{arm}.so", BUILD / f"morphology-{ARMS[arm]}.py"
 
 
-# The reference: one element after the other, by the words of the documentation
+# The reference: one element after the other, by the words of the documentation. Where the center of an even side lies is what SciPy does. The documentation does not say it.
 
 
 def reference(kind, x, structure, iterations=1, mask=None, border=0, origin=None):
@@ -617,12 +640,18 @@ def lines(old, new, _seed, _count):
 
 
 def sizes(old, new, seed, _count):
-    """Images of about as many elements as the first that are packed, in all shapes of up to three dimensions."""
+    """Images around both limits below which one iteration takes single elements.
+
+    All shapes of up to three dimensions with about as many elements as the first that are
+    packed, and images whose axes are all shorter than the second limit, or just not.
+    """
     source = (BUILD / "pass/scipy/ndimage/src/ni_morphology.c").read_text()
     fewest = int(
         re.search(r"^#define NI_FEWEST_ELEMENTS (\d+)$", source, re.MULTILINE)[1]
     )
+    part = re.search(r"DIM\(input, ii\) < NI_FEWEST_ELEMENTS / (\d+)\)", source)[1]
     r = np.random.default_rng(seed)
+    todo = []
     for size in range(fewest - 3, fewest + 4):
         parts = [k for k in range(1, size + 1) if size % k == 0]
         shapes = [(size,), *((k, size // k) for k in parts)]
@@ -631,31 +660,150 @@ def sizes(old, new, seed, _count):
             for j, k in itertools.product(parts, parts)
             if size // j % k == 0
         ]
-        for shape, name, border in itertools.product(
-            shapes, ("erosion", "dilation", "opening", "hit_or_miss"), (0, 1)
-        ):
-            sides = r.integers(1, 5, len(shape))
-            structure = r.random(sides) < 0.8
-            structure[tuple(k // 2 for k in sides)] = True
-            x = r.random(shape) < r.choice([0.1, 0.5, 0.9])
-            origin = tuple(int(r.integers(-(k // 2), (k - 1) // 2 + 1)) for k in sides)
-            call = {
-                "structure": structure,
-                "origin": origin,
-                "border_value": border,
-                "mask": r.random(shape) < 0.8,
-            }
-            if name == "hit_or_miss":
-                call = {"structure1": structure, "origin1": origin}
-            elif border:
-                del call["mask"]
-            a, b = (getattr(m, f"binary_{name}")(x, **call) for m in (old, new))
-            kind = "below" if size < fewest else "from"
-            yield (
-                f"{name} {shape} {call}",
-                a.tobytes() == b.tobytes(),
-                [f"{kind} {fewest} elements"],
-            )
+        kind = f"{'below' if size < fewest else 'from'} {fewest} elements"
+        todo += [(shape, kind) for shape in shapes]
+    # The limit for one iteration, and the length from which on an axis can become the fastest
+    for edge in {fewest // int(part), 16}:
+        for n in range(2, 7):
+            for _ in range(8):
+                shape = [int(k) for k in r.integers(1, edge if n < 4 else 5, n)]
+                shape[r.integers(n)] = edge - 1
+                todo.append((tuple(shape), f"no axis of {edge}"))
+                shape[shape.index(edge - 1)] = int(edge + r.integers(2))
+                todo.append((tuple(shape), f"an axis of {edge} or {edge + 1}"))
+        for k, n in ((2, 8), (2, 10), (3, 6), (4, 5), (edge - 1, 3)):
+            todo.append(((k,) * n, f"no axis of {edge}"))
+    for (shape, kind), name, border in itertools.product(
+        todo, ("erosion", "dilation", "opening", "hit_or_miss"), (0, 1)
+    ):
+        sides = r.integers(1, 5 if len(shape) < 5 else 3, len(shape))
+        structure = r.random(sides) < 0.8
+        structure[tuple(k // 2 for k in sides)] = True
+        x = r.random(shape) < r.choice([0.1, 0.5, 0.9])
+        origin = tuple(int(r.integers(-(k // 2), (k - 1) // 2 + 1)) for k in sides)
+        call = {
+            "structure": structure,
+            "origin": origin,
+            "border_value": border,
+            "mask": r.random(shape) < 0.8,
+        }
+        if name == "hit_or_miss":
+            call = {"structure1": structure, "origin1": origin}
+        elif border:
+            del call["mask"]
+        a, b = (getattr(m, f"binary_{name}")(x, **call) for m in (old, new))
+        yield f"{name} {shape} {call}", a.tobytes() == b.tobytes(), [kind]
+
+
+def no_memory(_old, new, _seed, _count):
+    """An allocation in the C code that fails must raise MemoryError, and the next call must be right."""
+    # So large that each array of the C code comes from the system: 64 MiB of bits, 32 of lists
+    x, y = (np.zeros((1 << 13, 1 << 14), bool) for _ in range(2))
+    small = np.random.default_rng(1).random((40, 40)) < 0.7
+    want = new.binary_erosion(small, iterations=2).tobytes()
+    least, most = resource.getrlimit(resource.RLIMIT_AS)
+    for what, iterations, room in (
+        ("bits", 1, 40),
+        ("bits", 3, 40),
+        ("lists", 3, 80),
+        ("lists", -1, 80),
+    ):
+        text = Path("/proc/self/status").read_text()
+        size = next(
+            int(row.split()[1]) for row in text.splitlines() if row.startswith("VmSize")
+        )
+        resource.setrlimit(resource.RLIMIT_AS, ((size << 10) + (room << 20), most))
+        try:
+            new.binary_erosion(x, iterations=iterations, output=y)
+            good = False
+        except MemoryError:
+            good = True
+        finally:
+            resource.setrlimit(resource.RLIMIT_AS, (least, most))
+        yield (
+            f"no memory for {what}, {iterations} iterations",
+            good,
+            [f"no memory for {what}"],
+        )
+        again = new.binary_erosion(small, iterations=2).tobytes() == want
+        yield f"the call after no memory for {what}", again, ["the call after it"]
+
+
+def huge_arrays(old, new, _seed, _count):
+    """The C function on arrays that claim more memory than there is, with sizes whose products do not fit into 64 bits.
+
+    It must raise MemoryError and compute no such product, which --sanitize sees. The
+    functions in Python ask for memory of that size first. An axis of length 1 may have
+    any stride.
+    """
+    byte, erosion = np.zeros(1, bool), new._nd_image.binary_erosion
+
+    def view(array, shape, strides):
+        described = {
+            "version": 3,
+            "typestr": "|b1",
+            "data": (array.ctypes.data, False),
+            "shape": shape,
+            "strides": strides,
+        }
+        return np.asarray(types.SimpleNamespace(__array_interface__=described))
+
+    x = np.random.default_rng(1).random((1, 200)) < 0.7
+    for iterations in (1, 3):
+        want = new.binary_erosion(x, iterations=iterations).tobytes()
+        same = view(x, x.shape, (-(2**63), 1))
+        found = new.binary_erosion(same, iterations=iterations).tobytes()
+        text = f"stride of -2^63 on an axis of length 1, {iterations} iterations"
+        yield text, found == want, ["any stride on an axis of length 1"]
+        y = np.zeros(x.shape, bool)
+        same = view(y, y.shape, (-(2**63), 1))
+        cross = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
+        erosion(x, cross, None, same, 0, (0, 0), 0, 0, iterations)
+        text = f"{text}, of the output"
+        yield text, y.tobytes() == want, ["any stride on an axis of length 1"]
+        # An ordinary slice can have that stride: 2^60 elements of 8 bytes
+        wide, y = (np.zeros((200, 3)) for _ in range(2))
+        wide[:, :1] = x.T
+        image, narrow = wide[:, :: 2**60], y[:, :: 2**60]
+        new.binary_erosion(image, iterations=iterations, output=narrow)
+        right = image.strides[1] == narrow.strides[1] == -(2**63)
+        same = right and (narrow != 0).tobytes() == want and not y[:, 1:].any()
+        text = f"slices of one column with a step of 2^60, {iterations} iterations"
+        yield text, same, ["any stride on an axis of length 1"]
+    # SciPy marks a place outside of the image by the longest side times the largest stride, plus 1.
+    # Here that wraps to 1, which is also the step to the next element, so SciPy finds no neighbor.
+    # The old loop in the patched code would not find it either, so this shows which loop runs.
+    ones = np.ones((1, 2, 64), bool)
+    x = view(ones, ones.shape, (2**58, 64, 1))
+    for iterations in (1, 3):
+        want = np.zeros(ones.shape, bool)
+        want[..., iterations:-iterations] = True
+        call = {"structure": np.ones((1, 1, 3), bool), "iterations": iterations}
+        text = f"stride of 2^58 on an axis of length 1, {iterations} iterations"
+        same = new.binary_erosion(x, **call).tobytes() == want.tobytes()
+        yield text, same, ["any stride on an axis of length 1"]
+        if old.arm in ("stock", "main", "again"):
+            wrong = not old.binary_erosion(x, **call).any()
+            yield f"{text}, {old.arm}", wrong, ["a stride that SciPy gets wrong"]
+    for shape in (
+        (2**30, 2**30, 2, 2),
+        (2**31, 2**32 - 1),
+        (2**32 - 1, 2**31),
+        (2**63 - 1,),
+    ):
+        n = len(shape)
+        # Nothing may be read or written, since these elements have no memory. With strides of 0
+        # one iteration would take the old loop, which goes through all of them.
+        x = view(byte, shape, tuple(math.prod(shape[k + 1 :]) for k in range(n)))
+        structure = np.ones((3,) * n, bool)
+        for iterations, reflect in ((1, 0), (1, 1), (3, 0)):
+            try:
+                erosion(x, structure, None, x, 0, (0,) * n, 0, reflect, iterations)
+                good = False
+            except MemoryError:
+                good = True
+            text = f"{shape}, {iterations} iterations, reflect {reflect}"
+            yield text, good, ["more elements than fit"]
 
 
 def layout(r, shape, size):
@@ -816,6 +964,276 @@ def shared_memory(old, new, seed, _count):
             found.append(buffer.tobytes() == want.tobytes())
         kinds = [f"output meets {k}" for k, v in meets.items() if v] or ["separate"]
         yield f"{name} {more} {views}", all(found), kinds
+    if old.arm != "main":  # there this call never ends
+        for module in (old, new):
+            yield (
+                f"own structure, {module.arm}",
+                own_structure_of(module),
+                ["output is the structure, until nothing changes"],
+            )
+
+
+def shared_output(old, new, seed, _count):
+    """One iteration at a time into an output whose own elements share memory, as as_strided makes it.
+
+    The value written last stays, and it must be the one that SciPy writes last. The new loop
+    goes along an axis that depends on the image, so these images have their longest axis at any
+    place, and lie in memory in any order.
+    """
+    r = np.random.default_rng(seed)
+    todo = [((32, 2), (0, 1), (1, 1), (1, 1), "?", "erosion", {})]
+    for _ in range(6000):
+        n = int(r.integers(1, 4))
+        shape = tuple(int(k) for k in r.choice([1, 2, 3, 5, 9, 17, 20, 33], n))
+        whole = np.cumprod((1, *shape[:0:-1]))[::-1]  # the steps of an array in C order
+        steps = [int(r.choice([0, 1, 2, k, k, k - 1, k // 2])) for k in whole]
+        some = {}, {"iterations": 3, "brute_force": True}
+        name = ("erosion", "dilation", "opening", "hit_or_miss")[r.integers(4)]
+        more = {} if name == "hit_or_miss" else some[r.integers(2)]
+        order = tuple(int(k) for k in r.permutation(n))
+        signs = tuple(int(k) for k in r.choice([1, 1, -1], n))
+        kind = str(r.choice(list("???bHfd")))
+        todo.append((shape, order, signs, steps, kind, name, more))
+    for i, (shape, order, signs, steps, kind, name, more) in enumerate(todo):
+        x = r.random(shape) < 0.7
+        x = x.transpose(order).copy().transpose(np.argsort(order))
+        x = x[tuple(slice(None, None, s) for s in signs)]
+        structure = r.random([int(k) for k in r.integers(1, 4, len(shape))]) < 0.8
+        structure[tuple(k // 2 for k in structure.shape)] = True
+        if i == 0:  # a reviewer's example
+            x, structure = np.zeros(shape, bool), np.ones((1, 1), bool)
+            x[1, 0] = True
+        given = {"structure1" if name == "hit_or_miss" else "structure": structure}
+        if name != "hit_or_miss" and r.random() < 0.3:
+            given["mask"] = r.random(shape) < 0.8
+        size = 1 + sum((k - 1) * s for k, s in zip(shape, steps, strict=True))
+        found = []
+        for module in (old, new):
+            raw = np.zeros(size, kind)
+            strides = [s * raw.itemsize for s in steps]
+            y = np.lib.stride_tricks.as_strided(raw, shape, strides)
+            getattr(module, f"binary_{name}")(x, **given, **more, output=y)
+            found.append(raw.tobytes())
+        places = np.tensordot(steps, np.indices(shape), 1)
+        shared = len(np.unique(places)) < places.size
+        kinds = ["elements share memory" if shared else "own memory"]
+        text = f"{name} {shape} {more} {kind}, steps {steps}, image {order} {signs}"
+        if old.arm in ("main", "stock") and "mask" in given and more:
+            yield text, True, ["left out, documented.patch may change it"]
+            continue
+        yield text, found[0] == found[1], kinds
+    yield from until_nothing_changes(old, new, r)
+
+
+def until_nothing_changes(old, new, r):
+    """Calls that repeat one iteration in Python until nothing changes, into such an output.
+
+    That is a structure whose center is false, or brute_force. Some never end, today as well. So
+    both modules get at most 200 calls of the C function, and must make the same number.
+    """
+
+    class Stop(Exception):
+        pass
+
+    def steps(module, name, x, y, options):
+        compiled, count = module._nd_image, 0
+
+        def one(*given):
+            nonlocal count
+            if module is new and given[-1] != 1:  # all iterations in one call
+                raise Stop("in C")
+            if count == 200:
+                raise Stop("goes on")
+            count += 1
+            return compiled.binary_erosion(*given)
+
+        module._nd_image = types.SimpleNamespace(binary_erosion=one)
+        try:
+            getattr(module, f"binary_{name}")(x, iterations=-1, output=y, **options)
+        except Stop as why:
+            return count, str(why)
+        finally:
+            module._nd_image = compiled
+        return count, "ends"
+
+    # The two smallest calls that a review found to end with SciPy's loop only
+    first = (
+        (2, 8, 4),
+        (-1, -8, -4),
+        (3, 2, 2),
+        "dilation",
+        {"origin": (1, 0, -1)},
+        0.5,
+    )
+    second = ((65,), (0,), (2,), "erosion", {"brute_force": True}, 1)
+    todo = [(*case, "?") for case in (first, second) for _ in range(150)]
+    for _ in range(1500):
+        n = int(r.integers(1, 4))
+        shape = tuple(int(k) for k in r.choice([1, 2, 3, 4, 8, 17], n))
+        whole = np.cumprod((1, *shape[:0:-1]))[::-1]
+        shares = [
+            int(r.choice([0, 1, k, k - 1, k // 2]) * r.choice([1, 1, -1]))
+            for k in whole
+        ]
+        options = {
+            "brute_force": bool(r.integers(2)),
+            "border_value": int(r.integers(2)),
+        }
+        sides = tuple(int(k) for k in r.integers(1, 4, n))
+        name = ("erosion", "dilation")[r.integers(2)]
+        todo.append(
+            (shape, shares, sides, name, options, 0.5, str(r.choice(list("??bd"))))
+        )
+    for shape, strides, sides, name, options, true, kind in todo:
+        x, structure = (
+            r.random(shape) < r.choice([0.2, 0.5, 0.8]),
+            r.random(sides) < true,
+        )
+        low = sum(min(0, (k - 1) * s) for k, s in zip(shape, strides, strict=True))
+        size = 1 + sum((k - 1) * abs(s) for k, s in zip(shape, strides, strict=True))
+        found = []
+        for module in (new, old):
+            raw = np.zeros(size, kind)
+            by = [s * raw.itemsize for s in strides]
+            y = np.lib.stride_tricks.as_strided(raw[-low:], shape, by)
+            count, end = steps(module, name, x, y, options | {"structure": structure})
+            if end == "in C":  # the page names that such a result can differ
+                break
+            found.append((count, end, raw.tobytes()))
+        else:
+            text = f"{name} {shape} {strides} {sides} {options} {kind}, until nothing changes"
+            ways = f"calls of the C function: {found[1][:2]} and {found[0][:2]}"
+            yield (
+                f"{text}, {ways}",
+                found[0] == found[1],
+                [f"repeated in Python, {found[1][1]}"],
+            )
+
+
+def repeated_elements(old, new, seed, _count):
+    """The C function on images and masks with stride 0 along one, some or all axes, as np.broadcast_to makes them.
+
+    SciPy copies such an image first. But when it repeats one iteration in Python, every second
+    step reads the output of the caller, and that can have any strides. If all are 0, the table of
+    SciPy is wrong: it takes the neighbors with a coordinate of 1 for places outside. The bytes and
+    the answer whether anything changed must be those of the old loop all the same. The masks go
+    to the new loop as they are.
+    """
+    r = np.random.default_rng(seed)
+
+    def view(kind, shape, share):
+        """Its elements have other elements next to them in memory, or stand for a whole axis."""
+        steps, reach = [0] * len(shape), 1
+        for k in r.permutation(len(shape)):
+            if not share or r.random() < 0.5:
+                steps[k] = reach * int(r.choice([1, 2]))
+                reach = steps[k] * shape[k]
+        steps = [int(s * r.choice([1, 1, -1])) for s in steps]
+        low = sum(min(0, (k - 1) * s) for k, s in zip(shape, steps, strict=True))
+        size = 2 + sum((k - 1) * abs(s) for k, s in zip(shape, steps, strict=True))
+        raw = (r.random(size) < r.choice([0.3, 0.7])).astype(kind)
+        by = [s * raw.itemsize for s in steps]
+        return np.lib.stride_tricks.as_strided(raw[-low:], shape, by)
+
+    for _ in range(4000):
+        n = int(r.integers(1, 5))
+        shape = (9999,)
+        while np.prod(shape) > 5000:
+            shape = tuple(int(k) for k in r.choice([1, 2, 3, 5, 9, 17, 40, 70], n))
+        x = view(str(r.choice(list("???bHfd"))), shape, r.random() < 0.5)
+        mask = (
+            view(str(r.choice(list("?bd"))), shape, True) if r.random() < 0.5 else None
+        )
+        structure = r.random([int(k) for k in r.integers(1, 4, n)]) < 0.7
+        origin = [int(r.integers(-(k // 2), (k - 1) // 2 + 1)) for k in structure.shape]
+        border, invert = int(r.integers(2)), int(r.integers(2))
+        found = []
+        # SciPy's function is told whether the center is true, the other one looks itself.
+        center = tuple(k // 2 + o for k, o in zip(structure.shape, origin, strict=True))
+        for module, last in ((old, (int(structure[center]), 0)), (new, (0, 1))):
+            y = np.zeros(shape, bool)
+            changed = module._nd_image.binary_erosion(
+                x, structure, mask, y, border, origin, invert, *last
+            )
+            found.append((bool(changed), y.tobytes()))
+        answer, content = (a == b for a, b in zip(*found, strict=True))
+        zeros = x.strides.count(0)
+        kind = "all axes" if zeros == n else "some axes" if zeros else "no axis"
+        text = f"{shape} {x.strides} {x.dtype} {origin} {border} {invert}, mask {mask is not None}"
+        kinds = [f"image with stride 0 on {kind}"]
+        yield (
+            f"{text}, same answer {answer}, same bytes {content}",
+            answer and content,
+            kinds,
+        )
+
+
+def fixed_arrays(old, new, seed, _count):
+    """Arrays that cannot be written, and arrays with stride 0, in which one row stands for many. The result must be that of plain copies."""
+    r = np.random.default_rng(seed)
+    names = (
+        "erosion",
+        "dilation",
+        "opening",
+        "closing",
+        "propagation",
+        "fill_holes",
+        "hit_or_miss",
+    )
+
+    def array(shape, centre=False):
+        """Read-only, with stride 0 along some axes in two of three cases."""
+        repeated = r.random(len(shape)) < r.choice([0, 0.5, 1])
+        base = r.random(
+            [1 if k else m for k, m in zip(repeated, shape, strict=True)]
+        ) < r.choice([0.4, 0.7, 0.9])
+        if centre:  # then every call ends
+            base[tuple(k // 2 for k in base.shape)] = True
+        base = dress(r, base, np.dtype(r.choice(["?", "?", "B", "b", "h", "d"])))
+        base.flags.writeable = False
+        return np.broadcast_to(base, shape)
+
+    for _ in range(5000):
+        name, n = names[r.integers(len(names))], int(r.integers(1, 4))
+        shape = (9999,)
+        while np.prod(shape) > 2000:
+            shape = tuple(int(k) for k in r.choice([1, 2, 3, 5, 9, 17, 64, 65, 130], n))
+        given, options = {"input": array(shape)}, {}
+        if r.random() < 0.7:
+            key = "structure1" if name == "hit_or_miss" else "structure"
+            given[key] = array(tuple(int(k) for k in r.integers(1, 5, n)), centre=True)
+        if name not in names[5:]:
+            options["border_value"] = int(r.integers(2))
+            if r.random() < 0.8:
+                given["mask"] = array(shape)
+        if name in names[:4]:
+            options["iterations"] = int(r.choice([1, 1, 2, 5, -1]))
+            options["brute_force"] = bool(
+                r.random() < 0.2 and options["iterations"] > 0
+            )
+        before = [a.tobytes() for a in given.values()]
+        plain = getattr(old, f"binary_{name}")(
+            **{k: a.copy() for k, a in given.items()}, **options
+        )
+        found = [getattr(m, f"binary_{name}")(**given, **options) for m in (old, new)]
+        same = all(y.tobytes() == plain.tobytes() for y in found) and before == [
+            a.tobytes() for a in given.values()
+        ]
+        kinds = [
+            "read-only",
+            *(
+                f"stride 0 in {k.rstrip('1')}"
+                for k, a in given.items()
+                if any(
+                    s == 0 and m > 1 for s, m in zip(a.strides, a.shape, strict=True)
+                )
+            ),
+        ]
+        yield (
+            f"{name} {options} { {k: (a.shape, a.strides, a.dtype.str) for k, a in given.items()} }",
+            same,
+            kinds,
+        )
 
 
 def odd_arguments(old, new, seed, _count):
@@ -858,6 +1276,9 @@ def odd_arguments(old, new, seed, _count):
                     found.append((type(error).__name__, str(error)))
             kind = "raise" if isinstance(found[0], tuple) else "do not raise"
             yield f"{name} {given}", found[0] == found[1], [kind]
+    # The lowest number for a C int raises today
+    a, b = (new.binary_dilation(x, iterations=k).tobytes() for k in (-(2**31), -1))
+    yield "iterations -2^31", a == b, ["iterations of -2^31, as -1"]
     # Today these wrap in a dilation, so the old code may read outside the image
     unsigned = (
         (np.uint8(1), (1, 1), (3, 3)),
@@ -972,6 +1393,11 @@ CHECKS = {
     "small": random_calls,
     "sizes": sizes,
     "shared": shared_memory,
+    "itself": shared_output,
+    "repeated": repeated_elements,
+    "fixed": fixed_arrays,
+    "memory": no_memory,
+    "huge": huge_arrays,
     "lines": lines,
     "odd": odd_arguments,
     "axes": all_axes,
@@ -1032,6 +1458,19 @@ def plant(folder, defect):
     return library, source / PYTHON
 
 
+def own_structure(paths):
+    """A call that writes into its own structure. Today it never ends, and with documented.patch it does."""
+    return own_structure_of(load(*paths))
+
+
+def own_structure_of(module):
+    x, structure = np.array([0, 1, 0, 0], bool), np.array([1, 0, 0, 0], bool)
+    want = module.binary_erosion(x, structure.copy(), iterations=0)
+    return np.array_equal(
+        module.binary_erosion(x, structure, iterations=0, output=structure), want
+    )
+
+
 def search(check, paths, count):
     """The first call that differs, in a process of its own, since a planted error may crash it or never end."""
     with ProcessPoolExecutor(1) as pool:
@@ -1043,13 +1482,14 @@ def search(check, paths, count):
             return "found, the process crashed"
         except TimeoutError:
             pool.kill_workers()
-            return "found, a call does not end"
+            # Unknown, not found: a slow machine looks the same
+            return f"NO ANSWER in {PATIENCE} seconds"
         except Exception as error:  # noqa: BLE001 the old code raised none here
             return f"found, {type(error).__name__}: {error}"
     return f"found after {kinds.total()}" if bad else f"nothing in {kinds.total()}"
 
 
-def defects(jobs, count):
+def defects(jobs, count, only):
     missed = 0
     # The same steps without an error must find nothing
     nothing = (
@@ -1059,7 +1499,7 @@ def defects(jobs, count):
         "reflect ? -distance : distance",
         "reflect ? -distance : distance",
     )
-    todo = (nothing, *DEFECTS)
+    todo = (nothing, *(d for d in DEFECTS if not only or only in d[0]))
     with (
         tempfile.TemporaryDirectory(dir=BUILD) as folder,
         ThreadPoolExecutor(jobs) as pool,
@@ -1069,6 +1509,9 @@ def defects(jobs, count):
         for (name, check, *_), result in zip(todo, results, strict=True):
             missed += result.startswith("found") == (name == nothing[0])
             print(f"{name}: {result} ({check})", flush=True)
+
+        if only:
+            return missed
 
         def tests(*options):
             command = [sys.executable, "-B", __file__, *map(str, options)]
@@ -1084,20 +1527,63 @@ def defects(jobs, count):
         print(
             f"order of the axes, today's code: the new test for SciPy ends with {code}, 1 or -11 expected"
         )
-    print(f"{missed} of {len(todo) + 2} not as expected")
+    # The shared check runs this call with the patches
+    with ProcessPoolExecutor(1) as pool:
+        # The same process answers with documented.patch, so a slow start is not taken for a call without an end
+        missed += not pool.submit(own_structure, files("again")).result()
+        try:
+            pool.submit(own_structure, files("main")).result(timeout=5)
+            missed, text = missed + 1, "ends, which was not expected"
+        except TimeoutError:
+            pool.kill_workers()
+            text = "has not ended after 5 seconds, as expected"
+    print(f"output that is the structure, today's code: the call {text}")
+    print(f"{missed} of {len(todo) + 3} not as expected")
     return missed
 
 
 def equality(pool, count, seeds):
     jobs = []
     pairs = (
-        ("again", "pass", ("random", "lines", "odd", "axes", "sizes", "shared")),
+        (
+            "again",
+            "pass",
+            (
+                "random",
+                "lines",
+                "odd",
+                "axes",
+                "sizes",
+                "shared",
+                "itself",
+                "repeated",
+                "fixed",
+                "memory",
+                "huge",
+            ),
+        ),
         ("again", "pass-alt", ("random",)),
         ("again", "bytes", ("random", "lines")),
         ("main", "again", ("random", "axes", "shared")),
         ("main", "pass", ("random",)),
         ("stock", "pass", ("random",)),
-        ("again", "bits", ("random", "lines", "odd", "axes", "sizes", "shared")),
+        (
+            "again",
+            "bits",
+            (
+                "random",
+                "lines",
+                "odd",
+                "axes",
+                "sizes",
+                "shared",
+                "itself",
+                "repeated",
+                "fixed",
+                "memory",
+                "huge",
+            ),
+        ),
     )
     for k, (old, new, checks) in enumerate(pairs):
         for check in checks:
@@ -1177,26 +1663,67 @@ def own(library, source, only):
         )
 
 
-# --memory: the peak of one call with its output, in bytes for each element of the image
+# --memory and --count: the study has their numbers from these records
 
-PEAKS = {  # call on an image that is half true, side, dimensions, structure: old, new
-    ("erosion", 4096, 2, None): (1.0, 1.5),
-    ("fill_holes", 4096, 2, None): (4.0, 2.5),
-    ("fill_holes", 256, 3, None): (4.2, 2.5),
-    ("erosion", 512, 2, 101): (3170, 2.3),
-}
+MEMORY = ROOT / "benchmarks/evidence/morphology-bits-memory.json"
+COUNTS = ROOT / "benchmarks/evidence/morphology-bits-counts.json"
+PEAKS = (  # call on an image that is half true, side, dimensions, side of the structure
+    ("erosion", 4096, 2),
+    ("fill_holes", 4096, 2),
+    ("fill_holes", 256, 3),
+    ("erosion", 512, 2, 101),
+    ("erosion", 7, 4, 7),  # all axes below 8, so SciPy's loop with its table
+)
+MEASURED = "stock", "main", "again", "pass"
+RUNS = 3
 
 
-def peak(arm, name, side, n, structure):
+def record(path, what, mode, calls):
+    """Write the numbers of the four builds with what they are about."""
+    cpu = next(
+        x
+        for x in Path("/proc/cpuinfo").read_text().splitlines()
+        if x.startswith("model name")
+    )
+    about = {
+        "what": what,
+        "command": f"tests/morphology_bits.py {mode} --save FILE",
+        "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "cpu": cpu.partition(": ")[2],
+        "kernel": platform.release(),
+        "packages": {
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "scipy": importlib.import_module("scipy").__version__,
+        },
+        "compiler": (BUILD / "compiler").read_text().strip(),
+        "stamp": (BUILD / "stamp").read_text().splitlines(),
+        "main": hashlib.sha256(files("main")[0].read_bytes()).hexdigest(),
+    }
+    path.write_text(json.dumps(about | {"calls": calls}, indent=1) + "\n")
+
+
+def differences(path, calls, part, least=0.0):
+    """How many medians are off from the record by more than this part of it."""
+    bad = 0
+    for new, old in zip(calls, json.loads(path.read_text())["calls"], strict=True):
+        for arm in MEASURED:
+            a, b = median(new["found"][arm]), median(old["found"][arm])
+            if new["call"] != old["call"] or abs(a - b) > part * b + least:
+                print(f"NOT AS IN THE RECORD: {new['call']} {arm}, {a} and {b}")
+                bad += 1
+    return bad
+
+
+def peak(arm, call):
     """Run in a new process, since the kernel keeps the highest value."""
+    name, side, n, *structure = call
     module = load(*files(arm))
     from scipy.ndimage import gaussian_filter
 
     noise = np.random.default_rng(1).standard_normal((side,) * n)
     x = gaussian_filter(noise, side / 40, mode="wrap") > 0
-    options = (
-        {} if structure is None else {"structure": np.ones((structure,) * n, bool)}
-    )
+    options = {"structure": np.ones((structure[0],) * n, bool)} if structure else {}
     if structure:
         x[:] = False
     call = getattr(module, f"binary_{name}")
@@ -1217,34 +1744,249 @@ def peak(arm, name, side, n, structure):
     return (status("VmHWM") - before) * 1024 / x.size
 
 
-def memory():
-    bad = 0
-    for call, want in PEAKS.items():
-        found = []
-        for arm in ("again", "pass"):
-            with ProcessPoolExecutor(1, max_tasks_per_child=1) as pool:
-                found.append(pool.submit(peak, arm, *call).result())
-        good = all(
-            abs(a - b) <= 0.05 * b + 0.05 for a, b in zip(found, want, strict=True)
+def alone(*arguments):
+    with ProcessPoolExecutor(1) as pool:
+        return pool.submit(peak, *arguments).result()
+
+
+def memory(jobs, save):
+    """The peak of each call with its output, in bytes for each element of the image."""
+    todo = [(arm, call) for call in PEAKS for arm in MEASURED for _ in range(RUNS)]
+    with ThreadPoolExecutor(jobs) as pool:
+        found = iter([*pool.map(alone, *zip(*todo, strict=True))])
+    calls = []
+    for call in PEAKS:
+        runs = {arm: [round(next(found), 3) for _ in range(RUNS)] for arm in MEASURED}
+        calls.append({"call": " ".join(map(str, call)), "found": runs})
+        print(*calls[-1].values(), flush=True)
+    if not save:
+        return differences(MEMORY, calls, 0.05, 0.05)
+    what = "peak of one call with its output, in bytes for each element of the image"
+    record(save, what, "--memory", calls)
+    return 0
+
+
+def instructions(arm, names):
+    """The user instructions of each of these comparisons, the fewest of five calls."""
+    sys.path.insert(0, str(ROOT / "benchmarks"))
+    import morphology_bits as driver
+    from morphology_bits_cells import cells, title
+
+    # A counter of the kernel for this process: instructions, and none of the kernel itself
+    asked = struct.pack("<IIQQQQQ", 0, 112, 1, 0, 0, 0, 1 | 1 << 5 | 1 << 6) + bytes(64)
+    libc = ctypes.CDLL(None, use_errno=True)
+    counter = libc.syscall(298, asked, 0, -1, -1, 0)
+    if counter < 0:
+        raise OSError(ctypes.get_errno(), "perf_event_open")
+
+    def once(call):
+        for request in (0x2403, 0x2400):  # reset, enable
+            libc.ioctl(counter, request, 0)
+        call()
+        libc.ioctl(counter, 0x2401, 0)  # disable
+        return struct.unpack("<q", os.read(counter, 8))[0]
+
+    module, found = load(*files(arm)), {}
+    todo = {title(cell): cell for cell in cells()}
+    for name in names:
+        call, shape, kind = todo[name]
+        x = driver.table(shape, kind, 11)
+        ready = partial(driver.CALLS[call], module, x, driver.prepare(call, x, 11))
+        found[name] = min(once(ready) for _ in range(6))
+    return found
+
+
+def count(names, save):
+    """The user instructions of the four builds. They are no times, but they repeat."""
+    with ProcessPoolExecutor(1, max_tasks_per_child=1) as pool:
+        found = {
+            arm: pool.submit(instructions, arm, names).result() for arm in MEASURED
+        }
+    calls = []
+    for name in names:
+        runs = {arm: [found[arm][name]] for arm in MEASURED}
+        calls.append({"call": name, "found": runs})
+        main = found["main"][name]
+        ratios = (f"{arm} {found[arm][name] / main:.3f}" for arm in MEASURED)
+        print(f"{name:46} main {main:11}, as parts of it:", *ratios, flush=True)
+    if not save:
+        return differences(COUNTS, calls, 0.02)
+    record(save, "user instructions of one call", "--count", calls)
+    return 0
+
+
+# --sanitize: the patched C code under the address and undefined behavior sanitizers of the compiler
+
+
+# Products before the test that they fit. The result stays, so only a sanitizer can find it.
+OVERFLOW = (
+    "signed overflow",
+    "sanitize",
+    C,
+    "if (size > NPY_MAX_INTP / 8 / bits - pad) {",
+    "end += (size - 1) * bits; end -= (size - 1) * bits; if (size > NPY_MAX_INTP / 8 / bits - pad) {",
+)
+
+
+# The lowest stride has no absolute value. No byte of the result differs, so only a sanitizer sees it.
+LOWEST = (
+    "absolute value of any stride",
+    "sanitize",
+    C,
+    (
+        "            if (seen[jj] || PyArray_DIM(array, jj) <= 1)\n"
+        "                continue;\n"
+        "            step = Py_ABS(PyArray_STRIDE(array, jj));\n"
+    ),
+    (
+        "            step = Py_ABS(PyArray_STRIDE(array, jj));\n"
+        "            if (seen[jj] || PyArray_DIM(array, jj) <= 1)\n"
+        "                continue;\n"
+    ),
+)
+
+
+def sanitized(folder, arm, defect=None):
+    """A build of the patched code that ends the process at the first report."""
+    cc, source = os.environ.get("CC", "gcc"), BUILD / "pass/scipy/ndimage/src"
+    place = folder / (arm if defect is None else defect[0].replace(" ", "-"))
+    shutil.copytree(source, place)
+    if defect:
+        text = (place / defect[2]).read_text()
+        if text.count(defect[3]) != 1:
+            raise ValueError(f"{defect[0]}: the text to replace is not there once")
+        (place / defect[2]).write_text(text.replace(defect[3], defect[4]))
+    checks = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
+    flags = [*(BUILD / "flags").read_text().split(), "-O1", "-g", "-w", *MACROS[arm]]
+    library, sources = place / "nd_image.so", sorted(place.glob("*.c"))
+    command = [
+        cc,
+        *flags,
+        *checks,
+        f"-I{place}",
+        "-shared",
+        *sources,
+        "-lm",
+        "-o",
+        library,
+    ]
+    subprocess.run(command, check=True)
+    return library
+
+
+def under_sanitizers(library, calls):
+    """The checks in a process that loads the sanitizers first. Returns its exit code and what it wrote."""
+    cc = os.environ.get("CC", "gcc")
+    first = (
+        subprocess.check_output([cc, f"-print-file-name=lib{n}.so"], text=True).strip()
+        for n in ("asan", "ubsan")
+    )
+    more = {"LD_PRELOAD": ":".join(first), "ASAN_OPTIONS": "detect_leaks=0"}
+    command = [
+        sys.executable,
+        "-B",
+        __file__,
+        "--library",
+        library,
+        "--calls",
+        str(calls),
+    ]
+    done = subprocess.run(
+        command, env=os.environ | more, capture_output=True, text=True, check=False
+    )
+    return done.returncode, done.stdout, done.stderr
+
+
+def check_library(library, calls):
+    """What a process of --sanitize runs.
+
+    The strings of bits of a call share one allocation, so the sanitizer sees only what leaves
+    all of them. A write from one into the next must show in the result.
+    """
+    differ = 0
+    for check in (
+        "random",
+        "lines",
+        "odd",
+        "sizes",
+        "shared",
+        "itself",
+        "repeated",
+        "fixed",
+        "huge",
+    ):
+        bad, kinds = compare(
+            check,
+            ("again", files("again")),
+            ("pass", (library, files("pass")[1])),
+            500,
+            calls,
         )
         print(
-            *call,
-            f"old {found[0]:.2f}, new {found[1]:.2f} bytes for each element",
-            "" if good else f"NOT {want}",
-            flush=True,
+            f"    {check}: {len(bad)} differ in {kinds.total()}", *bad[:2], flush=True
         )
-        bad += not good
-    return bad
+        differ += len(bad)
+    return differ
+
+
+def sanitize(jobs, calls):
+    """The three builds of the patched code must run without a report. With a planted error each sanitizer must report it."""
+    planted = next(d for d in DEFECTS if d[0] == "length of the string")
+    todo = (
+        *((arm, None) for arm in ("pass", "bits", "bytes")),
+        ("bits", planted),
+        ("bits", OVERFLOW),
+        ("bits", LOWEST),
+    )
+    wanted = {
+        planted: "AddressSanitizer",
+        OVERFLOW: "signed integer overflow",
+        LOWEST: "negation of -9223372036854775808 cannot be represented",
+    }
+    wrong = 0
+    with (
+        tempfile.TemporaryDirectory(dir=BUILD) as folder,
+        ThreadPoolExecutor(jobs) as pool,
+    ):
+        built = list(
+            pool.map(sanitized, [Path(folder)] * len(todo), *zip(*todo, strict=True))
+        )
+        for (arm, defect), (code, out, err) in zip(
+            todo, pool.map(under_sanitizers, built, [calls] * len(todo)), strict=True
+        ):
+            reports = re.findall(r"ERROR: AddressSanitizer: \S+|runtime error: .*", err)
+            if defect:
+                good = code != 0 and any(wanted[defect] in r for r in reports)
+            else:
+                good = code == 0 and not reports
+            name = f"{arm} with a planted error, {defect[0]}" if defect else arm
+            print(
+                f"{name}: exit {code}, {len(reports)} reports",
+                *reports[:1],
+                "" if good else "NOT AS EXPECTED",
+                flush=True,
+            )
+            print(out, end="")
+            if not good:
+                print(err[-3000:])
+            wrong += not good
+    return wrong
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--defects", action="store_true")
     p.add_argument("--memory", action="store_true")
+    p.add_argument("--count", action="store_true")
+    p.add_argument("--save", type=Path, help="a new record of --memory or --count")
     p.add_argument(
         "--own", nargs="*", type=Path, help="other files in place of the patched ones"
     )
-    p.add_argument("--only", help="the tests of SciPy with this in their name")
+    p.add_argument("--sanitize", action="store_true")
+    p.add_argument("--library", type=Path, help="used by --sanitize")
+    p.add_argument(
+        "--only", help="tests of SciPy, or planted errors, with this in their name"
+    )
     p.add_argument("--calls", type=int, default=6000, help="random ones for each seed")
     p.add_argument("--seeds", type=int, default=4)
     p.add_argument("--jobs", type=int, default=2)
@@ -1252,10 +1994,20 @@ def main():
     if a.own is not None:
         sys.exit(own(*(a.own or files("pass")), a.only))
     if a.memory:
-        sys.exit(memory() > 0)
+        sys.exit(memory(a.jobs, a.save) > 0)
+    if a.count:
+        sys.path.insert(0, str(ROOT / "benchmarks"))
+        from morphology_bits_evidence import COUNTED
+
+        sys.exit(count([*COUNTED], a.save) > 0)
     if a.defects:
-        sys.exit(defects(a.jobs, 12000) > 0)
-    with ProcessPoolExecutor(a.jobs) as pool:
+        sys.exit(defects(a.jobs, 12000, a.only) > 0)
+    if a.library:
+        sys.exit(check_library(a.library, a.calls) > 0)
+    if a.sanitize:
+        sys.exit(sanitize(a.jobs, a.calls) > 0)
+    # Each check in a new process, because no_memory() must not find memory that another one has freed
+    with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as pool:
         sys.exit(equality(pool, a.calls, a.seeds) > 0)
 
 

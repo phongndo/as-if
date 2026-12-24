@@ -12,11 +12,17 @@
 set -euo pipefail
 here=benchmarks/scipy_ndimage shared=build/ndimage out=build/morphology
 unset NIX_ENFORCE_NO_NATIVE
+# In a Nix shell the compiler adds options that SciPy's wheels do not have: a stack protector,
+# probes of the stack, _FORTIFY_SOURCE, wrapping signed integers and registers cleared before each
+# return. This turns them off. Nix's compiler also keeps frame pointers, in and outside of a
+# shell, and another way to reach thread-local variables, which only the flags below turn off.
+# All of them cost time in every small function.
+export NIX_HARDENING_ENABLE=
 # GCC14 may name the compiler, for a tree without the flake.
 cc=${GCC14:-$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#gcc14.out)/bin/gcc}
 mkdir -p "$shared" "$out"
 rm -f "$out/stamp"
-sources=$(sha256sum "$here"/{morphology.sh,documented.patch,bits.patch,others.txt,main.sha256,requirements.txt,shift_half.py,unchanged.py})
+sources=$(sha256sum "$here"/{morphology.sh,documented.patch,bits.patch,others.txt,main.sha256,requirements.txt,shift_half.py,unchanged.py,unchanged_addresses.py})
 
 # An environment that already holds these versions is not touched.
 py=$shared/venv/bin/python
@@ -36,13 +42,18 @@ tar=$shared/scipy-1.18.1.tar.gz
 [ -f "$tar" ] || curl -fsSL -o "$tar" https://files.pythonhosted.org/packages/source/s/scipy/scipy-1.18.1.tar.gz
 echo "52c4b7422442aba924d03ad4019852b08a92e64ea187b933135687bfe2747307  $tar" | sha256sum -c -
 mkdir "$out/tar" "$out/include"
-tar -xzf "$tar" -C "$out/tar" --strip-components=1 --wildcards '*/ccallback.h' '*/npy_2_c*compat.h'
+tar -xzf "$tar" -C "$out/tar" --strip-components=1 --wildcards \
+    '*/ccallback.h' '*/npy_2_c*compat.h' '*/link-version-pyinit.map'
 cp "$out"/tar/scipy/{_lib/src/ccallback.h,_build_utils/src/*.h} "$out/include"
+# As in SciPy's build a module exports nothing but its PyInit function. Without this it would call
+# its own functions through a table. Meson also compiles its modules with hidden symbols.
+cp "$out/tar/scipy/_build_utils/link-version-pyinit.map" "$out/exports.map"
 rm -r "$out/tar"
 # What SciPy's build writes into this header for GCC on Linux
 printf '#define HAVE__THREAD_LOCAL 1\n#define SCIPY_TLS _Thread_local\n' >"$out/include/scipy_config.h"
 {
-    echo "-std=c17 -O3 -DNDEBUG -fPIC -I$PWD/$out/include"
+    echo "-std=c17 -O3 -DNDEBUG -fPIC -fvisibility=hidden -I$PWD/$out/include"
+    echo "-fomit-frame-pointer -momit-leaf-frame-pointer -mtls-dialect=gnu"
     "$py" -c 'import numpy, sysconfig; print("-I" + numpy.get_include(), "-I" + sysconfig.get_path("include"))'
 } >"$out/flags"
 
@@ -81,7 +92,7 @@ arm() { # compile tree $1 into obj-$2, with more flags
 link() { # link OBJECTS as nd_image-$1.so
     local name=$1
     shift
-    "$cc" -shared "$@" -lm -o "$out/nd_image-$name.so"
+    "$cc" -shared -Wl,--version-script="$out/exports.map" "$@" -lm -o "$out/nd_image-$name.so"
 }
 patched main again documented.patch
 patched again pass bits.patch
@@ -101,6 +112,34 @@ cp -r "$out/obj-pass" "$out/obj-pass-alt"
     "$cc" -c "$alt/moved.s" -o "$alt/ni_morphology.o"
 )
 link pass-alt "$out"/obj-pass-alt/*.o
+# None of these modules may show the options that Nix's compiler adds. The wheel has none of them.
+python3 -B - "$out" <<'END'
+import re
+import subprocess
+import sys
+
+SIGNS = {
+    "a stack protector": r"%fs:0x28|__stack_chk_fail",
+    "a frame pointer": r"\tpushq?\t%rbp\n(?:.*\n){0,2}?.*\tmovq?\t%rsp, %rbp\n",
+    "registers cleared before a return": r"(?:\txorl?\t%(\w+), %\1\n.*){3}\tretq?\b",
+    "a call of an own function through a table": r"<NI_\w+@plt>",
+}
+# The compiler's own start and end of a module, which our flags do not reach
+OWN = "_init", "_fini", "register_tm_clones", "deregister_tm_clones", "__do_global_dtors_aux"
+for arm in ("main", "again", "pass", "pass-alt", "bits", "bytes"):
+    path = f"{sys.argv[1]}/nd_image-{arm}.so"
+    text = subprocess.check_output(["llvm-objdump", "-d", "--no-show-raw-insn", path], text=True)
+    for name, code in re.findall(r"^[0-9a-f]+ <(.+)>:\n((?:.+\n)+)", text, re.M):
+        for words, sign in SIGNS.items():
+            if name not in OWN and re.search(sign, code):
+                sys.exit(f"{path}: {name} has {words}, which the wheel does not have")
+    called = subprocess.check_output(["llvm-nm", "-D", "--undefined-only", path], text=True)
+    if found := re.search(r"__\w+_chk\b|__stack_chk_fail", called):
+        sys.exit(f"{path} calls {found[0]}, which the wheel does not call")
+    exported = subprocess.check_output(["llvm-nm", "-D", "--defined-only", path], text=True)
+    if len(exported.splitlines()) != 1 or "PyInit__nd_image" not in exported:
+        sys.exit(f"{path} exports more than its PyInit function")
+END
 # Where these functions begin in the linked modules. The build stops if one is not at its place.
 python3 -B - "$here" "$out" >"$out/offsets" <<'END'
 import subprocess
@@ -122,7 +161,8 @@ for arm in ("again", "pass", "pass-alt"):
 check(arms["pass"], arms["pass-alt"])
 END
 # The functions of the module that run the same machine code with bits.patch
-python3 -B "$here/unchanged.py" "$out/obj-again" "$out/obj-pass" "$out/pass/$src/nd_image.c" >"$out/unchanged"
+python3 -B "$here/unchanged_addresses.py" "$out/obj-again" "$out/obj-pass" "$out/pass/$src/nd_image.c" >"$out/unchanged"
+grep -qx distance_transform_op "$out/unchanged" || { echo "the function of the controls is not among those with the same code"; exit 1; }
 
 "$cc" --version | head -n 1 >"$out/compiler"
 # The driver refuses modules or sources that differ from this list. The hashes of the

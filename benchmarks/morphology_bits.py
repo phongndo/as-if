@@ -9,14 +9,16 @@ import argparse
 import ctypes
 import importlib.machinery
 import importlib.util
+import math
 import os
 import resource
 import sys
 import time
 import types
 from collections import Counter
-from functools import partial
+from functools import lru_cache, partial
 from importlib.metadata import version
+from itertools import product
 from pathlib import Path
 
 for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
@@ -29,7 +31,7 @@ import fill_voids
 import numpy as np
 import scipy
 from fresh import fresh_libraries
-from morphology_bits_cells import CONTROLS, PARTS, PLACES, SEEDS, plan, title
+from morphology_bits_cells import CONTROLS, PARTS, PLACES, SEEDS, inputs, plan, title
 from scipy import ndimage
 from skimage import morphology
 from trial import Buffer, Session, digest
@@ -47,6 +49,7 @@ SOURCES = [
         "requirements.txt",
         "shift_half.py",
         "unchanged.py",
+        "unchanged_addresses.py",
     )
 ]
 MODULES = [f"{BUILD}/nd_image-{arm}.so" for arm in ARMS]
@@ -58,6 +61,7 @@ KEEP, NEW = ((-1, 1 << 30), (-3, 32 << 20)), ((-3, 1 << 16),)
 
 LINE3 = np.ones(3, bool)
 FULL2, FULL3 = np.ones((3, 3), bool), np.ones((3, 3, 3), bool)
+TALL = np.ones((21, 1), bool)
 CROSS = np.array([[0, 1, 0], [1, 1, 1], [0, 1, 0]], bool)
 SIDE = np.arange(-5, 6)
 DISK5 = np.less_equal(SIDE[:, None] ** 2 + SIDE**2, 25)
@@ -86,6 +90,7 @@ CALLS = {
     "dilation-cross": binary("dilation", CROSS),
     "erosion-full": binary("erosion", FULL2),
     "dilation-full": binary("dilation", FULL2),
+    "dilation-full-one": binary("dilation", FULL2),
     "erosion-full-3": binary("erosion", FULL2, iterations=3),
     "dilation-full-3": binary("dilation", FULL2, iterations=3),
     "erosion-disk5": binary("erosion", DISK5),
@@ -105,6 +110,15 @@ CALLS = {
     "erosion-into-f8": lambda m, x, e: m.binary_erosion(x, output=e),
     "erosion-in-place": in_place,
     "erosion-new-memory": binary("erosion"),
+    "erosion-cross-into": lambda m, x, e: m.binary_erosion(x, CROSS, output=e),
+    "erosion-last-axis": binary("erosion", LINE3, axes=(-1,)),
+    "erosion-last-axis-2": binary("erosion", LINE3, axes=(-1,), iterations=2),
+    "erosion-last-axis-until": binary("erosion", LINE3, axes=(-1,), iterations=-1),
+    "erosion-1x1x3": binary("erosion", np.ones((1, 1, 3), bool)),
+    "erosion-3x1x1": binary("erosion", np.ones((3, 1, 1), bool)),
+    "erosion-tall": binary("erosion", TALL, iterations=-1, border_value=1),
+    "erosion-tall-3": binary("erosion", TALL, iterations=3, border_value=1),
+    "erosion-tall-10": binary("erosion", TALL, iterations=10, border_value=1),
     "surface": surface,
     "chamfer": lambda m, x, _: m.distance_transform_cdt(x),
 }
@@ -133,6 +147,15 @@ ELSEWHERE = {
 }
 
 
+def elsewhere(call, x, _):
+    return call(x)
+
+
+def truth(y):
+    """Another library's result, as SciPy would give it."""
+    return np.asarray(y) != 0
+
+
 def put(x, place):
     """A copy whose address is this one modulo 4096."""
     raw = np.empty(x.nbytes + 2 * 4096, np.uint8)
@@ -149,46 +172,80 @@ def path(n):
     return x
 
 
-def blobs(r, shape):
+def place(seed, i):
+    return (PLACES[seed] + 1040 * i) % 4096
+
+
+def key(i, *rest):
+    """What the random numbers of the i-th input start from."""
+    return (*rest, i) if i else rest
+
+
+@lru_cache(maxsize=32)
+def smooth(start, shape):
     size = max(1.0, min(shape) / 40)
+    r = np.random.default_rng(start)
     return ndimage.gaussian_filter(r.standard_normal(shape), size, mode="wrap") > 0
 
 
-def table(shape, kind, seed):
-    """The image, at the place of this seed."""
-    r = np.random.default_rng([seed, *shape])
+def blobs(shape, i, *start):
+    """The i-th image with blobs. They go on smoothly over the edges.
+
+    The first images are independent, until they have 4 Mi elements together. The others are
+    these again, shifted around the edges by random amounts.
+    """
+    own = max(1, (1 << 22) // math.prod(shape))
+    x = smooth(key(i % own, *start), shape)
+    if i < own:
+        return x
+    r = np.random.default_rng(key(i, *start))
+    return np.roll(x, r.integers(shape), range(len(shape)))
+
+
+@lru_cache(maxsize=256)  # The next comparison often has the same images.
+def table(shape, kind, seed, i=0):
+    """The i-th image, at its place."""
+    start, at = (seed, *shape), place(seed, i)
     name, _, form = kind.partition("-")
     if form == "strided":
-        return put(blobs(r, [2 * n for n in shape]), PLACES[seed])[::2, ::2]
+        return put(blobs(tuple(2 * n for n in shape), i, *start), at)[::2, ::2]
     if name == "path":
         x = path(shape[0])
-        return put(x.T if form == "across" else x, PLACES[seed])
+        return put(x.T if form == "across" else x, at)
+    if name == "stripes":  # of 64 columns, 10 rows further down with each row
+        rows, columns = np.indices(shape)
+        return put((rows + 10 * columns) // 640 % 2 == 0, at)
     if name in ("true", "false"):
-        return put(np.full(shape, name == "true"), PLACES[seed])
-    x = r.random(shape) < 0.5 if name == "noise" else blobs(r, shape)
+        return put(np.full(shape, name == "true"), at)
+    if name == "noise":
+        x = np.random.default_rng(key(i, *start)).random(shape) < 0.5
+    else:
+        x = blobs(shape, i, *start)
     if form in ("transposed", "mirrored"):
-        x = put(x, PLACES[seed])
+        x = put(x, at)
         return x.T if form == "transposed" else x[::-1, ::-1]
-    return put(x.astype(form) if form else x, PLACES[seed])
+    return put(x.astype(form) if form else x, at)
 
 
-def prepare(call, x, seed):
+def prepare(call, x, seed, i=0):
     """What a call needs besides the image: a structure, a mask, seeds or an output."""
-    r = np.random.default_rng([seed, 1, *x.shape])
-    place = PLACES[seed]
+    start, at = (seed, 1, *x.shape), place(seed, i)
+    r = np.random.default_rng(key(i, *start))
     if call.startswith("same-"):
         return r.random(x.shape) < 0.9
     if call == "propagation":
-        return put(x & (r.random(x.shape) < 0.001), place)
+        return put(x & (r.random(x.shape) < 0.001), at)
     if call == "erosion-masked":
-        return put(r.random(x.shape) < 0.7, place)
+        return put(r.random(x.shape) < 0.7, at)
     if call == "masked-200":
-        return put(np.indices(x.shape).sum(0) < 3, place), put(~x, place)
+        return put(np.indices(x.shape).sum(0) < 3, at), put(~x, at)
     if call == "surface":
-        return put(blobs(r, x.shape), place)
+        return put(blobs(x.shape, i, *start), at)
     if call == "erosion-into-f8":
-        return put(np.zeros(x.shape), place)
-    return put(np.zeros_like(x), place) if call == "erosion-in-place" else None
+        return put(np.zeros(x.shape), at)
+    if call in ("erosion-in-place", "erosion-cross-into"):
+        return put(np.zeros_like(x), at)
+    return None
 
 
 def allocate(limits):
@@ -259,73 +316,121 @@ def faults():
     return resource.getrusage(resource.RUSAGE_THREAD).ru_minflt
 
 
-def run(session, arms, seed, cell, pairs):
-    """Compare these pairs of arms. Returns the functions of the module that the call takes."""
+def given(cell, seed, i=0):
+    """The arguments of a call with the i-th input."""
     name, shape, kind = cell
-    x = table(shape, kind, seed)
-    extra = prepare(name, x, seed)
-    calls = {arm: partial(CALLS[name], m, x, extra) for arm, m in arms.items()}
+    x = table(shape, kind, seed, i)
+    return x, prepare(name, x, seed, i)
+
+
+def watched(module, name, x, extra):
+    """What a call returns, and the functions that it takes from the compiled module."""
+    compiled = module._nd_image
+    watch = module._nd_image = Watch(compiled)
+    try:
+        return CALLS[name](module, x, extra), sorted(watch.names)
+    finally:
+        module._nd_image = compiled
+
+
+def run(session, arms, seed, cell, pairs):
+    """Compare these pairs of arms.
+
+    Every arm must give the wheel's result for every input. Where another library gives another
+    one, its pair leaves the input out, and the record names it.
+
+    All arms take the same inputs in the same order. In a pair the second arm is half a round
+    ahead, or it would find each input in the cache that the first arm has just used.
+    """
+    name = cell[0]
+    every = [given(cell, seed, i) for i in range(inputs(cell))]
+    calls = {arm: partial(CALLS[name], m) for arm, m in arms.items()}
     for lib, _ in pairs:
         if lib not in arms:
-            calls[lib] = partial(ELSEWHERE[lib, name], x)
-    old = arms["stock"]
-    compiled = old._nd_image
-    watch = old._nd_image = Watch(compiled)
-    try:
-        want = words(calls["stock"]())
-    finally:
-        old._nd_image = compiled
-    out = Buffer(len(want))
+            calls[lib] = partial(elsewhere, ELSEWHERE[lib, name])
+
+    def result(arm, y):
+        return words(y if arm in arms else truth(y))
+
+    want = [result("stock", calls["stock"](*one)) for one in every]
+    other = {}  # the inputs for which an arm gives something else
+    for arm in sorted({arm for pair in pairs for arm in pair} - {"stock"}):
+        other[arm] = [
+            i for i, one in enumerate(every) if result(arm, calls[arm](*one)) != want[i]
+        ]
+        # A library that differs more often does something else
+        if other[arm] and (arm in arms or 4 * len(other[arm]) > len(every)):
+            raise ValueError(
+                f"{title(cell)} {arm} seed {seed} input {other[arm][0]}: outputs differ"
+            )
+    if session is None:
+        return
+    hashes = [digest(x.tobytes()).encode() for x, _ in every]
+    out = Buffer(64)
     count = Counter()  # page faults
+    turn = Counter()  # the next input of each arm
 
     def measure(arm, reps):
         call = calls[arm]
+        old, turn[arm] = turn[arm], turn[arm] + reps
+        todo = [every[some[i % len(some)]] for i in range(old, turn[arm])]
         before = faults()
         begin = time.monotonic_ns()
-        for _ in range(reps):
-            y = call()
+        for x, extra in todo:
+            y = call(x, extra)
         elapsed = time.monotonic_ns() - begin
         count[arm] += faults() - before
-        out.view[:] = words(y if arm in arms else np.asarray(y) != 0)
+        found = result(arm, y)
+        right = found == want[some[(turn[arm] - 1) % len(some)]]
+        out.view[:] = whole if right else found
         return elapsed
 
-    if session is None:
-        for arm in calls:
-            measure(arm, 1)
-            if out.view != want:
-                raise ValueError(f"{title(cell)} {arm} seed {seed}: outputs differ")
-        return sorted(watch.names)
-    source = digest(x.tobytes())
     if name.endswith("new-memory"):
         allocate(NEW)
+    first = every[0][0]
+    at = 0  # A pair goes on where the last one stopped.
     for base, new in pairs:
         count.clear()
+        left = other.get(base, [])
+        some = [i for i in range(len(every)) if i not in left]
+        whole = digest(b"".join(want[i] for i in some)).encode()
+        source = digest(b"".join(hashes[i] for i in some))
+        turn[base], turn[new] = at, at + len(some) // 2
         stats = session.pair(
-            *("ndimage", seed, title(cell), source, want, out, base, new, measure),
-            units=x.size,
+            *("ndimage", seed, title(cell), source, whole, out, base, new, measure),
+            units=first.size,
         )
         # Only to explain a slow run
         stats["faults"] = [count[base], count[new]]
-        stats["place"] = x.ctypes.data % 4096
+        stats["place"] = first.ctypes.data % 4096
+        stats["inputs"], stats["left_out"] = len(some), left
+        at = turn[base]
     allocate(KEEP)
-    return sorted(watch.names)
 
 
-def drive(session, todo, copies):
+def drive(session, todo, copies, unchanged):
     """Run the comparisons. Returns the functions of the module that each call takes."""
-    found = {}
-    for seed in SEEDS:
-        arms = arms_of(copies, seed)
-        for cell, pairs in todo:
-            names = run(session, arms, seed, cell, pairs)
-            if found.setdefault(title(cell), names) != names:
-                raise ValueError(f"{title(cell)}: other functions with another seed")
+    found, arms = {}, {seed: arms_of(copies, seed) for seed in SEEDS}
+    for seed, (cell, _) in product(SEEDS, todo):  # before the first time is taken
+        _, names = watched(arms[seed]["stock"], cell[0], *given(cell, seed))
+        if found.setdefault(title(cell), names) != names:
+            raise ValueError(f"{title(cell)}: other functions with seed {seed}")
+    planned(found, todo, unchanged)
+    for seed, (cell, pairs) in product(SEEDS, todo):
+        run(session, arms[seed], seed, cell, pairs)
     return found
 
 
 def controls(functions, unchanged):
     """The calls that take only functions whose machine code the patch leaves alone."""
     return sorted(cell for cell, names in functions.items() if names <= unchanged)
+
+
+def planned(functions, todo, unchanged):
+    """Require the controls of the plan. Another build could make others."""
+    same = controls({k: set(v) for k, v in functions.items()}, set(unchanged))
+    if same != sorted(title(c) for c, _ in todo if c in CONTROLS):
+        raise ValueError(f"other controls than planned: {same}")
 
 
 def main():
@@ -359,17 +464,15 @@ def main():
             "compiler": (BUILD / "compiler").read_text().strip(),
             **{name: version(name) for name in ("scikit-image", "fill-voids")},
         }
-    functions = drive(session, todo, copies)
-    same = controls({k: set(v) for k, v in functions.items()}, set(unchanged))
-    if same != sorted(title(c) for c, _ in todo if c in CONTROLS):
-        raise ValueError(f"other controls than planned: {same}")
+    functions = drive(session, todo, copies, unchanged)
     if session:
         session.metadata["functions"] = functions
         session.finish()
     else:
-        count = len(SEEDS) * len(todo)
+        count = len(SEEDS) * sum(inputs(cell) for cell, _ in todo)
         print(
-            f"{count} calls of {len(ARMS)} modules give what the wheel gives. Controls: {same}"
+            f"{count} calls of each of {len(ARMS)} modules give what the wheel gives. "
+            f"Controls: {sum(c in CONTROLS for c, _ in todo)}, as planned"
         )
 
 

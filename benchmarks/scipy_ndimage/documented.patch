@@ -1,13 +1,17 @@
 --- a/scipy/ndimage/_morphology.py
 +++ b/scipy/ndimage/_morphology.py
-@@ -254,14 +254,22 @@
+@@ -252,16 +252,25 @@
+     origin = _filters._expand_origin(ndim, axes, origin)
+     cit = _center_is_true(structure, origin)
      if isinstance(output, np.ndarray):
-         if np.iscomplexobj(output):
+-        if np.iscomplexobj(output):
++        if output.dtype.kind == 'c':
              raise TypeError('Complex output type not supported')
 +        # output cannot share memory with an array that is read
-+        temp_needed = any(np.may_share_memory(array, output)
-+                          for array in (input, structure, mask)
-+                          if array is not None)
++        temp_needed = (np.may_share_memory(input, output)
++                       or np.may_share_memory(structure, output)
++                       or mask is not None
++                       and np.may_share_memory(mask, output))
      else:
          output = bool
 +        temp_needed = False
@@ -26,17 +30,17 @@
      if iterations == 1:
          _nd_image.binary_erosion(input, structure, mask, output,
                                   border_value, origin, invert, cit, 0)
-@@ -276,7 +284,8 @@
+@@ -276,7 +285,8 @@
              if not structure.shape[ii] & 1:
                  origin[ii] -= 1
          if mask is not None:
 -            mask = np.asarray(mask, dtype=np.int8)
-+            # binary_erosion2 writes into the mask, so this has to be a copy
-+            mask = (mask != 0).astype(np.int8)
++            # mask != 0 is a new array: binary_erosion2 writes into the mask
++            mask = (mask != 0).view(np.int8)
          if not structure.flags.contiguous:
              structure = structure.copy()
          _nd_image.binary_erosion2(output, structure, mask, iterations - 1,
-@@ -527,6 +536,11 @@
+@@ -527,6 +537,11 @@
      """
      input = np.asarray(input)
      axes = _ni_support._check_axes(axes, input.ndim)
@@ -48,7 +52,7 @@
      num_axes = len(axes)
      if structure is None:
          structure = generate_binary_structure(num_axes, 1)
-@@ -534,7 +548,8 @@
+@@ -534,7 +549,8 @@
      structure = np.asarray(structure)
      structure = structure[tuple([slice(None, None, -1)] *
                                  structure.ndim)]
