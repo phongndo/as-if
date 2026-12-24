@@ -108,6 +108,7 @@ class IQ(unittest.TestCase):
             (lambda b: (b.home / "iq/lanes.patch").write_text("new"), "a source has changed"),
             (lambda b: (b.home / "iq/more.patch").write_text("new"), "a source has changed"),
             (built_again, "built-gcc.txt is not the file"),
+            (by_release, "were built by release.sh"),
         ):  # fmt: skip
             self.refused(spoil, why, stamp=False)
 
@@ -134,6 +135,13 @@ def built_again(b):
     """The baselines have a new record, which is valid by itself. The candidates belong to the old one."""
     record = b.built / "built-gcc.txt"
     record.write_text(record.read_text() * 2)
+
+
+def by_release(b):
+    """The baselines have the options of a release, and the programs of the sessions had not."""
+    for record in b.built.glob("built-gcc.txt"):
+        lines = [f"{sha}  {n}\n" for n, sha in gguf_quant.sources().items() if "release" in n]  # fmt: skip
+        record.write_text("".join(lines) + record.read_text())
 
 
 def copy_of(to, name):
@@ -183,6 +191,11 @@ class Cells(unittest.TestCase):
             lambda m: m["artifacts"].update({"lanes.patch": "b" * 64}),
         ):
             self.refused(change, "committed sources")
+        self.refused(lambda m: m["artifacts"].pop("built-gcc.txt"), "no list of the baselines")  # fmt: skip
+
+    def test_a_build_with_the_options_of_a_release(self):
+        """Both sessions of this study ran one build, which was made before release.sh."""
+        self.refused(lambda m: m["artifacts"].update(gguf_quant.sources()), "[0-9] ?: built by release.sh")  # fmt: skip
 
     def test_the_quarter_model(self):
         self.refused(lambda m: m.update(model_sha256=driver.MODEL[1]), "another model")

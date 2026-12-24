@@ -51,13 +51,15 @@ def part(cell, i):
     iq = cell in IQ_CELLS
     programs = {name: f"{i:064x}" for i, name in enumerate(programs_of(cell))}
     built = {f"{name}/llama-quantize": sha for name, sha in programs.items()}
+    if iq:  # as iq/build.sh does
+        built |= {f"built-{cc}.txt": "c" * 64 for cc in gguf_quant.COMPILERS}
     manifest = {
         "status": "complete", "exploratory": False, "changes": "", "revision": "0" * 40, "schedstat": "thread-self",
         "utc_start": "2026-12-22T10:00:00Z", "utc_end": "2026-12-22T10:01:00Z",
         "team_cpus": cpus, "team_siblings": others, "controller_cpu": controller,
         "observed_cpus": list(ticks), "cpu_ticks_total_busy": ticks, "windows": [load], "activity": load,
         "libraries": {f"build/gguf-quant/{name}/llama-quantize": {"sha256": sha, "text": ""} for name, sha in programs.items()},
-        "artifacts": gguf_quant.sources() | (gguf_quant_iq.sources() if iq else {}) | built,
+        "artifacts": gguf_quant.sources(release=not iq) | (gguf_quant_iq.sources() if iq else {}) | built,
         "runs": {cell: {"output_sha256": "a" * 64}}, "cell": cell, "part": i, "plan": signature(cell, i),
         "model_sha256": inputs_of(cell)[0][1], "matrix_sha256": MATRIX[1], "inputs_read_again": 0,
     }  # fmt: skip
@@ -202,6 +204,10 @@ class Parts(unittest.TestCase):
             (lambda m: m["artifacts"].update({"lanes.patch": "b" * 64}), "committed sources"),
             (lambda m: m["artifacts"].pop("build.sh"), "committed sources"),
             (lambda m: m["artifacts"].update({"more.patch": "b" * 64}), "committed sources"),
+            (lambda m: m["artifacts"].update({"release_build.py": "b" * 64}), "committed sources"),
+            (lambda m: m["artifacts"].pop("release_build.py"), "committed sources"),
+            # Made by build.sh alone, so with the options of the shell that called it
+            (lambda m: [m["artifacts"].pop(p.name) for p in gguf_quant.RELEASE], "not built by release.sh"),
         ):  # fmt: skip
             found = self.parts()
             for m, _ in found:
@@ -211,7 +217,7 @@ class Parts(unittest.TestCase):
 
     def test_driver_refuses_a_stale_build(self):
         def stamp(built, home):
-            """What build.sh does at its end"""
+            """What build.sh and release.sh do at their ends"""
             for cc in gguf_quant.COMPILERS:
                 files = [*sorted(home.iterdir()), *sorted(built.glob(f"*-{cc}/*"))]
                 lines = [f"{gguf_quant.sha256(f)}  {f.name if f.parent == home else f.relative_to(built)}\n" for f in files]  # fmt: skip
@@ -225,12 +231,14 @@ class Parts(unittest.TestCase):
             "a source has changed ": lambda built, home: (home / "more.patch").write_text("new"),
             "different sources": lambda built, home: (built / "built-gcc.txt").write_text(
                 (built / "built-gcc.txt").read_text().replace(gguf_quant.sha256(home / "build.sh"), "b" * 64)),
+            "not built by release.sh": lambda built, home: [f.write_text("".join(
+                x for x in f.read_text().splitlines(True) if "release" not in x)) for f in built.glob("built-*.txt")],
         }  # fmt: skip
         for why, spoil in spoils.items():
             with tempfile.TemporaryDirectory() as t, self.subTest(why):
                 built, home = Path(t, "built"), Path(t, "home")
                 home.mkdir()
-                for name in ("build.sh", "lanes.patch"):
+                for name in ("build.sh", "lanes.patch", "release.sh", "release_build.py"):  # fmt: skip
                     (home / name).write_text(name)
                 for arm in ("lanes-gcc", "lanes-clang"):
                     (built / arm).mkdir(parents=True)
@@ -239,6 +247,11 @@ class Parts(unittest.TestCase):
                 spoil(built, home)
                 with (
                     mock.patch.object(gguf_quant, "SOURCES", home),
+                    mock.patch.object(
+                        gguf_quant,
+                        "RELEASE",
+                        (home / "release.sh", home / "release_build.py"),
+                    ),
                     mock.patch.object(driver, "BUILD", built),
                     mock.patch.object(driver, "inputs", side_effect=StopIteration),
                     mock.patch("sys.argv", ["x", "--check"]),

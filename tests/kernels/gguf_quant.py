@@ -10,9 +10,12 @@ objects  no copy of a lane search for AVX2 holds a fused multiply-add, neither i
 files    whole files of a small model for every K type, with and without an importance matrix, with 1 and 16
          threads, from every arm. Then a NaN and an infinity in the model and a NaN
          in the importance matrix, which every arm must refuse without a usable file. --save writes the record that benchmarks/gguf_quant_evidence.py reads.
+sanitizer  the kernel check in small, with every patched file built to stop at undefined behaviour. Then a signed overflow
+         planted in each of the two functions of the patch, which must be reported.
 
-All need the output of benchmarks/gguf_quant/build.sh, by default build/gguf-quant. The small model is cut from
+All need the output of benchmarks/gguf_quant/release.sh, by default build/gguf-quant. The small model is cut from
 the model of the plan: two layers and the first 4,096 rows of the token embedding.
+All code that these checks compile has the options of a release too, because the compilers of Nix can define signed overflow.
 """
 
 import argparse
@@ -30,6 +33,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# Last, because benchmarks has a folder with the name of this file
+sys.path.append(str(ROOT / "benchmarks"))
+import release_build  # ty: ignore[import-not-found]
+
 HARNESS = Path(__file__).with_suffix(".c")
 SOURCES = ROOT / "benchmarks/gguf_quant"
 PATCHES = ("lanes", "clones")
@@ -56,7 +63,14 @@ MATRIX = (
     "e85aa84d17c17a4d9d3add356d675c9cdcadd7a7bf5871580a92e266df0da803",
 )
 # llama.cpp's own flags for ggml-quants.c in a release build. ggml-base gets no flag for the CPU.
-FLAGS = ("-O3", "-DNDEBUG", "-std=gnu11", "-fPIC", "-D_GNU_SOURCE", "-D_XOPEN_SOURCE=600")  # fmt: skip
+PLAIN = ("-O3", "-DNDEBUG", "-std=gnu11", "-fPIC", "-D_GNU_SOURCE", "-D_XOPEN_SOURCE=600")  # fmt: skip
+FLAGS = (*PLAIN, *release_build.FLAGS.split())
+# What release.sh adds to the record of build.sh when the programs have the code of a release
+RELEASE = (SOURCES / "release.sh", SOURCES.parent / "release_build.py")
+SANITIZE = ("-fsanitize=undefined", "-fno-sanitize-recover=undefined", "-g")
+# The first line of both functions of the patch, and a signed overflow that no compiler can foresee
+FIRST = "    lanes_f x["
+OVERFLOW = "    { static volatile int big = 0x7fffffff; big = big + 1; }\n"
 # Name, patch, text in the patched file, replacement
 DEFECTS = (
     ("a tie takes the later candidate", "lanes", "(error[k] < best[k])", "(error[k] <= best[k])"),
@@ -84,18 +98,20 @@ DEFECTS = (
 )  # fmt: skip
 
 
-def sources():
-    """The committed files that the programs are built from, with their hashes."""
-    return {p.name: sha256(p) for p in (SOURCES / "build.sh", *SOURCES.glob("*.patch"))}
+def sources(release=True):
+    """The committed files that the programs are built from, with their hashes. RELEASE says if they must have the options of a
+    release. Those of the K study must, and those of the IQ study must not, because it was measured before."""
+    files = (SOURCES / "build.sh", *SOURCES.glob("*.patch"), *(RELEASE if release else ()))  # fmt: skip
+    return {p.name: sha256(p) for p in files}
 
 
-def up_to_date(built):
-    """What build.sh wrote last: the hashes of its sources and of all that it built. An error if one is another now."""
+def up_to_date(built, release=True):
+    """What the build wrote last: the hashes of its sources and of all that it built. An error if one is another now."""
     found = {}
     for cc in COMPILERS:
         stamp = built / f"built-{cc}.txt"
         if not stamp.exists():
-            raise ValueError(f"no {stamp}: run build.sh to its end")
+            raise ValueError(f"no {stamp}: run {'release' if release else 'build'}.sh to its end")  # fmt: skip
         for sha, name in (
             line.split("  ", 1) for line in stamp.read_text().splitlines()
         ):
@@ -103,8 +119,10 @@ def up_to_date(built):
                 raise ValueError(f"{name}: the compilers built different sources")
             if "/" in name and sha256(built / name) != sha:
                 raise ValueError(f"{name} is not the file that build.sh made")
-    if {name: sha for name, sha in found.items() if "/" not in name} != sources():
-        raise ValueError("a source has changed since the build: run build.sh")
+    if any(p.name in found for p in RELEASE) != release:
+        raise ValueError(f"the programs were {'not ' if release else ''}built by release.sh")  # fmt: skip
+    if {n: sha for n, sha in found.items() if "/" not in n} != sources(release):
+        raise ValueError("a source has changed since the build: build again")
     return found
 
 
@@ -116,10 +134,9 @@ def run(*command, **options):
 
 
 def compiled(*command):
-    code, out = run(
-        *command,
-        env={k: v for k, v in os.environ.items() if k != "NIX_ENFORCE_NO_NATIVE"},
-    )
+    env = {k: v for k, v in os.environ.items() if k != "NIX_ENFORCE_NO_NATIVE"}
+    # Empty, because without this variable the compilers of Nix take their own list
+    code, out = run(*command, env=env | {"NIX_HARDENING_ENABLE": ""})
     if code:
         raise ValueError(f"{command[0]}: {out}")
 
@@ -150,11 +167,12 @@ def stock_object(built, compiler, to):
     return to
 
 
-def harness(built, compiler, stock, source, to):
+def harness(built, compiler, stock, source, to, *more):
     ggml = built / "pristine/ggml"
     compiled(
         compiler,
         *FLAGS,
+        *more,
         "-w",
         f'-DSOURCE="{source}"',
         f"-I{ggml}/src",
@@ -232,6 +250,43 @@ def defects(built, a):
     print(f"{len(DEFECTS)} planted defects caught")
 
 
+def reported(program, modes):
+    """Run the checks until one stops at undefined behaviour, and return its report, or None. Another failure is an error."""
+    for mode in modes:
+        code, out = run(program, *mode)
+        if "runtime error" in out:
+            line = next(x for x in out.splitlines() if "runtime error" in x)
+            return re.sub(r"^\S*/", "", line)
+        if code:
+            raise ValueError(f"{program.name} {mode[0]}: code {code} without a report\n{out}")  # fmt: skip
+    return None
+
+
+def sanitizer(built, a):
+    modes = (("search", 5, a.trials // 10), ("rows", 5, a.rounds // 10))
+    with tempfile.TemporaryDirectory(dir=built) as t:
+        for cc in COMPILERS:
+            stock = stock_object(built, cc, Path(t, f"{cc}.o"))
+            for patch in PATCHES:
+                source = built / f"src/{patch}/ggml-quants.c"
+                program = harness(built, cc, stock, source, Path(t, f"{patch}-{cc}"), *SANITIZE)  # fmt: skip
+                if found := reported(program, modes):
+                    raise SystemExit(f"{patch}, {cc}: {found}")
+                print(f"{patch}, {cc}: no undefined behaviour reported", flush=True)
+            first, *rest = (built / "src/lanes/ggml-quants.c").read_text().split(FIRST)
+            if len(rest) != 2:
+                raise ValueError(f"{len(rest)} functions of the patch")
+            for i in range(2):
+                marks = [OVERFLOW * (i == j) + FIRST for j in range(2)]
+                source = Path(t, f"planted-{i}.c")
+                source.write_text(first + marks[0] + rest[0] + marks[1] + rest[1])
+                program = harness(built, cc, stock, source, Path(t, f"planted-{i}-{cc}"), *SANITIZE)  # fmt: skip
+                found = reported(program, modes)
+                if "signed integer overflow" not in (found or ""):
+                    raise SystemExit(f"{cc}: the overflow planted in function {i + 1} is not reported: {found}")  # fmt: skip
+                print(f"{cc}, planted in function {i + 1}: {found}", flush=True)
+
+
 def copies(path):
     """The lane searches in a binary: instructions with 256-bit registers and fused ones for each copy."""
     text = subprocess.check_output(
@@ -253,10 +308,10 @@ def copies(path):
 def objects(built, a):
     ggml, source = built / "pristine/ggml", built / "src/clones/ggml-quants.c"
 
-    def build(compiler, to, *more, source=source):
+    def build(compiler, to, *more, source=source, flags=FLAGS):
         compiled(
             *compiler,
-            *FLAGS,
+            *flags,
             *more,
             "-w",
             f"-I{ggml}/src",
@@ -308,7 +363,8 @@ def objects(built, a):
                     flush=True,
                 )
         for i, compiler in enumerate(map(shlex.split, a.plain)):
-            found = build(compiler, Path(t, f"plain-{i}.o"))
+            # MinGW does not know every option of a release
+            found = build(compiler, Path(t, f"plain-{i}.o"), flags=PLAIN)
             symbols = subprocess.check_output(
                 ["nm", Path(t, f"plain-{i}.o")], text=True
             )
@@ -504,7 +560,8 @@ def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument("suite", choices=("kernel", "defects", "objects", "files"))
+    suites = {"kernel": kernel, "defects": defects, "objects": objects, "files": files, "sanitizer": sanitizer}  # fmt: skip
+    p.add_argument("suite", choices=suites)
     p.add_argument("--built", type=Path, default=ROOT / "build/gguf-quant")
     p.add_argument("--models", type=Path, default=ROOT / ".local/refs")
     p.add_argument(
@@ -532,9 +589,7 @@ def main():
     )
     a = p.parse_args()
     up_to_date(a.built)
-    {"kernel": kernel, "defects": defects, "objects": objects, "files": files}[a.suite](
-        a.built.resolve(), a
-    )
+    suites[a.suite](a.built.resolve(), a)
 
 
 if __name__ == "__main__":

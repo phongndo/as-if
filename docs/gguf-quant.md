@@ -85,6 +85,7 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 | `gguf_quant.py kernel`, `rows` | 447,400 comparisons of a block of 256 weights with GCC and 445,550 with Clang, for each patch: all five types against the stock file, 15 kinds of input, two of them with NaN and one with infinities, 6 kinds of matrix | A sample. NaN with a payload is counted apart |
 | `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only very few searches, so that path has few samples |
 | `gguf_quant.py objects` | The machine code of the AVX2 copies holds no fused operation. The check fails for copies made for x86-64-v3, and for GCC with `-mfma`. Compilers for musl and MinGW get no copies | macOS, MSVC, Android, FreeBSD |
+| `gguf_quant.py sanitizer` | The two checks above in small, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
 | `gguf_quant.py files` | Whole files of a small model: nine file types, with and without a matrix, 1 and 16 threads, all programs. One SHA-256 per type. NaN and infinity are refused | One small model |
 | Timed sessions | The SHA-256 of every timed file of the full model | One model |
 
@@ -100,6 +101,9 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 | Q6_K, 8 | ⟨⟩ | ⟨⟩ | | |
 | Every matrix Q3_K, 8 | ⟨⟩ | **⟨about 1.0⟩** | | |
 | Q4_K_M, 16 | ⟨numbers, or "not measured officially"⟩ | | | |
+
+The programs have the compiler options of a llama.cpp release, that is the defaults of Ubuntu's GCC ([`release_build.py`](../benchmarks/release_build.py)), but come from GCC 16.2. A first session with
+the options of Nix's compilers was [stopped and does not count](../benchmarks/gguf-quant-plan.md#2026-12-24-the-first-session-does-not-count), because they change the gain for Q6_K by more than 3%.
 
 Each number is the median of 30 pairs per session, spread over several quiet leases of a shared machine. In the primary cells half of the pairs
 run programs that were linked in another order. ⟨The medians of the two orders are A and B, and C and D with a matrix.⟩
@@ -137,6 +141,9 @@ with AVX2 copies, IQ3_S C and D.⟩ ⟨IQ2_S, a secondary cell: E and F.⟩ IQ2_
 exploratory run each on the full model. The patch changes
 their code too, with the same bytes.
 
+The programs of this study have options that Nix's compilers add and a release does not have. They make the gains smaller: without them all six
+ratios of an [exploratory test](../benchmarks/gguf-quant-iq-plan.md#2026-12-24-the-options-of-the-build) were larger, by 0.6% to 2.6%.
+
 What it does:
 
 - Scales whose rounded group is the same point, up to eight in a row, share one list of neighbours. The distances of all eight to one neighbour are computed at once.
@@ -156,6 +163,7 @@ The theorem speaks about that search for any arithmetic. It does not speak about
 |---|---|---|
 | `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | Blocks of 256 weights against the stock file, for each build: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
+| `gguf_quant_iq.py sanitizer` | The first check in small, with the patched file built to stop at undefined behaviour of C. A signed overflow planted in each function of the patch is reported | A sample. Only what `-fsanitize=undefined` finds |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
 | `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |
 

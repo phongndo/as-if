@@ -46,6 +46,10 @@ Speed on the two larger models, both sessions, Ryzen 9 9950X, 8 threads:
 | Stock with a micro-batch of one token | Equal for one sequence and one number of threads | | 24.48 to 24.55 (1.5B, 512) | |
 | The property without new kernels, against stock | Equal | 0.93 to 0.94 | **0.58 to 0.73** | 0.99 |
 
+These programs have options that Nix's compilers add and a release does not have. With the options of a release instead, stock's time divided by the patch's was
+smaller in all four cells of an exploratory session, by 0.2% to 1.6% (`llama_batch` in [`hardening.json`](../benchmarks/evidence/hardening.json); 1.5B only, 8 threads, and each 95% interval includes no change).
+So the table may show the gains slightly too large, but by less than the 3% that was set before the run as the limit for new sessions.
+
 ik_llama.cpp rounds Q4_K and Q6_K weights a second time for large batches, to 8 bits with one scale per 256 weights
 (`iqk_convert_q4_k_r4_q8_k_r16` in `iqk_gemm_kquants.cpp` at `4c5bafb0`). Single tokens use the weights
 of the file.

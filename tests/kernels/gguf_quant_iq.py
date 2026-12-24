@@ -7,11 +7,15 @@ objects  the AVX2 copies are there, no copy holds a fused multiply-add, and copi
 files    whole files of a small model for every file type with IQ matrices, with 1 and 16 threads, from every arm.
          --save writes the record that benchmarks/gguf_quant_evidence.py reads, after each type. A second run goes on
          from there if the programs and the inputs are the same.
+sanitizer  the kernel check in small, with every patched file built to stop at undefined behaviour. Then a signed overflow
+         planted in each of the two functions of the patch, which must be reported.
 
 All need the output of benchmarks/gguf_quant/build.sh and then of benchmarks/gguf_quant/iq/build.sh, by default build/gguf-quant.
 Before any check, up_to_date shows that the programs under test are the new ones: their hashes are those of the record that
 the build wrote last, no two programs are equal, and only the patched ones hold the functions of the patch. Without that a failed
 build could compare stock with itself and pass.
+
+The programs have the options that Nix's compilers add, see the plan. The code that these checks compile has those of a release.
 """
 
 import argparse
@@ -25,7 +29,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import gguf_quant
-from gguf_quant import COMPILERS, FLAGS, MATRIX, MODEL, ROOT, THREADS, compiled, run, sha256
+from gguf_quant import (
+    COMPILERS,
+    FLAGS,
+    MATRIX,
+    MODEL,
+    ROOT,
+    THREADS,
+    compiled,
+    run,
+    sha256,
+)
 
 HARNESS = Path(__file__).with_suffix(".c")
 SOURCES = gguf_quant.SOURCES / "iq"
@@ -88,12 +102,14 @@ def really_new(programs, names=functions):
         seen[sha] = arm
         there = [f for f in FUNCTIONS if f in names(path)]
         if there != (list(FUNCTIONS) if arm.startswith("iq-") else []):
-            raise ValueError(f"{arm} has {there or 'none'} of the functions of the patch")
+            raise ValueError(
+                f"{arm} has {there or 'none'} of the functions of the patch"
+            )
 
 
 def up_to_date(built):
     """The records of both build scripts, and a proof that the programs under test are the new ones."""
-    found = gguf_quant.up_to_date(built)
+    found = gguf_quant.up_to_date(built, release=False)
     new = {}
     for cc in COMPILERS:
         stamp = built / f"built-iq-{cc}.txt"
@@ -194,6 +210,34 @@ def defects(built, a):
     print(f"{len(DEFECTS[low:high])} of {len(DEFECTS)} planted defects, all caught")
 
 
+def sanitizer(built, a):
+    # A tenth, as in the K check, is too few: stock and the patch stop at most inputs with NaN, and a kind of input without any block fails the check
+    modes = [("rows", 5, a.rounds // 2)]
+    with tempfile.TemporaryDirectory(dir=built) as t:
+        for cc in COMPILERS:
+            more = openmp(cc, t)
+            stock = stock_object(built, cc, Path(t, f"{cc}.o"), more)
+            more += gguf_quant.SANITIZE
+            for patch in PATCHES:
+                source = built / f"src/{patch}/ggml-quants.c"
+                program = harness(built, cc, source, Path(t, f"{patch}-{cc}"), more, stock)  # fmt: skip
+                if found := gguf_quant.reported(program, modes):
+                    raise SystemExit(f"{patch}, {cc}: {found}")
+                print(f"{patch}, {cc}: no undefined behaviour reported", flush=True)
+            text = (built / "src/iq-lanes/ggml-quants.c").read_text()
+            for name in FUNCTIONS:
+                heads = re.findall(rf"^QK_CLONES static void {name}\([^;{{]*\{{\n", text, re.MULTILINE)  # fmt: skip
+                if len(heads) != 1:
+                    raise ValueError(f"{name}: {len(heads)} places")
+                source = Path(t, f"{name}.c")
+                source.write_text(text.replace(heads[0], heads[0] + gguf_quant.OVERFLOW))  # fmt: skip
+                program = harness(built, cc, source, Path(t, f"{name}-{cc}"), more, stock)  # fmt: skip
+                found = gguf_quant.reported(program, modes)
+                if "signed integer overflow" not in (found or ""):
+                    raise SystemExit(f"{cc}: the overflow planted in {name} is not reported: {found}")  # fmt: skip
+                print(f"{cc}, planted in {name}: {found}", flush=True)
+
+
 def copies(path):
     """The searches in a binary: instructions with 256-bit registers and fused ones for each copy."""
     text = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", path], text=True)  # fmt: skip
@@ -290,7 +334,8 @@ def files(built, a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
-    p.add_argument("suite", choices=("kernel", "defects", "objects", "files"))
+    suites = {"kernel": kernel, "defects": defects, "objects": objects, "files": files, "sanitizer": sanitizer}  # fmt: skip
+    p.add_argument("suite", choices=suites)
     p.add_argument("--built", type=Path, default=ROOT / "build/gguf-quant")
     p.add_argument("--models", type=Path, default=ROOT / ".local/refs")
     p.add_argument("--rounds", type=int, default=100, help="matrices per class, type and seed")  # fmt: skip
@@ -300,7 +345,7 @@ def main():
     p.add_argument("--save", type=Path, metavar="JSON", help="write the record of files")  # fmt: skip
     a = p.parse_args()
     up_to_date(a.built)
-    {"kernel": kernel, "defects": defects, "objects": objects, "files": files}[a.suite](a.built.resolve(), a)  # fmt: skip
+    suites[a.suite](a.built.resolve(), a)
 
 
 if __name__ == "__main__":

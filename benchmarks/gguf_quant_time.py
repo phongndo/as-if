@@ -1,7 +1,7 @@
 """Time whole runs of llama-quantize: the scale search in lanes against stock llama.cpp.
 
-See gguf-quant-plan.md, and gguf-quant-iq-plan.md for the IQ types. The programs come from benchmarks/gguf_quant/build.sh
-and benchmarks/gguf_quant/iq/build.sh. A cell is one file type with
+See gguf-quant-plan.md, and gguf-quant-iq-plan.md for the IQ types. The programs come from benchmarks/gguf_quant/release.sh, those
+of the IQ study from build.sh and iq/build.sh in the same folder. A cell is one file type with
 one number of threads. In each of its 30 blocks every arm runs once, and all files must have one SHA-256.
 For the primary cells half of the blocks run programs with the second link order.
 parts.py runs a cell in parts. --check runs one block of every cell without a session, with --iq of the IQ cells.
@@ -50,7 +50,10 @@ CELLS = {
 # AVX2 copies, because that is the faster of the two. The model is a quarter of MODEL, so that a block fits into a part.
 IQ_STOCK, IQ_NEW, IQ_CLONES = "clones-gcc", "iq-lanes-gcc", "iq-clones-gcc"
 IQ_ARMS = (IQ_STOCK, IQ_NEW, IQ_CLONES)
-QUARTER = ("quarter.gguf", "0ffb23c18276865d6dd952e7ef42065dc24e8be512d5e36f4e823bf41c2fb0eb")
+QUARTER = (
+    "quarter.gguf",
+    "0ffb23c18276865d6dd952e7ef42065dc24e8be512d5e36f4e823bf41c2fb0eb",
+)
 IQ_CELLS = {
     "iq3_xxs-matrix": (("IQ3_XXS", "--imatrix", MATRIX[0]), 8, IQ_ARMS, 2),
     "iq3_s-matrix": (("IQ3_S", "--imatrix", MATRIX[0]), 8, IQ_ARMS, 2),
@@ -82,7 +85,9 @@ def place(name):
 
 def programs_of(cell):
     """All programs of the study that a cell belongs to."""
-    return [arm + link for link in ORDERS for arm in (IQ_ARMS if cell in IQ_CELLS else ARMS)]
+    return [
+        arm + link for link in ORDERS for arm in (IQ_ARMS if cell in IQ_CELLS else ARMS)
+    ]
 
 
 def plan(cell, part):
@@ -203,7 +208,9 @@ def main():
     p.add_argument("cell", choices=CELLS, nargs="?")
     p.add_argument("--part", type=int, help="see parts.py")
     p.add_argument("--check", action="store_true")
-    p.add_argument("--iq", action="store_true", help="the IQ cells, with --check and no cell")
+    p.add_argument(
+        "--iq", action="store_true", help="the IQ cells, with --check and no cell"
+    )
     p.add_argument("--out", type=Path)
     p.add_argument("--exploratory", action="store_true", help="also in a changed tree")
     a = p.parse_args()

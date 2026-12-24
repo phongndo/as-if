@@ -44,7 +44,7 @@ from record import check_build, duration, require, sha256_ok
 sys.path.append(str(Path(__file__).resolve().parents[1] / "tests/kernels"))
 import gguf_quant_iq
 from gguf_quant import ARMS as FILE_ARMS
-from gguf_quant import THREADS, TYPES, sources
+from gguf_quant import COMPILERS, RELEASE, THREADS, TYPES, sources
 
 ROOT = Path(__file__).with_name("evidence")
 FILES = ROOT / "gguf-quant-files.json"
@@ -70,10 +70,19 @@ def check(files):
     want = [(str(b), str(s), link, arm) for b, s, link, arms in plan(cell, part) for arm in arms]  # fmt: skip
     require([(r["block"], r["seed"], r["link"], r["arm"]) for r in rows] == want, f"{cell} {part}: blocks or their order")  # fmt: skip
     made, programs = m["artifacts"], build(m)[1]
-    require({n: sha for n, sha in made.items() if "/" not in n} == sources(), f"{cell} {part}: not built from the committed sources")  # fmt: skip
+    # The K programs have the options of a release. The IQ programs were built and measured before release.sh, see the plans
+    release = cell not in IQ_CELLS
+    require(any(p.name in made for p in RELEASE) == release, f"{cell} {part}: {'not ' if release else ''}built by release.sh")  # fmt: skip
+    # iq/build.sh also records the lists that build.sh wrote for its baselines
+    lists = set() if release else {f"built-{cc}.txt" for cc in COMPILERS}
+    require(lists <= set(made), f"{cell} {part}: no list of the baselines")
+    require({n: sha for n, sha in made.items() if "/" not in n and n not in lists} == sources(release), f"{cell} {part}: not built from the committed sources")  # fmt: skip
     if cell in IQ_CELLS:
         require({n: sha for n, sha in made.items() if n.startswith("iq/")} == gguf_quant_iq.sources(), f"{cell} {part}: not built from the committed sources")  # fmt: skip
-    require(len(set(programs.values())) == len(programs), f"{cell} {part}: two programs are equal")
+    require(
+        len(set(programs.values())) == len(programs),
+        f"{cell} {part}: two programs are equal",
+    )
     require(all(made.get(f"{name}/llama-quantize") == sha for name, sha in programs.items()), f"{cell} {part}: timed another program than build.sh made")  # fmt: skip
     times = [int(r["ns"]) for r in rows]
     require(min(times) > 0 and sum(times) < duration(m), f"{cell} {part}: times")
@@ -87,11 +96,15 @@ class Study(NamedTuple):
     cells: tuple[str, ...]
     primary: tuple[str, ...]
     arms: tuple[str, ...]
-    lowest: dict[str, float]  # the patched arms that carry a claim, and what the lower end of the interval must exceed
+    lowest: dict[
+        str, float
+    ]  # the patched arms that carry a claim, and what the lower end of the interval must exceed
     files: Path
     revision: str
     file_arms: tuple[str, ...]
-    types: tuple[str, ...]  # of the whole files, with "-matrix" for those with an importance matrix
+    types: tuple[
+        str, ...
+    ]  # of the whole files, with "-matrix" for those with an importance matrix
 
 
 K = Study(K_CELLS, tuple(c for c in PRIMARY if c not in IQ_PRIMARY), ARMS, {NEW: LOWEST}, FILES, REVISION,
@@ -208,12 +221,16 @@ def main():
         study.files.write_bytes(a.files.read_bytes())
         for cell in study.cells:
             n = PARTS[cell]
-            if cell in study.primary or all((d / cell / str(n - 1)).exists() for d in a.save):
+            if cell in study.primary or all(
+                (d / cell / str(n - 1)).exists() for d in a.save
+            ):
                 for s, d in zip(SESSIONS, a.save, strict=True):
                     parts.save(d / cell, n, archive(cell, s), check)
     results, shas, sessions = {}, {}, {s: [] for s in SESSIONS}
     for cell in study.cells:
-        if cell not in study.primary and not any(archive(cell, s).exists() for s in SESSIONS):
+        if cell not in study.primary and not any(
+            archive(cell, s).exists() for s in SESSIONS
+        ):
             print(f"{cell}: not in both sessions, no claim")
             continue
         for s in SESSIONS:
@@ -240,7 +257,9 @@ def main():
     revision, programs, built = made = sessions[1][0]["build"]
     require(all(c["build"] == made for f in sessions.values() for c in f), "the cells differ in their build")  # fmt: skip
     require(revision.startswith(study.revision), "wrong revision")
-    require(set(programs) == {arm + o for arm in study.arms for o in ORDERS}, "programs")
+    require(
+        set(programs) == {arm + o for arm in study.arms for o in ORDERS}, "programs"
+    )
     require(len(set(programs.values())) == len(programs), "two programs are equal")
     spent = [sum(c["ns"] for c in f) / 6e10 for f in sessions.values()]
     print("accepted parts took", ", ".join(f"{t:.1f}" for t in spent), "minutes")

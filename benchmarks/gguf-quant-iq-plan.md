@@ -67,13 +67,34 @@ Each part has two blocks. By the exploratory block a part runs the programs for 
 ```sh
 nix shell --inputs-from . nixpkgs#cmake nixpkgs#ninja -c benchmarks/gguf_quant/build.sh LLAMA
 nix shell --inputs-from . nixpkgs#cmake nixpkgs#ninja -c benchmarks/gguf_quant/iq/build.sh
-for check in kernel defects objects; do python3 -B tests/kernels/gguf_quant_iq.py $check; done
+for check in kernel defects objects sanitizer; do python3 -B tests/kernels/gguf_quant_iq.py $check; done
 record=.local/results/gguf-quant-iq-files.json
 python3 -B tests/kernels/gguf_quant_iq.py files --save $record
 python3 -B benchmarks/gguf_quant_time.py --check --iq
 python3 -B benchmarks/parts.py .local/results/gguf-quant-iq-1/iq3_xxs-matrix 30 -- python3 -B benchmarks/gguf_quant_time.py iq3_xxs-matrix
 python3 -B benchmarks/gguf_quant_evidence.py --iq --files $record --save .local/results/gguf-quant-iq-{1,2}
 ```
+
+## 2026-12-24: the options of the build
+
+The programs of this study come from `build.sh` and `iq/build.sh` in this repository's Nix shell, whose compilers add options that a release of llama.cpp does not have. The K study stopped a session
+[for that reason](gguf-quant-plan.md#2026-12-24-the-first-session-does-not-count). The same rule, set before the test, holds here: if the options move a ratio by more than 3%, the first session does
+not count. An exploratory test ran three blocks for each cell with every program built twice, with equal files. [`hardening.json`](evidence/hardening.json) holds every time:
+
+| Baseline's time / the patch's time, GCC | `iq-lanes-gcc` | without the options | `iq-clones-gcc` | without the options |
+|---|---:|---:|---:|---:|
+| `iq3_xxs-matrix` | 2.074 | 2.086, +0.6% | 2.680 | 2.705, +0.9% |
+| `iq3_s-matrix` | 2.088 | 2.114, +1.2% | 2.747 | 2.764, +0.6% |
+| `iq2_s-matrix` | 1.487 | 1.527, +2.6% | 2.033 | 2.068, +1.7% |
+
+No ratio moves by more than 3%, so the first session counts and the second one runs the same programs. All six ratios are larger without the options, so the options make the measured gains
+smaller. By CPU time in place of wall time the largest change is 1.8% in the primary cells and 2.9% for `iq-lanes-gcc` in IQ2_S. So IQ2_S, the secondary cell, lies at the limit: in one of its three blocks
+the ratio moved by 3.2%, and three blocks cannot separate 2.9% from 3%. Other work ran on the host during one block of IQ2_S. Its times do not stand out.
+
+The same job with Clang's builds was disturbed: the same program ran for 6.3 to 7.9 s in different blocks. The record holds it, and no conclusion rests on it. No session times these builds.
+
+The reader takes only parts of this build. It refuses a part whose programs come from [`release.sh`](gguf_quant/release.sh), as it refuses a part of the K study whose programs do not.
+The checks of the code (`kernel`, `defects`, `sanitizer`) compile the patch with the options of a release, and the checks of whole programs (`objects`, `files`) use the programs of the study.
 
 ## Numbers that guided this plan
 
