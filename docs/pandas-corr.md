@@ -1,7 +1,7 @@
 # Correlation of all pairs of columns in pandas
 
 [Functions](../benchmarks/pandas/shared_corr.pyx) ·
-[Proof](../AsIf/Optimizations/SharedCorr.lean) ·
+[Proof](../AsIf/Optimizations/SharedCorr.lean), [its words](../AsIf/Optimizations/SharedCorrWords.lean) ·
 [Tests](../tests/pandas_corr.py) ·
 [Plan](../benchmarks/pandas-corr-plan.md)
 
@@ -65,10 +65,12 @@ For any rounding and with overflow:
 - `cross_blocks`: the sums may take the rows in blocks, all pairs block by block.
 - `runMasked_eq_run`: skipping rows equals collecting the others first.
 - `lane_eq_runMasked`: a lane that multiplies by one or zero and ends finite holds the state
-  of the loop over one pair. This assumes eight facts about zeros and finite values. They hold
-  in IEEE formats that round to nearest, but **they are hypotheses here, not theorems**.
+  of the loop over one pair. This assumes eight facts about zeros and finite values.
+- `zeros`: the eight facts hold for the binary64 words of `AsIf/Float64`, which round to nearest and do not fuse.
+- `lane_words`: so for all words and any missing values, a lane that the code keeps has the words of the loop
+  over one pair. Here the lane is written as the code runs it: it leaves out the rows that `x` misses, and `y` is zero where it misses.
 
-The proof does not cover the compiled code, the grouping, the quotient or Spearman.
+The proof does not cover the compiled code, fused operations, the grouping, the quotient or Spearman.
 
 ## Tests
 

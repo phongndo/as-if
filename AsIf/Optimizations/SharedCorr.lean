@@ -5,7 +5,8 @@ and with several pairs side by side.
 The pair loop of pandas (`nancorr`) runs five serial chains over the rows that
 both columns have. The operations are any functions, so the results hold for
 rounded arithmetic, in every rounding mode, and for overflow. The masked lanes
-need three facts about the addition of a zero, which are hypotheses here.
+need eight facts about zeros and finite values, which are hypotheses here.
+`SharedCorrWords.lean` proves them for a model of binary64 words.
 
 The model does not cover the compiled code, the grouping of columns by their
 missing rows, the clipping or the final quotient.
@@ -138,7 +139,8 @@ structure Zeros (o : Ops α) (one : α) (Fin Small Up : α → Prop) : Prop wher
   mul_one : ∀ a, Fin a → o.mul a one = a
   mul_zero : ∀ a, Fin a → Small (o.mul a o.zero)
   mul_small : ∀ a b, Fin a → Small b → Small (o.mul a b)
-  add_small : ∀ a b, Up a → Small b → o.add a b = a
+  /-- Only for a finite `a`: a signaling NaN plus zero is another word. -/
+  add_small : ∀ a b, Fin a → Up a → Small b → o.add a b = a
   up_zero : Up o.zero
   up_add : ∀ a b, Up a → Up (o.add a b)
   fin_add : ∀ a b, Fin (o.add a b) → Fin a ∧ Fin b
@@ -179,13 +181,13 @@ theorem lane_eq_runMasked {o : Ops α} {one : α} {Fin Small Up : α → Prop}
     · simp only [hb, Bool.false_eq_true, ite_false] at g3 g4 g5 r1 r2
       have dx := h.mul_zero _ g1
       have dy := h.mul_zero _ g2
-      have mx := h.add_small _ _ u1 (h.mul_small _ _ r1 dx)
-      have my := h.add_small _ _ u2 (h.mul_small _ _ r2 dy)
+      have mx := h.add_small _ _ f1 u1 (h.mul_small _ _ r1 dx)
+      have my := h.add_small _ _ f2 u2 (h.mul_small _ _ r2 dy)
       rw [mx] at g3 g5
       rw [my] at g4
       simp only [lane, laneStep, hb, Bool.false_eq_true, ite_false, mx, my,
-        h.add_small _ _ u3 (h.mul_small _ _ g3 dx), h.add_small _ _ u4 (h.mul_small _ _ g4 dy),
-        h.add_small _ _ u5 (h.mul_small _ _ g5 dy)]
+        h.add_small _ _ f3 u3 (h.mul_small _ _ g3 dx), h.add_small _ _ f4 u4 (h.mul_small _ _ g4 dy),
+        h.add_small _ _ f5 u5 (h.mul_small _ _ g5 dy)]
     · simp only [lane, laneStep, step, hb, ite_true, h.mul_one _ g1, h.mul_one _ g2]
 
 end AsIf.Optimizations.SharedCorr
