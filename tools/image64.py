@@ -10,7 +10,8 @@
 The functions are the 38 in kernels/math64. With `--width 32` they are the 101 in
 kernels/x86_64/math_core_cr.h, and 64 is 32 in the names of the files. With `--width leaf` they are
 those in kernels/leaf_image/library.c, the files are build/leaf_image and ImageLeaf.lean, and the
-library for arm64 also has kernels/aarch64/bf16.S.
+library for arm64 also has kernels/aarch64/bf16.S. `--width loop` is the same for the loops over
+arrays in kernels/loop_image/library.c. These two have no file with the calls.
 
 `x86` is a shared object for x86-64 Linux with AVX, FMA, BMI1, BMI2 and LZCNT. `arm64` is a dynamic
 library for macOS on Apple silicon. Any host of the development shell compiles both object files.
@@ -54,13 +55,12 @@ FLAGS = [
     "-std=c11", "-ffp-contract=off", "-fno-math-errno", "-nostdlibinc",
     "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-Wno-ignored-attributes",
 ]  # fmt: skip
-# The machine code: few forms of instructions, calls that return, no copies of a loop, no calls of
-# `memset` or `memcpy`.
+# The machine code: few forms of instructions, calls that return, no calls of `memset` or `memcpy`.
 FLAGS += [
     "-O2", "-fPIC", "-fvisibility=hidden", "-ffunction-sections", "-fomit-frame-pointer",
-    "-fno-vectorize", "-fno-slp-vectorize", "-fno-unroll-loops",
-    "-mllvm", "-disable-loop-idiom-all", "-fno-jump-tables", "-fno-optimize-sibling-calls",
-    "-fno-stack-protector", "-fno-asynchronous-unwind-tables", "-fno-unwind-tables",
+    "-fno-vectorize", "-fno-slp-vectorize", "-mllvm", "-disable-loop-idiom-all", "-fno-jump-tables",
+    "-fno-optimize-sibling-calls", "-fno-stack-protector", "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
 ]  # fmt: skip
 
 
@@ -125,9 +125,11 @@ ARCHES = {
 }
 
 
-# `headers` are the files with the functions, and `uses` other files that the build reads. `more` has
-# flags for the x86 image. The tables of binary32 are many, and some are used only as numbers in the
-# code, so each one gets a section that the linker can drop. `assembly` is only for arm64.
+# `headers` are the files with the functions, and `uses` other files that the build reads. `pieces`
+# are static functions of these that library.c keeps out of line. `loops` says which loops Clang may
+# copy, and `more` has flags for the x86 image. The tables of binary32 are many, and some are used
+# only as numbers in the code, so each one gets a section that the linker can drop. `assembly` is
+# only for arm64.
 @dataclass(frozen=True)
 class Functions:
     """What the images of one set of functions have in common."""
@@ -147,6 +149,8 @@ class Functions:
     more: list[str] = field(default_factory=list)
     script: Path | None = None
     assembly: dict[str, Path] = field(default_factory=dict)
+    pieces: dict[str, Path] = field(default_factory=dict)
+    loops: tuple[str, ...] = ("-fno-unroll-loops",)
 
 
 WIDTHS = {
@@ -192,6 +196,37 @@ WIDTHS = {
         script=Path("kernels/math32_image/x86.ld"),
         assembly={"as_if_bf16": Path("kernels/aarch64/bf16.S")},
     ),
+    "loop": Functions(
+        source=Path("kernels/loop_image"),
+        library="libas_if_loop",
+        step="asif_loop_",
+        name="loops over arrays",
+        headers=Path("kernels/loop_image/library.c"),
+        uses=[
+            Path("kernels/square_mean.h"),
+            Path("kernels/observed_scale.h"),
+            Path("kernels/math32_image/x86.ld"),
+        ],
+        origin="the files\nthat it includes",
+        public="as_if_*",
+        anchor="as_if_uniform_group",
+        define=["-DAS_IF_MEAN_PORTABLE"],
+        script=Path("kernels/math32_image/x86.ld"),
+        pieces=dict.fromkeys(
+            ("as_if_mean_serial_sum", "as_if_mean_tree", "as_if_mean_apply"),
+            Path("kernels/square_mean.h"),
+        ),
+        # A loop with a constant count of 8 or 16 is unrolled in full, so that no array of the C code
+        # is on the stack with an index. No other loop is.
+        loops=(
+            "-mllvm",
+            "-unroll-runtime=false",
+            "-mllvm",
+            "-unroll-allow-partial=false",
+            "-mllvm",
+            "-unroll-threshold=4000",
+        ),
+    ),
 }
 
 
@@ -205,11 +240,12 @@ class Target:
         self.headers, self.origin = functions.headers, functions.origin
         self.uses, self.imports = functions.uses, functions.imports
         self.assembly = functions.assembly if arch == "arm64" else {}
-        self.own = (*functions.own, *self.assembly)
+        self.pieces = functions.pieces
+        self.own = (*functions.own, *self.assembly, *self.pieces)
         self.public, self.anchor = functions.public, functions.anchor
         self.script = functions.script or self.source / "x86.ld"
         self.flags = [*FLAGS, "-isystem", self.source / "sys", *machine.flags]
-        self.flags += functions.define
+        self.flags += [*functions.loops, *functions.define]
         self.flags += functions.more if arch == "x86" else []
         self.triple = machine.flags[:1]
         self.library = functions.library + machine.suffix
@@ -221,6 +257,8 @@ class Target:
         self.loads = (platform.system(), platform.machine()) == machine.host
         self.directory = ROOT / "build" / self.source.name / arch
         self.name = f"{arch}, {functions.name}"
+        # Whether a Lean file has the registers of each function.
+        self.calls = isinstance(width, int)
 
     def __str__(self):
         return self.name
@@ -537,7 +575,7 @@ def boundary(target, root=ROOT):
         flags=re.DOTALL,
     )
     return re.findall(
-        r"^ASIF_(?:M\d\d|LEAF)_(?:STEP|MANY|TIE|PUBLIC) [^;(]*?\b(\w+)\(",
+        r"^ASIF_(?:M\d\d|LEAF|LOOP)_(?:STEP|MANY|TIE|PUBLIC) [^;(]*?\b(\w+)\(",
         text,
         re.MULTILINE,
     )
@@ -874,7 +912,11 @@ def describe(image):
             {
                 "name": name,
                 "source": known.get(name)
-                or str(target.assembly.get(name, f"{target.source}/library.c")),
+                or str(
+                    (target.assembly | target.pieces).get(
+                        name, f"{target.source}/library.c"
+                    )
+                ),
                 "offset": start,
                 "size": size,
                 "instructions": len(body),
@@ -1090,12 +1132,12 @@ def check(target, lean_file=None, library=None, extra=()):
                 raise Difference("two builds differ")
         inspect(image)
         compare_lean(image, lean_file or ROOT / target.lean)
-        if target.width != "leaf" and not library:
+        if target.calls and not library:
             compare_calls(image)
         loaded = compare_memory(image)
         digest = hashlib.sha256(image.data).hexdigest()
     built = "a given library" if library else "two equal builds"
-    if target.width != "leaf":
+    if target.calls:
         built += ", calls NOT checked" if library else ", the calls"
     memory = (
         "and its memory agree"

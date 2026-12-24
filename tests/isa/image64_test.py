@@ -4,18 +4,24 @@
   python3 -B tests/isa/image64_test.py compare  --arch x86|arm64   the image against a plain build
   python3 -B tests/isa/image64_test.py mpfr     --arch x86|arm64   the image against MPFR
   python3 -B tests/isa/image64_test.py sweep    --arch x86|arm64   the binary32 image on all inputs
+  python3 -B tests/isa/image64_test.py entries  --arch x86|arm64   what a struct of arguments changes
 
-`defects` takes `--width 32` for the binary32 image and `--width leaf` for the leaf functions.
-`compare` calls each of the 38 functions of the binary64 image, and the same function from the
-headers with usual flags, on `--inputs` words, 10^6 without this option. With `--width leaf` it does
-that for the leaf functions. `mpfr` runs the tests in tests/kernels/math64 with the functions of the image
-in place of those of the headers. Both are samples.
+`defects` takes `--width 32` for the binary32 image, `--width leaf` for the leaf functions and
+`--width loop` for the loops over arrays. `compare` calls each of the 38 functions of the binary64
+image, and the same function from the headers with usual flags, on `--inputs` words, 10^6 without
+this option. With `--width leaf` it does that for the leaf functions. With `--width loop` it does
+that for the loops, and `--inputs` is the number of calls, 20000 without the option. `mpfr` runs
+the tests in tests/kernels/math64 with the functions of the image in place of those of the headers.
+Both are samples.
 
 `sweep` calls each binary32 function on all 2^32 inputs. The digest of the results has to be the one
 in tests/oracle/evidence/ports-full.json for the x86-64 build that the interval oracle checked.
 
+`entries` builds the loops over arrays twice, as they are and with arguments in place of each struct.
+The first ones may have more loads of integers and other registers, and nothing else.
+
 `compare`, `mpfr` and `sweep` need a host that can load the library, and a build in build/.
-`defects` builds on its own. These tests show that the build is no broken one. The proofs are about
+`defects` and `entries` build on their own. These tests show that the build is no broken one. The proofs are about
 the bytes.
 """
 
@@ -30,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -60,9 +67,9 @@ def public():
 # The planted defects.
 
 
-def flipped(path, at, output):
+def flipped(path, at, output, bit=0):
     data = bytearray(path.read_bytes())
-    data[at] ^= 1
+    data[at] ^= 1 << bit
     output.write_bytes(data)
     if platform.system() == "Darwin":
         # The system kills a process that loads a page which does not fit the signature.
@@ -87,7 +94,7 @@ def refused(what, wanted, action):
 
 
 # A function and a table where the bytes below change, one more function, and flags that change the
-# code. The leaf functions have no a * b + c.
+# code. The leaf functions have no a * b + c. The loops do not have the flag -fno-unroll-loops.
 USUAL = ("-ffp-contract=fast", "-O1")
 EXAMPLES = {
     64: ("asif_m64_exp_core", "ASIF_M64_EXP2", "asif_m64_whole", USUAL, "M64_STEP"),
@@ -104,6 +111,13 @@ EXAMPLES = {
         "as_if_try_scale_leaf",
         ["-O0"],
         "LEAF_PUBLIC",
+    ),
+    "loop": (
+        "as_if_corr_lanes",
+        None,
+        "as_if_mean_tree",
+        (*USUAL, "-fno-unroll-loops"),
+        "LOOP_PUBLIC",
     ),
 }
 
@@ -199,12 +213,12 @@ def defects(target):
             "differs from what",
             partial(image64.compare_lean, image, bad),
         )
-        if target.width != "leaf":
+        if target.calls:
             calls_defects(target, image, scratch / "Calls.lean")
         for flag in (*flags, f"-DASIF_{macro}=__attribute__((noinline))"):
-            # Without the visibility no leaf function is public. The linker for x86 then drops them
-            # and their constant.
-            dropped = (target.arch, target.width) == ("x86", "leaf") and macro in flag
+            # Without the visibility no function of the small images is public. The linker for x86
+            # then drops them and their constants.
+            dropped = target.arch == "x86" and not target.calls and macro in flag
             refused(
                 f"the flag {flag}",
                 "unexpected sections" if dropped else "the library",
@@ -334,18 +348,121 @@ def compare_leaves(target, count, library):
                 at = image.data.index(code, start, start + size) + site[1]
             (Path(scratch) / name).mkdir()
             bad = flipped(library, at, Path(scratch) / name / library.name)
-            text, code = compared_leaves(exe, bad, count)
+            text, code = compared(exe, bad, count)
             found = re.search(rf"^{name}: .* (\d+) differ$", text, re.MULTILINE)
             if code != 1 or not found or found[1] == "0":
                 sys.exit(f"a wrong bit in {name} was not found: {text}")
             print("with a wrong bit:", found[0])
-        text, code = compared_leaves(exe, library, count)
+        text, code = compared(exe, library, count)
         print(text, end="")
         if code:
             sys.exit("failed")
 
 
-def compared_leaves(exe, library, count):
+def compare_loops(target, count, library):
+    with tempfile.TemporaryDirectory() as scratch:
+        exe = Path(scratch) / "image_loop"
+        source = ROOT / "tests/isa/image_loop.c"
+        # On x86-64 the C code of the RMSNorm then is the one with AVX2.
+        flags = [*FLAGS, "-mavx2"] if target.arch == "x86" else FLAGS
+        subprocess.run(["clang", *flags, source, "-lm", "-o", exe], check=True)
+        # One wrong bit in each function has to show, or the run counts for nothing. It makes another
+        # operation of the last sum, product or quotient: vaddsd and vmulsd, and vdivsd and vmaxsd,
+        # or fadd and fsub, and fmul and fdiv. The RMSNorm calls the three static functions. The
+        # first quotient in as_if_rms_ordered_rows would not show: with a wrong bound it adds the
+        # row in order, and that is right.
+        image = image64.Image(target, library)
+        code, _ = image64.disassemble(image)
+        for name in image.functions:
+            at, raw, mnemonic, _ = [
+                line for line in code[name] if re.match(r"[vf](add|mul|div)", line[2])
+            ][-1]
+            if target.arch == "x86":
+                at, bit = at + bytes.fromhex(raw).index(OPCODES[mnemonic[:4]], 2), 0
+            else:
+                at, bit = at + 1, 4
+            (Path(scratch) / name).mkdir()
+            bad = flipped(library, at, Path(scratch) / name / library.name, bit)
+            text, status = compared(exe, bad, count // 10)
+            found = re.findall(r"^(\w+): \d+ calls, (\d+) differ$", text, re.MULTILINE)
+            wrong = [one for one, number in found if number != "0"]
+            wanted = [name] if name in dict(found) else RMS
+            if status != 1 or not wrong or not set(wrong) <= set(wanted):
+                sys.exit(f"a wrong bit in {name} was not found: {text}")
+            print(f"with a wrong bit in {mnemonic} of {name}: differ:", *wrong)
+        text, status = compared(exe, library, count)
+        print(text, end="")
+        if status:
+            sys.exit("failed")
+
+
+# The byte of the operation in an instruction for x86, and the callers of the static functions.
+OPCODES = {"vadd": 0x58, "vmul": 0x59, "vdiv": 0x5E}
+RMS = ["as_if_rms_ordered_rows", "as_if_rms_observed_rows"]
+
+
+# The arguments that the sources of three loops have in place of a struct.
+STRUCTS = {
+    "const as_if_filter *filter": """const double *fw, ptrdiff_t size1, ptrdiff_t size2,
+        int symmetric""",
+    "const as_if_lanes *a": """const double *restrict x, const int64_t *restrict xone,
+        const double *restrict vy, const double *restrict ok, const int64_t *restrict one,
+        ptrdiff_t step, const double *restrict rec, ptrdiff_t rows, ptrdiff_t n""",
+}
+TAKE_STRUCTS = ["as_if_correlate_group", "as_if_correlate_line", "as_if_corr_lanes"]
+
+
+def entries(target):
+    """Compare each function that takes a struct with the same one that takes arguments."""
+
+    def code(root):
+        image = image64.make(target, root / "build", root)
+        return image64.disassemble(image)[0]
+
+    def difference(name, new, old):
+        """How many loads of integers the function has more than the other one."""
+        kinds, floats = [], []
+        for body in (new[name], old[name]):
+            kinds.append(Counter(line[2] for line in body))
+            floats.append([k for *_, k, x in body if re.search(r"%xmm|\bd\d", x)])
+        more, less = kinds[0] - kinds[1], kinds[1] - kinds[0]
+        if floats[0] != floats[1] or less or set(more) - {"movq", "ldr", "ldp"}:
+            raise image64.Difference(f"{name}: more {dict(more)}, less {dict(less)}")
+        return more.total()
+
+    with tempfile.TemporaryDirectory() as scratch:
+        plain, changed, wrong = (Path(scratch) / name for name in ("a", "b", "c"))
+        for root in (plain, changed, wrong):
+            shutil.copytree(ROOT / target.source, root / target.source)
+            for path in target.uses:
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / path, root / path)
+        for name in ("library.c", "boundary.h"):
+            text = (ROOT / target.source / name).read_text()
+            for struct, arguments in STRUCTS.items():
+                if struct not in text:
+                    sys.exit(f"{name}: no {struct}")
+                text = text.replace(struct, arguments)
+            text = re.sub(r"\b(filter|a)->", "", text)
+            (changed / target.source / name).write_text(text)
+            text, count = re.subn(r"(\(vx - newx\)) \* dy;", r"\1 + dy;", text)
+            if count != (name == "library.c"):
+                sys.exit(f"{name}: the planted defect has no place")
+            (wrong / target.source / name).write_text(text)
+        new, old, bad = code(plain), code(changed), code(wrong)
+        plant = partial(difference, "as_if_corr_lanes", new, bad)
+        refused("another operation", "as_if_corr_lanes: more", plant)
+        for name in TAKE_STRUCTS:
+            print(
+                f"{target.arch}, {name}: {difference(name, new, old)} more loads,"
+                f" {len(new[name])} instructions and not {len(old[name])}"
+            )
+        for name in set(new) - set(TAKE_STRUCTS):
+            if difference(name, new, old):
+                sys.exit(f"{name} is another function")
+
+
+def compared(exe, library, count):
     command = [exe, library, str(count)]
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     return done.stdout + done.stderr, done.returncode
@@ -438,7 +555,9 @@ def sweep(target, library, threads, only):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("command", choices=("defects", "compare", "mpfr", "sweep"))
+    parser.add_argument(
+        "command", choices=("defects", "compare", "mpfr", "sweep", "entries")
+    )
     parser.add_argument("--arch", choices=sorted(image64.ARCHES), required=True)
     parser.add_argument(
         "--width",
@@ -446,7 +565,7 @@ def main():
         choices=list(image64.WIDTHS),
         help="defects, compare: 64 without this",
     )
-    parser.add_argument("--inputs", type=int, default=1_000_000)
+    parser.add_argument("--inputs", type=int)
     parser.add_argument(
         "--scale", type=int, help="mpfr: random inputs for each program"
     )
@@ -457,14 +576,19 @@ def main():
     target = image64.Target(options.arch, width)
     if options.command == "defects":
         return defects(target)
+    if options.command == "entries":
+        return entries(image64.Target(options.arch, "loop"))
     if not target.loads:
         sys.exit("this host cannot load the library")
     library = target.directory / target.library
     image64.check(target, library=library)
+    inputs = options.inputs or (20_000 if width == "loop" else 1_000_000)
     if options.command == "compare" and width == "leaf":
-        compare_leaves(target, options.inputs, library)
+        compare_leaves(target, inputs, library)
+    elif options.command == "compare" and width == "loop":
+        compare_loops(target, inputs, library)
     elif options.command == "compare":
-        compare(target, options.inputs, library, options.jobs)
+        compare(target, inputs, library, options.jobs)
     elif options.command == "mpfr":
         mpfr(library, options.scale, options.jobs, options.names)
     else:

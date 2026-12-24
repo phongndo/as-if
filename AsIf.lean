@@ -1295,7 +1295,13 @@ import AsIf.X86.DFSqrt
 import AsIf.AArch64.DFSqrtNEON
 import AsIf.RISCV.DFSqrtRVV
 import AsIf.X86.DFRsqrt
+import AsIf.X86.Calls32
+import AsIf.X86.Image32
+import AsIf.X86.ImageLoop
 import AsIf.AArch64.DFRsqrtNEON
+import AsIf.AArch64.Calls32
+import AsIf.AArch64.Image32
+import AsIf.AArch64.ImageLoop
 import AsIf.RISCV.DFRsqrtRVV
 import AsIf.Optimizations.EFTComposition
 import AsIf.Optimizations.PairExecution

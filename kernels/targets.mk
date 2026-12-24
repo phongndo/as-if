@@ -958,12 +958,26 @@ machine-bytes: proof
 .PHONY: image64-x86 image64-arm64
 check: image64-x86
 image64-x86: | build
-	python3 -B tools/image64.py check --arch x86
-	python3 -B tests/isa/image64_test.py defects --arch x86
+	python3 -B tools/image64.py check --arch x86 --width 64
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width 64
+	python3 -B tools/image64.py check --arch x86 --width 32
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width 32
+	python3 -B tools/image64.py check --arch x86 --width leaf
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width leaf
+	python3 -B tools/image64.py check --arch x86 --width loop
+	python3 -B tests/isa/image64_test.py defects --arch x86 --width loop
+	python3 -B tests/isa/image32_record.py --arch x86
 
 image64-arm64: | build
-	python3 -B tools/image64.py check --arch arm64
-	python3 -B tests/isa/image64_test.py defects --arch arm64
+	python3 -B tools/image64.py check --arch arm64 --width 64
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width 64
+	python3 -B tools/image64.py check --arch arm64 --width 32
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width 32
+	python3 -B tools/image64.py check --arch arm64 --width leaf
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width leaf
+	python3 -B tools/image64.py check --arch arm64 --width loop
+	python3 -B tests/isa/image64_test.py defects --arch arm64 --width loop
+	python3 -B tests/isa/image32_record.py --arch arm64
 
 # The StableHLO of the math functions is what the headers become, and each public function in it equals its
 # Lean definition.

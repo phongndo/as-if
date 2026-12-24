@@ -27,7 +27,9 @@ import AsIf.GPU.PTX64.Math64.Exp
 import AsIf.GPU.PTX64.Math64.ExpAll
 import AsIf.GPU.PTX64.Math64.ExpLimbs
 import AsIf.GPU.PTX64.Math64.ExpPublic
+import AsIf.GPU.PTX64.Math64.Fma
 import AsIf.GPU.PTX64.Math64.Fmaf
+import AsIf.GPU.PTX64.Math64.Fmod
 import AsIf.GPU.PTX64.Math64.Fmodf
 import AsIf.GPU.PTX64.Math64.Free
 import AsIf.GPU.PTX64.Math64.Hyper
@@ -147,7 +149,9 @@ theorem as_if_exp_cr : Fn W Lib.as_if_exp_cr Specs.as_if_exp_cr := Machine64.exp
 theorem as_if_exp10_cr : Fn W Lib.as_if_exp10_cr Specs.as_if_exp10_cr := Machine64.exp10_cr
 theorem as_if_exp2_cr : Fn W Lib.as_if_exp2_cr Specs.as_if_exp2_cr := Machine64.exp2_cr
 theorem as_if_expm1_cr : Fn W Lib.as_if_expm1_cr Specs.as_if_expm1_cr := Machine64.expm1_cr
+theorem as_if_fma_cr : Fn₀ W Lib.as_if_fma_cr Specs.as_if_fma_cr := Machine64.fma
 theorem as_if_fmaf_cr : Fn₀ W Lib.as_if_fmaf_cr Specs.as_if_fmaf_cr := fun _ => Machine64.fmaf
+theorem as_if_fmod_cr : Fn₀ W Lib.as_if_fmod_cr Specs.as_if_fmod_cr := fun _ => Machine64.fmod
 theorem as_if_fmodf_cr : Fn₀ W Lib.as_if_fmodf_cr Specs.as_if_fmodf_cr := fun _ => Machine64.fmodf
 theorem as_if_hypot_cr : Fn₀ W Lib.as_if_hypot_cr Specs.as_if_hypot_cr := Machine64.hypot
 theorem as_if_hypotf_cr : Fn₀ W Lib.as_if_hypotf_cr Specs.as_if_hypotf_cr :=
@@ -173,6 +177,6 @@ theorem as_if_tanpi_cr (pl : Places) : Fn W Lib.as_if_tanpi_cr Specs.as_if_tanpi
 
 end Public
 
-ptx_open [as_if_fma_cr, as_if_fmod_cr, as_if_powf_cr, as_if_pow_cr]
+ptx_open [as_if_powf_cr, as_if_pow_cr]
 
 end AsIf.GPU.PTX64

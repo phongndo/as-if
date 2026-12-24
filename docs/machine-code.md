@@ -73,9 +73,8 @@ with `Ready`, so the hypothesis can be met.
 `Fn₀` implies `Fn`. `X64.fn_runs` and `A64.fn_runs` in
 [Example.lean](../AsIf/Machine/Example.lean) give a state and a C library that meet all
 hypotheses of such a theorem at once. [Runs.lean](../AsIf/Machine/Runs.lean) applies them
-to 30 of the 38 public functions, on both machines, and also gives arguments with
-the precondition. It does not have `expm1`, `log1p`, `sinh`, `cosh`, `tanh`, `asinh`,
-`acosh` and `atanh` yet, which have the same hypotheses. For ten functions it takes `Places`, which
+to all 38 public functions, on both machines, and also gives arguments with the
+precondition. For 13 functions it takes `Places`, which
 [Places.lean](../real/AsIfReal/Machine/Places.lean) proves.
 
 ### What is proved
@@ -150,3 +149,32 @@ no theorem bounds the number of steps.
 do the same for small functions of [kernels/leaf_image](../kernels/leaf_image/library.c):
 the guard and the scale of the RMS mean on both machines, and the rounding to `bf16` on
 AArch64. They compute their Lean definitions.
+
+### Loops over arrays
+
+[kernels/loop_image](../kernels/loop_image/library.c) is an image of the loops of three
+experiments: the [line filters for SciPy](ndimage-lines.md), the
+[correlation for pandas](pandas-corr.md) and the ordered RMSNorm of
+[square_mean.h](../kernels/square_mean.h). Its bytes are in
+[X86/ImageLoop.lean](../AsIf/X86/ImageLoop.lean) and
+[AArch64/ImageLoop.lean](../AsIf/AArch64/ImageLoop.lean). A theorem about them is about
+the functions in this image. The builds of SciPy and pandas compile the shipped kernels
+with other flags, so no theorem here is about their machine code.
+
+Three functions also have another entry than their source. A contract has only arguments
+in registers, so these take a struct in memory in place of arguments that the C calling
+convention puts on the stack of the caller.
+
+| Function in the image | Shipped kernel | Its arguments on the stack | More loads in the image |
+|---|---|---|---|
+| `as_if_correlate_group` | `_correlate_group` in [lines.patch](../benchmarks/scipy_ndimage/lines.patch) | x86-64: 1 of 7, AArch64: none | 3 |
+| `as_if_correlate_line` | none: SciPy has this loop inside of a larger function | the same, if it had the 7 arguments | 3 |
+| `as_if_corr_lanes` | `corr_lanes` in [shared_corr.pyx](../benchmarks/pandas/shared_corr.pyx) | x86-64: 5 of 11, AArch64: 3 of 11 | 4 |
+
+The last column compares the function with the same C code that takes the arguments, built
+with the flags of the image. The additional instructions load the fields of the struct.
+Other registers hold the integers, and the instructions for floating-point numbers are
+the same ones in the same order. The command `entries` of
+[image64_test.py](../tests/isa/image64_test.py) checks this for each machine. It does not
+look at the shipped kernels. `as_if_corr_lanes` also works on its state in place, where
+the shipped kernel copies it to arrays of its own and back.

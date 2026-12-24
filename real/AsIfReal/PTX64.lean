@@ -245,8 +245,12 @@ theorem exp2 : PTX PTX64.Lib.as_if_exp2_cr (One Spec.exp2) :=
   one Spec.exp2_holds exp2_mono PTX64.Public.as_if_exp2_cr
 theorem expm1 : PTX PTX64.Lib.as_if_expm1_cr (One Spec.expm1) :=
   one Spec.expm1_holds expm1_mono PTX64.Public.as_if_expm1_cr
+theorem fma : PTX₀ PTX64.Lib.as_if_fma_cr (Three Spec.Fma) :=
+  three₀ Spec.fma_holds PTX64.Public.as_if_fma_cr
 theorem fmaf : PTX₀ PTX64.Lib.as_if_fmaf_cr (Three32 Spec.Fmaf) :=
   three32₀ Spec.fmaf_holds (fun _ _ _ => trivial) (fun _ _ _ => rfl) PTX64.Public.as_if_fmaf_cr
+theorem fmod : PTX₀ PTX64.Lib.as_if_fmod_cr (Two Spec.Fmod) :=
+  two₀ Spec.fmod_holds PTX64.Public.as_if_fmod_cr
 theorem fmodf : PTX₀ PTX64.Lib.as_if_fmodf_cr (Two32 Spec.Fmodf) :=
   two32₀ Spec.fmodf_holds (fun _ _ => trivial) (fun _ _ => rfl) PTX64.Public.as_if_fmodf_cr
 theorem hypot : PTX₀ PTX64.Lib.as_if_hypot_cr (Two Spec.Hypot) :=

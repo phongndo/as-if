@@ -17,6 +17,11 @@ a result there: `AsIf.Machine.Math64.Trig.core_zero` in
 `asif_m64_sine_core` computes from this zero is the same for +0 and for −0, for every index of
 its table.
 
+The two AArch64 images have the instruction in five places: in `asif_m64_sinpi_guess`, which is
+the one above, and in the binary32 functions `erfcf`, `logerfcf`, `exp_neg_sqf` and `cauchy_pdff`.
+Each of these four gives no wrong result on an M4 Max for any of the 2^32 inputs
+([archive](../../tests/isa/math32-image.json)). A proof from their bytes does not exist yet.
+
 ---
 
 **[AArch64] `fneg (fma a, b, c)` is selected as `fnmadd` without `nsz`**

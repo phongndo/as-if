@@ -64,8 +64,9 @@ them.
 `ret` with the word of the Lean definition. If that is a NaN, the result is some NaN. There are two
 other ends:
 
-- **No room for a call.** PTX does not say how many calls fit into the memory of a thread, so a
-  thread may stop at a call.
+- **No room for a call.** In the model a thread stops at a call only if no place is free in the whole
+  64-bit address space. A real thread has much less memory for its calls, and PTX does not say how
+  much. So **the theorems do not cover a thread that runs out of `.local` memory**.
 - **`trap; exit;`**, which is what [memory.c](../kernels/ptx/math64/memory.c) makes of `abort`. Only a
   function with a slow path can end there, for example if `malloc` returned 0. It never returns a
   wrong result instead.
@@ -99,13 +100,36 @@ What has to be read, because nothing proves it:
 
 | File | Contents | Evidence |
 |---|---|---|
-| [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions |
-| [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `rem` by 0, misaligned addresses, `exit` and `trap` |
+| [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions. [ptx_public.py](../tests/machine/ptx_public.py) has ten wrong spellings that the reader must refuse |
+| [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `ld.param.v2.b32` and `st.param.v2.b32`, which `sin`, `cos` and `tan` use, `rem` by 0, misaligned addresses, `exit` and `trap` |
 | [Machine.lean](../AsIf/GPU/PTX64/Machine.lean) | Calls, memory, the ends of a thread, `System` | Definitions; `System` is assumed |
+
+The reader takes only the spellings that it lists, and refuses a function with any other one. Until
+2026-12-24 it took five that mean something else in PTX or do not exist there: a decimal with a 0 in
+front (`021` is octal, and was read as 21), a decimal of 2⁶⁴ or more (read modulo 2⁶⁴), `%rd01` and a
+bare `%rd` (read as `%rd1` and `%rd0`), and `cvta.shared` or `cvta.const` (read as a plain copy). It
+also did not look at the type of a register in `.reg` or at the word after `.pragma`. A search of the
+tracked files found none of these spellings, so no theorem changed. Changes of single bits in the text of
+four functions had shown the first and the last of the five. The reader still does not compare the
+number of registers in `.reg` with those in use, because `ptxas` refuses a register that is not declared.
+
+**One step beyond the manual.** `asif_m64_ln_term` takes the addresses of two parameters with `mov`,
+chooses one with `selp` and reads it with `ld.param`. The manual puts such an address into the `.local`
+space (5.1.6.4, 9.7.10) and calls an access through another space undefined (6.4.1). `Insn.lean` says
+that it reads the parameter. This is an assumption: one Tesla T4 with `ptxas` 13.0 did so. The public
+functions `exp`, `exp2`, `exp10`, `log`, `log2`, `log10`, `pow` and `powf` reach this place. No other
+instruction of the text reads a parameter through a register.
 
 **What is outside.** The theorems end at the PTX. `ptxas`, the code of the GPU (SASS), the linker, the
 driver and the chip are not in them, and neither are other threads: these must not write the memory
 that the function reads. For all of this there are only the runs below.
+
+[`tests/machine/ptx.py`](../tests/machine/ptx.py) changes one statement or one byte of a table in the
+tracked text and takes it through the generator, the parser and the executor to the theorem of that
+function. The parser has to refuse each change of its fixed kinds or read another function, and for a
+sample of the changes the proof has to fail. It does not change declarations. A proof that fails shows
+only that it needs the statement, a limit of Lean counts as unknown, and nothing here is about `ptxas` or
+a GPU.
 
 ## The runs
 
@@ -126,7 +150,8 @@ each compiled module, and it is the hash of what was loaded.
 did not allocate such a GPU when it was asked, on the same day.
 
 Each binary64 function ran on four sets of inputs. The device returns the digest of each block, and the
-results themselves for the first block with a wrong digest.
+results themselves for the first block with a wrong digest. The `digest` in a row of the record is that
+of the CPU, except in the sweeps of all 2³² words. That the GPU gave the same shows in `wrong_blocks`.
 
 | Set | Inputs of one function | Reference |
 |---|---|---|

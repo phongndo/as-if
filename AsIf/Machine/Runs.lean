@@ -1,3 +1,4 @@
+import AsIf.AArch64.Math64.ArcAll
 import AsIf.AArch64.Math64.AsinPublic
 import AsIf.AArch64.Math64.Atan2
 import AsIf.AArch64.Math64.Atan2f
@@ -8,6 +9,7 @@ import AsIf.AArch64.Math64.ExpAll
 import AsIf.AArch64.Math64.Fma
 import AsIf.AArch64.Math64.Fmod
 import AsIf.AArch64.Math64.Fmodf
+import AsIf.AArch64.Math64.HyperSideAll
 import AsIf.AArch64.Math64.HypotPublic
 import AsIf.AArch64.Math64.Hypotf
 import AsIf.AArch64.Math64.LogAll
@@ -15,6 +17,7 @@ import AsIf.AArch64.Math64.PowAll
 import AsIf.AArch64.Math64.Rsqrt
 import AsIf.AArch64.Math64.TrigAll
 import AsIf.Machine.Example
+import AsIf.X86.Math64.ArcAll
 import AsIf.X86.Math64.AsinPublic
 import AsIf.X86.Math64.Atan2
 import AsIf.X86.Math64.Atan2f
@@ -25,6 +28,7 @@ import AsIf.X86.Math64.ExpAll
 import AsIf.X86.Math64.Fma
 import AsIf.X86.Math64.Fmod
 import AsIf.X86.Math64.Fmodf
+import AsIf.X86.Math64.HyperSideAll
 import AsIf.X86.Math64.HypotPublic
 import AsIf.X86.Math64.Hypotf
 import AsIf.X86.Math64.LogAll
@@ -33,7 +37,8 @@ import AsIf.X86.Math64.Rsqrt
 import AsIf.X86.Math64.TrigAll
 
 /-!
-The hypotheses of the theorems about the public functions of the two images can be met, all at once.
+The hypotheses of the theorems about the 38 public functions of the two images can be met, all at
+once.
 
 A theorem `X64.Fn E Ab c` starts with a state that has the program in memory (`Ready`), arguments in
 the registers (`Args`), the condition `c.pre` on them, and a C library (`Library`). If no machine
@@ -45,9 +50,6 @@ the result of the contract, or to `abort`. The machine is the one of `Machine/Ex
 This does not say how the machine compares with a real process. Most functions here have a slow
 path, and `c.pre` says that some number of its steps is enough. `real/AsIfReal/Machine` proves this
 for all arguments, and also `Places`, which some of the theorems take.
-
-Eight functions are missing on both machines, because there is no theorem about their code yet:
-`expm1`, `cosh`, `sinh`, `tanh`, `log1p`, `asinh`, `acosh` and `atanh`.
 -/
 
 namespace AsIf.Machine
@@ -147,6 +149,9 @@ theorem exp2 : Runs (unary as_if_exp2_cr Calls64.as_if_exp2_cr) :=
 theorem exp10 : Runs (unary as_if_exp10_cr Calls64.as_if_exp10_cr) :=
   runs (fun _ _ => Machine64.exp10_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
+theorem expm1 : Runs (unary as_if_expm1_cr Calls64.as_if_expm1_cr) :=
+  runs (fun _ _ => Machine64.expm1_all) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
 theorem log : Runs (unary as_if_log_cr Calls64.as_if_log_cr) :=
   runs (fun _ _ => Machine64.log_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
@@ -155,6 +160,27 @@ theorem log2 : Runs (unary as_if_log2_cr Calls64.as_if_log2_cr) :=
 
 theorem log10 : Runs (unary as_if_log10_cr Calls64.as_if_log10_cr) :=
   runs (fun _ _ => Machine64.log10_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem log1p : Runs (unary as_if_log1p_cr Calls64.as_if_log1p_cr) :=
+  runs (fun _ _ => Machine64.log1p_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem sinh (P : Places) : Runs (unary as_if_sinh_cr Calls64.as_if_sinh_cr) :=
+  runs (fun _ _ => Machine64.sinh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem cosh (P : Places) : Runs (unary as_if_cosh_cr Calls64.as_if_cosh_cr) :=
+  runs (fun _ _ => Machine64.cosh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem tanh (P : Places) : Runs (unary as_if_tanh_cr Calls64.as_if_tanh_cr) :=
+  runs (fun _ _ => Machine64.tanh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem asinh : Runs (unary as_if_asinh_cr Calls64.as_if_asinh_cr) :=
+  runs (fun _ _ => Machine64.asinh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem acosh : Runs (unary as_if_acosh_cr Calls64.as_if_acosh_cr) :=
+  runs (fun _ _ => Machine64.acosh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem atanh : Runs (unary as_if_atanh_cr Calls64.as_if_atanh_cr) :=
+  runs (fun _ _ => Machine64.atanh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
 theorem pow : Runs (binary as_if_pow_cr Calls64.as_if_pow_cr) :=
   runs (fun _ _ => Machine64.pow_cr) (by decide) [0#64, 0#64] rfl (ends_of 1 (by decide +kernel))
@@ -247,6 +273,9 @@ theorem exp2 : Runs (unary as_if_exp2_cr Calls64.as_if_exp2_cr) :=
 theorem exp10 : Runs (unary as_if_exp10_cr Calls64.as_if_exp10_cr) :=
   runs (fun _ _ => Machine64.exp10_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
+theorem expm1 : Runs (unary as_if_expm1_cr Calls64.as_if_expm1_cr) :=
+  runs (fun _ _ => Machine64.expm1_all) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
 theorem log : Runs (unary as_if_log_cr Calls64.as_if_log_cr) :=
   runs (fun _ _ => Machine64.log_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
@@ -255,6 +284,27 @@ theorem log2 : Runs (unary as_if_log2_cr Calls64.as_if_log2_cr) :=
 
 theorem log10 : Runs (unary as_if_log10_cr Calls64.as_if_log10_cr) :=
   runs (fun _ _ => Machine64.log10_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem log1p : Runs (unary as_if_log1p_cr Calls64.as_if_log1p_cr) :=
+  runs (fun _ _ => Machine64.log1p_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem sinh (P : Places) : Runs (unary as_if_sinh_cr Calls64.as_if_sinh_cr) :=
+  runs (fun _ _ => Machine64.sinh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem cosh (P : Places) : Runs (unary as_if_cosh_cr Calls64.as_if_cosh_cr) :=
+  runs (fun _ _ => Machine64.cosh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem tanh (P : Places) : Runs (unary as_if_tanh_cr Calls64.as_if_tanh_cr) :=
+  runs (fun _ _ => Machine64.tanh_all P) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem asinh : Runs (unary as_if_asinh_cr Calls64.as_if_asinh_cr) :=
+  runs (fun _ _ => Machine64.asinh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem acosh : Runs (unary as_if_acosh_cr Calls64.as_if_acosh_cr) :=
+  runs (fun _ _ => Machine64.acosh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
+
+theorem atanh : Runs (unary as_if_atanh_cr Calls64.as_if_atanh_cr) :=
+  runs (fun _ _ => Machine64.atanh_cr) (by decide) [0#64] rfl (ends_of 1 (by decide +kernel))
 
 theorem pow : Runs (binary as_if_pow_cr Calls64.as_if_pow_cr) :=
   runs (fun _ _ => Machine64.pow_cr) (by decide) [0#64, 0#64] rfl (ends_of 1 (by decide +kernel))
