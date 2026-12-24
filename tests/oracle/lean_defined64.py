@@ -26,8 +26,9 @@ that violates a condition above, then `f_defined fuel x` is false for that `x` a
 `fuel`. For:
 
 - A condition is asked in the state before its statement, with the values of `lean_core64.py`. Until
-  the first violation they are the values that C computes. That includes sizes, which are natural
-  numbers in the model and `size_t` in C: the conditions on them make both the same.
+  the first violation they are the values that C computes, but for the bits of a NaN (see below).
+  That includes sizes, which are natural numbers in the model and `size_t` in C: the conditions on
+  them make both the same.
 - It is asked only on the path that is taken: for one arm of `if` and `?:`, and for the right side
   of `&&` and `||` only if C evaluates it.
 - `loopD` asks for the conditions of each step of a counted loop, in the state of that step.
@@ -59,13 +60,19 @@ What the theorem does not say
 - A `double` outside the range of `float` has no condition. C11 6.3.1.5 leaves that conversion
   undefined, but Annex F (IEC 60559) defines it as a rounding that can give an infinity. The same
   holds for a quotient by the floating-point number 0. So the compiler must follow Annex F here.
+- C leaves the sign and the payload of a NaN open that an operation makes. The model has one word
+  for it, so a path must not depend on these bits. Only `asif_m64_d2u` and `asif_m64_f2u` show them.
+  This program finds each computed number whose bits a function takes, also through the arguments of
+  its helpers, and stops at one that is not in `REVIEWED`. The reasons there are arguments that a
+  person has read. They are not proved.
 
 How to prove the conditions of a new header
 -------------------------------------------
 
 1. Run `lean_core64.py --write` and then this program with `--write`. It takes every header, and
-   writes `AsIf/Math64/Defined/NAME.lean`. If it stops, change the C code or teach it the operation,
-   with a function in `CASES` and a wrong generator in `WRONG` of `test_lean_defined64.py`.
+   writes `AsIf/Math64/Defined/NAME.lean`, which `AsIf/Math64.lean` must import. If it stops,
+   change the C code or teach it the operation, with a function in `CASES` and a wrong generator in
+   `WRONG` of `test_lean_defined64.py`.
 2. Write `AsIf/Math64/DefinedNAME.lean`, or `real/AsIfReal/Math64/DefinedNAME.lean` if a fact about
    real numbers is needed, such as the size of a `double` before its conversion. Import
    `Defined.NAME` and the modules `Defined...` of the headers that it includes. For each function
@@ -86,6 +93,7 @@ How to prove the conditions of a new header
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -96,13 +104,60 @@ if str(ROOT) not in sys.path:
 from tests.oracle import lean_core as base
 from tests.oracle import lean_core64 as core64
 from tests.oracle.lean_core import Unsupported, ctype, fail, kids, strip
+from tests.oracle.lean_core import constant as value
 
 OUTPUT = ROOT / "AsIf/Math64/Defined"
+LIST = ROOT / "AsIf/Math64.lean"
 STEMS = sorted(p.stem for p in core64.HEADERS.glob("*.h"))
 OVERFLOW = {"+": "saddOverflow", "-": "ssubOverflow", "*": "smulOverflow"}
 NONZERO = {"__builtin_clz", "__builtin_clzll", "__builtin_ctzll"}
+WRITES = {"BinaryOperator", "CompoundAssignOperator", "UnaryOperator", "CallExpr"}
 COMPARE = ("==", "!=", "<", "<=", ">", ">=")
 FITS = {"d2i32": "fitsI32", "d2i64": "fitsI64"}
+
+
+GUESS = "the theorems hold for every word in place of this guess"
+SLOW = "finite: an approximation of the result, for an argument that is no NaN and no infinity"
+TURN = "a finite number minus the integer next to it, or the size of that"
+# The computed numbers whose bits a function takes, and why no NaN from an operation changes a path.
+# Read the reason again when the function changes: this program compares only the expressions.
+REVIEWED = {
+    "asif_m64_cbrt_guess": (["(dfma e (dmul s 0x3fd5555555555555#64) z)"], GUESS),
+    "asif_m64_rsqrt_guess": (["(dfma (dmul 0x3fe0000000000000#64 y) e y)"], GUESS),
+    "asif_m64_hypot_guess": (["(dadd r 0x4330000000000000#64)", "r"], GUESS),
+    # These two do see a NaN. The tests in tests/kernels/math64 have some of both signs.
+    "as_if_hypotf_cr": (["r"], "a NaN of either sign has a code above that of the infinity, and"
+                        " what follows this test does not read r"),
+    "as_if_fmaf_cr": (["s.hi"], "s.lo is a NaN with s.hi, so the test for it fails whatever the"
+                      " code is, and the result is a NaN"),
+    "as_if_fmodf_cr": (["(d2f r)"], "a product of an integer below 2^24 and a power of two"),
+    "as_if_atan2f_cr": (
+        ["(d2f (dmul d 0x3feffffffffffff0#64))", "(d2f (dmul d 0x3ff0000000000008#64))",
+         "(ddiv v u)", "(d2f ((ddiv v u) - 1#64))", "v", "u"],
+        "v and u are positive and finite after the first test, and d is their angle"),
+    "as_if_powf_cr": (
+        ["(d2f (dmul d 0x3feffffffffff800#64))", "(d2f (dmul d 0x3ff0000000000400#64))"],
+        "d is e^t for a number t between -104 and 89"),
+    "asif_m64_atan_unit": (["h"], "q.hi is between 0 and 1"),
+    "as_if_sinpi_cr": (["t.f", "g"], TURN),
+    "as_if_cospi_cr": (["g"], TURN),
+    "as_if_tanpi_cr": (["t.f", "g"], TURN),
+    "asif_m64_dd_code": (["s.hi"], SLOW),
+    "asif_m64_sine_hard": (["s.hi"], SLOW),
+    "asif_m64_power_hard": (["s.hi"], SLOW),
+    "as_if_log_cr": (["y.hi", "y.lo"], SLOW),
+    "as_if_log2_cr": (["z.hi", "lo"], SLOW),
+    "as_if_log10_cr": (["z.hi", "lo"], SLOW),
+    "asif_m64_log1p_dd": (["(asif_m64_two_sum 0x3ff0000000000000#64 x)"], "x is above -1 and below"
+                          " 2^800"),
+    "asif_m64_acosh_core": (
+        ["(asif_m64_dd_add (Sdd.mk x 0x0000000000000000#64) (asif_m64_dd_sqrt p))"],
+        "x is above 1 and small enough for its square"),
+    "asif_m64_asinh_core": (
+        ["(asif_m64_dd_add (Sdd.mk x 0x0000000000000000#64) (asif_m64_dd_sqrt p))"],
+        "x is positive and small enough for its square"),
+    "asif_m64_atanh_core": (["q"], "(1 + x)/(1 - x) for x between 0 and 1"),
+}  # fmt: skip
 
 
 def both(needs, tail):
@@ -126,14 +181,6 @@ def length(node):
         node = kids(node)[0]
     t = node["type"]["qualType"]
     return None if "*" in t else (base.sizes(t) or [None])[0]
-
-
-def value(node):
-    """The value of a literal, which no cast changes: `lean_core64.py` refuses one that does."""
-    node = strip(node)
-    if node["kind"] in ("ImplicitCastExpr", "CStyleCastExpr") and node["castKind"] == "IntegralCast":
-        return value(kids(node)[0])
-    return int(node["value"]) if node["kind"] == "IntegerLiteral" else None
 
 
 class Defined:
@@ -393,7 +440,7 @@ class Defined:
 
     def steady(self, node):
         """The program must not stop inside of a loop that the model goes on with."""
-        for n in self.f.nodes(node):
+        for n in base.walk(node):
             if n["kind"] == "CallExpr" and self.f.callee(n) == core64.MORE:
                 fail(n, "asif_m64_more inside of a loop")
 
@@ -461,8 +508,6 @@ class Defined:
         end = next(i for i, line in enumerate(written) if line.startswith("  ) "))
         given = written[0].removeprefix("searchM ")
         v = base.name(kids(init)[0]["name"])
-        if self.f.mentions(self.f.node, "go"):
-            fail(node, "variable with the name go")
         each = self.block(self.f.body(body), lambda: [])
         # `go` stands for the steps after this one.
         move = self.block([step], lambda: [f"go {v}"])
@@ -478,19 +523,89 @@ class Defined:
         return both(self.needs(kids(kids(init)[0])[0]), lines if each or self.simple(step) else [])
 
 
+class Bits:
+    """The computed numbers whose bits the functions of a header take."""
+
+    def __init__(self, core):
+        self.core, self.known = core, {}
+
+    def read(self, f):
+        """The parameters whose bits a function takes, and the computed numbers."""
+        if f.name not in self.known:
+            code = next(c for c in kids(f.node) if c["kind"] == "CompoundStmt")
+            moved = {v for n in base.walk(code) if n["kind"] in WRITES for v in f.writes(n)}
+            self.known[f.name] = found = (set(), [])
+            self.visit(f, code, moved, frozenset(), found)
+        return self.known[f.name]
+
+    def visit(self, f, node, moved, numbers, found):
+        """`numbers` are the variables that a comparison on the way here has shown to be no NaN."""
+        kind, parts = node["kind"], kids(node)
+        if kind in ("IfStmt", "ConditionalOperator"):
+            self.visit(f, parts[0], moved, numbers, found)
+            self.visit(f, parts[1], moved, numbers | (self.compared(parts[0]) - moved), found)
+            parts = parts[2:]
+        if kind == "CallExpr":
+            fn, args = f.callee(node), parts[1:]
+            if fn in ("asif_m64_d2u", "asif_m64_f2u"):
+                self.take(f, args[0], moved, numbers, found)
+            elif target := self.core.functions.get(fn):
+                names = self.read(target)[0]
+                for p, a in zip(target.params, args, strict=True):
+                    if p["name"] in names:
+                        self.take(f, a, moved, numbers, found)
+        for c in parts:
+            self.visit(f, c, moved, numbers, found)
+
+    def entry(self, node):
+        """Whether an expression is a number in a table."""
+        while node["kind"] == "ArraySubscriptExpr":
+            node = strip(kids(node)[0])
+        return base.variable(node) in {t["name"] for t in self.core.tables}
+
+    def compared(self, test):
+        test = strip(test)
+        if test["kind"] != "BinaryOperator":
+            return set()
+        if test["opcode"] == "&&":
+            return set().union(*map(self.compared, kids(test)))
+        # A comparison with a NaN is true only for `!=`.
+        if test["opcode"] not in COMPARE or test["opcode"] == "!=":
+            return set()
+        return {base.variable(c) for c in kids(test) if ctype(c) in ("float", "double")} - {None}
+
+    def take(self, f, node, moved, numbers, found):
+        node = of = strip(node)
+        while of["kind"] == "MemberExpr":
+            of = strip(kids(of)[0])
+        v = base.variable(of)
+        if v in {p["name"] for p in f.params} - moved and v not in numbers:
+            found[0].add(v)
+        elif node["kind"] == "CallExpr" and f.callee(node) in ("asif_m64_u2d", "asif_m64_u2f"):
+            pass  # Only copies the bits of an integer.
+        elif node["kind"] == "FloatingLiteral" or self.entry(node):
+            pass
+        elif base.variable(node) not in numbers:
+            found[1].append(f.pure(node))
+
+
 class All:
     """The conditions of all functions of one header, with those that they call."""
 
     def __init__(self, core, kind=Defined):
         self.core, self.kind, self.known, self.annex = core, kind, {}, False
+        self.bits = Bits(core)
 
     def lines(self, f):
         if f.name not in self.known:
             # Refuses what `lean_core64.py` does not translate, and wrong uses of memory.
             f.text()
+            computed = self.bits.read(f)[1]
+            if sorted(computed) != sorted(REVIEWED.get(f.name, ([],))[0]):
+                fail(f.node, f"bits of a computed number that could be a NaN: {computed}")
             f.fresh = 0
             code = next(c for c in kids(f.node) if c["kind"] == "CompoundStmt")
-            self.known[f.name] = self.kind(f, self).block(kids(code), lambda: [])
+            self.known[f.name] = f.words(self.kind(f, self).block(kids(code), lambda: []))
         return self.known[f.name]
 
     def text(self):
@@ -515,8 +630,7 @@ class All:
         return "\n".join([
             "import AsIf.Math64.DefinedC",
             f"import AsIf.Math64.Source.{header.module}",
-            *(f"import AsIf.Math64.Defined.{core64.Header(core64.HEADERS / f'{u}.h').module}"
-              for u in header.uses if u in STEMS),
+            *(f"import AsIf.Math64.Defined.{core64.module(u)}" for u in header.uses if u in STEMS),
             "",
             "/-! Written by `tests/oracle/lean_defined64.py` from "
             f"`kernels/math64/{header.stem}.h`. Do not edit.",
@@ -535,18 +649,26 @@ class All:
         ])  # fmt: skip
 
 
+def missing(modules, text):
+    """The generated modules that `AsIf/Math64.lean` does not import. No build would read them."""
+    imported = re.findall(r"^import AsIf\.Math64\.Defined\.(\w+)$", text, re.MULTILINE)
+    return sorted({*modules} - {*imported})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--write", action="store_true")
     write = parser.parse_args().write
-    texts = {}
+    texts, seen = {}, set()
     for stem in STEMS:
-        header = core64.Header(core64.HEADERS / f"{stem}.h")
         try:
+            header = core64.Header(core64.HEADERS / f"{stem}.h")
             tree = base.parse(str(header.path.relative_to(ROOT)))
-            texts[OUTPUT / f"{header.module}.lean"] = All(core64.Core(header, tree)).text()
+            core = core64.Core(header, tree)
+            texts[OUTPUT / f"{header.module}.lean"] = All(core).text()
+            seen |= {*core.functions}
         except Unsupported as error:
-            sys.exit(f"lean_defined64: {header.path.name}: {error}")
+            sys.exit(f"lean_defined64: {stem}.h: {error}")
     tracked = set(OUTPUT.glob("*.lean"))
     if write:
         OUTPUT.mkdir(exist_ok=True)
@@ -557,6 +679,10 @@ def main():
             sys.exit(f"{path.name}: the conditions are not those of the C source.")
     if tracked - set(texts):
         sys.exit(f"modules without a header: {sorted(p.name for p in tracked - set(texts))}")
+    if stale := {*REVIEWED} - seen:
+        sys.exit(f"REVIEWED has functions that do not exist: {', '.join(sorted(stale))}")
+    if absent := missing([p.stem for p in texts], LIST.read_text()):
+        sys.exit(f"{LIST.name} does not import {', '.join(absent)}")
     print(f"conditions of {len(texts)} headers")
 
 

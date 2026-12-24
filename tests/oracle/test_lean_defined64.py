@@ -18,6 +18,7 @@ import sys
 import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,7 @@ if str(ROOT) not in sys.path:
 from tests.oracle import lean_core as base
 from tests.oracle import lean_core64 as core64
 from tests.oracle import lean_defined64 as defined
+from tests.oracle import test_lean_core64 as refusals
 
 # The header, the function, the change and the arguments that reach the undefined operation.
 PLANTED = [
@@ -130,6 +132,9 @@ CASES = [
     ("multiply", "return (uint64_t)(i * j);", [(0, 0, MIN, 1), (0, 0, 46340, 46340)],
      [(0, 0, MIN, -1), (0, 0, 46341, 46341)]),
     ("negate", "return (uint64_t)-i;", [(0, 0, MAX)], [(0, 0, MIN)]),
+    ("negate_least", "int a = -(int)0x80000000; return (uint64_t)a;", [], [()]),
+    ("negate_least64", "int64_t a = -(int64_t)0x8000000000000000; return (uint64_t)a;", [], [()]),
+    ("negate_other", "int a = -(int)0xfffffffe; return (uint64_t)a;", [()], []),
     ("increment", "i++; return x;", [(0, 0, MAX - 1)], [(0, 0, MAX)]),
     ("decrement", "i--; return x;", [(0, 0, MIN + 1)], [(0, 0, MIN)]),
     ("add_assign", "i += j; return x;", [(0, 0, MAX, 0)], [(0, 0, MAX, 1)]),
@@ -137,6 +142,12 @@ CASES = [
     # Division
     ("divide", "return x / y;", [(1, 1)], [(1, 0)]),
     ("rest", "return x % y;", [(1, 1)], [(1, 0)]),
+    # The outer cast changes the literal.
+    ("divide_cast", "return x / (uint64_t)(uint32_t)(uint64_t)0x100000000;", [], [()]),
+    ("size_by_cast", "asif_m64_size n = (asif_m64_size)x / (uint32_t)(uint64_t)0x100000000;"
+     " return n == 0 ? 1 : 2;", [], [()]),
+    ("divide_other_cast", "return x / (uint64_t)(uint32_t)(uint64_t)0x100000001;", [()], []),
+    ("shift_signed_cast", "return (uint64_t)((int64_t)(int)0x80000000 << 1);", [], [()]),
     # From binary64 to integers: the integer part must fit.
     ("to_int", "return (uint64_t)(int)asif_m64_u2d(x);",
      [(double(2147483647.9999998),), (double(-2147483648.9999995),), (double(-0.5),)],
@@ -213,6 +224,11 @@ WRONG = [
      "if op in OVERFLOW:\n            if False:"),
     ("negation", 'return [*inside(), f"(!(BitVec.negOverflow {self.term(a)}))"]', "pass"),
     ("counter", 'return [*self.needs(a), f"(!(BitVec.{fn} {self.term(a)} {one}))"]', "pass"),
+    ("cast of a literal", "from tests.oracle.lean_core import constant as value\n",
+     "def value(node):\n    node = strip(node)\n"
+     '    if node["kind"] in ("ImplicitCastExpr", "CStyleCastExpr"):\n'
+     "        return value(kids(node)[0])\n"
+     '    return int(node["value"]) if node["kind"] == "IntegerLiteral" else None\n'),
     ("divisor", 'return needs if literal else [*needs, f"({self.term(b)} != 0#{width})"]',
      "return needs"),
     ("conversion", 'return [*inside(), f"({FITS[fn]} {x})"]', "return inside()"),
@@ -258,17 +274,21 @@ def core(path):
     return core64.Core(core64.Header(path), base.parse(str(path)))
 
 
+def written(code):
+    """The functions of a header with this code, after the headers that it uses."""
+    used = '#include "limbs.h"\n#include "wide.h"\n'
+    return refusals.core(refusals.GUARD.format("F", used + code))
+
+
 def conditions(body, before=""):
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "f.h"
-        path.write_text(
-            f'#include "{ROOT}/kernels/math64/wide.h"\n{before}\n'
-            "static const uint64_t ASIF_M64_T[4] = {1, 2, 3, 4};\n"
-            "static inline uint64_t asif_m64_f(uint64_t x, uint64_t y, int i, int j) "
-            f"{{\n{body}\n}}\n"
-        )
-        c = core(path)
-        return defined.All(c).lines(c.functions["asif_m64_f"])
+    c = written(
+        f"{before}\nstatic const uint64_t ASIF_M64_T[4] = {{1, 2, 3, 4}};\n"
+        "static inline uint64_t asif_m64_f(uint64_t x, uint64_t y, int i, int j) "
+        f"{{\n{body}\n}}\n"
+    )
+    a = defined.All(c)
+    a.text()  # Also the functions that nothing calls
+    return a.lines(c.functions["asif_m64_f"])
 
 
 def parsed():
@@ -278,11 +298,8 @@ def parsed():
         f"    {body}\n}}\n"
         for name, body, _, _ in CASES
     )
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "f.h"
-        used = "".join(f'#include "{ROOT}/kernels/math64/{h}.h"\n' for h in ("wide", "limbs"))
-        path.write_text(used + TABLES + code)
-        return [*(core(core64.HEADERS / f"{h}.h") for h in ("base", "wide", "limbs")), core(path)]
+    used = [core(core64.HEADERS / f"{h}.h") for h in ("base", "wide", "limbs")]
+    return [*used, written(TABLES + code)]
 
 
 def evaluated(cores, generator=defined, change=("", "")):
@@ -370,6 +387,10 @@ class Conditions(unittest.TestCase):
         )
         with self.assertRaisesRegex(base.Unsupported, "shift by the width or more"):
             conditions("return x << 64;")
+        self.check(
+            "return x << (uint32_t)(uint64_t)0x100000040;",
+            "(Nat.blt (BitVec.setWidth 32 0x100000040#64).toNat 64)",
+        )
 
     def test_signed(self):
         self.check("return (uint64_t)(i + j);", "(!(BitVec.saddOverflow i j))")
@@ -475,8 +496,64 @@ class Conditions(unittest.TestCase):
 
     def test_annex(self):
         """Annex F defines these, so they have no condition."""
-        self.check("return asif_m64_f2u((float)asif_m64_u2d(x));")
-        self.check("return asif_m64_d2u(asif_m64_u2d(x) / 0.0);")
+        self.check("return (float)asif_m64_u2d(x) == 1.0f;")
+        self.check("return asif_m64_u2d(x) / 0.0 > 1.0;")
+
+    def test_bits(self):
+        """C does not say which bits a NaN has that an operation made."""
+        a = "double a = asif_m64_u2d(x) - asif_m64_u2d(y); "
+        helper = "static inline uint64_t asif_m64_g(%s) { %s }\n"
+        bits = helper % ("double b", "return asif_m64_d2u(b) >> 63;")
+        pair = helper % ("asif_m64_dd s", "return asif_m64_d2u(s.lo) >> 63;")
+        moved = helper % ("double b", "if (b < 1.0) { b = b - b; return asif_m64_d2u(b); }"
+                          " return 0;")  # fmt: skip
+        for good, body, before in [
+            (False, a + "return asif_m64_d2u(a) >> 63;", ""),
+            (False, "return asif_m64_f2u((float)asif_m64_u2d(x));", ""),
+            (False, a + "return asif_m64_g(a);", bits),
+            (False, "return asif_m64_g(sqrt(asif_m64_u2d(x)));", bits),
+            (True, "return asif_m64_g(asif_m64_u2d(x));", bits),
+            (False, "return asif_m64_g(asif_m64_two_sum(asif_m64_u2d(x), 1.0));", pair),
+            (True, "return x;", pair),
+            (True, "return asif_m64_d2u(1.0);", ""),
+            # A comparison that is true has no NaN.
+            (True, a + "if (a > 1.0) return asif_m64_d2u(a); return 0;", ""),
+            (True, a + "if (x > 1 && a == a) return asif_m64_d2u(a); return 0;", ""),
+            (True, a + "return a < 1.0 ? asif_m64_d2u(a) : 0;", ""),
+            (False, a + "if (a != 1.0) return asif_m64_d2u(a); return 0;", ""),
+            (False, a + "if (a > 1.0) return 0; return asif_m64_d2u(a);", ""),
+            (False, a + "if (a > 1.0) return 0; else return asif_m64_d2u(a);", ""),
+            (False, a + "if (x > 1 || a > 1.0) return asif_m64_d2u(a); return 0;", ""),
+            (False, a + "if (!(a > 1.0)) return asif_m64_d2u(a); return 0;", ""),
+            (False, a + "if (a > 1.0) { a = a * 0.0; return asif_m64_d2u(a); } return 0;", ""),
+            (False, "return asif_m64_g(1.0);", moved),
+        ]:  # fmt: skip
+            with self.subTest(before + body):
+                if good:
+                    conditions(body, before)
+                else:
+                    with self.assertRaisesRegex(base.Unsupported, "bits of a computed number"):
+                        conditions(body, before)
+
+    def test_reviewed(self):
+        """A new place in a function with a reviewed one stops the program. So does a lost one."""
+        path = core64.HEADERS / "hypotf.h"
+        c = core(path)
+        f = c.functions["as_if_hypotf_cr"]
+        places, reason = defined.REVIEWED[f.name]
+        for wrong in ([], [*places, "a"], ["a"], places * 2):
+            with (
+                self.subTest(wrong),
+                unittest.mock.patch.dict(defined.REVIEWED, {f.name: (wrong, reason)}),
+                self.assertRaisesRegex(base.Unsupported, "bits of a computed number"),
+            ):
+                defined.All(c).lines(f)
+        defined.All(c).lines(f)
+
+    def test_imports(self):
+        """A generated module that no other module imports is not checked by `make proof`."""
+        text = "import AsIf.Math64.Defined.Tan\n-- import AsIf.Math64.Defined.Exp\n"
+        self.assertEqual(defined.missing(["Tan", "Exp", "Ta"], text), ["Exp", "Ta"])
 
     def test_unknown(self):
         for reason, body in [
