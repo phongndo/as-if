@@ -362,7 +362,7 @@ DEFECTS = (
     ("any group", "np.isin(falls, rises).any()", "np.isin(falls, rises).all()"),
     ("no order", "            return old_validate(self)\n    return None", "            return None\n    return None"),
     ("no rows", "        or len(sizes) == 0\n        or not sizes.all()\n", "        or sizes.sum() == 0\n"),
-    ("missing times", "self._on.hasnans or", ""),
+    ("missing times", "        or self._on.hasnans\n", ""),
     ("own indexer", "        kind not in GROUPED\n        or self.indexer_kwargs\n", "        False\n"),
     ("second column", "    self._kept = (center, closed, step), bounds\n", "    self._kept = (center, closed, step), bounds[::-1]\n"),
     ("second call", "        return kept[1]\n", "        return kept[1] if num_values else kept[1][::-1]\n"),
@@ -397,20 +397,28 @@ def compare(module, seed, count, show=3):
 def defects(count):
     """Each in a process of its own, because wrong bounds can end one."""
     missed, text = 0, SOURCE.read_text()
+    wrong = [name for name, old, _ in DEFECTS if text.count(old) != 1]
+    if wrong:
+        raise ValueError(f"these errors do not fit the file: {wrong}")
     with tempfile.TemporaryDirectory() as folder:
         for i, (name, old, new) in enumerate(DEFECTS):
-            if text.count(old) != 1:
-                raise ValueError(f"{name}: {text.count(old)} times {old!r}")
             path = Path(folder) / f"{i}.py"
             path.write_text(text.replace(old, new))
-            code = subprocess.run(
+            run = subprocess.run(
                 [sys.executable, __file__, "--module", path, "--calls", str(count)],
-                stdout=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
+                text=True,
                 check=False,
-            ).returncode
-            word = {0: "MISSED", 1: "found"}.get(code, f"found, exit {code}")
-            missed += not code
+            )
+            # A file that does not even load also ends with 1, and that finds nothing
+            if run.returncode < 0:
+                word = f"found, exit {run.returncode}"
+            elif run.returncode == 1 and "DIFFERENT" in run.stdout:
+                word = "found"
+            else:
+                word = "MISSED"
+            missed += word == "MISSED"
             print(f"{name}: {word}", flush=True)
     return missed
 
