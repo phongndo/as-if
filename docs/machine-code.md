@@ -433,6 +433,12 @@ SciPy for a Mac, and there a line in a group and a single line can differ
 theorem from bytes.
 The loop over groups of the uniform filter is also proved from SciPy's own C code, [below](#the-uniform-filter-of-scipy).
 
+The hypotheses can hold together. For [each of the four functions above](../AsIf/X86/Lines/Witness.lean) there
+is a state right before the call, with the arrays and the filter in memory, in which all of them hold.
+[Witness.lean](../AsIf/Machine/Lines/Witness.lean) gives such arrays for the correlation with sizes to
+2^20, lengths to 2^40, up to 16 lines and each kind of filter, and for the uniform filter with sizes and
+lengths to 2^40.
+
 [lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
 fail. It has 3 changes for each function and machine, and each function also runs without a change.
 A run of the whole test on 24 December 2026, with the core of commit `5b4ea17e`, `lines.py`
@@ -461,6 +467,51 @@ found:
 The test has 7 other changes in their place, chosen so that Lean can decide them. Six of the 7
 without a result swap an addition and a subtraction. For these six functions **no run shows that the
 proof refuses such a swap**. For `as_if_correlate_group` on AArch64 one was refused (`0x34c4`).
+
+#### Shared correlation
+
+The same two directories have a theorem `right` for the three functions of the shared correlation:
+
+| Function | What the output arrays hold | Contract |
+|---|---|---|
+| `as_if_corr_columns` | the mean, the sum of squares and the two distances of each column after one more row | `Corr.Columns` in [Corr.lean](../AsIf/Machine/Lines/Corr.lean) |
+| `as_if_corr_cross` | the sums of products after a block of rows, in the order of the rows | `Corr.Cross` in the same file |
+| `as_if_corr_lanes` | the five sums and the count of each pair after all rows | `Corr.Lanes` in the same file |
+
+`next_eq` and `row_eq` in that file connect the contracts with
+[SharedCorr.lean](../AsIf/Optimizations/SharedCorr.lean), in binary64 with rounding to nearest. For
+`as_if_corr_columns` and `as_if_corr_cross` they give the loops of that file. As for the line filters,
+each double is the one of that loop, or both are a NaN, and all other memory that the caller has is as
+before.
+
+For `as_if_corr_lanes` they give one row: for each row that x has, a lane takes the step `laneStep`, and
+the count is equal as an integer. A row where x misses is left out. The loop `lane` in SharedCorr.lean
+takes a step with the factor 0 there, and the two differ as soon as a mean is infinite. The loop that
+leaves such rows out is `codeLane` in
+[SharedCorrWords.lean](../AsIf/Optimizations/SharedCorrWords.lean). That all rows together are this loop
+is not proved, and neither is that a block goes on where the one before it ended.
+
+The hypotheses, besides those of every theorem on this page:
+
+- The arrays may be read or written, and none of them goes past the end of the address space.
+- An output does not overlap an input or another output.
+- `as_if_corr_columns` has fewer than 2^63 columns.
+- `as_if_corr_cross` has fewer than 2^63 columns and fewer than 2^63 - 4 rows, because it compares
+  `i + 4 <= rows` with a sign.
+- `as_if_corr_lanes` has at most 32 lanes and fewer than 2^63 rows, and each count is a place of the
+  table of reciprocals.
+
+They can hold together: `Witness.lean` gives arrays for up to 2^20 rows that are up to 2^20 words apart,
+with 2^40 columns or 32 lanes, and a state right before each call.
+
+Of 18 planted changes of one instruction, a first run found 13. That run also counted a change as found
+if the executor only stopped there, which says less than a proof that fails. For five Lean gave up or
+gave no clear reason, so they are unknown: swaps of an addition and a subtraction in three functions, and
+one test for zero. The script for these changes is not in the repository yet.
+
+The theorems are about these three functions in this image. They are not about the binary of pandas and
+not about the entry of the kernel that [the study](pandas-corr.md) measures. `as_if_corr_lanes` takes its
+arguments in one struct and changes `state` and `count` in place, which the `.pyx` source does not do.
 
 ### Quantized weights
 

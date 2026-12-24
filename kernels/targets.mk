@@ -982,6 +982,12 @@ quant-tile: proof
 machine-bytes-ci: proof
 	python3 -B tests/machine/bytes.py asif_m64_normalize asif_m64_cbrt_search asif_m64_cbrt_guess
 
+# The same with one changed instruction in a loop image. It builds its modules itself. It is for a run by hand and not
+# in `check`, because it compiles a proof again for each change.
+.PHONY: machine-lines
+machine-lines:
+	python3 -B tests/machine/lines.py
+
 # The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
 # what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.
 .PHONY: image64-x86 image64-arm64
