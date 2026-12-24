@@ -14,6 +14,8 @@ import AsIfReal.Math64.DdRound
 import AsIfReal.Math64.DefinedConvert
 import AsIfReal.Math64.DefinedExp
 import AsIfReal.Math64.DefinedPowf
+import AsIfReal.Math64.DefinedSinpi
+import AsIfReal.Math64.DefinedTrigTurn
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
 import AsIfReal.Math64.Exp

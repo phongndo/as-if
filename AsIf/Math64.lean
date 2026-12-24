@@ -8,6 +8,7 @@ import AsIf.Float64.Program
 import AsIf.Float64.Real
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
+import AsIf.Math64.DefinedAtan2f
 import AsIf.Math64.DefinedC
 import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod
@@ -21,6 +22,8 @@ import AsIf.Math64.DefinedLogRound
 import AsIf.Math64.DefinedPowerRound
 import AsIf.Math64.DefinedPowfNear
 import AsIf.Math64.DefinedRound
+import AsIf.Math64.DefinedSin
+import AsIf.Math64.DefinedTrigCore
 import AsIf.Math64.DefinedTrigSide
 import AsIf.Math64.Definedness
 import AsIf.Math64.Fma
