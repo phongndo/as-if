@@ -40,6 +40,7 @@ import AsIfReal.Math64.DefinedLog1p
 import AsIfReal.Math64.DefinedPow
 import AsIfReal.Math64.DefinedPowf
 import AsIfReal.Math64.DefinedSinpi
+import AsIfReal.Math64.DefinedTanpi
 import AsIfReal.Math64.DefinedTrigTurn
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact

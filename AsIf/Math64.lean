@@ -40,6 +40,7 @@ import AsIf.Math64.DefinedPowerRound
 import AsIf.Math64.DefinedPowfNear
 import AsIf.Math64.DefinedRound
 import AsIf.Math64.DefinedSin
+import AsIf.Math64.DefinedTan
 import AsIf.Math64.DefinedTanSide
 import AsIf.Math64.DefinedTrigCore
 import AsIf.Math64.DefinedTrigSide
