@@ -6,6 +6,7 @@ import AsIf.Float64.Model
 import AsIf.Float64.Ops
 import AsIf.Float64.Program
 import AsIf.Float64.Real
+import AsIf.Math64.AtanCore
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedAtan2f
