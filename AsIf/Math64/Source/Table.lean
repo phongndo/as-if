@@ -12,6 +12,7 @@ import AsIf.Math64.Source.Atanpi
 import AsIf.Math64.Source.Base
 import AsIf.Math64.Source.Cbrt
 import AsIf.Math64.Source.Cos
+import AsIf.Math64.Source.Cosh
 import AsIf.Math64.Source.Cospi
 import AsIf.Math64.Source.Dd
 import AsIf.Math64.Source.DdRound
@@ -19,11 +20,13 @@ import AsIf.Math64.Source.Exp
 import AsIf.Math64.Source.Exp10
 import AsIf.Math64.Source.Exp2
 import AsIf.Math64.Source.ExpCore
+import AsIf.Math64.Source.Expm1
 import AsIf.Math64.Source.Expm1Core
 import AsIf.Math64.Source.Fma
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmod
 import AsIf.Math64.Source.Fmodf
+import AsIf.Math64.Source.HyperNear
 import AsIf.Math64.Source.HyperSide
 import AsIf.Math64.Source.Hypot
 import AsIf.Math64.Source.Hypotf
@@ -40,10 +43,12 @@ import AsIf.Math64.Source.PowfNear
 import AsIf.Math64.Source.Round
 import AsIf.Math64.Source.Rsqrt
 import AsIf.Math64.Source.Sin
+import AsIf.Math64.Source.Sinh
 import AsIf.Math64.Source.Sinpi
 import AsIf.Math64.Source.Tan
 import AsIf.Math64.Source.TanCore
 import AsIf.Math64.Source.TanSide
+import AsIf.Math64.Source.Tanh
 import AsIf.Math64.Source.Tanpi
 import AsIf.Math64.Source.TrigCore
 import AsIf.Math64.Source.TrigReduce
@@ -70,10 +75,12 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_atanpi_cr", "dd", fun n w => (as_if_atanpi_cr n w[0]!).map id),
   ("as_if_cbrt_cr", "dd", fun n w => some ((as_if_cbrt_cr w[0]!))),
   ("as_if_cos_cr", "dd", fun n w => (as_if_cos_cr n w[0]!).map id),
+  ("as_if_cosh_cr", "dd", fun n w => (as_if_cosh_cr n w[0]!).map id),
   ("as_if_cospi_cr", "dd", fun n w => (as_if_cospi_cr n w[0]!).map id),
   ("as_if_exp_cr", "dd", fun n w => (as_if_exp_cr n w[0]!).map id),
   ("as_if_exp10_cr", "dd", fun n w => (as_if_exp10_cr n w[0]!).map id),
   ("as_if_exp2_cr", "dd", fun n w => (as_if_exp2_cr n w[0]!).map id),
+  ("as_if_expm1_cr", "dd", fun n w => (as_if_expm1_cr n w[0]!).map id),
   ("as_if_fma_cr", "dddd", fun n w => some ((as_if_fma_cr w[0]! w[1]! w[2]!))),
   ("as_if_fmaf_cr", "ffff", fun n w => some ((as_if_fmaf_cr (w[0]!.setWidth 32) (w[1]!.setWidth 32) (w[2]!.setWidth 32)).setWidth 64)),
   ("as_if_fmod_cr", "ddd", fun n w => some ((as_if_fmod_cr w[0]! w[1]!))),
@@ -86,8 +93,10 @@ def table : List (String × String × (Nat → List W64 → Option W64)) := [
   ("as_if_powf_cr", "fff", fun n w => (as_if_powf_cr n (w[0]!.setWidth 32) (w[1]!.setWidth 32)).map (·.setWidth 64)),
   ("as_if_rsqrt_cr", "dd", fun n w => some ((as_if_rsqrt_cr w[0]!))),
   ("as_if_sin_cr", "dd", fun n w => (as_if_sin_cr n w[0]!).map id),
+  ("as_if_sinh_cr", "dd", fun n w => (as_if_sinh_cr n w[0]!).map id),
   ("as_if_sinpi_cr", "dd", fun n w => (as_if_sinpi_cr n w[0]!).map id),
   ("as_if_tan_cr", "dd", fun n w => (as_if_tan_cr n w[0]!).map id),
+  ("as_if_tanh_cr", "dd", fun n w => (as_if_tanh_cr n w[0]!).map id),
   ("as_if_tanpi_cr", "dd", fun n w => (as_if_tanpi_cr n w[0]!).map id)]
 
 end AsIf.Math64
