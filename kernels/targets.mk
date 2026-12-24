@@ -978,6 +978,12 @@ check: quant-tile
 quant-tile: proof
 	lake env lean -DwarningAsError=true --run tests/isa/QuantTile.lean
 
+.PHONY: quant-defects
+check: quant-defects
+# Changed instructions of quant_image: each theorem has to fail.
+quant-defects: proof
+	python3 -B tests/machine/quant.py
+
 # The whole list is too long for the time limit of the job in CI.
 machine-bytes-ci: proof
 	python3 -B tests/machine/bytes.py asif_m64_normalize asif_m64_cbrt_search asif_m64_cbrt_guess

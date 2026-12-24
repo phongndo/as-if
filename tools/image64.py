@@ -267,11 +267,6 @@ WIDTHS = {
         origin="the file\nthat it includes",
         public="as_if_*",
         anchor="as_if_nearest_int",
-        # Not the flags of the other images for x86. With those Clang uses `popcnt` here, and without
-        # that `blsr`. The executor of the proofs does not know `blsr`, and it did not know `popcnt`
-        # when these proofs were made. So a theorem is about this build, and not about one for
-        # x86-64-v3 or with the flags of benchmarks/columns.mk.
-        more=["-mno-popcnt", "-mno-bmi", "-mno-bmi2"],
         script=Path("kernels/math32_image/x86.ld"),
     ),
     "tile": Functions(

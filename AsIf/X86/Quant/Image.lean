@@ -3,11 +3,7 @@ import AsIf.X86.ImageQuant
 
 /-!
 The image of three small functions for quantized weights for x86-64 Linux, as a program for the
-symbolic executor.
-
-This image is built with `-mno-popcnt`, `-mno-bmi` and `-mno-bmi2`, unlike the images of the math
-functions, because the executor does not decode `popcnt`. A theorem about these bytes is about this
-build only.
+symbolic executor. A theorem about these bytes is about this build only.
 -/
 
 namespace AsIf.X86.Quant

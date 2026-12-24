@@ -12,7 +12,7 @@ namespace AsIf.X86.ImageQuant
 def textOffset : Nat := 0x1000
 def textSize : Nat := 0xa0
 def text : Nat :=
-  0xccccccccccccccccccccccccccccccccccccccccccccccccccc3ffc0000005007fffff25c07ef9c500000f880558fac5ccccccccccccccccccc3ebc674ca21ff518dcc77007ffffff981c031d775d020db70d8f741c88941c2940f007fffffc1f7c0920f77800001f9810f8bf174ceff4828c78348c300000001b80f75f68548ccc3ee75ceff4814c78348c1450f4000ffff07f7c9311474f6854800000001b8
+  0xccccccccccccccccccccccccccccccccccccccccccccccccccc3ffc0000005007fffff25c07ef9c500000f880558fac5ccccccccccccccc1ebc47601f983c9b80ff3cc77007ffffff981c031d775d020db70d8f741c88941c2940f007fffffc1f7c0920f77800001f9810f8bf174ceff4828c78348c300000001b80f75f68548ccc3ee75ceff4814c78348c1450f4000ffff07f7c9311474f6854800000001b8
 
 /-- The constants. -/
 def rodataOffset : Nat := 0x2000
@@ -28,7 +28,7 @@ def rodata : Nat :=
 def as_if_q4_weights_ok.offset : Nat := 0x1000
 def as_if_q4_weights_ok.size : Nat := 0x1f
 def as_if_q4_scales_ok.offset : Nat := 0x1020
-def as_if_q4_scales_ok.size : Nat := 0x47
+def as_if_q4_scales_ok.size : Nat := 0x49
 def as_if_nearest_int.offset : Nat := 0x1070
 def as_if_nearest_int.size : Nat := 0x17
 

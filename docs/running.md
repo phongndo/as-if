@@ -122,6 +122,7 @@ Follow the [BF16 example](bf16.md) through the [x86 proof](x86.md).
 | Instruction model against this CPU | `make x86-isa` |
 | Archived Zen 5 states for the instructions of the Q4 tiles, no AVX-512 needed | `make x86-zmm-record` |
 | The same inputs on this CPU | `make x86-zmm` |
+| Changed instructions of the checks of quantized weights: the theorems have to fail | `make quant-defects` |
 
 ## Arithmetic and compiler passes
 

@@ -564,14 +564,9 @@ without its `assert`, which the [search for GGUF scales](gguf-quant.md) uses. Al
 are copies. In a program the compiler puts these functions into their callers, and no
 theorem here is about that code.
 
-For x86-64 this image has other flags than the images above: `-mno-popcnt`, `-mno-bmi` and
-`-mno-bmi2`. The reason is a gap of our executor. With the usual flags Clang uses `popcnt`
-in the check of the activation scales, which the executor did not know when the image was
-built. It knows `popcnt` now, with records from a processor in the
-[archive](x86-micro.md#sse2-without-vex), but this image was not built again. So the
-theorems are about this build. They are not about a build for x86-64-v3 or one with the
-flags of [columns.mk](../benchmarks/columns.mk). Open work: build this image with the
-usual flags. Only the last test of `scales_ok` gets other instructions there.
+This image has the same flags as the images above. With them Clang uses `popcnt` in the last
+test of `scales_ok`, whether at most one bit of a small scale is 1. The theorems are about this
+build, and not about one with other flags, such as those of [columns.mk](../benchmarks/columns.mk).
 
 The theorems are for both machines, and each says that the function returns and changes nothing in
 memory. `weights_ok` and `scales_ok` say that the result is 1 if every scale of the row passes the
@@ -584,11 +579,18 @@ infinities and NaN are outside of the contract. `level_word` puts the result of 
 product of the search keep the order of their arguments is still a hypothesis there, and the code of
 the search is not proved.
 
-A test that is not in the repository yet planted 19 chosen wrong instructions and constants in these
-functions, on both machines together. For 15 the theorem fails. The other 4 are **unknown**: they
-change the mask in `nearest_int`, two on each machine, and there Lean stops at its limit of depth. The
-6 runs without a change passed. This test, too, does not say if the decoder or the executor stopped at
-the changed instruction.
+[quant.py](../tests/machine/quant.py) changes one instruction or constant of these functions, and
+the theorem about the function has to fail. It does that for 24 chosen changes on both machines
+together:
+
+- 20 are found: the proof fails, and the executor runs the changed code to its end.
+- 4 are **unknown**: they change the mask in `nearest_int`, two on each machine, and there Lean
+  stops at its limit of depth.
+- At none of the 24 does the executor stop or the decoder lack a rule. Two more cases are no
+  instruction, `ud2` and `udf`, and there the decoder has no rule, as it must be.
+- The other instructions are not tried: 28 of 39 on x86-64 and 35 of 42 on AArch64.
+
+The 6 runs without a change pass.
 
 [kernels/tile_image](../kernels/tile_image/library.c) has the tile of the same header,
 `asif_q4_columns_tile`, for 1 and 8 tokens, each with a fused and with a separate product
