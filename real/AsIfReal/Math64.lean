@@ -60,6 +60,7 @@ import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
 import AsIfReal.Math64.PowExp
 import AsIfReal.Math64.PowLn
+import AsIfReal.Math64.PowNear
 import AsIfReal.Math64.PowSum
 import AsIfReal.Math64.PowerNear
 import AsIfReal.Math64.PowerRound

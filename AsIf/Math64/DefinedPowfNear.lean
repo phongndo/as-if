@@ -79,11 +79,11 @@ theorem split32_facts (u : W) : asif_m64_split32_defined u = true ∧
     rw [m]
     exact fun e => h (BitVec.eq_of_toNat_eq e)
 
-theorem lead_defined {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
+theorem lead_defined {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^58)
     (lo : -2^20 ≤ v.e.toInt) (hi : v.e.toInt ≤ 2^20) : asif_m64_lead_defined v = true := by
   have pos : v.m.toNat ≠ 0 := fun e => h0 (BitVec.eq_of_toNat_eq e)
   have c := clzll_eq v.m
-  have l : v.m.toNat.log2 < 25 := (Nat.log2_lt pos).mpr h
+  have l : v.m.toNat.log2 < 58 := (Nat.log2_lt pos).mpr h
   have c6 : (6#32).toInt = 6 := rfl
   have c63 : (63#32).toInt = 63 := rfl
   have i := toInt_small (a := clzll v.m) (by omega)
@@ -99,26 +99,28 @@ theorem lead_defined {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
 /-! ## The test for equality -/
 
 /-- What the shifts by the exponent `k` need, and the sizes of their results. -/
-theorem shifts {k : W} {o : W64} (h1 : -7 ≤ k.toInt) (h2 : k.toInt ≤ 8) (ho : o.toNat < 2^24) :
+theorem shifts {k : W} {o : W64} {s t : Nat} (h1 : -t ≤ k.toInt) (h2 : k.toInt ≤ t) (ht : t < 64)
+    (ho : o.toNat < 2^s) :
     cond (BitVec.slt 0#32 k) (Nat.blt k.toNat 64) true = true ∧
     cond (BitVec.slt 0#32 k) true (!(BitVec.negOverflow k)) = true ∧
-    (cond (BitVec.slt 0#32 k) (o <<< k.toNat) o).toNat < 2^32 ∧
-    (cond (BitVec.slt 0#32 k) 0#32 (-k)).toNat ≤ 7 := by
+    (cond (BitVec.slt 0#32 k) (o <<< k.toNat) o).toNat < 2^(s+t) ∧
+    (cond (BitVec.slt 0#32 k) 0#32 (-k)).toNat ≤ t := by
   have c0 : (0#32).toInt = 0 := rfl
+  have grow {i : Nat} (h : i ≤ t) : o.toNat * 2^i < 2^(s+t) := by
+    rw [Nat.pow_add]
+    exact Nat.mul_lt_mul_of_lt_of_le ho (Nat.pow_le_pow_right (by decide) h) (Nat.two_pow_pos t)
   cases c : BitVec.slt 0#32 k
   · have : ¬ (0#32).toInt < k.toInt := by rw [← BitVec.slt_iff_toInt_lt, c]; decide
-    refine ⟨rfl, neg_iff.mpr (by omega), by rw [Bool.cond_false]; omega, ?_⟩
+    refine ⟨rfl, neg_iff.mpr (by omega), by simpa using grow (Nat.zero_le t), ?_⟩
     rw [Bool.cond_false, BitVec.toNat_neg]
     have := k.isLt
     have := BitVec.toInt_eq_toNat_cond k
     split at this <;> omega
   · have : (0#32).toInt < k.toInt := BitVec.slt_iff_toInt_lt.mp c
     have n := toNat_of_toInt (a := k) (by omega)
-    refine ⟨blt (by omega), rfl, ?_, by rw [Bool.cond_true]; decide⟩
+    refine ⟨blt (by omega), rfl, ?_, by rw [Bool.cond_true]; exact Nat.zero_le t⟩
     rw [Bool.cond_true, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
-    have p : 2^k.toNat ≤ 2^8 := Nat.pow_le_pow_right (by decide) (by omega)
-    have q : o.toNat * 2^k.toNat ≤ (2^24-1) * 2^8 := Nat.mul_le_mul (by omega) p
-    omega
+    exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (grow (by omega))
 
 theorem powf_tie_defined {x y z : Sbinary} {minus : W} (x0 : x.m ≠ 0#64) (y0 : y.m ≠ 0#64)
     (y1 : y.m.toNat < 2^24) (x2 : -2^10 ≤ x.e.toInt) (x3 : x.e.toInt ≤ 2^10)
@@ -151,12 +153,13 @@ theorem powf_tie_defined {x y z : Sbinary} {minus : W} (x0 : x.m ≠ 0#64) (y0 :
   rw [Bool.or_eq_false_iff] at range
   have k2 : ¬ (8#32).toInt < k.toInt := by rw [← BitVec.slt_iff_toInt_lt, range.1]; decide
   have k1 : ¬ k.toInt < (-7#32).toInt := by rw [← BitVec.slt_iff_toInt_lt, range.2]; decide
-  obtain ⟨s1, s2, hn, hr⟩ := shifts (k := k) (o := o) (by omega) (by omega) ho
+  obtain ⟨s1, s2, hn, hr⟩ := shifts (k := k) (o := o) (t := 8) (by omega) (by omega)
+    (by decide) ho
   simp only [s1, s2, Bool.true_and]
   generalize cond (BitVec.slt 0#32 k) (o <<< k.toNat) o = n at *
   generalize cond (BitVec.slt 0#32 k) 0#32 (-k) = r at *
-  have p7 : 2^r.toNat ≤ 2^7 := Nat.pow_le_pow_right (by decide) hr
-  have hp : (1#64 <<< r.toNat).toNat ≤ 2^7 := by
+  have p8 : 2^r.toNat ≤ 2^8 := Nat.pow_le_pow_right (by decide) hr
+  have hp : (1#64 <<< r.toNat).toNat ≤ 2^8 := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (1#64).toNat = 1 by rfl]
     omega
   have one : Nat.blt (1 <<< r.toNat) (2^63) = true := blt (by rw [Nat.shiftLeft_eq]; omega)
@@ -219,8 +222,8 @@ theorem powf_near_defined (fuel : Nat) (c : W) {ux uy : W} (hx : ux ≠ 0#32)
     (by omega) (by omega) (by omega) (by omega) (by omega)
   have lx := lead_defined (v := x) x0 (by omega) (by omega) (by omega)
   have lz := lead_defined (v := z) z0 (by omega) (by omega) (by omega)
-  obtain ⟨-, -, -, bx, tx, -, -⟩ := lead_spec (v := x) x0 (by omega) (by omega) (by omega)
-  obtain ⟨-, -, -, bz, tz, -, -⟩ := lead_spec (v := z) z0 (by omega) (by omega) (by omega)
+  obtain ⟨-, -, -, bx, tx, -⟩ := lead_spec (v := x) x0 (by omega) (by omega) (by omega)
+  obtain ⟨-, -, -, bz, tz, -⟩ := lead_spec (v := z) z0 (by omega) (by omega) (by omega)
   have shift : cond (BitVec.slt 0#32 y.e) (Nat.blt y.e.toNat 64) true = true := by
     rw [cond_iff]
     refine ⟨fun h => ?_, fun _ => rfl⟩

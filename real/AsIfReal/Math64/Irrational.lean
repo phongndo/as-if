@@ -451,16 +451,13 @@ theorem rpow_root {x y : ℝ} {g : ℕ} {b n : ℤ} {k : ℕ} (hg : 0 < g)
   rw [← mul_pow, ← mul_zpow, ← zpow_natCast, ← zpow_natCast, ← zpow_mul, ← zpow_mul,
     mul_comm n]
 
-/-- The cases in which `x^y` has few bits, for `x = a * 2^b` with `a < 2^24` and `y = n / 2^k`.
-Here `k = 0`, or `n` is odd. A program tests this with at most 3 square roots of `a` and at most
-16 multiplications. -/
-def PowShort (a : ℕ) (b n : ℤ) (k : ℕ) : Prop :=
-  2^k ∣ b ∧ (a = 1 ∨ 0 ≤ n ∧ n ≤ 16 ∧ k ≤ 3 ∧ ∃ g : ℕ, a = g^(2^k) ∧ g^n.toNat < 2^26)
-
-/-- **Exact and midpoint cases of `powf`.** A power with an odd part below `2^26` is in the list. -/
-theorem rpow_short {x y : ℝ} {a : ℕ} {b c d n : ℤ} {k : ℕ} (ha : a % 2 = 1) (a24 : a < 2^24)
-    (hx : x = a * 2^b) (hy : y * 2^k = n) (hn : k = 0 ∨ n % 2 = 1) (hc : c < 2^26)
-    (h : x^y = c * 2^d) : PowShort a b n k := by
+/-- **Powers with few bits.** For `x = a * 2^b` with `a < A` and `y = n / 2^k`, where `k = 0` or `n`
+is odd, let `x^y` have an odd part below `C`. Then `a` is a power of an odd `g` with the exponent
+`2^k`. If `a` is not 1, then `g` is at least 3, which bounds `n` and `k`. -/
+theorem rpow_few_bits {x y : ℝ} {a A C N K : ℕ} {b c d n : ℤ} {k : ℕ} (ha : a % 2 = 1) (aA : a < A)
+    (hx : x = a * 2^b) (hy : y * 2^k = n) (hn : k = 0 ∨ n % 2 = 1) (hc : c < C)
+    (hN : C ≤ 3^(N+1)) (hK : A ≤ 3^2^(K+1)) (h : x^y = c * 2^d) :
+    2^k ∣ b ∧ (a = 1 ∨ 0 ≤ n ∧ n ≤ N ∧ k ≤ K ∧ ∃ g : ℕ, a = g^(2^k) ∧ g^n.toNat < C) := by
   have a0 : (0:ℝ) < a := by exact_mod_cast (show 0 < a by omega)
   have x0 : 0 < x := by rw [hx]; positivity
   have c0 : 0 < c := by
@@ -493,19 +490,30 @@ theorem rpow_short {x y : ℝ} {a : ℕ} {b c d n : ℤ} {k : ℕ} (ha : a % 2 =
           Nat.zero_mod]
       omega
     omega
-  have small : g^n.toNat < 2^26 := by omega
+  have small : g^n.toNat < C := by omega
   refine .inr ⟨n0, ?_, ?_, g, hg, small⟩
   · by_contra lt
-    have p : 3^17 ≤ g^n.toNat :=
-      (Nat.pow_le_pow_left g3 17).trans (Nat.pow_le_pow_right (by omega) (by omega))
-    norm_num at p small
+    have p : 3^(N+1) ≤ g^n.toNat :=
+      (Nat.pow_le_pow_left g3 (N+1)).trans (Nat.pow_le_pow_right (by omega) (by omega))
     omega
   · by_contra lt
-    have q : 2^4 ≤ 2^k := Nat.pow_le_pow_right (by norm_num) (by omega)
-    have p : 3^16 ≤ g^(2^k) :=
-      (Nat.pow_le_pow_left g3 16).trans (Nat.pow_le_pow_right (by omega) q)
-    norm_num at p a24
+    have q : 2^(K+1) ≤ 2^k := Nat.pow_le_pow_right (by norm_num) (by omega)
+    have p : 3^2^(K+1) ≤ g^(2^k) :=
+      (Nat.pow_le_pow_left g3 _).trans (Nat.pow_le_pow_right (by omega) q)
     omega
+
+/-- The cases in which `x^y` has few bits, for `x = a * 2^b` with `a < 2^24` and `y = n / 2^k`.
+Here `k = 0`, or `n` is odd. A program tests this with at most 3 square roots of `a` and at most
+16 multiplications. -/
+def PowShort (a : ℕ) (b n : ℤ) (k : ℕ) : Prop :=
+  2^k ∣ b ∧ (a = 1 ∨ 0 ≤ n ∧ n ≤ 16 ∧ k ≤ 3 ∧ ∃ g : ℕ, a = g^(2^k) ∧ g^n.toNat < 2^26)
+
+/-- **Exact and midpoint cases of `powf`.** A power with an odd part below `2^26` is in the list. -/
+theorem rpow_short {x y : ℝ} {a : ℕ} {b c d n : ℤ} {k : ℕ} (ha : a % 2 = 1) (a24 : a < 2^24)
+    (hx : x = a * 2^b) (hy : y * 2^k = n) (hn : k = 0 ∨ n % 2 = 1) (hc : c < 2^26)
+    (h : x^y = c * 2^d) : PowShort a b n k :=
+  rpow_few_bits (N := 16) (K := 3) ha a24 hx hy hn (by exact_mod_cast hc) (by norm_num)
+    (by norm_num) h
 
 /-- The same as an inequality, which makes a slow path end. -/
 theorem rpow_ne_short {x y : ℝ} {a : ℕ} {b n : ℤ} {k : ℕ} (ha : a % 2 = 1) (a24 : a < 2^24)

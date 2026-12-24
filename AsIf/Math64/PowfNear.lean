@@ -111,16 +111,16 @@ theorem split32_spec {u : W} (h : u.toNat < 0x7f800000) :
     exact ⟨by omega, by omega, by omega, .inr (by omega), rfl, rfl⟩
 
 /-- The same number with 58 bits. -/
-theorem lead_spec {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
+theorem lead_spec {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^58)
     (lo : -2^20 ≤ v.e.toInt) (hi : v.e.toInt ≤ 2^20) :
     ∃ s : Nat, s ≤ 57 ∧ (asif_m64_lead v).m.toNat = v.m.toNat * 2^s ∧
-      2^57 ≤ (asif_m64_lead v).m.toNat ∧ (asif_m64_lead v).m.toNat < 2^58 ∧ 33 ≤ s ∧
+      2^57 ≤ (asif_m64_lead v).m.toNat ∧ (asif_m64_lead v).m.toNat < 2^58 ∧
       (asif_m64_lead v).e.toInt = v.e.toInt + 57 - s := by
   have pos : v.m.toNat ≠ 0 := fun e => h0 (BitVec.eq_of_toNat_eq e)
   have c := clzll_eq v.m
   have l1 := Nat.log2_self_le pos
   have l2 := @Nat.lt_log2_self v.m.toNat
-  have l3 : v.m.toNat.log2 < 25 := (Nat.log2_lt pos).mpr h
+  have l3 : v.m.toNat.log2 < 58 := (Nat.log2_lt pos).mpr h
   generalize v.m.toNat.log2 = g at *
   have s : (clzll v.m - 6#32).toNat = 57 - g := by
     rw [BitVec.toNat_sub, c, show (6#32).toNat = 6 by rfl]; omega
@@ -135,7 +135,7 @@ theorem lead_spec {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
     dsimp only
     rw [s, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
     exact Nat.mod_eq_of_lt (by omega)
-  refine ⟨57-g, by omega, m, by omega, by omega, by omega, ?_⟩
+  refine ⟨57-g, by omega, m, by omega, by omega, ?_⟩
   unfold asif_m64_lead
   dsimp only
   have c63 : (63#32).toInt = 63 := by decide
@@ -146,28 +146,33 @@ theorem lead_spec {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
 
 /-! The powers. -/
 
-set_option exponentiation.threshold 600 in
-/-- A power in eight limbs. -/
-theorem pow_loop {c : W64} {s n : Nat} (hc : c.toNat < 2^s) (hn : s*n ≤ 512) :
-    let r := loop (fun _ u => (asif_m64_mul_limb u 8 c).2) n (set (limbs 8) 0#32 1#64)
-    r.length = 8 ∧ big r = c.toNat^n := by
-  have p (i : Nat) (hi : i ≤ n) : c.toNat^i < 2^512 ∨ i = 0 := by
+theorem big_one {size : Nat} (h : 0 < size) : big (set (limbs size) 0#32 1#64) = 1 := by
+  obtain ⟨n, rfl⟩ : ∃ n, size = n+1 := ⟨size-1, by omega⟩
+  show (1#64).toNat + 2^64 * big (limbs n) = 1
+  rw [big_limbs]
+  rfl
+
+/-- A power in an array of `size` limbs. -/
+theorem pow_loop {c : W64} {s n size : Nat} (h0 : 0 < size) (hc : c.toNat < 2^s)
+    (hn : s*n ≤ 64*size) :
+    let r := loop (fun _ u => (asif_m64_mul_limb u size c).2) n (set (limbs size) 0#32 1#64)
+    r.length = size ∧ big r = c.toNat^n := by
+  have p (i : Nat) (hi : i ≤ n) : c.toNat^i < 2^(64*size) ∨ i = 0 := by
     by_cases z : i = 0
     · exact .inr z
     · refine .inl (Nat.lt_of_lt_of_le (Nat.pow_lt_pow_left hc z) ?_)
       rw [← Nat.pow_mul]
       exact Nat.pow_le_pow_right (by decide) (Nat.le_trans (Nat.mul_le_mul_left s hi) hn)
-  refine loop_ind (fun i (r : List W64) => r.length = 8 ∧ big r = c.toNat^i)
-    ⟨by decide, (by decide +kernel : big (set (limbs 8) 0#32 1#64) = 1)⟩ ?_
+  refine loop_ind (fun i (r : List W64) => r.length = size ∧ big r = c.toNat^i)
+    ⟨by simp [set], big_one h0⟩ ?_
   rintro i hi r ⟨l, e⟩
   obtain ⟨l', h⟩ := mul_limb_spec c l
   refine ⟨l', ?_⟩
   rw [e, ← Nat.pow_succ] at h
   rcases p (i+1) hi with q | q
-  · have z : (asif_m64_mul_limb r 8 c).1.toNat = 0 := by
+  · have z : (asif_m64_mul_limb r size c).1.toNat = 0 := by
       refine Nat.eq_zero_of_not_pos fun pos => ?_
-      have := Nat.le_mul_of_pos_right (2^512) pos
-      rw [show 2^(64*8) = 2^512 by rfl] at h
+      have := Nat.le_mul_of_pos_right (2^(64*size)) pos
       exact absurd (Nat.lt_of_le_of_lt (Nat.le_trans this (Nat.le_add_left _ _)) (h ▸ q))
         (Nat.lt_irrefl _)
     rw [z, Nat.mul_zero, Nat.add_zero] at h
@@ -175,8 +180,8 @@ theorem pow_loop {c : W64} {s n : Nat} (hc : c.toNat < 2^s) (hn : s*n ≤ 512) :
   · omega
 
 /-- The bits in which two arrays differ. -/
-theorem rest_loop {u w : List W64} (hu : u.length = 8) (hw : w.length = 8) :
-    loop (fun i (r : W64) => r ||| (nth u i ^^^ nth w i)) 8 0#64 = 0#64 ↔ big u = big w := by
+theorem rest_loop {u w : List W64} {size : Nat} (hu : u.length = size) (hw : w.length = size) :
+    loop (fun i (r : W64) => r ||| (nth u i ^^^ nth w i)) size 0#64 = 0#64 ↔ big u = big w := by
   have h : ∀ n, loop (fun i (r : W64) => r ||| (nth u i ^^^ nth w i)) n 0#64 = 0#64 ↔
       ∀ i < n, nth u i = nth w i := by
     intro n
@@ -373,8 +378,9 @@ theorem tie_spec {x y z : Sbinary} {minus : W} (x0 : x.m ≠ 0#64) (x1 : x.m.toN
     simpa [and_assoc] using c4, Bool.cond_false]
   have m0 : minus = 0#32 := Classical.byContradiction fun h => c4 (.inl h)
   have p3 : 2^r ≤ 2^3 := Nat.pow_le_pow_right (by decide) (by omega)
-  obtain ⟨l1, g1⟩ := pow_loop (c := a) (s := 24) (n := n.toNat) ax (by omega)
-  obtain ⟨l2, g2⟩ := pow_loop (c := z.m) (s := 25) (n := 2^r) z1 (by omega)
+  obtain ⟨l1, g1⟩ := pow_loop (c := a) (s := 24) (n := n.toNat) (size := 8) (by decide) ax
+    (by omega)
+  obtain ⟨l2, g2⟩ := pow_loop (c := z.m) (s := 25) (n := 2^r) (size := 8) (by decide) z1 (by omega)
   rw [bits, beq_iff_eq, hp]
   refine (rest_loop l1 l2).trans ?_
   rw [g1, g2]

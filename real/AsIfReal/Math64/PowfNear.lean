@@ -52,10 +52,10 @@ theorem mid_split {c : W} (h : c.toNat < 0x7f800000) :
   generalize (2:ℝ)^149 = d
   ring
 
-theorem lead_real {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^25)
+theorem lead_real {v : Sbinary} (h0 : v.m ≠ 0#64) (h : v.m.toNat < 2^58)
     (lo : -2^20 ≤ v.e.toInt) (hi : v.e.toInt ≤ 2^20) :
     Mantissa (asif_m64_lead v).m ∧ scaled (asif_m64_lead v).m (asif_m64_lead v).e = num v := by
-  obtain ⟨s, -, m, m1, m2, -, e⟩ := lead_spec h0 h lo hi
+  obtain ⟨s, -, m, m1, m2, e⟩ := lead_spec h0 h lo hi
   refine ⟨⟨m1, m2⟩, ?_⟩
   unfold scaled num
   rw [m, e, zpow_sub₀ (by norm_num), zpow_add₀ (by norm_num), zpow_natCast,
