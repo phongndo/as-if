@@ -21,6 +21,7 @@ import AsIfReal.Math64.ExpTable
 import AsIfReal.Math64.Expm1Core
 import AsIfReal.Math64.Expm1Ratio
 import AsIfReal.Math64.Fmaf
+import AsIfReal.Math64.Fmod
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.HyperSeries
 import AsIfReal.Math64.HyperSide
