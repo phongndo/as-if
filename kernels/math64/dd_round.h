@@ -1,5 +1,6 @@
 /* The rounding of a positive double-double with a relative error of at most 9/10 * 2^-bits, or the two
- * neighbors around it. This is asif_m64_sine_round for any error bound and any size of the result. */
+ * neighbors around it, for 56 <= bits <= 100. This is asif_m64_sine_round for these error bounds and
+ * also for subnormal results. */
 #ifndef ASIF_MATH64_DD_ROUND_H
 #define ASIF_MATH64_DD_ROUND_H
 

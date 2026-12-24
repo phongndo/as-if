@@ -11,7 +11,7 @@ exact test for the midpoint ends it: `Right.side`. The midpoint is `m*2^e` with 
 `asif_m64_mid(c)` (`cut_point`), or a number of at most 54 bits over or times a power of two
 (`cut_small`, `cut_large`).
 
-This is `SineRound.lean` without the limits on the error and on the size of the result.
+This is `SineRound.lean` for each `bits` from 56 to 100, and also for subnormal results.
 -/
 
 namespace AsIfReal.Math64.DdRound

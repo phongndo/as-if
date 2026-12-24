@@ -30,7 +30,7 @@ static inline __attribute__((noinline)) double asif_m64_power_hard(asif_m64_dd p
 }
 
 /* b^y rounded, where b^y = 2^k * (p.hi + p.lo) with an error of at most 2^k * 17/2^73. Here p.hi is
- * between 0.99 and 2.01 and |p.lo| <= 2^-17. */
+ * between 0.99 and 2.01 and |p.lo| <= 7.4e-6. */
 static inline double asif_m64_power_round(asif_m64_dd p, int k, double y, uint64_t mb, int eb) {
     double u = p.hi + (p.lo + 0x1.5p-69);
     double d = p.hi + (p.lo - 0x1.5p-69);

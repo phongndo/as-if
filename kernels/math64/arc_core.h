@@ -7,7 +7,7 @@
 #include "hyper_side.h"
 #include "log_dd.h"
 
-/* ln(2x) for the number x with the word u, 2^40 <= x. The error is less than 2^-71. */
+/* ln(2x) for the number x with the word u, 2^40 <= x. The error is at most 2^-75 of it. */
 static inline asif_m64_dd asif_m64_ln_twice(uint64_t u) {
     asif_m64_dd y = asif_m64_ln(asif_m64_normalize(u));
     asif_m64_dd two = (asif_m64_dd){ASIF_M64_LN2_HI, ASIF_M64_LN2_LO};

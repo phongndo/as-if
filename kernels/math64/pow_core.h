@@ -7,7 +7,7 @@
 #include "exp_core.h"
 #include "log_core.h"
 
-/* -r/4 + r^2/5 - r^3/6 + ... + r^8/11, for p near r^2. Its error is 0.26 * 2^-53 * |r|. */
+/* -r/4 + r^2/5 - r^3/6 + ... + r^8/11, for p near r^2. Its error is at most 0.261 * 2^-53 * |r|. */
 static inline double asif_m64_pow_tail(double r, double p) {
     double a = fma(r, -0x1.5555555555555p-3, 0x1.999999999999ap-3);
     double b = fma(r, -0.125, 0x1.2492492492492p-3);

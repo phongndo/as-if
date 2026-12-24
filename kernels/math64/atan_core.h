@@ -153,7 +153,8 @@ static const double ASIF_M64_ATAN[129][2] = {
     {0x1.921fb54442d18p-1, 0x1.1a62633145c07p-55},
 };
 
-/* atan(q) for 0 <= q.hi <= 1 and |q.lo| <= 2^-48 q.hi, with a relative error below 0.6 * 2^-67.
+/* atan(q) for 2^-70 <= q.hi <= 1 + 2^-10 and |q.lo| <= 2^-50 q.hi, with a relative error below
+ * 0.6 * 2^-67.
  *
  * With the nearest c = i/128 to q.hi,
  *   atan(q) = atan(c) + atan(t), t = (q - c)/(1 + c q), |t| <= 2^-8,
@@ -187,15 +188,17 @@ static inline asif_m64_dd asif_m64_atan_turn(asif_m64_dd a, uint32_t steep, uint
     return asif_m64_fast_two_sum(s.hi, s.lo + (ASIF_M64_ATAN_TURN[k][1] + lo));
 }
 
-/* The angle of the point (x, y), or of (-x, y) with `left`, for x > 0 and y > 0, with a relative
- * error below 0.6 * 2^-67. The low word is at most 2^-53 of the high one. */
+/* The angle of the point (x, y), or of (-x, y) with `left`, with a relative error below 0.6 * 2^-67.
+ * The low word is at most 2^-53 of the high one. This is for x > 0 and y > 0 with a quotient from
+ * 2^-64 to 2^64. Both are known up to 2^-90 of them, with low words of at most 2^-52 of the high ones,
+ * and neither is close to the ends of the format (`atan_core_spec`). */
 static inline asif_m64_dd asif_m64_atan_core(asif_m64_dd y, asif_m64_dd x, uint32_t left) {
     uint32_t steep = (uint32_t)(x.hi < y.hi);
     asif_m64_dd q = steep != 0 ? asif_m64_dd_div(x, y) : asif_m64_dd_div(y, x);
     return asif_m64_atan_turn(asif_m64_atan_unit(q), steep, left);
 }
 
-/* atan(v) for v > 0, with the same error. */
+/* atan(v) for 2^-36 <= v <= 2^56, with the same error. */
 static inline asif_m64_dd asif_m64_atan_word(double v) {
     uint32_t steep = (uint32_t)(1.0 < v);
     asif_m64_dd x = {v, 0.0};
