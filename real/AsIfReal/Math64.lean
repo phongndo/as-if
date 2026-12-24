@@ -26,6 +26,7 @@ import AsIfReal.Math64.DefinedExp
 import AsIfReal.Math64.DefinedExp10
 import AsIfReal.Math64.DefinedHyper
 import AsIfReal.Math64.DefinedLog1p
+import AsIfReal.Math64.DefinedPow
 import AsIfReal.Math64.DefinedPowf
 import AsIfReal.Math64.DefinedSinpi
 import AsIfReal.Math64.DefinedTrigTurn
