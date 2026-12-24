@@ -6,10 +6,11 @@
 // defect trig_turn.h: asif_m64_sinpi_above(cosine, => asif_m64_sinpi_above(cosine & 0,
 // defect trig_turn.h: z.m >> 10 => z.m >> 11
 // defect trig_turn.h: g * 512.0 => g * 511.0
-// defect trig_core.h: ASIF_M64_SINE[256 - j][1] => ASIF_M64_SINE[j][1]
+// defect trig_core.h: ASIF_M64_SINE[256 - i][1] => ASIF_M64_SINE[i][1]
 // defect trig_core.h: -0x1.5555555555555p-3 => -0x1.5555555555p-3
 // defect trig_core.h: p.hi * 0x1p-66 => p.hi * 0x1p-90
 // defect trig_core.h: c == d ? 1 : 0 => c == d ? 1 : 1
+// modes trig_turn.h [no result within 10 seconds]: & 2047) => & 0xfffff)
 /* cospi: MPFR on edges, random words, inputs near a midpoint of the result, and exact cases. */
 #include "tests/kernels/math64/trig.h"
 #include "kernels/math64/cospi.h"
