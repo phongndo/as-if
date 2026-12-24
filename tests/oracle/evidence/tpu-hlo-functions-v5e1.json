@@ -18,19 +18,11 @@
   "math64.mlir": "eb10d8250a96269abb1794c1a04796d6dad381f5d9d43106a8a29f05cecea7a5"
  },
  "not run": {
-  "after the time limit": [
-   "lgammaf"
-  ],
+  "after the time limit": [],
   "too large": [],
   "on all inputs": [],
   "without a result": [],
-  "put off to a later run": [
-   "exp.1",
-   "exp10.1",
-   "log.1",
-   "log2.1",
-   "log10.1"
-  ]
+  "put off to a later run": []
  },
  "modules": {
   "fmod": {"lanes": 1048576, "operations": 670, "parts": {"edges": {"rows": 155236, "wrong": 0, "open": 0, "seconds": 0.095}, "random": {"rows": 8388608, "wrong": 0, "open": 0, "seconds": 0.628}, "hard": {"rows": 216898, "wrong": 0, "open": 0, "seconds": 0.085}}, "compile seconds": 18.2, "planted: constant, bit, wrong, open": [["0", 0, 0, 0], ["0x7fffffffffffffff", 23, 448077, 0]], "results sha256": "f5f2b93d0761465538639a7c99f2164632b747ef25ceeb7c76d9f2c7736bccae", "host memory, most and now, GB": [10.7, 10.6]},
@@ -170,6 +162,12 @@
   "logndtrf": {"lanes": 1048576, "operations": 212111, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.492}, "random": {"rows": 8388608, "wrong": 0, "open": 0, "seconds": 2.886}}, "compile seconds": 142.4, "results sha256": "f9826647264a357f5917af6dd8548b022f15a5485a19a3d55e4532676838b646", "host memory, most and now, GB": [10.5, 9.9]},
   "logerfcf": {"lanes": 1048576, "operations": 241986, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.598}, "random": {"rows": 8388608, "wrong": 0, "open": 0, "seconds": 3.248}}, "compile seconds": 168.0, "results sha256": "b07aa6f60274bb20445db10918178b82d3607308b05e75d9d3ea2f83604345c1", "host memory, most and now, GB": [12.6, 11.1]},
   "digammaf": {"lanes": 1048576, "operations": 295181, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.492}, "random": {"rows": 8388608, "wrong": 0, "open": 0, "seconds": 2.351}}, "compile seconds": 157.2, "results sha256": "b4a0bf1a845a3ec32909b58d52910d21d16cf5eda79bb0566aee61add07f4ad8", "host memory, most and now, GB": [14.1, 12.0]},
-  "exp2.1": {"lanes": 1048576, "operations": 20566, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 1.985}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.812}, "hard": {"rows": 157809, "wrong": 0, "open": 0, "seconds": 1.882}}, "compile seconds": 646.4, "results sha256": "66daa5cad8d71c74a4e2a4cd0d9eacb7bd2e25d1959e460cc80d00f95ef88836", "host memory, most and now, GB": [17.9, 17.6]}
+  "exp2.1": {"lanes": 1048576, "operations": 20566, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 1.985}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.812}, "hard": {"rows": 157809, "wrong": 0, "open": 0, "seconds": 1.882}}, "compile seconds": 646.4, "results sha256": "66daa5cad8d71c74a4e2a4cd0d9eacb7bd2e25d1959e460cc80d00f95ef88836", "host memory, most and now, GB": [17.9, 17.6]},
+  "lgammaf": {"lanes": 1048576, "operations": 417198, "parts": {"edges": {"rows": 384, "wrong": 0, "open": 0, "seconds": 0.682}, "random": {"rows": 8388608, "wrong": 0, "open": 0, "seconds": 3.474}}, "compile seconds": 235.0, "results sha256": "14b74389988a3bde5a06a96da079a62b6ced110032abb7a4116fd120530a1ecc", "host memory, most and now, GB": [19.1, 15.2]},
+  "exp.1": {"lanes": 1048576, "operations": 20639, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 1.14}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.004}, "hard": {"rows": 140449, "wrong": 0, "open": 0, "seconds": 1.114}}, "compile seconds": 598.4, "results sha256": "d4594c33dd9971f6072a795ce392a8ea00e20289e91f7da026a9c151ef2a5c4e", "host memory, most and now, GB": [23.8, 23.5]},
+  "log.1": {"lanes": 1048576, "operations": 20895, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 1.377}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.027}, "hard": {"rows": 124127, "wrong": 0, "open": 0, "seconds": 1.064}}, "compile seconds": 587.7, "results sha256": "9b89213069963cdbb8de27a61bb8b618562423adbca9de0eafbf1f79210e69e5", "host memory, most and now, GB": [23.8, 23.3]},
+  "exp10.1": {"lanes": 1048576, "operations": 21994, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 2.027}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.814}, "hard": {"rows": 306326, "wrong": 0, "open": 0, "seconds": 1.882}}, "compile seconds": 642.8, "results sha256": "dfbbdcdaeeb911d9434a26141a16fc73dc05908b9bdd9dc522d4b8266fe9453c", "host memory, most and now, GB": [30.4, 30.0]},
+  "log10.1": {"lanes": 1048576, "operations": 22449, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 2.251}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.835}, "hard": {"rows": 301641, "wrong": 0, "open": 0, "seconds": 1.912}}, "compile seconds": 646.6, "results sha256": "9e8ac1feee3caecee8109e9abe446b337486cb784d60cfc51c8e9b010dd66c1e", "host memory, most and now, GB": [30.4, 29.7]},
+  "log2.1": {"lanes": 1048576, "operations": 22556, "parts": {"edges": {"rows": 394, "wrong": 0, "open": 0, "seconds": 1.996}, "random": {"rows": 1048576, "wrong": 0, "open": 0, "seconds": 1.849}, "hard": {"rows": 103343, "wrong": 0, "open": 0, "seconds": 1.891}}, "compile seconds": 648.4, "results sha256": "23940ec8c97e74a7fdf9ce7466e80fbf3e60d1ddaabe979f28d92b84d8a17cde", "host memory, most and now, GB": [17.6, 17.3]}
  }
 }

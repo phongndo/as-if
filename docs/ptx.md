@@ -105,7 +105,7 @@ What has to be read, because nothing proves it:
 | [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions. [ptx_public.py](../tests/machine/ptx_public.py) has ten wrong spellings that the reader must refuse |
 | [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `ld.param.v2.b32` and `st.param.v2.b32`, which `sin`, `cos` and `tan` use, `rem` by 0, misaligned addresses, `exit` and `trap` |
 | [Machine.lean](../AsIf/GPU/PTX64/Machine.lean) | Calls, memory, the ends of a thread, `System` | Definitions; `System` is assumed |
-| [ptx64_text.py](../tools/ptx64_text.py), [ptx_rules.py](../tools/ptx_rules.py) | That the numbers in Lean are the tracked text, and that it has no fault that the semantics does not see | 12 planted defects and 32 wrong texts |
+| [ptx64_text.py](../tools/ptx64_text.py), [ptx_rules.py](../tools/ptx_rules.py) | That the numbers in Lean are the tracked text, and that it has none of the faults that `ptx_rules.py` lists | 12 planted defects and 32 wrong texts |
 
 The reader takes only the spellings that it lists, and refuses a function with any other one. Until
 2026-12-24 it took five that mean something else in PTX or do not exist there: a decimal with a 0 in
@@ -129,9 +129,9 @@ text reads a parameter through a register. LLVM writes this form for `return c ?
 The semantics in Lean gives a meaning to some texts that PTX leaves undefined or does not allow. A byte in
 `.local` and its generic address are one number there, so a missing `cvta` changes nothing. A parameter
 is known by its bytes and not by its declared alignment. A theorem about such a text would say nothing about
-a GPU. `python3 -B tools/ptx64_text.py check` excludes these faults for the tracked modules, and it is
-trusted for that, as for the comparison of the text. [ptx_rules.py](../tools/ptx_rules.py) has the rules,
-with the sections of the manual:
+a GPU. `python3 -B tools/ptx64_text.py check` excludes many of these faults for the tracked modules, and it
+is trusted for that, as for the comparison of the text. [ptx_rules.py](../tools/ptx_rules.py) has the
+rules, with the sections of the manual:
 
 - **State spaces.** Each access gets an address of its own space, on every path of the text. An address in
   `.local` or `.global` goes to memory, to a call or into other arithmetic than an offset only after
@@ -147,6 +147,19 @@ for the binary32 module, with one exception: the `ld.param` of `asif_m64_ln_term
 refuse 32 wrong texts, each for its own reason, and to accept a right one. A review of the semantics had
 found ten kinds of them. It also has to see a `mov` in the place of each `cvta` of the tracked text, one at
 a time: 86 in the binary64 modules and 96 in the binary32 module.
+
+**What the check does not exclude.** A second review found wrong texts of five kinds that pass the check and get
+a meaning in Lean:
+
+- a pair of two equal registers as the destination, which 6.4.3 leaves undefined;
+- a register that an inner block declares again: Lean writes the outer one;
+- an access that leaves its variable but stays in the frame, from a variable in `.local` to the copy of a
+  parameter or back;
+- a store into the copy of a parameter, and then a load of the parameter by its name;
+- a guard on `bra.uni`, where 9.7.14.3 asks for the same predicate in all active threads.
+
+Two separate scans of the tracked modules found none of the five. The scans are not in this repository, and the
+check has no rule for these kinds yet.
 
 The check also lists the registers that are read where some path has not written them. There are none in the
 binary64 modules. In the binary32 module there are three, `%r1392` and `%r1393` in `erfcxf` and `%r939` in

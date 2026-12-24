@@ -51,7 +51,7 @@ extend to a whole model.
 | [Undefined values](refinement.md) | Whether the passes refine LLVM IR for undef and poison |
 | [LLVM pass audit](compiler-audit.md) | Where the passes or LLVM's lowering went wrong |
 | [LLVM `freeze` report](upstream/llvm-bf16-freeze.md) | Why LLVM changes a frozen BF16 value, as a draft issue |
-| [LLVM `fnmadd` report](upstream/llvm-aarch64-fnmadd.md) | Why `-fma(a, b, c)` loses the sign of a zero on AArch64, as a draft issue |
+| [LLVM `fnmadd` report](upstream/llvm-aarch64-fnmadd.md) | Why `-fma(a, b, c)` loses the sign of a zero on AArch64. LLVM has an issue for it |
 | [LLVM `selp` report](upstream/llvm-nvptx-selp-param.md) | Why `c ? p : q` of two parameters reads PTX parameters through a `.local` address, as a draft issue |
 | [Image quantization](evidence.md) | The earlier divisor-257 workload |
 

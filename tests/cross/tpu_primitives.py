@@ -652,6 +652,42 @@ def ints(bits):
             report(f"{ut} gather{label}", got, want, ut, (index,))
 
 
+def bitcasts(a):
+    """`bitcast_convert` between a signed and an unsigned type: the bits have to stay.
+
+    The specification leaves the representation of an element to the implementation. So the results
+    are also compared with changed references: one wrong bit, and what other representations or a
+    conversion of the value would give. Nothing random is drawn here, and the inputs of all other
+    programs stay as they were."""
+    for bits, x in ((32, a.astype(np.uint32)), (64, a)):
+        u, ut, st = (np.uint32 if bits == 32 else np.uint64), f"ui{bits}", f"i{bits}"
+        minus, half = x >> u(bits - 1) != 0, u(bits // 2)
+        bit = x.copy()
+        bit[7] ^= u(1)
+        magnitude = np.where(minus, (u(0) - x) | u(1 << (bits - 1)), x)
+        for s, d, clamp in ((ut, st, (1 << (bits - 1)) - 1), (st, ut, 0)):
+            name = f"bitcast {s} to {d}"
+            line = f"%r = stablehlo.bitcast_convert %x : ({ty(s)}) -> {ty(d)}"
+            got = run(name, [line], (s,), d, (x,))
+            if got is None:
+                continue
+            right = report(name, got, x.view(NP[d]), d, (x,)).all()
+            row = REPORT["programs"][name]["changed references"] = {}
+            for label, other in (
+                ("one bit", bit),
+                ("sign and magnitude", magnitude),
+                ("ones' complement", np.where(minus, x - u(1), x)),
+                ("value clamped", np.where(minus, u(clamp), x)),
+                ("halves swapped", x << half | x >> half),
+            ):
+                row[label] = int((~same(got.view(u), other, d)).sum())
+                expected = int((other != x).sum())
+                if not expected or (right and row[label] != expected):
+                    raise ValueError(f"{name}: the comparison misses {label}")
+            print("    rows that differ from a changed reference:", end=" ")
+            print(", ".join(f"{k} {v}" for k, v in row.items()))
+
+
 def converts():
     a, _ = integers(64)
     s = a.astype(np.uint32)
@@ -677,6 +713,7 @@ def converts():
         )
         if got is not None:
             report(name, got, want, t, (x,))
+    bitcasts(a)
     x = pairs("f32")[0]
     got = run(
         "convert f32 to f64",

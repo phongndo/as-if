@@ -16,8 +16,10 @@ are tests, and every test is a sample unless it says that it ran all inputs.
 ## What a TPU does with floating point
 
 The [survey](../tests/cross/tpu_primitives.py) sends one operation at a time as StableHLO text, for
-2²⁰ rows of discriminating and random words. The reference is the arithmetic of the host, which the
-survey first compares with exact integers in Python. A changed reference has to give differences.
+2²⁰ rows of discriminating and random words. The reference is the arithmetic of the
+host. For the five float operations `+ - * /` and `sqrt` the survey first compares 40,000 rows of it
+with exact integers in Python. The comparison of floats has to notice a changed bit, and so does that
+of the four `bitcast_convert` between integers. The other integer rows have no such check of their own.
 
 One Colab runtime with a TPU v5e (`v5e1`, reported as `TPU v5 lite`, one device), JAX and jaxlib
 0.11.2, libtpu 0.0.50, runtime built 2026-10-07 (cl/994787025), no `XLA_FLAGS`, and Colab's own
@@ -128,11 +130,20 @@ A proof about a text needs a meaning for its operations. The
 | --- | --- | --- |
 | a sum, difference or product outside the type | modulo 2ⁿ | an error whose behavior the implementation defines |
 | `convert` of a word that does not fit | the low bits | to be decided |
-| a shift by the width or more | 0 | says nothing |
+| a shift by the width or more | 0, or copies of the sign | says nothing |
+| `bitcast_convert` between `ui32` and `i32`, and between `ui64` and `i64` | the same bits | the implementation defines how an element is represented |
 
-The survey tests these on the device, for 32 and 64 bits, and found no other behavior. That is not a
-promise of XLA for later versions. The texts avoid the other open cases: a quotient by 0, and a
-`gather` outside its table, whose index XLA moves into the table.
+The survey tests the first three on the device, for 32 and 64 bits, and found no other behavior. That
+is not a promise of XLA for later versions. **The fourth was not tested on its own on the TPU.** The survey got its
+four programs after that run. On the [CPU backend](../tests/oracle/evidence/tpu-primitives-cpu.txt)
+each keeps the bits of all 2²⁰ rows, which says nothing about a TPU. The log of the TPU has
+`bitcast_convert` only between words and floats, and there the one from binary64 gives other bits, so
+the case is not an empty one. Its 184 lines in `math32.mlir` and 112 in `math64.mlir` ran only
+as parts of the functions below.
+
+The texts avoid the other open case, a quotient by 0. A `gather` outside its table is not open: the
+specification moves the index into the table. The texts select 0 there, and the theorems hold for any
+element.
 
 ## What ran
 
@@ -154,19 +165,20 @@ The runs of 2026-12-24, each with its report:
 | Device | What ran | Edges | Hard cases | Random | Wrong | Open |
 | --- | --- | --- | --- | --- | --- | --- |
 | TPU v5e | [31 operations](../tests/oracle/evidence/tpu-hlo-parts-v5e1.json) `soft_…` and `soft32_…` | 3,763,074 |  | 146,800,640 | 0 | 7,027 |
-| TPU v5e | [138 functions](../tests/oracle/evidence/tpu-hlo-functions-v5e1.json): the 38 of `kernels/math64`, one of the six slow paths, and 99 of the 100 of one binary32 | 2,308,786 | 11,600,094 | 1,150,287,872 | 0 | 754,996 |
+| TPU v5e | [144 functions](../tests/oracle/evidence/tpu-hlo-functions-v5e1.json): the 38 of `kernels/math64`, the six slow paths, and the 100 of one binary32 | 2,311,140 | 12,575,980 | 1,163,919,360 | 0 | 754,996 |
 | CPU backend | [44 functions](../tests/oracle/evidence/tpu-hlo-math64-cpu.json) of `math64.mlir`, with the six slow paths | 2,272,740 | 12,575,980 | 11,534,336 | 0 | 734,186 |
 | CPU backend | [100 functions](../tests/oracle/evidence/tpu-hlo-math32-cpu.json) of `math32.mlir` | 38,400 |  | 26,214,400 | 0 | 0 |
 
 The open lanes of the operations are conversions to an integer that does not hold the number.
 
-An open lane is not an error and not a pass. On random inputs at most 1 lane in 2,600 is open, for
-`log1p`. On the hard cases it is up to 28%, for `tanh`, because these inputs are chosen to defeat a
-fast path.
+An open lane is not an error and not a pass. On the random inputs of these runs at most 1 lane in
+2,600 is open, for `log1p`. The rate depends on how the inputs are drawn. On the hard cases it is up
+to 28%, for `tanh`, because these inputs are chosen to defeat a fast path. The six slow paths left
+none of their lanes open: the edges, the hard cases and 2²⁰ random inputs of each. That is a result
+for these inputs, and no bound.
 
-**What did not run on a TPU:** `lgammaf` and the slow path (`fuel = 1`) of `exp`, `exp10`, `log`,
-`log10`, `log2`. Nothing is claimed about these on a TPU. XLA needs 11 minutes to compile a slow
-path for the TPU.
+All 144 functions of the two texts ran on the TPU. XLA needs 10 to 11 minutes to compile a slow path
+for the TPU.
 
 **All inputs.** 23 functions of one binary32 also [ran on the
 TPU](../tests/oracle/evidence/tpu-hlo-exhaustive-v5e1.json) with all 2³² words of the argument, and
@@ -174,11 +186,13 @@ no result was wrong: `hypot1f`, `cbrtf`, `log_norm_pdf_f`, `cauchy_pdff`, `rsqrt
 `lorentz_gammaf`, `rcbrtf`, `exp2f`, `exp10f`, `expf`, `exp_neg_sqf`, `sqrt1pm1f`, `laplace_cdff`,
 `norm_pdf_f`, `log2f`, `rsqrt1pf`, `log10f`, `sechf`, `sigmoid_derivf`, `tanh_derivf`,
 `gumbel_cdff`, `cospif`. These sweeps took 35 to 162 seconds each. The other 77 functions, most of
-them larger, had no sweep.
+them larger, had no sweep. The report has 24 rows: for `erff` the harness estimated 807 seconds,
+more than its limit of 200, and did not start the sweep, so that row has only edges and random
+inputs.
 
 **Planted changes.** The same test runs again with one bit of one constant of the text changed, up
 to 30 times, until a result differs. On the TPU this was done for the 31 operations and for the 38
-of the 138 functions that have at most 20,000 operations, because compiling a large function again
+of the 144 functions that have at most 20,000 operations, because compiling a large function again
 takes minutes. On the CPU backend it was done for all 144 functions. In every case a change was
 seen. An earlier session, which is not in the reports, tried only 12 changes and saw none of them in
 `hypot`, where a wrong first guess corrects itself. One changed bit that shows does not mean that
@@ -212,7 +226,10 @@ python3 -B tools/hlo64.py evidence
 
 The first writes both texts again and compares. The second changes an operation, a constant and an
 entry of a table, and adds an operation outside of the subset, and `check` has to refuse each. The
-third reads the reports: they have to name the hashes of the tracked texts and to have no wrong row.
+third reads the reports: they have to name the hashes of the tracked texts and to have no wrong row,
+a planted constant has to be seen in each function that this page says it was tried on, and the
+numbers of the table above have to be those of the reports. It then changes a report in four ways,
+and each has to be refused. The numbers in the running text are not compared.
 A device run needs JAX and a C compiler:
 
 ```sh

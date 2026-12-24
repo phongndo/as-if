@@ -8,8 +8,12 @@ wrong result.
 `python3 -B tests/llvm/upstream/nvptx_selp_param.py` compiles the
 [IR](../../tests/llvm/upstream/nvptx_selp_param.ll) and the
 [C function](../../tests/llvm/upstream/nvptx_selp_param.c) with the pinned LLVM 23.1.5 and
-[checks](../../tests/llvm/upstream/nvptx_selp_param.py) the instructions below. Two web searches on
-2026-12-24 found no report of this. The issue tracker itself was not searched.
+[checks](../../tests/llvm/upstream/nvptx_selp_param.py) the instructions below. Two web searches
+and seven searches of LLVM's issue tracker on 2026-12-24 found no report of this. In the tracker only
+the titles were read, so a report with other words can exist. One open change is about the same step:
+[pull request 252921](https://github.com/llvm/llvm-project/pull/252921) of 2026-12-15 decides for each
+use of a parameter how it is lowered, and also converts a `select`. We have not tried whether LLVM
+still writes this form with it, and that should be known before the draft is sent.
 
 A review of the [PTX semantics](../ptx.md) in Lean found it, in `asif_m64_ln_term` of the
 [binary64 module](../../kernels/ptx/math64/library.ptx). The proofs about the eight public functions that

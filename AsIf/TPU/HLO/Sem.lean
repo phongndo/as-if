@@ -8,9 +8,11 @@ is one element, or a table, or the counter of a loop. Words are bit vectors, and
 in two's complement.
 
 The specification of StableHLO leaves some results open. This file takes these as the text needs
-them, and docs/hlo.md says how they were tested on a TPU and on the CPU backend of XLA:
+them, and docs/hlo.md says which of them were tested on a TPU and on the CPU backend of XLA:
+- a sum, a difference or a product outside of the type wraps around,
 - `convert` to a narrower integer type keeps the low bits,
-- a shift by the width or more gives 0, and copies of the sign for an arithmetic shift.
+- a shift by the width or more gives 0, and copies of the sign for an arithmetic shift,
+- `bitcast_convert` between a signed and an unsigned type of one width keeps the bits.
 What it does not fix are parameters, so that a theorem holds for every choice: the quotient and the
 remainder of a division by 0, and `gather` with an index outside of the table (`Free`).
 

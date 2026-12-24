@@ -34,7 +34,7 @@ P
 cat >"$out/wait.py" <<P
 import os, time
 os.chdir("/content/vasm")
-end = time.monotonic() + 90
+end = time.monotonic() + $limit + 60
 while not os.path.exists("status") and time.monotonic() < end:
     time.sleep(1)
 with open("log", errors="replace") as f:
@@ -50,10 +50,9 @@ trap '"$colab" stop -s "$session" || true; "$python" tests/cross/tpu_session.py 
     "$colab" sessions; "$colab" usage | tee -a "$out/usage"' EXIT
 date -u +"%FT%TZ start $kind" >>"$out/usage"
 echo "$hash" >"$out/notebook"
-# The second request has the same hash. It finds the runtime if the first one got it too late.
-export COLAB_CLI_REQUEST_TIMEOUT=${COLAB_CLI_REQUEST_TIMEOUT:-600}
-"$python" tests/cross/tpu_session.py new "$session" "$kind" "$hash" ||
-    { sleep 60 && "$python" tests/cross/tpu_session.py new "$session" "$kind" "$hash"; }
+# One request, for ten minutes at most. The trap releases a runtime that comes later.
+export COLAB_CLI_REQUEST_TIMEOUT=600
+timeout -k 10 600 "$python" tests/cross/tpu_session.py new "$session" "$kind" "$hash"
 late=
 "$colab" upload -s "$session" "$out/vasm-in.tar.gz" content/vasm-in.tar.gz
 for try in 1 2 3; do
@@ -63,11 +62,12 @@ for try in 1 2 3; do
 done
 grep -q "VASM" "$out/start.txt"
 deadline=$((SECONDS + limit + 90))
+# One silent connection until the program ends. If it drops, there is a new one after a minute.
 while ((SECONDS < deadline)); do
-    "$colab" exec -s "$session" --timeout 120 -f "$out/wait.py" >"$out/wait.txt" || true
+    "$colab" exec -s "$session" --timeout $((limit + 120)) -f "$out/wait.py" >"$out/wait.txt" || true
     tail -4 "$out/wait.txt"
     grep -q "VASM status [0-9]" "$out/wait.txt" && break
-    sleep 2
+    sleep 60
 done
 "$colab" download -s "$session" content/vasm/results.tar.gz "$out/results.tar.gz" ||
     "$colab" download -s "$session" content/vasm/log "$out/log" || true

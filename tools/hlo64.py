@@ -11,6 +11,7 @@ with a floating-point type, no reduction and no custom call can get into a text.
 """
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -179,10 +180,22 @@ def planted():
     return bad or not found
 
 
-def evidence():
+PLANTED = "planted: constant, bit, wrong, open"
+
+
+def reports():
+    return {
+        path.name: json.loads(path.read_text())
+        for path in sorted((ROOT / "tests/oracle/evidence").glob("tpu-hlo-*.json"))
+    }
+
+
+def evidence(runs, page, say=print):
     """The archived runs: each has to be about the tracked texts and without a wrong row.
 
-    Of the runs `functions`, `math64` and `math32` each has to name the functions that it did not run."""
+    Of the runs `functions`, `math64` and `math32` each has to name the functions that it did not run.
+    A planted constant has to give a wrong row in every function that the page says it was tried on.
+    The table of docs/hlo.md has to have the numbers of the reports."""
     now = {
         name: hashlib.sha256((OUT / name).read_bytes()).hexdigest() for name in TEXTS
     }
@@ -198,40 +211,83 @@ def evidence():
         for name in TEXTS
     }
     wrong = []
-    for path in sorted((ROOT / "tests/oracle/evidence").glob("tpu-hlo-*.json")):
-        run = json.loads(path.read_text())
-        wrong += [
-            f"{path.name}: another {n}" for n in TEXTS if run["files"][n] != now[n]
-        ]
+    for file, run in runs.items():
+        wrong += [f"{file}: another {n}" for n in TEXTS if run["files"][n] != now[n]]
         total = Counter()
+        kind = file.split("-")[2]
         for name, row in run["modules"].items():
+            tried = kind in ("parts", "math64", "math32") or (
+                kind == "functions" and row["operations"] <= 20000
+            )
+            if tried or PLANTED in row:
+                if not any(w for _, _, w, _ in row.get(PLANTED, [])):
+                    wrong.append(f"{file}: {name}: no planted constant was seen")
             if "error" in row:
-                wrong.append(f"{path.name}: {name}: {row['error'][:80]}")
+                wrong.append(f"{file}: {name}: {row['error'][:80]}")
             for part, got in row.get("parts", {}).items():
                 total[part] += got["rows"]
                 total[f"{part}, left open"] += got["open"]
                 if got["wrong"]:
-                    wrong.append(f"{path.name}: {name}: {got['wrong']} wrong rows")
+                    wrong.append(f"{file}: {name}: {got['wrong']} wrong rows")
                 if part == "all 2^32":
                     total["functions on all inputs"] += 1
                     if got["rows"] != 1 << 32 or got["open"]:
-                        wrong.append(f"{path.name}: {name}: not all inputs")
-        kind = path.name.split("-")[2]
+                        wrong.append(f"{file}: {name}: not all inputs")
+        if kind != "exhaustive":
+            cells = [f"{total[k]:,}" if total[k] else "" for k in ("edges", "hard", "random")]
+            still = sum(n for k, n in total.items() if k.endswith(", left open"))
+            line = f"| {' | '.join(cells)} | 0 | {still:,} |"
+            if not any(file in x and x.endswith(line) for x in page.splitlines()):
+                wrong.append(f"docs/hlo.md: no row for {file} that ends with {line}")
         need = public.get(f"{kind}.mlir") or (
             set().union(*public.values()) if kind == "functions" else set()
         )
         left = need - set(run["modules"])
         silent = left - {n for names in run["not run"].values() for n in names}
         wrong += [
-            f"{path.name}: {n}: no row, and no word about it" for n in sorted(silent)
+            f"{file}: {n}: no row, and no word about it" for n in sorted(silent)
         ]
         if left:
-            print(f"{path.name}: did not run {' '.join(sorted(left))}")
+            say(f"{file}: did not run {' '.join(sorted(left))}")
         rows = ", ".join(f"{k}: {v:,}" for k, v in total.items() if v)
-        print(
-            f"{path.name}: {run['environment']['device']}, {len(run['modules'])} functions. {rows}"
+        say(
+            f"{file}: {run['environment']['device']}, {len(run['modules'])} functions. {rows}"
         )
     return wrong
+
+
+def refused(runs, page):
+    """Changed reports and a changed page, each of which `evidence` has to refuse for its own reason."""
+    name = "tpu-hlo-functions-v5e1.json"
+
+    def seen(run):
+        for row in run["modules"].values():
+            row[PLANTED] = [[c, b, 0, o] for c, b, _, o in row.get(PLANTED, [])]
+
+    def none(run):
+        for row in run["modules"].values():
+            row.pop(PLANTED, None)
+
+    def row(run):
+        next(iter(run["modules"].values()))["parts"]["random"]["wrong"] = 1
+
+    def count(run):
+        next(iter(run["modules"].values()))["parts"]["random"]["rows"] += 1
+
+    cases = {
+        "a run whose planted constants were not seen": (seen, "no planted constant"),
+        "a run without planted constants": (none, "no planted constant"),
+        "one wrong row": (row, "1 wrong rows"),
+        "a count that the page does not have": (count, "docs/hlo.md: no row"),
+    }
+    good = True
+    for what, (change, reason) in cases.items():
+        changed = copy.deepcopy(runs)
+        change(changed[name])
+        found = any(reason in x for x in evidence(changed, page, lambda _: None))
+        print(f"{'refused' if found else 'NOT REFUSED'}: {what}")
+        good &= found
+    return good
 
 
 def main():
@@ -254,9 +310,10 @@ def main():
     if command == "planted":
         return int(bool(planted()))
     if command == "evidence":
-        wrong = evidence()
+        runs, page = reports(), (ROOT / "docs/hlo.md").read_text()
+        wrong = evidence(runs, page)
         print("\n".join(wrong) if wrong else "no wrong row")
-        return int(bool(wrong))
+        return int(bool(wrong) or not refused(runs, page))
     count = Counter()
     wrong = check(OUT, count)
     if command == "forms":

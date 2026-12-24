@@ -70,12 +70,15 @@ The theorems hold only as far as these are right. Nothing proves them.
 | The kernel of Lean | |
 
 Both files refuse what they do not know. The result of `run` is then `none`, and no theorem of the
-form above can hold. All types of the head of a module have to have the same number of lanes.
+form above can hold. All types of the head of a module have to have the same number of lanes. The
+parser accepts two things that MLIR refuses: a result name that a block defines twice, and a
+function that a module defines twice, of which the later one counts. Neither is in the two texts.
 
-`Sem.lean` fixes three cases that the specification of StableHLO leaves to the implementation:
-sums and products wrap around, a `convert` to fewer bits keeps the low bits, and a shift by the
-width or more gives 0, or copies of the sign. [The table](hlo.md#assumptions-about-xla) says how
-they were tested.
+`Sem.lean` fixes four cases that the specification of StableHLO leaves to the implementation:
+sums and products wrap around, a `convert` to fewer bits keeps the low bits, a shift by the width or
+more gives 0, or copies of the sign, and a `bitcast_convert` between a signed and an unsigned type
+keeps the bits. [The table](hlo.md#assumptions-about-xla) says which of them were tested on their
+own.
 
 **What `Free` leaves open.** `E : Free` is a choice of each result that nothing fixes: a quotient
 by 0, a remainder by 0, and `gather` with an index outside of its table. The theorems are for
