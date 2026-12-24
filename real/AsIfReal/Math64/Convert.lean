@@ -213,7 +213,7 @@ theorem truncate_near (v : ℝ) : |v - truncate v| < 1 := by
 
 theorem truncate_int (n : ℤ) : truncate (n:ℝ) = n := by unfold truncate; split_ifs <;> simp
 
-private theorem tdiv_eq (a : W64) : (Float64.val a).tdiv (2^1074) = truncate (real64 a) := by
+theorem tdiv_eq (a : W64) : (Float64.val a).tdiv (2^1074) = truncate (real64 a) := by
   rw [real64_nat, ← tdiv_real _ unit_pos]
   rfl
 

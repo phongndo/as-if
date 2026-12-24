@@ -13,14 +13,18 @@ namespace AsIf.Math64.Defined
 /-- What `asif_m64_normalize` returns: a significand of 53 bits. -/
 def Significand (n : Sscaled) : Prop := 2^52 ≤ n.m.toNat ∧ n.m.toNat < 2^53
 
-/-- For every positive finite number. The test is the one of the programs. -/
+/-- For every positive finite number. -/
+theorem normalize_of_positive {u : W64} (h0 : 0 < u.toNat) (h : u.toNat < 0x7ff0000000000000) :
+    asif_m64_normalize_defined u = true ∧ Significand (asif_m64_normalize u) := by
+  obtain ⟨lo, hi, -⟩ := normalize_eq h0 h
+  exact ⟨Definedness.normalize h0, lo, hi⟩
+
+/-- The same after the test of the programs for zeros, infinities and NaNs. -/
 theorem normalize_significand {u : W64}
     (h : BitVec.ule 0x7fefffffffffffff#64 (u - 1#64) = false) :
     asif_m64_normalize_defined u = true ∧ Significand (asif_m64_normalize u) := by
-  have p := Definedness.positive h
   have := mt (special_iff u).mpr (by rw [h]; decide)
-  obtain ⟨lo, hi, -⟩ := normalize_eq p (by omega)
-  exact ⟨Definedness.normalize p, lo, hi⟩
+  exact normalize_of_positive (by omega) (by omega)
 
 /-- The step with the table, which `asif_m64_ln` and `pow` share. -/
 theorem ln_reduce_defined {n : Sscaled} (h : Significand n) :

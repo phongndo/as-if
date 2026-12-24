@@ -10,6 +10,9 @@ import AsIfReal.Math64.Convert
 import AsIfReal.Math64.Cos
 import AsIfReal.Math64.DdOps
 import AsIfReal.Math64.DdRound
+import AsIfReal.Math64.DefinedConvert
+import AsIfReal.Math64.DefinedExp
+import AsIfReal.Math64.DefinedPowf
 import AsIfReal.Math64.DoubleDouble
 import AsIfReal.Math64.Exact
 import AsIfReal.Math64.Exp
