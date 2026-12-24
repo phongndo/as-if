@@ -294,10 +294,15 @@ so the check makes them again with the final passes:
 
 ## Limits
 
-- **The patch as archived has a bug.** An independent audit found it after the sessions. A stable sort of a single array of at least 2^17 elements, whose comparator compares that array more
+- **The patches as archived have two bugs.** An independent audit found them after the sessions.
+  First, a stable sort of a single array of at least 2^17 elements, whose comparator compares that array more
   than once, no longer compiles: XLA stops with `RET_CHECK` in `hlo_computation.cc`. The new code always returns a tuple, and such a sort returns an array. We know no JAX call that makes one, since a second
   comparison of the same key decides nothing. The repair is to return `results[0]` if the sort has one operand. It is not in the patch here, which stays the one that the sessions ran, and nobody has built it yet. Do not
   take the part for several keys upstream without it and a test for it.
+- **Second, the rows of a deterministic scatter with `multiply` in a table of 2^32 numbers or more.** XLA pads the shifted row numbers with the number of elements, in the type of the row numbers. For S32 and 1,048,576 x 4,096 that wraps
+  to 0. The patch works on row numbers, so 0 is a real row there, and the whole of row 0 becomes zero. Main gets one number of that row wrong. `add`, which JAX uses for `.at[].add`, can only change the sign of a zero.
+  Padding with the number of rows or with -1 should repair it. Nobody has built that. The audit found this in the module that the patched compiler writes, evaluated on a CPU, not on a card.
+- **On such tables main itself is wrong in another way, and the patch is right.** An `add` to rows 5 and 1,048,581 of an `f16` table of 2,097,152 x 4,096 gives row 5 the sum of both, because main numbers single elements in S32 and they collide.
 - Two types of card, both on Colab: a T4 from 2018 in two sessions, and an L4 in one. Ratios between two sessions on the T4 moved by more than 15%
   in places, so a ratio near 1 on the L4 needs a second session.
 - The limits 2^14, 2^17 and 8 come from the T4. On the L4 no shape between 1 and 8 columns was run.
