@@ -36,6 +36,7 @@ import AsIf.Math64.Source.Log
 import AsIf.Math64.Source.Log10
 import AsIf.Math64.Source.Log2
 import AsIf.Math64.Source.LogCore
+import AsIf.Math64.Source.LogDd
 import AsIf.Math64.Source.LogRound
 import AsIf.Math64.Source.Pow
 import AsIf.Math64.Source.PowCore
