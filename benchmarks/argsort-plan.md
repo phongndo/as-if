@@ -261,9 +261,15 @@ python3 -B benchmarks/parts.py .local/results/argsort-calls-11 32 -- \
   are reported. Only the primary cells carry the claim.
 - **Not claimed**: that the patches beat `default`, `avx2`, `polars` or `existing`. We report who is faster.
 
+## A change before the first session
+
+On 2026-12-23, before any official part, a screen on Arm showed that `argsort.patch` left `float64` to timsort where
+`longdouble` is `double`. One condition was removed from the patch. The build script wrote the same four libraries as before,
+byte for byte, so all exploratory numbers above hold for the changed patch.
+
 ## Excluded
 
-- Other processors and compilers, and more than one thread.
+- Other processors and compilers, and more than one thread. The [page](../docs/stable-argsort.md#on-arm-a-screen) has a screen on Arm that decides nothing.
 - `sort(kind="stable")` without positions, which the patch does not touch, and types other than those named.
 - More than four million elements, where one block takes seconds.
 - Memory. The [page](../docs/stable-argsort.md) gives the peaks.

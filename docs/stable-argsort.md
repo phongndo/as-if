@@ -122,6 +122,8 @@ and writes each one as often. It needs no memory besides the table of 256 counts
 | `bool`, `int8`, `uint8`, `int16`, `uint16` | Not changed. NumPy has a radix sort for them | Not changed, radix |
 | `float16`, `longdouble`, complex, strings, objects | Not changed, timsort | Not changed, timsort |
 
+Where `longdouble` has 8 bytes, as on macOS with Arm and on Windows, it is the same type as `float64` and takes the same way.
+
 The order is NumPy's own. All NaNs are equal and come last, whatever their sign and payload. -0 and +0 are
 equal. NaT comes last. All three also hold for `descending=True`.
 
@@ -141,6 +143,29 @@ in processes that give it back after each call:
 
 <!-- TODO(lead): the second table that `python3 -B benchmarks/argsort_evidence.py` prints. The plan fixed the
 limit of 0.85 for these calls before we had timed any of them. -->
+
+## On Arm, a screen
+
+One run on an Apple M5 Pro on 2026-12-23, three inputs for each call, eight pairs, not archived. The same 32,010 random
+answers as on x86-64 are equal to those of stock NumPy, and NumPy's own sort tests pass.
+
+| Call | Speed of the patch over NumPy |
+|---|---|
+| `argsort` of one million `float64`, `int64`, `float32`, `int32`, `datetime64` | 14.8 to 22.2 |
+| `argsort` of 100,000 `float64` | 12.4 to 12.6 |
+| `argsort` of rows of 512 and 1,000 `float64` | 5.7 to 7.6 |
+| `lexsort` of one million with two keys | 20.6 to 21.0 |
+| `sort` of 100,000 random bytes, rows of an image | 97 to 100, 31 to 32 |
+| Sorted rows of 512 and 1,000 | **0.88 and 0.90** |
+| `organ`, `tail`, `shuffled` and `parts` with 512 to 5,000 | 0.90 to 0.95 |
+| Two sorted halves of 100,000 | 0.90 to 0.92 |
+
+**Sorted rows lose there and hardly on x86-64.** This processor finds a sorted row of 512 in about 0.27 microseconds, and the
+patch adds 0.04. We did not look into the two halves. The place of the merge may explain them, as above.
+
+**This screen found a mistake.** The first version left out `longdouble` by comparing C types. On macOS and Windows that is
+`double`, so `float64` stayed with timsort and gained nothing, with correct results and passing tests. Now only the size
+decides. The code for Linux on x86-64 did not change by a byte. Windows was not tested.
 
 ## What is proved
 
@@ -203,8 +228,8 @@ in x86-simd-sort and Highway.
   NumPy up to 13% longer when the merge began at another place in a cache line. Any patch moves it by
   accident. The table above shows what this patch did. Another compiler, or another change to the file, can
   turn it around.
-- The patch is for NumPy main at `5515fbb2`. Only x86-64 was tested. The code uses no vector
-  instructions and assumes nothing about the byte order.
+- The patch is for NumPy main at `5515fbb2`. It was tested on x86-64 with Linux and on Arm with macOS. The code
+  uses no vector instructions and assumes nothing about the byte order.
 - One thread, as in NumPy.
 - `sort(kind="stable")` could use the same passes without positions. We did not try it.
 - On x86 without AVX-512 the default sort of 16-bit integers compares too. The patches leave it as it is.

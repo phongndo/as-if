@@ -74,7 +74,7 @@ new file mode 100644
 index 000000000..50a866fb0
 --- /dev/null
 +++ b/numpy/_core/src/npysort/radixargsort.hpp
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,333 @@
 +/*
 + * Stable argsort of 4- and 8-byte numbers by radix passes.
 + *
@@ -107,8 +107,7 @@ index 000000000..50a866fb0
 +        (std::is_base_of_v<npy::integral_tag, Tag> ||
 +         std::is_base_of_v<npy::floating_point_tag, Tag> ||
 +         std::is_base_of_v<npy::date_tag, Tag>) &&
-+        (sizeof(typename Tag::type) == 4 || sizeof(typename Tag::type) == 8) &&
-+        !std::is_same_v<typename Tag::type, npy_longdouble>;
++        (sizeof(typename Tag::type) == 4 || sizeof(typename Tag::type) == 8);
 +
 +/* An unsigned key whose order is that of npy::cmp<Tag, reverse>. */
 +template <typename Tag, bool reverse, typename type>
