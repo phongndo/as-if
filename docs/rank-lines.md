@@ -86,6 +86,9 @@ is shorter than the window ([PR 26697](https://github.com/scipy/scipy/pull/26697
   comparisons of sizes remain.
 - Windows of 9 to 19 elements would gain on large images too. They keep the old filter, because one limit cannot serve them and
   short lines.
+- **An output whose own elements share memory can end with other bytes.** Such an array comes only from tools like `as_strided`. SciPy writes in the order of the array, so the last
+  write stays. The patch copies its result with one assignment, and NumPy promises no order for it. Random tests of a later patch that keeps this line showed the difference; the tests here have no such output.
+  A patch for SciPy should send these outputs to the old filter.
 - The change copies the array once and holds a second copy for the result. The old filter needs neither.
 - The data of the sessions are made up. One machine (Zen 5), Linux, SciPy 1.18.1 from its wheel. On an Apple M5 the same comparisons ran once as a screen, which is not archived. The
   programs gained there too, and small arrays with a NaN lost a little more than here.
