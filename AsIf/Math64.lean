@@ -9,12 +9,15 @@ import AsIf.Float64.Real
 import AsIf.Math64.C
 import AsIf.Math64.Cbrt
 import AsIf.Math64.DefinedC
+import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide
 import AsIf.Math64.DefinedRound
 import AsIf.Math64.DefinedTrigSide
 import AsIf.Math64.Definedness
+import AsIf.Math64.Fma
+import AsIf.Math64.FmaRound
 import AsIf.Math64.Fmaf
 import AsIf.Math64.Fmod
 import AsIf.Math64.Fmodf

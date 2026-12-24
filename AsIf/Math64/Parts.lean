@@ -41,6 +41,16 @@ theorem word_pack (x : W64) :
   · simp only [c, decide_true, ↓reduceIte]; omega
   · simp only [c, decide_false, Bool.false_eq_true, ↓reduceIte]; omega
 
+/-- A finite word is its sign bit and its magnitude. -/
+theorem val_word (x : W64) : Float64.val x =
+    signed (decide (D.sign ≤ x.toNat)) (value D.n (x.toNat % D.sign)) := by
+  unfold Float64.val signedVal signed
+  simp only [decide_eq_true_eq]
+
+theorem negative_word (x : W64) :
+    negative (Float64.val x) (decide (D.sign ≤ x.toNat)) = decide (D.sign ≤ x.toNat) := by
+  rw [val_word, negative_signed]
+
 /-- The significand and the exponent that the code takes from a magnitude. -/
 theorem parts (a : W64) :
     ∃ m i : W64,
