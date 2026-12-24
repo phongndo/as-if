@@ -5,10 +5,47 @@ they also plant defects in a theorem that C defines every operation of a functio
 """
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# Lean can accept a proof that the kernel never saw, or drop the error of one that failed, and the
+# audit then sees nothing. So a source may set only these options, and never use these words.
+OPTIONS = {
+    "Elab.async",
+    "autoImplicit",
+    "exponentiation.threshold",
+    "maxHeartbeats",
+    "maxRecDepth",
+    "simprocs",
+    "synthInstance.maxHeartbeats",
+    "synthInstance.maxSize",
+}
+WORDS = ("skipKernelTC", "guard_msgs", "addDeclWithoutChecking")
+
+
+def hidden(text):
+    """What in a proof source could hide a proof that the kernel did not accept."""
+    names = re.findall(r"\bset_option\s+([\w.]+)", text)
+    found = [n for n in names if n not in OPTIONS and not n.startswith("linter.")]
+    return found + [w for w in WORDS if w in text]
+
+
+def check_sources(root):
+    for text in (
+        "set_option debug.skipKernelTC true in\ntheorem t : False := x",
+        "set_option\n  debug.byAsSorry true",
+        "#guard_msgs (drop error) in\ntheorem t : 1 = 2 := by decide",
+    ):
+        if not hidden(text):
+            raise ValueError(f"the source check accepts {text!r}")
+    paths = [Path(f"{root}.lean"), *sorted(Path(root).rglob("*.lean"))]
+    for path in paths:
+        if found := hidden(path.read_text()):
+            raise ValueError(f"{path} could hide a proof that failed: {found}")
+    print(f"{len(paths)} proof sources set only known options")
 
 
 def reject(cwd, audit, marker):
@@ -49,7 +86,10 @@ def overlay(library, module, tmp):
         (tmp / folder).mkdir(exist_ok=True)
         for entry in (library / folder).iterdir():
             relative = entry.relative_to(library)
-            if relative not in Path(module).parents and entry.name.split(".")[0] != Path(module).name:
+            if (
+                relative not in Path(module).parents
+                and entry.name.split(".")[0] != Path(module).name
+            ):
                 (tmp / relative).symlink_to(entry)
     return tmp
 
@@ -88,11 +128,14 @@ def definedness(audit):
         lines = result.stdout + result.stderr
         if (result.returncode == 0) != (module is None) or marker not in lines:
             raise ValueError(f"audit did not say {marker!r} as expected\n{lines[:800]}")
-    print("the audit found a proof of defined C with a hypothesis and one that is missing")
+    print(
+        "the audit found a proof of defined C with a hypothesis and one that is missing"
+    )
 
 
 def main(root="AsIf", audit="tests/Audit.lean"):
     audit = Path(audit).resolve()
+    check_sources(root)
     Path("build").mkdir(exist_ok=True)
     # Deliberately use the already built .oleans from the real checkout.
     # No source under test or Lake dependency is modified.

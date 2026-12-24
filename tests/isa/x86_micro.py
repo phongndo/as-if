@@ -477,7 +477,7 @@ def tests(files):
     """Groups of tests, each after a line `# source: form`."""
     rnd = Random(20261224)
     groups = defaultdict(list)
-    known = {}
+    known: dict[bytes, str] = {}
     for f in files:
         for _, code, text in disassemble(f):
             if not re.match(r"^(int3|jmp|j[a-z]+\s|callq?\s+0x)", text) or "*" in text:
@@ -498,7 +498,7 @@ def tests(files):
         groups["any: call rel32"].append(one(b"\xe8" + far, "callq", rnd))
         for code, text in RAW:
             groups["any: other encodings"].append(one(bytes(code(i)), text(i), rnd))
-    forms = {}
+    forms: dict[str, str] = {}
     for text in list(known.values()) + extra():
         # llvm-mc does not write the long padding forms again.
         if "%cs:" not in text:

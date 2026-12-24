@@ -12,7 +12,9 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 SOURCE = HERE / "aarch64_fnmadd.ll"
-OPS = re.compile(r"^\s+(v?f\w*m\w*\.?\w*|fneg\S*|vxorps|vxorpd|neg\.\w+|fma\S*)\s", re.MULTILINE)
+OPS = re.compile(
+    r"^\s+(v?f\w*m\w*\.?\w*|fneg\S*|vxorps|vxorpd|neg\.\w+|fma\S*)\s", re.MULTILINE
+)
 FUSED = ["fnmadd"]
 # Options, and the instructions of `plain`, `plain32` and `nsz`. The last three targets are right.
 CASES = (
