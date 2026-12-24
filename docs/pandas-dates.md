@@ -23,7 +23,7 @@ decides about every fault, and errors keep their text.
 
 ## Results
 
-1,440 runs of 30 paired blocks each, 120 comparisons, CPU 11 and then CPU 14, one thread, equal bytes in every pair. The lowest and highest median of the runs, in columns of type `str` with pyarrow unless the row says otherwise. Above 1 the patch is faster.
+1,440 runs of 30 paired blocks each, 120 comparisons, CPU 11 and then CPU 14, one thread, equal bytes in every pair. Two parts were repeated because the host was busy. The lowest and highest median of the runs, in columns of type `str` with pyarrow unless the row says otherwise. Above 1 the patch is faster.
 
 | Column | Against the same source, built here | Against the wheel of pandas 3.1.2 |
 |---|---:|---:|
