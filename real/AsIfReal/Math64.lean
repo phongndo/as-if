@@ -51,6 +51,8 @@ import AsIfReal.Math64.Near
 import AsIfReal.Math64.Nearest
 import AsIfReal.Math64.Normal
 import AsIfReal.Math64.Ops
+import AsIfReal.Math64.PowLn
+import AsIfReal.Math64.PowSum
 import AsIfReal.Math64.PowerNear
 import AsIfReal.Math64.PowerRound
 import AsIfReal.Math64.Powf
