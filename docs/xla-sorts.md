@@ -302,8 +302,8 @@ so the check makes them again with the final passes:
 
 - **The patches as archived have two bugs.** An independent audit found them after the sessions.
   First, a stable sort of a single array of at least 2^17 elements, whose comparator compares that array more
-  than once, no longer compiles: XLA stops with `RET_CHECK` in `hlo_computation.cc`. The new code always returns a tuple, and such a sort returns an array. We know no JAX call that makes one, since a second
-  comparison of the same key decides nothing. The repair is to return `results[0]` if the sort has one operand. It is not in the patch here, which stays the one that the sessions ran, and nobody has built it yet. Do not
+  than once, no longer compiles: XLA stops with `RET_CHECK` in `hlo_computation.cc`. The new code always returns a tuple, and such a sort returns an array. We know no JAX call that makes one.
+  The repair is to return `results[0]` if the sort has one operand. It is not in the patch here, which stays the one that the sessions ran, and nobody has built it yet. Do not
   take the part for several keys upstream without it and a test for it.
 - **Second, the rows of a deterministic scatter with `multiply` in a table of 2^32 numbers or more.** XLA pads the shifted row numbers with the number of elements, in the type of the row numbers. For S32 that wraps to
   rows x columns modulo 2^32, read as a signed number. The patch works on row numbers, so if the result is the number of a real row, that whole row can become zero: row 0 for 1,048,576 x 4,096, and row 4,096 for
