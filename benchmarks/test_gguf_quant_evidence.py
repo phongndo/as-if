@@ -485,13 +485,13 @@ class WholeFiles(unittest.TestCase):
 class Main(unittest.TestCase):
     """The whole reader, on two made-up sessions of each study with its primary cells."""
 
-    def run_main(self, name, change=lambda record, session, part, rows: None):
+    def run_main(self, name, change=lambda record, session, part, rows: None, more=()):  # fmt: skip
         study = getattr(evidence, name)
         record, made = WholeFiles().record(study)
         for i, arm in enumerate(study.file_arms):  # those that nobody timed keep these
             made[f"{arm}/llama-quantize"] = record["programs"][arm] = f"{i + 99:064x}"
         with tempfile.TemporaryDirectory() as t:
-            for cell in study.primary:
+            for cell in (*study.primary, *more):
                 for s in evidence.SESSIONS:
                     found = [part(cell, i, 40) for i in range(PARTS[cell])]
                     for m, rows in found:
@@ -551,6 +551,20 @@ class Main(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, why),
                 ):
                     self.run_main(name, change)
+
+    def test_no_number_after_a_missing_cell(self):
+        """What a missing cell took is not known, so every later one counts as late."""
+        for more, want in (
+            (("q5_k_m", "q6_k"), ["q5_k_m", "q6_k"]),
+            (("q6_k",), []),
+            (("q5_k_m", "q3_k-pure"), ["q5_k_m"]),
+        ):
+            with mock.patch.object(evidence, "LIMIT", 10**13):  # hours
+                text = self.run_main("K", more=more)
+            with self.subTest(more):
+                self.assertEqual([c for c in more if f"{c:14} session" in text], want)
+                for cell in set(more) - set(want):
+                    self.assertIn(f"{cell}: not within the 45 minutes or after", text)
 
     def test_a_late_primary_cell(self):
         with (

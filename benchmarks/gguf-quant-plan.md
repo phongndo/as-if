@@ -172,7 +172,7 @@ An audit of this page found sentences that could be read in two ways, or that no
 - **Another day.** The second session starts on a later date in UTC-8 and at least six hours after the last part of the first one. The reader requires both. The page also allowed a restart
   of the host in place of another day. That is dropped, because no record would show it.
 - **The 45 minutes.** The archive names a rejected part without its length. So each rejected part counts like the longest accepted part of its cell. The reader adds up accepted and
-  rejected parts in the order of the table. A cell counts if it was complete within the 45 minutes in both sessions. If not, the reader gives no number for it, and for no later one. If a primary cell is late, the claim fails.
+  rejected parts in the order of the table. A cell counts if it was complete within the 45 minutes in both sessions. If not, or if a cell is not complete at all, the reader gives no number for it, and for no later one. The session does not start a cell before the earlier ones are complete. If a primary cell is late, the claim fails.
 - **Losses** are counted for one cell and one arm in one session, never over several cells or arms.
 - **All or nothing.** If one primary cell misses its limit in one session, the claim fails as a whole. The page keeps the numbers.
 - **The interval** is the one that [`pairs.py`](pairs.py) computes, with its seed and 10,000 resamples. Another program may check it, and does not decide.

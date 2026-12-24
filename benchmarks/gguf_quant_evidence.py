@@ -246,13 +246,17 @@ def main():
                 for s, d in zip(SESSIONS, a.save, strict=True):
                     parts.save(d / cell, n, archive(cell, s), check)
     results, shas, timed = {}, {}, []
+    # How many cells come before the first one that is not in both sessions
+    whole = len(study.cells)
     for cell in study.cells:
         if cell in study.primary or any(archive(cell, s).exists() for s in SESSIONS):
             timed.append(cell)
         else:
-            print(f"{cell}: not in both sessions, no claim")
+            whole = min(whole, len(timed))
+            print(f"{cell}: not in both sessions, no claim for it or a later cell")
     sessions = {s: [read(cell, archive(cell, s)) for cell in timed] for s in SESSIONS}
     for i, (cell, good) in enumerate(zip(timed, on_time([*sessions.values()]), strict=True)):  # fmt: skip
+        good = good and i < whole
         for s in SESSIONS:
             found = sessions[s][i]
             # The number of threads does not change the file
@@ -276,7 +280,9 @@ def main():
             )
         if not good:
             require(cell not in study.primary, f"{cell}: not within the 45 minutes")
-            print(f"{cell}: not within the 45 minutes in both sessions, no claim")
+            print(
+                f"{cell}: not within the 45 minutes or after a missing cell, no claim"
+            )
     separate(*sessions.values())
     revision, programs, built = made = sessions[1][0]["build"]
     require(all(c["build"] == made for f in sessions.values() for c in f), "the cells differ in their build")  # fmt: skip
