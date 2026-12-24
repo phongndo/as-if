@@ -368,11 +368,12 @@ theorem free_block {r r1 : Nat} (k : FreeCall A c r r1) (s : State) (v : W64) :
       | false => rw [m] at e; exact i.old q e
 
 /-- For every machine there is one that differs only in the imported functions and has this library:
-at the addresses `m`, `f` and `a` outside of the program. A call of `calloc` there may return each
-free block. -/
+at the addresses `m`, `f` and `a`, if the processor can go to them and `m` and `f` are outside of
+the program. A call of `calloc` there may return each free block. -/
 theorem exists_library (E : Env) (l : Lib) {m f a : W64} {r r1 r2 r' r3 : Nat}
     (hc : CallocCall A l.calloc r r1 r2) (hf : FreeCall A l.free r' r3) (ne : m ≠ f)
-    (hm : E.size ≤ (m - E.base).toNat) (ho : E.size ≤ (f - E.base).toNat) :
+    (hm : E.size ≤ (m - E.base).toNat) (ho : E.size ≤ (f - E.base).toNat)
+    (gm : A.goes m) (gf : A.goes f) (ga : A.goes a) :
     ∃ E' : Env, E'.base = E.base ∧ E'.size = E.size ∧ E'.mode = E.mode ∧
       Library A P E' (fun s => s.pc = a) l m f a ∧
       ∀ s p, p ≠ 0#64 → p.toNat + (s.reg r1).toNat * (s.reg r2).toNat ≤ 2^64 →
@@ -386,7 +387,7 @@ theorem exists_library (E : Env) (l : Lib) {m f a : W64} {r r1 r2 r' r3 : Nat}
       {post : List W64 → Heap → List W64 → Heap → Prop} {s t : State}
       (h : Obeys A P E c pre post s t) : Obeys A P E' c pre post s t :=
     fun args R h' ready => h args R h' (ready.other (E := E') (E' := E) rfl rfl rfl)
-  refine ⟨E', rfl, rfl, rfl, ⟨⟨hm, ?_, ?_⟩, ⟨ho, ?_, ?_⟩, fun _ e => e⟩,
+  refine ⟨E', rfl, rfl, rfl, ⟨⟨hm, gm, ?_, ?_⟩, ⟨ho, gf, ?_, ?_⟩, ga, fun _ e => e⟩,
     fun s p p0 room unread new => .inl ⟨rfl, calloc_new hc s p _ rfl p0 room unread new⟩⟩
   · exact fun s _ _ _ _ _ _ _ _ => ⟨_, .inl ⟨rfl, calloc_zero hc s⟩⟩
   · exact fun s t _ e => e.elim (fun e => obeys e.2) fun e => absurd e.1 ne
@@ -432,6 +433,7 @@ structure Abi.Plain (A : Abi) : Prop where
   mod : A.mod < 16
   unit : A.unit = 16
   page : 0x100000 % A.page = 0
+  step : 0x1000 % A.step = 0 ∧ 0x2000 % A.step = 0 ∧ 0x3000 % A.step = 0
   top : ∀ t, A.top = some t → 0x110000 ≤ t
   link : ∀ l, A.link = some l → l ≠ A.sp
 
@@ -465,6 +467,9 @@ theorem exists_call_library (A : Abi) (P : List Chunk) (l : Lib) (c : Call) (arg
   obtain ⟨E, s, pc, ready, ha, ctl, hs, hb, rd, live⟩ := exists_call A P c args ctl hP hm hA hc len
   obtain ⟨E', b, z, m, L, new⟩ := exists_library (P := P) E l (m := 0x1000) (f := 0x2000)
     (a := 0x3000) h1 h2 (by decide) (by rw [hb, hs]; decide) (by rw [hb, hs]; decide)
+    ⟨hA.step.1, fun t e => Nat.lt_of_lt_of_le (by decide) (hA.top t e)⟩
+    ⟨hA.step.2.1, fun t e => Nat.lt_of_lt_of_le (by decide) (hA.top t e)⟩
+    ⟨hA.step.2.2, fun t e => Nat.lt_of_lt_of_le (by decide) (hA.top t e)⟩
   refine ⟨E', s, b ▸ pc, ready.other b z m, ha, ctl, L, fun u hr hl n hn le => ?_⟩
   have p : (0x20000000000#64).toNat = 2^41 := rfl
   refine ⟨_, new u 0x20000000000#64 (by decide) (by rw [p, ← hn]; omega) (fun a h => ?_) ?_, ?_, ?_,
@@ -488,8 +493,8 @@ theorem exists_call_library (A : Abi) (P : List Chunk) (l : Lib) (c : Call) (arg
 example : (List.range 16).filter (fun i => X86.Micro.mode (0x1f80#64 ^^^ 1#64 <<< i)) =
     [0, 1, 2, 3, 4, 5] := by decide +kernel
 
-theorem X64.plain : abi.Plain := ⟨by decide, rfl, by decide, fun _ e => by cases e; decide,
-  fun _ e => by cases e⟩
+theorem X64.plain : abi.Plain := ⟨by decide, rfl, by decide, by decide,
+  fun _ e => by cases e; decide, fun _ e => by cases e⟩
 
 /-- The hypotheses of the theorems about the x86-64 image can be met, for each function and all
 arguments: at the start of a process MXCSR is 0x1f80. -/
@@ -527,8 +532,8 @@ theorem X64.exists_library_state (c : Call) (args : List W64) (hc : Call.plain a
   (calloc_block c args hc len).imp fun _ h => h.imp fun _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1,
     h.2.2.2.2.1⟩
 
-theorem A64.plain : abi.Plain := ⟨by decide, rfl, by decide, fun _ e => by cases e; decide,
-  fun _ e => by cases e; decide⟩
+theorem A64.plain : abi.Plain := ⟨by decide, rfl, by decide, by decide,
+  fun _ e => by cases e; decide, fun _ e => by cases e; decide⟩
 
 /-- The same for the AArch64 image. FPCR is 0 at the start of a process. -/
 theorem A64.exists_state (c : Call) (args : List W64) (hc : Call.plain abi c = true)

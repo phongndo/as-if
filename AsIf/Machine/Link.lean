@@ -42,8 +42,9 @@ theorem mem_three {a b x : Chunk} : ∀ d ∈ [a, b], d ∈ [a, b, x] := fun d m
 namespace X64
 
 /-- The calling convention of x86-64 Linux. The loader maps the program at a page of 4096 bytes. The
-addresses of a process are below `2^47`, and the CPU faults when it goes to one that is not
-canonical. -/
+CPU faults when it goes to an address that is not canonical, and all below `2^47` are canonical.
+This bound is a condition: for a program or a return address at or above it the theorems say
+nothing. -/
 def abi : Abi :=
   { dec := X86.Micro.decode, sp := 4, mod := 8, link := none, mode := X86.Micro.mode
     page := 4096, top := some (2^47) }
@@ -87,8 +88,9 @@ end X64
 namespace A64
 
 /-- The calling convention of AArch64 macOS. The loader maps the program at a page of 16384 bytes,
-and here a multiple of 4096 is enough. The addresses of a process are below `2^47`, and the CPU
-faults when it goes to one that is not a multiple of 4. -/
+and here a multiple of 4096 is enough. The CPU faults when it goes to an address that is not a
+multiple of 4. The bound `2^47` is a condition: for a program or a return address at or above it the
+theorems say nothing. -/
 def abi : Abi :=
   { dec := AArch64.Micro.decode, sp := 31, mod := 0, link := some 30, mode := AArch64.Micro.mode
     page := 4096, step := 4, top := some (2^47) }

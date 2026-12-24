@@ -6,9 +6,10 @@ What the programs assume about the C library, as a condition on the outcomes `En
 imported function.
 
 The addresses `m`, `f` and `a` of `calloc`, `free` and `abort` are in three slots of the program,
-where the loader writes them. `Library` says that they are outside of the program, that each outcome
-of `calloc` and `free` keeps the contract (`callocPost`, `freePost`) for every heap of the caller,
-that there is an outcome, and that a state at the address of `abort` satisfies `Ab`. It is
+where the loader writes them. `Library` says that they are outside of the program, that the
+processor can go to them (`Abi.goes`), that each outcome of `calloc` and `free` keeps the contract
+(`callocPost`, `freePost`) for every heap of the caller, that there is an outcome, and that a state
+at the address of `abort` satisfies `Ab`. It is
 ASSUMED that the two functions use at most `importFrame` bytes of the stack. So the caller of a
 function that allocates must have these bytes below the frame of the function: they count in the
 `frame` of its call.
@@ -17,6 +18,11 @@ The rights `rd` and `wr` of a state are about the bytes that belong to the progr
 stack, and the blocks that it got. The C library has bytes of its own, for example `errno` and the
 lists of `calloc`, and it writes them. The program cannot read them, so `Returned` says nothing
 about them, and no theorem says that they stay the same.
+
+No proof uses the conditions `goes`, because in the model a jump to any address outside of the
+program is a call of `Env.ext`. A real CPU faults at an address that it cannot go to, so without
+them the theorems would claim a return where there is none. As no proof needs them, no planted
+defect can test them.
 
 `Machine/Example.lean` has a machine that satisfies this.
 -/
@@ -33,11 +39,12 @@ def Obeys (A : Abi) (P : List Chunk) (E : Env) (c : Call) (pre : List W64 → He
     ∃ vs h', Returned A c (R.of s) (R.of t) ∧ h'.In R t ∧ vs.length = c.res.length ∧
       Results t (vs.getD · 0#64) 0 c.res ∧ post args h vs h'
 
-/-- The function at the address `start` is not in the program, it returns, and all its outcomes keep
-the contract. -/
+/-- The function at the address `start` is not in the program, the processor can go there, the
+function returns, and all its outcomes keep the contract. -/
 structure External (A : Abi) (P : List Chunk) (E : Env) (start : W64) (c : Call)
     (pre : List W64 → Heap → Prop) (post : List W64 → Heap → List W64 → Heap → Prop) : Prop where
   outside : E.size ≤ (start - E.base).toNat
+  goes : A.goes start
   returns : ∀ s args R h, s.pc = start → Ready A P E c.frame (R.of s) → Args s c.args args →
     h.In R s → pre args h → ∃ t, E.ext start s t
   obeys : ∀ s t, s.pc = start → E.ext start s t → Obeys A P E c pre post s t
@@ -93,6 +100,7 @@ structure Library (A : Abi) (P : List Chunk) (E : Env) (Ab : State → Prop) (l 
     Prop where
   calloc : External A P E m l.calloc (fun _ _ => True) callocPost
   free : External A P E f l.free freePre freePost
+  goes : A.goes a
   abort : ∀ s : State, s.pc = a → Ab s
 
 /-- The assumption about the imports in the proof rules. -/

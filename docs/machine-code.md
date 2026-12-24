@@ -67,7 +67,8 @@ with `Ready`, so the hypothesis can be met.
   theorem holds for all addresses where the functions keep `Library`:
   `calloc` returns 0 or a new block of zeros, `free` takes a block back, both
   return and use at most 65536 bytes of the stack, and a state at the address of
-  `abort` has `Ab`. If `calloc` returns 0, the program calls `abort`. So `sin`
+  `abort` has `Ab`. The processor can go to the three addresses: they are below 2^47,
+  and on AArch64 multiples of 4. If `calloc` returns 0, the program calls `abort`. So `sin`
   returns the right result, or the program has called `abort`.
 
 `Fn₀` implies `Fn`. `X64.fn_runs` and `A64.fn_runs` in
@@ -99,7 +100,7 @@ that end is `False`. So a proof has to show that no input gets there.
 The tactics in [Lift.lean](../AsIf/Machine/Lift.lean) and
 [Goal.lean](../AsIf/Machine/Goal.lean) only build terms that the kernel checks.
 
-[defects.py](../tests/machine/defects.py) plants 77 wrong rules in the executor and
+[defects.py](../tests/machine/defects.py) plants 81 wrong rules in the executor and
 the contract check, one at a time, and requires a proof to fail for each one. It does
 not test the files in the table. A wrong `mode` in `X64.cfg` or `A64.cfg` breaks no
 proof: only its definition, the examples beside it and a reader guard it.
@@ -118,10 +119,10 @@ proof: only its definition, the examples beside it and a reader guard it.
   `calloc` and `free`. On a smaller one, such as the stack of a signal handler, its
   theorem says nothing.
 - Two faults are not in the model: a jump on x86-64 to an address that is not canonical,
-  and a program counter on AArch64 that is no multiple of 4. The two addresses in
-  `Ready` exclude them for the program and for the return. For the addresses of
-  `calloc`, `free` and `abort` in the slots `Library` does not ask it yet, so this is
-  one more assumption: the processor can go to these three addresses.
+  and a program counter on AArch64 that is no multiple of 4. The conditions on addresses
+  in `Ready` exclude them for the program and for the return, and those in `Library`
+  for `calloc`, `free` and `abort`. No proof draws a conclusion from the condition on the
+  return address or from the three in `Library`, so no planted defect tests them.
 - The contract on AArch64 does not say that `x18` is kept, which macOS reserves.
 - The memory below the stack pointer may keep values of the function.
 

@@ -672,6 +672,38 @@ DEFECTS = [
         "Sound/Run:back_sound",
         "the callee may expect a return address that the processor can go to",
     ),
+    Defect(
+        "fold-carry-without-carry-in",
+        "Sym",
+        "some ((i % 2^64 + j % 2^64 + n % 2^64) / 2^64)",
+        "some ((i % 2^64 + j % 2^64 + n % 1) / 2^64)",
+        "Sound/Value:foldTr_sound",
+        "2^64 - 1 and 0 and a carry of 1 have a carry out",
+    ),
+    Defect(
+        "fold-carry-of-any-size",
+        "Sym",
+        "some ((i % 2^64 + j % 2^64 + n % 2^64) / 2^64)",
+        "some ((i + j + n) / 2^64)",
+        "Sound/Value:foldTr_sound",
+        "a number here can be 2^64 or more, and the register has its low 64 bits",
+    ),
+    Defect(
+        "fold-carry-of-nan",
+        "Sym",
+        "  | .carry, ⟨.word, _, .const i⟩, ⟨.word, _, .const j⟩, ⟨.word, _, .const n⟩ =>",
+        "  | .carry, ⟨_, _, .const i⟩, ⟨.word, _, .const j⟩, ⟨.word, _, .const n⟩ =>",
+        "Sound/Value:foldTr_sound",
+        "a float that is equal to a NaN up to its bits is not this number",
+    ),
+    Defect(
+        "fold-borrow-as-carry",
+        "Sym",
+        "  | .carry, ⟨.word, _, .const i⟩, ⟨.word, _, .const j⟩, ⟨.word, _, .const n⟩ =>",
+        "  | _, ⟨.word, _, .const i⟩, ⟨.word, _, .const j⟩, ⟨.word, _, .const n⟩ =>",
+        "Sound/Value:foldTr_sound",
+        "0 - 1 has a borrow, and 0 + 1 has no carry",
+    ),
 ]
 
 

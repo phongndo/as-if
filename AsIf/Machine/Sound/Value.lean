@@ -540,6 +540,15 @@ theorem sel_sound {t : Tag} {v : Val} (ev : x = v.eval X.base ρ)
     · exact lt_pow hb.bits max'_le.1
     · exact lt_pow hc.bits max'_le.2
 
+theorem foldTr_sound {o : Tr} {n : Nat} (h : foldTr o a b c = some n) (ha : a.Ok B ρ m x)
+    (hb : b.Ok B ρ m y) (hc : c.Ok B ρ m z) : o.eval x y z = BitVec.ofNat 64 n := by
+  unfold foldTr at h
+  split at h
+  · cases h
+    rw [ha.word rfl, hb.word rfl, hc.word rfl]
+    rfl
+  · cases h
+
 theorem tr_sound {o : Tr} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ st.next y)
     (hc : c.Ok X.base ρ st.next z) (h : (tr o a b c st k).wpH X Q K ρ) (t : Nat) :
     Gives X Q K k st ρ (o.run E t x y z) := by
@@ -556,6 +565,20 @@ theorem tr_sound {o : Tr} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ s
     rw [← Val.eval_grow X.base hb1.below g3] at g
     exact .after g1 (.after g2 (.after g3 (.fresh h
       ((Tr.run_same E t o x y z).trans (Tr.eval_same f g e)) (lt hc1.bits))))
+  have fold {p : Prog} (g : p.wpH X Q K ρ → Gives X Q K k st ρ (o.run E t x y z))
+      (h : (match foldTr o a b c with | some n => k (num n) st | none => p).wpH X Q K ρ) :
+      Gives X Q K k st ρ (o.run E t x y z) := by
+    split at h
+    · rename_i n e
+      have : o.run E t x y z = BitVec.ofNat 64 n := by
+        rw [← foldTr_sound e ha hb hc]
+        unfold foldTr at e
+        split at e
+        · rfl
+        · cases e
+      rw [this]
+      exact .pure h (num_ok ..)
+    · exact g h
   cases o with
   | sel =>
     show Gives X Q K k st ρ (cond (x == 0#64) z y)
@@ -589,12 +612,12 @@ theorem tr_sound {o : Tr} (ha : a.Ok X.base ρ st.next x) (hb : b.Ok X.base ρ s
         rw [← Val.eval_grow X.base ha1.below (g2.trans g3)] at f
         rw [← Val.eval_grow X.base hb1.below g3] at sb
         exact .after g2 (.after g3 (sel_sound f (hb1.grow g3) hc1 sb sc h))
-  | carry => exact new h carry_lt
-  | borrow => exact new h fun _ => bit64_lt _
-  | quot => exact new h fun _ => BitVec.isLt _
-  | rem => exact new h fun _ => BitVec.isLt _
-  | dfma => exact new h fun _ => BitVec.isLt _
-  | sfma => exact new h fun _ => up_lt _
+  | carry => exact fold (fun h => new h carry_lt) h
+  | borrow => exact fold (fun h => new h fun _ => bit64_lt _) h
+  | quot => exact fold (fun h => new h fun _ => BitVec.isLt _) h
+  | rem => exact fold (fun h => new h fun _ => BitVec.isLt _) h
+  | dfma => exact fold (fun h => new h fun _ => BitVec.isLt _) h
+  | sfma => exact fold (fun h => new h fun _ => up_lt _) h
 
 theorem Exp.twin_eq : ∀ {d e : Exp}, Exp.twin d e = true → d = e
   | .reg _, .reg _, h => congrArg _ (Nat.eq_of_beq_eq_true h)

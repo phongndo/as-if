@@ -424,6 +424,14 @@ def bi (o : Bi) (a b : SV) (st : St) (k : Next) : Prog :=
     | none, some g => fresh st (.un g b.val) u (Un.bits g 64) k
     | none, none => plainBi o a b st k))
 
+/-- The carry out of a sum of three numbers. A loop that counts down with `add r, -1` and leaves
+when there is no carry has a known end only with this. -/
+def foldTr (o : Tr) (a b c : SV) : Option Nat :=
+  match o, a, b, c with
+  | .carry, ⟨.word, _, .const i⟩, ⟨.word, _, .const j⟩, ⟨.word, _, .const n⟩ =>
+    some ((i % 2^64 + j % 2^64 + n % 2^64) / 2^64)
+  | _, _, _, _ => none
+
 def tr (o : Tr) (a b c : SV) (st : St) (k : Next) : Prog :=
   match o with
   | .sel => take .word a st fun a st => match a.val with
@@ -432,7 +440,9 @@ def tr (o : Tr) (a b c : SV) (st : St) (k : Next) : Prog :=
       | some t => fresh st (.tr .sel v b.val c.val) t (max' b.bits c.bits) k
       | none => take .word b st fun b st => take .word c st fun c st =>
         fresh st (.tr .sel v b.val c.val) .word (max' b.bits c.bits) k
-  | _ => take (.of o.arg) a st fun a st => take (.of o.arg) b st fun b st =>
+  | _ => match foldTr o a b c with
+    | some n => k (num n) st
+    | none => take (.of o.arg) a st fun a st => take (.of o.arg) b st fun b st =>
       take (.of o.arg) c st fun c st => fresh st (.tr o a.val b.val c.val) (.of o.res)
         (match o with
         | .carry => cond (Nat.ble c.bits 1) 1 2
