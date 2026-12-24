@@ -482,33 +482,45 @@ is a state right before the call, with the arrays and the filter in memory, in w
 lengths to 2^40.
 
 [lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
-fail. It has 3 changes for each function and machine, and each function also runs without a change.
-A run of the whole test on 24 December 2026, with the core of commit `5b4ea17e`, `lines.py`
-`453b2856a66b` and `bytes.py` `6d0ea269922c`, built the modules and found all 24 changes. The 8
-controls passed, and the test reported no case as unknown or at a limit of Lean.
+fail. For these four functions it has 3 to 5 changes on each machine, 32 in all. The correlations have at
+least one inside of the loop for each kind of filter. Each function also runs without a change. A run on 24
+December 2026, one function at a time, found all 32, and the 8 runs without a change passed. It had the
+proofs of commit `a133268f`, but `Corr.lean` as `30d147ba4496`, with the contracts of that commit and more
+theorems, `lines.py` `ec6717d96547` and `bytes.py` `f4c4f84249b6`.
 
-"Found" says here that the theorem fails for the changed code, and no more. The test does not know
-the limit of steps of `simp`, and it does not say if the decoder or the executor stopped at the
-changed instruction: it would count both as found. No message in the log names one of them, but the
-log cuts the messages. A run that tells these cases apart is to follow.
+"Found" says that the theorem fails for the changed code, at an error that is not a limit of Lean. If the
+executor stops in the changed code at a place where it does not stop without the change, the test calls the
+case "refused" and does not count it as found, because this says nothing about the theorem. No case of this
+run was refused.
 
-A first run on the same day, with an earlier core (05:33), also had 24 changes. It found 17, which
-are still in the test. For the other 7 Lean gave up at its limit of steps. They are **unknown**, not
-found:
+The whole test ends with status 2, which is neither a pass nor a failure. The only cause is that Lean gives
+up at a limit for two changes of `_uniform_filter_groups` on each machine, which are listed
+[below](#controls). A change that the proof takes ends it with status 1.
 
-| Function | Machine | Offset | Change without a result |
-|---|---|---|---|
-| `as_if_uniform_line` | x86-64 | `0x1eb9` | `vsubsd` to `vaddsd` |
-| `as_if_correlate_line` | x86-64 | `0x1d80` | `vaddsd` to `vsubsd` |
-| `as_if_correlate_group` | x86-64 | `0x1749` | `vaddsd` to `vsubsd` |
-| `as_if_uniform_line` | AArch64 | `0x3b48` | `fsub` to `fadd` |
-| `as_if_uniform_group` | AArch64 | `0x37cc` | `fsub` to `fadd` |
-| `as_if_correlate_line` | AArch64 | `0x39e0` | `fadd` to `fsub` |
-| `as_if_correlate_group` | AArch64 | `0x3420` | `stp d3, d1` to `stp d1, d3` |
+For 9 other changes, in earlier runs on the same day, Lean gave up at one of its limits. They are
+**unknown**, not found:
 
-The test has 7 other changes in their place, chosen so that Lean can decide them. Six of the 7
-without a result swap an addition and a subtraction. For these six functions **no run shows that the
-proof refuses such a swap**. For `as_if_correlate_group` on AArch64 one was refused (`0x34c4`).
+| Function | Machine | Offset | Change without a result | On concrete numbers |
+|---|---|---|---|---|
+| `as_if_uniform_line` | x86-64 | `0x1eb9` | `vsubsd` to `vaddsd` | another result |
+| `as_if_correlate_line` | x86-64 | `0x1d80` | `vaddsd` to `vsubsd` | another result |
+| `as_if_correlate_group` | x86-64 | `0x1749` | `vaddsd` to `vsubsd` | another result |
+| `as_if_uniform_line` | AArch64 | `0x3b48` | `fsub` to `fadd` | another result |
+| `as_if_uniform_group` | AArch64 | `0x37cc` | `fsub` to `fadd` | another result |
+| `as_if_correlate_line` | AArch64 | `0x39e0` | `fadd` to `fsub` | another result |
+| `as_if_correlate_group` | AArch64 | `0x3420` | `stp d3, d1` to `stp d1, d3` | another result |
+| `as_if_correlate_group` | x86-64 | `0x17c4` | a load at -16, not at -8 | another result |
+| `as_if_correlate_group` | x86-64 | `0x1891` | a load at -16, not at -8 | another result |
+
+The test has 9 other changes in their place, chosen so that Lean can decide them. Six of the 9 without a
+result swap an addition and a subtraction. For these six functions **no run shows that the proof refuses
+such a swap**. For `as_if_correlate_group` on AArch64 one was found (`0x34c4`).
+
+The last column is evidence of another kind. In
+[LinesConcrete.lean](../tests/machine/LinesConcrete.lean) the changed code runs in the machine model of the
+proofs, on numbers that the contract allows. "Another result" says that its output is not the one of the
+unchanged code, so the theorem is false for the changed code. That does not show that the proof refuses it.
+`make machine-lines-concrete` repeats these runs. It fails if a change gives no other result.
 
 #### Shared correlation
 
@@ -546,10 +558,20 @@ The hypotheses, besides those of every theorem on this page:
 They can hold together: `Witness.lean` gives arrays for up to 2^20 rows that are up to 2^20 words apart,
 with 2^40 columns or 32 lanes, and a state right before each call.
 
-Of 18 planted changes of one instruction, a first run found 13. That run also counted a change as found
-if the executor only stopped there, which says less than a proof that fails. For five Lean gave up or
-gave no clear reason, so they are unknown: swaps of an addition and a subtraction in three functions, and
-one test for zero. The script for these changes is not in the repository yet.
+[lines.py](../tests/machine/lines.py) has 3 changes of one instruction for each function and machine, 18 in
+all. The run [above](#line-filters) found all 18, refused none, and the 6 runs without a change passed. A
+run before it, with other changes in 4 places, found 14 and refused none. For these 4 Lean gave up at its
+limit of heartbeats. They are **unknown**, not found:
+
+| Function | Machine | Offset | Change without a result | On concrete numbers |
+|---|---|---|---|---|
+| `as_if_corr_lanes` | x86-64 | `0x2118` | `add` to `sub` | another result |
+| `as_if_corr_cross` | AArch64 | `0x3bf0` | `fadd` to `fsub` | another result |
+| `as_if_corr_lanes` | AArch64 | `0x3d54` | `add` to `sub` | another result |
+| `as_if_corr_lanes` | AArch64 | `0x3d1c` | `cbz` to `cbnz` | another result |
+
+`as_if_corr_cross` has a loop over the sums for four rows at once and one for a single row. No change is
+inside of the first, and only the one on AArch64 at `0x3bf4` is inside of the second.
 
 The theorems are about these three functions in this image. They are not about the binary of pandas and
 not about the entry of the kernel that [the study](pandas-corr.md) measures. `as_if_corr_lanes` takes its
@@ -687,9 +709,9 @@ records the hashes and the commands. The image files have these bytes too.
 [lines.py](../tests/machine/lines.py) changes one instruction at a time and requires the theorem to
 fail. It has 8 changes for this function on each machine, and one run without a change.
 
-A run on 24 December 2026 found 6 of the 8 on each machine, and both runs without a change passed. The
-run also counted a change as found if the executor only stopped there, which says less than a proof that
-fails. For the other two Lean gave up at its limit of heartbeats. They are **unknown**, not found:
+A run on 24 December 2026 found 6 of the 8 on each machine, and both runs without a change passed. It
+refused none, which would be a stop of the executor at the change. For the other two Lean gave up
+at its limit of heartbeats. They are **unknown**, not found:
 
 | Machine | Offset | Change without a result |
 |---|---|---|

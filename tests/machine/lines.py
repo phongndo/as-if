@@ -14,12 +14,15 @@ one instruction becomes another one of the same length, and the theorem must fai
 The three modules between the image and the theorem are compiled again in a private directory, with
 links to the other built modules, as in bytes.py. A change counts as found only if the module read
 the new bytes and the theorem or a part of its proof is missing. If Lean gives up at a limit, the
-case is LIMIT, and this is unknown and not a defect found.
+case is LIMIT, and this is unknown and not a defect found. If the executor of AsIf/Machine/Sym.lean
+stops in the changed code and not in the unchanged one, the case is refused: no proof can get past
+such a place, so this is not a defect found either.
 
 These are chosen changes and not a sample. A failure shows that the proof needs the instruction. It
 does not show that the changed code is wrong.
 
-The status is 0 if all cases end as they must, 1 if one does not, and else 2 if one is unknown.
+The status is 0 if all cases end as they must, 1 if one does not, and else 2 if one is unknown or
+refused.
 """
 
 import argparse
@@ -57,11 +60,15 @@ CHANGES = {
             (0x1D9F, "7865", "7965", "js: jns"),
             (0x1DAA, "488b4910", "488b4908", "size1 in place of size2"),
             (0x1D94, "4883c3f8", "4883c3f0", "add rbx, -8: -16"),
+            (0x1DE6, "c4817b100cda", "c4817b100cd9", "a load from [r9+8*r11], not r10"),
+            (0x1E62, "4883c3f8", "4883c3f0", "add rbx, -8: -16"),
         ],
         "CorrelateGroup": [
             (0x15E0, "4d0f44d9", "4d0f45d9", "cmove: cmovne"),
             (0x1630, "c5fb114e38", "c5fb114e30", "a result goes to [rsi+48], not 56"),
             (0x1749, "c4412b585500", "c4412b585508", "a load from [r13+8], not r13"),
+            (0x17E0, "4983ec80", "4983ec90", "the next term is 112 bytes on, not 128"),
+            (0x18A6, "c4412b5c5500", "c4412b5c5508", "a load from [r13+8], not r13"),
         ],
         "UniformGroups": [
             (0x1000, "4883fa10", "4883fa11", "cmp rdx, 16: 17"),
@@ -72,6 +79,26 @@ CHANGES = {
             (0x1212, "66470f114c2690", "66470f114c26a0", "results go 16 bytes behind"),
             (0x1227, "66450f5cca", "66450f58ca", "subpd: addpd"),
             (0x1335, "4983ec80", "4983ec90", "the next row is 112 bytes on, not 128"),
+        ],
+        "CorrColumns": [
+            (0x1EE3, "7e42", "7c42", "jle: jl"),
+            (0x1EF9, "c5eb58d4", "c5eb5cd4", "vaddsd: vsubsd"),
+            (0x1F02, "c5fb111cc1", "c5fb111cc2", "the distance goes to rdx, not rcx"),
+        ],
+        "CorrCross": [
+            (0x2008, "0f8f46ffffff", "0f8d46ffffff", "jg: jge"),
+            (0x1FF5, "4c8d6004", "4c8d6005", "lea r12, [rax+4]: 5"),
+            (0x2034, "4983cd03", "4983cd02", "or r13, 3: 2"),
+        ],
+        "CorrLanes": [
+            (0x20E6, "4d01f9", "4d01f1", "add r9, r15: r14"),
+            (0x2104, "74dd", "75dd", "je: jne"),
+            (
+                0x2176,
+                "c4a163589cee00020000",
+                "c4a163589cee08020000",
+                "a load 8 bytes further on",
+            ),
         ],
     },
     "arm64": {
@@ -89,11 +116,15 @@ CHANGES = {
             (0x3A04, "2a04f837", "2a04f836", "tbnz: tbz"),
             (0x3A0C, "6b0840f9", "6b0440f9", "size1 in place of size2"),
             (0x39E8, "ad210091", "ad410091", "add x13, x13, #8: #16"),
+            (0x3A68, "e18540fc", "e10541fc", "x15 moves by 16, not 8"),
+            (0x3AE0, "ad210091", "ad410091", "add x13, x13, #8: #16"),
         ],
         "CorrelateGroup": [
             (0x34C4, "592b7c1e", "593b7c1e", "fadd d25, d26, d28: fsub"),
             (0x33D8, "4f019f9a", "4f119f9a", "csel for eq: ne"),
             (0x34AC, "7b70416d", "7b70426d", "a load from [x3+0x20], not 0x10"),
+            (0x3538, "765c406d", "765c416d", "a load from [x3+0x10], not x3"),
+            (0x35D4, "7b70416d", "7b70426d", "a load from [x3+0x20], not 0x10"),
         ],
         "UniformGroups": [
             (0x3DE4, "5f4000f1", "5f4400f1", "cmp x2, #16: #17"),
@@ -104,6 +135,21 @@ CHANGES = {
             (0x3F50, "31d6f34e", "31d6734e", "fsub v17.2d: fadd"),
             (0x3F68, "31c83cad", "31483dad", "results go 16 bytes behind"),
             (0x3FE0, "10020291", "10c20191", "the next row is 112 bytes on, not 128"),
+        ],
+        "CorrColumns": [
+            (0x3B60, "bf0400f1", "bf0800f1", "cmp x5, #1: #2"),
+            (0x3B84, "4228641e", "4238641e", "fadd d2, d2, d4: fsub"),
+            (0x3B94, "818400fc", "810401fc", "x4 moves by 16, not 8"),
+        ],
+        "CorrCross": [
+            (0x3C3C, "ccfbff54", "cafbff54", "b.gt: b.ge"),
+            (0x3C30, "0d110091", "0d150091", "add x13, x8, #4: #5"),
+            (0x3BF4, "618500fc", "610501fc", "x11 moves by 16, not 8"),
+        ],
+        "CorrLanes": [
+            (0x3D3C, "838040fd", "838440fd", "a load from [x4+0x108], not 0x100"),
+            (0x3DC0, "84200091", "84400091", "add x4, x4, #8: #16"),
+            (0x3D0C, "ad010f8b", "ad01098b", "add x13, x13, x15: x9"),
         ],
     },
 }
@@ -165,39 +211,60 @@ def run(arch, image, function, change, timeout):
     at, size = (change[0], len(change[1]) // 2) if change else (image.offset["text"], 1)
     look = f"{image.space}.text.piece {at} {size}"
     want = change[2] if change else f"{image.byte('text', at):02x}"
+    stops = []
     with tempfile.TemporaryDirectory() as work:
         build = machine.Build(work, rest, timeout)
         for m in again:
             source = machine.read(m)
             if m == image.module and change:
                 source = patch(image, change)
+            own = len(source.splitlines())
+            programs = machine.PROGRAMS.search(source)
+            if programs:
+                source += machine.STOPS
             if m == module:
                 source += machine.LOOK.replace("BYTE", look).replace("NAME", name)
             errors, said = build.lean(m, source)
             if errors and (m != module or machine.MISSING.search(errors[0]["data"])):
                 raise machine.Unknown(f"{m}: {machine.brief(errors[0]['data'])}")
+            for e in errors:
+                if e["pos"]["line"] > own:
+                    raise machine.Unknown(
+                        f"a line behind {m}: {machine.brief(e['data'])}"
+                    )
+            if programs:
+                stops += machine.stopped(errors, said)
+    if not change:
+        image.stops[function] = {*stops}
+    if function not in image.stops:
+        raise machine.Unknown("the unchanged case has not run")
+    stops = [s for s in stops if s not in image.stops[function]]
     lines = "\n".join(said).splitlines()
     seen = [int(s.split()[1]) for s in lines if s.startswith("byte ")]
     if seen != [int.from_bytes(bytes.fromhex(want), "little")]:
         raise machine.Unknown(f"the module read {seen} at {at:#x} and not {want}")
     if not any(s.startswith("looked at ") for s in lines):
         raise machine.Unknown(f"nothing is known about {name}")
+    lost = [s for s in lines if s.startswith("lost ")]
+    axioms = [s for s in said if s.startswith(f"'{name}' depends on axioms: ")]
+    # If the kernel refuses a theorem because a part of its proof is missing, Lean goes on with the
+    # theorem as an axiom.
+    used = (
+        axioms[0].partition("[")[2].strip("]\n").replace(",", " ").split()
+        if axioms
+        else []
+    )
+    holds = not lost and set(used) <= machine.AXIOMS
     if not errors:
-        lost = [s for s in lines if s.startswith("lost ")]
-        axioms = [s for s in said if s.startswith(f"'{name}' depends on axioms: ")]
-        used = (
-            axioms[0].partition("[")[2].strip("]\n").replace(",", " ").split()
-            if axioms
-            else []
-        )
-        if lost or not set(used) <= machine.AXIOMS:
+        if not holds:
             raise machine.Unknown(f"no error, but {lost} and the axioms {used}")
         return False, "proved"
+    machine.refuse(stops)
     own = failures(source, errors, name)
     for e in own:
         if machine.GIVEN_UP.search(e["data"]):
             raise machine.Limit(machine.place(module, source, e))
-    if not own or not any(s.startswith("lost ") for s in lines):
+    if not own or holds:
         raise machine.Unknown(f"an error, but {name} is there")
     return True, machine.place(module, source, own[0])
 
@@ -243,21 +310,26 @@ def main():
             if failed != bool(change):
                 word = "WRONG"
         except machine.Unknown as e:
-            word, seen = "LIMIT" if isinstance(e, machine.Limit) else "UNKNOWN", str(e)
+            kinds = {machine.Limit: "LIMIT", machine.Refused: "refused"}
+            word, seen = kinds.get(type(e), "UNKNOWN"), str(e)
         what = f"{change[0]:#x}, {change[3]}" if change else "no change"
         return word, f"{arch} {function}: {word}: {what}: {seen}"
 
     count = Counter()
+    # The unchanged cases first: they say where the executor stops without a change.
+    first = [case for case in todo if not case[3]]
     with ThreadPoolExecutor(args.jobs) as pool:
-        for word, line in pool.map(attempt, todo):
-            print(line, flush=True)
-            count[word] += 1
+        for part in (first, [case for case in todo if case[3]]):
+            for word, line in pool.map(attempt, part):
+                print(line, flush=True)
+                count[word] += 1
     unknown = count["UNKNOWN"] + count["LIMIT"]
     print(
         f"{count['found']} changes found, {count['passes']} controls pass, {count['WRONG']} do not "
-        f"end as they must, {unknown} are unknown, {count['LIMIT']} of them at a limit of Lean"
+        f"end as they must, {count['refused']} are refused, {unknown} are unknown, {count['LIMIT']} "
+        f"of them at a limit of Lean"
     )
-    return 1 if count["WRONG"] else 2 if unknown else 0
+    return 1 if count["WRONG"] else 2 if unknown or count["refused"] else 0
 
 
 class LoopImage(machine.Image):
@@ -267,6 +339,8 @@ class LoopImage(machine.Image):
         self.module, self.program, self.space = module, program, space
         self.source = machine.read(self.module)
         self.offset, self.size = {}, {}
+        # For each function the places where the executor stops without a change.
+        self.stops = {}
         for name, value in machine.re.findall(
             r"^def (\w+) : Nat := (0x[0-9a-f]+)$", self.source, machine.re.MULTILINE
         ):

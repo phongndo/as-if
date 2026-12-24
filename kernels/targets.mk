@@ -994,6 +994,12 @@ machine-bytes-ci: proof
 machine-lines:
 	python3 -B tests/machine/lines.py
 
+# For the changes at which Lean gives up there: the changed loop gives another result on concrete arrays.
+.PHONY: machine-lines-concrete
+check: machine-lines-concrete
+machine-lines-concrete: proof
+	lake env lean --run tests/machine/LinesConcrete.lean
+
 # The bytes in AsIf/X86/Image64.lean are what the compiler and the linker make of kernels/math64_image, and
 # what the loader maps. The Mach-O image needs the linker of Apple, so `image64-arm64` runs on a Mac only.
 .PHONY: image64-x86 image64-arm64
