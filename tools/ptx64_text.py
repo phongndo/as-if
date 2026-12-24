@@ -56,8 +56,10 @@ REST = [
     ".extern .func free ( .param .b64 free_param_0 ) ;",
 ]
 OTHER = "the Lean files are not those that `lean` writes"
+# A decimal number. With a 0 in front it would be octal (4.5.1): 010 is 8.
+N = rules.N
 TABLE = re.compile(
-    rb"^\.visible \.global \.align (\d+) \.b8 (\w+)\[(\d+)\] = \{([\d, ]*)\};\n",
+    rf"^\.visible \.global \.align ({N}) \.b8 (\w+)\[({N})\] = \{{({N}(?:, {N})*)\}};\n".encode(),
     re.MULTILINE,
 )
 FUNC = re.compile(
@@ -100,13 +102,13 @@ NOTE = """The text of the PTX functions as numbers{}. Written by
 def words(function, text):
     """Where a function has its arguments and results: (slot, widths) for each word, in order."""
     used = {}
-    access = r"(?:ld|st)\.param(?:\.v(\d))?\.b(\d+)\s[^;]*?\[(\w+)(?:\+(\d+))?\]"
+    access = rf"(?:ld|st)\.param(?:\.v(\d))?\.b(\d+)\s[^;]*?\[(\w+)(?:\+({N}))?\]"
     for count, bits, name, off in re.findall(access, text):
         for i in range(int(count or 1)):
             at = int(off or 0) + i * int(bits) // 8
             used.setdefault((name, at // 8), set()).add((at % 8, int(bits)))
     args, results = [], []
-    param = r"\.param (?:\.align \d+ )?\.b(\d+) (\w+?)(?:\[(\d+)\])?[,)\n]"
+    param = rf"\.param (?:\.align {N} )?\.b(\d+) (\w+?)(?:\[({N})\])?[,)\n]"
     for bits, name, size in re.findall(param, text[: text.index("{")]):
         out = name == "func_retval0"
         i = 0 if out else int(name.removeprefix(f"{function}_param_"))
@@ -363,6 +365,8 @@ def planted(modules, files):
             b", 18014398509481985;",
         ),
         ("a table", b"{0, 0, 0, 0, 0, 0, 240, 63,", b"{0, 0, 0, 0, 0, 0, 241, 63,"),
+        ("an octal number in a table", b"240, 63,", b"240, 063,"),
+        ("an octal size of a table", b"[64] = {", b"[064] = {"),
         ("the alignment of a table", b".global .align 8", b".global .align 4"),
         (
             "a declaration",

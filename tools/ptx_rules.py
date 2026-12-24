@@ -10,6 +10,9 @@ their declarations. A text that breaks such a rule is undefined or illegal PTX, 
 else, and the theorems would still be about it. So this check is trusted in the same way as the
 comparison of the text. It requires of each function:
 
+- numbers (4.5.1): they are decimal. With a 0 in front one would be octal;
+- names: each has one meaning in a function. Where an inner one hides an outer one, the texts of PTX
+  and Lean could be about different things;
 - registers (5.4.6): `%rdN`, `%SP` and `%SPL` are declared with `.b64`, `%rN` and `tmp` with `.b32`,
   `%pN` with `.pred`, each once, and N is less than the declared number. An inner pair of braces is
   a scope (9.7.14.1): it declares only `tmp`, the function does not, and each such `tmp` is new;
@@ -29,13 +32,16 @@ comparison of the text. It requires of each function:
 - calls (7.1): `st.param` for a call, the call and `ld.param` for its result stand in one block
   without a label, a branch or a guard, and nothing stands between the call and `ld.param`. The
   arguments and the result have the type, the size and the alignment that the called function
-  declares. 7.1 says that `st.param` must "immediately precede" the call "without any control flow
-  alteration". Clang writes loads, moves and `cvta` between them, and this check allows it;
-- branches (9.7.14.3): `bra.uni` has no guard, because the threads of a warp could differ in it;
+  declares, and the module declares or defines it before the call. 7.1 says that `st.param` must
+  "immediately precede" the call "without any control flow alteration". Clang writes loads, moves
+  and `cvta` between them, and this check allows it;
+- branches (9.7.14.3): `bra.uni` has no guard, because the threads of a warp could differ in it, and
+  every path ends with `ret`, `exit` or `trap`;
 - carry (9.7.2): an instruction that reads the carry follows the one that writes it, a sum for a carry
   and a difference for a borrow;
 - the module: `.version 6.3`, `.target sm_75` and `.address_size 64` without options, such as the
-  one that computes `.f64` in single precision, then only tables and functions, each name once.
+  one that computes `.f64` in single precision, then only tables and functions, each name once. A
+  table comes before the functions that use it.
 
 What a register holds is a dataflow over all paths of the text, also those that no input takes.
 There are two named exceptions. SELECTED: an `ld.param` that gets the address of a parameter from a
@@ -44,6 +50,7 @@ UNWRITTEN: registers that are read where some path has not written them.
 """
 
 import ast
+import copy
 import heapq
 import re
 from pathlib import Path
@@ -55,25 +62,27 @@ SELECTED = {"asif_m64_ln_term": 1}
 # the comment `implicit-def` there.
 UNWRITTEN = {"as_if_erfcxf": ["%r1392", "%r1393"], "as_if_j1f": ["%r939"]}
 
+# A decimal number. With a 0 in front it would be octal (4.5.1): 010 is 8.
+N = r"(?:0|[1-9]\d*)"
 TOKEN = re.compile(r'"[^"\n]*"|[%$\w]+|[^\s\w]')
 HEADER = re.compile(r"\.func\s*(?:\(([^()]*)\)\s*)?([\w$]+)\s*\(([^()]*)\)\s*([;{])")
 # What a module has outside of its functions: its first lines, tables, and a word before `.func`.
 START = re.compile(r"\s*\.version 6\.3\s+\.target sm_75\s+\.address_size 64\b")
 GLOBAL = re.compile(
-    r"\s*(?:\.visible\s+)?\.global\s+\.align\s+(\d+)\s+\.b8\s+([\w$]+)\[(\d+)\]"
-    r"\s*=\s*\{([\d,\s]*)\}\s*;"
+    rf"\s*(?:\.visible\s+)?\.global\s+\.align\s+({N})\s+\.b8\s+([\w$]+)\[({N})\]"
+    rf"\s*=\s*\{{(\s*{N}(?:\s*,\s*{N})*\s*)\}}\s*;"
 )
 LINKED = re.compile(r"\s*(?:\.(?:visible|weak|extern)\s*)?")
 # These are for tokens with a space between two of them.
 SCALAR = re.compile(r"\. param \. b(32|64) ([\w$]+)")
-ARRAY = re.compile(r"\. param \. align (\d+) \. b8 ([\w$]+) \[ (\d+) \]")
-REGISTERS = re.compile(r"\. reg \. (\w+) (%\w+) < (\d+) >")
+ARRAY = re.compile(rf"\. param \. align ({N}) \. b8 ([\w$]+) \[ ({N}) \]")
+REGISTERS = re.compile(rf"\. reg \. (\w+) (%\w+) < ({N}) >")
 REGISTER = re.compile(r"\. reg \. (\w+) (%?\w+)")
-DEPOT = re.compile(r"\. local \. align (\d+) \. b8 ([\w$]+) \[ (\d+) \]")
+DEPOT = re.compile(rf"\. local \. align ({N}) \. b8 ([\w$]+) \[ ({N}) \]")
 CALL = re.compile(
     r"call \. uni (?:\( ([\w$]+) \) , )?([\w$]+)(?: , \( (?:([\w$]+(?: , [\w$]+)*) )?\))?"
 )
-NUMBERED = re.compile(r"%(rd|r|p)(0|[1-9]\d*)")
+NUMBERED = re.compile(rf"%(rd|r|p)({N})")
 WIDTH = {"%rd": "b64", "%r": "b32", "%p": "pred"}
 SINGLE = {"%SP": "b64", "%SPL": "b64", "tmp": "b32"}
 ACCESS = re.compile(r"(ld|st)(?:\.(local|global\.nc|param))?(\.v2)?\.[bsu](32|64)")
@@ -148,9 +157,12 @@ def variable(words):
 
 
 class Function:
+    """`known` are the types of the functions that the module has up to this one, and `tables` is the
+    number of tables before it."""
+
     def __init__(self, name, result, params, line):
         self.name, self.result, self.params, self.line = name, result, params, line
-        self.tokens = []
+        self.tokens, self.known, self.tables = [], {}, 0
 
     def type(self):
         return self.result and self.result[1], [t for _, t in self.params]
@@ -177,12 +189,15 @@ def read(text):
             "the module does not start with the version, target and address size"
         )
     functions, others, tables, at, line, counted = [], [], [], m.end(), 1, 0
+    known = {}
     while m := HEADER.search(text, at):
         between(text, at, m.start(), tables)
         result = variable(TOKEN.findall(m[1])) if m[1] is not None else None
         params = [variable(TOKEN.findall(p)) for p in m[3].split(",") if p.strip()]
         line += text.count("\n", counted, m.end())
         f = Function(m[2], result, params, line)
+        known[f.name] = f.type()
+        f.known, f.tables = dict(known), len(tables)
         at = counted = m.end()
         if m[4] == ";":
             others.append(f)
@@ -213,7 +228,7 @@ def statements(tokens):
             words = []
         elif not words and t in "{}":
             yield line, [t]
-        elif len(words) == 1 and t == ":":
+        elif t == ":":
             yield line, [*words, t]
             words = []
         else:
@@ -240,13 +255,13 @@ def operand(words):
     name = text.removeprefix("! ")
     if NUMBERED.fullmatch(name) or name in SINGLE:
         return "register", name
-    if re.fullmatch(r"(?:- )?(?:0|[1-9]\d*)", text):
+    if re.fullmatch(rf"(?:- )?{N}", text):
         return "number", int(text.replace(" ", ""))
     if re.fullmatch(r"0d[0-9A-F]{16}|0f[0-9A-F]{8}", text):
         return "number", None
     if re.fullmatch(r"[A-Za-z_$][\w$]*", text):
         return "name", text
-    if m := re.fullmatch(r"\[ ([%\w$]+)(?: \+ (- )?(0|[1-9]\d*))? \]", text):
+    if m := re.fullmatch(rf"\[ ([%\w$]+)(?: \+ (- )?({N}))? \]", text):
         return "place", m[1], int(m[3] or 0) * (-1 if m[2] else 1)
     if words and words[0] == "{" and words[-1] == "}":
         return "pair", [operand(w) for w in split(words[1:-1])]
@@ -259,6 +274,12 @@ def registers(o):
     if o[0] == "pair":
         return [r for x in o[1] for r in registers(x)]
     return [o[1]] if o[0] == "register" or o[0] == "place" and o[1][0] == "%" else []
+
+
+def named(operands):
+    """The names among the operands, also in a pair."""
+    parts = [x for o in operands for x in (o[1] if o[0] == "pair" else [o])]
+    return [x[1] for x in parts if x[0] == "name"]
 
 
 class Block:
@@ -280,20 +301,33 @@ class Step:
 
 
 class Check:
-    """One function. `found` is what is wrong, `unset` the registers of UNWRITTEN."""
+    """One function, with the names of all functions. `found` is what is wrong, `unset` the registers
+    of UNWRITTEN."""
 
-    def __init__(self, f, types, tables):
-        self.f, self.types, self.tables = f, types, dict(tables)
+    def __init__(self, f, names, tables):
+        self.f, self.tables = f, dict(tables[: f.tables])
         self.found, self.steps, self.labels, self.unset = [], [], {}, set()
         self.count, self.depot, self.block, self.blocks = {}, None, None, 0
         self.params = {name: kind[:2] for name, kind in f.params}
         # the bytes and the alignment of each variable that has an address
         self.variables = self.tables | self.params
         self.taken, self.carry, self.selected, self.apart = None, None, 0, 0
+        self.meanings = dict.fromkeys(names, "a function")
+        for name, _ in tables:
+            self.mean(f.line, name, "a table")
+        for i, (name, _) in enumerate(f.params):
+            self.mean(f.line, name, f"parameter {i}")
+        if f.result:
+            self.mean(f.line, f.result[0], "the result")
 
     def wrong(self, line, text):
         if (line, text) not in self.found:
             self.found.append((line, text))
+
+    def mean(self, line, name, what):
+        """A name has one meaning in a function, also where an inner one could hide an outer one."""
+        if self.meanings.setdefault(name, what) != what:
+            self.wrong(line, f"{name} is {self.meanings[name]} and {what}")
 
     # What the text says, from its first to its last line.
 
@@ -309,13 +343,13 @@ class Check:
             if (name == "tmp") != bool(self.block):
                 where = "a block" if self.block else "the function"
                 self.wrong(line, f"{name} is declared for {where}")
+            self.mean(line, name, "a register")
             table[name] = n
         elif m := DEPOT.fullmatch(text):
             if self.depot or self.block:
-                self.wrong(line, "more than one variable in .local")
+                self.wrong(line, "a second variable in .local, or one in a block")
             self.depot = m[2]
-            if m[2] in self.variables:
-                self.wrong(line, f"{m[2]} is the name of two variables")
+            self.mean(line, m[2], "a variable in .local")
             self.variables[m[2]] = int(m[3]), alignment(m[1])
         elif words[1] == "param":
             name, kind = variable(words)
@@ -323,9 +357,8 @@ class Check:
                 self.wrong(line, "a .param variable outside of a call")
             elif name in self.block.types:
                 self.wrong(line, f"{name} is declared twice")
-            elif name in self.params or name in (self.f.result or ()):
-                self.wrong(line, f"{name} is the name of two variables")
             else:
+                self.mean(line, name, "a parameter of a call")
                 self.block.types[name] = kind
         elif text != '. pragma "nounroll"':
             raise Unknown(f"unknown declaration: {text}")
@@ -358,7 +391,7 @@ class Check:
         if reason:
             self.wrong(line, reason)
         if offset < 0 or offset + size > kind[0]:
-            self.wrong(line, f"an access behind the end of {name}")
+            self.wrong(line, f"an access outside of {name}")
         if offset % size or kind[1] % size:
             self.wrong(
                 line, f"an access of {size} bytes that {name} is not aligned for"
@@ -379,9 +412,9 @@ class Check:
             self.wrong(line, "a call with other parameters than its block declares")
         elif set(args) - block.stored:
             self.wrong(line, "a call with a parameter that has no value")
-        elif m[2] not in self.types:
-            self.wrong(line, f"a call of {m[2]}, which is not declared")
-        elif self.types[m[2]] != (
+        elif m[2] not in self.f.known:
+            self.wrong(line, f"a call of {m[2]}, which is not declared before")
+        elif self.f.known[m[2]] != (
             block.types[m[1]] if m[1] else None,
             [block.types[a] for a in args],
         ):
@@ -397,8 +430,8 @@ class Check:
         while words[i : i + 1] == ["."]:
             i += 2
         op, rest = "".join(words[:i]), words[i:]
-        if self.block and self.block.types and (guard or words[0] in ("bra", *ENDS)):
-            self.wrong(line, "a branch or a guard in the block of a call")
+        if self.block and (guard or words[0] in ("bra", *ENDS)):
+            self.wrong(line, "a branch or a guard in a block")
         if guard and ".uni" in op:
             self.wrong(line, f"a guard on {op}")
         # the carry flag, from one instruction to the next
@@ -412,7 +445,7 @@ class Check:
         elif words[0] == "bra":
             if op not in ("bra", "bra.uni"):
                 raise Unknown(f"unknown branch: {op}")
-            self.steps.append(Step(line, guard, op, ["".join(rest)]))
+            self.steps.append(Step(line, guard, op, [("label", "".join(rest))]))
             return
         operands = [operand(w) for w in split(rest)] if rest else []
         for o in operands:
@@ -420,15 +453,14 @@ class Check:
                 self.used(line, r)
             if o[0] == "place" and not -(2**31) <= o[2] < 2**31:
                 self.wrong(line, "an offset of more than 32 bits")
-        pairs = [operands[0]] if operands and words[0] != "st" else []
-        if any(len(set(rs)) < len(rs) for rs in map(registers, pairs)):
+        written = registers(operands[0]) if operands else []
+        if len(set(written)) < len(written):
             self.wrong(line, "a pair of equal registers is written")
-        if (
-            op == "mov.b64"
-            and operands[1][0] == "name"
-            and operands[1][1] in self.params
-        ):
-            self.taken = self.taken or line
+        for x in named(operands):
+            if op != "mov.b64" or operands != [("register", *written), ("name", x)]:
+                self.wrong(line, f"{op} of a name")
+            elif x in self.params:
+                self.taken = line
         step = Step(line, guard, op, [self.own(o) for o in operands])
         block = self.block if words[0] != "call" else None
         if step.name in ("ld", "st"):
@@ -451,11 +483,7 @@ class Check:
         """The operand with another name for the `tmp` of each block. A new block has a new one."""
         if o[0] == "pair":
             return "pair", [self.own(x) for x in o[1]]
-        if (
-            self.block
-            and o[0] in ("register", "place")
-            and o[1] in self.block.registers
-        ):
+        if self.block and o[1] in self.block.registers:
             return o[0], f"{o[1]}#{self.block.number}", *o[2:]
         return o
 
@@ -467,14 +495,16 @@ class Check:
                 self.blocks += 1
                 self.block = Block(self.blocks)
             elif words == ["}"]:
-                if self.block and self.block.types and not self.block.called:
+                assert self.block  # each brace of a body has its other one
+                if self.block.types and not self.block.called:
                     self.wrong(line, "a block with parameters and no call")
                 self.block = None
             elif words[1:] == [":"]:
                 if self.block:
-                    self.wrong(line, "a label in the block of a call")
+                    self.wrong(line, "a label in a block")
                 if words[0] in self.labels:
                     self.wrong(line, f"two labels {words[0]}")
+                self.mean(line, words[0], "a label")
                 self.labels[words[0]] = len(self.steps)
                 self.carry = None
             elif words[0] == ".":
@@ -487,7 +517,7 @@ class Check:
     def effect(self, step, env, say):
         """Change `env` by one step. `say` gets what is wrong with it."""
         op, name, xs = step.op, step.name, step.operands
-        if name == "bra" or not xs:
+        if not xs:
             return
         load = name == "ld"
 
@@ -518,8 +548,8 @@ class Check:
                 say(f"{op} of a name")
             if not load:
                 return
-        elif op == "mov.b64" and xs[1][0] == "name":
-            x = xs[1][1]
+        elif xs[-1][0] == "name":  # of a mov.b64
+            x = xs[-1][1]
             if x in self.variables:
                 out = frozenset([(TABLE if x in self.tables else LOCAL, x, 0)])
             else:
@@ -545,21 +575,18 @@ class Check:
             for i, x in enumerate(xs[1:], 1):
                 if i not in SUMS[op]:
                     plain(x, "is used as a number")
+                # the offset is not known if there is a product or another register
                 n = x[1] if x[0] == "number" and name != "mad" else None
-                if i in SUMS[op] and n is None:
+                if n is None:
                     pairs = [(a, b) for a in sums for b in tags(x)]
                     sums = frozenset(self.total(a, b, say) for a, b in pairs)
-                elif n is None:
-                    by = None
-                elif by is not None:
+                else:
                     by += n if i in SUMS[op] else -n
             out = {moved(t, by) for t in sums}
         elif op == "selp.b64":
             out = tags(xs[1]) | tags(xs[2])
         else:
             for x in xs[1:]:
-                if x[0] == "name":
-                    say(f"{op} of a name")
                 plain(x, "is used as a number")
         # a copy of a register that is not written is reported once, where it is read
         out = few(out) - UNSET or A_WORD
@@ -588,8 +615,6 @@ class Check:
             right = space(t) not in (LOCAL, TABLE)
         if not right:
             say(f"{op} through {SAID[space(t)]}")
-        elif where == "param" or not name:
-            return
         elif at is None:
             # in Lean nothing known lies around a variable in .local or a table
             if name in self.params:
@@ -604,10 +629,7 @@ class Check:
 
     def flow(self):
         steps, n = self.steps, len(self.steps)
-        starts = {0, *self.labels.values()}
-        starts |= {
-            i + 1 for i, s in enumerate(steps) if s.name == "bra" or s.op in ENDS
-        }
+        starts = set(self.labels.values())
 
         def walk(start, env, say):
             """From `start` to the end of the block. The blocks that can be next."""
@@ -616,10 +638,10 @@ class Check:
                 step = steps[i]
                 say(step, env)
                 if step.name == "bra":
-                    if step.operands[0] not in self.labels:
+                    if step.operands[0][1] not in self.labels:
                         self.wrong(step.line, "a branch to no label")
                         return []
-                    to = self.labels[step.operands[0]]
+                    to = self.labels[step.operands[0][1]]
                     return [to, i + 1] if step.guard else [to]
                 if step.op in ENDS and not step.guard:
                     return []
@@ -649,10 +671,9 @@ class Check:
                         heapq.heappush(todo, j)
 
         def last(step, env):
-            read = [step.guard] if step.guard else []
-            if step.name != "bra":
-                sources = step.operands if step.name == "st" else step.operands[1:]
-                read += [r for o in sources for r in registers(o)]
+            sources = step.operands if step.name == "st" else step.operands[1:]
+            read = [r for o in sources for r in registers(o)]
+            read += [step.guard] if step.guard else []
             self.unset |= {
                 r.split("#")[0] for r in read if NOTHING in env.get(r, UNSET)
             }
@@ -664,13 +685,11 @@ class Check:
     def run(self):
         try:
             self.text()
-            for name in self.params.keys() & self.tables:
-                self.wrong(self.f.line, f"{name} is the name of two variables")
             if self.taken and self.depot:
                 self.wrong(
                     self.taken, "the address of a parameter beside a variable in .local"
                 )
-            if self.steps and not self.found:
+            if not self.found:
                 self.flow()
         except Unknown as e:
             self.wrong(self.f.line, str(e))
@@ -697,7 +716,7 @@ def look(modules):
             found.append(f"the modules: {name} is defined twice")
     for functions, _, tables in parts:
         for f in functions:
-            c = Check(f, types, tables).run()
+            c = Check(f, types.keys(), tables).run()
             steps += c.steps
             apart += c.apart
             found += [f"{f.name}, line {line}: {text}" for line, text in c.found]
@@ -716,7 +735,7 @@ def look(modules):
 def without_cvta(modules):
     """How many `cvta` the modules have, and for how many the check sees a `mov` instead."""
     parts, count, seen_ = [read(m) for m in modules], 0, 0
-    types = {f.name: f.type() for part in parts for f in [*part[0], *part[1]]}
+    names = {f.name for part in parts for f in [*part[0], *part[1]]}
     for functions, _, tables in parts:
         for f in functions:
             for i, (t, line) in enumerate(f.tokens):
@@ -725,11 +744,11 @@ def without_cvta(modules):
                 end = next(
                     j for j in range(i, len(f.tokens)) if f.tokens[j][0][0] == "%"
                 )
-                other = Function(f.name, f.result, f.params, f.line)
+                other = copy.copy(f)
                 other.tokens = f.tokens[:i] + [(x, line) for x in ("mov", ".", "b64")]
                 other.tokens += f.tokens[end:]
                 count += 1
-                seen_ += bool(Check(other, types, tables).run().found)
+                seen_ += bool(Check(other, names, tables).run().found)
     return seen_, count
 
 
@@ -778,6 +797,8 @@ RIGHT = """
 	ld.b64 	%rd6, [%rd4];
 	cvta.to.local.u64 	%rd7, %rd4;
 	ld.local.b64 	%rd6, [%rd7];
+	add.s64 	%rd7, %rd6, %SPL;
+	st.local.b64 	[%rd7], %rd6;
 	{ .reg .b32 tmp; mov.b64 {tmp, %r1}, %rd6; }
 	mov.b64 	%rd8, T;
 	mad.lo.s64 	%rd8, %rd6, 8, %rd8;
@@ -816,6 +837,8 @@ REPORTS = r"(self\.wrong|say|found\.append)\(|raise Unknown\("
 A_CALL = "call.uni (retval0), g, (param0, param1);"
 A_RESULT = "ld.param.b64 \t%rd2, [retval0];"
 WRITTEN = "st.local.b64 \t[%rd5], %rd3;"
+A_TABLE = ".visible .global"
+LAST = ".weak .func (.param .b64 func_retval0) h("
 # What is wrong, what stands there instead of what, and what the check has to say, and nothing else.
 WRONG = [
     (
@@ -935,7 +958,7 @@ $L_2:
         "a load behind the end of a parameter",
         "[f_param_0]",
         "[f_param_0+8]",
-        "an access behind the end of f_param_0",
+        "an access outside of f_param_0",
     ),
     (
         "a parameter that is not declared",
@@ -965,13 +988,13 @@ $L_2:
         "a label between st.param and the call",
         A_CALL,
         "$L_2:\n\t" + A_CALL,
-        "a label in the block of a call",
+        "a label in a block",
     ),
     (
         "a guard for a call",
         A_CALL,
         "@%p1 " + A_CALL,
-        ["a branch or a guard in the block of a call", "a guard on call.uni"],
+        ["a branch or a guard in a block", "a guard on call.uni"],
     ),
     (
         "an argument without a value",
@@ -1157,19 +1180,22 @@ $L_2:
         "a variable in .local with the name of a table",
         "__local_depot1[16]",
         "T[16]",
-        "T is the name of two variables",
+        "T is a table and a variable in .local",
     ),
     (
         "a table with the name of a parameter",
         ".visible .global",
         ".global .align 8 .b8 h_param_0[8] = {1};\n.visible .global",
-        "h_param_0 is the name of two variables",
+        "h_param_0 is a table and parameter 0",
     ),
     (
         "a parameter of a call with the name of one of the function",
         ".param .b64 \tparam0;",
         ".param .b64 \tparam0;\n\t.param .b64 \tf_param_0;",
-        "f_param_0 is the name of two variables",
+        [
+            "f_param_0 is parameter 0 and a parameter of a call",
+            "a call with other parameters than its block declares",
+        ],
     ),
     (
         "a carry from two instructions before",
@@ -1319,7 +1345,7 @@ $L_2:
         "two variables in .local",
         ".reg .b64 \t%SP;",
         ".local .align 8 .b8 \tx[8];\n\t.reg .b64 \t%SP;",
-        "more than one variable in .local",
+        "a second variable in .local, or one in a block",
     ),
     (
         "a parameter of a call outside of a block",
@@ -1397,7 +1423,7 @@ $L_2:
         "a call of a function that is not declared",
         A_CALL,
         "call.uni (retval0), k, (param0, param1);",
-        "a call of k, which is not declared",
+        "a call of k, which is not declared before",
     ),
     (
         "a block for a call without the call",
@@ -1422,6 +1448,314 @@ $L_2:
         "%p1, %rd2, 0",
         "%p1, %rd2, T",
         "setp.eq.s64 of a name",
+    ),
+    (
+        "an octal number in a table",
+        "T[16] = {1,",
+        "T[16] = {010,",
+        "unknown text outside of a function: . visible . global . align 8 .",
+    ),
+    (
+        "an octal size of a table",
+        "T[16]",
+        "T[020]",
+        "unknown text outside of a function: . visible . global . align 8 .",
+    ),
+    (
+        "an octal alignment of a table",
+        ".align 8 .b8 T",
+        ".align 010 .b8 T",
+        "unknown text outside of a function: . visible . global . align 010 .",
+    ),
+    (
+        "an octal number of registers",
+        "%rd<9>",
+        "%rd<011>",
+        "unknown declaration: . reg . b64 %rd < 011 >",
+    ),
+    (
+        "an octal size in .local",
+        "__local_depot1[16]",
+        "__local_depot1[020]",
+        "unknown declaration: . local . align 8 . b8 __local_depot1 [ 020 ]",
+    ),
+    (
+        "an octal size of a parameter",
+        "g_param_1[16]",
+        "g_param_1[020]",
+        "unknown declaration: . param . align 8 . b8 g_param_1 [ 020 ]",
+    ),
+    (
+        "an octal offset",
+        "[%rd1+8];\n\tadd.cc",
+        "[%rd1+010];\n\tadd.cc",
+        "unknown operand: [ %rd1 + 010 ]",
+    ),
+    (
+        "a register with a 0 in front",
+        "%rd1, h_param_0",
+        "%rd01, h_param_0",
+        "unknown operand: %rd01",
+    ),
+    (
+        "a variable in .local with the name of an argument",
+        "__local_depot1[16]",
+        "param0[16]",
+        "param0 is a variable in .local and a parameter of a call",
+    ),
+    (
+        "a table with the name of an argument",
+        A_TABLE,
+        ".global .align 8 .b8 param1[8] = {1};\n" + A_TABLE,
+        "param1 is a table and a parameter of a call",
+    ),
+    (
+        "a variable in .local with the name of the called function",
+        "__local_depot1[16]",
+        "g[16]",
+        "g is a function and a variable in .local",
+    ),
+    (
+        "a table with the name of a function",
+        A_TABLE,
+        ".global .align 8 .b8 other[8] = {1};\n" + A_TABLE,
+        "other is a function and a table",
+    ),
+    (
+        "a table with the name of a register",
+        A_TABLE,
+        ".global .align 8 .b8 tmp[8] = {1};\n" + A_TABLE,
+        "tmp is a table and a register",
+    ),
+    (
+        "a label with the name of a table",
+        "$L_1:",
+        "T:\n$L_1:",
+        "T is a table and a label",
+    ),
+    (
+        "an argument with the name of the result",
+        ".param .b64 \tretval0;",
+        ".param .b64 \tretval0;\n\t.param .b64 \tfunc_retval0;",
+        [
+            "func_retval0 is the result and a parameter of a call",
+            "a call with other parameters than its block declares",
+        ],
+    ),
+    (
+        "two parameters with one name",
+        "g_param_1[16]",
+        "g_param_0[16]",
+        [
+            "g_param_0 is parameter 0 and parameter 1",
+            "the parameter g_param_1 is not declared",
+        ],
+    ),
+    (
+        "a call of a function that comes later",
+        LAST,
+        ".func k()\n{\n\t{ call.uni l; }\n\tret;\n}\n.func l()\n{\n\tret;\n}\n" + LAST,
+        "a call of l, which is not declared before",
+    ),
+    (
+        "a table that comes later",
+        LAST,
+        ".func k()\n{\n\t.reg .b64 %rd<2>;\n\tmov.b64 %rd1, U;\n\tret;\n}\n.global .align 8 .b8 U[8] = {1};\n"
+        + LAST,
+        "the address of U, which is not declared",
+    ),
+    (
+        "no operand behind a comma",
+        "%rd3, 0;",
+        "%rd3, ;",
+        "unknown operand: ",
+    ),
+    (
+        "a word behind a pair",
+        "{%rd2, %rd3}, [f_param_1]",
+        "{%rd2, %rd3} %rd4, [f_param_1]",
+        "unknown operand: { %rd2 , %rd3 } %rd4",
+    ),
+    (
+        "a word before a pair",
+        "{%rd2, %rd3}, [f_param_1]",
+        "%rd4 {%rd2, %rd3}, [f_param_1]",
+        "unknown operand: %rd4 { %rd2 , %rd3 }",
+    ),
+    (
+        "two predicates with another sign than |",
+        "%p1, %rd2, 0",
+        "%p1+%p0, %rd2, 0",
+        "unknown operand: %p1 + %p0",
+    ),
+    (
+        "a colon behind an operand",
+        "%rd8, T;",
+        "%rd8, T: ;",
+        "unknown operand: T :",
+    ),
+    (
+        "an address in a register that is not declared",
+        "[%rd1+8];\n\tadd.cc",
+        "[%rd6+8];\n\tadd.cc",
+        "the register %rd6 is not declared",
+    ),
+    (
+        "a load before a parameter",
+        "[g_param_1+8]",
+        "[g_param_1+-8]",
+        "an access outside of g_param_1",
+    ),
+    (
+        "an argument that is stored across two words",
+        "[param1+8], %rd3",
+        "[param1+4], %rd3",
+        "an access of 8 bytes that param1 is not aligned for",
+    ),
+    (
+        "a load of 8 bytes from an odd address in a parameter",
+        "[%rd1+8];\n\tadd.cc",
+        "[%rd1+1];\n\tadd.cc",
+        "an access of 8 bytes that h_param_0 is not aligned for",
+    ),
+    (
+        "an offset below -2^31",
+        "%rd2, [%rd1+8]",
+        "%rd2, [%rd1+-8589934592]",
+        "an offset of more than 32 bits",
+    ),
+    (
+        "a call without braces",
+        WRITTEN,
+        "call.uni other;\n\t" + WRITTEN,
+        "a call without its own block",
+    ),
+    (
+        "one variable for the argument and the result",
+        WRITTEN,
+        "{\n\t.param .b64 param0;\n\tst.param.b64 [param0], %rd3;\n\tcall.uni (param0), other, (param0);\n\t}\n\t"
+        + WRITTEN,
+        "a call with other parameters than its block declares",
+    ),
+    (
+        "a branch before a call",
+        A_CALL,
+        "bra.uni \t$L_1;\n\t" + A_CALL,
+        "a branch or a guard in a block",
+    ),
+    (
+        "an exit before a call",
+        A_CALL,
+        "exit;\n\t" + A_CALL,
+        "a branch or a guard in a block",
+    ),
+    (
+        "a load of an argument before the call",
+        A_CALL,
+        "ld.param.b64 \t%rd6, [param0];\n\t" + A_CALL,
+        "an access on the wrong side of the call",
+    ),
+    (
+        "a store to an argument that the block does not have",
+        "[param1+8], %rd3",
+        "[param2], %rd3",
+        "the parameter param2 is not declared",
+    ),
+    (
+        "a load of an input between a call and its result",
+        A_RESULT,
+        "ld.param.b64 \t%rd6, [f_param_0];\n\t" + A_RESULT,
+        "an instruction between a call and its ld.param",
+    ),
+    (
+        "an argument that is declared after the call",
+        A_RESULT,
+        A_RESULT + "\n\t.param .b64 \tparam2;",
+        "a .param variable outside of a call",
+    ),
+    (
+        "a carry from an instruction with a guard",
+        "add.cc.s64",
+        "@%p0 add.cc.s64",
+        "addc.cc.s64 does not follow an instruction with a carry",
+    ),
+    (
+        "a store without brackets",
+        "[%rd5], %rd3",
+        "%rd5, %rd3",
+        "unknown access: st . local . b64 %rd5 , %rd3",
+    ),
+    (
+        "a store into a table",
+        "ld.global.nc.b64 \t%rd2, [%rd8];",
+        "st.global.nc.b64 \t[%rd8], %rd2;",
+        "unknown access: st . global . nc . b64 [ %rd8 ] , %rd2",
+    ),
+    (
+        "the halves of an address in .local",
+        "{tmp, %r1}, %rd6",
+        "{tmp, %r1}, %SPL",
+        "an address in .local is used as a number without cvta",
+    ),
+    (
+        "the halves of a name",
+        "{tmp, %r1}, %rd6",
+        "{tmp, %r1}, T",
+        "mov.b64 of a name",
+    ),
+    (
+        "a mov.u64 of a name",
+        "mov.b64 \t%SPL, __local_depot1",
+        "mov.u64 \t%SPL, __local_depot1",
+        "mov.u64 of a name",
+    ),
+    (
+        "a name as an argument",
+        "[param0], %rd4",
+        "[param0], T",
+        "st.param.b64 of a name",
+    ),
+    (
+        "a sum with a name",
+        "%rd4, %SP, 8",
+        "%rd4, T, 8",
+        "add.u64 of a name",
+    ),
+    (
+        "st.param through a register",
+        "st.param.b64 \t[func_retval0], %rd1;",
+        "mov.b64 \t%rd2, g_param_0;\n\tst.param.b64 \t[%rd2], %rd1;",
+        "st.param.b64 through an address in .local",
+    ),
+    (
+        "ld.param through a register, behind the parameter",
+        "ld.param.b64 \t%rd1, [g_param_0]",
+        "mov.b64 \t%rd1, g_param_0;\n\tld.param.b64 \t%rd1, [%rd1+8]",
+        "ld.param.b64 through an address in .local",
+    ),
+    (
+        "ld.param of the start of a structure through a register",
+        "ld.param.b64 \t%rd1, [g_param_0]",
+        "mov.b64 \t%rd1, g_param_1;\n\tld.param.b64 \t%rd1, [%rd1]",
+        "ld.param.b64 through an address in .local",
+    ),
+    (
+        "a variable in .local in a block",
+        "add.s64 \t%rd1, %rd1, %rd2;",
+        "{ .local .align 8 .b8 \tx[8]; }\n\tadd.s64 \t%rd1, %rd1, %rd2;",
+        "a second variable in .local, or one in a block",
+    ),
+    (
+        "a function without instructions",
+        LAST,
+        ".func k()\n{\n}\n" + LAST,
+        "a path to the end of the text without ret",
+    ),
+    (
+        "a last ret with a guard",
+        "%rd5;\n\tret;",
+        "%rd5;\n\t@%p0 ret;",
+        "a path to the end of the text without ret",
     ),
 ]
 
@@ -1465,7 +1799,14 @@ def unseen(cases=WRONG):
             return module["seen"]() == len(cases)
         except SystemExit:
             return False
-        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        except (
+            AssertionError,
+            AttributeError,
+            IndexError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ):
             return False  # it goes on with a text that it cannot read
 
     if not passes():

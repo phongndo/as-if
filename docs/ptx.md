@@ -55,7 +55,7 @@ hypothesis, `Places`: some results of the Lean definitions are finite. It is not
 **Which text.** [Library/](../AsIf/GPU/PTX64/Library) holds each function of `library.ptx` and
 `memory.ptx` as one number, the bytes of its text, and the kernel of Lean reads the instructions from
 it. `python3 -B tools/ptx64_text.py check` puts both modules together again from the Lean files,
-compares every byte, and has to see 12 planted defects. It also refuses the listed kinds of
+compares every byte, and has to see 14 planted defects. It also refuses the listed kinds of
 [text that the semantics does not see](#what-the-semantics-does-not-see). `HasMath64 W` says that the module `W` on the
 GPU contains these 158 functions and 10 tables. It can contain more, such as the kernels that call
 them.
@@ -67,9 +67,10 @@ other ends:
 - **No room for a call.** A real thread has a limited memory for its calls, and PTX does not say how
   much. So in the model a thread may stop at every call. The theorems say what a function returns if the
   thread does not stop, and **nothing about how much `.local` memory is enough**. That a thread stops if its
-  memory is not enough is assumed. The CUDA C++ Programming Guide 12.6 says so in 3.2.13: the kernel call
-  fails with a stack overflow error or, without a debugger, with an unspecified launch error. A thread that
-  goes on with damaged memory is not covered.
+  memory is not enough is assumed. The CUDA C++ Programming Guide 12.6 supports this in 3.2.13, but does not
+  say it: the kernel call fails with a stack overflow error or, without a debugger, with an unspecified
+  launch error. It does not say that the thread stops before it uses damaged memory, and a thread that goes
+  on with such memory is not covered.
 - **`trap; exit;`**, which is what [memory.c](../kernels/ptx/math64/memory.c) makes of `abort`. Only a
   function with a slow path can end there, for example if `malloc` returned 0. It never returns a
   wrong result instead.
@@ -108,7 +109,7 @@ What has to be read, because nothing proves it:
 | [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions. [ptx_public.py](../tests/machine/ptx_public.py) has ten wrong spellings that the reader must refuse |
 | [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `ld.param.v2.b32` and `st.param.v2.b32`, which `sin`, `cos` and `tan` use, `rem` by 0, misaligned addresses, `exit` and `trap` |
 | [Machine.lean](../AsIf/GPU/PTX64/Machine.lean) | Calls, memory, the ends of a thread, `System` | Definitions; `System` is assumed |
-| [ptx64_text.py](../tools/ptx64_text.py), [ptx_rules.py](../tools/ptx_rules.py) | That the numbers in Lean are the tracked text, and that it has none of the faults that `ptx_rules.py` lists | 12 planted defects and 98 wrong texts |
+| [ptx64_text.py](../tools/ptx64_text.py), [ptx_rules.py](../tools/ptx_rules.py) | That the numbers in Lean are the tracked text, and that it has none of the faults that `ptx_rules.py` lists | 14 planted defects and 148 wrong texts |
 
 The reader takes only the spellings that it lists, and refuses a function with any other one. Until
 2026-12-24 it took five that mean something else in PTX or do not exist there: a decimal with a 0 in
@@ -150,22 +151,24 @@ names:
 - **Variables.** An access with a known offset stays in the variable that its address comes from. An address
   of a parameter only gets such offsets, nothing is stored through it, and its function has no variable in
   `.local`. For another offset the proof has to show it: in Lean, nothing known lies around the one variable.
+- **Numbers and names.** Integers are decimal. In PTX a 0 in front makes a number octal, also in a table. A
+  name has one meaning in a function, so that no variable hides another one.
 - **Parameters.** They are declared, and an access is within their size and alignment. Nothing writes an
   input or reads the result of its own function.
 - **Calls.** No label, branch or guard stands between the first `st.param` and the last `ld.param` of a
   call, and nothing between the call and `ld.param`. The arguments and the result have the type, the size and
-  the alignment of the called function.
+  the alignment of the called function, and the module has this function before the call.
 - **Registers.** Each is declared with its width, and its number is below the declared count. An inner block
   declares only `tmp`, a new one each time. The two registers of a pair that is written are different. A
   carry goes only from one instruction to the next.
-- **Branches.** `bra.uni` has no guard.
+- **Branches.** `bra.uni` has no guard, and every path ends with `ret`, `exit` or `trap`.
 - **The module.** It is for `sm_75` with addresses of 64 bits and without options, and has only functions and
   tables, each name once.
 
 This holds for the 158 functions with 7,538 instructions and 524 calls that the theorems are about, and also
 for the binary32 module, with one exception: the `ld.param` of `asif_m64_ln_term` above. The check has to
-refuse 98 wrong texts, each for its own reason, and to accept a right one. It takes away each of the 62
-places in the rules that report a fault, one at a time, and one of the 98 has to notice it. It also has to see
+refuse 148 wrong texts, each for its own reason, and to accept a right one. It takes away each of the 60
+places in the rules that report a fault, one at a time, and one of the 148 has to notice it. It also has to see
 a `mov` in the place of each `cvta` of the tracked text, one at a time: 86 in the binary64 modules and 96 in
 the binary32 module. The list of rules comes from reading the manual next to the semantics and from two
 reviews, so a kind of fault that nobody thought of can be missing.
