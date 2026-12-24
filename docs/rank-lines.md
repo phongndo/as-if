@@ -8,9 +8,10 @@
 SciPy's `median_filter` and its other rank filters can use SciPy's own 1-D filter for windows along one axis of an image and return the same bytes.
 Programs that separate tones from clicks or remove stripes from tomograms then run 3 to 10 times as fast in one thread. The change is Python only.
 
-**The gain shrinks with threads.** SciPy's 1-D filter keeps Python's global lock, and the old filter for images releases it. So with this change the speed of a process does not
-grow with its threads. In a screen, which is not archived, eight threads with an image each together gained only a small part of what one thread gained. With enough threads the
-old filter would be ahead. Several processes are not affected. To release the lock around the loop in `_rank_filter_1d.cpp` is a separate change in C++ for SciPy.
+**With many threads it is slower than SciPy today.** SciPy's 1-D filter keeps Python's global lock, and the old filter for images releases it. So with this change the speed of a process does not
+grow with its threads. In exploratory runs on 16 cores, which are not archived, eight threads with an image each still gained, but much less than one. With about as many threads as cores the old filter was
+ahead for windows of 21 and 31, and for 21 already with fewer. Programs that give each thread a block of an image are the ones that lose. Several processes are not affected.
+To release the lock around the loop in `_rank_filter_1d.cpp` is a separate change in C++, and a proposal to SciPy should contain it.
 
 ## Results
 
@@ -47,7 +48,8 @@ We found no proposal for this second step.
 
 ## The same bytes
 
-Both filters order the values as doubles, or as `float32` for that type. A rank of a window is then one certain value, and equal
+Both filters order the values as doubles, or as `float32` for that type, with the usual handling of subnormal numbers. If a library has told the processor to treat
+them as zero, the two filters can differ. A rank of a window is then one certain value, and equal
 values have equal bits, with two exceptions:
 
 - **NaN** has no place in the order, so the result depends on the algorithm.
@@ -79,7 +81,7 @@ is shorter than the window ([PR 26697](https://github.com/scipy/scipy/pull/26697
 
 ## Limits
 
-- **Losses.** An array with a NaN or a negative zero is copied and read for nothing, which costs up to 2.4% at 1,000 elements. For smaller inputs and windows two
+- **Losses.** Many threads, [as above](#windows-along-one-axis-in-scipy). An array with a NaN or a negative zero is copied and read for nothing, which costs up to 2.4% at 1,000 elements. For smaller inputs and windows two
   comparisons of sizes remain.
 - Windows of 9 to 19 elements would gain on large images too. They keep the old filter, because one limit cannot serve them and
   short lines.

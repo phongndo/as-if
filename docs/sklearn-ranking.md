@@ -80,7 +80,8 @@ A wrong rank in half precision hides well, because the average of a row and the 
 Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.
 
 These are samples. **What is proved**, in [BlockRanking.lean](../AsIf/Optimizations/BlockRanking.lean) from the same audit: the ranks for all ties, and for blocks of any size that every row gets what the old loop gives it (`precision_blocks`, `loss_blocks`, `dcg_blocks`).
-It takes as given that `np.sum` of a row and `np.add.reduceat` of the row with a zero in front add up alike, that `x / 1 = x` and that `d - 0 = d` for the first discount. Types and their conversions, warnings, weights and the choice between the loop and the blocks are not in it.
+That is a model of the ranks, gains and sums, written by reading `ranking.patch` and the old loops. No machine code and no Python is verified.
+It takes as given that `np.argsort` sorts, that `np.sum` of a row and `np.add.reduceat` of the row with a zero in front add up alike, that `x / 1 = x` and that `d - 0 = d` for the first discount. Types and their conversions, warnings, weights and the choice between the loop and the blocks are not in it.
 
 ## What else there is
 

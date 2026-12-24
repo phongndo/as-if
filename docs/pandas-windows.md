@@ -63,6 +63,8 @@ The compiled loops get the same bounds as before, so every word of the result is
 - `same_aggregates`: no window leaves its group, so every function of the rows in a window gives the same.
 - `untested_ends_differ` and `memory_matters`: without the test for an end below zero the bounds differ, and cutting the end would not repair it.
 
+What is proved is a model, written by reading the Python of `grouped_windows.py` and pandas 3.1.2. No machine code and no Python is verified, and whole calls are compared with pandas on samples only.
+
 Not proved: that pandas raises for windows of 2^63 rows or more, users' indexers, the test that times rise or fall, what is kept between columns, the compiled loops over the windows, that `np.minimum.reduceat` gives the smallest end of each group, and that NumPy and pandas do what the definitions in the file say.
 
 ## Tests
