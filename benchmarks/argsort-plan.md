@@ -267,6 +267,11 @@ On 2026-12-23, before any official part, a screen on Arm showed that `argsort.pa
 `longdouble` is `double`. One condition was removed from the patch. The build script wrote the same four libraries as before,
 byte for byte, so all exploratory numbers above hold for the changed patch.
 
+Later that day, also before any official part, a check of another study's driver showed that its workers moved their own heap. They read the
+scheduler's counters as text before and after each block, and the memory for that depends on how many digits the numbers have. In processes with the
+same calls a longer text moved a result of 128 KiB by 16 bytes. The worker here did the same. It now opens the file once
+and reads it into a small object, which moved nothing in that check. Seeds, cells, limits and decisions stay as they were.
+
 ## Excluded
 
 - Other processors and compilers, and more than one thread. The [page](../docs/stable-argsort.md#on-arm-a-screen) has a screen on Arm that decides nothing.

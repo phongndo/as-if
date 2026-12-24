@@ -11,7 +11,6 @@ import hashlib
 import os
 import sys
 import time
-from pathlib import Path
 
 import numpy as np
 
@@ -322,8 +321,10 @@ def words(x):
     return repr(x).encode()
 
 
-def waited():
-    return int(Path("/proc/thread-self/schedstat").read_text().split()[1])
+def waited(counters):
+    """The time that this thread waited for the CPU. Reading the file as text would take memory
+    from the heap by the length of its numbers, and later results could lie elsewhere in one arm."""
+    return int(os.pread(counters, 128, 0).split()[1])
 
 
 def main():
@@ -331,6 +332,7 @@ def main():
     # and not for the CPU.
     os.sched_setscheduler(0, os.SCHED_BATCH, os.sched_param(0))
     made = None
+    counters = os.open("/proc/thread-self/schedstat", os.O_RDONLY)
     print(np._core._multiarray_umath.__file__, flush=True)
     for line in sys.stdin:
         name, how, seed, repeats = line.split()
@@ -341,13 +343,13 @@ def main():
             )
             made = name, how, seed
         again = range(int(repeats))
-        wait, busy = waited(), time.process_time_ns()
+        wait, busy = waited(counters), time.process_time_ns()
         begin = time.monotonic_ns()
         for _ in again:
             x = None  # else two results take turns in memory, and only one of them is new
             x = call()
         elapsed = time.monotonic_ns() - begin
-        wait, busy = waited() - wait, time.process_time_ns() - busy
+        wait, busy = waited(counters) - wait, time.process_time_ns() - busy
         if how == "polars":  # works in a thread of its own, for which this one waits
             wait = max(elapsed - busy, 0)
         print(elapsed, wait, hashlib.sha256(words(x)).hexdigest(), flush=True)
