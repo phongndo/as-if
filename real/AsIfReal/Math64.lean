@@ -1,3 +1,4 @@
+import AsIfReal.Math64.Acos
 import AsIfReal.Math64.Acosh
 import AsIfReal.Math64.ArcCore
 import AsIfReal.Math64.ArcResult
