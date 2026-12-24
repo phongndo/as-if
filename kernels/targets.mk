@@ -988,6 +988,21 @@ ptx64-text: | build
 ptx64-record:
 	python3 -B tests/cross/ptx64_record.py
 
+# The Lean data of the binary64 PTX is the text of the tracked modules, its semantics gives the words that a
+# GPU gave, each public function has its theorem, and a changed statement makes its theorem fail.
+.PHONY: ptx64-lean machine-ptx
+check: ptx64-lean machine-ptx
+ptx64-lean: proof
+	python3 -B tools/ptx64_text.py check
+	mkdir -p build/ptx-forms
+	python3 -B tests/isa/ptx_forms.py make build/ptx-forms
+	lake env lean -DwarningAsError=true --run tests/isa/PtxForms.lean build/ptx-forms/forms.list build/ptx-forms/expected.bin
+	python3 -B tests/isa/ptx_forms_record.py build/ptx-forms
+	python3 -B tests/machine/ptx_public.py
+
+machine-ptx: proof
+	python3 -B tests/machine/ptx.py
+
 .PHONY: test-discover
 check: test-discover
 test-discover: tools/discover.py benchmarks/test_discover.py

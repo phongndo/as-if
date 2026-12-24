@@ -1,0 +1,227 @@
+{
+ "script": "73d814b2aa6b931eceba947252c7c9ea7fe4eb2a61949685f9039410e6105143",
+ "run": [
+  {
+   "device": "Tesla T4",
+   "arch": "sm_75",
+   "driver": "Tesla T4, 7.5, 580.82.07",
+   "ptxas": "Build cuda_13.0.r13.0/compiler.36424714_0",
+   "python": "3.13.18",
+   "ptx": "79061ebdb600ce3530ec5737ab2da3853a908655f40ad872a1e801e9a752443b",
+   "expected": "66364e53e919cc7fd2b289cdea50f6b87d5fde072632bb59b2c2e1646b5257ba"
+  },
+  {
+   "seconds": 4.7,
+   "warnings": "",
+   "cubin": "0829e328d7bbec7c1097a062b5c0ac43a3d65bc02a138ec3d37a129d7d49d025"
+  },
+  {
+   "tests": 384,
+   "rows": 349551,
+   "wrong_tests": 0,
+   "done": true
+  }
+ ],
+ "planted": [
+  {
+   "device": "Tesla T4",
+   "arch": "sm_75",
+   "driver": "Tesla T4, 7.5, 580.82.07",
+   "ptxas": "Build cuda_13.0.r13.0/compiler.36424714_0",
+   "python": "3.13.18",
+   "ptx": "79061ebdb600ce3530ec5737ab2da3853a908655f40ad872a1e801e9a752443b",
+   "expected": "538f66388ac0cde74eeaf99c9d528dff7791a070de0762f97541baab49afa3ce"
+  },
+  {
+   "seconds": 3.6,
+   "warnings": "",
+   "cubin": "0829e328d7bbec7c1097a062b5c0ac43a3d65bc02a138ec3d37a129d7d49d025"
+  },
+  {
+   "test": "form0",
+   "what": "abs.f32 <0>, <1>",
+   "wrong": 1,
+   "of": 48,
+   "first": [
+    {
+     "in": [
+      "efc2fbff36faf275",
+      "0",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "36faf275",
+     "lean": "36faf274"
+    }
+   ]
+  },
+  {
+   "test": "form40",
+   "what": "copysign.f32 <0>, <1>, <2>",
+   "wrong": 1,
+   "of": 2304,
+   "first": [
+    {
+     "in": [
+      "efc2fbff36faf275",
+      "efc2fbff36faf275",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "36faf275",
+     "lean": "36faf274"
+    }
+   ]
+  },
+  {
+   "test": "form80",
+   "what": "fma.rn.f64 <0>, <1>, <2>, 0d3FF0000000000000",
+   "wrong": 1,
+   "of": 4356,
+   "first": [
+    {
+     "in": [
+      "65a39cc0a2f7df05",
+      "65a39cc0a2f7df05",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "7ff0000000000000",
+     "lean": "7ff0000000000001"
+    }
+   ]
+  },
+  {
+   "test": "form120",
+   "what": "mov.b64 <0>, {<1>, <2>}",
+   "wrong": 1,
+   "of": 1600,
+   "first": [
+    {
+     "in": [
+      "ead67cf33a922b54",
+      "ead67cf33a922b54",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "3a922b543a922b54",
+     "lean": "3a922b543a922b55"
+    }
+   ]
+  },
+  {
+   "test": "form160",
+   "what": "or.b32 <0>, <1>, -2147483648",
+   "wrong": 1,
+   "of": 43,
+   "first": [
+    {
+     "in": [
+      "ead67cf33a922b54",
+      "0",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "ba922b54",
+     "lean": "ba922b55"
+    }
+   ]
+  },
+  {
+   "test": "form200",
+   "what": "selp.f32 <0>, <1>, 0fA1800000, <2>",
+   "wrong": 1,
+   "of": 102,
+   "first": [
+    {
+     "in": [
+      "efc2fbff36faf275",
+      "1",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "36faf275",
+     "lean": "36faf274"
+    }
+   ]
+  },
+  {
+   "test": "form240",
+   "what": "setp.geu.f32 <0>, <1>, <2>",
+   "wrong": 1,
+   "of": 2304,
+   "first": [
+    {
+     "in": [
+      "efc2fbff36faf275",
+      "efc2fbff36faf275",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "1",
+     "lean": "0"
+    }
+   ]
+  },
+  {
+   "test": "form280",
+   "what": "setp.leu.f64 <0>, <1>, 0d3FF0000000000000",
+   "wrong": 1,
+   "of": 66,
+   "first": [
+    {
+     "in": [
+      "65a39cc0a2f7df05",
+      "0",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "0",
+     "lean": "1"
+    }
+   ]
+  },
+  {
+   "test": "form320",
+   "what": "setp.ne.b64 <0>, <1>, 8",
+   "wrong": 1,
+   "of": 41,
+   "first": [
+    {
+     "in": [
+      "e846402f00",
+      "0",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "1",
+     "lean": "0"
+    }
+   ]
+  },
+  {
+   "test": "form360",
+   "what": "sub.s32 <0>, 128, <1>",
+   "wrong": 1,
+   "of": 43,
+   "first": [
+    {
+     "in": [
+      "ead67cf33a922b54",
+      "0",
+      "0"
+     ],
+     "word": 0,
+     "gpu": "c56dd52c",
+     "lean": "c56dd52d"
+    }
+   ]
+  },
+  {
+   "tests": 384,
+   "rows": 349551,
+   "wrong_tests": 10,
+   "done": true
+  }
+ ]
+}

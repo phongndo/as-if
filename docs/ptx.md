@@ -7,9 +7,10 @@
 
 The C headers of the 38 [functions beyond 2³² inputs](math64-lean.md) and of the 100 functions of the
 [math core](math-core-cr.md) are compiled to PTX, the documented instruction set of NVIDIA GPUs. The
-text is tracked, and this page says what ran on a real device from exactly this text.
+text is tracked. This page says what ran on a real device from exactly this text, and what the
+[theorems about the text](#the-theorems) say.
 
-**This is a test, not a proof.** NVIDIA's `ptxas` turns PTX into the code of one GPU generation. That
+**The runs are a test, not a proof.** NVIDIA's `ptxas` turns PTX into the code of one GPU generation. That
 code has no public specification, so nothing here is a claim about it beyond the inputs that ran. The
 binary32 runs cover every input of a function. The binary64 runs are samples.
 
@@ -31,6 +32,80 @@ changed. Three things are decided in [library.c](../kernels/ptx/math64/library.c
 `check` then plants an `fma.rm` for an `fma.rn` and the last bit of a constant in memory, and fails if
 the comparison does not see them. `python3 -B tools/ptx64.py forms` lists the instruction forms: 219
 in the binary64 module of 7,507 instructions, and 148 in the binary32 module of 67,462.
+
+## The theorems
+
+A theorem about a function of the binary64 module says that its **text** computes the function of the
+[Lean definition](math64-lean.md). Clang's PTX back end is then not trusted for that function. The
+form is `Fn₀` or `Fn` in [Fn.lean](../AsIf/GPU/PTX64/Fn.lean). The binary32 module has no such
+theorems.
+
+**Which functions.** [Public.lean](../AsIf/GPU/PTX64/Math64/Public.lean) has the final theorems, and a
+list of the public functions that have none. It does not build if a function is in neither, if a
+theorem has the contract of a called function as a hypothesis, or if a function in the list could have
+its theorem already. `python3 -B tests/machine/ptx_public.py` prints both lists and has to see 11
+planted errors. The [claim register](claim-register.md) says which functions are done.
+
+**To real numbers.** [PTX64.lean](../real/AsIfReal/PTX64.lean) joins these theorems with the proof
+that the Lean definitions are correctly rounded. Its specifications are those of the
+[compiled functions for the two CPUs](machine-code.md). In `Public.lean` some functions have one more
+hypothesis, `Places`: some results of the Lean definitions are finite. It is not about the PTX, and
+[Places.lean](../real/AsIfReal/Machine/Places.lean) proves it from the error bounds. So no theorem in
+`PTX64.lean` has it.
+
+**Which text.** [Library/](../AsIf/GPU/PTX64/Library) holds each function of `library.ptx` and
+`memory.ptx` as one number, the bytes of its text, and the kernel of Lean reads the instructions from
+it. `python3 -B tools/ptx64_text.py check` puts both modules together again from the Lean files,
+compares every byte, and has to see 12 planted defects. `HasMath64 W` says that the module `W` on the
+GPU contains these 158 functions and 10 tables. It can contain more, such as the kernels that call
+them.
+
+**What is said.** From every state in which the function can start, every execution comes to its
+`ret` with the word of the Lean definition. If that is a NaN, the result is some NaN. There are two
+other ends:
+
+- **No room for a call.** PTX does not say how many calls fit into the memory of a thread, so a
+  thread may stop at a call.
+- **`trap; exit;`**, which is what [memory.c](../kernels/ptx/math64/memory.c) makes of `abort`. Only a
+  function with a slow path can end there, for example if `malloc` returned 0. It never returns a
+  wrong result instead.
+
+**What is assumed.** `Fn₀` assumes nothing about the system. `Fn` assumes `System W`, in
+[Machine.lean](../AsIf/GPU/PTX64/Machine.lean), about the two system calls that the text uses:
+
+- `malloc` returns 0, or the address of a new block with any contents. The block does not overlap
+  what the thread can already read. Its address is a multiple of 8; the CUDA Programming Guide
+  promises 16.
+- `free` gets 0 or such a block, and takes the block away.
+- Both return, and change nothing else that the thread can read (`External`).
+
+There is no `calloc` on the GPU. That `asif_ptx_calloc` returns a block of zeros, or 0, is
+[proved](../AsIf/GPU/PTX64/Math64/Memory.lean) from its text.
+
+**The assumptions can be met.** `fn_runs` in [Example.lean](../AsIf/GPU/PTX64/Example.lean) gives a
+start for each function of the library and all arguments of its contract, in a module and with a system
+that satisfy all assumptions at once. Its `malloc` can return a real block (`malloc_free_runs`). So no
+theorem holds for an empty reason.
+
+**Alignment.** `ld.b64` and `st.b64` need an address that is a multiple of 8, and a proof has to show
+it at each of them. No public function takes a pointer, so no theorem about one has a condition on
+alignment.
+
+**NaNs.** PTX leaves the bits of most NaN results open, and the proofs allow all of them. In 15
+functions a later instruction reads the bits of an `abs.f64` or `neg.f64`
+(`loose_functions` in Example.lean). They are right for every NaN there.
+
+What has to be read, because nothing proves it:
+
+| File | Contents | Evidence |
+|---|---|---|
+| [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions |
+| [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `rem` by 0, misaligned addresses, `exit` and `trap` |
+| [Machine.lean](../AsIf/GPU/PTX64/Machine.lean) | Calls, memory, the ends of a thread, `System` | Definitions; `System` is assumed |
+
+**What is outside.** The theorems end at the PTX. `ptxas`, the code of the GPU (SASS), the linker, the
+driver and the chip are not in them, and neither are other threads: these must not write the memory
+that the function reads. For all of this there are only the runs below.
 
 ## The runs
 
@@ -112,8 +187,9 @@ text sees both.
 
 ## Limits
 
-- Between the PTX and the result are `ptxas`, the driver and the chip. A run shows that they agree
-  with the CPU on the inputs above, for the versions in the record. Another version needs another run.
+- Between the PTX and the result are `ptxas`, the driver and the chip. No theorem covers them. A run
+  shows that they agree with the CPU on the inputs above, for the versions in the record. Another
+  version needs another run.
 - If a binary32 digest were wrong, the test would not name the input.
 - `cuobjdump` lists `.FTZ` and directed roundings in the native code that the PTX does not have. In the
   `sm_75` listing all of them were traced. `ptxas` writes out each of the 84 `rcp.rn.f32` with one
@@ -129,10 +205,16 @@ text sees both.
 ```sh
 python3 -B tools/ptx64.py check
 python3 -B tests/cross/ptx64_record.py
+python3 -B tools/ptx64_text.py check
+python3 -B tests/isa/ptx_forms_record.py
+python3 -B tests/machine/ptx_public.py
+make proof-real
 ```
 
 The first needs only Clang. The second compares the record with the tracked files, and then checks that
-it rejects corrupted copies. A run on a new device needs a checkout of CORE-MATH and a VM:
+it rejects corrupted copies. The other four are about the theorems: the text in Lean is the tracked
+text, the meaning of the instructions agrees with the record of the T4, the public functions have their
+theorems, and these build, up to the real numbers. A run on a new device needs a checkout of CORE-MATH and a VM:
 
 ```sh
 python3 -B tests/cross/ptx64_lists.py WORK CORE_MATH --blocks 4096 --core-blocks 1024

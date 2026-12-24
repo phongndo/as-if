@@ -40,6 +40,9 @@ whose argument registers hold values with `pre`. The caller must meet `Ready`:
 - the program begins at a multiple of 4096 and ends at most at 2^47;
 - the return address is below 2^47, and on AArch64 a multiple of 4.
 
+The bounds on addresses are conditions of the theorems and no claim about a processor or a
+system. For a program or a return address outside of them the theorems say nothing.
+
 Then the execution reaches, without a fault and after finitely many steps, a
 state with `Ab`, or the return of the function. At the return:
 
@@ -117,7 +120,10 @@ proof: only its definition, the examples beside it and a reader guard it.
   theorem says nothing.
 - Two faults are not in the model: a jump on x86-64 to an address that is not canonical,
   and a program counter on AArch64 that is no multiple of 4. The two addresses in
-  `Ready` exclude them.
+  `Ready` exclude them for the program and for the return. For the addresses of
+  `calloc`, `free` and `abort` in the slots `Library` does not ask it yet, so this is
+  one more assumption: the processor can go to these three addresses.
+- The contract on AArch64 does not say that `x18` is kept, which macOS reserves.
 - The memory below the stack pointer may keep values of the function.
 
 ## Results

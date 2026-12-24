@@ -1062,6 +1062,8 @@ import AsIf.X86.HypotCRBlock
 import AsIf.GPU.Launch
 import AsIf.GPU.AMDHypot
 import AsIf.GPU.PTX
+import AsIf.GPU.PTX64.Example
+import AsIf.GPU.PTX64.Math64.Public
 import AsIf.AArch64.HypotBlock
 import AsIf.RISCV.HypotBlock
 import AsIf.TPU.MXU
