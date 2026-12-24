@@ -33,6 +33,17 @@ of more than 2^62 rows, for a column of times of another length than the table, 
 The compiled loops get the same bounds as before, so every word of the result is the same. In pandas this would be a change of two methods, `GroupByIndexer.get_window_bounds` and
 `RollingGroupBy._validate_datetimelike_monotonic`, without new Cython.
 
+## What is proved
+
+[GroupWindows.lean](../AsIf/Optimizations/GroupWindows.lean), from an independent audit, compares the bounds of the new function with those that pandas computes group by group, in int64 arithmetic:
+
+- `new_eq_old`: windows of a number of rows with each `closed`, centered or not, `expanding` and `ewm`, for any sizes of the groups with at most 2^62 rows in all.
+- `time_windows`: windows of a time, for all int64 times, also where pandas' arithmetic wraps and it reads outside of its array. There both run the same function, and the theorem does not say that two runs of it agree.
+- `same_aggregates`: no window leaves its group, so every function of the rows in a window gives the same.
+- `untested_ends_differ` and `memory_matters`: without the test for an end below zero the bounds differ, and cutting the end would not repair it.
+
+Not proved: that pandas raises for windows of 2^63 rows or more, users' indexers, the test that times rise or fall, what is kept between columns, the compiled loops over the windows, and that NumPy and pandas do what the definitions in the file say.
+
 ## Tests
 
 `tests/pandas_windows.py` runs random calls with pandas as installed and with the new functions in one process, and compares everything a caller can see: bytes of the values, types, codes and levels of the index, names, columns, `attrs`,
@@ -40,7 +51,7 @@ flags, warnings with their lines, and exceptions with their text and cause. The 
 equal labels, windows of rows and times, `min_periods`, `center`, `closed`, `on`, time zones and units, missing and falling times, times 300 years apart, users' indexers, and 24 ways to end the call. One of these asks the same indexer twice, with
 another `min_periods`. `--defects` plants 28 errors, one at a time, and each must be found.
 
-These are samples, not a proof for all inputs. An independent audit found four calls that an earlier form of this test had missed. Times 300 years apart and a window of type `int8` gave other answers. A huge centered window and too few times gave an error of another type.
+These are samples. The [proof](#what-is-proved) covers the bounds for all inputs, but not the Python and Cython text. An independent audit found four calls that an earlier form of this test had missed. Times 300 years apart and a window of type `int8` gave other answers. A huge centered window and too few times gave an error of another type.
 All four are repaired and in the test now.
 
 **pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks. We keep what pandas returns.

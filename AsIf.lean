@@ -1305,6 +1305,7 @@ import AsIf.Optimizations.LogTail
 import AsIf.Optimizations.ExactReduce
 import AsIf.Optimizations.SharedCorr
 import AsIf.Optimizations.SharedCorrWords
+import AsIf.Optimizations.GroupWindows
 import AsIf.Optimizations.LinRec
 import AsIf.Optimizations.AccumulateLanes
 import AsIf.Optimizations.LineBatch
