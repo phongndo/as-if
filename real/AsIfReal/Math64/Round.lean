@@ -305,7 +305,7 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
     linarith
   have hv := real64_normal pos (by omega)
   unfold asif_m64_to_fix
-  extract_lets u b m s v
+  extract_lets u b m s t v
   have bn : b.toNat = hi.toNat/2^52 := by
     simp only [b, u, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   have mn : m.toNat = 2^52 + hi.toNat % 2^52 := by
@@ -353,14 +353,21 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
   have r : |real64 lo * 2^k| ≤ 2^1023 := fits.trans (by
     have : (2:ℝ)^63 ≤ 2^1023 := pow_le_pow_right₀ (by norm_num) (by norm_num)
     linarith)
-  have near : |((d2i64 s).toInt : ℝ) - real64 lo * 2^k| < 1 := by
+  -- So the test before the conversion changes nothing.
+  have whole {x : W64} (fx : Float64.finite x) (h : |real64 x| < 2^63) :
+      cond (dlt (dabs x) 0x43e0000000000000#64) (d2i64 x) 0#64 = d2i64 x := by
+    obtain ⟨fp, ep⟩ := real64_power (w := 0x43e0000000000000#64) (b := 1086) (by decide)
+      (by norm_num) (by norm_num)
+    rw [(dlt_iff (finite_dabs.mpr fx) fp).mpr (by rw [real64_dabs, ep]; norm_num at h ⊢; exact h),
+      Bool.cond_true]
+  have near : t = d2i64 s ∧ |((d2i64 s).toInt : ℝ) - real64 lo * 2^k| < 1 := by
     by_cases n : (2:ℝ)^(-1022:ℤ) ≤ |real64 lo * 2^k| ∨ 0 ≤ k
-    · obtain ⟨-, e⟩ := dmul_pow fl fc hc r n
+    · obtain ⟨fs, e⟩ := dmul_pow fl fc hc r n
       have e : real64 s = real64 lo * 2^k := e
       rw [← e]
-      exact (d2i64_real (by rw [e]; linarith)).1
+      exact ⟨whole fs (by rw [e]; linarith), (d2i64_real (by rw [e]; linarith)).1⟩
     · rw [not_or, not_le] at n
-      obtain ⟨-, e⟩ := dmul_pow_error fl fc hc r
+      obtain ⟨fs, e⟩ := dmul_pow_error fl fc hc r
       have e : |real64 s - real64 lo * 2^k| ≤ tiny := e
       have t : tiny ≤ 1/4 := by
         unfold tiny
@@ -380,9 +387,13 @@ theorem to_fix_real {hi lo : W64} (fh : Float64.finite hi) (fl : Float64.finite 
         rw [← Int.cast_abs] at z
         have : |(d2i64 s).toInt| < 1 := by exact_mod_cast z
         exact Int.abs_lt_one_iff.mp this
+      refine ⟨whole fs (by linarith), ?_⟩
       rw [z, Int.cast_zero, zero_sub, abs_neg]
       linarith
-  have vn : (v.toNat : ℤ) = m.toNat * 2^61 + (d2i64 s).toInt := sum_toNat m1 m2
+  obtain ⟨same, near⟩ := near
+  have vn : (v.toNat : ℤ) = m.toNat * 2^61 + (d2i64 s).toInt := by
+    simp only [v, same]
+    exact sum_toNat m1 m2
   have tl := (d2i64 s).toInt_lt
   have tg := (d2i64 s).le_toInt
   change 2^112 ≤ v.toNat ∧ v.toNat < 2^115 ∧ -1036 ≤ (BitVec.setWidth 32 b - 0x470#32).toInt ∧

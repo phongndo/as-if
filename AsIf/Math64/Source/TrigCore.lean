@@ -140,10 +140,11 @@ def ASIF_M64_SINE : List (List W64) := [[0x0000000000000000#64, 0x00000000000000
   [0x3fefffd8858e8a92#64, 0x3c8359c71883bcf7#64], [0x3ff0000000000000#64, 0x0000000000000000#64]]
 
 def asif_m64_sine_core (x : W64) (y : W64) (j : W) : Sdd :=
-  let sh : W64 := (get (get ASIF_M64_SINE j) 0#32)
-  let sl : W64 := (get (get ASIF_M64_SINE j) 1#32)
-  let ch : W64 := (get (get ASIF_M64_SINE (256#32 - j)) 0#32)
-  let cl : W64 := (get (get ASIF_M64_SINE (256#32 - j)) 1#32)
+  let i : W := (cond (BitVec.ult 256#32 j) 256#32 j)
+  let sh : W64 := (get (get ASIF_M64_SINE i) 0#32)
+  let sl : W64 := (get (get ASIF_M64_SINE i) 1#32)
+  let ch : W64 := (get (get ASIF_M64_SINE (256#32 - i)) 0#32)
+  let cl : W64 := (get (get ASIF_M64_SINE (256#32 - i)) 1#32)
   let q : W64 := (dmul x x)
   let a : W64 := (dmul q (dfma q (dfma q (dneg 0x3f56c16c16c16c17#64) 0x3fa5555555555555#64) (dneg 0x3fe0000000000000#64)))
   let b : W64 := (dmul q (dfma q (dfma q (dneg 0x3f2a01a01a01a01a#64) 0x3f81111111111111#64) (dneg 0x3fc5555555555555#64)))

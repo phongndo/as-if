@@ -138,7 +138,8 @@ theorem near_spec {c : W64} (lo : 0x3e40000000000000 ≤ u.toNat) (hi : u.toNat 
           (1022#32 - BitVec.setWidth 32 (u >>> 52)))
         ((asif_m64_mid c).m >>> 10) ((-10#32) - (asif_m64_mid c).e) with
       | none => none
-      | some side => some (c + BitVec.setWidth 64 side) := rfl
+      | some side => some (c + BitVec.setWidth 64 side) := by
+    rw [← SineRound.mid_mask hc]; rfl
   simp only [form]
   generalize BitVec.setWidth 32 (u >>> 52) = e at *
   generalize (u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64 = m at *

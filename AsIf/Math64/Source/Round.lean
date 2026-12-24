@@ -18,7 +18,8 @@ def asif_m64_to_fix (hi : W64) (lo : W64) : Sfix :=
   let b : W64 := (u >>> 52)
   let m : W64 := ((u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64)
   let s : W64 := (dmul lo ((0x86f#64 - b) <<< 52))
-  let v : W128 := (((BitVec.setWidth 128 m) <<< 61) + (BitVec.signExtend 128 (d2i64 s)))
+  let t : W64 := (cond (dlt (dabs s) 0x43e0000000000000#64) (d2i64 s) 0#64)
+  let v : W128 := (((BitVec.setWidth 128 m) <<< 61) + (BitVec.signExtend 128 t))
   (Sfix.mk v ((BitVec.setWidth 32 b) - 0x470#32))
 
 def asif_m64_halves (v : W128) (e : W) : W64 :=

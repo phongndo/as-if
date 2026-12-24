@@ -112,6 +112,8 @@ def body (fuel : ℕ) (b a left sign : W) : Option W :=
   (asif_m64_atan2_slow fuel (f2d b) (f2d a) left
     (d2f (dmul (asif_m64_atan2_fast (f2d b) (f2d a) left) 0x3feffffffffffff0#64))).map (· ||| sign)
 
+-- Lean must not evaluate the guess to see whether the exact step starts.
+attribute [local irreducible] asif_m64_atan2_slow in
 theorem function_eq (fuel : ℕ) (y x : W) : as_if_atan2f_cr fuel y x =
     cond (decide (y.toNat % 2^31 = 0 ∨ 0x7f800000 ≤ y.toNat % 2^31) ||
         decide (x.toNat % 2^31 = 0 ∨ 0x7f800000 ≤ x.toNat % 2^31))

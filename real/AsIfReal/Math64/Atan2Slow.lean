@@ -46,9 +46,14 @@ def middle (c : W) : W64 :=
   2#64 * BitVec.setWidth 64 ((c &&& 0x7fffff#32) ||| 0x800000#32) + 1#64
 def places (c : W) : W := 151#32 - (c >>> 23)
 
-theorem slow_eq (fuel : ℕ) (b a : W64) (left c : W) : asif_m64_atan2_slow fuel b a left c =
+theorem slow_eq (fuel : ℕ) (b a : W64) (left : W) {c : W} (hc : c.toNat ≤ 0x40490fda) :
+    asif_m64_atan2_slow fuel b a left c =
     (asif_m64_atan2_above fuel (significand b) (top b a - exponent b) (significand a)
       (top b a - exponent a) left (middle c) (places c)).map (c + ·) := by
+  have low : BitVec.ule 0x40490fdb#32 c = false :=
+    decide_eq_false (by rw [show (0x40490fdb#32).toNat = 0x40490fdb from rfl]; omega)
+  unfold asif_m64_atan2_slow
+  rw [low, Bool.cond_false]
   change (match asif_m64_atan2_above fuel (significand b) (top b a - exponent b) (significand a)
     (top b a - exponent a) left (middle c) (places c) with
     | none => none
@@ -185,10 +190,10 @@ theorem slow_spec {b a : W64} {N E M F : ℕ} (hb : Float24 b N E) (ha : Float24
       exact sides.1 lt
     · rw [ite_eq_right (not_lt.mpr gt.le), BitVec.add_zero]
       exact sides.2.1 gt
-  · rw [slow_eq, Option.map_eq_some_iff] at h
+  · rw [slow_eq _ _ _ _ hi, Option.map_eq_some_iff] at h
     obtain ⟨t, ht, rfl⟩ := h
     rw [correct ht]
-  · rw [slow_eq, ends fuel h]
+  · rw [slow_eq _ _ _ _ hi, ends fuel h]
     rfl
 
 end AsIfReal.Math64.Atan2

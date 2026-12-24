@@ -55,8 +55,10 @@ static inline double asif_m64_atan2_fast(double b, double a, uint32_t left) {
     return ASIF_M64_ATAN2_BASE[5 * (2 * steep + left) + i] + asif_m64_atan_series(t);
 }
 
-/* The code of the same angle in binary32, which is c or c + 1. */
+/* The code of the same angle in binary32, which is c or c + 1. Only a wrong c is above pi, and the
+ * exact step could run for years with it. */
 static inline uint32_t asif_m64_atan2_slow(double b, double a, uint32_t left, uint32_t c) {
+    if (c >= 0x40490fdb) return c;
     uint64_t v = asif_m64_d2u(b);
     uint64_t u = asif_m64_d2u(a);
     uint32_t i = (uint32_t)(v >> 52);

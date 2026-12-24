@@ -51,7 +51,7 @@ def asif_m64_trig_near (fuel : Nat) (cosine : W) (u : W64) (c : W64) : Option (W
   let e : W := (BitVec.setWidth 32 (u >>> 52))
   let m : W64 := ((u &&& 0xfffffffffffff#64) ||| 0x10000000000000#64)
   let z : Spoint := (asif_m64_mid c)
-  match (asif_m64_trig_above fuel cosine m (cond (BitVec.ult 1022#32 e) (e - 1022#32) 0#32) (cond (BitVec.ult 1022#32 e) 0#32 (1022#32 - e)) (z.m >>> 10) ((-10#32) - z.e)) with
+  match (asif_m64_trig_above fuel cosine m (cond (BitVec.ult 1022#32 e) (e - 1022#32) 0#32) (cond (BitVec.ult 1022#32 e) 0#32 (1022#32 - e)) (z.m >>> 10) (((-10#32) - z.e) &&& 0x7ff#32)) with
   | none => none
   | some side =>
     some (c + (BitVec.setWidth 64 side))

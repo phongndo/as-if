@@ -324,6 +324,21 @@ theorem sine_round (h : Close p V) (lo : 1/2^65 ≤ V) (hi : V ≤ 1) :
 
 /-! The end of the four functions. -/
 
+/-- The number of bits after the point fits in 11 bits, so the mask of the program changes nothing. -/
+theorem mid_mask {c : W64} (hc : c.toNat < 0x3ff0000000000000) :
+    ((-10#32) - (asif_m64_mid c).e) &&& 2047#32 = (-10#32) - (asif_m64_mid c).e := by
+  obtain ⟨z, hz, -, eq, -⟩ := mid_spec (c := c) (by omega)
+  obtain ⟨-, low, -, -⟩ := mid_real (c := c) (by omega)
+  generalize asif_m64_mid c = p at *
+  have count : ((((-10#32) - p.e).toNat : ℕ) : ℤ) = -10 - p.e.toInt := by
+    have := BitVec.toInt_eq_toNat_cond p.e
+    rw [BitVec.toNat_sub, show (-10#32 : W).toNat = 2^32 - 10 from by decide]
+    have := p.e.isLt
+    split at * <;> omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, show (2047#32).toNat = 2^11-1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.mod_eq_of_lt (by omega)]
+
 /-- The midpoint after `c`, as the arguments `z.m >> 10` and `-10 - z.e` of the exact step. The
 shift loses nothing. -/
 theorem mid_args {c : W64} (hc : c.toNat < 0x3ff0000000000000) :

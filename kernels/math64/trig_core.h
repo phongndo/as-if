@@ -270,16 +270,18 @@ static const double ASIF_M64_SINE[257][2] = {
 
 /* sin(pi j/512 + x + y) as hi + lo with a relative error below 2^-66, for j <= 256,
  * |x| <= 0.003068 and |y| <= 2^-51 |x|. The angle lies in the first quarter turn, and x >= 2^-64
- * for j = 0. Here |lo| < 2^-15 * hi.
+ * for j = 0. Here |lo| < 2^-15 * hi. A larger j, which a caller can get from another rounding mode,
+ * counts as 256.
  *
  * With S and C for the sine and cosine of pi j/512 the result is
  *   S + C x + (C - S x) y + S (cos(x) - 1) + C (sin(x) - x).
  * The sum of S and C x is exact but for the last bits of the constants. */
 static inline asif_m64_dd asif_m64_sine_core(double x, double y, uint32_t j) {
-    double sh = ASIF_M64_SINE[j][0];
-    double sl = ASIF_M64_SINE[j][1];
-    double ch = ASIF_M64_SINE[256 - j][0];
-    double cl = ASIF_M64_SINE[256 - j][1];
+    uint32_t i = j > 256 ? 256 : j;
+    double sh = ASIF_M64_SINE[i][0];
+    double sl = ASIF_M64_SINE[i][1];
+    double ch = ASIF_M64_SINE[256 - i][0];
+    double cl = ASIF_M64_SINE[256 - i][1];
     double q = x * x;
     /* cos(x) - 1 and (sin(x) - x)/x */
     double a = q * fma(q, fma(q, -0x1.6c16c16c16c17p-10, 0x1.5555555555555p-5), -0.5);

@@ -16,13 +16,14 @@ typedef struct asif_m64_fix {
 } asif_m64_fix;
 
 /* hi + lo with an error below 2^e, for finite hi >= 2^-900 and |lo| <= 2^-51 * hi. The integer has
- * 113 to 115 bits. */
+ * 113 to 115 bits, for all words hi and lo. If lo is too large, it does not count. */
 static inline asif_m64_fix asif_m64_to_fix(double hi, double lo) {
     uint64_t u = asif_m64_d2u(hi);
     uint64_t b = u >> 52;
     uint64_t m = (u & 0xfffffffffffff) | 0x10000000000000;
     double s = lo * asif_m64_u2d((2159 - b) << 52);
-    unsigned __int128 v = ((unsigned __int128)m << 61) + (unsigned __int128)(int64_t)s;
+    int64_t t = fabs(s) < 0x1p63 ? (int64_t)s : 0;
+    unsigned __int128 v = ((unsigned __int128)m << 61) + (unsigned __int128)t;
     return (asif_m64_fix){v, (int)b - 1136};
 }
 

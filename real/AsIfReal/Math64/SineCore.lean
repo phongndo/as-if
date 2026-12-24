@@ -418,7 +418,7 @@ theorem core_spec {j : W} (hj : j.toNat ≤ 256) (fx : finite x) (fy : finite y)
   have er : r = asif_m64_sine_core x y j := rfl
   clear_value r R
   unfold asif_m64_sine_core at er
-  simp only [SineTable.get_hi, SineTable.get_lo, SineTable.other hj] at er
+  simp only [SineTable.clamp hj, SineTable.get_hi, SineTable.get_lo, SineTable.other hj] at er
   generalize SineTable.hi j.toNat = sh at *
   generalize SineTable.lo j.toNat = sl at *
   generalize SineTable.hi (256 - j.toNat) = ch at *

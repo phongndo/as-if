@@ -22,6 +22,15 @@ static inline uint32_t asif_m64_parity32(uint32_t u) {
     return 2 - (m >> s & 1);
 }
 
+/* The positive finite number with the code u as the code of a binary64 number. Integers do this,
+ * because a conversion gives 0 for a small number if the processor flushes subnormal numbers. */
+static inline uint64_t asif_m64_widen32(uint32_t u) {
+    uint64_t v = (uint64_t)u;
+    if (v >= 0x800000) return (v << 29) + 0x3800000000000000;
+    uint64_t z = (uint64_t)__builtin_clzll(v);
+    return ((936 - z) << 52) + (v << (z - 11));
+}
+
 /* e^t for |t| <= 104 with a relative error below 2^-44. */
 static inline double asif_m64_exp_near(double t) {
     /* 128/ln(2) and ln(2)/128 */
@@ -51,8 +60,7 @@ static inline float as_if_powf_cr(float x, float y) {
     }
     /* x < 0 and y is not an integer. */
     if (ux != ax && p == 0) return (x - x) / (x - x);
-    double a = (double)asif_m64_u2f(ax);
-    asif_m64_dd l = asif_m64_ln(asif_m64_normalize(asif_m64_d2u(a)));
+    asif_m64_dd l = asif_m64_ln(asif_m64_normalize(asif_m64_widen32(ax)));
     double t = (double)y * l.hi;
     if (t > 89.0) return asif_m64_u2f(sign | 0x7f800000);
     if (t < -104.0) return asif_m64_u2f(sign);

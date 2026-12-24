@@ -73,6 +73,9 @@ def asif_m64_powf_tie (x : Sbinary) (minus : W) (y : Sbinary) (z : Sbinary) : W 
 def asif_m64_powf_near (fuel : Nat) (c : W) (ux : W) (uy : W) : Option (W) :=
   let x : Sbinary := (asif_m64_split32 ux)
   let y : Sbinary := (asif_m64_split32 (uy &&& 0x7fffffff#32))
+  cond (BitVec.slt 40#32 y.e)
+      (some c)
+    <|
   let p : Sbinary := (asif_m64_split32 c)
   let z : Sbinary := (Sbinary.mk ((2#64 * p.m) + 1#64) (p.e - 1#32))
   let minus : W := (uy >>> 31)

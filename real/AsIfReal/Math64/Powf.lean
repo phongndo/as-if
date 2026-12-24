@@ -81,6 +81,7 @@ theorem core_spec {a y : W} (sign : W) (a0 : 0 < a.toNat) (a1 : a.toNat < 0x7f80
   obtain ⟨hi, lo⟩ := borders
   have v := rpow_def_of_pos p (real y)
   unfold AsIf.Math64.Powf.core
+  rw [widen32_eq a0 a1]
   dsimp only at ft et ⊢
   have ab := abs_mul (log (real a)) (real y)
   generalize dmul (f2d y) (asif_m64_ln (asif_m64_normalize (f2d a))).hi = t at *

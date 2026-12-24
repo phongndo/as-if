@@ -25,6 +25,14 @@ def asif_m64_parity32 (u : W) : W :=
     <|
   (2#32 - ((m >>> s.toNat) &&& 1#32))
 
+def asif_m64_widen32 (u : W) : W64 :=
+  let v : W64 := (BitVec.setWidth 64 u)
+  cond (BitVec.ule 0x800000#64 v)
+      (((v <<< 29) + 0x3800000000000000#64))
+    <|
+  let z : W64 := (BitVec.signExtend 64 (clzll v))
+  (((936#64 - z) <<< 52) + (v <<< (z - 11#64).toNat))
+
 def asif_m64_exp_near (t : W64) : W64 :=
   let k : W64 := (drint (dmul t 0x40671547652b82fe#64))
   let r : W64 := (dfma k (dneg 0x3f762e42fefa39ef#64) t)
@@ -55,8 +63,7 @@ def as_if_powf_cr (fuel : Nat) (x : W) (y : W) : Option (W) :=
   cond ((ux != ax) && (p == 0#32))
       (some (fdiv (fsub x x) (fsub x x)))
     <|
-  let a : W64 := (f2d ax)
-  let l : Sdd := (asif_m64_ln (asif_m64_normalize a))
+  let l : Sdd := (asif_m64_ln (asif_m64_normalize (asif_m64_widen32 ax)))
   let t : W64 := (dmul (f2d y) l.hi)
   cond (dlt 0x4056400000000000#64 t)
       (some (sign ||| 0x7f800000#32))

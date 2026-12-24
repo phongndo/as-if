@@ -286,6 +286,8 @@ theorem near_spec {c ux uy : W} (hc : c.toNat < 0x7f800000) (x0 : 0 < ux.toNat)
   rw [← zc] at side
   unfold asif_m64_powf_near
   dsimp only
+  simp only [show BitVec.slt 40#32 (asif_m64_split32 (uy &&& 0x7fffffff#32)).e = false from
+    decide_eq_false (by rw [show (40#32).toInt = 40 from rfl]; omega), Bool.cond_false]
   have tie := tie_iff (minus := uy >>> 31) xz xm xl xh yz ym yl yh
     (z := ⟨2#64 * (asif_m64_split32 c).m + 1#64, (asif_m64_split32 c).e - 1#32⟩)
     (by rw [zm]; omega) (by rw [zm]; omega) (by rw [ze]; omega) (by rw [ze]; omega)

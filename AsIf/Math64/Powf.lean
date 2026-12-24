@@ -83,6 +83,108 @@ theorem parity_spec {u : W} (h0 : 0 < u.toNat) (h : u.toNat < 0x7f800000) :
   · rw [BitVec.eq_of_toNat_eq (y := 1#32) bit]
     exact .inr (.inl ⟨rfl, rfl, rfl⟩)
 
+/-! The number `|x|` in binary64. -/
+
+/-- A code of binary64 is `f2d` of a word if it has the same value. -/
+theorem f2d_of_value {u : W} {w : W64} (h : u.toNat < 0x7f800000) (hw : w.toNat < Widen.D.inf)
+    (v : value Widen.D.n w.toNat = value F.n u.toNat * 2^925) : f2d u = w := by
+  have small : u.toNat % F.sign = u.toNat := Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))
+  have pos : ¬ F.sign ≤ u.toNat := Nat.not_le.mpr (Nat.lt_trans h (by decide))
+  have fin : finite u := by
+    unfold finite
+    rw [small]
+    exact h
+  have e : val u = value F.n u.toNat := by
+    unfold val EFT.signedVal
+    dsimp only
+    rw [ite_eq_right pos, small]
+  have n : Fused.negative ((value F.n u.toNat : Int) * ((2^925 : Nat) : Int)) false = false := by
+    rw [Widen.negative_scale _ (Nat.two_pow_pos 925)]
+    unfold Fused.negative
+    simp
+  apply BitVec.eq_of_toNat_eq
+  rw [Widen.f2d_store fin, decide_eq_false pos, e, Float64.stored, n, Int.natAbs_mul,
+    Int.natAbs_natCast, Int.natAbs_natCast, ← v, ← Nat.one_mul (value Widen.D.n w.toNat),
+    round_exact Widen.D (by decide) (Nat.le_of_lt hw)]
+  rfl
+
+set_option exponentiation.threshold 1000 in
+/-- **`asif_m64_widen32` is the conversion to binary64** for every positive finite number. -/
+theorem widen32_eq {u : W} (h0 : 0 < u.toNat) (h : u.toNat < 0x7f800000) :
+    asif_m64_widen32 u = f2d u := by
+  have hv : (BitVec.setWidth 64 u).toNat = u.toNat := by rw [BitVec.toNat_setWidth]; omega
+  have inf : Widen.D.inf = 0x7ff0000000000000 := rfl
+  have split (r a b : Nat) : r * 2^(a+b) = r * 2^a * 2^b := by rw [Nat.pow_add, Nat.mul_assoc]
+  unfold asif_m64_widen32
+  dsimp only
+  rw [BitVec.ule, hv, show (0x800000#64).toNat = 2^23 from rfl]
+  generalize BitVec.setWidth 64 u = v at *
+  symm
+  by_cases c : 2^23 ≤ u.toNat
+  · rw [decide_eq_true c, Bool.cond_true]
+    have w : (v <<< 29 + 0x3800000000000000#64).toNat =
+        (u.toNat/2^23 + 896) * 2^52 + u.toNat % 2^23 * 2^29 := by
+      rw [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hv,
+        show (0x3800000000000000#64).toNat = 896 * 2^52 from rfl]
+      omega
+    refine f2d_of_value h (by rw [w, inf]; omega) ?_
+    unfold value spacing
+    rw [w, show Widen.D.n = 2^52 from rfl, show F.n = 2^23 from rfl,
+      show ((u.toNat/2^23 + 896) * 2^52 + u.toNat % 2^23 * 2^29) / 2^52 = u.toNat/2^23 + 896 by omega,
+      show ((u.toNat/2^23 + 896) * 2^52 + u.toNat % 2^23 * 2^29) % 2^52 = u.toNat % 2^23 * 2^29 by
+        omega,
+      ite_eq_right (by omega), ite_eq_right (by omega),
+      split _ 29 896,
+      show u.toNat/2^23 + 896 - 1 = u.toNat/2^23 - 1 + 896 by omega, Nat.pow_add 2 _ 896,
+      show 2^52 + u.toNat % 2^23 * 2^29 = (2^23 + u.toNat % 2^23) * 2^29 by omega]
+    generalize 2^896 = k
+    ac_rfl
+  · rw [decide_eq_false c, Bool.cond_false]
+    have l1 := Nat.log2_self_le (Nat.ne_of_gt h0)
+    have l2 := Nat.lt_log2_self (n := u.toNat)
+    have l3 : u.toNat.log2 < 23 := (Nat.log2_lt (Nat.ne_of_gt h0)).mpr (by omega)
+    have z := clzll_eq v
+    rw [hv] at z
+    generalize u.toNat.log2 = l at l1 l2 l3 z
+    have i : (BitVec.signExtend 64 (clzll v)).toNat = 63 - l := by
+      rw [BitVec.signExtend_eq_setWidth_of_msb_false (by
+        rw [BitVec.msb_eq_decide, decide_eq_false_iff_not]; omega), BitVec.toNat_setWidth, z]
+      omega
+    have hs : (BitVec.signExtend 64 (clzll v) - 11#64).toNat = 52 - l := by
+      rw [BitVec.toNat_sub, i]
+      change (2^64 - 11 + (63 - l)) % 2^64 = _
+      omega
+    have he : (936#64 - BitVec.signExtend 64 (clzll v)).toNat = 873 + l := by
+      rw [BitVec.toNat_sub, i]
+      change (2^64 - (63 - l) + 936) % 2^64 = _
+      omega
+    have hi : u.toNat * 2^(52-l) < 2^53 := by
+      calc u.toNat * 2^(52-l) < 2^(l+1) * 2^(52-l) :=
+            Nat.mul_lt_mul_of_pos_right l2 (Nat.two_pow_pos _)
+        _ = 2^53 := by rw [← Nat.pow_add, show l + 1 + (52 - l) = 53 by omega]
+    have lo : 2^52 ≤ u.toNat * 2^(52-l) := by
+      calc 2^52 = 2^l * 2^(52-l) := by rw [← Nat.pow_add, show l + (52 - l) = 52 by omega]
+        _ ≤ _ := Nat.mul_le_mul_right _ l1
+    have m : u.toNat * 2^925 = u.toNat * 2^(52-l) * 2^(873+l) := by
+      rw [← split, show 52 - l + (873 + l) = 925 by omega]
+    have w : ((936#64 - BitVec.signExtend 64 (clzll v)) <<< 52 +
+        v <<< (BitVec.signExtend 64 (clzll v) - 11#64).toNat).toNat =
+        (873 + l) * 2^52 + u.toNat * 2^(52-l) := by
+      rw [hs, BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
+        Nat.shiftLeft_eq, he, hv]
+      omega
+    refine f2d_of_value h (by rw [w, inf]; omega) ?_
+    have s : value F.n u.toNat = u.toNat := by
+      unfold value spacing
+      rw [show F.n = 2^23 from rfl, Nat.div_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      simp
+    rw [s, m, w]
+    generalize u.toNat * 2^(52-l) = k at lo hi
+    unfold value spacing
+    rw [show Widen.D.n = 2^52 from rfl, show ((873 + l) * 2^52 + k) / 2^52 = 874 + l by omega,
+      show ((873 + l) * 2^52 + k) % 2^52 = k - 2^52 by omega, ite_eq_right (by omega),
+      show 874 + l - 1 = 873 + l by omega, show 2^52 + (k - 2^52) = k by omega]
+
 /-! The branches. -/
 
 /-- The parity that the program computes. -/
@@ -93,7 +195,7 @@ def signWord (x y : W) : W := cond (parity y == 1#32) (x &&& 0x80000000#32) 0#32
 
 /-- What the program does for a finite `x ≠ 0` with `|x| ≠ 1` and a finite `y ≠ 0`. `a` is `|x|`. -/
 def core (fuel : Nat) (sign a y : W) : Option W :=
-  let t : W64 := dmul (f2d y) (asif_m64_ln (asif_m64_normalize (f2d a))).hi
+  let t : W64 := dmul (f2d y) (asif_m64_ln (asif_m64_normalize (asif_m64_widen32 a))).hi
   cond (dlt 0x4056400000000000#64 t) (some (sign ||| 0x7f800000#32)) <|
   cond (dlt t (dneg 0x405a000000000000#64)) (some sign) <|
   let d : W64 := asif_m64_exp_near t

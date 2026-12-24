@@ -63,14 +63,15 @@ static inline asif_m64_angle asif_m64_quarter_turns(uint32_t cosine, uint64_t u)
 }
 
 /* The code nearest to |sin(x)|, or to |cos(x)|, which is c or c + 1, for the number x with the code
- * u. The value is never the midpoint between them. */
+ * u. The value is never the midpoint between them. For c below 1 the midpoint has fewer than 2^11 bits
+ * after the point. A wrong c could ask for 2^32, and the exact step would run for years. */
 static inline __attribute__((noinline)) uint64_t asif_m64_trig_near(uint32_t cosine, uint64_t u,
                                                                     uint64_t c) {
     uint32_t e = (uint32_t)(u >> 52);
     uint64_t m = (u & 0xfffffffffffff) | 0x10000000000000;
     asif_m64_point z = asif_m64_mid(c);
     uint32_t side = asif_m64_trig_above(cosine, m, e > 1022 ? e - 1022 : 0, e > 1022 ? 0 : 1022 - e,
-                                        z.m >> 10, (uint32_t)(-10 - z.e));
+                                        z.m >> 10, (uint32_t)(-10 - z.e) & 2047);
     return c + side;
 }
 

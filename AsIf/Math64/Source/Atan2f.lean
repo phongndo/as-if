@@ -37,6 +37,9 @@ def asif_m64_atan2_fast (b : W64) (a : W64) (left : W) : W64 :=
   (dadd (get ASIF_M64_ATAN2_BASE ((5#32 * ((2#32 * steep) + left)) + i)) (asif_m64_atan_series t))
 
 def asif_m64_atan2_slow (fuel : Nat) (b : W64) (a : W64) (left : W) (c : W) : Option (W) :=
+  cond (BitVec.ule 0x40490fdb#32 c)
+      (some c)
+    <|
   let v : W64 := b
   let u : W64 := a
   let i : W := (BitVec.setWidth 32 (v >>> 52))

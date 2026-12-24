@@ -64,10 +64,11 @@ static inline uint32_t asif_m64_powf_tie(asif_m64_binary x, uint32_t minus, asif
 }
 
 /* The code nearest to x^y, which is c or c + 1. x has the code ux, positive and finite, and y the
- * word uy, with 0 < |y| < 2^64. */
+ * word uy, with 0 < |y| < 2^64. No larger y has a guess that is not sure. */
 static inline uint32_t asif_m64_powf_near(uint32_t c, uint32_t ux, uint32_t uy) {
     asif_m64_binary x = asif_m64_split32(ux);
     asif_m64_binary y = asif_m64_split32(uy & 0x7fffffff);
+    if (y.e > 40) return c;
     asif_m64_binary p = asif_m64_split32(c);
     asif_m64_binary z = (asif_m64_binary){2 * p.m + 1, p.e - 1};
     uint32_t minus = uy >> 31;

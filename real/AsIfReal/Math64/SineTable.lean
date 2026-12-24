@@ -141,6 +141,10 @@ theorem entry {j : ℕ} (h : j ≤ 256) :
 theorem get_hi (j : W) : get (get ASIF_M64_SINE j) 0#32 = hi j.toNat := rfl
 theorem get_lo (j : W) : get (get ASIF_M64_SINE j) 1#32 = lo j.toNat := rfl
 
+/-- The limit of the row changes nothing here. -/
+theorem clamp {j : W} (h : j.toNat ≤ 256) : cond (BitVec.ult 256#32 j) 256#32 j = j := by
+  rw [BitVec.ult, show (256#32).toNat = 256 from rfl, decide_eq_false (by omega), Bool.cond_false]
+
 theorem other {j : W} (h : j.toNat ≤ 256) : (256#32 - j).toNat = 256 - j.toNat := by
   rw [BitVec.toNat_sub, show (256#32).toNat = 256 from rfl]; omega
 
