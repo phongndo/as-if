@@ -31,15 +31,30 @@ Conventions.
   and `cvta.to.local` do nothing. A global address is a generic address.
 * A parameter of 32 bits fills the low half of its register, and the upper half is unknown.
 * A parameter whose address the function takes with `mov` is copied to its memory in `.local` at the
-  start (5.1.6.4), and the address is that of the copy. `ld.param` from such an address reads the
-  parameter.
+  start (5.1.6.4), and the address is that of the copy.
+
+**What it does not see.** A missing `cvta`, an address of another state space, the declared
+alignment of a parameter, a parameter that is not declared, the wrong side of a call, an offset
+above 32 bits and the declarations of the registers. `tools/ptx64_text.py check` excludes such
+faults for the tracked texts, and it is trusted for that, as for the comparison of the text.
+
+**Beyond the manual.** `ld.param` through a register that has the address of such a copy reads the
+parameter: `Names.selected`. This is an ASSUMPTION. By 5.1.6.4 the address is in `.local`, by 6.4.1
+the state space of an instruction has to match its address, and by 9.7.10.8 `ld.param` in a function
+needs the address of a parameter, so the manual leaves it undefined. LLVM's NVPTX back end writes it
+for a choice between two parameters, as in `return c ? p : q;`. The three texts have it once, in
+`asif_m64_ln_term` (kernels/ptx/math64/library.ptx, line 7666), so the assumption is behind each
+theorem about a function that calls this one. The evidence is one test in `tests/isa/ptx_forms.py`
+and the runs of the functions, all on one Tesla T4 with `ptxas` 13.0. Every other `ld.param` through
+a register is a fault: another address than that of a copied parameter of the same function, an
+offset, or another type than 64 bits.
 
 `tests/isa/ptx_forms.py` compares this file with a GPU on edge values. It covers all forms of the
 three texts in `kernels/ptx` that compute in registers, chains of `add.cc`, `addc.cc`, `sub.cc` and
 `subc.cc`, and one function for each of: `ld` and `st` in `.local`, a struct as a parameter and as a
 result, a pointer to memory of the caller, `ld.global.nc`, `ld.param` from a register, `ld.local`
-from the address of a parameter, and branches. It does not cover `rem` by 0, misaligned addresses,
-`exit` and `trap`.
+from the address of a parameter, and branches. It does not cover `ld.param.v2.b32`,
+`st.param.v2.b32`, `rem` by 0, misaligned addresses, `exit` and `trap`.
 -/
 
 namespace AsIf.GPU.PTX64
@@ -286,12 +301,18 @@ def loadParam (f T : Nat) (d a : Arg) (more : Nat) : Option (List Micro) :=
   | none => none
   | some t => cond t.isB ((slot f (t.w/8) a more).bind fun p => put t d (R (p 0))) none
 
-/-- The 8 bytes at an address of a parameter: its first word if the address is that of the copy. -/
+/-- Whether `e` is the address of a copy in `l`, and the first word of that parameter. -/
 def Names.chosen (N : Names) (e : Exp) : List (Nat × Nat × Nat) → Exp × Exp
   | [] => (K 0, K 0)
   | (i, _, off) :: l =>
     let (ok, v) := N.chosen e l
     (either (eqz e (N.byte off)) ok, sel (eqz e (N.byte off)) (R (inSlot i 0)) v)
+
+/-- `ld.param.b64 %rdD, [%rdR]`. BEYOND THE MANUAL: see the top of this file. The address has to be
+that of a parameter of this function whose address it takes, else there is a fault. -/
+def Names.selected (N : Names) (d r : Nat) : List Micro :=
+  let (ok, v) := N.chosen (R r) N.copies
+  [.guard ok, .set d v]
 
 /-- A source may be wider than the type. -/
 def storeParam (f T : Nat) (a v : Arg) (more : Nat) : Option (List Micro) :=
@@ -358,9 +379,7 @@ def load (N : Names) (m : List Nat) (a : List Arg) : Option (List Micro) :=
     | [T] => loadOne T d a
     | [s, T] =>
       cond (Nat.beq s (ptx% "param")) (match a, d, ty T with
-        | .mem (.d r) 0, .d d, some t => cond (t.is64 && t.isB)
-          (let (ok, v) := N.chosen (R r) N.copies
-           some [.guard ok, .set d v]) none
+        | .mem (.d r) 0, .d d, some t => cond (t.is64 && t.isB) (some (N.selected d r)) none
         | _, _, _ => loadParam f T d a 0) <|
       cond (Nat.beq s (ptx% "local")) (loadOne T d a) none
     | [s, x, T] =>
@@ -590,9 +609,23 @@ def instruction (N : Names) (o : Nat) (m : List Nat) (a : List Arg) : Option (Li
           | _, _, _ => none) none
     | _, _ => none) <|
   cond (Nat.beq o (ptx% "cvta")) (match m, a with
-    | [_, T], [.d d, .d x] => cond (Nat.beq T (ptx% "u64")) (some [.set d (R x)]) none
+    | [s, T], [.d d, .d x] => cond ((Nat.beq s (ptx% "global") || Nat.beq s (ptx% "local")) &&
+        Nat.beq T (ptx% "u64")) (some [.set d (R x)]) none
     | [x, s, T], [.d d, .d a] => cond (Nat.beq x (ptx% "to") && Nat.beq s (ptx% "local") &&
         Nat.beq T (ptx% "u64")) (some [.set d (R a)]) none
     | _, _ => none) none
+
+-- `.shared` and `.const` have windows of their own
+example : ([ptx% "global", ptx% "local", ptx% "shared", ptx% "const"].map fun s =>
+    (instruction { fn := 0, tables := [] } (ptx% "cvta") [s, ptx% "u64"] [.d 1, .d 2]).isSome) =
+      [true, true, false, false] := by decide +kernel
+
+-- `ld.param` through a register: only 64 bits without an offset, and in a function that takes no
+-- address of a parameter it is a fault whatever the register holds
+example : ([(ptx% "b64", 0, Arg.d 1), (ptx% "b64", 8, .d 1), (ptx% "b32", 0, .r 1)].map
+    fun (T, off, d) => (instruction { fn := 0, tables := [] } (ptx% "ld") [ptx% "param", T]
+      [d, .mem (.d 2) off]).isSome) = [true, false, false] := by decide +kernel
+example (d r : Nat) : ({ fn := 0, tables := [] } : Names).selected d r =
+    [.guard (K 0), .set d (K 0)] := rfl
 
 end AsIf.GPU.PTX64

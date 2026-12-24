@@ -8,13 +8,15 @@ A function has its own registers. They are arbitrary at its start, except for th
 which are its parameters, the end of its memory in `.local` and the addresses of its tables. A call
 gives the function a new piece of memory in `.local` with arbitrary contents, at any aligned address
 where nothing else is. It is gone after `ret`. The registers of the caller stay, but the carry flag
-is arbitrary after a call. PTX does not say how many calls fit into the memory of a thread, so the
-thread can also stop with `full`, if there is no free place.
+is arbitrary after a call. PTX does not say how many calls fit into the memory of a thread, or what
+happens if one does not. So the thread can stop with `full` at every call, whatever memory is left.
+A theorem here says what a function returns if the thread does not stop, and not how much memory it
+needs. A call that does not fit the called function is no stop: the thread has no step there.
 
 A function that the module does not have is a function of the system (`World.sys`). `System` is the
 ASSUMPTION about the two that the library calls, `malloc` and `free`: `malloc` returns 0 or a new
 block with any contents, and `free` takes such a block away. These are the CUDA system calls with
-these names (PTX Writer's Guide to Interoperability, 13.5, "System Calls"). The CUDA Programming
+these names ("System Calls" in the PTX Writer's Guide to Interoperability). The CUDA Programming
 Guide says that `malloc` returns NULL if there is not enough memory, that its blocks are aligned to
 16 bytes, and that `free` ignores NULL. `System` asks only for 8 bytes. There is no `calloc` on the
 GPU: `asif_ptx_calloc` in kernels/ptx/math64/memory.ptx writes the zeros itself. `asif_ptx_abort`
@@ -75,7 +77,7 @@ def World.Loaded (W : World) (s : State) : Prop :=
       (s.mem ((W.addr t.name).toNat + i)).toNat = t.data / 256^i % 256
 
 inductive Stop where
-  /-- `exit` or `trap`, or a call without a free place for the memory of the function. -/
+  /-- `exit` or `trap`, or a call for which the memory of the thread was not enough. -/
   | exit | full
   deriving DecidableEq, Repr
 
@@ -153,10 +155,12 @@ inductive Step (W : World) : Thread → Thread → Prop where
       W.find n = some g → g.params = sizes → g.res = res → Free g s d → Enters W g s d t →
       Step W ⟨f, i, s, up, none⟩ ⟨g, 0, t, ⟨f, i, s, d⟩ :: up, none⟩
   | full {f i s up n sizes res g} : f.code[i]? = some (.call n sizes res) →
-      W.find n = some g → g.params = sizes → g.res = res → (∀ d, ¬ Free g s d) →
+      W.find n = some g → g.params = sizes → g.res = res →
       Step W ⟨f, i, s, up, none⟩ ⟨f, i, s, up, some .full⟩
   | sys {f i s up n sizes res t} : f.code[i]? = some (.call n sizes res) → W.find n = none →
       W.sys n s t → Resumes s t → Step W ⟨f, i, s, up, none⟩ ⟨f, i+1, t, up, none⟩
+  | sysFull {f i s up n sizes res t} : f.code[i]? = some (.call n sizes res) → W.find n = none →
+      W.sys n s t → Resumes s t → Step W ⟨f, i, s, up, none⟩ ⟨f, i, s, up, some .full⟩
   | ret {f i s c up t} : f.code[i]? = some .ret → Leaves f c s t →
       Step W ⟨f, i, s, c :: up, none⟩ ⟨c.f, c.pos + 1, t, up, none⟩
   | exit {f i s up} : f.code[i]? = some .exit → Step W ⟨f, i, s, up, none⟩ ⟨f, i, s, up, some .exit⟩
@@ -204,7 +208,7 @@ structure Ends (g : Func) (s : State) (up : List Frame) (t : Thread) : Prop wher
   ctl : t.s.ctl = s.ctl
 
 /-- The outcomes of `g` from the state `s` on: it is at a `ret` with the results `c.f args`, or the
-thread has stopped because no memory was left for a call, or by `exit` or `trap` if `c.quits`. -/
+thread has stopped at a call (`full`), or by `exit` or `trap` if `c.quits`. -/
 def Outcome (g : Func) (c : Spec) (s : State) (up : List Frame) (t : Thread) : Prop :=
   t.stop = some .full ∨ (c.quits = true ∧ t.stop = some .exit) ∨
     Ends g s up t ∧ ∀ args, Args s c.args args → c.pre args → Results t.s (c.f · args) 0 c.res

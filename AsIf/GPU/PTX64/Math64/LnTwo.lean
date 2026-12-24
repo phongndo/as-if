@@ -40,8 +40,9 @@ theorem step_bare {W : World} {t u : Thread} : Step (bare W) t u ↔ Step W t u 
   | branch a => exact .branch a
   | call a b c d e f =>
     exact .call a b c d e ⟨f.args, f.local', f.tables, f.mem, f.rd, f.wr, f.live, f.ctl, f.tick⟩
-  | full a b c d e => exact .full a b c d e
+  | full a b c d => exact .full a b c d
   | sys a b c d => exact .sys a b c d
+  | sysFull a b c d => exact .sysFull a b c d
   | ret a b => exact .ret a b
   | exit a => exact .exit a
   | trap a => exact .trap a

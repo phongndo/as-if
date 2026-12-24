@@ -19,14 +19,23 @@ the theorems, so a wrong one cannot make a proof wrong. It makes it a proof abou
 It then changes one character of an instruction and of a table, and other places, and fails if a
 comparison does not see it. That the modules are what Clang makes from the C code is not needed for
 the proofs. `tools/ptx64.py check` looks at that.
+
+The Lean semantics gives a meaning to some texts that PTX leaves undefined or does not allow, such as
+a generic load from an address in `.local`. `check` also requires that the modules have no such place,
+and the binary32 module neither. The rules, their two named exceptions and the wrong texts that they
+have to refuse are in ptx_rules.py. They are trusted too.
 """
 
 import re
 import sys
 from pathlib import Path
 
+import ptx_rules as rules
+
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ["kernels/ptx/math64/library.ptx", "kernels/ptx/math64/memory.ptx"]
+# The rules are checked here too. No theorem is about this module.
+BINARY32 = "kernels/ptx/math32/library.ptx"
 LEAN = "AsIf/GPU/PTX64/Library"
 CALLS = "AsIf/GPU/PTX64/Calls64.lean"
 TAGS = "AsIf/X86/Calls64.lean"
@@ -412,6 +421,29 @@ def main():
     )
     print(f"{functions} functions and {tables} tables are the text of the PTX modules")
     print(f"the check sees {count} of {count} planted defects")
+    for name, texts in (
+        ("binary64", modules),
+        ("binary32", [(ROOT / BINARY32).read_bytes()]),
+    ):
+        try:
+            found, counts = rules.look([t.decode() for t in texts])
+        except rules.Unknown as e:
+            sys.exit(f"{name}: {e}")
+        if found:
+            sys.exit("\n".join(found))
+        print(
+            "{}: {} functions, {} instructions and {} calls keep the rules of PTX that the Lean "
+            "semantics does not see".format(name, *counts)
+        )
+        seen, count = rules.without_cvta([t.decode() for t in texts])
+        if seen != count:
+            sys.exit(f"{name}: a mov instead of a cvta is not seen, {seen} of {count}")
+        print(f"{name}: a mov instead of one of the {count} cvta is seen each time")
+    for name, n in rules.SELECTED.items():
+        print(f"except {name}: {n} ld.param through a register")
+    for name, registers in rules.UNWRITTEN.items():
+        print(f"except {name}: a path does not write {' '.join(registers)}")
+    print(f"the rules refuse {rules.seen()} of {len(rules.WRONG)} wrong texts")
 
 
 if __name__ == "__main__":

@@ -31,7 +31,8 @@ changed. Three things are decided in [library.c](../kernels/ptx/math64/library.c
 
 `check` then plants an `fma.rm` for an `fma.rn` and the last bit of a constant in memory, and fails if
 the comparison does not see them. `python3 -B tools/ptx64.py forms` lists the instruction forms: 219
-in the binary64 module of 7,507 instructions, and 148 in the binary32 module of 67,462.
+in the binary64 module of 7,507 instructions, and 148 in the binary32 module of 67,462. It does not count
+six `mov.b64 {tmp, %r}, %rd` of the binary32 module, which stand in braces on one line.
 
 ## The theorems
 
@@ -40,11 +41,9 @@ A theorem about a function of the binary64 module says that its **text** compute
 form is `Fn₀` or `Fn` in [Fn.lean](../AsIf/GPU/PTX64/Fn.lean). The binary32 module has no such
 theorems.
 
-**Which functions.** [Public.lean](../AsIf/GPU/PTX64/Math64/Public.lean) has the final theorems, and a
-list of the public functions that have none. It does not build if a function is in neither, if a
-theorem has the contract of a called function as a hypothesis, or if a function in the list could have
-its theorem already. `python3 -B tests/machine/ptx_public.py` prints both lists and has to see 11
-planted errors. The [claim register](claim-register.md) says which functions are done.
+**Which functions.** All 38 public functions. [Public.lean](../AsIf/GPU/PTX64/Math64/Public.lean) has
+their final theorems, and it does not build if one is missing or has the contract of a called function as
+a hypothesis. `python3 -B tests/machine/ptx_public.py` prints the list and has to see 10 planted errors.
 
 **To real numbers.** [PTX64.lean](../real/AsIfReal/PTX64.lean) joins these theorems with the proof
 that the Lean definitions are correctly rounded. Its specifications are those of the
@@ -56,7 +55,8 @@ hypothesis, `Places`: some results of the Lean definitions are finite. It is not
 **Which text.** [Library/](../AsIf/GPU/PTX64/Library) holds each function of `library.ptx` and
 `memory.ptx` as one number, the bytes of its text, and the kernel of Lean reads the instructions from
 it. `python3 -B tools/ptx64_text.py check` puts both modules together again from the Lean files,
-compares every byte, and has to see 12 planted defects. `HasMath64 W` says that the module `W` on the
+compares every byte, and has to see 12 planted defects. It also looks for
+[what the semantics does not see](#what-the-semantics-does-not-see). `HasMath64 W` says that the module `W` on the
 GPU contains these 158 functions and 10 tables. It can contain more, such as the kernels that call
 them.
 
@@ -64,15 +64,17 @@ them.
 `ret` with the word of the Lean definition. If that is a NaN, the result is some NaN. There are two
 other ends:
 
-- **No room for a call.** In the model a thread stops at a call only if no place is free in the whole
-  64-bit address space. A real thread has much less memory for its calls, and PTX does not say how
-  much. So **the theorems do not cover a thread that runs out of `.local` memory**.
+- **No room for a call.** A real thread has a limited memory for its calls, and PTX does not say how
+  much. So in the model a thread may stop at every call. The theorems say what a function returns if the
+  thread does not stop, and **nothing about how much `.local` memory is enough**.
 - **`trap; exit;`**, which is what [memory.c](../kernels/ptx/math64/memory.c) makes of `abort`. Only a
   function with a slow path can end there, for example if `malloc` returned 0. It never returns a
   wrong result instead.
 
-**What is assumed.** `Fn₀` assumes nothing about the system. `Fn` assumes `System W`, in
-[Machine.lean](../AsIf/GPU/PTX64/Machine.lean), about the two system calls that the text uses:
+**What is assumed.** `Fn₀` assumes nothing about the system. That is the form for eight functions:
+`cbrt`, `fma`, `fmaf`, `fmod`, `fmodf`, `hypot`, `hypotf` and `rsqrt`. For the other 30, `Fn` assumes
+`System W`, in [Machine.lean](../AsIf/GPU/PTX64/Machine.lean), about the two system calls that the text
+uses:
 
 - `malloc` returns 0, or the address of a new block with any contents. The block does not overlap
   what the thread can already read. Its address is a multiple of 8; the CUDA Programming Guide
@@ -103,6 +105,7 @@ What has to be read, because nothing proves it:
 | [Text.lean](../AsIf/GPU/PTX64/Text.lean), [Func.lean](../AsIf/GPU/PTX64/Func.lean) | From the bytes to instructions and functions | Definitions. [ptx_public.py](../tests/machine/ptx_public.py) has ten wrong spellings that the reader must refuse |
 | [Insn.lean](../AsIf/GPU/PTX64/Insn.lean) | The meaning of each instruction, after the PTX manual 9.5 | [384 tests](../tests/isa/ptx-forms-t4.json) on a Tesla T4 with edge values, no wrong word. Not tested: `ld.param.v2.b32` and `st.param.v2.b32`, which `sin`, `cos` and `tan` use, `rem` by 0, misaligned addresses, `exit` and `trap` |
 | [Machine.lean](../AsIf/GPU/PTX64/Machine.lean) | Calls, memory, the ends of a thread, `System` | Definitions; `System` is assumed |
+| [ptx64_text.py](../tools/ptx64_text.py), [ptx_rules.py](../tools/ptx_rules.py) | That the numbers in Lean are the tracked text, and that it has no fault that the semantics does not see | 12 planted defects and 32 wrong texts |
 
 The reader takes only the spellings that it lists, and refuses a function with any other one. Until
 2026-12-24 it took five that mean something else in PTX or do not exist there: a decimal with a 0 in
@@ -110,15 +113,45 @@ front (`021` is octal, and was read as 21), a decimal of 2⁶⁴ or more (read m
 bare `%rd` (read as `%rd1` and `%rd0`), and `cvta.shared` or `cvta.const` (read as a plain copy). It
 also did not look at the type of a register in `.reg` or at the word after `.pragma`. A search of the
 tracked files found none of these spellings, so no theorem changed. Changes of single bits in the text of
-four functions had shown the first and the last of the five. The reader still does not compare the
-number of registers in `.reg` with those in use, because `ptxas` refuses a register that is not declared.
+four functions had shown the first and the last of the five.
 
 **One step beyond the manual.** `asif_m64_ln_term` takes the addresses of two parameters with `mov`,
 chooses one with `selp` and reads it with `ld.param`. The manual puts such an address into the `.local`
 space (5.1.6.4, 9.7.10) and calls an access through another space undefined (6.4.1). `Insn.lean` says
-that it reads the parameter. This is an assumption: one Tesla T4 with `ptxas` 13.0 did so. The public
-functions `exp`, `exp2`, `exp10`, `log`, `log2`, `log10`, `pow` and `powf` reach this place. No other
-instruction of the text reads a parameter through a register.
+that it reads the parameter (`Names.selected`), and gives no meaning to any other `ld.param` through a
+register. This is an assumption: one Tesla T4 with `ptxas` 13.0 did so. The public functions `exp`,
+`exp2`, `exp10`, `log`, `log2`, `log10`, `pow` and `powf` reach this place. No other instruction of the
+text reads a parameter through a register. LLVM writes this form for `return c ? p : q;` already
+([draft report](upstream/llvm-nvptx-selp-param.md)).
+
+### What the semantics does not see
+
+The semantics in Lean gives a meaning to some texts that PTX leaves undefined or does not allow. A byte in
+`.local` and its generic address are one number there, so a missing `cvta` changes nothing. A parameter
+is known by its bytes and not by its declared alignment. A theorem about such a text would say nothing about
+a GPU. `python3 -B tools/ptx64_text.py check` excludes these faults for the tracked modules, and it is
+trusted for that, as for the comparison of the text. [ptx_rules.py](../tools/ptx_rules.py) has the rules,
+with the sections of the manual:
+
+- **State spaces.** Each access gets an address of its own space, on every path of the text. An address in
+  `.local` or `.global` goes to memory, to a call or into other arithmetic than an offset only after
+  `cvta`. An offset has at most 32 bits.
+- **Parameters.** They are declared, and an access is within their size and alignment. Nothing writes an
+  input or reads the result of its own function.
+- **Calls.** No label, branch or guard stands between the first `st.param` and the last `ld.param` of a
+  call. The arguments and the result have the type, the size and the alignment of the called function.
+- **Registers.** Each is declared with its width, and its number is below the declared count.
+
+It holds for the 158 functions with 7,538 instructions and 524 calls that the theorems are about, and also
+for the binary32 module, with one exception: the `ld.param` of `asif_m64_ln_term` above. The check has to
+refuse 32 wrong texts, each for its own reason, and to accept a right one. A review of the semantics had
+found ten kinds of them. It also has to see a `mov` in the place of each `cvta` of the tracked text, one at
+a time: 86 in the binary64 modules and 96 in the binary32 module.
+
+The check also lists the registers that are read where some path has not written them. There are none in the
+binary64 modules. In the binary32 module there are three, `%r1392` and `%r1393` in `erfcxf` and `%r939` in
+`j1f`. No input takes these paths, because the same predicate is tested before. No theorem is about that
+module.
 
 **What is outside.** The theorems end at the PTX. `ptxas`, the code of the GPU (SASS), the linker, the
 driver and the chip are not in them, and neither are other threads: these must not write the memory

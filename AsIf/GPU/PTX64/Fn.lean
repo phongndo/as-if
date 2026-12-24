@@ -10,10 +10,11 @@ others, and ASSUMES `System W`: that `malloc` and `free` keep their contracts. `
 the same for a contract with a heap.
 
 So every thread that starts `f` with arguments of the contract comes to a `ret` of `f` with the
-results of the contract, or it stops, in one of two ways: if no memory in `.local` is left for a
-call (`full`), or by `trap`, if the contract has `quits`. The second is the `abort` of the C code,
-for example after `malloc` has returned 0. A thread that never comes to an end, or that arrives at a
-step that PTX leaves undefined, is excluded.
+results of the contract, or it stops, in one of two ways: at a call (`full`), for which the memory
+of the thread may be too small, or by `trap`, if the contract has `quits`. The second is the `abort`
+of the C code, for example after `malloc` has returned 0. No theorem says that there is enough
+memory. A thread that never comes to an end, or that arrives at a step that PTX leaves undefined, is
+excluded.
 
 The public functions take and return words, never addresses. So no theorem about them has a
 condition about alignment. Such conditions are only between the functions inside (`HSpec.on`).

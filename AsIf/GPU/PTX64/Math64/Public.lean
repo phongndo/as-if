@@ -59,6 +59,7 @@ import AsIf.GPU.PTX64.Math64.MulLimb
 import AsIf.GPU.PTX64.Math64.Order
 import AsIf.GPU.PTX64.Math64.Part
 import AsIf.GPU.PTX64.Math64.Pi
+import AsIf.GPU.PTX64.Math64.PowAll
 import AsIf.GPU.PTX64.Math64.PowerRound
 import AsIf.GPU.PTX64.Math64.Quarter
 import AsIf.GPU.PTX64.Math64.Round
@@ -91,8 +92,9 @@ every function that it calls was used for this, not only its contract. Fn.lean s
 of the Lean definitions are finite. It is not about the text, and `AsIfReal.Machine.places` proves
 it.
 
-`ptx_open` has the functions that are still open. A new final theorem goes here, and its function
-leaves the list. The build fails if one of the two is forgotten (see Closed.lean).
+`ptx_open` has the functions without such a theorem, and there are none. The build fails if a
+theorem is missing here and its function is not in the list, or if the list has a function too many
+(see Closed.lean).
 -/
 
 namespace AsIf.GPU.PTX64
@@ -164,6 +166,8 @@ theorem as_if_log1p_cr : Fn W Lib.as_if_log1p_cr Specs.as_if_log1p_cr :=
   fun h y => Machine64.log1p h (Machine64.hyper_above h y)
 theorem as_if_log2_cr : Fn W Lib.as_if_log2_cr Specs.as_if_log2_cr :=
   fun h y => Machine64.log2 h (Machine64.ln_side h y)
+theorem as_if_pow_cr : Fn W Lib.as_if_pow_cr Specs.as_if_pow_cr := Machine64.pow_cr
+theorem as_if_powf_cr : Fn W Lib.as_if_powf_cr Specs.as_if_powf_cr := Machine64.powf_cr
 theorem as_if_rsqrt_cr : Fn₀ W Lib.as_if_rsqrt_cr Specs.as_if_rsqrt_cr := Machine64.rsqrt
 theorem as_if_sin_cr : Fn W Lib.as_if_sin_cr Specs.as_if_sin_cr := Machine64.sin_cr
 theorem as_if_sinh_cr (pl : Places) : Fn W Lib.as_if_sinh_cr Specs.as_if_sinh_cr :=
@@ -177,6 +181,6 @@ theorem as_if_tanpi_cr (pl : Places) : Fn W Lib.as_if_tanpi_cr Specs.as_if_tanpi
 
 end Public
 
-ptx_open [as_if_powf_cr, as_if_pow_cr]
+ptx_open []
 
 end AsIf.GPU.PTX64

@@ -115,13 +115,19 @@ inductive Arg where
   | two (a b : Arg)
   deriving DecidableEq, Repr, Inhabited
 
+/-- `k` digits with the value `n` are a decimal number of 64 bits. A 0 before other digits makes an
+octal number in PTX (4.5.1), and `%r01` is not `%r1`. -/
+def decimal (n k : Nat) : Bool :=
+  Nat.blt 0 k && (Nat.beq k 1 || Nat.ble (10^(k-1)) n) && Nat.blt n (2^64)
+
 /-- One word as an operand. -/
 def word (w : Nat) : Arg :=
   let (stem, n, k) := digits 24 w 1 0 0
-  cond (Nat.beq stem (ptx% "%rd")) (.d (wide n)) <|
-  cond (Nat.beq stem (ptx% "%r")) (.r (narrow n)) <|
-  cond (Nat.beq stem (ptx% "%p")) (.p (pred n)) <|
-  cond (Nat.beq stem 0 && Nat.blt 0 k) (.int (n % 2^64)) <|
+  let number := decimal n k
+  cond (Nat.beq stem (ptx% "%rd") && number) (.d (wide n)) <|
+  cond (Nat.beq stem (ptx% "%r") && number) (.r (narrow n)) <|
+  cond (Nat.beq stem (ptx% "%p") && number) (.p (pred n)) <|
+  cond (Nat.beq stem 0 && number) (.int n) <|
   cond (Nat.beq w (ptx% "%SP")) (.d stackPtr) <|
   cond (Nat.beq w (ptx% "%SPL")) (.d localPtr) <|
   cond (Nat.beq w (ptx% "tmp")) (.r tmp) <|
@@ -129,6 +135,12 @@ def word (w : Nat) : Arg :=
     (match hex 16 w with | some v => .f64 v | none => .name w) <|
   cond (Nat.beq (w / 256^8) (ptx% "0f"))
     (match hex 8 w with | some v => .f32 v | none => .name w) (.name w)
+
+example : word (ptx% "0") = .int 0 ∧ word (ptx% "10") = .int 10 ∧
+    word (ptx% "18446744073709551615") = .int (2^64 - 1) ∧ word (ptx% "%rd10") = .d 168 := by
+  decide +kernel
+example : [ptx% "021", ptx% "00", ptx% "18446744073709551616", ptx% "%rd01", ptx% "%rd"].all
+    (fun w => word w == .name w) = true := by decide +kernel
 
 /-- The number after a sign. -/
 def signed (minus : Bool) (w : Nat) : Option Nat :=

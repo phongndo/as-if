@@ -15,7 +15,9 @@ which the kernel checks.
 `ptx_start_loops F [t, ...] I μ` proves `Fulfils W Lib.F Specs.F` up to the statements about the
 programs, for the invariant `I` and the measure `μ`. The first goal is about the program from the
 start: open it with `machine_goal [a, b]`, and then `ptx_contract`. The second goal has the programs
-from the heads: split it with `loop_pieces`, and open each with `machine_goal [a, b] [x, y]`.
+from the heads: split it with `loop_pieces`, and open each with `machine_goal [a, b] [x, y]`. If `F`
+has more than one table, `ptx_loop_goal` opens the goals instead of `machine_goal`, with the
+hypothesis `tables`.
 -/
 
 namespace AsIf.GPU.PTX64
@@ -94,12 +96,10 @@ elab "ptx_start_loops " id:ident " [" ts:term,* "]" ppSpace inv:term:max ppSpace
   for g in calls.reverse do
     link ← `($(mkIdent (l.has ++ `call)) ‹$has _› $(l.func g `mem) $(← Start.theoremFor g thms)
       $link)
-  let (align, rom) ← match table with
-    | some t => pure (← `(8), ←
-      `($(mkIdent (l.has ++ `table)) ‹$has _› $(l.func t `mem) rfl))
-    | none => pure (← `(1), ← `(rfl))
+  let (align, rom) ← l.rom table
   let p := `Progs ++ id.getId
-  evalTactic (← `(tactic| refine fulfils_of_loops (align := $align) (calls := [$callees,*])
+  let rule := mkIdent (if ← Start.many id then ``fulfils_of_loops_tables else ``fulfils_of_loops)
+  evalTactic (← `(tactic| refine $rule (align := $align) (calls := [$callees,*])
     $(mkIdent (p ++ `lifted)) (by decide +kernel) $link $rom $inv $meas ?_ ?_))
 
 end AsIf.GPU.PTX64

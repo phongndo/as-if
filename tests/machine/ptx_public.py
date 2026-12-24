@@ -11,6 +11,9 @@ is the check. This test looks at the check itself:
   is not open any more.
 - Changed copies of Public.lean, each with one error, have to fail with the message for this error,
   and an unchanged copy has to pass.
+- The reader of the text in Text.lean, Insn.lean and Func.lean is trusted. The kernel computes that
+  it refuses the spellings in READER, which PTX does not have or which mean something else there, and
+  that it takes the same functions without them. The tracked text has none of them.
 
 It prints the functions that are open, and those whose theorem has the hypothesis `Places`, which is
 proved in real/. The copies are in a temporary directory.
@@ -23,6 +26,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import ptx64_text as tool
+
 FOLDER = "AsIf/GPU/PTX64/Math64"
 PUBLIC = f"{FOLDER}/Public.lean"
 THEOREM = re.compile(
@@ -30,6 +36,26 @@ THEOREM = re.compile(
     re.MULTILINE,
 )
 OPEN = re.compile(r"^ptx_open \[([^\]]*)\]", re.MULTILINE)
+
+# what is wrong, the function, and one place in its text with what stands there instead
+GUESS, WORD = "asif_m64_cbrt_guess", "asif_m64_atan_word"
+READER = [
+    ("a decimal with a 0 in front", GUESS, "%rd17, %rd3, 3;", "%rd17, %rd3, 03;"),
+    (
+        "a decimal of 2^64 or more",
+        GUESS,
+        "%rd4, %rd3, 52;",
+        f"%rd4, %rd3, {2**64 + 52};",
+    ),
+    ("a register with a 0 in front", GUESS, "%rd17, %rd3, 3;", "%rd17, %rd03, 3;"),
+    ("a register without a number", GUESS, "%rd17, %rd3, 3;", "%rd17, %rd, 3;"),
+    ("a register of another type", GUESS, ".b64 \t%rd<33>;", ".b32 \t%rd<33>;"),
+    ("another declaration", GUESS, ".reg .b64", ".sreg .b64"),
+    ("a shared address", WORD, "cvta.local.u64", "cvta.shared.u64"),
+    ("a constant address", WORD, "cvta.local.u64", "cvta.const.u64"),
+    ("the way back to another space", WORD, "cvta.to.local.u64", "cvta.to.const.u64"),
+    ("another pragma", "asif_m64_copy", '"nounroll"', '"other"'),
+]
 
 
 def reached(start, read):
@@ -55,7 +81,7 @@ def read(file):
 
 
 def lean(text, folder):
-    """The output of Lean for a copy of Public.lean, or None if it accepts it."""
+    """The output of Lean for a text such as a copy of Public.lean, or None if it accepts it."""
     path = Path(folder) / "Public.lean"
     path.write_text(text, encoding="utf-8")
     run = subprocess.run(
@@ -145,6 +171,31 @@ def planted(text, listed):
         )
 
 
+def reader():
+    """A Lean file that says of each text in READER that it is refused, and of the text before the
+    change that it is known."""
+    tables, functions = [], {}
+    for module in tool.MODULES:
+        found, more = tool.split((ROOT / module).read_bytes())
+        tables += [name for name, _, _ in found]
+        functions |= dict(more)
+    out = ["import AsIf.GPU.PTX64.Func\nopen AsIf.GPU.PTX64\n"]
+
+    def known(name, text, answer):
+        used = [t for t in tables if re.search(rf"\b{t}\b", text.decode())]
+        names = ", ".join(f'ptx% "{t}"' for t in used)
+        out.append(
+            f"-- {name}\nexample : (func [{names}] {len(text)} {tool.number(text)}).any Func.known"
+            f" = {answer} := by decide +kernel\n"
+        )
+
+    for name in sorted({function for _, function, _, _ in READER}):
+        known(name, functions[name], "true")
+    for wrong, name, old, new in READER:
+        known(wrong, swap(functions[name].decode(), old, new).encode(), "false")
+    return "\n".join(out)
+
+
 def main():
     files = [str(p.relative_to(ROOT)) for p in (ROOT / FOLDER).rglob("*.lean")]
     if missing := not_imported(files, read):
@@ -173,6 +224,8 @@ def main():
             if message not in output:
                 sys.exit(f"a planted defect fails for another reason: {name}\n{output}")
             count += 1
+        if output := lean(reader(), folder):
+            sys.exit(f"the reader of the text takes what it must refuse:\n{output}")
     print(
         f"{len(proofs)} public functions have their final theorem: {' '.join(proofs)}"
     )
@@ -182,6 +235,7 @@ def main():
     )
     print(f"{len(listed)} are open: {' '.join(listed) or 'none'}")
     print(f"the check sees {count} of {count} planted defects")
+    print(f"the reader refuses {len(READER)} of {len(READER)} wrong texts")
 
 
 if __name__ == "__main__":

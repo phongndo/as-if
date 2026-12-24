@@ -690,6 +690,13 @@ theorem enters_some (W : World) (g : Func) (s : State) (d : Nat) : ∃ t, Enters
   dsimp only
   rw [ite_eq_right a, ite_eq_right b, e, h]
 
+/-- A call goes on if there is a free place, so `Step.full` is not the only step. -/
+theorem call_goes {W : World} {f g : Func} {i n res d : Nat} {s : State} {up : List Frame}
+    {sizes : List Nat} (code : f.code[i]? = some (.call n sizes res)) (hg : W.find n = some g)
+    (hs : g.params = sizes) (hr : g.res = res) (fr : Free g s d) :
+    ∃ t, Step W ⟨f, i, s, up, none⟩ ⟨g, 0, t, ⟨f, i, s, d⟩ :: up, none⟩ :=
+  (enters_some W g s d).imp fun _ en => .call code hg hs hr fr en
+
 /-- A state after a call. -/
 theorem leaves_some (g : Func) (c : Frame) (s : State) : ∃ t, Leaves g c s t := by
   refine ⟨{ s with
@@ -994,15 +1001,10 @@ theorem follows {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep 
     have after := fun {x : State} regs ctl ans => after_call (x := x) (i := i) fit.keep hd
       fitd.1.1 fitd.1.2 a.same a.loaded a.back a.home pc ex regs ctl ans
     rcases lk d (List.mem_of_getElem? hd) with ⟨g, hg, hpar, hout, ful⟩ | sys
-    · refine .step ?_ fun v hv => ?_
-      · by_cases fr : ∃ dd, Free g t dd
-        · obtain ⟨dd, fr⟩ := fr
-          obtain ⟨u, en⟩ := enters_some W g t dd
-          exact ⟨_, .call code hg hpar hout fr en⟩
-        · exact ⟨_, .full code hg hpar hout fun dd h => fr ⟨dd, h⟩⟩
+    · refine .step ⟨_, .full code hg hpar hout⟩ fun v hv => ?_
       cases hv with
       | full => exact .done (fin.full _ rfl)
-      | sys code' none _ _ =>
+      | sys code' none _ _ | sysFull code' none _ _ =>
         rw [code] at code'
         cases code'
         rw [hg] at none; cases none
@@ -1053,10 +1055,11 @@ theorem follows {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep 
         rw [code] at code'
         cases code'
         rw [sys.absent] at some; cases some
-      | full code' some _ _ _ =>
+      | full code' some _ _ =>
         rw [code] at code'
         cases code'
         rw [sys.absent] at some; cases some
+      | sysFull => exact .done (fin.full _ rfl)
       | _ h => rw [code] at h; cases h
   | @step s s' ins mode hf ex next ih =>
     refine ⟨fun i t a => ?_, fun i t a => ?_⟩
@@ -1251,14 +1254,23 @@ theorem no_bytes {n : Nat} {rd wr : Nat → Bool} {m : Mem} (h : n ≤ E.size) :
   exact ⟨h, fun h => absurd h (Nat.lt_irrefl 0), fun _ a b => (no a b).elim,
     fun _ a b => (no a b).elim, fun _ a b => (no a b).elim⟩
 
-/-- The contract of `f` with a heap, from the contract of its program. -/
-theorem hfulfils {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep : List Nat}
+/-- The registers have the addresses of the tables of `f` after the first one. -/
+def Named (W : World) (f : Func) (s : State) : Prop :=
+  ∀ k n, f.tables[k+1]? = some n → s.reg (tableAt (k+1)) = W.addr n
+
+/-- The contract of `f` with a heap, from the contract of its program, which can use what a start
+state has to do with the tables. -/
+theorem hfulfils_from {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep : List Nat}
     {rom : Chunk} {align : Nat} (fit : f.hfits c calls keep rom.size = true)
     (lk : HLinked W calls) (hr : Rom W f rom align)
-    (h : (W.env f).base.toNat % align = 0 → Transforms (abi f calls)
-      [⟨f.code.length, 0, 0⟩, rom] (outer W f calls keep) (Over W f)
-      ((W.env f).base + BitVec.ofNat 64 0) (f.hcall c) (fun args h => c.pre args h ∧ Clear W h)
-      (fun args h vs h' => c.post args h vs h' ∧ Clear W h')) :
+    (h : (W.env f).base.toNat % align = 0 → ∀ s args R K,
+      s.pc = (W.env f).base + BitVec.ofNat 64 0 →
+      Ready (abi f calls) [⟨f.code.length, 0, 0⟩, rom] (outer W f calls keep) f.size (R.of s) →
+      Args s c.args args → K.In R s → c.pre args K ∧ Clear W K → W.Loaded (R.of s) → Named W f s →
+      Machine.Reach (abi f calls).dec (outer W f calls keep) (fun t => Over W f t ∨ ∃ vs h',
+        Returned (abi f calls) (f.hcall c) (R.of s) (R.of t) ∧ h'.In R t ∧
+        vs.length = c.res.length ∧ Results t (vs.getD · 0#64) 0 c.res ∧
+        c.post args K vs h' ∧ Clear W h') s) :
     HFulfils W f c := by
   intro s up ex
   have fit := f.hfits_iff fit
@@ -1360,6 +1372,8 @@ theorem hfulfils {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep
     have ⟨al, ready⟩ := start g
     h al s1 args R K rfl ready ((args_same regs).2 g.args)
       (g.heap.congr rfl rfl rfl fun _ _ => rfl) ⟨g.pre, g.starts.loaded.clear g.heap.apart⟩
+      g.starts.loaded fun k n e => (reg _ (by simp only [tableAt, back]; omega)).trans
+        (g.starts.tables k n e)
   obtain ⟨args, R, K, g⟩ := ex
   have both := reach_all (D := (abi f calls).dec) (E := outer W f calls keep)
     (ι := List W64 × Rest × Heap) (I := fun x => Given W f c s x.1 x.2.1 x.2.2)
@@ -1396,6 +1410,17 @@ theorem hfulfils {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep
   · exact reg r (Ne.symm (beq_ne.1 (free_ne fr).1))
   · rfl
   · exact g.starts.loaded.past g.heap fun _ _ => rfl
+
+/-- The contract of `f` with a heap, from the contract of its program. -/
+theorem hfulfils {W : World} {f : Func} {c : HSpec} {calls : List HCallee} {keep : List Nat}
+    {rom : Chunk} {align : Nat} (fit : f.hfits c calls keep rom.size = true)
+    (lk : HLinked W calls) (hr : Rom W f rom align)
+    (h : (W.env f).base.toNat % align = 0 → Transforms (abi f calls)
+      [⟨f.code.length, 0, 0⟩, rom] (outer W f calls keep) (Over W f)
+      ((W.env f).base + BitVec.ofNat 64 0) (f.hcall c) (fun args h => c.pre args h ∧ Clear W h)
+      (fun args h vs h' => c.post args h vs h' ∧ Clear W h')) :
+    HFulfils W f c :=
+  hfulfils_from fit lk hr fun al s args R K pc ready ha i hp _ _ => h al s args R K pc ready ha i hp
 
 /-! ### Functions without a heap -/
 

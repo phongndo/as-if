@@ -139,6 +139,24 @@ def statement (S : Scope) (l : List Nat) : Stmt :=
   | some s => s
   | none => .bad l
 
+/-- The declarations that a body can have beside `.param` and `.local`. A register has the type of
+its name: `%rdN`, `%SP` and `%SPL` have 64 bits, `%rN` and `tmp` 32 bits, and `%pN` is a predicate.
+The number of registers is not compared, because `ptxas` refuses a register that is not declared.
+-/
+def declares (l : List Nat) : Bool :=
+  let are (a b x y : Nat) : Bool := Nat.beq a x && Nat.beq b y
+  match l with
+  | [_, p, x] => are p x (ptx% "pragma") (ptx% "\"nounroll\"")
+  | [_, reg, dot, t, x] => are reg dot (ptx% "reg") (ptx% ".") &&
+      (are t x (ptx% "b64") (ptx% "%SP") || are t x (ptx% "b64") (ptx% "%SPL") ||
+        are t x (ptx% "b32") (ptx% "tmp"))
+  | [_, reg, dot, t, x, open', n, close] => are reg dot (ptx% "reg") (ptx% ".") &&
+      are open' close (ptx% "<") (ptx% ">") &&
+      (match word n with | .int _ => true | _ => false) &&
+      (are t x (ptx% "b64") (ptx% "%rd") || are t x (ptx% "b32") (ptx% "%r") ||
+        are t x (ptx% "pred") (ptx% "%p"))
+  | _ => false
+
 /-- The statements of a body after its `{`, up to the last `}`. The fuel is the number of tokens. -/
 def body : Nat → Scope → List Nat → List Stmt
   | 0, _, l => [.bad l]
@@ -157,7 +175,7 @@ def body : Nat → Scope → List Nat → List Stmt
       | none => [.bad (a :: r)]
       | some (s, k) =>
         cond (Nat.beq a (ptx% "."))
-          (cond (Nat.beq b (ptx% "reg") || Nat.beq b (ptx% "pragma")) (body n S k) <|
+          (cond (declares s) (body n S k) <|
            match s with
            | _ :: _ :: l =>
              match declared l with

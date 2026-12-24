@@ -597,6 +597,11 @@ run_cmd do
 #print axioms AsIf.GPU.PTX64.Public.as_if_log10_cr
 #print axioms AsIf.GPU.PTX64.Public.as_if_log1p_cr
 #print axioms AsIf.GPU.PTX64.Public.as_if_log2_cr
+#print axioms AsIf.GPU.PTX64.fulfils_of_tables
+#print axioms AsIf.GPU.PTX64.fulfils_cut_tables
+#print axioms AsIf.GPU.PTX64.fulfils_of_loops_tables
+#print axioms AsIf.GPU.PTX64.Public.as_if_pow_cr
+#print axioms AsIf.GPU.PTX64.Public.as_if_powf_cr
 #print axioms AsIf.GPU.PTX64.Public.as_if_rsqrt_cr
 #print axioms AsIf.GPU.PTX64.Public.as_if_sin_cr
 #print axioms AsIf.GPU.PTX64.Public.as_if_sinh_cr

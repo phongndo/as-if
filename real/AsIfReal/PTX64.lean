@@ -17,7 +17,8 @@ it.
 
 `PTX₀ f P` is about every module `W` that contains the tracked text (`HasMath64 W`), and about every
 state in which the function `f` can start, so for all words in its arguments. Each execution comes
-to a `ret` of `f` with `P`, or the thread stops because no memory in `.local` is left for a call.
+to a `ret` of `f` with `P`, or the thread stops at a call, as it does if its memory in `.local` is
+used up. `Machine.lean` allows this stop at every call, so nothing here says that there is enough.
 `PTX f P` is for the functions that can allocate memory. It assumes `System W`, that `malloc` and
 `free` do what `Machine.lean` says, and there the thread can also end with `trap`, which is the
 `abort` of the C code.
@@ -32,8 +33,8 @@ open AsIf AsIf.GPU AsIf.Math64 AsIf.Machine AsIf.Machine.Sym AsIfReal AsIfReal.M
 open AsIfReal.Math64
 
 /-- Each execution of `f` in the module `W` comes to a `ret` with `P s t`, for the states `s` at the
-start and `t` at the end. It can also stop if no memory is left for a call and, if `quits`, by
-`trap`. -/
+start and `t` at the end. It can also stop at a call, for want of memory in `.local`, and, if
+`quits`, by `trap`. -/
 def Comes (W : PTX64.World) (f : PTX64.Func) (quits : Bool) (P : State → State → Prop) : Prop :=
   ∀ s u, PTX64.Starts W f s → PTX64.Reach W (fun t => t.stop = some .full ∨
     quits = true ∧ t.stop = some .exit ∨ PTX64.Ends f s u t ∧ P s t.s) ⟨f, 0, s, u, none⟩
@@ -265,6 +266,10 @@ theorem log1p : PTX PTX64.Lib.as_if_log1p_cr (One Spec.log1p) :=
   one Spec.log1p_holds log1p_mono PTX64.Public.as_if_log1p_cr
 theorem log2 : PTX PTX64.Lib.as_if_log2_cr (One Spec.log2) :=
   one Spec.log2_holds log2_mono PTX64.Public.as_if_log2_cr
+theorem pow : PTX PTX64.Lib.as_if_pow_cr (Two Spec.Pow) :=
+  two Spec.pow_holds pow_mono PTX64.Public.as_if_pow_cr
+theorem powf : PTX PTX64.Lib.as_if_powf_cr (Two32 Spec.Powf) :=
+  two32 powf_mono Spec.powf_holds (fun _ _ e => e) (fun _ _ => rfl) PTX64.Public.as_if_powf_cr
 theorem rsqrt : PTX₀ PTX64.Lib.as_if_rsqrt_cr (One ⟨0#64, Total.nan, ReciprocalRoot⟩) :=
   one₀ Total.rsqrt_total PTX64.Public.as_if_rsqrt_cr
 theorem sin : PTX PTX64.Lib.as_if_sin_cr (One Spec.sin) :=

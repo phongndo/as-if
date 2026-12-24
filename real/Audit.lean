@@ -339,6 +339,8 @@ run_cmd do
 #print axioms AsIfReal.PTX64.tanpi
 #print axioms AsIfReal.PTX64.fma
 #print axioms AsIfReal.PTX64.fmod
+#print axioms AsIfReal.PTX64.pow
+#print axioms AsIfReal.PTX64.powf
 #print axioms AsIfReal.TPU32.expf
 #print axioms AsIfReal.TPU32.cbrtf
 #print axioms AsIfReal.TPU32.tgammaf

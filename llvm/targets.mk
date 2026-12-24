@@ -618,3 +618,8 @@ endif
 aarch64-fnmadd: | build
 	python3 -B tests/llvm/upstream/aarch64_fnmadd.py
 check: aarch64-fnmadd
+
+.PHONY: nvptx-selp-param
+nvptx-selp-param: | build
+	python3 -B tests/llvm/upstream/nvptx_selp_param.py
+check: nvptx-selp-param
