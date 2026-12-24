@@ -11,8 +11,8 @@ typedef struct asif_m64_scaled_dd {
     int k;
 } asif_m64_scaled_dd;
 
-/* e^x for |x| <= 746, with an error below 17/2^74 * 2^(j/128), where j < 128. Here p.hi is between
- * 0.99 and 2.01, and |p.lo| < 2^-17. The steps are those of exp. */
+/* e^x for |x| <= 746, with a relative error below 18/2^74. Here p.hi is between 0.99 and 2.01, and
+ * |p.lo| < 2^-17. The steps are those of exp. */
 static inline asif_m64_scaled_dd asif_m64_exp_parts(double x) {
     double k = rint(x * 0x1.71547652b82fep+7);
     int n = (int)k;
@@ -20,14 +20,14 @@ static inline asif_m64_scaled_dd asif_m64_exp_parts(double x) {
     return (asif_m64_scaled_dd){asif_m64_exp_core(r.hi, r.lo, (uint32_t)n & 127), n >> 7};
 }
 
-/* e^x for |x| <= 700 as one sum, with a relative error below 2^-69 and |lo| <= 2^-53 hi. */
+/* e^x for |x| <= 64 as one sum, with a relative error below 9/10 * 2^-69 and |lo| <= 2^-53 hi. */
 static inline asif_m64_dd asif_m64_exp_dd(double x) {
     asif_m64_scaled_dd y = asif_m64_exp_parts(x);
     double t = asif_m64_u2d((uint64_t)(int64_t)(y.k + 1023) << 52);
     return asif_m64_fast_two_sum(y.p.hi * t, y.p.lo * t);
 }
 
-/* (e^x - 1)/x for |x| <= 1/16 with an error below 2^-67, and |lo| < 2^-15.
+/* (e^x - 1)/x for |x| <= 1/16 with an error below 2^-67 + 2^-72, and |lo| <= 2^-15.
  *
  * This is 1 + x/2 + x^2/6 + x^3 * (1/4! + x/5! + ... + x^7/11!). The first two terms are exact, and
  * the third one is a product of two double-doubles. */

@@ -17,6 +17,8 @@ import AsIfReal.Math64.Exp2
 import AsIfReal.Math64.ExpCore
 import AsIfReal.Math64.ExpStep
 import AsIfReal.Math64.ExpTable
+import AsIfReal.Math64.Expm1Core
+import AsIfReal.Math64.Expm1Ratio
 import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf
