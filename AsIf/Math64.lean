@@ -16,6 +16,7 @@ import AsIf.Math64.DefinedHypot
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide
 import AsIf.Math64.DefinedLog
+import AsIf.Math64.DefinedLogDd
 import AsIf.Math64.DefinedLogRound
 import AsIf.Math64.DefinedPowerRound
 import AsIf.Math64.DefinedPowfNear
