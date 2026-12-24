@@ -31,7 +31,9 @@ Results that are NaN keep their bits too, and so do states that `set_state` rest
 PyTorch accepts a state whose counters point past the end of its 624 words, and then reads past them. That is
 from its source, and we did not run it.
 
-**Result.** SESSIONS: primary, AVX-512, bf16, encoder, issue 22414, losses.
+**Result.** On one thread `LlamaForCausalLM(config)` with 35.4 million parameters takes 77–81 ms instead of 210–219: **2.63–2.80 times as fast** with AVX2, and 3.53–3.68 with the new AVX-512 kernels.
+Four layers in BF16 gain 3.13–3.20 times, twelve encoder layers of `torch.nn` 2.48–2.61, and the loop of [issue 22414](https://github.com/pytorch/pytorch/issues/22414) 1.93–1.96. No workload lost in any of the 840 runs:
+the lowest median is 0.96, for 16 numbers in a call.
 
 ## What the patch does
 
@@ -88,7 +90,38 @@ That depends on the compiler. The tests used GCC 14 against a wheel from GCC 13.
 
 ## Speed
 
-SESSIONS: table and notes.
+The baseline is the unmodified wheel of PyTorch 2.16.0, which runs its AVX2 kernels on every CPU with AVX2. Two sessions on two CPUs of one Zen 5 machine, one thread, 12 runs for each workload. The ranges go over the medians of these runs.
+
+| 10^6 numbers | PyTorch, ns a number | AVX2, times as fast | AVX-512, times as fast |
+|---|---:|---:|---:|
+| `uniform_`, binary32 | 1.50–1.54 | 7.81–8.01 | 14.68–15.49 |
+| `uniform_`, BF16 | 2.26–2.31 | 3.13–3.21 | 3.80–3.90 |
+| `uniform_`, binary64 | 2.31–2.35 | 4.67–4.93 | 8.24–8.73 |
+| `normal_`, binary32 | 1.86–1.89 | 3.11–3.14 | 6.12–6.21 |
+| `normal_`, BF16 | 2.66–2.71 | 4.03–4.06 | 8.07–8.27 |
+| `normal_`, binary64 | 10.61–10.80 | 1.13–1.13 | 1.16–1.17 |
+| `random_(0, 1000)`, int64 | 1.61–1.80 | 4.29–4.79 | 8.29–9.42 |
+| `random_(0, 256)`, uint8 | 1.45–1.48 | 1.94–1.95 | 2.56–2.58 |
+| `bernoulli_`, binary32 | 3.32–3.39 | 8.55–8.72 | 14.44–15.32 |
+
+| Numbers in a call | `uniform_` | `normal_` | `random_`, int64 |
+|---|---:|---:|---:|
+| 1 | 0.98–1.01 | 0.96–1.00 | 0.98–1.00 |
+| 8 | 0.99–1.01 | 0.98–1.01 | 0.99–1.01 |
+| 16 | 0.99–1.02 | 0.96–1.00 | 0.97–0.99 |
+| 100 | 1.17–1.21 | 1.17–1.20 | 1.16–1.19 |
+| 624 | 2.07–2.11 | 1.89–1.92 | 1.92–1.96 |
+| 1,000 | 2.55–2.61 | 2.10–2.13 | 2.25–2.29 |
+| 10,000 | 6.07–6.20 | 2.95–2.96 | 3.92–3.94 |
+
+The second table is for AVX2. With AVX-512 the same calls gain 9.61–9.90, 5.38–5.45 and 6.86–7.17 times at 10,000 numbers and nothing up to 16. On a CPU with only SSE2, 10^6 numbers gain 2.43–2.44 (`uniform_`), 1.16–1.16 (`normal_`) and
+1.80–1.86 times (`random_`).
+
+- **A loop that is not steady.** The loop of an augmentation (`avx2-batches`) gains 1.33–1.74 times. Its times differ by more than 1.25 times between the runs, in both arms. So do those of the control without random numbers, whose ratio is 0.999 to 1.002.
+- **The builds differ.** The new kernels were compiled with Nix's GCC 14, which here adds checks of the stack, frame pointers and cleared registers to many functions. A release build would not. The wheel's kernels were taken as they are, from GCC 13.3. We did not time a build of ours without these options.
+- **Repeated parts.** The driver rejected 25 parts because other work ran on the machine, before anyone looked at a time. They were repeated.
+
+`python3 -B benchmarks/torch_rng_evidence.py --show` prints every workload from the [CPU 11](../benchmarks/evidence/torch-rng-11.tar.gz) and [CPU 14](../benchmarks/evidence/torch-rng-14.tar.gz) archives.
 
 **Threads** were not measured in a session, so this page gives no numbers for them. A fill that was serial can now wait for
 a late thread on a busy host, as other parallel operations of PyTorch can.

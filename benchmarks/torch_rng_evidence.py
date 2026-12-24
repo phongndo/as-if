@@ -11,7 +11,7 @@ from trial import digest
 
 ROOT = Path(__file__).with_name("evidence")
 CPUS = (11, 14)
-REVISION = "pending"  # the lead sets the revision of the sessions
+REVISION = "e2eff6ced0b9e6c74da6a815022a5679c081ef8c"
 PRIMARY = "avx2-llama"
 CONTROLS = ["avx2-none"]
 CELLS = len(LAYOUTS) * len(SEEDS)  # of one workload in one session
