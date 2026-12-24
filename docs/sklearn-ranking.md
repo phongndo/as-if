@@ -73,6 +73,22 @@ These are samples, not a proof for all inputs.
 | `ndcg_score`, 1,000 x 10 without ties | 0.26 to 0.27 | yes |
 | `ndcg_score` with ties | | no, a wrong result |
 
+## On Arm, a screen
+
+One run on an Apple M5 Pro on 2026-12-23, three tables for each comparison, seven pairs (three for whole programs), not archived. The tests above pass
+there with the newest and the oldest NumPy and SciPy, and every timed answer had the bytes of stock scikit-learn.
+
+| Call | Speed over scikit-learn |
+|---|---|
+| Average precision, 10,000 rows of 10 labels | 58.6 to 60.4 |
+| `dcg`, `ndcg` and ranking loss, the same size | 15.1 to 25.3 |
+| 8 rows of 10 labels | 1.1 to 2.3 |
+| `permutation_importance` of a forest, 100 rows | 2.0 |
+| `GridSearchCV` with trees, 900 rows | 3.1 to 3.2 |
+| `dcg` with sums that overflow | 0.96 to 0.98 |
+
+Against scikit-learn nothing was below 0.96. A user's own lines without checks are faster at 5 and 10 labels, 2.4 to 3.0 times, as on x86-64.
+
 ## Limits
 
 - With 1 to 7 rows nothing is gained. With 1,000 labels it is about 2 times for the gains and 3 times for the average precision.
@@ -95,4 +111,4 @@ print(lrap(true, score), lrap(true, score.astype("f2")))
 
 - `coverage_error` has no loop, and nothing changes there.
 - NaN and infinity reach only the private function `_dcg_sample_scores`. The public ones refuse them.
-- One machine, one thread and one version of scikit-learn. Nothing is claimed for other CPUs.
+- One machine, one thread and one version of scikit-learn. For other CPUs there is only [a screen on Arm](#on-arm-a-screen).

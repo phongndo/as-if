@@ -42,10 +42,26 @@ another `min_periods`. `--defects` plants 24 errors, one at a time, and each mus
 
 These are samples, not a proof for all inputs.
 
+## On Arm, a screen
+
+One run on an Apple M5 Pro on 2026-12-23 with the same pandas, three tables for each call, five pairs, not archived.
+The test above ran there with 20,000 random calls and found no difference.
+
+| Call | Speed over pandas |
+|---|---|
+| Mean of 4 values, 1,000 groups of 10 rows, one column and three | 12.4, 24.4 to 24.6 |
+| Mean of 4 values, 3,331 groups of 143 rows | 4.4 to 4.5 |
+| Mean of 4 values, 500 groups of 252 rows, one column and three | 3.1, 4.8 |
+| Sum over 30 days, 500 groups of 252 rows | 1.4 |
+| `expanding`, `ewm`, 500 groups of 252 rows | 2.0, 1.7 |
+| One group of 5 rows | 1.00 to 1.08 |
+
+The lowest median of all 76 comparisons was 0.99.
+
 ## Limits
 
 - With few large groups nearly all time goes into the loop over the windows, and nothing is gained.
 - Rows that are not in group order, for example sorted by date, gain less than the same rows in group order. The largest part of what remains there is the index of the result: pandas hashes and sorts the row labels to build it.
   Numbering the groups and taking the rows into group order come next. `pandas_windows.py --today` prints the shares.
 - The new functions are put in place of two methods from outside. A patch of pandas would not need the counters that the tests use.
-- One machine and one version of pandas.
+- One machine and one version of pandas, and [a screen on Arm](#on-arm-a-screen).
