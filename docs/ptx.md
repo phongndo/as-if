@@ -187,10 +187,12 @@ tracked text and takes it through the generator, the parser and the executor to 
 function. The parser has to refuse each change of its fixed kinds or read another function, and for a
 sample of the changes the proof has to fail. It does not change declarations. A proof that fails shows
 only that it needs the statement, and nothing here is about `ptxas` or a GPU. A limit of time, depth or
-memory counts as unknown. If the executor stops at the changed text, so that there is no program for the
-proof, this counts as found too, and the line says `by the executor`. If it stops later, inside of a program,
-the change also counts as found, and the line does not say so. Both say less than a proof that fails. The
-runs below were not checked for the second.
+memory counts as unknown. If the executor stops in the changed text, for example at a branch to a place without a statement or on a
+path that does not end, the change is `refused`. The theorem fails then too, but only because the text is
+outside of what the executor can do, so this is not counted as found. The script then tries another change.
+
+The runs below are from before this distinction, so a change that they call found can be one where the
+executor stops.
 
 Its default run of 2026-12-24 changed one statement in each of three functions, `asif_m64_normalize`,
 `asif_m64_copy` and `asif_m64_trig_above`, and each time the proof failed. The six texts that have to pass

@@ -156,9 +156,8 @@ proofs do not name and with a byte of such a table, the theorem has to pass. And
 that gives no instruction for the decoder has to be refused.
 
 [ptx.py](../tests/machine/ptx.py), the same kind of test for PTX, takes the limits from
-this script, but it does not count *refused* apart. If the executor stops there, the
-change counts as found. The words "by the executor" in front of the place say so only if
-there was no program at all.
+this script and also counts *refused* apart. There it does not say why the executor stops,
+and a path that does not end is *refused* too.
 
 `make machine-bytes` takes a few bytes of each of these functions:
 
