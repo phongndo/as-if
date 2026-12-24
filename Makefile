@@ -53,7 +53,7 @@ proof-real: proof
 	cd real && lake build
 	cd real && lake env lean -DwarningAsError=true Audit.lean
 	cd real && lake env python3 -BO ../tests/check_audit.py AsIfReal Audit.lean
-	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" AsIfReal.Nearest AsIfReal.Exp2 \
+	cd real && lake env "$$(lean --print-prefix)/bin/leanchecker" AsIfReal.Nearest AsIfReal.NeighbourCache AsIfReal.Exp2 \
 		AsIfReal.ExpCore AsIfReal.Exp AsIfReal.Exp10 AsIfReal.Rsqrt \
 		AsIfReal.Pi AsIfReal.Sinpi AsIfReal.Cospi AsIfReal.Tanpi \
 		AsIfReal.LogTools AsIfReal.Log2 AsIfReal.Logf AsIfReal.Log10 \

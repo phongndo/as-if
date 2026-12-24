@@ -360,5 +360,61 @@ class Parts(unittest.TestCase):
         self.refused(found, "busy")
 
 
+class WholeFiles(unittest.TestCase):
+    """The record of whole files must be of the programs that build.sh made, also of those that nobody timed."""
+
+    def record(self, study):
+        """The record and the list of the build, both right"""
+        programs = {arm: f"{i:064x}" for i, arm in enumerate(study.file_arms, 1)}
+        made = {f"{arm}{o}/llama-quantize": sha if not o else "f" * 64 for arm, sha in programs.items() for o in ORDERS}  # fmt: skip
+        files = {
+            cell: {f"{arm}-{n}": f"{i:064x}" for arm in study.file_arms for n in evidence.THREADS}
+            for i, cell in enumerate(study.types)
+        }  # fmt: skip
+        return {"model": MODEL[1], "matrix": MATRIX[1], "programs": programs, "files": files}, made  # fmt: skip
+
+    def read(self, study, record, made):
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t, "files.json")
+            path.write_text(json.dumps(record))
+            evidence.whole_files(path, made, study)
+
+    def refused(self, study, record, made, why):
+        with self.assertRaisesRegex(ValueError, why):
+            self.read(study, record, made)
+
+    def test_every_program_is_the_one_that_was_built(self):
+        for study in (evidence.K, evidence.IQ):
+            self.read(study, *self.record(study))
+            for arm in study.file_arms:
+                for sha in ("e" * 64, None):
+                    record, made = self.record(study)
+                    record["programs"][arm] = sha
+                    self.refused(study, record, made, "another build")
+                record, made = self.record(study)
+                del made[f"{arm}/llama-quantize"]
+                self.refused(study, record, made, "another build")
+                record["programs"][arm] = None
+                self.refused(study, record, made, "without a hash")
+
+    def test_stock_under_the_name_of_a_patch(self):
+        for study in (evidence.K, evidence.IQ):
+            stock = "stock-clang"
+            for arm in study.file_arms:
+                if arm == stock:
+                    continue
+                record, made = self.record(study)
+                record["programs"][arm] = record["programs"][stock]
+                self.refused(study, record, made, "another build")
+                made[f"{arm}/llama-quantize"] = record["programs"][stock]
+                self.refused(study, record, made, "are equal")
+
+    def test_one_other_file(self):
+        for study in (evidence.K, evidence.IQ):
+            record, made = self.record(study)
+            record["files"][study.types[0]][f"{study.file_arms[-1]}-{evidence.THREADS[-1]}"] = "d" * 64  # fmt: skip
+            self.refused(study, record, made, "files differ")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import AsIfReal.Nearest
+import AsIfReal.NeighbourCache
 import AsIfReal.Exp2
 import AsIfReal.ExpCore
 import AsIfReal.Exp

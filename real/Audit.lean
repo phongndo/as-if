@@ -99,3 +99,8 @@ run_cmd do
 #print axioms AsIfReal.Math64.cos_correct
 #print axioms AsIfReal.Math64.cos_zeros
 #print axioms AsIfReal.Math64.cos_special
+#print axioms AsIfReal.NeighbourCache.dist_near
+#print axioms AsIfReal.NeighbourCache.order_kept
+#print axioms AsIfReal.NeighbourCache.score_near
+#print axioms AsIfReal.NeighbourCache.exact_winner
+#print axioms AsIfReal.NeighbourCache.skip_same

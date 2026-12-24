@@ -7,8 +7,10 @@
 [Evidence](../benchmarks/gguf_quant_evidence.py)
 
 ```sh
-llama-quantize Qwen3-1.7B-BF16.gguf Qwen3-1.7B-Q4_K_M.gguf Q4_K_M
+llama-quantize Qwen3-1.7B-BF16.gguf Qwen3-1.7B-Q4_K_M.gguf Q4_K_M 8
 ```
+
+The 8 is the number of threads. Without it the tool takes one for each hardware thread, and with more threads [the gain is smaller](#speed).
 
 llama.cpp stores a K-quant matrix in groups of 16 or 32 weights, each with its own scale. To find the scale it
 tries 16 to 37 candidates per group and keeps the one with the smallest error. This search takes about nine tenths of
@@ -60,7 +62,7 @@ stops with an error and leaves no usable file. Without the planted value the sam
 - *A NaN with the only weight of its group that is not zero.* `make_qx_quants` returns the scale 0 there, and `make_qx_quants_lanes` returns NaN. For a NaN without a
   payload the blocks are still equal in every sampled case. But `make_qx_quants_lanes` is no drop-in for other callers of `make_qx_quants`.
 
-[`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) proves the idea for any arithmetic, so also for rounded sums, infinities and NaN:
+[`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) proves the idea for any arithmetic, so also for rounded sums, infinities and NaN. Only `clamp_round` is about rational numbers:
 
 | Theorem | Says |
 |---|---|
@@ -68,7 +70,7 @@ stops with an error and leaves no usable file. Without the planted value the sam
 | `same_candidate` | So it picks the same candidate |
 | `search_choose`, `none_better`, `first_wins` | Which one that is: no candidate has a smaller error, and of several with equal errors the first wins. A candidate without a solution is never taken. This is the search of `make_qkx2_quants` and `make_qkx3_quants`. `make_qx_quants` compares products of sums instead, so only the first two theorems speak about it |
 | `levels_again` | The levels may be computed again at the end |
-| `clamp_round` | The clamp may come before the rounding |
+| `clamp_round` | The clamp may come before the rounding, for rational numbers |
 | `tie_matters` | With `≤` in place of `<` another candidate wins |
 
 **Not proved**: the C. That covers the transpose, the check for large values, that `nearest_int` rounds as the theorem assumes, and that the
@@ -79,7 +81,7 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 | `gguf_quant.py kernel`, `round` | **Every** binary32 number up to 4,194,303 of either sign, for all five ranges of levels | |
 | `gguf_quant.py kernel`, `search` | 12,800,000 groups per build against the scalar functions: ties, constants, subnormals, infinities, many kinds of weights | A sample |
 | `gguf_quant.py kernel`, `rows` | 447,400 comparisons of a block of 256 weights with GCC and 445,550 with Clang, for each patch: all five types against the stock file, 15 kinds of input, two of them with NaN and one with infinities, 6 kinds of matrix | A sample. NaN with a payload is counted apart |
-| `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only about one of 1.7 million searches (12 of 20,480,000), so that path has few samples |
+| `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only about one of 1.7 million searches (12 of 20,480,000, `ggufq-51.log`, not archived), so that path has few samples |
 | `gguf_quant.py objects` | The machine code of the AVX2 copies holds no fused operation. The check fails for copies made for x86-64-v3, and for GCC with `-mfma`. Compilers for musl and MinGW get no copies | macOS, MSVC, Android, FreeBSD |
 | `gguf_quant.py files` | Whole files of a small model: nine file types, with and without a matrix, 1 and 16 threads, all programs. One SHA-256 per type. NaN and infinity are refused | One small model |
 | Timed sessions | The SHA-256 of every timed file of the full model | One model |
@@ -140,14 +142,17 @@ What it does:
 - "This neighbour is nearer" becomes a mask. A tie keeps the earlier neighbour, as before.
 - The best scale is still chosen by the scalar loop, in the same order.
 - The cache of llama.cpp's pull request 31910 is not needed any more, and five copies of the code that splits off the signs become one function. The patch adds 242 lines
-  and removes 386.
+  and removes 386, blank ones not counted.
+- **That stock with its cache writes the same bytes rests on the margin of that cache.** It takes a winner in binary64 without the exact search only if every other score is worse by more than a tolerance.
+  [`exact_winner`](../real/AsIfReal/NeighbourCache.lean) proves that this tolerance is larger than all rounding errors together, so the exact search, which the patch always does, ends at the same neighbour. `skip_same` covers the scales that stock
+  leaves out because they repeat the one before. By reading only: the link to the C code, that its bounds of 2^100 exclude overflow, and that two products are exact in binary64.
 
 **Correctness.** `lanes_eq` and `same_candidate` of [`LaneSearch.lean`](../AsIf/Optimizations/LaneSearch.lean) hold here too, with a scale as the lane and a neighbour as the candidate.
 The theorem speaks about that search for any arithmetic. It does not speak about the lookup of the errors, the shared lists or the C. These are tested, with GCC and Clang:
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
+| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build (`gpuq-42-kernel.log`, not archived) against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
 | `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |

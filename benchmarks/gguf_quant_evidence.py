@@ -171,12 +171,14 @@ def separate(first, second):
     require(max(c["end"] for c in first) <= min(c["start"] for c in second), "the sessions overlap")  # fmt: skip
 
 
-def whole_files(path, timed, study=K):
-    """The record of `tests/kernels/gguf_quant.py files`: the timed programs, all types, one SHA-256 per type."""
+def whole_files(path, made, study=K):
+    """The record of `tests/kernels/gguf_quant.py files`: the programs of the timed build, all types, one SHA-256 per type.
+    `made` is all that build.sh recorded, also the programs that nobody timed."""
     record = json.loads(path.read_text())
     programs = record["programs"]
-    require(set(programs) == set(study.file_arms), "programs")
-    require(all(programs[arm] == timed[arm] for arm in study.arms), "other programs timed")
+    require(programs == {arm: made.get(f"{arm}/llama-quantize") for arm in study.file_arms}, "programs of another build")  # fmt: skip
+    require(all(map(sha256_ok, programs.values())), "a program without a hash")
+    require(len(set(programs.values())) == len(programs), "two programs of the whole files are equal")  # fmt: skip
     require((record["model"], record["matrix"]) == (MODEL[1], MATRIX[1]), "another model")  # fmt: skip
     want = set(study.types)
     require(set(record["files"]) == want, "file types")
@@ -234,14 +236,14 @@ def main():
                 f"{'':14} {found['excluded']} parts excluded for their host, {found['again']} inputs read again into the page cache"
             )
     separate(*sessions.values())
-    revision, programs, _ = made = sessions[1][0]["build"]
+    revision, programs, built = made = sessions[1][0]["build"]
     require(all(c["build"] == made for f in sessions.values() for c in f), "the cells differ in their build")  # fmt: skip
     require(revision.startswith(study.revision), "wrong revision")
     require(set(programs) == {arm + o for arm in study.arms for o in ORDERS}, "programs")
     require(len(set(programs.values())) == len(programs), "two programs are equal")
     spent = [sum(c["ns"] for c in f) / 6e10 for f in sessions.values()]
     print("accepted parts took", ", ".join(f"{t:.1f}" for t in spent), "minutes")
-    whole_files(study.files, programs, study)
+    whole_files(study.files, built, study)
     for s in () if a.iq else SESSIONS:
         r = results["q4_k_m", STOCK_CLANG, s]
         require(r["bootstrap_95"][1] < 1, "stock from Clang is not the weaker baseline")
