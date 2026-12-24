@@ -122,7 +122,7 @@ theorem tanpi_tells {n : ℕ} (hn : 2 ≤ n) (m : W64) (s : W) (ym : W64) (k : W
   rw [tanpi_side_spec m s ym k (by omega) m62 y54 small]
   exact ratio_tells (by omega) small near y54 (by simp [wave])
 
-/-- **`asif_m64_tanpi_above` ends** for `0 < r < 1/2` with the side of `y`, unless both are equal. -/
+/-- **`asif_m64_tanpi_above` ends** for `0 < r < 1/2` with the side of `y`, unless both agree. -/
 theorem _root_.AsIfReal.Math64.tanpi_above_ends (m : W64) (s : W) (ym : W64) (k : W)
     (m0 : 0 < m.toNat) (hm : 2 * m.toNat < 2^s.toNat) (m62 : m.toNat < 2^62)
     (y54 : ym.toNat < 2^54)

@@ -113,6 +113,7 @@ import AsIfReal.Math64.Tan
 import AsIfReal.Math64.TanCore
 import AsIfReal.Math64.TanSide
 import AsIfReal.Math64.Tanh
+import AsIfReal.Math64.Tanpi
 import AsIfReal.Math64.Ten
 import AsIfReal.Math64.Total
 import AsIfReal.Math64.TotalPairs
