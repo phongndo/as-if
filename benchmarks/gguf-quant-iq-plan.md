@@ -60,7 +60,7 @@ Each part has two blocks. By the exploratory block a part runs the programs for 
   16 threads, from all ten programs, stock among them.
 - **Primary, time**: in both sessions and for each primary cell the lower end of the 95% interval, and the median of each link order, lie above **1.5** for
   `iq-lanes-gcc` and above **2.0** for `iq-clones-gcc`. These limits were set before the final patch was timed.
-- **Losses**: the rule of the K plan, for each patched arm by itself. Two of the six groups of a session with a median below 0.95 block graduation.
+- **Losses**: the rule of the K plan, for each patched arm by itself. Two of the six groups of a session with a median below 0.95 block graduation. `iq2_s-matrix` has one link order and so three groups, and there two of the three block.
 - **Exploratory only**: the full model, 1, 16 and 32 threads, Clang's build, AVX-512 copies, and versions with intrinsics.
 - **Not measured**: other CPUs, Arm, other models.
 
@@ -95,6 +95,11 @@ The same job with Clang's builds was disturbed: the same program ran for 6.3 to 
 
 The reader takes only parts of this build. It refuses a part whose programs come from [`release.sh`](gguf_quant/release.sh), as it refuses a part of the K study whose programs do not.
 The checks of the code (`kernel`, `defects`, `sanitizer`) compile the patch with the options of a release, and the checks of whole programs (`objects`, `files`) use the programs of the study.
+
+## 2026-12-24: rules settled before the second session
+
+The [rules that the K plan settled](gguf-quant-plan.md#2026-12-24-rules-settled-before-the-first-session-that-counts) on this day hold here too: another day, the 45 minutes, the losses and the interval. Session 1 ran on 2026-12-23, and no time of it was used for them.
+All or nothing means here: if one of the two patched arms misses its limit in one primary cell in one session, the claim fails as a whole, for both arms. The page keeps the numbers.
 
 ## Numbers that guided this plan
 

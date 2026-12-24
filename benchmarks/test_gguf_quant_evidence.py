@@ -41,12 +41,12 @@ SECONDS = {arm: 7.0 / (i + 1) for i, arm in enumerate(ARMS)}
 IQ_SECONDS = {arm: 7.0 / (i + 1) for i, arm in enumerate(IQ_ARMS)}
 
 
-def part(cell, i):
+def part(cell, i, seconds=60):
     """A part as the driver writes it, on a quiet host, with stock 2 times slower than the patch."""
     cpus, controller = PLACES[CELLS[cell][1]]
     others = [n + 16 for n in cpus]
-    ticks = {f"cpu{n}": [6000, 5900 if n in cpus else 20] for n in range(32)}
-    load = team_activity(ticks, cpus, others) | {"elapsed_ns": 60 * 10**9, "wait_ns": 0}
+    ticks = {f"cpu{n}": [100 * seconds, 100 * seconds - 100 if n in cpus else seconds // 3] for n in range(32)}  # fmt: skip
+    load = team_activity(ticks, cpus, others) | {"elapsed_ns": seconds * 10**9, "wait_ns": 0}  # fmt: skip
     load = {k: float(v) if k in ("foreign", "peak", "sibling") else v for k, v in load.items()}  # fmt: skip
     iq = cell in IQ_CELLS
     programs = {name: f"{i:064x}" for i, name in enumerate(programs_of(cell))}
@@ -55,7 +55,7 @@ def part(cell, i):
         built |= {f"built-{cc}.txt": "c" * 64 for cc in gguf_quant.COMPILERS}
     manifest = {
         "status": "complete", "exploratory": False, "changes": "", "revision": "0" * 40, "schedstat": "thread-self",
-        "utc_start": "2026-12-22T10:00:00Z", "utc_end": "2026-12-22T10:01:00Z",
+        "utc_start": "2026-12-22T10:00:00Z", "utc_end": f"2026-12-22T10:{seconds // 60:02}:{seconds % 60:02}Z",
         "team_cpus": cpus, "team_siblings": others, "controller_cpu": controller,
         "observed_cpus": list(ticks), "cpu_ticks_total_busy": ticks, "windows": [load], "activity": load,
         "libraries": {f"build/gguf-quant/{name}/llama-quantize": {"sha256": sha, "text": ""} for name, sha in programs.items()},
@@ -338,10 +338,48 @@ class Parts(unittest.TestCase):
         first = {"start": "2026-12-22T10:00:00Z", "end": "2026-12-22T11:00:00Z"}
         later = {"start": "2026-12-23T10:00:00Z", "end": "2026-12-23T11:00:00Z"}
         evidence.separate([first], [later])
-        evidence.separate([first], [later | {"start": first["end"]}])
         for second in ([first], [later, first]):
             with self.assertRaisesRegex(ValueError, "overlap"):
                 evidence.separate([first], second)
+
+    def test_sessions_on_two_days(self):
+        """The days are those of the host, eight hours behind UTC."""
+        for ended, started, good in (
+            ("2026-12-25T06:30:00Z", "2026-12-25T13:00:00Z", True),  # 22:30, then 05:00
+            ("2026-12-25T06:30:00Z", "2026-12-25T12:30:00Z", True),  # six hours
+            ("2026-12-25T06:30:00Z", "2026-12-25T12:29:59Z", False),
+            ("2026-12-25T06:30:00Z", "2026-12-25T08:30:00Z", False),  # after midnight
+            ("2026-12-24T18:00:00Z", "2026-12-25T07:59:59Z", False),  # one day
+            ("2026-12-24T18:00:00Z", "2026-12-24T18:00:00Z", False),
+        ):
+            first, second = (
+                [{"start": ended, "end": ended}],
+                [{"start": started, "end": started}],
+            )
+            with self.subTest(started):
+                if good:
+                    evidence.separate(first, second)
+                else:
+                    with self.assertRaisesRegex(ValueError, "two days"):
+                        evidence.separate(first, second)
+
+    def test_minutes_of_a_session(self):
+        """A rejected part counts like the longest accepted one, and a late cell takes all later ones with it."""
+        found = [part(self.CELL, i, 50) for i in range(PARTS[self.CELL])]
+        found[3] = part(self.CELL, 3, 58)
+        many = [{"part": 1, "try": t, "reason": "competing CPU activity in window: {}"} for t in range(3)]  # fmt: skip
+        read = self.read(found, **{"rejected.json": json.dumps(many).encode()})
+        self.assertEqual(read["ns"], (50 * (PARTS[self.CELL] - 1) + 58) * 10**9)
+        self.assertEqual(read["used"] - read["ns"], 3 * 58 * 10**9)
+        minutes = 60 * 10**9
+        for one, other, want in (
+            ((20, 25), (20, 25), [True, True]),
+            ((20, 25), (20, 25.01), [True, False]),
+            ((20, 25.01, 0), (1, 1, 1), [True, False, False]),
+            ((45.01, 1), (1, 1), [False, False]),
+        ):
+            sessions = [[{"used": u * minutes} for u in s] for s in (one, other)]
+            self.assertEqual(evidence.on_time(sessions), want)
 
     def test_one_table_in_a_part(self):
         with self.assertRaisesRegex(ValueError, "q5_k_m 1: files"):
@@ -455,7 +493,7 @@ class Main(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             for cell in study.primary:
                 for s in evidence.SESSIONS:
-                    found = [part(cell, i) for i in range(PARTS[cell])]
+                    found = [part(cell, i, 40) for i in range(PARTS[cell])]
                     for m, rows in found:
                         m["artifacts"] = made | m["artifacts"]
                         for at in ("utc_start", "utc_end"):
@@ -497,8 +535,13 @@ class Main(unittest.TestCase):
         def other_file(record, session, m, rows):
             record["files"] = {}
 
+        def same_day(record, session, m, rows):
+            for at in ("utc_start", "utc_end"):
+                m[at] = m[at].replace("-22T10", "-21T17")
+
         for name in ("K", "IQ"):
             for change, why in (
+                (same_day, "two days"),
                 (lost, "losses block"),
                 (other_revision, "wrong revision"),
                 (other_file, "file types"),
@@ -508,6 +551,13 @@ class Main(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, why),
                 ):
                     self.run_main(name, change)
+
+    def test_a_late_primary_cell(self):
+        with (
+            mock.patch.object(evidence, "LIMIT", 19 * 60 * 10**9),
+            self.assertRaisesRegex(ValueError, "not within the 45 minutes"),
+        ):
+            self.run_main("K")
 
 
 if __name__ == "__main__":

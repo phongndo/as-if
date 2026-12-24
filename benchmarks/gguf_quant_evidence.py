@@ -7,6 +7,7 @@ import json
 import statistics
 import sys
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -36,7 +37,7 @@ from gguf_quant_time import (
     plan,
     signature,
 )
-from llama_batch_evidence import host
+from llama_batch_evidence import ZONE, host
 from pairs import summarize
 from record import check_build, duration, require, sha256_ok
 
@@ -55,6 +56,9 @@ IQ_REVISION = "pending"
 LOWEST = 1.7
 IQ_LOWEST = {IQ_NEW: 1.5, IQ_CLONES: 2.0}
 LOSS = 0.95
+# Of quiet time for a session, rejected parts included, and the hours between two sessions
+LIMIT = 45 * 60 * 10**9
+APART = timedelta(hours=6)
 
 
 def check(files):
@@ -162,6 +166,8 @@ def read(cell, path):
         "sha": sha,
         "build": build(found[0]),
         "ns": sum(map(duration, found)),
+        # The archive names the rejected parts without their length. Each counts like the longest accepted one
+        "used": sum(map(duration, found)) + len(excluded) * max(map(duration, found)),
         "excluded": len(excluded),
         "again": sum(m["inputs_read_again"] for m in found),
         "start": min(m["utc_start"] for m in found),
@@ -180,8 +186,21 @@ def judge(name, sessions):
 
 
 def separate(first, second):
-    """No part of the second session may start before the first session has ended. The clock counts whole seconds."""
-    require(max(c["end"] for c in first) <= min(c["start"] for c in second), "the sessions overlap")  # fmt: skip
+    """The second session starts after the first has ended, on a later day of the host and at least six hours later."""
+    ended, started = (
+        datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S%z").astimezone(ZONE)
+        for stamp in (max(c["end"] for c in first), min(c["start"] for c in second))
+    )
+    require(ended <= started, "the sessions overlap")
+    require(ended.date() < started.date() and started - ended >= APART, "the sessions are not on two days")  # fmt: skip
+
+
+def on_time(sessions):
+    """For each cell, in the order of the table, whether it was complete within the limit in every session."""
+    return [
+        all(sum(c["used"] for c in found[: i + 1]) <= LIMIT for found in sessions)
+        for i in range(len(sessions[0]))
+    ]
 
 
 def whole_files(path, made, study=K):
@@ -226,18 +245,20 @@ def main():
             ):
                 for s, d in zip(SESSIONS, a.save, strict=True):
                     parts.save(d / cell, n, archive(cell, s), check)
-    results, shas, sessions = {}, {}, {s: [] for s in SESSIONS}
+    results, shas, timed = {}, {}, []
     for cell in study.cells:
-        if cell not in study.primary and not any(
-            archive(cell, s).exists() for s in SESSIONS
-        ):
+        if cell in study.primary or any(archive(cell, s).exists() for s in SESSIONS):
+            timed.append(cell)
+        else:
             print(f"{cell}: not in both sessions, no claim")
-            continue
+    sessions = {s: [read(cell, archive(cell, s)) for cell in timed] for s in SESSIONS}
+    for i, (cell, good) in enumerate(zip(timed, on_time([*sessions.values()]), strict=True)):  # fmt: skip
         for s in SESSIONS:
-            found = read(cell, archive(cell, s))
-            sessions[s].append(found)
+            found = sessions[s][i]
             # The number of threads does not change the file
             require(shas.setdefault((inputs_of(cell)[0], CELLS[cell][0]), found["sha"]) == found["sha"], f"{cell}: another file")  # fmt: skip
+            if not good:
+                continue
             for arm, r in found["results"].items():
                 results[cell, arm, s] = r
                 line = f"{cell:14} session {s} {arm:12} {r['seconds']:7.3f} s"
@@ -253,6 +274,9 @@ def main():
             print(
                 f"{'':14} {found['excluded']} parts excluded for their host, {found['again']} inputs read again into the page cache"
             )
+        if not good:
+            require(cell not in study.primary, f"{cell}: not within the 45 minutes")
+            print(f"{cell}: not within the 45 minutes in both sessions, no claim")
     separate(*sessions.values())
     revision, programs, built = made = sessions[1][0]["build"]
     require(all(c["build"] == made for f in sessions.values() for c in f), "the cells differ in their build")  # fmt: skip
@@ -263,6 +287,8 @@ def main():
     require(len(set(programs.values())) == len(programs), "two programs are equal")
     spent = [sum(c["ns"] for c in f) / 6e10 for f in sessions.values()]
     print("accepted parts took", ", ".join(f"{t:.1f}" for t in spent), "minutes")
+    used = [sum(c["used"] for c in f) / 6e10 for f in sessions.values()]
+    print("with the rejected ones", ", ".join(f"{t:.1f}" for t in used), "minutes")
     whole_files(study.files, built, study)
     for s in () if a.iq else SESSIONS:
         r = results["q4_k_m", STOCK_CLANG, s]

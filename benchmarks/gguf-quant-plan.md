@@ -101,7 +101,7 @@ this host for other programs, so its limits often reject such a run, as in the [
   part, and no test runs, unless all of these files are still the same. Each part records the list. The reader fails if its sources are not the committed
   ones, a timed program is not in it, or `release.sh` did not make the build.
 - Each part copies its programs anew. The driver hashes the model again when its size or date has changed or it has left the page cache.
-- **Two sessions**, on different days or after a restart, at one revision. No outlier is removed.
+- **Two sessions**, on different days, at one revision. No outlier is removed. [What counts as another day](#2026-12-24-rules-settled-before-the-first-session-that-counts).
 
 ```sh
 nix shell --inputs-from . nixpkgs#cmake nixpkgs#ninja -c benchmarks/gguf_quant/release.sh LLAMA
@@ -164,6 +164,18 @@ By CPU time in place of wall time, Q6_K with GCC moves by 6.1%, from 1.818 to 1.
 test had no option of a release either, so it shows what Nix's options cost, not what Ubuntu's do.
 
 The [IQ study](gguf-quant-iq-plan.md#2026-12-24-the-options-of-the-build) stayed within the 3% and keeps its programs.
+
+## 2026-12-24: rules settled before the first session that counts
+
+An audit of this page found sentences that could be read in two ways, or that nothing checked. This was settled before the first session that counts. No time of the stopped session was used for it.
+
+- **Another day.** The second session starts on a later date in UTC-8 and at least six hours after the last part of the first one. The reader requires both. The page also allowed a restart
+  of the host in place of another day. That is dropped, because no record would show it.
+- **The 45 minutes.** The archive names a rejected part without its length. So each rejected part counts like the longest accepted part of its cell. The reader adds up accepted and
+  rejected parts in the order of the table. A cell counts if it was complete within the 45 minutes in both sessions. If not, the reader gives no number for it, and for no later one. If a primary cell is late, the claim fails.
+- **Losses** are counted for one cell and one arm in one session, never over several cells or arms.
+- **All or nothing.** If one primary cell misses its limit in one session, the claim fails as a whole. The page keeps the numbers.
+- **The interval** is the one that [`pairs.py`](pairs.py) computes, with its seed and 10,000 resamples. Another program may check it, and does not decide.
 
 ## Numbers that guided this plan
 
