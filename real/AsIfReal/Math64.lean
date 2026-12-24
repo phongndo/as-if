@@ -23,6 +23,7 @@ import AsIfReal.Math64.Fmaf
 import AsIfReal.Math64.Fmodf
 import AsIfReal.Math64.Hypotf
 import AsIfReal.Math64.Irrational
+import AsIfReal.Math64.IrrationalHyper
 import AsIfReal.Math64.LnSide
 import AsIfReal.Math64.Log
 import AsIfReal.Math64.Log2

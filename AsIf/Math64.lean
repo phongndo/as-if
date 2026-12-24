@@ -14,6 +14,7 @@ import AsIf.Math64.DefinedLnSide
 import AsIf.Math64.Definedness
 import AsIf.Math64.Fmaf
 import AsIf.Math64.Fmodf
+import AsIf.Math64.HyperSide
 import AsIf.Math64.Hypotf
 import AsIf.Math64.Limbs
 import AsIf.Math64.LnSide
