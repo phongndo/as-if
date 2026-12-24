@@ -112,15 +112,16 @@ theorem pair {a t : W64} {T : ℝ} (fa : finite a) (ft : finite t) (ha : |real64
   exact ⟨f1, f2, (size_near d1 (size_add ha st)).trans (by norm_num), l.trans (by norm_num),
     (near_trans h2 e).trans (by norm_num)⟩
 
-/-- `x = n*log 2/128 + r` with `r` in two words. -/
-theorem reduce {x : W64} (fx : finite x) (h : |real64 x| ≤ 746) :
+/-- `x - n*47632711549/2^43` without an error. -/
+theorem head {x : W64} (fx : finite x) (h : |real64 x| ≤ 746) :
     let k := drint (dmul x 0x40671547652b82fe#64)
-    let r := asif_m64_fast_two_sum (dsub x (dmul k 0x3f762e42fefa0000#64))
-      (dmul k (dneg 0x3d0cf79abc9e3b3a#64))
-    ∃ n : ℤ, (d2i32 k).toInt = n ∧ |n| ≤ 137800 ∧ finite r.hi ∧ finite r.lo ∧
-      |real64 r.hi| ≤ 0.00271 ∧ |real64 r.lo| ≤ 1/2^61 ∧
-      |real64 r.hi + real64 r.lo - (real64 x - n*(log 2/128))| ≤ 1/2^78 := by
-  intro k r
+    let a := dsub x (dmul k 0x3f762e42fefa0000#64)
+    ∃ n : ℤ, finite k ∧ real64 k = n ∧ |n| ≤ 137800 ∧ finite a ∧
+      real64 a = real64 x - n*(47632711549/2^43) ∧ |real64 a| ≤ 0.00270791 ∧
+      |n * -(0x1cf79abc9e3b3a/2^99 : ℝ)| ≤ 1.7731/10^9 ∧
+      |real64 x - n*(47632711549/2^43) + n * -(0x1cf79abc9e3b3a/2^99) -
+        (real64 x - n*(log 2/128))| ≤ 137800 * (1/2^99) := by
+  intro k a
   obtain ⟨n, fk, hk, n1, near, far⟩ := index fx h
   obtain ⟨p1, p2, p3⟩ := parts
   have n2 := abs_le.mp n1
@@ -135,10 +136,9 @@ theorem reduce {x : W64} (fx : finite x) (h : |real64 x| ≤ 746) :
     (by rw [hk, p1]; exact (big (m1.trans (by norm_num))).trans up)
   rw [hk, p1] at hm
   have m2 := size_mul n3 p3
-  have m3 : |(n:ℝ) * -(0x1cf79abc9e3b3a/2^99)| ≤ 1.78/10^9 :=
+  have m3 : |(n:ℝ) * -(0x1cf79abc9e3b3a/2^99)| ≤ 1.7731/10^9 :=
     (size_mul n3 (N := 1.2867/10^14) (by rw [abs_neg, abs_of_pos] <;> norm_num)).trans (by norm_num)
-  have near' : |real64 x - real64 (dmul k 0x3f762e42fefa0000#64)| ≤ 0.00270791 := by
-    rw [hm]
+  have near' : |real64 x - n*(47632711549/2^43)| ≤ 0.00270791 := by
     have a := abs_le.mp near
     have b := abs_le.mp m2
     have c := abs_le.mp m3
@@ -149,21 +149,32 @@ theorem reduce {x : W64} (fx : finite x) (h : |real64 x| ≤ 746) :
     (by rw [hm]; push_cast; norm_num; ring) (by
       by_cases z : n = 0
       · right; rw [hm, z]; simp
-      · exact .inl (far z)) (near'.trans (by norm_num))
-  rw [← ha] at near'
-  -- The second product.
-  obtain ⟨ft, ht⟩ := mul_op fk (b := dneg 0x3d0cf79abc9e3b3a#64) (M := 1.78/10^9)
+      · exact .inl (far z)) (by rw [hm]; exact near'.trans (by norm_num))
+  have ha := ha.trans (by rw [hm])
+  refine ⟨n, fk, hk, n1, fa, ha, by rwa [ha], m3, ?_⟩
+  rw [abs_sub_comm, show real64 x - n*(log 2/128) - (real64 x - n*(47632711549/2^43) +
+    n * -(0x1cf79abc9e3b3a/2^99)) =
+    n*(47632711549/2^43 + 0x1cf79abc9e3b3a/2^99 - log 2/128) by ring]
+  exact m2
+
+/-- `x = n*log 2/128 + r` with `r` in two words. -/
+theorem reduce {x : W64} (fx : finite x) (h : |real64 x| ≤ 746) :
+    let k := drint (dmul x 0x40671547652b82fe#64)
+    let r := asif_m64_fast_two_sum (dsub x (dmul k 0x3f762e42fefa0000#64))
+      (dmul k (dneg 0x3d0cf79abc9e3b3a#64))
+    ∃ n : ℤ, (d2i32 k).toInt = n ∧ |n| ≤ 137800 ∧ finite r.hi ∧ finite r.lo ∧
+      |real64 r.hi| ≤ 0.00271 ∧ |real64 r.lo| ≤ 1/2^61 ∧
+      |real64 r.hi + real64 r.lo - (real64 x - n*(log 2/128))| ≤ 1/2^78 := by
+  intro k r
+  obtain ⟨n, fk, hk, n1, fa, ha, near', m3, m2⟩ := head fx h
+  have p2 := parts.2.1
+  have n2 := abs_le.mp n1
+  obtain ⟨ft, ht⟩ := mul_op fk (b := dneg 0x3d0cf79abc9e3b3a#64) (M := 1.7731/10^9)
     (by unfold finite; decide) (by rw [hk, p2]; exact m3) (by norm_num)
   rw [hk, p2] at ht
-  obtain ⟨f1, f2, h1, h2, h3⟩ := pair fa ft near' (ht.trans (by norm_num)) m3
+  obtain ⟨f1, f2, h1, h2, h3⟩ := pair fa ft near' (ht.trans (by norm_num)) (m3.trans (by norm_num))
   refine ⟨n, d2i32_int hk (by omega) (by omega), n1, f1, f2, h1, h2, ?_⟩
-  rw [ha, hm] at h3
-  have m2 : |real64 x - n*(47632711549/2^43) + n * -(0x1cf79abc9e3b3a/2^99) -
-      (real64 x - n*(log 2/128))| ≤ 137800 * (1/2^99) := by
-    rw [abs_sub_comm, show real64 x - n*(log 2/128) - (real64 x - n*(47632711549/2^43) +
-      n * -(0x1cf79abc9e3b3a/2^99)) =
-      n*(47632711549/2^43 + 0x1cf79abc9e3b3a/2^99 - log 2/128) by ring]
-    exact m2
+  rw [ha] at h3
   exact (near_trans h3 m2).trans (by norm_num)
 
 private theorem top_words : real64 0x40862e42fefa39ef#64 = 0x162e42fefa39ef/2^43 ∧
