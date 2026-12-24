@@ -190,6 +190,16 @@ class Function(base.Function):
         if held:
             fail(next(iter(held.values())), "limbs that are not free at the end")
 
+    def expected(self, node):
+        value = super().expected(node)
+        given = strip(value)
+        if given["kind"] == "ImplicitCastExpr":
+            given = kids(given)[0]
+        # The argument is a `long`.
+        if WIDTH[ctype(given)] > 32:
+            fail(node, "__builtin_expect of more than 32 bits")
+        return value
+
     def alias(self, node, value):
         """Refuse a second name of an array: in the model it would be a copy."""
         value = strip(value)
@@ -264,7 +274,7 @@ class Function(base.Function):
                 fail(node, "signed number as a size")
             if WIDTH[ctype(inner)] > 64 or WIDTH[ctype(node)] < 64:
                 fail(node, "a size of another width")
-            return f"{self.expr(inner, pre)}.toNat"
+            return base.field(self.expr(inner, pre), "toNat")
         if kind == "IntegerLiteral":
             return str(int(node["value"]))
         if kind == "DeclRefExpr" and is_size(node):
@@ -687,7 +697,8 @@ def module(stem):
 def header_text(path, text):
     """The headers that a header includes, its other code, and the header of each named number.
 
-    The text outside of `PINNED` is what the syntax tree shows, whatever is around the header."""
+    The syntax tree shows the text outside of `PINNED`, whatever is in the other headers here. But a
+    macro that a C file defines in front of the include can still change it."""
     text = base.without(base.uncommented(text), PINNED.get(path.stem, []), path.name)
     system = [r"#include <(?:float|math|stdint|stdlib|string)\.h>"] if path.stem == "base" else []
     number = r"-?(?:0x[\da-f]*\.?[\da-f]*(?:p[-+]\d+)?|\d+(?:\.\d*)?)"

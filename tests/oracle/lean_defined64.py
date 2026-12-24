@@ -221,6 +221,9 @@ class Defined:
     def term(self, node):
         return self.text_of(self.f.expr, node)
 
+    def nat(self, node):
+        return base.field(self.term(node), "toNat")
+
     def when(self, c, yes, no):
         if not yes and not no:
             return []
@@ -273,7 +276,7 @@ class Defined:
             return []
         if i is None:
             sized = self.f.sized(index)
-            i = self.text_of(self.f.size, index) if sized else f"{self.term(index)}.toNat"
+            i = self.text_of(self.f.size, index) if sized else self.nat(index)
         return [f"(Nat.blt {i} {f'{self.term(table)}.length' if n is None else n})"]
 
     def call(self, node):
@@ -317,14 +320,14 @@ class Defined:
         literal = value(b)
         if op in ("<<", ">>"):
             if literal is None:
-                n = f"{self.term(b)}.toNat"
+                n = self.nat(b)
                 needs.append(f"(Nat.blt {n} {width})")
             elif literal < width:
                 n = str(literal)
             else:
                 fail(node, "shift by the width or more")
             if op == "<<" and signed:
-                x = f"{self.term(a)}.toNat" if value(a) is None else value(a)
+                x = self.nat(a) if value(a) is None else value(a)
                 needs.append(f"(Nat.blt ({x} <<< {n}) (2^{width - 1}))")
             return needs
         if op in ("/", "%"):

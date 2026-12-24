@@ -12,7 +12,8 @@ Rules for the C code, which the translation checks, here and for kernels/math64:
   and the end does not read it.
 - The second argument of `__builtin_expect` is a literal, and no condition loses bits in a cast.
 - A call that writes through a pointer is a statement or in the right side of one, which has no
-  other such call and names what it writes only there.
+  other such call and names what it writes only there. The result goes to a plain variable.
+- No type or suffix is `long` or `L`, because that has 32 bits on some systems.
 - There are no casts, comparisons or sums of pointers, no pointers in structures or behind another
   qualifier, no unions and no bit fields. Constant data is `static const`, from literals.
 - The preprocessor has nothing but the guard, the headers listed here and numbers with a name.
@@ -115,6 +116,11 @@ def ctype(node):
 
 def literal(value, bits):
     return f"0x{value:x}#{bits}" if value >= 1024 else f"{value}#{bits}"
+
+
+def field(term, name):
+    """`term.name`. After a number the point would belong to its digits."""
+    return f"({term}).{name}" if re.fullmatch(r"\w+#\d+", term) else f"{term}.{name}"
 
 
 def canonical(t):
@@ -221,6 +227,8 @@ def spelled(code, nodes, defined):
             seen |= {*re.findall(r"\w+", where.get("type", {}).get("qualType", ""))}
     # A number of C goes on over letters, points and the sign of its exponent.
     for word in re.findall(r"\.?\d(?:[eEpP][+-]|[\w.])*|[A-Za-z_]\w*", code):
+        if word == "long" or re.fullmatch(r"(?:0[xX][\da-fA-F]+|\d+)[uU]?[lL][uU]?", word):
+            raise Unsupported(f"a long, which has 32 bits on some systems: {word}")
         if not re.match(r"[.\d]", word) and word not in seen:
             raise Unsupported(f"word that is not in the syntax tree: {word}")
 
@@ -503,11 +511,11 @@ class Function:
             n = (
                 str(int(shift["value"]))
                 if shift["kind"] == "IntegerLiteral"
-                else f"{self.expr(b, pre)}.toNat"
+                else field(self.expr(b, pre), "toNat")
             )
             if op == "<<":
                 return f"({x} <<< {n})"
-            return f"({x}.sshiftRight {n})" if t in SIGNED else f"({x} >>> {n})"
+            return f"({field(x, 'sshiftRight')} {n})" if t in SIGNED else f"({x} >>> {n})"
         y = self.expr(b, pre)
         if t in FLOAT:
             fn = {"+": "fadd", "-": "fsub", "*": "fmul", "/": "fdiv"}.get(op)
@@ -565,6 +573,9 @@ class Function:
         if kind == "BinaryOperator" and node["opcode"] == "=":
             target, value = kids(node)
             value = self.right_side(value, pre)
+            # C leaves open whether the call comes before the index of the target.
+            if pre and strip(target)["kind"] != "DeclRefExpr":
+                fail(node, "a call that writes beside the place of its result")
             return [*pre, self.assign(target, value, node)]
         if kind == "CompoundAssignOperator":
             target, value = kids(node)

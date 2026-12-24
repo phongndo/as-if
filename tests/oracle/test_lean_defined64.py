@@ -120,6 +120,8 @@ CASES = [
     ("shift_assign", "x <<= y; return x;", [(1, 63)], [(1, 64)]),
     ("shift_signed", "return (uint64_t)(i << j);", [(0, 0, 1, 30)],
      [(0, 0, 1, 31), (0, 0, 2, 30), (0, 0, -1, 1), (0, 0, 0, 32)]),
+    ("shift_number", "return (uint64_t)((int)0x7fffffff >> i);", [(0, 0, 31)], [(0, 0, 32)]),
+    ("shift_by_cast", "return x << (int64_t)3;", [()], []),
     ("shift_one", "return (uint64_t)((int64_t)1 << j);", [(0, 0, 0, 62)], [(0, 0, 0, 63)]),
     ("clz", "return (uint64_t)__builtin_clzll(x);", [(1,)], [(0,)]),
     ("ctz", "return (uint64_t)__builtin_ctzll(x);", [(1,)], [(0,)]),

@@ -88,15 +88,21 @@ PATTERNS = [
      ("", "if (x > 1 && (int)(x << 32) != 0) return 1; return 0;")),
     ("condition of a loop", "narrower condition", ("", "while ((uint32_t)x) x = x - 1; return x;"),
      ("", "while (x) x = x - 1; return x;")),
-    ("expected condition of 128 bits", "narrower condition",
+    ("expected condition of 128 bits", "__builtin_expect of more than 32 bits",
      ("", "if (__builtin_expect((unsigned __int128)x << 64, 1)) return 1; return 0;"),
      ("", "if (__builtin_expect((unsigned __int128)x << 64 != 0, 1)) return 1; return 0;")),
     ("effect in an expectation", "__builtin_expect without a literal",
      ("", "uint64_t z = 0; if (__builtin_expect(x > 1, z++)) x = 0; return z;"),
      ("", "uint64_t z = 0; if (__builtin_expect(x > 1, 0)) x = 0; return z;")),
     ("division in an expectation", "__builtin_expect without a literal",
-     ("", "return (uint64_t)__builtin_expect((long)x, (long)(8 / x));"),
-     ("", "return (uint64_t)__builtin_expect((long)x, 1);")),
+     ("", "return (uint64_t)__builtin_expect(x > 1, (int64_t)(8 / x));"),
+     ("", "return (uint64_t)__builtin_expect(x > 1, 1);")),
+    ("expected number", "__builtin_expect of more than 32 bits",
+     ("", "if (__builtin_expect(x, 1)) return 1; return 0;"),
+     ("", "uint32_t u = (uint32_t)(x >> 32); if (__builtin_expect(u, 1)) return 1; return 0;")),
+    ("expected signed number", "__builtin_expect of more than 32 bits",
+     ("", "if (__builtin_expect((int64_t)x, 1)) return 1; return 0;"),
+     ("", "int i = (int)x; if (__builtin_expect(i, 1)) return 1; return 0;")),
     # Pointers. The write through `restrict r` or `const r` would be lost.
     ("restrict", "pointer type",
      (HELPER % ("uint64_t *restrict r", "uint64_t v = r[0]; r[0] = 1; return v;"), "return x;"),
@@ -199,6 +205,23 @@ PATTERNS = [
       " for (int i = 0; i < 4 - i; i++) x = x + 1; return x;"),
      ("", "for (int i = 0; i < 4; i++) x = x + 1;"
       " for (int i = 0; i < 4; i++) x = x + 1; return x;")),
+    # C leaves open whether the call or the index of the target comes first.
+    ("index beside a call that writes", "a call that writes beside the place of its result",
+     ("", "uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6};"
+      " w[(1ull << v[0]) & 1] = asif_m64_mul_limb(v, 2, x); return w[0] + 10 * w[1];"),
+     ("", "uint64_t v[2] = {1, 0}; uint64_t w[2] = {5, 6}; uint64_t c = asif_m64_mul_limb(v, 2, x);"
+      " w[(1ull << v[0]) & 1] = c; return w[0] + 10 * w[1];")),
+    ("field beside a call that writes", "a call that writes beside the place of its result",
+     (STRUCT % "uint64_t a;", "uint64_t v[1] = {x}; asif_m64_s s = {x};"
+      " s.a = asif_m64_mul_limb(v, 1, 3); return s.a;"),
+     (STRUCT % "uint64_t a;", "uint64_t v[1] = {x}; asif_m64_s s = {x};"
+      " uint64_t c = asif_m64_mul_limb(v, 1, 3); s.a = c; return s.a;")),
+    ("sum with a call that writes", "a call that writes inside an expression",
+     ("", "uint64_t v[1] = {x}; x += asif_m64_mul_limb(v, 1, 3); return x;"),
+     ("", "uint64_t v[1] = {x}; uint64_t c = asif_m64_mul_limb(v, 1, 3); x += c; return x;")),
+    ("element and a call that writes", "a call that writes inside an expression",
+     ("", "uint64_t v[1] = {x}; r[v[0]] += asif_m64_mul_limb(v, 1, 3); return x;"),
+     ("", "uint64_t v[1] = {x}; uint64_t c = asif_m64_mul_limb(v, 1, 3); r[v[0]] += c; return x;")),
     # Names
     ("counter with the name of a closed block", "second i",
      ("", "{ int i = 3; x = x + (uint64_t)i; } for (int i = 0; i < 4; i++) x = x + 1; return x;"),
@@ -256,6 +279,12 @@ PATTERNS = [
      ("", "n = (asif_m64_size)((unsigned __int128)x << 64); return n > 1 ? 1 : 0;"),
      ("", "n = (asif_m64_size)(x << 6); return n > 1 ? 1 : 0;")),
     # Words that are not C, or that depend on the compiler, its options or the system
+    ("suffix L", "a long, which has 32 bits on some systems: 1L",
+     ("", "return (uint64_t)(1L << 40);"), ("", "return (uint64_t)(1LL << 40);")),
+    ("suffix UL", "a long, which has 32 bits on some systems: 0x1uL",
+     ("", "return x + (0x1uL << 40);"), ("", "return x + (0x1uLL << 40);")),
+    ("type long", "a long, which has 32 bits on some systems: long",
+     ("", "return (uint64_t)((long)1 << 40);"), ("", "return (uint64_t)((int64_t)1 << 40);")),
     ("macro of the compiler", "word that is not in the syntax tree: __GNUC__",
      ("", "return __GNUC__ > 4 ? 1 : 0;"), ("", "return 5 > 4 ? 1 : 0;")),
     ("place in the file", "word that is not in the syntax tree: __LINE__",
@@ -313,8 +342,7 @@ HEADERS = [
     ("other attribute", "word that is not in the syntax tree: __attribute__",
      GUARD.format("F", BASE + "__attribute__((pure)) " + DOUBLES)),
     ("function that base.h defines", "second asif_m64_d2u",
-     GUARD.format("F", "static inline unsigned long asif_m64_d2u(double x)"
-                  " { return (unsigned long)(long)x; }")),
+     GUARD.format("F", "static inline int asif_m64_d2u(double x) { return (int)x; }")),
 ]  # fmt: skip
 
 # Changes to functions that the model has by hand, and to the assertions. The Lean text stays.
@@ -361,6 +389,17 @@ PATTERNS32 = [
     ("outer k in a loop", "loop that reads a variable k",
      ("", "int k = 7; for (int i = 0; i < 4; i++) x = x + (float)k; return x;"),
      ("", "int j = 7; for (int k = 0; k < 4; k++) x = x + (float)(j + k); return x;")),
+    ("index beside a call that writes", "a call that writes beside the place of its result",
+     ("", "uint32_t v[2] = {1, 0}; float y = 0.0f;"
+      " v[asif_mc_f2u(y) & 1] = asif_mc_f2u(asif_mc_g(x, &y)); return x + (float)v[0];"),
+     ("", "uint32_t v[2] = {1, 0}; float y = 0.0f; uint32_t c = asif_mc_f2u(asif_mc_g(x, &y));"
+      " v[asif_mc_f2u(y) & 1] = c; return x + (float)v[0];")),
+    ("sum with a call that writes", "a call that writes inside an expression",
+     ("", "float y = 0.0f; x += asif_mc_g(x, &y); return x + y;"),
+     ("", "float y = 0.0f; float c = asif_mc_g(x, &y); x += c; return x + y;")),
+    ("type long", "a long, which has 32 bits on some systems: long",
+     ("", "u = (uint32_t)((unsigned long)u + 1u); return x + (float)u;"),
+     ("", "u = u + 1u; return x + (float)u;")),
     ("order of a write and a read", "a call that writes inside an expression",
      ("", "float y = 0.0f; float z = y + asif_mc_g(x, &y); return y + z;"),
      ("", "float y = 0.0f; float z = x + asif_mc_g(x, &y); return y + z;")),
