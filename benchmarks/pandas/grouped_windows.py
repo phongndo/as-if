@@ -41,8 +41,9 @@ def get_window_bounds(
         kind not in GROUPED
         or self.indexer_kwargs
         or step is not None
-        # A narrow integer can overflow in the old function, and then that raises
+        # The old function raises if a narrow integer or a huge window overflows
         or not isinstance(window, (int, np.int64))
+        or window > 2**62
         or (kind is objects.VariableWindowIndexer and self.index_array is None)
         # A category without rows raises an IndexError in the old function
         or len(sizes) == 0
@@ -102,7 +103,13 @@ def validate_datetimelike_monotonic(self):
     """Stand in for RollingGroupBy._validate_datetimelike_monotonic."""
     values = self._index_array
     groups = self._grouper.indices.values()
-    if values is None or self._on.hasnans or len(groups) == 0:
+    if (
+        values is None
+        or self._on.hasnans
+        or len(groups) == 0
+        # Times of another length are an error, and which one depends on the groups
+        or len(values) != len(self.obj)
+    ):
         used["old validate"] += 1
         return old_validate(self)
     used["validate"] += 1

@@ -66,13 +66,15 @@ A run is one comparison with one seed, arm and session, so a comparison has 12 r
 
 Written on 2026-12-23, after one session on CPU 11 and before the one on CPU 14.
 
-An independent audit found two calls where the new functions gave another answer than pandas:
+An independent audit found four calls where the new functions gave another answer than pandas. Two gave other numbers:
 
 - **Times in one group that lie more than 292 years apart**, in nanoseconds, with `closed="left"` or `"neither"`. The arithmetic of pandas' loop wraps, and an end becomes -1. pandas then takes the end of the group. The new code
   took the position before the group, and `max` raised an error. Now such calls go to the old function.
 - **A window of type `int8`** with `center=True` and a group of 127 rows or more. pandas raises an `OverflowError`, and the new code returned numbers. Now only `int` and `int64` windows take the new code.
 
-The random test had not found them, because its times spanned 40 days and its windows were Python integers. It has both cases now, and two more planted errors.
+Two raised an error of another type, and now both go to the old function: a centered window of 2^64 - 1 or more rows, and `on` with fewer times than the table has rows, if the times of a group both rise and fall.
+
+The random test had not found them, because its times spanned 40 days and its windows were Python integers. It has all four cases now, and four more planted errors.
 
 The session on CPU 11 timed the functions before this repair, so it does not count, and both sessions run again. Its lowest median was 0.986, no comparison blocked, and the largest gain was 22 times. The comparisons, seeds, limits and rules stay as they were.
-The repair adds one minimum over the ends of the windows of a time.
+The repair adds one minimum over the ends of the windows of a time, and two comparisons.

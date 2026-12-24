@@ -254,7 +254,8 @@ def a_call(seed):
 
 def fixed_calls():
     """Calls that random ones make too rarely. Two times are too far apart for int64
-    nanoseconds, and 200 rows are too many for a centered window of type int8."""
+    nanoseconds, 200 rows are too many for a centered window of type int8, some windows do
+    not fit in int64, and some columns of times are shorter or longer than the table."""
     when = pd.to_datetime(["1900-01-01", "2262-01-01"] * 2).as_unit("ns")
     far = pd.DataFrame({"k": [0, 0, 1, 1], "t": when, "x": [1.0, 2.0, 3.0, 4.0]})
     for closed in ("left", "neither"):
@@ -265,6 +266,27 @@ def fixed_calls():
     for kind in (np.int8, np.int16, np.int64):
         o = long.groupby("k").rolling(kind(3), center=True)["x"]
         yield ("window", kind.__name__), o.sum
+    for window in (2**62 + 1, 2**63 - 1, 2**63, 2**64 - 1, 2**64, 2**70, -(2**64)):
+        for center in (True, False):
+            what = {"window": window, "center": center, "min_periods": 1}
+
+            def go(what=what):
+                return long.groupby("k").rolling(**what)["x"].sum()
+
+            yield ("huge window", window, center), go
+    some = pd.DataFrame({"k": [0, 0, 0, 1, 1, 1], "x": np.arange(6.0)})
+    for days in (
+        [0, 2, 1, 5],
+        [0, 1, 2, 5],
+        [0, 1, 2, 3, 4, 5, 6],
+        [0, 2, 1, 3, 4, 5, 6],
+    ):
+        on = pd.Timestamp("2020") + pd.to_timedelta(days, unit="D")
+
+        def go(on=on):
+            return some.groupby("k").rolling("2D", on=on)["x"].sum()
+
+        yield ("times of another length", days), go
 
 
 def error(e):
@@ -333,6 +355,8 @@ DEFECTS = (
     ("start of the group", "bounds = start + first, end + first", "bounds = start, end"),
     ("times far apart", "if end.min() < 0:", "if False:"),
     ("narrow window", "(int, np.int64)", "(int, np.signedinteger)"),
+    ("huge window", "        or window > 2**62\n", ""),
+    ("times of another length", "        or len(values) != len(self.obj)\n", ""),
     ("closed times", "min_periods, center, closed, index[start:stop]", 'min_periods, center, "right", index[start:stop]'),
     ("centered times", "min_periods, center, closed, index[start:stop]", "min_periods, False, closed, index[start:stop]"),
     ("any group", "np.isin(falls, rises).any()", "np.isin(falls, rises).all()"),
