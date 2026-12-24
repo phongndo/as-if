@@ -38,6 +38,7 @@ SOURCES = [
         "lines.patch",
         "main.sha256",
         "requirements.txt",
+        "shift.py",
         "unchanged.py",
     )
 ]

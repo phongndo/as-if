@@ -48,6 +48,8 @@ DEFECTS = (
     ("middle", "random", FILTERS, "first = symmetric ? 0 : size2;", "first = 0;"),
     ("sign", "random", FILTERS, "iline[step + kk] - iline[kk - step]", "iline[kk - step] - iline[step + kk]"),
     ("rest", "random", FILTERS, "for(; ii < lines; ii++) {", "for(; ii + 1 < lines; ii++) {"),
+    ("groups", "random", FILTERS, "for(ii = 0; ii + NI_LINE_GROUP <= lines;", "for(ii = 0; ii + NI_LINE_GROUP < lines;"),
+    ("windows", "random", FILTERS, "for(kk = 0; kk + NI_LINE_GROUP <= lines;", "for(kk = 0; kk + NI_LINE_GROUP < lines;"),
     ("window", "random", FILTERS, "iline + filter_size * NI_LINE_GROUP;", "iline + (filter_size - 1) * NI_LINE_GROUP;"),
     ("quotient", "random", FILTERS, "            oline[kk] = tmp[kk] / filter_size;", "            oline[kk] = tmp[kk] * (1.0 / filter_size);"),
     ("reflect", "edges", SUPPORT, "- (mode == NI_EXTEND_REFLECT);", "- (mode == NI_EXTEND_MIRROR);"),
@@ -58,12 +60,18 @@ DEFECTS = (
     ("tile", "random", SUPPORT, "Py_MIN(_jj + NI_LINE_GROUP, length);", "Py_MIN(_jj + NI_LINE_GROUP - 1, length);"),
     ("integers", "random", SUPPORT, "CASE_COPY_GROUP_TO_DATA(NPY_UINT, npy_uint);", "CASE_COPY_GROUP_TO_REAL_DATA(NPY_UINT, npy_uint);"),
     ("count", "random", SUPPORT, "*number_of_lines += lines;", ""),
-    ("fewer", "overlap", SUPPORT, "    lines += NI_LINE_GROUP - 1;\n    return lines - lines % NI_LINE_GROUP;", "    return lines > NI_LINE_GROUP ? NI_LINE_GROUP : lines;"),
-    ("gain", "random", SPLINES, "_apply_filter_gain(coefficients, len * width, ", "_apply_filter_gain(coefficients, len * width - (width > 1), "),
-    ("underflow", "random", SPLINES, "    for (i = 1; i < n - 1; ++i) {", "    for (i = 1; i < n - 1 && z_i != 0; ++i) {"),
+    ("shared", "overlap", SUPPORT, "!_same_places(input, output)", "0"),
+    ("places", "overlap", SUPPORT, "if (PyArray_STRIDE(array1, jj) != PyArray_STRIDE(array2, jj)) {", "if (0) {"),
+    ("backwards", "overlap", SUPPORT, "low[ii] += size;", "high[ii] -= size;"),
+    ("one buffer", "overlap", SUPPORT, "lines * length < PyArray_SIZE(input) &&", "lines * length * 2 < PyArray_SIZE(input) &&"),
+    ("weights", "overlap", SUPPORT, "weights && _ranges_overlap(weights, output)", "0"),
+    ("gain", "random", SPLINES, "_apply_filter_gain(c, size, ", "_apply_filter_gain(c, size - 1, "),
+    ("underflow", "edges", SPLINES, "    for (i = 1; i < n - 1; ++i) {\n        const", "    for (i = 1; i < n - 1 && z_i != 0; ++i) {\n        const"),
     ("quotients", "random", SPLINES, "+ last[k]) * z / (z * z - 1);", "+ last[k]) * (z / (z * z - 1));"),
-    ("step", "random", SPLINES, "c[i] += z * c[i - width];", "c[i] += z * c[i - (width > 1 ? width - 1 : 1)];"),
-    ("last", "random", INTERPOLATION, "width = kk + NI_LINE_GROUP <= lines ?", "width = kk + NI_LINE_GROUP < lines ?"),
+    ("step", "random", SPLINES, "c[i] += z * c[i - NI_LINE_GROUP];", "c[i] += z * c[i - NI_LINE_GROUP + 1];"),
+    ("last", "random", INTERPOLATION, "for(kk = 0; kk + NI_LINE_GROUP <= lines;", "for(kk = 0; kk + NI_LINE_GROUP < lines;"),
+    ("others", "random", INTERPOLATION, "for(; kk < lines; kk++) {", "for(; kk + 1 < lines; kk++) {"),
+    ("wrap", "random", SPLINES, "const double *tail = c + (n - i) * NI_LINE_GROUP;", "const double *tail = c + (n - i - (i > 1)) * NI_LINE_GROUP;"),
 )  # fmt: skip
 
 
@@ -280,16 +288,18 @@ def random_calls(old, new, seed, count):
 
 
 def edges(old, new, seed, _count):
-    """Every short line with every boundary, size and origin, 17 lines at a time."""
+    """Every short line with every boundary, size and origin, 17 lines at a time. And long
+    lines with an infinity."""
     r = np.random.default_rng(seed)
 
     def both(call, *args, **given):
         found = []
         for module in (old, new):
             use(module)
-            found.append(call(*args, **given).tobytes())
-        same = found[0] == found[1]
-        return f"{call.__name__} {args[0].shape} {args[1:]} {given}", same, same
+            found.append(call(*args, **given))
+        same = one_nan(found[0]) == one_nan(found[1])
+        exact = found[0].tobytes() == found[1].tobytes()
+        return f"{call.__name__} {args[0].shape} {args[1:]} {given}", same, exact
 
     for length, size in itertools.product(range(1, 10), range(1, 15)):
         x, w = r.standard_normal((17, length)), r.standard_normal(size)
@@ -303,6 +313,12 @@ def edges(old, new, seed, _count):
         x = r.standard_normal((17, length))
         for order, mode in itertools.product(range(2, 6), SPLINE_MODES):
             yield both(ndimage.spline_filter1d, x, order, mode=mode)
+    # The sum for the first element has powers of the pole, from both ends of the line. In the
+    # middle of a line this long they are zero, and zero times infinity is still a NaN.
+    for order, mode in itertools.product(range(2, 6), SPLINE_MODES):
+        x = r.standard_normal((17, 1800))
+        x[np.arange(17), r.integers(890, 910, 17)] = np.inf
+        yield both(ndimage.spline_filter1d, x, order, mode=mode)
 
 
 def one_axis(r, axis):
@@ -317,37 +333,72 @@ def one_axis(r, axis):
 
 
 def overlap(old, new, seed, count):
-    """The output overlaps the input. Where the old code gives what it gives for a copy of the input,
-    the new one must do so too."""
+    """Input and output are two views of one array, each with its own steps, directions and start.
+    Some weights are a view of the output. The result depends on how many lines are read before
+    the first one is written, so all calls must be equal, also where today's result is not that
+    of a copy."""
     for i in range(count):
         r = np.random.default_rng([seed, i])
         ndim = int(r.integers(1, 4))
-        shape = [int(n) for n in r.integers(1, (400, 90, 30)[ndim - 1], ndim)]
-        if r.random() < 0.15:
-            shape = [int(r.integers(600, 1500)), int(r.integers(30, 300))]
-            shape, ndim = [int(n) for n in r.permutation(shape)], 2
-        shift = [int(r.integers(0, 1 + min(n, 20))) for n in shape]
-        whole = r.standard_normal([n + s for n, s in zip(shape, shift, strict=True)])
-        whole = (50 * whole).astype(str(r.choice(["f4", "f8", "u1", "i4"])))
-        views = [
-            tuple(slice(n) for n in shape),
-            tuple(slice(s, s + n) for n, s in zip(shape, shift, strict=True)),
-        ]
-        if r.random() < 0.5:
-            views.reverse()
         axis = int(r.integers(ndim))
-        call = one_axis(r, axis)
+        shape = [int(n) for n in r.integers(1, (400, 60, 20)[ndim - 1], ndim)]
+        if (
+            ndim == 2 and r.random() < 0.5
+        ):  # fewer than 16 lines in a buffer, or no multiple
+            shape[axis], shape[1 - axis] = (
+                int(r.integers(600, 6000)),
+                int(r.integers(12, 50)),
+            )
+        steps = r.choice([1, 1, 1, 2, 3, -1, -2], (2, ndim))
+        if r.random() < 0.4:
+            steps[1] = steps[0]
+        starts = r.integers(0, 1 + np.minimum(shape, 20), (2, ndim))
+        if r.random() < 0.3:
+            starts[1] = starts[0]
+        size = [int(3 * n + 20) if n < 600 else int(2 * n + 20) for n in shape]
+        steps[:, np.array(shape) >= 600] = np.clip(
+            steps[:, np.array(shape) >= 600], -2, 2
+        )
+        whole = (50 * r.standard_normal(size)).astype(
+            str(r.choice(["f4", "f8", "f8", "u1", "i4"]))
+        )
 
-        def result(module, copy, whole=whole, views=views, call=call):
+        def view(a, k, shape=shape, steps=steps, starts=starts):
+            parts = []
+            for n, step, start in zip(shape, steps[k], starts[k], strict=True):
+                low = int(start)
+                high = low + (n - 1) * abs(int(step))
+                stop = high + 1 if step > 0 else low - 1
+                parts.append(
+                    slice(
+                        low if step > 0 else high, None if stop < 0 else stop, int(step)
+                    )
+                )
+            return a[tuple(parts)]
+
+        weights = None
+        if whole.dtype == "f8" and steps[1][-1] == 1 and r.random() < 0.4:
+            taps = int(r.integers(1, 1 + min(7, shape[-1])))
+            first = int(r.integers(1 + shape[-1] - taps))
+            weights = (
+                *(int(r.integers(n)) for n in shape[:-1]),
+                slice(first, first + taps),
+            )
+        call = one_axis(r, axis)
+        found = []
+        for module in (old, new):
             use(module)
             a = whole.copy()
-            call(a[views[0]].copy() if copy else a[views[0]], a[views[1]])
-            return a.tobytes()
-
-        want = result(old, True)
-        if result(old, False) == want:
-            same = result(new, False) == want
-            yield f"{shape} shift {shift} axis {axis}", same, same
+            x, y = view(a, 0), view(a, 1)
+            if weights:
+                ndimage.correlate1d(x, y[weights], axis, y)
+            else:
+                call(x, y)
+            found.append(a)
+        text = f"{shape} {whole.dtype} steps {steps.tolist()} starts {starts.tolist()} axis {axis}"
+        text += f" weights {weights}" if weights else ""
+        exact = found[0].tobytes() == found[1].tobytes()
+        yield text, one_nan(found[0]) == one_nan(found[1]), exact
 
 
 CHECKS = {"random": random_calls, "edges": edges, "overlap": overlap}

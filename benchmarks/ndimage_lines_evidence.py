@@ -35,6 +35,9 @@ FILTERS = {
     "Spline, order 3": "spline3",
     "Uniform, size 5": "uniform5",
 }
+PACKAGES = {"numpy": "2.5.5", "scipy": "1.18.1", "scikit-image": "0.26.0"}
+# scipy/ndimage/_nd_image of that wheel for x86-64 and Python 3.14
+STOCK = "adb8dd67507f4bc775f1ff66b3c2107673967620e36ceb6405612b188b6873ad"
 # The tables of the study: the first column, and the rows with the end of their comparisons
 IMAGES = {
     "images": (
@@ -133,6 +136,10 @@ def read(found, revision):
     for cpu, parts, _ in found:
         require(len(parts) == PARTS, "parts")
         first, controls, libraries = parts[0], set(), {}
+        wheel = first["artifacts"].get("build/ndimage/nd_image-stock.so")
+        require(wheel == STOCK, "the baseline is not the wheel's module")
+        for name, version in PACKAGES.items():
+            require(first["packages"].get(name) == version, f"another {name}")
         for i, m in enumerate(parts):
             require(m["cpu"] == cpu and m["exploratory"] is False, "wrong session")
             require(m["revision"].startswith(revision), "wrong revision")
@@ -177,6 +184,7 @@ def committed(root, artifacts):
         "lines.patch",
         "main.sha256",
         "requirements.txt",
+        "shift.py",
         "unchanged.py",
     ):
         now = digest((root / FILES / name).read_bytes())

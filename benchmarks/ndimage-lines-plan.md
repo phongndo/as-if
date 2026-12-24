@@ -14,7 +14,7 @@ the same words, apart from which of two NaNs is kept. How much time does that sa
 | `stock` | The module `scipy.ndimage._nd_image` of the SciPy 1.18.1 wheel, unchanged |
 | `again` | Its source, built here with GCC 14 and the flags of SciPy's release build |
 | `pass` | The same with the patch |
-| `pass-alt` | The objects of `pass`, linked behind another function, for another placement |
+| `pass-alt` | The code of `pass`, where every function begins 16 bytes later modulo 64. [`shift.py`](scipy_ndimage/shift.py) moves them, and the build stops if one stays |
 
 [`build.sh`](scipy_ndimage/build.sh) ends with a stamp: SHA-256 of its sources, of the compiler's version, of the list of unchanged
 functions and of the four modules. The driver refuses to run if any of these files is missing or differs, and each part
@@ -93,7 +93,8 @@ A run is one comparison with one seed, placement and session, so a comparison ha
 ## The size limit
 
 Only full groups of 16 lines take the new code. Fewer lines, and what is left over, take SciPy's own loops. A line that
-does not fit in SciPy's buffer of 256,000 bytes (about 32,000 elements) is filtered alone, as before. There is no other limit.
+does not fit in SciPy's buffer of 256,000 bytes (about 32,000 elements) is filtered alone, as before. There is no other limit on the size. An output that
+shares memory with the weights, or with the input without being the same array, is filtered with as many lines in the buffer as today.
 
 ## What the screens changed
 
@@ -119,6 +120,37 @@ In the order in which it happened, all before any official session. None of this
 8. **The cause was the copy loop.** For lines that are not adjacent it had a loop over a single element inside the loop over the 16 lines: 16 instructions for each `float32`, and about 4 in SciPy's loop
    for one line. The fifth version has no such inner loop. That is its only change, and there is no rule about layouts.
 9. **The fifth version passed.** The rule was the same. None of the 816 runs inside the scope against `again` was below 0.95, and none of the 816 against `stock`. This is the version of the plan.
+
+## Two changes before the first session
+
+Written on 2026-12-23, after the plan and before any official session. The comparisons, limits and rules above did not change.
+
+**The sixth version.** A screen on an Apple M5 Pro (Apple's Clang 21.0.0, `-O3`) ran the fifth version against the same source without the patch. Images gained 1.6 to 3.9 times. **The spline filter lost where it filters one
+line at a time**: 0.49 times the speed on 100,000 numbers in one line, 0.75 on 15 x 200, and 0.75 to 0.78 on a few long lines.
+
+- **Cause, from the machine code for AArch64.** The fifth version used one loop for one line and for 16, `c[i] += z * c[i - width]`. With a variable `width` the compiler reads the value that it
+  has just stored back from memory in every step. SciPy's own loop keeps it in a register. On Zen 5 the screens showed no loss from that.
+- **Change.** SciPy's functions for one line stay untouched. In the library that Apple's Clang made on that Mac, they have the same instructions with and without the patch. Groups of 16 lines get functions of their own. This is the sixth version. Only `ni_splines.c`, its header and
+  `spline_filter1d` in `ni_interpolation.c` differ from the fifth.
+- **Bits.** On a Mac some results of `correlate1d` differ in the last bits, for a reason that the patch cannot remove. The [study](../docs/ndimage-lines.md#findings) explains it. This plan is about x86-64.
+- **Checks.** All tests ran again on the sixth version, with two more planted errors. One planted error was missed at first: a sum that stops when the powers of the pole become zero. Random calls rarely show it, so the test now has
+  lines of 1800 elements with an infinity in the middle.
+- **The second layout showed nothing new.** In all screens `pass-alt` was linked behind another function. GCC aligns small loops to 64 bytes and so the code of each file, and every function of `pass-alt` began at the same place in its
+  cache line as in `pass`. Now each begins 16 bytes later, and the loops keep their alignment. The screens tested one place of the code within a line, at two addresses of the input.
+
+**The seventh version.** The sixth repaired the spline filter on the same Mac, and images gained 1.5 to 4.6 times. One line of 100,000 elements still lost: 0.82 to 0.85 times the speed for a gaussian, 0.89 to 0.93 for three weights.
+
+- **An earlier text of this plan was wrong.** It said that for one line this version has the loop of SciPy, with the same instructions and other registers. That was read from the code of another compiler, Clang 23. Apple's Clang had compiled the library.
+- **Cause.** Apple's Clang makes six fast versions of the loop for a single line in `correlate1d`, for filters with few weights. With the loops for the groups in the same function it made none.
+  Clang 18 to 23 do the same if they also run the passes that Apple's compiler seems to run (`-extra-vectorizer-passes`). Without LLVM's limit on the cost of such copies all six come back.
+- **Change.** The loop over the groups is now a function of its own, for `correlate1d` and for `uniform_filter1d`, and may not be inlined. Apple's Clang then makes the same six loops as before the patch.
+  It is the same work in the same order.
+- **Shared memory.** An independent audit found wrong results in the sixth version for an output that overlaps its input in part, or that contains the weights, where today's results are right. The buffer was rounded up to 16 lines, so an input
+  line could be overwritten before it was read. The test had missed it, because input and output always had the same steps there. Now such calls read as many lines as SciPy does. The new test finds the error in the sixth version.
+- **A loss that stays.** `uniform_filter1d` of size 3 along the rows of 64 x 64 runs at 0.91 to 0.95 times the speed on that Mac. The [study](../docs/ndimage-lines.md#limits) says why there is no limit for it.
+- **Checks.** All tests ran again on this version, with new planted errors, 29 in all.
+
+The screen below is that of the fifth version. Its numbers for the spline filter, `zoom` and `rotate` belong to code that has changed since. For the gaussian and the uniform filter the loops are the same and stand in other functions.
 
 ## The screen behind the limits
 

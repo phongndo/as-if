@@ -12,7 +12,7 @@ unset NIX_ENFORCE_NO_NATIVE
 cc=${GCC14:-$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#gcc14.out)/bin/gcc}
 mkdir -p "$out"
 rm -f "$out/stamp"
-sources=$(sha256sum "$here"/{build.sh,lines.patch,main.sha256,requirements.txt,unchanged.py})
+sources=$(sha256sum "$here"/{build.sh,lines.patch,main.sha256,requirements.txt,shift.py,unchanged.py})
 [ -x "$out/venv/bin/python" ] || uv venv --no-project --python "$(command -v python3)" "$out/venv"
 uv pip install --only-binary :all: --python "$out/venv/bin/python" -r "$here/requirements.txt"
 py=$out/venv/bin/python
@@ -55,10 +55,17 @@ arm pass
 cp "$("$py" -c 'import scipy.ndimage._nd_image as m; print(m.__file__)')" "$out/nd_image-stock.so"
 link again "$out"/obj-again/*.o
 link pass "$out"/obj-pass/*.o
-# Another function first, which moves the code
-printf '__attribute__((used, aligned(64))) static int first(int x) { return x * 3 + 1; }\n' >"$out/first.c"
-"$cc" -O2 -fPIC -c "$out/first.c" -o "$out/first.o"
-link pass-alt "$out/first.o" "$out"/obj-pass/*.o
+# The same code, but every function begins 16 bytes later in its cache line
+mkdir "$out/obj-pass-alt"
+for object in "$out"/obj-pass/*.o; do
+    name=$(basename "$object" .o)
+    # shellcheck disable=SC2046
+    "$cc" $(cat "$out/flags") -I"$out/src-pass" -S "$out/src-pass/$name.c" -o - |
+        python3 -B "$here/shift.py" "$object" >"$out/obj-pass-alt/$name.s"
+    "$cc" -c "$out/obj-pass-alt/$name.s" -o "$out/obj-pass-alt/$name.o"
+done
+link pass-alt "$out"/obj-pass-alt/*.o
+python3 -B "$here/shift.py" check "$out"/nd_image-{pass,pass-alt}.so "$out"/obj-pass/*.o
 # The functions of the module that run the same machine code with the patch
 python3 -B "$here/unchanged.py" "$out/obj-again" "$out/obj-pass" "$out/src-pass/nd_image.c" >"$out/unchanged"
 

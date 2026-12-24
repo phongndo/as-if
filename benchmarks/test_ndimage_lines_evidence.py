@@ -27,6 +27,7 @@ from ndimage_lines_cells import (
 from trial import digest
 
 sys.path.insert(0, str(Path(__file__).with_name("scipy_ndimage")))
+import shift
 import unchanged
 
 # The driver needs these only for the calls that the tests replace.
@@ -41,6 +42,7 @@ LISTED = "".join(f"{name}\n" for name in SAME)
 ARTIFACTS = {
     **{name: "a" * 64 for name in (*driver.SOURCES, *driver.NOTES)},
     **{name: f"{i}" * 64 for i, name in enumerate(driver.MODULES)},
+    "build/ndimage/nd_image-stock.so": reader.STOCK,
     "build/ndimage/unchanged": digest(LISTED.encode()),
 }
 
@@ -60,7 +62,7 @@ def session(cpu):
                 "revision": "abc",
                 "schedstat": "thread-self",
                 "artifacts": dict(ARTIFACTS),
-                "packages": {"scipy": "1.18.1"},
+                "packages": dict(reader.PACKAGES),
                 "unchanged": list(SAME),
                 "functions": {title(c): functions(c) for c, _ in plan(i)},
                 "libraries": {
@@ -200,7 +202,7 @@ class Parts(unittest.TestCase):
             next(iter(parts[0]["libraries"].values()))["sha256"] = "b" * 64
 
         def other_packages(parts):
-            parts[3]["packages"] = {"scipy": "1.18.2"}
+            parts[3]["packages"]["scipy"] = "1.18.2"
 
         def other_words(parts):
             next(iter(parts[0]["runs"].values()))["output_sha256"] = "x"
@@ -242,12 +244,20 @@ class Parts(unittest.TestCase):
                 if "-pass-s" in path:
                     entry["sha256"] = "b" * 64
 
+        def packages(m):
+            m["packages"]["numpy"] = "1.26.3"
+
+        def wheel(m):
+            m["artifacts"]["build/ndimage/nd_image-stock.so"] = "b" * 64
+
         def listed(m):
             m["unchanged"].append("zoom_shift")
 
         for change, why in (
             (module, "not that of the build"),
             (listed, "not those of the build"),
+            (packages, "another numpy"),
+            (wheel, "not the wheel's module"),
         ):
             self.assertRaisesRegex(ValueError, why, reader.read, spoiled(change), "abc")
 
@@ -430,6 +440,48 @@ class Unchanged(unittest.TestCase):
         text = '{"correlate1d", (PyCFunction)Py_Correlate1D, METH_VARARGS, NULL},'
         self.assertEqual(unchanged.methods(text), {"correlate1d": "Py_Correlate1D"})
         self.assertRaises(ValueError, unchanged.methods, "")
+
+
+ASSEMBLY = """\t.text
+\t.p2align 4
+\t.type\tlocal, @function
+local:
+\tret
+\t.p2align 4
+\t.globl\tShared
+\t.type\tShared, @function
+Shared:
+\t.p2align 6
+.L2:
+\tjne\t.L2
+\tret
+"""
+
+
+class Shift(unittest.TestCase):
+    def test_every_function_moves_and_no_loop(self):
+        text = shift.moved(ASSEMBLY, {"local": [48], "Shared": [16]})
+        self.assertIn("\t.p2align 6\n\t.type\tlocal, @function\nlocal:\n", text)
+        self.assertIn("\t.p2align 6\n\t.skip 32, 0xcc\n\t.globl\tShared\n", text)
+        self.assertIn("Shared:\n\t.p2align 6\n.L2:\n", text)
+        # The object and the assembly must have the same functions.
+        for wrong in ({"local": [0]}, {"local": [0], "Shared": [0], "other": [0]}):
+            self.assertRaises(SystemExit, shift.moved, ASSEMBLY, wrong)
+
+    def test_a_function_that_stays_is_refused(self):
+        a = {"f": [0], "g": [48], "twice": [16, 32], "runtime": [0]}
+        b = {"f": [16], "g": [0], "twice": [48, 32], "runtime": [0]}
+        names = {"f", "g", "twice"}
+        self.assertEqual(shift.check(a, b, names), 3)
+        for change in (
+            *({"f": [0]}, {"f": [48]}, {"twice": [32, 32]}, {"twice": [32]}),
+            *({"g": [48]}, {"g": []}),
+        ):
+            with self.subTest(change=change):
+                self.assertRaises(SystemExit, shift.check, a, b | change, names)
+        self.assertRaises(SystemExit, shift.check, a, a, names)
+        self.assertRaises(SystemExit, shift.check, a, b, names | {"missing"})
+        self.assertRaises(SystemExit, shift.check, a, b, set())
 
 
 class Driver(unittest.TestCase):

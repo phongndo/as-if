@@ -1,6 +1,6 @@
 --- a/scipy/ndimage/src/ni_filters.c
 +++ b/scipy/ndimage/src/ni_filters.c
-@@ -36,4 +36,52 @@
+@@ -36,4 +36,73 @@
  #define BUFFER_SIZE 256000
  
 +/*
@@ -51,17 +51,38 @@
 +    }
 +}
 +
++/*
++ * Filters all groups in the buffer and returns the first of the other lines.
++ * This code is not inlined: with more loops in NI_Correlate1D Clang gives up a
++ * fast version of the loop for a single line.
++ */
++NPY_NOINLINE npy_intp
++_correlate_groups(NI_LineBuffer *iline_buffer, NI_LineBuffer *oline_buffer,
++                  npy_intp lines, npy_intp length, const double *fw,
++                  npy_intp size1, npy_intp size2, int symmetric)
++{
++    npy_intp ii;
++
++    for(ii = 0; ii + NI_LINE_GROUP <= lines; ii += NI_LINE_GROUP) {
++        _correlate_group(NI_GET_LINE(*iline_buffer, ii) +
++                                                  size1 * NI_LINE_GROUP,
++                         NI_GET_LINE(*oline_buffer, ii), length, fw,
++                         size1, size2, symmetric);
++    }
++    return ii;
++}
++
  int NI_Correlate1D(PyArrayObject *input, PyArrayObject *weights,
                     int axis, PyArrayObject *output, NI_ExtendMode mode,
-@@ -71,5 +119,6 @@
+@@ -71,5 +140,6 @@
      }
      /* allocate and initialize the line buffers: */
 -    lines = -1;
-+    lines = NI_LinesInGroups(input, axis, size1 + origin, size2 - origin,
-+                             BUFFER_SIZE);
++    lines = NI_LinesInGroups(input, weights, output, axis, size1 + origin,
++                             size2 - origin, BUFFER_SIZE);
      if (!NI_AllocateLineBuffer(input, axis, size1 + origin, size2 - origin,
                                                           &lines, BUFFER_SIZE, &ibuffer))
-@@ -91,9 +140,16 @@
+@@ -91,9 +161,12 @@
      do {
          /* copy lines from array to buffer: */
 -        if (!NI_ArrayToLineBuffer(&iline_buffer, &lines, &more)) {
@@ -71,24 +92,20 @@
 -        /* iterate over the lines in the buffers: */
 -        for(ii = 0; ii < lines; ii++) {
 +        /* iterate over the groups of lines in the buffers: */
-+        for(ii = 0; ii + NI_LINE_GROUP <= lines; ii += NI_LINE_GROUP) {
-+            _correlate_group(NI_GET_LINE(iline_buffer, ii) +
-+                                                      size1 * NI_LINE_GROUP,
-+                             NI_GET_LINE(oline_buffer, ii), length, fw,
-+                             size1, size2, symmetric);
-+        }
++        ii = _correlate_groups(&iline_buffer, &oline_buffer, lines, length, fw,
++                               size1, size2, symmetric);
 +        /* iterate over the other lines in the buffers: */
 +        for(; ii < lines; ii++) {
              /* get lines: */
              double *iline = NI_GET_LINE(iline_buffer, ii) + size1;
-@@ -124,5 +180,5 @@
+@@ -124,5 +197,5 @@
          }
          /* copy lines from buffer to array: */
 -        if (!NI_LineBufferToArray(&oline_buffer)) {
 +        if (!NI_LineGroupsToArray(&oline_buffer)) {
              goto exit;
          }
-@@ -308,4 +364,34 @@
+@@ -308,4 +381,49 @@
  }
  
 +/* Applies the uniform filter to a group of interleaved lines: */
@@ -121,17 +138,32 @@
 +    }
 +}
 +
++/* As _correlate_groups. */
++NPY_NOINLINE npy_intp
++_uniform_filter_groups(NI_LineBuffer *iline_buffer, NI_LineBuffer *oline_buffer,
++                       npy_intp lines, npy_intp length, npy_intp filter_size)
++{
++    npy_intp kk;
++
++    for(kk = 0; kk + NI_LINE_GROUP <= lines; kk += NI_LINE_GROUP) {
++        _uniform_filter_group(NI_GET_LINE(*iline_buffer, kk),
++                              NI_GET_LINE(*oline_buffer, kk), length,
++                              filter_size);
++    }
++    return kk;
++}
++
  int
  NI_UniformFilter1D(PyArrayObject *input, npy_intp filter_size,
-@@ -322,5 +408,6 @@
+@@ -322,5 +440,6 @@
      size2 = filter_size - size1 - 1;
      /* allocate and initialize the line buffers: */
 -    lines = -1;
-+    lines = NI_LinesInGroups(input, axis, size1 + origin, size2 - origin,
-+                             BUFFER_SIZE);
++    lines = NI_LinesInGroups(input, NULL, output, axis, size1 + origin,
++                             size2 - origin, BUFFER_SIZE);
      if (!NI_AllocateLineBuffer(input, axis, size1 + origin, size2 - origin,
                                                           &lines, BUFFER_SIZE, &ibuffer))
-@@ -341,9 +428,15 @@
+@@ -341,9 +460,12 @@
      do {
          /* copy lines from array to buffer: */
 -        if (!NI_ArrayToLineBuffer(&iline_buffer, &lines, &more)) {
@@ -141,16 +173,13 @@
 -        /* iterate over the lines in the buffers: */
 -        for(kk = 0; kk < lines; kk++) {
 +        /* iterate over the groups of lines in the buffers: */
-+        for(kk = 0; kk + NI_LINE_GROUP <= lines; kk += NI_LINE_GROUP) {
-+            _uniform_filter_group(NI_GET_LINE(iline_buffer, kk),
-+                                  NI_GET_LINE(oline_buffer, kk), length,
-+                                  filter_size);
-+        }
++        kk = _uniform_filter_groups(&iline_buffer, &oline_buffer, lines, length,
++                                    filter_size);
 +        /* iterate over the other lines in the buffers: */
 +        for(; kk < lines; kk++) {
              /* get lines: */
              double *iline = NI_GET_LINE(iline_buffer, kk);
-@@ -363,5 +456,5 @@
+@@ -363,5 +485,5 @@
          }
          /* copy lines from buffer to array: */
 -        if (!NI_LineBufferToArray(&oline_buffer)) {
@@ -159,21 +188,14 @@
          }
 --- a/scipy/ndimage/src/ni_interpolation.c
 +++ b/scipy/ndimage/src/ni_interpolation.c
-@@ -147,5 +147,5 @@
- {
-     int npoles = 0, more;
--    npy_intp kk, lines, len;
-+    npy_intp kk, lines, len, width;
-     double *buffer = NULL, poles[MAX_SPLINE_FILTER_POLES];
-     NI_LineBuffer iline_buffer, oline_buffer;
 @@ -163,5 +163,5 @@
      /* allocate an initialize the line buffer, only a single one is used,
           because the calculation is in-place: */
 -    lines = -1;
-+    lines = NI_LinesInGroups(input, axis, 0, 0, BUFFER_SIZE);
++    lines = NI_LinesInGroups(input, NULL, output, axis, 0, 0, BUFFER_SIZE);
      if (!NI_AllocateLineBuffer(input, axis, 0, 0, &lines, BUFFER_SIZE,
                                 &buffer)) {
-@@ -181,19 +181,21 @@
+@@ -181,9 +181,15 @@
      do {
          /* copy lines from array to buffer: */
 -        if (!NI_ArrayToLineBuffer(&iline_buffer, &lines, &more)) {
@@ -182,19 +204,17 @@
          }
 -        /* iterate over the lines in the buffer: */
 -        for(kk = 0; kk < lines; kk++) {
--            /* get line: */
-+        /* iterate over the groups of lines and the other lines: */
-+        for(kk = 0; kk < lines; kk += width) {
-+            /* get a group or a line: */
++        /* iterate over the groups of lines and the other lines in the buffer: */
++        for(kk = 0; kk + NI_LINE_GROUP <= lines; kk += NI_LINE_GROUP) {
++            if (len > 1) {
++                apply_filter_to_group(NI_GET_LINE(iline_buffer, kk), len,
++                                      poles, npoles, mode);
++            }
++        }
++        for(; kk < lines; kk++) {
+             /* get line: */
              double *ln = NI_GET_LINE(iline_buffer, kk);
-+
-+            width = kk + NI_LINE_GROUP <= lines ? NI_LINE_GROUP : 1;
-             /* spline filter: */
-             if (len > 1) {
--                apply_filter(ln, len, poles, npoles, mode);
-+                apply_filter(ln, len, width, poles, npoles, mode);
-             }
-         }
+@@ -195,5 +201,5 @@
  
          /* copy lines from buffer to array: */
 -        if (!NI_LineBufferToArray(&oline_buffer)) {
@@ -203,316 +223,266 @@
          }
 --- a/scipy/ndimage/src/ni_splines.c
 +++ b/scipy/ndimage/src/ni_splines.c
-@@ -154,82 +154,142 @@
- 
- 
--typedef void (init_fn)(npy_double*, const npy_intp, const double);
--
--
--static void
--_init_causal_mirror(double *c, const npy_intp n, const double z)
+@@ -318,2 +318,168 @@
+     }
+ }
++
++
 +/*
-+ * The functions below work on `width` interleaved lines, one or NI_LINE_GROUP.
-+ * The i-th coefficient of the k-th line is c[i * width + k].
++ * The same filter for a group of interleaved lines: the i-th coefficient of
++ * the k-th line is c[i * NI_LINE_GROUP + k].
 + */
-+static inline void
-+_init_causal_mirror(double *c, const npy_intp n, const npy_intp width,
-+                    const double z)
- {
--    npy_intp i;
++#define FOR_LINES_IN_GROUP(_k) for (_k = 0; _k < NI_LINE_GROUP; ++_k)
++
++
++static void
++_init_causal_mirror_group(double *c, const npy_intp n, const double z)
++{
 +    npy_intp i, k;
-     double z_i = z;
-     const double z_n_1 = pow(z, n - 1);
-+    const double *last = c + (n - 1) * width;
++    double z_i = z;
++    const double z_n_1 = pow(z, n - 1);
++    const double *last = c + (n - 1) * NI_LINE_GROUP;
 +    double sum[NI_LINE_GROUP];
- 
--    c[0] = c[0] + z_n_1 * c[n - 1];
-+    for (k = 0; k < width; ++k) {
++
++    FOR_LINES_IN_GROUP(k) {
 +        sum[k] = c[k] + z_n_1 * last[k];
 +    }
-     for (i = 1; i < n - 1; ++i) {
--        c[0] += z_i * (c[i] + z_n_1 * c[n - 1 - i]);
-+        const double *head = c + i * width, *tail = last - i * width;
-+        for (k = 0; k < width; ++k) {
++    for (i = 1; i < n - 1; ++i) {
++        const double *head = c + i * NI_LINE_GROUP;
++        const double *tail = last - i * NI_LINE_GROUP;
++        FOR_LINES_IN_GROUP(k) {
 +            sum[k] += z_i * (head[k] + z_n_1 * tail[k]);
 +        }
-         z_i *= z;
-     }
--    c[0] /= 1 - z_n_1 * z_n_1;
-+    for (k = 0; k < width; ++k) {
++        z_i *= z;
++    }
++    FOR_LINES_IN_GROUP(k) {
 +        c[k] = sum[k] / (1 - z_n_1 * z_n_1);
 +    }
- }
- 
- 
--static void
--_init_anticausal_mirror(double *c, const npy_intp n, const double z)
-+static inline void
-+_init_anticausal_mirror(double *c, const npy_intp n, const npy_intp width,
-+                        const double z)
- {
--    c[n - 1] = (z * c[n - 2] + c[n - 1]) * z / (z * z - 1);
-+    npy_intp k;
-+    double *last = c + (n - 1) * width;
++}
 +
-+    for (k = 0; k < width; ++k) {
-+        last[k] = (z * last[k - width] + last[k]) * z / (z * z - 1);
++
++static void
++_init_anticausal_mirror_group(double *c, const npy_intp n, const double z)
++{
++    npy_intp k;
++    double *last = c + (n - 1) * NI_LINE_GROUP;
++
++    FOR_LINES_IN_GROUP(k) {
++        last[k] = (z * last[k - NI_LINE_GROUP] + last[k]) * z / (z * z - 1);
 +    }
- }
- 
- 
--static void
--_init_causal_wrap(double *c, const npy_intp n, const double z)
-+static inline void
-+_init_causal_wrap(double *c, const npy_intp n, const npy_intp width,
-+                  const double z)
- {
--    npy_intp i;
++}
++
++
++static void
++_init_causal_wrap_group(double *c, const npy_intp n, const double z)
++{
 +    npy_intp i, k;
-     double z_i = z;
++    double z_i = z;
 +    double sum[NI_LINE_GROUP];
- 
-+    for (k = 0; k < width; ++k) {
++
++    FOR_LINES_IN_GROUP(k) {
 +        sum[k] = c[k];
 +    }
-     for (i = 1; i < n; ++i) {
--        c[0] += z_i * c[n - i];
-+        const double *tail = c + (n - i) * width;
-+        for (k = 0; k < width; ++k) {
++    for (i = 1; i < n; ++i) {
++        const double *tail = c + (n - i) * NI_LINE_GROUP;
++        FOR_LINES_IN_GROUP(k) {
 +            sum[k] += z_i * tail[k];
 +        }
-         z_i *= z;
-     }
--    c[0] /= 1 - z_i; /* z_i = pow(z, n) */
-+    for (k = 0; k < width; ++k) {
++        z_i *= z;
++    }
++    FOR_LINES_IN_GROUP(k) {
 +        c[k] = sum[k] / (1 - z_i); /* z_i = pow(z, n) */
 +    }
- }
- 
- 
--static void
--_init_anticausal_wrap(double *c, const npy_intp n, const double z)
-+static inline void
-+_init_anticausal_wrap(double *c, const npy_intp n, const npy_intp width,
-+                      const double z)
- {
--    npy_intp i;
++}
++
++
++static void
++_init_anticausal_wrap_group(double *c, const npy_intp n, const double z)
++{
 +    npy_intp i, k;
-     double z_i = z;
-+    double *last = c + (n - 1) * width;
++    double z_i = z;
++    double *last = c + (n - 1) * NI_LINE_GROUP;
 +    double sum[NI_LINE_GROUP];
- 
-+    for (k = 0; k < width; ++k) {
++
++    FOR_LINES_IN_GROUP(k) {
 +        sum[k] = last[k];
 +    }
-     for (i = 0; i < n - 1; ++i) {
--        c[n - 1] += z_i * c[i];
-+        const double *head = c + i * width;
-+        for (k = 0; k < width; ++k) {
++    for (i = 0; i < n - 1; ++i) {
++        const double *head = c + i * NI_LINE_GROUP;
++        FOR_LINES_IN_GROUP(k) {
 +            sum[k] += z_i * head[k];
 +        }
-         z_i *= z;
-     }
--    c[n - 1] *= z / (z_i - 1); /* z_i = pow(z, n) */
-+    for (k = 0; k < width; ++k) {
++        z_i *= z;
++    }
++    FOR_LINES_IN_GROUP(k) {
 +        last[k] = sum[k] * (z / (z_i - 1)); /* z_i = pow(z, n) */
 +    }
- }
- 
- 
--static void
--_init_causal_reflect(double *c, const npy_intp n, const double z)
-+static inline void
-+_init_causal_reflect(double *c, const npy_intp n, const npy_intp width,
-+                     const double z)
- {
--    npy_intp i;
++}
++
++
++static void
++_init_causal_reflect_group(double *c, const npy_intp n, const double z)
++{
 +    npy_intp i, k;
-     double z_i = z;
-     const double z_n = pow(z, n);
--    double sum;
-+    const double *last = c + (n - 1) * width;
++    double z_i = z;
++    const double z_n = pow(z, n);
++    const double *last = c + (n - 1) * NI_LINE_GROUP;
 +    double sum[NI_LINE_GROUP];
- 
--    sum = c[0] + z_n * c[n - 1];
-+    for (k = 0; k < width; ++k) {
++
++    FOR_LINES_IN_GROUP(k) {
 +        sum[k] = c[k] + z_n * last[k];
 +    }
-     for (i = 1; i < n; ++i) {
--        sum += z_i * (c[i] + z_n * c[n - 1 - i]);
-+        const double *head = c + i * width, *tail = last - i * width;
-+        for (k = 0; k < width; ++k) {
++    for (i = 1; i < n; ++i) {
++        const double *head = c + i * NI_LINE_GROUP;
++        const double *tail = last - i * NI_LINE_GROUP;
++        FOR_LINES_IN_GROUP(k) {
 +            sum[k] += z_i * (head[k] + z_n * tail[k]);
 +        }
-         z_i *= z;
-     }
--    c[0] += sum * z / (1 - z_n * z_n);
-+    for (k = 0; k < width; ++k) {
++        z_i *= z;
++    }
++    FOR_LINES_IN_GROUP(k) {
 +        c[k] += sum[k] * z / (1 - z_n * z_n);
 +    }
- }
- 
- 
--void
--_init_anticausal_reflect(double *c, const npy_intp n, const double z)
-+static inline void
-+_init_anticausal_reflect(double *c, const npy_intp n, const npy_intp width,
-+                         const double z)
- {
--    c[n - 1] *= z / (z - 1);
-+    npy_intp k;
-+    double *last = c + (n - 1) * width;
++}
 +
-+    for (k = 0; k < width; ++k) {
++
++static void
++_init_anticausal_reflect_group(double *c, const npy_intp n, const double z)
++{
++    npy_intp k;
++    double *last = c + (n - 1) * NI_LINE_GROUP;
++
++    FOR_LINES_IN_GROUP(k) {
 +        last[k] *= z / (z - 1);
 +    }
- }
- 
- 
-+typedef enum {
-+    INIT_MIRROR,
-+    INIT_WRAP,
-+    INIT_REFLECT
-+} spline_init;
++}
 +
 +
- /*
-  * The application of the filter is performed in two passes over the
-@@ -249,17 +309,38 @@
-  * obtained from a private communication with Dr. Philippe Thévenaz.
-  */
--static void
--_apply_filter(double *c, npy_intp n, double z, init_fn *causal_init,
--              init_fn *anticausal_init)
-+static inline void
-+_apply_filter(double *c, const npy_intp n, const npy_intp width,
-+              const double z, const spline_init init)
- {
-+    const npy_intp size = n * width;
-     npy_intp i;
- 
--    causal_init(c, n, z);
--    for (i = 1; i < n; ++i) {
--        c[i] += z * c[i - 1];
-+    switch (init) {
-+        case INIT_MIRROR:
-+            _init_causal_mirror(c, n, width, z);
-+            break;
-+        case INIT_WRAP:
-+            _init_causal_wrap(c, n, width, z);
-+            break;
-+        case INIT_REFLECT:
-+            _init_causal_reflect(c, n, width, z);
-+            break;
++void
++apply_filter_to_group(double *coefficients, const npy_intp len,
++                      const double *poles, int npoles, NI_ExtendMode mode)
++{
++    const npy_intp size = len * NI_LINE_GROUP;
++    double *c = coefficients;
++    init_fn *causal = &_init_causal_mirror_group;
++    init_fn *anticausal = &_init_anticausal_mirror_group;
++    npy_intp i;
++
++    if (mode == NI_EXTEND_GRID_WRAP) {
++        causal = &_init_causal_wrap_group;
++        anticausal = &_init_anticausal_wrap_group;
 +    }
-+    for (i = width; i < size; ++i) {
-+        c[i] += z * c[i - width];
++    else if (mode == NI_EXTEND_NEAREST || mode == NI_EXTEND_REFLECT) {
++        causal = &_init_causal_reflect_group;
++        anticausal = &_init_anticausal_reflect_group;
 +    }
-+    switch (init) {
-+        case INIT_MIRROR:
-+            _init_anticausal_mirror(c, n, width, z);
-+            break;
-+        case INIT_WRAP:
-+            _init_anticausal_wrap(c, n, width, z);
-+            break;
-+        case INIT_REFLECT:
-+            _init_anticausal_reflect(c, n, width, z);
-+            break;
-     }
--    anticausal_init(c, n, z);
--    for (i = n - 2; i >= 0; --i) {
--        c[i] = z * (c[i + 1] - c[i]);
-+    for (i = size - width - 1; i >= 0; --i) {
-+        c[i] = z * (c[i + width] - c[i]);
-     }
- }
-@@ -283,9 +364,8 @@
- 
- void
--apply_filter(double *coefficients, const npy_intp len, const double *poles,
--             int npoles, NI_ExtendMode mode)
-+apply_filter(double *coefficients, const npy_intp len, const npy_intp width,
-+             const double *poles, int npoles, NI_ExtendMode mode)
- {
--    init_fn *causal = NULL;
--    init_fn *anticausal = NULL;
-+    spline_init init = INIT_MIRROR;
- 
-     //Note: This switch statement should match the settings used for
-@@ -296,15 +376,12 @@
-         case NI_EXTEND_MIRROR:
-         case NI_EXTEND_WRAP:
--            causal = &_init_causal_mirror;
--            anticausal = &_init_anticausal_mirror;
-+            init = INIT_MIRROR;
-             break;
-         case NI_EXTEND_GRID_WRAP:
--            causal = &_init_causal_wrap;
--            anticausal = &_init_anticausal_wrap;
-+            init = INIT_WRAP;
-             break;
-         case NI_EXTEND_NEAREST:
-         case NI_EXTEND_REFLECT:
--            causal = &_init_causal_reflect;
--            anticausal = &_init_anticausal_reflect;
-+            init = INIT_REFLECT;
-             break;
-         default:
-@@ -312,8 +389,14 @@
-     }
- 
--    _apply_filter_gain(coefficients, len, poles, npoles);
-+    _apply_filter_gain(coefficients, len * width, poles, npoles);
- 
-+    /* The compiler makes faster code if it knows the width. */
-     while (npoles--) {
--        _apply_filter(coefficients, len, *poles++, causal, anticausal);
-+        if (width == 1) {
-+            _apply_filter(coefficients, len, 1, *poles++, init);
++
++    _apply_filter_gain(c, size, poles, npoles);
++
++    while (npoles--) {
++        const double z = *poles++;
++
++        causal(c, len, z);
++        for (i = NI_LINE_GROUP; i < size; ++i) {
++            c[i] += z * c[i - NI_LINE_GROUP];
 +        }
-+        else {
-+            _apply_filter(coefficients, len, NI_LINE_GROUP, *poles++, init);
++        anticausal(c, len, z);
++        for (i = size - NI_LINE_GROUP - 1; i >= 0; --i) {
++            c[i] = z * (c[i + NI_LINE_GROUP] - c[i]);
 +        }
-     }
- }
++    }
++}
 --- a/scipy/ndimage/src/ni_splines.h
 +++ b/scipy/ndimage/src/ni_splines.h
-@@ -39,9 +39,10 @@
-  * of coefficients. This is equivalent to solving the banded linear
-  * system of equations that computes the spline coefficients for an
-- * input array.
-+ * input array. The array holds `width` interleaved lines, which is one or
-+ * NI_LINE_GROUP.
-  */
- void
--apply_filter(double *coefficients, const npy_intp len, const double *poles,
--             int npoles, NI_ExtendMode mode);
-+apply_filter(double *coefficients, const npy_intp len, const npy_intp width,
-+             const double *poles, int npoles, NI_ExtendMode mode);
+@@ -46,3 +46,12 @@
  
  
++/*
++ * The same for a group of NI_LINE_GROUP interleaved arrays of len
++ * coefficients.
++ */
++void
++apply_filter_to_group(double *coefficients, const npy_intp len,
++                      const double *poles, int npoles, NI_ExtendMode mode);
++
++
+ #endif
 --- a/scipy/ndimage/src/ni_support.c
 +++ b/scipy/ndimage/src/ni_support.c
-@@ -746,4 +746,326 @@
+@@ -746,4 +746,380 @@
  }
  
 +/******************************************************************/
 +/* Groups of lines */
 +/******************************************************************/
 +
++/* Do the ranges of the addresses of two arrays overlap? */
++static inline int
++_ranges_overlap(PyArrayObject *array1, PyArrayObject *array2)
++{
++    PyArrayObject *arrays[2] = {array1, array2};
++    char *low[2], *high[2];
++    int ii, jj;
++
++    for (ii = 0; ii < 2; ++ii) {
++        low[ii] = high[ii] = PyArray_BYTES(arrays[ii]);
++        high[ii] += PyArray_ITEMSIZE(arrays[ii]);
++        for (jj = 0; jj < PyArray_NDIM(arrays[ii]); ++jj) {
++            const npy_intp size = PyArray_STRIDE(arrays[ii], jj) *
++                                  (PyArray_DIM(arrays[ii], jj) - 1);
++            if (size < 0) {
++                low[ii] += size;
++            }
++            else {
++                high[ii] += size;
++            }
++        }
++    }
++    return low[0] < high[1] && low[1] < high[0];
++}
++
++/* Are the elements of two arrays of one shape at the same places? */
++static int
++_same_places(PyArrayObject *array1, PyArrayObject *array2)
++{
++    int jj;
++
++    if (PyArray_BYTES(array1) != PyArray_BYTES(array2) ||
++            PyArray_ITEMSIZE(array1) != PyArray_ITEMSIZE(array2)) {
++        return 0;
++    }
++    for (jj = 0; jj < PyArray_NDIM(array1); ++jj) {
++        if (PyArray_STRIDE(array1, jj) != PyArray_STRIDE(array2, jj)) {
++            return 0;
++        }
++    }
++    return 1;
++}
++
 +/*
 + * The number of lines that fit in a buffer of max_size, rounded up to full
-+ * groups. Returns -1 if not even one line fits. NI_AllocateLineBuffer then
-+ * allocates a single line.
++ * groups. Returns -1 if NI_AllocateLineBuffer shall choose the number. That is
++ * so if not even one line fits. It is also so if the output shares memory with
++ * the input or with the weights, which can be NULL: then the results depend on
++ * the number of lines that are read before the first one is written, unless
++ * all are.
 + */
-+npy_intp NI_LinesInGroups(PyArrayObject *array, int axis, npy_intp size1,
++npy_intp NI_LinesInGroups(PyArrayObject *input, PyArrayObject *weights,
++                          PyArrayObject *output, int axis, npy_intp size1,
 +                          npy_intp size2, npy_intp max_size)
 +{
++    const npy_intp length = PyArray_DIM(input, axis);
 +    npy_intp line_size, lines;
 +
-+    line_size = sizeof(double) * (PyArray_DIM(array, axis) + size1 + size2);
++    line_size = sizeof(double) * (length + size1 + size2);
 +    lines = line_size > 0 ? max_size / line_size : 0;
 +    if (lines < 1) {
++        return -1;
++    }
++    if (lines * length < PyArray_SIZE(input) &&
++            ((weights && _ranges_overlap(weights, output)) ||
++             (_ranges_overlap(input, output) &&
++              !_same_places(input, output)))) {
 +        return -1;
 +    }
 +    lines += NI_LINE_GROUP - 1;
@@ -822,7 +792,7 @@
  {
 --- a/scipy/ndimage/src/ni_support.h
 +++ b/scipy/ndimage/src/ni_support.h
-@@ -195,4 +195,21 @@
+@@ -195,4 +195,22 @@
  int NI_LineBufferToArray(NI_LineBuffer*);
  
 +/*
@@ -834,7 +804,8 @@
 +#define NI_LINE_GROUP 16
 +
 +/* The number of lines to allocate for a line buffer with groups: */
-+npy_intp NI_LinesInGroups(PyArrayObject*, int, npy_intp, npy_intp, npy_intp);
++npy_intp NI_LinesInGroups(PyArrayObject*, PyArrayObject*, PyArrayObject*, int,
++                          npy_intp, npy_intp, npy_intp);
 +
 +/* Copy groups of lines, and then single lines, from an array to a buffer: */
 +int NI_ArrayToLineGroups(NI_LineBuffer*, npy_intp*, int*);
