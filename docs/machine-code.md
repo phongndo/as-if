@@ -251,19 +251,19 @@ each function in the two files `Calls32.lean`. A program that includes the heade
 because the compiler puts these functions into their callers. No theorem here is about that code.
 
 [Functions32.lean](../real/AsIfReal/Machine/Functions32.lean) has the final theorems. They are
-proved for 96 public functions with one result and for `sincosf`, on both machines. The 96 are
+proved for 98 public functions with one result and for `sincosf`, on both machines. The 98 are
 `expf`, `exp2f`, `exp10f`, `expm1f`, `exp2m1f`, `exp10m1f`, `logf`, `log2f`, `log10f`, `log1pf`,
 `log2p1f`, `log10p1f`, `sinf`, `cosf`, `tanf`, `sinpif`, `cospif`, `tanpif`, `asinf`, `acosf`,
 `atanf`, `asinpif`, `acospif`, `atanpif`, `sinhf`, `coshf`, `tanhf`, `asinhf`, `acoshf`, `atanhf`,
 `erfinvf`, `cbrtf`, `rsqrtf`, `rcbrtf`, `sigmoidf`, `siluf`, `geluf`, `gelu_tanhf`, `softplusf`,
 `logsigmoidf`, `mishf`, `softsignf`, `eluf`, `seluf`, `erff`, `erfcf`, `erfcxf`, `normcdff`,
 `logndtrf`, `logerfcf`, `logitf`, `normcdfinvf`, `cloglogf`, `invcloglogf`, `erfcinvf`, `tgammaf`,
-`lgammaf`, `digammaf`, `trigammaf`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`, `k0ef`, `k1ef`,
-`e1f`, `e1ef`, `log1mexpf`, `invsoftplusf`, `lambert_w0f`, `dawsnf`, `sincf`, `exprelf`,
-`log1p_div_xf`, `tanh_over_xf`, `atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`, `tanh_derivf`,
-`coshm1f`, `logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`, `lorentz_gammaf`,
-`norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`, `laplace_cdff` and
-`gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
+`lgammaf`, `digammaf`, `trigammaf`, `y0f`, `y1f`, `i0f`, `i1f`, `i0ef`, `i1ef`, `k0f`, `k1f`,
+`k0ef`, `k1ef`, `e1f`, `e1ef`, `log1mexpf`, `invsoftplusf`, `lambert_w0f`, `dawsnf`, `sincf`,
+`exprelf`, `log1p_div_xf`, `tanh_over_xf`, `atan_over_xf`, `sinh_over_xf`, `sigmoid_derivf`,
+`tanh_derivf`, `coshm1f`, `logcoshf`, `sechf`, `exp_neg_sqf`, `rsqrt1pf`, `sqrt1pm1f`, `hypot1f`,
+`lorentz_gammaf`, `norm_pdf_f`, `log_norm_pdf_f`, `cauchy_pdff`, `cauchy_cdff`, `log_cauchy_pdff`,
+`laplace_cdff` and `gumbel_cdff`. `Spec32.X86` and `Spec32.Arm64` in
 [Unary32.lean](../real/AsIfReal/Machine/Unary32.lean) say what such a theorem means: for every word
 in the low half of the argument register the function returns, wherever the image is loaded, and the
 low half of the result register is right as [Spec32.lean](../real/AsIfReal/Machine/Spec32.lean)
@@ -273,9 +273,9 @@ memory. `Sincos32` in the same file says that each is right, if the two places c
 written and are apart from the program and the stack frame. If they overlap, only the cosine is
 right. No function here calls the C library, so there is no assumption about it.
 [Witness32.lean](../real/AsIfReal/Machine/Witness32.lean) shows for each of them that there are
-states to which the theorem applies, for every argument word. The other 4 public functions have no
-final theorem yet: `j0f`, `j1f`, `y0f` and `y1f`. No test in this repository changes the binary32
-bytes yet; the one for the binary64 images is [above](#changed-bytes).
+states to which the theorem applies, for every argument word. The other 2 public functions have no
+final theorem yet: `j0f` and `j1f`. No test in this repository changes the binary32 bytes yet; the
+one for the binary64 images is [above](#changed-bytes).
 
 #### How a proof is made
 
@@ -384,7 +384,7 @@ The conditions are sufficient for the callers here. Nothing says that they are n
 exception: `asif_trigamma_ge1_df` adds 1 to its argument until it is at least 10. For -2^49 this
 never ends, and for -54.5 it takes 65 rounds, more than the 64 that the definition in
 [Source.lean](../AsIf/MathCore/Source.lean) allows. These numbers are from a calculation outside of
-Lean. No function with a final theorem calls `asif_bessel_payne_hanek` yet.
+Lean.
 
 #### What is trusted
 

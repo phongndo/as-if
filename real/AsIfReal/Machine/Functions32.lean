@@ -11,6 +11,7 @@ import AsIf.AArch64.Math32.Atanf
 import AsIf.AArch64.Math32.Atanhf
 import AsIf.AArch64.Math32.Atanpif
 import AsIf.AArch64.Math32.BesselInvSqrtNorm
+import AsIf.AArch64.Math32.BesselPayneHanek
 import AsIf.AArch64.Math32.CauchyCdff
 import AsIf.AArch64.Math32.CauchyPdff
 import AsIf.AArch64.Math32.Cbrtf
@@ -133,6 +134,8 @@ import AsIf.AArch64.Math32.Tgammaf
 import AsIf.AArch64.Math32.TrigammaGe1Df
 import AsIf.AArch64.Math32.TrigammaPosDf
 import AsIf.AArch64.Math32.Trigammaf
+import AsIf.AArch64.Math32.Y0f
+import AsIf.AArch64.Math32.Y1f
 import AsIf.X86.Math32.Acosf
 import AsIf.X86.Math32.Acoshf
 import AsIf.X86.Math32.Acospif
@@ -146,6 +149,7 @@ import AsIf.X86.Math32.Atanf
 import AsIf.X86.Math32.Atanhf
 import AsIf.X86.Math32.Atanpif
 import AsIf.X86.Math32.BesselInvSqrtNorm
+import AsIf.X86.Math32.BesselPayneHanek
 import AsIf.X86.Math32.CauchyCdff
 import AsIf.X86.Math32.CauchyPdff
 import AsIf.X86.Math32.Cbrtf
@@ -268,6 +272,8 @@ import AsIf.X86.Math32.Tgammaf
 import AsIf.X86.Math32.TrigammaGe1Df
 import AsIf.X86.Math32.TrigammaPosDf
 import AsIf.X86.Math32.Trigammaf
+import AsIf.X86.Math32.Y0f
+import AsIf.X86.Math32.Y1f
 import AsIfReal.Machine.LambertW0f
 import AsIfReal.Machine.Unary32
 
@@ -731,10 +737,27 @@ theorem as_if_trigammaf_cr {E Ab} : X64.Fn32 E Ab (C.as_if_trigammaf_cr
     asif_mc_sincos_reduced_regs (every_cons asif_trigamma_ge1_df (every_cons asif_trigamma_pos_df
     (every_cons asif_mc_trigamma_tail every_nil)))))))))
 
+theorem asif_bessel_payne_hanek_regs {E Ab} : X64.Fn32 E Ab (C.asif_bessel_payne_hanek_regs
+    X86.Calls32.asif_bessel_payne_hanek_regs) :=
+  X86.Machine32.asif_bessel_payne_hanek_regs.fn (every_cons asif_df_add (every_cons asif_df_add_f
+    (every_cons asif_df_mul every_nil)))
+
 theorem asif_bessel_inv_sqrt_norm {E Ab} : X64.Fn32 E Ab (C.asif_bessel_inv_sqrt_norm
     X86.Calls32.asif_bessel_inv_sqrt_norm) :=
   X86.Machine32.asif_bessel_inv_sqrt_norm.fn (every_cons asif_df_add_f (every_cons asif_df_mul_f
     every_nil))
+
+theorem as_if_y0f_cr {E Ab} : X64.Fn32 E Ab (C.as_if_y0f_cr X86.Calls32.as_if_y0f_cr) :=
+  X86.Machine32.as_if_y0f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
+    asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
+    (every_cons asif_mc_sincos_reduced_regs (every_cons asif_lgamma_log_df_pos (every_cons
+    asif_bessel_payne_hanek_regs (every_cons asif_bessel_inv_sqrt_norm every_nil))))))))))
+
+theorem as_if_y1f_cr {E Ab} : X64.Fn32 E Ab (C.as_if_y1f_cr X86.Calls32.as_if_y1f_cr) :=
+  X86.Machine32.as_if_y1f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
+    asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
+    (every_cons asif_mc_sincos_reduced_regs (every_cons asif_lgamma_log_df_pos (every_cons
+    asif_bessel_payne_hanek_regs (every_cons asif_bessel_inv_sqrt_norm every_nil))))))))))
 
 theorem as_if_i0f_cr {E Ab} : X64.Fn32 E Ab (C.as_if_i0f_cr X86.Calls32.as_if_i0f_cr) :=
   X86.Machine32.as_if_i0f_cr.fn (every_cons asif_df_add_f (every_cons asif_df_mul (every_cons
@@ -1139,6 +1162,12 @@ theorem digammaf_x86 : Spec32.digammaf.X86 X86.Calls32.as_if_digammaf_cr :=
 
 theorem trigammaf_x86 : Spec32.trigammaf.X86 X86.Calls32.as_if_trigammaf_cr :=
   Spec32.x86 Spec32.trigammaf_holds rfl rfl Code32.X86.as_if_trigammaf_cr
+
+theorem y0f_x86 : Spec32.y0f.X86 X86.Calls32.as_if_y0f_cr :=
+  Spec32.x86 Spec32.y0f_holds rfl rfl Code32.X86.as_if_y0f_cr
+
+theorem y1f_x86 : Spec32.y1f.X86 X86.Calls32.as_if_y1f_cr :=
+  Spec32.x86 Spec32.y1f_holds rfl rfl Code32.X86.as_if_y1f_cr
 
 theorem i0f_x86 : Spec32.i0f.X86 X86.Calls32.as_if_i0f_cr :=
   Spec32.x86 Spec32.i0f_holds rfl rfl Code32.X86.as_if_i0f_cr
@@ -1732,10 +1761,27 @@ theorem as_if_trigammaf_cr {E Ab} : A64.Fn32 E Ab (C.as_if_trigammaf_cr
     asif_mc_sincos_reduced_regs (every_cons asif_trigamma_ge1_df (every_cons asif_trigamma_pos_df
     (every_cons asif_mc_trigamma_tail every_nil)))))))))
 
+theorem asif_bessel_payne_hanek_regs {E Ab} : A64.Fn32 E Ab (C.asif_bessel_payne_hanek_regs
+    AArch64.Calls32.asif_bessel_payne_hanek_regs) :=
+  AArch64.Machine32.asif_bessel_payne_hanek_regs.fn (every_cons asif_df_add (every_cons
+    asif_df_add_f (every_cons asif_df_mul every_nil)))
+
 theorem asif_bessel_inv_sqrt_norm {E Ab} : A64.Fn32 E Ab (C.asif_bessel_inv_sqrt_norm
     AArch64.Calls32.asif_bessel_inv_sqrt_norm) :=
   AArch64.Machine32.asif_bessel_inv_sqrt_norm.fn (every_cons asif_df_add_f (every_cons asif_df_mul_f
     every_nil))
+
+theorem as_if_y0f_cr {E Ab} : A64.Fn32 E Ab (C.as_if_y0f_cr AArch64.Calls32.as_if_y0f_cr) :=
+  AArch64.Machine32.as_if_y0f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
+    asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
+    (every_cons asif_mc_sincos_reduced_regs (every_cons asif_lgamma_log_df_pos (every_cons
+    asif_bessel_payne_hanek_regs (every_cons asif_bessel_inv_sqrt_norm every_nil))))))))))
+
+theorem as_if_y1f_cr {E Ab} : A64.Fn32 E Ab (C.as_if_y1f_cr AArch64.Calls32.as_if_y1f_cr) :=
+  AArch64.Machine32.as_if_y1f_cr.fn (every_cons asif_df_add (every_cons asif_df_add_f (every_cons
+    asif_df_mul (every_cons asif_df_mul_f (every_cons asif_df_div (every_cons asif_mc_scale_df_pow2
+    (every_cons asif_mc_sincos_reduced_regs (every_cons asif_lgamma_log_df_pos (every_cons
+    asif_bessel_payne_hanek_regs (every_cons asif_bessel_inv_sqrt_norm every_nil))))))))))
 
 theorem as_if_i0f_cr {E Ab} : A64.Fn32 E Ab (C.as_if_i0f_cr AArch64.Calls32.as_if_i0f_cr) :=
   AArch64.Machine32.as_if_i0f_cr.fn (every_cons asif_df_add_f (every_cons asif_df_mul (every_cons
@@ -2147,6 +2193,12 @@ theorem digammaf_arm64 : Spec32.digammaf.Arm64 AArch64.Calls32.as_if_digammaf_cr
 
 theorem trigammaf_arm64 : Spec32.trigammaf.Arm64 AArch64.Calls32.as_if_trigammaf_cr :=
   Spec32.arm64 Spec32.trigammaf_holds rfl rfl Code32.AArch64.as_if_trigammaf_cr
+
+theorem y0f_arm64 : Spec32.y0f.Arm64 AArch64.Calls32.as_if_y0f_cr :=
+  Spec32.arm64 Spec32.y0f_holds rfl rfl Code32.AArch64.as_if_y0f_cr
+
+theorem y1f_arm64 : Spec32.y1f.Arm64 AArch64.Calls32.as_if_y1f_cr :=
+  Spec32.arm64 Spec32.y1f_holds rfl rfl Code32.AArch64.as_if_y1f_cr
 
 theorem i0f_arm64 : Spec32.i0f.Arm64 AArch64.Calls32.as_if_i0f_cr :=
   Spec32.arm64 Spec32.i0f_holds rfl rfl Code32.AArch64.as_if_i0f_cr

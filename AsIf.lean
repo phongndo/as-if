@@ -1533,6 +1533,8 @@ import AsIf.X86.Math32.TgammaSinpiHalfDf
 import AsIf.X86.Math32.I1ef
 import AsIf.X86.Math32.LambertW0f
 import AsIf.X86.Math32.Normcdff
+import AsIf.X86.Math32.Y0f
+import AsIf.X86.Math32.Y1f
 import AsIf.AArch64.Math32.BesselInvSqrtNorm
 import AsIf.AArch64.Math32.Coshf
 import AsIf.AArch64.Math32.Df
@@ -1670,6 +1672,8 @@ import AsIf.AArch64.Math32.TgammaSinpiHalfDf
 import AsIf.AArch64.Math32.I1ef
 import AsIf.AArch64.Math32.LambertW0f
 import AsIf.AArch64.Math32.Normcdff
+import AsIf.AArch64.Math32.Y0f
+import AsIf.AArch64.Math32.Y1f
 import AsIf.AArch64.ImageLoop
 import AsIf.AArch64.ImageNdimage
 import AsIf.AArch64.ImageQuant

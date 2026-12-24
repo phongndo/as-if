@@ -1,0 +1,87 @@
+import AsIf.Machine.Math32.Contracts
+import AsIf.Machine.Math32.Parts
+import AsIf.AArch64.Tables32
+import AsIf.AArch64.Calls32
+import AsIf.Machine.Math32.BesselUp
+import AsIf.Machine.Math32.TrigRange
+import AsIf.Machine.Math32.Lets
+import AsIf.Machine.Math32.BesselCuts
+import AsIf.Machine.Math32.Loop
+
+/-!
+The AArch64 code of `as_if_y0f_cr` computes the definition in Source.lean. The premise is the same
+statement for the functions that the code calls.
+The proof is cut where the search in the table of cases meets the main code. Without the cut, the
+kernel needs more than 8 GB for the program.
+-/
+
+namespace AsIf.AArch64.Machine32
+
+open AsIf.Machine AsIf.Machine.Sym AsIf.MathCore AsIf.Machine.Math32
+
+namespace as_if_y0f_cr
+
+abbrev callees : Callees := [C.asif_df_add AArch64.Calls32.asif_df_add,
+    C.asif_df_add_f AArch64.Calls32.asif_df_add_f, C.asif_df_mul AArch64.Calls32.asif_df_mul,
+    C.asif_df_mul_f AArch64.Calls32.asif_df_mul_f, C.asif_df_div AArch64.Calls32.asif_df_div,
+    C.asif_mc_scale_df_pow2 Math32.scaleCallA64,
+    C.asif_mc_sincos_reduced_regs AArch64.Calls32.asif_mc_sincos_reduced_regs,
+    C.asif_lgamma_log_df_pos Math32.logCallA64,
+    C.asif_bessel_payne_hanek_regs AArch64.Calls32.asif_bessel_payne_hanek_regs,
+    C.asif_bessel_inv_sqrt_norm AArch64.Calls32.asif_bessel_inv_sqrt_norm]
+
+/-- What is in the registers and in the frame at the cut. -/
+def heads : Heads := [(0xe84c, {
+    vars := [(20, .word, 9), (21, .word, 32), (32, .half, 64)]
+    regs := [(19, .node 19), (22, .node 22), (23, .node 23), (24, .node 24), (25, .node 25),
+      (26, .node 26), (27, .node 27), (28, .node 28), (29, .node 29),
+      (31, .plus 31 (2^64 - 128)), (48, .node 48), (50, .node 50)]
+    saved := [((2^64 - 112), .node 62), ((2^64 - 104), .node 60), ((2^64 - 96), .node 58),
+      ((2^64 - 88), .node 56), ((2^64 - 80), .node 54), ((2^64 - 72), .node 52),
+      ((2^64 - 64), .node 50), ((2^64 - 56), .node 48), ((2^64 - 48), .node 22),
+      ((2^64 - 40), .node 21), ((2^64 - 32), .node 20), ((2^64 - 24), .node 19),
+      ((2^64 - 16), .node 29), ((2^64 - 8), .node 30)] })]
+
+set_option maxRecDepth 50000 in
+lift_loops F (A64.cfg32 callees) AArch64.Calls32.as_if_y0f_cr heads 4000
+
+/-- At the cut: `x` is no special value, and the result is that of the last part. -/
+def Inv (args : List W64) (_ : Nat) (vs : List W64) : Prop :=
+  match args, vs with
+  | [x], [e, a, v] => e = up (lo x >>> 23) ∧
+    a = up (lo x) ∧
+    lo v = lo x ∧
+    Span.Is (lo x) [(1, 0x7f7fffff)] ∧
+    MathCore.as_if_y0f_cr (lo x) = Y0f.main (lo x)
+  | _, _ => False
+
+/-- No cut comes after the cut. -/
+def left (_ : List W64) (_ : Nat) (_ : List W64) : Nat := 0
+
+set_option maxRecDepth 50000 in
+set_option maxHeartbeats 2000000 in
+theorem fn {E : Env} {Ab : State → Prop} (h : ∀ d ∈ callees, A64.Fn32 E Ab d) :
+    A64.Fn32 E Ab (C.as_if_y0f_cr AArch64.Calls32.as_if_y0f_cr) := by
+  refine A64.fn32_of_loops F.lifted h Inv left ?_ ?_
+  · machine_goal [x]
+    obtain ⟨y, rfl⟩ : ∃ y : W, x = up y := ⟨lo x, (List.cons.inj hp.1).1.symm⟩
+    simp -zeta only [AsIf.Machine.lo_up, Y0f.source]
+    generalize Y0f.main y = r
+    word_cases [Y0f.start, ↓Y0f.cases]
+  loop_pieces
+  · machine_goal [x] [e, a, v]
+    obtain ⟨y, rfl⟩ : ∃ y : W, x = up y := ⟨lo x, (List.cons.inj hp.1).1.symm⟩
+    simp -zeta only [AsIf.Machine.lo_up] at inv ⊢
+    obtain ⟨rfl, rfl, h2, r, e⟩ := inv
+    simp -zeta only [h2]
+    with_lets
+      have _r := TrigRange.bessel_hi y
+      word_cases [Y0f.main, Y0f.rest, Y0f.turn, asif_bessel_eval_df_poly, asif_df_2sum,
+          asif_df_2prod, Bessel.even_left, Bessel.even_right, Bessel.even_left',
+          Bessel.even_right', Bessel.add_not, Bessel.not_add, Bessel.zero_sub, BesselUp.left,
+          BesselUp.right, BesselUp.left', BesselUp.right', BesselUp.not_shift, BesselUp.not_sshift,
+          (e)]
+
+end as_if_y0f_cr
+
+end AsIf.AArch64.Machine32

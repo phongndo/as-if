@@ -552,6 +552,10 @@ run_cmd do
 #print axioms AsIfReal.Machine.normcdff_arm64
 #print axioms AsIfReal.Machine.i1ef_arm64
 #print axioms AsIfReal.Machine.lambert_w0f_arm64
+#print axioms AsIfReal.Machine.y0f_x86
+#print axioms AsIfReal.Machine.y1f_x86
+#print axioms AsIfReal.Machine.y0f_arm64
+#print axioms AsIfReal.Machine.y1f_arm64
 #print axioms AsIfReal.Machine.Witness32.x86
 #print axioms AsIfReal.Machine.Witness32.arm64
 #print axioms AsIfReal.Machine.Witness32.expf_x86
@@ -613,6 +617,8 @@ run_cmd do
 #print axioms AsIfReal.Machine.Witness32.lgammaf_x86
 #print axioms AsIfReal.Machine.Witness32.digammaf_x86
 #print axioms AsIfReal.Machine.Witness32.trigammaf_x86
+#print axioms AsIfReal.Machine.Witness32.y0f_x86
+#print axioms AsIfReal.Machine.Witness32.y1f_x86
 #print axioms AsIfReal.Machine.Witness32.i0f_x86
 #print axioms AsIfReal.Machine.Witness32.i1f_x86
 #print axioms AsIfReal.Machine.Witness32.i0ef_x86
@@ -709,6 +715,8 @@ run_cmd do
 #print axioms AsIfReal.Machine.Witness32.lgammaf_arm64
 #print axioms AsIfReal.Machine.Witness32.digammaf_arm64
 #print axioms AsIfReal.Machine.Witness32.trigammaf_arm64
+#print axioms AsIfReal.Machine.Witness32.y0f_arm64
+#print axioms AsIfReal.Machine.Witness32.y1f_arm64
 #print axioms AsIfReal.Machine.Witness32.i0f_arm64
 #print axioms AsIfReal.Machine.Witness32.i1f_arm64
 #print axioms AsIfReal.Machine.Witness32.i0ef_arm64
