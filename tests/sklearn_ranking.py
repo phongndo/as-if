@@ -210,6 +210,20 @@ def odd(g):
         yield name, (y, s), {}
 
 
+def repeated(g, labels, most):
+    """Nine rows with labels stored again. One row has this many entries, no row has more."""
+    entries = g.integers(1, most + 1, 9)
+    entries[g.integers(9)] = most
+    different = g.integers(1, labels + 1, 9)
+    index = [
+        np.sort(np.resize(g.permutation(labels)[:n], size))
+        for n, size in zip(different, entries, strict=True)
+    ]
+    start = np.concatenate([[0], np.cumsum(entries)])
+    data = np.ones(start[-1], dtype=int)
+    return sp.csr_array((data, np.concatenate(index), start), shape=(9, labels))
+
+
 def tables(count):
     """The number of scores that the patched code takes at once, the size of NumPy's
     buffer, and a call. The last tables pass the limits of the patch, the ranks that half
@@ -239,6 +253,15 @@ def tables(count):
             at = np.maximum(labels - 1 - np.arange(9), 0)
             true[np.arange(9), np.argsort(-s, axis=1)[np.arange(9), at]] = 1
             yield None, usual, (SPARSE[0], (true, s), {"sample_weight": g.random(9)})
+        # The entries of a row count for both limits, and labels stored again are entries too
+        for size, labels in ((usual, 1500), (usual, 2047), (64, 40), (16, 12)):
+            limit = min(size, 2047)
+            for most in (limit - 1, limit, limit + 1, 2 * labels, 9000):
+                for dtype in ("f2", "f4", "f8", "g"):
+                    true = repeated(g, labels, most)
+                    scores = g.standard_normal(true.shape).astype(dtype)
+                    yield None, size, (SPARSE[0], (true, scores), {})
+                    yield None, size, (SPARSE[1], (true, scores), {})
         for size in (16, 64, 1024):
             for shape in ((9, size - 1), (9, size), (9, size + 1), (40, 33), (9, 1500)):
                 for _ in range(6):
@@ -357,6 +380,8 @@ DEFECTS = (
     ('LRAP: half precision for more than 2047 labels', 'min(2047, np.getbufsize())', 'np.getbufsize()', 'new'),
     ('LRAP: half precision for 2048 labels', 'min(2047, np.getbufsize())', 'min(2048, np.getbufsize())', 'new'),
     ('LRAP: more labels than the buffer in the new way', 'min(2047, np.getbufsize())', '2047', 'old'),
+    ('LRAP: labels limited, but not the entries of a row', ' and n_relevant.max() <= max_labels', '', 'both'),
+    ('LRAP: limit for the first row only', 'n_relevant.max() <=', 'n_relevant[0] <=', 'both'),
     ('LRAP: rows of only relevant labels ranked', '(n_relevant != 0) & (n_relevant != n_labels)', '(n_relevant != 0)', 'both'),
     ('LRAP: sizes of the whole table for each block', '        block = rows[block]\n', '        block = rows[block]\n        size = np.diff(y_true.indptr)\n', 'both'),
     ('LRAP: trivial row as np.float64', '            aux = 1.0\n        elif precision', '            aux = np.float64(1.0)\n        elif precision', 'new'),

@@ -48,8 +48,7 @@ def session(cpu):
             "exploratory": False,
             "revision": "abc",
             "schedstat": "thread-self",
-            "artifacts": dict.fromkeys(reader.FILES, "a" * 64)
-            | {STOCK: reader.STOCK, **reader.SOURCES},
+            "artifacts": dict(reader.FILES),
             "packages": dict(reader.PACKAGES),
             "libraries": {"_multiarray_umath.so": {"sha256": reader.NUMPY}},
             "runs": {
@@ -199,6 +198,18 @@ class Parts(unittest.TestCase):
             for m in parts:
                 m["artifacts"]["benchmarks/sklearn_ranking/ranking.patch"] = "b" * 64
 
+        def other_result(parts):
+            for m in parts:
+                m["artifacts"]["build/sklearn_ranking/ranking_pass.py"] = "b" * 64
+
+        def other_draft(parts):
+            for m in parts:
+                m["artifacts"]["build/sklearn_ranking/ranking_draft.py"] = "b" * 64
+
+        def other_revision(parts):
+            for m in parts:
+                m["revision"] = "abd"
+
         def other_lines(parts):
             for m in parts:
                 m["artifacts"]["benchmarks/sklearn_ranking/today.py"] = "b" * 64
@@ -212,7 +223,8 @@ class Parts(unittest.TestCase):
         for spoil in (
             *(missing, twice, dropped, swapped, changed, unnamed, other_release),
             *(other_kernels, other_packages, other_words, exploratory),
-            *(oldest_packages, other_patch, other_lines),
+            *(oldest_packages, other_patch, other_lines, other_result),
+            *(other_draft, other_revision),
         ):
             # In one session, and the same in both. Then nothing differs between them.
             for sessions in ((1,), (0, 1)):
@@ -303,7 +315,7 @@ class Driver(unittest.TestCase):
 
     def test_stale_builds_are_refused(self):
         names = [*driver.SOURCES, *driver.FILES]
-        self.assertEqual({*names}, reader.FILES)
+        self.assertEqual({*names}, {*reader.FILES})
         with tempfile.TemporaryDirectory() as folder, contextlib.chdir(folder):
             for name in names:
                 Path(name).parent.mkdir(parents=True, exist_ok=True)

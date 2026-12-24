@@ -32,15 +32,18 @@ SOURCES = {
         )
     )
 }
-FILES = {
-    *SOURCES,
-    *(f"build/sklearn_ranking/ranking_{arm}.py" for arm in ("stock", "pass", "draft")),
+# The three copies of sklearn/metrics/_ranking.py: of release 1.10.0 (and of main at
+# 7f59323fe242), with ranking.patch, and with the functions of draft pull request 34520
+STOCK = "429b02c56965baa557ce14692df3e01cfa74aa5f726f6a58b90595577e2a4c7f"
+BUILT = {
+    "build/sklearn_ranking/ranking_stock.py": STOCK,
+    "build/sklearn_ranking/ranking_pass.py": "612294e0e8938a53d7a126d7656aed02babe841325f8c1a1c7a26f31d1968a0a",
+    "build/sklearn_ranking/ranking_draft.py": "1e10bba6dd24da190c26dd0f7f29f5bbbf4d86db0b44b16b75f5c1c899c4f8ec",
 }
+FILES = SOURCES | BUILT
 PACKAGES = {"numpy": "2.5.5", "scipy": "1.18.1", "sklearn": "1.10.0"}
 # numpy/_core/_multiarray_umath of that wheel, which sorts and adds
 NUMPY = "46d343e3186e56112eb1ac0ada766c9f84e133f4a47a18bcb44969accf5c202b"
-# sklearn/metrics/_ranking.py of release 1.10.0 and of main at 7f59323fe242
-STOCK = "429b02c56965baa557ce14692df3e01cfa74aa5f726f6a58b90595577e2a4c7f"
 FIELDS = "baseline_ns_per_unit", "candidate_ns_per_unit", "median_speedup"
 
 
@@ -90,11 +93,9 @@ def read(found, revision):
     for cpu, parts, _ in found:
         require(len(parts) == PARTS, "parts")
         first = parts[0]
-        require(set(first["artifacts"]) == FILES, "files")
-        stock = first["artifacts"]["build/sklearn_ranking/ranking_stock.py"]
-        require(stock == STOCK, "the baseline is not the release's file")
-        for name, sha in SOURCES.items():
-            require(first["artifacts"][name] == sha, f"{name} is not the committed one")
+        require(set(first["artifacts"]) == set(FILES), "files")
+        for name, sha in FILES.items():
+            require(first["artifacts"][name] == sha, f"another {name}")
         for name, version in PACKAGES.items():
             require(first["packages"][name] == version, f"another {name}")
         compiled = [entry["sha256"] for entry in first["libraries"].values()]
