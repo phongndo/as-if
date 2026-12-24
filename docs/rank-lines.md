@@ -74,6 +74,9 @@ SciPy itself is wrong in two places here, and we count them apart:
   **the bytes differ from the release**. [Issue 22421](https://github.com/scipy/scipy/issues/22421) was the same error in
   `binary_erosion`.
 
+The 1-D filter has two known errors of its own: it ignores holes in the window ([PR 26698](https://github.com/scipy/scipy/pull/26698)) and reads outside an array that
+is shorter than the window ([PR 26697](https://github.com/scipy/scipy/pull/26697)). Both repairs were open on 2026-12-24. The new path never has such a window, so it needs neither.
+
 ## Limits
 
 - **Losses.** An array with a NaN or a negative zero is copied and read for nothing, which costs up to 2.4% at 1,000 elements. For smaller inputs and windows two
