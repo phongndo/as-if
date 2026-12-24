@@ -18,7 +18,9 @@ theorem holds for all addresses for which the functions there keep `Library`. Th
 - `calloc` returns 0, or the address of a new block of zeros (`callocPost`),
 - `free` takes away a block of `calloc` that the program gives it (`freePre`, `freePost`),
 - both return, keep the registers that the calling convention keeps, and change nothing else in the
-  memory of the program but 65536 bytes below the stack pointer (`External`, `importFrame`),
+  memory of the program but 65536 bytes below the stack pointer (`External`, `importFrame`). The
+  caller must have these bytes. The library may write memory of its own, such as `errno`: `rd` and
+  `wr` are the rights of the program, and the library's bytes are in neither,
 - each state at the address of `abort` satisfies `Ab`.
 If `calloc` returns 0, the program calls `abort`. So the function returns the result of its
 contract, or the program has called `abort`. `Fn₀` implies `Fn`: a proof of an `Fn` takes a callee
@@ -39,9 +41,12 @@ theorem mem_three {a b x : Chunk} : ∀ d ∈ [a, b], d ∈ [a, b, x] := fun d m
 
 namespace X64
 
-/-- The calling convention of x86-64 Linux. -/
+/-- The calling convention of x86-64 Linux. The loader maps the program at a page of 4096 bytes. The
+addresses of a process are below `2^47`, and the CPU faults when it goes to one that is not
+canonical. -/
 def abi : Abi :=
-  { dec := X86.Micro.decode, sp := 4, mod := 8, link := none, mode := X86.Micro.mode }
+  { dec := X86.Micro.decode, sp := 4, mod := 8, link := none, mode := X86.Micro.mode
+    page := 4096, top := some (2^47) }
 
 /-- The function has the contract `c`, without an assumption about the C library. -/
 def Fn₀ (E : Env) (Ab : State → Prop) (c : Callee) : Prop :=
@@ -81,9 +86,12 @@ end X64
 
 namespace A64
 
-/-- The calling convention of AArch64 macOS. -/
+/-- The calling convention of AArch64 macOS. The loader maps the program at a page of 16384 bytes,
+and here a multiple of 4096 is enough. The addresses of a process are below `2^47`, and the CPU
+faults when it goes to one that is not a multiple of 4. -/
 def abi : Abi :=
-  { dec := AArch64.Micro.decode, sp := 31, mod := 0, link := some 30, mode := AArch64.Micro.mode }
+  { dec := AArch64.Micro.decode, sp := 31, mod := 0, link := some 30, mode := AArch64.Micro.mode
+    page := 4096, step := 4, top := some (2^47) }
 
 @[inherit_doc X64.Fn₀]
 def Fn₀ (E : Env) (Ab : State → Prop) (c : Callee) : Prop :=

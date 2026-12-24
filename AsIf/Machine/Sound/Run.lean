@@ -494,7 +494,7 @@ def back (C : Cfg) (c : Call) (k : Nat → St → Prog) (sp : Val) (r : SV) (sp'
   match r.tag, r.val with
   | .word, .image off =>
     let low := sp.shift (2^64 - c.frame % 2^64)
-    cond (C.enters sp && (Nat.beq c.frame 0 || C.inFrame low c.frame))
+    cond (C.enters sp && (Nat.beq c.frame 0 || C.inFrame low c.frame) && C.lands off)
       (arguments c.args [] st fun args st =>
         let st' := { st with
           regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
@@ -558,6 +558,29 @@ theorem Keeps.run {P : List Chunk} {Ab : State → Prop} {c : Call} {args : List
     obtain ⟨off, e, h⟩ := h
     exact h.transforms s args _ K e ready ha i pre
 
+/-- The return address of a callee is one that the processor can go to. -/
+theorem lands_sound {ρ : Defs} {off : Nat} (h : C.lands off = true) (f : Fixed C E X ρ) :
+    C.abi.goes (E.base + BitVec.ofNat 64 off) := by
+  unfold Cfg.lands at h
+  simp only [Bool.and_eq_true, Nat.beq_eq] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  have e : (E.base + BitVec.ofNat 64 off).toNat = (E.base.toNat + off) % 2^64 := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod]
+  constructor
+  · show (E.base + BitVec.ofNat 64 off).toNat % C.step = 0
+    have b := Nat.mod_eq_zero_of_dvd
+      (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero h2) (Nat.dvd_of_mod_eq_zero f.place))
+    rw [e, Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero h3), Nat.add_mod, b, h1, Nat.zero_add,
+      Nat.zero_mod]
+  · intro t ht
+    have ht : C.top = some t := ht
+    rw [ht] at h4
+    have := Nat.le_of_ble_eq_true h4
+    have := f.code.size
+    have := f.top t ht
+    have := Nat.mod_le (E.base.toNat + off) (2^64)
+    omega
+
 theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
     {k : Nat → St → Prog} {sp sp' : Val} {r : SV} (L : Links C E X P Ab)
     (hc : Keeps C.abi P E Ab X.specs s.pc c) (i : Inv C E X K st ρ s)
@@ -574,7 +597,7 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
     rw [ok.word ht, hv, ← i.fixed.base]; rfl
   dsimp only at h
   cases hg : C.enters sp && (Nat.beq c.frame 0 ||
-      C.inFrame (sp.shift (2^64 - c.frame % 2^64)) c.frame) with
+      C.inFrame (sp.shift (2^64 - c.frame % 2^64)) c.frame) && C.lands to with
   | false => rw [hg] at h; exact h.elim
   | true =>
   rw [hg, Bool.cond_true] at h
@@ -584,8 +607,8 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
   have bsp := bsp.grow g1.1
   have blow := blow.grow g1.1
   simp only [List.reverse_nil, List.nil_append] at h
-  rw [Bool.and_eq_true] at hg
-  obtain ⟨ent, fr⟩ := hg
+  rw [Bool.and_eq_true, Bool.and_eq_true] at hg
+  obtain ⟨⟨ent, fr⟩, land⟩ := hg
   -- the frame of the callee
   have low : (sp.shift (2^64 - c.frame % 2^64)).eval X.base ρ1 =
       s.reg C.sp + BitVec.ofNat 64 (2^64 - c.frame % 2^64) := by rw [Val.shift_eval, ← esp]
@@ -606,6 +629,8 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
       X.wr a = true := fun a l u => i.fixed.stack.wr a (by omega) (by omega)
   have ready : Ready C.abi P E c.frame (X.rest.of s) := {
     program := fun c m => (L.loaded c m).later i.same
+    place := i.fixed.place
+    top := i.fixed.top
     env := i.fixed.env
     mode := i.ctl ▸ i.fixed.mode
     align := by
@@ -623,7 +648,10 @@ theorem back_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
     room := by show c.frame ≤ (s.reg C.sp).toNat; omega
     stack := inside
     sub := i.fixed.sub
-    back := fun e => al e ent }
+    back := fun e => al e ent
+    goes := by
+      show C.abi.goes (C.abi.back s)
+      rw [eback]; exact lands_sound land i.fixed }
   -- the state after the return
   have landed : ∀ {t : State} {K' : Heap}, Returned C.abi c (X.rest.of s) (X.rest.of t) →
       K'.In X.rest t → Inv C E X K' { st1 with
@@ -735,18 +763,27 @@ theorem call_sound {P : List Chunk} {Ab : State → Prop} {c : Call}
 /-! Runs -/
 
 /-- The word in the register is one of those that the program goes on with. -/
-theorem loosen_sound {off : Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
-    (h : (loosen C off st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
-  unfold loosen at h
-  split at h
-  · exact ⟨ρ, st, h, i, .refl⟩
-  rename_i r _
+theorem loosenReg_sound {r : Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (loosenReg r st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s := by
+  unfold loosenReg at h
   split at h
   · exact ⟨ρ, st, h, i, .refl⟩
   rename_i v e
   split at h
   · exact ⟨ρ, st, h, i, .refl⟩
   · exact renew_sound (f := some (v.tag, v.val)) i (i.regs r v e).same h
+
+theorem loosenRegs_sound {k : St → Prog} : ∀ {rs : List Nat} {st : St} {ρ : Defs},
+    Inv C E X K st ρ s → (loosenRegs rs st k).wpH X Q K ρ → Stays C E X Q K k st ρ s
+  | [], st, ρ, i, h => ⟨ρ, st, h, i, .refl⟩
+  | _::_, _, _, i, h => by
+    obtain ⟨_, _, h, i, g1⟩ := loosenReg_sound i h
+    obtain ⟨ρ2, st2, h, i, g2⟩ := loosenRegs_sound i h
+    exact ⟨ρ2, st2, h, i, g1.trans g2⟩
+
+theorem loosen_sound {off : Nat} {k : St → Prog} (i : Inv C E X K st ρ s)
+    (h : (loosen C off st k).wpH X Q K ρ) : Stays C E X Q K k st ρ s :=
+  loosenRegs_sound i h
 
 /-- A number that is no NaN is the word in the register. -/
 theorem words_sound {rs : List Nat} {k : St → Prog} (i : Inv C E X K st ρ s)

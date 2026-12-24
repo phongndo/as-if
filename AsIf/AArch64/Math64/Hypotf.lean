@@ -16,7 +16,7 @@ namespace Hypotf
 that a machine can have there. The code also selects between infinity and a sum that can be a NaN:
 with `float` the vector registers pass it on. -/
 abbrev cfg (c : Call) : Cfg := { A64.cfg [] c with
-  loose := fun o => cond (Nat.beq o (Image64.as_if_hypotf_cr.offset + 0x1c)) (some 8) none
+  loose := fun o => cond (Nat.beq o (Image64.as_if_hypotf_cr.offset + 0x1c)) [8] []
   float := fun r => Nat.ble 32 r }
 
 end Hypotf

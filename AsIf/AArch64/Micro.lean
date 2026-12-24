@@ -22,8 +22,10 @@ V.
 What the hardware must do for this to hold
 * FPCR has the bits that `mode` asks for. A NaN result has any bits (`Env.nan*`), so FPCR.DN is
   free.
-* The program is loaded at a multiple of 4096 (`Paged`; macOS takes 16384), which only ADRP needs.
-  The first micro-operation of ADRP is a fault for any other address, so no theorem can forget it.
+* The program is loaded at a multiple of 4096 (macOS takes 16384). The first micro-operation of ADRP
+  is a fault for any other address. The other instructions need a multiple of 4, or the program
+  counter faults. Here `decode` only checks the offset in the program. The contracts of functions
+  assume both, also for the return address (`page`, `step` and `goes` in `Machine/Contract.lean`).
 * SP is a multiple of 16 when it is the base of an access, as SCTLR_EL1.SA0 demands on macOS.
   Other accesses need no alignment (SCTLR_EL1.A is 0, and the memory is normal memory).
 * macOS can clear X18 at any time. The model has it as an ordinary register, so a theorem about a
@@ -46,9 +48,6 @@ open AsIf.Machine AsIf.Math64
 Free are 25 DN (it chooses the bits of a NaN result) and 26 AHP (half precision). -/
 def mode (fpcr : W64) : Bool :=
   [0, 1, 2, 8, 9, 10, 11, 12, 15, 19, 22, 23, 24].all fun i => !fpcr.getLsbD i
-
-/-- What ADRP needs of the address of the program. -/
-def Paged (E : Env) : Prop := E.base.toNat % 4096 = 0
 
 /-! Fields. All numbers are natural numbers, and a negative one is its residue modulo `2^64`. -/
 
@@ -831,13 +830,12 @@ theorem add_flags_w (E : Env) (s : State) (a b k : Exp) (x y : W) (c : Bool)
 
 /-- For a program at a multiple of 4096, the page of an address in the program is the image of the
 page of its offset, which `immediate` takes for ADRP. -/
-theorem page_image (E : Env) (h : Paged E) (off : Nat) :
+theorem page_image (E : Env) (h : E.base.toNat % 4096 = 0) (off : Nat) :
     BitVec.ofNat 64 ((E.base + BitVec.ofNat 64 off).toNat / 4096 * 4096) =
       E.base + BitVec.ofNat 64 (off - off % 4096) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_ofNat, BitVec.toNat_add]
   have := E.base.isLt
-  unfold Paged at h
   omega
 
 /-! Some encodings, and some that the decoder refuses -/

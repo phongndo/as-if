@@ -37,11 +37,15 @@ end Hypot
 
 lift_program HypotGuess (X64.cfg []) Calls64.asif_m64_hypot_guess 100
 
-/-- **The machine code of `asif_m64_hypot_guess` is right** if the program is loaded at a multiple
-of 16. The instruction at 0x5db1, `vmovapd 0x9400(%rip), %xmm2`, needs this: it faults for an
-address that is not aligned. A loader that maps the image at a page boundary satisfies `al`. -/
-theorem hypot_guess {E : Env} {Ab : State → Prop} (al : E.base.toNat % 16 = 0) :
+/-- **The machine code of `asif_m64_hypot_guess` is right.** The instruction at 0x5db1,
+`vmovapd 0x9400(%rip), %xmm2`, faults for an address that is not a multiple of 16. The program is at
+a multiple of 4096 (`Ready.place`), so this one is. -/
+theorem hypot_guess {E : Env} {Ab : State → Prop} :
     X64.Fn₀ E Ab (Math64.hypot_guess Calls64.asif_m64_hypot_guess) := by
+  refine Implements.placed fun place => ?_
+  have al : E.base.toNat % 16 = 0 := by
+    have : E.base.toNat % 4096 = 0 := place
+    omega
   refine Hypot.fn_of_base HypotGuess.prog_eq HypotGuess.checks nofun ?_
   rintro ⟨base, mem, rd, wr, ctl, _, _, _⟩ args regs ret rfl rfl rfl rfl hl hp
   match args, hl, hp with

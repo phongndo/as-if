@@ -12,10 +12,12 @@ Architectures Software Developer's Manual, volume 2 (325383), chapters 2 (format
 An encoding that is not listed gives `none`. That includes LOCK, segment and address-size prefixes,
 16-bit operands, `ah ch dh bh`, a REX or VEX field that the instruction ignores and that is not
 zero, `VEX.vvvv` that is not 1111 where there is no such operand, `VEX.L = 1`, absolute addresses,
-and reserved or ignored bits of an immediate.
+and reserved or ignored bits of an immediate. REX.R is the exception: where the `reg` field is a
+part of the opcode, and in the long NOP, it is ignored, as the CPU does.
 
 Not modeled: AF, the sticky flags in MXCSR, `#AC`, and the order of the two halves of a 16-byte
-access. A flag that the manual calls undefined becomes `junk`.
+access. A flag that the manual calls undefined becomes `junk`. A jump, call or return to an address
+that is not canonical faults on the CPU, but here it ends with that address in `pc`.
 
 Conventions. The bytes are `c 0, c 1, ...`, and numbers are `Nat` so that the kernel evaluates them
 fast. `off` is the offset of the instruction in the program. An operand of `w` bits is read as a

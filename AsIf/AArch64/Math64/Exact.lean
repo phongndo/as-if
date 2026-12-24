@@ -28,7 +28,7 @@ theorem round_even {E : Env} {Ab : State → Prop} :
 /-- `as_if_fmaf_cr` reads the lowest bit of a sum that can be a NaN. The result does not depend on
 it then. -/
 abbrev Exact.fmafCfg (c : Call) : Cfg := { A64.cfg [] c with
-  loose := fun o => cond (Nat.beq o (Image64.as_if_fmaf_cr.offset + 0x18)) (some 8) none }
+  loose := fun o => cond (Nat.beq o (Image64.as_if_fmaf_cr.offset + 0x18)) [8] [] }
 
 lift_program Exact.Fmaf Exact.fmafCfg Calls64.as_if_fmaf_cr 200
 

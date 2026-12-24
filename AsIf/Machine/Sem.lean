@@ -233,6 +233,9 @@ structure Fixed (C : Cfg) (E : Env) (X : Ctx) (ρ : Defs) : Prop where
   /-- What the program may write it may read. -/
   sub : ∀ a, X.wr a = true → X.rd a = true
   sp : C.sp < 128
+  /-- The place of the program, as in `Ready`. -/
+  place : E.base.toNat % C.page = 0
+  top : ∀ t, C.top = some t → E.base.toNat + E.size ≤ t
   env : E.mode = C.mode
   mode : E.mode X.ctl = true
   slots : ∀ p ∈ C.imports, Slot E X ρ p.1 p.2.1

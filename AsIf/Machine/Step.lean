@@ -89,6 +89,11 @@ dsimproc_decl beqNumbers (Nat.beq _ _) := fun e => do
   let some b := number? e.appArg! | return .continue
   return .done (toExpr (a == b))
 
+dsimproc_decl bleNumbers (Nat.ble _ _) := fun e => do
+  let some a := number? e.appFn!.appArg! | return .continue
+  let some b := number? e.appArg! | return .continue
+  return .done (toExpr (a ≤ b : Bool))
+
 /-- A word as the elaborator writes it. -/
 dsimproc_decl plainWord (BitVec.ofNat _ _) := fun e => do
   let .lit (.natVal n) := e.appArg! | return .continue
@@ -116,8 +121,8 @@ macro "wp_branch" : tactic => `(tactic| (
 /-- The values at an end. -/
 macro "wp_ends" : tactic => `(tactic| (
   simp only [Head.vals, List.map_cons, List.map_nil, List.append_nil, List.cons_append,
-    List.nil_append, slotAt, Tag.size, Cfg.slot, look, valOf, beqNumbers, Bool.cond_true,
-    Bool.cond_false, Exit.at]
+    List.nil_append, slotAt, Tag.size, bleNumbers, Cfg.slot, look, valOf, beqNumbers,
+    Bool.cond_true, Bool.cond_false, Exit.at]
   wp_defs))
 
 /-- The hypotheses `h : v = e` for a word `v`, with the latest first. -/

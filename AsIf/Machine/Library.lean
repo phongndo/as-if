@@ -9,7 +9,14 @@ The addresses `m`, `f` and `a` of `calloc`, `free` and `abort` are in three slot
 where the loader writes them. `Library` says that they are outside of the program, that each outcome
 of `calloc` and `free` keeps the contract (`callocPost`, `freePost`) for every heap of the caller,
 that there is an outcome, and that a state at the address of `abort` satisfies `Ab`. It is
-ASSUMED that the two functions use at most `importFrame` bytes of the stack.
+ASSUMED that the two functions use at most `importFrame` bytes of the stack. So the caller of a
+function that allocates must have these bytes below the frame of the function: they count in the
+`frame` of its call.
+
+The rights `rd` and `wr` of a state are about the bytes that belong to the program: its image, its
+stack, and the blocks that it got. The C library has bytes of its own, for example `errno` and the
+lists of `calloc`, and it writes them. The program cannot read them, so `Returned` says nothing
+about them, and no theorem says that they stay the same.
 
 `Machine/Example.lean` has a machine that satisfies this.
 -/

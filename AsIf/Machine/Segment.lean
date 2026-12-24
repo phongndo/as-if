@@ -23,8 +23,8 @@ open AsIf.Math64
 
 /-- What is known at a cut. The changing values are the definitions 128, 129, ...: first those of
 `vars`, then those of `slots`. The fixed values refer to the registers at the start. A slot is 8
-bytes, or 4 if its tag is `half` or `s`, and its place is a distance from the first stack pointer,
-modulo `2^64`. -/
+bytes, or 4 if its tag is `half` or `s` or if it is a word of at most 32 bits. Its place is a
+distance from the first stack pointer, modulo `2^64`. -/
 structure Head where
   vars : List (Nat × Tag × Nat)
   slots : List (Nat × Tag × Nat) := []
@@ -32,10 +32,12 @@ structure Head where
   saved : List (Nat × Val) := []
   deriving DecidableEq, Repr
 
-/-- The number of bytes that a slot with this tag needs. -/
-def Tag.size : Tag → Nat
+/-- The number of bytes that a slot with this tag and number of bits needs. -/
+def Tag.size (t : Tag) (bits : Nat) : Nat :=
+  match t with
   | .half | .s => 4
-  | _ => 8
+  | .word => cond (Nat.ble bits 32) 4 8
+  | .d => 8
 
 /-- The definitions from `i` on, at the given places. -/
 def places : Nat → List (Nat × Tag × Nat) → List (Nat × SV)
@@ -59,7 +61,7 @@ def Head.allSlots (h : Head) : List (Nat × SV) :=
 
 /-- The state of the executor at a head. -/
 def Head.state (C : Cfg) (h : Head) : St :=
-  ⟨putAll C.depth h.allRegs, h.allSlots.map fun p => ⟨C.slot p.1, p.2.tag.size, some p.2⟩,
+  ⟨putAll C.depth h.allRegs, h.allSlots.map fun p => ⟨C.slot p.1, p.2.tag.size p.2.bits, some p.2⟩,
     128 + h.size⟩
 
 /-! What an end has at the places of a head -/
@@ -80,7 +82,7 @@ def valOf (v : Option SV) : Val :=
 /-- The values that change, at an end. -/
 def Head.vals (C : Cfg) (h : Head) (e : Exit) : List Val :=
   h.vars.map (fun p => valOf (look e.regs p.1)) ++ h.slots.map fun p =>
-    valOf (slotAt C p.1 p.2.1.size e.mem)
+    valOf (slotAt C p.1 (p.2.1.size p.2.2) e.mem)
 
 def fitsVar (g : Nat → Option SV) (p : Nat × Tag × Nat) : Bool :=
   match g p.1 with
@@ -105,7 +107,7 @@ def Cfg.quiet (C : Cfg) (w : Write) : Bool :=
 /-- The end is at the head `h`. -/
 def Head.fits (C : Cfg) (h : Head) (e : Exit) : Bool :=
   h.vars.all (fitsVar (look e.regs)) &&
-  (h.slots.all fun p => fitsVar (fun o => slotAt C o p.2.1.size e.mem) p) &&
+  (h.slots.all fun p => fitsVar (fun o => slotAt C o (p.2.1.size p.2.2) e.mem) p) &&
   h.regs.all (fitsVal (look e.regs)) && h.saved.all (fitsVal fun o => slotAt C o 8 e.mem) &&
   e.mem.all C.quiet
 
@@ -247,13 +249,13 @@ theorem Val.old_eval {v : Val} (B : W64) (h : v.old = true) (old : ∀ i, i < 12
 
 /-- The values at the places of the changing definitions. `get` depends on the tag, because that
 says how many bytes a slot has. -/
-theorem places_ok {B : W64} {g : Nat × Tag × Nat → Option SV} {get : Nat → Tag → W64}
-    (hg : ∀ p v, g p = some v → v.tag.le p.2.1 = true → p.2.1.Same (get p.1 p.2.1)
-      (v.val.eval B ρ) ∧ (v.val.eval B ρ).toNat < 2^v.bits) :
+theorem places_ok {B : W64} {g : Nat × Tag × Nat → Option SV} {get : Nat → Tag → Nat → W64}
+    (hg : ∀ p v, g p = some v → v.tag.le p.2.1 = true → v.bits ≤ p.2.2 →
+      p.2.1.Same (get p.1 p.2.1 p.2.2) (v.val.eval B ρ) ∧ (v.val.eval B ρ).toNat < 2^v.bits) :
     ∀ {l : List (Nat × Tag × Nat)} {i : Nat}, (l.all fun p => fitsVar (fun _ => g p) p) = true →
       (∀ k, k < l.length → ρ' (i+k) =
         ((l.map fun p => valOf (g p)).map (·.eval B ρ)).getD k 0#64) →
-      i + l.length ≤ n → ∀ p ∈ places i l, p.2.Ok B ρ' n (get p.1 p.2.tag)
+      i + l.length ≤ n → ∀ p ∈ places i l, p.2.Ok B ρ' n (get p.1 p.2.tag p.2.bits)
   | [], _, _, _, _, _, m => nomatch m
   | (r, t, b)::l, i, c, e, le, p, m => by
     rw [List.all_cons, Bool.and_eq_true] at c
@@ -266,12 +268,12 @@ theorem places_ok {B : W64} {g : Nat × Tag × Nat → Option SV} {get : Nat →
       split at c
       · rename_i v hv
         rw [Bool.and_eq_true, Nat.ble_eq] at c
-        obtain ⟨same, bits⟩ := hg _ v hv c.1
+        obtain ⟨same, bits⟩ := hg _ v hv c.1 c.2
         have ev : ρ' i = v.val.eval B ρ := by
           have := e 0 (by omega)
           simpa only [List.map_cons, hv, valOf, Nat.add_zero, List.getD_cons_zero] using this
         refine ⟨?_, ?_, show i < n by omega⟩
-        · show t.Same (get r t) (ρ' i)
+        · show t.Same (get r t b) (ρ' i)
           rw [ev]; exact same
         · show (ρ' i).toNat < 2^b
           rw [ev]
@@ -310,11 +312,22 @@ theorem putAll_get {d : Nat} : ∀ {l : List (Nat × SV)} {r : Nat} {v : SV},
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (putAll_get h)
 
-theorem Tag.size_le (t : Tag) : t.size ≤ 8 := by cases t <;> decide
+theorem Tag.size_word (b : Nat) : Tag.word.size b = 4 ∧ b ≤ 32 ∨ Tag.word.size b = 8 := by
+  show cond (Nat.ble b 32) 4 8 = 4 ∧ _ ∨ cond (Nat.ble b 32) 4 8 = 8
+  cases e : Nat.ble b 32 with
+  | true => exact .inl ⟨rfl, Nat.le_of_ble_eq_true e⟩
+  | false => exact .inr rfl
 
-/-- The bytes of a slot are enough for its tag. -/
-theorem Tag.of_size {t : Tag} (h : t.Same x y) :
-    t.Same (BitVec.ofNat 64 (x.toNat % 256^t.size)) y := by
+theorem Tag.size_le (t : Tag) (b : Nat) : t.size b ≤ 8 := by
+  cases t
+  · rcases Tag.size_word b with ⟨e, _⟩ | e <;> rw [e] <;> decide
+  · exact Nat.le_of_ble_eq_true rfl
+  · exact (by decide : 4 ≤ 8)
+  · exact (by decide : 4 ≤ 8)
+
+/-- The bytes of a slot are enough for its tag and its bits. -/
+theorem Tag.of_size {t : Tag} {b : Nat} (h : t.Same x y) (lt : y.toNat < 2^b) :
+    t.Same (BitVec.ofNat 64 (x.toNat % 256^t.size b)) y := by
   have low : lo (BitVec.ofNat 64 (x.toNat % 256^4)) = lo x := by
     apply BitVec.eq_of_toNat_eq
     simp only [lo, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
@@ -323,20 +336,26 @@ theorem Tag.of_size {t : Tag} (h : t.Same x y) :
     rw [Nat.mod_eq_of_lt (show x.toNat < 256^8 from x.isLt), BitVec.ofNat_toNat, BitVec.setWidth_eq]
   cases t
   · show _ = y
-    rw [show Tag.word.size = 8 from rfl, all]
-    exact h
+    have h : x = y := h
+    rcases Tag.size_word b with ⟨e, le⟩ | e
+    · have := Nat.lt_of_lt_of_le lt (Nat.pow_le_pow_right (by decide) le)
+      rw [e, h, Nat.mod_eq_of_lt (show y.toNat < 256^4 from this), BitVec.ofNat_toNat,
+        BitVec.setWidth_eq]
+    · rw [e, all, h]
   · show _ = y ∨ isNaN64 _ = true ∧ _
-    rw [show Tag.d.size = 8 from rfl, all]
+    rw [show Tag.d.size b = 8 from rfl, all]
     exact h
   · exact low.trans h
   · show lo _ = _ ∨ isNaN32 (lo _) = true ∧ _
-    rw [show Tag.s.size = 4 from rfl, low]
+    rw [show Tag.s.size b = 4 from rfl, low]
     exact h
 
 theorem Tag.size_cases (t : Tag) (b : Nat) :
-    t.size = 8 ∨ t ≠ .d ∧ (t = .word → b ≤ 8*t.size) ∧ (t ≠ .word → t.size = 4) := by
+    t.size b = 8 ∨ t ≠ .d ∧ (t = .word → b ≤ 8*t.size b) ∧ (t ≠ .word → t.size b = 4) := by
   cases t
-  · exact .inl rfl
+  · rcases Tag.size_word b with ⟨e, le⟩ | e
+    · exact .inr ⟨nofun, fun _ => by rw [e]; exact le, fun f => absurd rfl f⟩
+    · exact .inl e
   · exact .inl rfl
   · exact .inr ⟨nofun, nofun, fun _ => rfl⟩
   · exact .inr ⟨nofun, nofun, fun _ => rfl⟩
@@ -378,16 +397,16 @@ theorem slotAt_ok {o k : Nat} : ∀ {ws : List Write} {m : Mem} {v : SV}, Holds 
 /-- Slots that hold what is in memory. -/
 theorem cells_holds {m : Mem} (hsp : C.sp < n) (mem : X.mem = m) : ∀ {l : List (Nat × SV)},
     (∀ p ∈ l, p.2.Ok X.base ρ n
-        (BitVec.ofNat 64 (m.read ((C.slot p.1).eval X.base ρ).toNat p.2.tag.size)) ∧
-      allowed X.rd ((C.slot p.1).eval X.base ρ).toNat p.2.tag.size = true) →
-    Holds X ρ n (l.map fun p => ⟨C.slot p.1, p.2.tag.size, some p.2⟩) m
+        (BitVec.ofNat 64 (m.read ((C.slot p.1).eval X.base ρ).toNat (p.2.tag.size p.2.bits))) ∧
+      allowed X.rd ((C.slot p.1).eval X.base ρ).toNat (p.2.tag.size p.2.bits) = true) →
+    Holds X ρ n (l.map fun p => ⟨C.slot p.1, p.2.tag.size p.2.bits, some p.2⟩) m
   | [], _ => fun _ _ => by rw [mem]
   | p::l, h => by
     obtain ⟨ok, al⟩ := h p List.mem_cons_self
     refine ⟨Val.shift_below (v := .node C.sp) hsp _, allowed_room al, m,
       cells_holds hsp mem fun q m => h q (List.mem_cons_of_mem _ m), _, ok,
       Tag.size_cases _ _, al, fun a _ => ?_⟩
-    rw [Mem.toNat_read _ _ (Tag.size_le _), Mem.write_read]
+    rw [Mem.toNat_read _ _ (Tag.size_le _ _), Mem.write_read]
 
 /-! The execution of the pieces -/
 
@@ -420,19 +439,21 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
     show v.Ok _ _ _ (BitVec.ofNat 64 _)
     rwa [rd, Nat.mod_eq_of_lt (show x.toNat < 256^8 from x.isLt), BitVec.ofNat_toNat,
       BitVec.setWidth_eq]
-  have changing : ∀ (p : Nat × Tag × Nat) v, slotAt C p.1 p.2.1.size e.mem = some v →
-      v.tag.le p.2.1 = true → p.2.1.Same (cell p.2.1.size p.1) (v.val.eval X.base ρ') ∧
+  have changing : ∀ (p : Nat × Tag × Nat) v, slotAt C p.1 (p.2.1.size p.2.2) e.mem = some v →
+      v.tag.le p.2.1 = true → v.bits ≤ p.2.2 →
+      p.2.1.Same (cell (p.2.1.size p.2.2) p.1) (v.val.eval X.base ρ') ∧
         (v.val.eval X.base ρ').toNat < 2^v.bits := by
-    intro p v h le
-    obtain ⟨⟨x, ok, rd⟩, _⟩ := slotAt_ok holds h (Tag.size_le _)
+    intro p v h le bits
+    obtain ⟨⟨x, ok, rd⟩, _⟩ := slotAt_ok holds h (Tag.size_le _ _)
     refine ⟨?_, ok.bits⟩
     show p.2.1.Same (BitVec.ofNat 64 _) _
     rw [rd]
     exact Tag.of_size (Tag.le_same le ok.same)
+      (Nat.lt_of_lt_of_le ok.bits (Nat.pow_le_pow_right (by decide) bits))
   have split : ρ.loop 128 ((h.vals C e).map (·.eval X.base ρ')) =
       (ρ.loop (128 + ((h.vars.map fun p => valOf (look e.regs p.1)).map
         (·.eval X.base ρ')).length) ((h.slots.map fun p =>
-        valOf (slotAt C p.1 p.2.1.size e.mem)).map (·.eval X.base ρ'))).loop 128
+        valOf (slotAt C p.1 (p.2.1.size p.2.2) e.mem)).map (·.eval X.base ρ'))).loop 128
         ((h.vars.map fun p => valOf (look e.regs p.1)).map
         (·.eval X.base ρ')) := by
     rw [Head.vals, List.map_append, Defs.loop_app]
@@ -441,18 +462,19 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
     intro p m
     rcases List.mem_append.1 m with m | m
     · refine places_ok (n := 128 + h.size) (l := h.vars) (g := fun p => look e.regs p.1)
-        (get := fun r _ => t.reg r)
-        (fun p v h le => (regs p.1 v h).elim fun _ ok => ⟨Tag.le_same le ok.same, ok.bits⟩)
+        (get := fun r _ _ => t.reg r)
+        (fun p v h le _ => (regs p.1 v h).elim fun _ ok => ⟨Tag.le_same le ok.same, ok.bits⟩)
         c1 (fun k lt => ?_) (by simp only [Head.size]; omega) p m
       rw [split, Defs.loop_at (by simpa using lt)]
     · exact fixed_ok regs new (by omega) c3 p m
   have oks : ∀ p ∈ h.allSlots, p.2.Ok X.base
       (ρ.loop 128 ((h.vals C e).map (·.eval X.base ρ'))) (128 + h.size)
-      (cell p.2.tag.size p.1) := by
+      (cell (p.2.tag.size p.2.bits) p.1) := by
     intro p m
     rcases List.mem_append.1 m with m | m
     · refine places_ok (n := 128 + h.size) (l := h.slots)
-        (g := fun p => slotAt C p.1 p.2.1.size e.mem) (get := fun o t => cell t.size o)
+        (g := fun p => slotAt C p.1 (p.2.1.size p.2.2) e.mem)
+        (get := fun o t b => cell (t.size b) o)
         changing c2 (fun k lt => ?_)
         (by simp only [Head.size]; omega) p m
       rw [split, Defs.loop_ge (by simp only [List.length_map]; omega)]
@@ -463,16 +485,16 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
       obtain ⟨q, _, rfl⟩ := List.mem_map.1 m
       exact ok
   have als : ∀ p ∈ h.allSlots,
-      allowed X.rd ((C.slot p.1).eval X.base ρ').toNat p.2.tag.size = true := by
+      allowed X.rd ((C.slot p.1).eval X.base ρ').toNat (p.2.tag.size p.2.bits) = true := by
     intro p m
     rcases List.mem_append.1 m with m | m
-    · obtain ⟨q, mq, e, e'⟩ := places_mem m
+    · obtain ⟨q, mq, e, e', e2⟩ := places_mem m
       have c := List.all_eq_true.1 c2 q mq
       unfold fitsVar at c
       split at c
       · rename_i v hv
-        rw [← e, ← e']
-        exact (slotAt_ok holds hv (Tag.size_le _)).2
+        rw [← e, ← e', ← e2]
+        exact (slotAt_ok holds hv (Tag.size_le _ _)).2
       · cases c
     · obtain ⟨q, mq, rfl⟩ := List.mem_map.1 m
       have c := List.all_eq_true.1 c4 q mq
@@ -492,6 +514,8 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
       align := by rw [new _ hsp]; exact ends.fixed.align
       sub := ends.fixed.sub
       sp := hsp
+      place := ends.fixed.place
+      top := ends.fixed.top
       env := ends.fixed.env
       mode := ends.fixed.mode
       slots := fun p m =>
@@ -504,8 +528,8 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
     mem := cells_holds (X := { X with mem := t.mem }) (show C.sp < 128 + h.size by omega) rfl
       fun p m => by
         show SV.Ok X.base _ _ p.2
-            (BitVec.ofNat 64 (t.mem.read (Val.eval X.base _ _).toNat p.2.tag.size)) ∧
-          allowed X.rd (Val.eval X.base _ _).toNat p.2.tag.size = true
+            (BitVec.ofNat 64 (t.mem.read (Val.eval X.base _ _).toNat (p.2.tag.size p.2.bits))) ∧
+          allowed X.rd (Val.eval X.base _ _).toNat (p.2.tag.size p.2.bits) = true
         rw [slot]
         exact ⟨oks p m, als p m⟩
     same := fun _ _ _ => rfl
@@ -514,10 +538,10 @@ theorem fits_inv {h : Head} {e : Exit} (c : h.fits C e = true) (ends : Ends C E 
     next := Nat.le_add_right _ _ }
 where
   places_mem {p : Nat × SV} : ∀ {l : List (Nat × Tag × Nat)} {i : Nat}, p ∈ places i l →
-      ∃ q ∈ l, q.1 = p.1 ∧ q.2.1 = p.2.tag
+      ∃ q ∈ l, q.1 = p.1 ∧ q.2.1 = p.2.tag ∧ q.2.2 = p.2.bits
     | (_, _, _)::_, _, m => by
       rcases List.mem_cons.1 m with rfl | m
-      · exact ⟨_, List.mem_cons_self, rfl, rfl⟩
+      · exact ⟨_, List.mem_cons_self, rfl, rfl, rfl⟩
       · exact (places_mem m).imp fun _ h => ⟨List.mem_cons_of_mem _ h.1, h.2⟩
 
 /-- A piece whose writes are `quiet` leaves the memory outside of the frame. -/

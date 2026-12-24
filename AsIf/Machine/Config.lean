@@ -40,6 +40,8 @@ def cfgOf (code rom : Chunk) (calls : Callees) (c : Call)
   mod := 8
   link := none
   mode := X86.Micro.mode
+  page := 4096
+  top := some (2^47)
   ret := 127
   calls := calls.find
   cut := cut
@@ -79,6 +81,9 @@ def cfgOf (code rom : Chunk) (calls : Callees) (c : Call)
   mod := 0
   link := some 30
   mode := AArch64.Micro.mode
+  page := 4096
+  step := 4
+  top := some (2^47)
   ret := 30
   calls := calls.find
   cut := cut

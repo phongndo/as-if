@@ -274,6 +274,8 @@ theorem Checked.inv {c : Call} {P : List Chunk} (h : Checked C c)
       align := by rw [st.sp]; exact ready.align
       sub := ready.sub
       sp := by omega
+      place := ready.place
+      top := ready.top
       env := ready.env
       mode := by rw [ctl]; exact ready.mode
       slots := slots }

@@ -71,6 +71,8 @@ theorem Implements.transforms (h : Implements A P E Ab entry c pre f) :
       have l := ready.program d m
       exact ⟨l.size, l.room, fun j a b => i.rd_rest (l.rd j a b),
         fun j a b => i.wr_not (l.rd j a b) (l.wr j a b), l.byte⟩
+    place := ready.place
+    top := ready.top
     env := ready.env
     mode := ready.mode
     align := ready.align
@@ -79,7 +81,8 @@ theorem Implements.transforms (h : Implements A P E Ab entry c pre f) :
     sub := fun a w => by
       rw [i.wr, Bool.or_eq_true] at w
       exact w.elim (fun w => i.rd_rest (ready.sub a w)) fun w => i.rd_heap (K.sub a w)
-    back := fun e => allowed_mono (ready.back e) fun _ => i.rd_rest }
+    back := fun e => allowed_mono (ready.back e) fun _ => i.rd_rest
+    goes := ready.goes }
   refine (h s args pc ready' ha hp).mono fun t => Or.imp id ?_
   rintro ⟨r, res⟩
   refine ⟨_, K, ⟨r.back, r.pc, r.sp, r.keep, fun a e o => r.mem a (i.rd_rest e) o, rfl, rfl, rfl,

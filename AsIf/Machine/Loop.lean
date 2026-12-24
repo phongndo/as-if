@@ -373,7 +373,9 @@ def ofExit (C : Cfg) (e : Exit) : Known × Known :=
     | _ => none).eraseDups
   (e.regs.map fun (r, v) => known r v,
     offs.filterMap fun o => match slotAt C o 8 e.mem, slotAt C o 4 e.mem with
-      | some v, _ => some (known o v)
+      -- A word of at most 32 bits would get only 4 bytes.
+      | some v, _ =>
+        some (known o (if v.tag = .word then { v with bits := max v.bits 33 } else v))
       -- A slot of 4 bytes has the tag `half` or `s`.
       | none, some v => some (o, .inl (o, if v.tag = .s then .s else .half, v.bits))
       | none, none => none)
@@ -516,7 +518,7 @@ def why (C : Cfg) (H : Heads) (c : Call) (e : Exit) : List String :=
     | none => [s!"an end at {hex off}, which is no head"]
     | some h =>
       let l := h.vars.flatMap (var "register" (look e.regs)) ++
-        (h.slots.flatMap fun p => var "slot" (fun o => slotAt C o p.2.1.size e.mem) p) ++
+        (h.slots.flatMap fun p => var "slot" (fun o => slotAt C o (p.2.1.size p.2.2) e.mem) p) ++
         h.regs.flatMap (val "register" (look e.regs)) ++
         h.saved.flatMap (val "slot" fun o => slotAt C o 8 e.mem) ++
         (e.mem.filter fun w => !(C.quiet w)).map fun w =>

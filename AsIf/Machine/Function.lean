@@ -11,7 +11,8 @@ namespace AsIf.Machine.Sym
 
 open AsIf.Math64
 
-def Cfg.abi (C : Cfg) : Abi := ⟨C.dec, C.sp, C.mod, C.link, C.mode, C.unit⟩
+def Cfg.abi (C : Cfg) : Abi :=
+  ⟨C.dec, C.sp, C.mod, C.link, C.mode, C.unit, C.page, C.step, C.top⟩
 
 /-- For `Cfg.whole`. -/
 def wholeOf (c : Call) : List Nat :=

@@ -9,19 +9,18 @@ import AsIfReal.Machine.Spec2
 **`hypot` and `hypotf` from the bytes.** For all pairs of words the two compiled functions come back
 with the rounded square root of `x² + y²`: from every state in which the image is loaded and the
 function is called. The x86-64 code of `hypot` reads 16 bytes of its table with an instruction that
-faults on a misaligned address, so that theorem asks for a base divisible by 16. A loader maps the
-image at a page.
+faults on a misaligned address. `Ready` says that the image begins at a page, so it is aligned.
 -/
 
 namespace AsIfReal.Machine
 
 open AsIf AsIf.Math64 AsIf.Machine AsIf.Machine.Sym AsIfReal AsIfReal.Math64
 
-/-- The x86-64 image, mapped at an address divisible by 16. -/
-theorem hypot_x86 {E : Env} {Ab : State → Prop} (al : E.base.toNat % 16 = 0) :
+/-- The x86-64 image. -/
+theorem hypot_x86 {E : Env} {Ab : State → Prop} :
     Answers X64.abi [X64.text, X64.rodata] E Ab X86.Calls64.as_if_hypot_cr 16 .d
       fun l w => ∃ x y, l = [x, y] ∧ Spec.Hypot x y w :=
-  answers2' Spec.hypot_holds (X86.Machine64.hypot_cr al) rfl rfl
+  answers2' Spec.hypot_holds X86.Machine64.hypot_cr rfl rfl
 
 /-- The AArch64 image. -/
 theorem hypot_arm64 {E : Env} {Ab : State → Prop} :

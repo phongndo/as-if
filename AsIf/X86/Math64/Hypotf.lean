@@ -15,7 +15,7 @@ namespace Hypotf
 /-- The code reads the exponent of the root before it tests for a NaN. The register `rax` is any
 word that a machine can have there. -/
 abbrev cfg (c : Call) : Cfg := { X64.cfg [] c with
-  loose := fun o => cond (Nat.beq o (Image64.as_if_hypotf_cr.offset + 0x1d)) (some 0) none }
+  loose := fun o => cond (Nat.beq o (Image64.as_if_hypotf_cr.offset + 0x1d)) [0] [] }
 
 end Hypotf
 

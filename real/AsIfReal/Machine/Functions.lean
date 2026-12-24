@@ -1,19 +1,23 @@
+import AsIf.AArch64.Math64.ArcAll
 import AsIf.AArch64.Math64.AsinPublic
 import AsIf.AArch64.Math64.Atan2
 import AsIf.AArch64.Math64.Atan2f
 import AsIf.AArch64.Math64.AtanPublic
 import AsIf.AArch64.Math64.ExpAll
+import AsIf.AArch64.Math64.HyperAll
 import AsIf.AArch64.Math64.LogAll
 import AsIf.AArch64.Math64.PowAll
 import AsIf.AArch64.Math64.TanAbove
 import AsIf.AArch64.Math64.TanPublic
 import AsIf.AArch64.Math64.TrigAbove
 import AsIf.AArch64.Math64.TrigAll
+import AsIf.X86.Math64.ArcAll
 import AsIf.X86.Math64.AsinPublic
 import AsIf.X86.Math64.Atan2
 import AsIf.X86.Math64.Atan2f
 import AsIf.X86.Math64.AtanPublic
 import AsIf.X86.Math64.ExpAll
+import AsIf.X86.Math64.HyperAll
 import AsIf.X86.Math64.LogAll
 import AsIf.X86.Math64.PowAll
 import AsIf.X86.Math64.TanAbove
@@ -53,6 +57,34 @@ theorem exp10_x86 : Spec.exp10.X86 X86.Calls64.as_if_exp10_cr :=
 theorem exp10_arm64 : Spec.exp10.Arm64 AArch64.Calls64.as_if_exp10_cr :=
   Spec.arm64 Spec.exp10_holds exp10_mono rfl rfl
     AArch64.Machine64.exp10_cr
+
+theorem expm1_x86 : Spec.expm1.X86 X86.Calls64.as_if_expm1_cr :=
+  Spec.x86 Spec.expm1_holds expm1_mono rfl rfl
+    (X86.Machine64.expm1_cr X86.Machine64.hyper_above_all)
+theorem expm1_arm64 : Spec.expm1.Arm64 AArch64.Calls64.as_if_expm1_cr :=
+  Spec.arm64 Spec.expm1_holds expm1_mono rfl rfl
+    (AArch64.Machine64.expm1_cr AArch64.Machine64.hyper_above_all)
+
+theorem cosh_x86 : Spec.cosh.X86 X86.Calls64.as_if_cosh_cr :=
+  Spec.x86 Spec.cosh_holds cosh_mono rfl rfl
+    (X86.Machine64.cosh_cr places X86.Machine64.hyper_above_all)
+theorem cosh_arm64 : Spec.cosh.Arm64 AArch64.Calls64.as_if_cosh_cr :=
+  Spec.arm64 Spec.cosh_holds cosh_mono rfl rfl
+    (AArch64.Machine64.cosh_cr places AArch64.Machine64.hyper_above_all)
+
+theorem sinh_x86 : Spec.sinh.X86 X86.Calls64.as_if_sinh_cr :=
+  Spec.x86 Spec.sinh_holds sinh_mono rfl rfl
+    (X86.Machine64.sinh_cr places X86.Machine64.hyper_above_all)
+theorem sinh_arm64 : Spec.sinh.Arm64 AArch64.Calls64.as_if_sinh_cr :=
+  Spec.arm64 Spec.sinh_holds sinh_mono rfl rfl
+    (AArch64.Machine64.sinh_cr places AArch64.Machine64.hyper_above_all)
+
+theorem tanh_x86 : Spec.tanh.X86 X86.Calls64.as_if_tanh_cr :=
+  Spec.x86 Spec.tanh_holds tanh_mono rfl rfl
+    (X86.Machine64.tanh_cr places X86.Machine64.hyper_above_all)
+theorem tanh_arm64 : Spec.tanh.Arm64 AArch64.Calls64.as_if_tanh_cr :=
+  Spec.arm64 Spec.tanh_holds tanh_mono rfl rfl
+    (AArch64.Machine64.tanh_cr places AArch64.Machine64.hyper_above_all)
 
 theorem sin_x86 : Spec.sin.X86 X86.Calls64.as_if_sin_cr :=
   Spec.x86 Spec.sin_holds sin_mono rfl rfl
@@ -98,24 +130,52 @@ theorem tanpi_arm64 : Spec.tanpi.Arm64 AArch64.Calls64.as_if_tanpi_cr :=
 
 theorem log_x86 : Spec.log.X86 X86.Calls64.as_if_log_cr :=
   Spec.x86 Spec.log_holds log_mono rfl rfl
-    (X86.Machine64.log_cr X86.Machine64.ln_search)
+    X86.Machine64.log_cr
 theorem log_arm64 : Spec.log.Arm64 AArch64.Calls64.as_if_log_cr :=
   Spec.arm64 Spec.log_holds log_mono rfl rfl
-    (AArch64.Machine64.log_cr AArch64.Machine64.ln_search)
+    AArch64.Machine64.log_cr
 
 theorem log2_x86 : Spec.log2.X86 X86.Calls64.as_if_log2_cr :=
   Spec.x86 Spec.log2_holds log2_mono rfl rfl
-    (X86.Machine64.log2_cr X86.Machine64.ln_search)
+    X86.Machine64.log2_cr
 theorem log2_arm64 : Spec.log2.Arm64 AArch64.Calls64.as_if_log2_cr :=
   Spec.arm64 Spec.log2_holds log2_mono rfl rfl
-    (AArch64.Machine64.log2_cr AArch64.Machine64.ln_search)
+    AArch64.Machine64.log2_cr
 
 theorem log10_x86 : Spec.log10.X86 X86.Calls64.as_if_log10_cr :=
   Spec.x86 Spec.log10_holds log10_mono rfl rfl
-    (X86.Machine64.log10_cr X86.Machine64.ln_search)
+    X86.Machine64.log10_cr
 theorem log10_arm64 : Spec.log10.Arm64 AArch64.Calls64.as_if_log10_cr :=
   Spec.arm64 Spec.log10_holds log10_mono rfl rfl
-    (AArch64.Machine64.log10_cr AArch64.Machine64.ln_search)
+    AArch64.Machine64.log10_cr
+
+theorem log1p_x86 : Spec.log1p.X86 X86.Calls64.as_if_log1p_cr :=
+  Spec.x86 Spec.log1p_holds log1p_mono rfl rfl
+    X86.Machine64.log1p_cr
+theorem log1p_arm64 : Spec.log1p.Arm64 AArch64.Calls64.as_if_log1p_cr :=
+  Spec.arm64 Spec.log1p_holds log1p_mono rfl rfl
+    AArch64.Machine64.log1p_cr
+
+theorem asinh_x86 : Spec.asinh.X86 X86.Calls64.as_if_asinh_cr :=
+  Spec.x86 Spec.asinh_holds asinh_mono rfl rfl
+    X86.Machine64.asinh_cr
+theorem asinh_arm64 : Spec.asinh.Arm64 AArch64.Calls64.as_if_asinh_cr :=
+  Spec.arm64 Spec.asinh_holds asinh_mono rfl rfl
+    AArch64.Machine64.asinh_cr
+
+theorem acosh_x86 : Spec.acosh.X86 X86.Calls64.as_if_acosh_cr :=
+  Spec.x86 Spec.acosh_holds acosh_mono rfl rfl
+    X86.Machine64.acosh_cr
+theorem acosh_arm64 : Spec.acosh.Arm64 AArch64.Calls64.as_if_acosh_cr :=
+  Spec.arm64 Spec.acosh_holds acosh_mono rfl rfl
+    AArch64.Machine64.acosh_cr
+
+theorem atanh_x86 : Spec.atanh.X86 X86.Calls64.as_if_atanh_cr :=
+  Spec.x86 Spec.atanh_holds atanh_mono rfl rfl
+    X86.Machine64.atanh_cr
+theorem atanh_arm64 : Spec.atanh.Arm64 AArch64.Calls64.as_if_atanh_cr :=
+  Spec.arm64 Spec.atanh_holds atanh_mono rfl rfl
+    AArch64.Machine64.atanh_cr
 
 theorem atan_x86 : Spec.atan.X86 X86.Calls64.as_if_atan_cr :=
   Spec.x86 Spec.atan_holds atan_mono rfl rfl

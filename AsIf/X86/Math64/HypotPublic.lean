@@ -16,12 +16,12 @@ namespace Hypot
 abbrev callees : Callees := [Math64.hypot_guess Calls64.asif_m64_hypot_guess,
   Math64.hypot_search Calls64.asif_m64_hypot_search]
 
-theorem calls {E : Env} {Ab : State → Prop} (al : E.base.toNat % 16 = 0) :
+theorem calls {E : Env} {Ab : State → Prop} :
     ∀ d ∈ callees, X64.Fn₀ E Ab d := by
   intro d hd
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
   rcases hd with rfl | rfl
-  · exact hypot_guess al
+  · exact hypot_guess
   · exact hypot_search
 
 end Hypot
@@ -29,12 +29,10 @@ end Hypot
 lift_program HypotCr (X64.cfg Hypot.callees) Calls64.as_if_hypot_cr 300
 
 open Math64.Hypot in
-/-- **The machine code of `as_if_hypot_cr` is right**, for all words, if the program is loaded at a
-multiple of 16. The callee `asif_m64_hypot_guess` needs `al`: its instruction at 0x5db1,
-`vmovapd 0x9400(%rip), %xmm2`, faults for an address that is not aligned. -/
-theorem hypot_cr {E : Env} {Ab : State → Prop} (al : E.base.toNat % 16 = 0) :
+/-- **The machine code of `as_if_hypot_cr` is right**, for all words. -/
+theorem hypot_cr {E : Env} {Ab : State → Prop} :
     X64.Fn₀ E Ab (Math64.binary' as_if_hypot_cr Calls64.as_if_hypot_cr) := by
-  refine X64.fn₀_of HypotCr.prog_eq HypotCr.checks (Hypot.calls al) ?_
+  refine X64.fn₀_of HypotCr.prog_eq HypotCr.checks Hypot.calls ?_
   machine_goal [x, y]
   intro a b
   refine ⟨fun e => ?_, fun e => ?_⟩

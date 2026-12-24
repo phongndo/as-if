@@ -198,10 +198,11 @@ structure Cfg where
   cut : Nat → Option (List Nat)
   /-- The registers of interest at the end. -/
   obs : List Nat
-  /-- Offsets before which a register becomes a word again. A function may read the bits of a number
-  that can be a NaN, if its result does not depend on them: this asks for no proof that it is none,
-  but the rest has to be right for every word with the relation to the value. -/
-  loose : Nat → Option Nat := fun _ => none
+  /-- The registers that become words again before the instruction at an offset. A function may read
+  the bits of a number that can be a NaN, if its result does not depend on them: this asks for no
+  proof that it is none, but the rest has to be right for every word with the relation to the
+  value. -/
+  loose : Nat → List Nat := fun _ => []
   /-- Registers, such as flags, that become unknown when their value depends on an unknown one. Any
   other use of an unknown register gives it a definition that may be any word. -/
   lazy : Nat → Bool := fun _ => false
@@ -216,6 +217,10 @@ structure Cfg where
   text : Option (Listing dec) := none
   /-- What the calling convention aligns the stack pointer to: a power of two up to 16. -/
   unit : Nat := 16
+  /-- Where the program and its instructions can be, as in `Abi`. -/
+  page : Nat := 1
+  step : Nat := 1
+  top : Option Nat := none
   /-- Whether an address that is not relative to the stack pointer is in the heap. -/
   heap : Bool := false
   /-- The slots with the addresses of imported functions: a definition from 112 to 126 that is the
@@ -690,6 +695,14 @@ def Cfg.enters (C : Cfg) (sp : Val) : Bool :=
   | some (i, o) => Nat.beq i C.sp && Nat.beq (o % C.unit) 0 && Nat.beq (2^64 % C.unit) 0
   | none => false
 
+/-- Whether the processor can go to the offset `off` of the program, wherever the program is. A
+callee needs this of its return address. -/
+def Cfg.lands (C : Cfg) (off : Nat) : Bool :=
+  Nat.beq (off % C.step) 0 && Nat.beq (C.page % C.step) 0 && Nat.beq (2^64 % C.step) 0 &&
+  match C.top with
+  | some _ => Nat.blt off (C.code.off + C.code.size)
+  | none => true
+
 /-- The results of a function that changes the heap are the definitions from `i` on. -/
 def arrived : Nat → List (Nat × Tag × Nat) → St → St
   | _, [], st => st
@@ -704,7 +717,7 @@ def call (C : Cfg) (c : Call) (st : St) (k : Nat → St → Prog) : Prog :=
       match r.tag, r.val with
       | .word, .image off =>
         let low := sp.val.shift (2^64 - c.frame % 2^64)
-        cond (C.enters sp.val && (Nat.beq c.frame 0 || C.inFrame low c.frame))
+        cond (C.enters sp.val && (Nat.beq c.frame 0 || C.inFrame low c.frame) && C.lands off)
           (arguments c.args [] st fun args st =>
             let st' := { st with
               regs := (keepOnly C.depth st.regs c.keep).put C.sp (some ⟨.word, 64, sp'⟩)
@@ -723,15 +736,22 @@ def call (C : Cfg) (c : Call) (st : St) (k : Nat → St → Prog) : Prog :=
       | none => load C 8 sp st fun r st => back r (sp.val.shift 8) st
     | _ => .fail 0
 
-/-- Make a register a word, as `Cfg.loose` says. -/
-def loosen (C : Cfg) (off : Nat) (st : St) (k : St → Prog) : Prog :=
-  match C.loose off with
+/-- Make a register a word. -/
+def loosenReg (r : Nat) (st : St) (k : St → Prog) : Prog :=
+  match st.regs.get r with
   | none => k st
-  | some r => match st.regs.get r with
-    | none => k st
-    | some v => match v.tag with
-      | .word => k st
-      | t => renew st r (some (t, v.val)) k
+  | some v => match v.tag with
+    | .word => k st
+    | t => renew st r (some (t, v.val)) k
+
+/-- The same for several registers. -/
+def loosenRegs : List Nat → St → (St → Prog) → Prog
+  | [], st, k => k st
+  | r::rs, st, k => loosenReg r st fun st => loosenRegs rs st k
+
+/-- Make registers words, as `Cfg.loose` says. -/
+def loosen (C : Cfg) (off : Nat) (st : St) (k : St → Prog) : Prog :=
+  loosenRegs (C.loose off) st k
 
 /-- Numbers in these registers become words: the conditions say that they are no NaN. A function may
 return the bits of a number as an integer. -/
