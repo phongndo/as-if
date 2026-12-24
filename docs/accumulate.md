@@ -97,6 +97,17 @@ library functions set two limits of glibc, so that a process keeps its memory:
 MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=4294967296
 ```
 
+**The same happened to `cumsum` itself, and the medians above hide it.** We found this after the study was finished, in the blocks of the
+archives. The calls were timed with glibc's defaults, and their page faults were not counted. In 260 of their 792 comparisons
+the blocks of a build alternate between two times. The worst case is 365 x 73 x 144 against pull request 33591 at seed 47, in both sessions. In
+every second block the patch is 2.1 to 2.6 times as fast. In the 60 others both builds are slow, and the ratio is anything from 0.30 to 5.3.
+In 19 of those only the pull request lost more than 8 ms, in 28 only the patch, and in 13 both. Added up, these 60 calls took 0.97 s without the patch and 1.0 s with it.
+So which build is hit looks like luck again, but in this state nothing is left of the gain.
+
+The tables give the median over all 30 blocks, as the plan says. From the faster half of the blocks alone every primary cell stays above
+2.2, and most gains would be higher. One in the table would be lower by more than 5%: `cumulative_trapezoid` against the pull request, 1.20 and not 1.28 on CPU 11.
+The library functions kept their memory and had few faults, and 78 of their 264 comparisons still alternate, by up to 25%. We do not know why.
+
 ## What is proved
 
 [Lean](../AsIf/Optimizations/AccumulateLanes.lean), for any operation and any element type:
