@@ -5,20 +5,18 @@ over the samples, and each turn of it calls NumPy or SciPy several times for a h
 
 | Whole program, with the fitting inside, 10 labels | Times as fast |
 |---|---:|
-| `permutation_importance`, forest of 100 trees, scikit-learn's defaults, 500 rows. A screen only, the plan has no such comparison | 3.39 to 3.51 |
-| the same with 100 rows | 2.00 to 2.02 |
+| `permutation_importance`, forest of 100 trees, scikit-learn's defaults, 100 rows | 2.00 to 2.02 |
 | Favourable case: `permutation_importance` of a linear model, 1 repeat, 500 rows | 24.9 to 26.1 |
 | Favourable case: `GridSearchCV` over the depth of one tree with `ndcg_score`, 900 rows | 3.13 to 3.17 |
-| The same search with forests of 100 trees. A screen only, the plan has no such comparison | 1.05 |
 
-The gain depends on how often a fitted model is scored. A search fits for each score, so with a costly model almost nothing is left of it.
+The gain depends on how often a fitted model is scored. A search fits for each score, so with a costly model almost nothing is left of it. That is what a screen of the same search with forests of 100 trees showed.
 
 The metrics alone, for 10,000 rows of 10 labels, are 63 to 66 times as fast for `label_ranking_average_precision_score`, 26 for `dcg_score`, 23 for `ndcg_score` and 19 to 20 for `label_ranking_loss`. For 1,000 rows of 100 labels it is 13, 4, 4 and 3 times, and for 1 to 7 rows nothing changes.
 
-**A user can have most of this today**, if they call a metric themselves and not through `scoring=`. With up to about 20 labels, [a few lines of NumPy](../benchmarks/sklearn_ranking/today.py) are as fast as the patch or faster, partly because they check nothing. On small tables they were up to about 20 times faster in a screen that the plan does not repeat.
+**A user can have most of this today**, if they call a metric themselves and not through `scoring=`. With up to about 20 labels, [a few lines of NumPy](../benchmarks/sklearn_ranking/today.py) are as fast as the patch or faster, partly because they check nothing. On small tables they were many times faster than the patch in a screen that the plan does not repeat.
 The patch is faster from about 100 labels on. Those lines have limits: for the two gain metrics they are right only if no row has equal scores, and trees, votes and rounded ratings give many. For the average precision, the last bits can differ from 8 labels on.
 
-**Status: accepted by its [plan](../benchmarks/sklearn-ranking-plan.md).** Two official sessions on 2026-12-23 and shortly after midnight, at revision `8a08760c`, on one machine and one thread. The numbers above are the lowest and highest median of their runs, except where a line says that it is a screen. Nothing was sent to scikit-learn.
+**Status: accepted by its [plan](../benchmarks/sklearn-ranking-plan.md).** Two official sessions on 2026-12-23 and shortly after midnight, at revision `8a08760c`, on one machine and one thread. The numbers above are the lowest and highest median of their runs. Nothing was sent to scikit-learn.
 
 [Patch](../benchmarks/sklearn_ranking/ranking.patch) ·
 [Proof](../AsIf/Optimizations/BlockRanking.lean) ·
@@ -55,7 +53,7 @@ A block has at most 32,768 scores, so the temporary arrays for the scores do not
 
 - More labels than NumPy's buffer has values (8,192 unless a user changes it). NumPy before 2.3 adds a longer row in pieces of that size, and a sum of half precision still does so.
 - More than 2,047 labels in `label_ranking_average_precision_score`, or as many stored entries in a row, or more of them than NumPy's buffer has values. A sparse table can store a label twice. SciPy 1.18 ranks in the type of the scores. In half precision it computes 2,048 + 1 - 1 for the highest rank of 2,048 labels, and gets 2,047.
-- A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes longer than before: 3% at 1,000 x 10, 24 to 27% at 8 x 10, and 50 to 52% for `ndcg_score` with 20 rows of 5,000 labels, and 11% at 1,000 x 100 in an exploratory run of an audit.
+- A gain that is not finite. Sums of huge gains can overflow, and then the old loop computes everything again and gives its warnings. Such a table takes longer than before: 3% at 1,000 x 10, 24 to 27% at 8 x 10, and 50 to 52% for `ndcg_score` with 20 rows of 5,000 labels. In an exploratory run of an audit 1,000 x 100 lost clearly more than 1,000 x 10.
 - The two gain metrics, if the caller asked NumPy to report underflows (`np.errstate(under="warn")` or `"raise"`). NumPy ignores them by default.
 
 ## Equal bits
@@ -70,11 +68,11 @@ Sums are the difficulty, because the order of the additions decides the last bit
 weights, both signs of zero, sparse arrays with stored zeros and repeated labels, shapes that do not fit, gains that overflow, and small buffers. It runs with NumPy 2.5.5 and SciPy 1.18.1, and with the oldest that this scikit-learn allows, 1.26.3 and 1.12.0.
 `--defects` first demands that the patch itself shows no difference. Then it plants 33 errors, one at a time, and each must be found with the versions where it can show.
 
-**An independent audit** compared about 25,600 calls with each of two pairs of versions, NumPy 2.5.5 with SciPy 1.18.1 and NumPy 1.26.3 with SciPy 1.12.0, among them block edges, exact counts of relevant labels, other memory layouts, sparse arrays built by hand and small NumPy buffers. No value, type or warning differed, at revision `d1988dc7`. Since then two conditions have changed, for tables with few ranked rows and for rows that store labels more than once. For the second the audit found by reading that the last bits could differ, and the test confirmed it: 2 calls with the newest versions and 27 with the oldest. Those tables are in the test now.
-Those calls ran with NumPy's own settings. With underflows reported, 792 of 7,500 calls of an earlier revision differed, all in the gain metrics and never in a value: in 750 the number of warnings was another, and in 42 the text of the `FloatingPointError`. All 42 named "divide" where the release names "multiply". Now the old loop runs there, 15,000 such calls and 11,764 with 47 other settings show no difference, and the test draws one of eleven settings for each call, four of which report underflows.
-It also found that an earlier form of the patch did work for the whole table in every block. That is repaired. The arrays that the NumPy calls take in now have the same number of elements a row from 50,000 to 3,200,000 rows with 5 labels, and from 2,000 to 32,000 rows with 200 labels.
+**An independent audit** compared calls with each of two pairs of versions, NumPy 2.5.5 with SciPy 1.18.1 and NumPy 1.26.3 with SciPy 1.12.0, among them block edges, exact counts of relevant labels, other memory layouts, sparse arrays built by hand and small NumPy buffers. No value, type or warning differed, at revision `d1988dc7`. Since then two conditions have changed, for tables with few ranked rows and for rows that store labels more than once. For the second the audit found by reading that the last bits could differ, and the test confirmed it with the newest and with the oldest versions. Those tables are in the test now.
+Those calls ran with NumPy's own settings. With underflows reported, many calls of an earlier revision differed, all in the gain metrics and never in a value: mostly in the number of warnings, and in some the text of the `FloatingPointError` named "divide" where the release names "multiply". Now the old loop runs there, the audit found no difference in such calls or with many other settings, and the test draws one of eleven settings for each call, four of which report underflows.
+It also found that an earlier form of the patch did work for the whole table in every block. That is repaired. The arrays that the NumPy calls take in now have the same number of elements a row, whatever the number of rows.
 
-**Memory** beyond the arguments, measured by the audit: 20.5 MiB instead of 18.2 for the average precision of 20,000 x 100, the same for the ranking loss, and 1.4 MiB instead of 0.2 for the gains of 2,000 x 2,047.
+**Memory** beyond the arguments, found by the audit and [counted](../benchmarks/evidence/memory-peaks.json) by [`memory_peaks.py`](../benchmarks/memory_peaks.py): 20.7 MiB instead of 18.3 for the average precision of 20,000 x 100, the same as before for the ranking loss, and 1.6 MiB instead of 0.2 for the gains of 2,000 x 2,047. These are scores that all differ, equal ones need less.
 
 A wrong rank in half precision hides well, because the average of a row and the average of the rows are in half precision too. The first version of the patch had one, at exactly 2,048 labels, and the test missed the planted error of that kind.
 Weights and a single relevant label at the highest rank bring it out, so the test now has such calls for many numbers of labels.
@@ -85,8 +83,8 @@ It takes as given that `np.argsort` sorts, that `np.sum` of a row and `np.add.re
 
 ## What else there is
 
-- **[Draft pull request 34520](https://github.com/scikit-learn/scikit-learn/pull/34520)** (open on 2026-12-23) moves the two gain metrics to the array API. It keeps a Python call for each row. In the screen it took longer than main for up to 100 labels (0.73 to 0.91 times as fast) and was faster for 1,000 (1.2 to 1.5). In the sessions this patch was 22 to 25 times as fast as the draft for 1,000 x 10 and 4.5 to 4.8 times for 1,000 x 100.
-- **A user's own lines**, against the patch, both on one thread. Above 1 the patch is faster. The first four rows are from the sessions, the other two from a screen.
+- **[Draft pull request 34520](https://github.com/scikit-learn/scikit-learn/pull/34520)** (open on 2026-12-23) moves the two gain metrics to the array API. It keeps a Python call for each row. In the screen it took clearly longer than main for up to 100 labels and was faster for 1,000. In the sessions this patch was 22 to 25 times as fast as the draft for 1,000 x 10 and 4.5 to 4.8 times for 1,000 x 100.
+- **A user's own lines**, against the patch, both on one thread. Above 1 the patch is faster. In a screen the lines for the average precision were also clearly faster than the patch at 10,000 x 10, and slower at 1,000 x 100. Their last bits can differ there.
 
 | Metric and table | Time of the user's lines / time of the patch | Same bits as scikit-learn |
 |---|---:|---|
@@ -94,13 +92,12 @@ It takes as given that `np.argsort` sorts, that `np.sum` of a row and `np.add.re
 | `ndcg_score`, 1,000 x 10 without ties | 0.29 | yes |
 | loss, 1,000 x 10 | 0.35 to 0.36 | yes |
 | loss, 1,000 x 100 | 1.80 to 1.92 | yes |
-| average precision, 10,000 x 10 | 0.75 to 0.90 | not always |
-| average precision, 1,000 x 100 | 1.32 to 1.42 | not always |
 | `ndcg_score` with ties | | no, a wrong result |
 
 ## On Arm, a screen
 
-One run on an Apple M5 Pro on 2026-12-23, three tables for each comparison, seven pairs (three for whole programs), not archived. The tests above pass
+One run on an Apple M5 Pro on 2026-12-23, three tables for each comparison, seven pairs (three for whole programs), with an earlier version of the patch.
+The host was not quiet and nothing checked it. [The output](../benchmarks/evidence/arm-screens.json) is kept. The tests above pass
 there with the newest and the oldest NumPy and SciPy, and every timed answer had the bytes of stock scikit-learn.
 
 | Call | Speed over scikit-learn |
@@ -116,7 +113,7 @@ Against scikit-learn nothing was below 0.96. A user's own lines without checks a
 
 ## Limits
 
-- With 1 to 7 rows nothing is gained. With 1,000 labels it is about 2 times for the gains and 3 times for the average precision, in a screen.
+- With 1 to 7 rows nothing is gained. With 1,000 labels the two gain metrics and the average precision profit less than with 100, in a screen.
 - **The patch keeps a fault of scikit-learn 1.10.0 with SciPy 1.18.** `label_ranking_average_precision_score` then ranks half-precision scores in half precision and also adds up the rows in it. The sum stops growing at 2,048, and more than 65,504 rows count as infinitely many.
   Without weights and for 100,000 random rows of 10 labels it returns 0.0 for `float16` scores and 0.481 for the same scores as `float64`. With SciPy 1.16.0 and 1.12.0 both give 0.481. To repeat it:
 

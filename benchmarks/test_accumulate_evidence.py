@@ -1,11 +1,13 @@
 """The driver of the NumPy accumulate sessions, their parts, their reader and its loss rule."""
 
 import copy
+import math
 import mmap
 import os
 import shutil
 import tempfile
 import unittest
+from functools import cache
 from pathlib import Path
 from unittest import mock
 
@@ -322,6 +324,47 @@ class Accumulate(unittest.TestCase):
             for name in "kept-small-3x3", "frame-cumsum-narrow":
                 self.assertEqual(reader.judge(name, rows), want)
             self.assertEqual(reader.judge("cumsum-1000x100", rows), "")
+
+    def test_chance_rarely_keeps_the_halves_apart(self):
+        @cache
+        def ways(n, m, against):
+            """The orders of n and m blocks in which so many pairs go one way."""
+            if not n or not m or against < 0:
+                return int(against == 0)
+            return ways(n - 1, m, against - m) + ways(n, m - 1, against)
+
+        for limit, rare in ((reader.MIXED, True), (reader.MIXED + 1, False)):
+            both_ways = 2 * sum(ways(15, 15, u) for u in range(limit))
+            self.assertEqual(1000 * both_ways <= math.comb(30, 15), rare)
+
+    def test_which_builds_alternate(self):
+        still, turns = [100, 101] * 15, [100, 103] * 15
+        self.assertEqual(reader.halves(still), ())  # less than 2% apart
+        self.assertEqual(reader.halves(turns), ([100] * 15, [103] * 15))
+        self.assertEqual(reader.halves(turns[1:] + [100]), ([100] * 15, [103] * 15))
+        # 90 of the 225 pairs go against the medians, as often happens by chance
+        self.assertEqual(reader.halves([100, 104] * 9 + [104, 100] * 6), ())
+        run = {"blocks": [[300, 200] * 15, [100, 150] * 15]}
+        found = reader.alternating({"a": [run, {"blocks": [still, still]}]})
+        self.assertIn("In 1 of their 2 comparisons", found)
+        self.assertIn("up to 1.50 times", found)
+        self.assertEqual(reader.in_fast_blocks(run), 2)
+        with self.assertRaisesRegex(ValueError, "does not say: In 1 of"):
+            reader.says(reader.PAGE, [found])
+
+    def test_the_calls_with_two_times(self):
+        old, new, _ = reader.FIELDS
+        slow, *fast = (
+            {old: a, new: b} for a, b in ((2.5, 0.5), (2.4, 0.352), (2, 0.4))
+        )
+        names = [(f"{f}-1000x1000", p) for f in ("cumsum", "cumprod") for p in PAIRS]
+        found = reader.states(dict.fromkeys(names, [slow, *fast] * 4))
+        self.assertIn(
+            "In 16 of their 48 runs the patched build takes 0.50 to 0.50", found
+        )
+        self.assertIn("in the others 0.35 to 0.40", found)
+        with self.assertRaisesRegex(ValueError, "same runs"):
+            reader.states({n: [slow | {old: 2.4}, *fast] for n in names})
 
     def test_the_committed_sources_made_what_was_timed(self):
         root = Path(__file__).parents[1]

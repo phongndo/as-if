@@ -90,7 +90,7 @@ the bits differed.
 The price of a tile comes from LLVM's cost model. It must be at most two thirds of the price of
 its scalar steps, where a step costs its throughput or its chain of latencies, whichever is more. With
 integer states it must be at most half, because the model rates short integer chains too high: with two
-thirds, a clamped sum of 16-bit words ran at 0.81 times its speed on SSE2. That limit also gives up
+thirds, a clamped sum of 16-bit words became clearly slower on SSE2. That limit also gives up
 gains, such as a byte hash on SSE2. Both limits were chosen on one CPU.
 
 A plugin cannot see `-fno-vectorize`. `#pragma clang loop vectorize(disable)` on the inner loop works.

@@ -1,9 +1,9 @@
 # Dates that are not ISO in pandas
 
 A patch to pandas makes `to_datetime(..., format="%m/%d/%Y %I:%M:%S %p")` and its like 9.5 to 21 times as fast as in pandas 3.1.2, for 20,000 strings that mostly differ, in [two official sessions](#results). That speed is not new:
-`pyarrow.compute.strptime` is as fast or faster on clean columns of digits (24 to 44 ns a string against 34 to 43), though much slower for names of months, and with 365 different strings pandas' own cache comes close.
+`pyarrow.compute.strptime` is as fast or faster on clean columns of digits (24 to 44 ns a string against 34 to 44), though much slower for names of months, and with 365 different strings pandas' own cache comes close.
 What the patch adds is pandas' own answers at that speed, by default and without another library, also for odd strings and for errors. Arrow's differ on 4 of our 22 odd strings.
-It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 11% longer, because the new loop then never turns itself off. In an earlier screen it was 12%. A column of about 100 strings that all need the old way takes up to 7% longer.
+It has a price: a column in which one string in 64 fits the format and the rest is garbage takes up to 11% longer, because the new loop then never turns itself off. A column of about 100 strings that all need the old way takes up to 7% longer.
 The nanoseconds are from a screen of 100,000 strings, not from the sessions. All these numbers are for a `str` column with pyarrow installed, which pandas keeps in Arrow's form, so that it first has to make Python strings of it.
 An `object` column holds them already and gained 24 to 26 times in the sessions. Without pyarrow a `str` column holds them too, so there the gain should also be larger; that was not timed.
 
@@ -71,18 +71,19 @@ uv pip install --python build/pandas-dates/venv/bin/python --target build/pandas
 build/pandas-dates/venv/bin/python benchmarks/pandas_dates.py --today --file 311.csv
 ```
 
-Nanoseconds a string for 100,000 random times of five years, one run, one thread, pandas 3.1.2, pyarrow 27.0.0, polars 2.2.0. Every way gave equal results on these clean columns.
+Nanoseconds a string for 100,000 random times of five years, one thread, pandas 3.1.2, pyarrow 27.0.0, polars 2.2.0: the lower and the higher of two runs, on two cores and with the accepted patch.
+[The output](../benchmarks/evidence/pandas-dates-today.txt) is kept, and the reader makes this table from it. Every way gave equal results on these clean columns.
 
 | | `%m/%d/%Y %I:%M:%S %p` | `%d/%m/%Y %H:%M:%S` | `%m/%d/%Y` | `%d-%b-%Y` | `%B %d, %Y` | Odd strings that differ |
 |---|---:|---:|---:|---:|---:|---|
-| `to_datetime(format=...)` today | 806 | 685 | 471 | 523 | 576 | |
-| **The same with the patch** | 43 | 39 | 34 | 41 | 49 | 0 of 22, 0 of 17 |
-| The same today, but only 365 different strings | 58 | 55 | 49 | | | |
-| `pyarrow.compute.strptime` | 44 | 32 | 24 | 270 | 273 | 4 of 22, 3 of 17 |
-| polars, `str.to_datetime` | 164 | 39 | 31 | 37 | 45 | 3 of 22, 2 of 17 |
-| Cut into ISO order with `.str.slice`, then `format="ISO8601"` | 217 | 171 | 137 | | | 11 of 22, 7 of 17 |
-| `datetime.strptime` in a loop | 2,765 | 2,483 | 2,099 | 2,223 | 2,279 | 1 of 22, 1 of 17 |
-| For comparison: the same times as ISO text | 62 | 62 | 62 | 62 | 62 | other data |
+| to_datetime | 799 to 807 | 687 to 688 | 474 to 482 | 511 to 516 | 568 to 592 | 0 of 22, 0 of 17 |
+| to_datetime with the patch | 43 to 44 | 40 | 34 | 41 | 50 | 0 of 22, 0 of 17 |
+| pyarrow.compute.strptime | 44 | 32 to 33 | 24 | 266 to 272 | 275 to 278 | 4 of 22, 3 of 17 |
+| polars, str.to_datetime | 166 to 167 | 39 to 41 | 28 to 29 | 38 | 44 to 45 | 3 of 22, 2 of 17 |
+| cut into ISO order with .str | 221 to 228 | 175 | 138 to 139 | | | 11 of 22, 7 of 17 |
+| datetime.strptime in a loop | 2,776 to 2,783 | 2,453 to 2,512 | 2,088 to 2,151 | 2,200 to 2,271 | 2,241 to 2,314 | 1 of 22, 1 of 17 |
+| to_datetime, only 365 different strings | 59 | 56 to 57 | 50 | | | |
+| the same times as ISO text | 62 to 63 | 63 to 64 | 63 to 64 | 62 to 64 | 63 to 64 | |
 
 The odd strings were parsed one at a time with `errors="coerce"`: 22 for the first format, 17 for the second. Arrow and polars accept a space in front and no space before `PM`, and read the year 23 as the year 23, not as a fault. Arrow and Python refuse the
 second 60, which pandas counts as the next minute. So a user whose columns are clean and who has pyarrow or polars does not need this patch.
@@ -93,7 +94,7 @@ second 60, which pandas counts as the next minute. So a user whose columns are c
 curl https://data.cityofnewyork.us/api/v3/views/erm2-nwe9/export.csv | head -c 75000000 > 311.csv
 ```
 
-`read_csv` with `parse_dates` and `date_format`, then a few sums, went from 278 to 171 ms, 1.6 times faster. With only four columns it went from 182 to 104 ms, 1.75 times faster. pandas' cache was on for three of the four columns, because most of their first 500
+`read_csv` with `parse_dates` and `date_format`, then a few sums, went from 278 to 174 ms and from 284 to 177 ms in the two runs. With only four columns it went from 186 to 111 ms and from 190 to 109 ms. Our copy of the file is not in the repository, its size and hash are in the output. pandas' cache was on for three of the four columns, because most of their first 500
 values are missing. All outputs were equal.
 
 ## Why the results are the same
@@ -120,7 +121,7 @@ their lines, and exceptions with their text and cause. The calls mix formats tha
 `utc`, `cache`, all four units, and eight kinds of input. A second check gives Python's `LocaleTime` the names of other languages and switches between them. A third covers the ends of the range of
 nanoseconds, where one value means "missing". A fourth has arrays with NULL for some elements. Some columns consist of runs of strings that the loop can and cannot read, with lengths around 64. `--defects` plants 40 errors, one at a time, and each must be found.
 
-pandas' own tests for `to_datetime`, its parsers, arrays and `read_csv` give the same with both modules on pandas' main: 37,127 pass, and the same 261 cannot run here, for want of data files and of time zones for Arrow.
+pandas' own tests for `to_datetime`, its parsers, arrays and `read_csv` give the same with both modules on pandas' main, and the same tests cannot run here with either, for want of data files and of time zones for Arrow.
 
 These are samples, not a proof for all inputs. The proof is only the argument above.
 
@@ -134,7 +135,7 @@ The fourth check and two more planted errors, one in each loop, are for that. Al
 
 ## On Arm, a screen
 
-One run on an Apple M5 Pro on 2026-12-23, the module with and without the patch built there by Apple's Clang 21, three columns for each comparison, five pairs, not archived. The random test above found no difference in
+One run on an Apple M5 Pro on 2026-12-23, the module with and without the patch built there by Apple's Clang 21, three columns for each comparison, five pairs. The host was not quiet and nothing checked it. [The output](../benchmarks/evidence/arm-screens.json) is kept. The random test above found no difference in
 38,896 results.
 
 | Column, with pyarrow | Speed of the patch |

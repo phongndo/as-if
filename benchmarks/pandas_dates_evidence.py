@@ -5,6 +5,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from pages import says
 from pandas_dates_cells import (
     EXPECTED,
     PARTS,
@@ -19,6 +20,12 @@ from parts import load_parts
 from record import require
 
 ROOT = Path(__file__).with_name("evidence")
+PAGE = "docs/pandas-dates.md"
+LINE = re.compile(  # of the output of pandas_dates.py --today
+    r"^(%.+?)(?: plain,| (repeated),(?= to_datetime:)|,(?= the same times)) (.+): ([\d.]+) ns"
+    r"(?:, equal)?(?:, (\d+ of \d+) odd strings differ)?$",
+    re.MULTILINE,
+)
 CPUS = (11, 14)
 REVISION = "b95ae63641b6c2f33d6d816c34f6897abad6dc9a"
 LAYOUTS = 2 * len(SEEDS)
@@ -131,6 +138,35 @@ def report(runs, everything=False):
     return lines, lost
 
 
+def today(text):
+    """What the page says of the ways that a user has today, from the output of two runs."""
+    require("OTHER VALUES" not in text, "a way gave other values")
+    times, odd = defaultdict(lambda: defaultdict(list)), defaultdict(dict)
+    for form, shape, way, ns, differ in LINE.findall(text):
+        way += shape and ", only 365 different strings"
+        times[way][form].append(float(ns))
+        odd[way][differ] = None
+
+    def cell(some):
+        low, high = (f"{f(some):,.0f}" if some else "" for f in (min, max))
+        return low if low == high else f"{low} to {high}"
+
+    forms = list(times["to_datetime"])
+    for way, some in times.items():
+        require(all(len(ns) == 2 for ns in some.values()), f"{way}: two runs")
+        cells = [cell(some.get(form)) for form in forms]
+        yield f"| {' | '.join([way, *cells, ', '.join(filter(None, odd[way]))])} |"
+    arrow, patch = (
+        cell([ns for form in forms[:3] for ns in times[way][form]])
+        for way in ("pyarrow.compute.strptime", "to_datetime with the patch")
+    )
+    yield f"{arrow} ns a string against {patch}"
+    for gain in re.findall(
+        r"^(?:all|four) columns: (.+ ms), equal$", text, re.MULTILINE
+    ):
+        yield f"from {gain}"
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
@@ -155,6 +191,9 @@ def main():
             )
             require(low > 3, f"primary comparison {name}: {low}")
     require(not lost["BLOCKS"], f"blocking losses {lost['BLOCKS']}")
+    ways = list(today((ROOT / "pandas-dates-today.txt").read_text()))
+    print(*ways, sep="\n")
+    says(PAGE, ways)
 
 
 if __name__ == "__main__":

@@ -13,8 +13,8 @@ llama-quantize Qwen3-1.7B-BF16.gguf Qwen3-1.7B-Q4_K_M.gguf Q4_K_M 8
 The 8 is the number of threads. Without it the tool takes one for each hardware thread, and with more threads [the gain is smaller](#speed).
 
 llama.cpp stores a K-quant matrix in groups of 16 or 32 weights, each with its own scale. To find the scale it
-tries 16 to 37 candidates per group and keeps the one with the smallest error. This search takes about nine tenths of
-the tool's CPU time (an exploratory profile). Each error is a sum in index order, and strict floating-point rules forbid any other order, so
+tries 16 to 37 candidates per group and keeps the one with the smallest error. This search takes most of
+the tool's CPU time. Each error is a sum in index order, and strict floating-point rules forbid any other order, so
 the vector units stay almost idle.
 
 The groups do not depend on each other. The patch searches eight groups at once, one per lane of a loop over eight
@@ -53,9 +53,8 @@ stops with an error and leaves no usable file. Without the planted value the sam
 
 **Direct callers can get other bytes.** A program that calls `ggml_quantize_chunk` or `quantize_q6_K` itself can pass a NaN:
 
-- *A NaN whose payload bits are not zero*, such as `0x7fc12345`. In a class of such inputs, compared with stock from the same compiler, 2,551 of
-  16,800 block comparisons differ with GCC and 1,190 of 19,870 with Clang, all of them in Q6_K (`ggufq-48.log`, not archived). Of the Q6_K blocks with an importance matrix 1,211 of
-  1,680 differ with GCC. The two stock builds do not agree on these inputs either: 2,049 of 16,800 differ, and 709 of the 1,680. So the
+- *A NaN whose payload bits are not zero*, such as `0x7fc12345`. In a class of such inputs many blocks of Q6_K differ from those of stock from the same compiler, more with GCC than with Clang, and with GCC
+  most of the Q6_K blocks with an importance matrix. The two stock builds do not agree on these inputs either, but they differ in fewer blocks. So the
   patch adds differences of its own. With the AVX2 copies and Clang, blocks of Q2_K, Q4_K and Q5_K differ too. The reason, by reading only: `nearest_int`
   turns the payload into a level, and which of two NaNs survives an addition depends on the order of the operands. The block test counts and
   prints this class, and does not fail for it.
@@ -84,7 +83,7 @@ compiler keeps lanes apart and fuses nothing. This is tested, with GCC and Clang
 | `gguf_quant.py kernel`, `round` | **Every** binary32 number up to 4,194,303 of either sign, for all five ranges of levels | |
 | `gguf_quant.py kernel`, `search` | 12,800,000 groups per build against the scalar functions: ties, constants, subnormals, infinities, many kinds of weights | A sample |
 | `gguf_quant.py kernel`, `rows` | 447,400 comparisons of a block of 256 weights with GCC and 445,550 with Clang, for each patch: all five types against the stock file, 15 kinds of input, two of them with NaN and one with infinities, 6 kinds of matrix | A sample. NaN with a payload is counted apart |
-| `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only about one of 1.7 million searches (12 of 20,480,000, `ggufq-51.log`, not archived), so that path has few samples |
+| `gguf_quant.py defects` | 22 planted errors, all caught in one run | A missing check for large values changes only very few searches, so that path has few samples |
 | `gguf_quant.py objects` | The machine code of the AVX2 copies holds no fused operation. The check fails for copies made for x86-64-v3, and for GCC with `-mfma`. Compilers for musl and MinGW get no copies | macOS, MSVC, Android, FreeBSD |
 | `gguf_quant.py files` | Whole files of a small model: nine file types, with and without a matrix, 1 and 16 threads, all programs. One SHA-256 per type. NaN and infinity are refused | One small model |
 | Timed sessions | The SHA-256 of every timed file of the full model | One model |
@@ -109,19 +108,19 @@ run programs that were linked in another order. ⟨The medians of the two orders
 patch. A program that ends at such a call writes the whole file.
 
 Stock from Clang is slower than stock from GCC, so GCC's build is the baseline. With an importance matrix this rests on an
-exploratory run, 0.86 times.
+exploratory run.
 
-**More threads gain less.** The first screen had half of the layers and 16 threads. Q4_K_M ran 1.74 times as fast there, and 2.14 times with a matrix
-(exploratory). The search then takes a smaller share of the time, and reading, conversion and writing a larger one.
+**More threads gain less.** The first screen had half of the layers and 16 threads. Q4_K_M gained less there than in later runs with 8 threads
+(all exploratory). The search then takes a smaller share of the time, and reading, conversion and writing a larger one.
 
-**Files were in the page cache.** An exploratory run (Q4_K_M, 8 threads, three pairs, `ggufq-40.log`, not archived) evicted the model first and read it from an
-NVMe drive. Each run took about 0.8 s longer, and the patch was 1.96 times as fast, where it had 2.18 times in the same log with the model in memory. With the output
-forced to the disk too it was 1.93 times. On a slower disk reading can dominate, and then the patch saves little.
+**Files were in the page cache.** An exploratory run (Q4_K_M, 8 threads, three pairs) evicted the model first and read it from an
+NVMe drive. Each run took longer, and the gain was smaller than with the model in memory. With the output
+forced to the disk too it was smaller again. On a slower disk reading can dominate, and then the patch saves little.
 
 **What is left.** ggml-base has no code for special CPUs. One attribute on the two functions, `target_clones("default", "avx2")`, gives
 ⟨F⟩ times instead of ⟨A⟩, with the same bytes. It works on Linux with glibc only. Everywhere else the build gets the plain functions. An exploratory
-version of about 800 lines with intrinsics reached 3.41 times with AVX2 and 4.16 times with AVX-512, where plain C had 2.19 times
-(Q4_K_M, 8 threads, three runs each, `ggufq-26.log`, not archived).
+version of about 800 lines with intrinsics was clearly faster than plain C with AVX2, and faster again with AVX-512
+(Q4_K_M, 8 threads, three runs each).
 
 ## The IQ types
 
@@ -134,8 +133,8 @@ scales. If a group does not land on a point of the table, it computes the distan
 **eight scales into eight lanes**. Again every lane does the additions of the scalar search in the same order, and the file is the same, byte for byte.
 
 **Result.** ⟨Against stock with the first patch, on a quarter of Qwen3-1.7B with an importance matrix and 8 threads: IQ3_XXS A times as fast in plain C and B times
-with AVX2 copies, IQ3_S C and D.⟩ ⟨IQ2_S, a secondary cell: E and F.⟩ IQ2_XS and IQ2_XXS gain less and are **not claimed**: in one
-exploratory run each on the full model they ran 1.45 and 1.495 times as fast in plain C, and 2.04 and 1.86 times with the copies (these runs are not archived). The patch changes
+with AVX2 copies, IQ3_S C and D.⟩ ⟨IQ2_S, a secondary cell: E and F.⟩ IQ2_XS and IQ2_XXS gain less and are **not claimed**: there is only one
+exploratory run each on the full model. The patch changes
 their code too, with the same bytes.
 
 What it does:
@@ -155,7 +154,7 @@ The theorem speaks about that search for any arithmetic. It does not speak about
 
 | Check | Covers | Does not cover |
 |---|---|---|
-| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build (`gpuq-42-kernel.log`, not archived) against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
+| `gguf_quant_iq.py kernel --seeds 1 --rounds 40` | 21,893 blocks of 256 weights per build against the stock file: five types, 16 kinds of input, seven kinds of importance. Where stock stops with an error, the patch stops too | A sample |
 | `gguf_quant_iq.py defects --rounds 40` | 22 planted errors, all caught: 21 by other bytes, one because the program crashes | Other errors |
 | `gguf_quant_iq.py objects` | The AVX2 copies hold no fused operation | As above |
 | `gguf_quant_iq.py files` | Whole files of a small model (one layer and 4,096 rows of the embedding): 11 file types, 1 and 16 threads, ten programs. One SHA-256 per type | Other models |

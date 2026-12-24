@@ -269,6 +269,26 @@ class Decisions(unittest.TestCase):
         self.assertIn("again: (0.9, 'ampm-longer-4000')", lines[-2])
         self.assertIn("stock: (0.5, 'iso-plain-1')", lines[-1])
 
+    def test_what_a_user_can_do_today(self):
+        def run(ns):
+            return (
+                f"%m, %Y plain, to_datetime: {ns}.4 ns, equal, 0 of 2 odd strings differ\n"
+                "%m, %Y repeated, to_datetime: 60.0 ns, equal\n"
+                "%m, %Y repeated, to_datetime with the patch: 50.0 ns, equal\n"
+                "%m, %Y plain, to_datetime with the patch: 41.0 ns, equal\n"
+                "%m, %Y plain, pyarrow.compute.strptime: 30.0 ns, equal\n"
+                "%m, %Y, the same times as ISO text: 61.9 ns\n"
+                "all columns: 9 to 5 ms, equal\n"
+            )
+
+        first, *others = reader.today(run(1000) + run(1010))
+        self.assertEqual(first, "| to_datetime | 1,000 to 1,010 | 0 of 2 |")
+        rows = "to_datetime, only 365 different strings | 60", "to_datetime with the patch | 41", "pyarrow.compute.strptime | 30", "the same times as ISO text | 62"  # fmt: skip
+        said = [*(f"| {row} |  |" for row in rows), "30 ns a string against 41"]
+        self.assertEqual(others, [*said, *2 * ["from 9 to 5 ms"]])
+        for wrong in (run(1000), 2 * run(1000).replace("41.0 ns, equal", "41.0 ns, OTHER VALUES")):  # fmt: skip
+            self.assertRaises(ValueError, list, reader.today(wrong))
+
 
 class Driver(unittest.TestCase):
     def test_a_place_is_compared_with_the_same_place(self):

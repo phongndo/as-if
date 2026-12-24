@@ -27,7 +27,7 @@ results of tanh wrongly with AVX2 and 33% with AVX-512, SLEEF 0.08% and these ke
 Nothing in the method is new. Only its use for erf, cbrt, softplus and gelu was not found
 elsewhere. This repository already had [correct vector
 versions](math-core-cr.md#other-ports) of all five for AVX-512, which call scalar code for
-difficult lanes. Those are 15 to 31 times, and for cbrt 1.11 times as slow as these.
+difficult lanes. On normal numbers those are 15 to 31 times, and for cbrt 1.11 times as slow as these, in the sessions below.
 
 ## Why no rounding test is needed
 
@@ -94,10 +94,10 @@ convention: the operand, made quiet.
 
 **Lists and samples are not enough.** Three versions passed their lists and failed later:
 
-- erf was wrong on 29 of 252,645,135 inputs, every 17th word. Its polynomial had drifted
+- erf was wrong on a few inputs when every 17th word was compared. Its polynomial had drifted
   between the listed inputs near 1.27. A list with 2^-11 for that range fixed it.
-- tanh passed a sample of every 1,021st word and was wrong on 61 of all 2^32.
-- log2 passed the same sample and was wrong on 8 inputs next to 1.
+- tanh passed a sample of every 1,021st word and was wrong on a few of all 2^32.
+- log2 passed the same sample and was wrong on a few inputs next to 1.
 
 So the evidence is the comparison of all inputs, and a change to a table needs a new one.
 
@@ -158,11 +158,11 @@ between cells.
 
 - **exp, exp2, sigmoid and silu** were correct on all inputs and slower than SLEEF u10 on
   both instruction sets. For exp the repository has [`rn8x8`](vector-exp.md).
-- **log2** was correct but returned other NaN bits for negative inputs, and gained 7%.
+- **log2** was correct but returned other NaN bits for negative inputs, and gained little.
 - **log** never became correct. One listed input stayed wrong through every fit. The cause
   was not found.
-- A binary32 kernel with a rounding test and a binary64 second path was 11% faster for
-  erf and 11% slower for tanh on AVX-512. It was checked on 4,096 inputs only.
+- A binary32 kernel with a rounding test and a binary64 second path was noticeably faster for
+  erf and as much slower for tanh on AVX-512. It was checked on 4,096 inputs only.
 
 ## Limits
 

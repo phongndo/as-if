@@ -79,11 +79,12 @@ All five are repaired and in the test now.
 
 **pandas itself goes wrong there.** When the difference of two times wraps, its loop can set an end of -1, and for the next row it reads the element before its array, because the file is compiled without bounds checks.
 So its own answer depends on what lies there. For 6 rows, some in 1721 and some in 2021, the ends of a window of `"5D"` were 0, -1, 2, 3, 4, 5 with a zero before the array, and 0, -1, -2, -3, -4, -5 with a large number.
-The new functions leave such a table to pandas, and get its answer or another of its answers. On a Mac one call of the test differed in 7 of 16 runs for that reason (a screen, not archived). Now the test puts the same value before every array for both sides, and changes it from call to call.
+The new functions leave such a table to pandas, and get its answer or another of its answers. On a Mac one call of the test differed in many runs and not in the others for that reason. Now the test puts the same value before every array for both sides, and changes it from call to call.
 
 ## On Arm, a screen
 
-One run on an Apple M5 Pro on 2026-12-23 with the same pandas, three tables for each call, five pairs, not archived.
+One run on an Apple M5 Pro on 2026-12-23 with the same pandas, three tables for each call, five pairs. The host was not quiet and nothing checked it.
+[The output](../benchmarks/evidence/arm-screens.json) is kept.
 These times are from before the [repair](#tests). The test above ran there on the repaired functions with 20,000 random calls and found no difference.
 
 | Call | Speed over pandas |
@@ -105,6 +106,6 @@ The lowest median of all 76 comparisons was 0.99.
 - **Not timed**: `center=True`, a window of a time on the index of the table instead of `on`, two keys, and a user's own indexer on a large table.
 - A window of a time on a `PeriodIndex` always takes the old function, because pandas makes that window a float. The answers are the same and nothing is gained.
 - The bounds that the indexer returns are the arrays that it keeps for the next column. pandas does not write to them, by reading. Someone who calls a `GroupByIndexer` by hand and changes its result also changes its next answer. The old function makes new arrays each time.
-- The same person can hand it `groupby_indices` that pandas never makes, with positions far below zero, NaN or objects. There 30 of 504 calls of an independent audit differed.
+- The same person can hand it `groupby_indices` that pandas never makes, with positions far below zero, NaN or objects. There some calls of an independent audit differed.
 - The new functions are put in place of two methods from outside. A patch of pandas would not need the counters that the tests use.
 - One machine and one version of pandas, and [a screen on Arm](#on-arm-a-screen).

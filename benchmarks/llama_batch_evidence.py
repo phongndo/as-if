@@ -31,11 +31,13 @@ from llama_batch_time import (
     schedule,
     timed,
 )
+from pages import says
 from pairs import bootstrap
 from record import check_build, duration, encode, load, name_ok, require
 from trial import digest, team_activity, wait_ok
 
 ROOT = Path(__file__).with_name("evidence")
+PAGE = "docs/llama-batch.md"
 GRID = ROOT / "llama-batch-grid.json"
 REJECTED = ROOT / "llama-batch-rejected.json"
 SESSIONS = (1, 2)
@@ -283,7 +285,7 @@ def shapes(path, programs):
         set(record["models"]) == {name for name, _ in FILES.values()},
         "the grid has other models",
     )
-    equal = changed = total = 0
+    equal = changed = total = tokens = positions = 0
     for name, want in FILES.values():
         entry = record["models"][name]
         require(
@@ -304,9 +306,14 @@ def shapes(path, programs):
         equal += len(ours["shapes"])
         changed += sum(r["differ"] > 0 for r in stock["shapes"])
         total += len(stock["shapes"])
+        tokens += sum(r["choices"] for r in stock["shapes"])
+        positions += stock["positions"] * len(stock["shapes"])
     print(
         f"grid: {equal} shapes of {len(FILES)} files give equal words. Stock changes words in {changed} of {total}."
     )
+    found = f"the most likely token changed at {tokens} of {positions:,} positions in our grid"
+    print(f"In stock {found}.")
+    return found
 
 
 def archive(group, session):
@@ -366,7 +373,9 @@ def main():
     else:
         repeated = json.loads(REJECTED.read_text())
     tries(repeated)
-    shapes(a.grid, builds[0])
+    changed = shapes(a.grid, builds[0])
+    if a.grid == GRID:
+        says(PAGE, [changed])
     for group in SECONDARY:
         n = len(accepted.get(group, []))
         if n < len(SESSIONS):

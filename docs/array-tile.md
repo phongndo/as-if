@@ -72,7 +72,7 @@ and the archived sessions.
 the first operand, and C++ does not say which one that is. So the sign and payload could
 differ. The patch repeats rows with a NaN result in the stock function. With Clang all bits
 were then equal in every test. GCC orders the operands differently in two copies of one
-function, so 5 of 1,036,678 NaNs still differed on plain x86-64 and 7,560 with AVX.
+function, so a few NaNs still differed on plain x86-64, and many more with AVX.
 
 **GCC with FMA.** GCC fuses products only in the parts of the stock loop that it did not
 vectorize, so its own results depend on its version. There the patch equals the stock

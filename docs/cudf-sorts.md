@@ -185,7 +185,7 @@ What the kernels do at small sizes without limits, second session:
 
 - **On the card.** Every arm of every session gave the words that NumPy computed before the run, but for the arm of a user that may lose the sign of a zero. Float inputs have NaN of both signs with many payloads, both zeros, infinities, subnormals and many ties. Each shape has one input.
 - **Small columns.** The third session sorted 252 frames with 2 or 3 keys, of 1 to 40,001 rows, with the limits off, and compared them with the release itself. The second did it with 210. None differed.
-- **A NaN beside a null was never sampled on a card.** All nulls in the inputs were made from NaN. An independent audit noticed it. In a copy of the kernels for the CPU it found no difference in 20,000 random frames that have both, and the same copy with NaN as the largest word passes our 252 small frames, so those would not have found that error.
+- **A NaN beside a null was never sampled on a card.** All nulls in the inputs were made from NaN. An independent audit noticed it. In a copy of the kernels for the CPU it found no difference in random frames that have both, and the same copy with NaN as the largest word passes our 252 small frames, so those would not have found that error.
 - **Planted defects.** On the card: the raw word of a float, zeros that keep their sign, ties in the other order, nulls on the other side, keys in the wrong order, a dropped last key. All were caught in every session that had them. The unit tests of the reader change words,
   inputs, samples, arms, routes and lines of the log, and each change must be refused.
 

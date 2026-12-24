@@ -1,9 +1,11 @@
 """Replay the sessions and the decisions of accumulate-plan.md. See docs/accumulate.md."""
 
 import argparse
+import math
 import re
 import statistics
 from collections import defaultdict
+from itertools import chain
 from pathlib import Path
 
 from accumulate import (
@@ -20,11 +22,17 @@ from accumulate import (
     plan,
     settled,
 )
+from pages import says
 from parts import load_parts
-from record import require
+from record import measurements, require, validate
 from trial import digest, wait_ok
 
 ROOT = Path(__file__).with_name("evidence")
+PAGE = "docs/accumulate.md"
+SIDES = "baseline", "candidate"
+# Of the 225 pairs of an even and an odd block. In fewer than one of 1,000 orders of the
+# blocks so few go against the medians of the two halves, see the test.
+MIXED = 37
 CPUS = (11, 14)
 # The suites have a revision each, see "What changed" in the plan
 REVISIONS = {
@@ -91,10 +99,19 @@ def judge(name, rows):
     return "accident" if any(lost) else ""
 
 
+def checked(files):
+    """A validated part, with the times of both builds in the order of the blocks."""
+    m = validate(files)
+    for key, s in m["runs"].items():
+        rows = measurements(files[f"{key}.csv"], key)
+        s["blocks"] = [[int(r[f"{side}_ns"]) for r in rows] for side in SIDES]
+    return m
+
+
 def sessions(name):
     """The parts of both sessions, and how many were excluded for their host."""
     for cpu in CPUS:
-        parts, excluded = load_parts(ROOT / f"accumulate-{name}-{cpu}.tar.gz")
+        parts, excluded = load_parts(ROOT / f"accumulate-{name}-{cpu}.tar.gz", checked)
         yield cpu, parts, len(excluded)
 
 
@@ -168,6 +185,48 @@ def committed(root, artifacts, stamp):
         require(timed == now, f"{path} is not what was timed")
 
 
+def halves(times):
+    """The faster and the slower half of the blocks, or nothing if they do not alternate."""
+    fast, slow = sorted((times[::2], times[1::2]), key=statistics.median)
+    against = sum((x > y) + (x == y) / 2 for x in fast for y in slow)
+    apart = statistics.median(slow) >= 1.02 * statistics.median(fast)
+    return (fast, slow) if apart and against < MIXED else ()
+
+
+def alternating(cells):
+    """What the page says of the builds that alternate between two times."""
+    steps = []
+    for r in chain(*cells.values()):
+        both = [tuple(map(statistics.median, halves(t) or (t, t))) for t in r["blocks"]]
+        steps.append(max(slow / fast for fast, slow in both))
+    return (
+        f"In {sum(s > 1 for s in steps)} of their {len(steps)} comparisons the blocks of a build "
+        f"alternate between two times, the longer up to {max(steps):.2f} times the shorter."
+    )
+
+
+def in_fast_blocks(run):
+    old, new = (statistics.median((halves(t) or (t,))[0]) for t in run["blocks"])
+    return old / new
+
+
+def states(cells):
+    """What the page says of the two times that these calls of 8 MB take."""
+    fast, slow = [], []
+    for pair in PAIRS:
+        some = [r for f in ("cumsum", "cumprod") for r in cells[f"{f}-1000x1000", pair]]
+        runs = sorted((r[FIELDS[1]], r[FIELDS[0]]) for r in some)
+        cut = max(range(1, len(runs)), key=lambda i: runs[i][0] / runs[i - 1][0])
+        fast, slow = fast + runs[:cut], slow + runs[cut:]
+        both = max(b for _, b in runs[:cut]) < min(b for _, b in runs[cut:])
+        require(both, "the baseline is not slower in the same runs")
+    return (
+        f"In {len(slow)} of their {len(fast + slow)} runs the patched build takes "
+        f"{min(slow)[0]:.2f} to {max(slow)[0]:.2f} ns a number, in the others "
+        f"{min(fast)[0]:.2f} to {max(fast)[0]:.2f}."
+    )
+
+
 def blocked(turn):
     """Sessions that blocked their plan: the loss, and the gains with glibc's defaults."""
     suite, revision, losses = BLOCKED[turn]
@@ -190,7 +249,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--show", action="store_true", help="print every comparison")
     a = p.parse_args()
-    builds, results = [], {}
+    builds, results, said, least = [], {}, [], math.inf
     for suite in SUITES:
         found = list(sessions(suite))
         revision = REVISIONS[suite]
@@ -215,6 +274,7 @@ def main():
             f"accidents {accidents}, {sum(n for *_, n in found)} parts repeated"
         )
         require(not lost, f"blocking losses {lost}")
+        said.append(alternating(cells))
     builds += map(blocked, BLOCKED)
     require(all(b == builds[0] for b in builds), "all sessions time one build")
     _, artifacts, stamp = builds[0][0]
@@ -227,6 +287,13 @@ def main():
             text = f"primary {name} against {pair[0]}: {gain[0]:.2f}-{gain[1]:.2f}"
             print(f"{text}, lowest 95% bound {low:.2f}")
             require(low > 1.5, text)
+            least = min(least, *map(in_fast_blocks, rows))
+    text = (
+        "Counting only the faster half of the blocks, every run of a primary cell stays"
+    )
+    said += [f"{text} above {math.floor(10 * least) / 10}.", states(results)]
+    print(*said, sep="\n")
+    says(PAGE, said)
 
 
 if __name__ == "__main__":

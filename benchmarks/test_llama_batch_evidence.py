@@ -314,7 +314,13 @@ class Study(unittest.TestCase):
         models = {}
         for name, sha in driver.FILES.values():
             same, other = (
-                {"shapes": [{"shape": i, "differ": d, "words": 9} for i in range(12)]}
+                {
+                    "positions": 640,
+                    "shapes": [
+                        {"shape": i, "differ": d, "words": 9, "choices": d}
+                        for i in range(12)
+                    ],
+                }
                 for d in (0, 1)
             )
             models[name] = {"sha256": sha, "arms": {"stock": other, NEW: same}}
@@ -530,14 +536,18 @@ class Reader(Study):
             "rejected: 4 tries\n  session 1 8b-8: 2 of the whole group\n  session 2 8b-8: 2 of rounds",
             text,
         )
+        self.assertIn("the most likely token changed at 72 of 46,080 positions", text)
         with (
             mock.patch.object(reader, "ROOT", self.root),
             mock.patch.object(reader, "GRID", self.root / "saved.json"),
             mock.patch.object(reader, "REJECTED", self.root / "rejected.json"),
+            mock.patch.object(reader, "says") as says,
         ):
             r = self.root
             self.read(r / "1", r / "2", "--grid", r / "grid.json", "--save")
             self.assertEqual(self.read("--grid", r / "saved.json", "--show"), text)
+            (_, (claim,)), _ = says.call_args
+            self.assertIn(claim, text)
             # A file twice in an archive
             path = reader.archive("1.5b-8", 2)
             rounds = reader.collect(path)

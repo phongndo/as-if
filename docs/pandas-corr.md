@@ -24,7 +24,7 @@ miss the first row, and 1.95 to 1.98 times if 1% is missing at random. Spearman 
 as fast. Pearson gains nothing below 16 columns. [Results](#results)
 
 **It is slower than pandas on one common shape**, which the sessions did not contain: many columns that have values only in the last rows, such as new stocks, standing before the full columns. Pearson lost up to about a quarter of
-the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried, and nothing in tables of 20,000 x 20 whose columns are nearly empty (0.94 to 1.10).
+the speed of pandas there. [An independent audit](#a-shape-that-loses) found it afterwards. So the Pearson part is not ready for pandas in this form. Spearman gained in most shapes that the audit tried. In tables of 20,000 x 20 whose columns are nearly empty it gained nothing, and in some runs it lost a few percent.
 
 ## Three cases
 
@@ -50,14 +50,14 @@ exact, so any way to compute them gives the same words.
 decides. The new functions are a module of their own, and pandas' module `algos` stays as it is, byte for byte. So small tables
 run the same machine code as before. In pandas this would be one new module, and `DataFrame.corr` and `cov` would call it.
 In screens the speed of the old loop seemed to depend on where it lies in its module. The sessions time it in two places and
-do not show that: over 11 tables the second place has 1.00 to 1.02 times the speed of the first, and in no table do both sessions agree.
+do not show that: over 11 tables the second place is as fast as the first or very slightly faster, and in no table do both sessions agree.
 [The plan](../benchmarks/pandas-corr-plan.md#what-the-screens-changed) tells how that was found.
 
 **Left on the table.** These gained in screens and are left out:
 
-- Fewer than 16 columns that all miss the same rows, as after `pct_change()`: 1.4 to 3.8 times. Finding out whether they do costs time
+- Fewer than 16 columns that all miss the same rows, as after `pct_change()`. Finding out whether they do costs time
   in every table where they do not.
-- 4 to 15 columns without a missing value: up to about 4 times. The pull request below covers them in another way.
+- 4 to 15 columns without a missing value. The pull request below covers them in another way.
 
 ## What is proved
 
@@ -134,7 +134,7 @@ The plan asked for a bound above 1.5.
 
 **The compiler is not the gain.** Against `again`, the same source built here: `corr-2520x100-first` 16 to 22; `spearman-252x100-first` 6.8 to 7.9; `corr-2520x100-gaps1` 1.96 to 1.98; `spearman-252x100-gaps1` 35 to 43.
 
-**The cost for small tables** is one comparison of sizes. Against `again`, 10 x 2 takes 7.9 us, and the median difference is +0.05 us (runs from +0.02 to +0.08), and 300 x 10 takes 31.3 us, and the median difference is +0.07 us (runs from -0.01 to +0.15).
+**The cost for small tables** is one comparison of sizes. Against `again`, the median difference is below 1% of the call for 10 x 2, and smaller still for 300 x 10. Not all runs of 300 x 10 show it.
 
 **Losses in the sessions.** One of the 194 comparisons has a run below 0.95. None blocks. The sessions did not contain [the shape that loses](#a-shape-that-loses).
 
@@ -156,17 +156,17 @@ An independent audit found this after the sessions. The first column of the tabl
 | 20,000 x 40 | first 28 | 7.53 ms | 9.55 ms | **0.79** |
 | 2,520 x 100 | first 70 | 5.98 ms | 6.93 ms | **0.86** |
 
-The times are from one run of Pearson on a shared host, with tables in column order. A second run on another CPU and two runs with other tables also lost in these shapes, by a little less or more. All are screens, not evidence, and their logs are not archived here. In row order the new functions lose against the wheel in most of the same tables. Short columns at the end lost nothing and gained
-up to 1.8 times, values missing at random in 90% of the places 1.14 to 1.8 from 500 x 40 on and nothing at 5 x 200.
-Spearman with short columns first gained at least 3.4 times up to 2,520 rows, but at 20,000 x 20 only 2.4 to 2.6 with 17 short columns and 1.4 to 1.5 with 19.
+The times are from one run of Pearson on a shared host, with tables in column order. A second run on another CPU and two runs with other tables also lost in these shapes, by a little less or more. All are screens, not evidence, and their logs are not archived here. In row order the new functions lose against the wheel in most of the same tables. Short columns at the end lost nothing, and some
+of these tables gained. With 90% of the values missing at random, tables from 500 x 40 on gained and 5 x 200 did not.
+Spearman with short columns first gained in every such table, but less at 20,000 x 20 than up to 2,520 rows, and there least with 19 short columns.
 
 The source explains it. `corr_lanes` leaves a row only if the column x has no value there. If x is full and the columns y beside it are nearly empty, all lanes compute in every row, while the old loop leaves the row as soon as one of the two is missing.
 There is no repair yet.
 
 ## On Arm, a screen
 
-One run on an Apple M5 Pro on 2026-12-23, not evidence. Both the old and the new functions were compiled there by Apple's Clang 21.0.0 with `-O3`, and
-three tables of each shape were timed in five pairs. Clang fuses `a * b + c` there into one operation with one rounding, which plain x86-64 does not have. GCC in the mode that pandas uses does not: `nancorr` of pandas 3.1.2 holds 10 fused operations in the macOS wheel for Arm and none in the Linux wheel for Arm.
+One run on an Apple M5 Pro on 2026-12-23, on a host that was not quiet and that nothing checked. So this is not evidence. [The output](../benchmarks/evidence/arm-screens.json) is kept. Both the old and the new functions were compiled there by Apple's Clang 21.0.0 with `-O3`, and
+three tables of each shape were timed in five pairs. Clang fuses `a * b + c` there into one operation with one rounding, which plain x86-64 does not have. GCC in the mode that pandas uses does not: `nancorr` of pandas 3.1.2 holds fused operations in the macOS wheel for Arm and none in the Linux wheel for Arm.
 
 | Table | Pearson | Spearman |
 |---|---|---|
@@ -192,8 +192,7 @@ The lowest median of all 63 shapes was 0.98. **Results:** the test of this study
 - In Pearson, fewer than 16 columns gain nothing.
 - More memory. Pearson needs at most one more table of the size of the result, about 3 kB per column and 8 bytes
   per row. Spearman keeps the order of every column, two tables of ranks
-  and, with missing values, a filled copy. An independent audit measured its peak beyond the result, in tables of the size of the input: 4.39 against 1.17 in pandas
-  for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values (not archived).
+  and, with missing values, a filled copy. An independent audit found its peak, and [`memory_peaks.py`](../benchmarks/memory_peaks.py) [counts it](../benchmarks/evidence/memory-peaks.json) beyond the result, in tables of the size of the input: 4.39 against 1.17 in pandas
+  for 20,000 rows and 200 columns with 1% missing, 3.0 more than pandas for 200,000 x 30, and 2.2 more without missing values.
 - The functions hold the state of up to 32 pairs per column, so the code is longer than the loop that it replaces.
-- **Single slow runs, cause unknown.** In a retest before the sessions (`pydata-46-retest-table.log`, not archived), runs on tables with start dates now and then took about twice the usual time: 3 of 180 with the wheel, 0 of 216 with the rebuilt source and
-  1 of 162 with this patch. They do not move the medians here. Counters for them were planned and never measured.
+- **Single slow runs, cause unknown.** In a retest before the sessions a run on a table with start dates now and then took about twice the usual time, with the wheel and also with this patch, but not with the rebuilt source. They do not move the medians here. Counters for them were planned and never measured.

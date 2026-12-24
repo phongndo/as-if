@@ -1,0 +1,65 @@
+{
+ "unit": "bytes beyond the arguments and the result",
+ "pandas-corr": {
+  "numpy": "2.5.5",
+  "artifacts": {
+   "benchmarks/pandas/build.sh": "bbf7b7ff61f0287c750149459c380b12b0e2bf49680efb4cb3e8383c05acd54a",
+   "benchmarks/pandas/requirements.txt": "eb52b96ce50cbc259fe3d2704f3dfbdf008b1529688dcaeecae0f40445fcc2a6",
+   "benchmarks/pandas/shared_corr.pyx": "985cbf1c9d3405a7f7f7dcd50108efcc8f5e5e6649bc04a0b680b198322ad174",
+   "build/pandas/compiler": "fbe7f030963b5606429a4ab0e4606922992332f7f5c875849c98a9595f709441",
+   "build/pandas/algos-stock.so": "17f821cbe87f551769017c1ee7dd35984eb91e6b14e86767264cefe438e5c5f6",
+   "build/pandas/algos-again.so": "567a1c54cac318a2d0f2a77ec83d4e036c6deb0ddae942c43f91dc7193f66ba7",
+   "build/pandas/algos-again-alt.so": "76600e7bf07435a70b6722b4d5ab38a5b71a683f799a4d1e84f1f5ad428ae460",
+   "build/pandas/corr-pass.so": "3ea089b9cea5b50ccca64c2827143543d318ef58f0de8495fbdd39c2e187ae12",
+   "build/pandas/corr-pass-alt.so": "3be7eff4f188035fb0d948e7577601b813e964a111eac7c67407cef71d2854ce"
+  },
+  "peaks": {
+   "nancorr_spearman 20000 x 200, 1% missing": {
+    "arguments": 32000000,
+    "release": 37377772,
+    "patch": 140383229
+   },
+   "nancorr_spearman 20000 x 200, 0% missing": {
+    "arguments": 32000000,
+    "release": 37071856,
+    "patch": 108382032
+   },
+   "nancorr_spearman 200000 x 30, 1% missing": {
+    "arguments": 48000000,
+    "release": 67610064,
+    "patch": 210020987
+   }
+  }
+ },
+ "sklearn-ranking": {
+  "numpy": "2.5.5",
+  "artifacts": {
+   "benchmarks/sklearn_ranking/build.sh": "5bca8f2f0f89ac2ccf283e5ef5a3e380ec8e0accacc663ec904e5d848a6c1535",
+   "benchmarks/sklearn_ranking/draft.py": "d72a599e5f0462b06263b5d01cba189b823f50d1bc9b763e0947678adabae051",
+   "benchmarks/sklearn_ranking/ranking.patch": "2f2f34f2cb57b4b2d52a2430711afa1d0cdbbc013c558dfc7ea78de8a460d8c0",
+   "benchmarks/sklearn_ranking/requirements.txt": "fff9fac61ad19c7c0c9cc32ded98fec940425c767df45bf8555d7f0096275ef7",
+   "benchmarks/sklearn_ranking/requirements-oldest.txt": "4f7dacbcd693bdd7352574016366d766800419f4296fcd24c2bc52da4e2b4fac",
+   "benchmarks/sklearn_ranking/today.py": "88407d506dda3a75bb027cebe97a2dda5daac125794083318bf339ee1bec0573",
+   "build/sklearn_ranking/ranking_stock.py": "429b02c56965baa557ce14692df3e01cfa74aa5f726f6a58b90595577e2a4c7f",
+   "build/sklearn_ranking/ranking_pass.py": "612294e0e8938a53d7a126d7656aed02babe841325f8c1a1c7a26f31d1968a0a",
+   "build/sklearn_ranking/ranking_draft.py": "1e10bba6dd24da190c26dd0f7f29f5bbbf4d86db0b44b16b75f5c1c899c4f8ec"
+  },
+  "peaks": {
+   "label_ranking_average_precision_score 20000 x 100": {
+    "arguments": 18000000,
+    "release": 19140162,
+    "patch": 21660985
+   },
+   "label_ranking_loss 20000 x 100": {
+    "arguments": 18000000,
+    "release": 15023846,
+    "patch": 15023876
+   },
+   "_dcg_sample_scores 2000 x 2047": {
+    "arguments": 65504000,
+    "release": 233520,
+    "patch": 1656295
+   }
+  }
+ }
+}

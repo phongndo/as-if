@@ -9,7 +9,8 @@
 different NaNs is kept. That holds in all [tests](#tests) on x86-64 with the compiler mode that SciPy sets. All three get faster on ordinary images, `uniform_filter` the least.
 
 **On a Mac with Apple silicon the last bits of long filters change.** Clang fuses products and sums there, and how it does that depends on its vectorizer. The patch cannot write that in C.
-Three modules ran on an Apple M5: SciPy's 1.18.1 wheel, which Apple's Clang 15.0.0 built, and the same source with and without the patch, both from Apple's Clang 21.0.0. So many calls gave other bits:
+Three modules ran on an Apple M5: SciPy's 1.18.1 wheel, which Apple's Clang 15.0.0 built, and the same source with and without the patch, both from Apple's Clang 21.0.0.
+[The output](../benchmarks/evidence/arm-screens.json) is kept. So many calls gave other bits:
 
 | Compared | Random calls, of 24,000 | Short lines, of 20,212 |
 | --- | ---: | ---: |
@@ -149,8 +150,8 @@ The patch gets the first line that is left over from the function that filters t
   orders 2 to 5 with lengths 1 to 40 and all modes, and with length 1800 and an infinity in the middle. One set of random values each.
 - **Long filters**: 8 to 60 weights, symmetric or antisymmetric with and without a middle weight, or neither, and Gaussians of sigma 2.2 to 7.5, on lines that are shorter and longer than the filter.
 - **Shared memory**: input and output are two views of one array, each with its own steps, directions and start, or the weights are a part of the output. The patch must give today's result, also where that is not the
-  result for a copy. An independent audit compared every byte of the buffer in 47,991 more calls and in 18,302 with large transposed arrays, and none differed. In 6 of them the patch keeps another NaN. The same
-  attack finds the error of an earlier version of this patch in 359 of 7,997 and in 2,227 of 5,105 calls.
+  result for a copy. An independent audit compared every byte of the buffer in more calls, also with large transposed arrays, and none differed but for a few in which the patch keeps another NaN. The same
+  attack finds the error of an earlier version of this patch.
 
 `--defects` plants 30 errors in the C code, one at a time, and each must be found. `--own` runs SciPy's own tests of `ndimage` on the patched
 module. The same patch applies to SciPy's main branch at `37167666` and is compared with that source as well. The benchmark driver compares every
@@ -158,18 +159,18 @@ output again. These are samples, not a proof for all inputs.
 
 ## Findings
 
-- **The patch can keep another NaN.** Where two different NaNs meet, the compiler decides which one is kept. In a run of 24,000 random calls the patched module gave another NaN than the
-  same source without the patch in 153. Of these inputs, 151 held two or more NaNs, and 2 held infinities of both signs. In the same run that unpatched source, built with another GCC 14, differed from the wheel in 145 calls.
+- **The patch can keep another NaN.** Where two different NaNs meet, the compiler decides which one is kept. In a run of random calls the patched module gave another NaN than the
+  same source without the patch in some of them. All these inputs held two or more NaNs, or infinities of both signs. In the same run that unpatched source, built with another GCC 14, differed from the wheel about as often.
   A NaN stands in the same places in all three. The tests count such results and require all other bits to be equal.
 - **Fused multiply-add.** AArch64 has an instruction for `a * b + c` that rounds once. SciPy sets `c_std=c17`, and in that mode GCC does not use it: SciPy's 1.18.1 wheel for Linux on Arm has none in
-  this module, and its wheels for macOS on Arm have 109. Clang fuses inside an expression in any mode. SciPy's loop over the weights of `correlate1d` is a sum in a fixed order. For the Apple M1 Clang 23 vectorizes
+  this module, and its wheels for macOS on Arm have many. Clang fuses inside an expression in any mode. SciPy's loop over the weights of `correlate1d` is a sum in a fixed order. For the Apple M1 Clang 23 vectorizes
   it in steps of eight weights, and so does Apple's Clang 21.0.0. In these it multiplies, rounds, and adds one product after the other. In the wheel, from Apple's Clang 15.0.0, only the two loops for symmetric and
   antisymmetric weights have such steps, from 21 weights on. Only the weights that are left over take the fused instruction. For a generic AArch64
   processor it takes steps of four. So on a Mac today's own result depends on the number of weights, the compiler and its target. The loop over 16 lines fuses every product.
-  Without the vectorizer, or with `-ffp-contract=off` for both, no element differed in a test of the loops for AArch64 in an emulator (Clang 23), nor with GCC 16 (227,008 elements for each build). `-ffp-contract=off` in
+  Without the vectorizer, or with `-ffp-contract=off` for both, no element differed in a test of the loops for AArch64 in an emulator (Clang 23), nor with GCC 16. `-ffp-contract=off` in
   this function would give the Mac the bits of x86-64. That changes today's results as well, so the patch leaves it alone.
-- **On x86-64 the compiler's mode decides.** The audit built both sources with fused instructions allowed. With Clang 23.1.5, Clang 18.1.8 and GCC 14.4.0 in SciPy's mode, `c17`, no bit changed in 20,212 short lines,
-  6,000 random calls and 1,500 long filters for each build. With GCC 14.4.0 in its own mode, `gnu17`, and `-march=x86-64-v3` the results differed in 9,308, 407 and 1,405 of them, because only the loops over 16 lines
+- **On x86-64 the compiler's mode decides.** The audit built both sources with fused instructions allowed. With Clang 23.1.5, Clang 18.1.8 and GCC 14.4.0 in SciPy's mode, `c17`, no bit changed in short lines,
+  random calls and long filters. With GCC 14.4.0 in its own mode, `gnu17`, and `-march=x86-64-v3` the results differed in nearly half of the short lines, some of the random calls and nearly all long filters, because only the loops over 16 lines
   got fused instructions, as on the Mac. SciPy does not build in that mode, but someone who sets the flags by hand can.
 - **An image can be mixed on a Mac.** The lines that do not fill a group of 16 take the old loop. With long filters equal rows of one image can then differ in the last bits.
 - **Integers out of range.** C does not say what a double becomes in an integer type that cannot hold it. Vector code gave other values than the
@@ -186,13 +187,13 @@ proposal for these filters among SciPy's issues and pull requests. That does not
 - [SciPy PR 27355](https://github.com/scipy/scipy/pull/27355) (open) would change the results of `uniform_filter1d` with a compensated sum. If it is merged, "the same
   bits" refers to another function there. Lines side by side would still apply, and the gain would have to be measured again. The gaussian and the spline filter do not depend on it.
 - One machine (Zen 5), one compiler (GCC 14, SSE2) and one thread. Other caches, MSVC and wider vectors are not measured. On Arm there is only the screen below.
-- **On Apple silicon, one screen.** An Apple M5 with Apple's Clang 21.0.0, the same source with and without the patch, five rounds with three seeds, two link orders. The images of 1080 x 1920 and larger ran 1.6 to 4.7 times as fast, `gaussian_filter` 1.6 to 4.0,
+- **On Apple silicon, one screen.** An Apple M5 with Apple's Clang 21.0.0, the same source with and without the patch, five rounds with three seeds, two link orders, in the same output. The images of 1080 x 1920 and larger ran 1.6 to 4.7 times as fast, `gaussian_filter` 1.6 to 4.0,
   `uniform_filter` 1.6 to 4.7 and `spline_filter` 2.7 to 3.9 times. Arrays with fewer than 16 lines along every axis stayed the same. **The machine was not quiet**: its load rose from 1.6 to 8.3 during the three minutes, from other processes.
   The unpatched code against itself gave 0.97 to 1.12. This decides nothing, and longer filters give [other bits](#findings) there.
 - **A known loss there.** `uniform_filter1d` of size 3 along the rows of a 64 x 64 image ran at 0.92 to 0.95 times the old speed, 0.3 to 0.4 µs more for each call. SciPy's own wheel is slower than both: against it the same call ran 1.08 to 1.10 times as fast. On Zen 5 it gained in the screens.
-  The new code runs about half as many instructions for each element, 10 instead of 20, so no count of the work gives a limit that would keep the gain and avoid the loss.
-- **Very short lines run slightly more instructions.** `spline_filter` of order 3 on an array of 3 `float32` runs 29,421 instead of 28,942 instructions, 1.7% more. Of these 479, 44 come from the check for shared memory.
-  At 100,000 elements the ratio is 1.000. In the other calls counted, `gaussian_filter` and `uniform_filter` among them, it was at most 0.9% more. This is a count on x86-64 and no timing.
+  The new code runs about half as many instructions for each element, so no count of the work gives a limit that would keep the gain and avoid the loss.
+- **Very short lines run slightly more instructions.** `spline_filter` of order 3 on an array of 3 `float32` runs a little more of them, a small part of that for the check for shared memory.
+  At 100,000 elements there is no such difference. In the other calls counted, `gaussian_filter` and `uniform_filter` among them, it was smaller. This is a count on x86-64 and no timing.
 - SciPy promises nothing for an output that overlaps its input in part. The patch keeps today's results in all calls tested. It does not cover an output whose own elements share memory, which only tricks like
   `as_strided` make.
 - The buffer grows from 256 kB or one line to at most about 4 MB, 16 lines of 32,000 doubles.

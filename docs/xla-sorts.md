@@ -45,7 +45,7 @@ A sort is also left alone when a type has no radix sort in XLA, a size is dynami
 uses for `argsort`. The comparator for several keys must be `a < b or (a == b and rest)`, with both comparisons on the same two
 values and with the same order of floats. For several keys a partial order is refused, because NaN has no place in it.
 
-The limit of 2 GB is not exact. A single column along dimension 0 skips that test, so 2^29 numbers of 32 bits are taken, and the compiler plans 2.04 GiB for them instead of 2.00. For several keys the values that are gathered afterwards are not counted.
+The limit of 2 GB is not exact. A single column along dimension 0 skips that test, so 2^29 numbers of 32 bits are taken, and the compiler plans slightly more than 2 GiB for them. For several keys the values that are gathered afterwards are not counted.
 **One key along another dimension is taken in two cases where XLA promises no order**: ties of an unstable sort, and NaN with a partial order. Main does the same along the last dimension. "The same words" does not cover those two.
 
 **Why 8 columns.** CUB gives each long column to one thread block. With two columns most of the card waits, so the time follows the length

@@ -1,0 +1,122 @@
+Two runs of benchmarks/pandas_dates.py --today --file 311.csv, with the driver and the patch of commit b95ae63641b6c2f33d6d816c34f6897abad6dc9a.
+311.csv is the start of the city's export of 311 calls: 74999992 bytes, sha256 39a9a51d6357b3d55621ac4e9fd021fa87d12fe1e81f55fb814491d19bb885f7. It is not in the repository.
+2026-12-24T05:23:16-08:00 core 11 load 0.92 1.15 2.22
+pandas 3.1.2, pyarrow 27.0.0, polars 2.2.0, strings of pyarrow, 100,000 strings
+%m/%d/%Y %I:%M:%S %p plain, to_datetime: 798.8 ns, equal, 0 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, to_datetime with the patch: 43.4 ns, equal, 0 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, pyarrow.compute.strptime: 43.5 ns, equal, 4 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, polars, str.to_datetime: 166.8 ns, equal, 3 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, cut into ISO order with .str: 228.0 ns, equal, 11 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, datetime.strptime in a loop: 2776.0 ns, equal, 1 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p repeated, to_datetime: 58.7 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, to_datetime with the patch: 55.6 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, pyarrow.compute.strptime: 44.0 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, polars, str.to_datetime: 33.5 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, cut into ISO order with .str: 218.0 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, datetime.strptime in a loop: 2753.5 ns, equal
+%m/%d/%Y %I:%M:%S %p, the same times as ISO text: 61.9 ns
+%d/%m/%Y %H:%M:%S plain, to_datetime: 688.2 ns, equal, 0 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, to_datetime with the patch: 39.5 ns, equal, 0 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, pyarrow.compute.strptime: 32.5 ns, equal, 3 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, polars, str.to_datetime: 39.4 ns, equal, 2 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, cut into ISO order with .str: 175.1 ns, equal, 7 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, datetime.strptime in a loop: 2453.2 ns, equal, 1 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S repeated, to_datetime: 56.2 ns, equal
+%d/%m/%Y %H:%M:%S repeated, to_datetime with the patch: 53.8 ns, equal
+%d/%m/%Y %H:%M:%S repeated, pyarrow.compute.strptime: 32.4 ns, equal
+%d/%m/%Y %H:%M:%S repeated, polars, str.to_datetime: 16.6 ns, equal
+%d/%m/%Y %H:%M:%S repeated, cut into ISO order with .str: 168.8 ns, equal
+%d/%m/%Y %H:%M:%S repeated, datetime.strptime in a loop: 2450.9 ns, equal
+%d/%m/%Y %H:%M:%S, the same times as ISO text: 62.6 ns
+%m/%d/%Y plain, to_datetime: 474.0 ns, equal
+%m/%d/%Y plain, to_datetime with the patch: 34.0 ns, equal
+%m/%d/%Y plain, pyarrow.compute.strptime: 24.3 ns, equal
+%m/%d/%Y plain, polars, str.to_datetime: 29.2 ns, equal
+%m/%d/%Y plain, cut into ISO order with .str: 138.7 ns, equal
+%m/%d/%Y plain, datetime.strptime in a loop: 2087.9 ns, equal
+%m/%d/%Y repeated, to_datetime: 49.8 ns, equal
+%m/%d/%Y repeated, to_datetime with the patch: 48.2 ns, equal
+%m/%d/%Y repeated, pyarrow.compute.strptime: 24.4 ns, equal
+%m/%d/%Y repeated, polars, str.to_datetime: 11.8 ns, equal
+%m/%d/%Y repeated, cut into ISO order with .str: 131.9 ns, equal
+%m/%d/%Y repeated, datetime.strptime in a loop: 2088.6 ns, equal
+%m/%d/%Y, the same times as ISO text: 62.6 ns
+%d-%b-%Y plain, to_datetime: 510.7 ns, equal
+%d-%b-%Y plain, to_datetime with the patch: 41.2 ns, equal
+%d-%b-%Y plain, pyarrow.compute.strptime: 265.5 ns, equal
+%d-%b-%Y plain, polars, str.to_datetime: 37.8 ns, equal
+%d-%b-%Y plain, datetime.strptime in a loop: 2199.6 ns, equal
+%d-%b-%Y, the same times as ISO text: 62.3 ns
+%B %d, %Y plain, to_datetime: 567.6 ns, equal
+%B %d, %Y plain, to_datetime with the patch: 49.7 ns, equal
+%B %d, %Y plain, pyarrow.compute.strptime: 275.0 ns, equal
+%B %d, %Y plain, polars, str.to_datetime: 44.8 ns, equal
+%B %d, %Y plain, datetime.strptime in a loop: 2241.4 ns, equal
+%B %d, %Y, the same times as ISO text: 62.9 ns
+Created Date: 80,000 strings, 72,210 different, cache False
+Closed Date: 52,177 strings, 31,725 different, cache True
+Due Date: 272 strings, 204 different, cache True
+Resolution Action Updated Date: 68,317 strings, 36,451 different, cache True
+all columns: 278 to 174 ms, equal
+four columns: 186 to 111 ms, equal
+2026-12-24T05:23:29-08:00 load 1.01 1.16 2.21
+2026-12-24T05:23:29-08:00 core 14 load 1.01 1.16 2.21
+pandas 3.1.2, pyarrow 27.0.0, polars 2.2.0, strings of pyarrow, 100,000 strings
+%m/%d/%Y %I:%M:%S %p plain, to_datetime: 806.6 ns, equal, 0 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, to_datetime with the patch: 44.4 ns, equal, 0 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, pyarrow.compute.strptime: 44.3 ns, equal, 4 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, polars, str.to_datetime: 165.6 ns, equal, 3 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, cut into ISO order with .str: 220.9 ns, equal, 11 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p plain, datetime.strptime in a loop: 2783.1 ns, equal, 1 of 22 odd strings differ
+%m/%d/%Y %I:%M:%S %p repeated, to_datetime: 59.3 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, to_datetime with the patch: 56.1 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, pyarrow.compute.strptime: 44.7 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, polars, str.to_datetime: 34.0 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, cut into ISO order with .str: 214.0 ns, equal
+%m/%d/%Y %I:%M:%S %p repeated, datetime.strptime in a loop: 2791.5 ns, equal
+%m/%d/%Y %I:%M:%S %p, the same times as ISO text: 63.2 ns
+%d/%m/%Y %H:%M:%S plain, to_datetime: 687.2 ns, equal, 0 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, to_datetime with the patch: 40.4 ns, equal, 0 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, pyarrow.compute.strptime: 32.9 ns, equal, 3 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, polars, str.to_datetime: 40.6 ns, equal, 2 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, cut into ISO order with .str: 174.9 ns, equal, 7 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S plain, datetime.strptime in a loop: 2511.6 ns, equal, 1 of 17 odd strings differ
+%d/%m/%Y %H:%M:%S repeated, to_datetime: 56.7 ns, equal
+%d/%m/%Y %H:%M:%S repeated, to_datetime with the patch: 54.0 ns, equal
+%d/%m/%Y %H:%M:%S repeated, pyarrow.compute.strptime: 33.0 ns, equal
+%d/%m/%Y %H:%M:%S repeated, polars, str.to_datetime: 17.1 ns, equal
+%d/%m/%Y %H:%M:%S repeated, cut into ISO order with .str: 165.3 ns, equal
+%d/%m/%Y %H:%M:%S repeated, datetime.strptime in a loop: 2500.7 ns, equal
+%d/%m/%Y %H:%M:%S, the same times as ISO text: 63.5 ns
+%m/%d/%Y plain, to_datetime: 482.1 ns, equal
+%m/%d/%Y plain, to_datetime with the patch: 34.2 ns, equal
+%m/%d/%Y plain, pyarrow.compute.strptime: 23.9 ns, equal
+%m/%d/%Y plain, polars, str.to_datetime: 28.1 ns, equal
+%m/%d/%Y plain, cut into ISO order with .str: 138.5 ns, equal
+%m/%d/%Y plain, datetime.strptime in a loop: 2151.2 ns, equal
+%m/%d/%Y repeated, to_datetime: 50.0 ns, equal
+%m/%d/%Y repeated, to_datetime with the patch: 48.3 ns, equal
+%m/%d/%Y repeated, pyarrow.compute.strptime: 24.0 ns, equal
+%m/%d/%Y repeated, polars, str.to_datetime: 12.3 ns, equal
+%m/%d/%Y repeated, cut into ISO order with .str: 129.1 ns, equal
+%m/%d/%Y repeated, datetime.strptime in a loop: 2139.8 ns, equal
+%m/%d/%Y, the same times as ISO text: 63.5 ns
+%d-%b-%Y plain, to_datetime: 515.5 ns, equal
+%d-%b-%Y plain, to_datetime with the patch: 41.4 ns, equal
+%d-%b-%Y plain, pyarrow.compute.strptime: 272.4 ns, equal
+%d-%b-%Y plain, polars, str.to_datetime: 38.4 ns, equal
+%d-%b-%Y plain, datetime.strptime in a loop: 2270.7 ns, equal
+%d-%b-%Y, the same times as ISO text: 63.8 ns
+%B %d, %Y plain, to_datetime: 591.7 ns, equal
+%B %d, %Y plain, to_datetime with the patch: 50.4 ns, equal
+%B %d, %Y plain, pyarrow.compute.strptime: 278.3 ns, equal
+%B %d, %Y plain, polars, str.to_datetime: 44.4 ns, equal
+%B %d, %Y plain, datetime.strptime in a loop: 2314.3 ns, equal
+%B %d, %Y, the same times as ISO text: 64.2 ns
+Created Date: 80,000 strings, 72,210 different, cache False
+Closed Date: 52,177 strings, 31,725 different, cache True
+Due Date: 272 strings, 204 different, cache True
+Resolution Action Updated Date: 68,317 strings, 36,451 different, cache True
+all columns: 284 to 177 ms, equal
+four columns: 190 to 109 ms, equal
+2026-12-24T05:23:43-08:00 load 1.45 1.25 2.22

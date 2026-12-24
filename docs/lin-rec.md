@@ -87,14 +87,14 @@ The pass also declines a block that is too expensive. The price is LLVM's own, t
 throughput cost of every instruction in the block and in the loop. A block must cost
 less than 7/8 of the iterations it replaces. The shortest runs at most three times, so
 it must cost half or less. Both numbers come from exploratory timings on one CPU.
-Without them a generator of 32-bit words ran at 0.45 times its speed on SSE2, which
+Without them a generator of 32-bit words ran at less than half its speed on SSE2, which
 lacks a 32-bit vector product. The price ignores that a serial product must wait for the
 one before, so the rule also declines some blocks that would gain.
 
 A stored running sum needs blocks of more than four words. The plain loop already ends one
 element a cycle, so four at a time save little. The pass once took them. Then 32-bit sums on
-SSE2 ran at 0.93 to 0.97 times their speed in rows of 32 elements, and 1.3 to 1.7 times in rows
-of 1,024. The new rule gives up that gain, and 1.3 to 1.4 times for 64-bit sums on AVX2.
+SSE2 lost a few percent in rows of 32 elements and gained in rows
+of 1,024. The new rule gives up that gain, and one for 64-bit sums on AVX2.
 
 A row shorter than one block gains nothing and still pays for the trip count and the
 tests. No rule at compile time can avoid that when the length is unknown.
@@ -175,8 +175,7 @@ as the pass, because they use narrower products.
 
 **What came before.** The first plan ended in blocking losses, and the pass was changed. Then two sessions timed a stale library and are void. The
 next plan blocked on the three controls above, and its rule was changed after seeing the data. The plan [tells all of it](../benchmarks/lin-rec-plan.md#what-changed-after-the-first-sessions),
-and the reader replays both blocked sessions. The valid sessions of the recovery in those two sets gave 1.33 to 1.48 times for the primary
-cells. They are not archived.
+and the reader replays both blocked sessions.
 
 ## Path to LLVM
 

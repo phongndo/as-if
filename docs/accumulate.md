@@ -78,9 +78,9 @@ lie between 0.94 and 1.06. In three of those comparisons one single median is be
 **Where it does not help.** Arrays with fewer than 32 columns keep the original loop, and so do
 sums along the axis that is contiguous in memory: the last one of a C-ordered array, the first one
 of a Fortran-ordered array. Narrow arrays would lose. At 2 columns most types were slower by rows in
-our screens, by up to a factor of 3.8 against pull request 33591. At 24 columns `timedelta64` still
-lost 7% in arrays of 100 rows. At 32 columns that case lay between a loss of 3% and a gain of 17%,
-and most other types gained at least 20%. In exploratory runs of an audit, `maximum` of `float16` over 1,000 rows gained little against
+our screens, and some took several times as long as with pull request 33591. At 24 columns `timedelta64` still
+lost several percent in arrays of 100 rows. At 32 columns that case lay between a small loss and a gain,
+and most other types gained. In exploratory runs of an audit, `maximum` of `float16` over 1,000 rows gained little against
 main and once lost a little against that pull request.
 
 **One loss that the sessions did not contain.** Sums of `int32` over 100 rows and 32 or 40 columns that are strided or reversed were slower than main in two runs of an audit, and slower still than pull request 33591.
@@ -102,15 +102,20 @@ MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=4294967296
 ```
 
 **The same happened to `cumsum` itself, and the medians above hide it.** We found this after the study was finished, in the blocks of the
-archives. The calls were timed with glibc's defaults, and their page faults were not counted. In 260 of their 792 comparisons
-the blocks of a build alternate between two times. The worst case is 365 x 73 x 144 against pull request 33591 at seed 47, in both sessions. In
-every second block the patch is 2.1 to 2.6 times as fast. In the 60 others both builds are slow, and the ratio is anything from 0.30 to 5.3.
-In 19 of those only the pull request lost more than 8 ms, in 28 only the patch, and in 13 both. Added up, these 60 calls took 0.97 s without the patch and 1.0 s with it.
+archives. The calls were timed with glibc's defaults, and their page faults were not counted. In 260 of their 792 comparisons the blocks of a build alternate between two times, the longer up to 12.92 times the shorter. The [reader](../benchmarks/accumulate_evidence.py)
+counts a build if the medians of its even and its odd blocks differ by at least 2%, and by more than chance does once in 1,000 orders.
+The worst case is 365 x 73 x 144 against pull request 33591 at one of the three seeds, in both sessions. In every second block the patch is more than twice as fast. In the others both builds are slow:
+in some of them the patch took several times as long as the pull request, in others the pull request several times as long as the patch, and the patch was hit more often. Added up, these calls took slightly longer with the patch than without it.
 So which build is hit looks like luck again, but in this state nothing is left of the gain.
 
-The tables give the median over all 30 blocks, as the plan says. From the faster half of the blocks alone every primary cell stays above
-2.2, and most gains would be higher. One in the table would be lower by more than 5%: `cumulative_trapezoid` against the pull request, 1.20 and not 1.28 on CPU 11.
-The library functions kept their memory and had few faults, and 78 of their 264 comparisons still alternate, by up to 25%. We do not know why.
+**The calls of 8 MB have two states.** `cumsum` and `cumprod` of 1,000 x 1,000 take one of two times, and not for one build alone: the build beside the patched one is slower in the same runs. In 27 of their 48 runs the patched build takes 0.48 to 0.53 ns a number, in the others 0.35 to 0.39.
+The slow runs gain least, so the range of 5.0 to 6.7 above holds both. We think that this is the memory: whether the kernel gives large pages, or new ones for each call. The sessions recorded neither.
+The driver also starts the processes of the builds in a fixed order, main first, so they cannot show whether that order matters.
+
+The tables give the median over all 30 blocks, as the plan says. Counting only the faster half of the blocks, every run of a primary cell stays above 2.2.
+But nearly as many medians of a session would be lower as higher. Most would change little, and `cumprod` of 1,000 x 32 against main and
+`cumulative_trapezoid` against the pull request are among the few that would be clearly lower.
+The library functions kept their memory and had few faults. In 78 of their 264 comparisons the blocks of a build alternate between two times, the longer up to 1.25 times the shorter. We do not know why.
 
 ## What is proved
 
@@ -169,9 +174,10 @@ column in a register. It is a baseline here, and the two changes work together.
 
 ## A second processor
 
-A screen on an Apple M5 Pro (macOS 27.2.1), not evidence. NumPy at the same commit was built there without and with the patch, by Apple's
-compiler. The 40,014 answers of the random test were equal in every bit, NaNs included.
-[`two_builds.py`](../benchmarks/two_builds.py) timed the cells of [`screen.py`](../benchmarks/numpy_accumulate/screen.py), 20 rounds, two runs:
+A screen on an Apple M5 Pro (macOS 27.2.1), not evidence, because the host was not quiet and nothing checked it. NumPy at the same commit was built there without and with the patch, by Apple's
+compiler. All answers of the random test were equal in every bit, NaNs included.
+[`two_builds.py`](../benchmarks/two_builds.py) timed the cells of [`screen.py`](../benchmarks/numpy_accumulate/screen.py), 20 rounds, two runs.
+[The output](../benchmarks/evidence/arm-screens.json) is kept.
 
 | Call | Main | Patch | Times as fast, both runs |
 |---|---:|---:|---:|
@@ -186,7 +192,7 @@ compiler. The 40,014 answers of the random test were equal in every bit, NaNs in
 | Integral image, 512 x 512 | 1.86 ms | 0.64 ms | 2.9, 2.9 |
 
 Four of the five calls that keep the old path stayed at 1.00 to 1.01. The fifth, `cumsum(axis=1)` of 1,000 x 1,000, had 1.01 and 0.81. We think
-that this is the place of the arrays in memory: main against itself gave 0.96 there, and in an earlier run between 1.14 and 1.24.
+that this is the place of the arrays in memory: main against itself gave 0.96 there, and in two earlier runs 1.24 and 1.22.
 
 ## Limits
 
@@ -201,7 +207,7 @@ that this is the place of the arrays in memory: main against itself gave 0.96 th
 - The patch is for NumPy main at `5515fbb2`. The sessions, the planted errors and NumPy's own tests ran only on x86-64 with AVX-512.
   On Arm there is [a screen](#a-second-processor). The list of loops with a second form must be checked again on other processors.
 - **The two link orders are one place in the cache lines.** We noticed after the study was finished that the second order moves the code only by multiples
-  of 64 bytes. All 8,430 functions with one address in both libraries begin at the same byte of a cache line, and 78 even at the same byte of a page. So the two orders
+  of 64 bytes. All functions with one address in both libraries begin at the same byte of a cache line, and some even at the same byte of a page. So the two orders
   repeat a measurement, and the study does not show how much the gains depend on where a loop begins. The build on Arm above has other code at other places, and it gains as well.
 - One thread. NumPy's accumulate has no threads.
 - The library functions were timed in processes that keep their memory. With glibc's defaults page faults
