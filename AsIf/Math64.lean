@@ -13,6 +13,9 @@ import AsIf.Math64.DefinedFma
 import AsIf.Math64.DefinedFmod
 import AsIf.Math64.DefinedLimbs
 import AsIf.Math64.DefinedLnSide
+import AsIf.Math64.DefinedLog
+import AsIf.Math64.DefinedLogRound
+import AsIf.Math64.DefinedPowerRound
 import AsIf.Math64.DefinedRound
 import AsIf.Math64.DefinedTrigSide
 import AsIf.Math64.Definedness
