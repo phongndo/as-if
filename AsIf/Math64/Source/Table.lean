@@ -11,6 +11,7 @@ import AsIf.Math64.Source.ExpCore
 import AsIf.Math64.Source.Expm1Core
 import AsIf.Math64.Source.Fmaf
 import AsIf.Math64.Source.Fmodf
+import AsIf.Math64.Source.HyperSide
 import AsIf.Math64.Source.Hypotf
 import AsIf.Math64.Source.Limbs
 import AsIf.Math64.Source.LnSide
